@@ -39,27 +39,28 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W;
 constexpr int32_t H = FRAME_H;
 constexpr int32_t TICK = 16667;
-constexpr int32_t SUB = 4;
+constexpr int32_t SUB = 3;
 constexpr int32_t N = 160;
 constexpr int32_t SL = 6;
 constexpr int32_t RL = 10;
 constexpr int32_t ONE = 65536;
 constexpr int32_t OFFY = 1073741823;
-constexpr int32_t G = 104;
-constexpr int32_t KN = 852;
-constexpr int32_t CN = 1400;
-constexpr int32_t KT = 428;
-constexpr int32_t CT = 320;
-constexpr int32_t CR = 256;
-constexpr int32_t VCAP = 40000;
-constexpr int32_t VFAST = 6000;
+constexpr int32_t G = 185;
+constexpr int32_t KN = 1515;
+constexpr int32_t CN = 1600;
+constexpr int32_t KT = 761;
+constexpr int32_t CT = 427;
+constexpr int32_t CR = 341;
+constexpr int32_t VCAP = 53333;
+constexpr int32_t VFAST = 8000;
 constexpr int32_t NEAR = 4096;
-constexpr int32_t RMAX2 = 10 * ONE;
+constexpr int32_t RMAXR = 311296;
 constexpr int32_t PRE = 300;
 constexpr int32_t NM = 384;
 constexpr int32_t SOFT = 48;
 constexpr int32_t FCAP = 16000;
-constexpr int32_t FMIN = 24;
+constexpr int32_t FMIN = 43;
+constexpr int32_t FDRAW = 150;
 constexpr int32_t NSH = 4;
 constexpr int32_t NRECIP = 4400;
 static const int32_t SHY[NSH] = {34, 66, 98, 126};
@@ -72,6 +73,10 @@ static int16_t SIN[4096];
 static uint8_t MLR[NM], MLG[NM], MLB[NM];
 static uint16_t* RECIP = nullptr;
 static uint8_t* FB = nullptr;
+// the LEDs drawn this frame, so that only they are sent and cleared after
+static const int32_t TLN = 8192;
+static uint16_t* TL = nullptr;
+static int32_t tn = 0;
 
 // the discs
 static int32_t* X = nullptr;
@@ -120,6 +125,8 @@ static int16_t* RY = nullptr;
 static int32_t* RF = nullptr;
 static int32_t RC[N];
 static int32_t CXK[RL], CYK[RL];
+// a disc's LEDs: offset from its middle, distance squared, place in the frame, and the two stresses
+static int32_t PXO[128], PYO[128], PQ[128], PO[128], PH[128], PSS[128];
 
 static uint32_t seed = 1;
 static bool inited = false;
@@ -143,21 +150,15 @@ static inline int32_t rndInt(int32_t m) { return (int32_t)(((nextR() >> 16) * (u
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
 
-static int32_t isqrt(int32_t n) {
-  int32_t r = 0;
-  int32_t b = 1 << 30;
-  while (b > n) b >>= 2;
-  while (b != 0) {
-    if (n >= r + b) {
-      n -= r + b;
-      r = (r >> 1) + b;
-    } else {
-      r >>= 1;
-    }
-    b >>= 2;
+static int32_t rootFrom(int32_t n, int32_t x) {
+  int32_t y = (x + n / x) >> 1;
+  while (y < x) {
+    x = y;
+    y = (x + n / x) >> 1;
   }
-  return r;
+  return x;
 }
+
 
 static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(mixK * 4096.0f)));
@@ -272,7 +273,7 @@ static void pair(int32_t i, int32_t j, int32_t mu, int32_t mur) {
   const int32_t nq = rr >> 5;
   const int32_t d2 = dxq * dxq + dyq * dyq;
   if (d2 >= nq * nq) return;
-  int32_t dist = isqrt(d2);
+  int32_t dist = d2 > 0 ? rootFrom(d2, nq) : 0;
   if (dist < 1) dist = 1;
   const int32_t nx = (dxq * 4096) / dist;
   const int32_t ny = (dyq * 4096) / dist;
@@ -287,6 +288,7 @@ static void pair(int32_t i, int32_t j, int32_t mu, int32_t mur) {
   const int32_t vn = (rvx * nx + rvy * ny) >> 12;
   int32_t f = ((KN * ov) >> 12) - ((CN * vn) >> 12);
   if (f < 0) f = 0;
+  else if (f > 65535) f = 65535;
   const int32_t vt = ((rvy * nx - rvx * ny) >> 12) - (WS[i] + WS[j]);
   int32_t xi = 0, fs = 0, fd = 0, ux = nx, uy = ny;
   const int32_t base = i * SL;
@@ -343,9 +345,10 @@ static void bounds(int32_t i, int32_t mu, int32_t mur) {
   const int32_t r = R[i];
   bool shelf = false;
   bool lip = false;
-  for (int32_t s = 0; s < NSH; s++) {
+  int32_t s0 = 0;
+  while (s0 < NSH && y >= SHY[s0] * ONE) s0++;
+  for (int32_t s = s0; s < s0 + 1 && s < NSH; s++) {
     const int32_t sy = SHY[s] * ONE;
-    if (y >= sy) continue;
     const int32_t ov = y + r - sy;
     if (ov <= 0) continue;
     const int32_t a = SHA[s] * ONE;
@@ -353,6 +356,7 @@ static void bounds(int32_t i, int32_t mu, int32_t mur) {
     if (x >= a && x <= b) {
       int32_t f = ((KN * ov) >> 12) + ((CN * VY[i]) >> 12);
       if (f < 0) f = 0;
+      else if (f > 65535) f = 65535;
       const int32_t vt = VX[i] - WS[i];
       int32_t xi = SXI[i] + vt;
       int32_t ft = -((KT * xi) >> 12) - ((CT * vt) >> 12);
@@ -382,13 +386,14 @@ static void bounds(int32_t i, int32_t mu, int32_t mur) {
       const int32_t q = ddx * ddx + ddy * ddy;
       const int32_t rq = r >> 5;
       if (q >= rq * rq) continue;
-      int32_t dist = isqrt(q);
+      int32_t dist = q > 0 ? rootFrom(q, rq) : 0;
       if (dist < 1) dist = 1;
       const int32_t nx = (ddx * 4096) / dist;
       const int32_t ny = (ddy * 4096) / dist;
       const int32_t vn = (VX[i] * nx + VY[i] * ny) >> 12;
       int32_t f = ((KN * ((rq - dist) << 5)) >> 12) + ((CN * vn) >> 12);
       if (f < 0) f = 0;
+      else if (f > 65535) f = 65535;
       FX[i] -= (f * nx) >> 12;
       FY[i] -= (f * ny) >> 12;
       LFS[i] += (f - LFS[i]) >> 4;
@@ -411,6 +416,7 @@ static void bounds(int32_t i, int32_t mu, int32_t mur) {
   if (x - r < 0) {
     int32_t f = ((KN * (r - x)) >> 12) - ((CN * VX[i]) >> 12);
     if (f < 0) f = 0;
+    else if (f > 65535) f = 65535;
     FX[i] += f;
     WFS[i] += (f - WFS[i]) >> 4;
     WFD[i] = shown(WFS[i], WFD[i]);
@@ -419,6 +425,7 @@ static void bounds(int32_t i, int32_t mu, int32_t mur) {
   } else if (x + r > W * ONE) {
     int32_t f = ((KN * (x + r - W * ONE)) >> 12) + ((CN * VX[i]) >> 12);
     if (f < 0) f = 0;
+    else if (f > 65535) f = 65535;
     FX[i] -= f;
     WFS[i] += (f - WFS[i]) >> 4;
     WFD[i] = shown(WFS[i], WFD[i]);
@@ -449,10 +456,15 @@ static void substep(int32_t mu, int32_t mur) {
   for (int32_t ii = 0; ii < N; ii++) {
     const int32_t a = ORD[ii];
     if (ON[a] == 0) break;
+    const int32_t ra = R[a] + NEAR + RMAXR;
     for (int32_t jj = ii + 1; jj < N; jj++) {
       const int32_t b = ORD[jj];
       if (ON[b] == 0) break;
-      if (Y[b] - Y[a] >= RMAX2) break;
+      const int32_t dy = Y[b] - Y[a];
+      if (dy >= ra) break;
+      const int32_t rr = R[a] + R[b] + NEAR;
+      const int32_t dx = X[b] - X[a];
+      if (dy >= rr || dx >= rr || dx <= -rr) continue;
       if (a < b) pair(a, b, mu, mur);
       else pair(b, a, mu, mur);
     }
@@ -535,7 +547,7 @@ static void pour() {
   }
   const int32_t jit = (rndInt(2049) - 1024) * 16;
   spawn(freeI, px + jit, -5 * ONE);
-  VY[freeI] = 8000;
+  VY[freeI] = 10667;
   const int32_t iv = intervalOf();
   pwait = iv + rndInt((iv >> 1) + 1);
 }
@@ -594,7 +606,8 @@ static void addContact(int32_t i, int32_t nx, int32_t ny, int32_t f) {
   const int32_t q = i * RL + c;
   RX[q] = (int16_t)nx;
   RY[q] = (int16_t)ny;
-  RF[q] = f > FCAP ? FCAP : f;
+  const int32_t g = (f * 9) >> 4;
+  RF[q] = g > FCAP ? FCAP : g;
   RC[i] = c + 1;
 }
 
@@ -615,51 +628,91 @@ static void drawDisc(int32_t i, int32_t sc) {
   const int32_t sp = (VX[i] < 0 ? -VX[i] : VX[i]) + (VY[i] < 0 ? -VY[i] : VY[i]);
   const int32_t ri = r4 > 12 && sp < VFAST ? (r4 - 12) * (r4 - 12) : 0;
   const int32_t nc = RC[i];
+  if (nc == 0) {
+    for (int32_t py = ya; py <= yb; py++) {
+      const int32_t oy = py * 16 + 8 - cy;
+      for (int32_t pxx = xa; pxx <= xb; pxx++) {
+        const int32_t ox = pxx * 16 + 8 - cx;
+        const int32_t q = ox * ox + oy * oy;
+        if (q > rq || q < ri) continue;
+        const int32_t t = py * W + pxx;
+        if (tn < TLN) TL[tn] = (uint16_t)t;
+        tn++;
+        uint8_t* o = FB + t * 3;
+        if (o[0] < 30) o[0] = 30;
+        if (o[1] < 34) o[1] = 34;
+        if (o[2] < 42) o[2] = 42;
+      }
+    }
+    return;
+  }
   const int32_t base = i * RL;
   for (int32_t k = 0; k < nc; k++) {
     CXK[k] = (RX[base + k] * r4) >> 12;
     CYK[k] = (RY[base + k] * r4) >> 12;
   }
+  int32_t np = 0;
   for (int32_t py = ya; py <= yb; py++) {
     const int32_t oy = py * 16 + 8 - cy;
     for (int32_t pxx = xa; pxx <= xb; pxx++) {
       const int32_t ox = pxx * 16 + 8 - cx;
       const int32_t q = ox * ox + oy * oy;
       if (q > rq) continue;
-      int32_t hx = 0, sxy = 0;
-      for (int32_t k = 0; k < nc; k++) {
-        const int32_t vx = ox - CXK[k];
-        const int32_t vy = oy - CYK[k];
-        const int32_t dot = -((vx * RX[base + k] + vy * RY[base + k]) >> 12);
-        if (dot <= 0) continue;
-        const int32_t xx = vx * vx;
-        const int32_t yy = vy * vy;
-        int32_t d2 = xx + yy;
-        if (d2 > 17599) d2 = 17599;
-        const int32_t rc = RECIP[d2 >> 2];
-        const int32_t a = (RF[base + k] * ((dot * rc) >> 6)) >> 10;
-        hx += (a * (((xx - yy) * rc) >> 9)) >> 12;
-        sxy += (a * ((vx * vy * rc) >> 8)) >> 12;
-      }
-      if (hx < 0) hx = -hx;
-      if (sxy < 0) sxy = -sxy;
-      const int32_t tau = hx > sxy ? hx + ((sxy * 3) >> 3) : sxy + ((hx * 3) >> 3);
-      int32_t n = (tau * sc) >> 12;
-      if (n > NM - 1) n = NM - 1;
-      int32_t cr = MLR[n], cg = MLG[n], cb = MLB[n];
-      if (q >= ri) {
-        cr += 30;
-        cg += 34;
-        cb += 42;
-        if (cr > 255) cr = 255;
-        if (cg > 255) cg = 255;
-        if (cb > 255) cb = 255;
-      }
-      uint8_t* o = FB + (py * W + pxx) * 3;
-      if (cr > o[0]) o[0] = (uint8_t)cr;
-      if (cg > o[1]) o[1] = (uint8_t)cg;
-      if (cb > o[2]) o[2] = (uint8_t)cb;
+      PXO[np] = ox;
+      PYO[np] = oy;
+      PQ[np] = q;
+      const int32_t t = py * W + pxx;
+      if (tn < TLN) TL[tn] = (uint16_t)t;
+      tn++;
+      PO[np] = t * 3;
+      PH[np] = 0;
+      PSS[np] = 0;
+      np++;
     }
+  }
+  for (int32_t k = 0; k < nc; k++) {
+    const int32_t rx = RX[base + k];
+    const int32_t ry = RY[base + k];
+    const int32_t f = RF[base + k];
+    const int32_t kx = CXK[k];
+    const int32_t ky = CYK[k];
+    for (int32_t p = 0; p < np; p++) {
+      const int32_t vx = PXO[p] - kx;
+      const int32_t vy = PYO[p] - ky;
+      const int32_t dot = -((vx * rx + vy * ry) >> 12);
+      if (dot <= 0) continue;
+      const int32_t xx = vx * vx;
+      const int32_t yy = vy * vy;
+      int32_t d2 = xx + yy;
+      if (d2 > 17599) d2 = 17599;
+      const int32_t rc = RECIP[d2 >> 2];
+      const int32_t a = (f * ((dot * rc) >> 6)) >> 10;
+      PH[p] += (a * (((xx - yy) * rc) >> 9)) >> 12;
+      PSS[p] += (a * ((vx * vy * rc) >> 8)) >> 12;
+    }
+  }
+  for (int32_t p = 0; p < np; p++) {
+    int32_t hx = PH[p];
+    int32_t sxy = PSS[p];
+    const int32_t q = PQ[p];
+    if (hx < 0) hx = -hx;
+    if (sxy < 0) sxy = -sxy;
+    const int32_t tau = hx > sxy ? hx + ((sxy * 3) >> 3) : sxy + ((hx * 3) >> 3);
+    int32_t n = (tau * sc) >> 12;
+    if (n > NM - 1) n = NM - 1;
+    int32_t cr = MLR[n], cg = MLG[n], cb = MLB[n];
+    if (q >= ri) {
+      cr += 30;
+      cg += 34;
+      cb += 42;
+      if (cr > 255) cr = 255;
+      if (cg > 255) cg = 255;
+      if (cb > 255) cb = 255;
+    }
+    uint8_t* o = FB + PO[p];
+    if (cr > o[0]) o[0] = (uint8_t)cr;
+    if (cg > o[1]) o[1] = (uint8_t)cg;
+    if (cb > o[2]) o[2] = (uint8_t)cb;
   }
 }
 
@@ -667,7 +720,10 @@ static void shelves() {
   for (int32_t s = 0; s < NSH; s++) {
     for (int32_t yy = SHY[s]; yy < SHY[s] + 2 && yy < H; yy++) {
       for (int32_t x = SHA[s]; x < SHB[s]; x++) {
-        uint8_t* o = FB + (yy * W + x) * 3;
+        const int32_t t = yy * W + x;
+        if (tn < TLN) TL[tn] = (uint16_t)t;
+        tn++;
+        uint8_t* o = FB + t * 3;
         o[0] = 40;
         o[1] = 38;
         o[2] = 46;
@@ -713,7 +769,11 @@ void setup() {
     MLB[i] = (uint8_t)(top < 20 ? 0 : ch[2]);
   }
   if (!RECIP) RECIP = grab<uint16_t>(NRECIP);
-  if (!FB) FB = grab<uint8_t>(W * H * 3);
+  if (!FB) {
+    FB = grab<uint8_t>(W * H * 3);
+    memset(FB, 0, W * H * 3);
+  }
+  if (!TL) TL = grab<uint16_t>(TLN);
   if (!X) {
     X = grab<int32_t>(N);
     Y = grab<int32_t>(N);
@@ -802,7 +862,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(FB, 0, W * H * 3);
+  tn = 0;
   shelves();
   memset(RC, 0, sizeof(RC));
   for (int32_t i = 0; i < N; i++) {
@@ -810,21 +870,39 @@ void draw() {
     const int32_t base = i * SL;
     for (int32_t s = 0; s < CA[i]; s++) {
       const int32_t f = DA[base + s];
-      if (f < FMIN) continue;
+      if (f < FDRAW) continue;
       const int32_t j = PA[base + s] - 1;
       addContact(i, UA[base + s], VA[base + s], f);
       addContact(j, -UA[base + s], -VA[base + s], f);
     }
-    if (SFD[i] >= FMIN) addContact(i, 0, 4096, SFD[i]);
-    if (WFD[i] >= FMIN) addContact(i, WSG[i] * 4096, 0, WFD[i]);
-    if (LFD[i] >= FMIN) addContact(i, LNX[i], LNY[i], LFD[i]);
+    if (SFD[i] >= FDRAW) addContact(i, 0, 4096, SFD[i]);
+    if (WFD[i] >= FDRAW) addContact(i, WSG[i] * 4096, 0, WFD[i]);
+    if (LFD[i] >= FDRAW) addContact(i, LNX[i], LNY[i], LFD[i]);
   }
   const int32_t sc = 96 + ((k2V * 3) >> 4);
   for (int32_t i = 0; i < N; i++)
     if (ON[i] != 0) drawDisc(i, sc);
-  const uint8_t* p = FB;
-  for (int32_t y = 0; y < H; y++)
-    for (int32_t x = 0; x < W; x++, p += 3) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
+  if (tn > TLN) {
+    // more LEDs than the list holds: send the whole frame
+    const uint8_t* p = FB;
+    for (int32_t y = 0; y < H; y++)
+      for (int32_t x = 0; x < W; x++, p += 3) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
+    memset(FB, 0, W * H * 3);
+    PFCanvas::present();
+    return;
+  }
+  // setFrame() left the frame dark, so only the LEDs drawn are sent, then cleared for the next
+  for (int32_t k = 0; k < tn; k++) {
+    const int32_t t = TL[k];
+    const uint8_t* o = FB + t * 3;
+    PFCanvas::setPixel(t & (W - 1), t >> 6, o[0], o[1], o[2]);
+  }
+  for (int32_t k = 0; k < tn; k++) {
+    uint8_t* o = FB + TL[k] * 3;
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 0;
+  }
   PFCanvas::present();
 }
 

@@ -19,27 +19,28 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
-const SUB = 4; // sub-steps of the discs a step
+const SUB = 3; // sub-steps of the discs a step
 const N = 160; // discs
 const SL = 6; // contacts a disc remembers, those with discs of higher number
 const RL = 10; // contacts a disc draws
 const ONE = 65536; // an LED in positions, Q16
 const OFFY = 1073741823; // where a disc out of play sits, so it sorts last
-const G = 104; // gravity, Q16 LED a sub-step squared, about 90 LEDs a second squared
-const KN = 852; // normal stiffness over a 3 LED disc's mass, Q12 a sub-step squared
-const CN = 1400; // normal damping
-const KT = 428; // tangential stiffness
-const CT = 320; // tangential damping
-const CR = 256; // rolling damping
-const VCAP = 40000; // fastest a disc moves, Q16 LED a sub-step
-const VFAST = 6000; // faster than this, about 22 LEDs a second, a disc is drawn whole
+const G = 185; // gravity, Q16 LED a sub-step squared, about 90 LEDs a second squared
+const KN = 1515; // normal stiffness over a 3 LED disc's mass, Q12 a sub-step squared
+const CN = 1600; // normal damping
+const KT = 761; // tangential stiffness
+const CT = 427; // tangential damping
+const CR = 341; // rolling damping
+const VCAP = 53333; // fastest a disc moves, Q16 LED a sub-step
+const VFAST = 8000; // faster than this, about 22 LEDs a second, a disc is drawn whole
 const NEAR = 4096; // a sixteenth of an LED: closer than this a contact is remembered
-const RMAX2 = 10 * ONE; // nothing closer in height than this can touch
+const RMAXR = 311296; // the largest radius Mix gives, 4.75 LEDs
 const PRE = 300; // steps run before the first frame
 const NM = 384; // fringe colours, 64 to an order
 const SOFT = 48; // softening of the point load, 16ths of an LED squared
 const FCAP = 16000; // largest force drawn
-const FMIN = 24; // smallest force drawn
+const FMIN = 43; // smallest force a fading contact keeps
+const FDRAW = 150; // smallest force drawn, about four fifths of a disc's weight
 // shelves: surface row, left end, right end, in LEDs
 const SHY = [34, 66, 98, 126];
 const SHA = [0, 22, 0, 22];
@@ -96,21 +97,23 @@ for (let k = 0; k < 4400; k++) {
   RECIP[k] = (1048576 / d) | 0;
 }
 
-function isqrt(n) {
-  let r = 0;
-  let b = 1 << 30;
-  while (b > n) b >>= 2;
-  while (b !== 0) {
-    if (n >= r + b) {
-      n -= r + b;
-      r = (r >> 1) + b;
-    } else r >>= 1;
-    b >>= 2;
+// the same root by Newton's method from a guess at or above it, for a
+// distance that is close to the guess
+function rootFrom(n, x) {
+  let y = (x + ((n / x) | 0)) >> 1;
+  while (y < x) {
+    x = y;
+    y = (x + ((n / x) | 0)) >> 1;
   }
-  return r;
+  return x;
 }
 
+
 const FB = new Uint8Array(W * H * 3);
+// the LEDs drawn this frame, so that only they are sent and cleared after
+const TLN = 8192;
+const TL = new Uint16Array(TLN);
+let tn = 0;
 // a disc's contacts as drawn: inward normal, Q12, and force
 const RX = new Int32Array(N * RL);
 const RY = new Int32Array(N * RL);
@@ -305,7 +308,7 @@ function pair(st, i, j, mu, mur) {
   const nq = rr >> 5;
   const d2 = dxq * dxq + dyq * dyq;
   if (d2 >= nq * nq) return;
-  let dist = isqrt(d2);
+  let dist = d2 > 0 ? rootFrom(d2, nq) : 0;
   if (dist < 1) dist = 1;
   const nx = ((dxq * 4096) / dist) | 0;
   const ny = ((dyq * 4096) / dist) | 0;
@@ -320,6 +323,7 @@ function pair(st, i, j, mu, mur) {
   const vn = (rvx * nx + rvy * ny) >> 12;
   let f = ((KN * ov) >> 12) - ((CN * vn) >> 12);
   if (f < 0) f = 0;
+  else if (f > 65535) f = 65535;
   const vt = ((rvy * nx - rvx * ny) >> 12) - (st.w[i] + st.w[j]);
   let xi = 0;
   let fs = 0;
@@ -381,9 +385,11 @@ function bounds(st, i, mu, mur) {
   const r = st.r[i];
   let shelf = false;
   let lip = false;
-  for (let s = 0; s < NSH; s++) {
+  // only the first shelf below the disc's middle can hold it
+  let s0 = 0;
+  while (s0 < NSH && y >= SHY[s0] * ONE) s0++;
+  for (let s = s0; s < s0 + 1 && s < NSH; s++) {
     const sy = SHY[s] * ONE;
-    if (y >= sy) continue;
     const ov = y + r - sy;
     if (ov <= 0) continue;
     const a = SHA[s] * ONE;
@@ -391,6 +397,7 @@ function bounds(st, i, mu, mur) {
     if (x >= a && x <= b) {
       let f = ((KN * ov) >> 12) + ((CN * st.vy[i]) >> 12);
       if (f < 0) f = 0;
+      else if (f > 65535) f = 65535;
       const vt = st.vx[i] - st.w[i];
       let xi = st.sxi[i] + vt;
       let ft = -((KT * xi) >> 12) - ((CT * vt) >> 12);
@@ -420,13 +427,14 @@ function bounds(st, i, mu, mur) {
       const q = ddx * ddx + ddy * ddy;
       const rq = r >> 5;
       if (q >= rq * rq) continue;
-      let dist = isqrt(q);
+      let dist = q > 0 ? rootFrom(q, rq) : 0;
       if (dist < 1) dist = 1;
       const nx = ((ddx * 4096) / dist) | 0;
       const ny = ((ddy * 4096) / dist) | 0;
       const vn = (st.vx[i] * nx + st.vy[i] * ny) >> 12;
       let f = ((KN * ((rq - dist) << 5)) >> 12) + ((CN * vn) >> 12);
       if (f < 0) f = 0;
+      else if (f > 65535) f = 65535;
       st.fx[i] -= (f * nx) >> 12;
       st.fy[i] -= (f * ny) >> 12;
       st.lfs[i] += (f - st.lfs[i]) >> 4;
@@ -449,6 +457,7 @@ function bounds(st, i, mu, mur) {
   if (x - r < 0) {
     let f = ((KN * (r - x)) >> 12) - ((CN * st.vx[i]) >> 12);
     if (f < 0) f = 0;
+    else if (f > 65535) f = 65535;
     st.fx[i] += f;
     st.wfs[i] += (f - st.wfs[i]) >> 4;
     st.wfd[i] = shown(st.wfs[i], st.wfd[i]);
@@ -457,6 +466,7 @@ function bounds(st, i, mu, mur) {
   } else if (x + r > W * ONE) {
     let f = ((KN * (x + r - W * ONE)) >> 12) + ((CN * st.vx[i]) >> 12);
     if (f < 0) f = 0;
+    else if (f > 65535) f = 65535;
     st.fx[i] -= f;
     st.wfs[i] += (f - st.wfs[i]) >> 4;
     st.wfd[i] = shown(st.wfs[i], st.wfd[i]);
@@ -489,10 +499,15 @@ function substep(st, mu, mur) {
   for (let ii = 0; ii < N; ii++) {
     const a = ord[ii];
     if (st.on[a] === 0) break;
+    const ra = st.r[a] + NEAR + RMAXR;
     for (let jj = ii + 1; jj < N; jj++) {
       const b = ord[jj];
       if (st.on[b] === 0) break;
-      if (y[b] - y[a] >= RMAX2) break;
+      const dy = y[b] - y[a];
+      if (dy >= ra) break;
+      const rr = st.r[a] + st.r[b] + NEAR;
+      const dx = st.x[b] - st.x[a];
+      if (dy >= rr || dx >= rr || dx <= -rr) continue;
       if (a < b) pair(st, a, b, mu, mur);
       else pair(st, b, a, mu, mur);
     }
@@ -577,7 +592,7 @@ function pour(st) {
   }
   const jit = (rndInt(st, 2049) - 1024) * 16;
   spawn(st, free, st.px + jit, -5 * ONE);
-  st.vy[free] = 8000;
+  st.vy[free] = 10667;
   const iv = intervalOf(st);
   st.pwait = iv + rndInt(st, (iv >> 1) + 1);
 }
@@ -656,12 +671,21 @@ function addContact(i, nx, ny, f) {
   const q = i * RL + c;
   RX[q] = nx;
   RY[q] = ny;
-  RF[q] = f > FCAP ? FCAP : f;
+  // forces in the units of the sub-step, nine sixteenths of them in the units the colours were set in
+  const g = (f * 9) >> 4;
+  RF[q] = g > FCAP ? FCAP : g;
   RC[i] = c + 1;
 }
 
 const CX = new Int32Array(RL);
 const CY = new Int32Array(RL);
+// a disc's LEDs: offset from its middle, distance squared, place in the frame, and the two stresses
+const PXO = new Int32Array(128);
+const PYO = new Int32Array(128);
+const PQ = new Int32Array(128);
+const PO = new Int32Array(128);
+const PH = new Int32Array(128);
+const PS = new Int32Array(128);
 
 function drawDisc(st, i, sc) {
   const cx = st.sx[i];
@@ -681,57 +705,98 @@ function drawDisc(st, i, sc) {
   const sp = (st.vx[i] < 0 ? -st.vx[i] : st.vx[i]) + (st.vy[i] < 0 ? -st.vy[i] : st.vy[i]);
   const ri = r4 > 12 && sp < VFAST ? (r4 - 12) * (r4 - 12) : 0;
   const nc = RC[i];
+  if (nc === 0) {
+    // no load: only the rim, or the whole disc in flight
+    for (let py = ya; py <= yb; py++) {
+      const oy = py * 16 + 8 - cy;
+      for (let px = xa; px <= xb; px++) {
+        const ox = px * 16 + 8 - cx;
+        const q = ox * ox + oy * oy;
+        if (q > rq || q < ri) continue;
+        const t = py * W + px;
+        if (tn < TLN) TL[tn] = t;
+        tn++;
+        const o = t * 3;
+        if (FB[o] < 30) FB[o] = 30;
+        if (FB[o + 1] < 34) FB[o + 1] = 34;
+        if (FB[o + 2] < 42) FB[o + 2] = 42;
+      }
+    }
+    return;
+  }
   const base = i * RL;
   for (let k = 0; k < nc; k++) {
     CX[k] = (RX[base + k] * r4) >> 12;
     CY[k] = (RY[base + k] * r4) >> 12;
   }
+  // the LEDs inside the disc
+  let np = 0;
   for (let py = ya; py <= yb; py++) {
     const oy = py * 16 + 8 - cy;
     for (let px = xa; px <= xb; px++) {
       const ox = px * 16 + 8 - cx;
       const q = ox * ox + oy * oy;
       if (q > rq) continue;
-      // the half difference of the normal stresses and the shear, summed
-      // over the contacts, each a point load on the rim
-      let hx = 0;
-      let sxy = 0;
-      for (let k = 0; k < nc; k++) {
-        const vx = ox - CX[k];
-        const vy = oy - CY[k];
-        const dot = -((vx * RX[base + k] + vy * RY[base + k]) >> 12);
-        if (dot <= 0) continue;
-        const xx = vx * vx;
-        const yy = vy * vy;
-        let d2 = xx + yy;
-        if (d2 > 17599) d2 = 17599;
-        const rc = RECIP[d2 >> 2];
-        const a = (RF[base + k] * ((dot * rc) >> 6)) >> 10;
-        hx += (a * (((xx - yy) * rc) >> 9)) >> 12;
-        sxy += (a * ((vx * vy * rc) >> 8)) >> 12;
-      }
-      // the largest shear, its size by max plus three eighths of min
-      if (hx < 0) hx = -hx;
-      if (sxy < 0) sxy = -sxy;
-      const tau = hx > sxy ? hx + ((sxy * 3) >> 3) : sxy + ((hx * 3) >> 3);
-      let n = (tau * sc) >> 12;
-      if (n > NM - 1) n = NM - 1;
-      let cr = MLR[n];
-      let cg = MLG[n];
-      let cb = MLB[n];
-      if (q >= ri) {
-        cr += 30;
-        cg += 34;
-        cb += 42;
-        if (cr > 255) cr = 255;
-        if (cg > 255) cg = 255;
-        if (cb > 255) cb = 255;
-      }
-      const o = (py * W + px) * 3;
-      if (cr > FB[o]) FB[o] = cr;
-      if (cg > FB[o + 1]) FB[o + 1] = cg;
-      if (cb > FB[o + 2]) FB[o + 2] = cb;
+      PXO[np] = ox;
+      PYO[np] = oy;
+      PQ[np] = q;
+      const t = py * W + px;
+      if (tn < TLN) TL[tn] = t;
+      tn++;
+      PO[np] = t * 3;
+      PH[np] = 0;
+      PS[np] = 0;
+      np++;
     }
+  }
+  // the half difference of the normal stresses and the shear, summed over
+  // the contacts, each a point load on the rim
+  for (let k = 0; k < nc; k++) {
+    const rx = RX[base + k];
+    const ry = RY[base + k];
+    const f = RF[base + k];
+    const kx = CX[k];
+    const ky = CY[k];
+    for (let p = 0; p < np; p++) {
+      const vx = PXO[p] - kx;
+      const vy = PYO[p] - ky;
+      const dot = -((vx * rx + vy * ry) >> 12);
+      if (dot <= 0) continue;
+      const xx = vx * vx;
+      const yy = vy * vy;
+      let d2 = xx + yy;
+      if (d2 > 17599) d2 = 17599;
+      const rc = RECIP[d2 >> 2];
+      const a = (f * ((dot * rc) >> 6)) >> 10;
+      PH[p] += (a * (((xx - yy) * rc) >> 9)) >> 12;
+      PS[p] += (a * ((vx * vy * rc) >> 8)) >> 12;
+    }
+  }
+  for (let p = 0; p < np; p++) {
+    let hx = PH[p];
+    let sxy = PS[p];
+    const q = PQ[p];
+    // the largest shear, its size by max plus three eighths of min
+    if (hx < 0) hx = -hx;
+    if (sxy < 0) sxy = -sxy;
+    const tau = hx > sxy ? hx + ((sxy * 3) >> 3) : sxy + ((hx * 3) >> 3);
+    let n = (tau * sc) >> 12;
+    if (n > NM - 1) n = NM - 1;
+    let cr = MLR[n];
+    let cg = MLG[n];
+    let cb = MLB[n];
+    if (q >= ri) {
+      cr += 30;
+      cg += 34;
+      cb += 42;
+      if (cr > 255) cr = 255;
+      if (cg > 255) cg = 255;
+      if (cb > 255) cb = 255;
+    }
+    const o = PO[p];
+    if (cr > FB[o]) FB[o] = cr;
+    if (cg > FB[o + 1]) FB[o + 1] = cg;
+    if (cb > FB[o + 2]) FB[o + 2] = cb;
   }
 }
 
@@ -739,7 +804,10 @@ function shelves() {
   for (let s = 0; s < NSH; s++) {
     for (let yy = SHY[s]; yy < SHY[s] + 2 && yy < H; yy++) {
       for (let x = SHA[s]; x < SHB[s]; x++) {
-        const o = (yy * W + x) * 3;
+        const t = yy * W + x;
+        if (tn < TLN) TL[tn] = t;
+        tn++;
+        const o = t * 3;
         FB[o] = 40;
         FB[o + 1] = 38;
         FB[o + 2] = 46;
@@ -751,7 +819,7 @@ function shelves() {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  FB.fill(0);
+  tn = 0;
   shelves();
   RC.fill(0);
   for (let i = 0; i < N; i++) {
@@ -759,21 +827,38 @@ export function draw(display, params) {
     const base = i * SL;
     for (let s = 0; s < st.ca[i]; s++) {
       const f = st.da[base + s];
-      if (f < FMIN) continue;
+      if (f < FDRAW) continue;
       const j = st.pa[base + s] - 1;
       addContact(i, st.ua[base + s], st.va[base + s], f);
       addContact(j, -st.ua[base + s], -st.va[base + s], f);
     }
-    if (st.sfd[i] >= FMIN) addContact(i, 0, 4096, st.sfd[i]);
-    if (st.wfd[i] >= FMIN) addContact(i, st.wsg[i] * 4096, 0, st.wfd[i]);
-    if (st.lfd[i] >= FMIN) addContact(i, st.lnx[i], st.lny[i], st.lfd[i]);
+    if (st.sfd[i] >= FDRAW) addContact(i, 0, 4096, st.sfd[i]);
+    if (st.wfd[i] >= FDRAW) addContact(i, st.wsg[i] * 4096, 0, st.wfd[i]);
+    if (st.lfd[i] >= FDRAW) addContact(i, st.lnx[i], st.lny[i], st.lfd[i]);
   }
   const sc = 96 + ((st.k2 * 3) >> 4);
   for (let i = 0; i < N; i++) if (st.on[i] !== 0) drawDisc(st, i, sc);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const k = (y * W + x) * 3;
-      display.setPixel(x, y, FB[k], FB[k + 1], FB[k + 2]);
+  if (tn > TLN) {
+    // more LEDs than the list holds: send the whole frame
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const k = (y * W + x) * 3;
+        display.setPixel(x, y, FB[k], FB[k + 1], FB[k + 2]);
+      }
     }
+    FB.fill(0);
+    return;
+  }
+  // the frame starts dark, so only the LEDs drawn are sent, then cleared for the next
+  for (let k = 0; k < tn; k++) {
+    const t = TL[k];
+    const o = t * 3;
+    display.setPixel(t & (W - 1), t >> 6, FB[o], FB[o + 1], FB[o + 2]);
+  }
+  for (let k = 0; k < tn; k++) {
+    const o = TL[k] * 3;
+    FB[o] = 0;
+    FB[o + 1] = 0;
+    FB[o + 2] = 0;
   }
 }
