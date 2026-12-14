@@ -13,7 +13,7 @@
 //
 // Knob 1: Tiers. How many tiers the tower has, three big glasses at -1, six at the opening and nine small ones at 1.
 // Knob 2: Coupe. The shape of the glasses: tall narrow flutes at 0, round bowls at the opening and wide shallow coupes at 4.
-// Knob 3: Leak. The pinhole at the bottom of every bowl, letting the oldest band down the hollow stem into the tray: at -1 the glasses are sealed and the bands stay where they lie, at the opening a full glass is half gone in about 40 s, at 1 they drain almost as fast as they fill and only the top tiers hold liquid.
+// Knob 3: Leak. The pinhole at the bottom of every bowl, letting the oldest band down the hollow stem into the tray: at -1 the glasses are sealed and the bands stay where they lie, at the opening a full glass is half gone in about 40 s, at 1 in about 5 s, so only the top two tiers hold liquid while a bottle pours.
 // Knob 4: Aim. How far out the pourer reaches: at -1 every bottle goes into the top glass, at the opening into the top glass or now and then one of the two below it, and past the opening the pourer leans out to the tower's two edges, so at 1 the corner glasses fill and the top stays dry.
 
 const W = 64;
@@ -426,7 +426,7 @@ function step(st) {
   }
   let lam;
   if (st.k3 <= 0) lam = (20 * (st.k3 + 4096)) >> 12;
-  else lam = 20 + (((546 - 20) * st.k3) >> 12);
+  else lam = 20 + ((140 * ((st.k3 * st.k3) >> 12)) >> 12);
   const CAP = st.CAP;
   const rref = st.rref;
   for (let r = 0; r < st.n; r++) {

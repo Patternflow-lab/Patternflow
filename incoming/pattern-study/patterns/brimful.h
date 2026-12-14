@@ -445,7 +445,7 @@ static void step() {
   }
   int32_t lam;
   if (k3V <= 0) lam = (20 * (k3V + 4096)) >> 12;
-  else lam = 20 + (((546 - 20) * k3V) >> 12);
+  else lam = 20 + ((140 * ((k3V * k3V) >> 12)) >> 12);
   for (int32_t r = 0; r < n; r++) {
     for (int32_t i = 0; i <= r; i++) {
       const int32_t b = idx(r, i);
