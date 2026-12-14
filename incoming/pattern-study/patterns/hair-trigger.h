@@ -64,7 +64,7 @@ static const int32_t KEEPH[5] = {224, 224, 224, 232, 240};
 static const int32_t PAL[NPAL][3] = {
     {255, 226, 176}, {255, 70, 120}, {50, 210, 255}, {255, 150, 24}, {130, 255, 70}, {170, 96, 255},
 };
-static const int32_t PLASTIC[3] = {84, 82, 78};
+static const int32_t PLASTIC[3] = {100, 98, 93};
 
 static int16_t SIN[4096];
 static uint8_t* BG = nullptr;  // the floor under the lamp
