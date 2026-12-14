@@ -613,12 +613,6 @@ function step(st) {
     st.tpx = nx;
     st.tpy = ny;
   }
-  if (e2 < 10000) {
-    st.col = (st.col + 1 + ((e3 >>> 4) % 3)) & 3;
-    st.lean = -st.lean;
-    st.edge = (e3 >>> 20) & 31;
-    if ((e3 & 1) === 1) st.back = 360 + ((e3 >>> 24) & 127);
-  }
   // the paper slides a LED every fourth step toward where it is going
   st.n++;
   if (st.px !== st.tpx && (st.n & 3) === 0) st.px += st.px < st.tpx ? 1 : -1;
@@ -668,7 +662,17 @@ function step(st) {
     }
     if (st.back > 0) st.back--;
     st.band++;
-    if (st.back === 0 && st.mode === 0 && (st.band > 900 || (st.band > 120 && bandCover(st) >= 20))) st.pull = PULL * 2;
+    if (st.back === 0 && st.mode === 0 && (st.band > 900 || (st.band > 120 && bandCover(st) >= 20))) {
+      st.pull = PULL * 2;
+      // one pull in four the hand puts the wax down and takes another, and leans its strokes the
+      // other way; half those times it goes back up over the finished work with the new one first
+      if ((e2 & 3) === 0) {
+        st.col = (st.col + 1 + ((e3 >>> 4) % 3)) & 3;
+        st.lean = -st.lean;
+        st.edge = (e3 >>> 20) & 31;
+        if ((e3 & 1) === 1) st.back = 360 + ((e3 >>> 24) & 127);
+      }
+    }
   }
   // fresh wax stops shining
   for (let y = 0; y < H; y++) {

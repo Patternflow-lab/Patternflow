@@ -533,12 +533,6 @@ static void step() {
     tpx = nx;
     tpy = ny;
   }
-  if (e2 < 10000u) {
-    col = (col + 1 + (int32_t)((e3 >> 4) % 3)) & 3;
-    lean = -lean;
-    edge = (int32_t)((e3 >> 20) & 31);
-    if ((e3 & 1) == 1) back = 360 + (int32_t)((e3 >> 24) & 127);
-  }
   nst++;
   if (px != tpx && (nst & 3) == 0) px += px < tpx ? 1 : -1;
   if (py != tpy && (nst & 3) == 2) py += py < tpy ? 1 : -1;
@@ -582,7 +576,17 @@ static void step() {
     }
     if (back > 0) back--;
     band++;
-    if (back == 0 && mode == 0 && (band > 900 || (band > 120 && bandCover() >= 20))) pull = PULL * 2;
+    if (back == 0 && mode == 0 && (band > 900 || (band > 120 && bandCover() >= 20))) {
+      pull = PULL * 2;
+      // one pull in four the hand takes another wax and leans the other way; half those times it
+      // goes back up over the finished work with the new one first
+      if ((e2 & 3) == 0) {
+        col = (col + 1 + (int32_t)((e3 >> 4) % 3)) & 3;
+        lean = -lean;
+        edge = (int32_t)((e3 >> 20) & 31);
+        if ((e3 & 1) == 1) back = 360 + (int32_t)((e3 >> 24) & 127);
+      }
+    }
   }
   for (int32_t y = 0; y < H; y++) {
     const int pr = ((top + y - py) % R) * W;
