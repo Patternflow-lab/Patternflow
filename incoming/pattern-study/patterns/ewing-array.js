@@ -1,0 +1,336 @@
+// ===== Patternflow pattern =====
+// Title:   Ewing Array
+// Family:  magnetism
+// Idea:    A board of magnetised needles, each free to swing on its own pivot and held by the fields of its neighbours, is worked by a magnet that wanders round it: the needles settle into chains and closed rings that hold against the magnet as it turns, until the strain is too much and a whole group swings over at once, the swing running from needle to needle and the steel catching the lamp as it goes, and the group rings for a moment before it settles into its new grip.
+// Author:  patternflow-lab
+// Date:    2026-12-14
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: James Alfred Ewing's model of magnetic hysteresis (1890), in which a board of pivoted compass needles that act only on each other holds its arrangement against a rising field and then gives way in sudden collapses. Original code, pattern round 474.
+// Round:   474
+// ===============================
+// @matrix 64x128
+// @knobs Grip=-1..1, Lattice=0..4, Oil=-1..1, Magnet=-1..1
+//
+// Knob 1: Grip. How hard the needles hold each other against the magnet.
+// Knob 2: Lattice. How the pivots are laid out: a square grid, a brick bond, a jumble.
+// Knob 3: Oil. How thick the oil the needles turn in is.
+// Knob 4: Magnet. How strong the magnet that wanders round the board is.
+
+const W = 64;
+const H = 128;
+const NP = W * H;
+const NC = 8; // needles across
+const NR = 16; // needles down
+const N = NC * NR;
+const NB = 24; // neighbours each needle feels at most
+const TICK = 16667; // microseconds a step, 60 steps a second
+const PRE = 1200; // steps run before the first frame, 20 s
+const HALF = 56; // a needle's half length, 16ths of an LED
+
+// a quarter of a sine wave in 1024 steps, 16384ths, from a series in whole numbers so every copy builds the same
+const QS = new Int32Array(1025);
+for (let t = 0; t <= 1024; t++) {
+  const z = t * 64; // 65536ths of a quarter turn
+  const z2 = Math.floor((z * z) / 65536);
+  let p = 11;
+  p = 307 - Math.floor((p * z2) / 65536);
+  p = 5223 - Math.floor((p * z2) / 65536);
+  p = 42334 - Math.floor((p * z2) / 65536);
+  p = 102944 - Math.floor((p * z2) / 65536);
+  QS[t] = Math.min(16384, Math.floor((Math.floor((p * z) / 65536) * 16384 + 32768) / 65536));
+}
+// sine of an angle in 65536ths of a turn, 16384ths
+function sn(a) {
+  a &= 65535;
+  const q = a >> 14;
+  const i = (a & 16383) >> 4;
+  if (q === 0) return QS[i];
+  if (q === 1) return QS[1024 - i];
+  if (q === 2) return -QS[i];
+  return -QS[1024 - i];
+}
+const cs = (a) => sn(a + 16384);
+// the angle whose tangent is t/1024, for t up to 1024, in 65536ths of a turn
+const AT = new Int32Array(1025);
+{
+  let i = 0;
+  for (let t = 0; t <= 1024; t++) {
+    while (i < 512 && QS[i] * 1024 < t * QS[1024 - i]) i++;
+    AT[t] = i * 16;
+  }
+}
+function atan2i(y, x) {
+  const ax = x < 0 ? -x : x;
+  const ay = y < 0 ? -y : y;
+  if (ax === 0 && ay === 0) return 0;
+  let b;
+  if (ax >= ay) b = AT[Math.floor((ay * 1024) / ax)];
+  else b = 16384 - AT[Math.floor((ax * 1024) / ay)];
+  if (x < 0) b = 32768 - b;
+  if (y < 0) b = 65536 - b;
+  return b & 65535;
+}
+// the floor of the square root
+function isqrt(n) {
+  if (n <= 0) return 0;
+  let lo = 0;
+  let hi = 1;
+  while (hi * hi <= n) hi *= 2;
+  while (hi - lo > 1) {
+    const m = Math.floor((lo + hi) / 2);
+    if (m * m <= n) lo = m;
+    else hi = m;
+  }
+  return lo;
+}
+// 2 to the power y/4096 times b
+function pow2(b, y) {
+  const e = y >> 12;
+  const f = y - (e << 12);
+  const fr = 4096 + ((f * (2689 + ((f * 1407) >> 12))) >> 12);
+  const v = b * fr;
+  return e >= 0 ? (v >> 12) << e : v >> (12 - e);
+}
+// how much a needle shines for its angle to the lamp's line (half turns in 256 steps), 256ths: cos^4 of twice the angle
+const GL = new Int32Array(256);
+for (let k = 0; k < 256; k++) {
+  let c = cs(k * 256);
+  if (c < 0) c = 0;
+  let v = c; // 16384ths
+  v = Math.floor((v * v) / 16384);
+  v = Math.floor((v * v) / 16384);
+  GL[k] = v >> 6;
+}
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
+function next(st) {
+  let s = st.seed;
+  s = (s ^ (s << 13)) >>> 0;
+  s = (s ^ (s >>> 17)) >>> 0;
+  s = (s ^ (s << 5)) >>> 0;
+  st.seed = s;
+  return s;
+}
+const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
+
+// needles: pivot (16ths of an LED), angle (65536ths of a turn, north end), turning speed (16ths of an angle a step)
+const PX = new Int32Array(N);
+const PY = new Int32Array(N);
+const JX = new Int32Array(N); // each pivot's own shove in the jumble, 16ths of an LED
+const JY = new Int32Array(N);
+const A = new Int32Array(N);
+const WV = new Int32Array(N);
+const TQ = new Int32Array(N);
+// neighbours: who, how strongly (4096ths of a nearest neighbour), and twice the angle of the line between
+const NBN = new Int32Array(N);
+const NBQ = new Int32Array(N * NB);
+const NBC = new Int32Array(N * NB);
+const NB2 = new Int32Array(N * NB);
+// the frame
+const FR = new Uint8Array(NP);
+const FG = new Uint8Array(NP);
+const FB = new Uint8Array(NP);
+
+function newState() {
+  return {
+    seed: 1,
+    k1: 0,
+    k2: 2048,
+    k3: 0,
+    k4: 245,
+    lat: -1, // the Lattice the neighbour table was built for
+    // the magnet's three phases and the lamp's
+    p1: 0,
+    p2: 0,
+    p3: 0,
+    pl: 0,
+    tap: 0, // steps to the next knock on the board
+    tacc: 0,
+    init: false,
+  };
+}
+
+function readKnobs(st, kv) {
+  st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
+  st.k2 = Math.max(0, Math.min(4096, Math.floor(kv[1] * 1024)));
+  st.k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
+  st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
+}
+
+// lay the pivots out for Lattice and find each needle's neighbours
+function lay(st) {
+  const k2 = st.k2;
+  st.lat = k2;
+  const off = Math.max(0, 2048 - k2); // 2048 a brick bond, 0 a square grid
+  const jit = Math.max(0, k2 - 2048); // 0 none, 2048 a full jumble
+  for (let j = 0; j < NR; j++) {
+    for (let i = 0; i < NC; i++) {
+      const k = j * NC + i;
+      const sh = (j & 1) === 0 ? -1 : 1;
+      PX[k] = i * 128 + 64 + Math.floor((sh * 32 * off) / 2048) + Math.floor((JX[k] * jit) / 2048);
+      PY[k] = j * 128 + 64 + Math.floor((JY[k] * jit) / 2048);
+    }
+  }
+  for (let k = 0; k < N; k++) {
+    let n = 0;
+    for (let q = 0; q < N && n < NB; q++) {
+      if (q === k) continue;
+      const dx = PX[k] - PX[q];
+      const dy = PY[k] - PY[q];
+      const r2 = dx * dx + dy * dy;
+      if (r2 > 85000) continue; // 18 LEDs
+      const r = isqrt(r2);
+      NBQ[k * NB + n] = q;
+      // 4096 at 8 LEDs (128 sixteenths), falling as the cube
+      NBC[k * NB + n] = Math.min(16384, Math.floor((4096 * 2097152) / (r2 * r)));
+      NB2[k * NB + n] = (atan2i(dy, dx) * 2) & 65535;
+      n++;
+    }
+    NBN[k] = n;
+  }
+}
+
+function step(st) {
+  if (st.k2 !== st.lat) lay(st);
+  st.p1 = (st.p1 + 7) & 65535;
+  st.p2 = (st.p2 + 11) & 65535;
+  st.p3 = (st.p3 + 5) & 65535;
+  st.pl = (st.pl + 2) & 65535;
+  // the magnet: wanders round the board on two slow swings, sometimes right over it, and turns as it goes
+  const mx = 512 + Math.floor((900 * sn(st.p1)) / 16384);
+  const my = 1024 + Math.floor((1500 * sn(st.p2 + 9000)) / 16384);
+  const mg = (st.p3 * 3 + Math.floor((12000 * sn(st.p1 + st.p2)) / 16384)) & 65535;
+  const k4 = st.k4 + 4096; // 0 to 8192
+  const ms = Math.floor((k4 * k4) / 1024); // 0 at -1, 16384 at 0, 65536 at 1
+  const grip = pow2(4096, st.k1 * 2); // a quarter to four times
+  // Oil: how much of its speed a needle keeps a step
+  const keep = 4096 - pow2(90, st.k3 * 2);
+  for (let k = 0; k < N; k++) {
+    const a = A[k];
+    let t = 0;
+    const base = k * NB;
+    for (let n = 0; n < NBN[k]; n++) {
+      const b = A[NBQ[base + n]];
+      const s1 = sn(b - a);
+      const s2 = sn(NB2[base + n] - a - b);
+      t += (NBC[base + n] * (s1 + 3 * s2)) >> 15;
+    }
+    t = Math.floor((t * grip) / 4096);
+    // the magnet, a dipole softened by its 6 LED height under the board
+    const dx = PX[k] - mx;
+    const dy = PY[k] - my;
+    const r2 = dx * dx + dy * dy + 9216;
+    const r = isqrt(r2);
+    const c = Math.min(32767, Math.floor((ms * 2097152) / Math.floor((r2 * r) / 64)));
+    const ph = (atan2i(dy, dx) * 2) & 65535;
+    t += (c * (sn(mg - a) + 3 * sn(ph - a - mg))) >> 15;
+    TQ[k] = t;
+  }
+  for (let k = 0; k < N; k++) {
+    let w = WV[k];
+    const t = TQ[k];
+    // a pivot sticks while the pull on it is weak and it is all but still
+    if (w > -24 && w < 24 && t > -160 && t < 160) {
+      WV[k] = 0;
+      continue;
+    }
+    w += t >> 2;
+    w = Math.floor((w * keep) / 4096);
+    if (w > 40000) w = 40000;
+    if (w < -40000) w = -40000;
+    WV[k] = w;
+    A[k] = (A[k] + (w >> 4)) & 65535;
+  }
+  // now and then a knock on the board shakes every needle a little
+  if (--st.tap <= 0) {
+    st.tap = 1500 + rndInt(st, 2400);
+    for (let k = 0; k < N; k++) WV[k] += rndInt(st, 2400) - 1200;
+  }
+}
+
+function begin(st) {
+  st.seed = rnd32() | 1;
+  for (let k = 0; k < N; k++) {
+    JX[k] = rndInt(st, 96) - 48;
+    JY[k] = rndInt(st, 96) - 48;
+    A[k] = rndInt(st, 65536);
+    WV[k] = 0;
+  }
+  st.p1 = rndInt(st, 65536);
+  st.p2 = rndInt(st, 65536);
+  st.p3 = rndInt(st, 65536);
+  st.pl = rndInt(st, 65536);
+  st.tap = 600 + rndInt(st, 1200);
+  lay(st);
+  for (let k = 0; k < PRE; k++) step(st);
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const st = params.st;
+  readKnobs(st, (input && input.knobValues) || [0, 2, 0, 0.06]);
+  let us = Math.round(dt * 1e6);
+  if (us > 100000) us = 100000;
+  if (!st.init) {
+    st.init = true;
+    begin(st);
+  }
+  st.tacc += us;
+  while (st.tacc >= TICK) {
+    st.tacc -= TICK;
+    step(st);
+  }
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.init) update(0, null, params);
+  const st = params.st;
+  FR.fill(7);
+  FG.fill(8);
+  FB.fill(13);
+  const lamp = st.pl;
+  for (let k = 0; k < N; k++) {
+    const a = A[k];
+    const ca = cs(a); // 16384ths
+    const sa = sn(a);
+    const g = GL[((a - lamp) & 32767) >> 7]; // 256ths
+    const cx = PX[k];
+    const cy = PY[k];
+    const x0 = Math.max(0, (cx - HALF - 16) >> 4);
+    const x1 = Math.min(W - 1, (cx + HALF + 16) >> 4);
+    const y0 = Math.max(0, (cy - HALF - 16) >> 4);
+    const y1 = Math.min(H - 1, (cy + HALF + 16) >> 4);
+    for (let y = y0; y <= y1; y++) {
+      const py = y * 16 + 8 - cy;
+      for (let x = x0; x <= x1; x++) {
+        const px = x * 16 + 8 - cx;
+        const u = (px * ca + py * sa) >> 14; // 16ths of an LED along the needle, north positive
+        const au = u < 0 ? -u : u;
+        if (au > HALF) continue;
+        let v = (py * ca - px * sa) >> 14;
+        if (v < 0) v = -v;
+        const wd = 22 - ((22 * au) / HALF | 0) + 8; // half width plus half an LED, 16ths
+        const cov = wd - v; // 16ths
+        if (cov <= 0) continue;
+        const cv = cov > 16 ? 16 : cov;
+        const p = y * W + x;
+        let r;
+        let gg;
+        let bb;
+        if (u > 0) {
+          r = 196 + ((50 * g) >> 8);
+          gg = 30 + ((150 * g) >> 8);
+          bb = 26 + ((130 * g) >> 8);
+        } else {
+          r = 112 + ((128 * g) >> 8);
+          gg = 124 + ((120 * g) >> 8);
+          bb = 150 + ((96 * g) >> 8);
+        }
+        FR[p] = FR[p] + (((r - FR[p]) * cv) >> 4);
+        FG[p] = FG[p] + (((gg - FG[p]) * cv) >> 4);
+        FB[p] = FB[p] + (((bb - FB[p]) * cv) >> 4);
+      }
+    }
+  }
+  for (let p = 0; p < NP; p++) display.setPixel(p & 63, p >> 6, FR[p], FG[p], FB[p]);
+}
