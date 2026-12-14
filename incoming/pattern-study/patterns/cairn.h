@@ -96,6 +96,7 @@ static uint8_t LEDGE[W * (H - GY)];
 static int32_t OUT[3];
 static int32_t L[6];
 static int32_t LIT[W];
+static int32_t FOOT[W];  // the shade of the stack's foot on the ledge's lip, 256ths
 static int32_t SMO[256];  // smoothstep over a cell, 256ths
 static int32_t C1[8], C2[13];
 static int32_t CD[17];  // the cloud read every fourth LED along a row
@@ -716,13 +717,14 @@ static void rowNoise(int32_t* C, int32_t v, int32_t base, int32_t cnt) {
 // how much of the low sun gets through the clouds at a point, 4096ths
 static int32_t sunAt(int32_t x8, int32_t y8) {
   const int32_t nz = cnoise(x8 * 13 + cu1 + 524288, y8 * 13 + cv1);
-  int32_t s = 1500 + (nz - 92) * 46;
-  if (s < 1500) s = 1500;
+  int32_t s = 1600 + (nz - 96) * 52;
+  if (s < 1600) s = 1600;
   if (s > 4096) s = 4096;
   return s;
 }
 
-static void drawStone(int32_t id, int32_t sun) {
+// ux, ua: the middle and half width of the stone sitting on this one, whose foot shades its top; ua 0 for none
+static void drawStone(int32_t id, int32_t sun, int32_t ux, int32_t ua) {
   const int32_t a = SA[id];
   const int32_t b = SB[id];
   const int32_t c = SP[id];
@@ -764,14 +766,14 @@ static void drawStone(int32_t id, int32_t sun) {
   const int32_t ag = KIND[kd + 1];
   const int32_t abl = KIND[kd + 2];
   const int32_t grain = KIND[kd + 3];
-  const int32_t r1 = (ar * 250) >> 8;
-  const int32_t r2 = (ar * 70) >> 8;
+  const int32_t r1 = (ar * 330) >> 8;
+  const int32_t r2 = (ar * 84) >> 8;
   const int32_t r0 = (ar * 26) >> 8;
-  const int32_t g1 = (ag * 208) >> 8;
-  const int32_t g2 = (ag * 88) >> 8;
+  const int32_t g1 = (ag * 275) >> 8;
+  const int32_t g2 = (ag * 106) >> 8;
   const int32_t g0 = (ag * 28) >> 8;
-  const int32_t b1 = (abl * 160) >> 8;
-  const int32_t b2 = (abl * 120) >> 8;
+  const int32_t b1 = (abl * 210) >> 8;
+  const int32_t b2 = (abl * 144) >> 8;
   const int32_t b0 = (abl * 38) >> 8;
   const int32_t ox = SOX[id];
   const int32_t oy = SOY[id];
@@ -852,6 +854,15 @@ static void drawStone(int32_t id, int32_t sun) {
       if (rr < 0) rr = 0;
       if (gg < 0) gg = 0;
       if (bb < 0) bb = 0;
+      if (ua > 0 && lv < 0 && f > 2000) {
+        const int32_t du = (x << 8) + 128 - ux;
+        if (du > -ua && du < ua) {
+          const int32_t k = 256 - (((f - 2000) * 110) >> 11);
+          rr = (rr * k) >> 8;
+          gg = (gg * k) >> 8;
+          bb = (bb * k) >> 8;
+        }
+      }
       if (cov < 256) {
         rr = (rr * cov + px[0] * (256 - cov)) >> 8;
         gg = (gg * cov + px[1] * (256 - cov)) >> 8;
@@ -872,7 +883,7 @@ void draw() {
   }
   const int32_t sw = sinA(t * 6) >> 4;
   const int32_t az = -9100 + ((sw * 3) >> 1);
-  const int32_t el = 7600;
+  const int32_t el = 4600;
   L[0] = (sinA(az) * cosA(el)) >> 16;
   L[1] = -(cosA(az) * cosA(el)) >> 16;
   L[2] = sinA(el) >> 2;
@@ -908,7 +919,7 @@ void draw() {
       CD[k] = ((n1 * 5) >> 3) + ((n2 * 3) >> 3);
     }
     for (int k = 0; k <= 16; k++) {
-      int32_t dn = (CD[k] - 108) * 3;
+      int32_t dn = (CD[k] - 104) * 4;
       if (dn < 0) dn = 0;
       if (dn > 256) dn = 256;
       SKR[k] = (r << 8) + cr * dn;
@@ -931,13 +942,24 @@ void draw() {
     }
   }
   // the ledge, in and out of the sun
-  for (int32_t x = 0; x < W; x++) LIT[x] = sunAt((x << 8) + 128, GY8);
+  for (int32_t x = 0; x < W; x++) {
+    LIT[x] = sunAt((x << 8) + 128, GY8);
+    FOOT[x] = 256;
+  }
+  if (n > 0) {
+    const int32_t id = KS[0];
+    const int32_t fx0 = (PX[id] - SA[id] + 384) >> 8;
+    const int32_t fx1 = (PX[id] + SA[id] - 384) >> 8;
+    for (int32_t x = fx0 - 1; x <= fx1 + 1; x++)
+      if (x >= 0 && x < W) FOOT[x] = x < fx0 || x > fx1 ? 200 : 140;
+  }
   for (int32_t y = GY; y < H; y++) {
     uint8_t* px = FB + y * W * 3;
     for (int32_t x = 0; x < W; x++) {
       const int32_t nz = LEDGE[(y - GY) * W + x];
       const int32_t lip = y == GY ? 34 : y == GY + 1 ? 14 : 0;
-      const int32_t v = 14 + ((((nz >> 4) + lip + 12 - (y - GY)) * LIT[x]) >> 12);
+      int32_t v = 14 + ((((nz >> 4) + lip + 12 - (y - GY)) * LIT[x]) >> 12);
+      if (y < GY + 2) v = (v * FOOT[x]) >> 8;
       px[0] = (uint8_t)v;
       px[1] = (uint8_t)((v * 15) >> 4);
       px[2] = (uint8_t)((v * 14) >> 4);
@@ -945,7 +967,11 @@ void draw() {
     }
   }
   pose();
-  for (int32_t k = 0; k < n; k++) drawStone(KS[k], sunAt(PX[KS[k]], PY[KS[k]]));
+  for (int32_t k = 0; k < n; k++) {
+    const int32_t id = KS[k];
+    const int32_t up = k + 1 < n ? KS[k + 1] : -1;
+    drawStone(id, sunAt(PX[id], PY[id]), up >= 0 ? PX[up] : 0, up >= 0 ? SA[up] - 128 : 0);
+  }
   if (hand >= 0) {
     const int32_t id = hand;
     int32_t s = (ht * 4096) / (mode == 1 ? 80 : 70);
@@ -960,9 +986,9 @@ void draw() {
       PY[id] = h1 + (((h0 - h1) * e) >> 12);
       PA[id] = 0;
     }
-    drawStone(id, sunAt(PX[id], PY[id]));
+    drawStone(id, sunAt(PX[id], PY[id]), 0, 0);
   }
-  for (int32_t i = 0; i < nf; i++) drawStone(FALL[i], sunAt(PX[FALL[i]], PY[FALL[i]]));
+  for (int32_t i = 0; i < nf; i++) drawStone(FALL[i], sunAt(PX[FALL[i]], PY[FALL[i]]), 0, 0);
   for (int32_t y = 0; y < FRAME_H; y++) {
     const uint8_t* px = FB + y * W * 3;
     for (int32_t x = 0; x < FRAME_W; x++) {

@@ -746,13 +746,14 @@ function rowNoise(C, v, base, cnt) {
 // how much of the low sun gets through the clouds at a point, 4096ths
 function sunAt(st, x8, y8) {
   const n = cnoise(x8 * 13 + st.cu1 + 524288, y8 * 13 + st.cv1);
-  let s = 1500 + (n - 92) * 46;
-  if (s < 1500) s = 1500;
+  let s = 1600 + (n - 96) * 52;
+  if (s < 1600) s = 1600;
   if (s > 4096) s = 4096;
   return s;
 }
 
-function drawStone(id, sun) {
+// ux, ua: the middle and half width of the stone sitting on this one, whose foot shades its top; ua 0 for none
+function drawStone(id, sun, ux, ua) {
   const a = SA[id];
   const b = SB[id];
   const c = SP[id];
@@ -798,14 +799,14 @@ function drawStone(id, sun) {
   const ag = KIND[kd + 1];
   const ab = KIND[kd + 2];
   const grain = KIND[kd + 3];
-  const r1 = (ar * 250) >> 8;
-  const r2 = (ar * 70) >> 8;
+  const r1 = (ar * 330) >> 8;
+  const r2 = (ar * 84) >> 8;
   const r0 = (ar * 26) >> 8;
-  const g1 = (ag * 208) >> 8;
-  const g2 = (ag * 88) >> 8;
+  const g1 = (ag * 275) >> 8;
+  const g2 = (ag * 106) >> 8;
   const g0 = (ag * 28) >> 8;
-  const b1 = (ab * 160) >> 8;
-  const b2 = (ab * 120) >> 8;
+  const b1 = (ab * 210) >> 8;
+  const b2 = (ab * 144) >> 8;
   const b0 = (ab * 38) >> 8;
   const ox = SOX[id];
   const oy = SOY[id];
@@ -886,6 +887,16 @@ function drawStone(id, sun) {
       if (rr < 0) rr = 0;
       if (gg < 0) gg = 0;
       if (bb < 0) bb = 0;
+      // in the shade of the stone above, near the top of this one
+      if (ua > 0 && lv < 0 && f > 2000) {
+        const du = (x << 8) + 128 - ux;
+        if (du > -ua && du < ua) {
+          const k = 256 - (((f - 2000) * 110) >> 11);
+          rr = (rr * k) >> 8;
+          gg = (gg * k) >> 8;
+          bb = (bb * k) >> 8;
+        }
+      }
       const bi = (y * W + x) * 3;
       if (cov < 256) {
         rr = (rr * cov + FB[bi] * (256 - cov)) >> 8;
@@ -901,6 +912,7 @@ function drawStone(id, sun) {
 
 const FB = new Uint8Array(W * H * 3);
 const LIT = new Int32Array(W); // the sun on the ledge, a column at a time
+const FOOT = new Int32Array(W); // and the shade of the stack's foot on its lip, 256ths
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
@@ -908,7 +920,7 @@ export function draw(display, params) {
   // the lights drift through the dusk: the key swings about the upper left, the backdrop warms and cools
   const sw = sinA(st.t * 6) >> 4; // about a turn in three minutes, +-1024
   const az = -9100 + ((sw * 3) >> 1); // the key's bearing from straight up, 65536ths of a turn
-  const el = 7600; // how far it leans toward the eye
+  const el = 4600; // how far it leans toward the eye, low enough that tops and left sides catch it
   L[0] = (sinA(az) * cosA(el)) >> 16;
   L[1] = -(cosA(az) * cosA(el)) >> 16;
   L[2] = sinA(el) >> 2;
@@ -945,7 +957,7 @@ export function draw(display, params) {
       CD[k] = ((n1 * 5) >> 3) + ((n2 * 3) >> 3);
     }
     for (let k = 0; k <= 16; k++) {
-      let dn = (CD[k] - 108) * 3;
+      let dn = (CD[k] - 104) * 4;
       if (dn < 0) dn = 0;
       if (dn > 256) dn = 256;
       SKR[k] = (r << 8) + cr * dn;
@@ -967,20 +979,35 @@ export function draw(display, params) {
       }
     }
   }
-  for (let x = 0; x < W; x++) LIT[x] = sunAt(st, (x << 8) + 128, GY8);
+  for (let x = 0; x < W; x++) {
+    LIT[x] = sunAt(st, (x << 8) + 128, GY8);
+    FOOT[x] = 256;
+  }
+  // the foot of the stack shades the lip of the ledge
+  if (st.n > 0) {
+    const id = KS[0];
+    const fx0 = (PX[id] - SA[id] + 384) >> 8;
+    const fx1 = (PX[id] + SA[id] - 384) >> 8;
+    for (let x = fx0 - 1; x <= fx1 + 1; x++) if (x >= 0 && x < W) FOOT[x] = x < fx0 || x > fx1 ? 200 : 140;
+  }
   for (let y = GY; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = (y * W + x) * 3;
       const n = LEDGE[(y - GY) * W + x];
       const lip = y === GY ? 34 : y === GY + 1 ? 14 : 0;
-      const v = 14 + ((((n >> 4) + lip + 12 - (y - GY)) * LIT[x]) >> 12);
+      let v = 14 + ((((n >> 4) + lip + 12 - (y - GY)) * LIT[x]) >> 12);
+      if (y < GY + 2) v = (v * FOOT[x]) >> 8;
       FB[i] = v;
       FB[i + 1] = (v * 15) >> 4;
       FB[i + 2] = (v * 14) >> 4;
     }
   }
   pose(st);
-  for (let k = 0; k < st.n; k++) drawStone(KS[k], sunAt(st, PX[KS[k]], PY[KS[k]]));
+  for (let k = 0; k < st.n; k++) {
+    const id = KS[k];
+    const up = k + 1 < st.n ? KS[k + 1] : -1;
+    drawStone(id, sunAt(st, PX[id], PY[id]), up >= 0 ? PX[up] : 0, up >= 0 ? SA[up] - 128 : 0);
+  }
   if (st.hand >= 0) {
     const id = st.hand;
     let s = (st.ht * 4096) / (st.mode === 1 ? 80 : 70) | 0;
@@ -995,9 +1022,9 @@ export function draw(display, params) {
       PY[id] = st.h1 + (((st.h0 - st.h1) * e) >> 12);
       PA[id] = 0;
     }
-    drawStone(id, sunAt(st, PX[id], PY[id]));
+    drawStone(id, sunAt(st, PX[id], PY[id]), 0, 0);
   }
-  for (let i = 0; i < st.nf; i++) drawStone(FALL[i], sunAt(st, PX[FALL[i]], PY[FALL[i]]));
+  for (let i = 0; i < st.nf; i++) drawStone(FALL[i], sunAt(st, PX[FALL[i]], PY[FALL[i]]), 0, 0);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = (y * W + x) * 3;
