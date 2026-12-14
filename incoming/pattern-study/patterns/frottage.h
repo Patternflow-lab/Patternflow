@@ -44,7 +44,7 @@ constexpr int NB = (R >> 2) * (W >> 2);  // 4 by 4 blocks the hand keeps count o
 constexpr int Z0 = 104;          // the hand works from this panel row
 constexpr int Z1 = 126;          // to this one
 constexpr int PULL = 16;         // rows the sheet is pulled up at a time
-constexpr int32_t PRE = 2700;    // steps run before the first frame, 45 s
+constexpr int32_t PRE = 4800;    // steps run before the first frame, 80 s
 constexpr int MAXO = 14;         // things in a layer at once
 constexpr int NF = 28;           // numbers a thing keeps
 
@@ -77,6 +77,8 @@ static int32_t hx = 32 << 8, hy = 84 << 8, tx = 32 << 8, ty = 84 << 8;
 static int32_t th = 0, lean = 1, ph = 0, cx = 32 << 8, cy = 84 << 8;
 static int32_t col = 0, edge = 0, nst = 0, mode = 0;
 static int32_t pcx = 0, pcy = 0, plen = 0, pT = 1, pt = 0;
+static int32_t shLo = 1 << 30, shHi = -1;  // the sheet rows where wax still shines
+static bool quiet = false;                  // running ahead before the first frame, where nothing shines
 
 static bool ready() { return HL && HT && WA && WR && WG && WB && SH; }
 
@@ -462,8 +464,14 @@ static void sweep(int32_t ax, int32_t ay, int32_t bx, int32_t by) {
         WB[p] = (uint8_t)(WB[p] + (((cb - WB[p]) * lay) >> 8));
       }
       if (lv > wa) WA[p] = (uint8_t)(wa + (((lv - wa) * al) >> 8) + 1);
-      const int32_t s2 = SH[p] + (lay >> 1);
-      SH[p] = (uint8_t)(s2 > 255 ? 255 : s2);
+      if (!quiet) {
+        const int32_t s2 = SH[p] + (lay >> 1);
+        SH[p] = (uint8_t)(s2 > 255 ? 255 : s2);
+        if (lay > 1) {
+          if (prow < shLo) shLo = prow;
+          if (prow > shHi) shHi = prow;
+        }
+      }
     }
   }
 }
@@ -587,12 +595,28 @@ static void step() {
       }
     }
   }
-  for (int32_t y = 0; y < H; y++) {
-    const int pr = ((top + y - py) % R) * W;
-    for (int x = 0; x < W; x++) {
-      const int32_t v = SH[pr + x];
-      if (v > 0) SH[pr + x] = (uint8_t)(v - (v >> 3) - 1);
+  // fresh wax stops shining, on the rows where some still shines
+  if (shHi >= shLo) {
+    int32_t lo = 1 << 30;
+    int32_t hi = -1;
+    for (int32_t s = shLo; s <= shHi; s++) {
+      const int pr = (s % R) * W;
+      int32_t any = 0;
+      for (int x = 0; x < W; x++) {
+        const int32_t v = SH[pr + x];
+        if (v > 0) {
+          const int32_t nv = v - (v >> 3) - 1;
+          SH[pr + x] = (uint8_t)nv;
+          any |= nv;
+        }
+      }
+      if (any != 0) {
+        if (s < lo) lo = s;
+        hi = s;
+      }
     }
+    shLo = lo;
+    shHi = hi;
   }
 }
 
@@ -630,9 +654,16 @@ static void begin() {
   pull = 0;
   band = 0;
   nst = 0;
+  shLo = 1 << 30;
+  shHi = -1;
   mode = 0;
   nextPatch();
-  for (int32_t k = 0; k < PRE; k++) step();
+  // the shine of the last second is all that shows of it, so the run ahead skips the shine till then
+  for (int32_t k = 0; k < PRE; k++) {
+    quiet = k < PRE - 64;
+    step();
+  }
+  quiet = false;
 }
 
 void setup() {

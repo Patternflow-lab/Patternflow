@@ -29,7 +29,7 @@ const NB = (R >> 2) * (W >> 2); // 4 by 4 blocks the hand keeps count of
 const Z0 = 104; // the hand works from this panel row
 const Z1 = 126; // to this one
 const PULL = 16; // rows the sheet is pulled up at a time
-const PRE = 2700; // steps run before the first frame, 45 s
+const PRE = 4800; // steps run before the first frame, 80 s
 const MAXO = 14; // things in a layer at once
 const NF = 28; // numbers a thing keeps
 
@@ -171,6 +171,9 @@ function newState() {
     col: 0,
     edge: 0,
     n: 0, // steps taken
+    shLo: 1 << 30, // the sheet rows where wax still shines
+    shHi: -1,
+    quiet: false, // running ahead before the first frame, where nothing shines
     mode: 0, // 0 the hand going to a patch with the crayon lifted, 1 rubbing it
     pcx: 0, // the patch's middle, its half length across the strokes, its steps and how far in
     pcy: 0,
@@ -537,8 +540,14 @@ function sweep(st, ax, ay, bx, by) {
         WB[p] += ((cb - WB[p]) * lay) >> 8;
       }
       if (lv > wa) WA[p] = wa + (((lv - wa) * al) >> 8) + 1;
-      const sh = SH[p] + (lay >> 1);
-      SH[p] = sh > 255 ? 255 : sh;
+      if (!st.quiet) {
+        const sh = SH[p] + (lay >> 1);
+        SH[p] = sh > 255 ? 255 : sh;
+        if (lay > 1) {
+          if (prow < st.shLo) st.shLo = prow;
+          if (prow > st.shHi) st.shHi = prow;
+        }
+      }
     }
   }
 }
@@ -671,13 +680,28 @@ function step(st) {
       }
     }
   }
-  // fresh wax stops shining
-  for (let y = 0; y < H; y++) {
-    const pr = ((st.top + y - st.py) % R) * W;
-    for (let x = 0; x < W; x++) {
-      const v = SH[pr + x];
-      if (v > 0) SH[pr + x] = v - (v >> 3) - 1;
+  // fresh wax stops shining, on the rows where some still shines
+  if (st.shHi >= st.shLo) {
+    let lo = 1 << 30;
+    let hi = -1;
+    for (let s = st.shLo; s <= st.shHi; s++) {
+      const pr = (s % R) * W;
+      let any = 0;
+      for (let x = 0; x < W; x++) {
+        const v = SH[pr + x];
+        if (v > 0) {
+          const nv = v - (v >> 3) - 1;
+          SH[pr + x] = nv;
+          any |= nv;
+        }
+      }
+      if (any !== 0) {
+        if (s < lo) lo = s;
+        hi = s;
+      }
     }
+    st.shLo = lo;
+    st.shHi = hi;
   }
 }
 
@@ -703,7 +727,12 @@ function begin(st) {
   st.hx = 32 << 8;
   st.hy = 84 << 8;
   nextPatch(st);
-  for (let k = 0; k < PRE; k++) step(st);
+  // the shine of the last second is all that shows of it, so the run ahead skips the shine till then
+  for (let k = 0; k < PRE; k++) {
+    st.quiet = k < PRE - 64;
+    step(st);
+  }
+  st.quiet = false;
 }
 
 export function update(dt, input, params) {
