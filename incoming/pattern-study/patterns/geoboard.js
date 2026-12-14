@@ -36,13 +36,13 @@ const LIFTN = 10; // steps a band takes to leave
 // rubber colours
 const PAL = [
   [232, 60, 40],
-  [246, 166, 26],
+  [250, 122, 18],
   [96, 196, 60],
   [20, 178, 160],
   [46, 104, 236],
   [142, 70, 222],
   [238, 78, 140],
-  [214, 160, 100],
+  [228, 212, 40],
 ];
 const NPAL = PAL.length;
 
