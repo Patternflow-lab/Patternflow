@@ -12,7 +12,7 @@
 // @knobs Visitor=-1..1, Strands=0..4, Haste=-1..1, Weight=-1..1
 //
 // Knob 1: Visitor. Who comes through. At -1 mostly a cat, a low round gap that only the feet of the strands lift round; at -0.5 a child; at the opening a grown person, head and shoulders and a long gap to the floor; from 0.5 they part the strands with both hands first; at 1 two people side by side.
-// Knob 2: Strands. How many strands hang from the rail: 10 at 0, 16 at the opening 2 and 22 at 4. Sparse, each strand swings on its own and the picture is a few lines of colour; dense, the strands touch and a push travels sideways through them.
+// Knob 2: Strands. How many strands hang from the rail: 8 at 0, 14 at the opening 2 and 20 at 4. Sparse, each strand swings on its own and the picture is a few lines of colour; dense, the strands touch and a push travels sideways through them.
 // Knob 3: Haste. How fast the visitor comes in and goes out. At -1 slowly, two and a half seconds each way, and the strands are eased aside and hardly swing; at the opening three quarters of a second; at 1 a quarter of a second, and the strands are flung wide and spun round.
 // Knob 4: Weight. How heavy the beads are against the air. At -1 light: the strands are still again in under a second and stop turning almost at once. At 1 heavy: they swing for several seconds, knocking into each other long after the visitor has gone, and turn back and forth past the picture before they stop.
 //
@@ -23,18 +23,20 @@
 const W = 64;
 const H = 128;
 const NP = W * H;
-const MAXS = 22; // strands at most
+const MAXS = 20; // strands at most
 const NB = 43; // beads a strand, the first one on the rail
 const MAXN = MAXS * NB;
-const TICK = 16667;
+const TICK = 16667; // microseconds a step, 60 steps a second
 const BKR = 92; // the bare bamboo
 const BKG = 64;
-const BKB = 38; // microseconds a step, 60 steps a second
+const BKB = 38;
 const PRE = 90; // steps run before the first frame
 const U = 1024; // places are 1024ths of an LED
 const SP = 3 * U; // a thread link
 const BD = 2458; // beads on neighbouring strands are held this far apart, 2.4 LEDs
 const BD2 = BD * BD;
+const BD2S = BD2 >> 10;
+const SP2 = (SP * SP) >> 10;
 const BR = 1200; // how far a bead's middle keeps out of a visitor
 const GRAV = 104; // 1024ths of an LED a step a step
 const VMAX = 3600; // the most a bead moves in a step
@@ -92,19 +94,19 @@ function pow2(b, y) {
   return e >= 0 ? (v >> 12) << e : v >> (12 - e);
 }
 
-// one bead drawn on the 4 by 4 LEDs round it, for its middle at 64 places an LED apart (8 by 8):
-// how much of each LED it covers, how bright its face is there and how much of its glint
-const KC = new Uint8Array(64 * 16);
-const KS = new Uint8Array(64 * 16);
-const KG = new Uint8Array(64 * 16);
+// one bead drawn on the 3 by 3 LEDs round the one its middle is in, for its middle at 64 places in that LED
+// (8 by 8): how much of each LED it covers, how bright its face is there and how much of its glint
+const KC = new Uint8Array(64 * 9);
+const KS = new Uint8Array(64 * 9);
+const KG = new Uint8Array(64 * 9);
 for (let qy = 0; qy < 8; qy++) {
   for (let qx = 0; qx < 8; qx++) {
-    for (let j = 0; j < 16; j++) {
+    for (let j = 0; j < 9; j++) {
       // from the bead's middle to this LED's middle, 256ths of an LED
-      const dx = ((j & 3) - 1) * 256 - qx * 32 - 16;
-      const dy = ((j >> 2) - 1) * 256 - qy * 32 - 16;
+      const dx = ((j % 3) - 1) * 256 + 128 - qx * 32 - 16;
+      const dy = (dv(j, 3) - 1) * 256 + 128 - qy * 32 - 16;
       const r = isqrt(dx * dx + dy * dy);
-      let c = (400 - r) * 2;
+      let c = (384 - r) * 2;
       c = c < 0 ? 0 : c > 255 ? 255 : c;
       const sx = dx + 90;
       const sy = dy + 90;
@@ -118,7 +120,7 @@ for (let qy = 0; qy < 8; qy++) {
       g = g < 0 ? 0 : g;
       g = dv(g * g, 157);
       g = g > 255 ? 255 : g;
-      const k = (qy * 8 + qx) * 16 + j;
+      const k = (qy * 8 + qx) * 9 + j;
       KC[k] = c;
       KS[k] = s;
       KG[k] = g;
@@ -175,7 +177,7 @@ function next(st) {
 }
 const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 
-// beads: place and last place (1024ths of an LED), colour, flash after a knock, and how far each has rolled
+// beads: place and last place (1024ths of an LED), colour, and the flash after a knock
 const PX = new Int32Array(MAXN);
 const PY = new Int32Array(MAXN);
 const OX = new Int32Array(MAXN);
@@ -189,6 +191,10 @@ const FL = new Int32Array(MAXN);
 const SA = new Int32Array(MAXS);
 const SV = new Int32Array(MAXS);
 const RX = new Int32Array(MAXS); // each strand's place on the rail
+// how far left and right each strand reaches this step, a quarter of an LED wider than its beads, so the sweeps
+// pass over the strands nothing can touch
+const LO = new Int32Array(MAXS);
+const HI = new Int32Array(MAXS);
 // the visitors, up to two at once: where they start and end across, their head and their shoulders
 const VX0 = new Int32Array(2);
 const VX1 = new Int32Array(2);
@@ -201,6 +207,11 @@ const CX = new Int32Array(4);
 const CY = new Int32Array(4);
 const CRAD = new Int32Array(4);
 const CTOP = new Int32Array(4);
+// the sun on the curtain at every eighth LED each way, 9 by 17, worked out once a frame
+const LG = new Int32Array(9 * 17);
+// the draft this step: a part for each strand and a part for each height
+const DS = new Int32Array(MAXS);
+const DK = new Int32Array(NB);
 // the frame
 const FR = new Uint8Array(NP);
 const FG = new Uint8Array(NP);
@@ -401,7 +412,7 @@ function outlines(st) {
 }
 
 function step(st) {
-  const want = 10 + ((st.k2 * 3) >> 10);
+  const want = 8 + ((st.k2 * 3) >> 10);
   if (want !== st.ns) lay(st, want);
   const ns = st.ns;
   st.steps++;
@@ -441,12 +452,16 @@ function step(st) {
   // move every bead on by what it keeps of its speed, gravity and the draft; the draft is under one step of
   // place a step, so it is added by a dither that averages out to it
   const sd = st.steps * 9973;
+  for (let s = 0; s < ns; s++) DS[s] = sn(st.d1 + s * 2300);
+  for (let k = 1; k < NB; k++) DK[k] = sn(st.d2 - k * 1300);
   for (let s = 0; s < ns; s++) {
+    let lo = RX[s];
+    let hi = RX[s];
     for (let k = 1; k < NB; k++) {
       const i = s * NB + k;
       let vx = sr((PX[i] - OX[i]) * keep, 12);
       let vy = sr((PY[i] - OY[i]) * keep, 12);
-      const f = (sn(st.d1 + k * 900 + s * 2300) + sn(st.d2 - k * 1300)) * 4;
+      const f = (DS[s] + DK[k]) * 4;
       vx += (f + ((i * 40503 + sd) & 65535)) >> 16;
       vy += GRAV;
       if (vx > VMAX) vx = VMAX;
@@ -457,10 +472,14 @@ function step(st) {
       OY[i] = PY[i];
       PX[i] += vx;
       PY[i] += vy;
+      if (PX[i] < lo) lo = PX[i];
+      if (PX[i] > hi) hi = PX[i];
       if (FL[i] > 0) FL[i] = (FL[i] * 15) >> 4;
     }
+    LO[s] = lo - 256;
+    HI[s] = hi + 256;
   }
-  for (let it = 0; it < 4; it++) {
+  for (let it = 0; it < 2; it++) {
     // each thread link back to three LEDs, top down
     for (let s = 0; s < ns; s++) {
       const base = s * NB;
@@ -473,9 +492,10 @@ function step(st) {
         if (dx < -30000) dx = -30000;
         if (dy > 30000) dy = 30000;
         if (dy < -30000) dy = -30000;
-        const d = isqrt(dx * dx + dy * dy);
-        if (d === 0) continue;
-        const m = dv((d - SP) << 12, d); // 4096ths of the link to take up
+        // 4096ths of the link to take up, (d - SP) / d, from the squares alone: (d² - SP²) / (d² + SP²) is the
+        // same at the rest length and stays below one however far the link is pulled
+        const dd = (dx * dx + dy * dy) >> 10;
+        const m = dv((dd - SP2) << 8, (dd + SP2) >> 4);
         if (k === 1) {
           PX[b] -= sr(dx * m, 12);
           PY[b] -= sr(dy * m, 12);
@@ -495,6 +515,7 @@ function step(st) {
       const rr = CRAD[c] + BR;
       const cx = CX[c];
       for (let s = 0; s < ns; s++) {
+        if (HI[s] <= cx - rr || LO[s] >= cx + rr) continue;
         const base = s * NB;
         for (let k = 1; k < NB; k++) {
           const i = base + k;
@@ -506,12 +527,14 @@ function step(st) {
           if (dy >= rr || dy <= -rr) continue;
           const d2 = dx * dx + dy * dy;
           if (d2 >= rr * rr) continue;
-          const d = isqrt(d2);
-          if (d === 0) {
+          if (d2 === 0) {
             PX[i] += (i & 1) === 0 ? rr : -rr;
             continue;
           }
-          const m = dv((rr - d) << 12, d);
+          // out towards the edge, (rr - d) / d by the squares as for the links
+          const dd = d2 >> 10;
+          const r2 = (rr * rr) >> 10;
+          const m = dv((r2 - dd) << 8, (r2 + dd) >> 4);
           const mx = sr(dx * m, 12);
           PX[i] += mx;
           PY[i] += sr(dy * m, 12);
@@ -522,6 +545,7 @@ function step(st) {
     }
     // beads on neighbouring strands keep apart, and a hard knock flashes
     for (let s = 0; s + 1 < ns; s++) {
+      if (LO[s + 1] - HI[s] >= BD) continue;
       const base = s * NB;
       const nb = base + NB;
       for (let k = 1; k < NB; k++) {
@@ -536,22 +560,22 @@ function step(st) {
           if (dy >= BD || dy <= -BD) continue;
           const d2 = dx * dx + dy * dy;
           if (d2 >= BD2) continue;
-          const d = isqrt(d2);
-          if (d === 0) {
+          if (d2 === 0) {
             PX[a] -= 512;
             PX[b] += 512;
             continue;
           }
           if (it === 0) {
-            // how fast they close, 1024ths of an LED a step
-            const rv = dv((PX[a] - OX[a] - PX[b] + OX[b]) * dx + (PY[a] - OY[a] - PY[b] + OY[b]) * dy, d);
+            // how fast they close, 1024ths of an LED a step, taking them as just touching
+            const rv = dv((PX[a] - OX[a] - PX[b] + OX[b]) * dx + (PY[a] - OY[a] - PY[b] + OY[b]) * dy, BD);
             if (rv > 120) {
               const f = rv * 6 > 4096 ? 4096 : rv * 6;
               if (f > FL[a]) FL[a] = f;
               if (f > FL[b]) FL[b] = f;
             }
           }
-          const m = dv((BD - d) << 11, d);
+          const dd = d2 >> 10;
+          const m = dv((BD2S - dd) << 7, (BD2S + dd) >> 4);
           const hx = sr(dx * m, 12);
           const hy = sr(dy * m, 12);
           PX[a] -= hx;
@@ -583,6 +607,8 @@ function twist(st) {
     if (v < -6000) v = -6000;
     SV[s] = v;
     SA[s] += v;
+    if (SA[s] > 4194304) SA[s] = 4194304;
+    if (SA[s] < -4194304) SA[s] = -4194304;
   }
 }
 
@@ -628,14 +654,28 @@ export function draw(display, params) {
   const gg = (((36 - ((8 * gh) >> 8)) * gb) >> 8);
   const gbl = (((44 - ((34 * gh) >> 8)) * gb) >> 8);
   const gc = st.gx >> 8;
-  for (let y = 0; y < H; y++) {
+  // the glow changes by under a level an LED, so it is worked out once for each two by two LEDs
+  for (let y = 0; y < H; y += 2) {
     const gy = GLY[y];
     const row = y * W;
-    for (let x = 0; x < W; x++) {
+    for (let x = 0; x < W; x += 2) {
       const gl = gy * GLX[x > gc ? x - gc : gc - x];
-      FR[row + x] = BGR[y] + ((gr * gl) >> 16);
-      FG[row + x] = BGG[y] + ((gg * gl) >> 16);
-      FB[row + x] = BGB[y] + ((gbl * gl) >> 16);
+      const r = BGR[y] + ((gr * gl) >> 16);
+      const g = BGG[y] + ((gg * gl) >> 16);
+      const b = BGB[y] + ((gbl * gl) >> 16);
+      const p = row + x;
+      FR[p] = r;
+      FR[p + 1] = r;
+      FR[p + W] = r;
+      FR[p + W + 1] = r;
+      FG[p] = g;
+      FG[p + 1] = g;
+      FG[p + W] = g;
+      FG[p + W + 1] = g;
+      FB[p] = b;
+      FB[p + 1] = b;
+      FB[p + W] = b;
+      FB[p + W + 1] = b;
     }
   }
   // the rail
@@ -654,22 +694,37 @@ export function draw(display, params) {
     FG[W + x] = 120;
     FB[W + x] = 80;
   }
+  // sun through a window to the side, and the shadows of the clouds going over it: cells of 32 and 16 LEDs
   const o1x = st.c1x >> 8;
   const o1y = st.c1y >> 8;
   const o2x = st.c2x >> 8;
   const o2y = st.c2y >> 8;
+  for (let gy = 0; gy < 17; gy++) {
+    for (let gx = 0; gx < 9; gx++) {
+      const bx = gx * 2048;
+      const by = gy * 2048;
+      const n = (vn((bx + o1x) >> 5, (by + o1y) >> 5, 0) * 5 + vn((bx + o2x) >> 4, (by + o2y) >> 4, 77777) * 3) >> 3;
+      const l = (n - 110) * 5;
+      LG[gy * 9 + gx] = 96 + (l < 0 ? 0 : l > 160 ? 160 : l);
+    }
+  }
   const ns = st.ns;
   for (let s = 0; s < ns; s++) {
     for (let k = 1; k < NB; k++) {
       const i = s * NB + k;
       const cx = PX[i];
       const cy = PY[i];
-      // sun through a window to the side, and the shadows of the clouds going over: cells of 32 and 16 LEDs
-      const bx = cx >> 2;
-      const by = cy >> 2;
-      const n = (vn((bx + o1x) >> 5, (by + o1y) >> 5, 0) * 5 + vn((bx + o2x) >> 4, (by + o2y) >> 4, 77777) * 3) >> 3;
-      let L = (n - 110) * 5;
-      L = 96 + (L < 0 ? 0 : L > 160 ? 160 : L);
+      // the sun here, from the four grid points round the bead
+      let u = cx >> 7;
+      let v = cy >> 7;
+      u = u < 0 ? 0 : u > 511 ? 511 : u;
+      v = v < 0 ? 0 : v > 1023 ? 1023 : v;
+      const gi = (v >> 6) * 9 + (u >> 6);
+      const fu = u & 63;
+      const fv = v & 63;
+      const top = LG[gi] + (((LG[gi + 1] - LG[gi]) * fu) >> 6);
+      const bot = LG[gi + 9] + (((LG[gi + 10] - LG[gi + 9]) * fu) >> 6);
+      const L = top + (((bot - top) * fv) >> 6);
       // the picture is printed on the bead's front; turned away it shows the bare bamboo
       const f = (16384 + sn(dv(SA[s] * k, NB - 1) + 16384)) >> 7;
       const br = ((BKR + (((CR[i] - BKR) * f) >> 8)) * L) >> 8;
@@ -678,14 +733,12 @@ export function draw(display, params) {
       // a knock lights the glint
       let gs = 110 + (FL[i] >> 4);
       gs = (gs * L) >> 8;
-      const xo = cx - 1536;
-      const yo = cy - 1536;
-      const x0 = xo >> 10;
-      const y0 = yo >> 10;
-      const q = (((yo & 1023) >> 7) * 8 + ((xo & 1023) >> 7)) * 16;
-      for (let j = 0; j < 16; j++) {
-        const x = x0 + (j & 3);
-        const y = y0 + (j >> 2);
+      const x0 = (cx >> 10) - 1;
+      const y0 = (cy >> 10) - 1;
+      const q = (((cy & 1023) >> 7) * 8 + ((cx & 1023) >> 7)) * 9;
+      for (let j = 0; j < 9; j++) {
+        const x = x0 + (j % 3);
+        const y = y0 + dv(j, 3);
         if (x < 0 || x >= W || y < 2 || y >= H) continue;
         const c = KC[q + j];
         if (c === 0) continue;
