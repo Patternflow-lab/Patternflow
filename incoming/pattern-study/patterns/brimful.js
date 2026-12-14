@@ -303,7 +303,7 @@ function begin(st) {
   st.ph1 = rndInt(st, 65536);
   st.ph2 = rndInt(st, 65536);
   st.ph3 = rndInt(st, 65536);
-  st.flow = 2048 + rndInt(st, 4096); // how fast this bottle pours, 4096ths
+  st.flow = 3072 + rndInt(st, 4096); // how fast this bottle pours, 4096ths
   st.spot = rndInt(st, 65536); // which glass in reach it is poured into
   st.aim = 8192;
   st.top8 = 0; // where the pour stream starts, and where its head has reached
@@ -344,7 +344,7 @@ function step(st) {
       st.timer = 480 + rndInt(st, 720);
       st.pal = (st.pal + 1 + rndInt(st, NPAL - 1)) % NPAL;
       st.ph3 = rndInt(st, 65536);
-      st.flow = 2048 + rndInt(st, 4096);
+      st.flow = 3072 + rndInt(st, 4096);
       st.spot = rndInt(st, 65536);
     }
   }

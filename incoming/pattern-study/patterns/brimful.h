@@ -317,7 +317,7 @@ static void begin() {
   ph1 = rndInt(65536);
   ph2 = rndInt(65536);
   ph3 = rndInt(65536);
-  flow = 2048 + rndInt(4096);  // how fast this bottle pours, 4096ths
+  flow = 3072 + rndInt(4096);  // how fast this bottle pours, 4096ths
   spot = rndInt(65536);        // which glass in reach it is poured into
   aim = 8192;
   top8 = 0;  // where the pour stream starts, and where its head has reached
@@ -361,7 +361,7 @@ static void step() {
       timer = 480 + rndInt(720);
       pal = (pal + 1 + rndInt(NPAL - 1)) % NPAL;
       ph3 = rndInt(65536);
-      flow = 2048 + rndInt(4096);
+      flow = 3072 + rndInt(4096);
       spot = rndInt(65536);
     }
   }
