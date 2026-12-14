@@ -122,7 +122,7 @@ static void readKnobs() {
 }
 
 static inline int32_t depthOf() { return 128 + ((k2V * 112) >> 10); }
-static inline int32_t slopeOf() { return 160 + ((k3V * 120) >> 12); }
+static inline int32_t slopeOf() { return 280 + ((k3V * 200) >> 12); }
 static inline int32_t grainOf() { return 40 + ((k3V * 24) >> 12); }
 
 // -------- the sand --------
@@ -425,13 +425,13 @@ static void choose() {
     gr = palm ? between(4, 6) : between(1, 2);
     gc = palm ? between(60, 110) : between(200, 250);
     setCurve(between(30, 90) * 16);
-    gd = (curveLen() * (palm ? 40 : 28)) >> 4;
+    gd = (curveLen() * (palm ? 28 : 20)) >> 4;
   } else if (k == COMB) {
     gr = 1;
     gs = between(4, 6);
     gc = between(170, 240);
     setCurve(between(40, 100) * 16);
-    gd = (curveLen() * 30) >> 4;
+    gd = (curveLen() * 22) >> 4;
   } else if (k == SPIRAL) {
     gr = palm ? between(3, 5) : between(1, 2);
     gc = between(170, 240);
@@ -445,13 +445,13 @@ static void choose() {
     ga = rndInt(4096);
     const int32_t sg = rndInt(2) == 0 ? 1 : -1;
     gb = sg * between(5000, 9000);
-    gd = ((rr >> 4) * 18 * between(5, 9)) >> 4;
+    gd = ((rr >> 4) * 13 * between(5, 9)) >> 4;
   } else if (k == DOTS) {
     gr = palm ? between(3, 5) : between(2, 3);
     gc = 210;
     gs = between(4, 8);
     setCurve(between(30, 80) * 16);
-    gd = gs * 22;
+    gd = gs * 16;
   } else if (k == POUR) {
     int32_t best = 0;
     int32_t bi = 0;
@@ -468,12 +468,12 @@ static void choose() {
     const int32_t gr2 = between(3, 4);
     grab(bi & (W - 1), bi >> 6, gr2);
     setCurve(between(30, 80) * 16);
-    gd = (curveLen() * 40) >> 4;
+    gd = (curveLen() * 30) >> 4;
     rate = carry / (gd > 0 ? gd : 1) + 1;
   } else if (k == LEVEL) {
     gr = between(8, 11);
     setCurve(between(20, 50) * 16);
-    gd = (curveLen() * 36) >> 4;
+    gd = (curveLen() * 28) >> 4;
   } else {
     gr = RMAX;
     gd = 6 * 110;
@@ -486,7 +486,7 @@ static void choose() {
 static void lift() {
   gk = LIFT;
   gt = 0;
-  gd = between(8, 40);
+  gd = between(6, 30);
 }
 
 static void hand() {
@@ -528,14 +528,14 @@ static void hand() {
     heading(-SIN[ang] * s, SIN[(ang + 1024) & 4095] * s);
     push((x + 8) >> 4, (y + 8) >> 4, gr, gc);
   } else if (k == DOTS) {
-    const int32_t per = 22;
+    const int32_t per = 16;
     const int32_t j = gt / per;
     const int32_t ph = gt - j * per;
-    if (ph < 12) {
+    if (ph < 9) {
       const int32_t uj = ((j * 2 + 1) * 4096) / (gs * 2);
       int32_t x, y, dx, dy;
       bez(uj, x, y, dx, dy);
-      const int32_t r = 1 + ((gr - 1) * ph) / 11;
+      const int32_t r = 1 + ((gr - 1) * ph) / 8;
       push((x + 8) >> 4, (y + 8) >> 4, r, gc);
     }
   } else {
@@ -722,7 +722,12 @@ void draw() {
     for (int32_t x = 0; x < W; x++) {
       const int32_t i = y * W + x;
       const int32_t v = h[i];
-      int32_t he = v + ((GRN[i] * gam) >> 8);
+      const int32_t hl = x > 0 ? h[i - 1] : v;
+      const int32_t hr = x < W - 1 ? h[i + 1] : v;
+      const int32_t hu = y > 0 ? h[i - W] : v;
+      const int32_t hd = y < H - 1 ? h[i + W] : v;
+      // light spreads a little in the sand, so an LED sees its neighbours' depth too
+      int32_t he = ((4 * v + hl + hr + hu + hd) >> 3) + ((GRN[i] * gam) >> 8);
       if (he < 0) he = 0;
       int32_t k = he >> 3;
       if (k > NT - 1) k = NT - 1;
@@ -730,10 +735,6 @@ void draw() {
       int32_t r = (CR[k] * vg) >> 8;
       int32_t g = (CG[k] * vg) >> 8;
       int32_t b = (CB[k] * vg) >> 8;
-      const int32_t hl = x > 0 ? h[i - 1] : v;
-      const int32_t hr = x < W - 1 ? h[i + 1] : v;
-      const int32_t hu = y > 0 ? h[i - W] : v;
-      const int32_t hd = y < H - 1 ? h[i + W] : v;
       int32_t e = 28 + ((hr - hl + hd - hu) >> 5);
       if (e < 0) e = 0;
       if (e > 64) e = 64;

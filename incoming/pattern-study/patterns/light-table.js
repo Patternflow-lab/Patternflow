@@ -212,7 +212,7 @@ function readKnobs(st, kv) {
 // how deep the sand lies on average, by Depth
 const depthOf = (st) => 128 + ((st.k2 * 112) >> 10);
 // the steepest step between two cells that holds, by Grit
-const slopeOf = (st) => 160 + ((st.k3 * 120) >> 12);
+const slopeOf = (st) => 280 + ((st.k3 * 200) >> 12);
 // how much the grain shows, by Grit
 const grainOf = (st) => 40 + ((st.k3 * 24) >> 12);
 
@@ -542,13 +542,13 @@ function choose(st) {
     st.gr = palm ? between(st, 4, 6) : between(st, 1, 2);
     st.gc = palm ? between(st, 60, 110) : between(st, 200, 250);
     setCurve(st, between(st, 30, 90) * 16);
-    st.gd = (curveLen(st) * (palm ? 40 : 28)) >> 4;
+    st.gd = (curveLen(st) * (palm ? 28 : 20)) >> 4;
   } else if (k === COMB) {
     st.gr = 1;
     st.gs = between(st, 4, 6);
     st.gc = between(st, 170, 240);
     setCurve(st, between(st, 40, 100) * 16);
-    st.gd = (curveLen(st) * 30) >> 4;
+    st.gd = (curveLen(st) * 22) >> 4;
   } else if (k === SPIRAL) {
     st.gr = palm ? between(st, 3, 5) : between(st, 1, 2);
     st.gc = between(st, 170, 240);
@@ -561,13 +561,13 @@ function choose(st) {
     st.gx[2] = rr; // outer radius
     st.ga = rndInt(st, 4096); // starting angle
     st.gb = (rndInt(st, 2) === 0 ? 1 : -1) * between(st, 5000, 9000); // how far it turns
-    st.gd = ((rr >> 4) * 18 * between(st, 5, 9)) >> 4;
+    st.gd = ((rr >> 4) * 13 * between(st, 5, 9)) >> 4;
   } else if (k === DOTS) {
     st.gr = palm ? between(st, 3, 5) : between(st, 2, 3);
     st.gc = 210;
     st.gs = between(st, 4, 8); // how many
     setCurve(st, between(st, 30, 80) * 16);
-    st.gd = st.gs * 22;
+    st.gd = st.gs * 16;
   } else if (k === POUR) {
     // a pinch from the thickest of a few places, then a trickle
     let best = 0;
@@ -584,12 +584,12 @@ function choose(st) {
     st.carry = 0;
     grab(st, bi & (W - 1), bi >> 6, between(st, 3, 4));
     setCurve(st, between(st, 30, 80) * 16);
-    st.gd = (curveLen(st) * 40) >> 4;
+    st.gd = (curveLen(st) * 30) >> 4;
     st.rate = ((st.carry / (st.gd > 0 ? st.gd : 1)) | 0) + 1;
   } else if (k === LEVEL) {
     st.gr = between(st, 8, 11);
     setCurve(st, between(st, 20, 50) * 16);
-    st.gd = (curveLen(st) * 36) >> 4;
+    st.gd = (curveLen(st) * 28) >> 4;
   } else {
     // the whole table, row by row, six rows of a sweep each
     st.gr = RMAX;
@@ -603,7 +603,7 @@ function choose(st) {
 function lift(st) {
   st.gk = LIFT;
   st.gt = 0;
-  st.gd = between(st, 8, 40);
+  st.gd = between(st, 6, 30);
 }
 
 function hand(st) {
@@ -643,13 +643,13 @@ function hand(st) {
     heading(st, -SIN[ang] * s, SIN[(ang + 1024) & 4095] * s);
     push(st, (x + 8) >> 4, (y + 8) >> 4, st.gr, st.gc);
   } else if (k === DOTS) {
-    const per = 22;
+    const per = 16;
     const j = (st.gt / per) | 0;
     const ph = st.gt - j * per;
-    if (ph < 12) {
+    if (ph < 9) {
       const uj = (((j * 2 + 1) * 4096) / (st.gs * 2)) | 0;
       const p = bez(st, uj);
-      const r = 1 + (((st.gr - 1) * ph) / 11 | 0);
+      const r = 1 + (((st.gr - 1) * ph) / 8 | 0);
       push(st, (p[0] + 8) >> 4, (p[1] + 8) >> 4, r, st.gc);
     }
   } else {
@@ -750,7 +750,12 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const v = h[i];
-      let he = v + ((GRN[i] * gam) >> 8);
+      const hl = x > 0 ? h[i - 1] : v;
+      const hr = x < W - 1 ? h[i + 1] : v;
+      const hu = y > 0 ? h[i - W] : v;
+      const hd = y < H - 1 ? h[i + W] : v;
+      // light spreads a little in the sand, so an LED sees its neighbours' depth too
+      let he = ((4 * v + hl + hr + hu + hd) >> 3) + ((GRN[i] * gam) >> 8);
       if (he < 0) he = 0;
       let k = he >> 3;
       if (k > NT - 1) k = NT - 1;
@@ -759,10 +764,6 @@ export function draw(display, params) {
       let g = (cg[k] * vg) >> 8;
       let b = (cb[k] * vg) >> 8;
       // the sand's own face, lit faintly from above and the left
-      const hl = x > 0 ? h[i - 1] : v;
-      const hr = x < W - 1 ? h[i + 1] : v;
-      const hu = y > 0 ? h[i - W] : v;
-      const hd = y < H - 1 ? h[i + W] : v;
       let e = 28 + ((hr - hl + hd - hu) >> 5);
       if (e < 0) e = 0;
       if (e > 64) e = 64;
