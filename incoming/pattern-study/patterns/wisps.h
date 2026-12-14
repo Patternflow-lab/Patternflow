@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Wisps
+// Author:  patternflow-lab
+// Lineage: original, pattern round 466; the inner Crab Nebula as Hubble and Chandra film it, the wisps that leave the termination shock at about half the speed of light (Hester and others, 2002), the jet and torus a magnetised wind makes (Komissarov and Lyubarsky, 2003), the Crab's gamma-ray flares (AGILE and Fermi, 2010), and the Doppler boost of a relativistic flow, all from memory
+// Twin:    incoming/pattern-study/patterns/wisps.js (the JavaScript is the source of truth)
+//
+// The device's copy of Wisps, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integers, so this copy and the JavaScript draw the same
+// LEDs. A step moves each particle of shocked wind once outward, its speed from
+// a table of (rs / r)^1.5 by radius, and each particle of the jets once along
+// the axis with one division for its slowing; the ring's knots, the inner
+// knot, the wisps and the jet's wander are a few dozen more operations. A
+// frame lays each particle on the panel with a dozen multiplications and one
+// Doppler lookup: fresh light as a box two LEDs wide on the LEDs, old light as
+// the same box on a 32 x 64 grid that keeps three quarters of its last frame
+// and is spread back over the LEDs at the end, four cells to an LED. Then
+// every LED goes through one tone table and one colour ramp. The particles
+// (57 KB), the light on the LEDs (64 KB), the coarse grid (16 KB) and the
+// speed table (4 KB) are allocated once in setup(); the first update runs
+// twelve seconds of the wind. No libm call runs, and nothing is allocated
+// after setup().
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace Wisps {
+const char* NAME = "Wisps";
+const char* const KNOB_LABELS[4] = {"Sigma", "Tilt", "Power", "Flow"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = FRAME_W;
+constexpr int H = FRAME_H;
+constexpr int NPIX = W * H;
+constexpr int32_t TICK = 16667;    // microseconds a step, 60 steps a second
+constexpr int32_t PRE = 720;       // steps run before the first frame, 12 s
+constexpr int32_t CX8 = 32 * 256;  // the pulsar on the panel, in 256ths of an LED
+constexpr int32_t CY8 = 70 * 256;
+constexpr int NW = 3072;  // particles of shocked wind
+constexpr int NJ = 1024;  // particles of the jets
+constexpr int NK = 24;    // knots round the shock ring
+constexpr int32_t LEAN = 182;  // the spin axis leans 0.28 radians from the panel's up
+
+float sigmaK = 0.0f, tiltK = 2.0f, powerK = 0.0f, flowK = 0.06f;  // where the Lab opens them
+
+static int16_t SIN[4096];
+static int32_t DOP[512];
+static int32_t GAM[257];
+static uint16_t AGEB[1024];
+static uint8_t AGEC[1024];
+static uint8_t TONE[4096];
+static uint8_t RR[256], RG[256], RB[256], FL[256];
+static uint8_t KW[64 * 9];
+static uint16_t SHW[128], SHV[128], SHJ[128];
+
+// the state
+static int32_t* WR = nullptr;
+static int16_t* WA = nullptr;
+static int16_t* WZ = nullptr;
+static uint16_t* WW = nullptr;
+static uint16_t* WG = nullptr;
+static uint8_t* WV = nullptr;
+static uint8_t* WK = nullptr;
+static int32_t* JS = nullptr;
+static int8_t* JD = nullptr;
+static int16_t* JO1 = nullptr;
+static int16_t* JO2 = nullptr;
+static uint16_t* JW = nullptr;
+static uint16_t* JG = nullptr;
+static uint8_t* JV = nullptr;
+static int32_t* QT = nullptr;
+static int32_t* LL = nullptr;
+static int32_t* LT = nullptr;
+static int32_t* CL = nullptr;
+static int32_t* CT = nullptr;
+static int32_t KA[NK], KB[NK], KT[NK];
+static int32_t wpV = 0, jpV = 0, qrsV = -1;
+static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
+static int32_t rsV = 36864, betaV = 115, vsV = 805, rxV = 870, fjV = 77, zsV = 2130, kapV = 655, trV = 0, jrV = 0;
+static int32_t tacc8 = 0, jacc8 = 0;
+static int32_t wtV = 60, wdV = 0, wcaV = 0, wchV = 0, wamV = 0;
+static int32_t ikV = 600, iktV = 600, flV = 0, fwV = 2400;
+static int32_t jxV = 0, jyV = 0, jvxV = 0, jvyV = 0, kpV = 0, kqV = 0;
+static int32_t nV = 0;
+static uint32_t seed = 1;
+static int32_t tacc = 0;
+static bool cfill = false;
+static bool inited = false;
+
+static inline uint32_t rnd32() { return esp_random(); }
+static inline uint32_t nextR() {
+  uint32_t s = seed;
+  s ^= s << 13;
+  s ^= s >> 17;
+  s ^= s << 5;
+  seed = s;
+  return s;
+}
+static inline int32_t rndInt(int32_t n) { return (int32_t)(((nextR() >> 16) * (uint32_t)n) >> 16); }
+static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t COS(int32_t a) { return SIN[(a + 1024) & 4095]; }
+// a draw near a bell curve, standard deviation 4096
+static inline int32_t gauss() {
+  int32_t g = (int32_t)(nextR() >> 20);
+  g += (int32_t)(nextR() >> 20);
+  g += (int32_t)(nextR() >> 20);
+  g += (int32_t)(nextR() >> 20);
+  g -= 8190;
+  return (g * 1773) >> 10;
+}
+// division rounding down, as Math.floor of the JavaScript's quotient
+static inline int64_t fdiv(int64_t a, int64_t b) {
+  int64_t q = a / b;
+  if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
+  return q;
+}
+
+// the floor of a square root, exact
+static int64_t isqrt64(int64_t n) {
+  if (n <= 0) return 0;
+  const uint64_t u = (uint64_t)n;
+  uint64_t x = (uint64_t)1 << ((64 - __builtin_clzll(u) + 1) >> 1);
+  for (;;) {
+    const uint64_t y = (x + u / x) >> 1;
+    if (y >= x) return (int64_t)x;
+    x = y;
+  }
+}
+
+static bool ready() {
+  return WR && WA && WZ && WW && WG && WV && WK && JS && JD && JO1 && JO2 && JW && JG && JV && QT && LL && LT && CL && CT;
+}
+
+void setup() {
+  {
+    // sine in Q14 from a Taylor series in Q24 integers, the same steps as the JavaScript
+    const int64_t Q24 = 16777216;
+    for (int i = 0; i <= 1024; i++) {
+      const int64_t x = ((int64_t)i * 26353590) / 1024;
+      const int64_t x2 = (x * x) / Q24;
+      int64_t t = Q24 - x2 / 72;
+      t = Q24 - ((x2 * t) / Q24) / 42;
+      t = Q24 - ((x2 * t) / Q24) / 20;
+      t = Q24 - ((x2 * t) / Q24) / 6;
+      SIN[i] = (int16_t)((((x * t) / Q24) + 512) / 1024);
+    }
+    for (int j = 1; j <= 1024; j++) SIN[1024 + j] = SIN[1024 - j];
+    for (int j = 1; j < 2048; j++) SIN[2048 + j] = (int16_t)(-SIN[j]);
+  }
+  // Doppler boost: D^3 by mu, Q8, and 1 / gamma^3 by beta, Q12
+  for (int j = 0; j < 512; j++) {
+    const int64_t d = 512 - j;
+    DOP[j] = (int32_t)(uint32_t)(4294967296LL / (d * d * d));
+  }
+  for (int i = 0; i <= 256; i++) {
+    const int64_t s = 65536 - i * i;
+    GAM[i] = (int32_t)((s * isqrt64(s)) >> 12);
+  }
+  // fading as the electrons cool
+  {
+    int64_t b = 65535;
+    int64_t c = 65535;
+    for (int k = 0; k < 1024; k++) {
+      AGEB[k] = (uint16_t)b;
+      AGEC[k] = (uint8_t)(c >> 8);
+      b = (b * 64096) / 65536;
+      c = (c * 64572) / 65536;
+    }
+  }
+  for (int i = 0; i < 4096; i++) TONE[i] = (uint8_t)((240 * isqrt64(((int64_t)65536 * i) / (i + 110))) / 256);
+  {
+    static const int16_t st[7][4] = {
+        {0, 70, 10, 90}, {50, 100, 22, 160}, {110, 72, 60, 235}, {170, 50, 120, 255},
+        {215, 80, 175, 255}, {245, 165, 225, 255}, {255, 240, 250, 255},
+    };
+    for (int k = 0; k < 6; k++) {
+      const int a = st[k][0];
+      const int b = st[k + 1][0];
+      for (int i = a; i <= b; i++) {
+        RR[i] = (uint8_t)(st[k][1] + fdiv((int64_t)(st[k + 1][1] - st[k][1]) * (i - a), b - a));
+        RG[i] = (uint8_t)(st[k][2] + fdiv((int64_t)(st[k + 1][2] - st[k][2]) * (i - a), b - a));
+        RB[i] = (uint8_t)(st[k][3] + fdiv((int64_t)(st[k + 1][3] - st[k][3]) * (i - a), b - a));
+      }
+    }
+  }
+  for (int c = 0; c < 256; c++) {
+    const int m = imax(RR[c], imax(RG[c], RB[c]));
+    FL[c] = (uint8_t)((5120 + m - 1) / m);
+  }
+  for (int fy = 0; fy < 8; fy++)
+    for (int fx = 0; fx < 8; fx++)
+      for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++) {
+          const int ox = imax(0, imin(fx + 16, i * 8 + 8) - imax(fx, i * 8));
+          const int oy = imax(0, imin(fy + 16, j * 8 + 8) - imax(fy, j * 8));
+          KW[(fy * 8 + fx) * 9 + j * 3 + i] = (uint8_t)((ox * oy * 9) >> 4);
+        }
+  for (int g = 0; g < 128; g++) {
+    SHW[g] = (uint16_t)(g < 4 ? 256 : g >= 20 ? 0 : ((20 - g) * 256) / 16);
+    SHV[g] = (uint16_t)(g < 25 ? 256 : g >= 70 ? 0 : ((70 - g) * 256) / 45);
+    SHJ[g] = (uint16_t)(g < 40 ? 256 : g >= 110 ? 0 : ((110 - g) * 256) / 70);
+  }
+  if (!WR) {
+    WR = (int32_t*)PFMem::alloc(NW * sizeof(int32_t));
+    WA = (int16_t*)PFMem::alloc(NW * sizeof(int16_t));
+    WZ = (int16_t*)PFMem::alloc(NW * sizeof(int16_t));
+    WW = (uint16_t*)PFMem::alloc(NW * sizeof(uint16_t));
+    WG = (uint16_t*)PFMem::alloc(NW * sizeof(uint16_t));
+    WV = (uint8_t*)PFMem::alloc(NW);
+    WK = (uint8_t*)PFMem::alloc(NW);
+    JS = (int32_t*)PFMem::alloc(NJ * sizeof(int32_t));
+    JD = (int8_t*)PFMem::alloc(NJ);
+    JO1 = (int16_t*)PFMem::alloc(NJ * sizeof(int16_t));
+    JO2 = (int16_t*)PFMem::alloc(NJ * sizeof(int16_t));
+    JW = (uint16_t*)PFMem::alloc(NJ * sizeof(uint16_t));
+    JG = (uint16_t*)PFMem::alloc(NJ * sizeof(uint16_t));
+    JV = (uint8_t*)PFMem::alloc(NJ);
+    QT = (int32_t*)PFMem::alloc(1024 * sizeof(int32_t));
+    LL = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
+    LT = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
+    CL = (int32_t*)PFMem::alloc(2048 * sizeof(int32_t));
+    CT = (int32_t*)PFMem::alloc(2048 * sizeof(int32_t));
+  }
+  if (!ready()) return;
+  for (int i = 0; i < NW; i++) {
+    WR[i] = 0;
+    WA[i] = 0;
+    WZ[i] = 0;
+    WW[i] = 0;
+    WG[i] = 0;
+    WV[i] = 0;
+    WK[i] = 0;
+  }
+  for (int i = 0; i < NJ; i++) {
+    JS[i] = 0;
+    JD[i] = 0;
+    JO1[i] = 0;
+    JO2[i] = 0;
+    JW[i] = 0;
+    JG[i] = 0;
+    JV[i] = 0;
+  }
+  for (int i = 0; i < 2048; i++) {
+    CL[i] = 0;
+    CT[i] = 0;
+  }
+  for (int k = 0; k < NK; k++) {
+    KA[k] = 0;
+    KB[k] = 0;
+    KT[k] = 0;
+  }
+  wpV = 0;
+  jpV = 0;
+  qrsV = -1;
+  tacc8 = 0;
+  jacc8 = 0;
+  wtV = 60;
+  wdV = 0;
+  wcaV = 0;
+  wchV = 0;
+  wamV = 0;
+  ikV = 600;
+  iktV = 600;
+  flV = 0;
+  fwV = 2400;
+  jxV = 0;
+  jyV = 0;
+  jvxV = 0;
+  jvyV = 0;
+  kpV = 0;
+  kqV = 0;
+  nV = 0;
+  tacc = 0;
+  cfill = false;
+  inited = false;
+}
+
+static void readKnobs() {
+  k1V = imax(-4096, imin(4096, PFMath::ifloor(sigmaK * 4096.0f)));
+  k2V = imax(0, imin(16384, PFMath::ifloor(tiltK * 4096.0f)));
+  k3V = imax(-4096, imin(4096, PFMath::ifloor(powerK * 4096.0f)));
+  k4V = imax(-4096, imin(4096, PFMath::ifloor(flowK * 4096.0f)));
+}
+
+// what the knobs make, every step
+static void setWind() {
+  rsV = (36864 * (4096 + ((k3V * 1229) >> 12))) >> 12;
+  betaV = 115 + ((k4V * 64) >> 12);
+  vsV = betaV * 7;
+  rxV = 870 + ((k4V * 256) >> 12);
+  fjV = 77 + ((k1V * 70) >> 12);
+  zsV = 2130 - ((k1V * 1150) >> 12);
+  kapV = 330 + (k1V >= 0 ? (k1V * 670) >> 12 : (k1V * 250) >> 12);
+  trV = (1280 * (256 - fjV)) >> 8;
+  jrV = (1024 * fjV) >> 8;
+  if (qrsV != rsV) {
+    qrsV = rsV;
+    for (int i = 0; i < 1024; i++) {
+      const int64_t r = (int64_t)i * 256 + 128;
+      int64_t q = ((int64_t)rsV * 4096) / r;
+      if (q > 4096) q = 4096;
+      QT[i] = (int32_t)((q * isqrt64(q * 4096)) >> 12);
+    }
+  }
+}
+
+static void addWind(int32_t a, int32_t w, uint8_t kind) {
+  for (int n = 0; n < NW; n++) {
+    const int i = wpV;
+    wpV = (wpV + 1) % NW;
+    if (WR[i] != 0) continue;
+    WR[i] = rsV + ((rsV * (rndInt(129) - 64)) >> 11);
+    WA[i] = (int16_t)(a & 4095);
+    WZ[i] = (int16_t)((gauss() * zsV) >> 12);
+    WW[i] = (uint16_t)w;
+    WG[i] = 0;
+    WV[i] = (uint8_t)(112 + rndInt(33));
+    WK[i] = kind;
+    return;
+  }
+}
+
+static void addJet(int32_t side, int32_t w) {
+  for (int n = 0; n < NJ; n++) {
+    const int i = jpV;
+    jpV = (jpV + 1) % NJ;
+    if (JS[i] != 0) continue;
+    JS[i] = (rsV * 77) >> 8;
+    JD[i] = (int8_t)side;
+    JO1[i] = (int16_t)((gauss() * 1700) >> 12);
+    JO2[i] = (int16_t)((gauss() * 1700) >> 12);
+    JW[i] = (uint16_t)w;
+    JG[i] = 0;
+    JV[i] = (uint8_t)(104 + rndInt(49));
+    return;
+  }
+}
+
+static void step() {
+  // a wisp: a burst of the shock's output into one arc of the ring
+  if (wdV > 0) {
+    wdV--;
+    // spread along the arc a particle to each of wam equal parts, strongest in its middle
+    for (int k = 0; k < wamV; k++) {
+      const int32_t u = (int32_t)(((int64_t)(2 * k) * 4096 + rndInt(8192)) / (2 * wamV)) - 2048;
+      const int32_t taper = 4096 - ((u * u) >> 10);
+      addWind(wcaV + ((u * wchV) >> 11), 300 + ((1400 * taper) >> 12), 1);
+    }
+  } else {
+    wtV--;
+    if (wtV <= 0) {
+      wcaV = rndInt(4096);
+      wchV = 350 + rndInt(650);
+      wdV = 5 + rndInt(6);
+      wamV = 10 + rndInt(9);
+      wtV = ((90 + rndInt(170)) * (4096 - ((k3V * 1600) >> 12))) >> 12;
+    }
+  }
+  // the steady wind into the ring
+  tacc8 += trV;
+  while (tacc8 >= 256) {
+    tacc8 -= 256;
+    const int32_t a = rndInt(4096);
+    addWind(a, 200 + rndInt(160), 0);
+  }
+  // and into the jets, the one toward us a little busier
+  jacc8 += jrV;
+  while (jacc8 >= 256) {
+    jacc8 -= 256;
+    const int32_t side = rndInt(256) < 150 ? 1 : -1;
+    addJet(side, 500 + rndInt(400));
+  }
+  // the wind runs out, slowing as (rs / r)^1.5
+  const int32_t rmax = (rsV * rxV) >> 8;
+  for (int i = 0; i < NW; i++) {
+    const int32_t r = WR[i];
+    if (r == 0) continue;
+    const int32_t ix = r >> 8;
+    const int32_t g = WG[i] + 1;
+    if (ix >= 1024 || r >= rmax || g >= 600) {
+      WR[i] = 0;
+      continue;
+    }
+    const int32_t v = (vsV * WV[i] * QT[ix]) >> 19;
+    WR[i] = r + (v > 4 ? v : 4);
+    WG[i] = (uint16_t)g;
+  }
+  // the jets run out, slowing past one and a half shock radii
+  const int32_t s0 = (rsV * 3) >> 1;
+  const int32_t smax = rsV * 6;
+  for (int i = 0; i < NJ; i++) {
+    const int32_t s = JS[i];
+    if (s == 0) continue;
+    const int32_t g = JG[i] + 1;
+    if (s >= smax || g >= 3000) {
+      JS[i] = 0;
+      continue;
+    }
+    const int32_t v = (int32_t)(((int64_t)1434 * JV[i] * (s0 >> 4)) / (((s0 + s) >> 4) * 128));
+    JS[i] = s + v;
+    JG[i] = (uint16_t)g;
+  }
+  // the knots on the ring flicker toward new lights
+  for (int k = 0; k < NK; k++) {
+    if (rndInt(24) == 0) {
+      if (rndInt(256) < 70) KT[k] = 700 + rndInt(1400);
+      else KT[k] = rndInt(400);
+    }
+    KB[k] += (KT[k] - KB[k]) >> 3;
+    KA[k] = (KA[k] + rndInt(9) - 4 + 65536) & 65535;
+  }
+  // the inner knot flickers, and now and then flares
+  if (rndInt(12) == 0) iktV = 300 + rndInt(900);
+  ikV += (iktV - ikV) >> 3;
+  flV -= flV >> 7;
+  fwV--;
+  if (fwV <= 0) {
+    fwV = 1800 + rndInt(3600);
+    flV = 30000;
+    for (int k = 0; k < 24; k++) addJet(1, 3000 + rndInt(2000));
+  }
+  // the jet's wander: a slow drift on two axes, pulled back toward the axis
+  jvxV += ((gauss() * 3) >> 12) - (jxV >> 9);
+  jvyV += ((gauss() * 3) >> 12) - (jyV >> 9);
+  jvxV -= jvxV >> 6;
+  jvyV -= jvyV >> 6;
+  jxV += jvxV >> 4;
+  jyV += jvyV >> 4;
+  kpV = (kpV + 17) & 4095;
+  kqV = (kqV + 6) & 4095;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &sigmaK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &tiltK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &powerK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &flowK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!ready()) return;
+  readKnobs();
+  setWind();
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  if (us > 100000) us = 100000;
+  if (!inited) {
+    inited = true;
+    seed = rnd32() | 1u;
+    for (int k = 0; k < NK; k++) {
+      KA[k] = (k * 65536) / NK + rndInt(1024);
+      KB[k] = rndInt(600);
+      KT[k] = KB[k];
+    }
+    for (int32_t k = 0; k < PRE; k++) {
+      step();
+      nV = (nV + 1) % 262144;
+    }
+  }
+  tacc += us;
+  while (tacc >= TICK) {
+    tacc -= TICK;
+    step();
+    nV = (nV + 1) % 262144;
+  }
+}
+
+static inline void splat(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
+  const int32_t cx = (X8 >> 8) - 1;
+  const int32_t cy = (Y8 >> 8) - 1;
+  if (cx < -2 || cx > W || cy < -2 || cy > H) return;
+  const uint8_t* k = KW + (((Y8 >> 5) & 7) * 8 + ((X8 >> 5) & 7)) * 9;
+  if (cx >= 0 && cx <= W - 3 && cy >= 0 && cy <= H - 3) {
+    // all nine inside the panel: no edge to test
+    int32_t* pl = LL + cy * W + cx;
+    int32_t* pt = LT + cy * W + cx;
+    for (int jy = 0; jy < 3; jy++) {
+      for (int jx = 0; jx < 3; jx++) {
+        const int32_t e = (l * k[jx]) >> 8;
+        pl[jx] += e;
+        pt[jx] += e * c;
+      }
+      k += 3;
+      pl += W;
+      pt += W;
+    }
+    return;
+  }
+  for (int jy = 0; jy < 3; jy++) {
+    const int32_t y = cy + jy;
+    if (y < 0 || y >= H) continue;
+    for (int jx = 0; jx < 3; jx++) {
+      const int32_t x = cx + jx;
+      if (x < 0 || x >= W) continue;
+      const int32_t e = (l * k[jy * 3 + jx]) >> 8;
+      LL[y * W + x] += e;
+      LT[y * W + x] += e * c;
+    }
+  }
+}
+
+// a particle on the coarse grid: X8, Y8 in 256ths of an LED, the box two cells wide
+static inline void splatC(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
+  const int32_t cx = (X8 >> 9) - 1;
+  const int32_t cy = (Y8 >> 9) - 1;
+  if (cx < -2 || cx > 32 || cy < -2 || cy > 64) return;
+  const uint8_t* k = KW + (((Y8 >> 6) & 7) * 8 + ((X8 >> 6) & 7)) * 9;
+  for (int jy = 0; jy < 3; jy++) {
+    const int32_t y = cy + jy;
+    if (y < 0 || y >= 64) continue;
+    for (int jx = 0; jx < 3; jx++) {
+      const int32_t x = cx + jx;
+      if (x < 0 || x >= 32) continue;
+      const int32_t e = (l * k[jy * 3 + jx]) >> 8;
+      CL[y * 32 + x] += e;
+      CT[y * 32 + x] += e * c;
+    }
+  }
+}
+
+// both: the sharp share on the LEDs, the rest on the coarse grid
+static inline void put(int32_t X8, int32_t Y8, int32_t l, int32_t c, int32_t sh) {
+  const int32_t f = (l * sh) >> 8;
+  if (f > 0) splat(X8, Y8, f, c);
+  if (l - f > 0) splatC(X8, Y8, l - f, c);
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!ready() || !inited) {
+    PFCanvas::present();
+    return;
+  }
+  for (int p = 0; p < NPIX; p++) {
+    LL[p] = 0;
+    LT[p] = 0;
+  }
+  // the coarse grid keeps three quarters of what it held
+  if (cfill) {
+    for (int i = 0; i < 2048; i++) {
+      CL[i] -= CL[i] >> 2;
+      CT[i] -= CT[i] >> 2;
+    }
+  }
+  // the view: the axis at angle th to us, leaning LEAN on the panel
+  const int32_t th = 228 + ((k2V * 773) >> 14);
+  const int32_t ct = COS(th);
+  const int32_t sn = SIN[th];
+  const int32_t cl = COS(LEAN);
+  const int32_t sl = SIN[LEAN];
+  const int32_t e1x = cl;
+  const int32_t e1y = sl;
+  const int32_t e2x = (-sl * ct) >> 14;
+  const int32_t e2y = (cl * ct) >> 14;
+  const int32_t nx = (-sl * sn) >> 14;
+  const int32_t ny = (cl * sn) >> 14;
+  const int32_t gs = GAM[betaV];
+  // the wind
+  for (int i = 0; i < NW; i++) {
+    const int32_t r = WR[i];
+    if (r == 0) continue;
+    const int32_t a = WA[i];
+    const int32_t ca = COS(a);
+    const int32_t sa = SIN[a];
+    const int32_t r8 = r >> 4;
+    const int32_t h8 = (r8 * WZ[i]) >> 14;
+    const int32_t px = (ca * e1x + sa * e2x) >> 14;
+    const int32_t py = (ca * e1y + sa * e2y) >> 14;
+    const int32_t X8 = CX8 + ((r8 * px) >> 14) + ((h8 * nx) >> 14);
+    const int32_t Y8 = CY8 - ((r8 * py) >> 14) - ((h8 * ny) >> 14);
+    const int32_t q = QT[r >> 8];
+    const int32_t b = (betaV * q) >> 12;
+    const int32_t mu = (-b * ((sa * sn) >> 14)) >> 14;
+    const int32_t dop = (DOP[256 + mu] * GAM[b]) >> 12;
+    const int32_t g = WG[i] >> 2;
+    const int32_t l = ((((int32_t)WW[i] * AGEB[g]) >> 16) * dop) >> 8;
+    int32_t c = AGEC[g] + (mu >> 2);
+    c = c < 0 ? 0 : c > 255 ? 255 : c;
+    put(X8, Y8, l, c, g > 127 ? 0 : WK[i] ? SHV[g] : SHW[g]);
+  }
+  // the knots on the ring
+  const int32_t rs8 = rsV >> 4;
+  for (int k = 0; k < NK; k++) {
+    const int32_t a = KA[k] >> 4;
+    const int32_t ca = COS(a);
+    const int32_t sa = SIN[a];
+    const int32_t px = (ca * e1x + sa * e2x) >> 14;
+    const int32_t py = (ca * e1y + sa * e2y) >> 14;
+    const int32_t mu = (-betaV * ((sa * sn) >> 14)) >> 14;
+    const int32_t dop = (DOP[256 + mu] * gs) >> 12;
+    splat(CX8 + ((rs8 * px) >> 14), CY8 - ((rs8 * py) >> 14), (KB[k] * dop) >> 8, 235);
+  }
+  // the shock itself, a thin ring brightest on the side that comes toward us
+  for (int k = 0; k < 128; k++) {
+    const int32_t a = k * 32 + (nV & 31);
+    const int32_t ca = COS(a);
+    const int32_t sa = SIN[a];
+    const int32_t px = (ca * e1x + sa * e2x) >> 14;
+    const int32_t py = (ca * e1y + sa * e2y) >> 14;
+    const int32_t mu = (-betaV * ((sa * sn) >> 14)) >> 14;
+    const int32_t dop = (DOP[256 + mu] * gs) >> 12;
+    splat(CX8 + ((rs8 * px) >> 14), CY8 - ((rs8 * py) >> 14), (260 * dop) >> 8, 225);
+  }
+  // the jets, kinked
+  const int32_t mj = (ct * 128) >> 14;
+  const int32_t dj1 = (DOP[256 + mj] * GAM[128]) >> 12;
+  const int32_t dj2 = (DOP[256 - mj] * GAM[128]) >> 12;
+  const int32_t kq = 16777216 / (rsV * 3);
+  for (int i = 0; i < NJ; i++) {
+    const int32_t s = JS[i];
+    if (s == 0) continue;
+    const int32_t side = JD[i];
+    const int32_t ps = (s * kq) >> 12;
+    const int32_t ph = (ps - kpV + (side > 0 ? 0 : 1700)) & 4095;
+    const int32_t ph2 = ((ps * 3) >> 3) - kqV + (side > 0 ? 0 : 900);
+    const int32_t amp = (((((s >> 4) * kapV) >> 12) * (10240 + ((6144 * SIN[ph2 & 4095]) >> 14))) >> 14);
+    const int32_t grow = 256 + ((s >> 4) >> 6);
+    const int32_t o1 = ((amp * COS(ph)) >> 14) + ((JO1[i] * grow) >> 12) + (((s >> 4) * jxV) >> 14);
+    const int32_t o2 = ((amp * SIN[ph]) >> 14) + ((JO2[i] * grow) >> 12) + (((s >> 4) * jyV) >> 14);
+    const int32_t s8 = (s >> 4) * side;
+    const int32_t X8 = CX8 + ((s8 * nx) >> 14) + ((o1 * e1x) >> 14) + ((o2 * e2x) >> 14);
+    const int32_t Y8 = CY8 - ((s8 * ny) >> 14) - ((o1 * e1y) >> 14) - ((o2 * e2y) >> 14);
+    const int32_t g = JG[i] >> 2;
+    const int32_t l = ((((int32_t)JW[i] * AGEB[g]) >> 16) * (side > 0 ? dj1 : dj2)) >> 8;
+    put(X8, Y8, l, AGEC[g], g > 127 ? 0 : SHJ[g]);
+  }
+  // the inner knot, a short bar across the axis a quarter of the shock out toward the jet
+  const int32_t ik8 = (rsV >> 4) >> 2;
+  const int32_t kx = CX8 + ((ik8 * nx) >> 14);
+  const int32_t ky = CY8 - ((ik8 * ny) >> 14);
+  const int32_t il = ikV + flV;
+  const int32_t ic = 220 + ((flV >> 9) > 35 ? 35 : flV >> 9);
+  splat(kx - (e1x >> 7), ky + (e1y >> 7), il, ic);
+  splat(kx + (e1x >> 7), ky - (e1y >> 7), il, ic);
+  // the pulsar
+  splat(CX8, CY8, 6000, 255);
+  // the first frame fills the grid as if it had been held for long
+  if (!cfill) {
+    cfill = true;
+    for (int i = 0; i < 2048; i++) {
+      CL[i] *= 4;
+      CT[i] *= 4;
+    }
+  }
+  // the coarse grid back onto the LEDs, each LED from the four cells round it, 3/4 and 1/4 a side
+  for (int y = 0; y < H; y++) {
+    const int ya = (y - 1) >> 1;
+    const int wa = (y & 1) ? 3 : 1;
+    for (int x = 0; x < W; x++) {
+      const int xa = (x - 1) >> 1;
+      const int ua = (x & 1) ? 3 : 1;
+      int32_t l = 0;
+      int64_t t = 0;
+      for (int j = 0; j < 2; j++) {
+        const int cy = ya + j;
+        if (cy < 0 || cy >= 64) continue;
+        const int wy = j == 0 ? wa : 4 - wa;
+        for (int i = 0; i < 2; i++) {
+          const int cx = xa + i;
+          if (cx < 0 || cx >= 32) continue;
+          const int w = wy * (i == 0 ? ua : 4 - ua);
+          l += CL[cy * 32 + cx] * w;
+          t += (int64_t)CT[cy * 32 + cx] * w;
+        }
+      }
+      if (l == 0) continue;
+      LL[y * W + x] += l >> 8;
+      LT[y * W + x] += (int32_t)(t >> 8);
+    }
+  }
+  for (int p = 0; p < NPIX; p++) {
+    const int32_t v = LL[p];
+    if (v <= 0) continue;
+    const int32_t t0 = TONE[v >= 16380 ? 4095 : v >> 2];
+    if (t0 < 8) continue;
+    const int32_t q = LT[p] / v;
+    const int32_t c = q < 255 ? q : 255;
+    const int32_t fl = FL[c];
+    if (t0 < (fl >> 1)) continue;
+    const int32_t t = t0 < fl ? fl : t0;
+    PFCanvas::setPixel(p & 63, p >> 6, (RR[c] * t) >> 8, (RG[c] * t) >> 8, (RB[c] * t) >> 8);
+  }
+  PFCanvas::present();
+}
+}  // namespace Wisps
