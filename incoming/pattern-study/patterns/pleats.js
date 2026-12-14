@@ -311,9 +311,11 @@ export function draw(display, params) {
   const np = Math.max(1, Math.min(NPL, (st.k2 + 2048) >> 12));
   const thMax = 2048 - Math.floor((st.k1 * 1300) / 4096); // 180 degrees pressed flat, 66 standing
   // the print
+  // the turn read between the table's steps, so the print moves a little every step instead of a jump every six
   const pa = st.rot >> 8;
-  PC = COS(pa);
-  PS = SIN[pa];
+  const pf = st.rot & 255;
+  PC = COS(pa) + (((COS(pa + 1) - COS(pa)) * pf) >> 8);
+  PS = SIN[pa] + (((SIN[(pa + 1) & 4095] - SIN[pa]) * pf) >> 8);
   if (st.k4 !== LK4) buildPrint(st.k4);
   if (st.k3 !== LK3 || LKP !== LK4) buildLight(st.k3);
   const feed = st.feed;
@@ -324,8 +326,9 @@ export function draw(display, params) {
     const c = COS(th);
     const sn = SIN[th];
     const a = st.ang[i] >> 4;
-    NX[i] = COS(a);
-    NY[i] = SIN[a];
+    const af = st.ang[i] & 15;
+    NX[i] = COS(a) + (((COS(a + 1) - COS(a)) * af) >> 4);
+    NY[i] = SIN[a] + (((SIN[(a + 1) & 4095] - SIN[a]) * af) >> 4);
     OFF[i] = st.off[i];
     const w = st.w[i];
     const xe = (w * c) >> 14; // where the paper past the pleat starts, Q8 along the normal

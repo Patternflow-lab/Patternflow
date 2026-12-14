@@ -291,8 +291,9 @@ void draw() {
   const int np = imax(1, imin(NPL, (k2V + 2048) >> 12));
   const int32_t thMax = 2048 - (k1V * 1300) / 4096;
   const int32_t pa = rotV >> 8;
-  PC = COS(pa);
-  PS = SINF(pa);
+  const int32_t pf = rotV & 255;
+  PC = COS(pa) + (((COS(pa + 1) - COS(pa)) * pf) >> 8);
+  PS = SINF(pa) + (((SINF(pa + 1) - SINF(pa)) * pf) >> 8);
   if (k4V != LK4) buildPrint(k4V);
   if (k3V != LK3 || LKP != LK4) buildLight(k3V);
   for (int i = 0; i < np; i++) {
@@ -302,8 +303,9 @@ void draw() {
     const int32_t c = COS(th);
     const int32_t sn = SINF(th);
     const int32_t a = angP[i] >> 4;
-    NX[i] = COS(a);
-    NY[i] = SINF(a);
+    const int32_t af = angP[i] & 15;
+    NX[i] = COS(a) + (((COS(a + 1) - COS(a)) * af) >> 4);
+    NY[i] = SINF(a) + (((SINF(a + 1) - SINF(a)) * af) >> 4);
     OFF[i] = offP[i];
     const int32_t w = wP[i];
     const int32_t xe = (w * c) >> 14;
