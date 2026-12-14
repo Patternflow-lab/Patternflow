@@ -886,9 +886,13 @@ export function draw(display, params) {
     const lit = blendRow(y, RB);
     let x0 = lit ? SPAN[0] : W;
     let x1 = lit ? SPAN[1] : -1;
-    // the cloth behind her, washed by the side lamps most at their own height
-    const dl = y < ly ? ly - y : y - ly;
-    const bw = floor ? 0 : 40 + Math.max(0, 216 - ((dl * 216) >> 6)); // of 256
+    // the floor is glossy: it gives back what stands above it, fainter row by row
+    const fade = floor ? 104 - (y - FY) * 11 : 0; // of 256
+    // the cloth behind her, washed by the side lamps most at their own height, and on the floor its reflection
+    const yb = floor ? 2 * FY - 1 - y : y;
+    const dl = yb < ly ? ly - yb : yb - ly;
+    const bw0 = 40 + Math.max(0, 216 - ((dl * 216) >> 6)); // of 256
+    const bw = floor ? (bw0 * fade) >> 8 : bw0;
     const blr = (LCOL[3] * bw * 20) >> 4;
     const blg = (LCOL[4] * bw * 20) >> 4;
     const blb = (LCOL[5] * bw * 20) >> 4;
@@ -901,7 +905,6 @@ export function draw(display, params) {
       tone3(blr + ((dbr * 63) >> 6), blg + ((dbg * 63) >> 6), blb + ((dbb * 63) >> 6), TB, 3);
     }
     const mirror = floor && blendRow(2 * FY - 1 - y, RM);
-    const fade = floor ? 72 - (y - FY) * 7 : 0; // of 256
     const inHead = y >= hy0 && y < hy0 + 11;
     if (floor) {
       x0 = 0;
@@ -958,10 +961,13 @@ export function draw(display, params) {
       }
       if (floor) {
         const dx = x - cx;
+        // where each lamp falls on the floor: the front one under her, the side ones at the wings
         const pool = Math.max(0, 40 - (dx < 0 ? -dx : dx)) * (H - y + 4);
-        r += (LCOL[0] * pool) >> 2;
-        g += (LCOL[1] * pool) >> 2;
-        b += (LCOL[2] * pool) >> 2;
+        const pl = Math.max(0, 30 - x) * (H - y + 4);
+        const pr = Math.max(0, x - 33) * (H - y + 4);
+        r += (LCOL[0] * pool + LCOL[3] * pl + LCOL[6] * pr) >> 1;
+        g += (LCOL[1] * pool + LCOL[4] * pl + LCOL[7] * pr) >> 1;
+        b += (LCOL[2] * pool + LCOL[5] * pl + LCOL[8] * pr) >> 1;
       }
       if (inHead && x >= hx0 && x < hx0 + 9) {
         const p = ((y - hy0) * 9 + x - hx0) * 3;
