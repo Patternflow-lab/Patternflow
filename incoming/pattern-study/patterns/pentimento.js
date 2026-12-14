@@ -690,19 +690,20 @@ export function draw(display, params) {
           // the crack opens round the flake, a few LEDs at a time
           if (d === 0 && ((hash3(CSEED[c], x, y) & 255) * FCRK[f]) >> 8 < t) m = (m * 100) >> 8;
         } else {
-          // the rim curls up from the edge inward: the gap under it is dark, the curl catches the light
+          // the rim rolls up from the edge inward: behind the roll the coat below shows, in the roll's shadow next to it,
+          // and the roll shows the pale back of the paint, caught by the light
           const u = Math.floor(((t - FCRK[f]) * 4096) / FLFT[f]);
-          const curl = 1 + ((u * (FMD[f] + 1)) >> 12);
-          if (d === 0) {
+          const roll = (u * (FMD[f] + 1)) >> 12;
+          if (d < roll) {
             const uc = STK[i * SD + n - 2];
             r = CR[uc];
             g = CG[uc];
             b = CB[uc];
-            m = (m * 150) >> 8;
-          } else if (d < curl) {
-            r += (255 - r) >> 2;
-            g += (255 - g) >> 2;
-            b += (255 - b) >> 2;
+            m = d === roll - 1 ? (m * 120) >> 8 : (m * 236) >> 8;
+          } else if (d === roll) {
+            r = 214;
+            g = 204;
+            b = 186;
             m = (m * 300) >> 8;
           }
         }
