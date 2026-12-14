@@ -240,8 +240,12 @@ function newState() {
     tx: 0,
     ty: 0,
     ht: 0,
-    // lamp wander phases
-    ph: new Int32Array(8),
+    // lamp wander phases, then the hand's tremor
+    ph: new Int32Array(10),
+    // clouds over the window
+    wl: 150,
+    wt: 150,
+    wn: 300,
     // the flame
     fl: 256,
     ft: 256,
@@ -268,11 +272,12 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-const FREQ = [11, 7, 5, 13, 3, 4, 17, 9]; // wander speeds, phase units a step
+const FREQ = [11, 7, 5, 13, 3, 4, 17, 9, 160, 113]; // wander and tremor speeds, phase units a step
 function lamps(st) {
   const ph = st.ph;
-  const hx = st.hx >> 4;
-  const hy = st.hy >> 4;
+  // the hand, and its tremor
+  const hx = (st.hx >> 4) + ((SIN[(ph[8] >> 12) & 4095] * 10) >> 14);
+  const hy = (st.hy >> 4) + ((SIN[(ph[9] >> 12) & 4095] * 14) >> 14);
   // the bulb wanders widest
   st.lx[0] = hx - 40 + ((SIN[(ph[0] >> 12) & 4095] * 120 + SIN[(ph[1] >> 12) & 4095] * 60) >> 14);
   st.ly[0] = hy - 30 + ((SIN[(ph[2] >> 12) & 4095] * 230 + SIN[(ph[3] >> 12) & 4095] * 90) >> 14);
@@ -280,7 +285,7 @@ function lamps(st) {
   // the window hangs high and drifts slowly
   st.lx[1] = hx + 80 + ((SIN[(ph[4] >> 12) & 4095] * 70) >> 14);
   st.ly[1] = hy - 300 + ((SIN[(ph[5] >> 12) & 4095] * 90) >> 14);
-  st.li[1] = 150;
+  st.li[1] = st.wl;
   // the flame stands low and trembles
   st.lx[2] = hx - 90 + ((SIN[(ph[6] >> 12) & 4095] * 30) >> 14);
   st.ly[2] = hy + 250 + ((SIN[(ph[7] >> 12) & 4095] * 40) >> 14);
@@ -296,14 +301,20 @@ function lamps(st) {
 
 function step(st) {
   st.t++;
-  for (let i = 0; i < 8; i++) st.ph[i] = (st.ph[i] + FREQ[i] * 977) | 0;
+  for (let i = 0; i < 10; i++) st.ph[i] = (st.ph[i] + FREQ[i] * 977) | 0;
   // the hand: a damped spring toward a tilt it changes every few seconds
   if (--st.ht <= 0) {
-    const far = rndInt(st, 4) === 0;
-    const reach = far ? 3600 : 1300;
-    st.tx = rndInt(st, 2 * reach + 1) - reach;
-    st.ty = rndInt(st, 2 * reach * 2 + 1) - reach * 2;
-    st.ht = 240 + rndInt(st, 600);
+    const r = rndInt(st, 8);
+    if (r === 0) {
+      // a rest: it holds the stone where it is
+      st.tx = st.hx;
+      st.ty = st.hy;
+    } else {
+      const reach = r < 3 ? 4200 : 2000;
+      st.tx = rndInt(st, 2 * reach + 1) - reach;
+      st.ty = rndInt(st, 2 * reach * 2 + 1) - reach * 2;
+    }
+    st.ht = 120 + rndInt(st, 400);
   }
   st.vx += ((st.tx - st.hx) >> 7) - ((st.vx * 20) >> 8);
   st.vy += ((st.ty - st.hy) >> 7) - ((st.vy * 20) >> 8);
@@ -315,6 +326,12 @@ function step(st) {
     st.fn = 3 + rndInt(st, 7);
   }
   st.fl += (st.ft - st.fl) >> 2;
+  // clouds pass the window
+  if (--st.wn <= 0) {
+    st.wt = 60 + rndInt(st, 150);
+    st.wn = 180 + rndInt(st, 500);
+  }
+  st.wl += (st.wt - st.wl) >> 6;
   // the torch
   if (st.tn > 0) {
     if (++st.ta >= st.tn) {
@@ -336,7 +353,7 @@ function step(st) {
 function begin(st) {
   st.seed = rnd32() | 1;
   st.stone = (next(st) >>> 1) | 1;
-  for (let i = 0; i < 8; i++) st.ph[i] = next(st) | 0;
+  for (let i = 0; i < 10; i++) st.ph[i] = next(st) | 0;
   st.ht = 120 + rndInt(st, 300);
   st.tq = 600 + rndInt(st, 1800);
   st.fn = 0;

@@ -52,7 +52,7 @@ static const int32_t ZSILK[5] = {256, 140, 330, 60, 200};
 static const int32_t BODY[3] = {18, 40, 150};
 static const int32_t MILK[3] = {96, 116, 160};
 static const int32_t DOMES[10] = {120, 145, 174, 211, 256, 310, 375, 454, 550, 550};
-static const int32_t FREQ[8] = {11, 7, 5, 13, 3, 4, 17, 9};
+static const int32_t FREQ[10] = {11, 7, 5, 13, 3, 4, 17, 9, 160, 113};
 
 float habitK = 0.0f, silkK = 2.0f, domeK = 0.0f, zoningK = 0.06f;  // where the Lab opens them
 
@@ -81,7 +81,8 @@ static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static int32_t tt = 0;
 static int32_t hx = 0, hy = 0, vx = 0, vy = 0, tx = 0, ty = 0, ht = 0;
-static uint32_t ph[8];
+static uint32_t ph[10];
+static int32_t wl = 150, wt = 150, wn = 300;
 static int32_t fl = 256, ft = 256, fn = 0;
 static int32_t tq = 0, tn = 0, ta = 0, tsx = 0, tsy = 0, tex = 0, tey = 0;
 static int32_t lx[NL], ly[NL], li[NL];
@@ -220,14 +221,14 @@ static void readKnobs() {
 static inline int32_t sn(uint32_t a) { return SIN[(a >> 12) & 4095]; }
 
 static void lamps() {
-  const int32_t gx = hx >> 4;
-  const int32_t gy = hy >> 4;
+  const int32_t gx = (hx >> 4) + ((sn(ph[8]) * 10) >> 14);
+  const int32_t gy = (hy >> 4) + ((sn(ph[9]) * 14) >> 14);
   lx[0] = gx - 40 + ((sn(ph[0]) * 120 + sn(ph[1]) * 60) >> 14);
   ly[0] = gy - 30 + ((sn(ph[2]) * 230 + sn(ph[3]) * 90) >> 14);
   li[0] = 256;
   lx[1] = gx + 80 + ((sn(ph[4]) * 70) >> 14);
   ly[1] = gy - 300 + ((sn(ph[5]) * 90) >> 14);
-  li[1] = 150;
+  li[1] = wl;
   lx[2] = gx - 90 + ((sn(ph[6]) * 30) >> 14);
   ly[2] = gy + 250 + ((sn(ph[7]) * 40) >> 14);
   li[2] = (fl * 120) >> 8;
@@ -243,13 +244,18 @@ static void lamps() {
 
 static void step() {
   tt++;
-  for (int i = 0; i < 8; i++) ph[i] += (uint32_t)(FREQ[i] * 977);
+  for (int i = 0; i < 10; i++) ph[i] += (uint32_t)(FREQ[i] * 977);
   if (--ht <= 0) {
-    const bool far = rndInt(4) == 0;
-    const int32_t reach = far ? 3600 : 1300;
-    tx = rndInt(2 * reach + 1) - reach;
-    ty = rndInt(2 * reach * 2 + 1) - reach * 2;
-    ht = 240 + rndInt(600);
+    const int32_t r = rndInt(8);
+    if (r == 0) {
+      tx = hx;
+      ty = hy;
+    } else {
+      const int32_t reach = r < 3 ? 4200 : 2000;
+      tx = rndInt(2 * reach + 1) - reach;
+      ty = rndInt(2 * reach * 2 + 1) - reach * 2;
+    }
+    ht = 120 + rndInt(400);
   }
   vx += ((tx - hx) >> 7) - ((vx * 20) >> 8);
   vy += ((ty - hy) >> 7) - ((vy * 20) >> 8);
@@ -260,6 +266,11 @@ static void step() {
     fn = 3 + rndInt(7);
   }
   fl += (ft - fl) >> 2;
+  if (--wn <= 0) {
+    wt = 60 + rndInt(150);
+    wn = 180 + rndInt(500);
+  }
+  wl += (wt - wl) >> 6;
   if (tn > 0) {
     if (++ta >= tn) {
       tn = 0;
@@ -280,7 +291,7 @@ static void step() {
 static void begin() {
   seed = rnd32() | 1u;
   stone = (next() >> 1) | 1u;
-  for (int i = 0; i < 8; i++) ph[i] = next();
+  for (int i = 0; i < 10; i++) ph[i] = next();
   ht = 120 + rndInt(300);
   tq = 600 + rndInt(1800);
   fn = 0;
