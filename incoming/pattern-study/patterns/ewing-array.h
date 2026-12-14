@@ -179,7 +179,7 @@ static void step() {
   const int32_t k4 = k4V + 4096;
   const int64_t ms = ((int64_t)k4 * k4) / 1024;
   const int32_t grip = pow2(4096, k1V * 2);
-  const int32_t keep = 4096 - pow2(90, k3V * 2);
+  const int32_t keep = 4096 - pow2(300, k3V * 2);
   for (int k = 0; k < N; k++) {
     const int32_t a = A[k];
     int32_t t = 0;
@@ -310,17 +310,30 @@ void draw() {
   // the lamp wanders over the board, and the board shows the pool it throws
   const int32_t lx = 512 + fdiv(560 * sn(pl), 16384);
   const int32_t ly = 1024 + fdiv(1000 * sn(pm + 20000), 16384);
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t dy = y * 16 + 8 - ly;
+  // the pool changes by less than a level an LED, so it is worked out once for each two by two LEDs
+  for (int32_t y = 0; y < H; y += 2) {
+    const int32_t dy = y * 16 + 16 - ly;
     const int32_t dy2 = dy * dy;
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t dx = x * 16 + 8 - lx;
+    for (int32_t x = 0; x < W; x += 2) {
+      const int32_t dx = x * 16 + 16 - lx;
       const int32_t i = (dx * dx + dy2) >> 14;
       const int32_t f = BF[i > 255 ? 255 : i];
+      const uint8_t r = (uint8_t)(7 + ((16 * f) >> 8));
+      const uint8_t g = (uint8_t)(8 + ((13 * f) >> 8));
+      const uint8_t b = (uint8_t)(13 + ((9 * f) >> 8));
       const int p = y * W + x;
-      FR[p] = (uint8_t)(7 + ((16 * f) >> 8));
-      FG[p] = (uint8_t)(8 + ((13 * f) >> 8));
-      FB[p] = (uint8_t)(13 + ((9 * f) >> 8));
+      FR[p] = r;
+      FR[p + 1] = r;
+      FR[p + W] = r;
+      FR[p + W + 1] = r;
+      FG[p] = g;
+      FG[p + 1] = g;
+      FG[p + W] = g;
+      FG[p + W + 1] = g;
+      FB[p] = b;
+      FB[p + 1] = b;
+      FB[p + W] = b;
+      FB[p + W + 1] = b;
     }
   }
   for (int k = 0; k < N; k++) {
@@ -344,10 +357,15 @@ void draw() {
     const int32_t sr = ((100 * L) >> 8) + ((155 * g) >> 8);
     const int32_t sg = ((112 * L) >> 8) + ((143 * g) >> 8);
     const int32_t sb = ((136 * L) >> 8) + ((119 * g) >> 8);
-    const int32_t x0 = imax(0, (cx - HALF - 16) >> 4);
-    const int32_t x1 = imin(W - 1, (cx + HALF + 16) >> 4);
-    const int32_t y0 = imax(0, (cy - HALF - 16) >> 4);
-    const int32_t y1 = imin(H - 1, (cy + HALF + 16) >> 4);
+    // the box the lozenge can reach: half its length along the needle, 30 sixteenths across
+    const int32_t aca = ca < 0 ? -ca : ca;
+    const int32_t asa = sa < 0 ? -sa : sa;
+    const int32_t bx = ((HALF * aca + 30 * asa) >> 14) + 2;
+    const int32_t by = ((HALF * asa + 30 * aca) >> 14) + 2;
+    const int32_t x0 = imax(0, (cx - bx - 8) >> 4);
+    const int32_t x1 = imin(W - 1, (cx + bx - 8) >> 4);
+    const int32_t y0 = imax(0, (cy - by - 8) >> 4);
+    const int32_t y1 = imin(H - 1, (cy + by - 8) >> 4);
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t py = y * 16 + 8 - cy;
       for (int32_t x = x0; x <= x1; x++) {

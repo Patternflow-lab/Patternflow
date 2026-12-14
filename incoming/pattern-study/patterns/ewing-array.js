@@ -214,7 +214,7 @@ function step(st) {
   const ms = Math.floor((k4 * k4) / 1024); // 0 at -1, 16384 at 0, 65536 at 1
   const grip = pow2(4096, st.k1 * 2); // a quarter to four times
   // Oil: how much of its speed a needle keeps a step
-  const keep = 4096 - pow2(90, st.k3 * 2);
+  const keep = 4096 - pow2(300, st.k3 * 2);
   for (let k = 0; k < N; k++) {
     const a = A[k];
     let t = 0;
@@ -299,17 +299,30 @@ export function draw(display, params) {
   // the lamp wanders over the board, and the board shows the pool it throws
   const lx = 512 + Math.floor((560 * sn(st.pl)) / 16384);
   const ly = 1024 + Math.floor((1000 * sn(st.pm + 20000)) / 16384);
-  for (let y = 0; y < H; y++) {
-    const dy = y * 16 + 8 - ly;
+  // the pool changes by less than a level an LED, so it is worked out once for each two by two LEDs
+  for (let y = 0; y < H; y += 2) {
+    const dy = y * 16 + 16 - ly;
     const dy2 = dy * dy;
-    for (let x = 0; x < W; x++) {
-      const dx = x * 16 + 8 - lx;
+    for (let x = 0; x < W; x += 2) {
+      const dx = x * 16 + 16 - lx;
       const i = (dx * dx + dy2) >> 14;
       const f = BF[i > 255 ? 255 : i];
+      const r = 7 + ((16 * f) >> 8);
+      const g = 8 + ((13 * f) >> 8);
+      const b = 13 + ((9 * f) >> 8);
       const p = y * W + x;
-      FR[p] = 7 + ((16 * f) >> 8);
-      FG[p] = 8 + ((13 * f) >> 8);
-      FB[p] = 13 + ((9 * f) >> 8);
+      FR[p] = r;
+      FR[p + 1] = r;
+      FR[p + W] = r;
+      FR[p + W + 1] = r;
+      FG[p] = g;
+      FG[p + 1] = g;
+      FG[p + W] = g;
+      FG[p + W + 1] = g;
+      FB[p] = b;
+      FB[p + 1] = b;
+      FB[p + W] = b;
+      FB[p + W + 1] = b;
     }
   }
   for (let k = 0; k < N; k++) {
@@ -334,10 +347,15 @@ export function draw(display, params) {
     const sr = ((100 * L) >> 8) + ((155 * g) >> 8);
     const sg = ((112 * L) >> 8) + ((143 * g) >> 8);
     const sb = ((136 * L) >> 8) + ((119 * g) >> 8);
-    const x0 = Math.max(0, (cx - HALF - 16) >> 4);
-    const x1 = Math.min(W - 1, (cx + HALF + 16) >> 4);
-    const y0 = Math.max(0, (cy - HALF - 16) >> 4);
-    const y1 = Math.min(H - 1, (cy + HALF + 16) >> 4);
+    // the box the lozenge can reach: half its length along the needle, 30 sixteenths across
+    const aca = ca < 0 ? -ca : ca;
+    const asa = sa < 0 ? -sa : sa;
+    const bx = ((HALF * aca + 30 * asa) >> 14) + 2;
+    const by = ((HALF * asa + 30 * aca) >> 14) + 2;
+    const x0 = Math.max(0, (cx - bx - 8) >> 4);
+    const x1 = Math.min(W - 1, (cx + bx - 8) >> 4);
+    const y0 = Math.max(0, (cy - by - 8) >> 4);
+    const y1 = Math.min(H - 1, (cy + by - 8) >> 4);
     for (let y = y0; y <= y1; y++) {
       const py = y * 16 + 8 - cy;
       for (let x = x0; x <= x1; x++) {
@@ -363,3 +381,4 @@ export function draw(display, params) {
   }
   for (let p = 0; p < NP; p++) display.setPixel(p & 63, p >> 6, FR[p], FG[p], FB[p]);
 }
+
