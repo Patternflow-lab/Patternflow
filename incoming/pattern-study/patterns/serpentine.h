@@ -16,9 +16,12 @@
 // 400 mesh cells down as points no more than two LEDs apart, each a two by two
 // splat into a light buffer of half the panel's size. Each LED row then blends
 // two rows of that buffer, and each LED two of its cells, and goes through a
-// tone table with one division. setup() builds the sine, lamp and tone tables
-// and allocates the buffer and the mesh, 50 KB, once. No libm call runs, and
-// nothing is allocated after setup().
+// tone table with one division. An LED with no silk on it only shows the
+// wash on the cloth behind her: two colours toned once at the row's ends and
+// blended across it, and a black LED is never written, the frame starts clear.
+// setup() builds the sine, lamp and tone tables and allocates the buffer and
+// the mesh, 50 KB, once. No libm call runs, and nothing is allocated after
+// setup().
 
 #pragma once
 #include <Arduino.h>
@@ -395,7 +398,7 @@ static void step() {
   targets();
   // weight and air, by Drape: gauze at -1, satin at 1
   const int32_t drag = 371 - ((k3V * 175) >> 12);  // of 4096 a step
-  const int32_t grav = 52 + ((k3V * 32) >> 12);    // 1024ths of an LED a step a step
+  const int32_t grav = 52 + ((k3V * 44) >> 12);    // 1024ths of an LED a step a step
   const int32_t cn = 2695 - ((k3V * 1050) >> 12);  // speed across the cloth taken away, of 4096
   for (int32_t i = NA; i < N; i++) {
     int32_t vx = X_[i] - PX[i];
@@ -514,6 +517,10 @@ static void lamps() {
 // carry each knot on from the last step by the part of a step since it, and light it
 static void lightKnots() {
   const int32_t fq = (tacc << 8) / TICK;  // of 256
+  // gauze lets the lamps through whichever way it faces; satin keeps them on its face and shines
+  const int32_t amb = AMB - ((k3V * 180) >> 12);
+  const int32_t gl = k3V > 0 ? k3V : 0;
+  const int32_t body = 4096 - (((k3V < 0 ? -k3V : 0) * 1400) >> 12); // and gauze is thin
   for (int32_t i = 0; i < N; i++) {
     const int32_t ex = X_[i] + (((X_[i] - PX[i]) * fq) >> 8);
     const int32_t ey = Y_[i] + (((Y_[i] - PY[i]) * fq) >> 8);
@@ -537,14 +544,16 @@ static void lightKnots() {
       int32_t dot = nx * lx + ny * ly + nz * lz;
       if (dot < 0) dot = -dot;
       const int32_t s = ((dot >> 6) * FD4[t]) >> 10;
-      const int32_t v = (FL[t] * AMB + imin(4096, s) * (4096 - AMB)) >> 12;
+      int32_t sh = imin(4096, s);
+      sh += (((sh * sh) >> 12) * gl) >> 12;
+      const int32_t v = (FL[t] * amb + sh * (4096 - amb)) >> 12;
       cr += LCOL[l * 3] * v;
       cg += LCOL[l * 3 + 1] * v;
       cb += LCOL[l * 3 + 2] * v;
     }
-    CR[i * 3] = cr >> 12;
-    CR[i * 3 + 1] = cg >> 12;
-    CR[i * 3 + 2] = cb >> 12;
+    CR[i * 3] = ((cr >> 12) * body) >> 12;
+    CR[i * 3 + 1] = ((cg >> 12) * body) >> 12;
+    CR[i * 3 + 2] = ((cb >> 12) * body) >> 12;
   }
 }
 

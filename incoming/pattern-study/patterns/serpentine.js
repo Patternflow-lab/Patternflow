@@ -13,10 +13,10 @@
 //
 // Knob 1: Figure. What the wands draw. At -1 they beat up and down together and the silk lifts as a pair of wings; at the opening they sweep mirrored circles that tip forward at the top, so the silk opens into a cup over the dancer like a lily; at 1 both turn the same way round her and the skirt winds into a spiral. The dancer wanders a little either side of it on her own.
 // Knob 2: Wands. How far along the silk the wands reach: at 0 she holds it by the hands alone and most of it hangs and swings below them, at the opening the wands run half way to the hem, at 4 they run to the hem and the whole circle of silk is carried.
-// Knob 3: Drape. How heavy the silk is. At -1 gauze that the air holds up for seconds and that ripples at every turn; at the opening China silk; at 1 heavy satin that swings in long arcs and drops straight when the wands stop.
+// Knob 3: Drape. How heavy the silk is. At -1 thin gauze that the air holds up for seconds, ripples at every turn and lets the lamps through, so it glows faintly whichever way it faces; at the opening China silk; at 1 heavy satin that swings in long arcs, drops straight when the wands stop and throws back a sheen where it faces a lamp.
 // Knob 4: Lamps. Where the three lamps stand: at -1 under a glass floor, lighting the silk from below so its lowest folds burn; at the opening low at the sides of the stage; at 1 high in the flies, so the tops of the folds catch the light and the hem goes dark.
 //
-// What the picture is. A dark stage seen from the stalls, with a glossy floor along the bottom that mirrors what is above it. A dancer stands in the middle, hidden in a circle of silk 120 LEDs across that hangs from her neck, with a wand sewn into it along each side. She swings the wands and the silk follows them through the air, so the picture is the silk alone: sheets that lift, fold over and fall. It is lit by three lamps whose gels change slowly, one in front of her and one at either side, and silk seen edge on, or lying in several layers, glows brightest. Every minute or so she lets the wands down for a few seconds and the silk falls round her before she lifts it again, sometimes turning the other way.
+// What the picture is. A dark stage seen from the stalls, with a glossy floor along the bottom that mirrors what is above it. A dancer stands in the middle, hidden in a circle of silk 144 LEDs across that hangs from her neck, with a wand sewn into it along each side. She swings the wands and the silk follows them through the air, so the picture is the silk alone: sheets that lift, fold over and fall. As she dances she turns to either side, crosses the stage and rises onto her toes or sinks. It is lit by three lamps, one in front of her and one at either side, each with a gel that changes slowly and each brought up and down on its own cue; silk seen edge on, or lying in several layers, glows brightest. The side lamps also wash the black cloth behind her in their two colours, a band that drifts up and down. Every minute or so she lets the wands down for a few seconds and the silk falls round her before she lifts it again, sometimes turning the other way.
 // The model. Everything is integers, positions in 1024ths of an LED, and the silk moves 30 steps a second; a frame between two steps carries it on by its own speed. The silk is a polar mesh, 40 spokes by 11 rings, held at the neck ring and pulled toward the wand along two opposite spokes. Each step moves every free knot by Verlet with air drag and gravity, takes away part of its speed across the cloth (the air the silk pushes on), then three times over shortens every link that is longer than its length and never pushes a slack one apart, so the silk can bunch into folds. A frame lights each knot by the three lamps through its normal and lays each mesh cell down, at half the panel's resolution, as points no more than two LEDs apart, each carrying the light of a piece of silk of the cell's size, so the light a cell sends out stays the same however it turns; the panel reads that half-size picture back through a linear blend.
 
 const W = 64;
@@ -488,7 +488,7 @@ function step(st) {
   // weight and air, by Drape: gauze at -1, satin at 1
   const k3 = st.k3;
   const drag = 371 - ((k3 * 175) >> 12); // of 4096 a step
-  const grav = 52 + ((k3 * 32) >> 12); // 1024ths of an LED a step a step
+  const grav = 52 + ((k3 * 44) >> 12); // 1024ths of an LED a step a step
   const cn = 2695 - ((k3 * 1050) >> 12); // speed across the cloth taken away, of 4096
   for (let i = NA; i < N; i++) {
     let vx = st.x[i] - st.px[i];
@@ -620,6 +620,10 @@ function lamps(st) {
 // carry each knot on from the last step by the part of a step since it, and light it
 function lightKnots(st) {
   const fq = ((st.tacc << 8) / TICK) | 0; // of 256
+  // gauze lets the lamps through whichever way it faces; satin keeps them on its face and shines
+  const amb = AMB - ((st.k3 * 180) >> 12);
+  const gl = st.k3 > 0 ? st.k3 : 0;
+  const body = 4096 - (((st.k3 < 0 ? -st.k3 : 0) * 1400) >> 12); // and gauze is thin
   for (let i = 0; i < N; i++) {
     const ex = st.x[i] + (((st.x[i] - st.px[i]) * fq) >> 8);
     const ey = st.y[i] + (((st.y[i] - st.py[i]) * fq) >> 8);
@@ -645,14 +649,16 @@ function lightKnots(st) {
       let dot = nx * lx + ny * ly + nz * lz;
       if (dot < 0) dot = -dot;
       const s = ((dot >> 6) * FD4[t]) >> 10;
-      const v = (FL[t] * AMB + Math.min(4096, s) * (4096 - AMB)) >> 12;
+      let sh = Math.min(4096, s);
+      sh += (((sh * sh) >> 12) * gl) >> 12;
+      const v = (FL[t] * amb + sh * (4096 - amb)) >> 12;
       cr += LCOL[l * 3] * v;
       cg += LCOL[l * 3 + 1] * v;
       cb += LCOL[l * 3 + 2] * v;
     }
-    CR[i * 3] = cr >> 12;
-    CR[i * 3 + 1] = cg >> 12;
-    CR[i * 3 + 2] = cb >> 12;
+    CR[i * 3] = ((cr >> 12) * body) >> 12;
+    CR[i * 3 + 1] = ((cg >> 12) * body) >> 12;
+    CR[i * 3 + 2] = ((cb >> 12) * body) >> 12;
   }
 }
 
