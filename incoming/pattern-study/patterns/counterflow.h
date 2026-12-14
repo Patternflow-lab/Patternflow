@@ -200,7 +200,7 @@ void setup() {
 
 static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(crowdK * 4096.0f)));
-  k2V = imax(-4096, imin(4096, PFMath::ifloor((keepK - 2.0f) * 2048.0f)));
+  k2V = imax(0, imin(4096, PFMath::ifloor(keepK * 1024.0f)));
   k3V = imax(0, imin(4096, PFMath::ifloor(crossK * 4096.0f)));
   k4V = imax(0, imin(4096, PFMath::ifloor(doorK * 4096.0f)));
 }
@@ -329,7 +329,7 @@ static void step() {
   if (door < dTarget) door = imin(dTarget, door + 256);
   else if (door > dTarget) door = imax(dTarget, door - 256);
   const bool wall = door < (W << 11);
-  const int32_t hb = k2V;
+  const int32_t fk = k2V;
   const int32_t n = nW;
   ph = (ph + 1) & 3;
   par = ph & 1;
@@ -402,14 +402,8 @@ static void step() {
           const int32_t kj = KD[j];
           const int32_t asd = sd < 0 ? -sd : sd;
           if (kj == (kd ^ 1)) {
-            // coming straight at it: step away, toward the habit when dead ahead
-            int32_t s;
-            if (sd > 96) s = -1;
-            else if (sd < -96) s = 1;
-            else s = hb > 0 ? 1 : hb < 0 ? -1 : (i & 1) * 2 - 1;
-            lat += (s * nearV * (4096 + (s * hb > 0 ? (s * hb * 3) >> 1 : 0))) >> 17;
-            // and a lean toward the habit whatever side it is on
-            lat += (hb * nearV) >> 20;
+            // coming straight at it: step away, to the right when it is dead ahead
+            lat += sd > 96 ? -(nearV >> 5) : nearV >> 5;
           } else if (kj == kd) {
             // going its way: brake when close, and go round one who has all but stopped
             if (ah < 1024) brake += ((1024 - ah) * (819 - asd)) >> 11;
@@ -418,7 +412,7 @@ static void step() {
               if (ah < 1280) lat += ((sd > 0 ? -1 : 1) * (1280 - ah) * (819 - asd)) >> 14;
             } else {
               // and fall in behind one who is walking
-              lat += (sd * nearV) >> 16;
+              lat += (((sd * nearV) >> 8) * fk) >> 19;
             }
           } else if (ah < 1280) {
             // crossing its way: give way

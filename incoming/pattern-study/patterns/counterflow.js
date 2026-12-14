@@ -12,7 +12,7 @@
 // @knobs Crowd=-1..1, Keep=0..4, Cross=0..1, Door=0..1
 //
 // Knob 1: Crowd. How many walk, from 120 at -1 through 270 at the opening to 600 at 1. Few, they hardly meet and walk where they like; at the opening the lanes stand; packed, lanes thicken into ropes that clog where two meet head on and melt from the sides.
-// Knob 2: Keep. Which way a walker steps when someone comes straight at them: at 0 always to their left, at 4 always to their right, and at the opening, 2, whichever side is clearer. With no habit the crowd breaks into many narrow lanes; with one, each crowd drifts to its own side.
+// Knob 2: Keep. How hard a walker tries to fall in behind someone going its way. At 0 nobody does, and the two crowds stay mixed, in clumps that shoulder through each other; at the opening, 2, the crowd sorts itself into lanes within half a minute; at 4 the lanes are single files, thin and many.
 // Knob 3: Cross. The share of the crowd that walks across the panel instead of along it, rose to the right and mint to the left, none at the opening and half at 1. The cross walkers stop for whoever is in their way, and the lanes break into slanting bands.
 // Knob 4: Door. A wall across the middle of the panel with one door in it, none below 0.1 and a door 8 LEDs wide at 1. The two crowds pile up on either side and take turns through the gap.
 //
@@ -149,7 +149,7 @@ function newState() {
 
 function readKnobs(st, kv) {
   st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
-  st.k2 = Math.max(-4096, Math.min(4096, Math.floor((kv[1] - 2) * 2048)));
+  st.k2 = Math.max(0, Math.min(4096, Math.floor(kv[1] * 1024)));
   st.k3 = Math.max(0, Math.min(4096, Math.floor(kv[2] * 4096)));
   st.k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
@@ -279,7 +279,7 @@ function step(st) {
   if (st.door < dt) st.door = Math.min(dt, st.door + 256);
   else if (st.door > dt) st.door = Math.max(dt, st.door - 256);
   const wall = st.door < W << 11;
-  const hb = st.k2;
+  const fk = st.k2;
   const n = st.n;
   st.ph = (st.ph + 1) & 3;
   const ph = st.ph;
@@ -356,14 +356,8 @@ function step(st) {
           const kj = KD[j];
           const asd = sd < 0 ? -sd : sd;
           if (kj === (kd ^ 1)) {
-            // coming straight at it: step away, toward the habit when dead ahead
-            let s;
-            if (sd > 96) s = -1;
-            else if (sd < -96) s = 1;
-            else s = hb > 0 ? 1 : hb < 0 ? -1 : (i & 1) * 2 - 1;
-            lat += (s * near * (4096 + (s * hb > 0 ? (s * hb * 3) >> 1 : 0))) >> 17;
-            // and a lean toward the habit whatever side it is on
-            lat += (hb * near) >> 20;
+            // coming straight at it: step away, to the right when it is dead ahead
+            lat += sd > 96 ? -(near >> 5) : near >> 5;
           } else if (kj === kd) {
             // going its way: brake when close, and go round one who has all but stopped
             if (ah < 1024) brake += ((1024 - ah) * (819 - asd)) >> 11;
@@ -372,7 +366,7 @@ function step(st) {
               if (ah < 1280) lat += ((sd > 0 ? -1 : 1) * (1280 - ah) * (819 - asd)) >> 14;
             } else {
               // and fall in behind one who is walking
-              lat += (sd * near) >> 16;
+              lat += (((sd * near) >> 8) * fk) >> 19;
             }
           } else if (ah < 1280) {
             // crossing its way: give way
