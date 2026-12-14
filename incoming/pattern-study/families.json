@@ -944,5 +944,6 @@
   "flaking": { "label": "덧칠한 벽의 벗겨짐", "color": "#c27fd6" },
   "ribboning": { "label": "엇갈려 감기다 제 자리에 띠로 쌓이는 실", "color": "#d8a25a" },
   "icemelt": { "label": "촛불이 안에서 녹이는 얼음 등", "color": "#f0a24e" },
-  "billow": { "label": "손에 들려 공기를 품고 부푸는 천", "color": "#e86f4a" }
+  "billow": { "label": "손에 들려 공기를 품고 부푸는 천", "color": "#e86f4a" },
+  "anemochory": { "label": "바람에 실려 떠나는 씨", "color": "#cbb7e3" }
 }
