@@ -32,12 +32,14 @@ const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 1800; // steps run before the first frame, 30 s
 const CX8 = 32 * 256 + 128; // the star on the panel, the middle of LED (32, 64), in 256ths of an LED
 const CY8 = 64 * 256 + 128;
-const NG = 8000; // dust grains
+const NG = 5000; // dust grains
+const NT = 160; // tracks they run on, at most
 const NRIM = 96; // grains on the rim's lit wall
-const NS = 32; // places on the rim where a gap or a clump can stand
+const NS = 12; // places on the rim where a gap or a clump can stand
 const RAMP = 64; // steps a gap takes to open or close
-const HL = 2048; // steps of the star's light kept, longer than the light's longest road across the disk
-const MAXD = 1880; // that road, in steps, with RAMP over
+const HL = 2048; // steps of the star's light kept, longer than the light's longest road across the disk (1750)
+const TB = 8; // steps between two rows of the rim's history
+const NROW = 256; // rows of the rim's history, 2048 steps
 const OMQ = 24745; // the rim's turn a step in 2^24ths of a turn, once in 11.3 s
 const RRIM = 410; // the rim's radius, Q12 of the disk's
 
@@ -77,7 +79,7 @@ function isqrt(n) {
 const KEP = new Int32Array(257);
 for (let k = 0; k <= 256; k++) {
   const v = isqrt(Math.floor((RRIM * 16777216) / (k * 16 + 8))); // sqrt(RRIM / r), Q12
-  KEP[k] = Math.floor((OMQ * (((v * v) >> 12) * v >> 12)) / 4096);
+  KEP[k] = Math.floor((OMQ * Math.floor((Math.floor((v * v) / 4096) * v) / 4096)) / 4096);
 }
 // the light a flat disk catches by radius, (0.15 / r)^2.5, and a flared one, (0.15 / r)^0.5, Q12, at most 1
 const BFLAT = new Int32Array(257);
@@ -177,21 +179,24 @@ const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 
 // the rings of dust, Q12 of the disk's radius, and how many grains each holds; the last is the vortex
 const RINGS = [
-  [480, 860, 380],
-  [1140, 1560, 880],
-  [1860, 2140, 850],
-  [2700, 3020, 1320],
-  [3300, 3980, 4200],
-  [2240, 2420, 370],
+  [480, 860, 240],
+  [1140, 1560, 550],
+  [1860, 2140, 530],
+  [2700, 3020, 820],
+  [3300, 3980, 2630],
+  [2240, 2420, 230],
 ];
 
 function newState() {
   return {
     seed: 1,
-    // a grain: radius Q12, where it was at step 0 in 2^24ths of a turn, and its turn a step
-    gr: new Int32Array(NG),
+    // a grain: where it was at step 0 in 2^24ths of a turn
     gp: new Int32Array(NG),
-    gw: new Int32Array(NG),
+    // a track, a sixteenth of the Q12 radius wide: its first grain, its radius, Q12, and its turn a step
+    ts: new Int32Array(NT + 1),
+    tr: new Int32Array(NT),
+    tw: new Int32Array(NT),
+    nt: 0,
     // a place on the rim: the step it opens and the step it starts to close, where it stands on the rim in 2^24ths
     // of a turn and its drift a step, its width as the index step per 4096th of a turn, Q8, and its height, Q12
     // (a gap below the rim's top, a clump above)
@@ -202,6 +207,10 @@ function newState() {
     sw: new Int32Array(NS),
     sa: new Int32Array(NS),
     spw: 0, // steps to the next gap or clump
+    // the rim's history: a row every TB steps of how far the gaps and clumps stood below or above its top at each of
+    // 256 places round it, in its own turning frame, 64ths of the Q12 height over 128
+    rt: new Uint8Array(NROW * 256),
+    rh: new Int32Array(256),
     // the star's light, Q12, and where it is heading, and the steps to its next flare and its next dimming
     lh: new Int32Array(HL),
     lv: 4096,
@@ -233,20 +242,28 @@ function readKnobs(st, kv) {
 
 function step(st) {
   const n = st.n;
-  // a new gap or clump on the rim every 0.7 to 1.7 s, in the first place whose last light has left the disk
+  // a new gap or clump on the rim every 0.8 to 2.5 s, in the first place that has closed: a gap while fewer than
+  // three stand open, a clump while fewer than two stand, and after that either
   st.spw--;
   if (st.spw <= 0) {
-    st.spw = 40 + rndInt(st, 60);
+    st.spw = 50 + rndInt(st, 100);
+    let ng = 0;
+    let nc = 0;
+    let free = -1;
     for (let s = 0; s < NS; s++) {
-      if (n - st.sd[s] > RAMP + MAXD) {
-        st.sb[s] = n;
-        st.sd[s] = n + 300 + rndInt(st, 600);
-        st.sp[s] = (next(st) >>> 8) & 16777215;
-        st.sv[s] = rndInt(st, 1601) - 800;
-        st.sw[s] = 220 + rndInt(st, 200); // a quarter of its depth 3.4 to 6.5 degrees out
-        st.sa[s] = rndInt(st, 5) < 3 ? -(4915 + rndInt(st, 3277)) : 4915 + rndInt(st, 3277);
-        break;
-      }
+      if (n - st.sd[s] > RAMP) {
+        if (free < 0) free = s;
+      } else if (st.sa[s] < 0) ng++;
+      else nc++;
+    }
+    if (free >= 0) {
+      const gap = ng < 3 ? true : nc < 2 ? false : rndInt(st, 2) === 0;
+      st.sb[free] = n;
+      st.sd[free] = n + 300 + rndInt(st, 600);
+      st.sp[free] = (next(st) >>> 8) & 16777215;
+      st.sv[free] = rndInt(st, 1601) - 800;
+      st.sw[free] = 220 + rndInt(st, 200); // a quarter of its depth 3.4 to 6.5 degrees out
+      st.sa[free] = gap ? -(4915 + rndInt(st, 3277)) : 4915 + rndInt(st, 3277);
     }
   }
   // the star: a little restless; once in 35 to 90 s it flares, once in 50 to 120 s a clump crosses it and it dims
@@ -266,6 +283,33 @@ function step(st) {
   if (st.dl > 0) st.dl--;
   st.lv += (target - st.lv) >> 4;
   st.lh[n & (HL - 1)] = st.lv;
+  // every TB steps a row of the rim's history: the gaps and clumps that stand now, each laid over the places it reaches
+  if ((n & (TB - 1)) === 0) {
+    const rh = st.rh;
+    rh.fill(0);
+    for (let s = 0; s < NS; s++) {
+      const age = n - st.sb[s];
+      const tail = st.sd[s] + RAMP - n;
+      if (age <= 0 || tail <= 0) continue;
+      let env = age < tail ? age : tail;
+      env = env >= 64 ? 256 : env << 2;
+      const amp = (st.sa[s] * env) >> 8;
+      const ps = (st.sp[s] + Math.imul(st.sv[s], age)) & 16777215;
+      const sw = st.sw[s];
+      // the places within reach: the index runs past the table at 65536 / sw 4096ths of a turn, 16 to a place
+      const reach = (Math.floor(65536 / sw) + 15) >> 4;
+      const c = ps >> 16;
+      for (let j = -reach; j <= reach; j++) {
+        const b = (c + j) & 255;
+        let q = ((((b << 16) - ps) & 16777215) >> 12) - 2048;
+        q = q < 0 ? q + 2048 : 2048 - q;
+        const idx = (q * sw) >> 8;
+        if (idx < 256) rh[b] += (amp * PROF[idx]) >> 12;
+      }
+    }
+    const row = ((n >> 3) & (NROW - 1)) * 256;
+    for (let b = 0; b < 256; b++) st.rt[row + b] = Math.max(-128, Math.min(127, rh[b] >> 6)) + 128;
+  }
 }
 
 export function update(dt, input, params) {
@@ -277,28 +321,53 @@ export function update(dt, input, params) {
   if (!st.init) {
     st.init = true;
     st.seed = (rnd32() | 1) >>> 0;
+    // the grains, track by track, as many on each as its area holds and in order round it: a track turns as one, so its
+    // grains stay in order and a frame meets the lit ones in runs
     let g = 0;
-    for (let k = 0; k < RINGS.length; k++) {
-      const lo = RINGS[k][0];
-      const span = RINGS[k][1] - lo;
-      const vortex = k === RINGS.length - 1;
+    let nt = 0;
+    for (let kr = 0; kr < RINGS.length; kr++) {
+      const lo = RINGS[kr][0];
+      const hi = RINGS[kr][1];
+      const cnt = RINGS[kr][2];
+      const vortex = kr === RINGS.length - 1;
       const vp = (next(st) >>> 8) & 16777215;
-      for (let c = 0; c < RINGS[k][2]; c++, g++) {
-        // evenly over the ring's area
-        const r = isqrt(lo * lo + rndInt(st, span) * (RINGS[k][1] + lo));
-        st.gr[g] = r;
-        if (vortex) {
-          // a dust trap: its grains crowd round one place on the ring, 67 degrees either way at most, and turn together
-          st.gp[g] = (vp + (next(st) >>> 11) + (next(st) >>> 11) + (next(st) >>> 11) - 3145728) & 16777215;
-          st.gw[g] = KEP[2320 >> 4];
-        } else {
-          st.gp[g] = (next(st) >>> 8) & 16777215;
-          st.gw[g] = KEP[r >> 4];
+      const den = hi * hi - lo * lo;
+      let prev = 0;
+      for (let k = lo >> 4; k <= (hi - 1) >> 4; k++) {
+        const a = Math.max(lo, k * 16);
+        const b = Math.min(hi, k * 16 + 16);
+        const cum = Math.floor((cnt * (b * b - lo * lo)) / den);
+        const c = cum - prev;
+        prev = cum;
+        if (c <= 0) continue;
+        st.ts[nt] = g;
+        st.tr[nt] = (a + b) >> 1;
+        // a dust trap turns as one at its middle's pace
+        st.tw[nt] = KEP[vortex ? 2320 >> 4 : k];
+        const stride = Math.floor(16777216 / c);
+        for (let i = 0; i < c; i++, g++) {
+          if (vortex) {
+            // the trap's grains crowd round one place on the ring, 67 degrees either way at most
+            st.gp[g] = (vp + (next(st) >>> 11) + (next(st) >>> 11) + (next(st) >>> 11) - 3145728) & 16777215;
+            // and go into order round the track
+            for (let j = g; j > st.ts[nt] && st.gp[j - 1] > st.gp[j]; j--) {
+              const p = st.gp[j];
+              st.gp[j] = st.gp[j - 1];
+              st.gp[j - 1] = p;
+            }
+          } else {
+            // one in each equal share of the track, anywhere in it
+            st.gp[g] = i * stride + (((next(st) >>> 16) * (stride >>> 8)) >>> 8);
+          }
         }
+        nt++;
       }
     }
+    st.ts[nt] = g;
+    st.nt = nt;
     for (let s = 0; s < NS; s++) st.sd[s] = -100000;
     for (let i = 0; i < HL; i++) st.lh[i] = 4096;
+    st.rt.fill(128);
     st.fw = 600 + rndInt(st, 2400);
     st.dw = 1500 + rndInt(st, 3000);
     for (let k = 0; k < PRE; k++) {
@@ -316,32 +385,12 @@ export function update(dt, input, params) {
 
 const LO = new Int32Array(HW * HH); // the dust's light, half size
 const LL = new Int32Array(NPIX); // the light on the LEDs
-// the places on the rim whose light is still on the disk this frame: the least and most road a grain's light may
-// have come to see it, where it stands now and its drift and shape
-const AL = new Int32Array(NS);
-const AH = new Int32Array(NS);
-const AP = new Int32Array(NS);
-const AV = new Int32Array(NS);
-const AW = new Int32Array(NS);
-const AA = new Int32Array(NS);
-
-// the rim's height over its top where the light left it, Q12, for a light that left d steps ago at the rim's
-// place psi (2^24ths of a turn), from the na places that were lit
-function rimHeight(na, psi, d) {
-  let h = 0;
-  for (let j = 0; j < na; j++) {
-    if (d <= AL[j] || d >= AH[j]) continue;
-    const age = AH[j] - d;
-    const tail = d - AL[j];
-    let env = age < tail ? age : tail;
-    env = env >= 64 ? 256 : env << 2;
-    let q = (((psi - AP[j] + Math.imul(AV[j], d)) & 16777215) >> 12) - 2048;
-    q = q < 0 ? q + 2048 : 2048 - q; // distance round the rim, 4096ths of a turn
-    const idx = (q * AW[j]) >> 8;
-    if (idx < 256) h += (((AA[j] * env) >> 8) * PROF[idx]) >> 12;
-  }
-  return h;
-}
+// made again each frame: by a grain's radius, how far its surface stands toward us and to the side and how much it
+// leans toward us, and by a height out of the rim's history, how much light gets past
+const ZK = new Int32Array(257);
+const XK = new Int32Array(257);
+const MK = new Int32Array(257);
+const TT = new Int32Array(256);
 
 function splatBox(X8, Y8, l) {
   const cx = (X8 >> 8) - 1;
@@ -361,7 +410,7 @@ function splatBox(X8, Y8, l) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  const n = st.n;
+  const m = st.n - 1; // the last step taken
   LO.fill(0);
   LL.fill(0);
   // the flare of the disk's surface, 0 to 4096: the light it catches and how high it stands, made again when it turns
@@ -379,72 +428,78 @@ export function draw(display, params) {
   const si = SIN[inc];
   const ci = COS(inc);
   const rp8 = Math.min(15360, Math.floor((30 * 256 * 16384) / ci));
+  for (let k = 0; k <= 256; k++) {
+    ZK[k] = (st.ht[k] * ci) >> 14;
+    XK[k] = (st.ht[k] * si) >> 14;
+    MK[k] = (st.hr[k] * ci) >> 16;
+  }
   // the light's road across the disk against the rim's turn: steps a Q12 of (r - z) takes
   const lam = st.k1 < 0 ? 1843 + ((st.k1 * 1720) >> 12) : 1843 + ((st.k1 * 3481) >> 12); // turns at the rim, Q12
   const lagq = (lam * 678) >> 12;
   // the rim's top: high, only the deepest gaps let light out; low, only the tallest clumps stop it
   const r0 = st.k3 < 0 ? 2048 + ((st.k3 * 4915) >> 12) : 2048 + ((st.k3 * 2048) >> 12);
-  const th = Math.imul(OMQ, n) & 16777215; // the rim's turn now
-  let na = 0;
-  for (let s = 0; s < NS; s++) {
-    const hi = n - st.sb[s];
-    const lo = n - st.sd[s] - RAMP;
-    if (hi <= 0 || lo >= MAXD) continue;
-    AL[na] = lo;
-    AH[na] = hi;
-    AP[na] = (st.sp[s] + Math.imul(st.sv[s], hi)) & 16777215;
-    AV[na] = st.sv[s];
-    AW[na] = st.sw[s];
-    AA[na] = st.sa[s];
-    na++;
-  }
-  const tr0 = TRANS[Math.max(0, Math.min(255, (-r0 >> 5) + 128))];
-  for (let g = 0; g < NG; g++) {
-    const r = st.gr[g];
-    const ph = (st.gp[g] + Math.imul(st.gw[g], n)) & 16777215;
-    const a = ph >> 12;
-    const ca = COS(a);
-    const sa = SIN[a];
+  for (let q = 0; q < 256; q++) TT[q] = TRANS[Math.max(0, Math.min(255, (-(r0 + ((q - 128) << 6)) >> 5) + 128))];
+  const th = Math.imul(OMQ, m) & 16777215; // the rim's turn now
+  const rt = st.rt;
+  const lh = st.lh;
+  const gp = st.gp;
+  for (let t = 0; t < st.nt; t++) {
+    const r = st.tr[t];
     const k = r >> 4;
-    const wz = st.ht[k];
-    const v = (r * sa) >> 14;
-    const u = (r * ca) >> 14;
-    const z = ((v * si) >> 14) + ((wz * ci) >> 14); // toward us
-    const xs = ((v * ci) >> 14) - ((wz * si) >> 14);
-    let d = ((r - z) * lagq) >> 12;
-    if (d < 0) d = 0;
-    // where on the rim this light left from, in the rim's own turning frame
-    const psi = (ph - th + Math.imul(OMQ, d)) & 16777215;
-    let tr = tr0;
-    if (na > 0) {
-      const h = r0 + rimHeight(na, psi, d);
-      tr = TRANS[Math.max(0, Math.min(255, (-h >> 5) + 128))];
-    }
-    const lt = st.lh[(n - d) & (HL - 1)];
-    const mu = ((sa * si) >> 16) + ((st.hr[k] * ci) >> 16);
-    const bph = (st.bt[k] * PH[Math.max(0, Math.min(256, (mu + 4096) >> 5))]) >> 12;
-    const l = ((((tr + 10) * lt) >> 12) * bph) >> 12;
-    if (l <= 0) continue;
-    const X8 = CX8 + ((xs * rp8) >> 12);
-    const Y8 = CY8 - ((u * rp8) >> 12);
-    const hx = (X8 >> 1) - 128;
-    const hy = (Y8 >> 1) - 128;
-    const bx = hx >> 8;
-    const by = hy >> 8;
-    if (bx < -1 || bx >= HW || by < -1 || by >= HH) continue;
-    const fx = hx & 255;
-    const fy = hy & 255;
-    const w1 = (l * fy) >> 8;
-    const w0 = l - w1;
-    const w01 = (w0 * fx) >> 8;
-    const w11 = (w1 * fx) >> 8;
-    if (by >= 0) {
-      if (bx >= 0) LO[by * HW + bx] += w0 - w01;
-      if (bx + 1 < HW) LO[by * HW + bx + 1] += w01;
-    }
-    if (by + 1 < HH) {
-      if (bx >= 0) LO[(by + 1) * HW + bx] += w1 - w11;
-      if (bx + 1 < HW) LO[(by + 1) * HW + bx + 1] += w11;
+    const wm = Math.imul(st.tw[t], m);
+    const zk = ZK[k];
+    const mk = MK[k];
+    const xk = XK[k];
+    const bk = st.bt[k];
+    const g1 = st.ts[t + 1];
+    for (let g = st.ts[t]; g < g1; g++) {
+      const ph = (gp[g] + wm) & 16777215;
+      const a = ph >> 12;
+      const sa = SIN[a];
+      const v = (r * sa) >> 14;
+      // the steps since the light it shows left the star: its road less how far it stands toward us
+      let d = ((r - ((v * si) >> 14) - zk) * lagq) >> 12;
+      if (d < 0) d = 0;
+      // where on the rim that light left from, in the rim's own turning frame, and how much of it got past
+      const psi = (ph - th + Math.imul(OMQ, d)) & 16777215;
+      const row = (((m - d) >> 3) & (NROW - 1)) << 8;
+      const b = psi >> 16;
+      const h0 = rt[row + b];
+      const tr = TT[(h0 * 256 + (rt[row + ((b + 1) & 255)] - h0) * ((psi >> 8) & 255) + 128) >> 8];
+      if (tr <= 0) continue;
+      const mu = ((sa * si) >> 16) + mk;
+      const bph = (bk * PH[Math.max(0, Math.min(256, (mu + 4096) >> 5))]) >> 12;
+      const l = (((((tr * lh[(m - d) & (HL - 1)]) >> 12) * bph) >> 12) * 3) >> 1;
+      if (l <= 0) continue;
+      const X8 = CX8 + (((((v * ci) >> 14) - xk) * rp8) >> 12);
+      const Y8 = CY8 - ((((r * COS(a)) >> 14) * rp8) >> 12);
+      const hx = (X8 >> 1) - 128;
+      const hy = (Y8 >> 1) - 128;
+      const bx = hx >> 8;
+      const by = hy >> 8;
+      const fx = hx & 255;
+      const fy = hy & 255;
+      const w1 = (l * fy) >> 8;
+      const w0 = l - w1;
+      const w01 = (w0 * fx) >> 8;
+      const w11 = (w1 * fx) >> 8;
+      if (bx >= 0 && bx < HW - 1 && by >= 0 && by < HH - 1) {
+        const o = by * HW + bx;
+        LO[o] += w0 - w01;
+        LO[o + 1] += w01;
+        LO[o + HW] += w1 - w11;
+        LO[o + HW + 1] += w11;
+        continue;
+      }
+      if (bx < -1 || bx >= HW || by < -1 || by >= HH) continue;
+      if (by >= 0) {
+        if (bx >= 0) LO[by * HW + bx] += w0 - w01;
+        if (bx + 1 < HW) LO[by * HW + bx + 1] += w01;
+      }
+      if (by + 1 < HH) {
+        if (bx >= 0) LO[(by + 1) * HW + bx] += w1 - w11;
+        if (bx + 1 < HW) LO[(by + 1) * HW + bx + 1] += w11;
+      }
     }
   }
   // the half grid drawn back up: each LED a quarter of the way between its cell and the next, 9 3 3 1
@@ -462,12 +517,12 @@ export function draw(display, params) {
   }
   // the rim's wall, lit straight by the star: bright where it stands high, gone at a gap, brightest on the far side
   // where we look into it
-  const lnow = st.lh[n & (HL - 1)];
+  const lnow = lh[m & (HL - 1)];
+  const rnow = ((m >> 3) & (NROW - 1)) << 8;
   for (let j = 0; j < NRIM; j++) {
     const psi = (j * 174763) & 16777215;
-    const ph = (psi + th) & 16777215;
-    const a = ph >> 12;
-    const h = r0 + (na > 0 ? rimHeight(na, psi, 0) : 0);
+    const a = ((psi + th) & 16777215) >> 12;
+    const h = r0 + ((rt[rnow + (psi >> 16)] - 128) << 6);
     if (h <= 0) continue;
     const sa = SIN[a];
     const v = (RRIM * sa) >> 14;
@@ -477,9 +532,8 @@ export function draw(display, params) {
     splatBox(CX8 + (((v * ci) >> 14) * rp8 >> 12), CY8 - ((u * rp8) >> 12), l);
   }
   // the star
-  const ls = lnow;
   for (let j = 0; j < 9; j++)
-    for (let i = 0; i < 9; i++) LL[(60 + j) * W + 28 + i] += (ls * BLOOM[j * 9 + i]) >> 6;
+    for (let i = 0; i < 9; i++) LL[(60 + j) * W + 28 + i] += (lnow * BLOOM[j * 9 + i]) >> 6;
   for (let p = 0; p < NPIX; p++) {
     const v = LL[p];
     if (v <= 0) continue;
