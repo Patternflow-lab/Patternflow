@@ -141,6 +141,18 @@ for (let k = 0; k < NN; k++) {
   OUTS.push(k);
 }
 const NIN = INS.length + RIMS.length;
+const INA = Int32Array.from(INS);
+// the cells the picture reads a light from, row by row: within a cell and a half of the cloth's edge
+const RLO = new Int32Array(N).fill(N);
+const RHI = new Int32Array(N).fill(-1);
+for (let j = 1; j < N - 1; j++) {
+  for (let i = 1; i < N - 1; i++) {
+    if ((i - C) * (i - C) + (j - C) * (j - C) > 441) continue;
+    if (i < RLO[j]) RLO[j] = i;
+    if (i > RHI[j]) RHI[j] = i;
+  }
+}
+const NI = INA.length;
 
 // the gore map at half cells: each point's angle, and its radius in eighths of a cell
 const ANG = new Int32Array(NM * NM);
@@ -201,7 +213,7 @@ const LAWN = new Int32Array(64 * 3); // this frame's ground from full sun to ful
 const CW = 9;
 const CHT = 17;
 const CG = new Int32Array(CW * CHT);
-const SB = new Uint8Array(W * H); // the shade on each LED, by column, 0 sun to 255 shade
+const CS = new Int32Array(CHT); // this column's shade at the blocks' rows, 64ths
 const ZF = new Int32Array(H); // how far back each row's patch of lawn lies, 1024ths of a cell
 function hsh(i, j, sd) {
   let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + sd) | 0;
@@ -230,12 +242,17 @@ const PAL_WHEEL = [232, 46, 52, 240, 128, 30, 232, 214, 40, 70, 196, 60, 30, 186
 const GC = new Int32Array(G * 3);
 
 // the cloth
-const HT = new Int32Array(NN); // height, 1024ths of a cell
-const VL = new Int32Array(NN); // speed, 1024ths of a cell a step
+let HT = new Int32Array(NN); // height, 1024ths of a cell
+let HN = new Int32Array(NN); // and the next half step's
+let VL = new Int32Array(NN); // speed, 1024ths of a cell a step
+let VN = new Int32Array(NN); // and the next half step's
 const SH = new Int32Array(NN); // this frame's diffuse
 const SP = new Int32Array(NN); // and sheen
-const TV = new Int32Array(NN); // the speeds' spread
 const TOP = new Int32Array(W); // the highest row each column has drawn
+const HC = new Int32Array(N); // this column's heights down the cloth's rows
+const DC = new Int32Array(N); // its light, 1024ths
+const PC = new Int32Array(N); // and its sheen
+const QC = new Int32Array(H); // the clouds' shade down this column, 0 sun to 255 shade
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 function next(st) {
@@ -263,6 +280,7 @@ function newState() {
     wdir: 1, // which way the circle walks round
     pf: 0, // and how far toward its next 65536th, 256ths
     air: 0, // the air under the cloth, mean height, 1024ths of a cell
+    vin: 0, // the inside cells' heights, summed
     flow: 0,
     prm: -1, // the rim's mean height a step ago
     sig: 256, // how far the rim is drawn in, 256ths
@@ -279,6 +297,7 @@ function newState() {
     obU: 0,
     obV: 0,
     cs: 0, // the clouds' seed
+    cgAt: -1, // the step count, in fours, the clouds' corners were last worked out at
     k1: 0,
     k2: 4096,
     k3: 0,
@@ -457,13 +476,13 @@ function step(st) {
     y -= (droop * SIN[f >> 5]) >> 14;
     if (y < 0) y = 0;
     HT[k] = y;
+    HN[k] = y;
     VL[k] = 0;
     rimSum += y;
   }
   const rimMean = Math.trunc(rimSum / RIMS.length);
   // the air: through the gap under the rim with some momentum, and slowly through the weave
-  let vol = rimSum;
-  for (const k of INS) vol += HT[k];
+  const vol = rimSum + st.vin;
   const mean = Math.trunc(vol / NIN);
   // the gap under the rim lets air through, more the higher the rim, and none once the rim is on the grass
   const gap = rimMean > 8192 ? 8192 : rimMean;
@@ -483,27 +502,36 @@ function step(st) {
   const c2 = 77 - ((slack * 46) >> 13);
   const fall = ((9 + ((slack * 6) >> 13)) >> 1) - (press >> 1);
   for (let sub = 0; sub < 2; sub++) {
-    for (const k of INS) {
-      const lap = HT[k - 1] + HT[k + 1] + HT[k - N] + HT[k + N] - 4 * HT[k];
-      const v = VL[k] + ((lap * c2) >> 8) - fall;
-      VL[k] = (v * 252) >> 8;
-    }
-    // the cloth's stiffness against bending: neighbouring speeds share, so rings closing on the middle do not spike it
-    for (const k of INS) TV[k] = VL[k - 1] + VL[k + 1] + VL[k - N] + VL[k + N] - 4 * VL[k];
-    for (const k of INS) VL[k] += (TV[k] * 22) >> 8;
-    for (const k of INS) {
-      let h = HT[k] + VL[k];
+    let vin = 0;
+    for (let q = 0; q < NI; q++) {
+      const k = INA[q];
+      const hk = HT[k];
+      const vk = VL[k];
+      const lap = HT[k - 1] + HT[k + 1] + HT[k - N] + HT[k + N] - 4 * hk;
+      // the cloth's stiffness against bending: neighbouring speeds share, so rings closing on the middle do not spike it
+      const sp = VL[k - 1] + VL[k + 1] + VL[k - N] + VL[k + N] - 4 * vk;
+      let v = vk + ((lap * c2) >> 8) - fall;
+      v = ((v * 252) >> 8) + ((sp * 22) >> 8);
+      let h = hk + v;
       if (h < 0) {
         h = 0;
-        VL[k] = 0;
+        v = 0;
       } else if (h > HMAX) {
         h = HMAX;
-        VL[k] = 0;
+        v = 0;
       }
-      HT[k] = h;
+      VN[k] = v;
+      HN[k] = h;
+      vin += h;
     }
+    st.vin = vin;
+    const tv = VL;
+    VL = VN;
+    VN = tv;
+    const th = HT;
+    HT = HN;
+    HN = th;
   }
-  for (const k of OUTS) HT[k] = HT[NEAR[k]];
   // the cloth does not stretch: the farther the middle stands from the rim, the more the rim is drawn in
   let b = HT[C * N + C] - rimMean;
   if (b < 0) b = -b;
@@ -526,10 +554,16 @@ function begin(st) {
   st.cs = next(st) | 0;
   st.wdir = next(st) & 1 ? 1 : -1;
   HT.fill(H0 - 2048);
+  HN.fill(H0 - 2048);
+  SH.fill(SHD[2080]);
+  SP.fill(SHS[2080]);
   VL.fill(0);
+  VN.fill(0);
+  st.vin = NI * (H0 - 2048);
   st.air = H0 - 2048;
   st.flow = 0;
   st.prm = -1;
+  st.cgAt = -1;
   setHands(st);
   choose(st, REST);
   st.mlen = PRE + 20;
@@ -577,20 +611,18 @@ export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
   palette(st);
+  // outside the cloth, each cell copies the nearest rim cell, for the light and the edge
+  for (const k of OUTS) HT[k] = HT[NEAR[k]];
   const sig = st.sig;
   const invSig = Math.trunc(65536 / sig); // 256ths
   const ss = (S8 * sig) >> 8; // LEDs a cell across, 256ths
   const kz = (ss * SINE) >> 8; // LEDs down a cell toward us, 256ths
   // the light on every cell from its slope, the slope widened by the drawn-in rim
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
+  for (let j = 1; j < N - 1; j++) {
+    for (let i = RLO[j]; i <= RHI[j]; i++) {
       const k = j * N + i;
-      const xl = i > 0 ? HT[k - 1] : HT[k];
-      const xr = i < N - 1 ? HT[k + 1] : HT[k];
-      const zu = j > 0 ? HT[k - N] : HT[k];
-      const zd = j < N - 1 ? HT[k + N] : HT[k];
-      let gx = ((((xr - xl) >> 1) * invSig) >> 8 >> 7) + 32;
-      let gz = ((((zd - zu) >> 1) * invSig) >> 8 >> 7) + 32;
+      let gx = ((((HT[k + 1] - HT[k - 1]) >> 1) * invSig) >> 8 >> 7) + 32;
+      let gz = ((((HT[k + N] - HT[k - N]) >> 1) * invSig) >> 8 >> 7) + 32;
       if (gx < 0) gx = 0;
       if (gx > 63) gx = 63;
       if (gz < 0) gz = 0;
@@ -599,8 +631,11 @@ export function draw(display, params) {
       SP[k] = SHS[gz * 64 + gx];
     }
   }
-  // the clouds' shade at the corners of the blocks, then on every LED
-  for (let gy = 0; gy < CHT; gy++) {
+  // the clouds' shade at the corners of the blocks, every fourth step, then on every LED
+  let gy0 = 0;
+  if (st.clock >> 2 !== st.cgAt) st.cgAt = st.clock >> 2;
+  else gy0 = CHT;
+  for (let gy = gy0; gy < CHT; gy++) {
     const v = gy * 3102; // eight rows of lawn, stretched back by the view
     for (let gx = 0; gx < CW; gx++) {
       const u = gx << 11;
@@ -612,26 +647,20 @@ export function draw(display, params) {
       CG[gy * CW + gx] = c;
     }
   }
-  for (let by = 0; by < 16; by++) {
-    for (let bx = 0; bx < 8; bx++) {
-      const a = CG[by * CW + bx];
-      const b = CG[by * CW + bx + 1];
-      const c = CG[(by + 1) * CW + bx];
-      const d = CG[(by + 1) * CW + bx + 1];
-      for (let py = 0; py < 8; py++) {
-        const l = (a << 3) + (c - a) * py;
-        const r = (b << 3) + (d - b) * py;
-        const o = (by << 3) + py;
-        for (let px = 0; px < 8; px++) SB[((bx << 3) + px) * H + o] = ((l << 3) + (r - l) * px) >> 6;
-      }
-    }
-  }
   for (let y = 0; y < H; y++) ZF[y] = Math.trunc((((y << 8) + 128 - CY8) << 10) / kz);
   const phiG = st.phi;
   for (let x = 0; x < W; x++) {
     const xo = ((x << 1) + 1 - W) << 9; // 1024ths of an LED from the middle
     const xm = Math.trunc((xo * 256) / ss); // 1024ths of a cell on the cloth
-    const col = x * H;
+    // the clouds' shade down this column, 0 sun to 255 shade, at the blocks' rows
+    const bx = x >> 3;
+    const px = x & 7;
+    for (let gy = 0; gy < CHT; gy++) CS[gy] = (CG[gy * CW + bx] << 3) + (CG[gy * CW + bx + 1] - CG[gy * CW + bx]) * px;
+    for (let b = 0; b < 16; b++) {
+      const d = CS[b + 1] - CS[b];
+      let s = CS[b] << 3;
+      for (let y = b << 3; y < (b << 3) + 8; y++, s += d) QC[y] = s >> 6;
+    }
     let top = H;
     let zs0 = 1 << 30; // the cloth's shadow on the lawn behind it, from zs0 to zs1
     let zs1 = -(1 << 30);
@@ -642,29 +671,31 @@ export function draw(display, params) {
       const i0 = gx >> 10;
       const fx = gx & 1023;
       const mi = gx >> 9;
+      const jlo = ((C << 10) - zr) >> 10;
+      const jhi = (((C << 10) + zr) >> 10) + 1;
+      for (let j = jlo; j <= jhi; j++) {
+        const k = j * N + i0;
+        HC[j] = (HT[k] * (1024 - fx) + HT[k + 1] * fx) >> 10;
+        DC[j] = SH[k] * (1024 - fx) + SH[k + 1] * fx;
+        PC[j] = SP[k] * (1024 - fx) + SP[k + 1] * fx;
+      }
       let first = true;
-      for (let zm = zr; zm >= -zr; zm -= 256) {
+      for (let zm = zr; zm >= -zr; zm -= 768) {
         const gz = zm + (C << 10);
         const j0 = gz >> 10;
         const fz = gz & 1023;
-        const k = j0 * N + i0;
-        const r0 = (HT[k] * (1024 - fx) + HT[k + 1] * fx) >> 10;
-        const r1 = (HT[k + N] * (1024 - fx) + HT[k + N + 1] * fx) >> 10;
-        const h = (r0 * (1024 - fz) + r1 * fz) >> 10;
+        const h = (HC[j0] * (1024 - fz) + HC[j0 + 1] * fz) >> 10;
         const zs = zm - ((h * TS) >> 8);
         if (zs < zs0) zs0 = zs;
         if (zs > zs1) zs1 = zs;
         const sy = (CY8 + ((zm * kz) >> 10) - ((h * KY) >> 10)) >> 8;
         if (!first && sy >= top) continue;
-        const d0 = SH[k] * (1024 - fx) + SH[k + 1] * fx;
-        const d1 = SH[k + N] * (1024 - fx) + SH[k + N + 1] * fx;
-        const dif = (d0 * (1024 - fz) + d1 * fz) >> 20;
-        const s0 = SP[k] * (1024 - fx) + SP[k + 1] * fx;
-        const s1 = SP[k + N] * (1024 - fx) + SP[k + N + 1] * fx;
-        let spc = (s0 * (1024 - fz) + s1 * fz) >> 20;
+        const dif = (DC[j0] * (1024 - fz) + DC[j0 + 1] * fz) >> 20;
+        let spc = (PC[j0] * (1024 - fz) + PC[j0 + 1] * fz) >> 20;
         const pm = (gz >> 9) * NM + mi;
         const rq = RAD[pm];
-        const cl = SB[col + (sy < 0 ? 0 : sy >= H ? H - 1 : sy)];
+        const yc = sy < 0 ? 0 : sy >= H ? H - 1 : sy;
+        const cl = QC[yc];
         let cr;
         let cg;
         let cb;
@@ -703,19 +734,23 @@ export function draw(display, params) {
     } else top = H;
     TOP[x] = top;
     // the lawn round the cloth and under its lifted rim, in the clouds' shade and the cloth's own shadow
-    for (let y = 0; y < H; y++) {
-      if (y >= top && y < under) continue;
-      let q = SB[col + y];
-      const z = ZF[y];
-      if (z <= zs1) {
-        const e = z - zs0 + 2048; // a soft edge two cells wide at its far end
-        if (e > 0) {
-          const t = e >= 2048 ? 255 : e >> 3;
-          if (t > q) q = t;
+    const ta = top < 0 ? 0 : top > H ? H : top;
+    const ua = under < 0 ? 0 : under > H ? H : under;
+    for (let r = 0; r < 2; r++) {
+      const y1 = r ? H : ta;
+      for (let y = r ? ua : 0; y < y1; y++) {
+        let q = QC[y];
+        const z = ZF[y];
+        if (z <= zs1) {
+          const e = z - zs0 + 2048; // a soft edge two cells wide at its far end
+          if (e > 0) {
+            const t = e >= 2048 ? 255 : e >> 3;
+            if (t > q) q = t;
+          }
         }
+        q >>= 2;
+        display.setPixel(x, y, LAWN[q * 3], LAWN[q * 3 + 1], LAWN[q * 3 + 2]);
       }
-      q >>= 2;
-      display.setPixel(x, y, LAWN[q * 3], LAWN[q * 3 + 1], LAWN[q * 3 + 2]);
     }
   }
   // the loops the hands hold

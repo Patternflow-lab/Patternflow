@@ -72,7 +72,13 @@ constexpr int32_t TS = 343;   // how far back a cell of height throws its shadow
 constexpr int32_t CW = 9;     // the clouds' shade at the corners of 8 x 8 LED blocks
 constexpr int32_t CHT = 17;
 static int32_t CG[CW * CHT];
+static int32_t CS[CHT];       // this column's shade at the blocks' rows, 64ths
 static int32_t ZF[H];         // how far back each row's patch of lawn lies, 1024ths of a cell
+static int32_t HC[N];         // this column's heights down the cloth's rows
+static int32_t DC[N];         // its light, 1024ths
+static int32_t PC[N];         // and its sheen
+static int32_t QC[H];         // the clouds' shade down this column, 0 sun to 255 shade
+static int8_t RLO[N], RHI[N];  // the cells the picture reads a light from, row by row
 
 static const int32_t PAL_SILK[24] = {214, 204, 184, 214, 132, 112, 214, 204, 184, 214, 132, 112,
                                      214, 204, 184, 214, 132, 112, 214, 204, 184, 214, 132, 112};
@@ -83,8 +89,9 @@ static const int32_t PAL_WHEEL[24] = {232, 46, 52, 240, 128, 30, 232, 214, 40, 7
 
 // the cloth, allocated in setup()
 static int32_t* HT = nullptr;   // height, 1024ths of a cell
+static int32_t* HN = nullptr;   // and the next half step's
 static int32_t* VL = nullptr;   // speed, 1024ths of a cell a step
-static int32_t* TV = nullptr;   // the speeds' spread
+static int32_t* VN = nullptr;   // and the next half step's
 static uint8_t* SH = nullptr;   // this frame's diffuse
 static uint8_t* SP = nullptr;   // and sheen
 static uint16_t* RIMANG = nullptr;  // each rim cell's angle, 65536ths of a turn
@@ -94,7 +101,6 @@ static uint16_t* ANG = nullptr;     // the gore map: each half cell's angle
 static uint8_t* RAD = nullptr;      // and its radius in eighths of a cell
 static uint8_t* SHD = nullptr;      // the light by slope: diffuse
 static uint8_t* SHS = nullptr;      // and sheen
-static uint8_t* SB = nullptr;       // the clouds' shade on each LED, by column, 0 sun to 255 shade
 static int32_t nR = 0, nI = 0, nO = 0, NIN = 0;
 
 static uint32_t seed = 1;
@@ -105,13 +111,15 @@ static int32_t hy[16], hv[16], lag[16], ph[16];
 static int32_t phi = 0, spin = 0, air = 0, flow = 0, sig = 256;
 static int32_t wdir = 1, pf = 0;  // which way the circle walks round, and how far toward its next 65536th
 static int32_t prm = -1;  // the rim's mean height a step ago
+static int32_t vin = 0;   // the inside cells' heights, summed
 static int32_t mv = 0, mstep = 0, mlen = 0, mpar = 0, mdir = 1, lastMush = -100000, clk = 0;
 static int32_t wd = 0;                              // the wind's heading, 65536ths of a turn
 static int32_t oaU = 0, oaV = 0, obU = 0, obV = 0;  // the two cloud layers' drift, 16ths of 256ths of an LED
 static uint32_t cs = 0;                             // the clouds' seed
+static int32_t cgAt = -1;                           // the step count, in fours, the clouds' corners were last worked out at
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 
-static bool ready() { return HT && VL && TV && SH && SP && RIMANG && NEAR && LIST && ANG && RAD && SHD && SHS && SB; }
+static bool ready() { return HT && HN && VL && VN && SH && SP && RIMANG && NEAR && LIST && ANG && RAD && SHD && SHS; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -202,8 +210,9 @@ void setup() {
   for (int32_t r = 0; r < 256; r++) SEAMT[r] = r < 4 ? 65536 : (12517 * G) / r;
   if (!HT) {
     HT = (int32_t*)PFMem::alloc(NN * sizeof(int32_t));
+    HN = (int32_t*)PFMem::alloc(NN * sizeof(int32_t));
     VL = (int32_t*)PFMem::alloc(NN * sizeof(int32_t));
-    TV = (int32_t*)PFMem::alloc(NN * sizeof(int32_t));
+    VN = (int32_t*)PFMem::alloc(NN * sizeof(int32_t));
     SH = (uint8_t*)PFMem::alloc(NN);
     SP = (uint8_t*)PFMem::alloc(NN);
     RIMANG = (uint16_t*)PFMem::alloc(NN * sizeof(uint16_t));
@@ -213,7 +222,6 @@ void setup() {
     RAD = (uint8_t*)PFMem::alloc(NM * NM);
     SHD = (uint8_t*)PFMem::alloc(4096);
     SHS = (uint8_t*)PFMem::alloc(4096);
-    SB = (uint8_t*)PFMem::alloc(W * H);
   }
   if (!ready()) return;
   // the cloth's cells: the rim, the inside, and outside the cells that copy the nearest rim cell
@@ -232,6 +240,17 @@ void setup() {
     const int32_t dx = k % N - C;
     const int32_t dz = k / N - C;
     if (dx * dx + dz * dz <= RIM2) LIST[nR + nI++] = (int16_t)k;
+  }
+  // within a cell and a half of the cloth's edge
+  for (int32_t j = 0; j < N; j++) {
+    RLO[j] = N;
+    RHI[j] = -1;
+    if (j == 0 || j == N - 1) continue;
+    for (int32_t i = 1; i < N - 1; i++) {
+      if ((i - C) * (i - C) + (j - C) * (j - C) > 441) continue;
+      if (i < RLO[j]) RLO[j] = (int8_t)i;
+      if (i > RHI[j]) RHI[j] = (int8_t)i;
+    }
   }
   for (int32_t k = 0; k < NN; k++) {
     const int32_t i = k % N;
@@ -466,14 +485,14 @@ static void step() {
     y -= (droop * SIN[f >> 5]) >> 14;
     if (y < 0) y = 0;
     HT[k] = y;
+    HN[k] = y;
     VL[k] = 0;
     rimSum += y;
   }
   const int32_t rimMean = rimSum / nR;
   // the air: through the gap under the rim with some momentum, and slowly through the weave
-  int32_t vol = rimSum;
   const int16_t* ins = LIST + nR;
-  for (int32_t q = 0; q < nI; q++) vol += HT[ins[q]];
+  const int32_t vol = rimSum + vin;
   const int32_t mean = vol / NIN;
   // the gap under the rim lets air through, more the higher the rim, and none once the rim is on the grass
   const int32_t gap = rimMean > 8192 ? 8192 : rimMean;
@@ -493,36 +512,36 @@ static void step() {
   const int32_t c2 = 77 - ((slack * 46) >> 13);
   const int32_t fall = ((9 + ((slack * 6) >> 13)) >> 1) - (press >> 1);
   for (int sub = 0; sub < 2; sub++) {
+    int32_t sum = 0;
     for (int32_t q = 0; q < nI; q++) {
       const int32_t k = ins[q];
-      const int32_t lap = HT[k - 1] + HT[k + 1] + HT[k - N] + HT[k + N] - 4 * HT[k];
-      const int32_t v = VL[k] + ((lap * c2) >> 8) - fall;
-      VL[k] = (v * 252) >> 8;
-    }
-    // the cloth's stiffness against bending: neighbouring speeds share, so rings closing on the middle do not spike it
-    for (int32_t q = 0; q < nI; q++) {
-      const int32_t k = ins[q];
-      TV[k] = VL[k - 1] + VL[k + 1] + VL[k - N] + VL[k + N] - 4 * VL[k];
-    }
-    for (int32_t q = 0; q < nI; q++) {
-      const int32_t k = ins[q];
-      VL[k] += (TV[k] * 22) >> 8;
-    }
-    for (int32_t q = 0; q < nI; q++) {
-      const int32_t k = ins[q];
-      int32_t h = HT[k] + VL[k];
+      const int32_t hk = HT[k];
+      const int32_t vk = VL[k];
+      const int32_t lap = HT[k - 1] + HT[k + 1] + HT[k - N] + HT[k + N] - 4 * hk;
+      // the cloth's stiffness against bending: neighbouring speeds share, so rings closing on the middle do not spike it
+      const int32_t sp = VL[k - 1] + VL[k + 1] + VL[k - N] + VL[k + N] - 4 * vk;
+      int32_t v = vk + ((lap * c2) >> 8) - fall;
+      v = ((v * 252) >> 8) + ((sp * 22) >> 8);
+      int32_t h = hk + v;
       if (h < 0) {
         h = 0;
-        VL[k] = 0;
+        v = 0;
       } else if (h > HMAX) {
         h = HMAX;
-        VL[k] = 0;
+        v = 0;
       }
-      HT[k] = h;
+      VN[k] = v;
+      HN[k] = h;
+      sum += h;
     }
+    vin = sum;
+    int32_t* const tv = VL;
+    VL = VN;
+    VN = tv;
+    int32_t* const th = HT;
+    HT = HN;
+    HN = th;
   }
-  const int16_t* outs = LIST + nR + nI;
-  for (int32_t q = 0; q < nO; q++) HT[outs[q]] = HT[NEAR[outs[q]]];
   // the cloth does not stretch: the farther the middle stands from the rim, the more the rim is drawn in
   int32_t b = HT[C * N + C] - rimMean;
   if (b < 0) b = -b;
@@ -561,11 +580,17 @@ static void begin() {
   wdir = (nextR() & 1) ? 1 : -1;
   for (int32_t k = 0; k < NN; k++) {
     HT[k] = H0 - 2048;
+    HN[k] = H0 - 2048;
+    SH[k] = SHD[2080];
+    SP[k] = SHS[2080];
     VL[k] = 0;
+    VN[k] = 0;
   }
+  vin = nI * (H0 - 2048);
   air = H0 - 2048;
   flow = 0;
   prm = -1;
+  cgAt = -1;
   setHands();
   choose(REST);
   mlen = PRE + 20;
@@ -620,19 +645,18 @@ void draw() {
     return;
   }
   palette();
+  // outside the cloth, each cell copies the nearest rim cell, for the light and the edge
+  const int16_t* outs = LIST + nR + nI;
+  for (int32_t q = 0; q < nO; q++) HT[outs[q]] = HT[NEAR[outs[q]]];
   const int32_t invSig = 65536 / sig;  // 256ths
   const int32_t ss = (S8 * sig) >> 8;  // LEDs a cell across, 256ths
   const int32_t kz = (ss * SINE) >> 8; // LEDs down a cell toward us, 256ths
   // the light on every cell from its slope, the slope widened by the drawn-in rim
-  for (int32_t j = 0; j < N; j++) {
-    for (int32_t i = 0; i < N; i++) {
+  for (int32_t j = 1; j < N - 1; j++) {
+    for (int32_t i = RLO[j]; i <= RHI[j]; i++) {
       const int32_t k = j * N + i;
-      const int32_t xl = i > 0 ? HT[k - 1] : HT[k];
-      const int32_t xr = i < N - 1 ? HT[k + 1] : HT[k];
-      const int32_t zu = j > 0 ? HT[k - N] : HT[k];
-      const int32_t zd = j < N - 1 ? HT[k + N] : HT[k];
-      int32_t gx = ((((xr - xl) >> 1) * invSig) >> 8 >> 7) + 32;
-      int32_t gz = ((((zd - zu) >> 1) * invSig) >> 8 >> 7) + 32;
+      int32_t gx = ((((HT[k + 1] - HT[k - 1]) >> 1) * invSig) >> 8 >> 7) + 32;
+      int32_t gz = ((((HT[k + N] - HT[k - N]) >> 1) * invSig) >> 8 >> 7) + 32;
       if (gx < 0) gx = 0;
       if (gx > 63) gx = 63;
       if (gz < 0) gz = 0;
@@ -641,8 +665,11 @@ void draw() {
       SP[k] = SHS[gz * 64 + gx];
     }
   }
-  // the clouds' shade at the corners of the blocks, then on every LED
-  for (int32_t gy = 0; gy < CHT; gy++) {
+  // the clouds' shade at the corners of the blocks, every fourth step, then on every LED
+  int32_t gy0 = 0;
+  if ((clk >> 2) != cgAt) cgAt = clk >> 2;
+  else gy0 = CHT;
+  for (int32_t gy = gy0; gy < CHT; gy++) {
     const int32_t v = gy * 3102;  // eight rows of lawn, stretched back by the view
     for (int32_t gx = 0; gx < CW; gx++) {
       const int32_t u = gx << 11;
@@ -654,26 +681,20 @@ void draw() {
       CG[gy * CW + gx] = c;
     }
   }
-  for (int32_t by = 0; by < 16; by++) {
-    for (int32_t bx = 0; bx < 8; bx++) {
-      const int32_t a = CG[by * CW + bx];
-      const int32_t b = CG[by * CW + bx + 1];
-      const int32_t c = CG[(by + 1) * CW + bx];
-      const int32_t d = CG[(by + 1) * CW + bx + 1];
-      for (int32_t py = 0; py < 8; py++) {
-        const int32_t l = (a << 3) + (c - a) * py;
-        const int32_t r = (b << 3) + (d - b) * py;
-        const int32_t o = (by << 3) + py;
-        for (int32_t px = 0; px < 8; px++) SB[((bx << 3) + px) * H + o] = (uint8_t)(((l << 3) + (r - l) * px) >> 6);
-      }
-    }
-  }
   for (int32_t y = 0; y < H; y++) ZF[y] = (((y << 8) + 128 - CY8) * 1024) / kz;
   const int32_t phiG = phi;
   for (int32_t x = 0; x < W; x++) {
     const int32_t xo = ((x << 1) + 1 - W) * 512;  // 1024ths of an LED from the middle
     const int32_t xm = (xo * 256) / ss;           // 1024ths of a cell on the cloth
-    const int32_t col = x * H;
+    // the clouds' shade down this column, 0 sun to 255 shade, at the blocks' rows
+    const int32_t bx = x >> 3;
+    const int32_t px = x & 7;
+    for (int32_t gy = 0; gy < CHT; gy++) CS[gy] = (CG[gy * CW + bx] << 3) + (CG[gy * CW + bx + 1] - CG[gy * CW + bx]) * px;
+    for (int32_t b = 0; b < 16; b++) {
+      const int32_t d = CS[b + 1] - CS[b];
+      int32_t s = CS[b] << 3;
+      for (int32_t y = b << 3; y < (b << 3) + 8; y++, s += d) QC[y] = s >> 6;
+    }
     int32_t top = H;
     int32_t zs0 = 1 << 30;  // the cloth's shadow on the lawn behind it, from zs0 to zs1
     int32_t zs1 = -(1 << 30);
@@ -684,29 +705,31 @@ void draw() {
       const int32_t i0 = gx >> 10;
       const int32_t fx = gx & 1023;
       const int32_t mi = gx >> 9;
+      const int32_t jlo = ((C << 10) - zr) >> 10;
+      const int32_t jhi = (((C << 10) + zr) >> 10) + 1;
+      for (int32_t j = jlo; j <= jhi; j++) {
+        const int32_t k = j * N + i0;
+        HC[j] = (HT[k] * (1024 - fx) + HT[k + 1] * fx) >> 10;
+        DC[j] = SH[k] * (1024 - fx) + SH[k + 1] * fx;
+        PC[j] = SP[k] * (1024 - fx) + SP[k + 1] * fx;
+      }
       bool first = true;
-      for (int32_t zm = zr; zm >= -zr; zm -= 256) {
+      for (int32_t zm = zr; zm >= -zr; zm -= 768) {
         const int32_t gz = zm + (C << 10);
         const int32_t j0 = gz >> 10;
         const int32_t fz = gz & 1023;
-        const int32_t k = j0 * N + i0;
-        const int32_t r0 = (HT[k] * (1024 - fx) + HT[k + 1] * fx) >> 10;
-        const int32_t r1 = (HT[k + N] * (1024 - fx) + HT[k + N + 1] * fx) >> 10;
-        const int32_t h = (r0 * (1024 - fz) + r1 * fz) >> 10;
+        const int32_t h = (HC[j0] * (1024 - fz) + HC[j0 + 1] * fz) >> 10;
         const int32_t zs = zm - ((h * TS) >> 8);
         if (zs < zs0) zs0 = zs;
         if (zs > zs1) zs1 = zs;
         const int32_t sy = (CY8 + ((zm * kz) >> 10) - ((h * KY) >> 10)) >> 8;
         if (!first && sy >= top) continue;
-        const int32_t d0 = SH[k] * (1024 - fx) + SH[k + 1] * fx;
-        const int32_t d1 = SH[k + N] * (1024 - fx) + SH[k + N + 1] * fx;
-        const int32_t dif = (d0 * (1024 - fz) + d1 * fz) >> 20;
-        const int32_t s0 = SP[k] * (1024 - fx) + SP[k + 1] * fx;
-        const int32_t s1 = SP[k + N] * (1024 - fx) + SP[k + N + 1] * fx;
-        int32_t spc = (s0 * (1024 - fz) + s1 * fz) >> 20;
+        const int32_t dif = (DC[j0] * (1024 - fz) + DC[j0 + 1] * fz) >> 20;
+        int32_t spc = (PC[j0] * (1024 - fz) + PC[j0 + 1] * fz) >> 20;
         const int32_t pm = (gz >> 9) * NM + mi;
         const int32_t rq = RAD[pm];
-        const int32_t cl = SB[col + (sy < 0 ? 0 : sy >= H ? H - 1 : sy)];
+        const int32_t yc = sy < 0 ? 0 : sy >= H ? H - 1 : sy;
+        const int32_t cl = QC[yc];
         int32_t cr;
         int32_t cg;
         int32_t cb;
@@ -745,19 +768,23 @@ void draw() {
     } else top = H;
     TOP[x] = top;
     // the lawn round the cloth and under its lifted rim, in the clouds' shade and the cloth's own shadow
-    for (int32_t y = 0; y < H; y++) {
-      if (y >= top && y < under) continue;
-      int32_t q = SB[col + y];
-      const int32_t z = ZF[y];
-      if (z <= zs1) {
-        const int32_t e = z - zs0 + 2048;  // a soft edge two cells wide at its far end
-        if (e > 0) {
-          const int32_t t = e >= 2048 ? 255 : e >> 3;
-          if (t > q) q = t;
+    const int32_t ta = top < 0 ? 0 : top > H ? H : top;
+    const int32_t ua = under < 0 ? 0 : under > H ? H : under;
+    for (int32_t r = 0; r < 2; r++) {
+      const int32_t y1 = r ? H : ta;
+      for (int32_t y = r ? ua : 0; y < y1; y++) {
+        int32_t q = QC[y];
+        const int32_t z = ZF[y];
+        if (z <= zs1) {
+          const int32_t e = z - zs0 + 2048;  // a soft edge two cells wide at its far end
+          if (e > 0) {
+            const int32_t t = e >= 2048 ? 255 : e >> 3;
+            if (t > q) q = t;
+          }
         }
+        q >>= 2;
+        PFCanvas::setPixel(x, y, (uint8_t)LAWN[q * 3], (uint8_t)LAWN[q * 3 + 1], (uint8_t)LAWN[q * 3 + 2]);
       }
-      q >>= 2;
-      PFCanvas::setPixel(x, y, (uint8_t)LAWN[q * 3], (uint8_t)LAWN[q * 3 + 1], (uint8_t)LAWN[q * 3 + 2]);
     }
   }
   // the loops the hands hold
