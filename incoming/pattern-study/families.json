@@ -934,6 +934,5 @@
   "propeller": { "label": "회전 자기장에 튕겨 나가는 가스", "color": "#e08a2c" },
   "windtorus": { "label": "펄서 바람의 고리와 잔물결", "color": "#6f8cff" },
   "maserdisk": { "label": "속도가 맞는 길에서만 켜지는 메이저 원반", "color": "#ff7a4a" },
-  "lagbeam": { "label": "빛의 걸음에 휘는 빛살", "color": "#b9c4e8" },
-  "lofting": { "label": "그림자를 드나드는 튀어 오른 자갈", "color": "#d8c08a" }
+  "lagbeam": { "label": "빛의 걸음에 휘는 빛살", "color": "#b9c4e8" }
 }
