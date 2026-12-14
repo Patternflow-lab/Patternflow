@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Dux and Comes
 // Author:  patternflow-lab
-// Lineage: original, pattern round 471; the canon of Western music, where a leading voice (dux) is imitated by following voices (comes) at a fixed delay, sometimes inverted or mirrored
+// Lineage: original, pattern round 471; the canon of Western music, where a leading voice (dux) is imitated by following voices (comes) at a fixed delay, sometimes inverted or in diminution
 // Twin:    incoming/pattern-study/patterns/dux-comes.js (the JavaScript is the source of truth)
 //
 // The device's copy of Dux and Comes, in the form Pattern Lab's C++ export
@@ -13,12 +13,13 @@
 // LEDs. A step, 60 a second, first lets every lit LED of the three light
 // planes lose its share (three 64-bit multiplies), then moves the leader with
 // two sine reads and keeps its place in a ring of 2048, then reads each voice
-// from the ring between two entries, turns it with two sine reads, and lays its
-// path since the last step into the planes as pieces of at most half an LED,
-// each a box over nine LEDs and a glow over 25. A frame adds the heads, reads every LED through
-// the tone table once a channel, and takes the heads away again. The three
-// planes (96 KB) and the ring (16 KB) are allocated once in setup(), which
-// also builds the sine, tone, box and glow tables and runs the first 30 s.
+// from the ring between two entries, shrinks it and turns it with two sine
+// reads, and lays its path since the last step into the planes as pieces of at
+// most half an LED, each a box over nine LEDs and a glow over 25. A frame adds
+// the heads, reads every LED through the tone table once a channel, and takes
+// the heads away again. The three planes (96 KB) and the ring (16 KB) are
+// allocated once in setup(), which also builds the sine, tone, box and glow
+// tables; the first update() runs the first 30 s.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
@@ -32,7 +33,7 @@
 
 namespace DuxComes {
 const char* NAME = "Dux and Comes";
-const char* const KNOB_LABELS[4] = {"Answer", "Voices", "Lag", "Mirror"};
+const char* const KNOB_LABELS[4] = {"Answer", "Voices", "Lag", "Diminish"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -51,7 +52,7 @@ constexpr int32_t LUM = 2400;  // light a voice lays down for each LED of path
 constexpr int32_t HLUM = 900;  // light of a voice's head
 constexpr int32_t GLOW = 96;   // the glow round a line, 256ths of the line's own light
 
-float answerK = 0.0f, voicesK = 2.0f, lagK = 0.0f, mirrorK = 0.06f;  // where the Lab opens them
+float answerK = 0.0f, voicesK = 2.0f, lagK = 0.0f, diminishK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static uint8_t TONE[4096];
@@ -83,8 +84,9 @@ static uint32_t seed = 1;
 static int32_t lx = CX8, ly = CY8, hd = 0, sp = 0, tr = 0, tt = 0, ts = 80, ph = 0;
 static int32_t rest = 0, rw = 0, cad = 0, cw = 0, mood = 2048, mt = 2048, mw = 0;
 static int32_t headI = 0;
-// the knobs as the voices have them, eased
-static int32_t ang = 1024, lag8 = 48 * 256, mir = 0;
+// the knobs as the voices have them, eased, and the size each voice is drawn at
+static int32_t ang = 1024, lag8 = 48 * 256, dim = 0;
+static int32_t sc[NV];
 // each voice's head as the last step left it
 static int32_t vx[NV], vy[NV];
 static uint8_t von[NV];
@@ -202,7 +204,7 @@ static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(answerK * 4096.0f)));
   k2V = imax(1, imin(8, PFMath::ifloor(voicesK + 0.5f)));
   k3V = imax(-4096, imin(4096, PFMath::ifloor(lagK * 4096.0f)));
-  k4V = imax(0, imin(4096, PFMath::ifloor(mirrorK * 4096.0f)));
+  k4V = imax(0, imin(4096, PFMath::ifloor(diminishK * 4096.0f)));
 }
 
 // the turn between voices, 4096ths of a turn: none at -1, a quarter at 0, a half at 1
@@ -266,7 +268,7 @@ static void glow(int32_t X, int32_t Y, int32_t l, int k) {
   }
 }
 
-// where voice k is now: the leader's place k lags back, turned and mirrored
+// where voice k is now: the leader's place k lags back, shrunk and turned
 static void voicePlace(int k) {
   const int32_t off = k * lag8;
   const int32_t i = off >> 8;
@@ -278,12 +280,16 @@ static void voicePlace(int k) {
   // in a square frame: half the panel's width and half its height are each 16384
   int32_t u = (x - CX8) * 2;
   const int32_t v = y - CY8;
-  if (k & 1) u = (u * (4096 - 2 * mir)) >> 12;
+  int32_t v2 = v;
+  if (k > 0) {
+    u = (u * sc[k]) >> 12;
+    v2 = (v * sc[k]) >> 12;
+  }
   const int32_t an = (k * ang) & 4095;
   const int32_t c = COSI(an);
   const int32_t s = SIN[an];
-  const int32_t ru = (u * c - v * s) >> 14;
-  const int32_t rv = (u * s + v * c) >> 14;
+  const int32_t ru = (u * c - v2 * s) >> 14;
+  const int32_t rv = (u * s + v2 * c) >> 14;
   VP[0] = CX8 + (ru >> 1);
   VP[1] = CY8 + rv;
 }
@@ -352,8 +358,12 @@ static void step() {
   const int32_t lt = lagTarget();
   if (lag8 < lt) lag8 = imin(lt, lag8 + 96);
   else if (lag8 > lt) lag8 = imax(lt, lag8 - 96);
-  if (mir < k4V) mir = imin(k4V, mir + 24);
-  else if (mir > k4V) mir = imax(k4V, mir - 24);
+  if (dim < k4V) dim = imin(k4V, dim + 24);
+  else if (dim > k4V) dim = imax(k4V, dim - 24);
+  // each voice is drawn smaller than the one before by up to 27%, about the middle
+  const int32_t ratio = 4096 - ((dim * 1100) >> 12);
+  sc[0] = 4096;
+  for (int k = 1; k < NV; k++) sc[k] = (sc[k - 1] * ratio) >> 12;
   // the light fades with a half-life of 0.6 s and three quarters of the lag
   const int32_t hl = 36 + ((lag8 * 3) >> 10);
   const int32_t dk = 65536 - 45426 / hl;
@@ -411,7 +421,7 @@ static void begin() {
   cw = 900 + rndInt(1800);
   ang = angTarget();
   lag8 = lagTarget();
-  mir = k4V;
+  dim = k4V;
   for (int p = 0; p < NPIX; p++) {
     PR[p] = 0;
     PG[p] = 0;
@@ -428,7 +438,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &answerK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &voicesK, 1.0f, 8.0f, 7.0f / 48.0f);
   PFParams::apply(input, 2, &lagK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &mirrorK, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 3, &diminishK, 0.0f, 1.0f, 1.0f / 48.0f);
   if (!ready()) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);

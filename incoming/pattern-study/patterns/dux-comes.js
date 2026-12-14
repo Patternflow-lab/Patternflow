@@ -1,23 +1,23 @@
 // ===== Patternflow pattern =====
 // Title:   Dux and Comes
 // Family:  imitation
-// Idea:    One light draws a free line in the dark, and up to eight voices take the line up after it, each a fixed lag behind the one before and turned a step further about the middle of the panel, every other one mirrored if you like, so one gesture comes back as a braid of its own answers: a train of colours in one track, a rosette drawn a petal at a time, or a line thrown back and forth across the panel.
+// Idea:    One light draws a free line in the dark, and up to eight voices take the line up after it, each a fixed lag behind the one before, turned a step further about the middle of the panel and drawn a step smaller if you like, so one gesture comes back as a braid of its own answers: a train of colours in one track, a rosette drawn a petal at a time, or a line thrown back and forth across the panel.
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the canon of Western music, where a leading voice (dux) is imitated by following voices (comes) at a fixed delay, sometimes at another pitch, inverted or mirrored; here the imitation is of a drawn line in space. Original code, pattern round 471.
+// Lineage: the canon of Western music, where a leading voice (dux) is imitated by following voices (comes) at a fixed delay, sometimes at another pitch, inverted or in diminution; here the imitation is of a drawn line in space. Original code, pattern round 471.
 // Round:   471
 // ===============================
 // @matrix 64x128
-// @knobs Answer=-1..1, Voices=1..8, Lag=-1..1, Mirror=0..1
+// @knobs Answer=-1..1, Voices=1..8, Lag=-1..1, Diminish=0..1
 //
 // Knob 1: Answer. How far each voice is turned from the one before it, about the middle of the panel. At -1 not at all: every voice runs in the leader's own track and the line is a train of colours that follow one another round. At the opening a quarter turn, so the line is answered across the panel and the voices build a cross. At 1 a half turn, so the line is thrown back and forth through the middle.
 // Knob 2: Voices. How many voices answer the leader, one to eight. It opens on two.
 // Knob 3: Lag. How far behind the one before it each voice comes in, 0.2 s at -1, 0.8 s at the opening and 3.2 s at 1, and how long the light stays, a half-life of 0.75 s, 1.2 s and 3 s. Short, the voices crowd in on the leader as in a stretto; long, each voice draws a part of the line the leader has already let fade.
-// Knob 4: Mirror. How far every other voice is turned over left to right, through a flattening to a full mirror at 1, as a canon answers by inversion.
+// Knob 4: Diminish. How much smaller each voice draws the line than the voice before it, as a canon answers in diminution: none at 0, a little at the opening, and at 1 each voice 27% smaller, so with Answer the copies wind in toward the middle like the chambers of a shell.
 //
 // What the picture is. A white light, the leader, draws a line in the dark: it curls and sweeps, slows, rests now and then, and every half minute or so dives through the middle of the panel. Each voice redraws the same line a lag later, in its own colour, turned about the middle, so the panel fills with copies of one gesture that enter one after another. Where the leader passes the middle every voice passes it too, one by one, and the copies all meet in a knot of white.
-// The model. The leader is a point with a heading, a speed and a rate of turn, each easing toward a target it draws afresh every phrase of half a second to three seconds, with a slow mood that sets how tightly it curls. Near the edge of an ellipse it turns back toward the middle. Its place every step is kept in a ring of 2048. A voice reads the ring Lag steps further back than the voice before it, between two entries, and turns the place about the middle in a square frame stretched to the panel, so a quarter turn takes a tall line to a wide one. Each voice lays its path down as pieces no longer than half an LED, each a box two LEDs wide with a fainter glow four wide round it, into three planes, red, green and blue, that lose a share of their light every step. The heads are added for the frame and taken away again. A tone curve with a soft knee sets each channel, so voices that cross run toward white.
+// The model. The leader is a point with a heading, a speed and a rate of turn, each easing toward a target it draws afresh every phrase of half a second to three seconds, with a slow mood that sets how tightly it curls. Near the edge of an ellipse it turns back toward the middle. Its place every step is kept in a ring of 2048. A voice reads the ring Lag steps further back than the voice before it, between two entries, and shrinks it toward the middle and turns it about the middle in a square frame stretched to the panel, so a quarter turn takes a tall line to a wide one. Each voice lays its path down as pieces no longer than half an LED, each a box two LEDs wide with a fainter glow four wide round it, into three planes, red, green and blue, that lose a share of their light every step. The heads are added for the frame and taken away again. A tone curve with a soft knee sets each channel, so voices that cross run toward white.
 // What is not exact. A real canon keeps its voices on one beat; here the lag eases to a new value over a few seconds when the knob turns, and a voice turned while you turn Answer sweeps an arc.
 
 const W = 64;
@@ -159,10 +159,12 @@ function newState() {
     mt: 2048,
     mw: 0,
     head: 0,
-    // the knobs as the voices have them, eased: turn a voice (4096ths), lag (256ths of a step), mirror (4096ths)
+    // the knobs as the voices have them, eased: turn a voice (4096ths), lag (256ths of a step), diminution
+    // (4096ths), and the size each voice is drawn at (4096ths)
     ang: 1024,
     lag8: 48 * 256,
-    mir: 0,
+    dim: 0,
+    sc: new Int32Array(NV),
     // each voice's head as the last step left it, and whether it has one
     vx: new Int32Array(NV),
     vy: new Int32Array(NV),
@@ -245,7 +247,7 @@ function glow(X, Y, l, k) {
   }
 }
 
-// where voice k is now: the leader's place k lags back, turned and mirrored
+// where voice k is now: the leader's place k lags back, shrunk and turned
 const VP = new Int32Array(2);
 function voicePlace(st, k) {
   const off = k * st.lag8;
@@ -258,12 +260,16 @@ function voicePlace(st, k) {
   // in a square frame: half the panel's width and half its height are each 16384
   let u = (x - CX8) * 2;
   const v = y - CY8;
-  if (k & 1) u = (u * (4096 - 2 * st.mir)) >> 12;
+  let v2 = v;
+  if (k > 0) {
+    u = (u * st.sc[k]) >> 12;
+    v2 = (v * st.sc[k]) >> 12;
+  }
   const an = (k * st.ang) & 4095;
   const c = COS(an);
   const s = SIN[an];
-  const ru = (u * c - v * s) >> 14;
-  const rv = (u * s + v * c) >> 14;
+  const ru = (u * c - v2 * s) >> 14;
+  const rv = (u * s + v2 * c) >> 14;
   VP[0] = CX8 + (ru >> 1);
   VP[1] = CY8 + rv;
 }
@@ -331,8 +337,12 @@ function step(st) {
   const lt = lagTarget(st);
   if (st.lag8 < lt) st.lag8 = Math.min(lt, st.lag8 + 96);
   else if (st.lag8 > lt) st.lag8 = Math.max(lt, st.lag8 - 96);
-  if (st.mir < st.k4) st.mir = Math.min(st.k4, st.mir + 24);
-  else if (st.mir > st.k4) st.mir = Math.max(st.k4, st.mir - 24);
+  if (st.dim < st.k4) st.dim = Math.min(st.k4, st.dim + 24);
+  else if (st.dim > st.k4) st.dim = Math.max(st.k4, st.dim - 24);
+  // each voice is drawn smaller than the one before by up to 27%, about the middle
+  const ratio = 4096 - ((st.dim * 1100) >> 12);
+  st.sc[0] = 4096;
+  for (let k = 1; k < NV; k++) st.sc[k] = (st.sc[k - 1] * ratio) >> 12;
   // the light fades with a half-life of 0.6 s and three quarters of the lag
   const hl = 36 + ((st.lag8 * 3) >> 10);
   const dk = 65536 - Math.floor(45426 / hl);
@@ -390,7 +400,7 @@ function begin(st) {
   st.cw = 900 + rndInt(st, 1800);
   st.ang = angTarget(st);
   st.lag8 = lagTarget(st);
-  st.mir = st.k4;
+  st.dim = st.k4;
   PR.fill(0);
   PG.fill(0);
   PB.fill(0);
