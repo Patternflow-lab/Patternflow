@@ -27,7 +27,7 @@ const MAXH = 12; // clocks, the ones asked for and the ones going bare
 const MAXS = 360; // seeds a clock
 const MAXF = 512; // free seeds, in the air or lying in the grass
 const NG = 8; // a clock's fluff is counted on an 8 by 8 grid over its disc
-const PRE = 1500; // steps run before the first frame, 25 s
+const PRE = 360; // steps run before the first frame, 6 s
 const GROUND = 120; // the grass line
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
@@ -96,7 +96,11 @@ const SGC = new Uint8Array(MAXH * MAXS); // the grid cell a seed's tuft falls in
 const SON = new Uint8Array(MAXH * MAXS);
 const CNT = new Int16Array(MAXH * NG * NG); // seeds left by cell
 const CNT0 = new Int16Array(MAXH * NG * NG); // and at the start
-const FULL = new Int32Array((NG + 2) * (NG + 2)); // a clock's cells, 256ths full, padded by one, while it is drawn
+const FULL = new Int32Array((NG + 2) * (NG + 2));
+const CDX = new Int32Array(W); // a clock's columns: offset from its middle in 8ths, grid cells and the blend between
+const CFX = new Int32Array(W);
+const CC0 = new Int32Array(W);
+const CC1 = new Int32Array(W); // a clock's cells, 256ths full, padded by one, while it is drawn
 const FX = new Int32Array(MAXF);
 const FY = new Int32Array(MAXF);
 const FVX = new Int32Array(MAXF);
@@ -213,7 +217,7 @@ function spawn(st, h) {
     SON[base + i] = 1;
   }
   for (let c = 0; c < NG * NG; c++) CNT0[h * NG * NG + c] = CNT[h * NG * NG + c];
-  st.vig[h] = 192 + rndInt(st, 193);
+  st.vig[h] = 128 + rndInt(st, 161);
   st.stage[h] = 0;
   st.timer[h] = 0;
 }
@@ -286,14 +290,14 @@ function step(st) {
     st.ov[h] += acc;
     st.ox[h] += st.ov[h] >> 4;
     const stg = st.stage[h];
-    if (stg === 0 && st.timer[h] >= 200) {
+    if (stg === 0 && st.timer[h] >= 140) {
       st.stage[h] = 1;
       st.timer[h] = 0;
-    } else if (stg === 1 && st.timer[h] >= 150) {
+    } else if (stg === 1 && st.timer[h] >= 120) {
       st.stage[h] = 2;
       st.timer[h] = 0;
     } else if (stg === 2) {
-      if (st.left[h] * 12 < st.ns[h]) {
+      if (st.left[h] * 5 < st.ns[h]) {
         st.stage[h] = 3;
         st.timer[h] = 0;
       }
@@ -310,6 +314,9 @@ function step(st) {
     const firm = age < 768 ? 4096 + ((((768 - age) << 4) * ripe) >> 12) : 4096;
     const hs = (((ripe * loose) >> 12) * firm) >> 12;
     const whip = (st.ov[h] < 0 ? -st.ov[h] : st.ov[h]) * 3;
+    // nothing can go while the strongest pull falls short of the weakest hold
+    const most = ((st.base * 5632) >> 12) + (((st.gust * 5632) >> 12) * 4096 >> 12) + whip;
+    if (st.stage[h] === 2 && most <= (2400 * hs) >> 12) continue;
     const r = st.rad[h];
     const hx = st.cx[h] + st.ox[h];
     const hy = st.cy[h];
@@ -323,7 +330,7 @@ function step(st) {
       if (df < 0) df = -df;
       const foc = df >= 3072 ? 1024 : 4096 - df;
       const pull = ((st.base * ex) >> 12) + ((((st.gust * ex) >> 12) * foc) >> 12) + whip;
-      const hold = (SHO[base + i] * hs) >> 12;
+      const hold = st.stage[h] === 3 ? 0 : (SHO[base + i] * hs) >> 12; // the last few all go
       if (pull > hold && (next(st) & 7) === 0) {
         SON[base + i] = 0;
         st.left[h]--;
@@ -372,7 +379,7 @@ function begin(st) {
   for (let h = 0; h < n; h++) {
     spawn(st, h);
     st.stage[h] = 2;
-    st.timer[h] = rndInt(st, 2400);
+    st.timer[h] = h * 150 + rndInt(st, 150); // young clocks of different ages
   }
   for (let i = 0; i < MAXF; i++) FON[i] = 0;
   for (let k = 0; k < PRE; k++) step(st);
@@ -465,8 +472,8 @@ export function draw(display, params) {
     if (stg < 0) continue;
     const tm = st.timer[h];
     // how far the stalk has risen and the clock opened, 256ths
-    const rise = stg === 0 ? ((tm * 256) / 200) | 0 : 256;
-    const open = stg === 0 ? 0 : stg === 1 ? ((tm * 256) / 150) | 0 : 256;
+    const rise = stg === 0 ? ((tm * 256) / 140) | 0 : 256;
+    const open = stg === 0 ? 0 : stg === 1 ? ((tm * 256) / 120) | 0 : 256;
     const fade = stg === 3 ? 256 - (((tm * 256) / 180) | 0) : 256;
     const top = st.cy[h] >> 8;
     const ty = GROUND - (((GROUND - top) * rise) >> 8);
@@ -508,44 +515,59 @@ export function draw(display, params) {
     if (rr > 0) {
       const ha = (((frac * open) >> 8) * fade) >> 8;
       const lit = (open * fade) >> 8;
-      const R = (rr * 3) >> 1;
+      const R = (rr * 11) >> 3; // the halo reaches 1.375 radii
       const R2 = R * R * 64;
       const r2 = rr * rr * 64; // 8ths of an LED, squared
       const kg = (128 << 12) / rr | 0; // grid 256ths of a cell per 8th of an LED, 4096ths
+      const kR = (16777216 / R2) | 0; // so that (d2 * kR) >> 16 is d2 over R2 in 256ths, with no division per LED
+      const kr = (16777216 / r2) | 0;
       const cxi = hx >> 8;
       const cyi = hy >> 8;
       const fxo = (hx >> 5) & 7;
       const fyo = (hy >> 5) & 7;
-      for (let y = cyi - R; y <= cyi + R; y++) {
-        if (y < 0 || y >= H) continue;
+      const x0 = cxi - R < 0 ? 0 : cxi - R;
+      const x1 = cxi + R > W - 1 ? W - 1 : cxi + R;
+      const y0 = cyi - R < 0 ? 0 : cyi - R;
+      const y1 = cyi + R > H - 1 ? H - 1 : cyi + R;
+      // each column's offset and grid cells, once for the clock
+      for (let x = x0; x <= x1; x++) {
+        const dx8 = ((x - cxi) << 3) + 4 - fxo;
+        const uq = (((dx8 + rr * 8) * kg) >> 12) - 128;
+        const ux = uq >> 8;
+        CDX[x] = dx8;
+        CFX[x] = uq & 255;
+        CC0[x] = ux < -1 ? 0 : ux > NG - 1 ? NG : ux + 1;
+        CC1[x] = ux + 1 < -1 ? 0 : ux + 1 > NG - 1 ? NG : ux + 2;
+      }
+      for (let y = y0; y <= y1; y++) {
         const dy8 = ((y - cyi) << 3) + 4 - fyo;
-        const vq = ((((dy8 + rr * 8) * kg) >> 12) - 128);
+        const dy2 = dy8 * dy8;
+        const vq = (((dy8 + rr * 8) * kg) >> 12) - 128;
         const vy = vq >> 8;
         const fy = vq & 255;
         const row = (vy < -1 ? 0 : vy > NG - 1 ? NG : vy + 1) * (NG + 2);
         const row2 = (vy + 1 < -1 ? 0 : vy + 1 > NG - 1 ? NG : vy + 2) * (NG + 2);
-        for (let x = cxi - R; x <= cxi + R; x++) {
-          if (x < 0 || x >= W) continue;
-          const dx8 = ((x - cxi) << 3) + 4 - fxo;
-          const d2 = dx8 * dx8 + dy8 * dy8;
+        for (let x = x0; x <= x1; x++) {
+          const dx8 = CDX[x];
+          const d2 = dx8 * dx8 + dy2;
           if (d2 >= R2) continue;
           const i = y * W + x;
           // halo
-          const v0 = (HALO[((d2 << 8) / R2) | 0] * ha) >> 8;
+          const v0 = (HALO[(d2 * kR) >> 16] * ha) >> 8;
           let cr = (v0 * 30) >> 8;
           let cg = (v0 * 22) >> 8;
           let cb = (v0 * 20) >> 8;
           // the shell, as full as the cells round it
-          const si = ((d2 << 8) / r2) | 0;
+          const si = (d2 * kr) >> 16;
           if (si <= 320) {
-            const uq = (((dx8 + rr * 8) * kg) >> 12) - 128;
-            const ux = uq >> 8;
-            const fx = uq & 255;
-            const c0 = ux < -1 ? 0 : ux > NG - 1 ? NG : ux + 1;
-            const c1 = ux + 1 < -1 ? 0 : ux + 1 > NG - 1 ? NG : ux + 2;
-            const top = (FULL[row + c0] * (256 - fx) + FULL[row + c1] * fx) >> 8;
-            const bot = (FULL[row2 + c0] * (256 - fx) + FULL[row2 + c1] * fx) >> 8;
-            const fu = (top * (256 - fy) + bot * fy) >> 8;
+            const fx = CFX[x];
+            const c0 = CC0[x];
+            const c1 = CC1[x];
+            const a0 = FULL[row + c0];
+            const top = a0 + (((FULL[row + c1] - a0) * fx) >> 8);
+            const b0 = FULL[row2 + c0];
+            const bot = b0 + (((FULL[row2 + c1] - b0) * fx) >> 8);
+            const fu = top + (((bot - top) * fy) >> 8);
             const v = (((SHELL[si] * fu) >> 8) * lit) >> 8;
             cr += (v * 310) >> 8;
             cg += (v * 287) >> 8;
@@ -596,10 +618,14 @@ export function draw(display, params) {
     dot(FX[k], FY[k], tw, (tw * 236) >> 8, (tw * 206) >> 8);
     const pw = (tw * pap) >> 8;
     if (pw > 0) {
-      dot(FX[k] - 256, FY[k] - 128, pw, (pw * 236) >> 8, (pw * 206) >> 8);
-      dot(FX[k] + 256, FY[k] - 128, pw, (pw * 236) >> 8, (pw * 206) >> 8);
-      const pu = (pw * 3) >> 2;
-      dot(FX[k], FY[k] - 256, pu, (pu * 236) >> 8, (pu * 206) >> 8);
+      // its hairs, one LED out to each side and above
+      const px = (FX[k] + 128) >> 8;
+      const py = (FY[k] + 128) >> 8;
+      const pg = (pw * 236) >> 8;
+      const pb = (pw * 206) >> 8;
+      put(px - 1, py - 1, pw, pg, pb);
+      put(px + 1, py - 1, pw, pg, pb);
+      put(px, py - 1, (pw * 3) >> 2, (pg * 3) >> 2, (pb * 3) >> 2);
     }
     put(FX[k] >> 8, (FY[k] >> 8) + 2, 26, 18, 10);
   }
