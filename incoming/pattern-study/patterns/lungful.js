@@ -312,7 +312,7 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-const handsOf = (st) => 3 + (((st.k1 + 4096) * 10 + 4096) >> 13);
+const handsOf = (st) => 2 + (((st.k1 + 4096) * 12 + 4096) >> 13);
 const liftOf = (st) => 2048 + st.k2 * 3; // 1024ths of a cell
 
 function setHands(st) {
@@ -465,7 +465,8 @@ function step(st) {
   st.obV = (st.obV + ((sinA(wd + 12000) * 300) >> 14)) & 0x7ffffff;
   // the rim from the hands, hanging between them
   const slack = st.k3 + 4096; // 0 to 8192
-  const droop = Math.trunc((15006 * (2 + ((slack * 12) >> 13))) / (n * n)); // 1024ths of a cell at mid span
+  // a slack circle lets the cloth hang between the hands, down to the grass at the end of the knob
+  const droop = Math.trunc((15006 * (2 + ((((slack * slack) >> 13) * 80) >> 13))) / (n * n)); // 1024ths of a cell at mid span
   let rimSum = 0;
   for (const k of RIMS) {
     const u = (((RIMANG[k] - st.phi) & 65535) * n) >>> 0;
@@ -498,8 +499,10 @@ function step(st) {
   // pressed air seeps out through the weave
   if (press > 0) st.air -= press >> 1;
   if (st.air < 0) st.air = 0;
-  // the cloth holds a dome about three quarters as high as it is wide across the middle, and the rest blows out under the rim
-  if (st.air > rimMean + 8192) st.air = rimMean + 8192;
+  // the cloth holds a dome about three quarters as high as it is wide across the middle, less held taut and more let slack,
+  // and the rest blows out under the rim
+  const am = rimMean + 5120 + ((slack * 6144) >> 13);
+  if (st.air > am) st.air = am;
   // the cloth, two half steps a step
   const c2 = 77 - ((slack * 46) >> 13);
   const fall = ((9 + ((slack * 6) >> 13)) >> 1) - (press >> 1);
@@ -540,8 +543,8 @@ function step(st) {
   let q = Math.trunc((b * 256) / RGQ);
   if (q > 210) q = 210;
   const sg = isqrt(65536 - q * q);
-  // and past the middle of Slack, the hands stand in toward the middle
-  const sm = slack <= 4096 ? 256 : 256 - (((slack - 4096) * 96) >> 12);
+  // and the slacker the circle, the further in toward the middle the hands stand
+  const sm = 256 - ((slack * 40) >> 13);
   st.sig += ((sg < sm ? sg : sm) - st.sig) >> 3;
 }
 
@@ -651,6 +654,7 @@ export function draw(display, params) {
   }
   for (let y = 0; y < H; y++) ZF[y] = Math.trunc((((y << 8) + 128 - CY8) << 10) / kz);
   const phiG = st.phi;
+  const ng = st.nh; // a gore between each two hands: the handles are sewn on at the seams
   for (let x = 0; x < W; x++) {
     const xo = ((x << 1) + 1 - W) << 9; // 1024ths of an LED from the middle
     const xm = Math.trunc((xo * 256) / ss); // 1024ths of a cell on the cloth
@@ -707,11 +711,11 @@ export function draw(display, params) {
           cg = GD[4];
           cb = GD[5];
         } else {
-          const u = (((ANG[pm] - phiG) & 65535) * G) >>> 0;
-          const g = (u >>> 16) % G;
+          const u = (((ANG[pm] - phiG) & 65535) * ng) >>> 0;
+          const g = (u >>> 16) & 7;
           const fr = u & 65535;
-          const th = SEAMT[rq];
-          let lum = 92 + ((dif * 186) >> 8);
+          const th = (SEAMT[rq] * ng) >> 3;
+          let lum = 130 + ((dif * 220) >> 8);
           if (fr < th || fr > 65535 - th) lum = (lum * 150) >> 8;
           if (rq >= 150) lum = (lum * 218) >> 8;
           lum = (lum * (256 - ((cl * 150) >> 8))) >> 8;

@@ -319,7 +319,7 @@ static void readKnobs() {
   k4V = imax(-4096, imin(4096, PFMath::ifloor(paletteK * 4096.0f)));
 }
 
-static inline int32_t handsOf() { return 3 + (((k1V + 4096) * 10 + 4096) >> 13); }
+static inline int32_t handsOf() { return 2 + (((k1V + 4096) * 12 + 4096) >> 13); }
 static inline int32_t liftOf() { return 2048 + k2V * 3; }  // 1024ths of a cell
 
 static void setHands() {
@@ -473,7 +473,8 @@ static void step() {
   obV = (obV + ((sinA(wdn + 12000) * 300) >> 14)) & 0x7ffffff;
   // the rim from the hands, hanging between them
   const int32_t slack = k3V + 4096;  // 0 to 8192
-  const int32_t droop = (15006 * (2 + ((slack * 12) >> 13))) / (n * n);
+  // a slack circle lets the cloth hang between the hands, down to the grass at the end of the knob
+  const int32_t droop = (15006 * (2 + ((((slack * slack) >> 13) * 80) >> 13))) / (n * n);
   int32_t rimSum = 0;
   for (int32_t q = 0; q < nR; q++) {
     const int32_t k = LIST[q];
@@ -508,8 +509,10 @@ static void step() {
   // pressed air seeps out through the weave
   if (press > 0) air -= press >> 1;
   if (air < 0) air = 0;
-  // the cloth holds a dome about three quarters as high as it is wide across the middle, and the rest blows out under the rim
-  if (air > rimMean + 8192) air = rimMean + 8192;
+  // the cloth holds a dome about three quarters as high as it is wide across the middle, less held taut and more let slack,
+  // and the rest blows out under the rim
+  const int32_t am = rimMean + 5120 + ((slack * 6144) >> 13);
+  if (air > am) air = am;
   // the cloth, two half steps a step
   const int32_t c2 = 77 - ((slack * 46) >> 13);
   const int32_t fall = ((9 + ((slack * 6) >> 13)) >> 1) - (press >> 1);
@@ -550,8 +553,8 @@ static void step() {
   int32_t q = (b * 256) / RGQ;
   if (q > 210) q = 210;
   const int32_t sg = isqrt(65536 - q * q);
-  // and past the middle of Slack, the hands stand in toward the middle
-  const int32_t sm = slack <= 4096 ? 256 : 256 - (((slack - 4096) * 96) >> 12);
+  // and the slacker the circle, the further in toward the middle the hands stand
+  const int32_t sm = 256 - ((slack * 40) >> 13);
   sig += ((sg < sm ? sg : sm) - sig) >> 3;
 }
 
@@ -685,6 +688,7 @@ void draw() {
   }
   for (int32_t y = 0; y < H; y++) ZF[y] = (((y << 8) + 128 - CY8) * 1024) / kz;
   const int32_t phiG = phi;
+  const int32_t ng = nh;  // a gore between each two hands: the handles are sewn on at the seams
   for (int32_t x = 0; x < W; x++) {
     const int32_t xo = ((x << 1) + 1 - W) * 512;  // 1024ths of an LED from the middle
     const int32_t xm = (xo * 256) / ss;           // 1024ths of a cell on the cloth
@@ -741,11 +745,11 @@ void draw() {
           cg = GD[4];
           cb = GD[5];
         } else {
-          const int32_t u = ((ANG[pm] - phiG) & 65535) * G;
-          const int32_t g = (u >> 16) % G;
+          const int32_t u = ((ANG[pm] - phiG) & 65535) * ng;
+          const int32_t g = (u >> 16) & 7;
           const int32_t fr = u & 65535;
-          const int32_t th = SEAMT[rq];
-          int32_t lum = 92 + ((dif * 186) >> 8);
+          const int32_t th = (SEAMT[rq] * ng) >> 3;
+          int32_t lum = 130 + ((dif * 220) >> 8);
           if (fr < th || fr > 65535 - th) lum = (lum * 150) >> 8;
           if (rq >= 150) lum = (lum * 218) >> 8;
           lum = (lum * (256 - ((cl * 150) >> 8))) >> 8;
