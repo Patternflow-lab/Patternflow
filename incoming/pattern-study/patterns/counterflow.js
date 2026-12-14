@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Crowd=-1..1, Keep=0..4, Cross=0..1, Door=0..1
 //
-// Knob 1: Crowd. How many walk, from 120 at -1 through 270 at the opening to 600 at 1. Few, they hardly meet and walk where they like; at the opening the lanes stand; packed, lanes thicken into ropes that clog where two meet head on and melt from the sides.
+// Knob 1: Crowd. How many walk, from 56 at -1 through 126 at the opening to 279 at 1. Few, they hardly meet and walk where they like; at the opening the lanes stand; packed, lanes thicken into ropes that clog where two meet head on and melt from the sides.
 // Knob 2: Keep. How hard a walker tries to fall in behind someone going its way. At 0 nobody does, and the two crowds stay mixed, in clumps that shoulder through each other; at the opening, 2, the crowd sorts itself into lanes within half a minute; at 4 the lanes are single files, thin and many.
-// Knob 3: Cross. The share of the crowd that walks across the panel instead of along it, rose to the right and mint to the left, none at the opening and half at 1. The cross walkers stop for whoever is in their way, and the lanes break into slanting bands.
+// Knob 3: Cross. The angle the two crowds meet at. At the opening, 0, cyan walks straight down against amber; turned up, cyan swings round toward the right until at 1 it walks straight across the panel. Head on, walkers step aside and lanes form; across, a walker gives way to one about to cross its path, and the two crowds comb through each other in slanting stripes.
 // Knob 4: Door. A wall across the middle of the panel with one door in it, none below 0.1 and a door 8 LEDs wide at 1. The two crowds pile up on either side and take turns through the gap.
 //
 // What the picture is. Each walker is a light with a short tail that fades in a third of a second, so a lane reads as a stream. Walkers who meet head on step aside; one who finds someone slower ahead, or someone crossing, brakes. That is all, and it is enough: a walker who has just stepped out of an oncoming lane is now behind someone going its way, and is never asked to step again, so lanes grow. The panel wraps top to bottom and side to side, so a lane can run for good. Now and then someone stops for a few seconds and the streams part round them; every minute or two a train empties and a packed block of one crowd pushes through the lanes from one end; and the balance between the two crowds wanders over a few minutes, so the lanes of one colour widen while the other's thin.
@@ -27,22 +27,29 @@ const XM = (W << 12) - 1; // places wrap in 4096ths of an LED
 const YM = (H << 12) - 1;
 const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 1200; // steps run before the first frame, 20 s
-const NMAX = 312; // walkers at Crowd 1
+const NMAX = 280; // walkers at Crowd 1
 const NV = 32; // a train's visitors
 const NT = NMAX + NV;
 const NB = 512; // buckets of 4 by 4 LEDs, 16 across and 32 down
 const LUM = 400; // light a walker lays down every other step
 
-// heading of each kind: up, down, right, left
-const HX = [0, 0, 1, -1];
-const HY = [-1, 1, 0, 0];
-// colours, 256ths of each channel: amber up, cyan down, rose right, mint left
+// colours, 256ths of each channel: amber, the crowd going up, and cyan, the other
 const COL = new Int32Array([
   255, 150, 30,
   20, 170, 255,
-  255, 70, 150,
-  90, 255, 160,
 ]);
+// a quarter of a sine wave in 64 steps, 4096ths
+const SIN = new Int32Array([
+  0, 101, 201, 301, 401, 501, 601, 700, 799, 897, 995, 1092, 1189, 1285, 1380, 1474, 1567, 1660, 1751, 1842, 1931, 2019, 2106, 2191, 2276, 2359, 2440, 2520, 2598, 2675, 2751, 2824, 2896, 2967, 3035, 3102, 3166, 3229, 3290, 3349, 3406, 3461, 3513, 3564, 3612, 3659, 3703, 3745, 3784, 3822, 3857, 3889, 3920, 3948, 3973, 3996, 4017, 4036, 4052, 4065, 4076, 4085, 4091, 4095, 4096,
+]);
+// each crowd's heading, 4096ths: amber walks up, and cyan walks down at Cross 0 and swings round toward the
+// right as Cross grows, walking straight across at 1
+const HX = new Int32Array([0, 0]);
+const HY = new Int32Array([-4096, 4096]);
+// the box each crowd looks in round a walker, 4096ths of an LED (left, right, top, bottom), and whether it walks
+// more along the panel than across
+const LOOK = new Int32Array(8);
+const VERT = new Uint8Array(2);
 
 // the floor of the square root, exact for n below 2^52
 function isqrt(n) {
@@ -136,7 +143,9 @@ function newState() {
     // the wall's half door, 4096ths of an LED, as it eases
     door: W << 11,
     // how many of each kind walk the floor, as the last sort counted
-    cnt: new Int32Array(4),
+    cnt: new Int32Array(2),
+    // how head on the two crowds meet, 4096ths: 4096 at Cross 0, none at 1
+    ho: 4096,
     k1: 0,
     k2: 0,
     k3: 0,
@@ -154,35 +163,57 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// how many walk: 140 times 2 to the power 1.15 Crowd, 63 to 310
-const crowdOf = (st) => Math.min(NMAX, pow2(140, (st.k1 * 4710) >> 12));
+// how many walk: 126 times 2 to the power 1.15 Crowd, 56 to 279
+const crowdOf = (st) => Math.min(NMAX, pow2(126, (st.k1 * 4710) >> 12));
 // the half door the knob asks for: the whole half panel below 0.1, down to 4 LEDs at 1
 function doorOf(st) {
   if (st.k4 <= 410) return W << 11;
   return (W << 11) - Math.floor(((st.k4 - 410) * 114688) / 3686);
 }
 
-// which kind a new walker is: across in the share Cross asks (up to half), along otherwise, up in the share the
-// balance has reached
-function kindFor(st) {
-  const cross = st.k3 >> 1;
-  if (rndInt(st, 4096) < cross) return 2 + (next(st) & 1);
-  return rndInt(st, 4096) < st.up ? 0 : 1;
+// Cross sets cyan's heading, and with it the box each crowd looks in: 3 LEDs behind a walker to 10 ahead, and
+// 3.2 to either side
+function aim(st) {
+  const a = (st.k3 * 64 + 2048) >> 12;
+  HX[1] = SIN[a];
+  HY[1] = SIN[64 - a];
+  st.ho = HY[1];
+  for (let k = 0; k < 2; k++) {
+    const hx = HX[k];
+    const hy = HY[k];
+    let x0 = 1 << 30;
+    let x1 = -x0;
+    let y0 = x0;
+    let y1 = -x0;
+    for (let c = 0; c < 4; c++) {
+      const f = c < 2 ? -12288 : 40960;
+      const sd = (c & 1) === 0 ? -13107 : 13107;
+      const x = (f * hx - sd * hy) >> 12;
+      const y = (f * hy + sd * hx) >> 12;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    LOOK[k * 4] = x0;
+    LOOK[k * 4 + 1] = x1;
+    LOOK[k * 4 + 2] = y0;
+    LOOK[k * 4 + 3] = y1;
+    VERT[k] = (hy < 0 ? -hy : hy) >= (hx < 0 ? -hx : hx) ? 1 : 0;
+  }
 }
 
-// the kind the floor is shortest of against what the knobs and the balance ask, or -1 when none is short
-const TGT = new Int32Array(4);
+// which crowd a new walker joins: amber in the share the balance has reached
+const kindFor = (st) => (rndInt(st, 4096) < st.up ? 0 : 1);
+
+// the crowd the floor is shorter of against what the balance asks, or -1 when neither is short
+const TGT = new Int32Array(2);
 function kindNeed(st) {
-  const n = st.n;
-  const tc = (n * (st.k3 >> 1)) >> 12;
-  TGT[2] = tc >> 1;
-  TGT[3] = tc - TGT[2];
-  const tv = n - tc;
-  TGT[0] = (tv * st.up) >> 12;
-  TGT[1] = tv - TGT[0];
+  TGT[0] = (st.n * st.up) >> 12;
+  TGT[1] = st.n - TGT[0];
   let best = -1;
   let most = 0;
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 2; k++) {
     const d = TGT[k] - st.cnt[k];
     if (d > most) {
       most = d;
@@ -197,8 +228,8 @@ function place(st, i, kd) {
   X[i] = rndInt(st, 65536) << 2;
   Y[i] = rndInt(st, 65536) << 3;
   PACE[i] = 860 + rndInt(st, 320);
-  VX[i] = HX[kd] * PACE[i];
-  VY[i] = HY[kd] * PACE[i];
+  VX[i] = (HX[kd] * PACE[i]) >> 12;
+  VY[i] = (HY[kd] * PACE[i]) >> 12;
   STOP[i] = 0;
   LIFE[i] = 0;
   FX[i] = 0;
@@ -230,6 +261,7 @@ function box(X8, Y8, l, kd) {
 
 // the steps that walk everyone once
 function step(st) {
+  aim(st);
   // the balance wanders: a new heading for it every one to three minutes
   if (--st.upW <= 0) {
     st.upT = 1300 + rndInt(st, 1497);
@@ -253,18 +285,26 @@ function step(st) {
     STOP[i] = 360 + rndInt(st, 540);
     st.sw = 900 + rndInt(st, 2100);
   }
-  // every minute or two a train empties a block of one crowd at one end
+  // every minute or two a train empties a block of one crowd at the edge it walks in from
   if (--st.tw <= 0) {
     const kd = next(st) & 1;
+    const hx = HX[kd];
+    const hy = HY[kd];
     for (let v = 0; v < NV; v++) {
       const i = NMAX + v;
       KD[i] = kd;
-      X[i] = rndInt(st, 65536) << 2;
-      const row = kd === 0 ? H - 12 + rndInt(st, 11) : rndInt(st, 11);
-      Y[i] = (row << 12) + rndInt(st, 4096);
+      if (VERT[kd]) {
+        X[i] = rndInt(st, 65536) << 2;
+        const row = hy < 0 ? H - 12 + rndInt(st, 11) : rndInt(st, 11);
+        Y[i] = (row << 12) + rndInt(st, 4096);
+      } else {
+        const col = hx < 0 ? W - 12 + rndInt(st, 11) : rndInt(st, 11);
+        X[i] = (col << 12) + rndInt(st, 4096);
+        Y[i] = rndInt(st, 65536) << 3;
+      }
       PACE[i] = 1000 + rndInt(st, 260);
-      VX[i] = 0;
-      VY[i] = HY[kd] * PACE[i];
+      VX[i] = (hx * PACE[i]) >> 12;
+      VY[i] = (hy * PACE[i]) >> 12;
       STOP[i] = 0;
       LIFE[i] = 1800;
       FX[i] = 0;
@@ -280,6 +320,7 @@ function step(st) {
   else if (st.door > dt) st.door = Math.max(dt, st.door - 256);
   const wall = st.door < W << 11;
   const fk = st.k2;
+  const ho = st.ho;
   const n = st.n;
   st.ph = (st.ph + 1) & 3;
   const ph = st.ph;
@@ -315,14 +356,14 @@ function step(st) {
     const hx = HX[kd];
     const hy = HY[kd];
     // a walker on its way looks round every other step, one held up every fourth
-    if ((VX[i] * hx + VY[i] * hy) * 4 < PACE[i] ? (i & 3) !== ph : ((i ^ par) & 1) !== 0) continue;
+    if (((VX[i] * hx + VY[i] * hy) >> 12) * 4 < PACE[i] ? (i & 3) !== ph : ((i ^ par) & 1) !== 0) continue;
     const xi = X[i];
     const yi = Y[i];
-    // the box it looks in: 3 LEDs behind it to 10 ahead, and 3.2 to either side
-    const c0 = (hx > 0 ? xi - 12303 : hx < 0 ? xi - 40959 : xi - 13119) >> 14;
-    const c1 = (hx > 0 ? xi + 40959 : hx < 0 ? xi + 12303 : xi + 13119) >> 14;
-    const r0 = (hy > 0 ? yi - 12303 : hy < 0 ? yi - 40959 : yi - 13119) >> 14;
-    const r1 = (hy > 0 ? yi + 40959 : hy < 0 ? yi + 12303 : yi + 13119) >> 14;
+    const lk = kd * 4;
+    const c0 = (xi + LOOK[lk]) >> 14;
+    const c1 = (xi + LOOK[lk + 1]) >> 14;
+    const r0 = (yi + LOOK[lk + 2]) >> 14;
+    const r1 = (yi + LOOK[lk + 3]) >> 14;
     let fx = 0;
     let fy = 0;
     let lat = 0; // sidestep, 4096ths of an LED a step, to the walker's right
@@ -348,29 +389,30 @@ function step(st) {
             }
           }
           // ahead, in the walker's own frame: how far in front, and how far to its right
-          const ah = dx * hx + dy * hy;
+          const ah = (dx * hx + dy * hy) >> 12;
           if (ah <= 0 || ah >= 2560) continue;
-          const sd = dy * hx - dx * hy;
+          const sd = (dy * hx - dx * hy) >> 12;
           if (sd >= 819 || sd <= -819) continue;
           const near = 2560 - ah;
-          const kj = KD[j];
           const asd = sd < 0 ? -sd : sd;
-          if (kj === (kd ^ 1)) {
-            // coming straight at it: step away, to the right when it is dead ahead
-            lat += sd > 96 ? -(near >> 5) : near >> 5;
-          } else if (kj === kd) {
+          if (KD[j] === kd) {
             // going its way: brake when close, and go round one who has all but stopped
             if (ah < 1024) brake += ((1024 - ah) * (819 - asd)) >> 11;
-            const vj = VX[j] * hx + VY[j] * hy;
+            const vj = (VX[j] * hx + VY[j] * hy) >> 12;
             if (vj * 3 < PACE[i]) {
               if (ah < 1280) lat += ((sd > 0 ? -1 : 1) * (1280 - ah) * (819 - asd)) >> 14;
             } else {
               // and fall in behind one who is walking
               lat += (((sd * near) >> 8) * fk) >> 19;
             }
-          } else if (ah < 1280) {
-            // crossing its way: give way
-            brake += ((1280 - ah) * (819 - asd)) >> 10;
+          } else {
+            // the other crowd: as far as it comes head on, step away from it, to the right when it is dead ahead
+            if (ho > 0) lat += ((sd > 96 ? -(near >> 5) : near >> 5) * ho) >> 12;
+            // and as far as it comes across, give way to one about to cross the walker's path
+            if (ah < 1280 && ho < 4096) {
+              const vs = (VY[j] * hx - VX[j] * hy) >> 12;
+              if (asd < 256 || (sd > 0 ? vs < 0 : vs > 0)) brake += ((((1280 - ah) * (819 - asd)) >> 10) * (4096 - ho)) >> 12;
+            }
           }
         }
       }
@@ -379,15 +421,15 @@ function step(st) {
     if (wall) {
       const wy = ((((yi - (64 << 12)) + 262144) & YM) - 262144) >> 4;
       const ay = wy < 0 ? -wy : wy;
-      if (ay < 3584 && hy !== 0) {
+      if (ay < 3584 && (hy > 2048 || hy < -2048)) {
         const xc = (xi >> 4) - 8192;
         const lim = (st.door >> 4) - 512;
         const tx = xc > lim ? lim : xc < -lim ? -lim : xc;
         fx += ((tx - xc) * (3584 - ay)) >> 17;
       }
     }
-    FX[i] = fx + hy * -lat;
-    FY[i] = fy + hx * lat;
+    FX[i] = fx + ((-hy * lat) >> 12);
+    FY[i] = fy + ((hx * lat) >> 12);
     // a brake slows the walker along its own way
     const pace = STOP[i] > 0 ? 0 : PACE[i];
     let want2 = pace - (brake > pace ? pace : brake);
@@ -404,20 +446,21 @@ function step(st) {
     const hy = HY[kd];
     const want2 = WANT[i];
     // ease toward the walker's own pace along its way and toward standing still across it
-    const vf = VX[i] * hx + VY[i] * hy;
-    const vs = VY[i] * hx - VX[i] * hy;
+    const vf = (VX[i] * hx + VY[i] * hy) >> 12;
+    const vs = (VY[i] * hx - VX[i] * hy) >> 12;
     const nf = vf + ((want2 - vf) >> 4);
     const ns = vs - (vs >> 3);
-    let vx = hx * nf - hy * ns + FX[i] + ((next(st) >>> 26) - 32);
-    let vy = hy * nf + hx * ns + FY[i] + ((next(st) >>> 26) - 32);
+    let vx = ((hx * nf - hy * ns) >> 12) + FX[i] + ((next(st) >>> 26) - 32);
+    let vy = ((hy * nf + hx * ns) >> 12) + FY[i] + ((next(st) >>> 26) - 32);
     if (vx > cap) vx = cap;
     else if (vx < -cap) vx = -cap;
     if (vy > cap) vy = cap;
     else if (vy < -cap) vy = -cap;
     VX[i] = vx;
     VY[i] = vy;
+    const ox = X[i];
     const oy = Y[i];
-    let x = (X[i] + vx) & XM;
+    const x = (ox + vx) & XM;
     let y = (oy + vy) & YM;
     // the wall stops anyone outside the door
     if (wall) {
@@ -431,7 +474,7 @@ function step(st) {
       }
     }
     // off one end: a new walker comes in, of the kind the crowd is short of
-    const wrapped = (hy < 0 && y > oy + 65536) || (hy > 0 && y < oy - 65536) || (hx > 0 && x < X[i] - 65536) || (hx < 0 && x > X[i] + 65536);
+    const wrapped = VERT[kd] ? y - oy > 65536 || oy - y > 65536 : x - ox > 65536 || ox - x > 65536;
     X[i] = x;
     Y[i] = y;
     if (STOP[i] > 0) STOP[i]--;
@@ -448,8 +491,8 @@ function step(st) {
         st.cnt[nk]++;
         KD[i] = nk;
         const p = PACE[i];
-        VX[i] = HX[nk] * p;
-        VY[i] = HY[nk] * p;
+        VX[i] = (HX[nk] * p) >> 12;
+        VY[i] = (HY[nk] * p) >> 12;
       }
     }
   }
@@ -482,6 +525,7 @@ function begin(st) {
   PG.fill(0);
   PB.fill(0);
   st.n = crowdOf(st);
+  aim(st);
   for (let i = 0; i < st.n; i++) place(st, i, kindFor(st));
   for (let k = 0; k < PRE; k++) step(st);
 }
