@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Wisps
 // Author:  patternflow-lab
-// Lineage: original, pattern round 466; the inner Crab Nebula as Hubble and Chandra film it, the wisps that leave the termination shock at about half the speed of light (Hester and others, 2002), the jet and torus a magnetised wind makes (Komissarov and Lyubarsky, 2003), the Crab's gamma-ray flares (AGILE and Fermi, 2010), and the Doppler boost of a relativistic flow, all from memory
+// Lineage: original, pattern round 466; the inner Crab Nebula as Hubble and Chandra film it, the wisps that leave the termination shock at about half the speed of light (Hester and others, 2002), the jet and torus a magnetised wind makes (Komissarov and Lyubarsky, 2003), the Crab's gamma-ray flares (AGILE and Fermi, 2010), the Doppler boost of a relativistic flow, and the cometary nebulae of fast pulsars such as the Mouse (Gaensler and others, 2004), all from memory
 // Twin:    incoming/pattern-study/patterns/wisps.js (the JavaScript is the source of truth)
 //
 // The device's copy of Wisps, in the form Pattern Lab's C++ export writes:
@@ -35,7 +35,7 @@
 
 namespace Wisps {
 const char* NAME = "Wisps";
-const char* const KNOB_LABELS[4] = {"Sigma", "Tilt", "Power", "Flow"};
+const char* const KNOB_LABELS[4] = {"Kick", "Tilt", "Power", "Flow"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -53,7 +53,7 @@ constexpr int NWS = 4;  // sources of wisps, each its own arc at its own time
 constexpr int NK = 24;    // knots round the shock ring
 constexpr int32_t LEAN = 182;  // the spin axis leans 0.28 radians from the panel's up
 
-float sigmaK = 0.0f, tiltK = 2.0f, powerK = 0.0f, flowK = 0.06f;  // where the Lab opens them
+float kickK = 0.0f, tiltK = 2.0f, powerK = 0.0f, flowK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static int32_t DOP[512];
@@ -69,6 +69,7 @@ static uint16_t SHW[128], SHV[128], SHJ[128];
 static int32_t* WR = nullptr;
 static int16_t* WA = nullptr;
 static int16_t* WZ = nullptr;
+static int16_t* WC = nullptr;
 static uint16_t* WW = nullptr;
 static uint16_t* WG = nullptr;
 static uint8_t* WV = nullptr;
@@ -91,7 +92,7 @@ static uint8_t CROW[64];  // which rows of the coarse grid hold light
 static int32_t YLO = 0, YHI = -1;  // and the rows of LEDs the sharp light reached this frame  // one row of the coarse grid mixed for the LEDs, with an empty cell each end
 static int32_t wpV = 0, jpV = 0, qrsV = -1;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
-static int32_t rsV = 33792, betaV = 115, vsV = 805, rxV = 870, fjV = 77, zsV = 2130, kapV = 655, trV = 0, jrV = 0, wscV = 938, wwsV = 1023;
+static int32_t rsV = 33792, betaV = 115, vsV = 805, rxV = 870, fjV = 77, zsV = 2130, kapV = 330, trV = 0, jrV = 0, wscV = 938, wwsV = 1023;
 static int32_t tacc8 = 0, jacc8 = 0;
 static int32_t WT[NWS], WD[NWS], WCA[NWS], WCH[NWS], WAM[NWS], WZC[NWS];  // the wisp sources
 static int32_t ikV = 600, iktV = 600, flV = 0, fwV = 2400;
@@ -144,7 +145,7 @@ static int64_t isqrt64(int64_t n) {
 }
 
 static bool ready() {
-  return WR && WA && WZ && WW && WG && WV && WK && JS && JD && JO1 && JO2 && JW && JG && JV && QT && LL && LT && CL && CT;
+  return WR && WA && WZ && WC && WW && WG && WV && WK && JS && JD && JO1 && JO2 && JW && JG && JV && QT && LL && LT && CL && CT;
 }
 
 void setup() {
@@ -220,6 +221,7 @@ void setup() {
     WR = (int32_t*)PFMem::alloc(NW * sizeof(int32_t));
     WA = (int16_t*)PFMem::alloc(NW * sizeof(int16_t));
     WZ = (int16_t*)PFMem::alloc(NW * sizeof(int16_t));
+    WC = (int16_t*)PFMem::alloc(NW * sizeof(int16_t));
     WW = (uint16_t*)PFMem::alloc(NW * sizeof(uint16_t));
     WG = (uint16_t*)PFMem::alloc(NW * sizeof(uint16_t));
     WV = (uint8_t*)PFMem::alloc(NW);
@@ -242,6 +244,7 @@ void setup() {
     WR[i] = 0;
     WA[i] = 0;
     WZ[i] = 0;
+    WC[i] = 0;
     WW[i] = 0;
     WG[i] = 0;
     WV[i] = 0;
@@ -301,7 +304,7 @@ void setup() {
 }
 
 static void readKnobs() {
-  k1V = imax(-4096, imin(4096, PFMath::ifloor(sigmaK * 4096.0f)));
+  k1V = imax(0, imin(4096, PFMath::ifloor(kickK * 4096.0f)));
   k2V = imax(0, imin(16384, PFMath::ifloor(tiltK * 4096.0f)));
   k3V = imax(-4096, imin(4096, PFMath::ifloor(powerK * 4096.0f)));
   k4V = imax(-4096, imin(4096, PFMath::ifloor(flowK * 4096.0f)));
@@ -310,12 +313,12 @@ static void readKnobs() {
 // what the knobs make, every step
 static void setWind() {
   rsV = (33792 * (4096 + ((k3V * 1229) >> 12))) >> 12;
-  betaV = 115 + ((k4V * 100) >> 12);
+  betaV = 115 + (k4V >= 0 ? (k4V * 120) >> 12 : (k4V * 108) >> 12);
   vsV = betaV * 7;
-  rxV = 870 + ((k4V * 256) >> 12);
-  fjV = 77 + (k1V >= 0 ? (k1V * 103) >> 12 : (k1V * 57) >> 12);
-  zsV = 2130 - (k1V >= 0 ? (k1V * 1130) >> 12 : (k1V * 7670) >> 12);
-  kapV = 330 + (k1V >= 0 ? (k1V * 670) >> 12 : (k1V * 250) >> 12);
+  rxV = 870 + (k4V >= 0 ? (k4V * 700) >> 12 : (k4V * 300) >> 12);
+  fjV = 77;
+  zsV = 2130;
+  kapV = 330;
   // the same count of particles at any size of the shock: a bigger nebula spreads the same wind thinner
   trV = (((400 * (256 - fjV)) >> 8) * 36864) / rsV;
   wscV = (rsV * 455) >> 14;
@@ -340,7 +343,9 @@ static void addWind(int32_t a, int32_t w, uint8_t kind, int32_t z0, int zsh) {
     if (WR[i] != 0) continue;
     WR[i] = rsV + ((rsV * (rndInt(129) - 64)) >> 11);
     WA[i] = (int16_t)(a & 4095);
-    WZ[i] = (int16_t)imax(-30000, imin(30000, z0 + ((gauss() * zsV) >> zsh)));
+    const int32_t z = imax(-15000, imin(15000, z0 + ((gauss() * zsV) >> zsh)));
+    WZ[i] = (int16_t)z;  // the sine of its latitude, Q14
+    WC[i] = (int16_t)isqrt64(268435456 - z * z);  // and the cosine
     WW[i] = (uint16_t)w;
     WG[i] = 0;
     WV[i] = (uint8_t)(112 + rndInt(33));
@@ -468,7 +473,7 @@ static void step() {
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &sigmaK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 0, &kickK, 0.0f, 1.0f, 1.0f / 48.0f);
   PFParams::apply(input, 1, &tiltK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &powerK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &flowK, -1.0f, 1.0f, 2.0f / 48.0f);
@@ -622,6 +627,8 @@ void draw() {
   const int32_t nx = (-sl * sn) >> 14;
   const int32_t ny = (cl * sn) >> 14;
   const int32_t gs = GAM[betaV];
+  // a pulsar that moves sits higher, so its tail has room below
+  const int32_t cy8 = CY8 - ((k1V * 3584) >> 12);
   // the wind
   for (int i = 0; i < NW; i++) {
     const int32_t r = WR[i];
@@ -630,11 +637,14 @@ void draw() {
     const int32_t ca = COS(a);
     const int32_t sa = SIN[a];
     const int32_t r8 = r >> 4;
+    // on a sphere of radius r: round the axis by the cosine of its latitude, along it by the sine
+    const int32_t rc = (r8 * WC[i]) >> 14;
     const int32_t h8 = (r8 * WZ[i]) >> 14;
     const int32_t px = (ca * e1x + sa * e2x) >> 14;
     const int32_t py = (ca * e1y + sa * e2y) >> 14;
-    const int32_t X8 = CX8 + ((r8 * px) >> 14) + ((h8 * nx) >> 14);
-    const int32_t Y8 = CY8 - ((r8 * py) >> 14) - ((h8 * ny) >> 14);
+    const int32_t X8 = CX8 + ((rc * px) >> 14) + ((h8 * nx) >> 14);
+    const int32_t wg0 = WG[i];
+    const int32_t Y8 = cy8 - ((rc * py) >> 14) - ((h8 * ny) >> 14) + ((((wg0 * wg0) >> 8) * k1V) >> 6);
     const int32_t q = QT[r >> 8];
     const int32_t b = (betaV * q) >> 12;
     const int32_t mu = (-b * ((sa * sn) >> 14)) >> 14;
@@ -655,7 +665,7 @@ void draw() {
     const int32_t py = (ca * e1y + sa * e2y) >> 14;
     const int32_t mu = (-betaV * ((sa * sn) >> 14)) >> 14;
     const int32_t dop = (DOP[256 + mu] * gs) >> 12;
-    splat(CX8 + ((rs8 * px) >> 14), CY8 - ((rs8 * py) >> 14), (KB[k] * dop) >> 8, 235);
+    splat(CX8 + ((rs8 * px) >> 14), cy8 - ((rs8 * py) >> 14), (KB[k] * dop) >> 8, 235);
   }
   // the shock itself, a thin ring brightest on the side that comes toward us
   for (int k = 0; k < 128; k++) {
@@ -666,7 +676,7 @@ void draw() {
     const int32_t py = (ca * e1y + sa * e2y) >> 14;
     const int32_t mu = (-betaV * ((sa * sn) >> 14)) >> 14;
     const int32_t dop = (DOP[256 + mu] * gs) >> 12;
-    splat(CX8 + ((rs8 * px) >> 14), CY8 - ((rs8 * py) >> 14), (260 * dop) >> 8, 225);
+    splat(CX8 + ((rs8 * px) >> 14), cy8 - ((rs8 * py) >> 14), (260 * dop) >> 8, 225);
   }
   // the jets, kinked
   const int32_t mj = (ct * 128) >> 14;
@@ -688,7 +698,8 @@ void draw() {
     const int32_t o2 = ((amp * SIN[ph]) >> 14) + ((JO2[i] * grow) >> 12) + (((s >> 4) * jyV) >> 14);
     const int32_t s8 = (s >> 4) * side;
     const int32_t X8 = CX8 + ((s8 * nx) >> 14) + ((o1 * e1x) >> 14) + ((o2 * e2x) >> 14);
-    const int32_t Y8 = CY8 - ((s8 * ny) >> 14) - ((o1 * e1y) >> 14) - ((o2 * e2y) >> 14);
+    const int32_t jg0 = JG[i];
+    const int32_t Y8 = ((((jg0 * jg0) >> 8) * k1V) >> 6) + cy8 - ((s8 * ny) >> 14) - ((o1 * e1y) >> 14) - ((o2 * e2y) >> 14);
     const int32_t g = JG[i] >> 2;
     const int32_t l = ((((int32_t)JW[i] * AGEB[g]) >> 16) * (side > 0 ? dj1 : dj2)) >> 8;
     put(X8, Y8, l, AGEC[g], g > 127 ? 0 : SHJ[g]);
@@ -696,13 +707,13 @@ void draw() {
   // the inner knot, a short bar across the axis a quarter of the shock out toward the jet
   const int32_t ik8 = (rsV >> 4) >> 2;
   const int32_t kx = CX8 + ((ik8 * nx) >> 14);
-  const int32_t ky = CY8 - ((ik8 * ny) >> 14);
+  const int32_t ky = cy8 - ((ik8 * ny) >> 14);
   const int32_t il = ikV + flV;
   const int32_t ic = 220 + ((flV >> 9) > 35 ? 35 : flV >> 9);
   splat(kx - (e1x >> 7), ky + (e1y >> 7), il, ic);
   splat(kx + (e1x >> 7), ky - (e1y >> 7), il, ic);
   // the pulsar
-  splat(CX8, CY8, 6000, 255);
+  splat(CX8, cy8, 6000, 255);
   // the first frame fills the grid as if it had been held for long
   if (!cfill) {
     cfill = true;

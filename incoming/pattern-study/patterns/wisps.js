@@ -5,13 +5,14 @@
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 466; the inner Crab Nebula as Hubble and Chandra film it, the wisps that leave the termination shock at about half the speed of light (Hester and others, 2002), the jet and torus a magnetised wind makes (Komissarov and Lyubarsky, 2003), the Crab's gamma-ray flares (AGILE and Fermi, 2010), and the Doppler boost of a relativistic flow, all from memory
+// Lineage: original, pattern round 466; the inner Crab Nebula as Hubble and Chandra film it, the wisps that leave the termination shock at about half the speed of light (Hester and others, 2002), the jet and torus a magnetised wind makes (Komissarov and Lyubarsky, 2003), the Crab's gamma-ray flares (AGILE and Fermi, 2010), the Doppler boost of a relativistic flow, and the cometary nebulae of fast pulsars such as the Mouse (Gaensler and others, 2004), all from memory
 // Round:   466
 // ===============================
 // @matrix 64x128
-// @knobs Sigma=-1..1, Tilt=0..4, Power=-1..1, Flow=-1..1
+// @knobs Kick=0..1, Tilt=0..4, Power=-1..1, Flow=-1..1
 //
-// Knob 1: Sigma. The wind's magnetisation, how much of the pulsar's power its field carries into the jets instead of the torus.
+// Knob 1: Kick. How fast the pulsar runs through the gas round it. At 0 it sits still, as the Crab's nearly does; turned up, the gas
+// pushes the torus and the jets back past it into a bow and a tail, as round pulsars that were kicked hard at birth.
 // Knob 2: Tilt. The angle between the spin axis and our line of sight.
 // Knob 3: Power. The pulsar's spin-down power, which sets how far out the wind stops and how often wisps leave.
 // Knob 4: Flow. How fast the shocked wind runs away from the ring, and with it how hard the side coming toward us is boosted.
@@ -167,7 +168,8 @@ function newState() {
     // Q14 radians, weight, age in steps, speed in 128ths
     wr: new Int32Array(NW),
     wa: new Int16Array(NW),
-    wz: new Int16Array(NW),
+    wz: new Int16Array(NW), // the sine of its latitude, Q14
+    wc: new Int16Array(NW), // and the cosine
     ww: new Uint16Array(NW),
     wg: new Uint16Array(NW),
     wv: new Uint8Array(NW),
@@ -199,8 +201,8 @@ function newState() {
     vs: 805, // the same in Q12 LEDs a step
     rx: 870, // how far out the torus reaches before its electrons have cooled, in 256ths of the shock's radius
     fj: 77, // the jets' share of the power, 256ths
-    zs: 2130, // the torus's spread above and below the equator, Q14 radians
-    kap: 655, // the kink's sideways reach over the distance out, Q12
+    zs: 2130, // the torus's spread above and below the equator, as the sine of a latitude, Q14
+    kap: 330, // the kink's sideways reach over the distance out, Q12
     tr: 0, // particles a step into the torus and the jets, 256ths
     wsc: 938, // the torus particles' weight for the size of the shock, 1024ths
     wws: 1023, // the wisps' weight for the torus's share of the power, 1024ths
@@ -238,7 +240,7 @@ function newState() {
 }
 
 function readKnobs(st, kv) {
-  st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
+  st.k1 = Math.max(0, Math.min(4096, Math.floor(kv[0] * 4096)));
   st.k2 = Math.max(0, Math.min(16384, Math.floor(kv[1] * 4096)));
   st.k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
@@ -247,12 +249,12 @@ function readKnobs(st, kv) {
 // what the knobs make, every step
 function setWind(st) {
   st.rs = (33792 * (4096 + ((st.k3 * 1229) >> 12))) >> 12;
-  st.beta = 115 + ((st.k4 * 100) >> 12);
+  st.beta = 115 + (st.k4 >= 0 ? (st.k4 * 120) >> 12 : (st.k4 * 108) >> 12);
   st.vs = st.beta * 7;
-  st.rx = 870 + ((st.k4 * 256) >> 12);
-  st.fj = 77 + (st.k1 >= 0 ? (st.k1 * 103) >> 12 : (st.k1 * 57) >> 12);
-  st.zs = 2130 - (st.k1 >= 0 ? (st.k1 * 1130) >> 12 : (st.k1 * 7670) >> 12);
-  st.kap = 330 + (st.k1 >= 0 ? (st.k1 * 670) >> 12 : (st.k1 * 250) >> 12);
+  st.rx = 870 + (st.k4 >= 0 ? (st.k4 * 700) >> 12 : (st.k4 * 300) >> 12);
+  st.fj = 77;
+  st.zs = 2130;
+  st.kap = 330;
   // the same count of particles at any size of the shock: a bigger nebula spreads the same wind thinner
   st.tr = Math.floor((((400 * (256 - st.fj)) >> 8) * 36864) / st.rs);
   st.wsc = (st.rs * 455) >> 14;
@@ -277,7 +279,9 @@ function addWind(st, a, w, kind, z0, zsh) {
     if (st.wr[i] !== 0) continue;
     st.wr[i] = st.rs + ((st.rs * (rndInt(st, 129) - 64)) >> 11);
     st.wa[i] = a & 4095;
-    st.wz[i] = Math.max(-30000, Math.min(30000, z0 + ((gauss(st) * st.zs) >> zsh)));
+    const z = Math.max(-15000, Math.min(15000, z0 + ((gauss(st) * st.zs) >> zsh)));
+    st.wz[i] = z;
+    st.wc[i] = isqrt(268435456 - z * z);
     st.ww[i] = w;
     st.wg[i] = 0;
     st.wv[i] = 112 + rndInt(st, 33);
@@ -528,6 +532,8 @@ export function draw(display, params) {
   const nx = (-sl * sn) >> 14;
   const ny = (cl * sn) >> 14;
   const gs = GAM[st.beta];
+  // a pulsar that moves sits higher, so its tail has room below
+  const cy8 = CY8 - ((st.k1 * 3584) >> 12);
   // the wind
   for (let i = 0; i < NW; i++) {
     const r = st.wr[i];
@@ -536,11 +542,14 @@ export function draw(display, params) {
     const ca = COS(a);
     const sa = SIN[a];
     const r8 = r >> 4; // Q8
+    // on a sphere of radius r: round the axis by the cosine of its latitude, along it by the sine
+    const rc = (r8 * st.wc[i]) >> 14;
     const h8 = (r8 * st.wz[i]) >> 14;
     const px = (ca * e1x + sa * e2x) >> 14;
     const py = (ca * e1y + sa * e2y) >> 14;
-    const X8 = CX8 + ((r8 * px) >> 14) + ((h8 * nx) >> 14);
-    const Y8 = CY8 - ((r8 * py) >> 14) - ((h8 * ny) >> 14);
+    const X8 = CX8 + ((rc * px) >> 14) + ((h8 * nx) >> 14);
+    const wg0 = st.wg[i];
+    const Y8 = cy8 - ((rc * py) >> 14) - ((h8 * ny) >> 14) + ((((wg0 * wg0) >> 8) * st.k1) >> 6);
     // toward us: -sin(a) sin(th); speed beta (rs / r)^1.5
     const q = st.qt[r >> 8];
     const b = (st.beta * q) >> 12;
@@ -562,7 +571,7 @@ export function draw(display, params) {
     const py = (ca * e1y + sa * e2y) >> 14;
     const mu = (-st.beta * ((sa * sn) >> 14)) >> 14;
     const dop = (DOP[256 + mu] * gs) >> 12;
-    splat(CX8 + ((rs8 * px) >> 14), CY8 - ((rs8 * py) >> 14), (st.kb[k] * dop) >> 8, 235);
+    splat(CX8 + ((rs8 * px) >> 14), cy8 - ((rs8 * py) >> 14), (st.kb[k] * dop) >> 8, 235);
   }
   // the shock itself, a thin ring brightest on the side that comes toward us
   for (let k = 0; k < 128; k++) {
@@ -573,7 +582,7 @@ export function draw(display, params) {
     const py = (ca * e1y + sa * e2y) >> 14;
     const mu = (-st.beta * ((sa * sn) >> 14)) >> 14;
     const dop = (DOP[256 + mu] * gs) >> 12;
-    splat(CX8 + ((rs8 * px) >> 14), CY8 - ((rs8 * py) >> 14), (260 * dop) >> 8, 225);
+    splat(CX8 + ((rs8 * px) >> 14), cy8 - ((rs8 * py) >> 14), (260 * dop) >> 8, 225);
   }
   // the jets, kinked: each point sits off the axis by the kink's reach at its distance, turning as it goes out
   const mj = (ct * 128) >> 14; // beta 1/2 along the axis toward us, 256ths
@@ -595,7 +604,8 @@ export function draw(display, params) {
     const o2 = ((amp * SIN[ph]) >> 14) + ((st.jo2[i] * grow) >> 12) + (((s >> 4) * st.jy) >> 14);
     const s8 = (s >> 4) * side;
     const X8 = CX8 + ((s8 * nx) >> 14) + ((o1 * e1x) >> 14) + ((o2 * e2x) >> 14);
-    const Y8 = CY8 - ((s8 * ny) >> 14) - ((o1 * e1y) >> 14) - ((o2 * e2y) >> 14);
+    const jg0 = st.jg[i];
+    const Y8 = ((((jg0 * jg0) >> 8) * st.k1) >> 6) + cy8 - ((s8 * ny) >> 14) - ((o1 * e1y) >> 14) - ((o2 * e2y) >> 14);
     const g = st.jg[i] >> 2;
     const l = (((st.jw[i] * AGEB[g]) >> 16) * (side > 0 ? dj1 : dj2)) >> 8;
     put(X8, Y8, l, AGEC[g], g > 127 ? 0 : SHJ[g]);
@@ -603,13 +613,13 @@ export function draw(display, params) {
   // the inner knot, a short bar across the axis a quarter of the shock out toward the jet
   const ik8 = (st.rs >> 4) >> 2;
   const kx = CX8 + ((ik8 * nx) >> 14);
-  const ky = CY8 - ((ik8 * ny) >> 14);
+  const ky = cy8 - ((ik8 * ny) >> 14);
   const il = st.ik + st.fl;
   const ic = 220 + ((st.fl >> 9) > 35 ? 35 : st.fl >> 9);
   splat(kx - (e1x >> 7), ky + (e1y >> 7), il, ic);
   splat(kx + (e1x >> 7), ky - (e1y >> 7), il, ic);
   // the pulsar
-  splat(CX8, CY8, 6000, 255);
+  splat(CX8, cy8, 6000, 255);
   // the first frame fills the grid as if it had been held for long
   if (!st.cfill) {
     st.cfill = true;
