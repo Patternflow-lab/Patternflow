@@ -427,8 +427,9 @@ function drawFall(st, i) {
         if (cov <= 0) continue;
         if (cov > 256) cov = 256;
         const lit = 230;
-        const hl = x * 256 < xc - (hw >> 2) && x * 256 > xc - hw - 64 ? 120 : 0;
-        blend(y * W + x, Math.min(255, ((r * lit) >> 8) + hl), Math.min(255, ((g * lit) >> 8) + hl), Math.min(255, ((b * lit) >> 8) + (hl >> 1)), (cov * 220) >> 8);
+        // the lamp's glint on the lit side, only where the thread covers the LED: a glint thinned over the dark belt reads olive
+        const hl = cov >= 192 && x * 256 < xc - (hw >> 2) ? 110 : 0;
+        blend(y * W + x, Math.min(255, ((r * lit) >> 8) + hl), Math.min(255, ((g * lit) >> 8) + ((hl * 3) >> 2)), Math.min(255, ((b * lit) >> 8) + (hl >> 2)), (cov * 220) >> 8);
       }
     }
   }

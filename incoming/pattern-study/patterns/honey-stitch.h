@@ -354,8 +354,8 @@ static void drawFall(int32_t i) {
         if (cov <= 0) continue;
         if (cov > 256) cov = 256;
         const int32_t lit = 230;
-        const int32_t hl = (x * 256 < xc - (hw >> 2) && x * 256 > xc - hw - 64) ? 120 : 0;
-        blend(y * W + x, imin(255, ((r * lit) >> 8) + hl), imin(255, ((g * lit) >> 8) + hl), imin(255, ((b * lit) >> 8) + (hl >> 1)), (cov * 220) >> 8);
+        const int32_t hl = (cov >= 192 && x * 256 < xc - (hw >> 2)) ? 110 : 0;
+        blend(y * W + x, imin(255, ((r * lit) >> 8) + hl), imin(255, ((g * lit) >> 8) + ((hl * 3) >> 2)), imin(255, ((b * lit) >> 8) + (hl >> 2)), (cov * 220) >> 8);
       }
     }
   }
