@@ -122,16 +122,16 @@ for (let i = 0; i <= 64; i++) {
   SPOT[i] = Math.floor((t * t * t) / 1024); // 0..256
 }
 
-// paints: three colours for the face, the lacquer band and the stem's knob
+// paints: a strong colour, a light one and a dark one for the face, the lacquer band and the stem's knob
 const PAL = [
-  [236, 72, 44, 250, 196, 52, 40, 86, 214, 238, 228, 204, 196, 150, 72],
-  [24, 164, 152, 246, 112, 92, 246, 236, 214, 36, 44, 98, 210, 170, 90],
-  [214, 44, 132, 44, 188, 226, 246, 226, 70, 30, 28, 40, 200, 160, 80],
-  [68, 172, 72, 88, 170, 240, 244, 244, 238, 204, 46, 44, 190, 140, 70],
-  [246, 134, 36, 122, 64, 196, 246, 156, 196, 226, 184, 86, 150, 110, 60],
-  [34, 32, 40, 240, 236, 226, 222, 44, 44, 34, 32, 40, 210, 170, 90],
-  [130, 220, 180, 130, 40, 110, 250, 224, 140, 70, 24, 60, 200, 160, 80],
-  [50, 60, 200, 180, 220, 50, 250, 150, 40, 240, 236, 226, 196, 150, 72],
+  [226, 58, 36, 244, 232, 200, 26, 24, 30, 232, 176, 48, 196, 150, 72],
+  [36, 84, 210, 250, 226, 70, 16, 20, 48, 200, 40, 40, 210, 170, 90],
+  [30, 150, 90, 240, 240, 232, 70, 14, 22, 238, 220, 180, 200, 160, 80],
+  [210, 40, 130, 250, 220, 230, 40, 16, 60, 30, 150, 150, 190, 140, 70],
+  [246, 130, 28, 150, 210, 246, 52, 28, 16, 36, 70, 180, 150, 110, 60],
+  [220, 40, 40, 244, 242, 236, 20, 20, 24, 236, 226, 200, 210, 170, 90],
+  [40, 190, 200, 250, 200, 150, 60, 20, 60, 240, 120, 40, 200, 160, 80],
+  [120, 60, 200, 190, 230, 60, 16, 36, 24, 240, 236, 226, 196, 150, 72],
 ];
 const NPAL = 8;
 
@@ -215,7 +215,7 @@ const countOf = (st) => 1 + (((st.k1 + 4096) * 6 + 4096) >> 13);
 const RADII = [0, 6656, 4864, 4096, 3456, 3072, 2688, 2432]; // 256ths of an LED, by count
 const handOf = (st) => 880 + Math.trunc((st.k2 * 2833) / 8192); // a fresh top's spin
 // the eye's hold, 16ths of a step
-const eyeOf = (st) => (st.k4 < 0 ? 192 + ((st.k4 * 128) >> 12) : 192 + ((st.k4 * 832) >> 12));
+const eyeOf = (st) => (st.k4 < 0 ? 192 + ((st.k4 * 176) >> 12) : 192 + ((st.k4 * 832) >> 12));
 
 // the paint of one top: its arms, twist and the runs of its three colours in each ring
 function paint(st, t) {
@@ -314,7 +314,7 @@ function launch(st, i) {
     return;
   }
   t.pal = rndInt(st, NPAL);
-  t.perm = rndInt(st, 6);
+  t.perm = rndInt(st, 4);
   t.flip = rndInt(st, 2);
   t.kx = rndInt(st, 2);
   t.twq = 200 + rndInt(st, 112);
@@ -586,8 +586,8 @@ function makeFelt() {
   }
 }
 
-// which paint colour each run takes, by the top's order
-const PERM = [0, 1, 2, 0, 2, 1, 1, 0, 2, 1, 2, 0, 2, 0, 1, 2, 1, 0];
+// which paint colour each run takes, by the top's order; the dark one is never the middle run
+const PERM = [0, 1, 2, 1, 0, 2, 2, 0, 1, 2, 1, 0];
 const FC = new Int32Array(9); // this top's three face colours
 const INV = new Int32Array(NR); // the eye's arc in each ring: its reciprocal
 const SPN = new Int32Array(NR); // and its width

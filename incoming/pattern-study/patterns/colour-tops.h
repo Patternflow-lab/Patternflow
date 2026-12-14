@@ -60,18 +60,18 @@ static uint8_t POLA[PW * PW];
 static uint8_t RING[256];
 static int32_t SPOT[65];
 
-// paints: three colours for the face, the lacquer band and the stem's knob
+// paints: a strong colour, a light one and a dark one for the face, the lacquer band and the stem's knob
 static const int32_t PAL[NPAL][15] = {
-    {236, 72, 44, 250, 196, 52, 40, 86, 214, 238, 228, 204, 196, 150, 72},
-    {24, 164, 152, 246, 112, 92, 246, 236, 214, 36, 44, 98, 210, 170, 90},
-    {214, 44, 132, 44, 188, 226, 246, 226, 70, 30, 28, 40, 200, 160, 80},
-    {68, 172, 72, 88, 170, 240, 244, 244, 238, 204, 46, 44, 190, 140, 70},
-    {246, 134, 36, 122, 64, 196, 246, 156, 196, 226, 184, 86, 150, 110, 60},
-    {34, 32, 40, 240, 236, 226, 222, 44, 44, 34, 32, 40, 210, 170, 90},
-    {130, 220, 180, 130, 40, 110, 250, 224, 140, 70, 24, 60, 200, 160, 80},
-    {50, 60, 200, 180, 220, 50, 250, 150, 40, 240, 236, 226, 196, 150, 72},
+    {226, 58, 36, 244, 232, 200, 26, 24, 30, 232, 176, 48, 196, 150, 72},
+    {36, 84, 210, 250, 226, 70, 16, 20, 48, 200, 40, 40, 210, 170, 90},
+    {30, 150, 90, 240, 240, 232, 70, 14, 22, 238, 220, 180, 200, 160, 80},
+    {210, 40, 130, 250, 220, 230, 40, 16, 60, 30, 150, 150, 190, 140, 70},
+    {246, 130, 28, 150, 210, 246, 52, 28, 16, 36, 70, 180, 150, 110, 60},
+    {220, 40, 40, 244, 242, 236, 20, 20, 24, 236, 226, 200, 210, 170, 90},
+    {40, 190, 200, 250, 200, 150, 60, 20, 60, 240, 120, 40, 200, 160, 80},
+    {120, 60, 200, 190, 230, 60, 16, 36, 24, 240, 236, 226, 196, 150, 72},
 };
-static const int32_t PERM[18] = {0, 1, 2, 0, 2, 1, 1, 0, 2, 1, 2, 0, 2, 0, 1, 2, 1, 0};
+static const int32_t PERM[12] = {0, 1, 2, 1, 0, 2, 2, 0, 1, 2, 1, 0};  // the dark one is never the middle run
 static const int32_t RADII[8] = {0, 6656, 4864, 4096, 3456, 3072, 2688, 2432};
 static const int32_t SLOTX[7][7] = {
     {32}, {30, 34}, {20, 44, 20}, {19, 45, 19, 45}, {16, 48, 16, 48, 16}, {15, 49, 15, 49, 15, 49}, {14, 50, 14, 50, 14, 50, 14},
@@ -218,7 +218,7 @@ static void readKnobs() {
 
 static inline int32_t countOf() { return 1 + (((k1V + 4096) * 6 + 4096) >> 13); }
 static inline int32_t handOf() { return 880 + (k2V * 2833) / 8192; }
-static inline int32_t eyeOf() { return k4V < 0 ? 192 + ((k4V * 128) >> 12) : 192 + ((k4V * 832) >> 12); }
+static inline int32_t eyeOf() { return k4V < 0 ? 192 + ((k4V * 176) >> 12) : 192 + ((k4V * 832) >> 12); }
 
 // the paint of one top: its arms, twist and the runs of its three colours in each ring
 static void paint(Top& t) {
@@ -310,7 +310,7 @@ static void launch(int32_t i) {
     return;
   }
   t.pal = rndInt(NPAL);
-  t.perm = rndInt(6);
+  t.perm = rndInt(4);
   t.flip = rndInt(2);
   t.kx = rndInt(2);
   t.twq = 200 + rndInt(112);
