@@ -213,14 +213,14 @@ function place(st, li, kind, y) {
     // willow: length, widest half width, vein spacing, vein slant, tooth depth
     O[o + 5] = (36 + rb(st, 20)) * 16;
     O[o + 6] = ((O[o + 5] * (44 + rb(st, 30))) >> 8) >> 1;
-    O[o + 7] = 58 + rb(st, 22);
+    O[o + 7] = 96 + rb(st, 32);
     O[o + 8] = 220 + rb(st, 160);
     O[o + 10] = 6 + rb(st, 14);
     ext = (((O[o + 5] >> 4) * 159) >> 8) + 4;
   } else if (kind === 1) {
     // maple: the middle lobe's length, five lobes about the base, vein spacing
     O[o + 5] = (19 + rb(st, 8)) * 16;
-    O[o + 7] = 54 + rb(st, 16);
+    O[o + 7] = 96 + rb(st, 28);
     O[o + 8] = 260 + rb(st, 100);
     O[o + 10] = 10 + rb(st, 10);
     const sp = 620 + rb(st, 120);
@@ -268,11 +268,11 @@ function willow(O, o, u, v) {
   let h = 156;
   if (hw - av < 15) h = 204;
   const w = u - ((av * O[o + 8]) >> 8);
-  if (av > 10 && (w + ph + per * 64) % per < 13) {
+  if (av > 14 && (w + ph + per * 64) % per < 26) {
     const vh = 230 - (((av * 40) / (hw0 > 16 ? hw0 : 16)) | 0);
     if (vh > h) h = vh;
   }
-  const mr = t > 200 ? 12 - ((t - 200) >> 3) : 12;
+  const mr = t > 200 ? 18 - ((t - 200) >> 2) : 18;
   if (av < mr) h = 255;
   return h;
 }
@@ -299,8 +299,8 @@ function maple(O, o, dx, dy) {
     let g = 156;
     if (hw - av < 15) g = 204;
     const w = u - ((av * O[o + 8]) >> 8);
-    if (av > 10 && (w + ph + per * 64) % per < 13) g = 222;
-    if (av < 11 - (t >> 5)) g = 250;
+    if (av > 14 && (w + ph + per * 64) % per < 24) g = 222;
+    if (av < 17 - (t >> 5)) g = 250;
     if (g > h) h = g;
   }
   if (h === 0) {
@@ -327,7 +327,7 @@ function ginkgo(O, o, u, v) {
   re -= (Rr * ((a - 470) > 0 ? (a - 470) : 0)) >> 9; // the corners round off
   if (r >= re) return 0;
   if (re - r < 15) return 194;
-  const per = r > 180 ? 90 : r > 90 ? 180 : 360;
+  const per = r > 200 ? 180 : r > 100 ? 360 : 720;
   if ((a + (O[o + 9] & 63)) % per < ((per * 86) >> 8)) return 214;
   return 156;
 }
@@ -342,11 +342,11 @@ function doily(O, o, dx, dy) {
   const sc = SIN[(a * 16) & 4095];
   const re = 230 + (((sc < 0 ? -sc : sc) * 26) >> 14);
   if (rn > re) return 0;
-  if (((re * Rr) >> 8) - r < 15) return 232;
+  if (((re * Rr) >> 8) - r < 20) return 232;
   const r1 = (Rr * 70) >> 8;
   const r2 = (Rr * 162) >> 8;
-  if ((r - r1 < 0 ? r1 - r : r - r1) < 9) return 240;
-  if ((r - r2 < 0 ? r2 - r : r - r2) < 9) return 240;
+  if ((r - r1 < 0 ? r1 - r : r - r1) < 14) return 240;
+  if ((r - r2 < 0 ? r2 - r : r - r2) < 14) return 240;
   if (rn < 70) {
     if (rn < 20) return 246;
     const pe = SIN[(a * 3) & 4095];
@@ -354,16 +354,16 @@ function doily(O, o, dx, dy) {
     return rn < pr ? 214 : 0;
   }
   if (rn < 162) {
-    const sw = (10432 / (r > 16 ? r : 16)) | 0;
+    const sw = (20864 / (r > 16 ? r : 16)) | 0;
     if (a % 341 < sw) return 206;
     const q = (a * Rr) >> 9;
-    if ((r + q) % 46 < 11 || (r - q + 46 * 64) % 46 < 11) return 188;
+    if ((r + q) % 88 < 22 || (r - q + 88 * 64) % 88 < 22) return 188;
     return 0;
   }
   const ar = SIN[(a * 8) & 4095];
   const ra = 168 + (((ar < 0 ? -ar : ar) * 58) >> 14);
   const d = ((rn - ra) * Rr) >> 8;
-  return d < 8 && d > -8 ? 224 : 0;
+  return d < 12 && d > -12 ? 224 : 0;
 }
 
 // a scrap of woven cloth: threads either way going over and under, frayed at the cut ends
@@ -374,17 +374,17 @@ function cloth(O, o, u, v) {
   const av = v < 0 ? -v : v;
   if (av >= b) return 0;
   const vv = v + 4096;
-  const iu = (vv / 48) | 0;
-  const inU = vv % 48 < 30;
+  const iu = (vv / 80) | 0;
+  const inU = vv % 80 < 48;
   if (au >= a) {
     // the weft runs out past the cut as a fringe of its own length
     const fr = ((iu * 2654435761 + O[o + 9]) >>> 0) % 6;
     return inU && au < a + fr * 16 + 8 ? 182 : 0;
   }
   const uu = u + 4096;
-  const iv = (uu / 48) | 0;
-  const inV = uu % 48 < 30;
-  if (inU && inV) return ((iu + iv) & 1) === 0 ? 226 + (((uu + vv) & 15) < 5 ? 14 : 0) : 210;
+  const iv = (uu / 80) | 0;
+  const inV = uu % 80 < 48;
+  if (inU && inV) return ((iu + iv) & 1) === 0 ? 232 : 210;
   if (inU || inV) return 192;
   return 0;
 }

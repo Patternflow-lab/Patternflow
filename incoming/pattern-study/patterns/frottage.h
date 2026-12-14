@@ -157,13 +157,13 @@ static void place(int li, int32_t kind, int32_t y) {
   if (kind == 0) {
     O[o + 5] = (36 + rb(20)) * 16;
     O[o + 6] = ((O[o + 5] * (44 + rb(30))) >> 8) >> 1;
-    O[o + 7] = 58 + rb(22);
+    O[o + 7] = 96 + rb(32);
     O[o + 8] = 220 + rb(160);
     O[o + 10] = 6 + rb(14);
     ext = (((O[o + 5] >> 4) * 159) >> 8) + 4;
   } else if (kind == 1) {
     O[o + 5] = (19 + rb(8)) * 16;
-    O[o + 7] = 54 + rb(16);
+    O[o + 7] = 96 + rb(28);
     O[o + 8] = 260 + rb(100);
     O[o + 10] = 10 + rb(10);
     const int32_t sp = 620 + rb(120);
@@ -206,11 +206,11 @@ static int32_t willow(const int32_t* O, int o, int32_t u, int32_t v) {
   int32_t h = 156;
   if (hw - av < 15) h = 204;
   const int32_t w = u - ((av * O[o + 8]) >> 8);
-  if (av > 10 && (w + ph9 + per * 64) % per < 13) {
+  if (av > 14 && (w + ph9 + per * 64) % per < 26) {
     const int32_t vh = 230 - (av * 40) / (hw0 > 16 ? hw0 : 16);
     if (vh > h) h = vh;
   }
-  const int32_t mr = t > 200 ? 12 - ((t - 200) >> 3) : 12;
+  const int32_t mr = t > 200 ? 18 - ((t - 200) >> 2) : 18;
   if (av < mr) h = 255;
   return h;
 }
@@ -236,8 +236,8 @@ static int32_t maple(const int32_t* O, int o, int32_t dx, int32_t dy) {
     int32_t g = 156;
     if (hw - av < 15) g = 204;
     const int32_t w = u - ((av * O[o + 8]) >> 8);
-    if (av > 10 && (w + ph9 + per * 64) % per < 13) g = 222;
-    if (av < 11 - (t >> 5)) g = 250;
+    if (av > 14 && (w + ph9 + per * 64) % per < 24) g = 222;
+    if (av < 17 - (t >> 5)) g = 250;
     if (g > h) h = g;
   }
   if (h == 0) {
@@ -262,7 +262,7 @@ static int32_t ginkgo(const int32_t* O, int o, int32_t u, int32_t v) {
   re -= (Rr * ((a - 470) > 0 ? (a - 470) : 0)) >> 9;
   if (r >= re) return 0;
   if (re - r < 15) return 194;
-  const int32_t per = r > 180 ? 90 : r > 90 ? 180 : 360;
+  const int32_t per = r > 200 ? 180 : r > 100 ? 360 : 720;
   if ((a + (O[o + 9] & 63)) % per < ((per * 86) >> 8)) return 214;
   return 156;
 }
@@ -276,11 +276,11 @@ static int32_t doily(const int32_t* O, int o, int32_t dx, int32_t dy) {
   const int32_t sc = SIN[(a * 16) & 4095];
   const int32_t re = 230 + ((iabs(sc) * 26) >> 14);
   if (rn > re) return 0;
-  if (((re * Rr) >> 8) - r < 15) return 232;
+  if (((re * Rr) >> 8) - r < 20) return 232;
   const int32_t r1 = (Rr * 70) >> 8;
   const int32_t r2 = (Rr * 162) >> 8;
-  if (iabs(r - r1) < 9) return 240;
-  if (iabs(r - r2) < 9) return 240;
+  if (iabs(r - r1) < 14) return 240;
+  if (iabs(r - r2) < 14) return 240;
   if (rn < 70) {
     if (rn < 20) return 246;
     const int32_t pe = SIN[(a * 3) & 4095];
@@ -288,16 +288,16 @@ static int32_t doily(const int32_t* O, int o, int32_t dx, int32_t dy) {
     return rn < pr ? 214 : 0;
   }
   if (rn < 162) {
-    const int32_t sw = 10432 / (r > 16 ? r : 16);
+    const int32_t sw = 20864 / (r > 16 ? r : 16);
     if (a % 341 < sw) return 206;
     const int32_t q = (a * Rr) >> 9;
-    if ((r + q) % 46 < 11 || (r - q + 46 * 64) % 46 < 11) return 188;
+    if ((r + q) % 88 < 22 || (r - q + 88 * 64) % 88 < 22) return 188;
     return 0;
   }
   const int32_t ar = SIN[(a * 8) & 4095];
   const int32_t ra = 168 + ((iabs(ar) * 58) >> 14);
   const int32_t d = ((rn - ra) * Rr) >> 8;
-  return d < 8 && d > -8 ? 224 : 0;
+  return d < 12 && d > -12 ? 224 : 0;
 }
 
 static int32_t cloth(const int32_t* O, int o, int32_t u, int32_t v) {
@@ -307,16 +307,16 @@ static int32_t cloth(const int32_t* O, int o, int32_t u, int32_t v) {
   const int32_t av = iabs(v);
   if (av >= b) return 0;
   const int32_t vv = v + 4096;
-  const int32_t iu = vv / 48;
-  const bool inU = vv % 48 < 30;
+  const int32_t iu = vv / 80;
+  const bool inU = vv % 80 < 48;
   if (au >= a) {
     const uint32_t fr = ((uint32_t)iu * 2654435761u + (uint32_t)O[o + 9]) % 6u;
     return inU && au < a + (int32_t)fr * 16 + 8 ? 182 : 0;
   }
   const int32_t uu = u + 4096;
-  const int32_t iv = uu / 48;
-  const bool inV = uu % 48 < 30;
-  if (inU && inV) return ((iu + iv) & 1) == 0 ? 226 + (((uu + vv) & 15) < 5 ? 14 : 0) : 210;
+  const int32_t iv = uu / 80;
+  const bool inV = uu % 80 < 48;
+  if (inU && inV) return ((iu + iv) & 1) == 0 ? 232 : 210;
   if (inU || inV) return 192;
   return 0;
 }
