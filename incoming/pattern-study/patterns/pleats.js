@@ -87,6 +87,7 @@ function newState() {
     tacc: 0,
     init: false,
     rot: 0, // the print's slow turn, 256ths of a 4096th of a turn
+    feed: 0, // how far the sheet has slid along its stripes, Q22 LEDs, one ramp round 2^29
     ang: new Int32Array(NPL), // the pleat's normal, 65536ths of a turn
     dang: new Int32Array(NPL),
     off: new Int32Array(NPL), // the crease's distance from the middle along the normal, Q8 LEDs
@@ -116,6 +117,7 @@ function relocate(st, i) {
 
 function step(st) {
   st.rot = (st.rot + 41) & 1048575; // a turn in 25575 steps, 426 s
+  st.feed = ((st.feed + 40960 + 268435456) & 536870911) - 268435456; // 0.59 LED a second, the ramp round in 218 s
   for (let i = 0; i < NPL; i++) {
     st.ang[i] = (st.ang[i] + st.dang[i]) & 65535;
     st.off[i] += st.doff[i];
@@ -314,6 +316,7 @@ export function draw(display, params) {
   PS = SIN[pa];
   if (st.k4 !== LK4) buildPrint(st.k4);
   if (st.k3 !== LK3 || LKP !== LK4) buildLight(st.k3);
+  const feed = st.feed;
   for (let i = 0; i < np; i++) {
     const p = st.ph[i];
     const e = (((p * p) >> 12) * (12288 - 2 * p)) >> 12;
@@ -503,7 +506,7 @@ export function draw(display, params) {
       const dy = cur[o + 10];
       // the print's two places, Q22
       let A = fdiv(X * PC + Yp * PS, 256);
-      let B = fdiv(Yp * PC - X * PS, 256);
+      let B = fdiv(Yp * PC - X * PS, 256) + feed;
       const dA = fdiv(dx * PC + dy * PS, 256);
       const dB = fdiv(dy * PC - dx * PS, 256);
       if (sh === 4096) {
@@ -544,7 +547,7 @@ export function draw(display, params) {
           const X = cur[o + 7];
           const Yp = cur[o + 8];
           GA[j] = fdiv(X * PC + Yp * PS, 256);
-          GB[j] = fdiv(Yp * PC - X * PS, 256);
+          GB[j] = fdiv(Yp * PC - X * PS, 256) + feed;
           GDA[j] = fdiv(cur[o + 9] * PC + cur[o + 10] * PS, 256);
           GDB[j] = fdiv(cur[o + 10] * PC - cur[o + 9] * PS, 256);
           if (cur[o + 4] > kt) {
@@ -594,7 +597,7 @@ export function draw(display, params) {
         const X = cur[o + 7];
         const Yp = cur[o + 8];
         let A = fdiv(X * PC + Yp * PS, 256);
-        let B = fdiv(Yp * PC - X * PS, 256);
+        let B = fdiv(Yp * PC - X * PS, 256) + feed;
         const dA = fdiv(cur[o + 9] * PC + cur[o + 10] * PS, 256);
         const dB = fdiv(cur[o + 10] * PC - cur[o + 9] * PS, 256);
         for (let px = cur[o]; px < cur[o + 1]; px++) {

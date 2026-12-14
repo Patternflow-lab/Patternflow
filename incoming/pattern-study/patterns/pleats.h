@@ -67,6 +67,7 @@ static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t tacc = 0;
 static bool inited = false;
 static int32_t rotV = 0;
+static int32_t feedV = 0;
 static int32_t angP[NPL], dangP[NPL], offP[NPL], doffP[NPL], wP[NPL], phP[NPL], modeP[NPL], cntP[NPL];
 
 static int32_t NX[NPL], NY[NPL], OFF[NPL], CN[NPL], RC[NPL], LM[NPL], TX[NPL], TY[NPL], TH[NPL * 4], SF[NPL];
@@ -136,6 +137,7 @@ void setup() {
   tacc = 0;
   inited = false;
   rotV = 0;
+  feedV = 0;
   for (int i = 0; i < NPL; i++) {
     angP[i] = dangP[i] = offP[i] = doffP[i] = wP[i] = phP[i] = modeP[i] = cntP[i] = 0;
   }
@@ -158,6 +160,7 @@ static void relocate(int i) {
 
 static void step() {
   rotV = (rotV + 41) & 1048575;
+  feedV = ((feedV + 40960 + 268435456) & 536870911) - 268435456;
   for (int i = 0; i < NPL; i++) {
     angP[i] = (angP[i] + dangP[i]) & 65535;
     offP[i] += doffP[i];
@@ -472,7 +475,7 @@ void draw() {
       const int64_t dx = o[9];
       const int64_t dy = o[10];
       int32_t A = (int32_t)((X * PC + Yp * PS) >> 8);
-      int32_t B = (int32_t)((Yp * PC - X * PS) >> 8);
+      int32_t B = (int32_t)((Yp * PC - X * PS) >> 8) + feedV;
       const int32_t dA = (int32_t)((dx * PC + dy * PS) >> 8);
       const int32_t dB = (int32_t)((dy * PC - dx * PS) >> 8);
       if (sh == 4096) {
@@ -516,7 +519,7 @@ void draw() {
           const int64_t dx = o[9];
           const int64_t dy = o[10];
           GA[j] = (int32_t)((X * PC + Yp * PS) >> 8);
-          GB[j] = (int32_t)((Yp * PC - X * PS) >> 8);
+          GB[j] = (int32_t)((Yp * PC - X * PS) >> 8) + feedV;
           GDA[j] = (int32_t)((dx * PC + dy * PS) >> 8);
           GDB[j] = (int32_t)((dy * PC - dx * PS) >> 8);
           if (o[4] > kt) {
@@ -561,7 +564,7 @@ void draw() {
         const int64_t dx = o[9];
         const int64_t dy = o[10];
         int32_t A = (int32_t)((X * PC + Yp * PS) >> 8);
-        int32_t B = (int32_t)((Yp * PC - X * PS) >> 8);
+        int32_t B = (int32_t)((Yp * PC - X * PS) >> 8) + feedV;
         const int32_t dA = (int32_t)((dx * PC + dy * PS) >> 8);
         const int32_t dB = (int32_t)((dy * PC - dx * PS) >> 8);
         for (int32_t px = o[0]; px < o[1]; px++) {
