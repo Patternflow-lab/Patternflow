@@ -23,7 +23,7 @@ const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
 const NMAX = 240; // players at most
-const PRE = 150; // steps before the first frame
+const PRE = 480; // steps before the first frame, and both swings at their top there
 const HL = 8; // tail points a player keeps, one every second step
 const VMAX = 80; // 256ths of an LED a step, about 19 LEDs a second
 const NEAR = 13; // speed toward the target, 256ths of the distance a step
@@ -206,8 +206,8 @@ function pickFor(st, i, n) {
 
 function begin(st) {
   st.seed = rnd32() | 1;
-  st.ph1 = (next(st) >>> 10) & 4194303;
-  st.ph2 = (next(st) >>> 10) & 4194303;
+  st.ph1 = ((1024 << 10) - PRE * SWING1) & 4194303;
+  st.ph2 = ((1024 << 10) - PRE * SWING2) & 4194303;
   for (let i = 0; i < NMAX; i++) {
     st.x[i] = rndInt(st, W << 8);
     st.y[i] = rndInt(st, H << 8);

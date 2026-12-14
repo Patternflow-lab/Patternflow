@@ -37,7 +37,7 @@ constexpr int32_t W = FRAME_W;
 constexpr int32_t H = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 a second
 constexpr int32_t NMAX = 240;    // players at most
-constexpr int32_t PRE = 150;     // steps before the first frame
+constexpr int32_t PRE = 480;     // steps before the first frame, and both swings at their top there
 constexpr int32_t HL = 8;        // tail points a player keeps, one every second step
 constexpr int32_t VMAX = 80;     // 256ths of an LED a step
 constexpr int32_t NEAR = 13;     // speed toward the target, 256ths of the distance a step
@@ -287,8 +287,8 @@ static void step() {
 
 static void begin() {
   seed = rnd32() | 1u;
-  ph1 = (int32_t)((nextR() >> 10) & 4194303u);
-  ph2 = (int32_t)((nextR() >> 10) & 4194303u);
+  ph1 = ((1024 << 10) - PRE * SWING1) & 4194303;
+  ph2 = ((1024 << 10) - PRE * SWING2) & 4194303;
   for (int32_t i = 0; i < NMAX; i++) {
     px_[i] = rndInt(W << 8);
     py_[i] = rndInt(H << 8);
