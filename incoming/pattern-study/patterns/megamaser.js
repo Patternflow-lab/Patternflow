@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Megamaser
 // Family:  maserdisk
-// Idea:    A thin, warped disk of gas clouds circles a black hole edge-on to us and stays almost dark, each cloud a dim ember coloured by how fast it comes toward us or runs away, except where a cloud sits on a line of sight that runs a long way through gas moving at its own speed: there its water amplifies the light by thousands, so a string of blue-white beads flares and dies along the midline where the near half of the disk turns toward us, a string of red beads on the half that turns away, and a small knot of pale beads drifts down across the middle in front of the black hole, where the clouds also amplify the faint radio light behind them.
+// Idea:    A thin, warped disk of gas clouds circles a black hole edge-on to us and stays almost dark, each cloud a dim ember coloured by how fast it comes toward us or runs away, except where a cloud sits on a line of sight that runs a long way through gas moving at its own speed: there its water amplifies the light by thousands, so a string of blue-white beads flares and dies along the midline where the near half of the disk turns toward us, a string of red beads on the half that turns away, and a small knot of pale beads drifts down across the middle in front of the black hole, where the clouds also amplify the faint radio light behind them, and once in a minute or so that light flares and the knot flares with it.
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -77,11 +77,11 @@ const EXQ = new Int32Array(1024);
 }
 // how long a line of sight stays at one speed through a cloud on the midline, by |sin| of its azimuth in 1024ths
 const COH = new Int32Array(1025);
-// and through a cloud in front of the black hole, by |cos|, a little wider
+// and through a cloud in front of the black hole, by |cos|, a little narrower, so the knot there breaks into beads
 const COHS = new Int32Array(1025);
 for (let q = 0; q <= 1024; q++) {
   COH[q] = Math.floor((4096 * 10816) / (10816 + q * q));
-  COHS[q] = Math.floor((4096 * 8100) / (8100 + q * q));
+  COHS[q] = Math.floor((4096 * 4900) / (4900 + q * q));
 }
 // how far a line of sight runs inside the disk, by how far the ring there is from edge-on over the disk's thickness:
 // 4096ths of a turn for the thickness the Lab opens at
@@ -173,6 +173,11 @@ function newState() {
     cz: new Int32Array(NC), // in the disk's thickness, -4096 to 4096
     cl: new Int32Array(NC),
     ct: new Int32Array(NC), // the luck it is heading for, which a flare kicks up and which sinks back
+    // the radio core behind the black hole: how much it has flared, Q12 over its quiet light, the flare it is heading
+    // for, and the steps until the next
+    cf: 0,
+    cft: 0,
+    cfw: 0,
     // the masing zone, by r in sixteenths of the Q12 radius, Q12, and the middle it was made for
     zone: new Int32Array(257),
     zr: -1,
@@ -194,6 +199,15 @@ function readKnobs(st, kv) {
 }
 
 function step(st) {
+  // once in 40 to 100 s the core flares: it rises in half a second and fades over four, and the beads in front of
+  // it amplify the extra light with it
+  st.cfw--;
+  if (st.cfw <= 0) {
+    st.cft = 16384 + rndInt(st, 16384);
+    st.cfw = 2400 + rndInt(st, 3600);
+  }
+  st.cf += (st.cft - st.cf) >> 5;
+  st.cft -= st.cft >> 8;
   for (let i = 0; i < NC; i++) st.cp[i] = (st.cp[i] + st.cw[i]) & 16777215;
   // each cloud's luck follows its target in half a second; the target sinks back to the quiet level, 0.35, over
   // four seconds, and about once in thirteen seconds a flare kicks it up by 1.5. A quarter of the clouds a step
@@ -226,6 +240,7 @@ export function update(dt, input, params) {
       st.cl[i] = 1434;
       st.ct[i] = 1434;
     }
+    st.cfw = 900 + rndInt(st, 1800); // the first flare comes 5 to 35 s after the opening
     for (let k = 0; k < PRE; k++) {
       step(st);
       st.n = (st.n + 1) % 262144;
@@ -361,7 +376,7 @@ export function draw(display, params) {
     let tq = (len * st.cl[i]) >> 13; // optical depth, Q8, 8 at the most on a path of one
     tq >>= 1;
     if (tq > 1023) tq = 1023;
-    const amp = Math.floor(((EXQ[tq] - 65536) * (4096 + 5 * seed)) / 4096);
+    const amp = Math.floor(((EXQ[tq] - 65536) * (4096 + (((20480 + st.cf) * seed) >> 12))) / 4096);
     const lm = Math.floor((32000 * amp) / (amp + 10485760));
     const px = CX8 + Xs;
     const py = CY8 - Ys;
@@ -369,8 +384,8 @@ export function draw(display, params) {
     // a bright maser blooms over the LEDs round it
     if (lm > 1500) bloom(px, py, lm, c);
   }
-  // the radio core, faint
-  splat(CX8, CY8, 160, 128);
+  // the radio core, faint until it flares
+  splat(CX8, CY8, 160 + (st.cf >> 6), 128);
   for (let p = 0; p < NPIX; p++) {
     const v = LL[p];
     if (v <= 0) continue;

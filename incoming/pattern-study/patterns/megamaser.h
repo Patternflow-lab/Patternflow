@@ -78,6 +78,8 @@ static int16_t RSI[257], RCI[257], RCP[257], RSP[257], RVS[257], REZ[257];
 static int32_t zrV = -1;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t nV = 0;
+// the radio core behind the black hole: how much it has flared, the flare it is heading for, the steps until the next
+static int32_t cfV = 0, cftV = 0, cfwV = 0;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -144,7 +146,7 @@ void setup() {
   }
   for (int q = 0; q <= 1024; q++) {
     COH[q] = (int16_t)(((int64_t)4096 * 10816) / (10816 + q * q));
-    COHS[q] = (int16_t)(((int64_t)4096 * 8100) / (8100 + q * q));
+    COHS[q] = (int16_t)(((int64_t)4096 * 4900) / (4900 + q * q));
   }
   for (int d = 0; d < 512; d++) {
     const int32_t t = (int32_t)(((int64_t)4096 * 4900) / (4900 + d * d));
@@ -222,6 +224,9 @@ void setup() {
   k3V = 0;
   k4V = 245;
   nV = 0;
+  cfV = 0;
+  cftV = 0;
+  cfwV = 0;
   seed = 1;
   tacc = 0;
   inited = false;
@@ -235,6 +240,14 @@ static void readKnobs() {
 }
 
 static void step() {
+  // once in 40 to 100 s the core flares: it rises in half a second and fades over four
+  cfwV--;
+  if (cfwV <= 0) {
+    cftV = 16384 + rndInt(16384);
+    cfwV = 2400 + rndInt(3600);
+  }
+  cfV += (cftV - cfV) >> 5;
+  cftV -= cftV >> 8;
   for (int i = 0; i < NC; i++) CP[i] = (CP[i] + CW[i]) & 16777215;
   // each cloud's luck follows its target in half a second; the target sinks back to the quiet level over four
   // seconds, and now and then a flare kicks it up. A quarter of the clouds a step
@@ -270,6 +283,7 @@ void update(float dt, const InputFrame& input) {
       CLK[i] = 1434;
       CTG[i] = 1434;
     }
+    cfwV = 900 + rndInt(1800);
     for (int32_t k = 0; k < PRE; k++) {
       step();
       nV = (nV + 1) % 262144;
@@ -415,7 +429,7 @@ void draw() {
     int32_t tq = (len * CLK[i]) >> 13;  // optical depth, Q8, 8 at the most on a path of one
     tq >>= 1;
     if (tq > 1023) tq = 1023;
-    const int64_t amp = ((int64_t)(EXQ[tq] - 65536) * (4096 + 5 * sd)) / 4096;
+    const int64_t amp = ((int64_t)(EXQ[tq] - 65536) * (4096 + (((20480 + cfV) * sd) >> 12))) / 4096;
     const int32_t lm = (int32_t)((32000 * amp) / (amp + 10485760));
     const int32_t px = CX8 + Xs;
     const int32_t py = CY8 - Ys;
@@ -424,7 +438,7 @@ void draw() {
     if (lm > 1500) bloom(px, py, lm, c);
   }
   // the radio core, faint
-  splat(CX8, CY8, 160, 128);
+  splat(CX8, CY8, 160 + (cfV >> 6), 128);
   // only the LEDs each row's light reached, cleared behind for the next frame
   for (int y = 0; y < H; y++) {
     const int32_t x1 = XHI[y];
