@@ -229,6 +229,7 @@ static int32_t crowd(int32_t skip, int32_t qc, int32_t qr) {
       const int32_t m = dc > dr ? dc : dr;
       if (m <= 2) s += 3 - m;
     }
+    if (inside(b, qc, qr)) s += 4;
   }
   return s;
 }
@@ -689,7 +690,18 @@ static void act() {
           start = i;
         }
       }
-    } else if (a * 100 > want * 145) {
+    } else if (a * 100 <= want * 145) {
+      int32_t fc = -1;
+      const int32_t s0 = start;
+      for (int32_t q = 0; q < n; q++) {
+        const int32_t i = (s0 + q) % n;
+        const int32_t c = crowd(pick, b.vc[i], b.vr[i]);
+        if (c > fc) {
+          fc = c;
+          start = i;
+        }
+      }
+    } else {
       int32_t cx = 0, cy = 0;
       for (int32_t i = 0; i < n; i++) {
         cx += b.vc[i];

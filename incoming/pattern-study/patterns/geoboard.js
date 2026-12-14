@@ -274,7 +274,7 @@ function inside(b, qc, qr) {
   return (k & 1) === 1;
 }
 
-// how crowded a peg is by the corners of the other bands
+// how crowded a peg is by the other bands: their corners near it, and each band it lies inside
 function crowd(st, skip, qc, qr) {
   let s = 0;
   for (let k = 0; k < MAXB; k++) {
@@ -288,6 +288,7 @@ function crowd(st, skip, qc, qr) {
       const m = dc > dr ? dc : dr;
       if (m <= 2) s += 3 - m;
     }
+    if (inside(b, qc, qr)) s += 4;
   }
   return s;
 }
@@ -787,7 +788,19 @@ function act(st) {
           start = i;
         }
       }
-    } else if (a * 100 > want * 145) {
+    } else if (a * 100 <= want * 145) {
+      // otherwise the corner deepest among the other bands, so bands spread over the board
+      let fc = -1;
+      const s0 = start;
+      for (let q = 0; q < n; q++) {
+        const i = (s0 + q) % n;
+        const c = crowd(st, pick, b.vc[i], b.vr[i]);
+        if (c > fc) {
+          fc = c;
+          start = i;
+        }
+      }
+    } else {
       let cx = 0;
       let cy = 0;
       for (let i = 0; i < n; i++) {
