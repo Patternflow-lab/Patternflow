@@ -23,9 +23,8 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
-const MAXS = 140; // sheep at most
+const MAXS = 112; // sheep at most
 const PRE = 240; // steps run before the first frame
-const RC2 = 128 * 128; // the neighbourhood, 8 LEDs, in 16ths of an LED squared
 const WORK = 0;
 const REST = 1;
 // the body of a sheep and of the dog: half length and half width, 16ths of an LED, and their reciprocals
@@ -252,7 +251,8 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-const countOf = (st) => 16 + (((st.k1 + 4096) * 124) >> 13);
+// sixteen to seventy-eight below the middle, then up to a hundred and twelve
+const countOf = (st) => (st.k1 <= 0 ? 16 + (((st.k1 + 4096) * 62) >> 12) : 78 + ((st.k1 * 34) >> 12));
 const gapOf = (st) => 4 + (((st.k4 + 4096) * 18 + 4096) >> 13);
 const flightOf = (st) => 128 + ((st.k2 * 272) >> 13); // 16ths of an LED
 const spaceOf = (st) => 56 - ((st.k3 * 20) >> 12);
@@ -818,6 +818,9 @@ function step(st) {
   const vmax = 28 + ((st.k2 * 44) >> 13);
   const ra = spaceOf(st);
   const ra2 = ra * ra;
+  // they heed the others within eight LEDs, or nearer when they stand closer
+  const rc = Math.min(128, (ra * 37) >> 4);
+  const rc2 = rc * rc;
   const cl = 2048 + ((st.k3 * 1024) >> 12);
   const calm = ra * 4;
   const dgx = st.dx >> 4;
@@ -851,7 +854,7 @@ function step(st) {
           const qx = x4 - (st.sx[j] >> 4);
           const qy = y4 - (st.sy[j] >> 4);
           const d2 = qx * qx + qy * qy;
-          if (d2 >= RC2) continue;
+          if (d2 >= rc2) continue;
           // a wall between them: they only keep out of each other's way
           if (st.pk[j] === pi) {
             nc++;
@@ -1075,10 +1078,13 @@ function step(st) {
       if (((t + i) & 7) === 0 && st.g[c] >= 4) st.g[c] -= 4;
     } else if (av > 24 && ((t + i) & 3) === 0 && st.g[c] > 0) st.g[c]--;
   }
-  // the grass grows back, a 64th of the field each step
-  for (let j = 0; j < 32; j++) {
-    const c = ((t & 63) << 5) + j;
-    if (st.g[c] < 255) st.g[c]++;
+  // the grass grows back, a row of cells every fourth step by four
+  if ((t & 3) === 0) {
+    const c0 = ((t >> 2) & 63) << 5;
+    for (let j = 0; j < 32; j++) {
+      const c = c0 + j;
+      if (st.g[c] < 255) st.g[c] = Math.min(255, st.g[c] + 4);
+    }
   }
   dogMove(st, arc);
 }
