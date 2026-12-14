@@ -40,6 +40,10 @@ const HOP = 512; // a trap that snaps hops up to 2 LEDs aside
 const MIND = 2048; // and never lands nearer than 8 LEDs to another
 const EDGE = 1152; // nor nearer than 4.5 LEDs to the panel's edge
 const RATES = [104, 76, 54, 38, 27, 19, 13, 9, 7]; // steps a trap for the hand, by Rearm
+// by Bounces: how many, and the upward and the onward speed a bounce keeps, 256ths
+const BOUNCES = [0, 1, 2, 4, 7];
+const KEEPV = [192, 192, 192, 212, 228];
+const KEEPH = [224, 224, 224, 232, 240];
 // ball colours when lit
 const PAL = [
   [255, 226, 176],
@@ -147,7 +151,7 @@ function readKnobs(st, kv) {
 }
 
 const loadOf = (st) => Math.min(3, 1 + (((st.k1 + 4096) * 3) >> 13));
-const bouncesOf = (st) => (st.k2 + 1024) >> 11;
+const bouncesOf = (st) => BOUNCES[(st.k2 + 1024) >> 11];
 // the longest throw, 256ths of an LED, and the first hop's time, steps
 const reachOf = (st) => (st.k3 < 0 ? 5120 - ((-st.k3 * 2816) >> 12) : 5120 + ((st.k3 * 6144) >> 12));
 const flightOf = (st) => (st.k3 < 0 ? 28 - ((-st.k3 * 8) >> 12) : 28 + ((st.k3 * 14) >> 12));
@@ -252,6 +256,8 @@ function arrive(st, i) {
 }
 
 function stepBalls(st) {
+  const kv = KEEPV[(st.k2 + 1024) >> 11];
+  const kh = KEEPH[(st.k2 + 1024) >> 11];
   let flying = 0;
   for (let i = 0; i < NB; i++) {
     const s = st.bs[i];
@@ -274,9 +280,9 @@ function stepBalls(st) {
           st.vz[i] = 0;
         } else if (st.left[i] > 0) {
           st.left[i]--;
-          st.vz[i] = (-st.vz[i] * 3) >> 2;
-          st.vx[i] = (st.vx[i] * 7) >> 3;
-          st.vy[i] = (st.vy[i] * 7) >> 3;
+          st.vz[i] = (-st.vz[i] * kv) >> 8;
+          st.vx[i] = (st.vx[i] * kh) >> 8;
+          st.vy[i] = (st.vy[i] * kh) >> 8;
         } else {
           st.bs[i] = 1;
           st.vz[i] = 0;

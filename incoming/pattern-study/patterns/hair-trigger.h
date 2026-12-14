@@ -58,6 +58,9 @@ constexpr int32_t NPAL = 6;
 float loadK = 0.0f, bouncesK = 2.0f, throwK = 0.0f, rearmK = 0.06f;  // where the Lab opens them
 
 static const int32_t RATES[9] = {104, 76, 54, 38, 27, 19, 13, 9, 7};
+static const int32_t BOUNCES[5] = {0, 1, 2, 4, 7};
+static const int32_t KEEPV[5] = {192, 192, 192, 212, 228};
+static const int32_t KEEPH[5] = {224, 224, 224, 232, 240};
 static const int32_t PAL[NPAL][3] = {
     {255, 226, 176}, {255, 70, 120}, {50, 210, 255}, {255, 150, 24}, {130, 255, 70}, {170, 96, 255},
 };
@@ -122,7 +125,7 @@ static void readKnobs() {
 }
 
 static inline int32_t loadOf() { return imin(3, 1 + (((k1V + 4096) * 3) >> 13)); }
-static inline int32_t bouncesOf() { return (k2V + 1024) >> 11; }
+static inline int32_t bouncesOf() { return BOUNCES[(k2V + 1024) >> 11]; }
 static inline int32_t reachOf() { return k3V < 0 ? 5120 - ((-k3V * 2816) >> 12) : 5120 + ((k3V * 6144) >> 12); }
 static inline int32_t flightOf() { return k3V < 0 ? 28 - ((-k3V * 8) >> 12) : 28 + ((k3V * 14) >> 12); }
 static int32_t rearmOf() {
@@ -224,6 +227,8 @@ static void arrive(int32_t i) {
 }
 
 static int32_t stepBalls() {
+  const int32_t kv = KEEPV[(k2V + 1024) >> 11];
+  const int32_t kh = KEEPH[(k2V + 1024) >> 11];
   int32_t flying = 0;
   for (int32_t i = 0; i < NB; i++) {
     const int32_t s = bs[i];
@@ -246,9 +251,9 @@ static int32_t stepBalls() {
           vz[i] = 0;
         } else if (left_[i] > 0) {
           left_[i]--;
-          vz[i] = (-vz[i] * 3) >> 2;
-          vx[i] = (vx[i] * 7) >> 3;
-          vy[i] = (vy[i] * 7) >> 3;
+          vz[i] = (-vz[i] * kv) >> 8;
+          vx[i] = (vx[i] * kh) >> 8;
+          vy[i] = (vy[i] * kh) >> 8;
         } else {
           bs[i] = 1;
           vz[i] = 0;
