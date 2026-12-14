@@ -54,7 +54,7 @@ const PAL = [
   [170, 96, 255],
 ];
 const NPAL = PAL.length;
-const PLASTIC = [118, 116, 110]; // an unlit ball under the lamp
+const PLASTIC = [84, 82, 78]; // an unlit ball under the lamp
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
 const SIN = new Int32Array(4096);
