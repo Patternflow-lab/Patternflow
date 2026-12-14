@@ -9,12 +9,14 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Two steps a frame at 30 frames a second. A step moves up to 924
-// beads, then four times over pulls each thread link to three LEDs with one
-// square root, pushes beads out of up to four outlines (most are passed over
-// on one subtraction) and keeps beads on neighbouring strands apart, three
-// pairs a bead. Drawing lays each bead on the 4 by 4 LEDs round it from three
-// tables and works out the cloud shadow once a bead.
+// Cost. Two steps a frame at 30 frames a second. A step moves up to 860
+// beads, then twice over pulls each thread link to three LEDs from the
+// squares of its length alone, two strands at a time so their beads stay in
+// registers, pushes beads out of up to four outlines (a strand out of reach
+// is passed over on two comparisons) and keeps beads on neighbouring strands
+// apart, three pairs a bead. Drawing works out the cloud shadow on a grid
+// every 8 LEDs, lays each bead on the 3 by 3 LEDs round it from three tables
+// and fills the room behind in 2 by 2 blocks.
 // Everything is integers, so this copy and the JavaScript draw the same LEDs.
 // No libm call runs, and nothing is allocated after setup().
 
