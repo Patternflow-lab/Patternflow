@@ -33,11 +33,10 @@ const DR = 7066; // between rings, 6.9 LEDs, so the silk is 72 LEDs from neck to
 const RH = 2; // the ring where the hand holds the wand
 const FY = 121; // the floor's first row
 const YMAX = FY * ONE - 512; // lowest a knot goes
-const NECKY = 52 * ONE;
+const NECKY = 52 * ONE; // her neck, as she stands, and she rises and sinks 7 LEDs either side of it
 const ITER = 3; // passes over the links a step
 const PRE = 150; // steps before the first frame
 const AMB = 260; // light the silk scatters whatever way it faces, of 4096
-const REST = 1300; // the wands down at rest, 4096ths of a turn from straight down
 const LIM = 200 * ONE; // nothing goes further than this from the panel
 const VMAX = 32 * ONE; // nor faster than this a step
 const NT = 2048;
@@ -125,24 +124,24 @@ for (let n = 1; n <= 8; n++) for (let j = 0; j < n; j++) FR[n * 9 + j] = (((2 * 
 const GELS = [
   [
     [255, 150, 40],
-    [255, 84, 96],
-    [255, 196, 120],
-    [236, 120, 30],
+    [255, 70, 110],
+    [255, 210, 150],
+    [110, 230, 80],
   ],
   [
     [150, 56, 255],
-    [70, 96, 255],
-    [40, 170, 230],
-    [190, 70, 220],
+    [255, 40, 50],
+    [60, 110, 255],
+    [255, 180, 40],
   ],
   [
     [30, 210, 170],
-    [120, 230, 70],
-    [40, 130, 255],
-    [60, 230, 220],
+    [230, 60, 200],
+    [70, 170, 255],
+    [255, 120, 30],
   ],
 ];
-const GELSTEP = [12022, 8842, 6778]; // 2^28ths of the list a step; once round in about 3, 4 and 5 minutes
+const GELSTEP = [59257, 92246, 34022]; // 2^28ths of the list a step; once round in 151, 97 and 263 seconds, so no two come round together within four minutes
 
 const ACC = new Uint32Array(TW * TH * 3);
 const LIT = new Uint8Array(TH);
@@ -191,13 +190,26 @@ function newState() {
     ampT: 4096,
     trav: 0, // where she stands, 1024ths of an LED from the middle
     travT: 0,
+    yaw: 0, // which way she faces, 4096ths of a turn from the stalls
+    yawT: 0,
+    ny: NECKY, // her neck's height
+    nyT: NECKY,
+    skew: 0, // how far her left arm runs behind her right, 4096ths of a turn
+    skewT: 0,
     nextT: 0, // steps until she picks new aims
     e: 4096, // 0 with the wands down at rest, 4096 dancing
     eT: 4096,
     restT: 0, // steps to the next rest
     hold: 0, // steps left at rest
     vdir: 1, // which way she turns
+    rest: 1300, // where the wands rest, 4096ths of a turn from straight down
     gel: new Int32Array(3),
+    lv: new Int32Array(3), // each lamp's level, of 4096, and where it is going
+    lvT: new Int32Array(3),
+    lt: new Int32Array(3), // steps until it goes somewhere else
+    wash: 0, // how far the wash on the cloth behind her stands from the lamps, LEDs in 1024ths
+    washT: 0,
+    washt: 0,
     x: new Int32Array(N),
     y: new Int32Array(N),
     z: new Int32Array(N),
@@ -221,9 +233,12 @@ function readKnobs(st, kv) {
 // her aims: how fast, which way of the figure, how wide, where she stands
 function aim(st) {
   st.omT = 5000000 + rndInt(st, 2000000);
-  st.figT = rndInt(st, 2801) - 1400;
-  st.ampT = 3300 + rndInt(st, 1401);
-  st.travT = (rndInt(st, 13) - 6) * ONE;
+  st.figT = rndInt(st, 4801) - 2400;
+  st.ampT = 2600 + rndInt(st, 2101);
+  st.travT = (rndInt(st, 37) - 18) * ONE;
+  st.yawT = rndInt(st, 1801) - 900;
+  st.nyT = NECKY + (rndInt(st, 15) - 7) * ONE;
+  st.skewT = rndInt(st, 1025) - 512;
   st.nextT = 90 + rndInt(st, 181);
 }
 
@@ -231,10 +246,10 @@ function aim(st) {
 const DV = new Int32Array(3);
 function wandDir(st, side) {
   const f = clamp(st.k1 + st.fig, -4096, 4096);
-  const pa = st.ph >> 16;
+  const pa = (st.ph >> 16) + (side > 0 ? 0 : st.skew);
   const sp = S(pa);
   const cp = C(pa);
-  const s2 = S(st.ph >> 15);
+  const s2 = S(pa * 2);
   const amp = st.amp;
   // wings: both beat up and down
   const wa = 1200 + ((((720 * amp) >> 12) * sp) >> 14);
@@ -269,8 +284,8 @@ function wandDir(st, side) {
   }
   // at rest the wands hang down and a little out
   const e = st.e;
-  dx = (dx * e + S(REST) * (4096 - e)) >> 12;
-  dy = (dy * e - C(REST) * (4096 - e)) >> 12;
+  dx = (dx * e + S(st.rest) * (4096 - e)) >> 12;
+  dy = (dy * e - C(st.rest) * (4096 - e)) >> 12;
   dz = (dz * e) >> 12;
   const nl = isqrt(dx * dx + dy * dy + dz * dz);
   if (nl === 0) {
@@ -286,25 +301,33 @@ function wandDir(st, side) {
 
 function targets(st) {
   const nx = 32 * ONE + st.trav;
-  // the neck ring
+  const yaw = st.yaw;
+  const cy = C(yaw);
+  const sy = S(yaw);
+  // the neck ring, turned with her
   for (let a = 0; a < NA; a++) {
-    st.x[a] = nx + ((R0 * C(SPOKE[a])) >> 14);
-    st.y[a] = NECKY;
-    st.z[a] = (R0 * S(SPOKE[a])) >> 14;
+    st.x[a] = nx + ((R0 * C(SPOKE[a] + yaw)) >> 14);
+    st.y[a] = st.ny;
+    st.z[a] = (R0 * S(SPOKE[a] + yaw)) >> 14;
   }
   // the wands, from the shoulders
   const reach = DR + ((st.k2 * 9 * (DR >> 4)) >> 9); // one ring at 0, ten at 4
   for (let s = 0; s < 2; s++) {
     const side = s === 0 ? 1 : -1;
     wandDir(st, side);
-    const shx = nx + side * 5 * ONE;
-    const shy = NECKY + 2 * ONE;
+    // her shoulder and the wand, turned the way she faces
+    const shx = nx + ((side * 5 * ONE * cy) >> 14);
+    const shy = st.ny + 2 * ONE;
+    const shz = (side * 5 * ONE * sy) >> 14;
+    const wx = side * DV[0];
+    const rx = (wx * cy - DV[2] * sy) >> 14;
+    const rz = (wx * sy + DV[2] * cy) >> 14;
     for (let r = RH; r < NR; r++) {
       const L = (r - RH + 1) * DR;
       const k = s * NR + r;
-      st.tx[k] = shx + side * ((DV[0] * L) >> 14);
+      st.tx[k] = shx + ((rx * L) >> 14);
       st.ty[k] = shy - ((DV[1] * L) >> 14);
-      st.tz[k] = (DV[2] * L) >> 14;
+      st.tz[k] = shz + ((rz * L) >> 14);
     }
   }
   for (let r = 0; r < NR; r++) {
@@ -431,6 +454,7 @@ function step(st) {
     }
   } else if (--st.restT <= 0) {
     st.eT = 0;
+    st.rest = 500 + rndInt(st, 1101);
     st.hold = 75 + rndInt(st, 91);
     st.restT = 1 << 30;
     if (rndInt(st, 2) === 0) st.vdir = -st.vdir;
@@ -439,10 +463,26 @@ function step(st) {
   st.fig += (st.figT - st.fig) >> 7;
   st.amp += (st.ampT - st.amp) >> 7;
   st.trav += (st.travT - st.trav) >> 8;
+  st.yaw += (st.yawT - st.yaw) >> 7;
+  st.ny += (st.nyT - st.ny) >> 8;
+  st.skew += (st.skewT - st.skew) >> 7;
   st.e += (st.eT - st.e) >> 5;
   st.ph = (st.ph + st.om) & 0xfffffff;
   st.pv = (st.pv + st.vdir * ((st.om * 13) >> 4)) & 0xfffffff;
-  for (let l = 0; l < 3; l++) st.gel[l] = (st.gel[l] + GELSTEP[l]) & 0xfffffff;
+  for (let l = 0; l < 3; l++) {
+    st.gel[l] = (st.gel[l] + GELSTEP[l]) & 0xfffffff;
+    // each lamp is brought up or down on its own cue
+    if (--st.lt[l] <= 0) {
+      st.lvT[l] = 2600 + rndInt(st, 1497);
+      st.lt[l] = 150 + rndInt(st, 451);
+    }
+    st.lv[l] += (st.lvT[l] - st.lv[l]) >> 6;
+  }
+  if (--st.washt <= 0) {
+    st.washT = (rndInt(st, 61) - 30) * ONE;
+    st.washt = 150 + rndInt(st, 301);
+  }
+  st.wash += (st.washT - st.wash) >> 6;
 
   targets(st);
   // weight and air, by Drape: gauze at -1, satin at 1
@@ -506,22 +546,29 @@ function begin(st) {
   st.seed = rnd32() | 1;
   st.ph = next(st) & 0xfffffff;
   st.pv = next(st) & 0xfffffff;
-  for (let l = 0; l < 3; l++) st.gel[l] = next(st) & 0xfffffff;
+  for (let l = 0; l < 3; l++) {
+    st.gel[l] = next(st) & 0xfffffff;
+    st.lv[l] = st.lvT[l] = 2600 + rndInt(st, 1497);
+    st.lt[l] = 150 + rndInt(st, 451);
+  }
   st.vdir = rndInt(st, 2) === 0 ? 1 : -1;
   aim(st);
   st.om = st.omT;
   st.fig = st.figT;
   st.amp = st.ampT;
   st.trav = st.travT;
+  st.yaw = st.yawT;
+  st.ny = st.nyT;
+  st.skew = st.skewT;
   st.restT = 600 + rndInt(st, 1201);
   targets(st);
   for (let r = 0; r < NR; r++) {
     for (let a = 0; a < NA; a++) {
       const i = r * NA + a;
       const rr = R0 + r * 1400;
-      st.x[i] = st.px[i] = 32 * ONE + st.trav + ((rr * C(SPOKE[a])) >> 14);
-      st.y[i] = st.py[i] = Math.min(YMAX, NECKY + r * 5200);
-      st.z[i] = st.pz[i] = (rr * S(SPOKE[a])) >> 14;
+      st.x[i] = st.px[i] = 32 * ONE + st.trav + ((rr * C(SPOKE[a] + st.yaw)) >> 14);
+      st.y[i] = st.py[i] = Math.min(YMAX, st.ny + r * 5200);
+      st.z[i] = st.pz[i] = (rr * S(SPOKE[a] + st.yaw)) >> 14;
     }
   }
   for (let s = 0; s < PRE; s++) step(st);
@@ -565,7 +612,8 @@ function lamps(st) {
     const u = (g >> 14) & 4095; // how far to the next
     const a = GELS[l][k];
     const b = GELS[l][(k + 1) & 3];
-    for (let c = 0; c < 3; c++) LCOL[l * 3 + c] = (a[c] * (4096 - u) + b[c] * u) >> 12;
+    const lv = st.lv[l];
+    for (let c = 0; c < 3; c++) LCOL[l * 3 + c] = (((a[c] * (4096 - u) + b[c] * u) >> 12) * lv) >> 12;
   }
 }
 
@@ -611,7 +659,7 @@ function lightKnots(st) {
 // her head above the silk, a little skin the front lamp finds, in the panel's own LEDs
 function head(st) {
   const hx = 32 * ONE + st.trav;
-  const hy = NECKY - 5 * ONE;
+  const hy = st.ny - 5 * ONE;
   const y0 = (hy >> 10) - 5;
   const x0 = (hx >> 10) - 4;
   for (let j = 0; j < 11; j++) {
@@ -761,6 +809,20 @@ function layCells() {
 // the half-size rows round LED row y, blended a quarter and three quarters, into out over the columns
 // either was touched in; SPAN holds those LED columns, and false says both rows are dark
 const SPAN = new Int32Array(2);
+const TB = new Int32Array(6); // the cloth behind her at the row's two ends, as the panel shows it
+
+// a colour, sixteen times the light, through the tone, into out at o
+function tone3(r, g, b, out, o) {
+  const m = r > g ? (r > b ? r : b) : g > b ? g : b;
+  if (m < 1024) {
+    out[o] = out[o + 1] = out[o + 2] = 0;
+    return;
+  }
+  const k = m < 4193280 ? TK[m >> 10] : ((255 << 22) / m) | 0;
+  out[o] = (r * k) >> 22;
+  out[o + 1] = (g * k) >> 22;
+  out[o + 2] = (b * k) >> 22;
+}
 function blendRow(y, out) {
   const ya = (y & 1) === 1 ? y >> 1 : (y >> 1) - 1;
   const wa = (y & 1) === 1 ? 3 : 1;
@@ -792,13 +854,28 @@ export function draw(display, params) {
   head(st);
   layCells();
   const cx = (32 * ONE + st.trav) >> 10;
-  const hy0 = ((NECKY - 5 * ONE) >> 10) - 5;
+  const hy0 = ((st.ny - 5 * ONE) >> 10) - 5;
   const hx0 = cx - 4;
+  const ly = LP[1] + (st.wash >> 10);
   for (let y = 0; y < H; y++) {
     const floor = y >= FY;
     const lit = blendRow(y, RB);
     let x0 = lit ? SPAN[0] : W;
     let x1 = lit ? SPAN[1] : -1;
+    // the cloth behind her, washed by the side lamps most at their own height
+    const dl = y < ly ? ly - y : y - ly;
+    const bw = floor ? 0 : 40 + Math.max(0, 216 - ((dl * 216) >> 6)); // of 256
+    const blr = (LCOL[3] * bw * 20) >> 4;
+    const blg = (LCOL[4] * bw * 20) >> 4;
+    const blb = (LCOL[5] * bw * 20) >> 4;
+    const dbr = ((LCOL[6] * bw * 20) >> 4) - blr;
+    const dbg = ((LCOL[7] * bw * 20) >> 4) - blg;
+    const dbb = ((LCOL[8] * bw * 20) >> 4) - blb;
+    // where neither silk nor her head is, the cloth behind her alone, blended between its two ends
+    if (!floor) {
+      tone3(blr, blg, blb, TB, 0);
+      tone3(blr + ((dbr * 63) >> 6), blg + ((dbg * 63) >> 6), blb + ((dbb * 63) >> 6), TB, 3);
+    }
     const mirror = floor && blendRow(2 * FY - 1 - y, RM);
     const fade = floor ? 72 - (y - FY) * 7 : 0; // of 256
     const inHead = y >= hy0 && y < hy0 + 11;
@@ -812,20 +889,24 @@ export function draw(display, params) {
     }
     x0 = Math.max(0, x0);
     x1 = Math.min(W - 1, x1);
-    for (let x = 0; x < x0; x++) display.setPixel(x, y, 0, 0, 0);
-    for (let x = x1 + 1; x < W; x++) display.setPixel(x, y, 0, 0, 0);
+    for (let x = 0; x < W; x++) {
+      if (x === x0) x = x1 + 1;
+      if (x >= W) break;
+      const u = (x * 65) >> 6; // of 64
+      display.setPixel(x, y, TB[0] + (((TB[3] - TB[0]) * u) >> 6), TB[1] + (((TB[4] - TB[1]) * u) >> 6), TB[2] + (((TB[5] - TB[2]) * u) >> 6));
+    }
     for (let x = x0; x <= x1; x++) {
       // sixteen times the light, from the half-size rows a quarter and three quarters either side
       const xa = (x & 1) === 1 ? x >> 1 : (x >> 1) - 1;
       const wa = (x & 1) === 1 ? 3 : 1;
-      let r = 0;
-      let g = 0;
-      let b = 0;
+      let r = blr + ((dbr * x) >> 6);
+      let g = blg + ((dbg * x) >> 6);
+      let b = blb + ((dbb * x) >> 6);
       if (lit) {
         if (xa >= 0) {
-          r = RB[xa * 3] * wa;
-          g = RB[xa * 3 + 1] * wa;
-          b = RB[xa * 3 + 2] * wa;
+          r += RB[xa * 3] * wa;
+          g += RB[xa * 3 + 1] * wa;
+          b += RB[xa * 3 + 2] * wa;
         }
         if (xa + 1 < TW) {
           r += RB[xa * 3 + 3] * (4 - wa);
@@ -864,13 +945,8 @@ export function draw(display, params) {
         g += HEAD[p + 1];
         b += HEAD[p + 2];
       }
-      const m = r > g ? (r > b ? r : b) : g > b ? g : b;
-      if (m < 1024) {
-        display.setPixel(x, y, 0, 0, 0);
-        continue;
-      }
-      const k = m < 4193280 ? TK[m >> 10] : ((255 << 22) / m) | 0;
-      display.setPixel(x, y, (r * k) >> 22, (g * k) >> 22, (b * k) >> 22);
+      tone3(r, g, b, TB, 0);
+      display.setPixel(x, y, TB[0], TB[1], TB[2]);
     }
   }
 }

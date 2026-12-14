@@ -50,11 +50,10 @@ constexpr int32_t DR = 7066;     // between rings, 6.9 LEDs, so the silk is 72 L
 constexpr int32_t RH = 2;        // the ring where the hand holds the wand
 constexpr int32_t FY = 121;      // the floor's first row
 constexpr int32_t YMAX = FY * ONE - 512;  // lowest a knot goes
-constexpr int32_t NECKY = 52 * ONE;
+constexpr int32_t NECKY = 52 * ONE;  // her neck, as she stands, and she rises and sinks 7 LEDs either side of it
 constexpr int32_t ITER = 3;      // passes over the links a step
 constexpr int32_t PRE = 150;     // steps before the first frame
 constexpr int32_t AMB = 260;     // light the silk scatters whatever way it faces, of 4096
-constexpr int32_t REST = 1300;   // the wands down at rest, 4096ths of a turn from straight down
 constexpr int32_t LIM = 200 * ONE;  // nothing goes further than this from the panel
 constexpr int32_t VMAX = 32 * ONE;  // nor faster than this a step
 constexpr int32_t NT = 2048;
@@ -62,11 +61,11 @@ constexpr int32_t NT = 2048;
 float figureK = 0.0f, wandsK = 2.0f, drapeK = 0.0f, lampsK = 0.06f;  // where the Lab opens them
 
 static const int32_t GELS[3][4][3] = {
-    {{255, 150, 40}, {255, 84, 96}, {255, 196, 120}, {236, 120, 30}},
-    {{150, 56, 255}, {70, 96, 255}, {40, 170, 230}, {190, 70, 220}},
-    {{30, 210, 170}, {120, 230, 70}, {40, 130, 255}, {60, 230, 220}},
+    {{255, 150, 40}, {255, 70, 110}, {255, 210, 150}, {110, 230, 80}},
+    {{150, 56, 255}, {255, 40, 50}, {60, 110, 255}, {255, 180, 40}},
+    {{30, 210, 170}, {230, 60, 200}, {70, 170, 255}, {255, 120, 30}},
 };
-static const int32_t GELSTEP[3] = {12022, 8842, 6778};  // 2^28ths of the list a step
+static const int32_t GELSTEP[3] = {59257, 92246, 34022};  // 2^28ths of the list a step; once round in 151, 97 and 263 seconds
 
 static int16_t SIN[4096];
 static int32_t LC[NR], KC[NR], QA[NR];
@@ -79,6 +78,7 @@ static int32_t FR[81];
 static uint8_t LIT[TH];
 static int32_t LX0[TH], LX1[TH];  // the half-size columns each row was touched in
 static int32_t SPAN[2];
+static int32_t TB[6];  // the cloth behind her at the row's two ends, as the panel shows it
 static int32_t RB[TW * 3], RM[TW * 3];  // a blended row of the half-size light, and the row the floor mirrors
 static int32_t HEAD[11 * 9 * 3];
 static int32_t LP[9], LCOL[9];
@@ -97,7 +97,13 @@ static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static int32_t ph = 0, pv = 0, om = 6000000, omT = 6000000;
 static int32_t fig = 0, figT = 0, amp = 4096, ampT = 4096, trav = 0, travT = 0, nextT = 0;
+static int32_t yaw = 0, yawT = 0;
+static int32_t ny = NECKY, nyT = NECKY;  // her neck's height
+static int32_t skew = 0, skewT = 0;  // how far her left arm runs behind her right, 4096ths of a turn  // which way she faces, 4096ths of a turn from the stalls
 static int32_t eV = 4096, eT = 4096, restT = 0, hold = 0, vdir = 1;
+static int32_t restA = 1300;  // where the wands rest, 4096ths of a turn from straight down
+static int32_t lv[3], lvT[3], lt[3];
+static int32_t wash = 0, washT = 0, washt = 0;  // how far the wash on the cloth behind her stands from the lamps, LEDs in 1024ths  // each lamp's level, of 4096, where it is going, and steps until it goes somewhere else
 
 static bool ready() { return ACC && MESH; }
 
@@ -143,19 +149,22 @@ static void readKnobs() {
 // her aims: how fast, which way of the figure, how wide, where she stands
 static void aim() {
   omT = 5000000 + rndInt(2000000);
-  figT = rndInt(2801) - 1400;
-  ampT = 3300 + rndInt(1401);
-  travT = (rndInt(13) - 6) * ONE;
+  figT = rndInt(4801) - 2400;
+  ampT = 2600 + rndInt(2101);
+  travT = (rndInt(37) - 18) * ONE;
+  yawT = rndInt(1801) - 900;
+  nyT = NECKY + (rndInt(15) - 7) * ONE;
+  skewT = rndInt(1025) - 512;
   nextT = 90 + rndInt(181);
 }
 
 // the way a wand points, Q14, x out to its own side, y up, z toward us
 static void wandDir(int32_t side) {
   const int32_t f = clampi(k1V + fig, -4096, 4096);
-  const int32_t pa = ph >> 16;
+  const int32_t pa = (ph >> 16) + (side > 0 ? 0 : skew);
   const int32_t sp = S(pa);
   const int32_t cp = C(pa);
-  const int32_t s2 = S(ph >> 15);
+  const int32_t s2 = S(pa * 2);
   // wings: both beat up and down
   const int32_t wa = 1200 + ((((720 * amp) >> 12) * sp) >> 14);
   const int32_t wb = (163 * s2) >> 14;
@@ -187,8 +196,8 @@ static void wandDir(int32_t side) {
   }
   // at rest the wands hang down and a little out
   const int32_t e = eV;
-  dx = (dx * e + S(REST) * (4096 - e)) >> 12;
-  dy = (dy * e - C(REST) * (4096 - e)) >> 12;
+  dx = (dx * e + S(restA) * (4096 - e)) >> 12;
+  dy = (dy * e - C(restA) * (4096 - e)) >> 12;
   dz = (dz * e) >> 12;
   const int32_t nl = isqrt(dx * dx + dy * dy + dz * dz);
   if (nl == 0) {
@@ -204,25 +213,32 @@ static void wandDir(int32_t side) {
 
 static void targets() {
   const int32_t nx = 32 * ONE + trav;
-  // the neck ring
+  const int32_t cy = C(yaw);
+  const int32_t sy = S(yaw);
+  // the neck ring, turned with her
   for (int32_t a = 0; a < NA; a++) {
-    X_[a] = nx + ((R0 * C(SPOKE[a])) >> 14);
-    Y_[a] = NECKY;
-    Z_[a] = (R0 * S(SPOKE[a])) >> 14;
+    X_[a] = nx + ((R0 * C(SPOKE[a] + yaw)) >> 14);
+    Y_[a] = ny;
+    Z_[a] = (R0 * S(SPOKE[a] + yaw)) >> 14;
   }
   // the wands, from the shoulders
   const int32_t reach = DR + ((k2V * 9 * (DR >> 4)) >> 9);  // one ring at 0, ten at 4
   for (int32_t s = 0; s < 2; s++) {
     const int32_t side = s == 0 ? 1 : -1;
     wandDir(side);
-    const int32_t shx = nx + side * 5 * ONE;
-    const int32_t shy = NECKY + 2 * ONE;
+    // her shoulder and the wand, turned the way she faces
+    const int32_t shx = nx + ((side * 5 * ONE * cy) >> 14);
+    const int32_t shy = ny + 2 * ONE;
+    const int32_t shz = (side * 5 * ONE * sy) >> 14;
+    const int32_t wx = side * DV[0];
+    const int32_t rx = (wx * cy - DV[2] * sy) >> 14;
+    const int32_t rz = (wx * sy + DV[2] * cy) >> 14;
     for (int32_t r = RH; r < NR; r++) {
       const int32_t L = (r - RH + 1) * DR;
       const int32_t k = s * NR + r;
-      tx[k] = shx + side * ((DV[0] * L) >> 14);
+      tx[k] = shx + ((rx * L) >> 14);
       ty[k] = shy - ((DV[1] * L) >> 14);
-      tz[k] = (DV[2] * L) >> 14;
+      tz[k] = shz + ((rz * L) >> 14);
     }
   }
   for (int32_t r = 0; r < NR; r++) tw[r] = r < RH ? 0 : clampi(((reach - (r - RH) * DR) * 256) / DR, 0, 256);
@@ -346,6 +362,7 @@ static void step() {
     }
   } else if (--restT <= 0) {
     eT = 0;
+    restA = 500 + rndInt(1101);
     hold = 75 + rndInt(91);
     restT = 1 << 30;
     if (rndInt(2) == 0) vdir = -vdir;
@@ -354,10 +371,26 @@ static void step() {
   fig += (figT - fig) >> 7;
   amp += (ampT - amp) >> 7;
   trav += (travT - trav) >> 8;
+  yaw += (yawT - yaw) >> 7;
+  ny += (nyT - ny) >> 8;
+  skew += (skewT - skew) >> 7;
   eV += (eT - eV) >> 5;
   ph = (ph + om) & 0xfffffff;
   pv = (pv + vdir * ((om * 13) >> 4)) & 0xfffffff;
-  for (int32_t l = 0; l < 3; l++) gel[l] = (gel[l] + GELSTEP[l]) & 0xfffffff;
+  for (int32_t l = 0; l < 3; l++) {
+    gel[l] = (gel[l] + GELSTEP[l]) & 0xfffffff;
+    // each lamp is brought up or down on its own cue
+    if (--lt[l] <= 0) {
+      lvT[l] = 2600 + rndInt(1497);
+      lt[l] = 150 + rndInt(451);
+    }
+    lv[l] += (lvT[l] - lv[l]) >> 6;
+  }
+  if (--washt <= 0) {
+    washT = (rndInt(61) - 30) * ONE;
+    washt = 150 + rndInt(301);
+  }
+  wash += (washT - wash) >> 6;
 
   targets();
   // weight and air, by Drape: gauze at -1, satin at 1
@@ -419,13 +452,22 @@ static void begin() {
   seed = rnd32() | 1u;
   ph = (int32_t)(nextR() & 0xfffffff);
   pv = (int32_t)(nextR() & 0xfffffff);
-  for (int32_t l = 0; l < 3; l++) gel[l] = (int32_t)(nextR() & 0xfffffff);
+  for (int32_t l = 0; l < 3; l++) {
+    gel[l] = (int32_t)(nextR() & 0xfffffff);
+    lv[l] = lvT[l] = 2600 + rndInt(1497);
+    lt[l] = 150 + rndInt(451);
+  }
+  restA = 1300;
+  wash = washT = washt = 0;
   vdir = rndInt(2) == 0 ? 1 : -1;
   aim();
   om = omT;
   fig = figT;
   amp = ampT;
   trav = travT;
+  yaw = yawT;
+  ny = nyT;
+  skew = skewT;
   eV = 4096;
   eT = 4096;
   hold = 0;
@@ -435,9 +477,9 @@ static void begin() {
     for (int32_t a = 0; a < NA; a++) {
       const int32_t i = r * NA + a;
       const int32_t rr = R0 + r * 1400;
-      X_[i] = PX[i] = 32 * ONE + trav + ((rr * C(SPOKE[a])) >> 14);
-      Y_[i] = PY[i] = imin(YMAX, NECKY + r * 5200);
-      Z_[i] = PZ[i] = (rr * S(SPOKE[a])) >> 14;
+      X_[i] = PX[i] = 32 * ONE + trav + ((rr * C(SPOKE[a] + yaw)) >> 14);
+      Y_[i] = PY[i] = imin(YMAX, ny + r * 5200);
+      Z_[i] = PZ[i] = (rr * S(SPOKE[a] + yaw)) >> 14;
     }
   }
   for (int32_t s = 0; s < PRE; s++) step();
@@ -464,7 +506,8 @@ static void lamps() {
     const int32_t u = (g >> 14) & 4095;  // how far to the next
     const int32_t* a = GELS[l][k];
     const int32_t* b = GELS[l][(k + 1) & 3];
-    for (int32_t c = 0; c < 3; c++) LCOL[l * 3 + c] = (a[c] * (4096 - u) + b[c] * u) >> 12;
+    const int32_t lvl = lv[l];
+    for (int32_t c = 0; c < 3; c++) LCOL[l * 3 + c] = (((a[c] * (4096 - u) + b[c] * u) >> 12) * lvl) >> 12;
   }
 }
 
@@ -508,7 +551,7 @@ static void lightKnots() {
 // her head above the silk, a little skin the front lamp finds, in the panel's own LEDs
 static void head() {
   const int32_t hx = 32 * ONE + trav;
-  const int32_t hy = NECKY - 5 * ONE;
+  const int32_t hy = ny - 5 * ONE;
   const int32_t y0 = (hy >> 10) - 5;
   const int32_t x0 = (hx >> 10) - 4;
   for (int32_t j = 0; j < 11; j++) {
@@ -643,6 +686,19 @@ static void layCells() {
   }
 }
 
+// a colour, sixteen times the light, through the tone, into out
+static inline void tone3(int32_t r, int32_t g, int32_t b, int32_t* out) {
+  const int32_t m = r > g ? (r > b ? r : b) : g > b ? g : b;
+  if (m < 1024) {
+    out[0] = out[1] = out[2] = 0;
+    return;
+  }
+  const int32_t k = m < 4193280 ? TK[m >> 10] : (255 << 22) / m;
+  out[0] = (r * k) >> 22;
+  out[1] = (g * k) >> 22;
+  out[2] = (b * k) >> 22;
+}
+
 // the half-size rows round LED row y, blended a quarter and three quarters, into out over the columns
 // either was touched in; SPAN holds those LED columns, and false says both rows are dark
 static bool blendRow(int32_t y, int32_t* out) {
@@ -762,13 +818,28 @@ void draw() {
   head();
   layCells();
   const int32_t cx = (32 * ONE + trav) >> 10;
-  const int32_t hy0 = ((NECKY - 5 * ONE) >> 10) - 5;
+  const int32_t hy0 = ((ny - 5 * ONE) >> 10) - 5;
   const int32_t hx0 = cx - 4;
+  const int32_t ly = LP[1] + (wash >> 10);
   for (int32_t y = 0; y < H; y++) {
     const bool floor = y >= FY;
     const bool lit = blendRow(y, RB);
     int32_t x0 = lit ? SPAN[0] : W;
     int32_t x1 = lit ? SPAN[1] : -1;
+    // the cloth behind her, washed by the side lamps most at their own height
+    const int32_t dl = y < ly ? ly - y : y - ly;
+    const int32_t bw = floor ? 0 : 40 + imax(0, 216 - ((dl * 216) >> 6));  // of 256
+    const int32_t blr = (LCOL[3] * bw * 20) >> 4;
+    const int32_t blg = (LCOL[4] * bw * 20) >> 4;
+    const int32_t blb = (LCOL[5] * bw * 20) >> 4;
+    const int32_t dbr = ((LCOL[6] * bw * 20) >> 4) - blr;
+    const int32_t dbg = ((LCOL[7] * bw * 20) >> 4) - blg;
+    const int32_t dbb = ((LCOL[8] * bw * 20) >> 4) - blb;
+    // where neither silk nor her head is, the cloth behind her alone, blended between its two ends
+    if (!floor) {
+      tone3(blr, blg, blb, TB);
+      tone3(blr + ((dbr * 63) >> 6), blg + ((dbg * 63) >> 6), blb + ((dbb * 63) >> 6), TB + 3);
+    }
     const bool mirror = floor && blendRow(2 * FY - 1 - y, RM);
     const int32_t fade = floor ? 72 - (y - FY) * 7 : 0;  // of 256
     const bool inHead = y >= hy0 && y < hy0 + 11;
@@ -782,16 +853,27 @@ void draw() {
     }
     x0 = imax(0, x0);
     x1 = imin(W - 1, x1);
+    if (!floor && (TB[0] | TB[1] | TB[2] | TB[3] | TB[4] | TB[5]) != 0) {
+      for (int32_t x = 0; x < W; x++) {
+        if (x == x0) x = x1 + 1;
+        if (x >= W) break;
+        const int32_t u = (x * 65) >> 6;  // of 64
+        PFCanvas::setPixel(x, y, (uint8_t)(TB[0] + (((TB[3] - TB[0]) * u) >> 6)), (uint8_t)(TB[1] + (((TB[4] - TB[1]) * u) >> 6)),
+                           (uint8_t)(TB[2] + (((TB[5] - TB[2]) * u) >> 6)));
+      }
+    }
     for (int32_t x = x0; x <= x1; x++) {
       // sixteen times the light, from the half-size cells a quarter and three quarters either side
       const int32_t xa = (x & 1) == 1 ? x >> 1 : (x >> 1) - 1;
       const int32_t wa = (x & 1) == 1 ? 3 : 1;
-      int32_t r = 0, g = 0, b = 0;
+      int32_t r = blr + ((dbr * x) >> 6);
+      int32_t g = blg + ((dbg * x) >> 6);
+      int32_t b = blb + ((dbb * x) >> 6);
       if (lit) {
         if (xa >= 0) {
-          r = RB[xa * 3] * wa;
-          g = RB[xa * 3 + 1] * wa;
-          b = RB[xa * 3 + 2] * wa;
+          r += RB[xa * 3] * wa;
+          g += RB[xa * 3 + 1] * wa;
+          b += RB[xa * 3 + 2] * wa;
         }
         if (xa + 1 < TW) {
           r += RB[xa * 3 + 3] * (4 - wa);
