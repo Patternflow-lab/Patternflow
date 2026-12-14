@@ -206,7 +206,7 @@ static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(answerK * 4096.0f)));
   k2V = imax(1, imin(8, PFMath::ifloor(voicesK + 0.5f)));
   k3V = imax(-4096, imin(4096, PFMath::ifloor(lagK * 4096.0f)));
-  k4V = imax(0, imin(4096, PFMath::ifloor(diminishK * 4096.0f)));
+  k4V = imax(-4096, imin(4096, PFMath::ifloor(diminishK * 4096.0f)));
 }
 
 // the turn between voices, 4096ths of a turn: none at -1, a quarter at 0, a half at 1
@@ -283,10 +283,8 @@ static void voicePlace(int k) {
   int32_t u = (x - qx) * 2;
   const int32_t v = y - qy;
   int32_t v2 = v;
-  if (k > 0) {
-    u = (u * sc[k]) >> 12;
-    v2 = (v * sc[k]) >> 12;
-  }
+  u = (u * sc[k]) >> 12;
+  v2 = (v * sc[k]) >> 12;
   const int32_t an = (k * ang) & 4095;
   const int32_t c = COSI(an);
   const int32_t s = SIN[an];
@@ -367,10 +365,22 @@ static void step() {
   else if (lag8 > lt) lag8 = imax(lt, lag8 - 96);
   if (dim < k4V) dim = imin(k4V, dim + 24);
   else if (dim > k4V) dim = imax(k4V, dim - 24);
-  // each voice is drawn smaller than the one before by up to 27%, about the key
-  const int32_t ratio = 4096 - ((dim * 1100) >> 12);
-  sc[0] = 4096;
-  for (int k = 1; k < NV; k++) sc[k] = (sc[k - 1] * ratio) >> 12;
+  // each voice is drawn smaller than the one before by up to a third, about the key; turned the
+  // other way the last voice is drawn full size and each one before it a third smaller, the leader least
+  const int32_t nv = k2V + 1;
+  const int32_t ad = dim < 0 ? -dim : dim;
+  const int32_t ratio = 4096 - ((ad * 1400) >> 12);
+  int32_t z = 4096;
+  if (dim >= 0)
+    for (int k = 0; k < NV; k++) {
+      sc[k] = z;
+      z = (z * ratio) >> 12;
+    }
+  else
+    for (int k = nv - 1; k >= 0; k--) {
+      sc[k] = z;
+      z = (z * ratio) >> 12;
+    }
   // the light fades with a half-life of 0.9 s and the whole lag
   const int32_t hl = 54 + (lag8 >> 8);
   const int32_t dk = 65536 - 45426 / hl;
@@ -381,7 +391,6 @@ static void step() {
     PB[p] = (int32_t)(((int64_t)PB[p] * dk) >> 16);
   }
   stepLeader();
-  const int32_t nv = k2V + 1;
   for (int k = 0; k < NV; k++) {
     if (k >= nv) {
       von[k] = 0;
@@ -447,7 +456,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &answerK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &voicesK, 1.0f, 8.0f, 7.0f / 48.0f);
   PFParams::apply(input, 2, &lagK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &diminishK, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 3, &diminishK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready()) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
