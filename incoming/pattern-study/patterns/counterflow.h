@@ -216,10 +216,12 @@ static void readKnobs() {
 
 // how many walk: 126 times 2 to the power 1.15 Crowd, 56 to 279
 static inline int32_t crowdOf() { return imin(NMAX, pow2(126, (k1V * 4710) >> 12)); }
-// the half door the knob asks for: the whole half panel below 0.1, down to 4 LEDs at 1
+// the half door the knob asks for: the whole half panel below 0.1, then closing fast at first, as the square of
+// what is left of the turn, down to 4 LEDs at 1
 static inline int32_t doorOf() {
   if (k4V <= 410) return W << 11;
-  return (W << 11) - ((k4V - 410) * 114688) / 3686;
+  const int32_t v = 4096 - ((k4V - 410) * 4096) / 3686;
+  return 16384 + 28 * ((v * v) >> 12);
 }
 
 // Cross sets cyan's heading, and with it the box each kind looks in (3 LEDs behind a walker to 10 ahead, and 3.2
