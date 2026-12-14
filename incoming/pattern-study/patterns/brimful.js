@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Brimful
 // Family:  overflow
-// Idea:    Glowing liquid poured into the top glass of a pyramid of glasses brims over both sides into the two glasses below and seeps down every stem through a pinhole, so the tower fills and drains tier by tier, and each new bottle the pourer opens runs down a tier at a time and leaves every glass holding the colour of a different moment.
+// Idea:    Glowing liquid poured into the top glass of a pyramid of glasses brims over both sides into the two glasses below, so the tower fills tier by tier, and each bottle the pourer opens floats on what is already there, so every glass holds the bottles that reached it in bands, the newest spilling over the brim and the oldest draining away down the hollow stem.
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,13 +13,13 @@
 //
 // Knob 1: Tiers. How many tiers the tower has, three big glasses at -1, six at the opening and nine small ones at 1.
 // Knob 2: Coupe. The shape of the glasses: tall narrow flutes at 0, round bowls at the opening and wide shallow coupes at 4.
-// Knob 3: Leak. The pinhole in every glass: at -1 the glasses are sealed and a full tower stays full, at 1 they drain almost as fast as they fill and only the top tiers hold liquid.
-// Knob 4: Aim. Where the pour lands: at -1 always in the top glass, at the opening it wanders about the top and now and then catches a glass of the second tier, at 1 it roams the whole width and fills the tower from the side.
+// Knob 3: Leak. The pinhole at the bottom of every bowl, letting the oldest band down the hollow stem into the tray: at -1 the glasses are sealed and the bands stay where they lie, at the opening a full glass is half gone in about 40 s, at 1 they drain almost as fast as they fill and only the top tiers hold liquid.
+// Knob 4: Aim. How far out the pourer reaches: at -1 every bottle goes into the top glass, at the opening each bottle goes into the top glass or one of the two below it, at 1 into any glass on the tower's two edges, so the tower fills from the side.
 
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 steps a second
-const PRE = 2400; // steps run before the first frame, 40 s
+const PRE = 5400; // steps run before the first frame, 90 s
 const MAXT = 9; // tiers at most
 const MAXB = 45; // glasses at most
 const MAXD = 40; // rows a bowl can be deep
@@ -82,11 +82,36 @@ function next(st) {
 }
 const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 
-// every glass: its volume and colour (256ths), what it spilt and leaked last step, and those smoothed for drawing
-const VOL = new Float64Array(MAXB);
+// every glass: its volume, its mean colour (256ths) for the glow, and the colours of what it spilt and leaked last
+const VOL = new Int32Array(MAXB);
 const CR = new Int32Array(MAXB);
 const CG = new Int32Array(MAXB);
 const CB = new Int32Array(MAXB);
+const OCR = new Int32Array(MAXB);
+const OCG = new Int32Array(MAXB);
+const OCB = new Int32Array(MAXB);
+const KCR = new Int32Array(MAXB);
+const KCG = new Int32Array(MAXB);
+const KCB = new Int32Array(MAXB);
+// the liquid in a glass lies in bands, the oldest at the bottom: each band's volume and colour, and how many
+const NL = 6;
+const MERGE = 40 << 8; // what comes in this near the top band's colour, summed over the channels, joins it
+const LV = new Int32Array(MAXB * NL);
+const LR = new Int32Array(MAXB * NL);
+const LG = new Int32Array(MAXB * NL);
+const LB = new Int32Array(MAXB * NL);
+const NB = new Int32Array(MAXB);
+// the old tower while the tiers change
+const OLV = new Int32Array(MAXB * NL);
+const OLR = new Int32Array(MAXB * NL);
+const OLG = new Int32Array(MAXB * NL);
+const OLB = new Int32Array(MAXB * NL);
+const ONB = new Int32Array(MAXB);
+const OC = new Int32Array(MAXB * 9);
+// the colour of each wet row of the glass being drawn
+const RR = new Int32Array(MAXD);
+const RG = new Int32Array(MAXD);
+const RB = new Int32Array(MAXD);
 const INV = new Float64Array(MAXB); // what comes in this step, and its colour times its volume
 const INR = new Float64Array(MAXB);
 const ING = new Float64Array(MAXB);
@@ -164,16 +189,24 @@ function shape(st) {
 // a new tower when the tiers change: each glass takes what the glass at the same place in the old one held
 function retier(st, n) {
   const old = st.n;
-  const ov = new Float64Array(MAXB);
-  const or = new Int32Array(MAXB);
-  const og = new Int32Array(MAXB);
-  const ob = new Int32Array(MAXB);
   const oldCap = st.CAP;
+  for (let k = 0; k < MAXB * NL; k++) {
+    OLV[k] = LV[k];
+    OLR[k] = LR[k];
+    OLG[k] = LG[k];
+    OLB[k] = LB[k];
+  }
   for (let b = 0; b < MAXB; b++) {
-    ov[b] = VOL[b];
-    or[b] = CR[b];
-    og[b] = CG[b];
-    ob[b] = CB[b];
+    ONB[b] = NB[b];
+    OC[b * 9] = CR[b];
+    OC[b * 9 + 1] = CG[b];
+    OC[b * 9 + 2] = CB[b];
+    OC[b * 9 + 3] = OCR[b];
+    OC[b * 9 + 4] = OCG[b];
+    OC[b * 9 + 5] = OCB[b];
+    OC[b * 9 + 6] = KCR[b];
+    OC[b * 9 + 7] = KCG[b];
+    OC[b * 9 + 8] = KCB[b];
   }
   st.n = n;
   shape(st);
@@ -183,16 +216,39 @@ function retier(st, n) {
       const io = r > 0 ? Math.floor((i * ro + (r >> 1)) / r) : 0;
       const s = idx(ro, io);
       const b = idx(r, i);
-      VOL[b] = oldCap > 0 ? Math.floor((ov[s] * st.CAP) / oldCap) : 0;
-      CR[b] = or[s];
-      CG[b] = og[s];
-      CB[b] = ob[s];
+      // the bands, each scaled to the new glass, the ones that come to nothing dropped
+      let m = 0;
+      let v = 0;
+      for (let k = 0; k < ONB[s]; k++) {
+        const lv = oldCap > 0 ? Math.floor((OLV[s * NL + k] * st.CAP) / oldCap) : 0;
+        if (lv <= 0) continue;
+        LV[b * NL + m] = lv;
+        LR[b * NL + m] = OLR[s * NL + k];
+        LG[b * NL + m] = OLG[s * NL + k];
+        LB[b * NL + m] = OLB[s * NL + k];
+        v += lv;
+        m++;
+      }
+      NB[b] = m;
+      VOL[b] = v;
+      CR[b] = OC[s * 9];
+      CG[b] = OC[s * 9 + 1];
+      CB[b] = OC[s * 9 + 2];
+      OCR[b] = OC[s * 9 + 3];
+      OCG[b] = OC[s * 9 + 4];
+      OCB[b] = OC[s * 9 + 5];
+      KCR[b] = OC[s * 9 + 6];
+      KCG[b] = OC[s * 9 + 7];
+      KCB[b] = OC[s * 9 + 8];
       OVS[b] = 0;
       LKS[b] = 0;
       HIT[b] = 0;
     }
   }
-  for (let b = idx(n, 0); b < MAXB; b++) VOL[b] = 0;
+  for (let b = idx(n, 0); b < MAXB; b++) {
+    VOL[b] = 0;
+    NB[b] = 0;
+  }
 }
 
 function begin(st) {
@@ -204,9 +260,16 @@ function begin(st) {
   shape(st);
   for (let b = 0; b < MAXB; b++) {
     VOL[b] = 0;
+    NB[b] = 0;
     CR[b] = 0;
     CG[b] = 0;
     CB[b] = 0;
+    OCR[b] = 0;
+    OCG[b] = 0;
+    OCB[b] = 0;
+    KCR[b] = 0;
+    KCG[b] = 0;
+    KCB[b] = 0;
   }
   st.pal = rndInt(st, NPAL);
   st.mode = 0; // 0 pouring, 1 between bottles
@@ -215,6 +278,8 @@ function begin(st) {
   st.ph1 = rndInt(st, 65536);
   st.ph2 = rndInt(st, 65536);
   st.ph3 = rndInt(st, 65536);
+  st.flow = 2048 + rndInt(st, 4096); // how fast this bottle pours, 4096ths
+  st.spot = rndInt(st, 65536); // which glass in reach it is poured into
   st.aim = 8192;
   st.top8 = 0; // where the pour stream starts, and where its head has reached
   st.head8 = 128 << 8;
@@ -250,27 +315,31 @@ function step(st) {
       st.timer = 180 + rndInt(st, 240);
     } else {
       st.mode = 0;
-      st.timer = 900 + rndInt(st, 900);
-      st.pal = (st.pal + 1 + rndInt(st, 2) + NPAL) % NPAL;
+      st.timer = 480 + rndInt(st, 720);
+      st.pal = (st.pal + 1 + rndInt(st, NPAL - 1)) % NPAL;
       st.ph3 = rndInt(st, 65536);
+      st.flow = 2048 + rndInt(st, 4096);
+      st.spot = rndInt(st, 65536);
     }
   }
   if (st.mode === 0 && st.glug <= 0 && rndInt(st, 1500) === 0) st.glug = 24;
   let rate = 0;
   if (st.mode === 0) {
     const s = (sinA(t * 37 + st.ph1) + sinA(t * 13 + st.ph2)) >> 1; // Q14
-    rate = (st.rref * (2662 + ((s * 1434) >> 14))) >> 12;
+    rate = (((st.rref * (2662 + ((s * 1434) >> 14))) >> 12) * st.flow) >> 12;
     if (st.glug > 0) {
       rate = (rate * 5) >> 1;
       st.glug--;
     }
   }
-  // where it lands
+  // where it lands: the top glass or a glass on the tower's edge, as far out as Aim reaches, and about it
   let amp;
   if (st.k4 <= 0) amp = (((st.P8 * 2250) >> 12) * (st.k4 + 4096)) >> 12;
   else amp = ((st.P8 * 2250) >> 12) + ((((30 << 8) - ((st.P8 * 2250) >> 12)) * st.k4) >> 12);
+  const K = Math.min(st.n - 1, Math.floor(amp / (st.P8 >> 1)));
+  const kk = ((st.spot * (2 * K + 1)) >> 16) - K;
   const wv = (sinA(t * 11 + st.ph3) * 3 + sinA(t * 29 + st.ph1 + st.ph3)) >> 2;
-  st.aim = 8192 + ((amp * wv) >> 14);
+  st.aim = 8192 + ((kk * st.P8) >> 1) + ((((WB[0] * 1800) >> 12) * wv) >> 14);
   st.target = -1;
   for (let r = 0; r < st.n && st.target < 0; r++) {
     const left = 8192 - (((r + 1) * st.P8) >> 1);
@@ -324,38 +393,136 @@ function step(st) {
     }
   }
   let lam;
-  if (st.k3 <= 0) lam = (109 * (st.k3 + 4096)) >> 12;
-  else lam = 109 + ((437 * st.k3) >> 12);
+  if (st.k3 <= 0) lam = (20 * (st.k3 + 4096)) >> 12;
+  else lam = 20 + (((546 - 20) * st.k3) >> 12);
   const CAP = st.CAP;
   const rref = st.rref;
   for (let r = 0; r < st.n; r++) {
     for (let i = 0; i <= r; i++) {
       const b = idx(r, i);
-      let v = VOL[b] + INV[b];
-      if (INV[b] > 0) {
-        CR[b] = Math.floor((CR[b] * VOL[b] + INR[b]) / v);
-        CG[b] = Math.floor((CG[b] * VOL[b] + ING[b]) / v);
-        CB[b] = Math.floor((CB[b] * VOL[b] + INB[b]) / v);
+      const base = b * NL;
+      let v = VOL[b];
+      const inv = INV[b];
+      if (inv > 0) {
+        // what comes in floats on top: it joins the top band when its colour is near, else lies on it as a band of its own
+        const ir = Math.floor(INR[b] / inv);
+        const ig = Math.floor(ING[b] / inv);
+        const ib = Math.floor(INB[b] / inv);
+        const top = base + NB[b] - 1;
+        if (NB[b] > 0 && Math.abs(LR[top] - ir) + Math.abs(LG[top] - ig) + Math.abs(LB[top] - ib) < MERGE) {
+          const lv = LV[top];
+          LR[top] = Math.floor((LR[top] * lv + INR[b]) / (lv + inv));
+          LG[top] = Math.floor((LG[top] * lv + ING[b]) / (lv + inv));
+          LB[top] = Math.floor((LB[top] * lv + INB[b]) / (lv + inv));
+          LV[top] = lv + inv;
+        } else {
+          if (NB[b] === NL) {
+            // no room for another band: the two oldest run together
+            const a0 = LV[base];
+            const a1 = LV[base + 1];
+            LR[base] = Math.floor((LR[base] * a0 + LR[base + 1] * a1) / (a0 + a1));
+            LG[base] = Math.floor((LG[base] * a0 + LG[base + 1] * a1) / (a0 + a1));
+            LB[base] = Math.floor((LB[base] * a0 + LB[base + 1] * a1) / (a0 + a1));
+            LV[base] = a0 + a1;
+            for (let k = 1; k < NL - 1; k++) {
+              LV[base + k] = LV[base + k + 1];
+              LR[base + k] = LR[base + k + 1];
+              LG[base + k] = LG[base + k + 1];
+              LB[base + k] = LB[base + k + 1];
+            }
+            NB[b]--;
+          }
+          const k = base + NB[b];
+          LV[k] = inv;
+          LR[k] = ir;
+          LG[k] = ig;
+          LB[k] = ib;
+          NB[b]++;
+        }
+        v += inv;
       }
+      // over the brim goes the top, band by band
       let over = 0;
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
       if (v > CAP) {
         over = v - CAP;
+        let need = over;
+        while (need > 0) {
+          const k = base + NB[b] - 1;
+          const take = Math.min(need, LV[k]);
+          sr += LR[k] * take;
+          sg += LG[k] * take;
+          sb += LB[k] * take;
+          LV[k] -= take;
+          need -= take;
+          if (LV[k] === 0) NB[b]--;
+        }
         v = CAP;
+        OCR[b] = Math.floor(sr / over);
+        OCG[b] = Math.floor(sg / over);
+        OCB[b] = Math.floor(sb / over);
       }
+      // and out of the pinhole the bottom
       let lk = Math.floor((v * lam + 65535) / 65536);
       if (lk > v) lk = v;
-      v -= lk;
+      if (lk > 0) {
+        let need = lk;
+        let kr = 0;
+        let kg = 0;
+        let kb = 0;
+        while (need > 0) {
+          const take = Math.min(need, LV[base]);
+          kr += LR[base] * take;
+          kg += LG[base] * take;
+          kb += LB[base] * take;
+          LV[base] -= take;
+          need -= take;
+          if (LV[base] === 0) {
+            for (let k = 0; k < NB[b] - 1; k++) {
+              LV[base + k] = LV[base + k + 1];
+              LR[base + k] = LR[base + k + 1];
+              LG[base + k] = LG[base + k + 1];
+              LB[base + k] = LB[base + k + 1];
+            }
+            NB[b]--;
+          }
+        }
+        KCR[b] = Math.floor(kr / lk);
+        KCG[b] = Math.floor(kg / lk);
+        KCB[b] = Math.floor(kb / lk);
+        // the hollow stem takes it down to the tray
+        trayIn += lk;
+        trayR += kr;
+        trayG += kg;
+        trayB += kb;
+        v -= lk;
+      }
       VOL[b] = v;
+      if (v > 0) {
+        let mr = 0;
+        let mg = 0;
+        let mb = 0;
+        for (let k = base; k < base + NB[b]; k++) {
+          mr += LR[k] * LV[k];
+          mg += LG[k] * LV[k];
+          mb += LB[k] * LV[k];
+        }
+        CR[b] = Math.floor(mr / v);
+        CG[b] = Math.floor(mg / v);
+        CB[b] = Math.floor(mb / v);
+      }
       const os = Math.min(16384, Math.floor((over * 4096) / rref));
       const ls = Math.min(16384, Math.floor((lk * 4096 * 8) / rref));
       OVS[b] += (os - OVS[b]) >> 3;
       LKS[b] += (ls - LKS[b]) >> 4;
       HIT[b] += ((b === st.target && rate > 0 ? 4096 : 0) - HIT[b]) >> 3;
-      const down = over + lk;
+      const down = over;
       if (down > 0) {
-        const cr = CR[b];
-        const cg = CG[b];
-        const cb = CB[b];
+        const cr = OCR[b];
+        const cg = OCG[b];
+        const cb = OCB[b];
         if (r + 1 < st.n) {
           const h = Math.floor(down / 2);
           const c1 = idx(r + 1, i);
@@ -525,9 +692,39 @@ export function draw(display, params) {
       const b = idx(r, i);
       const cx = 8192 + (((2 * i - r) * P8) >> 1);
       const sf = surface(st, VOL[b]);
-      const lr = CR[b] >> 8;
-      const lg = CG[b] >> 8;
-      const lb = CB[b] >> 8;
+      // the colour of each wet row, from the bands it crosses
+      {
+        const base = b * NL;
+        let k = 0;
+        let bl = 0;
+        for (let q = 0; q < D; q++) {
+          const lo = CUM[q];
+          const hi = Math.min(CUM[q + 1], VOL[b]);
+          if (hi <= lo) break;
+          while (k < NB[b] - 1 && bl + LV[base + k] <= lo) {
+            bl += LV[base + k];
+            k++;
+          }
+          let ar = 0;
+          let ag = 0;
+          let ab = 0;
+          let kk = k;
+          let kl = bl;
+          while (kk < NB[b] && kl < hi) {
+            const kh = kl + LV[base + kk];
+            const ov = Math.min(kh, hi) - Math.max(kl, lo);
+            ar += LR[base + kk] * ov;
+            ag += LG[base + kk] * ov;
+            ab += LB[base + kk] * ov;
+            kl = kh;
+            kk++;
+          }
+          const j = D - 1 - q;
+          RR[j] = Math.floor(ar / (hi - lo)) >> 8;
+          RG[j] = Math.floor(ag / (hi - lo)) >> 8;
+          RB[j] = Math.floor(ab / (hi - lo)) >> 8;
+        }
+      }
       for (let j = 0; j < D; j++) {
         const y = rim + j;
         if (y < 0 || y >= H) continue;
@@ -567,9 +764,9 @@ export function draw(display, params) {
             let s = 256 - deep * 6;
             if (dx < -(w >> 1) && dx > -((w * 5) >> 3)) s += 40;
             if (s < 150) s = 150;
-            ir = (lr * s) >> 8;
-            ig = (lg * s) >> 8;
-            ib = (lb * s) >> 8;
+            ir = (RR[j] * s) >> 8;
+            ig = (RG[j] * s) >> 8;
+            ib = (RB[j] * s) >> 8;
             if (j === sf.row || (j === sf.row + 1 && sf.part < 128)) {
               ir += (255 - ir) >> 2;
               ig += (255 - ig) >> 2;
@@ -597,9 +794,12 @@ export function draw(display, params) {
       // the stem and the foot, lit by what runs down it
       const sx = cx >> 8;
       const lk = LKS[b];
+      const kr = KCR[b] >> 8;
+      const kg = KCG[b] >> 8;
+      const kb = KCB[b] >> 8;
       for (let y = rim + D; y < foot; y++) {
         if (y < 0 || y >= H) continue;
-        addPx(sx, y, 20 + ((lr * lk) >> 13), 22 + ((lg * lk) >> 13), 26 + ((lb * lk) >> 13));
+        addPx(sx, y, 20 + ((kr * lk) >> 13), 22 + ((kg * lk) >> 13), 26 + ((kb * lk) >> 13));
       }
       const fw = (P8 * 1100) >> 12;
       for (let x = (cx - fw) >> 8; x <= (cx + fw) >> 8; x++) addPx(x, foot, 34, 38, 46);
@@ -623,7 +823,7 @@ export function draw(display, params) {
           const sf = surface(st, VOL[c]);
           y1 = Y0 + (((r + 1) * TH8) >> 8) + sf.row + 1;
         } else y1 = FLOOR + 1;
-        thread(st, x8, w8, rim, y1, CR[b], CG[b], CB[b], br, b * 9000 + s * 3000);
+        thread(st, x8, w8, rim, y1, OCR[b], OCG[b], OCB[b], br, b * 9000 + s * 3000);
       }
     }
   }

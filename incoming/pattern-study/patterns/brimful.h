@@ -9,15 +9,16 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, moves the pourer and the pour, then walks the
-// tower top down once: each glass takes what fell into it, mixes the colour by
-// volume (64-bit sums), spills what is over the brim, leaks through its
-// pinhole and hands half of both to each glass below, the bottom tier to the
-// tray. A frame paints the glow the liquid throws on the wall from a 9 by 17
-// grid drawn on a line between, the tray, then each glass row by row from a
-// table of its half widths, the stems, and the falling threads. setup() builds
-// the sine and allocates the frame (24 KB) once; the first update() sets the
-// tower and runs 40 s of pouring. No libm call runs, and nothing is allocated
-// after setup().
+// tower top down once: each glass lays what fell into it on its top band or as
+// a new band (six at most), spills what is over the brim from the top bands
+// and hands half to each glass below, and leaks from the bottom band into the
+// tray (64-bit colour sums). A frame paints the glow the liquid throws on the
+// wall from a 9 by 17 grid drawn on a line between, the tray, then each glass
+// row by row from a table of its half widths, each row's colour read off the
+// bands it crosses, the stems, and the falling threads. setup() builds the
+// sine and allocates the frame (24 KB) once; the first update() sets the tower
+// and runs 90 s of pouring. No libm call runs, and nothing is allocated after
+// setup().
 
 #pragma once
 #include <Arduino.h>
@@ -38,7 +39,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
-constexpr int32_t PRE = 2400;    // steps run before the first frame, 40 s
+constexpr int32_t PRE = 5400;    // steps run before the first frame, 90 s
 constexpr int MAXB = 45;         // glasses at most
 constexpr int MAXD = 40;         // rows a bowl can be deep
 constexpr int32_t Y0 = 9;        // the rim row of the top glass
@@ -61,12 +62,25 @@ static const int32_t PAL[21] = {
     196, 228, 52,   // lime
 };
 
-// every glass: its volume and colour (256ths), what comes in this step, and the spill, leak and pour smoothed
+// every glass: its volume, its mean colour (256ths) for the glow, and the colours of what it spilt and leaked last
 static int32_t VOL[MAXB], CR[MAXB], CG[MAXB], CB[MAXB];
+static int32_t OCR[MAXB], OCG[MAXB], OCB[MAXB];
+static int32_t KCR[MAXB], KCG[MAXB], KCB[MAXB];
+// the liquid in a glass lies in bands, the oldest at the bottom: each band's volume and colour, and how many
+constexpr int NL = 6;
+constexpr int32_t MERGE = 40 << 8;  // what comes in this near the top band's colour, summed over the channels, joins it
+static int32_t LV[MAXB * NL], LR[MAXB * NL], LG[MAXB * NL], LB[MAXB * NL];
+static int32_t NB[MAXB];
+// the old tower while the tiers change
+static int32_t OLV[MAXB * NL], OLR[MAXB * NL], OLG[MAXB * NL], OLB[MAXB * NL];
+static int32_t ONB[MAXB];
+static int32_t OC[MAXB * 9];
+// the colour of each wet row of the glass being drawn
+static int32_t RR[MAXD], RG[MAXD], RB[MAXD];
+// what comes in this step, and the spill, leak and pour smoothed
 static int32_t INV[MAXB];
 static int64_t INR[MAXB], ING[MAXB], INB[MAXB];
 static int32_t OVS[MAXB], LKS[MAXB], HIT[MAXB];
-static int32_t OV[MAXB], OR[MAXB], OG[MAXB], OB[MAXB];  // the old tower while the tiers change
 // the bowl, a row at a time from the rim: half width, 256ths of an LED, and the area of the bottom k rows
 static int32_t WB[MAXD];
 static int32_t CUM[MAXD + 1];
@@ -78,7 +92,7 @@ static uint8_t* FB = nullptr;  // the frame, three bytes an LED
 static uint32_t seed = 1;
 static bool inited = false;
 static int32_t tacc = 0, t = 0, n = 0, D = 2, P8 = 0, TH8 = 0, CAP = 0, rref = 1;
-static int32_t pal = 0, mode = 0, timer = 0, glug = 0, ph1 = 0, ph2 = 0, ph3 = 0;
+static int32_t pal = 0, mode = 0, timer = 0, glug = 0, ph1 = 0, ph2 = 0, ph3 = 0, flow = 4096, spot = 32768;
 static int32_t aim = 8192, top8 = 0, head8 = 128 << 8, vtop = 0, vhead = 0, target = 0, rate = 0;
 static int64_t tray = 0;
 static int32_t tr = 0, tg = 0, tb = 0;
@@ -188,11 +202,23 @@ static void shape() {
 static void retier(int32_t nn) {
   const int32_t old = n;
   const int32_t oldCap = CAP;
+  for (int k = 0; k < MAXB * NL; k++) {
+    OLV[k] = LV[k];
+    OLR[k] = LR[k];
+    OLG[k] = LG[k];
+    OLB[k] = LB[k];
+  }
   for (int b = 0; b < MAXB; b++) {
-    OV[b] = VOL[b];
-    OR[b] = CR[b];
-    OG[b] = CG[b];
-    OB[b] = CB[b];
+    ONB[b] = NB[b];
+    OC[b * 9] = CR[b];
+    OC[b * 9 + 1] = CG[b];
+    OC[b * 9 + 2] = CB[b];
+    OC[b * 9 + 3] = OCR[b];
+    OC[b * 9 + 4] = OCG[b];
+    OC[b * 9 + 5] = OCB[b];
+    OC[b * 9 + 6] = KCR[b];
+    OC[b * 9 + 7] = KCG[b];
+    OC[b * 9 + 8] = KCB[b];
   }
   n = nn;
   shape();
@@ -202,16 +228,39 @@ static void retier(int32_t nn) {
       const int32_t io = r > 0 ? (i * ro + (r >> 1)) / r : 0;
       const int32_t s = idx(ro, io);
       const int32_t b = idx(r, i);
-      VOL[b] = oldCap > 0 ? (int32_t)(((int64_t)OV[s] * CAP) / oldCap) : 0;
-      CR[b] = OR[s];
-      CG[b] = OG[s];
-      CB[b] = OB[s];
+      // the bands, each scaled to the new glass, the ones that come to nothing dropped
+      int32_t m = 0;
+      int32_t v = 0;
+      for (int32_t k = 0; k < ONB[s]; k++) {
+        const int32_t lv = oldCap > 0 ? (int32_t)(((int64_t)OLV[s * NL + k] * CAP) / oldCap) : 0;
+        if (lv <= 0) continue;
+        LV[b * NL + m] = lv;
+        LR[b * NL + m] = OLR[s * NL + k];
+        LG[b * NL + m] = OLG[s * NL + k];
+        LB[b * NL + m] = OLB[s * NL + k];
+        v += lv;
+        m++;
+      }
+      NB[b] = m;
+      VOL[b] = v;
+      CR[b] = OC[s * 9];
+      CG[b] = OC[s * 9 + 1];
+      CB[b] = OC[s * 9 + 2];
+      OCR[b] = OC[s * 9 + 3];
+      OCG[b] = OC[s * 9 + 4];
+      OCB[b] = OC[s * 9 + 5];
+      KCR[b] = OC[s * 9 + 6];
+      KCG[b] = OC[s * 9 + 7];
+      KCB[b] = OC[s * 9 + 8];
       OVS[b] = 0;
       LKS[b] = 0;
       HIT[b] = 0;
     }
   }
-  for (int32_t b = idx(n, 0); b < MAXB; b++) VOL[b] = 0;
+  for (int32_t b = idx(n, 0); b < MAXB; b++) {
+    VOL[b] = 0;
+    NB[b] = 0;
+  }
 }
 
 static void step();
@@ -225,9 +274,16 @@ static void begin() {
   shape();
   for (int b = 0; b < MAXB; b++) {
     VOL[b] = 0;
+    NB[b] = 0;
     CR[b] = 0;
     CG[b] = 0;
     CB[b] = 0;
+    OCR[b] = 0;
+    OCG[b] = 0;
+    OCB[b] = 0;
+    KCR[b] = 0;
+    KCG[b] = 0;
+    KCB[b] = 0;
   }
   pal = rndInt(NPAL);
   mode = 0;  // 0 pouring, 1 between bottles
@@ -236,6 +292,8 @@ static void begin() {
   ph1 = rndInt(65536);
   ph2 = rndInt(65536);
   ph3 = rndInt(65536);
+  flow = 2048 + rndInt(4096);  // how fast this bottle pours, 4096ths
+  spot = rndInt(65536);        // which glass in reach it is poured into
   aim = 8192;
   top8 = 0;  // where the pour stream starts, and where its head has reached
   head8 = 128 << 8;
@@ -274,28 +332,32 @@ static void step() {
       timer = 180 + rndInt(240);
     } else {
       mode = 0;
-      timer = 900 + rndInt(900);
-      pal = (pal + 1 + rndInt(2) + NPAL) % NPAL;
+      timer = 480 + rndInt(720);
+      pal = (pal + 1 + rndInt(NPAL - 1)) % NPAL;
       ph3 = rndInt(65536);
+      flow = 2048 + rndInt(4096);
+      spot = rndInt(65536);
     }
   }
   if (mode == 0 && glug <= 0 && rndInt(1500) == 0) glug = 24;
   rate = 0;
   if (mode == 0) {
     const int32_t s = (sinA(tu * 37u + (uint32_t)ph1) + sinA(tu * 13u + (uint32_t)ph2)) >> 1;  // Q14
-    rate = (rref * (2662 + ((s * 1434) >> 14))) >> 12;
+    rate = (((rref * (2662 + ((s * 1434) >> 14))) >> 12) * flow) >> 12;
     if (glug > 0) {
       rate = (rate * 5) >> 1;
       glug--;
     }
   }
-  // where it lands
+  // where it lands: the top glass or a glass on the tower's edge, as far out as Aim reaches, and about it
   int32_t amp;
   const int32_t a0 = (P8 * 2250) >> 12;
   if (k4V <= 0) amp = (a0 * (k4V + 4096)) >> 12;
   else amp = a0 + ((((30 << 8) - a0) * k4V) >> 12);
+  const int32_t K = imin(n - 1, amp / (P8 >> 1));
+  const int32_t kk = ((spot * (2 * K + 1)) >> 16) - K;
   const int32_t wv = (sinA(tu * 11u + (uint32_t)ph3) * 3 + sinA(tu * 29u + (uint32_t)ph1 + (uint32_t)ph3)) >> 2;
-  aim = 8192 + ((amp * wv) >> 14);
+  aim = 8192 + ((kk * P8) >> 1) + ((((WB[0] * 1800) >> 12) * wv) >> 14);
   target = -1;
   for (int32_t r = 0; r < n && target < 0; r++) {
     const int32_t left = 8192 - (((r + 1) * P8) >> 1);
@@ -349,36 +411,134 @@ static void step() {
     }
   }
   int32_t lam;
-  if (k3V <= 0) lam = (109 * (k3V + 4096)) >> 12;
-  else lam = 109 + ((437 * k3V) >> 12);
+  if (k3V <= 0) lam = (20 * (k3V + 4096)) >> 12;
+  else lam = 20 + (((546 - 20) * k3V) >> 12);
   for (int32_t r = 0; r < n; r++) {
     for (int32_t i = 0; i <= r; i++) {
       const int32_t b = idx(r, i);
-      int32_t v = VOL[b] + INV[b];
-      if (INV[b] > 0) {
-        CR[b] = (int32_t)(((int64_t)CR[b] * VOL[b] + INR[b]) / v);
-        CG[b] = (int32_t)(((int64_t)CG[b] * VOL[b] + ING[b]) / v);
-        CB[b] = (int32_t)(((int64_t)CB[b] * VOL[b] + INB[b]) / v);
+      const int32_t base = b * NL;
+      int32_t v = VOL[b];
+      const int32_t inv = INV[b];
+      if (inv > 0) {
+        // what comes in floats on top: it joins the top band when its colour is near, else lies on it as a band of its own
+        const int32_t ir = (int32_t)(INR[b] / inv);
+        const int32_t ig = (int32_t)(ING[b] / inv);
+        const int32_t ib = (int32_t)(INB[b] / inv);
+        const int32_t top = base + NB[b] - 1;
+        if (NB[b] > 0 && iabs(LR[top] - ir) + iabs(LG[top] - ig) + iabs(LB[top] - ib) < MERGE) {
+          const int64_t lv = LV[top];
+          LR[top] = (int32_t)((LR[top] * lv + INR[b]) / (lv + inv));
+          LG[top] = (int32_t)((LG[top] * lv + ING[b]) / (lv + inv));
+          LB[top] = (int32_t)((LB[top] * lv + INB[b]) / (lv + inv));
+          LV[top] = (int32_t)(lv + inv);
+        } else {
+          if (NB[b] == NL) {
+            // no room for another band: the two oldest run together
+            const int64_t a0 = LV[base];
+            const int64_t a1 = LV[base + 1];
+            LR[base] = (int32_t)((LR[base] * a0 + LR[base + 1] * a1) / (a0 + a1));
+            LG[base] = (int32_t)((LG[base] * a0 + LG[base + 1] * a1) / (a0 + a1));
+            LB[base] = (int32_t)((LB[base] * a0 + LB[base + 1] * a1) / (a0 + a1));
+            LV[base] = (int32_t)(a0 + a1);
+            for (int k = 1; k < NL - 1; k++) {
+              LV[base + k] = LV[base + k + 1];
+              LR[base + k] = LR[base + k + 1];
+              LG[base + k] = LG[base + k + 1];
+              LB[base + k] = LB[base + k + 1];
+            }
+            NB[b]--;
+          }
+          const int32_t k = base + NB[b];
+          LV[k] = inv;
+          LR[k] = ir;
+          LG[k] = ig;
+          LB[k] = ib;
+          NB[b]++;
+        }
+        v += inv;
       }
+      // over the brim goes the top, band by band
       int32_t over = 0;
+      int64_t sr = 0;
+      int64_t sg = 0;
+      int64_t sb = 0;
       if (v > CAP) {
         over = v - CAP;
+        int32_t need = over;
+        while (need > 0) {
+          const int32_t k = base + NB[b] - 1;
+          const int32_t take = imin(need, LV[k]);
+          sr += (int64_t)LR[k] * take;
+          sg += (int64_t)LG[k] * take;
+          sb += (int64_t)LB[k] * take;
+          LV[k] -= take;
+          need -= take;
+          if (LV[k] == 0) NB[b]--;
+        }
         v = CAP;
+        OCR[b] = (int32_t)(sr / over);
+        OCG[b] = (int32_t)(sg / over);
+        OCB[b] = (int32_t)(sb / over);
       }
+      // and out of the pinhole the bottom
       int32_t lk = (int32_t)(((int64_t)v * lam + 65535) / 65536);
       if (lk > v) lk = v;
-      v -= lk;
+      if (lk > 0) {
+        int32_t need = lk;
+        int64_t kr = 0;
+        int64_t kg = 0;
+        int64_t kb = 0;
+        while (need > 0) {
+          const int32_t take = imin(need, LV[base]);
+          kr += (int64_t)LR[base] * take;
+          kg += (int64_t)LG[base] * take;
+          kb += (int64_t)LB[base] * take;
+          LV[base] -= take;
+          need -= take;
+          if (LV[base] == 0) {
+            for (int32_t k = 0; k < NB[b] - 1; k++) {
+              LV[base + k] = LV[base + k + 1];
+              LR[base + k] = LR[base + k + 1];
+              LG[base + k] = LG[base + k + 1];
+              LB[base + k] = LB[base + k + 1];
+            }
+            NB[b]--;
+          }
+        }
+        KCR[b] = (int32_t)(kr / lk);
+        KCG[b] = (int32_t)(kg / lk);
+        KCB[b] = (int32_t)(kb / lk);
+        // the hollow stem takes it down to the tray
+        trayIn += lk;
+        trayR += kr;
+        trayG += kg;
+        trayB += kb;
+        v -= lk;
+      }
       VOL[b] = v;
+      if (v > 0) {
+        int64_t mr = 0;
+        int64_t mg = 0;
+        int64_t mb = 0;
+        for (int32_t k = base; k < base + NB[b]; k++) {
+          mr += (int64_t)LR[k] * LV[k];
+          mg += (int64_t)LG[k] * LV[k];
+          mb += (int64_t)LB[k] * LV[k];
+        }
+        CR[b] = (int32_t)(mr / v);
+        CG[b] = (int32_t)(mg / v);
+        CB[b] = (int32_t)(mb / v);
+      }
       const int32_t os = (int32_t)(((int64_t)over * 4096) / rref < 16384 ? ((int64_t)over * 4096) / rref : 16384);
       const int32_t ls = (int32_t)(((int64_t)lk * 32768) / rref < 16384 ? ((int64_t)lk * 32768) / rref : 16384);
       OVS[b] += (os - OVS[b]) >> 3;
       LKS[b] += (ls - LKS[b]) >> 4;
       HIT[b] += ((b == target && rate > 0 ? 4096 : 0) - HIT[b]) >> 3;
-      const int32_t down = over + lk;
+      const int32_t down = over;
       if (down > 0) {
-        const int64_t cr = CR[b];
-        const int64_t cg = CG[b];
-        const int64_t cb = CB[b];
+        const int64_t cr = OCR[b];
+        const int64_t cg = OCG[b];
+        const int64_t cb = OCB[b];
         if (r + 1 < n) {
           const int32_t h = down / 2;
           const int32_t c1 = idx(r + 1, i);
@@ -555,9 +715,39 @@ void draw() {
       int32_t srow;
       int32_t spart;
       surface(VOL[b], srow, spart);
-      const int32_t lr = CR[b] >> 8;
-      const int32_t lg = CG[b] >> 8;
-      const int32_t lb = CB[b] >> 8;
+      // the colour of each wet row, from the bands it crosses
+      {
+        const int32_t base = b * NL;
+        int32_t k = 0;
+        int32_t bl = 0;
+        for (int32_t q = 0; q < D; q++) {
+          const int32_t lo = CUM[q];
+          const int32_t hi = imin(CUM[q + 1], VOL[b]);
+          if (hi <= lo) break;
+          while (k < NB[b] - 1 && bl + LV[base + k] <= lo) {
+            bl += LV[base + k];
+            k++;
+          }
+          int64_t ar = 0;
+          int64_t ag = 0;
+          int64_t ab = 0;
+          int32_t kk = k;
+          int32_t kl = bl;
+          while (kk < NB[b] && kl < hi) {
+            const int32_t kh = kl + LV[base + kk];
+            const int32_t ov = imin(kh, hi) - imax(kl, lo);
+            ar += (int64_t)LR[base + kk] * ov;
+            ag += (int64_t)LG[base + kk] * ov;
+            ab += (int64_t)LB[base + kk] * ov;
+            kl = kh;
+            kk++;
+          }
+          const int32_t j = D - 1 - q;
+          RR[j] = (int32_t)(ar / (hi - lo)) >> 8;
+          RG[j] = (int32_t)(ag / (hi - lo)) >> 8;
+          RB[j] = (int32_t)(ab / (hi - lo)) >> 8;
+        }
+      }
       for (int32_t j = 0; j < D; j++) {
         const int32_t y = rim + j;
         if (y < 0 || y >= H) continue;
@@ -597,9 +787,9 @@ void draw() {
             int32_t s = 256 - deep * 6;
             if (dx < -(w >> 1) && dx > -((w * 5) >> 3)) s += 40;
             if (s < 150) s = 150;
-            ir = (lr * s) >> 8;
-            ig = (lg * s) >> 8;
-            ib = (lb * s) >> 8;
+            ir = (RR[j] * s) >> 8;
+            ig = (RG[j] * s) >> 8;
+            ib = (RB[j] * s) >> 8;
             if (j == srow || (j == srow + 1 && spart < 128)) {
               ir += (255 - ir) >> 2;
               ig += (255 - ig) >> 2;
@@ -627,9 +817,12 @@ void draw() {
       // the stem and the foot, lit by what runs down it
       const int32_t sx = cx >> 8;
       const int32_t lk = LKS[b];
+      const int32_t kr = KCR[b] >> 8;
+      const int32_t kg = KCG[b] >> 8;
+      const int32_t kb = KCB[b] >> 8;
       for (int32_t y = rim + D; y < foot; y++) {
         if (y < 0 || y >= H) continue;
-        addPx(sx, y, 20 + ((lr * lk) >> 13), 22 + ((lg * lk) >> 13), 26 + ((lb * lk) >> 13));
+        addPx(sx, y, 20 + ((kr * lk) >> 13), 22 + ((kg * lk) >> 13), 26 + ((kb * lk) >> 13));
       }
       const int32_t fw = (P8 * 1100) >> 12;
       for (int32_t x = (cx - fw) >> 8; x <= (cx + fw) >> 8; x++) addPx(x, foot, 34, 38, 46);
@@ -657,7 +850,7 @@ void draw() {
         } else {
           y1 = FLOOR + 1;
         }
-        thread(x8, w8, rim, y1, CR[b], CG[b], CB[b], br, b * 9000 + s * 3000);
+        thread(x8, w8, rim, y1, OCR[b], OCG[b], OCB[b], br, b * 9000 + s * 3000);
       }
     }
   }
