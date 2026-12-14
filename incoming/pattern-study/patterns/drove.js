@@ -134,10 +134,10 @@ const GG = new Int32Array(256);
 const GB = new Int32Array(256);
 {
   const keys = [
-    [0, 96, 74, 44],
-    [50, 118, 112, 56],
-    [130, 92, 118, 46],
-    [255, 34, 86, 30],
+    [0, 70, 54, 32],
+    [50, 86, 82, 40],
+    [130, 66, 86, 34],
+    [255, 24, 62, 22],
   ];
   for (let L = 0; L < 256; L++) {
     let s = 0;
@@ -1229,6 +1229,16 @@ function head(cx, cy, cr, cg, cb) {
   }
 }
 
+// a heading at full length in NX, NY, or straight across if there is none
+const QX = new Int32Array(MAXS);
+const QY = new Int32Array(MAXS);
+function whole(hx, hy) {
+  if (unit(hx, hy) === 0) {
+    NX = 4096;
+    NY = 0;
+  }
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
@@ -1278,21 +1288,31 @@ export function draw(display, params) {
       if (bb < 0) bb = 0;
       if (s !== 0) {
         // the trodden dust of a gateway
-        r += ((146 - r) * s) >> 6;
-        gg += ((124 - gg) * s) >> 6;
-        bb += ((86 - bb) * s) >> 6;
+        r += ((122 - r) * s) >> 6;
+        gg += ((104 - gg) * s) >> 6;
+        bb += ((72 - bb) * s) >> 6;
       }
       FB[kk] = (r * sh) >> 8;
       FB[kk + 1] = (gg * sh) >> 8;
       FB[kk + 2] = (bb * sh) >> 8;
     }
   }
+  // each heading made whole again: one that turns right round shrinks through nothing on
+  // the way, and a body drawn along it swells into a square with a white corner
   const n = st.n;
-  for (let i = 0; i < n; i++) shadow(st.sx[i], st.sy[i], st.hx[i], st.hy[i], SA, SB);
-  shadow(st.dx, st.dy, st.dhx, st.dhy, DA, DB);
   for (let i = 0; i < n; i++) {
-    const hx = st.hx[i];
-    const hy = st.hy[i];
+    whole(st.hx[i], st.hy[i]);
+    QX[i] = NX;
+    QY[i] = NY;
+  }
+  whole(st.dhx, st.dhy);
+  const qdx = NX;
+  const qdy = NY;
+  for (let i = 0; i < n; i++) shadow(st.sx[i], st.sy[i], QX[i], QY[i], SA, SB);
+  shadow(st.dx, st.dy, qdx, qdy, DA, DB);
+  for (let i = 0; i < n; i++) {
+    const hx = QX[i];
+    const hy = QY[i];
     if (i === st.black) body(st.sx[i], st.sy[i], hx, hy, SA, SB, 70, 62, 58, false);
     else {
       const t = st.tone[i];
@@ -1300,8 +1320,8 @@ export function draw(display, params) {
     }
     head(st.sx[i] + ((hx * 486) >> 12), st.sy[i] + ((hy * 486) >> 12), 30, 26, 24);
   }
-  body(st.dx, st.dy, st.dhx, st.dhy, DA, DB, 34, 30, 30, true);
-  head(st.dx + ((st.dhx * 590) >> 12), st.dy + ((st.dhy * 590) >> 12), 26, 22, 22);
+  body(st.dx, st.dy, qdx, qdy, DA, DB, 34, 30, 30, true);
+  head(st.dx + ((qdx * 590) >> 12), st.dy + ((qdy * 590) >> 12), 26, 22, 22);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const k = (y * W + x) * 3;

@@ -1137,7 +1137,7 @@ void setup() {
   }
   {
     // the grass by its length: bare earth, worn, grazed and long
-    static const int32_t KEYS[4][4] = {{0, 96, 74, 44}, {50, 118, 112, 56}, {130, 92, 118, 46}, {255, 34, 86, 30}};
+    static const int32_t KEYS[4][4] = {{0, 70, 54, 32}, {50, 86, 82, 40}, {130, 66, 86, 34}, {255, 24, 62, 22}};
     for (int32_t L = 0; L < 256; L++) {
       int32_t s = 0;
       while (L > KEYS[s + 1][0]) s++;
@@ -1343,6 +1343,15 @@ static void head(int32_t cx, int32_t cy, int32_t cr, int32_t cg, int32_t cb) {
 
 // the grass, bilinear between the 2 by 2 cells, with its nap, the stones and
 // their shadow, into the kept field: the LEDs of row y whose bits are set
+// a heading at full length in NX, NY, or straight across if there is none
+static int32_t QX[MAXS], QY[MAXS];
+static void whole(int32_t x, int32_t y) {
+  if (unit(x, y) == 0) {
+    NX = 4096;
+    NY = 0;
+  }
+}
+
 static void paintRow(int32_t y, uint32_t lo, uint32_t hi) {
   const uint8_t* const wo = WO + y * W;
   const uint8_t* const sh = SH + y * W;
@@ -1394,9 +1403,9 @@ static void paintRow(int32_t y, uint32_t lo, uint32_t hi) {
       if (bb < 0) bb = 0;
       if (s != 0) {
         // the trodden dust of a gateway
-        r += ((146 - r) * s) >> 6;
-        gg += ((124 - gg) * s) >> 6;
-        bb += ((86 - bb) * s) >> 6;
+        r += ((122 - r) * s) >> 6;
+        gg += ((104 - gg) * s) >> 6;
+        bb += ((72 - bb) * s) >> 6;
       }
       px[0] = (uint8_t)((r * shv) >> 8);
       px[1] = (uint8_t)((gg * shv) >> 8);
@@ -1444,12 +1453,22 @@ void draw() {
     }
   }
   memcpy(FB, BG, W * H * 3);
+  // each heading made whole again: one that turns right round shrinks through nothing on
+  // the way, and a body drawn along it swells into a square with a white corner
   const int32_t n = nS;
-  for (int32_t i = 0; i < n; i++) shadow(sx[i], sy[i], hx[i], hy[i], SA, SB);
-  shadow(dx, dy, dhx, dhy, DA, DB);
   for (int32_t i = 0; i < n; i++) {
-    const int32_t qx = hx[i];
-    const int32_t qy = hy[i];
+    whole(hx[i], hy[i]);
+    QX[i] = NX;
+    QY[i] = NY;
+  }
+  whole(dhx, dhy);
+  const int32_t qdx = NX;
+  const int32_t qdy = NY;
+  for (int32_t i = 0; i < n; i++) shadow(sx[i], sy[i], QX[i], QY[i], SA, SB);
+  shadow(dx, dy, qdx, qdy, DA, DB);
+  for (int32_t i = 0; i < n; i++) {
+    const int32_t qx = QX[i];
+    const int32_t qy = QY[i];
     if (i == black) body(sx[i], sy[i], qx, qy, SA, SB, 70, 62, 58, false);
     else {
       const int32_t tn = tone[i];
@@ -1457,8 +1476,8 @@ void draw() {
     }
     head(sx[i] + ((qx * 486) >> 12), sy[i] + ((qy * 486) >> 12), 30, 26, 24);
   }
-  body(dx, dy, dhx, dhy, DA, DB, 34, 30, 30, true);
-  head(dx + ((dhx * 590) >> 12), dy + ((dhy * 590) >> 12), 26, 22, 22);
+  body(dx, dy, qdx, qdy, DA, DB, 34, 30, 30, true);
+  head(dx + ((qdx * 590) >> 12), dy + ((qdy * 590) >> 12), 26, 22, 22);
   const uint8_t* px = FB;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, px += 3) PFCanvas::setPixel(x, y, px[0], px[1], px[2]);
