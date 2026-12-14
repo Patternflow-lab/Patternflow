@@ -11,7 +11,7 @@
 //
 // Cost. Two steps a frame at 30 frames a second. A step moves the hot air
 // of 1540 block cells up one row, melts and refreezes them, and sweeps the
-// light over all 2048 cells once, each way in turn. Drawing works out one
+// light over all 2048 cells every other step, each way in turn. Drawing works out one
 // level a cell and lays the LEDs between cells from two lines of four
 // lookups. The cell fields are allocated once in setup().
 // Everything is integers, so this copy and the JavaScript draw the same LEDs.
@@ -75,7 +75,8 @@ static int32_t* VV = nullptr;   // how bright each cell looks
 static int32_t* MM = nullptr;   // and how much of it is ice
 static int32_t* RV = nullptr;   // both laid across each row of cells at the LEDs' places
 static int32_t* RM = nullptr;
-static uint8_t* PAL = nullptr;  // the colour of each level for ice from none to solid in sixteenths
+static uint32_t* PAL = nullptr;  // the colour of each level for ice from none to solid in sixteenths
+static int32_t IXT[W], FXT[W];   // where each column of LEDs falls between two cells, and how far
 static uint8_t* BUB = nullptr;  // air bubbles frozen into the block
 static uint8_t* FR = nullptr;
 static uint8_t* FG = nullptr;
@@ -91,6 +92,7 @@ static uint32_t seed = 1;
 static int32_t k1V = 0, k2V = 2048, k3V = 0, k4V = 245;
 static int32_t exS = 0;
 static int32_t palBg = -1;
+static uint32_t fs = 0;
 static uint32_t steps = 0;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -265,7 +267,6 @@ static void step() {
   }
 
   // hot air: each open cell sends most of its heat up and a little to each side; ice it meets is warmed
-  for (int c = 0; c < NC; c++) HN[c] = 0;
   for (int i = 0; i < MAXC; i++)
     if (CS[i] != 0) HT[(CY[i] - 1) * GW + CX[i]] += (CF[i] * 1600) >> 12;
   for (int y = BY0; y < BY1; y++) {
@@ -290,9 +291,13 @@ static void step() {
       HN[c] += h - tu - ts - ts;
     }
   }
-  for (int c = 0; c < NC; c++) HT[c] = HN[c];
+  for (int c = BY0 * GW; c < BY1 * GW; c++) {
+    HT[c] = HN[c];
+    HN[c] = 0;
+  }
 
-  // melting, and the cold closing what is not warmed
+  // melting, and the cold closing what is not warmed; then how much light each cell passes on
+  const int32_t ab = 2 + (((4096 - k3V) * 20) >> 12) + (k3V < 0 ? (-k3V * 8) >> 12 : 0);
   const int32_t mk = pow2(2000, -((k1V * 3) >> 1));
   const int32_t fz = pow2(768, k1V * 2);
   for (int y = BY0; y < BY1; y++) {
@@ -319,6 +324,12 @@ static void step() {
         CL[c] = cl > 4096 ? 4096 : cl;
       }
       IC[c] = v;
+      if (v < AIRTH)
+        TR[c] = 4060;
+      else {
+        const int32_t cl = CL[c] + ((CORE[c] * (4096 - k3V)) >> 13);
+        TR[c] = 4094 - (((ab + ((cl * 12) >> 12)) * v) >> 12);
+      }
     }
   }
   if ((steps & 7) == 0)
@@ -327,29 +338,22 @@ static void step() {
     if (CS[i] == 0) continue;
     IC[CY[i] * GW + CX[i]] = 0;
     IC[(CY[i] - 1) * GW + CX[i]] = 0;
+    TR[CY[i] * GW + CX[i]] = 4060;
   }
 
-  // light: one sweep a step, each way in turn, the flames held at their brightness
-  const int32_t ab = 2 + (((4096 - k3V) * 20) >> 12) + (k3V < 0 ? (-k3V * 8) >> 12 : 0);
-  for (int c = 0; c < NC; c++) {
-    const uint8_t m = MASK[c];
-    SRC[c] = 0;
-    if (m == 0) TR[c] = 3300;
-    else if (m == 1 && IC[c] < AIRTH) TR[c] = 4090;
-    else if (m == 2) TR[c] = 3800;
-    else {
-      const int32_t cl = CL[c] + ((CORE[c] * (4096 - k3V)) >> 13);
-      TR[c] = 4094 - (((ab + ((cl * 12) >> 12)) * IC[c]) >> 12);
+  // light: a sweep every other step, each way in turn, the flames held at their brightness
+  if ((steps & 1) == 0) {
+    for (int i = 0; i < MAXC; i++)
+      if (CS[i] != 0) SRC[(CY[i] - 1) * GW + CX[i]] = CF[i] * 64;
+    if (steps & 2) {
+      for (int y = GH - 2; y >= 1; y--)
+        for (int x = GW - 2; x >= 1; x--) glow(y * GW + x);
+    } else {
+      for (int y = 1; y < GH - 1; y++)
+        for (int x = 1; x < GW - 1; x++) glow(y * GW + x);
     }
-  }
-  for (int i = 0; i < MAXC; i++)
-    if (CS[i] != 0) SRC[(CY[i] - 1) * GW + CX[i]] = CF[i] * 64;
-  if (steps & 1) {
-    for (int y = GH - 2; y >= 1; y--)
-      for (int x = GW - 2; x >= 1; x--) glow(y * GW + x);
-  } else {
-    for (int y = 1; y < GH - 1; y++)
-      for (int x = 1; x < GW - 1; x++) glow(y * GW + x);
+    for (int i = 0; i < MAXC; i++)
+      if (CS[i] != 0) SRC[(CY[i] - 1) * GW + CX[i]] = 0;
   }
   // now and then the warmed ice cracks beside a chimney, all at once, and the crack fades as it fills
   for (int k = 0; k < MAXK; k++) {
@@ -378,8 +382,8 @@ static void step() {
   // the eye settles to how much flame there is
   int32_t sum = 0;
   for (int i = 0; i < MAXC; i++) sum += CF[i];
-  const int32_t ex = sum > 0 ? lg(sum) - 3072 : -1024;
-  exS += (((ex < -1024 ? -1024 : ex) << 4) - exS) >> 7;
+  const int32_t ex = sum > 0 ? lg(sum) - 3072 : -384;
+  exS += (((ex < -384 ? -384 : ex) << 4) - exS) >> 7;
   steps++;
 }
 
@@ -410,6 +414,7 @@ static void begin() {
       HD[y * GW + x] = 2400 + ((v * 2400) >> 12) + rndInt(500);
     }
   }
+  fs = nextR();
   for (int p = 0; p < NPIX; p++) {
     const int32_t r = rndInt(4096);
     BUB[p] = (uint8_t)(r < 200 ? 60 + rndInt(196) : 0);
@@ -483,8 +488,18 @@ void setup() {
       {0, 0, 1, 4}, {40, 2, 10, 34}, {90, 10, 50, 110}, {150, 50, 140, 200}, {200, 150, 210, 235}, {235, 215, 232, 238}, {255, 245, 242, 225},
   };
   static const int32_t HOL_PTS[6][4] = {
-      {0, 0, 0, 0}, {60, 64, 16, 0}, {120, 185, 70, 8}, {180, 235, 130, 35}, {228, 255, 185, 80}, {255, 255, 215, 130},
+      {0, 0, 0, 0}, {60, 60, 12, 0}, {120, 170, 55, 4}, {180, 240, 115, 18}, {228, 255, 170, 55}, {255, 255, 220, 130},
   };
+  for (int x = 0; x < W; x++) {
+    int32_t gx = x * 128 - 64;
+    if (gx < 0) gx = 0;
+    IXT[x] = gx >> 8;
+    FXT[x] = gx & 255;
+    if (IXT[x] >= GW - 1) {
+      IXT[x] = GW - 2;
+      FXT[x] = 255;
+    }
+  }
   ramp(ICEP, ICE_PTS, 7);
   ramp(HOLP, HOL_PTS, 6);
   if (!IC) {
@@ -501,7 +516,8 @@ void setup() {
     MM = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
     RV = (int32_t*)PFMem::alloc(GH * W * sizeof(int32_t));
     RM = (int32_t*)PFMem::alloc(GH * W * sizeof(int32_t));
-    PAL = (uint8_t*)PFMem::alloc(17 * 256 * 3);
+    PAL = (uint32_t*)PFMem::alloc(17 * 256 * sizeof(uint32_t));
+    for (int c = 0; c < NC; c++) TR[c] = MASK[c] == 0 ? 3300 : MASK[c] == 2 ? 3800 : 4096;
     BUB = (uint8_t*)PFMem::alloc(NPIX);
     FR = (uint8_t*)PFMem::alloc(NPIX);
     FG = (uint8_t*)PFMem::alloc(NPIX);
@@ -548,10 +564,7 @@ static void layPalette(int32_t bg) {
       r += rim;
       g += (rim * 7) >> 3;
       b += (rim * 5) >> 3;
-      const int32_t k = (mq * 256 + t) * 3;
-      PAL[k] = (uint8_t)(r > 255 ? 255 : r);
-      PAL[k + 1] = (uint8_t)(g > 255 ? 255 : g);
-      PAL[k + 2] = (uint8_t)(b > 255 ? 255 : b);
+      PAL[mq * 256 + t] = (uint32_t)(r > 255 ? 255 : r) | ((uint32_t)(g > 255 ? 255 : g) << 8) | ((uint32_t)(b > 255 ? 255 : b) << 16);
     }
   }
 }
@@ -575,11 +588,19 @@ void draw() {
     int32_t v;
     int32_t mm = 4096;
     if (m == 1) {
-      mm = IC[c];
+      // a hollow with its flame's hot air in it glows with the flame; one gone cold is a dark slot in the ice
+      const int32_t ic = IC[c];
+      int32_t h = HT[c];
+      if (HT[c - 1] > h) h = HT[c - 1];
+      if (HT[c + 1] > h) h = HT[c + 1];
+      if (HT[c - GW] > h) h = HT[c - GW];
+      if (HT[c - 2 * GW] > h) h = HT[c - 2 * GW];
+      const int32_t w = h >= 512 ? 4096 : h * 8;
       const int32_t cl = CL[c] + ((CORE[c] * (4096 - k3V)) >> 13);
       const int32_t vi = (l * (sci + ((cl * 4000) >> 12))) >> 13;
-      const int32_t va = l;
-      v = va + (((vi - va) * mm) >> 12) + (FACE[c] ? 300 : 60);
+      const int32_t va = (l * (1024 + ((3072 * w) >> 12))) >> 12;
+      v = va + (((vi - va) * ic) >> 12) + (FACE[c] ? 300 : 60);
+      mm = ic + (((((4096 - ic) * (4096 - w)) >> 12) * 3) >> 2);
     } else if (m == 2)
       v = (l * 5) >> 2;
     else
@@ -591,15 +612,8 @@ void draw() {
   }
   for (int cy = 0; cy < GH; cy++) {
     for (int x = 0; x < W; x++) {
-      int32_t gx = x * 128 - 64;
-      if (gx < 0) gx = 0;
-      int32_t ix = gx >> 8;
-      int32_t fx = gx & 255;
-      if (ix >= GW - 1) {
-        ix = GW - 2;
-        fx = 255;
-      }
-      const int c = cy * GW + ix;
+      const int32_t fx = FXT[x];
+      const int c = cy * GW + IXT[x];
       RV[cy * W + x] = VV[c] + (((VV[c + 1] - VV[c]) * fx) >> 8);
       RM[cy * W + x] = MM[c] + (((MM[c + 1] - MM[c]) * fx) >> 8);
     }
@@ -622,21 +636,45 @@ void draw() {
       const int32_t t = v0 + (((rv1[x] - v0) * fy) >> 8);
       const int32_t m0 = rm0[x];
       const int32_t m = m0 + (((rm1[x] - m0) * fy) >> 8);
-      const int32_t k = ((((m + 128) >> 8) * 256) + t) * 3;
+      const uint32_t col = PAL[((m + 128) >> 8) * 256 + t];
       const int p = y * W + x;
       const int32_t bb = BUB[p];
       if (bb && m > 2048) {
         const int32_t s = (((bb * t) >> 8) * bg) >> 12;
-        const int32_t r = PAL[k] + (s >> 1);
-        const int32_t g = PAL[k + 1] + s;
-        const int32_t b = PAL[k + 2] + s;
+        const int32_t r = (int32_t)(col & 255) + (s >> 1);
+        const int32_t g = (int32_t)((col >> 8) & 255) + s;
+        const int32_t b = (int32_t)(col >> 16) + s;
         FR[p] = (uint8_t)(r > 255 ? 255 : r);
         FG[p] = (uint8_t)(g > 255 ? 255 : g);
         FB[p] = (uint8_t)(b > 255 ? 255 : b);
       } else {
-        FR[p] = PAL[k];
-        FG[p] = PAL[k + 1];
-        FB[p] = PAL[k + 2];
+        FR[p] = (uint8_t)(col & 255);
+        FG[p] = (uint8_t)((col >> 8) & 255);
+        FB[p] = (uint8_t)(col >> 16);
+      }
+    }
+  }
+  // rime on the outside of the block, as deep as the night is cold, lit by what light gets out
+  const int32_t fd = ((k1V + 4096) * 4) >> 13;
+  if (fd > 0) {
+    for (int32_t y = 12 - fd; y < 122; y++) {
+      const int32_t dy = y < 12 ? 12 - y : 0;
+      for (int32_t x = 0; x < W; x++) {
+        if (y >= 12 && x == 4) x = 60;
+        const int32_t dx = x < 4 ? 4 - x : x > 59 ? x - 59 : 0;
+        const int32_t d = dx > dy ? dx : dy;
+        if (d < 1 || d > fd) continue;
+        const int32_t h = (int32_t)(((uint32_t)(y * W + x) ^ fs) * 0x9e3779b1u >> 24);
+        if (h <= 20 + d * 50) continue;
+        const int c = ((y < 12 ? 12 : y) >> 1) * GW + ((x < 4 ? 4 : x > 59 ? 59 : x) >> 1);
+        int32_t b = (((h >> 1) + 30) * (20 + VV[c])) >> 8;
+        if (b > 255) b = 255;
+        const int p = y * W + x;
+        const int32_t r = (b * 13) >> 4;
+        const int32_t g = (b * 15) >> 4;
+        if (FR[p] < r) FR[p] = (uint8_t)r;
+        if (FG[p] < g) FG[p] = (uint8_t)g;
+        if (FB[p] < b) FB[p] = (uint8_t)b;
       }
     }
   }
@@ -679,7 +717,7 @@ void draw() {
         FB[p] = (uint8_t)((80 + ((f * 20) >> 12)) >> dy);
       }
     }
-    const int32_t hf = (f * (4 + (CK[i] >> 8))) >> 12;
+    const int32_t hf = (f * (5 + (CK[i] >> 8))) >> 12;
     for (int32_t k = 0; k < hf; k++) {
       const int32_t y = y0 - 1 - k;
       if (y < 0) break;

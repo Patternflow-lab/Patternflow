@@ -148,11 +148,11 @@ const ICEP = ramp([
 ]);
 const HOLP = ramp([
   [0, 0, 0, 0],
-  [60, 64, 16, 0],
-  [120, 185, 70, 8],
-  [180, 235, 130, 35],
-  [228, 255, 185, 80],
-  [255, 255, 215, 130],
+  [60, 60, 12, 0],
+  [120, 170, 55, 4],
+  [180, 240, 115, 18],
+  [228, 255, 170, 55],
+  [255, 255, 220, 130],
 ]);
 
 const IC = new Int32Array(NC); // ice, 4096 solid
@@ -164,13 +164,27 @@ const HD = new Int32Array(NC); // how hard the ice is to melt there, 4096ths
 const LT = new Int32Array(NC); // light
 const TR = new Int32Array(NC); // how much light a cell passes on, 4096 none lost
 const SRC = new Int32Array(NC); // light held at a flame
+for (let c = 0; c < NC; c++) TR[c] = MASK[c] === 0 ? 3300 : MASK[c] === 2 ? 3800 : 4096;
 const VV = new Int32Array(NC); // how bright each cell looks, 0 to 255
 const MM = new Int32Array(NC); // and how much of it is ice
 const RV = new Int32Array(GH * W); // both laid across each row of cells at the LEDs' places
 const RM = new Int32Array(GH * W);
 // the colour of each level for ice from none to solid in sixteenths, with the wet wall of a hollow where it is
 // half melted; it changes with Clarity, so it is laid again when that knob moves
-const PAL = new Uint8Array(17 * 256 * 3);
+const PAL = new Uint32Array(17 * 256);
+// where each column of LEDs falls between two cells, and how far
+const IXT = new Int32Array(W);
+const FXT = new Int32Array(W);
+for (let x = 0; x < W; x++) {
+  let gx = x * 128 - 64;
+  if (gx < 0) gx = 0;
+  IXT[x] = gx >> 8;
+  FXT[x] = gx & 255;
+  if (IXT[x] >= GW - 1) {
+    IXT[x] = GW - 2;
+    FXT[x] = 255;
+  }
+}
 const BUB = new Uint8Array(NP); // air bubbles frozen into the block
 const LAT = new Int32Array(9 * 17); // a lattice of hardness every four cells
 const FR = new Uint8Array(NP);
@@ -200,7 +214,7 @@ const KA = new Int32Array(MAXK);
 const KS = new Int32Array(MAXK);
 
 function newState() {
-  return { seed: 1, k1: 0, k2: 2048, k3: 0, k4: 245, ex: 0, palBg: -1, steps: 0, tacc: 0, init: false };
+  return { seed: 1, k1: 0, k2: 2048, k3: 0, k4: 245, ex: 0, fs: 0, palBg: -1, steps: 0, tacc: 0, init: false };
 }
 function readKnobs(st, kv) {
   st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
@@ -320,7 +334,6 @@ function step(st) {
   }
 
   // hot air: each open cell sends most of its heat up and a little to each side; ice it meets is warmed
-  for (let c = 0; c < NC; c++) HN[c] = 0;
   for (let i = 0; i < MAXC; i++) if (CS[i] !== 0) HT[(CY[i] - 1) * GW + CX[i]] += (CF[i] * 1600) >> 12;
   for (let y = BY0; y < BY1; y++) {
     for (let x = BX0; x < BX1; x++) {
@@ -345,9 +358,13 @@ function step(st) {
       HN[c] += h - tu - ts - ts;
     }
   }
-  for (let c = 0; c < NC; c++) HT[c] = HN[c];
+  for (let c = BY0 * GW; c < BY1 * GW; c++) {
+    HT[c] = HN[c];
+    HN[c] = 0;
+  }
 
-  // melting, and the cold closing what is not warmed
+  // melting, and the cold closing what is not warmed; then how much light each cell passes on
+  const ab = 2 + (((4096 - st.k3) * 20) >> 12) + (st.k3 < 0 ? (-st.k3 * 8) >> 12 : 0);
   const mk = pow2(2000, -((st.k1 * 3) >> 1));
   const fz = pow2(768, st.k1 * 2);
   for (let y = BY0; y < BY1; y++) {
@@ -374,6 +391,11 @@ function step(st) {
         CL[c] = cl > 4096 ? 4096 : cl;
       }
       IC[c] = v;
+      if (v < AIRTH) TR[c] = 4060;
+      else {
+        const cl = CL[c] + ((CORE[c] * (4096 - st.k3)) >> 13);
+        TR[c] = 4094 - (((ab + ((cl * 12) >> 12)) * v) >> 12);
+      }
     }
   }
   if ((st.steps & 7) === 0) for (let c = 0; c < NC; c++) CL[c] -= CL[c] >> 8;
@@ -381,24 +403,16 @@ function step(st) {
     if (CS[i] === 0) continue;
     IC[CY[i] * GW + CX[i]] = 0;
     IC[(CY[i] - 1) * GW + CX[i]] = 0;
+    TR[CY[i] * GW + CX[i]] = 4060;
   }
 
-  // light: one sweep a step, each way in turn, the flames held at their brightness
-  const ab = 2 + (((4096 - st.k3) * 20) >> 12) + (st.k3 < 0 ? (-st.k3 * 8) >> 12 : 0);
-  for (let c = 0; c < NC; c++) {
-    const m = MASK[c];
-    SRC[c] = 0;
-    if (m === 0) TR[c] = 3300;
-    else if (m === 1 && IC[c] < AIRTH) TR[c] = 4090;
-    else if (m === 2) TR[c] = 3800;
-    else {
-      const cl = CL[c] + ((CORE[c] * (4096 - st.k3)) >> 13);
-      TR[c] = 4094 - (((ab + ((cl * 12) >> 12)) * IC[c]) >> 12);
-    }
+  // light: a sweep every other step, each way in turn, the flames held at their brightness
+  if ((st.steps & 1) === 0) {
+    for (let i = 0; i < MAXC; i++) if (CS[i] !== 0) SRC[(CY[i] - 1) * GW + CX[i]] = CF[i] * 64;
+    if (st.steps & 2) for (let y = GH - 2; y >= 1; y--) for (let x = GW - 2; x >= 1; x--) glow(y * GW + x);
+    else for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) glow(y * GW + x);
+    for (let i = 0; i < MAXC; i++) if (CS[i] !== 0) SRC[(CY[i] - 1) * GW + CX[i]] = 0;
   }
-  for (let i = 0; i < MAXC; i++) if (CS[i] !== 0) SRC[(CY[i] - 1) * GW + CX[i]] = CF[i] * 64;
-  if (st.steps & 1) for (let y = GH - 2; y >= 1; y--) for (let x = GW - 2; x >= 1; x--) glow(y * GW + x);
-  else for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) glow(y * GW + x);
   // now and then the warmed ice cracks beside a chimney, all at once, and the crack fades as it fills
   for (let k = 0; k < MAXK; k++) {
     if (KS[k] > 0) {
@@ -425,8 +439,8 @@ function step(st) {
   // the eye settles to how much flame there is
   let sum = 0;
   for (let i = 0; i < MAXC; i++) sum += CF[i];
-  const ex = sum > 0 ? lg(sum) - 3072 : -1024;
-  st.ex += (((ex < -1024 ? -1024 : ex) << 4) - st.ex) >> 7;
+  const ex = sum > 0 ? lg(sum) - 3072 : -384;
+  st.ex += (((ex < -384 ? -384 : ex) << 4) - st.ex) >> 7;
   st.steps++;
 }
 
@@ -473,6 +487,7 @@ function begin(st) {
       HD[y * GW + x] = 2400 + ((v * 2400) >> 12) + rndInt(st, 500);
     }
   }
+  st.fs = next(st);
   for (let p = 0; p < NP; p++) {
     const r = rndInt(st, 4096);
     BUB[p] = r < 200 ? 60 + rndInt(st, 196) : 0;
@@ -511,10 +526,7 @@ function layPalette(bg) {
       r += rim;
       g += (rim * 7) >> 3;
       b += (rim * 5) >> 3;
-      const k = (mq * 256 + t) * 3;
-      PAL[k] = r > 255 ? 255 : r;
-      PAL[k + 1] = g > 255 ? 255 : g;
-      PAL[k + 2] = b > 255 ? 255 : b;
+      PAL[mq * 256 + t] = (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 8) | ((b > 255 ? 255 : b) << 16);
     }
   }
 }
@@ -535,11 +547,19 @@ export function draw(display, params) {
     let v;
     let mm = 4096;
     if (m === 1) {
-      mm = IC[c];
+      // a hollow with its flame's hot air in it glows with the flame; one gone cold is a dark slot in the ice
+      const ic = IC[c];
+      let h = HT[c];
+      if (HT[c - 1] > h) h = HT[c - 1];
+      if (HT[c + 1] > h) h = HT[c + 1];
+      if (HT[c - GW] > h) h = HT[c - GW];
+      if (HT[c - 2 * GW] > h) h = HT[c - 2 * GW];
+      const w = h >= 512 ? 4096 : h * 8;
       const cl = CL[c] + ((CORE[c] * (4096 - st.k3)) >> 13);
       const vi = (l * (sci + ((cl * 4000) >> 12))) >> 13;
-      const va = l;
-      v = va + (((vi - va) * mm) >> 12) + (FACE[c] ? 300 : 60);
+      const va = (l * (1024 + ((3072 * w) >> 12))) >> 12;
+      v = va + (((vi - va) * ic) >> 12) + (FACE[c] ? 300 : 60);
+      mm = ic + (((((4096 - ic) * (4096 - w)) >> 12) * 3) >> 2);
     } else if (m === 2) v = (l * 5) >> 2;
     else v = (l * 3) >> 2;
     let t = ((lg(v + 40) - 1536 - ((st.ex * EXA) >> 16)) * 33) >> 8;
@@ -549,15 +569,8 @@ export function draw(display, params) {
   }
   for (let cy = 0; cy < GH; cy++) {
     for (let x = 0; x < W; x++) {
-      let gx = x * 128 - 64;
-      if (gx < 0) gx = 0;
-      let ix = gx >> 8;
-      let fx = gx & 255;
-      if (ix >= GW - 1) {
-        ix = GW - 2;
-        fx = 255;
-      }
-      const c = cy * GW + ix;
+      const fx = FXT[x];
+      const c = cy * GW + IXT[x];
       RV[cy * W + x] = VV[c] + (((VV[c + 1] - VV[c]) * fx) >> 8);
       RM[cy * W + x] = MM[c] + (((MM[c + 1] - MM[c]) * fx) >> 8);
     }
@@ -578,21 +591,45 @@ export function draw(display, params) {
       const t = v0 + (((RV[r1 + x] - v0) * fy) >> 8);
       const m0 = RM[r0 + x];
       const m = m0 + (((RM[r1 + x] - m0) * fy) >> 8);
-      const k = (((m + 128) >> 8) * 256 + t) * 3;
+      const col = PAL[((m + 128) >> 8) * 256 + t];
       const p = y * W + x;
       const bb = BUB[p];
       if (bb && m > 2048) {
         const s = (((bb * t) >> 8) * bg) >> 12;
-        const r = PAL[k] + (s >> 1);
-        const g = PAL[k + 1] + s;
-        const b = PAL[k + 2] + s;
+        const r = (col & 255) + (s >> 1);
+        const g = ((col >> 8) & 255) + s;
+        const b = (col >> 16) + s;
         FR[p] = r > 255 ? 255 : r;
         FG[p] = g > 255 ? 255 : g;
         FB[p] = b > 255 ? 255 : b;
       } else {
-        FR[p] = PAL[k];
-        FG[p] = PAL[k + 1];
-        FB[p] = PAL[k + 2];
+        FR[p] = col & 255;
+        FG[p] = (col >> 8) & 255;
+        FB[p] = col >> 16;
+      }
+    }
+  }
+  // rime on the outside of the block, as deep as the night is cold, lit by what light gets out
+  const fd = ((st.k1 + 4096) * 4) >> 13;
+  if (fd > 0) {
+    for (let y = 12 - fd; y < 122; y++) {
+      const dy = y < 12 ? 12 - y : 0;
+      for (let x = 0; x < W; x++) {
+        if (y >= 12 && x === 4) x = 60;
+        const dx = x < 4 ? 4 - x : x > 59 ? x - 59 : 0;
+        const d = dx > dy ? dx : dy;
+        if (d < 1 || d > fd) continue;
+        const h = Math.imul((y * W + x) ^ st.fs, 0x9e3779b1) >>> 24;
+        if (h <= 20 + d * 50) continue;
+        const c = ((y < 12 ? 12 : y) >> 1) * GW + ((x < 4 ? 4 : x > 59 ? 59 : x) >> 1);
+        let b = (((h >> 1) + 30) * (20 + VV[c])) >> 8;
+        if (b > 255) b = 255;
+        const p = y * W + x;
+        const r = (b * 13) >> 4;
+        const g = (b * 15) >> 4;
+        if (FR[p] < r) FR[p] = r;
+        if (FG[p] < g) FG[p] = g;
+        if (FB[p] < b) FB[p] = b;
       }
     }
   }
@@ -635,7 +672,7 @@ export function draw(display, params) {
         FB[p] = (80 + ((f * 20) >> 12)) >> (dy + 0);
       }
     }
-    const hf = (f * (4 + (CK[i] >> 8))) >> 12;
+    const hf = (f * (5 + (CK[i] >> 8))) >> 12;
     for (let k = 0; k < hf; k++) {
       const y = y0 - 1 - k;
       if (y < 0) break;
