@@ -17,7 +17,7 @@
 // Knob 4: Mirror. How far every other voice is turned over left to right, through a flattening to a full mirror at 1, as a canon answers by inversion.
 //
 // What the picture is. A white light, the leader, draws a line in the dark: it curls and sweeps, slows, rests now and then, and every half minute or so dives through the middle of the panel. Each voice redraws the same line a lag later, in its own colour, turned about the middle, so the panel fills with copies of one gesture that enter one after another. Where the leader passes the middle every voice passes it too, one by one, and the copies all meet in a knot of white.
-// The model. The leader is a point with a heading, a speed and a rate of turn, each easing toward a target it draws afresh every phrase of half a second to three seconds, with a slow mood that sets how tightly it curls. Near the edge of an ellipse it turns back toward the middle. Its place every step is kept in a ring of 2048. A voice reads the ring Lag steps further back than the voice before it, between two entries, and turns the place about the middle in a square frame stretched to the panel, so a quarter turn takes a tall line to a wide one. Each voice lays its path down as pieces no longer than half an LED, each a box two LEDs wide, into three planes, red, green and blue, that lose a share of their light every step. The heads are added for the frame and taken away again. A tone curve with a soft knee sets each channel, so voices that cross run toward white.
+// The model. The leader is a point with a heading, a speed and a rate of turn, each easing toward a target it draws afresh every phrase of half a second to three seconds, with a slow mood that sets how tightly it curls. Near the edge of an ellipse it turns back toward the middle. Its place every step is kept in a ring of 2048. A voice reads the ring Lag steps further back than the voice before it, between two entries, and turns the place about the middle in a square frame stretched to the panel, so a quarter turn takes a tall line to a wide one. Each voice lays its path down as pieces no longer than half an LED, each a box two LEDs wide with a fainter glow four wide round it, into three planes, red, green and blue, that lose a share of their light every step. The heads are added for the frame and taken away again. A tone curve with a soft knee sets each channel, so voices that cross run toward white.
 // What is not exact. A real canon keeps its voices on one beat; here the lag eases to a new value over a few seconds when the knob turns, and a voice turned while you turn Answer sweeps an arc.
 
 const W = 64;
@@ -32,6 +32,7 @@ const NH = 2048; // the leader's places kept
 const HM = NH - 1;
 const LUM = 2400; // light a voice lays down for each LED of path
 const HLUM = 900; // light of a voice's head
+const GLOW = 96; // the glow round a line, 256ths of the line's own light
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
 const SIN = new Int32Array(4096);
@@ -93,6 +94,20 @@ for (let fy = 0; fy < 8; fy++) {
         const ox = Math.max(0, Math.min(fx + 16, i * 8 + 8) - Math.max(fx, i * 8));
         const oy = Math.max(0, Math.min(fy + 16, j * 8 + 8) - Math.max(fy, j * 8));
         KW[(fy * 8 + fx) * 9 + j * 3 + i] = (ox * oy * 9) >> 4;
+      }
+    }
+  }
+}
+
+// the same for a glow four LEDs wide round it, over 25 LEDs, with the same light in all
+const KH = new Int32Array(64 * 25);
+for (let fy = 0; fy < 8; fy++) {
+  for (let fx = 0; fx < 8; fx++) {
+    for (let j = 0; j < 5; j++) {
+      for (let i = 0; i < 5; i++) {
+        const ox = Math.max(0, Math.min(fx + 32, i * 8 + 8) - Math.max(fx, i * 8));
+        const oy = Math.max(0, Math.min(fy + 32, j * 8 + 8) - Math.max(fy, j * 8));
+        KH[(fy * 8 + fx) * 25 + j * 5 + i] = (ox * oy * 9) >> 6;
       }
     }
   }
@@ -202,6 +217,30 @@ function box(X, Y, l, k, sg) {
       PR[p] += sg * ((e * cr) >> 8);
       PG[p] += sg * ((e * cg) >> 8);
       PB[p] += sg * ((e * cb) >> 8);
+    }
+  }
+}
+
+function glow(X, Y, l, k) {
+  const cx = (X >> 8) - 2;
+  const cy = (Y >> 8) - 2;
+  if (cx < -4 || cx > W || cy < -4 || cy > H) return;
+  const kb = (((Y >> 5) & 7) * 8 + ((X >> 5) & 7)) * 25;
+  const cr = VC[k * 3];
+  const cg = VC[k * 3 + 1];
+  const cb = VC[k * 3 + 2];
+  for (let jy = 0; jy < 5; jy++) {
+    const y = cy + jy;
+    if (y < 0 || y >= H) continue;
+    for (let jx = 0; jx < 5; jx++) {
+      const x = cx + jx;
+      if (x < 0 || x >= W) continue;
+      const e = (l * KH[kb + jy * 5 + jx]) >> 8;
+      if (e === 0) continue;
+      const p = y * W + x;
+      PR[p] += (e * cr) >> 8;
+      PG[p] += (e * cg) >> 8;
+      PB[p] += (e * cb) >> 8;
     }
   }
 }
@@ -323,8 +362,12 @@ function step(st) {
       if (len > 0 && len <= 1024) {
         const ns = 1 + (len >> 7);
         const l = Math.floor((LUM * len) / ns) >> 8;
+        const lg = (l * GLOW) >> 8;
         for (let j = 1; j <= ns; j++) {
-          box(st.vx[k] + Math.floor((dx * j) / ns), st.vy[k] + Math.floor((dy * j) / ns), l, k, 1);
+          const px = st.vx[k] + Math.floor((dx * j) / ns);
+          const py = st.vy[k] + Math.floor((dy * j) / ns);
+          box(px, py, l, k, 1);
+          glow(px, py, lg, k);
         }
       }
     }

@@ -15,10 +15,10 @@
 // two sine reads and keeps its place in a ring of 2048, then reads each voice
 // from the ring between two entries, turns it with two sine reads, and lays its
 // path since the last step into the planes as pieces of at most half an LED,
-// each a box over nine LEDs. A frame adds the heads, reads every LED through
+// each a box over nine LEDs and a glow over 25. A frame adds the heads, reads every LED through
 // the tone table once a channel, and takes the heads away again. The three
 // planes (96 KB) and the ring (16 KB) are allocated once in setup(), which
-// also builds the sine, tone and box tables and runs the first 30 s.
+// also builds the sine, tone, box and glow tables and runs the first 30 s.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
@@ -49,12 +49,14 @@ constexpr int NH = 2048;         // the leader's places kept
 constexpr int32_t HM = NH - 1;
 constexpr int32_t LUM = 2400;  // light a voice lays down for each LED of path
 constexpr int32_t HLUM = 900;  // light of a voice's head
+constexpr int32_t GLOW = 96;   // the glow round a line, 256ths of the line's own light
 
 float answerK = 0.0f, voicesK = 2.0f, lagK = 0.0f, mirrorK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static uint8_t TONE[4096];
 static int32_t KW[64 * 9];
+static int32_t KH[64 * 25];
 // each voice's colour, 256ths of each channel: the leader warm white, then amber, rose, violet, azure, teal, lime,
 // gold and pink
 static const int32_t VC[NV * 3] = {
@@ -164,6 +166,15 @@ void setup() {
           const int32_t oy = imax(0, imin(fy + 16, j * 8 + 8) - imax(fy, j * 8));
           KW[(fy * 8 + fx) * 9 + j * 3 + i] = (ox * oy * 9) >> 4;
         }
+  // the same for a glow four LEDs wide round it, over 25 LEDs, with the same light in all
+  for (int fy = 0; fy < 8; fy++)
+    for (int fx = 0; fx < 8; fx++)
+      for (int j = 0; j < 5; j++)
+        for (int i = 0; i < 5; i++) {
+          const int32_t ox = imax(0, imin(fx + 32, i * 8 + 8) - imax(fx, i * 8));
+          const int32_t oy = imax(0, imin(fy + 32, j * 8 + 8) - imax(fy, j * 8));
+          KH[(fy * 8 + fx) * 25 + j * 5 + i] = (ox * oy * 9) >> 6;
+        }
   if (!PR) {
     PR = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
     PG = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
@@ -227,6 +238,30 @@ static void box(int32_t X, int32_t Y, int32_t l, int k, int32_t sg) {
       PR[p] += sg * ((e * cr) >> 8);
       PG[p] += sg * ((e * cg) >> 8);
       PB[p] += sg * ((e * cb) >> 8);
+    }
+  }
+}
+
+static void glow(int32_t X, int32_t Y, int32_t l, int k) {
+  const int32_t cx = (X >> 8) - 2;
+  const int32_t cy = (Y >> 8) - 2;
+  if (cx < -4 || cx > W || cy < -4 || cy > H) return;
+  const int32_t kb = (((Y >> 5) & 7) * 8 + ((X >> 5) & 7)) * 25;
+  const int32_t cr = VC[k * 3];
+  const int32_t cg = VC[k * 3 + 1];
+  const int32_t cb = VC[k * 3 + 2];
+  for (int jy = 0; jy < 5; jy++) {
+    const int32_t y = cy + jy;
+    if (y < 0 || y >= H) continue;
+    for (int jx = 0; jx < 5; jx++) {
+      const int32_t x = cx + jx;
+      if (x < 0 || x >= W) continue;
+      const int32_t e = (l * KH[kb + jy * 5 + jx]) >> 8;
+      if (e == 0) continue;
+      const int32_t p = y * W + x;
+      PR[p] += (e * cr) >> 8;
+      PG[p] += (e * cg) >> 8;
+      PB[p] += (e * cb) >> 8;
     }
   }
 }
@@ -348,7 +383,13 @@ static void step() {
       if (len > 0 && len <= 1024) {
         const int32_t ns = 1 + (len >> 7);
         const int32_t l = ((LUM * len) / ns) >> 8;
-        for (int32_t j = 1; j <= ns; j++) box(vx[k] + fdiv(dx * j, ns), vy[k] + fdiv(dy * j, ns), l, k, 1);
+        const int32_t lg = (l * GLOW) >> 8;
+        for (int32_t j = 1; j <= ns; j++) {
+          const int32_t px = vx[k] + fdiv(dx * j, ns);
+          const int32_t py = vy[k] + fdiv(dy * j, ns);
+          box(px, py, l, k, 1);
+          glow(px, py, lg, k);
+        }
       }
     }
     vx[k] = X;
