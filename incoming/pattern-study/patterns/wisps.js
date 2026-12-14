@@ -203,6 +203,7 @@ function newState() {
     kap: 655, // the kink's sideways reach over the distance out, Q12
     tr: 0, // particles a step into the torus and the jets, 256ths
     wsc: 938, // the torus particles' weight for the size of the shock, 1024ths
+    wws: 1023, // the wisps' weight for the torus's share of the power, 1024ths
     jr: 0,
     tacc8: 0,
     jacc8: 0,
@@ -212,6 +213,7 @@ function newState() {
     wca: new Int32Array(NWS), // the wisp's arc: its middle, its half-width, particles a step
     wch: new Int32Array(NWS),
     wam: new Int32Array(NWS),
+    wzc: new Int32Array(NWS), // and its height
     // the inner knot: light, the light it is heading for, the flare, steps to the next flare
     ik: 600,
     ikt: 600,
@@ -245,15 +247,16 @@ function readKnobs(st, kv) {
 // what the knobs make, every step
 function setWind(st) {
   st.rs = (33792 * (4096 + ((st.k3 * 1229) >> 12))) >> 12;
-  st.beta = 115 + ((st.k4 * 64) >> 12);
+  st.beta = 115 + ((st.k4 * 100) >> 12);
   st.vs = st.beta * 7;
   st.rx = 870 + ((st.k4 * 256) >> 12);
-  st.fj = 77 + ((st.k1 * 70) >> 12);
-  st.zs = 2130 - ((st.k1 * 1150) >> 12);
+  st.fj = 77 + (st.k1 >= 0 ? (st.k1 * 103) >> 12 : (st.k1 * 57) >> 12);
+  st.zs = 2130 - (st.k1 >= 0 ? (st.k1 * 1130) >> 12 : (st.k1 * 7670) >> 12);
   st.kap = 330 + (st.k1 >= 0 ? (st.k1 * 670) >> 12 : (st.k1 * 250) >> 12);
   // the same count of particles at any size of the shock: a bigger nebula spreads the same wind thinner
   st.tr = Math.floor((((400 * (256 - st.fj)) >> 8) * 36864) / st.rs);
   st.wsc = (st.rs * 455) >> 14;
+  st.wws = ((256 - st.fj) * 1464) >> 8;
   st.jr = (512 * st.fj) >> 8;
   if (st.qrs !== st.rs) {
     st.qrs = st.rs;
@@ -266,14 +269,15 @@ function setWind(st) {
   }
 }
 
-function addWind(st, a, w, kind) {
+// a particle of the wind at angle a round the ring, weight w, its height z0 plus a spread of zs over 2^zsh
+function addWind(st, a, w, kind, z0, zsh) {
   for (let n = 0; n < NW; n++) {
     const i = st.wp;
     st.wp = (st.wp + 1) % NW;
     if (st.wr[i] !== 0) continue;
     st.wr[i] = st.rs + ((st.rs * (rndInt(st, 129) - 64)) >> 11);
     st.wa[i] = a & 4095;
-    st.wz[i] = (gauss(st) * st.zs) >> 12;
+    st.wz[i] = Math.max(-30000, Math.min(30000, z0 + ((gauss(st) * st.zs) >> zsh)));
     st.ww[i] = w;
     st.wg[i] = 0;
     st.wv[i] = 112 + rndInt(st, 33);
@@ -309,7 +313,7 @@ function step(st) {
       for (let k = 0; k < wam; k++) {
         const u = Math.floor(((2 * k) * 4096 + rndInt(st, 8192)) / (2 * wam)) - 2048;
         const taper = 4096 - ((u * u) >> 10);
-        addWind(st, st.wca[q] + ((u * st.wch[q]) >> 11), 300 + ((1400 * taper) >> 12), 1);
+        addWind(st, st.wca[q] + ((u * st.wch[q]) >> 11), ((300 + ((1400 * taper) >> 12)) * st.wws) >> 10, 1, st.wzc[q], 14);
       }
     } else {
       st.wt[q]--;
@@ -319,6 +323,7 @@ function step(st) {
         st.wd[q] = 6 + rndInt(st, 8);
         st.wam[q] = 5 + rndInt(st, 6);
         st.wt[q] = ((60 + rndInt(st, 180)) * (4096 - ((st.k3 * 1600) >> 12))) >> 12;
+        st.wzc[q] = (gauss(st) * st.zs) >> 12; // a wisp keeps to one latitude of the torus
       }
     }
   }
@@ -326,7 +331,7 @@ function step(st) {
   st.tacc8 += st.tr;
   while (st.tacc8 >= 256) {
     st.tacc8 -= 256;
-    addWind(st, rndInt(st, 4096), ((200 + rndInt(st, 160)) * st.wsc) >> 10, 0);
+    addWind(st, rndInt(st, 4096), ((200 + rndInt(st, 160)) * st.wsc) >> 10, 0, 0, 12);
   }
   // and into the jets, the one toward us a little busier
   st.jacc8 += st.jr;
@@ -341,7 +346,7 @@ function step(st) {
     if (r === 0) continue;
     const ix = r >> 8;
     const g = st.wg[i] + 1;
-    if (ix >= 1024 || r >= rmax || g >= 600) {
+    if (ix >= 1024 || r >= rmax || g >= 480) {
       st.wr[i] = 0;
       continue;
     }
@@ -422,6 +427,9 @@ export function update(dt, input, params) {
   }
 }
 
+const CROW = new Uint8Array(64); // which rows of the coarse grid hold light
+let YLO = 0; // and the rows of LEDs the sharp light reached this frame
+let YHI = -1;
 const RL = new Int32Array(34); // one row of the coarse grid mixed for the LEDs, with an empty cell each end
 const RT = new Int32Array(34);
 const LL = new Int32Array(NPIX); // light
@@ -434,6 +442,8 @@ function splat(X8, Y8, l, c) {
   const cx = (X8 >> 8) - 1;
   const cy = (Y8 >> 8) - 1;
   if (cx < -2 || cx > W || cy < -2 || cy > H) return;
+  if (cy < YLO) YLO = cy < 0 ? 0 : cy;
+  if (cy + 2 > YHI) YHI = cy + 2 >= H ? H - 1 : cy + 2;
   const kb = (((Y8 >> 5) & 7) * 8 + ((X8 >> 5) & 7)) * 9;
   for (let jy = 0; jy < 3; jy++) {
     const y = cy + jy;
@@ -462,6 +472,7 @@ function splatC(X8, Y8, l, c) {
   for (let j = 0; j < 2; j++) {
     const y = cy + j;
     if (y < 0 || y >= 64) continue;
+    CROW[y] = 1;
     const ly = (l * (j === 0 ? 16 - fy : fy)) >> 4;
     for (let i = 0; i < 2; i++) {
       const x = cx + i;
@@ -488,13 +499,21 @@ export function draw(display, params) {
   CL = st.cl;
   CT = st.ct;
   // the coarse grid keeps three quarters of what it held, so its old light is an average over the last frames and
-  // the grain of single particles smooths out; it holds four frames' worth
+  // the grain of single particles smooths out; it holds four frames' worth, and goes down to nothing
+  CROW.fill(0);
   if (st.cfill) {
-    for (let i = 0; i < 2048; i++) {
-      CL[i] -= CL[i] >> 2;
-      CT[i] -= CT[i] >> 2;
+    for (let y = 0; y < 64; y++) {
+      let any = 0;
+      for (let i = y * 32; i < y * 32 + 32; i++) {
+        CL[i] -= (CL[i] + 3) >> 2;
+        CT[i] -= (CT[i] + 3) >> 2;
+        any |= CL[i];
+      }
+      CROW[y] = any !== 0 ? 1 : 0;
     }
   }
+  YLO = H;
+  YHI = -1;
   // the view: the axis at angle th to us, leaning LEAN on the panel. e1 lies in the sky across the axis, e2 in the
   // equator half toward us, n along the axis; their sky parts in Q14
   const th = 228 + ((st.k2 * 773) >> 14);
@@ -603,6 +622,8 @@ export function draw(display, params) {
   // four frames of light spread over its four LEDs: a sixteenth for the weights, a sixteenth for those
   for (let y = 0; y < H; y++) {
     const ya = (y - 1) >> 1;
+    // a row with no light of either kind is dark
+    if (!(ya >= 0 && CROW[ya]) && !(ya + 1 < 64 && CROW[ya + 1]) && (y < YLO || y > YHI)) continue;
     const wa = y & 1 ? 3 : 1; // the weight of cell row ya; row ya + 1 has 4 - wa
     // the two cell rows mixed into one, a cell of nothing at each end
     const r0 = ya >= 0 ? ya * 32 : -1;

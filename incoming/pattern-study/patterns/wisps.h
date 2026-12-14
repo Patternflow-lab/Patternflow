@@ -86,12 +86,14 @@ static int32_t* LT = nullptr;
 static int32_t* CL = nullptr;
 static int32_t* CT = nullptr;
 static int32_t KA[NK], KB[NK], KT[NK];
-static int32_t RL[34], RT[34];  // one row of the coarse grid mixed for the LEDs, with an empty cell each end
+static int32_t RL[34], RT[34];
+static uint8_t CROW[64];  // which rows of the coarse grid hold light
+static int32_t YLO = 0, YHI = -1;  // and the rows of LEDs the sharp light reached this frame  // one row of the coarse grid mixed for the LEDs, with an empty cell each end
 static int32_t wpV = 0, jpV = 0, qrsV = -1;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
-static int32_t rsV = 33792, betaV = 115, vsV = 805, rxV = 870, fjV = 77, zsV = 2130, kapV = 655, trV = 0, jrV = 0, wscV = 938;
+static int32_t rsV = 33792, betaV = 115, vsV = 805, rxV = 870, fjV = 77, zsV = 2130, kapV = 655, trV = 0, jrV = 0, wscV = 938, wwsV = 1023;
 static int32_t tacc8 = 0, jacc8 = 0;
-static int32_t WT[NWS], WD[NWS], WCA[NWS], WCH[NWS], WAM[NWS];  // the wisp sources
+static int32_t WT[NWS], WD[NWS], WCA[NWS], WCH[NWS], WAM[NWS], WZC[NWS];  // the wisp sources
 static int32_t ikV = 600, iktV = 600, flV = 0, fwV = 2400;
 static int32_t jxV = 0, jyV = 0, jvxV = 0, jvyV = 0, kpV = 0, kqV = 0, kpvV = 288, kqvV = 96;
 static int32_t nV = 0;
@@ -278,6 +280,7 @@ void setup() {
     WCA[q] = 0;
     WCH[q] = 0;
     WAM[q] = 0;
+    WZC[q] = 0;
   }
   ikV = 600;
   iktV = 600;
@@ -307,15 +310,16 @@ static void readKnobs() {
 // what the knobs make, every step
 static void setWind() {
   rsV = (33792 * (4096 + ((k3V * 1229) >> 12))) >> 12;
-  betaV = 115 + ((k4V * 64) >> 12);
+  betaV = 115 + ((k4V * 100) >> 12);
   vsV = betaV * 7;
   rxV = 870 + ((k4V * 256) >> 12);
-  fjV = 77 + ((k1V * 70) >> 12);
-  zsV = 2130 - ((k1V * 1150) >> 12);
+  fjV = 77 + (k1V >= 0 ? (k1V * 103) >> 12 : (k1V * 57) >> 12);
+  zsV = 2130 - (k1V >= 0 ? (k1V * 1130) >> 12 : (k1V * 7670) >> 12);
   kapV = 330 + (k1V >= 0 ? (k1V * 670) >> 12 : (k1V * 250) >> 12);
   // the same count of particles at any size of the shock: a bigger nebula spreads the same wind thinner
   trV = (((400 * (256 - fjV)) >> 8) * 36864) / rsV;
   wscV = (rsV * 455) >> 14;
+  wwsV = ((256 - fjV) * 1464) >> 8;
   jrV = (512 * fjV) >> 8;
   if (qrsV != rsV) {
     qrsV = rsV;
@@ -328,14 +332,15 @@ static void setWind() {
   }
 }
 
-static void addWind(int32_t a, int32_t w, uint8_t kind) {
+// a particle of the wind at angle a round the ring, weight w, its height z0 plus a spread of zs over 2^zsh
+static void addWind(int32_t a, int32_t w, uint8_t kind, int32_t z0, int zsh) {
   for (int n = 0; n < NW; n++) {
     const int i = wpV;
     wpV = (wpV + 1) % NW;
     if (WR[i] != 0) continue;
     WR[i] = rsV + ((rsV * (rndInt(129) - 64)) >> 11);
     WA[i] = (int16_t)(a & 4095);
-    WZ[i] = (int16_t)((gauss() * zsV) >> 12);
+    WZ[i] = (int16_t)imax(-30000, imin(30000, z0 + ((gauss() * zsV) >> zsh)));
     WW[i] = (uint16_t)w;
     WG[i] = 0;
     WV[i] = (uint8_t)(112 + rndInt(33));
@@ -371,7 +376,7 @@ static void step() {
       for (int k = 0; k < wam; k++) {
         const int32_t u = (int32_t)(((int64_t)(2 * k) * 4096 + rndInt(8192)) / (2 * wam)) - 2048;
         const int32_t taper = 4096 - ((u * u) >> 10);
-        addWind(WCA[q] + ((u * WCH[q]) >> 11), 300 + ((1400 * taper) >> 12), 1);
+        addWind(WCA[q] + ((u * WCH[q]) >> 11), ((300 + ((1400 * taper) >> 12)) * wwsV) >> 10, 1, WZC[q], 14);
       }
     } else {
       WT[q]--;
@@ -381,6 +386,7 @@ static void step() {
         WD[q] = 6 + rndInt(8);
         WAM[q] = 5 + rndInt(6);
         WT[q] = ((60 + rndInt(180)) * (4096 - ((k3V * 1600) >> 12))) >> 12;
+        WZC[q] = (gauss() * zsV) >> 12;  // a wisp keeps to one latitude of the torus
       }
     }
   }
@@ -389,7 +395,7 @@ static void step() {
   while (tacc8 >= 256) {
     tacc8 -= 256;
     const int32_t a = rndInt(4096);
-    addWind(a, ((200 + rndInt(160)) * wscV) >> 10, 0);
+    addWind(a, ((200 + rndInt(160)) * wscV) >> 10, 0, 0, 12);
   }
   // and into the jets, the one toward us a little busier
   jacc8 += jrV;
@@ -405,7 +411,7 @@ static void step() {
     if (r == 0) continue;
     const int32_t ix = r >> 8;
     const int32_t g = WG[i] + 1;
-    if (ix >= 1024 || r >= rmax || g >= 600) {
+    if (ix >= 1024 || r >= rmax || g >= 480) {
       WR[i] = 0;
       continue;
     }
@@ -496,6 +502,8 @@ static inline void splat(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
   const int32_t cx = (X8 >> 8) - 1;
   const int32_t cy = (Y8 >> 8) - 1;
   if (cx < -2 || cx > W || cy < -2 || cy > H) return;
+  if (cy < YLO) YLO = cy < 0 ? 0 : cy;
+  if (cy + 2 > YHI) YHI = cy + 2 >= H ? H - 1 : cy + 2;
   const uint8_t* k = KW + (((Y8 >> 5) & 7) * 8 + ((X8 >> 5) & 7)) * 9;
   if (cx >= 0 && cx <= W - 3 && cy >= 0 && cy <= H - 3) {
     // all nine inside the panel: no edge to test
@@ -538,6 +546,8 @@ static inline void splatC(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
   const int32_t fy = (gy >> 5) & 15;
   if (cx >= 0 && cx <= 30 && cy >= 0 && cy <= 62) {
     // all four inside the grid
+    CROW[cy] = 1;
+    CROW[cy + 1] = 1;
     int32_t* pl = CL + cy * 32 + cx;
     int32_t* pt = CT + cy * 32 + cx;
     const int32_t l0 = (l * (16 - fy)) >> 4;
@@ -559,6 +569,7 @@ static inline void splatC(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
   for (int j = 0; j < 2; j++) {
     const int32_t y = cy + j;
     if (y < 0 || y >= 64) continue;
+    CROW[y] = 1;
     const int32_t ly = (l * (j == 0 ? 16 - fy : fy)) >> 4;
     for (int i = 0; i < 2; i++) {
       const int32_t x = cx + i;
@@ -584,12 +595,20 @@ void draw() {
     return;
   }
   // the coarse grid keeps three quarters of what it held
+  for (int y = 0; y < 64; y++) CROW[y] = 0;
   if (cfill) {
-    for (int i = 0; i < 2048; i++) {
-      CL[i] -= CL[i] >> 2;
-      CT[i] -= CT[i] >> 2;
+    for (int y = 0; y < 64; y++) {
+      int32_t any = 0;
+      for (int i = y * 32; i < y * 32 + 32; i++) {
+        CL[i] -= (CL[i] + 3) >> 2;
+        CT[i] -= (CT[i] + 3) >> 2;
+        any |= CL[i];
+      }
+      CROW[y] = any != 0 ? 1 : 0;
     }
   }
+  YLO = H;
+  YHI = -1;
   // the view: the axis at angle th to us, leaning LEAN on the panel
   const int32_t th = 228 + ((k2V * 773) >> 14);
   const int32_t ct = COS(th);
@@ -695,6 +714,8 @@ void draw() {
   // the coarse grid back onto the LEDs, each LED from the four cells round it, 3/4 and 1/4 a side
   for (int y = 0; y < H; y++) {
     const int ya = (y - 1) >> 1;
+    // a row with no light of either kind is dark
+    if (!(ya >= 0 && CROW[ya]) && !(ya + 1 < 64 && CROW[ya + 1]) && (y < YLO || y > YHI)) continue;
     const int32_t wa = (y & 1) ? 3 : 1;  // the weight of cell row ya; row ya + 1 has 4 - wa
     // the two cell rows mixed into one, a cell of nothing at each end
     const int32_t* l0 = ya >= 0 ? CL + ya * 32 : nullptr;
