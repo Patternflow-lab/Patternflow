@@ -11,10 +11,11 @@
 //
 // Cost. Two steps a frame at 30 frames a second. A step lays one sweep of the
 // crayon, at most about 34 by 34 LEDs around it, each tested against the bed
-// beneath, and fades the shine on the panel's 8192 LEDs. A pull writes a row
-// of the bed, 64 LEDs tested against the things lying across it, two rows a
-// pull step. Drawing reads the wax and the shine once an LED. The bed, wax
-// and shine buffers are allocated once in setup().
+// beneath, and fades the shine on the rows where some is left, about thirty.
+// A pull writes a row of the bed every other step, 64 LEDs tested against the
+// things lying across it. Drawing reads the wax and the shine once an LED.
+// The first update() runs 4800 steps ahead with no shine, about a second on the board.
+// The bed, wax and shine buffers are allocated once in setup().
 // Everything is integers, so this copy and the JavaScript draw the same LEDs.
 // No libm call runs, and nothing is allocated after setup().
 
