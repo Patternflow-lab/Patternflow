@@ -8,17 +8,20 @@
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, moves the hand, the lamps, the flame and the
-// torch: a few dozen operations. A frame first works out, for each lit lamp
-// and each needle family, how a tilt offset turns into an index across a ray.
-// Then each LED on the stone reads its dome factor, zone and three needle
-// bytes, takes its tilt with three multiplies, and for each lamp squares the
-// distance to that lamp's tilt; only where that is inside a ray's reach does
-// it walk the active families, two multiplies and two table reads each. The
-// body and the silk's sheen add a few more. setup() builds the sine, exp, ray
-// and falloff tables and allocates the stone, 56 KB: the dome factor, the
-// height light, coverage and zone, and the needles at a nibble a family. No
-// libm call runs, and nothing is allocated after setup().
+// LEDs. A step, 60 a second, moves the hand, the lamps, the clouds, the flame
+// and the torch: a few dozen operations. A frame clears the stars' light
+// buffer, then for each lit lamp draws a small box round its pinpoint and
+// walks each showing family's ray once across the stone, one column (or row)
+// at a time: two projections find the crossing, usually without moving, and
+// only the LEDs within a ray's width of it are touched, a multiply, two table
+// reads and the three colour adds each. The glow under the lamps is worked out
+// on a grid of 17 by 17 points and filled in along each row by adding a step.
+// Then each LED reads its zone, height light, needle byte and the light
+// buffer: five multiplies. setup() builds the sine, exp, ray and falloff
+// tables and allocates 80 KB: the dome factor, the height light (the cloth's
+// fold off the stone), coverage and zone, the needles at a nibble a family,
+// and the light buffer. No libm call runs, and nothing is allocated after
+// setup().
 
 #pragma once
 #include <Arduino.h>
