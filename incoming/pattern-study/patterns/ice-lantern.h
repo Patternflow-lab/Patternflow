@@ -73,11 +73,12 @@ static int32_t* TR = nullptr;   // how much light a cell passes on
 static int32_t* SRC = nullptr;  // light held at a flame
 static int32_t* VV = nullptr;   // how bright each cell looks
 static int32_t* MM = nullptr;   // and how much of it is ice
-static int32_t* RV = nullptr;   // both laid across each row of cells at the LEDs' places
-static int32_t* RM = nullptr;
+static int16_t* RV = nullptr;   // both laid across each row of cells at the LEDs' places
+static int16_t* RM = nullptr;
 static uint32_t* PAL = nullptr;  // the colour of each level for ice from none to solid in sixteenths
 static int32_t IXT[W], FXT[W];   // where each column of LEDs falls between two cells, and how far
 static uint8_t* BUB = nullptr;  // air bubbles frozen into the block
+static int32_t SM[BY0 * GW];    // steam over the block, from the warm air its open chimneys let out
 static uint8_t* FR = nullptr;
 static uint8_t* FG = nullptr;
 static uint8_t* FB = nullptr;
@@ -158,7 +159,10 @@ static void ramp(uint8_t* out, const int32_t (*pts)[4], int n) {
 
 static inline bool openCell(int c) { return MASK[c] != 1 || IC[c] < AIRTH; }
 static inline void give(int c, int32_t v) {
-  if (MASK[c] != 1) return;
+  if (MASK[c] != 1) {
+    if (c < BY0 * GW) SM[c] += v;
+    return;
+  }
   if (IC[c] < AIRTH) HN[c] += v;
   else EX[c] += v;
 }
@@ -379,6 +383,16 @@ static void step() {
       KS[k] = 4096;
     }
   }
+  // the steam rises, spreads a little and thins in the cold
+  for (int y = 0; y < BY0; y++) {
+    for (int x = 1; x < GW - 1; x++) {
+      const int c = y * GW + x;
+      const int32_t below = y + 1 < BY0 ? SM[c + GW] : 0;
+      int32_t v = SM[c] + ((below - SM[c]) >> 3) + ((SM[c - 1] + SM[c + 1] - 2 * SM[c]) >> 4);
+      v -= v >> 5;
+      SM[c] = v < 0 ? 0 : v;
+    }
+  }
   // the eye settles to how much flame there is
   int32_t sum = 0;
   for (int i = 0; i < MAXC; i++) sum += CF[i];
@@ -397,6 +411,7 @@ static void begin() {
     LT[c] = 0;
     EX[c] = 0;
   }
+  for (int c = 0; c < BY0 * GW; c++) SM[c] = 0;
   for (int j = 0; j < 9 * 17; j++) LAT[j] = rndInt(4096);
   for (int y = 0; y < GH; y++) {
     for (int x = 0; x < GW; x++) {
@@ -514,8 +529,8 @@ void setup() {
     SRC = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
     VV = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
     MM = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
-    RV = (int32_t*)PFMem::alloc(GH * W * sizeof(int32_t));
-    RM = (int32_t*)PFMem::alloc(GH * W * sizeof(int32_t));
+    RV = (int16_t*)PFMem::alloc(GH * W * sizeof(int16_t));
+    RM = (int16_t*)PFMem::alloc(GH * W * sizeof(int16_t));
     PAL = (uint32_t*)PFMem::alloc(17 * 256 * sizeof(uint32_t));
     for (int c = 0; c < NC; c++) TR[c] = MASK[c] == 0 ? 3300 : MASK[c] == 2 ? 3800 : 4096;
     BUB = (uint8_t*)PFMem::alloc(NPIX);
@@ -603,7 +618,11 @@ void draw() {
       mm = ic + (((((4096 - ic) * (4096 - w)) >> 12) * 3) >> 2);
     } else if (m == 2)
       v = (l * 5) >> 2;
-    else
+    else if (c < BY0 * GW) {
+      const int32_t s = SM[c];
+      v = ((l * 3) >> 2) + s;
+      mm = 4096 - (s > 4096 ? 2048 : s >> 1);
+    } else
       v = (l * 3) >> 2;
     int32_t t = ((lg(v + 40) - 1536 - ((exS * EXA) >> 16)) * 33) >> 8;
     t = t < 0 ? 0 : t > 255 ? 255 : t;
@@ -614,8 +633,8 @@ void draw() {
     for (int x = 0; x < W; x++) {
       const int32_t fx = FXT[x];
       const int c = cy * GW + IXT[x];
-      RV[cy * W + x] = VV[c] + (((VV[c + 1] - VV[c]) * fx) >> 8);
-      RM[cy * W + x] = MM[c] + (((MM[c + 1] - MM[c]) * fx) >> 8);
+      RV[cy * W + x] = (int16_t)(VV[c] + (((VV[c + 1] - VV[c]) * fx) >> 8));
+      RM[cy * W + x] = (int16_t)(MM[c] + (((MM[c + 1] - MM[c]) * fx) >> 8));
     }
   }
   for (int y = 0; y < H; y++) {
@@ -627,15 +646,14 @@ void draw() {
       iy = GH - 2;
       fy = 255;
     }
-    const int32_t* rv0 = RV + iy * W;
-    const int32_t* rv1 = rv0 + W;
-    const int32_t* rm0 = RM + iy * W;
-    const int32_t* rm1 = rm0 + W;
+    const int16_t* rv0 = RV + iy * W;
+    const int16_t* rv1 = rv0 + W;
+    // how much of it is ice changes by whole cells down the column; the brightness runs smooth
+    const int16_t* rm = RM + (fy < 128 ? iy : iy + 1) * W;
     for (int x = 0; x < W; x++) {
       const int32_t v0 = rv0[x];
       const int32_t t = v0 + (((rv1[x] - v0) * fy) >> 8);
-      const int32_t m0 = rm0[x];
-      const int32_t m = m0 + (((rm1[x] - m0) * fy) >> 8);
+      const int32_t m = rm[x];
       const uint32_t col = PAL[((m + 128) >> 8) * 256 + t];
       const int p = y * W + x;
       const int32_t bb = BUB[p];

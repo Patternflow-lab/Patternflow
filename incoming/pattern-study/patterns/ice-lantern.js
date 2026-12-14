@@ -160,6 +160,7 @@ const CL = new Int32Array(NC); // how cloudy the ice refrozen there is
 const HT = new Int32Array(NC); // hot air
 const HN = new Int32Array(NC);
 const EX = new Int32Array(NC); // heat given to ice this step
+const SM = new Int32Array(BY0 * GW); // steam over the block, from the warm air its open chimneys let out
 const HD = new Int32Array(NC); // how hard the ice is to melt there, 4096ths
 const LT = new Int32Array(NC); // light
 const TR = new Int32Array(NC); // how much light a cell passes on, 4096 none lost
@@ -167,8 +168,8 @@ const SRC = new Int32Array(NC); // light held at a flame
 for (let c = 0; c < NC; c++) TR[c] = MASK[c] === 0 ? 3300 : MASK[c] === 2 ? 3800 : 4096;
 const VV = new Int32Array(NC); // how bright each cell looks, 0 to 255
 const MM = new Int32Array(NC); // and how much of it is ice
-const RV = new Int32Array(GH * W); // both laid across each row of cells at the LEDs' places
-const RM = new Int32Array(GH * W);
+const RV = new Int16Array(GH * W); // both laid across each row of cells at the LEDs' places
+const RM = new Int16Array(GH * W);
 // the colour of each level for ice from none to solid in sixteenths, with the wet wall of a hollow where it is
 // half melted; it changes with Clarity, so it is laid again when that knob moves
 const PAL = new Uint32Array(17 * 256);
@@ -225,7 +226,10 @@ function readKnobs(st, kv) {
 
 const open = (c) => MASK[c] !== 1 || IC[c] < AIRTH;
 function give(c, v) {
-  if (MASK[c] !== 1) return;
+  if (MASK[c] !== 1) {
+    if (c < BY0 * GW) SM[c] += v;
+    return;
+  }
   if (IC[c] < AIRTH) HN[c] += v;
   else EX[c] += v;
 }
@@ -436,6 +440,16 @@ function step(st) {
       KS[k] = 4096;
     }
   }
+  // the steam rises, spreads a little and thins in the cold
+  for (let y = 0; y < BY0; y++) {
+    for (let x = 1; x < GW - 1; x++) {
+      const c = y * GW + x;
+      const below = y + 1 < BY0 ? SM[c + GW] : 0;
+      let v = SM[c] + ((below - SM[c]) >> 3) + ((SM[c - 1] + SM[c + 1] - 2 * SM[c]) >> 4);
+      v -= v >> 5;
+      SM[c] = v < 0 ? 0 : v;
+    }
+  }
   // the eye settles to how much flame there is
   let sum = 0;
   for (let i = 0; i < MAXC; i++) sum += CF[i];
@@ -470,6 +484,7 @@ function begin(st) {
     LT[c] = 0;
     EX[c] = 0;
   }
+  for (let c = 0; c < BY0 * GW; c++) SM[c] = 0;
   for (let j = 0; j < 9 * 17; j++) LAT[j] = rndInt(st, 4096);
   for (let y = 0; y < GH; y++) {
     for (let x = 0; x < GW; x++) {
@@ -561,7 +576,11 @@ export function draw(display, params) {
       v = va + (((vi - va) * ic) >> 12) + (FACE[c] ? 300 : 60);
       mm = ic + (((((4096 - ic) * (4096 - w)) >> 12) * 3) >> 2);
     } else if (m === 2) v = (l * 5) >> 2;
-    else v = (l * 3) >> 2;
+    else if (c < BY0 * GW) {
+      const s = SM[c];
+      v = ((l * 3) >> 2) + s;
+      mm = 4096 - (s > 4096 ? 2048 : s >> 1);
+    } else v = (l * 3) >> 2;
     let t = ((lg(v + 40) - 1536 - ((st.ex * EXA) >> 16)) * 33) >> 8;
     t = t < 0 ? 0 : t > 255 ? 255 : t;
     VV[c] = t;
@@ -586,11 +605,12 @@ export function draw(display, params) {
     }
     const r0 = iy * W;
     const r1 = r0 + W;
+    // how much of it is ice changes by whole cells down the column; the brightness runs smooth
+    const rn = fy < 128 ? r0 : r1;
     for (let x = 0; x < W; x++) {
       const v0 = RV[r0 + x];
       const t = v0 + (((RV[r1 + x] - v0) * fy) >> 8);
-      const m0 = RM[r0 + x];
-      const m = m0 + (((RM[r1 + x] - m0) * fy) >> 8);
+      const m = RM[rn + x];
       const col = PAL[((m + 128) >> 8) * 256 + t];
       const p = y * W + x;
       const bb = BUB[p];
