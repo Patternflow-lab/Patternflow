@@ -464,47 +464,47 @@ export function draw(display, params) {
     const ra = ((y - st.row - 1) & (RING - 1)) * W;
     const seam = (ra === 0 ? bf : 0) + (rb === 0 ? 256 - bf : 0);
     const o = (y + 2) * W;
+    const age = 256 - y; // highlights soften down the belt as the honey settles
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const lit = LIT[i];
       const h = SH[o + x];
-      const hl = SH[o + x - (x > 0 ? 1 : 0)];
-      const hr = SH[o + x + (x < W - 1 ? 1 : 0)];
-      const hu = SH[o + x - W];
-      const hd = SH[o + x + W];
-      const hs = SH[o + x - 2 * W - (x > 0 ? 1 : 0)];
-      // the belt, ribbed, with its seam, under the shadow of the honey up and to the left
-      let base = RIB[x] + ((seam * 22) >> 8);
-      const sh = hs - h;
-      if (sh > 0) base = (base * (256 - Math.min(200, sh * 2))) >> 8;
-      let r = (base * lit) >> 8;
-      let g = (((base * 31) >> 5) * lit) >> 8;
-      let b = (((base * 40) >> 5) * lit) >> 8;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      if (h < 32) {
+        // the belt, ribbed, with its seam, under the shadow of the honey up and to the left
+        let base = RIB[x] + ((seam * 22) >> 8);
+        const sh = SH[o + x - 2 * W - (x > 0 ? 1 : 0)] - h;
+        if (sh > 0) base = (base * (256 - Math.min(200, sh * 2))) >> 8;
+        r = (base * lit) >> 8;
+        g = (((base * 31) >> 5) * lit) >> 8;
+        b = (((base * 40) >> 5) * lit) >> 8;
+      }
       if (h > 0) {
         const c = HB[(h === (HB[rb + x] & 255) ? rb : ra) + x];
         const t = (c >> 8) & 31;
-        const s = (hr - hl) * 3 + (hd - hu) * 4; // slope toward the lamp
-        const age = 256 - y; // highlights soften down the belt as the honey settles
+        const s = (SH[o + x + (x < W - 1 ? 1 : 0)] - SH[o + x - (x > 0 ? 1 : 0)]) * 3 + (SH[o + x + W] - SH[o + x - W]) * 4; // slope toward the lamp
         const sp = SPEC[Math.max(0, Math.min(511, 150 + ((((s * age) >> 8) * 5) >> 4)))];
         let shade = 256 + (s >> 3);
         if (shade < 176) shade = 176;
         if (shade > 320) shade = 320;
         const q = (t * 64 + (h >> 2)) * 3;
         const ls = (lit * shade) >> 8;
-        r = (BODY[q] * ls) >> 8;
-        g = (BODY[q + 1] * ls) >> 8;
-        b = (BODY[q + 2] * ls) >> 8;
+        let hr = (BODY[q] * ls) >> 8;
+        let hg = (BODY[q + 1] * ls) >> 8;
+        let hb = (BODY[q + 2] * ls) >> 8;
         if (h < 32) {
           // thin honey at the edge of a thread is part belt
           const e = h * 7 + 32;
-          r = (r * e + ((base * lit) >> 8) * (256 - e)) >> 8;
-          g = (g * e + ((((base * 31) >> 5) * lit) >> 8) * (256 - e)) >> 8;
-          b = (b * e + ((((base * 40) >> 5) * lit) >> 8) * (256 - e)) >> 8;
+          hr = (hr * e + r * (256 - e)) >> 8;
+          hg = (hg * e + g * (256 - e)) >> 8;
+          hb = (hb * e + b * (256 - e)) >> 8;
         }
         const spl = (sp * lit) >> 8;
-        r = Math.min(255, r + spl);
-        g = Math.min(255, g + ((spl * 15) >> 4));
-        b = Math.min(255, b + ((spl * 10) >> 4));
+        r = Math.min(255, hr + spl);
+        g = Math.min(255, hg + ((spl * 15) >> 4));
+        b = Math.min(255, hb + ((spl * 10) >> 4));
       }
       const k = i * 3;
       FB[k] = r;

@@ -467,45 +467,46 @@ void draw() {
     const int32_t ra = ((y - row - 1) & (RING - 1)) * W;
     const int32_t seam = (ra == 0 ? bf : 0) + (rb == 0 ? 256 - bf : 0);
     const int32_t o = (y + 2) * W;
+    const int32_t age = 256 - y;
     for (int32_t x = 0; x < W; x++) {
       const int32_t i = y * W + x;
       const int32_t lit = LIT[i];
       const int32_t h = SH[o + x];
-      const int32_t hl = SH[o + x - (x > 0 ? 1 : 0)];
-      const int32_t hr = SH[o + x + (x < W - 1 ? 1 : 0)];
-      const int32_t hu = SH[o + x - W];
-      const int32_t hd = SH[o + x + W];
-      const int32_t hs = SH[o + x - 2 * W - (x > 0 ? 1 : 0)];
-      int32_t base = RIB[x] + ((seam * 22) >> 8);
-      const int32_t sh = hs - h;
-      if (sh > 0) base = (base * (256 - imin(200, sh * 2))) >> 8;
-      int32_t r = (base * lit) >> 8;
-      int32_t g = (((base * 31) >> 5) * lit) >> 8;
-      int32_t b = (((base * 40) >> 5) * lit) >> 8;
+      int32_t r = 0;
+      int32_t g = 0;
+      int32_t b = 0;
+      if (h < 32) {
+        int32_t base = RIB[x] + ((seam * 22) >> 8);
+        const int32_t sh = SH[o + x - 2 * W - (x > 0 ? 1 : 0)] - h;
+        if (sh > 0) base = (base * (256 - imin(200, sh * 2))) >> 8;
+        r = (base * lit) >> 8;
+        g = (((base * 31) >> 5) * lit) >> 8;
+        b = (((base * 40) >> 5) * lit) >> 8;
+      }
       if (h > 0) {
         const int32_t c = HB[(h == (HB[rb + x] & 255) ? rb : ra) + x];
         const int32_t t = (c >> 8) & 31;
-        const int32_t s = (hr - hl) * 3 + (hd - hu) * 4;
-        const int32_t age = 256 - y;
+        const int32_t s = ((int32_t)SH[o + x + (x < W - 1 ? 1 : 0)] - (int32_t)SH[o + x - (x > 0 ? 1 : 0)]) * 3 +
+                          ((int32_t)SH[o + x + W] - (int32_t)SH[o + x - W]) * 4;
         const int32_t sp = SPEC[imax(0, imin(511, 150 + ((((s * age) >> 8) * 5) >> 4)))];
         int32_t shade = 256 + (s >> 3);
         if (shade < 176) shade = 176;
         if (shade > 320) shade = 320;
         const int32_t q = (t * 64 + (h >> 2)) * 3;
         const int32_t ls = (lit * shade) >> 8;
-        r = (BODY[q] * ls) >> 8;
-        g = (BODY[q + 1] * ls) >> 8;
-        b = (BODY[q + 2] * ls) >> 8;
+        int32_t hr = (BODY[q] * ls) >> 8;
+        int32_t hg = (BODY[q + 1] * ls) >> 8;
+        int32_t hb = (BODY[q + 2] * ls) >> 8;
         if (h < 32) {
           const int32_t e = h * 7 + 32;
-          r = (r * e + ((base * lit) >> 8) * (256 - e)) >> 8;
-          g = (g * e + ((((base * 31) >> 5) * lit) >> 8) * (256 - e)) >> 8;
-          b = (b * e + ((((base * 40) >> 5) * lit) >> 8) * (256 - e)) >> 8;
+          hr = (hr * e + r * (256 - e)) >> 8;
+          hg = (hg * e + g * (256 - e)) >> 8;
+          hb = (hb * e + b * (256 - e)) >> 8;
         }
         const int32_t spl = (sp * lit) >> 8;
-        r = imin(255, r + spl);
-        g = imin(255, g + ((spl * 15) >> 4));
-        b = imin(255, b + ((spl * 10) >> 4));
+        r = imin(255, hr + spl);
+        g = imin(255, hg + ((spl * 15) >> 4));
+        b = imin(255, hb + ((spl * 10) >> 4));
       }
       const int32_t k = i * 3;
       FB[k] = (uint8_t)r;
