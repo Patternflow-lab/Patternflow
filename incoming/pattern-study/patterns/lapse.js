@@ -521,13 +521,13 @@ const CONS = [36, 84, 58]; // spruce in summer
 const CONW = [30, 68, 54]; // and in winter
 const KRUM = [46, 90, 60]; // dwarf pine at the treeline
 // each plant: bare, fresh, summer, late summer
-const LAR = [108, 98, 96, 166, 200, 128, 112, 160, 90, 106, 146, 82];
+const LAR = [112, 94, 82, 166, 200, 128, 112, 160, 90, 106, 146, 82];
 const MEA = [144, 128, 102, 136, 176, 104, 108, 152, 84, 124, 146, 86];
 const DECS = [
-  [94, 86, 90, 156, 196, 104, 76, 132, 64, 70, 118, 58], // beech
-  [98, 84, 86, 150, 186, 112, 70, 122, 70, 66, 110, 64], // maple
-  [118, 110, 112, 172, 204, 120, 104, 150, 76, 98, 140, 70], // birch, pale trunks
-  [96, 88, 80, 134, 170, 96, 64, 110, 58, 62, 100, 54], // oak
+  [96, 82, 76, 156, 196, 104, 76, 132, 64, 70, 118, 58], // beech
+  [98, 80, 74, 150, 186, 112, 70, 122, 70, 66, 110, 64], // maple
+  [122, 112, 104, 172, 204, 120, 104, 150, 76, 98, 140, 70], // birch, pale trunks
+  [92, 80, 66, 134, 170, 96, 64, 110, 58, 62, 100, 54], // oak
 ];
 // autumn: turning, then late
 const DAUT = [
@@ -550,9 +550,19 @@ function mix(a, ia, b, ib, t) {
   TC[2] = a[ia + 2] + (((b[ib + 2] - a[ia + 2]) * t) >> 8);
 }
 
-// a plant's colour at phase p: bare, leafing out, summer, turning, falling
-function phase(p, base, aut) {
-  if (p === 0) mix(base, 0, base, 0, 0);
+const BC = new Int32Array(3);
+const LT = new Int32Array(3);
+// a plant's colour at phase p: bare, leafing out, summer, turning, falling;
+// bare shows the fallen leaves under the twigs until bt greys them, 0 to 256
+function phase(p, base, aut, bt) {
+  // each plant's litter keeps a little of its late autumn colour
+  LT[0] = LITTER[0] + ((aut[3] - LITTER[0]) >> 2);
+  LT[1] = LITTER[1] + ((aut[4] - LITTER[1]) >> 2);
+  LT[2] = LITTER[2] + ((aut[5] - LITTER[2]) >> 2);
+  BC[0] = LT[0] + (((base[0] - LT[0]) * bt) >> 8);
+  BC[1] = LT[1] + (((base[1] - LT[1]) * bt) >> 8);
+  BC[2] = LT[2] + (((base[2] - LT[2]) * bt) >> 8);
+  if (p === 0) mix(BC, 0, BC, 0, 0);
   else if (p < 256) mix(base, 0, base, 3, p);
   else if (p < 512) {
     const q = p - 256;
@@ -564,8 +574,8 @@ function phase(p, base, aut) {
     else mix(aut, 0, aut, 3, (q - 128) * 2);
   } else {
     const q = p - 768;
-    if (q < 128) mix(aut, 3, LITTER, 0, q * 2);
-    else mix(LITTER, 0, base, 0, (q - 128) * 2);
+    if (q < 128) mix(aut, 3, LT, 0, q * 2);
+    else mix(LT, 0, BC, 0, (q - 128) * 2);
   }
 }
 
@@ -580,6 +590,8 @@ const SC = new Int32Array(3);
 function buildLut(st) {
   const tpk = st.tmean + AMP;
   const winter = st.yt < 300 || st.yt > 1200 ? 256 : 0;
+  // the leaf litter is fresh after the fall and grey by late winter
+  const bt = st.yt < 760 ? 256 : st.yt < 900 ? 0 : Math.min(256, ((st.yt - 900) * 256) >> 9);
   for (let l = 0; l < NL; l++) {
     const tj = tpk + WV[l];
     const s = SN[l];
@@ -600,14 +612,14 @@ function buildLut(st) {
     const pl = PP[NL + l];
     const pm = PP[2 * NL + l];
     for (let sp = 0; sp < 4; sp++) {
-      phase(pd, DECS[sp], DAUT[sp]);
+      phase(pd, DECS[sp], DAUT[sp], bt);
       put(sp);
     }
-    phase(pl, LAR, LAUT);
+    phase(pl, LAR, LAUT, bt);
     put(4);
-    phase(pm, MEA, MAUT[0]);
+    phase(pm, MEA, MAUT[0], 256);
     put(5);
-    phase(pm, MEA, MAUT[1]);
+    phase(pm, MEA, MAUT[1], 256);
     put(6);
     mix(CONS, 0, CONW, 0, winter);
     put(7);

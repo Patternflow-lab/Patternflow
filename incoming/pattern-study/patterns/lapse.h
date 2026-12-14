@@ -76,13 +76,13 @@ static const int32_t SCREE[3] = {146, 138, 126};
 static const int32_t CONS[3] = {36, 84, 58};
 static const int32_t CONW[3] = {30, 68, 54};
 static const int32_t KRUM[3] = {46, 90, 60};
-static const int32_t LAR[12] = {108, 98, 96, 166, 200, 128, 112, 160, 90, 106, 146, 82};
+static const int32_t LAR[12] = {112, 94, 82, 166, 200, 128, 112, 160, 90, 106, 146, 82};
 static const int32_t MEA[12] = {144, 128, 102, 136, 176, 104, 108, 152, 84, 124, 146, 86};
 static const int32_t DECS[4][12] = {
-    {94, 86, 90, 156, 196, 104, 76, 132, 64, 70, 118, 58},
-    {98, 84, 86, 150, 186, 112, 70, 122, 70, 66, 110, 64},
-    {118, 110, 112, 172, 204, 120, 104, 150, 76, 98, 140, 70},
-    {96, 88, 80, 134, 170, 96, 64, 110, 58, 62, 100, 54},
+    {96, 82, 76, 156, 196, 104, 76, 132, 64, 70, 118, 58},
+    {98, 80, 74, 150, 186, 112, 70, 122, 70, 66, 110, 64},
+    {122, 112, 104, 172, 204, 120, 104, 150, 76, 98, 140, 70},
+    {92, 80, 66, 134, 170, 96, 64, 110, 58, 62, 100, 54},
 };
 static const int32_t DAUT[4][6] = {
     {214, 168, 56, 200, 104, 40},
@@ -513,9 +513,17 @@ static inline void mix(const int32_t* a, int32_t ia, const int32_t* b, int32_t i
   TC[2] = a[ia + 2] + (((b[ib + 2] - a[ia + 2]) * t) >> 8);
 }
 
-static void phase(int32_t p, const int32_t* base, const int32_t* aut) {
+static int32_t BC[3];
+static int32_t LT[3];
+static void phase(int32_t p, const int32_t* base, const int32_t* aut, int32_t bt) {
+  LT[0] = LITTER[0] + ((aut[3] - LITTER[0]) >> 2);
+  LT[1] = LITTER[1] + ((aut[4] - LITTER[1]) >> 2);
+  LT[2] = LITTER[2] + ((aut[5] - LITTER[2]) >> 2);
+  BC[0] = LT[0] + (((base[0] - LT[0]) * bt) >> 8);
+  BC[1] = LT[1] + (((base[1] - LT[1]) * bt) >> 8);
+  BC[2] = LT[2] + (((base[2] - LT[2]) * bt) >> 8);
   if (p == 0) {
-    mix(base, 0, base, 0, 0);
+    mix(BC, 0, BC, 0, 0);
   } else if (p < 256) {
     mix(base, 0, base, 3, p);
   } else if (p < 512) {
@@ -528,8 +536,8 @@ static void phase(int32_t p, const int32_t* base, const int32_t* aut) {
     else mix(aut, 0, aut, 3, (q - 128) * 2);
   } else {
     const int32_t q = p - 768;
-    if (q < 128) mix(aut, 3, LITTER, 0, q * 2);
-    else mix(LITTER, 0, base, 0, (q - 128) * 2);
+    if (q < 128) mix(aut, 3, LT, 0, q * 2);
+    else mix(LT, 0, BC, 0, (q - 128) * 2);
   }
 }
 
@@ -542,6 +550,7 @@ static inline void put(int32_t slot) {
 static void buildLut() {
   const int32_t tpk = tmean + AMP;
   const int32_t winter = (yt < 300 || yt > 1200) ? 256 : 0;
+  const int32_t bt = yt < 760 ? 256 : yt < 900 ? 0 : imin(256, ((yt - 900) * 256) >> 9);
   for (int32_t l = 0; l < NL; l++) {
     const int32_t tj = tpk + WV[l];
     const int32_t s = SN[l];
@@ -561,14 +570,14 @@ static void buildLut() {
     const int32_t pl = PP[NL + l];
     const int32_t pm = PP[2 * NL + l];
     for (int32_t sp = 0; sp < 4; sp++) {
-      phase(pd, DECS[sp], DAUT[sp]);
+      phase(pd, DECS[sp], DAUT[sp], bt);
       put(sp);
     }
-    phase(pl, LAR, LAUT);
+    phase(pl, LAR, LAUT, bt);
     put(4);
-    phase(pm, MEA, MAUT[0]);
+    phase(pm, MEA, MAUT[0], 256);
     put(5);
-    phase(pm, MEA, MAUT[1]);
+    phase(pm, MEA, MAUT[1], 256);
     put(6);
     mix(CONS, 0, CONW, 0, winter);
     put(7);
