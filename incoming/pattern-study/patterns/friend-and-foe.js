@@ -210,8 +210,14 @@ function begin(st) {
   st.moodTo = MOOD;
   st.moodT = PRE;
   for (let i = 0; i < NMAX; i++) {
-    st.x[i] = rndInt(st, W << 8);
-    st.y[i] = rndInt(st, H << 8);
+    // everyone starts in the middle of the room, inside a ring 40 LEDs across
+    let ox, oy;
+    do {
+      ox = rndInt(st, 40 << 8) - (20 << 8);
+      oy = rndInt(st, 40 << 8) - (20 << 8);
+    } while (ox * ox + oy * oy > (20 << 8) * (20 << 8));
+    st.x[i] = (W << 7) + ox;
+    st.y[i] = (H << 7) + oy;
     st.rank[i] = next(st) >>> 16;
     for (let j = 0; j < HL; j++) {
       st.hx[i * HL + j] = st.x[i];

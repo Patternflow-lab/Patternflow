@@ -306,8 +306,14 @@ static void begin() {
   turn = 0;
   turnT = 0;
   for (int32_t i = 0; i < NMAX; i++) {
-    px_[i] = rndInt(W << 8);
-    py_[i] = rndInt(H << 8);
+    // everyone starts in the middle of the room, inside a ring 40 LEDs across
+    int32_t ox, oy;
+    do {
+      ox = rndInt(40 << 8) - (20 << 8);
+      oy = rndInt(40 << 8) - (20 << 8);
+    } while (ox * ox + oy * oy > (20 << 8) * (20 << 8));
+    px_[i] = (W << 7) + ox;
+    py_[i] = (H << 7) + oy;
     vx[i] = 0;
     vy[i] = 0;
     flash[i] = 0;
