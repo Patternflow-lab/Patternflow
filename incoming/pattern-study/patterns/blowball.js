@@ -606,7 +606,7 @@ export function draw(display, params) {
     dot(hx - 128, hy - 128, cb, (cb * 3) >> 2, cb >> 1);
   }
   // free seeds: the pappus, as wide as the seed is light, with the seed hanging under it
-  const pap = ((st.k3 + 4096) * (st.k3 + 4096)) >> 18;
+  const pap = ((st.k3 + 4096) * (st.k3 + 4096)) >> 19;
   for (let k = 0; k < MAXF; k++) {
     if (!FON[k]) continue;
     const tw = 150 + ((sinA((FPH[k] * 5) & 65535) * 90) >> 14);

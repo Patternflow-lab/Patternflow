@@ -635,7 +635,7 @@ void draw() {
     dot(hx - 128, hy - 128, cbr, (cbr * 3) >> 2, cbr >> 1);
   }
   // free seeds: the pappus, as wide as the seed is light, with the seed hanging under it
-  const int32_t pap = ((k3V + 4096) * (k3V + 4096)) >> 18;
+  const int32_t pap = ((k3V + 4096) * (k3V + 4096)) >> 19;
   for (int k = 0; k < MAXF; k++) {
     if (!FON[k]) continue;
     const int32_t tw = 150 + ((sinA((FPH[k] * 5) & 65535) * 90) >> 14);
