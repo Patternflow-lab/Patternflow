@@ -30,7 +30,7 @@ const YB = 121; // the row where heights start, the Sun's edge
 const YB8 = YB * 256;
 const AX = 4096; // the arcade's half length along its axis, 16 LEDs in 256ths
 const NP = 40; // islands at most
-const NL = 96; // loops at most
+const NL = 56; // loops at most
 const NB = 280; // bins of half an LED up the sheet
 const NA = 16; // strands of the sheet along the arcade, two LEDs apart
 
@@ -121,6 +121,9 @@ for (let q = 0; q <= 512; q++) {
   }
   RING[q] = f;
 }
+// the sheet's narrowing away from the reconnection point: sqrt(1 - (r / 4096)^2) in Q12, r by sixteens
+const SQ = new Int32Array(251);
+for (let k = 0; k <= 250; k++) SQ[k] = isqrt(16777216 - k * 16 * (k * 16));
 // the loop-top flash: 7 x 7, Q8, 1 / (1 + d^2)^2
 const BLOOM = new Int32Array(49);
 for (let j = 0; j < 7; j++)
@@ -212,10 +215,12 @@ function newState() {
     sv: new Int32Array(NB), // and the scratch to carry one strand
     // slow wanders: three phases in 2^24ths of a turn, a mean-reverting walk, the surges
     w1: 0,
-    w2: 0,
-    w3: 0,
     w4: 0,
-    w5: 0,
+    // three slow wanders with no period: each heads for a target drawn afresh every 10 to 40 s, through two lags
+    dg: new Int32Array(3),
+    d1: new Int32Array(3),
+    d2: new Int32Array(3),
+    dt: new Int32Array(3),
     sw: 0,
     tl: 0, // the lean's tangent, Q12
     del: 512, // the sheet's thickness, Q8
@@ -286,20 +291,26 @@ function step(st) {
   st.del = (512 * P2[1024 - ((st.k1 * 256) >> 12)]) >> 12; // thinner the higher the Lundquist number, 1 to 4 LEDs
   // the slow wander of the ribbons' spread, and with it the cusp's tip and the reconnection point
   st.w1 = (st.w1 + 1129) & 16777215; // 248 s a turn
-  st.w2 = (st.w2 + 2903) & 16777215; // 96 s
-  st.w3 = (st.w3 + 4441) & 16777215; // 63 s
+  for (let q = 0; q < 3; q++) {
+    st.dt[q]--;
+    if (st.dt[q] <= 0) {
+      st.dg[q] = rndInt(st, 32769) - 16384;
+      st.dt[q] = 600 + rndInt(st, 1801);
+    }
+    st.d1[q] += (st.dg[q] - st.d1[q]) >> 9;
+    st.d2[q] += (st.d1[q] - st.d2[q]) >> 9;
+  }
   st.rw += rndInt(st, 129) - 64 - (st.rw >> 9);
-  const wv = ((SIN[st.w1 >> 12] * 3) >> 2) + (SIN[st.w2 >> 12] >> 2); // Q14
+  const wv = (SIN[st.w1 >> 12] >> 1) + (st.d2[0] >> 1); // Q14
   // more flux carried in, or reconnected faster in a sheet that tears, builds a bigger arcade
   const dm = (3840 * P2[1024 + ((st.k3 * 160) >> 12) + ((st.k1 * 112) >> 12)]) >> 12;
-  st.dn = dm + ((wv * ((dm * 2) >> 2)) >> 14) + (st.rw >> 2);
+  st.dn = dm + ((wv * (dm >> 3)) >> 14) + (st.rw >> 2);
   if (st.dn < 1792) st.dn = 1792;
   if (st.dn > 7168) st.dn = 7168;
   st.hc = Math.floor((st.dn * 3) / 2) + 512;
-  st.hx = st.hc + 6400 + ((SIN[st.w3 >> 12] * 2304) >> 14);
+  st.hx = st.hc + 6400 + ((st.d2[1] * 2304) >> 14);
   st.w4 = (st.w4 + 1543) & 16777215; // 181 s
-  st.w5 = (st.w5 + 3613) & 16777215; // 77 s
-  st.sw = ((SIN[st.w4 >> 12] * 5) >> 3) + ((SIN[st.w5 >> 12] * 3) >> 3);
+  st.sw = ((SIN[st.w4 >> 12] * 3) >> 3) + ((st.d2[2] * 5) >> 3);
   // now and then the inflow surges for some seconds
   st.puw--;
   if (st.puw <= 0) {
@@ -310,13 +321,15 @@ function step(st) {
   st.put -= st.put >> 8;
   const base = P2[1024 + (st.k3 >> 4)]; // 2^(k3), half to double
   st.fin = (base * (4096 + st.pu)) >> 12;
-  // the sheet's grain is carried away from the reconnection point and fed afresh there, strand by strand
-  for (let k = 0; k < NB; k++) {
-    const h = k * 128 + 64;
-    st.sb[k] = (h - vel(st, h)) * 2; // Q8 of a bin, the height it came from
-  }
+  // the sheet's grain is carried away from the reconnection point and fed afresh there, strand by strand, every
+  // other step by two steps' way
   const amp = 2560 + ((st.k1 * 1280) >> 12); // rougher the higher the Lundquist number
-  for (let j = 0; j < NA; j++) {
+  if ((st.n & 1) === 0)
+    for (let k = 0; k < NB; k++) {
+      const h = k * 128 + 64;
+      st.sb[k] = (h - vel(st, h) * 2) * 2; // Q8 of a bin, the height it came from
+    }
+  for (let j = 0; (st.n & 1) === 0 && j < NA; j++) {
     const o = j * NB;
     for (let k = 0; k < NB; k++) {
       const src = st.sb[k];
@@ -328,14 +341,14 @@ function step(st) {
       let v = st.sv[k];
       let dh = k * 128 + 64 - st.hx;
       if (dh < 0) dh = -dh;
-      if (dh < 1024 && rndInt(st, 8) === 0) v = 4096 + (((rndInt(st, 8193) - 4096) * amp) >> 12);
-      v += (4096 - v) >> 9;
+      if (dh < 1024 && rndInt(st, 4) === 0) v = 4096 + (((rndInt(st, 8193) - 4096) * amp) >> 12);
+      v += (4096 - v) >> 8;
       st.sd[o + k] = v;
     }
   }
   // islands are born along the sheet; the sheet tears more readily the higher its Lundquist number
   const lu = st.k1;
-  const rate = (P2[1024 + ((lu * 660) >> 12)] * st.fin * 3) >> 15; // 65536ths a step, about 1.4 a second at the opening
+  const rate = (P2[1024 + ((lu * 660) >> 12)] * st.fin * 3) >> 13; // 65536ths a step, about six a second at the opening
   if (rndInt(st, 65536) < rate) {
     for (let i = 0; i < NP; i++)
       if (!st.pon[i]) {
@@ -444,10 +457,13 @@ export function update(dt, input, params) {
     for (let k = 0; k < NA * NB; k++) st.sd[k] = 4096;
     st.rw = rndInt(st, 2049) - 1024;
     st.w1 = (next(st) >>> 8) & 16777215;
-    st.w2 = (next(st) >>> 8) & 16777215;
-    st.w3 = (next(st) >>> 8) & 16777215;
     st.w4 = (next(st) >>> 8) & 16777215;
-    st.w5 = (next(st) >>> 8) & 16777215;
+    for (let q = 0; q < 3; q++) {
+      st.dg[q] = rndInt(st, 32769) - 16384;
+      st.d1[q] = st.dg[q];
+      st.d2[q] = st.dg[q];
+      st.dt[q] = rndInt(st, 1801);
+    }
     st.puw = 600 + rndInt(st, 2400);
     for (let k = 0; k < PRE; k++) {
       step(st);
@@ -471,7 +487,7 @@ function off(st, h) {
   let d = h - st.hc;
   if (d < 0) d = 0;
   const dl = d >> 8;
-  return ((h * st.tl) >> 12) - ((st.hc * st.tl) >> 12) - ((st.dn * st.tl) >> 13) + ((st.sw * ((dl * dl * 77) >> 10)) >> 14);
+  return ((h * st.tl) >> 12) - ((st.hc * st.tl) >> 12) - ((st.dn * st.tl) >> 12) + ((st.sw * ((dl * dl * 140) >> 10)) >> 14);
 }
 
 function splat(X8, Y8, l, c) {
@@ -519,7 +535,7 @@ export function draw(display, params) {
     const xc = CX8 + off(st, h);
     let r = Math.trunc(((h - st.hx) * 4096) / 20480); // over 80 LEDs
     if (r < 0) r = -r;
-    const ah = r >= 4000 ? (AX * 870) >> 12 : (AX * isqrt(16777216 - r * r)) >> 12;
+    const ah = r >= 4000 ? (AX * 870) >> 12 : (AX * SQ[r >> 4]) >> 12;
     // denser low down, fading up the sheet, and hottest about the reconnection point
     const fade = Math.floor((4096 * 25600) / (25600 + ((dh * 16 * (dh >> 4)) >> 8)));
     let dx = h - st.hx;
@@ -530,7 +546,7 @@ export function draw(display, params) {
     e = (e * tip) >> 12;
     // brighter with more inflow, and dimmer where the sheet tears into islands that take its light
     e = (((e * (1024 + (st.fin >> 1))) >> 12) * (4096 - ((st.k1 * 3072) >> 12))) >> 12;
-    e = (e * sa) >> 13; // two strands to the old one's light
+    e = (e * sa) >> 12;
     const col = 196 + ((hot * 40) >> 12);
     const k = h >> 7;
     for (let j = 0; j < NA; j++) {
@@ -558,21 +574,20 @@ export function draw(display, params) {
     }
   }
   // the loops: each in a plane across the arcade, its feet pulled apart along the axis by the shear
-  const lc = ((st.hc * st.tl) >> 12) + ((st.dn * st.tl) >> 13);
+  const lc = ((st.hc * st.tl) >> 12) + ((st.dn * st.tl) >> 12);
   for (let i = 0; i < NL; i++) {
     if (!st.lon[i]) continue;
     const d = st.ld[i];
     const hh = st.lh[i];
     const m = st.lm[i];
-    const n = Math.min(120, ((d + hh) * 5) >> 9) + 6;
-    const half = n >> 1;
+    const half = Math.min(30, ((d + hh) * 5) >> 11) + 2; // points each side of the top, about every LED and a quarter
     let col = (st.lk[i] * 255) >> 12;
     // a hot loop shines brighter, and the newest, still pointed, carries a bright knot at its top
     const hk = st.lk[i];
-    const lv = (((st.lb[i] * 3) >> 5) * (1400 + ((hk * 2696) >> 12))) >> 12;
+    const lv = (((st.lb[i] * 3) >> 4) * (1400 + ((hk * 2696) >> 12))) >> 12;
     const top = (((lv * (4096 - m)) >> 12) * hk) >> 11;
-    for (let s = 0; s <= n; s++) {
-      const th = Math.floor((2048 * s) / n) - 1024;
+    for (let s = -half; s <= half; s++) {
+      const th = Math.trunc((1024 * s) / half);
       const si = SIN[th & 4095];
       const co = COS(th & 4095);
       const as = si < 0 ? -si : si;
@@ -583,10 +598,9 @@ export function draw(display, params) {
       // a new loop's tip is pulled over with the sheet; it stands up as it rounds
       const X8 = CX8 + ((c * cp + a * sp) >> 14) + ((((hgt * st.tl) >> 12) * (4096 - (m >> 2))) >> 12) - lc;
       const Y8 = YB8 - hgt;
-      let j = s - half;
-      if (j < 0) j = -j;
-      let l = (lv * KNOT[(j * 24 + (st.lp[i] >> 8)) & 255]) >> 12;
-      if (j < 6) l += (top * (6 - j)) / 6 | 0;
+      const j = s < 0 ? -s : s;
+      let l = (lv * KNOT[(j * 50 + (st.lp[i] >> 8)) & 255]) >> 12;
+      if (j < 3) l += (top * (3 - j)) / 3 | 0;
       // the feet glow where the loop's gas meets the chromosphere: the ribbons
       if (as > 15400) l += (lv * (as - 15400)) >> 10;
       splat(X8, Y8, l, col);
