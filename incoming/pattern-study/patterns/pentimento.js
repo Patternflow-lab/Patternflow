@@ -445,7 +445,7 @@ function startRepair(st, mode) {
   st.mode = mode;
   if (mode === 1) {
     // a roller band over the most worn stretch of wall
-    const w = 18 + rndInt(st, 18);
+    const w = 12 + rndInt(st, 12);
     let best = 0x7fffffff;
     let bx = 0;
     for (let x = 0; x + w <= W; x += 2) {
@@ -563,7 +563,7 @@ function painter(st) {
     st.mode = 0;
     if (st.wear < 0) st.wear = 0;
     // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the painting
-    st.rest = 180 + Math.min(600, ((st.px1 - st.px0 + 1) * (st.py1 - st.py0 + 1)) >> 3) + rndInt(st, 240);
+    st.rest = 120 + Math.min(480, ((st.px1 - st.px0 + 1) * (st.py1 - st.py0 + 1)) >> 4) + rndInt(st, 240);
   }
 }
 

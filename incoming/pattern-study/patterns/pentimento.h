@@ -477,7 +477,7 @@ static void startRepair(int32_t md) {
   int32_t rgb[3];
   if (md == 1) {
     // a roller band over the most worn stretch of wall
-    const int32_t w = 18 + rndInt(18);
+    const int32_t w = 12 + rndInt(12);
     int32_t best = 0x7fffffff;
     int32_t bx = 0;
     for (int32_t x = 0; x + w <= W; x += 2) {
@@ -595,7 +595,7 @@ static void painter() {
     mode = 0;
     if (wear < 0) wear = 0;
     // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the painting
-    rest = 180 + imin(600, ((px1 - px0 + 1) * (py1 - py0 + 1)) >> 3) + rndInt(240);
+    rest = 120 + imin(480, ((px1 - px0 + 1) * (py1 - py0 + 1)) >> 4) + rndInt(240);
   }
 }
 
