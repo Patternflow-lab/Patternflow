@@ -9,7 +9,7 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, moves at most 16 striders and 6 insects and ages
-// 80 rings; a strider looks through the others and the insects only when it
+// 64 rings; a strider looks through the others and the insects only when it
 // starts a stroke. A frame sums five sines at every LED into the curvature
 // buffer, then adds each live ring along the band of rows it crosses, six
 // dimples of at most 17 by 17 LEDs and a body for each strider, five for each
@@ -40,10 +40,10 @@ constexpr int32_t TICK = 16667;     // microseconds a step, 60 a second
 constexpr int32_t PRESTEPS = 900;   // steps run before the first frame
 constexpr int32_t NS = 16;          // striders at most
 constexpr int32_t NP = 6;           // fallen insects at most
-constexpr int32_t NR = 80;          // rings at most
+constexpr int32_t NR = 64;          // rings at most
 constexpr int32_t NW = 5;
 constexpr int32_t RV = 45;          // a ring grows 45/8 sixteenths of an LED a step
-constexpr int32_t RLIFE = 60;       // steps a ring lasts
+constexpr int32_t RLIFE = 50;       // steps a ring lasts
 constexpr int32_t RB = 40;          // a ring's packet reaches 40 sixteenths of an LED either side of its crest
 constexpr int32_t DRAG = 236;       // speed kept a step, 256ths
 constexpr int32_t LEGD = 170;       // a leg's shadow on the curvature, 256ths
@@ -265,8 +265,9 @@ static void stroke(int32_t i) {
   if (x > 12800) dx -= (x - 12800) >> 4;
   if (y < 4096) dy += (4096 - y) >> 4;
   if (y > 28672) dy -= (y - 28672) >> 4;
+  // it rows away from the nearest strider within 20 LEDs
   int32_t nb = -1;
-  int32_t nd = 21233664;
+  int32_t nd = 26214400;
   for (int32_t j = 0; j < NS; j++) {
     if (j == i || !son[j] || leave[j]) continue;
     const int32_t ex = sx[j] - x;
@@ -281,14 +282,14 @@ static void stroke(int32_t i) {
     const int32_t len = imax(1, isqrt(nd));
     const int32_t ux = ((sx[nb] - x) * 256) / len;
     const int32_t uy = ((sy[nb] - y) * 256) / len;
-    const int32_t w = (4608 - len) >> 4;
+    const int32_t w = (5120 - len) >> 3;
     dx -= (ux * w) >> 8;
     dy -= (uy * w) >> 8;
     cl = 14 + rndInt(12);
     pow_ += 40;
   }
-  // toward the nearest struggling insect within 64 LEDs; one another holds only draws those
-  // within 30, and they circle it
+  // toward the nearest struggling insect within 64 LEDs, all the way only for the strider nearest
+  // it, the others keeping 14 LEDs off and circling; one another holds draws those within 30
   int32_t nk = -1;
   int32_t nh = -1;
   nd = 268435456;
@@ -307,9 +308,26 @@ static void stroke(int32_t i) {
     }
   }
   if (nk >= 0) {
+    bool first = true;
+    for (int32_t j = 0; j < NS && first; j++) {
+      if (j == i || !son[j] || leave[j] || hold[j] >= 0) continue;
+      const int32_t ex = px[nk] - sx[j];
+      const int32_t ey = py[nk] - sy[j];
+      if (ex * ex + ey * ey < nd) first = false;
+    }
     const int32_t len = imax(1, isqrt(nd));
-    dx += (((px[nk] - x) * 256) / len) * 3;
-    dy += (((py[nk] - y) * 256) / len) * 3;
+    const int32_t ux = ((px[nk] - x) * 256) / len;
+    const int32_t uy = ((py[nk] - y) * 256) / len;
+    if (first) {
+      dx += ux * 3;
+      dy += uy * 3;
+    } else if (len < 3584) {
+      dx += (uy - ux) >> 1;
+      dy -= (ux + uy) >> 1;
+    } else {
+      dx += ux;
+      dy += uy;
+    }
     cl = 18 + rndInt(14);
   } else if (nh >= 0) {
     const int32_t len = imax(1, isqrt(hd));
@@ -422,6 +440,17 @@ static void stepStrider(int32_t i, int32_t drx, int32_t dry) {
   }
   if (ph[i] == 0) {
     cool[i]--;
+    // one that glides within 10 LEDs of another darts off in a step or three
+    if (cool[i] > 3)
+      for (int32_t j = 0; j < NS; j++) {
+        if (j == i || !son[j] || leave[j]) continue;
+        const int32_t ex = sx[j] - sx[i];
+        const int32_t ey = sy[j] - sy[i];
+        if (ex * ex + ey * ey < 6553600) {
+          cool[i] = 1 + rndInt(3);
+          break;
+        }
+      }
     if (cool[i] <= 0) stroke(i);
   }
 }
@@ -570,6 +599,7 @@ static void dimple(int32_t fx, int32_t fy, int32_t sig, int32_t amp) {
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = y * 16 + 8 - f4y;
     const int32_t dy2 = dy * dy;
+    if ((dy2 * inv) >> 16 >= 400) continue;
     int32_t* row = LAP + y * W;
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t dx = x * 16 + 8 - f4x;
@@ -605,7 +635,7 @@ static void spot(int32_t fx, int32_t fy, int32_t r, int32_t depth) {
 static void drawRing(int32_t r) {
   const int32_t age = ra[r];
   const int32_t h = (rh[r] * RA[age]) >> 12;
-  if (h < 8) return;
+  if (h < 10) return;
   const int32_t r4 = 24 + ((age * RV) >> 3);
   const int32_t cx = rx[r] >> 8;
   const int32_t cy = ry[r] >> 8;

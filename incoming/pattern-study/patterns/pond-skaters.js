@@ -26,7 +26,7 @@ const TICK = 16667; // microseconds a step, 60 a second
 const PRESTEPS = 900; // steps run before the first frame
 const NS = 16; // striders at most
 const NP = 6; // fallen insects at most
-const NR = 80; // rings at most
+const NR = 64; // rings at most
 const COUNTS = [3, 4, 5, 7, 9, 11, 12, 14, 16, 16];
 const PRATE = [0, 6, 14, 30, 60, 110, 190, 320, 520, 520]; // insects a step in 65536ths, by Prey
 const NW = 5;
@@ -35,7 +35,7 @@ const WOM = [423, 475, 578, 672, 373]; // their phase steps, 65536ths of a turn 
 const WOFF = [-587, -228, 65, 358, 684]; // their headings off the wind, 4096ths of a turn
 const WAMP = [62, 56, 50, 40, 46]; // their curvature at full chop, 256ths
 const RV = 45; // a ring grows 45/8 sixteenths of an LED a step, 21 LEDs a second
-const RLIFE = 60; // steps a ring lasts
+const RLIFE = 50; // steps a ring lasts
 const DRAG = 236; // speed kept a step, 256ths
 const LEGD = 170; // a leg's shadow on the curvature, 256ths
 
@@ -351,9 +351,9 @@ function stroke(st, i) {
   if (x > 12800) dx -= (x - 12800) >> 4;
   if (y < 4096) dy += (4096 - y) >> 4;
   if (y > 28672) dy -= (y - 28672) >> 4;
-  // it rows away from the nearest strider within 18 LEDs
+  // it rows away from the nearest strider within 20 LEDs
   let nb = -1;
-  let nd = 21233664;
+  let nd = 26214400;
   for (let j = 0; j < NS; j++) {
     if (j === i || !st.on[j] || st.leave[j]) continue;
     const ex = st.x[j] - x;
@@ -368,14 +368,14 @@ function stroke(st, i) {
     const len = Math.max(1, isqrt(nd));
     const ux = (((st.x[nb] - x) * 256) / len) | 0;
     const uy = (((st.y[nb] - y) * 256) / len) | 0;
-    const w = (4608 - len) >> 4;
+    const w = (5120 - len) >> 3;
     dx -= (ux * w) >> 8;
     dy -= (uy * w) >> 8;
     cool = 14 + rndInt(st, 12);
     pow += 40;
   }
-  // toward the nearest struggling insect within 64 LEDs; one another holds only draws those
-  // within 30, and they circle it
+  // toward the nearest struggling insect within 64 LEDs, all the way only for the strider nearest
+  // it, the others keeping 14 LEDs off and circling; one another holds draws those within 30
   let nk = -1;
   let nh = -1;
   nd = 268435456;
@@ -394,9 +394,26 @@ function stroke(st, i) {
     }
   }
   if (nk >= 0) {
+    let first = true;
+    for (let j = 0; j < NS && first; j++) {
+      if (j === i || !st.on[j] || st.leave[j] || st.hold[j] >= 0) continue;
+      const ex = st.px[nk] - st.x[j];
+      const ey = st.py[nk] - st.y[j];
+      if (ex * ex + ey * ey < nd) first = false;
+    }
     const len = Math.max(1, isqrt(nd));
-    dx += ((((st.px[nk] - x) * 256) / len) | 0) * 3;
-    dy += ((((st.py[nk] - y) * 256) / len) | 0) * 3;
+    const ux = (((st.px[nk] - x) * 256) / len) | 0;
+    const uy = (((st.py[nk] - y) * 256) / len) | 0;
+    if (first) {
+      dx += ux * 3;
+      dy += uy * 3;
+    } else if (len < 3584) {
+      dx += (uy - ux) >> 1;
+      dy -= (ux + uy) >> 1;
+    } else {
+      dx += ux;
+      dy += uy;
+    }
     cool = 18 + rndInt(st, 14);
   } else if (nh >= 0) {
     const len = Math.max(1, isqrt(hd));
@@ -510,6 +527,17 @@ function stepStrider(st, i, drift) {
   }
   if (st.ph[i] === 0) {
     st.cool[i]--;
+    // one that glides within 10 LEDs of another darts off in a step or three
+    if (st.cool[i] > 3)
+      for (let j = 0; j < NS; j++) {
+        if (j === i || !st.on[j] || st.leave[j]) continue;
+        const ex = st.x[j] - st.x[i];
+        const ey = st.y[j] - st.y[i];
+        if (ex * ex + ey * ey < 6553600) {
+          st.cool[i] = 1 + rndInt(st, 3);
+          break;
+        }
+      }
     if (st.cool[i] <= 0) stroke(st, i);
   }
 }
@@ -676,6 +704,7 @@ function dimple(fx, fy, sig, amp) {
   for (let y = y0; y <= y1; y++) {
     const dy = y * 16 + 8 - f4y;
     const dy2 = dy * dy;
+    if ((dy2 * inv) >> 16 >= 400) continue;
     const row = y * W;
     for (let x = x0; x <= x1; x++) {
       const dx = x * 16 + 8 - f4x;
@@ -711,7 +740,7 @@ function spot(fx, fy, r, depth) {
 function drawRing(st, r) {
   const age = st.ra[r];
   const h = (st.rh[r] * RA[age]) >> 12;
-  if (h < 8) return;
+  if (h < 10) return;
   const r4 = 24 + ((age * RV) >> 3);
   const cx = st.rx[r] >> 8;
   const cy = st.ry[r] >> 8;
