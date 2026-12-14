@@ -28,11 +28,11 @@ const PRE = 3600; // steps run before the first frame, 60 s
 const CX8 = 32 * 256; // the sheet's middle on the panel, 256ths of an LED
 const YB = 121; // the row where heights start, the Sun's edge
 const YB8 = YB * 256;
-const AX = 2048; // the arcade's half length along its axis, 8 LEDs in 256ths
+const AX = 4096; // the arcade's half length along its axis, 16 LEDs in 256ths
 const NP = 40; // islands at most
-const NL = 64; // loops at most
+const NL = 96; // loops at most
 const NB = 280; // bins of half an LED up the sheet
-const NA = 8; // strands of the sheet along the arcade, two LEDs apart
+const NA = 16; // strands of the sheet along the arcade, two LEDs apart
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
@@ -282,7 +282,7 @@ function newLoop(st, d, heat, a) {
 }
 
 function step(st) {
-  st.tl = (st.k4 * 1640) >> 12; // up to 22 degrees
+  st.tl = (st.k4 * 1998) >> 12; // up to 26 degrees
   st.del = (512 * P2[1024 - ((st.k1 * 256) >> 12)]) >> 12; // thinner the higher the Lundquist number, 1 to 4 LEDs
   // the slow wander of the ribbons' spread, and with it the cusp's tip and the reconnection point
   st.w1 = (st.w1 + 1129) & 16777215; // 248 s a turn
@@ -290,8 +290,8 @@ function step(st) {
   st.w3 = (st.w3 + 4441) & 16777215; // 63 s
   st.rw += rndInt(st, 129) - 64 - (st.rw >> 9);
   const wv = ((SIN[st.w1 >> 12] * 3) >> 2) + (SIN[st.w2 >> 12] >> 2); // Q14
-  // more flux carried in builds a bigger arcade
-  const dm = (3840 * P2[1024 + ((st.k3 * 112) >> 12)]) >> 12;
+  // more flux carried in, or reconnected faster in a sheet that tears, builds a bigger arcade
+  const dm = (3840 * P2[1024 + ((st.k3 * 160) >> 12) + ((st.k1 * 112) >> 12)]) >> 12;
   st.dn = dm + ((wv * ((dm * 2) >> 2)) >> 14) + (st.rw >> 2);
   if (st.dn < 1792) st.dn = 1792;
   if (st.dn > 7168) st.dn = 7168;
@@ -342,8 +342,8 @@ function step(st) {
         st.pon[i] = 1;
         st.ph[i] = st.hc + 768 + rndInt(st, 25600);
         st.pw[i] = 2048 + rndInt(st, 2048);
-        st.pa[i] = rndInt(st, 2 * 1229) - 1229;
-        st.pl[i] = 768 + rndInt(st, 1024);
+        st.pa[i] = rndInt(st, 2 * 2458) - 2458;
+        st.pl[i] = 1536 + rndInt(st, 2048);
         st.pf[i] = 2048;
         break;
       }
@@ -413,9 +413,10 @@ function step(st) {
   }
   st.cf -= st.cf >> 6;
   // loops close steadily under the sheet, hotter and more often the faster the inflow
-  const lrate = (st.fin * 9) >> 6; // 65536ths a step, about 0.5 a second at the opening
+  // and the faster the sheet tears, the faster it reconnects
+  const lrate = (((st.fin * 9) >> 6) * P2[1024 + ((st.k1 * 640) >> 12)]) >> 12; // 65536ths a step, about 0.5 a second at the opening
   if (rndInt(st, 65536) < lrate) {
-    const heat = Math.min(4096, 2900 + ((st.fin * 300) >> 12) + rndInt(st, 600));
+    const heat = Math.min(4096, 2900 + ((st.fin * 300) >> 12) + ((st.k1 * 500) >> 12) + rndInt(st, 600));
     newLoop(st, st.dn + rndInt(st, 2049) - 1024, heat, rndInt(st, 2 * AX + 1) - AX);
   }
   for (let i = 0; i < NL; i++) {
@@ -464,12 +465,13 @@ export function update(dt, input, params) {
 const LL = new Int32Array(NPIX); // light
 const LT = new Int32Array(NPIX); // light times heat
 
-// the sheet's offset at height h, Q8, nothing at the cusp: it leans by Lean and bends slowly, up to three LEDs at the top
+// the offset at height h, Q8: the sheet leans by Lean from the Sun's edge, the whole object kept on the panel by
+// the cusp's lean and half the arcade's, and above the cusp it bends slowly, up to three LEDs at the top
 function off(st, h) {
   let d = h - st.hc;
   if (d < 0) d = 0;
   const dl = d >> 8;
-  return ((d * st.tl) >> 12) + ((st.sw * ((dl * dl * 77) >> 10)) >> 14);
+  return ((h * st.tl) >> 12) - ((st.hc * st.tl) >> 12) - ((st.dn * st.tl) >> 13) + ((st.sw * ((dl * dl * 77) >> 10)) >> 14);
 }
 
 function splat(X8, Y8, l, c) {
@@ -499,7 +501,7 @@ export function draw(display, params) {
   // where we look from: along the arcade at 0, across it at a quarter turn
   const u2 = st.k2 >> 4;
   const u4 = (u2 * u2) >> 10;
-  const phi = (u4 * u4) >> 10; // 4096ths of a turn, 0 to 1024: a sixteenth of the way at the opening
+  const phi = (u4 * ((u4 * u2) >> 10)) >> 10; // 4096ths of a turn, 0 to 1024: 32, three degrees, at the opening
   const sp = SIN[phi];
   const cp = COS(phi);
   // the sheet: strands across the arcade, each a slab two LEDs long and del thick, laid side by side along the axis and
@@ -527,8 +529,8 @@ export function draw(display, params) {
     let e = (fade * (2560 + hot)) >> 12; // Q12
     e = (e * tip) >> 12;
     // brighter with more inflow, and dimmer where the sheet tears into islands that take its light
-    e = (((e * (1024 + (st.fin >> 1))) >> 12) * (4096 - ((st.k1 * 1536) >> 12))) >> 12;
-    e = (e * sa) >> 12;
+    e = (((e * (1024 + (st.fin >> 1))) >> 12) * (4096 - ((st.k1 * 3072) >> 12))) >> 12;
+    e = (e * sa) >> 13; // two strands to the old one's light
     const col = 196 + ((hot * 40) >> 12);
     const k = h >> 7;
     for (let j = 0; j < NA; j++) {
@@ -556,6 +558,7 @@ export function draw(display, params) {
     }
   }
   // the loops: each in a plane across the arcade, its feet pulled apart along the axis by the shear
+  const lc = ((st.hc * st.tl) >> 12) + ((st.dn * st.tl) >> 13);
   for (let i = 0; i < NL; i++) {
     if (!st.lon[i]) continue;
     const d = st.ld[i];
@@ -578,7 +581,7 @@ export function draw(display, params) {
       const c = (d * si) >> 14;
       const a = st.la[i];
       // a new loop's tip is pulled over with the sheet; it stands up as it rounds
-      const X8 = CX8 + ((c * cp + a * sp) >> 14) + ((((hgt * st.tl) >> 12) * (4096 - (m >> 1))) >> 12);
+      const X8 = CX8 + ((c * cp + a * sp) >> 14) + ((((hgt * st.tl) >> 12) * (4096 - (m >> 2))) >> 12) - lc;
       const Y8 = YB8 - hgt;
       let j = s - half;
       if (j < 0) j = -j;
@@ -607,9 +610,9 @@ export function draw(display, params) {
     let up = st.ph[i] - st.hx;
     if (up < 0) up = 0;
     const thin = Math.floor((4096 * 4096) / (4096 + ((up * (up >> 4)) >> 8)));
-    const lt = ((((3000 + st.pf[i]) * Math.min(path, 3072)) >> 11) * thin) >> 12;
+    const lt = ((((4500 + st.pf[i]) * Math.min(path, 3072)) >> 11) * thin) >> 12;
     const col = Math.min(255, 190 + (st.pf[i] >> 7));
-    const ix = Math.floor(16777216 / ec);
+    const ix = Math.floor(16777216 / (ec + ex));
     const iy = Math.floor(16777216 / ey);
     const x0 = Math.max(0, (xc - ex - ec - 384) >> 8);
     const x1 = Math.min(W - 1, (xc + ex + ec + 384) >> 8);
@@ -620,11 +623,7 @@ export function draw(display, params) {
       const qy2 = qy * qy;
       if (qy2 > 131072) continue;
       for (let x = x0; x <= x1; x++) {
-        let dxl = x * 256 + 128 - xc;
-        if (dxl < 0) dxl = -dxl;
-        dxl -= ex;
-        if (dxl < 0) dxl = 0;
-        const qx = (dxl * ix) >> 16;
+        const qx = ((x * 256 + 128 - xc) * ix) >> 16;
         const q = (qx * qx + qy2) >> 8;
         if (q > 512) continue;
         const l = (lt * RING[q]) >> 12;
@@ -635,7 +634,7 @@ export function draw(display, params) {
   }
   // the cusp's tip flashes where an island lands
   if (st.cf > 64) {
-    const X8 = CX8 + ((st.cfa * sp) >> 14);
+    const X8 = CX8 + off(st, st.hc) + ((st.cfa * sp) >> 14);
     const Y8 = YB8 - st.hc;
     const cx = (X8 >> 8) - 3;
     const cy = (Y8 >> 8) - 3;
