@@ -13,17 +13,18 @@
 // LEDs. A step, 60 a second, first lets every lit LED of the trail planes lose
 // its share (two 64-bit multiplies), then moves the 24 stars: Kepler's equation
 // by four Newton steps from the last step's E, each two reads of the sine table
-// between entries and one of a table of 2^28 over (1 - e cos E); the orbit's axes from four sine reads;
-// and the path since the last step cut into pieces about 0.3 LEDs long, each
-// placed with two sine reads, a division for its speed along the line of sight
-// and one for its depth in the well, and laid into the light and light-times-
-// colour planes as a box over nine LEDs. A cloud's 96 grains take one Newton
-// steps each and are placed the same way. A frame adds each head and grain as a
-// box into a second pair of planes, then reads every LED: the two pairs summed,
-// one division for its colour, the tone table, the ramp and the least step that
-// colour needs to show. The four planes (128 KB) and the grains (24 KB) are
-// allocated once in setup(), which also builds the sine, tone, ramp, box and
-// trail tables.
+// between entries and one of a table of 2^28 over (1 - e cos E); the orbit's
+// axes from four sine reads; and the path since the last step cut into pieces
+// at most 0.3 LEDs long, each placed with two sine reads and two table reads for
+// its speed along the line of sight and its depth in the well, and laid into
+// the light and light-times-colour planes as a box over nine LEDs. Up to twelve
+// clouds of 64 grains take one Newton step a grain and are placed the same way,
+// and half the grains lay a box into the trail planes each step. A frame adds
+// each head and grain as a box into a second pair of planes, then reads every
+// LED: the two pairs summed, one division for its colour, the tone table, the
+// ramp and the least step that colour needs to show. The four planes (128 KB)
+// and the grains (24 KB) are allocated once in setup(), which also builds the
+// sine, tone, ramp, box and trail tables.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
@@ -50,8 +51,8 @@ constexpr int32_t CY8 = 16256;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
 constexpr int32_t PRE = 600;     // steps run before the first frame, 10 s
 constexpr int NS = 24;           // stars
-constexpr int NC = 8;            // clouds at once, at most
-constexpr int NG = 96;           // grains in a cloud
+constexpr int NC = 12;           // clouds at once, at most
+constexpr int NG = 64;           // grains in a cloud
 constexpr int32_t Q20 = 1048576;  // E and M in 2^20 of a turn
 constexpr int32_t M20 = Q20 - 1;
 
@@ -81,6 +82,7 @@ static int32_t hx[NS], hy[NS], hc[NS], hl[NS];
 static uint8_t cOn[NC];
 static int32_t ca[NC], ce[NC], cs[NC], ci[NC], cn[NC];
 static uint32_t cw[NC], cp[NC], cd[NC];
+static int32_t cm[NC];
 // the grains
 static int32_t* ga = nullptr;
 static uint32_t* gM = nullptr;
@@ -439,8 +441,8 @@ static void spawnCloud(uint32_t lead) {
   for (int c = 0; c < NC && k < 0; c++)
     if (!cOn[c]) k = c;
   if (k < 0) return;
-  const int32_t a8 = 7680 + rndInt(2560);
-  const int32_t e = 15300 + rndInt(520);
+  const int32_t a8 = 5120 + rndInt(2560);
+  const int32_t e = 15000 + rndInt(600);
   cOn[k] = 1;
   ca[k] = a8;
   ce[k] = e;
@@ -451,11 +453,16 @@ static void spawnCloud(uint32_t lead) {
   const uint32_t M0 = 0u - lead;
   cp[k] = 1631000000u - lead;
   cd[k] = meanStep(a8);
+  // the more gas falls in the bigger the clouds: at Infall 1 twice the light, spread 2.5 times as wide across the
+  // orbit and twice as far along it
+  const int32_t sz = 4096 + ((k4V * 6144) >> 12);
+  const int32_t sm = (15729 * (4096 + k4V)) >> 12;
+  cm[k] = 1000 + ((1000 * k4V) >> 12);
   for (int j = 0; j < NG; j++) {
     const int g = k * NG + j;
-    const int32_t gg = a8 + fdiv(gauss() * a8, 102400);
+    const int32_t gg = a8 + ((fdiv(gauss() * a8, 102400) * sz) >> 12);
     ga[g] = gg;
-    gM[g] = M0 + (uint32_t)(gauss() * 15729);
+    gM[g] = M0 + (uint32_t)(gauss() * sm);
     gdM[g] = meanStep(gg);
     const int32_t M = (int32_t)(gM[g] >> 12);
     gE[g] = kepler(M, e, guess(M, e), 8);
@@ -508,7 +515,7 @@ static void step() {
     sE[i] = E;
     const int32_t fa = sf[i];
     const int32_t lum = sl[i];
-    // the path since the last step, in pieces of about 0.3 LEDs along the ellipse
+    // the path since the last step, in pieces of at most 0.3 LEDs along the ellipse
     if (E0 >= 0) {
       const int32_t dE = (E - E0) & M20;
       if (dE < 262144) {
@@ -562,13 +569,23 @@ static void step() {
       const int32_t E = kepler((int32_t)(gM[g] >> 12), e, (E0 + (int32_t)(((int64_t)(dM >> 12) * RD[D0 >> 4]) >> 14)) & M20, 1);
       gE[g] = E;
       place(E, gg, e, s, 4096, 150);
-      gx[g] = PO[0];
-      gy[g] = PO[1];
-      gc[g] = PO[2];
       // squeezed near the hole the gas shines up to three times brighter
       const int32_t D = 16384 - ((e * cos20(E)) >> 14);
       const int32_t hq = imin(49152, RD[D >> 4]);
-      gl[g] = (((1000 * fade) >> 12) * hq) >> 14;
+      const int32_t gln = (((cm[c] * fade) >> 12) * hq) >> 14;
+      // and leaves its light along the way it went, as the stars do, half the grains on one step and half on the next
+      if (gl[g] > 0 && ((j ^ nStep) & 1) == 0) {
+        const int32_t dx = iabs(PO[0] - gx[g]);
+        const int32_t dy = iabs(PO[1] - gy[g]);
+        int32_t len = dx > dy ? dx + (dy >> 1) : dy + (dx >> 1);
+        if (len > 1536) len = 1536;
+        const int32_t l = (gln * len) >> 8;
+        if (l > 0) box(TL, TC, PO[0], PO[1], l, PO[2]);
+      }
+      gx[g] = PO[0];
+      gy[g] = PO[1];
+      gc[g] = PO[2];
+      gl[g] = gln;
     }
   }
   if (k4V > 0 && --cwait <= 0) {
