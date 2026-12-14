@@ -59,10 +59,11 @@ static const int32_t PD[8][3] = {{255, 214, 84}, {255, 250, 176}, {196, 228, 255
 static const int32_t PWEIGHT[8] = {3, 5, 8, 10, 12, 13, 14, 15};
 static const int32_t TIER[4] = {12, 32, 62, 112};
 static const int32_t TIERR[4] = {225, 110, 56, 31};
-static const int32_t TIERS[4] = {1792, 1600, 1408, 1248};
+static const int32_t TIERS[4] = {2176, 1920, 1728, 1344};
 
 static int16_t SIN[4096];
 static int16_t SHP[512];
+static int16_t EDGE[257];  // a crown's light across it, 256 at the middle
 static int16_t LROW[H];
 
 static uint8_t* ALB = nullptr;  // the coral
@@ -682,10 +683,12 @@ static void drawWorm(int32_t i, int32_t lg) {
       if (xb > W - 1) xb = W - 1;
       const int32_t ihw = 65536 / (hw + 96);
       const int32_t phase = t * 76 + wph[i] * 3;
-      const int32_t tone = 168 + ((t * 88) >> 8);
+      const int32_t tone = 216 + ((t * 40) >> 8);
       const int32_t fr = (LROW[y] * lg) >> 8;
-      for (int32_t x = xa; x <= xb; x++) {
-        const int32_t dx = x * 256 + 128 - xc;
+      const int32_t row = y * W;
+      int32_t dx = xa * 256 + 128 - xc;
+      int32_t bi = phase + ((side * dx * 3) >> 1);
+      for (int32_t x = xa; x <= xb; x++, dx += 256, bi += side * 384) {
         const int32_t adx = dx < 0 ? -dx : dx;
         int32_t cov = hw + 128 - adx;
         if (cov <= 0) continue;
@@ -693,14 +696,26 @@ static void drawWorm(int32_t i, int32_t lg) {
         cov = (cov * rowcov) >> 8;
         int32_t e = (adx * ihw) >> 8;
         if (e > 256) e = 256;
-        int32_t band = 128 + ((SIN[(phase + ((side * dx * 3) >> 1)) & 4095] * 128) >> 14);
-        band = band < 96 ? 0 : band > 160 ? 256 : (band - 96) * 4;
-        const int32_t lit = ((256 - ((e * e * 150) >> 16)) * tone) >> 8;
-        const int32_t idx = y * W + x;
-        const int32_t g = (((fr * (256 - SHD[idx])) >> 8) * lit) >> 8;
-        const int32_t cr = pb[0] + (((pd[0] - pb[0]) * band) >> 8);
-        const int32_t cg = pb[1] + (((pd[1] - pb[1]) * band) >> 8);
-        const int32_t cb = pb[2] + (((pd[2] - pb[2]) * band) >> 8);
+        int32_t band = 128 + ((SIN[bi & 4095] * 128) >> 14);
+        const int32_t lit = (EDGE[e] * tone) >> 8;
+        const int32_t idx = row + x;
+        const int32_t sd = SHD[idx];
+        const int32_t g = ((sd == 0 ? fr : (fr * (256 - sd)) >> 8) * lit) >> 8;
+        int32_t cr, cg, cb;
+        if (band < 96) {
+          cr = pb[0];
+          cg = pb[1];
+          cb = pb[2];
+        } else if (band > 160) {
+          cr = pd[0];
+          cg = pd[1];
+          cb = pd[2];
+        } else {
+          band = (band - 96) * 4;
+          cr = pb[0] + (((pd[0] - pb[0]) * band) >> 8);
+          cg = pb[1] + (((pd[1] - pb[1]) * band) >> 8);
+          cb = pb[2] + (((pd[2] - pb[2]) * band) >> 8);
+        }
         blend(idx, (cr * g) >> 8, (cg * g) >> 8, (cb * g) >> 8, cov);
       }
     }
@@ -735,6 +750,7 @@ void setup() {
       SHP[d] = (int16_t)((f * f * (768 - 2 * f)) >> 16);
     }
   }
+  for (int32_t e = 0; e <= 256; e++) EDGE[e] = (int16_t)(256 - ((e * e * 150) >> 16));
   if (!ALB) ALB = grabMem<uint8_t>(N * 3);
   if (!SHD) SHD = grabMem<uint8_t>(N);
   if (!FB) FB = grabMem<uint8_t>(N * 3);

@@ -88,6 +88,10 @@ for (let d = 0; d < 512; d++) {
   }
 }
 
+// a crown's light across it, darker toward its edges: 256 at the middle
+const EDGE = new Int32Array(257);
+for (let e = 0; e <= 256; e++) EDGE[e] = 256 - ((e * e * 150) >> 16);
+
 const ALB = new Uint8Array(N * 3); // the coral
 const LROW = new Int32Array(H); // light by row, 256ths
 const SHD = new Uint8Array(N); // shade this frame
@@ -641,7 +645,7 @@ function step(st) {
 
 const TIER = [12, 32, 62, 112];
 const TIERR = [225, 110, 56, 31]; // squared spacing, LEDs
-const TIERS = [1792, 1600, 1408, 1248]; // size, 256ths of an LED
+const TIERS = [2176, 1920, 1728, 1344]; // size, 256ths of an LED
 
 function begin(st) {
   st.seed = rnd32() | 1;
@@ -776,10 +780,12 @@ function drawWorm(st, i, lg) {
       if (xb > W - 1) xb = W - 1;
       const ihw = Math.floor(65536 / (hw + 96));
       const phase = t * 76 + st.wph[i] * 3;
-      const tone = 168 + ((t * 88) >> 8);
+      const tone = 216 + ((t * 40) >> 8);
       const fr = (LROW[y] * lg) >> 8;
-      for (let x = xa; x <= xb; x++) {
-        const dx = x * 256 + 128 - xc;
+      const row = y * W;
+      let dx = xa * 256 + 128 - xc;
+      let bi = phase + ((side * dx * 3) >> 1); // the band's sine index, which moves by side * 384 an LED
+      for (let x = xa; x <= xb; x++, dx += 256, bi += side * 384) {
         const adx = dx < 0 ? -dx : dx;
         let cov = hw + 128 - adx;
         if (cov <= 0) continue;
@@ -787,14 +793,28 @@ function drawWorm(st, i, lg) {
         cov = (cov * rowcov) >> 8;
         let e = (adx * ihw) >> 8;
         if (e > 256) e = 256;
-        let band = 128 + ((SIN[(phase + ((side * dx * 3) >> 1)) & 4095] * 128) >> 14);
-        band = band < 96 ? 0 : band > 160 ? 256 : (band - 96) * 4;
-        const lit = ((256 - ((e * e * 150) >> 16)) * tone) >> 8;
-        const idx = y * W + x;
-        const g = (((fr * (256 - SHD[idx])) >> 8) * lit) >> 8;
-        const cr = pb[0] + (((pd[0] - pb[0]) * band) >> 8);
-        const cg = pb[1] + (((pd[1] - pb[1]) * band) >> 8);
-        const cb = pb[2] + (((pd[2] - pb[2]) * band) >> 8);
+        let band = 128 + ((SIN[bi & 4095] * 128) >> 14);
+        const lit = (EDGE[e] * tone) >> 8;
+        const idx = row + x;
+        const sd = SHD[idx];
+        const g = ((sd === 0 ? fr : (fr * (256 - sd)) >> 8) * lit) >> 8;
+        let cr;
+        let cg;
+        let cb;
+        if (band < 96) {
+          cr = pb[0];
+          cg = pb[1];
+          cb = pb[2];
+        } else if (band > 160) {
+          cr = pd[0];
+          cg = pd[1];
+          cb = pd[2];
+        } else {
+          band = (band - 96) * 4;
+          cr = pb[0] + (((pd[0] - pb[0]) * band) >> 8);
+          cg = pb[1] + (((pd[1] - pb[1]) * band) >> 8);
+          cb = pb[2] + (((pd[2] - pb[2]) * band) >> 8);
+        }
         blend(idx, (cr * g) >> 8, (cg * g) >> 8, (cb * g) >> 8, cov);
       }
     }
