@@ -100,6 +100,7 @@ static int32_t WT[NF * 80];
 static int32_t GA[17], GB[17], GR[17];
 static int32_t D = 256;
 static int32_t WS[NF] = {4096, 4096, 4096, 8192, 8192, 8192};  // how broad each family's rays are, 4096ths
+static const int32_t TINT[NF * 3] = {256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 204, 104, 256, 204, 104, 256, 204, 104};
 static int32_t nl = 0;
 
 
@@ -492,9 +493,9 @@ static void ray(int32_t i, int32_t j) {
     const int32_t fi = (dx * dx + dy * dy) >> 9;
     if (fi >= 512) continue;
     const int32_t fl = (FALL[fi] * lv) >> 8;
-    const int32_t fr = (fl * LC[i * 3]) >> 8;
-    const int32_t fg = (fl * LC[i * 3 + 1]) >> 8;
-    const int32_t fb = (fl * LC[i * 3 + 2]) >> 8;
+    const int32_t fr = (fl * ((LC[i * 3] * TINT[k * 3]) >> 8)) >> 8;
+    const int32_t fg = (fl * ((LC[i * 3 + 1] * TINT[k * 3 + 1]) >> 8)) >> 8;
+    const int32_t fb = (fl * ((LC[i * 3 + 2] * TINT[k * 3 + 2]) >> 8)) >> 8;
     const int32_t slope = pb - pa;
     for (int side = 0; side < 2; side++) {
       int32_t v = side ? e + 1 : e;
@@ -530,10 +531,9 @@ void draw() {
   ACT[0] = 4096;
   ACT[1] = ACT[2] = a1;
   ACT[3] = ACT[4] = ACT[5] = imax(0, k1V);
-  int32_t tot = 0;
-  for (int k = 0; k < NF; k++) tot += ACT[k];
+  const int32_t tot = ACT[0] + ACT[1] + ACT[2];
   const int32_t gain = (4096 * 11264) / (tot + 3072);
-  WS[0] = 4096 + ((imax(0, -k1V) * 14336) >> 12);
+  WS[0] = 4096 + ((imax(0, -k1V) * 18432) >> 12);
   for (int k = 0; k < NF; k++) ACT[k] = (ACT[k] * gain) >> 12;
   const int32_t silk = k2V;
   const int32_t dens = 512 + ((silk * 3584) >> 13);

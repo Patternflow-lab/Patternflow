@@ -403,6 +403,8 @@ const GB = new Int32Array(17); // the row below,
 const GR = new Int32Array(17); // and between them at this row
 let D = 256; // the dome this frame
 const WS = new Int32Array([4096, 4096, 4096, 8192, 8192, 8192]); // how broad each family's rays are, 4096ths
+// the second set are platelets of another mineral, and their rays come out golden
+const TINT = [256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 204, 104, 256, 204, 104, 256, 204, 104];
 let nl = 0; // lamps lit this frame
 
 // the glow under the lamps along grid row j, at every fourth LED
@@ -543,9 +545,9 @@ function ray(i, j) {
     const fi = (dx * dx + dy * dy) >> 9;
     if (fi >= 512) continue;
     const fl = (FALL[fi] * li) >> 8;
-    const fr = (fl * LC[i * 3]) >> 8;
-    const fg = (fl * LC[i * 3 + 1]) >> 8;
-    const fb = (fl * LC[i * 3 + 2]) >> 8;
+    const fr = (fl * ((LC[i * 3] * TINT[k * 3]) >> 8)) >> 8;
+    const fg = (fl * ((LC[i * 3 + 1] * TINT[k * 3 + 1]) >> 8)) >> 8;
+    const fb = (fl * ((LC[i * 3 + 2] * TINT[k * 3 + 2]) >> 8)) >> 8;
     const slope = pb - pa;
     // back from the crossing, then on past it
     for (let side = 0; side < 2; side++) {
@@ -580,12 +582,11 @@ export function draw(display, params) {
   ACT[0] = 4096;
   ACT[1] = ACT[2] = a1;
   ACT[3] = ACT[4] = ACT[5] = Math.max(0, st.k1);
-  let tot = 0;
-  for (let k = 0; k < NF; k++) tot += ACT[k];
-  // more rays share the light
+  // the first three families share the light; the second set adds its own
+  const tot = ACT[0] + ACT[1] + ACT[2];
   const gain = Math.floor((4096 * 11264) / (tot + 3072));
   // the cat's eye: as the other families go, the one left draws a broader band
-  WS[0] = 4096 + ((Math.max(0, -st.k1) * 14336) >> 12);
+  WS[0] = 4096 + ((Math.max(0, -st.k1) * 18432) >> 12);
   // the second set of needles is coarser, so its rays are broader
   for (let k = 0; k < NF; k++) ACT[k] = (ACT[k] * gain) >> 12;
   // Silk
