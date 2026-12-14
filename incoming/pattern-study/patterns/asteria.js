@@ -98,7 +98,7 @@ for (let i = 0; i < RN; i++) {
 }
 // along a ray: by squared distance from the centre >> 9, Q12, to e^-4 at the end
 const FALL = new Int32Array(512);
-for (let i = 0; i < 512; i++) FALL[i] = ex(i >> 1);
+for (let i = 0; i < 512; i++) FALL[i] = ex((i * 3) >> 3);
 // the pinpoint at the centre: by squared distance >> 4, Q12
 const CN = 96;
 const CORE = new Int32Array(CN);
@@ -159,7 +159,7 @@ function build(seed) {
       const s = r2 >= 4096 ? 0 : isqrt((4096 - r2) << 12); // height, Q12
       // a cap round in the middle that steepens toward the oval's ends
       INVS[p] = Math.floor(16777216 / (s < 900 ? 900 : s));
-      RIM[p] = 60 + ((s * 150) >> 12);
+      RIM[p] = 36 + ((s * 100) >> 12);
       const X = 2 * x + 1 - 64; // half LEDs
       const Y = 2 * y + 1 - 128;
       let d = 0;
@@ -384,6 +384,7 @@ const GA = new Int32Array(17); // the glow on a grid every 4 LEDs: the row above
 const GB = new Int32Array(17); // the row below,
 const GR = new Int32Array(17); // and between them at this row
 let D = 256; // the dome this frame
+const WS = new Int32Array([4096, 4096, 4096, 8192, 8192, 8192]); // how broad each family's rays are, 4096ths
 let nl = 0; // lamps lit this frame
 
 // the glow under the lamps along grid row j, at every fourth LED
@@ -459,62 +460,96 @@ function core(i) {
 }
 
 // one ray: the line across the stone where the tilt, less the lamp's, is square to family k.
-// Walked one column (or row) at a time; the crossing is solved with the dome there, the
-// falloff read at the crossing, and the LEDs either side lit by how far they are across it.
+// Walked one column (or row) at a time: the crossing is found by stepping from the last one
+// to where that projection changes sign, the falloff is read there, and the LEDs either side
+// are lit by the projection, carried on from the crossing at its local slope.
+function proj(p, x, y, nx, ny, c) {
+  const m = (INVS[p] * D) >> 8;
+  return (((2 * x + 1 - 64) * m) >> 10) * nx + (((2 * y + 1 - 128) * m) >> 10) * ny - c;
+}
+
 function ray(i, j) {
   const k = AK[j];
   const nx = NX[k];
   const ny = NY[k];
   const c = LX[i] * nx + LY[i] * ny;
-  const iw = IW[i];
+  const iw = ((IW[i] * 4096) / WS[k]) | 0;
+  const lim = ((((RN << 14) - 1) / iw) | 0) + 1 << 10; // a projection under this reads the ray
   const li = LI[i];
   const wt = j * 80;
   const plane = (k >> 1) * N;
   const hi = k & 1;
   const cols = (ny < 0 ? -ny : ny) >= (nx < 0 ? -nx : nx);
-  const an = cols ? (ny < 0 ? -ny : ny) : nx < 0 ? -nx : nx;
   const steps = cols ? W : H;
-  let e = cols ? CY[i] : CX[i]; // where the ray crossed the last column (or row)
+  const vmax = cols ? H - 1 : W - 1;
+  const sv = cols ? W : 1; // a step across the walk, in the frame
+  let e = cols ? CY[i] : CX[i];
+  if (e < 0) e = 0;
+  if (e > vmax - 1) e = vmax - 1;
   for (let u = 0; u < steps; u++) {
-    const U = 2 * u + 1 - (cols ? 64 : 128); // this column (row), half-LEDs from the middle
-    let m = 0;
-    let f = 0;
-    for (let r = u === 0 ? 3 : 1; r > 0; r--) {
-      const v = e < 0 ? 0 : e > (cols ? H - 1 : W - 1) ? (cols ? H - 1 : W - 1) : e;
-      m = (INVS[cols ? v * W + u : u * W + v] * D) >> 8;
-      // 16ths of a half-LED from the middle, across the walk
-      f = ((((c / m) | 0) * 1024 - U * (cols ? nx : ny)) * 16) / (cols ? ny : nx) | 0;
-      e = (f + (cols ? 2032 : 1008)) >> 5;
+    const su = cols ? u : u * W;
+    // the crossing: between e and e + 1
+    let pa = cols ? proj(su + e * sv, u, e, nx, ny, c) : proj(su + e, e, u, nx, ny, c);
+    let pb = cols ? proj(su + (e + 1) * sv, u, e + 1, nx, ny, c) : proj(su + e + 1, e + 1, u, nx, ny, c);
+    if (pa !== 0 && pa < 0 === pb < 0) {
+      const down = (pa < 0 ? -pa : pa) < (pb < 0 ? -pb : pb);
+      let found = false;
+      while (down ? e > 0 : e < vmax - 1) {
+        if (down) {
+          e--;
+          pb = pa;
+          pa = cols ? proj(su + e * sv, u, e, nx, ny, c) : proj(su + e, e, u, nx, ny, c);
+          if (pa === 0 || pa < 0 !== pb < 0) {
+            found = true;
+            break;
+          }
+          if ((pa < 0 ? -pa : pa) >= (pb < 0 ? -pb : pb)) break;
+        } else {
+          e++;
+          pa = pb;
+          pb = cols ? proj(su + (e + 1) * sv, u, e + 1, nx, ny, c) : proj(su + e + 1, e + 1, u, nx, ny, c);
+          if (pa === 0 || pa < 0 !== pb < 0) {
+            found = true;
+            break;
+          }
+          if ((pb < 0 ? -pb : pb) >= (pa < 0 ? -pa : pa)) break;
+        }
+      }
+      if (!found) continue;
     }
-    if (e < -40 || e > (cols ? H : W) + 40) continue;
-    const gu = (U * m) >> 10;
-    const gv = (f * m) >> 14;
-    const dx = (cols ? gu : gv) - LX[i];
-    const dy = (cols ? gv : gu) - LY[i];
+    // the falloff, from the lamp's own mirror point
+    const pe = su + e * sv;
+    const m = (INVS[pe] * D) >> 8;
+    const dx = (((2 * (cols ? u : e) + 1 - 64) * m) >> 10) - LX[i];
+    const dy = (((2 * (cols ? e : u) + 1 - 128) * m) >> 10) - LY[i];
     const fi = (dx * dx + dy * dy) >> 9;
     if (fi >= 512) continue;
     const fl = (FALL[fi] * li) >> 8;
     const fr = (fl * LC[i * 3]) >> 8;
     const fg = (fl * LC[i * 3 + 1]) >> 8;
     const fb = (fl * LC[i * 3 + 2]) >> 8;
-    const A = ((((m * an) >> 14) * iw) >> 10) + 1; // ray index per 16th of a half-LED
-    const reach = ((RN << 14) / A) | 0;
-    const mid = f + (cols ? 2032 : 1008);
-    let v0 = (mid - reach) >> 5;
-    let v1 = (mid + reach) >> 5;
-    const vmax = cols ? H - 1 : W - 1;
-    if (v0 < 0) v0 = 0;
-    if (v1 > vmax) v1 = vmax;
-    for (let v = v0; v <= v1; v++) {
-      const p = cols ? v * W + u : u * W + v;
-      const cz = CZ[p];
-      if ((cz & 31) === 0) continue;
-      let off = 32 * v - mid;
-      if (off < 0) off = -off;
-      const ri = (off * A) >> 14;
-      if (ri >= RN) continue;
-      const nb = NM[plane + p];
-      addLight(p, (RAY[ri] * WT[wt + (hi ? nb >> 4 : nb & 15) * 5 + (cz >> 5)]) >> 8, fr, fg, fb);
+    const slope = pb - pa;
+    // back from the crossing, then on past it
+    for (let side = 0; side < 2; side++) {
+      let v = side ? e + 1 : e;
+      let pl = side ? pb : pa;
+      for (let n = 0; n < 48 && v >= 0 && v <= vmax; n++) {
+        const t = pl < 0 ? -pl : pl;
+        if (t >= lim) break;
+        const p = su + v * sv;
+        const cz = CZ[p];
+        if ((cz & 31) !== 0) {
+          const nb = NM[plane + p];
+          addLight(p, (RAY[((t >> 10) * iw) >> 14] * WT[wt + (hi ? nb >> 4 : nb & 15) * 5 + (cz >> 5)]) >> 8, fr, fg, fb);
+        }
+        if (side) {
+          v++;
+          pl += slope;
+        } else {
+          v--;
+          pl -= slope;
+        }
+      }
     }
   }
 }
@@ -531,6 +566,9 @@ export function draw(display, params) {
   for (let k = 0; k < NF; k++) tot += ACT[k];
   // more rays share the light
   const gain = Math.floor((4096 * 11264) / (tot + 3072));
+  // the cat's eye: as the other families go, the one left draws a broader band
+  WS[0] = 4096 + ((Math.max(0, -st.k1) * 14336) >> 12);
+  // the second set of needles is coarser, so its rays are broader
   for (let k = 0; k < NF; k++) ACT[k] = (ACT[k] * gain) >> 12;
   // Silk
   const silk = st.k2; // 0..8192

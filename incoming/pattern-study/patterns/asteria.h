@@ -97,6 +97,7 @@ static int32_t GV[16];
 static int32_t WT[NF * 80];
 static int32_t GA[17], GB[17], GR[17];
 static int32_t D = 256;
+static int32_t WS[NF] = {4096, 4096, 4096, 8192, 8192, 8192};  // how broad each family's rays are, 4096ths
 static int32_t nl = 0;
 
 
@@ -152,7 +153,7 @@ static void build(uint32_t sd) {
       const int32_t r2 = ((u * u) >> 12) + ((v * v) >> 12);
       const int32_t s = r2 >= 4096 ? 0 : isqrt((4096 - r2) << 12);
       INVS[p] = (uint16_t)(16777216 / (s < 900 ? 900 : s));
-      RIM[p] = (uint8_t)(60 + ((s * 150) >> 12));
+      RIM[p] = (uint8_t)(36 + ((s * 100) >> 12));
       const int32_t X = 2 * x + 1 - 64;
       const int32_t Y = 2 * y + 1 - 128;
       int32_t d = 0;
@@ -314,7 +315,7 @@ void setup() {
     const int32_t e = ex((i * 3) >> 1);
     RAY[i] = (int16_t)((g * 2950 + e * 1146) >> 12);
   }
-  for (int i = 0; i < 512; i++) FALL[i] = (int16_t)ex(i >> 1);
+  for (int i = 0; i < 512; i++) FALL[i] = (int16_t)ex((i * 3) >> 3);
   for (int i = 0; i < CN; i++) CORE[i] = (int16_t)ex(i * 3);
   for (int i = 0; i < 512; i++) GLOW[i] = (int16_t)ex((i * 64) / 70);
   for (int k = 0; k < NF; k++) {
@@ -419,61 +420,90 @@ static void core(int32_t i) {
     }
 }
 
+static inline int32_t proj(int32_t p, int32_t x, int32_t y, int32_t nx, int32_t ny, int32_t c) {
+  const int32_t m = ((int32_t)INVS[p] * D) >> 8;
+  return (((2 * x + 1 - 64) * m) >> 10) * nx + (((2 * y + 1 - 128) * m) >> 10) * ny - c;
+}
+
+static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+
 static void ray(int32_t i, int32_t j) {
   const int32_t k = AK[j];
   const int32_t nx = NX[k];
   const int32_t ny = NY[k];
   const int32_t c = LX[i] * nx + LY[i] * ny;
-  const int32_t iw = IW[i];
+  const int32_t iw = (IW[i] * 4096) / WS[k];
+  const int32_t lim = ((((RN << 14) - 1) / iw) + 1) << 10;
   const int32_t lv = LI[i];
   const int32_t* wt = WT + j * 80;
   const uint8_t* plane = NM + (k >> 1) * N;
   const bool hi = (k & 1) != 0;
-  const int32_t anx = nx < 0 ? -nx : nx;
-  const int32_t any = ny < 0 ? -ny : ny;
-  const bool cols = any >= anx;
-  const int32_t an = cols ? any : anx;
+  const bool cols = iabs(ny) >= iabs(nx);
   const int32_t steps = cols ? W : H;
   const int32_t vmax = cols ? H - 1 : W - 1;
-  const int32_t across = cols ? nx : ny;
-  const int32_t along = cols ? ny : nx;
-  const int32_t half = cols ? 2032 : 1008;
-  int32_t e = cols ? CY[i] : CX[i];
+  const int32_t sv = cols ? W : 1;
+  int32_t e = clampi(cols ? CY[i] : CX[i], 0, vmax - 1);
   for (int32_t u = 0; u < steps; u++) {
-    const int32_t U = 2 * u + 1 - (cols ? 64 : 128);
-    int32_t m = 0, f = 0;
-    for (int r = u == 0 ? 3 : 1; r > 0; r--) {
-      const int32_t v = clampi(e, 0, vmax);
-      m = ((int32_t)INVS[cols ? v * W + u : u * W + v] * D) >> 8;
-      f = (((c / m) * 1024 - U * across) * 16) / along;
-      e = (f + half) >> 5;
+    const int32_t su = cols ? u : u * W;
+    int32_t pa = cols ? proj(su + e * sv, u, e, nx, ny, c) : proj(su + e, e, u, nx, ny, c);
+    int32_t pb = cols ? proj(su + (e + 1) * sv, u, e + 1, nx, ny, c) : proj(su + e + 1, e + 1, u, nx, ny, c);
+    if (pa != 0 && (pa < 0) == (pb < 0)) {
+      const bool down = iabs(pa) < iabs(pb);
+      bool found = false;
+      while (down ? e > 0 : e < vmax - 1) {
+        if (down) {
+          e--;
+          pb = pa;
+          pa = cols ? proj(su + e * sv, u, e, nx, ny, c) : proj(su + e, e, u, nx, ny, c);
+          if (pa == 0 || (pa < 0) != (pb < 0)) {
+            found = true;
+            break;
+          }
+          if (iabs(pa) >= iabs(pb)) break;
+        } else {
+          e++;
+          pa = pb;
+          pb = cols ? proj(su + (e + 1) * sv, u, e + 1, nx, ny, c) : proj(su + e + 1, e + 1, u, nx, ny, c);
+          if (pa == 0 || (pa < 0) != (pb < 0)) {
+            found = true;
+            break;
+          }
+          if (iabs(pb) >= iabs(pa)) break;
+        }
+      }
+      if (!found) continue;
     }
-    if (e < -40 || e > vmax + 41) continue;
-    const int32_t gu = (U * m) >> 10;
-    const int32_t gv = (f * m) >> 14;
-    const int32_t dx = (cols ? gu : gv) - LX[i];
-    const int32_t dy = (cols ? gv : gu) - LY[i];
+    const int32_t pe = su + e * sv;
+    const int32_t m = ((int32_t)INVS[pe] * D) >> 8;
+    const int32_t dx = (((2 * (cols ? u : e) + 1 - 64) * m) >> 10) - LX[i];
+    const int32_t dy = (((2 * (cols ? e : u) + 1 - 128) * m) >> 10) - LY[i];
     const int32_t fi = (dx * dx + dy * dy) >> 9;
     if (fi >= 512) continue;
     const int32_t fl = (FALL[fi] * lv) >> 8;
     const int32_t fr = (fl * LC[i * 3]) >> 8;
     const int32_t fg = (fl * LC[i * 3 + 1]) >> 8;
     const int32_t fb = (fl * LC[i * 3 + 2]) >> 8;
-    const int32_t A = ((((m * an) >> 14) * iw) >> 10) + 1;
-    const int32_t reach = (RN << 14) / A;
-    const int32_t mid = f + half;
-    const int32_t v0 = imax(0, (mid - reach) >> 5);
-    const int32_t v1 = imin(vmax, (mid + reach) >> 5);
-    for (int32_t v = v0; v <= v1; v++) {
-      const int32_t p = cols ? v * W + u : u * W + v;
-      const int32_t cz = CZ[p];
-      if ((cz & 31) == 0) continue;
-      int32_t off = 32 * v - mid;
-      if (off < 0) off = -off;
-      const int32_t ri = (off * A) >> 14;
-      if (ri >= RN) continue;
-      const int32_t nb = plane[p];
-      addLight(p, (RAY[ri] * wt[(hi ? nb >> 4 : nb & 15) * 5 + (cz >> 5)]) >> 8, fr, fg, fb);
+    const int32_t slope = pb - pa;
+    for (int side = 0; side < 2; side++) {
+      int32_t v = side ? e + 1 : e;
+      int32_t pl = side ? pb : pa;
+      for (int n = 0; n < 48 && v >= 0 && v <= vmax; n++) {
+        const int32_t t = iabs(pl);
+        if (t >= lim) break;
+        const int32_t p = su + v * sv;
+        const int32_t cz = CZ[p];
+        if ((cz & 31) != 0) {
+          const int32_t nb = plane[p];
+          addLight(p, (RAY[((t >> 10) * iw) >> 14] * wt[(hi ? nb >> 4 : nb & 15) * 5 + (cz >> 5)]) >> 8, fr, fg, fb);
+        }
+        if (side) {
+          v++;
+          pl += slope;
+        } else {
+          v--;
+          pl -= slope;
+        }
+      }
     }
   }
 }
@@ -491,6 +521,7 @@ void draw() {
   int32_t tot = 0;
   for (int k = 0; k < NF; k++) tot += ACT[k];
   const int32_t gain = (4096 * 11264) / (tot + 3072);
+  WS[0] = 4096 + ((imax(0, -k1V) * 14336) >> 12);
   for (int k = 0; k < NF; k++) ACT[k] = (ACT[k] * gain) >> 12;
   const int32_t silk = k2V;
   const int32_t dens = 512 + ((silk * 3584) >> 13);
