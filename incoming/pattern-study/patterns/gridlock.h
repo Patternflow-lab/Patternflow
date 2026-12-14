@@ -455,8 +455,9 @@ static void step() {
             // its own kind: no faster than the one in front
             const int32_t vj = (VX[j] * hx + VY[j] * hy) >> 12;
             if (vj < lim) lim = vj < 0 ? 0 : vj;
-          } else {
-            // another kind: stop dead, and as far as it comes head on, step away from it
+          } else if (kd != 2) {
+            // another kind: stop dead, and as far as it comes head on, step away from it; the party stops for
+            // no one and shoulders its way through
             lim = 0;
             const int32_t ho = HO[kd * 3 + kj];
             if (ho > 0) lat += ((sd > 96 ? -96 : 96) * ho) >> 12;
@@ -557,7 +558,9 @@ static void step() {
   }
   for (int i = par; i < nl; i += 2) {
     if (absent(i, n)) continue;
-    box(X[i] >> 4, Y[i] >> 4, LUM, KD[i]);
+    // a visitor out of time fades over its last two seconds
+    const int32_t l = i >= NMAX && LIFE[i] < 120 ? (LUM * LIFE[i]) / 120 : LUM;
+    box(X[i] >> 4, Y[i] >> 4, l, KD[i]);
   }
 }
 
