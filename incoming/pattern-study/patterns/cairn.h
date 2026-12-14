@@ -11,8 +11,9 @@
 // LEDs. A step, 60 a second, moves the wind and the two cloud layers, then for
 // each joint of the stack sums the mass, the centre and the wind's lever of the
 // stones above it (64-bit sums), rocks the joint if that centre has left its
-// support, and moves the falling stones. A frame paints the sky with two reads
-// of a smoothed 32 by 32 noise an LED, then each stone in its own box: the LED
+// support, and moves the falling stones, bouncing each once on the ledge. A
+// frame paints the sky from two layers of smoothed 32 by 32 noise read every
+// fourth LED and drawn on a line between, then each stone in its own box: the LED
 // is turned into the stone's frame with four multiplies, the superellipse and
 // its slope are read from tables, the normal is scaled by a table of inverse
 // square roots, two lights are dotted with it, the grain reads the noise once
@@ -93,6 +94,9 @@ static uint8_t USED[NPOOL];
 // the stack, bottom up
 static int32_t KS[NS], RX[NS], RY[NS], RT[NS], JL[NS], JR[NS], JY[NS], JP[NS], JW[NS];
 static int32_t FALL[NPOOL];
+static uint8_t BOUNCED[NPOOL];  // a falling stone has hit the ledge once
+// how far a turned stone reaches down, from the ellipse's reach toward the box's, in 4096ths, by shape
+static const int32_t EXW[4] = {0, 1208, 1872, 2937};
 static uint8_t NZ[1024];
 static uint8_t LEDGE[W * (H - GY)];
 static int32_t OUT[3];
@@ -449,6 +453,7 @@ static void release(int32_t j) {
     VX[id] = (int32_t)(((int64_t)-dy * w) / RAD);
     VY[id] = (int32_t)(((int64_t)dx * w) / RAD);
     VA[id] = w >> 8;
+    BOUNCED[id] = 0;
     FALL[nf++] = id;
   }
   n = j;
@@ -545,6 +550,22 @@ static void physics(bool rocks) {
     PX[id] += VX[id];
     PY[id] += VY[id];
     PA[id] += VA[id];
+    // the first time it comes down on the ledge it bounces, slows and rolls, then goes over the lip
+    if (BOUNCED[id] == 0 && VY[id] > 0 && PX[id] > 0 && PX[id] < W << 8) {
+      const int32_t sa = sinA(PA[id]);
+      const int32_t ca = cosA(PA[id]);
+      const int32_t ys = (SA[id] * (sa < 0 ? -sa : sa)) >> 14;
+      const int32_t yc = (SB[id] * (ca < 0 ? -ca : ca)) >> 14;
+      const int32_t ell = (int32_t)isqrt((int64_t)ys * ys + (int64_t)yc * yc);
+      const int32_t ext = ell + (((ys + yc - ell) * EXW[SP[id]]) >> 12);
+      if (PY[id] + ext > GY8) {
+        PY[id] = GY8 - ext;
+        VY[id] = -(VY[id] >> 1);
+        VX[id] = (VX[id] * 5) >> 3;
+        VA[id] = (VA[id] + (VX[id] * 10430) / ext) >> 1;
+        BOUNCED[id] = 1;
+      }
+    }
     const int32_t r = SA[id] > SB[id] ? SA[id] : SB[id];
     if (PY[id] - r > (H << 8) || PX[id] + r < 0 || PX[id] - r > W << 8) USED[id] = 0;
     else FALL[m++] = id;

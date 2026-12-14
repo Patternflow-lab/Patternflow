@@ -16,9 +16,9 @@
 // Knob 3: Gust. The wind. At -1 the air is still and a stack only falls when the builder overreaches; at the opening a breeze with gusts every few seconds that rock the weakest joint; at 1 a gale that rocks every joint and rarely lets a stack grow tall.
 // Knob 4: Courses. How many stones the builder means to set, four big ones at -1 up to eighteen small ones at 1. Turned down, the builder lifts stones off the top until the stack is that short.
 //
-// What the picture is. A stack of stones stands on a dark ledge against a dusk backdrop, lit warm from the upper left and cool from the right. A stone comes down from the top of the panel and settles on the stack where its weight sits over the stone below. Gusts come every few seconds; the joint with the least to spare rocks on the edge of its contact, the stones above it tilting as one, and either drops back with a knock or goes past the point of no return, pivots over and falls off the ledge, the pieces flying apart. The builder waits a moment and goes on building on what is left. A finished cairn stands for a while, then the builder lifts a few stones off and builds it again differently, and now and then clears it and starts a new one somewhere else on the ledge. The light and the backdrop drift slowly through the dusk.
-// The model. Every joint between two stones has a support, the stretch of its contact where the two surfaces are flat enough to bear: a point for two eggs, most of the overlap for two slates. A joint is stable while the centre of mass of everything above it lies over its support, and the wind shifts that centre by the wind's push times the height of the stones it catches over their mass. A joint whose shifted centre leaves its support starts to rock about that edge of its support as a rocking block: the stones above turn as one about the edge, gravity pulling back in proportion to how far the centre still lies inside the edge less the height of the centre times the angle, and when it drops back past upright it lands with a knock that loses five eighths of its spin. Past 24 degrees it is released, and each stone flies off with the speed it had on the turn, under gravity, spinning.
-// What is not exact. Gravity is slowed about six times so a fall can be watched, stones never touch once they fall, a rocking joint does not feel the rocking of the joints above it, and the wind on a stone does not depend on how it is turned.
+// What the picture is. A stack of stones stands on a dark ledge under a dusk sky crossed by long bands of cloud, lit warm and low from the upper left and cool from the right, and the cloud shadows slide over the stones and the ledge. A stone comes down from the top of the panel and settles on the stack, a little askew, where its weight sits over the stone below. Gusts come every few seconds; the joint with the least to spare rocks on the edge of its contact, the stones above it tilting as one, and either drops back with a knock or goes past the point of no return and pivots over. The pieces fly apart, bounce once on the ledge and go over its lip. The builder waits a moment and goes on building on what is left. A finished cairn stands for a while, then the builder lifts a few stones off and builds it again differently, and now and then clears it and starts a new one somewhere else on the ledge. Still air clears the sky and a gale closes it.
+// The model. Every joint between two stones has a support, the stretch of its contact where the two surfaces are flat enough to bear: a point for two eggs, most of the overlap for two slates. A joint is stable while the centre of mass of everything above it lies over its support, and the wind shifts that centre by the wind's push times the height of the stones it catches over their mass. A joint whose shifted centre leaves its support starts to rock about that edge of its support as a rocking block: the stones above turn as one about the edge, gravity pulling back in proportion to how far the centre still lies inside the edge less the height of the centre times the angle, and when it drops back past upright it lands with a knock that loses five eighths of its spin. Past 24 degrees it is released, and each stone flies off with the speed it had on the turn, under gravity, spinning. The first time a falling stone comes down on the ledge it bounces with half its speed, keeps five eighths of its speed sideways and turns halfway toward rolling.
+// What is not exact. Gravity is slowed about six times so a fall can be watched, falling stones pass through one another and through what still stands and touch the ledge only once, a rocking joint does not feel the rocking of the joints above it, and the wind on a stone does not depend on how it is turned.
 
 const W = 64;
 const H = 128;
@@ -176,6 +176,9 @@ const JY = new Int32Array(NS); // the height of the contact
 const JP = new Int32Array(NS); // the joint's tilt and its spin a step, 2^24ths of a turn
 const JW = new Int32Array(NS);
 const FALL = new Int32Array(NPOOL);
+const BOUNCED = new Uint8Array(NPOOL); // a falling stone has hit the ledge once
+// how far a turned stone reaches down, from the ellipse's reach toward the box's, in 4096ths, by shape
+const EXW = [0, 1208, 1872, 2937];
 
 // a small noise for the grain, 32 by 32, and the ledge's face
 const NZ = new Uint8Array(1024);
@@ -485,6 +488,7 @@ function release(st, j) {
     VX[id] = Math.trunc((-dy * w) / RAD);
     VY[id] = Math.trunc((dx * w) / RAD);
     VA[id] = w >> 8;
+    BOUNCED[id] = 0;
     FALL[st.nf++] = id;
   }
   st.n = j;
@@ -587,6 +591,22 @@ function physics(st, rocks) {
     PX[id] += VX[id];
     PY[id] += VY[id];
     PA[id] += VA[id];
+    // the first time it comes down on the ledge it bounces, slows and rolls, then goes over the lip
+    if (BOUNCED[id] === 0 && VY[id] > 0 && PX[id] > 0 && PX[id] < W << 8) {
+      const sa = sinA(PA[id]);
+      const ca = cosA(PA[id]);
+      const ys = (SA[id] * (sa < 0 ? -sa : sa)) >> 14;
+      const yc = (SB[id] * (ca < 0 ? -ca : ca)) >> 14;
+      const ell = isqrt(ys * ys + yc * yc);
+      const ext = ell + (((ys + yc - ell) * EXW[SP[id]]) >> 12);
+      if (PY[id] + ext > GY8) {
+        PY[id] = GY8 - ext;
+        VY[id] = -(VY[id] >> 1);
+        VX[id] = (VX[id] * 5) >> 3;
+        VA[id] = (VA[id] + Math.trunc((VX[id] * 10430) / ext)) >> 1;
+        BOUNCED[id] = 1;
+      }
+    }
     const r = SA[id] > SB[id] ? SA[id] : SB[id];
     if (PY[id] - r > (H << 8) || PX[id] + r < 0 || PX[id] - r > W << 8) USED[id] = 0;
     else FALL[m++] = id;
