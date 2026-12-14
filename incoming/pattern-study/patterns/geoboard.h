@@ -13,11 +13,12 @@
 // the hull of the pegs inside one triangle, both only when the finger acts. A
 // frame copies the board, and for each side of each band walks the LEDs within
 // two LEDs of it along its long axis, keeping the nearest distance in one byte
-// per LED; a ringing side is six short sides. Each band is then laid over the
-// frame from the list of LEDs it touched, through a profile table, and the
-// peg heads go on last. setup() builds the tables and allocates the board, the
-// frame, the distance and the touched list, 65 KB, once. No libm call runs,
-// and nothing is allocated after setup().
+// per LED; a ringing side is six short sides, and the arc round each peg one
+// or two more. Each band is then laid over the frame from the list of LEDs it
+// touched, through a profile table, and the peg heads go on last. setup()
+// builds the tables and allocates the board, the frame, the distance and the
+// touched list, 72 KB, once. No libm call runs, and nothing is allocated after
+// setup().
 
 #pragma once
 #include <Arduino.h>
