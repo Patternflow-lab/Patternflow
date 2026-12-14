@@ -25,7 +25,7 @@ const N = NC * NR;
 const NB = 24; // neighbours each needle feels at most
 const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 1200; // steps run before the first frame, 20 s
-const HALF = 56; // a needle's half length, 16ths of an LED
+const HALF = 60; // a needle's half length, 16ths of an LED
 
 // a quarter of a sine wave in 1024 steps, 16384ths, from a series in whole numbers so every copy builds the same
 const QS = new Int32Array(1025);
@@ -346,11 +346,14 @@ export function draw(display, params) {
     const sr = ((100 * L) >> 8) + ((155 * g) >> 8);
     const sg = ((112 * L) >> 8) + ((143 * g) >> 8);
     const sb = ((136 * L) >> 8) + ((119 * g) >> 8);
+    const pr = (190 * L) >> 8;
+    const pg = (150 * L) >> 8;
+    const pb = (80 * L) >> 8;
     // the box the lozenge can reach: half its length along the needle, 30 sixteenths across
     const aca = ca < 0 ? -ca : ca;
     const asa = sa < 0 ? -sa : sa;
-    const bx = ((HALF * aca + 30 * asa) >> 14) + 2;
-    const by = ((HALF * asa + 30 * aca) >> 14) + 2;
+    const bx = ((HALF * aca + 28 * asa) >> 14) + 2;
+    const by = ((HALF * asa + 28 * aca) >> 14) + 2;
     const x0 = Math.max(0, (cx - bx - 8) >> 4);
     const x1 = Math.min(W - 1, (cx + bx - 8) >> 4);
     const y0 = Math.max(0, (cy - by - 8) >> 4);
@@ -364,7 +367,7 @@ export function draw(display, params) {
         if (au > HALF) continue;
         let v = (py * ca - px * sa) >> 14;
         if (v < 0) v = -v;
-        const wd = 22 - ((22 * au) / HALF | 0) + 8; // half width plus half an LED, 16ths
+        const wd = 20 - ((20 * au) / HALF | 0) + 8; // half width plus half an LED, 16ths
         const cov = wd - v; // 16ths
         if (cov <= 0) continue;
         const cv = cov > 16 ? 16 : cov;
@@ -375,6 +378,14 @@ export function draw(display, params) {
         FR[p] = FR[p] + (((r - FR[p]) * cv) >> 4);
         FG[p] = FG[p] + (((gg - FG[p]) * cv) >> 4);
         FB[p] = FB[p] + (((bb - FB[p]) * cv) >> 4);
+        // the brass cap over the pivot
+        const d2 = u * u + v * v;
+        if (d2 < 169) {
+          const cb = (169 - d2) >> 3;
+          FR[p] = FR[p] + (((pr - FR[p]) * cb) >> 4);
+          FG[p] = FG[p] + (((pg - FG[p]) * cb) >> 4);
+          FB[p] = FB[p] + (((pb - FB[p]) * cb) >> 4);
+        }
       }
     }
   }

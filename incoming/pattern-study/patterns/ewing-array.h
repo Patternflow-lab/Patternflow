@@ -38,7 +38,7 @@ constexpr int N = NC * NR;
 constexpr int NB = 24;            // neighbours each needle feels at most
 constexpr int32_t TICK = 16667;   // microseconds a step, 60 steps a second
 constexpr int32_t PRE = 1200;     // steps run before the first frame, 20 s
-constexpr int32_t HALF = 56;      // a needle's half length, 16ths of an LED
+constexpr int32_t HALF = 60;      // a needle's half length, 16ths of an LED
 
 float gripK = 0.0f, latticeK = 2.0f, oilK = 0.0f, magnetK = 0.06f;  // where the Lab opens them
 
@@ -356,11 +356,14 @@ void draw() {
     const int32_t sr = ((100 * L) >> 8) + ((155 * g) >> 8);
     const int32_t sg = ((112 * L) >> 8) + ((143 * g) >> 8);
     const int32_t sb = ((136 * L) >> 8) + ((119 * g) >> 8);
+    const int32_t pr = (190 * L) >> 8;
+    const int32_t pg = (150 * L) >> 8;
+    const int32_t pb = (80 * L) >> 8;
     // the box the lozenge can reach: half its length along the needle, 30 sixteenths across
     const int32_t aca = ca < 0 ? -ca : ca;
     const int32_t asa = sa < 0 ? -sa : sa;
-    const int32_t bx = ((HALF * aca + 30 * asa) >> 14) + 2;
-    const int32_t by = ((HALF * asa + 30 * aca) >> 14) + 2;
+    const int32_t bx = ((HALF * aca + 28 * asa) >> 14) + 2;
+    const int32_t by = ((HALF * asa + 28 * aca) >> 14) + 2;
     const int32_t x0 = imax(0, (cx - bx - 8) >> 4);
     const int32_t x1 = imin(W - 1, (cx + bx - 8) >> 4);
     const int32_t y0 = imax(0, (cy - by - 8) >> 4);
@@ -374,7 +377,7 @@ void draw() {
         if (au > HALF) continue;
         int32_t v = (py * ca - px * sa) >> 14;
         if (v < 0) v = -v;
-        const int32_t wd = 22 - (22 * au) / HALF + 8;
+        const int32_t wd = 20 - (20 * au) / HALF + 8;
         const int32_t cov = wd - v;
         if (cov <= 0) continue;
         const int32_t cv = cov > 16 ? 16 : cov;
@@ -385,6 +388,14 @@ void draw() {
         FR[p] = (uint8_t)(FR[p] + (((r - FR[p]) * cv) >> 4));
         FG[p] = (uint8_t)(FG[p] + (((gg - FG[p]) * cv) >> 4));
         FB[p] = (uint8_t)(FB[p] + (((bb - FB[p]) * cv) >> 4));
+        // the brass cap over the pivot
+        const int32_t d2 = u * u + v * v;
+        if (d2 < 169) {
+          const int32_t cb = (169 - d2) >> 3;
+          FR[p] = (uint8_t)(FR[p] + (((pr - FR[p]) * cb) >> 4));
+          FG[p] = (uint8_t)(FG[p] + (((pg - FG[p]) * cb) >> 4));
+          FB[p] = (uint8_t)(FB[p] + (((pb - FB[p]) * cb) >> 4));
+        }
       }
     }
   }
