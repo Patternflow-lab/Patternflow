@@ -50,7 +50,7 @@ static const int32_t WCOUNT[16] = {16, 19, 23, 27, 32, 38, 44, 52, 60, 68, 77, 8
 static const int32_t FCOUNT[12] = {1, 1, 2, 3, 3, 4, 5, 7, 9, 11, 14, 14};
 static const int32_t T0S[11] = {118, 98, 82, 68, 56, 46, 37, 29, 22, 17, 13};
 static const int32_t HOLDS[11] = {16, 22, 30, 42, 58, 76, 98, 124, 152, 180, 200};
-static const int32_t OPENS[11] = {90, 110, 132, 156, 180, 200, 236, 280, 330, 380, 430};
+static const int32_t OPENS[11] = {100, 130, 160, 200, 240, 290, 340, 390, 440, 490, 540};
 static const int32_t INCS[11] = {0, 120, 400, 800, 1300, 2000, 2600, 3100, 3500, 3800, 4000};
 static const int32_t DECS[11] = {700, 420, 260, 160, 100, 48, 32, 22, 15, 10, 7};
 static const int32_t SQ[14] = {256, 362, 443, 512, 572, 627, 677, 724, 768, 810, 849, 887, 923, 958};
@@ -59,10 +59,11 @@ static const int32_t PD[8][3] = {{255, 214, 84}, {255, 250, 176}, {196, 228, 255
 static const int32_t PWEIGHT[8] = {3, 5, 8, 10, 12, 13, 14, 15};
 static const int32_t TIER[4] = {12, 32, 62, 112};
 static const int32_t TIERR[4] = {225, 110, 56, 31};
-static const int32_t TIERS[4] = {2176, 1920, 1728, 1344};
+static const int32_t TIERS[4] = {2176, 1920, 1728, 1248};
 
 static int16_t SIN[4096];
 static int16_t SHP[512];
+static int32_t ACT[NF];    // the fish swimming this step
 static int16_t EDGE[257];  // a crown's light across it, 256 at the middle
 static int16_t LROW[H];
 
@@ -147,9 +148,9 @@ static void makeCoral() {
       }
       const int32_t t = 150 + ((lump * 106) >> 8);
       const int32_t i = (y * W + x) * 3;
-      ALB[i] = (uint8_t)((r * t * 176) >> 16);
-      ALB[i + 1] = (uint8_t)((g * t * 184) >> 16);
-      ALB[i + 2] = (uint8_t)((b * t * 192) >> 16);
+      ALB[i] = (uint8_t)((r * t * 160) >> 16);
+      ALB[i + 1] = (uint8_t)((g * t * 168) >> 16);
+      ALB[i + 2] = (uint8_t)((b * t * 176) >> 16);
     }
   bgLg = -1;
 }
@@ -242,7 +243,7 @@ static int32_t shadeOf(int32_t k, int32_t px, int32_t py) {
   return (((val * fdk[k]) >> 8) * ffade[k]) >> 8;
 }
 
-static void stamp(int32_t k) {
+static void stamp(int32_t k, int32_t lg) {
   const int32_t R = reachOf(k);
   int32_t x0 = (fx[k] - R) >> 8;
   int32_t x1 = (fx[k] + R) >> 8;
@@ -259,6 +260,7 @@ static void stamp(int32_t k) {
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = y * 256 + 128 - fy[k];
     if (dy > R || dy < -R) continue;
+    const int32_t fr = (LROW[y] * lg) >> 8;
     int32_t dx = x0 * 256 + 128 - fx[k];
     int32_t U = dx * c + dy * s;
     int32_t V = dy * c - dx * s;
@@ -268,7 +270,14 @@ static void stamp(int32_t k) {
         const int32_t val = shapeAt(k, U >> 18, V >> 18);
         if (val > 0) {
           const int32_t v = (((val * dk) >> 8) * fd) >> 8;
-          if (v > SHD[i]) SHD[i] = (uint8_t)v;
+          if (v > SHD[i]) {
+            SHD[i] = (uint8_t)v;
+            const int32_t f = (fr * (256 - v)) >> 8;
+            const int32_t q = i * 3;
+            FB[q] = (uint8_t)((ALB[q] * f) >> 8);
+            FB[q + 1] = (uint8_t)((ALB[q + 1] * f) >> 8);
+            FB[q + 2] = (uint8_t)((ALB[q + 2] * f) >> 8);
+          }
         }
       }
       dx += 256;
@@ -324,14 +333,13 @@ static void newResident(int32_t k, bool inside) {
   fhvx[k] = rndInt(7) - 3;
   fhvy[k] = rndInt(7) - 3;
   if (!inside) fa[k] = aim(fhx[k] - fx[k], fhy[k] - fy[k]);
-  fdk[k] = 118 + (((a - 768) * 34) >> 12);
+  fdk[k] = 156 - (((a - 768) * 64) >> 12);
   fv[k] = fishSpeed();
   prep(k);
 }
 
 static void newStranger(int32_t k) {
-  int32_t a = (fishHalf() * between(320, 440)) >> 8;
-  if (a < 1664) a = 1664;
+  const int32_t a = between(2400, 3300);
   const int32_t e = enter(k, 1, a);
   int32_t tx;
   int32_t ty;
@@ -417,7 +425,7 @@ static void stepFish() {
     }
     fl[k] += (a - fl[k]) >> 6;
     fv[k] += (fishSpeed() - fv[k]) >> 5;
-    fdk[k] = 118 + (((fl[k] - 768) * 34) >> 12);
+    fdk[k] = 156 - (((fl[k] - 768) * 64) >> 12);
     prep(k);
     if ((nextR() & 63) == 0) {
       fhvx[k] += rndInt(3) - 1;
@@ -469,7 +477,7 @@ static void stepFish() {
         newStranger(k);
         break;
       }
-    sct = between(240, 600);
+    sct = between(240, 600) + (k3V < 0 ? (-k3V * 1800) >> 12 : 0);
   }
   for (int32_t k = NRES; k < RAY; k++) {
     if (!fon[k]) continue;
@@ -504,6 +512,9 @@ static void stepWorms() {
   const int32_t tb = (t0 * (256 - (((sens >> 8) * 150) >> 8))) >> 8;
   // after the ray it forgets what it was used to
   const int32_t keep = 256 - (((sens >> 8) * 200) >> 8);
+  int32_t na = 0;
+  for (int32_t k = 0; k < NF; k++)
+    if (fon[k]) ACT[na++] = k;
   for (int32_t i = 0; i < NWM; i++) {
     const bool here = i < n;
     if (here) {
@@ -516,12 +527,13 @@ static void stepWorms() {
     const int32_t py = wy[i] * 256 - ((ws[i] * 150) >> 8);
     int32_t sh = 0;
     int32_t ray = 0;
-    for (int32_t k = 0; k < NF; k++) {
-      if (!fon[k]) continue;
+    for (int32_t a = 0; a < na; a++) {
+      const int32_t k = ACT[a];
       const int32_t v = shadeOf(k, px, py);
-      if (v > sh) sh = v;
+      sh += v;
       if (k == RAY) ray = v;
     }
+    if (sh > 256) sh = 256;
     wb[i] += ((sh << 8) - wb[i]) >> 7;
     const int32_t stim = sh - (wb[i] >> 8);
     // it flinches only at a shade darker than the ones it is used to
@@ -530,7 +542,7 @@ static void stepWorms() {
     if (stim > tb) {
       if ((stim << 4) > whab[i]) whab[i] += (((stim << 4) - whab[i]) * inc) >> 16;
       if (stim > tf && here) {
-        if (!wst[i] && wo[i] > 8192 && ray > 0 && ray >= sh) whab[i] >>= 2;
+        if (!wst[i] && wo[i] > 8192 && ray > 0 && ray * 2 >= sh) whab[i] >>= 2;
         if (!wst[i]) {
           wst[i] = 1;
           whold[i] = hold + rndInt((hold >> 1) + 1);
@@ -626,7 +638,7 @@ static void begin() {
   shtt = 0;
   const int32_t nf = fishCount();
   for (int32_t k = 0; k < nf; k++) newResident(k, true);
-  sct = PRESTEPS - 120;
+  sct = PRESTEPS - 120 + (k3V < 0 ? (-k3V * 1800) >> 12 : 0);
   rct = PRESTEPS + between(2700, 6000);
   for (int32_t s = 0; s < PRESTEPS; s++) step();
 }
@@ -652,12 +664,23 @@ static void drawWorm(int32_t i, int32_t lg) {
     if (x0 < W - 1) blend(y0 * W + x0 + 1, lr, lgr, lb, pres);
     if (o8 < 160) blend(y0 * W + x0, (40 * f) >> 8, (26 * f) >> 8, (22 * f) >> 8, pres);
     else blend(y0 * W + x0, lr, lgr, lb, pres);
+    if (o8 < 128 && y0 >= 2) {
+      const int32_t lid = ((128 - o8) * 2 * pres) >> 8;
+      const int32_t cr = (226 * f) >> 8;
+      const int32_t cg = (212 * f) >> 8;
+      const int32_t cb = (184 * f) >> 8;
+      for (int32_t ly = y0 - 2; ly < y0; ly++) {
+        if (x0 > 0) blend(ly * W + x0 - 1, (cr * 200) >> 8, (cg * 200) >> 8, (cb * 200) >> 8, lid);
+        blend(ly * W + x0, cr, cg, cb, lid);
+        if (x0 < W - 1) blend(ly * W + x0 + 1, (cr * 200) >> 8, (cg * 200) >> 8, (cb * 200) >> 8, lid);
+      }
+    }
   }
   if (o8 == 0) return;
   const int32_t s = ws[i];
   const int32_t oh = o8 >= 176 ? 256 : (o8 * 372) >> 8;
   const int32_t ow = 96 + ((o8 * 160) >> 8);
-  const int32_t hc = (((s * 330) >> 8) * oh) >> 8;
+  const int32_t hc = (((s * 380) >> 8) * oh) >> 8;
   if (hc < 64) return;
   const int32_t wbase = (((s * 92) >> 8) * ow) >> 8;
   const int32_t sep = (s * 72) >> 8;
@@ -716,7 +739,14 @@ static void drawWorm(int32_t i, int32_t lg) {
           cg = pb[1] + (((pd[1] - pb[1]) * band) >> 8);
           cb = pb[2] + (((pd[2] - pb[2]) * band) >> 8);
         }
-        blend(idx, (cr * g) >> 8, (cg * g) >> 8, (cb * g) >> 8, cov);
+        if (cov == 256) {
+          const int32_t q = idx * 3;
+          FB[q] = (uint8_t)((cr * g) >> 8);
+          FB[q + 1] = (uint8_t)((cg * g) >> 8);
+          FB[q + 2] = (uint8_t)((cb * g) >> 8);
+        } else {
+          blend(idx, (cr * g) >> 8, (cg * g) >> 8, (cb * g) >> 8, cov);
+        }
       }
     }
   }
@@ -788,8 +818,6 @@ void draw() {
   }
   const int32_t lg = 232 + ((SIN[pl1 >> 8] * 14) >> 14) + ((SIN[pl2 >> 8] * 9) >> 14);
   for (int32_t i = 0; i < N; i++) SHD[i] = 0;
-  for (int32_t k = 0; k < NF; k++)
-    if (fon[k]) stamp(k);
   if (lg != bgLg) {
     bgLg = lg;
     for (int32_t y = 0; y < H; y++) {
@@ -798,18 +826,8 @@ void draw() {
     }
   }
   memcpy(FB, BGC, N * 3);
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t fr = (LROW[y] * lg) >> 8;
-    for (int32_t i = y * W; i < (y + 1) * W; i++) {
-      const int32_t sd = SHD[i];
-      if (sd == 0) continue;
-      const int32_t f = (fr * (256 - sd)) >> 8;
-      const int32_t k = i * 3;
-      FB[k] = (uint8_t)((ALB[k] * f) >> 8);
-      FB[k + 1] = (uint8_t)((ALB[k + 1] * f) >> 8);
-      FB[k + 2] = (uint8_t)((ALB[k + 2] * f) >> 8);
-    }
-  }
+  for (int32_t k = 0; k < NF; k++)
+    if (fon[k]) stamp(k, lg);
   for (int32_t j = 0; j < NWM; j++) {
     const int32_t i = ord[j];
     if (wo[i] == 0 && wpres[i] == 0) continue;
