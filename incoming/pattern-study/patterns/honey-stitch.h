@@ -335,13 +335,14 @@ static void drawFall(int32_t i) {
   const int32_t g = BODY[(t * 64 + 30) * 3 + 1];
   const int32_t b = BODY[(t * 64 + 30) * 3 + 2];
   const bool on = mode[i] != 2 && mode[i] != 4;
-  if (on && y1 > y0 + 256) {
-    const int32_t ya = y0 >> 8;
-    const int32_t yb = imin(H - 1, y1 >> 8);
-    const int32_t slope = ((x1 - x0) * 256) / (y1 - y0);
+  const int32_t fdy = y1 - y0;
+  if (on && (fdy > 256 || fdy < -256)) {
+    const int32_t ya = imax(0, imin(y0, y1) >> 8);
+    const int32_t yb = imin(H - 1, imax(y0, y1) >> 8);
+    const int32_t slope = ((x1 - x0) * 256) / fdy;
     const int32_t fl = flow[i];
     for (int32_t y = ya; y <= yb; y++) {
-      const int32_t f = ((y * 256 - y0) * 256) / (y1 - y0);
+      const int32_t f = ((y * 256 - y0) * 256) / fdy;
       const int32_t xc = x0 + ((slope * (y * 256 - y0)) >> 8);
       const int32_t hw = ((((wd[i] * 16) * (220 - ((f * 3) >> 3))) >> 8) * (64 + (fl * 3) / 4)) >> 8;
       const int32_t xa = (xc - hw - 128) >> 8;

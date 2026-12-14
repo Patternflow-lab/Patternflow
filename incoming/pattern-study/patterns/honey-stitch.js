@@ -407,13 +407,15 @@ function drawFall(st, i) {
   const g = BODY[(t * 64 + 30) * 3 + 1];
   const b = BODY[(t * 64 + 30) * 3 + 2];
   const on = st.mode[i] !== 2 && st.mode[i] !== 4;
-  if (on && y1 > y0 + 256) {
-    const ya = y0 >> 8;
-    const yb = Math.min(H - 1, y1 >> 8);
-    const slope = (((x1 - x0) * 256) / (y1 - y0)) | 0; // 256ths of an LED a row
+  const fdy = y1 - y0;
+  if (on && (fdy > 256 || fdy < -256)) {
+    // seen aslant, a thread that lands upstream of its nozzle rises on the screen
+    const ya = Math.max(0, Math.min(y0, y1) >> 8);
+    const yb = Math.min(H - 1, Math.max(y0, y1) >> 8);
+    const slope = (((x1 - x0) * 256) / fdy) | 0; // 256ths of an LED a row
     const fl = st.flow[i];
     for (let y = ya; y <= yb; y++) {
-      const f = ((y * 256 - y0) * 256) / (y1 - y0) | 0; // 0..256 down the fall
+      const f = ((y * 256 - y0) * 256) / fdy | 0; // 0..256 from the tip
       const xc = x0 + ((slope * (y * 256 - y0)) >> 8);
       // thick at the tip, drawn out where it lands
       const hw = ((((st.wd[i] * 16) * (220 - ((f * 3) >> 3))) >> 8) * (64 + (fl * 3) / 4 | 0)) >> 8; // 256ths
