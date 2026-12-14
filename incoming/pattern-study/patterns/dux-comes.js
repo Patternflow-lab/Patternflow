@@ -30,8 +30,8 @@ const PRE = 1800; // steps run before the first frame, 30 s
 const NV = 9; // the leader and eight voices
 const NH = 2048; // the leader's places kept
 const HM = NH - 1;
-const LUM = 1100; // light a voice lays down for each LED of path
-const HLUM = 520; // light of a voice's head
+const LUM = 2400; // light a voice lays down for each LED of path
+const HLUM = 900; // light of a voice's head
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
 const SIN = new Int32Array(4096);
@@ -67,7 +67,7 @@ function isqrt(n) {
 
 // the tone a channel's summed light gives, a soft knee held at 230
 const TONE = new Uint8Array(4096);
-for (let k = 0; k < 4096; k++) TONE[k] = Math.floor((230 * isqrt(Math.floor((65536 * k) / (k + 300)))) / 256);
+for (let k = 0; k < 4096; k++) TONE[k] = Math.floor((230 * isqrt(Math.floor((65536 * k) / (k + 160)))) / 256);
 
 // each voice's colour, 256ths of each channel: the leader warm white, then amber, rose, violet, azure, teal, lime,
 // gold and pink

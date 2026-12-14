@@ -47,8 +47,8 @@ constexpr int32_t PRE = 1800;    // steps run before the first frame, 30 s
 constexpr int NV = 9;            // the leader and eight voices
 constexpr int NH = 2048;         // the leader's places kept
 constexpr int32_t HM = NH - 1;
-constexpr int32_t LUM = 1100;  // light a voice lays down for each LED of path
-constexpr int32_t HLUM = 520;  // light of a voice's head
+constexpr int32_t LUM = 2400;  // light a voice lays down for each LED of path
+constexpr int32_t HLUM = 900;  // light of a voice's head
 
 float answerK = 0.0f, voicesK = 2.0f, lagK = 0.0f, mirrorK = 0.06f;  // where the Lab opens them
 
@@ -153,7 +153,7 @@ void setup() {
     for (int j = 1; j < 2048; j++) SIN[2048 + j] = (int16_t)(-SIN[j]);
   }
   // the tone a channel's summed light gives, a soft knee held at 230
-  for (int32_t k = 0; k < 4096; k++) TONE[k] = (uint8_t)((230 * isqrt(((int64_t)65536 * k) / (k + 300))) / 256);
+  for (int32_t k = 0; k < 4096; k++) TONE[k] = (uint8_t)((230 * isqrt(((int64_t)65536 * k) / (k + 160))) / 256);
   // a light is a box two LEDs wide centred on it: its share of each of the nine LEDs round it, for its place in
   // eighths of an LED
   for (int fy = 0; fy < 8; fy++)
