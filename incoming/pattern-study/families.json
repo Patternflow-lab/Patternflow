@@ -948,5 +948,6 @@
   "anemochory": { "label": "바람에 실려 떠나는 씨", "color": "#cbb7e3" },
   "colourtop": { "label": "돌며 눈에서 섞이는 팽이의 칠", "color": "#5aa8e0" },
   "frottage": { "label": "문질러 떠오르는 숨은 결", "color": "#b98a4e" },
+  "herding": { "label": "개가 모는 양 떼", "color": "#8fae5d" },
   "geoboard": { "label": "못에 걸려 튕겨 조이는 고무줄", "color": "#e8564a" }
 }
