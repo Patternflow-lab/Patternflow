@@ -477,12 +477,13 @@ export function draw(display, params) {
     }
     const hy = (ty << 8) + 128;
     const r = st.rad[h];
-    if (stg === 0) {
-      // a closed bud
+    if (stg <= 1) {
+      // a closed bud, giving way to the clock as it opens
+      const bw = 256 - open;
       const bxi = hx >> 8;
-      for (let k = -3; k < 3; k++) put(bxi, ty + k, 30, 46, 24);
-      put(bxi, ty - 3, 70, 70, 60);
-      continue;
+      for (let k = -3; k < 3; k++) put(bxi, ty + k, (30 * bw) >> 8, (46 * bw) >> 8, (24 * bw) >> 8);
+      put(bxi, ty - 3, (70 * bw) >> 8, (70 * bw) >> 8, (60 * bw) >> 8);
+      if (stg === 0) continue;
     }
     // how full each cell of the disc still is, padded with the clock's whole fullness
     const frac = ((st.left[h] << 8) / st.ns[h]) | 0;
@@ -553,13 +554,14 @@ export function draw(display, params) {
         }
       }
     }
-    // seeds
+    // seeds, faint while the clock is still opening and they are crowded at its middle
+    const op2 = (open * open) >> 8;
     const base = h * MAXS;
     for (let i = 0; i < st.ns[h]; i++) {
       if (!SON[base + i]) continue;
       const dz = SDZ[base + i] < 0 ? -SDZ[base + i] : SDZ[base + i];
       const e = 256 - (dz >> 6);
-      const b = (((30 + ((e * e * 90) >> 16)) * fade) >> 8);
+      const b = (((((30 + ((e * e * 90) >> 16)) * fade) >> 8) * op2) >> 8);
       const dx = SDX[base + i];
       const dy = SDY[base + i];
       const tx = (dx * rt) >> 12;
@@ -571,7 +573,7 @@ export function draw(display, params) {
       put((hx + ((tx * f) >> 8)) >> 8, (hy + ((ty2 * f) >> 8)) >> 8, sb, sb, (sb * 7) >> 3);
     }
     // the receptacle
-    const cb = (fade * 50) >> 8;
+    const cb = (((fade * 50) >> 8) * op2) >> 8;
     dot(hx - 128, hy - 128, cb, (cb * 3) >> 2, cb >> 1);
   }
   // free seeds: the pappus, as wide as the seed is light, with the seed hanging under it

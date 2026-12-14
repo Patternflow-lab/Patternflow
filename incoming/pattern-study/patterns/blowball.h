@@ -505,12 +505,13 @@ void draw() {
     }
     const int32_t hy = (ty << 8) + 128;
     const int32_t r = rad[h];
-    if (stg == 0) {
-      // a closed bud
+    if (stg <= 1) {
+      // a closed bud, giving way to the clock as it opens
+      const int32_t bw = 256 - open;
       const int32_t bxi = hx >> 8;
-      for (int32_t k = -3; k < 3; k++) put(bxi, ty + k, 30, 46, 24);
-      put(bxi, ty - 3, 70, 70, 60);
-      continue;
+      for (int32_t k = -3; k < 3; k++) put(bxi, ty + k, (30 * bw) >> 8, (46 * bw) >> 8, (24 * bw) >> 8);
+      put(bxi, ty - 3, (70 * bw) >> 8, (70 * bw) >> 8, (60 * bw) >> 8);
+      if (stg == 0) continue;
     }
     // how full each cell of the disc still is, padded with the clock's whole fullness
     const int32_t frac = (left[h] << 8) / nsS[h];
@@ -581,13 +582,14 @@ void draw() {
         }
       }
     }
-    // seeds
+    // seeds, faint while the clock is still opening and they are crowded at its middle
+    const int32_t op2 = (open * open) >> 8;
     const int base = h * MAXS;
     for (int i = 0; i < nsS[h]; i++) {
       if (!SON[base + i]) continue;
       const int32_t dz = SDZ[base + i] < 0 ? -SDZ[base + i] : SDZ[base + i];
       const int32_t e = 256 - (dz >> 6);
-      const int32_t b = ((30 + ((e * e * 90) >> 16)) * fade) >> 8;
+      const int32_t b = ((((30 + ((e * e * 90) >> 16)) * fade) >> 8) * op2) >> 8;
       const int32_t dx = SDX[base + i];
       const int32_t dy = SDY[base + i];
       const int32_t tx = (dx * rt) >> 12;
@@ -599,7 +601,7 @@ void draw() {
       put((hx + ((tx * f) >> 8)) >> 8, (hy + ((ty2 * f) >> 8)) >> 8, sb, sb, (sb * 7) >> 3);
     }
     // the receptacle
-    const int32_t cbr = (fade * 50) >> 8;
+    const int32_t cbr = (((fade * 50) >> 8) * op2) >> 8;
     dot(hx - 128, hy - 128, cbr, (cbr * 3) >> 2, cbr >> 1);
   }
   // free seeds: the pappus, as wide as the seed is light, with the seed hanging under it
