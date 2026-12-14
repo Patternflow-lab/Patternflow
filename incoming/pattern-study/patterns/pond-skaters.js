@@ -37,6 +37,7 @@ const WAMP = [62, 56, 50, 40, 46]; // their curvature at full chop, 256ths
 const RV = 45; // a ring grows 45/8 sixteenths of an LED a step, 21 LEDs a second
 const RLIFE = 60; // steps a ring lasts
 const DRAG = 236; // speed kept a step, 256ths
+const LEGD = 170; // a leg's shadow on the curvature, 256ths
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
 const SIN = new Int32Array(4096);
@@ -735,6 +736,43 @@ function drawRing(st, r) {
   }
 }
 
+// a leg's faint shadow from (x0, y0) to (x1, y1) in 256ths of an LED, one LED a step along its
+// longer side, shared between the two LEDs it passes across the other
+function leg(x0, y0, x1, y1, depth) {
+  x0 -= 128;
+  y0 -= 128;
+  x1 -= 128;
+  y1 -= 128;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (dx === 0) return;
+    if (dx < 0) return leg(x1 + 128, y1 + 128, x0 + 128, y0 + 128, depth);
+    const xa = Math.max(0, (x0 + 255) >> 8);
+    const xb = Math.min(W - 1, x1 >> 8);
+    const sl = ((dy * 256) / dx) | 0;
+    let y = y0 + ((((xa << 8) - x0) * dy) / dx | 0);
+    for (let x = xa; x <= xb; x++, y += sl) {
+      const iy = y >> 8;
+      const fy = y & 255;
+      if (iy >= 0 && iy < H) LAP[iy * W + x] += (depth * (256 - fy)) >> 8;
+      if (iy + 1 >= 0 && iy + 1 < H) LAP[(iy + 1) * W + x] += (depth * fy) >> 8;
+    }
+  } else {
+    if (dy < 0) return leg(x1 + 128, y1 + 128, x0 + 128, y0 + 128, depth);
+    const ya = Math.max(0, (y0 + 255) >> 8);
+    const yb = Math.min(H - 1, y1 >> 8);
+    const sl = ((dx * 256) / dy) | 0;
+    let x = x0 + ((((ya << 8) - y0) * dx) / dy | 0);
+    for (let y = ya; y <= yb; y++, x += sl) {
+      const ix = x >> 8;
+      const fx = x & 255;
+      if (ix >= 0 && ix < W) LAP[y * W + ix] += (depth * (256 - fx)) >> 8;
+      if (ix + 1 >= 0 && ix + 1 < W) LAP[y * W + ix + 1] += (depth * fx) >> 8;
+    }
+  }
+}
+
 function drawStrider(st, i, sig, amp) {
   const f = st.fade[i];
   const sz = st.size[i];
@@ -742,11 +780,17 @@ function drawStrider(st, i, sig, amp) {
   const big = (sig * sz) >> 8;
   const small = (big * 180) >> 8;
   const a0 = (((amp * sz) >> 8) * f) >> 8;
+  const ld = (LEGD * f) >> 8;
   // front feet
-  onBody(st, i, 80, 42);
-  dimple(FX, FY, small, a0 >> 1);
-  onBody(st, i, 80, -42);
-  dimple(FX, FY, small, a0 >> 1);
+  for (let side = 0; side < 2; side++) {
+    const l = side ? -1 : 1;
+    onBody(st, i, 80, 42 * l);
+    const fx = FX;
+    const fy = FY;
+    dimple(fx, fy, small, a0 >> 1);
+    onBody(st, i, 56, 10 * l);
+    leg(FX, FY, fx, fy, ld);
+  }
   // middle feet: held on the water while it strokes, skimming forward after
   let am = a0;
   if (ph >= 1 && ph <= 6) am = (a0 * 384) >> 8;
@@ -768,12 +812,19 @@ function drawStrider(st, i, sig, amp) {
       }
     }
     dimple(mx, my, big, am);
+    onBody(st, i, 8, side ? -10 : 10);
+    leg(FX, FY, mx, my, ld);
   }
   // hind feet
-  onBody(st, i, -136, 96);
-  dimple(FX, FY, (big * 230) >> 8, (a0 * 230) >> 8);
-  onBody(st, i, -136, -96);
-  dimple(FX, FY, (big * 230) >> 8, (a0 * 230) >> 8);
+  for (let side = 0; side < 2; side++) {
+    const l = side ? -1 : 1;
+    onBody(st, i, -136, 96 * l);
+    const fx = FX;
+    const fy = FY;
+    dimple(fx, fy, (big * 230) >> 8, (a0 * 230) >> 8);
+    onBody(st, i, -8, 8 * l);
+    leg(FX, FY, fx, fy, ld);
+  }
   // the body's spindle
   onBody(st, i, -24, 0);
   const c = SIN[(st.a[i] + 1024) & 4095];

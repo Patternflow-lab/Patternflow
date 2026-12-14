@@ -46,6 +46,7 @@ constexpr int32_t RV = 45;          // a ring grows 45/8 sixteenths of an LED a 
 constexpr int32_t RLIFE = 60;       // steps a ring lasts
 constexpr int32_t RB = 40;          // a ring's packet reaches 40 sixteenths of an LED either side of its crest
 constexpr int32_t DRAG = 236;       // speed kept a step, 256ths
+constexpr int32_t LEGD = 170;       // a leg's shadow on the curvature, 256ths
 constexpr int32_t NSQ = 2304;
 
 float skatersK = 0.0f, dimpleK = 2.0f, chopK = 0.0f, preyK = 0.06f;  // where the Lab opens them
@@ -629,6 +630,49 @@ static void drawRing(int32_t r) {
   }
 }
 
+// a leg's faint shadow from (x0, y0) to (x1, y1) in 256ths of an LED, one LED a step along its
+// longer side, shared between the two LEDs it passes across the other
+static void leg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t depth) {
+  x0 -= 128;
+  y0 -= 128;
+  x1 -= 128;
+  y1 -= 128;
+  const int32_t dx = x1 - x0;
+  const int32_t dy = y1 - y0;
+  if ((dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy)) {
+    if (dx == 0) return;
+    if (dx < 0) {
+      leg(x1 + 128, y1 + 128, x0 + 128, y0 + 128, depth);
+      return;
+    }
+    const int32_t xa = imax(0, (x0 + 255) >> 8);
+    const int32_t xb = imin(W - 1, x1 >> 8);
+    const int32_t sl = (dy * 256) / dx;
+    int32_t y = y0 + (((xa << 8) - x0) * dy) / dx;
+    for (int32_t x = xa; x <= xb; x++, y += sl) {
+      const int32_t iy = y >> 8;
+      const int32_t fy = y & 255;
+      if (iy >= 0 && iy < H) LAP[iy * W + x] += (depth * (256 - fy)) >> 8;
+      if (iy + 1 >= 0 && iy + 1 < H) LAP[(iy + 1) * W + x] += (depth * fy) >> 8;
+    }
+  } else {
+    if (dy < 0) {
+      leg(x1 + 128, y1 + 128, x0 + 128, y0 + 128, depth);
+      return;
+    }
+    const int32_t ya = imax(0, (y0 + 255) >> 8);
+    const int32_t yb = imin(H - 1, y1 >> 8);
+    const int32_t sl = (dx * 256) / dy;
+    int32_t x = x0 + (((ya << 8) - y0) * dx) / dy;
+    for (int32_t y = ya; y <= yb; y++, x += sl) {
+      const int32_t ix = x >> 8;
+      const int32_t fx = x & 255;
+      if (ix >= 0 && ix < W) LAP[y * W + ix] += (depth * (256 - fx)) >> 8;
+      if (ix + 1 >= 0 && ix + 1 < W) LAP[y * W + ix + 1] += (depth * fx) >> 8;
+    }
+  }
+}
+
 static void drawStrider(int32_t i, int32_t sig, int32_t amp) {
   const int32_t f = fade[i];
   const int32_t sz = size_[i];
@@ -636,10 +680,16 @@ static void drawStrider(int32_t i, int32_t sig, int32_t amp) {
   const int32_t big = (sig * sz) >> 8;
   const int32_t small = (big * 180) >> 8;
   const int32_t a0 = (((amp * sz) >> 8) * f) >> 8;
-  onBody(i, 80, 42);
-  dimple(FX, FY, small, a0 >> 1);
-  onBody(i, 80, -42);
-  dimple(FX, FY, small, a0 >> 1);
+  const int32_t ld = (LEGD * f) >> 8;
+  for (int32_t side = 0; side < 2; side++) {
+    const int32_t l = side ? -1 : 1;
+    onBody(i, 80, 42 * l);
+    const int32_t fx = FX;
+    const int32_t fy = FY;
+    dimple(fx, fy, small, a0 >> 1);
+    onBody(i, 56, 10 * l);
+    leg(FX, FY, fx, fy, ld);
+  }
   int32_t am = a0;
   if (p >= 1 && p <= 6)
     am = (a0 * 384) >> 8;
@@ -662,11 +712,18 @@ static void drawStrider(int32_t i, int32_t sig, int32_t amp) {
       }
     }
     dimple(mx, my, big, am);
+    onBody(i, 8, side ? -10 : 10);
+    leg(FX, FY, mx, my, ld);
   }
-  onBody(i, -136, 96);
-  dimple(FX, FY, (big * 230) >> 8, (a0 * 230) >> 8);
-  onBody(i, -136, -96);
-  dimple(FX, FY, (big * 230) >> 8, (a0 * 230) >> 8);
+  for (int32_t side = 0; side < 2; side++) {
+    const int32_t l = side ? -1 : 1;
+    onBody(i, -136, 96 * l);
+    const int32_t fx = FX;
+    const int32_t fy = FY;
+    dimple(fx, fy, (big * 230) >> 8, (a0 * 230) >> 8);
+    onBody(i, -8, 8 * l);
+    leg(FX, FY, fx, fy, ld);
+  }
   onBody(i, -24, 0);
   const int32_t c = SIN[(sa[i] + 1024) & 4095];
   const int32_t s = SIN[sa[i]];
