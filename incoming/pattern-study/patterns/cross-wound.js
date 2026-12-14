@@ -9,11 +9,11 @@
 // Round:   478
 // ===============================
 // @matrix 64x128
-// @knobs Turns=-1..1, Stroke=0..4, Dye=-1..1, Breaker=-1..1
+// @knobs Turns=-1..1, Stroke=0..4, Taper=-1..1, Breaker=-1..1
 //
 // Knob 1: Turns. How long the guide takes for one run up and back, and so how many times the spool turns in it. At -1 a quick guide and steep helices that cross in tall open diamonds; at the opening about two and a half turns a run; at 1 a slow guide and flat helices close to a coil, crossing in a fine twill.
 // Knob 2: Stroke. How far the guide runs. At 0 a short run that winds a narrow cake round the middle of a long bare tube and fills it fast; at the opening most of the tube; at 4 the whole tube, end to end.
-// Knob 3: Dye. How long each colour of the space-dyed thread lasts. At -1 one colour for the whole package, so the net shows only by its light; at the opening a few seconds of thread a colour, so each run carries its colours round in long dashes; at 1 a colour every few LEDs of thread, a speckle.
+// Knob 3: Taper. The shape of the tube, and so of the package wound on it. At -1 a cone that stands on its narrow end, its top half again as wide as its foot; at the opening a straight tube, which winds a cheese; at 1 a cone wide at the foot, the way yarn comes on cones for a knitting machine.
 // Knob 4: Breaker. How hard the ribbon breaker shakes the guide's speed. At -1 none, so the ribbons stack sharp and deep when the ratio passes a fraction; at the opening a little, which frays their edges; at 1 a strong shake that bends every helix into a wave and never lets a ribbon form.
 //
 // What the picture is. A package of thread stands upright on a dark spindle and turns, its front sliding to the left. A guide rides up and down a rail on the right and feeds the thread onto the package's edge, where it comes round onto the front as a fresh helix lying over the older ones. The newest thread is bright and the older layers sink darker under it, so the crossing runs read as a net with depth. As the package fattens it turns more slowly for the same run of the guide; whenever the number of turns a run passes a simple fraction, each run lands beside or on the last one in the same place, and the net closes into a few broad ribbons, bright, raised and lit on their left flanks, with dark grooves where the old layers show. The ratio keeps falling, the ribbons slide apart and the net covers them. When the package is full the spool stops, the package drops off the spindle, an empty tube comes down in its place and winding starts again in a new dye lot.
@@ -88,15 +88,8 @@ const AGE = new Int32Array(48);
 // the thread's round section: the middle bright, the edges in shadow, 256ths
 const PROF = [256, 236, 196, 132];
 
-// how fast the thread's colour runs along it, 65536ths of a step of the dye ring a step, from Dye
-const DRATE = new Int32Array(33);
-{
-  let r = 30 << 4;
-  for (let k = 0; k <= 32; k++) {
-    DRATE[k] = r >> 4;
-    r += (r * 11010) >> 16;
-  }
-}
+// how fast the thread's colour runs along it, 65536ths of a step of the dye ring a step: a step in 3 s
+const DRATE = 357;
 
 // dye lots: four colours each, the thread's dye running round them in sixteen steps
 const LOTS = [
@@ -128,6 +121,7 @@ const AMT = new Int32Array(NR); // cells reached, row by row
 // a frame's rows: radius and its inverse
 const RS = new Int32Array(NR);
 const INVR = new Int32Array(NR);
+const TP = new Int32Array(NR); // the cone's offset
 const DX = new Int32Array(W);
 for (let x = 0; x < W; x++) DX[x] = (x << 8) + 128 - (32 << 8);
 
@@ -184,11 +178,15 @@ function setLot(st, lot) {
 }
 
 const radiusMid = () => RC8 + AMT[MIDR] * GROW;
+// how much wider than the middle the cone is at row r, 256ths of an LED, from Taper
+const tapOf = (st, r) => ((r - MIDR) * st.k3 * 24) >> 12;
+// and at its wider end
+const tapEnd = (st) => (MIDR * (st.k3 < 0 ? -st.k3 : st.k3) * 24) >> 12;
 
 // lay the thread at u (65536ths of a cell) and row y (256ths) of the map
 function stamp(st, u, y, cb) {
-  const cw = (radiusMid() * 25736) >> 16; // a cell's width, 4096ths of an LED
   const ry = y >> 8;
+  const cw = ((radiusMid() + tapOf(st, ry)) * 25736) >> 16; // a cell's width, 4096ths of an LED
   const fy = y & 255;
   const ui = u >> 16;
   const fu = (u >> 8) & 255;
@@ -246,7 +244,7 @@ function wind(st) {
   const y8 = (64 << 8) - (s8 >> 1) - (PY0 << 8) + ((s8 * t16) >> 16);
   st.yg = y8 + (PY0 << 8);
   if (sp <= 0) return;
-  if (st.k3 > -3840) st.dye = (st.dye + ((DRATE[(st.k3 + 4096) >> 8] * sp) >> 8)) & 0xfffff;
+  st.dye = (st.dye + ((DRATE * sp) >> 8)) & 0xfffff;
   stamp(st, (st.phi + (64 << 16)) & 0xffffff, y8, (st.dye >> 16) | ((1 - half) << 4));
 }
 
@@ -276,7 +274,7 @@ function doff(st) {
 }
 
 function step(st) {
-  if (st.mode === 0 && radiusMid() >= RMAX8) {
+  if (st.mode === 0 && radiusMid() + tapEnd(st) >= RMAX8) {
     st.mode = 1;
     st.timer = 0;
   }
@@ -345,10 +343,10 @@ export function draw(display, params) {
   // the rows' radii, smoothed over five rows
   for (let r = 0; r < NR; r++) {
     const a = AMT[r < 2 ? 0 : r - 2] + 2 * AMT[r < 1 ? 0 : r - 1] + 2 * AMT[r] + 2 * AMT[r > NR - 2 ? NR - 1 : r + 1] + AMT[r > NR - 3 ? NR - 1 : r + 2];
-    RS[r] = RC8 + ((a * GROW) >> 3);
+    TP[r] = tapOf(st, r);
+    RS[r] = RC8 + TP[r] + ((a * GROW) >> 3);
     INVR[r] = Math.floor(67108864 / RS[r]);
   }
-  const invc = Math.floor(67108864 / RC8);
   // the sheen's terms for this helix angle
   const rm = radiusMid();
   const gq = Math.floor((strokeRows(st, rm) * 32) / tsteps(st));
@@ -364,7 +362,7 @@ export function draw(display, params) {
     const r = y - yo - PY0;
     const inMap = r >= 0 && r < NR;
     const inTube = r >= -3 && r < NR + 3;
-    const ir = inMap ? INVR[r] : invc;
+    const ir = inMap ? INVR[r] : Math.floor(67108864 / (RC8 + tapOf(st, r < 0 ? 0 : NR - 1)));
     const bgr = 5 + (y >> 5);
     const bgg = 4 + (y >> 6);
     const bgb = 9 - (y >> 5);
@@ -389,7 +387,7 @@ export function draw(display, params) {
           idx = r * NU + u;
           c = MC[idx];
         }
-        if (c === 128 && (!inMap || RS[r] < RC8 + 384)) {
+        if (c === 128 && (!inMap || RS[r] - TP[r] < RC8 + 384)) {
           // the bare tube, grey plastic with a darker lip at each end
           const lip = r === -3 || r === NR + 2 ? 150 : 256;
           const sh = (lit * lip) >> 14;
@@ -457,7 +455,7 @@ export function draw(display, params) {
   // the guide and the thread it feeds
   if (st.mode === 0 || st.timer < 45) {
     const r = ygr - PY0;
-    const re = r >= 0 && r < NR ? RS[r] : RC8;
+    const re = r >= 0 && r < NR ? RS[r] : RC8 + tapOf(st, r < 0 ? 0 : NR - 1);
     const x0 = 32 + ((re + 255) >> 8);
     const d = st.dye >> 16;
     for (let x = x0; x < 61; x++) display.setPixel(x, ygr, PAL[d * 3], PAL[d * 3 + 1], PAL[d * 3 + 2]);

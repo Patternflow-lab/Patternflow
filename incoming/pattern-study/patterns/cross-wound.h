@@ -28,7 +28,7 @@
 
 namespace CrossWound {
 const char* NAME = "Cross Wound";
-const char* const KNOB_LABELS[4] = {"Turns", "Stroke", "Dye", "Breaker"};
+const char* const KNOB_LABELS[4] = {"Turns", "Stroke", "Taper", "Breaker"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -50,14 +50,14 @@ constexpr int32_t PRE = 6000;         // steps wound before the first frame, 100
 constexpr int32_t BFR = 254;          // the breaker's step, 65536ths of its cycle (4.3 s)
 constexpr int32_t NLOT = 6;
 
-float turnsK = 0.0f, strokeK = 2.0f, dyeK = 0.0f, breakerK = 0.06f;  // where the Lab opens them
+float turnsK = 0.0f, strokeK = 2.0f, taperK = 0.0f, breakerK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static int16_t AI[1025];    // the arcsine of s in 1024ths, as 4096ths of a turn
 static int16_t SPEC[257];   // the sheen along a thread, (1 - x^2)^12
 static int32_t AGE[48];     // how a layer darkens with the runs laid over it, 256ths
 static const int32_t PROF[4] = {256, 236, 196, 132};
-static int32_t DRATE[33];   // how fast the colour runs along the thread
+constexpr int32_t DRATE = 357;  // how fast the colour runs along the thread: a step of the dye ring in 3 s
 static const int32_t LOTS[NLOT][12] = {
     {240, 96, 72, 244, 180, 60, 246, 150, 110, 226, 90, 130},
     {32, 176, 160, 80, 166, 236, 128, 128, 230, 110, 214, 160},
@@ -73,6 +73,7 @@ static uint8_t* MP = nullptr;  // the run that laid it
 static int32_t AMT[NR];
 static int32_t RS[NR];
 static int32_t INVR[NR];
+static int32_t TP[NR];  // the cone's offset
 static int32_t DX[W];
 
 static uint32_t seed = 1;
@@ -148,13 +149,6 @@ void setup() {
       g = (g * 28836) >> 15;
     }
   }
-  {
-    int32_t r = 30 << 4;
-    for (int k = 0; k <= 32; k++) {
-      DRATE[k] = r >> 4;
-      r += (r * 11010) >> 16;
-    }
-  }
   for (int x = 0; x < W; x++) DX[x] = (x << 8) + 128 - (32 << 8);
   if (!MC) {
     MC = (uint8_t*)PFMem::alloc(NR * NU);
@@ -167,7 +161,7 @@ void setup() {
 static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(turnsK * 4096.0f)));
   k2V = imax(0, imin(8192, PFMath::ifloor(strokeK * 2048.0f)));
-  k3V = imax(-4096, imin(4096, PFMath::ifloor(dyeK * 4096.0f)));
+  k3V = imax(-4096, imin(4096, PFMath::ifloor(taperK * 4096.0f)));
   k4V = imax(-4096, imin(4096, PFMath::ifloor(breakerK * 4096.0f)));
 }
 
@@ -192,11 +186,15 @@ static void setLot(int32_t l) {
 }
 
 static inline int32_t radiusMid() { return RC8 + AMT[MIDR] * GROW; }
+// how much wider than the middle the cone is at row r, 256ths of an LED, from Taper
+static inline int32_t tapOf(int32_t r) { return ((r - MIDR) * k3V * 24) >> 12; }
+// and at its wider end
+static inline int32_t tapEnd() { return (MIDR * (k3V < 0 ? -k3V : k3V) * 24) >> 12; }
 
 // lay the thread at u (65536ths of a cell) and row y (256ths) of the map
 static void stamp(int32_t u, int32_t y, int32_t cb) {
-  const int32_t cw = (radiusMid() * 25736) >> 16;  // a cell's width, 4096ths of an LED
   const int32_t ry = y >> 8;
+  const int32_t cw = ((radiusMid() + tapOf(ry)) * 25736) >> 16;  // a cell's width, 4096ths of an LED
   const int32_t fy = y & 255;
   const int32_t ui = u >> 16;
   const int32_t fu = (u >> 8) & 255;
@@ -256,7 +254,7 @@ static void wind() {
   const int32_t y8 = (64 << 8) - (s8 >> 1) - (PY0 << 8) + ((s8 * t16) >> 16);
   yg = y8 + (PY0 << 8);
   if (sp <= 0) return;
-  if (k3V > -3840) dye = (dye + ((DRATE[(k3V + 4096) >> 8] * sp) >> 8)) & 0xfffff;
+  dye = (dye + ((DRATE * sp) >> 8)) & 0xfffff;
   stamp((phi + (64 << 16)) & 0xffffff, y8, (dye >> 16) | ((1 - half) << 4));
 }
 
@@ -286,7 +284,7 @@ static void doff() {
 }
 
 static void step() {
-  if (mode == 0 && radiusMid() >= RMAX8) {
+  if (mode == 0 && radiusMid() + tapEnd() >= RMAX8) {
     mode = 1;
     timer = 0;
   }
@@ -310,7 +308,7 @@ static void begin() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &turnsK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &strokeK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &dyeK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 2, &taperK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &breakerK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready()) return;
   readKnobs();
@@ -346,10 +344,10 @@ void draw() {
   for (int32_t r = 0; r < NR; r++) {
     const int32_t a = AMT[r < 2 ? 0 : r - 2] + 2 * AMT[r < 1 ? 0 : r - 1] + 2 * AMT[r] +
                       2 * AMT[r > NR - 2 ? NR - 1 : r + 1] + AMT[r > NR - 3 ? NR - 1 : r + 2];
-    RS[r] = RC8 + ((a * GROW) >> 3);
+    TP[r] = tapOf(r);
+    RS[r] = RC8 + TP[r] + ((a * GROW) >> 3);
     INVR[r] = 67108864 / RS[r];
   }
-  const int32_t invc = 67108864 / RC8;
   // the sheen's terms for this helix angle
   const int32_t rm = radiusMid();
   const int32_t gq = (strokeRows(rm) * 32) / tsteps();
@@ -365,7 +363,7 @@ void draw() {
     const int32_t r = y - yo - PY0;
     const bool inMap = r >= 0 && r < NR;
     const bool inTube = r >= -3 && r < NR + 3;
-    const int32_t ir = inMap ? INVR[r] : invc;
+    const int32_t ir = inMap ? INVR[r] : 67108864 / (RC8 + tapOf(r < 0 ? 0 : NR - 1));
     const int32_t bgr = 5 + (y >> 5);
     const int32_t bgg = 4 + (y >> 6);
     const int32_t bgb = 9 - (y >> 5);
@@ -390,7 +388,7 @@ void draw() {
           idx = r * NU + u;
           c = MC[idx];
         }
-        if (c == 128 && (!inMap || RS[r] < RC8 + 384)) {
+        if (c == 128 && (!inMap || RS[r] - TP[r] < RC8 + 384)) {
           // the bare tube, grey plastic with a darker lip at each end
           const int32_t lip = r == -3 || r == NR + 2 ? 150 : 256;
           const int32_t sh = (lit * lip) >> 14;
@@ -458,7 +456,7 @@ void draw() {
   // the guide and the thread it feeds
   if (mode == 0 || timer < 45) {
     const int32_t r = ygr - PY0;
-    const int32_t re = r >= 0 && r < NR ? RS[r] : RC8;
+    const int32_t re = r >= 0 && r < NR ? RS[r] : RC8 + tapOf(r < 0 ? 0 : NR - 1);
     const int32_t x0 = 32 + ((re + 255) >> 8);
     const int32_t d = dye >> 16;
     for (int32_t x = x0; x < 61; x++) PFCanvas::setPixel(x, ygr, (uint8_t)PAL[d * 3], (uint8_t)PAL[d * 3 + 1], (uint8_t)PAL[d * 3 + 2]);
