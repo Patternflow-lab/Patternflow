@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Gridlock
 // Author:  patternflow-lab
-// Lineage: lane formation in gridlocking pedestrians and driven colloids (Helbing and Molnar's social force model, 1995; Dzubiella, Hoffmann and Lowen, 2002) and the slanting stripes of crossing flows (Cividini, Appert-Rolland and Hilhorst, 2013), done here with a sidestep, a steer and a brake instead of forces at a distance. Original code, pattern round 472.
+// Lineage: the Biham-Middleton-Levine traffic model (Ofer Biham, A. Alan Middleton and Dov Levine, 1992), whose two kinds of cars on a torus, each moving only into an empty cell, lock into one diagonal jam above a critical density; crossing pedestrian flows (Cividini, Appert-Rolland and Hilhorst, 2013). Here the cars are walkers with places and speeds in fractions of an LED, and they lose patience. Original code, pattern round 472.
 // Twin:    incoming/pattern-study/patterns/gridlock.js (the JavaScript is the source of truth)
 //
 // The device's copy of Gridlock, in the form Pattern Lab's C++ export
@@ -12,16 +12,17 @@
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, sorts the walkers into 512 buckets of 4 by 4
 // LEDs (a count, a running sum and a fill). Half the walkers then look round
-// them, each in the buckets under a box from 3 LEDs behind it to 10 ahead (a
-// wrap, two shifts, a square, two products and a few compares a neighbour;
-// at the opening three or four), and a walker held up looks only every
-// fourth step. Everyone moves, every other row of the three light planes
-// loses an eighth, and every other walker lays its light into nine LEDs from
-// the box table. A frame reads every LED through the tone table once a
-// channel. The three planes (96 KB) and the walkers' thirteen arrays (15 KB)
-// are allocated once in setup(), which also builds the tone and box tables;
-// the first update() runs the first 20 s. On the board this comes to about
-// 5 ms a frame at the opening and 11 at the most crowded setting.
+// them, each in the buckets under a box from 3 LEDs behind it to 3.5 ahead
+// and 3 to either side (a wrap, two shifts, a square, two products and a few
+// compares a neighbour; at the opening three or four), and a walker held up
+// looks only every fourth step. Everyone moves, every other row of the three
+// light planes loses an eighth, and every other walker lays its light into
+// nine LEDs from the box table. A frame reads every LED through the tone
+// table once a channel, then draws the pillar over its own square. The three
+// planes (96 KB) and the walkers' fourteen arrays (16 KB) are allocated once
+// in setup(), which also builds the tone and box tables; the first update()
+// runs the first 20 s. On the board this comes to about 6 ms a frame at the
+// opening and 8 at the most crowded setting.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
