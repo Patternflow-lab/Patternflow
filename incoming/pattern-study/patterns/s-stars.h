@@ -212,7 +212,7 @@ void setup() {
     for (int j = 1; j <= 1024; j++) SIN[1024 + j] = SIN[1024 - j];
     for (int j = 1; j < 2048; j++) SIN[2048 + j] = (int16_t)(-SIN[j]);
   }
-  for (int32_t k = 0; k < 4096; k++) TONE[k] = (uint8_t)((200 * isqrt(((int64_t)65536 * k) / (k + 360))) / 256);
+  for (int32_t k = 0; k < 4096; k++) TONE[k] = (uint8_t)((200 * isqrt(((int64_t)65536 * k) / (k + 240))) / 256);
   {
     static const int16_t ST[7][4] = {
         {0, 60, 100, 255},    {60, 110, 152, 255},  {118, 178, 205, 255}, {150, 232, 234, 246},
@@ -531,7 +531,7 @@ static void step() {
           const int32_t len = dx > dy ? dx + (dy >> 1) : dy + (dx >> 1);
           px = PO[0];
           py = PO[1];
-          const int32_t l = (lum * len) >> 3;
+          const int32_t l = (lum * len * 3) >> 4;
           if (l > 0) box(TL, TC, px, py, l, PO[2]);
         }
       }

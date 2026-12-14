@@ -85,7 +85,7 @@ function acos16(c) {
 
 // the tone a summed light gives, a soft knee held at 200 so the brightest stays short of white
 const TONE = new Uint8Array(4096);
-for (let k = 0; k < 4096; k++) TONE[k] = Math.floor((200 * isqrt(Math.floor((65536 * k) / (k + 360)))) / 256);
+for (let k = 0; k < 4096; k++) TONE[k] = Math.floor((200 * isqrt(Math.floor((65536 * k) / (k + 240)))) / 256);
 // the light's colour: deep blue coming toward us, the stars' own pale blue-white at rest, through white and gold
 // to red running away deep in the well
 const RR = new Uint8Array(256);
@@ -476,7 +476,7 @@ function step(st) {
           const len = dx > dy ? dx + (dy >> 1) : dy + (dx >> 1);
           px = PO[0];
           py = PO[1];
-          const l = (lum * len) >> 3;
+          const l = (lum * len * 3) >> 4;
           if (l > 0) box(TL, TC, px, py, l, PO[2]);
         }
       }
