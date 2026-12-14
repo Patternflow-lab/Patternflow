@@ -93,14 +93,15 @@ const FL = new Uint8Array(N);
 const DS = new Uint8Array(N); // inside a lifting flake: LEDs to its edge
 const COL = new Int32Array(W); // the coats in each column, summed
 
-// every coat: its colour, the seed of its cracks and its texture, when it went on, how it went on, and how many LEDs hold it
+// every coat's colour, and the seed of its cracks and its grain
 const CR = new Int32Array(256);
 const CG = new Int32Array(256);
 const CB = new Int32Array(256);
 const CSEED = new Uint32Array(256);
+// the step it went on, and with what
 const CBIRTH = new Int32Array(256);
 const CKIND = new Uint8Array(256); // 0 plaster, 1 rolled, 2 brushed
-const CUSE = new Int32Array(256);
+const CUSE = new Int32Array(256); // the LEDs that hold it
 
 // the flakes
 const FCOAT = new Int32Array(MAXF);

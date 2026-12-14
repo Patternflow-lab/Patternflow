@@ -8,19 +8,18 @@
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. Every LED keeps a stack of up to eight coat numbers, how many it has,
-// its top coat, the flake lifting it and how far it lies from that flake's
-// edge. A step, 60 a second, tries a few LEDs for a new flake, ages the
-// flakes and drops those that are done, moves the chips, and lets the painter
-// lay one or two rows. A new flake walks a box round the LED it started on and
-// asks of each LED which crack cell it falls in: two octaves of value noise
-// bend the point, and the nearest of nine jittered seeds names the cell. A
-// frame reads each LED's top coat colour, its grain from one hash, and its
-// height against the LED up and to the left for the light, then the flakes'
-// cracks and curled rims, then the chips. setup() builds the sine and
-// allocates the stacks and the frame (112 KB) once; the first update() paints
-// the old coats and runs 120 s of flaking. No libm call runs, and nothing is
-// allocated after setup().
+// LEDs. Every LED keeps a stack of up to eight coat numbers with its count and
+// its top coat, and the flake lifting it with how far it lies from that
+// flake's edge. A step, 60 a second, tries a few LEDs for a new flake and
+// drops the flakes that are done. Then the chips fall and the painter lays a
+// row or two. A new flake walks a box round the LED it started on and asks of
+// each LED which crack cell it falls in: two octaves of value noise bend the
+// point, and the nearest of nine jittered seeds names the cell. A frame shades
+// each LED's top coat by one hash of grain and by its height against the LEDs
+// up and to the left. The flakes' cracks and rolled rims go over that, and the
+// chips go last. setup() builds the sine and allocates the stacks and the
+// frame (120 KB) once; the first update() paints the old coats and runs 120 s
+// of flaking. No libm call runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -79,12 +78,13 @@ static uint8_t* DS = nullptr;
 static uint8_t* FB = nullptr;
 static int32_t COL[W];  // the coats in each column, summed
 
-// every coat: its colour, the seed of its cracks and grain, when it went on, how, and how many LEDs hold it
+// every coat's colour, and the seed of its cracks and its grain
 static int32_t CR[256], CG[256], CB[256];
 static uint32_t CSEED[256];
+// the step it went on, and with what
 static int32_t CBIRTH[256];
 static uint8_t CKIND[256];  // 0 plaster, 1 rolled, 2 brushed
-static int32_t CUSE[256];
+static int32_t CUSE[256];   // the LEDs that hold it
 
 // the flakes
 static int32_t FCOAT[MAXF], FX0[MAXF], FY0[MAXF], FX1[MAXF], FY1[MAXF];
