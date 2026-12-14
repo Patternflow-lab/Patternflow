@@ -1,0 +1,656 @@
+// ===== Patternflow pattern =====
+// Title:   Ice Lantern
+// Family:  icemelt
+// Idea:    Candles sealed inside a block of ice melt their own chimneys upward, the ice glowing warm where it has been melted thin and blue where it is thick, and when a flame dies the cold closes its hollow again with cloudy ice while another candle is lit somewhere else.
+// Author:  patternflow-lab
+// Date:    2026-12-14
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 479.
+// Round:   479
+// ===============================
+// @matrix 64x128
+// @knobs Cold=-1..1, Wicks=0..4, Clarity=-1..1, Wax=-1..1
+//
+// Knob 1: Cold. How hard the night freezes. At -1 it is near thawing: the flames melt fast, nothing closes again, and the hollows run together into one cave that opens the top of the block. At the opening a chimney is two or three LEDs wide and closes again in about twenty seconds once its flame is out. At 1 the cold closes a chimney behind its flame as fast as the flame cuts it, so each one is a thin pipe that never reaches far.
+// Knob 2: Wicks. How many candles burn at once: 1 at 0, 5 at the opening 2 and 7 at 4.
+// Knob 3: Clarity. Clear ice or cloudy. At -1 the ice is white with frozen-in air, so the light of each flame stays close to it as a bright milky ball and the block beyond it is dark. At 1 the ice is clear, the light carries the length of the block, the ice itself hardly glows, and the hollows and the air bubbles stand out sharp in it.
+// Knob 4: Wax. Tealights or tall candles. At -1 a candle lasts about six seconds with a small flame and leaves a short pocket; at the opening about sixteen seconds; at 1 about fifty, with a big flame whose chimney goes right through the top of the block.
+//
+const W = 64;
+const H = 128;
+const NP = W * H;
+const GW = 32; // the ice is worked on cells of two by two LEDs
+const GH = 64;
+const NC = GW * GH;
+const TICK = 16667; // microseconds a step, 60 steps a second
+const PRE = 1200; // steps run before the first frame
+const BX0 = 2; // the block, in cells: LEDs 4 to 59 across and 12 to 121 down
+const BX1 = 30;
+const BY0 = 6;
+const BY1 = 61;
+const AIRTH = 2048; // a cell with less ice than this is open
+const MAXC = 7;
+const EXA = 4096; // how far the eye settles, 4096ths
+
+// a quarter of a sine wave in 1024 steps, 16384ths, from a series in whole numbers so every copy builds the same
+const QS = new Int32Array(1025);
+for (let t = 0; t <= 1024; t++) {
+  const z = t * 64;
+  const z2 = Math.floor((z * z) / 65536);
+  let p = 11;
+  p = 307 - Math.floor((p * z2) / 65536);
+  p = 5223 - Math.floor((p * z2) / 65536);
+  p = 42334 - Math.floor((p * z2) / 65536);
+  p = 102944 - Math.floor((p * z2) / 65536);
+  QS[t] = Math.min(16384, Math.floor((Math.floor((p * z) / 65536) * 16384 + 32768) / 65536));
+}
+// sine of an angle in 65536ths of a turn, 16384ths
+function sn(a) {
+  a &= 65535;
+  const q = a >> 14;
+  const i = (a & 16383) >> 4;
+  if (q === 0) return QS[i];
+  if (q === 1) return QS[1024 - i];
+  if (q === 2) return -QS[i];
+  return -QS[1024 - i];
+}
+// a / b rounded toward zero, as C does
+const dv = (a, b) => (a / b) | 0;
+// 2 to the power y/4096 times b
+function pow2(b, y) {
+  const e = y >> 12;
+  const f = y - (e << 12);
+  const fr = 4096 + ((f * (2689 + ((f * 1407) >> 12))) >> 12);
+  const v = b * fr;
+  return e >= 0 ? (v >> 12) << e : v >> (12 - e);
+}
+
+// log2 of v in 256ths, for v >= 1, the bits under the top one read as a straight line
+function lg(v) {
+  if (v < 1) return 0;
+  const e = 31 - Math.clz32(v);
+  const f = e >= 8 ? (v >> (e - 8)) & 255 : (v << (8 - e)) & 255;
+  return (e << 8) + f;
+}
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
+function next(st) {
+  let s = st.seed;
+  s = (s ^ (s << 13)) >>> 0;
+  s = (s ^ (s >>> 17)) >>> 0;
+  s = (s ^ (s << 5)) >>> 0;
+  st.seed = s;
+  return s;
+}
+const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
+
+// what each cell is: 0 night air, 1 the block, 2 snow
+const MASK = new Uint8Array(NC);
+for (let y = 0; y < GH; y++) {
+  for (let x = 0; x < GW; x++) {
+    let m = 0;
+    if (y >= BY1) m = 2;
+    else if (x >= BX0 && x < BX1 && y >= BY0) m = 1;
+    if (m === 1 && y === BY0 && (x === BX0 || x === BX1 - 1)) m = 0;
+    MASK[y * GW + x] = m;
+  }
+}
+// the cells on the faces of the block, which catch a little light from the night
+const FACE = new Uint8Array(NC);
+for (let y = 1; y < GH - 1; y++) {
+  for (let x = 1; x < GW - 1; x++) {
+    const c = y * GW + x;
+    if (MASK[c] === 1 && (MASK[c - 1] !== 1 || MASK[c + 1] !== 1 || MASK[c - GW] !== 1 || MASK[c + GW] !== 1)) FACE[c] = 1;
+  }
+}
+// the cells of the block whose four neighbours are all in it
+const INNER = new Uint8Array(NC);
+for (let y = 1; y < GH - 1; y++) {
+  for (let x = 1; x < GW - 1; x++) {
+    const c = y * GW + x;
+    if (MASK[c] === 1 && !FACE[c]) INNER[c] = 1;
+  }
+}
+// the cloudy core every block freezes with, from the outside in: 0 at the faces, 4096 deep inside
+const CORE = new Int32Array(NC);
+for (let y = BY0; y < BY1; y++) {
+  for (let x = BX0; x < BX1; x++) {
+    let d = x - BX0;
+    if (BX1 - 1 - x < d) d = BX1 - 1 - x;
+    if (y - BY0 < d) d = y - BY0;
+    let v = (d - 3) * 700;
+    v = v < 0 ? 0 : v > 4096 ? 4096 : v;
+    CORE[y * GW + x] = v;
+  }
+}
+
+// palettes, 256 levels each: light seen through ice, and light in a melted hollow
+function ramp(pts) {
+  const out = new Uint8Array(256 * 3);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    for (let t = a[0]; t <= b[0]; t++) {
+      const f = dv((t - a[0]) * 256, b[0] - a[0]);
+      for (let c = 0; c < 3; c++) out[t * 3 + c] = a[c + 1] + (((b[c + 1] - a[c + 1]) * f) >> 8);
+    }
+  }
+  return out;
+}
+const ICEP = ramp([
+  [0, 0, 1, 4],
+  [40, 2, 10, 34],
+  [90, 10, 50, 110],
+  [150, 50, 140, 200],
+  [200, 150, 210, 235],
+  [235, 215, 232, 238],
+  [255, 245, 242, 225],
+]);
+const HOLP = ramp([
+  [0, 0, 0, 0],
+  [60, 64, 16, 0],
+  [120, 185, 70, 8],
+  [180, 235, 130, 35],
+  [228, 255, 185, 80],
+  [255, 255, 215, 130],
+]);
+
+const IC = new Int32Array(NC); // ice, 4096 solid
+const CL = new Int32Array(NC); // how cloudy the ice refrozen there is
+const HT = new Int32Array(NC); // hot air
+const HN = new Int32Array(NC);
+const EX = new Int32Array(NC); // heat given to ice this step
+const HD = new Int32Array(NC); // how hard the ice is to melt there, 4096ths
+const LT = new Int32Array(NC); // light
+const TR = new Int32Array(NC); // how much light a cell passes on, 4096 none lost
+const SRC = new Int32Array(NC); // light held at a flame
+const VV = new Int32Array(NC); // how bright each cell looks, 0 to 255
+const MM = new Int32Array(NC); // and how much of it is ice
+const RV = new Int32Array(GH * W); // both laid across each row of cells at the LEDs' places
+const RM = new Int32Array(GH * W);
+// the colour of each level for ice from none to solid in sixteenths, with the wet wall of a hollow where it is
+// half melted; it changes with Clarity, so it is laid again when that knob moves
+const PAL = new Uint8Array(17 * 256 * 3);
+const BUB = new Uint8Array(NP); // air bubbles frozen into the block
+const LAT = new Int32Array(9 * 17); // a lattice of hardness every four cells
+const FR = new Uint8Array(NP);
+const FG = new Uint8Array(NP);
+const FB = new Uint8Array(NP);
+// the candles: state (0 none, 1 catching, 2 burning, 3 guttering), cell, age, life, wait, flicker
+const CS = new Int32Array(MAXC);
+const CX = new Int32Array(MAXC);
+const CY = new Int32Array(MAXC);
+const CA = new Int32Array(MAXC);
+const CLF = new Int32Array(MAXC);
+const CW = new Int32Array(MAXC);
+const CK = new Int32Array(MAXC);
+const CF = new Int32Array(MAXC); // how strong its flame is now, 4096ths
+const CD = new Int32Array(MAXC); // how much air reaches it down its chimney, 4096ths
+const CT = new Int32Array(MAXC); // the slow sway of its flame, and where the sway is going
+const CV = new Int32Array(MAXC);
+// cracks the warmth opens in the ice: where one starts (LEDs), its heading (256ths of an LED a step along it),
+// how long it is, how long it has grown and how much light it still catches
+const MAXK = 12;
+const KX = new Int32Array(MAXK);
+const KY = new Int32Array(MAXK);
+const KDX = new Int32Array(MAXK);
+const KDY = new Int32Array(MAXK);
+const KL = new Int32Array(MAXK);
+const KA = new Int32Array(MAXK);
+const KS = new Int32Array(MAXK);
+
+function newState() {
+  return { seed: 1, k1: 0, k2: 2048, k3: 0, k4: 245, ex: 0, palBg: -1, steps: 0, tacc: 0, init: false };
+}
+function readKnobs(st, kv) {
+  st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
+  st.k2 = Math.max(0, Math.min(4096, Math.floor(kv[1] * 1024)));
+  st.k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
+  st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
+}
+
+const open = (c) => MASK[c] !== 1 || IC[c] < AIRTH;
+function give(c, v) {
+  if (MASK[c] !== 1) return;
+  if (IC[c] < AIRTH) HN[c] += v;
+  else EX[c] += v;
+}
+
+function place(st, i) {
+  let bx = 0;
+  let by = 0;
+  let best = -1;
+  for (let k = 0; k < 4; k++) {
+    const x = BX0 + 2 + rndInt(st, BX1 - BX0 - 4);
+    const y = BY0 + 6 + rndInt(st, BY1 - BY0 - 9);
+    let far = 99;
+    for (let j = 0; j < MAXC; j++) {
+      if (j === i || CS[j] === 0) continue;
+      let d = CX[j] - x;
+      if (d < 0) d = -d;
+      if (d < far) far = d;
+    }
+    if (far > best) {
+      best = far;
+      bx = x;
+      by = y;
+    }
+  }
+  // a candle lit inside an old hollow stands on its floor
+  for (let k = 0; k < 3 && by + 1 < BY1 && IC[(by + 1) * GW + bx] < AIRTH; k++) by++;
+  CX[i] = bx;
+  CY[i] = by;
+  CS[i] = 1;
+  CA[i] = 0;
+  CF[i] = 0;
+  CD[i] = 0;
+  CV[i] = 0;
+  CT[i] = 0;
+  const life = pow2(900, (st.k4 * 7) >> 2);
+  CLF[i] = (life * (3072 + rndInt(st, 2048))) >> 12;
+  IC[by * GW + bx] = 0;
+  IC[(by - 1) * GW + bx] = 0;
+}
+
+// one cell of a light sweep: the faces of the block send most of the light that reaches them back in, and the
+// night outside takes only what they let through
+function glow(c) {
+  if (SRC[c] > 0) {
+    LT[c] = SRC[c];
+    return;
+  }
+  if (INNER[c]) LT[c] = (((LT[c - 1] + LT[c + 1] + LT[c - GW] + LT[c + GW]) >> 2) * TR[c]) >> 12;
+  else if (MASK[c] === 1) {
+    const own = (LT[c] * 3900) >> 12;
+    const a = MASK[c - 1] === 1 ? LT[c - 1] : own;
+    const b = MASK[c + 1] === 1 ? LT[c + 1] : own;
+    const u = MASK[c - GW] === 1 ? LT[c - GW] : own;
+    const d = MASK[c + GW] === 1 ? LT[c + GW] : own;
+    LT[c] = (((a + b + u + d) >> 2) * TR[c]) >> 12;
+  } else LT[c] = (((LT[c - 1] + LT[c + 1] + LT[c - GW] + LT[c + GW]) >> 2) * TR[c]) >> 12;
+}
+
+function step(st) {
+  const n = 1 + ((st.k2 * 7 + 2048) >> 12);
+  const fp = 2700 + (((st.k4 + 4096) * 1396) >> 13);
+  // the candles
+  for (let i = 0; i < MAXC; i++) {
+    if (CS[i] === 0) {
+      if (i < n) {
+        if (CW[i] > 0) CW[i]--;
+        else place(st, i);
+      }
+      continue;
+    }
+    CA[i]++;
+    CK[i] += (rndInt(st, 1024) - 512 - CK[i]) >> 2;
+    if (rndInt(st, 60) === 0) CT[i] = rndInt(st, 2800) - 1400;
+    CV[i] += (CT[i] - CV[i]) >> 5;
+    let f;
+    if (CS[i] === 1) {
+      f = dv(CA[i] * 4096, 120);
+      if (CA[i] >= 120) {
+        CS[i] = 2;
+        f = 4096;
+      }
+    } else if (CS[i] === 2) {
+      f = 4096;
+      if (CA[i] >= CLF[i] || i >= n) {
+        CS[i] = 3;
+        CA[i] = 0;
+      }
+    } else {
+      f = dv((240 - CA[i]) * 4096, 240);
+      if (CA[i] >= 240) {
+        CS[i] = 0;
+        CW[i] = 30 + rndInt(st, 180);
+        f = 0;
+      }
+    }
+    // a flame under ice starves; the higher its chimney climbs the more air it gets, and all it wants once the
+    // chimney is through
+    let y = CY[i] - 2;
+    const x = CX[i];
+    while (y >= BY0 && MASK[y * GW + x] === 1 && IC[y * GW + x] < AIRTH) y--;
+    const reach = y < BY0 || MASK[y * GW + x] !== 1 ? 4096 : dv((CY[i] - 2 - y) * 4096, CY[i] - 1 - BY0);
+    CD[i] += (reach - CD[i]) >> 5;
+    const fl = CS[i] === 3 ? CK[i] : CK[i] >> 3;
+    const air = 1400 + ((CD[i] * 2696) >> 12);
+    CF[i] = (((((f * fp) >> 12) * air) >> 12) * (4096 + fl + CV[i])) >> 12;
+  }
+
+  // hot air: each open cell sends most of its heat up and a little to each side; ice it meets is warmed
+  for (let c = 0; c < NC; c++) HN[c] = 0;
+  for (let i = 0; i < MAXC; i++) if (CS[i] !== 0) HT[(CY[i] - 1) * GW + CX[i]] += (CF[i] * 1600) >> 12;
+  for (let y = BY0; y < BY1; y++) {
+    for (let x = BX0; x < BX1; x++) {
+      const c = y * GW + x;
+      if (MASK[c] !== 1 || IC[c] >= AIRTH) continue;
+      let h = HT[c];
+      if (h <= 0) continue;
+      h -= h >> 6;
+      const up = c - GW;
+      let tu;
+      let ts;
+      if (open(up)) {
+        tu = (h * 29) >> 5;
+        ts = h >> 5;
+      } else {
+        tu = h >> 1;
+        ts = h >> 3;
+      }
+      give(up, tu);
+      give(c - 1, ts);
+      give(c + 1, ts);
+      HN[c] += h - tu - ts - ts;
+    }
+  }
+  for (let c = 0; c < NC; c++) HT[c] = HN[c];
+
+  // melting, and the cold closing what is not warmed
+  const mk = pow2(2000, -((st.k1 * 3) >> 1));
+  const fz = pow2(768, st.k1 * 2);
+  for (let y = BY0; y < BY1; y++) {
+    for (let x = BX0; x < BX1; x++) {
+      const c = y * GW + x;
+      if (MASK[c] !== 1) continue;
+      let v = IC[c];
+      const e = EX[c];
+      if (e > 0) {
+        v -= (((e * mk) >> 12) * HD[c]) >> 12;
+        if (v < 0) v = 0;
+        EX[c] = 0;
+      }
+      if (v < 4096 && HT[c] < 40) {
+        let nb = v >= AIRTH ? 2 : 0;
+        if (IC[c - 1] >= AIRTH && MASK[c - 1] === 1) nb++;
+        if (IC[c + 1] >= AIRTH && MASK[c + 1] === 1) nb++;
+        if ((IC[c - GW] >= AIRTH && MASK[c - GW] === 1)) nb++;
+        if (MASK[c + GW] === 2 || (IC[c + GW] >= AIRTH && MASK[c + GW] === 1)) nb++;
+        const inc = (fz * nb) >> 10;
+        v += inc;
+        if (v > 4096) v = 4096;
+        let cl = CL[c] + inc * 2;
+        CL[c] = cl > 4096 ? 4096 : cl;
+      }
+      IC[c] = v;
+    }
+  }
+  if ((st.steps & 7) === 0) for (let c = 0; c < NC; c++) CL[c] -= CL[c] >> 8;
+  for (let i = 0; i < MAXC; i++) {
+    if (CS[i] === 0) continue;
+    IC[CY[i] * GW + CX[i]] = 0;
+    IC[(CY[i] - 1) * GW + CX[i]] = 0;
+  }
+
+  // light: one sweep a step, each way in turn, the flames held at their brightness
+  const ab = 2 + (((4096 - st.k3) * 20) >> 12) + (st.k3 < 0 ? (-st.k3 * 8) >> 12 : 0);
+  for (let c = 0; c < NC; c++) {
+    const m = MASK[c];
+    SRC[c] = 0;
+    if (m === 0) TR[c] = 3300;
+    else if (m === 1 && IC[c] < AIRTH) TR[c] = 4090;
+    else if (m === 2) TR[c] = 3800;
+    else {
+      const cl = CL[c] + ((CORE[c] * (4096 - st.k3)) >> 13);
+      TR[c] = 4094 - (((ab + ((cl * 12) >> 12)) * IC[c]) >> 12);
+    }
+  }
+  for (let i = 0; i < MAXC; i++) if (CS[i] !== 0) SRC[(CY[i] - 1) * GW + CX[i]] = CF[i] * 64;
+  if (st.steps & 1) for (let y = GH - 2; y >= 1; y--) for (let x = GW - 2; x >= 1; x--) glow(y * GW + x);
+  else for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) glow(y * GW + x);
+  // now and then the warmed ice cracks beside a chimney, all at once, and the crack fades as it fills
+  for (let k = 0; k < MAXK; k++) {
+    if (KS[k] > 0) {
+      KA[k]++;
+      KS[k] -= 1 + (KS[k] >> 10);
+      if (KS[k] < 0) KS[k] = 0;
+    }
+  }
+  if (rndInt(st, 50) === 0) {
+    const i = rndInt(st, MAXC);
+    if (CS[i] === 2) {
+      let k = 0;
+      for (let j = 1; j < MAXK; j++) if (KS[j] < KS[k]) k = j;
+      const a = rndInt(st, 65536);
+      KX[k] = CX[i] * 2 + rndInt(st, 9) - 4;
+      KY[k] = CY[i] * 2 - 2 - rndInt(st, 24);
+      KDX[k] = sn(a + 16384) >> 6;
+      KDY[k] = sn(a) >> 6;
+      KL[k] = 8 + rndInt(st, 22);
+      KA[k] = 0;
+      KS[k] = 4096;
+    }
+  }
+  // the eye settles to how much flame there is
+  let sum = 0;
+  for (let i = 0; i < MAXC; i++) sum += CF[i];
+  const ex = sum > 0 ? lg(sum) - 3072 : -1024;
+  st.ex += (((ex < -1024 ? -1024 : ex) << 4) - st.ex) >> 7;
+  st.steps++;
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const st = params.st;
+  readKnobs(st, (input && input.knobValues) || [0, 2, 0, 0.06]);
+  let us = Math.round(dt * 1e6);
+  if (us > 100000) us = 100000;
+  if (!st.init) {
+    st.init = true;
+    begin(st);
+  }
+  st.tacc += us;
+  while (st.tacc >= TICK) {
+    st.tacc -= TICK;
+    step(st);
+  }
+}
+function begin(st) {
+  st.seed = rnd32() | 1;
+  for (let c = 0; c < NC; c++) {
+    IC[c] = MASK[c] === 1 ? 4096 : 0;
+    CL[c] = 0;
+    HT[c] = 0;
+    HN[c] = 0;
+    LT[c] = 0;
+    EX[c] = 0;
+  }
+  for (let j = 0; j < 9 * 17; j++) LAT[j] = rndInt(st, 4096);
+  for (let y = 0; y < GH; y++) {
+    for (let x = 0; x < GW; x++) {
+      const lx = x >> 2;
+      const ly = y >> 2;
+      const fx = (x & 3) * 64;
+      const fy = (y & 3) * 64;
+      const a = LAT[ly * 9 + lx];
+      const b = LAT[ly * 9 + lx + 1];
+      const c = LAT[ly * 9 + 9 + lx];
+      const d = LAT[ly * 9 + 9 + lx + 1];
+      const top = a + (((b - a) * fx) >> 8);
+      const bot = c + (((d - c) * fx) >> 8);
+      const v = top + (((bot - top) * fy) >> 8);
+      HD[y * GW + x] = 2400 + ((v * 2400) >> 12) + rndInt(st, 500);
+    }
+  }
+  for (let p = 0; p < NP; p++) {
+    const r = rndInt(st, 4096);
+    BUB[p] = r < 200 ? 60 + rndInt(st, 196) : 0;
+  }
+  for (let i = 0; i < MAXC; i++) {
+    CS[i] = 0;
+    CX[i] = 0;
+    CY[i] = 0;
+    CA[i] = 0;
+    CLF[i] = 0;
+    CK[i] = 0;
+    CF[i] = 0;
+    CD[i] = 0;
+    CT[i] = 0;
+    CV[i] = 0;
+    CW[i] = rndInt(st, 400);
+  }
+  for (let k = 0; k < MAXK; k++) {
+    KS[k] = 0;
+    KA[k] = 0;
+  }
+  for (let k = 0; k < PRE; k++) step(st);
+}
+
+function layPalette(bg) {
+  for (let mq = 0; mq <= 16; mq++) {
+    const m = mq << 8;
+    const q = (m * (4096 - m)) >> 12;
+    const qq = (q * q) >> 10;
+    for (let t = 0; t < 256; t++) {
+      const ti = t * 3;
+      let r = HOLP[ti] + (((ICEP[ti] - HOLP[ti]) * m) >> 12);
+      let g = HOLP[ti + 1] + (((ICEP[ti + 1] - HOLP[ti + 1]) * m) >> 12);
+      let b = HOLP[ti + 2] + (((ICEP[ti + 2] - HOLP[ti + 2]) * m) >> 12);
+      const rim = (((qq * t) >> 11) * (2048 + (bg >> 1))) >> 12;
+      r += rim;
+      g += (rim * 7) >> 3;
+      b += (rim * 5) >> 3;
+      const k = (mq * 256 + t) * 3;
+      PAL[k] = r > 255 ? 255 : r;
+      PAL[k + 1] = g > 255 ? 255 : g;
+      PAL[k + 2] = b > 255 ? 255 : b;
+    }
+  }
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.init) update(0, null, params);
+  const st = params.st;
+  const sci = 2000 - ((st.k3 * 1400) >> 12);
+  const bg = 4096 - sci;
+  if (bg !== st.palBg) {
+    st.palBg = bg;
+    layPalette(bg);
+  }
+  // how bright each cell looks
+  for (let c = 0; c < NC; c++) {
+    const m = MASK[c];
+    const l = LT[c] >> 3;
+    let v;
+    let mm = 4096;
+    if (m === 1) {
+      mm = IC[c];
+      const cl = CL[c] + ((CORE[c] * (4096 - st.k3)) >> 13);
+      const vi = (l * (sci + ((cl * 4000) >> 12))) >> 13;
+      const va = l;
+      v = va + (((vi - va) * mm) >> 12) + (FACE[c] ? 300 : 60);
+    } else if (m === 2) v = (l * 5) >> 2;
+    else v = (l * 3) >> 2;
+    let t = ((lg(v + 40) - 1536 - ((st.ex * EXA) >> 16)) * 33) >> 8;
+    t = t < 0 ? 0 : t > 255 ? 255 : t;
+    VV[c] = t;
+    MM[c] = mm;
+  }
+  for (let cy = 0; cy < GH; cy++) {
+    for (let x = 0; x < W; x++) {
+      let gx = x * 128 - 64;
+      if (gx < 0) gx = 0;
+      let ix = gx >> 8;
+      let fx = gx & 255;
+      if (ix >= GW - 1) {
+        ix = GW - 2;
+        fx = 255;
+      }
+      const c = cy * GW + ix;
+      RV[cy * W + x] = VV[c] + (((VV[c + 1] - VV[c]) * fx) >> 8);
+      RM[cy * W + x] = MM[c] + (((MM[c + 1] - MM[c]) * fx) >> 8);
+    }
+  }
+  for (let y = 0; y < H; y++) {
+    let gy = y * 128 - 64;
+    if (gy < 0) gy = 0;
+    let iy = gy >> 8;
+    let fy = gy & 255;
+    if (iy >= GH - 1) {
+      iy = GH - 2;
+      fy = 255;
+    }
+    const r0 = iy * W;
+    const r1 = r0 + W;
+    for (let x = 0; x < W; x++) {
+      const v0 = RV[r0 + x];
+      const t = v0 + (((RV[r1 + x] - v0) * fy) >> 8);
+      const m0 = RM[r0 + x];
+      const m = m0 + (((RM[r1 + x] - m0) * fy) >> 8);
+      const k = (((m + 128) >> 8) * 256 + t) * 3;
+      const p = y * W + x;
+      const bb = BUB[p];
+      if (bb && m > 2048) {
+        const s = (((bb * t) >> 8) * bg) >> 12;
+        const r = PAL[k] + (s >> 1);
+        const g = PAL[k + 1] + s;
+        const b = PAL[k + 2] + s;
+        FR[p] = r > 255 ? 255 : r;
+        FG[p] = g > 255 ? 255 : g;
+        FB[p] = b > 255 ? 255 : b;
+      } else {
+        FR[p] = PAL[k];
+        FG[p] = PAL[k + 1];
+        FB[p] = PAL[k + 2];
+      }
+    }
+  }
+  // the cracks, bright where the light inside reaches them
+  for (let k = 0; k < MAXK; k++) {
+    if (KS[k] === 0) continue;
+    let len = KA[k] * 3;
+    if (len > KL[k]) len = KL[k];
+    let px = (KX[k] << 8) + 128;
+    let py = (KY[k] << 8) + 128;
+    for (let j = 0; j < len; j++) {
+      const x = px >> 8;
+      const y = py >> 8;
+      px += KDX[k];
+      py += KDY[k];
+      if (x < 0 || x >= W || y < 0 || y >= H) break;
+      const c = (y >> 1) * GW + (x >> 1);
+      if (MASK[c] !== 1 || IC[c] < AIRTH) break;
+      const p = y * W + x;
+      const s = dv(((VV[c] * KS[k]) >> 12) * (KL[k] - j + 4), KL[k] + 4);
+      let r = FR[p] + ((s * 3) >> 2);
+      let g = FG[p] + s;
+      let b = FB[p] + s;
+      FR[p] = r > 255 ? 255 : r;
+      FG[p] = g > 255 ? 255 : g;
+      FB[p] = b > 255 ? 255 : b;
+    }
+  }
+  // the candles and their flames
+  for (let i = 0; i < MAXC; i++) {
+    if (CS[i] === 0) continue;
+    const x0 = CX[i] * 2;
+    const y0 = CY[i] * 2;
+    const f = CF[i];
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const p = (y0 + dy) * W + x0 + dx;
+        FR[p] = (150 + ((f * 60) >> 12)) >> (dy + 0);
+        FG[p] = (120 + ((f * 50) >> 12)) >> (dy + 0);
+        FB[p] = (80 + ((f * 20) >> 12)) >> (dy + 0);
+      }
+    }
+    const hf = (f * (4 + (CK[i] >> 8))) >> 12;
+    for (let k = 0; k < hf; k++) {
+      const y = y0 - 1 - k;
+      if (y < 0) break;
+      const top = k >= 2;
+      const r = 255;
+      const g = k === 0 ? 235 : k === 1 ? 215 : k === 2 ? 160 : 100;
+      const b = k === 0 ? 170 : k === 1 ? 110 : k === 2 ? 50 : 20;
+      for (let dx = 0; dx < 2; dx++) {
+        if (top && dx === (CK[i] > 0 ? 0 : 1)) continue;
+        const p = y * W + x0 + dx;
+        FR[p] = r;
+        FG[p] = g;
+        FB[p] = b;
+      }
+    }
+  }
+  for (let p = 0; p < NP; p++) display.setPixel(p & 63, p >> 6, FR[p], FG[p], FB[p]);
+}
