@@ -17,7 +17,7 @@
 // box two LEDs wide; the bright ones also lay a bloom of 9 x 9 LEDs. A box
 // wholly inside the panel skips the edge tests, and each row remembers the
 // first and last LED its light reached, so the pass through the tone table
-// and the ramp visits only those. The clouds (25 KB) and the light on the
+// and the ramp visits only those. The clouds (30 KB) and the light on the
 // LEDs (64 KB) are allocated once in setup(); the first update runs ten
 // seconds of orbits. No libm call runs, and nothing is allocated after
 // setup().
@@ -68,6 +68,7 @@ static int32_t* CP = nullptr;
 static int32_t* CW = nullptr;
 static int32_t* CZ = nullptr;
 static int32_t* CLK = nullptr;
+static int32_t* CTG = nullptr;
 static int32_t* LL = nullptr;
 static int32_t* LT = nullptr;
 static int32_t ZONE[257];
@@ -113,7 +114,7 @@ static int64_t isqrt64(int64_t n) {
   }
 }
 
-static bool ready() { return CR && CP && CW && CZ && CLK && LL && LT; }
+static bool ready() { return CR && CP && CW && CZ && CLK && CTG && LL && LT; }
 
 void setup() {
   {
@@ -193,6 +194,7 @@ void setup() {
     CW = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
     CZ = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
     CLK = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
+    CTG = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
     LL = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
     LT = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
   }
@@ -203,6 +205,7 @@ void setup() {
     CW[i] = 0;
     CZ[i] = 0;
     CLK[i] = 0;
+    CTG[i] = 0;
   }
   for (int p = 0; p < NPIX; p++) {
     LL[p] = 0;  // and draw() clears it behind itself from then on
@@ -233,10 +236,14 @@ static void readKnobs() {
 
 static void step() {
   for (int i = 0; i < NC; i++) CP[i] = (CP[i] + CW[i]) & 16777215;
-  // each cloud's luck wanders, a quarter of them a step
+  // each cloud's luck follows its target in half a second; the target sinks back to the quiet level over four
+  // seconds, and now and then a flare kicks it up. A quarter of the clouds a step
   for (int i = nV & 3; i < NC; i += 4) {
-    const int32_t l = CLK[i] + rndInt(193) - 96;
-    CLK[i] = l < 2048 ? 2048 : l > 6144 ? 6144 : l;
+    int32_t t = CTG[i];
+    t -= (t - 1434) >> 6;
+    if (rndInt(200) == 0) t += 6144;
+    CTG[i] = t;
+    CLK[i] += ((t - CLK[i]) >> 3) + rndInt(33) - 16;
   }
 }
 
@@ -260,7 +267,8 @@ void update(float dt, const InputFrame& input) {
       // Kepler: a turn in 40 s at the inner edge, (RIN / r)^1.5 of that farther out
       CW[i] = (6990 * ((((v * v) >> 12) * v) >> 12)) >> 12;
       CZ[i] = rndInt(8193) - 4096;
-      CLK[i] = 2048 + rndInt(4097);
+      CLK[i] = 1434;
+      CTG[i] = 1434;
     }
     for (int32_t k = 0; k < PRE; k++) {
       step();
@@ -346,13 +354,13 @@ void draw() {
   const int32_t hz = 64 + (k3V < 0 ? (k3V * 52) >> 12 : (k3V * 384) >> 12);
   const int32_t rec = 4194304 / hz;
   // the X-rays from the middle: the molecules survive, and the water glows and mases, only outside a radius that
-  // moves out the harder they shine. Inside it the light dies off within 0.06 of the radius
-  const int32_t rz = 2253 + (k4V < 0 ? (k4V * 1229) >> 12 : (k4V * 1638) >> 12);
+  // moves out the harder they shine. Inside it the light dies off within 0.04 of the radius
+  const int32_t rz = 2253 + (k4V < 0 ? (k4V * 1229) >> 12 : (k4V * 1740) >> 12);
   if (rz != zrV) {
     zrV = rz;
     for (int k = 0; k <= 256; k++) {
       const int64_t d = k * 16 + 8 - rz;
-      const int32_t t = d < 0 ? (int32_t)(((int64_t)4096 * 60516) / (60516 + d * d)) : 4096;
+      const int32_t t = d < 0 ? (int32_t)(((int64_t)4096 * 26896) / (26896 + d * d)) : 4096;
       ZONE[k] = (t * t) >> 12;
     }
   }
@@ -411,7 +419,7 @@ void draw() {
     const int32_t lm = (int32_t)((32000 * amp) / (amp + 10485760));
     const int32_t px = CX8 + Xs;
     const int32_t py = CY8 - Ys;
-    splat(px, py, ((80 * ZONE[k]) >> 12) + lm, c);
+    splat(px, py, ((96 * ZONE[k]) >> 12) + lm, c);
     // a bright maser blooms over the LEDs round it
     if (lm > 1500) bloom(px, py, lm, c);
   }

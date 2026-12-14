@@ -165,12 +165,14 @@ const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 function newState() {
   return {
     seed: 1,
-    // a cloud: radius Q12, azimuth in 2^24ths of a turn and its step, height off the disk, its luck Q12
+    // a cloud: radius Q12, azimuth in 2^24ths of a turn and its step, height off the disk, its luck Q12 (the
+    // share of the full gain its path gets)
     cr: new Int32Array(NC),
     cp: new Int32Array(NC),
     cw: new Int32Array(NC),
     cz: new Int32Array(NC), // in the disk's thickness, -4096 to 4096
     cl: new Int32Array(NC),
+    ct: new Int32Array(NC), // the luck it is heading for, which a flare kicks up and which sinks back
     // the masing zone, by r in sixteenths of the Q12 radius, Q12, and the middle it was made for
     zone: new Int32Array(257),
     zr: -1,
@@ -193,10 +195,14 @@ function readKnobs(st, kv) {
 
 function step(st) {
   for (let i = 0; i < NC; i++) st.cp[i] = (st.cp[i] + st.cw[i]) & 16777215;
-  // each cloud's luck wanders, a quarter of them a step
+  // each cloud's luck follows its target in half a second; the target sinks back to the quiet level, 0.35, over
+  // four seconds, and about once in thirteen seconds a flare kicks it up by 1.5. A quarter of the clouds a step
   for (let i = st.n & 3; i < NC; i += 4) {
-    const l = st.cl[i] + rndInt(st, 193) - 96;
-    st.cl[i] = l < 2048 ? 2048 : l > 6144 ? 6144 : l;
+    let t = st.ct[i];
+    t -= (t - 1434) >> 6;
+    if (rndInt(st, 200) === 0) t += 6144;
+    st.ct[i] = t;
+    st.cl[i] += ((t - st.cl[i]) >> 3) + rndInt(st, 33) - 16;
   }
 }
 
@@ -217,7 +223,8 @@ export function update(dt, input, params) {
       // Kepler: a turn in 40 s at the inner edge, (RIN / r)^1.5 of that farther out
       st.cw[i] = (6990 * ((((v * v) >> 12) * v) >> 12)) >> 12;
       st.cz[i] = rndInt(st, 8193) - 4096;
-      st.cl[i] = 2048 + rndInt(st, 4097);
+      st.cl[i] = 1434;
+      st.ct[i] = 1434;
     }
     for (let k = 0; k < PRE; k++) {
       step(st);
@@ -293,13 +300,13 @@ export function draw(display, params) {
   const hz = 64 + (st.k3 < 0 ? (st.k3 * 52) >> 12 : (st.k3 * 384) >> 12);
   const rec = Math.floor(4194304 / hz);
   // the X-rays from the middle: the molecules survive, and the water glows and mases, only outside a radius that
-  // moves out the harder they shine. Inside it the light dies off within 0.06 of the radius
-  const rz = 2253 + (st.k4 < 0 ? (st.k4 * 1229) >> 12 : (st.k4 * 1638) >> 12);
+  // moves out the harder they shine. Inside it the light dies off within 0.04 of the radius
+  const rz = 2253 + (st.k4 < 0 ? (st.k4 * 1229) >> 12 : (st.k4 * 1740) >> 12);
   if (rz !== st.zr) {
     st.zr = rz;
     for (let k = 0; k <= 256; k++) {
       const d = k * 16 + 8 - rz;
-      const t = d < 0 ? Math.floor((4096 * 60516) / (60516 + d * d)) : 4096;
+      const t = d < 0 ? Math.floor((4096 * 26896) / (26896 + d * d)) : 4096;
       st.zone[k] = (t * t) >> 12;
     }
   }
@@ -358,7 +365,7 @@ export function draw(display, params) {
     const lm = Math.floor((32000 * amp) / (amp + 10485760));
     const px = CX8 + Xs;
     const py = CY8 - Ys;
-    splat(px, py, ((80 * st.zone[k]) >> 12) + lm, c);
+    splat(px, py, ((96 * st.zone[k]) >> 12) + lm, c);
     // a bright maser blooms over the LEDs round it
     if (lm > 1500) bloom(px, py, lm, c);
   }
