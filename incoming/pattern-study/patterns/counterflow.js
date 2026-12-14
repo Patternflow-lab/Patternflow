@@ -368,7 +368,12 @@ function step(st) {
             // going its way: brake when close, and go round one who has all but stopped
             if (ah < 1024) brake += ((1024 - ah) * (819 - asd)) >> 11;
             const vj = VX[j] * hx + VY[j] * hy;
-            if (ah < 1280 && vj * 3 < PACE[i]) lat += ((sd > 0 ? -1 : 1) * (1280 - ah) * (819 - asd)) >> 14;
+            if (vj * 3 < PACE[i]) {
+              if (ah < 1280) lat += ((sd > 0 ? -1 : 1) * (1280 - ah) * (819 - asd)) >> 14;
+            } else {
+              // and fall in behind one who is walking
+              lat += (sd * near) >> 16;
+            }
           } else if (ah < 1280) {
             // crossing its way: give way
             brake += ((1280 - ah) * (819 - asd)) >> 10;
