@@ -48,6 +48,7 @@ constexpr int32_t MN = MW * MH;
 constexpr int32_t NL = 256;
 constexpr int32_t TICK = 51370;
 constexpr int32_t TSWING = 20000;
+constexpr int32_t BEAT = 2 * TICK;
 constexpr int32_t YEAR = 1460;
 constexpr int32_t PREYEARS = 2;
 constexpr int32_t OPEN = 990;
@@ -103,9 +104,20 @@ static int16_t RSQ[2048];
 static int16_t WV[NL];
 static int32_t SN[NL];
 static int32_t FR[NL];
-static int32_t ROWA[65 * 3];
-static int32_t ROWB[65 * 3];
+static int32_t ROWA[64 * 3];
+static int32_t ROWB[64 * 3];
+constexpr int32_t CR = 130;
+constexpr int32_t CC = 66;
+constexpr int32_t ROWS = 43;
+static int32_t RTAG[CR];
+static int32_t CTAG[CC];
+static uint8_t DONE[H + 1];
+static int32_t RST[CR];
+static int32_t LKV[H];
+static int32_t LKA[H];
+static int32_t LKB[H];
 static int32_t CLG[17 * 34];
+static int32_t CLR[17];
 static int32_t HIST[256];
 static int32_t BINS[256];
 static int32_t BM[(MW >> 3) * (MH >> 3)];
@@ -120,19 +132,30 @@ static uint8_t* SPJ = nullptr;  // plant rank and own warmth
 static uint8_t* LUT = nullptr;  // colour by plant rank and level
 static int32_t* PP = nullptr;   // plant phases
 static int32_t* FF = nullptr;   // warmth gathered toward leaf-out
+static uint8_t* TEX = nullptr;  // the texel cache, map rows and columns taken round CR and CC
+static uint8_t* OUT = nullptr;  // the LEDs
 
 static uint32_t seed = 1;
 static int32_t salt = 0;
 static bool inited = false;
-static int32_t tacc = 0, tick = TICK;
+static int32_t tacc = 0, sacc = 0, stamp = 0;
+static bool dirty = true, fresh = true, first = true;
+static int32_t rowNext = 0;
 static int32_t k1V = 0, k2V = 0, k3V = 0, k4V = 245;
 static float climateK = 0.0f, reliefK = 2.0f, conifersK = 0.0f, inversionK = 0.06f;
 static int32_t tmean = 70, relm = 98, rs = 11, conb = 0, pool = 8, fogk = 12;
 static int32_t yt = 0, an = 0, at = 0, atm = 0, ya = 0, storm = 0, calm = 10, prec = 0;
 static int32_t tsea = 0, tsm = 0, melt = 8;
 static int32_t cx = 0, cy = 0, wob = 0, wx = 0, wy = 0, fog = 0, cloud = 0;
+// the frame's sun, knobs and view, held from one pair of steps to the next
+static int32_t fVer = 0, sVer = 0;
+static int32_t fIx = 0, fIy = 0, fFx = 0, fFy = 0, fRs = 0, fRelm = 0, fPool = 0;
+static int32_t fCosE = 0, fS4 = 0, fTanE = 0, fDifn = 0, fFogTop = 0;
+static bool fFogOn = false;
+// the view the LEDs show, which follows the painted rows
+static int32_t sIx = 0, sIy = 0, sFx = 0, sFy = 0;
 
-static bool ready() { return HM && HZ && VA && SPJ && LUT && PP && FF; }
+static bool ready() { return HM && HZ && VA && SPJ && LUT && PP && FF && TEX && OUT; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -228,10 +251,13 @@ static int32_t lerpK(const int32_t* tab, int32_t k) {
 }
 
 static void applyKnobs() {
-  tmean = lerpK(TMEAN, k1V);
+  const int32_t t = lerpK(TMEAN, k1V);
+  const int32_t c = lerpK(CONB, k3V);
+  if (t != tmean || c != conb) dirty = true;
+  tmean = t;
+  conb = c;
   relm = lerpK(RELM, k2V);
   rs = lerpK(RSC, k2V);
-  conb = lerpK(CONB, k3V);
   pool = lerpK(POOL, k4V);
   fogk = lerpK(FOGK, k4V);
 }
@@ -338,6 +364,7 @@ static void makeMap() {
 // -------- the year --------
 
 static void step() {
+  dirty = true;
   yt++;
   if (yt >= YEAR) {
     yt = 0;
@@ -413,12 +440,6 @@ static void step() {
       PP[o] = p;
     }
   }
-  wob = (wob + 3) & 4095;
-  cx += 40 + ((24 * SIN[wob]) >> 14);
-  cy -= 68;
-  if (cy < 0) cy += MH * 4096 * 64;
-  wx += 22;
-  wy += 9;
   const int32_t fogGoal = storm > 0 ? 0 : (!rising || yt < 200) ? fogk : fogk >> 2;
   fog += (fogGoal - fog) >> 3;
   const int32_t cloudGoal = storm > 0 ? 200 : 70 - ((70 * cs) >> 14);
@@ -426,6 +447,21 @@ static void step() {
 }
 
 static int32_t stepUs(int32_t y) { return TICK - ((TSWING * SIN[(((y * 8192) / YEAR) + 1024) & 4095]) >> 14); }
+
+static void beat() {
+  sacc += (512 * TICK) / stepUs(yt);
+  while (sacc >= 256) {
+    sacc -= 256;
+    step();
+  }
+  wob = (wob + 6) & 4095;
+  cx += 80 + ((48 * SIN[wob]) >> 14);
+  cy -= 136;
+  if (cy < 0) cy += MH * 4096 * 64;
+  wx += 44;
+  wy += 18;
+  fresh = true;
+}
 
 static void begin() {
   seed = rnd32() | 1;
@@ -447,6 +483,12 @@ static void begin() {
     PP[i] = 0;
     FF[i] = 0;
   }
+  for (int32_t i = 0; i < CR; i++) {
+    RTAG[i] = -1;
+    RST[i] = 0;
+  }
+  for (int32_t i = 0; i < CC; i++) CTAG[i] = -1;
+  for (int32_t i = 0; i < H; i++) LKV[i] = -1;
   const int32_t n0 = PREYEARS * YEAR;
   for (int32_t n = 0; n < n0; n++) {
     if (n == n0 - 700) {
@@ -459,7 +501,6 @@ static void begin() {
     }
     step();
   }
-  tick = stepUs(yt);
 }
 
 // -------- colours --------
@@ -617,9 +658,15 @@ void setup() {
   if (!LUT) LUT = grabMem<uint8_t>(16 * NL * 3);
   if (!PP) PP = grabMem<int32_t>(3 * NL);
   if (!FF) FF = grabMem<int32_t>(3 * NL);
+  if (!TEX) TEX = grabMem<uint8_t>(CR * CC * 3);
+  if (!OUT) OUT = grabMem<uint8_t>(W * H * 3);
   inited = false;
   tacc = 0;
-  tick = TICK;
+  sacc = 0;
+  dirty = true;
+  fresh = true;
+  first = true;
+  rowNext = 0;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -637,10 +684,111 @@ void update(float dt, const InputFrame& input) {
     begin();
   }
   tacc += us;
-  while (tacc >= tick) {
-    tacc -= tick;
-    step();
-    tick = stepUs(yt);
+  while (tacc >= BEAT) {
+    tacc -= BEAT;
+    beat();
+  }
+}
+
+// texels tx0..tx1-1 of row ty into the cache
+static void paintSpan(int32_t ty, int32_t tx0, int32_t tx1) {
+  const int32_t uy = fIy + ty;
+  const int32_t my = uy % MH;
+  const int32_t ro = my * MW;
+  const int32_t ru = ((my + MH - 1) % MH) * MW;
+  const int32_t rd = ((my + 1) % MH) * MW;
+  const int32_t ck = (uy % CR) * CC;
+  stamp++;
+  RST[uy % CR] = stamp;
+  const int32_t gyy = ty >> 2;
+  const int32_t fyy = (ty & 3) * 64;
+  for (int32_t g = 0; g < 17; g++) {
+    const int32_t a = CLG[gyy * 17 + g];
+    CLR[g] = a + (((CLG[(gyy + 1) * 17 + g] - a) * fyy) >> 8);
+  }
+  for (int32_t tx = tx0; tx < tx1; tx++) {
+    const int32_t ux = fIx + tx;
+    const int32_t mx = ux & (MW - 1);
+    const int32_t i = ro + mx;
+    const int32_t h = HM[i];
+    const int32_t gx = (int32_t)HM[ro + ((mx + 1) & (MW - 1))] - (int32_t)HM[ro + ((mx + MW - 1) & (MW - 1))];
+    const int32_t gy = (int32_t)HM[rd + mx] - (int32_t)HM[ru + mx];
+    const int32_t sx = (gx * fRs) >> 1;
+    const int32_t sy = (gy * fRs) >> 1;
+    const int32_t s2 = (sx * sx + sy * sy) >> 12;
+    int32_t dot = (((((((sx + sy) * 2896) >> 12) * fCosE) >> 14) + fS4) * RSQ[s2 < 32767 ? s2 >> 4 : 2047]) >> 12;
+    if (dot < 0) dot = 0;
+    int32_t asp = ((sx + sy) * 15) >> 12;
+    if (asp > 30) asp = 30;
+    if (asp < -30) asp = -30;
+    const int32_t pj = SPJ[i];
+    const int32_t va = VA[i];
+    const int32_t w = -((h * fRelm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * fPool) >> 7);
+    int32_t l = ((w + 320) * 5) >> 3;
+    if (l < 0) l = 0;
+    if (l > 255) l = 255;
+    const int32_t o = ((s2 > 3300 ? 15 : pj >> 4) * NL + l) * 3;
+    int32_t d = (dot * fDifn) >> 12;
+    const int32_t hs = (HZ[i] * fRs * 2896) >> 12;
+    if (hs > fTanE) d = (d * (256 - imin(230, (hs - fTanE) >> 2))) >> 8;
+    const int32_t g = tx >> 2;
+    const int32_t c0 = CLR[g];
+    d = (d * (c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8))) >> 8;
+    int32_t R = (LUT[o] * (AMBC[0] + ((d * DIRC[0]) >> 8))) >> 8;
+    int32_t G = (LUT[o + 1] * (AMBC[1] + ((d * DIRC[1]) >> 8))) >> 8;
+    int32_t B = (LUT[o + 2] * (AMBC[2] + ((d * DIRC[2]) >> 8))) >> 8;
+    if (fFogOn) {
+      const int32_t f0 = (va - fFogTop) * 24;
+      if (f0 > 0) {
+        const int32_t f = ((f0 < 256 ? f0 : 256) * fog) >> 8;
+        R += ((FOGC[0] - R) * f) >> 8;
+        G += ((FOGC[1] - G) * f) >> 8;
+        B += ((FOGC[2] - B) * f) >> 8;
+      }
+    }
+    uint8_t* t = TEX + (ck + (ux % CC)) * 3;
+    t[0] = (uint8_t)(R > 255 ? 255 : R);
+    t[1] = (uint8_t)(G > 255 ? 255 : G);
+    t[2] = (uint8_t)(B > 255 ? 255 : B);
+  }
+}
+
+// texel row ty of the cache blended across at the view (ix, fx), into out
+static void across(int32_t* out, int32_t ix, int32_t iy, int32_t fx, int32_t ty) {
+  const int32_t rk = ((iy + ty) % CR) * CC;
+  int32_t k0 = (rk + (ix % CC)) * 3;
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t k1 = (rk + ((ix + x + 1) % CC)) * 3;
+    out[x * 3] = TEX[k0] + ((((int32_t)TEX[k1] - (int32_t)TEX[k0]) * fx) >> 8);
+    out[x * 3 + 1] = TEX[k0 + 1] + ((((int32_t)TEX[k1 + 1] - (int32_t)TEX[k0 + 1]) * fx) >> 8);
+    out[x * 3 + 2] = TEX[k0 + 2] + ((((int32_t)TEX[k1 + 2] - (int32_t)TEX[k0 + 2]) * fx) >> 8);
+    k0 = k1;
+  }
+}
+
+// LED rows y0..y1-1 into OUT at a view, only those whose texels or view changed
+static void blendRows(int32_t ver, int32_t ix, int32_t iy, int32_t fx, int32_t fy, int32_t y0, int32_t y1) {
+  int32_t* a = ROWA;
+  int32_t* b = ROWB;
+  int32_t have = -1;
+  for (int32_t y = y0; y < y1; y++) {
+    const int32_t sa = (iy + y) % CR;
+    const int32_t sb = (iy + y + 1) % CR;
+    if (LKV[y] == ver && LKA[y] == RST[sa] && LKB[y] == RST[sb]) continue;
+    if (have == y) {
+      int32_t* t = a;
+      a = b;
+      b = t;
+    } else {
+      across(a, ix, iy, fx, y);
+    }
+    across(b, ix, iy, fx, y + 1);
+    have = y + 1;
+    uint8_t* o = OUT + y * W * 3;
+    for (int32_t k = 0; k < W * 3; k++) o[k] = (uint8_t)(a[k] + (((b[k] - a[k]) * fy) >> 8));
+    LKV[y] = ver;
+    LKA[y] = RST[sa];
+    LKB[y] = RST[sb];
   }
 }
 
@@ -650,109 +798,82 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  buildLut();
-  const int32_t a = (yt * 4096) / YEAR;
-  const int32_t el = SUN0 - ((SUN1 * SIN[(a + 1024) & 4095]) >> 14);
-  const int32_t sinE = SIN[el & 4095];
-  const int32_t cosE = SIN[(el + 1024) & 4095];
-  const int32_t tanE = (sinE * 4096) / cosE;
-  const int32_t s4 = sinE >> 2;
-  const int32_t difn = (180 * 4096) / imax(s4, 2400);
-  const int32_t poolN = (pool * imin(rs, 16)) >> 4;
-  const int32_t ix = cx >> 12;
-  const int32_t iy = cy >> 12;
-  const int32_t fx = (cx >> 4) & 255;
-  const int32_t fy = (cy >> 4) & 255;
-  for (int32_t gy = 0; gy < 34; gy++)
-    for (int32_t gx = 0; gx < 17; gx++) {
-      const int32_t X = (ix + gx * 4) * 256 - wx;
-      const int32_t Y = (iy + gy * 4) * 256 - wy;
-      const int32_t n = (fnoise(X, Y, 5, 21, salt) * 3 + fnoise(X, Y, 4, 22, salt)) >> 10;
-      const int32_t c = imax(0, imin(256, (n - 200 + (cloud >> 1)) * 4));
-      CLG[gy * 17 + gx] = 256 - ((c * 90) >> 8);
+  if (fresh) {
+    fresh = false;
+    if (rowNext > H) rowNext = 0;
+    if (dirty) {
+      buildLut();
+      dirty = false;
     }
-  const int32_t fogTop = 50 - ((fog * 30) >> 8);
-  const bool fogOn = fog > 4;
-  int32_t* prev = ROWA;
-  int32_t* cur = ROWB;
+    const int32_t a = (yt * 4096) / YEAR;
+    const int32_t el = SUN0 - ((SUN1 * SIN[(a + 1024) & 4095]) >> 14);
+    const int32_t sinE = SIN[el & 4095];
+    fCosE = SIN[(el + 1024) & 4095];
+    fTanE = (sinE * 4096) / fCosE;
+    fS4 = sinE >> 2;
+    fDifn = (180 * 4096) / imax(fS4, 2400);
+    fRs = rs;
+    fRelm = relm;
+    fPool = (pool * imin(rs, 16)) >> 4;
+    fFogTop = 50 - ((fog * 30) >> 8);
+    fFogOn = fog > 4;
+    fIx = cx >> 12;
+    fIy = cy >> 12;
+    fFx = (cx >> 4) & 255;
+    fFy = (cy >> 4) & 255;
+    fVer++;
+    if (first) {
+      first = false;
+      sIx = fIx;
+      sIy = fIy;
+      sFx = fFx;
+      sFy = fFy;
+      sVer = fVer;
+    }
+    for (int32_t gy = 0; gy < 34; gy++)
+      for (int32_t gx = 0; gx < 17; gx++) {
+        const int32_t X = (fIx + gx * 4) * 256 - wx;
+        const int32_t Y = (fIy + gy * 4) * 256 - wy;
+        const int32_t n = (fnoise(X, Y, 5, 21, salt) * 3 + fnoise(X, Y, 4, 22, salt)) >> 10;
+        const int32_t c = imax(0, imin(256, (n - 200 + (cloud >> 1)) * 4));
+        CLG[gy * 17 + gx] = 256 - ((c * 90) >> 8);
+      }
+  }
+  const int32_t r0 = rowNext;
+  const int32_t r1 = imin(H + 1, r0 + ROWS);
+  rowNext = r1;
   for (int32_t ty = 0; ty <= H; ty++) {
-    const int32_t my = (iy + ty) % MH;
-    const int32_t mu = (my + MH - 1) % MH;
-    const int32_t md = (my + 1) % MH;
-    const int32_t gyy = ty >> 2;
-    const int32_t fyy = (ty & 3) * 64;
-    const uint16_t* hr = HM + my * MW;
-    for (int32_t tx = 0; tx <= W; tx++) {
-      const int32_t mx = (ix + tx) & (MW - 1);
-      const int32_t i = my * MW + mx;
-      const int32_t h = hr[mx];
-      const int32_t gx = (int32_t)hr[(mx + 1) & (MW - 1)] - (int32_t)hr[(mx + MW - 1) & (MW - 1)];
-      const int32_t gy = (int32_t)HM[md * MW + mx] - (int32_t)HM[mu * MW + mx];
-      const int32_t sx = (gx * rs) >> 1;
-      const int32_t sy = (gy * rs) >> 1;
-      const int32_t s2 = (sx * sx + sy * sy) >> 12;
-      int32_t dot = (((((((sx + sy) * 2896) >> 12) * cosE) >> 14) + s4) * RSQ[imin(2047, s2 >> 4)]) >> 12;
-      if (dot < 0) dot = 0;
-      int32_t asp = ((sx + sy) * 15) >> 12;
-      if (asp > 30) asp = 30;
-      if (asp < -30) asp = -30;
-      const int32_t pj = SPJ[i];
-      int32_t r = pj >> 4;
-      const int32_t w = -((h * relm) >> 12) + asp + (pj & 15) * 2 - 15 - ((VA[i] * poolN) >> 7);
-      int32_t l = ((w + 320) * 5) >> 3;
-      if (l < 0) l = 0;
-      if (l > 255) l = 255;
-      if (s2 > 3300) r = 15;
-      const int32_t o = (r * NL + l) * 3;
-      int32_t d = (dot * difn) >> 12;
-      const int32_t hs = (HZ[i] * rs * 2896) >> 12;
-      if (hs > tanE) d = (d * (256 - imin(230, (hs - tanE) >> 2))) >> 8;
-      const int32_t gxx = tx >> 2;
-      const int32_t fxx = (tx & 3) * 64;
-      const int32_t gx1 = gxx < 16 ? gxx + 1 : 16;
-      const int32_t c0 = CLG[gyy * 17 + gxx];
-      const int32_t c1 = CLG[gyy * 17 + gx1];
-      const int32_t c2 = CLG[(gyy + 1) * 17 + gxx];
-      const int32_t c3 = CLG[(gyy + 1) * 17 + gx1];
-      const int32_t ct = c0 + (((c1 - c0) * fxx) >> 8);
-      const int32_t cbt = c2 + (((c3 - c2) * fxx) >> 8);
-      const int32_t cl = ct + (((cbt - ct) * fyy) >> 8);
-      d = (d * cl) >> 8;
-      int32_t R = (LUT[o] * (AMBC[0] + ((d * DIRC[0]) >> 8))) >> 8;
-      int32_t G = (LUT[o + 1] * (AMBC[1] + ((d * DIRC[1]) >> 8))) >> 8;
-      int32_t B = (LUT[o + 2] * (AMBC[2] + ((d * DIRC[2]) >> 8))) >> 8;
-      if (fogOn) {
-        const int32_t f0 = (VA[i] - fogTop) * 24;
-        if (f0 > 0) {
-          const int32_t f = ((f0 < 256 ? f0 : 256) * fog) >> 8;
-          R += ((FOGC[0] - R) * f) >> 8;
-          G += ((FOGC[1] - G) * f) >> 8;
-          B += ((FOGC[2] - B) * f) >> 8;
-        }
-      }
-      cur[tx * 3] = R;
-      cur[tx * 3 + 1] = G;
-      cur[tx * 3 + 2] = B;
+    const int32_t uy = fIy + ty;
+    const int32_t slot = uy % CR;
+    DONE[ty] = 0;
+    if (RTAG[slot] != uy || (ty >= r0 && ty < r1)) {
+      paintSpan(ty, 0, W + 1);
+      RTAG[slot] = uy;
+      DONE[ty] = 1;
     }
-    if (ty > 0) {
-      const int32_t y = ty - 1;
-      for (int32_t x = 0; x < W; x++) {
-        const int32_t k = x * 3;
-        const int32_t t0 = prev[k] + (((prev[k + 3] - prev[k]) * fx) >> 8);
-        const int32_t b0 = cur[k] + (((cur[k + 3] - cur[k]) * fx) >> 8);
-        const int32_t t1 = prev[k + 1] + (((prev[k + 4] - prev[k + 1]) * fx) >> 8);
-        const int32_t b1 = cur[k + 1] + (((cur[k + 4] - cur[k + 1]) * fx) >> 8);
-        const int32_t t2 = prev[k + 2] + (((prev[k + 5] - prev[k + 2]) * fx) >> 8);
-        const int32_t b2 = cur[k + 2] + (((cur[k + 5] - cur[k + 2]) * fx) >> 8);
-        const int32_t vr = t0 + (((b0 - t0) * fy) >> 8);
-        const int32_t vg = t1 + (((b1 - t1) * fy) >> 8);
-        const int32_t vb = t2 + (((b2 - t2) * fy) >> 8);
-        PFCanvas::setPixel(x, y, (uint8_t)(vr > 255 ? 255 : vr), (uint8_t)(vg > 255 ? 255 : vg), (uint8_t)(vb > 255 ? 255 : vb));
-      }
+  }
+  for (int32_t tx = 0; tx <= W; tx++) {
+    const int32_t ux = fIx + tx;
+    const int32_t slot = ux % CC;
+    if (CTAG[slot] != ux) {
+      for (int32_t ty = 0; ty <= H; ty++)
+        if (!DONE[ty]) paintSpan(ty, tx, tx + 1);
+      CTAG[slot] = ux;
     }
-    int32_t* tmp = prev;
-    prev = cur;
-    cur = tmp;
+  }
+  const int32_t yb = r1 > H ? H : imax(0, r1 - 1);
+  if (r1 > H) {
+    sIx = fIx;
+    sIy = fIy;
+    sFx = fFx;
+    sFy = fFy;
+  }
+  if (r1 > H) sVer = fVer;
+  blendRows(fVer, fIx, fIy, fFx, fFy, 0, yb);
+  blendRows(sVer, sIx, sIy, sFx, sFy, yb, H);
+  for (int32_t y = 0; y < H; y++) {
+    const uint8_t* o = OUT + y * W * 3;
+    for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, o[x * 3], o[x * 3 + 1], o[x * 3 + 2]);
   }
   PFCanvas::present();
 }

@@ -27,6 +27,7 @@ const MN = MW * MH;
 const NL = 256; // warmth levels
 const TICK = 51370; // microseconds a step on average: four steps a day, a year of 1460 steps in 75 s
 const TSWING = 20000; // how much shorter a step is at midwinter and midsummer, longer at the equinoxes
+const BEAT = 2 * TICK; // the picture changes once a beat, about ten times a second, and holds still between
 const YEAR = 1460;
 const PREYEARS = 2; // years lived before the first frame
 const OPEN = 990; // the step of the year of the first frame: late September
@@ -93,9 +94,21 @@ const PP = new Int32Array(3 * NL); // the phase of broadleaf, larch and meadow, 
 const FF = new Int32Array(3 * NL); // the warmth they have gathered toward leaf-out
 // the frame
 const LUT = new Uint8Array(16 * NL * 3); // colour by plant rank and level
-const ROWA = new Int32Array(65 * 3);
-const ROWB = new Int32Array(65 * 3);
+const ROWA = new Int32Array(64 * 3); // a texel row blended across, the last and this
+const ROWB = new Int32Array(64 * 3);
+const CR = 130; // the texel cache, in map rows and columns taken round these counts
+const CC = 66;
+const TEX = new Uint8Array(CR * CC * 3);
+const RTAG = new Int32Array(CR); // which map row each cache row holds
+const CTAG = new Int32Array(CC); // and which column each cache column
+const DONE = new Uint8Array(H + 1); // rows painted this frame
+const RST = new Int32Array(CR); // when each cache row was last painted
+const LKV = new Int32Array(H); // and what each LED row was last blended from: the view's version
+const LKA = new Int32Array(H); // and its two texel rows' paint stamps
+const LKB = new Int32Array(H);
+const OUT = new Uint8Array(W * H * 3); // the LEDs
 const CLG = new Int32Array(17 * 34); // the clouds' shadow, every fourth texel
+const CLR = new Int32Array(17); // and down one texel row
 
 function hash3(a, b, c, s) {
   let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, -2048144777) + s) | 0;
@@ -162,7 +175,12 @@ function newState() {
     seed: 1,
     salt: 0,
     tacc: 0,
-    tick: TICK, // microseconds this step lasts
+    sacc: 0, // steps owed, 256ths
+    stamp: 0, // paint stamps given out
+    dirty: true, // the colour table wants painting
+    fresh: true, // a step has run since the last frame
+    row: 0, // the next texel row to paint
+    first: true, // no view shown yet
     k1: 0,
     k2: 0,
     k3: 0,
@@ -210,10 +228,13 @@ function lerpK(tab, k) {
 }
 
 function applyKnobs(st) {
-  st.tmean = lerpK(TMEAN, st.k1);
+  const t = lerpK(TMEAN, st.k1);
+  const c = lerpK(CONB, st.k3);
+  if (t !== st.tmean || c !== st.conb) st.dirty = true;
+  st.tmean = t;
+  st.conb = c;
   st.relm = lerpK(RELM, st.k2);
   st.rs = lerpK(RSC, st.k2);
-  st.conb = lerpK(CONB, st.k3);
   st.pool = lerpK(POOL, st.k4);
   st.fogk = lerpK(FOGK, st.k4);
 }
@@ -332,6 +353,7 @@ const GROW = [3, 4, 4]; // how fast they leaf out
 const TCK = [110, 90, 80]; // the temperature that turns them in autumn
 
 function step(st) {
+  st.dirty = true;
   st.yt++;
   if (st.yt >= YEAR) {
     st.yt = 0;
@@ -407,13 +429,6 @@ function step(st) {
       PP[o] = p;
     }
   }
-  // the view drifts, and the clouds
-  st.wob = (st.wob + 3) & 4095;
-  st.cx += 40 + ((24 * SIN[st.wob]) >> 14);
-  st.cy -= 68;
-  if (st.cy < 0) st.cy += MH * 4096 * 64;
-  st.wx += 22;
-  st.wy += 9;
   const fogGoal = st.storm > 0 ? 0 : !rising || st.yt < 200 ? st.fogk : st.fogk >> 2;
   st.fog += (fogGoal - st.fog) >> 3;
   // fair-weather clouds in summer, a clear sky in winter, cloud in a storm
@@ -423,6 +438,22 @@ function step(st) {
 
 // a step's length by the day of the year: short at midwinter and midsummer
 const stepUs = (yt) => TICK - ((TSWING * SIN[(Math.floor((yt * 8192) / YEAR) + 1024) & 4095]) >> 14);
+
+// a beat: as many steps as the season's pace owes, and the view and the clouds drift on at their own pace
+function beat(st) {
+  st.sacc += Math.floor((512 * TICK) / stepUs(st.yt));
+  while (st.sacc >= 256) {
+    st.sacc -= 256;
+    step(st);
+  }
+  st.wob = (st.wob + 6) & 4095;
+  st.cx += 80 + ((48 * SIN[st.wob]) >> 14);
+  st.cy -= 136;
+  if (st.cy < 0) st.cy += MH * 4096 * 64;
+  st.wx += 44;
+  st.wy += 18;
+  st.fresh = true;
+}
 
 function begin(st) {
   st.seed = rnd32() | 1;
@@ -440,6 +471,10 @@ function begin(st) {
   FR.fill(0);
   PP.fill(0);
   FF.fill(0);
+  RTAG.fill(-1);
+  CTAG.fill(-1);
+  RST.fill(0);
+  LKV.fill(-1);
   const n0 = PREYEARS * YEAR;
   for (let n = 0; n < n0; n++) {
     // the half year before the first frame is an ordinary one, and its last fortnight dry
@@ -453,7 +488,6 @@ function begin(st) {
     }
     step(st);
   }
-  st.tick = stepUs(st.yt);
 }
 
 export function update(dt, input, params) {
@@ -468,10 +502,9 @@ export function update(dt, input, params) {
     begin(st);
   }
   st.tacc += us;
-  while (st.tacc >= st.tick) {
-    st.tacc -= st.tick;
-    step(st);
-    st.tick = stepUs(st.yt);
+  while (st.tacc >= BEAT) {
+    st.tacc -= BEAT;
+    beat(st);
   }
 }
 
@@ -642,117 +675,214 @@ const FOGC = [204, 210, 222];
 const AMBC = [84, 94, 120]; // the sky's light in the shadows, bluish
 const DIRC = [240, 232, 212]; // the sun's, warm, in 256ths
 
+// texels tx0..tx1-1 of row ty into the cache: slope, level and plant, lit by the sun, the sky, the cast shadow and the clouds
+function paintSpan(st, F, ty, tx0, tx1) {
+  const uy = F.iy + ty;
+  const my = uy % MH;
+  const ro = my * MW;
+  const ru = ((my + MH - 1) % MH) * MW;
+  const rd = ((my + 1) % MH) * MW;
+  const rs = F.rs;
+  const relm = F.relm;
+  const pool = F.pool;
+  const cosE = F.cosE;
+  const s4 = F.s4;
+  const tanE = F.tanE;
+  const difn = F.difn;
+  const fogOn = F.fogOn;
+  const fogTop = F.fogTop;
+  const ck = (uy % CR) * CC;
+  st.stamp++;
+  RST[uy % CR] = st.stamp;
+  // the clouds down this row, every fourth texel across
+  const gyy = ty >> 2;
+  const fyy = (ty & 3) * 64;
+  for (let g = 0; g < 17; g++) {
+    const a = CLG[gyy * 17 + g];
+    CLR[g] = a + (((CLG[(gyy + 1) * 17 + g] - a) * fyy) >> 8);
+  }
+  for (let tx = tx0; tx < tx1; tx++) {
+    const ux = F.ix + tx;
+    const mx = ux & (MW - 1);
+    const i = ro + mx;
+    const h = HM[i];
+    const gx = HM[ro + ((mx + 1) & (MW - 1))] - HM[ro + ((mx + MW - 1) & (MW - 1))];
+    const gy = HM[rd + mx] - HM[ru + mx];
+    const sx = (gx * rs) >> 1;
+    const sy = (gy * rs) >> 1;
+    const s2 = (sx * sx + sy * sy) >> 12;
+    let dot = ((((((sx + sy) * 2896) >> 12) * cosE) >> 14) + s4) * RSQ[s2 < 32767 ? s2 >> 4 : 2047];
+    dot >>= 12;
+    if (dot < 0) dot = 0;
+    let asp = ((sx + sy) * 15) >> 12;
+    if (asp > 30) asp = 30;
+    if (asp < -30) asp = -30;
+    const pj = SPJ[i];
+    const va = VA[i];
+    const w = -((h * relm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * pool) >> 7);
+    let l = ((w + 320) * 5) >> 3;
+    if (l < 0) l = 0;
+    if (l > 255) l = 255;
+    const o = ((s2 > 3300 ? 15 : pj >> 4) * NL + l) * 3;
+    let d = (dot * difn) >> 12;
+    const hs = (HZ[i] * rs * 2896) >> 12;
+    if (hs > tanE) d = (d * (256 - Math.min(230, (hs - tanE) >> 2))) >> 8;
+    const g = tx >> 2;
+    const c0 = CLR[g];
+    d = (d * (c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8))) >> 8;
+    let R = (LUT[o] * (AMBC[0] + ((d * DIRC[0]) >> 8))) >> 8;
+    let G = (LUT[o + 1] * (AMBC[1] + ((d * DIRC[1]) >> 8))) >> 8;
+    let B = (LUT[o + 2] * (AMBC[2] + ((d * DIRC[2]) >> 8))) >> 8;
+    if (fogOn) {
+      const f0 = (va - fogTop) * 24;
+      if (f0 > 0) {
+        const f = ((f0 < 256 ? f0 : 256) * st.fog) >> 8;
+        R += ((FOGC[0] - R) * f) >> 8;
+        G += ((FOGC[1] - G) * f) >> 8;
+        B += ((FOGC[2] - B) * f) >> 8;
+      }
+    }
+    const k = (ck + (ux % CC)) * 3;
+    TEX[k] = R > 255 ? 255 : R;
+    TEX[k + 1] = G > 255 ? 255 : G;
+    TEX[k + 2] = B > 255 ? 255 : B;
+  }
+}
+
+// texel row ty of the cache blended across at the view (ix, fx), into out
+function across(out, ix, iy, fx, ty) {
+  const rk = ((iy + ty) % CR) * CC;
+  let k0 = (rk + (ix % CC)) * 3;
+  for (let x = 0; x < W; x++) {
+    const k1 = (rk + ((ix + x + 1) % CC)) * 3;
+    out[x * 3] = TEX[k0] + (((TEX[k1] - TEX[k0]) * fx) >> 8);
+    out[x * 3 + 1] = TEX[k0 + 1] + (((TEX[k1 + 1] - TEX[k0 + 1]) * fx) >> 8);
+    out[x * 3 + 2] = TEX[k0 + 2] + (((TEX[k1 + 2] - TEX[k0 + 2]) * fx) >> 8);
+    k0 = k1;
+  }
+}
+
+// LED rows y0..y1-1 into OUT from the texel cache at view v, only those whose texels or view changed
+function blendRows(v, y0, y1) {
+  let a = ROWA;
+  let b = ROWB;
+  let have = -1; // the texel row b holds
+  for (let y = y0; y < y1; y++) {
+    const sa = (v.iy + y) % CR;
+    const sb = (v.iy + y + 1) % CR;
+    if (LKV[y] === v.ver && LKA[y] === RST[sa] && LKB[y] === RST[sb]) continue;
+    if (have === y) {
+      const t = a;
+      a = b;
+      b = t;
+    } else across(a, v.ix, v.iy, v.fx, y);
+    across(b, v.ix, v.iy, v.fx, y + 1);
+    have = y + 1;
+    const fy = v.fy;
+    const o = y * W * 3;
+    for (let k = 0; k < W * 3; k++) OUT[o + k] = a[k] + (((b[k] - a[k]) * fy) >> 8);
+    LKV[y] = v.ver;
+    LKA[y] = RST[sa];
+    LKB[y] = RST[sb];
+  }
+}
+
+// the view the LEDs show, which follows the painted rows
+const SV = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0 };
+
+// this frame's sun, knobs and view, shared by every texel
+const F = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0, rs: 0, relm: 0, pool: 0, cosE: 0, s4: 0, tanE: 0, difn: 0, fogTop: 0, fogOn: false };
+const ROWS = 43; // texel rows painted a frame: the 129 in three frames
+
 export function draw(display, params) {
   const st = params.st;
   if (!st || !st.init) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
     return;
   }
-  buildLut(st);
-  const a = Math.floor((st.yt * 4096) / YEAR);
-  const el = SUN0 - ((SUN1 * SIN[(a + 1024) & 4095]) >> 14);
-  const sinE = SIN[el & 4095];
-  const cosE = SIN[(el + 1024) & 4095];
-  const tanE = Math.floor((sinE * 4096) / cosE);
-  const s4 = sinE >> 2;
-  const difn = Math.floor((180 * 4096) / Math.max(s4, 2400));
-  const rs = st.rs;
-  const relm = st.relm;
-  const pool = (st.pool * Math.min(rs, 16)) >> 4; // cold pools only where there is relief to pool in
-  const ix = st.cx >> 12;
-  const iy = st.cy >> 12;
-  const fx = (st.cx >> 4) & 255;
-  const fy = (st.cy >> 4) & 255;
-  // the clouds' shadow on a coarse grid
-  for (let gy = 0; gy < 34; gy++)
-    for (let gx = 0; gx < 17; gx++) {
-      const X = (ix + gx * 4) * 256 - st.wx;
-      const Y = (iy + gy * 4) * 256 - st.wy;
-      const n = (fnoise(X, Y, 5, 21, st.salt) * 3 + fnoise(X, Y, 4, 22, st.salt)) >> 10;
-      const c = Math.max(0, Math.min(256, (n - 200 + (st.cloud >> 1)) * 4));
-      CLG[gy * 17 + gx] = 256 - ((c * 90) >> 8);
+  if (st.fresh) {
+    // a new day: the colour table, the sun, the view and the clouds, held until the next
+    st.fresh = false;
+    if (st.row > H) st.row = 0; // a round not finished goes on with the new day
+    if (st.dirty) {
+      buildLut(st);
+      st.dirty = false;
     }
-  const fogTop = 50 - ((st.fog * 30) >> 8);
-  const fogOn = st.fog > 4;
-  let prev = ROWA;
-  let cur = ROWB;
-  for (let ty = 0; ty <= H; ty++) {
-    const my = (iy + ty) % MH;
-    const mu = (my + MH - 1) % MH;
-    const md = (my + 1) % MH;
-    const gyy = ty >> 2;
-    const fyy = (ty & 3) * 64;
-    for (let tx = 0; tx <= W; tx++) {
-      const mx = (ix + tx) & (MW - 1);
-      const i = my * MW + mx;
-      const h = HM[i];
-      const gx = HM[my * MW + ((mx + 1) & (MW - 1))] - HM[my * MW + ((mx + MW - 1) & (MW - 1))];
-      const gy = HM[md * MW + mx] - HM[mu * MW + mx];
-      const sx = (gx * rs) >> 1;
-      const sy = (gy * rs) >> 1;
-      const s2 = (sx * sx + sy * sy) >> 12;
-      let dot = ((((((sx + sy) * 2896) >> 12) * cosE) >> 14) + s4) * RSQ[Math.min(2047, s2 >> 4)];
-      dot >>= 12;
-      if (dot < 0) dot = 0;
-      let asp = ((sx + sy) * 15) >> 12;
-      if (asp > 30) asp = 30;
-      if (asp < -30) asp = -30;
-      const pj = SPJ[i];
-      let r = pj >> 4;
-      const w = -((h * relm) >> 12) + asp + (pj & 15) * 2 - 15 - ((VA[i] * pool) >> 7);
-      let l = ((w + 320) * 5) >> 3;
-      if (l < 0) l = 0;
-      if (l > 255) l = 255;
-      if (s2 > 3300) r = 15;
-      const o = (r * NL + l) * 3;
-      let d = (dot * difn) >> 12;
-      const hs = (HZ[i] * rs * 2896) >> 12;
-      if (hs > tanE) d = (d * (256 - Math.min(230, (hs - tanE) >> 2))) >> 8;
-      const gxx = tx >> 2;
-      const fxx = (tx & 3) * 64;
-      const gx1 = gxx < 16 ? gxx + 1 : 16;
-      const c0 = CLG[gyy * 17 + gxx];
-      const c1 = CLG[gyy * 17 + gx1];
-      const c2 = CLG[(gyy + 1) * 17 + gxx];
-      const c3 = CLG[(gyy + 1) * 17 + gx1];
-      const ct = c0 + (((c1 - c0) * fxx) >> 8);
-      const cb = c2 + (((c3 - c2) * fxx) >> 8);
-      const cl = ct + (((cb - ct) * fyy) >> 8);
-      d = (d * cl) >> 8;
-      let R = (LUT[o] * (AMBC[0] + ((d * DIRC[0]) >> 8))) >> 8;
-      let G = (LUT[o + 1] * (AMBC[1] + ((d * DIRC[1]) >> 8))) >> 8;
-      let B = (LUT[o + 2] * (AMBC[2] + ((d * DIRC[2]) >> 8))) >> 8;
-      if (fogOn) {
-        const f0 = (VA[i] - fogTop) * 24;
-        if (f0 > 0) {
-          const f = ((f0 < 256 ? f0 : 256) * st.fog) >> 8;
-          R += ((FOGC[0] - R) * f) >> 8;
-          G += ((FOGC[1] - G) * f) >> 8;
-          B += ((FOGC[2] - B) * f) >> 8;
-        }
+    const a = Math.floor((st.yt * 4096) / YEAR);
+    const el = SUN0 - ((SUN1 * SIN[(a + 1024) & 4095]) >> 14);
+    const sinE = SIN[el & 4095];
+    F.cosE = SIN[(el + 1024) & 4095];
+    F.tanE = Math.floor((sinE * 4096) / F.cosE);
+    F.s4 = sinE >> 2;
+    F.difn = Math.floor((180 * 4096) / Math.max(F.s4, 2400));
+    F.rs = st.rs;
+    F.relm = st.relm;
+    F.pool = (st.pool * Math.min(st.rs, 16)) >> 4; // cold pools only where there is relief to pool in
+    F.fogTop = 50 - ((st.fog * 30) >> 8);
+    F.fogOn = st.fog > 4;
+    F.ix = st.cx >> 12;
+    F.iy = st.cy >> 12;
+    F.fx = (st.cx >> 4) & 255;
+    F.fy = (st.cy >> 4) & 255;
+    F.ver++;
+    if (st.first) {
+      st.first = false;
+      SV.ix = F.ix;
+      SV.iy = F.iy;
+      SV.fx = F.fx;
+      SV.fy = F.fy;
+      SV.ver = F.ver;
+    }
+    for (let gy = 0; gy < 34; gy++)
+      for (let gx = 0; gx < 17; gx++) {
+        const X = (F.ix + gx * 4) * 256 - st.wx;
+        const Y = (F.iy + gy * 4) * 256 - st.wy;
+        const n = (fnoise(X, Y, 5, 21, st.salt) * 3 + fnoise(X, Y, 4, 22, st.salt)) >> 10;
+        const c = Math.max(0, Math.min(256, (n - 200 + (st.cloud >> 1)) * 4));
+        CLG[gy * 17 + gx] = 256 - ((c * 90) >> 8);
       }
-      cur[tx * 3] = R;
-      cur[tx * 3 + 1] = G;
-      cur[tx * 3 + 2] = B;
-    }
-    if (ty > 0) {
-      const y = ty - 1;
-      for (let x = 0; x < W; x++) {
-        const k = x * 3;
-        const t0 = prev[k] + (((prev[k + 3] - prev[k]) * fx) >> 8);
-        const b0 = cur[k] + (((cur[k + 3] - cur[k]) * fx) >> 8);
-        const t1 = prev[k + 1] + (((prev[k + 4] - prev[k + 1]) * fx) >> 8);
-        const b1 = cur[k + 1] + (((cur[k + 4] - cur[k + 1]) * fx) >> 8);
-        const t2 = prev[k + 2] + (((prev[k + 5] - prev[k + 2]) * fx) >> 8);
-        const b2 = cur[k + 2] + (((cur[k + 5] - cur[k + 2]) * fx) >> 8);
-        const vr = t0 + (((b0 - t0) * fy) >> 8);
-        const vg = t1 + (((b1 - t1) * fy) >> 8);
-        const vb = t2 + (((b2 - t2) * fy) >> 8);
-        display.setPixel(x, y, vr > 255 ? 255 : vr, vg > 255 ? 255 : vg, vb > 255 ? 255 : vb);
-      }
-    }
-    const tmp = prev;
-    prev = cur;
-    cur = tmp;
   }
+  const ix = F.ix;
+  const iy = F.iy;
+  const fx = F.fx;
+  const fy = F.fy;
+  // a third of the rows each frame, and any row or column the view has just come to
+  const r0 = st.row;
+  const r1 = Math.min(H + 1, r0 + ROWS);
+  st.row = r1;
+  for (let ty = 0; ty <= H; ty++) {
+    const uy = iy + ty;
+    const slot = uy % CR;
+    DONE[ty] = 0;
+    if (RTAG[slot] !== uy || (ty >= r0 && ty < r1)) {
+      paintSpan(st, F, ty, 0, W + 1);
+      RTAG[slot] = uy;
+      DONE[ty] = 1;
+    }
+  }
+  for (let tx = 0; tx <= W; tx++) {
+    const ux = ix + tx;
+    const slot = ux % CC;
+    if (CTAG[slot] !== ux) {
+      for (let ty = 0; ty <= H; ty++) if (!DONE[ty]) paintSpan(st, F, ty, tx, tx + 1);
+      CTAG[slot] = ux;
+    }
+  }
+  // each LED blends the four texels it falls between. An LED row moves to the new view only when
+  // both its texel rows are painted for it; until then it keeps the view it had
+  const yb = r1 > H ? H : Math.max(0, r1 - 1);
+  if (r1 > H) {
+    SV.ix = ix;
+    SV.iy = iy;
+    SV.fx = fx;
+    SV.fy = fy;
+  }
+  if (r1 > H) SV.ver = F.ver;
+  blendRows(F, 0, yb);
+  blendRows(SV, yb, H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const k = (y * W + x) * 3;
+      display.setPixel(x, y, OUT[k], OUT[k + 1], OUT[k + 2]);
+    }
 }
