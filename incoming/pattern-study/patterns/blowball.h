@@ -39,9 +39,9 @@ constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
-constexpr int MAXH = 5;          // clocks
+constexpr int MAXH = 10;         // clocks, the ones asked for and the ones going bare
 constexpr int MAXS = 360;        // seeds a clock
-constexpr int MAXF = 384;        // free seeds
+constexpr int MAXF = 512;        // free seeds, in the air or lying in the grass
 constexpr int NG = 8;            // a clock's fluff is counted on an 8 by 8 grid over its disc
 constexpr int32_t PRE = 1500;    // steps run before the first frame, 25 s
 constexpr int GROUND = 120;      // the grass line
@@ -86,6 +86,7 @@ static int32_t rad[MAXH];
 static int32_t ox[MAXH];
 static int32_t ov[MAXH];
 static int32_t nsS[MAXH];
+static int32_t vig[MAXH];  // how fast its holds loosen, 64ths
 static int32_t left[MAXH];
 
 static const int32_t RLO[6] = {0, 15, 12, 10, 9, 8};
@@ -138,11 +139,11 @@ static void spawn(int h) {
   int32_t best = 0;
   int32_t bx = 0;
   int32_t by = 0;
-  for (int k = 0; k < 8; k++) {
+  for (int k = 0; k < 4; k++) {
     const int32_t x = r - 4 + rndInt(W + 8 - 2 * r);
     const int32_t y = r + 6 + rndInt(96 - r);
     int32_t d = 1 << 30;
-    for (int j = 0; j < n; j++) {
+    for (int j = 0; j < MAXH; j++) {
       if (j == h || stage[j] < 0) continue;
       const int32_t dx = x - (cxS[j] >> 8);
       const int32_t dy = y - (cyS[j] >> 8);
@@ -175,7 +176,7 @@ static void spawn(int h) {
     SDX[base + i] = (int16_t)dx;
     SDY[base + i] = (int16_t)dy;
     SDZ[base + i] = (int16_t)z;
-    SHO[base + i] = (int16_t)(1400 + rndInt(3600));
+    SHO[base + i] = (int16_t)(2400 + rndInt(1600));
     const int32_t gx = (dx + 16384) >> 12 > 7 ? 7 : (dx + 16384) >> 12;
     const int32_t gy = (dy + 16384) >> 12 > 7 ? 7 : (dy + 16384) >> 12;
     SGC[base + i] = (uint8_t)(gy * NG + gx);
@@ -183,11 +184,13 @@ static void spawn(int h) {
     SON[base + i] = 1;
   }
   for (int c = 0; c < NG * NG; c++) CNT0[h * NG * NG + c] = CNT[h * NG * NG + c];
+  vig[h] = 128 + rndInt(161);
   stage[h] = 0;
   timer[h] = 0;
 }
 
 static void launch(int32_t x, int32_t y, int32_t vx, int32_t vy) {
+  const int32_t ph = nextR() & 65535;  // drawn first, so a full sky does not change what the clocks do
   for (int k = 0; k < MAXF; k++) {
     if (!FON[k]) {
       FON[k] = 1;
@@ -195,7 +198,7 @@ static void launch(int32_t x, int32_t y, int32_t vx, int32_t vy) {
       FY[k] = y;
       FVX[k] = vx;
       FVY[k] = vy;
-      FPH[k] = nextR() & 65535;
+      FPH[k] = ph;
       return;
     }
   }
@@ -205,7 +208,7 @@ static void step() {
   // the wind: a wander, a side that turns now and then, and gusts
   wph1 = (wph1 + 23) & 65535;
   wph2 = (wph2 + 61) & 65535;
-  baseW = 700 + ((sinA(wph1) * 500 + sinA(wph2) * 300) >> 14);
+  baseW = 900 + ((sinA(wph1) * 350 + sinA(wph2) * 200) >> 14);
   if (rndInt(2400) == 0) side = -side;
   if (rndInt(170) == 0) {
     const int32_t a = rndInt(4096);
@@ -222,12 +225,29 @@ static void step() {
   const int32_t kk = 90 - (((k4V + 4096) * 70) >> 13);  // stiffness
   const int32_t ff = 3 + ((k4V + 4096) >> 11);          // drive
   const int32_t ripe = 7168 - (((k1V + 4096) * 6144) >> 13);  // hold scale, 4096ths
+  // as many full clocks as asked for: a bud starts when a clock is half bare, and a knob turned down
+  // sends the newest away
+  int32_t fresh = 0;
   for (int h = 0; h < MAXH; h++) {
-    if (h >= n) {
-      stage[h] = -1;
-      continue;
+    const int32_t s = stage[h];
+    if (s == 0 || s == 1 || (s == 2 && left[h] * 2 >= nsS[h])) {
+      fresh++;
+      if (fresh > n) {
+        stage[h] = s == 0 ? -1 : 3;
+        timer[h] = 0;
+      }
     }
-    if (stage[h] < 0) spawn(h);
+  }
+  if (fresh < n) {
+    for (int h = 0; h < MAXH; h++) {
+      if (stage[h] < 0) {
+        spawn(h);
+        break;
+      }
+    }
+  }
+  for (int h = 0; h < MAXH; h++) {
+    if (stage[h] < 0) continue;
     timer[h]++;
     // the head on its spring
     const int32_t acc = ((-kk * ox[h]) >> 8) - (ov[h] >> 3) + ((wnd * ff) >> 8);
@@ -246,12 +266,14 @@ static void step() {
         timer[h] = 0;
       }
     } else if (stg == 3 && timer[h] >= 180) {
-      spawn(h);
+      stage[h] = -1;
+      continue;
     }
     if (stage[h] != 2 && stage[h] != 3) continue;
     // seeds let go
-    const int32_t age = stage[h] == 2 ? timer[h] : 4000;
-    const int32_t loose = 4096 - (age > 4000 ? 3000 : (age * 3) >> 2);
+    const int32_t age = stage[h] == 2 && timer[h] < 4000 ? timer[h] : 4000;
+    const int32_t lt = (age * vig[h]) >> 6;
+    const int32_t loose = 4096 - (lt > 3800 ? 3800 : lt);
     const int32_t hs = (ripe * loose) >> 12;
     const int32_t whip = (ov[h] < 0 ? -ov[h] : ov[h]) * 3;
     const int32_t r = rad[h];
@@ -278,18 +300,30 @@ static void step() {
     }
   }
   // free seeds
-  const int32_t fall = 22 - ((k3V * 34) >> 12);
+  // heavy seeds drop fast and straight; light ones hang on the air, lift a little and waver
+  const int32_t fall = 24 - ((k3V * (k3V < 0 ? 44 : 32)) >> 12);
   const int32_t tvx0 = (wnd * 70) >> 12;
+  const int32_t wob = k3V + 8192;
   for (int k = 0; k < MAXF; k++) {
     if (!FON[k]) continue;
+    if (FON[k] == 2) {
+      // lying in the grass; FVY counts down
+      if (--FVY[k] <= 0) FON[k] = 0;
+      continue;
+    }
     FPH[k] = (FPH[k] + 300 + (k & 63)) & 65535;
-    const int32_t tvx = tvx0 + (sinA(FPH[k]) >> 10);
-    const int32_t tvy = fall + (sinA((FPH[k] * 3 + 9000) & 65535) >> 10);
+    const int32_t tvx = tvx0 + ((sinA(FPH[k]) * wob) >> 23);
+    const int32_t tvy = fall + ((sinA((FPH[k] * 3 + 9000) & 65535) * wob) >> 23);
     FVX[k] += (tvx - FVX[k]) >> 5;
     FVY[k] += (tvy - FVY[k]) >> 5;
     FX[k] += FVX[k];
     FY[k] += FVY[k];
-    if (FX[k] < -1536 || FX[k] > (W << 8) + 1536 || FY[k] < -1536 || FY[k] > (GROUND << 8) + 256) FON[k] = 0;
+    if (FX[k] < -1536 || FX[k] > (W << 8) + 1536 || FY[k] < -1536) FON[k] = 0;
+    else if (FY[k] >= GROUND << 8) {
+      FON[k] = 2;
+      FY[k] = (GROUND << 8) + (((k * 5) & 3) << 8) + 128;
+      FVY[k] = 300;
+    }
   }
 }
 
@@ -447,8 +481,7 @@ void draw() {
       AB[i] = b0;
     }
   }
-  const int32_t n = nClocks();
-  for (int h = 0; h < n; h++) {
+  for (int h = 0; h < MAXH; h++) {
     const int32_t stg = stage[h];
     if (stg < 0) continue;
     const int32_t tm = timer[h];
@@ -560,11 +593,24 @@ void draw() {
     const int32_t cbr = (fade * 50) >> 8;
     dot(hx - 128, hy - 128, cbr, (cbr * 3) >> 2, cbr >> 1);
   }
-  // free seeds
+  // free seeds: the pappus, as wide as the seed is light, with the seed hanging under it
+  const int32_t pap = ((k3V + 4096) * (k3V + 4096)) >> 18;
   for (int k = 0; k < MAXF; k++) {
     if (!FON[k]) continue;
     const int32_t tw = 150 + ((sinA((FPH[k] * 5) & 65535) * 90) >> 14);
+    if (FON[k] == 2) {
+      const int32_t g = (tw * FVY[k]) / 400;
+      dot(FX[k], FY[k], g, (g * 236) >> 8, (g * 206) >> 8);
+      continue;
+    }
     dot(FX[k], FY[k], tw, (tw * 236) >> 8, (tw * 206) >> 8);
+    const int32_t pw = (tw * pap) >> 8;
+    if (pw > 0) {
+      dot(FX[k] - 256, FY[k] - 128, pw, (pw * 236) >> 8, (pw * 206) >> 8);
+      dot(FX[k] + 256, FY[k] - 128, pw, (pw * 236) >> 8, (pw * 206) >> 8);
+      const int32_t pu = (pw * 3) >> 2;
+      dot(FX[k], FY[k] - 256, pu, (pu * 236) >> 8, (pu * 206) >> 8);
+    }
     put(FX[k] >> 8, (FY[k] >> 8) + 2, 26, 18, 10);
   }
   for (int i = 0; i < NPIX; i++) {

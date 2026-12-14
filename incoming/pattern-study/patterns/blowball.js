@@ -23,9 +23,9 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step
-const MAXH = 5; // clocks
+const MAXH = 10; // clocks, the ones asked for and the ones going bare
 const MAXS = 360; // seeds a clock
-const MAXF = 384; // free seeds
+const MAXF = 512; // free seeds, in the air or lying in the grass
 const NG = 8; // a clock's fluff is counted on an 8 by 8 grid over its disc
 const PRE = 1500; // steps run before the first frame, 25 s
 const GROUND = 120; // the grass line
@@ -144,6 +144,7 @@ function newState() {
     ox: new Int32Array(MAXH),
     ov: new Int32Array(MAXH),
     ns: new Int32Array(MAXH),
+    vig: new Int32Array(MAXH), // how fast its holds loosen, 64ths
     left: new Int32Array(MAXH),
   };
 }
@@ -166,11 +167,11 @@ function spawn(st, h) {
   let best = 0;
   let bx = 0;
   let by = 0;
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 4; k++) {
     const x = r - 4 + rndInt(st, W + 8 - 2 * r);
     const y = r + 6 + rndInt(st, 96 - r);
     let d = 1 << 30;
-    for (let j = 0; j < n; j++) {
+    for (let j = 0; j < MAXH; j++) {
       if (j === h || st.stage[j] < 0) continue;
       const dx = x - (st.cx[j] >> 8);
       const dy = y - (st.cy[j] >> 8);
@@ -203,7 +204,7 @@ function spawn(st, h) {
     SDX[base + i] = dx;
     SDY[base + i] = dy;
     SDZ[base + i] = z;
-    SHO[base + i] = 1400 + rndInt(st, 3600);
+    SHO[base + i] = 2400 + rndInt(st, 1600);
     const gx = (dx + 16384) >> 12 > 7 ? 7 : (dx + 16384) >> 12;
     const gy = (dy + 16384) >> 12 > 7 ? 7 : (dy + 16384) >> 12;
     SGC[base + i] = gy * NG + gx;
@@ -211,11 +212,13 @@ function spawn(st, h) {
     SON[base + i] = 1;
   }
   for (let c = 0; c < NG * NG; c++) CNT0[h * NG * NG + c] = CNT[h * NG * NG + c];
+  st.vig[h] = 128 + rndInt(st, 161);
   st.stage[h] = 0;
   st.timer[h] = 0;
 }
 
 function launch(st, x, y, vx, vy) {
+  const ph = next(st) & 65535; // drawn first, so a full sky does not change what the clocks do
   for (let k = 0; k < MAXF; k++) {
     if (!FON[k]) {
       FON[k] = 1;
@@ -223,7 +226,7 @@ function launch(st, x, y, vx, vy) {
       FY[k] = y;
       FVX[k] = vx;
       FVY[k] = vy;
-      FPH[k] = next(st) & 65535;
+      FPH[k] = ph;
       return;
     }
   }
@@ -233,7 +236,7 @@ function step(st) {
   // the wind: a wander, a side that turns now and then, and gusts
   st.wph1 = (st.wph1 + 23) & 65535;
   st.wph2 = (st.wph2 + 61) & 65535;
-  st.base = 700 + ((sinA(st.wph1) * 500 + sinA(st.wph2) * 300) >> 14);
+  st.base = 900 + ((sinA(st.wph1) * 350 + sinA(st.wph2) * 200) >> 14);
   if (rndInt(st, 2400) === 0) st.side = -st.side;
   if (rndInt(st, 170) === 0) {
     const a = rndInt(st, 4096);
@@ -250,12 +253,29 @@ function step(st) {
   const kk = 90 - (((st.k4 + 4096) * 70) >> 13); // stiffness
   const ff = 3 + ((st.k4 + 4096) >> 11); // drive
   const ripe = 7168 - (((st.k1 + 4096) * 6144) >> 13); // hold scale, 4096ths
+  // as many full clocks as asked for: a bud starts when a clock is half bare, and a knob turned down
+  // sends the newest away
+  let fresh = 0;
   for (let h = 0; h < MAXH; h++) {
-    if (h >= n) {
-      st.stage[h] = -1;
-      continue;
+    const s = st.stage[h];
+    if (s === 0 || s === 1 || (s === 2 && st.left[h] * 2 >= st.ns[h])) {
+      fresh++;
+      if (fresh > n) {
+        st.stage[h] = s === 0 ? -1 : 3;
+        st.timer[h] = 0;
+      }
     }
-    if (st.stage[h] < 0) spawn(st, h);
+  }
+  if (fresh < n) {
+    for (let h = 0; h < MAXH; h++) {
+      if (st.stage[h] < 0) {
+        spawn(st, h);
+        break;
+      }
+    }
+  }
+  for (let h = 0; h < MAXH; h++) {
+    if (st.stage[h] < 0) continue;
     st.timer[h]++;
     // the head on its spring
     const acc = ((-kk * st.ox[h]) >> 8) - (st.ov[h] >> 3) + ((st.w * ff) >> 8);
@@ -274,12 +294,14 @@ function step(st) {
         st.timer[h] = 0;
       }
     } else if (stg === 3 && st.timer[h] >= 180) {
-      spawn(st, h);
+      st.stage[h] = -1;
+      continue;
     }
     if (st.stage[h] !== 2 && st.stage[h] !== 3) continue;
     // seeds let go
-    const age = st.stage[h] === 2 ? st.timer[h] : 4000;
-    const loose = 4096 - (age > 4000 ? 3000 : (age * 3) >> 2);
+    const age = st.stage[h] === 2 && st.timer[h] < 4000 ? st.timer[h] : 4000;
+    const lt = (age * st.vig[h]) >> 6;
+    const loose = 4096 - (lt > 3800 ? 3800 : lt);
     const hs = (ripe * loose) >> 12;
     const whip = (st.ov[h] < 0 ? -st.ov[h] : st.ov[h]) * 3;
     const r = st.rad[h];
@@ -306,18 +328,30 @@ function step(st) {
     }
   }
   // free seeds
-  const fall = 22 - ((st.k3 * 34) >> 12);
+  // heavy seeds drop fast and straight; light ones hang on the air, lift a little and waver
+  const fall = 24 - ((st.k3 * (st.k3 < 0 ? 44 : 32)) >> 12);
   const tvx0 = (st.w * 70) >> 12;
+  const wob = st.k3 + 8192;
   for (let k = 0; k < MAXF; k++) {
     if (!FON[k]) continue;
+    if (FON[k] === 2) {
+      // lying in the grass; FVY counts down
+      if (--FVY[k] <= 0) FON[k] = 0;
+      continue;
+    }
     FPH[k] = (FPH[k] + 300 + (k & 63)) & 65535;
-    const tvx = tvx0 + (sinA(FPH[k]) >> 10);
-    const tvy = fall + (sinA((FPH[k] * 3 + 9000) & 65535) >> 10);
+    const tvx = tvx0 + ((sinA(FPH[k]) * wob) >> 23);
+    const tvy = fall + ((sinA((FPH[k] * 3 + 9000) & 65535) * wob) >> 23);
     FVX[k] += (tvx - FVX[k]) >> 5;
     FVY[k] += (tvy - FVY[k]) >> 5;
     FX[k] += FVX[k];
     FY[k] += FVY[k];
-    if (FX[k] < -1536 || FX[k] > (W << 8) + 1536 || FY[k] < -1536 || FY[k] > (GROUND << 8) + 256) FON[k] = 0;
+    if (FX[k] < -1536 || FX[k] > (W << 8) + 1536 || FY[k] < -1536) FON[k] = 0;
+    else if (FY[k] >= GROUND << 8) {
+      FON[k] = 2;
+      FY[k] = (GROUND << 8) + (((k * 5) & 3) << 8) + 128;
+      FVY[k] = 300;
+    }
   }
 }
 
@@ -419,8 +453,7 @@ export function draw(display, params) {
       AB[i] = b0;
     }
   }
-  const n = nClocks(st);
-  for (let h = 0; h < n; h++) {
+  for (let h = 0; h < MAXH; h++) {
     const stg = st.stage[h];
     if (stg < 0) continue;
     const tm = st.timer[h];
@@ -532,11 +565,24 @@ export function draw(display, params) {
     const cb = (fade * 50) >> 8;
     dot(hx - 128, hy - 128, cb, (cb * 3) >> 2, cb >> 1);
   }
-  // free seeds
+  // free seeds: the pappus, as wide as the seed is light, with the seed hanging under it
+  const pap = ((st.k3 + 4096) * (st.k3 + 4096)) >> 18;
   for (let k = 0; k < MAXF; k++) {
     if (!FON[k]) continue;
     const tw = 150 + ((sinA((FPH[k] * 5) & 65535) * 90) >> 14);
+    if (FON[k] === 2) {
+      const g = ((tw * FVY[k]) / 400) | 0;
+      dot(FX[k], FY[k], g, (g * 236) >> 8, (g * 206) >> 8);
+      continue;
+    }
     dot(FX[k], FY[k], tw, (tw * 236) >> 8, (tw * 206) >> 8);
+    const pw = (tw * pap) >> 8;
+    if (pw > 0) {
+      dot(FX[k] - 256, FY[k] - 128, pw, (pw * 236) >> 8, (pw * 206) >> 8);
+      dot(FX[k] + 256, FY[k] - 128, pw, (pw * 236) >> 8, (pw * 206) >> 8);
+      const pu = (pw * 3) >> 2;
+      dot(FX[k], FY[k] - 256, pu, (pu * 236) >> 8, (pu * 206) >> 8);
+    }
     put(FX[k] >> 8, (FY[k] >> 8) + 2, 26, 18, 10);
   }
   for (let i = 0; i < W * H; i++) {
