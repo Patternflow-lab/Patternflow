@@ -13,8 +13,8 @@
 // once, handing what each sees of the other to both. A frame repaints only the
 // grass cells that grew or were eaten since the last one, and the rows a
 // swinging gate sweeps, into a kept field; copies it; and draws a shadow, a
-// body and a head for each sheep and the dog over the box its ellipse can
-// reach. setup() builds the tables and allocates the frame, the kept field,
+// body and a head for each sheep and the dog, along its heading brought back
+// to full length, over the box its ellipse can reach. setup() builds the tables and allocates the frame, the kept field,
 // the grass's nap, the wall maps and the grass, 106 KB, once. No libm call
 // runs, and nothing is allocated after setup().
 
