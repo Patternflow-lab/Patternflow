@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Mix=-1..1, Orders=0..4, Pour=-1..1, Friction=-1..1
 //
-// Knob 1: Mix. How the discs differ in size. At -1 every disc is 3 LEDs across the radius, so the heaps settle into a honeycomb and the weight runs down its lines in straight bright rods; at the opening half the discs are small and half large, the mix the experiments use, and the chains branch; at 1 the sizes spread from 2 to 4 LEDs and the heaps are a jumble with a few strong crooked chains. Turning it swells or shrinks the discs already lying there, and the heaps shift.
-// Knob 2: Orders. How many fringe orders the load raises, as if the discs were thicker or the plastic softer. At 0 only the most loaded contacts reach a first-order grey and white; at the opening a loaded disc is white and yellow with red and blue rings at its contacts; at 4 the chains show four orders of colour and the rings crowd.
-// Knob 3: Pour. How fast the discs come. At -1 one disc every second and a half at the same place by the wall; at the opening one about every half second, the pour wandering along the top shelf; at 1 a stream, seven a second, spread over the whole shelf, and the cascade runs all the time.
-// Knob 4: Friction. How rough the plastic is. At -1 the discs roll and slide, the heaps are low and the pour runs straight through to the bottom; at the opening the heaps stand at about twenty degrees; at 1 they stand steep, arch over gaps and hold discs on the shelf lips until a slide knocks them off.
+// Knob 1: Mix. How the discs differ in size. At -1 every disc is 3.5 LEDs in radius, so the heaps settle into rows and the weight runs down them in straight rods; at the opening half the discs are 3 LEDs and half 4, two sizes as in the experiments so the heaps cannot crystallise, and the chains branch; at 1 the sizes spread from about 2.3 to 4.7 LEDs. Turning it swells or shrinks the discs already lying there, and the heaps shift.
+// Knob 2: Orders. How many fringe orders the load raises, as if the discs were thicker or the plastic softer. At 0 the load barely shows and the heaps are dim rims; at the opening a loaded chain is grey and white with bands of yellow, red and blue towards its contacts; at 4 the chains run through several orders of colour.
+// Knob 3: Pour. How fast the discs come. At -1 one disc about every two seconds at one place by the wall; at the opening about two a second, the pour wandering over 16 LEDs of the top shelf; at 1 about seven a second over two thirds of the shelf, and the cascade never rests.
+// Knob 4: Friction. How rough the plastic is. At -1 the discs slide and roll, the heaps lie flat and most of the pour runs through to the bottom; at the opening the heaps stand low and slide often; at 1 the discs also resist rolling, and the heaps stand steep until a slide brings a piece of one down.
 
 const W = 64;
 const H = 128;
