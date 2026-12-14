@@ -361,9 +361,9 @@ void setup() {
   for (int j = 1; j <= 1024; j++) SIN[1024 + j] = SIN[1024 - j];
   for (int j = 1; j < 2048; j++) SIN[2048 + j] = (int16_t)(-SIN[j]);
   // the light through the shell of fluff, by the distance from the centre squared over the radius
-  // squared in 256ths, up to 320; the inside of the shell is at 0.78 of the radius
+  // squared in 256ths, up to 320; the inside of the shell is at 0.80 of the radius
   for (int32_t i = 0; i <= 320; i++) {
-    if (i <= 256) SHELL[i] = (int16_t)(isqrt(65536 - 256 * i) - isqrt(i < 156 ? 39936 - 256 * i : 0));
+    if (i <= 256) SHELL[i] = (int16_t)(isqrt(65536 - 256 * i) - isqrt(i < 164 ? 41984 - 256 * i : 0));
     else SHELL[i] = (int16_t)(((320 - i) * 18) >> 6);
   }
   // the halo round a clock, by the same measure over 2.25 times the radius squared
@@ -524,6 +524,7 @@ void draw() {
     }
     const int32_t rr = (r * open) >> 8;  // radius now, LEDs
     const int32_t rq = (r * open) >> 2;  // and in 64ths
+    const int32_t rt = (rq * 236) >> 8;  // where the tufts sit, a little inside the fluff's edge
     if (rr > 0) {
       const int32_t ha = (((frac * open) >> 8) * fade) >> 8;
       const int32_t lit = (open * fade) >> 8;
@@ -566,13 +567,17 @@ void draw() {
             const int32_t bt = (FULL[row2 + c0] * (256 - fx) + FULL[row2 + c1] * fx) >> 8;
             const int32_t fu = (tp * (256 - fy) + bt * fy) >> 8;
             const int32_t v = (((SHELL[si] * fu) >> 8) * lit) >> 8;
-            cr += (v * 290) >> 8;
-            cg += (v * 268) >> 8;
-            cb += (v * 236) >> 8;
+            cr += (v * 310) >> 8;
+            cg += (v * 287) >> 8;
+            cb += (v * 252) >> 8;
           }
-          AR[i] += cr;
-          AG[i] += cg;
-          AB[i] += cb;
+          // fluff over fluff lets light through rather than adding to it
+          const int32_t ar = AR[i];
+          const int32_t ag = AG[i];
+          const int32_t ab = AB[i];
+          AR[i] = (int16_t)(ar >= 256 ? ar : ar + cr - ((ar * cr) >> 8));
+          AG[i] = (int16_t)(ag >= 256 ? ag : ag + cg - ((ag * cg) >> 8));
+          AB[i] = (int16_t)(ab >= 256 ? ab : ab + cb - ((ab * cb) >> 8));
         }
       }
     }
@@ -585,9 +590,13 @@ void draw() {
       const int32_t b = ((30 + ((e * e * 90) >> 16)) * fade) >> 8;
       const int32_t dx = SDX[base + i];
       const int32_t dy = SDY[base + i];
-      dot(hx + ((dx * rq) >> 12), hy + ((dy * rq) >> 12), b, (b * 236) >> 8, (b * 206) >> 8);
+      const int32_t tx = (dx * rt) >> 12;
+      const int32_t ty2 = (dy * rt) >> 12;
+      dot(hx + tx, hy + ty2, b, (b * 236) >> 8, (b * 206) >> 8);
+      // a point on its beak, somewhere between a quarter and three quarters of the way out
+      const int32_t f = 64 + ((i * 37) & 127);
       const int32_t sb = (b * 3) >> 4;
-      put((hx + ((dx * rq) >> 13)) >> 8, (hy + ((dy * rq) >> 13)) >> 8, sb, sb, (sb * 7) >> 3);
+      put((hx + ((tx * f) >> 8)) >> 8, (hy + ((ty2 * f) >> 8)) >> 8, sb, sb, (sb * 7) >> 3);
     }
     // the receptacle
     const int32_t cbr = (fade * 50) >> 8;
