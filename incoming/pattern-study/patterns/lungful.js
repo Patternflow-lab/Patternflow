@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Lungful
 // Family:  billow
-// Idea:    A round cloth is held at its rim by hands that lift it and bring it down: lifted together it draws air under it and swells into a dome that rises past the hands, lifted one after another it runs a swell round its edge, and brought down fast to the floor it shuts the air in and stands as a dome that sinks slowly as the air seeps out through the weave.
+// Idea:    A round play parachute lies on a lawn under passing clouds, held at its rim by hands that lift it and bring it down: lifted together it draws air under it and swells into a dome that rises past the hands, lifted one after another it runs a swell round its edge, and brought down fast to the grass it shuts the air in and stands as a dome that sinks as the air seeps out through the weave.
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hands=-1..1, Lift=0..4, Slack=-1..1, Palette=-1..1
 //
-// Knob 1: Hands. How many hands hold the rim, three at -1, eight at the opening and thirteen at 1. Few hands hold it at points, and the rim hangs in deep loops between them; many hold it nearly round.
+// Knob 1: Hands. How many hands hold the rim, two at -1, eight at the opening and fourteen at 1. The handles are sewn on at the seams, so there is a gore between each two hands: two hands hold a sheet of two halves, fourteen a striped wheel. Few hands hold it at points and the rim hangs in deep loops between them; many hold it nearly round.
 // Knob 2: Lift. How high the hands lift: at 0 they barely leave the waist and the cloth only ripples; at the opening they reach over the head; at 4 they throw it as high as they can and the domes stand tall.
-// Knob 3: Slack. How loose the cloth is. At -1 taut as a drum, shallow and quick to ripple; at the opening it sags to the floor between lifts; at 1 slack and heavy, slow billows and a middle that lies on the floor.
-// Knob 4: Palette. The cloth's eight gores. At -1 ivory and coral silk; at the opening red, yellow, blue and green; at 1 eight hues round the wheel.
+// Knob 3: Slack. How tightly the circle holds it. At -1 they lean back: the cloth is taut and at its full width, quick to ripple, and holds a low dome. At the opening the rim hangs a little between the hands. At 1 they stand in, the rim hangs down to the grass between the hands and the loose cloth holds a taller dome.
+// Knob 4: Palette. The gores and the ground under them. At -1 ivory and coral silk on sand; at the opening eight play colours (red, blue, yellow, purple, green, pink, orange, teal) on a lawn; at 1 a wheel of hues on dry summer grass.
 //
-// What the picture is. A round cloth of eight gores lies on a dark floor, seen from above and in front. Its rim is held by hands we do not see; only the white loops they hold show. The hands keep doing something: they rest at the waist, lift together and bring it down, lift one after another so a swell runs round the rim, shake it into quick ripples, or walk round and turn the cloth. Now and then they lift it high and bring the rim down to the floor fast, and the air they shut under it holds a dome that sinks over ten seconds or so. Where the rim is lifted the floor under the cloth shows, lit in the colours of the gores the light comes through.
-// The model. The cloth is a grid of 41 by 41 cells, the disc of radius 19.5 cells inside it, a membrane with tension and weight whose rim cells are set from the hands. The air under it is one number, the volume it holds, which flows in and out through the gap under the rim with some momentum and seeps out through the weave when the rim is down; where the cloth holds less than the air the air pushes every cell up, and where it holds more it pulls them down. The cloth cannot stretch, so when the middle stands far above or below the rim the rim is drawn in. The picture is drawn a column at a time from the front of the cloth to the back, each sample lifted by its height, so the near parts hide the far ones.
-// What is not exact. The cloth stretches in the grid and only the rim is drawn in; there are no folds, the hands do not move in or out of their own accord, and the light is a single key from the upper left.
+// What the picture is. A round cloth of coloured gores lies on a lawn in the sun, seen from above and in front, with the shadows of clouds drifting over both. Its rim is held by hands we do not see; only the cream loops they hold show, one at each seam. The hands keep doing something: they rest at the waist, lift together and bring it down, lift one after another so a swell runs round the rim, shake it into quick ripples, or walk round and turn the cloth, and all the while the circle shuffles slowly round one way, a turn in eight minutes. Now and then they lift it high and bring the rim down to the grass fast, and the air they shut under it holds a dome that sinks over a few seconds. The sun is low behind us, so the cloth throws its shadow back onto the lawn, and where the rim is lifted the lawn shows under it.
+// The model. The cloth is a grid of 41 by 41 cells, the disc of radius 19.5 cells inside it, a membrane with tension, some stiffness against bending and weight, whose rim cells are set from the hands and hang between them. The air under it is one number, the mean height it fills, which flows in and out through the gap under the rim with some momentum, is drawn in behind a rising rim, and seeps out through the weave when it is pressed; where the cloth holds less than the air the air pushes every cell up, and where it holds more it pulls them down. A dome stands at most about three quarters of the cloth's radius above the rim, less taut and more slack, and air past that blows out under the rim. The cloth cannot stretch, so when the middle stands far above or below the rim the rim is drawn in. The picture is drawn a column at a time from the front of the cloth to the back, each sample lifted by its height, so the near parts hide the far ones. The clouds' shade is value noise in two layers, carried by a wind that wanders a little about its heading.
+// What is not exact. The cloth stretches in the grid and only the rim is drawn in, so a dome is a paraboloid where a real cloth makes a rounder cap; there are no folds, the hands do not move in or out of their own accord, and the cloth's shadow falls straight back whatever the hour.
 
 const W = 64;
 const H = 128;
@@ -499,8 +499,8 @@ function step(st) {
   // pressed air seeps out through the weave
   if (press > 0) st.air -= press >> 1;
   if (st.air < 0) st.air = 0;
-  // the cloth holds a dome about three quarters as high as it is wide across the middle, less held taut and more let slack,
-  // and the rest blows out under the rim
+  // the cloth holds a dome about three quarters of its radius above the rim, less held taut and more let slack,
+  // and the air past that blows out under the rim
   const am = rimMean + 5120 + ((slack * 6144) >> 13);
   if (st.air > am) st.air = am;
   // the cloth, two half steps a step

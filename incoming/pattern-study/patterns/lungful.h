@@ -9,14 +9,17 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, moves the hands, sets the rim's cells from them,
-// lets the air in or out under the rim, and moves the 41 by 41 cloth twice
-// with its neighbours. A frame reads each cell's light from a table by its
-// slope, then for each column of LEDs walks the cloth from front to back a
-// quarter cell at a time, reading the height, the light and the gore at each
-// sample, and fills the rows that sample rises above. setup() builds the
-// tables and allocates the cloth (about 34 KB) and the maps (about 52 KB) once;
+// lets the air in or out under the rim, and moves the cloth's 1,041 inside
+// cells twice, each half step one pass that reads the old heights and speeds
+// and writes the new ones into a second pair of buffers. A frame reads each
+// cell's light from a table by its slope, works out the clouds' shade at the
+// corners of 8 by 8 LED blocks every fourth step, and then for each column of
+// LEDs fills short tables down the cloth's rows (height, light, sheen and the
+// clouds' shade) and walks the cloth from front to back three quarters of a
+// cell at a time, filling the rows each sample rises above; the lawn takes the
+// rest of the column. setup() builds the tables and allocates about 67 KB once;
 // the first update() settles 4 s of cloth. No libm call runs, and nothing is
-// allocated after setup().
+// allocated after setup(). work.ts puts the opening at about 7.6 ms on the board.
 
 #pragma once
 #include <Arduino.h>
@@ -509,8 +512,8 @@ static void step() {
   // pressed air seeps out through the weave
   if (press > 0) air -= press >> 1;
   if (air < 0) air = 0;
-  // the cloth holds a dome about three quarters as high as it is wide across the middle, less held taut and more let slack,
-  // and the rest blows out under the rim
+  // the cloth holds a dome about three quarters of its radius above the rim, less held taut and more let slack,
+  // and the air past that blows out under the rim
   const int32_t am = rimMean + 5120 + ((slack * 6144) >> 13);
   if (air > am) air = am;
   // the cloth, two half steps a step
