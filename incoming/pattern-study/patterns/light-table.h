@@ -729,9 +729,9 @@ void draw() {
       const int32_t hr = x < W - 1 ? h[i + 1] : v;
       const int32_t hu = y > 0 ? h[i - W] : v;
       const int32_t hd = y < H - 1 ? h[i + W] : v;
-      int32_t e = 40 + ((hr - hl + hd - hu) >> 3);
+      int32_t e = 28 + ((hr - hl + hd - hu) >> 5);
       if (e < 0) e = 0;
-      if (e > 120) e = 120;
+      if (e > 64) e = 64;
       r += (OPR[k] * e) >> 7;
       g += (OPG[k] * e) >> 7;
       b += (OPB[k] * e) >> 7;
