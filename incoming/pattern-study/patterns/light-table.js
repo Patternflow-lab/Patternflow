@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Palm=-1..1, Depth=0..4, Grit=-1..1, Tint=-1..1
 //
-// Knob 1: Palm. What the hand draws with.
-// Knob 2: Depth. How much sand lies on the table.
-// Knob 3: Grit. How the sand holds a wall.
-// Knob 4: Tint. The colour of the lamp under the glass.
+// Knob 1: Palm. What the hand draws with. At -1 only a fingertip and three fingers, so the table fills with fine grooves, combed lines and spirals; at the opening half the strokes are a fingertip's and half the side of the palm, which pushes broad bands clear with soft amber edges; at 1 nearly every stroke is a palm, and the hand levels the sand more often than it combs.
+// Knob 2: Depth. How much sand lies on the table. At 0 about half a layer, so the table is pale sand and a stroke is white glass; at the opening a little over two layers of dark brown sand where only the strokes glow; at 4 four layers, nearly black, with tall ridges, and a palm no longer reaches the glass.
+// Knob 3: Grit. How steep a wall of sand stands. At -1 fine dry sand whose walls slump, so a stroke blurs into a soft band within seconds; at the opening a wall stands in two or three LEDs; at 1 coarse sand holds sharp walls and its grain shows.
+// Knob 4: Tint. The colour of the lamp under the glass: candle orange at -1, white at the opening, blue daylight at 1.
 
 const W = 64;
 const H = 128;
