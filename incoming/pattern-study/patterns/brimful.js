@@ -597,7 +597,8 @@ export function update(dt, input, params) {
   if (!st.init) {
     st.init = true;
     begin(st);
-    for (let k = 0; k < PRE; k++) step(st);
+    // and on past any pause, so the first frame has a bottle pouring
+    for (let k = 0; k < PRE || st.mode === 1; k++) step(st);
   }
   st.tacc += us;
   while (st.tacc >= TICK) {

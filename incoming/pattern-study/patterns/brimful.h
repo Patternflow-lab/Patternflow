@@ -616,7 +616,8 @@ void update(float dt, const InputFrame& input) {
   if (!inited) {
     inited = true;
     begin();
-    for (int32_t k = 0; k < PRE; k++) step();
+    // and on past any pause, so the first frame has a bottle pouring
+    for (int32_t k = 0; k < PRE || mode == 1; k++) step();
   }
   tacc += us;
   while (tacc >= TICK) {
