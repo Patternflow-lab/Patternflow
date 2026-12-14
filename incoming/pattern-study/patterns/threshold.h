@@ -174,14 +174,14 @@ static void readKnobs() {
 static void paint(int32_t x, int32_t y, int32_t* out) {
   int32_t r, g, b;
   if (y < 64) {
-    r = 34 + ((136 * y) >> 6);
-    g = 26 + ((26 * y) >> 6);
-    b = 120 - ((20 * y) >> 6);
+    r = 50 + ((126 * y) >> 6);
+    g = 40 + ((14 * y) >> 6);
+    b = 190 - ((60 * y) >> 6);
   } else {
     const int32_t w = y - 64;
-    r = 170 + ((64 * w) >> 6);
-    g = 52 + ((92 * w) >> 6);
-    b = 100 - ((70 * w) >> 6);
+    r = 176 + ((70 * w) >> 6);
+    g = 54 + ((96 * w) >> 6);
+    b = 130 - ((96 * w) >> 6);
   }
   const int32_t dx = (x - 32) * 2;
   const int32_t dy = (y - 83) * 2;
@@ -635,9 +635,9 @@ void draw() {
   // the room behind, its light between cool and warm
   const int32_t gb = gbS >> 8;
   const int32_t gh = ghS >> 8;
-  const int32_t gr = ((10 + ((40 * gh) >> 8)) * gb) >> 8;
-  const int32_t gg = ((36 - ((8 * gh) >> 8)) * gb) >> 8;
-  const int32_t gbl = ((44 - ((34 * gh) >> 8)) * gb) >> 8;
+  const int32_t gr = ((20 + ((70 * gh) >> 8)) * gb) >> 8;
+  const int32_t gg = ((72 - ((18 * gh) >> 8)) * gb) >> 8;
+  const int32_t gbl = ((84 - ((64 * gh) >> 8)) * gb) >> 8;
   const int32_t gc = gxS >> 8;
   for (int32_t y = 0; y < H; y += 2) {
     const int32_t gy = GLY[y];
@@ -687,8 +687,8 @@ void draw() {
       const int32_t bx = gx * 2048;
       const int32_t by = gy * 2048;
       const int32_t n = (vn((bx + o1x) >> 5, (by + o1y) >> 5, 0) * 5 + vn((bx + o2x) >> 4, (by + o2y) >> 4, 77777u) * 3) >> 3;
-      const int32_t l = (n - 110) * 5;
-      LG[gy * 9 + gx] = 96 + (l < 0 ? 0 : l > 160 ? 160 : l);
+      const int32_t l = (n - 110) * 4;
+      LG[gy * 9 + gx] = 136 + (l < 0 ? 0 : l > 120 ? 120 : l);
     }
   }
   for (int32_t s = 0; s < ns; s++) {

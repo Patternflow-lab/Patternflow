@@ -275,14 +275,14 @@ function paint(x, y, out) {
   let g;
   let b;
   if (y < 64) {
-    r = 34 + ((136 * y) >> 6);
-    g = 26 + ((26 * y) >> 6);
-    b = 120 - ((20 * y) >> 6);
+    r = 50 + ((126 * y) >> 6);
+    g = 40 + ((14 * y) >> 6);
+    b = 190 - ((60 * y) >> 6);
   } else {
     const w = y - 64;
-    r = 170 + ((64 * w) >> 6);
-    g = 52 + ((92 * w) >> 6);
-    b = 100 - ((70 * w) >> 6);
+    r = 176 + ((70 * w) >> 6);
+    g = 54 + ((96 * w) >> 6);
+    b = 130 - ((96 * w) >> 6);
   }
   // a pale gold disc low in the middle and a ring round it, in half LEDs
   const dx = (x - 32) * 2;
@@ -650,9 +650,9 @@ export function draw(display, params) {
   // the room behind, its light between cool and warm
   const gb = st.gb >> 8;
   const gh = st.gh >> 8;
-  const gr = (((10 + ((40 * gh) >> 8)) * gb) >> 8);
-  const gg = (((36 - ((8 * gh) >> 8)) * gb) >> 8);
-  const gbl = (((44 - ((34 * gh) >> 8)) * gb) >> 8);
+  const gr = ((20 + ((70 * gh) >> 8)) * gb) >> 8;
+  const gg = ((72 - ((18 * gh) >> 8)) * gb) >> 8;
+  const gbl = ((84 - ((64 * gh) >> 8)) * gb) >> 8;
   const gc = st.gx >> 8;
   // the glow changes by under a level an LED, so it is worked out once for each two by two LEDs
   for (let y = 0; y < H; y += 2) {
@@ -704,8 +704,8 @@ export function draw(display, params) {
       const bx = gx * 2048;
       const by = gy * 2048;
       const n = (vn((bx + o1x) >> 5, (by + o1y) >> 5, 0) * 5 + vn((bx + o2x) >> 4, (by + o2y) >> 4, 77777) * 3) >> 3;
-      const l = (n - 110) * 5;
-      LG[gy * 9 + gx] = 96 + (l < 0 ? 0 : l > 160 ? 160 : l);
+      const l = (n - 110) * 4;
+      LG[gy * 9 + gx] = 136 + (l < 0 ? 0 : l > 120 ? 120 : l);
     }
   }
   const ns = st.ns;
