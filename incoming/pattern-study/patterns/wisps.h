@@ -15,14 +15,16 @@
 // the axis with one division for its slowing; the ring's knots, the inner
 // knot, the wisps and the jet's wander are a few dozen more operations. A
 // frame lays each particle on the panel with a dozen multiplications and one
-// Doppler lookup: fresh light as a box two LEDs wide on the LEDs, old light as
-// the same box on a 32 x 64 grid that keeps three quarters of its last frame
-// and is spread back over the LEDs at the end, four cells to an LED. Then
-// every LED goes through one tone table and one colour ramp. The particles
-// (57 KB), the light on the LEDs (64 KB), the coarse grid (16 KB) and the
+// Doppler lookup: fresh light as a box two LEDs wide on the LEDs, old light
+// between four cells of a 32 x 64 grid that keeps three quarters of its last
+// frame. The grid goes back over the LEDs one row at a time, two cells to a
+// row and two to an LED, in the same pass as the tone table and the colour
+// ramp, and a row with no light of either kind is skipped. The particles
+// (39 KB), the light on the LEDs (64 KB), the coarse grid (16 KB) and the
 // speed table (4 KB) are allocated once in setup(); the first update runs
 // twelve seconds of the wind. No libm call runs, and nothing is allocated
-// after setup().
+// after setup(). The board estimate is 7.1 ms at the opening and 9.6 ms at
+// the dearest knob setting, Power at its top.
 
 #pragma once
 #include <Arduino.h>
