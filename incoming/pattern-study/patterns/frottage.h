@@ -397,8 +397,10 @@ static inline int32_t height(int32_t x, int32_t y) {
   const int i = ((top + y) % R) * W + x;
   const int32_t wl = k1V <= 0 ? 256 : 256 - (k1V >> 4);
   const int32_t wt = k1V >= 0 ? 256 : 256 + (k1V >> 4);
-  const int32_t a = (HL[i] * wl) >> 8;
-  const int32_t b = (HT[i] * wt) >> 8;
+  // the lace and cloth lie over the leaves: a leaf under them only presses up through them a little
+  const int32_t t = HT[i];
+  const int32_t a = t > 140 ? (HL[i] * ((wl * (256 - ((wt * 140) >> 8))) >> 8)) >> 8 : (HL[i] * wl) >> 8;
+  const int32_t b = (t * wt) >> 8;
   return a > b ? a : b;
 }
 

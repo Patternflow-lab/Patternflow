@@ -470,8 +470,10 @@ function height(st, x, y) {
   const i = ((st.top + y) % R) * W + x;
   const wl = st.k1 <= 0 ? 256 : 256 - (st.k1 >> 4);
   const wt = st.k1 >= 0 ? 256 : 256 + (st.k1 >> 4);
-  const a = (HL[i] * wl) >> 8;
-  const b = (HT[i] * wt) >> 8;
+  // the lace and cloth lie over the leaves: a leaf under them only presses up through them a little
+  const t = HT[i];
+  const a = t > 140 ? (HL[i] * ((wl * (256 - ((wt * 140) >> 8))) >> 8)) >> 8 : (HL[i] * wl) >> 8;
+  const b = (t * wt) >> 8;
   return a > b ? a : b;
 }
 
