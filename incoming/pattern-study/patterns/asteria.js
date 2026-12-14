@@ -89,11 +89,11 @@ function isqrt(n) {
 }
 
 // across a ray: index = |offset| * 64 / width, a sharp core on soft wings, Q12
-const RN = 160; // past this the wings are under a hundredth of the ray
+const RN = 128; // past this the wings are under a two-hundredth of the ray
 const RAY = new Int32Array(RN);
 for (let i = 0; i < RN; i++) {
   const g = ex((i * i) >> 5); // exp(-2 z^2), z = i/64
-  const e = ex((i * 3) >> 1); // exp(-1.5 z)
+  const e = ex(i * 2); // exp(-2 z)
   RAY[i] = (g * 2950 + e * 1146) >> 12;
 }
 // along a ray: by squared distance from the centre >> 9, Q12, to e^-4 at the end
@@ -378,6 +378,7 @@ const CY = new Int32Array(NL);
 const ZC = new Int32Array(5 * 3);
 const ZS = new Int32Array(5);
 const GV = new Int32Array(16); // a needle's glint by its nibble at this Silk
+const SHT = new Int32Array(5 * 256); // the sheen of the first two families' needles, by zone and their byte
 const LB = new Uint8Array(3 * N); // the stars' light this frame; the LED clamps at 255, so it does too
 const WT = new Int32Array(NF * 80); // what a ray is worth by showing family, needle nibble and zone
 const GA = new Int32Array(17); // the glow on a grid every 4 LEDs: the row above,
@@ -602,10 +603,15 @@ export function draw(display, params) {
   }
   let na = 0;
   for (let k = 0; k < NF; k++) if (ACT[k] > 0) AK[na++] = k;
+  for (let b = 0; b < 256; b++) {
+    const v = ((GV[b & 15] + ((GV[b >> 4] * a1) >> 12)) * sheen) >> 8;
+    for (let z = 0; z < 5; z++) SHT[z * 256 + b] = (v * ZS[z]) >> 8;
+  }
   for (let j = 0; j < na; j++)
     for (let n = 0; n < 16; n++)
       for (let z = 0; z < 5; z++) WT[j * 80 + n * 5 + z] = ((base + ((GV[n] * ZS[z]) >> 8)) * ACT[AK[j]]) >> 12;
-  // the stars; LB was left clear by the last frame
+  // the stars
+  LB.fill(0);
   nl = 0;
   for (let l = 0; l < NL; l++) {
     if (st.li[l] <= 0) continue;
@@ -628,7 +634,13 @@ export function draw(display, params) {
       glowRow(GB, (y >> 2) + 1);
     }
     for (let b = 0; b < 17; b++) GR[b] = (GA[b] * (4 - fy) + GB[b] * fy) >> 2;
+    let gq = 0; // the glow here, in quarters, stepped along each 4-LED span
+    let gd = 0;
     for (let x = 0; x < W; x++) {
+      if ((x & 3) === 0) {
+        gq = GR[x >> 2] << 2;
+        gd = GR[(x >> 2) + 1] - GR[x >> 2];
+      } else gq += gd;
       const p = y * W + x;
       const cz = CZ[p];
       const cov = cz & 31;
@@ -637,23 +649,15 @@ export function draw(display, params) {
       let B = 0;
       if (cov > 0) {
         const z = cz >> 5;
-        const gb = x >> 2;
-        const fx = x & 3;
-        const glow = (GR[gb] * (4 - fx) + GR[gb + 1] * fx) >> 2;
+        const glow = gq >> 2;
         // the body, lighter under the lamps, and the silk's sheen there
         const lit = RIM[p] + (glow >> 5);
-        let sh = 0;
-        if (glow > 256) {
-          // the needles of the first two families catch it
-          const nb = NM[p];
-          sh = GV[nb & 15] + ((GV[nb >> 4] * a1) >> 12);
-          sh = (((sh * sheen) >> 8) * ((glow >> 4) * ZS[z] >> 8)) >> 10;
-        }
+        // the needles of the first two families catch it
+        const sh = (SHT[((cz & 0xe0) << 3) | NM[p]] * (glow >> 4)) >> 10;
         const q = 3 * p;
-        R = ((ZC[z * 3] * lit) >> 8) + ((sh * 150) >> 8) + LB[q];
-        G = ((ZC[z * 3 + 1] * lit) >> 8) + ((sh * 180) >> 8) + LB[q + 1];
-        B = ((ZC[z * 3 + 2] * lit) >> 8) + ((sh * 230) >> 8) + LB[q + 2];
-        LB[q] = LB[q + 1] = LB[q + 2] = 0;
+        R = ((ZC[z * 3] * lit) >> 8) + ((sh * 5) >> 3) + LB[q];
+        G = ((ZC[z * 3 + 1] * lit) >> 8) + ((sh * 3) >> 2) + LB[q + 1];
+        B = ((ZC[z * 3 + 2] * lit) >> 8) + ((sh * 7) >> 3) + LB[q + 2];
         if (cov < 16) {
           // the rim, over the cloth
           const c = cloth(x, y);

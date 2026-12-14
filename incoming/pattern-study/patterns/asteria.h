@@ -58,7 +58,7 @@ float habitK = 0.0f, silkK = 2.0f, domeK = 0.0f, zoningK = 0.06f;  // where the 
 
 static int16_t SIN[4096];
 static int16_t EX[1024];
-constexpr int32_t RN = 160;  // past this the wings are under a hundredth of the ray
+constexpr int32_t RN = 128;  // past this the wings are under a two-hundredth of the ray
 constexpr int32_t CN = 96;
 static int16_t RAY[RN];
 static int16_t FALL[512];
@@ -94,6 +94,7 @@ static int32_t CX[NL], CY[NL];
 static int32_t ZC[15];
 static int32_t ZS[5];
 static int32_t GV[16];
+static int32_t SHT[5 * 256];
 static int32_t WT[NF * 80];
 static int32_t GA[17], GB[17], GR[17];
 static int32_t D = 256;
@@ -312,7 +313,7 @@ void setup() {
   }
   for (int i = 0; i < RN; i++) {
     const int32_t g = ex((i * i) >> 5);
-    const int32_t e = ex((i * 3) >> 1);
+    const int32_t e = ex(i * 2);
     RAY[i] = (int16_t)((g * 2950 + e * 1146) >> 12);
   }
   for (int i = 0; i < 512; i++) FALL[i] = (int16_t)ex((i * 3) >> 3);
@@ -431,6 +432,7 @@ static void ray(int32_t i, int32_t j) {
   const int32_t k = AK[j];
   const int32_t nx = NX[k];
   const int32_t ny = NY[k];
+  const bool cols = iabs(ny) >= iabs(nx);
   const int32_t c = LX[i] * nx + LY[i] * ny;
   const int32_t iw = (IW[i] * 4096) / WS[k];
   const int32_t lim = ((((RN << 14) - 1) / iw) + 1) << 10;
@@ -438,7 +440,6 @@ static void ray(int32_t i, int32_t j) {
   const int32_t* wt = WT + j * 80;
   const uint8_t* plane = NM + (k >> 1) * N;
   const bool hi = (k & 1) != 0;
-  const bool cols = iabs(ny) >= iabs(nx);
   const int32_t steps = cols ? W : H;
   const int32_t vmax = cols ? H - 1 : W - 1;
   const int32_t sv = cols ? W : 1;
@@ -553,9 +554,14 @@ void draw() {
   int32_t na = 0;
   for (int k = 0; k < NF; k++)
     if (ACT[k] > 0) AK[na++] = k;
+  for (int b = 0; b < 256; b++) {
+    const int32_t v = ((GV[b & 15] + ((GV[b >> 4] * a1) >> 12)) * sheen) >> 8;
+    for (int z = 0; z < 5; z++) SHT[z * 256 + b] = (v * ZS[z]) >> 8;
+  }
   for (int32_t j = 0; j < na; j++)
     for (int n = 0; n < 16; n++)
       for (int z = 0; z < 5; z++) WT[j * 80 + n * 5 + z] = ((base + ((GV[n] * ZS[z]) >> 8)) * ACT[AK[j]]) >> 12;
+  memset(LB, 0, 3 * N);
   nl = 0;
   for (int32_t l = 0; l < NL; l++) {
     if (li[l] <= 0) continue;
@@ -578,28 +584,27 @@ void draw() {
       glowRow(GB, (y >> 2) + 1);
     }
     for (int32_t b = 0; b < 17; b++) GR[b] = (GA[b] * (4 - fy) + GB[b] * fy) >> 2;
+    int32_t gq = 0, gd = 0;
     for (int32_t x = 0; x < W; x++) {
+      if ((x & 3) == 0) {
+        gq = GR[x >> 2] << 2;
+        gd = GR[(x >> 2) + 1] - GR[x >> 2];
+      } else {
+        gq += gd;
+      }
       const int32_t p = y * W + x;
       const int32_t cz = CZ[p];
       const int32_t cov = cz & 31;
       int32_t R, G, B;
       if (cov > 0) {
         const int32_t z = cz >> 5;
-        const int32_t gb = x >> 2;
-        const int32_t fx = x & 3;
-        const int32_t glow = (GR[gb] * (4 - fx) + GR[gb + 1] * fx) >> 2;
+        const int32_t glow = gq >> 2;
         const int32_t lit = RIM[p] + (glow >> 5);
-        int32_t sh = 0;
-        if (glow > 256) {
-          const int32_t nb = NM[p];
-          sh = GV[nb & 15] + ((GV[nb >> 4] * a1) >> 12);
-          sh = (((sh * sheen) >> 8) * ((glow >> 4) * ZS[z] >> 8)) >> 10;
-        }
+        const int32_t sh = (SHT[((cz & 0xe0) << 3) | NM[p]] * (glow >> 4)) >> 10;
         uint8_t* q = LB + 3 * p;
-        R = ((ZC[z * 3] * lit) >> 8) + ((sh * 150) >> 8) + q[0];
-        G = ((ZC[z * 3 + 1] * lit) >> 8) + ((sh * 180) >> 8) + q[1];
-        B = ((ZC[z * 3 + 2] * lit) >> 8) + ((sh * 230) >> 8) + q[2];
-        q[0] = q[1] = q[2] = 0;
+        R = ((ZC[z * 3] * lit) >> 8) + ((sh * 5) >> 3) + q[0];
+        G = ((ZC[z * 3 + 1] * lit) >> 8) + ((sh * 3) >> 2) + q[1];
+        B = ((ZC[z * 3 + 2] * lit) >> 8) + ((sh * 7) >> 3) + q[2];
         if (cov < 16) {
           const int32_t c = cloth(x, y);
           const int32_t k = 16 - cov;
