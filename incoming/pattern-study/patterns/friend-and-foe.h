@@ -442,7 +442,7 @@ void draw() {
     CR[i * 3 + 2] = (uint8_t)col[2];
     for (int32_t a = 1; a < HL; a++) {
       const int32_t j = (cur + a) % HL;
-      const int32_t w = a * 20;
+      const int32_t w = a * a * 2;  // 2..98 of 256, the newest brightest
       add((HX[i * HL + j] + 128) >> 8, (HY[i * HL + j] + 128) >> 8, col[0], col[1], col[2], w << 8);
     }
   }

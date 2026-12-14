@@ -449,7 +449,7 @@ export function draw(display, params) {
       CR[i * 3 + 2] = COL[2];
       for (let a = 1; a < HL; a++) {
         const j = (cur + a) % HL;
-        const w = a * 20; // 20..140 of 256
+        const w = a * a * 2; // 2..98 of 256, the newest brightest
         add((st.hx[i * HL + j] + 128) >> 8, (st.hy[i * HL + j] + 128) >> 8, COL[0], COL[1], COL[2], w << 8);
       }
     }
