@@ -253,7 +253,7 @@ function readKnobs(st, kv) {
 const countOf = (st) => 16 + (((st.k1 + 4096) * 124) >> 13);
 const gapOf = (st) => 4 + (((st.k4 + 4096) * 18 + 4096) >> 13);
 const flightOf = (st) => 128 + ((st.k2 * 272) >> 13); // 16ths of an LED
-const spaceOf = (st) => 34 - ((st.k3 * 8) >> 12);
+const spaceOf = (st) => 56 - ((st.k3 * 20) >> 12);
 
 const wallAt = (st, x, y) => st.wm[(y >> 8) * W + (x >> 8)];
 // the dog jumps the gates; only the stones stop it
@@ -456,14 +456,15 @@ function begin(st) {
       st.g[cy * 32 + cx] = v < 0 ? 0 : v > 255 ? 255 : v;
     }
   }
-  // the flock in the top paddock, the dog behind it
-  const fx = 14 + rndInt(st, 36);
+  // the flock in the top paddock above the open gap, as close as they stand, and the dog behind it
   const n = countOf(st);
-  for (let i = 0; i < n; i++) drop(st, i, fx, 18, 8 + (n >> 4));
+  const spread = 1 + ((isqrt(n << 8) * spaceOf(st)) >> 9);
+  const fy = WB[0][a] - 4 - spread;
+  for (let i = 0; i < n; i++) drop(st, i, a, fy, spread);
   st.n = n;
   st.black = rndInt(st, n);
-  st.dx = (fx << 8) + 128;
-  st.dy = 4 << 8;
+  st.dx = (a << 8) + 128;
+  st.dy = (fy - spread - 5) << 8;
   st.mode = WORK;
   st.dest = 1;
   st.wi = 0;
@@ -591,7 +592,7 @@ function dogThink(st) {
       st.gt[1] = 0;
     }
     st.mode = REST;
-    st.timer = 2400 + rndInt(st, 1800);
+    st.timer = 900 + rndInt(st, 900);
     means(st);
     return 0;
   }
@@ -612,7 +613,7 @@ function dogThink(st) {
   const cx = (PSX[pw] / cnt) | 0;
   const cy = (PSY[pw] / cnt) | 0;
   const mx = (gc << 4) + 8;
-  const my = np > pw ? (WB[wi][gc] + 12) << 4 : (WB[wi][gc] - 10) << 4;
+  let my = np > pw ? (WB[wi][gc] + 12) << 4 : (WB[wi][gc] - 10) << 4;
   let far = -1;
   let fd = -1;
   let sum = 0;
@@ -628,6 +629,12 @@ function dogThink(st) {
     }
   }
   const rms = isqrt(((sum / cnt) | 0) << 4);
+  // a flock off to one side of the gap is first brought along the wall to its mouth
+  const side = cx - mx < 0 ? mx - cx : cx - mx;
+  if (side > (st.gw << 2)) {
+    const mouth = np > pw ? (WB[wi][gc] - 4) << 4 : (WB[wi][gc] + 6) << 4;
+    my = np > pw ? (cy < mouth ? cy : mouth) : cy > mouth ? cy : mouth;
+  }
   const fN = ((ra * isqrt(cnt << 8) * 3) >> 5) + 48;
   // is the flock getting any nearer the gap? if not, the dog comes in closer
   if ((st.tick & 63) === 0) {
@@ -802,9 +809,10 @@ function step(st) {
   const ra = spaceOf(st);
   const ra2 = ra * ra;
   const cl = 2048 + ((st.k3 * 1024) >> 12);
-  const calm = 64 - ((st.k3 * 40) >> 12);
+  const calm = ra * 2;
   const dgx = st.dx >> 4;
   const dgy = st.dy >> 4;
+  const dp = paddock(st.dx, st.dy);
   let near = 1 << 30;
   for (let i = 0; i < n; i++) {
     const x4 = st.sx[i] >> 4;
@@ -821,6 +829,7 @@ function step(st) {
     let na = 0;
     let rx = 0;
     let ry = 0;
+    const pi = st.pk[i];
     const gx0 = st.sx[i] >> 11;
     const gy0 = st.sy[i] >> 11;
     for (let gy = gy0 - 1; gy <= gy0 + 1; gy++) {
@@ -833,15 +842,18 @@ function step(st) {
           const qy = y4 - (st.sy[j] >> 4);
           const d2 = qx * qx + qy * qy;
           if (d2 >= RC2) continue;
-          nc++;
-          lx -= qx;
-          ly -= qy;
-          const vjx = st.vx[j];
-          const vjy = st.vy[j];
-          if ((vjx < 0 ? -vjx : vjx) + (vjy < 0 ? -vjy : vjy) >= 16) {
-            ax += vjx;
-            ay += vjy;
-            na++;
+          // a wall between them: they only keep out of each other's way
+          if (st.pk[j] === pi) {
+            nc++;
+            lx -= qx;
+            ly -= qy;
+            const vjx = st.vx[j];
+            const vjy = st.vy[j];
+            if ((vjx < 0 ? -vjx : vjx) + (vjy < 0 ? -vjy : vjy) >= 16) {
+              ax += vjx;
+              ay += vjy;
+              na++;
+            }
           }
           if (d2 < ra2) {
             const w = ra2 - d2;
@@ -865,14 +877,18 @@ function step(st) {
       if (yi > 2 && st.wm[(yi - 3) * W + xi]) oy += 24;
       if (yi < H - 3 && st.wm[(yi + 3) * W + xi]) oy -= 24;
     }
+    const gmx = x4 - ((st.gx[st.wi] << 4) + (st.gw << 3));
+    const gmy = y4 - (WB[st.wi][st.gx[st.wi]] << 4);
+    const gd2 = gmx * gmx + gmy * gmy;
     let vx = 0;
     let vy = 0;
+    let calmNow = false;
     if (st.bolt[i] > 0) {
       st.bolt[i]--;
       vx = ((st.wx[i] * vmax) >> 12) + (ox >> 2);
       vy = ((st.wy[i] * vmax) >> 12) + (oy >> 2);
-    } else if (dd2 < rs2) {
-      // inside the flight distance: away from the dog, toward the others, out of their way
+    } else if (dd2 < rs2 && pi === dp) {
+      // inside the flight distance, and no wall between: away from the dog, toward the others, out of their way
       const de = isqrt(dd2) + 1;
       let hx = (st.hx[i] >> 1) + ox * 48;
       let hy = (st.hy[i] >> 1) + oy * 48;
@@ -910,6 +926,7 @@ function step(st) {
       vy = (NY * sp) >> 12;
     } else {
       // out of it: go with the others, keep near them, graze
+      calmNow = !(st.mode === WORK && pi !== st.dest);
       if (na > 0) {
         vx = (((ax / na) | 0) * 7) >> 3;
         vy = (((ay / na) | 0) * 7) >> 3;
@@ -933,6 +950,25 @@ function step(st) {
           vx = (NX * 12) >> 12;
           vy = (NY * 12) >> 12;
         }
+      }
+      // pressed to the wall beside the gap, they edge along it to the opening
+      if (st.mode === WORK && pi !== st.dest) {
+        const wy = (pi > st.wi ? WB[st.wi][st.sx[i] >> 8] + 2 : WB[st.wi][st.sx[i] >> 8]) << 4;
+        const off = wy - y4 < 0 ? y4 - wy : wy - y4;
+        const gl = st.gx[st.wi] << 4;
+        const gr = (st.gx[st.wi] + st.gw) << 4;
+        if (off < 112 && (pi === st.wi || pi === st.wi + 1)) {
+          const pull = 12 - ((off * 12) >> 7);
+          if (x4 < gl + 16) vx += pull;
+          else if (x4 > gr - 16) vx -= pull;
+          else vy += pi === st.wi ? pull : -pull;
+        }
+      }
+      // through the gap, they move off it into the new grass
+      if (st.mode === WORK && pi === st.dest && gd2 < 4096 * 4) {
+        unit(gmx, gmy);
+        vx += (NX * 6) >> 12;
+        vy += pi > st.wi ? 6 : -6;
       }
       if (alert) st.wt[i] = 0;
       else if (st.wt[i] > 0) {
@@ -970,13 +1006,19 @@ function step(st) {
     if (vx < -72) vx = -72;
     if (vy > 72) vy = 72;
     if (vy < -72) vy = -72;
+    // grazing, it ambles: no sudden starts
+    if (calmNow) {
+      vx = st.vx[i] + ((vx - st.vx[i]) >> 2);
+      vy = st.vy[i] + ((vy - st.vy[i]) >> 2);
+    }
     st.nvx[i] = vx;
     st.nvy[i] = vy;
     const av = (vx < 0 ? -vx : vx) + (vy < 0 ? -vy : vy);
-    if (av > 4 && dd2 >= rs2) {
+    // it turns its head only when it walks, and slowly
+    if (av > 12 && (dd2 >= rs2 || pi !== dp)) {
       unit(vx, vy);
-      st.hx[i] += (NX - st.hx[i]) >> 3;
-      st.hy[i] += (NY - st.hy[i]) >> 3;
+      st.hx[i] += (NX - st.hx[i]) >> 4;
+      st.hy[i] += (NY - st.hy[i]) >> 4;
     }
   }
   st.near = near;
@@ -991,10 +1033,15 @@ function step(st) {
     const oy = st.sy[i];
     let nx = ox + vx;
     let ny = oy + vy;
-    if (nx < 256) nx = 256;
-    if (nx > (W << 8) - 257) nx = (W << 8) - 257;
-    if (ny < 256) ny = 256;
-    if (ny > (H << 8) - 257) ny = (H << 8) - 257;
+    // at the field's edge it stops, and so does what its neighbours copy from it
+    if (nx < 256 || nx > (W << 8) - 257) {
+      nx = nx < 256 ? 256 : (W << 8) - 257;
+      st.vx[i] = 0;
+    }
+    if (ny < 256 || ny > (H << 8) - 257) {
+      ny = ny < 256 ? 256 : (H << 8) - 257;
+      st.vy[i] = 0;
+    }
     if (wallAt(st, nx, oy) && !wallAt(st, ox, oy)) {
       // a step in the wall: round it, away from the wall
       nx = ox;
