@@ -212,7 +212,7 @@ function readKnobs(st, kv) {
 }
 
 const countOf = (st) => 1 + (((st.k1 + 4096) * 6 + 4096) >> 13);
-const RADII = [0, 6656, 4864, 4096, 3456, 3072, 2688, 2432]; // 256ths of an LED, by count
+const RADII = [0, 7168, 6144, 4864, 4096, 3712, 3456, 3200]; // 256ths of an LED, by count
 const handOf = (st) => 880 + Math.trunc((st.k2 * 2833) / 8192); // a fresh top's spin
 // the eye's hold, 16ths of a step
 const eyeOf = (st) => (st.k4 < 0 ? 192 + ((st.k4 * 176) >> 12) : 192 + ((st.k4 * 832) >> 12));
