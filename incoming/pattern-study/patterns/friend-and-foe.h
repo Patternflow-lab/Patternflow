@@ -41,7 +41,7 @@ constexpr int32_t PRE = 480;     // steps before the first frame, the room's ner
 constexpr int32_t HL = 8;        // tail points a player keeps, one every second step
 constexpr int32_t VMAX = 80;     // 256ths of an LED a step
 constexpr int32_t NEAR = 13;     // speed toward the target, 256ths of the distance a step
-constexpr int32_t TURN = 3;      // a step closes 1/8 of the gap to the wanted velocity
+constexpr int32_t TURN = 2;      // a player's choice, every other step, closes 1/4 of the gap to the wanted velocity
 constexpr int32_t RP = 512;      // personal space, 2 LEDs
 constexpr int32_t R2 = RP * RP;
 constexpr int32_t CELL = 9;      // grid cells of 2 LEDs, so the nine round a player hold everyone within 2 LEDs
@@ -108,9 +108,9 @@ static inline int32_t wx_(int32_t d) { return ((d + (W << 7)) & XM) - (W << 7); 
 static inline int32_t wy_(int32_t d) { return ((d + (H << 7)) & YM) - (H << 7); }
 
 static int32_t isqrt(int32_t n) {
+  if (n <= 0) return 0;
   int32_t res = 0;
-  int32_t bit = 1 << 28;  // nothing squared here reaches 2^30
-  while (bit > n) bit >>= 2;
+  int32_t bit = 1 << ((31 - __builtin_clz((uint32_t)n)) & ~1);  // the highest power of four not above n
   while (bit != 0) {
     if (n >= res + bit) {
       n -= res + bit;
@@ -219,7 +219,11 @@ static void step() {
     headG[c] = (int16_t)i;
   }
 
-  for (int32_t i = 0; i < n; i++) {
+  // half the players, every other one, look round and choose their step this
+  // step, the other half the next, each choosing twice as much at a time
+  const int32_t half = steps & 1;
+
+  for (int32_t i = half; i < n; i += 2) {
     int32_t qx = 0, qy = 0;
     const int32_t cx = px_[i] >> CELL;
     const int32_t cy = py_[i] >> CELL;
@@ -229,7 +233,9 @@ static void step() {
         for (int32_t j = headG[row + ((cx + ox) & (GW - 1))]; j >= 0; j = link_[j]) {
           if (j == i) continue;
           const int32_t dx = wx_(px_[i] - px_[j]);
+          if (dx >= RP || dx <= -RP) continue;
           const int32_t dy = wy_(py_[i] - py_[j]);
+          if (dy >= RP || dy <= -RP) continue;
           const int32_t d2 = dx * dx + dy * dy;
           if (d2 >= R2) continue;
           if (d2 == 0) {
@@ -246,7 +252,7 @@ static void step() {
     ay[i] = qy;
   }
 
-  for (int32_t i = 0; i < n; i++) {
+  for (int32_t i = half; i < n; i += 2) {
     const int32_t a = fr[i];
     const int32_t b = fo[i];
     int32_t tx, ty;
@@ -269,8 +275,8 @@ static void step() {
     }
     wx += DX;
     wy += DY;
-    vx[i] += sh(wx - vx[i], TURN) + ax[i];
-    vy[i] += sh(wy - vy[i], TURN) + ay[i];
+    vx[i] += sh(wx - vx[i], TURN) + (ax[i] << 1);
+    vy[i] += sh(wy - vy[i], TURN) + (ay[i] << 1);
   }
 
   for (int32_t i = 0; i < n; i++) {
@@ -440,9 +446,9 @@ void draw() {
     CR[i * 3] = (uint8_t)col[0];
     CR[i * 3 + 1] = (uint8_t)col[1];
     CR[i * 3 + 2] = (uint8_t)col[2];
-    for (int32_t a = 1; a < HL; a++) {
+    for (int32_t a = 3; a < HL; a++) {
       const int32_t j = (cur + a) % HL;
-      const int32_t w = a * a * 2;  // 2..98 of 256, the newest brightest
+      const int32_t w = a * a * 2;  // 18..98 of 256, the newest brightest
       add((HX[i * HL + j] + 128) >> 8, (HY[i * HL + j] + 128) >> 8, col[0], col[1], col[2], w << 8);
     }
   }

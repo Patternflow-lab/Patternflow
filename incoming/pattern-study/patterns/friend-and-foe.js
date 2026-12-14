@@ -27,7 +27,7 @@ const PRE = 480; // steps before the first frame, the room's nerve high all thro
 const HL = 8; // tail points a player keeps, one every second step
 const VMAX = 80; // 256ths of an LED a step, about 19 LEDs a second
 const NEAR = 13; // speed toward the target, 256ths of the distance a step
-const TURN = 3; // a step closes 1/8 of the gap to the wanted velocity
+const TURN = 2; // a player's choice, every other step, closes 1/4 of the gap to the wanted velocity
 const RP = 512; // personal space, 2 LEDs
 const R2 = RP * RP;
 const CELL = 9; // grid cells of 2 LEDs, so the nine round a player hold everyone within 2 LEDs
@@ -76,9 +76,9 @@ const SIN = new Int32Array(4096);
 const FB = new Uint8Array(W * H * 3);
 
 function isqrt(n) {
+  if (n <= 0) return 0;
   let res = 0;
-  let bit = 1 << 28; // nothing squared here reaches 2^30
-  while (bit > n) bit >>= 2;
+  let bit = 1 << ((31 - Math.clz32(n)) & ~1); // the highest power of four not above n
   while (bit !== 0) {
     if (n >= res + bit) {
       n -= res + bit;
@@ -273,8 +273,12 @@ function step(st) {
     head[c] = i;
   }
 
+  // half the players, every other one, look round and choose their step this
+  // step, the other half the next, each choosing twice as much at a time
+  const half = st.steps & 1;
+
   // pushes off anyone too near
-  for (let i = 0; i < n; i++) {
+  for (let i = half; i < n; i += 2) {
     let px = 0;
     let py = 0;
     const cx = x[i] >> CELL;
@@ -285,7 +289,9 @@ function step(st) {
         for (let j = head[row + ((cx + ox) & (GW - 1))]; j >= 0; j = link[j]) {
           if (j === i) continue;
           const dx = wx_(x[i] - x[j]);
+          if (dx >= RP || dx <= -RP) continue;
           const dy = wy_(y[i] - y[j]);
+          if (dy >= RP || dy <= -RP) continue;
           const d2 = dx * dx + dy * dy;
           if (d2 >= R2) continue;
           if (d2 === 0) {
@@ -303,7 +309,7 @@ function step(st) {
   }
 
   // each walks toward their target
-  for (let i = 0; i < n; i++) {
+  for (let i = half; i < n; i += 2) {
     const a = fr[i];
     const b = fo[i];
     let tx;
@@ -328,8 +334,8 @@ function step(st) {
     }
     wx += DX;
     wy += DY;
-    vx[i] += sh(wx - vx[i], TURN) + ax[i];
-    vy[i] += sh(wy - vy[i], TURN) + ay[i];
+    vx[i] += sh(wx - vx[i], TURN) + (ax[i] << 1);
+    vy[i] += sh(wy - vy[i], TURN) + (ay[i] << 1);
   }
 
   for (let i = 0; i < n; i++) {
@@ -447,9 +453,9 @@ export function draw(display, params) {
       CR[i * 3] = COL[0];
       CR[i * 3 + 1] = COL[1];
       CR[i * 3 + 2] = COL[2];
-      for (let a = 1; a < HL; a++) {
+      for (let a = 3; a < HL; a++) {
         const j = (cur + a) % HL;
-        const w = a * a * 2; // 2..98 of 256, the newest brightest
+        const w = a * a * 2; // 18..98 of 256, the newest brightest; the two before 18 would hardly show
         add((st.hx[i * HL + j] + 128) >> 8, (st.hy[i * HL + j] + 128) >> 8, COL[0], COL[1], COL[2], w << 8);
       }
     }
