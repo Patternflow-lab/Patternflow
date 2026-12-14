@@ -935,5 +935,6 @@
   "windtorus": { "label": "펄서 바람의 고리와 잔물결", "color": "#6f8cff" },
   "maserdisk": { "label": "속도가 맞는 길에서만 켜지는 메이저 원반", "color": "#ff7a4a" },
   "lagbeam": { "label": "빛의 걸음에 휘는 빛살", "color": "#b9c4e8" },
-  "imitation": { "label": "한 몸짓을 돌려 받는 카논", "color": "#f4a6d7" }
+  "imitation": { "label": "한 몸짓을 돌려 받는 카논", "color": "#f4a6d7" },
+  "laning": { "label": "마주 걸으며 줄로 갈라지는 무리", "color": "#e0a43a" }
 }
