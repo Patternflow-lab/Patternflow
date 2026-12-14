@@ -643,7 +643,9 @@ void draw() {
     const int32_t h8 = (r8 * WZ[i]) >> 14;
     const int32_t px = (ca * e1x + sa * e2x) >> 14;
     const int32_t py = (ca * e1y + sa * e2y) >> 14;
-    const int32_t X8 = CX8 + ((rc * px) >> 14) + ((h8 * nx) >> 14);
+    // a moving pulsar's gas squeezes its tail: across the tail the wind closes in as it ages, to 0.4 at full kick
+    const int32_t wsq = 4096 - ((k1V * (WG[i] < 256 ? WG[i] : 256) * 154) >> 16);
+    const int32_t X8 = CX8 + (((((rc * px) >> 14) + ((h8 * nx) >> 14)) * wsq) >> 12);
     const int32_t wg0 = WG[i];
     const int32_t Y8 = cy8 - ((rc * py) >> 14) - ((h8 * ny) >> 14) + ((((wg0 * wg0) >> 8) * k1V) >> 6);
     const int32_t q = QT[r >> 8];

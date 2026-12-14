@@ -548,7 +548,9 @@ export function draw(display, params) {
     const h8 = (r8 * st.wz[i]) >> 14;
     const px = (ca * e1x + sa * e2x) >> 14;
     const py = (ca * e1y + sa * e2y) >> 14;
-    const X8 = CX8 + ((rc * px) >> 14) + ((h8 * nx) >> 14);
+    // a moving pulsar's gas squeezes its tail: across the tail the wind closes in as it ages, to 0.4 at full kick
+    const wsq = 4096 - ((st.k1 * (st.wg[i] < 256 ? st.wg[i] : 256) * 154) >> 16);
+    const X8 = CX8 + (((((rc * px) >> 14) + ((h8 * nx) >> 14)) * wsq) >> 12);
     const wg0 = st.wg[i];
     const Y8 = cy8 - ((rc * py) >> 14) - ((h8 * ny) >> 14) + ((((wg0 * wg0) >> 8) * st.k1) >> 6);
     // toward us: -sin(a) sin(th); speed beta (rs / r)^1.5
