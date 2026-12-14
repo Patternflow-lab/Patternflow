@@ -425,10 +425,10 @@ function hazard(st, i, x, y) {
   const n = NN[i];
   // the damp climbs from the floor; above its line the wall flakes a quarter as often
   const line = H - (((st.k3 + 4096) * H) >> 13);
-  let h = y >= line ? 1600 : 400;
-  // fresh paint holds; it takes about three minutes to grow brittle
+  let h = y >= line ? 2400 : 600;
+  // fresh paint holds; it takes about a minute to grow brittle
   const age = st.t - CBIRTH[c];
-  h = (h * (512 + Math.min(3584, age >> 1))) >> 12;
+  h = (h * (512 + Math.min(3584, age))) >> 12;
   // an edge already lifting or a hole next to it makes the coat let go far more easily
   let edge = false;
   if ((x > 1 && NN[i - 2] < n) || (x < W - 2 && NN[i + 2] < n) || (y > 1 && NN[i - 2 * W] < n) || (y < H - 2 && NN[i + 2 * W] < n)) edge = true;
@@ -544,7 +544,8 @@ function painter(st) {
       // which way the painter mends this time
       const k4 = st.k4;
       const pp = k4 <= 0 ? 600 + ((-k4 * 3300) >> 12) : Math.max(0, 600 - ((k4 * 600) >> 12));
-      const pf = k4 >= 0 ? 200 + ((k4 * 2700) >> 12) : Math.max(0, 200 - ((-k4 * 200) >> 12));
+      // the whole wall only when the knob asks for it: it grows with the square of the turn
+      const pf = k4 > 0 ? (((k4 * k4) >> 12) * 3000) >> 12 : 0;
       const u = rndInt(st, 4096);
       st.pend = u < pp ? 2 : u < pp + pf ? 3 : 1;
     }
@@ -561,8 +562,8 @@ function painter(st) {
   if (st.prow > st.py1) {
     st.mode = 0;
     if (st.wear < 0) st.wear = 0;
-    // the painter rests between jobs, so a wet wall can get ahead of the painting
-    st.rest = 360 + rndInt(st, 480);
+    // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the painting
+    st.rest = 180 + Math.min(600, ((st.px1 - st.px0 + 1) * (st.py1 - st.py0 + 1)) >> 3) + rndInt(st, 240);
   }
 }
 

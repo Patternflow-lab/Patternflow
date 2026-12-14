@@ -456,10 +456,10 @@ static int32_t hazard(int32_t i, int32_t x, int32_t y) {
   const int32_t n = NN[i];
   // the damp climbs from the floor; above its line the wall flakes a quarter as often
   const int32_t line = H - (((k3V + 4096) * H) >> 13);
-  int32_t h = y >= line ? 1600 : 400;
-  // fresh paint holds; it takes about three minutes to grow brittle
+  int32_t h = y >= line ? 2400 : 600;
+  // fresh paint holds; it takes about a minute to grow brittle
   const int32_t age = t - CBIRTH[c];
-  h = (h * (512 + imin(3584, age >> 1))) >> 12;
+  h = (h * (512 + imin(3584, age))) >> 12;
   // an edge already lifting or a hole next to it makes the coat let go far more easily
   bool edge = false;
   if ((x > 1 && NN[i - 2] < n) || (x < W - 2 && NN[i + 2] < n) || (y > 1 && NN[i - 2 * W] < n) || (y < H - 2 && NN[i + 2 * W] < n)) edge = true;
@@ -576,7 +576,8 @@ static void painter() {
       // which way the painter mends this time
       const int32_t k4 = k4V;
       const int32_t pp = k4 <= 0 ? 600 + ((-k4 * 3300) >> 12) : imax(0, 600 - ((k4 * 600) >> 12));
-      const int32_t pf = k4 >= 0 ? 200 + ((k4 * 2700) >> 12) : imax(0, 200 - ((-k4 * 200) >> 12));
+      // the whole wall only when the knob asks for it: it grows with the square of the turn
+      const int32_t pf = k4 > 0 ? (((k4 * k4) >> 12) * 3000) >> 12 : 0;
       const int32_t u = rndInt(4096);
       pend = u < pp ? 2 : u < pp + pf ? 3 : 1;
     }
@@ -593,8 +594,8 @@ static void painter() {
   if (prow > py1) {
     mode = 0;
     if (wear < 0) wear = 0;
-    // the painter rests between jobs, so a wet wall can get ahead of the painting
-    rest = 360 + rndInt(480);
+    // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the painting
+    rest = 180 + imin(600, ((px1 - px0 + 1) * (py1 - py0 + 1)) >> 3) + rndInt(240);
   }
 }
 
