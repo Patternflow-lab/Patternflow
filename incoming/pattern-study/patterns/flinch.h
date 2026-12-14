@@ -203,8 +203,8 @@ static void prep(int32_t k) {
   } else {
     const int32_t bf = (a4 * 92) >> 8;
     const int32_t br = (a4 * 58) >> 8;
-    const int32_t ta = (a4 * 72) >> 8;
-    const int32_t tb = (a4 * 80) >> 8;
+    const int32_t ta = (a4 * 64) >> 8;
+    const int32_t tb = (a4 * 26) >> 8;
     frf[k] = 16777216 / (bf * bf + 1);
     frr[k] = 16777216 / (br * br + 1);
     frta[k] = 16777216 / (ta * ta + 1);
@@ -229,7 +229,8 @@ static inline int32_t shapeAt(int32_t k, int32_t u4, int32_t v4) {
   int32_t val = SHP[d];
   const int32_t tu = u4 + ((a4 * 270) >> 8);
   if (tu > -a4 && tu < a4) {
-    int32_t e = ((tu * tu * frta[k]) >> 16) + ((v4 * v4 * frtb[k]) >> 16);
+    const int32_t tv = av - ((a4 * 52) >> 8) - ((tu < 0 ? -tu : 0) >> 1);
+    int32_t e = ((tu * tu * frta[k]) >> 16) + ((tv * tv * frtb[k]) >> 16);
     if (e > 511) e = 511;
     if (SHP[e] > val) val = SHP[e];
   }

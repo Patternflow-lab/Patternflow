@@ -17,7 +17,7 @@
 // Knob 4: Memory. How the crowns learn: at -1 never, so every shadow leaves a wake, at the opening a crown learns how dark the fish that keep crossing it are and lets shadows that light pass, forgetting in about twenty seconds, at 1 it learns in one pass and remembers for minutes, so only strangers and the ray still shut anything.
 //
 // What the picture is. A coral boulder seen straight on under clear water, lit from above, its lumpy face grey-green with patches of lilac and olive. Set into it are tube worms, each showing two spiral crowns side by side over the mouth of its tube, banded like little fir trees in its own colours. Fish swim between the wall and the sun, and only their shadows show, soft fish shapes sliding over the coral and the crowns. A worm watches for the light to drop: when a shadow comes over it faster and darker than it can bear, it pulls both crowns into its tube in a tenth of a second and plugs it with a pale lid, waits, and lets them out again slowly, a narrow bud first and then the full whorls. Each shadow it feels, whether it flinched or not, teaches it that shade, so after a few passes it flinches only at a darker one, and the lesson wears off when nothing comes. The resident fish keep to their own ground, which wanders slowly over the wall, so the crowns there grow used to them and stay out as they pass, and the edge of that ground, where the fish have just started to go, flinches. Every five to ten seconds a stranger, bigger and darker than the residents, crosses straight over and leaves a wake of shut tubes behind it. Every minute or two a ray glides over: everything under its wings shuts, the crowns it frightened forget what they had learned, and the whole wall stays jumpy for a while after.
-// The model. Everything is integers, 60 steps a second. Positions are in 256ths of an LED. A worm adds up the shade every fish casts on its crowns, so a shoal weighs more than one of its fish, and compares that with a slow average of it, about two seconds long; the difference is the stimulus. While the stimulus is past its base threshold the worm learns it, moving a remembered shade up toward it; it flinches only when the stimulus beats that remembered shade by half its base threshold. The memory decays a little each step, and while the ray is near it counts for a fifth. Fish steer toward targets by the sign of a cross product, no angles taken. A shadow is a soft ellipse, narrower behind, with a tail lobe; the ray's is a diamond. The crowns are cones drawn row by row with antialiased edges, banded by a sine on their height that slants with the side, swayed by a surge that runs up the wall. Before the first frame the reef runs for thirty seconds.
+// The model. Everything is integers, 60 steps a second. Positions are in 256ths of an LED. A worm adds up the shade every fish casts on its crowns, so a shoal weighs more than one of its fish, and compares that with a slow average of it, about two seconds long; the difference is the stimulus. While the stimulus is past its base threshold the worm learns it, moving a remembered shade up toward it; it flinches only when the stimulus beats that remembered shade by half its base threshold. The memory decays a little each step, and while the ray is near it counts for a fifth. Fish steer toward targets by the sign of a cross product, no angles taken. A shadow is a soft ellipse, narrower behind, with a forked tail of two splayed prongs; the ray's is a diamond. The crowns are cones drawn row by row with antialiased edges, banded by a sine on their height that slants with the side, swayed by a surge that runs up the wall. Before the first frame the reef runs for thirty seconds.
 
 const W = 64;
 const H = 128;
@@ -291,8 +291,8 @@ function prep(st, k) {
   } else {
     const bf = (a4 * 92) >> 8;
     const br = (a4 * 58) >> 8;
-    const ta = (a4 * 72) >> 8;
-    const tb = (a4 * 80) >> 8;
+    const ta = (a4 * 64) >> 8;
+    const tb = (a4 * 26) >> 8;
     st.frf[k] = Math.floor(16777216 / (bf * bf + 1));
     st.frr[k] = Math.floor(16777216 / (br * br + 1));
     st.frta[k] = Math.floor(16777216 / (ta * ta + 1));
@@ -317,10 +317,11 @@ function shapeAt(st, k, u4, v4) {
   let d = ((u4 * u4 * st.fra[k]) >> 16) + ((v4 * v4 * (u4 >= 0 ? st.frf[k] : st.frr[k])) >> 16);
   if (d > 511) d = 511;
   let val = SHP[d];
-  // the tail, a lobe behind the body
+  // the tail, two prongs splayed behind the body
   const tu = u4 + ((a4 * 270) >> 8);
   if (tu > -a4 && tu < a4) {
-    let e = ((tu * tu * st.frta[k]) >> 16) + ((v4 * v4 * st.frtb[k]) >> 16);
+    const tv = av - ((a4 * 52) >> 8) - ((tu < 0 ? -tu : 0) >> 1);
+    let e = ((tu * tu * st.frta[k]) >> 16) + ((tv * tv * st.frtb[k]) >> 16);
     if (e > 511) e = 511;
     if (SHP[e] > val) val = SHP[e];
   }
