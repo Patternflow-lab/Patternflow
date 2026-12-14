@@ -939,5 +939,6 @@
   "pleat": { "label": "주름이 삼킨 종이", "color": "#c98b6b" },
   "gridlock": { "label": "엇갈려 건너다 비스듬히 막히는 무리", "color": "#e0a43a" },
   "balancing": { "label": "무게를 맞춰 얹는 돌탑", "color": "#b8a48a" },
+  "overflow": { "label": "넘쳐 아래로 나누는 잔", "color": "#e86a9c" },
   "beadcurtain": { "label": "지나가는 몸이 가르고 돌려 놓는 구슬발", "color": "#5fc9b4" }
 }
