@@ -84,6 +84,8 @@ static uint32_t seed = 1;
 static int32_t lx = CX8, ly = CY8, hd = 0, sp = 0, tr = 0, tt = 0, ts = 80, ph = 0;
 static int32_t rest = 0, rw = 0, cad = 0, cw = 0, mood = 2048, mt = 2048, mw = 0;
 static int32_t headI = 0;
+// the key: the point the voices turn about, its two phases and where it is
+static int32_t pa = 0, pb = 0, qx = CX8, qy = CY8;
 // the knobs as the voices have them, eased, and the size each voice is drawn at
 static int32_t ang = 1024, lag8 = 48 * 256, dim = 0;
 static int32_t sc[NV];
@@ -277,9 +279,9 @@ static void voicePlace(int k) {
   const int32_t b = (a - 1) & HM;
   const int32_t x = HX[a] + (((HX[b] - HX[a]) * f) >> 8);
   const int32_t y = HY[a] + (((HY[b] - HY[a]) * f) >> 8);
-  // in a square frame: half the panel's width and half its height are each 16384
-  int32_t u = (x - CX8) * 2;
-  const int32_t v = y - CY8;
+  // about the key, in a square frame: half the panel's width and half its height are each 16384
+  int32_t u = (x - qx) * 2;
+  const int32_t v = y - qy;
   int32_t v2 = v;
   if (k > 0) {
     u = (u * sc[k]) >> 12;
@@ -290,11 +292,16 @@ static void voicePlace(int k) {
   const int32_t s = SIN[an];
   const int32_t ru = (u * c - v2 * s) >> 14;
   const int32_t rv = (u * s + v2 * c) >> 14;
-  VP[0] = CX8 + (ru >> 1);
-  VP[1] = CY8 + rv;
+  VP[0] = qx + (ru >> 1);
+  VP[1] = qy + rv;
 }
 
 static void stepLeader() {
+  // the key moves round once in 47 s across and once in 78 s up and down
+  pa = (pa + 23) & 65535;
+  pb = (pb + 14) & 65535;
+  qx = CX8 + ((SIN[pa >> 4] * 1536) >> 14);
+  qy = CY8 + ((SIN[pb >> 4] * 3072) >> 14);
   // the mood wanders: a new target every ten to thirty seconds
   if (--mw <= 0) {
     mt = rndInt(4097);
@@ -320,17 +327,17 @@ static void stepLeader() {
     cw = 1500 + rndInt(2400);
   }
   tr += (tt - tr) >> 5;
-  // turn back toward the middle outside an ellipse 0.7 of the way to the edges, or always in a dive
-  const int32_t du = (lx - CX8) * 2;
-  const int32_t dv = ly - CY8;
+  // turn back toward the key outside an ellipse 0.62 of the way to the edges, or always in a dive
+  const int32_t du = (lx - qx) * 2;
+  const int32_t dv = ly - qy;
   const int32_t r2 = du * du + dv * dv;
-  const int32_t lim = 131538000;
+  const int32_t lim = 103185000;
   const int32_t hi = hd >> 4;
   const int32_t c = COSI(hi);
   const int32_t s = SIN[hi & 4095];
   if (r2 > lim || cad > 0) {
-    const int32_t tx = CX8 - lx;
-    const int32_t ty = CY8 - ly;
+    const int32_t tx = qx - lx;
+    const int32_t ty = qy - ly;
     const int32_t z = c * ty - s * tx;
     const int32_t g = cad > 0 ? 260 : imin(700, (r2 - lim) / 262144);
     hd += z > 0 ? g : -g;
@@ -360,12 +367,12 @@ static void step() {
   else if (lag8 > lt) lag8 = imax(lt, lag8 - 96);
   if (dim < k4V) dim = imin(k4V, dim + 24);
   else if (dim > k4V) dim = imax(k4V, dim - 24);
-  // each voice is drawn smaller than the one before by up to 27%, about the middle
+  // each voice is drawn smaller than the one before by up to 27%, about the key
   const int32_t ratio = 4096 - ((dim * 1100) >> 12);
   sc[0] = 4096;
   for (int k = 1; k < NV; k++) sc[k] = (sc[k - 1] * ratio) >> 12;
-  // the light fades with a half-life of 0.6 s and three quarters of the lag
-  const int32_t hl = 36 + ((lag8 * 3) >> 10);
+  // the light fades with a half-life of 0.9 s and the whole lag
+  const int32_t hl = 54 + (lag8 >> 8);
   const int32_t dk = 65536 - 45426 / hl;
   for (int p = 0; p < NPIX; p++) {
     if (PR[p] == 0 && PG[p] == 0 && PB[p] == 0) continue;
@@ -416,6 +423,8 @@ static void begin() {
   hd = rndInt(65536);
   mood = rndInt(4097);
   mt = mood;
+  pa = (int32_t)(seed & 65535u);
+  pb = (int32_t)((seed >> 16) & 65535u);
   mw = 600 + rndInt(1200);
   rw = 600 + rndInt(1200);
   cw = 900 + rndInt(1800);
