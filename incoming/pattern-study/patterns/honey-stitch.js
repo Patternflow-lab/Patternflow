@@ -16,7 +16,7 @@
 // Knob 3: Body. How thick the honey is: at -1 runny, a thin quick thread that winds small tight coils, at the opening a thread about three LEDs across, at 1 a fat slow rope that swings wide lazy loops and stands up glossy where it crosses itself.
 // Knob 4: Traverse. How the rail that carries the nozzles slides sideways: at -1 it stands still, at the opening it drifts a couple of LEDs, at 1 it sweeps a dozen LEDs back and forth so the stitches lean, zigzag and cross the next lane.
 //
-// What the picture is. A dark rubber belt seen from above and a little aslant, ribbed along its length, running down the panel under a warm lamp at the top left. A row of nozzles hangs over its top, and from each a glossy thread of honey falls to the belt. Where a thread lands it does not lie straight: a viscous thread pushed down faster than it can flow away bends and coils, and the belt drags the coil downstream while it forms. Seen against the belt, the trace is the record of that fight: when the belt is slow the coils fall one beside the next into a chain, when it is a little faster they open into loops that alternate side to side, then into figure eights and meanders, and when the belt runs faster than the honey the thread is drawn out straight. The belt's speed wanders by an eighth over a minute or two, so the stitch slides between these. Each thread breathes a little in thickness. Every half minute to a minute and a quarter a thread thins, snaps and leaves a bead, the nozzle stands dry, lets one drop fall, and starts again with a small heap of coils. Every two to four minutes a nozzle is fed from another jar, acacia pale, clover gold, amber, heather red-gold, and the new honey rides down its lane behind the old.
+// What the picture is. A dark rubber belt seen from above and a little aslant, ribbed along its length, running down the panel under a warm lamp at the top left. A row of nozzles hangs over its top, and from each a glossy thread of honey falls to the belt. Where a thread lands it does not lie straight: a viscous thread pushed down faster than it can flow away bends and coils, and the belt drags the coil downstream while it forms. Seen against the belt, the trace is the record of that fight: when the belt is slow the coils fall one beside the next into a chain, when it is a little faster they open into loops that alternate side to side, then into figure eights and meanders, and when the belt runs faster than the honey the thread is drawn out straight. The belt's speed wanders by an eighth over a minute or two, so the stitch slides between these. Each thread breathes a little in thickness. Every half minute to a minute and a quarter a thread thins, snaps and leaves a bead, the nozzle stands dry, lets one drop fall, and starts again with a small heap of coils. Every two to four minutes a nozzle is fed from another jar, from pale acacia and linden through clover gold to heather red and buckwheat brown, and the new honey rides down its lane behind the old.
 // The model. Everything is integers, 120 steps a second, positions in 256ths of an LED. Each thread's contact point is held as its offset from the point under its nozzle and the heading in which it lays honey. It moves at the laying speed along that heading, plus the belt, minus the rail's sideways motion, and the heading turns at a curvature equal to the cross product of the offset with the heading over the coil radius squared, so a contact point that lies to one side of the nozzle bends back round it: that one rule gives the coil, the loops, the meanders and the straight line. The belt is a ring of 256 rows of 16-bit cells: the honey's height in 8 bits, which jar it came from in 5, and a 3-bit tag of when it was laid, so a thread lands on top of an older thread instead of on its own fresh trail. The picture blends the two rows each LED falls between, takes the slope from the four neighbours for the lamp's highlight and the honey's glow, and reads one LED up and to the left for the shadow. Before the first frame the belt runs for twenty-five seconds.
 
 const W = 64;
@@ -41,14 +41,14 @@ const RAILW = [0, 22, 30, 38, 46, 56, 66, 76, 86, 96, 108]; // rail phase a step
 
 // honey from eight jars: thin, mid and thick colour
 const JARS = [
-  [255, 236, 120, 255, 200, 52, 230, 136, 16], // acacia
-  [255, 224, 96, 255, 184, 36, 226, 120, 12], // clover
-  [255, 210, 80, 255, 164, 28, 214, 100, 10], // wildflower
-  [255, 196, 72, 250, 146, 24, 200, 84, 10], // amber
-  [255, 186, 76, 246, 130, 26, 190, 70, 12], // heather
-  [255, 214, 100, 252, 170, 44, 220, 112, 22], // orange blossom
-  [255, 228, 128, 255, 196, 70, 232, 140, 34], // lime
-  [255, 202, 88, 252, 154, 30, 206, 92, 12], // forest
+  [255, 246, 170, 252, 214, 84, 232, 170, 36], // acacia
+  [250, 242, 150, 242, 204, 64, 210, 150, 26], // linden
+  [255, 232, 130, 255, 200, 56, 232, 150, 20], // clover
+  [255, 222, 120, 255, 180, 46, 236, 126, 16], // orange blossom
+  [255, 204, 96, 248, 148, 30, 208, 96, 12], // wildflower
+  [255, 184, 110, 236, 116, 40, 180, 62, 18], // heather
+  [240, 160, 80, 200, 90, 24, 140, 46, 10], // chestnut
+  [220, 130, 60, 168, 70, 18, 112, 34, 8], // buckwheat
 ];
 
 // a 4096-step sine in 16384ths
