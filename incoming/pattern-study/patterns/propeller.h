@@ -207,7 +207,7 @@ void setup() {
   for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((235 * isqrt64((65536 * i) / (i + 150))) / 256);
   {
     static const int16_t st[7][4] = {
-        {0, 120, 8, 2}, {40, 190, 30, 6}, {90, 245, 92, 18}, {140, 255, 160, 52}, {190, 255, 220, 140}, {225, 250, 240, 215}, {255, 205, 222, 255},
+        {0, 120, 8, 2}, {40, 190, 30, 6}, {90, 245, 92, 18}, {140, 255, 160, 52}, {190, 255, 220, 140}, {225, 250, 240, 215}, {255, 150, 190, 255},
     };
     for (int k = 0; k < 6; k++) {
       const int32_t a = st[k][0];
@@ -652,7 +652,7 @@ void draw() {
   }
   // the white dwarf, pulsing as its poles sweep past us
   const int32_t pa = (int32_t)(psiV >> 20);
-  const int32_t pul = 50000 + COS((pa * 2) & 4095) + imin(40000, flashV * 8);
+  const int32_t pul = 1500 + (((COS((pa * 2) & 4095) + 16384) * 5) >> 3) + imin(40000, flashV * 8);
   splat(WX8, WY8, pul, 255);
   for (int p = 0; p < NPIX; p++) {
     const int32_t v = LL[p];

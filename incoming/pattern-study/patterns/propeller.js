@@ -133,7 +133,7 @@ const RB = new Uint8Array(256);
     [140, 255, 160, 52],
     [190, 255, 220, 140],
     [225, 250, 240, 215],
-    [255, 205, 222, 255],
+    [255, 150, 190, 255],
   ];
   for (let k = 0; k < st.length - 1; k++) {
     const a = st[k][0];
@@ -614,7 +614,7 @@ export function draw(display, params) {
   }
   // the white dwarf, pulsing as its poles sweep past us
   const pa = st.psi >>> 20;
-  const pul = 50000 + COS((pa * 2) & 4095) + Math.min(40000, st.flash * 8);
+  const pul = 1500 + (((COS((pa * 2) & 4095) + 16384) * 5) >> 3) + Math.min(40000, st.flash * 8);
   splat(WX8, WY8, pul, 255);
   for (let p = 0; p < NPIX; p++) {
     const v = LL[p];
