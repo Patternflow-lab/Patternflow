@@ -955,5 +955,6 @@
   "sandlight": { "label": "빛 위의 모래를 밀어 그리는 그림", "color": "#e0a85c" },
   "asterism": { "label": "돌 속 바늘 결이 등불을 모아 그은 별빛", "color": "#5b78e6" },
   "shadowreflex": { "label": "그림자에 움츠렸다 익숙해지는 깃털 왕관", "color": "#e86a3a" },
-  "heroescowards": { "label": "친구와 적 사이로 걷거나 친구 뒤로 숨는 놀이", "color": "#d9a03f" }
+  "heroescowards": { "label": "친구와 적 사이로 걷거나 친구 뒤로 숨는 놀이", "color": "#d9a03f" },
+  "ropecoil": { "label": "벨트 위에 저절로 감기는 꿀 줄기", "color": "#c46f1a" }
 }
