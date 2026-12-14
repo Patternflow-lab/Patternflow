@@ -12,12 +12,12 @@
 // @knobs Wary=-1..1, Tubes=0..4, Shoal=-1..1, Memory=-1..1
 //
 // Knob 1: Wary. How little shadow a crown can bear: at -1 bold crowns that only a dark, sudden shadow shuts and that are back out in a second and a half, at the opening a shadow of medium weight shuts them for a second and they take three to come out, at 1 a faint shade shuts them for three seconds and they take seven, so most of the wall is bare tubes with a few crowns peeking.
-// Knob 2: Tubes. How many worms the coral holds: fourteen big ones at 0, about forty at the opening, a hundred and twelve close-set at 4; new ones unfurl from their tubes and those that go pull in, so the count never pops.
+// Knob 2: Tubes. How many worms the coral holds: sixteen big ones at 0, about fifty at the opening, a hundred and twelve close-set at 4; new ones unfurl from their tubes and those that go pull in, so the count never pops.
 // Knob 3: Shoal. What swims over: at -1 one big slow fish whose soft shadow few crowns flinch from, at the opening three or four of middle size each on its own ground, at 1 a shoal of fourteen small fish that keep together and sweep wide.
-// Knob 4: Memory. How the crowns learn: at -1 never, so every shadow leaves a wake, at the opening a crown that has been shaded three or four times lets that shadow pass and forgets in half a minute, at 1 one or two passes are enough and the lesson lasts for minutes, so only strangers and the ray still shut anything.
+// Knob 4: Memory. How the crowns learn: at -1 never, so every shadow leaves a wake, at the opening a crown learns how dark the fish that keep crossing it are and lets shadows that light pass, forgetting in about twenty seconds, at 1 it learns in one pass and remembers for minutes, so only strangers and the ray still shut anything.
 //
-// What the picture is. A coral boulder seen straight on under clear water, lit from above, its lumpy face in tan, lilac and olive. Set into it are tube worms, each showing two spiral crowns side by side over the mouth of its tube, banded like little fir trees in its own colours. Fish swim between the wall and the sun, and only their shadows show, soft fish shapes sliding over the coral and the crowns. A worm watches for the light to drop: when a shadow comes over it faster and darker than it can bear, it pulls both crowns into its tube in a tenth of a second, waits, and lets them out again slowly, a narrow bud first and then the full whorls. Each shadow it feels, whether it flinched or not, makes the next one easier to bear, and that wears off when nothing comes. The resident fish keep to their own ground, which wanders slowly over the wall, so the crowns there grow used to them and stay out as they pass, and the edge of that ground, where the fish have just started to go, flinches. Every ten to twenty seconds a stranger crosses straight over and leaves a wake of shut tubes behind it. Every minute or two a ray glides over: everything under its wings shuts, the crowns it frightened forget what they had learned, and the whole wall stays jumpy for a while after.
-// The model. Everything is integers, 60 steps a second. Positions are in 256ths of an LED. A worm compares the shade at its crowns with a slow average of it, about a second long; the difference is the stimulus. A rise past its base threshold counts as one shadow felt and adds to its habituation, which raises the threshold it must pass to flinch, up to five times; habituation decays a little each step. Fish steer toward targets by the sign of a cross product, no angles taken. A shadow is a soft ellipse, narrower behind, with a tail lobe; the ray's is a diamond. The crowns are cones drawn row by row with antialiased edges, banded by a sine on their height that slants with the side, swayed by a surge that runs up the wall. Before the first frame the reef runs for thirty seconds.
+// What the picture is. A coral boulder seen straight on under clear water, lit from above, its lumpy face in tan, lilac and olive. Set into it are tube worms, each showing two spiral crowns side by side over the mouth of its tube, banded like little fir trees in its own colours. Fish swim between the wall and the sun, and only their shadows show, soft fish shapes sliding over the coral and the crowns. A worm watches for the light to drop: when a shadow comes over it faster and darker than it can bear, it pulls both crowns into its tube in a tenth of a second, waits, and lets them out again slowly, a narrow bud first and then the full whorls. Each shadow it feels, whether it flinched or not, teaches it that shade, so after a few passes it flinches only at a darker one, and the lesson wears off when nothing comes. The resident fish keep to their own ground, which wanders slowly over the wall, so the crowns there grow used to them and stay out as they pass, and the edge of that ground, where the fish have just started to go, flinches. Every five to ten seconds a stranger, bigger and darker than the residents, crosses straight over and leaves a wake of shut tubes behind it. Every minute or two a ray glides over: everything under its wings shuts, the crowns it frightened forget what they had learned, and the whole wall stays jumpy for a while after.
+// The model. Everything is integers, 60 steps a second. Positions are in 256ths of an LED. A worm compares the shade at its crowns with a slow average of it, about a second long; the difference is the stimulus. While the stimulus is past its base threshold the worm learns it, moving a remembered shade up toward it; it flinches only when the stimulus beats that remembered shade by half its base threshold. The memory decays a little each step, and while the ray is near it counts for a fifth. Fish steer toward targets by the sign of a cross product, no angles taken. A shadow is a soft ellipse, narrower behind, with a tail lobe; the ray's is a diamond. The crowns are cones drawn row by row with antialiased edges, banded by a sine on their height that slants with the side, swayed by a surge that runs up the wall. Before the first frame the reef runs for thirty seconds.
 
 const W = 64;
 const H = 128;
@@ -28,13 +28,13 @@ const NWM = 112; // worms at most
 const NRES = 14; // resident fish at most
 const NF = 18; // fish slots: 14 residents, 3 strangers, the ray
 const RAY = 17;
-const WCOUNT = [14, 16, 19, 23, 27, 32, 38, 43, 50, 58, 67, 77, 88, 100, 112, 112]; // worms by Tubes, 15 steps
+const WCOUNT = [16, 19, 23, 27, 32, 38, 44, 52, 60, 68, 77, 86, 96, 104, 112, 112]; // worms by Tubes, 15 steps
 const FCOUNT = [1, 1, 2, 3, 3, 4, 5, 7, 9, 11, 14, 14]; // resident fish by Shoal, 11 steps
 const T0S = [118, 98, 82, 68, 56, 46, 37, 29, 22, 17, 13]; // base threshold by Wary, shade out of 256
 const HOLDS = [16, 22, 30, 42, 58, 76, 98, 124, 152, 180, 200]; // steps a crown stays in
 const OPENS = [90, 110, 132, 156, 180, 200, 236, 280, 330, 380, 430]; // steps a crown takes to come fully out
-const INCS = [0, 60, 220, 460, 760, 1060, 1380, 1760, 2200, 2700, 3200]; // habituation a shadow adds, of 4096
-const DECS = [700, 420, 260, 160, 100, 62, 40, 26, 17, 11, 7]; // habituation lost a step, 65536ths of it
+const INCS = [0, 120, 400, 800, 1300, 2000, 2600, 3100, 3500, 3800, 4000]; // how fast a crown learns a shade, 65536ths of the gap a step
+const DECS = [700, 420, 260, 160, 100, 48, 32, 22, 15, 10, 7]; // habituation lost a step, 65536ths of it
 const SQ = [256, 362, 443, 512, 572, 627, 677, 724, 768, 810, 849, 887, 923, 958]; // sqrt(k + 1) in 256ths
 
 // palettes: a crown's body colour and the colour of its bands
@@ -188,8 +188,7 @@ function newState() {
     wst: new Int32Array(NWM), // 1 pulled in
     whold: new Int32Array(NWM),
     wb: new Int32Array(NWM), // slow average of its shade, 256ths of a level
-    whab: new Int32Array(NWM), // habituation, 0..4096
-    wev: new Int32Array(NWM), // 1 while a shadow is being felt
+    whab: new Int32Array(NWM), // the shade it is used to, 16ths
     wpres: new Int32Array(NWM), // 0..256, the tube showing
     ord: new Int32Array(NWM), // drawing order, top first
     // fish
@@ -370,8 +369,8 @@ function newResident(st, k, inside) {
 }
 
 function newStranger(st, k) {
-  let a = (fishHalf(st) * between(st, 240, 380)) >> 8;
-  if (a < 1280) a = 1280;
+  let a = (fishHalf(st) * between(st, 320, 440)) >> 8;
+  if (a < 1664) a = 1664;
   const e = enter(st, k, 1, a);
   // across to the far side
   let tx;
@@ -390,7 +389,7 @@ function newStranger(st, k) {
     ty = -4096;
   }
   st.fa[k] = aim(tx - st.fx[k], ty - st.fy[k]);
-  st.fdk[k] = 150;
+  st.fdk[k] = 200;
   st.fv[k] = (fishSpeed(st) * 330) >> 8;
   prep(st, k);
 }
@@ -471,8 +470,14 @@ function stepFish(st) {
     let dx = st.ftx[k] - st.fx[k];
     let dy = st.fty[k] - st.fy[k];
     if (--st.ftt[k] <= 0 || ((dx >> 8) * (dx >> 8) + (dy >> 8) * (dy >> 8) < 16 && coh < 128)) {
-      st.ftx[k] = st.fhx[k] + (rndInt(st, 41) - 20) * 256;
-      st.fty[k] = st.fhy[k] + (rndInt(st, 61) - 30) * 256;
+      if (rndInt(st, 6) === 0) {
+        // now and then an excursion off its ground
+        st.ftx[k] = between(st, 4, 60) * 256;
+        st.fty[k] = between(st, 8, 120) * 256;
+      } else {
+        st.ftx[k] = st.fhx[k] + (rndInt(st, 25) - 12) * 256;
+        st.fty[k] = st.fhy[k] + (rndInt(st, 33) - 16) * 256;
+      }
       st.ftt[k] = between(st, 90, 240);
     }
     // the shoal's target, each fish at its own place in it
@@ -502,7 +507,7 @@ function stepFish(st) {
         newStranger(st, k);
         break;
       }
-    st.sct = between(st, 480, 1320);
+    st.sct = between(st, 240, 600);
   }
   for (let k = NRES; k < RAY; k++) {
     if (!st.fon[k]) continue;
@@ -534,6 +539,8 @@ function stepWorms(st) {
   const inc = lerpK(INCS, st.k4);
   const dec = lerpK(DECS, st.k4);
   const tb = (t0 * (256 - (((st.sens >> 8) * 150) >> 8))) >> 8;
+  // after the ray it forgets what it was used to
+  const keep = 256 - (((st.sens >> 8) * 200) >> 8);
   for (let i = 0; i < NWM; i++) {
     const here = i < n;
     if (here) {
@@ -551,14 +558,13 @@ function stepWorms(st) {
       if (v > sh) sh = v;
       if (k === RAY) ray = v;
     }
-    st.wb[i] += ((sh << 8) - st.wb[i]) >> 6;
+    st.wb[i] += ((sh << 8) - st.wb[i]) >> 7;
     const stim = sh - (st.wb[i] >> 8);
-    const tf = (tb * (256 + ((st.whab[i] * 1024) >> 12))) >> 8;
+    // it flinches only at a shade darker than the ones it is used to
+    let tf = (((st.whab[i] >> 4) * keep) >> 8) + (tb >> 1) + 8;
+    if (tf < tb) tf = tb;
     if (stim > tb) {
-      if (!st.wev[i]) {
-        st.wev[i] = 1;
-        st.whab[i] = Math.min(4096, st.whab[i] + inc);
-      }
+      if (stim << 4 > st.whab[i]) st.whab[i] += (((stim << 4) - st.whab[i]) * inc) >> 16;
       if (stim > tf && here) {
         if (!st.wst[i] && st.wo[i] > 8192 && ray > 0 && ray >= sh) st.whab[i] >>= 2;
         if (!st.wst[i]) {
@@ -566,7 +572,7 @@ function stepWorms(st) {
           st.whold[i] = hold + rndInt(st, (hold >> 1) + 1);
         } else if (st.whold[i] < hold >> 1) st.whold[i] = hold >> 1;
       }
-    } else if (stim < tb >> 1) st.wev[i] = 0;
+    }
     st.whab[i] -= (st.whab[i] * dec) >> 16;
     // its crowns
     if (!here) {
@@ -649,7 +655,7 @@ function begin(st) {
   st.shtt = 0;
   const nf = fishCount(st);
   for (let k = 0; k < nf; k++) newResident(st, k, true);
-  st.sct = PRESTEPS - 40;
+  st.sct = PRESTEPS - 120;
   st.rct = PRESTEPS + between(st, 2700, 6000);
   for (let s = 0; s < PRESTEPS; s++) step(st);
 }

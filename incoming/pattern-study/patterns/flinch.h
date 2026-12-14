@@ -44,13 +44,13 @@ constexpr int32_t NRES = 14;
 constexpr int32_t NF = 18;
 constexpr int32_t RAY = 17;
 
-static const int32_t WCOUNT[16] = {14, 16, 19, 23, 27, 32, 38, 43, 50, 58, 67, 77, 88, 100, 112, 112};
+static const int32_t WCOUNT[16] = {16, 19, 23, 27, 32, 38, 44, 52, 60, 68, 77, 86, 96, 104, 112, 112};
 static const int32_t FCOUNT[12] = {1, 1, 2, 3, 3, 4, 5, 7, 9, 11, 14, 14};
 static const int32_t T0S[11] = {118, 98, 82, 68, 56, 46, 37, 29, 22, 17, 13};
 static const int32_t HOLDS[11] = {16, 22, 30, 42, 58, 76, 98, 124, 152, 180, 200};
 static const int32_t OPENS[11] = {90, 110, 132, 156, 180, 200, 236, 280, 330, 380, 430};
-static const int32_t INCS[11] = {0, 60, 220, 460, 760, 1060, 1380, 1760, 2200, 2700, 3200};
-static const int32_t DECS[11] = {700, 420, 260, 160, 100, 62, 40, 26, 17, 11, 7};
+static const int32_t INCS[11] = {0, 120, 400, 800, 1300, 2000, 2600, 3100, 3500, 3800, 4000};
+static const int32_t DECS[11] = {700, 420, 260, 160, 100, 48, 32, 22, 15, 10, 7};
 static const int32_t SQ[14] = {256, 362, 443, 512, 572, 627, 677, 724, 768, 810, 849, 887, 923, 958};
 static const int32_t PB[8][3] = {{255, 104, 14}, {255, 192, 22}, {22, 82, 255}, {208, 212, 226}, {226, 22, 28}, {148, 48, 255}, {14, 196, 176}, {168, 44, 18}};
 static const int32_t PD[8][3] = {{255, 214, 84}, {255, 250, 176}, {196, 228, 255}, {255, 255, 255}, {255, 196, 176}, {255, 172, 236}, {196, 255, 228}, {255, 150, 64}};
@@ -74,7 +74,7 @@ static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float waryK = 0.0f, tubesK = 2.0f, shoalK = 0.0f, memoryK = 0.06f;
 static int32_t pl1 = 0, pl2 = 0, ps1 = 0, ps2 = 0, sens = 0, sct = 0, rct = 0;
 
-static int32_t wx[NWM], wy[NWM], ws[NWM], wp[NWM], wph[NWM], wr[NWM], wo[NWM], wst[NWM], whold[NWM], wb[NWM], whab[NWM], wev[NWM], wpres[NWM], ord[NWM];
+static int32_t wx[NWM], wy[NWM], ws[NWM], wp[NWM], wph[NWM], wr[NWM], wo[NWM], wst[NWM], whold[NWM], wb[NWM], whab[NWM], wpres[NWM], ord[NWM];
 static int32_t fon[NF], ffade[NF], fx[NF], fy[NF], fa[NF], fv[NF], fl[NF], fdk[NF], fra[NF], frf[NF], frr[NF], frta[NF], frtb[NF];
 static int32_t fk[NF], ftx[NF], fty[NF], ftt[NF], fhx[NF], fhy[NF], fhvx[NF], fhvy[NF], fout[NF];
 static int32_t shx = 0, shy = 0, shvx = 0, shvy = 0, shtx = 0, shty = 0, shtt = 0;
@@ -286,8 +286,8 @@ static void newResident(int32_t k, bool inside) {
 }
 
 static void newStranger(int32_t k) {
-  int32_t a = (fishHalf() * between(240, 380)) >> 8;
-  if (a < 1280) a = 1280;
+  int32_t a = (fishHalf() * between(320, 440)) >> 8;
+  if (a < 1664) a = 1664;
   const int32_t e = enter(k, 1, a);
   int32_t tx;
   int32_t ty;
@@ -305,7 +305,7 @@ static void newStranger(int32_t k) {
     ty = -4096;
   }
   fa[k] = aim(tx - fx[k], ty - fy[k]);
-  fdk[k] = 150;
+  fdk[k] = 200;
   fv[k] = (fishSpeed() * 330) >> 8;
   prep(k);
 }
@@ -390,8 +390,13 @@ static void stepFish() {
     int32_t dx = ftx[k] - fx[k];
     int32_t dy = fty[k] - fy[k];
     if (--ftt[k] <= 0 || ((dx >> 8) * (dx >> 8) + (dy >> 8) * (dy >> 8) < 16 && coh < 128)) {
-      ftx[k] = fhx[k] + (rndInt(41) - 20) * 256;
-      fty[k] = fhy[k] + (rndInt(61) - 30) * 256;
+      if (rndInt(6) == 0) {
+        ftx[k] = between(4, 60) * 256;
+        fty[k] = between(8, 120) * 256;
+      } else {
+        ftx[k] = fhx[k] + (rndInt(25) - 12) * 256;
+        fty[k] = fhy[k] + (rndInt(33) - 16) * 256;
+      }
       ftt[k] = between(90, 240);
     }
     const int32_t oa = (k * 1566) & 4095;
@@ -420,7 +425,7 @@ static void stepFish() {
         newStranger(k);
         break;
       }
-    sct = between(480, 1320);
+    sct = between(240, 600);
   }
   for (int32_t k = NRES; k < RAY; k++) {
     if (!fon[k]) continue;
@@ -453,6 +458,8 @@ static void stepWorms() {
   const int32_t inc = lerpK(INCS, k4V);
   const int32_t dec = lerpK(DECS, k4V);
   const int32_t tb = (t0 * (256 - (((sens >> 8) * 150) >> 8))) >> 8;
+  // after the ray it forgets what it was used to
+  const int32_t keep = 256 - (((sens >> 8) * 200) >> 8);
   for (int32_t i = 0; i < NWM; i++) {
     const bool here = i < n;
     if (here) {
@@ -471,14 +478,13 @@ static void stepWorms() {
       if (v > sh) sh = v;
       if (k == RAY) ray = v;
     }
-    wb[i] += ((sh << 8) - wb[i]) >> 6;
+    wb[i] += ((sh << 8) - wb[i]) >> 7;
     const int32_t stim = sh - (wb[i] >> 8);
-    const int32_t tf = (tb * (256 + ((whab[i] * 1024) >> 12))) >> 8;
+    // it flinches only at a shade darker than the ones it is used to
+    int32_t tf = (((whab[i] >> 4) * keep) >> 8) + (tb >> 1) + 8;
+    if (tf < tb) tf = tb;
     if (stim > tb) {
-      if (!wev[i]) {
-        wev[i] = 1;
-        whab[i] = imin(4096, whab[i] + inc);
-      }
+      if ((stim << 4) > whab[i]) whab[i] += (((stim << 4) - whab[i]) * inc) >> 16;
       if (stim > tf && here) {
         if (!wst[i] && wo[i] > 8192 && ray > 0 && ray >= sh) whab[i] >>= 2;
         if (!wst[i]) {
@@ -488,8 +494,6 @@ static void stepWorms() {
           whold[i] = hold >> 1;
         }
       }
-    } else if (stim < tb >> 1) {
-      wev[i] = 0;
     }
     whab[i] -= (whab[i] * dec) >> 16;
     if (!here) {
@@ -553,7 +557,6 @@ static void begin() {
     wst[i] = 0;
     whold[i] = 0;
     wb[i] = 0;
-    wev[i] = 0;
   }
   for (int32_t i = 0; i < NWM; i++) ord[i] = i;
   for (int32_t i = 1; i < NWM; i++) {
@@ -579,7 +582,7 @@ static void begin() {
   shtt = 0;
   const int32_t nf = fishCount();
   for (int32_t k = 0; k < nf; k++) newResident(k, true);
-  sct = PRESTEPS - 40;
+  sct = PRESTEPS - 120;
   rct = PRESTEPS + between(2700, 6000);
   for (int32_t s = 0; s < PRESTEPS; s++) step();
 }
