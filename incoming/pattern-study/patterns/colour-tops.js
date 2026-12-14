@@ -27,8 +27,8 @@ const MAXT = 7; // tops at most
 const S = 40; // the polar table's half width
 const PW = 2 * S + 1;
 const EDGE = 200; // the rim's radius in the polar table's radius units
-const HUB = 30; // the hub's
-const BAND = 182; // where the lacquer band starts
+const HUB = 20; // the hub's, under the stem's knob
+const BAND = 188; // where the lacquer band starts
 const NR = 16; // painted rings
 const WC = 820; // the critical spin, 65536ths of a turn a step (0.75 turns a second)
 const FALL = 7300; // the lean a top falls at, 65536ths of a turn (40 degrees)
@@ -240,8 +240,8 @@ function paint(st, t) {
     const pB = pA + 11796 + ((u * 20972) >> 16);
     // dashes: bands of rings alternate between two blends
     const band = Math.floor(q / 3) & 1;
-    const dA = band ? 9830 : 45875;
-    const dB = band ? 9830 : 65536;
+    const dA = band ? 6554 : 55706;
+    const dB = band ? 6554 : 65536;
     let fA;
     let fB;
     if (a < 0) {

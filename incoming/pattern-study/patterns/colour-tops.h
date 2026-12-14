@@ -40,8 +40,8 @@ constexpr int32_t MAXT = 7;      // tops at most
 constexpr int32_t S = 40;        // the polar table's half width
 constexpr int32_t PW = 2 * S + 1;
 constexpr int32_t EDGE = 200;    // the rim's radius in the polar table's radius units
-constexpr int32_t HUB = 30;
-constexpr int32_t BAND = 182;    // where the lacquer band starts
+constexpr int32_t HUB = 20;       // under the stem's knob
+constexpr int32_t BAND = 188;    // where the lacquer band starts
 constexpr int32_t NR = 16;       // painted rings
 constexpr int32_t WC = 820;      // the critical spin, 65536ths of a turn a step
 constexpr int32_t FALL = 7300;   // the lean a top falls at
@@ -239,8 +239,8 @@ static void paint(Top& t) {
     const int32_t pA = 40632 - ((u * 32768) >> 16);
     const int32_t pB = pA + 11796 + ((u * 20972) >> 16);
     const int32_t band = (q / 3) & 1;
-    const int32_t dA = band ? 9830 : 45875;
-    const int32_t dB = band ? 9830 : 65536;
+    const int32_t dA = band ? 6554 : 55706;
+    const int32_t dB = band ? 6554 : 65536;
     int32_t fA, fB;
     if (a < 0) {
       const int32_t m = a + 4096;
