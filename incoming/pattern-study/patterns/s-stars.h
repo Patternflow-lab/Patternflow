@@ -13,11 +13,11 @@
 // LEDs. A step, 60 a second, first lets every lit LED of the trail planes lose
 // its share (two 64-bit multiplies), then moves the 24 stars: Kepler's equation
 // by four Newton steps from the last step's E, each two reads of the sine table
-// between entries and a 32-bit division; the orbit's axes from four sine reads;
+// between entries and one of a table of 2^28 over (1 - e cos E); the orbit's axes from four sine reads;
 // and the path since the last step cut into pieces about 0.3 LEDs long, each
 // placed with two sine reads, a division for its speed along the line of sight
 // and one for its depth in the well, and laid into the light and light-times-
-// colour planes as a box over nine LEDs. A cloud's 128 grains take three Newton
+// colour planes as a box over nine LEDs. A cloud's 96 grains take one Newton
 // steps each and are placed the same way. A frame adds each head and grain as a
 // box into a second pair of planes, then reads every LED: the two pairs summed,
 // one division for its colour, the tone table, the ramp and the least step that
@@ -50,8 +50,8 @@ constexpr int32_t CY8 = 16256;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
 constexpr int32_t PRE = 600;     // steps run before the first frame, 10 s
 constexpr int NS = 24;           // stars
-constexpr int NC = 10;           // clouds at once, at most
-constexpr int NG = 128;          // grains in a cloud
+constexpr int NC = 8;            // clouds at once, at most
+constexpr int NG = 96;           // grains in a cloud
 constexpr int32_t Q20 = 1048576;  // E and M in 2^20 of a turn
 constexpr int32_t M20 = Q20 - 1;
 
@@ -63,6 +63,8 @@ static uint8_t RR[256], RG[256], RB[256];
 static uint8_t FL[256];
 static int32_t KW[64 * 9];
 static int32_t DK[65];
+static int32_t RD[2049];
+static uint8_t GR[800];
 
 // the stars: semi-major axis, eccentricity at Plunge 0 and the most it takes, mean anomaly and its step, E, the
 // argument of the closest pass, tilt and node at random and in the disk, light, sqrt(20 / a)
@@ -173,7 +175,7 @@ static int32_t kepler(int32_t M, int32_t e, int32_t E, int n) {
     if (f > 131071) f = 131071;
     else if (f < -131071) f = -131071;
     const int32_t D = 16384 - ((e * cos20(E)) >> 14);
-    E -= fdiv(f * 16384, D);
+    E -= (int32_t)(((int64_t)f * RD[D >> 4]) >> 14);
   }
   return E & M20;
 }
@@ -222,6 +224,13 @@ void setup() {
         RB[i] = (uint8_t)(ST[k][3] + fdiv((ST[k + 1][3] - ST[k][3]) * (i - a), b - a));
       }
     }
+  }
+  // 2^28 over D taken in sixteenths, for the speed along the line of sight and the squeeze
+  for (int32_t j = 0; j <= 2048; j++) RD[j] = 268435456 / (j * 16 + 8);
+  // how far the light is shifted for its depth in the well, by its distance from the hole in eighths of an LED
+  for (int32_t j = 0; j < 800; j++) {
+    const int32_t r = j * 32 + 16;
+    GR[j] = (uint8_t)(r < 270 ? 96 : imin(96, 26214400 / (r * r)));
   }
   // the panel shows nothing below 20 on the brightest channel: the least tone each colour needs to reach that
   for (int c = 0; c < 256; c++) {
@@ -377,13 +386,13 @@ static void place(int32_t E, int32_t a8, int32_t e, int32_t s, int32_t fa, int32
   // the speed along the line of sight over the mean speed, Q14
   const int32_t D = 16384 - ((e * c) >> 14);
   const int32_t w = (-BA[2] * sn + BA[5] * ((s * c) >> 14)) >> 14;
-  int32_t v = fdiv(w * 16384, D);
+  int32_t v = (int32_t)(((int64_t)w * RD[D >> 4]) >> 14);
   if (v > 90000) v = 90000;
   else if (v < -90000) v = -90000;
   v = (v * fa) >> 14;
   // and the distance from the hole, for the climb out of the well
   const int32_t r8 = (a8 * D) >> 14;
-  const int32_t g = r8 < 270 ? 96 : imin(96, 26214400 / (r8 * r8));
+  const int32_t g = GR[r8 >> 5];
   int32_t k = c0 + ((v * 36) >> 14) + g;
   if (k < 0) k = 0;
   else if (k > 255) k = 255;
@@ -465,7 +474,8 @@ static void step() {
   for (int p = 0; p < NPIX; p++) {
     if (TL[p] == 0) continue;
     TL[p] = (int32_t)(((int64_t)TL[p] * dk) >> 16);
-    TC[p] = (int32_t)(((int64_t)TC[p] * dk) >> 16);
+    // the colour goes with the last of the light, so a new light is not tinted by an old one
+    TC[p] = TL[p] == 0 ? 0 : (int32_t)(((int64_t)TC[p] * dk) >> 16);
   }
   const int32_t k3 = k3V;
   for (int i = 0; i < NS; i++) {
@@ -549,7 +559,7 @@ static void step() {
       gM[g] += dM;
       const int32_t E0 = gE[g];
       const int32_t D0 = 16384 - ((e * cos20(E0)) >> 14);
-      const int32_t E = kepler((int32_t)(gM[g] >> 12), e, (E0 + ((int32_t)(dM >> 12) * 16384) / D0) & M20, 3);
+      const int32_t E = kepler((int32_t)(gM[g] >> 12), e, (E0 + (int32_t)(((int64_t)(dM >> 12) * RD[D0 >> 4]) >> 14)) & M20, 1);
       gE[g] = E;
       place(E, gg, e, s, 4096, 150);
       gx[g] = PO[0];
@@ -557,7 +567,7 @@ static void step() {
       gc[g] = PO[2];
       // squeezed near the hole the gas shines up to three times brighter
       const int32_t D = 16384 - ((e * cos20(E)) >> 14);
-      const int32_t hq = imin(49152, 268435456 / D);
+      const int32_t hq = imin(49152, RD[D >> 4]);
       gl[g] = (((1000 * fade) >> 12) * hq) >> 14;
     }
   }
@@ -633,7 +643,7 @@ void draw() {
     if (v <= 0) continue;
     const int32_t t0 = TONE[v >= 16380 ? 4095 : v >> 2];
     if (t0 < 8) continue;
-    const int32_t c = cs2 / v;
+    const int32_t c = imin(255, cs2 / v);
     const int32_t f = FL[c];
     if (t0 < (f >> 1)) continue;
     const int32_t t = t0 < f ? f : t0;
