@@ -262,30 +262,6 @@ function splat(X8, Y8, l, c) {
   }
 }
 
-// a dim cloud: its light between the four LEDs round it, bilinear
-function dot(X8, Y8, l, c) {
-  const gx = X8 - 128;
-  const gy = Y8 - 128;
-  const cx = gx >> 8;
-  const cy = gy >> 8;
-  if (cx < -1 || cx >= W || cy < -1 || cy >= H) return;
-  const fx = (gx >> 4) & 15;
-  const fy = (gy >> 4) & 15;
-  for (let j = 0; j < 2; j++) {
-    const y = cy + j;
-    if (y < 0 || y >= H) continue;
-    const ly = (l * (j === 0 ? 16 - fy : fy)) >> 4;
-    for (let i = 0; i < 2; i++) {
-      const x = cx + i;
-      if (x < 0 || x >= W) continue;
-      const e = (ly * (i === 0 ? 16 - fx : fx)) >> 4;
-      if (e === 0) continue;
-      LL[y * W + x] += e;
-      LT[y * W + x] += e * c;
-    }
-  }
-}
-
 function bloom(X8, Y8, l, c) {
   const cx = (X8 >> 8) - 4;
   const cy = (Y8 >> 8) - 4;
@@ -316,7 +292,6 @@ export function draw(display, params) {
   // the disk's half thickness, Q12 of the outer radius, and how far from edge-on a ring may lean and still mase
   const hz = 64 + (st.k3 < 0 ? (st.k3 * 52) >> 12 : (st.k3 * 384) >> 12);
   const rec = Math.floor(4194304 / hz);
-  const zf = (hz * SCL) >> 12; // a cloud's height on the panel per 4096 of the thickness
   // the X-rays from the middle: the molecules survive, and the water glows and mases, only outside a radius that
   // moves out the harder they shine. Inside it the light dies off within 0.06 of the radius
   const rz = 2253 + (st.k4 < 0 ? (st.k4 * 1229) >> 12 : (st.k4 * 1638) >> 12);
@@ -356,7 +331,7 @@ export function draw(display, params) {
     const rl = (r * SCL) >> 12;
     const A8 = (rl * ca) >> 14;
     const B8 = (rl * sa) >> 14;
-    const Z8 = (st.cz[i] * zf) >> 12;
+    const Z8 = (((st.cz[i] * hz) >> 12) * SCL) >> 12;
     const X8 = ((B8 * ci) >> 14) - ((Z8 * si) >> 14);
     const cp = RCP[k];
     const sp = RSP[k];
@@ -383,10 +358,6 @@ export function draw(display, params) {
     const lm = Math.floor((32000 * amp) / (amp + 10485760));
     const px = CX8 + Xs;
     const py = CY8 - Ys;
-    if (lm < 64) {
-      dot(px, py, ((45 * st.zone[k]) >> 12) + ((lm * 9) >> 4), c);
-      continue;
-    }
     splat(px, py, ((80 * st.zone[k]) >> 12) + lm, c);
     // a bright maser blooms over the LEDs round it
     if (lm > 1500) bloom(px, py, lm, c);
