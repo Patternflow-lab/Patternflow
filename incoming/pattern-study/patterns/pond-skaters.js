@@ -635,8 +635,8 @@ function step(st) {
     }
     st.rt[k]--;
     if (st.rt[k] <= 0) {
-      ring(st, st.px[k] + st.jx[k * 4], st.py[k] + st.jy[k * 4], 50 + ((st.en[k] * 170) >> 8));
-      st.rt[k] = 4 + rndInt(st, 6) + ((256 - st.en[k]) >> 5) + (st.ps[k] === 2 ? 8 : 0);
+      ring(st, st.px[k] + st.jx[k * 4], st.py[k] + st.jy[k * 4], 80 + ((st.en[k] * 220) >> 8));
+      st.rt[k] = 4 + rndInt(st, 6) + ((256 - st.en[k]) >> 5);
     }
   }
   for (let r = 0; r < NR; r++)
@@ -892,7 +892,7 @@ function drawStrider(st, i, sig, amp) {
 function drawInsect(st, k) {
   const x = st.px[k];
   const y = st.py[k];
-  dimple(x, y, 44, 900);
+  dimple(x, y, 56, 1300);
   for (let j = 0; j < 4; j++) {
     const ox = (j & 1 ? 640 : -640) + st.jx[k * 4 + j] * 4;
     const oy = (j & 2 ? 448 : -448) + st.jy[k * 4 + j] * 4;

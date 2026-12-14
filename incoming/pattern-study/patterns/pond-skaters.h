@@ -547,8 +547,8 @@ static void step() {
     }
     rt[k]--;
     if (rt[k] <= 0) {
-      ring(px[k] + jx[k * 4], py[k] + jy[k * 4], 50 + ((en[k] * 170) >> 8));
-      rt[k] = 4 + rndInt(6) + ((256 - en[k]) >> 5) + (ps[k] == 2 ? 8 : 0);
+      ring(px[k] + jx[k * 4], py[k] + jy[k * 4], 80 + ((en[k] * 220) >> 8));
+      rt[k] = 4 + rndInt(6) + ((256 - en[k]) >> 5);
     }
   }
   for (int32_t r = 0; r < NR; r++)
@@ -792,7 +792,7 @@ static void drawStrider(int32_t i, int32_t sig, int32_t amp) {
 static void drawInsect(int32_t k) {
   const int32_t x = px[k];
   const int32_t y = py[k];
-  dimple(x, y, 44, 900);
+  dimple(x, y, 56, 1300);
   for (int32_t j = 0; j < 4; j++) {
     const int32_t ox = (j & 1 ? 640 : -640) + jx[k * 4 + j] * 4;
     const int32_t oy = (j & 2 ? 448 : -448) + jy[k * 4 + j] * 4;
