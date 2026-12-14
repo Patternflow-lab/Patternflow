@@ -189,8 +189,8 @@ function eraColour(st, under) {
 
 function push(st, i, c) {
   const base = i * SD;
-  if (NN[i] - 1 >= st.cap) {
-    // the oldest coat over the plaster is lost under the others
+  while (NN[i] - 1 >= st.cap) {
+    // the oldest coats over the plaster are lost under the others, as many as it takes to keep to Coats
     const lost = STK[base + 1];
     for (let k = 1; k < NN[i] - 1; k++) STK[base + k] = STK[base + k + 1];
     NN[i]--;

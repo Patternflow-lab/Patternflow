@@ -223,8 +223,8 @@ static void eraColour(int32_t under, int32_t* out) {
 
 static void push(int32_t i, int32_t c) {
   const int32_t base = i * SD;
-  if (NN[i] - 1 >= cap) {
-    // the oldest coat over the plaster is lost under the others
+  while (NN[i] - 1 >= cap) {
+    // the oldest coats over the plaster are lost under the others, as many as it takes to keep to Coats
     const int32_t lost = STK[base + 1];
     for (int32_t k = 1; k < NN[i] - 1; k++) STK[base + k] = STK[base + k + 1];
     NN[i]--;
