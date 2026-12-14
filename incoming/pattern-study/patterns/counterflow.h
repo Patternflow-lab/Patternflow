@@ -46,30 +46,32 @@ constexpr int32_t YM = (H << 12) - 1;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
 constexpr int32_t PRE = 1200;    // steps run before the first frame, 20 s
 constexpr int NMAX = 280;        // walkers at Crowd 1
-constexpr int NVIS = 32;         // a train's visitors
+constexpr int NVIS = 32;         // a party cutting across
 constexpr int NT = NMAX + NVIS;
 constexpr int NB = 512;         // buckets of 4 by 4 LEDs, 16 across and 32 down
 constexpr int32_t LUM = 400;    // light a walker lays down every other step
 
 float crowdK = 0.0f, keepK = 2.0f, crossK = 0.0f, doorK = 0.06f;  // where the Lab opens them
 
-// colours, 256ths of each channel: amber, the crowd going up, and cyan, the other
-static const int32_t COL[6] = {
-    255, 150, 30,  //
-    20,  170, 255,
+// colours, 256ths of each channel: amber, the crowd going up, cyan, the other, and rose, a party cutting across
+static const int32_t COL[9] = {
+    255, 150, 30,   //
+    20,  170, 255,  //
+    255, 70,  150,
 };
 // a quarter of a sine wave in 64 steps, 4096ths
 static const int32_t SIN[65] = {
     0, 101, 201, 301, 401, 501, 601, 700, 799, 897, 995, 1092, 1189, 1285, 1380, 1474, 1567, 1660, 1751, 1842, 1931, 2019, 2106, 2191, 2276, 2359, 2440, 2520, 2598, 2675, 2751, 2824, 2896, 2967, 3035, 3102, 3166, 3229, 3290, 3349, 3406, 3461, 3513, 3564, 3612, 3659, 3703, 3745, 3784, 3822, 3857, 3889, 3920, 3948, 3973, 3996, 4017, 4036, 4052, 4065, 4076, 4085, 4091, 4095, 4096,
 };
-// each crowd's heading, 4096ths: amber walks up, and cyan walks down at Cross 0 and swings round toward the
-// right as Cross grows, walking straight across at 1
-static int32_t HXK[2] = {0, 0};
-static int32_t HYK[2] = {-4096, 4096};
-// the box each crowd looks in round a walker, 4096ths of an LED (left, right, top, bottom), and whether it walks
-// more along the panel than across
-static int32_t LOOK[8];
-static bool VERT[2];
+// each kind's heading, 4096ths: amber walks up, cyan walks down at Cross 0 and swings round toward the right as
+// Cross grows, walking straight across at 1, and the party walks left
+static int32_t HXK[3] = {0, 0, -4096};
+static int32_t HYK[3] = {-4096, 4096, 0};
+// the box each kind looks in round a walker, 4096ths of an LED (left, right, top, bottom), whether it walks more
+// along the panel than across, and for each pair of kinds how head on they meet, 4096ths
+static int32_t LOOK[12];
+static bool VERT[3];
+static int32_t HO[9];
 
 static uint8_t TONE[4096];
 static int32_t KW[64 * 9];
@@ -102,7 +104,6 @@ static int32_t up = 2048, upT = 2048, upW = 0, sw = 0, tw = 0;
 static int32_t door = W << 11;
 static int32_t cnt[2];
 static int32_t TGT[2];
-static int32_t ho = 4096;  // how head on the two crowds meet, 4096ths: 4096 at Cross 0, none at 1
 static int32_t k1V = 0, k2V = 0, k3V = 0, k4V = 245;
 static int32_t par = 0;
 static int32_t ph = 0;
@@ -221,14 +222,13 @@ static inline int32_t doorOf() {
   return (W << 11) - ((k4V - 410) * 114688) / 3686;
 }
 
-// Cross sets cyan's heading, and with it the box each crowd looks in: 3 LEDs behind a walker to 10 ahead, and
-// 3.2 to either side
+// Cross sets cyan's heading, and with it the box each kind looks in (3 LEDs behind a walker to 10 ahead, and 3.2
+// to either side) and how head on the kinds meet
 static void aim() {
   const int32_t a = (k3V * 64 + 2048) >> 12;
   HXK[1] = SIN[a];
   HYK[1] = SIN[64 - a];
-  ho = HYK[1];
-  for (int k = 0; k < 2; k++) {
+  for (int k = 0; k < 3; k++) {
     const int32_t hx = HXK[k];
     const int32_t hy = HYK[k];
     int32_t x0 = 1 << 30;
@@ -250,6 +250,10 @@ static void aim() {
     LOOK[k * 4 + 2] = y0;
     LOOK[k * 4 + 3] = y1;
     VERT[k] = (hy < 0 ? -hy : hy) >= (hx < 0 ? -hx : hx);
+    for (int l = 0; l < 3; l++) {
+      const int32_t d = (hx * HXK[l] + hy * HYK[l]) >> 12;
+      HO[k * 3 + l] = d < 0 ? -d : 0;
+    }
   }
 }
 
@@ -334,26 +338,20 @@ static void step() {
     STOP[i] = 360 + rndInt(540);
     sw = 900 + rndInt(2100);
   }
-  // every minute or two a train empties a block of one crowd at the edge it walks in from
+  // every minute or so a party of 32, packed 12 LEDs deep and 24 tall, comes in at the right edge and cuts across
+  // to the left
   if (--tw <= 0) {
-    const int32_t kd = (int32_t)(nextR() & 1u);
-    const int32_t hx = HXK[kd];
-    const int32_t hy = HYK[kd];
+    const int32_t y0 = rndInt(H);
     for (int v = 0; v < NVIS; v++) {
       const int i = NMAX + v;
-      KD[i] = (uint8_t)kd;
-      if (VERT[kd]) {
-        X[i] = rndInt(65536) << 2;
-        const int32_t row = hy < 0 ? H - 12 + rndInt(11) : rndInt(11);
-        Y[i] = (row << 12) + rndInt(4096);
-      } else {
-        const int32_t col = hx < 0 ? W - 12 + rndInt(11) : rndInt(11);
-        X[i] = (col << 12) + rndInt(4096);
-        Y[i] = rndInt(65536) << 3;
-      }
-      PACE[i] = 1000 + rndInt(260);
-      VX[i] = (hx * PACE[i]) >> 12;
-      VY[i] = (hy * PACE[i]) >> 12;
+      KD[i] = 2;
+      const int32_t col = W - 13 + rndInt(12);
+      X[i] = (col << 12) + rndInt(4096);
+      const int32_t row = (y0 + rndInt(24)) & (H - 1);
+      Y[i] = (row << 12) + rndInt(4096);
+      PACE[i] = 1000 + rndInt(200);
+      VX[i] = -PACE[i];
+      VY[i] = 0;
       STOP[i] = 0;
       LIFE[i] = 1800;
       FX[i] = 0;
@@ -361,7 +359,7 @@ static void step() {
       WANT[i] = PACE[i];
     }
     nVis = NVIS;
-    tw = 3600 + rndInt(3600);
+    tw = 2400 + rndInt(2400);
   }
   // the door eases toward what the knob asks
   const int32_t dTarget = doorOf();
@@ -439,7 +437,8 @@ static void step() {
           if (sd >= 819 || sd <= -819) continue;
           const int32_t nearV = 2560 - ah;
           const int32_t asd = sd < 0 ? -sd : sd;
-          if (KD[j] == kd) {
+          const int32_t kj = KD[j];
+          if (kj == kd) {
             // going its way: brake when close, and go round one who has all but stopped
             if (ah < 1024) brake += ((1024 - ah) * (819 - asd)) >> 11;
             const int32_t vj = (VX[j] * hx + VY[j] * hy) >> 12;
@@ -450,7 +449,8 @@ static void step() {
               lat += (((sd * nearV) >> 8) * fk) >> 19;
             }
           } else {
-            // the other crowd: as far as it comes head on, step away from it, to the right when it is dead ahead
+            // another kind: as far as it comes head on, step away from it, to the right when it is dead ahead
+            const int32_t ho = HO[kd * 3 + kj];
             if (ho > 0) lat += ((sd > 96 ? -(nearV >> 5) : nearV >> 5) * ho) >> 12;
             // and as far as it comes across, give way to one about to cross the walker's path
             if (ah < 1280 && ho < 4096) {
@@ -563,7 +563,7 @@ static void begin() {
   upT = up;
   upW = 1800 + rndInt(3600);
   sw = 300 + rndInt(1200);
-  tw = 1500 + rndInt(3000);
+  tw = 1500 + rndInt(1800);
   door = doorOf();
   for (int p = 0; p < NPIX; p++) {
     PR[p] = 0;
