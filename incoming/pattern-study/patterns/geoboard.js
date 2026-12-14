@@ -132,6 +132,7 @@ function newBand() {
     qc: 0,
     qr: 0,
     dur: 1,
+    mv: 0, // 1 when the finger carries a corner off its peg instead of hooking a side
     brk: 0, // breaks when the drag ends
     // the snap: which corner, the free corner and its velocity, the apex it springs to, the chain
     i: 0,
@@ -642,6 +643,82 @@ function tryHook(st, k) {
   const ddy = (pegY(st, qr) - b.gy) >> 4;
   b.dur = 20 + ((isqrt(ddx * ddx + ddy * ddy) * 3) >> 2);
   if (b.dur > 54) b.dur = 54;
+  b.mv = 0;
+  b.tm = 0;
+  b.st = 2;
+  toTop(st, k);
+  return true;
+}
+
+const TCJ = new Int32Array(VMAX + 4);
+const TRJ = new Int32Array(VMAX + 4);
+
+// the finger lifts a corner off its peg and stretches it out to a farther one:
+// the band grows and keeps as many corners
+function tryMove(st, k) {
+  const b = st.bands[k];
+  const n = b.n;
+  const ar = area2(b);
+  const o = ar > 0 ? 1 : -1;
+  const e = rndInt(st, n);
+  const h = e === 0 ? n - 1 : e - 1;
+  const j = e + 1 === n ? 0 : e + 1;
+  const vc = b.vc[e];
+  const vr = b.vr[e];
+  // outward: away from the middle of its neighbours where the corner sticks out, toward it where it is pinched in
+  let dc = vc * 2 - b.vc[h] - b.vc[j];
+  let dr = vr * 2 - b.vr[h] - b.vr[j];
+  if (sgn(cross(b.vc[h], b.vr[h], vc, vr, b.vc[j], b.vr[j])) !== o) {
+    dc = -dc;
+    dr = -dr;
+  }
+  const ln = isqrt(dc * dc + dr * dr);
+  if (ln === 0) return false;
+  const nx = ((dc * 4096) / ln) | 0;
+  const ny = ((dr * 4096) / ln) | 0;
+  const reachSteps = Math.max(1, ((reachOf(st) + (st.sp >> 1)) / st.sp) | 0);
+  let qc = -1;
+  let qr = -1;
+  let bs = 1 << 30;
+  for (let t = 0; t < 6; t++) {
+    const rr = 1 + rndInt(st, reachSteps);
+    const lat = rndInt(st, 3) - 1;
+    const cc = ((vc << 12) + nx * rr - ny * lat + 2048) >> 12;
+    const cr = ((vr << 12) + ny * rr + nx * lat + 2048) >> 12;
+    if (cc < 0 || cr < 0 || cc >= st.cols || cr >= st.rows) continue;
+    let dup = false;
+    for (let a = 0; a < n; a++) if (b.vc[a] === cc && b.vr[a] === cr) dup = true;
+    if (dup) continue;
+    for (let a = 0; a < n; a++) {
+      TCJ[a] = a === e ? cc : b.vc[a];
+      TRJ[a] = a === e ? cr : b.vr[a];
+    }
+    let s2 = 0;
+    for (let a = 0; a < n; a++) {
+      const q = a + 1 === n ? 0 : a + 1;
+      s2 += TCJ[a] * TRJ[q] - TCJ[q] * TRJ[a];
+    }
+    // it has to grow, and stay the same way round
+    if (s2 * o <= ar * o) continue;
+    if (tangled(TCJ, TRJ, n)) continue;
+    const s = crowd(st, k, cc, cr) * 4 + rndInt(st, 4);
+    if (s < bs) {
+      bs = s;
+      qc = cc;
+      qr = cr;
+    }
+  }
+  if (qc < 0) return false;
+  b.e = e;
+  b.mv = 1;
+  b.gx = pegX(st, vc);
+  b.gy = pegY(st, vr);
+  b.qc = qc;
+  b.qr = qr;
+  const ddx = (pegX(st, qc) - b.gx) >> 4;
+  const ddy = (pegY(st, qr) - b.gy) >> 4;
+  b.dur = 20 + ((isqrt(ddx * ddx + ddy * ddy) * 3) >> 2);
+  if (b.dur > 54) b.dur = 54;
   b.tm = 0;
   b.st = 2;
   toTop(st, k);
@@ -650,13 +727,19 @@ function tryHook(st, k) {
 
 function finishHook(st, b) {
   const n = b.n;
-  for (let a = n; a > b.e + 1; a--) {
-    b.vc[a] = b.vc[a - 1];
-    b.vr[a] = b.vr[a - 1];
+  if (b.mv) {
+    b.vc[b.e] = b.qc;
+    b.vr[b.e] = b.qr;
+    b.mv = 0;
+  } else {
+    for (let a = n; a > b.e + 1; a--) {
+      b.vc[a] = b.vc[a - 1];
+      b.vr[a] = b.vr[a - 1];
+    }
+    b.vc[b.e + 1] = b.qc;
+    b.vr[b.e + 1] = b.qr;
+    b.n = n + 1;
   }
-  b.vc[b.e + 1] = b.qc;
-  b.vr[b.e + 1] = b.qr;
-  b.n = n + 1;
   ring(b, 200);
   b.st = 1;
   // stretched too far, it breaks
@@ -749,17 +832,18 @@ function act(st) {
   const b = st.bands[pick];
   const a = areaLed(st, b);
   const p = perimeter(st, b) >> 4;
-  let mode; // 0 hook, 1 release, 2 pluck
+  let mode; // 0 hook, 1 release, 2 pluck, 3 carry a corner out
   const r = rndInt(st, 100);
   if (b.n <= 3) mode = r < 90 ? 0 : 2;
   else if (b.n >= VMAX) mode = r < 90 ? 1 : 2;
   else if (p > pmax) mode = r < 88 ? 1 : 2;
-  else if (b.n >= ncap) mode = r < 85 ? 1 : 2;
-  else if (a * 10 < want * 7) mode = r < 85 ? 0 : r < 92 ? 1 : 2;
+  else if (b.n >= ncap) mode = a * 10 < want * 7 ? (r < 80 ? 3 : r < 90 ? 1 : 2) : r < 85 ? 1 : 2;
+  else if (a * 10 < want * 7) mode = r < 55 ? 0 : r < 80 ? 3 : r < 90 ? 1 : 2;
   else if (a * 100 > want * 145) mode = r < 85 ? 1 : r < 92 ? 0 : 2;
-  else mode = r < 52 ? 0 : r < 88 ? 1 : 2;
+  else mode = r < 40 ? 0 : r < 52 ? 3 : r < 88 ? 1 : 2;
   let done = false;
   if (mode === 0) done = tryHook(st, pick);
+  else if (mode === 3) done = tryMove(st, pick);
   else if (mode === 1) {
     // the corner farthest out when it is too big, any corner otherwise
     const n = b.n;
@@ -836,7 +920,10 @@ function regrid(st, gi) {
   for (let k = 0; k < MAXB; k++) {
     const b = st.bands[k];
     if (b.st === 3) finishRelease(st, b);
-    if (b.st === 2) b.st = 1;
+    if (b.st === 2) {
+      b.st = 1;
+      b.mv = 0;
+    }
   }
   setGrid(st, gi);
   for (let k = 0; k < MAXB; k++) {
@@ -1206,11 +1293,13 @@ function drawBand(st, b) {
     if (b.st === 3 && i === b.i) {
       PX[n] = b.fx;
       PY[n] = b.fy;
-    } else {
+      n++;
+    } else if (b.st !== 2 || b.mv === 0 || i !== b.e) {
+      // a carried corner is in the finger, not on its peg
       PX[n] = pegX(st, b.vc[i]);
       PY[n] = pegY(st, b.vr[i]);
+      n++;
     }
-    n++;
     if (b.st === 2 && i === b.e) {
       const q = b.dur > 0 ? ((b.tm * 32) / b.dur) | 0 : 32;
       const f = EASE[q > 32 ? 32 : q];

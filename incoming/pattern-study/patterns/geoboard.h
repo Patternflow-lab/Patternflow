@@ -77,7 +77,7 @@ struct Band {
   int32_t st, tm, cool, n;
   int32_t vc[VMAX + 2], vr[VMAX + 2];
   int32_t col, amp, rt;
-  int32_t e, gx, gy, qc, qr, dur;
+  int32_t e, gx, gy, qc, qr, dur, mv;
   int32_t i, fx, fy, fvx, fvy, tx, ty, chn;
   int32_t chc[16], chr[16];
   int32_t bs, bu, blen, be;
@@ -554,6 +554,75 @@ static bool tryHook(int32_t k) {
   const int32_t ddy = (pegY(qr) - b.gy) >> 4;
   b.dur = 20 + ((isqrt(ddx * ddx + ddy * ddy) * 3) >> 2);
   if (b.dur > 54) b.dur = 54;
+  b.mv = 0;
+  b.tm = 0;
+  b.st = 2;
+  toTop(k);
+  return true;
+}
+
+// the finger lifts a corner off its peg and stretches it out to a farther one:
+// the band grows and keeps as many corners
+static bool tryMove(int32_t k) {
+  Band& b = bands[k];
+  const int32_t n = b.n;
+  const int32_t ar = area2(b);
+  const int32_t o = ar > 0 ? 1 : -1;
+  const int32_t e = rndInt(n);
+  const int32_t h = e == 0 ? n - 1 : e - 1;
+  const int32_t j = e + 1 == n ? 0 : e + 1;
+  const int32_t vc = b.vc[e], vr = b.vr[e];
+  int32_t dc = vc * 2 - b.vc[h] - b.vc[j];
+  int32_t dr = vr * 2 - b.vr[h] - b.vr[j];
+  if (sgn(cross(b.vc[h], b.vr[h], vc, vr, b.vc[j], b.vr[j])) != o) {
+    dc = -dc;
+    dr = -dr;
+  }
+  const int32_t ln = isqrt(dc * dc + dr * dr);
+  if (ln == 0) return false;
+  const int32_t nx = (dc * 4096) / ln;
+  const int32_t ny = (dr * 4096) / ln;
+  const int32_t reachSteps = imax(1, (reachOf() + (sp >> 1)) / sp);
+  int32_t qc = -1, qr = -1, bs = 1 << 30;
+  for (int32_t t = 0; t < 6; t++) {
+    const int32_t rr = 1 + rndInt(reachSteps);
+    const int32_t lat = rndInt(3) - 1;
+    const int32_t cc = ((vc << 12) + nx * rr - ny * lat + 2048) >> 12;
+    const int32_t cr = ((vr << 12) + ny * rr + nx * lat + 2048) >> 12;
+    if (cc < 0 || cr < 0 || cc >= cols || cr >= rows) continue;
+    bool dup = false;
+    for (int32_t a = 0; a < n; a++)
+      if (b.vc[a] == cc && b.vr[a] == cr) dup = true;
+    if (dup) continue;
+    for (int32_t a = 0; a < n; a++) {
+      TC[a] = a == e ? cc : b.vc[a];
+      TR[a] = a == e ? cr : b.vr[a];
+    }
+    int32_t s2 = 0;
+    for (int32_t a = 0; a < n; a++) {
+      const int32_t q = a + 1 == n ? 0 : a + 1;
+      s2 += TC[a] * TR[q] - TC[q] * TR[a];
+    }
+    if (s2 * o <= ar * o) continue;
+    if (tangled(TC, TR, n)) continue;
+    const int32_t s = crowd(k, cc, cr) * 4 + rndInt(4);
+    if (s < bs) {
+      bs = s;
+      qc = cc;
+      qr = cr;
+    }
+  }
+  if (qc < 0) return false;
+  b.e = e;
+  b.mv = 1;
+  b.gx = pegX(vc);
+  b.gy = pegY(vr);
+  b.qc = qc;
+  b.qr = qr;
+  const int32_t ddx = (pegX(qc) - b.gx) >> 4;
+  const int32_t ddy = (pegY(qr) - b.gy) >> 4;
+  b.dur = 20 + ((isqrt(ddx * ddx + ddy * ddy) * 3) >> 2);
+  if (b.dur > 54) b.dur = 54;
   b.tm = 0;
   b.st = 2;
   toTop(k);
@@ -582,13 +651,19 @@ static void startBreak(Band& b) {
 
 static void finishHook(Band& b) {
   const int32_t n = b.n;
-  for (int32_t a = n; a > b.e + 1; a--) {
-    b.vc[a] = b.vc[a - 1];
-    b.vr[a] = b.vr[a - 1];
+  if (b.mv) {
+    b.vc[b.e] = b.qc;
+    b.vr[b.e] = b.qr;
+    b.mv = 0;
+  } else {
+    for (int32_t a = n; a > b.e + 1; a--) {
+      b.vc[a] = b.vc[a - 1];
+      b.vr[a] = b.vr[a - 1];
+    }
+    b.vc[b.e + 1] = b.qc;
+    b.vr[b.e + 1] = b.qr;
+    b.n = n + 1;
   }
-  b.vc[b.e + 1] = b.qc;
-  b.vr[b.e + 1] = b.qr;
-  b.n = n + 1;
   ring(b, 200);
   b.st = 1;
   const int32_t p = perimeter(b) >> 4;
@@ -659,12 +734,13 @@ static void act() {
   if (b.n <= 3) mode = r < 90 ? 0 : 2;
   else if (b.n >= VMAX) mode = r < 90 ? 1 : 2;
   else if (p > pmax) mode = r < 88 ? 1 : 2;
-  else if (b.n >= ncap) mode = r < 85 ? 1 : 2;
-  else if (a * 10 < want * 7) mode = r < 85 ? 0 : r < 92 ? 1 : 2;
+  else if (b.n >= ncap) mode = a * 10 < want * 7 ? (r < 80 ? 3 : r < 90 ? 1 : 2) : r < 85 ? 1 : 2;
+  else if (a * 10 < want * 7) mode = r < 55 ? 0 : r < 80 ? 3 : r < 90 ? 1 : 2;
   else if (a * 100 > want * 145) mode = r < 85 ? 1 : r < 92 ? 0 : 2;
-  else mode = r < 52 ? 0 : r < 88 ? 1 : 2;
+  else mode = r < 40 ? 0 : r < 52 ? 3 : r < 88 ? 1 : 2;
   bool done = false;
   if (mode == 0) done = tryHook(pick);
+  else if (mode == 3) done = tryMove(pick);
   else if (mode == 1) {
     const int32_t n = b.n;
     int32_t start = rndInt(n);
@@ -732,7 +808,10 @@ static void regrid(int32_t g) {
   for (int32_t k = 0; k < MAXB; k++) {
     Band& b = bands[k];
     if (b.st == 3) finishRelease(b);
-    if (b.st == 2) b.st = 1;
+    if (b.st == 2) {
+      b.st = 1;
+      b.mv = 0;
+    }
   }
   setGrid(g);
   for (int32_t k = 0; k < MAXB; k++) {
@@ -1127,11 +1206,12 @@ static void drawBand(const Band& b) {
     if (b.st == 3 && i == b.i) {
       PX[n] = b.fx;
       PY[n] = b.fy;
-    } else {
+      n++;
+    } else if (b.st != 2 || b.mv == 0 || i != b.e) {
       PX[n] = pegX(b.vc[i]);
       PY[n] = pegY(b.vr[i]);
+      n++;
     }
-    n++;
     if (b.st == 2 && i == b.e) {
       int32_t q = b.dur > 0 ? (b.tm * 32) / b.dur : 32;
       const int32_t f = EASE[q > 32 ? 32 : q];
