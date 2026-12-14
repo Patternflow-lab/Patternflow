@@ -580,11 +580,11 @@ export function draw(display, params) {
     const d = st.ld[i];
     const hh = st.lh[i];
     const m = st.lm[i];
-    const half = Math.min(30, ((d + hh) * 5) >> 11) + 2; // points each side of the top, about every LED and a quarter
+    const half = Math.min(25, ((d + hh) * 17) >> 13) + 2; // points each side of the top, about every LED and a half
     let col = (st.lk[i] * 255) >> 12;
     // a hot loop shines brighter, and the newest, still pointed, carries a bright knot at its top
     const hk = st.lk[i];
-    const lv = (((st.lb[i] * 3) >> 4) * (1400 + ((hk * 2696) >> 12))) >> 12;
+    const lv = (((st.lb[i] * 9) >> 5) * (1400 + ((hk * 2696) >> 12))) >> 12;
     const top = (((lv * (4096 - m)) >> 12) * hk) >> 11;
     for (let s = -half; s <= half; s++) {
       const th = Math.trunc((1024 * s) / half);
@@ -599,7 +599,7 @@ export function draw(display, params) {
       const X8 = CX8 + ((c * cp + a * sp) >> 14) + ((((hgt * st.tl) >> 12) * (4096 - (m >> 2))) >> 12) - lc;
       const Y8 = YB8 - hgt;
       const j = s < 0 ? -s : s;
-      let l = (lv * KNOT[(j * 50 + (st.lp[i] >> 8)) & 255]) >> 12;
+      let l = (lv * KNOT[(j * 60 + (st.lp[i] >> 8)) & 255]) >> 12;
       if (j < 3) l += (top * (3 - j)) / 3 | 0;
       // the feet glow where the loop's gas meets the chromosphere: the ribbons
       if (as > 15400) l += (lv * (as - 15400)) >> 10;

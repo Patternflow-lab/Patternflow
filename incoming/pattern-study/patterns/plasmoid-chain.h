@@ -573,6 +573,12 @@ void draw() {
   const int32_t iw = 16777216 / wq;
   const int32_t sa = (((2 * AX) / NA) * del) >> 8;
   const int32_t k1s = 4096 - ((k1V * 3072) >> 12);
+  // each strand's place along the arcade, and that place on the panel, once a frame
+  int32_t AJ[NA], AJX[NA];
+  for (int j = 0; j < NA; j++) {
+    AJ[j] = iabs((AX * (2 * j + 1 - NA)) / NA);
+    AJX[j] = (((AX * (2 * j + 1 - NA)) / NA) * sp) >> 14;
+  }
   for (int32_t y = 0; y < yTip; y++) {
     const int32_t h = (YB - y) * 256 - 128;
     const int32_t dh = h - hcV;
@@ -594,26 +600,24 @@ void draw() {
     int32_t* pl = LL + y * W;
     int32_t* pt = LT + y * W;
     for (int j = 0; j < NA; j++) {
-      const int32_t aj = (AX * (2 * j + 1 - NA)) / NA;
-      int32_t ea = ah + 256 - iabs(aj);
+      int32_t ea = ah + 256 - AJ[j];
       if (ea <= 0) continue;
       if (ea > 256) ea = 256;
       const int32_t g = k < NB ? SD[j * NB + k] : 4096;
       const int32_t l = (((e * g) >> 12) * ea) >> 8;
       if (l <= 0) continue;
-      const int32_t X8 = xc + ((aj * sp) >> 14);
-      const int32_t x0 = X8 - (wq >> 1);
+      const int32_t x0 = xc + AJX[j] - (wq >> 1);
       const int32_t x1 = x0 + wq;
       const int32_t xa = imax(0, x0 >> 8);
       const int32_t xb = imin(W - 1, (x1 - 1) >> 8);
+      if (xa > xb) continue;
+      mark(y, xa, xb);  // an LED marked and left dark costs the tone pass one test
       for (int32_t x = xa; x <= xb; x++) {
         const int32_t ov = imin(x * 256 + 256, x1) - imax(x * 256, x0);
         if (ov <= 0) continue;
         const int32_t lx = (((l * ov) >> 8) * iw) >> 16;
-        if (lx <= 0) continue;
         pl[x] += lx;
         pt[x] += lx * col;
-        mark(y, x, x);
       }
     }
   }
@@ -624,10 +628,10 @@ void draw() {
     const int32_t d = LD[i];
     const int32_t hh = LH[i];
     const int32_t m = LM[i];
-    const int32_t half = imin(30, ((d + hh) * 5) >> 11) + 2;
+    const int32_t half = imin(25, ((d + hh) * 17) >> 13) + 2;
     const int32_t col = (LK[i] * 255) >> 12;
     const int32_t hk = LK[i];
-    const int32_t lv = (((LB[i] * 3) >> 4) * (1400 + ((hk * 2696) >> 12))) >> 12;
+    const int32_t lv = (((LB[i] * 9) >> 5) * (1400 + ((hk * 2696) >> 12))) >> 12;
     const int32_t top = (((lv * (4096 - m)) >> 12) * hk) >> 11;
     const int32_t a = LA[i];
     const int32_t lean = (4096 - (m >> 2));
@@ -641,7 +645,7 @@ void draw() {
       const int32_t hgt = (hh * prof) >> 14;
       const int32_t xs = CX8 + ((((hgt * tlV) >> 12) * lean) >> 12) - lc;
       const int32_t Y8 = YB8 - hgt;
-      int32_t l = (lv * KNOT[(j * 50 + lp8) & 255]) >> 12;
+      int32_t l = (lv * KNOT[(j * 60 + lp8) & 255]) >> 12;
       if (j < 3) l += (top * (3 - j)) / 3;
       if (si > 15400) l += (lv * (si - 15400)) >> 10;
       splat(xs + ((((d * si) >> 14) * cp + a * sp) >> 14), Y8, l, col);
@@ -678,6 +682,7 @@ void draw() {
       if (qy2 > 131072) continue;
       int32_t* pl = LL + y * W;
       int32_t* pt = LT + y * W;
+      if (x0 <= x1) mark(y, x0, x1);
       for (int32_t x = x0; x <= x1; x++) {
         const int32_t qx = ((x * 256 + 128 - xc) * ix) >> 16;
         const int32_t q = (qx * qx + qy2) >> 8;
@@ -685,7 +690,6 @@ void draw() {
         const int32_t l = (lt * RING[q]) >> 12;
         pl[x] += l;
         pt[x] += l * col;
-        mark(y, x, x);
       }
     }
   }
