@@ -78,16 +78,18 @@ function isqrt(n) {
 const SQ = new Uint8Array(ROUT * ROUT + 1);
 for (let i = 0; i <= ROUT * ROUT; i++) SQ[i] = isqrt(i);
 
-// a cord's cover and shading by distance from its middle, 256ths
+// a band's cover and shading by distance from its middle, 256ths: lit rubber
+// to about its half width, then a dark rim where it lies on whatever is under it,
+// so a band laid across another stands off it
 const PA = new Int32Array(ROUT + 1);
 const PS = new Int32Array(ROUT + 1);
 for (let d = 0; d <= ROUT; d++) {
-  let a = (((RQ + 8 - d) * 256) / 16) | 0;
+  let a = (ROUT - d) * 40;
   if (a > 240) a = 240;
-  if (a < 0) a = 0;
   PA[d] = a;
   let s = 256 - (((d * d * 100) / (RQ * RQ)) | 0);
-  if (s < 120) s = 120;
+  if (d > 18) s = (((256 - (((18 * 18 * 100) / (RQ * RQ)) | 0)) * (25 - d)) / 7) | 0;
+  if (s < 0) s = 0;
   PS[d] = s;
 }
 // the half sine a ringing side takes, at its five inner sixths, Q12

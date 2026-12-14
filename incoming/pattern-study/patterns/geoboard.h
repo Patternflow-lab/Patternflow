@@ -802,12 +802,12 @@ void setup() {
   }
   for (int32_t i = 0; i <= ROUT * ROUT; i++) SQ[i] = (uint8_t)isqrt(i);
   for (int32_t d = 0; d <= ROUT; d++) {
-    int32_t a = ((RQ + 8 - d) * 256) / 16;
+    int32_t a = (ROUT - d) * 40;
     if (a > 240) a = 240;
-    if (a < 0) a = 0;
     PA[d] = a;
     int32_t s = 256 - (d * d * 100) / (RQ * RQ);
-    if (s < 120) s = 120;
+    if (d > 18) s = ((256 - (18 * 18 * 100) / (RQ * RQ)) * (25 - d)) / 7;
+    if (s < 0) s = 0;
     PS[d] = s;
   }
   for (int32_t i = 0; i <= 32; i++) EASE[i] = (i * i * (96 - 2 * i)) * 4096 / 32768;
