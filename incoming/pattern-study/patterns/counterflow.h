@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Counterflow
 // Author:  patternflow-lab
-// Lineage: lane formation in counterflowing pedestrians and driven colloids (Helbing and Molnar's social force model, 1995; Dzubiella, Hoffmann and Lowen, 2002), done here with a sidestep and a brake instead of forces at a distance. Original code, pattern round 472.
+// Lineage: lane formation in counterflowing pedestrians and driven colloids (Helbing and Molnar's social force model, 1995; Dzubiella, Hoffmann and Lowen, 2002) and the slanting stripes of crossing flows (Cividini, Appert-Rolland and Hilhorst, 2013), done here with a sidestep, a steer and a brake instead of forces at a distance. Original code, pattern round 472.
 // Twin:    incoming/pattern-study/patterns/counterflow.js (the JavaScript is the source of truth)
 //
 // The device's copy of Counterflow, in the form Pattern Lab's C++ export
@@ -10,16 +10,18 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, sorts the walkers into 128 buckets of 8 by 8
-// LEDs (a count, a running sum and a fill), lets each walker look at the
-// walkers in the nine buckets round it (a wrap, two shifts, a square and a few
-// compares each; at the opening about thirty), moves it, then takes a 16th
-// off every lit LED of the three light planes with shifts and lays each
-// walker's light into nine LEDs from the box table. A frame adds the heads,
-// reads every LED through the tone table once a channel, and takes the heads
-// away again. The three planes (96 KB) and the walkers' eleven arrays (29 KB)
+// LEDs. A step, 60 a second, sorts the walkers into 512 buckets of 4 by 4
+// LEDs (a count, a running sum and a fill). Half the walkers then look round
+// them, each in the buckets under a box from 3 LEDs behind it to 10 ahead (a
+// wrap, two shifts, a square, two products and a few compares a neighbour;
+// at the opening three or four), and a walker held up looks only every
+// fourth step. Everyone moves, every other row of the three light planes
+// loses an eighth, and every other walker lays its light into nine LEDs from
+// the box table. A frame reads every LED through the tone table once a
+// channel. The three planes (96 KB) and the walkers' thirteen arrays (15 KB)
 // are allocated once in setup(), which also builds the tone and box tables;
-// the first update() runs the first 20 s.
+// the first update() runs the first 20 s. On the board this comes to about
+// 5 ms a frame at the opening and 11 at the most crowded setting.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
