@@ -284,7 +284,8 @@ function addWind(st, a, w, kind, z0, zsh) {
     st.wc[i] = isqrt(268435456 - z * z);
     st.ww[i] = w;
     st.wg[i] = 0;
-    st.wv[i] = 112 + rndInt(st, 33);
+    // a wisp is one wave of compression and keeps together; the steady wind spreads
+    st.wv[i] = kind ? 124 + rndInt(st, 9) : 112 + rndInt(st, 33);
     st.wk[i] = kind;
     return;
   }

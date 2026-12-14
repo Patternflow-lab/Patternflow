@@ -348,7 +348,8 @@ static void addWind(int32_t a, int32_t w, uint8_t kind, int32_t z0, int zsh) {
     WC[i] = (int16_t)isqrt64(268435456 - z * z);  // and the cosine
     WW[i] = (uint16_t)w;
     WG[i] = 0;
-    WV[i] = (uint8_t)(112 + rndInt(33));
+    // a wisp is one wave of compression and keeps together; the steady wind spreads
+    WV[i] = (uint8_t)(kind ? 124 + rndInt(9) : 112 + rndInt(33));
     WK[i] = kind;
     return;
   }
