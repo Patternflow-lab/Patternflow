@@ -951,5 +951,6 @@
   "herding": { "label": "개가 모는 양 떼", "color": "#8fae5d" },
   "geoboard": { "label": "못에 걸려 튕겨 조이는 고무줄", "color": "#e8564a" },
   "chainreaction": { "label": "던진 공이 덫을 터뜨려 번지는 연쇄", "color": "#f2a33a" },
+  "dimplelens": { "label": "물낯 보조개가 바닥에 던진 빛 테 그림자", "color": "#babaa8" },
   "sandlight": { "label": "빛 위의 모래를 밀어 그리는 그림", "color": "#e0a85c" }
 }
