@@ -20,7 +20,7 @@
 // wash on the cloth behind her: two colours toned once at the row's ends and
 // blended across it, and a black LED is never written, the frame starts clear.
 // setup() builds the sine, lamp and tone tables and allocates the buffer and
-// the mesh, 50 KB, once. No libm call runs, and nothing is allocated after
+// the mesh, 47 KB, once. No libm call runs, and nothing is allocated after
 // setup().
 
 #pragma once
