@@ -9,8 +9,12 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs.
+// Cost. Two steps a frame at 30 frames a second: each needle sums the pull of
+// up to 24 neighbours, two table sines each, and the magnet's, with one square
+// root and one 64-bit division. Each needle's pixels are tested only in the box
+// it can reach, and the lamp's pool is worked out once for each two by two
+// LEDs, so the twin's estimate is about 6.7 ms a frame on the board.
+// Everything is integers, so this copy and the JavaScript draw the same LEDs.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once

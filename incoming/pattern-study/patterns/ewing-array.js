@@ -11,10 +11,14 @@
 // @matrix 64x128
 // @knobs Grip=-1..1, Lattice=0..4, Oil=-1..1, Magnet=-1..1
 //
-// Knob 1: Grip. How hard the needles hold each other against the magnet.
-// Knob 2: Lattice. How the pivots are laid out: a square grid, a brick bond, a jumble.
-// Knob 3: Oil. How thick the oil the needles turn in is.
-// Knob 4: Magnet. How strong the magnet that wanders round the board is.
+// Knob 1: Grip. How hard the needles hold each other, from a quarter to four times the opening pull. At -1 the magnet wins nearly everywhere and the needles sweep round with its field in long curves; at the opening chains and rings hold until the magnet comes close; at 1 the board sits in upright columns and only a close pass turns a group.
+// Knob 2: Lattice. How the pivots are laid out: a brick bond at 0, where the needles lie in level rows, the square grid at the opening 2, where columns, rows and rings take turns, and from there a jumble up to 3 LEDs off the grid at 4, where close needles pair head to tail into short curved chains with dark gaps between.
+// Knob 3: Oil. How thick the oil the needles turn in: at -1 a needle keeps 98% of its speed a step and a group that swings over rings for two seconds; at the opening 93%; at 1 71%, and a group creeps round without overshooting.
+// Knob 4: Magnet. How strong the wandering magnet is, doubling every third of a unit: an eighth of the opening pull at -1, where only a close pass turns a group, and eight times at 1, where the needles near it follow it round like filings.
+//
+// What the picture is. 128 needles stand on an 8 by 16 board, each about 7.5 LEDs long with a red north half, a steel south half and a brass cap over its pivot. A lamp hangs over the board and drifts round it; its pool lights the board faintly, the needles under it are brighter, and a needle shines pink-white when it lies across the line to the lamp or swings through that angle. A magnet under the board drifts round on two slow swings, sometimes well off the panel, and turns as it goes. The needles hold each other in head-to-tail chains, upright columns and rings round the edge; when the magnet's pull outgrows that hold a whole block flips from columns to rows in about a second, a chain runs across the board as the wall between the two, and the block rings and settles. Every 25 to 65 seconds the board is knocked and every needle shivers.
+// The model. Angles are 65536ths of a turn and places 16ths of an LED, 60 steps a second, all in whole numbers with sines from a 1025-step table built from a series. Each needle feels up to 24 neighbours within 18 LEDs through the dipole torque [0.5 sin(b-a) + 1.5 sin(2p-a-b)] / r^3, where p is the bearing between them, and the magnet through the same form with its distance softened by a 6 LED height and its pull capped. A needle whose pull is weak and which is all but still sticks on its pivot. The first update runs 20 seconds before the first frame.
+// What is not exact. Ewing's needles turned on real pivots in air under an even field; here the field comes from one wandering dipole, the needles move in a flat plane with a fixed oil, and the sticking pivot stands in for the friction that let his board hold.
 
 const W = 64;
 const H = 128;
