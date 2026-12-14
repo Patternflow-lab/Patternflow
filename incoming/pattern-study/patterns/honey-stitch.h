@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Honey Stitch
 // Author:  patternflow-lab
-// Lineage: the fluid-mechanical sewing machine of Chiu-Webster and Lister (Journal of Fluid Mechanics, 2006) and the geometrical model of liquid rope coiling of Brun, Audoly, Ribe, Eaves and Lister (Physical Review Letters, 2015), here reduced to a curvature that grows with the contact point's offset from under the nozzle; original code, pattern round 493
+// Lineage: the fluid-mechanical sewing machine of Chiu-Webster and Lister (Journal of Fluid Mechanics, 2006) and the geometrical model of liquid rope coiling of Brun, Audoly, Ribe, Eaves and Lister (Physical Review Letters, 2015), here reduced to a curvature that grows with the contact point's offset from under the nozzle. Pattern round 40 (Lotion Stitch) drew the same machine with one nozzle and a contact point swung by formula for each regime; original code, pattern round 493
 // Twin:    incoming/pattern-study/patterns/honey-stitch.js (the JavaScript is the source of truth)
 //
 // The device's copy of Honey Stitch, in the form Pattern Lab's C++ export
