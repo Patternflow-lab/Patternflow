@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Propeller
 // Author:  patternflow-lab
-// Lineage: original, pattern round 465; the magnetic propeller of AE Aquarii, a white dwarf turning every 33 seconds that flings its companion's gas out of the binary instead of taking it in (Wynn, King and Horne, 1997), diamagnetic blobs dragged by the field (King, 1993), flares from blobs colliding in the outflow, and the Roche potential of a binary (Edouard Roche, 1849), all from memory
+// Lineage: original, pattern round 465; the magnetic propeller of AE Aquarii, a white dwarf turning every 33 seconds that flings its companion's gas out of the binary instead of taking it in (Wynn, King and Horne, 1997), the gas as diamagnetic blobs dragged by the field (King, 1993), and the Roche potential of a binary (Edouard Roche, 1849), all from memory
 // Twin:    incoming/pattern-study/patterns/propeller.js (the JavaScript is the source of truth)
 //
 // The device's copy of Propeller, in the form Pattern Lab's C++ export writes:
@@ -10,20 +10,21 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step moves each blob of gas two substeps through the turning binary:
-// the pull of each star comes from a table of mu / r^3 by r^2, 32 steps an
+// LEDs. A step moves each blob of gas once through the turning binary: the
+// pull of each star comes from a table of mu / r^3 by r^2, 32 steps an
 // octave, read with one count of leading zeros and one interpolation, so no
 // square root or division runs for gravity. Inside four magnetospheres the
-// field's drag adds one more division for the poles. Collisions are counted on
-// a 16 x 32 grid of 4 x 4-LED cells once a step: each cell's mass, mean
+// field's drag adds one division for the poles. Every other step the blobs
+// are counted on a 16 x 32 grid of 4 x 4-LED cells: each cell's mass, mean
 // velocity and spread, and each blob gives up a share of its velocity against
-// the mean. A frame lays each blob on the LEDs as a box two LEDs wide, adds the
-// companion's light from a map built when the Ratio moves, and sends every LED
-// through one tone table and one colour ramp. The blobs (48 KB), the
-// companion's map (32 KB), the light on the LEDs (64 KB), the collision grid
-// (20 KB) and the gravity tables (5 KB) are allocated once in setup(); the
-// first update runs fifteen seconds of the binary. No libm call runs, and
-// nothing is allocated after setup().
+// the mean; a blob twelve LEDs off the panel is let go there. A frame lays
+// each blob on the LEDs as a box two LEDs wide, with no edge test when the box
+// is inside the panel, adds the companion's light from a map built when the
+// Ratio moves, and sends every LED through one tone table and one colour ramp.
+// The blobs (48 KB), the companion's map (64 KB), the light on the LEDs
+// (64 KB), the collision grid (20 KB) and the gravity tables (5 KB) are
+// allocated once in setup(); the first update runs fifteen seconds of the
+// binary. No libm call runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>

@@ -1,20 +1,24 @@
 // ===== Patternflow pattern =====
 // Title:   Propeller
 // Family:  propeller
-// Idea:    A white dwarf spinning far faster than its gas can orbit throws away the stream its red companion pours onto it: the gas falls from the companion's tip, is caught by the spinning magnetic field a few LEDs from the dwarf, glows white as it is whipped round and flung out in a curved fan, and where heavy blobs loop back across the light ones the streams collide and flare.
+// Idea:    A white dwarf spinning far faster than its gas can orbit throws away the stream its red companion pours onto it: the gas falls from the companion's tip, is caught by the spinning magnetic field a few LEDs from the dwarf, glows gold as it is whipped round and is flung out in a widening fan that cools to red, while heavy trains of blobs fall deeper before they are thrown and draw long arcs through it.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 465; the magnetic propeller of AE Aquarii, a white dwarf turning every 33 seconds that flings its companion's gas out of the binary instead of taking it in (Wynn, King and Horne, 1997), diamagnetic blobs dragged by the field (King, 1993), flares from blobs colliding in the outflow, and the Roche potential of a binary (Edouard Roche, 1849), all from memory
+// Lineage: original, pattern round 465; the magnetic propeller of AE Aquarii, a white dwarf turning every 33 seconds that flings its companion's gas out of the binary instead of taking it in (Wynn, King and Horne, 1997), the gas as diamagnetic blobs dragged by the field (King, 1993), and the Roche potential of a binary (Edouard Roche, 1849), all from memory
 // Round:   465
 // ===============================
 // @matrix 64x128
 // @knobs Spin=-1..1, Field=0..4, Ratio=-1..1, Clumps=-1..1
 //
-// Knob 1: Spin. How far the white dwarf's field outruns gas orbiting at the field's edge, 2 x 3^K: 2/3 at -1, 2 at the opening and 6 at 1. Below 1 the field turns slower than the gas, cannot throw it, and the stream winds in and lands on the dwarf, which flashes. At the opening the stream is caught, glows gold as it is whipped round and leaves in a curved fan. At 1 it is thrown hard and hot, white beside the dwarf, in a straighter fan. The dwarf's poles sweep past us 0.6 times a second at -1, 1.3 at the opening and 3.5 at 1, and the dwarf pulses with them.
-// Knob 2: Field. 0 to 4, opening at 2. The size of the field, the magnetosphere, 0.04 x 1.4^K of the separation: 1.6 LEDs from the dwarf at 0, 3.1 at the opening and 6.1 at 4. A small field lets the stream fall close round the dwarf before it is caught, and throws it back past the companion in a long arc; a large one catches it early and sends it off straight.
-// Knob 3: Ratio. -1 to 1, opening at 0. The companion's mass over the dwarf's, 0.6 x 2.2^K: 0.27 at -1, 0.6 at the opening and 1.32 at 1. The heavier the companion, the larger its lobe and the nearer to the dwarf the point it pours from, so the stream is shorter and arrives faster.
-// Knob 4: Clumps. -1 to 1, opening at 0.06. How lumpy the stream is. At -1 every blob is the same size and the field flings them together, one clean ribbon whipped from side to side as the poles go round. Toward 1 the sizes spread, heavy trains of 30 to 100 blobs leave the companion more often, every 5 to 20 s instead of every 5 to 50, and the big blobs fall deeper, loop across the small ones and flare where they meet.
+// Knob 1: Spin. How far the white dwarf's field outruns gas orbiting at the field's edge, 2 x 3^K: 2/3 at -1, 2 at the opening and 6 at 1. Below 1 the field turns slower than the gas and cannot throw it, so the stream winds in and lands on the dwarf, which brightens where it lands. Near -0.5 the stream loops once round the dwarf and is thrown back to the left in a ragged cloud. At the opening it is caught, glows gold and leaves in a curved fan. At 1 it turns white beside the dwarf and leaves hard in a straighter fan. The dwarf pulses as its two poles sweep past us, 0.6 times a second at -1, 1.3 at the opening and 3.5 at 1.
+// Knob 2: Field. 0 to 4, opening at 2. The size of the magnetosphere, 0.04 x 1.4^K of the separation: 1.6 LEDs from the dwarf at 0, 3.1 at the opening and 6.1 at 4. A small field lets the stream swing close round the dwarf before it is caught and throws it back along a long arc down the left of the panel; a large one catches it early and sends it off to the right almost straight.
+// Knob 3: Ratio. -1 to 1, opening at 0. The companion's mass over the dwarf's, 0.6 x 2.2^K: 0.27 at -1, 0.6 at the opening and 1.32 at 1. A heavier companion fills a larger lobe, about 23, 27 and 32 LEDs across, and the point it pours from moves toward the dwarf, 25, 22 and 19 LEDs from it, so the stream is shorter.
+// Knob 4: Clumps. -1 to 1, opening at 0.06. How lumpy the gas is. At -1 every blob is small and alike, is caught early and glows gold, and the stream is whipped from side to side in one ribbon as the poles go round. At the opening the blobs come in five sizes and a train of 30 to 76 heavy blobs leaves every 5 to 34 s. At 1 they come in all eight sizes, trains of up to 103 leave every 5 to 20 s, and the big blobs fall deeper and fan out wider.
+//
+// What the picture is. A close binary seen from above its orbit, 40 LEDs to the separation, turning with the stars so that both stand still. The red companion fills its Roche lobe at the top left, dark at its limb and warmer toward the middle, and pours a red stream from its tip at the inner Lagrange point. The white dwarf is the blue point at LED 36, 46, two LEDs wide; it pulses as its two magnetic poles sweep past. The stream falls past it on the right, is caught at the edge of the field a few LEDs out, glows gold and white where it is whipped round, and is thrown down and to the right in a widening fan of blobs that cool to orange and red over four seconds. Now and then a train of heavy blobs leaves the companion, falls deeper before the field can turn it and draws a long red arc through the fan. Each blob is a box two LEDs wide placed to an eighth of an LED. An LED that would come out below the first step the panel shows is raised to that step when it has at least half of it and left dark when it has less.
+// The model. Up to 2,048 blobs move in the binary's turning frame, the separation and the orbit's rate both 1, under the pull of both stars, the turn's push outward from the centre of mass and the Coriolis force; a step is 2^-9 of the time unit, so an orbit takes 54 s. The pull mu / r^3 comes from a table of r^2, 32 steps an octave. The field turns at Spin's multiple of the Kepler rate at the magnetosphere rm. Inside four times rm a blob is dragged toward the field's own velocity, with a grip of 1 / (1 + (r / rm)^8), stronger where the poles point, (90 + 166 cos^2) / 256, and stronger for smaller blobs, from eight sizes; the drag's lost energy warms the blob. Every other step the blobs are counted on 4x4-LED cells, and each gives up a share of its velocity against its cell's mean, in proportion to the cell's mass and spread of velocity, and takes the loss as heat, so the thrown gas holds together in streaks instead of spreading as single grains. Warmth falls by e every four seconds and sets the colour, from deep red through orange and gold to white and, hottest, blue. The companion's light at each LED is how far the effective potential there lies below its value at the inner Lagrange point.
+// What is not exact. The orbit is run about 660 times faster than AE Aquarii's ten hours, and the dwarf's field turns once in 0.7 s at the opening, fifteen times slower against the orbit than the real 33 s; the poles sweep at about half that rate so that the pulse can be followed. The drag's fall with distance is a smooth step at rm, not the power of a dipole, the poles act in the orbital plane only, and the size classes, the stream's start at the inner Lagrange point and the cooling are for the picture. Collisions are counted on cells, not between blobs. The dwarf's two LEDs stand for a star smaller than one.
 
 const W = 64;
 const H = 128;
@@ -116,8 +120,8 @@ const QT = new Int32Array(65);
   }
 }
 
-// the tone: the square root of the light over the light plus a knee of 600, so a faint stream stays a thread and a flare
-// does not burn flat
+// the tone: the square root of the light over the light plus a knee of 600, so a lone cool blob still shows and the
+// crowded turn beside the dwarf does not burn flat
 const TONE = new Uint8Array(4096);
 for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((235 * isqrt(Math.floor((65536 * i) / (i + 150)))) / 256);
 // the gas's own glow by its warmth: deep red where it is cool, through orange and gold to white and, hottest, a
@@ -158,7 +162,7 @@ for (let fy = 0; fy < 8; fy++)
         const oy = Math.max(0, Math.min(fy + 16, j * 8 + 8) - Math.max(fy, j * 8));
         KW[(fy * 8 + fx) * 9 + j * 3 + i] = (ox * oy * 9) >> 4;
       }
-// drag a substep for each size of blob, Q12 of the velocity it gives up where the field grips hardest
+// drag a step for each size of blob, Q12 of the velocity it gives up where the field grips hardest
 const KS = [2800, 1980, 1400, 990, 700, 494, 350, 248];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
@@ -247,7 +251,7 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// gravity tables: mu / r^3 times the substep, Q19, at r^2 = (32 + m) 2^(e - 5) in Q28 for e from 13
+// gravity tables: mu / r^3 in Q9, at r^2 = (32 + m) 2^(e - 5) in Q28 for e from 13
 function buildGravity(st) {
   for (let e = 13; e < 32; e++)
     for (let m = 0; m < 32; m++) {
@@ -346,7 +350,7 @@ function setBinary(st) {
   st.dpsi = 20000000 + Math.floor((OMG[si] - 43690) * 300);
 }
 
-// mu / r^3 times the substep, Q19, from a table, for r^2 in Q28
+// mu / r^3, Q9, from a table, for r^2 in Q28
 function pull(t, r2s) {
   let e = 31 - Math.clz32(r2s);
   if (e < 13) e = 13;
