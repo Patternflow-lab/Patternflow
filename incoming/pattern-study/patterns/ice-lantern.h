@@ -158,6 +158,12 @@ static void ramp(uint8_t* out, const int32_t (*pts)[4], int n) {
 }
 
 static inline bool openCell(int c) { return MASK[c] != 1 || IC[c] < AIRTH; }
+// where a candle stood the hollow takes on the ice of the walls beside it, still open
+static inline void seal(int c) {
+  const int32_t a = (IC[c - 1] + IC[c + 1]) >> 1;
+  const int32_t v = a > AIRTH - 1 ? AIRTH - 1 : a;
+  if (IC[c] < v) IC[c] = v;
+}
 static inline void give(int c, int32_t v) {
   if (MASK[c] != 1) {
     if (c < BY0 * GW) SM[c] += v;
@@ -257,6 +263,8 @@ static void step() {
         CS[i] = 0;
         CW[i] = 30 + rndInt(180);
         f = 0;
+        seal(CY[i] * GW + CX[i]);
+        seal((CY[i] - 1) * GW + CX[i]);
       }
     }
     // a flame under ice starves; the higher its chimney climbs the more air it gets
@@ -727,12 +735,12 @@ void draw() {
     const int32_t x0 = CX[i] * 2;
     const int32_t y0 = CY[i] * 2;
     const int32_t f = CF[i];
-    // the wax, lit through from the flame on top of it, the side away from the light darker
+    // the wax, lit through from the flame on top of it, the side away from the light darker, dull while the wick is only catching or dying
     const int32_t lw = f > 4096 ? 4096 : f;
     for (int dy = 0; dy < 2; dy++) {
       for (int dx = 0; dx < 2; dx++) {
         const int p = (y0 + dy) * W + x0 + dx;
-        const int32_t s = ((2048 + (lw >> 1)) * (dy ? 150 : 230)) >> 12;
+        const int32_t s = ((1024 + ((lw * 3) >> 2)) * (dy ? 150 : 230)) >> 12;
         FR[p] = (uint8_t)(40 + ((s * (dx ? 200 : 255)) >> 8));
         FG[p] = (uint8_t)(30 + ((s * (dx ? 160 : 210)) >> 8));
         FB[p] = (uint8_t)(20 + ((s * (dx ? 100 : 140)) >> 8));
@@ -740,6 +748,17 @@ void draw() {
     }
     // the flame: blue at its root, white, yellow, and an orange tip that leans with the flicker
     const int32_t hf = (f * (5 + (CK[i] >> 8))) >> 12;
+    if (hf == 0 && y0 >= 1) {
+      // too small a flame to stand: an ember on the wick
+      const int32_t e = 90 + ((lw * 120) >> 10);
+      const int32_t er = e > 255 ? 255 : e;
+      for (int dx = 0; dx < 2; dx++) {
+        const int p = (y0 - 1) * W + x0 + dx;
+        FR[p] = (uint8_t)er;
+        FG[p] = (uint8_t)((er * 110) >> 8);
+        FB[p] = (uint8_t)((er * 20) >> 8);
+      }
+    }
     for (int32_t k = 0; k < hf; k++) {
       const int32_t y = y0 - 1 - k;
       if (y < 0) break;

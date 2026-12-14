@@ -225,6 +225,12 @@ function readKnobs(st, kv) {
 }
 
 const open = (c) => MASK[c] !== 1 || IC[c] < AIRTH;
+// where a candle stood the hollow takes on the ice of the walls beside it, still open
+function seal(c) {
+  const a = (IC[c - 1] + IC[c + 1]) >> 1;
+  const v = a > AIRTH - 1 ? AIRTH - 1 : a;
+  if (IC[c] < v) IC[c] = v;
+}
 function give(c, v) {
   if (MASK[c] !== 1) {
     if (c < BY0 * GW) SM[c] += v;
@@ -323,6 +329,8 @@ function step(st) {
         CS[i] = 0;
         CW[i] = 30 + rndInt(st, 180);
         f = 0;
+        seal(CY[i] * GW + CX[i]);
+        seal((CY[i] - 1) * GW + CX[i]);
       }
     }
     // a flame under ice starves; the higher its chimney climbs the more air it gets, and all it wants once the
@@ -684,12 +692,12 @@ export function draw(display, params) {
     const x0 = CX[i] * 2;
     const y0 = CY[i] * 2;
     const f = CF[i];
-    // the wax, lit through from the flame on top of it, the side away from the light darker
+    // the wax, lit through from the flame on top of it, the side away from the light darker, dull while the wick is only catching or dying
     const lw = f > 4096 ? 4096 : f;
     for (let dy = 0; dy < 2; dy++) {
       for (let dx = 0; dx < 2; dx++) {
         const p = (y0 + dy) * W + x0 + dx;
-        const s = ((2048 + (lw >> 1)) * (dy ? 150 : 230)) >> 12;
+        const s = ((1024 + ((lw * 3) >> 2)) * (dy ? 150 : 230)) >> 12;
         FR[p] = 40 + ((s * (dx ? 200 : 255)) >> 8);
         FG[p] = 30 + ((s * (dx ? 160 : 210)) >> 8);
         FB[p] = 20 + ((s * (dx ? 100 : 140)) >> 8);
@@ -697,6 +705,17 @@ export function draw(display, params) {
     }
     // the flame: blue at its root, white, yellow, and an orange tip that leans with the flicker
     const hf = (f * (5 + (CK[i] >> 8))) >> 12;
+    if (hf === 0 && y0 >= 1) {
+      // too small a flame to stand: an ember on the wick
+      const e = 90 + ((lw * 120) >> 10);
+      const er = e > 255 ? 255 : e;
+      for (let dx = 0; dx < 2; dx++) {
+        const p = (y0 - 1) * W + x0 + dx;
+        FR[p] = er;
+        FG[p] = (er * 110) >> 8;
+        FB[p] = (er * 20) >> 8;
+      }
+    }
     for (let k = 0; k < hf; k++) {
       const y = y0 - 1 - k;
       if (y < 0) break;
