@@ -13,8 +13,9 @@
 // LEDs. A step turns each cloud once round its orbit and moves a quarter of
 // the clouds' luck. A frame puts each cloud on the panel through its ring's
 // turn and lean, a dozen multiplications and four table lookups, reads its
-// gain from the tables of path length and e^x, and lays it on the LEDs as a
-// box two LEDs wide; the bright ones also lay a bloom of 9 x 9 LEDs. The
+// gain from the tables of path length and e^x, and lays it on the LEDs: a dim
+// one between the four LEDs round it, a maser as a box two LEDs wide, and the
+// bright ones also as a bloom of 9 x 9 LEDs. The
 // clouds (25 KB) and the light on the LEDs (64 KB) are allocated once in
 // setup(); the first update runs ten seconds of orbits. No libm call runs,
 // and nothing is allocated after setup().
@@ -286,6 +287,30 @@ static inline void splat(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
   }
 }
 
+// a dim cloud: its light between the four LEDs round it, bilinear
+static inline void dot(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
+  const int32_t gx = X8 - 128;
+  const int32_t gy = Y8 - 128;
+  const int32_t cx = gx >> 8;
+  const int32_t cy = gy >> 8;
+  if (cx < -1 || cx >= W || cy < -1 || cy >= H) return;
+  const int32_t fx = (gx >> 4) & 15;
+  const int32_t fy = (gy >> 4) & 15;
+  for (int j = 0; j < 2; j++) {
+    const int32_t y = cy + j;
+    if (y < 0 || y >= H) continue;
+    const int32_t ly = (l * (j == 0 ? 16 - fy : fy)) >> 4;
+    for (int i = 0; i < 2; i++) {
+      const int32_t x = cx + i;
+      if (x < 0 || x >= W) continue;
+      const int32_t e = (ly * (i == 0 ? 16 - fx : fx)) >> 4;
+      if (e == 0) continue;
+      LL[y * W + x] += e;
+      LT[y * W + x] += e * c;
+    }
+  }
+}
+
 static inline void bloom(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
   const int32_t cx = (X8 >> 8) - 4;
   const int32_t cy = (Y8 >> 8) - 4;
@@ -317,6 +342,7 @@ void draw() {
   // the disk's half thickness, Q12 of the outer radius, and how far from edge-on a ring may lean and still mase
   const int32_t hz = 64 + (k3V < 0 ? (k3V * 52) >> 12 : (k3V * 384) >> 12);
   const int32_t rec = 4194304 / hz;
+  const int32_t zf = (hz * SCL) >> 12;  // a cloud's height on the panel per 4096 of the thickness
   // the X-rays from the middle: the molecules survive, and the water glows and mases, only outside a radius that
   // moves out the harder they shine. Inside it the light dies off within 0.06 of the radius
   const int32_t rz = 2253 + (k4V < 0 ? (k4V * 1229) >> 12 : (k4V * 1638) >> 12);
@@ -356,7 +382,7 @@ void draw() {
     const int32_t rl = (r * SCL) >> 12;
     const int32_t A8 = (rl * ca) >> 14;
     const int32_t B8 = (rl * sa) >> 14;
-    const int32_t Z8 = (((CZ[i] * hz) >> 12) * SCL) >> 12;
+    const int32_t Z8 = (CZ[i] * zf) >> 12;
     const int32_t X8 = ((B8 * ci) >> 14) - ((Z8 * si) >> 14);
     const int32_t cp = RCP[k];
     const int32_t sp = RSP[k];
@@ -383,6 +409,10 @@ void draw() {
     const int32_t lm = (int32_t)((32000 * amp) / (amp + 10485760));
     const int32_t px = CX8 + Xs;
     const int32_t py = CY8 - Ys;
+    if (lm < 64) {
+      dot(px, py, ((45 * ZONE[k]) >> 12) + ((lm * 9) >> 4), c);
+      continue;
+    }
     splat(px, py, ((80 * ZONE[k]) >> 12) + lm, c);
     // a bright maser blooms over the LEDs round it
     if (lm > 1500) bloom(px, py, lm, c);
