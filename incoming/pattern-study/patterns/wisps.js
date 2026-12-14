@@ -23,8 +23,9 @@ const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 720; // steps run before the first frame, 12 s
 const CX8 = 32 * 256; // the pulsar on the panel, in 256ths of an LED
 const CY8 = 70 * 256;
-const NW = 3072; // particles of shocked wind
-const NJ = 1024; // particles of the jets
+const NW = 2048; // particles of shocked wind
+const NJ = 512; // particles of the jets
+const NWS = 4; // sources of wisps, each its own arc at its own time
 const NK = 24; // knots round the shock ring
 const LEAN = 182; // the spin axis leans 0.28 radians from the panel's up
 
@@ -81,7 +82,7 @@ const AGEC = new Int32Array(1024);
   for (let k = 0; k < 1024; k++) {
     AGEB[k] = b;
     AGEC[k] = c >> 8;
-    b = Math.floor((b * 64096) / 65536);
+    b = Math.floor((b * 63600) / 65536);
     c = Math.floor((c * 64572) / 65536);
   }
 }
@@ -193,7 +194,7 @@ function newState() {
     k3: 0,
     k4: 245,
     // what the knobs make
-    rs: 36864, // the shock's radius, Q12 LEDs
+    rs: 33792, // the shock's radius, Q12 LEDs
     beta: 115, // the shocked wind's speed at the shock, 256ths of light
     vs: 805, // the same in Q12 LEDs a step
     rx: 870, // how far out the torus reaches before its electrons have cooled, in 256ths of the shock's radius
@@ -201,15 +202,16 @@ function newState() {
     zs: 2130, // the torus's spread above and below the equator, Q14 radians
     kap: 655, // the kink's sideways reach over the distance out, Q12
     tr: 0, // particles a step into the torus and the jets, 256ths
+    wsc: 938, // the torus particles' weight for the size of the shock, 1024ths
     jr: 0,
     tacc8: 0,
     jacc8: 0,
     // a wisp: steps to the next, steps left, the arc's middle and half width, and its strength
-    wt: 60,
-    wd: 0,
-    wca: 0,
-    wch: 0,
-    wam: 0,
+    wt: Int32Array.from({ length: NWS }, (_, q) => 20 + q * 37), // steps until each source's next wisp
+    wd: new Int32Array(NWS), // steps of the wisp it is making still to go
+    wca: new Int32Array(NWS), // the wisp's arc: its middle, its half-width, particles a step
+    wch: new Int32Array(NWS),
+    wam: new Int32Array(NWS),
     // the inner knot: light, the light it is heading for, the flare, steps to the next flare
     ik: 600,
     ikt: 600,
@@ -220,8 +222,10 @@ function newState() {
     jy: 0,
     jvx: 0,
     jvy: 0,
-    kp: 0,
+    kp: 0, // the kink's two phases in 16ths of the 4096 to a turn, and their speeds a step, which wander
     kq: 0,
+    kpv: 288,
+    kqv: 96,
     n: 0,
     tacc: 0,
     cl: new Int32Array(2048),
@@ -240,15 +244,17 @@ function readKnobs(st, kv) {
 
 // what the knobs make, every step
 function setWind(st) {
-  st.rs = (36864 * (4096 + ((st.k3 * 1229) >> 12))) >> 12;
+  st.rs = (33792 * (4096 + ((st.k3 * 1229) >> 12))) >> 12;
   st.beta = 115 + ((st.k4 * 64) >> 12);
   st.vs = st.beta * 7;
   st.rx = 870 + ((st.k4 * 256) >> 12);
   st.fj = 77 + ((st.k1 * 70) >> 12);
   st.zs = 2130 - ((st.k1 * 1150) >> 12);
   st.kap = 330 + (st.k1 >= 0 ? (st.k1 * 670) >> 12 : (st.k1 * 250) >> 12);
-  st.tr = (1280 * (256 - st.fj)) >> 8;
-  st.jr = (1024 * st.fj) >> 8;
+  // the same count of particles at any size of the shock: a bigger nebula spreads the same wind thinner
+  st.tr = Math.floor((((400 * (256 - st.fj)) >> 8) * 36864) / st.rs);
+  st.wsc = (st.rs * 455) >> 14;
+  st.jr = (512 * st.fj) >> 8;
   if (st.qrs !== st.rs) {
     st.qrs = st.rs;
     for (let i = 0; i < 1024; i++) {
@@ -293,36 +299,40 @@ function addJet(st, side, w) {
 }
 
 function step(st) {
-  // a wisp: a burst of the shock's output into one arc of the ring
-  if (st.wd > 0) {
-    st.wd--;
-    // spread along the arc a particle to each of wam equal parts, strongest in its middle
-    for (let k = 0; k < st.wam; k++) {
-      const u = Math.floor(((2 * k) * 4096 + rndInt(st, 8192)) / (2 * st.wam)) - 2048;
-      const taper = 4096 - ((u * u) >> 10);
-      addWind(st, st.wca + ((u * st.wch) >> 11), 300 + ((1400 * taper) >> 12), 1);
-    }
-  } else {
-    st.wt--;
-    if (st.wt <= 0) {
-      st.wca = rndInt(st, 4096);
-      st.wch = 350 + rndInt(st, 650);
-      st.wd = 5 + rndInt(st, 6);
-      st.wam = 10 + rndInt(st, 9);
-      st.wt = ((90 + rndInt(st, 170)) * (4096 - ((st.k3 * 1600) >> 12))) >> 12;
+  // wisps: each source now and then bursts the shock's output into one arc of the ring for a few steps. Four
+  // of them at their own times keep the torus as bright as a whole while its arcs come and go
+  for (let q = 0; q < NWS; q++) {
+    if (st.wd[q] > 0) {
+      st.wd[q]--;
+      // spread along the arc a particle to each of wam equal parts, strongest in its middle
+      const wam = st.wam[q];
+      for (let k = 0; k < wam; k++) {
+        const u = Math.floor(((2 * k) * 4096 + rndInt(st, 8192)) / (2 * wam)) - 2048;
+        const taper = 4096 - ((u * u) >> 10);
+        addWind(st, st.wca[q] + ((u * st.wch[q]) >> 11), 300 + ((1400 * taper) >> 12), 1);
+      }
+    } else {
+      st.wt[q]--;
+      if (st.wt[q] <= 0) {
+        st.wca[q] = rndInt(st, 4096);
+        st.wch[q] = 350 + rndInt(st, 650);
+        st.wd[q] = 6 + rndInt(st, 8);
+        st.wam[q] = 5 + rndInt(st, 6);
+        st.wt[q] = ((60 + rndInt(st, 180)) * (4096 - ((st.k3 * 1600) >> 12))) >> 12;
+      }
     }
   }
   // the steady wind into the ring
   st.tacc8 += st.tr;
   while (st.tacc8 >= 256) {
     st.tacc8 -= 256;
-    addWind(st, rndInt(st, 4096), 200 + rndInt(st, 160), 0);
+    addWind(st, rndInt(st, 4096), ((200 + rndInt(st, 160)) * st.wsc) >> 10, 0);
   }
   // and into the jets, the one toward us a little busier
   st.jacc8 += st.jr;
   while (st.jacc8 >= 256) {
     st.jacc8 -= 256;
-    addJet(st, rndInt(st, 256) < 150 ? 1 : -1, 500 + rndInt(st, 400));
+    addJet(st, rndInt(st, 256) < 150 ? 1 : -1, 1000 + rndInt(st, 800));
   }
   // the wind runs out, slowing as (rs / r)^1.5
   const rmax = (st.rs * st.rx) >> 8;
@@ -368,17 +378,20 @@ function step(st) {
   if (st.fw <= 0) {
     st.fw = 1800 + rndInt(st, 3600);
     st.fl = 30000;
-    for (let k = 0; k < 24; k++) addJet(st, 1, 3000 + rndInt(st, 2000));
+    for (let k = 0; k < 12; k++) addJet(st, 1, 6000 + rndInt(st, 4000));
   }
   // the jet's wander: a slow drift on two axes, pulled back toward the axis
-  st.jvx += ((gauss(st) * 3) >> 12) - (st.jx >> 9);
-  st.jvy += ((gauss(st) * 3) >> 12) - (st.jy >> 9);
-  st.jvx -= st.jvx >> 6;
-  st.jvy -= st.jvy >> 6;
-  st.jx += st.jvx >> 4;
-  st.jy += st.jvy >> 4;
-  st.kp = (st.kp + 17) & 4095;
-  st.kq = (st.kq + 6) & 4095;
+  st.jvx += ((gauss(st) * 8) >> 12) - ((st.jx + 1024) >> 11);
+  st.jvy += ((gauss(st) * 8) >> 12) - ((st.jy + 1024) >> 11);
+  st.jvx -= (st.jvx + 128) >> 8;
+  st.jvy -= (st.jvy + 128) >> 8;
+  st.jx = Math.max(-4096, Math.min(4096, st.jx + ((st.jvx + 16) >> 5)));
+  st.jy = Math.max(-4096, Math.min(4096, st.jy + ((st.jvy + 16) >> 5)));
+  // the kink's phases run at speeds that wander, so its shapes do not come round again
+  st.kpv = Math.max(192, Math.min(384, st.kpv + rndInt(st, 9) - 4));
+  st.kqv = Math.max(48, Math.min(160, st.kqv + rndInt(st, 9) - 4));
+  st.kp = (st.kp + st.kpv) & 65535;
+  st.kq = (st.kq + st.kqv) & 65535;
 }
 
 export function update(dt, input, params) {
@@ -409,6 +422,8 @@ export function update(dt, input, params) {
   }
 }
 
+const RL = new Int32Array(34); // one row of the coarse grid mixed for the LEDs, with an empty cell each end
+const RT = new Int32Array(34);
 const LL = new Int32Array(NPIX); // light
 const LT = new Int32Array(NPIX); // light times freshness
 // the same on 32 x 64 cells of 2 x 2 LEDs, kept in the state from frame to frame
@@ -436,18 +451,22 @@ function splat(X8, Y8, l, c) {
 
 // a particle on the coarse grid: X8, Y8 in 256ths of an LED, the box two cells wide
 function splatC(X8, Y8, l, c) {
-  const cx = (X8 >> 9) - 1;
-  const cy = (Y8 >> 9) - 1;
-  if (cx < -2 || cx > 32 || cy < -2 || cy > 64) return;
-  const kb = (((Y8 >> 6) & 7) * 8 + ((X8 >> 6) & 7)) * 9;
-  for (let jy = 0; jy < 3; jy++) {
-    const y = cy + jy;
+  // the particle between the four cells round it, bilinear: cell cx's middle is at 512 cx + 256
+  const gx = X8 - 256;
+  const gy = Y8 - 256;
+  const cx = gx >> 9;
+  const cy = gy >> 9;
+  if (cx < -1 || cx > 31 || cy < -1 || cy > 63) return;
+  const fx = (gx >> 5) & 15;
+  const fy = (gy >> 5) & 15;
+  for (let j = 0; j < 2; j++) {
+    const y = cy + j;
     if (y < 0 || y >= 64) continue;
-    for (let jx = 0; jx < 3; jx++) {
-      const x = cx + jx;
+    const ly = (l * (j === 0 ? 16 - fy : fy)) >> 4;
+    for (let i = 0; i < 2; i++) {
+      const x = cx + i;
       if (x < 0 || x >= 32) continue;
-      const e = (l * KW[kb + jy * 3 + jx]) >> 8;
-      if (e === 0) continue;
+      const e = (ly * (i === 0 ? 16 - fx : fx)) >> 4;
       CL[y * 32 + x] += e;
       CT[y * 32 + x] += e * c;
     }
@@ -541,14 +560,16 @@ export function draw(display, params) {
   const mj = (ct * 128) >> 14; // beta 1/2 along the axis toward us, 256ths
   const dj1 = (DOP[256 + mj] * GAM[128]) >> 12;
   const dj2 = (DOP[256 - mj] * GAM[128]) >> 12;
+  const kp = st.kp >> 4;
+  const kq2 = st.kq >> 4;
   const kq = Math.floor(16777216 / (st.rs * 3)); // the kink's wavenumber, 4096ths of a turn per Q12 LED, times 4096
   for (let i = 0; i < NJ; i++) {
     const s = st.js[i];
     if (s === 0) continue;
     const side = st.jd[i];
     const ps = (s * kq) >> 12;
-    const ph = (ps - st.kp + (side > 0 ? 0 : 1700)) & 4095;
-    const ph2 = ((ps * 3) >> 3) - st.kq + (side > 0 ? 0 : 900);
+    const ph = (ps - kp + (side > 0 ? 0 : 1700)) & 4095;
+    const ph2 = ((ps * 3) >> 3) - kq2 + (side > 0 ? 0 : 900);
     const amp = (((((s >> 4) * st.kap) >> 12) * (10240 + ((6144 * SIN[ph2 & 4095]) >> 14))) >> 14); // Q8 LEDs
     const grow = 256 + ((s >> 4) >> 6);
     const o1 = ((amp * COS(ph)) >> 14) + ((st.jo1[i] * grow) >> 12) + (((s >> 4) * st.jx) >> 14);
@@ -583,37 +604,34 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const ya = (y - 1) >> 1;
     const wa = y & 1 ? 3 : 1; // the weight of cell row ya; row ya + 1 has 4 - wa
-    for (let x = 0; x < W; x++) {
-      const xa = (x - 1) >> 1;
-      const ua = x & 1 ? 3 : 1;
-      let l = 0;
-      let t = 0;
-      for (let j = 0; j < 2; j++) {
-        const cy = ya + j;
-        if (cy < 0 || cy >= 64) continue;
-        const wy = j === 0 ? wa : 4 - wa;
-        for (let i = 0; i < 2; i++) {
-          const cx = xa + i;
-          if (cx < 0 || cx >= 32) continue;
-          const w = wy * (i === 0 ? ua : 4 - ua);
-          l += CL[cy * 32 + cx] * w;
-          t += CT[cy * 32 + cx] * w;
-        }
-      }
-      if (l === 0) continue;
-      LL[y * W + x] += l >> 8;
-      LT[y * W + x] += Math.floor(t / 256);
+    // the two cell rows mixed into one, a cell of nothing at each end
+    const r0 = ya >= 0 ? ya * 32 : -1;
+    const r1 = ya + 1 < 64 ? (ya + 1) * 32 : -1;
+    for (let cx = 0; cx < 32; cx++) {
+      RL[cx + 1] = (r0 >= 0 ? CL[r0 + cx] * wa : 0) + (r1 >= 0 ? CL[r1 + cx] * (4 - wa) : 0);
+      RT[cx + 1] = (r0 >= 0 ? CT[r0 + cx] * wa : 0) + (r1 >= 0 ? CT[r1 + cx] * (4 - wa) : 0);
     }
-  }
-  for (let p = 0; p < NPIX; p++) {
-    const v = LL[p];
-    if (v <= 0) continue;
-    const t0 = TONE[v >= 16380 ? 4095 : v >> 2];
-    if (t0 < 8) continue;
-    const c = Math.min(255, Math.floor(LT[p] / v));
-    const fl = FL[c];
-    if (t0 < fl >> 1) continue;
-    const t = t0 < fl ? fl : t0;
-    display.setPixel(p & 63, p >> 6, (RR[c] * t) >> 8, (RG[c] * t) >> 8, (RB[c] * t) >> 8);
+    // then along the row: LED x takes cell (x - 1) >> 1 by 3 or 1 and the next by the rest, and goes through
+    // the tone and the ramp at once
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      const i = (x + 1) >> 1;
+      const ua = x & 1 ? 3 : 1;
+      let v = LL[p];
+      let tt = LT[p];
+      const l = RL[i] * ua + RL[i + 1] * (4 - ua);
+      if (l !== 0) {
+        v += l >> 8;
+        tt += (RT[i] * ua + RT[i + 1] * (4 - ua)) >> 8;
+      }
+      if (v <= 0) continue;
+      const t0 = TONE[v >= 16380 ? 4095 : v >> 2];
+      if (t0 < 8) continue;
+      const c = Math.min(255, Math.floor(tt / v));
+      const fl = FL[c];
+      if (t0 < fl >> 1) continue;
+      const t = t0 < fl ? fl : t0;
+      display.setPixel(x, y, (RR[c] * t) >> 8, (RG[c] * t) >> 8, (RB[c] * t) >> 8);
+    }
   }
 }

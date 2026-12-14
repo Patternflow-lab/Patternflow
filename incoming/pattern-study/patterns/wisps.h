@@ -47,8 +47,9 @@ constexpr int32_t TICK = 16667;    // microseconds a step, 60 steps a second
 constexpr int32_t PRE = 720;       // steps run before the first frame, 12 s
 constexpr int32_t CX8 = 32 * 256;  // the pulsar on the panel, in 256ths of an LED
 constexpr int32_t CY8 = 70 * 256;
-constexpr int NW = 3072;  // particles of shocked wind
-constexpr int NJ = 1024;  // particles of the jets
+constexpr int NW = 2048;  // particles of shocked wind
+constexpr int NJ = 512;  // particles of the jets
+constexpr int NWS = 4;  // sources of wisps, each its own arc at its own time
 constexpr int NK = 24;    // knots round the shock ring
 constexpr int32_t LEAN = 182;  // the spin axis leans 0.28 radians from the panel's up
 
@@ -85,13 +86,14 @@ static int32_t* LT = nullptr;
 static int32_t* CL = nullptr;
 static int32_t* CT = nullptr;
 static int32_t KA[NK], KB[NK], KT[NK];
+static int32_t RL[34], RT[34];  // one row of the coarse grid mixed for the LEDs, with an empty cell each end
 static int32_t wpV = 0, jpV = 0, qrsV = -1;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
-static int32_t rsV = 36864, betaV = 115, vsV = 805, rxV = 870, fjV = 77, zsV = 2130, kapV = 655, trV = 0, jrV = 0;
+static int32_t rsV = 33792, betaV = 115, vsV = 805, rxV = 870, fjV = 77, zsV = 2130, kapV = 655, trV = 0, jrV = 0, wscV = 938;
 static int32_t tacc8 = 0, jacc8 = 0;
-static int32_t wtV = 60, wdV = 0, wcaV = 0, wchV = 0, wamV = 0;
+static int32_t WT[NWS], WD[NWS], WCA[NWS], WCH[NWS], WAM[NWS];  // the wisp sources
 static int32_t ikV = 600, iktV = 600, flV = 0, fwV = 2400;
-static int32_t jxV = 0, jyV = 0, jvxV = 0, jvyV = 0, kpV = 0, kqV = 0;
+static int32_t jxV = 0, jyV = 0, jvxV = 0, jvyV = 0, kpV = 0, kqV = 0, kpvV = 288, kqvV = 96;
 static int32_t nV = 0;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
@@ -175,7 +177,7 @@ void setup() {
     for (int k = 0; k < 1024; k++) {
       AGEB[k] = (uint16_t)b;
       AGEC[k] = (uint8_t)(c >> 8);
-      b = (b * 64096) / 65536;
+      b = (b * 63600) / 65536;
       c = (c * 64572) / 65536;
     }
   }
@@ -256,6 +258,10 @@ void setup() {
     CL[i] = 0;
     CT[i] = 0;
   }
+  for (int p = 0; p < NPIX; p++) {
+    LL[p] = 0;  // and draw() clears it behind itself from then on
+    LT[p] = 0;
+  }
   for (int k = 0; k < NK; k++) {
     KA[k] = 0;
     KB[k] = 0;
@@ -266,11 +272,13 @@ void setup() {
   qrsV = -1;
   tacc8 = 0;
   jacc8 = 0;
-  wtV = 60;
-  wdV = 0;
-  wcaV = 0;
-  wchV = 0;
-  wamV = 0;
+  for (int q = 0; q < NWS; q++) {
+    WT[q] = 20 + q * 37;
+    WD[q] = 0;
+    WCA[q] = 0;
+    WCH[q] = 0;
+    WAM[q] = 0;
+  }
   ikV = 600;
   iktV = 600;
   flV = 0;
@@ -281,6 +289,8 @@ void setup() {
   jvyV = 0;
   kpV = 0;
   kqV = 0;
+  kpvV = 288;
+  kqvV = 96;
   nV = 0;
   tacc = 0;
   cfill = false;
@@ -296,15 +306,17 @@ static void readKnobs() {
 
 // what the knobs make, every step
 static void setWind() {
-  rsV = (36864 * (4096 + ((k3V * 1229) >> 12))) >> 12;
+  rsV = (33792 * (4096 + ((k3V * 1229) >> 12))) >> 12;
   betaV = 115 + ((k4V * 64) >> 12);
   vsV = betaV * 7;
   rxV = 870 + ((k4V * 256) >> 12);
   fjV = 77 + ((k1V * 70) >> 12);
   zsV = 2130 - ((k1V * 1150) >> 12);
   kapV = 330 + (k1V >= 0 ? (k1V * 670) >> 12 : (k1V * 250) >> 12);
-  trV = (1280 * (256 - fjV)) >> 8;
-  jrV = (1024 * fjV) >> 8;
+  // the same count of particles at any size of the shock: a bigger nebula spreads the same wind thinner
+  trV = (((400 * (256 - fjV)) >> 8) * 36864) / rsV;
+  wscV = (rsV * 455) >> 14;
+  jrV = (512 * fjV) >> 8;
   if (qrsV != rsV) {
     qrsV = rsV;
     for (int i = 0; i < 1024; i++) {
@@ -349,23 +361,27 @@ static void addJet(int32_t side, int32_t w) {
 }
 
 static void step() {
-  // a wisp: a burst of the shock's output into one arc of the ring
-  if (wdV > 0) {
-    wdV--;
-    // spread along the arc a particle to each of wam equal parts, strongest in its middle
-    for (int k = 0; k < wamV; k++) {
-      const int32_t u = (int32_t)(((int64_t)(2 * k) * 4096 + rndInt(8192)) / (2 * wamV)) - 2048;
-      const int32_t taper = 4096 - ((u * u) >> 10);
-      addWind(wcaV + ((u * wchV) >> 11), 300 + ((1400 * taper) >> 12), 1);
-    }
-  } else {
-    wtV--;
-    if (wtV <= 0) {
-      wcaV = rndInt(4096);
-      wchV = 350 + rndInt(650);
-      wdV = 5 + rndInt(6);
-      wamV = 10 + rndInt(9);
-      wtV = ((90 + rndInt(170)) * (4096 - ((k3V * 1600) >> 12))) >> 12;
+  // wisps: each source now and then bursts the shock's output into one arc of the ring for a few steps. Four
+  // of them at their own times keep the torus as bright as a whole while its arcs come and go
+  for (int q = 0; q < NWS; q++) {
+    if (WD[q] > 0) {
+      WD[q]--;
+      // spread along the arc a particle to each of wam equal parts, strongest in its middle
+      const int32_t wam = WAM[q];
+      for (int k = 0; k < wam; k++) {
+        const int32_t u = (int32_t)(((int64_t)(2 * k) * 4096 + rndInt(8192)) / (2 * wam)) - 2048;
+        const int32_t taper = 4096 - ((u * u) >> 10);
+        addWind(WCA[q] + ((u * WCH[q]) >> 11), 300 + ((1400 * taper) >> 12), 1);
+      }
+    } else {
+      WT[q]--;
+      if (WT[q] <= 0) {
+        WCA[q] = rndInt(4096);
+        WCH[q] = 350 + rndInt(650);
+        WD[q] = 6 + rndInt(8);
+        WAM[q] = 5 + rndInt(6);
+        WT[q] = ((60 + rndInt(180)) * (4096 - ((k3V * 1600) >> 12))) >> 12;
+      }
     }
   }
   // the steady wind into the ring
@@ -373,14 +389,14 @@ static void step() {
   while (tacc8 >= 256) {
     tacc8 -= 256;
     const int32_t a = rndInt(4096);
-    addWind(a, 200 + rndInt(160), 0);
+    addWind(a, ((200 + rndInt(160)) * wscV) >> 10, 0);
   }
   // and into the jets, the one toward us a little busier
   jacc8 += jrV;
   while (jacc8 >= 256) {
     jacc8 -= 256;
     const int32_t side = rndInt(256) < 150 ? 1 : -1;
-    addJet(side, 500 + rndInt(400));
+    addJet(side, 1000 + rndInt(800));
   }
   // the wind runs out, slowing as (rs / r)^1.5
   const int32_t rmax = (rsV * rxV) >> 8;
@@ -429,17 +445,20 @@ static void step() {
   if (fwV <= 0) {
     fwV = 1800 + rndInt(3600);
     flV = 30000;
-    for (int k = 0; k < 24; k++) addJet(1, 3000 + rndInt(2000));
+    for (int k = 0; k < 12; k++) addJet(1, 6000 + rndInt(4000));
   }
   // the jet's wander: a slow drift on two axes, pulled back toward the axis
-  jvxV += ((gauss() * 3) >> 12) - (jxV >> 9);
-  jvyV += ((gauss() * 3) >> 12) - (jyV >> 9);
-  jvxV -= jvxV >> 6;
-  jvyV -= jvyV >> 6;
-  jxV += jvxV >> 4;
-  jyV += jvyV >> 4;
-  kpV = (kpV + 17) & 4095;
-  kqV = (kqV + 6) & 4095;
+  jvxV += ((gauss() * 8) >> 12) - ((jxV + 1024) >> 11);
+  jvyV += ((gauss() * 8) >> 12) - ((jyV + 1024) >> 11);
+  jvxV -= (jvxV + 128) >> 8;
+  jvyV -= (jvyV + 128) >> 8;
+  jxV = imax(-4096, imin(4096, jxV + ((jvxV + 16) >> 5)));
+  jyV = imax(-4096, imin(4096, jyV + ((jvyV + 16) >> 5)));
+  // the kink's phases run at speeds that wander, so its shapes do not come round again
+  kpvV = imax(192, imin(384, kpvV + rndInt(9) - 4));
+  kqvV = imax(48, imin(160, kqvV + rndInt(9) - 4));
+  kpV = (kpV + kpvV) & 65535;
+  kqV = (kqV + kqvV) & 65535;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -509,17 +528,42 @@ static inline void splat(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
 
 // a particle on the coarse grid: X8, Y8 in 256ths of an LED, the box two cells wide
 static inline void splatC(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
-  const int32_t cx = (X8 >> 9) - 1;
-  const int32_t cy = (Y8 >> 9) - 1;
-  if (cx < -2 || cx > 32 || cy < -2 || cy > 64) return;
-  const uint8_t* k = KW + (((Y8 >> 6) & 7) * 8 + ((X8 >> 6) & 7)) * 9;
-  for (int jy = 0; jy < 3; jy++) {
-    const int32_t y = cy + jy;
+  // the particle between the four cells round it, bilinear: cell cx's middle is at 512 cx + 256
+  const int32_t gx = X8 - 256;
+  const int32_t gy = Y8 - 256;
+  const int32_t cx = gx >> 9;
+  const int32_t cy = gy >> 9;
+  if (cx < -1 || cx > 31 || cy < -1 || cy > 63) return;
+  const int32_t fx = (gx >> 5) & 15;
+  const int32_t fy = (gy >> 5) & 15;
+  if (cx >= 0 && cx <= 30 && cy >= 0 && cy <= 62) {
+    // all four inside the grid
+    int32_t* pl = CL + cy * 32 + cx;
+    int32_t* pt = CT + cy * 32 + cx;
+    const int32_t l0 = (l * (16 - fy)) >> 4;
+    const int32_t l1 = (l * fy) >> 4;
+    const int32_t e00 = (l0 * (16 - fx)) >> 4;
+    const int32_t e01 = (l0 * fx) >> 4;
+    const int32_t e10 = (l1 * (16 - fx)) >> 4;
+    const int32_t e11 = (l1 * fx) >> 4;
+    pl[0] += e00;
+    pt[0] += e00 * c;
+    pl[1] += e01;
+    pt[1] += e01 * c;
+    pl[32] += e10;
+    pt[32] += e10 * c;
+    pl[33] += e11;
+    pt[33] += e11 * c;
+    return;
+  }
+  for (int j = 0; j < 2; j++) {
+    const int32_t y = cy + j;
     if (y < 0 || y >= 64) continue;
-    for (int jx = 0; jx < 3; jx++) {
-      const int32_t x = cx + jx;
+    const int32_t ly = (l * (j == 0 ? 16 - fy : fy)) >> 4;
+    for (int i = 0; i < 2; i++) {
+      const int32_t x = cx + i;
       if (x < 0 || x >= 32) continue;
-      const int32_t e = (l * k[jy * 3 + jx]) >> 8;
+      const int32_t e = (ly * (i == 0 ? 16 - fx : fx)) >> 4;
       CL[y * 32 + x] += e;
       CT[y * 32 + x] += e * c;
     }
@@ -538,10 +582,6 @@ void draw() {
   if (!ready() || !inited) {
     PFCanvas::present();
     return;
-  }
-  for (int p = 0; p < NPIX; p++) {
-    LL[p] = 0;
-    LT[p] = 0;
   }
   // the coarse grid keeps three quarters of what it held
   if (cfill) {
@@ -613,14 +653,16 @@ void draw() {
   const int32_t mj = (ct * 128) >> 14;
   const int32_t dj1 = (DOP[256 + mj] * GAM[128]) >> 12;
   const int32_t dj2 = (DOP[256 - mj] * GAM[128]) >> 12;
+  const int32_t kp = kpV >> 4;
+  const int32_t kq2 = kqV >> 4;
   const int32_t kq = 16777216 / (rsV * 3);
   for (int i = 0; i < NJ; i++) {
     const int32_t s = JS[i];
     if (s == 0) continue;
     const int32_t side = JD[i];
     const int32_t ps = (s * kq) >> 12;
-    const int32_t ph = (ps - kpV + (side > 0 ? 0 : 1700)) & 4095;
-    const int32_t ph2 = ((ps * 3) >> 3) - kqV + (side > 0 ? 0 : 900);
+    const int32_t ph = (ps - kp + (side > 0 ? 0 : 1700)) & 4095;
+    const int32_t ph2 = ((ps * 3) >> 3) - kq2 + (side > 0 ? 0 : 900);
     const int32_t amp = (((((s >> 4) * kapV) >> 12) * (10240 + ((6144 * SIN[ph2 & 4095]) >> 14))) >> 14);
     const int32_t grow = 256 + ((s >> 4) >> 6);
     const int32_t o1 = ((amp * COS(ph)) >> 14) + ((JO1[i] * grow) >> 12) + (((s >> 4) * jxV) >> 14);
@@ -653,40 +695,42 @@ void draw() {
   // the coarse grid back onto the LEDs, each LED from the four cells round it, 3/4 and 1/4 a side
   for (int y = 0; y < H; y++) {
     const int ya = (y - 1) >> 1;
-    const int wa = (y & 1) ? 3 : 1;
-    for (int x = 0; x < W; x++) {
-      const int xa = (x - 1) >> 1;
-      const int ua = (x & 1) ? 3 : 1;
-      int32_t l = 0;
-      int64_t t = 0;
-      for (int j = 0; j < 2; j++) {
-        const int cy = ya + j;
-        if (cy < 0 || cy >= 64) continue;
-        const int wy = j == 0 ? wa : 4 - wa;
-        for (int i = 0; i < 2; i++) {
-          const int cx = xa + i;
-          if (cx < 0 || cx >= 32) continue;
-          const int w = wy * (i == 0 ? ua : 4 - ua);
-          l += CL[cy * 32 + cx] * w;
-          t += (int64_t)CT[cy * 32 + cx] * w;
-        }
-      }
-      if (l == 0) continue;
-      LL[y * W + x] += l >> 8;
-      LT[y * W + x] += (int32_t)(t >> 8);
+    const int32_t wa = (y & 1) ? 3 : 1;  // the weight of cell row ya; row ya + 1 has 4 - wa
+    // the two cell rows mixed into one, a cell of nothing at each end
+    const int32_t* l0 = ya >= 0 ? CL + ya * 32 : nullptr;
+    const int32_t* t0 = ya >= 0 ? CT + ya * 32 : nullptr;
+    const int32_t* l1 = ya + 1 < 64 ? CL + (ya + 1) * 32 : nullptr;
+    const int32_t* t1 = ya + 1 < 64 ? CT + (ya + 1) * 32 : nullptr;
+    for (int cx = 0; cx < 32; cx++) {
+      RL[cx + 1] = (l0 ? l0[cx] * wa : 0) + (l1 ? l1[cx] * (4 - wa) : 0);
+      RT[cx + 1] = (t0 ? t0[cx] * wa : 0) + (t1 ? t1[cx] * (4 - wa) : 0);
     }
-  }
-  for (int p = 0; p < NPIX; p++) {
-    const int32_t v = LL[p];
-    if (v <= 0) continue;
-    const int32_t t0 = TONE[v >= 16380 ? 4095 : v >> 2];
-    if (t0 < 8) continue;
-    const int32_t q = LT[p] / v;
-    const int32_t c = q < 255 ? q : 255;
-    const int32_t fl = FL[c];
-    if (t0 < (fl >> 1)) continue;
-    const int32_t t = t0 < fl ? fl : t0;
-    PFCanvas::setPixel(p & 63, p >> 6, (RR[c] * t) >> 8, (RG[c] * t) >> 8, (RB[c] * t) >> 8);
+    // then along the row: LED x takes cell (x - 1) >> 1 by 3 or 1 and the next by the rest, and goes through
+    // the tone and the ramp at once; the LEDs' light is cleared behind it for the next frame
+    int32_t* pl = LL + y * W;
+    int32_t* pt = LT + y * W;
+    for (int x = 0; x < W; x++) {
+      const int i = (x + 1) >> 1;
+      const int32_t ua = (x & 1) ? 3 : 1;
+      int32_t v = pl[x];
+      int32_t tt = pt[x];
+      pl[x] = 0;
+      pt[x] = 0;
+      const int32_t l = RL[i] * ua + RL[i + 1] * (4 - ua);
+      if (l != 0) {
+        v += l >> 8;
+        tt += (RT[i] * ua + RT[i + 1] * (4 - ua)) >> 8;
+      }
+      if (v <= 0) continue;
+      const int32_t t0 = TONE[v >= 16380 ? 4095 : v >> 2];
+      if (t0 < 8) continue;
+      const int32_t q = tt / v;
+      const int32_t c = q < 255 ? q : 255;
+      const int32_t fl = FL[c];
+      if (t0 < (fl >> 1)) continue;
+      const int32_t t = t0 < fl ? fl : t0;
+      PFCanvas::setPixel(x, y, (RR[c] * t) >> 8, (RG[c] * t) >> 8, (RB[c] * t) >> 8);
+    }
   }
   PFCanvas::present();
 }
