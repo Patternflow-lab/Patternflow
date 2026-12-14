@@ -9,10 +9,10 @@
 // Round:   473
 // ===============================
 // @matrix 64x128
-// @knobs Slab=-1..1, Reach=0..4, Gust=-1..1, Courses=-1..1
+// @knobs Slab=-1..1, Dare=0..4, Gust=-1..1, Courses=-1..1
 //
 // Knob 1: Slab. What the stones are. At -1 round river eggs that only touch at a point, so every joint is a knife edge; at the opening a mix of eggs, rounded blocks and flat stones; at 1 thin slates that lie face on face and stack into a tower of plates.
-// Knob 2: Reach. How far the builder sets each stone off the one below. At 0 every stone goes plumb on the middle of the one under it; at the opening each goes to a random side, up to most of what the joints below will bear; at 4 each goes out to the very edge on one side, so the cairn leans out over its own foot like a stack of books pushed out over a table, and the smallest gust brings it down.
+// Knob 2: Dare. How boldly the builder sets each stone. At 0 a careful pyramid: the biggest stones at the foot, each stone level and plumb on the middle of the one under it, with an eighth of every joint to spare; at the opening each stone goes to a random side, up to most of what the joints below will bear, a little askew, the stones getting smaller up the cairn; at 4 each stone is stepped out toward one side to the very edge of what the joints bear, set askew, and the stones grow up the cairn, big ones balanced on small ones with nothing to spare, so the smallest gust brings it down.
 // Knob 3: Gust. The wind. At -1 the air is still and a stack only falls when the builder overreaches; at the opening a breeze with gusts every few seconds that rock the weakest joint; at 1 a gale that rocks every joint and rarely lets a stack grow tall.
 // Knob 4: Courses. How many stones the builder means to set, four big ones at -1 up to eighteen small ones at 1. Turned down, the builder lifts stones off the top until the stack is that short.
 //
@@ -23,7 +23,7 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 steps a second
-const PRE = 1200; // steps run after the first cairn is set, 20 s
+const PRE = 300; // steps of wind and cloud alone run after the first cairn is set, 5 s
 const GY = 118; // the top row of the ledge
 const GY8 = GY << 8;
 const TOP8 = 5 << 8; // a stack stops growing above this
@@ -75,7 +75,7 @@ for (let i = 0; i < 3072; i++) RSQ[i] = isqrt(Math.floor(281474976710656 / (1024
 // the four shapes of stone: superellipses of exponent 2 (an egg), 3, 4 and 8 (a slate)
 const PEXP = [2, 3, 4, 8];
 // how much of a stone's half width is flat enough to bear, 4096ths
-const FLAT = [260, 900, 1750, 3300];
+const FLAT = [420, 1600, 2600, 3500];
 // a stone's depth from its half width and half height, 4096ths of each
 const CDA = [2048, 2900, 3100, 3100];
 const CDB = [2048, 800, 400, 0];
@@ -127,8 +127,10 @@ const KINDS = [
   [3, 2, 6, 0],
   [6, 2, 3, 6],
 ];
+// how far each shape may rest askew, 4096ths of four degrees
+const TILT = [4096, 3300, 2200, 700];
 // the height over the width of each shape, low and high, 4096ths
-const ASP = [2400, 3400, 1700, 2550, 1150, 1850, 580, 1000];
+const ASP = [2500, 3500, 2300, 3200, 1600, 2400, 600, 1050];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 function next(st) {
@@ -196,6 +198,7 @@ function newState() {
     h0: 0,
     h1: 0,
     ha: 0,
+    hr: 0, // the tilt the stone in the hand will rest at
     lift: 0,
     bx: 32 << 8,
     lean: 1,
@@ -239,10 +242,16 @@ function makeStone(st, id, k, nT, room) {
   // the shape: Slab sets the middle of the spread
   let t = ((st.k1 + 4096) * 3) >> 1; // 0..12288, a shape in 4096ths
   t += rndInt(st, 7373) - 3686;
+  // a careful builder sets flat stones low and round ones high, a bold one the other way round
+  const pos = Math.trunc((k * 8192) / (nT > 1 ? nT - 1 : 1)) - 4096; // -4096 at the foot, 4096 at the top
+  t += (((st.k2 - 4096) * 3) >> 2) * pos >> 12;
   let c = (t + 2048) >> 12;
   c = c < 0 ? 0 : c > 3 ? 3 : c;
   // the height this course should take, larger low on the stack
-  const taper = 4700 - Math.floor((k * 1700) / (nT > 1 ? nT - 1 : 1));
+  // the size down the cairn: from the foot to the top 1.51 to 0.49 at Dare 0, 1.32 to 0.68 at the opening, 0.63 to 1.37 at 4
+  const r = st.k2;
+  const slope = r <= 4096 ? -4200 + ((r * 1600) >> 12) : -2600 + (((r - 4096) * 5600) >> 12);
+  const taper = 4096 - (slope >> 1) + Math.trunc((k * slope) / (nT > 1 ? nT - 1 : 1));
   let b = ((Math.trunc(room / nr) >> 1) * taper) >> 12;
   b = (b * (3500 + rndInt(st, 1200))) >> 12;
   if (b < 400) b = 400;
@@ -266,8 +275,8 @@ function makeStone(st, id, k, nT, room) {
   SE[id] = (b >> 5) * (SC[id] >> 5) + 1;
 }
 
-// the top of stone k-1 and the foot of stone id meet: where id's centre rests if set dx off the one below
-function rest(st, k, id, dx, out) {
+// the top of stone k-1 and the foot of stone id meet: where id's centre rests if set dx off the one below at tilt hr
+function rest(st, k, id, dx, hr, out) {
   if (k === 0) {
     out[0] = st.bx + dx;
     out[1] = GY8 - SB[id];
@@ -280,6 +289,8 @@ function rest(st, k, id, dx, out) {
   const x = xl + dx;
   const al = SA[lo];
   const ah = SA[id];
+  const sl = sinA(RT[k - 1]);
+  const sh = sinA(hr);
   let best = 1 << 30;
   let bx = x;
   for (let s = -32; s <= 32; s++) {
@@ -288,8 +299,8 @@ function rest(st, k, id, dx, out) {
     if (uh <= -ah || uh >= ah) continue;
     const ul = ((s < 0 ? -s : s) * 256) >> 5;
     const ui = Math.floor(((uh < 0 ? -uh : uh) * 256) / ah);
-    const top = yl - ((SB[lo] * GP[SP[lo] * 257 + ul]) >> 12);
-    const y = top - ((SB[id] * GP[SP[id] * 257 + ui]) >> 12);
+    const top = yl - ((SB[lo] * GP[SP[lo] * 257 + ul]) >> 12) + (((px - xl) * sl) >> 14);
+    const y = top - ((SB[id] * GP[SP[id] * 257 + ui]) >> 12) - ((uh * sh) >> 14);
     if (y < best) {
       best = y;
       bx = px;
@@ -319,9 +330,9 @@ function support(st, k, cx) {
     lo = Math.max(RX[k - 1] - fl, RX[k] - fh);
     hi = Math.min(RX[k - 1] + fl, RX[k] + fh);
   }
-  if (hi - lo < 160) {
-    lo = cx - 80;
-    hi = cx + 80;
+  if (hi - lo < 256) {
+    lo = cx - 128;
+    hi = cx + 128;
   }
   JL[k] = lo;
   JR[k] = hi;
@@ -330,40 +341,44 @@ function support(st, k, cx) {
 const OUT = new Int32Array(3);
 const NOPE = -(1 << 30); // no place on the stack will bear another stone
 
-// where the builder sets the next stone: within what every joint below will bear, by Reach
+// where the builder sets the next stone: within what every joint below will bear, by Dare
 function placeOffset(st, k, id) {
   if (k === 0) return 0;
   let lo = -(1 << 20);
   let hi = 1 << 20;
   const mk = SM[id];
+  const r = st.k2; // 0..8192
   let S = 0;
   let M = 0;
   for (let j = k - 1; j >= 0; j--) {
     S += SM[KS[j]] * RX[j];
     M += SM[KS[j]];
-    // centre of mass with the new stone at RX[k-1]+d must stay inside JL[j]..JR[j], less a margin
-    const mg = (JR[j] - JL[j]) >> 3;
+    // centre of mass with the new stone at RX[k-1]+d must stay inside JL[j]..JR[j], less a margin that Dare eats:
+    // an eighth of the support at 0, a sixteenth at the opening, none at 4
+    const mg = ((JR[j] - JL[j]) * (8192 - r)) >> 16;
     const a = Math.trunc(((JL[j] + mg) * (M + mk) - S) / mk) - RX[k - 1];
     const b = Math.trunc(((JR[j] - mg) * (M + mk) - S) / mk) - RX[k - 1];
     if (a > lo) lo = a;
     if (b < hi) hi = b;
   }
-  // and its own centre over the flat of the stone below, a quarter in from the edge
+  // and its own centre over the flat of the stone below: three quarters of it at 0, all of it at 4
   const dn = KS[k - 1];
   const fl = (SA[dn] * FLAT[SP[dn]]) >> 12;
-  const own = fl > 160 ? fl - (fl >> 2) : 120;
+  const own = fl > 160 ? fl - ((fl * (8192 - r)) >> 15) : 120;
   if (-own > lo) lo = -own;
   if (own < hi) hi = own;
   if (lo > hi) return NOPE;
   const mid = (lo + hi) >> 1;
   const half = (hi - lo) >> 1;
-  const r = st.k2; // 0..8192
   let f;
   if (r <= 4096) {
-    f = ((rndInt(st, 8193) - 4096) * ((r * 2900) >> 12)) >> 12; // a random side, up to 0.7 of the reach
+    f = ((rndInt(st, 8193) - 4096) * ((r * 4096) >> 12)) >> 12; // a random side, anywhere in the room
   } else {
-    const e = 2900 + (((r - 4096) * 1150) >> 12); // out toward the lean, 0.71 to 0.99
-    f = st.lean * e + (((rndInt(st, 8193) - 4096) * 180) >> 12);
+    // a step out toward the lean on every stone, up to half the flat below, as far as the joints below bear
+    let d = st.lean * ((own * (r - 4096)) >> 12) + (((rndInt(st, 8193) - 4096) * own) >> 15);
+    if (d < lo) d = lo;
+    if (d > hi) d = hi;
+    return d;
   }
   return mid + ((half * f) >> 12);
 }
@@ -395,7 +410,9 @@ function startLower(st) {
     st.timer = 360 + rndInt(st, 600);
     return;
   }
-  rest(st, k, id, d, OUT);
+  // stones rest a little askew, round ones more than slates, and more the bolder the builder
+  st.hr = (((((rndInt(st, 1457) - 728) * TILT[SP[id]]) >> 12) * st.k2) >> 12);
+  rest(st, k, id, d, st.hr, OUT);
   st.hand = id;
   st.hx = OUT[0];
   st.h1 = OUT[1];
@@ -412,10 +429,10 @@ function settle(st) {
   KS[k] = id;
   RX[k] = st.hx;
   RY[k] = st.h1;
-  RT[k] = 0;
+  RT[k] = st.hr;
   let ui = Math.trunc(((st.hc > st.hx ? st.hc - st.hx : st.hx - st.hc) * 256) / SA[id]);
   if (ui > 256) ui = 256;
-  JY[k] = k === 0 ? GY8 : st.h1 + ((SB[id] * GP[SP[id] * 257 + ui]) >> 12);
+  JY[k] = k === 0 ? GY8 : st.h1 + ((SB[id] * GP[SP[id] * 257 + ui]) >> 12) + (((st.hc - st.hx) * sinA(st.hr)) >> 14);
   JP[k] = 0;
   JW[k] = 0;
   st.n = k + 1;
@@ -475,7 +492,8 @@ function release(st, j) {
   st.timer = 100 + rndInt(st, 80);
 }
 
-function physics(st) {
+// the wind and the clouds, then, if rocks, the joints and the falling stones
+function physics(st, rocks) {
   // the wind: a breeze and gusts, scaled by Gust
   const S = (st.k3 + 4096) >> 1; // 0..4096
   st.t = (st.t + 1) & 65535; // the angles below only read t modulo a turn
@@ -499,6 +517,7 @@ function physics(st) {
   st.cv1 = (st.cv1 + 23) & 2097151;
   st.cv2 = (st.cv2 - 41) & 2097151;
 
+  if (!rocks) return;
   // the joints, bottom up
   let n = st.n;
   for (let j = 0; j < n; j++) {
@@ -636,14 +655,14 @@ function startLift(st) {
   st.hx = RX[k];
   st.h1 = RY[k];
   st.h0 = -SB[st.hand] - 512;
-  st.ha = 0;
+  st.ha = RT[k];
   st.ht = 0;
   st.n = k;
   st.mode = 3;
 }
 
 function step(st) {
-  physics(st);
+  physics(st, true);
   builder(st);
 }
 
@@ -657,7 +676,7 @@ function begin(st) {
   st.mode = 0;
   st.timer = 0;
   st.t = rndInt(st, 30000);
-  // the first cairn is set at once, then the wind and the builder run for a while
+  // the first cairn is set at once and stands while the wind and the clouds get going
   const nT = courses(st);
   for (let k = 0; k < nT; k++) {
     startLower(st);
@@ -668,7 +687,7 @@ function begin(st) {
     st.mode = 2;
     st.timer = 360 + rndInt(st, 600);
   }
-  for (let k = 0; k < PRE; k++) step(st);
+  for (let k = 0; k < PRE; k++) physics(st, false);
 }
 
 export function update(dt, input, params) {
@@ -930,6 +949,8 @@ export function draw(display, params) {
   L[4] = -(cosA(az2) * cosA(el2)) >> 16;
   L[5] = sinA(el2) >> 2;
   const warm = 2048 + (sinA(st.t * 4 + 20000) >> 3); // 0..4096
+  // still air clears the sky and a gale closes it
+  const cover = 104 + (((2048 - ((st.k3 + 4096) >> 1)) * 28) >> 11);
   // the backdrop: a dusk sky with two layers of cloud going by on the wind, and the ledge
   for (let y = 0; y < GY; y++) {
     const t = Math.trunc((y * 4096) / GY);
@@ -957,7 +978,7 @@ export function draw(display, params) {
       CD[k] = ((n1 * 5) >> 3) + ((n2 * 3) >> 3);
     }
     for (let k = 0; k <= 16; k++) {
-      let dn = (CD[k] - 104) * 4;
+      let dn = (CD[k] - cover) * 4;
       if (dn < 0) dn = 0;
       if (dn > 256) dn = 256;
       SKR[k] = (r << 8) + cr * dn;
@@ -1016,11 +1037,11 @@ export function draw(display, params) {
     if (st.mode === 1) {
       PX[id] = st.hx;
       PY[id] = st.h0 + (((st.h1 - st.h0) * e) >> 12);
-      PA[id] = (st.ha * (4096 - e)) >> 12;
+      PA[id] = st.hr + (((st.ha - st.hr) * (4096 - e)) >> 12);
     } else {
       PX[id] = st.hx;
       PY[id] = st.h1 + (((st.h0 - st.h1) * e) >> 12);
-      PA[id] = 0;
+      PA[id] = st.ha;
     }
     drawStone(id, sunAt(st, PX[id], PY[id]), 0, 0);
   }

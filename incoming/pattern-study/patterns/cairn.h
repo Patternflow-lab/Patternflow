@@ -19,7 +19,8 @@
 // or twice and a sine for banded stone. setup() builds the sine, the shape
 // tables and the inverse square roots, and allocates the frame (24 KB) and the
 // two larger tables (20 KB) once; the first update() sets the first cairn and
-// runs 20 s. No libm call runs, and nothing is allocated after setup().
+// runs 5 s of wind and cloud. No libm call runs, and nothing is allocated after
+// setup().
 
 #pragma once
 #include <Arduino.h>
@@ -32,7 +33,7 @@
 
 namespace Cairn {
 const char* NAME = "Cairn";
-const char* const KNOB_LABELS[4] = {"Slab", "Reach", "Gust", "Courses"};
+const char* const KNOB_LABELS[4] = {"Slab", "Dare", "Gust", "Courses"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -40,7 +41,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
-constexpr int32_t PRE = 1200;    // steps run after the first cairn is set, 20 s
+constexpr int32_t PRE = 300;     // steps of wind and cloud run after the first cairn is set, 5 s
 constexpr int32_t GY = 118;      // the top row of the ledge
 constexpr int32_t GY8 = GY << 8;
 constexpr int32_t TOP8 = 5 << 8;  // a stack stops growing above this
@@ -52,7 +53,7 @@ constexpr int64_t KA = 118672;      // gravity as spin a step per LED of lever o
 constexpr int32_t GF = 11;          // the same gravity in 256ths of an LED a step a step
 constexpr int32_t NOPE = -(1 << 30);  // no place on the stack will bear another stone
 
-float slabK = 0.0f, reachK = 2.0f, gustK = 0.0f, coursesK = 0.06f;  // where the Lab opens them
+float slabK = 0.0f, dareK = 2.0f, gustK = 0.0f, coursesK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static int32_t* RSQ = nullptr;   // 2^24/sqrt(n) for n in 1024..4095
@@ -63,7 +64,7 @@ static uint16_t* WZ = nullptr;   // (1 - f)^((p-1)/p)
 static uint8_t* FB = nullptr;    // the frame, three bytes an LED
 
 static const int32_t PEXP[4] = {2, 3, 4, 8};
-static const int32_t FLAT[4] = {260, 900, 1750, 3300};
+static const int32_t FLAT[4] = {420, 1600, 2600, 3500};
 static const int32_t CDA[4] = {2048, 2900, 3100, 3100};
 static const int32_t CDB[4] = {2048, 800, 400, 0};
 // the kinds of stone: colour, then the grain, 0 mottled, 1 banded, 2 veined
@@ -80,7 +81,8 @@ static const int32_t KIND[32] = {
 // the kinds each shape is drawn from
 static const int32_t KINDS[4][5] = {{0, 1, 4, 5, 7}, {0, 2, 3, 1, 0}, {3, 2, 6, 0, 0}, {6, 2, 3, 6, 0}};
 static const int32_t KN[4] = {5, 4, 4, 4};
-static const int32_t ASP[8] = {2400, 3400, 1700, 2550, 1150, 1850, 580, 1000};
+static const int32_t TILT[4] = {4096, 3300, 2200, 700};  // how far each shape may rest askew, 4096ths of four degrees
+static const int32_t ASP[8] = {2500, 3500, 2300, 3200, 1600, 2400, 600, 1050};
 
 // every stone
 static int32_t SA[NPOOL], SB[NPOOL], SC[NPOOL], SP[NPOOL], SK[NPOOL];
@@ -105,7 +107,7 @@ static int32_t SKR[17], SKG[17], SKB[17];  // and its colour there, 256ths
 static uint32_t seed = 1;
 static bool inited = false;
 static int32_t tacc = 0, t = 0, n = 0, nf = 0, mode = 0, timer = 0;
-static int32_t hand = -1, hx = 0, hc = 0, ht = 0, h0 = 0, h1 = 0, ha = 0, lift = 0;
+static int32_t hand = -1, hx = 0, hc = 0, ht = 0, h0 = 0, h1 = 0, ha = 0, hr = 0, lift = 0;
 static int32_t bx = 32 << 8, lean = 1, wind = 0;
 static int32_t cu1 = 0, cv1 = 0, cu2 = 0, cv2 = 0;
 static int32_t gust = 0, gt = 0, ghold = 0;
@@ -195,7 +197,7 @@ void setup() {
 
 static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(slabK * 4096.0f)));
-  k2V = imax(0, imin(8192, PFMath::ifloor(reachK * 2048.0f)));
+  k2V = imax(0, imin(8192, PFMath::ifloor(dareK * 2048.0f)));
   k3V = imax(-4096, imin(4096, PFMath::ifloor(gustK * 4096.0f)));
   k4V = imax(-4096, imin(4096, PFMath::ifloor(coursesK * 4096.0f)));
 }
@@ -217,9 +219,13 @@ static void makeStone(int32_t id, int32_t k, int32_t nT, int32_t room) {
   const int32_t nr = nT - k > 1 ? nT - k : 1;
   int32_t tt = ((k1V + 4096) * 3) >> 1;
   tt += rndInt(7373) - 3686;
+  const int32_t pos = (k * 8192) / (nT > 1 ? nT - 1 : 1) - 4096;
+  tt += (((k2V - 4096) * 3) >> 2) * pos >> 12;
   int32_t c = (tt + 2048) >> 12;
   c = c < 0 ? 0 : c > 3 ? 3 : c;
-  const int32_t taper = 4700 - (k * 1700) / (nT > 1 ? nT - 1 : 1);
+  const int32_t r = k2V;
+  const int32_t slope = r <= 4096 ? -4200 + ((r * 1600) >> 12) : -2600 + (((r - 4096) * 5600) >> 12);
+  const int32_t taper = 4096 - (slope >> 1) + (k * slope) / (nT > 1 ? nT - 1 : 1);
   int32_t b = (((room / nr) >> 1) * taper) >> 12;
   b = (b * (3500 + rndInt(1200))) >> 12;
   if (b < 400) b = 400;
@@ -242,8 +248,8 @@ static void makeStone(int32_t id, int32_t k, int32_t nT, int32_t room) {
   SE[id] = (b >> 5) * (SC[id] >> 5) + 1;
 }
 
-// where stone id's centre rests if set dx off stone k-1, and where the two touch
-static void rest(int32_t k, int32_t id, int32_t dx) {
+// where stone id's centre rests if set dx off stone k-1 at tilt tr, and where the two touch
+static void rest(int32_t k, int32_t id, int32_t dx, int32_t tr) {
   if (k == 0) {
     OUT[0] = bx + dx;
     OUT[1] = GY8 - SB[id];
@@ -256,6 +262,8 @@ static void rest(int32_t k, int32_t id, int32_t dx) {
   const int32_t x = xl + dx;
   const int32_t al = SA[lo];
   const int32_t ah = SA[id];
+  const int32_t sl = sinA(RT[k - 1]);
+  const int32_t sh = sinA(tr);
   int32_t best = 1 << 30;
   int32_t bxx = x;
   for (int32_t s = -32; s <= 32; s++) {
@@ -264,8 +272,8 @@ static void rest(int32_t k, int32_t id, int32_t dx) {
     if (uh <= -ah || uh >= ah) continue;
     const int32_t ul = ((s < 0 ? -s : s) * 256) >> 5;
     const int32_t ui = ((uh < 0 ? -uh : uh) * 256) / ah;
-    const int32_t top = yl - ((SB[lo] * GP[SP[lo] * 257 + ul]) >> 12);
-    const int32_t y = top - ((SB[id] * GP[SP[id] * 257 + ui]) >> 12);
+    const int32_t top = yl - ((SB[lo] * GP[SP[lo] * 257 + ul]) >> 12) + (((px - xl) * sl) >> 14);
+    const int32_t y = top - ((SB[id] * GP[SP[id] * 257 + ui]) >> 12) - ((uh * sh) >> 14);
     if (y < best) {
       best = y;
       bxx = px;
@@ -295,26 +303,27 @@ static void support(int32_t k, int32_t cx) {
     lo = imax(RX[k - 1] - fl, RX[k] - fh);
     hi = imin(RX[k - 1] + fl, RX[k] + fh);
   }
-  if (hi - lo < 160) {
-    lo = cx - 80;
-    hi = cx + 80;
+  if (hi - lo < 256) {
+    lo = cx - 128;
+    hi = cx + 128;
   }
   JL[k] = lo;
   JR[k] = hi;
 }
 
-// where the builder sets the next stone: within what every joint below will bear, by Reach
+// where the builder sets the next stone: within what every joint below will bear, by Dare
 static int32_t placeOffset(int32_t k, int32_t id) {
   if (k == 0) return 0;
   int64_t lo = -(1 << 20);
   int64_t hi = 1 << 20;
   const int64_t mk = SM[id];
+  const int32_t r = k2V;
   int64_t S = 0;
   int64_t M = 0;
   for (int32_t j = k - 1; j >= 0; j--) {
     S += (int64_t)SM[KS[j]] * RX[j];
     M += SM[KS[j]];
-    const int32_t mg = (JR[j] - JL[j]) >> 3;
+    const int32_t mg = ((JR[j] - JL[j]) * (8192 - r)) >> 16;
     const int64_t a = (((int64_t)(JL[j] + mg)) * (M + mk) - S) / mk - RX[k - 1];
     const int64_t b = (((int64_t)(JR[j] - mg)) * (M + mk) - S) / mk - RX[k - 1];
     if (a > lo) lo = a;
@@ -322,19 +331,20 @@ static int32_t placeOffset(int32_t k, int32_t id) {
   }
   const int32_t dn = KS[k - 1];
   const int32_t fl = (SA[dn] * FLAT[SP[dn]]) >> 12;
-  const int32_t own = fl > 160 ? fl - (fl >> 2) : 120;
+  const int32_t own = fl > 160 ? fl - ((fl * (8192 - r)) >> 15) : 120;
   if (-own > lo) lo = -own;
   if (own < hi) hi = own;
   if (lo > hi) return NOPE;
   const int32_t mid = (int32_t)((lo + hi) >> 1);
   const int32_t half = (int32_t)((hi - lo) >> 1);
-  const int32_t r = k2V;
   int32_t f;
   if (r <= 4096) {
-    f = ((rndInt(8193) - 4096) * ((r * 2900) >> 12)) >> 12;
+    f = ((rndInt(8193) - 4096) * ((r * 4096) >> 12)) >> 12;
   } else {
-    const int32_t e = 2900 + (((r - 4096) * 1150) >> 12);
-    f = lean * e + (((rndInt(8193) - 4096) * 180) >> 12);
+    int64_t d = lean * ((own * (r - 4096)) >> 12) + (((rndInt(8193) - 4096) * own) >> 15);
+    if (d < lo) d = lo;
+    if (d > hi) d = hi;
+    return (int32_t)d;
   }
   return mid + ((half * f) >> 12);
 }
@@ -365,7 +375,8 @@ static void startLower() {
     timer = 360 + rndInt(600);
     return;
   }
-  rest(k, id, d);
+  hr = (((((rndInt(1457) - 728) * TILT[SP[id]]) >> 12) * k2V) >> 12);
+  rest(k, id, d, hr);
   hand = id;
   hx = OUT[0];
   h1 = OUT[1];
@@ -382,10 +393,10 @@ static void settle() {
   KS[k] = id;
   RX[k] = hx;
   RY[k] = h1;
-  RT[k] = 0;
+  RT[k] = hr;
   int32_t ui = ((hc > hx ? hc - hx : hx - hc) * 256) / SA[id];
   if (ui > 256) ui = 256;
-  JY[k] = k == 0 ? GY8 : h1 + ((SB[id] * GP[SP[id] * 257 + ui]) >> 12);
+  JY[k] = k == 0 ? GY8 : h1 + ((SB[id] * GP[SP[id] * 257 + ui]) >> 12) + (((hc - hx) * sinA(hr)) >> 14);
   JP[k] = 0;
   JW[k] = 0;
   n = k + 1;
@@ -445,7 +456,7 @@ static void release(int32_t j) {
   timer = 100 + rndInt(80);
 }
 
-static void physics() {
+static void physics(bool rocks) {
   const int32_t S = (k3V + 4096) >> 1;
   t = (t + 1) & 65535;
   if (gt > 0) gt--;
@@ -467,6 +478,7 @@ static void physics() {
   cv1 = (cv1 + 23) & 2097151;
   cv2 = (cv2 - 41) & 2097151;
 
+  if (!rocks) return;
   int32_t nn = n;
   for (int32_t j = 0; j < nn; j++) {
     int64_t M = 0;
@@ -550,7 +562,7 @@ static void startLift() {
   hx = RX[k];
   h1 = RY[k];
   h0 = -SB[hand] - 512;
-  ha = 0;
+  ha = RT[k];
   ht = 0;
   n = k;
   mode = 3;
@@ -607,7 +619,7 @@ static void builder() {
 }
 
 static void step() {
-  physics();
+  physics(true);
   builder();
 }
 
@@ -627,6 +639,7 @@ static void begin() {
   h0 = 0;
   h1 = 0;
   ha = 0;
+  hr = 0;
   lift = 0;
   bx = 32 << 8;
   lean = 1;
@@ -649,12 +662,12 @@ static void begin() {
     mode = 2;
     timer = 360 + rndInt(600);
   }
-  for (int32_t k = 0; k < PRE; k++) step();
+  for (int32_t k = 0; k < PRE; k++) physics(false);
 }
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &slabK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &reachK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 1, &dareK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &gustK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &coursesK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready()) return;
@@ -893,6 +906,7 @@ void draw() {
   L[4] = -(cosA(az2) * cosA(el2)) >> 16;
   L[5] = sinA(el2) >> 2;
   const int32_t warm = 2048 + (sinA(t * 4 + 20000) >> 3);
+  const int32_t cover = 104 + (((2048 - ((k3V + 4096) >> 1)) * 28) >> 11);
   // the sky with two layers of cloud going by on the wind
   for (int32_t y = 0; y < GY; y++) {
     const int32_t tt = (y * 4096) / GY;
@@ -919,7 +933,7 @@ void draw() {
       CD[k] = ((n1 * 5) >> 3) + ((n2 * 3) >> 3);
     }
     for (int k = 0; k <= 16; k++) {
-      int32_t dn = (CD[k] - 104) * 4;
+      int32_t dn = (CD[k] - cover) * 4;
       if (dn < 0) dn = 0;
       if (dn > 256) dn = 256;
       SKR[k] = (r << 8) + cr * dn;
@@ -980,11 +994,11 @@ void draw() {
     if (mode == 1) {
       PX[id] = hx;
       PY[id] = h0 + (((h1 - h0) * e) >> 12);
-      PA[id] = (ha * (4096 - e)) >> 12;
+      PA[id] = hr + (((ha - hr) * (4096 - e)) >> 12);
     } else {
       PX[id] = hx;
       PY[id] = h1 + (((h0 - h1) * e) >> 12);
-      PA[id] = 0;
+      PA[id] = ha;
     }
     drawStone(id, sunAt(PX[id], PY[id]), 0, 0);
   }
