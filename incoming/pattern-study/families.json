@@ -957,5 +957,6 @@
   "shadowreflex": { "label": "그림자에 움츠렸다 익숙해지는 깃털 왕관", "color": "#e86a3a" },
   "heroescowards": { "label": "친구와 적 사이로 걷거나 친구 뒤로 숨는 놀이", "color": "#d9a03f" },
   "ropecoil": { "label": "벨트 위에 저절로 감기는 꿀 줄기", "color": "#c46f1a" },
-  "serpentine": { "label": "막대에 실어 휘두르는 비단 자락", "color": "#b46ee0" }
+  "serpentine": { "label": "막대에 실어 휘두르는 비단 자락", "color": "#b46ee0" },
+  "firelay": { "label": "마주 본 장작 틈에서만 서는 불", "color": "#ff8a4c" }
 }
