@@ -68,6 +68,7 @@ static int32_t tacc = 0;
 static bool inited = false;
 static int32_t rotV = 0;
 static int32_t feedV = 0;
+static int32_t handV = 1, hvV = 4096, hcntV = 150;
 static int32_t angP[NPL], dangP[NPL], offP[NPL], doffP[NPL], wP[NPL], phP[NPL], modeP[NPL], cntP[NPL];
 
 static int32_t NX[NPL], NY[NPL], OFF[NPL], CN[NPL], RC[NPL], LM[NPL], TX[NPL], TY[NPL], TH[NPL * 4], SF[NPL];
@@ -138,6 +139,9 @@ void setup() {
   inited = false;
   rotV = 0;
   feedV = 0;
+  handV = 1;
+  hvV = 4096;
+  hcntV = 150;
   for (int i = 0; i < NPL; i++) {
     angP[i] = dangP[i] = offP[i] = doffP[i] = wP[i] = phP[i] = modeP[i] = cntP[i] = 0;
   }
@@ -159,11 +163,17 @@ static void relocate(int i) {
 }
 
 static void step() {
-  rotV = (rotV + 41) & 1048575;
-  feedV = ((feedV + 40960 + 268435456) & 536870911) - 268435456;
+  const int32_t hv = hvV;
+  rotV = (rotV + ((102 * hv) >> 12)) & 1048575;
+  feedV = ((feedV + 25 * hv + 268435456) & 536870911) - 268435456;
+  hvV += ((handV ? 4096 : 0) - hv) >> 4;
+  if (--hcntV <= 0) {
+    handV ^= 1;
+    hcntV = handV ? 100 + rndInt(200) : 70 + rndInt(230);
+  }
   for (int i = 0; i < NPL; i++) {
-    angP[i] = (angP[i] + dangP[i]) & 65535;
-    offP[i] += doffP[i];
+    angP[i] = (angP[i] + ((dangP[i] * hv) >> 12)) & 65535;
+    offP[i] += (doffP[i] * hv) >> 12;
     if (offP[i] > 7168 || offP[i] < -7168) doffP[i] = -doffP[i];
     const int32_t m = modeP[i];
     if (m == 0) {

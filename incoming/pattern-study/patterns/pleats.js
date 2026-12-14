@@ -88,6 +88,9 @@ function newState() {
     init: false,
     rot: 0, // the print's slow turn, 256ths of a 4096th of a turn
     feed: 0, // how far the sheet has slid along its stripes, Q22 LEDs, one ramp round 2^29
+    hand: 1, // 1 while the hand pulls the sheet, 0 while it lets go
+    hv: 4096, // how hard it pulls, Q12
+    hcnt: 150,
     ang: new Int32Array(NPL), // the pleat's normal, 65536ths of a turn
     dang: new Int32Array(NPL),
     off: new Int32Array(NPL), // the crease's distance from the middle along the normal, Q8 LEDs
@@ -116,11 +119,22 @@ function relocate(st, i) {
 }
 
 function step(st) {
-  st.rot = (st.rot + 41) & 1048575; // a turn in 25575 steps, 426 s
-  st.feed = ((st.feed + 40960 + 268435456) & 536870911) - 268435456; // 0.59 LED a second, the ramp round in 218 s
+  // the sheet moves in strokes: pulled 1.7 to 5 s, let go 1.2 to 5 s.
+  // The creases wander only while it is pulled.
+  // At a full pull it turns a 10280th of a turn and slides 1.5 LED a second,
+  // a little over half of that over a minute: a turn in 6.5 minutes, the ramp
+  // round in 3
+  const hv = st.hv;
+  st.rot = (st.rot + ((102 * hv) >> 12)) & 1048575;
+  st.feed = ((st.feed + 25 * hv + 268435456) & 536870911) - 268435456;
+  st.hv += ((st.hand ? 4096 : 0) - hv) >> 4;
+  if (--st.hcnt <= 0) {
+    st.hand ^= 1;
+    st.hcnt = st.hand ? 100 + rndInt(st, 200) : 70 + rndInt(st, 230);
+  }
   for (let i = 0; i < NPL; i++) {
-    st.ang[i] = (st.ang[i] + st.dang[i]) & 65535;
-    st.off[i] += st.doff[i];
+    st.ang[i] = (st.ang[i] + ((st.dang[i] * hv) >> 12)) & 65535;
+    st.off[i] += (st.doff[i] * hv) >> 12;
     if (st.off[i] > 7168 || st.off[i] < -7168) st.doff[i] = -st.doff[i];
     const m = st.mode[i];
     if (m === 0) {
