@@ -909,8 +909,8 @@ function capsule(ax, ay, bx, by) {
   const steep = (dy < 0 ? -dy : dy) >= (dx < 0 ? -dx : dx);
   const half = L > 0 ? ((ROUT * L) / (steep ? (dy < 0 ? -dy : dy) : dx < 0 ? -dx : dx)) | 0 : ROUT;
   if (steep) {
-    let y0 = ((ay < by ? ay : by) - ROUT) >> 4;
-    let y1 = ((ay > by ? ay : by) + ROUT) >> 4;
+    let y0 = ((ay < by ? ay : by) - ROUT - 10) >> 4;
+    let y1 = ((ay > by ? ay : by) + ROUT - 6) >> 4;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
     const ylo = ay < by ? ay : by;
@@ -920,15 +920,15 @@ function capsule(ax, ay, bx, by) {
       if (py < ylo) py = ylo;
       if (py > yhi) py = yhi;
       const xl = dy !== 0 ? ax + (((py - ay) * dx) / dy | 0) : ax;
-      let x0 = (xl - half - 16) >> 4;
-      let x1 = (xl + half + 16) >> 4;
+      let x0 = (xl - half - 10) >> 4;
+      let x1 = (xl + half - 6) >> 4;
       if (x0 < 0) x0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       for (let x = x0; x <= x1; x++) plot(x, y, ax, ay, bx, by, ux, uy, L);
     }
   } else {
-    let x0 = ((ax < bx ? ax : bx) - ROUT) >> 4;
-    let x1 = ((ax > bx ? ax : bx) + ROUT) >> 4;
+    let x0 = ((ax < bx ? ax : bx) - ROUT - 10) >> 4;
+    let x1 = ((ax > bx ? ax : bx) + ROUT - 6) >> 4;
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     const xlo = ax < bx ? ax : bx;
@@ -938,8 +938,8 @@ function capsule(ax, ay, bx, by) {
       if (px < xlo) px = xlo;
       if (px > xhi) px = xhi;
       const yl = ay + (((px - ax) * dy) / dx | 0);
-      let y0 = (yl - half - 16) >> 4;
-      let y1 = (yl + half + 16) >> 4;
+      let y0 = (yl - half - 10) >> 4;
+      let y1 = (yl + half - 6) >> 4;
       if (y0 < 0) y0 = 0;
       if (y1 > H - 1) y1 = H - 1;
       for (let y = y0; y <= y1; y++) plot(x, y, ax, ay, bx, by, ux, uy, L);
@@ -1035,6 +1035,66 @@ function composite(b) {
 
 const PX = new Int32Array(VMAX + 4);
 const PY = new Int32Array(VMAX + 4);
+const UX = new Int32Array(VMAX + 4); // each side's direction, 4096ths
+const UY = new Int32Array(VMAX + 4);
+const FF = new Int32Array(VMAX + 4); // how far the band stands off each corner's peg, signed 16ths
+const RWRAP = 28; // a peg's shaft and the band's own half width, 16ths of an LED
+
+// a band goes round the outside of each peg it bends on, never through it:
+// the peg sits on the inner side of the bend, so each side is moved off its
+// line by the bend at either end, and each corner gets a short arc round its peg
+function wrap(b, n, rw) {
+  for (let i = 0; i < n; i++) {
+    const j = i + 1 === n ? 0 : i + 1;
+    const dx = PX[j] - PX[i];
+    const dy = PY[j] - PY[i];
+    const L = isqrt(dx * dx + dy * dy);
+    UX[i] = L > 0 ? ((dx * 4096) / L) | 0 : 0;
+    UY[i] = L > 0 ? ((dy * 4096) / L) | 0 : 0;
+  }
+  for (let v = 0; v < n; v++) {
+    const i = v === 0 ? n - 1 : v - 1;
+    // the bend, as the sine of its angle; a sharp one goes all the way round
+    const z = (UX[i] * UY[v] - UY[i] * UX[v]) >> 12;
+    const dot = (UX[i] * UX[v] + UY[i] * UY[v]) >> 12;
+    let f = z * 4;
+    if (dot < 0) f = z >= 0 ? 4096 : -4096;
+    if (f > 4096) f = 4096;
+    if (f < -4096) f = -4096;
+    FF[v] = (f * rw) >> 12;
+  }
+  for (let i = 0; i < n; i++) {
+    const j = i + 1 === n ? 0 : i + 1;
+    const ux = UX[i];
+    const uy = UY[i];
+    side(b, PX[i] + ((FF[i] * uy) >> 12), PY[i] + ((FF[i] * -ux) >> 12), PX[j] + ((FF[j] * uy) >> 12), PY[j] + ((FF[j] * -ux) >> 12), i);
+    // the arc round the peg at j, from this side's end to the next side's start
+    const f = FF[j];
+    if (f === 0) continue;
+    const vx = UX[j];
+    const vy = UY[j];
+    if (ux * vx + uy * vy >= 0) {
+      // a bend of a right angle or less: one chord is round enough
+      capsule(PX[j] + ((f * uy) >> 12), PY[j] + ((f * -ux) >> 12), PX[j] + ((f * vy) >> 12), PY[j] + ((f * -vx) >> 12));
+      continue;
+    }
+    const sx = uy + vy;
+    const sy = -ux - vx;
+    const sl = isqrt(sx * sx + sy * sy);
+    let mx;
+    let my;
+    if (sl >= 1024) {
+      mx = PX[j] + ((f * (((sx * 4096) / sl) | 0)) >> 12);
+      my = PY[j] + ((f * (((sy * 4096) / sl) | 0)) >> 12);
+    } else {
+      const fa = f < 0 ? -f : f;
+      mx = PX[j] + ((fa * ux) >> 12);
+      my = PY[j] + ((fa * uy) >> 12);
+    }
+    capsule(PX[j] + ((f * uy) >> 12), PY[j] + ((f * -ux) >> 12), mx, my);
+    capsule(mx, my, PX[j] + ((f * vy) >> 12), PY[j] + ((f * -vx) >> 12));
+  }
+}
 
 function drawBand(st, b) {
   let n = 0;
@@ -1088,6 +1148,7 @@ function drawBand(st, b) {
       n++;
     }
   }
+  let rw = RWRAP;
   if (b.st === 5 || b.st === 6) {
     // laid on from a wider loop, or lifted off to nothing, about its middle
     let cx = 0;
@@ -1103,11 +1164,9 @@ function drawBand(st, b) {
       PX[i] = cx + (((PX[i] - cx) * s) >> 8);
       PY[i] = cy + (((PY[i] - cy) * s) >> 8);
     }
+    if (s < 256) rw = (RWRAP * s) >> 8;
   }
-  for (let i = 0; i < n; i++) {
-    const j = i + 1 === n ? 0 : i + 1;
-    side(b, PX[i], PY[i], PX[j], PY[j], i);
-  }
+  wrap(b, n, rw);
   composite(b);
 }
 

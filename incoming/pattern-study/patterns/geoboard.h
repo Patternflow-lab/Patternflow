@@ -96,6 +96,8 @@ static int32_t XS[MAXP], YS[MAXP], IDX[MAXP], HULL[2 * MAXP + 2];
 static int32_t OC[64], OR[64];
 static int32_t TC[VMAX + 4], TR[VMAX + 4];
 static int32_t PX[VMAX + 4], PY[VMAX + 4];
+static int32_t UX[VMAX + 4], UY[VMAX + 4], FF[VMAX + 4];
+static const int32_t RWRAP = 28;
 
 static bool ready() { return BG && FB && DIST && TOUCH; }
 
@@ -881,8 +883,8 @@ static void capsule(int32_t ax, int32_t ay, int32_t bx, int32_t by) {
   const bool steep = ady >= adx;
   const int32_t half = L > 0 ? (ROUT * L) / (steep ? ady : adx) : ROUT;
   if (steep) {
-    int32_t ya = (imin(ay, by) - ROUT) >> 4;
-    int32_t yb = (imax(ay, by) + ROUT) >> 4;
+    int32_t ya = (imin(ay, by) - ROUT - 10) >> 4;
+    int32_t yb = (imax(ay, by) + ROUT - 6) >> 4;
     if (ya < 0) ya = 0;
     if (yb > H - 1) yb = H - 1;
     const int32_t ylo = imin(ay, by), yhi = imax(ay, by);
@@ -891,15 +893,15 @@ static void capsule(int32_t ax, int32_t ay, int32_t bx, int32_t by) {
       if (py < ylo) py = ylo;
       if (py > yhi) py = yhi;
       const int32_t xl = dy != 0 ? ax + ((py - ay) * dx) / dy : ax;
-      int32_t xa = (xl - half - 16) >> 4;
-      int32_t xb = (xl + half + 16) >> 4;
+      int32_t xa = (xl - half - 10) >> 4;
+      int32_t xb = (xl + half - 6) >> 4;
       if (xa < 0) xa = 0;
       if (xb > W - 1) xb = W - 1;
       for (int32_t x = xa; x <= xb; x++) plot(x, y, ax, ay, bx, by, ux, uy, L);
     }
   } else {
-    int32_t xa = (imin(ax, bx) - ROUT) >> 4;
-    int32_t xb = (imax(ax, bx) + ROUT) >> 4;
+    int32_t xa = (imin(ax, bx) - ROUT - 10) >> 4;
+    int32_t xb = (imax(ax, bx) + ROUT - 6) >> 4;
     if (xa < 0) xa = 0;
     if (xb > W - 1) xb = W - 1;
     const int32_t xlo = imin(ax, bx), xhi = imax(ax, bx);
@@ -908,8 +910,8 @@ static void capsule(int32_t ax, int32_t ay, int32_t bx, int32_t by) {
       if (px < xlo) px = xlo;
       if (px > xhi) px = xhi;
       const int32_t yl = ay + ((px - ax) * dy) / dx;
-      int32_t ya = (yl - half - 16) >> 4;
-      int32_t yb = (yl + half + 16) >> 4;
+      int32_t ya = (yl - half - 10) >> 4;
+      int32_t yb = (yl + half - 6) >> 4;
       if (ya < 0) ya = 0;
       if (yb > H - 1) yb = H - 1;
       for (int32_t y = ya; y <= yb; y++) plot(x, y, ax, ay, bx, by, ux, uy, L);
@@ -973,6 +975,58 @@ static void composite(const Band& b) {
   ntouch = 0;
 }
 
+// a band goes round the outside of each peg it bends on, never through it:
+// the peg sits on the inner side of the bend, so each side is moved off its
+// line by the bend at either end, and each corner gets a short arc round its peg
+static void wrap(const Band& b, int32_t n, int32_t rw) {
+  for (int32_t i = 0; i < n; i++) {
+    const int32_t j = i + 1 == n ? 0 : i + 1;
+    const int32_t dx = PX[j] - PX[i];
+    const int32_t dy = PY[j] - PY[i];
+    const int32_t L = isqrt(dx * dx + dy * dy);
+    UX[i] = L > 0 ? (dx * 4096) / L : 0;
+    UY[i] = L > 0 ? (dy * 4096) / L : 0;
+  }
+  for (int32_t v = 0; v < n; v++) {
+    const int32_t i = v == 0 ? n - 1 : v - 1;
+    const int32_t z = (UX[i] * UY[v] - UY[i] * UX[v]) >> 12;
+    const int32_t dot = (UX[i] * UX[v] + UY[i] * UY[v]) >> 12;
+    int32_t f = z * 4;
+    if (dot < 0) f = z >= 0 ? 4096 : -4096;
+    if (f > 4096) f = 4096;
+    if (f < -4096) f = -4096;
+    FF[v] = (f * rw) >> 12;
+  }
+  for (int32_t i = 0; i < n; i++) {
+    const int32_t j = i + 1 == n ? 0 : i + 1;
+    const int32_t ux = UX[i];
+    const int32_t uy = UY[i];
+    side(b, PX[i] + ((FF[i] * uy) >> 12), PY[i] + ((FF[i] * -ux) >> 12), PX[j] + ((FF[j] * uy) >> 12), PY[j] + ((FF[j] * -ux) >> 12), i);
+    const int32_t f = FF[j];
+    if (f == 0) continue;
+    const int32_t vx = UX[j];
+    const int32_t vy = UY[j];
+    if (ux * vx + uy * vy >= 0) {
+      capsule(PX[j] + ((f * uy) >> 12), PY[j] + ((f * -ux) >> 12), PX[j] + ((f * vy) >> 12), PY[j] + ((f * -vx) >> 12));
+      continue;
+    }
+    const int32_t sx = uy + vy;
+    const int32_t sy = -ux - vx;
+    const int32_t sl = isqrt(sx * sx + sy * sy);
+    int32_t mx, my;
+    if (sl >= 1024) {
+      mx = PX[j] + ((f * ((sx * 4096) / sl)) >> 12);
+      my = PY[j] + ((f * ((sy * 4096) / sl)) >> 12);
+    } else {
+      const int32_t fa = f < 0 ? -f : f;
+      mx = PX[j] + ((fa * ux) >> 12);
+      my = PY[j] + ((fa * uy) >> 12);
+    }
+    capsule(PX[j] + ((f * uy) >> 12), PY[j] + ((f * -ux) >> 12), mx, my);
+    capsule(mx, my, PX[j] + ((f * vy) >> 12), PY[j] + ((f * -vx) >> 12));
+  }
+}
+
 static void drawBand(const Band& b) {
   int32_t n = 0;
   if (b.st == 4) {
@@ -1021,6 +1075,7 @@ static void drawBand(const Band& b) {
       n++;
     }
   }
+  int32_t rw = RWRAP;
   if (b.st == 5 || b.st == 6) {
     int32_t cx = 0, cy = 0;
     for (int32_t i = 0; i < n; i++) {
@@ -1034,11 +1089,9 @@ static void drawBand(const Band& b) {
       PX[i] = cx + (((PX[i] - cx) * s) >> 8);
       PY[i] = cy + (((PY[i] - cy) * s) >> 8);
     }
+    if (s < 256) rw = (RWRAP * s) >> 8;
   }
-  for (int32_t i = 0; i < n; i++) {
-    const int32_t j = i + 1 == n ? 0 : i + 1;
-    side(b, PX[i], PY[i], PX[j], PY[j], i);
-  }
+  wrap(b, n, rw);
   composite(b);
 }
 
