@@ -10,11 +10,13 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Two steps a frame at 30 frames a second. A step moves the wind, the
-// stalk springs and at most 384 free seeds, and tests each seed still on a
-// clock against its hold, at most 360 a clock. Drawing lays the sky, the
-// fluff of each clock LED by LED inside one and a half radii, read from two
-// tables and an 8 by 8 grid of how full the clock still is, and a dot for
-// each seed. The seed and LED arrays are allocated once in setup().
+// stalk springs and at most 512 free seeds, and tests each seed still on a
+// clock against its hold, at most 360 a clock; a clock whose weakest hold is
+// stronger than the strongest pull the wind can make is skipped. Drawing lays
+// the sky, the fluff of each clock LED by LED inside one and a quarter radii,
+// read from a shell table, a column table made once a clock and an 8 by 8
+// grid of how full the clock still is, and a dot for each seed. The seed and
+// LED arrays are allocated once in setup().
 // Everything is integers, so this copy and the JavaScript draw the same LEDs.
 // No libm call runs, and nothing is allocated after setup().
 
