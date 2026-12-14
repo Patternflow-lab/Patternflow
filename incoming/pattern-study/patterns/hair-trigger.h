@@ -127,7 +127,7 @@ static void readKnobs() {
 static inline int32_t loadOf() { return imin(3, 1 + (((k1V + 4096) * 3) >> 13)); }
 static inline int32_t bouncesOf() { return BOUNCES[(k2V + 1024) >> 11]; }
 static inline int32_t reachOf() { return k3V < 0 ? 5120 - ((-k3V * 2816) >> 12) : 5120 + ((k3V * 6144) >> 12); }
-static inline int32_t flightOf() { return k3V < 0 ? 28 - ((-k3V * 8) >> 12) : 28 + ((k3V * 14) >> 12); }
+static inline int32_t flightOf() { return k3V < 0 ? 28 - ((-k3V * 14) >> 12) : 28 + ((k3V * 22) >> 12); }
 static int32_t rearmOf() {
   const int32_t u = k4V + 4096;
   const int32_t j = u >> 10;

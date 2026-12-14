@@ -154,7 +154,7 @@ const loadOf = (st) => Math.min(3, 1 + (((st.k1 + 4096) * 3) >> 13));
 const bouncesOf = (st) => BOUNCES[(st.k2 + 1024) >> 11];
 // the longest throw, 256ths of an LED, and the first hop's time, steps
 const reachOf = (st) => (st.k3 < 0 ? 5120 - ((-st.k3 * 2816) >> 12) : 5120 + ((st.k3 * 6144) >> 12));
-const flightOf = (st) => (st.k3 < 0 ? 28 - ((-st.k3 * 8) >> 12) : 28 + ((st.k3 * 14) >> 12));
+const flightOf = (st) => (st.k3 < 0 ? 28 - ((-st.k3 * 14) >> 12) : 28 + ((st.k3 * 22) >> 12));
 function rearmOf(st) {
   const u = st.k4 + 4096; // 0..8192
   const j = u >> 10;
