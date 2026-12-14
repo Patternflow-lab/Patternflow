@@ -60,8 +60,9 @@ static const int32_t TMEAN[11] = {-30, -6, 16, 36, 58, 80, 102, 124, 146, 170, 1
 static const int32_t RELM[11] = {10, 22, 38, 56, 76, 98, 122, 148, 176, 206, 238};
 static const int32_t RSC[11] = {1, 3, 5, 8, 11, 14, 18, 22, 26, 31, 36};
 static const int32_t CONB[11] = {-220, -170, -120, -80, -40, 0, 40, 90, 150, 210, 280};
-static const int32_t POOL[11] = {-20, -14, -8, -3, 2, 8, 16, 26, 38, 52, 68};
-static const int32_t FOGK[11] = {0, 0, 0, 0, 0, 12, 50, 100, 150, 200, 256};
+static const int32_t POOL[11] = {-48, -36, -24, -12, -2, 8, 16, 26, 38, 52, 68};
+static const int32_t INVH[11] = {0, 0, 0, 0, 0, 60, 300, 560, 820, 1080, 1350};
+static const int32_t FOGK[11] = {0, 0, 0, 0, 0, 12, 50, 100, 140, 180, 220};
 
 static const int32_t BASE[3] = {50, 30, 20};
 static const int32_t FREQ[3] = {1600, 1200, 700};
@@ -143,14 +144,14 @@ static bool dirty = true, fresh = true, first = true;
 static int32_t rowNext = 0;
 static int32_t k1V = 0, k2V = 0, k3V = 0, k4V = 245;
 static float climateK = 0.0f, reliefK = 2.0f, conifersK = 0.0f, inversionK = 0.06f;
-static int32_t tmean = 70, relm = 98, rs = 11, conb = 0, pool = 8, fogk = 12;
+static int32_t tmean = 70, relm = 98, rs = 11, conb = 0, pool = 8, fogk = 12, invh = 60;
 static int32_t yt = 0, an = 0, at = 0, atm = 0, ya = 0, storm = 0, calm = 10, prec = 0;
 static int32_t tsea = 0, tsm = 0, melt = 8;
 static int32_t cx = 0, cy = 0, wob = 0, wx = 0, wy = 0, fog = 0, cloud = 0;
 // the frame's sun, knobs and view, held from one pair of steps to the next
 static int32_t fVer = 0, sVer = 0;
-static int32_t fIx = 0, fIy = 0, fFx = 0, fFy = 0, fRs = 0, fRelm = 0, fPool = 0;
-static int32_t fCosE = 0, fS4 = 0, fTanE = 0, fDifn = 0, fFogTop = 0;
+static int32_t fIx = 0, fIy = 0, fFx = 0, fFy = 0, fRs = 0, fRelm = 0, fPool = 0, fInvh = 0, fFog = 0;
+static int32_t fCosE = 0, fS4 = 0, fTanE = 0, fDifn = 0;
 static bool fFogOn = false;
 // the view the LEDs show, which follows the painted rows
 static int32_t sIx = 0, sIy = 0, sFx = 0, sFy = 0;
@@ -260,6 +261,7 @@ static void applyKnobs() {
   rs = lerpK(RSC, k2V);
   pool = lerpK(POOL, k4V);
   fogk = lerpK(FOGK, k4V);
+  invh = lerpK(INVH, k4V);
 }
 
 // -------- the map --------
@@ -723,7 +725,8 @@ static void paintSpan(int32_t ty, int32_t tx0, int32_t tx1) {
     if (asp < -30) asp = -30;
     const int32_t pj = SPJ[i];
     const int32_t va = VA[i];
-    const int32_t w = -((h * fRelm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * fPool) >> 7);
+    const int32_t he = h < fInvh ? fInvh + (((fInvh - h) * 3) >> 2) : h;
+    const int32_t w = -((he * fRelm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * fPool) >> 7);
     int32_t l = ((w + 320) * 5) >> 3;
     if (l < 0) l = 0;
     if (l > 255) l = 255;
@@ -733,18 +736,17 @@ static void paintSpan(int32_t ty, int32_t tx0, int32_t tx1) {
     if (hs > fTanE) d = (d * (256 - imin(230, (hs - fTanE) >> 2))) >> 8;
     const int32_t g = tx >> 2;
     const int32_t c0 = CLR[g];
-    d = (d * (c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8))) >> 8;
+    const int32_t cv = c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8);
+    d = (d * cv) >> 8;
     int32_t R = (LUT[o] * (AMBC[0] + ((d * DIRC[0]) >> 8))) >> 8;
     int32_t G = (LUT[o + 1] * (AMBC[1] + ((d * DIRC[1]) >> 8))) >> 8;
     int32_t B = (LUT[o + 2] * (AMBC[2] + ((d * DIRC[2]) >> 8))) >> 8;
-    if (fFogOn) {
-      const int32_t f0 = (va - fFogTop) * 24;
-      if (f0 > 0) {
-        const int32_t f = ((f0 < 256 ? f0 : 256) * fog) >> 8;
-        R += ((FOGC[0] - R) * f) >> 8;
-        G += ((FOGC[1] - G) * f) >> 8;
-        B += ((FOGC[2] - B) * f) >> 8;
-      }
+    if (fFogOn && h < fInvh) {
+      const int32_t f0 = (fInvh - h) * 2;
+      const int32_t f = ((f0 < 256 ? f0 : 256) * fFog) >> 8;
+      R += ((((FOGC[0] * cv) >> 8) - R) * f) >> 8;
+      G += ((((FOGC[1] * cv) >> 8) - G) * f) >> 8;
+      B += ((((FOGC[2] * cv) >> 8) - B) * f) >> 8;
     }
     uint8_t* t = TEX + (ck + (ux % CC)) * 3;
     t[0] = (uint8_t)(R > 255 ? 255 : R);
@@ -815,8 +817,9 @@ void draw() {
     fRs = rs;
     fRelm = relm;
     fPool = (pool * imin(rs, 16)) >> 4;
-    fFogTop = 50 - ((fog * 30) >> 8);
-    fFogOn = fog > 4;
+    fInvh = invh;
+    fFog = fog;
+    fFogOn = fog > 4 && invh > 0;
     fIx = cx >> 12;
     fIy = cy >> 12;
     fFx = (cx >> 4) & 255;

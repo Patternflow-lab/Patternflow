@@ -14,10 +14,10 @@
 // Knob 1: Climate. How warm the whole range is: at -1 a cold land where the forest keeps to the valley floors and ice lies on every ridge, at the opening a temperate range whose summits rise above the trees, at 1 a warm one where broadleaf forest climbs to the tops and snow comes only for a few weeks.
 // Knob 2: Relief. How high the mountains stand: at 0 a lowland where every patch keeps nearly the same calendar, at the opening a range of about eighteen hundred metres, at 4 one of three and a half thousand with cliffs, long shadows and glaciers.
 // Knob 3: Conifers. How much of the forest is evergreen: at -1 none, so autumn is all colour and winter all grey twigs and snow, at the opening the conifers gather near the treeline, at 1 the whole forest is dark spruce that only holds the snow.
-// Knob 4: Inversion. How the cold air of a calm night settles: at -1 it mixes, at the opening a little pools in the valley floors, at 1 the valleys turn colder than the slopes above them, keep their snow longer and fill with fog in autumn and winter.
+// Knob 4: Inversion. How the cold air of calm weather settles: at -1 the wind mixes it and the valleys are the warmest ground, at the opening a little pools in the deepest hollows, at 1 a lake of cold air fills the valleys up to a level line. Under that line the land grows colder going down, not warmer, so the valley floors turn and whiten before the slopes above them, and in calm autumn and winter weather fog fills the lake with the ridges standing out of it.
 //
 // What the picture is. A range of mountains seen from straight above, lit by a sun from the top left that stands high in summer and low in winter, so the ridges throw long shadows across the snow in January. The view drifts slowly over the range. The year turns once every seventy-five seconds. In spring the valley floors go pale green first and the green climbs the slopes over a couple of weeks, behind a snowline that retreats upward, the sun-facing slopes ahead of the shaded ones. In summer the meadows above the trees green up last. In autumn the colour starts high, at the larches and the heath above the treeline, and comes down through the beech, maple, birch and oak to the valley floor, while the first snow dusts the summits and follows it down. Weather is a temperature that wanders a few degrees over days and a storm every week or so: a storm in October whitens the upper slopes and the next warm days take it back, a cold year keeps the valleys white into April.
-// The model. Everything is integers, four steps a day. The map is a torus of 128 by 192 texels with a height each, made from ridged value noise; each texel also keeps how far the sun-side horizon rises above it, how far it sits below the land around it, which kind of plant it holds and a little warmth of its own. The temperature at a texel is the valley's temperature less the lapse rate times its height, warmer where it faces the sun, colder in a hollow when the Inversion knob is up. That warmth falls into one of 256 levels of a twentieth of a degree... a sixth of a degree each, and the year is lived once for each level: its snow pack, the fresh snow on its branches and the phase of its broadleaf trees, its larches and its meadow grass. Each frame paints a table of colours by level and plant, and each texel looks up its colour, lights it with the slope, its cast shadow and the clouds' shadows, and the LEDs blend the texels the drifting view falls between.
+// The model. Everything is integers, four steps a day. The map is a torus of 128 by 192 texels with a height each, made from ridged value noise; each texel also keeps how far the sun-side horizon rises above it, how far it sits below the land around it, which kind of plant it holds and a little warmth of its own. The temperature at a texel is the valley's temperature less the lapse rate times its height, warmer where it faces the sun, colder in a hollow and under the top of the cold lake when the Inversion knob is up. That warmth falls into one of 256 levels of a sixth of a degree each, and the year is lived once for each level: its snow pack, the fresh snow on its branches and the phase of its broadleaf trees, its larches and its meadow grass. Each frame paints a table of colours by level and plant, and each texel looks up its colour, lights it with the slope, its cast shadow and the clouds' shadows, and the LEDs blend the texels the drifting view falls between.
 
 const W = 64;
 const H = 128;
@@ -40,8 +40,9 @@ const TMEAN = [-30, -6, 16, 36, 58, 80, 102, 124, 146, 170, 196]; // mean temper
 const RELM = [10, 22, 38, 56, 76, 98, 122, 148, 176, 206, 238]; // how much colder the highest summit is, tenths, by Relief
 const RSC = [1, 3, 5, 8, 11, 14, 18, 22, 26, 31, 36]; // the slope the light sees, by Relief
 const CONB = [-220, -170, -120, -80, -40, 0, 40, 90, 150, 210, 280]; // the evergreens' share, by Conifers
-const POOL = [-20, -14, -8, -3, 2, 8, 16, 26, 38, 52, 68]; // cold pooled in the deepest hollow, tenths, by Inversion
-const FOGK = [0, 0, 0, 0, 0, 12, 50, 100, 150, 200, 256]; // how much fog a calm cold spell brings, by Inversion
+const POOL = [-48, -36, -24, -12, -2, 8, 16, 26, 38, 52, 68]; // cold pooled in the deepest hollow, tenths, by Inversion
+const INVH = [0, 0, 0, 0, 0, 60, 300, 560, 820, 1080, 1350]; // the top of the lake of cold air, in map height, by Inversion
+const FOGK = [0, 0, 0, 0, 0, 12, 50, 100, 140, 180, 220]; // how much fog a calm cold spell brings, by Inversion
 
 // a 4096-step sine in 16384ths
 const SIN = new Int32Array(4096);
@@ -190,6 +191,7 @@ function newState() {
     rs: 11,
     conb: 0,
     pool: 8,
+    invh: 60,
     fogk: 12,
     yt: 0, // the step of the year, 0 the coldest day
     an: 0, // the weather: how far from the season's temperature, tenths
@@ -237,6 +239,7 @@ function applyKnobs(st) {
   st.rs = lerpK(RSC, st.k2);
   st.pool = lerpK(POOL, st.k4);
   st.fogk = lerpK(FOGK, st.k4);
+  st.invh = lerpK(INVH, st.k4);
 }
 
 // -------- the map --------
@@ -690,7 +693,8 @@ function paintSpan(st, F, ty, tx0, tx1) {
   const tanE = F.tanE;
   const difn = F.difn;
   const fogOn = F.fogOn;
-  const fogTop = F.fogTop;
+  const invh = F.invh;
+  const fog = F.fog;
   const ck = (uy % CR) * CC;
   st.stamp++;
   RST[uy % CR] = st.stamp;
@@ -719,7 +723,9 @@ function paintSpan(st, F, ty, tx0, tx1) {
     if (asp < -30) asp = -30;
     const pj = SPJ[i];
     const va = VA[i];
-    const w = -((h * relm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * pool) >> 7);
+    // under the top of the cold lake it grows colder downhill, not warmer
+    const he = h < invh ? invh + (((invh - h) * 3) >> 2) : h;
+    const w = -((he * relm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * pool) >> 7);
     let l = ((w + 320) * 5) >> 3;
     if (l < 0) l = 0;
     if (l > 255) l = 255;
@@ -729,18 +735,18 @@ function paintSpan(st, F, ty, tx0, tx1) {
     if (hs > tanE) d = (d * (256 - Math.min(230, (hs - tanE) >> 2))) >> 8;
     const g = tx >> 2;
     const c0 = CLR[g];
-    d = (d * (c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8))) >> 8;
+    const cv = c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8);
+    d = (d * cv) >> 8;
     let R = (LUT[o] * (AMBC[0] + ((d * DIRC[0]) >> 8))) >> 8;
     let G = (LUT[o + 1] * (AMBC[1] + ((d * DIRC[1]) >> 8))) >> 8;
     let B = (LUT[o + 2] * (AMBC[2] + ((d * DIRC[2]) >> 8))) >> 8;
-    if (fogOn) {
-      const f0 = (va - fogTop) * 24;
-      if (f0 > 0) {
-        const f = ((f0 < 256 ? f0 : 256) * st.fog) >> 8;
-        R += ((FOGC[0] - R) * f) >> 8;
-        G += ((FOGC[1] - G) * f) >> 8;
-        B += ((FOGC[2] - B) * f) >> 8;
-      }
+    // the fog fills the cold lake to a level top, and the clouds shade it
+    if (fogOn && h < invh) {
+      const f0 = (invh - h) * 2;
+      const f = ((f0 < 256 ? f0 : 256) * fog) >> 8;
+      R += ((((FOGC[0] * cv) >> 8) - R) * f) >> 8;
+      G += ((((FOGC[1] * cv) >> 8) - G) * f) >> 8;
+      B += ((((FOGC[2] * cv) >> 8) - B) * f) >> 8;
     }
     const k = (ck + (ux % CC)) * 3;
     TEX[k] = R > 255 ? 255 : R;
@@ -791,7 +797,7 @@ function blendRows(v, y0, y1) {
 const SV = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0 };
 
 // this frame's sun, knobs and view, shared by every texel
-const F = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0, rs: 0, relm: 0, pool: 0, cosE: 0, s4: 0, tanE: 0, difn: 0, fogTop: 0, fogOn: false };
+const F = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0, rs: 0, relm: 0, pool: 0, invh: 0, fog: 0, cosE: 0, s4: 0, tanE: 0, difn: 0, fogOn: false };
 const ROWS = 43; // texel rows painted a frame: the 129 in three frames
 
 export function draw(display, params) {
@@ -818,8 +824,9 @@ export function draw(display, params) {
     F.rs = st.rs;
     F.relm = st.relm;
     F.pool = (st.pool * Math.min(st.rs, 16)) >> 4; // cold pools only where there is relief to pool in
-    F.fogTop = 50 - ((st.fog * 30) >> 8);
-    F.fogOn = st.fog > 4;
+    F.invh = st.invh;
+    F.fog = st.fog;
+    F.fogOn = st.fog > 4 && st.invh > 0;
     F.ix = st.cx >> 12;
     F.iy = st.cy >> 12;
     F.fx = (st.cx >> 4) & 255;
