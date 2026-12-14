@@ -58,7 +58,7 @@ static const int32_t BACK[3] = {3620, 3560, 3330};
 static const int32_t INK1[3] = {1700, 2300, 3400};
 static const int32_t INK2[3] = {3900, 1300, 700};
 static const int32_t INK3[3] = {1800, 2400, 3600};
-static const int32_t TAU = 3600;
+static const int32_t TAU = 3000;
 static const int32_t LX = -9000, LY = 7400, LZ = 11500;
 static const int32_t GKEY[4][3] = {{4096, 3890, 3480}, {4096, 3200, 2350}, {3650, 2350, 2500}, {2350, 2650, 3500}};
 
@@ -244,9 +244,9 @@ static void buildPrint(int32_t k4) {
 static void buildLight(int32_t k3) {
   LK3 = k3;
   LKP = LK4;
-  const int32_t bk = (k3 + 4096) >> 1;
+  const int32_t bk = k3 <= 0 ? ((k3 + 4096) * 2662) >> 12 : 2662 + ((k3 * 1434) >> 12);
   const int32_t fw = 4096 - bk;
-  KB = (bk * 210) >> 4;
+  KB = (bk * 252) >> 4;
   KF = (((fw * 3700) >> 12) * 210) >> 4;
   for (int i = 0; i < 768; i++) {
     LT[i] = (int16_t)((LA[i] * TAU) >> 12);

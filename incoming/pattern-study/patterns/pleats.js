@@ -63,7 +63,7 @@ const BACK = [3620, 3560, 3330];
 const INK1 = [1700, 2300, 3400]; // indigo
 const INK2 = [3900, 1300, 700]; // vermilion
 const INK3 = [1800, 2400, 3600]; // pale indigo, the gingham's cross stripe
-const TAU = 3600; // light a layer of paper lets through, Q12
+const TAU = 3000; // light a layer of paper lets through, Q12
 // the paper is dyed in a long soft ramp across the stripes, cream to apricot to rose to slate and back, 128 LEDs round,
 // so a pleat's slide and its mirrored strip show in the colour as well as in the stripes
 const GKEY = [
@@ -242,9 +242,9 @@ let KF = 0; // the lamp in front, the same
 function buildLight(k3) {
   LK3 = k3;
   LKP = LK4;
-  const bk = (k3 + 4096) >> 1;
+  const bk = k3 <= 0 ? ((k3 + 4096) * 2662) >> 12 : 2662 + ((k3 * 1434) >> 12); // the lamp behind, 65% of the light at 0
   const fw = 4096 - bk;
-  KB = (bk * 210) >> 4;
+  KB = (bk * 252) >> 4;
   KF = (((fw * 3700) >> 12) * 210) >> 4;
   for (let i = 0; i < 768; i++) {
     LT[i] = (LA[i] * TAU) >> 12;
