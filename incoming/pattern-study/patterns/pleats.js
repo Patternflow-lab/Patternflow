@@ -183,6 +183,7 @@ const LM = new Int32Array(NPL); // the slanted strip's light against flat paper'
 const TX = new Int32Array(NPL); // how far the paper past the pleat slides, Q16
 const TY = new Int32Array(NPL);
 const TH = new Int32Array(NPL * 4); // where along the normal the shadow, the band and the paper past it start, Q8
+const SF = new Int32Array(NPL); // how dark the shadow, Q12
 
 // the print in two tables a quarter LED a step, built again when Print turns: across the stripes one round is 64 LEDs,
 // eight stripes; along them one round is 128 LEDs, the ramp with the thin red line four times and the gingham's cross
@@ -330,13 +331,16 @@ export function draw(display, params) {
     CN[i] = c < 0 ? -1 : 1;
     const h = (w * sn) >> 14;
     const ln = (LX * NX[i] + LY * NY[i]) >> 14;
-    const sw = ln > 0 ? Math.trunc((h * ln) / LZ) : 0; // the shadow under the step, Q8
+    // the shadow under the fold's edge, Q8: the standing step's when the lamp is on its side, and a crease line a LED
+    // or so wide, fainter on the far side, so a pleat pressed flat still shows where it folds
+    const sw = ln > 0 ? Math.max(288, Math.trunc((h * ln) / LZ)) : 224;
+    SF[i] = ln > 0 ? 1700 : 2900;
     const lm = (-sn * ln + c * LZ) >> 14;
     LM[i] = Math.max(600, Math.min(6000, Math.trunc((Math.abs(lm) * 4096) / LZ)));
     TX[i] = (ds * NX[i]) >> 6;
     TY[i] = (ds * NY[i]) >> 6;
     const lo = Math.min(0, xe);
-    TH[i * 4 + 1] = sw > 0 ? Math.min(xe - sw, lo) : lo;
+    TH[i * 4 + 1] = Math.min(xe - sw, lo);
     TH[i * 4 + 2] = lo;
     TH[i * 4 + 3] = Math.max(0, xe) + 1;
   }
@@ -409,7 +413,7 @@ export function draw(display, params) {
             if (rr === 2 && full) rr = 0;
             if (rr === 0) nxt[q + 4] = nxt[q + 4] * 3 + kb;
             else if (rr === 1) {
-              nxt[q + 3] = (nxt[q + 3] * 1700) >> 12;
+              nxt[q + 3] = (nxt[q + 3] * SF[k]) >> 12;
               nxt[q + 4] = nxt[q + 4] * 3 + kb;
             } else if (rr === 3) {
               nxt[q + 7] += TX[k];

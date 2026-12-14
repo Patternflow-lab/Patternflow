@@ -69,7 +69,7 @@ static bool inited = false;
 static int32_t rotV = 0;
 static int32_t angP[NPL], dangP[NPL], offP[NPL], doffP[NPL], wP[NPL], phP[NPL], modeP[NPL], cntP[NPL];
 
-static int32_t NX[NPL], NY[NPL], OFF[NPL], CN[NPL], RC[NPL], LM[NPL], TX[NPL], TY[NPL], TH[NPL * 4];
+static int32_t NX[NPL], NY[NPL], OFF[NPL], CN[NPL], RC[NPL], LM[NPL], TX[NPL], TY[NPL], TH[NPL * 4], SF[NPL];
 static int32_t PC = 16384, PS = 0;
 static int16_t LT[768];
 static uint16_t LK[768];
@@ -309,13 +309,14 @@ void draw() {
     CN[i] = c < 0 ? -1 : 1;
     const int32_t h = (w * sn) >> 14;
     const int32_t ln = (LX * NX[i] + LY * NY[i]) >> 14;
-    const int32_t sw = ln > 0 ? (h * ln) / LZ : 0;
+    const int32_t sw = ln > 0 ? imax(288, (h * ln) / LZ) : 224;
+    SF[i] = ln > 0 ? 1700 : 2900;
     const int32_t lm = (-sn * ln + c * LZ) >> 14;
     LM[i] = imax(600, imin(6000, (iabs(lm) * 4096) / LZ));
     TX[i] = (ds * NX[i]) >> 6;
     TY[i] = (ds * NY[i]) >> 6;
     const int32_t lo = imin(0, xe);
-    TH[i * 4 + 1] = sw > 0 ? imin(xe - sw, lo) : lo;
+    TH[i * 4 + 1] = imin(xe - sw, lo);
     TH[i * 4 + 2] = lo;
     TH[i * 4 + 3] = imax(0, xe) + 1;
   }
@@ -386,7 +387,7 @@ void draw() {
             if (rr == 0) {
               q[4] = q[4] * 3 + kb;
             } else if (rr == 1) {
-              q[3] = (q[3] * 1700) >> 12;
+              q[3] = (q[3] * SF[k]) >> 12;
               q[4] = q[4] * 3 + kb;
             } else if (rr == 3) {
               q[7] += TX[k];
