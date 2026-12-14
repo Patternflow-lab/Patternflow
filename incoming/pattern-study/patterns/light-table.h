@@ -122,7 +122,7 @@ static void readKnobs() {
 }
 
 static inline int32_t depthOf() { return 128 + ((k2V * 112) >> 10); }
-static inline int32_t slopeOf() { return 96 + ((k3V * 80) >> 12); }
+static inline int32_t slopeOf() { return 160 + ((k3V * 120) >> 12); }
 static inline int32_t grainOf() { return 40 + ((k3V * 24) >> 12); }
 
 // -------- the sand --------
@@ -418,8 +418,8 @@ static void choose() {
   gt = 0;
   const bool palm = palmy();
   if (k == STROKE) {
-    gr = palm ? between(5, 8) : between(1, 2);
-    gc = between(150, 250);
+    gr = palm ? between(4, 6) : between(1, 2);
+    gc = palm ? between(60, 110) : between(200, 250);
     setCurve(between(30, 90) * 16);
     gd = (curveLen() * (palm ? 40 : 28)) >> 4;
   } else if (k == COMB) {

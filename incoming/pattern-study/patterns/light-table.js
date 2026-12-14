@@ -212,7 +212,7 @@ function readKnobs(st, kv) {
 // how deep the sand lies on average, by Depth
 const depthOf = (st) => 128 + ((st.k2 * 112) >> 10);
 // the steepest step between two cells that holds, by Grit
-const slopeOf = (st) => 96 + ((st.k3 * 80) >> 12);
+const slopeOf = (st) => 160 + ((st.k3 * 120) >> 12);
 // how much the grain shows, by Grit
 const grainOf = (st) => 40 + ((st.k3 * 24) >> 12);
 
@@ -536,8 +536,8 @@ function choose(st) {
   st.gt = 0;
   const palm = palmy(st);
   if (k === STROKE) {
-    st.gr = palm ? between(st, 5, 8) : between(st, 1, 2);
-    st.gc = between(st, 150, 250);
+    st.gr = palm ? between(st, 4, 6) : between(st, 1, 2);
+    st.gc = palm ? between(st, 60, 110) : between(st, 200, 250);
     setCurve(st, between(st, 30, 90) * 16);
     st.gd = (curveLen(st) * (palm ? 40 : 28)) >> 4;
   } else if (k === COMB) {
