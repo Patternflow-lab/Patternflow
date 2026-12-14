@@ -28,7 +28,7 @@
 
 namespace FriendAndFoe {
 const char* NAME = "Friend and Foe";
-const char* const KNOB_LABELS[4] = {"Nerve", "Players", "Grudge", "Cover"};
+const char* const KNOB_LABELS[4] = {"Nerve", "Players", "Grudge", "Circle"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -42,24 +42,29 @@ constexpr int32_t HL = 8;        // tail points a player keeps, one every second
 constexpr int32_t VMAX = 80;     // 256ths of an LED a step
 constexpr int32_t NEAR = 13;     // speed toward the target, 256ths of the distance a step
 constexpr int32_t TURN = 3;      // a step closes 1/8 of the gap to the wanted velocity
-constexpr int32_t R2 = 576 * 576;  // personal space, 2.25 LEDs, squared
-constexpr int32_t EDGE = 384;    // nearest a player comes to the edge
-constexpr int32_t OX2 = (448 * 448) >> 12;  // the oval for a coward's target, 16ths squared over 4096
-constexpr int32_t OY2 = (960 * 960) >> 12;
-constexpr int32_t CELL = 10;     // grid cells of 4 LEDs
-constexpr int32_t GW = 16;
-constexpr int32_t GH = 32;
+constexpr int32_t RP = 512;      // personal space, 2 LEDs
+constexpr int32_t R2 = RP * RP;
+constexpr int32_t CELL = 9;      // grid cells of 2 LEDs, so the nine round a player hold everyone within 2 LEDs
+constexpr int32_t GW = 32;
+constexpr int32_t GH = 64;
 constexpr int32_t FLASH = 24;    // steps a new pick flashes
 constexpr int32_t WATCH = 360;   // steps one player is followed
 constexpr int32_t FADE = 60;     // steps the threads fade in and out
-constexpr int32_t SWING1 = 1889; // the share's two swings, 4194304ths of a turn a step
-constexpr int32_t SWING2 = 3039;
+constexpr int32_t SWING1 = 4112; // the share's two swings, 17 s and 11 s, 4194304ths of a turn a step
+constexpr int32_t SWING2 = 6355;
 constexpr int32_t AMP1 = 16000;
 constexpr int32_t AMP2 = 10000;
+constexpr int32_t DRIFT = 6;     // everyone's walk together, 256ths of an LED a step
+constexpr int32_t DRIFTP = 721;  // its way turns, 4194304ths of a turn a step
+constexpr int32_t COVER = 2048;  // a coward stands half the friend-foe distance behind the friend
+constexpr int32_t TRIES = 24;    // random tries for a pick inside the circle
+constexpr int32_t XM = (W << 8) - 1;  // the floor wraps
+constexpr int32_t YM = (H << 8) - 1;
 
-float nerveK = 0.0f, playersK = 2.0f, grudgeK = 0.0f, coverK = 0.06f;  // where the Lab opens them
+float nerveK = 0.0f, playersK = 2.0f, grudgeK = 0.0f, circleK = 0.06f;  // where the Lab opens them
 
 static const int32_t RATES[10] = {109, 194, 345, 614, 1092, 1942, 3453, 6141, 10923, 10923};
+static const int32_t CIRCLES[10] = {5, 7, 10, 14, 20, 28, 40, 64, 144, 144};  // LEDs, by Circle
 static const int32_t HERO[4][3] = {{255, 176, 64}, {255, 138, 52}, {255, 206, 96}, {246, 118, 72}};
 static const int32_t COWARD[4][3] = {{72, 160, 255}, {96, 120, 255}, {56, 204, 240}, {128, 142, 255}};
 
@@ -74,13 +79,14 @@ static int16_t fr[NMAX], fo[NMAX];
 static uint16_t rank_[NMAX];
 static int16_t role[NMAX], flash[NMAX];
 static int16_t headG[GW * GH], link_[NMAX];
+static uint8_t CR[NMAX * 3];  // this frame's colours
 
 static uint32_t seed = 1;
 static bool inited = false;
 static int32_t tacc = 0;
 static int32_t steps = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
-static int32_t nOn = 0, pickAcc = 0, ph1 = 0, ph2 = 0, who = 0, wt = 0;
+static int32_t nOn = 0, pickAcc = 0, ph1 = 0, ph2 = 0, ph3 = 0, who = 0, wt = 0;
 
 static bool ready() { return FB && HX && HY; }
 
@@ -99,6 +105,9 @@ static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t iabs(int32_t a) { return a < 0 ? -a : a; }
 // a shift that rounds toward zero, so neither way is favoured
 static inline int32_t sh(int32_t v, int32_t k) { return v < 0 ? -((-v) >> k) : v >> k; }
+// the shorter way round the floor
+static inline int32_t wx_(int32_t d) { return ((d + (W << 7)) & XM) - (W << 7); }
+static inline int32_t wy_(int32_t d) { return ((d + (H << 7)) & YM) - (H << 7); }
 
 static int32_t isqrt(int32_t n) {
   int32_t res = 0;
@@ -120,7 +129,7 @@ static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(nerveK * 4096.0f)));
   k2V = imax(0, imin(8192, PFMath::ifloor(playersK * 2048.0f)));
   k3V = imax(-4096, imin(4096, PFMath::ifloor(grudgeK * 4096.0f)));
-  k4V = imax(-4096, imin(4096, PFMath::ifloor(coverK * 4096.0f)));
+  k4V = imax(-4096, imin(4096, PFMath::ifloor(circleK * 4096.0f)));
 }
 
 static inline int32_t playersOf() { return 24 + ((k2V * 336) >> 13); }
@@ -130,7 +139,13 @@ static int32_t shareOf() {
   if (s > 65536) s = 65536;
   return s;
 }
-static inline int32_t coverOf() { return 2048 + ((k4V * 1792) >> 12); }
+static int32_t circleOf() {
+  const int32_t u = (k4V + 4096) << 3;
+  const int32_t i = u >> 13;
+  const int32_t f = u & 8191;
+  const int32_t r = (CIRCLES[i] << 8) + ((((CIRCLES[i + 1] - CIRCLES[i]) << 8) * f) >> 13);
+  return r >= (144 << 8) ? 0x7fffffff : r * r;
+}
 static int32_t rateOf() {
   const int32_t u = (k3V + 4096) << 3;
   const int32_t i = u >> 13;
@@ -138,11 +153,27 @@ static int32_t rateOf() {
   return RATES[i] + (((RATES[i + 1] - RATES[i]) * f) >> 13);
 }
 
+static inline bool nearTo(int32_t i, int32_t j, int32_t r2) {
+  const int32_t dx = wx_(px_[i] - px_[j]);
+  const int32_t dy = wy_(py_[i] - py_[j]);
+  return dx * dx + dy * dy <= r2;
+}
+
+// a friend and a different foe, each the first of a few random tries that stands within the circle
 static void pickFor(int32_t i, int32_t n) {
-  int32_t a = rndInt(n);
-  while (a == i) a = rndInt(n);
-  int32_t b = rndInt(n);
-  while (b == i || b == a) b = rndInt(n);
+  const int32_t r2 = circleOf();
+  int32_t a = 0;
+  for (int32_t t = 0; t < TRIES; t++) {
+    a = rndInt(n);
+    while (a == i) a = rndInt(n);
+    if (nearTo(i, a, r2)) break;
+  }
+  int32_t b = 0;
+  for (int32_t t = 0; t < TRIES; t++) {
+    b = rndInt(n);
+    while (b == i || b == a) b = rndInt(n);
+    if (nearTo(i, b, r2)) break;
+  }
   fr[i] = (int16_t)a;
   fo[i] = (int16_t)b;
 }
@@ -150,12 +181,12 @@ static void pickFor(int32_t i, int32_t n) {
 static void step() {
   ph1 = (ph1 + SWING1) & 4194303;
   ph2 = (ph2 + SWING2) & 4194303;
+  ph3 = (ph3 + DRIFTP) & 4194303;
+  const int32_t DX = sh(SIN[((ph3 >> 10) + 1024) & 4095] * DRIFT, 14);
+  const int32_t DY = sh(SIN[(ph3 >> 10) & 4095] * DRIFT, 14);
   const int32_t n = playersOf();
   nOn = n;
   const int32_t share = shareOf();
-  const int32_t cover = coverOf();
-  const int32_t XMAX = (W << 8) - EDGE;
-  const int32_t YMAX = (H << 8) - EDGE;
 
   for (int32_t i = 0; i < n; i++)
     if (fr[i] >= n || fo[i] >= n) pickFor(i, n);
@@ -184,14 +215,13 @@ static void step() {
     int32_t qx = 0, qy = 0;
     const int32_t cx = px_[i] >> CELL;
     const int32_t cy = py_[i] >> CELL;
-    for (int32_t gy = cy - 1; gy <= cy + 1; gy++) {
-      if (gy < 0 || gy >= GH) continue;
-      for (int32_t gx = cx - 1; gx <= cx + 1; gx++) {
-        if (gx < 0 || gx >= GW) continue;
-        for (int32_t j = headG[gy * GW + gx]; j >= 0; j = link_[j]) {
+    for (int32_t oy = -1; oy <= 1; oy++) {
+      const int32_t row = ((cy + oy) & (GH - 1)) * GW;
+      for (int32_t ox = -1; ox <= 1; ox++) {
+        for (int32_t j = headG[row + ((cx + ox) & (GW - 1))]; j >= 0; j = link_[j]) {
           if (j == i) continue;
-          const int32_t dx = px_[i] - px_[j];
-          const int32_t dy = py_[i] - py_[j];
+          const int32_t dx = wx_(px_[i] - px_[j]);
+          const int32_t dy = wy_(py_[i] - py_[j]);
           const int32_t d2 = dx * dx + dy * dy;
           if (d2 >= R2) continue;
           if (d2 == 0) {
@@ -213,24 +243,14 @@ static void step() {
     const int32_t b = fo[i];
     int32_t tx, ty;
     if ((int32_t)rank_[i] < share) {
-      tx = (px_[a] + px_[b]) >> 1;
-      ty = (py_[a] + py_[b]) >> 1;
+      tx = px_[a] + sh(wx_(px_[b] - px_[a]), 1);
+      ty = py_[a] + sh(wy_(py_[b] - py_[a]), 1);
     } else {
-      tx = px_[a] + sh((px_[a] - px_[b]) * cover, 12);
-      ty = py_[a] + sh((py_[a] - py_[b]) * cover, 12);
-      const int32_t ox = tx - (W << 7);
-      const int32_t oy = ty - (H << 7);
-      const int32_t o16 = sh(ox, 4);
-      const int32_t p16 = sh(oy, 4);
-      const int32_t u = (o16 * o16) / OX2 + (p16 * p16) / OY2;
-      if (u > 4096) {
-        const int32_t q = isqrt(u << 12);
-        tx = (W << 7) + (ox * 4096) / q;
-        ty = (H << 7) + (oy * 4096) / q;
-      }
+      tx = px_[a] + sh(wx_(px_[a] - px_[b]) * COVER, 12);
+      ty = py_[a] + sh(wy_(py_[a] - py_[b]) * COVER, 12);
     }
-    const int32_t dx = tx - px_[i];
-    const int32_t dy = ty - py_[i];
+    const int32_t dx = wx_(tx - px_[i]);
+    const int32_t dy = wy_(ty - py_[i]);
     const int32_t d = isqrt(dx * dx + dy * dy);
     int32_t wx = 0, wy = 0;
     if (d > 0) {
@@ -239,29 +259,15 @@ static void step() {
       wx = (dx * s) / d;
       wy = (dy * s) / d;
     }
+    wx += DX;
+    wy += DY;
     vx[i] += sh(wx - vx[i], TURN) + ax[i];
     vy[i] += sh(wy - vy[i], TURN) + ay[i];
   }
 
   for (int32_t i = 0; i < n; i++) {
-    px_[i] += vx[i];
-    py_[i] += vy[i];
-    if (px_[i] < EDGE) {
-      px_[i] = EDGE;
-      vx[i] = 0;
-    }
-    if (px_[i] > XMAX) {
-      px_[i] = XMAX;
-      vx[i] = 0;
-    }
-    if (py_[i] < EDGE) {
-      py_[i] = EDGE;
-      vy[i] = 0;
-    }
-    if (py_[i] > YMAX) {
-      py_[i] = YMAX;
-      vy[i] = 0;
-    }
+    px_[i] = (px_[i] + vx[i]) & XM;
+    py_[i] = (py_[i] + vy[i]) & YM;
     const int32_t want = (int32_t)rank_[i] < share ? 256 : 0;
     if (role[i] < want) role[i] = (int16_t)imin(want, role[i] + 16);
     else if (role[i] > want) role[i] = (int16_t)imax(want, role[i] - 16);
@@ -283,8 +289,8 @@ static void begin() {
   ph1 = (int32_t)((nextR() >> 10) & 4194303u);
   ph2 = (int32_t)((nextR() >> 10) & 4194303u);
   for (int32_t i = 0; i < NMAX; i++) {
-    px_[i] = EDGE + rndInt((W << 8) - 2 * EDGE);
-    py_[i] = EDGE + rndInt((H << 8) - 2 * EDGE);
+    px_[i] = rndInt(W << 8);
+    py_[i] = rndInt(H << 8);
     vx[i] = 0;
     vy[i] = 0;
     flash[i] = 0;
@@ -303,14 +309,15 @@ static void begin() {
   wt = 0;
   steps = 0;
   pickAcc = 0;
+  ph3 = 0;
   for (int32_t s = 0; s < PRE; s++) step();
 }
 
 // -------- drawing --------
 
 static inline void add(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, int32_t w) {
-  if (x < 0 || x >= W || y < 0 || y >= H || w <= 0) return;
-  uint8_t* p = FB + (y * W + x) * 3;
+  if (w <= 0) return;
+  uint8_t* p = FB + ((y & (H - 1)) * W + (x & (W - 1))) * 3;
   int32_t v = p[0] + ((r * w) >> 16);
   p[0] = (uint8_t)(v > 255 ? 255 : v);
   v = p[1] + ((g * w) >> 16);
@@ -391,7 +398,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &nerveK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &playersK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &grudgeK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &coverK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &circleK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready()) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -419,10 +426,13 @@ void draw() {
   int32_t col[3];
   for (int32_t i = 0; i < n; i++) {
     colourOf(i, col);
+    CR[i * 3] = (uint8_t)col[0];
+    CR[i * 3 + 1] = (uint8_t)col[1];
+    CR[i * 3 + 2] = (uint8_t)col[2];
     for (int32_t a = 1; a < HL; a++) {
       const int32_t j = (cur + a) % HL;
       const int32_t w = a * 20;
-      dotAt(HX[i * HL + j], HY[i * HL + j], (col[0] * w) >> 8, (col[1] * w) >> 8, (col[2] * w) >> 8);
+      add((HX[i * HL + j] + 128) >> 8, (HY[i * HL + j] + 128) >> 8, col[0], col[1], col[2], w << 8);
     }
   }
   if (who < n) {
@@ -431,14 +441,11 @@ void draw() {
     else if (wt > WATCH - FADE) u = ((WATCH - wt) * 256) / FADE;
     const int32_t a = fr[who];
     const int32_t b = fo[who];
-    thread(px_[who], py_[who], px_[a], py_[a], (200 * u) >> 8, (230 * u) >> 8, (210 * u) >> 8);
-    thread(px_[who], py_[who], px_[b], py_[b], (255 * u) >> 8, (40 * u) >> 8, (70 * u) >> 8);
+    thread(px_[who], py_[who], px_[who] + wx_(px_[a] - px_[who]), py_[who] + wy_(py_[a] - py_[who]), (200 * u) >> 8, (230 * u) >> 8, (210 * u) >> 8);
+    thread(px_[who], py_[who], px_[who] + wx_(px_[b] - px_[who]), py_[who] + wy_(py_[b] - py_[who]), (255 * u) >> 8, (40 * u) >> 8, (70 * u) >> 8);
     ring(px_[who], py_[who], (150 * u) >> 8, (150 * u) >> 8, (150 * u) >> 8);
   }
-  for (int32_t i = 0; i < n; i++) {
-    colourOf(i, col);
-    dotAt(px_[i], py_[i], col[0], col[1], col[2]);
-  }
+  for (int32_t i = 0; i < n; i++) dotAt(px_[i], py_[i], CR[i * 3], CR[i * 3 + 1], CR[i * 3 + 2]);
   const uint8_t* p = FB;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, p += 3) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);

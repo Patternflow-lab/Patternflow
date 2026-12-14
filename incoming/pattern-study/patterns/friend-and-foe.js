@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Friend and Foe
 // Family:  heroescowards
-// Idea:    Every player picks a friend and a foe in secret and keeps walking: a hero to the point halfway between them, a coward to the spot behind the friend away from the foe, so with one share of heroes the crowd pulls into a knot, with another it bursts to the walls, and in between it wheels and churns while now and then someone changes their mind.
+// Idea:    Every player picks a friend and a foe in secret from those near them and keeps walking: a hero to the point halfway between the two, a coward to the spot behind the friend away from the foe, so while heroes are many the crowd pulls into knots, while cowards are many it scatters, and the share of each swells and ebbs on its own as the whole game wanders round the floor.
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,15 +9,15 @@
 // Round:   492
 // ===============================
 // @matrix 64x128
-// @knobs Nerve=-1..1, Players=0..4, Grudge=-1..1, Cover=-1..1
+// @knobs Nerve=-1..1, Players=0..4, Grudge=-1..1, Circle=-1..1
 //
-// Knob 1: Nerve. The share of heroes: none at -1, half at the opening, all at 1. Turning it changes players over one by one, each fading from coward blue to hero gold or back. All cowards run for the walls; all heroes pull into one knot.
+// Knob 1: Nerve. Where the share of heroes sits: a tenth at -1, half at the opening, nine tenths at 1, and two swings, 17 and 11 seconds, carry it up to four tenths either way. Each player changes over at their own point on the way, fading from coward blue to hero gold or back.
 // Knob 2: Players. How many play: 24 at 0, 192 at the opening, 360 at 4.
 // Knob 3: Grudge. How often someone picks a new friend and foe: once in ten seconds at -1, once a second at the opening, ten times a second at 1. Each new pick flashes white.
-// Knob 4: Cover. How far behind the friend a coward stands: just behind at -1, half the distance between friend and foe again at the opening, nearly the whole distance at 1.
+// Knob 4: Circle. How far a player looks for a friend and a foe: 5 LEDs at -1, 22 at the opening, the whole floor at 1. A small circle makes many small huddles, the whole floor one knot.
 //
-// What the picture is. Seen from straight above, players on a dark floor, each a small round head in a hero's gold or a coward's blue, with a short tail where they have just walked. Every few seconds one player is followed: a white ring round them and two dotted threads, a pale one to their friend and a red one to their foe, so the rule shows on the floor.
-// The model. Integers, 60 steps a second, positions in 256ths of an LED. Each player walks toward their target at up to 19 LEDs a second, slower as they come near, turning a little each step, and pushes off anyone within 2.25 LEDs, found through a grid of 4-LED cells. The floor's edge stops them. A new pick takes a random friend and a different random foe from the players now on the floor.
+// What the picture is. Seen from straight above, players on a dark floor that wraps round at its edges, each a small round head in a hero's gold or a coward's blue with a short tail where they have just walked. Every six seconds one player is followed: a ring round them and two dotted threads, a pale one to their friend and a red one to their foe, so the rule shows on the floor.
+// The model. Integers, 60 steps a second, positions in 256ths of an LED. A hero walks to the midpoint of friend and foe, a coward to the friend's place plus half the way from the foe to the friend, both measured the short way round. Each walks at up to 19 LEDs a second, slower as they come near, turning an eighth of the way each step, and pushes off anyone within 2 LEDs, found through a grid of 4-LED cells. On top of that everyone walks 1.4 LEDs a second the same way, a way that turns once in 97 seconds, so the knots wander round the floor instead of standing where they formed. A pick takes the first of up to 24 random players inside the circle, the foe a different one.
 
 const W = 64;
 const H = 128;
@@ -28,14 +28,11 @@ const HL = 8; // tail points a player keeps, one every second step
 const VMAX = 80; // 256ths of an LED a step, about 19 LEDs a second
 const NEAR = 13; // speed toward the target, 256ths of the distance a step
 const TURN = 3; // a step closes 1/8 of the gap to the wanted velocity
-const R2 = 576 * 576; // personal space, 2.25 LEDs, squared
-const EDGE = 384; // nearest a player comes to the edge, 1.5 LEDs
-// the oval a coward's target is held inside, half-widths 28 and 60 LEDs in 16ths, squared over 4096
-const OX2 = (448 * 448) >> 12;
-const OY2 = (960 * 960) >> 12;
-const CELL = 10; // grid cells of 4 LEDs
-const GW = 16;
-const GH = 32;
+const RP = 512; // personal space, 2 LEDs
+const R2 = RP * RP;
+const CELL = 9; // grid cells of 2 LEDs, so the nine round a player hold everyone within 2 LEDs
+const GW = 32;
+const GH = 64;
 const FLASH = 24; // steps a new pick flashes
 const WATCH = 360; // steps one player is followed
 const FADE = 60; // steps the threads fade in and out
@@ -54,11 +51,13 @@ const COWARD = [
   [128, 142, 255],
 ];
 
-// the share of heroes swells and ebbs on its own: two slow swings, 37 s and 23 s, 65536ths
-const SWING1 = 1889; // phase a step, 4194304ths of a turn
-const SWING2 = 3039;
+// the share of heroes swells and ebbs on its own: two swings, 17 s and 11 s, 65536ths
+const SWING1 = 4112; // phase a step, 4194304ths of a turn
+const SWING2 = 6355;
 const AMP1 = 16000;
 const AMP2 = 10000;
+const DRIFT = 6; // everyone's walk together, 256ths of an LED a step
+const DRIFTP = 721; // its way turns, 4194304ths of a turn a step
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
 const SIN = new Int32Array(4096);
@@ -96,6 +95,12 @@ function isqrt(n) {
 // a shift that rounds toward zero, so neither way is favoured
 const sh = (v, k) => (v < 0 ? -(-v >> k) : v >> k);
 
+// the floor wraps: the shorter way round from b to a
+const XM = (W << 8) - 1;
+const YM = (H << 8) - 1;
+const wx_ = (d) => ((d + (W << 7)) & XM) - (W << 7);
+const wy_ = (d) => ((d + (H << 7)) & YM) - (H << 7);
+
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 function next(st) {
   let s = st.seed;
@@ -121,6 +126,7 @@ function newState() {
     pick: 0, // re-pick accumulator, 65536ths
     ph1: 0, // the two swings' phases
     ph2: 0,
+    ph3: 0,
     who: 0, // the player followed
     wt: 0, // steps into following them
     x: new Int32Array(NMAX),
@@ -155,7 +161,16 @@ function shareOf(st) {
   if (s > 65536) s = 65536;
   return s; // 65536ths
 }
-const coverOf = (st) => 2048 + ((st.k4 * 1792) >> 12); // 4096ths
+const COVER = 2048; // a coward stands half the friend-foe distance behind the friend
+// how far a player looks for a friend and a foe, LEDs, by Circle
+const CIRCLES = [5, 7, 10, 14, 20, 28, 40, 64, 144, 144];
+function circleOf(st) {
+  const u = (st.k4 + 4096) << 3;
+  const i = u >> 13;
+  const f = u & 8191;
+  const r = (CIRCLES[i] << 8) + ((((CIRCLES[i + 1] - CIRCLES[i]) << 8) * f) >> 13);
+  return r >= 144 << 8 ? 0x7fffffff : r * r;
+}
 function rateOf(st) {
   const u = (st.k3 + 4096) << 3; // 0..65536
   const i = u >> 13;
@@ -163,11 +178,27 @@ function rateOf(st) {
   return RATES[i] + (((RATES[i + 1] - RATES[i]) * f) >> 13);
 }
 
+const TRIES = 24;
+function near(st, i, j, r2) {
+  const dx = wx_(st.x[i] - st.x[j]);
+  const dy = wy_(st.y[i] - st.y[j]);
+  return dx * dx + dy * dy <= r2;
+}
+// a friend and a different foe, each the first of a few random tries that stands within the circle
 function pickFor(st, i, n) {
-  let a = rndInt(st, n);
-  while (a === i) a = rndInt(st, n);
-  let b = rndInt(st, n);
-  while (b === i || b === a) b = rndInt(st, n);
+  const r2 = circleOf(st);
+  let a = 0;
+  for (let t = 0; t < TRIES; t++) {
+    a = rndInt(st, n);
+    while (a === i) a = rndInt(st, n);
+    if (near(st, i, a, r2)) break;
+  }
+  let b = 0;
+  for (let t = 0; t < TRIES; t++) {
+    b = rndInt(st, n);
+    while (b === i || b === a) b = rndInt(st, n);
+    if (near(st, i, b, r2)) break;
+  }
   st.fr[i] = a;
   st.fo[i] = b;
 }
@@ -177,8 +208,8 @@ function begin(st) {
   st.ph1 = (next(st) >>> 10) & 4194303;
   st.ph2 = (next(st) >>> 10) & 4194303;
   for (let i = 0; i < NMAX; i++) {
-    st.x[i] = EDGE + rndInt(st, (W << 8) - 2 * EDGE);
-    st.y[i] = EDGE + rndInt(st, (H << 8) - 2 * EDGE);
+    st.x[i] = rndInt(st, W << 8);
+    st.y[i] = rndInt(st, H << 8);
     st.rank[i] = next(st) >>> 16;
     for (let j = 0; j < HL; j++) {
       st.hx[i * HL + j] = st.x[i];
@@ -198,13 +229,14 @@ function begin(st) {
 function step(st) {
   st.ph1 = (st.ph1 + SWING1) & 4194303;
   st.ph2 = (st.ph2 + SWING2) & 4194303;
+  // the way everyone walks together, turning once in 97 seconds
+  st.ph3 = (st.ph3 + DRIFTP) & 4194303;
+  const DX = sh(SIN[((st.ph3 >> 10) + 1024) & 4095] * DRIFT, 14);
+  const DY = sh(SIN[(st.ph3 >> 10) & 4095] * DRIFT, 14);
   const n = playersOf(st);
   st.n = n;
   const share = shareOf(st);
-  const cover = coverOf(st);
   const { x, y, vx, vy, fr, fo, ax, ay, head, link } = st;
-  const XMAX = (W << 8) - EDGE;
-  const YMAX = (H << 8) - EDGE;
 
   // picks that point past the players now on the floor, then the grudges
   for (let i = 0; i < n; i++) if (fr[i] >= n || fo[i] >= n) pickFor(st, i, n);
@@ -237,14 +269,13 @@ function step(st) {
     let py = 0;
     const cx = x[i] >> CELL;
     const cy = y[i] >> CELL;
-    for (let gy = cy - 1; gy <= cy + 1; gy++) {
-      if (gy < 0 || gy >= GH) continue;
-      for (let gx = cx - 1; gx <= cx + 1; gx++) {
-        if (gx < 0 || gx >= GW) continue;
-        for (let j = head[gy * GW + gx]; j >= 0; j = link[j]) {
+    for (let oy = -1; oy <= 1; oy++) {
+      const row = ((cy + oy) & (GH - 1)) * GW;
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let j = head[row + ((cx + ox) & (GW - 1))]; j >= 0; j = link[j]) {
           if (j === i) continue;
-          const dx = x[i] - x[j];
-          const dy = y[i] - y[j];
+          const dx = wx_(x[i] - x[j]);
+          const dy = wy_(y[i] - y[j]);
           const d2 = dx * dx + dy * dy;
           if (d2 >= R2) continue;
           if (d2 === 0) {
@@ -268,25 +299,14 @@ function step(st) {
     let tx;
     let ty;
     if (st.rank[i] < share) {
-      tx = (x[a] + x[b]) >> 1;
-      ty = (y[a] + y[b]) >> 1;
+      tx = x[a] + sh(wx_(x[b] - x[a]), 1);
+      ty = y[a] + sh(wy_(y[b] - y[a]), 1);
     } else {
-      tx = x[a] + sh((x[a] - x[b]) * cover, 12);
-      ty = y[a] + sh((y[a] - y[b]) * cover, 12);
-      // a target past the oval inside the floor's edge comes in to it
-      const ox = tx - (W << 7);
-      const oy = ty - (H << 7);
-      const o16 = sh(ox, 4);
-      const p16 = sh(oy, 4);
-      const u = Math.trunc((o16 * o16) / OX2) + Math.trunc((p16 * p16) / OY2);
-      if (u > 4096) {
-        const q = isqrt(u << 12); // 4096ths
-        tx = (W << 7) + Math.trunc((ox * 4096) / q);
-        ty = (H << 7) + Math.trunc((oy * 4096) / q);
-      }
+      tx = x[a] + sh(wx_(x[a] - x[b]) * COVER, 12);
+      ty = y[a] + sh(wy_(y[a] - y[b]) * COVER, 12);
     }
-    const dx = tx - x[i];
-    const dy = ty - y[i];
+    const dx = wx_(tx - x[i]);
+    const dy = wy_(ty - y[i]);
     const d = isqrt(dx * dx + dy * dy);
     let wx = 0;
     let wy = 0;
@@ -296,29 +316,15 @@ function step(st) {
       wx = Math.trunc((dx * s) / d);
       wy = Math.trunc((dy * s) / d);
     }
+    wx += DX;
+    wy += DY;
     vx[i] += sh(wx - vx[i], TURN) + ax[i];
     vy[i] += sh(wy - vy[i], TURN) + ay[i];
   }
 
   for (let i = 0; i < n; i++) {
-    x[i] += vx[i];
-    y[i] += vy[i];
-    if (x[i] < EDGE) {
-      x[i] = EDGE;
-      vx[i] = 0;
-    }
-    if (x[i] > XMAX) {
-      x[i] = XMAX;
-      vx[i] = 0;
-    }
-    if (y[i] < EDGE) {
-      y[i] = EDGE;
-      vy[i] = 0;
-    }
-    if (y[i] > YMAX) {
-      y[i] = YMAX;
-      vy[i] = 0;
-    }
+    x[i] = (x[i] + vx[i]) & XM;
+    y[i] = (y[i] + vy[i]) & YM;
     const want = st.rank[i] < share ? 256 : 0;
     if (st.role[i] < want) st.role[i] = Math.min(want, st.role[i] + 16);
     else if (st.role[i] > want) st.role[i] = Math.max(want, st.role[i] - 16);
@@ -355,33 +361,14 @@ export function update(dt, input, params) {
 // -------- drawing --------
 
 function add(px, py, r, g, b, w) {
-  if (px < 0 || px >= W || py < 0 || py >= H || w <= 0) return;
-  const p = (py * W + px) * 3;
+  if (w <= 0) return;
+  const p = ((py & (H - 1)) * W + (px & (W - 1))) * 3;
   let v = FB[p] + ((r * w) >> 16);
   FB[p] = v > 255 ? 255 : v;
   v = FB[p + 1] + ((g * w) >> 16);
   FB[p + 1] = v > 255 ? 255 : v;
   v = FB[p + 2] + ((b * w) >> 16);
   FB[p + 2] = v > 255 ? 255 : v;
-}
-
-// a head: a box two LEDs across at its exact place
-function headAt(x, y, r, g, b) {
-  const X = x >> 8;
-  const Y = y >> 8;
-  const fx = x & 255;
-  const fy = y & 255;
-  const wx0 = 256 - fx;
-  const wy0 = 256 - fy;
-  add(X - 1, Y - 1, r, g, b, wx0 * wy0);
-  add(X, Y - 1, r, g, b, 256 * wy0);
-  add(X + 1, Y - 1, r, g, b, fx * wy0);
-  add(X - 1, Y, r, g, b, wx0 * 256);
-  add(X, Y, r, g, b, 65536);
-  add(X + 1, Y, r, g, b, fx * 256);
-  add(X - 1, Y + 1, r, g, b, wx0 * fy);
-  add(X, Y + 1, r, g, b, 256 * fy);
-  add(X + 1, Y + 1, r, g, b, fx * fy);
 }
 
 // a point one LED across
@@ -436,6 +423,7 @@ function colourOf(st, i, out) {
 }
 
 const COL = [0, 0, 0];
+const CR = new Int32Array(NMAX * 3); // this frame's colours
 
 export function draw(display, params) {
   const st = params.st;
@@ -446,10 +434,13 @@ export function draw(display, params) {
     // tails, oldest faintest
     for (let i = 0; i < n; i++) {
       colourOf(st, i, COL);
+      CR[i * 3] = COL[0];
+      CR[i * 3 + 1] = COL[1];
+      CR[i * 3 + 2] = COL[2];
       for (let a = 1; a < HL; a++) {
         const j = (cur + a) % HL;
-        const w = (a * 20) | 0; // 20..140 of 256
-        dotAt(st.hx[i * HL + j], st.hy[i * HL + j], (COL[0] * w) >> 8, (COL[1] * w) >> 8, (COL[2] * w) >> 8);
+        const w = a * 20; // 20..140 of 256
+        add((st.hx[i * HL + j] + 128) >> 8, (st.hy[i * HL + j] + 128) >> 8, COL[0], COL[1], COL[2], w << 8);
       }
     }
     // the threads of the one followed
@@ -460,15 +451,12 @@ export function draw(display, params) {
       else if (st.wt > WATCH - FADE) u = (((WATCH - st.wt) * 256) / FADE) | 0;
       const a = st.fr[k];
       const b = st.fo[k];
-      thread(st.x[k], st.y[k], st.x[a], st.y[a], (200 * u) >> 8, (230 * u) >> 8, (210 * u) >> 8);
-      thread(st.x[k], st.y[k], st.x[b], st.y[b], (255 * u) >> 8, (40 * u) >> 8, (70 * u) >> 8);
+      thread(st.x[k], st.y[k], st.x[k] + wx_(st.x[a] - st.x[k]), st.y[k] + wy_(st.y[a] - st.y[k]), (200 * u) >> 8, (230 * u) >> 8, (210 * u) >> 8);
+      thread(st.x[k], st.y[k], st.x[k] + wx_(st.x[b] - st.x[k]), st.y[k] + wy_(st.y[b] - st.y[k]), (255 * u) >> 8, (40 * u) >> 8, (70 * u) >> 8);
       ring(st.x[k], st.y[k], (150 * u) >> 8, (150 * u) >> 8, (150 * u) >> 8);
     }
     // heads
-    for (let i = 0; i < n; i++) {
-      colourOf(st, i, COL);
-      dotAt(st.x[i], st.y[i], COL[0], COL[1], COL[2]);
-    }
+    for (let i = 0; i < n; i++) dotAt(st.x[i], st.y[i], CR[i * 3], CR[i * 3 + 1], CR[i * 3 + 2]);
   }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
