@@ -524,7 +524,7 @@ static void step() {
           const int32_t len = dx > dy ? dx + (dy >> 1) : dy + (dx >> 1);
           px = PO[0];
           py = PO[1];
-          const int32_t l = (lum * len) >> 4;
+          const int32_t l = (lum * len) >> 3;
           if (l > 0) box(TL, TC, px, py, l, PO[2]);
         }
       }
