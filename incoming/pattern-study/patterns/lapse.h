@@ -47,7 +47,7 @@ constexpr int32_t MH = 192;
 constexpr int32_t MN = MW * MH;
 constexpr int32_t NL = 256;
 constexpr int32_t TICK = 51370;
-constexpr int32_t TSWING = 20000;
+constexpr int32_t TSWING = 28000;
 constexpr int32_t BEAT = 2 * TICK;
 constexpr int32_t YEAR = 1460;
 constexpr int32_t PREYEARS = 2;
@@ -68,6 +68,7 @@ static const int32_t BASE[3] = {50, 30, 20};
 static const int32_t FREQ[3] = {1600, 1200, 700};
 static const int32_t GROW[3] = {3, 4, 4};
 static const int32_t TCK[3] = {110, 90, 80};
+static const int32_t TTURN[3] = {76, 70, 66};
 
 static const int32_t SNOWC[3] = {222, 230, 242};
 static const int32_t ICE[3] = {168, 206, 236};
@@ -96,6 +97,8 @@ static const int32_t MAUT[2][6] = {
     {204, 96, 66, 164, 62, 60},
 };
 static const int32_t LITTER[3] = {132, 96, 70};
+static const int32_t DRYD[3] = {122, 120, 62};
+static const int32_t DRYM[3] = {180, 162, 96};
 static const int32_t FOGC[3] = {204, 210, 222};
 static const int32_t AMBC[3] = {84, 94, 120};
 static const int32_t DIRC[3] = {240, 232, 212};
@@ -145,7 +148,7 @@ static int32_t rowNext = 0;
 static int32_t k1V = 0, k2V = 0, k3V = 0, k4V = 245;
 static float climateK = 0.0f, reliefK = 2.0f, conifersK = 0.0f, inversionK = 0.06f;
 static int32_t tmean = 70, relm = 98, rs = 11, conb = 0, pool = 8, fogk = 12, invh = 60;
-static int32_t yt = 0, an = 0, at = 0, atm = 0, ya = 0, storm = 0, calm = 10, prec = 0;
+static int32_t yt = 0, an = 0, at = 0, atm = 0, ya = 0, scl = 140, dry = 60, storm = 0, calm = 10, prec = 0;
 static int32_t tsea = 0, tsm = 0, melt = 8;
 static int32_t cx = 0, cy = 0, wob = 0, wx = 0, wy = 0, fog = 0, cloud = 0;
 // the frame's sun, knobs and view, held from one pair of steps to the next
@@ -371,6 +374,8 @@ static void step() {
   if (yt >= YEAR) {
     yt = 0;
     ya = between(-20, 20);
+    scl = between(60, 180);
+    dry = between(0, 200);
   }
   atm--;
   if (atm <= 0) {
@@ -428,7 +433,7 @@ static void step() {
         if (p > 256) p = 256;
       } else if (p < 512) {
         if (p < 500) p += 1;
-        if ((yt >= 780 && p >= 360 && TS < TCK[k]) || T < -20) p = 512;
+        if ((yt >= 640 && p >= 300 && TS < TTURN[k] + ((yt - 820) >> 3)) || T < -20) p = 512;
       } else if (p < 768) {
         p += 2 + imax(0, imin(4, (TCK[k] - T) >> 5));
         if (T < -30) p += 4;
@@ -444,7 +449,7 @@ static void step() {
   }
   const int32_t fogGoal = storm > 0 ? 0 : (!rising || yt < 200) ? fogk : fogk >> 2;
   fog += (fogGoal - fog) >> 3;
-  const int32_t cloudGoal = storm > 0 ? 200 : 70 - ((70 * cs) >> 14);
+  const int32_t cloudGoal = storm > 0 ? 200 : (scl * (16384 - cs)) >> 15;
   cloud += (cloudGoal - cloud) >> 2;
 }
 
@@ -472,6 +477,8 @@ static void begin() {
   cx = (int32_t)(nextR() >> 25) * 4096;
   cy = (int32_t)(nextR() >> 24) * 4096 + 2000 * 4096;
   ya = between(-20, 20);
+  scl = 140;
+  dry = 60;
   atm = 0;
   yt = OPEN - 1;
   const int32_t a = (OPEN * 4096) / YEAR;
@@ -515,13 +522,17 @@ static inline void mix(const int32_t* a, int32_t ia, const int32_t* b, int32_t i
 
 static int32_t BC[3];
 static int32_t LT[3];
-static void phase(int32_t p, const int32_t* base, const int32_t* aut, int32_t bt) {
+static int32_t DL[3];
+static void phase(int32_t p, const int32_t* base, const int32_t* aut, int32_t bt, const int32_t* dc, int32_t dry) {
   LT[0] = LITTER[0] + ((aut[3] - LITTER[0]) >> 2);
   LT[1] = LITTER[1] + ((aut[4] - LITTER[1]) >> 2);
   LT[2] = LITTER[2] + ((aut[5] - LITTER[2]) >> 2);
   BC[0] = LT[0] + (((base[0] - LT[0]) * bt) >> 8);
   BC[1] = LT[1] + (((base[1] - LT[1]) * bt) >> 8);
   BC[2] = LT[2] + (((base[2] - LT[2]) * bt) >> 8);
+  DL[0] = base[9] + (((dc[0] - base[9]) * dry) >> 8);
+  DL[1] = base[10] + (((dc[1] - base[10]) * dry) >> 8);
+  DL[2] = base[11] + (((dc[2] - base[11]) * dry) >> 8);
   if (p == 0) {
     mix(BC, 0, BC, 0, 0);
   } else if (p < 256) {
@@ -529,10 +540,10 @@ static void phase(int32_t p, const int32_t* base, const int32_t* aut, int32_t bt
   } else if (p < 512) {
     const int32_t q = p - 256;
     if (q < 128) mix(base, 3, base, 6, q * 2);
-    else mix(base, 6, base, 9, (q - 128) * 2);
+    else mix(base, 6, DL, 0, (q - 128) * 2);
   } else if (p < 768) {
     const int32_t q = p - 512;
-    if (q < 128) mix(base, 9, aut, 0, q * 2);
+    if (q < 128) mix(DL, 0, aut, 0, q * 2);
     else mix(aut, 0, aut, 3, (q - 128) * 2);
   } else {
     const int32_t q = p - 768;
@@ -570,19 +581,19 @@ static void buildLut() {
     const int32_t pl = PP[NL + l];
     const int32_t pm = PP[2 * NL + l];
     for (int32_t sp = 0; sp < 4; sp++) {
-      phase(pd, DECS[sp], DAUT[sp], bt);
+      phase(pd, DECS[sp], DAUT[sp], bt, DRYD, dry);
       put(sp);
     }
-    phase(pl, LAR, LAUT, bt);
+    phase(pl, LAR, LAUT, bt, DRYD, 0);
     put(4);
-    phase(pm, MEA, MAUT[0], 256);
+    phase(pm, MEA, MAUT[0], 256, DRYM, dry);
     put(5);
-    phase(pm, MEA, MAUT[1], 256);
+    phase(pm, MEA, MAUT[1], 256, DRYM, dry >> 1);
     put(6);
     mix(CONS, 0, CONW, 0, winter);
     put(7);
-    const bool leafy = pd > 160 && pd < 900;
-    const bool lleafy = pl > 160 && pl < 900;
+    const bool leafy = pd > 160 && pd < 768;
+    const bool lleafy = pl > 160 && pl < 768;
     const int32_t pc = imax(0, imin(256, conb + (150 - tj) * 3));
     for (int32_t r = 0; r < 16; r++) {
       int32_t cr, cg, cb, sm;
@@ -822,7 +833,7 @@ void draw() {
     fCosE = SIN[(el + 1024) & 4095];
     fTanE = (sinE * 4096) / fCosE;
     fS4 = sinE >> 2;
-    fDifn = (180 * 4096) / imax(fS4, 2400);
+    fDifn = (180 * 4096) / imax(fS4, 1500);
     fRs = rs;
     fRelm = relm;
     fPool = (pool * imin(rs, 16)) >> 4;
@@ -848,7 +859,7 @@ void draw() {
         const int32_t Y = (fIy + gy * 4) * 256 - wy;
         const int32_t n = (fnoise(X, Y, 5, 21, salt) * 3 + fnoise(X, Y, 4, 22, salt)) >> 10;
         const int32_t c = imax(0, imin(256, (n - 200 + (cloud >> 1)) * 4));
-        CLG[gy * 17 + gx] = 256 - ((c * 90) >> 8);
+        CLG[gy * 17 + gx] = 256 - ((c * 200) >> 8);
       }
   }
   const int32_t r0 = rowNext;

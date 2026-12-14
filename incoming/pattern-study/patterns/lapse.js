@@ -26,7 +26,7 @@ const MH = 192;
 const MN = MW * MH;
 const NL = 256; // warmth levels
 const TICK = 51370; // microseconds a step on average: four steps a day, a year of 1460 steps in 75 s
-const TSWING = 20000; // how much shorter a step is at midwinter and midsummer, longer at the equinoxes
+const TSWING = 28000; // how much shorter a step is at midwinter and midsummer, longer at the equinoxes
 const BEAT = 2 * TICK; // the picture changes once a beat, about ten times a second, and holds still between
 const YEAR = 1460;
 const PREYEARS = 2; // years lived before the first frame
@@ -198,6 +198,8 @@ function newState() {
     at: 0, // and where it is heading
     atm: 0, // steps until it heads somewhere else
     ya: 0, // this year's lean, warm or cold
+    scl: 140, // and how cloudy its summer is
+    dry: 60, // and how dry, 0..200
     storm: 0, // steps of storm left
     calm: 10, // steps until the next storm
     prec: 0, // snow a storm step brings
@@ -353,7 +355,8 @@ function makeMap(st) {
 const BASE = [50, 30, 20]; // broadleaf, larch, meadow: the warmth their spring counts above, tenths
 const FREQ = [1600, 1200, 700]; // and how much of it they need
 const GROW = [3, 4, 4]; // how fast they leaf out
-const TCK = [110, 90, 80]; // the temperature that turns them in autumn
+const TCK = [110, 90, 80]; // below it the autumn colour goes quicker
+const TTURN = [76, 70, 66]; // the warmth that turns them at the end of summer; it rises as the days shorten
 
 function step(st) {
   st.dirty = true;
@@ -361,6 +364,8 @@ function step(st) {
   if (st.yt >= YEAR) {
     st.yt = 0;
     st.ya = between(st, -20, 20);
+    st.scl = between(st, 60, 180);
+    st.dry = between(st, 0, 200);
   }
   st.atm--;
   if (st.atm <= 0) {
@@ -417,8 +422,8 @@ function step(st) {
         if (p > 256) p = 256;
       } else if (p < 512) {
         if (p < 500) p += 1;
-        // autumn waits for the shortening days, then for the cold
-        if ((st.yt >= 780 && p >= 360 && TS < TCK[k]) || T < -20) p = 512;
+        // after a short summer, autumn comes when the warmth falls under a mark that rises as the days shorten, so the cold heights turn first
+        if ((st.yt >= 640 && p >= 300 && TS < TTURN[k] + ((st.yt - 820) >> 3)) || T < -20) p = 512;
       } else if (p < 768) {
         p += 2 + Math.max(0, Math.min(4, (TCK[k] - T) >> 5));
         if (T < -30) p += 4;
@@ -435,7 +440,7 @@ function step(st) {
   const fogGoal = st.storm > 0 ? 0 : !rising || st.yt < 200 ? st.fogk : st.fogk >> 2;
   st.fog += (fogGoal - st.fog) >> 3;
   // fair-weather clouds in summer, a clear sky in winter, cloud in a storm
-  const cloudGoal = st.storm > 0 ? 200 : 70 - ((70 * cs) >> 14);
+  const cloudGoal = st.storm > 0 ? 200 : (st.scl * (16384 - cs)) >> 15;
   st.cloud += (cloudGoal - st.cloud) >> 2;
 }
 
@@ -542,6 +547,8 @@ const MAUT = [
   [204, 96, 66, 164, 62, 60], // heath
 ];
 const LITTER = [132, 96, 70];
+const DRYD = [122, 120, 62]; // broadleaf at the end of a dry summer
+const DRYM = [180, 162, 96]; // and grass
 
 const TC = new Int32Array(3);
 function mix(a, ia, b, ib, t) {
@@ -552,9 +559,10 @@ function mix(a, ia, b, ib, t) {
 
 const BC = new Int32Array(3);
 const LT = new Int32Array(3);
+const DL = new Int32Array(3);
 // a plant's colour at phase p: bare, leafing out, summer, turning, falling;
 // bare shows the fallen leaves under the twigs until bt greys them, 0 to 256
-function phase(p, base, aut, bt) {
+function phase(p, base, aut, bt, dc, dry) {
   // each plant's litter keeps a little of its late autumn colour
   LT[0] = LITTER[0] + ((aut[3] - LITTER[0]) >> 2);
   LT[1] = LITTER[1] + ((aut[4] - LITTER[1]) >> 2);
@@ -562,15 +570,19 @@ function phase(p, base, aut, bt) {
   BC[0] = LT[0] + (((base[0] - LT[0]) * bt) >> 8);
   BC[1] = LT[1] + (((base[1] - LT[1]) * bt) >> 8);
   BC[2] = LT[2] + (((base[2] - LT[2]) * bt) >> 8);
+  // a dry summer browns the late leaves toward dc
+  DL[0] = base[9] + (((dc[0] - base[9]) * dry) >> 8);
+  DL[1] = base[10] + (((dc[1] - base[10]) * dry) >> 8);
+  DL[2] = base[11] + (((dc[2] - base[11]) * dry) >> 8);
   if (p === 0) mix(BC, 0, BC, 0, 0);
   else if (p < 256) mix(base, 0, base, 3, p);
   else if (p < 512) {
     const q = p - 256;
     if (q < 128) mix(base, 3, base, 6, q * 2);
-    else mix(base, 6, base, 9, (q - 128) * 2);
+    else mix(base, 6, DL, 0, (q - 128) * 2);
   } else if (p < 768) {
     const q = p - 512;
-    if (q < 128) mix(base, 9, aut, 0, q * 2);
+    if (q < 128) mix(DL, 0, aut, 0, q * 2);
     else mix(aut, 0, aut, 3, (q - 128) * 2);
   } else {
     const q = p - 768;
@@ -612,19 +624,19 @@ function buildLut(st) {
     const pl = PP[NL + l];
     const pm = PP[2 * NL + l];
     for (let sp = 0; sp < 4; sp++) {
-      phase(pd, DECS[sp], DAUT[sp], bt);
+      phase(pd, DECS[sp], DAUT[sp], bt, DRYD, st.dry);
       put(sp);
     }
-    phase(pl, LAR, LAUT, bt);
+    phase(pl, LAR, LAUT, bt, DRYD, 0);
     put(4);
-    phase(pm, MEA, MAUT[0], 256);
+    phase(pm, MEA, MAUT[0], 256, DRYM, st.dry);
     put(5);
-    phase(pm, MEA, MAUT[1], 256);
+    phase(pm, MEA, MAUT[1], 256, DRYM, st.dry >> 1);
     put(6);
     mix(CONS, 0, CONW, 0, winter);
     put(7);
-    const leafy = pd > 160 && pd < 900;
-    const lleafy = pl > 160 && pl < 900;
+    const leafy = pd > 160 && pd < 768;
+    const lleafy = pl > 160 && pl < 768;
     const pc = Math.max(0, Math.min(256, st.conb + (150 - tj) * 3));
     for (let r = 0; r < 16; r++) {
       let cr;
@@ -832,7 +844,7 @@ export function draw(display, params) {
     F.cosE = SIN[(el + 1024) & 4095];
     F.tanE = Math.floor((sinE * 4096) / F.cosE);
     F.s4 = sinE >> 2;
-    F.difn = Math.floor((180 * 4096) / Math.max(F.s4, 2400));
+    F.difn = Math.floor((180 * 4096) / Math.max(F.s4, 1500));
     F.rs = st.rs;
     F.relm = st.relm;
     F.pool = (st.pool * Math.min(st.rs, 16)) >> 4; // cold pools only where there is relief to pool in
@@ -858,7 +870,7 @@ export function draw(display, params) {
         const Y = (F.iy + gy * 4) * 256 - st.wy;
         const n = (fnoise(X, Y, 5, 21, st.salt) * 3 + fnoise(X, Y, 4, 22, st.salt)) >> 10;
         const c = Math.max(0, Math.min(256, (n - 200 + (st.cloud >> 1)) * 4));
-        CLG[gy * 17 + gx] = 256 - ((c * 90) >> 8);
+        CLG[gy * 17 + gx] = 256 - ((c * 200) >> 8);
       }
   }
   const ix = F.ix;
