@@ -32,8 +32,8 @@ const SHR = H + 4; // rows of the interpolated height: two above, two below
 
 // along a knob, -4096..4096 over 10 spans
 const RATIO = [22, 44, 68, 92, 116, 138, 160, 184, 210, 240, 288]; // belt speed / laying speed, 256ths, by Belt
-const RCS = [860, 980, 1110, 1250, 1400, 1560, 1730, 1910, 2100, 2300, 2520]; // coil radius, 256ths of an LED, by Body
-const WIDS = [15, 17, 19, 21, 23, 26, 29, 32, 35, 38, 41]; // half width of the thread, 16ths of an LED, by Body
+const RCS = [900, 1040, 1200, 1380, 1580, 1800, 2000, 2180, 2350, 2500, 2640]; // coil radius, 256ths of an LED, by Body
+const WIDS = [14, 15, 16, 17, 19, 21, 24, 27, 31, 35, 40]; // half width of the thread, 16ths of an LED, by Body
 const LAYS = [88, 84, 80, 76, 72, 68, 64, 60, 57, 54, 51]; // laying speed, 256ths of an LED a step, by Body
 const AMPS = [92, 100, 108, 116, 124, 132, 140, 148, 156, 164, 172]; // height of a thread, by Body
 const RAIL = [0, 160, 320, 520, 760, 1040, 1360, 1720, 2120, 2560, 3072]; // rail sweep, 256ths of an LED, by Traverse
