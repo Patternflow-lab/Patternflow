@@ -14,7 +14,7 @@
 // Knob 1: Tiers. How many tiers the tower has, three big glasses at -1, six at the opening and nine small ones at 1.
 // Knob 2: Coupe. The shape of the glasses: tall narrow flutes at 0, round bowls at the opening and wide shallow coupes at 4.
 // Knob 3: Leak. The pinhole at the bottom of every bowl, letting the oldest band down the hollow stem into the tray: at -1 the glasses are sealed and the bands stay where they lie, at the opening a full glass is half gone in about 40 s, at 1 they drain almost as fast as they fill and only the top tiers hold liquid.
-// Knob 4: Aim. How far out the pourer reaches: at -1 every bottle goes into the top glass, at the opening each bottle goes into the top glass or one of the two below it, at 1 into any glass on the tower's two edges, so the tower fills from the side.
+// Knob 4: Aim. How far out the pourer reaches: at -1 every bottle goes into the top glass, at the opening into the top glass or now and then one of the two below it, and past the opening the pourer leans out to the tower's two edges, so at 1 the corner glasses fill and the top stays dry.
 
 const W = 64;
 const H = 128;
@@ -336,8 +336,14 @@ function step(st) {
   let amp;
   if (st.k4 <= 0) amp = (((st.P8 * 2250) >> 12) * (st.k4 + 4096)) >> 12;
   else amp = ((st.P8 * 2250) >> 12) + ((((30 << 8) - ((st.P8 * 2250) >> 12)) * st.k4) >> 12);
-  const K = Math.min(st.n - 1, Math.floor(amp / (st.P8 >> 1)));
-  const kk = ((st.spot * (2 * K + 1)) >> 16) - K;
+  const R = Math.floor((amp * 4096) / (st.P8 >> 1)); // how many glasses out it reaches, 4096ths
+  // past the opening the pourer leans out to the tower's far edges
+  const u = st.spot & 32767;
+  const q = 32768 - u;
+  const far = 32768 - ((((q * q) >> 15) * q) >> 15);
+  const m = st.k4 > 0 ? u + (((far - u) * st.k4) >> 12) : u;
+  const pos = st.spot >= 32768 ? Math.floor((m * R) / 32768) : -Math.floor((m * R) / 32768);
+  const kk = Math.max(1 - st.n, Math.min(st.n - 1, Math.floor((pos + 2048) / 4096)));
   const wv = (sinA(t * 11 + st.ph3) * 3 + sinA(t * 29 + st.ph1 + st.ph3)) >> 2;
   st.aim = 8192 + ((kk * st.P8) >> 1) + ((((WB[0] * 1800) >> 12) * wv) >> 14);
   st.target = -1;

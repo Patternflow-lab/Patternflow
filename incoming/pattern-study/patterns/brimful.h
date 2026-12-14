@@ -354,8 +354,15 @@ static void step() {
   const int32_t a0 = (P8 * 2250) >> 12;
   if (k4V <= 0) amp = (a0 * (k4V + 4096)) >> 12;
   else amp = a0 + ((((30 << 8) - a0) * k4V) >> 12);
-  const int32_t K = imin(n - 1, amp / (P8 >> 1));
-  const int32_t kk = ((spot * (2 * K + 1)) >> 16) - K;
+  const int32_t R = (amp * 4096) / (P8 >> 1);  // how many glasses out it reaches, 4096ths
+  // past the opening the pourer leans out to the tower's far edges
+  const int32_t u = spot & 32767;
+  const int32_t q = 32768 - u;
+  const int32_t far = 32768 - ((((q * q) >> 15) * q) >> 15);
+  const int32_t m = k4V > 0 ? u + (((far - u) * k4V) >> 12) : u;
+  const int32_t pm = (int32_t)(((int64_t)m * R) / 32768);
+  const int32_t pos = spot >= 32768 ? pm : -pm;
+  const int32_t kk = imax(1 - n, imin(n - 1, (pos + 2048) >> 12));
   const int32_t wv = (sinA(tu * 11u + (uint32_t)ph3) * 3 + sinA(tu * 29u + (uint32_t)ph1 + (uint32_t)ph3)) >> 2;
   aim = 8192 + ((kk * P8) >> 1) + ((((WB[0] * 1800) >> 12) * wv) >> 14);
   target = -1;
