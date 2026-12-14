@@ -9,15 +9,15 @@
 // Round:   471
 // ===============================
 // @matrix 64x128
-// @knobs Answer=-1..1, Voices=1..8, Lag=-1..1, Diminish=-1..1
+// @knobs Answer=-1..1, Voices=1..8, Entry=-1..1, Diminish=-1..1
 //
 // Knob 1: Answer. How far each voice is turned from the one before it, about a point near the middle of the panel. At -1 not at all: every voice runs in the leader's own track and the line is a train of colours that follow one another round. At the opening a quarter turn, so the line is answered across the panel and the voices build a cross. At 1 a half turn, so the line is thrown back and forth through the middle.
 // Knob 2: Voices. How many voices answer the leader, one to eight. It opens on two.
-// Knob 3: Lag. How far behind the one before it each voice comes in, 0.2 s at -1, 0.8 s at the opening and 3.2 s at 1, and how long the light stays, a half-life of 1.1 s, 1.7 s and 4.1 s. Short, the voices crowd in on the leader as in a stretto; long, each voice draws a part of the line the leader has already let fade.
+// Knob 3: Entry. How far behind the one before it each voice comes in, 0.2 s at -1, 0.8 s at the opening and 3.2 s at 1, and how long the light stays, a half-life of 1.1 s, 1.7 s and 4.1 s. Short, the voices crowd in on the leader as in a stretto; long, each voice draws a part of the line the leader has already let fade.
 // Knob 4: Diminish. How much smaller each voice draws the line than the voice before it, as a canon answers in diminution: none at 0, a little at the opening, and at 1 each voice a third smaller, so with Answer the copies wind in toward the key like the chambers of a shell. Below 0 the canon is in augmentation: the leader draws smallest, in the middle, and each voice larger than the one before, the last at full size, so the gesture grows outward as it is answered.
 //
 // What the picture is. A white light, the leader, draws a line in the dark: it curls and sweeps, slows, rests now and then, and every half minute or so dives through the middle of the panel. Each voice redraws the same line a lag later, in its own colour, turned about a point near the middle, so the panel fills with copies of one gesture that enter one after another. Where the leader passes that point every voice passes it too, one by one, and the copies all meet in a knot of white. The point moves: it goes round a slow figure up to 6 LEDs to either side of the middle and 12 above or below it, once in 47 s across and once in 78 s up and down, the way a canon may answer in another key, so the voices land in a new place each time the leader comes back to an old one.
-// The model. The leader is a point with a heading, a speed and a rate of turn, each easing toward a target it draws afresh every phrase of half a second to three seconds, with a slow mood that sets how tightly it curls. Near the edge of an ellipse about that point it turns back toward it. Its place every step is kept in a ring of 2048. A voice reads the ring Lag steps further back than the voice before it, between two entries, and scales it toward the point and turns it about the point in a square frame stretched to the panel, so a quarter turn takes a tall line to a wide one. Each voice lays its path down as pieces no longer than half an LED, each a box two LEDs wide with a fainter glow four wide round it, into three planes, red, green and blue, that lose a share of their light every step. The heads are added for the frame and taken away again. A tone curve with a soft knee sets each channel, so voices that cross run toward white.
+// The model. The leader is a point with a heading, a speed and a rate of turn, each easing toward a target it draws afresh every phrase of half a second to three seconds, with a slow mood that sets how tightly it curls. Near the edge of an ellipse about that point it turns back toward it. Its place every step is kept in a ring of 2048. A voice reads the ring Entry steps further back than the voice before it, between two of its places, and scales it toward the point and turns it about the point in a square frame stretched to the panel, so a quarter turn takes a tall line to a wide one. Each voice lays its path down as pieces no longer than half an LED, each a box two LEDs wide with a fainter glow four wide round it, into three planes, red, green and blue, that lose a share of their light every step. The heads are added for the frame and taken away again. A tone curve with a soft knee sets each channel, so voices that cross run toward white.
 // What is not exact. A real canon keeps its voices on one beat; here the lag eases to a new value over a few seconds when the knob turns, and a voice turned while you turn Answer sweeps an arc.
 
 const W = 64;
@@ -194,7 +194,7 @@ function readKnobs(st, kv) {
 
 // the turn between voices, 4096ths of a turn: none at -1, a quarter at 0, a half at 1
 const angTarget = (st) => (st.k1 + 4096) >> 2;
-// the lag in 256ths of a step: 48 steps times 4 to the power Lag, 12 to 192
+// the lag in 256ths of a step: 48 steps times 4 to the power Entry, 12 to 192
 function lagTarget(st) {
   // 4^x = 2^(2x): a whole power of two, and the fraction of an octave left read off 1 + 0.6565 t + 0.3435 t^2
   const y = st.k3 * 2; // -8192 to 8192, 4096ths of an octave

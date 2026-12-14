@@ -33,7 +33,7 @@
 
 namespace DuxComes {
 const char* NAME = "Dux and Comes";
-const char* const KNOB_LABELS[4] = {"Answer", "Voices", "Lag", "Diminish"};
+const char* const KNOB_LABELS[4] = {"Answer", "Voices", "Entry", "Diminish"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -52,7 +52,7 @@ constexpr int32_t LUM = 2800;  // light a voice lays down for each LED of path
 constexpr int32_t HLUM = 900;  // light of a voice's head
 constexpr int32_t GLOW = 96;   // the glow round a line, 256ths of the line's own light
 
-float answerK = 0.0f, voicesK = 2.0f, lagK = 0.0f, diminishK = 0.06f;  // where the Lab opens them
+float answerK = 0.0f, voicesK = 2.0f, entryK = 0.0f, diminishK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static uint8_t TONE[4096];
@@ -205,13 +205,13 @@ void setup() {
 static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(answerK * 4096.0f)));
   k2V = imax(1, imin(8, PFMath::ifloor(voicesK + 0.5f)));
-  k3V = imax(-4096, imin(4096, PFMath::ifloor(lagK * 4096.0f)));
+  k3V = imax(-4096, imin(4096, PFMath::ifloor(entryK * 4096.0f)));
   k4V = imax(-4096, imin(4096, PFMath::ifloor(diminishK * 4096.0f)));
 }
 
 // the turn between voices, 4096ths of a turn: none at -1, a quarter at 0, a half at 1
 static inline int32_t angTarget() { return (k1V + 4096) >> 2; }
-// the lag in 256ths of a step: 48 steps times 4 to the power Lag, 12 to 192
+// the lag in 256ths of a step: 48 steps times 4 to the power Entry, 12 to 192
 static int32_t lagTarget() {
   // 4^x = 2^(2x): a whole power of two, and the fraction of an octave left read off 1 + 0.6565 t + 0.3435 t^2
   const int32_t y = k3V * 2;
@@ -455,7 +455,7 @@ static void begin() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &answerK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &voicesK, 1.0f, 8.0f, 7.0f / 48.0f);
-  PFParams::apply(input, 2, &lagK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 2, &entryK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &diminishK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready()) return;
   readKnobs();
