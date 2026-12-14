@@ -356,9 +356,15 @@ static void makeMap() {
   for (int32_t i = 0; i < 256; i++) HIST[i] = 0;
   for (int32_t y = 0; y < MH; y++)
     for (int32_t x = 0; x < MW; x++) HIST[grove(x, y, 3, 7, s) >> 8]++;
-  rankBins(15);
+  rankBins(7);
   for (int32_t y = 0; y < MH; y++)
     for (int32_t x = 0; x < MW; x++) SPJ[y * MW + x] = (uint8_t)(BINS[grove(x, y, 3, 7, s) >> 8] << 4);
+  for (int32_t i = 0; i < 256; i++) HIST[i] = 0;
+  for (int32_t y = 0; y < MH; y++)
+    for (int32_t x = 0; x < MW; x++) HIST[grove(x, y, 3, 17, s) >> 8]++;
+  rankBins(2);
+  for (int32_t y = 0; y < MH; y++)
+    for (int32_t x = 0; x < MW; x++) SPJ[y * MW + x] = (uint8_t)(SPJ[y * MW + x] + ((BINS[grove(x, y, 3, 17, s) >> 8] * 7) << 4));
   for (int32_t i = 0; i < 256; i++) HIST[i] = 0;
   for (int32_t y = 0; y < MH; y++)
     for (int32_t x = 0; x < MW; x++) HIST[grove(x, y, 4, 13, s) >> 8]++;
@@ -598,27 +604,29 @@ static void buildLut() {
     const int32_t pc = imax(0, imin(256, conb + (150 - tj) * 3));
     for (int32_t r = 0; r < 16; r++) {
       int32_t cr, cg, cb, sm;
-      const int32_t tj2 = tj + (r - 7) * 3;
+      const int32_t a = r < 7 ? r : r - 7;
+      const int32_t b = r < 7 ? 0 : 1;
+      const int32_t tj2 = tj + (a - 3) * 6;
       if (r == 15) {
         cr = ROCK[0];
         cg = ROCK[1];
         cb = ROCK[2];
         sm = ((cov * 110) >> 8) + ((fr * 50) >> 8);
       } else if (tj2 >= 100) {
-        if (r * 18 < pc) {
+        if (a * 40 < pc) {
           cr = KC[21];
           cg = KC[22];
           cb = KC[23];
           sm = imax((cov * 40) >> 8, (fr * 140) >> 8);
         } else {
-          const int32_t sp = (r >> 2) & 3;
+          const int32_t sp = (a >= 4 ? 1 : 0) + b * 2;
           cr = KC[sp * 3];
           cg = KC[sp * 3 + 1];
           cb = KC[sp * 3 + 2];
           sm = leafy ? (cov * 60) >> 8 : (cov * 130) >> 8;
         }
       } else if (tj2 >= 78) {
-        if (r < 8) {
+        if (a < 4) {
           cr = KC[12];
           cg = KC[13];
           cb = KC[14];
@@ -630,7 +638,7 @@ static void buildLut() {
           sm = imax((cov * 110) >> 8, (fr * 160) >> 8);
         }
       } else if (tj2 >= 22) {
-        const int32_t sl = r < 8 ? 5 : 6;
+        const int32_t sl = a < 4 ? 5 : 6;
         cr = KC[sl * 3];
         cg = KC[sl * 3 + 1];
         cb = KC[sl * 3 + 2];

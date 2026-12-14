@@ -341,8 +341,13 @@ function makeMap(st) {
   // which plant each texel holds, in groves, ranked so each rank holds an equal share
   HIST.fill(0);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) HIST[grove(x, y, 3, 7, s) >> 8]++;
-  rankBins(15);
+  rankBins(7);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) SPJ[y * MW + x] = BINS[grove(x, y, 3, 7, s) >> 8] << 4;
+  // and a second kind of grove that splits the ground in half, so two broadleaf species meet without a third between them
+  HIST.fill(0);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) HIST[grove(x, y, 3, 17, s) >> 8]++;
+  rankBins(2);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) SPJ[y * MW + x] += (BINS[grove(x, y, 3, 17, s) >> 8] * 7) << 4;
   // and a warmth of its own, in sixteen ranks
   HIST.fill(0);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) HIST[grove(x, y, 4, 13, s) >> 8]++;
@@ -643,7 +648,10 @@ function buildLut(st) {
       let cg;
       let cb;
       let sm;
-      const tj2 = tj + (r - 7) * 3;
+      // r is a rank of seven, a for the spruce, the larch and the grass, and a half b for the broadleaf
+      const a = r < 7 ? r : r - 7;
+      const b = r < 7 ? 0 : 1;
+      const tj2 = tj + (a - 3) * 6;
       if (r === 15) {
         // a cliff: snow does not stay on it
         cr = ROCK[0];
@@ -651,20 +659,20 @@ function buildLut(st) {
         cb = ROCK[2];
         sm = ((cov * 110) >> 8) + ((fr * 50) >> 8);
       } else if (tj2 >= 100) {
-        if (r * 18 < pc) {
+        if (a * 40 < pc) {
           cr = KC[21];
           cg = KC[22];
           cb = KC[23];
           sm = Math.max((cov * 40) >> 8, (fr * 140) >> 8);
         } else {
-          const sp = (r >> 2) & 3;
+          const sp = (a >= 4 ? 1 : 0) + b * 2;
           cr = KC[sp * 3];
           cg = KC[sp * 3 + 1];
           cb = KC[sp * 3 + 2];
           sm = leafy ? (cov * 60) >> 8 : (cov * 130) >> 8;
         }
       } else if (tj2 >= 78) {
-        if (r < 8) {
+        if (a < 4) {
           cr = KC[12];
           cg = KC[13];
           cb = KC[14];
@@ -676,7 +684,7 @@ function buildLut(st) {
           sm = Math.max((cov * 110) >> 8, (fr * 160) >> 8);
         }
       } else if (tj2 >= 22) {
-        const sl = r < 8 ? 5 : 6;
+        const sl = a < 4 ? 5 : 6;
         cr = KC[sl * 3];
         cg = KC[sl * 3 + 1];
         cb = KC[sl * 3 + 2];
