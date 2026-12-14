@@ -100,6 +100,7 @@ static const int32_t LITTER[3] = {168, 116, 68};
 static const int32_t DRYD[3] = {122, 120, 62};
 static const int32_t DRYM[3] = {180, 162, 96};
 static const int32_t FOGC[3] = {204, 210, 222};
+static const int32_t FOGA[3] = {130, 138, 162};
 static const int32_t AMBC[3] = {84, 94, 120};
 static const int32_t DIRC[3] = {240, 232, 212};
 
@@ -154,7 +155,7 @@ static int32_t cx = 0, cy = 0, wob = 0, wx = 0, wy = 0, fog = 0, cloud = 0;
 // the frame's sun, knobs and view, held from one pair of steps to the next
 static int32_t fVer = 0, sVer = 0;
 static int32_t fIx = 0, fIy = 0, fFx = 0, fFy = 0, fRs = 0, fRelm = 0, fPool = 0, fInvh = 0, fFog = 0;
-static int32_t fCosE = 0, fS4 = 0, fTanE = 0, fDifn = 0;
+static int32_t fCosE = 0, fS4 = 0, fTanE = 0, fDifn = 0, fDflat = 0;
 static bool fFogOn = false;
 // the view the LEDs show, which follows the painted rows
 static int32_t sIx = 0, sIy = 0, sFx = 0, sFy = 0;
@@ -753,7 +754,8 @@ static void paintSpan(int32_t ty, int32_t tx0, int32_t tx1) {
     const int32_t o = ((s2 > 3300 ? 15 : pj >> 4) * NL + l) * 3;
     int32_t d = (dot * fDifn) >> 12;
     const int32_t hs = (HZ[i] * fRs * 2896) >> 12;
-    if (hs > fTanE) d = (d * (256 - imin(230, (hs - fTanE) >> 2))) >> 8;
+    const int32_t sf = hs > fTanE ? 256 - imin(230, (hs - fTanE) >> 2) : 256;
+    d = (d * sf) >> 8;
     const int32_t g = tx >> 2;
     const int32_t c0 = CLR[g];
     const int32_t cv = c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8);
@@ -764,9 +766,12 @@ static void paintSpan(int32_t ty, int32_t tx0, int32_t tx1) {
     if (fFogOn && h < fInvh) {
       const int32_t f0 = (fInvh - h) * 2;
       const int32_t f = ((f0 < 256 ? f0 : 256) * fFog) >> 8;
-      R += ((((FOGC[0] * cv) >> 8) - R) * f) >> 8;
-      G += ((((FOGC[1] * cv) >> 8) - G) * f) >> 8;
-      B += ((((FOGC[2] * cv) >> 8) - B) * f) >> 8;
+      const int32_t hf = hs - (((fInvh - h) * fRs) >> 4);
+      const int32_t sg = hf > fTanE ? 256 - imin(230, (hf - fTanE) >> 2) : 256;
+      const int32_t df = (((fDflat * sg) >> 8) * cv) >> 8;
+      R += ((((FOGC[0] * (FOGA[0] + ((df * DIRC[0]) >> 8))) >> 8) - R) * f) >> 8;
+      G += ((((FOGC[1] * (FOGA[1] + ((df * DIRC[1]) >> 8))) >> 8) - G) * f) >> 8;
+      B += ((((FOGC[2] * (FOGA[2] + ((df * DIRC[2]) >> 8))) >> 8) - B) * f) >> 8;
     }
     uint8_t* t = TEX + (ck + (ux % CC)) * 3;
     t[0] = (uint8_t)(R > 255 ? 255 : R);
@@ -834,6 +839,7 @@ void draw() {
     fTanE = (sinE * 4096) / fCosE;
     fS4 = sinE >> 2;
     fDifn = (180 * 4096) / imax(fS4, 1500);
+    fDflat = (((fS4 * RSQ[0]) >> 12) * fDifn) >> 12;
     fRs = rs;
     fRelm = relm;
     fPool = (pool * imin(rs, 16)) >> 4;

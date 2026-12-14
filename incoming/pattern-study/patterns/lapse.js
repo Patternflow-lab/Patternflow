@@ -699,6 +699,7 @@ function buildLut(st) {
 }
 
 const FOGC = [204, 210, 222];
+const FOGA = [130, 138, 162]; // the sky's light on the fog, bluish
 const AMBC = [84, 94, 120]; // the sky's light in the shadows, bluish
 const DIRC = [240, 232, 212]; // the sun's, warm, in 256ths
 
@@ -716,6 +717,7 @@ function paintSpan(st, F, ty, tx0, tx1) {
   const s4 = F.s4;
   const tanE = F.tanE;
   const difn = F.difn;
+  const dflat = F.dflat;
   const fogOn = F.fogOn;
   const invh = F.invh;
   const fog = F.fog;
@@ -756,7 +758,8 @@ function paintSpan(st, F, ty, tx0, tx1) {
     const o = ((s2 > 3300 ? 15 : pj >> 4) * NL + l) * 3;
     let d = (dot * difn) >> 12;
     const hs = (HZ[i] * rs * 2896) >> 12;
-    if (hs > tanE) d = (d * (256 - Math.min(230, (hs - tanE) >> 2))) >> 8;
+    const sf = hs > tanE ? 256 - Math.min(230, (hs - tanE) >> 2) : 256;
+    d = (d * sf) >> 8;
     const g = tx >> 2;
     const c0 = CLR[g];
     const cv = c0 + (((CLR[g < 16 ? g + 1 : 16] - c0) * ((tx & 3) * 64)) >> 8);
@@ -764,13 +767,16 @@ function paintSpan(st, F, ty, tx0, tx1) {
     let R = (LUT[o] * (AMBC[0] + ((d * DIRC[0]) >> 8))) >> 8;
     let G = (LUT[o + 1] * (AMBC[1] + ((d * DIRC[1]) >> 8))) >> 8;
     let B = (LUT[o + 2] * (AMBC[2] + ((d * DIRC[2]) >> 8))) >> 8;
-    // the fog fills the cold lake to a level top, and the clouds shade it
+    // the fog fills the cold lake to a level top, lit like flat ground and shaded by the ridges and the clouds
     if (fogOn && h < invh) {
       const f0 = (invh - h) * 2;
       const f = ((f0 < 256 ? f0 : 256) * fog) >> 8;
-      R += ((((FOGC[0] * cv) >> 8) - R) * f) >> 8;
-      G += ((((FOGC[1] * cv) >> 8) - G) * f) >> 8;
-      B += ((((FOGC[2] * cv) >> 8) - B) * f) >> 8;
+      const hf = hs - (((invh - h) * rs) >> 4);
+      const sg = hf > tanE ? 256 - Math.min(230, (hf - tanE) >> 2) : 256;
+      const df = (((dflat * sg) >> 8) * cv) >> 8;
+      R += ((((FOGC[0] * (FOGA[0] + ((df * DIRC[0]) >> 8))) >> 8) - R) * f) >> 8;
+      G += ((((FOGC[1] * (FOGA[1] + ((df * DIRC[1]) >> 8))) >> 8) - G) * f) >> 8;
+      B += ((((FOGC[2] * (FOGA[2] + ((df * DIRC[2]) >> 8))) >> 8) - B) * f) >> 8;
     }
     const k = (ck + (ux % CC)) * 3;
     TEX[k] = R > 255 ? 255 : R;
@@ -821,7 +827,7 @@ function blendRows(v, y0, y1) {
 const SV = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0 };
 
 // this frame's sun, knobs and view, shared by every texel
-const F = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0, rs: 0, relm: 0, pool: 0, invh: 0, fog: 0, cosE: 0, s4: 0, tanE: 0, difn: 0, fogOn: false };
+const F = { ix: 0, iy: 0, fx: 0, fy: 0, ver: 0, rs: 0, relm: 0, pool: 0, invh: 0, fog: 0, cosE: 0, s4: 0, tanE: 0, difn: 0, dflat: 0, fogOn: false };
 const ROWS = 43; // texel rows painted a frame: the 129 in three frames
 
 export function draw(display, params) {
@@ -845,6 +851,7 @@ export function draw(display, params) {
     F.tanE = Math.floor((sinE * 4096) / F.cosE);
     F.s4 = sinE >> 2;
     F.difn = Math.floor((180 * 4096) / Math.max(F.s4, 1500));
+    F.dflat = (((F.s4 * RSQ[0]) >> 12) * F.difn) >> 12;
     F.rs = st.rs;
     F.relm = st.relm;
     F.pool = (st.pool * Math.min(st.rs, 16)) >> 4; // cold pools only where there is relief to pool in
