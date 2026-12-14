@@ -593,6 +593,19 @@ const INV = new Int32Array(NR); // the eye's arc in each ring: its reciprocal
 const SPN = new Int32Array(NR); // and its width
 const SHF = new Int32Array(NR); // and the shift that keeps it below 65536
 
+// lays a colour over the frame at one LED, a in 256ths
+function blend(kk, cr, cg, cb, a) {
+  if (a === 256) {
+    FB[kk] = cr;
+    FB[kk + 1] = cg;
+    FB[kk + 2] = cb;
+    return;
+  }
+  FB[kk] += ((cr - FB[kk]) * a) >> 8;
+  FB[kk + 1] += ((cg - FB[kk + 1]) * a) >> 8;
+  FB[kk + 2] += ((cb - FB[kk + 2]) * a) >> 8;
+}
+
 function shadow(st, t) {
   // the face stands about half its radius above the felt; the shadow falls away from the lamp
   let hf = 256;
@@ -607,16 +620,34 @@ function shadow(st, t) {
   const soft = (((r + 512) >> 4) * ((r + 512) >> 4)) - r2;
   let dark = (150 * t.al) >> 8;
   if (hf > 256) dark = (dark * 256) / hf | 0;
+  // where the face will cover its own shadow whole, the shadow is not worked out
+  let core2 = -1;
+  let fx = 0;
+  let fy = 0;
+  if (t.al === 256) {
+    let th = t.th + ((t.nut * sinA(t.nph)) >> 14);
+    if (th < 0) th = 0;
+    if (th > 12000) th = 12000;
+    const fl = (((t.r8 * 115) >> 8) * sinA(th)) >> 14;
+    fx = (t.x >> 4) + ((fl * cosA(t.ps)) >> 14);
+    fy = (t.y >> 4) + ((fl * sinA(t.ps)) >> 14);
+    const rc = (((((t.r8 * cosA(th)) >> 14) * 215) >> 8) >> 4); // 84% of the face's narrow half, 16ths
+    core2 = rc * rc;
+  }
   const x0 = Math.max(0, (sx - r - 512) >> 8);
   const x1 = Math.min(W - 1, (sx + r + 512) >> 8);
   const y0 = Math.max(0, (sy - r - 512) >> 8);
   const y1 = Math.min(H - 1, (sy + r + 512) >> 8);
   for (let y = y0; y <= y1; y++) {
     const dy = ((y << 8) + 128 - sy) >> 4;
+    const fdy = ((y << 8) + 128 - fy) >> 4;
+    const fdy2 = fdy * fdy;
     for (let x = x0; x <= x1; x++) {
       const dx = ((x << 8) + 128 - sx) >> 4;
       const d2 = dx * dx + dy * dy;
       if (d2 >= r2 + soft) continue;
+      const fdx = ((x << 8) + 128 - fx) >> 4;
+      if (fdx * fdx + fdy2 < core2) continue;
       let f = dark;
       if (d2 > r2) f = (dark * (r2 + soft - d2)) / soft | 0;
       const k = (y * W + x) * 3;
@@ -687,17 +718,42 @@ function face(st, t) {
   const y0 = Math.max(0, (cy - ext) >> 8);
   const y1 = Math.min(H - 1, (cy + ext) >> 8);
   const base = (t.ps - t.ph) & 65535;
+  // the polar table's coordinates step by these for each LED across, in 65536ths of a table unit
+  const dTU = (cP * kU) >> 6;
+  const dTV = (-sP * kV) >> 6;
+  const tw = t.tw;
+  const fwd = t.w >= 0;
+  // the face's colours in the lamp's light
+  const c6 = (FC[6] * shade) >> 8;
+  const c7 = (FC[7] * shade) >> 8;
+  const c8 = (FC[8] * shade) >> 8;
+  const aR = ((FC[0] * shade) >> 8) - c6;
+  const aG = ((FC[1] * shade) >> 8) - c7;
+  const aB = ((FC[2] * shade) >> 8) - c8;
+  const bR = ((FC[3] * shade) >> 8) - c6;
+  const bG = ((FC[4] * shade) >> 8) - c7;
+  const bB2 = ((FC[5] * shade) >> 8) - c8;
+  const hubR = ((rim[12] >> 1) * shade) >> 8;
+  const hubG = ((rim[13] >> 1) * shade) >> 8;
+  const hubB = ((rim[14] >> 1) * shade) >> 8;
+  const bandR = (rim[9] * shade) >> 8;
+  const bandG = (rim[10] * shade) >> 8;
+  const bandB = (rim[11] * shade) >> 8;
+  const sideR = (rim[9] * 96) >> 8;
+  const sideG = (rim[10] * 96) >> 8;
+  const sideB = (rim[11] * 96) >> 8;
   for (let y = y0; y <= y1; y++) {
     const dy = (y << 8) + 128 - cy;
-    const dyC = dy * cP;
-    const dyS = dy * sP;
-    for (let x = x0; x <= x1; x++) {
-      const dx = (x << 8) + 128 - cx;
-      const u = (dx * cP + dyS) >> 14;
-      const v = (dyC - dx * sP) >> 14;
-      const tu = (u * kU) >> 16;
-      const tv = (v * kV) >> 16;
+    const ey = ((y << 8) + 128 - spy) >> 4;
+    const eyy = ey * ey;
+    const gRow = gloss > 0 && eyy * spK < 4194304; // the lacquer's spot reaches this row
+    const dx0 = (x0 << 8) + 128 - cx;
+    let TU = ((dx0 * cP + dy * sP) >> 14) * kU;
+    let TV = ((dy * cP - dx0 * sP) >> 14) * kV;
+    for (let x = x0; x <= x1; x++, TU += dTU, TV += dTV) {
+      const tv = TV >> 16;
       if (tv < -S || tv > S) continue;
+      const tu = TU >> 16;
       let rq = 255;
       let ia = 0;
       if (tu >= -S && tu <= S) {
@@ -712,51 +768,44 @@ function face(st, t) {
       if (rq <= EDGE + 3) {
         const ring = RING[rq];
         if (ring === 254) {
-          cr = rim[12] >> 1;
-          cg = rim[13] >> 1;
-          cb = rim[14] >> 1;
+          cr = hubR;
+          cg = hubG;
+          cb = hubB;
         } else if (ring === 255) {
-          cr = rim[9];
-          cg = rim[10];
-          cb = rim[11];
+          cr = bandR;
+          cg = bandG;
+          cb = bandB;
         } else {
           // the paint that passed this LED while the eye held it
-          const ang = ((ia << 8) + base - rq * t.tw) & 65535;
+          const ang = ((ia << 8) + base - rq * tw) & 65535;
           const A0 = ang * k;
           const e = SPN[ring];
-          const s0 = t.w >= 0 ? A0 : A0 - e;
+          const s0 = fwd ? A0 : A0 - e;
           const s1 = s0 + e;
           const bA = t.bA[ring];
-          const bB = t.bB[ring];
+          const lb = t.bB[ring] - bA;
           const q0 = s0 >> 16;
           const r0 = s0 & 65535;
           const q1 = s1 >> 16;
           const r1 = s1 & 65535;
           const fa0 = q0 * bA + (r0 < bA ? r0 : bA);
           const fa1 = q1 * bA + (r1 < bA ? r1 : bA);
-          const lb = bB - bA;
           const gb0 = r0 - bA;
           const gb1 = r1 - bA;
           const fb0 = q0 * lb + (gb0 < 0 ? 0 : gb0 > lb ? lb : gb0);
           const fb1 = q1 * lb + (gb1 < 0 ? 0 : gb1 > lb ? lb : gb1);
-          const nA = fa1 - fa0;
-          const nB = fb1 - fb0;
           const wv = INV[ring];
           const sh = SHF[ring];
-          const wA = ((nA >> sh) * wv) >> 16;
-          const wB = ((nB >> sh) * wv) >> 16;
-          const wC = 256 - wA - wB;
-          cr = (wA * FC[0] + wB * FC[3] + wC * FC[6]) >> 8;
-          cg = (wA * FC[1] + wB * FC[4] + wC * FC[7]) >> 8;
-          cb = (wA * FC[2] + wB * FC[5] + wC * FC[8]) >> 8;
+          const wA = (((fa1 - fa0) >> sh) * wv) >> 16;
+          const wB = (((fb1 - fb0) >> sh) * wv) >> 16;
+          // the rest is the third colour: (wA A + wB B + (256 - wA - wB) C) / 256
+          cr = c6 + ((wA * aR + wB * bR) >> 8);
+          cg = c7 + ((wA * aG + wB * bG) >> 8);
+          cb = c8 + ((wA * aB + wB * bB2) >> 8);
         }
-        cr = (cr * shade) >> 8;
-        cg = (cg * shade) >> 8;
-        cb = (cb * shade) >> 8;
-        if (gloss > 0) {
+        if (gRow) {
           const ex = ((x << 8) + 128 - spx) >> 4;
-          const ey = ((y << 8) + 128 - spy) >> 4;
-          const si = ((ex * ex + ey * ey) * spK) >> 16;
+          const si = ((ex * ex + eyy) * spK) >> 16;
           if (si < 64) {
             const g = (SPOT[si] * gloss) >> 8;
             cr += (g * 255) >> 8;
@@ -767,13 +816,14 @@ function face(st, t) {
         a = rq >= EDGE - 12 ? 128 + (((EDGE - rq) * aaM) >> 16) : 256;
       } else if (side > 0) {
         // the side of the disc, under the face where it leans down
+        const tu = TU >> 16;
         const tu2 = tu + side;
         if (tu2 < -S || tu2 > S) continue;
         const rq2 = POLR[(tv + S) * PW + tu2 + S];
         if (rq2 > EDGE + 3) continue;
-        cr = (rim[9] * 96) >> 8;
-        cg = (rim[10] * 96) >> 8;
-        cb = (rim[11] * 96) >> 8;
+        cr = sideR;
+        cg = sideG;
+        cb = sideB;
         a = rq2 >= EDGE - 12 ? 128 + (((EDGE - rq2) * aaM) >> 16) : 256;
       } else continue;
       if (a <= 0) continue;
@@ -782,10 +832,7 @@ function face(st, t) {
       if (cr > 255) cr = 255;
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;
-      const kk = (y * W + x) * 3;
-      FB[kk] += ((cr - FB[kk]) * a) >> 8;
-      FB[kk + 1] += ((cg - FB[kk + 1]) * a) >> 8;
-      FB[kk + 2] += ((cb - FB[kk + 2]) * a) >> 8;
+      blend((y * W + x) * 3, cr, cg, cb, a);
     }
   }
   // the stem's brass knob, higher than the face, so it swings wider as the top leans
@@ -820,10 +867,7 @@ function face(st, t) {
       if (cr > 255) cr = 255;
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;
-      const kk = (y * W + x) * 3;
-      FB[kk] += ((cr - FB[kk]) * a) >> 8;
-      FB[kk + 1] += ((cg - FB[kk + 1]) * a) >> 8;
-      FB[kk + 2] += ((cb - FB[kk + 2]) * a) >> 8;
+      blend((y * W + x) * 3, cr, cg, cb, a);
     }
   }
 }

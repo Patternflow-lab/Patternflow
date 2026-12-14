@@ -562,10 +562,17 @@ void update(float dt, const InputFrame& input) {
 
 // -------- drawing --------
 
-static inline void blend(int32_t kk, int32_t cr, int32_t cg, int32_t cb, int32_t a) {
-  FB[kk] = (uint8_t)(FB[kk] + (((cr - FB[kk]) * a) >> 8));
-  FB[kk + 1] = (uint8_t)(FB[kk + 1] + (((cg - FB[kk + 1]) * a) >> 8));
-  FB[kk + 2] = (uint8_t)(FB[kk + 2] + (((cb - FB[kk + 2]) * a) >> 8));
+// lays a colour over one LED of the frame, a in 256ths
+static inline void blend(uint8_t* px, int32_t cr, int32_t cg, int32_t cb, int32_t a) {
+  if (a == 256) {
+    px[0] = (uint8_t)cr;
+    px[1] = (uint8_t)cg;
+    px[2] = (uint8_t)cb;
+    return;
+  }
+  px[0] = (uint8_t)(px[0] + (((cr - px[0]) * a) >> 8));
+  px[1] = (uint8_t)(px[1] + (((cg - px[1]) * a) >> 8));
+  px[2] = (uint8_t)(px[2] + (((cb - px[2]) * a) >> 8));
 }
 
 static void shadow(const Top& t) {
@@ -581,22 +588,39 @@ static void shadow(const Top& t) {
   const int32_t soft = (((r + 512) >> 4) * ((r + 512) >> 4)) - r2;
   int32_t dark = (150 * t.al) >> 8;
   if (hf > 256) dark = (dark * 256) / hf;
+  // where the face will cover its own shadow whole, the shadow is not worked out
+  int32_t core2 = -1, fx = 0, fy = 0;
+  if (t.al == 256) {
+    int32_t th = t.th + ((t.nut * sinA(t.nph)) >> 14);
+    if (th < 0) th = 0;
+    if (th > 12000) th = 12000;
+    const int32_t fl = (((t.r8 * 115) >> 8) * sinA(th)) >> 14;
+    fx = (t.x >> 4) + ((fl * cosA(t.ps)) >> 14);
+    fy = (t.y >> 4) + ((fl * sinA(t.ps)) >> 14);
+    const int32_t rc = ((((t.r8 * cosA(th)) >> 14) * 215) >> 8) >> 4;
+    core2 = rc * rc;
+  }
+  uint8_t* const fb = FB;
   const int32_t x0 = imax(0, (sx - r - 512) >> 8);
   const int32_t x1 = imin(W - 1, (sx + r + 512) >> 8);
   const int32_t y0 = imax(0, (sy - r - 512) >> 8);
   const int32_t y1 = imin(H - 1, (sy + r + 512) >> 8);
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = ((y << 8) + 128 - sy) >> 4;
+    const int32_t fdy = ((y << 8) + 128 - fy) >> 4;
+    const int32_t fdy2 = fdy * fdy;
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t dx = ((x << 8) + 128 - sx) >> 4;
       const int32_t d2 = dx * dx + dy * dy;
       if (d2 >= r2 + soft) continue;
+      const int32_t fdx = ((x << 8) + 128 - fx) >> 4;
+      if (fdx * fdx + fdy2 < core2) continue;
       int32_t f = dark;
       if (d2 > r2) f = (dark * (r2 + soft - d2)) / soft;
-      const int32_t k = (y * W + x) * 3;
-      FB[k] = (uint8_t)((FB[k] * (256 - f)) >> 8);
-      FB[k + 1] = (uint8_t)((FB[k + 1] * (256 - f)) >> 8);
-      FB[k + 2] = (uint8_t)((FB[k + 2] * (256 - f)) >> 8);
+      uint8_t* px = fb + (y * W + x) * 3;
+      px[0] = (uint8_t)((px[0] * (256 - f)) >> 8);
+      px[1] = (uint8_t)((px[1] * (256 - f)) >> 8);
+      px[2] = (uint8_t)((px[2] * (256 - f)) >> 8);
     }
   }
 }
@@ -660,17 +684,40 @@ static void face(const Top& t) {
   const int32_t y0 = imax(0, (cy - ext) >> 8);
   const int32_t y1 = imin(H - 1, (cy + ext) >> 8);
   const int32_t base = (t.ps - t.ph) & 65535;
+  // the polar table's coordinates step by these for each LED across, in 65536ths of a table unit
+  const int32_t dTU = (cP * kU) >> 6;
+  const int32_t dTV = (-sP * kV) >> 6;
+  // the loop's reads held in locals: a store into the frame may alias any global, and the compiler would read them again
+  int32_t rA[NR], rL[NR], rE[NR], rI[NR], rS[NR];
+  for (int32_t r = 0; r < NR; r++) {
+    rA[r] = t.bA[r];
+    rL[r] = t.bB[r] - t.bA[r];
+    rE[r] = SPN[r];
+    rI[r] = INV[r];
+    rS[r] = SHF[r];
+  }
+  const int32_t tw = t.tw;
+  const bool fwd = t.w >= 0;
+  // the face's colours in the lamp's light
+  const int32_t c6 = (FC[6] * shade) >> 8, c7 = (FC[7] * shade) >> 8, c8 = (FC[8] * shade) >> 8;
+  const int32_t aR = ((FC[0] * shade) >> 8) - c6, aG = ((FC[1] * shade) >> 8) - c7, aB = ((FC[2] * shade) >> 8) - c8;
+  const int32_t bR = ((FC[3] * shade) >> 8) - c6, bG = ((FC[4] * shade) >> 8) - c7, bB2 = ((FC[5] * shade) >> 8) - c8;
+  const int32_t hubR = ((rim[12] >> 1) * shade) >> 8, hubG = ((rim[13] >> 1) * shade) >> 8, hubB = ((rim[14] >> 1) * shade) >> 8;
+  const int32_t bandR = (rim[9] * shade) >> 8, bandG = (rim[10] * shade) >> 8, bandB = (rim[11] * shade) >> 8;
+  const int32_t sideR = (rim[9] * 96) >> 8, sideG = (rim[10] * 96) >> 8, sideB = (rim[11] * 96) >> 8;
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = (y << 8) + 128 - cy;
-    const int32_t dyC = dy * cP;
-    const int32_t dyS = dy * sP;
-    for (int32_t x = x0; x <= x1; x++) {
-      const int32_t dx = (x << 8) + 128 - cx;
-      const int32_t u = (dx * cP + dyS) >> 14;
-      const int32_t v = (dyC - dx * sP) >> 14;
-      const int32_t tu = (u * kU) >> 16;
-      const int32_t tv = (v * kV) >> 16;
+    const int32_t ey = ((y << 8) + 128 - spy) >> 4;
+    const int32_t eyy = ey * ey;
+    const bool gRow = gloss > 0 && eyy * spK < 4194304;  // the lacquer's spot reaches this row
+    const int32_t dx0 = (x0 << 8) + 128 - cx;
+    int32_t TU = ((dx0 * cP + dy * sP) >> 14) * kU;
+    int32_t TV = ((dy * cP - dx0 * sP) >> 14) * kV;
+    uint8_t* row = FB + (y * W) * 3;
+    for (int32_t x = x0; x <= x1; x++, TU += dTU, TV += dTV) {
+      const int32_t tv = TV >> 16;
       if (tv < -S || tv > S) continue;
+      const int32_t tu = TU >> 16;
       int32_t rq = 255;
       int32_t ia = 0;
       if (tu >= -S && tu <= S) {
@@ -682,51 +729,44 @@ static void face(const Top& t) {
       if (rq <= EDGE + 3) {
         const int32_t ring = RING[rq];
         if (ring == 254) {
-          cr = rim[12] >> 1;
-          cg = rim[13] >> 1;
-          cb = rim[14] >> 1;
+          cr = hubR;
+          cg = hubG;
+          cb = hubB;
         } else if (ring == 255) {
-          cr = rim[9];
-          cg = rim[10];
-          cb = rim[11];
+          cr = bandR;
+          cg = bandG;
+          cb = bandB;
         } else {
           // the paint that passed this LED while the eye held it
-          const int32_t ang = ((ia << 8) + base - rq * t.tw) & 65535;
+          const int32_t ang = ((ia << 8) + base - rq * tw) & 65535;
           const int32_t A0 = ang * k;
-          const int32_t e = SPN[ring];
-          const int32_t s0 = t.w >= 0 ? A0 : A0 - e;
+          const int32_t e = rE[ring];
+          const int32_t s0 = fwd ? A0 : A0 - e;
           const int32_t s1 = s0 + e;
-          const int32_t bA = t.bA[ring];
-          const int32_t bB = t.bB[ring];
+          const int32_t bA = rA[ring];
+          const int32_t lb = rL[ring];
           const int32_t q0 = s0 >> 16;
           const int32_t r0 = s0 & 65535;
           const int32_t q1 = s1 >> 16;
           const int32_t r1 = s1 & 65535;
           const int32_t fa0 = q0 * bA + (r0 < bA ? r0 : bA);
           const int32_t fa1 = q1 * bA + (r1 < bA ? r1 : bA);
-          const int32_t lb = bB - bA;
           const int32_t gb0 = r0 - bA;
           const int32_t gb1 = r1 - bA;
           const int32_t fb0 = q0 * lb + (gb0 < 0 ? 0 : gb0 > lb ? lb : gb0);
           const int32_t fb1 = q1 * lb + (gb1 < 0 ? 0 : gb1 > lb ? lb : gb1);
-          const int32_t nA = fa1 - fa0;
-          const int32_t nB = fb1 - fb0;
-          const int32_t wv = INV[ring];
-          const int32_t sh = SHF[ring];
-          const int32_t wA = ((nA >> sh) * wv) >> 16;
-          const int32_t wB = ((nB >> sh) * wv) >> 16;
-          const int32_t wC = 256 - wA - wB;
-          cr = (wA * FC[0] + wB * FC[3] + wC * FC[6]) >> 8;
-          cg = (wA * FC[1] + wB * FC[4] + wC * FC[7]) >> 8;
-          cb = (wA * FC[2] + wB * FC[5] + wC * FC[8]) >> 8;
+          const int32_t wv = rI[ring];
+          const int32_t sh = rS[ring];
+          const int32_t wA = (((fa1 - fa0) >> sh) * wv) >> 16;
+          const int32_t wB = (((fb1 - fb0) >> sh) * wv) >> 16;
+          // the rest is the third colour: (wA A + wB B + (256 - wA - wB) C) / 256
+          cr = c6 + ((wA * aR + wB * bR) >> 8);
+          cg = c7 + ((wA * aG + wB * bG) >> 8);
+          cb = c8 + ((wA * aB + wB * bB2) >> 8);
         }
-        cr = (cr * shade) >> 8;
-        cg = (cg * shade) >> 8;
-        cb = (cb * shade) >> 8;
-        if (gloss > 0) {
+        if (gRow) {
           const int32_t ex = ((x << 8) + 128 - spx) >> 4;
-          const int32_t ey = ((y << 8) + 128 - spy) >> 4;
-          const int32_t si = ((ex * ex + ey * ey) * spK) >> 16;
+          const int32_t si = ((ex * ex + eyy) * spK) >> 16;
           if (si < 64) {
             const int32_t g = (SPOT[si] * gloss) >> 8;
             cr += (g * 255) >> 8;
@@ -741,9 +781,9 @@ static void face(const Top& t) {
         if (tu2 < -S || tu2 > S) continue;
         const int32_t rq2 = POLR[(tv + S) * PW + tu2 + S];
         if (rq2 > EDGE + 3) continue;
-        cr = (rim[9] * 96) >> 8;
-        cg = (rim[10] * 96) >> 8;
-        cb = (rim[11] * 96) >> 8;
+        cr = sideR;
+        cg = sideG;
+        cb = sideB;
         a = rq2 >= EDGE - 12 ? 128 + (((EDGE - rq2) * aaM) >> 16) : 256;
       } else continue;
       if (a <= 0) continue;
@@ -752,7 +792,16 @@ static void face(const Top& t) {
       if (cr > 255) cr = 255;
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;
-      blend((y * W + x) * 3, cr, cg, cb, a);
+      uint8_t* px = row + x * 3;
+      if (a == 256) {
+        px[0] = (uint8_t)cr;
+        px[1] = (uint8_t)cg;
+        px[2] = (uint8_t)cb;
+      } else {
+        px[0] = (uint8_t)(px[0] + (((cr - px[0]) * a) >> 8));
+        px[1] = (uint8_t)(px[1] + (((cg - px[1]) * a) >> 8));
+        px[2] = (uint8_t)(px[2] + (((cb - px[2]) * a) >> 8));
+      }
     }
   }
   // the stem's brass knob, higher than the face, so it swings wider as the top leans
@@ -769,6 +818,7 @@ static void face(const Top& t) {
   const int32_t gr = ((kr * 150) >> 8) >> 4;
   int32_t gr2 = gr * gr;
   if (gr2 == 0) gr2 = 1;
+  uint8_t* const fb = FB;
   const int32_t ya = imax(0, (ky - kr - 256) >> 8), yb = imin(H - 1, (ky + kr + 256) >> 8);
   const int32_t xa = imax(0, (kx - kr - 256) >> 8), xb = imin(W - 1, (kx + kr + 256) >> 8);
   for (int32_t y = ya; y <= yb; y++) {
@@ -790,7 +840,7 @@ static void face(const Top& t) {
       if (cr > 255) cr = 255;
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;
-      blend((y * W + x) * 3, cr, cg, cb, a);
+      blend(fb + (y * W + x) * 3, cr, cg, cb, a);
     }
   }
 }
@@ -830,12 +880,9 @@ void draw() {
       }
     }
   }
-  for (int32_t y = 0; y < H; y++) {
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t k = (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, FB[k], FB[k + 1], FB[k + 2]);
-    }
-  }
+  const uint8_t* px = FB;
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++, px += 3) PFCanvas::setPixel(x, y, px[0], px[1], px[2]);
   PFCanvas::present();
 }
 
