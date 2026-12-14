@@ -9,15 +9,17 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, moves up to eighteen fish by the sign of a cross
-// product and lets each of up to 112 worms read the shade at its crowns from
-// every fish whose box holds it, a rotation and two squared distances against
-// reciprocals kept per fish. A frame stamps each fish's shadow into its own
-// box with the rotation carried along each row, copies the lit coral (lit
-// again only when the sunlight changes, every half second or so), darkens the
-// LEDs under a shadow, and draws each worm's two crowns row by row inside
-// their cones, about 3,000 LEDs at the opening, with one division a row.
-// setup() builds the sine and shadow-edge tables, about 10 KB of statics, and
-// allocates the coral, the lit coral, the shade and the frame, 80 KB, once.
+// product and lets each of up to 104 worms add up the shade every swimming
+// fish casts on its crowns, a rotation and two squared distances against
+// reciprocals kept per fish. A frame copies the lit coral (lit again only
+// when the sunlight changes, every half second or so), stamps each fish's
+// shadow into its own box with the rotation carried along each row and darkens
+// the coral under it there, and draws each worm's two crowns row by row inside
+// their cones, about 3,000 LEDs at the opening, with one division a crown and
+// a reciprocal table for each row's width; the bands come from a sharpened
+// sine table. setup() builds the sine, shadow-edge, band and reciprocal
+// tables, about 25 KB of statics with the state, and allocates the coral, the
+// lit coral, the shade and the frame, 80 KB, once.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
@@ -46,7 +48,7 @@ constexpr int32_t NRES = 14;
 constexpr int32_t NF = 18;
 constexpr int32_t RAY = 17;
 
-static const int32_t WCOUNT[16] = {16, 19, 23, 27, 32, 38, 44, 52, 60, 68, 77, 86, 96, 104, 112, 112};
+static const int32_t WCOUNT[16] = {16, 19, 23, 27, 32, 38, 44, 52, 59, 66, 74, 82, 90, 98, 104, 104};
 static const int32_t FCOUNT[12] = {1, 1, 2, 3, 3, 4, 5, 7, 9, 11, 14, 14};
 static const int32_t T0S[11] = {118, 98, 82, 68, 56, 46, 37, 29, 22, 17, 13};
 static const int32_t HOLDS[11] = {16, 22, 30, 42, 58, 76, 98, 124, 152, 180, 200};
@@ -59,12 +61,14 @@ static const int32_t PD[8][3] = {{255, 214, 84}, {255, 250, 176}, {196, 228, 255
 static const int32_t PWEIGHT[8] = {3, 5, 8, 10, 12, 13, 14, 15};
 static const int32_t TIER[4] = {12, 32, 62, 112};
 static const int32_t TIERR[4] = {225, 110, 56, 31};
-static const int32_t TIERS[4] = {2176, 1920, 1728, 1248};
+static const int32_t TIERS[4] = {2176, 1920, 1728, 1152};
 
 static int16_t SIN[4096];
 static int16_t SHP[512];
 static int32_t ACT[NF];    // the fish swimming this step
-static int16_t EDGE[257];  // a crown's light across it, 256 at the middle
+static int16_t EDGE[257];
+static uint16_t RCP[1024];   // 65536 / n, for a crown row's half width
+static uint8_t BANDS[4096];  // a crown's bands, 0 (base colour) .. 64 (band colour)  // a crown's light across it, 256 at the middle
 static int16_t LROW[H];
 
 static uint8_t* ALB = nullptr;  // the coral
@@ -689,12 +693,13 @@ static void drawWorm(int32_t i, int32_t lg) {
   const int32_t* pb = PB[wp[i]];
   const int32_t* pd = PD[wp[i]];
   const int32_t rows = (hc + 255) >> 8;
+  const int32_t ihc = 16777216 / hc;
   for (int32_t side = -1; side <= 1; side += 2) {
     const int32_t cx = x0 * 256 + 128 + side * sep;
     for (int32_t r = 0; r < rows; r++) {
       const int32_t y = y0 - r;
       if (y < 0) break;
-      int32_t t = ((r * 256 + 128) * 256) / hc;
+      int32_t t = ((r * 256 + 128) * ihc) >> 16;
       if (t > 256) t = 256;
       int32_t rowcov = hc - r * 256;
       if (rowcov > 256) rowcov = 256;
@@ -704,10 +709,10 @@ static void drawWorm(int32_t i, int32_t lg) {
       int32_t xb = (xc + hw + 128) >> 8;
       if (xa < 0) xa = 0;
       if (xb > W - 1) xb = W - 1;
-      const int32_t ihw = 65536 / (hw + 96);
+      const int32_t ihw = RCP[hw + 96];
       const int32_t phase = t * 76 + wph[i] * 3;
       const int32_t tone = 216 + ((t * 40) >> 8);
-      const int32_t fr = (LROW[y] * lg) >> 8;
+      const int32_t frt = (((LROW[y] * lg) >> 8) * tone) >> 8;
       const int32_t row = y * W;
       int32_t dx = xa * 256 + 128 - xc;
       int32_t bi = phase + ((side * dx * 3) >> 1);
@@ -719,25 +724,23 @@ static void drawWorm(int32_t i, int32_t lg) {
         cov = (cov * rowcov) >> 8;
         int32_t e = (adx * ihw) >> 8;
         if (e > 256) e = 256;
-        int32_t band = 128 + ((SIN[bi & 4095] * 128) >> 14);
-        const int32_t lit = (EDGE[e] * tone) >> 8;
+        const int32_t band = BANDS[bi & 4095];
         const int32_t idx = row + x;
         const int32_t sd = SHD[idx];
-        const int32_t g = ((sd == 0 ? fr : (fr * (256 - sd)) >> 8) * lit) >> 8;
+        const int32_t g = (EDGE[e] * (sd == 0 ? frt : (frt * (256 - sd)) >> 8)) >> 8;
         int32_t cr, cg, cb;
-        if (band < 96) {
+        if (band == 0) {
           cr = pb[0];
           cg = pb[1];
           cb = pb[2];
-        } else if (band > 160) {
+        } else if (band == 64) {
           cr = pd[0];
           cg = pd[1];
           cb = pd[2];
         } else {
-          band = (band - 96) * 4;
-          cr = pb[0] + (((pd[0] - pb[0]) * band) >> 8);
-          cg = pb[1] + (((pd[1] - pb[1]) * band) >> 8);
-          cb = pb[2] + (((pd[2] - pb[2]) * band) >> 8);
+          cr = pb[0] + (((pd[0] - pb[0]) * band) >> 6);
+          cg = pb[1] + (((pd[1] - pb[1]) * band) >> 6);
+          cb = pb[2] + (((pd[2] - pb[2]) * band) >> 6);
         }
         if (cov == 256) {
           const int32_t q = idx * 3;
@@ -781,6 +784,11 @@ void setup() {
     }
   }
   for (int32_t e = 0; e <= 256; e++) EDGE[e] = (int16_t)(256 - ((e * e * 150) >> 16));
+  for (int32_t n = 1; n < 1024; n++) RCP[n] = (uint16_t)imin(65535, 65536 / n);
+  for (int32_t j = 0; j < 4096; j++) {
+    const int32_t b = 128 + ((SIN[j] * 128) >> 14);
+    BANDS[j] = (uint8_t)(b < 96 ? 0 : b > 160 ? 64 : b - 96);
+  }
   if (!ALB) ALB = grabMem<uint8_t>(N * 3);
   if (!SHD) SHD = grabMem<uint8_t>(N);
   if (!FB) FB = grabMem<uint8_t>(N * 3);

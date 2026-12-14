@@ -12,7 +12,7 @@
 // @knobs Wary=-1..1, Tubes=0..4, Shoal=-1..1, Memory=-1..1
 //
 // Knob 1: Wary. How little shadow a crown can bear: at -1 bold crowns that only a dark, sudden shadow shuts and that are back out in under two seconds, at the opening a shadow of medium weight shuts them for a second and a half and they take five to come out, at 1 a faint shade shuts them for four seconds and they take nine, so most of the wall is bare tubes with a few crowns peeking.
-// Knob 2: Tubes. How many worms the coral holds: sixteen big ones at 0, about fifty at the opening, a hundred and twelve close-set at 4; new ones unfurl from their tubes and those that go pull in, so the count never pops.
+// Knob 2: Tubes. How many worms the coral holds: sixteen big ones at 0, about fifty at the opening, a hundred and four close-set at 4; new ones unfurl from their tubes and those that go pull in, so the count never pops.
 // Knob 3: Shoal. What swims over: at -1 one big slow fish cruising high, whose faint shadow few crowns flinch from, and which keeps the wall to itself so a stranger comes only every half minute, at the opening four of middle size each on its own ground, at 1 a shoal of fourteen small fish that keep together and sweep wide.
 // Knob 4: Memory. How the crowns learn: at -1 never, so every shadow leaves a wake, at the opening a crown learns how dark the fish that keep crossing it are and lets shadows that light pass, forgetting in about twenty seconds, at 1 it learns in one pass and remembers for minutes, so only strangers and the ray still shut anything.
 //
@@ -28,7 +28,7 @@ const NWM = 112; // worms at most
 const NRES = 14; // resident fish at most
 const NF = 18; // fish slots: 14 residents, 3 strangers, the ray
 const RAY = 17;
-const WCOUNT = [16, 19, 23, 27, 32, 38, 44, 52, 60, 68, 77, 86, 96, 104, 112, 112]; // worms by Tubes, 15 steps
+const WCOUNT = [16, 19, 23, 27, 32, 38, 44, 52, 59, 66, 74, 82, 90, 98, 104, 104]; // worms by Tubes, 15 steps
 const FCOUNT = [1, 1, 2, 3, 3, 4, 5, 7, 9, 11, 14, 14]; // resident fish by Shoal, 11 steps
 const T0S = [118, 98, 82, 68, 56, 46, 37, 29, 22, 17, 13]; // base threshold by Wary, shade out of 256
 const HOLDS = [16, 22, 30, 42, 58, 76, 98, 124, 152, 180, 200]; // steps a crown stays in
@@ -91,6 +91,16 @@ for (let d = 0; d < 512; d++) {
 // a crown's light across it, darker toward its edges: 256 at the middle
 const EDGE = new Int32Array(257);
 for (let e = 0; e <= 256; e++) EDGE[e] = 256 - ((e * e * 150) >> 16);
+// 65536 / n, for a crown row's half width
+const RCP = new Uint16Array(1024);
+for (let n = 1; n < 1024; n++) RCP[n] = Math.min(65535, Math.floor(65536 / n));
+
+// the crown's bands, a sine sharpened to 0 (its base colour) .. 64 (its band colour)
+const BANDS = new Uint8Array(4096);
+for (let j = 0; j < 4096; j++) {
+  const b = 128 + ((SIN[j] * 128) >> 14);
+  BANDS[j] = b < 96 ? 0 : b > 160 ? 64 : b - 96;
+}
 
 const ALB = new Uint8Array(N * 3); // the coral
 const LROW = new Int32Array(H); // light by row, 256ths
@@ -657,7 +667,7 @@ function step(st) {
 
 const TIER = [12, 32, 62, 112];
 const TIERR = [225, 110, 56, 31]; // squared spacing, LEDs
-const TIERS = [2176, 1920, 1728, 1248]; // size, 256ths of an LED
+const TIERS = [2176, 1920, 1728, 1152]; // size, 256ths of an LED
 
 function begin(st) {
   st.seed = rnd32() | 1;
@@ -787,12 +797,13 @@ function drawWorm(st, i, lg) {
   const pb = PB[st.wp[i]];
   const pd = PD[st.wp[i]];
   const rows = (hc + 255) >> 8;
+  const ihc = Math.floor(16777216 / hc); // one division a crown; the rows use its reciprocal
   for (let side = -1; side <= 1; side += 2) {
     const cx = x0 * 256 + 128 + side * sep;
     for (let r = 0; r < rows; r++) {
       const y = y0 - r;
       if (y < 0) break;
-      let t = Math.floor(((r * 256 + 128) * 256) / hc);
+      let t = ((r * 256 + 128) * ihc) >> 16;
       if (t > 256) t = 256;
       let rowcov = hc - r * 256;
       if (rowcov > 256) rowcov = 256;
@@ -802,10 +813,10 @@ function drawWorm(st, i, lg) {
       let xb = (xc + hw + 128) >> 8;
       if (xa < 0) xa = 0;
       if (xb > W - 1) xb = W - 1;
-      const ihw = Math.floor(65536 / (hw + 96));
+      const ihw = RCP[hw + 96];
       const phase = t * 76 + st.wph[i] * 3;
       const tone = 216 + ((t * 40) >> 8);
-      const fr = (LROW[y] * lg) >> 8;
+      const frt = (((LROW[y] * lg) >> 8) * tone) >> 8; // the light on this row of the crown
       const row = y * W;
       let dx = xa * 256 + 128 - xc;
       let bi = phase + ((side * dx * 3) >> 1); // the band's sine index, which moves by side * 384 an LED
@@ -817,27 +828,25 @@ function drawWorm(st, i, lg) {
         cov = (cov * rowcov) >> 8;
         let e = (adx * ihw) >> 8;
         if (e > 256) e = 256;
-        let band = 128 + ((SIN[bi & 4095] * 128) >> 14);
-        const lit = (EDGE[e] * tone) >> 8;
+        const band = BANDS[bi & 4095];
         const idx = row + x;
         const sd = SHD[idx];
-        const g = ((sd === 0 ? fr : (fr * (256 - sd)) >> 8) * lit) >> 8;
+        const g = (EDGE[e] * (sd === 0 ? frt : (frt * (256 - sd)) >> 8)) >> 8;
         let cr;
         let cg;
         let cb;
-        if (band < 96) {
+        if (band === 0) {
           cr = pb[0];
           cg = pb[1];
           cb = pb[2];
-        } else if (band > 160) {
+        } else if (band === 64) {
           cr = pd[0];
           cg = pd[1];
           cb = pd[2];
         } else {
-          band = (band - 96) * 4;
-          cr = pb[0] + (((pd[0] - pb[0]) * band) >> 8);
-          cg = pb[1] + (((pd[1] - pb[1]) * band) >> 8);
-          cb = pb[2] + (((pd[2] - pb[2]) * band) >> 8);
+          cr = pb[0] + (((pd[0] - pb[0]) * band) >> 6);
+          cg = pb[1] + (((pd[1] - pb[1]) * band) >> 6);
+          cb = pb[2] + (((pd[2] - pb[2]) * band) >> 6);
         }
         if (cov === 256) {
           const q = idx * 3;
