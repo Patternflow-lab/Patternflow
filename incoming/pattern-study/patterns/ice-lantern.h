@@ -12,8 +12,11 @@
 // Cost. Two steps a frame at 30 frames a second. A step moves the hot air
 // of 1540 block cells up one row, melts and refreezes them, and sweeps the
 // light over all 2048 cells every other step, each way in turn. Drawing works out one
-// level a cell and lays the LEDs between cells from two lines of four
-// lookups. The cell fields are allocated once in setup().
+// tone a cell, lays each line of cells out at the LEDs' places once, and gives each
+// LED a tone between two lines and a colour from the nearer line's mix of ice,
+// through one palette table. The cell fields are allocated once in setup().
+// work.ts puts it at 7.4 ms a frame on the board at the opening and 7.6 ms at the
+// heaviest knob setting.
 // Everything is integers, so this copy and the JavaScript draw the same LEDs.
 // No libm call runs, and nothing is allocated after setup().
 
