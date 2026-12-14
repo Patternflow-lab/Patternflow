@@ -103,9 +103,9 @@ const FVX = new Int32Array(MAXF);
 const FVY = new Int32Array(MAXF);
 const FPH = new Int32Array(MAXF);
 const FON = new Uint8Array(MAXF);
-const AR = new Int32Array(W * H);
-const AG = new Int32Array(W * H);
-const AB = new Int32Array(W * H);
+const AR = new Int16Array(W * H);
+const AG = new Int16Array(W * H);
+const AB = new Int16Array(W * H);
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 function next(st) {

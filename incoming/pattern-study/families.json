@@ -943,5 +943,6 @@
   "beadcurtain": { "label": "지나가는 몸이 가르고 돌려 놓는 구슬발", "color": "#5fc9b4" },
   "flaking": { "label": "덧칠한 벽의 벗겨짐", "color": "#c27fd6" },
   "ribboning": { "label": "엇갈려 감기다 제 자리에 띠로 쌓이는 실", "color": "#d8a25a" },
-  "icemelt": { "label": "촛불이 안에서 녹이는 얼음 등", "color": "#f0a24e" }
+  "icemelt": { "label": "촛불이 안에서 녹이는 얼음 등", "color": "#f0a24e" },
+  "anemochory": { "label": "바람에 실려 떠나는 씨", "color": "#cbb7e3" }
 }
