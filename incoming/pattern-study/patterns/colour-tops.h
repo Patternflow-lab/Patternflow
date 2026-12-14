@@ -15,7 +15,8 @@
 // over the arc the eye held with two piecewise linear sums and a multiply by
 // the ring's reciprocal. setup() builds the tables and allocates the felt and
 // the frame, 48 KB, once. No libm call runs, and nothing is allocated after
-// setup().
+// setup(). work.ts puts the opening at about 7.5 ms on the board and seven
+// tops at about 9.3 ms.
 
 #pragma once
 #include <Arduino.h>
