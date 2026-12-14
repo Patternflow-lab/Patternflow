@@ -798,6 +798,19 @@ function act(st) {
     st.wait = 6 + rndInt(st, 8);
     return;
   }
+  // now and then the band left alone longest comes off, and a new one goes on where the board is emptiest
+  if (rndInt(st, 28) === 0) {
+    for (let i = 0; i < MAXB; i++) {
+      const b = st.bands[st.ord[i]];
+      if (b.st === 1) {
+        b.st = 6;
+        b.tm = 0;
+        break;
+      }
+    }
+    st.wait = 6 + rndInt(st, 8);
+    return;
+  }
   // a band: of two drawn at random, the one farther from the size the finger wants
   const want = (spanFrac(st) * ((st.cols - 1) * st.sp) * ((st.rows - 1) * st.sp)) >> 12;
   // and how long it may grow, in LEDs: about five sides of a square that size,

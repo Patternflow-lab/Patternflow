@@ -696,6 +696,19 @@ static void act() {
     waitF = 6 + rndInt(8);
     return;
   }
+  // now and then the band left alone longest comes off, and a new one goes on where the board is emptiest
+  if (rndInt(28) == 0) {
+    for (int32_t i = 0; i < MAXB; i++) {
+      Band& b = bands[ord[i]];
+      if (b.st == 1) {
+        b.st = 6;
+        b.tm = 0;
+        break;
+      }
+    }
+    waitF = 6 + rndInt(8);
+    return;
+  }
   const int32_t want = (spanFrac() * ((cols - 1) * sp) * ((rows - 1) * sp)) >> 12;
   // and how long it may grow, in LEDs: about five sides of a square that size,
   // a little more when the finger pinches, so no band reaches across the board on thin arms
