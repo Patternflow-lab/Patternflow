@@ -494,8 +494,8 @@ function physics(st) {
   st.wind += (target - st.wind) >> 4;
   // the clouds go with the wind, the low layer faster
   const cs = 5 + (st.wind >> 3); // 256ths of an LED a step
-  st.cu1 = (st.cu1 + cs * 18) & 2097151;
-  st.cu2 = (st.cu2 + cs * 66) & 2097151;
+  st.cu1 = (st.cu1 + cs * 12) & 2097151;
+  st.cu2 = (st.cu2 + cs * 44) & 2097151;
   st.cv1 = (st.cv1 + 23) & 2097151;
   st.cv2 = (st.cv2 - 41) & 2097151;
 
@@ -942,12 +942,12 @@ export function draw(display, params) {
     const cb = 34 + ((t * 8) >> 12);
     const b1 = st.cu1 >> 16;
     const b2 = st.cu2 >> 16;
-    rowNoise(C1, y * 36 * 256 + st.cv1, b1, 7);
-    rowNoise(C2, y * 64 * 256 + st.cv2 + 1048576, b2, 12);
+    rowNoise(C1, y * 10923 + st.cv1, b1, 6);
+    rowNoise(C2, y * 16384 + st.cv2 + 1048576, b2, 8);
     // the two layers read every fourth LED, and the LEDs between read off a line
     let u1 = st.cu1;
     let u2 = st.cu2;
-    for (let k = 0; k <= 16; k++, u1 += 18432, u2 += 37888) {
+    for (let k = 0; k <= 16; k++, u1 += 11916, u2 += 23832) {
       const i1 = (u1 >> 16) - b1;
       const i2 = (u2 >> 16) - b2;
       const f1 = SMO[(u1 >> 8) & 255];

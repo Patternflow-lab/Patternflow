@@ -462,8 +462,8 @@ static void physics() {
   const int32_t target = (((gust + breeze) * S) >> 12) + ((S * 40) >> 12);
   wind += (target - wind) >> 4;
   const int32_t cs = 5 + (wind >> 3);
-  cu1 = (cu1 + cs * 18) & 2097151;
-  cu2 = (cu2 + cs * 66) & 2097151;
+  cu1 = (cu1 + cs * 12) & 2097151;
+  cu2 = (cu2 + cs * 44) & 2097151;
   cv1 = (cv1 + 23) & 2097151;
   cv2 = (cv2 - 41) & 2097151;
 
@@ -904,12 +904,12 @@ void draw() {
     const int32_t cb = 34 + ((tt * 8) >> 12);
     const int32_t b1 = cu1 >> 16;
     const int32_t b2 = cu2 >> 16;
-    rowNoise(C1, y * 36 * 256 + cv1, b1, 7);
-    rowNoise(C2, y * 64 * 256 + cv2 + 1048576, b2, 12);
+    rowNoise(C1, y * 10923 + cv1, b1, 6);
+    rowNoise(C2, y * 16384 + cv2 + 1048576, b2, 8);
     // the two layers read every fourth LED, and the LEDs between read off a line
     int32_t u1 = cu1;
     int32_t u2 = cu2;
-    for (int k = 0; k <= 16; k++, u1 += 18432, u2 += 37888) {
+    for (int k = 0; k <= 16; k++, u1 += 11916, u2 += 23832) {
       const int32_t i1 = (u1 >> 16) - b1;
       const int32_t i2 = (u2 >> 16) - b2;
       const int32_t f1 = SMO[(u1 >> 8) & 255];
