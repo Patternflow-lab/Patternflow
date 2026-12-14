@@ -89,7 +89,7 @@ static uint32_t seed = 1;
 static bool inited = false;
 static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
-static int32_t hx = 0, hy = 0, hand = 0, quiet = 0, waitF = 0, pre = 0, fired = 0;
+static int32_t hx = 0, hy = 0, hand = 0, quiet = 0, pre = 0, fired = 0;
 
 static bool ready() { return BG && FB; }
 
@@ -400,16 +400,19 @@ static void step() {
   const int32_t flying = stepBalls();
   const int32_t busy = stepTraps();
   stepHand();
-  if (flying + busy > 0) {
-    quiet = 0;
-    return;
-  }
-  if (++quiet < (pre ? PREQUIET : waitF)) return;
-  quiet = 0;
-  waitF = ((60 + rndInt(240)) * (rearmOf() + 27)) >> 6;
   int32_t c = 0;
   for (int32_t k = 0; k < NT; k++)
     if (ts[k] == 0) c++;
+  if (pre) {
+    if (flying + busy > 0) {
+      quiet = 0;
+      return;
+    }
+    if (++quiet < PREQUIET) return;
+    quiet = 0;
+  } else if (rndInt(65536) >= c * (405 / (rearmOf() + 27))) {
+    return;
+  }
   if (c == 0) return;
   int32_t pick = rndInt(c);
   for (int32_t k = 0; k < NT; k++) {
@@ -463,7 +466,6 @@ static void begin() {
   }
   ts[best] = 1;
   tm[best] = 1;
-  waitF = ((60 + rndInt(240)) * (rearmOf() + 27)) >> 6;
   pre = 1;
   for (int32_t s = 0; s < PREMAX && fired < PREFIRED; s++) step();
   pre = 0;

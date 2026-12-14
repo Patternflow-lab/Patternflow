@@ -137,7 +137,6 @@ function newState() {
     hy: 0,
     hand: 0,
     quiet: 0,
-    wait: 0,
     pre: 0,
     fired: 0,
   };
@@ -431,15 +430,20 @@ function step(st) {
   const flying = stepBalls(st);
   const busy = stepTraps(st);
   stepHand(st);
-  if (flying + busy > 0) {
-    st.quiet = 0;
-    return;
-  }
-  if (++st.quiet < (st.pre ? PREQUIET : st.wait)) return;
-  st.quiet = 0;
-  st.wait = ((60 + rndInt(st, 240)) * (rearmOf(st) + 27)) >> 6;
   let c = 0;
   for (let k = 0; k < NT; k++) if (st.ts[k] === 0) c++;
+  if (st.pre) {
+    // while it warms up, a run that fizzles is followed by another
+    if (flying + busy > 0) {
+      st.quiet = 0;
+      return;
+    }
+    if (++st.quiet < PREQUIET) return;
+    st.quiet = 0;
+  } else if (rndInt(st, 65536) >= c * ((405 / (rearmOf(st) + 27)) | 0)) {
+    // any loaded trap may go off by itself, a little more often the faster the hand
+    return;
+  }
   if (c === 0) return;
   let pick = rndInt(st, c);
   for (let k = 0; k < NT; k++) {
@@ -486,7 +490,6 @@ function begin(st) {
   }
   st.ts[best] = 1;
   st.tm[best] = 1;
-  st.wait = ((60 + rndInt(st, 240)) * (rearmOf(st) + 27)) >> 6;
   st.pre = 1;
   for (let s = 0; s < PREMAX && st.fired < PREFIRED; s++) step(st);
   st.pre = 0;
