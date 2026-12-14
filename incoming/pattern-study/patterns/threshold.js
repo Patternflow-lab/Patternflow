@@ -105,20 +105,22 @@ for (let qy = 0; qy < 8; qy++) {
       // from the bead's middle to this LED's middle, 256ths of an LED
       const dx = ((j % 3) - 1) * 256 + 128 - qx * 32 - 16;
       const dy = (dv(j, 3) - 1) * 256 + 128 - qy * 32 - 16;
-      const r = isqrt(dx * dx + dy * dy);
-      let c = (384 - r) * 2;
+      // a bamboo tube two LEDs across and three long, so the beads of a strand touch end to end
+      const ey = dv(dy * 2, 3);
+      const r = isqrt(dx * dx + ey * ey);
+      let c = (256 - r) * 8;
       c = c < 0 ? 0 : c > 255 ? 255 : c;
-      const sx = dx + 90;
-      const sy = dy + 90;
-      const rs = isqrt(sx * sx + sy * sy);
-      let s = 255 - dv(rs * 150, 420);
+      // lit from the window on the left like a tube, brightest a quarter of the way in, darker at its ends
+      const sx = dx + 70;
+      let s = 255 - dv(sx * sx * 3, 2048) - dv(dy * dy, 2048);
       s = s < 70 ? 70 : s;
-      const gx = dx + 110;
-      const gy = dy + 110;
+      // and a glint high on the lit side
+      const gx = dx + 70;
+      const gy = dy + 150;
       const rg = isqrt(gx * gx + gy * gy);
-      let g = 200 - rg;
+      let g = 150 - rg;
       g = g < 0 ? 0 : g;
-      g = dv(g * g, 157);
+      g = dv(g * g, 88);
       g = g > 255 ? 255 : g;
       const k = (qy * 8 + qx) * 9 + j;
       KC[k] = c;
