@@ -30,7 +30,7 @@ const PRE = 1800; // steps run before the first frame, 30 s
 const NV = 9; // the leader and eight voices
 const NH = 2048; // the leader's places kept
 const HM = NH - 1;
-const LUM = 2400; // light a voice lays down for each LED of path
+const LUM = 2800; // light a voice lays down for each LED of path
 const HLUM = 900; // light of a voice's head
 const GLOW = 96; // the glow round a line, 256ths of the line's own light
 

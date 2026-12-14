@@ -48,7 +48,7 @@ constexpr int32_t PRE = 1800;    // steps run before the first frame, 30 s
 constexpr int NV = 9;            // the leader and eight voices
 constexpr int NH = 2048;         // the leader's places kept
 constexpr int32_t HM = NH - 1;
-constexpr int32_t LUM = 2400;  // light a voice lays down for each LED of path
+constexpr int32_t LUM = 2800;  // light a voice lays down for each LED of path
 constexpr int32_t HLUM = 900;  // light of a voice's head
 constexpr int32_t GLOW = 96;   // the glow round a line, 256ths of the line's own light
 
