@@ -35,15 +35,15 @@ const LCOL = [
   [228, 236, 255],
 ];
 const LW = [14, 18, 11, 12];
-// body colours of the zones, 256ths: deep blue, pale blue, teal, gold, cornflower
+// body colours of the zones, 256ths: deep blue, clear and dark, milky with silk, a yellow band, cornflower
 const ZCOL = [
   [12, 30, 120],
-  [56, 92, 196],
-  [16, 112, 140],
-  [156, 132, 34],
+  [4, 12, 72],
+  [84, 112, 212],
+  [112, 92, 26],
   [36, 76, 224],
 ];
-const ZSILK = [256, 140, 330, 60, 200]; // silk in each zone, 256ths
+const ZSILK = [256, 24, 440, 40, 200]; // silk in each zone, 256ths
 const BODY = [18, 40, 150];
 const MILK = [96, 116, 160];
 const DOMES = [120, 145, 174, 211, 256, 310, 375, 454, 550, 550]; // dome scale by Dome, 256ths
