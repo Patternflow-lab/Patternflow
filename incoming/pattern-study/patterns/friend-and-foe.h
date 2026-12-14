@@ -8,13 +8,14 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, files up to 360 players into a grid of 4-LED
-// cells, sums each one's pushes from the players in the nine cells round it,
-// and walks each toward its target with one integer square root. A frame
-// clears the frame buffer, lays seven tail points and a head for each player,
-// each two by two LEDs at most, and two dotted threads and a ring for the one
+// LEDs. A step, 60 a second, files up to 240 players into a grid of 2-LED
+// cells. Half of them, every other one, sum their pushes from the players in
+// the nine cells round them and walk toward their targets with one integer
+// square root; the other half do the same on the next step. A frame clears
+// the frame buffer, lays five tail points and a head for each player, each
+// two by two LEDs at most, and two dotted threads and a ring for the one
 // followed. setup() builds the sine table and allocates the frame and the
-// tails, 34 KB, once. No libm call runs, and nothing is allocated after
+// tails, 31.5 KB, once. No libm call runs, and nothing is allocated after
 // setup().
 
 #pragma once
