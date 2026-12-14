@@ -11,11 +11,12 @@
 // LEDs. A step, 60 a second, turns the spool by the drum's speed over the
 // radius, moves the guide, and stamps the thread's disc into the surface map,
 // at most three rows by thirteen cells. A frame smooths the rows' radii, then
-// for each LED on the package turns its offset from the axis into an angle
-// with a table of arcsines, reads the map there and its four neighbours, and
-// lights the thread with a key and a sheen read from tables. setup() builds
-// the tables and allocates the map (58 KB) once; the first update() winds 100 s
-// of thread. No libm call runs, and nothing is allocated after setup().
+// for each LED on the package reads its angle and its light from tables by its
+// offset from the axis over the row's radius, reads the map there and its four
+// neighbours, and adds a sheen read from a table. setup() builds the tables and
+// allocates the map (58 KB) and the face tables (16 KB) once; the first
+// update() winds 100 s of thread. No libm call runs, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -70,6 +71,12 @@ static int32_t PAL[48];     // the sixteen steps of this package's lot
 
 static uint8_t* MC = nullptr;  // the dye step (bits 0-3), the direction (bit 4), how far from the middle (bits 5-6), 128 bare
 static uint8_t* MP = nullptr;  // the run that laid it
+// the package's face, by s, an LED's offset from the axis over the radius in 1024ths, from -1024 at index 0:
+// the angle round from the front (65536ths of a turn), the normal's depth (Q14), the key's diffuse and the light with the ambient
+static int16_t* FTH = nullptr;
+static int16_t* FNZ = nullptr;
+static int16_t* FDIF = nullptr;
+static int16_t* FLIT = nullptr;
 static int32_t AMT[NR];
 static int32_t RS[NR];
 static int32_t INVR[NR];
@@ -83,7 +90,15 @@ static int32_t phi = 0, tp = 0, half = 0, pass = 0, bph = 0, lot = 0, dye = 0, d
 static int32_t sp = 256, mode = 0, timer = 0, yoff = 0, yg = 64 << 8;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 
-static bool ready() { return MC && MP; }
+// the light: a key from the upper left, Q14, and the half vector for the sheen
+constexpr int32_t LX = -9011;
+constexpr int32_t LZ = 13107;
+constexpr int32_t HX = -4891;
+constexpr int32_t HY = 4001;
+constexpr int32_t HZ = 15116;
+constexpr int32_t AMB = 4915;
+
+static bool ready() { return MC && MP && FTH; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -153,6 +168,22 @@ void setup() {
   if (!MC) {
     MC = (uint8_t*)PFMem::alloc(NR * NU);
     MP = (uint8_t*)PFMem::alloc(NR * NU);
+    FTH = (int16_t*)PFMem::alloc(4 * 2049 * sizeof(int16_t));
+  }
+  if (!ready()) return;
+  FNZ = FTH + 2049;
+  FDIF = FTH + 2 * 2049;
+  FLIT = FTH + 3 * 2049;
+  for (int32_t k = 0; k <= 2048; k++) {
+    const int32_t s = k - 1024;
+    const int32_t i = AI[s < 0 ? -s : s];
+    const int32_t nz = SIN[1024 - i];
+    int32_t dif = ((s << 4) * LX + nz * LZ) >> 14;
+    if (dif < 0) dif = 0;
+    FTH[k] = (int16_t)(s < 0 ? -(i << 4) : i << 4);
+    FNZ[k] = (int16_t)nz;
+    FDIF[k] = (int16_t)dif;
+    FLIT[k] = (int16_t)(AMB + ((dif * 200) >> 8));
   }
   inited = false;
   tacc = 0;
@@ -325,14 +356,6 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// the light: a key from the upper left, Q14, and the half vector for the sheen
-constexpr int32_t LX = -9011;
-constexpr int32_t LZ = 13107;
-constexpr int32_t HX = -4891;
-constexpr int32_t HY = 4001;
-constexpr int32_t HZ = 15116;
-constexpr int32_t AMB = 4915;
-
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!ready() || !inited) {
@@ -373,18 +396,15 @@ void draw() {
       int32_t cb = bgb;
       const int32_t s = inTube ? (DX[x] * ir) >> 16 : 4096;
       if (s > -1024 && s < 1024) {
-        const int32_t as = s < 0 ? -s : s;
-        const int32_t i = AI[as];
-        const int32_t nz = SIN[1024 - i];
+        const int32_t k = s + 1024;
+        const int32_t nz = FNZ[k];
         const int32_t s14 = s << 4;
-        int32_t dif = (s14 * LX + nz * LZ) >> 14;
-        if (dif < 0) dif = 0;
-        const int32_t lit = AMB + ((dif * 200) >> 8);
+        const int32_t dif = FDIF[k];
+        const int32_t lit = FLIT[k];
         int32_t c = 128;
         int32_t idx = 0;
         if (inMap) {
-          const int32_t th = i << 4;
-          const int32_t u = ((ph + (s < 0 ? -th : th) + 65536) >> 8) & 255;
+          const int32_t u = ((ph + FTH[k] + 65536) >> 8) & 255;
           idx = r * NU + u;
           c = MC[idx];
         }

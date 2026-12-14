@@ -322,6 +322,24 @@ const HY = 4001;
 const HZ = 15116;
 const AMB = 4915;
 
+// the package's face, by s, an LED's offset from the axis over the radius in 1024ths, from -1024 at index 0:
+// the angle round from the front (65536ths of a turn), the normal's depth (Q14), the key's diffuse and the light with the ambient
+const FTH = new Int32Array(2049);
+const FNZ = new Int32Array(2049);
+const FDIF = new Int32Array(2049);
+const FLIT = new Int32Array(2049);
+for (let k = 0; k <= 2048; k++) {
+  const s = k - 1024;
+  const i = AI[s < 0 ? -s : s];
+  const nz = SIN[1024 - i];
+  let dif = ((s << 4) * LX + nz * LZ) >> 14;
+  if (dif < 0) dif = 0;
+  FTH[k] = s < 0 ? -(i << 4) : i << 4;
+  FNZ[k] = nz;
+  FDIF[k] = dif;
+  FLIT[k] = AMB + ((dif * 200) >> 8);
+}
+
 function isqrt(n) {
   if (n <= 0) return 0;
   let lo = 0;
@@ -372,18 +390,15 @@ export function draw(display, params) {
       let cb = bgb;
       const s = inTube ? (DX[x] * ir) >> 16 : 4096;
       if (s > -1024 && s < 1024) {
-        const as = s < 0 ? -s : s;
-        const i = AI[as];
-        const nz = SIN[1024 - i];
+        const k = s + 1024;
+        const nz = FNZ[k];
         const s14 = s << 4;
-        let dif = (s14 * LX + nz * LZ) >> 14;
-        if (dif < 0) dif = 0;
-        const lit = AMB + ((dif * 200) >> 8);
+        const dif = FDIF[k];
+        const lit = FLIT[k];
         let c = 128;
         let idx = 0;
         if (inMap) {
-          const th = i << 4;
-          const u = (((ph + (s < 0 ? -th : th) + 65536) >> 8) & 255);
+          const u = ((ph + FTH[k] + 65536) >> 8) & 255;
           idx = r * NU + u;
           c = MC[idx];
         }
