@@ -508,8 +508,8 @@ static void startRepair(int32_t md) {
     }
     const int32_t cx = bi & 63;
     const int32_t cy = bi >> 6;
-    const int32_t w = 8 + rndInt(12);
-    const int32_t h = 8 + rndInt(16);
+    const int32_t w = 12 + rndInt(14);
+    const int32_t h = 12 + rndInt(20);
     px0 = imax(0, cx - (w >> 1));
     px1 = imin(W - 1, cx + (w >> 1));
     py0 = imax(0, cy - (h >> 1));
@@ -592,10 +592,12 @@ static void painter() {
     prow++;
   }
   if (prow > py1) {
+    const bool brush = mode == 2;
     mode = 0;
     if (wear < 0) wear = 0;
-    // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the painting
-    rest = 120 + imin(480, ((px1 - px0 + 1) * (py1 - py0 + 1)) >> 4) + rndInt(240);
+    // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the rolling;
+    // with a brush in hand there is hardly a pause between patches
+    rest = brush ? 30 + rndInt(90) : 120 + imin(480, ((px1 - px0 + 1) * (py1 - py0 + 1)) >> 4) + rndInt(240);
   }
 }
 

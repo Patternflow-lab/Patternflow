@@ -476,8 +476,8 @@ function startRepair(st, mode) {
     }
     const cx = bi & 63;
     const cy = bi >> 6;
-    const w = 8 + rndInt(st, 12);
-    const h = 8 + rndInt(st, 16);
+    const w = 12 + rndInt(st, 14);
+    const h = 12 + rndInt(st, 20);
     st.px0 = Math.max(0, cx - (w >> 1));
     st.px1 = Math.min(W - 1, cx + (w >> 1));
     st.py0 = Math.max(0, cy - (h >> 1));
@@ -560,10 +560,12 @@ function painter(st) {
     st.prow++;
   }
   if (st.prow > st.py1) {
+    const brush = st.mode === 2;
     st.mode = 0;
     if (st.wear < 0) st.wear = 0;
-    // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the painting
-    st.rest = 120 + Math.min(480, ((st.px1 - st.px0 + 1) * (st.py1 - st.py0 + 1)) >> 4) + rndInt(st, 240);
+    // the painter rests between jobs, longer after a bigger one, so a wet wall can get ahead of the rolling;
+    // with a brush in hand there is hardly a pause between patches
+    st.rest = brush ? 30 + rndInt(st, 90) : 120 + Math.min(480, ((st.px1 - st.px0 + 1) * (st.py1 - st.py0 + 1)) >> 4) + rndInt(st, 240);
   }
 }
 
