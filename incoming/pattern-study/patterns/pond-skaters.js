@@ -458,9 +458,10 @@ function stepStrider(st, i, drift) {
     if (dt < 0 || cr > 24 || cr < -24) a += cr >= 0 ? rate : -rate;
   }
   st.a[i] = a & 4095;
+  // speeds round toward zero both ways, or every strider would creep up and to the left
   if (st.ph[i] >= 1 && st.ph[i] <= 6) {
-    st.vx[i] += (c * st.pw[i]) >> 14;
-    st.vy[i] += (s * st.pw[i]) >> 14;
+    st.vx[i] += ((c * st.pw[i]) / 16384) | 0;
+    st.vy[i] += ((s * st.pw[i]) / 16384) | 0;
   }
   if (st.ph[i] > 0) {
     st.ph[i]++;
@@ -468,8 +469,8 @@ function stepStrider(st, i, drift) {
   }
   st.x[i] += st.vx[i] + drift[0];
   st.y[i] += st.vy[i] + drift[1];
-  st.vx[i] = (st.vx[i] * DRAG) >> 8;
-  st.vy[i] = (st.vy[i] * DRAG) >> 8;
+  st.vx[i] = ((st.vx[i] * DRAG) / 256) | 0;
+  st.vy[i] = ((st.vy[i] * DRAG) / 256) | 0;
   if (st.x[i] < 768) {
     st.x[i] = 768;
     st.vx[i] = 0;
@@ -502,8 +503,8 @@ function stepStrider(st, i, drift) {
       st.who[k] = i;
       st.hold[i] = k;
       st.feed[i] = 360 + rndInt(st, 360);
-      st.vx[i] >>= 1;
-      st.vy[i] >>= 1;
+      st.vx[i] = (st.vx[i] / 2) | 0;
+      st.vy[i] = (st.vy[i] / 2) | 0;
       return;
     }
   }
@@ -539,8 +540,8 @@ function step(st) {
     }
   }
   const wa = windOf(st);
-  DRIFT[0] = (SIN[(wa + 1024) & 4095] * (st.gust >> 4)) >> 14;
-  DRIFT[1] = (SIN[wa] * (st.gust >> 4)) >> 14;
+  DRIFT[0] = ((SIN[(wa + 1024) & 4095] * (st.gust >> 4)) / 16384) | 0;
+  DRIFT[1] = ((SIN[wa] * (st.gust >> 4)) / 16384) | 0;
   const sp = 256 + (st.gust >> 1);
   for (let w = 0; w < NW; w++) st.wph[w] = (st.wph[w] + ((WOM[w] * sp) >> 8)) & 65535;
   // striders land and take off as the knob asks

@@ -371,9 +371,10 @@ static void stepStrider(int32_t i, int32_t drx, int32_t dry) {
     if (dt < 0 || cr > 24 || cr < -24) a += cr >= 0 ? rate : -rate;
   }
   sa[i] = a & 4095;
+  // speeds round toward zero both ways, or every strider would creep up and to the left
   if (ph[i] >= 1 && ph[i] <= 6) {
-    vx[i] += (c * pw[i]) >> 14;
-    vy[i] += (s * pw[i]) >> 14;
+    vx[i] += (c * pw[i]) / 16384;
+    vy[i] += (s * pw[i]) / 16384;
   }
   if (ph[i] > 0) {
     ph[i]++;
@@ -381,8 +382,8 @@ static void stepStrider(int32_t i, int32_t drx, int32_t dry) {
   }
   sx[i] += vx[i] + drx;
   sy[i] += vy[i] + dry;
-  vx[i] = (vx[i] * DRAG) >> 8;
-  vy[i] = (vy[i] * DRAG) >> 8;
+  vx[i] = (vx[i] * DRAG) / 256;
+  vy[i] = (vy[i] * DRAG) / 256;
   if (sx[i] < 768) {
     sx[i] = 768;
     vx[i] = 0;
@@ -414,8 +415,8 @@ static void stepStrider(int32_t i, int32_t drx, int32_t dry) {
       who[k] = i;
       hold[i] = k;
       feed[i] = 360 + rndInt(360);
-      vx[i] >>= 1;
-      vy[i] >>= 1;
+      vx[i] /= 2;
+      vy[i] /= 2;
       return;
     }
   }
@@ -449,8 +450,8 @@ static void step() {
     }
   }
   const int32_t wa = windOf();
-  const int32_t drx = (SIN[(wa + 1024) & 4095] * (gust >> 4)) >> 14;
-  const int32_t dry = (SIN[wa] * (gust >> 4)) >> 14;
+  const int32_t drx = (SIN[(wa + 1024) & 4095] * (gust >> 4)) / 16384;
+  const int32_t dry = (SIN[wa] * (gust >> 4)) / 16384;
   const int32_t sp = 256 + (gust >> 1);
   for (int32_t w = 0; w < NW; w++) wph[w] = (wph[w] + ((WOM[w] * sp) >> 8)) & 65535;
   if (cc > 0)
