@@ -72,7 +72,7 @@ static const int32_t PAL[NPAL][15] = {
     {104, 50, 176, 228, 216, 250, 28, 12, 38, 240, 236, 226, 196, 150, 72},
 };
 static const int32_t PERM[6] = {1, 0, 2, 2, 0, 1};  // the strong colour is always the middle run, so the light and the dark never share a ring's blend
-static const int32_t RADII[8] = {0, 7168, 6144, 4864, 4096, 3712, 3456, 3200};
+static const int32_t RADII[8] = {0, 7168, 6144, 4864, 3840, 3712, 3456, 3200};
 static const int32_t SLOTX[7][7] = {
     {32}, {30, 34}, {20, 44, 20}, {19, 45, 19, 45}, {16, 48, 16, 48, 16}, {15, 49, 15, 49, 15, 49}, {14, 50, 14, 50, 14, 50, 14},
 };
@@ -359,7 +359,7 @@ static void begin() {
     const int32_t life = ((((i + off) % nTops) * 256) + rndInt(256)) / nTops;
     const int32_t sg = t.w < 0 ? -1 : 1;
     const int32_t top = (w0 * t.hard) >> 8;
-    const int32_t low = (WC * 180) >> 8;
+    const int32_t low = (WC * 300) >> 8;
     const int32_t aw = top - (((top - low) * life) >> 8);
     t.w = sg * (aw > 60 ? aw : 60);
     if (aw < WC) t.th = 300 + (WC - aw) * 9;
@@ -753,20 +753,18 @@ static void face(const Top& t) {
           const int32_t s1 = s0 + e;
           const int32_t bA = rA[ring];
           const int32_t lb = rL[ring];
-          const int32_t q0 = s0 >> 16;
+          // each colour's share of the arc: whole periods crossed, then the two ends' partial runs
+          const int32_t dq = (s1 >> 16) - (s0 >> 16);
           const int32_t r0 = s0 & 65535;
-          const int32_t q1 = s1 >> 16;
           const int32_t r1 = s1 & 65535;
-          const int32_t fa0 = q0 * bA + (r0 < bA ? r0 : bA);
-          const int32_t fa1 = q1 * bA + (r1 < bA ? r1 : bA);
           const int32_t gb0 = r0 - bA;
           const int32_t gb1 = r1 - bA;
-          const int32_t fb0 = q0 * lb + (gb0 < 0 ? 0 : gb0 > lb ? lb : gb0);
-          const int32_t fb1 = q1 * lb + (gb1 < 0 ? 0 : gb1 > lb ? lb : gb1);
+          const int32_t nA = dq * bA + (r1 < bA ? r1 : bA) - (r0 < bA ? r0 : bA);
+          const int32_t nB = dq * lb + (gb1 < 0 ? 0 : gb1 > lb ? lb : gb1) - (gb0 < 0 ? 0 : gb0 > lb ? lb : gb0);
           const int32_t wv = rI[ring];
           const int32_t sh = rS[ring];
-          const int32_t wA = (((fa1 - fa0) >> sh) * wv) >> 16;
-          const int32_t wB = (((fb1 - fb0) >> sh) * wv) >> 16;
+          const int32_t wA = ((nA >> sh) * wv) >> 16;
+          const int32_t wB = ((nB >> sh) * wv) >> 16;
           // the rest is the third colour: (wA A + wB B + (256 - wA - wB) C) / 256
           cr = c6 + ((wA * aR + wB * bR) >> 8);
           cg = c7 + ((wA * aG + wB * bG) >> 8);
@@ -796,7 +794,7 @@ static void face(const Top& t) {
       } else continue;
       if (a <= 0) continue;
       if (a > 256) a = 256;
-      a = (a * al) >> 8;
+      if (al != 256) a = (a * al) >> 8;
       if (cr > 255) cr = 255;
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;

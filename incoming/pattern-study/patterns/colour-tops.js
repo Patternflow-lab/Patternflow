@@ -213,7 +213,7 @@ function readKnobs(st, kv) {
 }
 
 const countOf = (st) => 1 + (((st.k1 + 4096) * 6 + 4096) >> 13);
-const RADII = [0, 7168, 6144, 4864, 4096, 3712, 3456, 3200]; // 256ths of an LED, by count
+const RADII = [0, 7168, 6144, 4864, 3840, 3712, 3456, 3200]; // 256ths of an LED, by count
 const handOf = (st) => 880 + Math.trunc((st.k2 * 2833) / 8192); // a fresh top's spin
 // the eye's hold, 16ths of a step
 const eyeOf = (st) => (st.k4 < 0 ? 192 + ((st.k4 * 176) >> 12) : 192 + ((st.k4 * 832) >> 12));
@@ -361,7 +361,7 @@ function begin(st) {
     const life = Math.trunc((((i + off) % st.n) * 256 + rndInt(st, 256)) / st.n); // 0 just spun .. 255 near falling
     const sg = t.w < 0 ? -1 : 1;
     const top = (st.w0 * t.hard) >> 8;
-    const low = (WC * 180) >> 8;
+    const low = (WC * 300) >> 8;
     const aw = top - (((top - low) * life) >> 8);
     t.w = sg * (aw > 60 ? aw : 60);
     if (aw < WC) t.th = 300 + (((WC - aw) * 9) >> 0);
@@ -793,20 +793,18 @@ function face(st, t) {
           const s1 = s0 + e;
           const bA = t.bA[ring];
           const lb = t.bB[ring] - bA;
-          const q0 = s0 >> 16;
+          // each colour's share of the arc: whole periods crossed, then the two ends' partial runs
+          const dq = (s1 >> 16) - (s0 >> 16);
           const r0 = s0 & 65535;
-          const q1 = s1 >> 16;
           const r1 = s1 & 65535;
-          const fa0 = q0 * bA + (r0 < bA ? r0 : bA);
-          const fa1 = q1 * bA + (r1 < bA ? r1 : bA);
           const gb0 = r0 - bA;
           const gb1 = r1 - bA;
-          const fb0 = q0 * lb + (gb0 < 0 ? 0 : gb0 > lb ? lb : gb0);
-          const fb1 = q1 * lb + (gb1 < 0 ? 0 : gb1 > lb ? lb : gb1);
+          const nA = dq * bA + (r1 < bA ? r1 : bA) - (r0 < bA ? r0 : bA);
+          const nB = dq * lb + (gb1 < 0 ? 0 : gb1 > lb ? lb : gb1) - (gb0 < 0 ? 0 : gb0 > lb ? lb : gb0);
           const wv = INV[ring];
           const sh = SHF[ring];
-          const wA = (((fa1 - fa0) >> sh) * wv) >> 16;
-          const wB = (((fb1 - fb0) >> sh) * wv) >> 16;
+          const wA = ((nA >> sh) * wv) >> 16;
+          const wB = ((nB >> sh) * wv) >> 16;
           // the rest is the third colour: (wA A + wB B + (256 - wA - wB) C) / 256
           cr = c6 + ((wA * aR + wB * bR) >> 8);
           cg = c7 + ((wA * aG + wB * bG) >> 8);
@@ -837,7 +835,7 @@ function face(st, t) {
       } else continue;
       if (a <= 0) continue;
       if (a > 256) a = 256;
-      a = (a * al) >> 8;
+      if (al !== 256) a = (a * al) >> 8;
       if (cr > 255) cr = 255;
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;
