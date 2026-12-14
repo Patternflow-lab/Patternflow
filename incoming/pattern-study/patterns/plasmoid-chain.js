@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Plasmoid Chain
 // Family:  reconnection
-// Idea:    Above the dark edge of the Sun after a flare, the thin hot current sheet that rises out of the cusp of the loop arcade tears into a chain of magnetic islands: they are born along it, grow, slide away from the reconnection point up out of the panel or down onto the cusp, swallow each other where they touch and flash, and each one that falls lights a burst of new loops that close white-hot under the sheet, shrink from a cusp into a round arch and cool through gold to red while their feet spread apart.
+// Idea:    Above the dark edge of the Sun after a flare, the thin hot current sheet that rises out of the cusp of the loop arcade tears into a chain of magnetic islands: they are born along it, grow, slide away from the reconnection point up out of the panel or down onto the cusp, swallow each other where they touch and flash, and each one that falls lights a burst of new loops that close white-hot under the sheet, shrink from a cusp into a round arch and cool through gold to red.
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,16 @@
 // @matrix 64x128
 // @knobs Lundquist=-1..1, View=0..4, Inflow=-1..1, Lean=0..1
 //
-// Knob 1: Lundquist. How readily the sheet tears. Low, it stays nearly whole and now and then grows one big island that drifts
-// slowly; high, it breaks into a long chain of small islands that swallow each other all the time.
+// Knob 1: Lundquist. How readily the sheet tears. Low, it stays nearly whole, a broad glowing sheet that now and then grows
+// one big island, and it reconnects slowly under a small dim arcade; high, it breaks into a long chain of small islands that
+// swallow each other all the time, and the faster reconnection builds a bigger, hotter arcade.
 // Knob 2: View. Where we look from. At 0 we look along the arcade, the sheet is a thin line and the islands are rings seen
-// end on; at 4 we look across it, the sheet opens into a fan and the islands into bars with dark wakes behind the falling ones.
-// Knob 3: Inflow. How fast field is carried into the sheet: slow, it glows faintly and few loops close; fast, the islands race,
-// the loops close hotter and more often and the arcade fills.
-// Knob 4: Lean. How far the sheet leans from the upright when the field pressing on it is lopsided: the islands slide up a
-// slanting track and the newest loops close with their tips pulled over to that side, while the old ones settle upright.
+// end on; turning it swings us up to 26 degrees off the axis, the sheet opens into a narrow fan, the islands tilt into
+// saucers and the loops part along the arcade.
+// Knob 3: Inflow. How fast field is carried into the sheet: slow, it glows faintly, few loops close and the arcade stays
+// small; fast, the islands race, the loops close hotter and more often and the arcade grows.
+// Knob 4: Lean. How far the sheet leans from the upright, up to 26 degrees, when the field pressing on it is lopsided: the
+// islands slide up a slanting track and the arcade under it leans the same way, its newest loops the most.
 
 const W = 64;
 const H = 128;
@@ -515,10 +517,10 @@ export function draw(display, params) {
   const st = params.st;
   LL.fill(0);
   LT.fill(0);
-  // where we look from: along the arcade at 0, across it at a quarter turn
+  // where we look from: along the arcade at 0, 26 degrees off it at the top of the knob
   const u2 = st.k2 >> 4;
   const u4 = (u2 * u2) >> 10;
-  const phi = (u4 * ((u4 * u2) >> 10)) >> 10; // 4096ths of a turn, 0 to 1024: 32, three degrees, at the opening
+  const phi = (((u4 * u2) >> 10) * 300) >> 10; // 4096ths of a turn: 37, three degrees, at the opening
   const sp = SIN[phi];
   const cp = COS(phi);
   // the sheet: strands across the arcade, each a slab two LEDs long and del thick, laid side by side along the axis and

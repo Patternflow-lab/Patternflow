@@ -560,10 +560,10 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // where we look from: along the arcade at 0, across it at a quarter turn
+  // where we look from: along the arcade at 0, 26 degrees off it at the top of the knob
   const int32_t u2 = k2V >> 4;
   const int32_t u4 = (u2 * u2) >> 10;
-  const int32_t phi = (u4 * ((u4 * u2) >> 10)) >> 10;
+  const int32_t phi = (((u4 * u2) >> 10) * 300) >> 10;
   const int32_t sp = SIN[phi];
   const int32_t cp = COS(phi);
   // the sheet
