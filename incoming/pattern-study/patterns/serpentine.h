@@ -589,12 +589,15 @@ static void head() {
   const int32_t hy = ny - 5 * ONE;
   const int32_t y0 = (hy >> 10) - 5;
   const int32_t x0 = (hx >> 10) - 4;
+  // lit from the front lamp's side: from below with the lamps on the stage, from above with them in the flies
+  const int32_t dir = clampi((LP[1] * ONE - hy) >> 10, -16, 16);
   for (int32_t j = 0; j < 11; j++) {
     const int32_t dy = (((y0 + j) * ONE + 512 - hy) * 7) >> 3;
+    const int32_t sh = clampi(150 + (((((y0 + j) * ONE + 512 - hy) >> 5) * dir) >> 3), 20, 256);
     for (int32_t i = 0; i < 9; i++) {
       const int32_t dx = (x0 + i) * ONE + 512 - hx;
       const int32_t d2 = ((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4)) >> 4;
-      const int32_t v = clampi(((2600 - d2) * 256) / 900, 0, 256);
+      const int32_t v = (clampi(((2900 - d2) * 256) / 1800, 0, 256) * sh) >> 8;
       const int32_t p = (j * 9 + i) * 3;
       HEAD[p] = v * ((LCOL[0] * 3 + 255 * 2) >> 2);
       HEAD[p + 1] = v * ((LCOL[1] * 3 + 170 * 2) >> 2);
