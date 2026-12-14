@@ -26,8 +26,8 @@ const TICK = 16667; // microseconds a step
 const R = 144; // rows in the ring: the panel and 8 above it and 8 below it
 const MAR = 8;
 const NB = (R >> 2) * (W >> 2); // 4 by 4 blocks the hand keeps count of
-const Z0 = 80; // the hand works from this panel row
-const Z1 = 122; // to this one
+const Z0 = 104; // the hand works from this panel row
+const Z1 = 126; // to this one
 const PULL = 16; // rows the sheet is pulled up at a time
 const PRE = 2700; // steps run before the first frame, 45 s
 const MAXO = 14; // things in a layer at once
@@ -151,6 +151,8 @@ function newState() {
     gen: 0, // the next sheet row to write into the bed
     nyL: 0, // where the next leaf goes, sheet rows
     nyT: 0,
+    sdL: 0, // which side the next leaf goes
+    sdT: 1,
     px: 0, // how far the paper has slid on the table, LEDs
     py: 0,
     tpx: 0, // and where it is sliding to
@@ -189,7 +191,8 @@ function readKnobs(st, kv) {
 // -------- the bed --------
 
 // a new thing in a layer, its middle on sheet row y
-function place(st, O, kind, y) {
+function place(st, li, kind, y) {
+  const O = li === 0 ? OL : OT;
   let o = -1;
   for (let k = 0; k < MAXO; k++)
     if (O[k * NF + 15] === 0) {
@@ -199,7 +202,9 @@ function place(st, O, kind, y) {
   if (o < 0) return;
   const a = rb(st, 4096);
   O[o] = kind;
-  O[o + 1] = (rb(st, 72) - 4) * 16 + 8;
+  // leaves and cloth each keep to one side and then the other, so they cross less
+  const sd = li === 0 ? (st.sdL ^= 1) : (st.sdT ^= 1);
+  O[o + 1] = ((sd === 1 ? 4 : 32) + rb(st, 28)) * 16 + 8;
   O[o + 2] = y * 16 + 8;
   O[o + 3] = cos4(a);
   O[o + 4] = sin4(a);
@@ -207,7 +212,7 @@ function place(st, O, kind, y) {
   let ext = 0;
   if (kind === 0) {
     // willow: length, widest half width, vein spacing, vein slant, tooth depth
-    O[o + 5] = (26 + rb(st, 22)) * 16;
+    O[o + 5] = (36 + rb(st, 20)) * 16;
     O[o + 6] = ((O[o + 5] * (44 + rb(st, 30))) >> 8) >> 1;
     O[o + 7] = 58 + rb(st, 22);
     O[o + 8] = 220 + rb(st, 160);
@@ -215,7 +220,7 @@ function place(st, O, kind, y) {
     ext = (((O[o + 5] >> 4) * 159) >> 8) + 4;
   } else if (kind === 1) {
     // maple: the middle lobe's length, five lobes about the base, vein spacing
-    O[o + 5] = (15 + rb(st, 9)) * 16;
+    O[o + 5] = (19 + rb(st, 8)) * 16;
     O[o + 7] = 54 + rb(st, 16);
     O[o + 8] = 260 + rb(st, 100);
     O[o + 10] = 10 + rb(st, 10);
@@ -228,16 +233,16 @@ function place(st, O, kind, y) {
     ext = (O[o + 5] >> 4) + 3;
   } else if (kind === 2) {
     // ginkgo: the fan's radius
-    O[o + 5] = (13 + rb(st, 8)) * 16;
+    O[o + 5] = (17 + rb(st, 8)) * 16;
     ext = (O[o + 5] >> 4) + 4;
   } else if (kind === 3) {
     // doily: radius
-    O[o + 5] = (10 + rb(st, 8)) * 16;
+    O[o + 5] = (14 + rb(st, 7)) * 16;
     ext = (O[o + 5] >> 4) + 3;
   } else {
     // cloth: half length and half width, a fray
-    O[o + 5] = (8 + rb(st, 8)) * 16;
-    O[o + 6] = (5 + rb(st, 6)) * 16;
+    O[o + 5] = (11 + rb(st, 7)) * 16;
+    O[o + 6] = (7 + rb(st, 6)) * 16;
     ext = isqrt((O[o + 5] >> 4) * (O[o + 5] >> 4) + (O[o + 6] >> 4) * (O[o + 6] >> 4)) + 6;
   }
   ext = ext | 0;
@@ -261,8 +266,8 @@ function willow(O, o, u, v) {
   const tooth = (u + ph + per * 64) % per;
   const hw = t > 24 && t < 240 ? hw0 - (((tooth * O[o + 10]) / per) | 0) : hw0;
   if (av >= hw) return 0;
-  let h = 136;
-  if (hw - av < 15) h = 198;
+  let h = 156;
+  if (hw - av < 15) h = 204;
   const w = u - ((av * O[o + 8]) >> 8);
   if (av > 10 && (w + ph + per * 64) % per < 13) {
     const vh = 230 - (((av * 40) / (hw0 > 16 ? hw0 : 16)) | 0);
@@ -292,8 +297,8 @@ function maple(O, o, dx, dy) {
     const tooth = (u + ph + per * 64) % per;
     const hw = t > 60 ? hw0 - (((tooth * O[o + 10]) / per) | 0) : hw0;
     if (av >= hw) continue;
-    let g = 134;
-    if (hw - av < 15) g = 196;
+    let g = 156;
+    if (hw - av < 15) g = 204;
     const w = u - ((av * O[o + 8]) >> 8);
     if (av > 10 && (w + ph + per * 64) % per < 13) g = 222;
     if (av < 11 - (t >> 5)) g = 250;
@@ -325,7 +330,7 @@ function ginkgo(O, o, u, v) {
   if (re - r < 15) return 194;
   const per = r > 180 ? 90 : r > 90 ? 180 : 360;
   if ((a + (O[o + 9] & 63)) % per < ((per * 86) >> 8)) return 214;
-  return 130;
+  return 156;
 }
 
 // a doily: a rosette, two rings, spokes and a net between them, arches out to a scalloped edge
@@ -390,8 +395,8 @@ function bedRow(st, s) {
   const rr = (s % R) * W;
   for (let x = 0; x < W; x++) {
     // the table's grain, long and wavering
-    const gv = x * 52 + (SIN[(s * 19) & 4095] >> 5) + (SIN[(s * 53 + x * 97) & 4095] >> 7);
-    const g = ((gv >> 6) & 15) < 3 ? 72 : 22;
+    const gv = x * 128 + (SIN[(s * 19) & 4095] >> 5) + (SIN[(s * 53 + x * 97) & 4095] >> 7);
+    const g = ((gv >> 6) & 15) < 2 ? 126 : 30;
     HL[rr + x] = g;
     HT[rr + x] = g;
   }
@@ -430,14 +435,14 @@ function bedRow(st, s) {
 
 // bring sheet row s into the ring: place what starts near it, write the bed, clear the paper
 function newRow(st, s) {
-  while (st.nyL <= s + 34) {
+  while (st.nyL <= s + 44) {
     const k = rb(st, 8);
-    place(st, OL, k < 4 ? 0 : k < 6 ? 1 : 2, st.nyL);
-    st.nyL += 6 + rb(st, 7);
+    place(st, 0, k < 4 ? 0 : k < 6 ? 1 : 2, st.nyL);
+    st.nyL += 17 + rb(st, 12);
   }
-  while (st.nyT <= s + 34) {
-    place(st, OT, rb(st, 8) < 3 ? 3 : 4, st.nyT);
-    st.nyT += 11 + rb(st, 11);
+  while (st.nyT <= s + 44) {
+    place(st, 1, rb(st, 8) < 3 ? 3 : 4, st.nyT);
+    st.nyT += 21 + rb(st, 14);
   }
   bedRow(st, s);
   const rr = (s % R) * W;
@@ -517,7 +522,7 @@ function sweep(st, ax, ay, bx, by) {
       if (qx < 0 || qx >= W) continue;
       let lv = (e * inv) >> 8;
       if (lv > 255) lv = 255;
-      const al = (EDGE[(((((v + half) * 32) / 2817) | 0) + st.edge) & 31] * 3) >> 3; // a crossing lays this share
+      const al = (EDGE[(((((v + half) * 32) / 2817) | 0) + st.edge) & 31] * 5) >> 3; // a crossing lays this share
       const p = pr + qx;
       const wa = WA[p];
       const lay = (al * lv) >> 8;
@@ -606,7 +611,7 @@ function step(st) {
     st.tpx = nx;
     st.tpy = ny;
   }
-  if (e2 < 5084) {
+  if (e2 < 10000) {
     st.col = (st.col + 1 + ((e3 >>> 4) % 3)) & 3;
     st.lean = -st.lean;
     st.edge = (e3 >>> 20) & 31;
@@ -681,6 +686,8 @@ function begin(st) {
   st.top = 64;
   st.nyL = st.top - MAR - 6;
   st.nyT = st.top - MAR - 10;
+  st.sdL = 0;
+  st.sdT = 1;
   for (let k = 0; k < MAXO * NF; k++) {
     OL[k] = 0;
     OT[k] = 0;
