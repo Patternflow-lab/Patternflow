@@ -938,5 +938,6 @@
   "imitation": { "label": "한 몸짓을 돌려 받는 카논", "color": "#f4a6d7" },
   "pleat": { "label": "주름이 삼킨 종이", "color": "#c98b6b" },
   "gridlock": { "label": "엇갈려 건너다 비스듬히 막히는 무리", "color": "#e0a43a" },
-  "balancing": { "label": "무게를 맞춰 얹는 돌탑", "color": "#b8a48a" }
+  "balancing": { "label": "무게를 맞춰 얹는 돌탑", "color": "#b8a48a" },
+  "overflow": { "label": "넘쳐 아래로 나누는 잔", "color": "#e86a9c" }
 }
