@@ -508,6 +508,8 @@ static void step() {
   // pressed air seeps out through the weave
   if (press > 0) air -= press >> 1;
   if (air < 0) air = 0;
+  // the cloth holds a dome about three quarters as high as it is wide across the middle, and the rest blows out under the rim
+  if (air > rimMean + 8192) air = rimMean + 8192;
   // the cloth, two half steps a step
   const int32_t c2 = 77 - ((slack * 46) >> 13);
   const int32_t fall = ((9 + ((slack * 6) >> 13)) >> 1) - (press >> 1);
