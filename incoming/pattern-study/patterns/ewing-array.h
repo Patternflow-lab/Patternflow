@@ -45,6 +45,8 @@ float gripK = 0.0f, latticeK = 2.0f, oilK = 0.0f, magnetK = 0.06f;  // where the
 static int16_t QS[1025];
 static int16_t AT[1025];
 static int16_t GL[256];
+static int16_t LF[256];
+static int16_t BF[256];
 static int32_t PX[N], PY[N], JX[N], JY[N], A[N], WV[N], TQ[N];
 static uint8_t NBN[N];
 static uint8_t NBQ[N * NB];
@@ -57,7 +59,7 @@ static uint8_t* FB = nullptr;
 static uint32_t seed = 1;
 static int32_t k1V = 0, k2V = 2048, k3V = 0, k4V = 245;
 static int32_t lat = -1;
-static int32_t p1 = 0, p2 = 0, p3 = 0, pl = 0;
+static int32_t p1 = 0, p2 = 0, p3 = 0, pl = 0, pm = 0;
 static int32_t tap = 0;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -169,7 +171,8 @@ static void step() {
   p1 = (p1 + 7) & 65535;
   p2 = (p2 + 11) & 65535;
   p3 = (p3 + 5) & 65535;
-  pl = (pl + 2) & 65535;
+  pl = (pl + 4) & 65535;
+  pm = (pm + 3) & 65535;
   const int32_t mx = 512 + fdiv(900 * sn(p1), 16384);
   const int32_t my = 1024 + fdiv(1500 * sn(p2 + 9000), 16384);
   const int32_t mg = (p3 * 3 + fdiv(12000 * sn(p1 + p2), 16384)) & 65535;
@@ -231,6 +234,7 @@ static void begin() {
   p2 = rndInt(65536);
   p3 = rndInt(65536);
   pl = rndInt(65536);
+  pm = rndInt(65536);
   tap = 600 + rndInt(1200);
   lay();
   for (int32_t k = 0; k < PRE; k++) step();
@@ -261,8 +265,12 @@ void setup() {
     if (c < 0) c = 0;
     int32_t v = c;
     v = (v * v) / 16384;
-    v = (v * v) / 16384;
     GL[k] = (int16_t)(v >> 6);
+  }
+  // the lamp 44 LEDs over the board: light on a needle (never below 150) and on the board, 256ths
+  for (int32_t i = 0; i < 256; i++) {
+    LF[i] = (int16_t)(150 + (106 * 1936) / (1936 + 64 * i));
+    BF[i] = (int16_t)((256 * 1936) / (1936 + 64 * i));
   }
   if (!FR) {
     FR = (uint8_t*)PFMem::alloc(NPIX);
@@ -299,24 +307,47 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(FR, 7, NPIX);
-  memset(FG, 8, NPIX);
-  memset(FB, 13, NPIX);
-  const int32_t lamp = pl;
+  // the lamp wanders over the board, and the board shows the pool it throws
+  const int32_t lx = 512 + fdiv(560 * sn(pl), 16384);
+  const int32_t ly = 1024 + fdiv(1000 * sn(pm + 20000), 16384);
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t dy = y * 16 + 8 - ly;
+    const int32_t dy2 = dy * dy;
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t dx = x * 16 + 8 - lx;
+      const int32_t i = (dx * dx + dy2) >> 14;
+      const int32_t f = BF[i > 255 ? 255 : i];
+      const int p = y * W + x;
+      FR[p] = (uint8_t)(7 + ((16 * f) >> 8));
+      FG[p] = (uint8_t)(8 + ((13 * f) >> 8));
+      FB[p] = (uint8_t)(13 + ((9 * f) >> 8));
+    }
+  }
   for (int k = 0; k < N; k++) {
     const int32_t a = A[k];
     const int32_t ca = cs(a);
     const int32_t sa = sn(a);
-    const int32_t g = GL[((a - lamp) & 32767) >> 7];
     const int32_t cx = PX[k];
     const int32_t cy = PY[k];
+    // light on this needle, and its shine: across the line to the lamp, or swinging through that angle
+    const int32_t ex = cx - lx;
+    const int32_t ey = cy - ly;
+    const int32_t li = (ex * ex + ey * ey) >> 14;
+    const int32_t L = LF[li > 255 ? 255 : li];
+    const int32_t wv = WV[k] < 0 ? -WV[k] : WV[k];
+    int32_t gl = GL[((a - atan2i(ey, ex) - 16384) & 32767) >> 7] + (wv >> 4);
+    if (gl > 256) gl = 256;
+    const int32_t g = (gl * L) >> 8;
+    const int32_t nr = ((180 * L) >> 8) + ((75 * g) >> 8);
+    const int32_t ng = ((28 * L) >> 8) + ((170 * g) >> 8);
+    const int32_t nb = ((24 * L) >> 8) + ((150 * g) >> 8);
+    const int32_t sr = ((100 * L) >> 8) + ((155 * g) >> 8);
+    const int32_t sg = ((112 * L) >> 8) + ((143 * g) >> 8);
+    const int32_t sb = ((136 * L) >> 8) + ((119 * g) >> 8);
     const int32_t x0 = imax(0, (cx - HALF - 16) >> 4);
     const int32_t x1 = imin(W - 1, (cx + HALF + 16) >> 4);
     const int32_t y0 = imax(0, (cy - HALF - 16) >> 4);
     const int32_t y1 = imin(H - 1, (cy + HALF + 16) >> 4);
-    // the two halves' colours for this needle's shine
-    const int32_t nr = 196 + ((50 * g) >> 8), ng = 30 + ((150 * g) >> 8), nb = 26 + ((130 * g) >> 8);
-    const int32_t sr = 112 + ((128 * g) >> 8), sg = 124 + ((120 * g) >> 8), sb = 150 + ((96 * g) >> 8);
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t py = y * 16 + 8 - cy;
       for (int32_t x = x0; x <= x1; x++) {

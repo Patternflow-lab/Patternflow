@@ -91,15 +91,23 @@ function pow2(b, y) {
   const v = b * fr;
   return e >= 0 ? (v >> 12) << e : v >> (12 - e);
 }
-// how much a needle shines for its angle to the lamp's line (half turns in 256 steps), 256ths: cos^4 of twice the angle
+// how much a needle shines for its angle across the line to the lamp (half turns in 256 steps), 256ths: cos^2 of
+// twice the angle
 const GL = new Int32Array(256);
 for (let k = 0; k < 256; k++) {
   let c = cs(k * 256);
   if (c < 0) c = 0;
   let v = c; // 16384ths
   v = Math.floor((v * v) / 16384);
-  v = Math.floor((v * v) / 16384);
   GL[k] = v >> 6;
+}
+// the lamp hangs 44 LEDs over the board: how much light reaches a spot (d^2 in steps of 64 square LEDs), 256ths,
+// for the needles (never below 150) and for the board
+const LF = new Int32Array(256);
+const BF = new Int32Array(256);
+for (let i = 0; i < 256; i++) {
+  LF[i] = 150 + Math.floor((106 * 1936) / (1936 + 64 * i));
+  BF[i] = Math.floor((256 * 1936) / (1936 + 64 * i));
 }
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
@@ -144,6 +152,7 @@ function newState() {
     p2: 0,
     p3: 0,
     pl: 0,
+    pm: 0,
     tap: 0, // steps to the next knock on the board
     tacc: 0,
     init: false,
@@ -195,7 +204,8 @@ function step(st) {
   st.p1 = (st.p1 + 7) & 65535;
   st.p2 = (st.p2 + 11) & 65535;
   st.p3 = (st.p3 + 5) & 65535;
-  st.pl = (st.pl + 2) & 65535;
+  st.pl = (st.pl + 4) & 65535;
+  st.pm = (st.pm + 3) & 65535;
   // the magnet: wanders round the board on two slow swings, sometimes right over it, and turns as it goes
   const mx = 512 + Math.floor((900 * sn(st.p1)) / 16384);
   const my = 1024 + Math.floor((1500 * sn(st.p2 + 9000)) / 16384);
@@ -260,6 +270,7 @@ function begin(st) {
   st.p2 = rndInt(st, 65536);
   st.p3 = rndInt(st, 65536);
   st.pl = rndInt(st, 65536);
+  st.pm = rndInt(st, 65536);
   st.tap = 600 + rndInt(st, 1200);
   lay(st);
   for (let k = 0; k < PRE; k++) step(st);
@@ -285,17 +296,44 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  FR.fill(7);
-  FG.fill(8);
-  FB.fill(13);
-  const lamp = st.pl;
+  // the lamp wanders over the board, and the board shows the pool it throws
+  const lx = 512 + Math.floor((560 * sn(st.pl)) / 16384);
+  const ly = 1024 + Math.floor((1000 * sn(st.pm + 20000)) / 16384);
+  for (let y = 0; y < H; y++) {
+    const dy = y * 16 + 8 - ly;
+    const dy2 = dy * dy;
+    for (let x = 0; x < W; x++) {
+      const dx = x * 16 + 8 - lx;
+      const i = (dx * dx + dy2) >> 14;
+      const f = BF[i > 255 ? 255 : i];
+      const p = y * W + x;
+      FR[p] = 7 + ((16 * f) >> 8);
+      FG[p] = 8 + ((13 * f) >> 8);
+      FB[p] = 13 + ((9 * f) >> 8);
+    }
+  }
   for (let k = 0; k < N; k++) {
     const a = A[k];
     const ca = cs(a); // 16384ths
     const sa = sn(a);
-    const g = GL[((a - lamp) & 32767) >> 7]; // 256ths
     const cx = PX[k];
     const cy = PY[k];
+    // light on this needle, and its shine: brightest when it lies across the line to the lamp, or when it swings
+    // fast enough to pass through that angle within the frame
+    const ex = cx - lx;
+    const ey = cy - ly;
+    const li = (ex * ex + ey * ey) >> 14;
+    const L = LF[li > 255 ? 255 : li];
+    const wv = WV[k] < 0 ? -WV[k] : WV[k];
+    let gl = GL[((a - atan2i(ey, ex) - 16384) & 32767) >> 7] + (wv >> 4);
+    if (gl > 256) gl = 256;
+    const g = (gl * L) >> 8;
+    const nr = ((180 * L) >> 8) + ((75 * g) >> 8);
+    const ng = ((28 * L) >> 8) + ((170 * g) >> 8);
+    const nb = ((24 * L) >> 8) + ((150 * g) >> 8);
+    const sr = ((100 * L) >> 8) + ((155 * g) >> 8);
+    const sg = ((112 * L) >> 8) + ((143 * g) >> 8);
+    const sb = ((136 * L) >> 8) + ((119 * g) >> 8);
     const x0 = Math.max(0, (cx - HALF - 16) >> 4);
     const x1 = Math.min(W - 1, (cx + HALF + 16) >> 4);
     const y0 = Math.max(0, (cy - HALF - 16) >> 4);
@@ -314,18 +352,9 @@ export function draw(display, params) {
         if (cov <= 0) continue;
         const cv = cov > 16 ? 16 : cov;
         const p = y * W + x;
-        let r;
-        let gg;
-        let bb;
-        if (u > 0) {
-          r = 196 + ((50 * g) >> 8);
-          gg = 30 + ((150 * g) >> 8);
-          bb = 26 + ((130 * g) >> 8);
-        } else {
-          r = 112 + ((128 * g) >> 8);
-          gg = 124 + ((120 * g) >> 8);
-          bb = 150 + ((96 * g) >> 8);
-        }
+        const r = u > 0 ? nr : sr;
+        const gg = u > 0 ? ng : sg;
+        const bb = u > 0 ? nb : sb;
         FR[p] = FR[p] + (((r - FR[p]) * cv) >> 4);
         FG[p] = FG[p] + (((gg - FG[p]) * cv) >> 4);
         FB[p] = FB[p] + (((bb - FB[p]) * cv) >> 4);
