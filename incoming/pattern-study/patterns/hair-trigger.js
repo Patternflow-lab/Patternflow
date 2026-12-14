@@ -289,7 +289,7 @@ function stepBalls(st) {
       st.vx[i] = (st.vx[i] * 216) >> 8;
       st.vy[i] = (st.vy[i] * 216) >> 8;
       if (st.bg[i] > 0) {
-        st.bg[i] -= (st.bg[i] >> 7) + 2;
+        st.bg[i] -= (st.bg[i] >> 4) + 8;
         if (st.bg[i] < 0) st.bg[i] = 0;
       }
     } else {

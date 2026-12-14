@@ -261,7 +261,7 @@ static int32_t stepBalls() {
       vx[i] = (vx[i] * 216) >> 8;
       vy[i] = (vy[i] * 216) >> 8;
       if (bg[i] > 0) {
-        bg[i] -= (bg[i] >> 7) + 2;
+        bg[i] -= (bg[i] >> 4) + 8;
         if (bg[i] < 0) bg[i] = 0;
       }
     } else {
