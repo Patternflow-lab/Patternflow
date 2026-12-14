@@ -936,5 +936,6 @@
   "maserdisk": { "label": "속도가 맞는 길에서만 켜지는 메이저 원반", "color": "#ff7a4a" },
   "lagbeam": { "label": "빛의 걸음에 휘는 빛살", "color": "#b9c4e8" },
   "imitation": { "label": "한 몸짓을 돌려 받는 카논", "color": "#f4a6d7" },
-  "pleat": { "label": "주름이 삼킨 종이", "color": "#c98b6b" }
+  "pleat": { "label": "주름이 삼킨 종이", "color": "#c98b6b" },
+  "gridlock": { "label": "엇갈려 건너다 비스듬히 막히는 무리", "color": "#e0a43a" }
 }
