@@ -36,7 +36,9 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W;
 constexpr int32_t H = FRAME_H;
 constexpr int32_t TICK = 16667;   // microseconds a step, 60 a second
-constexpr int32_t PRE = 600;      // steps run before the first frame
+constexpr int32_t PREMAX = 900;   // steps run at most before the first frame
+constexpr int32_t PREFIRED = 10;  // and the traps the first run has set off by then
+constexpr int32_t PREQUIET = 30;  // steps of quiet before another goes off while it warms up
 constexpr int32_t NT = 72;        // traps: 13 rows of 6 and 5 alternately
 constexpr int32_t NB = 256;       // balls at most
 constexpr int32_t G = 24;         // gravity, 256ths of an LED a step a step
@@ -48,6 +50,9 @@ constexpr int32_t RECOCK = 12;    // steps the hand takes to set it again
 constexpr int32_t DROPGAP = 8;    // steps between the balls it tosses on
 constexpr int32_t RHIT = 1152;    // a landing this near a loaded trap's middle trips it
 constexpr int32_t RPAD = 56;      // a trap's cup, 3.5 LEDs in 16ths
+constexpr int32_t HOP = 512;      // a trap that snaps hops up to 2 LEDs aside
+constexpr int32_t MIND = 2048;    // and never lands nearer than 8 LEDs to another
+constexpr int32_t EDGE = 1152;    // nor nearer than 4.5 LEDs to the panel's edge
 constexpr int32_t NPAL = 6;
 
 float loadK = 0.0f, bouncesK = 2.0f, throwK = 0.0f, rearmK = 0.06f;  // where the Lab opens them
@@ -68,6 +73,7 @@ static int8_t ts[NT];  // 0 loaded, 1 tripped, 2 snapping, 3 spent, 4 recocking,
 static int32_t tm[NT], tg[NT];
 static int8_t got[NT], sent[NT];
 static int8_t tc[NT * 3];
+static int32_t jx[NT], jy[NT];  // its hop a step while it snaps
 // balls
 static int8_t bs[NB];  // -1 none, 0 flying, 1 on the floor, 2 on its way to a trap
 static int32_t bx[NB], by[NB], bz[NB], vx[NB], vy[NB], vz[NB];
@@ -80,7 +86,7 @@ static uint32_t seed = 1;
 static bool inited = false;
 static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
-static int32_t hx = 0, hy = 0, hand = 0, quiet = 0, waitF = 0, first = 1;
+static int32_t hx = 0, hy = 0, hand = 0, quiet = 0, waitF = 0, pre = 0, fired = 0;
 
 static bool ready() { return BG && FB; }
 
@@ -147,7 +153,19 @@ static int32_t freeBall() {
   return -1;
 }
 
-// a trap goes off: its rim flashes and its balls fly
+static bool crowded(int32_t k, int32_t x, int32_t y) {
+  if (x < EDGE || x > W * 256 - EDGE || y < EDGE || y > H * 256 - EDGE) return true;
+  const int32_t md = (MIND >> 4) * (MIND >> 4);
+  for (int32_t j = 0; j < NT; j++) {
+    if (j == k) continue;
+    const int32_t dx = (x - tx[j]) >> 4;
+    const int32_t dy = (y - ty[j]) >> 4;
+    if (dx * dx + dy * dy < md) return true;
+  }
+  return false;
+}
+
+// a trap goes off: its rim flashes, its balls fly and it hops aside
 static void fire(int32_t k) {
   const int32_t n = loadOf();
   const int32_t reach = reachOf();
@@ -170,9 +188,18 @@ static void fire(int32_t k) {
     bc[i] = tc[k * 3 + j];
     bg[i] = 4096;
   }
+  int32_t ox = rndInt(2 * HOP + 1) - HOP;
+  int32_t oy = rndInt(2 * HOP + 1) - HOP;
+  if (crowded(k, tx[k] + ox, ty[k] + oy)) {
+    ox = 0;
+    oy = 0;
+  }
+  jx[k] = ox / SNAPN;
+  jy[k] = oy / SNAPN;
   ts[k] = 2;
   tm[k] = SNAPN;
   tg[k] = 0;
+  fired++;
 }
 
 static int32_t trapAt(int32_t x, int32_t y) {
@@ -312,6 +339,8 @@ static int32_t stepTraps() {
         break;
       case 2:
         busy++;
+        tx[k] += jx[k];
+        ty[k] += jy[k];
         if (--tm[k] <= 0) ts[k] = 3;
         break;
       case 4:
@@ -370,25 +399,9 @@ static void step() {
     quiet = 0;
     return;
   }
-  if (++quiet < waitF) return;
+  if (++quiet < (pre ? PREQUIET : waitF)) return;
   quiet = 0;
-  waitF = ((180 + rndInt(480)) * (rearmOf() + 27)) >> 6;
-  if (first) {
-    first = 0;
-    int32_t best = 0;
-    int32_t bd = 0x7fffffff;
-    for (int32_t k = 0; k < NT; k++) {
-      const int32_t dx = (tx[k] >> 8) - 32;
-      const int32_t dy = (ty[k] >> 8) - 44;
-      if (dx * dx + dy * dy < bd) {
-        bd = dx * dx + dy * dy;
-        best = k;
-      }
-    }
-    ts[best] = 1;
-    tm[best] = 1;
-    return;
-  }
+  waitF = ((60 + rndInt(240)) * (rearmOf() + 27)) >> 6;
   int32_t c = 0;
   for (int32_t k = 0; k < NT; k++)
     if (ts[k] == 0) c++;
@@ -421,6 +434,8 @@ static void begin() {
       tg[k] = 0;
       got[k] = 0;
       sent[k] = 0;
+      jx[k] = 0;
+      jy[k] = 0;
       for (int32_t j = 0; j < 3; j++) tc[k * 3 + j] = (int8_t)rndInt(NPAL);
       k++;
     }
@@ -430,9 +445,24 @@ static void begin() {
   hy = 64 << 8;
   hand = 0;
   quiet = 0;
-  first = 1;
-  waitF = PRE - 150;
-  for (int32_t s = 0; s < PRE; s++) step();
+  fired = 0;
+  int32_t best = 0;
+  int32_t bd = 0x7fffffff;
+  for (int32_t k = 0; k < NT; k++) {
+    const int32_t dx = (tx[k] >> 8) - 32;
+    const int32_t dy = (ty[k] >> 8) - 44;
+    if (dx * dx + dy * dy < bd) {
+      bd = dx * dx + dy * dy;
+      best = k;
+    }
+  }
+  ts[best] = 1;
+  tm[best] = 1;
+  waitF = ((60 + rndInt(240)) * (rearmOf() + 27)) >> 6;
+  pre = 1;
+  for (int32_t s = 0; s < PREMAX && fired < PREFIRED; s++) step();
+  pre = 0;
+  quiet = 0;
 }
 
 // -------- drawing --------

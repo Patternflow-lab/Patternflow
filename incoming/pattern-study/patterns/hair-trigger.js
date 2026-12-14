@@ -22,7 +22,9 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
-const PRE = 600; // steps run before the first frame
+const PREMAX = 900; // steps run at most before the first frame
+const PREFIRED = 10; // and the traps the first run has set off by then
+const PREQUIET = 30; // steps of quiet before another goes off while it warms up
 const NT = 72; // traps: 13 rows of 6 and 5 alternately
 const NB = 256; // balls at most
 const G = 24; // gravity, 256ths of an LED a step a step
@@ -34,6 +36,9 @@ const RECOCK = 12; // steps the hand takes to set it again
 const DROPGAP = 8; // steps between the balls it tosses on
 const RHIT = 1152; // a landing this near a loaded trap's middle trips it, 4.5 LEDs
 const RPAD = 56; // a trap's cup, 3.5 LEDs in 16ths
+const HOP = 512; // a trap that snaps hops up to 2 LEDs aside
+const MIND = 2048; // and never lands nearer than 8 LEDs to another
+const EDGE = 1152; // nor nearer than 4.5 LEDs to the panel's edge
 const RATES = [104, 76, 54, 38, 27, 19, 13, 9, 7]; // steps a trap for the hand, by Rearm
 // ball colours when lit
 const PAL = [
@@ -108,6 +113,8 @@ function newState() {
     got: new Int32Array(NT), // balls that have landed on it while loading
     sent: new Int32Array(NT), // balls the hand has sent to it while loading
     tc: new Int32Array(NT * 3), // its balls' colours
+    jx: new Int32Array(NT), // its hop a step while it snaps
+    jy: new Int32Array(NT),
     // balls
     bs: new Int32Array(NB), // -1 none, 0 flying, 1 on the floor, 2 on its way to a trap
     bx: new Int32Array(NB),
@@ -127,7 +134,8 @@ function newState() {
     hand: 0,
     quiet: 0,
     wait: 0,
-    first: 1,
+    pre: 0,
+    fired: 0,
   };
 }
 
@@ -172,7 +180,19 @@ function freeBall(st) {
   return -1;
 }
 
-// a trap goes off: its bar snaps over and its balls fly
+// whether a trap hopping to this point would land too near another
+function crowded(st, k, x, y) {
+  if (x < EDGE || x > W * 256 - EDGE || y < EDGE || y > H * 256 - EDGE) return true;
+  for (let j = 0; j < NT; j++) {
+    if (j === k) continue;
+    const dx = (x - st.tx[j]) >> 4;
+    const dy = (y - st.ty[j]) >> 4;
+    if (dx * dx + dy * dy < (MIND >> 4) * (MIND >> 4)) return true;
+  }
+  return false;
+}
+
+// a trap goes off: its rim flashes, its balls fly and it hops aside
 function fire(st, k) {
   const n = loadOf(st);
   const reach = reachOf(st);
@@ -195,9 +215,18 @@ function fire(st, k) {
     st.bc[i] = st.tc[k * 3 + j];
     st.bg[i] = 4096;
   }
+  let ox = rndInt(st, 2 * HOP + 1) - HOP;
+  let oy = rndInt(st, 2 * HOP + 1) - HOP;
+  if (crowded(st, k, st.tx[k] + ox, st.ty[k] + oy)) {
+    ox = 0;
+    oy = 0;
+  }
+  st.jx[k] = (ox / SNAPN) | 0;
+  st.jy[k] = (oy / SNAPN) | 0;
   st.ts[k] = 2;
   st.tm[k] = SNAPN;
   st.tg[k] = 0;
+  st.fired++;
 }
 
 // the loaded trap whose base holds this point, or -1
@@ -339,6 +368,8 @@ function stepTraps(st) {
         break;
       case 2:
         busy++;
+        st.tx[k] += st.jx[k];
+        st.ty[k] += st.jy[k];
         if (--st.tm[k] <= 0) st.ts[k] = 3;
         break;
       case 4:
@@ -398,26 +429,9 @@ function step(st) {
     st.quiet = 0;
     return;
   }
-  if (++st.quiet < st.wait) return;
+  if (++st.quiet < (st.pre ? PREQUIET : st.wait)) return;
   st.quiet = 0;
-  st.wait = ((180 + rndInt(st, 480)) * (rearmOf(st) + 27)) >> 6;
-  if (st.first) {
-    // the first run starts from the trap nearest the middle of the upper half
-    st.first = 0;
-    let best = 0;
-    let bd = 0x7fffffff;
-    for (let k = 0; k < NT; k++) {
-      const dx = (st.tx[k] >> 8) - 32;
-      const dy = (st.ty[k] >> 8) - 44;
-      if (dx * dx + dy * dy < bd) {
-        bd = dx * dx + dy * dy;
-        best = k;
-      }
-    }
-    st.ts[best] = 1;
-    st.tm[best] = 1;
-    return;
-  }
+  st.wait = ((60 + rndInt(st, 240)) * (rearmOf(st) + 27)) >> 6;
   let c = 0;
   for (let k = 0; k < NT; k++) if (st.ts[k] === 0) c++;
   if (c === 0) return;
@@ -452,9 +466,25 @@ function begin(st) {
   for (let i = 0; i < NB; i++) st.bs[i] = -1;
   st.hx = 32 << 8;
   st.hy = 64 << 8;
-  // the floor waits, loaded, and a trap goes off as the first frame comes
-  st.wait = PRE - 150;
-  for (let s = 0; s < PRE; s++) step(st);
+  // the first run starts from the trap nearest the middle of the upper half, and the
+  // first frame comes once it has taken hold, or after fifteen seconds of fizzles
+  let best = 0;
+  let bd = 0x7fffffff;
+  for (let k = 0; k < NT; k++) {
+    const dx = (st.tx[k] >> 8) - 32;
+    const dy = (st.ty[k] >> 8) - 44;
+    if (dx * dx + dy * dy < bd) {
+      bd = dx * dx + dy * dy;
+      best = k;
+    }
+  }
+  st.ts[best] = 1;
+  st.tm[best] = 1;
+  st.wait = ((60 + rndInt(st, 240)) * (rearmOf(st) + 27)) >> 6;
+  st.pre = 1;
+  for (let s = 0; s < PREMAX && st.fired < PREFIRED; s++) step(st);
+  st.pre = 0;
+  st.quiet = 0;
 }
 
 export function update(dt, input, params) {
