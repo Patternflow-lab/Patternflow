@@ -931,5 +931,6 @@
   "phasewrap": { "label": "되돌아서는 별의 껍질", "color": "#c8a86a" },
   "blowout": { "label": "빛에 밀려 나는 먼지", "color": "#a9c4e8" },
   "redshift": { "label": "지평선에서 멎는 빛", "color": "#b8321e" },
-  "propeller": { "label": "회전 자기장에 튕겨 나가는 가스", "color": "#e08a2c" }
+  "propeller": { "label": "회전 자기장에 튕겨 나가는 가스", "color": "#e08a2c" },
+  "windtorus": { "label": "펄서 바람의 고리와 잔물결", "color": "#6f8cff" }
 }
