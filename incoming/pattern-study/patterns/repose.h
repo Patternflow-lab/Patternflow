@@ -879,7 +879,7 @@ void draw() {
     if (WFD[i] >= FDRAW) addContact(i, WSG[i] * 4096, 0, WFD[i]);
     if (LFD[i] >= FDRAW) addContact(i, LNX[i], LNY[i], LFD[i]);
   }
-  const int32_t sc = 96 + ((k2V * 3) >> 4);
+  const int32_t sc = 128 + ((k2V * 5) >> 4);
   for (int32_t i = 0; i < N; i++)
     if (ON[i] != 0) drawDisc(i, sc);
   if (tn > TLN) {

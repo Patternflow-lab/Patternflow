@@ -836,7 +836,7 @@ export function draw(display, params) {
     if (st.wfd[i] >= FDRAW) addContact(i, st.wsg[i] * 4096, 0, st.wfd[i]);
     if (st.lfd[i] >= FDRAW) addContact(i, st.lnx[i], st.lny[i], st.lfd[i]);
   }
-  const sc = 96 + ((st.k2 * 3) >> 4);
+  const sc = 128 + ((st.k2 * 5) >> 4);
   for (let i = 0; i < N; i++) if (st.on[i] !== 0) drawDisc(st, i, sc);
   if (tn > TLN) {
     // more LEDs than the list holds: send the whole frame
