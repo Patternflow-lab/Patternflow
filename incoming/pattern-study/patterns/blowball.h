@@ -325,8 +325,10 @@ static void step() {
       continue;
     }
     FPH[k] = (FPH[k] + 300 + (k & 63)) & 65535;
-    const int32_t tvx = tvx0 + ((sinA(FPH[k]) * wob) >> 23);
-    const int32_t tvy = fall + ((sinA((FPH[k] * 3 + 9000) & 65535) * wob) >> 23);
+    // each parachute catches the air its own amount, so a bite pulls out into a stream
+    const int32_t cat = 160 + ((k * 37) & 191);
+    const int32_t tvx = ((tvx0 * cat) >> 8) + ((sinA(FPH[k]) * wob) >> 23);
+    const int32_t tvy = ((fall * (448 - cat)) >> 8) + ((sinA((FPH[k] * 3 + 9000) & 65535) * wob) >> 23);
     FVX[k] += (tvx - FVX[k]) >> 5;
     FVY[k] += (tvy - FVY[k]) >> 5;
     FX[k] += FVX[k];
