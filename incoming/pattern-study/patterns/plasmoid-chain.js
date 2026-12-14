@@ -430,7 +430,8 @@ function step(st) {
   const lrate = (((st.fin * 9) >> 6) * P2[1024 + ((st.k1 * 640) >> 12)]) >> 12; // 65536ths a step, about 0.5 a second at the opening
   if (rndInt(st, 65536) < lrate) {
     const heat = Math.min(4096, 2900 + ((st.fin * 300) >> 12) + ((st.k1 * 500) >> 12) + rndInt(st, 600));
-    newLoop(st, st.dn + rndInt(st, 2049) - 1024, heat, rndInt(st, 2 * AX + 1) - AX);
+    const d = st.dn + rndInt(st, 2049) - 1024;
+    newLoop(st, d, heat, rndInt(st, AX + 1) + rndInt(st, AX + 1) - AX); // more of them in the arcade's middle
   }
   for (let i = 0; i < NL; i++) {
     if (!st.lon[i]) continue;
@@ -552,7 +553,7 @@ export function draw(display, params) {
     for (let j = 0; j < NA; j++) {
       const aj = Math.floor((AX * (2 * j + 1 - NA)) / NA);
       let ea = aj < 0 ? -aj : aj;
-      ea = ah + 256 - ea; // the strand's share inside the narrowing sheet, soft over an LED
+      ea = (ah + 1024 - ea) >> 3; // the strand's share inside the narrowing sheet, soft over eight LEDs
       if (ea <= 0) continue;
       if (ea > 256) ea = 256;
       const g = k < NB ? st.sd[j * NB + k] : 4096;

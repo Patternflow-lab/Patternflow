@@ -455,7 +455,8 @@ static void step() {
   if (rndInt(65536) < lrate) {
     const int32_t heat = imin(4096, 2900 + ((finV * 300) >> 12) + ((k1V * 500) >> 12) + rndInt(600));
     const int32_t d = dnV + rndInt(2049) - 1024;
-    const int32_t a = rndInt(2 * AX + 1) - AX;
+    const int32_t a0 = rndInt(AX + 1);
+    const int32_t a = a0 + rndInt(AX + 1) - AX;
     newLoop(d, heat, a);
   }
   for (int i = 0; i < NL; i++) {
@@ -600,7 +601,7 @@ void draw() {
     int32_t* pl = LL + y * W;
     int32_t* pt = LT + y * W;
     for (int j = 0; j < NA; j++) {
-      int32_t ea = ah + 256 - AJ[j];
+      int32_t ea = (ah + 1024 - AJ[j]) >> 3;
       if (ea <= 0) continue;
       if (ea > 256) ea = 256;
       const int32_t g = k < NB ? SD[j * NB + k] : 4096;
