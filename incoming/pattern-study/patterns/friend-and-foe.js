@@ -11,19 +11,19 @@
 // @matrix 64x128
 // @knobs Nerve=-1..1, Players=0..4, Grudge=-1..1, Circle=-1..1
 //
-// Knob 1: Nerve. Where the share of heroes sits: a tenth at -1, half at the opening, nine tenths at 1, and two swings, 17 and 11 seconds, carry it up to four tenths either way. Each player changes over at their own point on the way, fading from coward blue to hero gold or back.
+// Knob 1: Nerve. Where the share of heroes sits: a tenth at -1, half at the opening, nine tenths at 1. The room's own nerve carries it up to four tenths either way, heading for a new level every 4 to 10 seconds. Each player changes over at their own point on the way, fading from coward blue to hero gold or back.
 // Knob 2: Players. How many play: 24 at 0, 192 at the opening, 240 at 4.
 // Knob 3: Grudge. How often someone picks a new friend and foe: once in ten seconds at -1, once a second at the opening, ten times a second at 1. Each new pick flashes white.
 // Knob 4: Circle. How far a player looks for a friend and a foe: 5 LEDs at -1, 22 at the opening, the whole floor at 1. A small circle makes many small huddles, the whole floor one knot.
 //
 // What the picture is. Seen from straight above, players on a dark floor that wraps round at its edges, each a small round head in a hero's gold or a coward's blue with a short tail where they have just walked. Every six seconds one player is followed: a ring round them and two dotted threads, a pale one to their friend and a red one to their foe, so the rule shows on the floor.
-// The model. Integers, 60 steps a second, positions in 256ths of an LED. A hero walks to the midpoint of friend and foe, a coward to the friend's place plus half the way from the foe to the friend, both measured the short way round. Each walks at up to 19 LEDs a second, slower as they come near, turning an eighth of the way each step, and pushes off anyone within 2 LEDs, found through a grid of 4-LED cells. On top of that everyone walks 1.4 LEDs a second the same way, a way that turns once in 97 seconds, so the knots wander round the floor instead of standing where they formed. A pick takes the first of up to 24 random players inside the circle, the foe a different one.
+// The model. Integers, 60 steps a second, positions in 256ths of an LED. A hero walks to the midpoint of friend and foe, a coward to the friend's place plus half the way from the foe to the friend, both measured the short way round. Each walks at up to 19 LEDs a second, slower as they come near, turning an eighth of the way each step, and pushes off anyone within 2 LEDs, found through a grid of 4-LED cells. On top of that everyone walks 1.4 LEDs a second the same way, a way that keeps turning, one way or the other, at a rate drawn again every two seconds, so the knots wander round the floor instead of standing where they formed. A pick takes the first of up to 24 random players inside the circle, the foe a different one.
 
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
 const NMAX = 240; // players at most
-const PRE = 480; // steps before the first frame, and both swings at their top there
+const PRE = 480; // steps before the first frame, the room's nerve high all through them
 const HL = 8; // tail points a player keeps, one every second step
 const VMAX = 80; // 256ths of an LED a step, about 19 LEDs a second
 const NEAR = 13; // speed toward the target, 256ths of the distance a step
@@ -51,13 +51,10 @@ const COWARD = [
   [128, 142, 255],
 ];
 
-// the share of heroes swells and ebbs on its own: two swings, 17 s and 11 s, 65536ths
-const SWING1 = 4112; // phase a step, 4194304ths of a turn
-const SWING2 = 6355;
-const AMP1 = 16000;
-const AMP2 = 10000;
+// the share of heroes swells and ebbs on its own, up to this far either way, 65536ths
+const MOOD = 26000;
 const DRIFT = 6; // everyone's walk together, 256ths of an LED a step
-const DRIFTP = 721; // its way turns, 4194304ths of a turn a step
+const TURNMAX = 1440; // its way turns at most a turn in 48 seconds
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
 const SIN = new Int32Array(4096);
@@ -124,9 +121,12 @@ function newState() {
     k4: 245,
     n: 0,
     pick: 0, // re-pick accumulator, 65536ths
-    ph1: 0, // the two swings' phases
-    ph2: 0,
-    ph3: 0,
+    ph3: 0, // the way everyone walks together, 4194304ths of a turn
+    mood: 0, // the room's nerve on top of Nerve, 65536ths of the share
+    moodTo: 0,
+    moodT: 0, // steps until it heads somewhere new
+    turn: 0, // how fast the way everyone walks is turning, 4194304ths a step
+    turnT: 0,
     who: 0, // the player followed
     wt: 0, // steps into following them
     x: new Int32Array(NMAX),
@@ -157,7 +157,7 @@ function readKnobs(st, kv) {
 // 24 at 0, 192 at the opening, 240 at 4
 const playersOf = (st) => (st.k2 <= 4096 ? 24 + ((st.k2 * 168) >> 12) : 192 + (((st.k2 - 4096) * 48) >> 12));
 function shareOf(st) {
-  let s = ((st.k1 + 4096) << 3) + ((SIN[(st.ph1 >> 10) & 4095] * AMP1 + SIN[(st.ph2 >> 10) & 4095] * AMP2) >> 14);
+  let s = ((st.k1 + 4096) << 3) + st.mood;
   if (s < 0) s = 0;
   if (s > 65536) s = 65536;
   return s; // 65536ths
@@ -206,8 +206,9 @@ function pickFor(st, i, n) {
 
 function begin(st) {
   st.seed = rnd32() | 1;
-  st.ph1 = ((1024 << 10) - PRE * SWING1) & 4194303;
-  st.ph2 = ((1024 << 10) - PRE * SWING2) & 4194303;
+  st.mood = MOOD;
+  st.moodTo = MOOD;
+  st.moodT = PRE;
   for (let i = 0; i < NMAX; i++) {
     st.x[i] = rndInt(st, W << 8);
     st.y[i] = rndInt(st, H << 8);
@@ -228,10 +229,18 @@ function begin(st) {
 }
 
 function step(st) {
-  st.ph1 = (st.ph1 + SWING1) & 4194303;
-  st.ph2 = (st.ph2 + SWING2) & 4194303;
-  // the way everyone walks together, turning once in 97 seconds
-  st.ph3 = (st.ph3 + DRIFTP) & 4194303;
+  // the room's nerve heads for a new level every 4 to 10 seconds
+  if (--st.moodT <= 0) {
+    st.moodTo = rndInt(st, 2 * MOOD + 1) - MOOD;
+    st.moodT = 240 + rndInt(st, 360);
+  }
+  st.mood += sh(st.moodTo - st.mood, 6);
+  // the way everyone walks together turns, faster or slower, one way or the other
+  if (--st.turnT <= 0) {
+    st.turn = rndInt(st, 2 * TURNMAX + 1) - TURNMAX;
+    st.turnT = 120;
+  }
+  st.ph3 = (st.ph3 + st.turn) & 4194303;
   const DX = sh(SIN[((st.ph3 >> 10) + 1024) & 4095] * DRIFT, 14);
   const DY = sh(SIN[(st.ph3 >> 10) & 4095] * DRIFT, 14);
   const n = playersOf(st);

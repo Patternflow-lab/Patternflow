@@ -37,7 +37,7 @@ constexpr int32_t W = FRAME_W;
 constexpr int32_t H = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 a second
 constexpr int32_t NMAX = 240;    // players at most
-constexpr int32_t PRE = 480;     // steps before the first frame, and both swings at their top there
+constexpr int32_t PRE = 480;     // steps before the first frame, the room's nerve high all through them
 constexpr int32_t HL = 8;        // tail points a player keeps, one every second step
 constexpr int32_t VMAX = 80;     // 256ths of an LED a step
 constexpr int32_t NEAR = 13;     // speed toward the target, 256ths of the distance a step
@@ -50,12 +50,9 @@ constexpr int32_t GH = 64;
 constexpr int32_t FLASH = 24;    // steps a new pick flashes
 constexpr int32_t WATCH = 360;   // steps one player is followed
 constexpr int32_t FADE = 60;     // steps the threads fade in and out
-constexpr int32_t SWING1 = 4112; // the share's two swings, 17 s and 11 s, 4194304ths of a turn a step
-constexpr int32_t SWING2 = 6355;
-constexpr int32_t AMP1 = 16000;
-constexpr int32_t AMP2 = 10000;
+constexpr int32_t MOOD = 26000;  // the room's nerve, up to this far either way, 65536ths of the share
 constexpr int32_t DRIFT = 6;     // everyone's walk together, 256ths of an LED a step
-constexpr int32_t DRIFTP = 721;  // its way turns, 4194304ths of a turn a step
+constexpr int32_t TURNMAX = 1440; // its way turns at most a turn in 48 seconds
 constexpr int32_t COVER = 2048;  // a coward stands half the friend-foe distance behind the friend
 constexpr int32_t TRIES = 24;    // random tries for a pick inside the circle
 constexpr int32_t XM = (W << 8) - 1;  // the floor wraps
@@ -86,7 +83,8 @@ static bool inited = false;
 static int32_t tacc = 0;
 static int32_t steps = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
-static int32_t nOn = 0, pickAcc = 0, ph1 = 0, ph2 = 0, ph3 = 0, who = 0, wt = 0;
+static int32_t nOn = 0, pickAcc = 0, ph3 = 0, who = 0, wt = 0;
+static int32_t mood = 0, moodTo = 0, moodT = 0, turn = 0, turnT = 0;
 
 static bool ready() { return FB && HX && HY; }
 
@@ -135,7 +133,7 @@ static void readKnobs() {
 // 24 at 0, 192 at the opening, 240 at 4
 static inline int32_t playersOf() { return k2V <= 4096 ? 24 + ((k2V * 168) >> 12) : 192 + (((k2V - 4096) * 48) >> 12); }
 static int32_t shareOf() {
-  int32_t s = ((k1V + 4096) << 3) + ((SIN[(ph1 >> 10) & 4095] * AMP1 + SIN[(ph2 >> 10) & 4095] * AMP2) >> 14);
+  int32_t s = ((k1V + 4096) << 3) + mood;
   if (s < 0) s = 0;
   if (s > 65536) s = 65536;
   return s;
@@ -180,9 +178,18 @@ static void pickFor(int32_t i, int32_t n) {
 }
 
 static void step() {
-  ph1 = (ph1 + SWING1) & 4194303;
-  ph2 = (ph2 + SWING2) & 4194303;
-  ph3 = (ph3 + DRIFTP) & 4194303;
+  // the room's nerve heads for a new level every 4 to 10 seconds
+  if (--moodT <= 0) {
+    moodTo = rndInt(2 * MOOD + 1) - MOOD;
+    moodT = 240 + rndInt(360);
+  }
+  mood += sh(moodTo - mood, 6);
+  // the way everyone walks together turns, faster or slower, one way or the other
+  if (--turnT <= 0) {
+    turn = rndInt(2 * TURNMAX + 1) - TURNMAX;
+    turnT = 120;
+  }
+  ph3 = (ph3 + turn) & 4194303;
   const int32_t DX = sh(SIN[((ph3 >> 10) + 1024) & 4095] * DRIFT, 14);
   const int32_t DY = sh(SIN[(ph3 >> 10) & 4095] * DRIFT, 14);
   const int32_t n = playersOf();
@@ -287,8 +294,11 @@ static void step() {
 
 static void begin() {
   seed = rnd32() | 1u;
-  ph1 = ((1024 << 10) - PRE * SWING1) & 4194303;
-  ph2 = ((1024 << 10) - PRE * SWING2) & 4194303;
+  mood = MOOD;
+  moodTo = MOOD;
+  moodT = PRE;
+  turn = 0;
+  turnT = 0;
   for (int32_t i = 0; i < NMAX; i++) {
     px_[i] = rndInt(W << 8);
     py_[i] = rndInt(H << 8);
