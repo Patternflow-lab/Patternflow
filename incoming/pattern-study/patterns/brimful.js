@@ -155,6 +155,7 @@ function shape(st) {
   st.P8 = Math.floor((64 << 8) / n);
   st.TH8 = Math.floor(((FLOOR - Y0) << 8) / n);
   const k2 = st.k2;
+  st.k2s = k2;
   // half width at the rim as 4096ths of the pitch, and depth as 4096ths of a tier: flute, bowl, coupe
   let hwf;
   let df;
@@ -186,6 +187,28 @@ function shape(st) {
   for (let k = 1; k <= D; k++) CUM[k] = CUM[k - 1] + 2 * WB[D - k];
   st.CAP = CUM[D];
   st.rref = Math.max(1, (st.CAP * 874) >> 16); // a full pour, a step
+}
+
+// new glasses when Coupe turns: each band keeps its share of the glass
+function reshape(st) {
+  const oldCap = st.CAP;
+  shape(st);
+  for (let b = 0; b < idx(st.n, 0); b++) {
+    let m = 0;
+    let v = 0;
+    for (let k = 0; k < NB[b]; k++) {
+      const lv = Math.floor((LV[b * NL + k] * st.CAP) / oldCap);
+      if (lv <= 0) continue;
+      LV[b * NL + m] = lv;
+      LR[b * NL + m] = LR[b * NL + k];
+      LG[b * NL + m] = LG[b * NL + k];
+      LB[b * NL + m] = LB[b * NL + k];
+      v += lv;
+      m++;
+    }
+    NB[b] = m;
+    VOL[b] = v;
+  }
 }
 
 // a new tower when the tiers change: each glass takes what the glass at the same place in the old one held
@@ -308,6 +331,7 @@ function surface(st, v) {
 function step(st) {
   const n = tiersOf(st.k1);
   if (n !== st.n) retier(st, n);
+  else if (st.k2 !== st.k2s) reshape(st);
   st.t++;
   const t = st.t;
   // the pourer

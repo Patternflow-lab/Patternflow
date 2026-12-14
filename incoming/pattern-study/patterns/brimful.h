@@ -16,10 +16,9 @@
 // wall from a 9 by 17 grid drawn on a line between, the tray, then each glass
 // row by row from a table of its half widths, each row's colour read off the
 // bands it crosses, two rising bubbles, the stems, and the falling threads.
-// setup() builds the
-// sine and allocates the frame (24 KB) once; the first update() sets the tower
-// and runs 90 s of pouring. No libm call runs, and nothing is allocated after
-// setup().
+// setup() builds the sine and allocates the frame (24 KB) once; the first
+// update() sets the tower and runs 90 s of pouring. No libm call runs, and
+// nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -99,7 +98,7 @@ static int32_t pal = 0, mode = 0, timer = 0, glug = 0, ph1 = 0, ph2 = 0, ph3 = 0
 static int32_t aim = 8192, top8 = 0, head8 = 128 << 8, vtop = 0, vhead = 0, target = 0, rate = 0;
 static int64_t tray = 0;
 static int32_t tr = 0, tg = 0, tb = 0;
-static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
+static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245, k2S = 4096;
 
 static bool ready() { return FB; }
 
@@ -168,6 +167,7 @@ static void shape() {
   P8 = (64 << 8) / n;
   TH8 = ((FLOOR - Y0) << 8) / n;
   const int32_t k2 = k2V;
+  k2S = k2;
   // half width at the rim as 4096ths of the pitch, and depth as 4096ths of a tier: flute, bowl, coupe
   int32_t hwf;
   int32_t df;
@@ -199,6 +199,28 @@ static void shape() {
   for (int32_t k = 1; k <= D; k++) CUM[k] = CUM[k - 1] + 2 * WB[D - k];
   CAP = CUM[D];
   rref = imax(1, (CAP * 874) >> 16);  // a full pour, a step
+}
+
+// new glasses when Coupe turns: each band keeps its share of the glass
+static void reshape() {
+  const int32_t oldCap = CAP;
+  shape();
+  for (int32_t b = 0; b < idx(n, 0); b++) {
+    int32_t m = 0;
+    int32_t v = 0;
+    for (int32_t k = 0; k < NB[b]; k++) {
+      const int32_t lv = (int32_t)(((int64_t)LV[b * NL + k] * CAP) / oldCap);
+      if (lv <= 0) continue;
+      LV[b * NL + m] = lv;
+      LR[b * NL + m] = LR[b * NL + k];
+      LG[b * NL + m] = LG[b * NL + k];
+      LB[b * NL + m] = LB[b * NL + k];
+      v += lv;
+      m++;
+    }
+    NB[b] = m;
+    VOL[b] = v;
+  }
 }
 
 // a new tower when the tiers change: each glass takes what the glass at the same place in the old one held
@@ -326,6 +348,7 @@ static void surface(int32_t v, int32_t& row, int32_t& part) {
 static void step() {
   const int32_t nn = tiersOf(k1V);
   if (nn != n) retier(nn);
+  else if (k2V != k2S) reshape();
   t++;
   const uint32_t tu = (uint32_t)t;
   // the pourer
