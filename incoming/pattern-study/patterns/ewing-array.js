@@ -210,8 +210,7 @@ function step(st) {
   const mx = 512 + Math.floor((900 * sn(st.p1)) / 16384);
   const my = 1024 + Math.floor((1500 * sn(st.p2 + 9000)) / 16384);
   const mg = (st.p3 * 3 + Math.floor((12000 * sn(st.p1 + st.p2)) / 16384)) & 65535;
-  const k4 = st.k4 + 4096; // 0 to 8192
-  const ms = Math.floor((k4 * k4) / 1024); // 0 at -1, 16384 at 0, 65536 at 1
+  const ms = pow2(16384, st.k4 * 3); // 2048 at -1, 16384 at 0, 131072 at 1
   const grip = pow2(4096, st.k1 * 2); // a quarter to four times
   // Oil: how much of its speed a needle keeps a step
   const keep = 4096 - pow2(300, st.k3 * 2);

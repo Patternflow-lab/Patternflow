@@ -176,8 +176,7 @@ static void step() {
   const int32_t mx = 512 + fdiv(900 * sn(p1), 16384);
   const int32_t my = 1024 + fdiv(1500 * sn(p2 + 9000), 16384);
   const int32_t mg = (p3 * 3 + fdiv(12000 * sn(p1 + p2), 16384)) & 65535;
-  const int32_t k4 = k4V + 4096;
-  const int64_t ms = ((int64_t)k4 * k4) / 1024;
+  const int64_t ms = pow2(16384, k4V * 3);  // 2048 at -1, 16384 at 0, 131072 at 1
   const int32_t grip = pow2(4096, k1V * 2);
   const int32_t keep = 4096 - pow2(300, k3V * 2);
   for (int k = 0; k < N; k++) {
