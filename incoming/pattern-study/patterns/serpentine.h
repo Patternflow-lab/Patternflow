@@ -524,15 +524,17 @@ static void lamps() {
   const int32_t k4 = k4V;
   // in LEDs: all three rise together, from under the glass floor at -1 to the flies at 1
   const int32_t ly = k4 < 0 ? 84 - ((k4 * 44) >> 12) : 84 - ((k4 * 76) >> 12);
+  // under the floor they also come in under her, so the light climbs the silk from its hem
+  const int32_t kd = k4 < 0 ? -k4 : 0;
   LP[0] = 32;
   LP[1] = ly;
-  LP[2] = 36;
-  LP[3] = -12;
+  LP[2] = 36 - ((kd * 28) >> 12);
+  LP[3] = -12 + ((kd * 22) >> 12);
   LP[4] = ly;
-  LP[5] = 16;
-  LP[6] = 76;
+  LP[5] = 16 - ((kd * 10) >> 12);
+  LP[6] = 76 - ((kd * 22) >> 12);
   LP[7] = ly;
-  LP[8] = 16;
+  LP[8] = LP[5];
   // the front lamp at the colour of the cue, the left one a little before it on the wheel, the right one after
   const int32_t h = hue >> 4;
   gelAt(h, lv[0], 0);
