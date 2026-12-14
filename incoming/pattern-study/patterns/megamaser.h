@@ -14,7 +14,7 @@
 // the clouds' luck. A frame puts each cloud on the panel through its ring's
 // turn and lean, a dozen multiplications and four table lookups, reads its
 // gain from the tables of path length and e^x, and lays it on the LEDs as a
-// box two LEDs wide; the bright ones also lay a bloom of 7 x 7 LEDs. The
+// box two LEDs wide; the bright ones also lay a bloom of 9 x 9 LEDs. The
 // clouds (25 KB) and the light on the LEDs (64 KB) are allocated once in
 // setup(); the first update runs ten seconds of orbits. No libm call runs,
 // and nothing is allocated after setup().
@@ -57,7 +57,7 @@ static int16_t SEED[64];
 static uint8_t TONE[4096];
 static uint8_t RR[256], RG[256], RB[256], FL[256];
 static uint8_t KW[64 * 9];
-static uint8_t BLOOM[49];
+static uint8_t BLOOM[81];
 
 // the state
 static int32_t* CR = nullptr;
@@ -68,9 +68,10 @@ static int32_t* CLK = nullptr;
 static int32_t* LL = nullptr;
 static int32_t* LT = nullptr;
 static int32_t ZONE[257];
+// each ring of the disk this frame, by r in sixteenths of the Q12 radius
+static int16_t RSI[257], RCI[257], RCP[257], RSP[257], RVS[257], REZ[257];
 static int32_t zrV = -1;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
-static int32_t wphV = 0, wvV = 12;
 static int32_t nV = 0;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
@@ -176,11 +177,11 @@ void setup() {
           const int oy = imax(0, imin(fy + 16, j * 8 + 8) - imax(fy, j * 8));
           KW[(fy * 8 + fx) * 9 + j * 3 + i] = (uint8_t)((ox * oy * 9) >> 4);
         }
-  for (int j = 0; j < 7; j++)
-    for (int i = 0; i < 7; i++) {
-      const int d2 = (i - 3) * (i - 3) + (j - 3) * (j - 3);
-      const int32_t t = (4096 * 36) / (36 + d2 * 16);
-      BLOOM[j * 7 + i] = (uint8_t)(d2 == 0 ? 0 : ((t * t) >> 12) / 100);
+  for (int j = 0; j < 9; j++)
+    for (int i = 0; i < 9; i++) {
+      const int d2 = (i - 4) * (i - 4) + (j - 4) * (j - 4);
+      const int32_t t = (4096 * 64) / (64 + d2 * 16);
+      BLOOM[j * 9 + i] = (uint8_t)(d2 == 0 ? 0 : ((t * t) >> 12) / 120);
     }
   if (!CR) {
     CR = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
@@ -209,8 +210,6 @@ void setup() {
   k2V = 8192;
   k3V = 0;
   k4V = 245;
-  wphV = 0;
-  wvV = 12;
   nV = 0;
   seed = 1;
   tacc = 0;
@@ -231,8 +230,6 @@ static void step() {
     const int32_t l = CLK[i] + rndInt(193) - 96;
     CLK[i] = l < 2048 ? 2048 : l > 6144 ? 6144 : l;
   }
-  if ((nV & 15) == 0) wvV = imax(6, imin(20, wvV + rndInt(3) - 1));
-  wphV = (wphV + wvV) & 65535;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -290,15 +287,15 @@ static inline void splat(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
 }
 
 static inline void bloom(int32_t X8, int32_t Y8, int32_t l, int32_t c) {
-  const int32_t cx = (X8 >> 8) - 3;
-  const int32_t cy = (Y8 >> 8) - 3;
-  for (int j = 0; j < 7; j++) {
+  const int32_t cx = (X8 >> 8) - 4;
+  const int32_t cy = (Y8 >> 8) - 4;
+  for (int j = 0; j < 9; j++) {
     const int32_t y = cy + j;
     if (y < 0 || y >= H) continue;
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 9; i++) {
       const int32_t x = cx + i;
       if (x < 0 || x >= W) continue;
-      const int32_t e = (l * BLOOM[j * 7 + i]) >> 8;
+      const int32_t e = (l * BLOOM[j * 9 + i]) >> 8;
       if (e == 0) continue;
       LL[y * W + x] += e;
       LT[y * W + x] += e * c;
@@ -315,51 +312,61 @@ void draw() {
   // the warp: 0 to 4096 of the full bend
   const int32_t wq = (k1V + 4096) >> 1;
   const int32_t psl = (wq * 1304) >> 12;  // the turn on the sky per unit of radius, 4096ths of a turn
-  const int32_t isl = (wq * 300) >> 12;   // the lean per unit of radius
+  const int32_t isl = (wq * 600) >> 12;   // the lean per unit of radius
   const int32_t ti = ((k2V - 8192) * 182) >> 13;  // our line of sight, up to 16 degrees either way
   // the disk's half thickness, Q12 of the outer radius, and how far from edge-on a ring may lean and still mase
-  const int32_t hz = 64 + (k3V < 0 ? (k3V * 48) >> 12 : (k3V * 256) >> 12);
+  const int32_t hz = 64 + (k3V < 0 ? (k3V * 52) >> 12 : (k3V * 384) >> 12);
   const int32_t rec = 4194304 / hz;
-  // the X-rays from the middle: the warm molecular gas that mases begins farther out the harder they shine
-  const int32_t rz = 2253 + (k4V < 0 ? (k4V * 615) >> 12 : (k4V * 1229) >> 12);
+  // the X-rays from the middle: the molecules survive, and the water glows and mases, only outside a radius that
+  // moves out the harder they shine. Inside it the light dies off within 0.06 of the radius
+  const int32_t rz = 2253 + (k4V < 0 ? (k4V * 1229) >> 12 : (k4V * 1638) >> 12);
   if (rz != zrV) {
     zrV = rz;
     for (int k = 0; k <= 256; k++) {
       const int64_t d = k * 16 + 8 - rz;
-      const int32_t t = d < 0 ? (int32_t)(((int64_t)4096 * 60516) / (60516 + d * d)) : (int32_t)(((int64_t)4096 * 2056356) / (2056356 + d * d));
+      const int32_t t = d < 0 ? (int32_t)(((int64_t)4096 * 60516) / (60516 + d * d)) : 4096;
       ZONE[k] = (t * t) >> 12;
     }
   }
-  const int32_t wp = wphV >> 4;
+  // the rings: each turned on the sky by ps and leaning to us by inc
+  for (int k = 0; k <= 256; k++) {
+    const int32_t r = k * 16 + 8;
+    const int32_t ps = (psl * (r - 2867)) >> 12;
+    const int32_t inc = 1024 + ti + ((isl * (r - 2458)) >> 12);
+    const int32_t si = SIN[inc & 4095];
+    RSI[k] = (int16_t)si;
+    RCI[k] = (int16_t)COS(inc);
+    RCP[k] = (int16_t)COS(ps & 4095);
+    RSP[k] = (int16_t)SIN[ps & 4095];
+    RVS[k] = (int16_t)((VEL[k] * si) >> 14);
+    // the path at one speed runs long only through a ring near edge-on
+    int32_t di = inc - 1024;
+    if (di < 0) di = -di;
+    di = (di * rec) >> 16;
+    REZ[k] = (int16_t)((EDGE[di > 511 ? 511 : di] * ZONE[k]) >> 12);
+  }
   for (int i = 0; i < NC; i++) {
     const int32_t r = CR[i];
+    const int32_t k = r >> 4;
     const int32_t a = CP[i] >> 12;
     const int32_t ca = COS(a);
     const int32_t sa = SIN[a];
-    // the ring at this radius: turned on the sky by ps and leaning to us by inc, both with the slow wave
-    const int32_t ww = (wp + ((r * 3) >> 2)) & 4095;
-    const int32_t ps = ((psl * (r - 2867)) >> 12) + ((34 * SIN[ww]) >> 14);
-    const int32_t inc = 1024 + ti + ((isl * (r - 2458)) >> 12) + ((28 * COS(ww)) >> 14);
-    const int32_t si = SIN[inc & 4095];
-    const int32_t ci = COS(inc);
+    const int32_t si = RSI[k];
+    const int32_t ci = RCI[k];
     const int32_t rl = (r * SCL) >> 12;
     const int32_t A8 = (rl * ca) >> 14;
     const int32_t B8 = (rl * sa) >> 14;
     const int32_t Z8 = (((CZ[i] * hz) >> 12) * SCL) >> 12;
     const int32_t X8 = ((B8 * ci) >> 14) - ((Z8 * si) >> 14);
-    const int32_t cp = COS(ps & 4095);
-    const int32_t sp = SIN[ps & 4095];
+    const int32_t cp = RCP[k];
+    const int32_t sp = RSP[k];
     const int32_t Xs = ((X8 * cp) >> 14) - ((A8 * sp) >> 14);
     const int32_t Ys = ((X8 * sp) >> 14) + ((A8 * cp) >> 14);
     // its speed toward us: the near half of the orbit at the top comes toward us
-    const int32_t vl = (((VEL[r >> 4] * ca) >> 14) * si) >> 14;
+    const int32_t vl = (RVS[k] * ca) >> 14;
     int32_t c = 128 - ((vl * 127) >> 12);
     c = c < 0 ? 0 : c > 255 ? 255 : c;
     // the path at one speed: long on the midline, and in front of the middle where the bowl turns along our sight
-    int32_t di = inc - 1024;
-    if (di < 0) di = -di;
-    di = (di * rec) >> 16;
-    const int32_t e = EDGE[di > 511 ? 511 : di];
     int32_t cm = COH[(sa < 0 ? -sa : sa) >> 4];
     int32_t sd = 0;
     if (sa > 0) {
@@ -368,15 +375,15 @@ void draw() {
       const int32_t j = ((Xs < 0 ? -Xs : Xs) >> 7) + ((Ys < 0 ? -Ys : Ys) >> 7);
       sd = SEED[j > 63 ? 63 : j];
     }
-    const int32_t len = (((e * cm) >> 12) * ZONE[r >> 4]) >> 12;
+    const int32_t len = (REZ[k] * cm) >> 12;
     int32_t tq = (len * CLK[i]) >> 13;  // optical depth, Q8, 8 at the most on a path of one
     tq >>= 1;
     if (tq > 1023) tq = 1023;
     const int64_t amp = ((int64_t)(EXQ[tq] - 65536) * (4096 + 5 * sd)) / 4096;
-    const int32_t lm = (int32_t)((24000 * amp) / (amp + 10485760));
+    const int32_t lm = (int32_t)((32000 * amp) / (amp + 10485760));
     const int32_t px = CX8 + Xs;
     const int32_t py = CY8 - Ys;
-    splat(px, py, 32 + lm, c);
+    splat(px, py, ((80 * ZONE[k]) >> 12) + lm, c);
     // a bright maser blooms over the LEDs round it
     if (lm > 1500) bloom(px, py, lm, c);
   }

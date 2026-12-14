@@ -17,8 +17,8 @@
 // still edge-on, and past it they go out, leaving the open ellipse of dim clouds.
 // Knob 3: Thickness. How thick the disk is. Thin, it is a fine line and only a ring that is exactly edge-on mases; thick, it
 // puffs into a band and a line of sight runs far enough through it even where the ring leans a little.
-// Knob 4: X-rays. How hard the middle shines in X-rays, which warms the gas and sets where the masing zone sits: low, close in
-// where the clouds turn fast; high, out at the slow edge.
+// Knob 4: X-rays. How hard the middle shines in X-rays. Inside a radius they set, the gas is too hot for water and the disk
+// goes dark: low, it glows and mases nearly to the inner edge where the clouds turn fast; high, only its slow outer rim is left.
 
 const W = 64;
 const H = 128;
@@ -141,14 +141,14 @@ for (let fy = 0; fy < 8; fy++)
         KW[(fy * 8 + fx) * 9 + j * 3 + i] = (ox * oy * 9) >> 4;
       }
 
-// a bright maser's bloom on the LEDs round the one it sits on, 7 x 7, Q8 of its light: 1 / (1 + (d / 1.5)^2)^2
-// over 25, nothing at the middle
-const BLOOM = new Int32Array(49);
-for (let j = 0; j < 7; j++)
-  for (let i = 0; i < 7; i++) {
-    const d2 = (i - 3) * (i - 3) + (j - 3) * (j - 3);
-    const t = Math.floor((4096 * 36) / (36 + d2 * 16));
-    BLOOM[j * 7 + i] = d2 === 0 ? 0 : Math.floor(((t * t) >> 12) / 100);
+// a bright maser's bloom on the LEDs round the one it sits on, 9 x 9, Q8 of its light: 1 / (1 + (d / 2)^2)^2
+// over 30, nothing at the middle
+const BLOOM = new Int32Array(81);
+for (let j = 0; j < 9; j++)
+  for (let i = 0; i < 9; i++) {
+    const d2 = (i - 4) * (i - 4) + (j - 4) * (j - 4);
+    const t = Math.floor((4096 * 64) / (64 + d2 * 16));
+    BLOOM[j * 9 + i] = d2 === 0 ? 0 : Math.floor(((t * t) >> 12) / 120);
   }
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
@@ -178,9 +178,6 @@ function newState() {
     k2: 8192,
     k3: 0,
     k4: 245,
-    // the warp's slow wave: its phase in 65536ths of a turn and its speed, which wanders
-    wph: 0,
-    wv: 12,
     n: 0,
     tacc: 0,
     init: false,
@@ -201,8 +198,6 @@ function step(st) {
     const l = st.cl[i] + rndInt(st, 193) - 96;
     st.cl[i] = l < 2048 ? 2048 : l > 6144 ? 6144 : l;
   }
-  if ((st.n & 15) === 0) st.wv = Math.max(6, Math.min(20, st.wv + rndInt(st, 3) - 1));
-  st.wph = (st.wph + st.wv) & 65535;
 }
 
 export function update(dt, input, params) {
@@ -239,6 +234,14 @@ export function update(dt, input, params) {
 
 const LL = new Int32Array(NPIX); // light
 const LT = new Int32Array(NPIX); // light times shift
+// each ring of the disk this frame, by r in sixteenths of the Q12 radius: the sine and cosine of its lean and of its
+// turn on the sky, the speed toward us at the midline, and its path length for edge-on and the masing zone together
+const RSI = new Int32Array(257);
+const RCI = new Int32Array(257);
+const RCP = new Int32Array(257);
+const RSP = new Int32Array(257);
+const RVS = new Int32Array(257);
+const REZ = new Int32Array(257);
 
 function splat(X8, Y8, l, c) {
   const cx = (X8 >> 8) - 1;
@@ -260,15 +263,15 @@ function splat(X8, Y8, l, c) {
 }
 
 function bloom(X8, Y8, l, c) {
-  const cx = (X8 >> 8) - 3;
-  const cy = (Y8 >> 8) - 3;
-  for (let j = 0; j < 7; j++) {
+  const cx = (X8 >> 8) - 4;
+  const cy = (Y8 >> 8) - 4;
+  for (let j = 0; j < 9; j++) {
     const y = cy + j;
     if (y < 0 || y >= H) continue;
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 9; i++) {
       const x = cx + i;
       if (x < 0 || x >= W) continue;
-      const e = (l * BLOOM[j * 7 + i]) >> 8;
+      const e = (l * BLOOM[j * 9 + i]) >> 8;
       if (e === 0) continue;
       LL[y * W + x] += e;
       LT[y * W + x] += e * c;
@@ -284,53 +287,61 @@ export function draw(display, params) {
   // the warp: 0 to 4096 of the full bend
   const wq = (st.k1 + 4096) >> 1;
   const psl = (wq * 1304) >> 12; // the turn on the sky per unit of radius, 4096ths of a turn
-  const isl = (wq * 300) >> 12; // the lean per unit of radius
+  const isl = (wq * 600) >> 12; // the lean per unit of radius
   const ti = ((st.k2 - 8192) * 182) >> 13; // our line of sight, up to 16 degrees either way
   // the disk's half thickness, Q12 of the outer radius, and how far from edge-on a ring may lean and still mase
-  const hz = 64 + (st.k3 < 0 ? (st.k3 * 48) >> 12 : (st.k3 * 256) >> 12);
+  const hz = 64 + (st.k3 < 0 ? (st.k3 * 52) >> 12 : (st.k3 * 384) >> 12);
   const rec = Math.floor(4194304 / hz);
-  // the X-rays from the middle: the warm molecular gas that mases begins farther out the harder they shine.
-  // inside the zone's edge the gas is too hot and the masers die off within 0.06 of the radius; outside they fade
-  // over 0.35 as the gas cools
-  const rz = 2253 + (st.k4 < 0 ? (st.k4 * 615) >> 12 : (st.k4 * 1229) >> 12);
+  // the X-rays from the middle: the molecules survive, and the water glows and mases, only outside a radius that
+  // moves out the harder they shine. Inside it the light dies off within 0.06 of the radius
+  const rz = 2253 + (st.k4 < 0 ? (st.k4 * 1229) >> 12 : (st.k4 * 1638) >> 12);
   if (rz !== st.zr) {
     st.zr = rz;
     for (let k = 0; k <= 256; k++) {
       const d = k * 16 + 8 - rz;
-      const t = d < 0 ? Math.floor((4096 * 60516) / (60516 + d * d)) : Math.floor((4096 * 2056356) / (2056356 + d * d));
+      const t = d < 0 ? Math.floor((4096 * 60516) / (60516 + d * d)) : 4096;
       st.zone[k] = (t * t) >> 12;
     }
   }
-  const wp = st.wph >> 4;
+  // the rings: each turned on the sky by ps and leaning to us by inc
+  for (let k = 0; k <= 256; k++) {
+    const r = k * 16 + 8;
+    const ps = (psl * (r - 2867)) >> 12;
+    const inc = 1024 + ti + ((isl * (r - 2458)) >> 12);
+    const si = SIN[inc & 4095];
+    RSI[k] = si;
+    RCI[k] = COS(inc);
+    RCP[k] = COS(ps & 4095);
+    RSP[k] = SIN[ps & 4095];
+    RVS[k] = (VEL[k] * si) >> 14;
+    // the path at one speed runs long only through a ring near edge-on
+    let di = inc - 1024;
+    if (di < 0) di = -di;
+    di = (di * rec) >> 16;
+    REZ[k] = (EDGE[di > 511 ? 511 : di] * st.zone[k]) >> 12;
+  }
   for (let i = 0; i < NC; i++) {
     const r = st.cr[i];
+    const k = r >> 4;
     const a = st.cp[i] >> 12;
     const ca = COS(a);
     const sa = SIN[a];
-    // the ring at this radius: turned on the sky by ps and leaning to us by inc, both with the slow wave
-    const ww = (wp + ((r * 3) >> 2)) & 4095;
-    const ps = ((psl * (r - 2867)) >> 12) + ((34 * SIN[ww]) >> 14);
-    const inc = 1024 + ti + ((isl * (r - 2458)) >> 12) + ((28 * COS(ww)) >> 14);
-    const si = SIN[inc & 4095];
-    const ci = COS(inc);
+    const si = RSI[k];
+    const ci = RCI[k];
     const rl = (r * SCL) >> 12;
     const A8 = (rl * ca) >> 14;
     const B8 = (rl * sa) >> 14;
     const Z8 = (((st.cz[i] * hz) >> 12) * SCL) >> 12;
     const X8 = ((B8 * ci) >> 14) - ((Z8 * si) >> 14);
-    const cp = COS(ps & 4095);
-    const sp = SIN[ps & 4095];
+    const cp = RCP[k];
+    const sp = RSP[k];
     const Xs = ((X8 * cp) >> 14) - ((A8 * sp) >> 14);
     const Ys = ((X8 * sp) >> 14) + ((A8 * cp) >> 14);
     // its speed toward us: the near half of the orbit at the top comes toward us
-    const vl = (((VEL[r >> 4] * ca) >> 14) * si) >> 14;
+    const vl = (RVS[k] * ca) >> 14;
     let c = 128 - ((vl * 127) >> 12);
     c = c < 0 ? 0 : c > 255 ? 255 : c;
     // the path at one speed: long on the midline, and in front of the middle where the bowl turns along our sight
-    let di = inc - 1024;
-    if (di < 0) di = -di;
-    di = (di * rec) >> 16;
-    const e = EDGE[di > 511 ? 511 : di];
     let cm = COH[(sa < 0 ? -sa : sa) >> 4];
     let seed = 0;
     if (sa > 0) {
@@ -339,15 +350,15 @@ export function draw(display, params) {
       const j = ((Xs < 0 ? -Xs : Xs) >> 7) + ((Ys < 0 ? -Ys : Ys) >> 7);
       seed = SEED[j > 63 ? 63 : j];
     }
-    const len = (((e * cm) >> 12) * st.zone[r >> 4]) >> 12;
+    const len = (REZ[k] * cm) >> 12;
     let tq = (len * st.cl[i]) >> 13; // optical depth, Q8, 8 at the most on a path of one
     tq >>= 1;
     if (tq > 1023) tq = 1023;
     const amp = Math.floor(((EXQ[tq] - 65536) * (4096 + 5 * seed)) / 4096);
-    const lm = Math.floor((24000 * amp) / (amp + 10485760));
+    const lm = Math.floor((32000 * amp) / (amp + 10485760));
     const px = CX8 + Xs;
     const py = CY8 - Ys;
-    splat(px, py, 32 + lm, c);
+    splat(px, py, ((80 * st.zone[k]) >> 12) + lm, c);
     // a bright maser blooms over the LEDs round it
     if (lm > 1500) bloom(px, py, lm, c);
   }
