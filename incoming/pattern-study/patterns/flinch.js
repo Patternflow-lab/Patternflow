@@ -17,7 +17,7 @@
 // Knob 4: Memory. How the crowns learn: at -1 never, so every shadow leaves a wake, at the opening a crown learns how dark the fish that keep crossing it are and lets shadows that light pass, forgetting in about twenty seconds, at 1 it learns in one pass and remembers for minutes, so only strangers and the ray still shut anything.
 //
 // What the picture is. A coral boulder seen straight on under clear water, lit from above, its lumpy face in tan, lilac and olive. Set into it are tube worms, each showing two spiral crowns side by side over the mouth of its tube, banded like little fir trees in its own colours. Fish swim between the wall and the sun, and only their shadows show, soft fish shapes sliding over the coral and the crowns. A worm watches for the light to drop: when a shadow comes over it faster and darker than it can bear, it pulls both crowns into its tube in a tenth of a second, waits, and lets them out again slowly, a narrow bud first and then the full whorls. Each shadow it feels, whether it flinched or not, teaches it that shade, so after a few passes it flinches only at a darker one, and the lesson wears off when nothing comes. The resident fish keep to their own ground, which wanders slowly over the wall, so the crowns there grow used to them and stay out as they pass, and the edge of that ground, where the fish have just started to go, flinches. Every five to ten seconds a stranger, bigger and darker than the residents, crosses straight over and leaves a wake of shut tubes behind it. Every minute or two a ray glides over: everything under its wings shuts, the crowns it frightened forget what they had learned, and the whole wall stays jumpy for a while after.
-// The model. Everything is integers, 60 steps a second. Positions are in 256ths of an LED. A worm compares the shade at its crowns with a slow average of it, about a second long; the difference is the stimulus. While the stimulus is past its base threshold the worm learns it, moving a remembered shade up toward it; it flinches only when the stimulus beats that remembered shade by half its base threshold. The memory decays a little each step, and while the ray is near it counts for a fifth. Fish steer toward targets by the sign of a cross product, no angles taken. A shadow is a soft ellipse, narrower behind, with a tail lobe; the ray's is a diamond. The crowns are cones drawn row by row with antialiased edges, banded by a sine on their height that slants with the side, swayed by a surge that runs up the wall. Before the first frame the reef runs for thirty seconds.
+// The model. Everything is integers, 60 steps a second. Positions are in 256ths of an LED. A worm compares the shade at its crowns with a slow average of it, about two seconds long; the difference is the stimulus. While the stimulus is past its base threshold the worm learns it, moving a remembered shade up toward it; it flinches only when the stimulus beats that remembered shade by half its base threshold. The memory decays a little each step, and while the ray is near it counts for a fifth. Fish steer toward targets by the sign of a cross product, no angles taken. A shadow is a soft ellipse, narrower behind, with a tail lobe; the ray's is a diamond. The crowns are cones drawn row by row with antialiased edges, banded by a sine on their height that slants with the side, swayed by a surge that runs up the wall. Before the first frame the reef runs for thirty seconds.
 
 const W = 64;
 const H = 128;
@@ -92,6 +92,8 @@ const ALB = new Uint8Array(N * 3); // the coral
 const LROW = new Int32Array(H); // light by row, 256ths
 const SHD = new Uint8Array(N); // shade this frame
 const FB = new Uint8Array(N * 3); // the frame
+const BGC = new Uint8Array(N * 3); // the coral in this light, unshaded
+let bgLg = -1; // the light BGC was lit with
 
 function hash2(x, y) {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
@@ -146,6 +148,7 @@ function makeCoral() {
       ALB[i + 1] = (g * t * 184) >> 16;
       ALB[i + 2] = (b * t * 192) >> 16;
     }
+  bgLg = -1;
 }
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
@@ -284,6 +287,31 @@ function prep(st, k) {
 
 const reachOf = (st, k) => (st.fk[k] === 2 ? (st.fl[k] * 7) >> 2 : (st.fl[k] * 5) >> 2);
 
+// the shape of fish k's shadow at (u4, v4), 16ths of an LED along and across its body: 0..256
+function shapeAt(st, k, u4, v4) {
+  const a4 = st.fl[k] >> 4;
+  if (st.fk[k] === 2) {
+    // the ray: a diamond, its wings half as wide again as it is long
+    const l1 = (((u4 < 0 ? -u4 : u4) * st.frf[k]) >> 8) + (((v4 < 0 ? -v4 : v4) * st.frr[k]) >> 8);
+    let d = (l1 * l1) >> 8;
+    if (d > 511) d = 511;
+    return SHP[d];
+  }
+  const av = v4 < 0 ? -v4 : v4;
+  if (av * 2 > a4) return 0; // wider than any fish
+  let d = ((u4 * u4 * st.fra[k]) >> 16) + ((v4 * v4 * (u4 >= 0 ? st.frf[k] : st.frr[k])) >> 16);
+  if (d > 511) d = 511;
+  let val = SHP[d];
+  // the tail, a lobe behind the body
+  const tu = u4 + ((a4 * 270) >> 8);
+  if (tu > -a4 && tu < a4) {
+    let e = ((tu * tu * st.frta[k]) >> 16) + ((v4 * v4 * st.frtb[k]) >> 16);
+    if (e > 511) e = 511;
+    if (SHP[e] > val) val = SHP[e];
+  }
+  return val;
+}
+
 // how dark fish k's shadow is at (px, py), 256ths of an LED: 0..its darkness
 function shadeOf(st, k, px, py) {
   const dx = px - st.fx[k];
@@ -292,31 +320,46 @@ function shadeOf(st, k, px, py) {
   if (dx > R || dx < -R || dy > R || dy < -R) return 0;
   const c = SIN[(st.fa[k] + 1024) & 4095];
   const s = SIN[st.fa[k]];
-  const u4 = (dx * c + dy * s) >> 18; // along the body, 16ths of an LED, forward positive
-  const v4 = (dy * c - dx * s) >> 18;
-  const a4 = st.fl[k] >> 4;
-  let val;
-  if (st.fk[k] === 2) {
-    // the ray: a diamond, its wings half as wide again as it is long
-    const l1 = (((u4 < 0 ? -u4 : u4) * st.frf[k]) >> 8) + (((v4 < 0 ? -v4 : v4) * st.frr[k]) >> 8);
-    let d = (l1 * l1) >> 8;
-    if (d > 511) d = 511;
-    val = SHP[d];
-  } else {
-    const av = v4 < 0 ? -v4 : v4;
-    if (av * 2 > a4) return 0; // wider than any fish
-    let d = ((u4 * u4 * st.fra[k]) >> 16) + ((v4 * v4 * (u4 >= 0 ? st.frf[k] : st.frr[k])) >> 16);
-    if (d > 511) d = 511;
-    val = SHP[d];
-    // the tail, a lobe behind the body
-    const tu = u4 + ((a4 * 270) >> 8);
-    if (tu > -a4 && tu < a4) {
-      let e = ((tu * tu * st.frta[k]) >> 16) + ((v4 * v4 * st.frtb[k]) >> 16);
-      if (e > 511) e = 511;
-      if (SHP[e] > val) val = SHP[e];
+  const val = shapeAt(st, k, (dx * c + dy * s) >> 18, (dy * c - dx * s) >> 18);
+  return (((val * st.fdk[k]) >> 8) * st.ffade[k]) >> 8;
+}
+
+// fish k's shadow into SHD, its box walked with the rotation carried along each row
+function stamp(st, k) {
+  const R = reachOf(st, k);
+  let x0 = (st.fx[k] - R) >> 8;
+  let x1 = (st.fx[k] + R) >> 8;
+  let y0 = (st.fy[k] - R) >> 8;
+  let y1 = (st.fy[k] + R) >> 8;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  const c = SIN[(st.fa[k] + 1024) & 4095];
+  const s = SIN[st.fa[k]];
+  const dk = st.fdk[k];
+  const fd = st.ffade[k];
+  for (let y = y0; y <= y1; y++) {
+    const dy = y * 256 + 128 - st.fy[k];
+    if (dy > R || dy < -R) continue;
+    let dx = x0 * 256 + 128 - st.fx[k];
+    let U = dx * c + dy * s;
+    let V = dy * c - dx * s;
+    let i = y * W + x0;
+    for (let x = x0; x <= x1; x++) {
+      if (dx <= R && dx >= -R) {
+        const val = shapeAt(st, k, U >> 18, V >> 18);
+        if (val > 0) {
+          const v = (((val * dk) >> 8) * fd) >> 8;
+          if (v > SHD[i]) SHD[i] = v;
+        }
+      }
+      dx += 256;
+      U += c * 256;
+      V -= s * 256;
+      i++;
     }
   }
-  return (((val * st.fdk[k]) >> 8) * st.ffade[k]) >> 8;
 }
 
 // a fish comes in from beyond a random edge
@@ -766,28 +809,22 @@ export function draw(display, params) {
   }
   const lg = 232 + ((SIN[st.pl1 >> 8] * 14) >> 14) + ((SIN[st.pl2 >> 8] * 9) >> 14);
   SHD.fill(0);
-  for (let k = 0; k < NF; k++) {
-    if (!st.fon[k]) continue;
-    const R = reachOf(st, k);
-    let x0 = (st.fx[k] - R) >> 8;
-    let x1 = (st.fx[k] + R) >> 8;
-    let y0 = (st.fy[k] - R) >> 8;
-    let y1 = (st.fy[k] + R) >> 8;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > W - 1) x1 = W - 1;
-    if (y1 > H - 1) y1 = H - 1;
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) {
-        const v = shadeOf(st, k, x * 256 + 128, y * 256 + 128);
-        if (v > SHD[y * W + x]) SHD[y * W + x] = v;
-      }
+  for (let k = 0; k < NF; k++) if (st.fon[k]) stamp(st, k);
+  // the coral is lit again only when the light changes, and each frame only the shaded LEDs are worked out
+  if (lg !== bgLg) {
+    bgLg = lg;
+    for (let y = 0; y < H; y++) {
+      const fr = (LROW[y] * lg) >> 8;
+      for (let k = y * W * 3; k < (y + 1) * W * 3; k++) BGC[k] = (ALB[k] * fr) >> 8;
+    }
   }
+  FB.set(BGC);
   for (let y = 0; y < H; y++) {
     const fr = (LROW[y] * lg) >> 8;
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const f = (fr * (256 - SHD[i])) >> 8;
+    for (let i = y * W; i < (y + 1) * W; i++) {
+      const sd = SHD[i];
+      if (sd === 0) continue;
+      const f = (fr * (256 - sd)) >> 8;
       const k = i * 3;
       FB[k] = (ALB[k] * f) >> 8;
       FB[k + 1] = (ALB[k + 1] * f) >> 8;

@@ -12,11 +12,13 @@
 // product and lets each of up to 112 worms read the shade at its crowns from
 // every fish whose box holds it, a rotation and two squared distances against
 // reciprocals kept per fish. A frame stamps each fish's shadow into its own
-// box, lights the coral row by row, and draws each worm's two crowns row by
-// row inside their cones, about 3,000 LEDs at the opening, with one division a
-// row. setup() builds the sine and shadow-edge tables, about 10 KB of
-// statics, and allocates the coral, the shade and the frame, 56 KB, once. No
-// libm call runs, and nothing is allocated after setup().
+// box with the rotation carried along each row, copies the lit coral (lit
+// again only when the sunlight changes, every half second or so), darkens the
+// LEDs under a shadow, and draws each worm's two crowns row by row inside
+// their cones, about 3,000 LEDs at the opening, with one division a row.
+// setup() builds the sine and shadow-edge tables, about 10 KB of statics, and
+// allocates the coral, the lit coral, the shade and the frame, 80 KB, once.
+// No libm call runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -66,6 +68,8 @@ static int16_t LROW[H];
 static uint8_t* ALB = nullptr;  // the coral
 static uint8_t* SHD = nullptr;  // shade this frame
 static uint8_t* FB = nullptr;   // the frame
+static uint8_t* BGC = nullptr;  // the coral in this light, unshaded
+static int32_t bgLg = -1;       // the light BGC was lit with
 
 static uint32_t seed = 1;
 static bool inited = false;
@@ -79,7 +83,7 @@ static int32_t fon[NF], ffade[NF], fx[NF], fy[NF], fa[NF], fv[NF], fl[NF], fdk[N
 static int32_t fk[NF], ftx[NF], fty[NF], ftt[NF], fhx[NF], fhy[NF], fhvx[NF], fhvy[NF], fout[NF];
 static int32_t shx = 0, shy = 0, shvx = 0, shvy = 0, shtx = 0, shty = 0, shtt = 0;
 
-static bool ready() { return ALB && SHD && FB; }
+static bool ready() { return ALB && SHD && FB && BGC; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -146,6 +150,7 @@ static void makeCoral() {
       ALB[i + 1] = (uint8_t)((g * t * 184) >> 16);
       ALB[i + 2] = (uint8_t)((b * t * 192) >> 16);
     }
+  bgLg = -1;
 }
 
 static void readKnobs() {
@@ -203,6 +208,28 @@ static void prep(int32_t k) {
 
 static inline int32_t reachOf(int32_t k) { return fk[k] == 2 ? (fl[k] * 7) >> 2 : (fl[k] * 5) >> 2; }
 
+static inline int32_t shapeAt(int32_t k, int32_t u4, int32_t v4) {
+  const int32_t a4 = fl[k] >> 4;
+  if (fk[k] == 2) {
+    const int32_t l1 = (((u4 < 0 ? -u4 : u4) * frf[k]) >> 8) + (((v4 < 0 ? -v4 : v4) * frr[k]) >> 8);
+    int32_t d = (l1 * l1) >> 8;
+    if (d > 511) d = 511;
+    return SHP[d];
+  }
+  const int32_t av = v4 < 0 ? -v4 : v4;
+  if (av * 2 > a4) return 0;
+  int32_t d = ((u4 * u4 * fra[k]) >> 16) + ((v4 * v4 * (u4 >= 0 ? frf[k] : frr[k])) >> 16);
+  if (d > 511) d = 511;
+  int32_t val = SHP[d];
+  const int32_t tu = u4 + ((a4 * 270) >> 8);
+  if (tu > -a4 && tu < a4) {
+    int32_t e = ((tu * tu * frta[k]) >> 16) + ((v4 * v4 * frtb[k]) >> 16);
+    if (e > 511) e = 511;
+    if (SHP[e] > val) val = SHP[e];
+  }
+  return val;
+}
+
 static int32_t shadeOf(int32_t k, int32_t px, int32_t py) {
   const int32_t dx = px - fx[k];
   const int32_t dy = py - fy[k];
@@ -210,29 +237,45 @@ static int32_t shadeOf(int32_t k, int32_t px, int32_t py) {
   if (dx > R || dx < -R || dy > R || dy < -R) return 0;
   const int32_t c = SIN[(fa[k] + 1024) & 4095];
   const int32_t s = SIN[fa[k]];
-  const int32_t u4 = (dx * c + dy * s) >> 18;
-  const int32_t v4 = (dy * c - dx * s) >> 18;
-  const int32_t a4 = fl[k] >> 4;
-  int32_t val;
-  if (fk[k] == 2) {
-    const int32_t l1 = (((u4 < 0 ? -u4 : u4) * frf[k]) >> 8) + (((v4 < 0 ? -v4 : v4) * frr[k]) >> 8);
-    int32_t d = (l1 * l1) >> 8;
-    if (d > 511) d = 511;
-    val = SHP[d];
-  } else {
-    const int32_t av = v4 < 0 ? -v4 : v4;
-    if (av * 2 > a4) return 0;
-    int32_t d = ((u4 * u4 * fra[k]) >> 16) + ((v4 * v4 * (u4 >= 0 ? frf[k] : frr[k])) >> 16);
-    if (d > 511) d = 511;
-    val = SHP[d];
-    const int32_t tu = u4 + ((a4 * 270) >> 8);
-    if (tu > -a4 && tu < a4) {
-      int32_t e = ((tu * tu * frta[k]) >> 16) + ((v4 * v4 * frtb[k]) >> 16);
-      if (e > 511) e = 511;
-      if (SHP[e] > val) val = SHP[e];
+  const int32_t val = shapeAt(k, (dx * c + dy * s) >> 18, (dy * c - dx * s) >> 18);
+  return (((val * fdk[k]) >> 8) * ffade[k]) >> 8;
+}
+
+static void stamp(int32_t k) {
+  const int32_t R = reachOf(k);
+  int32_t x0 = (fx[k] - R) >> 8;
+  int32_t x1 = (fx[k] + R) >> 8;
+  int32_t y0 = (fy[k] - R) >> 8;
+  int32_t y1 = (fy[k] + R) >> 8;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  const int32_t c = SIN[(fa[k] + 1024) & 4095];
+  const int32_t s = SIN[fa[k]];
+  const int32_t dk = fdk[k];
+  const int32_t fd = ffade[k];
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t dy = y * 256 + 128 - fy[k];
+    if (dy > R || dy < -R) continue;
+    int32_t dx = x0 * 256 + 128 - fx[k];
+    int32_t U = dx * c + dy * s;
+    int32_t V = dy * c - dx * s;
+    int32_t i = y * W + x0;
+    for (int32_t x = x0; x <= x1; x++) {
+      if (dx <= R && dx >= -R) {
+        const int32_t val = shapeAt(k, U >> 18, V >> 18);
+        if (val > 0) {
+          const int32_t v = (((val * dk) >> 8) * fd) >> 8;
+          if (v > SHD[i]) SHD[i] = (uint8_t)v;
+        }
+      }
+      dx += 256;
+      U += c * 256;
+      V -= s * 256;
+      i++;
     }
   }
-  return (((val * fdk[k]) >> 8) * ffade[k]) >> 8;
 }
 
 static int32_t enter(int32_t k, int32_t kind, int32_t a) {
@@ -695,6 +738,7 @@ void setup() {
   if (!ALB) ALB = grabMem<uint8_t>(N * 3);
   if (!SHD) SHD = grabMem<uint8_t>(N);
   if (!FB) FB = grabMem<uint8_t>(N * 3);
+  if (!BGC) BGC = grabMem<uint8_t>(N * 3);
   inited = false;
   tacc = 0;
 }
@@ -728,28 +772,22 @@ void draw() {
   }
   const int32_t lg = 232 + ((SIN[pl1 >> 8] * 14) >> 14) + ((SIN[pl2 >> 8] * 9) >> 14);
   for (int32_t i = 0; i < N; i++) SHD[i] = 0;
-  for (int32_t k = 0; k < NF; k++) {
-    if (!fon[k]) continue;
-    const int32_t R = reachOf(k);
-    int32_t x0 = (fx[k] - R) >> 8;
-    int32_t x1 = (fx[k] + R) >> 8;
-    int32_t y0 = (fy[k] - R) >> 8;
-    int32_t y1 = (fy[k] + R) >> 8;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > W - 1) x1 = W - 1;
-    if (y1 > H - 1) y1 = H - 1;
-    for (int32_t y = y0; y <= y1; y++)
-      for (int32_t x = x0; x <= x1; x++) {
-        const int32_t v = shadeOf(k, x * 256 + 128, y * 256 + 128);
-        if (v > SHD[y * W + x]) SHD[y * W + x] = (uint8_t)v;
-      }
+  for (int32_t k = 0; k < NF; k++)
+    if (fon[k]) stamp(k);
+  if (lg != bgLg) {
+    bgLg = lg;
+    for (int32_t y = 0; y < H; y++) {
+      const int32_t fr = (LROW[y] * lg) >> 8;
+      for (int32_t k = y * W * 3; k < (y + 1) * W * 3; k++) BGC[k] = (uint8_t)((ALB[k] * fr) >> 8);
+    }
   }
+  memcpy(FB, BGC, N * 3);
   for (int32_t y = 0; y < H; y++) {
     const int32_t fr = (LROW[y] * lg) >> 8;
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t i = y * W + x;
-      const int32_t f = (fr * (256 - SHD[i])) >> 8;
+    for (int32_t i = y * W; i < (y + 1) * W; i++) {
+      const int32_t sd = SHD[i];
+      if (sd == 0) continue;
+      const int32_t f = (fr * (256 - sd)) >> 8;
       const int32_t k = i * 3;
       FB[k] = (uint8_t)((ALB[k] * f) >> 8);
       FB[k + 1] = (uint8_t)((ALB[k + 1] * f) >> 8);
