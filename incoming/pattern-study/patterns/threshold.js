@@ -13,7 +13,7 @@
 //
 // Knob 1: Visitor. Who comes through. At -1 mostly a cat, a low round gap that only the feet of the strands lift round; at -0.5 a child; at the opening a grown person, head and shoulders and a long gap to the floor; from 0.5 they part the strands with both hands first; at 1 two people side by side.
 // Knob 2: Strands. How many strands hang from the rail: 8 at 0, 14 at the opening 2 and 20 at 4. Sparse, each strand swings on its own and the picture is a few lines of colour; dense, the strands touch and a push travels sideways through them.
-// Knob 3: Haste. How fast the visitor comes in and goes out. At -1 slowly, two and a half seconds each way, and the strands are eased aside and hardly swing; at the opening three quarters of a second; at 1 a quarter of a second, and the strands are flung wide and spun round.
+// Knob 3: Haste. How fast people come through and how soon the next one follows. At -1 slowly, two and a half seconds each way, and the strands are eased aside and hardly swing, with three to nineteen seconds of stillness between; at the opening three quarters of a second each way and one to five seconds between; at 1 a quarter of a second, the strands flung wide and spun round, and the next one through before they settle.
 // Knob 4: Weight. How heavy the beads are against the air. At -1 light: the strands are still again in under a second and stop turning almost at once. At 1 heavy: they swing for several seconds, knocking into each other long after the visitor has gone, and turn back and forth past the picture before they stop.
 //
 // What the picture is. Strands of round beads hang from a rail along the top edge, each bead about two and a half LEDs across with a glint on its upper left. Their fronts are printed so that the curtain at rest shows one picture: a deep blue top, a rose middle and an amber foot, with a pale gold disc and a ring round it low in the middle. Their backs are bare bamboo. Behind the curtain is the next room, lit low from the middle, and the light there grows and fades and goes warm or cool. Sun from a window to the side falls on the beads through clouds, so soft shadows a few dozen LEDs across drift over the curtain on a wind that veers. Every few seconds someone comes through. The strands are pushed out of their outline, bunch beside it and slide off it as it leaves, then swing back across the gap and hit each other, and every hard knock flashes on both beads.
@@ -235,6 +235,7 @@ function newState() {
     vback: 0,
     nv: 0,
     hands: 0,
+    pace: 4096,
     // the draft
     d1: 0,
     d2: 0,
@@ -355,6 +356,7 @@ function startVisit(st) {
   }
   // Haste: steps to come in, to be in the curtain and to leave
   const pace = pow2(4096, -st.k3 * 2); // four times as long at -1, a quarter at 1
+  st.pace = pace;
   st.vin = 8 + ((36 * pace) >> 12);
   st.vhold = 6 + (((20 + rndInt(st, 100)) * pace) >> 12);
   st.vout = 8 + ((36 * pace) >> 12);
@@ -422,7 +424,8 @@ function step(st) {
   } else {
     st.vt++;
     const total = st.vhand + (st.vback ? 2 * st.vin : st.vin + st.vhold + st.vout);
-    if (st.vt > total) st.wait = 60 + rndInt(st, 240);
+    // and Haste sets how soon the next one comes, as it sets their walk
+    if (st.vt > total) st.wait = 20 + (((40 + rndInt(st, 240)) * st.pace) >> 12);
   }
   const nc = outlines(st);
   // Weight: how much of its speed a bead keeps a step, 0.961 at -1, 0.990 at the opening, 0.998 at 1

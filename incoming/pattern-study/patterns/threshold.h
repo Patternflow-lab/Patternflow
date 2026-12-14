@@ -80,7 +80,7 @@ static uint8_t* FB = nullptr;
 static uint32_t seed = 1;
 static int32_t k1V = 0, k2V = 2048, k3V = 0, k4V = 245;
 static int32_t ns = 0;
-static int32_t waitS = 0, vt = 0, vin = 0, vhold = 0, vout = 0, vhand = 0, vback = 0, nv = 0, hands = 0;
+static int32_t waitS = 0, vt = 0, vin = 0, vhold = 0, vout = 0, vhand = 0, vback = 0, nv = 0, hands = 0, pace = 4096;
 static int32_t d1 = 0, d2 = 0;
 static int32_t c1x = 0, c1y = 0, c2x = 0, c2y = 0, wa = 0, wt = 0, ww = 0;
 static int32_t gbS = 180 << 8, gxS = 32 << 8, ghS = 0, gtb = 180 << 8, gtx = 32 << 8, gth = 0, gw = 0;
@@ -248,7 +248,7 @@ static void startVisit() {
       VBR[v] = (10 * U * s) >> 8;
     }
   }
-  const int32_t pace = pow2(4096, -k3V * 2);
+  pace = pow2(4096, -k3V * 2);
   vin = 8 + ((36 * pace) >> 12);
   vhold = 6 + (((20 + rndInt(100)) * pace) >> 12);
   vout = 8 + ((36 * pace) >> 12);
@@ -354,7 +354,7 @@ static void step() {
   } else {
     vt++;
     const int32_t total = vhand + (vback ? 2 * vin : vin + vhold + vout);
-    if (vt > total) waitS = 60 + rndInt(240);
+    if (vt > total) waitS = 20 + (((40 + rndInt(240)) * pace) >> 12);
   }
   const int32_t nc = outlines();
   const int32_t keep = 4096 - pow2(40, -k4V * 2);
@@ -543,6 +543,7 @@ static void begin() {
   gw = 0;
   ns = 0;
   vt = vin = vhold = vout = vhand = vback = nv = hands = 0;
+  pace = 4096;
   steps = 0;
   waitS = PRE - 15;
   for (int32_t k = 0; k < PRE; k++) step();
