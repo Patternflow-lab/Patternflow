@@ -536,7 +536,7 @@ void draw() {
   WS[0] = 4096 + ((imax(0, -k1V) * 18432) >> 12);
   for (int k = 0; k < NF; k++) ACT[k] = (ACT[k] * gain) >> 12;
   const int32_t silk = k2V;
-  const int32_t dens = 512 + ((silk * 3584) >> 13);
+  const int32_t dens = 256 + ((silk * 4096) >> 13);
   for (int n = 0; n < 16; n++) {
     int32_t w = dens - (n >> 2) * 1024;
     if (w < 0) w = 0;
@@ -544,7 +544,7 @@ void draw() {
     GV[n] = ((n & 3) * w * 80) >> 10;
   }
   const int32_t sheen = 16 + ((silk * 96) >> 13);
-  const int32_t base = 40 + ((silk * 150) >> 13);
+  const int32_t base = 6 + ((silk * 218) >> 13);
   const int32_t wide = 200 + ((silk * 112) >> 13);
   const int32_t milk = (silk * silk) >> 18;
   const int32_t dj = k3V + 4096;

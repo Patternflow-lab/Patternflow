@@ -591,7 +591,7 @@ export function draw(display, params) {
   for (let k = 0; k < NF; k++) ACT[k] = (ACT[k] * gain) >> 12;
   // Silk
   const silk = st.k2; // 0..8192
-  const dens = 512 + ((silk * 3584) >> 13); // how many of the four ranks show, 1024ths
+  const dens = 256 + ((silk * 4096) >> 13); // how many of the four ranks show, 1024ths
   for (let n = 0; n < 16; n++) {
     let w = dens - (n >> 2) * 1024;
     if (w < 0) w = 0;
@@ -599,7 +599,7 @@ export function draw(display, params) {
     GV[n] = ((n & 3) * w * 80) >> 10; // 0..240
   }
   const sheen = 16 + ((silk * 96) >> 13);
-  const base = 40 + ((silk * 150) >> 13); // the smooth part of a ray
+  const base = 6 + ((silk * 218) >> 13); // the smooth part of a ray
   const wide = 200 + ((silk * 112) >> 13); // ray width, 256ths of its own
   const milk = (silk * silk) >> 18; // 0..256
   // Dome
