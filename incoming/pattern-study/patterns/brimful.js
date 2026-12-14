@@ -132,6 +132,8 @@ const ROWR = new Int32Array(GW);
 const ROWG = new Int32Array(GW);
 const ROWB = new Int32Array(GW);
 const FB = new Uint8Array(W * H * 3);
+const NBUB = 2; // bubble trails a glass
+const BUB = 190; // how far a bubble lifts the liquid toward white, 256ths
 
 function newState() {
   return { init: false, tacc: 0 };
@@ -795,6 +797,32 @@ export function draw(display, params) {
             ib = (ib * edge + Math.min(255, gb + (ib >> 1)) * k) >> 8;
           }
           put(i3, ir, ig, ib);
+        }
+      }
+      // bubbles rising from the bottom of the bowl to the surface
+      {
+        const wet0 = sf.part > 0 ? sf.row : sf.row + 1;
+        const L = D - wet0;
+        if (L >= 3) {
+          for (let k = 0; k < NBUB; k++) {
+            const h = Math.imul(b * 3 + k + 1, -1640531535) >>> 0;
+            const sp = 30 + (h & 31); // 256ths of a row a step
+            const up = ((Math.imul(st.t, sp) >>> 8) + (h >>> 12)) % L;
+            const j = D - 1 - up;
+            const y = rim + j;
+            if (y < 0 || y >= H) continue;
+            const side = k === 0 ? -1 : 1;
+            const off = side * ((WB[j] * (900 + ((h >>> 5) & 511))) >> 12) + ((sinA(Math.imul(st.t, 700) + h) * 80) >> 14);
+            const x = (cx + off) >> 8;
+            if (x < 0 || x >= W) continue;
+            const i3 = (y * W + x) * 3;
+            put(i3, FB[i3] + (((255 - FB[i3]) * BUB) >> 8), FB[i3 + 1] + (((255 - FB[i3 + 1]) * BUB) >> 8), FB[i3 + 2] + (((255 - FB[i3 + 2]) * BUB) >> 8));
+            // and the fainter wake under it
+            if (up > 0 && y + 1 < H) {
+              const i4 = i3 + W * 3;
+              put(i4, FB[i4] + (((255 - FB[i4]) * BUB) >> 10), FB[i4 + 1] + (((255 - FB[i4 + 1]) * BUB) >> 10), FB[i4 + 2] + (((255 - FB[i4 + 2]) * BUB) >> 10));
+            }
+          }
         }
       }
       // the stem and the foot, lit by what runs down it

@@ -15,7 +15,8 @@
 // tray (64-bit colour sums). A frame paints the glow the liquid throws on the
 // wall from a 9 by 17 grid drawn on a line between, the tray, then each glass
 // row by row from a table of its half widths, each row's colour read off the
-// bands it crosses, the stems, and the falling threads. setup() builds the
+// bands it crosses, two rising bubbles, the stems, and the falling threads.
+// setup() builds the
 // sine and allocates the frame (24 KB) once; the first update() sets the tower
 // and runs 90 s of pouring. No libm call runs, and nothing is allocated after
 // setup().
@@ -88,6 +89,8 @@ static int32_t CUM[MAXD + 1];
 static int32_t GLR[GW * GH], GLG[GW * GH], GLB[GW * GH];
 static int32_t ROWR[GW], ROWG[GW], ROWB[GW];
 static uint8_t* FB = nullptr;  // the frame, three bytes an LED
+constexpr int NBUB = 2;        // bubble trails a glass
+constexpr int32_t BUB = 190;   // how far a bubble lifts the liquid toward white, 256ths
 
 static uint32_t seed = 1;
 static bool inited = false;
@@ -819,6 +822,32 @@ void draw() {
             ib = (ib * edge + imin(255, gb + (ib >> 1)) * k) >> 8;
           }
           put(i3, ir, ig, ib);
+        }
+      }
+      // bubbles rising from the bottom of the bowl to the surface
+      {
+        const int32_t wet0 = spart > 0 ? srow : srow + 1;
+        const int32_t L = D - wet0;
+        if (L >= 3) {
+          for (int32_t k = 0; k < NBUB; k++) {
+            const uint32_t h = (uint32_t)(b * 3 + k + 1) * 2654435761u;
+            const uint32_t sp = 30 + (h & 31);  // 256ths of a row a step
+            const int32_t up = (int32_t)((((uint32_t)t * sp >> 8) + (h >> 12)) % (uint32_t)L);
+            const int32_t j = D - 1 - up;
+            const int32_t y = rim + j;
+            if (y < 0 || y >= H) continue;
+            const int32_t side = k == 0 ? -1 : 1;
+            const int32_t off = side * ((WB[j] * (900 + (int32_t)((h >> 5) & 511))) >> 12) + ((sinA((uint32_t)t * 700u + h) * 80) >> 14);
+            const int32_t x = (cx + off) >> 8;
+            if (x < 0 || x >= W) continue;
+            const int32_t i3 = (y * W + x) * 3;
+            put(i3, FB[i3] + (((255 - FB[i3]) * BUB) >> 8), FB[i3 + 1] + (((255 - FB[i3 + 1]) * BUB) >> 8), FB[i3 + 2] + (((255 - FB[i3 + 2]) * BUB) >> 8));
+            // and the fainter wake under it
+            if (up > 0 && y + 1 < H) {
+              const int32_t i4 = i3 + W * 3;
+              put(i4, FB[i4] + (((255 - FB[i4]) * BUB) >> 10), FB[i4 + 1] + (((255 - FB[i4 + 1]) * BUB) >> 10), FB[i4 + 2] + (((255 - FB[i4 + 2]) * BUB) >> 10));
+            }
+          }
         }
       }
       // the stem and the foot, lit by what runs down it
