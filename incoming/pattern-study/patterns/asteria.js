@@ -398,19 +398,19 @@ const GV = new Int32Array(16); // a needle's glint by its nibble at this Silk
 const SHT = new Int32Array(5 * 256); // the sheen of the first two families' needles, by zone and their byte
 const LB = new Uint8Array(3 * N); // the stars' light this frame; the LED clamps at 255, so it does too
 const WT = new Int32Array(NF * 80); // what a ray is worth by showing family, needle nibble and zone
-const GA = new Int32Array(17); // the glow on a grid every 4 LEDs: the row above,
+const GA = new Int32Array(17); // the glow on a grid 4 LEDs across and 8 down: the row above,
 const GB = new Int32Array(17); // the row below,
 const GR = new Int32Array(17); // and between them at this row
 let D = 256; // the dome this frame
-const WS = new Int32Array([4096, 4096, 4096, 8192, 8192, 8192]); // how broad each family's rays are, 4096ths
+const WS = new Int32Array([4096, 4096, 4096, 6554, 6554, 6554]); // how broad each family's rays are, 4096ths
 // the second set are platelets of another mineral, and their rays come out golden
 const TINT = [256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 204, 104, 256, 204, 104, 256, 204, 104];
 let nl = 0; // lamps lit this frame
 
-// the glow under the lamps along grid row j, at every fourth LED
+// the glow under the lamps along grid row j (every eighth row), at every fourth LED
 function glowRow(dst, j) {
-  const y = 4 * j > H - 1 ? H - 1 : 4 * j;
-  const gyq = 8 * j - 127;
+  const y = 8 * j > H - 1 ? H - 1 : 8 * j;
+  const gyq = 16 * j - 127;
   for (let b = 0; b < 17; b++) {
     const x = 4 * b > W - 1 ? W - 1 : 4 * b;
     const m = (INVS[y * W + x] * D) >> 8;
@@ -457,7 +457,7 @@ function core(i) {
   CX[i] = cx;
   CY[i] = cy;
   const pc = (cx < 0 ? 0 : cx > W - 1 ? W - 1 : cx) + (cy < 0 ? 0 : cy > H - 1 ? H - 1 : cy) * W;
-  const rad = ((20480 / ((INVS[pc] * D) >> 8)) | 0) + 2; // 40 of tilt, in LEDs, and a margin
+  const rad = ((20480 / ((INVS[pc] * D) >> 8)) | 0) + 1; // 40 of tilt, in LEDs, and a margin
   const li = LI[i];
   const fr = (li * LC[i * 3]) >> 5;
   const fg = (li * LC[i * 3 + 1]) >> 5;
@@ -646,12 +646,12 @@ export function draw(display, params) {
   }
   glowRow(GB, 0);
   for (let y = 0; y < H; y++) {
-    const fy = y & 3;
+    const fy = y & 7;
     if (fy === 0) {
       GA.set(GB);
-      glowRow(GB, (y >> 2) + 1);
+      glowRow(GB, (y >> 3) + 1);
     }
-    for (let b = 0; b < 17; b++) GR[b] = (GA[b] * (4 - fy) + GB[b] * fy) >> 2;
+    for (let b = 0; b < 17; b++) GR[b] = (GA[b] * (8 - fy) + GB[b] * fy) >> 3;
     let gq = 0; // the glow here, in quarters, stepped along each 4-LED span
     let gd = 0;
     for (let x = 0; x < W; x++) {

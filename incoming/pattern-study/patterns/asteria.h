@@ -99,7 +99,7 @@ static int32_t SHT[5 * 256];
 static int32_t WT[NF * 80];
 static int32_t GA[17], GB[17], GR[17];
 static int32_t D = 256;
-static int32_t WS[NF] = {4096, 4096, 4096, 8192, 8192, 8192};  // how broad each family's rays are, 4096ths
+static int32_t WS[NF] = {4096, 4096, 4096, 6554, 6554, 6554};  // how broad each family's rays are, 4096ths
 static const int32_t TINT[NF * 3] = {256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 204, 104, 256, 204, 104, 256, 204, 104};
 static int32_t nl = 0;
 
@@ -367,8 +367,8 @@ void update(float dt, const InputFrame& input) {
 }
 
 static void glowRow(int32_t* dst, int32_t j) {
-  const int32_t y = imin(4 * j, H - 1);
-  const int32_t gyq = 8 * j - 127;
+  const int32_t y = imin(8 * j, H - 1);
+  const int32_t gyq = 16 * j - 127;
   for (int32_t b = 0; b < 17; b++) {
     const int32_t x = imin(4 * b, W - 1);
     const int32_t m = ((int32_t)INVS[y * W + x] * D) >> 8;
@@ -413,7 +413,7 @@ static void core(int32_t i) {
   CX[i] = cx;
   CY[i] = cy;
   const int32_t pc = clampi(cx, 0, W - 1) + clampi(cy, 0, H - 1) * W;
-  const int32_t rad = 20480 / (((int32_t)INVS[pc] * D) >> 8) + 2;
+  const int32_t rad = 20480 / (((int32_t)INVS[pc] * D) >> 8) + 1;
   const int32_t lv = LI[i];
   const int32_t fr = (lv * LC[i * 3]) >> 5;
   const int32_t fg = (lv * LC[i * 3 + 1]) >> 5;
@@ -589,12 +589,12 @@ void draw() {
   }
   glowRow(GB, 0);
   for (int32_t y = 0; y < H; y++) {
-    const int32_t fy = y & 3;
+    const int32_t fy = y & 7;
     if (fy == 0) {
       memcpy(GA, GB, sizeof(GA));
-      glowRow(GB, (y >> 2) + 1);
+      glowRow(GB, (y >> 3) + 1);
     }
-    for (int32_t b = 0; b < 17; b++) GR[b] = (GA[b] * (4 - fy) + GB[b] * fy) >> 2;
+    for (int32_t b = 0; b < 17; b++) GR[b] = (GA[b] * (8 - fy) + GB[b] * fy) >> 3;
     int32_t gq = 0, gd = 0;
     for (int32_t x = 0; x < W; x++) {
       if ((x & 3) == 0) {
