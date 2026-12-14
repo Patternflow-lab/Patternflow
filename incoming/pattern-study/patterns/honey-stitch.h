@@ -49,7 +49,7 @@ constexpr int32_t NY = 21;
 constexpr int32_t LIFT = 10;
 constexpr int32_t SHR = H + 4;
 
-static const int32_t RATIO[11] = {22, 44, 68, 92, 116, 138, 160, 184, 210, 240, 288};
+static const int32_t RATIO[11] = {34, 52, 72, 92, 116, 138, 160, 184, 210, 240, 288};
 static const int32_t RCS[11] = {900, 1040, 1200, 1380, 1580, 1800, 2000, 2180, 2350, 2500, 2640};
 static const int32_t WIDS[11] = {14, 15, 16, 17, 19, 21, 24, 27, 31, 35, 40};
 static const int32_t LAYS[11] = {88, 84, 80, 76, 72, 68, 64, 60, 57, 54, 51};

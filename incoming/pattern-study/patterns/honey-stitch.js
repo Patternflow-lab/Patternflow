@@ -31,7 +31,7 @@ const LIFT = 10; // how far above that row the nozzle tips show, LEDs
 const SHR = H + 4; // rows of the interpolated height: two above, two below
 
 // along a knob, -4096..4096 over 10 spans
-const RATIO = [22, 44, 68, 92, 116, 138, 160, 184, 210, 240, 288]; // belt speed / laying speed, 256ths, by Belt
+const RATIO = [34, 52, 72, 92, 116, 138, 160, 184, 210, 240, 288]; // belt speed / laying speed, 256ths, by Belt
 const RCS = [900, 1040, 1200, 1380, 1580, 1800, 2000, 2180, 2350, 2500, 2640]; // coil radius, 256ths of an LED, by Body
 const WIDS = [14, 15, 16, 17, 19, 21, 24, 27, 31, 35, 40]; // half width of the thread, 16ths of an LED, by Body
 const LAYS = [88, 84, 80, 76, 72, 68, 64, 60, 57, 54, 51]; // laying speed, 256ths of an LED a step, by Body
