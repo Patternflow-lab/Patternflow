@@ -543,8 +543,8 @@ function physics(st, rocks) {
   st.wind += (target - st.wind) >> 4;
   // the clouds go with the wind, the low layer faster
   const cs = 5 + (st.wind >> 3); // 256ths of an LED a step
-  st.cu1 = (st.cu1 + cs * 12) & 2097151;
-  st.cu2 = (st.cu2 + cs * 44) & 2097151;
+  st.cu1 = (st.cu1 - cs * 12) & 2097151;
+  st.cu2 = (st.cu2 - cs * 44) & 2097151;
   st.cv1 = (st.cv1 + 23) & 2097151;
   st.cv2 = (st.cv2 - 41) & 2097151;
 

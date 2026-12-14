@@ -505,8 +505,8 @@ static void physics(bool rocks) {
   const int32_t target = (((gust + breeze) * S) >> 12) + ((S * 40) >> 12);
   wind += (target - wind) >> 4;
   const int32_t cs = 5 + (wind >> 3);
-  cu1 = (cu1 + cs * 12) & 2097151;
-  cu2 = (cu2 + cs * 44) & 2097151;
+  cu1 = (cu1 - cs * 12) & 2097151;
+  cu2 = (cu2 - cs * 44) & 2097151;
   cv1 = (cv1 + 23) & 2097151;
   cv2 = (cv2 - 41) & 2097151;
 
