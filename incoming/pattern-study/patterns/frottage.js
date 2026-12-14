@@ -556,7 +556,7 @@ function nextPatch(st) {
     const y = lo + rh(st, hi - lo);
     const cv = CV[((((st.top + y) >> 2) % (R >> 2)) * (W >> 2)) + (x >> 2)];
     const dd = (x - hx < 0 ? hx - x : x - hx) + (y - hy < 0 ? hy - y : y - hy);
-    const sc = cv * 4 + (st.back > 0 ? 0 : (y - Z0) * 3) + (dd >> 1) + rh(st, 12);
+    const sc = cv * 4 + (st.back > 0 ? 0 : (y - Z0) * 3) + dd * 2 + rh(st, 12);
     if (sc < best) {
       best = sc;
       st.pcx = (x << 8) + 128;
@@ -584,14 +584,14 @@ function patchPos(st) {
   st.ty = st.pcy + ((su * us + sv * uc) >> 14);
 }
 
-// how well the band at the top of the work is covered, crossings a block on average
+// how well the band at the top of the work is covered: its blocks the crayon has crossed 12 times
 function bandCover(st) {
   let n = 0;
   for (let by = 0; by < PULL >> 2; by++) {
     const br = ((((st.top + Z0) >> 2) + by) % (R >> 2)) * (W >> 2);
-    for (let bx = 0; bx < W >> 2; bx++) n += CV[br + bx] > 40 ? 40 : CV[br + bx];
+    for (let bx = 0; bx < W >> 2; bx++) if (CV[br + bx] >= 12) n++;
   }
-  return (n / ((PULL >> 2) * (W >> 2))) | 0;
+  return n;
 }
 
 function step(st) {
@@ -634,7 +634,7 @@ function step(st) {
       const dx = st.tx - st.hx;
       const dy = st.ty - st.hy;
       const d = isqrt(dx * dx + dy * dy);
-      if (d <= 128) {
+      if (d <= 320) {
         st.hx = st.tx;
         st.hy = st.ty;
         st.mode = 1;
@@ -642,8 +642,8 @@ function step(st) {
         st.cx = st.hx + ((off * cos4(st.th)) >> 14);
         st.cy = st.hy + ((off * sin4(st.th)) >> 14);
       } else {
-        st.hx += ((dx * 128) / d) | 0;
-        st.hy += ((dy * 128) / d) | 0;
+        st.hx += ((dx * 320) / d) | 0;
+        st.hy += ((dy * 320) / d) | 0;
       }
     } else {
       st.pt++;
@@ -662,7 +662,7 @@ function step(st) {
     }
     if (st.back > 0) st.back--;
     st.band++;
-    if (st.back === 0 && st.mode === 0 && (st.band > 900 || (st.band > 120 && bandCover(st) >= 20))) {
+    if (st.back === 0 && st.mode === 0 && (st.band > 900 || (st.band > 120 && bandCover(st) >= 60))) {
       st.pull = PULL * 2;
       // one pull in four the hand puts the wax down and takes another, and leans its strokes the
       // other way; half those times it goes back up over the finished work with the new one first

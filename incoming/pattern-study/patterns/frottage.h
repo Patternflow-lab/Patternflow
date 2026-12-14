@@ -491,7 +491,7 @@ static void nextPatch() {
     const int32_t y = lo + rh(hi - lo);
     const int32_t cv = CV[(((top + y) >> 2) % (R >> 2)) * (W >> 2) + (x >> 2)];
     const int32_t dd = iabs(x - hxi) + iabs(y - hyi);
-    const int32_t sc = cv * 4 + (back > 0 ? 0 : (y - Z0) * 3) + (dd >> 1) + rh(12);
+    const int32_t sc = cv * 4 + (back > 0 ? 0 : (y - Z0) * 3) + dd * 2 + rh(12);
     if (sc < best) {
       best = sc;
       pcx = (x << 8) + 128;
@@ -506,13 +506,15 @@ static void nextPatch() {
   patchPos();
 }
 
+// how well the band at the top of the work is covered: its blocks the crayon has crossed 12 times
 static int32_t bandCover() {
   int32_t n = 0;
   for (int by = 0; by < PULL >> 2; by++) {
     const int br = ((((top + Z0) >> 2) + by) % (R >> 2)) * (W >> 2);
-    for (int bx = 0; bx < W >> 2; bx++) n += CV[br + bx] > 40 ? 40 : CV[br + bx];
+    for (int bx = 0; bx < W >> 2; bx++)
+      if (CV[br + bx] >= 12) n++;
   }
-  return n / ((PULL >> 2) * (W >> 2));
+  return n;
 }
 
 static void step() {
@@ -549,7 +551,7 @@ static void step() {
       const int32_t dx = tx - hx;
       const int32_t dy = ty - hy;
       const int32_t d = isqrt(dx * dx + dy * dy);
-      if (d <= 128) {
+      if (d <= 320) {
         hx = tx;
         hy = ty;
         mode = 1;
@@ -557,8 +559,8 @@ static void step() {
         cx = hx + ((off * cos4(th)) >> 14);
         cy = hy + ((off * sin4(th)) >> 14);
       } else {
-        hx += (dx * 128) / d;
-        hy += (dy * 128) / d;
+        hx += (dx * 320) / d;
+        hy += (dy * 320) / d;
       }
     } else {
       pt++;
@@ -576,7 +578,7 @@ static void step() {
     }
     if (back > 0) back--;
     band++;
-    if (back == 0 && mode == 0 && (band > 900 || (band > 120 && bandCover() >= 20))) {
+    if (back == 0 && mode == 0 && (band > 900 || (band > 120 && bandCover() >= 60))) {
       pull = PULL * 2;
       // one pull in four the hand takes another wax and leans the other way; half those times it
       // goes back up over the finished work with the new one first
