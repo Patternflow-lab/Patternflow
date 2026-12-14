@@ -8,20 +8,23 @@
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, about twenty a second, lives one quarter day for each of the
-// 256 warmth levels: its snow, its fresh snow and three plant phases, a few
-// compares and adds each. A frame first paints the colour table, 16 plant
-// ranks by 256 levels, from eight plant colours per level, then lights 65 by
-// 129 texels: four height reads for the slope, one table read for 1/sqrt,
-// the level from the height, the slope's aspect, the texel's own warmth and
-// the cold pooled in its hollow, a colour read, the cast shadow from the
-// stored horizon, the clouds' shadow from a grid every fourth texel, about
-// twenty multiplies; then each LED blends the four texels it falls between.
-// setup() builds the sine, 1/sqrt and level tables, about 22 KB of statics
+// LEDs. A beat, about ten a second, runs one to five steps. A step lives one
+// quarter day for each of the 256 warmth levels: its snow, its fresh snow and
+// three plant phases, a few compares and adds each. Then it paints the colour
+// table, 16 plant ranks by 256 levels, from eight plant colours per level.
+// Texels go into a cache of 130 by 66, about a third of its rows a frame:
+// four height reads for the slope, one table read for 1/sqrt, the level from
+// the height, the slope's aspect, the texel's own warmth and the cold pooled
+// in its hollow and under the inversion top, a colour read, the cast shadow
+// from the stored horizon, the clouds' shadow from a grid every fourth texel,
+// about twenty multiplies. The LEDs keep a buffer of their own, and a row is
+// blended again from its two texel rows only when one of them was repainted
+// or the view moved.
+// setup() builds the sine, 1/sqrt and level tables, about 27 KB of statics
 // with the state, and allocates the map (height, horizon, hollow, plant and
-// warmth, 120 KB) and the colour table and plant phases (18 KB), once. The
-// first update makes the map from value noise and lives two years before the
-// first frame.
+// warmth, 120 KB), the colour table and plant phases (18 KB), the texel cache
+// (26 KB) and the LED buffer (25 KB), once. The first update makes the map
+// from value noise and lives two years before the first frame.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
