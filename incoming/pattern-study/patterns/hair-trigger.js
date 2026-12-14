@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Hair Trigger
 // Family:  chainreaction
-// Idea:    A floor is laid with sprung traps, each loaded with balls that light up when they move; when a trap goes off it throws its balls, and every ball that lands on a loaded trap sets that one off too, so one trap can die out in a few snaps or run through the whole floor, while an unseen hand resets the spent traps one by one and tosses the fallen balls back onto them.
+// Idea:    A floor is laid with sprung traps, each loaded with balls that light up when they move; when a trap goes off it throws its balls and hops aside, and every ball that lands on a loaded trap sets that one off too, so one trap can fizzle in a few snaps or run through half the floor, while an unseen hand sets the spent traps again one by one and tosses the fallen balls back into them.
 // Author:  patternflow-lab
 // Date:    2026-12-14
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,12 +12,12 @@
 // @knobs Load=-1..1, Bounces=0..4, Throw=-1..1, Rearm=-1..1
 //
 // Knob 1: Load. How many balls each trap holds: one at -1, two at the opening, three at 1. With one, a firing sets off one more at most and a run dies out; with two, a full floor runs away and a thin one fizzles; with three, nearly every run takes the whole floor.
-// Knob 2: Bounces. How lively the balls are. At 0 they land dead where they fall; at the opening they bounce twice, each bounce another chance to hit a trap; at 4 they skip on and on across the floor.
-// Knob 3: Throw. How hard a trap throws. At -1 short low hops to the next traps, so a run creeps as a front; at the opening a throw clears two or three traps; at 1 high long throws that land anywhere, and a run breaks out in islands far from where it began.
-// Knob 4: Rearm. How fast the hand resets. At -1 it takes nearly two seconds a trap and the floor lies strewn with balls long after a run; at the opening about half a second; at 1 it resets a trap every few steps, the floor never empties and runs go off all the time.
+// Knob 2: Bounces. How lively the balls are. At 0 they land dead where they fall and a run barely holds; at the opening they bounce twice, each bounce another chance to hit a trap; at 4 they bounce seven times, keeping more of their speed each time, and skitter across the floor.
+// Knob 3: Throw. How hard a trap throws. At -1 quick low hops to the next traps, so a run creeps as a front; at the opening a throw clears two or three traps; at 1 slow high lobs that land anywhere, and a run breaks out in islands far from where it began.
+// Knob 4: Rearm. How fast the hand works. At -1 it takes nearly two seconds a trap and the floor lies strewn with balls long after a run; at the opening under half a second; at 1 it sets a trap every few steps, the floor fills again right behind a run, and loaded traps go off by themselves a little more often.
 //
-// What the picture is. Seen from straight above, a dark floor under one lamp at the upper left, laid with rows of small wooden traps. A loaded trap has its steel bar pulled back to one end and holds one to three white balls on a diagonal. A trap that goes off snaps its bar over to the other end with a glint and throws its balls high; the balls light up in their colours as soon as they move, grow as they rise, cast a shadow down and to the right and light the floor under them. Where one lands on a loaded trap, that trap snaps a moment later; a ball that misses bounces on, and when it has no bounces left it rolls to a stop and its light fades out. Now and then a loaded trap goes off by itself, the hair trigger. An unseen hand works over the floor from one spent trap to the next nearest, pulls its bar back and tosses the nearest fallen balls onto it, which light up again for the short hop.
-// The model. Everything is integers, 60 steps a second: positions and heights in 256ths of an LED, flights under a fixed gravity, a launch at a random bearing whose length and time of flight Throw sets, a bounce that keeps half the upward speed and three quarters of the speed along the floor. A landing inside the base of a loaded trap trips it, and the ball stops there. Each firing makes as many new flights as the trap holds balls, so the run is a branching process whose mean rises with Load, Bounces and the share of traps still loaded. The hand resets the nearest spent trap, give or take a random reach, at a period Rearm sets, and fills it with the fallen balls nearest it, or with new ones dropped from above when the floor has none. When nothing has flown for three to eleven seconds, a loaded trap goes off by itself.
+// What the picture is. Seen from straight above, a dark floor under one lamp at the upper left, laid with rows of small round wooden cups, each a sprung trap. A loaded trap holds one to three grey plastic balls touching in its cup. A trap that goes off flashes at the rim, hops aside and throws its balls high; the balls light up in their colours as soon as they move, grow as they rise, cast a shadow down and to the right and light the floor under them. Where one lands on a loaded trap, that trap snaps a moment later; a ball that misses bounces on, and when it has no bounces left it rolls to a stop and its light goes out within a second. A run burns through part of the floor and leaves it spent, empty cups among fallen grey balls, while the rest waits loaded. The unseen hand works over the floor from one spent trap to the next nearest, sets it again and tosses the nearest fallen balls into it, and they light up for the short hop. Any loaded trap may also go off by itself, the hair trigger, and whether that one fizzles or runs depends on how much of the floor has been loaded again.
+// The model. Everything is integers, 60 steps a second: positions and heights in 256ths of an LED, flights under a fixed gravity, a launch at a random bearing whose length and time of flight Throw sets, a bounce that keeps some of the upward speed and most of the speed along the floor. A landing within 4.5 LEDs of a loaded trap's middle trips it, and the ball stops there. Each firing makes as many new flights as the trap holds balls, so a run is a branching process whose mean rises with Load, Bounces and the share of traps still loaded. A trap hops up to 2 LEDs as it snaps, never nearer than 8 LEDs to another, so the layout drifts. The hand sets the nearest spent trap again, give or take a random reach, at a period Rearm sets, and fills it with the fallen balls nearest it, or with new ones dropped from above when the floor has none. Each step every loaded trap has a small chance of going off by itself. Before the first frame the floor runs until a first run from the upper half has set off ten traps.
 
 const W = 64;
 const H = 128;
@@ -31,7 +31,7 @@ const G = 24; // gravity, 256ths of an LED a step a step
 const ZR = 384; // a resting ball's centre height, its radius, 1.5 LEDs
 const ZDROP = 4608; // a new ball starts 18 LEDs up
 const TRIP = 3; // steps from a hit to the snap
-const SNAPN = 4; // steps the bar takes to snap over
+const SNAPN = 4; // steps the rim flashes and the trap hops as it snaps
 const RECOCK = 12; // steps the hand takes to set it again
 const DROPGAP = 8; // steps between the balls it tosses on
 const RHIT = 1152; // a landing this near a loaded trap's middle trips it, 4.5 LEDs
@@ -715,7 +715,7 @@ export function draw(display, params) {
     const h = st.bz[i] - ZR;
     const c = PAL[st.bc[i]];
     const str = ((gl * 1024) / (1024 + (h >> 2))) | 0;
-    pool(st.bx[i], st.by[i], 1280 + (h >> 3), c[0] >> 1, c[1] >> 1, c[2] >> 1, str);
+    pool(st.bx[i], st.by[i], 1280 + Math.min(h >> 3, 512), c[0] >> 1, c[1] >> 1, c[2] >> 1, str);
   }
   for (let i = 0; i < NB; i++) if (st.bs[i] === 0 || st.bs[i] === 2) shadow(st.bx[i], st.by[i], st.bz[i]);
   for (let i = 0; i < NB; i++) if (st.bs[i] === 1) ball(st.bx[i], st.by[i], ZR, st.bc[i], st.bg[i] >> 4);

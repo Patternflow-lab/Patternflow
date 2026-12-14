@@ -8,14 +8,15 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, moves at most 256 balls and walks 72 traps; a
-// ball that lands looks through the traps for one it hits, and a trap being
-// loaded looks through the balls for the nearest fallen one, both only when
-// it happens. A frame copies the floor, lays 72 cups of 9 by 9 LEDs, then for
-// each lit ball adds a pool of light at most 17 LEDs across, and draws each
-// ball, its shadow first when it is in the air, at most 9 by 9 LEDs. setup()
-// builds the sine table and allocates the floor and the frame, 48 KB, once.
-// No libm call runs, and nothing is allocated after setup().
+// LEDs. A step, 60 a second, moves at most 256 balls, walks 72 traps and counts
+// the loaded ones for the hair trigger; a ball that lands looks through the
+// traps for one it hits, a trap that hops checks its new place against the
+// others, and a trap being loaded looks through the balls for the nearest
+// fallen one, each only when it happens. A frame copies the floor, lays 72 cups
+// of 9 by 9 LEDs, then for each lit ball adds a pool of light at most 15 LEDs
+// across, and draws each ball, its shadow first when it is in the air, at most
+// 13 by 13 LEDs. setup() builds the sine table and allocates the floor and the
+// frame, 48 KB, once. No libm call runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -709,7 +710,7 @@ void draw() {
     const int32_t h = bz[i] - ZR;
     const int32_t* c = PAL[bc[i]];
     const int32_t str = (gl * 1024) / (1024 + (h >> 2));
-    pool(bx[i], by[i], 1280 + (h >> 3), c[0] >> 1, c[1] >> 1, c[2] >> 1, str);
+    pool(bx[i], by[i], 1280 + imin(h >> 3, 512), c[0] >> 1, c[1] >> 1, c[2] >> 1, str);
   }
   for (int32_t i = 0; i < NB; i++)
     if (bs[i] == 0 || bs[i] == 2) shadow(bx[i], by[i], bz[i]);
