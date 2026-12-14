@@ -75,7 +75,7 @@ static int32_t top = 0, nyL = 0, nyT = 0, sdL = 0, sdT = 1;
 static int32_t px = 0, py = 0, tpx = 0, tpy = 0, pull = 0, band = 0;
 static int32_t hx = 32 << 8, hy = 84 << 8, tx = 32 << 8, ty = 84 << 8;
 static int32_t th = 0, lean = 1, ph = 0, cx = 32 << 8, cy = 84 << 8;
-static int32_t col = 0, edge = 0, back = 0, nst = 0, mode = 0;
+static int32_t col = 0, edge = 0, nst = 0, mode = 0;
 static int32_t pcx = 0, pcy = 0, plen = 0, pT = 1, pt = 0;
 
 static bool ready() { return HL && HT && WA && WR && WG && WB && SH; }
@@ -482,8 +482,8 @@ static void patchPos() {
 
 static void nextPatch() {
   int32_t best = 1 << 30;
-  const int32_t lo = back > 0 ? 8 : Z0 + 2;
-  const int32_t hi = back > 0 ? Z0 : Z1 - 8;
+  const int32_t lo = Z0 + 2;
+  const int32_t hi = Z1 - 8;
   const int32_t hxi = hx >> 8;
   const int32_t hyi = hy >> 8;
   for (int k = 0; k < 8; k++) {
@@ -491,7 +491,7 @@ static void nextPatch() {
     const int32_t y = lo + rh(hi - lo);
     const int32_t cv = CV[(((top + y) >> 2) % (R >> 2)) * (W >> 2) + (x >> 2)];
     const int32_t dd = iabs(x - hxi) + iabs(y - hyi);
-    const int32_t sc = cv * 4 + (back > 0 ? 0 : (y - Z0) * 3) + dd * 2 + rh(12);
+    const int32_t sc = cv * 4 + (y - Z0) * 3 + dd * 2 + rh(12);
     if (sc < best) {
       best = sc;
       pcx = (x << 8) + 128;
@@ -576,17 +576,14 @@ static void step() {
       cy = ncy;
       if (pt >= pT) nextPatch();
     }
-    if (back > 0) back--;
     band++;
-    if (back == 0 && mode == 0 && (band > 900 || (band > 120 && bandCover() >= 60))) {
+    if (mode == 0 && (band > 900 || (band > 120 && bandCover() >= 60))) {
       pull = PULL * 2;
-      // one pull in four the hand takes another wax and leans the other way; half those times it
-      // goes back up over the finished work with the new one first
+      // one pull in four the hand takes another wax and leans its strokes the other way
       if ((e2 & 3) == 0) {
         col = (col + 1 + (int32_t)((e3 >> 4) % 3)) & 3;
         lean = -lean;
         edge = (int32_t)((e3 >> 20) & 31);
-        if ((e3 & 1) == 1) back = 360 + (int32_t)((e3 >> 24) & 127);
       }
     }
   }
@@ -632,7 +629,6 @@ static void begin() {
   tpy = 0;
   pull = 0;
   band = 0;
-  back = 0;
   nst = 0;
   mode = 0;
   nextPatch();

@@ -16,8 +16,8 @@
 // Knob 3: Slip. How often the sheet slides under the hand. At -1 never; at the opening now and then by a LED or two, so the patches rubbed after lie a little off the ones before; at 1 every few seconds, and the rubbing doubles and trebles into ghosts.
 // Knob 4: Reach. How long the strokes are. At -1 short scrubbing strokes that fill small patches densely; at the opening strokes a hand's width long; at 1 long sweeping strokes that streak across the sheet.
 //
-// What the picture is. A long sheet of black paper lies over a bed of leaves, lace and cloth on a wooden table. An unseen hand rubs it with a block of wax held on its side, in quick strokes along one slant, working over the lower half of the panel; the wax only takes where the paper is pushed up from beneath, more where it is pushed up more. When the band at the top of its work is covered the hand pulls the sheet up a hand's width and new paper comes in from below, so the finished rubbing rides up and out of the top. Fresh wax shines for a moment where the crayon has just been. Now and then the hand takes another colour of wax, gold, copper, silver or verdigris, leans its strokes the other way, and sometimes goes back up over finished work with it. Now and then the sheet slides a LED or two on the table; the wax already laid goes with the paper, the things beneath stay where they were, and what is rubbed after comes up beside the old.
-// The model. Sixty steps a second, all in integers. The bed is two layers of height, 0 to 255, in a ring of 144 rows, written a row at a time as rows come in: the leaves in one, the lace and cloth in the other, the table's grain in both. Relief weighs the two. Each thing is placed once with its own turn and size and drawn row by row from its outline: willow leaves from a width profile with a midrib, slanted side veins and a toothed margin, maple leaves from five lobes, ginkgo fans from radial veins that fork as they spread, doilies from rings, spokes, a net and arches, cloth from crossing threads that go over and under and fray at the cut ends. The crayon is a segment 9 LEDs long held across its stroke; each step the segment's sweep is laid on the paper, and every LED it passes takes wax in proportion to how far the height beneath it stands over the threshold Pressure sets, mixed toward the crayon's colour. The hand walks toward the least rubbed of a few blocks it looks at, and the strokes ride on that walk.
+// What the picture is. A long sheet of black paper lies over a bed of leaves, lace and cloth on a wooden table. An unseen hand rubs it with a block of wax held on its side, in quick strokes along one slant, working over the lower half of the panel; the wax only takes where the paper is pushed up from beneath, more where it is pushed up more. When the band at the top of its work is covered the hand pulls the sheet up a hand's width and new paper comes in from below, so the finished rubbing rides up and out of the top. Fresh wax shines for a moment where the crayon has just been. One pull in four the hand takes another colour of wax, gold, copper, silver or verdigris, and leans its strokes the other way, so the sheet comes out in bands of colour. Now and then the sheet slides a LED or two on the table; the wax already laid goes with the paper, the things beneath stay where they were, and what is rubbed after comes up beside the old.
+// The model. Sixty steps a second, all in integers. The bed is two layers of height, 0 to 255, in a ring of 144 rows, written a row at a time as rows come in: the leaves in one, the lace and cloth in the other, the table's grain in both. Relief weighs the two. Each thing is placed once with its own turn and size and drawn row by row from its outline: willow leaves from a width profile with a midrib, slanted side veins and a toothed margin, maple leaves from five lobes, ginkgo fans from radial veins that fork as they spread, doilies from rings, spokes, a net and arches, cloth from crossing threads that go over and under and fray at the cut ends. The crayon is a segment 11 LEDs long held across its stroke; each step the segment's sweep is laid on the paper, and every LED it passes takes wax in proportion to how far the height beneath it stands over the threshold Pressure sets, mixed toward the crayon's colour. The hand walks toward the least rubbed of a few blocks it looks at, and the strokes ride on that walk.
 // What is not exact. The wax does not build up in layers, the paper does not wrinkle, the strokes are straight and the hand moves at one pace.
 
 const W = 64;
@@ -170,7 +170,6 @@ function newState() {
     cy: 84 << 8,
     col: 0,
     edge: 0,
-    back: 0, // steps left going back over finished work
     n: 0, // steps taken
     mode: 0, // 0 the hand going to a patch with the crayon lifted, 1 rubbing it
     pcx: 0, // the patch's middle, its half length across the strokes, its steps and how far in
@@ -547,8 +546,8 @@ function sweep(st, ax, ay, bx, by) {
 // the next patch to rub: the least crossed of eight blocks the hand looks at, near where it is
 function nextPatch(st) {
   let best = 1 << 30;
-  const lo = st.back > 0 ? 8 : Z0 + 2;
-  const hi = st.back > 0 ? Z0 : Z1 - 8;
+  const lo = Z0 + 2;
+  const hi = Z1 - 8;
   const hx = st.hx >> 8;
   const hy = st.hy >> 8;
   for (let k = 0; k < 8; k++) {
@@ -556,7 +555,7 @@ function nextPatch(st) {
     const y = lo + rh(st, hi - lo);
     const cv = CV[((((st.top + y) >> 2) % (R >> 2)) * (W >> 2)) + (x >> 2)];
     const dd = (x - hx < 0 ? hx - x : x - hx) + (y - hy < 0 ? hy - y : y - hy);
-    const sc = cv * 4 + (st.back > 0 ? 0 : (y - Z0) * 3) + dd * 2 + rh(st, 12);
+    const sc = cv * 4 + (y - Z0) * 3 + dd * 2 + rh(st, 12);
     if (sc < best) {
       best = sc;
       st.pcx = (x << 8) + 128;
@@ -660,17 +659,15 @@ function step(st) {
       st.cy = ncy;
       if (st.pt >= st.pT) nextPatch(st);
     }
-    if (st.back > 0) st.back--;
     st.band++;
-    if (st.back === 0 && st.mode === 0 && (st.band > 900 || (st.band > 120 && bandCover(st) >= 60))) {
+    if (st.mode === 0 && (st.band > 900 || (st.band > 120 && bandCover(st) >= 60))) {
       st.pull = PULL * 2;
       // one pull in four the hand puts the wax down and takes another, and leans its strokes the
-      // other way; half those times it goes back up over the finished work with the new one first
+      // other way
       if ((e2 & 3) === 0) {
         st.col = (st.col + 1 + ((e3 >>> 4) % 3)) & 3;
         st.lean = -st.lean;
         st.edge = (e3 >>> 20) & 31;
-        if ((e3 & 1) === 1) st.back = 360 + ((e3 >>> 24) & 127);
       }
     }
   }
