@@ -14,9 +14,9 @@
 // Knob 1: Flock. How many sheep: sixteen at -1, seventy-eight at the opening and a hundred and twelve at 1. A small flock is a loose string the dog runs after; a big one is a mass that fills the gap and backs up behind it.
 // Knob 2: Flight. How far off the dog the sheep start to run, from eight LEDs at 0 through sixteen at the opening to twenty-five at 4. Near 0 they let it walk up and part round it, so it has to push into them; at 4 they move off early, run two and a half times as fast and break away more often.
 // Knob 3: Cling. How close the sheep stand and how hard they keep together. At -1 each keeps almost five LEDs of room and grazes well apart, so the dog spends its time fetching strays; at 1 they stand two LEDs apart, heed only their nearer neighbours and pack into one body that turns and flows as a whole.
-// Knob 4: Gate. How wide the gaps in the walls are: four LEDs at -1, fourteen at the opening and twenty-two at 1. Narrow, the flock queues at the wall and squeezes through a few at a time; at 1 the gap is a third of the wall and the flock crosses as a body.
+// Knob 4: Gate. How wide the gaps in the walls are: four LEDs at -1, fourteen at the opening and thirty at 1. Narrow, the flock queues at the wall and squeezes through a few at a time over a small round patch of dust; at 1 the gap is nearly half the wall, its trodden track runs wide on both sides and the flock crosses as a body.
 //
-// What the picture is. Seen from straight above in the afternoon, a pasture is cut into three paddocks by two dry-stone walls, each wall with one gap and a wooden gate, and the sun from the upper left throws a shadow below every wall and beside every sheep. The sheep are cream with dark faces, and one of them is black. Grass is long and dark where it has rested and pale and short where the flock has grazed, and it wears toward bare earth where the flock runs. The dog, black with a white chest, lies by the gate for ten to twenty seconds while the flock grazes. Then it opens the gate into the lusher paddock next door and goes to work: if a sheep is far from the rest it runs out wide round the flock, never through it, and turns the stray back in; once the flock is tight it drops in behind it on the far side from the gap and sweeps from side to side, so the flock walks ahead of it, edges along the wall and pours through the gap. Now and then one sheep breaks away and the dog has to cut it off.
+// What the picture is. Seen from straight above in the afternoon, a pasture is cut into three paddocks by two dry-stone walls, each wall with one gap and a wooden gate, and the sun from the upper left throws a shadow below every wall and beside every sheep. The sheep are cream with dark faces, and one of them is black. Grass is long and dark where it has rested and pale and short where the flock has grazed, and it wears toward bare earth where the flock runs; each gateway is trodden to pale dust a few LEDs out on both sides, as wide as the gap and a little more. The dog, black with a white chest, lies by the gate for ten to twenty seconds while the flock grazes. Then it opens the gate into the lusher paddock next door and goes to work: if a sheep is far from the rest it runs out wide round the flock, never through it, and turns the stray back in; once the flock is tight it drops in behind it on the far side from the gap and sweeps from side to side, so the flock walks ahead of it, edges along the wall and pours through the gap. Now and then one sheep breaks away and the dog has to cut it off.
 // The model. Everything is integers, 60 steps a second, positions in 256ths of an LED. Each sheep heeds the others within eight LEDs, or within 2.3 times its spacing when that is less, found through a grid of cells that wide. Inside its flight distance it heads away from the dog, toward the middle of its neighbours and out of anyone's personal space, faster the closer the dog is. Outside it, it takes on seven eighths of its neighbours' mean velocity, so a push at the back of the flock travels through it, drifts back toward the others when it is too far from them, and grazes: it ambles toward the longest grass it can see on its side of the walls and eats it. In the paddock being cleared they bunch, stop grazing, and edge along the wall toward the gap; once through, they move off it. The dog collects the furthest sheep while any is further from the middle than a distance that grows as the square root of the flock, and otherwise drives from behind, as Strombom et al. have it; it goes round the flock on an arc when the straight way would cut through it, and through the gap when its mark is in another paddock. A job that runs past a hundred seconds ends where it is. The grass is a 32 by 64 field; every fourth step one row of it grows back four steps.
 // What is not exact. Sheep are not stopped by each other, only pushed apart; the walls are rows of LEDs that a sheep slides along and the dog goes round; and the dog jumps the gates, where a sheep has to wait for one to open.
 
@@ -196,7 +196,7 @@ function newState() {
     gw: 0, // the gaps' width in LEDs
     gx: new Int32Array(2), // each gap's first column
     wm0: new Uint8Array(W * H), // 1 where a stone stands
-    wo0: new Uint8Array(W * H), // the stone's shade, or 0
+    wo0: new Uint8Array(W * H), // the stone's shade (over 64), a gateway's dust (1 to 64), or 0
     sh0: new Uint8Array(W * H), // what is left of the light below a wall, 255 for all of it
     wm: new Uint8Array(W * H), // the same with the gates
     wo: new Uint8Array(W * H), // and 240 and up for the gates' wood
@@ -253,7 +253,7 @@ function readKnobs(st, kv) {
 
 // sixteen to seventy-eight below the middle, then up to a hundred and twelve
 const countOf = (st) => (st.k1 <= 0 ? 16 + (((st.k1 + 4096) * 62) >> 12) : 78 + ((st.k1 * 34) >> 12));
-const gapOf = (st) => 4 + (((st.k4 + 4096) * 18 + 4096) >> 13);
+const gapOf = (st) => (st.k4 <= 0 ? 4 + (((st.k4 + 4096) * 10) >> 12) : 14 + ((st.k4 * 16) >> 12));
 const flightOf = (st) => 128 + ((st.k2 * 272) >> 13); // 16ths of an LED
 const spaceOf = (st) => 56 - ((st.k3 * 20) >> 12);
 
@@ -291,6 +291,29 @@ function build(st) {
         let s = 130 + ((h >>> 26) & 3) * 14 + (y === y0 ? 22 : y === y1 ? -28 : 0);
         if (x === g0 - 1 || x === g0 + gw) s += 24; // the gate posts stand proud
         st.wo0[k] = s;
+      }
+    }
+    // the gateway trodden to dust on both sides, as wide as the gap and a few LEDs more:
+    // 1 to 64 in wo0 is how much of the dust shows through the grass
+    const c2 = 2 * g0 + gw; // the gap's middle, in half LEDs
+    const ex = gw + 12;
+    const ex2 = ex * ex;
+    let xa = ((c2 - ex) >> 1) - 1;
+    let xb = ((c2 + ex) >> 1) + 1;
+    if (xa < 0) xa = 0;
+    if (xb > W - 1) xb = W - 1;
+    for (let x = xa; x <= xb; x++) {
+      const dx = 2 * x + 1 - c2;
+      const ux = Math.floor((dx * dx * 96) / ex2);
+      const wy = WB[i][x];
+      for (let y = wy - 10; y <= wy + 11; y++) {
+        const k = y * W + x;
+        if (st.wo0[k] !== 0) continue;
+        const dy = 2 * y - 1 - 2 * wy;
+        const h = Math.imul(x * 29 + y * 13 + 3, 2246822519) >>> 0;
+        let m = 96 - ux - ((dy * dy * 3) >> 4) + ((h >>> 28) - 8);
+        if (m > 64) m = 64;
+        if (m > 0) st.wo0[k] = m;
       }
     }
   }
@@ -358,7 +381,7 @@ function gates(st) {
         for (let xx = x0; xx <= x0 + 1; xx++) {
           if (xx < 0 || xx >= W) continue;
           const k = yy * W + xx;
-          if (st.wo0[k] !== 0) continue;
+          if (st.wo0[k] > 64) continue;
           st.wm[k] = 1;
           st.wo[k] = 240 + (yy === y0 ? 8 : 0) + ((xx * 7 + yy * 3) & 3);
         }
@@ -1231,7 +1254,7 @@ export function draw(display, params) {
         FB[kk + 2] = 52 + (w >> 1);
         continue;
       }
-      if (s !== 0) {
+      if (s > 64) {
         FB[kk] = s;
         FB[kk + 1] = s - 6;
         FB[kk + 2] = s - 22;
@@ -1253,6 +1276,12 @@ export function draw(display, params) {
       if (r < 0) r = 0;
       if (gg < 0) gg = 0;
       if (bb < 0) bb = 0;
+      if (s !== 0) {
+        // the trodden dust of a gateway
+        r += ((146 - r) * s) >> 6;
+        gg += ((124 - gg) * s) >> 6;
+        bb += ((86 - bb) * s) >> 6;
+      }
       FB[kk] = (r * sh) >> 8;
       FB[kk + 1] = (gg * sh) >> 8;
       FB[kk + 2] = (bb * sh) >> 8;

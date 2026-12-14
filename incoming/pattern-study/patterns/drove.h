@@ -59,7 +59,7 @@ static int16_t WB[2][64];
 static uint8_t* FB = nullptr;   // this frame
 static int8_t* NAP = nullptr;   // the grass's nap
 static uint8_t* WM0 = nullptr;  // 1 where a stone stands
-static uint8_t* WO0 = nullptr;  // the stone's shade, or 0
+static uint8_t* WO0 = nullptr;  // the stone's shade (over 64), a gateway's dust (1 to 64), or 0
 static uint8_t* SH0 = nullptr;  // what is left of the light below a wall
 static uint8_t* WM = nullptr;   // the same with the gates
 static uint8_t* WO = nullptr;   // and 240 and up for the gates' wood
@@ -186,7 +186,7 @@ static int32_t unit(int32_t x, int32_t y) {
 
 // sixteen to seventy-eight below the middle, then up to a hundred and twelve
 static inline int32_t countOf() { return k1V <= 0 ? 16 + (((k1V + 4096) * 62) >> 12) : 78 + ((k1V * 34) >> 12); }
-static inline int32_t gapOf() { return 4 + (((k4V + 4096) * 18 + 4096) >> 13); }
+static inline int32_t gapOf() { return k4V <= 0 ? 4 + (((k4V + 4096) * 10) >> 12) : 14 + ((k4V * 16) >> 12); }
 static inline int32_t flightOf() { return 128 + ((k2V * 272) >> 13); }  // 16ths of an LED
 static inline int32_t spaceOf() { return 56 - ((k3V * 20) >> 12); }
 
@@ -257,7 +257,7 @@ static void gates() {
         for (int32_t xx = x0; xx <= x0 + 1; xx++) {
           if (xx < 0 || xx >= W) continue;
           const int32_t k = yy * W + xx;
-          if (WO0[k] != 0) continue;
+          if (WO0[k] > 64) continue;
           WM[k] = 1;
           WO[k] = (uint8_t)(240 + (yy == y0 ? 8 : 0) + ((xx * 7 + yy * 3) & 3));
         }
@@ -289,6 +289,29 @@ static void build() {
         int32_t s = 130 + (int32_t)((h >> 26) & 3u) * 14 + (y == y0 ? 22 : y == y1 ? -28 : 0);
         if (x == g0 - 1 || x == g0 + gw) s += 24;  // the gate posts stand proud
         WO0[k] = (uint8_t)s;
+      }
+    }
+    // the gateway trodden to dust on both sides, as wide as the gap and a few LEDs more:
+    // 1 to 64 in WO0 is how much of the dust shows through the grass
+    const int32_t c2 = 2 * g0 + gw;  // the gap's middle, in half LEDs
+    const int32_t ex = gw + 12;
+    const int32_t ex2 = ex * ex;
+    int32_t xa = ((c2 - ex) >> 1) - 1;
+    int32_t xb = ((c2 + ex) >> 1) + 1;
+    if (xa < 0) xa = 0;
+    if (xb > W - 1) xb = W - 1;
+    for (int32_t x = xa; x <= xb; x++) {
+      const int32_t ddx = 2 * x + 1 - c2;
+      const int32_t ux = (ddx * ddx * 96) / ex2;
+      const int32_t wy = WB[i][x];
+      for (int32_t y = wy - 10; y <= wy + 11; y++) {
+        const int32_t k = y * W + x;
+        if (WO0[k] != 0) continue;
+        const int32_t ddy = 2 * y - 1 - 2 * wy;
+        const uint32_t h = (uint32_t)(x * 29 + y * 13 + 3) * 2246822519u;
+        int32_t m = 96 - ux - ((ddy * ddy * 3) >> 4) + ((int32_t)(h >> 28) - 8);
+        if (m > 64) m = 64;
+        if (m > 0) WO0[k] = (uint8_t)m;
       }
     }
   }
@@ -1347,7 +1370,7 @@ static void paintRow(int32_t y, uint32_t lo, uint32_t hi) {
         px[2] = (uint8_t)(52 + (wd >> 1));
         continue;
       }
-      if (s != 0) {
+      if (s > 64) {
         px[0] = (uint8_t)s;
         px[1] = (uint8_t)(s - 6);
         px[2] = (uint8_t)(s - 22);
@@ -1369,6 +1392,12 @@ static void paintRow(int32_t y, uint32_t lo, uint32_t hi) {
       if (r < 0) r = 0;
       if (gg < 0) gg = 0;
       if (bb < 0) bb = 0;
+      if (s != 0) {
+        // the trodden dust of a gateway
+        r += ((146 - r) * s) >> 6;
+        gg += ((124 - gg) * s) >> 6;
+        bb += ((86 - bb) * s) >> 6;
+      }
       px[0] = (uint8_t)((r * shv) >> 8);
       px[1] = (uint8_t)((gg * shv) >> 8);
       px[2] = (uint8_t)((bb * shv) >> 8);
