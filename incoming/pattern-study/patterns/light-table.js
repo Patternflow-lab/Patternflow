@@ -305,8 +305,10 @@ function drop(st, cx, cy, a) {
   h[clampY(cy) * W + clampX(cx)] += left;
 }
 
-// the flat of the hand: each cell inside moves a share of the way to the mean
-function level(st, cx, cy, r, sh) {
+// the flat of the hand: each cell inside moves a share of the way to a level,
+// the disc's own mean when to is below 0, which keeps the sand where it is,
+// or to, which spreads it from wherever it is thick to wherever it is thin
+function level(st, cx, cy, r, sh, to) {
   const h = st.h;
   const o = SOFF[r];
   const c = SCNT[r];
@@ -321,7 +323,7 @@ function level(st, cx, cy, r, sh) {
   }
   if (cnt === 0) return;
   mark(st.lo, st.hi, cy - r, cy + r, cx - r, cx + r);
-  const mean = (sum / cnt) | 0;
+  const mean = to < 0 ? (sum / cnt) | 0 : to;
   let moved = 0;
   for (let e = 0; e < c; e++) {
     const x = cx + SDX[o + e];
@@ -332,6 +334,7 @@ function level(st, cx, cy, r, sh) {
     h[i] += d;
     moved += d;
   }
+  if (to >= 0) return;
   // what the rounding moved goes back where the hand is
   const i = clampY(cy) * W + clampX(cx);
   h[i] -= moved;
@@ -617,7 +620,7 @@ function hand(st) {
     const cx = (p[0] + 8) >> 4;
     const cy = (p[1] + 8) >> 4;
     if (k === STROKE) push(st, cx, cy, st.gr, st.gc);
-    else if (k === LEVEL) level(st, cx, cy, st.gr, 2);
+    else if (k === LEVEL) level(st, cx, cy, st.gr, 2, -1);
     else {
       const a = st.carry < st.rate ? st.carry : st.rate;
       st.carry -= a;
@@ -650,15 +653,17 @@ function hand(st) {
       push(st, (p[0] + 8) >> 4, (p[1] + 8) >> 4, r, st.gc);
     }
   } else {
-    // the wipe: six rows, each swept across and back with the flat hand
+    // the wipe: six rows, swept across and back with the flat hand, which
+    // wavers a little and spreads the sand to the table's mean depth
     const row = (st.gt / 110) | 0;
     const ph = st.gt - row * 110;
-    const y = 10 + row * 21;
+    const to = (st.tot / N) | 0;
+    const y = 10 + row * 21 + ((SIN[(ph * 41 + row * 1365) & 4095] * 3) >> 14);
     const xx = row & 1 ? 63 - ((ph * 64) / 110 | 0) : (ph * 64) / 110 | 0;
     st.hx = row & 1 ? -1 : 1;
     st.hy = 0;
-    level(st, xx, y, RMAX, 1);
-    level(st, xx, y + 10 > H - 1 ? H - 1 : y + 10, RMAX - 2, 1);
+    level(st, xx, y, RMAX, 1, to);
+    level(st, xx, y + 10 > H - 1 ? H - 1 : y + 10, RMAX - 2, 1, to);
   }
   st.gt++;
   if (st.gt > st.gd) lift(st);

@@ -209,7 +209,10 @@ static void drop(int32_t cx, int32_t cy, int32_t a) {
   h[clampY(cy) * W + clampX(cx)] += left;
 }
 
-static void level(int32_t cx, int32_t cy, int32_t r, int32_t sh) {
+// the flat of the hand: each cell inside moves a share of the way to a level,
+// the disc's own mean when to is below 0, which keeps the sand where it is,
+// or to, which spreads it from wherever it is thick to wherever it is thin
+static void level(int32_t cx, int32_t cy, int32_t r, int32_t sh, int32_t to) {
   int32_t* h = HT;
   const int32_t o = SOFF[r];
   const int32_t c = SCNT[r];
@@ -224,7 +227,7 @@ static void level(int32_t cx, int32_t cy, int32_t r, int32_t sh) {
   }
   if (cnt == 0) return;
   mark(ALO, AHI, cy - r, cy + r, cx - r, cx + r);
-  const int32_t mean = sum / cnt;
+  const int32_t mean = to < 0 ? sum / cnt : to;
   int32_t moved = 0;
   for (int32_t e = 0; e < c; e++) {
     const int32_t x = cx + SDX[o + e];
@@ -235,6 +238,7 @@ static void level(int32_t cx, int32_t cy, int32_t r, int32_t sh) {
     h[i] += d;
     moved += d;
   }
+  if (to >= 0) return;
   const int32_t i = clampY(cy) * W + clampX(cx);
   h[i] -= moved;
   if (h[i] < 0) h[i] = 0;
@@ -500,7 +504,7 @@ static void hand() {
     const int32_t cx = (x + 8) >> 4;
     const int32_t cy = (y + 8) >> 4;
     if (k == STROKE) push(cx, cy, gr, gc);
-    else if (k == LEVEL) level(cx, cy, gr, 2);
+    else if (k == LEVEL) level(cx, cy, gr, 2, -1);
     else {
       const int32_t a = carry < rate ? carry : rate;
       carry -= a;
@@ -537,12 +541,13 @@ static void hand() {
   } else {
     const int32_t row = gt / 110;
     const int32_t ph = gt - row * 110;
-    const int32_t y = 10 + row * 21;
+    const int32_t to = totS / N;
+    const int32_t y = 10 + row * 21 + ((SIN[(ph * 41 + row * 1365) & 4095] * 3) >> 14);
     const int32_t xx = (row & 1) ? 63 - (ph * 64) / 110 : (ph * 64) / 110;
     hx = (row & 1) ? -1 : 1;
     hy = 0;
-    level(xx, y, RMAX, 1);
-    level(xx, y + 10 > H - 1 ? H - 1 : y + 10, RMAX - 2, 1);
+    level(xx, y, RMAX, 1, to);
+    level(xx, y + 10 > H - 1 ? H - 1 : y + 10, RMAX - 2, 1, to);
   }
   gt++;
   if (gt > gd) lift();
