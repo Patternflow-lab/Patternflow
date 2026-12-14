@@ -165,6 +165,7 @@ function newTop() {
     ph: 0, // the spin's phase
     th: 0, // lean
     ps: 0, // the lean's direction
+    hd: 0, // the way it creeps while it sleeps
     wf: 0, // the spin's loss carried below a step, 65536ths
     nut: 0, // nutation's size
     nph: 0, // and phase
@@ -330,6 +331,7 @@ function launch(st, i) {
   t.ph = rndInt(st, 65536);
   t.th = 1500 + rndInt(st, 1500);
   t.ps = rndInt(st, 65536);
+  t.hd = rndInt(st, 65536);
   t.nut = 900;
   t.nph = 0;
   t.al = 0;
@@ -429,8 +431,11 @@ function step(st) {
       t.nph = (t.nph + ((aw * 3) >> 1) + 400) & 65535;
       // the tip rolls across the lean, so a leaning top wanders in loops
       const roll = (t.th * aw) >> 13; // 4096ths of an LED a step
-      t.vx += (((-sinA(t.ps) * roll) >> 14) * sg - t.vx) >> 4;
-      t.vy += (((cosA(t.ps) * roll) >> 14) * sg - t.vy) >> 4;
+      // and no tip is quite sharp: a top creeps on a slow curve, faster the faster it spins
+      t.hd = (t.hd + rndInt(st, 1025) - 512) & 65535;
+      const creep = aw >> 6;
+      t.vx += (((-sinA(t.ps) * roll) >> 14) * sg + ((cosA(t.hd) * creep) >> 14) - t.vx) >> 4;
+      t.vy += (((cosA(t.ps) * roll) >> 14) * sg + ((sinA(t.hd) * creep) >> 14) - t.vy) >> 4;
       // and the felt is not quite flat
       t.vx += rndInt(st, 9) - 4;
       t.vy += rndInt(st, 9) - 4;
@@ -475,18 +480,22 @@ function step(st) {
     if (t.x < lo) {
       t.x = lo;
       if (t.vx < 0) t.vx = -t.vx >> 1;
+      if (cosA(t.hd) < 0) t.hd = (32768 - t.hd) & 65535;
     }
     if (t.x > (W << 12) - lo) {
       t.x = (W << 12) - lo;
       if (t.vx > 0) t.vx = -t.vx >> 1;
+      if (cosA(t.hd) > 0) t.hd = (32768 - t.hd) & 65535;
     }
     if (t.y < lo) {
       t.y = lo;
       if (t.vy < 0) t.vy = -t.vy >> 1;
+      if (sinA(t.hd) < 0) t.hd = -t.hd & 65535;
     }
     if (t.y > (H << 12) - lo) {
       t.y = (H << 12) - lo;
       if (t.vy > 0) t.vy = -t.vy >> 1;
+      if (sinA(t.hd) > 0) t.hd = -t.hd & 65535;
     }
   }
   // tops that touch clack apart

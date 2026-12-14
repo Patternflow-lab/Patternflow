@@ -83,7 +83,7 @@ static uint8_t* FB = nullptr;  // this frame
 struct Top {
   int32_t mode, tm, wait;
   int32_t x, y, vx, vy, r8;
-  int32_t w, ph, th, ps, wf, nut, nph, al;
+  int32_t w, ph, th, ps, hd, wf, nut, nph, al;
   int32_t pal, perm, flip, kx, twq, tsg, hard, k, tw;
   int32_t bA[NR], bB[NR];
 };
@@ -329,6 +329,7 @@ static void launch(int32_t i) {
   t.ph = rndInt(65536);
   t.th = 1500 + rndInt(1500);
   t.ps = rndInt(65536);
+  t.hd = rndInt(65536);
   t.nut = 900;
   t.nph = 0;
   t.al = 0;
@@ -425,8 +426,11 @@ static void step() {
       t.ps = (t.ps + sg * pr) & 65535;
       t.nph = (t.nph + ((aw * 3) >> 1) + 400) & 65535;
       const int32_t roll = (t.th * aw) >> 13;
-      t.vx += ((((-sinA(t.ps)) * roll) >> 14) * sg - t.vx) >> 4;
-      t.vy += (((cosA(t.ps) * roll) >> 14) * sg - t.vy) >> 4;
+      // and no tip is quite sharp: a top creeps on a slow curve, faster the faster it spins
+      t.hd = (t.hd + rndInt(1025) - 512) & 65535;
+      const int32_t creep = aw >> 6;
+      t.vx += ((((-sinA(t.ps)) * roll) >> 14) * sg + ((cosA(t.hd) * creep) >> 14) - t.vx) >> 4;
+      t.vy += (((cosA(t.ps) * roll) >> 14) * sg + ((sinA(t.hd) * creep) >> 14) - t.vy) >> 4;
       t.vx += rndInt(9) - 4;
       t.vy += rndInt(9) - 4;
       if (t.mode == 2 && t.th >= FALL) {
@@ -468,18 +472,22 @@ static void step() {
     if (t.x < lo) {
       t.x = lo;
       if (t.vx < 0) t.vx = (-t.vx) >> 1;
+      if (cosA(t.hd) < 0) t.hd = (32768 - t.hd) & 65535;
     }
     if (t.x > (W << 12) - lo) {
       t.x = (W << 12) - lo;
       if (t.vx > 0) t.vx = (-t.vx) >> 1;
+      if (cosA(t.hd) > 0) t.hd = (32768 - t.hd) & 65535;
     }
     if (t.y < lo) {
       t.y = lo;
       if (t.vy < 0) t.vy = (-t.vy) >> 1;
+      if (sinA(t.hd) < 0) t.hd = (-t.hd) & 65535;
     }
     if (t.y > (H << 12) - lo) {
       t.y = (H << 12) - lo;
       if (t.vy > 0) t.vy = (-t.vy) >> 1;
+      if (sinA(t.hd) > 0) t.hd = (-t.hd) & 65535;
     }
   }
   // tops that touch clack apart
