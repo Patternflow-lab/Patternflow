@@ -37,7 +37,7 @@ constexpr int32_t W = FRAME_W;
 constexpr int32_t H = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 a second
 constexpr int32_t NMAX = 240;    // players at most
-constexpr int32_t PRE = 480;     // steps before the first frame, the room's nerve high all through them
+constexpr int32_t PRE = 480;     // steps before the first frame, with the room's own nerve at zero
 constexpr int32_t HL = 8;        // tail points a player keeps, one every second step
 constexpr int32_t VMAX = 80;     // 256ths of an LED a step
 constexpr int32_t NEAR = 13;     // speed toward the target, 256ths of the distance a step
@@ -300,8 +300,8 @@ static void step() {
 
 static void begin() {
   seed = rnd32() | 1u;
-  mood = MOOD;
-  moodTo = MOOD;
+  mood = 0;
+  moodTo = 0;
   moodT = PRE;
   turn = 0;
   turnT = 0;

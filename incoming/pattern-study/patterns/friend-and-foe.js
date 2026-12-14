@@ -23,7 +23,7 @@ const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
 const NMAX = 240; // players at most
-const PRE = 480; // steps before the first frame, the room's nerve high all through them
+const PRE = 480; // steps before the first frame, with the room's own nerve at zero
 const HL = 8; // tail points a player keeps, one every second step
 const VMAX = 80; // 256ths of an LED a step, about 19 LEDs a second
 const NEAR = 13; // speed toward the target, 256ths of the distance a step
@@ -206,8 +206,8 @@ function pickFor(st, i, n) {
 
 function begin(st) {
   st.seed = rnd32() | 1;
-  st.mood = MOOD;
-  st.moodTo = MOOD;
+  st.mood = 0;
+  st.moodTo = 0;
   st.moodT = PRE;
   for (let i = 0; i < NMAX; i++) {
     // everyone starts in the middle of the room, inside a ring 40 LEDs across
