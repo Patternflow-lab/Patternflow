@@ -459,9 +459,9 @@ function startRepair(st, mode) {
     }
     st.px0 = bx;
     st.px1 = bx + w - 1;
-    // the painter rolls from a little above the damp down to the floor, and now and then the full height
+    // the painter mostly rolls the full height, and now and then only from a little above the damp down to the floor
     const line = H - (((st.k3 + 4096) * H) >> 13);
-    st.py0 = line > H - 24 || rndInt(st, 3) === 0 ? 0 : Math.max(0, line - 8 - rndInt(st, 24));
+    st.py0 = line > H - 24 || rndInt(st, 3) !== 0 ? 0 : Math.max(0, line - 8 - rndInt(st, 24));
     st.py1 = H - 1;
     const u = TOP[64 * W + bx + (w >> 1)];
     const rgb = eraColour(st, u);

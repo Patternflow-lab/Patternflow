@@ -491,9 +491,9 @@ static void startRepair(int32_t md) {
     }
     px0 = bx;
     px1 = bx + w - 1;
-    // the painter rolls from a little above the damp down to the floor, and now and then the full height
+    // the painter mostly rolls the full height, and now and then only from a little above the damp down to the floor
     const int32_t line = H - (((k3V + 4096) * H) >> 13);
-    py0 = (line > H - 24 || rndInt(3) == 0) ? 0 : imax(0, line - 8 - rndInt(24));
+    py0 = (line > H - 24 || rndInt(3) != 0) ? 0 : imax(0, line - 8 - rndInt(24));
     py1 = H - 1;
     const int32_t u = TOP[64 * W + bx + (w >> 1)];
     eraColour(u, rgb);
