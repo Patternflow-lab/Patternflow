@@ -8,15 +8,15 @@
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, files the sheep into a grid of 8-LED cells and
-// lets each look at the others in its cell and the eight round it, so a
-// hundred and forty sheep cost a few thousand pair tests, not twenty
-// thousand. A frame draws the grass from a 32 by 64 field, bilinear, then a
-// shadow and a body for each sheep and the dog, each over at most 7 by 7
-// LEDs. The walls are redrawn into their own maps only when a gate swings or
-// the gap knob moves. setup() builds the tables and allocates the frame, the
-// grass's nap, the wall maps and the grass, 82 KB, once. No libm call runs,
-// and nothing is allocated after setup().
+// LEDs. A step, 60 a second, files the sheep into a grid of cells as wide as
+// their neighbourhood and tests each pair in a cell and the cells round it
+// once, handing what each sees of the other to both. A frame repaints only the
+// grass cells that grew or were eaten since the last one, and the rows a
+// swinging gate sweeps, into a kept field; copies it; and draws a shadow, a
+// body and a head for each sheep and the dog over the box its ellipse can
+// reach. setup() builds the tables and allocates the frame, the kept field,
+// the grass's nap, the wall maps and the grass, 106 KB, once. No libm call
+// runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -467,10 +467,9 @@ static int32_t dogThink() {
   if (mode == REST) {
     const int32_t w = wi;
     const int32_t gc = gx[w] + (gw >> 1);
-    // lie by the gate on the paddock's side; shut it once through
+    // lie by the gate on the paddock's side
     tx = (gc << 8) + 128;
     ty = dest > w ? (WB[w][gc] + 8) << 8 : (WB[w][gc] - 6) << 8;
-    if (paddock(dx, dy) == dest) gt[w] = 0;
     if (timer > 0) timer--;
     if ((tick & 63) == 0) means();
     if (timer == 0 || pm[dest] < 56) {
@@ -515,12 +514,14 @@ static int32_t dogThink() {
         if (PCN[p] > PCN[m]) m = p;
       dest = m;
       if (wi != m && wi != m - 1) wi = m == 0 ? 0 : m - 1;
-      gt[0] = 0;
-      gt[1] = 0;
     }
+    // the gates swing shut behind them
+    gt[0] = 0;
+    gt[1] = 0;
     mode = REST;
     pwS = -1;
-    npS = -1;
+    // and the ones by the gap keep walking off it, into the new grass
+    npS = dest;
     timer = 600 + rndInt(600);
     means();
     return 0;
@@ -725,7 +726,7 @@ static void dogMove(int32_t arc) {
 // each pair of sheep in the same or neighbouring cells, once: what each sees
 // of the other goes to both, so the sums are the ones a look from each side
 // would give, at half the tests. Two sums share an int32, the second times
-// 65536: each stays under 32768 for 140 sheep, so neither spills into the other.
+// 65536: each stays under 32768 for 112 sheep, so neither spills into the other.
 static int32_t LP[MAXS], AP[MAXS], NP[MAXS], RX[MAXS], RY[MAXS];
 static int32_t X4[MAXS], Y4[MAXS], PV[MAXS], NI[MAXS];
 
@@ -820,7 +821,9 @@ static void step() {
   const int32_t n = nS;
   const int32_t arc = dogThink();
   const int32_t rs = flightOf();
-  const int32_t rs2 = rs * rs;
+  // a dog lying by the gate is let come nearer: they run only inside half the distance, and bunch only inside it
+  const int32_t rs2 = mode == REST ? (rs * rs) >> 2 : rs * rs;
+  const int32_t al2 = mode == REST ? rs * rs : rs * rs * 4;
   const int32_t vmax = 28 + ((k2V * 44) >> 13);
   const int32_t ra = spaceOf();
   const int32_t ra2 = ra * ra;
@@ -922,7 +925,7 @@ static void step() {
         uy = ((ay / na) * 7) >> 3;
       }
       // with the dog about, or working them, they bunch and stop wandering
-      const bool alert = dd2 < rs2 * 4 || pi == pw;
+      const bool alert = dd2 < al2 || pi == pw;
       if (nc > 0) {
         const int32_t dl = unit(lx / nc, ly / nc);
         if (alert && dl > ra) {

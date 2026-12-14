@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Flock=-1..1, Flight=0..4, Cling=-1..1, Gate=-1..1
 //
-// Knob 1: Flock. How many sheep: sixteen at -1, sixty at the opening and a hundred and forty at 1. A small flock is a loose string the dog runs after; a big one is a mass that fills the gap and backs up behind it.
-// Knob 2: Flight. How far off the dog the sheep start to run. At 0 they let it walk right up and part round it, so it has to push into them; at the opening they move off at about sixteen LEDs; at 4 they bolt from far away, run fast and break off more often.
-// Knob 3: Cling. How hard the sheep keep together. At -1 each keeps a wide space and grazes far from the rest, so the dog spends its time fetching strays; at 1 they pack into one tight body that turns and flows as a whole.
-// Knob 4: Gate. How wide the gaps in the walls are. At -1 one sheep fits through, so the flock queues and runs through in single file; at the opening a few go side by side; at 1 the gap is a third of the wall and the flock crosses as a body.
+// Knob 1: Flock. How many sheep: sixteen at -1, seventy-eight at the opening and a hundred and twelve at 1. A small flock is a loose string the dog runs after; a big one is a mass that fills the gap and backs up behind it.
+// Knob 2: Flight. How far off the dog the sheep start to run, from eight LEDs at 0 through sixteen at the opening to twenty-five at 4. Near 0 they let it walk up and part round it, so it has to push into them; at 4 they move off early, run two and a half times as fast and break away more often.
+// Knob 3: Cling. How close the sheep stand and how hard they keep together. At -1 each keeps almost five LEDs of room and grazes well apart, so the dog spends its time fetching strays; at 1 they stand two LEDs apart, heed only their nearer neighbours and pack into one body that turns and flows as a whole.
+// Knob 4: Gate. How wide the gaps in the walls are: four LEDs at -1, fourteen at the opening and twenty-two at 1. Narrow, the flock queues at the wall and squeezes through a few at a time; at 1 the gap is a third of the wall and the flock crosses as a body.
 //
-// What the picture is. Seen from straight above in the afternoon, a pasture is cut into three paddocks by two dry-stone walls, each wall with one gap, and the sun from the upper left throws a shadow below every wall and beside every sheep. The sheep are cream with black faces, and one of them is black. Grass is long and dark where it has rested and pale and short where the flock has grazed, and it wears to bare earth where hundreds of feet go through a gap. The dog, black with a white chest, waits by a gap while the flock grazes. When the paddock is eaten down it picks the lushest other paddock and goes to work: if a sheep is far from the rest it runs out wide round the flock, never through it, and turns the stray back in; once the flock is tight it drops in behind it on the far side from the gap and sweeps from side to side, so the flock walks ahead of it, squeezes against the wall and pours through the gap. Now and then one sheep breaks away and the dog has to cut it off.
-// The model. Everything is integers, 60 steps a second, positions in 256ths of an LED. Each sheep looks at the others within eight LEDs through a grid of 8-LED cells. Inside its flight distance it heads away from the dog, toward the middle of its neighbours and out of anyone's personal space, faster the closer the dog is. Outside it, it takes on seven eighths of its neighbours' mean velocity, so a push at the back of the flock travels through it, drifts back toward the others when it is too far from them, and grazes: it walks toward the longest grass it can see and eats it. The dog collects the furthest sheep while any is further from the middle than a distance that grows as the square root of the flock, and otherwise drives from behind, as Strombom et al. have it; it goes round the flock on an arc when the straight way would cut through it, and through the gap when its mark is in another paddock. The grass is a 32 by 64 field that grows back a step every 64 steps.
-// What is not exact. Sheep are not stopped by each other, only pushed apart; the walls are rows of LEDs that a sheep or the dog slides along; and the dog only knows the paddock it is working, so a sheep that wanders through a far gap is fetched on the next job, not this one.
+// What the picture is. Seen from straight above in the afternoon, a pasture is cut into three paddocks by two dry-stone walls, each wall with one gap and a wooden gate, and the sun from the upper left throws a shadow below every wall and beside every sheep. The sheep are cream with dark faces, and one of them is black. Grass is long and dark where it has rested and pale and short where the flock has grazed, and it wears toward bare earth where the flock runs. The dog, black with a white chest, lies by the gate for ten to twenty seconds while the flock grazes. Then it opens the gate into the lusher paddock next door and goes to work: if a sheep is far from the rest it runs out wide round the flock, never through it, and turns the stray back in; once the flock is tight it drops in behind it on the far side from the gap and sweeps from side to side, so the flock walks ahead of it, edges along the wall and pours through the gap. Now and then one sheep breaks away and the dog has to cut it off.
+// The model. Everything is integers, 60 steps a second, positions in 256ths of an LED. Each sheep heeds the others within eight LEDs, or within 2.3 times its spacing when that is less, found through a grid of cells that wide. Inside its flight distance it heads away from the dog, toward the middle of its neighbours and out of anyone's personal space, faster the closer the dog is. Outside it, it takes on seven eighths of its neighbours' mean velocity, so a push at the back of the flock travels through it, drifts back toward the others when it is too far from them, and grazes: it ambles toward the longest grass it can see on its side of the walls and eats it. In the paddock being cleared they bunch, stop grazing, and edge along the wall toward the gap; once through, they move off it. The dog collects the furthest sheep while any is further from the middle than a distance that grows as the square root of the flock, and otherwise drives from behind, as Strombom et al. have it; it goes round the flock on an arc when the straight way would cut through it, and through the gap when its mark is in another paddock. A job that runs past a hundred seconds ends where it is. The grass is a 32 by 64 field; every fourth step one row of it grows back four steps.
+// What is not exact. Sheep are not stopped by each other, only pushed apart; the walls are rows of LEDs that a sheep slides along and the dog goes round; and the dog jumps the gates, where a sheep has to wait for one to open.
 
 const W = 64;
 const H = 128;
@@ -547,10 +547,9 @@ function dogThink(st) {
   if (st.mode === REST) {
     const wi = st.wi;
     const gc = st.gx[wi] + (st.gw >> 1);
-    // lie by the gate on the paddock's side; shut it once through
+    // lie by the gate on the paddock's side
     st.tx = (gc << 8) + 128;
     st.ty = st.dest > wi ? (WB[wi][gc] + 8) << 8 : (WB[wi][gc] - 6) << 8;
-    if (paddock(st.dx, st.dy) === st.dest) st.gt[wi] = 0;
     if (st.timer > 0) st.timer--;
     if ((st.tick & 63) === 0) means(st);
     if (st.timer === 0 || st.pm[st.dest] < 56) {
@@ -594,12 +593,14 @@ function dogThink(st) {
       for (let p = 1; p < 3; p++) if (PCN[p] > PCN[m]) m = p;
       st.dest = m;
       if (st.wi !== m && st.wi !== m - 1) st.wi = m === 0 ? 0 : m - 1;
-      st.gt[0] = 0;
-      st.gt[1] = 0;
     }
+    // the gates swing shut behind them
+    st.gt[0] = 0;
+    st.gt[1] = 0;
     st.mode = REST;
     st.pw = -1;
-    st.np = -1;
+    // and the ones by the gap keep walking off it, into the new grass
+    st.np = st.dest;
     st.timer = 600 + rndInt(st, 600);
     means(st);
     return 0;
@@ -814,7 +815,9 @@ function step(st) {
     st.hd[c] = i;
   }
   const rs = flightOf(st);
-  const rs2 = rs * rs;
+  // a dog lying by the gate is let come nearer: they run only inside half the distance, and bunch only inside it
+  const rs2 = st.mode === REST ? (rs * rs) >> 2 : rs * rs;
+  const al2 = st.mode === REST ? rs * rs : rs * rs * 4;
   const vmax = 28 + ((st.k2 * 44) >> 13);
   const ra = spaceOf(st);
   const ra2 = ra * ra;
@@ -945,7 +948,7 @@ function step(st) {
         vy = (((ay / na) | 0) * 7) >> 3;
       }
       // with the dog about, or working them, they bunch and stop wandering
-      const alert = dd2 < rs2 * 4 || pi === st.pw;
+      const alert = dd2 < al2 || pi === st.pw;
       if (nc > 0) {
         const dl = unit((lx / nc) | 0, (ly / nc) | 0);
         if (alert && dl > ra) {
