@@ -31,9 +31,9 @@ const RMAX8 = 27 << 8; // the package is doffed at this radius
 const V8 = 192; // the drum's surface speed, 256ths of an LED a step
 const RADT = 2670177; // a radian in 2^24ths of a turn
 const TR2 = 282 * 282; // the thread's half width squared, 256ths of an LED
-const GROW = 7; // 256ths of an LED of radius for each cell a run reaches
+const GROW = 3; // 256ths of an LED of radius for each cell a run reaches
 const MIDR = 58; // the row the drum reads the radius at
-const PRE = 5400; // steps wound before the first frame, 90 s
+const PRE = 6000; // steps wound before the first frame, 100 s
 const BFR = 254; // the breaker's step, 65536ths of its cycle (4.3 s)
 
 // sine in Q14, 4096 steps a turn, from the Taylor series in integers
@@ -78,10 +78,10 @@ for (let j = 0; j <= 256; j++) {
 // how a layer darkens with the runs laid over it, 256ths
 const AGE = new Int32Array(48);
 {
-  let g = 65536;
+  let g = 32768;
   for (let a = 0; a < 48; a++) {
-    AGE[a] = 104 + ((152 * g) >> 16);
-    g = (g * 58982) >> 16;
+    AGE[a] = 60 + ((196 * g) >> 15);
+    g = (g * 28836) >> 15;
   }
 }
 
@@ -91,10 +91,10 @@ const PROF = [256, 236, 196, 132];
 // how fast the thread's colour runs along it, 65536ths of a step of the dye ring a step, from Dye
 const DRATE = new Int32Array(33);
 {
-  let r = 3 << 4;
+  let r = 30 << 4;
   for (let k = 0; k <= 32; k++) {
     DRATE[k] = r >> 4;
-    r += (r * 16843) >> 16;
+    r += (r * 11010) >> 16;
   }
 }
 
@@ -235,6 +235,11 @@ function wind(st) {
   if (half !== st.half) {
     st.half = half;
     st.pass = (st.pass + 1) & 255;
+    // every 64 runs, cells laid more than 100 runs ago are held at 100, so the count never wraps onto them
+    if ((st.pass & 63) === 0) {
+      const old = (st.pass - 100) & 255;
+      for (let i = 0; i < NR * NU; i++) if (((st.pass - MP[i]) & 255) > 100) MP[i] = old;
+    }
   }
   const t16 = half ? (65536 - p) << 1 : p << 1;
   const s8 = strokeRows(st, rm);
@@ -259,7 +264,7 @@ function doff(st) {
   else if (t <= 150) st.yoff = (t - 60) * (t - 60) * 4;
   if (t === 150) {
     newPackage(st);
-    st.yoff = -130 << 8;
+    st.yoff = -(130 << 8);
   }
   if (t > 150 && t <= 210) st.yoff = -(((210 - t) * (210 - t) * 2367) >> 8);
   if (t > 240 && t <= 285) st.sp = ((t - 240) * 256) / 45 | 0;
