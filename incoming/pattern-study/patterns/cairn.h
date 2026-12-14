@@ -441,6 +441,22 @@ static void pose() {
 }
 
 // let everything from joint j up go, with the speed it has turning about the joint's edge
+// where the stone in the builder's hand is, on its way down (mode 1) or up (mode 3)
+static void handPose() {
+  const int32_t id = hand;
+  int32_t s = (ht * 4096) / (mode == 1 ? 80 : 70);
+  if (s > 4096) s = 4096;
+  const int32_t e = (((s * s) >> 12) * (12288 - 2 * s)) >> 12;
+  PX[id] = hx;
+  if (mode == 1) {
+    PY[id] = h0 + (((h1 - h0) * e) >> 12);
+    PA[id] = hr + (((ha - hr) * (4096 - e)) >> 12);
+  } else {
+    PY[id] = h1 + (((h0 - h1) * e) >> 12);
+    PA[id] = ha;
+  }
+}
+
 static void release(int32_t j) {
   pose();
   const int32_t w = JW[j];
@@ -457,8 +473,19 @@ static void release(int32_t j) {
     FALL[nf++] = id;
   }
   n = j;
-  mode = 0;
-  timer = 100 + rndInt(80);
+  if (mode == 1) {
+    // the builder was setting a stone: it takes it back up from where it is
+    handPose();
+    h1 = PY[hand];
+    ha = PA[hand];
+    ht = 0;
+    mode = 3;
+  }
+  if (mode == 3) lift = 1;  // finish taking the stone in hand away, then wait
+  else {
+    mode = 0;
+    timer = 100 + rndInt(80);
+  }
 }
 
 static void physics(bool rocks) {
@@ -1009,18 +1036,7 @@ void draw() {
   }
   if (hand >= 0) {
     const int32_t id = hand;
-    int32_t s = (ht * 4096) / (mode == 1 ? 80 : 70);
-    if (s > 4096) s = 4096;
-    const int32_t e = (((s * s) >> 12) * (12288 - 2 * s)) >> 12;
-    if (mode == 1) {
-      PX[id] = hx;
-      PY[id] = h0 + (((h1 - h0) * e) >> 12);
-      PA[id] = hr + (((ha - hr) * (4096 - e)) >> 12);
-    } else {
-      PX[id] = hx;
-      PY[id] = h1 + (((h0 - h1) * e) >> 12);
-      PA[id] = ha;
-    }
+    handPose();
     drawStone(id, sunAt(PX[id], PY[id]), 0, 0);
   }
   for (int32_t i = 0; i < nf; i++) drawStone(FALL[i], sunAt(PX[FALL[i]], PY[FALL[i]]), 0, 0);

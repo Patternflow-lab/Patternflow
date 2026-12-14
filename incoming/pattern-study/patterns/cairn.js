@@ -475,6 +475,22 @@ function pose(st) {
   }
 }
 
+// where the stone in the builder's hand is, on its way down (mode 1) or up (mode 3)
+function handPose(st) {
+  const id = st.hand;
+  let s = (st.ht * 4096) / (st.mode === 1 ? 80 : 70) | 0;
+  if (s > 4096) s = 4096;
+  const e = (((s * s) >> 12) * (12288 - 2 * s)) >> 12; // smoothstep
+  PX[id] = st.hx;
+  if (st.mode === 1) {
+    PY[id] = st.h0 + (((st.h1 - st.h0) * e) >> 12);
+    PA[id] = st.hr + (((st.ha - st.hr) * (4096 - e)) >> 12);
+  } else {
+    PY[id] = st.h1 + (((st.h0 - st.h1) * e) >> 12);
+    PA[id] = st.ha;
+  }
+}
+
 // let everything from joint j up go, with the speed it has turning about the joint's edge
 function release(st, j) {
   pose(st);
@@ -492,8 +508,19 @@ function release(st, j) {
     FALL[st.nf++] = id;
   }
   st.n = j;
-  st.mode = 0;
-  st.timer = 100 + rndInt(st, 80);
+  if (st.mode === 1) {
+    // the builder was setting a stone: it takes it back up from where it is
+    handPose(st);
+    st.h1 = PY[st.hand];
+    st.ha = PA[st.hand];
+    st.ht = 0;
+    st.mode = 3;
+  }
+  if (st.mode === 3) st.lift = 1; // finish taking the stone in hand away, then wait
+  else {
+    st.mode = 0;
+    st.timer = 100 + rndInt(st, 80);
+  }
 }
 
 // the wind and the clouds, then, if rocks, the joints and the falling stones
@@ -1051,18 +1078,7 @@ export function draw(display, params) {
   }
   if (st.hand >= 0) {
     const id = st.hand;
-    let s = (st.ht * 4096) / (st.mode === 1 ? 80 : 70) | 0;
-    if (s > 4096) s = 4096;
-    const e = (((s * s) >> 12) * (12288 - 2 * s)) >> 12; // smoothstep
-    if (st.mode === 1) {
-      PX[id] = st.hx;
-      PY[id] = st.h0 + (((st.h1 - st.h0) * e) >> 12);
-      PA[id] = st.hr + (((st.ha - st.hr) * (4096 - e)) >> 12);
-    } else {
-      PX[id] = st.hx;
-      PY[id] = st.h1 + (((st.h0 - st.h1) * e) >> 12);
-      PA[id] = st.ha;
-    }
+    handPose(st);
     drawStone(id, sunAt(st, PX[id], PY[id]), 0, 0);
   }
   for (let i = 0; i < st.nf; i++) drawStone(FALL[i], sunAt(st, PX[FALL[i]], PY[FALL[i]]), 0, 0);
