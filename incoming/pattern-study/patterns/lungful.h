@@ -44,7 +44,7 @@ constexpr int32_t RIM2 = 332;       // past this radius squared a cell is rim (1
 constexpr int32_t RGQ = 19968;      // the radius, 1024ths of a cell
 constexpr int32_t TICK = 16667;     // microseconds a step, 60 a second
 constexpr int32_t H0 = 6 << 10;     // the waist, 1024ths of a cell
-constexpr int32_t HMAX = 46 << 10;
+constexpr int32_t HMAX = 78 << 10;
 constexpr int32_t PRE = 240;        // steps settled before the first frame
 constexpr int32_t NM = 81;          // the gore map, half cells
 constexpr int32_t G = 8;            // gores
@@ -62,11 +62,22 @@ static int16_t SMO[257];    // smoothstep, 256ths in and out
 static int32_t SEAMT[256];  // half a seam's width, as a share of a gore in 65536ths, by the radius in eighths
 static int32_t GC[G * 3];
 static int32_t TOP[W];
+// the ground in sun and in full shade: sand under the silk, a lawn under the play colours, dry summer grass under the wheel
+static const int32_t GND_SAND[6] = {100, 88, 60, 34, 34, 40};
+static const int32_t GND_LAWN[6] = {42, 70, 28, 12, 22, 22};
+static const int32_t GND_DRY[6] = {76, 70, 30, 24, 26, 22};
+static int32_t GD[6];
+static int32_t LAWN[64 * 3];  // this frame's ground from full sun to full shade, by the shade in quarters
+constexpr int32_t TS = 343;   // how far back a cell of height throws its shadow, 256ths (the sun's depth over its height)
+constexpr int32_t CW = 9;     // the clouds' shade at the corners of 8 x 8 LED blocks
+constexpr int32_t CHT = 17;
+static int32_t CG[CW * CHT];
+static int32_t ZF[H];         // how far back each row's patch of lawn lies, 1024ths of a cell
 
 static const int32_t PAL_SILK[24] = {214, 204, 184, 214, 132, 112, 214, 204, 184, 214, 132, 112,
                                      214, 204, 184, 214, 132, 112, 214, 204, 184, 214, 132, 112};
-static const int32_t PAL_PLAY[24] = {226, 48, 40, 240, 190, 36, 36, 92, 224, 44, 168, 70,
-                                     226, 48, 40, 240, 190, 36, 36, 92, 224, 44, 168, 70};
+static const int32_t PAL_PLAY[24] = {226, 48, 40, 36, 92, 224, 240, 190, 36, 128, 58, 196,
+                                     44, 168, 70, 236, 92, 150, 244, 124, 30, 30, 168, 178};
 static const int32_t PAL_WHEEL[24] = {232, 46, 52, 240, 128, 30, 232, 214, 40, 70, 196, 60,
                                       30, 186, 172, 40, 96, 230, 132, 60, 222, 220, 50, 164};
 
@@ -83,7 +94,7 @@ static uint16_t* ANG = nullptr;     // the gore map: each half cell's angle
 static uint8_t* RAD = nullptr;      // and its radius in eighths of a cell
 static uint8_t* SHD = nullptr;      // the light by slope: diffuse
 static uint8_t* SHS = nullptr;      // and sheen
-static uint16_t* FD = nullptr;      // the floor's distance from under the middle, 16ths of an LED
+static uint8_t* SB = nullptr;       // the clouds' shade on each LED, by column, 0 sun to 255 shade
 static int32_t nR = 0, nI = 0, nO = 0, NIN = 0;
 
 static uint32_t seed = 1;
@@ -92,10 +103,15 @@ static int32_t tacc = 0;
 static int32_t nh = 0;
 static int32_t hy[16], hv[16], lag[16], ph[16];
 static int32_t phi = 0, spin = 0, air = 0, flow = 0, sig = 256;
+static int32_t wdir = 1, pf = 0;  // which way the circle walks round, and how far toward its next 65536th
+static int32_t prm = -1;  // the rim's mean height a step ago
 static int32_t mv = 0, mstep = 0, mlen = 0, mpar = 0, mdir = 1, lastMush = -100000, clk = 0;
+static int32_t wd = 0;                              // the wind's heading, 65536ths of a turn
+static int32_t oaU = 0, oaV = 0, obU = 0, obV = 0;  // the two cloud layers' drift, 16ths of 256ths of an LED
+static uint32_t cs = 0;                             // the clouds' seed
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 
-static bool ready() { return HT && VL && TV && SH && SP && RIMANG && NEAR && LIST && ANG && RAD && SHD && SHS && FD; }
+static bool ready() { return HT && VL && TV && SH && SP && RIMANG && NEAR && LIST && ANG && RAD && SHD && SHS && SB; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -123,6 +139,27 @@ static int32_t isqrt(int32_t n) {
     else hi = m;
   }
   return lo;
+}
+
+static inline int32_t hsh(int32_t i, int32_t j, uint32_t sd) {
+  uint32_t h = (uint32_t)i * 374761393u + (uint32_t)j * 668265263u + sd;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return (int32_t)((h ^ (h >> 16)) & 255u);
+}
+
+// value noise at (u, v), 256ths of an LED, on a lattice 2^sh apart, 0 to 255
+static int32_t vnoise(int32_t u, int32_t v, int32_t sh, uint32_t sd) {
+  const int32_t i = u >> sh;
+  const int32_t j = v >> sh;
+  const int32_t fu = SMO[(u >> (sh - 8)) & 255];
+  const int32_t fv = SMO[(v >> (sh - 8)) & 255];
+  const int32_t h00 = hsh(i & 1023, j & 1023, sd);
+  const int32_t h10 = hsh((i + 1) & 1023, j & 1023, sd);
+  const int32_t h01 = hsh(i & 1023, (j + 1) & 1023, sd);
+  const int32_t h11 = hsh((i + 1) & 1023, (j + 1) & 1023, sd);
+  const int32_t a = (h00 << 8) + (h10 - h00) * fu;
+  const int32_t b = (h01 << 8) + (h11 - h01) * fu;
+  return ((a << 8) + (b - a) * fv) >> 16;
 }
 
 // the angle of (x, z) in 65536ths of a turn, counted from +x toward +z
@@ -176,7 +213,7 @@ void setup() {
     RAD = (uint8_t*)PFMem::alloc(NM * NM);
     SHD = (uint8_t*)PFMem::alloc(4096);
     SHS = (uint8_t*)PFMem::alloc(4096);
-    FD = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
+    SB = (uint8_t*)PFMem::alloc(W * H);
   }
   if (!ready()) return;
   // the cloth's cells: the rim, the inside, and outside the cells that copy the nearest rim cell
@@ -228,8 +265,9 @@ void setup() {
     }
   }
   {
-    const int32_t LX = -430, LY = 799, LZ = 471;
-    const int32_t HX = -225, HY = 738, HZ = 674;
+    // the sun: low, behind us and well to the left
+    const int32_t LX = -563, LY = 512, LZ = 686;
+    const int32_t HX = -294, HY = 621, HZ = 760;
     for (int32_t b = 0; b < 64; b++) {
       for (int32_t a = 0; a < 64; a++) {
         const int32_t gx = (a - 32) << 7;
@@ -248,13 +286,6 @@ void setup() {
         for (int q = 0; q < 5; q++) s = (s * s) >> 10;
         SHS[b * 64 + a] = (uint8_t)((s * 255) >> 10);
       }
-    }
-  }
-  for (int32_t y = 0; y < H; y++) {
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t xq = (x << 4) + 8 - (W << 3);
-      const int32_t zq = ((((y << 8) + 128 - CY8) >> 4) * 256) / SINE;
-      FD[y * W + x] = (uint16_t)isqrt(xq * xq + zq * zq);
     }
   }
   inited = false;
@@ -327,7 +358,7 @@ static void choose(int32_t forced) {
   } else if (m == CHOP) mlen = 120 + rndInt(120);
   else {
     mlen = 240 + rndInt(240);
-    mdir = rndInt(2) ? 1 : -1;
+    mdir = wdir;
   }
   for (int32_t a = 0; a < 16; a++) {
     lag[a] = rndInt(m == WAVE ? 4 : 12);
@@ -342,7 +373,7 @@ static int32_t target(int32_t a) {
   const int32_t m = mv;
   if (m == SWELL) {
     const int32_t up = 40;
-    const int32_t hold = 50;
+    const int32_t hold = mpar == 3 ? 150 : 50;  // the first lift is held
     const int32_t down = mpar == 0 ? 70 : mpar == 1 ? 44 : 22;
     if (p < 0) return H0;
     if (p < up) return H0 + ((L * SMO[(p * 256) / up]) >> 8);
@@ -409,12 +440,21 @@ static void step() {
     if (mstep < 60) env = SMO[(mstep * 256) / 60];
     else if (mstep > mlen - 60) env = SMO[((mlen - mstep) * 256) / 60];
     want = (mdir * 40 * env) >> 8;
-  } else want = (SIN[(clk * 3) & 4095] * 5) >> 14;
+  }
   spin += (want - spin) >> 4;
-  phi = (phi + spin) & 65535;
+  // and all the while the circle shuffles round one way, a turn in eight minutes
+  pf += 582;
+  phi = (phi + spin + wdir * (pf >> 8)) & 65535;
+  pf &= 255;
+  // the wind, wandering a little about its heading, carries the clouds over
+  const int32_t wdn = wd + ((SIN[clk & 4095] * 6000) >> 14);
+  oaU = (oaU + ((cosA(wdn) * 240) >> 14)) & 0x7ffffff;
+  oaV = (oaV + ((sinA(wdn) * 240) >> 14)) & 0x7ffffff;
+  obU = (obU + ((cosA(wdn + 12000) * 300) >> 14)) & 0x7ffffff;
+  obV = (obV + ((sinA(wdn + 12000) * 300) >> 14)) & 0x7ffffff;
   // the rim from the hands, hanging between them
   const int32_t slack = k3V + 4096;  // 0 to 8192
-  const int32_t droop = (15006 * (4 + ((slack * 5) >> 13))) / (n * n);
+  const int32_t droop = (15006 * (2 + ((slack * 12) >> 13))) / (n * n);
   int32_t rimSum = 0;
   for (int32_t q = 0; q < nR; q++) {
     const int32_t k = LIST[q];
@@ -435,16 +475,20 @@ static void step() {
   const int16_t* ins = LIST + nR;
   for (int32_t q = 0; q < nI; q++) vol += HT[ins[q]];
   const int32_t mean = vol / NIN;
-  const int32_t gap = rimMean > 3072 ? 3072 : rimMean;
-  const int32_t open = (gap * 3800) >> 12;  // 65536ths a step
-  flow = ((flow * 236) >> 8) + (((mean - air) * open) >> 16);
+  // the gap under the rim lets air through, more the higher the rim, and none once the rim is on the grass
+  const int32_t gap = rimMean > 8192 ? 8192 : rimMean;
+  const int32_t open = (gap * 700) >> 12;  // 65536ths a step
+  // a rim going up draws air in behind it, more than the room it makes
+  const int32_t rise = prm < 0 ? 0 : rimMean - prm;
+  prm = rimMean;
+  flow = ((((flow * 208) >> 8) * (gap >> 1)) >> 12) + (((mean - air) * open) >> 16) + (rise > 0 ? (rise * 90) >> 8 : 0);
   air += flow;
-  // pressed air seeps out through the weave
-  if (air > mean) air -= (air - mean) >> 9;
-  if (air < 0) air = 0;
-  int32_t press = ((air - mean) * 90) >> 10;
+  int32_t press = ((air - mean) * 110) >> 10;
   if (press < -40) press = -40;
-  if (press > 60) press = 60;
+  if (press > 240) press = 240;
+  // pressed air seeps out through the weave
+  if (press > 0) air -= press >> 1;
+  if (air < 0) air = 0;
   // the cloth, two half steps a step
   const int32_t c2 = 77 - ((slack * 46) >> 13);
   const int32_t fall = ((9 + ((slack * 6) >> 13)) >> 1) - (press >> 1);
@@ -485,24 +529,51 @@ static void step() {
   int32_t q = (b * 256) / RGQ;
   if (q > 210) q = 210;
   const int32_t sg = isqrt(65536 - q * q);
-  sig += (sg - sig) >> 3;
+  // and past the middle of Slack, the hands stand in toward the middle
+  const int32_t sm = slack <= 4096 ? 256 : 256 - (((slack - 4096) * 96) >> 12);
+  sig += ((sg < sm ? sg : sm) - sig) >> 3;
 }
 
 static void begin() {
   seed = rnd32() | 1u;
+  nh = 0;
+  for (int32_t a = 0; a < 16; a++) {
+    hy[a] = 0;
+    hv[a] = 0;
+  }
+  spin = 0;
+  pf = 0;
+  sig = 256;
+  mv = 0;
+  mstep = 0;
+  mlen = 0;
+  mpar = 0;
+  mdir = 1;
+  lastMush = -100000;
+  clk = 0;
   phi = (int32_t)(nextR() & 65535);
+  wd = (int32_t)(nextR() & 65535);
+  oaU = (int32_t)(nextR() & 0x7ffffff);
+  oaV = (int32_t)(nextR() & 0x7ffffff);
+  obU = (int32_t)(nextR() & 0x7ffffff);
+  obV = (int32_t)(nextR() & 0x7ffffff);
+  cs = nextR();
+  wdir = (nextR() & 1) ? 1 : -1;
   for (int32_t k = 0; k < NN; k++) {
     HT[k] = H0 - 2048;
     VL[k] = 0;
   }
   air = H0 - 2048;
   flow = 0;
+  prm = -1;
   setHands();
   choose(REST);
   mlen = PRE + 20;
   for (int32_t k = 0; k < PRE; k++) step();
   choose(SWELL);
-  mpar = 2;
+  mpar = 3;
+  mstep = -50;
+  mlen = 300;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -537,17 +608,9 @@ static void palette() {
     } else c = PAL_PLAY[i] + (((PAL_WHEEL[i] - PAL_PLAY[i]) * p) >> 12);
     GC[i] = c;
   }
-}
-
-// the floor: dark, a little lighter round the cloth and darker just outside its rim
-static inline void floorAt(int32_t x, int32_t y, int32_t rim4) {
-  const int32_t d = FD[y * W + x];
-  int32_t l = 0;
-  if (d < rim4 * 2) l = 26 - (d * 13) / rim4;
-  const int32_t nr = d - rim4;
-  if (nr > 0 && nr < 64) l -= 8 - (nr >> 3);
-  if (l < 0) l = 0;
-  PFCanvas::setPixel(x, y, (uint8_t)(10 + l), (uint8_t)(11 + l), (uint8_t)(16 + l));
+  for (int32_t i = 0; i < 6; i++) GD[i] = p < 0 ? GND_SAND[i] + (((GND_LAWN[i] - GND_SAND[i]) * (p + 4096)) >> 12) : GND_LAWN[i] + (((GND_DRY[i] - GND_LAWN[i]) * p) >> 12);
+  for (int32_t i = 0; i < 64; i++)
+    for (int32_t c = 0; c < 3; c++) LAWN[i * 3 + c] = GD[c] + (((GD[3 + c] - GD[c]) * i) >> 6);
 }
 
 void draw() {
@@ -578,12 +641,43 @@ void draw() {
       SP[k] = SHS[gz * 64 + gx];
     }
   }
+  // the clouds' shade at the corners of the blocks, then on every LED
+  for (int32_t gy = 0; gy < CHT; gy++) {
+    const int32_t v = gy * 3102;  // eight rows of lawn, stretched back by the view
+    for (int32_t gx = 0; gx < CW; gx++) {
+      const int32_t u = gx << 11;
+      const int32_t na = vnoise((u + (oaU >> 4)) & 0x7fffff, (v + (oaV >> 4)) & 0x7fffff, 13, cs);
+      const int32_t nb = vnoise((u + (obU >> 4)) & 0x7fffff, (v + (obV >> 4)) & 0x7fffff, 12, cs ^ 0x5bd1e995u);
+      int32_t c = (((na * 170 + nb * 86) >> 8) - 124) * 6;
+      if (c < 0) c = 0;
+      if (c > 255) c = 255;
+      CG[gy * CW + gx] = c;
+    }
+  }
+  for (int32_t by = 0; by < 16; by++) {
+    for (int32_t bx = 0; bx < 8; bx++) {
+      const int32_t a = CG[by * CW + bx];
+      const int32_t b = CG[by * CW + bx + 1];
+      const int32_t c = CG[(by + 1) * CW + bx];
+      const int32_t d = CG[(by + 1) * CW + bx + 1];
+      for (int32_t py = 0; py < 8; py++) {
+        const int32_t l = (a << 3) + (c - a) * py;
+        const int32_t r = (b << 3) + (d - b) * py;
+        const int32_t o = (by << 3) + py;
+        for (int32_t px = 0; px < 8; px++) SB[((bx << 3) + px) * H + o] = (uint8_t)(((l << 3) + (r - l) * px) >> 6);
+      }
+    }
+  }
+  for (int32_t y = 0; y < H; y++) ZF[y] = (((y << 8) + 128 - CY8) * 1024) / kz;
   const int32_t phiG = phi;
-  const int32_t rim4 = (RGQ * ss) >> 14;  // the rim's distance across, 16ths of an LED
   for (int32_t x = 0; x < W; x++) {
-    const int32_t xo = ((x << 1) + 1 - W) << 9;  // 1024ths of an LED from the middle
-    const int32_t xm = (xo * 256) / ss;          // 1024ths of a cell on the cloth
+    const int32_t xo = ((x << 1) + 1 - W) * 512;  // 1024ths of an LED from the middle
+    const int32_t xm = (xo * 256) / ss;           // 1024ths of a cell on the cloth
+    const int32_t col = x * H;
     int32_t top = H;
+    int32_t zs0 = 1 << 30;  // the cloth's shadow on the lawn behind it, from zs0 to zs1
+    int32_t zs1 = -(1 << 30);
+    int32_t under = H;  // the first row below the cloth, where the lawn under its front rim shows
     if (xm > -RGQ && xm < RGQ) {
       const int32_t zr = isqrt(RGQ * RGQ - xm * xm);
       const int32_t gx = xm + (C << 10);
@@ -599,23 +693,28 @@ void draw() {
         const int32_t r0 = (HT[k] * (1024 - fx) + HT[k + 1] * fx) >> 10;
         const int32_t r1 = (HT[k + N] * (1024 - fx) + HT[k + N + 1] * fx) >> 10;
         const int32_t h = (r0 * (1024 - fz) + r1 * fz) >> 10;
+        const int32_t zs = zm - ((h * TS) >> 8);
+        if (zs < zs0) zs0 = zs;
+        if (zs > zs1) zs1 = zs;
+        const int32_t sy = (CY8 + ((zm * kz) >> 10) - ((h * KY) >> 10)) >> 8;
+        if (!first && sy >= top) continue;
         const int32_t d0 = SH[k] * (1024 - fx) + SH[k + 1] * fx;
         const int32_t d1 = SH[k + N] * (1024 - fx) + SH[k + N + 1] * fx;
         const int32_t dif = (d0 * (1024 - fz) + d1 * fz) >> 20;
         const int32_t s0 = SP[k] * (1024 - fx) + SP[k + 1] * fx;
         const int32_t s1 = SP[k + N] * (1024 - fx) + SP[k + N + 1] * fx;
-        const int32_t spc = (s0 * (1024 - fz) + s1 * fz) >> 20;
-        const int32_t sy = (CY8 + ((zm * kz) >> 10) - ((h * KY) >> 10)) >> 8;
+        int32_t spc = (s0 * (1024 - fz) + s1 * fz) >> 20;
         const int32_t pm = (gz >> 9) * NM + mi;
         const int32_t rq = RAD[pm];
+        const int32_t cl = SB[col + (sy < 0 ? 0 : sy >= H ? H - 1 : sy)];
         int32_t cr;
         int32_t cg;
         int32_t cb;
         if (rq < 9) {
-          // the vent in the middle
-          cr = 10;
-          cg = 10;
-          cb = 14;
+          // the vent in the middle, the shaded lawn through it
+          cr = GD[3];
+          cg = GD[4];
+          cb = GD[5];
         } else {
           const int32_t u = ((ANG[pm] - phiG) & 65535) * G;
           const int32_t g = (u >> 16) % G;
@@ -624,6 +723,8 @@ void draw() {
           int32_t lum = 92 + ((dif * 186) >> 8);
           if (fr < th || fr > 65535 - th) lum = (lum * 150) >> 8;
           if (rq >= 150) lum = (lum * 218) >> 8;
+          lum = (lum * (256 - ((cl * 150) >> 8))) >> 8;
+          spc = (spc * (256 - cl)) >> 8;
           cr = ((GC[g * 3] * lum) >> 8) + ((spc * 170) >> 8);
           cg = ((GC[g * 3 + 1] * lum) >> 8) + ((spc * 170) >> 8);
           cb = ((GC[g * 3 + 2] * lum) >> 8) + ((spc * 176) >> 8);
@@ -633,44 +734,31 @@ void draw() {
         }
         if (first) {
           first = false;
-          // under the front rim: the floor, lit through the cloth
-          const int32_t yg = (CY8 + ((zm * kz) >> 10)) >> 8;
-          for (int32_t y = sy + 1 < 0 ? 0 : sy + 1; y <= yg && y < H; y++) {
-            const int32_t zf = ((((y << 8) + 128 - CY8) << 10)) / kz;  // 1024ths of a cell on the cloth
-            const int32_t gzf = zf + (C << 10);
-            int32_t rr = 10;
-            int32_t gg = 11;
-            int32_t bb = 16;
-            if (gzf > 0 && gzf < (N - 1) << 10) {
-              const int32_t pf = (gzf >> 9) * NM + mi;
-              if (RAD[pf] >= 9 && RAD[pf] < 156) {
-                const int32_t uf = ((ANG[pf] - phiG) & 65535) * G;
-                const int32_t gf = (uf >> 16) % G;
-                rr += (GC[gf * 3] * 46) >> 8;
-                gg += (GC[gf * 3 + 1] * 46) >> 8;
-                bb += (GC[gf * 3 + 2] * 46) >> 8;
-              }
-            }
-            PFCanvas::setPixel(x, y, (uint8_t)rr, (uint8_t)gg, (uint8_t)bb);
-          }
           if (sy >= 0 && sy < H) PFCanvas::setPixel(x, sy, (uint8_t)cr, (uint8_t)cg, (uint8_t)cb);
           top = sy;
+          under = sy + 1;
           continue;
         }
-        if (sy < top) {
-          for (int32_t y = sy < 0 ? 0 : sy; y < top && y < H; y++) PFCanvas::setPixel(x, y, (uint8_t)cr, (uint8_t)cg, (uint8_t)cb);
-          top = sy;
+        for (int32_t y = sy < 0 ? 0 : sy; y < top && y < H; y++) PFCanvas::setPixel(x, y, (uint8_t)cr, (uint8_t)cg, (uint8_t)cb);
+        top = sy;
+      }
+    } else top = H;
+    TOP[x] = top;
+    // the lawn round the cloth and under its lifted rim, in the clouds' shade and the cloth's own shadow
+    for (int32_t y = 0; y < H; y++) {
+      if (y >= top && y < under) continue;
+      int32_t q = SB[col + y];
+      const int32_t z = ZF[y];
+      if (z <= zs1) {
+        const int32_t e = z - zs0 + 2048;  // a soft edge two cells wide at its far end
+        if (e > 0) {
+          const int32_t t = e >= 2048 ? 255 : e >> 3;
+          if (t > q) q = t;
         }
       }
-      // the floor in front of the cloth
-      const int32_t yf = ((CY8 + ((zr * kz) >> 10)) >> 8) + 1;
-      for (int32_t y = yf; y < H; y++) floorAt(x, y, rim4);
-    } else {
-      for (int32_t y = top; y < H; y++) floorAt(x, y, rim4);
+      q >>= 2;
+      PFCanvas::setPixel(x, y, (uint8_t)LAWN[q * 3], (uint8_t)LAWN[q * 3 + 1], (uint8_t)LAWN[q * 3 + 2]);
     }
-    TOP[x] = top;
-    // behind the cloth
-    for (int32_t y = 0; y < top && y < H; y++) floorAt(x, y, rim4);
   }
   // the loops the hands hold
   for (int32_t a = 0; a < nh; a++) {
