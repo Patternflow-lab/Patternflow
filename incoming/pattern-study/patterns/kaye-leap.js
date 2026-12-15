@@ -16,7 +16,7 @@
 // Knob 3: Ramp. How the plate tilts. At 0 it lies flat and the leaps climb until they hit their thread; turned either way it tips down to that side, the heaps creep downhill, and the leaps run downhill off the slope and hold, skipping down it.
 // Knob 4: Drop. How far the threads fall. At -1 the plate stands high, the threads are short and thick and the black glass under them shows a tall mirror of everything; at the opening the fall is long enough for leaps to reach a third of the way up; at 1 the plate is near the bottom, the threads fall the whole panel, thin and fast, coil wide and leap high.
 //
-// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand carries each bottle and keeps moving it a little, and now and then far across, so the thread leans and the heap moves; a bottle runs dry after seven to sixteen seconds, its thread necks into beads and stops, and at once a bottle of another colour starts in a free hand somewhere else. A heap takes the colour of what lands on it. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
+// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand carries each bottle and keeps moving it a little, and now and then far across, so the thread leans and the heap moves; a bottle runs dry after seven to sixteen seconds, its thread necks into beads on a thin string for a second or two, the string breaks and the last beads fall free, and at once a bottle of another colour starts in a free hand somewhere else. A heap takes the colour of what lands on it. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
 
 const W = 64;
 const H = 128;
@@ -164,7 +164,7 @@ function newState() {
     ca: new Int32Array(MAXS), // the coil's amplitude, Q8
     land: new Int32Array(MAXS), // steps since a drop last landed
     rl: new Int32Array(MAXS), // the thread's radius where it lands, Q8
-    // drops: place and speed Q8, kind (0 gone, 1 falling, 2 leaping, 3 skipping), sequence, colour, size
+    // drops: place and speed Q8, kind (0 gone, 1 falling, 2 leaping, 3 skipping, 4 a bead as the bottle runs dry), sequence, colour, size
     PX: new Int32Array(MAXS * NP),
     PY: new Int32Array(MAXS * NP),
     VX: new Int32Array(MAXS * NP),
@@ -370,7 +370,7 @@ function step(st) {
       }
     }
     if (st.on[s] === 2) {
-      st.flow[s] -= 6;
+      st.flow[s] -= 2;
       if (st.flow[s] <= 70) {
         st.on[s] = 0;
         st.rest[s] = 25 + (rnd() % 75);
@@ -397,23 +397,28 @@ function step(st) {
     if (st.glug[s] > 0) st.glug[s]--;
     else if (st.on[s] === 1 && rnd() % 900 === 0) st.glug[s] = 6 + (rnd() % 6);
     const base = s * NP;
-    // pour a drop: a steady thread, or beads as the bottle runs dry
+    // pour a drop: a steady thread; as the bottle runs dry the thread necks into beads on a
+    // thin string, and at the last the string breaks and the beads fall free
     if (st.on[s]) {
-      const beads = st.on[s] === 2 && st.flow[s] < 150;
-      if (!beads || st.now % 3 === 0) {
+      const neck = st.on[s] === 2 && st.flow[s] < 190;
+      const loose = neck && st.flow[s] < 110;
+      const bead = neck && (st.now & 3) === 0;
+      if (!loose || bead) {
         const p = base + st.head[s];
         st.head[s] = (st.head[s] + 1) % NP;
         st.PX[p] = st.nx[s];
         st.PY[p] = NZY;
         st.VX[p] = st.nv[s] >> 4;
         st.VY[p] = V0;
-        st.PF[p] = 1;
+        st.PF[p] = bead ? 4 : 1;
         st.PS[p] = st.seq[s]++;
         st.PC[p] = st.bc[s];
         let z = st.flow[s];
         if (st.glug[s] > 0) z += 90;
+        // a bead keeps its size as it falls, so its size is its radius
+        if (neck) z = bead ? st.flow[s] + 210 : 48;
         st.PZ[p] = z;
-        if (beads) st.seq[s]++;
+        if (loose) st.seq[s] += 3;
       }
     }
     // the leap begins, steepens and dies
@@ -473,7 +478,7 @@ function step(st) {
       const surf = plateY(st, pc, tl, x) - HP[x];
       if (st.PY[p] < surf || st.VY[p] <= 0) continue;
       const vin = st.VY[p] + ((st.VX[p] < 0 ? -st.VX[p] : st.VX[p]) >> 1);
-      if (f === 1) {
+      if (f === 1 || f === 4) {
         st.lx[s] = st.PX[p];
         st.land[s] = 0;
         let kv = vin >> 4;
@@ -653,6 +658,7 @@ function piece(st, x0, y0, x1, y1, r0, r1, c, lv) {
 }
 
 function radiusOf(st, p) {
+  if (st.PF[p] === 4) return st.PZ[p];
   const ay = st.VY[p] < 0 ? -st.VY[p] : st.VY[p];
   const ax = st.VX[p] < 0 ? -st.VX[p] : st.VX[p];
   const v = ay > ax ? ay + (ax >> 1) : ax + (ay >> 1);
@@ -699,6 +705,8 @@ export function draw(display, params) {
       let x0 = st.PX[p];
       let y0 = st.PY[p];
       const r0 = radiusOf(st, p);
+      // a bead is a ball on the string, the string runs through it at its own width
+      if (fk === 4) piece(st, x0, y0, x0, y0, r0, r0, st.PC[p], 256);
       if (st.PF[q] !== 0 && (st.PS[q] === ((st.PS[p] + 1) >>> 0) || q !== base + ((k + 1) % NP))) {
         let x1 = st.PX[q];
         let y1 = st.PY[q];
@@ -718,11 +726,15 @@ export function draw(display, params) {
               y1 = yct;
             }
           }
-          piece(st, x0, y0, x1, y1, r0, radiusOf(st, q), st.PC[p], 256);
+          let ra = r0;
+          let rb = radiusOf(st, q);
+          if (fk === 4) ra = rb;
+          else if (st.PF[q] === 4) rb = ra;
+          piece(st, x0, y0, x1, y1, ra, rb, st.PC[p], 256);
           continue;
         }
       }
-      if (coil && st.PF[p] === 1 && y0 >= yct) continue;
+      if (fk === 4 || (coil && st.PF[p] === 1 && y0 >= yct)) continue;
       piece(st, x0, y0, x0, y0, r0, r0, st.PC[p], 256);
     }
     if (coil) {

@@ -89,7 +89,7 @@ int32_t* VX = nullptr;
 int32_t* VY = nullptr;
 int32_t* PZ = nullptr; // size
 uint32_t* PS = nullptr; // sequence along its thread
-uint8_t* PF = nullptr; // 0 gone, 1 falling, 2 leaping, 3 skipping
+uint8_t* PF = nullptr; // 0 gone, 1 falling, 2 leaping, 3 skipping, 4 a bead as the bottle runs dry
 uint8_t* PC = nullptr; // bottle
 
 uint8_t* CV = nullptr;  // how much thread covers this LED
@@ -307,7 +307,7 @@ static void step() {
       }
     }
     if (on_[s] == 2) {
-      flow[s] -= 6;
+      flow[s] -= 2;
       if (flow[s] <= 70) {
         on_[s] = 0;
         rest[s] = 25 + (int32_t)(rnd() % 75u);
@@ -332,23 +332,28 @@ static void step() {
     if (glug[s] > 0) glug[s]--;
     else if (on_[s] == 1 && rnd() % 900u == 0u) glug[s] = 6 + (int32_t)(rnd() % 6u);
     const int base = s * NP;
+    // a steady thread; as the bottle runs dry it necks into beads on a thin string, then the string breaks
     if (on_[s]) {
-      const bool beads = on_[s] == 2 && flow[s] < 150;
-      if (!beads || now % 3u == 0u) {
+      const bool neck = on_[s] == 2 && flow[s] < 190;
+      const bool loose = neck && flow[s] < 110;
+      const bool bead = neck && (now & 3u) == 0u;
+      if (!loose || bead) {
         const int p = base + head[s];
         head[s] = (head[s] + 1) % NP;
         PX[p] = nx[s];
         PY[p] = NZY;
         VX[p] = nv[s] >> 4;
         VY[p] = V0;
-        PF[p] = 1;
+        PF[p] = bead ? 4 : 1;
         PS[p] = seq[s];
         seq[s] += 1u;
         PC[p] = (uint8_t)bc[s];
         int32_t z = flow[s];
         if (glug[s] > 0) z += 90;
+        // a bead keeps its size as it falls, so its size is its radius
+        if (neck) z = bead ? flow[s] + 210 : 48;
         PZ[p] = z;
-        if (beads) seq[s] += 1u;
+        if (loose) seq[s] += 3u;
       }
     }
     const int32_t li = lx[s] >> 8;
@@ -403,7 +408,7 @@ static void step() {
       const int32_t surf = plateY(pc, tl, x) - HP[x];
       if (PY[p] < surf || VY[p] <= 0) continue;
       const int32_t vin = VY[p] + ((VX[p] < 0 ? -VX[p] : VX[p]) >> 1);
-      if (f == 1) {
+      if (f == 1 || f == 4) {
         lx[s] = PX[p];
         land[s] = 0;
         int32_t kv = vin >> 4;
@@ -651,6 +656,7 @@ static void piece(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r0, in
 }
 
 static inline int32_t radiusOf(int p) {
+  if (PF[p] == 4) return PZ[p];
   const int32_t ay = VY[p] < 0 ? -VY[p] : VY[p];
   const int32_t ax = VX[p] < 0 ? -VX[p] : VX[p];
   const int32_t v = ay > ax ? ay + (ax >> 1) : ax + (ay >> 1);
@@ -701,6 +707,8 @@ void draw() {
       int32_t x0 = PX[p];
       int32_t y0 = PY[p];
       const int32_t r0 = radiusOf(p);
+      // a bead is a ball on the string, the string runs through it at its own width
+      if (fk == 4) piece(x0, y0, x0, y0, r0, r0, PC[p], 256);
       if (PF[q] != 0 && (PS[q] == PS[p] + 1u || q != q1)) {
         int32_t x1 = PX[q];
         int32_t y1 = PY[q];
@@ -719,11 +727,15 @@ void draw() {
               y1 = yct;
             }
           }
-          piece(x0, y0, x1, y1, r0, radiusOf(q), PC[p], 256);
+          int32_t ra = r0;
+          int32_t rb = radiusOf(q);
+          if (fk == 4) ra = rb;
+          else if (PF[q] == 4) rb = ra;
+          piece(x0, y0, x1, y1, ra, rb, PC[p], 256);
           continue;
         }
       }
-      if (coil && PF[p] == 1 && y0 >= yct) continue;
+      if (fk == 4 || (coil && PF[p] == 1 && y0 >= yct)) continue;
       piece(x0, y0, x0, y0, r0, r0, PC[p], 256);
     }
     if (coil) {
