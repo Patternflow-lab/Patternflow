@@ -51,9 +51,12 @@ const EXPT = new Int32Array(256);
     a = Math.floor((a * 61566) / 65536);
   }
 }
-// a soft halo by squared distance, Q16
-const HALO = new Int32Array(256);
-for (let i = 0; i < 256; i++) HALO[i] = Math.floor((65536 * 12) / (12 + i));
+// 160/(256 - t), Q8, the shards' brightness over their threshold t
+const GL = new Int32Array(256);
+for (let t = 0; t < 256; t++) GL[t] = Math.floor((160 << 8) / (256 - t));
+// 48/w, Q12, the shards' falloff across their width w
+const IW = new Int32Array(128);
+for (let i = 1; i < 128; i++) IW[i] = Math.floor((48 << 12) / i);
 
 // the eye's response to the summed light -> 0..255
 const TM = new Uint8Array(1024);
@@ -168,6 +171,7 @@ function newState() {
 }
 
 function addLight(st, kind, col, code, pair, xw, d, h, pw) {
+  if (st.n >= NL) return;
   const i = st.n++;
   st.kind[i] = kind;
   st.col[i] = col;
@@ -218,10 +222,10 @@ export function setup(params) {
   // the town along the shore and up the hill, each lamp under the skyline
   for (let k = 0; k < 28; k++) {
     const d = 2000 + (rnd() % 400);
-    const xw = (-1150 + (k * 3000) / 28 + (rnd() % 80) - 40) | 0;
+    const xw = -1150 + ((k * 3000) / 28 | 0) + (rnd() % 80) - 40;
     const xs = 32 + ((xw * FX) / (d * 16) | 0) + 48;
     const top = st.land[xs < 0 ? 0 : xs > 159 ? 159 : xs];
-    const hmax = ((WY - d * (WY / LANDD - top + 10)) / FYH) | 0;
+    const hmax = ((WY - d * (((WY / LANDD) | 0) - top + 10)) / FYH) | 0;
     const h = 40 + (hmax > 60 ? rnd() % (hmax - 40) : 0);
     addLight(st, K_TOWN, 4, 10, -1, xw, d, h, 60 + (rnd() % 70));
   }
@@ -390,7 +394,17 @@ function add(st, p, a, c) {
 function glow(st, x16, y16, I, c, wc, wh, ah) {
   const ic = ((16 << 16) / (wc * wc)) | 0;
   const ih = ((16 << 16) / (wh * wh)) | 0;
-  const r = ((wh * 5) >> 5) + 1;
+  const lc = ((255 << 16) / ic) | 0;
+  const lh = ((255 << 16) / ih) | 0;
+  // the reach where the core and the halo each fall under one step: e^(-j/16)
+  // of the light is less than 1 when j passes 16 ln, 11 a doubling
+  const jc0 = reach(I);
+  const jh0 = reach((I * ah) >> 8);
+  let r2max = (jc0 * wc * wc) >> 4;
+  const r2h = (jh0 * wh * wh) >> 4;
+  if (r2h > r2max) r2max = r2h;
+  let r = 1;
+  while (r < 48 && (r * r) << 8 < r2max) r++;
   const x0 = (x16 >> 4) - r;
   const y0 = (y16 >> 4) - r;
   for (let py = y0 < 0 ? 0 : y0; py <= (y16 >> 4) + r && py < H; py++) {
@@ -398,14 +412,34 @@ function glow(st, x16, y16, I, c, wc, wh, ah) {
     for (let px = x0 < 0 ? 0 : x0; px <= (x16 >> 4) + r && px < W; px++) {
       const dx = (px << 4) + 8 - x16;
       const r2 = dx * dx + dy * dy; // 1/256 LED^2
-      let jc = (r2 * ic) >> 16;
-      if (jc > 255) jc = 255;
-      let jh = (r2 * ih) >> 16;
-      if (jh > 255) jh = 255;
+      if (r2 >= r2max) continue;
+      const jc = r2 >= lc ? 255 : (r2 * ic) >> 16;
+      const jh = r2 >= lh ? 255 : (r2 * ih) >> 16;
       const a = (I * (EXPT[jc] + ((EXPT[jh] * ah) >> 8))) >> 16;
       if (a > 0) add(st, py * W + px, a, c);
     }
   }
+}
+
+function isqrt(n) {
+  if (n <= 0) return 0;
+  let x = n;
+  let y = (x + 1) >> 1;
+  while (y < x) {
+    x = y;
+    y = (x + ((n / x) | 0)) >> 1;
+  }
+  return x;
+}
+
+// 16 ln v rounded up, through the doublings of v, at most 255
+function reach(v) {
+  let j = 0;
+  while (v > 1 && j < 244) {
+    v >>= 1;
+    j += 11;
+  }
+  return j + 11;
 }
 
 // what reaches the eye through the air over d m, Q12, where f is what is
@@ -422,6 +456,7 @@ function through(d, f) {
 
 // the column a light lays down the water
 function column(st, h, o, x16, d, I, c, chop, murk, sw) {
+  if (I < 4) return;
   const ym = HZ16 + ((WY + h * FYH) / d | 0);
   const yw = HZ16 + (WY / d | 0);
   let near = 3000 / d | 0; // 1/16 LED
@@ -431,9 +466,14 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
   L = (L * (4096 - (murk >> 1))) >> 12;
   if (L < 2) L = 2;
   const Lq = L << 4;
+  const iL = ((256 << 16) / Lq) | 0;
+  const iU = ((160 << 16) / Lq) | 0;
+  // the column ends where the light falls under four steps, e past 16 ln(I/4)
+  const fl = isqrt(((reach((I / 4) | 0) << 16) / 56) | 0) + 1;
   let y0 = (yw >> 4) + 1;
   if (y0 <= HZ) y0 = HZ + 1;
-  let y1 = (ym >> 4) + L;
+  let y1 = (ym + ((fl * Lq) >> 8)) >> 4;
+  if (y1 > (ym >> 4) + L) y1 = (ym >> 4) + L;
   if (y1 > H - 1) y1 = H - 1;
   // a glassy sea holds the double whole, wind breaks it into shards that
   // thin out and scatter the farther they lie from the light
@@ -445,29 +485,31 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
   const fr = st.wt & 3;
   for (let y = y0; y <= y1; y++) {
     const dy = (y << 4) + 8 - ym;
-    // above the mirror point the double ends at once; below it the glints
-    // thin out as the slopes that send them grow rarer
-    const e = dy < 0 ? (-dy * 160) / Lq | 0 : ((dy * dy) / Lq * 56) / Lq | 0;
-    if (e > 255) continue;
-    const far = dy <= 0 ? 0 : dy >= Lq ? 256 : (dy * 256) / Lq | 0;
+    const fe = dy <= 0 ? 0 : (dy * iL) >> 16;
+    const far = fe > 256 ? 256 : fe;
     // the wave crest under this row, two rows tall, slowly changing
     const k = ((y >> 1) * 5 + o - wt) & 255;
     const g = (st.sea[k] * (4 - fr) + st.sea[(k + 1) & 255] * fr) >> 2;
     const thr = thr0 + ((far * 70) >> 8);
     if (g < thr) continue;
-    const gl = 96 + (((g - thr) * 160) / (256 - thr) | 0);
+    // above the mirror point the double ends at once; below it the glints
+    // thin out as the slopes that send them grow rarer
+    const e = dy < 0 ? (-dy * iU) >> 16 : (fe * fe * 56) >> 16;
+    if (e > 255) continue;
+    const gl = 96 + (((g - thr) * GL[thr]) >> 8);
     // the shard's width, its place and the swell's sway
     const k2 = (k + 37) & 255;
     const ws = hw + ((st.sea2[k2] * hw) >> 8);
     const cx = x16 + (((((st.sea2[(k2 + 91) & 255] - 128) * sc) >> 7) * far) >> 8) + ((SIN[(y * 24 + sw) & 1023] * sway) >> 14);
     const a0 = (((I * EXPT[e]) >> 16) * gl) >> 8;
-    if (a0 < 2) continue;
+    if (a0 < 4) continue;
+    const iw = IW[ws + 8];
     const xl = (cx - ws - 8) >> 4;
     const xr = (cx + ws + 8) >> 4;
     for (let x = xl < 0 ? 0 : xl; x <= xr && x < W; x++) {
       let dx = (x << 4) + 8 - cx;
       if (dx < 0) dx = -dx;
-      const j = (dx * 48) / (ws + 8) | 0;
+      const j = (dx * iw) >> 12;
       if (j > 255) continue;
       const a = (a0 * EXPT[j]) >> 16;
       if (a > 0) add(st, y * W + x, a, c);
@@ -521,6 +563,16 @@ export function draw(display, params) {
       r = 2 + ((glowA * 2 * e) >> 16);
       g = 5 + ((glowA * e) >> 16);
       b = 18 + ((glowA * 2 * e) >> 16);
+      if (b < 40) {
+        // too dark for the dashes to show
+        for (let x = 0; x < W; x++) {
+          const p = y * W + x;
+          R[p] = r;
+          G[p] = g;
+          B[p] = b;
+        }
+        continue;
+      }
       const dd = (WY / (u + 8)) | 0; // how far this row lies, m
       const dash = (4096 * 16) / (dd + 40) | 0; // dash steps per LED, Q12
       const seed = (st.sea[(dd >> 2) & 255] + (st.wt >> 3)) & 255;
