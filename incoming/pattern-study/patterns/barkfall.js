@@ -9,9 +9,9 @@
 // Round:   498
 // ===============================
 // @matrix 64x128
-// @knobs Grain=-1..1, Plates=0..4, Shed=-1..1, Curl=-1..1
+// @knobs Tree=-1..1, Plates=0..4, Shed=-1..1, Curl=-1..1
 //
-// Knob 1: Grain. What the bark breaks into: at -1 broad round plates like a plane tree's, cream ageing to olive and grey, at the opening upright ovals that age from lime through green, teal, blue and purple to orange like a rainbow gum's, at 1 long ribbons that peel up the whole trunk and age from yellow-green to cinnamon and red like a madrone's.
+// Knob 1: Tree. Whose bark it is: at -1 a plane tree's, broad round plates that age from cream to olive and grey, at the opening a rainbow gum's, upright ovals that age from lime through green, teal, blue and purple to orange, at 1 a madrone's, long ribbons that peel up the whole trunk and age from yellow-green to cinnamon and red.
 // Knob 2: Plates. How big the pieces are: at 0 a few plates as wide as half the trunk, at the opening a hand's width, at 4 small flakes everywhere.
 // Knob 3: Shed. How often the tree sheds: at -1 seldom, so most of the trunk is old weathered bark with a few bright scars, at the opening a piece every few seconds, at 1 all the time, so most of the trunk is fresh and bright.
 // Knob 4: Curl. What a peeled piece does: at -1 it crumbles at once into chips that tumble down, at the opening it rolls up, hangs a few seconds and drops, at 1 it rolls into a long tatter that hangs for a minute or two and sways, so the trunk goes shaggy.
@@ -191,7 +191,7 @@ function newState() {
     k2: 4096,
     k3: 0,
     k4: 246,
-    rk1: -99999, // the Grain the ramp was built for
+    rk1: -99999, // the Tree the ramp was built for
     acc: 0, // shedding, in 65536ths of a piece
     inc: 0,
     wa: 0, // wind phases, 2^20ths of a turn
@@ -253,6 +253,7 @@ function newState() {
     cph: new Int32Array(NC),
     cpv: new Int32Array(NC),
     ccol: new Int32Array(NC),
+    ramp: new Int32Array(256 * 3), // the colour by age, for the Tree it was built for
   };
 }
 
@@ -273,10 +274,10 @@ function lerpK(tab, k) {
 }
 
 const SIZE = [3328, 3072, 2816, 2509, 2202, 1894, 1638, 1382, 1152, 947, 768]; // a piece's radius by Plates, 256ths of an LED
-const RXF = [294, 280, 266, 250, 230, 205, 180, 160, 140, 122, 108]; // across, by Grain, 256ths
+const RXF = [294, 280, 266, 250, 230, 205, 180, 160, 140, 122, 108]; // across, by Tree, 256ths
 const RYF = [243, 260, 290, 330, 370, 410, 500, 620, 780, 920, 1075]; // along the trunk
 const SPREAD = [2048, 1700, 1400, 1100, 850, 700, 520, 380, 260, 170, 120]; // how far from straight up a piece peels, 4096ths of a turn
-const LENF = [110, 115, 120, 130, 140, 150, 165, 180, 195, 205, 210]; // a rolled piece's length against the piece, by Grain
+const LENF = [110, 115, 120, 130, 140, 150, 165, 180, 195, 205, 210]; // a rolled piece's length against the piece, by Tree
 const SHEDM = [64, 84, 111, 147, 194, 256, 338, 446, 588, 776, 1024]; // by Shed
 const HANG = [0, 0, 20, 60, 120, 200, 400, 800, 1600, 3200, 5400]; // steps a rolled piece hangs, by Curl
 const TPROB = [0, 0, 40, 100, 160, 200, 230, 250, 256, 256, 256]; // the chance it rolls rather than crumbles, by Curl
@@ -364,7 +365,7 @@ function lay(st, c, slot, bt, big) {
       if (TID[i] !== tid || st.pq[i]) continue;
       const ex = x * 256 + 128 - cx;
       const ey = y * 256 + 128 - cy;
-      let q = ((((ex * ex) >> 8) * 256) / rx2 + (((ey * ey) >> 8) * 256) / ry2) | 0;
+      let q = ((((ex * ex) >> 8) * 256) / rx2 | 0) + ((((ey * ey) >> 8) * 256) / ry2 | 0);
       q += ((NZ[((y + oy) & 127) * W + ((x + ox) & 63)] - 128) * 110) >> 7;
       if (q >= 256) continue;
       n++;
@@ -681,7 +682,6 @@ export function update(dt, input, params) {
 
 // -------- drawing --------
 
-const RAMP = new Int32Array(256 * 3);
 const FB = new Uint8Array(N * 3);
 const LF = new Int32Array(LW * LH); // the light through the leaves, 256 full
 const LR = new Int32Array(LW); // one row of it
@@ -717,7 +717,8 @@ function nzAt(x8, y8) {
 export function draw(display, params) {
   const st = params.st;
   if (!st) return;
-  rebuildRamp(st, RAMP);
+  rebuildRamp(st, st.ramp);
+  const RAMP = st.ramp;
   const now = st.now;
   // the light through the leaves, drifting with the wind
   for (let cy = 0; cy < LH; cy++)
@@ -815,6 +816,7 @@ function tatter(st, j) {
   let ay = st.ty[j];
   let ang = st.tang[j];
   const bend = (st.tl[j] >> 8) * (j & 1 ? 70 : -70);
+  const RAMP = st.ramp;
   const c = st.tcol[j] * 3;
   const or = (RAMP[c] + DEAD[0]) >> 1;
   const og = (RAMP[c + 1] + DEAD[1]) >> 1;
@@ -849,6 +851,7 @@ function capsule(ax, ay, ex, ey, sx, cy, len, w, end, mode, or, og, ob) {
       const along = (px * sx + py * cy) >> 14;
       if (along < 0 || along > len) continue;
       const across = (px * cy - py * sx) >> 14;
+      if (across >= w || across <= -w) continue;
       const a2 = (across * across) >> 8;
       if (a2 >= w2) continue;
       const o = (y * W + x) * 3;
@@ -887,6 +890,7 @@ function chip(st, j) {
   const fx = x8 & 255;
   const fy = y8 & 255;
   const side = (SIN[st.cph[j]] + 16384) >> 7; // 0..256
+  const RAMP = st.ramp;
   const c = st.ccol[j] * 3;
   const dr = (RAMP[c] + DEAD[0]) >> 1;
   const dg = (RAMP[c + 1] + DEAD[1]) >> 1;
