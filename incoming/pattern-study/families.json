@@ -962,5 +962,6 @@
   "firelay": { "label": "마주 본 장작 틈에서만 서는 불", "color": "#ff8a4c" },
   "kitefight": { "label": "줄을 당기고 늦춰 모는 연싸움", "color": "#e8503a" },
   "barkshed": { "label": "조각조각 벗고 새 껍질이 나이 드는 줄기", "color": "#8fb35a" },
-  "phagocyte": { "label": "냄새를 따라 기어가 삼키는 흰 세포", "color": "#c8d2ff" }
+  "phagocyte": { "label": "냄새를 따라 기어가 삼키는 흰 세포", "color": "#c8d2ff" },
+  "weiqi": { "label": "활로를 잃은 무리를 들어내는 바둑", "color": "#e9dcc0" }
 }
