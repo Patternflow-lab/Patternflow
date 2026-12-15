@@ -516,6 +516,11 @@ static inline void put(int p, int ar, int ag, int ab) {
   B[p] = (uint16_t)(v > 65535 ? 65535 : v);
 }
 
+// the night sky's blue, lost as the air thickens past the opening's haze
+static inline int navy(int nv, int m) {
+  return 30 + ((nv * (m < 2048 ? 256 : 256 - ((m - 2048) >> 3))) >> 8);
+}
+
 // a pixel of sky or sea, mixed the way the lamps are
 static inline void base(int p, int r, int g, int b) {
   R[p] = (uint16_t)(r + ((g + b) >> 4));
@@ -804,14 +809,16 @@ void draw() {
       int k = (-u * 3) >> 4;
       if (k > 255) k = 255;
       const int e = EXPT[k];
+      // night above, a navy the headland and the hill stand black against
+      const int nv = (170 * (65536 - e)) >> 16;
       if (even) {
         const int a = (gm * e) >> 16;
-        fill(p0, 8 + a * 3, 10 + a * 2, 30 + a * 2);
+        fill(p0, 8 + a * 3, 10 + a * 2, navy(nv, MX[0]) + a * 2);
         continue;
       }
       for (int x = 0; x < W; x++) {
         const int a = (GA[x] * e) >> 16;
-        base(p0 + x, 8 + a * 3, 10 + a * 2, 30 + a * 2);
+        base(p0 + x, 8 + a * 3, 10 + a * 2, navy(nv, MX[x]) + a * 2);
       }
       continue;
     }

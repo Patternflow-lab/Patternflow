@@ -519,6 +519,11 @@ export function update(dt, input, params) {
   if (ms > 0) step(st, ms);
 }
 
+// the night sky's blue, lost as the air thickens past the opening's haze
+function navy(nv, m) {
+  return 30 + ((nv * (m < 2048 ? 256 : 256 - ((m - 2048) >> 3))) >> 8);
+}
+
 // a pixel of sky or sea, mixed the way the lamps are
 function base(st, p, r, g, b) {
   st.R[p] = r + ((g + b) >> 4);
@@ -797,14 +802,16 @@ export function draw(display, params) {
       let k = (-u * 3) >> 4;
       if (k > 255) k = 255;
       const e = EXPT[k];
+      // night above, a navy the headland and the hill stand black against
+      const nv = (170 * (65536 - e)) >> 16;
       if (even) {
         const a = (gm * e) >> 16;
-        fill(st, p0, 8 + a * 3, 10 + a * 2, 30 + a * 2);
+        fill(st, p0, 8 + a * 3, 10 + a * 2, navy(nv, MX[0]) + a * 2);
         continue;
       }
       for (let x = 0; x < W; x++) {
         const a = (GA[x] * e) >> 16;
-        base(st, p0 + x, 8 + a * 3, 10 + a * 2, 30 + a * 2);
+        base(st, p0 + x, 8 + a * 3, 10 + a * 2, navy(nv, MX[x]) + a * 2);
       }
       continue;
     }
