@@ -13,7 +13,7 @@
 //
 // Knob 1: Bearing. Where the boat lies across the approach. At -1 it is well to port of the channel, the sector light burns red, the leading lights stand apart and the near buoys swing off the panel's right; at the opening it lies on the line and sheers either side of it on its cable, so the sector light turns red or green now and then; at 1 it is well to starboard and everything mirrors.
 // Knob 2: Buoys. How many pairs of channel buoys are lit, counted from the boat out towards the harbour: none at 0, the six nearest at the opening, all eight at 3, and at 4 the marks off the channel as well, a wreck's cardinal and three more. The nearest pair lies a stone's throw away, low on the panel, and its lanterns swell into balls.
-// Knob 3: Chop. The sea. At -1 it is glassy and every light stands over a short clean double of itself; at the opening a breeze breaks each reflection into a long column of shards down the water; at 1 the columns are wide, torn and swaying and the buoys bob.
+// Knob 3: Chop. The sea. At -1 it is glassy and every light stands over a short clean double of itself; at the opening a breeze breaks each reflection into a column of shards a few lanterns long; at 1 the columns are wide, torn and swaying, run the length of the water and the buoys bob.
 // Knob 4: Murk. The air. At -1 it is clear and the far town shows as a row of pinpoints; at the opening a light haze rings each light; at 1 a fog hides the far lights, swells the near ones into soft balls and turns the lighthouse's flash into a glow over the headland.
 //
 // The approach. The boat lies at anchor in the channel of a small harbour and sheers on its cable, so the whole view drifts a little from side to side. The lighthouse on the headland shows three white flashes every twenty seconds; the pier heads a red and a green flash every three; the sector light on the harbour wall occults every five seconds in red, white or green; the leading lights on the hill behind are a steady front light and an occulting rear one. Each buoy keeps its own lantern clock, a little fast or slow, so their codes drift through each other. Four other boats lie in the anchorage either side, each a white masthead light swinging on its own cable. Up in the town a window lights or goes dark about once a minute. Cat's paws run down the water from the harbour every few seconds and break the columns they cross wider, and the swell comes in groups that light more shards as they pass. Every two to four minutes a ship crosses the approach behind the buoys, its hull hiding what lies beyond it, and every few minutes a fog bank drifts across from one side and swallows the lights it passes.
@@ -296,8 +296,8 @@ export function setup(params) {
   addLight(st, K_LEAD, 5, 10, -1, 0, 1100, 150, 250);
   addLight(st, K_MARK, 2, 13, -1, 700, 700, 40, 210);
   for (let k = 0; k < NP; k++) {
-    addLight(st, K_BUOY, 0, PORTC[k], k, PC[k] - HALFW, PD[k], 15, 280);
-    addLight(st, K_BUOY, 1, STBC[k], k, PC[k] + HALFW, (PD[k] * 270) >> 8, 15, 280);
+    addLight(st, K_BUOY, 0, PORTC[k], k, PC[k] - HALFW, PD[k], 15, 340);
+    addLight(st, K_BUOY, 1, STBC[k], k, PC[k] + HALFW, (PD[k] * 270) >> 8, 15, 340);
     if (k === 4) addLight(st, K_MARK, 3, 14, -1, -430, 260, 15, 190);
   }
   // the other boats lying in the anchorage either side of the channel
@@ -644,10 +644,12 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
   const yw = HZ16 + (WY / d | 0);
   let near = 3000 / d | 0; // 1/16 LED
   if (near > 12) near = 12;
-  // how far the glitter reaches below the mirror point, LEDs
-  // a gust under the light stretches its column
+  // how far the glitter reaches below the mirror point, LEDs: a breeze
+  // leaves each column short enough to tell one lantern from the next, a
+  // gale stretches it the length of the water, and a gust under the light
+  // stretches it further
   gustsAt(st, x16);
-  let L = 4 + ((chop * 124) >> 12) + ((gustRow(st, ym) * 56) >> 8);
+  let L = 4 + ((((chop * chop) >> 12) * 124) >> 12) + ((gustRow(st, ym) * 56) >> 8);
   L = (L * (4096 - (murk >> 1))) >> 12;
   if (L < 2) L = 2;
   const Lq = L << 4;
@@ -898,7 +900,7 @@ export function draw(display, params) {
     let y16 = HZ16 + ((WY - st.h[i] * FYH) / d | 0);
     if (kind === K_BUOY || kind === K_MARK) y16 += (SIN[(st.bob[i] + (st.ph[0] >> 10)) & 1023] * (2 + ((chop * 10) >> 12))) >> 14;
     // a lantern near the boat fills more of the eye than a far one
-    const pn = d < 360 ? ((st.pw[i] * 360) / d) | 0 : st.pw[i];
+    const pn = d < 560 ? ((st.pw[i] * 560) / d) | 0 : st.pw[i];
     const I = (((((pn * lv) >> 8) * through(d, vis)) >> 12) * (256 + (st.tw[i] >> 1))) >> 8;
     if (I < 3) continue;
     let near = 3000 / d | 0; // 1/16 LED

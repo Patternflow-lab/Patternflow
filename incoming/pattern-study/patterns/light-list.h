@@ -301,8 +301,8 @@ void setup() {
   addLight(K_LEAD, 5, 10, -1, 0, 1100, 150, 250);
   addLight(K_MARK, 2, 13, -1, 700, 700, 40, 210);
   for (int k = 0; k < NP; k++) {
-    addLight(K_BUOY, 0, PORTC[k], k, PC[k] - HALFW, PD[k], 15, 280);
-    addLight(K_BUOY, 1, STBC[k], k, PC[k] + HALFW, (PD[k] * 270) >> 8, 15, 280);
+    addLight(K_BUOY, 0, PORTC[k], k, PC[k] - HALFW, PD[k], 15, 340);
+    addLight(K_BUOY, 1, STBC[k], k, PC[k] + HALFW, (PD[k] * 270) >> 8, 15, 340);
     if (k == 4) addLight(K_MARK, 3, 14, -1, -430, 260, 15, 190);
   }
   // the other boats lying in the anchorage either side of the channel
@@ -632,7 +632,7 @@ static void column(int h, int o, int x16, int d, int I, int c, int chop, int mur
   int near = 3000 / d;
   if (near > 12) near = 12;
   gustsAt(x16);
-  int L = 4 + ((chop * 124) >> 12) + ((gustRow(ym) * 56) >> 8);
+  int L = 4 + ((((chop * chop) >> 12) * 124) >> 12) + ((gustRow(ym) * 56) >> 8);
   L = (L * (4096 - (murk >> 1))) >> 12;
   if (L < 2) L = 2;
   const int Lq = L << 4;
@@ -904,7 +904,7 @@ void draw() {
     const int vis = visOf(murk);
     int y16 = HZ16 + (WY - ht[i] * FYH) / d;
     if (kd == K_BUOY || kd == K_MARK) y16 += (SIN[(bob[i] + (ph[0] >> 10)) & 1023] * (2 + ((chop * 10) >> 12))) >> 14;
-    const int pn = d < 360 ? (pw[i] * 360) / d : pw[i];
+    const int pn = d < 560 ? (pw[i] * 560) / d : pw[i];
     const int I = (((((pn * lv) >> 8) * through(d, vis)) >> 12) * (256 + (tw[i] >> 1))) >> 8;
     if (I < 3) continue;
     int near = 3000 / d;
