@@ -187,7 +187,7 @@ static void launch(int32_t i, bool inAir) {
   const int32_t z = rndInt(256);
   z_[i] = z;
   ax_[i] = (rndInt(72) - 4) << 8;
-  R_[i] = (72 + ((z * 40) >> 8) + rndInt(28)) << 8;
+  R_[i] = (132 - ((z * 60) >> 8) - rndInt(24)) << 8;  // a far flyer's kite stands lower, toward the horizon
   toff_[i] = rndInt(193) - 96;
   c1_[i] = rndInt(NPAL);
   c2_[i] = (c1_[i] + 1 + rndInt(NALL - 1)) % NALL;

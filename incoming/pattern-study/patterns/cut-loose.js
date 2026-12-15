@@ -16,7 +16,7 @@
 // Knob 3: Edge. How sharp the lines are and how keen the flyers. At -1 the lines are plain thread, crossed lines slide over each other and nobody hunts. At 1 every flyer goes after a line and a crossing parts in a second.
 // Knob 4: Hour. Where the sun stands. At -1 it is high behind the viewer and the kites are flat colour on a blue sky; at the opening it is low behind the kites and every paper glows with its spars dark inside it; at 1 it has set and the kites are shapes against the afterglow.
 //
-// What the picture is. Looking up into the sky from among the flyers, whose hands are below the panel. Each kite is a paper diamond on a line that comes up from the bottom edge, nearer kites larger, farther ones smaller and paler in the haze. Where two lines cross and are moving, powdered glass glints at the crossing; when one line parts, its kite tumbles away and shrinks, the cut line hanging under it, the rest of the line falls slack, and a new kite of that flyer climbs from the bottom.
+// What the picture is. Looking up into the sky from among the flyers, whose hands are below the panel. Each kite is a paper diamond on a line that comes up from the bottom edge, nearer kites larger and higher, farther ones smaller, lower toward the horizon and paler in the haze. Where two lines cross and are moving, powdered glass glints at the crossing; when one line parts, its kite tumbles away and shrinks, the cut line hanging under it, the rest of the line falls slack, and a new kite of that flyer climbs from the bottom.
 // The model. Integers, 60 steps a second, positions in 256ths of an LED. A kite is a point held within its line's length of a hand 14 LEDs below the panel, and its flyer keeps it over their own part of the sky unless they go hunting. Its flyer wants its nose toward a target: a point in the sky, or a point just under another kite on that kite's line. A fighter is pulled while its nose points within 30 degrees of the target and then moves along its nose; otherwise it is slack, spins toward the target's direction a turn in 1.1 seconds and drifts with the wind. A tail turns a pulled nose up into the wind and slows the spin in proportion; on a slack line nothing holds the nose. A flyer who is not hunting aims a little inside the line's reach and picks the next point on getting there; a hunter climbs to the end of the line to come down across the other one. Two lines crossing on the panel in the upper halves of both wear each other in proportion to how fast both kites move; the one that wears past its strength parts at the crossing.
 
 const W = 64;
@@ -249,7 +249,7 @@ function launch(st, i, inAir) {
   const z = rndInt(st, 256);
   st.z[i] = z;
   st.ax[i] = (rndInt(st, 72) - 4) << 8;
-  st.R[i] = (72 + ((z * 40) >> 8) + rndInt(st, 28)) << 8;
+  st.R[i] = (132 - ((z * 60) >> 8) - rndInt(st, 24)) << 8; // a far flyer's kite stands lower, toward the horizon
   st.toff[i] = rndInt(st, 193) - 96;
   st.c1[i] = rndInt(st, NPAL);
   st.c2[i] = (st.c1[i] + 1 + rndInt(st, NALL - 1)) % NALL;
