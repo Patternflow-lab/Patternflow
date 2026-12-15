@@ -679,7 +679,9 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
   // a far light keeps only its brightest glints: the faint ones would come
   // out brown on the panel and smear the town into a stain
   const cut = 4 + (d >> 7);
-  const hw = 8 + near + ((chop * 22) >> 12);
+  // past the opening a rising sea scatters the shards wider apart rather
+  // than widening each one, so a gale reads as sparks and not as bars
+  const hw = 8 + near + (((chop < 2048 ? chop : 2048) * 22) >> 12);
   const sc = (chop * (40 + near * 3)) >> 12;
   const sway = 3 + ((chop * 18) >> 12);
   const wt = st.wt >> 2;

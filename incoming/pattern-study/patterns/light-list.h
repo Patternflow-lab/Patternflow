@@ -652,7 +652,9 @@ static void column(int h, int o, int x16, int d, int I, int c, int chop, int mur
   if (y1 > H - 1) y1 = H - 1;
   const int thr0 = 20 + ((chop * 90) >> 12);
   const int cut = 4 + (d >> 7);
-  const int hw = 8 + near + ((chop * 22) >> 12);
+  // past the opening a rising sea scatters the shards wider apart rather
+  // than widening each one, so a gale reads as sparks and not as bars
+  const int hw = 8 + near + (((chop < 2048 ? chop : 2048) * 22) >> 12);
   const int sc = (chop * (40 + near * 3)) >> 12;
   const int sway = 3 + ((chop * 18) >> 12);
   const int w4 = wt >> 2;
