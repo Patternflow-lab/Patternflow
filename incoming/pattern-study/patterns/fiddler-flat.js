@@ -122,6 +122,10 @@ function newState() {
     ph: new Int32Array(NC),
     om: new Int32Array(NC),
     dph: new Int32Array(NC),
+    fa: new Int32Array(NC), // the ray it feeds along, 0..1023
+    fr: new Int32Array(NC), // how far out along it, Q8
+    fm: new Int32Array(NC), // how far this trip goes
+    fo: new Uint8Array(NC), // going out (1) or home (0)
     // the tide: its line in Q8 LEDs, where it is going and how fast
     tl: 140 * 256,
     tp: 0, // the swell's phase, its pace and how far in it comes this time (Q8)
@@ -203,6 +207,7 @@ export function setup(params) {
     st.face[i] = rnd() & 1;
     st.om[i] = 780 + (rnd() % 60);
     st.ph[i] = rnd() & 65535;
+    st.fa[i] = rnd() & 1023;
     st.cs[i] = 0;
     st.ct[i] = rnd() % 200;
     st.cx[i] = x * 256;
@@ -244,15 +249,11 @@ function moveBurrow(st, i) {
   st.by[i] = y;
 }
 
-function pickFeed(st, i) {
-  const a = rnd() & 1023;
-  const d = 640 + (rnd() % 1280);
-  st.gx[i] = st.bx[i] * 256 + ((SIN[(a + 256) & 1023] * d) >> 14);
-  st.gy[i] = st.by[i] * 256 + ((SIN[a] * d) >> 14);
-  if (st.gx[i] < 512) st.gx[i] = 512;
-  if (st.gx[i] > (W - 2) * 256) st.gx[i] = (W - 2) * 256;
-  if (st.gy[i] < 512) st.gy[i] = 512;
-  if (st.gy[i] > (H - 2) * 256) st.gy[i] = (H - 2) * 256;
+// a feeding crab goes back to its door first, then out along a new ray
+function homeFirst(st, i) {
+  st.gx[i] = st.bx[i] * 256;
+  st.gy[i] = st.by[i] * 256;
+  st.fo[i] = 0;
 }
 
 function towards(st, i, sp) {
@@ -328,7 +329,7 @@ function crabs(st) {
         st.cy[i] = st.by[i] * 256;
         // now and then it leaves this hole to fall in and digs another a little way off
         if ((rnd() & 3) === 0) moveBurrow(st, i);
-        pickFeed(st, i);
+        homeFirst(st, i);
         st.ct[i] = 100 + (rnd() % 300);
       }
       continue;
@@ -347,17 +348,28 @@ function crabs(st) {
     }
     st.ct[i]--;
     if (st.cs[i] === 1) {
-      if (towards(st, i, 40)) {
-        // a pause to eat: it rolls a ball of sifted mud and drops it
-        if ((st.n & 63) === (i & 63)) {
-          const px = (st.cx[i] >> 8) + ((rnd() % 3) - 1);
-          const py = (st.cy[i] >> 8) + ((rnd() % 3) - 1);
-          if (px >= 0 && px < W && py >= 0 && py < H) {
-            const q = py * W + px;
-            st.LT[q] = 255;
-          }
-        }
-        if ((rnd() & 31) === 0) pickFeed(st, i);
+      if (st.fo[i]) {
+        // out along its ray, sifting the mud and dropping a ball every two LEDs
+        const r0 = st.fr[i];
+        const r = r0 + 20;
+        st.fr[i] = r;
+        const a = st.fa[i];
+        let x = st.bx[i] * 256 + ((SIN[(a + 256) & 1023] * r) >> 14);
+        let y = st.by[i] * 256 + ((SIN[a] * r) >> 14);
+        if (x < 256) x = 256;
+        if (x > (W - 2) * 256) x = (W - 2) * 256;
+        if (y < 256) y = 256;
+        if (y > (H - 2) * 256) y = (H - 2) * 256;
+        st.cx[i] = x;
+        st.cy[i] = y;
+        if (r >> 9 !== r0 >> 9 && r > 640) st.LT[(y >> 8) * W + (x >> 8)] = 255;
+        if (r >= st.fm[i]) homeFirst(st, i);
+      } else if (towards(st, i, 80)) {
+        // at its door: the next ray, a little round from the last
+        st.fa[i] = (st.fa[i] + 60 + (rnd() % 100)) & 1023;
+        st.fr[i] = 256;
+        st.fm[i] = 1024 + (rnd() % 1536);
+        st.fo[i] = 1;
       }
       if (st.ct[i] <= 0) {
         if (st.male[i] && (rnd() & 255) < wv) {
@@ -365,17 +377,14 @@ function crabs(st) {
           st.gx[i] = st.bx[i] * 256 + 256;
           st.gy[i] = st.by[i] * 256;
           st.ct[i] = 300 + (rnd() % 500);
-        } else {
-          pickFeed(st, i);
-          st.ct[i] = 100 + (rnd() % 300);
-        }
+        } else st.ct[i] = 100 + (rnd() % 300);
       }
     } else {
       towards(st, i, 60);
       st.ph[i] = (st.ph[i] + st.om[i]) & 65535;
       if (st.ct[i] <= 0) {
         st.cs[i] = 1;
-        pickFeed(st, i);
+        homeFirst(st, i);
         st.ct[i] = 100 + (rnd() % 300);
       }
     }
@@ -523,7 +532,7 @@ function tide(st) {
   // on the dry flat the marks wear down slowly
   if ((st.n & 63) === 0)
     for (let q = (st.n >> 6) & 3; q < W * H; q += 4) {
-      if (st.LT[q] > 0) st.LT[q] = st.LT[q] > 12 ? st.LT[q] - 12 : 0;
+      if (st.LT[q] > 0) st.LT[q] = st.LT[q] > 24 ? st.LT[q] - 24 : 0;
       if (st.DK[q] > 0) st.DK[q] = st.DK[q] > 3 ? st.DK[q] - 3 : 0;
     }
   // under water they wash out
@@ -732,7 +741,7 @@ export function draw(display, params) {
         g = (g * (256 - l) + 182 * l) >> 8;
         b = (b * (256 - l) + 152 * l) >> 8;
       } else if (q > W && LT[q - W - 1] > 0) {
-        const s = 256 - (LT[q - W - 1] >> 2);
+        const s = 256 - (LT[q - W - 1] >> 3);
         r = (r * s) >> 8;
         g = (g * s) >> 8;
         b = (b * s) >> 8;

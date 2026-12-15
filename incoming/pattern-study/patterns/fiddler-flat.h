@@ -96,6 +96,8 @@ int t1 = 0, t2 = 8192, t3 = 0, t4 = 245;
 int32_t bx[NC], by[NC];
 uint8_t cs[NC], male[NC], side[NC], face[NC];
 int32_t cx[NC], cy[NC], gx[NC], gy[NC], ct[NC], ph[NC], om[NC], dph[NC];
+int32_t fa[NC], fr[NC], fm[NC]; // the ray it feeds along, how far out, how far this trip
+uint8_t fo[NC]; // going out (1) or home (0)
 int32_t tl = 140 * 256, tp = 0, tv = 18, ta = 200;
 int32_t gs[2], gpx[2], gpy[2], gtx[2], gty[2], ga[2], gtm[2], gst[2], gh[2], gfp[2];
 uint8_t gft[2];
@@ -166,6 +168,8 @@ void setup() {
     bx[i] = by[i] = 0;
     cs[i] = male[i] = side[i] = face[i] = 0;
     cx[i] = cy[i] = gx[i] = gy[i] = ct[i] = ph[i] = om[i] = dph[i] = 0;
+    fa[i] = fr[i] = fm[i] = 0;
+    fo[i] = 0;
   }
   for (int k = 0; k < 2; k++) {
     gs[k] = gpx[k] = gpy[k] = gtx[k] = gty[k] = ga[k] = gtm[k] = gst[k] = gh[k] = gfp[k] = 0;
@@ -227,6 +231,7 @@ void setup() {
     face[i] = (uint8_t)(rnd() & 1u);
     om[i] = 780 + (int)(rnd() % 60u);
     ph[i] = (int)(rnd() & 65535u);
+    fa[i] = (int)(rnd() & 1023u);
     cs[i] = 0;
     ct[i] = (int)(rnd() % 200u);
     cx[i] = x * 256;
@@ -256,15 +261,11 @@ static void moveBurrow(int i) {
   by[i] = y;
 }
 
-static void pickFeed(int i) {
-  const int a = (int)(rnd() & 1023u);
-  const int d = 640 + (int)(rnd() % 1280u);
-  gx[i] = bx[i] * 256 + ((SIN[(a + 256) & 1023] * d) >> 14);
-  gy[i] = by[i] * 256 + ((SIN[a] * d) >> 14);
-  if (gx[i] < 512) gx[i] = 512;
-  if (gx[i] > (W - 2) * 256) gx[i] = (W - 2) * 256;
-  if (gy[i] < 512) gy[i] = 512;
-  if (gy[i] > (H - 2) * 256) gy[i] = (H - 2) * 256;
+// a feeding crab goes back to its door first, then out along a new ray
+static void homeFirst(int i) {
+  gx[i] = bx[i] * 256;
+  gy[i] = by[i] * 256;
+  fo[i] = 0;
 }
 
 static bool towards(int i, int sp) {
@@ -342,7 +343,7 @@ static void stepCrabs() {
         cy[i] = by[i] * 256;
         // now and then it leaves this hole to fall in and digs another a little way off
         if ((rnd() & 3u) == 0u) moveBurrow(i);
-        pickFeed(i);
+        homeFirst(i);
         ct[i] = 100 + (int)(rnd() % 300u);
       }
       continue;
@@ -361,14 +362,28 @@ static void stepCrabs() {
     }
     ct[i]--;
     if (cs[i] == 1) {
-      if (towards(i, 40)) {
-        // a pause to eat: it rolls a ball of sifted mud and drops it
-        if ((int)(n & 63u) == (i & 63)) {
-          const int px = (cx[i] >> 8) + ((int)(rnd() % 3u) - 1);
-          const int py = (cy[i] >> 8) + ((int)(rnd() % 3u) - 1);
-          if (px >= 0 && px < W && py >= 0 && py < H) LT[py * W + px] = 255;
-        }
-        if ((rnd() & 31u) == 0u) pickFeed(i);
+      if (fo[i]) {
+        // out along its ray, sifting the mud and dropping a ball every two LEDs
+        const int r0 = fr[i];
+        const int r = r0 + 20;
+        fr[i] = r;
+        const int a = fa[i];
+        int x = bx[i] * 256 + ((SIN[(a + 256) & 1023] * r) >> 14);
+        int y = by[i] * 256 + ((SIN[a] * r) >> 14);
+        if (x < 256) x = 256;
+        if (x > (W - 2) * 256) x = (W - 2) * 256;
+        if (y < 256) y = 256;
+        if (y > (H - 2) * 256) y = (H - 2) * 256;
+        cx[i] = x;
+        cy[i] = y;
+        if ((r >> 9) != (r0 >> 9) && r > 640) LT[(y >> 8) * W + (x >> 8)] = 255;
+        if (r >= fm[i]) homeFirst(i);
+      } else if (towards(i, 80)) {
+        // at its door: the next ray, a little round from the last
+        fa[i] = (fa[i] + 60 + (int)(rnd() % 100u)) & 1023;
+        fr[i] = 256;
+        fm[i] = 1024 + (int)(rnd() % 1536u);
+        fo[i] = 1;
       }
       if (ct[i] <= 0) {
         if (male[i] && (int)(rnd() & 255u) < wv) {
@@ -376,17 +391,15 @@ static void stepCrabs() {
           gx[i] = bx[i] * 256 + 256;
           gy[i] = by[i] * 256;
           ct[i] = 300 + (int)(rnd() % 500u);
-        } else {
-          pickFeed(i);
+        } else
           ct[i] = 100 + (int)(rnd() % 300u);
-        }
       }
     } else {
       towards(i, 60);
       ph[i] = (ph[i] + om[i]) & 65535;
       if (ct[i] <= 0) {
         cs[i] = 1;
-        pickFeed(i);
+        homeFirst(i);
         ct[i] = 100 + (int)(rnd() % 300u);
       }
     }
@@ -534,7 +547,7 @@ static void stepTide() {
   // on the dry flat the marks wear down slowly
   if ((n & 63u) == 0u)
     for (int q = (int)((n >> 6) & 3u); q < W * H; q += 4) {
-      if (LT[q] > 0) LT[q] = LT[q] > 12 ? LT[q] - 12 : 0;
+      if (LT[q] > 0) LT[q] = LT[q] > 24 ? LT[q] - 24 : 0;
       if (DK[q] > 0) DK[q] = DK[q] > 3 ? DK[q] - 3 : 0;
     }
   // under water they wash out
@@ -745,7 +758,7 @@ void draw() {
         g = (g * (256 - l) + 182 * l) >> 8;
         b = (b * (256 - l) + 152 * l) >> 8;
       } else if (q > W && LT[q - W - 1] > 0) {
-        const int s = 256 - (LT[q - W - 1] >> 2);
+        const int s = 256 - (LT[q - W - 1] >> 3);
         r = (r * s) >> 8;
         g = (g * s) >> 8;
         b = (b * s) >> 8;
