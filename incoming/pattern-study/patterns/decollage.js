@@ -486,7 +486,7 @@ function launch(st, t, x, y, a, len, w, rag, deep, shr, bk, spd) {
   st.tdeep[t] = deep;
   st.tshr[t] = shr;
   st.tbk[t] = bk;
-  st.trw[t] = w < 1536 ? 240 + ((w * 360) >> 11) : 510;
+  st.trw[t] = w < 1536 ? 320 + ((w * 400) >> 11) : 620;
   st.tfront[t] = 0;
   st.tspd[t] = spd;
   st.tseed[t] = rnd();
@@ -601,7 +601,7 @@ function stepTear(st, t) {
         let d = (dy * ux - dx * uy) >> 14;
         if (d < 0) d = -d;
         const w = widthAt(st, t, s) + (((noise2(seed, x, y, 2) - 128) * 3) >> 1);
-        const rw = (noise1(seed ^ 0x1d3f, s, 3) * st.trw[t]) >> 8;
+        const rw = 96 + ((noise1(seed ^ 0x1d3f, s, 3) * st.trw[t]) >> 8);
         if (d >= w + rw) continue;
         const i = y * W + x;
         // the edge of each sheet down the stack, narrower the deeper it is
@@ -622,7 +622,7 @@ function stepTear(st, t) {
         }
         if (gone) st.bk[i] = noise2(seed ^ 0x2c1b, x, y, 2) < bkp ? 216 : 0;
         // the sheet left on top here shows a white torn rim if the tear passed close
-        if (pops < deep && st.cnt[i] > 0 && d < edge + rw && !st.bk[i]) st.rm[i] = 150 + (noise2(seed ^ 0x51e7, x, y, 1) >> 2);
+        if (pops < deep && st.cnt[i] > 0 && d < edge + rw && !st.bk[i]) st.rm[i] = 184 + (noise2(seed ^ 0x51e7, x, y, 1) >> 2);
       }
     }
   }

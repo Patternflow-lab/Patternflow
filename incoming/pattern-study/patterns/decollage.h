@@ -464,7 +464,7 @@ static void launch(int t, int32_t x, int32_t y, int32_t a, int32_t len, int32_t 
   tdeep[t] = deep;
   tshr[t] = shr;
   tbk[t] = bkv;
-  trw[t] = w < 1536 ? 240 + ((w * 360) >> 11) : 510;
+  trw[t] = w < 1536 ? 320 + ((w * 400) >> 11) : 620;
   tfront[t] = 0;
   tspd[t] = spd;
   tseed[t] = rnd();
@@ -582,7 +582,7 @@ static void stepTear(int t) {
         int32_t d = (dy * ux - dx * uy) >> 14;
         if (d < 0) d = -d;
         const int32_t w = widthAt(t, s) + (((noise2(seed, x, y, 2) - 128) * 3) >> 1);
-        const int32_t rw = (noise1(seed ^ 0x1d3fu, s, 3) * trw[t]) >> 8;
+        const int32_t rw = 96 + ((noise1(seed ^ 0x1d3fu, s, 3) * trw[t]) >> 8);
         if (d >= w + rw) continue;
         const int i = y * W + x;
         int32_t pops = 0;
@@ -601,7 +601,7 @@ static void stepTear(int t) {
           gone++;
         }
         if (gone) bk[i] = noise2(seed ^ 0x2c1bu, x, y, 2) < bkp ? 216 : 0;
-        if (pops < deep && cnt[i] > 0 && d < edge + rw && !bk[i]) rm[i] = (uint8_t)(150 + (noise2(seed ^ 0x51e7u, x, y, 1) >> 2));
+        if (pops < deep && cnt[i] > 0 && d < edge + rw && !bk[i]) rm[i] = (uint8_t)(184 + (noise2(seed ^ 0x51e7u, x, y, 1) >> 2));
       }
     }
   }
