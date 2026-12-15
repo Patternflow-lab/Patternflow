@@ -146,7 +146,7 @@ function newState() {
     lpt: new Int32Array(NL),
     lsw: new Int32Array(NL), // its own flutter at the tip
     lsv: new Int32Array(NL),
-    lw: new Int32Array(NL * NS), // curl of each segment
+    lw: new Int32Array(NL * NS), // curl of each segment, 1/16
     spx: new Int32Array(NL * (NS + 1)),
     spy: new Int32Array(NL * (NS + 1)),
     sth: new Int32Array(NL * NS),
@@ -154,8 +154,8 @@ function newState() {
     // tentacles
     tlen: new Int32Array(NL * NT),
     toff: new Int32Array(NL * NT),
-    tbend: new Int32Array(NL * NT),
-    tdew: new Int32Array(NL * NT),
+    tbend: new Int32Array(NL * NT), // 0 .. 256, 1/256
+    tdew: new Int32Array(NL * NT), // 0 .. 256, 1/256
     tph: new Int32Array(NL * NT),
     trate: new Int32Array(NL * NT),
     // gnats
@@ -327,7 +327,7 @@ function spawnLeaf(st, grown) {
     st.tlen[j] = ((k % TPS === 2 ? 260 + (rnd() % 200) : 760 + (rnd() % 460)) * (3 + tip)) >> 3;
     st.toff[j] = (rnd() % 1201) - 600;
     st.tbend[j] = 0;
-    st.tdew[j] = grown ? 256 : 0;
+    st.tdew[j] = grown ? 65536 : 0;
     st.tph[j] = rnd() & 255;
     st.trate[j] = 24 + (rnd() % 60);
   }
@@ -359,7 +359,7 @@ function spine(st, i) {
   st.spy[i * ns1] = y;
   const sl = st.lsl[i];
   for (let s = 0; s < NS; s++) {
-    a += st.lcv[i] + st.lw[i * NS + s] + ((sway * (s + 1)) / (NS * 6) | 0);
+    a += st.lcv[i] + (st.lw[i * NS + s] >> 4) + ((sway * (s + 1)) / (NS * 6) | 0);
     st.sth[i * NS + s] = a;
     x += (cosq(a) * sl) >> 14;
     y += (sinq(a) * sl) >> 14;
@@ -493,6 +493,8 @@ function step(st, ms) {
   const clasp = k1 < 4096 ? (k1 * 8192) >> 12 : 8192 + (((k1 - 4096) * 12288) >> 12);
   // how many segments either side of the catch the tentacles answer from
   const reach = 3 + ((k1 * 5) >> 13);
+  // and how far the tip of every leaf stays curled in, a crook at 1
+  const crook = (((k1 * k1) >> 13) * 700) >> 13;
   const k4 = st.k4s + 4096;
   for (let i = 0; i < NL; i++) {
     if (!st.lon[i]) continue;
@@ -520,12 +522,14 @@ function step(st, ms) {
     for (let s = 0; s < NS; s++) {
       let tgt = 0;
       if (coil > 0 && s > NS / 3) tgt += (inner * coil * 1500 * (s - 8)) / (256 * 16) | 0;
+      if (s >= NS - 6) tgt += inner * crook;
       if (holding && s >= ps - 2 && s < ps - 2 + n) {
         const p = per > 2600 ? 2600 : per;
         tgt += p * st.lpd[i];
       }
       const j = i * NS + s;
-      st.lw[j] += ((tgt - st.lw[j]) * ms) / (coil > 0 ? 1200 : tau) | 0;
+      // in sixteenths, so a slow approach still moves each step
+      st.lw[j] += ((tgt * 16 - st.lw[j]) * ms) / (coil > 0 ? 1200 : tau) | 0;
     }
     // the tentacles: bend in as the signal reaches them, bead up again after
     const dying = age > st.llife[i];
@@ -537,11 +541,11 @@ function step(st, ms) {
         const ds = s > ps ? s - ps : ps - s;
         if (ds <= reach && pt > 400 + ds * 600) tb = 256;
       }
-      st.tbend[j] += ((tb - st.tbend[j]) * ms) / (tb > 0 ? 1800 : 7000) | 0;
+      st.tbend[j] += (((tb << 8) - st.tbend[j]) * ms) / (tb > 0 ? 1800 : 7000) | 0;
       let dt = dying || uf < 200 ? 0 : 256;
-      if (st.tbend[j] > 128) dt = 70;
-      const r = dt > st.tdew[j] ? 30000 : 4000;
-      st.tdew[j] += ((dt - st.tdew[j]) * ms) / r | 0;
+      if (st.tbend[j] > 128 << 8) dt = 70;
+      const r = dt << 8 > st.tdew[j] ? 30000 : 4000;
+      st.tdew[j] += (((dt << 8) - st.tdew[j]) * ms) / r | 0;
     }
   }
   // each leaf flutters on its own: a spring of about four seconds, kicked at random
@@ -828,7 +832,7 @@ function drawLeaf(st, i) {
       // edge tentacles splay out and lean to the tip; face ones point along the leaf
       let ang = face ? a + st.toff[j] : a + side * (4096 - lean) + st.toff[j];
       let len = st.tlen[j];
-      const tb = st.tbend[j];
+      const tb = st.tbend[j] >> 8;
       if (tb > 0 && g >= 0) {
         const ex = gx - bx;
         const ey = gy - by;
@@ -849,7 +853,7 @@ function drawLeaf(st, i) {
         splat(st, (bx + tx * 3) >> 2, (by + ty * 3) >> 2, sa, 220, 22, 44);
       }
       // the bead: a glint over a soft red halo, as big as the glue it holds
-      const dw = (st.tdew[j] * dew0) >> 8;
+      const dw = (st.tdew[j] * dew0) >> 16;
       if (dw < 8) continue;
       const tw = TW[(st.tph[j] + ((st.tm * st.trate[j]) >> 10)) & 255];
       const I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;

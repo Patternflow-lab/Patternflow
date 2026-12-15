@@ -93,7 +93,8 @@ int32_t lw[NL * NS];
 int32_t spx[NL * NS1], spy[NL * NS1];
 int32_t sth[NL * NS];
 // tentacles
-int16_t tlen[NL * NT], toff[NL * NT], tbend[NL * NT], tdew[NL * NT];
+int16_t tlen[NL * NT], toff[NL * NT];
+int32_t tbend[NL * NT], tdew[NL * NT];  // 0 .. 256 in 1/256
 uint8_t tph[NL * NT], trate[NL * NT];
 // gnats
 uint8_t gs[NG];
@@ -324,7 +325,7 @@ static void spawnLeaf(bool grown) {
     tlen[j] = (int16_t)(((k % TPS == 2 ? 260 + rmod(200) : 760 + rmod(460)) * (3 + tip)) >> 3);
     toff[j] = (int16_t)(rmod(1201) - 600);
     tbend[j] = 0;
-    tdew[j] = (int16_t)(grown ? 256 : 0);
+    tdew[j] = grown ? 65536 : 0;
     tph[j] = (uint8_t)(rnd() & 255u);
     trate[j] = (uint8_t)(24 + rmod(60));
   }
@@ -353,7 +354,7 @@ static void spine(int i) {
   spy[i * NS1] = y;
   const int sl = lsl[i];
   for (int s = 0; s < NS; s++) {
-    a += lcv[i] + lw[i * NS + s] + (sway * (s + 1)) / (NS * 6);
+    a += lcv[i] + (lw[i * NS + s] >> 4) + (sway * (s + 1)) / (NS * 6);
     sth[i * NS + s] = a;
     x += (cosq(a) * sl) >> 14;
     y += (sinq(a) * sl) >> 14;
@@ -482,6 +483,7 @@ static void step(int ms) {
   const int k1 = k1s + 4096;
   const int clsp = k1 < 4096 ? (k1 * 8192) >> 12 : 8192 + (((k1 - 4096) * 12288) >> 12);
   const int reach = 3 + ((k1 * 5) >> 13);
+  const int crook = (((k1 * k1) >> 13) * 700) >> 13;
   const int k4 = k4s + 4096;
   for (int i = 0; i < NL; i++) {
     if (!lon[i]) continue;
@@ -506,12 +508,13 @@ static void step(int ms) {
     for (int s = 0; s < NS; s++) {
       int tgt = 0;
       if (coil > 0 && s > NS / 3) tgt += (inner * coil * 1500 * (s - 8)) / (256 * 16);
+      if (s >= NS - 6) tgt += inner * crook;
       if (holding && s >= ps - 2 && s < ps - 2 + n) {
         const int p = per > 2600 ? 2600 : per;
         tgt += p * lpd[i];
       }
       const int j = i * NS + s;
-      lw[j] += ((tgt - lw[j]) * ms) / (coil > 0 ? 1200 : tau);
+      lw[j] += ((tgt * 16 - lw[j]) * ms) / (coil > 0 ? 1200 : tau);
     }
     const bool dying = age > llife[i];
     for (int k = 0; k < NT; k++) {
@@ -522,11 +525,11 @@ static void step(int ms) {
         const int ds = s > ps ? s - ps : ps - s;
         if (ds <= reach && pt > 400 + ds * 600) tb = 256;
       }
-      tbend[j] = (int16_t)(tbend[j] + ((tb - tbend[j]) * ms) / (tb > 0 ? 1800 : 7000));
+      tbend[j] += (((tb << 8) - tbend[j]) * ms) / (tb > 0 ? 1800 : 7000);
       int dt = dying || uf < 200 ? 0 : 256;
-      if (tbend[j] > 128) dt = 70;
-      const int r = dt > tdew[j] ? 30000 : 4000;
-      tdew[j] = (int16_t)(tdew[j] + ((dt - tdew[j]) * ms) / r);
+      if (tbend[j] > 128 << 8) dt = 70;
+      const int r = dt << 8 > tdew[j] ? 30000 : 4000;
+      tdew[j] += (((dt << 8) - tdew[j]) * ms) / r;
     }
   }
   // each leaf flutters on its own: a spring of about four seconds, kicked at random
@@ -828,7 +831,7 @@ static void drawLeaf(int i) {
       const int by = y0 + (((y1 - y0) * fr) >> 8) + ((ny * e) >> 14);
       int ang = face ? a + toff[j] : a + side * (4096 - lean) + toff[j];
       int len = tlen[j];
-      const int tb = tbend[j];
+      const int tb = tbend[j] >> 8;
       if (tb > 0 && g >= 0) {
         const int ex = px0 - bx;
         const int ey = py0 - by;
@@ -848,7 +851,7 @@ static void drawLeaf(int i) {
         splat((bx * 5 + tx * 3) >> 3, (by * 5 + ty * 3) >> 3, sa, 205, 15, 35);
         splat((bx + tx * 3) >> 2, (by + ty * 3) >> 2, sa, 220, 22, 44);
       }
-      const int dw = (tdew[j] * dew0) >> 8;
+      const int dw = (tdew[j] * dew0) >> 16;
       if (dw < 8) continue;
       const int tw = TW[(tph[j] + ((tm * trate[j]) >> 10)) & 255];
       const int I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;
