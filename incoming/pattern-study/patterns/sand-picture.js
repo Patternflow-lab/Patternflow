@@ -25,7 +25,7 @@ const HQ = H << 8; // the frame's height, Q8
 const STEP = 20; // ms a step
 const MAXP = 640; // grains in the water at most
 const MAXD = 8; // drips at most
-const PV = 48; // the sand one grain carries, Q8 of an LED
+const PV = 64; // the sand one grain carries, Q8 of an LED
 const ROT = 130; // steps a turn-over takes
 const REACH = 14; // how wide a dome may grow either side of its drip
 
@@ -530,10 +530,17 @@ function step(st, fast) {
   if (st.phase === 0) {
     drips(st, rate, fineQ, domeS);
     calve(st, repC);
-    // a new drip where the ceiling still hangs thick
-    if ((rnd() & 1023) < 5 && st.dn < 3) {
-      const x = rnd() % W;
-      if (st.hc[x] > 768 && !dripNear(st, x, 6)) addDrip(st, x, 0);
+    // a new drip where the ceiling hangs lowest, away from the others
+    if (st.dn < 3 && (rnd() & 255) < 3) {
+      let best = -1;
+      let bv = 512;
+      for (let x = 0; x < W; x++) {
+        if (st.hc[x] > bv && !dripNear(st, x, 8)) {
+          best = x;
+          bv = st.hc[x];
+        }
+      }
+      if (best >= 0) addDrip(st, best, 0);
     }
     grains(st, vtBase, drift);
     slide(st, repR, repL);
@@ -549,15 +556,16 @@ function step(st, fast) {
       addDrip(st, best, 0);
     }
     st.since++;
-    if ((left * 12 < st.full || (st.dn === 0 && most < 2 * PV) || st.since > 9000) && st.nCoarse === 0) {
+    if (left * 8 < st.full || (st.dn === 0 && most < 2 * PV) || st.since > 9000) {
       st.phase = 1;
-      st.timer = fast ? 0 : 400 + (rnd() % 400);
+      st.timer = fast ? 0 : 150 + (rnd() % 150);
       st.dn = 0;
     }
   } else if (st.phase === 1) {
     grains(st, vtBase, drift);
     slide(st, repR, repL);
-    if (--st.timer <= 0) {
+    // the frame turns once the last grains of the run are down
+    if (--st.timer <= 0 && st.nCoarse === 0) {
       st.phase = 2;
       st.rot = fast ? ROT : 0;
     }

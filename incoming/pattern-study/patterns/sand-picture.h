@@ -42,7 +42,7 @@ constexpr int32_t HQ = H << 8;
 constexpr int32_t STEP = 20;
 constexpr int MAXP = 640;
 constexpr int MAXD = 8;
-constexpr int32_t PV = 48;
+constexpr int32_t PV = 64;
 constexpr int32_t ROT = 130;
 constexpr int REACH = 14;
 constexpr int HW = 17;
@@ -526,10 +526,17 @@ static void step(bool fast) {
   if (phase == 0) {
     drips(rate, fineQ, domeS);
     calve(repC);
-    // a new drip where the ceiling still hangs thick
-    if ((rnd() & 1023u) < 5u && dn < 3) {
-      const int x = (int)(rnd() % (uint32_t)W);
-      if (hc[x] > 768 && !dripNear(x, 6)) addDrip(x, 0);
+    // a new drip where the ceiling hangs lowest, away from the others
+    if (dn < 3 && (rnd() & 255u) < 3u) {
+      int best = -1;
+      int32_t bv = 512;
+      for (int x = 0; x < W; x++) {
+        if (hc[x] > bv && !dripNear(x, 8)) {
+          best = x;
+          bv = hc[x];
+        }
+      }
+      if (best >= 0) addDrip(best, 0);
     }
     grains(vtBase, drift);
     slide(repR, repL);
@@ -546,15 +553,16 @@ static void step(bool fast) {
       addDrip(best, 0);
     }
     since++;
-    if ((left * 12 < full || (dn == 0 && most < 2 * PV) || since > 9000) && nCoarse == 0) {
+    if (left * 8 < full || (dn == 0 && most < 2 * PV) || since > 9000) {
       phase = 1;
-      timer = fast ? 0 : 400 + (int32_t)(rnd() % 400u);
+      timer = fast ? 0 : 150 + (int32_t)(rnd() % 150u);
       dn = 0;
     }
   } else if (phase == 1) {
     grains(vtBase, drift);
     slide(repR, repL);
-    if (--timer <= 0) {
+    // the frame turns once the last grains of the run are down
+    if (--timer <= 0 && nCoarse == 0) {
       phase = 2;
       rot = fast ? ROT : 0;
     }
