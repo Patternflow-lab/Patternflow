@@ -41,12 +41,12 @@ for (let n = 0; n < 8192; n++) {
 }
 
 // how much a coat lets through, per sixteenth of a coat, Q16, for Layers 0..64: a whole coat
-// passes 0 at 0, 0.13 at 1, 0.27 at 2, 0.43 at 3 and 0.60 at 4
+// passes 0 at 0, 0.28 at 1, 0.46 at 2, 0.61 at 3 and 0.75 at 4
 const T16 = new Int32Array([
-  0, 53798, 54077, 54378, 54685, 54989, 55287, 55576, 55855, 56125, 56385, 56635, 56876, 57108, 57331, 57547, 57755, 57956,
-  58151, 58339, 58522, 58698, 58870, 59037, 59199, 59356, 59509, 59658, 59804, 59945, 60084, 60219, 60350, 60479, 60605,
-  60729, 60849, 60967, 61083, 61196, 61307, 61416, 61523, 61628, 61731, 61833, 61932, 62030, 62126, 62220, 62313, 62405,
-  62495, 62583, 62670, 62756, 62841, 62924, 63007, 63088, 63168, 63247, 63324, 63401, 63477,
+  0, 53660, 55312, 56302, 57015, 57575, 58036, 58428, 58771, 59074, 59347, 59595, 59823, 60032, 60227, 60409, 60580,
+  60741, 60893, 61037, 61175, 61305, 61430, 61550, 61664, 61775, 61881, 61983, 62082, 62177, 62269, 62359, 62446,
+  62530, 62611, 62691, 62768, 62843, 62917, 62988, 63058, 63126, 63193, 63258, 63322, 63384, 63445, 63505, 63563,
+  63620, 63677, 63732, 63786, 63839, 63892, 63943, 63993, 64043, 64092, 64140, 64187, 64233, 64279, 64324, 64368,
 ]);
 
 // red showing through thin black, by thickness in sixty-fourths of a coat
@@ -134,6 +134,7 @@ function newState() {
     cfrom: 0, // the band of rows this coat covers
     cto: H,
     cend: 0, // the step the last coat was done
+    RA: new Int32Array(H), // the step each row last had a coat
     // the stone
     pclock: 0,
     pleft: 0,
@@ -366,13 +367,17 @@ function coat(st) {
     st.cclock--;
     if (st.cclock <= 0) {
       // a coat is a band of half the panel or more, laid from its top edge down
+      // over the row that has waited longest
       const span = 64 + (rnd() % 65);
-      let c0 = (rnd() % (H + span)) - span;
+      let yo = 0;
+      for (let y = 1; y < H; y++) if (st.RA[y] < st.RA[yo]) yo = y;
+      let c0 = yo - (rnd() % span);
       let c1 = c0 + span;
       if (c0 < 0) c0 = 0;
       if (c1 > H) c1 = H;
       st.cfrom = c0;
       st.cto = c1;
+      for (let y = c0; y < c1; y++) st.RA[y] = st.now;
       st.cfront = c0 << 8;
       st.cclock = 750 + (rnd() % 350);
     }
@@ -390,7 +395,7 @@ function coat(st) {
       BK[i] = b > 8 * COAT ? 8 * COAT : b;
       if (GOLD[i]) {
         const g = GD[i] + COAT;
-        if (g > 6 * COAT) GOLD[i] = 0; // too deep to ever show again
+        if (g > 8 * COAT) GOLD[i] = 0; // too deep to ever show again
         GD[i] = GOLD[i] ? g : 0;
       }
     }
@@ -545,8 +550,8 @@ export function draw(display, params) {
   const c4 = (st.k4s + 4096) >> 5; // Flakes: how many glints
   const fk = (c4 * c4) >> 6; // and how unevenly the gold lies
   // the lamp's reflection, a soft window that wanders over the lacquer
-  const hx = 32 * 4 + ((SIN[((now * 14) >> 4) & 1023] * 88) >> 14); // Q2 LED, 71.5 s
-  const hy = 64 * 4 + ((SIN[(((now * 9) >> 4) + 300) & 1023] * 210) >> 14); // 113.8 s
+  const hx = 32 * 4 + ((SIN[((now * 293) >> 10) & 1023] * 88) >> 14); // Q2 LED, 71.6 s
+  const hy = 64 * 4 + ((SIN[(((now * 184) >> 10) + 300) & 1023] * 210) >> 14); // 114 s
   const { HLC, HLR } = st;
   for (let x = 0; x < W; x++) {
     let d = x * 4 + 2 - hx;

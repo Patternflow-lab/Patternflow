@@ -52,11 +52,11 @@ float polishK = 0.0f;
 float flakesK = 0.06f;
 
 static const int32_t T16[65] = {
-    0,     53798, 54077, 54378, 54685, 54989, 55287, 55576, 55855, 56125, 56385, 56635, 56876,
-    57108, 57331, 57547, 57755, 57956, 58151, 58339, 58522, 58698, 58870, 59037, 59199, 59356,
-    59509, 59658, 59804, 59945, 60084, 60219, 60350, 60479, 60605, 60729, 60849, 60967, 61083,
-    61196, 61307, 61416, 61523, 61628, 61731, 61833, 61932, 62030, 62126, 62220, 62313, 62405,
-    62495, 62583, 62670, 62756, 62841, 62924, 63007, 63088, 63168, 63247, 63324, 63401, 63477,
+    0, 53660, 55312, 56302, 57015, 57575, 58036, 58428, 58771, 59074, 59347, 59595, 59823, 60032, 60227, 60409,
+    60580, 60741, 60893, 61037, 61175, 61305, 61430, 61550, 61664, 61775, 61881, 61983, 62082, 62177, 62269, 62359,
+    62446, 62530, 62611, 62691, 62768, 62843, 62917, 62988, 63058, 63126, 63193, 63258, 63322, 63384, 63445, 63505,
+    63563, 63620, 63677, 63732, 63786, 63839, 63892, 63943, 63993, 64043, 64092, 64140, 64187, 64233, 64279, 64324,
+    64368,
 };
 
 static int32_t SIN[1024];
@@ -68,6 +68,7 @@ static uint8_t HLC[W];
 static uint8_t HLR[H];
 static int32_t TX[TRAIL], TY[TRAIL];
 static uint8_t TV[TRAIL];
+static int32_t RA[H]; // the step each row last had a coat
 
 uint8_t* GOLD = nullptr; // how much gold lies on each LED
 uint16_t* GD = nullptr;  // how much black lies over that gold, COAT a coat
@@ -163,6 +164,7 @@ void setup() {
     TY[i] = 0;
     TV[i] = 0;
   }
+  for (int y = 0; y < H; y++) RA[y] = 0;
   tpos = 0;
   glev = -1;
   bmode = 0;
@@ -381,13 +383,18 @@ static void coat() {
     cclock--;
     if (cclock <= 0) {
       // a coat is a band of half the panel or more, laid from its top edge down
+      // over the row that has waited longest
       const int32_t span = 64 + (int32_t)(rnd() % 65u);
-      int32_t c0 = (int32_t)(rnd() % (uint32_t)(H + span)) - span;
+      int32_t yo = 0;
+      for (int y = 1; y < H; y++)
+        if (RA[y] < RA[yo]) yo = y;
+      int32_t c0 = yo - (int32_t)(rnd() % (uint32_t)span);
       int32_t c1 = c0 + span;
       if (c0 < 0) c0 = 0;
       if (c1 > H) c1 = H;
       cfrom = c0;
       cto = c1;
+      for (int32_t y = c0; y < c1; y++) RA[y] = now;
       cfront = c0 << 8;
       cclock = 750 + (int32_t)(rnd() % 350u);
     }
@@ -404,7 +411,7 @@ static void coat() {
       BK[i] = (uint16_t)(b > 8 * COAT ? 8 * COAT : b);
       if (GOLD[i]) {
         const int32_t g = GD[i] + COAT;
-        if (g > 6 * COAT) GOLD[i] = 0;
+        if (g > 8 * COAT) GOLD[i] = 0;
         GD[i] = (uint16_t)(GOLD[i] ? g : 0);
       }
     }
@@ -569,8 +576,8 @@ void draw() {
   const int32_t c4 = (k4s + 4096) >> 5;
   const int32_t fk = (c4 * c4) >> 6;
   // the lamp's reflection, a soft window that wanders over the lacquer
-  const int32_t hx = 32 * 4 + ((SIN[(((uint32_t)now * 14u) >> 4) & 1023u] * 88) >> 14);
-  const int32_t hy = 64 * 4 + ((SIN[((((uint32_t)now * 9u) >> 4) + 300u) & 1023u] * 210) >> 14);
+  const int32_t hx = 32 * 4 + ((SIN[(((uint32_t)now * 293u) >> 10) & 1023u] * 88) >> 14);
+  const int32_t hy = 64 * 4 + ((SIN[((((uint32_t)now * 184u) >> 10) + 300u) & 1023u] * 210) >> 14);
   for (int x = 0; x < W; x++) {
     int32_t d = x * 4 + 2 - hx;
     if (d < 0) d = -d;
