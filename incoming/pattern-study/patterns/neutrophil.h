@@ -53,7 +53,6 @@ constexpr int32_t DIG = 480;     // steps a bacterium lasts inside a white cell
 constexpr int32_t FULL = 3;      // a white cell holding this many stops hunting
 constexpr int32_t HOLD = 5;      // and it takes in no more than this
 constexpr int32_t TOUCH = 300;   // white cells nearer than this, in 16ths of an LED, turn away from each other
-constexpr int32_t MINB = 3;      // bacteria drift in, a few together, while fewer than this are free
 constexpr int32_t NGR = 16;      // granules in a white cell
 constexpr int32_t RPN = 660;
 constexpr int32_t HZR = 8;   // the scent's sprite reaches this many LEDs at most
@@ -90,6 +89,7 @@ static int32_t nS = 0;  // steps, counted round 1024
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 // the plasma's drift, 65536ths of an LED a step, and what is left over of it
 static int32_t fvx = 0, fvy = 0, ftx = 0, fty = 0, fT = 0, fax = 0, fay = 0, bT = 0;
+static int32_t nF = 0;  // bacteria free at the end of the last step
 // red cells
 static int32_t ra_[NR], rx_[NR], ry_[NR], rvx_[NR], rvy_[NR], rr_[NR], rk_[NR], rt_[NR];
 // bacteria: 0 none, 1 free, 2 inside a white cell
@@ -216,6 +216,10 @@ static inline int32_t reachOf() {
 }
 // growth a step, in 65536ths of a doubling: none at -1, one in 10 s at the opening, 5 s at 1
 static inline int32_t growOf() { return ((k4V + 4096) * 218) >> 13; }
+// the glass feeds 8 free bacteria at -1, 29 at the opening, 48 at 1, and they split slower as they near that
+static inline int32_t roomOf() { return 8 + (((k4V + 4096) * 40) >> 13); }
+// more drift in, a few together, while fewer than 2 at -1, 7 at the opening, 12 at 1 are free
+static inline int32_t fewOf() { return 2 + (((k4V + 4096) * 10) >> 13); }
 
 static void placeRed(int32_t i) {
   rx_[i] = rndInt(WQ);
@@ -445,7 +449,8 @@ static void step() {
   const int32_t nR = redsOf();
   const int32_t nH = huntersOf();
   const int32_t reach = reachOf();
-  const int32_t grow = growOf();
+  const int32_t room = roomOf();
+  const int32_t grow = nF < room ? (growOf() * (room - nF)) / room : 0;
   // the plasma drifts one way, then turns to another
   if (--fT <= 0) {
     fT = 600 + rndInt(900);
@@ -539,6 +544,7 @@ static void step() {
     bp_[j] += (grow * bg_[j]) >> 8;
     if (bp_[j] >= 65536) divide(j);
   }
+  nF = freeN;
   for (int32_t j = 0; j < NB; j++) {
     if (bs_[j] != 1) continue;
     // apart from each other
@@ -607,7 +613,7 @@ static void step() {
     }
   }
   // a new bacterium drifts in while few are free
-  if (freeN < MINB && --bT <= 0) {
+  if (freeN < fewOf() && --bT <= 0) {
     bT = 90 + rndInt(90);
     const int32_t x = rndInt(WQ);
     const int32_t y = rndInt(HQ);
@@ -629,7 +635,7 @@ static void begin() {
   memset(ra_, 0, sizeof(ra_));
   memset(bs_, 0, sizeof(bs_));
   memset(ha_, 0, sizeof(ha_));
-  fvx = fvy = ftx = fty = fT = fax = fay = bT = 0;
+  fvx = fvy = ftx = fty = fT = fax = fay = bT = nF = 0;
   nS = 0;
   seed = rnd32();
   if (!seed) seed = 1;

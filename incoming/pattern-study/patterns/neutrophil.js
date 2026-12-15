@@ -14,7 +14,7 @@
 // Knob 1: Crowd. How thick the blood is. At -1 a few red cells float apart and a white cell crosses the field in a straight run; at the opening they lie side by side; at 1 they pack the glass and every white cell has to shoulder its way through, slowly, leaving a lane behind it that closes again.
 // Knob 2: Hunters. How many white cells crawl the field: 1 at 0, 2 at the opening, 4 at 4. New ones come into focus where they are; cells over the count go out of it.
 // Knob 3: Scent. How far the bacteria's smell reaches, drawn as the faint green haze round them. At -1 it reaches a couple of LEDs and the white cells wander blind, finding bacteria only by bumping into them; at the opening a cell turns toward a colony a quarter of the panel away; at 1 every cell heads straight for the thickest colony on the glass.
-// Knob 4: Division. How fast the bacteria grow. At -1 they never divide and only two at a time drift in; at the opening one doubles in about twenty seconds, so chains form where no white cell is near; at 1 they double every five seconds and colonies spread faster than the white cells can eat them.
+// Knob 4: Division. How fast the bacteria grow and how many the glass can feed. At -1 they never divide and a pair or so drifts in at a time; at the opening one doubles in about ten seconds, slower as the free ones near thirty, so short chains stand wherever no white cell is near; at 1 they double every five seconds, up to nearly fifty, and colonies spread faster than the white cells can eat them.
 //
 // What the picture is. A drop of blood under a coverslip, lit from the side so only what scatters light shows: the red cells as warm rings with dim middles, the bacteria as green rods, and each white cell as a pale grey body with a bright rim, a three-lobed violet nucleus and a few granules. The plasma drifts slowly one way and then another, carrying red cells and bacteria with it; the white cells hold to the glass and crawl against it.
 // The model. Integers, 60 steps a second, positions in 256ths of an LED on a field that wraps at its edges. A white cell's edge is 32 radii round its middle; it puts out a veil, a bump on a few neighbouring radii, three times a second toward its heading, the bumps shrink by a thirty-second a step, the radii are scaled to keep its area, and the cell moves by the sum of its veils. Its heading turns toward the sum of the bacteria's pulls, each weighed by the reach squared over the distance squared plus the reach squared, and wanders when that sum is weak or the cell already holds three. Red cells overlapping a white cell's edge are pushed out along the line between the middles and push the white cell back by an eighth; red cells push each other apart, bacteria too, and bacteria slide out from under red cells. A bacterium the edge reaches is taken in, drawn toward the middle and gone in eight seconds.
@@ -36,7 +36,6 @@ const DIG = 480; // steps a bacterium lasts inside a white cell
 const FULL = 3; // a white cell holding this many stops hunting
 const HOLD = 5; // and it takes in no more than this
 const TOUCH = 300; // white cells nearer than this, in 16ths of an LED, turn away from each other
-const MINB = 3; // bacteria drift in, a few together, while fewer than this are free
 const NGR = 16; // granules in a white cell
 const BUMP = [256, 220, 140, 60]; // a veil across its radii
 const RPN = 660;
@@ -258,6 +257,7 @@ function newState() {
     fax: 0,
     fay: 0,
     bT: 0,
+    nf: 0, // bacteria free at the end of the last step
     // red cells
     ra: new Int32Array(NR),
     rx: new Int32Array(NR),
@@ -318,6 +318,10 @@ const reachOf = (st) => {
 };
 // growth a step, in 65536ths of a doubling: none at -1, one in 10 s at the opening, 5 s at 1
 const growOf = (st) => ((st.k4 + 4096) * 218) >> 13;
+// the glass feeds 8 free bacteria at -1, 29 at the opening, 48 at 1, and they split slower as they near that
+const roomOf = (st) => 8 + (((st.k4 + 4096) * 40) >> 13);
+// more drift in, a few together, while fewer than 2 at -1, 7 at the opening, 12 at 1 are free
+const fewOf = (st) => 2 + (((st.k4 + 4096) * 10) >> 13);
 
 function placeRed(st, i) {
   st.rx[i] = rndInt(st, WQ);
@@ -545,7 +549,8 @@ function step(st) {
   const nR = redsOf(st);
   const nH = huntersOf(st);
   const reach = reachOf(st);
-  const grow = growOf(st);
+  const room = roomOf(st);
+  const grow = st.nf < room ? ((growOf(st) * (room - st.nf)) / room) | 0 : 0;
   // the plasma drifts one way, then turns to another
   if (--st.fT <= 0) {
     st.fT = 600 + rndInt(st, 900);
@@ -635,6 +640,7 @@ function step(st) {
     st.bp[j] += (grow * st.bg[j]) >> 8;
     if (st.bp[j] >= 65536) divide(st, j);
   }
+  st.nf = free;
   for (let j = 0; j < NB; j++) {
     if (st.bs[j] !== 1) continue;
     // apart from each other
@@ -703,7 +709,7 @@ function step(st) {
     }
   }
   // a new bacterium drifts in while few are free
-  if (free < MINB && --st.bT <= 0) {
+  if (free < fewOf(st) && --st.bT <= 0) {
     st.bT = 90 + rndInt(st, 90);
     const x = rndInt(st, WQ);
     const y = rndInt(st, HQ);
