@@ -1372,10 +1372,6 @@ void draw() {
     for (int32_t cyc = drawn & 1; cyc < CH; cyc += half) {
       const uint8_t* rA = NZ + ((cyc * 2 + Y1) & 127) * W;
       const uint8_t* rB = NZ + ((cyc * 2 + Y1 + 1) & 127) * W;
-      const int32_t y2 = cyc * 384 + oy2;
-      const int32_t f2y = y2 & 255;
-      const uint8_t* sA = NZ + ((y2 >> 8) & 127) * W;
-      const uint8_t* sB = NZ + (((y2 >> 8) + 1) & 127) * W;
       int32_t* row = CF + cyc * CW;
       const uint8_t* dmx = DMX + cyc * CW;
       for (int32_t cxc = 0; cxc < CW; cxc++) {
@@ -1387,10 +1383,15 @@ void draw() {
         const int32_t t1 = a1 + (((rA[xb] - a1) * f1x) >> 8);
         const int32_t u1 = c1 + (((rB[xb] - c1) * f1x) >> 8);
         const int32_t n1 = t1 + (((u1 - t1) * f1y) >> 8);
-        const int32_t x2 = cxc * 384 + ox2;
+        // the second layer runs along axes turned 37 degrees, so the two cross in curves, not tiles
+        const int32_t x2 = cxc * 307 - cyc * 230 + ox2;
+        const int32_t y2 = cxc * 230 + cyc * 307 + oy2;
         const int32_t f2x = x2 & 255;
+        const int32_t f2y = y2 & 255;
         const int32_t za = (x2 >> 8) & 63;
         const int32_t zb = ((x2 >> 8) + 1) & 63;
+        const uint8_t* sA = NZ + ((y2 >> 8) & 127) * W;
+        const uint8_t* sB = NZ + (((y2 >> 8) + 1) & 127) * W;
         const int32_t a2 = sA[za];
         const int32_t c2 = sB[za];
         const int32_t t2 = a2 + (((sA[zb] - a2) * f2x) >> 8);

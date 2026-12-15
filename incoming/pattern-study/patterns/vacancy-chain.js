@@ -1114,7 +1114,8 @@ export function draw(display, params) {
     for (let cx = 0; cx < CW; cx++) {
       if (DMX[cy * CW + cx] <= lvl) continue;
       const n1 = nzAt(cx * 512 + st.ox1, cy * 512 + st.oy1);
-      const n2 = nzAt(cx * 384 + st.ox2, cy * 384 + st.oy2);
+      // the second layer runs along axes turned 37 degrees, so the two cross in curves, not tiles
+      const n2 = nzAt(cx * 307 - cy * 230 + st.ox2, cx * 230 + cy * 307 + st.oy2);
       let v = 255 - Math.abs(n1 + n2 - 255) * 3;
       if (v < 0) v = 0;
       CF[cy * CW + cx] = (v * v) >> 8;
