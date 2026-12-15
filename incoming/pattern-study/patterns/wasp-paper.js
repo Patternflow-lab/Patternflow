@@ -110,7 +110,7 @@ function pick(st, L) {
   const c = rnd() & 63;
   let best = c;
   let be = st.E[c];
-  for (let k = -L - 3; k <= L + 3; k++) {
+  for (let k = -L - 10; k <= L + 10; k++) {
     const x = (c + k) & 63;
     if (st.E[x] < be) {
       be = st.E[x];

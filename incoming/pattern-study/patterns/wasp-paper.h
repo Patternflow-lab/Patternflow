@@ -90,7 +90,7 @@ static int pick(int L) {
   const int c = (int)(rnd() & 63u);
   int best = c;
   int be = E[c];
-  for (int k = -L - 3; k <= L + 3; k++) {
+  for (int k = -L - 10; k <= L + 10; k++) {
     const int x = (c + k) & 63;
     if (E[x] < be) {
       be = E[x];
