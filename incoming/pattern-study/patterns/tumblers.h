@@ -80,6 +80,7 @@ int ringE[NMAX], ringT[NMAX], soft[NMAX], inv[NMAX], rw[NMAX];
 uint32_t ph[NMAX], key[NMAX], o1[NMAX], o2[NMAX];
 int base[NMAX], amp1[NMAX], amp2[NMAX], f1[NMAX], f2[NMAX], ns[NMAX];
 int sc[NMAX * SMAX], sw[NMAX * SMAX], sg[NMAX * SMAX], su[NMAX * SMAX];
+int tp[4];
 uint32_t cph = 0u, co = 0u, fl1 = 0u, fl2 = 0u;
 int mx[NM], my[NM], mf[NM], mv[NM];
 uint32_t mo[NM];
@@ -150,6 +151,15 @@ static void build(int nn) {
   const int pitch = pitch0 > 64 ? 64 : pitch0;
   int th = (pitch * 5) >> 3;
   if (th > 18) th = 18;
+  // every ring is pierced at the same three or four places, like the pins of
+  // a lock, so when the rings line up those slots all open at once; a ring
+  // may have one or two slots of its own besides
+  const int nt = 3 + (int)(hashv(0, 120 + n, seedv) % 2u);
+  const int gap = 65536 / nt;
+  for (int j = 0; j < nt; j++) {
+    const uint32_t ht = hashv(j, 130 + n, seedv);
+    tp[j] = (j * 65536) / nt + ((((int)(ht & 1023u) - 512) * gap) >> 12);
+  }
   for (int k = 0; k < n; k++) {
     const int E = EOUT - (n - 1 - k) * pitch;
     ringE[k] = E;
@@ -172,15 +182,16 @@ static void build(int nn) {
     o2[k] = hashv(k, 80 + n, seedv);
     ph[k] = hashv(k, 90 + n, seedv);
     const uint32_t h3 = hashv(k, 100 + n, seedv);
-    const int nsl = 3 + (int)(h3 % 4u);
+    const int nsl = nt + (int)(h3 % 3u);
     ns[k] = nsl;
+    // the shared slots first, then the ring's own, each halfway between two
+    // shared ones and nudged off that place
     const int start = (int)((h3 >> 8) & 65535u);
     for (int j = 0; j < nsl; j++) {
       const uint32_t hs = hashv(k * 8 + j, 110 + n, seedv);
-      const int even = (j * 65536) / nsl;
-      const int nudge = (((int)(hs & 1023u) - 512) * (65536 / nsl)) >> 11;
+      const int at = j < nt ? tp[j] : tp[j - nt] + (gap >> 1) + ((((int)(hs & 1023u) - 512) * gap) >> 12);
       const int i = k * SMAX + j;
-      sc[i] = (start + even + nudge) & 65535;
+      sc[i] = (start + at) & 65535;
       sw[i] = 150 + (int)((hs >> 10) % 211u);
       sg[i] = (int)((hs >> 18) % (uint32_t)NGEL);
       su[i] = (int)((hs >> 22) % 224u);

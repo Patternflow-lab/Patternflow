@@ -138,6 +138,7 @@ function newState() {
     sw: new Int32Array(NMAX * SMAX),
     sg: new Int32Array(NMAX * SMAX),
     su: new Int32Array(NMAX * SMAX),
+    tp: new Int32Array(4),
     cph: 0,
     co: 0,
     fl1: 0,
@@ -171,6 +172,15 @@ function build(st, n) {
   const pitch = pitch0 > 64 ? 64 : pitch0;
   let th = (pitch * 5) >> 3;
   if (th > 18) th = 18;
+  // every ring is pierced at the same three or four places, like the pins of
+  // a lock, so when the rings line up those slots all open at once; a ring
+  // may have one or two slots of its own besides
+  const nt = 3 + (hash(0, 120 + n, st.seed) % 2);
+  const gap = (65536 / nt) | 0;
+  for (let j = 0; j < nt; j++) {
+    const ht = hash(j, 130 + n, st.seed);
+    st.tp[j] = (((j * 65536) / nt) | 0) + ((((ht & 1023) - 512) * gap) >> 12);
+  }
   for (let k = 0; k < n; k++) {
     const E = EOUT - (n - 1 - k) * pitch;
     st.ringE[k] = E;
@@ -193,16 +203,16 @@ function build(st, n) {
     st.o2[k] = hash(k, 80 + n, st.seed);
     st.ph[k] = hash(k, 90 + n, st.seed);
     const h3 = hash(k, 100 + n, st.seed);
-    const ns = 3 + (h3 % 4);
+    const ns = nt + (h3 % 3);
     st.ns[k] = ns;
-    // slots spread round the ring, each nudged off its even place
+    // the shared slots first, then the ring's own, each halfway between two
+    // shared ones and nudged off that place
     const start = (h3 >>> 8) & 65535;
     for (let j = 0; j < ns; j++) {
       const hs = hash(k * 8 + j, 110 + n, st.seed);
-      const even = ((j * 65536) / ns) | 0;
-      const nudge = ((((hs & 1023) - 512) * ((65536 / ns) | 0)) >> 11);
+      const at = j < nt ? st.tp[j] : st.tp[j - nt] + (gap >> 1) + ((((hs & 1023) - 512) * gap) >> 12);
       const i = k * SMAX + j;
-      st.sc[i] = (start + even + nudge) & 65535;
+      st.sc[i] = (start + at) & 65535;
       st.sw[i] = 150 + ((hs >>> 10) % 211);
       st.sg[i] = (hs >>> 18) % NGEL;
       st.su[i] = (hs >>> 22) % 224;
