@@ -63,6 +63,11 @@ function ang(dx, dy) {
   return a & 255;
 }
 
+// the angle across an umbrella, read by quarter LEDs: 64 x 64 cells of Q4 offsets -128..127
+const ANG = new Uint8Array(64 * 64);
+for (let cy = 0; cy < 64; cy++)
+  for (let cx = 0; cx < 64; cx++) ANG[cy * 64 + cx] = ang((cx << 2) - 126, (cy << 2) - 126);
+
 const h32 = (a) => {
   a = Math.imul(a ^ (a >>> 16), 0x45d9f3b);
   a = Math.imul(a ^ (a >>> 16), 0x45d9f3b);
@@ -218,7 +223,6 @@ function newState() {
     speak: new Int32Array(MSH),
     samp: new Int32Array(MSH),
     sseed: new Uint32Array(MSH),
-    send: new Int32Array(MSH),
     nextShower: 0,
     last: 0, // the shower that came last
     nshow: 0, // showers so far
@@ -251,6 +255,11 @@ function newState() {
     pcoat: new Uint8Array(NP),
     pspin: new Int32Array(NP), // the umbrella's turn, 256ths
     np: 0,
+    act: new Uint8Array(NP), // who is out, in order
+    na: 0,
+    occ: new Uint8Array(NG), // 1 on the rain cells someone stands under
+    prad: new Int32Array(NP), // this frame's room of each, Q8 LEDs
+    pinv: new Int32Array(NP), // and 2^24 over its square in Q4
     // glints
     gx: new Uint8Array(NS),
     gy: new Uint8Array(NS),
@@ -342,10 +351,10 @@ function showers(st) {
   if (st.nextShower <= 0) {
     newShower(st);
     // the next one: a gap after this one has passed, so showers seldom overlap
-    const s0 = st.son[0] ? 0 : 1;
-    const len = (st.slen[s0] + st.stail[s0] + (H << 8)) / st.sv[s0];
+    const s0 = st.last;
+    const pass = (((st.slen[s0] + st.stail[s0] + (H << 8)) * STEP) / st.sv[s0]) | 0;
     const gap = lerp3(k1, 9000, 22000, 34000);
-    st.nextShower = ((len * STEP) | 0) + gap + rndi(gap);
+    st.nextShower = pass + gap + rndi(gap);
   }
   // the clouds thicken over a shower and clear after it
   const want = any ? 255 : 0;
@@ -368,8 +377,8 @@ function rainGrid(st) {
     const amp = st.samp[s];
     const seed = st.sseed[s];
     // the cells ride with the shower
-    const ox = (front * dx) >> 14;
-    const oy = (front * dy) >> 14;
+    const ox = ((front >> 6) * dx) >> 8;
+    const oy = ((front >> 6) * dy) >> 8;
     for (let cy = 0; cy < GH; cy++) {
       const y = (cy << 10) + 512;
       for (let cx = 0; cx < GW; cx++) {
@@ -405,8 +414,8 @@ function coverAt(st, x, y) {
   const qx = (x << 8) + 128;
   const qy = (y << 8) + 128;
   let hit = 0;
-  for (let p = 0; p < NP; p++) {
-    if (!st.pon[p]) continue;
+  for (let k = 0; k < st.na; k++) {
+    const p = st.act[k];
     const dx = qx - st.px[p];
     const dy = qy - st.py[p];
     if (dx > 2048 || dx < -2048 || dy > 2048 || dy < -2048) continue;
@@ -437,7 +446,7 @@ function drops(st) {
       const r = rnd();
       const x = ((c & 15) << 2) + (r & 3);
       const y = ((c >> 4) << 2) + ((r >> 2) & 3);
-      const cov = coverAt(st, x, y);
+      const cov = st.occ[c] ? coverAt(st, x, y) : 0;
       if (cov === 2) {
         const g = st.gi;
         st.gx[g] = x;
@@ -465,15 +474,15 @@ function drops(st) {
   }
 }
 
-// a sixteenth of the street dries a step, the whole of it every 160 ms
+// a sixteenth of the street dries a step, the whole of it every 320 ms
 function dry(st) {
   const k4 = st.k4s;
   // Q8 wet units a visit for the fastest-drying stone: about 400 s, 45 s and 9 s from wet to dry
   const rate = k4 < 0 ? 232 + ((206 * k4) >> 12) : 232 + ((928 * k4) >> 12);
-  const band = ((st.now / STEP) | 0) & 7;
-  const y0 = band << 4;
+  const band = ((st.now / STEP) | 0) & 15;
+  const y0 = band << 3;
   const wet = st.wet;
-  for (let y = y0; y < y0 + 16; y++) {
+  for (let y = y0; y < y0 + 8; y++) {
     const rrow = (y >> 2) * GW;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -481,7 +490,7 @@ function dry(st) {
       if (w === 0) continue;
       let damp = 256 - st.ri[rrow + (x >> 2)] * 3;
       if (damp <= 0) continue;
-      const d = (((rate * DRYF[i]) >> 8) * damp) >> 8;
+      const d = (((rate * DRYF[i]) >> 8) * damp) >> 7;
       wet[i] = w > d ? w - d : 0;
     }
   }
@@ -549,6 +558,13 @@ function spawn(st) {
   st.np++;
 }
 
+// the people out, in the order of their slots
+function listPeople(st) {
+  let n = 0;
+  for (let p = 0; p < NP; p++) if (st.pon[p]) st.act[n++] = p;
+  st.na = n;
+}
+
 // how much room someone takes, Q8 LEDs
 function roomOf(st, p) {
   const r = (st.pr[p] * st.popen[p]) >> 8;
@@ -576,8 +592,11 @@ function people(st) {
   if (st.np < want && rndi(12) === 0) spawn(st);
   lights(st);
   const stopP = k3 < -3600 ? 0 : ((k3 + 4096) * 3) >> 12; // in 10000ths a step
-  for (let p = 0; p < NP; p++) {
-    if (!st.pon[p]) continue;
+  listPeople(st);
+  const act = st.act;
+  const na = st.na;
+  for (let k = 0; k < na; k++) {
+    const p = act[k];
     const dir = st.pdir[p];
     let x = st.px[p];
     let y = st.py[p];
@@ -627,7 +646,8 @@ function people(st) {
     // the people around them
     let side = 0;
     let blocked = false;
-    for (let q = 0; q < NP; q++) {
+    for (let kq = 0; kq < na; kq++) {
+      const q = act[kq];
       if (q === p || !st.pon[q]) continue;
       const dx = st.px[q] - x;
       const ahead = (st.py[q] - y) * dir;
@@ -703,12 +723,30 @@ function people(st) {
       st.np--;
     }
   }
+  listPeople(st);
+  // the rain cells someone stands under
+  const occ = st.occ;
+  occ.fill(0);
+  for (let k = 0; k < st.na; k++) {
+    const p = st.act[k];
+    const r = roomOf(st, p);
+    let x0 = (st.px[p] - r) >> 10;
+    let x1 = (st.px[p] + r) >> 10;
+    let y0 = (st.py[p] - r) >> 10;
+    let y1 = (st.py[p] + r) >> 10;
+    if (x0 < 0) x0 = 0;
+    if (x1 > GW - 1) x1 = GW - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 > GH - 1) y1 = GH - 1;
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) occ[cy * GW + cx] = 1;
+  }
 }
 
 function step(st) {
   st.now += STEP;
   showers(st);
-  rainGrid(st);
+  // the rain moves an LED in eight steps, and a cell is four, so the cells are worked out every eighth
+  if (((st.now / STEP) & 7) === 0) rainGrid(st);
   people(st);
   drops(st);
   dry(st);
@@ -775,13 +813,24 @@ let SHY = 0;
 let SHA = 0;
 let LA = 0; // where the light comes from on an umbrella, 256ths of a turn
 let LK = 0; // how much the light falls off across an umbrella, Q8
+// each material from dry to wet as this frame's light shows it, kept off the ends so the grain fits
+const LRR = new Uint8Array(6 * 256);
+const LRG = new Uint8Array(6 * 256);
+const LRB = new Uint8Array(6 * 256);
+let SKR = 0;
+let SKG = 0;
+let SKB = 0;
+let LKEY = -1; // the light the tables were made for
+const lit8 = (v) => (v < 8 ? 8 : v > 247 ? 247 : v);
 
 function light(st) {
   const k4 = st.k4s;
   const cloud = st.cloud;
   // the sun's share once the cloud is counted
   let sun = k4 <= -1200 ? 0 : (((k4 + 1200) * 256) / 5296) | 0;
-  sun = (sun * (256 - cloud)) >> 8;
+  // a high sun breaks through the shower cloud, so the rain falls in sunshine and the umbrellas throw shadows
+  const thin = k4 > 0 ? (k4 * 150) >> 12 : 0;
+  sun = (sun * (256 - ((cloud * (256 - thin)) >> 8))) >> 8;
   LG = 212 + ((k4 + 4096) * 20 >> 12) + ((sun * 30) >> 8);
   LWR = (sun * 14) >> 8;
   LWB = (sun * 16) >> 8;
@@ -790,6 +839,17 @@ function light(st) {
   SHA = (sun * 150) >> 8;
   LA = 160;
   LK = 70 + ((sun * 90) >> 8);
+  const key = (LG << 10) | (LWR << 5) | LWB;
+  if (key === LKEY) return;
+  LKEY = key;
+  for (let j = 0; j < 6 * 256; j++) {
+    LRR[j] = lit8(((RR[j] * LG) >> 8) + LWR);
+    LRG[j] = lit8((RG[j] * LG) >> 8);
+    LRB[j] = lit8(((RB[j] * LG) >> 8) - LWB);
+  }
+  SKR = lit8(((150 * LG) >> 8) + LWR);
+  SKG = lit8((160 * LG) >> 8);
+  SKB = lit8(((174 * LG) >> 8) - LWB);
 }
 
 // mark who owns each LED (the tallest umbrella over it), and the sun's shadows
@@ -798,12 +858,15 @@ function cover(st) {
   const shd = st.shd;
   own.fill(0);
   shd.fill(0);
-  for (let p = 0; p < NP; p++) {
-    if (!st.pon[p]) continue;
+  for (let k = 0; k < st.na; k++) {
+    const p = st.act[k];
     const cx = st.px[p];
     const cy = st.py[p];
     const r = roomOf(st, p);
     const r2 = r * r;
+    const r4 = r >> 4;
+    st.prad[p] = r;
+    st.pinv[p] = ((1 << 24) / (r4 * r4)) | 0;
     const xa = (cx - r) >> 8;
     const xb = (cx + r) >> 8;
     const ya = (cy - r) >> 8;
@@ -860,22 +923,22 @@ let OR = 0;
 let OG = 0;
 let OB = 0;
 
-// the colour of the ground at LED i, into OR, OG, OB, before the light
+// the colour of the ground at LED i as this frame's light shows it, into OR, OG, OB
 function ground(st, i) {
-  const m = MAT[i];
   const w = st.wet[i] >> 8;
-  const j = m * 256 + w;
-  let r = RR[j] + TX[i];
-  let g = RG[j] + TX[i];
-  let b = RB[j] + TX[i];
+  const j = MAT[i] * 256 + w;
+  const tx = TX[i];
+  let r = LRR[j] + tx;
+  let g = LRG[j] + tx;
+  let b = LRB[j] + tx;
   // standing water shows the sky
   const low = LOW[i];
   if (low && w > 200) {
     const a = ((w - 200) * low) >> 6;
     const s = a > 200 ? 200 : a;
-    r += ((150 - r) * s) >> 8;
-    g += ((160 - g) * s) >> 8;
-    b += ((174 - b) * s) >> 8;
+    r += ((SKR - r) * s) >> 8;
+    g += ((SKG - g) * s) >> 8;
+    b += ((SKB - b) * s) >> 8;
   }
   const sh = st.shd[i];
   if (sh) {
@@ -888,11 +951,11 @@ function ground(st, i) {
   OB = b;
 }
 
-// the colour of person p's umbrella or head and shoulders at LED (x, y), into OR, OG, OB
+// the colour of person p's umbrella or head and shoulders at LED (x, y), into OR, OG, OB, before the light
 function figure(st, p, x, y, i) {
   const dx = (x << 8) + 128 - st.px[p];
   const dy = (y << 8) + 128 - st.py[p];
-  const r = roomOf(st, p);
+  const r = st.prad[p];
   if (r <= BODY) {
     // head and shoulders
     const d2 = dx * dx + dy * dy;
@@ -913,9 +976,14 @@ function figure(st, p, x, y, i) {
   const dx4 = dx >> 4;
   const dy4 = dy >> 4;
   const d2 = dx4 * dx4 + dy4 * dy4;
-  const r4 = r >> 4;
-  const t = ((d2 << 8) / (r4 * r4)) | 0; // r squared over R squared, Q8
-  const a = ang(dx4, dy4);
+  const t = (d2 * st.pinv[p]) >> 16; // r squared over R squared, Q8
+  let ax = (dx4 + 128) >> 2;
+  let ay = (dy4 + 128) >> 2;
+  if (ax < 0) ax = 0;
+  if (ax > 63) ax = 63;
+  if (ay < 0) ay = 0;
+  if (ay > 63) ay = 63;
+  const a = ANG[ay * 64 + ax];
   const ga = ((a - st.pspin[p]) * 8) & 255; // across the gore
   const gore = (((a - st.pspin[p]) & 255) * 8) >> 8;
   // the dome: lit toward the light, more so toward the rim
@@ -929,7 +997,10 @@ function figure(st, p, x, y, i) {
   if (t < 4) lit = 120; // the tip
   if (u === NU - 1) {
     // a clear umbrella: the street and the head under it show through
-    ground(st, i);
+    const j = MAT[i] * 256 + (st.wet[i] >> 8);
+    OR = RR[j] + TX[i];
+    OG = RG[j] + TX[i];
+    OB = RB[j] + TX[i];
     if (dx * dx + dy * dy < 360 * 360) {
       OR = HR[st.phair[p]];
       OG = HG[st.phair[p]];
@@ -969,13 +1040,17 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const o = own[i];
-      if (o) figure(st, o - 1, x, y, i);
-      else ground(st, i);
+      if (!o) {
+        ground(st, i);
+        display.setPixel(x, y, OR, OG, OB);
+        continue;
+      }
+      figure(st, o - 1, x, y, i);
       let r = OR;
       let g = OG;
       let b = OB;
       const s = spk[i];
-      if (s && o) {
+      if (s) {
         r += ((250 - r) * s) >> 8;
         g += ((250 - g) * s) >> 8;
         b += ((252 - b) * s) >> 8;
