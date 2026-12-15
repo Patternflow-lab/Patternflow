@@ -624,8 +624,9 @@ function stepTear(st, t) {
           gone++;
         }
         if (gone) st.bk[i] = noise2(seed ^ 0x2c1b, x, y, 2) < bkp ? 216 : 0;
-        // the sheet left on top here shows a white torn rim if the tear passed close
-        if (pops < deep && st.cnt[i] > 0 && d < edge + rw && !st.bk[i]) st.rm[i] = 184 + (noise2(seed ^ 0x51e7, x, y, 1) >> 2);
+        // the sheet left on top here shows a white torn rim if the tear passed close,
+        // half as wide on the steps down inside the tear
+        if (pops < deep && st.cnt[i] > 0 && d < edge + (pops ? rw >> 1 : rw) && !st.bk[i]) st.rm[i] = 184 + (noise2(seed ^ 0x51e7, x, y, 1) >> 2);
       }
     }
   }

@@ -604,7 +604,7 @@ static void stepTear(int t) {
           gone++;
         }
         if (gone) bk[i] = noise2(seed ^ 0x2c1bu, x, y, 2) < bkp ? 216 : 0;
-        if (pops < deep && cnt[i] > 0 && d < edge + rw && !bk[i]) rm[i] = (uint8_t)(184 + (noise2(seed ^ 0x51e7u, x, y, 1) >> 2));
+        if (pops < deep && cnt[i] > 0 && d < edge + (pops ? rw >> 1 : rw) && !bk[i]) rm[i] = (uint8_t)(184 + (noise2(seed ^ 0x51e7u, x, y, 1) >> 2));
       }
     }
   }
