@@ -1027,7 +1027,7 @@ export function draw(display, params) {
         if ((dy === -th || dy === th - 1) && NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)] < 110) continue; // ragged edges
         const sun = SUNY[i >> 1];
         const lit = ((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i >> 1]) >> 8;
-        const tip = ((x * 3 + dy * 5 + j) & 7) < 3 ? 1 : 0;
+        const tip = NZ[((x * 3 + dy * 7 + j * 11) & 127) * W + ((x * 5 + dy * 3 + j * 13) & 63)] > 150 ? 1 : 0; // new growth, here and there
         const o = i * 3;
         let r = ((tip ? NEEDLEL[0] : NEEDLE[0]) * lit) >> 8;
         let g = ((tip ? NEEDLEL[1] : NEEDLE[1]) * lit) >> 8;

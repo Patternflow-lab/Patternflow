@@ -1055,7 +1055,7 @@ void draw() {
         if ((dy == -th || dy == th - 1) && NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)] < 110) continue;  // ragged edges
         const int32_t sun = SUNY[i >> 1];
         const int32_t lit = ((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i >> 1]) >> 8;
-        const bool tip = ((x * 3 + dy * 5 + j) & 7) < 3;
+        const bool tip = NZ[((x * 3 + dy * 7 + j * 11) & 127) * W + ((x * 5 + dy * 3 + j * 13) & 63)] > 150;  // new growth, here and there
         const int32_t o = i * 3;
         int32_t r = ((tip ? NEEDLEL[0] : NEEDLE[0]) * lit) >> 8;
         int32_t g = ((tip ? NEEDLEL[1] : NEEDLE[1]) * lit) >> 8;
