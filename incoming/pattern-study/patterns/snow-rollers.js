@@ -635,7 +635,7 @@ function step(st) {
       const i = rmod(CLX * CLY);
       const cx = i % CLX;
       const cy = (i / CLX) | 0;
-      if (((cx - c0 + CLX) % CLX) > 2 || ((cy - r0 + CLY) % CLY) > 4) st.CL[i] = rmod(256);
+      if (((cx - c0 + CLX) % CLX) > 3 || ((cy - r0 + CLY) % CLY) > 5) st.CL[i] = rmod(256);
     }
   }
   // the sun wanders a little round the top left

@@ -559,7 +559,7 @@ static void step() {
       const int32_t i = rmod(CLX * CLY);
       const int32_t cx = i % CLX;
       const int32_t cy = i / CLX;
-      if (((cx - c0 + CLX) % CLX) > 2 || ((cy - r0 + CLY) % CLY) > 4) CL[i] = (uint8_t)rmod(256);
+      if (((cx - c0 + CLX) % CLX) > 3 || ((cy - r0 + CLY) % CLY) > 5) CL[i] = (uint8_t)rmod(256);
     }
   }
   ps1 = (ps1 + 5) & 65535;
