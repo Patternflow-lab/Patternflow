@@ -18,20 +18,19 @@
 
 const W = 64;
 const H = 128;
-const NFM = 6; // most waves at once
-const NFT = [1, 2, 3, 4, 6]; // waves at Fronts 0 to 4
+const NFM = 4; // most waves at once
+const NFT = [1, 2, 2, 3, 4]; // waves at Fronts 0 to 4
 const NB = 9; // colour washes
 const NL = 30; // small lights
 const UMIN = 1159; // ln(3.1) in Q10, the cortex at the centre of sight
 const UMAX = 3670; // ln(36), near the side edges of the panel
-const INV = -32768;
 const NEVER = 30000; // the radius a wave that does not die on the way dies at, Q10
 // atan of 2^-i in 1/65536 of a turn, for the vectoring CORDIC
 const CAT = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0];
 // log2(1 + i / 64) in Q16
 const L2T = [0, 1466, 2909, 4331, 5732, 7112, 8473, 9814, 11136, 12440, 13727, 14996, 16248, 17484, 18704, 19909, 21098, 22272, 23433, 24579, 25711, 26830, 27936, 29029, 30109, 31178, 32234, 33279, 34312, 35334, 36346, 37346, 38336, 39316, 40286, 41246, 42196, 43137, 44068, 44990, 45904, 46809, 47705, 48593, 49472, 50344, 51207, 52063, 52911, 53751, 54584, 55410, 56229, 57040, 57845, 58643, 59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794, 65536];
 // washes and lights, red, green, blue of 256
-const WASH = [120, 40, 170, 20, 120, 130, 190, 90, 20, 40, 60, 180, 160, 30, 80, 30, 130, 60, 90, 80, 150, 50, 150, 170, 170, 60, 130];
+const WASH = [144, 48, 204, 24, 144, 156, 228, 108, 24, 48, 72, 216, 192, 36, 96, 36, 156, 72, 108, 96, 180, 60, 180, 204, 204, 72, 156];
 const LITE = [255, 214, 160, 255, 170, 90, 150, 220, 255, 255, 140, 170, 200, 255, 190, 255, 240, 220];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -127,34 +126,22 @@ function fatan(X, Y) {
   return Y < 0 ? -a : a;
 }
 
-// The cortex under each LED of the lower half, for the right half of the
-// field (the left half reads the mirrored column, the upper half negates v):
-// u = ln|z + a| and v = arg(z + a) in Q10, with a = 2.5 LED, the LEDs per
-// cortex unit M = |z + a| in Q4 and its inverse in Q14.
-const TU = new Int16Array(64 * 64);
-const TV = new Int16Array(64 * 64);
+// The LEDs per cortex unit M = |z + a| under each LED of the lower half, for
+// the right half of the field (the left half reads the mirrored column), Q4,
+// with a = 2.5 LED.
 const TM = new Uint16Array(64 * 64);
-const TI = new Uint16Array(64 * 64);
 for (let yy = 0; yy < 64; yy++) {
   for (let x = 0; x < 64; x++) {
-    const i = yy * 64 + x;
     const P = 2 * x - 63 + 5;
     const Q = 2 * yy + 1;
-    if (P <= 0) {
-      TU[i] = INV;
-      continue;
-    }
-    const N = P * P + Q * Q;
-    const ln = (log2q(N) * 45426) >> 16;
-    TU[i] = (ln >> 1) - 710;
-    TV[i] = (atan16(P << 8, Q << 8) * 6434) >> 16;
-    const m4 = isqrt(N << 6);
-    TM[i] = m4;
-    TI[i] = (262144 / m4) | 0;
+    TM[yy * 64 + x] = isqrt((P * P + Q * Q) << 6);
   }
 }
-// The same for the middle of each cell of the half grid, lower half, right
-// half: cell (i, jj) sits at LED (2i + 1, 2jj + 1) from the corner.
+// The cortex under the middle of each cell of the half grid, lower half,
+// right half of the field (the upper half negates v): u = ln|z + a| and
+// v = arg(z + a) in Q10, M in Q4 and 1/M in Q14. Cell (i, jj) sits at LED
+// (2i + 1, 2jj + 1) from the corner. The cells left of the meridian carry the
+// map on across it, so the steps between cells have something to step to.
 const CU = new Int16Array(32 * 32);
 const CV = new Int16Array(32 * 32);
 const CI = new Uint16Array(32 * 32);
@@ -164,10 +151,6 @@ for (let jj = 0; jj < 32; jj++) {
     const c = jj * 32 + i;
     const P = 4 * i - 57;
     const Q = 4 * jj + 2;
-    if (P <= 0) {
-      CU[c] = INV;
-      continue;
-    }
     const N = P * P + Q * Q;
     const ln = (log2q(N) * 45426) >> 16;
     CU[c] = (ln >> 1) - 710;
@@ -187,6 +170,34 @@ const CFC = new Int32Array(32);
 for (let i = 0; i < 32; i++) {
   const P = 4 * i - 57;
   CFC[i] = P <= 0 ? 0 : P >= 9 ? 256 : (P * 256) / 9 | 0;
+}
+// the quarter steps between cells: for each LED column and row, the two
+// cells it lies between and their weights, three to the nearer
+const XA = new Int32Array(64);
+const XB = new Int32Array(64);
+const XW = new Int32Array(64);
+for (let x = 0; x < 64; x++) {
+  const odd = x & 1;
+  let a = odd ? x >> 1 : (x >> 1) - 1;
+  let b = a + 1;
+  if (a < 0) a = 0;
+  if (b > 31) b = 31;
+  XA[x] = a;
+  XB[x] = b;
+  XW[x] = odd ? 3 : 1;
+}
+const YA = new Int32Array(128);
+const YB = new Int32Array(128);
+const YW = new Int32Array(128);
+for (let y = 0; y < 128; y++) {
+  const odd = y & 1;
+  let a = odd ? y >> 1 : (y >> 1) - 1;
+  let b = a + 1;
+  if (a < 0) a = 0;
+  if (b > 63) b = 63;
+  YA[y] = a;
+  YB[y] = b;
+  YW[y] = odd ? 3 : 1;
 }
 // a soft round stamp, (1 - q)^2 of r^2 / R^2, and a tighter one for lights
 const STW = new Int32Array(257);
@@ -239,7 +250,21 @@ function newState() {
     BG: new Int32Array(32 * 64),
     CM: new Uint8Array(32 * 64),
     SM: new Uint8Array(32 * 64),
+    BL: new Int32Array(32 * 64),
+    VM: new Uint8Array(32 * 64),
+    RCP: new Int32Array(64),
+    RB0: new Int32Array(32),
+    RB1: new Int32Array(32),
+    EV: new Int16Array(32 * 64 * NFM),
+    PV: new Int16Array(32 * 64 * NFM),
     PRO: new Int32Array(256 * 3),
+    pg4: -1,
+    pe: 0,
+    RCQ: new Int32Array(32 * 32),
+    RCV: new Int32Array(32 * 32),
+    rpe: -1,
+    rlam: -1,
+    ra0: -1,
     T10: 0,
     H10: 0,
     lam: 0,
@@ -250,13 +275,13 @@ function newState() {
 // the farthest the wave from (u0, v0) has to run to clear its half of the panel, Q10
 function reach(u0, v0) {
   let m = 0;
-  for (let k = 0; k < 64; k++) {
+  for (let k = 0; k < 32; k++) {
     for (let e = 0; e < 3; e++) {
-      const i = e === 0 ? 63 * 64 + k : e === 1 ? k * 64 + 63 : k * 64 + 30;
-      if (TU[i] === INV) continue;
-      const du = TU[i] - u0;
+      if (e === 0 && k < 15) continue;
+      const c = e === 0 ? 31 * 32 + k : e === 1 ? k * 32 + 31 : k * 32 + 15;
+      const du = CU[c] - u0;
       for (let sg = -1; sg <= 1; sg += 2) {
-        const dv = sg * TV[i] - v0;
+        const dv = sg * CV[c] - v0;
         const d2 = du * du + dv * dv;
         if (d2 > m) m = d2;
       }
@@ -338,7 +363,7 @@ export function setup(params) {
 // The opening, laid out from the knobs the first update brings: as many waves
 // as Fronts allows, each already some way across, so the first seconds show
 // what the knobs make; the slots Fronts leaves empty wait to be let in.
-const OPEN = [46, 14, 70, 28, 58, 6];
+const OPEN = [60, 24, 76, 40];
 function opening(st) {
   let s0 = 0;
   for (let k = 0; k < NFM; k++) {
@@ -386,11 +411,11 @@ export function update(dt, input, params) {
 
   // how long the blind patch lasts behind the arc, and how slowly it heals
   const g3 = st.k3s + 4096;
-  st.T10 = 90 + ((g3 * 260) >> 12);
-  st.H10 = 200 + ((g3 * 420) >> 12);
+  st.T10 = 60 + ((g3 * 300) >> 12);
+  st.H10 = 120 + ((g3 * 760) >> 12);
   // the teeth: wavelength on the cortex and height against it
   const g4 = st.k4s + 4096;
-  st.lam = 300 - ((g4 * 75) >> 12);
+  st.lam = 230 + ((g4 * 60) >> 12);
   st.amp = g4 < 4096 ? (g4 * 115) >> 12 : 115 + (((g4 - 4096) * 110) >> 12);
 
   // the waves
@@ -508,14 +533,17 @@ function bump(e, c, w) {
 function profile(st) {
   const PRO = st.PRO;
   const g4 = st.k4s + 4096;
-  const cw = 10 + ((g4 * 6) >> 12);
+  // worked out again only when the knob has moved
+  if (g4 === st.pg4) return st.pe;
+  st.pg4 = g4;
+  const cw = 9 + ((g4 * 5) >> 12);
   const fw = (g4 * 22) >> 12;
-  const ec = g4 > 5120 ? ((g4 - 5120) * 200) >> 12 : 0;
+  const hw = 4 + ((fw * 3) >> 2);
   for (let i = 0; i < 256; i++) {
     const e = i - 128;
     const core = bump(e, 0, cw);
-    const out = bump(e, 20, 8 + fw) + ((bump(e, 56, 12) * ec) >> 8);
-    const inn = bump(e, -20, 8 + fw) + ((bump(e, -56, 12) * ec) >> 8);
+    const out = bump(e, 16, hw);
+    const inn = bump(e, -16, hw);
     const fo = (out * fw) / 22 | 0;
     const fi = (inn * fw) / 22 | 0;
     PRO[i * 3] = core;
@@ -530,7 +558,8 @@ function profile(st) {
       if (d > pe) pe = d;
     }
   }
-  return pe + 1;
+  st.pe = pe + 1;
+  return st.pe;
 }
 
 // the height of the teeth in LED/16 where the cortex has M4 LEDs to the unit (Q4)
@@ -552,6 +581,11 @@ export function draw(display, params) {
   const BG = st.BG;
   const CM = st.CM;
   const SM = st.SM;
+  const BL = st.BL;
+  const VM = st.VM;
+  const EV = st.EV;
+  const PV = st.PV;
+  const RCP = st.RCP;
   const PRO = st.PRO;
   const g3 = st.k3s;
   const T10 = st.T10;
@@ -560,50 +594,117 @@ export function draw(display, params) {
   const amp = st.amp;
   const D = (41722 * lam) >> 10;
   const A0 = (amp * lam) >> 8;
+  // the arc's weight: a faint thread with no teeth, a heavy line with tall ones
+  const wt = 80 + (((st.k4s + 4096) * 200) >> 12);
 
-  // per wave, this frame
+  // How far from a front, on the cortex, a cell can still be lit by its
+  // teeth; and three LEDs further, how far it has to know where the front is
+  // for the LEDs round a lit cell to step to it.
+  const RCQ = st.RCQ;
+  const RCV = st.RCV;
+  if (pe !== st.rpe || lam !== st.rlam || A0 !== st.ra0) {
+    st.rpe = pe;
+    st.rlam = lam;
+    st.ra0 = A0;
+    for (let c = 0; c < 32 * 32; c++) {
+      RCQ[c] = ((pe + teeth(lam, A0, CMT[c]) + 24) * CI[c] * 5) >> 10;
+      RCV[c] = RCQ[c] + ((CI[c] * 3) >> 4);
+    }
+  }
+
+  // Each wave lays over the half grid, in its own half of the field: its
+  // blind patch, the tissue it has spent (where another wave's arc stops),
+  // the band its front passes through, and near that, how far past the front
+  // each cell is and where along it, so an LED only steps between cells.
+  BL.fill(0);
+  CM.fill(0);
+  SM.fill(0);
+  VM.fill(0);
   const fk = [];
-  const RR = new Int32Array(NFM);
-  const R2 = new Int32Array(NFM);
-  const Rr2 = new Int32Array(NFM);
-  const Rt2 = new Int32Array(NFM);
-  const Rh2 = new Int32Array(NFM);
-  const Rf2 = new Int32Array(NFM);
-  const iR = new Int32Array(NFM);
-  const iH = new Int32Array(NFM);
-  const Ab2 = new Int32Array(NFM);
-  const Ae2 = new Int32Array(NFM);
-  const iA = new Int32Array(NFM);
   const fade = new Int32Array(NFM);
   const RD = new Int32Array(NFM);
   const IR2 = new Int32Array(NFM);
+  const JT = new Int32Array(NFM);
   const SAME = new Int32Array(NFM);
   for (let k = 0; k < NFM; k++) {
     if (!st.act[k]) continue;
-    const R = st.fR[k] >> 14;
     fk.push(k);
-    RR[k] = R;
-    R2[k] = R * R;
+    const R = st.fR[k] >> 14;
+    const r2 = R * R;
     const rr = R - 40 > 0 ? R - 40 : 0;
     const rt = R - T10 > 0 ? R - T10 : 0;
     const rh = R - T10 - H10 > 0 ? R - T10 - H10 : 0;
     const rf = R - T10 - H10 - 300 > 0 ? R - T10 - H10 - 300 : 0;
-    Rr2[k] = rr * rr;
-    Rt2[k] = rt * rt;
-    Rh2[k] = rh * rh;
-    Rf2[k] = rf * rf;
-    iR[k] = R2[k] > Rr2[k] ? ((1 << 24) / (R2[k] - Rr2[k])) | 0 : 0;
-    iH[k] = Rt2[k] > Rh2[k] ? ((1 << 24) / (Rt2[k] - Rh2[k])) | 0 : 0;
+    const rr2 = rr * rr;
+    const rt2 = rt * rt;
+    const rh2 = rh * rh;
+    const rf2 = rf * rf;
+    const iR = r2 > rr2 ? ((1 << 24) / (r2 - rr2)) | 0 : 0;
+    const iH = rt2 > rh2 ? ((1 << 24) / (rt2 - rh2)) | 0 : 0;
     const ab = st.fab[k];
     const ae = ab + 200;
-    Ab2[k] = ab * ab;
-    Ae2[k] = ae * ae;
-    iA[k] = ((1 << 24) / (Ae2[k] - Ab2[k])) | 0;
+    const ab2 = ab * ab;
+    const ae2 = ae * ae;
+    const iA = ((1 << 24) / (ae2 - ab2)) | 0;
     let f = R < 120 ? (R * 256) / 120 | 0 : 256;
     if (R > ab) f = R > ae ? 0 : (f * (ae - R)) / 200 | 0;
     fade[k] = f;
     RD[k] = ((R << 12) / D) | 0;
     IR2[k] = ((1 << 20) / (2 * R + 1)) | 0;
+    JT[k] = RD[k] << 4;
+    const bit = 1 << k;
+    const pos = st.fs[k] > 0;
+    const u0 = st.fu[k];
+    const v0 = st.fv[k];
+    for (let j = 0; j < 64; j++) {
+      const row = (j >= 32 ? j - 32 : 31 - j) * 32;
+      const sv = j >= 32 ? 1 : -1;
+      // m counts cells out from the meridian on the wave's side; the column
+      // just past it only knows the front, for the LEDs that step to it
+      for (let m = 14; m < 32; m++) {
+        const c = j * 32 + (pos ? m : 31 - m);
+        const ci = row + m;
+        const du = CU[ci] - u0;
+        const dv = sv * CV[ci] - v0;
+        const d2 = du * du + dv * dv;
+        if (f) {
+          const rv = RCV[ci];
+          const hv = R + rv;
+          const lv = R - rv;
+          if (d2 < hv * hv && (lv <= 0 || d2 > lv * lv)) {
+            VM[c] |= bit;
+            // the distance past the front, by two divisions near it and a square root far off
+            let e;
+            if (d2 > 4 * r2) {
+              e = isqrt(d2) - R;
+            } else {
+              const X = d2 - r2;
+              const e1 = ((X >> 4) * IR2[k]) >> 16;
+              e = (X / (2 * R + 1 + e1)) | 0;
+            }
+            EV[c * NFM + k] = e > 32767 ? 32767 : e;
+            const ph = st.fsm[k] ? fatan(-du, -dv) : fatan(du, dv);
+            PV[c * NFM + k] = (ph * RD[k]) >> 12;
+            const rc = RCQ[ci];
+            const hi = R + rc;
+            const lo = R - rc;
+            if (m > 14 && d2 < hi * hi && (lo <= 0 || d2 > lo * lo)) CM[c] |= bit;
+          }
+        }
+        if (m > 14 && d2 < r2) {
+          if (d2 >= rh2) {
+            let b;
+            if (d2 >= rr2) b = ((r2 - d2) * iR) >> 16;
+            else if (d2 >= rt2) b = 256;
+            else b = ((d2 - rh2) * iH) >> 16;
+            if (d2 > ab2) b = d2 >= ae2 ? 0 : (b * (((ae2 - d2) * iA) >> 16)) >> 8;
+            b = (b * CFC[m]) >> 8;
+            if (b > BL[c]) BL[c] = b;
+          }
+          if (d2 > rf2 && d2 < ae2) SM[c] |= bit;
+        }
+      }
+    }
   }
   const nk = fk.length;
   for (let n = 0; n < nk; n++) {
@@ -614,14 +715,11 @@ export function draw(display, params) {
     }
   }
 
-  // The half grid: the background with the blind patch laid over it, packed
-  // ten bits a colour; which fronts pass near each cell; and which waves have
-  // spent the tissue there, so another wave's arc stops where it meets them.
+  // The background of each cell with the blind patch laid over it, packed
+  // ten bits a colour.
   const b1 = st.b1 >>> 22;
   const b2 = st.b2 >>> 22;
   for (let j = 0; j < 64; j++) {
-    const jj = j >= 32 ? j - 32 : 31 - j;
-    const sv = j >= 32 ? 1 : -1;
     const by = 24 + ((SIN[((j * 56) + b2) & 1023] * 8) >> 14);
     for (let i = 0; i < 32; i++) {
       const c = j * 32 + i;
@@ -632,47 +730,7 @@ export function draw(display, params) {
       let c0 = a0 + (VL[o] >> 8);
       let c1 = a1 + (VL[o + 1] >> 8);
       let c2 = a2 + (VL[o + 2] >> 8);
-      let blind = 0;
-      let cm = 0;
-      let sm = 0;
-      if (nk) {
-        const cP = jj * 32 + i;
-        const cN = jj * 32 + 31 - i;
-        const uP = CU[cP];
-        const uN = CU[cN];
-        // how far from a front, on the cortex, a cell can still be lit by its teeth
-        const rP = ((pe + teeth(lam, A0, CMT[cP]) + 24) * CI[cP] * 5) >> 10;
-        const rN = ((pe + teeth(lam, A0, CMT[cN]) + 24) * CI[cN] * 5) >> 10;
-        for (let n = 0; n < nk; n++) {
-          const k = fk[n];
-          const pos = st.fs[k] > 0;
-          const u = pos ? uP : uN;
-          if (u === INV) continue;
-          const du = u - st.fu[k];
-          const dv = sv * CV[pos ? cP : cN] - st.fv[k];
-          const d2 = du * du + dv * dv;
-          if (d2 < R2[k]) {
-            if (d2 >= Rh2[k]) {
-              let b;
-              if (d2 >= Rr2[k]) b = ((R2[k] - d2) * iR[k]) >> 16;
-              else if (d2 >= Rt2[k]) b = 256;
-              else b = ((d2 - Rh2[k]) * iH[k]) >> 16;
-              if (d2 > Ab2[k]) {
-                b = d2 >= Ae2[k] ? 0 : (b * (((Ae2[k] - d2) * iA[k]) >> 16)) >> 8;
-              }
-              b = (b * CFC[pos ? i : 31 - i]) >> 8;
-              if (b > blind) blind = b;
-            }
-            if (d2 > Rf2[k] && d2 < Ae2[k]) sm |= 1 << k;
-          }
-          if (fade[k]) {
-            const rc = pos ? rP : rN;
-            const hi = RR[k] + rc;
-            const lo = RR[k] - rc;
-            if (d2 < hi * hi && (lo <= 0 || d2 > lo * lo)) cm |= 1 << k;
-          }
-        }
-      }
+      const blind = BL[c];
       if (blind > 0) {
         // what the blind patch shows
         const lum = (a0 * 77 + a1 * 150 + a2 * 29) >> 8;
@@ -698,99 +756,94 @@ export function draw(display, params) {
       if (c1 > 255) c1 = 255;
       if (c2 > 255) c2 = 255;
       BG[c] = c0 | (c1 << 10) | (c2 << 20);
-      CM[c] = cm;
-      SM[c] = sm;
     }
   }
 
-  // every LED: the half grid a quarter step at a time, and the arcs where a front passes
-  const RB = new Int32Array(32);
-  for (let y = 0; y < H; y++) {
-    const yy = y >= 64 ? y - 64 : 63 - y;
-    const sv = y >= 64 ? 1 : -1;
-    let ja;
-    let jb;
-    let wa;
-    let wb;
-    if (y & 1) {
-      ja = y >> 1;
-      jb = ja + 1;
-      wa = 3;
-      wb = 1;
-    } else {
-      jb = y >> 1;
-      ja = jb - 1;
-      wa = 1;
-      wb = 3;
+  // every LED, two rows to a row of cells: the half grid a quarter step at a
+  // time, then the arcs where a front passes
+  const RB0 = st.RB0;
+  const RB1 = st.RB1;
+  for (let j = 0; j < 64; j++) {
+    const r0 = (j > 0 ? j - 1 : 0) * 32;
+    const r1 = j * 32;
+    const r2 = (j < 63 ? j + 1 : 63) * 32;
+    for (let i = 0; i < 32; i++) {
+      const m3 = BG[r1 + i] * 3;
+      RB0[i] = ((BG[r0 + i] + m3) >> 2) & 0x0ff3fcff;
+      RB1[i] = ((m3 + BG[r2 + i]) >> 2) & 0x0ff3fcff;
     }
-    if (ja < 0) ja = 0;
-    if (jb > 63) jb = 63;
-    for (let i = 0; i < 32; i++) RB[i] = ((BG[ja * 32 + i] * wa + BG[jb * 32 + i] * wb) >> 2) & 0x0ff3fcff;
-    const crow = (y >> 1) * 32;
-    for (let x = 0; x < W; x++) {
-      let ia;
-      let ib;
-      let xa;
-      let xb;
-      if (x & 1) {
-        ia = x >> 1;
-        ib = ia + 1;
-        xa = 3;
-        xb = 1;
-      } else {
-        ib = x >> 1;
-        ia = ib - 1;
-        xa = 1;
-        xb = 3;
+    for (let h2 = 0; h2 < 2; h2++) {
+      const y = 2 * j + h2;
+      const RB = h2 ? RB1 : RB0;
+      const ja = YA[y];
+      const jb = YB[y];
+      const wa = YW[y];
+      const wb = 4 - wa;
+      const yy = y >= 64 ? y - 64 : 63 - y;
+      for (let i = 0; i < 32; i++) {
+        const rm = RB[i] * 3;
+        RCP[2 * i] = RB[i > 0 ? i - 1 : 0] + rm;
+        RCP[2 * i + 1] = rm + RB[i < 31 ? i + 1 : 31];
       }
-      if (ia < 0) ia = 0;
-      if (ib > 31) ib = 31;
-      const P = RB[ia] * xa + RB[ib] * xb;
-      let c0 = (P & 1023) >> 2;
-      let c1 = (P >> 12) & 255;
-      let c2 = (P >> 22) & 255;
-      const cm = CM[crow + (x >> 1)];
-      if (cm) {
-        const cs = SM[crow + (x >> 1)];
-        const iP = yy * 64 + x;
-        const iN = yy * 64 + 63 - x;
-        for (let n = 0; n < nk; n++) {
-          const k = fk[n];
-          if (!((cm >> k) & 1) || (cs & SAME[k])) continue;
+      const crow = j * 32;
+      const tr = yy * 64;
+      for (let i = 0; i < 32; i++) {
+        const cm = CM[crow + i];
+        if (!cm) continue;
+        const cs = SM[crow + i];
+        for (let h = 0; h < 2; h++) {
+          const x = 2 * i + h;
+          const ia = h ? i : i > 0 ? i - 1 : 0;
+          const ib = h ? (i < 31 ? i + 1 : 31) : i;
+          const xa = h ? 3 : 1;
+          const xb = 4 - xa;
+          // the waves the four cells round this LED all know
+          const ok = cm & VM[ja * 32 + ia] & VM[ja * 32 + ib] & VM[jb * 32 + ia] & VM[jb * 32 + ib];
+          if (!ok) continue;
+          const caa = (ja * 32 + ia) * NFM;
+          const cab = (ja * 32 + ib) * NFM;
+          const cba = (jb * 32 + ia) * NFM;
+          const cbb = (jb * 32 + ib) * NFM;
+          const waa = wa * xa;
+          const wab = wa * xb;
+          const wba = wb * xa;
+          const wbb = wb * xb;
+          const P = RCP[x];
+          let c0 = (P & 1023) >> 2;
+          let c1 = (P >> 12) & 255;
+          let c2 = (P >> 22) & 255;
+          for (let q = ok; q; q &= q - 1) {
+          const k = 31 - Math.clz32(q & -q);
+          if (cs & SAME[k]) continue;
           const pos = st.fs[k] > 0;
-          const ti = pos ? iP : iN;
-          const u = TU[ti];
-          if (u === INV) continue;
-          const du = u - st.fu[k];
-          const dv = sv * TV[ti] - st.fv[k];
-          const d2 = du * du + dv * dv;
-          const R = RR[k];
           // the teeth: their height on the cortex, faded where they would be finer than the LEDs
-          const M4 = TM[ti];
+          const M4 = TM[tr + (pos ? x : 63 - x)];
           const a = teeth(lam, A0, M4);
-          const rc = ((pe + a) * TI[ti]) >> 8;
-          const lo = R - rc;
-          const hi = R + rc;
-          if (d2 >= hi * hi || (lo > 0 && d2 <= lo * lo)) continue;
-          // the distance past the front, by two divisions near it and a square root far off
-          let e;
-          if (d2 > 4 * R2[k]) {
-            e = isqrt(d2) - R;
-          } else {
-            const X = d2 - R2[k];
-            const e1 = ((X >> 4) * IR2[k]) >> 16;
-            e = (X / (2 * R + 1 + e1)) | 0;
-          }
+          const e = (EV[caa + k] * waa + EV[cab + k] * wab + EV[cba + k] * wba + EV[cbb + k] * wbb) >> 4;
           let el = (e * M4) >> 10;
-          const ph = st.fsm[k] ? fatan(-du, -dv) : fatan(du, dv);
-          const p8 = (ph * RD[k]) >> 12;
+          const lim = pe + a;
+          if (el >= lim || el <= -lim) continue;
+          // where along the front, stepped across the seam behind the wave's start
+          const jt = JT[k];
+          const jh = jt >> 1;
+          const p0 = PV[caa + k];
+          let p1 = PV[cab + k];
+          let p2 = PV[cba + k];
+          let p3 = PV[cbb + k];
+          if (p1 - p0 > jh) p1 -= jt;
+          else if (p0 - p1 > jh) p1 += jt;
+          if (p2 - p0 > jh) p2 -= jt;
+          else if (p0 - p2 > jh) p2 += jt;
+          if (p3 - p0 > jh) p3 -= jt;
+          else if (p0 - p3 > jh) p3 += jt;
+          const p8 = (p0 * waa + p1 * wab + p2 * wba + p3 * wbb) >> 4;
           const tri = (p8 & 255) - 128;
           const tz = tri < 0 ? -tri : tri;
           el -= (a * (2 * tz - 128)) >> 7;
           if (el <= -128 || el >= 128) continue;
           const pi = (el + 128) * 3;
           const sh = 150 + ((SIN[(p8 * 4 + st.sh) & 1023] * 106) >> 14);
-          const v = (fade[k] * sh * CF[pos ? x : 63 - x]) >> 16;
+          const v = (((fade[k] * sh * CF[pos ? x : 63 - x]) >> 16) * wt) >> 8;
           const pc = (PRO[pi] * v) >> 8;
           const po = (PRO[pi + 1] * v) >> 8;
           const pn = (PRO[pi + 2] * v) >> 8;
@@ -800,11 +853,16 @@ export function draw(display, params) {
           c1 += ((pc * 236) >> 8) + ((po * (170 - ((s2 * 100) >> 8)) + pn * (200 - ((s2 * 110) >> 8))) >> 8);
           c2 += ((pc * 205) >> 8) + ((po * (40 + ((s2 * 30) >> 8)) + pn * 255) >> 8);
         }
-        if (c0 > 255) c0 = 255;
-        if (c1 > 255) c1 = 255;
-        if (c2 > 255) c2 = 255;
+          if (c0 > 255) c0 = 255;
+          if (c1 > 255) c1 = 255;
+          if (c2 > 255) c2 = 255;
+          RCP[x] = (c0 << 2) | (c1 << 12) | (c2 << 22);
+        }
       }
-      display.setPixel(x, y, c0, c1, c2);
+      for (let x = 0; x < W; x++) {
+        const P = RCP[x];
+        display.setPixel(x, y, (P & 1023) >> 2, (P >> 12) & 255, (P >> 22) & 255);
+      }
     }
   }
 }
