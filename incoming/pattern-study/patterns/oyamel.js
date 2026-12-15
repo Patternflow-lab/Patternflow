@@ -1046,7 +1046,7 @@ export function draw(display, params) {
       if (bl <= 0) continue;
       const c = BS[x];
       const warm = st.warm[c];
-      const opn = warm > open0 ? ((warm - open0) >> 7) : 0; // how many show their wings
+      const wo = warm > open0 ? (warm - open0) >> 8 : 0; // a warm bunch shows its wings even out of the sun
       const bot = yi + 1 + (bl >> 8) + ((hash(x, j) & 255) < (bl & 255) ? 1 : 0);
       const xx = x + 17 * j + 64;
       const col = (xx / 3) | 0;
@@ -1070,7 +1070,9 @@ export function draw(display, params) {
         let g;
         let b;
         const ph = ((h >> 8) & 4095) + (((st.steps & 4095) * (3 + ((h >> 20) & 7))) & 4095);
-        if (sun > 40 && (h & 255) < opn && SIN[ph & 4095] > 4000) {
+        let bask = sun > 32 ? ((sun - 32) * 3) >> 1 : 0; // where a shaft lands they open to it
+        bask += wo;
+        if ((h & 255) < (bask > 230 ? 230 : bask) && SIN[ph & 4095] > 2000) {
           // basking: the wings open to the sun
           if (ly === 2 && lx !== 1) {
             r = VEIN[0];

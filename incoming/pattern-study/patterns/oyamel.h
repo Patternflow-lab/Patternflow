@@ -1074,7 +1074,7 @@ void draw() {
       if (bl <= 0) continue;
       const int32_t c = BS[x];
       const int32_t wm = warm[c];
-      const int32_t opn = wm > open0 ? ((wm - open0) >> 7) : 0;  // how many show their wings
+      const int32_t wo = wm > open0 ? (wm - open0) >> 8 : 0;  // a warm bunch shows its wings even out of the sun
       const int32_t bot = yi + 1 + (bl >> 8) + ((int32_t)(hsh(x, j) & 255) < (bl & 255) ? 1 : 0);
       const int32_t xx = x + 17 * j + 64;
       const int32_t col = xx / 3;
@@ -1096,7 +1096,9 @@ void draw() {
         const int32_t lit = ((196 + ((sun * 200) >> 8)) * AMB[i >> 1]) >> 8;
         int32_t r, g, b;
         const int32_t ph = (int32_t)((h >> 8) & 4095) + (((steps & 4095) * (3 + (int32_t)((h >> 20) & 7))) & 4095);
-        if (sun > 40 && (int32_t)(h & 255) < opn && SIN[ph & 4095] > 4000) {
+        int32_t bask = sun > 32 ? ((sun - 32) * 3) >> 1 : 0;  // where a shaft lands they open to it
+        bask += wo;
+        if ((int32_t)(h & 255) < (bask > 230 ? 230 : bask) && SIN[ph & 4095] > 2000) {
           // basking: the wings open to the sun
           if (ly == 2 && lx != 1) {
             r = VEIN[0];
