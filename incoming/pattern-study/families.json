@@ -980,5 +980,6 @@
   "buriedgold": { "label": "젖은 옻칠에 붙은 금가루 그림이 검은 칠에 묻혔다 갈아 내면 다시 드러나는 것", "color": "#c8962e" },
   "windowsweep": { "label": "지나는 차 불빛이 창을 천장에 던져 휩쓸고 가는 것", "color": "#d8924a" },
   "semazen": { "label": "흰 치마를 펼치며 제자리에서 돌고 홀을 도는 세마젠", "color": "#e8e2d0" },
-  "ballooning": { "label": "거미가 실을 풀어 바람에 떠오르고 실이 해를 마주하는 자리에서만 반짝이는 것", "color": "#d6c49a" }
+  "ballooning": { "label": "거미가 실을 풀어 바람에 떠오르고 실이 해를 마주하는 자리에서만 반짝이는 것", "color": "#d6c49a" },
+  "lightlist": { "label": "밤바다의 등화가 저마다 제 박자와 색으로 이름을 대는 것", "color": "#c8423a" }
 }
