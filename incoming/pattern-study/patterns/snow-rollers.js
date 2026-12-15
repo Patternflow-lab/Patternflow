@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Wet=-1..1, Rollers=0..4, Veer=-1..1, Fall=-1..1
 //
-// Knob 1: Wet. How wet the top layer is. At -1 it is dry powder that will not hold together: the wind only streams it in streaks over a rippled field, and the slabs it tips crumble after a few LEDs; at the opening it is wet enough to roll, and rolls grow to about ten LEDs across before the wind cannot turn them; at 1 it is heavy and sticky, the rolls come out wide and grow fat and slow and the grooves they leave are broad.
+// Knob 1: Wet. How wet the top layer is. At -1 it is dry powder that will not hold together: the wind streams it in streaks over a rippled field, and the slabs it tips crumble after a few LEDs; from the opening up it is too wet to blow, and wet enough to roll, and rolls grow to about six LEDs across before the wind cannot turn them; at 1 it is heavy and sticky, the rolls come out wide and grow fat and slow and the grooves they leave are broad.
 // Knob 2: Rollers. How many rolls the wind keeps going at once: none at 0, where only a gust front now and then tips a few over and the old grooves fill in; five at the opening; eleven at 4.
 // Knob 3: Veer. How the wind holds its direction. At -1 it blows straight down the panel and every groove is straight; at the opening it swings slowly a quarter turn either way, so the grooves bend; at 1 it wanders and gusts round, and the grooves curl and cross each other.
 // Knob 4: Fall. How hard it snows. At -1 hardly at all, so the grooves stay for minutes and the field becomes a maze of them; at the opening a light fall fills a groove in a minute or so; at 1 it snows hard, a veil of flakes drifts over the field and a groove is gone in twenty seconds.
@@ -29,6 +29,8 @@ const WMIN = 1400; // below this the wind cannot turn a roll (Q12)
 const SPAWN = 2400; // above this a gust tips a slab
 const DIR0 = 16384; // the wind blows down the panel (Q16 turn)
 const PREFILL = 9000; // steps at most before the panel shows
+const RROWS = 8; // rows of the field's light worked out again each frame
+const CROWS = 16; // rows of the cloud cover worked out again each frame
 const CLX = 6;
 const CLY = 8;
 const TX = CLX << 13; // the cloud torus, Q8 LEDs, its lattice 32 LEDs apart
@@ -69,13 +71,37 @@ for (let c = 0; c <= 256; c++) SQ1[c] = isqrt(65536 - c * c);
 const SMO = new Int32Array(256);
 for (let f = 0; f < 256; f++) SMO[f] = (f * f * (768 - 2 * f)) >> 16;
 // a soft shoulder so the sunlit walls go to warm white instead of clipping
-const TONE = new Uint8Array(1024);
-for (let v = 0; v < 1024; v++) {
+const TONE = new Uint8Array(2048);
+for (let v = 0; v < 2048; v++) {
   if (v <= 192) TONE[v] = v;
   else {
     const t = v - 192;
     TONE[v] = 192 + Math.floor((63 * t) / (t + 63));
   }
+}
+// the sun's and the sky's colour on the layer left over the crust: where it is stripped the crust shows, bluer and darker
+const TSR = new Int32Array(256);
+const TSG = new Int32Array(256);
+const TSB = new Int32Array(256);
+const TKR = new Int32Array(256);
+const TKG = new Int32Array(256);
+const TKB = new Int32Array(256);
+for (let l = 0; l < 256; l++) {
+  let tr = 256;
+  let tg = 256;
+  let tb = 256;
+  if (l < 60) {
+    const m = ((l * 256) / 60) | 0;
+    tr = 78 + ((m * 178) >> 8);
+    tg = 106 + ((m * 150) >> 8);
+    tb = 168 + ((m * 88) >> 8);
+  }
+  TSR[l] = (350 * tr) >> 8;
+  TSG[l] = (298 * tg) >> 8;
+  TSB[l] = (180 * tb) >> 8;
+  TKR[l] = (40 * tr) >> 8;
+  TKG[l] = (56 * tg) >> 8;
+  TKB[l] = (100 * tb) >> 8;
 }
 // streak tables for the drift, from a fixed sequence so every panel has the same
 const ST1 = new Uint8Array(64);
@@ -105,6 +131,15 @@ const END = new Int32Array(64);
   for (let i = 0; i < 256; i++) ST2[i] = b[i] > 128 ? (b[i] - 128) * 2 > 255 ? 255 : (b[i] - 128) * 2 : 0;
   for (let i = 0; i < 64; i++) END[i] = (nx() & 127) - 64;
 }
+// the streaks blended out to a quarter and a sixteenth of a step, so a frame looks each up once
+const S1T = new Uint8Array(4096);
+const S2T = new Uint8Array(4096);
+for (let i = 0; i < 4096; i++) {
+  const f1 = (i & 63) << 2;
+  S1T[i] = (ST1[i >> 6] * (256 - f1) + ST1[((i >> 6) + 1) & 63] * f1) >> 8;
+  const f2 = (i & 15) << 4;
+  S2T[i] = (ST2[i >> 4] * (256 - f2) + ST2[((i >> 4) + 1) & 255] * f2) >> 8;
+}
 
 let rs = 1;
 const rnd = () => {
@@ -133,13 +168,20 @@ function newState() {
     k4s: 245,
     Lc: new Uint8Array(N), // the layer as it stood when the cell was last touched
     Gc: new Uint16Array(N), // the snowfall count then
-    HB: new Int16Array(N), // this frame's height
     SH: new Uint8Array(N), // this frame's roll shadows
-    R: new Int32Array(N), // this frame's colour before the shoulder
-    Gv: new Int32Array(N),
-    Bv: new Int32Array(N),
-    ofx: new Int32Array(6),
-    ofy: new Int32Array(6),
+    // the field's light, eight rows of it worked out again each frame
+    // eight bytes an LED, column by column: the sun's light in red, green and blue at half scale, the
+    // groove's own shadow at half scale with the top bit set where the snow is deep enough to drift,
+    // the sky's light in red, green and blue, the cloud cover
+    FC: new Uint8Array(N * 8),
+    FA: new Uint8Array(N), // this frame's flakes
+    HBS: new Int16Array((RROWS + 4) * W), // the height of the rows being worked out
+    cref: 0,
+    cloudy: false,
+    ref: 0,
+    cached: false,
+    ofx: new Int32Array(3),
+    ofy: new Int32Array(3),
     kn: { rmax: 0, len0: 0, grow: 0, fr: 0, vk: 0, n: 0, va: 0, vf: 0, wob: 0, fall: 0 },
     T: new Int8Array(N), // the fresh surface's undulation
     G: 0, // snow fallen since the start, Q8 of a hundredth of an LED
@@ -651,12 +693,155 @@ export function update(dt, input, params) {
   }
 }
 
+// the field's light for rows y0 .. y0 + n - 1, from the layer as it stands
+function refresh(st, y0, n, sx, sy, sz, rise, tamp) {
+  const HBS = st.HBS;
+  const FC = st.FC;
+  const T = st.T;
+  const ofx = st.ofx;
+  const ofy = st.ofy;
+  const g8 = (st.G >>> 8) & 65535;
+  const ys = y0 - 2 < 0 ? 0 : y0 - 2;
+  const ye = y0 + n + 1 > H ? H : y0 + n + 1;
+  for (let yy = ys; yy < ye; yy++) {
+    const o = (yy - y0 + 2) * W;
+    for (let x = 0; x < W; x++) {
+      const p = yy * W + x;
+      const l = st.Lc[p];
+      let v = l;
+      if (l < LMAX) {
+        v = l + ((g8 - st.Gc[p]) & 65535);
+        if (v > LMAX) v = LMAX;
+      }
+      HBS[o + x] = v + ((T[p] * tamp) >> 7);
+    }
+  }
+  for (let y = y0; y < y0 + n; y++) {
+    const ym = y > 0 ? y - 1 : 0;
+    const yp = y < H - 1 ? y + 1 : H - 1;
+    const rc = (y - y0 + 2) * W;
+    const rm = (ym - y0 + 2) * W;
+    const rp = (yp - y0 + 2) * W;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      const h = HBS[rc + x];
+      // the layer is shallow: its full depth stands half an LED
+      const gx = (HBS[rc + (x < W - 1 ? x + 1 : x)] - HBS[rc + (x > 0 ? x - 1 : 0)]) >> 1;
+      const gy = (HBS[rp + x] - HBS[rm + x]) >> 1;
+      let g2 = gx * gx + gy * gy;
+      g2 >>= 6;
+      if (g2 > 4095) g2 = 4095;
+      const inv = INV[g2];
+      let li = ((-gx * sx - gy * sy + 200 * sz) * inv) >> 20;
+      if (li < 0) li = 0;
+      if (li > 255) li = 255;
+      const nz = (200 * inv) >> 12;
+      let sky = 110 + ((nz * 146) >> 8);
+      if (sky > 255) sky = 255;
+      // the groove's own shadow: is anything towards the sun higher than the line to it? Two LEDs
+      // is as far as it can reach, since the layer is never two LEDs' rise deep
+      let occ = 0;
+      for (let k = 1; k <= 2; k++) {
+        const qx = x + ofx[k];
+        const qy = y + ofy[k];
+        if (qx < 0 || qy < 0 || qx >= W || qy >= H) break;
+        const o = ((HBS[(qy - y0 + 2) * W + qx] - h) >> 1) - k * rise;
+        if (o > occ) occ = o;
+      }
+      let os = occ * 8;
+      if (os > 235) os = 235;
+      let l = h - ((T[p] * tamp) >> 7);
+      if (l < 0) l = 0;
+      if (l > 255) l = 255;
+      const q = (x * H + y) << 3;
+      FC[q] = (li * TSR[l]) >> 9;
+      FC[q + 1] = (li * TSG[l]) >> 9;
+      FC[q + 2] = (li * TSB[l]) >> 9;
+      FC[q + 3] = (os >> 1) | (l > 90 ? 128 : 0);
+      FC[q + 4] = (sky * TKR[l]) >> 8;
+      FC[q + 5] = (sky * TKG[l]) >> 8;
+      FC[q + 6] = (sky * TKB[l]) >> 8;
+    }
+  }
+}
+
+// one LED of the field this frame: its cached light under the moving clouds, roll shadows and drift
+let FR = 0;
+let FG = 0;
+let FB = 0;
+let FCL = 0;
+let dS = 0;
+let dWC = 0;
+let dWS = 0;
+let dRush = 0;
+function field(st, p, x, y) {
+  const FC = st.FC;
+  const q = (x * H + y) << 3;
+  const s = st.SH[p];
+  const f3 = FC[q + 3];
+  const o = (f3 & 127) << 1;
+  const shd = o > s ? o : s;
+  const cl = FC[q + 7];
+  FCL = cl;
+  const att = ((256 - shd) * (256 - cl)) >> 8;
+  let r = ((FC[q] * att) >> 7) + FC[q + 4];
+  let g = ((FC[q + 1] * att) >> 7) + FC[q + 5];
+  let b = ((FC[q + 2] * att) >> 7) + FC[q + 6];
+  // drift streaming over the snow
+  if (f3 & 128) {
+    const al = x * dWC + y * dWS; // Q8 along the wind
+    if (dS > 0) {
+      const ac = y * dWC - x * dWS; // across
+      const s1 = S1T[(ac >> 2) & 4095]; // a step an LED across, four along
+      if (s1 > 0) {
+        const s2 = S2T[(((al >> 3) - st.drift) >> 3) & 4095];
+        let q = (s1 * s2) >> 8;
+        let d = dS;
+        const fd = al - dRush;
+        if (fd > -2048 && fd < 2048) d += 90;
+        q = (q * d) >> 8;
+        r += q;
+        g += q;
+        b += q;
+      }
+    } else if (st.rushOn) {
+      const fd = al - dRush;
+      if (fd > -2048 && fd < 2048) {
+        r += 10;
+        g += 10;
+        b += 10;
+      }
+    }
+  }
+  const shI = st.shI;
+  if (shI > 0) {
+    const hz = (shI * 90) >> 12;
+    r += ((200 - r) * hz) >> 8;
+    g += ((206 - g) * hz) >> 8;
+    b += ((218 - b) * hz) >> 8;
+  }
+  FR = r;
+  FG = g;
+  FB = b;
+}
+
+function put(display, st, p, x, y, r, g, b, flk) {
+  if (flk) {
+    const a = st.FA[p];
+    if (a > 0) {
+      r += ((250 - r) * a) >> 8;
+      g += ((252 - g) * a) >> 8;
+      b += ((255 - b) * a) >> 8;
+    }
+  }
+  // nothing here is ever below 0 or above 1215: each blend stays between two colours that are not
+  display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built || !params.st.filled) update(0, null, params);
   const st = params.st;
-  const HB = st.HB;
   const SH = st.SH;
-  const T = st.T;
   const wet = st.k1s;
   // the sun: azimuth round the top left, elevation about 30 degrees
   const az = (40960 + ((sinq(st.ps1) * 3600) >> 14) + ((sinq(st.ps2) * 1800) >> 14)) & 65535;
@@ -669,33 +854,29 @@ export function draw(display, params) {
   const sy = (sa * ce) >> 20;
   const sz = se >> 6;
   const rise = ((100 * se) / ce) | 0; // hundredths of an LED of height per LED towards the sun
-  const ofx = st.ofx;
-  const ofy = st.ofy;
-  for (let k = 1; k <= 5; k++) {
-    ofx[k] = (k * ca + 8192) >> 14;
-    ofy[k] = (k * sa + 8192) >> 14;
+  for (let k = 1; k <= 2; k++) {
+    st.ofx[k] = (k * ca + 8192) >> 14;
+    st.ofy[k] = (k * sa + 8192) >> 14;
   }
   const tamp = 128 - ((wet * 96) >> 12);
-  // the height of the field this frame
-  const g8 = (st.G >>> 8) & 65535;
-  for (let p = 0; p < N; p++) {
-    const l = st.Lc[p];
-    let v = l;
-    if (l < LMAX) {
-      v = l + ((g8 - st.Gc[p]) & 65535);
-      if (v > LMAX) v = LMAX;
-    }
-    HB[p] = v + ((T[p] * tamp) >> 7);
-    SH[p] = 0;
+  if (!st.cached) {
+    for (let y0 = 0; y0 < H; y0 += RROWS) refresh(st, y0, RROWS, sx, sy, sz, rise, tamp);
+    st.cached = true;
+  } else {
+    refresh(st, st.ref, RROWS, sx, sy, sz, rise, tamp);
+    st.ref = (st.ref + RROWS) & (H - 1);
   }
+  SH.fill(0);
   // the rolls' shadows, each a hexagon: its footprint swept away from the sun
+  const mx = -sa >> 6; // Q8 unit across the sun's direction
+  const my = ca >> 6;
   for (let k = 0; k < NR; k++) {
     const on = st.ron[k];
     if (on === 0) continue;
     let r = st.rr[k];
-    let hl = st.rlen[k] >> 1;
+    const hl = st.rlen[k] >> 1;
     if (on === 4) {
-      const f = (st.rt[k] << 8) / st.rr2[k] | 0;
+      const f = ((st.rt[k] << 8) / st.rr2[k]) | 0;
       r = (r * (64 + ((f * 192) >> 8))) >> 8;
     }
     const cs = cosq(st.rdir[k]);
@@ -710,10 +891,8 @@ export function draw(display, params) {
     const h1 = r + ((vu < 0 ? -vu : vu) >> 1);
     const h2 = hl + ((vw < 0 ? -vw : vw) >> 1);
     // the third slab, across the sweep
-    const mx = -sa >> 6; // Q8 unit across the sun's direction
-    const my = ca >> 6;
-    const mdu = ((mx * cs + my * sn) >> 14);
-    const mdw = ((my * cs - mx * sn) >> 14);
+    const mdu = (mx * cs + my * sn) >> 14;
+    const mdw = (my * cs - mx * sn) >> 14;
     const h3 = (((mdu < 0 ? -mdu : mdu) * r) >> 8) + (((mdw < 0 ? -mdw : mdw) * hl) >> 8);
     const ext = ((h1 > h2 ? h1 : h2) + ((vl >> 1) > 0 ? vl >> 1 : 0)) >> 8;
     const bx = ccx >> 8;
@@ -741,142 +920,101 @@ export function draw(display, params) {
       }
     }
   }
-  // the drift streams along the wind
-  const wc = cosq(st.wdir) >> 6; // Q8
-  const ws = sinq(st.wdir) >> 6;
+  // flakes in a shower
+  const flk = st.shI > 0;
+  if (flk) {
+    const FA = st.FA;
+    FA.fill(0);
+    for (let f = 0; f < NF; f++) {
+      if (st.flife[f] <= 0) continue;
+      const t = st.fage[f];
+      let a = t < 300 ? ((t * 256) / 300) | 0 : st.flife[f] - t < 300 ? (((st.flife[f] - t) * 256) / 300) | 0 : 256;
+      a = (a * st.shI) >> 12;
+      const fx = st.fx[f];
+      const fy = st.fy[f];
+      const x0 = (fx - 128) >> 8;
+      const y0 = (fy - 128) >> 8;
+      const ax = (fx - 128) & 255;
+      const ay = (fy - 128) & 255;
+      for (let dy = 0; dy < 2; dy++) {
+        const py = (y0 + dy) & (H - 1);
+        const wy = dy === 0 ? 256 - ay : ay;
+        for (let dx = 0; dx < 2; dx++) {
+          const px = (x0 + dx) & (W - 1);
+          const wx = dx === 0 ? 256 - ax : ax;
+          const ww = (((wx * wy) >> 8) * a) >> 8;
+          const p = py * W + px;
+          const v = FA[p] + (((256 - FA[p]) * ww) >> 8);
+          FA[p] = v > 255 ? 255 : v;
+        }
+      }
+    }
+  }
+  // the drift streams along the wind, where the snow is dry enough to blow
+  dWC = cosq(st.wdir) >> 6; // Q8
+  dWS = sinq(st.wdir) >> 6;
   let dstr = (st.wd - 1800) >> 3;
   if (dstr < 0) dstr = 0;
-  dstr = (dstr * (160 - ((wet * 120) >> 12))) >> 8;
-  const rushS = st.rushOn ? st.rushS : -100000;
-  const sunR = 350;
-  const sunG = 298;
-  const sunB = 180;
-  const skyR = 40;
-  const skyG = 56;
-  const skyB = 100;
-  const shI = st.shI;
+  dS = wet < 0 ? (dstr * ((-wet * 280) >> 12)) >> 8 : 0;
+  dRush = st.rushOn ? st.rushS : -100000;
   const colI = st.colI;
   const colF = st.colF;
-  const rowI = st.rowI;
-  const rowF = st.rowF;
   for (let x = 0; x < W; x++) {
     let v = (x << 8) - st.cox + TX;
     if (v >= TX) v -= TX;
     colI[x] = v >> 13;
     colF[x] = SMO[(v >> 5) & 255];
   }
-  for (let y = 0; y < H; y++) {
+  // the clouds go over a tenth of an LED a frame, so a quarter of the rows is worked out again each time
+  const CL = st.CL;
+  const FC = st.FC;
+  const all = !st.cloudy;
+  st.cloudy = true;
+  const cy0 = all ? 0 : st.cref;
+  const cy1 = all ? H : st.cref + CROWS;
+  for (let y = cy0; y < cy1; y++) {
     let v = (y << 8) - st.coy + TY;
     if (v >= TY) v -= TY;
-    rowI[y] = (v >> 13) * CLX;
-    rowF[y] = SMO[(v >> 5) & 255];
-  }
-  const CL = st.CL;
-  for (let y = 0; y < H; y++) {
-    const ym = y > 0 ? y - 1 : 0;
-    const yp = y < H - 1 ? y + 1 : H - 1;
+    const r0 = (v >> 13) * CLX;
+    const r1 = r0 === (CLY - 1) * CLX ? 0 : r0 + CLX;
+    const fy = SMO[(v >> 5) & 255];
     for (let x = 0; x < W; x++) {
-      const p = y * W + x;
-      const h = HB[p];
-      // the layer is shallow: its full depth stands half an LED
-      const gx = (HB[y * W + (x < W - 1 ? x + 1 : x)] - HB[y * W + (x > 0 ? x - 1 : 0)]) >> 1;
-      const gy = (HB[yp * W + x] - HB[ym * W + x]) >> 1;
-      let g2 = gx * gx + gy * gy;
-      g2 >>= 6;
-      if (g2 > 4095) g2 = 4095;
-      const inv = INV[g2];
-      let li = ((-gx * sx - gy * sy + 200 * sz) * inv) >> 20;
-      if (li < 0) li = 0;
-      const nz = (200 * inv) >> 12;
-      // the groove's own shadow: is anything towards the sun higher than the line to it?
-      let occ = 0;
-      for (let k = 1; k <= 5; k++) {
-        const qx = x + ofx[k];
-        const qy = y + ofy[k];
-        if (qx < 0 || qy < 0 || qx >= W || qy >= H) break;
-        const o = ((HB[qy * W + qx] - h) >> 1) - k * rise;
-        if (o > occ) occ = o;
-      }
-      let shd = occ * 8;
-      if (shd > 235) shd = 235;
-      if (SH[p] > shd) shd = SH[p];
-      // a cloud's shadow takes most of the sun away
       const ci = colI[x];
       const cj = ci === CLX - 1 ? 0 : ci + 1;
-      const r0 = rowI[y];
-      const r1 = r0 === (CLY - 1) * CLX ? 0 : r0 + CLX;
       const fx = colF[x];
-      const fy = rowF[y];
-      const top = CL[r0 + ci] * (256 - fx) + CL[r0 + cj] * fx;
-      const bot = CL[r1 + ci] * (256 - fx) + CL[r1 + cj] * fx;
-      let cl = (((top >> 8) * (256 - fy) + (bot >> 8) * fy) >> 8) - 130;
+      const a = CL[r0 + ci] * (256 - fy) + CL[r1 + ci] * fy;
+      const b = CL[r0 + cj] * (256 - fy) + CL[r1 + cj] * fy;
+      let cl = ((a + (((b - a) * fx) >> 8)) >> 8) - 130;
       cl = cl <= 0 ? 0 : cl >= 100 ? 150 : (cl * 3) >> 1;
-      SH[p] = cl;
-      const sun = (((li * (256 - shd)) >> 8) * (256 - cl)) >> 8;
-      const sky = 110 + ((nz * 146) >> 8);
-      let r = (sun * sunR + sky * skyR) >> 8;
-      let g = (sun * sunG + sky * skyG) >> 8;
-      let b = (sun * sunB + sky * skyB) >> 8;
-      // the crust shows where the layer is stripped: bluer and a little darker
-      const l = h - ((T[p] * tamp) >> 7);
-      if (l < 60) {
-        const m = l < 0 ? 0 : (l * 256) / 60 | 0;
-        r = (r * (78 + ((m * 178) >> 8))) >> 8;
-        g = (g * (106 + ((m * 150) >> 8))) >> 8;
-        b = (b * (168 + ((m * 88) >> 8))) >> 8;
-      }
-      // drift streaming over the snow
-      if (dstr > 0 && l > 90) {
-        const al = x * wc + y * ws; // Q8 along the wind
-        const ac = y * wc - x * ws; // across
-        const i1 = (ac >> 8) & 63; // a step an LED across, four along
-        const f1 = ac & 255;
-        const s1 = (ST1[i1] * (256 - f1) + ST1[(i1 + 1) & 63] * f1) >> 8;
-        if (s1 > 0) {
-          const av = (al >> 3) - st.drift;
-          const i2 = (av >> 7) & 255;
-          const f2 = (av & 127) << 1;
-          const s2 = (ST2[i2] * (256 - f2) + ST2[(i2 + 1) & 255] * f2) >> 8;
-          let s = (s1 * s2) >> 8;
-          let d = dstr;
-          const fd = al - rushS;
-          if (fd > -2048 && fd < 2048) d += 90;
-          s = (s * d) >> 8;
-          r += s;
-          g += s;
-          b += s;
-        }
-      } else if (st.rushOn && l > 90) {
-        const fd = x * wc + y * ws - rushS;
-        if (fd > -2048 && fd < 2048) {
-          r += 10;
-          g += 10;
-          b += 10;
-        }
-      }
-      if (shI > 0) {
-        const hz = (shI * 90) >> 12;
-        r += ((200 - r) * hz) >> 8;
-        g += ((206 - g) * hz) >> 8;
-        b += ((218 - b) * hz) >> 8;
-      }
-      st.R[p] = r;
-      st.Gv[p] = g;
-      st.Bv[p] = b;
+      FC[((x * H + y) << 3) + 7] = cl;
+    }
+  }
+  if (!all) st.cref = (st.cref + CROWS) & (H - 1);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      field(st, p, x, y);
+      put(display, st, p, x, y, FR, FG, FB, flk);
     }
   }
   // the rolls over the field
+  const sunR = 350;
+  const sunG = 298;
+  const sunB = 180;
+  const skyR = 40;
+  const skyG = 56;
+  const skyB = 100;
   for (let k = 0; k < NR; k++) {
     const on = st.ron[k];
     if (on === 0) continue;
     let r = st.rr[k];
-    let hl = st.rlen[k] >> 1;
+    const hl = st.rlen[k] >> 1;
     if (on === 1) {
-      const f = (st.rt[k] << 8) / 300 | 0;
+      const f = ((st.rt[k] << 8) / 300) | 0;
       r = (r * (128 + (f >> 1))) >> 8;
     }
     if (on === 4) {
-      const f = (st.rt[k] << 8) / st.rr2[k] | 0;
+      const f = ((st.rt[k] << 8) / st.rr2[k]) | 0;
       r = (r * (64 + ((f * 192) >> 8))) >> 8;
     }
     const cs = cosq(st.rdir[k]);
@@ -885,7 +1023,6 @@ export function draw(display, params) {
     const cph = cosq(st.rphi[k]);
     const sph = sinq(st.rphi[k]);
     const seam = (r * sph) >> 14; // where the outer wrap ends, across the roll
-    const seamV = cph; // >0 while it is on top
     const ext = ((r > hl ? r : hl) >> 8) + 2;
     const bx = st.rx[k] >> 8;
     const by = st.ry[k] >> 8;
@@ -902,7 +1039,7 @@ export function draw(display, params) {
         if (au >= r + 128) continue;
         if (w < 0) w = -w;
         // ragged ends
-        const he = hl + END[(j + ((u + 4096) >> 8)) & 63] - ((au * au) / (r + 1) >> 3);
+        const he = hl + END[(j + ((u + 4096) >> 8)) & 63] - ((((au * au) / (r + 1)) | 0) >> 3);
         if (w >= he + 128) continue;
         let cov = r + 128 - au;
         if (he + 128 - w < cov) cov = he + 128 - w;
@@ -914,65 +1051,24 @@ export function draw(display, params) {
         let li = ((c * ds8) >> 8) + ((nzc * sz) >> 8);
         if (li < 0) li = 0;
         // the outer wrap's edge, where it is on top
-        if (seamV > 0) {
+        if (cph > 0) {
           const dd = u - seam;
-          if (dd > -160 && dd < 160) li = (li * (150 + (((dd < 0 ? -dd : dd) * 106) / 160 | 0))) >> 8;
+          if (dd > -160 && dd < 160) li = (li * (150 + ((((dd < 0 ? -dd : dd) * 106) / 160) | 0))) >> 8;
         }
         // the ends are rough and in their own shade
-        if (w > he - 256) li = (li * (180 + (((he - w) * 76) >> 8 > 0 ? ((he - w) * 76) >> 8 : 0))) >> 8;
+        if (w > he - 256) {
+          const e = ((he - w) * 76) >> 8;
+          li = (li * (180 + (e > 0 ? e : 0))) >> 8;
+        }
         const sky = 96 + ((nzc * 150) >> 8);
-        li = (li * (256 - SH[py * W + px])) >> 8;
+        const p = py * W + px;
+        field(st, p, px, py);
+        li = (li * (256 - FCL)) >> 8;
         const rr = ((li * sunR + sky * skyR) >> 8) + 6;
         const gg = ((li * sunG + sky * skyG) >> 8) + 6;
         const bb = ((li * sunB + sky * skyB) >> 8) + 6;
-        const p = py * W + px;
-        st.R[p] += ((rr - st.R[p]) * cov) >> 8;
-        st.Gv[p] += ((gg - st.Gv[p]) * cov) >> 8;
-        st.Bv[p] += ((bb - st.Bv[p]) * cov) >> 8;
+        put(display, st, p, px, py, FR + (((rr - FR) * cov) >> 8), FG + (((gg - FG) * cov) >> 8), FB + (((bb - FB) * cov) >> 8), flk);
       }
-    }
-  }
-  // flakes
-  if (shI > 0) {
-    for (let f = 0; f < NF; f++) {
-      if (st.flife[f] <= 0) continue;
-      const t = st.fage[f];
-      let a = t < 300 ? (t * 256) / 300 | 0 : st.flife[f] - t < 300 ? ((st.flife[f] - t) * 256) / 300 | 0 : 256;
-      a = (a * shI) >> 12;
-      const fx = st.fx[f];
-      const fy = st.fy[f];
-      const x0 = (fx - 128) >> 8;
-      const y0 = (fy - 128) >> 8;
-      const ax = (fx - 128) & 255;
-      const ay = (fy - 128) & 255;
-      for (let dy = 0; dy < 2; dy++) {
-        const py = (y0 + dy) & (H - 1);
-        const wy = dy === 0 ? 256 - ay : ay;
-        for (let dx = 0; dx < 2; dx++) {
-          const px = (x0 + dx) & (W - 1);
-          const wx = dx === 0 ? 256 - ax : ax;
-          const ww = (((wx * wy) >> 8) * a) >> 8;
-          const p = py * W + px;
-          st.R[p] += ((250 - st.R[p]) * ww) >> 8;
-          st.Gv[p] += ((252 - st.Gv[p]) * ww) >> 8;
-          st.Bv[p] += ((255 - st.Bv[p]) * ww) >> 8;
-        }
-      }
-    }
-  }
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const p = y * W + x;
-      let r = st.R[p];
-      let g = st.Gv[p];
-      let b = st.Bv[p];
-      if (r < 0) r = 0;
-      if (g < 0) g = 0;
-      if (b < 0) b = 0;
-      if (r > 1023) r = 1023;
-      if (g > 1023) g = 1023;
-      if (b > 1023) b = 1023;
-      display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }
 }
