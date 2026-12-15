@@ -9,18 +9,21 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The cane is eight levels at most, each a handful of numbers: how
-// many lengths, their radius, the sheet's three edges, four colours and the
-// colour it shows from far off. A LED is found in the top level by its
-// radius (a normalised root from a 1024-entry table) and, outside the middle
-// piece, its angle (one integer division into a 1025-entry arctangent made by
-// CORDIC); its length is picked by angle, and the LED's place in that length
-// comes from a 4096-step sine table, two multiplies and one more for a
-// pinched petal. If the length or the middle piece is more than two LED
-// across, the same steps run one level down, so a LED costs three or four
-// levels at most and most cost one or two. No libm call runs after setup(),
-// nothing is allocated, and the statics come to about 16 KB. The clocks are
-// 32-bit integers that wrap by themselves.
+// Cost. A LED's radius and angle from the middle of the cane come from one
+// table, RA, made in setup(): 64 columns by 2545 rows a sixteenth of a LED
+// apart, so the cane slides up and down the panel by as much as sixteen LED
+// with no root or arctangent in the frame. Only the top level is worked out
+// for each LED: the soft sugar, the three bands of the sheet and which length
+// the angle falls in. Inside a length the LED reads one texel of a picture of
+// the level below, 128 texels across with mips of 64, 32 and 16, and that
+// picture's own lengths were read from the picture before it. Two pictures
+// are kept, the one on show and the next, which is baked two rows a frame
+// from the moment the cane is half pulled and started again if a knob that
+// shapes it moves. RA and the two pictures are 806 KB from PFMem::alloc in
+// setup(). Nothing is allocated after it, no libm call runs, and the statics
+// come to about 27 KB. A frame is about 5 ms on the board at the opening and
+// under 7 ms at every knob setting the study measures. The clocks are 32-bit
+// integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
