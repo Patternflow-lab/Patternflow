@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Sand Picture
 // Family:  sandpicture
-// Idea:    Coloured sands hang at the top of a thin frame of water and run out through domes they hollow in their own underside, in threads that fan into veils and lay each sand over the last as draped strata of ranges, and when the top has run dry the frame turns over, so the ranges just built hang as the next ceiling and their peaks are where it drips first.
+// Idea:    Coloured sands hang at the top of a thin frame of water and run out through domes they hollow in their own underside, in threads that fan into veils and lay each sand over the last as draped strata of ranges, and when most of the top has run out the frame is turned over, so the ranges just built hang as the next ceiling and their peaks are where it drips first.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Grit=-1..1, Sands=0..4, Lean=-1..1, Load=-1..1
 //
-// Knob 1: Grit. How coarse the sand is. At -1 it is a fine powder that sinks slowly in wide veils, drains fast and lies in low rolling ranges under a thick mist; at the opening a middling sand; at 1 coarse grains fall fast in tight threads, drain slowly and stand in steep peaks.
+// Knob 1: Grit. How coarse the sand is. At -1 a fine powder that comes down in wide veils of dust, drains fast and lies in low rolling ranges under a thick mist; at the opening a middling sand; at 1 coarse grains that fall fast in tight threads, drain slowly and stand in steep peaks.
 // Knob 2: Sands. How many sands the frame holds: one pale sand at 0, three at the opening, five at 4. Each has its own colour and grain, and the coarse dark one falls fastest.
 // Knob 3: Lean. How far the frame leans from upright. At 0 it stands straight; toward either end the threads fall slanting and every range builds lopsided, steep on one side and long on the other.
 // Knob 4: Load. How much sand is in the frame: low dunes at -1, ranges to about a third of the height at the opening, to nearly half at 1. A turn takes hold when the frame next turns over.
 //
-// The frame. The sand at the top hangs from the glass with its underside shaped by the landscape it was. Where it hangs lowest it starts to drip, and every drip hollows a dome above itself whose walls give way and rain down when they are steeper than the sand will hold. A thread fans out as it falls; about one grain in twenty is a dust that hangs in the water as mist and settles slowly over everything. Grains land on the floor and slide down any slope steeper than the sand's angle of rest, so each sand coats the ranges the last one built. When the top has run dry the mist settles for a few seconds, and the frame turns over.
+// The frame. The sand at the top hangs from the glass with its underside shaped by the landscape it was. Where it hangs lowest it starts to drip, through one drip to four in a turn, and every drip hollows a dome above itself whose walls give way and rain down when they are steeper than the sand will hold. A drip keeps taking the sand it is on while that sand still shows in its dome, so each colour comes down as a run. Some of it is a dust that hangs in the water as mist and settles slowly over everything. Grains land on the floor and slide down any slope steeper than the sand's angle of rest, so each sand coats the ranges the last one built. The hands turn the frame over when half of the top has run out, or two thirds, four fifths or seven eighths, a different point and either way round each time, and whatever still hung lies on the floor as hills.
 
 const W = 64;
 const H = 128;
