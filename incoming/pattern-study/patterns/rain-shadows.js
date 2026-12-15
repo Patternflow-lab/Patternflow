@@ -841,7 +841,7 @@ export function update(dt, input, params) {
 
 // ---- drawing --------------------------------------------------------------------
 
-// the light: how bright, how warm, and where the sun throws shadows
+// the light: its brightness and warmth under the sky, and the shadow the sun throws
 let LG = 0;
 let LWR = 0;
 let LWB = 0;
