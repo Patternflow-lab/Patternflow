@@ -11,14 +11,16 @@
 // LEDs. A step, 60 a second, moves up to ten logs as Verlet discs with three
 // passes of contacts, heats every pair of logs closer than ten LEDs by two
 // table reads, and moves up to 768 flame, smoke and steam particles, each
-// with two sine-table reads and a test against each log. A frame stamps each
-// particle through a baked kernel, about 40 cells a flame and 200 a puff of
-// smoke, blurs the heat at a quarter size, spreads it back bilinear, then
-// gives each LED its bed, its log face or the dark, and adds the flame
-// palette, the blue roots, the smoke and up to 128 sparks. setup() builds the
-// sine, kernel, distance, ring, crack, bed and palette tables, about 25 KB of
-// statics with the logs and sparks, and allocates the particles (24 KB), the
-// heat, root and smoke buffers, the spread heat and the frame, 112 KB, once.
+// with two sine-table reads and, near the pile, a test against each log. A
+// frame stamps each flame through a baked kernel, sixteen cells for a young
+// flame and up to sixty for an old one drawn out upward, splats each puff of
+// smoke and steam into a quarter-size grid and blurs it, blurs a quarter-size
+// copy of the heat for the log faces to read, then gives each LED its bed, its
+// log face or the dark, and adds the flame palette, the blue roots, the smoke
+// and up to 128 sparks. setup() builds the sine, ring, crack, bed and palette
+// tables, 21.9 KB of statics with the logs and sparks, and allocates the
+// particles (24 KB), the baked kernel (12 KB), the distance table, the heat,
+// root and smoke buffers and the frame, 103 KB in all, once.
 // Before the first frame the fire burns for twenty-five seconds.
 // No libm call runs, and nothing is allocated after setup().
 
@@ -54,7 +56,7 @@ constexpr int32_t BH = 32;
 static const int32_t GAPS[11] = {0, 30, 80, 150, 220, 300, 480, 760, 1250, 2000, 3000};
 static const int32_t MOIST[11] = {0, 0, 0, 0, 200, 700, 1400, 2200, 3000, 3600, 4096};
 static const int32_t POPS[11] = {90, 70, 52, 38, 26, 18, 12, 8, 5, 3, 2};
-static const int32_t BUOY[11] = {4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13};
+static const int32_t BUOY[11] = {5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16};
 static const int32_t DECAY[11] = {6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 16};
 static const int32_t EMIT[11] = {4000, 4500, 5000, 5500, 6200, 6800, 7500, 8200, 8900, 9600, 10300};
 static const int32_t BURN[11] = {5, 5, 6, 7, 8, 10, 11, 13, 14, 16, 18};
@@ -83,9 +85,12 @@ static uint8_t YA[H];
 static int16_t YW[H];
 static int32_t AX[ND], AY[ND], AR[ND];
 static const int32_t KC[4] = {400, 540, 660, 760};
-static const int32_t KK0[4] = {-1, -2, -2, -2};
-static const int32_t KK1[4] = {2, 3, 3, 3};
-static uint16_t* KT = nullptr;  // the flame kernel baked: 4 radii x 16 places x 8 x 8 cells
+static const int32_t KV[4] = {256, 256, 320, 400};
+static const int32_t KK0[4] = {-1, -1, -2, -2};
+static const int32_t KK1[4] = {2, 2, 3, 3};
+static const int32_t KJ0[4] = {-1, -1, -2, -4};
+static const int32_t KJ1[4] = {2, 2, 3, 5};
+static uint16_t* KT = nullptr;  // the flame kernel baked: 4 ages x 16 places x 8 x 12 cells
 
 static int16_t* DT = nullptr;    // distance from a disc's centre, 49 x 49
 static int32_t* BLM = nullptr;   // the blurred heat, quarter size
@@ -732,19 +737,19 @@ void setup() {
   if (!BLU) BLU = grabMem<uint16_t>(N);
   if (!FB) FB = grabMem<uint8_t>(N * 3);
   if (!PART) PART = grabMem<int32_t>(NP * 8);
-  if (!KT) KT = grabMem<uint16_t>(4 * 16 * 64);
+  if (!KT) KT = grabMem<uint16_t>(4 * 16 * 96);
   if (KT) {
     for (int32_t c = 0; c < 4; c++) {
       const int32_t R2 = (KC[c] * KC[c]) >> 8;
       const int32_t inv = 16777216 / R2;
       for (int32_t sy = 0; sy < 4; sy++)
         for (int32_t sx = 0; sx < 4; sx++)
-          for (int32_t j = 0; j < 8; j++)
+          for (int32_t j = 0; j < 12; j++)
             for (int32_t k = 0; k < 8; k++) {
               const int32_t ex = (k - 3) * 256 - (sx * 64 + 32);
-              const int32_t ey = (j - 3) * 256 - (sy * 64 + 32);
+              const int32_t ey = (((j - 5) * 256 - (sy * 64 + 32)) * 256) / KV[c];
               const int32_t d2 = ((ey * ey) >> 8) + ((ex * ex) >> 8);
-              KT[((c * 4 + sy) * 4 + sx) * 64 + j * 8 + k] = (uint16_t)(d2 >= R2 ? 0 : KER[(d2 * inv) >> 16]);
+              KT[((c * 4 + sy) * 4 + sx) * 96 + j * 8 + k] = (uint16_t)(d2 >= R2 ? 0 : KER[(d2 * inv) >> 16]);
             }
     }
   }
@@ -812,11 +817,11 @@ static void stampK(uint16_t* buf, int32_t x, int32_t y, int32_t c, int32_t v) {
   const int32_t ys = y - 128;
   const int32_t X0 = xs >> 8;
   const int32_t Y0 = ys >> 8;
-  const int32_t base = ((c * 4 + ((ys & 255) >> 6)) * 4 + ((xs & 255) >> 6)) * 64 + 27;
+  const int32_t base = ((c * 4 + ((ys & 255) >> 6)) * 4 + ((xs & 255) >> 6)) * 96 + 43;
   const int32_t k0 = imax(KK0[c], -X0);
   const int32_t k1 = imin(KK1[c], W - 1 - X0);
-  const int32_t j0 = imax(KK0[c], -Y0);
-  const int32_t j1 = imin(KK1[c], H - 1 - Y0);
+  const int32_t j0 = imax(KJ0[c], -Y0);
+  const int32_t j1 = imin(KJ1[c], H - 1 - Y0);
   for (int32_t j = j0; j <= j1; j++) {
     const uint16_t* row = KT + base + j * 8;
     uint16_t* o = buf + (Y0 + j) * W + X0;

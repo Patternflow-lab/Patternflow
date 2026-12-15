@@ -79,23 +79,26 @@ for (let i = 0; i <= 80; i++) {
 const KER = new Int32Array(257);
 for (let q = 0; q <= 256; q++) KER[q] = ((256 - q) * (256 - q)) >> 8;
 
-// a flame particle's kernel baked for four radii and sixteen places within an LED, 8 x 8 cells each,
-// the cell three left and three up from the one the particle is just past
+// a flame particle's kernel baked for four ages and sixteen places within an LED, 8 x 12 cells each,
+// the cell three left and five up from the one the particle is just past; an older flame is wider and drawn out upward
 const KC = [400, 540, 660, 760];
-const KK0 = [-1, -2, -2, -2];
-const KK1 = [2, 3, 3, 3];
-const KT = new Int32Array(4 * 16 * 64);
+const KV = [256, 256, 320, 400]; // how far up and down against across, in 256ths
+const KK0 = [-1, -1, -2, -2];
+const KK1 = [2, 2, 3, 3];
+const KJ0 = [-1, -1, -2, -4];
+const KJ1 = [2, 2, 3, 5];
+const KT = new Int32Array(4 * 16 * 96);
 for (let c = 0; c < 4; c++) {
   const R2 = (KC[c] * KC[c]) >> 8;
   const inv = Math.floor(16777216 / R2);
   for (let sy = 0; sy < 4; sy++)
     for (let sx = 0; sx < 4; sx++)
-      for (let j = 0; j < 8; j++)
+      for (let j = 0; j < 12; j++)
         for (let k = 0; k < 8; k++) {
           const ex = (k - 3) * 256 - (sx * 64 + 32);
-          const ey = (j - 3) * 256 - (sy * 64 + 32);
+          const ey = ((((j - 5) * 256 - (sy * 64 + 32)) * 256) / KV[c]) | 0;
           const d2 = ((ey * ey) >> 8) + ((ex * ex) >> 8);
-          KT[((c * 4 + sy) * 4 + sx) * 64 + j * 8 + k] = d2 >= R2 ? 0 : KER[(d2 * inv) >> 16];
+          KT[((c * 4 + sy) * 4 + sx) * 96 + j * 8 + k] = d2 >= R2 ? 0 : KER[(d2 * inv) >> 16];
         }
 }
 
@@ -363,7 +366,7 @@ function lerpK(tab, k) {
 const GAPS = [0, 30, 80, 150, 220, 300, 480, 760, 1250, 2000, 3000]; // bottom gap, 256ths of an LED, by Spacing
 const MOIST = [0, 0, 0, 0, 200, 700, 1400, 2200, 3000, 3600, 4096]; // a new log's water, by Damp
 const POPS = [90, 70, 52, 38, 26, 18, 12, 8, 5, 3, 2]; // sparks popping, by Damp
-const BUOY = [4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13]; // flame lift a step, by Draught
+const BUOY = [5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16]; // flame lift a step, by Draught
 const DECAY = [6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 16]; // flame cooling a step in 256ths, by Draught
 const EMIT = [4000, 4500, 5000, 5500, 6200, 6800, 7500, 8200, 8900, 9600, 10300]; // flame particles, by Draught
 const BURN = [5, 5, 6, 7, 8, 10, 11, 13, 14, 16, 18];
@@ -841,11 +844,11 @@ function stampK(buf, x, y, c, v) {
   const ys = y - 128;
   const X0 = xs >> 8;
   const Y0 = ys >> 8;
-  const base = ((c * 4 + ((ys & 255) >> 6)) * 4 + ((xs & 255) >> 6)) * 64 + 27;
+  const base = ((c * 4 + ((ys & 255) >> 6)) * 4 + ((xs & 255) >> 6)) * 96 + 43;
   const k0 = Math.max(KK0[c], -X0);
   const k1 = Math.min(KK1[c], W - 1 - X0);
-  const j0 = Math.max(KK0[c], -Y0);
-  const j1 = Math.min(KK1[c], H - 1 - Y0);
+  const j0 = Math.max(KJ0[c], -Y0);
+  const j1 = Math.min(KJ1[c], H - 1 - Y0);
   for (let j = j0; j <= j1; j++) {
     const row = base + j * 8;
     let o = (Y0 + j) * W + X0;
