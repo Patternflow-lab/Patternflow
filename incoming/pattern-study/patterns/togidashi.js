@@ -281,7 +281,7 @@ function dust(st, cxq8, cyq8, rq4) {
   const y0 = (cy >> 4) - ext;
   const c = (st.k4s + 4096) >> 5; // Flakes, 0..256
   const cc = c > 128 ? (c - 128) * 2 : 0; // how coarse: past the middle the dust is flakes
-  const th = cc < 64 ? 256 : 256 - (((cc - 64) * 200) >> 8);
+  const tl = cc < 64 ? 0 : ((cc - 64) * 200) >> 8;
   const rate = 40 + ((c * 40) >> 8);
   const { WET, GOLD, GD, FM, FB, BK } = st;
   for (let y = y0; y <= y0 + 2 * ext; y++) {
@@ -297,7 +297,7 @@ function dust(st, cxq8, cyq8, rq4) {
       if (d2 >= 32768) continue;
       const d = SQ[d2 >> 2];
       if (d >= rc) continue;
-      if (FB[i] >= th) continue; // a coarse flake falls in two by two
+      if (FB[i] < tl) continue; // a coarse flake falls in two by two, and the flakes that catch are the ones that shine
       const fall = (((rc - d) * rec) >> 8) * (256 - ((FM[i] * c) >> 10)) >> 8; // 0..256, a little mottled
       if (GD[i] > 0) {
         // new gold over old buried gold: the old is under the new lacquer now

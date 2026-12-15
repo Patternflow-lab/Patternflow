@@ -302,7 +302,7 @@ static void dust(int32_t cxq8, int32_t cyq8, int32_t rq4) {
   const int32_t y0 = (cy >> 4) - ext;
   const int32_t c = (k4s + 4096) >> 5;
   const int32_t cc = c > 128 ? (c - 128) * 2 : 0;
-  const int32_t th = cc < 64 ? 256 : 256 - (((cc - 64) * 200) >> 8);
+  const int32_t tl = cc < 64 ? 0 : ((cc - 64) * 200) >> 8;
   const int32_t rate = 40 + ((c * 40) >> 8);
   for (int32_t y = y0; y <= y0 + 2 * ext; y++) {
     if (y < 0 || y >= H) continue;
@@ -317,7 +317,7 @@ static void dust(int32_t cxq8, int32_t cyq8, int32_t rq4) {
       if (d2 >= 32768) continue;
       const int32_t d = SQ[d2 >> 2];
       if (d >= rc) continue;
-      if (FB[i] >= th) continue;
+      if (FB[i] < tl) continue;
       const int32_t fall = ((((rc - d) * rec) >> 8) * (256 - ((FM[i] * c) >> 10))) >> 8;
       if (GD[i] > 0) {
         GD[i] = 0;
