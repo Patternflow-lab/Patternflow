@@ -198,7 +198,7 @@ static void light() {
         const int dy = cy - LY[k];
         s += (2400 * 4096) / (2400 + dx * dx + dy * dy);
       }
-      LMAP[gy * GW + gx] = s > 8192 ? 8192 : s;
+      LMAP[gy * GW + gx] = s > 12288 ? 12288 : s;
     }
 }
 
@@ -489,7 +489,7 @@ void draw() {
     const int ang = (pa[i] >> 6) + ((140 * SIN[pp[i] >> 6]) >> 14);
     // as bright as the lamps make the water round it, and flashing when its face turns to one of them
     int lt = 24 + ((LMAP[(y >> 10) * GW + (x >> 10)] * 15) >> 8);
-    if (lt > 320) lt = 320;
+    if (lt > 448) lt = 448;
     int gl = 0;
     if (rr < 3)
       for (int k = 0; k < nl; k++) gl += GLF[(ang - LANG[k]) & 1023];
@@ -557,9 +557,9 @@ void draw() {
       const int fx = x & 3;
       const int hz = ((HZ[gy0 * GW + gx0] * (4 - fx) + HZ[gy0 * GW + gx1] * fx) * (4 - fy) + (HZ[gy1 * GW + gx0] * (4 - fx) + HZ[gy1 * GW + gx1] * fx) * fy) >> 4;
       const int hv = hz > 900 ? 900 : hz;
-      int r = 4 + ((hv * 70) >> 7) + ((hg * 150) >> 8);
-      int g = 2 + ((hv * 42) >> 7) + ((hg * 34) >> 8);
-      int b = 1 + ((hv * 6) >> 7) + ((hg * 4) >> 8);
+      int r = 4 + ((hv * 64) >> 6) + ((hg * 150) >> 8);
+      int g = 2 + ((hv * 50) >> 6) + ((hg * 34) >> 8);
+      int b = 1 + ((hv * 14) >> 6) + ((hg * 4) >> 8);
       const int p = y * W + x;
       const int bo = ACB[p];
       const int gl = ACG[p];

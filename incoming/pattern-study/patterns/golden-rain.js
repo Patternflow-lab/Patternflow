@@ -200,7 +200,7 @@ function light(st) {
         const dy = cy - LY[k];
         s += Math.floor((2400 * 4096) / (2400 + dx * dx + dy * dy));
       }
-      st.LMAP[gy * GW + gx] = s > 8192 ? 8192 : s;
+      st.LMAP[gy * GW + gx] = s > 12288 ? 12288 : s;
     }
 }
 
@@ -487,7 +487,7 @@ export function draw(display, params) {
     const ang = (st.pa[i] >> 6) + ((140 * SIN[st.pp[i] >> 6]) >> 14);
     // as bright as the lamps make the water round it, and flashing when its face turns to one of them
     let lt = 24 + ((st.LMAP[(y >> 10) * GW + (x >> 10)] * 15) >> 8);
-    if (lt > 320) lt = 320;
+    if (lt > 448) lt = 448;
     let gl = 0;
     if (rr < 3) for (let k = 0; k < nl; k++) gl += GLF[(ang - LANG[k]) & 1023];
     else for (let k = 0; k < nl; k++) gl += GLP[(ang - LANG[k]) & 1023];
@@ -558,9 +558,9 @@ export function draw(display, params) {
       const hz =
         ((HZ[gy0 * GW + gx0] * (4 - fx) + HZ[gy0 * GW + gx1] * fx) * (4 - fy) + (HZ[gy1 * GW + gx0] * (4 - fx) + HZ[gy1 * GW + gx1] * fx) * fy) >> 4;
       const hv = hz > 900 ? 900 : hz;
-      let r = 4 + ((hv * 70) >> 7) + ((hg * 150) >> 8);
-      let g = 2 + ((hv * 42) >> 7) + ((hg * 34) >> 8);
-      let b = 1 + ((hv * 6) >> 7) + ((hg * 4) >> 8);
+      let r = 4 + ((hv * 64) >> 6) + ((hg * 150) >> 8);
+      let g = 2 + ((hv * 50) >> 6) + ((hg * 34) >> 8);
+      let b = 1 + ((hv * 14) >> 6) + ((hg * 4) >> 8);
       const p = y * W + x;
       const bo = ACB[p];
       const gl = ACG[p];
