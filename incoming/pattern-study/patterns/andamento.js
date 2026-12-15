@@ -239,7 +239,8 @@ function planSome(st, rows) {
         if (e === ne) pd = d;
       }
       if (gh) {
-        const d = dist(st, MAXE, qx, qy);
+        // round the one prised away the hole stops two rows sooner, so its old echoes stay as a trace
+        const d = dist(st, MAXE, qx, qy) + 2 * rw;
         if (d < pd) pd = d;
       }
       st.PD[i] = pd > 32767 ? 32767 : pd;

@@ -206,7 +206,8 @@ static void planSome(int rows) {
         if (e == newe) pd = d;
       }
       if (ghost) {
-        const int32_t d = dist(MAXE, qx, qy);
+        // round the one prised away the hole stops two rows sooner, so its old echoes stay as a trace
+        const int32_t d = dist(MAXE, qx, qy) + 2 * rw;
         if (d < pd) pd = d;
       }
       PD[i] = (int16_t)(pd > 32767 ? 32767 : pd);
