@@ -833,7 +833,13 @@ function project(st, s, ZB, ZC) {
     let at = 0;
     let ats = 0;
     let k8 = 0;
-    for (let y = ylo; y <= yhi; y += sr, wy += wstep, ty += tstep, ey += ps, at += ats, k8--) {
+    // so is the wind's push along the wall, Q16 of Q4 cm: the rows read the
+    // tree along a straight line, and between two nodes of the wind's grid
+    // the push grows by the same step every row
+    let dq = 0;
+    let ddq = 0;
+    let jb = -2147483648;
+    for (let y = ylo; y <= yhi; y += sr, wy += wstep, ty += tstep, ey += ps, at += ats, k8--, dq += ddq) {
       if (k8 === 0) {
         at = fall(cxz + ey * ey);
         const e8 = ey + 8 * ps;
@@ -848,16 +854,25 @@ function project(st, s, ZB, ZC) {
       if (t <= 0) continue;
       if (row >= 0) {
         // the limbs here have moved along the wall by the wind's grid
-        const tyc = ty >> 16;
-        const j = tyc - 192;
-        let jj = j >> 6;
-        if (jj < 0) jj = 0;
-        if (jj > GX - 2) jj = GX - 2;
-        let f = j - (jj << 6);
-        if (f < 0) f = 0;
-        if (f > 64) f = 64;
-        const d = colD[jj] + (((colD[jj + 1] - colD[jj]) * f) >> 6);
-        const q = tyc * 16 - d - 32;
+        const jq = ty - 12582912; // along the grid from its first node, Q16 cm
+        if (jq >= jb) {
+          const jj = jq >> 22;
+          if (jj < 0) {
+            dq = colD[0] * 65536;
+            ddq = 0;
+            jb = 0;
+          } else if (jj > GX - 2) {
+            dq = colD[GX - 1] * 65536;
+            ddq = 0;
+            jb = 2147483647;
+          } else {
+            const df = colD[jj + 1] - colD[jj];
+            dq = colD[jj] * 65536 + df * ((jq - jj * 4194304) >> 6);
+            ddq = df * (tstep >> 6);
+            jb = (jj + 1) * 4194304;
+          }
+        }
+        const q = (ty >> 12) - (dq >> 16) - 32;
         if (q >= 0 && q < (TW - 1) << 6) {
           const fx = q & 63;
           const p0 = row + (q >> 6);

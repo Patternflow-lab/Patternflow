@@ -760,7 +760,10 @@ static void project(int s, int ZB, int ZC) {
     int at = 0;
     int ats = 0;
     int k8 = 0;
-    for (int y = ylo; y <= yhi; y += sr, wy += wstep, ty += tstep, ey += ps, at += ats, k8--) {
+    int dq = 0;
+    int ddq = 0;
+    int jb = INT32_MIN;
+    for (int y = ylo; y <= yhi; y += sr, wy += wstep, ty += tstep, ey += ps, at += ats, k8--, dq += ddq) {
       if (k8 == 0) {
         at = fall(cxz + ey * ey);
         const int e8 = ey + 8 * ps;
@@ -774,16 +777,25 @@ static void project(int s, int ZB, int ZC) {
       int t = ((SA[ai + w + 1] - SA[ai - w]) * INV[w]) >> 16;
       if (t <= 0) continue;
       if (row >= 0) {
-        const int tyc = ty >> 16;
-        const int j = tyc - 192;
-        int jj = j >> 6;
-        if (jj < 0) jj = 0;
-        if (jj > GX - 2) jj = GX - 2;
-        int f = j - (jj << 6);
-        if (f < 0) f = 0;
-        if (f > 64) f = 64;
-        const int d = colD[jj] + (((colD[jj + 1] - colD[jj]) * f) >> 6);
-        const int q = tyc * 16 - d - 32;
+        const int jq = ty - 12582912;
+        if (jq >= jb) {
+          const int jj = jq >> 22;
+          if (jj < 0) {
+            dq = colD[0] * 65536;
+            ddq = 0;
+            jb = 0;
+          } else if (jj > GX - 2) {
+            dq = colD[GX - 1] * 65536;
+            ddq = 0;
+            jb = INT32_MAX;
+          } else {
+            const int df = colD[jj + 1] - colD[jj];
+            dq = colD[jj] * 65536 + df * ((jq - jj * 4194304) >> 6);
+            ddq = df * (tstep >> 6);
+            jb = (jj + 1) * 4194304;
+          }
+        }
+        const int q = (ty >> 12) - (dq >> 16) - 32;
         if (q >= 0 && q < (TW - 1) << 6) {
           const int fx = q & 63;
           const uint8_t* tp = TT + row + (q >> 6);
