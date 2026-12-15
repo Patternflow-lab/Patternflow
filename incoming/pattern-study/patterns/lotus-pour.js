@@ -299,7 +299,7 @@ function place(st) {
   for (let i = 0; i < NS; i++) {
     const p = st.pr[i];
     const hgt = POND - (st.lu[i] >> 4);
-    const lean = (st.wind * hgt) >> 13;
+    const lean = (st.wind * hgt) >> 11;
     st.cx[i] = st.lt[i] + lean;
     st.cy[i] = POND * 16 + (((st.lu[i] - POND * 16) * p) >> 8);
     const a = st.th[i];
@@ -439,8 +439,8 @@ function step(st, ms) {
       st.tt[i] += ms;
       if (st.V[i] < c >> 2 || st.tt[i] > 2200) st.md[i] = 0;
     }
-    const flut = (((bm * (90 + (st.gust >> 5))) >> 12) * sn(Math.imul(st.tms, 41) + st.ph[i])) >> 14;
-    const rest = ((st.wind * 380) >> 12) + flut;
+    const flut = (((bm * (200 + (st.gust >> 4))) >> 12) * sn(Math.imul(st.tms, 41) + st.ph[i])) >> 14;
+    const rest = ((st.wind * 900) >> 12) + flut;
     let target = st.md[i] ? rest + st.md[i] * TIP : rest;
     if (st.wl[i]) target = rest + st.wl[i] * ((st.wi[i] * 41) >> 6);
     const ks = st.md[i] ? 46 : 24;
@@ -845,7 +845,7 @@ export function draw(display, params) {
   for (let y = POND; y < H; y++) {
     const sy = 2 * POND - 1 - y;
     const dpth = y - POND;
-    const wob = (bm >> 9) + 1;
+    const wob = (bm >> 8) + 1;
     const ph = Math.imul(t, 5) + y * 1900;
     let o = y * W * 3;
     for (let x = 0; x < W; x++) {

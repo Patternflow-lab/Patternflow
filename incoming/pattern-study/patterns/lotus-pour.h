@@ -239,7 +239,7 @@ static void place() {
   for (int i = 0; i < NS; i++) {
     const int p = pr[i];
     const int hgt = POND - (lu[i] >> 4);
-    const int lean = (wind * hgt) >> 13;
+    const int lean = (wind * hgt) >> 11;
     cxL[i] = lt[i] + lean;
     cyL[i] = POND * 16 + (((lu[i] - POND * 16) * p) >> 8);
     const int a = th[i];
@@ -372,8 +372,8 @@ static void step(int ms) {
       if (V[i] < (c >> 2) || tt[i] > 2200) md[i] = 0;
     }
     const int ang = (int32_t)(tms * 41u + (uint32_t)ph[i]);
-    const int flut = (((bm * (90 + (gust >> 5))) >> 12) * sn(ang)) >> 14;
-    const int rest = ((wind * 380) >> 12) + flut;
+    const int flut = (((bm * (200 + (gust >> 4))) >> 12) * sn(ang)) >> 14;
+    const int rest = ((wind * 900) >> 12) + flut;
     int target = md[i] ? rest + md[i] * TIP : rest;
     if (wl[i]) target = rest + wl[i] * ((wi[i] * 41) >> 6);
     const int ks = md[i] ? 46 : 24;
@@ -819,7 +819,7 @@ void draw() {
   }
   const int g4 = k4s + 4096;
   const int bm = (g4 * g4) >> 14;
-  const int wob = (bm >> 9) + 1;
+  const int wob = (bm >> 8) + 1;
   for (int y = POND; y < H; y++) {
     const int sy = 2 * POND - 1 - y;
     const int dpth = y - POND;
