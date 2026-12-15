@@ -11,15 +11,17 @@
 // LEDs. A step, 60 a second, moves the water and the ripples, walks up to 24
 // crabs, rolls and shoves up to 48 shells and pushes each pair that touches
 // apart; a line, when one forms, lays its places once, sixteen ways round.
-// A frame works out the ripple light over a half-size grid, gives each LED
-// the floor, the water or the rock, then draws each shell twice, its shadow
-// and itself, through a 48 x 48 table of the unit shell, and the claws and
-// legs as small splats. setup() builds the sine, the arctangent, the noise,
-// the pool and the shell table, 21.6 KB of statics with the crabs and shells,
-// and allocates the noise, the depth, the floor, the rock, the light, the
-// ripple grid, the shell table and the frame, 123 KB in all, once. Before the
-// first frame the pool runs eleven seconds. No libm call runs, and nothing
-// is allocated after setup().
+// A frame works out the ripple light over a half-size grid, every other row
+// of it in turn, and skips a cell no water LED reads. It gives each LED the
+// floor, the water or the rock, two LEDs at a time, then draws each shell
+// twice, its shadow and itself, through a 48 x 48 table of the unit shell,
+// only along the stretch of each row the shell covers, and the claws and legs
+// as small splats. setup() builds the sine, the arctangent, the noise, the
+// pool and the shell table, 13.8 KB of statics with the crabs and shells, and
+// allocates the noise, the depth, the floor, the rock, the light, the ripple
+// and foam grids, the shell table and the frame, 129.8 KB in all, once.
+// Before the first frame the pool runs eleven seconds. No libm call runs, and
+// nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -72,17 +74,20 @@ static const int32_t CAUS[11] = {40, 60, 80, 100, 115, 128, 140, 150, 150, 140, 
 static const int32_t DRIFT[11] = {2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 24};
 static const int32_t FOAMK[11] = {0, 0, 0, 0, 0, 0, 30, 70, 110, 150, 190};
 static const int32_t LAP[11] = {1, 2, 3, 4, 6, 8, 10, 13, 16, 20, 24};
-static const int32_t EMPT[11] = {0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 8};
+static const int32_t EMPT[11] = {0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3};
 static const int32_t LEVEL[11] = {215, 195, 175, 155, 135, 115, 95, 75, 55, 30, 0};
+static const int32_t CRABS[11] = {3, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15};
 
 static int16_t SIN[4096];
 static int16_t ATN[257];
-static int32_t CR[CW];
+static int32_t CR[CW + 1];
+static int32_t FR[CW + 1];
 
 static uint8_t* NZ = nullptr;
 static uint8_t* DEP = nullptr;
 static uint8_t* BGW = nullptr;
 static uint8_t* BGD = nullptr;
+static uint8_t* DMX = nullptr;
 static uint8_t* SZ = nullptr;
 static uint16_t* SLG = nullptr;
 static uint8_t* STH = nullptr;
@@ -90,6 +95,7 @@ static int8_t* SNA = nullptr;
 static int8_t* SNB = nullptr;
 static uint8_t* SMO = nullptr;
 static int32_t* CF = nullptr;
+static int32_t* FO = nullptr;
 static uint8_t* LT = nullptr;
 static uint8_t* FB = nullptr;
 
@@ -101,6 +107,7 @@ static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float queueK = 0.0f, crabsK = 2.0f, swellK = 0.0f, tideK = 0.06f;
 static int32_t level = 109, aT = 0, sgT = 0, sgP = -1, sgD = 1024, sgS = 0;
 static int32_t ox1 = 0, oy1 = 0, ox2 = 0, oy2 = 0, spawnT = 0;
+static int32_t drawn = 0;
 
 static int32_t sa[NS], sx[NS], sy[NS], svx[NS], svy[NS], sr[NS], sk[NS], sang[NS], socc[NS], sage[NS];
 static int32_t ca[NC], cs_[NC], cc[NC], cgr[NC], cm[NC], ch[NC], cw[NC], cg[NC], ct[NC];
@@ -109,8 +116,9 @@ static int32_t cbx[NC], cby[NC], ctg[NC];
 static int32_t lnA = 0, lnE = -1, lnN = 0, lnT = 0, lnI = 0;
 static int32_t lnC[NL], lnS[NL], lnX[NL], lnY[NL], lnF[NL];
 static int32_t SPOT[2];
+static int32_t LIE[NS];
 
-static bool ready() { return NZ && DEP && BGW && BGD && SZ && SLG && STH && SNA && SNB && SMO && CF && LT && FB; }
+static bool ready() { return NZ && DEP && DMX && BGW && BGD && SZ && SLG && STH && SNA && SNB && SMO && CF && FO && LT && FB; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -168,7 +176,7 @@ static int32_t log2q(int32_t v) {
   return e * 256 + m - 256;
 }
 
-static int32_t nzAt(int32_t x8, int32_t y8) {
+static inline int32_t nzAt(int32_t x8, int32_t y8) {
   const int32_t x = x8 >> 8;
   const int32_t y = y8 >> 8;
   const int32_t fx = x8 & 255;
@@ -287,7 +295,7 @@ static bool wants(int32_t c, int32_t s) { return fits(c, s) && sr[s] >= (sr[cs_[
 
 static void spawnCrab() {
   const int32_t left = rndInt(2);
-  const int32_t need = 600 + rndInt(220);
+  const int32_t need = 660 + rndInt(240);
   const int32_t r = (need * (276 + rndInt(60))) >> 8;
   const int32_t y = (20 + rndInt(88)) * 256;
   const int32_t x = left ? -6 * 256 : (W + 6) * 256;
@@ -327,8 +335,8 @@ static void arrive(int32_t fromTop) {
         }
     }
   }
-  int32_t r = pick >= 0 ? (cc[pick] * (300 + rndInt(120))) >> 8 : 1100 + rndInt(700);
-  r = r < 700 ? 700 : r > 1900 ? 1900 : r;
+  int32_t r = pick >= 0 ? (cc[pick] * (300 + rndInt(120))) >> 8 : 1210 + rndInt(770);
+  r = r < 770 ? 770 : r > 2090 ? 2090 : r;
   wetSpot();
   int32_t x;
   int32_t y;
@@ -530,7 +538,7 @@ static void step() {
   ox2 = (ox2 - ((drift * 2) / 3)) & 16383;
   oy2 = (oy2 + drift) & 32767;
 
-  const int32_t want = 3 + ((k2V * 14) >> 13);
+  const int32_t want = lerpK(CRABS, k2V - 4096);
   int32_t have = 0;
   for (int32_t c = 0; c < NC; c++)
     if (ca[c] && cm[c] != 6) have++;
@@ -584,6 +592,20 @@ static void step() {
     }
   }
 
+  int32_t gx = 0;
+  int32_t gy = 0;
+  int32_t gn = 0;
+  for (int32_t c = 0; c < NC; c++)
+    if (ca[c] && cm[c] != 5 && cm[c] != 6) {
+      gx += sx[cs_[c]] >> 4;
+      gy += sy[cs_[c]] >> 4;
+      gn++;
+    }
+  if (gn) {
+    gx = (gx / gn) << 4;
+    gy = (gy / gn) << 4;
+  }
+  const int32_t pull = (k1V * 200) >> 12;
   for (int32_t c = 0; c < NC; c++) {
     if (!ca[c]) continue;
     const int32_t m = cm[c];
@@ -705,6 +727,27 @@ static void step() {
         }
         const int32_t x = sx[s];
         const int32_t y = sy[s];
+        if (walk && pull > 0) {
+          const int32_t dx = (gx - x) >> 4;
+          const int32_t dy = (gy - y) >> 4;
+          if (dx * dx + dy * dy > 128 * 128) ch[c] = turnTo(ch[c], atan2i(dy, dx), pull);
+        } else if (walk && pull < 0) {
+          int32_t nd = 1 << 30;
+          int32_t nx = 0;
+          int32_t ny = 0;
+          for (int32_t o = 0; o < NC; o++) {
+            if (o == c || !ca[o]) continue;
+            const int32_t dx = (sx[cs_[o]] - x) >> 4;
+            const int32_t dy = (sy[cs_[o]] - y) >> 4;
+            const int32_t dd = dx * dx + dy * dy;
+            if (dd < nd) {
+              nd = dd;
+              nx = dx;
+              ny = dy;
+            }
+          }
+          if (nd < 480 * 480) ch[c] = turnTo(ch[c], (atan2i(ny, nx) + 2048) & 4095, -pull);
+        }
         if (depthAt(x, y) <= level) {
           const int32_t gx = depthAt(x + 512, y) - depthAt(x - 512, y);
           const int32_t gy = depthAt(x, y + 512) - depthAt(x, y - 512);
@@ -773,10 +816,13 @@ static void step() {
       sy[s] += ((sn(sgD) * push) >> 14) / held;
     }
   }
-  for (int32_t i = 0; i < NS; i++) {
-    if (sa[i] != 1) continue;
-    for (int32_t j = i + 1; j < NS; j++) {
-      if (sa[j] != 1) continue;
+  int32_t nl = 0;
+  for (int32_t i = 0; i < NS; i++)
+    if (sa[i] == 1) LIE[nl++] = i;
+  for (int32_t li = 0; li < nl; li++) {
+    const int32_t i = LIE[li];
+    for (int32_t lj = li + 1; lj < nl; lj++) {
+      const int32_t j = LIE[lj];
       const int32_t dx = (sx[j] - sx[i]) >> 4;
       const int32_t dy = (sy[j] - sy[i]) >> 4;
       const int32_t m = (sr[i] + sr[j] + 64) >> 4;
@@ -804,11 +850,35 @@ static void begin() {
   oy1 = rndInt(32768);
   ox2 = rndInt(16384);
   oy2 = rndInt(32768);
-  const int32_t want = 3 + ((k2V * 14) >> 13);
+  const int32_t want = lerpK(CRABS, k2V - 4096);
+  wetSpot();
+  const int32_t cx0 = SPOT[0];
+  const int32_t cy0 = SPOT[1];
+  const int32_t gather = k1V > 0 ? (k1V * 220) >> 12 : 0;
+  const int32_t tries = k1V < 0 ? 1 + ((-k1V * 4) >> 12) : 1;
   int32_t big = 0;
   for (int32_t k = 0; k < want; k++) {
-    wetSpot();
-    const int32_t need = 640 + rndInt(700);
+    int32_t bx = 0;
+    int32_t by = 0;
+    int32_t bd = -1;
+    for (int32_t t = 0; t < tries; t++) {
+      wetSpot();
+      int32_t nd = 1 << 30;
+      for (int32_t s = 0; s < NS; s++)
+        if (sa[s]) {
+          const int32_t dx = (sx[s] - SPOT[0]) >> 4;
+          const int32_t dy = (sy[s] - SPOT[1]) >> 4;
+          if (dx * dx + dy * dy < nd) nd = dx * dx + dy * dy;
+        }
+      if (nd > bd) {
+        bd = nd;
+        bx = SPOT[0];
+        by = SPOT[1];
+      }
+    }
+    SPOT[0] = bx + (((cx0 - bx) * gather) >> 8);
+    SPOT[1] = by + (((cy0 - by) * gather) >> 8);
+    const int32_t need = 700 + rndInt(770);
     const int32_t r = (need * (262 + rndInt(50))) >> 8;
     const int32_t kind = kindOf();
     const int32_t s = addShell(SPOT[0], SPOT[1], r, kind, rndInt(4096));
@@ -819,14 +889,14 @@ static void begin() {
   const int32_t empties = lerpK(EMPT, k3V);
   for (int32_t k = 0; k < empties; k++) {
     wetSpot();
-    const int32_t r = 700 + rndInt(800);
+    const int32_t r = 770 + rndInt(880);
     const int32_t kind = kindOf();
     const int32_t s = addShell(SPOT[0], SPOT[1], r, kind, rndInt(4096));
     if (s >= 0) sage[s] = -rndInt(600);
   }
   const int32_t bx = (22 + rndInt(20)) * 256;
   const int32_t by = (50 + rndInt(30)) * 256;
-  const int32_t br = ((big * 360) >> 8) > 1900 ? 1900 : (big * 360) >> 8;
+  const int32_t br = ((big * 360) >> 8) > 2090 ? 2090 : (big * 360) >> 8;
   const int32_t s = addShell(bx, by, br, 2, rndInt(4096));
   if (s >= 0) sage[s] = 61;
   for (int32_t k = 0; k < PRESTEPS; k++) step();
@@ -863,6 +933,7 @@ void setup() {
   if (!DEP) DEP = grabMem<uint8_t>(N);
   if (!BGW) BGW = grabMem<uint8_t>(N * 3);
   if (!BGD) BGD = grabMem<uint8_t>(N * 3);
+  if (!DMX) DMX = grabMem<uint8_t>(CW * CH);
   if (!SZ) SZ = grabMem<uint8_t>(T * T);
   if (!SLG) SLG = grabMem<uint16_t>(T * T);
   if (!STH) STH = grabMem<uint8_t>(T * T);
@@ -870,6 +941,7 @@ void setup() {
   if (!SNB) SNB = grabMem<int8_t>(T * T);
   if (!SMO) SMO = grabMem<uint8_t>(T * T);
   if (!CF) CF = grabMem<int32_t>(CW * CH);
+  if (!FO) FO = grabMem<int32_t>(CW * CH);
   if (!LT) LT = grabMem<uint8_t>(N);
   if (!FB) FB = grabMem<uint8_t>(N * 3);
   if (ready()) {
@@ -934,6 +1006,15 @@ void setup() {
         BGD[i * 3 + 1] = (uint8_t)((k * 136) >> 8);
         BGD[i * 3 + 2] = (uint8_t)((k * 118) >> 8);
       }
+    // the deepest LED each cell of the light is read for
+    for (int32_t cyc = 0; cyc < CH; cyc++)
+      for (int32_t cxc = 0; cxc < CW; cxc++) {
+        int32_t m = 0;
+        for (int32_t y = cyc * 2 - 1; y <= cyc * 2 + 1; y++)
+          for (int32_t x = cxc * 2 - 1; x <= cxc * 2 + 1; x++)
+            if (x >= 0 && x < W && y >= 0 && y < H && DEP[y * W + x] > m) m = DEP[y * W + x];
+        DMX[cyc * CW + cxc] = (uint8_t)m;
+      }
     // the unit shell
     for (int32_t j = 0; j < T; j++)
       for (int32_t i = 0; i < T; i++) {
@@ -973,6 +1054,7 @@ void setup() {
   sgS = 0;
   ox1 = oy1 = ox2 = oy2 = 0;
   spawnT = 0;
+  drawn = 0;
   lnA = 0;
   lnE = -1;
   lnN = 0;
@@ -1059,6 +1141,22 @@ static void limbs(int32_t c, int32_t px, int32_t py, int32_t ang, int32_t La, in
   limbAt(px, py, C, S, La + 80, (R * 90) >> 8, claw, 226, 92, 50);
 }
 
+static inline int32_t fdiv(int32_t n, int32_t d) { return n >= 0 ? n / d : -((-n + d - 1) / d); }
+
+// narrows k0..k1 to the steps k at which |v + k * st| < lim, keeping one step more each way
+static inline bool span(int32_t v, int32_t st, int32_t lim, int32_t* k0, int32_t* k1) {
+  if (st == 0) return v < lim && v > -lim;
+  if (st < 0) {
+    v = -v;
+    st = -st;
+  }
+  const int32_t lo = fdiv(-lim - v, st);
+  const int32_t hi = fdiv(lim - v, st) + 1;
+  if (lo > *k0) *k0 = lo;
+  if (hi < *k1) *k1 = hi;
+  return *k0 <= *k1;
+}
+
 static void shell(int32_t s, bool shadow) {
   const int32_t R = sr[s];
   const int32_t k = sk[s];
@@ -1066,25 +1164,43 @@ static void shell(int32_t s, bool shadow) {
   const int32_t ang = sang[s];
   const int32_t C = csn(ang);
   const int32_t S = sn(ang);
+  const int32_t LA = (90 * C + 110 * S) >> 7;
+  const int32_t LB = (110 * C - 90 * S) >> 7;
   const int32_t IA = ((T >> 1) << 16) / La;
   const int32_t IB = ((T >> 1) << 16) / R;
-  const int32_t ext = ((La > R ? La : R) >> 8) + 2;
-  const int32_t ox = shadow ? sx[s] + 320 : sx[s];
-  const int32_t oy = shadow ? sy[s] + 448 : sy[s];
-  const int32_t x0 = (ox >> 8) - ext;
-  const int32_t y0 = (oy >> 8) - ext;
-  const int32_t x1 = (ox >> 8) + ext;
-  const int32_t y1 = (oy >> 8) + ext;
+  const int32_t ex = ((iabs(La * C) + iabs(R * S)) >> 22) + 1;
+  const int32_t ey = ((iabs(La * S) + iabs(R * C)) >> 22) + 1;
+  const int32_t ox = shadow ? sx[s] + 448 : sx[s];
+  const int32_t oy = shadow ? sy[s] + 640 : sy[s];
+  const int32_t x0 = (ox >> 8) - ex;
+  const int32_t y0 = (oy >> 8) - ey;
+  const int32_t x1 = (ox >> 8) + ex;
+  const int32_t y1 = (oy >> 8) + ey;
   const int32_t occ = socc[s];
   const int32_t wh = KWH[k];
   const int32_t nb = KNB[k];
   const int32_t c6 = k * 6;
+  const int32_t xs = x0 < 0 ? 0 : x0;
+  const int32_t xe = x1 < W - 1 ? x1 : W - 1;
+  const int32_t stepA = C << 8;
+  const int32_t stepB = S << 8;
+  // a pixel the table takes lies within La + 8 along and R + 8 across, a little
+  // more than the table's own edge; only the LEDs of a row inside both are tried
+  const int32_t limA = (La + 9) * 16384;
+  const int32_t limB = (R + 9) * 16384;
   for (int32_t y = y0 < 0 ? 0 : y0; y <= y1 && y < H; y++) {
     const int32_t dy = y * 256 + 128 - oy;
-    for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
-      const int32_t dx = x * 256 + 128 - ox;
-      const int32_t a = (dx * C + dy * S) >> 14;
-      const int32_t b = (dy * C - dx * S) >> 14;
+    const int32_t dx0 = xs * 256 + 128 - ox;
+    int32_t A = dx0 * C + dy * S;
+    int32_t B = dy * C - dx0 * S;
+    int32_t k0 = 0;
+    int32_t k1 = xe - xs;
+    if (!span(A, stepA, limA, &k0, &k1) || !span(B, -stepB, limB, &k0, &k1)) continue;
+    A += k0 * stepA;
+    B -= k0 * stepB;
+    for (int32_t x = xs + k0; x <= xs + k1; x++, A += stepA, B -= stepB) {
+      const int32_t a = A >> 14;
+      const int32_t b = B >> 14;
       const int32_t ti = ((a * IA) >> 16) + (T >> 1);
       const int32_t tj = ((b * IB) >> 16) + (T >> 1);
       if (ti < 0 || ti >= T || tj < 0 || tj >= T) continue;
@@ -1093,16 +1209,14 @@ static void shell(int32_t s, bool shadow) {
       if (!z) continue;
       const int32_t o = (y * W + x) * 3;
       if (shadow) {
-        FB[o] = (uint8_t)((FB[o] * 150) >> 8);
-        FB[o + 1] = (uint8_t)((FB[o + 1] * 150) >> 8);
-        FB[o + 2] = (uint8_t)((FB[o + 2] * 156) >> 8);
+        FB[o] = (uint8_t)((FB[o] * 116) >> 8);
+        FB[o + 1] = (uint8_t)((FB[o + 1] * 116) >> 8);
+        FB[o + 2] = (uint8_t)((FB[o + 2] * 124) >> 8);
         continue;
       }
       const int32_t na = SNA[q];
       const int32_t nbv = SNB[q];
-      const int32_t nx = (na * C - nbv * S) >> 14;
-      const int32_t ny = (na * S + nbv * C) >> 14;
-      const int32_t dot = (z * 150 - nx * 90 - ny * 110) >> 8;
+      const int32_t dot = (z * 150 - ((na * LA + nbv * LB) >> 7)) >> 8;
       int32_t sh = 96 + dot;
       if (sh < 40) sh = 40;
       const int32_t ph = ((SLG[q] * wh) >> 8) + STH[q];
@@ -1145,6 +1259,73 @@ static void bare(int32_t c) {
   limbs(c, cbx[c], cby[c], ch[c], (n * 120) >> 8, (n * 150) >> 8, true);
 }
 
+// one LED of a row: the floor under water or the rock above it
+template <bool FOAM>
+static inline void waterLed(int32_t x, int32_t c0, int32_t fv, const uint8_t* dep, uint8_t* lt8, uint8_t* fb,
+                            const uint8_t* bgw, const uint8_t* bgd, int32_t lvl, int32_t caus, int32_t k0, int32_t ra0, int32_t ga0, int32_t ba0) {
+  const int32_t o = x * 3;
+  const int32_t d = dep[x];
+  int32_t r;
+  int32_t g;
+  int32_t b;
+  if (d > lvl) {
+    const int32_t lt = (c0 * caus) >> 8;
+    lt8[x] = (uint8_t)lt;
+    int32_t m = 176 + ((lt * 3) >> 1);
+    const int32_t shl = d - lvl;
+    if (shl < 10) m += (10 - shl) * 6;
+    if (FOAM) {
+      const int32_t tb = fv;
+      const int32_t m2 = (m * (256 - tb)) >> 8;
+      r = ((bgw[o] * m2) >> 8) + (tb >> 1);
+      g = ((bgw[o + 1] * m2) >> 8) + ((tb * 150) >> 8);
+      b = ((bgw[o + 2] * m2) >> 8) + ((tb * 120) >> 8);
+    } else {
+      const int32_t m2 = (m * k0) >> 8;
+      r = ((bgw[o] * m2) >> 8) + ra0;
+      g = ((bgw[o + 1] * m2) >> 8) + ga0;
+      b = ((bgw[o + 2] * m2) >> 8) + ba0;
+    }
+  } else {
+    lt8[x] = 0;
+    r = bgd[o];
+    g = bgd[o + 1];
+    b = bgd[o + 2];
+    const int32_t up = lvl - d;
+    if (up < 14) {
+      const int32_t k = up < 2 ? 300 : 170 + up * 5;
+      r = (r * k) >> 8;
+      g = (g * k) >> 8;
+      b = (b * k) >> 8;
+    }
+  }
+  fb[o] = (uint8_t)(r > 255 ? 255 : r);
+  fb[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+  fb[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+}
+
+// a row of the pool, two LEDs to a cell of the light: the even one takes the cell, the odd one halfway to the next
+template <bool FOAM>
+static void waterRow(int32_t y, int32_t lvl, int32_t caus, int32_t k0, int32_t ra0, int32_t ga0, int32_t ba0) {
+  const uint8_t* dep = DEP + y * W;
+  uint8_t* lt8 = LT + y * W;
+  uint8_t* fb = FB + y * W * 3;
+  const uint8_t* bgw = BGW + y * W * 3;
+  const uint8_t* bgd = BGD + y * W * 3;
+  for (int32_t xa = 0; xa < CW; xa++) {
+    const int32_t c = CR[xa];
+    const int32_t c1 = c + ((CR[xa + 1] - c) >> 1);
+    int32_t f = 0;
+    int32_t f1 = 0;
+    if (FOAM) {
+      f = FR[xa];
+      f1 = f + ((FR[xa + 1] - f) >> 1);
+    }
+    waterLed<FOAM>(xa * 2, c, f, dep, lt8, fb, bgw, bgd, lvl, caus, k0, ra0, ga0, ba0);
+    waterLed<FOAM>(xa * 2 + 1, c1, f1, dep, lt8, fb, bgw, bgd, lvl, caus, k0, ra0, ga0, ba0);
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!ready() || !inited) {
@@ -1155,70 +1336,102 @@ void draw() {
   const int32_t caus = lerpK(CAUS, k3) + ((sgS * 60) >> 8);
   const int32_t turb = lerpK(TURB, k3) + ((sgS * lerpK(FOAMK, k3)) >> 9);
   const int32_t foam = lerpK(FOAMK, k3);
-  for (int32_t cyc = 0; cyc < CH; cyc++)
-    for (int32_t cxc = 0; cxc < CW; cxc++) {
-      const int32_t n1 = nzAt(cxc * 512 + ox1, cyc * 512 + oy1);
-      const int32_t n2 = nzAt(cxc * 384 + ox2, cyc * 384 + oy2);
-      int32_t v = 255 - iabs(n1 + n2 - 255) * 3;
-      if (v < 0) v = 0;
-      CF[cyc * CW + cxc] = (v * v) >> 8;
-    }
   const int32_t lvl = level;
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t ya = y >> 1;
-    const int32_t yb = ya + 1 < CH ? ya + 1 : ya;
-    const int32_t yw = (y & 1) * 128;
-    for (int32_t cxc = 0; cxc < CW; cxc++) {
-      const int32_t a = CF[ya * CW + cxc];
-      CR[cxc] = a + (((CF[yb * CW + cxc] - a) * yw) >> 8);
-    }
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t i = y * W + x;
-      const int32_t o = i * 3;
-      const int32_t d = DEP[i];
-      int32_t r;
-      int32_t g;
-      int32_t b;
-      if (d > lvl) {
-        const int32_t xa = x >> 1;
-        const int32_t xb = xa + 1 < CW ? xa + 1 : xa;
-        const int32_t c0 = CR[xa] + (((CR[xb] - CR[xa]) * ((x & 1) * 128)) >> 8);
-        const int32_t lt = (c0 * caus) >> 8;
-        LT[i] = (uint8_t)(lt > 255 ? 255 : lt);
-        int32_t m = 176 + ((lt * 3) >> 1);
-        const int32_t shl = d - lvl;
-        if (shl < 10) m += (10 - shl) * 6;
-        r = (BGW[o] * m) >> 8;
-        g = (BGW[o + 1] * m) >> 8;
-        b = (BGW[o + 2] * m) >> 8;
-        if (turb) {
-          int32_t tb = turb;
-          if (foam) {
-            const int32_t f = nzAt(x * 160 + (ox2 >> 1), y * 160 + oy1) - 150;
-            if (f > 0) tb += (f * foam) >> 6;
-          }
-          if (tb > 200) tb = 200;
-          r += ((128 - r) * tb) >> 8;
-          g += ((150 - g) * tb) >> 8;
-          b += ((120 - b) * tb) >> 8;
-        }
-      } else {
-        LT[i] = 0;
-        r = BGD[o];
-        g = BGD[o + 1];
-        b = BGD[o + 2];
-        const int32_t up = lvl - d;
-        if (up < 14) {
-          const int32_t k = up < 2 ? 300 : 170 + up * 5;
-          r = (r * k) >> 8;
-          g = (g * k) >> 8;
-          b = (b * k) >> 8;
+  // the ripple light: nzAt over the grid, written out. The first layer steps two
+  // whole cells of the noise a cell, so its weights are the same everywhere.
+  {
+    const int32_t f1x = ox1 & 255;
+    const int32_t f1y = oy1 & 255;
+    const int32_t X1 = ox1 >> 8;
+    const int32_t Y1 = oy1 >> 8;
+    // the foam steps one whole cell of the noise a cell, so its weights are the same everywhere too
+    const int32_t ffx = (ox2 >> 1) & 255;
+    const int32_t ffy = oy1 & 255;
+    const int32_t FX = (ox2 >> 1) >> 8;
+    const int32_t FY = oy1 >> 8;
+    const int32_t half = drawn++ ? 2 : 1;
+    for (int32_t cyc = drawn & 1; cyc < CH; cyc += half) {
+      const uint8_t* rA = NZ + ((cyc * 2 + Y1) & 127) * W;
+      const uint8_t* rB = NZ + ((cyc * 2 + Y1 + 1) & 127) * W;
+      const int32_t y2 = cyc * 384 + oy2;
+      const int32_t f2y = y2 & 255;
+      const uint8_t* sA = NZ + ((y2 >> 8) & 127) * W;
+      const uint8_t* sB = NZ + (((y2 >> 8) + 1) & 127) * W;
+      int32_t* row = CF + cyc * CW;
+      const uint8_t* dmx = DMX + cyc * CW;
+      for (int32_t cxc = 0; cxc < CW; cxc++) {
+        if (dmx[cxc] <= lvl) continue;
+        const int32_t xa = (cxc * 2 + X1) & 63;
+        const int32_t xb = (xa + 1) & 63;
+        const int32_t a1 = rA[xa];
+        const int32_t c1 = rB[xa];
+        const int32_t t1 = a1 + (((rA[xb] - a1) * f1x) >> 8);
+        const int32_t u1 = c1 + (((rB[xb] - c1) * f1x) >> 8);
+        const int32_t n1 = t1 + (((u1 - t1) * f1y) >> 8);
+        const int32_t x2 = cxc * 384 + ox2;
+        const int32_t f2x = x2 & 255;
+        const int32_t za = (x2 >> 8) & 63;
+        const int32_t zb = ((x2 >> 8) + 1) & 63;
+        const int32_t a2 = sA[za];
+        const int32_t c2 = sB[za];
+        const int32_t t2 = a2 + (((sA[zb] - a2) * f2x) >> 8);
+        const int32_t u2 = c2 + (((sB[zb] - c2) * f2x) >> 8);
+        const int32_t n2 = t2 + (((u2 - t2) * f2y) >> 8);
+        int32_t v = 255 - iabs(n1 + n2 - 255) * 3;
+        if (v < 0) v = 0;
+        row[cxc] = (v * v) >> 8;
+      }
+      if (foam) {
+        int32_t* frow = FO + cyc * CW;
+        const uint8_t* qA = NZ + ((cyc + FY) & 127) * W;
+        const uint8_t* qB = NZ + ((cyc + FY + 1) & 127) * W;
+        for (int32_t cxc = 0; cxc < CW; cxc++) {
+          if (dmx[cxc] <= lvl) continue;
+          const int32_t xa = (cxc + FX) & 63;
+          const int32_t xb = (xa + 1) & 63;
+          const int32_t a = qA[xa];
+          const int32_t c = qB[xa];
+          const int32_t t = a + (((qA[xb] - a) * ffx) >> 8);
+          const int32_t u = c + (((qB[xb] - c) * ffx) >> 8);
+          const int32_t f = t + (((u - t) * ffy) >> 8) - 150;
+          const int32_t tb = turb + (f > 0 ? (f * foam) >> 6 : 0);
+          frow[cxc] = tb > 200 ? 200 : tb;
         }
       }
-      FB[o] = (uint8_t)(r > 255 ? 255 : r);
-      FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-      FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
     }
+  }
+  const int32_t tb0 = turb > 200 ? 200 : turb;
+  const int32_t k0 = 256 - tb0;
+  const int32_t ra0 = tb0 >> 1;
+  const int32_t ga0 = (tb0 * 150) >> 8;
+  const int32_t ba0 = (tb0 * 120) >> 8;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t ya = (y >> 1) * CW;
+    const int32_t yb = (y >> 1) + 1 < CH ? ya + CW : ya;
+    if (y & 1) {
+      for (int32_t cxc = 0; cxc < CW; cxc++) {
+        const int32_t a = CF[ya + cxc];
+        CR[cxc] = a + ((CF[yb + cxc] - a) >> 1);
+      }
+    } else {
+      for (int32_t cxc = 0; cxc < CW; cxc++) CR[cxc] = CF[ya + cxc];
+    }
+    CR[CW] = CR[CW - 1];
+    if (foam) {
+      if (y & 1) {
+        for (int32_t cxc = 0; cxc < CW; cxc++) {
+          const int32_t a = FO[ya + cxc];
+          FR[cxc] = a + ((FO[yb + cxc] - a) >> 1);
+        }
+      } else {
+        for (int32_t cxc = 0; cxc < CW; cxc++) FR[cxc] = FO[ya + cxc];
+      }
+      FR[CW] = FR[CW - 1];
+    }
+    if (foam)
+      waterRow<true>(y, lvl, caus, 0, 0, 0, 0);
+    else
+      waterRow<false>(y, lvl, caus, k0, ra0, ga0, ba0);
   }
   for (int32_t s = 0; s < NS; s++)
     if (sa[s]) shell(s, true);

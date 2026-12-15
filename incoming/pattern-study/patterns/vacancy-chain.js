@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Vacancy Chain
 // Family:  vacancychain
-// Idea:    Hermit crabs in a rock pool outgrow their shells, and when an empty shell washes in that is too big for most of them they gather beside it in a line from biggest to smallest, each holding the shell ahead, until the biggest moves in and the whole line trades up in a rush, every crab into the shell the one ahead just left, so one new shell rehouses a dozen crabs and the smallest shell is left lying.
+// Idea:    Hermit crabs in a rock pool outgrow their shells, and when an empty shell washes in that is too big for most of them they gather beside it in a line from biggest to smallest, each holding the shell ahead, until the biggest moves in and the whole line trades up in a rush, every crab into the shell the one ahead just left, so one new shell rehouses up to nine crabs and the smallest shell is left lying.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Queue=-1..1, Crabs=0..4, Swell=-1..1, Tide=-1..1
 //
-// Knob 1: Queue. How the crabs share a new shell: at -1 one crab at a time walks over, moves in and leaves its old shell for the next to find, at the opening a handful wait in a short line, at 1 every crab that could trade up queues in one long line sorted by size and the whole line moves in a rush.
-// Knob 2: Crabs. How many crabs live in the pool: at 0 three, at the opening ten, at 4 a crowd of seventeen.
+// Knob 1: Queue. How the crabs keep together and share a new shell: at -1 each keeps to its own patch of the pool and one crab at a time walks over, moves in and leaves its old shell for the next to find, at the opening they keep loosely together and a handful wait in a short line, at 1 they live as one crowd and every crab that could trade up queues in one long line sorted by size, so the whole line moves in a rush.
+// Knob 2: Crabs. How many crabs live in the pool: at 0 three, at the opening ten, at 4 fifteen.
 // Knob 3: Swell. How much sea reaches the pool: at -1 glassy still water where a shell turns up every few minutes, at the opening a surge now and then that brings a shell, at 1 rough water clouded with sand and foam that rolls shells in and out all the time and shoves the crabs about.
 // Knob 4: Tide. How far the water stands: at -1 low tide, a small pool in the middle of wet rock where the crabs crowd, at the opening most of the panel under water with rocks showing at the edges, at 1 the whole panel under water.
 //
@@ -191,6 +191,17 @@ const BGD = new Uint8Array(N * 3);
     }
 }
 
+// the deepest LED each cell of the light is read for: a cell lit for no LED under water is skipped
+const DMX = new Uint8Array(CW * CH);
+for (let cy = 0; cy < CH; cy++)
+  for (let cx = 0; cx < CW; cx++) {
+    let m = 0;
+    for (let y = cy * 2 - 1; y <= cy * 2 + 1; y++)
+      for (let x = cx * 2 - 1; x <= cx * 2 + 1; x++)
+        if (x >= 0 && x < W && y >= 0 && y < H && DEP[y * W + x] > m) m = DEP[y * W + x];
+    DMX[cy * CW + cx] = m;
+  }
+
 // the unit shell, seen from above, apex toward -a, mouth toward +a, across b:
 // its height, its whorl (log of the distance from the apex, 256ths), the angle
 // round the apex, its slope, and its mouth
@@ -262,8 +273,9 @@ const CAUS = [40, 60, 80, 100, 115, 128, 140, 150, 150, 140, 120]; // the ripple
 const DRIFT = [2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 24]; // how fast the ripples move
 const FOAMK = [0, 0, 0, 0, 0, 0, 30, 70, 110, 150, 190];
 const LAP = [1, 2, 3, 4, 6, 8, 10, 13, 16, 20, 24]; // the water's lapping
-const EMPT = [0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 8]; // shells lying empty at the start, by Swell
+const EMPT = [0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3]; // shells lying empty at the start, by Swell
 const LEVEL = [215, 195, 175, 155, 135, 115, 95, 75, 55, 30, 0]; // the waterline, by Tide
+const CRABS = [3, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15]; // crabs in the pool, by Crabs
 
 // -------- state --------
 
@@ -299,6 +311,7 @@ function newState() {
     ox2: 0,
     oy2: 0,
     spawnT: 0,
+    drawn: 0, // frames drawn: the light is worked out over every other row of cells a frame
     // shells
     sa: new Int32Array(NS), // 0 none, 1 lying or carried, 2 rolling in, 3 rolling out
     sx: new Int32Array(NS), // 256ths of an LED
@@ -430,7 +443,7 @@ function wants(st, c, s) {
 // a crab walks in from a side with a small shell
 function spawnCrab(st) {
   const left = rndInt(st, 2);
-  const need = 600 + rndInt(st, 220);
+  const need = 660 + rndInt(st, 240);
   const r = (need * (276 + rndInt(st, 60))) >> 8;
   const y = (20 + rndInt(st, 88)) * 256;
   const x = left ? -6 * 256 : (W + 6) * 256;
@@ -470,8 +483,8 @@ function arrive(st, fromTop) {
         }
     }
   }
-  let r = pick >= 0 ? (st.cc[pick] * (300 + rndInt(st, 120))) >> 8 : 1100 + rndInt(st, 700);
-  r = r < 700 ? 700 : r > 1900 ? 1900 : r;
+  let r = pick >= 0 ? (st.cc[pick] * (300 + rndInt(st, 120))) >> 8 : 1210 + rndInt(st, 770);
+  r = r < 770 ? 770 : r > 2090 ? 2090 : r;
   wetSpot(st, SPOT);
   let x;
   let y;
@@ -675,7 +688,7 @@ function step(st) {
   st.oy2 = (st.oy2 + drift) & 32767;
 
   // crabs come and go toward the number the knob asks for
-  const want = 3 + ((st.k2 * 14) >> 13);
+  const want = lerpK(CRABS, st.k2 - 4096);
   let have = 0;
   for (let c = 0; c < NC; c++) if (st.ca[c] && st.cm[c] !== 6) have++;
   if (st.spawnT > 0) st.spawnT--;
@@ -726,7 +739,21 @@ function step(st) {
     }
   }
 
-  // crabs
+  // crabs; where the crowd is, for Queue
+  let gx = 0;
+  let gy = 0;
+  let gn = 0;
+  for (let c = 0; c < NC; c++)
+    if (st.ca[c] && st.cm[c] !== 5 && st.cm[c] !== 6) {
+      gx += st.sx[st.cs[c]] >> 4;
+      gy += st.sy[st.cs[c]] >> 4;
+      gn++;
+    }
+  if (gn) {
+    gx = ((gx / gn) | 0) << 4;
+    gy = ((gy / gn) | 0) << 4;
+  }
+  const pull = (st.k1 * 200) >> 12; // + toward the crowd, - away from the nearest crab
   for (let c = 0; c < NC; c++) {
     if (!st.ca[c]) continue;
     const m = st.cm[c];
@@ -853,6 +880,29 @@ function step(st) {
         }
         const x = st.sx[s];
         const y = st.sy[s];
+        if (walk && pull > 0) {
+          // a crab that queues keeps near the others
+          const dx = (gx - x) >> 4;
+          const dy = (gy - y) >> 4;
+          if (dx * dx + dy * dy > 128 * 128) st.ch[c] = turnTo(st.ch[c], atan2i(dy, dx), pull);
+        } else if (walk && pull < 0) {
+          // a crab that does not keeps away from the nearest one
+          let nd = 1 << 30;
+          let nx = 0;
+          let ny = 0;
+          for (let o = 0; o < NC; o++) {
+            if (o === c || !st.ca[o]) continue;
+            const dx = (st.sx[st.cs[o]] - x) >> 4;
+            const dy = (st.sy[st.cs[o]] - y) >> 4;
+            const dd = dx * dx + dy * dy;
+            if (dd < nd) {
+              nd = dd;
+              nx = dx;
+              ny = dy;
+            }
+          }
+          if (nd < 480 * 480) st.ch[c] = turnTo(st.ch[c], (atan2i(ny, nx) + 2048) & 4095, -pull);
+        }
         if (depthAt(x, y) <= st.level) {
           // on the rock: back to the water
           const gx = depthAt(x + 512, y) - depthAt(x - 512, y);
@@ -956,11 +1006,36 @@ function begin(st) {
   st.oy1 = rndInt(st, 32768);
   st.ox2 = rndInt(st, 16384);
   st.oy2 = rndInt(st, 32768);
-  const want = 3 + ((st.k2 * 14) >> 13);
+  const want = lerpK(CRABS, st.k2 - 4096);
+  // where the crowd lives, for crabs that queue; crabs that do not each take the most open of a few spots
+  wetSpot(st, SPOT);
+  const cx0 = SPOT[0];
+  const cy0 = SPOT[1];
+  const gather = st.k1 > 0 ? (st.k1 * 220) >> 12 : 0;
+  const tries = st.k1 < 0 ? 1 + ((-st.k1 * 4) >> 12) : 1;
   let big = 0;
   for (let k = 0; k < want; k++) {
-    wetSpot(st, SPOT);
-    const need = 640 + rndInt(st, 700);
+    let bx = 0;
+    let by = 0;
+    let bd = -1;
+    for (let t = 0; t < tries; t++) {
+      wetSpot(st, SPOT);
+      let nd = 1 << 30;
+      for (let s = 0; s < NS; s++)
+        if (st.sa[s]) {
+          const dx = (st.sx[s] - SPOT[0]) >> 4;
+          const dy = (st.sy[s] - SPOT[1]) >> 4;
+          if (dx * dx + dy * dy < nd) nd = dx * dx + dy * dy;
+        }
+      if (nd > bd) {
+        bd = nd;
+        bx = SPOT[0];
+        by = SPOT[1];
+      }
+    }
+    SPOT[0] = bx + (((cx0 - bx) * gather) >> 8);
+    SPOT[1] = by + (((cy0 - by) * gather) >> 8);
+    const need = 700 + rndInt(st, 770);
     const r = (need * (262 + rndInt(st, 50))) >> 8;
     const s = addShell(st, SPOT[0], SPOT[1], r, kindOf(st), rndInt(st, 4096));
     if (s < 0) break;
@@ -971,11 +1046,11 @@ function begin(st) {
   const empties = lerpK(EMPT, st.k3);
   for (let k = 0; k < empties; k++) {
     wetSpot(st, SPOT);
-    const s = addShell(st, SPOT[0], SPOT[1], 700 + rndInt(st, 800), kindOf(st), rndInt(st, 4096));
+    const s = addShell(st, SPOT[0], SPOT[1], 770 + rndInt(st, 880), kindOf(st), rndInt(st, 4096));
     if (s >= 0) st.sage[s] = -rndInt(st, 600);
   }
   // and the big one that has just washed in
-  const s = addShell(st, (22 + rndInt(st, 20)) * 256, (50 + rndInt(st, 30)) * 256, ((big * 360) >> 8) > 1900 ? 1900 : (big * 360) >> 8, 2, rndInt(st, 4096));
+  const s = addShell(st, (22 + rndInt(st, 20)) * 256, (50 + rndInt(st, 30)) * 256, ((big * 360) >> 8) > 2090 ? 2090 : (big * 360) >> 8, 2, rndInt(st, 4096));
   if (s >= 0) st.sage[s] = 61;
   // shells settle apart before anyone moves
   for (let k = 0; k < PRESTEPS; k++) step(st);
@@ -1002,8 +1077,10 @@ export function update(dt, input, params) {
 
 const FB = new Uint8Array(N * 3);
 const CF = new Int32Array(CW * CH); // the ripple light, half size
-const CR = new Int32Array(CW); // one row of it
-const LT = new Uint8Array(N); // the light each LED got, 0..255, for the shells on it
+const FO = new Int32Array(CW * CH); // the sand and foam in the water, half size
+const CR = new Int32Array(CW + 1); // one row of each, the last cell twice
+const FR = new Int32Array(CW + 1);
+const LT = new Uint8Array(N); // the light each LED got, 0..208, for the shells on it
 
 export function draw(display, params) {
   const st = params.st;
@@ -1012,23 +1089,38 @@ export function draw(display, params) {
   const caus = lerpK(CAUS, k3) + ((st.sgS * 60) >> 8);
   const turb = lerpK(TURB, k3) + ((st.sgS * lerpK(FOAMK, k3)) >> 9);
   const foam = lerpK(FOAMK, k3);
-  for (let cy = 0; cy < CH; cy++)
+  const lvl = st.level;
+  const half = st.drawn++ ? 2 : 1;
+  for (let cy = st.drawn & 1; cy < CH; cy += half)
     for (let cx = 0; cx < CW; cx++) {
+      if (DMX[cy * CW + cx] <= lvl) continue;
       const n1 = nzAt(cx * 512 + st.ox1, cy * 512 + st.oy1);
       const n2 = nzAt(cx * 384 + st.ox2, cy * 384 + st.oy2);
       let v = 255 - Math.abs(n1 + n2 - 255) * 3;
       if (v < 0) v = 0;
       CF[cy * CW + cx] = (v * v) >> 8;
+      if (foam) {
+        // where the foam lies the water is paler still
+        const f = nzAt(cx * 256 + (st.ox2 >> 1), cy * 256 + st.oy1) - 150;
+        const tb = turb + (f > 0 ? (f * foam) >> 6 : 0);
+        FO[cy * CW + cx] = tb > 200 ? 200 : tb;
+      }
     }
-  const lvl = st.level;
+  // with no foam the sand in the water is the same everywhere
+  const tb0 = turb > 200 ? 200 : turb;
   for (let y = 0; y < H; y++) {
-    const ya = y >> 1;
-    const yb = ya + 1 < CH ? ya + 1 : ya;
-    const yw = (y & 1) * 128;
+    const ya = (y >> 1) * CW;
+    const yb = (y >> 1) + 1 < CH ? ya + CW : ya;
     for (let cx = 0; cx < CW; cx++) {
-      const a = CF[ya * CW + cx];
-      CR[cx] = a + (((CF[yb * CW + cx] - a) * yw) >> 8);
+      const a = CF[ya + cx];
+      CR[cx] = y & 1 ? a + ((CF[yb + cx] - a) >> 1) : a;
+      if (foam) {
+        const fa = FO[ya + cx];
+        FR[cx] = y & 1 ? fa + ((FO[yb + cx] - fa) >> 1) : fa;
+      }
     }
+    CR[CW] = CR[CW - 1];
+    FR[CW] = FR[CW - 1];
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const o = i * 3;
@@ -1038,28 +1130,19 @@ export function draw(display, params) {
       let b;
       if (d > lvl) {
         const xa = x >> 1;
-        const xb = xa + 1 < CW ? xa + 1 : xa;
-        const c0 = CR[xa] + (((CR[xb] - CR[xa]) * ((x & 1) * 128)) >> 8);
+        const c0 = x & 1 ? CR[xa] + ((CR[xa + 1] - CR[xa]) >> 1) : CR[xa];
         const lt = (c0 * caus) >> 8;
-        LT[i] = lt > 255 ? 255 : lt;
+        LT[i] = lt;
         let m = 176 + ((lt * 3) >> 1);
         // shallow water at the edge is bright
         const sh = d - lvl;
         if (sh < 10) m += (10 - sh) * 6;
-        r = (BGW[o] * m) >> 8;
-        g = (BGW[o + 1] * m) >> 8;
-        b = (BGW[o + 2] * m) >> 8;
-        if (turb) {
-          let tb = turb;
-          if (foam) {
-            const f = nzAt(x * 160 + (st.ox2 >> 1), y * 160 + st.oy1) - 150;
-            if (f > 0) tb += (f * foam) >> 6;
-          }
-          if (tb > 200) tb = 200;
-          r += ((128 - r) * tb) >> 8;
-          g += ((150 - g) * tb) >> 8;
-          b += ((120 - b) * tb) >> 8;
-        }
+        // sand and foam in the water take the floor toward a pale green
+        const tb = !foam ? tb0 : x & 1 ? FR[xa] + ((FR[xa + 1] - FR[xa]) >> 1) : FR[xa];
+        const m2 = (m * (256 - tb)) >> 8;
+        r = ((BGW[o] * m2) >> 8) + (tb >> 1);
+        g = ((BGW[o + 1] * m2) >> 8) + ((tb * 150) >> 8);
+        b = ((BGW[o + 2] * m2) >> 8) + ((tb * 120) >> 8);
       } else {
         LT[i] = 0;
         r = BGD[o];
@@ -1099,25 +1182,33 @@ function shell(st, s, shadow) {
   const ang = st.sang[s];
   const C = cs(ang);
   const S = sn(ang);
+  // the light from the upper left, turned into the shell's own frame
+  const LA = (90 * C + 110 * S) >> 7;
+  const LB = (110 * C - 90 * S) >> 7;
   const IA = ((T >> 1) << 16) / La | 0;
   const IB = ((T >> 1) << 16) / R | 0;
-  const ext = ((La > R ? La : R) >> 8) + 2;
-  const ox = shadow ? st.sx[s] + 320 : st.sx[s];
-  const oy = shadow ? st.sy[s] + 448 : st.sy[s];
-  const x0 = (ox >> 8) - ext;
-  const y0 = (oy >> 8) - ext;
-  const x1 = (ox >> 8) + ext;
-  const y1 = (oy >> 8) + ext;
+  // the box round the rectangle the table covers, turned
+  const ex = ((Math.abs(La * C) + Math.abs(R * S)) >> 22) + 1;
+  const ey = ((Math.abs(La * S) + Math.abs(R * C)) >> 22) + 1;
+  const ox = shadow ? st.sx[s] + 448 : st.sx[s];
+  const oy = shadow ? st.sy[s] + 640 : st.sy[s];
+  const x0 = (ox >> 8) - ex;
+  const y0 = (oy >> 8) - ey;
+  const x1 = (ox >> 8) + ex;
+  const y1 = (oy >> 8) + ey;
   const occ = st.socc[s];
   const wh = KWH[k];
   const nb = KNB[k];
   const c6 = k * 6;
+  const xs = x0 < 0 ? 0 : x0;
   for (let y = y0 < 0 ? 0 : y0; y <= y1 && y < H; y++) {
     const dy = y * 256 + 128 - oy;
-    for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
-      const dx = x * 256 + 128 - ox;
-      const a = (dx * C + dy * S) >> 14;
-      const b = (dy * C - dx * S) >> 14;
+    const dx0 = xs * 256 + 128 - ox;
+    let A = dx0 * C + dy * S; // along the shell and across it, 16384 times over
+    let B = dy * C - dx0 * S;
+    for (let x = xs; x <= x1 && x < W; x++, A += C << 8, B -= S << 8) {
+      const a = A >> 14;
+      const b = B >> 14;
       const ti = ((a * IA) >> 16) + (T >> 1);
       const tj = ((b * IB) >> 16) + (T >> 1);
       if (ti < 0 || ti >= T || tj < 0 || tj >= T) continue;
@@ -1126,16 +1217,14 @@ function shell(st, s, shadow) {
       if (!z) continue;
       const o = (y * W + x) * 3;
       if (shadow) {
-        FB[o] = (FB[o] * 150) >> 8;
-        FB[o + 1] = (FB[o + 1] * 150) >> 8;
-        FB[o + 2] = (FB[o + 2] * 156) >> 8;
+        FB[o] = (FB[o] * 116) >> 8;
+        FB[o + 1] = (FB[o + 1] * 116) >> 8;
+        FB[o + 2] = (FB[o + 2] * 124) >> 8;
         continue;
       }
       const na = SNA[q];
       const nbv = SNB[q];
-      const nx = (na * C - nbv * S) >> 14;
-      const ny = (na * S + nbv * C) >> 14;
-      const dot = (z * 150 - nx * 90 - ny * 110) >> 8;
+      const dot = (z * 150 - ((na * LA + nbv * LB) >> 7)) >> 8;
       let sh = 96 + dot;
       if (sh < 40) sh = 40;
       const ph = ((SLG[q] * wh) >> 8) + STH[q];
