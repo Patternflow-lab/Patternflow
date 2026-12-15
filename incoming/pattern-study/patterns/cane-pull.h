@@ -390,8 +390,8 @@ void update(float dt, const InputFrame& input) {
   advance(dt);
 }
 
-static inline int look(const int32_t* tex, int cs, int qx, int qy) {
-  const int k = cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
+static inline int look(const int32_t* tex, int cs, int qx, int qy, bool soft) {
+  const int k = soft ? (cs >= 16384 ? 0 : cs >= 8192 ? 1 : cs >= 4096 ? 2 : 3) : cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
   const int R = MR[k];
   const int e = 2 * R - 1;
   int tx = ((qx + 4096) * R) >> 12;
@@ -444,8 +444,8 @@ static int base(int i, bool top, int r, int th, int s) {
 
 static inline int shade(int i, bool top, int r, int th, int x, int y, int s, const int32_t* tex) {
   const int dc = ((4096 - r) * s) >> 12;
-  if (dc >= 128) return tex ? look(tex, s, x, y) : Lcav[i];
-  if (dc > -128) return mix(base(i, top, r, th, s), tex ? look(tex, s, x, y) : Lcav[i], 128 + dc);
+  if (dc >= 128) return tex ? look(tex, s, x, y, !top) : Lcav[i];
+  if (dc > -128) return mix(base(i, top, r, th, s), tex ? look(tex, s, x, y, !top) : Lcav[i], 128 + dc);
   if (r < rlo || r > rhi) return base(i, top, r, th, s);
   const int n = Ln[i];
   const int t2 = (th - ((Ltw[i] * (r - 4096)) >> 12)) & 65535;
@@ -474,7 +474,7 @@ static inline int shade(int i, bool top, int r, int th, int x, int y, int s, con
   const int pl = (Lm[i] * s) >> 12;
   const int dp = (((16777216 - q2) >> 12) * pl) >> 13;
   if (dp <= -128) return base(i, top, r, th, s);
-  const int cp = (Lpm[i] >> j) & 1 ? Lpc[i] : tex ? look(tex, pl, qu, qv) : Lcav[i];
+  const int cp = (Lpm[i] >> j) & 1 ? Lpc[i] : tex ? look(tex, pl, qu, qv, !top) : Lcav[i];
   return dp >= 128 ? cp : mix(base(i, top, r, th, s), cp, 128 + dp);
 }
 

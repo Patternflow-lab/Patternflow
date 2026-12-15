@@ -428,8 +428,10 @@ export function update(dt, input, params) {
 
 // the picture of a level, cs pixels across its radius (Q8), at (qx, qy) of
 // its whole radius 4096: the mip that is one to two texels a pixel
-function look(tex, cs, qx, qy) {
-  const k = cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
+function look(tex, cs, qx, qy, soft) {
+  // a picture baked into the next takes the mip no finer than a texel a
+  // texel, so the levels further down come out as soft dots, not speckle
+  const k = soft ? (cs >= 16384 ? 0 : cs >= 8192 ? 1 : cs >= 4096 ? 2 : 3) : cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
   const R = MR[k];
   const e = 2 * R - 1;
   let tx = ((qx + 4096) * R) >> 12;
@@ -486,8 +488,8 @@ function base(st, i, top, r, th, s) {
 function shade(st, i, top, r, th, x, y, s, tex) {
   // the middle piece: the cane as it was before this bundle
   const dc = ((4096 - r) * s) >> 12;
-  if (dc >= 128) return tex ? look(tex, s, x, y) : st.cav[i];
-  if (dc > -128) return mix(base(st, i, top, r, th, s), tex ? look(tex, s, x, y) : st.cav[i], 128 + dc);
+  if (dc >= 128) return tex ? look(tex, s, x, y, !top) : st.cav[i];
+  if (dc > -128) return mix(base(st, i, top, r, th, s), tex ? look(tex, s, x, y, !top) : st.cav[i], 128 + dc);
   if (r < st.rlo || r > st.rhi) return base(st, i, top, r, th, s);
   // the lengths round it
   const n = st.n[i];
@@ -516,7 +518,7 @@ function shade(st, i, top, r, th, x, y, s, tex) {
   const pl = (st.m[i] * s) >> 12; // the length's radius in pixels, Q8
   const dp = (((16777216 - q2) >> 12) * pl) >> 13;
   if (dp <= -128) return base(st, i, top, r, th, s);
-  const cp = (st.pm[i] >> j) & 1 ? st.pc[i] : tex ? look(tex, pl, qu, qv) : st.cav[i];
+  const cp = (st.pm[i] >> j) & 1 ? st.pc[i] : tex ? look(tex, pl, qu, qv, !top) : st.cav[i];
   return dp >= 128 ? cp : mix(base(st, i, top, r, th, s), cp, 128 + dp);
 }
 
