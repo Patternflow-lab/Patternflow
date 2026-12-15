@@ -68,7 +68,7 @@ static const int32_t DYEA[3] = {90, 255, 40};
 static const int32_t DYEB[3] = {255, 40, 128};
 static const int32_t MATC[11][3] = {
     {3, 2, 9}, {22, 14, 30}, {20, 10, 34}, {34, 18, 56}, {50, 34, 80}, {28, 30, 62},
-    {26, 16, 42}, {12, 8, 20}, {8, 4, 14}, {6, 3, 11}, {18, 16, 54},
+    {34, 24, 54}, {36, 32, 48}, {8, 4, 14}, {6, 3, 11}, {18, 16, 54},
 };
 
 static int32_t KS[256];
@@ -841,7 +841,8 @@ static void paintSoil() {
       else if (kd == CLAY) k = 236 + (int32_t)(h & 31);
       else if (kd == STONE) {
         const uint8_t up = y > 0 ? kind[((y - 1) >> 1) * GW + (x >> 1)] : STONE;
-        k = up != STONE ? 300 : 180 + (int32_t)(h & 31);
+        const uint8_t dn = y < H - 1 ? kind[((y + 1) >> 1) * GW + (x >> 1)] : STONE;
+        k = up != STONE ? 330 : dn != STONE ? 150 : 220 + (int32_t)(h & 31);
       } else if (kd == BURROW || kd == CRACK) k = 200 + (int32_t)(h & 31);
       else if (kd == AIR) k = 160 + y * 14;
       else if (kd == BASE) k = 220 + (int32_t)(h & 63);

@@ -92,8 +92,8 @@ const MATC = [
   [34, 18, 56], // loam
   [50, 34, 80], // sand
   [28, 30, 62], // clay
-  [26, 16, 42], // gravel
-  [12, 8, 20], // stone
+  [34, 24, 54], // gravel
+  [36, 32, 48], // stone
   [8, 4, 14], // crack
   [6, 3, 11], // burrow
   [18, 16, 54], // the wet base
@@ -861,9 +861,10 @@ function paintSoil(st) {
       else if (kd === GRAVEL) k = 150 + ((hsh(x >> 1, y >> 1) & 255) >> 1) + (h & 31);
       else if (kd === CLAY) k = 236 + (h & 31);
       else if (kd === STONE) {
-        // a stone catches the lamp on its upper edge
+        // a stone catches the lamp on its upper edge and shades its lower one
         const up = y > 0 ? st.kind[((y - 1) >> 1) * GW + (x >> 1)] : STONE;
-        k = up !== STONE ? 300 : 180 + (h & 31);
+        const dn = y < H - 1 ? st.kind[((y + 1) >> 1) * GW + (x >> 1)] : STONE;
+        k = up !== STONE ? 330 : dn !== STONE ? 150 : 220 + (h & 31);
       } else if (kd === BURROW || kd === CRACK) k = 200 + (h & 31);
       else if (kd === AIR) {
         // the night air, a little lighter toward the ground
