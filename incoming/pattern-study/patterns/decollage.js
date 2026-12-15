@@ -9,12 +9,12 @@
 // Round:   529
 // ===============================
 // @matrix 64x128
-// @knobs Rip=-1..1, Sheets=0..4, Paste=-1..1, Sun=-1..1
+// @knobs Rip=-1..1, Sheets=0..4, Paste=-1..1, Ink=-1..1
 //
 // Knob 1: Rip. How the hands tear. At -1 someone peels patiently, long narrow strips pulled slowly and straight, so the wall goes to ribbons; at the opening strips a few LEDs wide with ragged edges; at 1 a vandal's yank, short wide chunks ripped out fast with torn fringes.
 // Knob 2: Sheets. How many sheets deep the wall goes: one over the concrete at 0, so every tear shows grey; three at the opening; five at 4, so a deep tear opens terraces of older and older paper.
 // Knob 3: Paste. How hard the paste holds. At -1 it barely holds, so a tear takes the sheets under the top one along with it in stacked steps; at the opening a tear mostly takes one or two; at 1 it holds fast, so only the printed skin comes away and leaves islands of its white backing stuck to the sheet below.
-// Knob 4: Sun. How fast the sun bleaches the sheets. At -1 no sun, every layer as bright as the day it went up; at the opening the oldest sheets fade over a couple of minutes to pastel; at 1 they fade in under a minute, so only the freshest sheet keeps its ink.
+// Knob 4: Ink. How long the inks hold in the sun. At -1 they hold, every layer as bright as the day it went up; at the opening the oldest sheets fade over a couple of minutes to pastel; at 1 they fade in under a minute, so only the freshest sheet keeps its ink.
 //
 // The wall. Sheets come in two widths, the panel's and half of it, pasted on an eight-LED grid where the wall is most torn. The bill poster brushes each one down from the top; it goes on dark and wet, with the sheet under it showing through, and dries from its edges inward. Hands come by every few seconds, grab where the most paper is and pull a strip, and the strip rolls back in a white curl as it goes, tearing the top sheet over its full width and the sheets under it over narrower bands, so the scar is a stack of ragged terraces with white torn rims. Every minute or two someone rips one long strip from the top of the wall to the bottom, and every few minutes the poster crew comes back and covers the whole wall in fresh rows.
 
@@ -138,6 +138,7 @@ function newState() {
     bk: new Uint8Array(N), // white backing left stuck over the top sheet, 0..255
     rm: new Uint8Array(N), // the white torn rim along the top sheet's edge, 0..255
     cb: new Uint8Array(N), // this frame's curls: 1 a curl's shadow, 2..255 the curl's shade
+    pk: new Uint8Array(N), // which of its top sheet's inks covers an LED, worked out when the sheet goes on top
     // the sheets, by id 1..255
     ref: new Int32Array(256),
     sx0: new Int32Array(256),
@@ -206,19 +207,21 @@ function idAt(st, i, k) {
 
 function push(st, i, id) {
   const s = st.stk[i];
+  const s5 = st.stk5[i]; // the fifth sheet, sixth now, which only a full stack drops
   st.stk5[i] = s >>> 24;
   st.stk[i] = ((s << 8) | id) >>> 0;
   st.ref[id]++;
   let c = st.cnt[i] + 1;
   st.total++;
   while (c > st.cap) {
-    st.ref[idAt(st, i, c - 1)]--;
     c--;
+    st.ref[c === 5 ? s5 : idAt(st, i, c)]--;
     st.total--;
   }
   st.cnt[i] = c;
   st.bk[i] = 0;
   st.rm[i] = 0;
+  st.pk[i] = part(st, id, i & 63, i >> 6);
 }
 
 function pop(st, i) {
@@ -226,9 +229,10 @@ function pop(st, i) {
   st.ref[s & 255]--;
   st.stk[i] = ((s >>> 8) | (st.stk5[i] << 24)) >>> 0;
   st.stk5[i] = 0;
-  st.cnt[i]--;
+  const c = --st.cnt[i];
   st.total--;
   st.rm[i] = 0;
+  if (c) st.pk[i] = part(st, st.stk[i] & 255, i & 63, i >> 6);
 }
 
 // ---- sheets -----------------------------------------------------------------
@@ -756,7 +760,7 @@ export function draw(display, params) {
   if (!params.st || !params.st.built || !params.st.filled) update(0, null, params);
   const st = params.st;
   inks(st);
-  const { stk, cnt, bk, cb, fr, fg, fb, sborn } = st;
+  const { stk, cnt, bk, cb, pk, fr, fg, fb, sborn } = st;
   cb.fill(0);
   for (let t = 0; t < MAXT; t++) if (st.ta[t]) curl(st, t);
   const now = st.now;
@@ -778,7 +782,7 @@ export function draw(display, params) {
         b = 104 + tx;
       } else {
         const id = stk[i] & 255;
-        const k = id * 3 + part(st, id, x, y);
+        const k = id * 3 + pk[i];
         r = fr[k];
         g = fg[k];
         b = fb[k];
