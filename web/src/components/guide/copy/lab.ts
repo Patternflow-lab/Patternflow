@@ -37,9 +37,10 @@ const en: SceneCopy = {
       kicker: "Pattern Lab",
       title: "Open the Lab.",
       body: [
-        "Pattern Lab is at patternflow.work/pattern-lab. It runs in the browser: nothing to install, and no account to start making. The preview is on the left, the code in the middle, the knobs and the Color Ramp on the right.",
-        "On a big enough screen it's open right here, beside these cards. It's your real Lab, with what this browser has saved, and what you make in it stays. The pointer shows the way; the clicks are yours.",
+        "Open patternflow.work/pattern-lab in your browser. You can start without installing anything or signing in. The preview is on the left, the code in the middle, and the knobs and Color Ramp on the right.",
+        "On a big enough screen, the Lab opens beside this guide. It saves your changes in this browser. The pointer shows you where to click.",
       ],
+      warn: "Keeping an existing draft? Choose Recent ▾, then Park this and start fresh. In Code, press + Add code layer if the editor is empty.",
       extra: "labWindow",
     },
     {
@@ -55,10 +56,10 @@ const en: SceneCopy = {
       kicker: "Ask an AI",
       title: "Get a pattern from an AI.",
       body: [
-        "Press Copy prompt, paste it into an AI and send it. Copy the code it writes, then press Paste in the Lab: the preview changes to the new pattern.",
-        "For real, that's your own AI, ChatGPT, Claude, Gemini or another, and it comes back with five variations to choose from. On a big enough screen, a practice AI with set answers stands in for it here.",
+        "Open Code and select your code layer. Copy prompt gives you a request to send to your AI. ChatGPT, Claude or Gemini will give you five variations to choose from.",
+        "Copy the JavaScript you want and press Paste in the Lab. Look for your new pattern in the preview. On a big screen the practice AI here gives you a set example.",
       ],
-      warn: "Paste reads the clipboard, so the browser may ask first. Allow it, or paste into the box the Lab opens instead and press OK.",
+      warn: "Paste replaces the selected layer’s code. Allow clipboard access or paste into the box the Lab opens and press OK.",
       extra: "labShots",
     },
     {
@@ -83,8 +84,8 @@ const en: SceneCopy = {
       kicker: "To hardware",
       title: "One more prompt, for the board.",
       body: [
-        "The board runs C++, so the pattern goes to it as a .h header, and an AI writes that too. Press To hardware, then Copy the conversion prompt, and send it to the AI.",
-        "Copy the .h it writes. It goes into the Lab next.",
+        "Your pattern runs as JavaScript in the Lab. The board runs C++ and needs a .h header. Press To hardware, then Copy the conversion prompt.",
+        "Send it to your AI. Copy the .h it writes for your pattern. The practice AI returns a fixed example.",
       ],
       extra: "labShots",
     },
@@ -92,10 +93,12 @@ const en: SceneCopy = {
       kicker: "Apply",
       title: "Onto your board.",
       body: [
-        "Paste the .h into the box under Copy the conversion prompt. Looks like a header ✓ means it starts with #pragma once; press Next →.",
-        "↗ Apply to my Patternflow builds a module on the community's server, so you need to be signed in. Send over Wi-Fi then opens your board's Patterns page, which installs it. Hold K4: it's in the list, under its name.",
+        "Paste your .h under Copy the conversion prompt. If it starts with #pragma once, you’ll see Looks like a header ✓. Press Next →.",
+        "Use the .h for your own pattern here. Sign in and press ↗ Apply to my Patternflow to build the module on the community server.",
+        "Press Send over Wi-Fi. Your board’s Patterns page opens and installs it.",
+        "Hold K4 and find your pattern by name.",
       ],
-      warn: "Your computer has to be on the same Wi-Fi as the board. On Android, put the IP from the board's NETWORK screen (hold K2) into Device address first.",
+      warn: "Your computer and board need to be on the same Wi-Fi. On Android, hold K2 and enter the IP from the NETWORK screen in Device address first.",
       extra: "labShots",
     },
     {
@@ -149,9 +152,10 @@ const ko: SceneCopy = {
       kicker: "Pattern Lab",
       title: "랩을 열어요.",
       body: [
-        "패턴 랩은 patternflow.work/pattern-lab에 있어요. 브라우저에서 돌아가서 설치할 게 없고, 만들기 시작하는 데 계정도 필요 없어요. 왼쪽은 미리보기, 가운데는 코드, 오른쪽엔 노브와 Color Ramp가 있어요.",
-        "화면이 넉넉하면 이 카드 옆에 바로 열려 있어요. 이 브라우저에 저장된 것까지 그대로인 진짜 내 랩이라, 여기서 만든 건 남아요. 포인터가 길을 알려 주고, 누르는 건 직접 해요.",
+        "브라우저에서 patternflow.work/pattern-lab을 열어요. 설치나 가입 없이 시작할 수 있어요. 왼쪽은 미리보기, 가운데는 코드, 오른쪽은 노브와 Color Ramp예요.",
+        "화면이 넉넉하면 이 카드 옆에 내 랩이 열려요. 여기서 바꾼 내용도 이 브라우저에 남아요. 포인터를 따라 직접 눌러 보세요.",
       ],
+      warn: "기존 작업을 남겨 두려면 Recent ▾에서 Park this and start fresh를 누르세요. Code 탭이 비었으면 + Add code layer를 눌러요.",
       extra: "labWindow",
     },
     {
@@ -167,10 +171,10 @@ const ko: SceneCopy = {
       kicker: "AI에게",
       title: "AI에게 패턴을 받아요.",
       body: [
-        "Copy prompt를 누르고, AI에게 붙여넣어 보내요. AI가 써 준 코드를 복사한 다음 랩에서 Paste를 누르면, 미리보기가 새 패턴으로 바뀌어요.",
-        "실제로는 ChatGPT, Claude, Gemini 같은 내 AI에게 보내고, 고를 수 있게 변형 다섯 개가 돌아와요. 화면이 넉넉하면 여기선 정해진 답만 하는 연습용 AI가 대신해요.",
+        "Code 탭에서 코드 레이어를 골라요. Copy prompt를 누르고 내 AI에게 붙여넣어 보내요. ChatGPT, Claude, Gemini 같은 AI가 변형 다섯 개를 줘요.",
+        "마음에 드는 자바스크립트 코드를 복사하고 랩에서 Paste를 눌러요. 미리보기에 새 패턴이 떠요. 화면이 넉넉하면 여기선 연습용 AI가 정해진 예제를 줘요.",
       ],
-      warn: "Paste는 클립보드를 읽어서, 브라우저가 먼저 허락을 물을 수 있어요. 허용하거나, 대신 랩이 여는 상자에 붙여넣고 확인을 눌러요.",
+      warn: "Paste는 선택한 레이어의 코드를 바꿔요. 클립보드 읽기를 허용하거나 랩이 여는 상자에 붙여넣고 확인을 눌러요.",
       extra: "labShots",
     },
     {
@@ -195,8 +199,8 @@ const ko: SceneCopy = {
       kicker: "To hardware",
       title: "보드용 프롬프트가 하나 더 있어요.",
       body: [
-        "보드는 C++로 돌아가서, 패턴은 .h 헤더가 되어야 보드로 가요. 이것도 AI가 써요. To hardware를 누르고 Copy the conversion prompt로 복사해서 AI에게 보내요.",
-        "AI가 써 준 .h를 복사해요. 다음 단계에서 랩에 넣어요.",
+        "랩에서는 자바스크립트로 패턴을 돌려요. 보드는 C++로 돌아가서 .h 헤더가 필요해요. To hardware를 누르고 Copy the conversion prompt로 복사해요.",
+        "내 AI에게 보내고 내 패턴을 변환한 .h를 복사해요. 연습용 AI는 정해진 예제를 줘요.",
       ],
       extra: "labShots",
     },
@@ -204,10 +208,12 @@ const ko: SceneCopy = {
       kicker: "Apply",
       title: "내 보드에 올려요.",
       body: [
-        ".h를 Copy the conversion prompt 아래 상자에 붙여넣어요. Looks like a header ✓가 뜨면 #pragma once로 잘 시작한다는 뜻이에요. Next →를 눌러요.",
-        "↗ Apply to my Patternflow를 누르면 커뮤니티 서버가 모듈을 만들어요. 그래서 로그인이 필요해요. 이어서 Send over Wi-Fi를 누르면 보드의 Patterns 페이지가 열리고 알아서 설치해요. K4를 꾹 누르면 목록에 그 이름으로 있어요.",
+        "Copy the conversion prompt 아래에 .h를 붙여넣어요. #pragma once로 시작하면 Looks like a header ✓가 떠요. Next →를 눌러요.",
+        "내 패턴의 .h인지 확인해요. 로그인하고 ↗ Apply to my Patternflow를 누르면 커뮤니티 서버가 모듈을 만들어요.",
+        "Send over Wi-Fi를 눌러요. 보드의 Patterns 페이지가 열리고 패턴을 설치해요.",
+        "K4를 꾹 눌러 목록에서 내 패턴 이름을 찾아요.",
       ],
-      warn: "컴퓨터가 보드와 같은 와이파이에 있어야 해요. 안드로이드라면 보드의 NETWORK 화면(K2를 꾹)에 뜨는 IP를 Device address에 먼저 넣어요.",
+      warn: "컴퓨터와 보드를 같은 와이파이에 연결하세요. 안드로이드라면 K2를 꾹 눌러 NETWORK에 뜬 IP를 Device address에 먼저 넣어요.",
       extra: "labShots",
     },
     {

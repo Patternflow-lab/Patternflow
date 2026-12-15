@@ -18,6 +18,7 @@ import { readingOrder, type Stop } from "./ui/reading";
 import GuideLink from "./world/GuideLink";
 import { useGuidePage } from "./world/usePage";
 import Later, { arrived, arrivedByHistory, whenQuiet } from "./ui/Later";
+import { LabLink, LabPath, LabTransfer } from "./ui/LabGuide";
 import OriginControls from "./ui/OriginControls";
 import Preloader from "./ui/Preloader";
 import Words from "./ui/Words";
@@ -252,6 +253,8 @@ function Step({
   const ui = COPY[lang].ui;
   // Steps count from 1 where people see them: #flash-3 is the third.
   const anchor = `${scene}-${index + 1}`;
+  const transfer = scene === "lab" && index === 6;
+  const warnFirst = Boolean(current) || transfer;
   return (
     <article
       id={anchor}
@@ -273,13 +276,16 @@ function Step({
         </p>
         <h3 className={styles.stepTitle}>{copy.title}</h3>
         {page === "play" && scene === "knobs" && index === 1 && <OriginControls lang={lang} panel="knobs" />}
-        {current && copy.warn && <p className={styles.warn}>{copy.warn}</p>}
-        {copy.body.map((p, i) => (
+        {warnFirst && copy.warn && <p className={styles.warn}>{copy.warn}</p>}
+        {transfer ? <LabTransfer lang={lang} instructions={copy.body} /> : copy.body.map((p, i) => (
           <p key={i} className={styles.body}>
             {p}
           </p>
         ))}
-        {!current && copy.warn && <p className={styles.warn}>{copy.warn}</p>}
+        {!warnFirst && copy.warn && <p className={styles.warn}>{copy.warn}</p>}
+        {scene === "lab" && index > 0 && (
+          <div className={styles.offDesk}><LabLink lang={lang} /></div>
+        )}
         {page === "make" && <DeskCue scene={scene} index={index} lang={lang} />}
         {copy.extra && (
           <Later late={late}>
@@ -571,7 +577,8 @@ export default function GuideExperience({ lang, page = "play" }: { lang: GuideLa
                 ))}
               </ol>
             )}
-            {!paged && opening.back && (
+            {page === "make" && <LabPath lang={lang} />}
+            {!paged && page !== "make" && opening.back && (
               <p className={styles.openingBack}>
                 <GuideLink to={opening.back.to} lang={lang}>
                   <span aria-hidden="true">←</span>
@@ -579,7 +586,7 @@ export default function GuideExperience({ lang, page = "play" }: { lang: GuideLa
                 </GuideLink>
               </p>
             )}
-            {!paged && <p className={styles.scrollCue}>
+            {!paged && page !== "make" && <p className={styles.scrollCue}>
               <span aria-hidden="true" className={styles.scrollLine} />
               {opening.scroll}
             </p>}

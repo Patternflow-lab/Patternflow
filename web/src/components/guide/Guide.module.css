@@ -2391,6 +2391,13 @@
 .page[data-paged][data-page="audio"][data-opening] {
   --view: clamp(122px, 100dvh - 595px, 420px);
 }
+/* A quick tap must land on the same link when the phone reader takes
+   over from the full story between pointerdown and pointerup. */
+@media (max-width: 899px) and (scripting: enabled) {
+  .page[data-page="make"]:not([data-paged]) .openingInner > nav {
+    visibility: hidden;
+  }
+}
 .page[data-paged][data-page="make"] {
   --view: 0px;
 }

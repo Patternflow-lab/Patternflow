@@ -1,10 +1,10 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityShots from "./CommunityShots";
 import FlasherShots, { type FlasherSet } from "./FlasherShots";
 import LabShots from "./LabShots";
-import type { GuideLang } from "./store";
+import { useGuideStore, type GuideLang } from "./store";
 
 // The screens in the Make guide's cards and the flasher's card are pictures
 // of English UI. Their captions quote it in both languages, and so did the
@@ -79,5 +79,71 @@ describe.each(VIEWERS)("%s", (_, viewers) => {
       expect(new Set(set).size, set.join(" | ")).toBe(set.length);
       expect(new Set(ko[i]).size, ko[i].join(" | ")).toBe(ko[i].length);
     }
+  });
+});
+
+describe("Make screen viewer", () => {
+  const old = useGuideStore.getState();
+  const proto = HTMLDialogElement.prototype;
+  const { showModal, close } = proto;
+
+  beforeEach(() => {
+    // jsdom has no native modal lifecycle.
+    proto.showModal = function () { this.open = true; };
+    proto.close = function () { this.open = false; };
+  });
+
+  afterEach(() => {
+    proto.showModal = showModal;
+    proto.close = close;
+    vi.useRealTimers();
+    useGuideStore.setState(old);
+  });
+
+  it("keeps a second highlight on the same capture and closes on history navigation", () => {
+    render(<LabShots lang="ko" step={2} />);
+    fireEvent.click(screen.getByRole("button", { name: /화면 크게 보기/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("open");
+    const view = within(dialog);
+    const src = view.getByRole("img").getAttribute("src");
+    const alt = view.getByRole("img").getAttribute("alt");
+    expect(alt).toMatch(HANGUL);
+    fireEvent.click(view.getByRole("button", { name: "다음 화면" }));
+    expect(view.getByRole("img").getAttribute("src")).toBe(src);
+    expect(view.getByRole("img").getAttribute("alt")).not.toBe(alt);
+    act(() => { window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: /화면 2/ })).toHaveAttribute("aria-current", "step");
+  });
+
+  it("shows a single capture without page controls", () => {
+    render(<LabShots lang="en" step={5} />);
+    fireEvent.click(screen.getByRole("button", { name: /Enlarge screenshot/ }));
+    const view = within(screen.getByRole("dialog"));
+    expect(view.queryByRole("button", { name: "Next screen" })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each(["lab", "community"] as const)("holds %s on the chosen screen until the step changes", (scene) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+      observe() { this.callback([{ isIntersecting: true, intersectionRatio: 1 }]); }
+      disconnect() {}
+    });
+    useGuideStore.setState({ page: "make", scene, step: 1 });
+    const { unmount } = render(scene === "lab" ? <LabShots lang="en" step={1} /> : <CommunityShots lang="en" step={1} />);
+    const dot = (i: number) => screen.getByRole("button", { name: new RegExp(`^Screen ${i}:`) });
+    act(() => { vi.advanceTimersByTime(4500); });
+    expect(dot(2)).toHaveAttribute("aria-current", "step");
+    fireEvent.click(dot(3));
+    act(() => { vi.advanceTimersByTime(9000); });
+    expect(dot(3)).toHaveAttribute("aria-current", "step");
+    act(() => useGuideStore.setState({ step: 2 }));
+    expect(dot(1)).toHaveAttribute("aria-current", "step");
+    unmount();
   });
 });
