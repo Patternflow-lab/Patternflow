@@ -192,6 +192,7 @@ function newState() {
     k3: 0,
     k4: 246,
     rk1: -99999, // the Tree the ramp was built for
+    ek4: -99999, // the Curl the edges were built for
     acc: 0, // shedding, in 65536ths of a piece
     inc: 0,
     wa: 0, // wind phases, 2^20ths of a turn
@@ -226,6 +227,10 @@ function newState() {
     py0: new Int32Array(NPEEL),
     px1: new Int32Array(NPEEL),
     py1: new Int32Array(NPEEL),
+    sx0: new Int32Array(NPEEL), // the box of what is still to peel
+    sy0: new Int32Array(NPEEL),
+    sx1: new Int32Array(NPEEL),
+    sy1: new Int32Array(NPEEL),
     ptone: new Int32Array(NPEEL),
     pold: new Int32Array(NPEEL), // the age stop of the old bark it peels
     pax: new Int32Array(NPEEL), // where it ends, 256ths of an LED
@@ -280,6 +285,10 @@ const SPREAD = [2048, 1700, 1400, 1100, 850, 700, 520, 380, 260, 170, 120]; // h
 const LENF = [110, 115, 120, 130, 140, 150, 165, 180, 195, 205, 210]; // a rolled piece's length against the piece, by Tree
 const SHEDM = [64, 84, 111, 147, 194, 256, 338, 446, 588, 776, 1024]; // by Shed
 const HANG = [0, 0, 20, 60, 120, 200, 400, 800, 1600, 3200, 5400]; // steps a rolled piece hangs, by Curl
+const SHADE = [226, 216, 206, 196, 186, 176, 160, 146, 134, 122, 112]; // under an older plate's rim, by Curl
+const LIFT = [262, 270, 280, 290, 300, 310, 330, 352, 374, 396, 420]; // an older plate's rim catching the light
+const WIDE = [0, 0, 0, 0, 0, 0, 80, 150, 210, 256, 256]; // how much a lifted rim reaches a second LED
+const TLEN = [200, 205, 210, 220, 235, 256, 280, 305, 330, 355, 384]; // a tatter's length against the rolled piece
 const TPROB = [0, 0, 40, 100, 160, 200, 230, 250, 256, 256, 256]; // the chance it rolls rather than crumbles, by Curl
 
 function rebuildRamp(st, ramp) {
@@ -359,6 +368,10 @@ function lay(st, c, slot, bt, big) {
   const y1 = Math.min(H - 1, (cy + by) >> 8);
   const rim = Math.min(200, ((512 * 256) / Math.min(rx, ry)) | 0);
   let n = 0;
+  let mx0 = W;
+  let my0 = H;
+  let mx1 = -1;
+  let my1 = -1;
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
       const i = y * W + x;
@@ -369,6 +382,10 @@ function lay(st, c, slot, bt, big) {
       q += ((NZ[((y + oy) & 127) * W + ((x + ox) & 63)] - 128) * 110) >> 7;
       if (q >= 256) continue;
       n++;
+      if (x < mx0) mx0 = x;
+      if (x > mx1) mx1 = x;
+      if (y < my0) my0 = y;
+      if (y > my1) my1 = y;
       if (slot < 0) {
         st.birth[i] = bt;
         st.tone[i] = tone;
@@ -381,7 +398,7 @@ function lay(st, c, slot, bt, big) {
       st.psl[i] = slot | (q >= 256 - rim ? 128 : 0);
     }
   if (slot < 0) {
-    dirty(st, x0, y0, x1, y1);
+    if (n) dirty(st, mx0, my0, mx1, my1);
     return n;
   }
   const extL = ext >> 8;
@@ -391,10 +408,10 @@ function lay(st, c, slot, bt, big) {
   st.pc[slot] = 30 + rndInt(st, 30);
   st.pv[slot] = (65536 / (40 + extL * 6)) | 0;
   st.pb[slot] = Math.min(16000, ((2 * 127 * 256) / Math.max(1, extL)) | 0);
-  st.px0[slot] = x0;
-  st.py0[slot] = y0;
-  st.px1[slot] = x1;
-  st.py1[slot] = y1;
+  st.px0[slot] = st.sx0[slot] = mx0;
+  st.py0[slot] = st.sy0[slot] = my0;
+  st.px1[slot] = st.sx1[slot] = mx1;
+  st.py1[slot] = st.sy1[slot] = my1;
   st.ptone[slot] = tone;
   const age = st.now - st.birth[c];
   st.pold[slot] = age >= L ? 255 : (age * INVL) >> 16;
@@ -416,17 +433,15 @@ function dirty(st, x0, y0, x1, y1) {
   if (y1 > st.dy1) st.dy1 = y1;
 }
 
-// the plate edges and each LED's fixed brightness, over the box that changed
-function settle(st) {
-  if (st.dx1 < 0) return;
-  const x0 = Math.max(0, st.dx0 - 1);
-  const y0 = Math.max(0, st.dy0 - 1);
-  const x1 = Math.min(W - 1, st.dx1 + 1);
-  const y1 = Math.min(H - 1, st.dy1 + 1);
-  st.dx0 = W;
-  st.dy0 = H;
-  st.dx1 = -1;
-  st.dy1 = -1;
+// the plate edges and each LED's fixed brightness, over a box that changed and two LEDs round it
+function settleBox(st, bx0, by0, bx1, by1) {
+  const x0 = Math.max(0, bx0 - 2);
+  const y0 = Math.max(0, by0 - 2);
+  const x1 = Math.min(W - 1, bx1 + 2);
+  const y1 = Math.min(H - 1, by1 + 2);
+  const shade = lerpK(SHADE, st.k4);
+  const lift = lerpK(LIFT, st.k4);
+  const wide = lerpK(WIDE, st.k4);
   const B = st.birth;
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
@@ -447,11 +462,34 @@ function settle(st) {
         if (d < -THR) lo = 1;
         else if (d > THR) hi = 1;
       }
-      if (lo) e = 176; // in the shadow of an older plate's edge
-      else if (hi) e = 310; // the edge of an older plate, catching the light
-      const m = (((SH[i] * e) >> 8) * (232 + (st.tone[i] >> 3))) >> 8;
-      st.mul[i] = m;
+      if (lo) e = shade; // in the shadow of an older plate's rim
+      else if (hi) e = lift; // the rim of an older plate, catching the light
+      else if (wide) {
+        // a rim curled up off the trunk reaches one LED further
+        if (x > 1 && TID[i - 2] === t) {
+          const d = B[i - 2] - b;
+          if (d < -THR) lo = 1;
+          else if (d > THR) hi = 1;
+        }
+        if (y > 1 && TID[i - 2 * W] === t) {
+          const d = B[i - 2 * W] - b;
+          if (d < -THR) lo = 1;
+          else if (d > THR) hi = 1;
+        }
+        if (lo) e = 256 - (((256 - shade) * wide) >> 9);
+        else if (hi) e = 256 + (((lift - 256) * wide) >> 9);
+      }
+      st.mul[i] = (((SH[i] * e) >> 8) * (232 + (st.tone[i] >> 3))) >> 8;
     }
+}
+
+function settle(st) {
+  if (st.dx1 < 0) return;
+  settleBox(st, st.dx0, st.dy0, st.dx1, st.dy1);
+  st.dx0 = W;
+  st.dy0 = H;
+  st.dx1 = -1;
+  st.dy1 = -1;
 }
 
 function spawnTatter(st, s) {
@@ -476,7 +514,7 @@ function spawnTatter(st, s) {
   st.ty[j] = st.pay[s];
   st.tvx[j] = 0;
   st.tvy[j] = 0;
-  st.tl[j] = Math.max(512, st.plen[s]);
+  st.tl[j] = Math.max(512, (st.plen[s] * lerpK(TLEN, st.k4)) >> 8);
   st.tw[j] = st.pwid[s];
   st.tang[j] = rndInt(st, 4000) - 2000;
   st.tav[j] = 0;
@@ -570,8 +608,16 @@ function step(st) {
     st.pP[s] += st.pv[s];
     const P = st.pP[s];
     const done = P >= 65536 + st.pb[s];
-    for (let y = st.py0[s]; y <= st.py1[s]; y++)
-      for (let x = st.px0[s]; x <= st.px1[s]; x++) {
+    let cx0 = W;
+    let cy0 = H;
+    let cx1 = -1;
+    let cy1 = -1;
+    let rx0 = W;
+    let ry0 = H;
+    let rx1 = -1;
+    let ry1 = -1;
+    for (let y = st.sy0[s]; y <= st.sy1[s]; y++)
+      for (let x = st.sx0[s]; x <= st.sx1[s]; x++) {
         const i = y * W + x;
         const q = st.pq[i];
         if (!q || (st.psl[i] & 127) !== s) continue;
@@ -580,16 +626,28 @@ function step(st) {
           st.tone[i] = st.ptone[s];
           st.pq[i] = 0;
           st.psl[i] = 0;
+          if (x < cx0) cx0 = x;
+          if (x > cx1) cx1 = x;
+          if (y < cy0) cy0 = y;
+          if (y > cy1) cy1 = y;
+        } else {
+          if (x < rx0) rx0 = x;
+          if (x > rx1) rx1 = x;
+          if (y < ry0) ry0 = y;
+          if (y > ry1) ry1 = y;
         }
       }
-    dirty(st, st.px0[s], st.py0[s], st.px1[s], st.py1[s]);
+    st.sx0[s] = rx0;
+    st.sy0[s] = ry0;
+    st.sx1[s] = rx1;
+    st.sy1[s] = ry1;
+    if (cx1 >= 0) settleBox(st, cx0, cy0, cx1, cy1);
     if (done) {
       st.pa[s] = 0;
       if (rndInt(st, 256) < lerpK(TPROB, st.k4)) spawnTatter(st, s);
       else spawnChips(st, s);
     }
   }
-  settle(st);
 
   // tatters swing on their tops, and let go
   const hang = lerpK(HANG, st.k4);
@@ -659,6 +717,7 @@ function begin(st) {
   st.dx1 = W - 1;
   st.dy1 = H - 1;
   settle(st);
+  st.ek4 = st.k4;
   for (let k = 0; k < PRESTEPS; k++) step(st);
 }
 
@@ -672,6 +731,10 @@ export function update(dt, input, params) {
   if (!st.init) {
     st.init = true;
     begin(st);
+  }
+  if (st.ek4 !== st.k4) {
+    st.ek4 = st.k4;
+    settleBox(st, 0, 0, W - 1, H - 1);
   }
   st.tacc += us;
   while (st.tacc >= TICK) {

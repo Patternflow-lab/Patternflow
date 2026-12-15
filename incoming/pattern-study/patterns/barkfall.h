@@ -69,6 +69,10 @@ static const int32_t SPREAD[11] = {2048, 1700, 1400, 1100, 850, 700, 520, 380, 2
 static const int32_t LENF[11] = {110, 115, 120, 130, 140, 150, 165, 180, 195, 205, 210};
 static const int32_t SHEDM[11] = {64, 84, 111, 147, 194, 256, 338, 446, 588, 776, 1024};
 static const int32_t HANG[11] = {0, 0, 20, 60, 120, 200, 400, 800, 1600, 3200, 5400};
+static const int32_t SHADE[11] = {226, 216, 206, 196, 186, 176, 160, 146, 134, 122, 112};
+static const int32_t LIFT[11] = {262, 270, 280, 290, 300, 310, 330, 352, 374, 396, 420};
+static const int32_t WIDE[11] = {0, 0, 0, 0, 0, 0, 80, 150, 210, 256, 256};
+static const int32_t TLEN[11] = {200, 205, 210, 220, 235, 256, 280, 305, 330, 355, 384};
 static const int32_t TPROB[11] = {0, 0, 40, 100, 160, 200, 230, 250, 256, 256, 256};
 
 static int16_t SIN[4096];
@@ -100,6 +104,7 @@ static int32_t now = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float treeK = 0.0f, platesK = 2.0f, shedK = 0.0f, curlK = 0.06f;
 static int32_t rk1 = -99999;
+static int32_t ek4 = -99999;
 static int32_t acc = 0, inc = 0;
 static int32_t wa = 0, wb = 0, wc = 0, wind = 0;
 static int32_t gust = 0, gustT = 0, gustS = 0, gustL = 0, bigT = 0;
@@ -108,6 +113,7 @@ static int32_t dx0 = W, dy0 = H, dx1 = -1, dy1 = -1;
 
 static int32_t pa[NPEEL], pt[NPEEL], pP[NPEEL], pv[NPEEL], pb[NPEEL], pc[NPEEL];
 static int32_t px0[NPEEL], py0[NPEEL], px1[NPEEL], py1[NPEEL];
+static int32_t sx0[NPEEL], sy0[NPEEL], sx1[NPEEL], sy1[NPEEL];
 static int32_t ptone[NPEEL], pold[NPEEL], pax[NPEEL], pay[NPEEL], plen[NPEEL], pwid[NPEEL];
 
 static int32_t ta[NT], tx[NT], ty[NT], tvx[NT], tvy[NT], tl[NT], tw[NT], tang[NT], tav[NT], tcol[NT], tlife[NT];
@@ -255,6 +261,10 @@ static int32_t lay(int32_t c, int32_t slot, int32_t bt, int32_t big) {
   const int32_t y1 = imin(H - 1, (cY + by) >> 8);
   const int32_t rim = imin(200, (512 * 256) / imin(rx, ry));
   int32_t n = 0;
+  int32_t mx0 = W;
+  int32_t my0 = H;
+  int32_t mx1 = -1;
+  int32_t my1 = -1;
   for (int32_t y = y0; y <= y1; y++)
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t i = y * W + x;
@@ -265,6 +275,10 @@ static int32_t lay(int32_t c, int32_t slot, int32_t bt, int32_t big) {
       q += ((NZ[((y + oy) & 127) * W + ((x + ox) & 63)] - 128) * 110) >> 7;
       if (q >= 256) continue;
       n++;
+      if (x < mx0) mx0 = x;
+      if (x > mx1) mx1 = x;
+      if (y < my0) my0 = y;
+      if (y > my1) my1 = y;
       if (slot < 0) {
         BIRTH[i] = bt;
         TONE[i] = (uint8_t)tone;
@@ -277,7 +291,7 @@ static int32_t lay(int32_t c, int32_t slot, int32_t bt, int32_t big) {
       PSL[i] = (uint8_t)(slot | (q >= 256 - rim ? 128 : 0));
     }
   if (slot < 0) {
-    dirty(x0, y0, x1, y1);
+    if (n) dirty(mx0, my0, mx1, my1);
     return n;
   }
   const int32_t extL = ext >> 8;
@@ -287,10 +301,10 @@ static int32_t lay(int32_t c, int32_t slot, int32_t bt, int32_t big) {
   pc[slot] = 30 + rndInt(30);
   pv[slot] = 65536 / (40 + extL * 6);
   pb[slot] = imin(16000, (2 * 127 * 256) / imax(1, extL));
-  px0[slot] = x0;
-  py0[slot] = y0;
-  px1[slot] = x1;
-  py1[slot] = y1;
+  px0[slot] = sx0[slot] = mx0;
+  py0[slot] = sy0[slot] = my0;
+  px1[slot] = sx1[slot] = mx1;
+  py1[slot] = sy1[slot] = my1;
   ptone[slot] = tone;
   const int32_t age = now - BIRTH[c];
   pold[slot] = age >= L ? 255 : (age * INVL) >> 16;
@@ -305,17 +319,15 @@ static int32_t lay(int32_t c, int32_t slot, int32_t bt, int32_t big) {
   return n;
 }
 
-// the plate edges and each LED's fixed brightness, over the box that changed
-static void settle() {
-  if (dx1 < 0) return;
-  const int32_t x0 = imax(0, dx0 - 1);
-  const int32_t y0 = imax(0, dy0 - 1);
-  const int32_t x1 = imin(W - 1, dx1 + 1);
-  const int32_t y1 = imin(H - 1, dy1 + 1);
-  dx0 = W;
-  dy0 = H;
-  dx1 = -1;
-  dy1 = -1;
+// the plate edges and each LED's fixed brightness, over a box that changed and two LEDs round it
+static void settleBox(int32_t bx0, int32_t by0, int32_t bx1, int32_t by1) {
+  const int32_t x0 = imax(0, bx0 - 2);
+  const int32_t y0 = imax(0, by0 - 2);
+  const int32_t x1 = imin(W - 1, bx1 + 2);
+  const int32_t y1 = imin(H - 1, by1 + 2);
+  const int32_t shade = lerpK(SHADE, k4V);
+  const int32_t lift = lerpK(LIFT, k4V);
+  const int32_t wide = lerpK(WIDE, k4V);
   for (int32_t y = y0; y <= y1; y++)
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t i = y * W + x;
@@ -335,10 +347,35 @@ static void settle() {
         if (d < -THR) lo = 1;
         else if (d > THR) hi = 1;
       }
-      if (lo) e = 176;
-      else if (hi) e = 310;
+      if (lo) {
+        e = shade;
+      } else if (hi) {
+        e = lift;
+      } else if (wide) {
+        if (x > 1 && TID[i - 2] == t) {
+          const int32_t d = BIRTH[i - 2] - b;
+          if (d < -THR) lo = 1;
+          else if (d > THR) hi = 1;
+        }
+        if (y > 1 && TID[i - 2 * W] == t) {
+          const int32_t d = BIRTH[i - 2 * W] - b;
+          if (d < -THR) lo = 1;
+          else if (d > THR) hi = 1;
+        }
+        if (lo) e = 256 - (((256 - shade) * wide) >> 9);
+        else if (hi) e = 256 + (((lift - 256) * wide) >> 9);
+      }
       MUL[i] = (uint16_t)((((SH[i] * e) >> 8) * (232 + (TONE[i] >> 3))) >> 8);
     }
+}
+
+static void settle() {
+  if (dx1 < 0) return;
+  settleBox(dx0, dy0, dx1, dy1);
+  dx0 = W;
+  dy0 = H;
+  dx1 = -1;
+  dy1 = -1;
 }
 
 static void spawnTatter(int32_t s) {
@@ -362,7 +399,7 @@ static void spawnTatter(int32_t s) {
   ty[j] = pay[s];
   tvx[j] = 0;
   tvy[j] = 0;
-  tl[j] = imax(512, plen[s]);
+  tl[j] = imax(512, (plen[s] * lerpK(TLEN, k4V)) >> 8);
   tw[j] = pwid[s];
   tang[j] = rndInt(4000) - 2000;
   tav[j] = 0;
@@ -455,8 +492,10 @@ static void step() {
     pP[s] += pv[s];
     const int32_t P = pP[s];
     const bool done = P >= 65536 + pb[s];
-    for (int32_t y = py0[s]; y <= py1[s]; y++)
-      for (int32_t x = px0[s]; x <= px1[s]; x++) {
+    int32_t cx0 = W, cy0 = H, cx1 = -1, cy1 = -1;
+    int32_t rx0 = W, ry0 = H, rx1 = -1, ry1 = -1;
+    for (int32_t y = sy0[s]; y <= sy1[s]; y++)
+      for (int32_t x = sx0[s]; x <= sx1[s]; x++) {
         const int32_t i = y * W + x;
         const int32_t q = PQ[i];
         if (!q || (PSL[i] & 127) != s) continue;
@@ -465,16 +504,28 @@ static void step() {
           TONE[i] = (uint8_t)ptone[s];
           PQ[i] = 0;
           PSL[i] = 0;
+          if (x < cx0) cx0 = x;
+          if (x > cx1) cx1 = x;
+          if (y < cy0) cy0 = y;
+          if (y > cy1) cy1 = y;
+        } else {
+          if (x < rx0) rx0 = x;
+          if (x > rx1) rx1 = x;
+          if (y < ry0) ry0 = y;
+          if (y > ry1) ry1 = y;
         }
       }
-    dirty(px0[s], py0[s], px1[s], py1[s]);
+    sx0[s] = rx0;
+    sy0[s] = ry0;
+    sx1[s] = rx1;
+    sy1[s] = ry1;
+    if (cx1 >= 0) settleBox(cx0, cy0, cx1, cy1);
     if (done) {
       pa[s] = 0;
       if (rndInt(256) < lerpK(TPROB, k4V)) spawnTatter(s);
       else spawnChips(s);
     }
   }
-  settle();
 
   // tatters swing on their tops, and let go
   const int32_t hang = lerpK(HANG, k4V);
@@ -543,6 +594,7 @@ static void begin() {
   dx1 = W - 1;
   dy1 = H - 1;
   settle();
+  ek4 = k4V;
   for (int32_t k = 0; k < PRESTEPS; k++) step();
 }
 
@@ -678,6 +730,7 @@ void setup() {
   for (int32_t k = 0; k < NC; k++) ca[k] = 0;
   now = 0;
   rk1 = -99999;
+  ek4 = -99999;
   acc = 0;
   inc = 0;
   wa = wb = wc = wind = 0;
@@ -704,6 +757,10 @@ void update(float dtS, const InputFrame& input) {
   if (!inited) {
     inited = true;
     begin();
+  }
+  if (ek4 != k4V) {
+    ek4 = k4V;
+    settleBox(0, 0, W - 1, H - 1);
   }
   tacc += us;
   while (tacc >= TICK) {
