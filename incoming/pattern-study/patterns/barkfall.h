@@ -535,7 +535,7 @@ static void step() {
       tlife[j] -= 1 + (gust >> 5);
       if (tlife[j] > hang + 400) tlife[j] = hang + 400;
       const int32_t len = tl[j] >> 8;
-      const int32_t push = (wind * 2400) / (8 + len);
+      const int32_t push = (wind * 96) / (8 + len);
       tav[j] += ((-tang[j] * 3) >> 8) - (tav[j] >> 5) + (push >> 4);
       tang[j] += tav[j];
       if (tang[j] > 9000) tang[j] = 9000;

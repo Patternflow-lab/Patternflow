@@ -658,7 +658,7 @@ function step(st) {
       if (st.tlife[j] > hang + 400) st.tlife[j] = hang + 400;
       // a pendulum, its length in LEDs setting how slowly it swings
       const len = st.tl[j] >> 8;
-      const push = ((st.wind * 2400) / (8 + len)) | 0;
+      const push = ((st.wind * 96) / (8 + len)) | 0;
       st.tav[j] += ((-st.tang[j] * 3) >> 8) - (st.tav[j] >> 5) + (push >> 4);
       st.tang[j] += st.tav[j];
       if (st.tang[j] > 9000) st.tang[j] = 9000;
