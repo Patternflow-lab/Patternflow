@@ -79,7 +79,7 @@ const COL = [
 ];
 
 // codes: period ms, ramp ms, then up to four flashes as start and length, ms
-const NCODE = 16;
+const NCODE = 20;
 const CODES = [
   4000, 40, 0, 500, 0, 0, 0, 0, 0, 0, // 0 Fl 4s
   6000, 40, 0, 400, 1100, 400, 0, 0, 0, 0, // 1 Fl(2) 6s
@@ -97,10 +97,14 @@ const CODES = [
   5000, 40, 0, 250, 500, 250, 1000, 250, 0, 0, // 13 VQ(3) 5s, a cardinal mark
   5000, 40, 0, 700, 0, 0, 0, 0, 0, 0, // 14 Fl Y 5s
   2500, 40, 0, 300, 0, 0, 0, 0, 0, 0, // 15 Fl 2.5s
+  2000, 40, 0, 1000, 0, 0, 0, 0, 0, 0, // 16 Iso 2s
+  6000, 60, 0, 3000, 0, 0, 0, 0, 0, 0, // 17 Iso 6s
+  6000, 50, 0, 3300, 3800, 1700, 0, 0, 0, 0, // 18 Oc(2) 6s
+  10000, 80, 0, 2000, 0, 0, 0, 0, 0, 0, // 19 LFl 10s
 ];
 // the codes of the port and starboard buoys, pair by pair from the harbour out
-const PORTC = [0, 4, 2, 1, 7, 2, 6, 3];
-const STBC = [1, 5, 3, 0, 4, 6, 2, 5];
+const PORTC = [0, 4, 19, 16, 2, 17, 6, 3];
+const STBC = [1, 7, 5, 18, 3, 16, 2, 17];
 // the buoy pairs: distance m, and the channel's middle, dm
 const PD = [900, 560, 380, 275, 205, 155, 120, 96];
 const PC = [-30, -15, 0, 10, 10, 10, 5, 0];
@@ -116,6 +120,7 @@ const K_LEAD = 4;
 const K_SECTOR = 5;
 const K_MARK = 6;
 const K_WIN = 7; // a lit window on the hill, someone comes and goes
+const K_ANCHOR = 8; // another boat at anchor, its white light at the masthead
 
 let rs = 1;
 const rnd = () => {
@@ -162,6 +167,8 @@ function newState() {
     swv: 0,
     hd8: 0, // heading, 1/16 LED of the panel
     hdv: 0,
+    ax8: new Int32Array(4), // the other boats' sheer, Q8 dm
+    av: new Int32Array(4),
     wt: 0, // the sea's clock, steps of the glints
     ship: 0, // 0 none, else the ship's direction, 1 or -1
     sx: 0, // ship's bow, dm across
@@ -270,16 +277,21 @@ export function setup(params) {
   addLight(st, K_LEAD, 5, 10, -1, 0, 1100, 150, 250);
   addLight(st, K_MARK, 2, 13, -1, 700, 700, 40, 210);
   for (let k = 0; k < NP; k++) {
-    addLight(st, K_BUOY, 0, PORTC[k], k, PC[k] - HALFW, PD[k], 15, 200);
-    addLight(st, K_BUOY, 1, STBC[k], k, PC[k] + HALFW, (PD[k] * 270) >> 8, 15, 200);
+    addLight(st, K_BUOY, 0, PORTC[k], k, PC[k] - HALFW, PD[k], 15, 280);
+    addLight(st, K_BUOY, 1, STBC[k], k, PC[k] + HALFW, (PD[k] * 270) >> 8, 15, 280);
     if (k === 4) addLight(st, K_MARK, 3, 14, -1, -430, 260, 15, 190);
   }
   // marks off the channel that the Buoys knob lights last: a wreck's
   // cardinal, a yellow spoil-ground mark, an isolated danger
-  addLight(st, K_BUOY, 2, 13, 8, 520, 330, 20, 220);
-  addLight(st, K_BUOY, 3, 14, 8, -380, 150, 15, 200);
-  addLight(st, K_BUOY, 0, 1, 9, -300, 104, 15, 210);
-  addLight(st, K_BUOY, 3, 5, 9, 360, 125, 15, 200);
+  // the other boats lying in the anchorage either side of the channel
+  addLight(st, K_ANCHOR, 2, 10, 0, -110, 180, 60, 170);
+  addLight(st, K_ANCHOR, 2, 10, 1, 150, 240, 60, 160);
+  addLight(st, K_ANCHOR, 2, 10, 2, -260, 420, 70, 170);
+  addLight(st, K_ANCHOR, 2, 10, 3, 300, 520, 60, 160);
+  addLight(st, K_BUOY, 2, 13, 8, 520, 330, 20, 300);
+  addLight(st, K_BUOY, 3, 14, 8, -380, 150, 15, 280);
+  addLight(st, K_BUOY, 0, 1, 9, -300, 104, 15, 280);
+  addLight(st, K_BUOY, 3, 5, 9, 360, 125, 15, 280);
   sortFar(st);
   for (let i = 0; i < 6; i++) st.ph[i] = (rnd() & 1023) << 10;
   st.snext = 20000 + (rnd() % 40000);
@@ -372,6 +384,10 @@ function step(st, ms) {
     st.sw8 += (st.swv * 1311) / 65536 | 0;
     st.hdv += -((st.hd8 * 518) / 1048576 | 0) - ((st.hdv * 3293) / 1048576 | 0) + (rnd() % 401) - 200;
     st.hd8 += (st.hdv * 1311) / 65536 | 0;
+    for (let j = 0; j < 4; j++) {
+      st.av[j] += -((st.ax8[j] * 202) / 1048576 | 0) - ((st.av[j] * 1885) / 1048576 | 0) + (rnd() % 251) - 125;
+      st.ax8[j] += (st.av[j] * 1311) / 65536 | 0;
+    }
     if (st.hd8 > 40960) st.hd8 = 40960;
     if (st.hd8 < -40960) st.hd8 = -40960;
     // the swell rolls one sixteenth of a group entry nearer
@@ -665,9 +681,9 @@ export function draw(display, params) {
   const st = params.st;
   const chop = (st.k3s + 4096) >> 1; // Q12 0..4096
   const haze = (st.k4s + 4096) >> 1; // the air the knob sets, Q12
-  // pairs lit, 1/16 of a pair: one at 0, six at the opening, eight and the
+  // pairs lit, 1/16 of a pair: none at 0, six at the opening, eight and the
   // marks off the channel at 4
-  const np16 = st.k2s < 8192 ? 16 + ((st.k2s * 80) >> 13) : 96 + (((st.k2s - 8192) * 64) >> 13);
+  const np16 = st.k2s < 8192 ? (st.k2s * 96) >> 13 : 96 + (((st.k2s - 8192) * 64) >> 13);
   // where the boat lies, dm, and where it heads, 1/16 LED
   const bx = ((st.k1s * 300) >> 12) + (st.sw8 >> 8);
   const yaw = st.hd8 >> 8;
@@ -786,7 +802,8 @@ export function draw(display, params) {
       if (bx < -55) c = 0;
       else if (bx > 55) c = 1;
     }
-    const x16 = 512 + yaw + (((st.xw[i] - bx) * FX) / d | 0);
+    const xw = kind === K_ANCHOR ? st.xw[i] + (st.ax8[st.pair[i]] >> 8) : st.xw[i];
+    const x16 = 512 + yaw + (((xw - bx) * FX) / d | 0);
     if (x16 < -400 || x16 > 1424) continue;
     // the air between the boat and this light
     const murk = MX[x16 < 0 ? 0 : x16 > 1023 ? W - 1 : x16 >> 4];
@@ -794,7 +811,9 @@ export function draw(display, params) {
     const vis = visOf(murk);
     let y16 = HZ16 + ((WY - st.h[i] * FYH) / d | 0);
     if (kind === K_BUOY || kind === K_MARK) y16 += (SIN[(st.bob[i] + (st.ph[3] >> 10)) & 1023] * (2 + ((chop * 10) >> 12))) >> 14;
-    const I = (((((st.pw[i] * lv) >> 8) * through(d, vis)) >> 12) * (256 + (st.tw[i] >> 1))) >> 8;
+    // a lantern near the boat fills more of the eye than a far one
+    const pn = d < 360 ? ((st.pw[i] * 360) / d) | 0 : st.pw[i];
+    const I = (((((pn * lv) >> 8) * through(d, vis)) >> 12) * (256 + (st.tw[i] >> 1))) >> 8;
     if (I < 3) continue;
     let near = 3000 / d | 0; // 1/16 LED
     if (near > 12) near = 12;
