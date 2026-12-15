@@ -103,12 +103,12 @@ static void tables() {
     int32_t sum = 0;
     for (int j = 0; j < nv; j++) {
       const int32_t a = 2 * j - n1;
-      sum += 2 * n1 * n1 - a * a;
+      sum += n1 * n1 + (4 * a * a * a * a) / (n1 * n1);
     }
     int32_t given = 0;
     for (int j = 0; j < nv; j++) {
       const int32_t a = 2 * j - n1;
-      const int32_t w = ((2 * n1 * n1 - a * a) * 4096) / sum;
+      const int32_t w = ((n1 * n1 + (4 * a * a * a * a) / (n1 * n1)) * 4096) / sum;
       PV[o + j] = (int16_t)w;
       given += w;
       const int32_t u = fdiv(a * 4096, n1);

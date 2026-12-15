@@ -46,8 +46,9 @@ for (let i = 0; i < 512; i++) {
 const RCP = new Int32Array(2 * MMAX + 1);
 for (let k = 1; k < RCP.length; k++) RCP[k] = Math.floor(65536 / k);
 
-// the light across a strip for nv points, Q12, summing to 4096: a dome on a base,
-// and each point's place across, v in Q12 from -4096 to 4096, and v squared
+// the light across a strip for nv points, Q12, summing to 4096: brightest at the two
+// edges, where the rolled rims of the metal catch the lamp, and each point's place
+// across, v in Q12 from -4096 to 4096, and v squared
 const POFF = new Int32Array(NVMAX + 1);
 const PV = new Int32Array(((NVMAX + 1) * (NVMAX + 2)) / 2);
 const PU = new Int32Array(PV.length);
@@ -67,12 +68,12 @@ const PU2 = new Int32Array(PV.length);
     let sum = 0;
     for (let j = 0; j < nv; j++) {
       const a = 2 * j - n1;
-      sum += 2 * n1 * n1 - a * a;
+      sum += n1 * n1 + Math.floor((4 * a * a * a * a) / (n1 * n1));
     }
     let given = 0;
     for (let j = 0; j < nv; j++) {
       const a = 2 * j - n1;
-      const w = Math.floor(((2 * n1 * n1 - a * a) * 4096) / sum);
+      const w = Math.floor(((n1 * n1 + Math.floor((4 * a * a * a * a) / (n1 * n1))) * 4096) / sum);
       PV[o + j] = w;
       given += w;
       PU[o + j] = Math.floor((a * 4096) / n1);
