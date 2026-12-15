@@ -120,6 +120,7 @@ static int32_t hc[W];  // the ceiling's sand, Q8 from the top
 static int np = 0;
 static int nCoarse = 0;
 static int32_t dx[MAXD], dacc[MAXD], dc[MAXD];
+static uint8_t dk[MAXD];  // the sand each drip is running
 static int dn = 0;
 static int cap = 3;  // how many drips this turn runs out through
 static int phase = 0;
@@ -318,6 +319,7 @@ static void addDrip(int x, int32_t delay) {
   if (dn >= MAXD) return;
   dx[dn] = x;
   dc[dn] = x;
+  dk[dn] = 0;
   dacc[dn] = -delay;
   dn++;
 }
@@ -326,32 +328,44 @@ static void dropDrip(int d) {
   dn--;
   dx[d] = dx[dn];
   dc[d] = dc[dn];
+  dk[d] = dk[dn];
   dacc[d] = dacc[dn];
+}
+
+// the sand showing at the underside of a hanging column, as it looks
+static inline uint8_t under(int x) {
+  const int32_t h = hc[x];
+  return h < PV ? 0 : smap[grid[((h - 1) >> 8) * W + x]];
 }
 
 static void drips(int32_t rate, int32_t fineQ, int32_t domeS) {
   for (int d = 0; d < dn; d++) {
     const int x = dx[d];
-    // the dome over a drip gives way where its wall hangs below a cone of slope domeS
+    // the dome over a drip gives way where its wall hangs below a cone of slope domeS,
+    // and it keeps taking the sand it is on while that sand still shows near the top of the list
+    const uint8_t kd = dk[d];
     int c = x;
     int32_t best = hc[x];
+    int ck = (kd && under(x) == kd) ? x : -1;
+    int32_t bk = ck < 0 ? -HQ : best;
     int32_t lim = domeS;
     for (int e = 1; e <= REACH; e++, lim += domeS) {
-      if (x - e >= 0 && hc[x - e] - lim > best) {
-        best = hc[x - e] - lim;
-        c = x - e;
-      }
-      if (x + e < W && hc[x + e] - lim > best) {
-        best = hc[x + e] - lim;
-        c = x + e;
+      for (int s = -1; s <= 1; s += 2) {
+        const int y = x + s * e;
+        if (y < 0 || y >= W) continue;
+        const int32_t v = hc[y] - lim;
+        if (v > best) {
+          best = v;
+          c = y;
+        }
+        if (kd && v > bk && under(y) == kd) {
+          bk = v;
+          ck = y;
+        }
       }
     }
-    // a wall that has started to give way keeps going for a while, so each sand comes down in a run
-    const int p = dc[d];
-    if (p != c && hc[p] >= PV) {
-      const int e = p > x ? p - x : x - p;
-      if (e <= REACH && hc[p] - e * domeS > best - 384) c = p;
-    }
+    if (ck >= 0 && bk > best - 3 * domeS) c = ck;
+    dk[d] = under(c);
     dc[d] = c;
     if (hc[c] < PV) {
       // the dome is spent
@@ -608,7 +622,10 @@ void setup() {
   }
   np = 0;
   nCoarse = 0;
-  for (int d = 0; d < MAXD; d++) dx[d] = dacc[d] = dc[d] = 0;
+  for (int d = 0; d < MAXD; d++) {
+    dx[d] = dacc[d] = dc[d] = 0;
+    dk[d] = 0;
+  }
   dn = 0;
   cap = 3;
   phase = 0;

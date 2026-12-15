@@ -102,6 +102,7 @@ function newState() {
     dx: new Int32Array(MAXD),
     dacc: new Int32Array(MAXD),
     dc: new Int32Array(MAXD),
+    dk: new Uint8Array(MAXD),
     dn: 0,
     cap: 3,
     phase: 0,
@@ -320,6 +321,7 @@ function addDrip(st, x, delay) {
   if (st.dn >= MAXD) return;
   st.dx[st.dn] = x;
   st.dc[st.dn] = x;
+  st.dk[st.dn] = 0;
   st.dacc[st.dn] = -delay;
   st.dn++;
 }
@@ -328,7 +330,14 @@ function dropDrip(st, d) {
   st.dn--;
   st.dx[d] = st.dx[st.dn];
   st.dc[d] = st.dc[st.dn];
+  st.dk[d] = st.dk[st.dn];
   st.dacc[d] = st.dacc[st.dn];
+}
+
+// the sand showing at the underside of a hanging column, as it looks
+function under(st, x) {
+  const h = st.hc[x];
+  return h < PV ? 0 : st.map[st.grid[((h - 1) >> 8) * W + x]];
 }
 
 function drips(st, rate, fineQ, domeS) {
@@ -336,25 +345,30 @@ function drips(st, rate, fineQ, domeS) {
   const hf = st.hf;
   for (let d = 0; d < st.dn; d++) {
     const x = st.dx[d];
-    // the dome over a drip gives way where its wall hangs below a cone of slope domeS
+    // the dome over a drip gives way where its wall hangs below a cone of slope domeS,
+    // and it keeps taking the sand it is on while that sand still shows near the top of the list
+    const kd = st.dk[d];
     let c = x;
     let best = hc[x];
+    let ck = kd && under(st, x) === kd ? x : -1;
+    let bk = ck < 0 ? -HQ : best;
     for (let e = 1, lim = domeS; e <= REACH; e++, lim += domeS) {
-      if (x - e >= 0 && hc[x - e] - lim > best) {
-        best = hc[x - e] - lim;
-        c = x - e;
-      }
-      if (x + e < W && hc[x + e] - lim > best) {
-        best = hc[x + e] - lim;
-        c = x + e;
+      for (let s = -1; s <= 1; s += 2) {
+        const y = x + s * e;
+        if (y < 0 || y >= W) continue;
+        const v = hc[y] - lim;
+        if (v > best) {
+          best = v;
+          c = y;
+        }
+        if (kd && v > bk && under(st, y) === kd) {
+          bk = v;
+          ck = y;
+        }
       }
     }
-    // a wall that has started to give way keeps going for a while, so each sand comes down in a run
-    const p = st.dc[d];
-    if (p !== c && hc[p] >= PV) {
-      const e = p > x ? p - x : x - p;
-      if (e <= REACH && hc[p] - e * domeS > best - 384) c = p;
-    }
+    if (ck >= 0 && bk > best - 3 * domeS) c = ck;
+    st.dk[d] = under(st, c);
     st.dc[d] = c;
     if (hc[c] < PV) {
       // the dome is spent
