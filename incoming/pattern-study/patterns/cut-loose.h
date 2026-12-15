@@ -121,6 +121,14 @@ static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t iabs(int32_t a) { return a < 0 ? -a : a; }
 static inline int32_t clampI(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+// a shift that rounds toward zero, so neither way is favoured
+static inline int32_t sh(int32_t v, int32_t k) { return v < 0 ? -((-v) >> k) : v >> k; }
+// v a 2^k-th of the way to t, and at least one unit while it is not there
+static inline int32_t ease(int32_t v, int32_t t, int32_t k) {
+  int32_t d = sh(t - v, k);
+  if (d == 0 && t != v) d = t > v ? 1 : -1;
+  return v + d;
+}
 
 static int32_t isqrt(int32_t n) {
   if (n <= 0) return 0;
@@ -273,10 +281,10 @@ static void flyStep(int32_t i, int32_t n) {
   int32_t pull = (iabs(e) < PULLW || (pull_[i] && iabs(e) < PULLW + 200)) ? 1 : 0;
   if (tau > 128) pull = 1;
   int32_t dh = 0;
-  if (!pull) dh += ((e > 0 ? SPIN : -SPIN) * fighter) >> 8;
-  else dh += ((e >> 4) * fighter) >> 8;
-  dh += (eu * tau) >> 12;
-  dh += (SIN[(ph_[i] + steps * 9) & 4095] * tau) >> 19;
+  if (!pull) dh += sh((e > 0 ? SPIN : -SPIN) * fighter, 8);
+  else dh += sh(sh(e, 4) * fighter, 8);
+  dh += sh(eu * tau, 12);
+  dh += sh(SIN[(ph_[i] + steps * 9) & 4095] * tau, 19);
   hd = (hd + dh) & 4095;
   hd_[i] = hd;
   pull_[i] = pull;
@@ -286,14 +294,14 @@ static void flyStep(int32_t i, int32_t n) {
   sp = (sp * (256 - (tau >> 1))) >> 8;
   int32_t wvx, wvy;
   if (pull) {
-    wvx = (SIN[hd] * sp) >> 14;
-    wvy = -((SIN[(hd + 1024) & 4095] * sp) >> 14);
+    wvx = sh(SIN[hd] * sp, 14);
+    wvy = -sh(SIN[(hd + 1024) & 4095] * sp, 14);
   } else {
     wvx = lx_;
     wvy = 24 - (g_ >> 4);
   }
-  vx_[i] += (wvx - vx_[i]) >> 3;
-  vy_[i] += (wvy - vy_[i]) >> 3;
+  vx_[i] += sh(wvx - vx_[i], 3);
+  vy_[i] += sh(wvy - vy_[i], 3);
   int32_t nx = x + vx_[i];
   int32_t ny = y + vy_[i];
   // the line holds it within its length of the hand
@@ -321,8 +329,8 @@ static void looseStep(int32_t i) {
   const int32_t t = ++cutT_[i];
   hd_[i] = (hd_[i] + 70) & 4095;
   const int32_t vy = t < 60 ? -10 : clampI(-10 + ((t - 60) >> 3), -10, 22);
-  vx_[i] += (lx_ * 2 - vx_[i]) >> 5;
-  vy_[i] += (vy - vy_[i]) >> 5;
+  vx_[i] += sh(lx_ * 2 - vx_[i], 5);
+  vy_[i] += sh(vy - vy_[i], 5);
   x_[i] += vx_[i];
   y_[i] += vy_[i];
   if ((t & 3) == 0 && z_[i] < 255) z_[i]++;
@@ -332,8 +340,8 @@ static void looseStep(int32_t i) {
 }
 
 static void reelStep(int32_t i) {
-  vx_[i] += (((ax_[i] - x_[i]) >> 6) - vx_[i]) >> 3;
-  vy_[i] += (220 - vy_[i]) >> 3;
+  vx_[i] += sh(sh(ax_[i] - x_[i], 6) - vx_[i], 3);
+  vy_[i] += sh(220 - vy_[i], 3);
   x_[i] += vx_[i];
   y_[i] += vy_[i];
   hd_[i] = (hd_[i] + ((((0 - hd_[i] + 2048) & 4095) - 2048) >> 4)) & 4095;
@@ -366,13 +374,13 @@ static void tailStep(int32_t i) {
   const int32_t s4 = seg >> 4;
   const int32_t inv = (2048 << 12) / (s4 * s4);
   for (int32_t k = 1; k < NT; k++) {
-    const int32_t sway = (SIN[(ph_[i] + steps * 40 - k * 300) & 4095] * seg) >> 16;
+    const int32_t sway = sh(SIN[(ph_[i] + steps * 40 - k * 300) & 4095] * seg, 16);
     const int32_t dx = tlx_[o + k] + lx_ * 4 + sway - tlx_[o + k - 1];
     const int32_t dy = tly_[o + k] + (seg >> 2) - tly_[o + k - 1];
     const int32_t r2 = imin((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), 3 * s4 * s4);
     const int32_t f = clampI(6144 - ((r2 * inv) >> 12), 1024, 6144);
-    tlx_[o + k] = tlx_[o + k - 1] + ((dx * f) >> 12);
-    tly_[o + k] = tly_[o + k - 1] + ((dy * f) >> 12);
+    tlx_[o + k] = tlx_[o + k - 1] + sh(dx * f, 12);
+    tly_[o + k] = tly_[o + k - 1] + sh(dy * f, 12);
   }
 }
 
@@ -421,12 +429,12 @@ static void step() {
     gTo = rndInt(8) == 0 ? 420 : 140 + rndInt(232);
     gT = 120 + rndInt(420);
   }
-  g_ += (gTo - g_) >> 6;
+  g_ = ease(g_, gTo, 6);
   if (--lxT <= 0) {
     lxTo = rndInt(41) - 20;
     lxT = 300 + rndInt(600);
   }
-  lx_ += (lxTo - lx_) >> 5;
+  lx_ = ease(lx_, lxTo, 5);
   const int32_t n = countOf();
   if (lt_ > 0) lt_--;
   for (int32_t i = 0; i < NMAX; i++) {

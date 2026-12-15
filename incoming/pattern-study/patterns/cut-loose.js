@@ -157,6 +157,14 @@ function next(st) {
 const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const iabs = (v) => (v < 0 ? -v : v);
+// a shift that rounds toward zero, so neither way is favoured
+const sh = (v, k) => (v < 0 ? -(-v >> k) : v >> k);
+// v a 2^k-th of the way to t, and at least one unit while it is not there
+function ease(v, t, k) {
+  let d = sh(t - v, k);
+  if (d === 0 && t !== v) d = t > v ? 1 : -1;
+  return v + d;
+}
 
 function newState() {
   const a = () => new Int32Array(NMAX);
@@ -336,10 +344,10 @@ function flyStep(st, i, n) {
   let pull = iabs(e) < PULLW || (st.pull[i] && iabs(e) < PULLW + 200) ? 1 : 0;
   if (tau > 128) pull = 1;
   let dh = 0;
-  if (!pull) dh += ((e > 0 ? SPIN : -SPIN) * fighter) >> 8;
-  else dh += ((e >> 4) * fighter) >> 8;
-  dh += (eu * tau) >> 12;
-  dh += (SIN[(st.ph[i] + st.steps * 9) & 4095] * tau) >> 19;
+  if (!pull) dh += sh((e > 0 ? SPIN : -SPIN) * fighter, 8);
+  else dh += sh(sh(e, 4) * fighter, 8);
+  dh += sh(eu * tau, 12);
+  dh += sh(SIN[(st.ph[i] + st.steps * 9) & 4095] * tau, 19);
   hd = (hd + dh) & 4095;
   st.hd[i] = hd;
   st.pull[i] = pull;
@@ -350,14 +358,14 @@ function flyStep(st, i, n) {
   let wvx;
   let wvy;
   if (pull) {
-    wvx = (SIN[hd] * sp) >> 14;
-    wvy = -((SIN[(hd + 1024) & 4095] * sp) >> 14);
+    wvx = sh(SIN[hd] * sp, 14);
+    wvy = -sh(SIN[(hd + 1024) & 4095] * sp, 14);
   } else {
     wvx = st.lx;
     wvy = 24 - (st.g >> 4);
   }
-  st.vx[i] += (wvx - st.vx[i]) >> 3;
-  st.vy[i] += (wvy - st.vy[i]) >> 3;
+  st.vx[i] += sh(wvx - st.vx[i], 3);
+  st.vy[i] += sh(wvy - st.vy[i], 3);
   let nx = x + st.vx[i];
   let ny = y + st.vy[i];
   // the line holds it within its length of the hand
@@ -383,8 +391,8 @@ function looseStep(st, i) {
   const t = ++st.cutT[i];
   st.hd[i] = (st.hd[i] + 70) & 4095;
   const vy = t < 60 ? -10 : clamp(-10 + ((t - 60) >> 3), -10, 22);
-  st.vx[i] += (st.lx * 2 - st.vx[i]) >> 5;
-  st.vy[i] += (vy - st.vy[i]) >> 5;
+  st.vx[i] += sh(st.lx * 2 - st.vx[i], 5);
+  st.vy[i] += sh(vy - st.vy[i], 5);
   st.x[i] += st.vx[i];
   st.y[i] += st.vy[i];
   if ((t & 3) === 0 && st.z[i] < 255) st.z[i]++;
@@ -394,8 +402,8 @@ function looseStep(st, i) {
 }
 
 function reelStep(st, i) {
-  st.vx[i] += (((st.ax[i] - st.x[i]) >> 6) - st.vx[i]) >> 3;
-  st.vy[i] += (220 - st.vy[i]) >> 3;
+  st.vx[i] += sh(sh(st.ax[i] - st.x[i], 6) - st.vx[i], 3);
+  st.vy[i] += sh(220 - st.vy[i], 3);
   st.x[i] += st.vx[i];
   st.y[i] += st.vy[i];
   st.hd[i] = (st.hd[i] + ((((0 - st.hd[i] + 2048) & 4095) - 2048) >> 4)) & 4095;
@@ -428,13 +436,13 @@ function tailStep(st, i) {
   const s4 = seg >> 4;
   const inv = ((2048 << 12) / (s4 * s4)) | 0;
   for (let k = 1; k < NT; k++) {
-    const sway = (SIN[(st.ph[i] + st.steps * 40 - k * 300) & 4095] * seg) >> 16;
+    const sway = sh(SIN[(st.ph[i] + st.steps * 40 - k * 300) & 4095] * seg, 16);
     const dx = st.tlx[o + k] + st.lx * 4 + sway - st.tlx[o + k - 1];
     const dy = st.tly[o + k] + (seg >> 2) - st.tly[o + k - 1];
     const r2 = Math.min((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), 3 * s4 * s4);
     const f = clamp(6144 - ((r2 * inv) >> 12), 1024, 6144);
-    st.tlx[o + k] = st.tlx[o + k - 1] + ((dx * f) >> 12);
-    st.tly[o + k] = st.tly[o + k - 1] + ((dy * f) >> 12);
+    st.tlx[o + k] = st.tlx[o + k - 1] + sh(dx * f, 12);
+    st.tly[o + k] = st.tly[o + k - 1] + sh(dy * f, 12);
   }
 }
 
@@ -482,12 +490,12 @@ function step(st) {
     st.gTo = rndInt(st, 8) === 0 ? 420 : 140 + rndInt(st, 232);
     st.gT = 120 + rndInt(st, 420);
   }
-  st.g += (st.gTo - st.g) >> 6;
+  st.g = ease(st.g, st.gTo, 6);
   if (--st.lxT <= 0) {
     st.lxTo = rndInt(st, 41) - 20;
     st.lxT = 300 + rndInt(st, 600);
   }
-  st.lx += (st.lxTo - st.lx) >> 5;
+  st.lx = ease(st.lx, st.lxTo, 5);
   const n = countOf(st);
   if (st.lt > 0) st.lt--;
   for (let i = 0; i < NMAX; i++) {
