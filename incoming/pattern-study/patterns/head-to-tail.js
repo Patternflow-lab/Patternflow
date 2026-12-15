@@ -26,9 +26,12 @@ const DIA8 = 1280; // diameter, Q8 LED
 const DIA82 = DIA8 * DIA8;
 const CUT8 = 2560; // the farthest two balls feel each other, Q8 LED
 const NQ = 1600; // r squared in 1/16 LED^2 below the cut
+// beyond 6.5 LEDs the pull is counted every other step, twice as strong
+const NEAR8 = 1664;
+const NEARQ = 676;
 const STEP = 4000; // one physics step, microseconds
 // balls on the tray at Balls 0 .. 4
-const NTAB = [16, 36, 72, 100, 128, 128];
+const NTAB = [16, 36, 72, 84, 96, 96];
 // the base time between knocks at Shake -1 .. 1, ms
 const KTAB = [24000, 15000, 8000, 3600, 1000, 1000];
 // the finishes: polished steel, brass, copper, black nickel, and how often each comes
@@ -72,7 +75,9 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 // by r squared in 1/16 LED^2: 1/r (Q16 / Q8 LED), the pull for a unit
 // bracket and the turn for a unit cross product, both held at 4.75 LEDs
-// inside contact so a pressed pair does not blow up
+// inside contact so a pressed pair does not blow up, doubled beyond 6.5 LEDs
+// where they are counted every other step, and eased to nothing between 8.5
+// and 10 LEDs so no ball jumps where the reach ends
 const RINV = new Int32Array(NQ);
 const GF = new Int32Array(NQ);
 const TF = new Int32Array(NQ);
@@ -80,8 +85,18 @@ for (let i = 0; i < NQ; i++) {
   const ii = i < 16 ? 16 : i;
   RINV[i] = Math.floor(16777216 / isqrt((2 * ii + 1) << 15));
   const q = i < 361 ? 361 : i;
-  GF[i] = Math.floor((KG * 256) / (q * q));
-  TF[i] = Math.floor((KT * 1024) / (q * isqrt(q << 8)));
+  let g = Math.floor((KG * 256) / (q * q));
+  let t = Math.floor((KT * 1024) / (q * isqrt(q << 8)));
+  if (i >= NEARQ) {
+    g *= 2;
+    t *= 2;
+  }
+  if (i > 1156) {
+    g = ((g * (NQ - i)) / 444) | 0;
+    t = ((t * (NQ - i)) / 444) | 0;
+  }
+  GF[i] = g;
+  TF[i] = t;
 }
 
 // a ball's look by its offset from the pixel, 1/8 LED, 49 x 49: how much of
@@ -130,8 +145,8 @@ for (let dy = -24; dy <= 24; dy++)
     RIM[k] = r > 255 ? 255 : r;
   }
 // a ball's shadow on the tray by squared distance, 1/64 LED^2 over 16: dark
-// to 2.5 LEDs and gone by 3.7
-const SHN = 64;
+// to 1.9 LEDs and gone by 2.9
+const SHN = 36;
 const SHAD = new Uint8Array(SHN);
 for (let i = 0; i < SHN; i++) {
   const rq = isqrt((i * 16 + 8) << 8);
@@ -141,6 +156,18 @@ for (let i = 0; i < SHN; i++) {
   if (f > 154) f = 154;
   SHAD[i] = f;
 }
+// the shadow by its offset from the pixel, 1/8 LED, 49 x 49, left out where
+// its own ball covers the pixel whole
+const SHT = new Uint8Array(SG * SG);
+for (let dy = -24; dy <= 24; dy++)
+  for (let dx = -24; dx <= 24; dx++) {
+    const j = (dx * dx + dy * dy) >> 4;
+    if (j >= SHN) continue;
+    const bx = dx + 8;
+    const by = dy + 11;
+    if (bx <= 24 && by <= 24 && COV[(by + 24) * SG + bx + 24] === 255) continue;
+    SHT[(dy + 24) * SG + dx + 24] = SHAD[j];
+  }
 
 function newState() {
   return {
@@ -172,8 +199,11 @@ function newState() {
     py: new Int32Array(NM),
     dvx: new Int32Array(NM),
     dvy: new Int32Array(NM),
-    ord: new Int32Array(NM),
+    ord: new Int32Array(NM), // the balls on the tray, kept in order down it
+    mx: new Int32Array(NM), // each one's magnet this step, Q14
+    my: new Int32Array(NM),
     no: 0,
+    par: 0,
     knock: 6000,
     slap: 60000,
     drop: 0,
@@ -252,6 +282,7 @@ function dropBall(st) {
   st.vy[i] = (rnd() % 20001) - 10000;
   st.th[i] = rnd() & 65535;
   st.w[i] = 0;
+  st.ord[st.no++] = i;
 }
 
 function knockTray(st, a, s) {
@@ -313,6 +344,12 @@ function step(st) {
       }
     if (o < 0) break;
     st.on[o] = 2;
+    for (let a = 0; a < st.no; a++)
+      if (st.ord[a] === o) {
+        for (let b = a; b < st.no - 1; b++) st.ord[b] = st.ord[b + 1];
+        st.no--;
+        break;
+      }
     n--;
   }
   st.drop -= 4;
@@ -335,17 +372,23 @@ function step(st) {
     knockTray(st, 160000, 9000);
   }
 
-  // the balls on the tray in order down it
-  let no = 0;
-  for (let i = 0; i < NM; i++) {
-    if (st.on[i] !== 1) continue;
+  // the balls on the tray in order down it: they were last step, so this
+  // insertion sort moves only the few that passed one another
+  const no = st.no;
+  for (let a = 1; a < no; a++) {
+    const i = st.ord[a];
     const yi = st.y[i];
-    let k = no++;
+    let k = a;
     while (k > 0 && st.y[st.ord[k - 1]] > yi) {
       st.ord[k] = st.ord[k - 1];
       k--;
     }
     st.ord[k] = i;
+  }
+  for (let a = 0; a < no; a++) {
+    const i = st.ord[a];
+    st.mx[i] = (SIN[((st.th[i] >> 6) + 256) & 1023] * c) >> 14;
+    st.my[i] = (SIN[(st.th[i] >> 6) & 1023] * c) >> 14;
     st.fx[i] = 0;
     st.fy[i] = 0;
     st.tq[i] = 0;
@@ -354,29 +397,32 @@ function step(st) {
     st.dvx[i] = 0;
     st.dvy[i] = 0;
   }
-  st.no = no;
 
-  // every pair near enough: the dipole pull and turn, and contact
+  // every pair near enough: the dipole pull and turn, and contact; the far
+  // pairs on every other step
+  st.par ^= 1;
+  const cut = st.par ? CUT8 : NEAR8;
+  const nq = st.par ? NQ : NEARQ;
   for (let a = 0; a < no; a++) {
     const i = st.ord[a];
-    const mix = (SIN[((st.th[i] >> 6) + 256) & 1023] * c) >> 14;
-    const miy = (SIN[(st.th[i] >> 6) & 1023] * c) >> 14;
+    const mix = st.mx[i];
+    const miy = st.my[i];
     const xi = st.x[i];
     const yi = st.y[i];
     for (let b = a + 1; b < no; b++) {
       const j = st.ord[b];
       const dy = (st.y[j] - yi) >> 8;
-      if (dy >= CUT8) break;
+      if (dy >= cut) break;
       const dx = (st.x[j] - xi) >> 8;
-      if (dx >= CUT8 || dx <= -CUT8) continue;
+      if (dx >= cut || dx <= -cut) continue;
       const r2 = dx * dx + dy * dy;
       const q = r2 >> 12;
-      if (q >= NQ) continue;
+      if (q >= nq) continue;
       const ri = RINV[q];
       const ux = (dx * ri) >> 8;
       const uy = (dy * ri) >> 8;
-      const mjx = (SIN[((st.th[j] >> 6) + 256) & 1023] * c) >> 14;
-      const mjy = (SIN[(st.th[j] >> 6) & 1023] * c) >> 14;
+      const mjx = st.mx[j];
+      const mjy = st.my[j];
       const mir = (mix * ux + miy * uy) >> 14;
       const mjr = (mjx * ux + mjy * uy) >> 14;
       const mm = ((mix * mjx + miy * mjy) >> 14) + s2;
@@ -400,7 +446,7 @@ function step(st) {
       st.tq[i] += ((((3 * mjr * ci) >> 14) + cm) * t) >> 14;
       // contact: pushed apart, and the closing speed taken out
       if (r2 < DIA82) {
-        const r = isqrt(r2);
+        const r = ((r2 >> 8) * ri) >> 14;
         const o = ((DIA8 - r) * 102) >> 8; // 0.4 of the overlap each
         const ox = (o * ux) >> 6;
         const oy = (o * uy) >> 6;
@@ -431,8 +477,9 @@ function step(st) {
     let vx = st.vx[i] + st.fx[i] + st.dvx[i];
     let vy = st.vy[i] + st.fy[i] + st.dvy[i];
     if (hum > 0) {
-      vx += (rnd() % (2 * hum + 1)) - hum;
-      vy += (rnd() % (2 * hum + 1)) - hum;
+      const h = rnd();
+      vx += (((h >>> 16) * (2 * hum + 1)) >>> 16) - hum;
+      vy += (((h & 65535) * (2 * hum + 1)) >>> 16) - hum;
     }
     vx -= ((vx >> 8) * damp) >> 8;
     vy -= ((vy >> 8) * damp) >> 8;
@@ -469,7 +516,7 @@ function step(st) {
     st.vx[i] = vx;
     st.vy[i] = vy;
     let w = st.w[i] + st.tq[i];
-    if (hx !== 0) w += (((SIN[((st.th[i] >> 6) + 256) & 1023] * c) >> 14) * hx) >> 14;
+    if (hx !== 0) w += (st.mx[i] * hx) >> 14;
     w -= ((w >> 8) * 2097) >> 8;
     if (w > 600000) w = 600000;
     if (w < -600000) w = -600000;
@@ -531,21 +578,23 @@ export function draw(display, params) {
     const sx = (st.x[i] >> 13) + 8;
     const sy = (st.y[i] >> 13) + 11;
     const fd = st.fade[i];
-    let x0 = (sx - 30) >> 3;
-    let x1 = (sx + 30) >> 3;
-    let y0 = (sy - 30) >> 3;
-    let y1 = (sy + 30) >> 3;
+    let x0 = (sx - 24) >> 3;
+    let x1 = (sx + 24) >> 3;
+    let y0 = (sy - 24) >> 3;
+    let y1 = (sy + 24) >> 3;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     if (y1 > H - 1) y1 = H - 1;
     for (let y = y0; y <= y1; y++) {
       const dy = y * 8 + 4 - sy;
+      if (dy < -24 || dy > 24) continue;
       for (let x = x0; x <= x1; x++) {
         const dx = x * 8 + 4 - sx;
-        const j = (dx * dx + dy * dy) >> 4;
-        if (j >= SHN) continue;
-        const m = 256 - ((SHAD[j] * fd) >> 8);
+        if (dx < -24 || dx > 24) continue;
+        const sh = SHT[(dy + 24) * SG + dx + 24];
+        if (sh === 0) continue;
+        const m = 256 - ((sh * fd) >> 8);
         const p = (y * W + x) * 3;
         F[p] = (F[p] * m) >> 8;
         F[p + 1] = (F[p + 1] * m) >> 8;

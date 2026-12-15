@@ -42,14 +42,16 @@ constexpr int DIA8 = 1280;
 constexpr int DIA82 = DIA8 * DIA8;
 constexpr int CUT8 = 2560;
 constexpr int NQ = 1600;
+constexpr int NEAR8 = 1664;
+constexpr int NEARQ = 676;
 constexpr uint32_t STEP = 4000u;
 constexpr int SG = 49;
-constexpr int SHN = 64;
+constexpr int SHN = 36;
 constexpr int KG = 1512000;
 constexpr int KT = 2049600;
 constexpr int KH = 7690;
 
-static const int NTAB[6] = {16, 36, 72, 100, 128, 128};
+static const int NTAB[6] = {16, 36, 72, 84, 96, 96};
 static const int KTAB[6] = {24000, 15000, 8000, 3600, 1000, 1000};
 static const uint8_t FIN[12] = {205, 210, 222, 238, 192, 98, 214, 124, 84, 118, 128, 150};
 static const uint8_t PICK[16] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 0, 1};
@@ -74,6 +76,7 @@ uint8_t* COV = nullptr; // the ball's look, 49 x 49 each
 uint8_t* BODY = nullptr;
 uint8_t* SPEC = nullptr;
 uint8_t* RIM = nullptr;
+uint8_t* SHT = nullptr; // the shadow, 49 x 49, none under its own ball
 
 uint32_t rs = 1u;
 bool built = false, first = true, filled = false;
@@ -84,7 +87,9 @@ uint8_t on[NM], fin[NM];
 int32_t fade[NM], px_[NM], py_[NM], vx_[NM], vy_[NM], th[NM], w_[NM];
 int32_t fx[NM], fy[NM], tq[NM], cpx[NM], cpy[NM], dvx[NM], dvy[NM];
 int16_t ord[NM];
+int32_t mxa[NM], mya[NM];
 int no = 0;
+int par = 0;
 int32_t knockT = 6000, slapT = 60000, dropT = 0;
 
 static uint32_t rnd() {
@@ -116,8 +121,18 @@ static void buildTables() {
     const int ii = i < 16 ? 16 : i;
     RINV[i] = (uint16_t)(16777216 / isqrtv((2 * ii + 1) << 15));
     const int q = i < 361 ? 361 : i;
-    GF[i] = (int16_t)(((int64_t)KG * 256) / ((int64_t)q * q));
-    TF[i] = (int16_t)(((int64_t)KT * 1024) / ((int64_t)q * isqrtv(q << 8)));
+    int g = (int)(((int64_t)KG * 256) / ((int64_t)q * q));
+    int t = (int)(((int64_t)KT * 1024) / ((int64_t)q * isqrtv(q << 8)));
+    if (i >= NEARQ) {
+      g *= 2;
+      t *= 2;
+    }
+    if (i > 1156) {
+      g = (g * (NQ - i)) / 444;
+      t = (t * (NQ - i)) / 444;
+    }
+    GF[i] = (int16_t)g;
+    TF[i] = (int16_t)t;
   }
   for (int dy = -24; dy <= 24; dy++)
     for (int dx = -24; dx <= 24; dx++) {
@@ -164,16 +179,28 @@ static void buildTables() {
     if (f > 154) f = 154;
     SHAD[i] = (uint8_t)f;
   }
+  for (int dy = -24; dy <= 24; dy++)
+    for (int dx = -24; dx <= 24; dx++) {
+      const int k = (dy + 24) * SG + dx + 24;
+      SHT[k] = 0;
+      const int j = (dx * dx + dy * dy) >> 4;
+      if (j >= SHN) continue;
+      const int bx = dx + 8;
+      const int by = dy + 11;
+      if (bx <= 24 && by <= 24 && COV[(by + 24) * SG + bx + 24] == 255) continue;
+      SHT[k] = SHAD[j];
+    }
 }
 
 void setup() {
   if (!BG) BG = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (!FB) FB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
-  if (!COV) COV = (uint8_t*)PFMem::alloc((size_t)SG * SG * 4);
+  if (!COV) COV = (uint8_t*)PFMem::alloc((size_t)SG * SG * 5);
   if (!BG || !FB || !COV) return;
   BODY = COV + SG * SG;
   SPEC = BODY + SG * SG;
   RIM = SPEC + SG * SG;
+  SHT = RIM + SG * SG;
   buildTables();
   for (int i = 0; i < NM; i++) {
     on[i] = 0;
@@ -181,8 +208,10 @@ void setup() {
     fade[i] = px_[i] = py_[i] = vx_[i] = vy_[i] = th[i] = w_[i] = 0;
     fx[i] = fy[i] = tq[i] = cpx[i] = cpy[i] = dvx[i] = dvy[i] = 0;
     ord[i] = 0;
+    mxa[i] = mya[i] = 0;
   }
   no = 0;
+  par = 0;
   knockT = 6000;
   dropT = 0;
   rs = esp_random() | 1u;
@@ -252,6 +281,7 @@ static void dropBall() {
   vy_[i] = (int)(rnd() % 20001u) - 10000;
   th[i] = (int)(rnd() & 65535u);
   w_[i] = 0;
+  ord[no++] = (int16_t)i;
 }
 
 static void knockTray(int a, int s) {
@@ -308,6 +338,12 @@ static void step() {
       }
     if (o < 0) break;
     on[o] = 2;
+    for (int a = 0; a < no; a++)
+      if (ord[a] == o) {
+        for (int b = a; b < no - 1; b++) ord[b] = ord[b + 1];
+        no--;
+        break;
+      }
     n--;
   }
   dropT -= 4;
@@ -329,39 +365,46 @@ static void step() {
     knockTray(160000, 9000);
   }
 
-  no = 0;
-  for (int i = 0; i < NM; i++) {
-    if (on[i] != 1) continue;
+  for (int a = 1; a < no; a++) {
+    const int i = ord[a];
     const int yi = py_[i];
-    int k = no++;
+    int k = a;
     while (k > 0 && py_[ord[k - 1]] > yi) {
       ord[k] = ord[k - 1];
       k--;
     }
     ord[k] = (int16_t)i;
+  }
+  for (int a = 0; a < no; a++) {
+    const int i = ord[a];
+    mxa[i] = (SIN[((th[i] >> 6) + 256) & 1023] * c) >> 14;
+    mya[i] = (SIN[(th[i] >> 6) & 1023] * c) >> 14;
     fx[i] = fy[i] = tq[i] = cpx[i] = cpy[i] = dvx[i] = dvy[i] = 0;
   }
 
+  par ^= 1;
+  const int cut = par ? CUT8 : NEAR8;
+  const int nq = par ? NQ : NEARQ;
   for (int a = 0; a < no; a++) {
     const int i = ord[a];
-    const int mix = (SIN[((th[i] >> 6) + 256) & 1023] * c) >> 14;
-    const int miy = (SIN[(th[i] >> 6) & 1023] * c) >> 14;
+    const int mix = mxa[i];
+    const int miy = mya[i];
     const int xi = px_[i];
     const int yi = py_[i];
     for (int b = a + 1; b < no; b++) {
       const int j = ord[b];
       const int dy = (py_[j] - yi) >> 8;
-      if (dy >= CUT8) break;
+      if (dy >= cut) break;
       const int dx = (px_[j] - xi) >> 8;
-      if (dx >= CUT8 || dx <= -CUT8) continue;
+      if (dx >= cut || dx <= -cut) continue;
       const int r2 = dx * dx + dy * dy;
       const int q = r2 >> 12;
-      if (q >= NQ) continue;
+      if (q >= nq) continue;
       const int ri = RINV[q];
       const int ux = (dx * ri) >> 8;
       const int uy = (dy * ri) >> 8;
-      const int mjx = (SIN[((th[j] >> 6) + 256) & 1023] * c) >> 14;
-      const int mjy = (SIN[(th[j] >> 6) & 1023] * c) >> 14;
+      const int mjx = mxa[j];
+      const int mjy = mya[j];
       const int mir = (mix * ux + miy * uy) >> 14;
       const int mjr = (mjx * ux + mjy * uy) >> 14;
       const int mm = ((mix * mjx + miy * mjy) >> 14) + s2;
@@ -382,7 +425,7 @@ static void step() {
       tq[j] += ((((3 * mir * cj) >> 14) - cm) * t) >> 14;
       tq[i] += ((((3 * mjr * ci) >> 14) + cm) * t) >> 14;
       if (r2 < DIA82) {
-        const int r = isqrtv(r2);
+        const int r = ((r2 >> 8) * ri) >> 14;
         const int o = ((DIA8 - r) * 102) >> 8;
         const int ox = (o * ux) >> 6;
         const int oy = (o * uy) >> 6;
@@ -412,8 +455,9 @@ static void step() {
     int vx = vx_[i] + fx[i] + dvx[i];
     int vy = vy_[i] + fy[i] + dvy[i];
     if (hum > 0) {
-      vx += (int)(rnd() % (uint32_t)(2 * hum + 1)) - hum;
-      vy += (int)(rnd() % (uint32_t)(2 * hum + 1)) - hum;
+      const uint32_t h = rnd();
+      vx += (int)(((h >> 16) * (uint32_t)(2 * hum + 1)) >> 16) - hum;
+      vy += (int)(((h & 65535u) * (uint32_t)(2 * hum + 1)) >> 16) - hum;
     }
     vx -= ((vx >> 8) * damp) >> 8;
     vy -= ((vy >> 8) * damp) >> 8;
@@ -450,7 +494,7 @@ static void step() {
     vx_[i] = vx;
     vy_[i] = vy;
     int w = w_[i] + tq[i];
-    if (hx != 0) w += (((SIN[((th[i] >> 6) + 256) & 1023] * c) >> 14) * hx) >> 14;
+    if (hx != 0) w += (mxa[i] * hx) >> 14;
     w -= ((w >> 8) * 2097) >> 8;
     if (w > 600000) w = 600000;
     if (w < -600000) w = -600000;
@@ -512,18 +556,20 @@ void draw() {
     const int sx = (px_[i] >> 13) + 8;
     const int sy = (py_[i] >> 13) + 11;
     const int fd = fade[i];
-    int x0 = (sx - 30) >> 3, x1 = (sx + 30) >> 3, y0 = (sy - 30) >> 3, y1 = (sy + 30) >> 3;
+    int x0 = (sx - 24) >> 3, x1 = (sx + 24) >> 3, y0 = (sy - 24) >> 3, y1 = (sy + 24) >> 3;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     if (y1 > H - 1) y1 = H - 1;
     for (int y = y0; y <= y1; y++) {
       const int dy = y * 8 + 4 - sy;
+      if (dy < -24 || dy > 24) continue;
       for (int x = x0; x <= x1; x++) {
         const int dx = x * 8 + 4 - sx;
-        const int j = (dx * dx + dy * dy) >> 4;
-        if (j >= SHN) continue;
-        const int m = 256 - ((SHAD[j] * fd) >> 8);
+        if (dx < -24 || dx > 24) continue;
+        const int sh = SHT[(dy + 24) * SG + dx + 24];
+        if (sh == 0) continue;
+        const int m = 256 - ((sh * fd) >> 8);
         const int p = (y * W + x) * 3;
         FB[p] = (uint8_t)((FB[p] * m) >> 8);
         FB[p + 1] = (uint8_t)((FB[p + 1] * m) >> 8);
