@@ -1542,7 +1542,7 @@ export function draw(display, params) {
   const SL = st.SL;
   const lox = st.lox;
   const loy = st.loy;
-  const tg = now >> 7;
+  const tg = now >> 8;
   // the swell's phases: each comes round only after 16384 steps, so the sea never repeats inside five minutes
   const p1 = st.ph1 >> 4;
   const p2 = (st.ph2 >> 4) - 300;
@@ -1561,12 +1561,14 @@ export function draw(display, params) {
       let r = 12 + (v >> 4);
       let g = 64 + ((v * 3) >> 4);
       let b = 86 + ((v * 7) >> 5);
-      if (sl === 0 && v > 78) {
-        const h = hsh(p * 977 + tg);
-        if ((h & 63) === 0) {
-          r += 150;
-          g += 140;
-          b += 120;
+      // sun glints on the crests: two by two LEDs at a time, each lit as far as the crest is high
+      if (sl === 0 && v > 66) {
+        const h = hsh((((y >> 1) << 5) + (x >> 1)) * 977 + tg);
+        if ((h & 255) < 3) {
+          const k = (v - 66) << 3;
+          r += (150 * k) >> 8;
+          g += (140 * k) >> 8;
+          b += (120 * k) >> 8;
         }
       }
       // pale upwelled water

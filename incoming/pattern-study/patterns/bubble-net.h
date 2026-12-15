@@ -1501,7 +1501,7 @@ void draw() {
     if (gs[g] != 0) drawGull(g);
 
   // the sea, row by row, so the eight byte fields are read in the order they lie in memory
-  const int32_t tg = now >> 7;
+  const int32_t tg = now >> 8;
   const int32_t p1 = ph1 >> 4;
   const int32_t p2 = (ph2 >> 4) - 300;
   const int32_t p3 = ph3 >> 4;
@@ -1521,12 +1521,14 @@ void draw() {
       int32_t r = 12 + (v >> 4);
       int32_t g = 64 + ((v * 3) >> 4);
       int32_t b = 86 + ((v * 7) >> 5);
-      if (sl == 0 && v > 78) {
-        const uint32_t h = hsh((uint32_t)(p * 977 + tg));
-        if ((h & 63) == 0) {
-          r += 150;
-          g += 140;
-          b += 120;
+      // sun glints on the crests: two by two LEDs at a time, each lit as far as the crest is high
+      if (sl == 0 && v > 66) {
+        const uint32_t h = hsh((uint32_t)((((y >> 1) << 5) + (x >> 1)) * 977 + tg));
+        if ((h & 255) < 3) {
+          const int32_t k = (v - 66) << 3;
+          r += (150 * k) >> 8;
+          g += (140 * k) >> 8;
+          b += (120 * k) >> 8;
         }
       }
       if (busy != 0) {
