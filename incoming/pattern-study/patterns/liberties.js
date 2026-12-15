@@ -31,7 +31,7 @@ const LIFT = 30; // steps a taken stone takes to fade off
 const LAND = 18; // steps a new stone glints
 const COUNT = 150; // steps the count is shown
 const BAND = 86; // a cleared band's share of the rows, in 256ths
-const PASS = -3; // a move scoring below this, before chance, is not worth playing
+const PASS = 3; // a move scoring below this, before chance, is not worth playing
 const KOBAN = 12; // moves a ko's taken stone may not be retaken by its own colour
 const SPAN = 13; // the stone tables reach 6 LEDs each way
 
@@ -295,8 +295,9 @@ function choose(st, c) {
   const con = (k1 * 12) >> 12; // per enemy stone beside it: -12..12
   const atk = 6 + (((k1 + 4096) * 10) >> 13); // per stone put in atari: 6..16
   const keep = ((4096 - k1) * 4) >> 13; // per enemy stone corner to corner with it, kept off: 4..0
-  const wall = ((4096 - k1) * 8) >> 13; // a stone joined corner to corner to its own, away from the enemy: 8..0
+  const wall = ((4096 - k1) * 8) >> 13; // a stone a jump from its own along a line, away from the enemy: 8..0
   const cut = k1 > 0 ? (k1 * 14) >> 12 : 0; // touching two enemy groups at once
+  const join = k1 < 0 ? -2 + ((-k1 * 6) >> 12) : -2 - ((k1 * 3) >> 12); // per own stone beside it: 4 at -1, -2, -5 at 1
   // Height: the line it likes, 1 (the second line) at -1 up to the middle at 1
   const half = (NX < NY ? NX : NY) >> 1;
   const lp = 1 + (((k3 + 4096) * (half - 1) + 4096) >> 13);
@@ -350,7 +351,7 @@ function choose(st, c) {
     if (save > 0 && est >= 2) s += 24 + save * 40;
     if (est === 1 && cap === 0) s -= 70 + own * 10;
     if (att > 0 && est >= 2) s += att * atk;
-    s += opp * con - own * 5;
+    s += opp * con + own * join;
     if (oppG >= 2) s += cut;
     const x = p % NX, y = (p / NX) | 0;
     // the four corner-to-corner neighbours
@@ -364,7 +365,18 @@ function choose(st, c) {
       if (x < NX - 1) dOwn += b[p + NX + 1] === c ? 1 : 0, dOpp += b[p + NX + 1] === o ? 1 : 0;
     }
     s -= dOpp * keep;
-    if (own === 0 && opp === 0 && dOwn > 0 && dOpp === 0) s += wall;
+    if (own === 0 && opp === 0 && dOpp === 0) {
+      // a one-point jump along a line from its own stone, or, for half as much, a step corner to corner
+      let jump = 0;
+      for (let k = 0; k < 4; k++) {
+        const n = NBR[p * 4 + k];
+        if (n < 0 || b[n] !== 0) continue;
+        const n2 = NBR[n * 4 + k];
+        if (n2 >= 0 && b[n2] === c) jump = 1;
+      }
+      if (jump) s += wall;
+      else if (dOwn > 0) s += wall >> 1;
+    }
     const nOwn = around(st, x, y, c), nOpp = around(st, x, y, o);
     if (nOpp === 0 && nOwn >= 3) s -= 26; // already its own ground
     else if (nOwn === 0 && nOpp >= 4) s -= 12; // deep in the enemy's
@@ -463,11 +475,11 @@ function move(st, animate) {
   // the pause before the next: a big take is followed by a pause, a fight goes quickly, and so
   // do the small moves at the end, as players play them
   const r = xs(st) % 18;
-  if (p < 0) st.wait = 30;
-  else if (taken >= 3) st.wait = 70 + r;
-  else if (st.hot) st.wait = 18 + r;
-  else if (st.top < 4) st.wait = 12 + (r >> 1);
-  else st.wait = 26 + r;
+  if (p < 0) st.wait = 24;
+  else if (taken >= 3) st.wait = 60 + r;
+  else if (st.hot) st.wait = 12 + r;
+  else if (st.top < 4) st.wait = 10 + (r >> 1);
+  else st.wait = 18 + r;
   return p;
 }
 
@@ -616,8 +628,8 @@ function step(st) {
     }
   }
   // the lamp's clocks: 71 s and 113 s a turn
-  st.lA = (st.lA + 1008) >>> 0; // 2^32 / (71 * 60) per step
-  st.lB = (st.lB + 633) >>> 0;
+  st.lA = (st.lA + 1008208) >>> 0; // 2^32 / (71 * 60) per step
+  st.lB = (st.lB + 633476) >>> 0; // 2^32 / (113 * 60)
   if (st.phase === 1) {
     if (--st.phaseT <= 0) sweep(st);
     return;

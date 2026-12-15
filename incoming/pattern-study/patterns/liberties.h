@@ -46,7 +46,7 @@ constexpr int32_t LIFT = 30;     // steps a taken stone takes to fade off
 constexpr int32_t LAND = 18;     // steps a new stone glints
 constexpr int32_t COUNT = 150;   // steps the count is shown
 constexpr int32_t BAND = 86;     // a cleared band's share of the rows, in 256ths
-constexpr int32_t PASS = -3;     // a move scoring below this, before chance, is not worth playing
+constexpr int32_t PASS = 3;      // a move scoring below this, before chance, is not worth playing
 constexpr int32_t KOBAN = 12;    // moves a ko's taken stone may not be retaken by its own colour
 constexpr int32_t SPAN = 13;     // the stone tables reach 6 LEDs each way
 static const int32_t PITCH[5] = {10, 8, 6, 5, 4};
@@ -284,6 +284,7 @@ static int32_t choose(int32_t c) {
   const int32_t keep = ((4096 - k1) * 4) >> 13;
   const int32_t wall = ((4096 - k1) * 8) >> 13;
   const int32_t cut = k1 > 0 ? (k1 * 14) >> 12 : 0;
+  const int32_t join = k1 < 0 ? -2 + ((-k1 * 6) >> 12) : -2 - ((k1 * 3) >> 12);
   const int32_t half = (NX < NY ? NX : NY) >> 1;
   const int32_t lp = 1 + (((k3 + 4096) * (half - 1) + 4096) >> 13);
   const int32_t weak = c == 1 ? (k4 < 0 ? -k4 : 0) : k4 > 0 ? k4 : 0;
@@ -339,7 +340,7 @@ static int32_t choose(int32_t c) {
     if (save > 0 && est >= 2) s += 24 + save * 40;
     if (est == 1 && cap == 0) s -= 70 + own * 10;
     if (att > 0 && est >= 2) s += att * atk;
-    s += opp * con - own * 5;
+    s += opp * con + own * join;
     if (oppG >= 2) s += cut;
     const int32_t x = p % NX, y = p / NX;
     int32_t dOwn = 0, dOpp = 0;
@@ -352,7 +353,19 @@ static int32_t choose(int32_t c) {
       if (x < NX - 1) dOwn += b_[p + NX + 1] == c ? 1 : 0, dOpp += b_[p + NX + 1] == o ? 1 : 0;
     }
     s -= dOpp * keep;
-    if (own == 0 && opp == 0 && dOwn > 0 && dOpp == 0) s += wall;
+    if (own == 0 && opp == 0 && dOpp == 0) {
+      int32_t jump = 0;
+      for (int32_t k = 0; k < 4; k++) {
+        const int32_t n = NBR[p * 4 + k];
+        if (n < 0 || b_[n] != 0) continue;
+        const int32_t n2 = NBR[n * 4 + k];
+        if (n2 >= 0 && b_[n2] == c) jump = 1;
+      }
+      if (jump)
+        s += wall;
+      else if (dOwn > 0)
+        s += wall >> 1;
+    }
     const int32_t nOwn = around(x, y, c), nOpp = around(x, y, o);
     if (nOpp == 0 && nOwn >= 3)
       s -= 26;
@@ -449,15 +462,15 @@ static int32_t move(bool animate) {
   turn = 3 - c;
   const int32_t r = (int32_t)(xs() % 18u);
   if (p < 0)
-    wait_ = 30;
+    wait_ = 24;
   else if (taken >= 3)
-    wait_ = 70 + r;
+    wait_ = 60 + r;
   else if (hot_)
-    wait_ = 18 + r;
+    wait_ = 12 + r;
   else if (top_ < 4)
-    wait_ = 12 + (r >> 1);
+    wait_ = 10 + (r >> 1);
   else
-    wait_ = 26 + r;
+    wait_ = 18 + r;
   return p;
 }
 
@@ -598,8 +611,8 @@ static void step() {
         lift_[p]--;
     }
   }
-  lA += 1008u;
-  lB += 633u;
+  lA += 1008208u;  // 2^32 / (71 * 60) per step
+  lB += 633476u;   // 2^32 / (113 * 60)
   if (phase == 1) {
     if (--phaseT <= 0) sweep();
     return;
