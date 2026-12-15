@@ -599,8 +599,10 @@ function step(st, ms) {
       if (k === 1) {
         if ((rnd() & 3) === 0) addRing(st, x, POND + 1 + (rnd() % 14), 1);
       } else if (k === 2) {
-        addRing(st, x, POND + 1 + (rnd() % 6), 3);
-        if ((rnd() & 1) === 0) addDrop(st, st.dx[j], (POND - 1) * 65536, (rnd() % 3000) - 1500, -1500 - (rnd() % 1500), 3);
+        // a pour into the water: a ring for three drops in eight and a splash for one
+        const r = rnd() & 7;
+        if (r < 3) addRing(st, x, POND + 1 + (rnd() % 6), 3);
+        if (r === 0) addDrop(st, st.dx[j], (POND - 1) * 65536, (rnd() % 3000) - 1500, -1500 - (rnd() % 1500), 3);
       }
     } else if (st.dx[j] < -26 * 65536 || st.dx[j] > 90 * 65536) gone = true;
     if (gone) {
@@ -900,7 +902,7 @@ export function draw(display, params) {
     const big = st.rk[r] > 1;
     let rad = (((a * (big ? 12 : 7)) / 1300) | 0) + 1;
     if (rad > 12) rad = 12;
-    const L = (((1300 - a) * (big ? 70 : 40)) / 1300) | 0;
+    const L = (((1300 - a) * (big ? 54 : 40)) / 1300) | 0;
     for (let k = 0; k < RN[rad]; k++) {
       const x = st.rx[r] + ROX[rad * 72 + k];
       const y = st.ry[r] + ROY[rad * 72 + k];

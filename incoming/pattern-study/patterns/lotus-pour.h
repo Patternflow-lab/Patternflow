@@ -535,9 +535,13 @@ static void step(int ms) {
           addRing(x, y, 1);
         }
       } else if (k == 2) {
-        const int y = POND + 1 + (int)(rnd() % 6u);
-        addRing(x, y, 3);
-        if ((rnd() & 1u) == 0) {
+        // a pour into the water: a ring for three drops in eight and a splash for one
+        const int r = (int)(rnd() & 7u);
+        if (r < 3) {
+          const int y = POND + 1 + (int)(rnd() % 6u);
+          addRing(x, y, 3);
+        }
+        if (r == 0) {
           const int a = (int)(rnd() % 3000u) - 1500;
           const int b2 = -1500 - (int)(rnd() % 1500u);
           addDrop(dx[j], (POND - 1) * 65536, a, b2, 3);
@@ -874,7 +878,7 @@ void draw() {
     const bool big = rk[r] > 1;
     int rad = (a * (big ? 12 : 7)) / 1300 + 1;
     if (rad > 12) rad = 12;
-    const int L = ((1300 - a) * (big ? 70 : 40)) / 1300;
+    const int L = ((1300 - a) * (big ? 54 : 40)) / 1300;
     for (int k = 0; k < RN[rad]; k++) {
       const int x = rx[r] + ROX[rad * 72 + k];
       const int y = ry[r] + ROY[rad * 72 + k];
