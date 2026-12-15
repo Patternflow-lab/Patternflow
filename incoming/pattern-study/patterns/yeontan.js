@@ -444,10 +444,15 @@ function step(st, ms) {
 
   // the blocks fall onto what is under them
   let rest = GRATE << 8;
+  let vbl = 0;
   for (let o = 0; o < st.nst; o++) {
     const b = st.ord[o];
     if (st.by[b] < rest) {
-      if (rest - st.by[b] < 64 && st.bvy[b] === 0) st.by[b] = rest;
+      if (vbl > 0 && rest - st.by[b] < 64 + ((vbl * ms) / STEP | 0)) {
+        // carried down on the block under it
+        st.by[b] = rest;
+        st.bvy[b] = vbl;
+      } else if (rest - st.by[b] < 64 && st.bvy[b] === 0) st.by[b] = rest;
       else {
         st.bvy[b] += (12 * ms) / STEP | 0;
         st.by[b] += (st.bvy[b] * ms) / STEP | 0;
@@ -465,6 +470,7 @@ function step(st, ms) {
       st.by[b] = rest;
       st.bvy[b] = 0;
     }
+    vbl = st.bvy[b];
     rest = st.by[b] - st.bmax[b];
   }
   if (st.ent >= 0) {

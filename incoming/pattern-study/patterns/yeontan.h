@@ -437,10 +437,15 @@ static void step(int ms) {
 
   // the blocks fall onto what is under them
   int rest = GRATE << 8;
+  int vbl = 0;
   for (int o = 0; o < nst; o++) {
     const int b = ord[o];
     if (by[b] < rest) {
-      if (rest - by[b] < 64 && bvy[b] == 0) by[b] = rest;
+      if (vbl > 0 && rest - by[b] < 64 + (vbl * ms) / STEP) {
+        // carried down on the block under it
+        by[b] = rest;
+        bvy[b] = vbl;
+      } else if (rest - by[b] < 64 && bvy[b] == 0) by[b] = rest;
       else {
         bvy[b] += (12 * ms) / STEP;
         by[b] += (bvy[b] * ms) / STEP;
@@ -464,6 +469,7 @@ static void step(int ms) {
       by[b] = rest;
       bvy[b] = 0;
     }
+    vbl = bvy[b];
     rest = by[b] - bmax[b];
   }
   if (ent >= 0) {
