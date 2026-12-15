@@ -20,7 +20,7 @@
 // written. Square roots go digit by digit, and a capsule takes its
 // reciprocals from tables, so the divisions left are the heaps' colour mix
 // and one for each coil. The board estimate is 7.3 ms at the opening and
-// 7.8 ms with six pourers. No libm call runs after setup(); setup() takes
+// 9.1 ms with six pourers. No libm call runs after setup(); setup() takes
 // 87 KB from PFMem in 15 buffers (the drops and the frame) and the statics
 // come to 11 KB.
 
