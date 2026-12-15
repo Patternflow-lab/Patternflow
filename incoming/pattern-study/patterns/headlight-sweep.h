@@ -205,7 +205,7 @@ static void branch(int x, int y, int a, int len, int r, int lev) {
     capsule(cx, cy, cx, cy, cr, 8);
   }
   if (lev >= 6) {
-    const int n = 3 + rn(3);
+    const int n = 4 + rn(4);
     for (int k = 0; k < n; k++) {
       const int ca = (int)(rnd() & 1023u);
       const int cd = 6 + rn(18);
@@ -596,7 +596,7 @@ static void buildLevels() {
     int f = reach - l * 4096 + 4096;
     if (f < 0) f = 0;
     if (f > 4096) f = 4096;
-    const int dark = l <= 2 ? 256 : l <= 4 ? 236 : l <= 6 ? 200 : 150;
+    const int dark = l <= 2 ? 256 : l <= 4 ? 236 : l <= 6 ? 210 : 215;
     TL[l] = 256 - ((dark * f) >> 12);
   }
   bool same = true;

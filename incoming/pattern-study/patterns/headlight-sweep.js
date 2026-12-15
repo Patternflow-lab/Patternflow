@@ -233,7 +233,7 @@ function branch(st, x, y, a, len, r, lev) {
   }
   if (lev >= 6) {
     // leaves: a few clumps round the twig's end
-    const n = 3 + rn(3);
+    const n = 4 + rn(4);
     for (let k = 0; k < n; k++) {
       const ca = rnd() & 1023;
       const cd = 6 + rn(18);
@@ -634,7 +634,7 @@ function buildLevels(st) {
     let f = reach - l * 4096 + 4096; // 0 .. 4096 as the level grows in
     if (f < 0) f = 0;
     if (f > 4096) f = 4096;
-    const dark = l <= 2 ? 256 : l <= 4 ? 236 : l <= 6 ? 200 : 150;
+    const dark = l <= 2 ? 256 : l <= 4 ? 236 : l <= 6 ? 210 : 215;
     st.TL[l] = 256 - ((dark * f) >> 12);
   }
   // the tree's light texture is made again only when the levels change
