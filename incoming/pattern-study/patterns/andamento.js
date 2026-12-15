@@ -475,7 +475,7 @@ function figure(st, e) {
   st.epal[e] = rnd() % 7;
   st.eborn[e] = st.nborn++;
   if (kind === 0) {
-    st.er[e] = (3 + (rnd() % 6)) * 16;
+    st.er[e] = (4 + (rnd() % 6)) * 16;
     st.ew[e] = 0;
   } else if (kind === 1) {
     st.er[e] = (6 + (rnd() % 7)) * 16;
@@ -499,7 +499,7 @@ function figure(st, e) {
       if (py < 64) py = 64;
       if (py > 123 * 16) py = 123 * 16;
     }
-    st.ew[e] = 24 + (rnd() % 20);
+    st.ew[e] = 40 + (rnd() % 24);
   }
   st.eon[e] = 1;
 }

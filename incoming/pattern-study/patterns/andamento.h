@@ -440,7 +440,7 @@ static void figure(int e) {
   epal[e] = (uint8_t)(rnd() % 7u);
   eborn[e] = nborn++;
   if (kind == 0) {
-    er[e] = (3 + (int32_t)(rnd() % 6u)) * 16;
+    er[e] = (4 + (int32_t)(rnd() % 6u)) * 16;
     ew[e] = 0;
   } else if (kind == 1) {
     er[e] = (6 + (int32_t)(rnd() % 7u)) * 16;
@@ -463,7 +463,7 @@ static void figure(int e) {
       if (py < 64) py = 64;
       if (py > 123 * 16) py = 123 * 16;
     }
-    ew[e] = 24 + (int32_t)(rnd() % 20u);
+    ew[e] = 40 + (int32_t)(rnd() % 24u);
   }
   eon[e] = 1;
 }
