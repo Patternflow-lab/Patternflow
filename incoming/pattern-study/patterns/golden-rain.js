@@ -255,7 +255,7 @@ function thermostat(st, ms) {
       st.on = 1;
       st.cl = -1;
       // now and then the thermostat sticks and the plate runs far past its mark
-      st.tHi = (rnd() & 7) === 0 ? 112000 : 90000 + (rnd() % 18000);
+      st.tHi = (rnd() & 7) === 0 ? 100000 : 78000 + (rnd() % 18000);
     }
   }
 }
@@ -388,12 +388,12 @@ function bedwork(st, ms) {
   // a slope steeper than the bed can hold slides
   for (let x = 0; x < W - 1; x++) {
     const d = bed[x] - bed[x + 1];
-    if (d > 160) {
-      const t = (d - 160) >> 2;
+    if (d > 72) {
+      const t = (d - 72) >> 2;
       bed[x] -= t;
       bed[x + 1] += t;
-    } else if (d < -160) {
-      const t = (-d - 160) >> 2;
+    } else if (d < -72) {
+      const t = (-d - 72) >> 2;
       bed[x] += t;
       bed[x + 1] -= t;
     }

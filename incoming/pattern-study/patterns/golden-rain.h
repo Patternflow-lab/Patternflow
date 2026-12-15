@@ -253,7 +253,7 @@ static void thermostat(int ms) {
       on = 1;
       cl = -1;
       // now and then the thermostat sticks and the plate runs far past its mark
-      tHi = (rnd() & 7u) == 0u ? 112000 : 90000 + (int)(rnd() % 18000u);
+      tHi = (rnd() & 7u) == 0u ? 100000 : 78000 + (int)(rnd() % 18000u);
     }
   }
 }
@@ -383,12 +383,12 @@ static void bedwork(int ms) {
   // a slope steeper than the bed can hold slides
   for (int x = 0; x < W - 1; x++) {
     const int d = bed[x] - bed[x + 1];
-    if (d > 160) {
-      const int t = (d - 160) >> 2;
+    if (d > 72) {
+      const int t = (d - 72) >> 2;
       bed[x] -= t;
       bed[x + 1] += t;
-    } else if (d < -160) {
-      const int t = (-d - 160) >> 2;
+    } else if (d < -72) {
+      const int t = (-d - 72) >> 2;
       bed[x] += t;
       bed[x + 1] -= t;
     }
