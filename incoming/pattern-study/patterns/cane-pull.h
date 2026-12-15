@@ -391,7 +391,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline int look(const int32_t* tex, int cs, int qx, int qy, bool soft) {
-  const int k = soft ? (cs >= 16384 ? 0 : cs >= 8192 ? 1 : cs >= 4096 ? 2 : 3) : cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
+  const int k = soft ? (cs >= 11585 ? 0 : cs >= 5793 ? 1 : cs >= 2896 ? 2 : 3) : cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
   const int R = MR[k];
   const int e = 2 * R - 1;
   int tx = ((qx + 4096) * R) >> 12;

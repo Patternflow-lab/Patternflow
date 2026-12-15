@@ -429,9 +429,10 @@ export function update(dt, input, params) {
 // the picture of a level, cs pixels across its radius (Q8), at (qx, qy) of
 // its whole radius 4096: the mip that is one to two texels a pixel
 function look(tex, cs, qx, qy, soft) {
-  // a picture baked into the next takes the mip no finer than a texel a
-  // texel, so the levels further down come out as soft dots, not speckle
-  const k = soft ? (cs >= 16384 ? 0 : cs >= 8192 ? 1 : cs >= 4096 ? 2 : 3) : cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
+  // a picture baked into the next takes the mip nearest a texel a texel,
+  // within 1.4 either way, so the levels further down come out as soft
+  // dots, not speckle
+  const k = soft ? (cs >= 11585 ? 0 : cs >= 5793 ? 1 : cs >= 2896 ? 2 : 3) : cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
   const R = MR[k];
   const e = 2 * R - 1;
   let tx = ((qx + 4096) * R) >> 12;
