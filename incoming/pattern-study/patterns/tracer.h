@@ -74,14 +74,13 @@ static const int32_t MATC[11][3] = {
 static int32_t KS[256];
 static int32_t GLOW[256];
 static int16_t NZ1[1024];
-static uint8_t XA[W];
-static int16_t XW[W];
 static uint8_t YA[H];
 static int16_t YW[H];
 static int32_t CO[GW * 4];
 static int32_t HR[2 * W * 4];
 static uint8_t HF[2 * W];
-static uint8_t CF[GW + 1];
+static uint8_t CF[GW];
+static int32_t FR[GW];
 
 // the soil
 static uint8_t* kind = nullptr;
@@ -97,6 +96,7 @@ static int16_t* daA = nullptr;
 static int16_t* dbA = nullptr;
 static uint8_t* actA = nullptr;
 static uint8_t* BG = nullptr;
+static int32_t* RECIP = nullptr;  // 2^24 / w, so a move can take its share of the dye without dividing
 static uint8_t FB[W * SURF * 2 * 3];  // the rows above the ground
 
 static int32_t pond[GW], pa[GW], pb[GW];
@@ -119,7 +119,7 @@ static int32_t dryT = 0, burst = 0;
 static bool bgDirty = true;
 
 static bool ready() {
-  return kind && basek && capA && icapA && kcA && entA && latA && wA && daA && dbA && actA && BG;
+  return kind && basek && capA && icapA && kcA && entA && latA && wA && daA && dbA && actA && BG && RECIP;
 }
 
 static inline uint32_t rnd32() { return esp_random(); }
@@ -392,8 +392,9 @@ static void setBurrows() {
 
 static inline void move(int32_t i, int32_t j, int32_t q) {
   const int32_t wi = wA[i];
-  const int32_t fa = (daA[i] * q) / wi;
-  const int32_t fb = (dbA[i] * q) / wi;
+  const int32_t part = (q * RECIP[wi]) >> 8;
+  const int32_t fa = (daA[i] * part) >> 16;
+  const int32_t fb = (dbA[i] * part) >> 16;
   wA[i] = (int16_t)(wi - q);
   wA[j] = (int16_t)(wA[j] + q);
   daA[i] = (int16_t)(daA[i] - fa);
@@ -435,6 +436,7 @@ static void newRain(bool big) {
 
 static void step() {
   const int32_t odd = steps & 1;
+  const int32_t odd2 = (steps >> 1) & 1;
   steps++;
 
   // the weather
@@ -560,15 +562,17 @@ static void step() {
   }
 
   // sideways, by capillarity
-  for (int32_t y = SURF; y < GH; y++) {
+  for (int32_t y = SURF + ((SURF ^ odd) & 1); y < GH; y += 2) {
+    const int32_t r0 = y * GW;
+    for (int32_t x = 0; x < GW; x++) FR[x] = full(r0 + x);
     for (int32_t k = 0; k < GW - 1; k++) {
-      const int32_t x = odd ? GW - 2 - k : k;
-      const int32_t i = y * GW + x;
+      const int32_t x = odd2 ? GW - 2 - k : k;
+      const int32_t i = r0 + x;
       const int32_t j = i + 1;
       if (capA[i] == 0 || capA[j] == 0) continue;
       if (wA[i] <= WRES && wA[j] <= WRES) continue;
-      const int32_t si = full(i);
-      const int32_t sj = full(j);
+      const int32_t si = FR[x];
+      const int32_t sj = FR[x + 1];
       int32_t gi = i, gj = j, sg = si, sr = sj;
       if (sj > si) {
         gi = j;
@@ -581,14 +585,18 @@ static void step() {
       if (sr < WET && sg <= entA[gj]) continue;
       const int32_t l = latA[gi] < latA[gj] ? latA[gi] : latA[gj];
       const int32_t cm = capA[gi] < capA[gj] ? capA[gi] : capA[gj];
-      int32_t q = (d * cm * l) >> 15;
+      int32_t q = (d * cm * l) >> 14;
       const int32_t half = (d * cm) >> 10;
       if (q > half) q = half;
       const int32_t room = capA[gj] - wA[gj];
       if (q > room) q = room;
       const int32_t most = (wA[gi] - WRES) >> 2;
       if (q > most) q = most;
-      if (q > 0) move(gi, gj, q);
+      if (q > 0) {
+        move(gi, gj, q);
+        FR[x] = full(i);
+        FR[x + 1] = full(j);
+      }
     }
   }
 
@@ -709,11 +717,6 @@ void setup() {
     const int32_t b = (int32_t)(hsh((uint32_t)((k + 1) & 63), 7) & 255);
     NZ1[i] = (int16_t)(a + (((b - a) * f) >> 8));
   }
-  for (int32_t x = 0; x < W; x++) {
-    const int32_t f = x * 128 - 64;
-    XA[x] = (uint8_t)(f < 0 ? 0 : imin(GW - 2, f >> 8));
-    XW[x] = (int16_t)(f < 0 ? 0 : (f >> 8) >= GW - 1 ? 256 : f & 255);
-  }
   for (int32_t y = 0; y < H; y++) {
     const int32_t f = y * 128 - 64;
     YA[y] = (uint8_t)(f < 0 ? 0 : imin(GH - 2, f >> 8));
@@ -731,6 +734,11 @@ void setup() {
   if (!dbA) dbA = grabMem<int16_t>(G);
   if (!actA) actA = grabMem<uint8_t>(G);
   if (!BG) BG = grabMem<uint8_t>(N * 3);
+  if (!RECIP) RECIP = grabMem<int32_t>(3001);
+  if (RECIP) {
+    RECIP[0] = 0;
+    for (int32_t w = 1; w <= 3000; w++) RECIP[w] = 16777216 / w;
+  }
   clayK = 0.0f;
   burrowsK = 2.0f;
   stormK = 0.0f;
@@ -845,17 +853,19 @@ static void paintSoil() {
 static void readRow(int32_t gy, int32_t o) {
   for (int32_t cx = 0; cx < GW; cx++) {
     const int32_t i = gy * GW + cx;
-    int32_t s = ((int32_t)wA[i] * (int32_t)icapA[i]) >> 16;
-    if (s > 255) s = 255;
+    int32_t s = (((int32_t)wA[i] * (int32_t)icapA[i]) >> 16) - 16;
+    if (s < 0) s = 0;
+    else if (s > 239) s = 239;
     const int32_t c = cx * 4;
     CO[c + 3] = s;
+    const uint8_t f = s ? 2 : 0;
     int32_t ga = daA[i] >> 3;
     int32_t gb = dbA[i] >> 3;
     if ((ga | gb) == 0) {
       CO[c] = 0;
       CO[c + 1] = 0;
       CO[c + 2] = 0;
-      CF[cx] = 0;
+      CF[cx] = f;
       continue;
     }
     if (ga > 255) ga = 255;
@@ -866,26 +876,44 @@ static void readRow(int32_t gy, int32_t o) {
     CO[c] = (DYEA[0] * ka + DYEB[0] * kb) >> 8;
     CO[c + 1] = (DYEA[1] * ka + DYEB[1] * kb) >> 8;
     CO[c + 2] = (DYEA[2] * ka + DYEB[2] * kb) >> 8;
-    CF[cx] = 1;
+    CF[cx] = (uint8_t)(f | 1);
   }
-  CF[GW] = 0;
-  for (int32_t x = 0; x < W; x++) {
-    const int32_t a = XA[x];
-    const int32_t p = a * 4;
-    const int32_t xw = XW[x];
-    const int32_t q = o + x * 4;
-    HR[q + 3] = CO[p + 3] + (((CO[p + 7] - CO[p + 3]) * xw) >> 8);
-    if (CF[a] | CF[a + 1]) {
-      HR[q] = CO[p] + (((CO[p + 4] - CO[p]) * xw) >> 8);
-      HR[q + 1] = CO[p + 1] + (((CO[p + 5] - CO[p + 1]) * xw) >> 8);
-      HR[q + 2] = CO[p + 2] + (((CO[p + 6] - CO[p + 2]) * xw) >> 8);
-      HF[(o >> 2) + x] = 1;
+  const int32_t hf = o >> 2;
+  for (int32_t k = 0; k < 4; k++) {
+    HR[o + k] = CO[k];
+    HR[o + 63 * 4 + k] = CO[31 * 4 + k];
+  }
+  HF[hf] = CF[0];
+  HF[hf + 63] = CF[31];
+  for (int32_t c = 0; c < GW - 1; c++) {
+    const int32_t p = c * 4;
+    const int32_t qa = o + (2 * c + 1) * 4;
+    const int32_t qb = qa + 4;
+    const uint8_t f = CF[c] | CF[c + 1];
+    if (f & 2) {
+      const int32_t d = CO[p + 7] - CO[p + 3];
+      HR[qa + 3] = CO[p + 3] + ((d * 64) >> 8);
+      HR[qb + 3] = CO[p + 3] + ((d * 192) >> 8);
     } else {
-      HR[q] = 0;
-      HR[q + 1] = 0;
-      HR[q + 2] = 0;
-      HF[(o >> 2) + x] = 0;
+      HR[qa + 3] = 0;
+      HR[qb + 3] = 0;
     }
+    if (f & 1) {
+      for (int32_t k = 0; k < 3; k++) {
+        const int32_t d = CO[p + 4 + k] - CO[p + k];
+        HR[qa + k] = CO[p + k] + ((d * 64) >> 8);
+        HR[qb + k] = CO[p + k] + ((d * 192) >> 8);
+      }
+    } else {
+      HR[qa] = 0;
+      HR[qa + 1] = 0;
+      HR[qa + 2] = 0;
+      HR[qb] = 0;
+      HR[qb + 1] = 0;
+      HR[qb + 2] = 0;
+    }
+    HF[hf + 2 * c + 1] = f;
+    HF[hf + 2 * c + 2] = f;
   }
 }
 
@@ -917,19 +945,27 @@ void draw() {
       const int32_t p0 = s0 + x * 4;
       const int32_t p1 = s1 + x * 4;
       const int32_t o = (y * W + x) * 3;
-      const int32_t s = HR[p0 + 3] + (((HR[p1 + 3] - HR[p0 + 3]) * yw) >> 8);
-      const int32_t dk = 256 - (s >> 2);
-      int32_t r = (BG[o] * dk) >> 8;
-      int32_t g = (BG[o + 1] * dk) >> 8;
-      int32_t b = (BG[o + 2] * dk) >> 8;
-      if (HF[(s0 >> 2) + x] | HF[(s1 >> 2) + x]) {
-        r += HR[p0] + (((HR[p1] - HR[p0]) * yw) >> 8);
-        g += HR[p0 + 1] + (((HR[p1 + 1] - HR[p0 + 1]) * yw) >> 8);
-        b += HR[p0 + 2] + (((HR[p1 + 2] - HR[p0 + 2]) * yw) >> 8);
+      int32_t r = BG[o];
+      int32_t g = BG[o + 1];
+      int32_t b = BG[o + 2];
+      const int32_t f = HF[(s0 >> 2) + x] | HF[(s1 >> 2) + x];
+      if (f) {
+        if (f & 2) {
+          const int32_t s = HR[p0 + 3] + (((HR[p1 + 3] - HR[p0 + 3]) * yw) >> 8);
+          const int32_t dk = 256 - (s >> 2);
+          r = (r * dk) >> 8;
+          g = (g * dk) >> 8;
+          b = (b * dk) >> 8;
+        }
+        if (f & 1) {
+          r += HR[p0] + (((HR[p1] - HR[p0]) * yw) >> 8);
+          g += HR[p0 + 1] + (((HR[p1 + 1] - HR[p0 + 1]) * yw) >> 8);
+          b += HR[p0 + 2] + (((HR[p1 + 2] - HR[p0 + 2]) * yw) >> 8);
+          if (r > 255) r = 255;
+          if (g > 255) g = 255;
+          if (b > 255) b = 255;
+        }
       }
-      if (r > 255) r = 255;
-      if (g > 255) g = 255;
-      if (b > 255) b = 255;
       if (top) {
         FB[o] = (uint8_t)r;
         FB[o + 1] = (uint8_t)g;

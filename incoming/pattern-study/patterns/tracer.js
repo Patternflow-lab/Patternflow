@@ -140,6 +140,7 @@ function newState() {
     db: new Int32Array(G),
     act: new Int32Array(G), // how much has just flowed in, for the glow of a moving face
     pond: new Int32Array(GW),
+    fr: new Int32Array(GW), // how full each cell of a row is, for the sideways pass
     pa: new Int32Array(GW),
     pb: new Int32Array(GW),
     // the burrows
@@ -436,11 +437,16 @@ function setBurrows(st) {
 
 // -------- the water --------
 
+// 2^24 / w, so a move can take its share of the dye without dividing
+const RECIP = new Int32Array(3001);
+for (let w = 1; w <= 3000; w++) RECIP[w] = Math.floor(16777216 / w);
+
 function move(st, i, j, q) {
   const w = st.w;
   const wi = w[i];
-  const fa = Math.floor((st.da[i] * q) / wi);
-  const fb = Math.floor((st.db[i] * q) / wi);
+  const part = (q * RECIP[wi]) >> 8; // q / wi in 65536ths
+  const fa = (st.da[i] * part) >> 16;
+  const fb = (st.db[i] * part) >> 16;
   w[i] = wi - q;
   w[j] += q;
   st.da[i] -= fa;
@@ -491,6 +497,7 @@ function step(st) {
   const da = st.da;
   const db = st.db;
   const odd = st.steps & 1;
+  const odd2 = (st.steps >> 1) & 1;
   st.steps++;
 
   // the weather
@@ -616,16 +623,19 @@ function step(st) {
     }
   }
 
-  // sideways, by capillarity
-  for (let y = SURF; y < GH; y++) {
+  // sideways, by capillarity, every other row in turn
+  const fr = st.fr;
+  for (let y = SURF + ((SURF ^ odd) & 1); y < GH; y += 2) {
+    const r0 = y * GW;
+    for (let x = 0; x < GW; x++) fr[x] = full(st, r0 + x);
     for (let k = 0; k < GW - 1; k++) {
-      const x = odd ? GW - 2 - k : k;
-      const i = y * GW + x;
+      const x = odd2 ? GW - 2 - k : k;
+      const i = r0 + x;
       const j = i + 1;
       if (cap[i] === 0 || cap[j] === 0) continue;
       if (w[i] <= WRES && w[j] <= WRES) continue;
-      const si = full(st, i);
-      const sj = full(st, j);
+      const si = fr[x];
+      const sj = fr[x + 1];
       let gi = i;
       let gj = j;
       let sg = si;
@@ -639,17 +649,21 @@ function step(st) {
       const d = sg - sr;
       if (d < 12 || w[gi] <= WRES) continue;
       if (sr < WET && sg <= ent[gj]) continue;
-      // a share of the difference, lat/64 of it but never past half, so it cannot overshoot
+      // a share of the difference, lat/32 of it but never past half, so it cannot overshoot
       const l = lat[gi] < lat[gj] ? lat[gi] : lat[gj];
       const cm = cap[gi] < cap[gj] ? cap[gi] : cap[gj];
-      let q = (d * cm * l) >> 15;
+      let q = (d * cm * l) >> 14;
       const half = (d * cm) >> 10;
       if (q > half) q = half;
       const room = cap[gj] - w[gj];
       if (q > room) q = room;
       const most = (w[gi] - WRES) >> 2;
       if (q > most) q = most;
-      if (q > 0) move(st, gi, gj, q);
+      if (q > 0) {
+        move(st, gi, gj, q);
+        fr[x] = full(st, i);
+        fr[x + 1] = full(st, j);
+      }
     }
   }
 
@@ -773,25 +787,18 @@ export function update(dt, input, params) {
 // -------- drawing --------
 
 const FB = new Uint8Array(W * SURF * 2 * 3); // the rows above the ground
-// where each LED reads the grid: the cell before it and its weight, 0..256
-const XA = new Int32Array(W);
-const XW = new Int32Array(W);
+// where each LED row reads the grid: the row before it and its weight, 0..256
 const YA = new Int32Array(H);
 const YW = new Int32Array(H);
-for (let x = 0; x < W; x++) {
-  const f = x * 128 - 64; // the LED's centre in 256ths of a cell, less half a cell
-  XA[x] = f < 0 ? 0 : Math.min(GW - 2, f >> 8);
-  XW[x] = f < 0 ? 0 : (f >> 8) >= GW - 1 ? 256 : f & 255;
-}
 for (let y = 0; y < H; y++) {
-  const f = y * 128 - 64;
+  const f = y * 128 - 64; // the LED's centre in 256ths of a cell, less half a cell
   YA[y] = f < 0 ? 0 : Math.min(GH - 2, f >> 8);
   YW[y] = f < 0 ? 0 : (f >> 8) >= GH - 1 ? 256 : f & 255;
 }
 const CO = new Int32Array(GW * 4); // one grid row: the dyes' glow as red, green and blue, and how full
 const HR = new Int32Array(2 * W * 4); // two grid rows read across at each LED column
-const HF = new Uint8Array(2 * W); // 1 where a row may have dye at that column
-const CF = new Uint8Array(GW + 1); // 1 where a cell of the row has dye
+const HF = new Uint8Array(2 * W); // at each LED column of a row: 1 if it may have dye, 2 if it may be wet
+const CF = new Uint8Array(GW); // the same for each cell of the row
 
 function paintSoil(st) {
   const bg = st.bg;
@@ -876,17 +883,20 @@ function readRow(st, gy, o) {
   const act = st.act;
   for (let cx = 0; cx < GW; cx++) {
     const i = gy * GW + cx;
-    let s = (w[i] * icap[i]) >> 16;
-    if (s > 255) s = 255;
+    // only water past the damp that soil keeps anyway darkens it
+    let s = ((w[i] * icap[i]) >> 16) - 16;
+    if (s < 0) s = 0;
+    else if (s > 239) s = 239;
     const c = cx * 4;
     CO[c + 3] = s;
+    const f = s ? 2 : 0;
     let ga = da[i] >> 3;
     let gb = db[i] >> 3;
     if ((ga | gb) === 0) {
       CO[c] = 0;
       CO[c + 1] = 0;
       CO[c + 2] = 0;
-      CF[cx] = 0;
+      CF[cx] = f;
       continue;
     }
     if (ga > 255) ga = 255;
@@ -898,26 +908,46 @@ function readRow(st, gy, o) {
     CO[c] = (DYEA[0] * ka + DYEB[0] * kb) >> 8;
     CO[c + 1] = (DYEA[1] * ka + DYEB[1] * kb) >> 8;
     CO[c + 2] = (DYEA[2] * ka + DYEB[2] * kb) >> 8;
-    CF[cx] = 1;
+    CF[cx] = f | 1;
   }
-  CF[GW] = 0;
-  for (let x = 0; x < W; x++) {
-    const a = XA[x];
-    const p = a * 4;
-    const xw = XW[x];
-    const q = o + x * 4;
-    HR[q + 3] = CO[p + 3] + (((CO[p + 7] - CO[p + 3]) * xw) >> 8);
-    if (CF[a] | CF[a + 1]) {
-      HR[q] = CO[p] + (((CO[p + 4] - CO[p]) * xw) >> 8);
-      HR[q + 1] = CO[p + 1] + (((CO[p + 5] - CO[p + 1]) * xw) >> 8);
-      HR[q + 2] = CO[p + 2] + (((CO[p + 6] - CO[p + 2]) * xw) >> 8);
-      HF[(o >> 2) + x] = 1;
+  // across: LED 0 is cell 0 and LED 63 is cell 31; between, LEDs 2c+1 and 2c+2 lie a quarter
+  // and three quarters of the way from cell c to cell c+1
+  const hf = o >> 2;
+  for (let k = 0; k < 4; k++) {
+    HR[o + k] = CO[k];
+    HR[o + 63 * 4 + k] = CO[31 * 4 + k];
+  }
+  HF[hf] = CF[0];
+  HF[hf + 63] = CF[31];
+  for (let c = 0; c < GW - 1; c++) {
+    const p = c * 4;
+    const qa = o + (2 * c + 1) * 4;
+    const qb = qa + 4;
+    const f = CF[c] | CF[c + 1];
+    if (f & 2) {
+      const d = CO[p + 7] - CO[p + 3];
+      HR[qa + 3] = CO[p + 3] + ((d * 64) >> 8);
+      HR[qb + 3] = CO[p + 3] + ((d * 192) >> 8);
     } else {
-      HR[q] = 0;
-      HR[q + 1] = 0;
-      HR[q + 2] = 0;
-      HF[(o >> 2) + x] = 0;
+      HR[qa + 3] = 0;
+      HR[qb + 3] = 0;
     }
+    if (f & 1) {
+      for (let k = 0; k < 3; k++) {
+        const d = CO[p + 4 + k] - CO[p + k];
+        HR[qa + k] = CO[p + k] + ((d * 64) >> 8);
+        HR[qb + k] = CO[p + k] + ((d * 192) >> 8);
+      }
+    } else {
+      HR[qa] = 0;
+      HR[qa + 1] = 0;
+      HR[qa + 2] = 0;
+      HR[qb] = 0;
+      HR[qb + 1] = 0;
+      HR[qb + 2] = 0;
+    }
+    HF[hf + 2 * c + 1] = f;
+    HF[hf + 2 * c + 2] = f;
   }
 }
 
@@ -946,20 +976,28 @@ export function draw(display, params) {
       const p0 = s0 + x * 4;
       const p1 = s1 + x * 4;
       const o = (y * W + x) * 3;
-      // wet soil is darker
-      const s = HR[p0 + 3] + (((HR[p1 + 3] - HR[p0 + 3]) * yw) >> 8);
-      const dk = 256 - (s >> 2);
-      let r = (bg[o] * dk) >> 8;
-      let g = (bg[o + 1] * dk) >> 8;
-      let b = (bg[o + 2] * dk) >> 8;
-      if (HF[(s0 >> 2) + x] | HF[(s1 >> 2) + x]) {
-        r += HR[p0] + (((HR[p1] - HR[p0]) * yw) >> 8);
-        g += HR[p0 + 1] + (((HR[p1 + 1] - HR[p0 + 1]) * yw) >> 8);
-        b += HR[p0 + 2] + (((HR[p1 + 2] - HR[p0 + 2]) * yw) >> 8);
+      let r = bg[o];
+      let g = bg[o + 1];
+      let b = bg[o + 2];
+      const f = HF[(s0 >> 2) + x] | HF[(s1 >> 2) + x];
+      if (f) {
+        if (f & 2) {
+          // wet soil is darker
+          const s = HR[p0 + 3] + (((HR[p1 + 3] - HR[p0 + 3]) * yw) >> 8);
+          const dk = 256 - (s >> 2);
+          r = (r * dk) >> 8;
+          g = (g * dk) >> 8;
+          b = (b * dk) >> 8;
+        }
+        if (f & 1) {
+          r += HR[p0] + (((HR[p1] - HR[p0]) * yw) >> 8);
+          g += HR[p0 + 1] + (((HR[p1 + 1] - HR[p0 + 1]) * yw) >> 8);
+          b += HR[p0 + 2] + (((HR[p1 + 2] - HR[p0 + 2]) * yw) >> 8);
+          if (r > 255) r = 255;
+          if (g > 255) g = 255;
+          if (b > 255) b = 255;
+        }
       }
-      if (r > 255) r = 255;
-      if (g > 255) g = 255;
-      if (b > 255) b = 255;
       if (top) {
         FB[o] = r;
         FB[o + 1] = g;
