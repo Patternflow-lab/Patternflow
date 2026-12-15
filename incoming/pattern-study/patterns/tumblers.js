@@ -61,13 +61,13 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // a quarter of the panel's LEDs, the lower right one, with each LED's angle
 // bin and its radius in eighths of a LED, by a vectoring CORDIC on its offset
 // from the middle in half LEDs; the rings stand tilted, so the panel's height
-// counts 1.8 times less than its width. The other three quarters are mirrors.
+// counts 2.1 times less than its width. The other three quarters are mirrors.
 const QA = new Uint8Array(32 * 64);
 const QR = new Uint16Array(32 * 64);
 for (let y = 0; y < 64; y++) {
   for (let x = 0; x < 32; x++) {
     let X = (2 * x + 1) * 1024;
-    let Y = (2 * y + 1) * 569;
+    let Y = (2 * y + 1) * 480;
     let z = 0;
     for (let i = 0; i < 16; i++) {
       const xs = X >> i;

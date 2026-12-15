@@ -111,7 +111,7 @@ static void buildTables() {
   for (int y = 0; y < 64; y++) {
     for (int x = 0; x < 32; x++) {
       int X = (2 * x + 1) * 1024;
-      int Y = (2 * y + 1) * 569;
+      int Y = (2 * y + 1) * 480;
       int z = 0;
       for (int i = 0; i < 16; i++) {
         const int xs = X >> i;
