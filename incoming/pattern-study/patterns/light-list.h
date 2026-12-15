@@ -318,7 +318,7 @@ void setup() {
   addLight(K_BUOY, 2, 13, 8, 124, 330, 20, 300);
   addLight(K_BUOY, 3, 14, 8, -127, 150, 15, 280);
   addLight(K_BUOY, 0, 1, 9, -94, 104, 15, 280);
-  addLight(K_BUOY, 3, 5, 9, 109, 125, 15, 280);
+  addLight(K_BUOY, 2, 5, 9, 98, 125, 15, 280);
   sortFar();
   for (int i = 0; i < 2; i++) ph[i] = (int32_t)(rnd() & 1023u) << 10;
   snext = 20000 + (int)(rnd() % 40000u);

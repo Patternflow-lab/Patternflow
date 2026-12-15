@@ -314,12 +314,12 @@ export function setup(params) {
   addLight(st, K_ANCHOR, 2, 10, 2, -260, 420, 70, 170);
   addLight(st, K_ANCHOR, 2, 10, 3, 300, 520, 60, 160);
   // marks off the channel that the Buoys knob lights last: a wreck's
-  // cardinal, a yellow spoil-ground mark, a red and a yellow mark by the
+  // cardinal, a yellow spoil-ground mark, a red and a white mark by the
   // anchorage
   addLight(st, K_BUOY, 2, 13, 8, 124, 330, 20, 300);
   addLight(st, K_BUOY, 3, 14, 8, -127, 150, 15, 280);
   addLight(st, K_BUOY, 0, 1, 9, -94, 104, 15, 280);
-  addLight(st, K_BUOY, 3, 5, 9, 109, 125, 15, 280);
+  addLight(st, K_BUOY, 2, 5, 9, 98, 125, 15, 280);
   sortFar(st);
   for (let i = 0; i < 2; i++) st.ph[i] = (rnd() & 1023) << 10;
   st.snext = 20000 + (rnd() % 40000);
