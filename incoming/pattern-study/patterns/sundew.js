@@ -16,7 +16,7 @@
 // Knob 3: Gnats. How many gnats are about: one at -1, five at the opening, eighteen at 1, so at 1 most leaves are folded on a catch.
 // Knob 4: Dew. How much glue each tentacle holds. At -1 the beads are small and dull and few gnats stick; at the opening each is a bright point; at 1 they are fat and run together into a glowing beaded edge and nearly every gnat that touches one stays.
 //
-// The plant. Leaves stand up from the bottom of the panel, leaning out, each with a bare green stalk and a red blade fringed with tentacles that carry a bead of glue at the tip. The light comes from behind, so the beads glint as the leaves sway in a breeze that never repeats. A gnat that touches the beads sticks and struggles; the signal runs out from it along the leaf, each tentacle it reaches turning toward the gnat, and after a few seconds the leaf above the catch curls toward it. After forty-five seconds the catch is spent: the leaf unrolls, the gnat is left as a dark husk and the beads build back up. Every few minutes a leaf grows old, loses its glue, droops and goes, and a new one comes up rolled and unrolls. Clouds now and then take the glint off for a while, and gusts bend the whole plant. The panel opens on two minutes of this.
+// The plant. Leaves stand up from the bottom of the panel, leaning out, each with a bare green stalk and a red blade fringed with tentacles that carry a bead of glue at the tip. The light comes from behind through leaves overhead, in a few patches of sun that drift across the plant and fade, so the beads blaze where a patch falls and glint dully in the shade, and each leaf flutters on its own in a breeze that never repeats. A gnat that touches the beads sticks and struggles; the signal runs out from it along the leaf, each tentacle it reaches turning toward the gnat, and after a few seconds the leaf above the catch curls toward it. After forty-five seconds the catch is spent: the leaf unrolls, the gnat is left as a dark husk and the beads build back up. Every few minutes a leaf grows old, loses its glue, droops and goes, and a new one comes up rolled and unrolls. Now and then a gust bends the whole plant. The panel opens on two minutes of this.
 
 const W = 64;
 const H = 128;
@@ -26,6 +26,10 @@ const PET = 7; // stalk segments, without tentacles
 const TPS = 3; // tentacles a segment: one at each edge and one on the face
 const NT = NS * TPS;
 const NG = 24; // gnats at most
+const NF = 3; // patches of sun through the leaves overhead
+const SHADE = 80; // light in the shade, 256 in full sun
+const LGW = 17; // light grid, a node every 4 LEDs
+const LGH = 33;
 const STEP = 20; // ms a step
 const UP = 12288; // straight up, 16384 a turn
 const UF = 40000; // ms a new leaf takes to unroll
@@ -113,10 +117,16 @@ function newState() {
     gust: 0,
     gustT: 50000,
     gustA: 0,
-    cloud: 0,
-    cloudT: 80000,
-    lit: 256,
     gspawn: 0,
+    // sunflecks
+    fx: new Int32Array(NF),
+    fy: new Int32Array(NF),
+    fvx: new Int32Array(NF),
+    fvy: new Int32Array(NF),
+    fr: new Int32Array(NF),
+    fage: new Int32Array(NF),
+    flife: new Int32Array(NF),
+    LG: new Int32Array(LGW * LGH),
     // leaves
     lon: new Uint8Array(NL),
     lbx: new Int32Array(NL), // base, 1/256 LED
@@ -134,6 +144,8 @@ function newState() {
     lps: new Int32Array(NL),
     lpd: new Int32Array(NL), // side of the catch, 1 or -1
     lpt: new Int32Array(NL),
+    lsw: new Int32Array(NL), // its own flutter at the tip
+    lsv: new Int32Array(NL),
     lw: new Int32Array(NL * NS), // curl of each segment
     spx: new Int32Array(NL * (NS + 1)),
     spy: new Int32Array(NL * (NS + 1)),
@@ -213,12 +225,28 @@ function buildBack(st) {
   }
 }
 
+// a patch of sun somewhere over the plant, drifting as the canopy moves
+function newFleck(st, k) {
+  st.fx[k] = (6 << 8) + (rnd() % (52 << 8));
+  st.fy[k] = (30 << 8) + (rnd() % (84 << 8));
+  st.fr[k] = (12 << 8) + (rnd() % (10 << 8));
+  const v = 64 + (rnd() % 256);
+  st.fvx[k] = rnd() & 1 ? v : -v;
+  st.fvy[k] = (rnd() % 129) - 64;
+  st.flife[k] = 10000 + (rnd() % 16000);
+  st.fage[k] = 0;
+}
+
 export function setup(params) {
   const st = newState();
   params.st = st;
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
   buildBack(st);
+  for (let k = 0; k < NF; k++) {
+    newFleck(st, k);
+    st.fage[k] = rnd() % st.flife[k];
+  }
   st.built = true;
 }
 
@@ -288,6 +316,8 @@ function spawnLeaf(st, grown) {
   st.lfade[i] = grown ? 1500 : 0;
   st.lprey[i] = -1;
   st.lpt[i] = 0;
+  st.lsw[i] = 0;
+  st.lsv[i] = 0;
   for (let s = 0; s < NS; s++) st.lw[i * NS + s] = 0;
   for (let k = 0; k < NT; k++) {
     const j = i * NT + k;
@@ -314,8 +344,8 @@ function spine(st, i) {
   const i2 = ((st.wp2 >> 8) + ph * 3) & 1023;
   const i3 = ((st.wp3 >> 8) + ph * 7) & 1023;
   const w = SIN[i1] * 3 + SIN[i2] * 2 + SIN[i3] + st.gustA * 6;
-  const amp = 900 + (st.gustA >> 1);
-  const sway = ((w >> 6) * amp) >> 12; // at the tip, 1/16384 turn
+  const amp = 500 + (st.gustA >> 1);
+  const sway = (((w >> 6) * amp) >> 12) + st.lsw[i]; // at the tip, 1/16384 turn
   let a = st.la0[i];
   const age = st.lage[i];
   if (age > st.llife[i]) {
@@ -413,19 +443,13 @@ function step(st, ms) {
     st.gust -= (ms * 3) >> 1;
     if (st.gust < 0) st.gust = 0;
   } else st.gustA -= (st.gustA * ms) / 2500 | 0;
-  // clouds take the glint off for a while
-  st.cloudT -= ms;
-  if (st.cloudT <= 0) {
-    if (st.cloud > 0) {
-      st.cloud = 0;
-      st.cloudT = 60000 + (rnd() % 90000);
-    } else {
-      st.cloud = 1;
-      st.cloudT = 9000 + (rnd() % 12000);
-    }
+  // the sun through the leaves overhead
+  for (let k = 0; k < NF; k++) {
+    st.fage[k] += ms;
+    if (st.fage[k] >= st.flife[k]) newFleck(st, k);
+    st.fx[k] += (st.fvx[k] * ms) / 1000 | 0;
+    st.fy[k] += (st.fvy[k] * ms) / 1000 | 0;
   }
-  const litT = st.cloud ? 120 : 256;
-  st.lit += ((litT - st.lit) * ms) / 2500 | 0;
 
   // the leaves
   const nk = interp(NTAB, st.k2s, 5);
@@ -519,6 +543,12 @@ function step(st, ms) {
       const r = dt > st.tdew[j] ? 30000 : 4000;
       st.tdew[j] += ((dt - st.tdew[j]) * ms) / r | 0;
     }
+  }
+  // each leaf flutters on its own: a spring of about four seconds, kicked at random
+  for (let i = 0; i < NL; i++) {
+    if (!st.lon[i]) continue;
+    st.lsv[i] += (rnd() % 461) - 230 - ((st.lsw[i] * ms) / 405 | 0) - ((st.lsv[i] * ms) / 1430 | 0);
+    st.lsw[i] += (st.lsv[i] * ms) / 1000 | 0;
   }
   for (let i = 0; i < NL; i++) if (st.lon[i]) spine(st, i);
 
@@ -677,7 +707,56 @@ function splat(st, x, y, a, r, g, b) {
   add(st, xi + 1, yi + 1, (fx * fy * a) >> 16, r, g, b);
 }
 
-function drawLeaf(st, i, lit) {
+// the light on the plant at every grid node: the shade and the flecks over it
+function buildLight(st) {
+  for (let gy = 0; gy < LGH; gy++)
+    for (let gx = 0; gx < LGW; gx++) {
+      let l = SHADE;
+      for (let k = 0; k < NF; k++) {
+        const dx = ((gx << 10) - st.fx[k]) >> 4;
+        const dy = ((gy << 10) - st.fy[k]) >> 4;
+        const r = st.fr[k] >> 4;
+        const d2 = dx * dx + dy * dy;
+        const r2 = r * r;
+        if (d2 >= r2) continue;
+        const u = 256 - ((d2 * 256) / r2 | 0);
+        const a = st.fage[k];
+        const b = st.flife[k] - a;
+        let e = a < b ? a : b;
+        if (e > 3000) e = 3000;
+        l += (((200 * e) / 3000 | 0) * ((u * u) >> 8)) >> 8;
+      }
+      st.LG[gy * LGW + gx] = l > 300 ? 300 : l;
+    }
+}
+
+// the light at x, y (1/256 LED), between the four nodes round it
+function lightAt(st, x, y) {
+  let cx = x >> 10;
+  let ux = (x & 1023) >> 2;
+  if (x < 0) {
+    cx = 0;
+    ux = 0;
+  } else if (cx >= LGW - 1) {
+    cx = LGW - 2;
+    ux = 255;
+  }
+  let cy = y >> 10;
+  let uy = (y & 1023) >> 2;
+  if (y < 0) {
+    cy = 0;
+    uy = 0;
+  } else if (cy >= LGH - 1) {
+    cy = LGH - 2;
+    uy = 255;
+  }
+  const p = cy * LGW + cx;
+  const a = st.LG[p] + (((st.LG[p + 1] - st.LG[p]) * ux) >> 8);
+  const b = st.LG[p + LGW] + (((st.LG[p + LGW + 1] - st.LG[p + LGW]) * ux) >> 8);
+  return a + (((b - a) * uy) >> 8);
+}
+
+function drawLeaf(st, i) {
   const ns1 = NS + 1;
   const age = st.lage[i];
   let f = st.ldep[i];
@@ -709,7 +788,9 @@ function drawLeaf(st, i, lit) {
     let w = s < PET ? hw >> 1 : s > NS - 4 ? (hw * (NS - s)) >> 2 : hw;
     w >>= 1;
     let cr, cg, cb;
-    let a0 = (f * 170 * lit) >> 16;
+    // a leaf in the shade still shows; in the sun it glows through
+    const ll = (lightAt(st, (x0 + x1) >> 1, (y0 + y1) >> 1) + 256) >> 1;
+    let a0 = (f * 170 * ll) >> 16;
     if (s < PET) {
       cr = 36;
       cg = 90;
@@ -766,7 +847,8 @@ function drawLeaf(st, i, lit) {
       }
       const tx = bx + ((cosq(ang) * len) >> 14);
       const ty = by + ((sinq(ang) * len) >> 14);
-      const sa = (f * 120 * lit) >> 16;
+      const lt = lightAt(st, tx, ty);
+      const sa = (f * 120 * ((lt + 256) >> 1)) >> 16;
       if (!face) {
         splat(st, (bx * 3 + tx) >> 2, (by * 3 + ty) >> 2, sa, 200, 14, 34);
         splat(st, (bx + tx) >> 1, (by + ty) >> 1, sa, 210, 16, 36);
@@ -776,7 +858,7 @@ function drawLeaf(st, i, lit) {
       const dw = (st.tdew[j] * dew0) >> 8;
       if (dw < 8) continue;
       const tw = TW[(st.tph[j] + ((st.tm * st.trate[j]) >> 10)) & 255];
-      const I = (((dw * tw) >> 8) * ((f * lit) >> 8)) >> 6;
+      const I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;
       splat(st, tx, ty, I, 255, 215, 225);
       if (dw > 160) splat(st, tx + 128, ty - 128, ((dw - 160) * I) >> 8, 255, 200, 215);
       const h = (I * (dw - 120)) >> 11;
@@ -798,7 +880,7 @@ export function draw(display, params) {
     st.G[p] = st.BG[p];
     st.B[p] = st.BB[p];
   }
-  const lit = st.lit;
+  buildLight(st);
   const ns1 = NS + 1;
   // caught gnats ride their leaves, drawn in from where they stuck
   for (let g = 0; g < NG; g++) {
@@ -818,7 +900,7 @@ export function draw(display, params) {
   for (let o = 0; o < NL; o++) {
     const i = st.ord[o];
     if (i < 0) break;
-    drawLeaf(st, i, lit);
+    drawLeaf(st, i);
   }
   // gnats in the air: a dim body and wings that catch the light
   for (let g = 0; g < NG; g++) {
@@ -828,7 +910,7 @@ export function draw(display, params) {
     const y = st.gy[g];
     splat(st, x, y, 200, 90, 90, 100);
     const wf = TW[(st.gwp[g] + ((st.tm * 5) >> 4)) & 255];
-    const wa = ((wf - 140) * lit) >> 7;
+    const wa = ((wf - 140) * lightAt(st, x, y)) >> 7;
     splat(st, x - 128, y - 256, wa, 200, 210, 230);
     splat(st, x + 256, y - 192, wa >> 1, 200, 210, 230);
   }

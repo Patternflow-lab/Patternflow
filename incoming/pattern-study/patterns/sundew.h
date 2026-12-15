@@ -45,6 +45,10 @@ constexpr int PET = 7;
 constexpr int TPS = 3;
 constexpr int NT = NS * TPS;
 constexpr int NG = 24;
+constexpr int NF = 3;
+constexpr int SHADE = 80;
+constexpr int LGW = 17;
+constexpr int LGH = 33;
 constexpr int STEP = 20;
 constexpr int UP = 12288;
 constexpr int UF = 40000;
@@ -76,12 +80,15 @@ int acc = 0, tm = 0;
 int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
 int wp1 = 0, wp2 = 0, wp3 = 0;
 int gust = 0, gustT = 50000, gustA = 0;
-int cloud = 0, cloudT = 80000, lit = 256;
 int gspawn = 0;
+// sunflecks, and the light they make on a grid with a node every 4 LEDs
+int32_t fx[NF], fy[NF], fvx[NF], fvy[NF], fr[NF], fage[NF], flife[NF];
+int32_t LG[LGW * LGH];
 // leaves
 uint8_t lon[NL];
 int32_t lbx[NL], la0[NL], lcv[NL], lsl[NL], lhw[NL], lage[NL], llife[NL], ldie[NL];
 int32_t lph[NL], ldep[NL], lfade[NL], lprey[NL], lps[NL], lpd[NL], lpt[NL], ord[NL];
+int32_t lsw[NL], lsv[NL];
 int32_t lw[NL * NS];
 int32_t spx[NL * NS1], spy[NL * NS1];
 int32_t sth[NL * NS];
@@ -185,6 +192,18 @@ static void buildBack() {
   }
 }
 
+// a patch of sun somewhere over the plant, drifting as the canopy moves
+static void newFleck(int k) {
+  fx[k] = (6 << 8) + rmod(52 << 8);
+  fy[k] = (30 << 8) + rmod(84 << 8);
+  fr[k] = (12 << 8) + rmod(10 << 8);
+  const int v = 64 + rmod(256);
+  fvx[k] = (rnd() & 1u) ? v : -v;
+  fvy[k] = rmod(129) - 64;
+  flife[k] = 10000 + rmod(16000);
+  fage[k] = 0;
+}
+
 void setup() {
   if (!R) R = (uint16_t*)PFMem::alloc((size_t)W * H * 2);
   if (!G) G = (uint16_t*)PFMem::alloc((size_t)W * H * 2);
@@ -199,15 +218,13 @@ void setup() {
   gust = 0;
   gustT = 50000;
   gustA = 0;
-  cloud = 0;
-  cloudT = 80000;
-  lit = 256;
   gspawn = 0;
   for (int i = 0; i < NL; i++) {
     lon[i] = 0;
     lbx[i] = la0[i] = lcv[i] = lsl[i] = lhw[i] = lage[i] = llife[i] = ldie[i] = 0;
     lph[i] = ldep[i] = lfade[i] = lps[i] = lpd[i] = lpt[i] = ord[i] = 0;
     lprey[i] = -1;
+    lsw[i] = lsv[i] = 0;
   }
   for (int i = 0; i < NL * NS; i++) lw[i] = sth[i] = 0;
   for (int i = 0; i < NL * NS1; i++) spx[i] = spy[i] = 0;
@@ -223,6 +240,10 @@ void setup() {
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   if (BG) buildBack();
+  for (int k = 0; k < NF; k++) {
+    newFleck(k);
+    fage[k] = rmod(flife[k]);
+  }
   first = true;
   filled = false;
   built = true;
@@ -293,6 +314,8 @@ static void spawnLeaf(bool grown) {
   lfade[i] = grown ? 1500 : 0;
   lprey[i] = -1;
   lpt[i] = 0;
+  lsw[i] = 0;
+  lsv[i] = 0;
   for (int s = 0; s < NS; s++) lw[i * NS + s] = 0;
   for (int k = 0; k < NT; k++) {
     const int j = i * NT + k;
@@ -316,8 +339,8 @@ static void spine(int i) {
   const int i2 = ((wp2 >> 8) + ph * 3) & 1023;
   const int i3 = ((wp3 >> 8) + ph * 7) & 1023;
   const int w = SIN[i1] * 3 + SIN[i2] * 2 + SIN[i3] + gustA * 6;
-  const int amp = 900 + (gustA >> 1);
-  const int sway = ((w >> 6) * amp) >> 12;
+  const int amp = 500 + (gustA >> 1);
+  const int sway = (((w >> 6) * amp) >> 12) + lsw[i];
   int a = la0[i];
   const int age = lage[i];
   if (age > llife[i]) {
@@ -414,18 +437,12 @@ static void step(int ms) {
     gust -= (ms * 3) >> 1;
     if (gust < 0) gust = 0;
   } else gustA -= (gustA * ms) / 2500;
-  cloudT -= ms;
-  if (cloudT <= 0) {
-    if (cloud > 0) {
-      cloud = 0;
-      cloudT = 60000 + rmod(90000);
-    } else {
-      cloud = 1;
-      cloudT = 9000 + rmod(12000);
-    }
+  for (int k = 0; k < NF; k++) {
+    fage[k] += ms;
+    if (fage[k] >= flife[k]) newFleck(k);
+    fx[k] += (fvx[k] * ms) / 1000;
+    fy[k] += (fvy[k] * ms) / 1000;
   }
-  const int litT = cloud ? 120 : 256;
-  lit += ((litT - lit) * ms) / 2500;
 
   // the leaves
   const int nk = interp(NTAB, k2s, 5);
@@ -511,6 +528,12 @@ static void step(int ms) {
       const int r = dt > tdew[j] ? 30000 : 4000;
       tdew[j] = (int16_t)(tdew[j] + ((dt - tdew[j]) * ms) / r);
     }
+  }
+  // each leaf flutters on its own: a spring of about four seconds, kicked at random
+  for (int i = 0; i < NL; i++) {
+    if (!lon[i]) continue;
+    lsv[i] += rmod(461) - 230 - (lsw[i] * ms) / 405 - (lsv[i] * ms) / 1430;
+    lsw[i] += (lsv[i] * ms) / 1000;
   }
   for (int i = 0; i < NL; i++)
     if (lon[i]) spine(i);
@@ -673,7 +696,56 @@ static void splat(int x, int y, int a, int r, int g, int b) {
   add(xi + 1, yi + 1, (fx * fy * a) >> 16, r, g, b);
 }
 
-static void drawLeaf(int i, int lt) {
+// the light on the plant at every grid node: the shade and the flecks over it
+static void buildLight() {
+  for (int gy = 0; gy < LGH; gy++)
+    for (int gx2 = 0; gx2 < LGW; gx2++) {
+      int l = SHADE;
+      for (int k = 0; k < NF; k++) {
+        const int dx = ((gx2 << 10) - fx[k]) >> 4;
+        const int dy = ((gy << 10) - fy[k]) >> 4;
+        const int r = fr[k] >> 4;
+        const int d2 = dx * dx + dy * dy;
+        const int r2 = r * r;
+        if (d2 >= r2) continue;
+        const int u = 256 - (d2 * 256) / r2;
+        const int a = fage[k];
+        const int b = flife[k] - a;
+        int e = a < b ? a : b;
+        if (e > 3000) e = 3000;
+        l += (((200 * e) / 3000) * ((u * u) >> 8)) >> 8;
+      }
+      LG[gy * LGW + gx2] = l > 300 ? 300 : l;
+    }
+}
+
+// the light at x, y (1/256 LED), between the four nodes round it
+static int lightAt(int x, int y) {
+  int cx = x >> 10;
+  int ux = (x & 1023) >> 2;
+  if (x < 0) {
+    cx = 0;
+    ux = 0;
+  } else if (cx >= LGW - 1) {
+    cx = LGW - 2;
+    ux = 255;
+  }
+  int cy = y >> 10;
+  int uy = (y & 1023) >> 2;
+  if (y < 0) {
+    cy = 0;
+    uy = 0;
+  } else if (cy >= LGH - 1) {
+    cy = LGH - 2;
+    uy = 255;
+  }
+  const int p = cy * LGW + cx;
+  const int a = LG[p] + (((LG[p + 1] - LG[p]) * ux) >> 8);
+  const int b = LG[p + LGW] + (((LG[p + LGW + 1] - LG[p + LGW]) * ux) >> 8);
+  return a + (((b - a) * uy) >> 8);
+}
+
+static void drawLeaf(int i) {
   const int age = lage[i];
   int f = ldep[i];
   if (lfade[i] > 0) f = (f * (1500 - lfade[i])) / 1500;
@@ -702,7 +774,8 @@ static void drawLeaf(int i, int lt) {
     int w = s < PET ? hw >> 1 : s > NS - 4 ? (hw * (NS - s)) >> 2 : hw;
     w >>= 1;
     int cr, cg, cb;
-    int a0 = (f * 170 * lt) >> 16;
+    const int ll = (lightAt((x0 + x1) >> 1, (y0 + y1) >> 1) + 256) >> 1;
+    int a0 = (f * 170 * ll) >> 16;
     if (s < PET) {
       cr = 36;
       cg = 90;
@@ -726,8 +799,6 @@ static void drawLeaf(int i, int lt) {
     }
   }
   const int dew0 = 96 + ((k4s + 4096) * 160) / 8192;
-  const int sa = (f * 120 * lt) >> 16;
-  const int fl = (f * lt) >> 8;
   for (int s = PET; s < NS; s++) {
     const int a = sth[i * NS + s];
     const int x0 = spx[i * NS1 + s];
@@ -761,6 +832,8 @@ static void drawLeaf(int i, int lt) {
       }
       const int tx = bx + ((cosq(ang) * len) >> 14);
       const int ty = by + ((sinq(ang) * len) >> 14);
+      const int lt = lightAt(tx, ty);
+      const int sa = (f * 120 * ((lt + 256) >> 1)) >> 16;
       if (!face) {
         splat((bx * 3 + tx) >> 2, (by * 3 + ty) >> 2, sa, 200, 14, 34);
         splat((bx + tx) >> 1, (by + ty) >> 1, sa, 210, 16, 36);
@@ -769,7 +842,7 @@ static void drawLeaf(int i, int lt) {
       const int dw = (tdew[j] * dew0) >> 8;
       if (dw < 8) continue;
       const int tw = TW[(tph[j] + ((tm * trate[j]) >> 10)) & 255];
-      const int I = (((dw * tw) >> 8) * fl) >> 6;
+      const int I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;
       splat(tx, ty, I, 255, 215, 225);
       if (dw > 160) splat(tx + 128, ty - 128, ((dw - 160) * I) >> 8, 255, 200, 215);
       const int h = (I * (dw - 120)) >> 11;
@@ -795,7 +868,7 @@ void draw() {
     G[p] = BG[p * 3 + 1];
     B[p] = BG[p * 3 + 2];
   }
-  const int lt = lit;
+  buildLight();
   // caught gnats ride their leaves, drawn in from where they stuck
   for (int g = 0; g < NG; g++) {
     if (gs[g] != 2) continue;
@@ -814,7 +887,7 @@ void draw() {
   for (int o = 0; o < NL; o++) {
     const int i = ord[o];
     if (i < 0) break;
-    drawLeaf(i, lt);
+    drawLeaf(i);
   }
   // gnats in the air: a dim body and wings that catch the light
   for (int g = 0; g < NG; g++) {
@@ -824,7 +897,7 @@ void draw() {
     const int y = gy[g];
     splat(x, y, 200, 90, 90, 100);
     const int wf = TW[(gwp[g] + ((tm * 5) >> 4)) & 255];
-    const int wa = ((wf - 140) * lt) >> 7;
+    const int wa = ((wf - 140) * lightAt(x, y)) >> 7;
     splat(x - 128, y - 256, wa, 200, 210, 230);
     splat(x + 256, y - 192, wa >> 1, 200, 210, 230);
   }
