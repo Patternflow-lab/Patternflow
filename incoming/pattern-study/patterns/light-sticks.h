@@ -41,6 +41,7 @@ constexpr int NI = 40;
 constexpr int HALO = 80;
 constexpr int HALO2 = HALO * HALO;
 constexpr int NF = 401;
+constexpr int BODY = 40;
 
 static const uint8_t COL[24] = {60, 255, 40, 220, 255, 40, 255, 130, 16, 255, 50, 150,
                                 160, 60, 255, 40, 110, 255, 255, 36, 30, 50, 255, 190};
@@ -400,7 +401,7 @@ static void drawStick(int i, int I, int F) {
           if (d < dm) dm = d;
         }
         m = (F - dm) * 8 + 128;
-        if (m <= 0) continue;
+        if (m < BODY) m = BODY;
         if (m > 256) m = 256;
       }
       const int l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
@@ -456,7 +457,7 @@ static void drawRing(int i, int I, int F) {
           if (d < dm) dm = d;
         }
         m = (F - dm) * 8 + 128;
-        if (m <= 0) continue;
+        if (m < BODY) m = BODY;
         if (m > 256) m = 256;
       }
       const int l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
@@ -470,6 +471,7 @@ static void flash(int i) {
   const int f = ((330 - a) * 3000) / 330;
   const int n = nc[i];
   const int o = i * 6;
+  const int c = col[i];
   for (int k = 0; k < n; k++) {
     int x, y;
     if (kind[i]) {
@@ -490,14 +492,7 @@ static void flash(int i) {
         const int dx = (px << 4) + 8 - x;
         const int j = ((dx * dx + dy * dy) >> 4) * 3;
         if (j >= NF) continue;
-        const int l = (f * FALL[j]) >> 8;
-        const int p = py * W + px;
-        int v = R[p] + l;
-        R[p] = (uint16_t)(v > 65535 ? 65535 : v);
-        v = G[p] + l;
-        G[p] = (uint16_t)(v > 65535 ? 65535 : v);
-        v = B[p] + l;
-        B[p] = (uint16_t)(v > 65535 ? 65535 : v);
+        addLight(py * W + px, (f * FALL[j]) >> 8, c);
       }
     }
   }

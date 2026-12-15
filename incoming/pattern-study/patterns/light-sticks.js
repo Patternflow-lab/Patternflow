@@ -22,6 +22,9 @@ const NI = 40; // sticks at most, a handful over the most the knob asks for
 const HALO = 80; // how far a stick's light reaches on the table, 1/16 LED (5 LEDs)
 const HALO2 = HALO * HALO;
 const NF = 401;
+// the unlit stretch of a tube still carries a little of its light along the
+// plastic, Q8 of the lit part
+const BODY = 40;
 // the dyes, Q8, and how bright each burns, Q8
 const COL = [60, 255, 40, 220, 255, 40, 255, 130, 16, 255, 50, 150, 160, 60, 255, 40, 110, 255, 255, 36, 30, 50, 255, 190];
 const EFF = [256, 240, 210, 190, 150, 150, 150, 220];
@@ -392,7 +395,7 @@ function drawStick(st, i, I, F) {
           if (d < dm) dm = d;
         }
         m = (F - dm) * 8 + 128;
-        if (m <= 0) continue;
+        if (m < BODY) m = BODY;
         if (m > 256) m = 256;
       }
       const l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
@@ -450,7 +453,7 @@ function drawRing(st, i, I, F) {
           if (d < dm) dm = d;
         }
         m = (F - dm) * 8 + 128;
-        if (m <= 0) continue;
+        if (m < BODY) m = BODY;
         if (m > 256) m = 256;
       }
       const l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
@@ -459,12 +462,14 @@ function drawRing(st, i, I, F) {
   }
 }
 
-// the white flash where the vial cracks, gone in a third of a second
+// the burst of the dye's own colour where the vial cracks, gone in a third of
+// a second
 function flash(st, i) {
   const age = st.age[i];
   const f = ((330 - age) * 3000) / 330 | 0;
   const n = st.nc[i];
   const o = i * 6;
+  const c = st.col[i];
   for (let k = 0; k < n; k++) {
     let x, y;
     if (st.kind[i]) {
@@ -485,14 +490,7 @@ function flash(st, i) {
         const dx = (px << 4) + 8 - x;
         let j = ((dx * dx + dy * dy) >> 4) * 3;
         if (j >= NF) continue;
-        const l = (f * FALL[j]) >> 8;
-        const p = py * W + px;
-        let v = st.R[p] + l;
-        st.R[p] = v > 65535 ? 65535 : v;
-        v = st.G[p] + l;
-        st.G[p] = v > 65535 ? 65535 : v;
-        v = st.B[p] + l;
-        st.B[p] = v > 65535 ? 65535 : v;
+        addLight(st, py * W + px, (f * FALL[j]) >> 8, c);
       }
     }
   }
