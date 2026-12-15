@@ -133,6 +133,12 @@ function newState() {
     ecy: new Int32Array(MAXE + 1),
     epx: new Int32Array((MAXE + 1) * NPATH),
     epy: new Int32Array((MAXE + 1) * NPATH),
+    kpx: new Int32Array(NPATH),
+    kpy: new Int32Array(NPATH),
+    kr: 0,
+    kw: 0,
+    kx: 0,
+    ky: 0,
     nborn: 0,
     k4at: 0,
     // the plan
@@ -446,42 +452,10 @@ function setOne(st) {
   return 1;
 }
 
-// a new figure in slot e: a roundel, a ring or a winding ribbon, by Meander
-function figure(st, e) {
-  const k4 = st.k4s; // -4096..4096
-  st.k4at = k4;
-  const u = rnd() & 4095;
-  const pRib = 1024 + (k4 >> 1);
-  const pRing = 1300 - (k4 >> 2);
-  let kind = 0;
-  if (u < pRib) kind = 2;
-  else if (u < pRib + pRing) kind = 1;
-  // where: the farthest of eight tries from the others
-  let bx = 0;
-  let by = 0;
-  let bd = -1;
-  for (let t = 0; t < 8; t++) {
-    const x = 8 + (rnd() % 48);
-    const y = 10 + (rnd() % 108);
-    let dmin = 1 << 30;
-    for (let f = 0; f < MAXE; f++) {
-      if (!st.eon[f] || f === e) continue;
-      const dx = x * 16 - st.ecx[f];
-      const dy = y * 16 - st.ecy[f];
-      const d = dx * dx + dy * dy;
-      if (d < dmin) dmin = d;
-    }
-    if (dmin > bd) {
-      bd = dmin;
-      bx = x;
-      by = y;
-    }
-  }
-  st.ekind[e] = kind;
+// the shape of figure e of this kind with its middle at (bx, by), LEDs
+function shape(st, e, kind, bx, by) {
   st.ecx[e] = bx * 16;
   st.ecy[e] = by * 16;
-  st.epal[e] = rnd() % 7;
-  st.eborn[e] = st.nborn++;
   if (kind === 0) {
     st.er[e] = (4 + (rnd() % 6)) * 16;
     st.ew[e] = 0;
@@ -490,7 +464,7 @@ function figure(st, e) {
     st.ew[e] = 24 + (rnd() % 24);
   } else {
     // a ribbon: a walk of segments that turns as it goes, some of them steadily into a hook
-    const len = 7 + ((k4 + 4096) >> 10);
+    const len = 7 + ((st.k4at + 4096) >> 10);
     const bias = (rnd() % 161) - 80;
     let a = rnd() & 1023;
     let px = 0;
@@ -517,6 +491,69 @@ function figure(st, e) {
       st.epy[b0 + j] = y;
     }
     st.ew[e] = 40 + (rnd() % 24);
+  }
+}
+
+// how far the body of figure e keeps from the outlines of the others, Q4
+function clearance(st, e) {
+  const kind = st.ekind[e];
+  const ext = kind === 0 ? st.er[e] : kind === 1 ? st.er[e] + st.ew[e] : st.ew[e];
+  const np = kind === 2 ? NPATH : 1;
+  const b0 = e * NPATH;
+  let c = 1 << 30;
+  for (let j = 0; j < np; j++) {
+    const px = kind === 2 ? st.epx[b0 + j] : st.ecx[e];
+    const py = kind === 2 ? st.epy[b0 + j] : st.ecy[e];
+    // the one being prised away counts too, so the new figure does not take its place
+    for (let f = 0; f <= MAXE; f++) {
+      if (f === e || (f < MAXE ? !st.eon[f] : !st.ghost)) continue;
+      const d = dist(st, f, px, py) - ext;
+      if (d < c) c = d;
+    }
+  }
+  // two rows of room is enough: past that every place is as good as the first
+  const cap = st.rw * 2;
+  return c > cap ? cap : c;
+}
+
+// a new figure in slot e: a roundel, a ring or a winding ribbon, by Meander
+function figure(st, e) {
+  const k4 = st.k4s; // -4096..4096
+  st.k4at = k4;
+  const u = rnd() & 4095;
+  const pRib = 1024 + (k4 >> 1);
+  const pRing = 1300 - (k4 >> 2);
+  let kind = 0;
+  if (u < pRib) kind = 2;
+  else if (u < pRib + pRing) kind = 1;
+  st.ekind[e] = kind;
+  st.epal[e] = rnd() % 7;
+  st.eborn[e] = st.nborn++;
+  // where: the first of eight tries whose body keeps two rows from the others, or the one that keeps farthest
+  const b0 = e * NPATH;
+  let best = -(1 << 30);
+  for (let t = 0; t < 8; t++) {
+    shape(st, e, kind, 8 + (rnd() % 48), 10 + (rnd() % 108));
+    const c = clearance(st, e);
+    if (c > best) {
+      best = c;
+      st.kr = st.er[e];
+      st.kw = st.ew[e];
+      st.kx = st.ecx[e];
+      st.ky = st.ecy[e];
+      for (let j = 0; j < NPATH; j++) {
+        st.kpx[j] = st.epx[b0 + j];
+        st.kpy[j] = st.epy[b0 + j];
+      }
+    }
+  }
+  st.er[e] = st.kr;
+  st.ew[e] = st.kw;
+  st.ecx[e] = st.kx;
+  st.ecy[e] = st.ky;
+  for (let j = 0; j < NPATH; j++) {
+    st.epx[b0 + j] = st.kpx[j];
+    st.epy[b0 + j] = st.kpy[j];
   }
   st.eon[e] = 1;
 }

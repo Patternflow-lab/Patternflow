@@ -69,6 +69,7 @@ static uint8_t LR[256], LG[256], LB[256];
 static uint8_t eon[MAXE + 1], ekind[MAXE + 1], epal[MAXE + 1];
 static int32_t eborn[MAXE + 1], er[MAXE + 1], ew[MAXE + 1], ecx[MAXE + 1], ecy[MAXE + 1];
 static int32_t epx[(MAXE + 1) * NPATH], epy[(MAXE + 1) * NPATH];
+static int32_t kpx[NPATH], kpy[NPATH], kr = 0, kw = 0, kx = 0, ky = 0;
 
 int16_t* RID = nullptr;   // the row of each LED
 uint16_t* ORD = nullptr;  // the order its row is set in
@@ -411,39 +412,10 @@ static int setOne() {
   return 1;
 }
 
-// a new figure in slot e: a roundel, a ring or a winding ribbon, by Meander
-static void figure(int e) {
-  const int32_t k4 = k4s;
-  k4at = k4;
-  const int32_t u = (int32_t)(rnd() & 4095u);
-  const int32_t pRib = 1024 + (k4 >> 1);
-  const int32_t pRing = 1300 - (k4 >> 2);
-  int kind = 0;
-  if (u < pRib) kind = 2;
-  else if (u < pRib + pRing) kind = 1;
-  int32_t bx = 0, by = 0, bd = -1;
-  for (int t = 0; t < 8; t++) {
-    const int32_t x = 8 + (int32_t)(rnd() % 48u);
-    const int32_t y = 10 + (int32_t)(rnd() % 108u);
-    int32_t dmin = 1 << 30;
-    for (int f = 0; f < MAXE; f++) {
-      if (!eon[f] || f == e) continue;
-      const int32_t dx = x * 16 - ecx[f];
-      const int32_t dy = y * 16 - ecy[f];
-      const int32_t d = dx * dx + dy * dy;
-      if (d < dmin) dmin = d;
-    }
-    if (dmin > bd) {
-      bd = dmin;
-      bx = x;
-      by = y;
-    }
-  }
-  ekind[e] = (uint8_t)kind;
+// the shape of figure e of this kind with its middle at (bx, by), LEDs
+static void shape(int e, int kind, int32_t bx, int32_t by) {
   ecx[e] = bx * 16;
   ecy[e] = by * 16;
-  epal[e] = (uint8_t)(rnd() % 7u);
-  eborn[e] = nborn++;
   if (kind == 0) {
     er[e] = (4 + (int32_t)(rnd() % 6u)) * 16;
     ew[e] = 0;
@@ -451,7 +423,8 @@ static void figure(int e) {
     er[e] = (6 + (int32_t)(rnd() % 7u)) * 16;
     ew[e] = 24 + (int32_t)(rnd() % 24u);
   } else {
-    const int32_t len = 7 + ((k4 + 4096) >> 10);
+    // a ribbon: a walk of segments that turns as it goes, some of them steadily into a hook
+    const int32_t len = 7 + ((k4at + 4096) >> 10);
     const int32_t bias = (int32_t)(rnd() % 161u) - 80;
     int32_t a = (int32_t)(rnd() & 1023u);
     int32_t px = 0;
@@ -478,6 +451,71 @@ static void figure(int e) {
       epy[b0 + j] = y;
     }
     ew[e] = 40 + (int32_t)(rnd() % 24u);
+  }
+}
+
+// how far the body of figure e keeps from the outlines of the others, Q4
+static int32_t clearance(int e) {
+  const int kind = ekind[e];
+  const int32_t ext = kind == 0 ? er[e] : kind == 1 ? er[e] + ew[e] : ew[e];
+  const int np = kind == 2 ? NPATH : 1;
+  const int b0 = e * NPATH;
+  int32_t c = 1 << 30;
+  for (int j = 0; j < np; j++) {
+    const int32_t px = kind == 2 ? epx[b0 + j] : ecx[e];
+    const int32_t py = kind == 2 ? epy[b0 + j] : ecy[e];
+    // the one being prised away counts too, so the new figure does not take its place
+    for (int f = 0; f <= MAXE; f++) {
+      if (f == e || (f < MAXE ? !eon[f] : !ghost)) continue;
+      const int32_t d = dist(f, px, py) - ext;
+      if (d < c) c = d;
+    }
+  }
+  // two rows of room is enough: past that every place is as good as the first
+  const int32_t cap = rw * 2;
+  return c > cap ? cap : c;
+}
+
+// a new figure in slot e: a roundel, a ring or a winding ribbon, by Meander
+static void figure(int e) {
+  const int32_t k4 = k4s;
+  k4at = k4;
+  const int32_t u = (int32_t)(rnd() & 4095u);
+  const int32_t pRib = 1024 + (k4 >> 1);
+  const int32_t pRing = 1300 - (k4 >> 2);
+  int kind = 0;
+  if (u < pRib) kind = 2;
+  else if (u < pRib + pRing) kind = 1;
+  ekind[e] = (uint8_t)kind;
+  epal[e] = (uint8_t)(rnd() % 7u);
+  eborn[e] = nborn++;
+  // where: the first of eight tries whose body keeps two rows from the others, or the one that keeps farthest
+  const int b0 = e * NPATH;
+  int32_t best = -(1 << 30);
+  for (int t = 0; t < 8; t++) {
+    const int32_t x = 8 + (int32_t)(rnd() % 48u);
+    const int32_t y = 10 + (int32_t)(rnd() % 108u);
+    shape(e, kind, x, y);
+    const int32_t c = clearance(e);
+    if (c > best) {
+      best = c;
+      kr = er[e];
+      kw = ew[e];
+      kx = ecx[e];
+      ky = ecy[e];
+      for (int j = 0; j < NPATH; j++) {
+        kpx[j] = epx[b0 + j];
+        kpy[j] = epy[b0 + j];
+      }
+    }
+  }
+  er[e] = kr;
+  ew[e] = kw;
+  ecx[e] = kx;
+  ecy[e] = ky;
+  for (int j = 0; j < NPATH; j++) {
+    epx[b0 + j] = kpx[j];
+    epy[b0 + j] = kpy[j];
   }
   eon[e] = 1;
 }
