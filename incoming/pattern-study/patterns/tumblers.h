@@ -131,7 +131,7 @@ static void buildTables() {
     }
   }
   for (int r = 0; r < NRAD; r++) {
-    HZ[r] = (uint8_t)(12000 / (r + 80));
+    HZ[r] = (uint8_t)(18000 / (r + 80));
     const int bm = 56000 / (r + 180);
     BM[r] = (uint8_t)(bm > 255 ? 255 : bm);
     const int f = 52000 / (r + 60);
@@ -224,7 +224,7 @@ static void build(int nn) {
     CV[r] = (int16_t)cv;
     ZO[r] = (uint16_t)(gz * NA * 3);
     // the lamp's own chamber holds less dust than the wide gaps outside it
-    ZM[r] = gz == n ? BM[r] : gz == 0 ? (uint8_t)(HZ[r] >> 1) : HZ[r];
+    ZM[r] = gz == n ? BM[r] : gz == 0 ? (uint8_t)(HZ[r] / 3) : HZ[r];
     ZC[r] = gz == 0 ? CORE[r] : 0;
     KO[r] = (uint16_t)(rk > 0 ? (rk - 1) * NA * 3 : 0);
     KA[r] = (uint8_t)(rk > 0 ? (rk - 1) * 3 : 0);

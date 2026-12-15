@@ -94,7 +94,7 @@ const BM = new Int32Array(NRAD);
 const FC = new Int32Array(NRAD);
 const CORE = new Int32Array(NRAD);
 for (let r = 0; r < NRAD; r++) {
-  HZ[r] = (12000 / (r + 80)) | 0;
+  HZ[r] = (18000 / (r + 80)) | 0;
   const bm = (56000 / (r + 180)) | 0;
   BM[r] = bm > 255 ? 255 : bm;
   const f = (52000 / (r + 60)) | 0;
@@ -253,7 +253,7 @@ function build(st, n) {
     st.CV[r] = cv;
     st.ZO[r] = gz * NA * 3;
     // the lamp's own chamber holds less dust than the wide gaps outside it
-    st.ZM[r] = gz === n ? BM[r] : gz === 0 ? HZ[r] >> 1 : HZ[r];
+    st.ZM[r] = gz === n ? BM[r] : gz === 0 ? HZ[r] / 3 | 0 : HZ[r];
     st.ZC[r] = gz === 0 ? CORE[r] : 0;
     st.KO[r] = rk > 0 ? (rk - 1) * NA * 3 : 0;
     st.KA[r] = rk > 0 ? (rk - 1) * 3 : 0;
