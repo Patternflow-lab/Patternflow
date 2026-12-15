@@ -223,7 +223,8 @@ static void build(int nn) {
     }
     CV[r] = (int16_t)cv;
     ZO[r] = (uint16_t)(gz * NA * 3);
-    ZM[r] = gz == n ? BM[r] : HZ[r];
+    // the lamp's own chamber holds less dust than the wide gaps outside it
+    ZM[r] = gz == n ? BM[r] : gz == 0 ? (uint8_t)(HZ[r] >> 1) : HZ[r];
     ZC[r] = gz == 0 ? CORE[r] : 0;
     KO[r] = (uint16_t)(rk > 0 ? (rk - 1) * NA * 3 : 0);
     KA[r] = (uint8_t)(rk > 0 ? (rk - 1) * 3 : 0);

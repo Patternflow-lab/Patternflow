@@ -252,7 +252,8 @@ function build(st, n) {
     }
     st.CV[r] = cv;
     st.ZO[r] = gz * NA * 3;
-    st.ZM[r] = gz === n ? BM[r] : HZ[r];
+    // the lamp's own chamber holds less dust than the wide gaps outside it
+    st.ZM[r] = gz === n ? BM[r] : gz === 0 ? HZ[r] >> 1 : HZ[r];
     st.ZC[r] = gz === 0 ? CORE[r] : 0;
     st.KO[r] = rk > 0 ? (rk - 1) * NA * 3 : 0;
     st.KA[r] = rk > 0 ? (rk - 1) * 3 : 0;
