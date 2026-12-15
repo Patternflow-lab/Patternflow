@@ -457,7 +457,8 @@ function step(st) {
         }
         const x = PX[j];
         const y = PY[j];
-        air(st, x + ox, y);
+        // the eddies are 24 LEDs and longer, so two neighbouring nodes share one reading
+        if (i & 1) air(st, x + ox, y);
         let vx = x - QX[j];
         let vy = y - QY[j];
         vx += ((st.ax - vx) * 70) >> 8;
@@ -468,7 +469,7 @@ function step(st) {
         PY[j] = y + vy;
       }
       // each node keeps two LEDs from the one before, pulled from the root outwards
-      for (let it = 0; it < 2; it++) {
+      for (let it = 0; it < 1; it++) {
         for (let i = 1; i <= li && i < NN; i++) {
           const j = b + i;
           let dx = PX[j] - PX[j - 1];

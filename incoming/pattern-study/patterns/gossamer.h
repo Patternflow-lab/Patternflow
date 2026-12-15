@@ -386,7 +386,7 @@ static void step() {
         }
         const int32_t x = PX[j];
         const int32_t y = PY[j];
-        air(x + ox, y);
+        if (i & 1) air(x + ox, y);
         int32_t vx = x - QX[j];
         int32_t vy = y - QY[j];
         vx += ((ax - vx) * 70) >> 8;
@@ -396,7 +396,7 @@ static void step() {
         PX[j] = x + vx;
         PY[j] = y + vy;
       }
-      for (int it = 0; it < 2; it++) {
+      for (int it = 0; it < 1; it++) {
         for (int i = 1; i <= li && i < NN; i++) {
           const int j = b + i;
           int32_t dx = PX[j] - PX[j - 1];
