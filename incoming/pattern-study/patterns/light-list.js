@@ -922,7 +922,9 @@ export function draw(display, params) {
     let near = 3000 / d | 0; // 1/16 LED
     if (near > 12) near = 12;
     const wc = 6 + (near >> 1) + ((murk * 6) >> 12);
-    let wh = 14 + near + ((m2 * 56) >> 12);
+    // past the opening's haze the halo swells at half the rate, so in fog
+    // the near lanterns grow into balls that still keep apart
+    let wh = 14 + near + (m2 < 1152 ? (m2 * 56) >> 12 : 15 + (((m2 - 1152) * 28) >> 12));
     let ah = 8 + ((m2 * 90) >> 12);
     if (kind === K_HOUSE) {
       wh += (m2 * 170) >> 12;
@@ -978,7 +980,7 @@ function drawShip(st, bx, yaw, chop, sw) {
   let near = 3000 / d | 0;
   if (near > 12) near = 12;
   const wc = 6 + (near >> 1) + ((murk * 6) >> 12);
-  const wh = 14 + near + ((m2 * 56) >> 12);
+  const wh = 14 + near + (m2 < 1152 ? (m2 * 56) >> 12 : 15 + (((m2 - 1152) * 28) >> 12));
   const ah = 8 + ((m2 * 90) >> 12);
   // windows along the hull
   const nwin = (st.sl / 90) | 0;

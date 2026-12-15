@@ -749,7 +749,7 @@ static void drawShip(int bx, int yaw, int chop, int swy) {
   int near = 3000 / d;
   if (near > 12) near = 12;
   const int wc = 6 + (near >> 1) + ((murk * 6) >> 12);
-  const int wh = 14 + near + ((m2 * 56) >> 12);
+  const int wh = 14 + near + (m2 < 1152 ? (m2 * 56) >> 12 : 15 + (((m2 - 1152) * 28) >> 12));
   const int ah = 8 + ((m2 * 90) >> 12);
   const int nwin = sl / 90;
   for (int w = 1; w < nwin; w++) {
@@ -919,7 +919,9 @@ void draw() {
     int near = 3000 / d;
     if (near > 12) near = 12;
     const int wc = 6 + (near >> 1) + ((murk * 6) >> 12);
-    int wh = 14 + near + ((m2 * 56) >> 12);
+    // past the opening's haze the halo swells at half the rate, so in fog
+    // the near lanterns grow into balls that still keep apart
+    int wh = 14 + near + (m2 < 1152 ? (m2 * 56) >> 12 : 15 + (((m2 - 1152) * 28) >> 12));
     int ah = 8 + ((m2 * 90) >> 12);
     if (kd == K_HOUSE) {
       wh += (m2 * 170) >> 12;
