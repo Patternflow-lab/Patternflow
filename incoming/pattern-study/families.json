@@ -975,5 +975,6 @@
   "goldenrain": { "label": "식어 가는 물에서 돋아 반짝이며 가라앉는 금빛 결정", "color": "#e8b53a" },
   "bubblewand": { "label": "줄 고리가 끌어낸 비누막 관이 끊겨 방울로 붙고 터지는 것", "color": "#b48cdc" },
   "lightsticks": { "label": "꺾여 금 간 데서부터 켜져 길게 바래는 야광 막대", "color": "#8cff3c" },
-  "lakecrack": { "label": "추위에 줄어든 맑은 호수 얼음이 번개처럼 갈라지고 다시 얼어 아무는 것", "color": "#7fb8e0" }
+  "lakecrack": { "label": "추위에 줄어든 맑은 호수 얼음이 번개처럼 갈라지고 다시 얼어 아무는 것", "color": "#7fb8e0" },
+  "headtotail": { "label": "머리와 꼬리로 붙어 사슬과 고리가 되는 자석 구슬", "color": "#807868" }
 }
