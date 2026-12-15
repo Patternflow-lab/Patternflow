@@ -23,6 +23,7 @@ const NB = 6; // bosses at most
 const NWARP = 4; // broad bumps the sheet carries from the mill
 const MC = 64; // matcap cells a side
 const NBOSS = [1, 2, 3, 4, 6];
+const TILT = 10 * 256; // how far the sheet leans towards the hammer, slope Q8
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -267,6 +268,12 @@ function newState() {
     lap: 0, // how far round the course, 65536 a turn
     done: 0, // ms since the sheet was finished, 0 while it is worked
     slide: 0, // how far the new sheet has come down, Q4 LED
+    // the sheet's tilt on the stake, in slope units Q8: where it leans now
+    // and where the hammer is pulling it
+    tlx: 0,
+    tly: 0,
+    tgx: 0,
+    tgy: 0,
   };
 }
 
@@ -445,6 +452,9 @@ function blow(st) {
   const x = st.bx[i] + ((st.rho * ca) >> 14) + jx;
   const y = st.by[i] + ((st.rho * sa) >> 14) + jy;
   strike(st, x, y, ca, sa);
+  // the smith leans the sheet towards the blow
+  st.tgx = (ca * TILT) >> 14;
+  st.tgy = (sa * TILT) >> 14;
   // round the course, then out to the next one
   let rr = st.rho < 24 ? 24 : st.rho;
   st.th = (st.th + Math.floor((sp * 10430) / rr)) & 0xffff;
@@ -470,6 +480,8 @@ function startAnneal(st) {
   st.anneal = st.alen;
   st.ap = rnd() & 0xffff;
   st.heat = 1;
+  st.tgx = 0; // laid flat on the bench for the torch
+  st.tgy = 0;
 }
 
 // the torch's place along its zigzag, Q4
@@ -484,6 +496,8 @@ function torchAt(st, t) {
 function tick(st) {
   // every 32 ms: heat, film and pickle
   st.clk = (st.clk + 1) & 0xffff;
+  st.tlx += (st.tgx - st.tlx) >> 4;
+  st.tly += (st.tgy - st.tly) >> 4;
   if (!st.heat) return;
   const T = st.Q;
   const O = st.O;
@@ -589,7 +603,11 @@ function step(st, ms) {
     // hardened: anneal before going on
     const lim = interp3(6000, 3000, 1100, st.k3s);
     if (st.hard >= lim) startAnneal(st);
-    if (st.pass >= 4) st.done = 1;
+    if (st.pass >= 4) {
+      st.done = 1;
+      st.tgx = 0;
+      st.tgy = 0;
+    }
   }
 }
 
@@ -690,6 +708,8 @@ export function draw(display, params) {
   const O = st.O;
   const Q = st.Q;
   const heat = st.heat;
+  const ox = st.tlx >> 8;
+  const oy = st.tly >> 8;
   for (let y = 0; y < H; y++) {
     const ym = y > 0 ? y - 1 : 0;
     const yp = y < H - 1 ? y + 1 : H - 1;
@@ -698,8 +718,8 @@ export function draw(display, params) {
       const p = y * W + x;
       const xm = x > 0 ? p - 1 : p;
       const xp = x < W - 1 ? p + 1 : p;
-      let ix = 32 + ((HS[xp] - HS[xm]) >> 2);
-      let iy = 32 + ((HS[yp * W + x] - HS[ym * W + x]) >> 2);
+      let ix = 32 + ((HS[xp] - HS[xm] + ox) >> 2);
+      let iy = 32 + ((HS[yp * W + x] - HS[ym * W + x] + oy) >> 2);
       if (ix < 0) ix = 0;
       if (ix > 63) ix = 63;
       if (iy < 0) iy = 0;

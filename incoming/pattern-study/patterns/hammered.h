@@ -43,6 +43,7 @@ constexpr int NB = 6;
 constexpr int NWARP = 4;
 constexpr int MC = 64;
 static const int NBOSS[5] = {1, 2, 3, 4, 6};
+static const int TILT = 10 * 256;  // how far the sheet leans towards the hammer, slope Q8
 static const int CU[3] = {256, 150, 112};
 static const int16_t FILMK[33] = {256, 256, 256, 205, 175, 160, 165, 120, 110, 150, 70,  120, 95, 70, 185, 90, 130,
                                   240, 190, 200, 230, 245, 215, 120, 255, 140, 140, 175, 120, 200, 120, 210, 160};
@@ -82,6 +83,7 @@ uint32_t seed = 0;
 int cur = 0, rho = 0, th = 0, pass = 0, nextv = 0, run = 0, hard = 0;
 int anneal = 0, alen = 0, ax = 0, ay = 0, ap = 0;
 int heat = 0, pickle = 0, film = 0, lap = 0, done = 0, slide = 0;
+int tlx = 0, tly = 0, tgx = 0, tgy = 0;
 
 static inline uint32_t rnd() {
   rs ^= rs << 13;
@@ -404,6 +406,8 @@ static void blow() {
   const int x = bx[i] + ((rho * ca) >> 14) + jx;
   const int y = by[i] + ((rho * sa) >> 14) + jy;
   strike(x, y, ca, sa);
+  tgx = (ca * TILT) >> 14;
+  tgy = (sa * TILT) >> 14;
   const int rr = rho < 24 ? 24 : rho;
   th = (th + (sp * 10430) / rr) & 0xffff;
   lap += (sp * 10430) / rr;
@@ -426,6 +430,8 @@ static void startAnneal() {
   anneal = alen;
   ap = (int)(rnd() & 0xffffu);
   heat = 1;
+  tgx = 0;
+  tgy = 0;
 }
 
 static void torchAt(int t) {
@@ -437,6 +443,8 @@ static void torchAt(int t) {
 
 static void tick() {
   clk = (clk + 1) & 0xffff;
+  tlx += (tgx - tlx) >> 4;
+  tly += (tgy - tly) >> 4;
   if (!heat) return;
   int any = 0;
   if (anneal > 0) {
@@ -537,7 +545,11 @@ static void step(int ms) {
       nextv += 180 + (int)(rnd() % 60u);
     const int lim = interp3(6000, 3000, 1100, k3s);
     if (hard >= lim) startAnneal();
-    if (pass >= 4) done = 1;
+    if (pass >= 4) {
+      done = 1;
+      tgx = 0;
+      tgy = 0;
+    }
   }
 }
 
@@ -573,6 +585,7 @@ void setup() {
   cur = rho = th = pass = nextv = run = hard = 0;
   anneal = alen = ax = ay = ap = 0;
   heat = pickle = film = lap = done = slide = 0;
+  tlx = tly = tgx = tgy = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   tr = 0u;
@@ -667,6 +680,8 @@ void draw() {
     }
   }
   const int ck = clk;
+  const int ox = tlx >> 8;
+  const int oy = tly >> 8;
   for (int y = 0; y < H; y++) {
     const int ym = y > 0 ? y - 1 : 0;
     const int yp = y < H - 1 ? y + 1 : H - 1;
@@ -677,8 +692,8 @@ void draw() {
     for (int x = 0; x < W; x++) {
       const int xm = x > 0 ? x - 1 : x;
       const int xp = x < W - 1 ? x + 1 : x;
-      int ix = 32 + ((hc[xp] - hc[xm]) >> 2);
-      int iy = 32 + ((hd[x] - hu[x]) >> 2);
+      int ix = 32 + ((hc[xp] - hc[xm] + ox) >> 2);
+      int iy = 32 + ((hd[x] - hu[x] + oy) >> 2);
       if (ix < 0) ix = 0;
       if (ix > 63) ix = 63;
       if (iy < 0) iy = 0;
