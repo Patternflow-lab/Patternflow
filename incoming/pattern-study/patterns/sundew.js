@@ -778,22 +778,18 @@ function drawLeaf(st, i) {
     gx = st.gx[g];
     gy = st.gy[g];
   }
-  // the blade and stalk: two lines either side of the middle
+  // the blade and stalk: a line of light down the middle, a little dimmer
+  // toward the tip where the blade narrows
   for (let s = 0; s < NS; s++) {
-    const a = st.sth[i * NS + s];
     const x0 = st.spx[i * ns1 + s];
     const y0 = st.spy[i * ns1 + s];
     const x1 = st.spx[i * ns1 + s + 1];
     const y1 = st.spy[i * ns1 + s + 1];
-    const nx = -sinq(a);
-    const ny = cosq(a);
-    // narrow at the stalk, widest in the blade, narrow at the tip
-    let w = s < PET ? hw >> 1 : s > NS - 4 ? (hw * (NS - s)) >> 2 : hw;
-    w >>= 1;
     let cr, cg, cb;
     // a leaf in the shade still shows; in the sun it glows through
     const ll = (lightAt(st, (x0 + x1) >> 1, (y0 + y1) >> 1) + 256) >> 1;
-    let a0 = (f * 170 * ll) >> 16;
+    let a0 = (f * 340 * ll) >> 16;
+    if (s > NS - 4) a0 = (a0 * (NS - s + 1)) >> 2;
     if (s < PET) {
       cr = 36;
       cg = 90;
@@ -807,12 +803,8 @@ function drawLeaf(st, i) {
     }
     cr = (cr * (256 - (old >> 1)) + 90 * (old >> 1)) >> 8;
     cg = (cg * (256 - (old >> 1)) + 40 * (old >> 1)) >> 8;
-    for (let t = 0; t < 4; t++) {
-      const px = x0 + (((x1 - x0) * t) >> 2);
-      const py = y0 + (((y1 - y0) * t) >> 2);
-      splat(st, px + ((nx * w) >> 14), py + ((ny * w) >> 14), a0, cr, cg, cb);
-      splat(st, px - ((nx * w) >> 14), py - ((ny * w) >> 14), a0, cr, cg, cb);
-    }
+    for (let t = 0; t < 3; t++)
+      splat(st, x0 + (((x1 - x0) * t * 85) >> 8), y0 + (((y1 - y0) * t * 85) >> 8), a0, cr, cg, cb);
   }
   // the tentacles and their beads
   const dew0 = 96 + ((st.k4s + 4096) * 160) / 8192 | 0; // 96 .. 256
@@ -853,8 +845,7 @@ function drawLeaf(st, i) {
       const lt = lightAt(st, tx, ty);
       const sa = (f * 120 * ((lt + 256) >> 1)) >> 16;
       if (!face) {
-        splat(st, (bx * 3 + tx) >> 2, (by * 3 + ty) >> 2, sa, 200, 14, 34);
-        splat(st, (bx + tx) >> 1, (by + ty) >> 1, sa, 210, 16, 36);
+        splat(st, (bx * 5 + tx * 3) >> 3, (by * 5 + ty * 3) >> 3, sa, 205, 15, 35);
         splat(st, (bx + tx * 3) >> 2, (by + ty * 3) >> 2, sa, 220, 22, 44);
       }
       // the bead: a glint over a soft red halo, as big as the glue it holds
@@ -863,13 +854,16 @@ function drawLeaf(st, i) {
       const tw = TW[(st.tph[j] + ((st.tm * st.trate[j]) >> 10)) & 255];
       const I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;
       splat(st, tx, ty, I, 255, 215, 225);
-      if (dw > 160) splat(st, tx + 128, ty - 128, ((dw - 160) * I) >> 8, 255, 200, 215);
+      // a fat bead spills over the LEDs round it
       const h = (I * (dw - 120)) >> 11;
       if (h > 4) {
-        splat(st, tx - 256, ty, h, 220, 40, 70);
-        splat(st, tx + 256, ty, h, 220, 40, 70);
-        splat(st, tx, ty - 256, h, 220, 40, 70);
-        splat(st, tx, ty + 256, h, 220, 40, 70);
+        const xi = (tx + 128) >> 8;
+        const yi = (ty + 128) >> 8;
+        if (dw > 160) add(st, xi, yi - 1, ((dw - 160) * I) >> 9, 255, 200, 215);
+        add(st, xi - 1, yi, h, 220, 40, 70);
+        add(st, xi + 1, yi, h, 220, 40, 70);
+        add(st, xi, yi - 1, h, 220, 40, 70);
+        add(st, xi, yi + 1, h, 220, 40, 70);
       }
     }
   }

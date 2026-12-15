@@ -686,11 +686,29 @@ static inline void add(int x, int y, int a, int r, int g, int b) {
 }
 
 // a point of light at x, y (1/256 LED) shared among its four LEDs
+static inline void put(int p, int a, int r, int g, int b) {
+  if (a <= 0) return;
+  int v = R[p] + ((r * a) >> 8);
+  R[p] = (uint16_t)(v > 65535 ? 65535 : v);
+  v = G[p] + ((g * a) >> 8);
+  G[p] = (uint16_t)(v > 65535 ? 65535 : v);
+  v = B[p] + ((b * a) >> 8);
+  B[p] = (uint16_t)(v > 65535 ? 65535 : v);
+}
+
 static void splat(int x, int y, int a, int r, int g, int b) {
   const int xi = x >> 8;
   const int yi = y >> 8;
   const int fx = x & 255;
   const int fy = y & 255;
+  if (a > 0 && (unsigned)xi < (unsigned)(W - 1) && (unsigned)yi < (unsigned)(H - 1)) {
+    const int p = yi * W + xi;
+    put(p, ((256 - fx) * (256 - fy) * a) >> 16, r, g, b);
+    put(p + 1, (fx * (256 - fy) * a) >> 16, r, g, b);
+    put(p + W, ((256 - fx) * fy * a) >> 16, r, g, b);
+    put(p + W + 1, (fx * fy * a) >> 16, r, g, b);
+    return;
+  }
   add(xi, yi, ((256 - fx) * (256 - fy) * a) >> 16, r, g, b);
   add(xi + 1, yi, (fx * (256 - fy) * a) >> 16, r, g, b);
   add(xi, yi + 1, ((256 - fx) * fy * a) >> 16, r, g, b);
@@ -764,19 +782,16 @@ static void drawLeaf(int i) {
     px0 = gx[g];
     py0 = gy[g];
   }
+  // the blade and stalk: a line of light down the middle
   for (int s = 0; s < NS; s++) {
-    const int a = sth[i * NS + s];
     const int x0 = spx[i * NS1 + s];
     const int y0 = spy[i * NS1 + s];
     const int x1 = spx[i * NS1 + s + 1];
     const int y1 = spy[i * NS1 + s + 1];
-    const int nx = -sinq(a);
-    const int ny = cosq(a);
-    int w = s < PET ? hw >> 1 : s > NS - 4 ? (hw * (NS - s)) >> 2 : hw;
-    w >>= 1;
     int cr, cg, cb;
     const int ll = (lightAt((x0 + x1) >> 1, (y0 + y1) >> 1) + 256) >> 1;
-    int a0 = (f * 170 * ll) >> 16;
+    int a0 = (f * 340 * ll) >> 16;
+    if (s > NS - 4) a0 = (a0 * (NS - s + 1)) >> 2;
     if (s < PET) {
       cr = 36;
       cg = 90;
@@ -790,14 +805,8 @@ static void drawLeaf(int i) {
     }
     cr = (cr * (256 - (old >> 1)) + 90 * (old >> 1)) >> 8;
     cg = (cg * (256 - (old >> 1)) + 40 * (old >> 1)) >> 8;
-    const int ox = (nx * w) >> 14;
-    const int oy = (ny * w) >> 14;
-    for (int t = 0; t < 4; t++) {
-      const int px = x0 + (((x1 - x0) * t) >> 2);
-      const int py = y0 + (((y1 - y0) * t) >> 2);
-      splat(px + ox, py + oy, a0, cr, cg, cb);
-      splat(px - ox, py - oy, a0, cr, cg, cb);
-    }
+    for (int t = 0; t < 3; t++)
+      splat(x0 + (((x1 - x0) * t * 85) >> 8), y0 + (((y1 - y0) * t * 85) >> 8), a0, cr, cg, cb);
   }
   const int dew0 = 96 + ((k4s + 4096) * 160) / 8192;
   for (int s = PET; s < NS; s++) {
@@ -836,8 +845,7 @@ static void drawLeaf(int i) {
       const int lt = lightAt(tx, ty);
       const int sa = (f * 120 * ((lt + 256) >> 1)) >> 16;
       if (!face) {
-        splat((bx * 3 + tx) >> 2, (by * 3 + ty) >> 2, sa, 200, 14, 34);
-        splat((bx + tx) >> 1, (by + ty) >> 1, sa, 210, 16, 36);
+        splat((bx * 5 + tx * 3) >> 3, (by * 5 + ty * 3) >> 3, sa, 205, 15, 35);
         splat((bx + tx * 3) >> 2, (by + ty * 3) >> 2, sa, 220, 22, 44);
       }
       const int dw = (tdew[j] * dew0) >> 8;
@@ -845,13 +853,16 @@ static void drawLeaf(int i) {
       const int tw = TW[(tph[j] + ((tm * trate[j]) >> 10)) & 255];
       const int I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;
       splat(tx, ty, I, 255, 215, 225);
-      if (dw > 160) splat(tx + 128, ty - 128, ((dw - 160) * I) >> 8, 255, 200, 215);
+      // a fat bead spills over the LEDs round it
       const int h = (I * (dw - 120)) >> 11;
       if (h > 4) {
-        splat(tx - 256, ty, h, 220, 40, 70);
-        splat(tx + 256, ty, h, 220, 40, 70);
-        splat(tx, ty - 256, h, 220, 40, 70);
-        splat(tx, ty + 256, h, 220, 40, 70);
+        const int xi = (tx + 128) >> 8;
+        const int yi = (ty + 128) >> 8;
+        if (dw > 160) add(xi, yi - 1, ((dw - 160) * I) >> 9, 255, 200, 215);
+        add(xi - 1, yi, h, 220, 40, 70);
+        add(xi + 1, yi, h, 220, 40, 70);
+        add(xi, yi - 1, h, 220, 40, 70);
+        add(xi, yi + 1, h, 220, 40, 70);
       }
     }
   }
