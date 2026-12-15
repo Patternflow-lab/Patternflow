@@ -63,7 +63,7 @@ static int32_t PA[256], PB[256], PC[256];
 static int32_t PX[8], PY[8];
 static int16_t CS[513];
 static int16_t CP[512];
-static int32_t EXG[3], EYG[3], LOOK[36];
+static int32_t EXG[3], EYG[3], RXG[3], RYG[3], LOOK[36];
 static int32_t NG[512];
 
 int32_t* X = nullptr;  // where each walker is, Q8
@@ -310,9 +310,19 @@ static void step() {
   EYG[1] = by;
   EXG[2] = cdir * 4096;
   EYG[2] = 0;
+  // but it meets the other crowd along the difference of the two headings, so that is the way it
+  // looks and the line it steps off: straight on when they walk head on, half the angle off its own
+  // heading when they cross; the party crossing the hall looks where it goes
+  const int32_t ha = a1 >> 1;
+  RXG[0] = sinA(32768 + ha) >> 2;
+  RYG[0] = cosA(32768 + ha) >> 2;
+  RXG[1] = sinA(ha) >> 2;
+  RYG[1] = cosA(ha) >> 2;
+  RXG[2] = cdir * 4096;
+  RYG[2] = 0;
   for (int gg = 0; gg < 3; gg++) {
-    const int32_t ex = EXG[gg];
-    const int32_t ey = EYG[gg];
+    const int32_t ex = RXG[gg];
+    const int32_t ey = RYG[gg];
     for (int d = 0; d < 2; d++) {
       const int32_t far = d ? 9 * 256 : 4 * 256;
       for (int l = 0; l < 3; l++) {
@@ -407,8 +417,9 @@ static void step() {
       if (oc) side += (sc0 > sc2 ? 1 : sc0 < sc2 ? -1 : SD[i]) * oc * 48;
       if (side > 4096) side = 4096;
       else if (side < -4096) side = -4096;
-      SFX[i] = (px >> 12) + ((-ey * side) >> 18);
-      SFY[i] = (py >> 12) + ((ex * side) >> 18);
+      // the sidestep is across the line it meets the others along
+      SFX[i] = (px >> 12) + ((-RYG[g] * side) >> 18);
+      SFY[i] = (py >> 12) + ((RXG[g] * side) >> 18);
     }
     fx += SFX[i];
     fy += SFY[i];

@@ -287,10 +287,16 @@ function step(st) {
   // four and nine LEDs ahead, each straight on and one cell to either side
   const EXG = [0, bx, st.cdir * 4096];
   const EYG = [-4096, by, 0];
+  // but it meets the other crowd along the difference of the two headings, so that is the way it
+  // looks and the line it steps off: straight on when they walk head on, half the angle off its own
+  // heading when they cross; the party crossing the hall looks where it goes
+  const ha = (st.k1s * 4) >> 1;
+  const RXG = [sinA(32768 + ha) >> 2, sinA(ha) >> 2, st.cdir * 4096];
+  const RYG = [cosA(32768 + ha) >> 2, cosA(ha) >> 2, 0];
   const LOOK = new Int32Array(36);
   for (let g = 0; g < 3; g++) {
-    const ex = EXG[g];
-    const ey = EYG[g];
+    const ex = RXG[g];
+    const ey = RYG[g];
     for (let d = 0; d < 2; d++) {
       const far = d ? 9 * 256 : 4 * 256;
       for (let l = 0; l < 3; l++) {
@@ -397,9 +403,9 @@ function step(st) {
       if (oc) side += (sc0 > sc2 ? 1 : sc0 < sc2 ? -1 : SD[i]) * oc * 48;
       if (side > 4096) side = 4096;
       else if (side < -4096) side = -4096;
-      // the sidestep is across its own heading
-      SFX[i] = (px >> 12) + ((-ey * side) >> 18);
-      SFY[i] = (py >> 12) + ((ex * side) >> 18);
+      // the sidestep is across the line it meets the others along
+      SFX[i] = (px >> 12) + ((-RYG[g] * side) >> 18);
+      SFY[i] = (py >> 12) + ((RXG[g] * side) >> 18);
     }
     fx += SFX[i];
     fy += SFY[i];
