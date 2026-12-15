@@ -386,9 +386,9 @@ static void shine() {
       Lo[b + 2] = (uint8_t)((l2 * a2 + 255) >> 8);
     }
     // light scattered round the gap gives the dark metal a dull sheen
-    AMB[k * 3] = 24 + (((s0 >> 9) * 26) >> 8);
-    AMB[k * 3 + 1] = 18 + (((s1 >> 9) * 26) >> 8);
-    AMB[k * 3 + 2] = 12 + (((s2 >> 9) * 26) >> 8);
+    AMB[k * 3] = 46 + (((s0 >> 9) * 40) >> 8);
+    AMB[k * 3 + 1] = 35 + (((s1 >> 9) * 40) >> 8);
+    AMB[k * 3 + 2] = 24 + (((s2 >> 9) * 40) >> 8);
   }
 }
 
