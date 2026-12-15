@@ -13,7 +13,7 @@
 //
 // Knob 1: Whirl. How fast each dervish turns. At -1 a slow third of a turn a second and the skirts barely lift from the legs; at the opening about one turn a second and the skirts stand out as bells with their folds still showing; at 1 nearly two turns a second, the skirts open flat and wide and the folds blur into smooth white.
 // Knob 2: Dancers. How many turn. One alone at 0, seven at the opening, thirteen at 4 who fill the ring.
-// Knob 3: Orbit. Where they turn. At -1 each turns on its own spot in two files down the hall; at the opening they round the hall in a slow ring, each at its own pace so the ring bunches and opens, a lap in about eighty seconds; at 1 a lap in twenty and the skirts lean out from the ring.
+// Knob 3: Orbit. Where they turn. At -1 each turns on its own spot in two files down the hall; at the opening they round the hall in a slow ring, each at its own pace so the ring bunches and opens, a lap in about a hundred seconds; at 1 a lap in under half a minute and the skirts lean out from the ring.
 // Knob 4: Hem. What the skirts are made of. At -1 heavy cream wool that flies out to a wide smooth bell in deep gores; at the opening a middling white cloth whose hem ripples; at 1 a light gauze the air holds back, smaller, trailing its folds in a spiral, rippling, the floor showing through it.
 
 const W = 64;
