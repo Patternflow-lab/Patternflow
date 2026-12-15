@@ -620,12 +620,12 @@ function profile(st) {
   st.pg4 = g4;
   const cw = 12 + ((g4 * 12) >> 12);
   const fw = (g4 * 22) >> 12;
-  const hw = 4 + ((fw * 3) >> 2);
+  const hw = 8 + fw;
   for (let i = 0; i < 256; i++) {
     const e = i - 128;
     const core = full(e, cw);
-    const out = bump(e, cw - 2, hw);
-    const inn = bump(e, 2 - cw, hw);
+    const out = bump(e, cw + 4, hw);
+    const inn = bump(e, -4 - cw, hw);
     const fo = (out * fw) / 22 | 0;
     const fi = (inn * fw) / 22 | 0;
     PRO[i * 3] = core;

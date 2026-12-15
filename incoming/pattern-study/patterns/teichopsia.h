@@ -630,12 +630,12 @@ static int profile() {
   pg4 = g4;
   const int cw = 12 + ((g4 * 12) >> 12);
   const int fw4 = (g4 * 22) >> 12;
-  const int hw = 4 + ((fw4 * 3) >> 2);
+  const int hw = 8 + fw4;
   for (int i = 0; i < 256; i++) {
     const int e = i - 128;
     const int core = full(e, cw);
-    const int out = bump(e, cw - 2, hw);
-    const int inn = bump(e, 2 - cw, hw);
+    const int out = bump(e, cw + 4, hw);
+    const int inn = bump(e, -4 - cw, hw);
     PRO[i * 3] = core;
     PRO[i * 3 + 1] = (out * fw4) / 22;
     PRO[i * 3 + 2] = (inn * fw4) / 22;
