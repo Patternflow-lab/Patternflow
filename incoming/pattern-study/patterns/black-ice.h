@@ -219,13 +219,13 @@ void setup() {
   // the ice: dark water seen through it, a few milky patches of refrozen slush, some frozen bubbles
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
-      const int32_t n1 = NZ[((y >> 1) & 63) * 64 + ((x >> 1) & 63)];
+      const int32_t n1 = nzAt(8 * x, 8 * y);
       const int32_t n2 = NZ[((y + 17) & 63) * 64 + ((x + 29) & 63)];
       const int32_t d = (n1 * 3 + n2) >> 2;
       int32_t r = 2 + ((d * 6) >> 8);
       int32_t g = 10 + ((d * 12) >> 8);
       int32_t b = 20 + ((d * 22) >> 8);
-      const int32_t n3 = NZ[(((y >> 2) + 40) & 63) * 64 + (((x >> 2) + 11) & 63)];
+      const int32_t n3 = nzAt(4 * x + 176, 4 * y + 640);
       if (n3 > 196) {
         const int32_t m = (n3 - 196) * 4 > 200 ? 200 : (n3 - 196) * 4;
         r += (m * 30) >> 8;

@@ -198,13 +198,13 @@ export function setup(params) {
   // the ice: dark water seen through it, a few milky patches of refrozen slush, some frozen bubbles
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const n1 = st.NZ[((y >> 1) & 63) * 64 + ((x >> 1) & 63)];
+      const n1 = nzAt(st.NZ, 8 * x, 8 * y);
       const n2 = st.NZ[((y + 17) & 63) * 64 + ((x + 29) & 63)];
       const d = (n1 * 3 + n2) >> 2;
       let r = 2 + ((d * 6) >> 8);
       let g = 10 + ((d * 12) >> 8);
       let b = 20 + ((d * 22) >> 8);
-      const n3 = st.NZ[(((y >> 2) + 40) & 63) * 64 + (((x >> 2) + 11) & 63)];
+      const n3 = nzAt(st.NZ, 4 * x + 176, 4 * y + 640);
       if (n3 > 196) {
         const m = (n3 - 196) * 4 > 200 ? 200 : (n3 - 196) * 4;
         r += (m * 30) >> 8;
