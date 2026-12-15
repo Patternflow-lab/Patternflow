@@ -966,5 +966,6 @@
   "vacancychain": { "label": "크기 차례로 줄 서서 껍데기를 물려받는 소라게", "color": "#d98a5e" },
   "weiqi": { "label": "활로를 잃은 무리를 들어내는 바둑", "color": "#e9dcc0" },
   "monarchroost": { "label": "햇볕에 데워지면 날아오르는 겨울 나비 떼", "color": "#f39a1e" },
-  "slotcage": { "label": "틈이 줄을 맞출 때만 빛이 새는 고리 새장", "color": "#f0b85a" }
+  "slotcage": { "label": "틈이 줄을 맞출 때만 빛이 새는 고리 새장", "color": "#f0b85a" },
+  "teichopsia": { "label": "시야를 건너며 지나간 자리를 지우는 편두통 전조의 톱니 빛", "color": "#d4b24c" }
 }
