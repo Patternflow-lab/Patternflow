@@ -26,7 +26,7 @@ const STEP = 20; // ms a step
 const MAXP = 640; // grains in the water at most
 const MAXD = 8; // drips at most
 const PV = 64; // the sand one grain carries, Q8 of an LED
-const ROT = 130; // steps a turn-over takes
+const ROT = 90; // steps a turn-over takes
 const REACH = 14; // how wide a dome may grow either side of its drip
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -103,11 +103,13 @@ function newState() {
     dacc: new Int32Array(MAXD),
     dc: new Int32Array(MAXD),
     dn: 0,
+    cap: 3,
     phase: 0,
     since: 0,
     full: 1,
     timer: 0,
     rot: 0,
+    way: 1,
     spare: 0,
     map: new Uint8Array(6),
     AL: new Uint8Array(N),
@@ -377,11 +379,13 @@ function drips(st, rate, fineQ, domeS) {
   }
 }
 
-// pendant points of the ceiling: where it hangs lowest, at least `gap` columns apart
+// pendant points of the ceiling: where it hangs lowest, at least 7 columns apart.
+// Each turn runs out through its own number of drips, one heavy thread to four light ones.
 function seedDrips(st) {
   const hc = st.hc;
   st.dn = 0;
-  for (let n = 0; n < 4; n++) {
+  st.cap = 1 + (rnd() % 4);
+  for (let n = 0; n < st.cap; n++) {
     let best = -1;
     let bv = 768;
     for (let x = 0; x < W; x++) {
@@ -524,14 +528,14 @@ function step(st, fast) {
   const repC = 3 * rep + 200;
   const vtBase = 110 + ((g1 * 55) >> 12);
   const drift = (st.k3s * 46) >> 12;
-  const rate = 210 + (((4096 - g1) * 110) >> 13);
+  const rate = (((210 + (((4096 - g1) * 110) >> 13)) * 3) / st.cap) | 0;
   const fineQ = 4 + (((4096 - g1) * 16) >> 13);
   const domeS = rep + 150;
   if (st.phase === 0) {
     drips(st, rate, fineQ, domeS);
     calve(st, repC);
     // a new drip where the ceiling hangs lowest, away from the others
-    if (st.dn < 3 && (rnd() & 255) < 3) {
+    if (st.dn < st.cap && (rnd() & 255) < 3) {
       let best = -1;
       let bv = 512;
       for (let x = 0; x < W; x++) {
@@ -568,6 +572,7 @@ function step(st, fast) {
     if (--st.timer <= 0 && st.nCoarse === 0) {
       st.phase = 2;
       st.rot = fast ? ROT : 0;
+      st.way = rnd() & 1 ? 1 : -1;
     }
   } else {
     st.rot++;
@@ -803,7 +808,7 @@ function drawTurn(display, st) {
   const e = (((t * t) >> 12) * (12288 - 2 * t)) >> 12;
   const ang = (e * 512) >> 12;
   const cs = SIN[(ang + 256) & 1023];
-  const sn = SIN[ang & 1023];
+  const sn = st.way * SIN[ang & 1023];
   for (let y = 0; y < H; y++) {
     const qy = (y << 8) + 128 - (H << 7);
     for (let x = 0; x < W; x++) {

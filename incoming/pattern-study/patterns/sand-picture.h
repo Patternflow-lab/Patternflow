@@ -43,7 +43,7 @@ constexpr int32_t STEP = 20;
 constexpr int MAXP = 640;
 constexpr int MAXD = 8;
 constexpr int32_t PV = 64;
-constexpr int32_t ROT = 130;
+constexpr int32_t ROT = 90;
 constexpr int REACH = 14;
 constexpr int HW = 17;
 constexpr int HH = 33;
@@ -121,11 +121,13 @@ static int np = 0;
 static int nCoarse = 0;
 static int32_t dx[MAXD], dacc[MAXD], dc[MAXD];
 static int dn = 0;
+static int cap = 3;  // how many drips this turn runs out through
 static int phase = 0;
 static int32_t since = 0;
 static int32_t full = 1;
 static int32_t timer = 0;
 static int32_t rot = 0;
+static int32_t way = 1;  // which way the hands turn the frame
 static int32_t spare = 0;
 static uint8_t smap[6];
 static int32_t HZ[HW * HH];
@@ -376,10 +378,12 @@ static void drips(int32_t rate, int32_t fineQ, int32_t domeS) {
   }
 }
 
-// pendant points of the ceiling: where it hangs lowest, at least `gap` columns apart
+// pendant points of the ceiling: where it hangs lowest, at least 7 columns apart.
+// Each turn runs out through its own number of drips, one heavy thread to four light ones.
 static void seedDrips() {
   dn = 0;
-  for (int n = 0; n < 4; n++) {
+  cap = 1 + (int)(rnd() % 4u);
+  for (int n = 0; n < cap; n++) {
     int best = -1;
     int32_t bv = 768;
     for (int x = 0; x < W; x++) {
@@ -520,14 +524,14 @@ static void step(bool fast) {
   const int32_t repC = 3 * rep + 200;
   const int32_t vtBase = 110 + ((g1 * 55) >> 12);
   const int32_t drift = (k3s * 46) >> 12;
-  const int32_t rate = 210 + (((4096 - g1) * 110) >> 13);
+  const int32_t rate = ((210 + (((4096 - g1) * 110) >> 13)) * 3) / cap;
   const int32_t fineQ = 4 + (((4096 - g1) * 16) >> 13);
   const int32_t domeS = rep + 150;
   if (phase == 0) {
     drips(rate, fineQ, domeS);
     calve(repC);
     // a new drip where the ceiling hangs lowest, away from the others
-    if (dn < 3 && (rnd() & 255u) < 3u) {
+    if (dn < cap && (rnd() & 255u) < 3u) {
       int best = -1;
       int32_t bv = 512;
       for (int x = 0; x < W; x++) {
@@ -565,6 +569,7 @@ static void step(bool fast) {
     if (--timer <= 0 && nCoarse == 0) {
       phase = 2;
       rot = fast ? ROT : 0;
+      way = (rnd() & 1u) ? 1 : -1;
     }
   } else {
     rot++;
@@ -605,11 +610,13 @@ void setup() {
   nCoarse = 0;
   for (int d = 0; d < MAXD; d++) dx[d] = dacc[d] = dc[d] = 0;
   dn = 0;
+  cap = 3;
   phase = 0;
   since = 0;
   full = 1;
   timer = 0;
   rot = 0;
+  way = 1;
   spare = 0;
   for (int k = 0; k < 6; k++) smap[k] = 0;
   rs = esp_random() | 1u;
@@ -740,7 +747,7 @@ static void drawTurn() {
   const int32_t e = (((t * t) >> 12) * (12288 - 2 * t)) >> 12;
   const int32_t ang = (e * 512) >> 12;
   const int32_t cs = SIN[(ang + 256) & 1023];
-  const int32_t sn = SIN[ang & 1023];
+  const int32_t sn = way * SIN[ang & 1023];
   for (int y = 0; y < H; y++) {
     const int32_t qy = (y << 8) + 128 - (H << 7);
     for (int x = 0; x < W; x++) {
