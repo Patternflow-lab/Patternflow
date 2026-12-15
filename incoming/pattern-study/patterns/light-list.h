@@ -645,6 +645,7 @@ static void column(int h, int o, int x16, int d, int I, int c, int chop, int mur
   if (y1 > (ym >> 4) + L) y1 = (ym >> 4) + L;
   if (y1 > H - 1) y1 = H - 1;
   const int thr0 = 20 + ((chop * 90) >> 12);
+  const int cut = 4 + (d >> 7);
   const int hw = 8 + near + ((chop * 22) >> 12);
   const int sc = (chop * (40 + near * 3)) >> 12;
   const int sway = 3 + ((chop * 18) >> 12);
@@ -671,7 +672,7 @@ static void column(int h, int o, int x16, int d, int I, int c, int chop, int mur
     if (e > 255) continue;
     const int gl = 96 + (((g - thr) * GL[thr]) >> 8);
     const int a0 = (((((I * EXPT[e]) >> 16) * gl) >> 8) * sg) >> 8;
-    if (a0 < 4) continue;
+    if (a0 < cut) continue;
     const int k2 = (k + 37) & 255;
     const int ws = hw + ((sea2[k2] * hw) >> 8) + ((hw * gg) >> 8);
     const int scg = sc + ((gg * (24 + near * 3)) >> 8);

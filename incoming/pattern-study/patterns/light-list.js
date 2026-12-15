@@ -665,6 +665,9 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
   // a glassy sea holds the double whole, wind breaks it into shards that
   // thin out and scatter the farther they lie from the light
   const thr0 = 20 + ((chop * 90) >> 12);
+  // a far light keeps only its brightest glints: the faint ones would come
+  // out brown on the panel and smear the town into a stain
+  const cut = 4 + (d >> 7);
   const hw = 8 + near + ((chop * 22) >> 12);
   const sc = (chop * (40 + near * 3)) >> 12;
   const sway = 3 + ((chop * 18) >> 12);
@@ -697,7 +700,7 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
     if (e > 255) continue;
     const gl = 96 + (((g - thr) * GL[thr]) >> 8);
     const a0 = (((((I * EXPT[e]) >> 16) * gl) >> 8) * sg) >> 8;
-    if (a0 < 4) continue;
+    if (a0 < cut) continue;
     // the shard's width, its place and the swell's sway
     const k2 = (k + 37) & 255;
     const ws = hw + ((st.sea2[k2] * hw) >> 8) + ((hw * gg) >> 8);
