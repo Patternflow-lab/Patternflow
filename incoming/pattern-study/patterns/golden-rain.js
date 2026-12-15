@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Golden Rain
 // Family:  goldenrain
-// Idea:    A flask of salt that dissolves far better hot than cold stands on a hot plate whose thermostat clicks on and off at its own uneven pace: each time the heat cuts out the water cools from the surface down, and out of clear liquid gold hexagonal plates appear, grow while the water still holds more than it can keep, and sink rocking like falling leaves, flashing every time a face turns to one of the lamps, until they settle in a glittering bed that the next spell of heat dissolves and sends back up the warm plume as clear water.
+// Idea:    A flask of salt that dissolves far better hot than cold stands on a hot plate whose thermostat clicks on and off at its own uneven pace: each time the heat cuts out the water cools, and out of clear liquid gold hexagonal plates appear, grow while the water still holds more than it can keep, and sink rocking like falling leaves, flashing every time a face turns to one of the lamps, until they settle in a glittering bed; the next spell of heat melts the bed from the middle and the warm plume carries the salt up to come out again under the cold surface.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Cooling=-1..1, Lamps=0..4, Stir=-1..1, Salt=-1..1
 //
-// Knob 1: Cooling. How fast the flask loses its heat once the plate cuts out. At -1 it cools slowly and a few dozen plates form, grow large and sink fast, flashing like coins; at the opening a cloud of plates of every size gathers under the surface and rains down; at 1 the water is quenched and thousands of tiny flakes come out at once into a golden fog that hangs and shimmers before it settles.
-// Knob 2: Lamps. How many lamps stand round the flask: one at the left at 0, three at the opening, six at 4. Each lamp lights the fog from its side, and a plate flashes whenever its face turns to any of them, so more lamps make more flashes at more angles.
-// Knob 3: Stir. How strongly the water turns over. At -1 it stands still and the plates fall straight down in a slow rain; at the opening two slow rolls carry the cloud down the sides and up the middle over the plate; at 1 the rolls run fast, lift the fine flakes up the plume again and again and swing the plume from side to side.
-// Knob 4: Salt. How much salt the water holds. At -1 only a little comes out at the coldest end of each cycle, a thin rain and a dusting on the floor; at the opening the cloud fills the flask at every cooling and the bed dissolves away in the heat; at 1 the water never takes it all back, so the rain never stops and the bed piles into dunes that slide when they grow steep.
+// Knob 1: Cooling. How fast the flask loses its heat once the plate cuts out. At -1 it cools slowly and only about three dozen plates are out at once, the largest four LEDs across, sinking fast and flashing like coins; at the opening about a hundred and twenty plates and flakes of every size hang in the water and rain down; at 1 the water is quenched three times a minute and some two hundred and fifty small flakes come out at once into a golden fog that hangs and shimmers before it settles.
+// Knob 2: Lamps. How many lamps stand round the flask: one at the upper left at 0, three at the opening, six at 4. Each lamp lights the water by how near it stands, so one lamp leaves the far side dim and six light the whole flask about two and a half times as bright, and a plate flashes whenever its face turns to any of them.
+// Knob 3: Stir. How strongly the water turns over. At -1 it barely moves and the plates fall nearly straight down; at the opening two slow rolls carry the cloud down the sides and up the middle over the plate; at 1 the rolls run fast, lift even the big plates up the plume again and again and swing the plume from side to side.
+// Knob 4: Salt. How much salt the water holds. At -1 only a little comes out at the coldest end of each cycle, a thin rain over a bare floor, and after a spell of heat the flask can stand empty for half a minute; at the opening the cloud fills the flask at every cooling and the heat melts the bed from the middle; at 1 the water never takes it all back, so the rain never stops and the bed piles into dunes about ten rows deep that slide when they grow steep.
 
 const W = 64;
 const H = 128;
@@ -23,8 +23,7 @@ const GW = 16; // haze grid, 4x4 LEDs a cell
 const GH = 32;
 const NLAMP = [1, 2, 3, 4, 6];
 // the lamps round the flask: the angle a plate's face must turn to for it to
-// flash (Q10, 1024 a turn), and where each stands for the light it throws on
-// the fog, in LEDs off the panel's edges
+// flash (Q10, 1024 a turn)
 const LANG = [150, 690, 420, 930, 300, 560];
 // where each lamp stands, in LEDs off the panel's edges
 const LX = [-26, 90, -26, 90, 32, 32];

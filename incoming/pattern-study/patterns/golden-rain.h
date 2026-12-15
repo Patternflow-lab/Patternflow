@@ -10,10 +10,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. At most 640 crystals, each a handful of multiplies a step and a
-// soft disc of two to eight LEDs a frame, summed into two 16-bit planes;
+// soft disc of one to twenty LEDs a frame, summed into two 16-bit planes;
 // the fog is a 16x32 grid blurred once and read back bilinearly. No libm
 // call runs after setup(); setup() takes 28 KB from PFMem for the crystals
-// and 32 KB for the two planes, and the statics come to about 14 KB.
+// and 32 KB for the two planes, and the statics come to about 25 KB.
 
 #pragma once
 #include <Arduino.h>
