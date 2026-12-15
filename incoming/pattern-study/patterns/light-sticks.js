@@ -337,6 +337,16 @@ function drawStick(st, i, I, F) {
   const c = st.col[i];
   const n = st.nc[i];
   const o = i * 6;
+  // the widest stretch of tube any point has to wait for: once the glow has
+  // crept that far from every crack the stick is lit end to end
+  let gap = (st.cr[o] * L) >> 8;
+  for (let k = 1; k < n; k++) {
+    const g = ((((st.cr[o + k] - st.cr[o + k - 1]) * L) >> 8) + 1) >> 1;
+    if (g > gap) gap = g;
+  }
+  const g = L - ((st.cr[o + n - 1] * L) >> 8);
+  if (g > gap) gap = g;
+  const full = F - gap >= 24;
   let x0 = ((ax < bx ? ax : bx) - HALO) >> 4;
   let x1 = ((ax > bx ? ax : bx) + HALO) >> 4;
   let y0 = ((ay < by ? ay : by) - HALO) >> 4;
@@ -347,7 +357,24 @@ function drawStick(st, i, I, F) {
   if (y1 > H - 1) y1 = H - 1;
   for (let y = y0; y <= y1; y++) {
     const py = (y << 4) + 8 - ay;
-    for (let x = x0; x <= x1; x++) {
+    // the columns of this row the halo can reach, with one to spare
+    let xa = x0;
+    let xb = x1;
+    if (uy > 2048 || uy < -2048) {
+      const c0 = py * ux;
+      let pa = ((c0 - HALO * 16384) / uy) | 0;
+      let pb = ((c0 + HALO * 16384) / uy) | 0;
+      if (pa > pb) {
+        const t = pa;
+        pa = pb;
+        pb = t;
+      }
+      const xa1 = ((pa + ax - 8) >> 4) - 1;
+      const xb1 = ((pb + ax - 8) >> 4) + 1;
+      if (xa1 > xa) xa = xa1;
+      if (xb1 < xb) xb = xb1;
+    }
+    for (let x = xa; x <= xb; x++) {
       const px = (x << 4) + 8 - ax;
       const perp = (py * ux - px * uy) >> 14;
       if (perp >= HALO || perp <= -HALO) continue;
@@ -355,16 +382,19 @@ function drawStick(st, i, I, F) {
       const e = along < 0 ? along : along > L ? along - L : 0;
       const d2 = e * e + perp * perp;
       if (d2 >= HALO2) continue;
-      const ac = along < 0 ? 0 : along > L ? L : along;
-      let dm = 1 << 20;
-      for (let k = 0; k < n; k++) {
-        let d = ac - ((st.cr[o + k] * L) >> 8);
-        if (d < 0) d = -d;
-        if (d < dm) dm = d;
+      let m = 256;
+      if (!full) {
+        const ac = along < 0 ? 0 : along > L ? L : along;
+        let dm = 1 << 20;
+        for (let k = 0; k < n; k++) {
+          let d = ac - ((st.cr[o + k] * L) >> 8);
+          if (d < 0) d = -d;
+          if (d < dm) dm = d;
+        }
+        m = (F - dm) * 8 + 128;
+        if (m <= 0) continue;
+        if (m > 256) m = 256;
       }
-      let m = (F - dm) * 8 + 128;
-      if (m <= 0) continue;
-      if (m > 256) m = 256;
       const l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
       addLight(st, y * W + x, l, c);
     }
@@ -383,6 +413,8 @@ function drawRing(st, i, I, F) {
   const n = st.nc[i];
   const o = i * 6;
   // the cracks' places on the ring, 1/16 LED from its middle
+  // a bracelet's cracks lie within a twelfth of a turn of evenly spaced
+  const full = F - ((((1024 / n) | 0) + 96) * halfTurn >> 10) >= 24;
   const kx = [0, 0, 0, 0, 0, 0];
   const ky = [0, 0, 0, 0, 0, 0];
   for (let k = 0; k < n; k++) {
@@ -406,18 +438,21 @@ function drawRing(st, i, I, F) {
       const e = ((r2 - R2) * inv2R) >> 16;
       if (e >= HALO || e <= -HALO) continue;
       const d2 = e * e;
-      let dm = 1 << 20;
-      for (let k = 0; k < n; k++) {
-        const qx = px - kx[k];
-        const qy = py - ky[k];
-        let q = ((qx * qx + qy * qy) * inv4R2) >> 16;
-        if (q > 256) q = 256;
-        const d = (ARC[q] * halfTurn) >> 8;
-        if (d < dm) dm = d;
+      let m = 256;
+      if (!full) {
+        let dm = 1 << 20;
+        for (let k = 0; k < n; k++) {
+          const qx = px - kx[k];
+          const qy = py - ky[k];
+          let q = ((qx * qx + qy * qy) * inv4R2) >> 16;
+          if (q > 256) q = 256;
+          const d = (ARC[q] * halfTurn) >> 8;
+          if (d < dm) dm = d;
+        }
+        m = (F - dm) * 8 + 128;
+        if (m <= 0) continue;
+        if (m > 256) m = 256;
       }
-      let m = (F - dm) * 8 + 128;
-      if (m <= 0) continue;
-      if (m > 256) m = 256;
       const l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
       addLight(st, y * W + x, l, c);
     }
@@ -472,7 +507,8 @@ export function draw(display, params) {
   for (let i = 0; i < NI; i++) {
     if (!st.on[i]) continue;
     const I = bright(st, i);
-    if (I < 24) continue;
+    // too dim to show on the panel
+    if (I < 80) continue;
     const F = front(st.age[i]);
     if (st.kind[i]) drawRing(st, i, I, F);
     else drawStick(st, i, I, F);
@@ -484,6 +520,10 @@ export function draw(display, params) {
       const r = st.R[p];
       const g = st.G[p];
       const b = st.B[p];
+      if ((r | g | b) === 0) {
+        display.setPixel(x, y, 0, 0, 0);
+        continue;
+      }
       // a bright dye washes towards white, as a photograph of one does
       let ri = (r + ((g + b) >> 4)) >> 3;
       let gi = (g + ((r + b) >> 4)) >> 3;

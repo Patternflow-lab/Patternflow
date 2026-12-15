@@ -346,6 +346,16 @@ static void drawStick(int i, int I, int F) {
   const int c = col[i];
   const int n = nc[i];
   const int o = i * 6;
+  int gap = (cr[o] * L) >> 8;
+  for (int k = 1; k < n; k++) {
+    const int g = ((((cr[o + k] - cr[o + k - 1]) * L) >> 8) + 1) >> 1;
+    if (g > gap) gap = g;
+  }
+  {
+    const int g = L - ((cr[o + n - 1] * L) >> 8);
+    if (g > gap) gap = g;
+  }
+  const bool full = F - gap >= 24;
   int x0 = ((ax < bx ? ax : bx) - HALO) >> 4;
   int x1 = ((ax > bx ? ax : bx) + HALO) >> 4;
   int y0 = ((ay < by ? ay : by) - HALO) >> 4;
@@ -356,7 +366,23 @@ static void drawStick(int i, int I, int F) {
   if (y1 > H - 1) y1 = H - 1;
   for (int y = y0; y <= y1; y++) {
     const int py = (y << 4) + 8 - ay;
-    for (int x = x0; x <= x1; x++) {
+    int xa = x0;
+    int xb = x1;
+    if (uy > 2048 || uy < -2048) {
+      const int c0 = py * ux;
+      int pa = (c0 - HALO * 16384) / uy;
+      int pb = (c0 + HALO * 16384) / uy;
+      if (pa > pb) {
+        const int t = pa;
+        pa = pb;
+        pb = t;
+      }
+      const int xa1 = ((pa + ax - 8) >> 4) - 1;
+      const int xb1 = ((pb + ax - 8) >> 4) + 1;
+      if (xa1 > xa) xa = xa1;
+      if (xb1 < xb) xb = xb1;
+    }
+    for (int x = xa; x <= xb; x++) {
       const int px = (x << 4) + 8 - ax;
       const int perp = (py * ux - px * uy) >> 14;
       if (perp >= HALO || perp <= -HALO) continue;
@@ -364,16 +390,19 @@ static void drawStick(int i, int I, int F) {
       const int e = along < 0 ? along : along > L ? along - L : 0;
       const int d2 = e * e + perp * perp;
       if (d2 >= HALO2) continue;
-      const int ac = along < 0 ? 0 : along > L ? L : along;
-      int dm = 1 << 20;
-      for (int k = 0; k < n; k++) {
-        int d = ac - ((cr[o + k] * L) >> 8);
-        if (d < 0) d = -d;
-        if (d < dm) dm = d;
+      int m = 256;
+      if (!full) {
+        const int ac = along < 0 ? 0 : along > L ? L : along;
+        int dm = 1 << 20;
+        for (int k = 0; k < n; k++) {
+          int d = ac - ((cr[o + k] * L) >> 8);
+          if (d < 0) d = -d;
+          if (d < dm) dm = d;
+        }
+        m = (F - dm) * 8 + 128;
+        if (m <= 0) continue;
+        if (m > 256) m = 256;
       }
-      int m = (F - dm) * 8 + 128;
-      if (m <= 0) continue;
-      if (m > 256) m = 256;
       const int l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
       addLight(y * W + x, l, c);
     }
@@ -391,6 +420,7 @@ static void drawRing(int i, int I, int F) {
   const int c = col[i];
   const int n = nc[i];
   const int o = i * 6;
+  const bool full = F - (((1024 / n + 96) * halfTurn) >> 10) >= 24;
   int kx[6] = {0, 0, 0, 0, 0, 0};
   int ky[6] = {0, 0, 0, 0, 0, 0};
   for (int k = 0; k < n; k++) {
@@ -414,18 +444,21 @@ static void drawRing(int i, int I, int F) {
       const int e = ((r2 - R2) * inv2R) >> 16;
       if (e >= HALO || e <= -HALO) continue;
       const int d2 = e * e;
-      int dm = 1 << 20;
-      for (int k = 0; k < n; k++) {
-        const int qx = px - kx[k];
-        const int qy = py - ky[k];
-        int q = ((qx * qx + qy * qy) * inv4R2) >> 16;
-        if (q > 256) q = 256;
-        const int d = (ARC[q] * halfTurn) >> 8;
-        if (d < dm) dm = d;
+      int m = 256;
+      if (!full) {
+        int dm = 1 << 20;
+        for (int k = 0; k < n; k++) {
+          const int qx = px - kx[k];
+          const int qy = py - ky[k];
+          int q = ((qx * qx + qy * qy) * inv4R2) >> 16;
+          if (q > 256) q = 256;
+          const int d = (ARC[q] * halfTurn) >> 8;
+          if (d < dm) dm = d;
+        }
+        m = (F - dm) * 8 + 128;
+        if (m <= 0) continue;
+        if (m > 256) m = 256;
       }
-      int m = (F - dm) * 8 + 128;
-      if (m <= 0) continue;
-      if (m > 256) m = 256;
       const int l = (((I * FALL[d2 >> 4]) >> 8) * m) >> 8;
       addLight(y * W + x, l, c);
     }
@@ -483,7 +516,7 @@ void draw() {
   for (int i = 0; i < NI; i++) {
     if (!on[i]) continue;
     const int I = bright(i);
-    if (I < 24) continue;
+    if (I < 80) continue;
     const int F = front(age[i]);
     if (kind[i]) drawRing(i, I, F);
     else drawStick(i, I, F);
@@ -495,6 +528,10 @@ void draw() {
       const int r = R[p];
       const int g = G[p];
       const int b = B[p];
+      if ((r | g | b) == 0) {
+        PFCanvas::setPixel(x, y, 0, 0, 0);
+        continue;
+      }
       int ri = (r + ((g + b) >> 4)) >> 3;
       int gi = (g + ((r + b) >> 4)) >> 3;
       int bi = (b + ((r + g) >> 4)) >> 3;
