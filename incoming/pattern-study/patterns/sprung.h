@@ -415,7 +415,7 @@ static void prefill() {
   }
   if (t < 0) t = (int)(rnd() % (uint32_t)NT);
   dropBall(tx[t], ty[t], 9 * Q);
-  for (int k = 0; k < 60; k++) step(25, false);
+  for (int k = 0; k < 140; k++) step(25, false);
   dropT = 5000;
   filled = true;
 }

@@ -402,7 +402,7 @@ function prefill(st) {
   }
   if (t < 0) t = rnd() % NT;
   dropBall(st, st.tx[t], st.ty[t], 9 * Q);
-  for (let k = 0; k < 60; k++) step(st, 25, false);
+  for (let k = 0; k < 140; k++) step(st, 25, false);
   st.drop = 5000;
   st.filled = true;
 }
