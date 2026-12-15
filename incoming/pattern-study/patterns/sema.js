@@ -485,7 +485,7 @@ export function draw(display, params) {
     const fl = flare(om);
     let blur = ((om * 256) / 2600) | 0;
     if (blur > 256) blur = 256;
-    const cf = (((72 * (256 - blur)) >> 8) * (300 - ((k4 * 150) >> 12))) >> 8; // how much the folds still show: deep in wool
+    const cf = (((100 * (256 - blur)) >> 8) * (300 - ((k4 * 150) >> 12))) >> 8; // how much the folds still show: deep in wool
     const arm = 300 + ((st.AR[i] * 1150) >> 8);
     const tn = st.TN[i];
     // gauze lets the floor through, most toward the hem
@@ -540,10 +540,11 @@ export function draw(display, params) {
           // it opens the more it faces the lamps, brighter and more even
           const lit = cosA(th - 40960);
           let v = 168 + ((fl * 50) >> 8) + ((lit * (14 + (((256 - fl) * 40) >> 8))) >> 14);
-          // eight gores, deeper toward the hem, blurring as it turns faster
+          // the folds are the hem's own waves running in toward the waist, each lit on the side that faces
+          // the lamps, deeper toward the hem, blurring as it turns faster
           let depth = (r * irm) >> 16;
           if (depth > 256) depth = 256;
-          v += (((cosA(al2 << 3) * cf) >> 14) * depth) >> 8;
+          v += (((sinA(m * al2 + wp) * cf) >> 14) * depth) >> 8;
           // the hem's edge catches the light
           if (rh - r < 256) v += 18;
           if (v < 40) v = 40;

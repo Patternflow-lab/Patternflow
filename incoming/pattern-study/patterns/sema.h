@@ -486,7 +486,7 @@ void draw() {
     const int32_t fl = flare(om);
     int32_t blur = (om * 256) / 2600;
     if (blur > 256) blur = 256;
-    const int32_t cf = (((72 * (256 - blur)) >> 8) * (300 - ((k4 * 150) >> 12))) >> 8;
+    const int32_t cf = (((100 * (256 - blur)) >> 8) * (300 - ((k4 * 150) >> 12))) >> 8;
     const int32_t arm = 300 + ((AR[i] * 1150) >> 8);
     const int32_t tn = TN[i];
     const int32_t sheer = k4 > 1536 ? ((k4 - 1536) * 8) / 5 : 0;
@@ -538,7 +538,7 @@ void draw() {
           int32_t v = 168 + ((fl * 50) >> 8) + ((lit * (14 + (((256 - fl) * 40) >> 8))) >> 14);
           int32_t depth = (r * irm) >> 16;
           if (depth > 256) depth = 256;
-          v += (((cosA(al2 << 3) * cf) >> 14) * depth) >> 8;
+          v += (((sinA(m * al2 + wp) * cf) >> 14) * depth) >> 8;
           if (rh - r < 256) v += 18;
           if (v < 40) v = 40;
           v = (v * (170 + ((lp * 86) >> 8))) >> 8;
