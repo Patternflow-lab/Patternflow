@@ -24,6 +24,12 @@ const NWARP = 4; // broad bumps the sheet carries from the mill
 const MC = 64; // matcap cells a side
 const NBOSS = [1, 2, 3, 4, 6];
 const TILT = 10 * 256; // how far the sheet leans towards the hammer, slope Q8
+// the hammer's handle runs from the head down and to the right, Q14, for
+// HLEN (Q4 LED), HINV across its half width of 22
+const HUX = 7373;
+const HUY = 14632;
+const HLEN = 416;
+const HINV = Math.floor(16777216 / (22 * 22));
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -274,6 +280,13 @@ function newState() {
     tly: 0,
     tgx: 0,
     tgy: 0,
+    // the hammer: where it last struck, where it will strike next (Q4 LED),
+    // and the ms between the two
+    px: 512,
+    py: 1024,
+    hx: 512,
+    hy: 1024,
+    gap: 1,
   };
 }
 
@@ -369,6 +382,9 @@ function layBosses(st) {
   st.rho = 24;
   st.lap = 0;
   st.nb = n;
+  aim(st);
+  st.px = st.hx;
+  st.py = st.hy;
 }
 
 function newSheet(st) {
@@ -474,6 +490,13 @@ function blow(st) {
   }
 }
 
+// where the next blow will land, before its jitter
+function aim(st) {
+  const th = st.th;
+  st.hx = st.bx[st.cur] + ((st.rho * SIN[((th >> 6) + 256) & 1023]) >> 14);
+  st.hy = st.by[st.cur] + ((st.rho * SIN[(th >> 6) & 1023]) >> 14);
+}
+
 function startAnneal(st) {
   const k = st.k3s;
   st.alen = interp3(5000, 7000, 9000, k);
@@ -570,6 +593,7 @@ function step(st, ms) {
       st.pickle = 2500 + (rnd() % 2000);
       st.film = 1;
       st.next = 2200;
+      st.gap = 2200;
     }
     return;
   }
@@ -600,6 +624,10 @@ function step(st, ms) {
       st.run = 6 + (rnd() % 10);
       st.next += 500 + (rnd() % 600);
     } else st.next += 180 + (rnd() % 60);
+    st.gap = st.next > 1 ? st.next : 1;
+    st.px = st.hx;
+    st.py = st.hy;
+    aim(st);
     // hardened: anneal before going on
     const lim = interp3(6000, 3000, 1100, st.k3s);
     if (st.hard >= lim) startAnneal(st);
@@ -710,6 +738,36 @@ export function draw(display, params) {
   const heat = st.heat;
   const ox = st.tlx >> 8;
   const oy = st.tly >> 8;
+  // the hammer's shadow: the window is up to the left, so it falls down to
+  // the right of the head by the head's height, and lands on the blow
+  let sx0 = 1;
+  let sx1 = 0;
+  let sy0 = 1;
+  let sy1 = 0;
+  let scx = 0;
+  let scy = 0;
+  let sinv = 0;
+  let sdark = 0;
+  if (st.done === 0 && st.anneal === 0) {
+    const b = st.next < 0 ? 0 : st.next;
+    const a = st.gap - b;
+    let d = b;
+    if (a >= 0 && a < d) d = a;
+    // it rests on the metal for a moment either side of the blow, then lifts
+    const hgt = d < 35 ? 0 : d > 80 ? 45 : d - 35;
+    const s8 = a <= 0 ? 0 : a >= st.gap ? 256 : Math.floor((a * 256) / st.gap);
+    const off = Math.floor((hgt * 40) / 45);
+    scx = st.px + (((st.hx - st.px) * s8) >> 8) + off;
+    scy = st.py + (((st.hy - st.py) * s8) >> 8) + off;
+    const rad = 80 + Math.floor((hgt * 24) / 45);
+    sinv = Math.floor(16777216 / (rad * rad));
+    sdark = 210 - Math.floor((hgt * 90) / 45);
+    // the head, and the handle running down to the smith's hand
+    sx0 = (scx - rad) >> 4;
+    sx1 = (scx + ((HUX * HLEN) >> 14) + rad) >> 4;
+    sy0 = (scy - rad) >> 4;
+    sy1 = (scy + ((HUY * HLEN) >> 14) + rad) >> 4;
+  }
   for (let y = 0; y < H; y++) {
     const ym = y > 0 ? y - 1 : 0;
     const yp = y < H - 1 ? y + 1 : H - 1;
@@ -756,6 +814,27 @@ export function draw(display, params) {
         r >>= 2;
         g >>= 2;
         b >>= 2;
+      }
+      if (x >= sx0 && x <= sx1 && y >= sy0 && y <= sy1) {
+        const dx = (x << 4) + 8 - scx;
+        const dy = (y << 4) + 8 - scy;
+        let n = ((dx * dx + dy * dy) * sinv) >> 16;
+        const along = (dx * HUX + dy * HUY) >> 14;
+        if (along > 0 && along < HLEN) {
+          // the handle: narrow, by its distance across
+          const across = (dx * HUY - dy * HUX) >> 14;
+          if (across > -22 && across < 22) {
+            const nh = (across * across * HINV) >> 16;
+            if (nh < n) n = nh;
+          }
+        }
+        if (n < 256) {
+          const sh = n < 128 ? 4096 : ((256 - n) * (256 - n)) >> 2;
+          const f = 256 - ((sdark * sh) >> 12);
+          r = (r * f) >> 8;
+          g = (g * f) >> 8;
+          b = (b * f) >> 8;
+        }
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }

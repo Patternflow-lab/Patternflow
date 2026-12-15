@@ -44,6 +44,12 @@ constexpr int NWARP = 4;
 constexpr int MC = 64;
 static const int NBOSS[5] = {1, 2, 3, 4, 6};
 static const int TILT = 10 * 256;  // how far the sheet leans towards the hammer, slope Q8
+// the hammer's handle runs from the head down and to the right, Q14, for
+// HLEN (Q4 LED), HINV across its half width of 22
+static const int HUX = 7373;
+static const int HUY = 14632;
+static const int HLEN = 416;
+static const int HINV = 16777216 / (22 * 22);
 static const int CU[3] = {256, 150, 112};
 static const int16_t FILMK[33] = {256, 256, 256, 205, 175, 160, 165, 120, 110, 150, 70,  120, 95, 70, 185, 90, 130,
                                   240, 190, 200, 230, 245, 215, 120, 255, 140, 140, 175, 120, 200, 120, 210, 160};
@@ -84,6 +90,7 @@ int cur = 0, rho = 0, th = 0, pass = 0, nextv = 0, run = 0, hard = 0;
 int anneal = 0, alen = 0, ax = 0, ay = 0, ap = 0;
 int heat = 0, pickle = 0, film = 0, lap = 0, done = 0, slide = 0;
 int tlx = 0, tly = 0, tgx = 0, tgy = 0;
+int px = 512, py = 1024, hx = 512, hy = 1024, gap = 1;
 
 static inline uint32_t rnd() {
   rs ^= rs << 13;
@@ -276,6 +283,11 @@ static inline int warpAt(int x, int y) {
   return h;
 }
 
+static void aim() {
+  hx = bx[cur] + ((rho * SIN[((th >> 6) + 256) & 1023]) >> 14);
+  hy = by[cur] + ((rho * SIN[(th >> 6) & 1023]) >> 14);
+}
+
 static void layBosses() {
   int k = k2s >> 12;
   if (k > 4) k = 4;
@@ -326,6 +338,9 @@ static void layBosses() {
   rho = 24;
   lap = 0;
   nb = n;
+  aim();
+  px = hx;
+  py = hy;
 }
 
 static void newSheet() {
@@ -513,6 +528,7 @@ static void step(int ms) {
       pickle = 2500 + (int)(rnd() % 2000u);
       film = 1;
       nextv = 2200;
+      gap = 2200;
     }
     return;
   }
@@ -543,6 +559,10 @@ static void step(int ms) {
       nextv += 500 + (int)(rnd() % 600u);
     } else
       nextv += 180 + (int)(rnd() % 60u);
+    gap = nextv > 1 ? nextv : 1;
+    px = hx;
+    py = hy;
+    aim();
     const int lim = interp3(6000, 3000, 1100, k3s);
     if (hard >= lim) startAnneal();
     if (pass >= 4) {
@@ -586,6 +606,9 @@ void setup() {
   anneal = alen = ax = ay = ap = 0;
   heat = pickle = film = lap = done = slide = 0;
   tlx = tly = tgx = tgy = 0;
+  px = hx = 512;
+  py = hy = 1024;
+  gap = 1;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   tr = 0u;
@@ -682,6 +705,29 @@ void draw() {
   const int ck = clk;
   const int ox = tlx >> 8;
   const int oy = tly >> 8;
+  int sx0 = 1, sx1 = 0, sy0 = 1, sy1 = 0, scx = 0, scy = 0, sinv = 0, sdark = 0;
+  if (done == 0 && anneal == 0) {
+    const int bb = nextv < 0 ? 0 : nextv;
+    const int a = gap - bb;
+    int d = bb;
+    if (a >= 0 && a < d) d = a;
+    const int hgt = d < 35 ? 0 : d > 80 ? 45 : d - 35;
+    const int s8 = a <= 0 ? 0 : a >= gap ? 256 : (a * 256) / gap;
+    const int off = (hgt * 40) / 45;
+    scx = px + (((hx - px) * s8) >> 8) + off;
+    scy = py + (((hy - py) * s8) >> 8) + off;
+    const int rad = 80 + (hgt * 24) / 45;
+    sinv = 16777216 / (rad * rad);
+    sdark = 210 - (hgt * 90) / 45;
+    sx0 = scx - rad;
+    sx1 = scx + ((HUX * HLEN) >> 14) + rad;
+    sy0 = scy - rad;
+    sy1 = scy + ((HUY * HLEN) >> 14) + rad;
+    sx0 >>= 4;
+    sx1 >>= 4;
+    sy0 >>= 4;
+    sy1 >>= 4;
+  }
   for (int y = 0; y < H; y++) {
     const int ym = y > 0 ? y - 1 : 0;
     const int yp = y < H - 1 ? y + 1 : H - 1;
@@ -729,6 +775,26 @@ void draw() {
         r >>= 2;
         g >>= 2;
         b >>= 2;
+      }
+      if (x >= sx0 && x <= sx1 && y >= sy0 && y <= sy1) {
+        const int dx = (x << 4) + 8 - scx;
+        const int dy = (y << 4) + 8 - scy;
+        int n = ((dx * dx + dy * dy) * sinv) >> 16;
+        const int along = (dx * HUX + dy * HUY) >> 14;
+        if (along > 0 && along < HLEN) {
+          const int across = (dx * HUY - dy * HUX) >> 14;
+          if (across > -22 && across < 22) {
+            const int nh = (across * across * HINV) >> 16;
+            if (nh < n) n = nh;
+          }
+        }
+        if (n < 256) {
+          const int sh = n < 128 ? 4096 : ((256 - n) * (256 - n)) >> 2;
+          const int f = 256 - ((sdark * sh) >> 12);
+          r = (r * f) >> 8;
+          g = (g * f) >> 8;
+          b = (b * f) >> 8;
+        }
       }
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g),
                          (uint8_t)(b > 255 ? 255 : b));
