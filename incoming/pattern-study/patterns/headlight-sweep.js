@@ -693,19 +693,17 @@ function gather(st) {
     if (c > -60) {
       const cc = c > 0 ? c : 0;
       const I = (((st.hi[i] * (70 + ((186 * ((cc * cc) >> 8)) >> 8))) >> 8) * lit) >> 8;
-      if (st.two[i]) {
-        addSource(st, D - 75, y, z, I, st.hc[i], 18);
-        addSource(st, D + 75, y, z, I, st.hc[i], 18);
-      } else addSource(st, D, y, z, I, st.hc[i], 16);
+      // a car's two lamps, 150 cm apart across it, throw one copy with an
+      // edge as soft as the two side by side
+      if (st.two[i]) addSource(st, D, y, z, I * 2, st.hc[i], 34);
+      else addSource(st, D, y, z, I, st.hc[i], 16);
     }
     if (c < 60) {
       const cc = c < 0 ? -c : 0;
       const I = (((32 + ((st.brake[i] * 70) >> 8)) * (60 + cc)) >> 8) * lit >> 8;
       const tc = st.brake[i] > 128 ? 4 : 3;
-      if (st.two[i]) {
-        addSource(st, D - 80, y, z + 10, I, tc, 14);
-        addSource(st, D + 80, y, z + 10, I, tc, 14);
-      } else addSource(st, D, y, z + 10, I, tc, 12);
+      if (st.two[i]) addSource(st, D, y, z + 10, I * 2, tc, 30);
+      else addSource(st, D, y, z + 10, I, tc, 12);
     }
     // a car pulling in blinks amber toward the kerb, and one with its
     // hazards on blinks at all four corners while it stands
@@ -740,7 +738,8 @@ function project(st, s, ZB, ZC) {
   const L = st.sL[s];
   const hz = ZC - sz;
   if (hz < 40) return; // a lamp at the ceiling's height or above lights the floor
-  const treeOn = D > DT + 40;
+  // a broad light throws no sharp shadow of the limbs
+  const treeOn = D > DT + 40 && L < 60;
   const R = st.R;
   const G = st.G;
   const B = st.B;
@@ -774,6 +773,12 @@ function project(st, s, ZB, ZC) {
     const ex = dx + D;
     const cxz = ex * ex + hz * hz;
     const e = (((I * fb) >> 8) * (hz >> 2)) >> 8;
+    // a column whose brightest row stays under 4 of the eye's 1023 steps is
+    // left out: the row nearest the lamp is the brightest
+    const cy0 = ylo * P + (P >> 1);
+    const cy1 = yhi * P + (P >> 1);
+    const en = sy < cy0 ? cy0 - sy : sy > cy1 ? sy - cy1 : 0;
+    if (((fall(cxz + en * en) * e) >> 6) < 16) continue;
     // the tree's plane: the height the rays cross it at, the tree's row
     // there, and how far the wind has moved each node at that height
     let tu = 0;

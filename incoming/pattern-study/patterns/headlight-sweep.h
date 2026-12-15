@@ -647,19 +647,15 @@ static void gather() {
     if (c > -60) {
       const int cc = c > 0 ? c : 0;
       const int I = (((hi[i] * (70 + ((186 * ((cc * cc) >> 8)) >> 8))) >> 8) * lt) >> 8;
-      if (two[i]) {
-        addSource(D - 75, y, z, I, hc[i], 18);
-        addSource(D + 75, y, z, I, hc[i], 18);
-      } else addSource(D, y, z, I, hc[i], 16);
+      if (two[i]) addSource(D, y, z, I * 2, hc[i], 34);
+      else addSource(D, y, z, I, hc[i], 16);
     }
     if (c < 60) {
       const int cc = c < 0 ? -c : 0;
       const int I = ((((32 + ((brake[i] * 70) >> 8)) * (60 + cc)) >> 8) * lt) >> 8;
       const int tc = brake[i] > 128 ? 4 : 3;
-      if (two[i]) {
-        addSource(D - 80, y, z + 10, I, tc, 14);
-        addSource(D + 80, y, z + 10, I, tc, 14);
-      } else addSource(D, y, z + 10, I, tc, 12);
+      if (two[i]) addSource(D, y, z + 10, I * 2, tc, 30);
+      else addSource(D, y, z + 10, I, tc, 12);
     }
     const bool hz4 = haz[i] && mode[i] == 2;
     if (mode[i] == 1 || (mode[i] == 2 && mt[i] < 2500) || hz4) {
@@ -691,7 +687,7 @@ static void project(int s, int ZB, int ZC) {
   const int L = sL[s];
   const int hzs = ZC - sz;
   if (hzs < 40) return;
-  const bool treeOn = D > DT + 40;
+  const bool treeOn = D > DT + 40 && L < 60;
   for (int x = 0; x < W; x++) {
     const int dx = x * P + (P >> 1);
     const int u = (dx * 65536) / (dx + D);
@@ -713,6 +709,10 @@ static void project(int s, int ZB, int ZC) {
     const int ex = dx + D;
     const int cxz = ex * ex + hzs * hzs;
     const int e = (((I * fb) >> 8) * (hzs >> 2)) >> 8;
+    const int cy0 = ylo * P + (P >> 1);
+    const int cy1 = yhi * P + (P >> 1);
+    const int en = sy < cy0 ? cy0 - sy : sy > cy1 ? sy - cy1 : 0;
+    if (((fall(cxz + en * en) * e) >> 6) < 16) continue;
     int tu = 0;
     int row = -1;
     int fz = 0;
