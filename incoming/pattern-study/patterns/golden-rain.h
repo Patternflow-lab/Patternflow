@@ -139,8 +139,8 @@ static void buildTables() {
     const int b = y > 86 ? y - 86 : 0;
     BOTS[y] = (b * b * 4096) / 1681;
     PLY[y] = (y * y * 4096) / 16384;
-    const int b2 = y > 100 ? y - 100 : 0;
-    HGL[y] = (b2 * b2 * 255) / 729;
+    const int b2 = y > 110 ? y - 110 : 0;
+    HGL[y] = (b2 * b2 * 255) / 289;
   }
 }
 
@@ -557,9 +557,9 @@ void draw() {
       const int fx = x & 3;
       const int hz = ((HZ[gy0 * GW + gx0] * (4 - fx) + HZ[gy0 * GW + gx1] * fx) * (4 - fy) + (HZ[gy1 * GW + gx0] * (4 - fx) + HZ[gy1 * GW + gx1] * fx) * fy) >> 4;
       const int hv = hz > 900 ? 900 : hz;
-      int r = 4 + ((hv * 64) >> 6) + ((hg * 150) >> 8);
-      int g = 2 + ((hv * 50) >> 6) + ((hg * 34) >> 8);
-      int b = 1 + ((hv * 14) >> 6) + ((hg * 4) >> 8);
+      int r = 4 + ((hv * 64) >> 6) + ((hg * 140) >> 8);
+      int g = 2 + ((hv * 50) >> 6) + ((hg * 60) >> 8);
+      int b = 1 + ((hv * 14) >> 6) + ((hg * 8) >> 8);
       const int p = y * W + x;
       const int bo = ACB[p];
       const int gl = ACG[p];

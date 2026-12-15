@@ -94,8 +94,8 @@ for (let y = 0; y < H; y++) {
 // the hot plate's glow through the floor of the flask, by row
 const HGL = new Int32Array(H);
 for (let y = 0; y < H; y++) {
-  const b = y > 100 ? y - 100 : 0;
-  HGL[y] = Math.floor((b * b * 255) / 729);
+  const b = y > 110 ? y - 110 : 0;
+  HGL[y] = Math.floor((b * b * 255) / 289);
 }
 
 function hash(x, y, s) {
@@ -558,9 +558,9 @@ export function draw(display, params) {
       const hz =
         ((HZ[gy0 * GW + gx0] * (4 - fx) + HZ[gy0 * GW + gx1] * fx) * (4 - fy) + (HZ[gy1 * GW + gx0] * (4 - fx) + HZ[gy1 * GW + gx1] * fx) * fy) >> 4;
       const hv = hz > 900 ? 900 : hz;
-      let r = 4 + ((hv * 64) >> 6) + ((hg * 150) >> 8);
-      let g = 2 + ((hv * 50) >> 6) + ((hg * 34) >> 8);
-      let b = 1 + ((hv * 14) >> 6) + ((hg * 4) >> 8);
+      let r = 4 + ((hv * 64) >> 6) + ((hg * 140) >> 8);
+      let g = 2 + ((hv * 50) >> 6) + ((hg * 60) >> 8);
+      let b = 1 + ((hv * 14) >> 6) + ((hg * 8) >> 8);
       const p = y * W + x;
       const bo = ACB[p];
       const gl = ACG[p];
