@@ -793,7 +793,7 @@ static void drawLeaf(int i) {
     const int y1 = spy[i * NS1 + s + 1];
     int cr, cg, cb;
     const int ll = (lightAt((x0 + x1) >> 1, (y0 + y1) >> 1) + 256) >> 1;
-    int a0 = (f * 340 * ll) >> 16;
+    int a0 = (f * 510 * ll) >> 16;
     if (s > NS - 4) a0 = (a0 * (NS - s + 1)) >> 2;
     if (s < PET) {
       cr = 36;
@@ -854,7 +854,7 @@ static void drawLeaf(int i) {
       const int dw = (tdew[j] * dew0) >> 16;
       if (dw < 8) continue;
       const int tw = TW[(tph[j] + ((tm * trate[j]) >> 10)) & 255];
-      const int I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;
+      const int I = ((((dw * tw) >> 8) * ((f * lt) >> 8)) * 3) >> 7;
       splat(tx, ty, I, 255, 215, 225);
       // a fat bead spills over the LEDs round it
       const int h = (I * (dw - 120)) >> 11;

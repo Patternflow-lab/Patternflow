@@ -792,7 +792,7 @@ function drawLeaf(st, i) {
     let cr, cg, cb;
     // a leaf in the shade still shows; in the sun it glows through
     const ll = (lightAt(st, (x0 + x1) >> 1, (y0 + y1) >> 1) + 256) >> 1;
-    let a0 = (f * 340 * ll) >> 16;
+    let a0 = (f * 510 * ll) >> 16;
     if (s > NS - 4) a0 = (a0 * (NS - s + 1)) >> 2;
     if (s < PET) {
       cr = 36;
@@ -856,7 +856,7 @@ function drawLeaf(st, i) {
       const dw = (st.tdew[j] * dew0) >> 16;
       if (dw < 8) continue;
       const tw = TW[(st.tph[j] + ((st.tm * st.trate[j]) >> 10)) & 255];
-      const I = (((dw * tw) >> 8) * ((f * lt) >> 8)) >> 6;
+      const I = ((((dw * tw) >> 8) * ((f * lt) >> 8)) * 3) >> 7;
       splat(st, tx, ty, I, 255, 215, 225);
       // a fat bead spills over the LEDs round it
       const h = (I * (dw - 120)) >> 11;
