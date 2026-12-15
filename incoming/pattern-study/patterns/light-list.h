@@ -723,7 +723,12 @@ static int fogAt(int x16) {
 
 // what is left of a light after 500 m of air, Q12
 static int visOf(int murk) {
-  return murk < 2048 ? 3715 - ((murk * 765) >> 11) : 2950 - (((murk - 2048) * 2594) >> 11);
+  if (murk < 2048) return 3715 - ((murk * 765) >> 11);
+  // the haze thickens slowly past the opening and turns to fog only over
+  // the knob's last quarter
+  const int t = murk - 2048;
+  if (t < 256) return 2950 - ((t * 2594) >> 11);
+  return 2950 - 324 - ((((t - 256) * (t - 256)) / 1792) * 2270) / 1792;
 }
 
 // a ship crossing behind the near buoys
