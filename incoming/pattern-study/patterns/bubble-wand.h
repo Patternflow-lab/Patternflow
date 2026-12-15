@@ -240,7 +240,7 @@ static void clearPairs(int i) {
   for (int j = 0; j < MB; j++) {
     if (ps[i * MB + j] == 2) {
       nl[j]--;
-      bsv[j] += 500;
+      bsv[j] += 60;
     }
     ps[i * MB + j] = 0;
     ps[j * MB + i] = 0;
@@ -292,7 +292,7 @@ static void burst(int i) {
       ps[j * MB + i] = 1;
       nl[i]--;
       nl[j]--;
-      bsv[j] += 700;
+      bsv[j] += 80;
     }
 }
 
@@ -544,7 +544,7 @@ static void pieces() {
         c = (ex * 16384) / el;
         s = (ey * 16384) / el;
       }
-      const int32_t stretch = (((spread * 4096) / fR[f]) * 3) >> 1;
+      const int32_t stretch = (spread * 4096) / fR[f];
       makeBubble(cx, cy, vx, vy, fR[f], hs / n, stretch, c, s);
       fn[f] = 0;
     } else if ((cy >> 12) > H + 40)
@@ -575,10 +575,10 @@ static void bubbles() {
     const int32_t ay = airY(bx[i]) + sag + (((k >> 6) & 15) - 7) * 7;
     bvx[i] += ((ax - bvx[i]) * kd) >> 8;
     bvy[i] += ((ay - bvy[i]) * kd) >> 8;
-    bsv[i] += -((bs[i] * bw2[i]) >> 12) - ((bsv[i] * 60) >> 12);
+    bsv[i] += -((bs[i] * bw2[i]) >> 12) - ((bsv[i] * 90) >> 12);
     bs[i] += bsv[i];
-    if (bs[i] < -1500) bs[i] = -1500;
-    if (bs[i] > 6000) bs[i] = 6000;
+    if (bs[i] < -700) bs[i] = -700;
+    if (bs[i] > 1400) bs[i] = 1400;
     bag[i] += STEP;
     bh[i] -= (bh[i] * drn) >> 20;
     const int32_t top = ((bh[i] >> 4) * (256 - DRN)) >> 8;
@@ -651,8 +651,8 @@ static void bubbles() {
           ps[j * MB + i] = 2;
           nl[i]++;
           nl[j]++;
-          bsv[i] += 300;
-          bsv[j] += 300;
+          bsv[i] += 40;
+          bsv[j] += 40;
           continue;
         }
       }

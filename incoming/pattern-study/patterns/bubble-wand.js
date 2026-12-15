@@ -307,7 +307,7 @@ function clearPairs(st, i) {
   for (let j = 0; j < MB; j++) {
     if (st.ps[i * MB + j] === 2) {
       st.nl[j]--;
-      st.bsv[j] += 500;
+      st.bsv[j] += 60;
     }
     st.ps[i * MB + j] = 0;
     st.ps[j * MB + i] = 0;
@@ -347,7 +347,7 @@ function burst(st, i) {
       st.ps[j * MB + i] = 1;
       st.nl[i]--;
       st.nl[j]--;
-      st.bsv[j] += 700;
+      st.bsv[j] += 80;
     }
 }
 
@@ -613,7 +613,7 @@ function pieces(st) {
         c = ((ex * 16384) / el) | 0;
         s = ((ey * 16384) / el) | 0;
       }
-      const stretch = ((((spread * 4096) / st.fR[f]) | 0) * 3) >> 1;
+      const stretch = ((spread * 4096) / st.fR[f]) | 0;
       makeBubble(st, cx, cy, vx, vy, st.fR[f], (hs / n) | 0, stretch, c, s);
       st.fn[f] = 0;
     } else if ((cy >> 12) > H + 40) st.fn[f] = 0;
@@ -643,10 +643,10 @@ function bubbles(st) {
     const ay = airY(st, st.bx[i]) + sag + (((k >> 6) & 15) - 7) * 7;
     st.bvx[i] += ((ax - st.bvx[i]) * kd) >> 8;
     st.bvy[i] += ((ay - st.bvy[i]) * kd) >> 8;
-    st.bsv[i] += -((st.bs[i] * st.bw2[i]) >> 12) - ((st.bsv[i] * 60) >> 12);
+    st.bsv[i] += -((st.bs[i] * st.bw2[i]) >> 12) - ((st.bsv[i] * 90) >> 12);
     st.bs[i] += st.bsv[i];
-    if (st.bs[i] < -1500) st.bs[i] = -1500;
-    if (st.bs[i] > 6000) st.bs[i] = 6000;
+    if (st.bs[i] < -700) st.bs[i] = -700;
+    if (st.bs[i] > 1400) st.bs[i] = 1400;
     st.bag[i] += STEP;
     st.bh[i] -= (st.bh[i] * drn) >> 20;
     const top = ((st.bh[i] >> 4) * (256 - DRN)) >> 8;
@@ -721,8 +721,8 @@ function bubbles(st) {
           st.ps[j * MB + i] = 2;
           st.nl[i]++;
           st.nl[j]++;
-          st.bsv[i] += 300;
-          st.bsv[j] += 300;
+          st.bsv[i] += 40;
+          st.bsv[j] += 40;
           continue;
         }
       }
