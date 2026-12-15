@@ -79,6 +79,26 @@ for (let i = 0; i <= 80; i++) {
 const KER = new Int32Array(257);
 for (let q = 0; q <= 256; q++) KER[q] = ((256 - q) * (256 - q)) >> 8;
 
+// a flame particle's kernel baked for four radii and sixteen places within an LED, 8 x 8 cells each,
+// the cell three left and three up from the one the particle is just past
+const KC = [400, 540, 680, 820];
+const KK0 = [-1, -2, -2, -3];
+const KK1 = [2, 3, 3, 4];
+const KT = new Int32Array(4 * 16 * 64);
+for (let c = 0; c < 4; c++) {
+  const R2 = (KC[c] * KC[c]) >> 8;
+  const inv = Math.floor(16777216 / R2);
+  for (let sy = 0; sy < 4; sy++)
+    for (let sx = 0; sx < 4; sx++)
+      for (let j = 0; j < 8; j++)
+        for (let k = 0; k < 8; k++) {
+          const ex = (k - 3) * 256 - (sx * 64 + 32);
+          const ey = (j - 3) * 256 - (sy * 64 + 32);
+          const d2 = ((ey * ey) >> 8) + ((ex * ex) >> 8);
+          KT[((c * 4 + sy) * 4 + sx) * 64 + j * 8 + k] = d2 >= R2 ? 0 : KER[(d2 * inv) >> 16];
+        }
+}
+
 // distance from a disc's centre in sixteenths of an LED, for whole-LED offsets -24..24
 const DT = new Int32Array(49 * 49);
 for (let y = -24; y <= 24; y++) for (let x = -24; x <= 24; x++) DT[(y + 24) * 49 + x + 24] = isqrt((x * x + y * y) * 256);
@@ -146,15 +166,15 @@ const BEDL = new Uint8Array(64 * 14);
         let dx = Math.abs(x * 16 + 8 - lx[k]);
         if (dx > 512) dx = 1024 - dx;
         const dy = y * 16 + 8 - ly[k];
-        const d = ((dx * dx + dy * dy) * 160) / lr[k];
+        const d = Math.floor(((dx * dx + dy * dy) * 160) / lr[k]);
         if (d < a) {
           b = a;
           a = d;
         } else if (d < b) b = d;
       }
-      const e = isqrt(b | 0) - isqrt(a | 0);
+      const e = isqrt(b) - isqrt(a);
       BEDC[y * 64 + x] = e < 40 ? 255 - e * 6 : 0;
-      BEDL[y * 64 + x] = Math.max(0, 255 - isqrt(a | 0));
+      BEDL[y * 64 + x] = Math.max(0, 255 - isqrt(a));
     }
 }
 
@@ -212,8 +232,33 @@ const BLU = new Uint16Array(N); // the blue roots
 const SMK = new Uint16Array(N); // smoke and steam
 const BLM = new Int32Array(BW * BH); // the blurred heat
 const BLT = new Int32Array(BW * BH);
-const GL = new Int32Array(N); // the blurred heat at each LED
+// each column's blurred cell to the left and how far toward the next, the same for rows
+const XA = new Int32Array(W);
+const XW = new Int32Array(W);
+const YA = new Int32Array(H);
+const YW = new Int32Array(H);
+for (let x = 0; x < W; x++) {
+  const fx = x * 64 + 32 - 128;
+  XA[x] = fx < 0 ? 0 : Math.min(BW - 2, fx >> 8);
+  XW[x] = fx < 0 ? 0 : fx >> 8 >= BW - 1 ? 256 : fx & 255;
+}
+for (let y = 0; y < H; y++) {
+  const fy = y * 64 + 32 - 128;
+  YA[y] = fy < 0 ? 0 : Math.min(BH - 2, fy >> 8);
+  YW[y] = fy < 0 ? 0 : fy >> 8 >= BH - 1 ? 256 : fy & 255;
+}
+// the blurred heat at an LED
+function glAt(x, y) {
+  const o = YA[y] * BW + XA[x];
+  const wx = XW[x];
+  const a = BLM[o] + (((BLM[o + 1] - BLM[o]) * wx) >> 8);
+  const b = BLM[o + BW] + (((BLM[o + BW + 1] - BLM[o + BW]) * wx) >> 8);
+  return a + (((b - a) * YW[y]) >> 8);
+}
 const FB = new Uint8Array(N * 3);
+const AX = new Int32Array(ND); // the logs in the fire this step, for the flame to slide round
+const AY = new Int32Array(ND);
+const AR = new Int32Array(ND);
 
 // -------- state --------
 
@@ -300,7 +345,7 @@ const MOIST = [0, 0, 0, 0, 200, 700, 1400, 2200, 3000, 3600, 4096]; // a new log
 const POPS = [90, 70, 52, 38, 26, 18, 12, 8, 5, 3, 2]; // sparks popping, by Damp
 const BUOY = [4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13]; // flame lift a step, by Draught
 const DECAY = [6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 16]; // flame cooling a step in 256ths, by Draught
-const EMIT = [8000, 9000, 10000, 11000, 12400, 13600, 15000, 16400, 17800, 19200, 20600]; // flame particles, by Draught
+const EMIT = [4000, 4500, 5000, 5500, 6200, 6800, 7500, 8200, 8900, 9600, 10300]; // flame particles, by Draught
 const BURN = [3, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11];
 const DRY = [5800, 5400, 5000, 4600, 4300, 4096, 3700, 3300, 2900, 2500, 2100]; // flame from wood this dry, in 4096ths, by Damp // how fast a log burns, by Draught
 const BEDT = [1500, 1700, 1900, 2100, 2300, 2500, 2700, 2900, 3100, 3300, 3500]; // the bed's heat, by Draught
@@ -418,8 +463,8 @@ function physics(st) {
         if (d2 >= rs * rs) continue;
         const d = Math.max(1, isqrt(d2));
         const o = rs - d;
-        const mx = ((ex * o) / d / 2) | 0;
-        const my = ((ey * o) / d / 2) | 0;
+        const mx = ((ex * o) / (2 * d)) | 0;
+        const my = ((ey * o) / (2 * d)) | 0;
         st.dx[a] -= mx;
         st.dy[a] -= my;
         st.dx[b] += mx;
@@ -615,6 +660,14 @@ function step(st) {
   const cx = 32 * 256 + (sinT(steps * 2600) >> 5);
   const pile = st.top;
   const soot = st.k4 < 0 ? -st.k4 >> 2 : 0;
+  let na = 0;
+  for (let i = 0; i < ND; i++)
+    if (st.da[i] === 1) {
+      AX[na] = st.dx[i];
+      AY[na] = st.dy[i];
+      AR[na] = (st.dr[i] >> 8) + 64;
+      na++;
+    }
   for (let j = 0; j < st.pn; ) {
     const kind = st.pk[j];
     let x = st.px[j];
@@ -639,18 +692,17 @@ function step(st) {
     }
     x += vx;
     y += vy;
-    if (kind === 0) {
-      for (let i = 0; i < ND; i++) {
-        if (st.da[i] !== 1) continue;
-        const r = (st.dr[i] >> 8) + 64;
-        const ex = x - st.dx[i];
-        const ey = y - st.dy[i];
+    if (kind === 0 && y > pile - 64) {
+      for (let q = 0; q < na; q++) {
+        const r = AR[q];
+        const ex = x - AX[q];
+        const ey = y - AY[q];
         if (ex >= r || ex <= -r || ey >= r || ey <= -r) continue;
         const d2 = ex * ex + ey * ey;
         if (d2 >= r * r) continue;
         const d = Math.max(1, isqrt(d2));
-        x = st.dx[i] + (((ex * r) / d) | 0);
-        y = st.dy[i] + (((ey * r) / d) | 0);
+        x = AX[q] + (((ex * r) / d) | 0);
+        y = AY[q] + (((ey * r) / d) | 0);
         vx = (vx * 200) >> 8;
       }
     }
@@ -717,7 +769,7 @@ function step(st) {
         const r = st.dr[i] >> 8;
         if (st.dy[i] + r < GY - 256) continue;
         const d = Math.abs(x * 256 + 128 - st.dx[i]);
-        if (d < r + 1024) tg += ((st.dt[i] >> 2) * (r + 1024 - d)) / (r + 1024) | 0;
+        if (d < r + 1024) tg += (((st.dt[i] >> 2) * (r + 1024 - d)) / (r + 1024)) | 0;
       }
       st.bh[x] += (tg - st.bh[x]) >> 4;
     }
@@ -754,6 +806,29 @@ function firePalette(st) {
   for (let i = 0; i < 768; i++) FIRE[i] = lo[i] + (((hi[i] - lo[i]) * f) >> 8);
 }
 
+function stampK(buf, x, y, c, v) {
+  const xs = x - 128;
+  const ys = y - 128;
+  const X0 = xs >> 8;
+  const Y0 = ys >> 8;
+  const base = ((c * 4 + ((ys & 255) >> 6)) * 4 + ((xs & 255) >> 6)) * 64 + 27;
+  const k0 = Math.max(KK0[c], -X0);
+  const k1 = Math.min(KK1[c], W - 1 - X0);
+  const j0 = Math.max(KK0[c], -Y0);
+  const j1 = Math.min(KK1[c], H - 1 - Y0);
+  for (let j = j0; j <= j1; j++) {
+    const row = base + j * 8;
+    let o = (Y0 + j) * W + X0;
+    for (let k = k0; k <= k1; k++) {
+      const w = KT[row + k];
+      if (w) {
+        const add = buf[o + k] + ((v * w) >> 10);
+        buf[o + k] = add > 65535 ? 65535 : add;
+      }
+    }
+  }
+}
+
 function stamp(buf, x, y, R, v) {
   const R2 = Math.max(1, (R * R) >> 8);
   const inv = Math.floor(16777216 / R2);
@@ -782,14 +857,21 @@ export function draw(display, params) {
   if (!st || !st.init) return;
   firePalette(st);
   HEAT.fill(0);
-  BLU.fill(0);
-  SMK.fill(0);
   const blueOn = st.k4 > 0 ? st.k4 >> 4 : 0; // 0..256
+  if (blueOn) BLU.fill(0);
+  let smoky = 0;
+  let hi = GY;
+  for (let j = 0; j < st.pn; j++) {
+    if (st.pk[j] !== 0) smoky = 1;
+    if (st.py[j] < hi) hi = st.py[j];
+  }
+  const from = Math.max(0, (hi - 2304) >> 8) * W; // nothing stamped above this
+  if (smoky) SMK.fill(0);
   for (let j = 0; j < st.pn; j++) {
     const a = st.pa[j];
     if (st.pk[j] === 0) {
-      stamp(HEAT, st.px[j], st.py[j], Math.min(840, 380 + a * 7), st.ph[j] << 1);
-      if (blueOn && a < 8) stamp(BLU, st.px[j], st.py[j], 420, (st.ph[j] * blueOn) >> 8);
+      stampK(HEAT, st.px[j], st.py[j], a < 12 ? 0 : a < 32 ? 1 : a < 52 ? 2 : 3, st.ph[j] << 2);
+      if (blueOn && a < 8) stampK(BLU, st.px[j], st.py[j], 0, (st.ph[j] * blueOn) >> 8);
     } else stamp(SMK, st.px[j], st.py[j], Math.min(2200, 700 + a * 10), st.ph[j]);
   }
   // the blurred heat: quarter size, two passes of 1 2 1
@@ -818,57 +900,26 @@ export function draw(display, params) {
         BLM[o] = (u + 2 * BLT[o] + d) >> 2;
       }
   }
-  // spread it to the LEDs, bilinear
-  for (let y = 0; y < H; y++) {
-    const fy = y * 64 + 32 - 128; // 256ths of a cell from the first cell centre
-    let y0 = fy >> 8;
-    let wy = fy & 255;
-    if (y0 < 0) {
-      y0 = 0;
-      wy = 0;
-    }
-    const y1 = y0 < BH - 1 ? y0 + 1 : y0;
-    if (y0 >= BH - 1) wy = 0;
-    for (let x = 0; x < W; x++) {
-      const fx = x * 64 + 32 - 128;
-      let x0 = fx >> 8;
-      let wx = fx & 255;
-      if (x0 < 0) {
-        x0 = 0;
-        wx = 0;
-      }
-      const x1 = x0 < BW - 1 ? x0 + 1 : x0;
-      if (x0 >= BW - 1) wx = 0;
-      const a = BLM[y0 * BW + x0] + (((BLM[y0 * BW + x1] - BLM[y0 * BW + x0]) * wx) >> 8);
-      const b = BLM[y1 * BW + x0] + (((BLM[y1 * BW + x1] - BLM[y1 * BW + x0]) * wx) >> 8);
-      GL[y * W + x] = a + (((b - a) * wy) >> 8);
-    }
-  }
-  // the dark, the bed
+  // the dark, and the bed
   const steps = st.steps;
-  for (let y = 0; y < H; y++)
+  FB.fill(0, 0, GROUND * W * 3);
+  for (let y = GROUND; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const g = Math.min(4000, GL[i]);
-      let r = (g * 20) >> 10;
-      let gg = (g * 6) >> 10;
-      let b = (g * 2) >> 10;
-      if (y >= GROUND) {
-        const t = (y - GROUND) * 64 + x;
-        const breathe = 200 + (sinT(x * 22000 - steps * 5200 + y * 9000) >> 8); // 136..264
-        const heat = (st.bh[x] * breathe) >> 8;
-        const c = BEDC[t];
-        const l = BEDL[t];
-        let e = ((heat >> 4) * (90 + ((c * 166) >> 8))) >> 8; // 0..~255
-        e = (e * (256 - (y - GROUND) * 10)) >> 8;
-        if (e > 255) e = 255;
-        const ash = ((l * 40) >> 8) * (256 - Math.min(256, heat >> 4)) >> 8;
-        r = EMB[e * 3] + ash + r;
-        gg = EMB[e * 3 + 1] + ash + gg;
-        b = EMB[e * 3 + 2] + ((ash * 15) >> 4) + b;
-      }
+      const t = (y - GROUND) * 64 + x;
+      const breathe = 200 + (sinT(x * 22000 - steps * 5200 + y * 9000) >> 8); // 136..264
+      const heat = (st.bh[x] * breathe) >> 8;
+      const c = BEDC[t];
+      const l = BEDL[t];
+      let e = ((heat >> 4) * (90 + ((c * 166) >> 8))) >> 8; // 0..~255
+      e = (e * (256 - (y - GROUND) * 10)) >> 8;
+      if (e > 255) e = 255;
+      const ash = (((l * 40) >> 8) * (256 - Math.min(256, heat >> 4))) >> 8;
+      const r = EMB[e * 3] + ash;
+      const g = EMB[e * 3 + 1] + ash;
+      const b = EMB[e * 3 + 2] + ((ash * 15) >> 4);
       FB[i * 3] = r > 255 ? 255 : r;
-      FB[i * 3 + 1] = gg > 255 ? 255 : gg;
+      FB[i * 3 + 1] = g > 255 ? 255 : g;
       FB[i * 3 + 2] = b > 255 ? 255 : b;
     }
   // the logs, end-on
@@ -904,12 +955,13 @@ export function draw(display, params) {
         if (d2 >= R2) continue;
         const i = y * W + x;
         // coverage at the rim, by how far inside in 256ths of an LED
-        const inside = ((R2 - d2) << 7) / Math.max(1, R >> 1) | 0;
+        const inside = (((R2 - d2) << 7) / Math.max(1, R >> 1)) | 0;
         const cov = inside > 256 ? 256 : inside;
         const ix = x - cxi;
         const dd = ix >= -24 && ix <= 24 && iy >= -24 && iy <= 24 ? DT[(iy + 24) * 49 + ix + 24] : r16;
         const rim = r16 - dd; // sixteenths of an LED in from the rim
-        const lit = 110 + Math.min(146, GL[i] >> 3);
+        const gl = glAt(x, y);
+        const lit = 110 + Math.min(146, gl >> 3);
         let r;
         let g;
         let b;
@@ -917,7 +969,7 @@ export function draw(display, params) {
           // char, crazed, its cracks glowing by the log's heat; the very rim glows most
           const cr = CRACK[((y + oy) & 31) * 32 + ((x + ox) & 31)];
           // the char glows where flame or bed is on it, and goes dark where nothing faces it
-          const near = Math.min(256, 40 + (GL[i] >> 3) + (y >= GROUND - 3 ? 120 : 0));
+          const near = Math.min(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0));
           let e = (((cr * glow) >> 8) * (96 + (near >> 1) + (near >> 2))) >> 8;
           if (rim < 28) e = Math.max(e, (((glow * (28 - rim) * 9) >> 8) * near) >> 8);
           if (e > 255) e = 255;
@@ -969,29 +1021,30 @@ export function draw(display, params) {
     }
   }
   // the flame, its blue roots, the smoke lit by it
-  for (let i = 0; i < N; i++) {
+  for (let i = from; i < N; i++) {
+    const h = HEAT[i];
+    const bl = blueOn ? BLU[i] : 0;
+    const sm = smoky ? SMK[i] : 0;
+    if (h <= 240 && !bl && !sm) continue;
     const o = i * 3;
     let r = FB[o];
     let g = FB[o + 1];
     let b = FB[o + 2];
-    const h = HEAT[i];
     if (h > 240) {
       const e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
       r += FIRE[e * 3];
       g += FIRE[e * 3 + 1];
       b += FIRE[e * 3 + 2];
     }
-    const bl = BLU[i];
     if (bl) {
       const e = bl >> 4 > 160 ? 160 : bl >> 4;
       r += e >> 3;
       g += (e * 3) >> 3;
       b += e;
     }
-    const sm = SMK[i];
     if (sm) {
       const e = sm >> 2 > 120 ? 120 : sm >> 2;
-      const w = 80 + Math.min(176, GL[i] >> 4);
+      const w = 80 + Math.min(176, glAt(i & 63, i >> 6) >> 4);
       r += (e * w) >> 8;
       g += (e * ((w * 15) >> 4)) >> 8;
       b += (e * ((w * 14) >> 4)) >> 8;
@@ -1040,7 +1093,7 @@ function spark(x, y, r, g, b, v) {
     const xx = x0 + (k & 1);
     const yy = y0 + (k >> 1);
     if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
-    const w = ((((k & 1) ? fx : 256 - fx) * ((k >> 1) ? fy : 256 - fy)) >> 8) * v >> 8;
+    const w = (((((k & 1) ? fx : 256 - fx) * ((k >> 1) ? fy : 256 - fy)) >> 8) * v) >> 8;
     const o = (yy * W + xx) * 3;
     const nr = FB[o] + ((r * w) >> 8);
     const ng = FB[o + 1] + ((g * w) >> 8);
