@@ -300,8 +300,10 @@ function step(st, ms, drops) {
     if (st.ts[t] === 1) {
       st.tp[t] += (ms * inc) >> 10;
       if (st.tp[t] >= st.tq[t]) {
+        // set again with whatever balls come to hand: one in four orange
         st.ts[t] = 0;
         st.ta[t] = 0;
+        st.tc[t] = (rnd() & 3) === 0 ? 1 : 0;
       }
     }
   }

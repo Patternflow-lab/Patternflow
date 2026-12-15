@@ -317,6 +317,7 @@ static void step(int ms, bool drops) {
       if (tp[t] >= tq[t]) {
         ts[t] = 0;
         ta[t] = 0;
+        tc[t] = (rnd() & 3u) == 0u ? 1 : 0;
       }
     }
   }
