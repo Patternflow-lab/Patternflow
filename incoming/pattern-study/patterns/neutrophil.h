@@ -8,17 +8,20 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, sums the pull of up to 56 bacteria on each of up
-// to 4 white cells with an integer square root and a division each, rebuilds
-// each white cell's 32 radii, tests up to 100 red cells against each white
-// cell's edge, every pair of red cells and every pair of bacteria against a
-// box first and a squared distance after, and each bacterium against the red
-// cells. A frame paints the scent round each free bacterium, up to 29 by 29
-// LEDs, each red cell over 13 by 13 LEDs from a table by squared distance,
-// each bacterium over its box, and each white cell over its box, about 37 by
-// 37 LEDs, with a square root and a heading for each LED. setup() builds the
-// sine, arctangent and light tables and allocates the frame, 24 KB, once. No
-// libm call runs, and nothing is allocated after setup().
+// LEDs. A step, 60 a second, rebuilds each of up to 4 white cells' 32 radii,
+// tests up to 100 red cells against each white cell's edge, finds neighbouring
+// red cells through a grid of 16-LED squares and springs them apart without a
+// square root, holds the bacteria apart, and pushes each bacterium out from
+// under the red cells in its square. Every fourth step each white cell sums
+// the pull of up to 56 bacteria, with an integer square root and a division
+// each. A frame paints the scent round each free bacterium from one sprite,
+// rebuilt only when Scent turns; each red cell from one of 48 sprites, 11 by 11
+// LEDs, picked by size and by where it sits inside its LED; each bacterium over
+// its box; and each white cell over its box, 33 by 33 LEDs at most, where the
+// inside takes no square root and the band near the edge reads its distance
+// and heading from tables. setup() builds the sine, arctangent, light and
+// sprite tables and allocates the frame, 24 KB, and the red sprites, 5.8 KB,
+// once. No libm call runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
