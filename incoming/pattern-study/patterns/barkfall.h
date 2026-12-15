@@ -10,15 +10,17 @@
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, moves the wind, lays a new piece now and then
 // over the oldest of a few LEDs it tries, and sweeps the front of each of up
-// to ten rolling pieces across the piece's box, baring the LEDs it passes.
-// It then works out the plate edges again over the box that changed, four
-// reads an LED, and swings up to 24 tatters and drops up to 64 chips. A frame
-// gives each LED of bark its colour from a ramp of age, its grain and the
-// light through the leaves, read from a quarter-size grid one row at a time,
-// darkens the cracks and draws the rolling lips, then draws the tatters as
-// three short tubes each with a shadow and splats the chips over four LEDs.
-// setup() builds the sine and the light grid's tables, 14.6 KB of statics
-// with the pieces, tatters and chips, and allocates the noise, the trunks'
+// to ten rolling pieces across the box of what is still to peel, which
+// shrinks as the front passes. The plate edges are worked out again only
+// over the strip the front bared and two LEDs round it, four reads an LED or
+// six where Curl lifts the rims; a turn of Curl works them out over the whole
+// panel once. The step then swings up to 24 tatters and drops up to 64 chips.
+// A frame gives each LED of bark its colour from a ramp of age, its grain and
+// the light through the leaves, read from a quarter-size grid one row at a
+// time, darkens the cracks and draws the rolling lips, then draws the tatters
+// as three short tubes each with a shadow and splats the chips over four LEDs.
+// setup() builds the sine, the noise and the trunks, 17.9 KB of statics with
+// the pieces, tatters and chips, and allocates the noise, the trunks'
 // shading, grain and background, each LED's age, tone, brightness and piece,
 // and the frame, 152 KB in all, once. Before the first frame the tree has
 // shed for two and a half minutes of history and runs twenty seconds more.
