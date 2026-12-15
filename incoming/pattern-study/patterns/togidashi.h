@@ -91,7 +91,7 @@ static int32_t bx = 0, by = 0, ba = 0, bs = 0, ph = 0, tipx = 0, tipy = 0;
 static bool drawn = false;
 static int32_t tpos = 0;
 // the coat
-static int32_t cclock = 0, cfront = -1;
+static int32_t cclock = 0, cfront = -1, cfrom = 0, cto = H;
 // the stone
 static int32_t pclock = 0, pleft = 0, px = 0, py = 0, pa = 0, pturn = 0, pr = 0;
 
@@ -173,6 +173,8 @@ void setup() {
   vel = 128;
   drawn = false;
   cfront = -1;
+  cfrom = 0;
+  cto = H;
   pleft = 0;
   cclock = 900 + (int32_t)(rnd() % 600u);
   pclock = 300 + (int32_t)(rnd() % 400u);
@@ -366,7 +368,7 @@ static void brush() {
     jstr++;
     if (jstr >= nstr) {
       bmode = 0;
-      bwait = 200 + (int32_t)(rnd() % 300u);
+      bwait = 100 + (int32_t)(rnd() % 200u);
     } else {
       startLine();
     }
@@ -377,15 +379,23 @@ static void coat() {
   if (cfront < 0) {
     cclock--;
     if (cclock <= 0) {
-      cfront = 0;
-      cclock = 1700 + (int32_t)(rnd() % 600u);
+      // a coat is a band of half the panel or more, laid from its top edge down
+      const int32_t span = 64 + (int32_t)(rnd() % 65u);
+      int32_t c0 = (int32_t)(rnd() % (uint32_t)(H + span)) - span;
+      int32_t c1 = c0 + span;
+      if (c0 < 0) c0 = 0;
+      if (c1 > H) c1 = H;
+      cfrom = c0;
+      cto = c1;
+      cfront = c0 << 8;
+      cclock = 750 + (int32_t)(rnd() % 350u);
     }
     return;
   }
   const int32_t r0 = cfront >> 8;
   cfront += 276;
   int32_t r1 = cfront >> 8;
-  if (r1 > H) r1 = H;
+  if (r1 > cto) r1 = cto;
   for (int32_t y = r0; y < r1; y++) {
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
@@ -398,7 +408,7 @@ static void coat() {
       }
     }
   }
-  if ((cfront >> 8) >= H + 10) cfront = -1;
+  if ((cfront >> 8) >= cto + 10) cfront = -1;
 }
 
 static void stone() {
@@ -567,6 +577,8 @@ void draw() {
     HLR[y] = d <= 0 ? 255 : d >= 64 ? 0 : EDGE[d];
   }
   const int32_t cf = cfront;
+  const int32_t cf0 = cfrom;
+  const int32_t cf1 = cto;
   const int32_t dk = tpos;
   const int32_t drq = TV[dk];
   const int32_t dcx = TX[dk] >> 6;
@@ -577,7 +589,7 @@ void draw() {
   for (int y = 0; y < H; y++) {
     const int32_t hr = HLR[y];
     int32_t sheen = 0;
-    if (cf >= 0) {
+    if (cf >= 0 && y >= cf0 && y < cf1) {
       const int32_t dd = (cf >> 8) - y;
       if (dd > 0 && dd < 10) sheen = (10 - dd) * 5;
     }

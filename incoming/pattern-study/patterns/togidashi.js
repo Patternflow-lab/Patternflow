@@ -131,6 +131,8 @@ function newState() {
     // the coat
     cclock: 0,
     cfront: -1, // the coat's front, Q8 rows, or -1
+    cfrom: 0, // the band of rows this coat covers
+    cto: H,
     // the stone
     pclock: 0,
     pleft: 0,
@@ -351,7 +353,7 @@ function brush(st) {
     st.jstr++;
     if (st.jstr >= st.nstr) {
       st.bmode = 0;
-      st.bwait = 200 + (rnd() % 300);
+      st.bwait = 100 + (rnd() % 200);
     } else {
       startLine(st);
     }
@@ -362,15 +364,23 @@ function coat(st) {
   if (st.cfront < 0) {
     st.cclock--;
     if (st.cclock <= 0) {
-      st.cfront = 0;
-      st.cclock = 1700 + (rnd() % 600);
+      // a coat is a band of half the panel or more, laid from its top edge down
+      const span = 64 + (rnd() % 65);
+      let c0 = (rnd() % (H + span)) - span;
+      let c1 = c0 + span;
+      if (c0 < 0) c0 = 0;
+      if (c1 > H) c1 = H;
+      st.cfrom = c0;
+      st.cto = c1;
+      st.cfront = c0 << 8;
+      st.cclock = 750 + (rnd() % 350);
     }
     return;
   }
   const r0 = st.cfront >> 8;
   st.cfront += 276; // about a row a step
   let r1 = st.cfront >> 8;
-  if (r1 > H) r1 = H;
+  if (r1 > st.cto) r1 = st.cto;
   const { GOLD, GD, BK } = st;
   for (let y = r0; y < r1; y++) {
     for (let x = 0; x < W; x++) {
@@ -384,7 +394,7 @@ function coat(st) {
       }
     }
   }
-  if (st.cfront >> 8 >= H + 10) st.cfront = -1;
+  if (st.cfront >> 8 >= st.cto + 10) st.cfront = -1;
 }
 
 function stone(st) {
@@ -546,6 +556,8 @@ export function draw(display, params) {
   }
   // the coat's wet front
   const cf = st.cfront;
+  const cfrom = st.cfrom;
+  const cto = st.cto;
   // the dust cloud
   const dk = st.tpos;
   const drq = st.TV[dk];
@@ -556,7 +568,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const hr = HLR[y];
     let sheen = 0;
-    if (cf >= 0) {
+    if (cf >= 0 && y >= cfrom && y < cto) {
       const dd = (cf >> 8) - y;
       if (dd > 0 && dd < 10) sheen = (10 - dd) * 5;
     }
