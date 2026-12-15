@@ -623,6 +623,7 @@ function step(st) {
   }
   if (st.pending) priseStart(st);
   if (st.pry) priseStep(st);
+  const was = st.full;
   st.layAcc += LAYQ;
   while (st.layAcc >= 256 && !st.full) {
     st.layAcc -= 256;
@@ -631,7 +632,11 @@ function step(st) {
       break;
     }
   }
-  if (st.full) st.layAcc = 0;
+  if (st.full) {
+    st.layAcc = 0;
+    // the setter rests only a moment on a finished floor
+    if (!was && !st.pry && st.nextEv - st.now > 300) st.nextEv = st.now + 100 + (rnd() % 200);
+  }
   if (st.now >= st.nextEv) {
     event(st);
     st.nextEv = st.now + 700 + (rnd() % 500);

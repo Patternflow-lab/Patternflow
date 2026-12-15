@@ -573,6 +573,7 @@ static void step() {
   }
   if (pending) priseStart();
   if (pry) priseStep();
+  const int32_t was = full;
   layAcc += LAYQ;
   while (layAcc >= 256 && !full) {
     layAcc -= 256;
@@ -581,7 +582,11 @@ static void step() {
       break;
     }
   }
-  if (full) layAcc = 0;
+  if (full) {
+    layAcc = 0;
+    // the setter rests only a moment on a finished floor
+    if (!was && !pry && nextEv - now > 300) nextEv = now + 100 + (int32_t)(rnd() % 200u);
+  }
   if (now >= nextEv) {
     event();
     nextEv = now + 700 + (int32_t)(rnd() % 500u);
