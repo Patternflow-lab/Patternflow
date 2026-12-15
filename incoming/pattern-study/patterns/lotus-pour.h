@@ -14,8 +14,8 @@
 // is a rotated box where a LED finds its place on a 64 by 32 face table
 // with two multiplies and a pool test, the drops and beads are a few
 // pixels each, and the pond reads the buffer back one row per row. The
-// leaves' springs step a millisecond at a time, nine of them. No libm call
-// runs after setup(); the statics come to about 15 KB.
+// leaves' springs step a millisecond at a time, up to twelve of them. No
+// libm call runs after setup(); the statics come to about 24 KB.
 
 #pragma once
 #include <Arduino.h>

@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Lotus Pour
 // Family:  lotusspill
-// Idea:    Rain beads on the wax of lotus leaves standing on their stalks above a pond, the beads roll to the middle of each leaf and pool into one silver lens, and when a leaf holds more than its stalk can keep level it tips and pours the lens over its low rim onto whichever leaf stands under it, which may tip in turn, so pours run down the stand from leaf to leaf and into the pond.
+// Idea:    Rain beads on the wax of lotus leaves standing on their stalks above a pond, the beads roll to the middle of each leaf and pool into one silver lens, and when a leaf holds more than its stalk can keep level it tips and pours the lens over its low rim onto whichever leaf stands under it, which may tip in turn, so pours run down the stand from leaf to leaf and into the pond; the leaves climb slowly on lengthening stalks as they age, and every twenty seconds or so the oldest yellows, droops, spills what it holds and sinks while a new one comes up rolled somewhere else.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Wax=-1..1, Leaves=0..4, Brim=-1..1, Breeze=-1..1
 //
-// Knob 1: Wax. How well the leaves shed water. At -1 the wax is worn and the water wets the leaves into dark glossy sheets that dribble off both rims all the time, so a leaf seldom fills; at the opening every raindrop beads, some roll to the middle as bright points and the pool sits as a silver lens; at 1 the drops bounce off the wax in sparks, the beads race to the middle and the pool bulges like mercury.
-// Knob 2: Leaves. How many leaves stand: one at 0, five at the opening, nine at 4. A new leaf rises out of the pond on its stalk and a leaf that goes sinks back into it.
-// Knob 3: Brim. How much a leaf holds before it tips. At -1 the leaves are flat saucers that tip under a thin film and spill a little every few seconds; at the opening a leaf fills for a quarter of a minute and pours for a second; at 1 they are deep cups on stiff stalks that hold a big bright pool for a minute or more and dump it all at once, and the dump fills the leaf under it to the brim.
-// Knob 4: Breeze. The wind over the pond. At -1 dead calm: the rain falls straight, the leaves stand level and the pond mirrors them; at the opening a light air leans the leaves a little and turns now and then; at 1 a gale slants the rain, the leaves lean and flutter, beads blow off before they pool and gusts tip whole leaves.
+// Knob 1: Wax. How well the leaves shed water. At -1 the wax is worn, leaves and stalks are dark and wet, and the water spreads and runs off the rims in thin dribbles, so a leaf seldom fills (three tips a minute against twelve at the opening); at the opening every raindrop beads, some roll to the middle as bright points and the pool sits as a silver lens; at 1 a pale blue bloom covers leaves and stalks, the drops bounce off the wax in sparks, the beads race to the middle and the pool bulges like mercury.
+// Knob 2: Leaves. How many leaves stand: one at 0, five at the opening, twelve at 4. A new leaf rises out of the pond on its stalk and a leaf that goes sinks back into it.
+// Knob 3: Brim. How much a leaf holds before it tips. At -1 the leaves are flat saucers a seventh as tall as they are wide that tip under a thin film every few seconds; at the opening a leaf fills for a quarter of a minute and pours for a second; at 1 they are deep bowls that fill with a big bright pool for a minute or two and dump it all at once.
+// Knob 4: Breeze. The wind over the pond. At -1 dead calm: the rain falls straight, the leaves stand level, the mist lies smooth and the pond mirrors them; at the opening a light air leans the leaves a little and turns now and then; at 1 a gale bends the stalks four LEDs over, slants the rain, leans and flutters the leaves, tears the mist into streaks and drives it, and blows the beads off before they pool.
 
 const W = 64;
 const H = 128;
