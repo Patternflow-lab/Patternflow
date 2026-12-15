@@ -497,10 +497,14 @@ static void step() {
       const int32_t p = 128 + (up ? -mix : mix);
       if ((int32_t)(rnd() & 255) < p) {
         G[i] = up ? 1 : 0;
+        // they come in at the end this one left by, walking back, through any of the doors along it,
+        // already at their own pace and lighting up as they come, so the end of the hall does not glow
         Y[i] = y < (HQ >> 1) ? HQ - 256 - (y & 255) : 256 + (y & 255);
-        VX[i] = 0;
-        VY[i] = 0;
-        AL[i] = 60;
+        X[i] = (int32_t)(rnd() % (uint32_t)WQ);
+        const int32_t v0 = (V0[i] * pace) >> 8;
+        VX[i] = (EXG[G[i]] * v0) >> 12;
+        VY[i] = (EYG[G[i]] * v0) >> 12;
+        AL[i] = 0;
       }
     }
     if (ST[i] == 1) {
