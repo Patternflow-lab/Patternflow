@@ -99,7 +99,7 @@ int16_t bvx[NB], bvy[NB], bvz[NB], bl[NB];
 int cur = 0;
 int dropT = 4000;
 uint32_t lp1 = 0u, lp2 = 0u;
-int32_t lx = 32 * Q, ly = 60 * Q;
+int32_t lx = 32 * Q, ly = 64 * Q;
 
 static uint32_t hashv(int x, int y, int s) {
   uint32_t h = (uint32_t)x * 0x27d4eb2du ^ (uint32_t)y * 0x165667b1u ^ (uint32_t)s * 0x9e3779b1u;
@@ -137,7 +137,7 @@ static void buildTables() {
   }
   for (int i = 0; i < NLUT; i++) {
     const int d2 = i * 32;
-    LUT[i] = (int16_t)(90 + (230 * 2500) / (2500 + d2));
+    LUT[i] = (int16_t)(80 + (240 * 1600) / (1600 + d2));
   }
   for (int z = 0; z < 80; z++) {
     PER[z] = (HC * 65536) / (HC - z);
@@ -196,7 +196,7 @@ void setup() {
   cur = 0;
   dropT = 4000;
   lx = 32 * Q;
-  ly = 60 * Q;
+  ly = 64 * Q;
   lp1 = hashv(1, 1, s);
   lp2 = hashv(2, 1, s);
   tr = 0u;
@@ -307,8 +307,8 @@ static void step(int ms, bool drops) {
   const int inc = 67108864 / base;
   lp1 += (uint32_t)ms * 81037u;
   lp2 += (uint32_t)ms * 51733u;
-  lx = 32 * Q + SIN[lp1 >> 22] * 60;
-  ly = 60 * Q + SIN[lp2 >> 22] * 96;
+  lx = 32 * Q + SIN[lp1 >> 22] * 80;
+  ly = 64 * Q + SIN[lp2 >> 22] * 176;
   for (int t = 0; t < NT; t++) {
     if (tf[t] > 0) tf[t] -= ms;
     if (ta[t] < 100000) ta[t] += ms;
@@ -402,6 +402,9 @@ static void step(int ms, bool drops) {
 static void prefill() {
   for (int k = 0; k < 1500; k++) step(40, true);
   for (int k = 0; k < 600; k++) step(40, false);
+  lp2 = (rnd() & 1u) ? 0u : 0x80000000u;
+  lx = 32 * Q + SIN[lp1 >> 22] * 80;
+  ly = 64 * Q + SIN[lp2 >> 22] * 176;
   int t = -1;
   int best = 1 << 30;
   for (int c = 0; c < NT; c++) {

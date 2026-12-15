@@ -97,7 +97,7 @@ const NLUT = 1200;
 const LUT = new Int32Array(NLUT);
 for (let i = 0; i < NLUT; i++) {
   const d2 = i * 32;
-  LUT[i] = 90 + Math.floor((230 * 2500) / (2500 + d2));
+  LUT[i] = 80 + Math.floor((240 * 1600) / (1600 + d2));
 }
 // 1/(HC - z) and 1/(HL - z) for z in LEDs, Q16
 const PER = new Int32Array(80);
@@ -145,7 +145,7 @@ function newState() {
     lp1: 0,
     lp2: 0,
     lx: 32 * Q,
-    ly: 60 * Q,
+    ly: 64 * Q,
     A: new Uint8Array(W * H * 3),
     E: new Uint8Array(W * H),
   };
@@ -292,8 +292,8 @@ function step(st, ms, drops) {
   // the lamp swings slowly on two incommensurate periods
   st.lp1 = (st.lp1 + Math.imul(ms, 81037)) >>> 0;
   st.lp2 = (st.lp2 + Math.imul(ms, 51733)) >>> 0;
-  st.lx = 32 * Q + SIN[st.lp1 >>> 22] * 60;
-  st.ly = 60 * Q + SIN[st.lp2 >>> 22] * 96;
+  st.lx = 32 * Q + SIN[st.lp1 >>> 22] * 80;
+  st.ly = 64 * Q + SIN[st.lp2 >>> 22] * 176;
   for (let t = 0; t < NT; t++) {
     if (st.tf[t] > 0) st.tf[t] -= ms;
     if (st.ta[t] < 100000) st.ta[t] += ms;
@@ -389,6 +389,10 @@ function step(st, ms, drops) {
 function prefill(st) {
   for (let k = 0; k < 1500; k++) step(st, 40, true);
   for (let k = 0; k < 600; k++) step(st, 40, false);
+  // the lamp starts over the middle of the floor, swinging up or down
+  st.lp2 = rnd() & 1 ? 0 : 0x80000000;
+  st.lx = 32 * Q + SIN[st.lp1 >>> 22] * 80;
+  st.ly = 64 * Q + SIN[st.lp2 >>> 22] * 176;
   // the set trap nearest the point under the lamp
   let t = -1;
   let best = 1 << 30;
