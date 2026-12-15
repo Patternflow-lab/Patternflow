@@ -101,7 +101,7 @@ int32_t gs[2], gpx[2], gpy[2], gtx[2], gty[2], ga[2], gtm[2], gst[2], gh[2], gfp
 uint8_t gft[2];
 int32_t gnext = 800;
 int32_t WT[W];
-int32_t CC[40], CV[5], CF[W], CG[W];
+int32_t CC[40], CV[5], CF[W], CG[W], WL[W];
 
 static uint32_t rnd() {
   rs ^= rs << 13;
@@ -706,6 +706,7 @@ void draw() {
     CF[x] = ((X - gx_ * 24) * 256) / 24;
     CG[x] = gx_ - g0;
   }
+  for (int x = 0; x < W; x++) WL[x] = waterAt(x);
   for (int y = 0; y < H; y++) {
     const int Y = y + cy0;
     const int gy_ = Y / 24;
@@ -727,7 +728,7 @@ void draw() {
       // the sky in the films of water, and in the wet the tide left
       int a = PW[q];
       const int dw = y * 256 - WT[x];
-      if (dw > 0) {
+      if (dw > 0 && y * 256 < WL[x]) {
         const int c = dw >> 3 > 170 ? 170 : dw >> 3;
         if (c > a) a = c;
       }
@@ -796,17 +797,30 @@ void draw() {
     } else
       sprite(FEMALE, (int)sizeof(FEMALE), FCOL, x, y, fx, fy);
   }
-  // the water
-  for (int x = 0; x < W; x++) {
-    const int wl = waterAt(x);
-    int y0 = wl >> 8;
-    if (y0 < 0) y0 = 0;
-    for (int y = y0; y < H; y++) {
+  // the water, clear at its edge and darker as it deepens, with the clouds in it
+  int wtop = H * 256;
+  for (int x = 0; x < W; x++)
+    if (WL[x] < wtop) wtop = WL[x];
+  int ys = wtop >> 8;
+  if (ys < 0) ys = 0;
+  for (int y = ys; y < H; y++) {
+    const int Y = y + cy0;
+    const int gy_ = Y / 24;
+    const int fy = ((Y - gy_ * 24) * 256) / 24;
+    const int o = (gy_ - h0) * 5;
+    for (int i = 0; i < 5; i++) CV[i] = CC[o + i] + (((CC[o + i + 5] - CC[o + i]) * fy) >> 8);
+    for (int x = 0; x < W; x++) {
+      const int wl = WL[x];
+      if (y < wl >> 8) continue;
       const int p = (y * W + x) * 3;
       const int dep = y * 256 - wl;
-      int a = 70 + (dep >> 6);
-      if (a > 190) a = 190;
-      blend(p, 66, 118, 136, a);
+      const int gi = CG[x];
+      int k = (CV[gi] + (((CV[gi + 1] - CV[gi]) * CF[x]) >> 8) - 80) * 2;
+      if (k < 0) k = 0;
+      if (k > 256) k = 256;
+      int a = 80 + (dep >> 5);
+      if (a > 215) a = 215;
+      blend(p, 30 + ((70 * k) >> 8), 78 + ((80 * k) >> 8), 92 + ((84 * k) >> 8), a);
       if (dep < 384)
         blend(p, 214, 226, 228, 150 - (dep >> 2) > 0 ? 150 - (dep >> 2) : 0);
       else if ((hash(x >> 1, (y + (int)(n >> 3)) >> 1) & 63u) == 0u)

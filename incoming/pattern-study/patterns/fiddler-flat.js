@@ -146,6 +146,7 @@ function newState() {
     CV: new Int32Array(5), // down the corners for one row
     CF: new Int32Array(W), // and where each column sits between them
     CG: new Int32Array(W),
+    WL: new Int32Array(W), // the water's line this frame
     SP: new Uint8Array(W * H), // glints in the standing film
     LT: new Uint8Array(W * H), // pellets, lighter
     DK: new Uint8Array(W * H), // footprints, darker
@@ -689,6 +690,7 @@ export function draw(display, params) {
     st.CF[x] = (((X - gx * 24) * 256) / 24) | 0;
     st.CG[x] = gx - g0;
   }
+  for (let x = 0; x < W; x++) st.WL[x] = waterAt(st, x);
   const B = st.BG;
   const LT = st.LT;
   const DK = st.DK;
@@ -713,7 +715,7 @@ export function draw(display, params) {
       // the sky in the films of water, and in the wet the tide left
       let a = st.PW[q];
       const dw = y * 256 - st.WT[x];
-      if (dw > 0) {
+      if (dw > 0 && y * 256 < st.WL[x]) {
         const c = dw >> 3 > 170 ? 170 : dw >> 3;
         if (c > a) a = c;
       }
@@ -778,19 +780,31 @@ export function draw(display, params) {
       sprite(F, up ? CLAW_UP : CLAW_DOWN, MCOL, cx, cy, fx, fy);
     } else sprite(F, FEMALE, FCOL, cx, cy, fx, fy);
   }
-  // the water
-  for (let x = 0; x < W; x++) {
-    const wl = waterAt(st, x);
-    let y0 = wl >> 8;
-    if (y0 < 0) y0 = 0;
-    for (let y = y0; y < H; y++) {
+  // the water, clear at its edge and darker as it deepens, with the clouds in it
+  let wtop = H * 256;
+  for (let x = 0; x < W; x++) if (st.WL[x] < wtop) wtop = st.WL[x];
+  let ys = wtop >> 8;
+  if (ys < 0) ys = 0;
+  for (let y = ys; y < H; y++) {
+    const Y = y + cy0;
+    const gy = (Y / 24) | 0;
+    const fy = (((Y - gy * 24) * 256) / 24) | 0;
+    const o = (gy - h0) * 5;
+    for (let i = 0; i < 5; i++) CV[i] = CC[o + i] + (((CC[o + i + 5] - CC[o + i]) * fy) >> 8);
+    for (let x = 0; x < W; x++) {
+      const wl = st.WL[x];
+      if (y < wl >> 8) continue;
       const p = (y * W + x) * 3;
       const dep = y * 256 - wl;
-      let a = 70 + (dep >> 6);
-      if (a > 190) a = 190;
-      blend(F, p, 66, 118, 136, a);
+      const gi = st.CG[x];
+      let k = (CV[gi] + (((CV[gi + 1] - CV[gi]) * st.CF[x]) >> 8) - 80) * 2;
+      if (k < 0) k = 0;
+      if (k > 256) k = 256;
+      let a = 80 + (dep >> 5);
+      if (a > 215) a = 215;
+      blend(F, p, 30 + ((70 * k) >> 8), 78 + ((80 * k) >> 8), 92 + ((84 * k) >> 8), a);
       if (dep < 384) blend(F, p, 214, 226, 228, 150 - (dep >> 2) > 0 ? 150 - (dep >> 2) : 0);
-      else if (((hash(x >> 1, (y + (st.n >> 3)) >> 1) & 63) === 0)) blend(F, p, 170, 196, 206, 120);
+      else if ((hash(x >> 1, (y + (st.n >> 3)) >> 1) & 63) === 0) blend(F, p, 170, 196, 206, 120);
     }
   }
   drawGulls(st, F);
