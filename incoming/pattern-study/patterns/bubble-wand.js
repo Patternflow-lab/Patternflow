@@ -273,7 +273,7 @@ function lerp5(T, k) {
   const f = k & 1023;
   return T[i] + (((T[i + 1] - T[i]) * f) >> 10);
 }
-const LIFE = [4000, 12000, 30000, 45000, 60000];
+const LIFE = [2500, 9000, 30000, 45000, 60000];
 const DRAIN = [2500, 6000, 14000, 26000, 40000];
 const PRT = [500, 800, 1200, 1800, 2600]; // ms for the swell on a tube to grow e-fold
 
@@ -283,7 +283,7 @@ function airX(st, x, y) {
   const w1 = SIN[((t * 7) >> 8) & 1023];
   const w2 = SIN[(((t * 11) >> 8) + 300) & 1023];
   const e = SIN[(((y >> 12) * 24 + ((t * 5) >> 8)) & 1023)];
-  const w0 = SIN[((t >> 9) + 700) & 1023]; // a lean that turns over nine minutes
+  const w0 = SIN[((t >> 10) + 964) & 1023]; // a lean that turns over eighteen minutes
   return ((w0 * 40 + w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (st.gust >> 4);
 }
 function airY(st, x) {
@@ -438,7 +438,7 @@ function wand(st) {
   const k1 = st.k1s;
   // the hands sway
   const t = st.tms;
-  st.lx = (32 << 12) + ((SIN[((t >> 9) + 700) & 1023] * 10 + SIN[((t * 3) >> 8) & 1023] * 5 + SIN[(((t * 8) >> 8) + 200) & 1023] * 3) >> 2);
+  st.lx = (32 << 12) + ((SIN[((t >> 10) + 964) & 1023] * 10 + SIN[((t * 3) >> 8) & 1023] * 5 + SIN[(((t * 8) >> 8) + 200) & 1023] * 3) >> 2);
   st.ly = (15 << 12) + ((SIN[(((t * 5) >> 8) + 600) & 1023] * 3) >> 3);
   const Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 640) >> 12);
   if (st.ws === 0) {
@@ -499,7 +499,7 @@ function tube(st) {
       st.tp[j] = st.tph;
       st.tph = (st.tph + st.dph) & 1023;
       // glycerin makes a thicker film: paler at first, slower to drain
-      const lo = 180 + ((st.k2s * 120) >> 10);
+      const lo = 120 + ((st.k2s * 150) >> 10);
       st.thx += (rnd() % 61) - 30;
       if (st.thx < lo) st.thx = lo;
       if (st.thx > lo + 400) st.thx = lo + 400;

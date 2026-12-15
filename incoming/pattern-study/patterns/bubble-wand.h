@@ -50,7 +50,7 @@ constexpr int NB = 29;
 constexpr int SP = 10240;
 constexpr int SPM = 717;
 constexpr int DRN = 150;
-static const int32_t LIFE[5] = {4000, 12000, 30000, 45000, 60000};
+static const int32_t LIFE[5] = {2500, 9000, 30000, 45000, 60000};
 static const int32_t DRAIN[5] = {2500, 6000, 14000, 26000, 40000};
 static const int32_t PRT[5] = {500, 800, 1200, 1800, 2600};
 
@@ -225,7 +225,7 @@ static int32_t airX(int32_t x, int32_t y) {
   const int32_t w1 = SIN[tsh(t, 7u, 8) & 1023];
   const int32_t w2 = SIN[(tsh(t, 11u, 8) + 300) & 1023];
   const int32_t e = SIN[((y >> 12) * 24 + tsh(t, 5u, 8)) & 1023];
-  const int32_t w0 = SIN[(tsh(t, 1u, 9) + 700) & 1023];
+  const int32_t w0 = SIN[(tsh(t, 1u, 10) + 964) & 1023];
   return ((w0 * 40 + w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (gust >> 4);
 }
 static int32_t airY(int32_t x) {
@@ -379,7 +379,7 @@ static void pinch(int k) {
 static void wand() {
   const int32_t k1 = k1s;
   const uint32_t t = tms;
-  lx = (32 << 12) + ((SIN[(tsh(t, 1u, 9) + 700) & 1023] * 10 + SIN[tsh(t, 3u, 8) & 1023] * 5 + SIN[(tsh(t, 8u, 8) + 200) & 1023] * 3) >> 2);
+  lx = (32 << 12) + ((SIN[(tsh(t, 1u, 10) + 964) & 1023] * 10 + SIN[tsh(t, 3u, 8) & 1023] * 5 + SIN[(tsh(t, 8u, 8) + 200) & 1023] * 3) >> 2);
   ly = (15 << 12) + ((SIN[(tsh(t, 5u, 8) + 600) & 1023] * 3) >> 3);
   const int32_t Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 640) >> 12);
   if (ws == 0) {
@@ -438,7 +438,7 @@ static void tube() {
       tA[j] = 500 + (int32_t)(rnd() % 300u);
       tp[j] = tph;
       tph = (tph + dph) & 1023;
-      const int32_t lo = 180 + ((k2s * 120) >> 10);
+      const int32_t lo = 120 + ((k2s * 150) >> 10);
       thx += (int32_t)(rnd() % 61u) - 30;
       if (thx < lo) thx = lo;
       if (thx > lo + 400) thx = lo + 400;
