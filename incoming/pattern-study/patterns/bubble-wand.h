@@ -66,6 +66,7 @@ int32_t CT[256];
 uint8_t EF[4096], EB[4096];
 uint8_t BGR[H], BGG[H], BGB[H];
 uint8_t GLO[192];
+int32_t RCP[512];
 
 uint8_t* FB = nullptr;
 int16_t* PB = nullptr;
@@ -75,6 +76,8 @@ int8_t* US = nullptr;
 int8_t* VS = nullptr;
 uint16_t* HS = nullptr;
 int32_t* AS = nullptr;
+uint8_t* BGF = nullptr; // the night behind, worked out once
+static int16_t RX0[H], RX1[H]; // the LEDs some body claimed, row by row
 
 static uint32_t rs = 1;
 static bool built = false;
@@ -112,8 +115,9 @@ static uint32_t rnd() {
 
 static int32_t isqrt(int64_t n) {
   if (n <= 0) return 0;
-  int64_t x = n;
-  int64_t y = (x + 1) >> 1;
+  int64_t x = 1;
+  while (x * x < n) x *= 2;
+  int64_t y = (x + n / x) >> 1;
   while (y < x) {
     x = y;
     y = (x + n / x) >> 1;
@@ -196,6 +200,8 @@ static void tables() {
     BGG[y] = (uint8_t)(4 + (y >> 5));
     BGB[y] = (uint8_t)(12 + (y >> 3));
   }
+  RCP[0] = 0;
+  for (int i = 1; i < 512; i++) RCP[i] = 65536 / i;
   for (int i = 0; i < 192; i++) {
     const int t = i < 96 ? 96 - i : 0;
     GLO[i] = (uint8_t)((t * t) >> 8);
@@ -718,7 +724,25 @@ void setup() {
   if (!VS) VS = (int8_t*)PFMem::alloc(W * H);
   if (!HS) HS = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
   if (!AS) AS = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
+  if (!BGF) BGF = (uint8_t*)PFMem::alloc(W * H * 3);
   tables();
+  if (BGF)
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++) {
+        const int gl = GLO[x + y];
+        const int r = BGR[y] + gl;
+        const int g = BGG[y] + ((gl * 3) >> 2);
+        const int b = BGB[y] + (gl >> 1);
+        uint8_t* q = BGF + (y * W + x) * 3;
+        q[0] = (uint8_t)(r > 255 ? 255 : r);
+        q[1] = (uint8_t)(g > 255 ? 255 : g);
+        q[2] = (uint8_t)(b > 255 ? 255 : b);
+      }
+  for (int i = 0; i < W * H; i++) {
+    PB[i] = 32767;
+    IDB[i] = NONE;
+    ID2[i] = NONE;
+  }
   tms = 0;
   acc = 0;
   k1s = 0;
@@ -759,7 +783,7 @@ void setup() {
 }
 
 static void advance(float dt) {
-  if (!built || !FB || !PB || !IDB || !ID2 || !US || !VS || !HS || !AS) return;
+  if (!built || !FB || !PB || !IDB || !ID2 || !US || !VS || !HS || !AS || !BGF) return;
   const float k1 = loopK < -1.0f ? -1.0f : loopK > 1.0f ? 1.0f : loopK;
   const float k2 = glycerin < 0.0f ? 0.0f : glycerin > 4.0f ? 4.0f : glycerin;
   const float k3 = cling < -1.0f ? -1.0f : cling > 1.0f ? 1.0f : cling;
@@ -807,6 +831,10 @@ static inline void claim(int px, int id, int32_t p, int32_t us, int32_t vs, int3
     if (IDB[px] != NONE && IDB[px] != id) ID2[px] = IDB[px];
     PB[px] = (int16_t)p;
     IDB[px] = (uint8_t)id;
+    const int ry = px >> 6;
+    const int rx = px & 63;
+    if (rx < RX0[ry]) RX0[ry] = (int16_t)rx;
+    if (rx > RX1[ry]) RX1[ry] = (int16_t)rx;
     US[px] = (int8_t)(us > 254 ? 127 : us < -256 ? -128 : us >> 1);
     VS[px] = (int8_t)(vs > 254 ? 127 : vs < -256 ? -128 : vs >> 1);
     HS[px] = (uint16_t)h;
@@ -900,6 +928,7 @@ static void drawSegment(int id, int32_t ax4, int32_t ay4, int32_t ra, int32_t ha
   const int32_t ex = bx4 - ax4;
   const int32_t ey = by4 - ay4;
   const int32_t L2 = ex * ex + ey * ey;
+  const int32_t iL = L2 > 0 ? 268435456 / L2 : 0;
   int32_t ds = (sb - sa) & 65535;
   if (ds > 32767) ds -= 65536;
   for (int y = y0; y <= y1; y++) {
@@ -908,13 +937,13 @@ static void drawSegment(int id, int32_t ax4, int32_t ay4, int32_t ra, int32_t ha
       const int32_t pxq = x * 16 + 8 - ax4;
       const int32_t dot = pxq * ex + py * ey;
       int32_t t = 0;
-      if (L2 > 0 && dot > 0) t = dot >= L2 ? 4096 : (dot * 4096) / L2;
+      if (L2 > 0 && dot > 0) t = dot >= L2 ? 4096 : (dot * iL) >> 16;
       const int32_t dx = pxq - ((ex * t) >> 12);
       const int32_t dy = py - ((ey * t) >> 12);
       const int32_t r = ra + (((rb - ra) * t) >> 12);
       const int32_t r4 = r >> 4;
       if (abs(dx) > r4 || abs(dy) > r4) continue;
-      const int32_t ir = 65536 / r4;
+      const int32_t ir = r4 < 512 ? RCP[r4] : 65536 / r4;
       const int32_t us = (dx * ir) >> 8;
       const int32_t vs = (dy * ir) >> 8;
       const int32_t rr = us * us + vs * vs;
@@ -961,15 +990,14 @@ static void soft(int32_t ax, int32_t ay, int32_t bx2, int32_t by2, int r, int g,
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !FB || !PB || !IDB || !ID2 || !US || !VS || !HS || !AS) {
+  if (!built || !FB || !PB || !IDB || !ID2 || !US || !VS || !HS || !AS || !BGF) {
     PFCanvas::present();
     return;
   }
   if (!filled) advance(0.0f);
-  for (int i = 0; i < W * H; i++) {
-    PB[i] = 32767;
-    IDB[i] = NONE;
-    ID2[i] = NONE;
+  for (int y = 0; y < H; y++) {
+    RX0[y] = W;
+    RX1[y] = -1;
   }
   const uint32_t t = tms;
   for (int b = 0; b < NB; b++) {
@@ -988,26 +1016,39 @@ void draw() {
   for (int f = 0; f < MF; f++) {
     const int n = fn[f];
     const int o = f * FN;
-    for (int j = 0; j + 1 < n; j++)
-      drawSegment(TUBE + 1 + f, fx[o + j] >> 8, fy[o + j] >> 8, fr[o + j], fh[o + j], fs[o + j], fx[o + j + 1] >> 8, fy[o + j + 1] >> 8, fr[o + j + 1], fh[o + j + 1], fs[o + j + 1]);
+    for (int j = 0; j + 1 < n;) {
+      const int a = o + j;
+      int s = 1 + (fr[a] >> 10);
+      if (s > 4) s = 4;
+      if (j + s > n - 1) s = n - 1 - j;
+      const int b = a + s;
+      drawSegment(TUBE + 1 + f, fx[a] >> 8, fy[a] >> 8, fr[a], fh[a], fs[a], fx[b] >> 8, fy[b] >> 8, fr[b], fh[b], fs[b]);
+      j += s;
+    }
     if (n == 1) drawSegment(TUBE + 1 + f, fx[o] >> 8, fy[o] >> 8, fr[o], fh[o], fs[o], fx[o] >> 8, fy[o] >> 8, fr[o], fh[o], fs[o]);
   }
-  for (int j = 0; j + 1 < nt; j++)
-    drawSegment(TUBE, tx[j] >> 8, ty[j] >> 8, radiusAt(j), th[j], ts[j], tx[j + 1] >> 8, ty[j + 1] >> 8, radiusAt(j + 1), th[j + 1], ts[j + 1]);
+  for (int j = 0; j + 1 < nt;) {
+    const int32_t ra = radiusAt(j);
+    int s = 1 + (ra >> 10);
+    if (s > 4) s = 4;
+    if (j + s > nt - 1) s = nt - 1 - j;
+    const int k = j + s;
+    drawSegment(TUBE, tx[j] >> 8, ty[j] >> 8, ra, th[j], ts[j], tx[k] >> 8, ty[k] >> 8, radiusAt(k), th[k], ts[k]);
+    j = k;
+  }
   if (nt > 0 && R > 256) drawSegment(TUBE, tx[nt - 1] >> 8, ty[nt - 1] >> 8, radiusAt(nt - 1), th[nt - 1], ts[nt - 1], lx >> 8, ly >> 8, R, thx << 4, sc);
-  int px = 0;
-  uint8_t* o = FB;
+  // the background is copied whole; only the LEDs a body claimed are shaded
   for (int y = 0; y < H; y++) {
-    const int br0 = BGR[y];
-    const int bg0 = BGG[y];
-    const int bb0 = BGB[y];
-    for (int x = 0; x < W; x++, px++, o += 3) {
-      const int gl = GLO[x + y];
-      int Rr = br0 + gl;
-      int G = bg0 + ((gl * 3) >> 2);
-      int B = bb0 + (gl >> 1);
+    memcpy(FB + y * W * 3, BGF + y * W * 3, W * 3);
+    const int xe = RX1[y];
+    int px = y * W + RX0[y];
+    uint8_t* o = FB + px * 3;
+    for (int x = RX0[y]; x <= xe; x++, px++, o += 3) {
       const int id = IDB[px];
       if (id != NONE) {
+        int Rr = o[0];
+        int G = o[1];
+        int B = o[2];
         const int32_t us = US[px] * 2;
         const int32_t vs = VS[px] * 2;
         int32_t ri = (us * us + vs * vs) >> 8;
@@ -1073,10 +1114,13 @@ void draw() {
             }
           }
         }
+        PB[px] = 32767;
+        IDB[px] = NONE;
+        ID2[px] = NONE;
+        o[0] = (uint8_t)(Rr > 255 ? 255 : Rr);
+        o[1] = (uint8_t)(G > 255 ? 255 : G);
+        o[2] = (uint8_t)(B > 255 ? 255 : B);
       }
-      o[0] = (uint8_t)(Rr > 255 ? 255 : Rr);
-      o[1] = (uint8_t)(G > 255 ? 255 : G);
-      o[2] = (uint8_t)(B > 255 ? 255 : B);
     }
   }
   const int32_t lx4 = lx >> 8;

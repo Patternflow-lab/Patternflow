@@ -40,10 +40,12 @@ for (let i = 0; i < 512; i++) {
   SIN[i + 512] = -q;
 }
 
+// Newton from the first power of two at or above the root, so it takes a few steps
 function isqrt(n) {
   if (n <= 0) return 0;
-  let x = n;
-  let y = (x + 1) >> 1;
+  let x = 1;
+  while (x * x < n) x *= 2;
+  let y = (x + ((n / x) | 0)) >> 1;
   while (y < x) {
     x = y;
     y = (x + ((n / x) | 0)) >> 1;
@@ -140,6 +142,9 @@ for (let y = 0; y < H; y++) {
   BGG[y] = 4 + (y >> 5);
   BGB[y] = 12 + (y >> 3);
 }
+// 65536 / n, so a capsule finds its radius without a divide
+const RCP = new Int32Array(512);
+for (let i = 1; i < 512; i++) RCP[i] = (65536 / i) | 0;
 const GLO = new Uint8Array(192);
 for (let i = 0; i < 192; i++) {
   const t = i < 96 ? 96 - i : 0;
@@ -233,9 +238,9 @@ function newState() {
     sl: new Int32Array(MS),
     // the frame
     FB: new Uint8Array(W * H * 3),
-    PB: new Int16Array(W * H),
-    ID: new Uint8Array(W * H),
-    ID2: new Uint8Array(W * H),
+    PB: new Int16Array(W * H).fill(32767),
+    ID: new Uint8Array(W * H).fill(NONE),
+    ID2: new Uint8Array(W * H).fill(NONE),
     US: new Int8Array(W * H),
     VS: new Int8Array(W * H),
     HS: new Uint16Array(W * H),
@@ -917,6 +922,7 @@ function drawSegment(st, id, ax4, ay4, ra, ha, sa, bx4, by4, rb, hb, sb) {
   const ex = bx4 - ax4;
   const ey = by4 - ay4;
   const L2 = ex * ex + ey * ey;
+  const iL = L2 > 0 ? (268435456 / L2) | 0 : 0;
   let ds = (sb - sa) & 65535;
   if (ds > 32767) ds -= 65536;
   for (let y = y0; y <= y1; y++) {
@@ -925,13 +931,13 @@ function drawSegment(st, id, ax4, ay4, ra, ha, sa, bx4, by4, rb, hb, sb) {
       const pxq = x * 16 + 8 - ax4;
       const dot = pxq * ex + py * ey;
       let t = 0;
-      if (L2 > 0 && dot > 0) t = dot >= L2 ? 4096 : ((dot * 4096) / L2) | 0;
+      if (L2 > 0 && dot > 0) t = dot >= L2 ? 4096 : (dot * iL) >> 16;
       const dx = pxq - ((ex * t) >> 12);
       const dy = py - ((ey * t) >> 12);
       const r = ra + (((rb - ra) * t) >> 12);
       const r4 = r >> 4;
       if (Math.abs(dx) > r4 || Math.abs(dy) > r4) continue;
-      const ir = (65536 / r4) | 0;
+      const ir = r4 < 512 ? RCP[r4] : (65536 / r4) | 0;
       const us = (dx * ir) >> 8;
       const vs = (dy * ir) >> 8;
       const rr = us * us + vs * vs;
@@ -983,11 +989,6 @@ export function draw(display, params) {
   const PB = st.PB;
   const ID = st.ID;
   const ID2 = st.ID2;
-  for (let i = 0; i < W * H; i++) {
-    PB[i] = 32767;
-    ID[i] = NONE;
-    ID2[i] = NONE;
-  }
   // swirl waves turn slowly on every body
   const t = st.tms;
   for (let b = 0; b < NB; b++) {
@@ -1006,14 +1007,29 @@ export function draw(display, params) {
   for (let f = 0; f < MF; f++) {
     const n = st.fn[f];
     const o = f * FN;
-    for (let j = 0; j + 1 < n; j++)
-      drawSegment(st, TUBE + 1 + f, st.fx[o + j] >> 8, st.fy[o + j] >> 8, st.fr[o + j], st.fh[o + j], st.fs[o + j], st.fx[o + j + 1] >> 8, st.fy[o + j + 1] >> 8, st.fr[o + j + 1], st.fh[o + j + 1], st.fs[o + j + 1]);
+    for (let j = 0; j + 1 < n; ) {
+      const a = o + j;
+      let s = 1 + (st.fr[a] >> 10);
+      if (s > 4) s = 4;
+      if (j + s > n - 1) s = n - 1 - j;
+      const b = a + s;
+      drawSegment(st, TUBE + 1 + f, st.fx[a] >> 8, st.fy[a] >> 8, st.fr[a], st.fh[a], st.fs[a], st.fx[b] >> 8, st.fy[b] >> 8, st.fr[b], st.fh[b], st.fs[b]);
+      j += s;
+    }
     if (n === 1) drawSegment(st, TUBE + 1 + f, st.fx[o] >> 8, st.fy[o] >> 8, st.fr[o], st.fh[o], st.fs[o], st.fx[o] >> 8, st.fy[o] >> 8, st.fr[o], st.fh[o], st.fs[o]);
   }
   // the tube, from its old end to the loop
   const nt = st.nt;
-  for (let j = 0; j + 1 < nt; j++)
-    drawSegment(st, TUBE, st.tx[j] >> 8, st.ty[j] >> 8, radiusAt(st, j), st.th[j], st.ts[j], st.tx[j + 1] >> 8, st.ty[j + 1] >> 8, radiusAt(st, j + 1), st.th[j + 1], st.ts[j + 1]);
+  // a fat tube is drawn a few nodes a capsule: its capsules overlap less
+  for (let j = 0; j + 1 < nt; ) {
+    const ra = radiusAt(st, j);
+    let s = 1 + (ra >> 10);
+    if (s > 4) s = 4;
+    if (j + s > nt - 1) s = nt - 1 - j;
+    const k = j + s;
+    drawSegment(st, TUBE, st.tx[j] >> 8, st.ty[j] >> 8, ra, st.th[j], st.ts[j], st.tx[k] >> 8, st.ty[k] >> 8, radiusAt(st, k), st.th[k], st.ts[k]);
+    j = k;
+  }
   if (nt > 0 && st.R > 256) drawSegment(st, TUBE, st.tx[nt - 1] >> 8, st.ty[nt - 1] >> 8, radiusAt(st, nt - 1), st.th[nt - 1], st.ts[nt - 1], st.lx >> 8, st.ly >> 8, st.R, st.thx << 4, st.sc);
   // shade
   let px = 0;
@@ -1095,6 +1111,10 @@ export function draw(display, params) {
             }
           }
         }
+        // the buffers are left clear for the next frame
+        PB[px] = 32767;
+        ID[px] = NONE;
+        ID2[px] = NONE;
       }
       FB[o] = R > 255 ? 255 : R;
       FB[o + 1] = G > 255 ? 255 : G;
