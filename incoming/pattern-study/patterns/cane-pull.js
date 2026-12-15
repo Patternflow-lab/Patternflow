@@ -22,7 +22,7 @@ const DM = 8; // levels kept, the oldest first to go
 const NT = [4, 5, 6, 8, 10]; // lengths round the middle at Pieces 0 to 4
 const MT = [4096, 4096, 4014, 2488, 1795]; // radius of a length against the middle one, Q12
 const LRB = 380591; // log2 of 56 in Q16: a cane begins with its middle piece 56 LED across the radius and ends with all of it there
-const VZ = 13; // the pull, Q16 octaves a millisecond (a fifth of an octave a second)
+const VZ = 14; // the pull, Q16 octaves a millisecond (a fifth of an octave a second on average)
 const EXP2 = [65536, 66250, 66971, 67700, 68438, 69183, 69936, 70698, 71468, 72246, 73032, 73828, 74632, 75444, 76266, 77096, 77936, 78785, 79642, 80510, 81386, 82273, 83169, 84074, 84990, 85915, 86851, 87796, 88752, 89719, 90696, 91684, 92682, 93691, 94711, 95743, 96785, 97839, 98905, 99982, 101070, 102171, 103283, 104408, 105545, 106694, 107856, 109031, 110218, 111418, 112631, 113858, 115098, 116351, 117618, 118899, 120194, 121502, 122825, 124163, 125515, 126882, 128263, 129660, 131072];
 const LOG2 = [0, 1466, 2909, 4331, 5732, 7112, 8473, 9814, 11136, 12440, 13727, 14996, 16248, 17484, 18704, 19909, 21098, 22272, 23433, 24579, 25711, 26830, 27936, 29029, 30109, 31178, 32234, 33279, 34312, 35334, 36346, 37346, 38336, 39316, 40286, 41246, 42196, 43137, 44068, 44990, 45904, 46809, 47705, 48593, 49472, 50344, 51207, 52063, 52911, 53751, 54584, 55410, 56229, 57040, 57845, 58643, 59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794, 65536];
 // atan of 2^-i in 1/65536 of a turn, for the vectoring CORDIC
@@ -385,7 +385,9 @@ export function update(dt, input, params) {
   const tp = st.tp;
   shape(st, tp, st.k1s, st.ni, st.k3s, st.k4s);
   st.lt = lg2(st.T[tp]);
-  st.z -= VZ * ms;
+  // the pull quickens as the cane thins, the way a pulled rod necks: 0.6 of
+  // VZ while the lengths are laid, 1.4 of it when the sheet is on
+  st.z -= (VZ * ms * (2458 + ((3277 * st.u) >> 12))) >> 12;
   let u = (((LRB - st.z) * 4096) / st.lt) | 0;
   if (u >= 4096) {
     // bundled and wrapped: it becomes the middle piece of the next
@@ -425,7 +427,7 @@ function ring(st, i, top, s) {
   let dm = 0;
   if (top) for (let j = 0; j < st.n[i]; j++) if (st.doff[j] < 49152 && st.doff[j] > dm) dm = st.doff[j];
   st.rlo = st.rr[i] - st.m[i] - ma;
-  st.rhi = st.rr[i] + dm + 3 * st.m[i] + 2 * ma;
+  st.rhi = st.rr[i] + dm + (st.pe[i] > 0 ? 2 : 1) * st.m[i] + 2 * ma; // a petal is 1.4 times as wide at its outer end
 }
 
 // what lies at radius r apart from the pieces: soft sugar, the sheet or the slab

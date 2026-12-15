@@ -42,7 +42,7 @@ constexpr int DM = 8;
 constexpr int NT[5] = {4, 5, 6, 8, 10};
 constexpr int MT[5] = {4096, 4096, 4014, 2488, 1795};
 constexpr int LRB = 380591;
-constexpr int VZ = 13;
+constexpr int VZ = 14;
 constexpr int EXP2[65] = {65536, 66250, 66971, 67700, 68438, 69183, 69936, 70698, 71468, 72246, 73032, 73828, 74632, 75444, 76266, 77096, 77936, 78785, 79642, 80510, 81386, 82273, 83169, 84074, 84990, 85915, 86851, 87796, 88752, 89719, 90696, 91684, 92682, 93691, 94711, 95743, 96785, 97839, 98905, 99982, 101070, 102171, 103283, 104408, 105545, 106694, 107856, 109031, 110218, 111418, 112631, 113858, 115098, 116351, 117618, 118899, 120194, 121502, 122825, 124163, 125515, 126882, 128263, 129660, 131072};
 constexpr int LOG2[65] = {0, 1466, 2909, 4331, 5732, 7112, 8473, 9814, 11136, 12440, 13727, 14996, 16248, 17484, 18704, 19909, 21098, 22272, 23433, 24579, 25711, 26830, 27936, 29029, 30109, 31178, 32234, 33279, 34312, 35334, 36346, 37346, 38336, 39316, 40286, 41246, 42196, 43137, 44068, 44990, 45904, 46809, 47705, 48593, 49472, 50344, 51207, 52063, 52911, 53751, 54584, 55410, 56229, 57040, 57845, 58643, 59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794, 65536};
 constexpr int CAT[16] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0};
@@ -57,12 +57,11 @@ constexpr int THEMES[NTH][2] = {{1, 2}, {4, 3}, {5, 7}, {6, 11}, {9, 1}, {7, 10}
 
 float pinch = 0.0f, pieces = 2.0f, twist = 0.0f, skin = 0.06f;  // where the Lab opens them
 
-static int16_t SIN[4096];
 static int16_t ATAN[1025];
 static int16_t SQ[1024];
 static int32_t RCP[1025];
 static int32_t CJT[110];
-static int PX[FRAME_W];
+static int32_t CS[4096];
 static bool built = false;
 static int32_t* RA = nullptr;
 static int32_t* TEX[2] = {nullptr, nullptr};
@@ -86,13 +85,16 @@ static int Lb1[DM], Lb2[DM], Lfill[DM], Lc1[DM], Lc2[DM], Lc3[DM], Lavg[DM], Lca
 static int doff[10];
 static int fr = 0, wa = 0, ws = 0;
 
+// sine in Q14, 4096 steps a turn, from Bhaskara's rational approximation in integers
+static int sinq(int k) {
+  const int i = k & 2047;
+  const int v = i * (2048 - i);
+  const int q = (int)(((int64_t)v * 262144) / (20971520 - 4 * v));
+  return k < 2048 ? q : -q;
+}
+
 static void buildTables() {
-  for (int i = 0; i < 2048; i++) {
-    const int v = i * (2048 - i);
-    const int q = (int)(((int64_t)v * 262144) / (20971520 - 4 * v));
-    SIN[i] = (int16_t)q;
-    SIN[i + 2048] = (int16_t)-q;
-  }
+  for (int k = 0; k < 4096; k++) CS[k] = (int32_t)(((uint32_t)(uint16_t)sinq((k + 1024) & 4095) << 16) | (uint16_t)sinq(k));
   for (int t = 0; t <= 1024; t++) {
     int x = 1 << 20;
     int y = t << 10;
@@ -344,7 +346,7 @@ static void advance(float dt) {
   }
   shape(tp, k1s, ni, k3s, k4s);
   lt = lg2(LT[tp]);
-  z -= VZ * ms;
+  z -= (VZ * ms * (2458 + ((3277 * uu) >> 12))) >> 12;
   int u = ((LRB - z) * 4096) / lt;
   if (u >= 4096) {
     bake(tp, TEX[cur], TEX[cur ^ 1]);
@@ -392,7 +394,7 @@ static void ring(int i, bool top, int s) {
     for (int j = 0; j < Ln[i]; j++)
       if (doff[j] < 49152 && doff[j] > dm) dm = doff[j];
   rlo = Lrr[i] - Lm[i] - ma;
-  rhi = Lrr[i] + dm + 3 * Lm[i] + 2 * ma;
+  rhi = Lrr[i] + dm + (Lpe[i] > 0 ? 2 : 1) * Lm[i] + 2 * ma;
 }
 
 static int base(int i, bool top, int r, int th, int s) {
@@ -439,11 +441,12 @@ static inline int shade(int i, bool top, int r, int th, int x, int y, int s, con
   const int dl = ((a0 - CJT[n * 10 + j] + 32768) & 65535) - 32768;
   const int da = dl & 65535;
   const int rr = top ? Lrr[i] + doff[j] : Lrr[i];
-  const int u = ((r * SIN[((da >> 4) + 1024) & 4095]) >> 14) - rr;
+  const int cs = CS[da >> 4];
+  const int u = ((r * (cs >> 16)) >> 14) - rr;
   const int im = Lim[i];
   const int qu = (u * im) >> 12;
   if (qu > 8192 || qu < -8192) return base(i, top, r, th, s);
-  const int v = (r * SIN[(da >> 4) & 4095]) >> 14;
+  const int v = (r * (int16_t)(cs & 65535)) >> 14;
   int qv = (v * im) >> 12;
   const int pe = Lpe[i];
   if (pe > 0) {
@@ -494,6 +497,44 @@ static void bake(int i, const int32_t* src, int32_t* dst) {
   }
 }
 
+struct Top {
+  int fill, op, b1, b2, c1, c2, c3, T, fr, wa, ws;
+};
+
+// base() for the top level, from numbers held for the frame
+static inline int baseTop(const Top& B, int r, int th, int s) {
+  if (r < B.op) {
+    if (B.fr >= B.op) return B.fill;
+    if (B.fr <= 0) return BOARD;
+    const int d = ((B.fr - r) * s) >> 12;
+    return d >= 128 ? B.fill : d <= -128 ? BOARD : mix(BOARD, B.fill, 128 + d);
+  }
+  int c;
+  if (r < B.b1) c = B.c1;
+  else if (r < B.b2) c = B.c2;
+  else c = B.c3;
+  const int d1 = ((r - B.b1) * s) >> 12;
+  if (d1 > -128 && d1 < 128) c = mix(B.c1, B.c2, 128 + d1);
+  const int d2 = ((r - B.b2) * s) >> 12;
+  if (d2 > -128 && d2 < 128) c = mix(B.c2, B.c3, 128 + d2);
+  const int d0 = ((r - B.op) * s) >> 12;
+  if (d0 < 128) c = mix(B.fill, c, 128 + d0);
+  const int de = ((B.T - r) * s) >> 12;
+  if (de < 128) c = mix(BOARD, c, 128 + de);
+  if (B.wa < 65536) {
+    const int a = (th - B.ws) & 65535;
+    const int lead = ((((((B.wa - a) * r) >> 16) * s) >> 12) * 201) >> 5;
+    c = lead <= -128 ? BOARD : lead >= 128 ? c : mix(BOARD, c, 128 + lead);
+  }
+  return c;
+}
+
+static inline int mipOf(int cs) { return cs >= 7168 ? 0 : cs >= 3584 ? 1 : cs >= 1792 ? 2 : 3; }
+
+static int MX[FRAME_W];
+static int MY[FRAME_H];
+
+// shade(tp, true, ...) for every LED, with the frame's numbers held in locals
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!ready()) {
@@ -504,14 +545,105 @@ void draw() {
   const int s = s8;
   const int step = (1 << 28) / s;
   const int32_t* tex = TEX[cur];
-  ring(tp, true, s);
-  for (int x = 0; x < FRAME_W; x++) PX[x] = ((2 * x - 63) * step) >> 9;
-  int p = 0;
+  const int i = tp;
+  ring(i, true, s);
+  const int lo = rlo, hi = rhi;
+  const Top B = {Lfill[i], Lop[i], Lb1[i], Lb2[i], Lc1[i], Lc2[i], Lc3[i], LT[i], fr, wa, ws};
+  const int n = Ln[i], tw = Ltw[i], r0 = Lr0[i], im = Lim[i], pe = Lpe[i];
+  const int pl = (Lm[i] * s) >> 12;
+  int rrj[10];
+  for (int j = 0; j < n; j++) rrj[j] = Lrr[i] + doff[j];
+  const int32_t* cjt = CJT + n * 10;
+  const int km = mipOf(s);
+  const int mR = MR[km], mE = 2 * MR[km] - 1;
+  const int32_t* tm = tex + MO[km];
+  const int kp = mipOf(pl);
+  const int pR = MR[kp], pE = 2 * MR[kp] - 1, pW = 2 * MR[kp];
+  const int32_t* tq = tex + MO[kp];
+  for (int x = 0; x < FRAME_W; x++) {
+    const int px = ((2 * x - 63) * step) >> 9;
+    int tx = ((px + 4096) * mR) >> 12;
+    MX[x] = tx < 0 ? 0 : tx > mE ? mE : tx;
+  }
   for (int y = 0; y < FRAME_H; y++) {
     const int py = ((2 * y - 127) * step) >> 9;
+    int ty = ((py + 4096) * mR) >> 12;
+    MY[y] = (ty < 0 ? 0 : ty > mE ? mE : ty) * 2 * mR;
+  }
+  // the farthest LED radius (Q8) still wholly inside the middle piece
+  int in8 = 0, out8 = 18432;
+  while (out8 - in8 > 1) {
+    const int mid = (in8 + out8) >> 1;
+    const int r = (mid * step) >> 16;
+    if ((((4096 - r) * s) >> 12) >= 128) in8 = mid;
+    else out8 = mid;
+  }
+  // and the nearest past the middle piece's rim, and past the slab's edge and every length
+  int rim8 = in8, past8 = 18432;
+  while (past8 - rim8 > 1) {
+    const int mid = (rim8 + past8) >> 1;
+    const int r = (mid * step) >> 16;
+    if ((((4096 - r) * s) >> 12) > -128) rim8 = mid;
+    else past8 = mid;
+  }
+  int near8 = in8, far8 = 18432;
+  while (far8 - near8 > 1) {
+    const int mid = (near8 + far8) >> 1;
+    const int r = (mid * step) >> 16;
+    if (r > hi && (((B.T - r) * s) >> 12) <= -128) far8 = mid;
+    else near8 = mid;
+  }
+  int p = 0;
+  for (int y = 0; y < FRAME_H; y++) {
+    const int my = MY[y];
     for (int x = 0; x < FRAME_W; x++, p++) {
       const int ra = RA[p];
-      const int c = shade(tp, true, ((ra >> 16) * step) >> 16, ra & 65535, PX[x], py, s, tex);
+      const int r8 = ra >> 16;
+      int c;
+      if (r8 <= in8) c = tm[my + MX[x]];
+      else if (r8 >= far8) c = BOARD;
+      else {
+        const int r = (r8 * step) >> 16;
+        const int th = ra & 65535;
+        if (r8 < past8) c = mix(baseTop(B, r, th, s), tm[my + MX[x]], 128 + (((4096 - r) * s) >> 12));
+        else if (r < lo || r > hi) c = baseTop(B, r, th, s);
+        else {
+          const int t2 = tw ? (th - ((tw * (r - 4096)) >> 12)) & 65535 : th;
+          const int a0 = (t2 - r0) & 65535;
+          int j = (a0 * n + 32768) >> 16;
+          if (j >= n) j -= n;
+          const int dl = ((a0 - cjt[j] + 32768) & 65535) - 32768;
+          const int da = dl & 65535;
+          const int cs = CS[da >> 4];  // cosine above, sine below
+          const int u = ((r * (cs >> 16)) >> 14) - rrj[j];
+          const int qu = (u * im) >> 12;
+          if ((unsigned)(qu + 8192) > 16384u) c = baseTop(B, r, th, s);
+          else {
+            const int v = (r * (int16_t)(cs & 65535)) >> 14;
+            int qv = (v * im) >> 12;
+            if (pe > 0) {
+              int w = 4096 + ((pe * (((2355 * qu) >> 12) - 717)) >> 12);
+              if (w < 820) w = 820;
+              if (w > 16384) w = 16384;
+              qv = (qv * RCP[w >> 4]) >> 12;
+            }
+            if ((unsigned)(qv + 8192) > 16384u) c = baseTop(B, r, th, s);
+            else {
+              const int q2 = qu * qu + qv * qv;
+              const int dp = (((16777216 - q2) >> 12) * pl) >> 13;
+              if (dp <= -128) c = baseTop(B, r, th, s);
+              else {
+                int tx = ((qu + 4096) * pR) >> 12;
+                int ty = ((qv + 4096) * pR) >> 12;
+                tx = tx < 0 ? 0 : tx > pE ? pE : tx;
+                ty = ty < 0 ? 0 : ty > pE ? pE : ty;
+                const int cp = tq[ty * pW + tx];
+                c = dp >= 128 ? cp : mix(baseTop(B, r, th, s), cp, 128 + dp);
+              }
+            }
+          }
+        }
+      }
       PFCanvas::setPixel(x, y, (uint8_t)((c >> 16) & 255), (uint8_t)((c >> 8) & 255), (uint8_t)(c & 255));
     }
   }
