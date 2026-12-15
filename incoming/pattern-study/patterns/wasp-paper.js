@@ -30,6 +30,10 @@ const VF = 10; // flight, 1/256 LED a millisecond
 const VL = 3; // walking while laying
 const VO = 11; // flying off
 
+// how much of the comb shows, by rows under the paper's edge
+const FADE = new Int32Array(32);
+for (let i = 0; i < 32; i++) FADE[i] = i < 4 ? (i + 1) * 51 : i < 7 ? 255 : 255 - (i - 6) * 9;
+
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
 for (let i = 0; i < 512; i++) {
@@ -213,15 +217,15 @@ export function setup(params) {
   st.seed = rnd() & 0xffff;
   st.tms = rnd() & 0xffff;
   // comb cells behind the paper: the walls are where two cells' centres are nearly as close
-  const cx = [0, 16, 0, 16, 8];
-  const cy = [0, 0, 28, 28, 14];
+  const cx = [0, 16, 0, 16, 8, -8, 24];
+  const cy = [0, 0, 28, 28, 14, 14, 14];
   for (let y = 0; y < CH; y++)
     for (let x = 0; x < CW; x++) {
       const px = 2 * x + 1;
       const py = 2 * y + 1;
       let d1 = 1 << 30;
       let d2 = 1 << 30;
-      for (let k = 0; k < 5; k++) {
+      for (let k = 0; k < 7; k++) {
         const d = (px - cx[k]) * (px - cx[k]) + (py - cy[k]) * (py - cy[k]);
         if (d < d1) {
           d2 = d1;
@@ -405,9 +409,10 @@ export function draw(display, params) {
         let b = (PAL[src * 3 + 2] * s) >> 8;
         display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
       } else {
+        // the comb, in the paper's shadow just under the edge and fading into the dark further in
         let cv = COMB[cy * CW + (x & 7)];
         const dy = y - ((E[x] + 7) >> 4);
-        if (dy < 4) cv = (cv * (dy + 1) * 51) >> 8;
+        cv = (cv * FADE[dy < 31 ? dy : 31]) >> 8;
         display.setPixel(x, y, (cv * 100) >> 8, (cv * 66) >> 8, (cv * 28) >> 8);
       }
     }

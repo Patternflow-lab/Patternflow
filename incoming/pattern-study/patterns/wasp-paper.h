@@ -53,6 +53,7 @@ float loft = 0.06f;
 
 int16_t SIN[1024];
 uint8_t COMB[CW * CH];
+uint8_t FADE[32];  // how much of the comb shows, by rows under the paper's edge
 
 uint8_t* LOT = nullptr;  // which load the paper came from, 0 for none
 uint8_t* DEP = nullptr;  // how far below the top of its strip, sixteenths
@@ -201,15 +202,15 @@ static void buildTables() {
     SIN[i + 512] = (int16_t)-q;
   }
   // comb cells behind the paper: the walls are where two cells' centres are nearly as close
-  static const int cx[5] = {0, 16, 0, 16, 8};
-  static const int cy[5] = {0, 0, 28, 28, 14};
+  static const int cx[7] = {0, 16, 0, 16, 8, -8, 24};
+  static const int cy[7] = {0, 0, 28, 28, 14, 14, 14};
   for (int y = 0; y < CH; y++)
     for (int x = 0; x < CW; x++) {
       const int px = 2 * x + 1;
       const int py = 2 * y + 1;
       int d1 = 1 << 30;
       int d2 = 1 << 30;
-      for (int k = 0; k < 5; k++) {
+      for (int k = 0; k < 7; k++) {
         const int d = (px - cx[k]) * (px - cx[k]) + (py - cy[k]) * (py - cy[k]);
         if (d < d1) {
           d2 = d1;
@@ -221,6 +222,7 @@ static void buildTables() {
       const int e = d2 - d1;
       COMB[y * CW + x] = (uint8_t)(e < 40 ? 255 - e * 3 : e < 120 ? 90 - ((e - 40) >> 1) : 50);
     }
+  for (int i = 0; i < 32; i++) FADE[i] = (uint8_t)(i < 4 ? (i + 1) * 51 : i < 7 ? 255 : 255 - (i - 6) * 9);
 }
 
 void setup() {
@@ -430,9 +432,10 @@ void draw() {
         const int b = (PAL[src * 3 + 2] * s) >> 8;
         PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
       } else {
+        // the comb, in the paper's shadow just under the edge and fading into the dark further in
         int cv = COMB[cy * CW + (x & 7)];
         const int dy = y - ((E[x] + 7) >> 4);
-        if (dy < 4) cv = (cv * (dy + 1) * 51) >> 8;
+        cv = (cv * FADE[dy < 31 ? dy : 31]) >> 8;
         PFCanvas::setPixel(x, y, (uint8_t)((cv * 100) >> 8), (uint8_t)((cv * 66) >> 8), (uint8_t)((cv * 28) >> 8));
       }
     }
