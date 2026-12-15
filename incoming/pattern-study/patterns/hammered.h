@@ -9,15 +9,21 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The sheet is a height field of 64 x 128 int16 in 1/64 LED. A blow
-// writes only its own box, the lower of the dish and what is there. A frame
-// copies the field, adds each boss's dome inside its own box from a 257-entry
-// profile, then per LED takes the height difference to the left and right and
-// up and down, reads the colour from a 64 x 64 matcap built in setup() by
-// integer reflection off the room, and scales it for a fresh dish, the oxide
-// film and the heat when there is any. The matcap at the knob's polish is a
-// blend of a sharp and a satin one, rebuilt only while the knob moves. No libm
-// call runs after setup(); setup() takes about 100 KB from PFMem.
+// Cost. The strip is a height field of 64 x 129 int16 in 1/64 LED, one row
+// more than the panel. A blow writes only its own box, the lower of the dish
+// and what is there. When the strip comes up a whole row the field, the strike
+// stamps, the film and the heat move up a row with memmove. A frame blends
+// each row with the next by how far the strip stands between them, adds each
+// boss's dome inside its own box from a 257-entry profile, then per LED takes
+// the height difference to the left and right and up and down and reads the
+// colour between four cells of a 64 x 64 matcap built in setup() by integer
+// reflection off the room. A fresh dish, the oxide film, the heat and the
+// hammer's shadow scale it where they are, and each row works out the
+// stretch they can reach so the LEDs outside it stop at the matcap. The
+// matcap holds red and blue in one word and green in its own, so the four
+// cells are weighted with eight multiplies. The matcap at the knob's polish is
+// a blend of a sharp and a satin one, rebuilt only while the knob moves. No
+// libm call runs after setup(); setup() takes about 100 KB from PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -39,16 +45,25 @@ constexpr int FRAME_H = 128;
 constexpr int W = 64;
 constexpr int H = 128;
 constexpr int N = W * H;
-constexpr int NB = 6;
-constexpr int NWARP = 4;
+constexpr int N1 = N + W;  // the strip keeps one row under the panel
+constexpr int NB = 12;     // bosses over the panel at most
+constexpr int NWARP = 8;   // broad bumps the strip carries from the mill
 constexpr int MC = 64;
-static const int NBOSS[5] = {1, 2, 3, 4, 6};
-static const int TILT = 10 * 256;  // how far the sheet leans towards the hammer, slope Q8
+// by the Bosses knob: radius, spacing along the strip, the columns' distance
+// from the edge, and how fast the strip comes up (Q4 a second)
+static const int RBASE[5] = {440, 350, 290, 250, 200};
+static const int SPACE[5] = {1600, 1024, 640, 512, 352};
+static const int COLX[5] = {512, 512, 307, 300, 280};
+static const int FEED[5] = {14, 13, 11, 10, 9};
+static const int WY = 1600;  // the hammer's line across the panel, Q4
+static const int WSP = 640;  // the mill's bumps along the strip, Q4
+static const int TILT = 10 * 256;  // how far the sheet leans on the stake, slope Q8
 // the hammer's handle runs from the head down and to the right, Q14, for
 // HLEN (Q4 LED), HINV across its half width of 22
 static const int HUX = 7373;
 static const int HUY = 14632;
 static const int HLEN = 416;
+static const int HDY = (HUY * HLEN) >> 14;  // how far down the panel the handle runs
 static const int HINV = 16777216 / (22 * 22);
 static const int CU[3] = {256, 150, 112};
 static const int16_t FILMK[33] = {256, 256, 256, 205, 175, 160, 165, 120, 110, 150, 70,  120, 95, 70, 185, 90, 130,
@@ -67,14 +82,17 @@ int16_t GLOW[256 * 3];
 int16_t FRESH[64];
 int16_t PROF[257];
 
-int16_t* T = nullptr;    // the dishes and the mill's bumps, Q6 LED
-int16_t* HS = nullptr;   // the whole height this frame
+int16_t* T = nullptr;    // the dishes and the mill's bumps, Q6 LED, rows 0..H
+int16_t* HS = nullptr;   // the surface this frame, Q8
 uint16_t* ST = nullptr;  // the tick each LED was last struck
 uint8_t* O = nullptr;    // oxide film
 uint8_t* Q = nullptr;    // heat
 uint8_t* MS = nullptr;   // the sharp matcap
 uint8_t* MB = nullptr;   // the satin matcap
-uint8_t* MCB = nullptr;  // the matcap at this polish
+uint32_t* MCB = nullptr;  // the matcap at this polish, r | g << 8 | b << 16
+uint16_t RT[H + 1];      // the tick each row was last struck
+uint8_t RL[H + 1];       // and the columns its fresh blows reached
+uint8_t RR[H + 1];
 
 uint32_t rs = 1u;
 bool built = false, first = true, filled = false;
@@ -82,32 +100,23 @@ uint32_t tr = 0u;
 int k1s = 0, k2s = 8192, k3s = 0, k4s = 0;
 int clk = 0, sub = 0;
 int pol = -99999, peen = -99999;
-int nb = 0;
-int32_t bx[NB], by[NB], br[NB], binv[NB], bh[NB], btop[NB];
-int32_t wx[NWARP], wy[NWARP], wr[NWARP], winv[NWARP], wh[NWARP];
 uint32_t seed = 0;
-int cur = 0, rho = 0, th = 0, pass = 0, nextv = 0, run = 0, hard = 0;
+int S = 0, facc = 0;
+int nb = 0;
+int32_t bk[NB], bx[NB], by[NB], br[NB], binv[NB], bh[NB];
+int nw = 0;
+int32_t wx[NWARP], wy[NWARP], winv[NWARP], wh[NWARP];
+int ck = -1, rho = 0, th = 0, lap = 0, nextv = 0, run = 0, hard = 0;
 int anneal = 0, alen = 0, ax = 0, ay = 0, ap = 0;
-int heat = 0, pickle = 0, film = 0, lap = 0, done = 0, slide = 0;
-int tlx = 0, tly = 0, tgx = 0, tgy = 0;
-int px = 512, py = 1024, hx = 512, hy = 1024, gap = 1;
+int heat = 0, pickle = 0, film = 0;
+int phi = 0, tlx = 0, tly = 0, tgx = 0, tgy = 0;
+int px = 512, py = 1184, hx = 512, hy = 1184, gap = 1;
 
 static inline uint32_t rnd() {
   rs ^= rs << 13;
   rs ^= rs >> 17;
   rs ^= rs << 5;
   return rs;
-}
-
-static int isqrtv(int n) {
-  if (n <= 0) return 0;
-  int x = n;
-  int y = (int)(((uint32_t)x + 1u) >> 1);
-  while (y < x) {
-    x = y;
-    y = (int)(((uint32_t)(x + n / x)) >> 1);
-  }
-  return x;
 }
 
 // floor division for a positive divisor, as the JavaScript's Math.floor
@@ -204,24 +213,24 @@ static void buildTables() {
       for (int iy = 0; iy < MC; iy++)
         for (int ix = 0; ix < MC; ix++) {
           int s = 0;
-          for (int k = -5; k <= 5; k++) {
+          for (int k = -15; k <= 15; k++) {
             int jx = ix + k;
             if (jx < 0) jx = 0;
             if (jx > MC - 1) jx = MC - 1;
             s += src[iy * MC + jx];
           }
-          tmp[iy * MC + ix] = (uint16_t)(s / 11);
+          tmp[iy * MC + ix] = (uint16_t)(s / 31);
         }
       for (int iy = 0; iy < MC; iy++)
         for (int ix = 0; ix < MC; ix++) {
           int s = 0;
-          for (int k = -5; k <= 5; k++) {
+          for (int k = -15; k <= 15; k++) {
             int jy = iy + k;
             if (jy < 0) jy = 0;
             if (jy > MC - 1) jy = MC - 1;
             s += tmp[jy * MC + ix];
           }
-          src[iy * MC + ix] = (uint16_t)(s / 11);
+          src[iy * MC + ix] = (uint16_t)(s / 31);
         }
     }
     for (int i = 0; i < MC * MC; i++) {
@@ -255,6 +264,12 @@ static inline int interp3(int lo, int mid, int hi, int k) {
   return mid + (((hi - mid) * k) >> 12);
 }
 
+static inline uint32_t mix(uint32_t a) {
+  a = (a ^ (a >> 16)) * 0x7feb352du;
+  a = (a ^ (a >> 15)) * 0x846ca68bu;
+  return a ^ (a >> 16);
+}
+
 static void buildProf() {
   const int k = k1s > 0 ? k1s : 0;
   for (int i = 0; i <= 256; i++) {
@@ -267,14 +282,22 @@ static void buildProf() {
 }
 
 static void buildPolish() {
-  const int w = (k4s + 4096) >> 5;
-  for (int i = 0; i < MC * MC * 3; i++) MCB[i] = (uint8_t)((MB[i] * (256 - w) + MS[i] * w) >> 8);
+  // -1 satin, 1 a mirror; the satin only takes over in the knob's lower half
+  const int u = 256 - ((k4s + 4096) >> 5);
+  const int w = 256 - ((u * u) >> 8);
+  for (int i = 0; i < MC * MC; i++) {
+    const int j = i * 3;
+    const uint32_t r = (uint32_t)((MB[j] * (256 - w) + MS[j] * w) >> 8);
+    const uint32_t g = (uint32_t)((MB[j + 1] * (256 - w) + MS[j + 1] * w) >> 8);
+    const uint32_t b = (uint32_t)((MB[j + 2] * (256 - w) + MS[j + 2] * w) >> 8);
+    MCB[i] = r | (g << 8) | (b << 16);
+  }
   pol = k4s;
 }
 
 static inline int warpAt(int x, int y) {
   int h = 0;
-  for (int i = 0; i < NWARP; i++) {
+  for (int i = 0; i < nw; i++) {
     const int dx = x - wx[i];
     const int dy = y - wy[i];
     const int n = ((dx * dx + dy * dy) * winv[i]) >> 16;
@@ -283,95 +306,133 @@ static inline int warpAt(int x, int y) {
   return h;
 }
 
-static void aim() {
-  hx = bx[cur] + ((rho * SIN[((th >> 6) + 256) & 1023]) >> 14);
-  hy = by[cur] + ((rho * SIN[(th >> 6) & 1023]) >> 14);
-}
-
-static void layBosses() {
+static inline int countIndex() {
   int k = k2s >> 12;
   if (k > 4) k = 4;
   if (k < 0) k = 0;
-  const int n = NBOSS[k];
-  const uint32_t save = rs;
-  rs = seed ^ ((uint32_t)n * 0x9e3779b1u);
-  if (!rs) rs = 1u;
-  for (int i = 0; i < 4; i++) rnd();
-  for (int i = 0; i < n; i++) {
-    const int base = n == 1 ? 440 : n == 2 ? 350 : n == 3 ? 290 : n == 4 ? 250 : 200;
-    const int R = base - 30 + (int)(rnd() % 60u);
-    int bestx = 512;
-    int besty = 1024;
-    int best = -1;
-    for (int tries = 0; tries < 12; tries++) {
-      const int cx = 240 + (int)(rnd() % 545u);
-      const int cy = 200 + (int)(rnd() % 1650u);
-      int nearv = 1 << 30;
-      for (int j = 0; j < i; j++) {
-        const int dx = cx - bx[j];
-        const int dy = cy - by[j];
-        const int d = isqrtv(dx * dx + dy * dy) - br[j];
-        if (d < nearv) nearv = d;
-      }
-      if (nearv > best) {
-        best = nearv;
-        bestx = cx;
-        besty = cy;
-      }
-    }
-    if (n == 1) {
-      bestx = 480 + (int)(rnd() % 64u);
-      besty = 880 + (int)(rnd() % 288u);
-    }
-    bx[i] = bestx;
-    by[i] = besty;
-    br[i] = R;
-    binv[i] = 16777216 / (R * R);
-    btop[i] = (R * (17 + (int)(rnd() % 8u))) >> 4;
-  }
-  rs = save;
-  for (int i = 0; i < n; i++) {
-    const int p = pass > 4 ? 4 : pass;
-    bh[i] = (btop[i] * (16 - (16 >> p))) >> 4;
-  }
-  if (cur >= n) cur = 0;
-  rho = 24;
-  lap = 0;
-  nb = n;
-  aim();
-  px = hx;
-  py = hy;
+  return k;
 }
 
-static void newSheet() {
-  memset(T, 0, (size_t)N * 2);
-  memset(O, 0, (size_t)N);
-  memset(Q, 0, (size_t)N);
-  const uint16_t old = (uint16_t)((clk - 4000) & 0xffff);
-  for (int p = 0; p < N; p++) ST[p] = old;
+static void place() {
+  const int base = (S >> 4) << 4;
+  const int ci = countIndex();
+  const int sp = SPACE[ci];
+  const int k0 = (S - 600) / sp;
+  const int k1 = (S + (H << 4) + 600) / sp;
+  int n = 0;
+  for (int k = k0; k <= k1 && n < NB; k++) {
+    const uint32_t h = mix(seed + (uint32_t)k * 0x9e3779b9u);
+    const int R = (RBASE[ci] * (870 + (int)((h >> 2) % 261u))) / 1000;
+    int x;
+    if (ci < 2)
+      x = 392 + (int)((h >> 8) % 241u);
+    else
+      x = ((k & 1) ? 1024 - COLX[ci] : COLX[ci]) - 80 + (int)((h >> 8) % 161u);
+    const int y = k * sp + (sp >> 2) + (int)((h >> 16) % (uint32_t)((sp >> 1) + 1));
+    const int pyv = y - S;
+    if (pyv + R < -16 || pyv - R > (H << 4) + 16) continue;
+    bk[n] = k;
+    bx[n] = x;
+    by[n] = y - base;
+    br[n] = R;
+    binv[n] = 16777216 / (R * R);
+    const int top = (R * (12 + (int)((h >> 24) % 13u))) >> 4;
+    const int y0 = WY + (sp >> 1);
+    const int y1 = WY - (sp >> 1) - 160;
+    int u = pyv >= y0 ? 0 : pyv <= y1 ? 256 : ((y0 - pyv) * 256) / (y0 - y1);
+    u = (u * u * (768 - 2 * u)) >> 16;
+    bh[n] = (top * u) >> 8;
+    n++;
+  }
+  nb = n;
+  int m = 0;
+  const int j0 = (S - 1600) / WSP;
+  const int j1 = (S + (H << 4) + 800) / WSP;
+  for (int j = j0; j <= j1 && m < NWARP; j++) {
+    const uint32_t h = mix((seed ^ 0x5bd1e995u) + (uint32_t)j * 0x7f4a7c15u);
+    const int R = 400 + (int)(h % 400u);
+    wx[m] = (int)((h >> 10) % 1024u);
+    wy[m] = j * WSP + (int)((h >> 20) % (uint32_t)WSP) - base;
+    winv[m] = 16777216 / (R * R);
+    wh[m] = (int)((h >> 4) % 193u) - 96;
+    m++;
+  }
+  nw = m;
+}
+
+static int slotOf(int k) {
+  for (int i = 0; i < nb; i++)
+    if (bk[i] == k) return i;
+  return -1;
+}
+
+static int pick() {
+  const int base = (S >> 4) << 4;
+  int best = -1;
+  int bd = 1 << 30;
+  for (int i = 0; i < nb; i++) {
+    int d = by[i] + base - S - WY;
+    if (d < 0) d = -d;
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+static void aim() {
+  const int i = slotOf(ck);
+  if (i < 0) return;
+  hx = bx[i] + ((rho * SIN[((th >> 6) + 256) & 1023]) >> 14);
+  hy = by[i] + ((rho * SIN[(th >> 6) & 1023]) >> 14);
+}
+
+static void resetStrip() {
+  S = 65536;
+  facc = 0;
   seed = rnd();
-  pass = 0;
-  cur = 0;
+  memset(O, 0, (size_t)N1);
+  memset(Q, 0, (size_t)N1);
+  const uint16_t old = (uint16_t)((clk - 4000) & 0xffff);
+  for (int p = 0; p < N1; p++) ST[p] = old;
+  for (int y = 0; y <= H; y++) RT[y] = old;
+  place();
+  for (int y = 0; y <= H; y++)
+    for (int x = 0; x < W; x++) T[y * W + x] = (int16_t)warpAt((x << 4) + 8, (y << 4) + 8);
+  ck = -1;
   rho = 24;
+  lap = 0;
   th = (int)(rnd() & 0xffffu);
   hard = 0;
   anneal = 0;
   heat = 0;
   pickle = 0;
   film = 0;
-  lap = 0;
-  done = 0;
-  for (int i = 0; i < NWARP; i++) {
-    wx[i] = (int)(rnd() % 1024u);
-    wy[i] = (int)(rnd() % 2048u);
-    const int R = 400 + (int)(rnd() % 400u);
-    wr[i] = R;
-    winv[i] = 16777216 / (R * R);
-    wh[i] = (int)(rnd() % 193u) - 96;
+}
+
+static void shiftRow() {
+  memmove(T, T + W, (size_t)(N1 - W) * 2);
+  memmove(ST, ST + W, (size_t)(N1 - W) * 2);
+  memmove(O, O + W, (size_t)(N1 - W));
+  memmove(Q, Q + W, (size_t)(N1 - W));
+  memmove(RT, RT + 1, (size_t)H * 2);
+  memmove(RL, RL + 1, (size_t)H);
+  memmove(RR, RR + 1, (size_t)H);
+  px -= 16;
+  py -= 16;
+  hx -= 16;
+  hy -= 16;
+  place();
+  const uint16_t old = (uint16_t)((clk - 4000) & 0xffff);
+  RT[H] = old;
+  for (int x = 0; x < W; x++) {
+    const int p = H * W + x;
+    T[p] = (int16_t)warpAt((x << 4) + 8, (H << 4) + 8);
+    ST[p] = old;
+    O[p] = 0;
+    Q[p] = 0;
   }
-  for (int y = 0; y < H; y++)
-    for (int x = 0; x < W; x++) T[y * W + x] = (int16_t)warpAt((x << 4) + 8, (y << 4) + 8);
-  layBosses();
 }
 
 static void strike(int x, int y, int ca, int sa) {
@@ -387,7 +448,7 @@ static void strike(int x, int y, int ca, int sa) {
   const int cxl = x >> 4;
   const int cyl = y >> 4;
   for (int yy = cyl - ext; yy <= cyl + ext; yy++) {
-    if (yy < 0 || yy >= H) continue;
+    if (yy < 0 || yy > H) continue;
     const int dy = (yy << 4) + 8 - y;
     for (int xx = cxl - ext; xx <= cxl + ext; xx++) {
       if (xx < 0 || xx >= W) continue;
@@ -401,6 +462,15 @@ static void strike(int x, int y, int ca, int sa) {
       if (cap < T[p]) {
         T[p] = (int16_t)cap;
         ST[p] = (uint16_t)(clk & 0xffff);
+        const uint16_t tk = (uint16_t)(clk & 0xffff);
+        if (((tk - RT[yy]) & 0xffff) >= 64) {
+          RL[yy] = (uint8_t)xx;
+          RR[yy] = (uint8_t)xx;
+        } else if (xx < RL[yy])
+          RL[yy] = (uint8_t)xx;
+        else if (xx > RR[yy])
+          RR[yy] = (uint8_t)xx;
+        RT[yy] = tk;
       }
     }
   }
@@ -409,7 +479,14 @@ static void strike(int x, int y, int ca, int sa) {
 }
 
 static void blow() {
-  const int i = cur;
+  int i = slotOf(ck);
+  if (i < 0) {
+    i = pick();
+    if (i < 0) return;
+    ck = bk[i];
+    rho = 24;
+    lap = 0;
+  }
   const int R = br[i];
   const int aW = interp3(28, 50, 86, k1s);
   const int aL = interp3(80, 50, 86, k1s);
@@ -421,8 +498,6 @@ static void blow() {
   const int x = bx[i] + ((rho * ca) >> 14) + jx;
   const int y = by[i] + ((rho * sa) >> 14) + jy;
   strike(x, y, ca, sa);
-  tgx = (ca * TILT) >> 14;
-  tgy = (sa * TILT) >> 14;
   const int rr = rho < 24 ? 24 : rho;
   th = (th + (sp * 10430) / rr) & 0xffff;
   lap += (sp * 10430) / rr;
@@ -430,12 +505,12 @@ static void blow() {
     lap = 0;
     rho += (aL * 9) >> 3;
     if (rho > R) {
-      bh[i] += (btop[i] - bh[i]) >> 1;
       rho = 24;
-      cur = (i + 1) % nb;
-      if (cur == 0) pass++;
-      nextv += 1200 + (int)(rnd() % 900u);
-      return;
+      const int j = pick();
+      if (j >= 0 && bk[j] != ck) {
+        ck = bk[j];
+        nextv += 900 + (int)(rnd() % 600u);
+      }
     }
   }
 }
@@ -445,8 +520,6 @@ static void startAnneal() {
   anneal = alen;
   ap = (int)(rnd() & 0xffffu);
   heat = 1;
-  tgx = 0;
-  tgy = 0;
 }
 
 static void torchAt(int t) {
@@ -458,6 +531,14 @@ static void torchAt(int t) {
 
 static void tick() {
   clk = (clk + 1) & 0xffff;
+  phi = (phi + 123) & 0xffff;
+  if (anneal > 0) {
+    tgx = 0;
+    tgy = 0;
+  } else {
+    tgx = (SIN[((phi >> 6) + 256) & 1023] * TILT) >> 14;
+    tgy = (SIN[(phi >> 6) & 1023] * TILT) >> 14;
+  }
   tlx += (tgx - tlx) >> 4;
   tly += (tgy - tly) >> 4;
   if (!heat) return;
@@ -469,7 +550,7 @@ static void tick() {
     const int amp = interp3(150, 210, 255, k3s);
     const int y0 = (ty >> 4) - 11;
     const int y1 = (ty >> 4) + 11;
-    for (int y = y0 < 0 ? 0 : y0; y <= (y1 > H - 1 ? H - 1 : y1); y++) {
+    for (int y = y0 < 0 ? 0 : y0; y <= (y1 > H ? H : y1); y++) {
       const int dy = (y << 4) + 8 - ty;
       for (int x = 0; x < W; x++) {
         const int dx = (x << 4) + 8 - tx;
@@ -483,7 +564,7 @@ static void tick() {
     }
     any = 1;
   }
-  for (int p = 0; p < N; p++) {
+  for (int p = 0; p < N1; p++) {
     const int q = Q[p];
     if (q) {
       if (q > 110) {
@@ -496,7 +577,7 @@ static void tick() {
   }
   if (film == 2) {
     int left = 0;
-    for (int p = 0; p < N; p++)
+    for (int p = 0; p < N1; p++)
       if (O[p]) {
         O[p]--;
         left = 1;
@@ -512,9 +593,6 @@ static void tick() {
 static void step(int ms) {
   if (k1s != peen) buildProf();
   if (k4s != pol) buildPolish();
-  int k = k2s >> 12;
-  if (k > 4) k = 4;
-  if (NBOSS[k] != nb) layBosses();
   sub += ms;
   while (sub >= 32) {
     sub -= 32;
@@ -530,6 +608,7 @@ static void step(int ms) {
       nextv = 2200;
       gap = 2200;
     }
+    place();
     return;
   }
   if (film == 1) {
@@ -539,19 +618,15 @@ static void step(int ms) {
       film = 2;
     }
   }
-  if (done > 0) {
-    done += ms;
-    if (done > 2500) {
-      slide += (ms * 16 * 128) / 2600;
-      if (slide >= 2048) {
-        slide = 0;
-        newSheet();
-      }
-    }
-    return;
+  facc += ms * FEED[countIndex()];
+  while (facc >= 1000) {
+    facc -= 1000;
+    S++;
+    if ((S & 15) == 0) shiftRow();
   }
+  place();
   nextv -= ms;
-  while (nextv <= 0 && done == 0 && anneal == 0) {
+  while (nextv <= 0 && anneal == 0) {
     blow();
     run--;
     if (run <= 0) {
@@ -565,33 +640,32 @@ static void step(int ms) {
     aim();
     const int lim = interp3(6000, 3000, 1100, k3s);
     if (hard >= lim) startAnneal();
-    if (pass >= 4) {
-      done = 1;
-      tgx = 0;
-      tgy = 0;
-    }
   }
 }
 
 static void prefill() {
-  for (int k = 0; k < 1300; k++) step(100);
+  // the sheet has been worked a while, and the panel opens just after a
+  // pickle, with a long run of blows ahead before the next anneal
+  for (int k = 0; k < 2200; k++) step(100);
+  for (int k = 0; k < 1500 && anneal == 0; k++) step(100);
+  for (int k = 0; k < 600 && heat; k++) step(100);
   filled = true;
 }
 
 void setup() {
-  if (!T) T = (int16_t*)PFMem::alloc((size_t)N * 2);
+  if (!T) T = (int16_t*)PFMem::alloc((size_t)N1 * 2);
   if (!HS) HS = (int16_t*)PFMem::alloc((size_t)N * 2);
-  if (!ST) ST = (uint16_t*)PFMem::alloc((size_t)N * 2);
-  if (!O) O = (uint8_t*)PFMem::alloc((size_t)N);
-  if (!Q) Q = (uint8_t*)PFMem::alloc((size_t)N);
+  if (!ST) ST = (uint16_t*)PFMem::alloc((size_t)N1 * 2);
+  if (!O) O = (uint8_t*)PFMem::alloc((size_t)N1);
+  if (!Q) Q = (uint8_t*)PFMem::alloc((size_t)N1);
   if (!MS) MS = (uint8_t*)PFMem::alloc((size_t)MC * MC * 3);
   if (!MB) MB = (uint8_t*)PFMem::alloc((size_t)MC * MC * 3);
-  if (!MCB) MCB = (uint8_t*)PFMem::alloc((size_t)MC * MC * 3);
+  if (!MCB) MCB = (uint32_t*)PFMem::alloc((size_t)MC * MC * 4);
   if (!T || !HS || !ST || !O || !Q || !MS || !MB || !MCB) return;
   buildTables();
-  memset(T, 0, (size_t)N * 2);
+  memset(T, 0, (size_t)N1 * 2);
   memset(HS, 0, (size_t)N * 2);
-  memset(ST, 0, (size_t)N * 2);
+  memset(ST, 0, (size_t)N1 * 2);
   k1s = 0;
   k2s = 8192;
   k3s = 0;
@@ -600,14 +674,16 @@ void setup() {
   sub = 0;
   pol = -99999;
   peen = -99999;
-  nb = 0;
   seed = 0;
-  cur = rho = th = pass = nextv = run = hard = 0;
+  S = facc = 0;
+  nb = nw = 0;
+  ck = -1;
+  rho = th = lap = nextv = run = hard = 0;
   anneal = alen = ax = ay = ap = 0;
-  heat = pickle = film = lap = done = slide = 0;
-  tlx = tly = tgx = tgy = 0;
+  heat = pickle = film = 0;
+  phi = tlx = tly = tgx = tgy = 0;
   px = hx = 512;
-  py = hy = 1024;
+  py = hy = 1184;
   gap = 1;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
@@ -640,7 +716,7 @@ static void advance(float dt) {
     k4s = t4;
     buildProf();
     buildPolish();
-    newSheet();
+    resetStrip();
   } else {
     k1s += ((t1 - k1s) * ms) / 300;
     k2s += ((t2 - k2s) * ms) / 300;
@@ -666,25 +742,17 @@ void draw() {
     return;
   }
   if (!filled) advance(0.0f);
-  const int sl = slide >> 4;
-  for (int y = 0; y < H; y++) {
-    const int ys = y - sl;
-    const int row = y * W;
-    if (ys < 0) {
-      memset(HS + row, 0, (size_t)W * 2);
-    } else {
-      memcpy(HS + row, T + ys * W, (size_t)W * 2);
-    }
-  }
+  const int fr = S & 15;
+  for (int p = 0; p < N; p++) HS[p] = (int16_t)((T[p] << 2) + (((T[p + W] - T[p]) * fr) >> 2));
   for (int i = 0; i < nb; i++) {
     const int h = bh[i];
     if (h <= 0) continue;
     const int R = br[i];
-    const int cy = by[i] + (sl << 4);
+    const int cy = by[i] - fr;
     const int cx = bx[i];
     int y0 = (cy - R) >> 4;
     int y1 = (cy + R) >> 4;
-    if (y0 < sl) y0 = sl;
+    if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
     int x0 = (cx - R) >> 4;
     int x1 = (cx + R) >> 4;
@@ -698,15 +766,15 @@ void draw() {
       for (int x = x0; x <= x1; x++) {
         const int dx = (x << 4) + 8 - cx;
         const int n = ((dx * dx + dy2) * inv) >> 16;
-        if (n < 256) hr[x] = (int16_t)(hr[x] + ((h * DOME[n]) >> 12));
+        if (n < 256) hr[x] = (int16_t)(hr[x] + ((h * DOME[n]) >> 10));
       }
     }
   }
-  const int ck = clk;
-  const int ox = tlx >> 8;
-  const int oy = tly >> 8;
-  int sx0 = 1, sx1 = 0, sy0 = 1, sy1 = 0, scx = 0, scy = 0, sinv = 0, sdark = 0;
-  if (done == 0 && anneal == 0) {
+  const int ckk = clk;
+  const int ox = tlx >> 6;
+  const int oy = tly >> 6;
+  int sx0 = 1, sx1 = 0, sy0 = 1, sy1 = 0, scx = 0, scy = 0, sinv = 0, sdark = 0, srad = 0;
+  if (anneal == 0) {
     const int bb = nextv < 0 ? 0 : nextv;
     const int a = gap - bb;
     int d = bb;
@@ -715,10 +783,11 @@ void draw() {
     const int s8 = a <= 0 ? 0 : a >= gap ? 256 : (a * 256) / gap;
     const int off = (hgt * 40) / 45;
     scx = px + (((hx - px) * s8) >> 8) + off;
-    scy = py + (((hy - py) * s8) >> 8) + off;
+    scy = py + (((hy - py) * s8) >> 8) + off - fr;
     const int rad = 80 + (hgt * 24) / 45;
     sinv = 16777216 / (rad * rad);
     sdark = 210 - (hgt * 90) / 45;
+    srad = rad;
     sx0 = scx - rad;
     sx1 = scx + ((HUX * HLEN) >> 14) + rad;
     sy0 = scy - rad;
@@ -731,50 +800,97 @@ void draw() {
   for (int y = 0; y < H; y++) {
     const int ym = y > 0 ? y - 1 : 0;
     const int yp = y < H - 1 ? y + 1 : H - 1;
-    const int ys = y - sl;
     const int16_t* hu = HS + ym * W;
     const int16_t* hd = HS + yp * W;
     const int16_t* hc = HS + y * W;
+    const int qr = y + (fr >> 3);
+    int lo = W, hi = -1;
+    if (heat) {
+      lo = 0;
+      hi = W - 1;
+    } else {
+      if (((ckk - RT[qr]) & 0xffff) < 64) {
+        lo = RL[qr];
+        hi = RR[qr];
+      }
+      if (y >= sy0 && y <= sy1) {
+        // the head's circle and the handle's band where they cross this row
+        const int dy = (y << 4) + 8 - scy;
+        int a = W, b = -1;
+        if (dy > -srad - 2 && dy < srad + 2) {
+          a = (scx - srad - 16) >> 4;
+          b = (scx + srad) >> 4;
+        }
+        if (dy > -40 && dy < HDY + 40) {
+          const int xl = scx + (dy >> 1);
+          if (((xl - 56) >> 4) < a) a = (xl - 56) >> 4;
+          if (((xl + 40) >> 4) > b) b = (xl + 40) >> 4;
+        }
+        if (a < lo) lo = a;
+        if (b > hi) hi = b;
+      }
+    }
     for (int x = 0; x < W; x++) {
       const int xm = x > 0 ? x - 1 : x;
       const int xp = x < W - 1 ? x + 1 : x;
-      int ix = 32 + ((hc[xp] - hc[xm] + ox) >> 2);
-      int iy = 32 + ((hd[x] - hu[x] + oy) >> 2);
-      if (ix < 0) ix = 0;
-      if (ix > 63) ix = 63;
-      if (iy < 0) iy = 0;
-      if (iy > 63) iy = 63;
-      const uint8_t* m = MCB + (iy * MC + ix) * 3;
-      int r = m[0];
-      int g = m[1];
-      int b = m[2];
-      if (ys >= 0) {
-        const int q = ys * W + x;
-        const int age = (ck - ST[q]) & 0xffff;
-        if (age < 64) {
-          const int f = 256 + FRESH[age];
-          r = (r * f) >> 8;
-          g = (g * f) >> 8;
-          b = (b * f) >> 8;
+      const int cxm = 8192 + ((hc[xp] - hc[xm] + ox) << 4);
+      const int cym = 8192 + ((hd[x] - hu[x] + oy) << 4);
+      int ix = cxm >> 8;
+      int fx = cxm & 255;
+      if (ix < 0) {
+        ix = 0;
+        fx = 0;
+      } else if (ix > 62) {
+        ix = 62;
+        fx = 256;
+      }
+      int iy = cym >> 8;
+      int fy = cym & 255;
+      if (iy < 0) {
+        iy = 0;
+        fy = 0;
+      } else if (iy > 62) {
+        iy = 62;
+        fy = 256;
+      }
+      // four corners weighted at once: red and blue share a word, green has its own
+      const uint32_t* m = MCB + iy * MC + ix;
+      const uint32_t c0 = m[0], c1 = m[1], c2 = m[MC], c3 = m[MC + 1];
+      const uint32_t w3 = (uint32_t)((fx * fy) >> 8);
+      const uint32_t w1 = (uint32_t)fx - w3;
+      const uint32_t w2 = (uint32_t)fy - w3;
+      const uint32_t w0 = 256u - (uint32_t)fx - (uint32_t)fy + w3;
+      const uint32_t rb =
+          (((c0 & 0xff00ffu) * w0 + (c1 & 0xff00ffu) * w1 + (c2 & 0xff00ffu) * w2 + (c3 & 0xff00ffu) * w3) >> 8) & 0xff00ffu;
+      const uint32_t gg = (((c0 & 0xff00u) * w0 + (c1 & 0xff00u) * w1 + (c2 & 0xff00u) * w2 + (c3 & 0xff00u) * w3) >> 8) & 0xff00u;
+      int r = (int)(rb & 255u);
+      int g = (int)(gg >> 8);
+      int b = (int)(rb >> 16);
+      if (x < lo || x > hi) {
+        PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+        continue;
+      }
+      const int q = qr * W + x;
+      const int age = (ckk - ST[q]) & 0xffff;
+      if (age < 64) {
+        const int f = 256 + FRESH[age];
+        r = (r * f) >> 8;
+        g = (g * f) >> 8;
+        b = (b * f) >> 8;
+      }
+      if (heat) {
+        const int o = O[q];
+        if (o) {
+          r = (r * FILM[o * 3]) >> 8;
+          g = (g * FILM[o * 3 + 1]) >> 8;
+          b = (b * FILM[o * 3 + 2]) >> 8;
         }
-        if (heat) {
-          const int o = O[q];
-          if (o) {
-            r = (r * FILM[o * 3]) >> 8;
-            g = (g * FILM[o * 3 + 1]) >> 8;
-            b = (b * FILM[o * 3 + 2]) >> 8;
-          }
-          const int t = Q[q];
-          if (t > 70) {
-            r += GLOW[t * 3];
-            g += GLOW[t * 3 + 1];
-            b += GLOW[t * 3 + 2];
-          }
+        const int t = Q[q];
+        if (t > 70) {
+          r += GLOW[t * 3];
+          g += GLOW[t * 3 + 1];
+          b += GLOW[t * 3 + 2];
         }
-      } else if (ys > -2) {
-        r >>= 2;
-        g >>= 2;
-        b >>= 2;
       }
       if (x >= sx0 && x <= sx1 && y >= sy0 && y <= sy1) {
         const int dx = (x << 4) + 8 - scx;
