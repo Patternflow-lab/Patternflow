@@ -611,6 +611,27 @@ static void stepTear(int t) {
   if (f1 >= lenq + CURL) ta[t] = 0;
 }
 
+// a scrap of paper standing over three or four lower neighbours has nothing left to
+// hold it and comes away; four rows a step, the whole wall every 32 steps
+static void scraps() {
+  const int32_t y0 = (now * 4) & (H - 1);
+  for (int32_t y = y0; y < y0 + 4; y++)
+    for (int32_t x = 0; x < W; x++) {
+      const int i = y * W + x;
+      const int32_t c = cnt[i];
+      if (!c) continue;
+      int32_t low = 0;
+      if (x > 0 && cnt[i - 1] < c) low++;
+      if (x < W - 1 && cnt[i + 1] < c) low++;
+      if (y > 0 && cnt[i - W] < c) low++;
+      if (y < H - 1 && cnt[i + W] < c) low++;
+      if (low >= 3) {
+        pop(i);
+        bk[i] = 0;
+      }
+    }
+}
+
 // ---- the street's rhythm ------------------------------------------------------
 
 static void crewRows(bool all) {
@@ -669,6 +690,7 @@ static void step() {
   }
   for (int t = 0; t < MAXT; t++)
     if (ta[t]) stepTear(t);
+  scraps();
 }
 
 void setup() {

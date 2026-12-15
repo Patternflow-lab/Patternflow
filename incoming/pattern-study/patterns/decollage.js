@@ -633,6 +633,28 @@ function stepTear(st, t) {
   if (f1 >= lenq + CURL) st.ta[t] = 0;
 }
 
+// a scrap of paper standing over three or four lower neighbours has nothing left to
+// hold it and comes away; four rows a step, the whole wall every 32 steps
+function scraps(st) {
+  const cnt = st.cnt;
+  const y0 = (st.now * 4) & (H - 1);
+  for (let y = y0; y < y0 + 4; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const c = cnt[i];
+      if (!c) continue;
+      let low = 0;
+      if (x > 0 && cnt[i - 1] < c) low++;
+      if (x < W - 1 && cnt[i + 1] < c) low++;
+      if (y > 0 && cnt[i - W] < c) low++;
+      if (y < H - 1 && cnt[i + W] < c) low++;
+      if (low >= 3) {
+        pop(st, i);
+        st.bk[i] = 0;
+      }
+    }
+}
+
 // ---- the street's rhythm ------------------------------------------------------
 
 function crewRows(st, all) {
@@ -692,6 +714,7 @@ function step(st) {
     st.tearT = gap + rndi(gap >> 1);
   }
   for (let t = 0; t < MAXT; t++) if (st.ta[t]) stepTear(st, t);
+  scraps(st);
 }
 
 export function setup(params) {
