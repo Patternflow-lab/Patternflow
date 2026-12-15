@@ -394,6 +394,7 @@ static void step() {
       QX[b] = SX[s];
       QY[b] = SY[s];
       const int32_t ox = (k * 2731 + s * 1499) & 8191;
+      const int32_t sp = (k - 1) * 4;
       for (int i = 1; i < NN; i++) {
         const int j = b + i;
         if (i > li) {
@@ -408,7 +409,7 @@ static void step() {
         if (i & 1) air(x + ox, y);
         int32_t vx = x - QX[j];
         int32_t vy = y - QY[j];
-        vx += ((ax - vx) * 70) >> 8;
+        vx += ((ax + sp - vx) * 70) >> 8;
         vy += ((ay - vy) * 70) >> 8;
         QX[j] = x;
         QY[j] = y;

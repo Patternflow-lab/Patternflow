@@ -469,6 +469,8 @@ function step(st) {
       QX[b] = SX[s];
       QY[b] = SY[s];
       const ox = (k * 2731 + s * 1499) & 8191;
+      // the threads of one spider fan out sideways from its spinnerets
+      const sp = (k - 1) * 4;
       for (let i = 1; i < NN; i++) {
         const j = b + i;
         if (i > li) {
@@ -484,7 +486,7 @@ function step(st) {
         if (i & 1) air(st, x + ox, y);
         let vx = x - QX[j];
         let vy = y - QY[j];
-        vx += ((st.ax - vx) * 70) >> 8;
+        vx += ((st.ax + sp - vx) * 70) >> 8;
         vy += ((st.ay - vy) * 70) >> 8;
         QX[j] = x;
         QY[j] = y;
