@@ -22,8 +22,8 @@
 // lamps and the sky up front, so the last pass only reads the eye's curve
 // from a table. No libm call runs after setup(); setup() takes 48 KB from
 // PFMem (the three buffers) and the statics come to 19.6 KB, 8 KB of it the
-// curve. The study puts a frame at about 7.3 ms on the board at the opening
-// and 9.3 ms in the clearest air, where the far lights reach furthest.
+// curve. The study puts a frame at about 5.7 ms on the board at the opening
+// and 7.4 ms in a gale, where every column runs the length of the water.
 
 #pragma once
 #include <Arduino.h>
