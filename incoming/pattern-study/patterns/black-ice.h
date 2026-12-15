@@ -12,15 +12,18 @@
 // Cost. A crack is not drawn as a line each frame. As a tip runs it stamps
 // the LEDs it crosses with the step it passed and how much of it lies there,
 // and from then on a LED reads its crack from that record: one age, one or
-// two table reads for how far it has healed, one multiply. A LED also reads
-// the ice behind it from a table setup() builds, the moon's glint from a
-// row and a column of squared distances and one table read, and the blown
-// snow from two bilinear reads of a 64 by 64 noise table along the wind,
-// eight bytes. The holes are drawn over their own boxes with one integer
-// square root a LED. The physics steps 16 ms at a time over at most 40 crack
-// tips, each running six LEDs a step and stamping nine. The buffers come
-// from PFMem, about 84 KB; the statics come to about 10 KB. No libm call
-// runs after setup(), and setup() itself uses none.
+// two table reads for how far it has healed, one multiply. The ice, the
+// moon's glint and the crack's light are packed ten bits a colour into one
+// word and added at once; the glint is laid on the ice two rows a step, so a
+// frame reads it back as one word and one byte. The blown snow is baked in
+// setup() into two tables, 64 by 256 and 64 by 128, and a LED reads two rows
+// of each, four bytes. The gust fronts are read once a row. The holes stay
+// put, so the distance of every LED in their boxes is worked out in setup().
+// The physics steps 16 ms at a time over at most 40 crack tips, each running
+// six LEDs a step and stamping nine. The buffers in draw() are held in
+// locals, so the canvas's byte stores do not make the loop reload them. The
+// buffers come from PFMem, about 134 KB; the statics come to about 17 KB. No
+// libm call runs after setup(), and setup() itself uses none.
 
 #pragma once
 #include <Arduino.h>
