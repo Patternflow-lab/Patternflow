@@ -45,9 +45,9 @@ for (let i = 0; i < 512; i++) {
 const sn = (a) => SIN[(a >> 4) & 1023]; // a in 1/16384 turn
 const cs = (a) => SIN[((a >> 4) + 256) & 1023];
 
-// square roots in Q8 of 0..256 in Q8
-const SQ = new Int32Array(257);
-for (let i = 0; i <= 256; i++) {
+// square roots in Q8 of 0..768 in Q8
+const SQ = new Int32Array(769);
+for (let i = 0; i <= 768; i++) {
   let r = 0;
   while ((r + 1) * (r + 1) <= i * 256) r++;
   SQ[i] = r;
@@ -306,15 +306,19 @@ function place(st) {
     st.C[i] = cs(a);
     st.S[i] = sn(a);
     const R = st.lr[i];
-    const c = cap(st, i);
-    let f = ((st.V[i] * 256) / c) | 0;
-    if (f > 256) f = 256;
+    // a deep cup stands taller in the view and its pool is as big as the water in it
+    st.lh[i] = (R * (80 + ((st.k3s * 24) >> 12))) >> 8;
+    const r4 = R >> 4;
+    let f = ((st.V[i] * 256) / ((r4 * r4 * 1800) >> 2)) | 0;
+    if (f > 768) f = 768;
     const wx = st.k1s;
     // a worn leaf lets the water spread flat, a waxed one holds it in a tall bead
     const wide = wx < 0 ? 160 - ((wx * 60) >> 12) : 160 - ((wx * 30) >> 12);
     st.pl[i] = (R * SQ[f] * wide) >> 16;
+    if (st.pl[i] > (R * 218) >> 8) st.pl[i] = (R * 218) >> 8;
     const tall = 150 + ((wx * 50) >> 12);
     st.pv[i] = (((st.lh[i] * SQ[f]) >> 8) * tall) >> 8;
+    if (st.pv[i] > (st.lh[i] * 200) >> 8) st.pv[i] = (st.lh[i] * 200) >> 8;
     st.kU[i] = ((1 << 21) / R) | 0;
     st.kV[i] = ((1 << 20) / st.lh[i]) | 0;
     let at = a < 0 ? -a : a;
@@ -740,6 +744,8 @@ export function draw(display, params) {
     const hz = 96 - ((cy >> 4) * 3 >> 2);
     const haze = hz < 0 ? 0 : hz;
     const film = wx < 0 ? -wx >> 4 : 0;
+    const lip3 = (st.k3s * 90) >> 12;
+    const lip2 = (st.k3s * 40) >> 12;
     for (let y = top < 0 ? 0 : top; y <= bot && y < POND; y++) {
       const ddy = y * 16 + 8 - cy;
       let o = (y * W + (lft < 0 ? 0 : lft)) * 3;
@@ -761,6 +767,8 @@ export function draw(display, params) {
           b = 96;
         } else {
           s -= (film * (kind === 3 ? 40 : 60)) >> 8;
+          if (kind === 3) s += lip3;
+          else if (kind === 2) s += lip2;
           r = 14 + ((s * 54) >> 8);
           g = 34 + ((s * 112) >> 8);
           b = 30 + ((s * 66) >> 8);

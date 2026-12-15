@@ -58,7 +58,7 @@ float brim = 0.0f;
 float breeze = 0.06f;
 
 int32_t SIN[1024];
-int32_t SQ[257];
+int32_t SQ[769];
 uint8_t LK[64 * 32];
 uint8_t LS[64 * 32];
 int32_t RN[13];
@@ -106,7 +106,7 @@ static void tables() {
     SIN[i] = q;
     SIN[i + 512] = -q;
   }
-  for (int i = 0; i <= 256; i++) {
+  for (int i = 0; i <= 768; i++) {
     int r = 0;
     while ((r + 1) * (r + 1) <= i * 256) r++;
     SQ[i] = r;
@@ -246,14 +246,18 @@ static void place() {
     CL[i] = cs(a);
     SL[i] = sn(a);
     const int R = lr[i];
-    const int c = cap(i);
-    int f = (V[i] * 256) / c;
-    if (f > 256) f = 256;
+    // a deep cup stands taller in the view and its pool is as big as the water in it
+    lh[i] = (R * (80 + ((k3s * 24) >> 12))) >> 8;
+    const int r4 = R >> 4;
+    int f = (V[i] * 256) / ((r4 * r4 * 1800) >> 2);
+    if (f > 768) f = 768;
     const int wx = k1s;
     const int wide = wx < 0 ? 160 - ((wx * 60) >> 12) : 160 - ((wx * 30) >> 12);
     pl[i] = (R * SQ[f] * wide) >> 16;
+    if (pl[i] > (R * 218) >> 8) pl[i] = (R * 218) >> 8;
     const int tall = 150 + ((wx * 50) >> 12);
     pv[i] = (((lh[i] * SQ[f]) >> 8) * tall) >> 8;
+    if (pv[i] > (lh[i] * 200) >> 8) pv[i] = (lh[i] * 200) >> 8;
     kU[i] = (1 << 21) / R;
     kV[i] = (1 << 20) / lh[i];
     int at = a < 0 ? -a : a;
@@ -695,6 +699,8 @@ void draw() {
     }
   }
   const int film = wx < 0 ? (-wx) >> 4 : 0;
+  const int lip3 = (k3s * 90) >> 12;
+  const int lip2 = (k3s * 40) >> 12;
   for (int q = 0; q < NS; q++) {
     const int i = ord[q];
     if (!pr[i]) continue;
@@ -740,6 +746,8 @@ void draw() {
           b = 96;
         } else {
           s -= (film * (kind == 3 ? 40 : 60)) >> 8;
+          if (kind == 3) s += lip3;
+          else if (kind == 2) s += lip2;
           r = 14 + ((s * 54) >> 8);
           g = 34 + ((s * 112) >> 8);
           b = 30 + ((s * 66) >> 8);
