@@ -57,16 +57,16 @@ static const int32_t POPS[11] = {90, 70, 52, 38, 26, 18, 12, 8, 5, 3, 2};
 static const int32_t BUOY[11] = {4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13};
 static const int32_t DECAY[11] = {6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 16};
 static const int32_t EMIT[11] = {4000, 4500, 5000, 5500, 6200, 6800, 7500, 8200, 8900, 9600, 10300};
-static const int32_t BURN[11] = {3, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11};
-static const int32_t DRY[11] = {5800, 5400, 5000, 4600, 4300, 4096, 3700, 3300, 2900, 2500, 2100};
+static const int32_t BURN[11] = {5, 5, 6, 7, 8, 10, 11, 13, 14, 16, 18};
+static const int32_t DRY[11] = {6800, 6200, 5600, 5000, 4500, 4096, 3500, 2900, 2300, 1800, 1400};
 static const int32_t BEDT[11] = {1500, 1700, 1900, 2100, 2300, 2500, 2700, 2900, 3100, 3300, 3500};
 static const int32_t LOGS[5] = {3, 4, 5, 6, 8};
+static const int32_t LOGF[5] = {4096, 4096, 4096, 3500, 2800};
 
 static int16_t SIN[4096];
 static int16_t FG[81];
 static int16_t FE[81];
 static int16_t KER[257];
-static int16_t DT[49 * 49];
 static int16_t RINGS[256];
 static uint8_t CRACK[32 * 32];
 static uint8_t BEDC[64 * 14];
@@ -76,21 +76,22 @@ static uint8_t FIRE[256 * 3];
 static uint8_t FIRE_LO[256 * 3];
 static uint8_t FIRE_MID[256 * 3];
 static uint8_t FIRE_HI[256 * 3];
-static int32_t BLM[BW * BH];
-static int32_t BLT[BW * BH];
 static uint8_t XA[W];
 static int16_t XW[W];
 static uint8_t YA[H];
 static int16_t YW[H];
 static int32_t AX[ND], AY[ND], AR[ND];
-static const int32_t KC[4] = {400, 540, 680, 820};
-static const int32_t KK0[4] = {-1, -2, -2, -3};
-static const int32_t KK1[4] = {2, 3, 3, 4};
+static const int32_t KC[4] = {400, 540, 660, 760};
+static const int32_t KK0[4] = {-1, -2, -2, -2};
+static const int32_t KK1[4] = {2, 3, 3, 3};
 static uint16_t* KT = nullptr;  // the flame kernel baked: 4 radii x 16 places x 8 x 8 cells
 
+static int16_t* DT = nullptr;    // distance from a disc's centre, 49 x 49
+static int32_t* BLM = nullptr;   // the blurred heat, quarter size
+static int32_t* SMQ = nullptr;   // smoke and steam, quarter size
+static int32_t* SMT = nullptr;
 static uint16_t* HEAT = nullptr;
 static uint16_t* BLU = nullptr;
-static uint16_t* SMK = nullptr;
 static uint8_t* FB = nullptr;
 static int32_t* PART = nullptr;  // eight rows of NP: x, y, vx, vy, heat, age, kind, phase
 
@@ -107,7 +108,7 @@ static int32_t sn = 0;
 static int32_t sx[NS], sy[NS], svx[NS], svy[NS], sl[NS];
 static int32_t bh[W];
 
-static bool ready() { return HEAT && BLU && SMK && FB && PART && KT; }
+static bool ready() { return HEAT && BLU && FB && PART && KT && DT && BLM && SMQ && SMT; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -286,7 +287,7 @@ static void physics() {
 // -------- the flame --------
 
 static void emit(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t nx, int32_t ny, int32_t g, int32_t s, int32_t kind) {
-  const int32_t rate = kind == 0 ? (lerpK(EMIT, k4V) * lerpK(DRY, k3V)) >> 12 : 2000;
+  const int32_t rate = kind == 0 ? (((lerpK(EMIT, k4V) * lerpK(DRY, k3V)) >> 12) * LOGF[imin(4, k2V >> 11)]) >> 12 : 2000;
   int32_t cnt = (((s * rate) >> 12) + rndInt(4096)) >> 12;
   const int32_t w = imax(256, g);
   while (cnt-- > 0 && pn < NP) {
@@ -448,15 +449,15 @@ static void step() {
     }
     if (t > 2000) {
       dr[i] -= ((t - 2000) * burn) >> 8;
-      if (dc[i] >> 8 < r - 400) dc[i] += ((t - 2000) * burn) >> 7;
+      if (dc[i] >> 8 < imin(r - 400, 640)) dc[i] += ((t - 2000) * burn) >> 6;
       if (rndInt(65536) < ((t - 2000) * pops) >> 6) {
         const int32_t ex = dx[i] + between(-r >> 1, r >> 1);
         burst(ex, dy[i] - (r >> 1), between(2, 6), 360);
       }
-      if (wetK && rndInt(4096) < wetK >> 3) {
+      if (wetK && rndInt(4096) < wetK >> 2) {
         const int32_t ex = dx[i] + between(-r >> 1, r >> 1);
         const int32_t ey = dy[i] + between(-r >> 1, r >> 1);
-        emit(ex, ey, 0, -256, 256, 0, 0, 1000 + (wetK >> 3), 2);
+        emit(ex, ey, 0, -256, 256, 0, 0, 1200 + (wetK >> 2), 2);
       }
     }
     if (dr[i] < 900 << 8) {
@@ -523,12 +524,12 @@ static void step() {
     }
     int32_t h = ph[j];
     h = kind == 0 ? (h * dec) >> 8 : (h * 252) >> 8;
-    if (kind == 0 && h < 160 && soot && rndInt(4096) < soot) {
+    if (kind == 0 && h < 280 && soot && rndInt(4096) < soot) {
       pk[j] = 1;
       h = 800;
       vy >>= 1;
     }
-    if (h < (pk[j] == 0 ? 160 : 60) || y < -2048 || x < -1024 || x > 65 * 256) {
+    if (h < (pk[j] == 0 ? 280 : 60) || y < -2048 || x < -1024 || x > 65 * 256) {
       const int32_t last = --pn;
       px[j] = px[last];
       py[j] = py[last];
@@ -646,8 +647,13 @@ void setup() {
     YW[y] = (int16_t)(fy < 0 ? 0 : (fy >> 8) >= BH - 1 ? 256 : fy & 255);
   }
   for (int32_t q = 0; q <= 256; q++) KER[q] = (int16_t)(((256 - q) * (256 - q)) >> 8);
-  for (int32_t y = -24; y <= 24; y++)
-    for (int32_t x = -24; x <= 24; x++) DT[(y + 24) * 49 + x + 24] = (int16_t)isqrt((x * x + y * y) * 256);
+  if (!DT) DT = grabMem<int16_t>(49 * 49);
+  if (!BLM) BLM = grabMem<int32_t>(BW * BH);
+  if (!SMQ) SMQ = grabMem<int32_t>(BW * BH);
+  if (!SMT) SMT = grabMem<int32_t>(BW * BH);
+  if (DT)
+    for (int32_t y = -24; y <= 24; y++)
+      for (int32_t x = -24; x <= 24; x++) DT[(y + 24) * 49 + x + 24] = (int16_t)isqrt((x * x + y * y) * 256);
   for (int32_t i = 0; i < 256; i++) {
     const int32_t f = i & 63;
     RINGS[i] = (int16_t)(f < 12 ? 120 + f * 6 : f < 52 ? 200 + ((f - 12) * 56) / 40 : 256 - (f - 52) * 12);
@@ -715,7 +721,6 @@ void setup() {
   }
   if (!HEAT) HEAT = grabMem<uint16_t>(N);
   if (!BLU) BLU = grabMem<uint16_t>(N);
-  if (!SMK) SMK = grabMem<uint16_t>(N);
   if (!FB) FB = grabMem<uint8_t>(N * 3);
   if (!PART) PART = grabMem<int32_t>(NP * 8);
   if (!KT) KT = grabMem<uint16_t>(4 * 16 * 64);
@@ -814,34 +819,42 @@ static void stampK(uint16_t* buf, int32_t x, int32_t y, int32_t c, int32_t v) {
   }
 }
 
-static void stamp(uint16_t* buf, int32_t x, int32_t y, int32_t R, int32_t v) {
-  const int32_t R2 = imax(1, (R * R) >> 8);
-  const int32_t inv = 16777216 / R2;
-  const int32_t x0 = imax(0, (x - R) >> 8);
-  const int32_t x1 = imin(W - 1, (x + R) >> 8);
-  const int32_t y0 = imax(0, (y - R) >> 8);
-  const int32_t y1 = imin(H - 1, (y + R) >> 8);
-  for (int32_t yy = y0; yy <= y1; yy++) {
-    const int32_t ey = yy * 256 + 128 - y;
-    const int32_t ey2 = (ey * ey) >> 8;
-    if (ey2 >= R2) continue;
-    int32_t o = yy * W + x0;
-    for (int32_t xx = x0; xx <= x1; xx++, o++) {
-      const int32_t ex = xx * 256 + 128 - x;
-      const int32_t d2 = ey2 + ((ex * ex) >> 8);
-      if (d2 >= R2) continue;
-      const int32_t q = (d2 * inv) >> 16;
-      const int32_t add = buf[o] + ((v * KER[q]) >> 10);
-      buf[o] = (uint16_t)(add > 65535 ? 65535 : add);
-    }
+static void puff(int32_t x, int32_t y, int32_t v) {
+  const int32_t fx = x - 512;
+  const int32_t fy = y - 512;
+  const int32_t bx = fx >> 10;
+  const int32_t by = fy >> 10;
+  const int32_t wx = (fx >> 2) & 255;
+  const int32_t wy = (fy >> 2) & 255;
+  for (int32_t k = 0; k < 4; k++) {
+    const int32_t cx = bx + (k & 1);
+    const int32_t cy = by + (k >> 1);
+    if (cx < 0 || cx >= BW || cy < 0 || cy >= BH) continue;
+    const int32_t w = (((k & 1) ? wx : 256 - wx) * ((k >> 1) ? wy : 256 - wy)) >> 8;
+    SMQ[cy * BW + cx] += (v * w) >> 8;
   }
 }
 
-static inline int32_t glAt(int32_t x, int32_t y) {
+static void blurQ(int32_t* q) {
+  for (int32_t pass = 0; pass < 2; pass++) {
+    for (int32_t by = 0; by < BH; by++)
+      for (int32_t bx = 0; bx < BW; bx++) {
+        const int32_t o = by * BW + bx;
+        SMT[o] = (q[bx > 0 ? o - 1 : o] + 2 * q[o] + q[bx < BW - 1 ? o + 1 : o]) >> 2;
+      }
+    for (int32_t by = 0; by < BH; by++)
+      for (int32_t bx = 0; bx < BW; bx++) {
+        const int32_t o = by * BW + bx;
+        q[o] = (SMT[by > 0 ? o - BW : o] + 2 * SMT[o] + SMT[by < BH - 1 ? o + BW : o]) >> 2;
+      }
+  }
+}
+
+static inline int32_t atQ(const int32_t* q, int32_t x, int32_t y) {
   const int32_t o = YA[y] * BW + XA[x];
   const int32_t wx = XW[x];
-  const int32_t a = BLM[o] + (((BLM[o + 1] - BLM[o]) * wx) >> 8);
-  const int32_t b = BLM[o + BW] + (((BLM[o + BW + 1] - BLM[o + BW]) * wx) >> 8);
+  const int32_t a = q[o] + (((q[o + 1] - q[o]) * wx) >> 8);
+  const int32_t b = q[o + BW] + (((q[o + BW + 1] - q[o + BW]) * wx) >> 8);
   return a + (((b - a) * YW[y]) >> 8);
 }
 
@@ -881,19 +894,20 @@ void draw() {
     if (pk[j] != 0) smoky = 1;
     if (py[j] < hiY) hiY = py[j];
   }
-  const int32_t from = imax(0, (hiY - 2304) >> 8) * W;
+  const int32_t from = imax(0, (hiY - (smoky ? 4096 : 1024)) >> 8) * W;
   memset(HEAT, 0, N * sizeof(uint16_t));
   if (blueOn) memset(BLU, 0, N * sizeof(uint16_t));
-  if (smoky) memset(SMK, 0, N * sizeof(uint16_t));
+  if (smoky) memset(SMQ, 0, BW * BH * sizeof(int32_t));
   for (int32_t j = 0; j < pn; j++) {
     const int32_t a = pa[j];
     if (pk[j] == 0) {
       stampK(HEAT, px[j], py[j], a < 12 ? 0 : a < 32 ? 1 : a < 52 ? 2 : 3, ph[j] << 2);
       if (blueOn && a < 8) stampK(BLU, px[j], py[j], 0, (ph[j] * blueOn) >> 8);
     } else {
-      stamp(SMK, px[j], py[j], imin(2200, 700 + a * 10), ph[j]);
+      puff(px[j], py[j], ph[j] << 2);
     }
   }
+  if (smoky) blurQ(SMQ);
   for (int32_t by = 0; by < BH; by++)
     for (int32_t bx = 0; bx < BW; bx++) {
       int32_t s = 0;
@@ -903,22 +917,7 @@ void draw() {
       }
       BLM[by * BW + bx] = s >> 4;
     }
-  for (int32_t pass = 0; pass < 2; pass++) {
-    for (int32_t by = 0; by < BH; by++)
-      for (int32_t bx = 0; bx < BW; bx++) {
-        const int32_t o = by * BW + bx;
-        const int32_t l = BLM[bx > 0 ? o - 1 : o];
-        const int32_t r = BLM[bx < BW - 1 ? o + 1 : o];
-        BLT[o] = (l + 2 * BLM[o] + r) >> 2;
-      }
-    for (int32_t by = 0; by < BH; by++)
-      for (int32_t bx = 0; bx < BW; bx++) {
-        const int32_t o = by * BW + bx;
-        const int32_t u = BLT[by > 0 ? o - BW : o];
-        const int32_t d = BLT[by < BH - 1 ? o + BW : o];
-        BLM[o] = (u + 2 * BLT[o] + d) >> 2;
-      }
-  }
+  blurQ(BLM);
   // the dark, and the bed
   const uint32_t us = (uint32_t)steps;
   memset(FB, 0, GROUND * W * 3);
@@ -979,7 +978,7 @@ void draw() {
         const int32_t ix = x - cxi;
         const int32_t dd = ix >= -24 && ix <= 24 && iy >= -24 && iy <= 24 ? DT[(iy + 24) * 49 + ix + 24] : r16;
         const int32_t rim = r16 - dd;
-        const int32_t gl = glAt(x, y);
+        const int32_t gl = atQ(BLM, x, y);
         const int32_t lit = 110 + imin(146, gl >> 3);
         int32_t r, g, b;
         if (rim < ch16) {
@@ -1033,10 +1032,24 @@ void draw() {
     }
   }
   // the flame, its blue roots, the smoke lit by it
+  if (!blueOn && !smoky)
+    for (int32_t i = from; i < N; i++) {
+      const int32_t h = HEAT[i];
+      if (h <= 240) continue;
+      const int32_t e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
+      const int32_t o = i * 3;
+      const int32_t r = FB[o] + FIRE[e * 3];
+      const int32_t g = FB[o + 1] + FIRE[e * 3 + 1];
+      const int32_t b = FB[o + 2] + FIRE[e * 3 + 2];
+      FB[o] = (uint8_t)(r > 255 ? 255 : r);
+      FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+      FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+    }
+  else
   for (int32_t i = from; i < N; i++) {
     const int32_t h = HEAT[i];
     const int32_t bl = blueOn ? BLU[i] : 0;
-    const int32_t sm = smoky ? SMK[i] : 0;
+    const int32_t sm = smoky ? atQ(SMQ, i & 63, i >> 6) : 0;
     if (h <= 240 && !bl && !sm) continue;
     const int32_t o = i * 3;
     int32_t r = FB[o];
@@ -1055,8 +1068,8 @@ void draw() {
       b += e;
     }
     if (sm) {
-      const int32_t e = sm >> 2 > 120 ? 120 : sm >> 2;
-      const int32_t w = 80 + imin(176, glAt(i & 63, i >> 6) >> 4);
+      const int32_t e = sm >> 3 > 120 ? 120 : sm >> 3;
+      const int32_t w = 80 + imin(176, atQ(BLM, i & 63, i >> 6) >> 4);
       r += (e * w) >> 8;
       g += (e * ((w * 15) >> 4)) >> 8;
       b += (e * ((w * 14) >> 4)) >> 8;
