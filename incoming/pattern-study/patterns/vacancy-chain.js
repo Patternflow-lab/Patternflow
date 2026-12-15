@@ -26,6 +26,7 @@ const PRESTEPS = 660; // steps run before the first frame, 11 s
 const NS = 48; // shells at most
 const NC = 24; // crabs at most
 const NL = 9; // the longest line
+const HOLD = 300; // steps a line stands in place before the first moves, 5 s
 const T = 48; // the shell table, T x T over the unit shell
 const CW = 32; // the light on the floor, half size each way
 const CH = 64;
@@ -328,7 +329,7 @@ function newState() {
     cs: new Int32Array(NC), // its shell
     cc: new Int32Array(NC), // the shell radius it needs, 256ths
     cgr: new Int32Array(NC), // growth carried
-    cm: new Int32Array(NC), // 0 about, 1 to its place in line, 2 bare, 3 settling, 4 after a shell, 5 coming in, 6 going out
+    cm: new Int32Array(NC), // 0 about, 1 to its place in line, 2 bare, 3 settling, 4 after a shell, 5 coming in, 6 going out, 7 waiting in line
     ch: new Int32Array(NC), // heading
     cw: new Int32Array(NC), // steps left walking (+) or resting (-)
     cg: new Int32Array(NC), // gait
@@ -347,6 +348,7 @@ function newState() {
     lnF: new Int32Array(NL), // which way it faces there
     lnT: 0,
     lnI: 0,
+    lnW: 0, // steps the whole line has stood in place
   };
 }
 
@@ -625,6 +627,7 @@ function startLine(st, e) {
   st.lnN = n;
   st.lnT = 0;
   st.lnI = 0;
+  st.lnW = 0;
 }
 
 // turn a heading toward another by at most m
@@ -712,7 +715,8 @@ function step(st) {
     st.lnT++;
     let ready = true;
     for (let j = 0; j < st.lnN; j++) if (st.cm[st.lnC[j]] === 1) ready = false;
-    if ((ready && st.lnT > 40) || st.lnT > 1500) {
+    if (ready) st.lnW++;
+    if (st.lnW > HOLD || st.lnT > HOLD + 1500) {
       st.lnA = 2;
       st.lnT = 0;
       st.lnI = 0;
@@ -1049,9 +1053,24 @@ function begin(st) {
     const s = addShell(st, SPOT[0], SPOT[1], 770 + rndInt(st, 880), kindOf(st), rndInt(st, 4096));
     if (s >= 0) st.sage[s] = -rndInt(st, 600);
   }
-  // and the big one that has just washed in
+  // and the big one that washed in a while ago, with its line already standing
   const s = addShell(st, (22 + rndInt(st, 20)) * 256, (50 + rndInt(st, 30)) * 256, ((big * 360) >> 8) > 2090 ? 2090 : (big * 360) >> 8, 2, rndInt(st, 4096));
-  if (s >= 0) st.sage[s] = 61;
+  if (s >= 0) {
+    st.sage[s] = 61;
+    startLine(st, s);
+    if (st.lnA) {
+      for (let j = 0; j < st.lnN; j++) {
+        const c = st.lnC[j];
+        const t = st.lnS[j];
+        st.sx[t] = st.lnX[j];
+        st.sy[t] = st.lnY[j];
+        st.sang[t] = st.lnF[j];
+        st.ch[c] = st.lnF[j];
+        st.cm[c] = 7;
+      }
+      st.lnW = HOLD - PRESTEPS - 240; // the first moves four seconds after the pool is seen
+    }
+  }
   // shells settle apart before anyone moves
   for (let k = 0; k < PRESTEPS; k++) step(st);
 }

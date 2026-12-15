@@ -44,6 +44,7 @@ constexpr int32_t H = FRAME_H;
 constexpr int32_t N = W * H;
 constexpr int32_t TICK = 16667;
 constexpr int32_t PRESTEPS = 660;
+constexpr int32_t HOLD = 300;
 constexpr int32_t NS = 48;
 constexpr int32_t NC = 24;
 constexpr int32_t NL = 9;
@@ -113,7 +114,7 @@ static int32_t sa[NS], sx[NS], sy[NS], svx[NS], svy[NS], sr[NS], sk[NS], sang[NS
 static int32_t ca[NC], cs_[NC], cc[NC], cgr[NC], cm[NC], ch[NC], cw[NC], cg[NC], ct[NC];
 static int32_t cbx[NC], cby[NC], ctg[NC];
 
-static int32_t lnA = 0, lnE = -1, lnN = 0, lnT = 0, lnI = 0;
+static int32_t lnA = 0, lnE = -1, lnN = 0, lnT = 0, lnI = 0, lnW = 0;
 static int32_t lnC[NL], lnS[NL], lnX[NL], lnY[NL], lnF[NL];
 static int32_t SPOT[2];
 static int32_t LIE[NS];
@@ -471,6 +472,7 @@ static void startLine(int32_t e) {
   lnN = n;
   lnT = 0;
   lnI = 0;
+  lnW = 0;
 }
 
 static int32_t turnTo(int32_t h, int32_t want, int32_t m) {
@@ -563,7 +565,8 @@ static void step() {
     bool rdy = true;
     for (int32_t j = 0; j < lnN; j++)
       if (cm[lnC[j]] == 1) rdy = false;
-    if ((rdy && lnT > 40) || lnT > 1500) {
+    if (rdy) lnW++;
+    if (lnW > HOLD || lnT > HOLD + 1500) {
       lnA = 2;
       lnT = 0;
       lnI = 0;
@@ -898,7 +901,22 @@ static void begin() {
   const int32_t by = (50 + rndInt(30)) * 256;
   const int32_t br = ((big * 360) >> 8) > 2090 ? 2090 : (big * 360) >> 8;
   const int32_t s = addShell(bx, by, br, 2, rndInt(4096));
-  if (s >= 0) sage[s] = 61;
+  if (s >= 0) {
+    sage[s] = 61;
+    startLine(s);
+    if (lnA) {
+      for (int32_t j = 0; j < lnN; j++) {
+        const int32_t c = lnC[j];
+        const int32_t t = lnS[j];
+        sx[t] = lnX[j];
+        sy[t] = lnY[j];
+        sang[t] = lnF[j];
+        ch[c] = lnF[j];
+        cm[c] = 7;
+      }
+      lnW = HOLD - PRESTEPS - 240;
+    }
+  }
   for (int32_t k = 0; k < PRESTEPS; k++) step();
 }
 
@@ -1060,6 +1078,7 @@ void setup() {
   lnN = 0;
   lnT = 0;
   lnI = 0;
+  lnW = 0;
   inited = false;
   tacc = 0;
 }
