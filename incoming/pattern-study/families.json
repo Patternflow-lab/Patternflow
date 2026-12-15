@@ -964,5 +964,6 @@
   "barkshed": { "label": "조각조각 벗고 새 껍질이 나이 드는 줄기", "color": "#8fb35a" },
   "phagocyte": { "label": "냄새를 따라 기어가 삼키는 흰 세포", "color": "#c8d2ff" },
   "vacancychain": { "label": "크기 차례로 줄 서서 껍데기를 물려받는 소라게", "color": "#d98a5e" },
-  "weiqi": { "label": "활로를 잃은 무리를 들어내는 바둑", "color": "#e9dcc0" }
+  "weiqi": { "label": "활로를 잃은 무리를 들어내는 바둑", "color": "#e9dcc0" },
+  "monarchroost": { "label": "햇볕에 데워지면 날아오르는 겨울 나비 떼", "color": "#f39a1e" }
 }
