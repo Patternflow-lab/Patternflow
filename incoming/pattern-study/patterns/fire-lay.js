@@ -308,7 +308,7 @@ function newState() {
     refuel: 0,
     bed: 2400,
     lay: 32 * 256, // the middle of the lay, which the hand drifts over minutes
-    choke: 0, // how little air the pile gets, 0..232
+    choke: 0, // how short of air the pile is, 0..152
     top: GY,
     // logs
     da: new Int32Array(ND), // 0 none, 1 in the fire, 2 lifted out
@@ -604,7 +604,7 @@ function step(st) {
   }
   // every pair of facing logs; the air the bottom gaps let into the pile feeds the wedges between logs that touch
   const air = FE[Math.min(80, lerpK(GAPS, st.k1) >> 5)];
-  st.choke = 256 - air;
+  st.choke = Math.max(0, 176 - air);
   for (let a = 0; a < ND; a++) {
     if (st.da[a] !== 1) continue;
     const ra = st.dr[a] >> 8;
@@ -972,7 +972,7 @@ export function draw(display, params) {
         const dd = ix >= -24 && ix <= 24 && iy >= -24 && iy <= 24 ? DT[(iy + 24) * 49 + ix + 24] : r16;
         const rim = r16 - dd; // sixteenths of an LED in from the rim
         const gl = atQ(BLM, x, y);
-        const lit = 110 + Math.min(146, gl >> 3);
+        const lit = 140 + Math.min(116, gl >> 3);
         let r;
         let g;
         let b;
@@ -981,9 +981,10 @@ export function draw(display, params) {
           const cr = CRACK[((y + oy) & 31) * 32 + ((x + ox) & 31)];
           // the char glows where flame or bed is on it, and goes dark where nothing faces it
           // a choked pile glows from inside
-          const near = Math.min(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0) + (st.choke >> 1));
+          const near = Math.min(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0) + st.choke);
           let e = (((cr * glow) >> 8) * (96 + (near >> 1) + (near >> 2))) >> 8;
-          if (rim < 28) e = Math.max(e, (((glow * (28 - rim) * 9) >> 8) * near) >> 8);
+          // the rim glows hardest, in pieces where the cracks reach it
+          if (rim < 24) e = Math.max(e, (((((glow * (24 - rim) * 11) >> 8) * near) >> 8) * (48 + ((cr * 208) >> 8))) >> 8);
           if (e > 255) e = 255;
           r = 14 + EMB[e * 3];
           g = 11 + EMB[e * 3 + 1];

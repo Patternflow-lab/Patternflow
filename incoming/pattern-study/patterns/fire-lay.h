@@ -391,7 +391,7 @@ static void step() {
   }
   // every pair of facing logs
   const int32_t air = FE[imin(80, lerpK(GAPS, k1V) >> 5)];
-  choke = 256 - air;
+  choke = imax(0, 176 - air);
   for (int32_t a = 0; a < ND; a++) {
     if (da[a] != 1) continue;
     const int32_t ra = dr[a] >> 8;
@@ -991,13 +991,13 @@ void draw() {
         const int32_t dd = ix >= -24 && ix <= 24 && iy >= -24 && iy <= 24 ? DT[(iy + 24) * 49 + ix + 24] : r16;
         const int32_t rim = r16 - dd;
         const int32_t gl = atQ(BLM, x, y);
-        const int32_t lit = 110 + imin(146, gl >> 3);
+        const int32_t lit = 140 + imin(116, gl >> 3);
         int32_t r, g, b;
         if (rim < ch16) {
           const int32_t cr = CRACK[((y + oy) & 31) * 32 + ((x + ox) & 31)];
-          const int32_t near = imin(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0) + (choke >> 1));
+          const int32_t near = imin(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0) + choke);
           int32_t e = (((cr * glow) >> 8) * (96 + (near >> 1) + (near >> 2))) >> 8;
-          if (rim < 28) e = imax(e, (((glow * (28 - rim) * 9) >> 8) * near) >> 8);
+          if (rim < 24) e = imax(e, (((((glow * (24 - rim) * 11) >> 8) * near) >> 8) * (48 + ((cr * 208) >> 8))) >> 8);
           if (e > 255) e = 255;
           r = 14 + EMB[e * 3];
           g = 11 + EMB[e * 3 + 1];
