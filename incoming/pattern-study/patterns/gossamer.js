@@ -181,6 +181,21 @@ function newState() {
   };
 }
 
+// value noise 0..255 in cells 2^sx wide and 2^sy tall, blended between the corners
+function vnoise(x, y, sx, sy, seed) {
+  const X = x >> sx;
+  const Y = y >> sy;
+  const fx = ((x & ((1 << sx) - 1)) << 8) >> sx;
+  const fy = ((y & ((1 << sy) - 1)) << 8) >> sy;
+  const a = hash(X * 37 + Y * 101 + seed) & 255;
+  const b = hash((X + 1) * 37 + Y * 101 + seed) & 255;
+  const c = hash(X * 37 + (Y + 1) * 101 + seed) & 255;
+  const d = hash((X + 1) * 37 + (Y + 1) * 101 + seed) & 255;
+  const top = a + (((b - a) * fx) >> 8);
+  const bot = c + (((d - c) * fx) >> 8);
+  return top + (((bot - top) * fy) >> 8);
+}
+
 function buildMeadow(st) {
   const GM = st.GM;
   GM.fill(0);
@@ -231,8 +246,9 @@ function buildMeadow(st) {
       const i = (y << 6) | x;
       let v = 0;
       if (y > 76) {
-        const n1 = hash(((x >> 3) * 37 + (y >> 3) * 101) | 0) & 255;
-        const n2 = hash(((x >> 2) * 53 + (y >> 2) * 211 + 7) | 0) & 255;
+        // sheets lie sideways: cells 16 by 4 and 8 by 2, blended between their corners
+        const n1 = vnoise(x, y, 4, 2, 0);
+        const n2 = vnoise(x, y, 3, 1, 7919);
         let d = 0;
         // close to the sward's top or a seed head
         for (let k = 1; k <= 6; k++) {

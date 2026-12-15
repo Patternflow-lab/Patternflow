@@ -154,6 +154,20 @@ static uint32_t hash(uint32_t n) {
   return x;
 }
 
+static int32_t vnoise(int32_t x, int32_t y, int sx, int sy, int32_t seed) {
+  const int32_t X = x >> sx;
+  const int32_t Y = y >> sy;
+  const int32_t fx = ((x & ((1 << sx) - 1)) << 8) >> sx;
+  const int32_t fy = ((y & ((1 << sy) - 1)) << 8) >> sy;
+  const int32_t a = (int32_t)(hash((uint32_t)(X * 37 + Y * 101 + seed)) & 255u);
+  const int32_t b = (int32_t)(hash((uint32_t)((X + 1) * 37 + Y * 101 + seed)) & 255u);
+  const int32_t c = (int32_t)(hash((uint32_t)(X * 37 + (Y + 1) * 101 + seed)) & 255u);
+  const int32_t d = (int32_t)(hash((uint32_t)((X + 1) * 37 + (Y + 1) * 101 + seed)) & 255u);
+  const int32_t top = a + (((b - a) * fx) >> 8);
+  const int32_t bot = c + (((d - c) * fx) >> 8);
+  return top + (((bot - top) * fy) >> 8);
+}
+
 static void buildMeadow() {
   for (int i = 0; i < W * H; i++) GM[i] = 0;
   int32_t top = 114 << 8;
@@ -198,8 +212,8 @@ static void buildMeadow() {
       const int i = (y << 6) | x;
       int32_t v = 0;
       if (y > 76) {
-        const int32_t n1 = (int32_t)(hash((uint32_t)((x >> 3) * 37 + (y >> 3) * 101)) & 255u);
-        const int32_t n2 = (int32_t)(hash((uint32_t)((x >> 2) * 53 + (y >> 2) * 211 + 7)) & 255u);
+        const int32_t n1 = vnoise(x, y, 4, 2, 0);
+        const int32_t n2 = vnoise(x, y, 3, 1, 7919);
         int32_t d = 0;
         for (int k = 1; k <= 6; k++) {
           if (y + k < H && GM[((y + k) << 6) | x] != 0) {
