@@ -108,7 +108,7 @@ export default function Explode({ reducedMotion }: { reducedMotion: boolean }) {
     const { page, scene } = useGuideStore.getState();
     const t = buildClock.t;
     let e: number;
-    if (page === "build" && reducedMotion) {
+    if (reducedMotion) {
       e = want;
       s.vel.v = 0;
     } else if (t >= OPENING_GONE) {

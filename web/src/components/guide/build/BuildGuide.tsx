@@ -1,6 +1,6 @@
 "use client";
 
-import { GuideControls, GuideHeader, StepMap, useGuideHash } from "../ui/GuideNavigation";
+import { caution, GuideControls, GuideHeader, StepMap, useGuideHash } from "../ui/GuideNavigation";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
 import { COPY } from "../copy";
@@ -309,8 +309,8 @@ export default function BuildGuide({ lang }: { lang: GuideLang }) {
           </div>
         </article>
       </div>
-      <div role="status" className={css.announce}>
-        {step ? `${at} / ${steps.length} · ${step.chapter.title} · ${step.text.title}` : end ? next.title : opening.title}
+      <div role="status" aria-atomic="true" className={css.announce}>
+        {step ? `${at} / ${steps.length} · ${step.chapter.title} · ${step.text.title}${caution(lang, step.text.warn)}` : end ? next.title : opening.title}
       </div>
       {at > 0 && <Chapters lang={lang} scene={step?.scene} />}
       <GuideControls lang={lang} page="build" open={() => setMap(true)}

@@ -18,9 +18,11 @@ const labels = {
 function watchAddress(update: () => void) {
   window.addEventListener("hashchange", update);
   window.addEventListener("popstate", update);
+  window.addEventListener("guide:step", update);
   return () => {
     window.removeEventListener("hashchange", update);
     window.removeEventListener("popstate", update);
+    window.removeEventListener("guide:step", update);
   };
 }
 
@@ -96,6 +98,11 @@ export function GuideControls({ lang, page, prev, next, hint, open }: Controls) 
   );
 }
 
+export function caution(lang: GuideLang, warning?: string) {
+  if (!warning) return "";
+  return (lang === "en" ? " Warning. " : " 주의. ") + warning;
+}
+
 export function StepMap({ lang, page, current, close }: Page & { current: string; close: () => void }) {
   const map = useRef<HTMLDialogElement>(null);
   const { chapters, name } = PAGES[page].text(lang);
@@ -105,8 +112,16 @@ export function StepMap({ lang, page, current, close }: Page & { current: string
     dialog.showModal();
     const selected = dialog.querySelector<HTMLElement>("[aria-current]");
     selected?.focus({ preventScroll: true });
-    selected?.scrollIntoView({ block: "center" });
-    return () => dialog.close();
+    const center = () => selected?.scrollIntoView({ block: "center", behavior: "instant" });
+    center();
+    const resize = () => {
+      if (selected === document.activeElement) center();
+    };
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      dialog.close();
+    };
   }, []);
 
   return (
@@ -134,8 +149,12 @@ export function StepMap({ lang, page, current, close }: Page & { current: string
                   const anchor = `${id}-${i + 1}`;
                   return (
                     <a key={anchor} href={`#${anchor}`} onClick={close}
-                      aria-current={anchor === current ? "step" : undefined} title={step.title}>
-                      <span>{String(offset + i + 1).padStart(2, "0")}</span>{step.kicker}
+                      aria-current={anchor === current ? "step" : undefined} className={nav.destination}>
+                      <span>{String(offset + i + 1).padStart(2, "0")}</span>
+                      <div>
+                        <strong>{step.kicker}</strong>
+                        <small>{step.title}</small>
+                      </div>
                     </a>
                   );
                 })}

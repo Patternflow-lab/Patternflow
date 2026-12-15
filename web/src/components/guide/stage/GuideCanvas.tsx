@@ -8,6 +8,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
+import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
 import Device from "./Device";
 import Explode from "./Explode";
 import Fx from "./Fx";
@@ -24,7 +25,7 @@ import { settingsFor, useTier } from "./look/quality";
 import { PanelAir, PanelLights, StageFloor } from "./look/StageLight";
 import StagePost from "./look/StagePost";
 import { setStageFiltering } from "./look/textures";
-import { isPlayOrAudio, stageSlot } from "./viewport";
+import { stageSlot } from "./viewport";
 import { VIEWS } from "./views";
 import { getSim, useGuideStore } from "../store";
 import { playView, stepOf, type DemoAction } from "../scenes";
@@ -282,8 +283,7 @@ function CameraRig({ reducedMotion, mic }: { reducedMotion: boolean; mic: RefObj
     const detail = useGuideStore.getState().buildDetail;
     const framed = buildView(s, narrow, phase, detail);
     const shot = page === "play" ? playView(framed, playMenuOpen()) : framed;
-    const still = reducedMotion && isPlayOrAudio(page);
-    const watchBack = !still && ((devkitView && !kitState.out) || reassembling);
+    const watchBack = !reducedMotion && ((devkitView && !kitState.out) || reassembling);
     const view = apart ? HUB_VIEWS.exploded : VIEWS[watchBack ? "back" : shot];
     const c = st.current;
     const cam = camera as THREE.PerspectiveCamera;
@@ -331,7 +331,7 @@ function CameraRig({ reducedMotion, mic }: { reducedMotion: boolean; mic: RefObj
 
     // Map jumps go straight to the part being fitted. On the next or
     // previous button the camera still follows the work across the bench.
-    const snap = still || (page === "build" && (reducedMotion || detail !== null || Math.abs(c.beat - beat) > 1));
+    const snap = reducedMotion || (page === "build" && (detail !== null || Math.abs(c.beat - beat) > 1));
     c.beat = beat;
     if (snap) {
       c.init = true;
@@ -382,8 +382,8 @@ function CameraRig({ reducedMotion, mic }: { reducedMotion: boolean; mic: RefObj
     const follow = Math.min(1, dt * 2.4);
     pt.sx += ((hand.here ? hand.x : 0) - pt.sx) * follow;
     pt.sy += ((hand.here ? hand.y : 0) - pt.sy) * follow;
-    if (still) pt.w = 0;
-    else pt.w += ((reducedMotion || handsOn ? 0 : 1) - pt.w) * Math.min(1, dt * 5);
+    if (reducedMotion) pt.w = 0;
+    else pt.w += ((handsOn ? 0 : 1) - pt.w) * Math.min(1, dt * 5);
     tmp.d.subVectors(c.target, tmp.p).normalize();
     tmp.right.crossVectors(tmp.d, camera.up).normalize();
     tmp.up.crossVectors(tmp.right, tmp.d).normalize();
@@ -415,7 +415,7 @@ function CameraRig({ reducedMotion, mic }: { reducedMotion: boolean; mic: RefObj
     c.offset.y = smoothDamp(c.offset.y, wantY, c.oy, 0.5, dt);
     cam.setViewOffset(w, h, c.offset.x, c.offset.y, w, h);
     // Project this frame's part labels with the new view after a map jump.
-    if (page === "build" || still || mic.current) cam.updateMatrixWorld();
+    if (page === "build" || reducedMotion || mic.current) cam.updateMatrixWorld();
     mic.current?.(cam, w, h, kitState.presented);
   });
 
@@ -676,7 +676,7 @@ function BuildFrames({ reducedMotion, bench }: { reducedMotion: boolean; bench: 
     const still = (!bench && scene === "opening") ||
       Math.abs(buildClock.t - (beat + (hold ?? (reducedMotion ? beatStill(beat) : 0.999)))) < 0.0001;
     const seating = s.build === "firmware-2" && !kitState.seated;
-    if (!still || seating || (s.spin && !reducedMotion) || s.power || s.flashing) quiet.current = 0;
+    if (!still || seating || s.power || (!reducedMotion && (s.spin || s.flashing))) quiet.current = 0;
     else quiet.current += Math.min(dt, 0.1);
     if (quiet.current < 2) invalidate();
   });
@@ -706,14 +706,7 @@ export default function GuideCanvas() {
       setRested(false);
     };
   }, [away]);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const set = () => setReducedMotion(mq.matches);
-    set();
-    mq.addEventListener("change", set);
-    return () => mq.removeEventListener("change", set);
-  }, []);
+  const reducedMotion = useReducedMotion();
   // How much this machine draws (look/quality.ts): measured, and stepped down if its frames run long.
   const quality = settingsFor(useTier(), narrow, phoneBuild);
   const shadows = !flags.has("noshadow");

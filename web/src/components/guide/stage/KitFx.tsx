@@ -3,7 +3,6 @@
 /* eslint-disable react-hooks/immutability --
    Three.js objects are imperative; per-frame mutation is their API. */
 
-import { isPlayOrAudio } from "./viewport";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
@@ -285,9 +284,7 @@ export default function KitFx({ boot, rst, reducedMotion }: Props) {
     const dt = Math.min(rawDt, 0.1);
     const { scene, step, page } = useGuideStore.getState();
     const s = stepOf(scene, step);
-    // Hold the decorative animation. The BOOT and RST steps still share
-    // their clock with the instructions on the card.
-    const still = reducedMotion && isPlayOrAudio(page);
+    const still = reducedMotion;
     const t = still ? 0 : state.clock.elapsedTime;
     const now = performance.now();
 
@@ -402,11 +399,11 @@ export default function KitFx({ boot, rst, reducedMotion }: Props) {
     // clock, as the chips in the card (timing.ts).
     let bootDown = false;
     let rstDown = false;
-    if (s.bootSeq) {
+    if (!still && s.bootSeq) {
       const ph = bootPhase(now);
       bootDown = ph.bootDown;
       rstDown = ph.rstDown;
-    } else if (rstNow) {
+    } else if (!still && rstNow) {
       // A beat after the screen comes up, and again each loop if it stays.
       rstDown = rstPulseDown(rstSince - 500 + RST_PULSE.down);
     }

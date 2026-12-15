@@ -112,3 +112,60 @@
 .bar[data-guide] > nav a {
   min-height: 36px;
 }
+
+/* The short name alone can mean two different steps. Show the action
+   alongside it, including on touch screens with no hover tooltip. */
+.sheet section .destination {
+  align-items: flex-start;
+  padding: 11px 12px;
+  gap: 10px;
+  scroll-margin-block: 8px;
+}
+.destination > div {
+  min-width: 0;
+}
+.destination strong,
+.destination small {
+  display: block;
+  text-align: start;
+  text-wrap: pretty;
+  word-break: normal;
+}
+.destination strong {
+  font-size: 15px;
+  font-weight: 620;
+}
+.destination small {
+  margin-top: 3px;
+  font-size: 14px;
+  color: #c6c1b9;
+  font-weight: 430;
+  line-height: 1.4;
+}
+.sheet section .destination > span {
+  line-height: 20px;
+}
+.sheet section .destination[aria-current] {
+  color: #ff9976;
+  background: #39251e;
+  border-color: #ff895f;
+}
+.sheet .destination[aria-current] :is(span, small) {
+  color: #fff4e9;
+}
+.sheet [href]:focus-visible,
+.sheet button:focus-visible,
+.bar :is(a, button):focus-visible,
+.controls :is(a, button):focus-visible {
+  outline: 2px solid #fff6e7;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #171614;
+}
+@media (max-width: 490px) {
+  .sheet section > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sheet section .destination {
+    padding-block: 9px;
+  }
+}

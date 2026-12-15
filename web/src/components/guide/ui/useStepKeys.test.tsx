@@ -67,3 +67,17 @@ it("uses the phone's step links unless the map or another control has the keys",
   fireEvent.keyDown(window, { key: "ArrowLeft" });
   expect(location.hash).toBe("#flash");
 });
+
+it("keeps the address of a keyboard stop and moves past inactive dialogs", () => {
+  const root = desktop();
+  const background = document.createElement("div");
+  background.hidden = true;
+  background.innerHTML = '<section role="dialog"></section>';
+  root.append(background);
+  const state = { route: "play" };
+  history.replaceState(state, "", "/guide/play");
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  expect(location.hash).toBe("#flash-6");
+  expect(history.state).toEqual(state);
+  expect(window.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 1032 }));
+});

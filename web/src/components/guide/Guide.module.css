@@ -1393,7 +1393,7 @@
   border-radius: 10px;
   border: 1px solid var(--g-hair);
   font-size: 14px;
-  color: var(--g-ink-3);
+  color: var(--g-ink-2);
   transition: all 0.18s;
 }
 .seq li span {
@@ -2634,7 +2634,10 @@
 }
 
 /* The controls are the four knobs on the simulated board. */
-.world[data-failed] [data-play-pad] {
+.world[data-failed] [data-play-pad],
+.world[data-failed] [data-model-help],
+.world[data-failed] .page[data-page="play"] .openingLede,
+.world:not([data-failed]) [data-model-offline] {
   display: none;
 }
 @media (min-width: 900px) {
@@ -2667,6 +2670,47 @@
 
 @media (prefers-reduced-motion: reduce) {
   .world :global(.guide-knob-tag) {
+    transition: none;
+  }
+}
+
+/* Never fade the card that holds keyboard focus, even before it has
+   crossed the middle of the screen. */
+.page .step:focus-within .card,
+.page .step:focus-within .card > * {
+  opacity: 1;
+  transform: none;
+  transition: none;
+  animation: none;
+}
+.page :is(.stepTitle, .chapterTitle, .openingTitle, .nextTitle):focus-visible {
+  outline: 2px solid #fff6e7;
+  outline-offset: 4px;
+}
+.page[data-paged][data-page] .chapterHead > .chapterNum {
+  width: fit-content;
+  max-width: 100%;
+}
+.page[data-paged] .chapterNum::before {
+  inset-inline: 0;
+}
+.page[data-paged] .chapterHead::after {
+  display: none;
+}
+.page[data-paged][data-page] .story:focus-visible {
+  outline: 2px solid #fff6e7;
+  outline-offset: -3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page .step[data-on="0"] .card {
+    opacity: 1;
+    transform: none;
+  }
+  .railItem,
+  .railNum,
+  .seq li,
+  .kickerDot,
+  .steps i {
     transition: none;
   }
 }

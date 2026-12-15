@@ -6,8 +6,8 @@ import { bindControls, detent, lastDetent } from "./playPad";
 import css from "./OriginControls.module.css";
 
 const words = {
-  ko: { tryIt: "밀어서 노브를 돌려 보세요", knobs: ["색", "속도", "타일 배치", "촘촘함"] },
-  en: { tryIt: "Slide to turn a knob", knobs: ["Colour", "Speed", "Tiling", "Frequency"] },
+  ko: { offline: "3D를 열지 못했어요. 기기에서 오른쪽 위 K1을 돌리면 Origin의 색이 바뀌어요.", tryIt: "밀어서 노브를 돌려 보세요", knobs: ["색", "속도", "타일 배치", "촘촘함"] },
+  en: { offline: "The 3D model couldn’t load. On your board, turn K1 at the top right to change the colour of Origin.", tryIt: "Slide to turn a knob", knobs: ["Colour", "Speed", "Tiling", "Frequency"] },
 };
 
 // Physical order on the front panel, counting knob indices from zero.
@@ -62,32 +62,35 @@ export default function OriginControls({ lang, panel }: { lang: GuideLang; panel
   }
 
   return (
-    <fieldset ref={pad} className={css.pad} data-play-pad={panel} disabled>
-      <legend><b>Origin</b> {text.tryIt}</legend>
-      <div>
-        {order.map((k) => (
-          <label key={k}>
-            <span>K{k + 1}</span> {text.knobs[k]}
-            <input
-              data-knob={k + 1}
-              type="range"
-              min={0}
-              max={lastDetent(k)}
-              defaultValue={0}
-              onPointerDown={takeOver}
-              onInput={(e) => {
-                takeOver();
-                const input = e.currentTarget;
-                const position = input.valueAsNumber;
-                const delta = position - last.current[k];
-                if (delta) getSim().turn(k, delta);
-                last.current[k] = position;
-                input.style.setProperty("--at", (100 * position) / lastDetent(k) + "%");
-              }}
-            />
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <>
+      <p className={css.offline} data-model-offline="">{text.offline}</p>
+      <fieldset ref={pad} className={css.pad} data-play-pad={panel} disabled>
+        <legend><b>Origin</b> {text.tryIt}</legend>
+        <div>
+          {order.map((k) => (
+            <label key={k}>
+              <span>K{k + 1}</span> {text.knobs[k]}
+              <input
+                data-knob={k + 1}
+                type="range"
+                min={0}
+                max={lastDetent(k)}
+                defaultValue={0}
+                onPointerDown={takeOver}
+                onInput={(e) => {
+                  takeOver();
+                  const input = e.currentTarget;
+                  const position = input.valueAsNumber;
+                  const delta = position - last.current[k];
+                  if (delta) getSim().turn(k, delta);
+                  last.current[k] = position;
+                  input.style.setProperty("--at", (100 * position) / lastDetent(k) + "%");
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </>
   );
 }

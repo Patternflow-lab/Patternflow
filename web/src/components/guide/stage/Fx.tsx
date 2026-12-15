@@ -4,7 +4,6 @@
    Three.js objects are imperative; per-frame mutation is their API and never
    feeds back into React rendering. */
 
-import { isPlayOrAudio } from "./viewport";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
@@ -30,7 +29,7 @@ import { DEVKIT_SEAT } from "./parts";
 //
 // All three add light and nothing else: see `lightOnly`. Each hides itself
 // entirely while faded out, and reduced motion holds the stream and arcs
-// still during Play and Audio, and turns the ripple into a plain glow.
+// still and turns the ripple into a plain glow.
 //
 // The stream and the Wi-Fi are the page's signs, so they are drawn in the
 // page's accent (look/accent.ts) — the panel's colour, as the card's lit edge
@@ -414,7 +413,7 @@ function buildFlash() {
 
 // ── the component ────────────────────────────────────────────────────────────
 
-export default function Fx({ reducedMotion: reduced }: { reducedMotion: boolean }) {
+export default function Fx({ reducedMotion: still }: { reducedMotion: boolean }) {
   const stream = useMemo(() => buildStream(), []);
   const wifi = useMemo(() => buildWifi(), []);
   const flash = useMemo(() => buildFlash(), []);
@@ -454,12 +453,11 @@ export default function Fx({ reducedMotion: reduced }: { reducedMotion: boolean 
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
-    const { scene, step, narrow, page } = useGuideStore.getState();
+    const { scene, step, narrow } = useGuideStore.getState();
     const s = stepOf(scene, step);
     const o = st.current;
-    const still = reduced && isPlayOrAudio(page);
     o.age += dt;
-    if (!still) o.clock += dt * (reduced ? 0.2 : 1);
+    if (!still) o.clock += dt;
     o.narrow += ((narrow ? 1 : 0) - o.narrow) * (still ? 1 : Math.min(1, dt * 3));
     const cam = state.camera;
     const vp = tmp.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements;
@@ -522,7 +520,7 @@ export default function Fx({ reducedMotion: reduced }: { reducedMotion: boolean 
     }
     o.flashT += dt;
     flash.mat.uniforms.uT.value = o.flashT;
-    flash.mat.uniforms.uCalm.value = reduced ? 1 : 0;
+    flash.mat.uniforms.uCalm.value = still ? 1 : 0;
     flash.mesh.visible = o.flashT < 1.2;
 
     // ── stream ────────────────────────────────────────────────────────────
@@ -530,9 +528,9 @@ export default function Fx({ reducedMotion: reduced }: { reducedMotion: boolean 
     o.stream += ((s.stream ? 1 : 0) - o.stream) * (still ? 1 : Math.min(1, dt * (s.stream ? 2.4 : 6)));
     // The deck step trickles; "Install to my board" pours, a little faster.
     const install = s.stream && step >= 2;
-    o.density += ((install ? 1 : 0.6) * (reduced ? 0.5 : 1) - o.density) * (still ? 1 : Math.min(1, dt * 2));
+    o.density += ((install ? 1 : 0.6) * (still ? 0.5 : 1) - o.density) * (still ? 1 : Math.min(1, dt * 2));
     o.rate += ((install ? 1.2 : 1) - o.rate) * (still ? 1 : Math.min(1, dt * 2));
-    if (!still) o.flow += dt * o.rate * (reduced ? 0.2 : 1);
+    if (!still) o.flow += dt * o.rate;
     const fade = o.stream;
     stream.mesh.visible = fade > 0.003;
     if (stream.mesh.visible) {
@@ -659,10 +657,10 @@ export default function Fx({ reducedMotion: reduced }: { reducedMotion: boolean 
       const wu = wifi.mat.uniforms;
       wu.uTime.value = t;
       wu.uFade.value = o.wifi;
-      wu.uCalm.value = reduced ? 1 : 0;
+      wu.uCalm.value = still ? 1 : 0;
       // A narrow screen has the card below, not beside: no pulse over to it,
       // and less room above the device.
-      o.pulse += ((narrow || reduced ? 0 : 1) - o.pulse) * (still ? 1 : Math.min(1, dt * 3));
+      o.pulse += ((narrow || still ? 0 : 1) - o.pulse) * (still ? 1 : Math.min(1, dt * 3));
       wu.uPulse.value = o.pulse;
       // Smaller when the camera is closer, so the arcs stay clear of the top bar.
       const near = Math.min(1.05, Math.max(0.72, cam.position.length() / 15));

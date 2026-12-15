@@ -24,22 +24,24 @@ type Props = {
   select: (index: number) => void;
 };
 
-function Viewer({ lang, src, alt, title, caption, rings, index, count, select, close }: Props & { close: () => void }) {
+function Viewer({ lang, src, alt, title, caption, rings, index, count, select, close }: Props & { close: (restore: boolean) => void }) {
   const ui = words[lang];
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const [manualZoom, setZoom] = useState<boolean>();
   const zoom = manualZoom ?? (window.innerWidth < 640 && rings.length === 1 && rings[0].w < 0.48 && rings[0].h < 0.48);
+  const dismiss = () => close(true);
 
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    window.addEventListener("hashchange", close);
-    window.addEventListener("popstate", close);
+    const leave = () => close(false);
+    window.addEventListener("hashchange", leave);
+    window.addEventListener("popstate", leave);
     return () => {
-      window.removeEventListener("hashchange", close);
-      window.removeEventListener("popstate", close);
+      window.removeEventListener("hashchange", leave);
+      window.removeEventListener("popstate", leave);
       el.close();
     };
   }, [close]);
@@ -70,8 +72,8 @@ function Viewer({ lang, src, alt, title, caption, rings, index, count, select, c
   }, [src, x, y, zoom]);
 
   return (
-    <dialog className={css.dialog} ref={dialog} lang={lang} aria-label={title} onCancel={close}
-      onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <dialog className={css.dialog} ref={dialog} lang={lang} aria-label={title} onCancel={dismiss}
+      onClick={(e) => { if (e.target === e.currentTarget) dismiss(); }}>
       <div className={css.viewer}>
         <div className={css.tools}>
           {count > 1 && <>
@@ -82,7 +84,7 @@ function Viewer({ lang, src, alt, title, caption, rings, index, count, select, c
           <button className={css.scale} type="button" onClick={() => setZoom(!zoom)}>
             <Icon name={zoom ? "fit" : "expand"} size={17} />{zoom ? ui.fit : ui.zoom}
           </button>
-          <button type="button" aria-label={ui.close} onClick={close}><Icon name="close" /></button>
+          <button type="button" aria-label={ui.close} onClick={dismiss}><Icon name="close" /></button>
         </div>
         <div className={css.viewport} ref={viewport} role="region" aria-label={title} tabIndex={zoom ? 0 : -1}>
           <div className={css.picture}>
@@ -95,7 +97,7 @@ function Viewer({ lang, src, alt, title, caption, rings, index, count, select, c
             ))}
           </div>
         </div>
-        <p className={css.caption} aria-live="polite" aria-atomic="true">
+        <p className={css.caption} aria-live="polite" aria-atomic="true" tabIndex={0}>
           <strong>{title}</strong> {caption}
         </p>
       </div>
@@ -106,12 +108,26 @@ function Viewer({ lang, src, alt, title, caption, rings, index, count, select, c
 /** Fill the card's picture with one button. Keep its marked screen on return. */
 export default function ShotZoom(props: Props) {
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  const opener = useRef<HTMLButtonElement>(null);
+  const restore = useRef(false);
+  const close = useCallback((returnToPicture: boolean) => {
+    restore.current = returnToPicture;
+    setOpen(false);
+  }, []);
+  useLayoutEffect(() => {
+    if (open || !restore.current) return;
+    restore.current = false;
+    const button = opener.current;
+    if (!button || button.closest("[hidden], [inert]")) return;
+    button.focus({ preventScroll: true });
+    // A rotated phone can put the picture below the reader's bottom bar.
+    if (button.closest("[data-guide-step]")) button.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+  }, [open]);
   const label = words[props.lang].open;
   const top = props.rings.some((r) => r.x + r.w > 0.8 && r.y + r.h > 0.68);
   return (
     <>
-      <button className={css.open} type="button" aria-haspopup="dialog" aria-label={`${label} · ${props.title}`} title={label}
+      <button ref={opener} className={css.open} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${label} · ${props.title}`} title={label}
         onClick={() => { props.select(props.index); setOpen(true); }}>
         <span data-top={top || undefined}><Icon name="expand" size={17} /></span>
       </button>

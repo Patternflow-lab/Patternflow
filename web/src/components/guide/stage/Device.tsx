@@ -47,7 +47,6 @@ import { buildClock, kitState } from "../timing";
 import { beatIndex } from "./build/beats";
 import { devkitMaterials } from "./kitMaterials";
 import { forgetPillSize, NO_POINTER, pillSize, placeTag, screenY } from "./tags";
-import { isPlayOrAudio } from "./viewport";
 import { VIEWS } from "./views";
 
 // The Patternflow in the guide, put together from four files (parts.ts): the
@@ -561,7 +560,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
     const dt = Math.min(rawDt, 0.1);
     const sim = getSim();
     const { scene: sceneId, step, page, cardIn, replay, narrow, handsOn } = useGuideStore.getState();
-    const still = reducedMotion && isPlayOrAudio(page);
+    const still = reducedMotion;
     let s = stepOf(sceneId, step);
     if (still && !s.cable && kitState.cable > 0) {
       // stepOf holds the DevKit up until the plug is clear. Without the
@@ -815,7 +814,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
       const espTarget = s.esp ?? 0;
       const seating = seatingStep(page, sceneId, step);
       const last = previous.current;
-      if (still || (page === "build" && reducedMotion)) {
+      if (still) {
         sh.esp = espTarget;
         sh.back = espTarget > 0 ? 1 : 0;
       } else if (seating && (last.build !== s.build || last.replay !== replay)) {

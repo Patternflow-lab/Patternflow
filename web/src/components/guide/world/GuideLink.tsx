@@ -40,28 +40,26 @@ type Props = Omit<ComponentProps<typeof Link>, "href"> & {
 
 export default function GuideLink({ to, lang, keepPlace, anchor = "", onNavigate, ...rest }: Props) {
   const router = useRouter();
-  const path = pagePath(to, lang);
-  const href = path + anchor;
+  // A long press, a copied address and a new tab all use href without
+  // running onNavigate. Only the step changes this string as we scroll.
+  const place = useGuideStore((s) =>
+    keepPlace && s.page === to ? placeAnchor(s.scene, s.step, s.cardIn) : anchor,
+  );
+  const href = pagePath(to, lang) + place;
   return (
     <Link
       href={href}
       {...rest}
       onNavigate={(e) => {
         onNavigate?.(e);
-        const s = useGuideStore.getState();
-        const target = keepPlace ? path + placeAnchor(s.scene, s.step, s.cardIn) : href;
-        if (reducedMotion()) {
-          // Nothing leaves: straight there (by hand only when the address is not the link's own).
-          if (target !== href) {
-            e.preventDefault();
-            router.push(target);
-          }
-          return;
-        }
-        e.preventDefault();
-        s.leaveFor(to);
         window.clearTimeout(pending);
-        pending = window.setTimeout(() => router.push(target), LEAVE_MS);
+        if (reducedMotion()) return;
+        e.preventDefault();
+        useGuideStore.getState().leaveFor(to);
+        pending = window.setTimeout(() => {
+          // Back or another step during the fade cancels the trip.
+          if (useGuideStore.getState().leaving === to) router.push(href);
+        }, LEAVE_MS);
       }}
     />
   );

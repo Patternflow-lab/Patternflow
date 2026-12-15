@@ -74,3 +74,12 @@ it("holds the other face until the reader replays or moves to a different step",
   press("Pins");
   expect(screen.getByRole("button", { name: "Bodies" })).toBeVisible();
 });
+
+it.each(["ko", "en"] as const)("announces the %s warning with the new step", (lang) => {
+  render(<BuildGuide lang={lang} />);
+  const warning = screen.getByRole("complementary").textContent!;
+  const status = screen.getByRole("status");
+  expect(status).toHaveAttribute("aria-atomic", "true");
+  expect(status).toHaveTextContent(lang === "ko" ? "주의." : "Warning.");
+  expect(status).toHaveTextContent(warning);
+});

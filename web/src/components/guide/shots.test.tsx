@@ -133,6 +133,26 @@ describe("Guide screen viewer", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it.each(["cancel", "popstate"])("returns to the image after %s only when staying on the step", (event) => {
+    render(<main data-guide-step="lab-6"><LabShots lang="en" step={5} /></main>);
+    const opener = screen.getByRole("button", { name: /Enlarge screenshot/ });
+    opener.scrollIntoView = vi.fn();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog");
+    within(dialog).getByRole("button", { name: "Close" }).focus();
+    fireEvent(window, new Event("resize"));
+    fireEvent(event === "cancel" ? dialog : window, new Event(event, { bubbles: true }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(opener).toHaveAttribute("aria-expanded", "false");
+    if (event === "cancel") {
+      expect(opener).toHaveFocus();
+      expect(opener.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "center", behavior: "instant" }));
+    } else {
+      expect(opener).not.toHaveFocus();
+      expect(opener.scrollIntoView).not.toHaveBeenCalled();
+    }
+  });
+
   it("opens the current Audio capture with both highlights and its Korean caption", () => {
     useGuideStore.setState({ page: "audio", scene: "mic", step: 4 });
     render(<AudioShots lang="ko" set="audioIn" step={4} />);
