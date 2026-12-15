@@ -44,11 +44,12 @@ constexpr int W = 64;
 constexpr int H = 128;
 constexpr int STEP = 20;
 constexpr int MAXS = 16;
-constexpr int NT = 4;
+constexpr int NT = 3;
 constexpr int NN = 16;
 constexpr int32_t SEG = 512;
 constexpr int NSTEM = 18;
 constexpr int PREFILL = 700;
+constexpr int NF = 48;
 
 // knobs, opening where the Lab opens them
 float liftK = 0.0f;
@@ -58,7 +59,7 @@ float veilK = 0.06f;
 
 static int32_t SIN[1024];
 static int32_t AT[257];
-static int32_t GL[256], GR[256], GG[256], GB[256];
+static int16_t GL[256], GR[256], GG[256], GB[256];
 
 static int32_t SX[MAXS], SY[MAXS], VX[MAXS], VY[MAXS], ST[MAXS], LN[MAXS], TE[MAXS], TH[MAXS], SM[MAXS], CL[MAXS];
 static int32_t PX[MAXS * NT * NN], PY[MAXS * NT * NN], QX[MAXS * NT * NN], QY[MAXS * NT * NN];
@@ -83,8 +84,11 @@ static uint32_t now = 0;
 static int32_t k1s = 0, k2s = 2048, k3s = 0, k4s = 246;
 static int32_t sunX = 38 << 8, sunY = 95 << 8, litX = -9999, litY = -9999;
 static int32_t si = 256, hz = 0, hzT = 0, hzN = 3000, th = 0, thN = 1500, thA = 0;
-static int32_t ax = 0, ay = 0, u0 = 0, v0 = 0, p1s = 0, p2s = 0, p3s = 0;
-static int32_t TRt[256], TGt[256], TBt[256], CX[W];
+static int32_t ax = 0, ay = 0, u0 = 0, v0 = 0, p1s = 0, p2s = 0, p3s = 0, windA = 0, liftNow = 0;
+static int16_t TRt[256], TGt[256], TBt[256];
+static int32_t CX[W];
+// far strands: middle Q8, lean, sway phase, length in LEDs, how near
+static int32_t RX[NF], RY[NF], RO[NF], RW[NF], RL[NF], RP[NF];
 
 static inline uint32_t rnd() {
   uint32_t x = rs;
@@ -217,11 +221,11 @@ static void buildMeadow() {
 static void sunPlace() {
   const int32_t k3 = k3s;
   const uint32_t t = now;
-  const int32_t sx = (38 << 8) + ((sinA(ph(t * 9u)) * 1280) >> 14) + ((sinA(ph(t * 5u + 21000u)) * 768) >> 14);
+  const int32_t sx = (38 << 8) + ((sinA(ph(t * 9u)) * 320) >> 14) + ((sinA(ph(t * 5u + 21000u)) * 192) >> 14);
   int32_t sy;
   if (k3 < 0) sy = (95 << 8) - ((k3 * 2560) >> 12);
   else sy = (95 << 8) - ((k3 * 10240) >> 12);
-  sy += (sinA(ph(t * 7u + 9000u)) * 384) >> 14;
+  sy += (sinA(ph(t * 7u + 9000u)) * 128) >> 14;
   sunX = sx;
   sunY = sy;
 }
@@ -240,7 +244,7 @@ static void relight() {
       const int32_t ex = dx >> 4;
       const int32_t ey = dy >> 4;
       const int32_t r2 = ex * ex + ey * ey;
-      FS[i] = (uint8_t)((64 + (191 * 409600) / (409600 + r2)) & 255);
+      FS[i] = (uint8_t)((100 + (155 * 409600) / (409600 + r2)) & 255);
       const int32_t g = (255 * 25600) / (25600 + r2);
       GW[i] = (uint8_t)(r2 < 2304 ? 255 : g);
     }
@@ -268,6 +272,15 @@ static void spawn(int s) {
   }
 }
 
+static void spawnFar(int f, bool high) {
+  RX[f] = (int32_t)(rnd() % (uint32_t)(W << 8));
+  RY[f] = high ? (int32_t)(rnd() % (uint32_t)(112 << 8)) : (104 + (int32_t)(rnd() % 12u)) << 8;
+  RO[f] = (int32_t)(rnd() % 9001u) - 4500;
+  RW[f] = (int32_t)(rnd() & 65535u);
+  RL[f] = 4 + (int32_t)(rnd() % 9u);
+  RP[f] = 96 + (int32_t)(rnd() % 112u);
+}
+
 static void air(int32_t x, int32_t y) {
   int32_t u = u0;
   int32_t v = v0;
@@ -292,7 +305,7 @@ static void step() {
   const int32_t k1 = k1s;
   const int n = 2 + ((k2s * 14) >> 12);
   if (--hzN <= 0) {
-    hzT = hzT > 0 ? 0 : 120 + (int32_t)(rnd() % 100u);
+    hzT = hzT > 0 ? 0 : 30 + (int32_t)(rnd() % 40u);
     hzN = hzT > 0 ? 400 + (int32_t)(rnd() % 600u) : 3000 + (int32_t)(rnd() % 4500u);
   }
   hz += ((hzT - hz) * 3) >> 8;
@@ -310,6 +323,8 @@ static void step() {
   {
     const uint32_t t = now;
     const int32_t wa = (sinA(ph(t * 13u)) * 5000 + sinA(ph(t * 8u + 30000u)) * 3500) >> 14;
+    windA = wa;
+    liftNow = lift;
     u0 = (cosA(wa) * 14) >> 14;
     v0 = ((sinA(wa) * 14) >> 14) - lift;
     p1s = ph(t * 173u);
@@ -347,7 +362,7 @@ static void step() {
       VY[s] += ((ay + 8 - VY[s]) * 20) >> 8;
       SX[s] += VX[s];
       SY[s] += VY[s];
-      if (SY[s] < -40 * 256 || SX[s] < -40 * 256 || SX[s] > (W + 40) << 8 || SY[s] > (H + 8) << 8) {
+      if (SY[s] < -16 * 256 || SX[s] < -24 * 256 || SX[s] > (W + 24) << 8 || SY[s] > (H + 8) << 8) {
         spawn(s);
         continue;
       }
@@ -404,6 +419,13 @@ static void step() {
       }
     }
   }
+  const int nf = 8 + ((k2s * 40) >> 12);
+  for (int f = 0; f < nf; f++) {
+    air(RX[f], RY[f]);
+    RX[f] += (ax * RP[f]) >> 8;
+    RY[f] += (ay * RP[f]) >> 8;
+    if (RY[f] < -8 * 256 || RX[f] < -8 * 256 || RX[f] > (W + 8) << 8 || RY[f] > (H + 4) << 8) spawnFar(f, false);
+  }
   for (int s = n; s < MAXS; s++) {
     if (ST[s] != 0 || CL[s] != 0) spawn(s);
   }
@@ -458,6 +480,7 @@ void setup() {
     CL[s] = (int32_t)(rnd() % 256u);
     ST[s] = 0;
   }
+  for (int f = 0; f < NF; f++) spawnFar(f, true);
   hzN = 2000 + (int32_t)(rnd() % 3000u);
   thN = 600 + (int32_t)(rnd() % 1500u);
   built = true;
@@ -564,13 +587,12 @@ void draw() {
         const int32_t fine = i == li ? 128 : 256;
         const int32_t gl = (GL[gi] * fs * fine) >> 16;
         const int32_t bs = (fs * 112 * fine) >> 16;
-        const int32_t r = (bs * 236 + gl * GR[gi]) >> 9;
-        const int32_t g = (bs * 214 + gl * GG[gi]) >> 9;
-        const int32_t bl = (bs * 200 + gl * GB[gi]) >> 9;
-        if (r + g + bl < 6) continue;
-        for (int32_t q = 32; q < 256; q += 64) {
-          splat(x0 + ((dx * q) >> 8), y0 + ((dy * q) >> 8), r, g, bl);
-        }
+        const int32_t r = (bs * 236 + gl * GR[gi]) >> 8;
+        const int32_t g = (bs * 214 + gl * GG[gi]) >> 8;
+        const int32_t bl = (bs * 200 + gl * GB[gi]) >> 8;
+        if (r + g + bl < 12) continue;
+        splat(x0 + (dx >> 2), y0 + (dy >> 2), r, g, bl);
+        splat(x0 + ((dx * 3) >> 2), y0 + ((dy * 3) >> 2), r, g, bl);
       }
     }
     const int32_t syi = (SY[s] >> 8) < 0 ? 0 : (SY[s] >> 8) > H - 1 ? H - 1 : SY[s] >> 8;
@@ -578,6 +600,29 @@ void draw() {
     const int32_t fs = FS[syi * 64 + sxi];
     const int32_t v = (fs * si) >> 8;
     splat(SX[s], SY[s], (v * 200) >> 8, (v * 120) >> 8, (v * 60) >> 8);
+  }
+  const int nf = 8 + ((k2s * 40) >> 12);
+  const int32_t wth = ang((cosA(windA & 65535) * 14) >> 6, ((sinA(windA & 65535) * 14) >> 6) - (liftNow << 8));
+  for (int f = 0; f < nf; f++) {
+    const int32_t mx = RX[f] >> 8;
+    const int32_t my = RY[f] >> 8;
+    if (mx < 0 || my < 0 || mx >= W || my >= H) continue;
+    const int32_t th = wth + RO[f] + ((sinA(ph((uint32_t)RW[f] + now * (uint32_t)(90 + ((f * 37) & 127)))) * 8000) >> 14);
+    const int m = (my << 6) | mx;
+    const int32_t gi = 128 + ((((th - (int32_t)RA[m]) & 32767) - 16384) >> 8);
+    const int32_t fs = ((int32_t)FS[m] * si) >> 8;
+    const int32_t gl = (GL[gi] * (fs + 160)) >> 9;
+    const int32_t bs = (fs * 24) >> 8;
+    const int32_t r = (bs * 236 + gl * GR[gi]) >> 8;
+    const int32_t g = (bs * 214 + gl * GG[gi]) >> 8;
+    const int32_t bl = (bs * 200 + gl * GB[gi]) >> 8;
+    if (r + g + bl < 12) continue;
+    const int32_t L = RL[f];
+    const int32_t dx = cosA(th & 65535) >> 6;
+    const int32_t dy = sinA(th & 65535) >> 6;
+    const int32_t x0 = RX[f] - ((dx * L) >> 1);
+    const int32_t y0 = RY[f] - ((dy * L) >> 1);
+    for (int32_t q = 0; q <= L; q++) splat(x0 + dx * q, y0 + dy * q, r, g, bl);
   }
   const int32_t vk = (k4s + 4096) >> 5;
   const int32_t sway = (sinA(ph(now * 211u)) * 1800) >> 14;

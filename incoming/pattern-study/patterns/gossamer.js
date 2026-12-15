@@ -20,11 +20,12 @@ const W = 64;
 const H = 128;
 const STEP = 20; // ms a step
 const MAXS = 16; // spiders at most
-const NT = 4; // threads a spider
+const NT = 3; // threads a spider
 const NN = 16; // nodes a thread
 const SEG = 512; // Q8, two LEDs between nodes
 const NSTEM = 18;
 const PREFILL = 700;
+const NF = 48; // far strands, ballooners too far off to see but for their silk
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -157,10 +158,19 @@ function newState() {
     p1: 0,
     p2: 0,
     p3: 0,
+    wa: 0, // the mean wind's heading
+    lift: 0, // the lift this step
     TR: new Int32Array(256), // the glow's colour at each strength, for the sky
     TG: new Int32Array(256),
     TB: new Int32Array(256),
     CX: new Int32Array(W), // the draped silk's stir, a column at a time
+    // far strands: middle Q8, lean, sway phase, length in LEDs, how near (256 as near as the spiders)
+    RX: new Int32Array(NF),
+    RY: new Int32Array(NF),
+    RO: new Int32Array(NF),
+    RW: new Int32Array(NF),
+    RL: new Int32Array(NF),
+    RP: new Int32Array(NF),
   };
 }
 
@@ -248,11 +258,11 @@ function buildMeadow(st) {
 function sunPlace(st) {
   const k3 = st.k3s; // -4096..4096
   const t = st.now;
-  const sx = (38 << 8) + ((sinA((t * 9) & 65535) * 1280) >> 14) + ((sinA((t * 5 + 21000) & 65535) * 768) >> 14);
+  const sx = (38 << 8) + ((sinA((t * 9) & 65535) * 320) >> 14) + ((sinA((t * 5 + 21000) & 65535) * 192) >> 14);
   let sy;
   if (k3 < 0) sy = (95 << 8) - ((k3 * 2560) >> 12);
   else sy = (95 << 8) - ((k3 * 10240) >> 12);
-  sy += (sinA((t * 7 + 9000) & 65535) * 384) >> 14;
+  sy += (sinA((t * 7 + 9000) & 65535) * 128) >> 14;
   st.sunX = sx;
   st.sunY = sy;
 }
@@ -273,7 +283,7 @@ function relight(st) {
       const ey = dy >> 4;
       const r2 = ex * ex + ey * ey; // in 1/16 LED squared
       // forward scatter through silk: bright near the sun, a floor far off
-      st.FS[i] = (64 + ((191 * 409600) / (409600 + r2)) | 0) & 255;
+      st.FS[i] = (100 + ((155 * 409600) / (409600 + r2)) | 0) & 255;
       // the glow round the disc
       const g = ((255 * 25600) / (25600 + r2)) | 0;
       st.GW[i] = r2 < 2304 ? 255 : g;
@@ -292,6 +302,7 @@ export function setup(params) {
     st.CL[s] = rnd() % 256;
     st.ST[s] = 0;
   }
+  for (let f = 0; f < NF; f++) spawnFar(st, f, true);
   st.hzN = 2000 + (rnd() % 3000);
   st.thN = 600 + (rnd() % 1500);
   st.built = true;
@@ -316,6 +327,16 @@ function spawn(st, s) {
     st.QX[base + j] = st.SX[s];
     st.QY[base + j] = st.SY[s];
   }
+}
+
+// a far strand comes up off the meadow, or at the start anywhere in the sky
+function spawnFar(st, f, high) {
+  st.RX[f] = rnd() % (W << 8);
+  st.RY[f] = high ? rnd() % (112 << 8) : (104 + (rnd() % 12)) << 8;
+  st.RO[f] = (rnd() % 9001) - 4500;
+  st.RW[f] = rnd() & 65535;
+  st.RL[f] = 4 + (rnd() % 9);
+  st.RP[f] = 96 + (rnd() % 112);
 }
 
 // the moving air at (x, y), Q8 LEDs a step, into st.ax and st.ay
@@ -345,7 +366,7 @@ function step(st) {
   const n = 2 + ((st.k2s * 14) >> 12);
   // haze drifts over the sun now and then
   if (--st.hzN <= 0) {
-    st.hzT = st.hzT > 0 ? 0 : 120 + (rnd() % 100);
+    st.hzT = st.hzT > 0 ? 0 : 30 + (rnd() % 40);
     st.hzN = st.hzT > 0 ? 400 + (rnd() % 600) : 3000 + (rnd() % 4500);
   }
   st.hz += ((st.hzT - st.hz) * 3) >> 8;
@@ -365,6 +386,8 @@ function step(st) {
   // the mean wind veers through the morning, the lift on top of it, and the eddies' phases this step
   const t = st.now;
   const wa = (sinA((t * 13) & 65535) * 5000 + sinA((t * 8 + 30000) & 65535) * 3500) >> 14;
+  st.wa = wa;
+  st.lift = lift;
   st.u0 = (cosA(wa) * 14) >> 14;
   st.v0 = ((sinA(wa) * 14) >> 14) - lift;
   st.p1 = (t * 173) & 65535;
@@ -410,7 +433,7 @@ function step(st) {
       st.VY[s] += ((st.ay + 8 - st.VY[s]) * 20) >> 8;
       SX[s] += st.VX[s];
       SY[s] += st.VY[s];
-      if (SY[s] < -40 << 8 || SX[s] < -40 << 8 || SX[s] > (W + 40) << 8 || SY[s] > (H + 8) << 8) {
+      if (SY[s] < -16 << 8 || SX[s] < -24 << 8 || SX[s] > (W + 24) << 8 || SY[s] > (H + 8) << 8) {
         spawn(st, s);
         continue;
       }
@@ -467,6 +490,16 @@ function step(st) {
         }
       }
     }
+  }
+  // the far strands ride the same air, slower for being further off
+  const nf = 8 + ((st.k2s * 40) >> 12);
+  const RX = st.RX;
+  const RY = st.RY;
+  for (let f = 0; f < nf; f++) {
+    air(st, RX[f], RY[f]);
+    RX[f] += (st.ax * st.RP[f]) >> 8;
+    RY[f] += (st.ay * st.RP[f]) >> 8;
+    if (RY[f] < -8 << 8 || RX[f] < -8 << 8 || RX[f] > (W + 8) << 8 || RY[f] > (H + 4) << 8) spawnFar(st, f, false);
   }
   // spiders beyond the count wait at the foot of a stem
   for (let s = n; s < MAXS; s++) {
@@ -581,19 +614,46 @@ export function draw(display, params) {
         const fine = i === li ? 128 : 256;
         const gl = (GL[gi] * fs * fine) >> 16;
         const bs = (fs * 112 * fine) >> 16;
-        const r = (bs * 236 + gl * GR[gi]) >> 9;
-        const g = (bs * 214 + gl * GG[gi]) >> 9;
-        const bl = (bs * 200 + gl * GB[gi]) >> 9;
-        if (r + g + bl < 6) continue;
-        for (let q = 32; q < 256; q += 64) {
-          splat(st, x0 + ((dx * q) >> 8), y0 + ((dy * q) >> 8), r, g, bl);
-        }
+        const r = (bs * 236 + gl * GR[gi]) >> 8;
+        const g = (bs * 214 + gl * GG[gi]) >> 8;
+        const bl = (bs * 200 + gl * GB[gi]) >> 8;
+        if (r + g + bl < 12) continue;
+        // two dots a piece, an LED apart
+        splat(st, x0 + (dx >> 2), y0 + (dy >> 2), r, g, bl);
+        splat(st, x0 + ((dx * 3) >> 2), y0 + ((dy * 3) >> 2), r, g, bl);
       }
     }
     // the spider itself, a bead lit from behind
     const fs = FS[((st.SY[s] >> 8) < 0 ? 0 : (st.SY[s] >> 8) > H - 1 ? H - 1 : st.SY[s] >> 8) * 64 + ((st.SX[s] >> 8) < 0 ? 0 : (st.SX[s] >> 8) > W - 1 ? W - 1 : st.SX[s] >> 8)];
     const v = (fs * si) >> 8;
     splat(st, st.SX[s], st.SY[s], (v * 200) >> 8, (v * 120) >> 8, (v * 60) >> 8);
+  }
+  // the far strands: short and faint, hanging below the wind, flashing as their sway turns them square to the sun
+  const nf = 8 + ((st.k2s * 40) >> 12);
+  const tn = st.now;
+  // they lie along the air going past them: up and downwind, flatter when the lift is weak
+  const wth = ang((cosA(st.wa & 65535) * 14) >> 6, ((sinA(st.wa & 65535) * 14) >> 6) - (st.lift << 8));
+  for (let f = 0; f < nf; f++) {
+    const mx = st.RX[f] >> 8;
+    const my = st.RY[f] >> 8;
+    if (mx < 0 || my < 0 || mx >= W || my >= H) continue;
+    const th = wth + st.RO[f] + ((sinA((st.RW[f] + tn * (90 + ((f * 37) & 127))) & 65535) * 8000) >> 14);
+    const m = (my << 6) | mx;
+    // seen from further off, a strand shines over twice the angle a near one does
+    const gi = 128 + ((((th - RA[m]) & 32767) - 16384) >> 8);
+    const fs = (FS[m] * si) >> 8;
+    const gl = (GL[gi] * (fs + 160)) >> 9;
+    const bs = (fs * 24) >> 8;
+    const r = (bs * 236 + gl * GR[gi]) >> 8;
+    const g = (bs * 214 + gl * GG[gi]) >> 8;
+    const bl = (bs * 200 + gl * GB[gi]) >> 8;
+    if (r + g + bl < 12) continue;
+    const L = st.RL[f];
+    const dx = cosA(th & 65535) >> 6;
+    const dy = sinA(th & 65535) >> 6;
+    const x0 = st.RX[f] - ((dx * L) >> 1);
+    const y0 = st.RY[f] - ((dy * L) >> 1);
+    for (let q = 0; q <= L; q++) splat(st, x0 + dx * q, y0 + dy * q, r, g, bl);
   }
   // draped silk on the meadow, its fibres stirring a little in the air
   const vk = (st.k4s + 4096) >> 5; // 0..256
