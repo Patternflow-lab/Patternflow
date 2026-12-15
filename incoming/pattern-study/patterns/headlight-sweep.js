@@ -45,7 +45,7 @@ const LZ = 385;
 const GX = 10;
 const GY = 5;
 const NG = GX * GY;
-const NW = 2 * NG + 4; // along and up at each node, the wind's push, either sheer, the folds' drift
+const NW = NG + 4; // one at each node, the wind's push, either sheer, the folds' drift
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -157,15 +157,17 @@ function newState() {
     nz: new Int32Array(NW),
     nzTo: new Int32Array(NW),
     nzT: new Int32Array(NW),
-    dsp: new Int32Array(2 * NG), // how far each node has moved along the wall and up, Q4 cm
+    dsp: new Int32Array(NG), // how far each node has moved along the wall, Q4 cm
     drapeQ: 0, // the folds' phase, Q8 of 1024 a turn
     // window tables
     EA: new Int32Array(WW + 1),
     SA: new Int32Array(NA + 1),
     SB: new Int32Array(NB + 1),
     TL: new Int32Array(9), // light each tree level lets through, Q8
+    TLp: new Int32Array(9), // the levels the light texture was last made with
     tree: new Uint8Array(TW * TH),
-    colD: new Int32Array(2 * GX),
+    TT: new Uint8Array(TW * TH), // the light each texel of the tree lets through, 0..255
+    colD: new Int32Array(GX),
     // sources this frame
     ns: 0,
     sD: new Int32Array(NS),
@@ -494,20 +496,20 @@ function step(st, ms) {
     st.nzT[k] -= ms;
     if (st.nzT[k] <= 0) {
       st.nzTo[k] = rn(8193) - 4096;
-      st.nzT[k] = k < 2 * NG ? 700 + rn(1400) : k === 2 * NG ? 6000 + rn(9000) : k === NW - 1 ? 5000 + rn(5000) : 2600 + rn(2600);
+      st.nzT[k] = k < NG ? 700 + rn(1400) : k === NG ? 6000 + rn(9000) : k === NW - 1 ? 5000 + rn(5000) : 2600 + rn(2600);
     }
-    const ease = k < 2 * NG ? 460 : k === 2 * NG ? 3500 : k === NW - 1 ? 2600 : 1900;
+    const ease = k < NG ? 460 : k === NG ? 3500 : k === NW - 1 ? 2600 : 1900;
     st.nz[k] += (((st.nzTo[k] - st.nz[k]) * ms) / ease) | 0;
   }
-  // the crown tosses with the gusts, more the higher up, and leans with the
-  // wind's push
+  // the crown tosses along the wall with the gusts, more the higher up, and
+  // leans with the wind's push; a limb that bobs up and down only slides its
+  // shadow along itself on the ceiling, so that is left out
   const g = st.gust + 700;
-  const lean = (g * (st.nz[2 * NG] + 4096)) >> 13;
+  const lean = (g * (st.nz[NG] + 4096)) >> 13;
   for (let r = 0; r < GY; r++)
     for (let c = 0; c < GX; c++) {
       const n = r * GX + c;
       st.dsp[n] = (((st.nz[n] * g) >> 12) * AMP[r] + lean * LEAN[r]) >> 9;
-      st.dsp[NG + n] = (((st.nz[NG + n] * g) >> 12) * AMP[r]) >> 10;
     }
   // the folds drift one way and back in the draught
   st.drapeQ = (st.drapeQ + ((ms * st.nz[NW - 1]) >> 9)) & 262143;
@@ -582,16 +584,16 @@ function buildPanes(st) {
   let shL = 0;
   let shR = 0;
   if (sheer > 0) {
-    shL = sheer + ((st.nz[2 * NG + 1] * 46) >> 12);
-    shR = sheer + ((st.nz[2 * NG + 2] * 46) >> 12);
+    shL = sheer + ((st.nz[NG + 1] * 46) >> 12);
+    shR = sheer + ((st.nz[NG + 2] * 46) >> 12);
     if (shL < 0) shL = 0;
     if (shR < 0) shR = 0;
   }
   let hvL = heavy;
   let hvR = heavy;
   if (heavy > 0) {
-    hvL = heavy + ((st.nz[2 * NG + 1] * 5) >> 12);
-    hvR = heavy + ((st.nz[2 * NG + 2] * 5) >> 12);
+    hvL = heavy + ((st.nz[NG + 1] * 5) >> 12);
+    hvR = heavy + ((st.nz[NG + 2] * 5) >> 12);
   }
   const ph = st.drapeQ >> 8;
   for (let a = 0; a <= WW; a++) {
@@ -635,6 +637,26 @@ function buildLevels(st) {
     const dark = l <= 2 ? 256 : l <= 4 ? 236 : l <= 6 ? 200 : 150;
     st.TL[l] = 256 - ((dark * f) >> 12);
   }
+  // the tree's light texture is made again only when the levels change
+  let same = true;
+  for (let l = 0; l <= 8; l++) if (st.TL[l] !== st.TLp[l]) same = false;
+  if (same) return;
+  const TL = st.TL;
+  const tree = st.tree;
+  const TT = st.TT;
+  for (let i = 0; i < TW * TH; i++) {
+    const v = TL[tree[i]];
+    TT[i] = v > 255 ? 255 : v;
+  }
+  for (let l = 0; l <= 8; l++) st.TLp[l] = st.TL[l];
+}
+
+// the falloff at a squared distance, by the table
+function fall(d2) {
+  let kk = d2 >> 14;
+  if (kk >= NK) return 0;
+  if (kk < 8) kk = 8;
+  return ATT[kk] + (((ATT[kk + 1] - ATT[kk]) * (d2 & 16383)) >> 14);
 }
 
 function addSource(st, D, y, z, I, c, L) {
@@ -724,8 +746,7 @@ function project(st, s, ZB, ZC) {
   const B = st.B;
   const SA = st.SA;
   const SB = st.SB;
-  const tree = st.tree;
-  const TL = st.TL;
+  const TT = st.TT;
   const dsp = st.dsp;
   const colD = st.colD;
   for (let x = 0; x < W; x++) {
@@ -753,16 +774,19 @@ function project(st, s, ZB, ZC) {
     const ex = dx + D;
     const cxz = ex * ex + hz * hz;
     const e = (((I * fb) >> 8) * (hz >> 2)) >> 8;
-    // the tree's plane: the height the rays cross it at, the softened
-    // tree's row there, and how far the wind has moved each node at it
+    // the tree's plane: the height the rays cross it at, the tree's row
+    // there, and how far the wind has moved each node at that height
     let tu = 0;
-    let tz16 = -1;
+    let row = -1;
+    let fz = 0;
     if (treeOn) {
       tu = (((dx + DT) * 65536) / (dx + D)) | 0;
       const tz = ZC - ((tu * hz) >> 16);
-      if (tz > -64 && tz < TH * 4 + 64) {
-        tz16 = (tz << 4) - 32;
-        let zi = tz - 128;
+      const qz = tz * 16 - 32;
+      if (qz >= 0 && qz < (TH - 1) << 6) {
+        row = (qz >> 6) * TW;
+        fz = qz & 63;
+        const zi = tz - 128;
         let ri = zi >> 7;
         if (ri < 0) ri = 0;
         if (ri > GY - 2) ri = GY - 2;
@@ -772,26 +796,33 @@ function project(st, s, ZB, ZC) {
         for (let c = 0; c < GX; c++) {
           const a = dsp[ri * GX + c];
           colD[c] = a + (((dsp[(ri + 1) * GX + c] - a) * f) >> 7);
-          const bz = dsp[NG + ri * GX + c];
-          colD[GX + c] = bz + (((dsp[NG + (ri + 1) * GX + c] - bz) * f) >> 7);
         }
       }
     }
-    let cy = ylo * P + (P >> 1);
+    const cy = ylo * P + (P >> 1);
     let wy = cy * nu + u * sy; // Q16
     const wstep = P * nu;
     let ty = cy * (65536 - tu) + tu * sy;
     const tstep = P * (65536 - tu);
     let ey = cy - sy;
-    for (let y = ylo; y <= yhi; y++, wy += wstep, ty += tstep, ey += P) {
+    // the falloff is worked out every eighth row and stepped between
+    let at = 0;
+    let ats = 0;
+    let k8 = 0;
+    for (let y = ylo; y <= yhi; y++, wy += wstep, ty += tstep, ey += P, at += ats, k8--) {
+      if (k8 === 0) {
+        at = fall(cxz + ey * ey);
+        const e8 = ey + 8 * P;
+        ats = (fall(cxz + e8 * e8) - at) >> 3;
+        k8 = 8;
+      }
       const a = (wy >> 16) - WY0;
       if (a < -w || a > WW + w) continue;
       const ai = a + M;
-      const ea = ((SA[ai + w + 1] - SA[ai - w]) * INV[w]) >> 16;
-      if (ea <= 0) continue;
-      let t = ea;
-      if (tz16 >= 0) {
-        // the limbs here have moved along the wall and up by the wind's grid
+      let t = ((SA[ai + w + 1] - SA[ai - w]) * INV[w]) >> 16;
+      if (t <= 0) continue;
+      if (row >= 0) {
+        // the limbs here have moved along the wall by the wind's grid
         const tyc = ty >> 16;
         const j = tyc - 192;
         let jj = j >> 6;
@@ -801,27 +832,16 @@ function project(st, s, ZB, ZC) {
         if (f < 0) f = 0;
         if (f > 64) f = 64;
         const d = colD[jj] + (((colD[jj + 1] - colD[jj]) * f) >> 6);
-        const dz = colD[GX + jj] + (((colD[GX + jj + 1] - colD[GX + jj]) * f) >> 6);
-        const q = (tyc << 4) - d - 32;
-        const qz = tz16 - dz;
-        if (q >= 0 && q < (TW - 1) << 6 && qz >= 0 && qz < (TH - 1) << 6) {
-          const c0 = q >> 6;
+        const q = tyc * 16 - d - 32;
+        if (q >= 0 && q < (TW - 1) << 6) {
           const fx = q & 63;
-          const fz = qz & 63;
-          const p0 = (qz >> 6) * TW + c0;
-          const top = TL[tree[p0]] * (64 - fx) + TL[tree[p0 + 1]] * fx;
-          const bot = TL[tree[p0 + TW]] * (64 - fx) + TL[tree[p0 + TW + 1]] * fx;
-          const tr = (top * (64 - fz) + bot * fz) >> 12;
-          t = (t * tr) >> 8;
+          const p0 = row + (q >> 6);
+          const top = TT[p0] * (64 - fx) + TT[p0 + 1] * fx;
+          const bot = TT[p0 + TW] * (64 - fx) + TT[p0 + TW + 1] * fx;
+          t = (t * ((top * (64 - fz) + bot * fz) >> 12)) >> 8;
+          if (t <= 0) continue;
         }
       }
-      if (t <= 0) continue;
-      const d2 = cxz + ey * ey;
-      let kk = d2 >> 14;
-      if (kk >= NK) continue;
-      if (kk < 8) kk = 8;
-      const fr = d2 & 16383;
-      const at = ATT[kk] + (((ATT[kk + 1] - ATT[kk]) * fr) >> 14);
       const v = (((at * e) >> 6) * t) >> 8;
       const p = y * W + x;
       R[p] += (v * cr) >> 8;

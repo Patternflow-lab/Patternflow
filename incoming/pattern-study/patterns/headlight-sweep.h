@@ -60,7 +60,7 @@ constexpr int LZ = 385;
 constexpr int GX = 10;
 constexpr int GY = 5;
 constexpr int NG = GX * GY;
-constexpr int NW = 2 * NG + 4;
+constexpr int NW = NG + 4;
 
 static const int16_t COL[30] = {255, 214, 168, 200, 222, 255, 255, 188, 112, 255, 18, 8, 255, 30, 14,
                                 255, 120, 0, 255, 170, 88, 255, 196, 120, 255, 214, 160, 176, 196, 255};
@@ -81,6 +81,7 @@ int32_t INV[M];
 uint8_t TM[1024];
 
 uint8_t* tree = nullptr;  // the tree's texels, 256 x 320, from PFMem
+uint8_t* TT = nullptr;    // the light each of them lets through, from PFMem
 int32_t* R = nullptr;     // the light on the ceiling, 64 x 128 each, from PFMem
 int32_t* G = nullptr;
 int32_t* B = nullptr;
@@ -100,13 +101,14 @@ int32_t bon[2], bt[2];
 uint8_t bgo[2];
 int32_t gust = 0, gustT = 0, gustTo = 0;
 int32_t nz[NW], nzTo[NW], nzT[NW];
-int32_t dsp[2 * NG];
+int32_t dsp[NG];
 int32_t drapeQ = 0;
 int32_t EA[WW + 1];
 int32_t SA[NA + 1];
 int32_t SB[NB + 1];
 int32_t TL[9];
-int32_t colD[2 * GX];
+int32_t TLp[9];
+int32_t colD[GX];
 int ns = 0;
 int32_t sD[NS], sY[NS], sZ[NS], sI[NS], sL[NS];
 uint8_t sC[NS];
@@ -244,10 +246,11 @@ static void buildSill() {
 
 void setup() {
   if (!tree) tree = (uint8_t*)PFMem::alloc((size_t)TW * TH);
+  if (!TT) TT = (uint8_t*)PFMem::alloc((size_t)TW * TH);
   if (!R) R = (int32_t*)PFMem::alloc((size_t)W * H * 4);
   if (!G) G = (int32_t*)PFMem::alloc((size_t)W * H * 4);
   if (!B) B = (int32_t*)PFMem::alloc((size_t)W * H * 4);
-  if (!tree || !R || !G || !B) return;
+  if (!tree || !TT || !R || !G || !B) return;
   buildTables();
   for (int i = 0; i < NC; i++) {
     on[i] = lane[i] = hc[i] = two[i] = mode[i] = haz[i] = 0;
@@ -255,7 +258,8 @@ void setup() {
     stay[i] = stayDark[i] = 0;
   }
   for (int k = 0; k < NW; k++) nz[k] = nzTo[k] = nzT[k] = 0;
-  for (int k = 0; k < 2 * NG; k++) dsp[k] = 0;
+  for (int k = 0; k < NG; k++) dsp[k] = 0;
+  for (int l = 0; l < 9; l++) TLp[l] = 0;
   gust = gustT = gustTo = 0;
   drapeQ = 0;
   rs = esp_random() | 1u;
@@ -459,18 +463,17 @@ static void step(int ms) {
     nzT[k] -= ms;
     if (nzT[k] <= 0) {
       nzTo[k] = rn(8193) - 4096;
-      nzT[k] = k < 2 * NG ? 700 + rn(1400) : k == 2 * NG ? 6000 + rn(9000) : k == NW - 1 ? 5000 + rn(5000) : 2600 + rn(2600);
+      nzT[k] = k < NG ? 700 + rn(1400) : k == NG ? 6000 + rn(9000) : k == NW - 1 ? 5000 + rn(5000) : 2600 + rn(2600);
     }
-    const int ease = k < 2 * NG ? 460 : k == 2 * NG ? 3500 : k == NW - 1 ? 2600 : 1900;
+    const int ease = k < NG ? 460 : k == NG ? 3500 : k == NW - 1 ? 2600 : 1900;
     nz[k] += ((nzTo[k] - nz[k]) * ms) / ease;
   }
   const int g = gust + 700;
-  const int lean = (g * (nz[2 * NG] + 4096)) >> 13;
+  const int lean = (g * (nz[NG] + 4096)) >> 13;
   for (int r = 0; r < GY; r++)
     for (int c = 0; c < GX; c++) {
       const int n = r * GX + c;
       dsp[n] = (((nz[n] * g) >> 12) * AMP[r] + lean * LEAN[r]) >> 9;
-      dsp[NG + n] = (((nz[NG + n] * g) >> 12) * AMP[r]) >> 10;
     }
   drapeQ = (drapeQ + ((ms * nz[NW - 1]) >> 9)) & 262143;
 }
@@ -547,16 +550,16 @@ static void buildPanes() {
   int shL = 0;
   int shR = 0;
   if (sheer > 0) {
-    shL = sheer + ((nz[2 * NG + 1] * 46) >> 12);
-    shR = sheer + ((nz[2 * NG + 2] * 46) >> 12);
+    shL = sheer + ((nz[NG + 1] * 46) >> 12);
+    shR = sheer + ((nz[NG + 2] * 46) >> 12);
     if (shL < 0) shL = 0;
     if (shR < 0) shR = 0;
   }
   int hvL = heavy;
   int hvR = heavy;
   if (heavy > 0) {
-    hvL = heavy + ((nz[2 * NG + 1] * 5) >> 12);
-    hvR = heavy + ((nz[2 * NG + 2] * 5) >> 12);
+    hvL = heavy + ((nz[NG + 1] * 5) >> 12);
+    hvR = heavy + ((nz[NG + 2] * 5) >> 12);
   }
   const int ph = drapeQ >> 8;
   for (int a = 0; a <= WW; a++) {
@@ -596,6 +599,22 @@ static void buildLevels() {
     const int dark = l <= 2 ? 256 : l <= 4 ? 236 : l <= 6 ? 200 : 150;
     TL[l] = 256 - ((dark * f) >> 12);
   }
+  bool same = true;
+  for (int l = 0; l <= 8; l++)
+    if (TL[l] != TLp[l]) same = false;
+  if (same) return;
+  for (int i = 0; i < TW * TH; i++) {
+    const int v0 = TL[tree[i]];
+    TT[i] = (uint8_t)(v0 > 255 ? 255 : v0);
+  }
+  for (int l = 0; l <= 8; l++) TLp[l] = TL[l];
+}
+
+static inline int fall(int d2) {
+  int kk = d2 >> 14;
+  if (kk >= NK) return 0;
+  if (kk < 8) kk = 8;
+  return ATT[kk] + (((ATT[kk + 1] - ATT[kk]) * (d2 & 16383)) >> 14);
 }
 
 static void addSource(int D, int y, int z, int I, int c, int L) {
@@ -695,12 +714,15 @@ static void project(int s, int ZB, int ZC) {
     const int cxz = ex * ex + hzs * hzs;
     const int e = (((I * fb) >> 8) * (hzs >> 2)) >> 8;
     int tu = 0;
-    int tz16 = -1;
+    int row = -1;
+    int fz = 0;
     if (treeOn) {
       tu = ((dx + DT) * 65536) / (dx + D);
       const int tz = ZC - ((tu * hzs) >> 16);
-      if (tz > -64 && tz < TH * 4 + 64) {
-        tz16 = tz * 16 - 32;
+      const int qz = tz * 16 - 32;
+      if (qz >= 0 && qz < (TH - 1) << 6) {
+        row = (qz >> 6) * TW;
+        fz = qz & 63;
         const int zi = tz - 128;
         int ri = zi >> 7;
         if (ri < 0) ri = 0;
@@ -711,8 +733,6 @@ static void project(int s, int ZB, int ZC) {
         for (int c = 0; c < GX; c++) {
           const int a = dsp[ri * GX + c];
           colD[c] = a + (((dsp[(ri + 1) * GX + c] - a) * f) >> 7);
-          const int bz = dsp[NG + ri * GX + c];
-          colD[GX + c] = bz + (((dsp[NG + (ri + 1) * GX + c] - bz) * f) >> 7);
         }
       }
     }
@@ -722,14 +742,22 @@ static void project(int s, int ZB, int ZC) {
     int ty = cy * (65536 - tu) + tu * sy;
     const int tstep = P * (65536 - tu);
     int ey = cy - sy;
-    for (int y = ylo; y <= yhi; y++, wy += wstep, ty += tstep, ey += P) {
+    int at = 0;
+    int ats = 0;
+    int k8 = 0;
+    for (int y = ylo; y <= yhi; y++, wy += wstep, ty += tstep, ey += P, at += ats, k8--) {
+      if (k8 == 0) {
+        at = fall(cxz + ey * ey);
+        const int e8 = ey + 8 * P;
+        ats = (fall(cxz + e8 * e8) - at) >> 3;
+        k8 = 8;
+      }
       const int a = (wy >> 16) - WY0;
       if (a < -w || a > WW + w) continue;
       const int ai = a + M;
-      const int ea = ((SA[ai + w + 1] - SA[ai - w]) * INV[w]) >> 16;
-      if (ea <= 0) continue;
-      int t = ea;
-      if (tz16 >= 0) {
+      int t = ((SA[ai + w + 1] - SA[ai - w]) * INV[w]) >> 16;
+      if (t <= 0) continue;
+      if (row >= 0) {
         const int tyc = ty >> 16;
         const int j = tyc - 192;
         int jj = j >> 6;
@@ -739,27 +767,16 @@ static void project(int s, int ZB, int ZC) {
         if (f < 0) f = 0;
         if (f > 64) f = 64;
         const int d = colD[jj] + (((colD[jj + 1] - colD[jj]) * f) >> 6);
-        const int dz = colD[GX + jj] + (((colD[GX + jj + 1] - colD[GX + jj]) * f) >> 6);
         const int q = tyc * 16 - d - 32;
-        const int qz = tz16 - dz;
-        if (q >= 0 && q < (TW - 1) << 6 && qz >= 0 && qz < (TH - 1) << 6) {
-          const int c0 = q >> 6;
+        if (q >= 0 && q < (TW - 1) << 6) {
           const int fx = q & 63;
-          const int fz = qz & 63;
-          const uint8_t* tp = tree + (qz >> 6) * TW + c0;
-          const int top = TL[tp[0]] * (64 - fx) + TL[tp[1]] * fx;
-          const int bot = TL[tp[TW]] * (64 - fx) + TL[tp[TW + 1]] * fx;
-          const int trv = (top * (64 - fz) + bot * fz) >> 12;
-          t = (t * trv) >> 8;
+          const uint8_t* tp = TT + row + (q >> 6);
+          const int top = tp[0] * (64 - fx) + tp[1] * fx;
+          const int bot = tp[TW] * (64 - fx) + tp[TW + 1] * fx;
+          t = (t * ((top * (64 - fz) + bot * fz) >> 12)) >> 8;
+          if (t <= 0) continue;
         }
       }
-      if (t <= 0) continue;
-      const int d2 = cxz + ey * ey;
-      int kk = d2 >> 14;
-      if (kk >= NK) continue;
-      if (kk < 8) kk = 8;
-      const int fr = d2 & 16383;
-      const int at = ATT[kk] + (((ATT[kk + 1] - ATT[kk]) * fr) >> 14);
       const int val = (((at * e) >> 6) * t) >> 8;
       const int p = y * W + x;
       R[p] += (val * cr) >> 8;
@@ -771,7 +788,7 @@ static void project(int s, int ZB, int ZC) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !tree || !R || !G || !B) {
+  if (!built || !tree || !TT || !R || !G || !B) {
     PFCanvas::present();
     return;
   }
