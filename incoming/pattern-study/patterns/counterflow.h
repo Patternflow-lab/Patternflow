@@ -543,17 +543,20 @@ static void step() {
 
   cclock--;
   if (cclock <= 0 && cleft == 0) {
-    cleft = 9 + (int32_t)(rnd() % 7u);
+    cleft = 16 + (int32_t)(rnd() % 9u);
     cdir = (rnd() & 1) ? 1 : -1;
     cyv = (12 << 8) + (int32_t)(rnd() % (uint32_t)(HQ - (24 << 8)));
-    cclock = 1700 + (int32_t)(rnd() % 1800u);
+    cclock = 1100 + (int32_t)(rnd() % 1300u);
   }
-  if (cleft > 0 && (now & 7) == 0) {
-    cleft--;
-    const int i = freeSlot();
-    if (i >= 0) {
-      const int32_t sy = cyv + (int32_t)(rnd() % 2048u) - 1024;
-      spawn(i, cdir > 0 ? 64 : WQ - 64, sy, 2, 2);
+  // they come in bunched, two at a time, so the hall sees a party and not a few strays
+  if (cleft > 0 && (now & 1) == 0) {
+    for (int k = 0; k < 2 && cleft > 0; k++) {
+      cleft--;
+      const int i = freeSlot();
+      if (i < 0) break;
+      const int32_t sy = cyv + (int32_t)(rnd() % 1536u) - 768;
+      const int32_t sx = (int32_t)(rnd() & 511u);
+      spawn(i, cdir > 0 ? 64 + sx : WQ - 64 - sx, sy, 2, 2);
       V0[i] = 52 + (int32_t)(rnd() % 10u);
     }
   }

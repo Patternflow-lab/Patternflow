@@ -545,17 +545,20 @@ function step(st) {
   // a small party cuts across the hall
   st.cclock--;
   if (st.cclock <= 0 && st.cleft === 0) {
-    st.cleft = 9 + (rnd() % 7);
+    st.cleft = 16 + (rnd() % 9);
     st.cdir = rnd() & 1 ? 1 : -1;
     st.cy = (12 << 8) + (rnd() % (HQ - (24 << 8)));
-    st.cclock = 1700 + (rnd() % 1800);
+    st.cclock = 1100 + (rnd() % 1300);
   }
-  if (st.cleft > 0 && (now & 7) === 0) {
-    st.cleft--;
-    const i = freeSlot(st);
-    if (i >= 0) {
-      const sy = st.cy + (rnd() % 2048) - 1024;
-      spawn(st, i, st.cdir > 0 ? 64 : WQ - 64, sy, 2, 2);
+  // they come in bunched, two at a time, so the hall sees a party and not a few strays
+  if (st.cleft > 0 && (now & 1) === 0) {
+    for (let k = 0; k < 2 && st.cleft > 0; k++) {
+      st.cleft--;
+      const i = freeSlot(st);
+      if (i < 0) break;
+      const sy = st.cy + (rnd() % 1536) - 768;
+      const sx = rnd() & 511;
+      spawn(st, i, st.cdir > 0 ? 64 + sx : WQ - 64 - sx, sy, 2, 2);
       st.V0[i] = 52 + (rnd() % 10);
     }
   }
