@@ -924,7 +924,11 @@ void draw() {
       ah += (m2 * 50) >> 12;
     }
     glow(x16, y16, I, c, wc, wh, ah);
-    column(ht[i], off[i], x16, d, (I * (230 - ((murk * 90) >> 12))) >> 8, c, chop, murk, swy);
+    // the doubles of the lamps up the hill stay about where the opening's
+    // haze leaves them, so clear air sharpens the lamps without fusing their
+    // doubles into a slab; the quay's lamps at the water's edge keep theirs
+    const int cs = (kd == K_TOWN || kd == K_WIN) && ht[i] > 45 ? 115 + ((murk * 126) >> 12) : 230 - ((murk * 90) >> 12);
+    column(ht[i], off[i], x16, d, (I * cs) >> 8, c, chop, murk, swy);
   }
   if (!shipDone) drawShip(bx, yaw, chop, swy);
   for (int y = 0; y < H; y++) {
