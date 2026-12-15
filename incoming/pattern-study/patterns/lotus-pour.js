@@ -308,7 +308,7 @@ function place(st) {
     st.S[i] = sn(a);
     const R = st.lr[i];
     // a deep cup stands taller in the view and its pool is as big as the water in it
-    st.lh[i] = (R * (80 + ((st.k3s * 44) >> 12))) >> 8;
+    st.lh[i] = (R * (80 + ((st.k3s * (st.k3s < 0 ? 44 : 60)) >> 12))) >> 8;
     const r4 = R >> 4;
     let f = ((st.V[i] * 256) / ((r4 * r4 * 1800) >> 2)) | 0;
     if (f > 768) f = 768;

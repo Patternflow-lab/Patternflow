@@ -247,7 +247,7 @@ static void place() {
     SL[i] = sn(a);
     const int R = lr[i];
     // a deep cup stands taller in the view and its pool is as big as the water in it
-    lh[i] = (R * (80 + ((k3s * 44) >> 12))) >> 8;
+    lh[i] = (R * (80 + ((k3s * (k3s < 0 ? 44 : 60)) >> 12))) >> 8;
     const int r4 = R >> 4;
     int f = (V[i] * 256) / ((r4 * r4 * 1800) >> 2);
     if (f > 768) f = 768;
