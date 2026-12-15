@@ -24,9 +24,6 @@ const STEP = 20; // ms a step
 const MAXN = 640; // walkers in the pool
 const PREFILL = 700; // steps run before the first frame, 14 s
 const R = 820; // reach of the push between two walkers, Q8 (3.2 LEDs)
-const SEE = 1280; // how far ahead a walker looks, Q8 (5 LEDs)
-const SEE2 = SEE * SEE;
-const R2 = 720896; // R^2 rounded up to the table's last sixteenth
 const PR = 900; // a pillar's radius, Q8
 const PREACH = 1280; // how near a walker comes to a pillar's centre before it is pushed, Q8 (5 LEDs)
 
@@ -142,8 +139,8 @@ function newState() {
     CP: new Int16Array(512),
     OX: new Int32Array(MAXN), // the walkers sorted by cell: where they are and which crowd
     OY: new Int32Array(MAXN),
-    OG: new Int32Array(MAXN),
     CL: new Int16Array(MAXN), // each walker's cell
+    NG: new Int32Array(512), // how many of each crowd stand in each cell, a byte a crowd
     TR: new Int32Array(W * H), // trails, a byte a crowd: walking up, walking down, crossing
     PILL: new Uint8Array(W * H), // the pillars as they are drawn, 0 floor
     pc: -1, // pillars standing
@@ -266,7 +263,6 @@ function step(st) {
   const CP = st.CP;
   const OX = st.OX;
   const OY = st.OY;
-  const OG = st.OG;
   const CL = st.CL;
   const pc = (st.k4s * 2 + 512) >> 10; // 0..8 pillars
   if (pc !== st.pc) placePillars(st, pc > 8 ? 8 : pc);
@@ -278,23 +274,39 @@ function step(st) {
   // how many walk: 60 to 440
   const want = 60 + ((st.k2s * 380) >> 12);
   // a packed hall works out its pushes every third step instead of every other
-  const per = st.nact > 400 ? 3 : 2;
+  const per = st.nact > 400 ? 4 : 3;
   // which way more of them walk drifts on two slow swells that never line up, Q8 of a half
-  const mix = (sinA(Math.imul(now, 27) & 0x7ffffff) * 60 + sinA((Math.imul(now, 17) + 21000) & 0x7ffffff) * 44) >> 14;
+  const mix = (sinA(Math.imul(now, 27) & 0x7ffffff) * 26 + sinA((Math.imul(now, 17) + 21000) & 0x7ffffff) * 18) >> 14;
   st.mix = mix;
-  // each crowd's heading, and which pairs of crowds step aside for each other
+  // each crowd's heading, and the six places ahead of a walker of that crowd where it looks:
+  // four and nine LEDs ahead, each straight on and one cell to either side
   const EXG = [0, bx, st.cdir * 4096];
   const EYG = [-4096, by, 0];
-  const FACE = new Int32Array(9);
-  for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) FACE[a * 3 + b] = (EXG[a] * EXG[b] + EYG[a] * EYG[b]) >> 12 < 1024 ? 1 : 0;
+  const LOOK = new Int32Array(36);
+  for (let g = 0; g < 3; g++) {
+    const ex = EXG[g];
+    const ey = EYG[g];
+    for (let d = 0; d < 2; d++) {
+      const far = d ? 9 * 256 : 4 * 256;
+      for (let l = 0; l < 3; l++) {
+        const lat = (l - 1) * 1024;
+        const k = g * 12 + d * 6 + l * 2;
+        LOOK[k] = (ex * far + -ey * lat) >> 12;
+        LOOK[k + 1] = (ey * far + ex * lat) >> 12;
+      }
+    }
+  }
 
-  // the walkers sorted into cells of 4 by 4 LEDs
+  // the walkers sorted into cells of 4 by 4 LEDs, and counted by crowd
+  const NG = st.NG;
   CS.fill(0);
+  NG.fill(0);
   for (let i = 0; i < MAXN; i++) {
     if (ST[i] === 0) continue;
     const c = ((Y[i] >> 10) << 4) | (X[i] >> 10);
     CL[i] = c;
     CS[c + 1]++;
+    NG[c] += 1 << (G[i] << 3);
   }
   for (let c = 0; c < 512; c++) {
     CS[c + 1] += CS[c];
@@ -305,7 +317,6 @@ function step(st) {
     const k = CP[CL[i]]++;
     OX[k] = X[i];
     OY[k] = Y[i];
-    OG[k] = G[i];
   }
 
   // forces
@@ -320,14 +331,11 @@ function step(st) {
     const xi = X[i];
     const yi = Y[i];
     if ((i + now) % per === 0) {
-      // the push from whoever is too close, and the sidestep from whoever comes at it
+      // the push from whoever is too close
       let px = 0;
       let py = 0;
-      let side = 0; // the sidestep it takes for whoever comes at it
       const cx = xi >> 10;
       const cy = yi >> 10;
-      const fr = g * 3;
-      const sdi = SD[i];
       for (let oy = -1; oy <= 1; oy++) {
         const ry = ((cy + oy) & 31) << 4;
         // the three cells of a row lie side by side in the sorted lists, or in two runs where the row wraps
@@ -350,24 +358,43 @@ function step(st) {
             const dy = ((yi - OY[k] + 16384) & 32767) - 16384;
             let n = (dx * dx + dy * dy) >> 12; // d^2 in sixteenths of an LED^2
             if (n > 511) n = 511;
-            // too close: a push straight apart (nothing from itself, where dx and dy are 0, nor from R on)
+            // a push straight apart (nothing from itself, where dx and dy are 0, nor from R on)
             const f = FT[n];
             px += dx * f;
             py += dy * f;
-            // someone within five LEDs ahead walking the other way, or across: step aside, to the side it already
-            // stands on, harder the nearer it is
-            const ahead = -((dx * ex + dy * ey) >> 12); // how far ahead it is, Q8
-            const lat = (dx * -ey + dy * ex) >> 12; // where i stands beside it, across i's heading, Q8
-            const sg = lat > 384 ? 1 : lat < -384 ? -1 : sdi;
-            side += FACE[fr + OG[k]] && ahead > 0 && n < 400 ? sg * (SEE - ahead) : 0;
           }
         }
       }
+      // and where it is going: it looks at six cells ahead, and each scores the walkers coming the other way
+      // or across twice against it and its own crowd once for it
+      const sh = g << 3;
+      const lk = g * 12;
+      let sc0 = 0; // left and right, the near cell counting double
+      let sc2 = 0;
+      let oc = 0; // those coming at it straight ahead
+      for (let d = 0; d < 2; d++) {
+        const wgt = 2 - d;
+        for (let l = 0; l < 3; l++) {
+          const k = lk + d * 6 + l * 2;
+          const sx = (xi + LOOK[k]) & (WQ - 1);
+          const sy = (yi + LOOK[k + 1]) & (HQ - 1);
+          const p = NG[((sy >> 10) << 4) | (sx >> 10)];
+          const same = (p >> sh) & 255;
+          const opp = (p & 255) + ((p >> 8) & 255) + (p >> 16) - same;
+          const v = (3 * opp - same) * wgt;
+          if (l === 0) sc0 += v;
+          else if (l === 1) oc += opp * wgt;
+          else sc2 += v;
+        }
+      }
+      // step to the better side; met head on with nothing to choose, step to the side it prefers
+      let side = (sc0 - sc2) * 48;
+      if (oc) side += (sc0 > sc2 ? 1 : sc0 < sc2 ? -1 : SD[i]) * oc * 48;
       if (side > 4096) side = 4096;
       else if (side < -4096) side = -4096;
       // the sidestep is across its own heading
-      SFX[i] = (px >> 13) + ((-ey * side) >> 18);
-      SFY[i] = (py >> 13) + ((ex * side) >> 18);
+      SFX[i] = (px >> 12) + ((-ey * side) >> 18);
+      SFY[i] = (py >> 12) + ((ex * side) >> 18);
     }
     fx += SFX[i];
     fy += SFY[i];
@@ -495,8 +522,8 @@ function step(st) {
   }
   if (st.tleft > 0) {
     st.tleft--;
-    const per = st.tleft & 1 ? 2 : 1;
-    for (let k = 0; k < per; k++) {
+    const batch = st.tleft & 1 ? 2 : 1;
+    for (let k = 0; k < batch; k++) {
       const i = freeSlot(st);
       if (i < 0) break;
       const sx = rnd() % WQ;
@@ -531,11 +558,11 @@ function step(st) {
   // trails fade, and each walker lays down its light
   const TR = st.TR;
   if ((now & 1) === 0) {
-    // every other step each trail keeps 205 of 256, two bytes at a time
+    // every other step each trail keeps 228 of 256, two bytes at a time
     for (let i = 0; i < W * H; i++) {
       const p = TR[i];
-      const lo = (Math.imul(p & 0x00ff00ff, 205) >>> 8) & 0x00ff00ff;
-      const hi = (((p >> 8) & 255) * 205) >> 8;
+      const lo = (Math.imul(p & 0x00ff00ff, 228) >>> 8) & 0x00ff00ff;
+      const hi = (((p >> 8) & 255) * 228) >> 8;
       TR[i] = lo | (hi << 8);
     }
   }

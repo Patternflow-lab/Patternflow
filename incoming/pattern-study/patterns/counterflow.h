@@ -9,15 +9,18 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A frame reads three trail bytes and the pillar byte at each LED,
-// looks the three trail colours up in tables of 256 and adds them. The
-// walkers step 20 ms at a time in Q8 integers: each finds its neighbours in a
-// grid of 8 by 8 LED cells, so it reads its own cell and the eight round it,
-// and a push or a sidestep is a table read by squared distance, never a root.
-// Each step the three trail buffers fade over the whole panel and each walker
-// adds a two by two block. The buffers come from PFMem, about 56 KB; the
-// statics come to about 10 KB. No libm call runs after setup(), and setup()
-// itself uses none.
+// Cost. A frame reads one trail word and the pillar byte at each LED, looks
+// the three trail bytes up in colour tables of 256 and adds them. The
+// walkers step 20 ms at a time in Q8 integers. Each step they are sorted into
+// cells of 4 by 4 LEDs by a counting sort, and counted by crowd, a byte a
+// crowd in one word a cell. Every third step (fourth when the hall is packed)
+// a walker works out the push from the walkers in its own cell and the eight
+// round it, which lie in three runs of the sorted lists, each push a table
+// read by squared distance with no branch and no root, and looks at six
+// cells ahead of it to choose a side. Every other step the trail words fade,
+// two bytes to a multiply, and each walker adds a two by two block. The
+// buffers come from PFMem, about 52 KB; the statics come to about 15 KB. No
+// libm call runs after setup(), and setup() itself uses none.
 
 #pragma once
 #include <Arduino.h>
@@ -44,9 +47,6 @@ constexpr int STEP = 20;
 constexpr int MAXN = 640;
 constexpr int PREFILL = 700;
 constexpr int32_t R = 820;
-constexpr int32_t SEE = 1280;
-constexpr int32_t SEE2 = SEE * SEE;
-constexpr int32_t R2 = 720896;
 constexpr int32_t PR = 900;
 constexpr int32_t PREACH = 1280;
 
@@ -63,7 +63,8 @@ static int32_t PA[256], PB[256], PC[256];
 static int32_t PX[8], PY[8];
 static int16_t CS[513];
 static int16_t CP[512];
-static int32_t EXG[3], EYG[3], FACE[9];
+static int32_t EXG[3], EYG[3], LOOK[36];
+static int32_t NG[512];
 
 int32_t* X = nullptr;  // where each walker is, Q8
 int32_t* Y = nullptr;
@@ -78,7 +79,6 @@ int32_t* SFX = nullptr; // the push and the sidestep, worked out every other ste
 int32_t* SFY = nullptr;
 int32_t* OX = nullptr; // the walkers sorted by cell
 int32_t* OY = nullptr;
-int32_t* OG = nullptr;
 int16_t* CL = nullptr; // each walker's cell
 uint32_t* TR = nullptr; // trails, a byte a crowd
 uint8_t* PILL = nullptr; // the pillars as they are drawn
@@ -209,7 +209,7 @@ static int freeSlot() {
   return -1;
 }
 
-static bool ready() { return built && X && Y && VX && VY && V0 && SD && AL && G && ST && SFX && SFY && OX && OY && OG && CL && TR && PILL; }
+static bool ready() { return built && X && Y && VX && VY && V0 && SD && AL && G && ST && SFX && SFY && OX && OY && CL && TR && PILL; }
 
 void setup() {
   if (!X) X = (int32_t*)PFMem::alloc(MAXN * sizeof(int32_t));
@@ -225,18 +225,17 @@ void setup() {
   if (!SFY) SFY = (int32_t*)PFMem::alloc(MAXN * sizeof(int32_t));
   if (!OX) OX = (int32_t*)PFMem::alloc(MAXN * sizeof(int32_t));
   if (!OY) OY = (int32_t*)PFMem::alloc(MAXN * sizeof(int32_t));
-  if (!OG) OG = (int32_t*)PFMem::alloc(MAXN * sizeof(int32_t));
   if (!CL) CL = (int16_t*)PFMem::alloc(MAXN * sizeof(int16_t));
   if (!TR) TR = (uint32_t*)PFMem::alloc(W * H * sizeof(uint32_t));
   if (!PILL) PILL = (uint8_t*)PFMem::alloc(W * H);
-  if (!X || !Y || !VX || !VY || !V0 || !SD || !AL || !G || !ST || !SFX || !SFY || !OX || !OY || !OG || !CL || !TR || !PILL) return;
+  if (!X || !Y || !VX || !VY || !V0 || !SD || !AL || !G || !ST || !SFX || !SFY || !OX || !OY || !CL || !TR || !PILL) return;
   if (!tabled) tables();
   for (int i = 0; i < MAXN; i++) {
     X[i] = Y[i] = VX[i] = VY[i] = V0[i] = AL[i] = 0;
     SD[i] = 1;
     G[i] = 0;
     ST[i] = 0;
-    SFX[i] = SFY[i] = OX[i] = OY[i] = OG[i] = 0;
+    SFX[i] = SFY[i] = OX[i] = OY[i] = 0;
     CL[i] = 0;
   }
   for (int i = 0; i < W * H; i++) {
@@ -295,9 +294,9 @@ static void step() {
   const int32_t pace = 256 + ((k3 * (k3 > 0 ? 180 : 100)) >> 12);
   const int32_t wander = 10 + ((4096 - k3) >> 8);
   const int32_t want = 60 + ((k2s * 380) >> 12);
-  const int32_t per = nact > 400 ? 3 : 2;
+  const int32_t per = nact > 400 ? 4 : 3;
   const int32_t mix =
-      (sinA((int32_t)((uint32_t)now * 27u) & 0x7ffffff) * 60 + sinA(((int32_t)((uint32_t)now * 17u) + 21000) & 0x7ffffff) * 44) >> 14;
+      (sinA((int32_t)((uint32_t)now * 27u) & 0x7ffffff) * 26 + sinA(((int32_t)((uint32_t)now * 17u) + 21000) & 0x7ffffff) * 18) >> 14;
   mixv = mix;
 
   EXG[0] = 0;
@@ -306,15 +305,28 @@ static void step() {
   EYG[1] = by;
   EXG[2] = cdir * 4096;
   EYG[2] = 0;
-  for (int a = 0; a < 3; a++)
-    for (int b = 0; b < 3; b++) FACE[a * 3 + b] = ((EXG[a] * EXG[b] + EYG[a] * EYG[b]) >> 12) < 1024 ? 1 : 0;
+  for (int gg = 0; gg < 3; gg++) {
+    const int32_t ex = EXG[gg];
+    const int32_t ey = EYG[gg];
+    for (int d = 0; d < 2; d++) {
+      const int32_t far = d ? 9 * 256 : 4 * 256;
+      for (int l = 0; l < 3; l++) {
+        const int32_t lat = (l - 1) * 1024;
+        const int k = gg * 12 + d * 6 + l * 2;
+        LOOK[k] = (ex * far + -ey * lat) >> 12;
+        LOOK[k + 1] = (ey * far + ex * lat) >> 12;
+      }
+    }
+  }
 
   for (int c = 0; c < 513; c++) CS[c] = 0;
+  for (int c = 0; c < 512; c++) NG[c] = 0;
   for (int i = 0; i < MAXN; i++) {
     if (ST[i] == 0) continue;
     const int c = ((Y[i] >> 10) << 4) | (X[i] >> 10);
     CL[i] = (int16_t)c;
     CS[c + 1]++;
+    NG[c] += 1 << (G[i] << 3);
   }
   for (int c = 0; c < 512; c++) {
     CS[c + 1] = (int16_t)(CS[c + 1] + CS[c]);
@@ -325,7 +337,6 @@ static void step() {
     const int k = CP[CL[i]]++;
     OX[k] = X[i];
     OY[k] = Y[i];
-    OG[k] = G[i];
   }
 
   for (int i = 0; i < MAXN; i++) {
@@ -341,11 +352,8 @@ static void step() {
     if ((i + now) % per == 0) {
       int32_t px = 0;
       int32_t py = 0;
-      int32_t side = 0;
       const int32_t cx = xi >> 10;
       const int32_t cy = yi >> 10;
-      const int32_t* const face = FACE + g * 3;
-      const int32_t sdi = SD[i];
       for (int oy = -1; oy <= 1; oy++) {
         const int ry = ((cy + oy) & 31) << 4;
         for (int run = 0; run < 2; run++) {
@@ -369,17 +377,33 @@ static void step() {
             const int32_t f = FT[n];
             px += dx * f;
             py += dy * f;
-            const int32_t ahead = -((dx * ex + dy * ey) >> 12);
-            const int32_t lat = (dx * -ey + dy * ex) >> 12;
-            const int32_t sg = lat > 384 ? 1 : lat < -384 ? -1 : sdi;
-            side += (face[OG[k]] && ahead > 0 && n < 400) ? sg * (SEE - ahead) : 0;
           }
         }
       }
+      const int sh = g << 3;
+      const int lk = g * 12;
+      int32_t sc0 = 0, sc2 = 0, oc = 0;
+      for (int d = 0; d < 2; d++) {
+        const int32_t wgt = 2 - d;
+        for (int l = 0; l < 3; l++) {
+          const int k = lk + d * 6 + l * 2;
+          const int32_t sx = (xi + LOOK[k]) & (WQ - 1);
+          const int32_t sy = (yi + LOOK[k + 1]) & (HQ - 1);
+          const int32_t p = NG[((sy >> 10) << 4) | (sx >> 10)];
+          const int32_t same = (p >> sh) & 255;
+          const int32_t opp = (p & 255) + ((p >> 8) & 255) + (p >> 16) - same;
+          const int32_t v = (3 * opp - same) * wgt;
+          if (l == 0) sc0 += v;
+          else if (l == 1) oc += opp * wgt;
+          else sc2 += v;
+        }
+      }
+      int32_t side = (sc0 - sc2) * 48;
+      if (oc) side += (sc0 > sc2 ? 1 : sc0 < sc2 ? -1 : SD[i]) * oc * 48;
       if (side > 4096) side = 4096;
       else if (side < -4096) side = -4096;
-      SFX[i] = (px >> 13) + ((-ey * side) >> 18);
-      SFY[i] = (py >> 13) + ((ex * side) >> 18);
+      SFX[i] = (px >> 12) + ((-ey * side) >> 18);
+      SFY[i] = (py >> 12) + ((ex * side) >> 18);
     }
     fx += SFX[i];
     fy += SFY[i];
@@ -498,8 +522,8 @@ static void step() {
   }
   if (tleft > 0) {
     tleft--;
-    const int per = (tleft & 1) ? 2 : 1;
-    for (int k = 0; k < per; k++) {
+    const int batch = (tleft & 1) ? 2 : 1;
+    for (int k = 0; k < batch; k++) {
       const int i = freeSlot();
       if (i < 0) break;
       const int32_t sx = (int32_t)(rnd() % (uint32_t)WQ);
@@ -532,8 +556,8 @@ static void step() {
   if ((now & 1) == 0) {
     for (int i = 0; i < W * H; i++) {
       const uint32_t p = TR[i];
-      const uint32_t lo = (((p & 0x00ff00ffu) * 205u) >> 8) & 0x00ff00ffu;
-      const uint32_t hi = (((p >> 8) & 255u) * 205u) >> 8;
+      const uint32_t lo = (((p & 0x00ff00ffu) * 228u) >> 8) & 0x00ff00ffu;
+      const uint32_t hi = (((p >> 8) & 255u) * 228u) >> 8;
       TR[i] = lo | (hi << 8);
     }
   }
