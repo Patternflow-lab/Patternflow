@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Bearing=-1..1, Buoys=0..4, Chop=-1..1, Murk=-1..1
 //
-// Knob 1: Bearing. Where the boat lies across the approach. At -1 it is well to port of the channel, the sector light burns red, the leading lights stand apart and the near buoys swing off the panel's right; at the opening it lies on the line and swings either side of it on its anchor, so the sector light turns red or green now and then; at 1 it is well to starboard and everything mirrors.
-// Knob 2: Buoys. How many pairs of channel buoys are lit, counted from the harbour out towards the boat: one far pair at 0, five at the opening, eight at 4, the nearest a stone's throw away and low on the panel.
+// Knob 1: Bearing. Where the boat lies across the approach. At -1 it is well to port of the channel, the sector light burns red, the leading lights stand apart and the near buoys swing off the panel's right; at the opening it lies on the line and sheers either side of it on its cable, so the sector light turns red or green now and then; at 1 it is well to starboard and everything mirrors.
+// Knob 2: Buoys. How many pairs of channel buoys are lit, counted from the boat out towards the harbour: none at 0, the six nearest at the opening, all eight at 3, and at 4 the marks off the channel as well, a wreck's cardinal and three more. The nearest pair lies a stone's throw away, low on the panel, and its lanterns swell into balls.
 // Knob 3: Chop. The sea. At -1 it is glassy and every light stands over a short clean double of itself; at the opening a breeze breaks each reflection into a long column of shards down the water; at 1 the columns are wide, torn and swaying and the buoys bob.
 // Knob 4: Murk. The air. At -1 it is clear and the far town shows as a row of pinpoints; at the opening a light haze rings each light; at 1 a fog hides the far lights, swells the near ones into soft balls and turns the lighthouse's flash into a glow over the headland.
 //
-// The approach. The boat lies in the channel of a small harbour. The lighthouse on the headland shows three white flashes every twenty seconds; the pier heads a red and a green flash every three; the sector light on the harbour wall occults every five seconds in red, white or green; the leading lights on the hill behind are a steady front light and an occulting rear one. Each buoy keeps its own lantern clock, a little fast or slow, so their codes drift through each other. Every two to four minutes a ship crosses the approach behind the buoys, its hull hiding what lies beyond it, and now and then a fog bank drifts through.
+// The approach. The boat lies at anchor in the channel of a small harbour and sheers on its cable, so the whole view drifts a little from side to side. The lighthouse on the headland shows three white flashes every twenty seconds; the pier heads a red and a green flash every three; the sector light on the harbour wall occults every five seconds in red, white or green; the leading lights on the hill behind are a steady front light and an occulting rear one. Each buoy keeps its own lantern clock, a little fast or slow, so their codes drift through each other. Four other boats lie in the anchorage either side, each a white masthead light swinging on its own cable. Up in the town a window lights or goes dark about once a minute. Cat's paws run down the water from the harbour every few seconds and break the columns they cross wider, and the swell comes in groups that light more shards as they pass. Every two to four minutes a ship crosses the approach behind the buoys, its hull hiding what lies beyond it, and every few minutes a fog bank drifts across from one side and swallows the lights it passes.
 
 const W = 64;
 const H = 128;
@@ -58,9 +58,9 @@ for (let t = 0; t < 256; t++) GL[t] = Math.floor((160 << 8) / (256 - t));
 const IW = new Int32Array(128);
 for (let i = 1; i < 128; i++) IW[i] = Math.floor((48 << 12) / i);
 
-// the eye's response to the summed light -> 0..255
-const TM = new Uint8Array(1024);
-for (let i = 0; i < 1024; i++) {
+// the eye's response to the summed light, an eighth of it -> 0..255
+const TM = new Uint8Array(8192);
+for (let i = 0; i < 8192; i++) {
   const x = i * 8;
   const v = Math.floor((300 * x) / (x + 1400));
   TM[i] = v > 255 ? 255 : v;
@@ -78,8 +78,19 @@ const COL = [
   255, 120, 40, // 7 windows of a ship
 ];
 
+// the lamps as the eye takes them in: a sixteenth of each colour lent to the
+// other two, so the brightest cores burn toward white
+const LAMP = new Int32Array(24);
+for (let c = 0; c < 8; c++) {
+  const r = COL[c * 3];
+  const g = COL[c * 3 + 1];
+  const b = COL[c * 3 + 2];
+  LAMP[c * 3] = r + ((g + b) >> 4);
+  LAMP[c * 3 + 1] = g + ((r + b) >> 4);
+  LAMP[c * 3 + 2] = b + ((r + g) >> 4);
+}
+
 // codes: period ms, ramp ms, then up to four flashes as start and length, ms
-const NCODE = 20;
 const CODES = [
   4000, 40, 0, 500, 0, 0, 0, 0, 0, 0, // 0 Fl 4s
   6000, 40, 0, 400, 1100, 400, 0, 0, 0, 0, // 1 Fl(2) 6s
@@ -102,7 +113,9 @@ const CODES = [
   6000, 50, 0, 3300, 3800, 1700, 0, 0, 0, 0, // 18 Oc(2) 6s
   10000, 80, 0, 2000, 0, 0, 0, 0, 0, 0, // 19 LFl 10s
 ];
-// the codes of the port and starboard buoys, pair by pair from the harbour out
+// the codes of the port and starboard buoys, pair by pair from the harbour
+// out; the lit pairs nearer the boat show isophase, quick and occulting
+// lights, the far ones flashes
 const PORTC = [0, 4, 19, 16, 2, 17, 6, 3];
 const STBC = [1, 7, 5, 18, 3, 16, 2, 17];
 // the buoy pairs: distance m, and the channel's middle, dm
@@ -160,7 +173,7 @@ function newState() {
     sea: new Uint8Array(256), // wave heights, the glints
     sea2: new Uint8Array(256), // the shards' sideways scatter
     land: new Int32Array(160), // the coast's height above the horizon, 1/16 LED, a column every LED from -48
-    ph: new Int32Array(6), // slow phases, Q10 of the sine table
+    ph: new Int32Array(2), // the swell's lift and its sway, Q10 of the sine table
     // the boat at anchor: it sheers across the approach and its head swings,
     // each a damped spring the gusts kick, Q8, and their speeds per second
     sw8: 0, // across, dm
@@ -197,6 +210,12 @@ function newState() {
     grp: new Int32Array(256),
     gq: 0, // the ring's head, 1/16 of an entry
     gn: 0, // the noise the ring is fed from
+    // the gusts that reach the column being drawn
+    cgn: 0,
+    cgy: new Int32Array(3), // row, 1/16 LED
+    cgh: new Int32Array(3), // reach up and down, 1/16 LED
+    cgi: new Int32Array(3), // 1/reach, Q24
+    cgs: new Int32Array(3), // strength at the column, Q8
     R: new Uint16Array(W * H),
     G: new Uint16Array(W * H),
     B: new Uint16Array(W * H),
@@ -281,19 +300,20 @@ export function setup(params) {
     addLight(st, K_BUOY, 1, STBC[k], k, PC[k] + HALFW, (PD[k] * 270) >> 8, 15, 280);
     if (k === 4) addLight(st, K_MARK, 3, 14, -1, -430, 260, 15, 190);
   }
-  // marks off the channel that the Buoys knob lights last: a wreck's
-  // cardinal, a yellow spoil-ground mark, an isolated danger
   // the other boats lying in the anchorage either side of the channel
   addLight(st, K_ANCHOR, 2, 10, 0, -110, 180, 60, 170);
   addLight(st, K_ANCHOR, 2, 10, 1, 150, 240, 60, 160);
   addLight(st, K_ANCHOR, 2, 10, 2, -260, 420, 70, 170);
   addLight(st, K_ANCHOR, 2, 10, 3, 300, 520, 60, 160);
+  // marks off the channel that the Buoys knob lights last: a wreck's
+  // cardinal, a yellow spoil-ground mark, a red and a yellow mark by the
+  // anchorage
   addLight(st, K_BUOY, 2, 13, 8, 520, 330, 20, 300);
   addLight(st, K_BUOY, 3, 14, 8, -380, 150, 15, 280);
   addLight(st, K_BUOY, 0, 1, 9, -300, 104, 15, 280);
   addLight(st, K_BUOY, 3, 5, 9, 360, 125, 15, 280);
   sortFar(st);
-  for (let i = 0; i < 6; i++) st.ph[i] = (rnd() & 1023) << 10;
+  for (let i = 0; i < 2; i++) st.ph[i] = (rnd() & 1023) << 10;
   st.snext = 20000 + (rnd() % 40000);
   st.fnext = 60000 + (rnd() % 120000);
   st.gnext = 1000 + (rnd() % 3000);
@@ -353,9 +373,9 @@ function step(st, ms) {
     st.lt[i] += (ms * st.rate[i]) >> 4;
     while (st.lt[i] >= per) st.lt[i] -= per;
   }
-  // slow phases: the swing on the anchor, the yaw, the swell
-  const inc = [190, 117, 151, 263, 2900, 87];
-  for (let j = 0; j < 6; j++) st.ph[j] = (st.ph[j] + ((ms * inc[j]) >> 4)) & 0xfffff;
+  // the swell lifting the buoys, and its sway down the columns
+  st.ph[0] = (st.ph[0] + ((ms * 263) >> 4)) & 0xfffff;
+  st.ph[1] = (st.ph[1] + ((ms * 2900) >> 4)) & 0xfffff;
   st.acc += ms;
   while (st.acc >= STEP) {
     st.acc -= STEP;
@@ -488,13 +508,36 @@ export function update(dt, input, params) {
   if (ms > 0) step(st, ms);
 }
 
+// a pixel of sky or sea, mixed the way the lamps are
+function base(st, p, r, g, b) {
+  st.R[p] = r + ((g + b) >> 4);
+  st.G[p] = g + ((r + b) >> 4);
+  st.B[p] = b + ((r + g) >> 4);
+}
+
+// a row of one colour
+function fill(st, p0, r, g, b) {
+  st.R.fill(r + ((g + b) >> 4), p0, p0 + W);
+  st.G.fill(g + ((r + b) >> 4), p0, p0 + W);
+  st.B.fill(b + ((r + g) >> 4), p0, p0 + W);
+}
+
+function put(st, p, ar, ag, ab) {
+  let v = st.R[p] + ar;
+  st.R[p] = v > 65535 ? 65535 : v;
+  v = st.G[p] + ag;
+  st.G[p] = v > 65535 ? 65535 : v;
+  v = st.B[p] + ab;
+  st.B[p] = v > 65535 ? 65535 : v;
+}
+
 function add(st, p, a, c) {
   // a is Q8 of a light that fills the eye
-  let v = st.R[p] + ((COL[c * 3] * a) >> 3);
+  let v = st.R[p] + ((LAMP[c * 3] * a) >> 3);
   st.R[p] = v > 65535 ? 65535 : v;
-  v = st.G[p] + ((COL[c * 3 + 1] * a) >> 3);
+  v = st.G[p] + ((LAMP[c * 3 + 1] * a) >> 3);
   st.G[p] = v > 65535 ? 65535 : v;
-  v = st.B[p] + ((COL[c * 3 + 2] * a) >> 3);
+  v = st.B[p] + ((LAMP[c * 3 + 2] * a) >> 3);
   st.B[p] = v > 65535 ? 65535 : v;
 }
 
@@ -506,10 +549,11 @@ function glow(st, x16, y16, I, c, wc, wh, ah) {
   const ih = ((16 << 16) / (wh * wh)) | 0;
   const lc = ((255 << 16) / ic) | 0;
   const lh = ((255 << 16) / ih) | 0;
-  // the reach where the core and the halo each fall under one step: e^(-j/16)
-  // of the light is less than 1 when j passes 16 ln, 11 a doubling
-  const jc0 = reach(I);
-  const jh0 = reach((I * ah) >> 8);
+  // the reach where the core and the halo each fall under three steps, too
+  // faint for an LED: e^(-j/16) of the light is under 3 when j passes
+  // 16 ln(I/3), 11 a doubling
+  const jc0 = reach((I / 3) | 0);
+  const jh0 = reach(((I * ah) >> 8) / 3 | 0);
   let r2max = (jc0 * wc * wc) >> 4;
   const r2h = (jh0 * wh * wh) >> 4;
   if (r2h > r2max) r2max = r2h;
@@ -526,7 +570,7 @@ function glow(st, x16, y16, I, c, wc, wh, ah) {
       const jc = r2 >= lc ? 255 : (r2 * ic) >> 16;
       const jh = r2 >= lh ? 255 : (r2 * ih) >> 16;
       const a = (I * (EXPT[jc] + ((EXPT[jh] * ah) >> 8))) >> 16;
-      if (a > 0) add(st, py * W + px, a, c);
+      add(st, py * W + px, a, c);
     }
   }
 }
@@ -542,14 +586,11 @@ function isqrt(n) {
   return x;
 }
 
-// 16 ln v rounded up, through the doublings of v, at most 255
+// 16 ln v rounded up, 11 for each doubling of v
 function reach(v) {
-  let j = 0;
-  while (v > 1 && j < 244) {
-    v >>= 1;
-    j += 11;
-  }
-  return j + 11;
+  if (v <= 1) return 11;
+  const h = 31 - Math.clz32(v);
+  return (h > 23 ? 23 : h) * 11 + 11;
 }
 
 // what reaches the eye through the air over d m, Q12, where f is what is
@@ -564,24 +605,34 @@ function through(d, f) {
   return (tr * (4096 - (((4096 - f) * n) / 500 | 0))) >> 12;
 }
 
-// how hard the gusts blow on the water at (x16, y16), Q8
-function gustAt(st, x16, y16) {
-  let g = 0;
+// the gusts that reach the column at x16, and how hard each blows there
+function gustsAt(st, x16) {
+  st.cgn = 0;
   for (let j = 0; j < 3; j++) {
     const s = st.gs[j];
     if (!s) continue;
     const depth = st.gy[j] - HZ16 + 32;
-    const hh = 24 + (depth >> 3);
-    let dy = y16 - st.gy[j];
-    if (dy < 0) dy = -dy;
-    if (dy >= hh) continue;
     const ww = 48 + ((st.gw[j] * depth) >> 11);
     let dx = x16 - st.gx[j];
     if (dx < 0) dx = -dx;
     if (dx >= ww) continue;
-    const fy = 256 - ((dy * 256) / hh | 0);
-    const fx = 256 - ((dx * 256) / ww | 0);
-    g += (((s * fy) >> 8) * fx) >> 8;
+    const hh = 24 + (depth >> 3);
+    const n = st.cgn++;
+    st.cgy[n] = st.gy[j];
+    st.cgh[n] = hh;
+    st.cgi[n] = ((256 << 16) / hh) | 0;
+    st.cgs[n] = (s * (256 - ((dx * 256) / ww | 0))) >> 8;
+  }
+}
+
+// how hard those gusts blow at y16 down the column, Q8
+function gustRow(st, y16) {
+  let g = 0;
+  for (let j = 0; j < st.cgn; j++) {
+    let dy = y16 - st.cgy[j];
+    if (dy < 0) dy = -dy;
+    if (dy >= st.cgh[j]) continue;
+    g += (st.cgs[j] * (256 - ((dy * st.cgi[j]) >> 16))) >> 8;
   }
   return g > 256 ? 256 : g;
 }
@@ -595,7 +646,8 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
   if (near > 12) near = 12;
   // how far the glitter reaches below the mirror point, LEDs
   // a gust under the light stretches its column
-  let L = 4 + ((chop * 124) >> 12) + ((gustAt(st, x16, ym) * 56) >> 8);
+  gustsAt(st, x16);
+  let L = 4 + ((chop * 124) >> 12) + ((gustRow(st, ym) * 56) >> 8);
   L = (L * (4096 - (murk >> 1))) >> 12;
   if (L < 2) L = 2;
   const Lq = L << 4;
@@ -616,8 +668,12 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
   const sway = 3 + ((chop * 18) >> 12);
   const wt = st.wt >> 2;
   const fr = st.wt & 3;
-  for (let y = y0; y <= y1; y++) {
-    const dy = (y << 4) + 8 - ym;
+  const cr = LAMP[c * 3];
+  const cg = LAMP[c * 3 + 1];
+  const cb = LAMP[c * 3 + 2];
+  // a crest spans two rows, so the shards are worked a pair of rows at a time
+  for (let y = y0 & ~1; y <= y1; y += 2) {
+    const dy = (y << 4) + 16 - ym;
     const fe = dy <= 0 ? 0 : (dy * iL) >> 16;
     const far = fe > 256 ? 256 : fe;
     // the wave crest under this row, two rows tall, slowly changing
@@ -625,7 +681,7 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
     const g = (st.sea[k] * (4 - fr) + st.sea[(k + 1) & 255] * fr) >> 2;
     // a gust on this row breaks the glints wider and scatters them; a
     // steep swell group lights more of them
-    const gg = gustAt(st, x16, (y << 4) + 8);
+    const gg = st.cgn ? gustRow(st, (y << 4) + 16) : 0;
     const pq = st.gq - 16 - (y << 4) - (o << 2);
     const pe = pq >> 4;
     const pf = pq & 15;
@@ -638,23 +694,31 @@ function column(st, h, o, x16, d, I, c, chop, murk, sw) {
     const e = dy < 0 ? (-dy * iU) >> 16 : (fe * fe * 56) >> 16;
     if (e > 255) continue;
     const gl = 96 + (((g - thr) * GL[thr]) >> 8);
+    const a0 = (((((I * EXPT[e]) >> 16) * gl) >> 8) * sg) >> 8;
+    if (a0 < 4) continue;
     // the shard's width, its place and the swell's sway
     const k2 = (k + 37) & 255;
     const ws = hw + ((st.sea2[k2] * hw) >> 8) + ((hw * gg) >> 8);
     const scg = sc + ((gg * (24 + near * 3)) >> 8);
     const cx = x16 + (((((st.sea2[(k2 + 91) & 255] - 128) * scg) >> 7) * (far + 32)) >> 8) + ((SIN[(y * 24 + sw) & 1023] * sway) >> 14);
-    const a0 = (((((I * EXPT[e]) >> 16) * gl) >> 8) * sg) >> 8;
-    if (a0 < 4) continue;
     const iw = IW[ws + 8];
-    const xl = (cx - ws - 8) >> 4;
-    const xr = (cx + ws + 8) >> 4;
+    // the shard ends where it falls under three steps, or at 48/16 of its
+    // width, so j stays under 96
+    const jm = reach((a0 / 3) | 0);
+    const dxm = jm < 48 ? (jm * (ws + 8) * 1366) >> 16 : ws + 8;
+    const xl = (cx - dxm) >> 4;
+    const xr = (cx + dxm) >> 4;
+    const top = y >= y0;
+    const low = y + 1 <= y1;
     for (let x = xl < 0 ? 0 : xl; x <= xr && x < W; x++) {
       let dx = (x << 4) + 8 - cx;
       if (dx < 0) dx = -dx;
-      const j = (dx * iw) >> 12;
-      if (j > 255) continue;
-      const a = (a0 * EXPT[j]) >> 16;
-      if (a > 0) add(st, y * W + x, a, c);
+      const a = (a0 * EXPT[(dx * iw) >> 12]) >> 16;
+      const ar = (cr * a) >> 3;
+      const ag = (cg * a) >> 3;
+      const ab = (cb * a) >> 3;
+      if (top) put(st, y * W + x, ar, ag, ab);
+      if (low) put(st, (y + 1) * W + x, ar, ag, ab);
     }
   }
 }
@@ -687,7 +751,7 @@ export function draw(display, params) {
   // where the boat lies, dm, and where it heads, 1/16 LED
   const bx = ((st.k1s * 300) >> 12) + (st.sw8 >> 8);
   const yaw = st.hd8 >> 8;
-  const sw = st.ph[4] >> 10;
+  const sw = st.ph[1] >> 10;
   const R = st.R;
   const G = st.G;
   const B = st.B;
@@ -696,12 +760,16 @@ export function draw(display, params) {
   const MX = st.mx;
   const GA = st.ga;
   let gm = 0;
+  let gmin = 4096;
   for (let x = 0; x < W; x++) {
     const m = haze + fogAt(st, (x << 4) + 8);
     MX[x] = m > 4096 ? 4096 : m;
     GA[x] = 60 + ((MX[x] * 70) >> 12);
     if (GA[x] > gm) gm = GA[x];
+    if (GA[x] < gmin) gmin = GA[x];
   }
+  // with no fog bank over the water every column glows alike
+  const even = gmin === gm;
   const ys = HZ16 + ((WY / LANDD) | 0); // the shore, 1/16 LED
   for (let y = 0; y < H; y++) {
     const u = (y << 4) + 8 - ys;
@@ -711,11 +779,14 @@ export function draw(display, params) {
       let k = (-u * 3) >> 4;
       if (k > 255) k = 255;
       const e = EXPT[k];
+      if (even) {
+        const a = (gm * e) >> 16;
+        fill(st, p0, 8 + a * 3, 10 + a * 2, 30 + a * 2);
+        continue;
+      }
       for (let x = 0; x < W; x++) {
         const a = (GA[x] * e) >> 16;
-        R[p0 + x] = 8 + a * 3;
-        G[p0 + x] = 10 + a * 2;
-        B[p0 + x] = 30 + a * 2;
+        base(st, p0 + x, 8 + a * 3, 10 + a * 2, 30 + a * 2);
       }
       continue;
     }
@@ -727,11 +798,14 @@ export function draw(display, params) {
     const e = EXPT[k];
     if (18 + ((gm * 2 * e) >> 16) < 40) {
       // too dark for the dashes to show
+      if (even) {
+        const a = (gm * e) >> 16;
+        fill(st, p0, 2 + a * 2, 5 + a, 18 + a * 2);
+        continue;
+      }
       for (let x = 0; x < W; x++) {
         const a = (GA[x] * e) >> 16;
-        R[p0 + x] = 2 + a * 2;
-        G[p0 + x] = 5 + a;
-        B[p0 + x] = 18 + a * 2;
+        base(st, p0 + x, 2 + a * 2, 5 + a, 18 + a * 2);
       }
       continue;
     }
@@ -741,15 +815,27 @@ export function draw(display, params) {
     const lo = 256 - ((chop * 200) >> 12);
     const hi = 120 + ((chop * 400) >> 12);
     const xo = (bx * 4096) / (dd * 4 + 1) | 0;
+    let a = (gm * e) >> 16;
+    let sr = 0;
+    let sg = 0;
+    let sb = 0;
     for (let x = 0; x < W; x++) {
-      const a = (GA[x] * e) >> 16;
+      if (x === 0 || !even) {
+        if (!even) a = (GA[x] * e) >> 16;
+        const r = 2 + a * 2;
+        const g = 5 + a;
+        const b = 18 + a * 2;
+        sr = r + ((g + b) >> 4);
+        sg = g + ((r + b) >> 4);
+        sb = b + ((r + g) >> 4);
+      }
       const q = ((((x << 4) - 512 - yaw) * dash) >> 12) + xo;
       const f = st.sea2[(seed + (q >> 4)) & 255];
       let m = lo + ((f * hi) >> 8) - 128;
       if (m < 0) m = 0;
-      R[p0 + x] = ((2 + a * 2) * m) >> 8;
-      G[p0 + x] = ((5 + a) * m) >> 8;
-      B[p0 + x] = ((18 + a * 2) * m) >> 8;
+      R[p0 + x] = (sr * m) >> 8;
+      G[p0 + x] = (sg * m) >> 8;
+      B[p0 + x] = (sb * m) >> 8;
     }
   }
   // the coast, black against the sky's glow, lost as the air thickens
@@ -810,7 +896,7 @@ export function draw(display, params) {
     const m2 = (murk * murk) >> 12;
     const vis = visOf(murk);
     let y16 = HZ16 + ((WY - st.h[i] * FYH) / d | 0);
-    if (kind === K_BUOY || kind === K_MARK) y16 += (SIN[(st.bob[i] + (st.ph[3] >> 10)) & 1023] * (2 + ((chop * 10) >> 12))) >> 14;
+    if (kind === K_BUOY || kind === K_MARK) y16 += (SIN[(st.bob[i] + (st.ph[0] >> 10)) & 1023] * (2 + ((chop * 10) >> 12))) >> 14;
     // a lantern near the boat fills more of the eye than a far one
     const pn = d < 360 ? ((st.pw[i] * 360) / d) | 0 : st.pw[i];
     const I = (((((pn * lv) >> 8) * through(d, vis)) >> 12) * (256 + (st.tw[i] >> 1))) >> 8;
@@ -831,16 +917,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
-      const r = R[p];
-      const g = G[p];
-      const b = B[p];
-      let ri = (r + ((g + b) >> 4)) >> 3;
-      let gi = (g + ((r + b) >> 4)) >> 3;
-      let bi = (b + ((r + g) >> 4)) >> 3;
-      if (ri > 1023) ri = 1023;
-      if (gi > 1023) gi = 1023;
-      if (bi > 1023) bi = 1023;
-      display.setPixel(x, y, TM[ri], TM[gi], TM[bi]);
+      display.setPixel(x, y, TM[R[p] >> 3], TM[G[p] >> 3], TM[B[p] >> 3]);
     }
   }
 }
