@@ -14,7 +14,7 @@
 // Knob 1: Spiral. The path the leading whale blows its bubbles along. At -1 a straight line, a curtain the fish are pinned against; at the opening a little over one turn that closes on itself, a ring about twenty-five LEDs across; at 1 two and a half turns tightening inwards, a coil of rings inside each other.
 // Knob 2: Whales. How many whales are feeding: none at 0, where the school drifts and the old froth fades; a pair at the opening, one blowing the net and both coming up through it; at 3 and 4 a second group works its own school in the other half of the panel.
 // Knob 3: Dive. How deep the whale is when it blows. At -1 it blows just under the surface and the froth comes up right behind it, so the ring is drawn as you watch, thin and bright; at the opening the bubbles take two seconds or so to come up; at 1 they come from deep down, spread as they rise, and the ring blooms almost all at once, wide and soft, long after the whale has passed.
-// Knob 4: Froth. How long the foam lasts. At -1 the bubbles burst and the sea is clear again in a couple of seconds, leaving only the pale water; at the opening the froth breaks into lace and is gone in about forty seconds; at 1 it lasts for minutes, and the old rings drift off downwind as streaks of lace.
+// Knob 4: Froth. How long the foam lasts. At -1 the bubbles burst and the sea is clear again in a couple of seconds, leaving only the pale water; at the opening the froth breaks into lace and lasts about a minute and a half, so the last net or two always shows; at 1 it lasts for minutes, and the old rings drift off downwind as streaks of lace.
 //
 // The sea. A school of small fish drifts at depth, a speckle of silver that mills round slowly. Whales find it, circle under it, and the leader swims the net: a faint trail of rising bubbles follows it, and where they come up the surface boils white and turns a pale green. The school is pressed into the middle of the ring and comes up, flashing. Gulls come in and circle. When the ring has closed the whales come up through the middle side by side: white water, open mouths, the throats ballooned, and then they fall back in a burst of foam. They lie at the surface and blow, show their flukes as they dive and leave a smooth slick behind, and the school, what is left of it, moves off and the next net is laid somewhere else. The wind drifts the froth slowly, and the swell runs across everything.
 
@@ -1105,22 +1105,6 @@ function step(st) {
 
 // the panel as it stood when it came on: the last net's froth drifting, the next one being blown
 function prefill(st) {
-  // streaks of froth left by feeding before the panel came on, lying along the wind
-  const kn = knobs(st);
-  const wa = 9000 + ((sinq(st.wnd) * 6000) >> 14);
-  const ca = cosq(wa);
-  const sa = sinq(wa);
-  for (let i = 0; i < 7; i++) {
-    let x = rmod(W) << 8;
-    let y = rmod(H) << 8;
-    const len = 24 + rmod(34);
-    const r = 200 + rmod(140);
-    for (let j = 0; j < len; j++) {
-      addFroth(st, x, y, r, kn.cap);
-      x += ca >> 6;
-      y += sa >> 6;
-    }
-  }
   for (let k = 0; k < PREFILL; k++) {
     step(st);
     if (st.now >= 30000) {

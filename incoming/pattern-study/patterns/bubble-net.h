@@ -969,21 +969,6 @@ static void step() {
 }
 
 static void prefill() {
-  knobs();
-  const int32_t wa = 9000 + ((sinq(wnd) * 6000) >> 14);
-  const int32_t ca = cosq(wa);
-  const int32_t sa = sinq(wa);
-  for (int i = 0; i < 7; i++) {
-    int32_t x = rmod(W) << 8;
-    int32_t y = rmod(H) << 8;
-    const int32_t len = 24 + rmod(34);
-    const int32_t r = 200 + rmod(140);
-    for (int32_t j = 0; j < len; j++) {
-      addFroth(x, y, r, kn.cap);
-      x += ca >> 6;
-      y += sa >> 6;
-    }
-  }
   for (int k = 0; k < PREFILL; k++) {
     step();
     if (now >= 30000) {
