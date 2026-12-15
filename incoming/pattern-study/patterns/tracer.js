@@ -795,6 +795,15 @@ const CF = new Uint8Array(GW + 1); // 1 where a cell of the row has dye
 
 function paintSoil(st) {
   const bg = st.bg;
+  const k1 = st.k1;
+  // what the soil is made of shows under the lamp: pale glinting quartz in a sand, blue-grey in a clay
+  const lc0 = lerp3(54, 34, 30, k1);
+  const lc1 = lerp3(40, 18, 32, k1);
+  const lc2 = lerp3(84, 56, 70, k1);
+  const tc0 = lerp3(32, 20, 22, k1);
+  const tc1 = lerp3(22, 10, 22, k1);
+  const tc2 = lerp3(42, 34, 46, k1);
+  const spark = k1 < 0 ? -k1 >> 8 : 0; // in 256ths of the loam's grains
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = (y >> 1) * GW + (x >> 1);
@@ -804,8 +813,18 @@ function paintSoil(st) {
       let r = c[0];
       let g = c[1];
       let b = c[2];
+      if (kd === LOAM) {
+        r = lc0;
+        g = lc1;
+        b = lc2;
+      } else if (kd === TOP) {
+        r = tc0;
+        g = tc1;
+        b = tc2;
+      }
       let k = 256;
-      if (kd === LOAM || kd === TOP || kd === TURF) k = 200 + (h & 127);
+      if (kd === LOAM) k = ((h >>> 8) & 255) < spark ? 340 : 200 + (h & 127);
+      else if (kd === TOP || kd === TURF) k = 200 + (h & 127);
       else if (kd === SAND) k = (h & 7) === 0 ? 420 : 210 + (h & 63);
       else if (kd === GRAVEL) k = 150 + ((hsh(x >> 1, y >> 1) & 255) >> 1) + (h & 31);
       else if (kd === CLAY) k = 236 + (h & 31);

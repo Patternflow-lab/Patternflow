@@ -778,6 +778,13 @@ void update(float dtS, const InputFrame& input) {
 // -------- drawing --------
 
 static void paintSoil() {
+  const int32_t lc0 = lerp3(54, 34, 30, k1V);
+  const int32_t lc1 = lerp3(40, 18, 32, k1V);
+  const int32_t lc2 = lerp3(84, 56, 70, k1V);
+  const int32_t tc0 = lerp3(32, 20, 22, k1V);
+  const int32_t tc1 = lerp3(22, 10, 22, k1V);
+  const int32_t tc2 = lerp3(42, 34, 46, k1V);
+  const int32_t spark = k1V < 0 ? -k1V >> 8 : 0;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       const int32_t i = (y >> 1) * GW + (x >> 1);
@@ -786,8 +793,18 @@ static void paintSoil() {
       int32_t r = MATC[kd][0];
       int32_t g = MATC[kd][1];
       int32_t b = MATC[kd][2];
+      if (kd == LOAM) {
+        r = lc0;
+        g = lc1;
+        b = lc2;
+      } else if (kd == TOP) {
+        r = tc0;
+        g = tc1;
+        b = tc2;
+      }
       int32_t k = 256;
-      if (kd == LOAM || kd == TOP || kd == TURF) k = 200 + (int32_t)(h & 127);
+      if (kd == LOAM) k = (int32_t)((h >> 8) & 255) < spark ? 340 : 200 + (int32_t)(h & 127);
+      else if (kd == TOP || kd == TURF) k = 200 + (int32_t)(h & 127);
       else if (kd == SAND) k = (h & 7) == 0 ? 420 : 210 + (int32_t)(h & 63);
       else if (kd == GRAVEL) k = 150 + (int32_t)((hsh((uint32_t)(x >> 1), (uint32_t)(y >> 1)) & 255) >> 1) + (int32_t)(h & 31);
       else if (kd == CLAY) k = 236 + (int32_t)(h & 31);
