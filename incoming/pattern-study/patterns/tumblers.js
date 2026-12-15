@@ -505,8 +505,12 @@ export function draw(display, params) {
         const t2 = T[lb + 2];
         let mt = t0 > t1 ? t0 : t1;
         if (t2 > mt) mt = t2;
+        let mn = t0 < t1 ? t0 : t1;
+        if (t2 < mn) mn = t2;
         const fm = ((255 - mt) * FA[r]) >> 8;
-        const hz = HZ[r];
+        // a gel lit from behind glows in its own colour, the more the
+        // deeper its colour: the haze in a plain slot, the pane in a glazed one
+        const hz = HZ[r] + (((mt - mn) * 160) >> 8);
         const l0 = L[lb];
         const l1 = L[lb + 1];
         const l2 = L[lb + 2];

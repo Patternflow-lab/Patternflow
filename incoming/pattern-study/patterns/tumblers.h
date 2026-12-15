@@ -472,8 +472,12 @@ void draw() {
         const int t0 = T[lb], t1 = T[lb + 1], t2 = T[lb + 2];
         int mt = t0 > t1 ? t0 : t1;
         if (t2 > mt) mt = t2;
+        int mn = t0 < t1 ? t0 : t1;
+        if (t2 < mn) mn = t2;
         const int fm = ((255 - mt) * FA[r]) >> 8;
-        const int hz = HZ[r];
+        // a gel lit from behind glows in its own colour, the more the
+        // deeper its colour: the haze in a plain slot, the pane in a glazed one
+        const int hz = HZ[r] + (((mt - mn) * 160) >> 8);
         const int l0 = L[lb], l1 = L[lb + 1], l2 = L[lb + 2];
         const int r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + AMB[ka];
         const int r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + AMB[ka + 1];
