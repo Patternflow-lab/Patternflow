@@ -968,5 +968,6 @@
   "monarchroost": { "label": "햇볕에 데워지면 날아오르는 겨울 나비 떼", "color": "#f39a1e" },
   "slotcage": { "label": "틈이 줄을 맞출 때만 빛이 새는 고리 새장", "color": "#f0b85a" },
   "dyetrace": { "label": "흙 속 젖은 길을 따라 갈래져 스미는 물감", "color": "#8ef05a" },
-  "pulpnest": { "label": "말벌이 씹어 온 나무를 한 줄씩 덧대어 자라는 종이 둥지", "color": "#d8b878" }
+  "pulpnest": { "label": "말벌이 씹어 온 나무를 한 줄씩 덧대어 자라는 종이 둥지", "color": "#d8b878" },
+  "canework": { "label": "당겨 가늘게 하고 토막 내어 다시 묶는 사탕 막대", "color": "#e8789c" }
 }

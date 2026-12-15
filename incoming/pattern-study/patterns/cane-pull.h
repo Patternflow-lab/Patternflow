@@ -1,0 +1,520 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Cane Pull
+// Author:  patternflow-lab
+// Lineage: original, pattern round 507; the reduce, cut and bundle loop of hard-candy and glass cane work, drawn as a cross-section that looks itself up again one level down
+// Twin:    incoming/pattern-study/patterns/cane-pull.js (the JavaScript is the source of truth)
+//
+// The device's copy of Cane Pull, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. The cane is eight levels at most, each a handful of numbers: how
+// many lengths, their radius, the sheet's three edges, four colours and the
+// colour it shows from far off. A LED is found in the top level by its
+// radius (a normalised root from a 1024-entry table) and, outside the middle
+// piece, its angle (one integer division into a 1025-entry arctangent made by
+// CORDIC); its length is picked by angle, and the LED's place in that length
+// comes from a 4096-step sine table, two multiplies and one more for a
+// pinched petal. If the length or the middle piece is more than two LED
+// across, the same steps run one level down, so a LED costs three or four
+// levels at most and most cost one or two. No libm call runs after setup(),
+// nothing is allocated, and the statics come to about 16 KB. The clocks are
+// 32-bit integers that wrap by themselves.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace CanePull {
+const char* NAME = "Cane Pull";
+const char* const KNOB_LABELS[4] = {"Pinch", "Pieces", "Twist", "Skin"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int DM = 8;
+constexpr int NT[5] = {4, 5, 6, 8, 10};
+constexpr int MT[5] = {4096, 4096, 4014, 2488, 1795};
+constexpr int LRB = 380591;
+constexpr int VZ = 13;
+constexpr int EXP2[65] = {65536, 66250, 66971, 67700, 68438, 69183, 69936, 70698, 71468, 72246, 73032, 73828, 74632, 75444, 76266, 77096, 77936, 78785, 79642, 80510, 81386, 82273, 83169, 84074, 84990, 85915, 86851, 87796, 88752, 89719, 90696, 91684, 92682, 93691, 94711, 95743, 96785, 97839, 98905, 99982, 101070, 102171, 103283, 104408, 105545, 106694, 107856, 109031, 110218, 111418, 112631, 113858, 115098, 116351, 117618, 118899, 120194, 121502, 122825, 124163, 125515, 126882, 128263, 129660, 131072};
+constexpr int LOG2[65] = {0, 1466, 2909, 4331, 5732, 7112, 8473, 9814, 11136, 12440, 13727, 14996, 16248, 17484, 18704, 19909, 21098, 22272, 23433, 24579, 25711, 26830, 27936, 29029, 30109, 31178, 32234, 33279, 34312, 35334, 36346, 37346, 38336, 39316, 40286, 41246, 42196, 43137, 44068, 44990, 45904, 46809, 47705, 48593, 49472, 50344, 51207, 52063, 52911, 53751, 54584, 55410, 56229, 57040, 57845, 58643, 59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794, 65536};
+constexpr int CAT[16] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0};
+constexpr int BOARD = 0x0d0c10;
+constexpr int MR[4] = {56, 28, 14, 7};
+constexpr int MO[4] = {0, 12544, 15680, 16464};
+constexpr int TN = 16660;
+constexpr int PAL[12] = {0xeee6d8, 0xc42838, 0x46b48c, 0xecc846, 0xe87028, 0x7846a8,
+                         0x4078c8, 0xe678a0, 0x281e24, 0xbe7832, 0x96be3c, 0x2896a0};
+constexpr int NTH = 8;
+constexpr int THEMES[NTH][2] = {{1, 2}, {4, 3}, {5, 7}, {6, 11}, {9, 1}, {7, 10}, {11, 3}, {8, 1}};
+
+float pinch = 0.0f, pieces = 2.0f, twist = 0.0f, skin = 0.06f;  // where the Lab opens them
+
+static int16_t SIN[4096];
+static int16_t ATAN[1025];
+static int16_t SQ[1024];
+static int32_t RCP[1025];
+static int32_t CJT[110];
+static int PX[FRAME_W];
+static bool built = false;
+static int32_t* RA = nullptr;
+static int32_t* TEX[2] = {nullptr, nullptr};
+static int cur = 0;
+static int rlo = 0, rhi = 0;
+
+static uint32_t rs = 1;
+static uint32_t rnd() {
+  rs ^= rs << 13;
+  rs ^= rs >> 17;
+  rs ^= rs << 5;
+  return rs;
+}
+
+static bool first = true;
+static uint32_t tr = 0, tms = 0;
+static int k1s = 0, k3s = 0, k4s = 0, ni = 2;
+static int tp = 0, nl = 0, z = 0, uu = 0, lt = 0, s8 = 0, theme = 0, par = 0;
+static int Ln[DM], Lm[DM], Lim[DM], Lrr[DM], Lop[DM], LT[DM], Lit[DM], Lpe[DM], Ltw[DM], Lr0[DM];
+static int Lb1[DM], Lb2[DM], Lfill[DM], Lc1[DM], Lc2[DM], Lc3[DM], Lavg[DM], Lcav[DM];
+static int doff[10];
+static int fr = 0, wa = 0, ws = 0;
+
+static void buildTables() {
+  for (int i = 0; i < 2048; i++) {
+    const int v = i * (2048 - i);
+    const int q = (int)(((int64_t)v * 262144) / (20971520 - 4 * v));
+    SIN[i] = (int16_t)q;
+    SIN[i + 2048] = (int16_t)-q;
+  }
+  for (int t = 0; t <= 1024; t++) {
+    int x = 1 << 20;
+    int y = t << 10;
+    int zz = 0;
+    for (int i = 0; i < 16; i++) {
+      const int xs = x >> i;
+      const int ys = y >> i;
+      if (y > 0) {
+        x += ys;
+        y -= xs;
+        zz += CAT[i];
+      } else {
+        x -= ys;
+        y += xs;
+        zz -= CAT[i];
+      }
+    }
+    ATAN[t] = (int16_t)zz;
+  }
+  for (int i = 0; i < 256; i++) SQ[i] = 0;
+  for (int i = 256; i < 1024; i++) {
+    const int v = i * 4096;
+    int s = 0;
+    for (int b = 1 << 15; b > 0; b >>= 1)
+      if ((int64_t)(s + b) * (s + b) <= v) s += b;
+    SQ[i] = (int16_t)s;
+  }
+  RCP[0] = 0;
+  for (int i = 1; i <= 1024; i++) RCP[i] = 1048576 / i;
+  for (int k = 0; k < 110; k++) CJT[k] = 0;
+  for (int n = 1; n <= 10; n++)
+    for (int j = 0; j < n; j++) CJT[n * 10 + j] = (j * 65536) / n;
+}
+
+static inline int atan2q(int y, int x) {
+  const int ax = x < 0 ? -x : x;
+  const int ay = y < 0 ? -y : y;
+  if (ax == 0 && ay == 0) return 0;
+  int a;
+  if (ay > ax) a = 16384 - ATAN[(ax << 10) / ay];
+  else a = ATAN[(ay << 10) / ax];
+  if (x < 0) a = 32768 - a;
+  if (y < 0) a = 65536 - a;
+  return a & 65535;
+}
+
+static inline int isq(int v) {
+  if (v <= 0) return 0;
+  const int bl = 32 - __builtin_clz((unsigned)v);
+  const int k = (bl - 21) >> 1;
+  const int n = k >= 0 ? v >> (2 * k) : v << (-2 * k);
+  const int s = SQ[n >> 12];
+  return k >= 0 ? s << k : s >> -k;
+}
+
+static int lg2(int v) {
+  const int bl = 31 - __builtin_clz((unsigned)v);
+  const int n = bl >= 16 ? v >> (bl - 16) : v << (16 - bl);
+  const int f = n - 65536;
+  const int i = f >> 10;
+  const int frc = f & 1023;
+  const int l = LOG2[i] + (((LOG2[i + 1] - LOG2[i]) * frc) >> 10);
+  return ((bl - 12) << 16) + l;
+}
+
+static int ex2(int zv) {
+  const int e = zv >> 16;
+  const int f = zv & 65535;
+  const int i = f >> 10;
+  const int frc = f & 1023;
+  const int m = EXP2[i] + (((EXP2[i + 1] - EXP2[i]) * frc) >> 10);
+  return e >= 8 ? m << (e - 8) : m >> (8 - e);
+}
+
+static inline int ss(int t) {
+  if (t <= 0) return 0;
+  if (t >= 4096) return 4096;
+  return (((t * t) >> 12) * (12288 - 2 * t)) >> 12;
+}
+
+static inline int mix(int a, int b, int w) {
+  if (w <= 0) return a;
+  if (w >= 256) return b;
+  const int ar = (a >> 16) & 255;
+  const int ag = (a >> 8) & 255;
+  const int ab = a & 255;
+  const int r = ar + (((((b >> 16) & 255) - ar) * w) >> 8);
+  const int g = ag + (((((b >> 8) & 255) - ag) * w) >> 8);
+  const int bl = ab + ((((b & 255) - ab) * w) >> 8);
+  return (r << 16) | (g << 8) | bl;
+}
+
+static int average(int i) {
+  const int m = Lm[i];
+  const int n = Ln[i];
+  const int op = Lop[i];
+  const int T = LT[i];
+  const int pa = 4096 + (Lpe[i] >> 2);
+  int ap = (((n * m * m) >> 12) * pa) >> 12;
+  const int ao = (op * op) >> 12;
+  if (ap > ao - 4096) ap = ao - 4096;
+  const int af = ao - 4096 - ap;
+  const int at = (T * T) >> 12;
+  const int b1q = (Lb1[i] * Lb1[i]) >> 12;
+  const int b2q = (Lb2[i] * Lb2[i]) >> 12;
+  const int parts[10] = {Lcav[i], 4096 + ap, Lfill[i], af, Lc1[i], b1q - ao, Lc2[i], b2q - b1q, Lc3[i], at - b2q};
+  int r = 0, g = 0, b = 0;
+  for (int k = 0; k < 10; k += 2) {
+    const int c = parts[k];
+    const int w = parts[k + 1] > 0 ? parts[k + 1] : 0;
+    r += ((c >> 16) & 255) * w;
+    g += ((c >> 8) & 255) * w;
+    b += (c & 255) * w;
+  }
+  r /= at;
+  g /= at;
+  b /= at;
+  return ((r > 255 ? 255 : r) << 16) | ((g > 255 ? 255 : g) << 8) | (b > 255 ? 255 : b);
+}
+
+static void shape(int i, int k1, int nix, int k3, int k4) {
+  const int n = NT[nix];
+  Ln[i] = n;
+  int m = MT[nix];
+  if (k1 < 0) m = (m * (4096 + ((k1 * 1229) >> 12))) >> 12;
+  Lm[i] = m;
+  Lim[i] = 16777216 / m;
+  Lpe[i] = k1 > 0 ? k1 : 0;
+  Lrr[i] = 4096 + MT[nix];
+  const int op = 4096 + 2 * MT[nix];
+  Lop[i] = op;
+  Ltw[i] = (k3 * 9830) >> 12;
+  const int sk = k4 > -4096 ? ((k4 + 4096) * 450) >> 12 : 0;
+  const int T = op + ((op * sk) >> 12);
+  LT[i] = T;
+  Lit[i] = 16777216 / T;
+  Lb1[i] = op + (((T - op) * 901) >> 12);
+  Lb2[i] = op + (((T - op) * 3195) >> 12);
+  Lavg[i] = average(i);
+}
+
+static void make(int i, int child) {
+  if (rnd() % 3u == 0u) theme = (int)(rnd() % (uint32_t)NTH);
+  const int o = (int)(rnd() & 1u);
+  const int A = PAL[THEMES[theme][o]];
+  const int B = PAL[THEMES[theme][o ^ 1]];
+  par ^= 1;
+  int f = par ? A : PAL[0];
+  if (child >= 0 && f == Lc3[child]) f = par ? B : PAL[3];
+  Lfill[i] = f;
+  Lc2[i] = par ? PAL[0] : A;
+  Lc1[i] = B;
+  Lc3[i] = par ? A : PAL[0];
+  Lr0[i] = (int)(rnd() & 65535u);
+  Lcav[i] = child >= 0 ? Lavg[child] : B;
+}
+
+void setup() {
+  if (!built) {
+    buildTables();
+    built = true;
+  }
+  first = true;
+  tr = 0;
+  tms = 0;
+  k1s = k3s = k4s = 0;
+  ni = 2;
+  tp = nl = z = uu = lt = s8 = 0;
+  par = 0;
+  fr = wa = ws = 0;
+  rs = esp_random() | 1u;
+  for (int i = 0; i < 8; i++) rnd();
+  theme = (int)(rnd() % (uint32_t)NTH);
+  if (!RA) {
+    RA = (int32_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(int32_t));
+    TEX[0] = (int32_t*)PFMem::alloc(TN * sizeof(int32_t));
+    TEX[1] = (int32_t*)PFMem::alloc(TN * sizeof(int32_t));
+  }
+  cur = 0;
+  if (!RA || !TEX[0] || !TEX[1]) return;
+  for (int y = 0; y < FRAME_H; y++)
+    for (int x = 0; x < FRAME_W; x++) {
+      const int dx = (2 * x - 63) * 128;
+      const int dy = (2 * y - 127) * 128;
+      RA[y * FRAME_W + x] = (isq(dx * dx + dy * dy) << 16) | atan2q(dy, dx);
+    }
+}
+
+static bool ready() { return RA && TEX[0] && TEX[1]; }
+static void bake(int i, const int32_t* src, int32_t* dst);
+
+static void making() {
+  const int i = tp;
+  const int n = Ln[i];
+  const int u = uu;
+  for (int j = 0; j < n; j++) {
+    const int s0 = 300 + (j * 1700) / n;
+    const int d = ss(((u - s0) * 4096) / 900);
+    const int e = 4096 - d;
+    doff[j] = (((e * e) >> 12) * 12288) >> 12;
+    if (d == 0) doff[j] = 49152;
+  }
+  const int op = Lop[i];
+  fr = 4096 + (((op - 4096) * ss(((u - 2200) * 4096) / 700)) >> 12);
+  if (u < 2200) fr = 0;
+  wa = ss(((u - 2900) * 4096) / 1000) * 16;
+}
+
+static void advance(float dt) {
+  const float k1 = pinch < -1.0f ? -1.0f : pinch > 1.0f ? 1.0f : pinch;
+  const float k2 = pieces < 0.0f ? 0.0f : pieces > 4.0f ? 4.0f : pieces;
+  const float k3 = twist < -1.0f ? -1.0f : twist > 1.0f ? 1.0f : twist;
+  const float k4 = skin < -1.0f ? -1.0f : skin > 1.0f ? 1.0f : skin;
+  const int t1 = PFMath::ifloor(k1 * 4096.0f);
+  const int n2 = PFMath::ifloor(k2 + 0.5f);
+  const int t3 = PFMath::ifloor(k3 * 4096.0f);
+  const int t4 = PFMath::ifloor(k4 * 4096.0f);
+  tr += (uint32_t)(dt * 1000000.0f + 0.5f);
+  uint32_t msu = tr / 1000u;
+  if (msu > 250u) msu = 250u;
+  tr -= (tr / 1000u) * 1000u;
+  tms += msu;
+  const int ms = (int)msu;
+  if (first) {
+    first = false;
+    k1s = t1;
+    k3s = t3;
+    k4s = t4;
+    ni = n2;
+    make(0, -1);
+    shape(0, t1, n2, t3, t4);
+    for (int i = 1; i < 5; i++) {
+      make(i, i - 1);
+      shape(i, t1, n2, t3, t4);
+    }
+    tp = 4;
+    nl = 5;
+    bake(0, nullptr, TEX[0]);
+    for (int i = 1; i < 4; i++) bake(i, TEX[(i - 1) & 1], TEX[i & 1]);
+    cur = 1;
+    lt = lg2(LT[4]);
+    z = LRB - ((lt * 1500) >> 12);
+    ws = (int)(rnd() & 65535u);
+  } else {
+    k1s += ((t1 - k1s) * ms) / 300;
+    k3s += ((t3 - k3s) * ms) / 300;
+    k4s += ((t4 - k4s) * ms) / 300;
+    ni = n2;
+  }
+  shape(tp, k1s, ni, k3s, k4s);
+  lt = lg2(LT[tp]);
+  z -= VZ * ms;
+  int u = ((LRB - z) * 4096) / lt;
+  if (u >= 4096) {
+    bake(tp, TEX[cur], TEX[cur ^ 1]);
+    cur ^= 1;
+    z += lt;
+    const int nt = (tp + 1) % DM;
+    const int old = tp;
+    tp = nt;
+    if (nl < DM) nl++;
+    make(nt, old);
+    shape(nt, k1s, ni, k3s, k4s);
+    lt = lg2(LT[nt]);
+    ws = (int)(rnd() & 65535u);
+    u = ((LRB - z) * 4096) / lt;
+  }
+  uu = u < 0 ? 0 : u;
+  making();
+  s8 = ex2(z);
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &pinch, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &pieces, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &twist, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &skin, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!ready()) return;
+  advance(dt);
+}
+
+static inline int look(const int32_t* tex, int cs, int qx, int qy) {
+  const int k = cs >= 7168 ? 0 : cs >= 3584 ? 1 : cs >= 1792 ? 2 : 3;
+  const int R = MR[k];
+  const int e = 2 * R - 1;
+  int tx = ((qx + 4096) * R) >> 12;
+  int ty = ((qy + 4096) * R) >> 12;
+  tx = tx < 0 ? 0 : tx > e ? e : tx;
+  ty = ty < 0 ? 0 : ty > e ? e : ty;
+  return tex[MO[k] + ty * 2 * R + tx];
+}
+
+static void ring(int i, bool top, int s) {
+  const int ma = (512 << 12) / s;
+  int dm = 0;
+  if (top)
+    for (int j = 0; j < Ln[i]; j++)
+      if (doff[j] < 49152 && doff[j] > dm) dm = doff[j];
+  rlo = Lrr[i] - Lm[i] - ma;
+  rhi = Lrr[i] + dm + 3 * Lm[i] + 2 * ma;
+}
+
+static int base(int i, bool top, int r, int th, int s) {
+  const int fill = Lfill[i];
+  const int op = Lop[i];
+  if (r < op) {
+    if (!top || fr >= op) return fill;
+    if (fr <= 0) return BOARD;
+    const int d = ((fr - r) * s) >> 12;
+    return d >= 128 ? fill : d <= -128 ? BOARD : mix(BOARD, fill, 128 + d);
+  }
+  int c;
+  if (r < Lb1[i]) c = Lc1[i];
+  else if (r < Lb2[i]) c = Lc2[i];
+  else c = Lc3[i];
+  const int d1 = ((r - Lb1[i]) * s) >> 12;
+  if (d1 > -128 && d1 < 128) c = mix(Lc1[i], Lc2[i], 128 + d1);
+  const int d2 = ((r - Lb2[i]) * s) >> 12;
+  if (d2 > -128 && d2 < 128) c = mix(Lc2[i], Lc3[i], 128 + d2);
+  const int d0 = ((r - op) * s) >> 12;
+  if (d0 < 128) c = mix(fill, c, 128 + d0);
+  if (top) {
+    const int de = ((LT[i] - r) * s) >> 12;
+    if (de < 128) c = mix(BOARD, c, 128 + de);
+    if (wa < 65536) {
+      const int a = (th - ws) & 65535;
+      const int lead = ((((((wa - a) * r) >> 16) * s) >> 12) * 201) >> 5;
+      c = lead <= -128 ? BOARD : lead >= 128 ? c : mix(BOARD, c, 128 + lead);
+    }
+  }
+  return c;
+}
+
+static inline int shade(int i, bool top, int r, int th, int x, int y, int s, const int32_t* tex) {
+  const int dc = ((4096 - r) * s) >> 12;
+  if (dc >= 128) return tex ? look(tex, s, x, y) : Lcav[i];
+  if (dc > -128) return mix(base(i, top, r, th, s), tex ? look(tex, s, x, y) : Lcav[i], 128 + dc);
+  if (r < rlo || r > rhi) return base(i, top, r, th, s);
+  const int n = Ln[i];
+  const int t2 = (th - ((Ltw[i] * (r - 4096)) >> 12)) & 65535;
+  const int a0 = (t2 - Lr0[i]) & 65535;
+  int j = (a0 * n + 32768) >> 16;
+  if (j >= n) j -= n;
+  const int dl = ((a0 - CJT[n * 10 + j] + 32768) & 65535) - 32768;
+  const int da = dl & 65535;
+  const int rr = top ? Lrr[i] + doff[j] : Lrr[i];
+  const int u = ((r * SIN[((da >> 4) + 1024) & 4095]) >> 14) - rr;
+  const int im = Lim[i];
+  const int qu = (u * im) >> 12;
+  if (qu > 8192 || qu < -8192) return base(i, top, r, th, s);
+  const int v = (r * SIN[(da >> 4) & 4095]) >> 14;
+  int qv = (v * im) >> 12;
+  const int pe = Lpe[i];
+  if (pe > 0) {
+    int w = 4096 + ((pe * (((2355 * qu) >> 12) - 717)) >> 12);
+    if (w < 820) w = 820;
+    if (w > 16384) w = 16384;
+    qv = (qv * RCP[w >> 4]) >> 12;
+  }
+  if (qv > 8192 || qv < -8192) return base(i, top, r, th, s);
+  const int q2 = qu * qu + qv * qv;
+  const int pl = (Lm[i] * s) >> 12;
+  const int dp = (((16777216 - q2) >> 12) * pl) >> 13;
+  if (dp <= -128) return base(i, top, r, th, s);
+  const int cp = tex ? look(tex, pl, qu, qv) : Lcav[i];
+  return dp >= 128 ? cp : mix(base(i, top, r, th, s), cp, 128 + dp);
+}
+
+static void bake(int i, const int32_t* src, int32_t* dst) {
+  const int T = LT[i];
+  const int D = 2 * MR[0];
+  const int s = (MR[0] << 20) / T;
+  ring(i, false, s);
+  for (int ty = 0; ty < D; ty++) {
+    const int y = ((2 * ty + 1 - D) * T) / D;
+    for (int tx = 0; tx < D; tx++) {
+      const int x = ((2 * tx + 1 - D) * T) / D;
+      dst[ty * D + tx] = shade(i, false, isq(x * x + y * y), atan2q(y, x), x, y, s, src);
+    }
+  }
+  for (int k = 1; k < 4; k++) {
+    const int R = MR[k];
+    const int D2 = 2 * R;
+    const int P = 4 * R;
+    const int o = MO[k];
+    const int q = MO[k - 1];
+    for (int ty = 0; ty < D2; ty++)
+      for (int tx = 0; tx < D2; tx++) {
+        const int p = q + 2 * ty * P + 2 * tx;
+        const int a = dst[p];
+        const int b = dst[p + 1];
+        const int c = dst[p + P];
+        const int d = dst[p + P + 1];
+        const int rr = (((a >> 16) & 255) + ((b >> 16) & 255) + ((c >> 16) & 255) + ((d >> 16) & 255)) >> 2;
+        const int gg = (((a >> 8) & 255) + ((b >> 8) & 255) + ((c >> 8) & 255) + ((d >> 8) & 255)) >> 2;
+        const int bb = ((a & 255) + (b & 255) + (c & 255) + (d & 255)) >> 2;
+        dst[o + ty * D2 + tx] = (rr << 16) | (gg << 8) | bb;
+      }
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!ready()) {
+    PFCanvas::present();
+    return;
+  }
+  if (nl == 0) advance(0.0f);
+  const int s = s8;
+  const int step = (1 << 28) / s;
+  const int32_t* tex = TEX[cur];
+  ring(tp, true, s);
+  for (int x = 0; x < FRAME_W; x++) PX[x] = ((2 * x - 63) * step) >> 9;
+  int p = 0;
+  for (int y = 0; y < FRAME_H; y++) {
+    const int py = ((2 * y - 127) * step) >> 9;
+    for (int x = 0; x < FRAME_W; x++, p++) {
+      const int ra = RA[p];
+      const int c = shade(tp, true, ((ra >> 16) * step) >> 16, ra & 65535, PX[x], py, s, tex);
+      PFCanvas::setPixel(x, y, (uint8_t)((c >> 16) & 255), (uint8_t)((c >> 8) & 255), (uint8_t)(c & 255));
+    }
+  }
+  PFCanvas::present();
+}
+}  // namespace CanePull
