@@ -13,15 +13,18 @@
 // Whenever the sun has moved a quarter LED, relight() gives each LED its
 // angle from the sun (one division and a table read), the share of sun
 // that silk there scatters forward and the glow (one division each). A
-// frame clears three 16-bit sums, draws each two-LED piece of silk as four
-// soft dots after one angle (one division, a table read) and one glint
-// table read, adds the draped silk's glints under y 84 from two more table
-// reads, and sums sky, glow, grass and silk into each LED. The air and the
-// threads step 20 ms at a time in Q8 integers: three travelling eddies a
-// node (three table reads), a Verlet step with drag, and two root-outwards
-// passes that keep each node two LEDs from the one before with no square
-// root. Buffers come from PFMem, 96 KB; the statics come to about 18 KB.
-// No libm call runs after setup(), and setup() itself uses none.
+// frame draws each two-LED piece of near silk as two soft dots after one
+// angle (one division, a table read) and one glint table read, each far
+// strand as one dot an LED after one glint read, adds the draped silk's
+// glints under y 77 from two more table reads, and sums sky, glow, grass
+// and silk into each LED, clearing the three 16-bit sums as it goes. The
+// air and the threads step 20 ms at a time in Q8 integers: three
+// travelling eddies read once for every two nodes (three table reads), a
+// Verlet step with drag, and one root-outwards pass that keeps each node
+// two LEDs from the one before with no square root. Buffers come from
+// PFMem, 112 KB; the statics come to about 26 KB. No libm call runs after
+// setup(), and setup() itself uses none. The board estimate is 7.6 ms at
+// the opening and 9.5 ms with sixteen spiders.
 
 #pragma once
 #include <Arduino.h>

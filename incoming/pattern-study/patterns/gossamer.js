@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Lift=-1..1, Spiders=0..4, Dawn=-1..1, Veil=-1..1
 //
-// Knob 1: Lift. How strongly the air rises. At -1 the air barely lifts, the threads stream sideways with the wind and few spiders get away, so the glint band stands upright through the sun; at the opening the threads lean up and downwind and a spider lets go every few seconds; at 1 the threads stand straight up, spiders sail off almost as soon as they let silk out, and the band lies flat across the sun.
-// Knob 2: Spiders. How many spiders are out: two at 0, nine at the opening, sixteen at 4.
+// Knob 1: Lift. How strongly the air rises. At -1 the air barely lifts, the threads stream sideways with the wind and no spider gets away, so they wait on tiptoe with their silk out and the strands far off lie flat and glint above and below the sun; at the opening the threads lean up and downwind and a spider lets go every few seconds; at 1 the threads stand nearly straight up, spiders sail off soon after they let silk out, and the glints gather either side of the sun.
+// Knob 2: Spiders. How many spiders are out: two near ones and two far strands at 0, nine and 33 at the opening, sixteen and 64 at 4. The more are up, the more silk too fine to see spreads a silver haze round the sun.
 // Knob 3: Dawn. How high the sun stands. At -1 it is still behind the grass and lights it red from below; at the opening it sits on the seed heads; at 1 it has climbed well clear into a paler sky and the glints spread round it.
 // Knob 4: Veil. How much silk already lies over the meadow from spiders that came down. At -1 the grass is bare; at the opening a few draped sheets catch a column of glints under the sun; at 1 the meadow is under a sheet that shines in a broad column wherever the sun is.
 
