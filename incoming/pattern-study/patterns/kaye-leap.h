@@ -222,7 +222,7 @@ static void start(int s) {
   tx[s] = x;
   nv[s] = 0;
   lx[s] = x;
-  life[s] = 350 + (int32_t)(rnd() % 450u);
+  life[s] = 600 + (int32_t)(rnd() % 800u);
   flow[s] = 200 + (int32_t)(rnd() % 110u);
   glug[s] = 14;
   mode[s] = 0;
