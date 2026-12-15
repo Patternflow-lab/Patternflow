@@ -502,9 +502,11 @@ function breakTube(st, t) {
   st.fom = 0;
   st.fon = fn > 1 ? 1 : 0;
   if (kb > 0) {
+    // the stump stands on alone, its crystal free to send up another tube
     st.TN[t] = kb + 1;
+    st.TSEED[t] = -1;
     st.TAGE[t] = 0;
-    st.TBRK[t] = 60000 + rmod(120000);
+    st.TBRK[t] = 15000 + rmod(45000);
   } else st.TST[t] = 0;
   rebuild(st);
 }

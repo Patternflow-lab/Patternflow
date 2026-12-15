@@ -460,9 +460,11 @@ static void breakTube(int t) {
   fom = 0;
   fon = fn > 1 ? 1 : 0;
   if (kb > 0) {
+    // the stump stands on alone, its crystal free to send up another tube
     TN[t] = kb + 1;
+    TSEED[t] = -1;
     TAGE[t] = 0;
-    TBRK[t] = 60000 + rmod(120000);
+    TBRK[t] = 15000 + rmod(45000);
   } else
     TST[t] = 0;
   rebuild();
