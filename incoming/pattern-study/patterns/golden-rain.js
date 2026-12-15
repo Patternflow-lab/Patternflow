@@ -26,6 +26,7 @@ const NLAMP = [1, 2, 3, 4, 6];
 // flash (Q10, 1024 a turn), and where each stands for the light it throws on
 // the fog, in LEDs off the panel's edges
 const LANG = [150, 690, 420, 930, 300, 560];
+// where each lamp stands, in LEDs off the panel's edges
 const LX = [-26, 90, -26, 90, 32, 32];
 const LY = [30, 64, 100, 12, -44, 170];
 const TAMB = 30000; // the room, in the same units as salt and saturation
@@ -185,7 +186,7 @@ export function setup(params) {
   st.built = true;
 }
 
-// the light each lamp throws on the fog, summed per haze cell
+// the light the lamps throw, per haze cell, 4096 for a lamp at arm's length
 function light(st) {
   if (st.lit === st.nl) return;
   st.lit = st.nl;
@@ -254,7 +255,7 @@ function thermostat(st, ms) {
       st.on = 1;
       st.cl = -1;
       // now and then the thermostat sticks and the plate runs far past its mark
-      st.tHi = (rnd() & 7) === 0 ? 205000 : 132000 + (rnd() % 36000);
+      st.tHi = (rnd() & 7) === 0 ? 132000 : 100000 + (rnd() % 18000);
     }
   }
 }
@@ -334,8 +335,7 @@ function crystals(st, ms) {
     // grows where the water holds more than it can keep, dissolves where it holds less
     const sig = st.C - satAt(st, xi, yi);
     // rounded at random so slow growth still adds up
-    let dm = (sig > 0 ? ((sig * r) >> 8) * st.ph[i] * ms : sig * r * ms) + (rnd() & 0x1fffff);
-    dm >>= 21;
+    let dm = sig > 0 ? ((((((sig * r) >> 8) * st.ph[i]) >> 4) * ms + (rnd() & 0x1ffff)) >> 17) : (sig * r * ms + (rnd() & 0x1fffff)) >> 21;
     if (m + dm > MMAX) dm = MMAX - m;
     if (m + dm <= 0) {
       st.C += m;
@@ -483,15 +483,18 @@ export function draw(display, params) {
     const y = st.py[i];
     const r = RAD[m >> 5];
     // the fine flakes light the water round them
-    HZ[(y >> 10) * GW + (x >> 10)] += 24 + (m >> 5);
+    HZ[(y >> 10) * GW + (x >> 10)] += 32 + (m >> 4);
     const rr = r - 14;
     // its face, rocking about the angle it drifts to
     const ang = (st.pa[i] >> 6) + ((140 * SIN[st.pp[i] >> 6]) >> 14);
+    // as bright as the lamps make the water round it, and flashing when its face turns to one of them
+    let lt = 48 + ((st.LMAP[(y >> 10) * GW + (x >> 10)] * 13) >> 8);
+    if (lt > 320) lt = 320;
     let gl = 0;
     if (rr < 3) for (let k = 0; k < nl; k++) gl += GLF[(ang - LANG[k]) & 1023];
     else for (let k = 0; k < nl; k++) gl += GLP[(ang - LANG[k]) & 1023];
-    gl = (gl * (4 + rr)) >> 2;
-    const body = 72 + rr * 8;
+    gl = (((gl * (4 + rr)) >> 2) * lt) >> 8;
+    const body = ((72 + rr * 8) * lt) >> 8;
     const x16 = x >> 4;
     const y16 = y >> 4;
     let X0 = (x16 - r) >> 4;
