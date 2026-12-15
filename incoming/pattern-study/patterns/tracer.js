@@ -291,7 +291,7 @@ function setCell(st, i, kd) {
     case GRAVEL:
       cap = 1800;
       kc = 200;
-      ent = lerp3(150, 170, 190, k); // coarse under fine: water waits until it is nearly full
+      ent = lerp3(120, 140, 170, k); // coarse under fine: water waits until the soil above is well wet
       lat = 6;
       break;
     case STONE:
@@ -672,13 +672,37 @@ function step(st) {
     const a = st.act[i];
     if (a) st.act[i] = (a * 3) >> 2;
   }
-  // the base lies below row 47 at any tilt
+  // the base lies below row 47 at any tilt. Its water drains away, and the groundwater
+  // carries the dye that reaches it downhill along the dip and off the face
   for (let i = 40 * GW; i < G; i++)
     if (st.kind[i] === BASE) {
       w[i] -= w[i] >> 6;
-      da[i] -= da[i] >> 7;
-      db[i] -= db[i] >> 7;
+      da[i] -= da[i] >> 9;
+      db[i] -= db[i] >> 9;
     }
+  if ((st.steps & 7) === 0) {
+    const dir = st.k4 < 0 ? -1 : 1;
+    for (let y = 40; y < GH; y++)
+      for (let k = 0; k < GW; k++) {
+        const x = dir > 0 ? GW - 1 - k : k;
+        const i = y * GW + x;
+        if (st.kind[i] !== BASE) continue;
+        const fa = da[i] >> 3;
+        const fb = db[i] >> 3;
+        da[i] -= fa;
+        db[i] -= fb;
+        const nx = x + dir;
+        if (nx < 0 || nx >= GW) continue;
+        const j = i + dir;
+        if (st.kind[j] !== BASE) {
+          da[i] += fa;
+          db[i] += fb;
+          continue;
+        }
+        da[j] = Math.min(DYEMAX, da[j] + fa);
+        db[j] = Math.min(DYEMAX, db[j] + fb);
+      }
+  }
   // the lamp bleaches the dye, a 256th every sixteen steps: two minutes to fade
   if ((st.steps & 15) === 0)
     for (let i = 0; i < G; i++) {

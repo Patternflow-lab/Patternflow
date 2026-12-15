@@ -248,7 +248,7 @@ static void setCell(int32_t i, uint8_t kd) {
     case GRAVEL:
       cap = 1800;
       kc = 200;
-      ent = lerp3(150, 170, 190, k);
+      ent = lerp3(120, 140, 170, k);
       lat = 6;
       break;
     case CRACK:
@@ -608,9 +608,32 @@ static void step() {
   for (int32_t i = 40 * GW; i < G; i++)
     if (kind[i] == BASE) {
       wA[i] = (int16_t)(wA[i] - (wA[i] >> 6));
-      daA[i] = (int16_t)(daA[i] - (daA[i] >> 7));
-      dbA[i] = (int16_t)(dbA[i] - (dbA[i] >> 7));
+      daA[i] = (int16_t)(daA[i] - (daA[i] >> 9));
+      dbA[i] = (int16_t)(dbA[i] - (dbA[i] >> 9));
     }
+  if ((steps & 7) == 0) {
+    const int32_t dir = k4V < 0 ? -1 : 1;
+    for (int32_t y = 40; y < GH; y++)
+      for (int32_t k = 0; k < GW; k++) {
+        const int32_t x = dir > 0 ? GW - 1 - k : k;
+        const int32_t i = y * GW + x;
+        if (kind[i] != BASE) continue;
+        const int32_t fa = daA[i] >> 3;
+        const int32_t fb = dbA[i] >> 3;
+        daA[i] = (int16_t)(daA[i] - fa);
+        dbA[i] = (int16_t)(dbA[i] - fb);
+        const int32_t nx = x + dir;
+        if (nx < 0 || nx >= GW) continue;
+        const int32_t j = i + dir;
+        if (kind[j] != BASE) {
+          daA[i] = (int16_t)(daA[i] + fa);
+          dbA[i] = (int16_t)(dbA[i] + fb);
+          continue;
+        }
+        daA[j] = (int16_t)imin(DYEMAX, daA[j] + fa);
+        dbA[j] = (int16_t)imin(DYEMAX, dbA[j] + fb);
+      }
+  }
   if ((steps & 15) == 0)
     for (int32_t i = 0; i < G; i++) {
       if (daA[i] > 0) daA[i] = (int16_t)(daA[i] - ((daA[i] + 255) >> 8));
