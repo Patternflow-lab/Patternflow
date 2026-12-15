@@ -61,6 +61,7 @@ static const int32_t GG[6] = {56, 40, 52, 164, 230, 180};
 static const int32_t GB[6] = {255, 255, 140, 30, 116, 240};
 static const int32_t HXS[NF] = {32, 17, 47, 24, 40};
 static const int32_t HYS[NF] = {64, 50, 78, 84, 44};
+static const int32_t ABASE[NF] = {256, 184, 332, 214, 300};
 
 static int16_t SIN[1024];
 static int32_t RCP[2 * MMAX + 1];
@@ -154,7 +155,7 @@ static inline int32_t RATE(int32_t mt) { return mt * 85899; }
 struct Form {
   int32_t hx, hy, dx, dy, len;
   int32_t kb1, kb2, ks, kc, kr, as;
-  int32_t swing, goff, aoff;
+  int32_t swing, base, goff, aoff;
   int32_t vis, life, lifeDir, turn, tdir;
   uint32_t ph[9];
   int32_t rt[9];
@@ -197,6 +198,7 @@ static void newForm(int f) {
   o.kr = rin(1300, 1900);
   o.as = (4096 * 256 * 1000) / (6283 * o.ks);
   o.swing = rin(36, 84);
+  o.base = ABASE[f] + rin(-20, 20);
   o.goff = (((f * 65536 * 2) / 5) + rin(0, 6000)) & 65535;
   static const int32_t LO[9] = {9, 14, 6, 25, 300, 7, 5, 4, 10};
   static const int32_t HI[9] = {18, 28, 15, 45, 480, 12, 10, 9, 22};
@@ -377,7 +379,7 @@ static inline void splat(int32_t px, int32_t py, int32_t w) {
 // one strip's light into fb; the cells it can reach go to bx0..by1
 static void throwStrip(const Form& o, int32_t energy, int32_t fold, int32_t bend, int32_t bulge, int32_t twist, int32_t turnIn, int32_t width) {
   const uint32_t* ph = o.ph;
-  int32_t ang = 256 + o.aoff + ((o.swing * SIN[ph[7] >> 22]) >> 14);
+  int32_t ang = o.base + o.aoff + ((o.swing * SIN[ph[7] >> 22]) >> 14);
   if (o.turn >= 0) {
     const int32_t t = (o.turn << 12) / TURN;
     const int32_t e = (((t * t) >> 12) * (12288 - 2 * t)) >> 12;

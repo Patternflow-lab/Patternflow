@@ -132,6 +132,8 @@ const RATE = (mt) => mt * 85899;
 // where the strips stand on the screen, in LEDs
 const HXS = [32, 17, 47, 24, 40];
 const HYS = [64, 50, 78, 84, 44];
+// and which way each one's axis leans, in 1024ths of a turn: 256 is upright
+const ABASE = [256, 184, 332, 214, 300];
 
 function newForm(st, f) {
   const o = st.fm[f];
@@ -147,6 +149,7 @@ function newForm(st, f) {
   o.kr = rin(1300, 1900);
   o.as = Math.floor((4096 * 256 * 1000) / (6283 * o.ks)); // 1 / (2 pi ks), Q12
   o.swing = rin(36, 84);
+  o.base = ABASE[f] + rin(-20, 20);
   o.goff = (Math.floor((f * 65536 * 2) / 5) + rin(0, 6000)) & 65535;
   const r = o.rt;
   r[0] = sgn() * RATE(rin(9, 18));
@@ -208,6 +211,7 @@ function newState() {
       kr: 0,
       as: 0,
       swing: 0,
+      base: 0,
       goff: 0,
       aoff: 0,
       vis: 0,
@@ -368,7 +372,7 @@ function throwStrip(st, o, energy, fold, bend, bulge, twist, turnIn, width) {
   const fb = st.fb;
   const ph = o.ph;
   // the axis of the strip's image
-  let ang = 256 + o.aoff + ((o.swing * SIN[ph[7] >>> 22]) >> 14);
+  let ang = o.base + o.aoff + ((o.swing * SIN[ph[7] >>> 22]) >> 14);
   if (o.turn >= 0) {
     const t = ((o.turn << 12) / TURN) | 0;
     const e = (((t * t) >> 12) * (12288 - 2 * t)) >> 12;
