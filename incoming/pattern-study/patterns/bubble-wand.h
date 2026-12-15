@@ -105,6 +105,7 @@ static int32_t sx[MS], sy[MS], svx[MS], svy[MS], sl[MS];
 // swirl waves of every body this frame
 static int32_t K1X[NB], K1Y[NB], K2X[NB], K2Y[NB], P1[NB], P2[NB];
 static int32_t GEO[4];
+static int32_t GM[MB * 4]; // each bubble's GEO, worked out once a frame
 
 static uint32_t rnd() {
   rs ^= rs << 13;
@@ -379,7 +380,7 @@ static void wand() {
   const uint32_t t = tms;
   lx = (32 << 12) + ((SIN[tsh(t, 3u, 8) & 1023] * 6 + SIN[(tsh(t, 8u, 8) + 200) & 1023] * 3) >> 2);
   ly = (15 << 12) + ((SIN[(tsh(t, 5u, 8) + 600) & 1023] * 3) >> 3);
-  const int32_t Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 896) >> 12);
+  const int32_t Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 640) >> 12);
   if (ws == 0) {
     wt -= STEP;
     if (wt <= 0) {
@@ -864,18 +865,19 @@ static void bubbleGeom(int i) {
 
 // the power of bubble i at LED (x, y), or 1 when it is outside
 static int32_t powerAt(int i, int x, int y) {
-  bubbleGeom(i);
+  const int32_t* g = GM + i * 4;
   const int32_t dx4 = x * 16 + 8 - (bx[i] >> 8);
   const int32_t dy4 = y * 16 + 8 - (by[i] >> 8);
-  const int32_t us = (GEO[0] * dx4 + GEO[1] * dy4) >> 12;
-  const int32_t vs = (GEO[1] * dx4 + GEO[2] * dy4) >> 12;
+  const int32_t us = (g[0] * dx4 + g[1] * dy4) >> 12;
+  const int32_t vs = (g[1] * dx4 + g[2] * dy4) >> 12;
   const int32_t r2 = us * us + vs * vs;
   if (r2 >= 65536) return 1;
-  return ((r2 - 65536) * GEO[3]) >> 16;
+  return ((r2 - 65536) * g[3]) >> 16;
 }
 
 static void drawBubble(int i) {
   bubbleGeom(i);
+  for (int k = 0; k < 4; k++) GM[i * 4 + k] = GEO[k];
   const int32_t m11 = GEO[0];
   const int32_t m12 = GEO[1];
   const int32_t m22 = GEO[2];
@@ -1018,8 +1020,9 @@ void draw() {
     const int o = f * FN;
     for (int j = 0; j + 1 < n;) {
       const int a = o + j;
-      int s = 1 + (fr[a] >> 10);
-      if (s > 4) s = 4;
+      int s = 1 + (fr[a] >> 9);
+      if (s > 5) s = 5;
+      if (s < (n + 5) / 6) s = (n + 5) / 6;
       if (j + s > n - 1) s = n - 1 - j;
       const int b = a + s;
       drawSegment(TUBE + 1 + f, fx[a] >> 8, fy[a] >> 8, fr[a], fh[a], fs[a], fx[b] >> 8, fy[b] >> 8, fr[b], fh[b], fs[b]);
@@ -1029,8 +1032,8 @@ void draw() {
   }
   for (int j = 0; j + 1 < nt;) {
     const int32_t ra = radiusAt(j);
-    int s = 1 + (ra >> 10);
-    if (s > 4) s = 4;
+    int s = 1 + (ra >> 9);
+    if (s > 5) s = 5;
     if (j + s > nt - 1) s = nt - 1 - j;
     const int k = j + s;
     drawSegment(TUBE, tx[j] >> 8, ty[j] >> 8, ra, th[j], ts[j], tx[k] >> 8, ty[k] >> 8, radiusAt(k), th[k], ts[k]);

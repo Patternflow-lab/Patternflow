@@ -439,7 +439,7 @@ function wand(st) {
   const t = st.tms;
   st.lx = (32 << 12) + ((SIN[((t * 3) >> 8) & 1023] * 6 + SIN[(((t * 8) >> 8) + 200) & 1023] * 3) >> 2);
   st.ly = (15 << 12) + ((SIN[(((t * 5) >> 8) + 600) & 1023] * 3) >> 3);
-  const Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 896) >> 12);
+  const Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 640) >> 12);
   if (st.ws === 0) {
     st.wt -= STEP;
     if (st.wt <= 0) {
@@ -1009,8 +1009,11 @@ export function draw(display, params) {
     const o = f * FN;
     for (let j = 0; j + 1 < n; ) {
       const a = o + j;
-      let s = 1 + (st.fr[a] >> 10);
-      if (s > 4) s = 4;
+      // a piece pulling round is drawn in six capsules at most
+      let s = 1 + (st.fr[a] >> 9);
+      if (s > 5) s = 5;
+      const s6 = ((n + 5) / 6) | 0;
+      if (s < s6) s = s6;
       if (j + s > n - 1) s = n - 1 - j;
       const b = a + s;
       drawSegment(st, TUBE + 1 + f, st.fx[a] >> 8, st.fy[a] >> 8, st.fr[a], st.fh[a], st.fs[a], st.fx[b] >> 8, st.fy[b] >> 8, st.fr[b], st.fh[b], st.fs[b]);
@@ -1023,8 +1026,8 @@ export function draw(display, params) {
   // a fat tube is drawn a few nodes a capsule: its capsules overlap less
   for (let j = 0; j + 1 < nt; ) {
     const ra = radiusAt(st, j);
-    let s = 1 + (ra >> 10);
-    if (s > 4) s = 4;
+    let s = 1 + (ra >> 9);
+    if (s > 5) s = 5;
     if (j + s > nt - 1) s = nt - 1 - j;
     const k = j + s;
     drawSegment(st, TUBE, st.tx[j] >> 8, st.ty[j] >> 8, ra, st.th[j], st.ts[j], st.tx[k] >> 8, st.ty[k] >> 8, radiusAt(st, k), st.th[k], st.ts[k]);
