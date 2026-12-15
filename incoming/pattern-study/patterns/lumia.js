@@ -14,7 +14,7 @@
 // Knob 1: Bend. How the strips are bent along their length. At -1 they are nearly flat and every veil is a smooth wash without a seam; at the opening each veil folds back on itself once or twice into bright seams that creep along it; at 1 the strips are crimped and every veil crumples into a lace of seams and cusps.
 // Knob 2: Forms. How many strips stand in the beam: one veil at 0, three at the opening, five at 4, each in its own place on the screen and its own part of the colour wheel.
 // Knob 3: Twist. How far each strip is twisted along its length. At -1 the strips lie flat and each veil is a broad sheet; at the opening a strip turns edge on once along its length, so its veil narrows to a bright knot there and the knot travels; at 1 the strips are wrung like ropes and every veil is a chain of knots and narrow twists.
-// Knob 4: Iris. The size of the lamp. At -1 a pinpoint, so every seam is a sharp line of light; at the opening a small bulb; at 1 a wide lamp whose light falls soft, and the veils melt into clouds.
+// Knob 4: Iris. The lamp's diaphragm. At -1 it is nearly shut and the beam reaches only the middle third of each strip, so each veil is one short piece; at the opening it is open, the beam reaches the strips' ends and the lamp is a small bulb, so every rim and seam is sharp; at 1 the whole wide lamp shines through, the light comes in half as strong again and falls soft, and the veils melt into clouds.
 //
 // What the picture is. Only the screen is seen, black where no light falls. A lamp at the back shines through a colour wheel of six glasses, indigo, violet, rose, amber, green and teal, that turns once in about seven minutes, and each strip takes its light through its own part of the wheel, so its veil slides slowly from one colour into the next. Each strip turns on its own shafts at its own slow rates, so its veil sways, drifts over the screen and bends, and the places where it folds back on itself, which carry the brightest light, creep along it. A faint flutter in the metal makes the seams crawl. Now and then one strip swings right round on its shaft in a few seconds, and its veil whips across the screen through the others; now and then one fades out and comes back bent a new way. Where veils cross their colours add.
 // The model. Everything is integers. A strip is 65 samples along its length; each sample is a point on the screen, a half-width vector across the strip and a bow. The point moves along the strip's axis by the length so far plus a sine whose slope passes 1 when the strip is bent past its fold, so the strip's image runs back over itself there, and sideways by two slow sines. The half-width is the width times the cosine of the twist, so it closes to nothing where the strip turns edge on, and the bow bends each slice across the strip into an arc. Between two samples the frame takes as many steps as keep the slice's middle and both its ends moving at most a cell a step, and at each step lays the slice into a 32 x 64 grid as points at most a cell apart, each carrying its share of the light of that slice, bilinearly. The light thus gathers where the strip's image slows down or folds. Each strip's grid is coloured and added up, shaped by a curve that whitens the brightest light into three bytes of a word, blurred by the lamp's size with [1 2 1] passes over all three bytes at once, and read up to the panel's size a quarter of the way between cells.
@@ -84,14 +84,10 @@ const PU2 = new Int32Array(PV.length);
   }
 }
 
-// the light along a strip, Q12: soft at both ends
-const EW = new Int32Array(NU);
-for (let i = 0; i < NU; i++) {
-  const a = 2 * i + 1 - NU;
-  const a2 = a * a;
-  const n2 = NU * NU;
-  EW[i] = 4096 - Math.floor((4096 * a2 * a2) / (n2 * n2));
-}
+// each interval's middle along the strip, Q12 from -4096 to 4096: the light along it
+// is soft at both ends of the stretch the iris lets the beam reach
+const AQ = new Int32Array(NU);
+for (let i = 0; i < NU; i++) AQ[i] = (2 * i + 1 - NU) * (4096 / NU);
 
 // the colour wheel: indigo, violet, rose, amber, green, teal
 const GR = [40, 150, 255, 255, 48, 16];
@@ -362,7 +358,7 @@ function splat(fb, px, py, w) {
 }
 
 // one strip's light into fb; the cells it can reach go to st.bx0..by1
-function throwStrip(st, o, energy, fold, bend, bulge, twist, turnIn, width) {
+function throwStrip(st, o, energy, fold, bend, bulge, twist, turnIn, width, invReach) {
   const qx = st.qx;
   const qy = st.qy;
   const rx = st.rx;
@@ -443,6 +439,11 @@ function throwStrip(st, o, energy, fold, bend, bulge, twist, turnIn, width) {
   st.by1 = y1 > SH - 1 ? SH - 1 : y1;
   if (st.bx0 > st.bx1 || st.by0 > st.by1) return;
   for (let i = 0; i < NU; i++) {
+    let a = (AQ[i] * invReach) >> 12;
+    if (a < 0) a = -a;
+    if (a >= 4096) continue;
+    const a2 = (a * a) >> 12;
+    const lit = 4096 - ((a2 * a2) >> 12);
     const q0x = qx[i];
     const q0y = qy[i];
     const r0x = rx[i];
@@ -466,7 +467,7 @@ function throwStrip(st, o, energy, fold, bend, bulge, twist, turnIn, width) {
     let m = (d + 255) >> 8;
     if (m < 1) m = 1;
     if (m > MMAX) m = MMAX;
-    const e = (((energy * EW[i]) >> 12) / m) | 0;
+    const e = (((energy * lit) >> 12) / m) | 0;
     if (e <= 0) continue;
     const r2 = RCP[2 * m];
     for (let s = 0; s < m; s++) {
@@ -533,12 +534,14 @@ export function draw(display, params) {
   const twist = lerp3(st.k3s, 500, 2900, 9000); // turns along a strip, Q12
   const turnIn = lerp3(st.k3s, 400, 1400, 3300); // how far the half-width turns in the plane, Q12
   const width = lerp3(st.k3s, 20 << 8, 11 << 8, 7 << 8); // the half-width, Q8 LEDs
-  const light = lerp3(st.k4s, 2600, 4096, 6400); // a wider iris lets more light through
+  const light = lerp3(st.k4s, 3400, 4096, 6400); // a wider iris lets more light through
+  const reach = lerp3(st.k4s, 1300, 4096, 4096); // and a closing one narrows the beam to the strips' middles, Q12
+  const invReach = Math.floor(16777216 / reach);
   for (let f = 0; f < NF; f++) {
     const o = st.fm[f];
     const energy = (((((EBASE * o.vis) >> 12) * o.life) >> 12) * light) >> 12;
     if (energy <= 0) continue;
-    throwStrip(st, o, energy, fold, bend, bulge, twist, turnIn, width);
+    throwStrip(st, o, energy, fold, bend, bulge, twist, turnIn, width, invReach);
     if (st.bx0 > st.bx1 || st.by0 > st.by1) continue;
     // its colour: its own part of the turning wheel, the glasses meeting softly
     const p = ((((st.wheel >>> 16) + o.goff) & 65535) * 6) >>> 0;

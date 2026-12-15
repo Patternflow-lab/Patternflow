@@ -69,7 +69,7 @@ static int32_t POFF[NVMAX + 1];
 static int16_t PV[NPV];
 static int16_t PU[NPV];
 static int16_t PU2[NPV];
-static int32_t EW[NU];
+static int32_t AQ[NU];
 static uint8_t TONE[8192];
 static uint8_t WHT[4096];
 static bool tabled = false;
@@ -119,12 +119,7 @@ static void tables() {
     PV[o + (nv >> 1)] = (int16_t)(PV[o + (nv >> 1)] + 4096 - given);
     o += nv;
   }
-  for (int i = 0; i < NU; i++) {
-    const int64_t a = 2 * i + 1 - NU;
-    const int64_t a2 = a * a;
-    const int64_t n2 = (int64_t)NU * NU;
-    EW[i] = 4096 - (int32_t)((4096 * a2 * a2) / (n2 * n2));
-  }
+  for (int i = 0; i < NU; i++) AQ[i] = (2 * i + 1 - NU) * (4096 / NU);
   for (int x = 0; x < 8192; x++) {
     const int64_t xx = (int64_t)x * x;
     const int64_t t = (290 * xx) / (xx + 1500 * 1500);
@@ -377,7 +372,7 @@ static inline void splat(int32_t px, int32_t py, int32_t w) {
 }
 
 // one strip's light into fb; the cells it can reach go to bx0..by1
-static void throwStrip(const Form& o, int32_t energy, int32_t fold, int32_t bend, int32_t bulge, int32_t twist, int32_t turnIn, int32_t width) {
+static void throwStrip(const Form& o, int32_t energy, int32_t fold, int32_t bend, int32_t bulge, int32_t twist, int32_t turnIn, int32_t width, int32_t invReach) {
   const uint32_t* ph = o.ph;
   int32_t ang = o.base + o.aoff + ((o.swing * SIN[ph[7] >> 22]) >> 14);
   if (o.turn >= 0) {
@@ -442,6 +437,11 @@ static void throwStrip(const Form& o, int32_t energy, int32_t fold, int32_t bend
   by1 = y1 > SH - 1 ? SH - 1 : y1;
   if (bx0 > bx1 || by0 > by1) return;
   for (int i = 0; i < NU; i++) {
+    int32_t a = (AQ[i] * invReach) >> 12;
+    if (a < 0) a = -a;
+    if (a >= 4096) continue;
+    const int32_t a2 = (a * a) >> 12;
+    const int32_t lit = 4096 - ((a2 * a2) >> 12);
     const int32_t q0x = qx[i];
     const int32_t q0y = qy[i];
     const int32_t r0x = rx[i];
@@ -465,7 +465,7 @@ static void throwStrip(const Form& o, int32_t energy, int32_t fold, int32_t bend
     int32_t m = (d + 255) >> 8;
     if (m < 1) m = 1;
     if (m > MMAX) m = MMAX;
-    const int32_t e = ((energy * EW[i]) >> 12) / m;
+    const int32_t e = ((energy * lit) >> 12) / m;
     if (e <= 0) continue;
     const int32_t r2 = RCP[2 * m];
     for (int32_t s = 0; s < m; s++) {
@@ -529,12 +529,14 @@ void draw() {
   const int32_t twist = lerp3(k3s, 500, 2900, 9000);
   const int32_t turnIn = lerp3(k3s, 400, 1400, 3300);
   const int32_t width = lerp3(k3s, 20 << 8, 11 << 8, 7 << 8);
-  const int32_t light = lerp3(k4s, 2600, 4096, 6400);
+  const int32_t light = lerp3(k4s, 3400, 4096, 6400);
+  const int32_t reach = lerp3(k4s, 1300, 4096, 4096);
+  const int32_t invReach = 16777216 / reach;
   for (int f = 0; f < NF; f++) {
     const Form& o = fm[f];
     const int32_t energy = (((((EBASE * o.vis) >> 12) * o.life) >> 12) * light) >> 12;
     if (energy <= 0) continue;
-    throwStrip(o, energy, fold, bend, bulge, twist, turnIn, width);
+    throwStrip(o, energy, fold, bend, bulge, twist, turnIn, width, invReach);
     if (bx0 > bx1 || by0 > by1) continue;
     const uint32_t p = (((wheel >> 16) + (uint32_t)o.goff) & 65535u) * 6u;
     const int g0 = (int)((p >> 16) % 6u);
