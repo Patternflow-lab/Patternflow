@@ -133,10 +133,16 @@ static void envAt(int rx, int ry, int rz, int* out) {
   int amb = 170 - ((rx * 540 + ry * 620) >> 12);
   if (amb < 6) amb = 6;
   if (amb > 1100) amb = 1100;
-  if (ry > 1500) amb = (amb * (4096 - ((clamp01(((ry - 1500) * 4096) / 1200) * 5) >> 3))) >> 12;
   int r = amb;
   int g = (amb * 232) >> 8;
   int b = (amb * 206) >> 8;
+  // the bench low in the room and the wall on the right, lit dimly by the window
+  int bench = clamp01(((ry - 200) * 4096) / 2000);
+  const int wall = (clamp01(((rx - 300) * 4096) / 1800) * 140) >> 8;
+  if (wall > bench) bench = wall;
+  r += (bench * 80) >> 12;
+  g += (bench * 80 * 180) >> 20;
+  b += (bench * 80 * 120) >> 20;
   if (rz > 0) {
     const int wxx = soft(rx + 1900, 700, 220);
     const int wyy = soft(ry + 2150, 700, 220);
@@ -213,24 +219,24 @@ static void buildTables() {
       for (int iy = 0; iy < MC; iy++)
         for (int ix = 0; ix < MC; ix++) {
           int s = 0;
-          for (int k = -15; k <= 15; k++) {
+          for (int k = -31; k <= 31; k++) {
             int jx = ix + k;
             if (jx < 0) jx = 0;
             if (jx > MC - 1) jx = MC - 1;
             s += src[iy * MC + jx];
           }
-          tmp[iy * MC + ix] = (uint16_t)(s / 31);
+          tmp[iy * MC + ix] = (uint16_t)(s / 63);
         }
       for (int iy = 0; iy < MC; iy++)
         for (int ix = 0; ix < MC; ix++) {
           int s = 0;
-          for (int k = -15; k <= 15; k++) {
+          for (int k = -31; k <= 31; k++) {
             int jy = iy + k;
             if (jy < 0) jy = 0;
             if (jy > MC - 1) jy = MC - 1;
             s += tmp[jy * MC + ix];
           }
-          src[iy * MC + ix] = (uint16_t)(s / 31);
+          src[iy * MC + ix] = (uint16_t)(s / 63);
         }
     }
     for (int i = 0; i < MC * MC; i++) {

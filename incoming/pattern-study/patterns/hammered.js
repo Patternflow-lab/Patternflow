@@ -14,7 +14,7 @@
 // Knob 1: Peen. The hammer's face. At -1 a cross peen whose long narrow strokes run along the radius and rib each boss like a shell; at the opening a round face that leaves dishes about three LEDs across; at 1 a broad planishing face whose shallow dishes smooth the boss into a bright dome.
 // Knob 2: Bosses. How many bosses the strip carries and how big they are: one wide boss down the middle at 0, two at 1, three in two staggered columns at the opening, a close double column of small ones at 4. The strip comes up a little faster when they are few and large.
 // Knob 3: Anneal. How long the metal takes to harden before the torch comes. At -1 about 330 blows, a minute and a half of hammering, and the last of them sink only shallow dishes; at the opening about 250, a little over a minute; at 1 under a hundred, so the torch passes every half minute and burns hotter, and the film runs further into its blues and golds.
-// Knob 4: Polish. The copper's finish. At -1 satin, where the window spreads into a soft glow and the dishes show only as shading; at the opening mostly bright; at 1 a mirror where every dish holds a sharp piece of the window and its glazing bars.
+// Knob 4: Polish. The copper's finish. At -1 satin, a matte skin that spreads the window's light over every slope, so the bosses show only as soft shading; at the opening mostly bright; at 1 a mirror where every dish holds a sharp piece of the window and its glazing bars.
 
 const W = 64;
 const H = 128;
@@ -79,7 +79,8 @@ for (let i = 0; i <= 256; i++) {
 
 // the room the sheet reflects, by the direction a ray leaves the sheet, Q12
 // each: a window up and to the left with a cross of glazing bars, a strip
-// lamp on the right, a pale ceiling, darker walls and the bench below
+// lamp on the right, a pale ceiling, and the bench below and the wall on the
+// right, both lit dimly by the window
 function clamp01(v) {
   return v < 0 ? 0 : v > 4096 ? 4096 : v;
 }
@@ -93,11 +94,18 @@ function envAt(rx, ry, rz, out) {
   let amb = 170 - ((rx * 540 + ry * 620) >> 12);
   if (amb < 6) amb = 6;
   if (amb > 1100) amb = 1100;
-  // the bench, darker and browner low in the room
-  if (ry > 1500) amb = (amb * (4096 - ((clamp01((((ry - 1500) * 4096) / 1200) | 0) * 5) >> 3))) >> 12;
   let r = amb;
   let g = (amb * 232) >> 8;
   let b = (amb * 206) >> 8;
+  // the bench low in the room, lit by the window, a warm brown that the
+  // slopes turned away from the window still see
+  let bench = clamp01((((ry - 200) * 4096) / 2000) | 0);
+  // and the wall on the right, a little dimmer
+  const wall = (clamp01((((rx - 300) * 4096) / 1800) | 0) * 140) >> 8;
+  if (wall > bench) bench = wall;
+  r += (bench * 80) >> 12;
+  g += (bench * 80 * 180) >> 20;
+  b += (bench * 80 * 120) >> 20;
   if (rz > 0) {
     // the window up to the left, with a cross of glazing bars
     const wx = soft(rx + 1900, 700, 220);
@@ -165,7 +173,7 @@ for (let i = 0; i < 2048; i++) {
     const v = lin[i] > 2047 ? 2047 : lin[i];
     MS[i] = TONE[v];
   }
-  // satin: the same room blurred, a box of 31 cells twice
+  // satin: the same room blurred, a box of 63 cells twice, nearly the whole room
   const tmp = new Int32Array(MC * MC * 3);
   const src = new Int32Array(lin);
   for (let pass = 0; pass < 2; pass++) {
@@ -173,25 +181,25 @@ for (let i = 0; i < 2048; i++) {
       for (let ix = 0; ix < MC; ix++)
         for (let c = 0; c < 3; c++) {
           let s = 0;
-          for (let k = -15; k <= 15; k++) {
+          for (let k = -31; k <= 31; k++) {
             let jx = ix + k;
             if (jx < 0) jx = 0;
             if (jx > MC - 1) jx = MC - 1;
             s += src[(iy * MC + jx) * 3 + c];
           }
-          tmp[(iy * MC + ix) * 3 + c] = (s / 31) | 0;
+          tmp[(iy * MC + ix) * 3 + c] = (s / 63) | 0;
         }
     for (let iy = 0; iy < MC; iy++)
       for (let ix = 0; ix < MC; ix++)
         for (let c = 0; c < 3; c++) {
           let s = 0;
-          for (let k = -15; k <= 15; k++) {
+          for (let k = -31; k <= 31; k++) {
             let jy = iy + k;
             if (jy < 0) jy = 0;
             if (jy > MC - 1) jy = MC - 1;
             s += tmp[(jy * MC + ix) * 3 + c];
           }
-          src[(iy * MC + ix) * 3 + c] = (s / 31) | 0;
+          src[(iy * MC + ix) * 3 + c] = (s / 63) | 0;
         }
   }
   for (let i = 0; i < MC * MC * 3; i++) {
