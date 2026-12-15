@@ -18,7 +18,7 @@
 // table by radius rebuilt only when the ring count changes, and does about a
 // dozen multiplies. No libm call runs after setup(); setup() takes about 34 KB
 // from PFMem for the light per angle and the dust map, and the statics come
-// to about 15 KB. The clocks are 32-bit integers that wrap by themselves.
+// to about 19 KB. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -61,8 +61,9 @@ uint8_t QA[32 * 64];
 uint16_t QR[32 * 64];
 uint8_t HZ[NRAD], BM[NRAD], FC[NRAD], CORE[NRAD];
 uint8_t FP[256];
-uint8_t GZ[NRAD], RK[NRAD], RD[NRAD];
 int16_t CV[NRAD];
+uint16_t ZO[NRAD], KO[NRAD];
+uint8_t ZM[NRAD], ZC[NRAD], KA[NRAD], FA[NRAD];
 
 uint8_t* T = nullptr;     // per ring, per bin, rgb: what the ring lets through
 uint8_t* L = nullptr;     // per ring and one past the last, per bin, rgb: the light that reaches it
@@ -220,10 +221,13 @@ static void build(int nn) {
         break;
       }
     }
-    GZ[r] = (uint8_t)gz;
-    RK[r] = (uint8_t)rk;
     CV[r] = (int16_t)cv;
-    RD[r] = (uint8_t)rd;
+    ZO[r] = (uint16_t)(gz * NA * 3);
+    ZM[r] = gz == n ? BM[r] : HZ[r];
+    ZC[r] = gz == 0 ? CORE[r] : 0;
+    KO[r] = (uint16_t)(rk > 0 ? (rk - 1) * NA * 3 : 0);
+    KA[r] = (uint8_t)(rk > 0 ? (rk - 1) * 3 : 0);
+    FA[r] = (uint8_t)((FC[r] * FP[rd]) >> 8);
   }
 }
 
@@ -450,32 +454,30 @@ void draw() {
       const int cv = CV[r];
       int c0 = 0, c1 = 0, c2 = 0;
       if (cv < 256) {
-        const int z = GZ[r];
-        const int lb = z * NA * 3 + a3;
-        const int m = z == n ? BM[r] : HZ[r];
+        const int lb = ZO[r] + a3;
+        const int m = ZM[r];
         c0 = (L[lb] * m) >> 8;
         c1 = (L[lb + 1] * m) >> 8;
         c2 = (L[lb + 2] * m) >> 8;
-        if (z == 0) {
-          const int cr = CORE[r];
+        const int cr = ZC[r];
+        if (cr) {
           c0 += cr;
           c1 += (cr * 235) >> 8;
           c2 += (cr * 200) >> 8;
         }
       }
       if (cv > 0) {
-        const int k = RK[r] - 1;
-        const int lb = k * NA * 3 + a3;
+        const int lb = KO[r] + a3;
+        const int ka = KA[r];
         const int t0 = T[lb], t1 = T[lb + 1], t2 = T[lb + 2];
         int mt = t0 > t1 ? t0 : t1;
         if (t2 > mt) mt = t2;
-        const int face = (FC[r] * FP[RD[r]]) >> 8;
-        const int fm = ((255 - mt) * face) >> 8;
+        const int fm = ((255 - mt) * FA[r]) >> 8;
         const int hz = HZ[r];
         const int l0 = L[lb], l1 = L[lb + 1], l2 = L[lb + 2];
-        const int r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + AMB[k * 3];
-        const int r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + AMB[k * 3 + 1];
-        const int r2 = ((l2 * fm) >> 8) + ((((l2 * t2) >> 8) * hz) >> 8) + AMB[k * 3 + 2];
+        const int r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + AMB[ka];
+        const int r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + AMB[ka + 1];
+        const int r2 = ((l2 * fm) >> 8) + ((((l2 * t2) >> 8) * hz) >> 8) + AMB[ka + 2];
         if (cv >= 256) {
           c0 = r0;
           c1 = r1;

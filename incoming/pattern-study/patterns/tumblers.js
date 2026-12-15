@@ -143,11 +143,16 @@ function newState() {
     co: 0,
     fl1: 0,
     fl2: 0,
-    // zones by radius
-    GZ: new Uint8Array(NRAD),
-    RK: new Uint8Array(NRAD),
+    // zones by radius: how much of a LED a ring covers, where the light of
+    // its gap and of its ring starts, the gap's haze or beam, the lamp's glow,
+    // the ring's sheen and its lit face
     CV: new Int32Array(NRAD),
-    RD: new Uint8Array(NRAD),
+    ZO: new Uint16Array(NRAD),
+    ZM: new Uint8Array(NRAD),
+    ZC: new Uint8Array(NRAD),
+    KO: new Uint16Array(NRAD),
+    KA: new Uint8Array(NRAD),
+    FA: new Uint8Array(NRAD),
     // light per angle bin
     T: new Uint8Array(NMAX * NA * 3),
     L: new Uint8Array((NMAX + 1) * NA * 3),
@@ -245,10 +250,13 @@ function build(st, n) {
         break;
       }
     }
-    st.GZ[r] = gz;
-    st.RK[r] = rk;
     st.CV[r] = cv;
-    st.RD[r] = rd;
+    st.ZO[r] = gz * NA * 3;
+    st.ZM[r] = gz === n ? BM[r] : HZ[r];
+    st.ZC[r] = gz === 0 ? CORE[r] : 0;
+    st.KO[r] = rk > 0 ? (rk - 1) * NA * 3 : 0;
+    st.KA[r] = rk > 0 ? (rk - 1) * 3 : 0;
+    st.FA[r] = (FC[r] * FP[rd]) >> 8;
   }
 }
 
@@ -426,13 +434,15 @@ export function draw(display, params) {
   if (!params.st || !params.st.built || params.st.n === 0) update(0, null, params);
   const st = params.st;
   shine(st);
-  const n = st.n;
   const T = st.T;
   const L = st.L;
-  const GZ = st.GZ;
-  const RK = st.RK;
   const CV = st.CV;
-  const RD = st.RD;
+  const ZO = st.ZO;
+  const ZM = st.ZM;
+  const ZC = st.ZC;
+  const KO = st.KO;
+  const KA = st.KA;
+  const FA = st.FA;
   const AMB = st.AMB;
   const MOTE = st.MOTE;
 
@@ -475,36 +485,34 @@ export function draw(display, params) {
       let c1 = 0;
       let c2 = 0;
       if (cv < 256) {
-        const z = GZ[r];
-        const lb = z * NA * 3 + a3;
-        const m = z === n ? BM[r] : HZ[r];
+        const lb = ZO[r] + a3;
+        const m = ZM[r];
         c0 = (L[lb] * m) >> 8;
         c1 = (L[lb + 1] * m) >> 8;
         c2 = (L[lb + 2] * m) >> 8;
-        if (z === 0) {
-          const co = CORE[r];
+        const co = ZC[r];
+        if (co) {
           c0 += co;
           c1 += (co * 235) >> 8;
           c2 += (co * 200) >> 8;
         }
       }
       if (cv > 0) {
-        const k = RK[r] - 1;
-        const lb = k * NA * 3 + a3;
+        const lb = KO[r] + a3;
+        const ka = KA[r];
         const t0 = T[lb];
         const t1 = T[lb + 1];
         const t2 = T[lb + 2];
         let mt = t0 > t1 ? t0 : t1;
         if (t2 > mt) mt = t2;
-        const face = (FC[r] * FP[RD[r]]) >> 8;
-        const fm = ((255 - mt) * face) >> 8;
+        const fm = ((255 - mt) * FA[r]) >> 8;
         const hz = HZ[r];
         const l0 = L[lb];
         const l1 = L[lb + 1];
         const l2 = L[lb + 2];
-        const r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + AMB[k * 3];
-        const r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + AMB[k * 3 + 1];
-        const r2 = ((l2 * fm) >> 8) + ((((l2 * t2) >> 8) * hz) >> 8) + AMB[k * 3 + 2];
+        const r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + AMB[ka];
+        const r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + AMB[ka + 1];
+        const r2 = ((l2 * fm) >> 8) + ((((l2 * t2) >> 8) * hz) >> 8) + AMB[ka + 2];
         if (cv >= 256) {
           c0 = r0;
           c1 = r1;
