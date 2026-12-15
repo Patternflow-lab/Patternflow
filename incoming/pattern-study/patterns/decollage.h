@@ -10,14 +10,16 @@
 // with firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. An LED keeps the ids of up to five sheets in
-// a word and a byte, and a sheet keeps a design of a dozen numbers, so
-// nothing is painted until a frame asks which ink of the top sheet covers
-// the LED. A 20 ms step brushes at most two rows of a sheet down and tears
-// a slice one or two LEDs long out of at most two strips, each LED of the
-// slice hashing its ragged edge from a few lattice values. A frame bleaches
-// the inks of the live sheets once, shades the curl at each tear's front
-// into a byte buffer, and then reads one design an LED, two while a sheet
-// is still wet.
+// a word and a byte. A sheet keeps a design of a dozen numbers, and which of
+// its three inks covers an LED is worked out once, when the sheet comes to
+// the top there; an LED's shadow is worked out again only when its stack or
+// a neighbour's changes. A 20 ms step brushes at most two rows of a sheet
+// down, tears a slice one or two LEDs long out of at most two strips, each
+// LED of the slice hashing its ragged edge from a few lattice values, and
+// looks over four rows for scraps left with nothing to hold them. A frame
+// bleaches the inks of the live sheets once, shades the curl at each tear's
+// front into a byte buffer and then reads one ink an LED, working out the
+// design of the sheet underneath only while the top one is still wet.
 
 #pragma once
 #include <Arduino.h>
