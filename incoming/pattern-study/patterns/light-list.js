@@ -16,7 +16,7 @@
 // Knob 3: Chop. The sea. At -1 it is glassy and every light stands over a short clean double of itself; at the opening a breeze breaks each reflection into a column of shards a few lanterns long; at 1 the columns are wide, torn and swaying, run the length of the water and the buoys bob.
 // Knob 4: Murk. The air. At -1 it is clear and the far town shows as a row of pinpoints; at the opening a light haze rings each light; at 1 a fog hides the far lights, swells the near ones into soft balls and turns the lighthouse's flash into a glow over the headland.
 //
-// The approach. The boat lies at anchor in the channel of a small harbour and sheers on its cable, so the whole view drifts a little from side to side. The lighthouse on the headland shows three white flashes every twenty seconds; the pier heads a red and a green flash every three; the sector light on the harbour wall occults every five seconds in red, white or green; the leading lights on the hill behind are a steady front light and an occulting rear one. Each buoy keeps its own lantern clock, a little fast or slow, so their codes drift through each other. Four other boats lie in the anchorage either side, each a white masthead light swinging on its own cable. Up in the town a window lights or goes dark about once a minute. Cat's paws run down the water from the harbour every few seconds and break the columns they cross wider, and the swell comes in groups that light more shards as they pass. Every two to four minutes a ship crosses the approach behind the buoys, its hull hiding what lies beyond it, and every few minutes a fog bank drifts across from one side and swallows the lights it passes.
+// The approach. The boat lies at anchor in the channel of a small harbour and sheers on its cable, so the whole view drifts a little from side to side. The lighthouse on the headland shows three white flashes every twenty seconds; the pier heads a red and a green flash every three; the sector light on the harbour wall occults every five seconds in red, white or green; the leading lights on the hill behind are a steady front light and an occulting rear one. A row of lamps along the quay marks the shore, and the rest of the town climbs the hill behind it. Each buoy keeps its own lantern clock, a little fast or slow, so their codes drift through each other. Four other boats lie in the anchorage either side, each a white masthead light swinging on its own cable. Up in the town a window lights or goes dark about once a minute. Cat's paws run down the water from the harbour every few seconds and break the columns they cross wider, and the swell comes in groups that light more shards as they pass. Every two to four minutes a ship crosses the approach behind the buoys, its hull hiding what lies beyond it, and every few minutes a fog bank drifts across from one side and swallows the lights it passes.
 
 const W = 64;
 const H = 128;
@@ -288,6 +288,13 @@ export function setup(params) {
       st.wl[i] = st.won[i] ? 256 : 0;
     } else {
       addLight(st, K_TOWN, 4, 10, -1, xw, d, h, 130 + (rnd() % 140));
+      if ((k & 3) === 0) {
+        // every fourth lamp stands on the quay, one height and one power,
+        // so the waterfront reads as a row of lamps along the shore
+        const i = st.n - 1;
+        st.h[i] = 45;
+        st.pw[i] = 240;
+      }
     }
   }
   addLight(st, K_SECTOR, 2, 12, -1, 40, 1300, 110, 260);

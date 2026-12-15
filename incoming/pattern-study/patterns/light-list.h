@@ -293,6 +293,10 @@ void setup() {
     } else {
       const int p = 130 + (int)(rnd() % 140u);
       addLight(K_TOWN, 4, 10, -1, x, d, h, p);
+      if ((k & 3) == 0) {
+        ht[n - 1] = 45;
+        pw[n - 1] = 240;
+      }
     }
   }
   addLight(K_SECTOR, 2, 12, -1, 40, 1300, 110, 260);
