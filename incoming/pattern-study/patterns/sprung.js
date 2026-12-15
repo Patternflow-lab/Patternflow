@@ -22,7 +22,7 @@ const Q = 65536; // positions in 1/65536 LED
 const NCX = 7; // traps in an even row; odd rows hold one fewer, set half a step over
 const NCY = 14;
 const NT = (NCY >> 1) * (2 * NCX - 1); // 91: seven rows of 7 and seven of 6
-const NB = 512; // loose balls at most
+const NB = 256; // loose balls at most
 const BMAX = 5;
 const G = 5; // gravity, Q per ms per ms (about 76 LEDs a second squared)
 const HC = 96; // the camera's height over the floor, LEDs
@@ -86,8 +86,8 @@ const rnd = () => {
 };
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
-// the floor: dark slate with a faint mottle, 0 to 9 a LED, built once
-const FM = new Uint8Array(W * H);
+// the floor: dark slate with a faint mottle, built once
+const FLOOR = new Uint8Array(W * H * 3);
 // light on the floor by squared distance to the point under the lamp, 1/32 LED^2 a step, Q8
 const NLUT = 1200;
 const LUT = new Int32Array(NLUT);
@@ -171,7 +171,10 @@ export function setup(params) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const m = (hash(x >> 2, y >> 2, s + 7) & 15) + (hash(x >> 3, y >> 3, s + 9) & 15) + (hash(x, y, s + 11) & 7);
-      FM[y * W + x] = m >> 2;
+      const p = (y * W + x) * 3;
+      FLOOR[p] = 20 + (m >> 2);
+      FLOOR[p + 1] = 23 + (m >> 2);
+      FLOOR[p + 2] = 32 + (m >> 2);
     }
   }
   st.lp1 = hash(1, 1, s);
@@ -437,8 +440,8 @@ function shadow(st, x, y, z) {
   const k = SHD[zl > 60 ? 60 : zl];
   const sx = x + ((((x - st.lx) >> 10) * k) >> 6);
   const sy = y + ((((y - st.ly) >> 10) * k) >> 6);
-  const rs = 96 + (zl << 2); // 1/64 LED
-  const wd = 48 + (zl << 2); // edge width, 1/64 LED
+  const rs = 96 + (zl << 1); // 1/64 LED
+  const wd = 48 + (zl << 1); // edge width, 1/64 LED
   const str = Math.floor((150 * 16) / (16 + zl));
   const cx = sx >> 10; // 1/64 LED
   const cy = sy >> 10;
@@ -526,17 +529,68 @@ function ball(st, x, y, z, col, alpha) {
   }
 }
 
+// a ball on the floor or sitting on a trap, with its shadow drawn in the same
+// pass: at this height the lamp puts the shadow straight under it, a ring a
+// little wider than the ball, and both fade with alpha
+function floorBall(st, x, y, col, alpha) {
+  const A = st.A;
+  const E = st.E;
+  const cx = x >> 10;
+  const cy = y >> 10;
+  let hx = (((st.lx >> 10) - cx) * R0) >> 9;
+  let hy = (((st.ly >> 10) - cy) * R0) >> 9;
+  if (hx > 22) hx = 22;
+  if (hx < -22) hx = -22;
+  if (hy > 22) hy = 22;
+  if (hy < -22) hy = -22;
+  const c = BALL[col];
+  const x0 = (cx - 120) >> 6;
+  const x1 = (cx + 120) >> 6;
+  const y0 = (cy - 120) >> 6;
+  const y1 = (cy + 120) >> 6;
+  for (let py = y0 < 0 ? 0 : y0; py <= y1 && py < H; py++) {
+    const dy = (py << 6) + 32 - cy;
+    for (let px = x0 < 0 ? 0 : x0; px <= x1 && px < W; px++) {
+      const dx = (px << 6) + 32 - cx;
+      const d2 = dx * dx + dy * dy;
+      // the shadow: radius 1.5 LEDs, edge 0.75, strength 150
+      let k = ((((9216 - d2) >> 6) * 455) >> 8) + 128;
+      if (k <= 0) continue;
+      if (k > 256) k = 256;
+      const d = 256 - ((((150 * k) >> 8) * alpha) >> 8);
+      const p = (py * W + px) * 3;
+      A[p] = (A[p] * d) >> 8;
+      A[p + 1] = (A[p + 1] * d) >> 8;
+      A[p + 2] = (A[p + 2] * d) >> 8;
+      // the ball: radius R0, 1/r = 910, 1/r^2 = 3236 in their scales
+      let cov = (((5184 - d2) * 910) >> 15) + 128;
+      if (cov <= 0) continue;
+      if (cov > 256) cov = 256;
+      cov = (cov * alpha) >> 8;
+      let q = (d2 * 3236) >> 16;
+      if (q > 256) q = 256;
+      const sh = NZ[q];
+      A[p] += ((((c[0] * sh) >> 8) - A[p]) * cov) >> 8;
+      A[p + 1] += ((((c[1] * sh) >> 8) - A[p + 1]) * cov) >> 8;
+      A[p + 2] += ((((c[2] * sh) >> 8) - A[p + 2]) * cov) >> 8;
+      const ex = dx - hx;
+      const ey = dy - hy;
+      let s = 96 - (((ex * ex + ey * ey) * 3236) >> 15);
+      if (s > 0) {
+        s = (s * cov) >> 8;
+        const pe = py * W + px;
+        if (s > E[pe]) E[pe] = s;
+      }
+    }
+  }
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built || !params.st.filled) update(0, null, params);
   const st = params.st;
   const A = st.A;
   const E = st.E;
-  for (let i = 0, p = 0; i < W * H; i++, p += 3) {
-    const m = FM[i];
-    A[p] = 20 + m;
-    A[p + 1] = 23 + m;
-    A[p + 2] = 32 + m;
-  }
+  A.set(FLOOR);
   E.fill(0);
 
   // the traps
@@ -572,25 +626,21 @@ export function draw(display, params) {
     }
   }
 
-  // shadows first, then balls: the set traps' balls, the loose ones, the flying ones
+  // the balls on the floor and on the set traps, each with its shadow; then
+  // the flying balls' shadows, which fall on those too, and the flying balls
   const n = st.nb;
   const seat = SEAT[n - 1];
-  for (let t = 0; t < NT; t++) {
-    if (st.ts[t] !== 0) continue;
-    for (let b = 0; b < n; b++) shadow(st, st.tx[t] + seat[2 * b] * 4096, st.ty[t] + seat[2 * b + 1] * 4096, ZSEAT);
-  }
-  for (let i = 0; i < NB; i++) if (st.bs[i] === 2 && st.bl[i] > 1000) shadow(st, st.bx[i], st.by[i], 0);
-  for (let i = 0; i < NB; i++) if (st.bs[i] === 1) shadow(st, st.bx[i], st.by[i], st.bz[i]);
-  for (let t = 0; t < NT; t++) {
-    if (st.ts[t] !== 0) continue;
-    const al = st.ta[t] >= 400 ? 256 : (st.ta[t] * 256) / 400 | 0;
-    for (let b = 0; b < n; b++) ball(st, st.tx[t] + seat[2 * b] * 4096, st.ty[t] + seat[2 * b + 1] * 4096, ZSEAT, st.tc[t], al);
-  }
   for (let i = 0; i < NB; i++) {
     if (st.bs[i] !== 2) continue;
     const al = st.bl[i] >= 2000 ? 256 : (st.bl[i] * 256) / 2000 | 0;
-    ball(st, st.bx[i], st.by[i], 0, st.bc[i], al);
+    floorBall(st, st.bx[i], st.by[i], st.bc[i], al);
   }
+  for (let t = 0; t < NT; t++) {
+    if (st.ts[t] !== 0) continue;
+    const al = st.ta[t] >= 400 ? 256 : (st.ta[t] * 256) / 400 | 0;
+    for (let b = 0; b < n; b++) floorBall(st, st.tx[t] + seat[2 * b] * 4096, st.ty[t] + seat[2 * b + 1] * 4096, st.tc[t], al);
+  }
+  for (let i = 0; i < NB; i++) if (st.bs[i] === 1) shadow(st, st.bx[i], st.by[i], st.bz[i]);
   for (let i = 0; i < NB; i++) if (st.bs[i] === 1) ball(st, st.bx[i], st.by[i], st.bz[i], st.bc[i], 256);
 
   // the glint of a snapping bar

@@ -44,7 +44,7 @@ constexpr int Q = 65536;
 constexpr int NCX = 7;
 constexpr int NCY = 14;
 constexpr int NT = (NCY >> 1) * (2 * NCX - 1);  // 91: seven rows of 7 and seven of 6
-constexpr int NB = 512;
+constexpr int NB = 256;
 constexpr int G = 5;
 constexpr int HC = 96;
 constexpr int HL = 104;
@@ -81,7 +81,7 @@ int16_t NZ[257];
 
 uint8_t* A = nullptr;   // albedo, 64 x 128 x 3, from PFMem
 uint8_t* E = nullptr;   // glints, 64 x 128, from PFMem
-uint8_t* FM = nullptr;  // the floor's mottle, 64 x 128, from PFMem
+uint8_t* FLOOR = nullptr;  // the floor, 64 x 128 x 3, from PFMem
 
 uint32_t rs = 1u;
 int seedv = 0;
@@ -148,7 +148,7 @@ static void buildTables() {
 void setup() {
   if (!A) A = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (!E) E = (uint8_t*)PFMem::alloc((size_t)W * H);
-  if (!FM) FM = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!FLOOR) FLOOR = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   buildTables();
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
@@ -174,11 +174,14 @@ void setup() {
       ta[t] = 100000;
     }
   }
-  if (FM) {
+  if (FLOOR) {
     for (int y = 0; y < H; y++) {
       for (int x = 0; x < W; x++) {
         const int m = (int)(hashv(x >> 2, y >> 2, s + 7) & 15u) + (int)(hashv(x >> 3, y >> 3, s + 9) & 15u) + (int)(hashv(x, y, s + 11) & 7u);
-        FM[y * W + x] = (uint8_t)(m >> 2);
+        const int p = (y * W + x) * 3;
+        FLOOR[p] = (uint8_t)(20 + (m >> 2));
+        FLOOR[p + 1] = (uint8_t)(23 + (m >> 2));
+        FLOOR[p + 2] = (uint8_t)(32 + (m >> 2));
       }
     }
   }
@@ -458,8 +461,8 @@ static void shadow(int x, int y, int z) {
   const int k = SHD[zl > 60 ? 60 : zl];
   const int sx = x + ((((x - lx) >> 10) * k) >> 6);
   const int sy = y + ((((y - ly) >> 10) * k) >> 6);
-  const int rsd = 96 + (zl << 2);
-  const int wd = 48 + (zl << 2);
+  const int rsd = 96 + (zl << 1);
+  const int wd = 48 + (zl << 1);
   const int str = (150 * 16) / (16 + zl);
   const int cx = sx >> 10;
   const int cy = sy >> 10;
@@ -542,19 +545,64 @@ static void ball(int x, int y, int z, int col, int alpha) {
   }
 }
 
+// a ball on the floor or sitting on a trap, with its shadow in the same pass
+static void floorBall(int x, int y, int col, int alpha) {
+  const int cx = x >> 10;
+  const int cy = y >> 10;
+  int hxl = (((lx >> 10) - cx) * R0) >> 9;
+  int hyl = (((ly >> 10) - cy) * R0) >> 9;
+  if (hxl > 22) hxl = 22;
+  if (hxl < -22) hxl = -22;
+  if (hyl > 22) hyl = 22;
+  if (hyl < -22) hyl = -22;
+  const uint8_t* c = BALL[col];
+  const int x0 = (cx - 120) >> 6;
+  const int x1 = (cx + 120) >> 6;
+  const int y0 = (cy - 120) >> 6;
+  const int y1 = (cy + 120) >> 6;
+  for (int py = y0 < 0 ? 0 : y0; py <= y1 && py < H; py++) {
+    const int dy = (py << 6) + 32 - cy;
+    for (int px = x0 < 0 ? 0 : x0; px <= x1 && px < W; px++) {
+      const int dx = (px << 6) + 32 - cx;
+      const int d2 = dx * dx + dy * dy;
+      int k = ((((9216 - d2) >> 6) * 455) >> 8) + 128;
+      if (k <= 0) continue;
+      if (k > 256) k = 256;
+      const int d = 256 - ((((150 * k) >> 8) * alpha) >> 8);
+      const int p = (py * W + px) * 3;
+      A[p] = (uint8_t)((A[p] * d) >> 8);
+      A[p + 1] = (uint8_t)((A[p + 1] * d) >> 8);
+      A[p + 2] = (uint8_t)((A[p + 2] * d) >> 8);
+      int cov = (((5184 - d2) * 910) >> 15) + 128;
+      if (cov <= 0) continue;
+      if (cov > 256) cov = 256;
+      cov = (cov * alpha) >> 8;
+      int q = (d2 * 3236) >> 16;
+      if (q > 256) q = 256;
+      const int sh = NZ[q];
+      A[p] = (uint8_t)(A[p] + (((((c[0] * sh) >> 8) - A[p]) * cov) >> 8));
+      A[p + 1] = (uint8_t)(A[p + 1] + (((((c[1] * sh) >> 8) - A[p + 1]) * cov) >> 8));
+      A[p + 2] = (uint8_t)(A[p + 2] + (((((c[2] * sh) >> 8) - A[p + 2]) * cov) >> 8));
+      const int ex = dx - hxl;
+      const int ey = dy - hyl;
+      int s = 96 - (((ex * ex + ey * ey) * 3236) >> 15);
+      if (s > 0) {
+        s = (s * cov) >> 8;
+        const int pe = py * W + px;
+        if (s > E[pe]) E[pe] = (uint8_t)s;
+      }
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !A || !E || !FM) {
+  if (!built || !A || !E || !FLOOR) {
     PFCanvas::present();
     return;
   }
   if (!filled) advance(0.0f);
-  for (int i = 0, p = 0; i < W * H; i++, p += 3) {
-    const int m = FM[i];
-    A[p] = (uint8_t)(20 + m);
-    A[p + 1] = (uint8_t)(23 + m);
-    A[p + 2] = (uint8_t)(32 + m);
-  }
+  memcpy(A, FLOOR, (size_t)W * H * 3);
   memset(E, 0, (size_t)W * H);
 
   for (int t = 0; t < NT; t++) {
@@ -590,24 +638,18 @@ void draw() {
 
   const int n = nb;
   const int8_t* seat = SEAT[n - 1];
-  for (int t = 0; t < NT; t++) {
-    if (ts[t] != 0) continue;
-    for (int b = 0; b < n; b++) shadow(tx[t] + seat[2 * b] * 4096, ty[t] + seat[2 * b + 1] * 4096, ZSEAT);
-  }
-  for (int i = 0; i < NB; i++)
-    if (bs[i] == 2 && bl[i] > 1000) shadow(bx[i], by[i], 0);
-  for (int i = 0; i < NB; i++)
-    if (bs[i] == 1) shadow(bx[i], by[i], bz[i]);
-  for (int t = 0; t < NT; t++) {
-    if (ts[t] != 0) continue;
-    const int al = ta[t] >= 400 ? 256 : (ta[t] * 256) / 400;
-    for (int b = 0; b < n; b++) ball(tx[t] + seat[2 * b] * 4096, ty[t] + seat[2 * b + 1] * 4096, ZSEAT, tc[t], al);
-  }
   for (int i = 0; i < NB; i++) {
     if (bs[i] != 2) continue;
     const int al = bl[i] >= 2000 ? 256 : (bl[i] * 256) / 2000;
-    ball(bx[i], by[i], 0, bc[i], al);
+    floorBall(bx[i], by[i], bc[i], al);
   }
+  for (int t = 0; t < NT; t++) {
+    if (ts[t] != 0) continue;
+    const int al = ta[t] >= 400 ? 256 : (ta[t] * 256) / 400;
+    for (int b = 0; b < n; b++) floorBall(tx[t] + seat[2 * b] * 4096, ty[t] + seat[2 * b + 1] * 4096, tc[t], al);
+  }
+  for (int i = 0; i < NB; i++)
+    if (bs[i] == 1) shadow(bx[i], by[i], bz[i]);
   for (int i = 0; i < NB; i++)
     if (bs[i] == 1) ball(bx[i], by[i], bz[i], bc[i], 256);
 
