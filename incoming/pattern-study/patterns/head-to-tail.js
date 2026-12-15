@@ -34,8 +34,8 @@ const STEP = 4000; // one physics step, microseconds
 const NTAB = [16, 36, 72, 84, 96, 96];
 // the base time between knocks at Shake -1 .. 1, ms
 const KTAB = [24000, 14000, 6000, 2800, 1000, 1000];
-// the finishes: polished steel, brass, copper, black nickel, and how often each comes
-const FIN = [205, 210, 222, 238, 192, 98, 214, 124, 84, 118, 128, 150];
+// the finishes: polished steel, brass, copper, violet anodised, and how often each comes
+const FIN = [205, 210, 222, 238, 192, 98, 214, 124, 84, 164, 136, 214];
 const PICK = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 0, 1];
 const LAMP = [255, 246, 226];
 const RIMC = [40, 92, 168];
@@ -138,8 +138,8 @@ for (let dy = -24; dy <= 24; dy++)
     SPEC[k] = s > 255 ? 255 : s;
     let e = (-ny * 179 + nz * 77) >> 8;
     if (e < 0) e = 0;
-    const env = 64 + ((128 * e) >> 8);
-    const b = (env >> 1) + ((nl * 90) >> 8);
+    const env = 112 + ((128 * e) >> 8);
+    const b = (env >> 1) + ((nl * 120) >> 8);
     BODY[k] = b > 255 ? 255 : b;
     const r = ny > 0 ? (((ny * (256 - nz)) >> 8) * 154) >> 8 : 0;
     RIM[k] = r > 255 ? 255 : r;
@@ -598,9 +598,13 @@ export function draw(display, params) {
         if (sh === 0) continue;
         const m = 256 - ((sh * fd) >> 8);
         const p = (y * W + x) * 3;
+        // the tray's blue is its brightest, and kept at 20, below which the
+        // panel shows nothing and the edge of a ball over it would go too
+        let sb = (F[p + 2] * m) >> 8;
+        if (sb < 20) sb = 20;
         F[p] = (F[p] * m) >> 8;
         F[p + 1] = (F[p + 1] * m) >> 8;
-        F[p + 2] = (F[p + 2] * m) >> 8;
+        F[p + 2] = sb;
       }
     }
   }

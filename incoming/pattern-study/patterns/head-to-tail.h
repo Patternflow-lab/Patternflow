@@ -54,7 +54,7 @@ constexpr int KH = 7690;
 
 static const int NTAB[6] = {16, 36, 72, 84, 96, 96};
 static const int KTAB[6] = {24000, 14000, 6000, 2800, 1000, 1000};
-static const uint8_t FIN[12] = {205, 210, 222, 238, 192, 98, 214, 124, 84, 118, 128, 150};
+static const uint8_t FIN[12] = {205, 210, 222, 238, 192, 98, 214, 124, 84, 164, 136, 214};
 static const uint8_t PICK[16] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 0, 1};
 static const int LAMP[3] = {255, 246, 226};
 static const int RIMC[3] = {40, 92, 168};
@@ -167,8 +167,8 @@ static void buildTables() {
       SPEC[k] = (uint8_t)(s > 255 ? 255 : s);
       int e = (-ny * 179 + nz * 77) >> 8;
       if (e < 0) e = 0;
-      const int env = 64 + ((128 * e) >> 8);
-      const int b = (env >> 1) + ((nl * 90) >> 8);
+      const int env = 112 + ((128 * e) >> 8);
+      const int b = (env >> 1) + ((nl * 120) >> 8);
       BODY[k] = (uint8_t)(b > 255 ? 255 : b);
       const int r = ny > 0 ? (((ny * (256 - nz)) >> 8) * 154) >> 8 : 0;
       RIM[k] = (uint8_t)(r > 255 ? 255 : r);
@@ -574,9 +574,11 @@ void draw() {
         if (sh == 0) continue;
         const int m = 256 - ((sh * fd) >> 8);
         const int p = (y * W + x) * 3;
+        int sb = (FB[p + 2] * m) >> 8;
+        if (sb < 20) sb = 20;
         FB[p] = (uint8_t)((FB[p] * m) >> 8);
         FB[p + 1] = (uint8_t)((FB[p + 1] * m) >> 8);
-        FB[p + 2] = (uint8_t)((FB[p + 2] * m) >> 8);
+        FB[p + 2] = (uint8_t)sb;
       }
     }
   }
