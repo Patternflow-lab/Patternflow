@@ -35,6 +35,7 @@ const BL0 = 768; // a bacterium's length after it splits, 3 LEDs
 const DIG = 480; // steps a bacterium lasts inside a white cell
 const FULL = 3; // a white cell holding this many stops hunting
 const HOLD = 5; // and it takes in no more than this
+const TOUCH = 300; // white cells nearer than this, in 16ths of an LED, turn away from each other
 const MINB = 3; // bacteria drift in, a few together, while fewer than this are free
 const NGR = 10; // granules in a white cell
 const BUMP = [256, 220, 140, 60]; // a veil across its radii
@@ -402,7 +403,17 @@ function hunt(st, h, reach) {
         const dy = wdy(st.by[j] - st.hy[h]) >> 4;
         const d2 = dx * dx + dy * dy;
         const d = isqrt(d2) + 1;
-        const w = div(L2 << 8, d2 + L2);
+        let w = div(L2 << 8, d2 + L2);
+        // a bacterium another white cell is nearer to pulls a quarter as hard
+        for (let g = 0; g < NH; g++) {
+          if (g === h || st.ha[g] === 0) continue;
+          const ex = wdx(st.bx[j] - st.hx[g]) >> 4;
+          const ey = wdy(st.by[j] - st.hy[g]) >> 4;
+          if (ex * ex + ey * ey < d2) {
+            w >>= 2;
+            break;
+          }
+        }
         gx += div(w * dx, d);
         gy += div(w * dy, d);
       }
@@ -573,8 +584,15 @@ function step(st) {
       if (st.ha[g] === 0) continue;
       const dx = wdx(st.hx[g] - st.hx[h]) >> 4;
       const dy = wdy(st.hy[g] - st.hy[h]) >> 4;
-      const lim = R0 >> 3;
       const d2 = dx * dx + dy * dy;
+      if (d2 >= TOUCH * TOUCH) continue;
+      // two white cells that touch turn away from each other
+      const away = angleOf(dx, dy);
+      const th = ((away + 2048 - st.hd[h] + 2048) & 4095) - 2048;
+      const tg = ((away - st.hd[g] + 2048) & 4095) - 2048;
+      st.hd[h] = (st.hd[h] + sh(th, 4)) & 4095;
+      st.hd[g] = (st.hd[g] + sh(tg, 4)) & 4095;
+      const lim = R0 >> 3;
       if (d2 >= lim * lim) continue;
       const d = isqrt(d2) + 1;
       const ov = lim - d;

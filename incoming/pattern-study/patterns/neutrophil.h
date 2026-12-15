@@ -52,6 +52,7 @@ constexpr int32_t BL0 = 768;     // a bacterium's length after it splits, 3 LEDs
 constexpr int32_t DIG = 480;     // steps a bacterium lasts inside a white cell
 constexpr int32_t FULL = 3;      // a white cell holding this many stops hunting
 constexpr int32_t HOLD = 5;      // and it takes in no more than this
+constexpr int32_t TOUCH = 300;   // white cells nearer than this, in 16ths of an LED, turn away from each other
 constexpr int32_t MINB = 3;      // bacteria drift in, a few together, while fewer than this are free
 constexpr int32_t NGR = 10;      // granules in a white cell
 constexpr int32_t RPN = 660;
@@ -302,7 +303,17 @@ static void hunt(int32_t h, int32_t reach) {
         const int32_t dy = wdy(by_[j] - hy_[h]) >> 4;
         const int32_t d2 = dx * dx + dy * dy;
         const int32_t d = isqrt(d2) + 1;
-        const int32_t w = (L2 << 8) / (d2 + L2);
+        int32_t w = (L2 << 8) / (d2 + L2);
+        // a bacterium another white cell is nearer to pulls a quarter as hard
+        for (int32_t g = 0; g < NH; g++) {
+          if (g == h || ha_[g] == 0) continue;
+          const int32_t ex = wdx(bx_[j] - hx_[g]) >> 4;
+          const int32_t ey = wdy(by_[j] - hy_[g]) >> 4;
+          if (ex * ex + ey * ey < d2) {
+            w >>= 2;
+            break;
+          }
+        }
         gx += (w * dx) / d;
         gy += (w * dy) / d;
       }
@@ -477,8 +488,15 @@ static void step() {
       if (ha_[g] == 0) continue;
       const int32_t dx = wdx(hx_[g] - hx_[h]) >> 4;
       const int32_t dy = wdy(hy_[g] - hy_[h]) >> 4;
-      const int32_t lim = R0 >> 3;
       const int32_t d2 = dx * dx + dy * dy;
+      if (d2 >= TOUCH * TOUCH) continue;
+      // two white cells that touch turn away from each other
+      const int32_t away = angleOf(dx, dy);
+      const int32_t th = ((away + 2048 - hd_[h] + 2048) & 4095) - 2048;
+      const int32_t tg = ((away - hd_[g] + 2048) & 4095) - 2048;
+      hd_[h] = (hd_[h] + sh(th, 4)) & 4095;
+      hd_[g] = (hd_[g] + sh(tg, 4)) & 4095;
+      const int32_t lim = R0 >> 3;
       if (d2 >= lim * lim) continue;
       const int32_t d = isqrt(d2) + 1;
       const int32_t ov = lim - d;
