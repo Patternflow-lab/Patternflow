@@ -9,7 +9,20 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it
 // with firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST
+// Cost. Everything is integer. A step moves up to seven threads of 128
+// drops each and lays what lands into 64 heap columns. A frame draws each
+// pair of falling drops of one kind as one capsule into a cover buffer (a
+// thread steep enough is scanned only inside its band on each row), each
+// coil as twelve pieces round its landing point, then lights the cover and
+// the heaps row by row and mirrors them in the glass under the plate. Rows
+// above every heap and the plate light only the threads. The 64 x 128 frame
+// is turned onto the panel, and setFrame() clears it, so black LEDs are not
+// written. Square roots go digit by digit, and a capsule takes its
+// reciprocals from tables, so the divisions left are the heaps' colour mix
+// and one for each coil. The board estimate is 7.3 ms at the opening and
+// 7.8 ms with six pourers. No libm call runs after setup(); setup() takes
+// 87 KB from PFMem in 15 buffers (the drops and the frame) and the statics
+// come to 11 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -31,7 +44,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = 64;
 constexpr int H = 128;
 constexpr int STEP = 20;
-constexpr int MAXS = 5;
+constexpr int MAXS = 7;
 constexpr int NP = 128;
 constexpr int32_t GQ = 34;
 constexpr int32_t NZY = -24 * 256;
@@ -55,6 +68,7 @@ static int16_t SIN[1024];
 static int16_t RAD[160];
 static int16_t TUBE[256];
 static int16_t SPEC[256];
+static int32_t RCP[512], IUT[256], I2T[256];
 
 // the heap, per column, Q8
 static int32_t HP[W], HR[W], HG[W], HB[W], HT[W];
@@ -69,9 +83,14 @@ static int32_t BR[NB], BG[NB], BB[NB];
 static int32_t PLR[W], HY[W], TPc[W], SB[W], FL[W];
 static int32_t bn = 0;
 // drops
-static int32_t PX[MAXS * NP], PY[MAXS * NP], VX[MAXS * NP], VY[MAXS * NP], PZ[MAXS * NP];
-static uint32_t PS[MAXS * NP];
-static uint8_t PF[MAXS * NP], PC[MAXS * NP];
+int32_t* PX = nullptr; // drops: place and speed, Q8
+int32_t* PY = nullptr;
+int32_t* VX = nullptr;
+int32_t* VY = nullptr;
+int32_t* PZ = nullptr; // size
+uint32_t* PS = nullptr; // sequence along its thread
+uint8_t* PF = nullptr; // 0 gone, 1 falling, 2 leaping, 3 skipping
+uint8_t* PC = nullptr; // bottle
 
 uint8_t* CV = nullptr;  // how much thread covers this LED
 uint8_t* CU = nullptr;  // where across the tube it is, lit edge 0
@@ -101,13 +120,17 @@ static inline int32_t cosA(int32_t a) { return SIN[((a >> 6) + 256) & 1023]; }
 
 static int32_t isqrt(int32_t n) {
   if (n <= 0) return 0;
-  int32_t x = n;
-  int32_t y = (x + 1) >> 1;
-  while (y < x) {
-    x = y;
-    y = (x + n / x) >> 1;
+  int32_t r = 0;
+  int32_t b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b != 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
   }
-  return x;
+  return r;
 }
 
 static void tables() {
@@ -116,6 +139,12 @@ static void tables() {
     const int32_t q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
     SIN[i] = (int16_t)q;
     SIN[i + 512] = (int16_t)(-q);
+  }
+  RCP[0] = 0;
+  for (int i = 1; i < 512; i++) RCP[i] = (1 << 15) / i;
+  for (int i = 0; i < 256; i++) {
+    IUT[i] = (128 << 16) / ((i << 3) + 4);
+    I2T[i] = (1 << 19) / ((i << 3) + 4);
   }
   for (int i = 0; i < 160; i++) {
     const int32_t v = (i << 4) + 8;
@@ -141,7 +170,7 @@ static void tables() {
   tabled = true;
 }
 
-static inline int32_t plateC() { return (70 << 8) + (((k4s + 4096) * 48 * 256) >> 13); }
+static inline int32_t plateC() { return (54 << 8) + (((k4s + 4096) * 56 * 256) >> 13); }
 static inline int32_t tilt() { return (k3s * 100) >> 12; }
 static inline int32_t plateY(int32_t pc, int32_t tl, int32_t x) { return pc + (x - 32) * tl; }
 
@@ -189,8 +218,8 @@ static void start(int s) {
   tx[s] = x;
   nv[s] = 0;
   lx[s] = x;
-  life[s] = 600 + (int32_t)(rnd() % 700u);
-  flow[s] = 256;
+  life[s] = 350 + (int32_t)(rnd() % 450u);
+  flow[s] = 200 + (int32_t)(rnd() % 110u);
   glug[s] = 14;
   mode[s] = 0;
   ref[s] = 50;
@@ -206,7 +235,7 @@ static void lay(int32_t x, int32_t amt, int32_t t) {
     if (c < 0 || c >= W) continue;
     const int32_t a = d == 0 ? amt >> 1 : amt >> 2;
     HP[c] += a;
-    int32_t w = (a << 8) / (HP[c] + 64);
+    int32_t w = (a << 12) / (HP[c] + 64);
     if (w > 256) w = 256;
     HR[c] += (((BR[t] << 8) - HR[c]) * w) >> 8;
     HG[c] += (((BG[t] << 8) - HG[c]) * w) >> 8;
@@ -219,12 +248,13 @@ static inline int32_t coilR(int32_t r) { return r * 2 + 128; }
 static void step() {
   now += 1u;
   const int32_t slip = k1s;
-  const int32_t n = 1 + ((k2s + 512) >> 10);
+  int32_t n = 1 + ((k2s * 2 + 512) >> 10);
+  if (n > MAXS - 1) n = MAXS - 1;
   const int32_t pc = plateC();
   const int32_t tl = tilt();
   const int32_t rampA = (k3s * 3880) >> 12;
   const int32_t fall = (pc - NZY) >> 8;
-  const int32_t yld = 190 - ((slip * 70) >> 12);
+  const int32_t yld = 330 - ((slip * 110) >> 12);
   for (int x = 0; x < W; x++) HT[x] = HP[x];
   for (int x = 0; x < W - 1; x++) {
     const int32_t a = HT[x];
@@ -249,23 +279,32 @@ static void step() {
       HB[dst] += ((HB[src] - HB[dst]) * w) >> 8;
     }
   }
-  for (int x = 0; x < W; x++) {
-    int32_t h = HP[x];
-    h -= ((h * 3) >> 11) + 1;
-    if (h < 0) h = 0;
-    HP[x] = h;
+  if ((now & 15u) == 0u) {
+    for (int x = 0; x < W; x++) {
+      int32_t h = HP[x];
+      h -= ((h * 3) >> 8) + 1;
+      if (h < 0) h = 0;
+      HP[x] = h;
+    }
   }
   HP[0] = (HP[0] * 200) >> 8;
   HP[W - 1] = (HP[W - 1] * 200) >> 8;
 
+  int32_t act = 0;
+  for (int s = 0; s < MAXS; s++)
+    if (on_[s] == 1) act++;
   for (int s = 0; s < MAXS; s++) {
     if (on_[s] == 0) {
-      if (s < n) {
-        if (rest[s] > 0) rest[s]--;
-        else start(s);
+      if (rest[s] > 0) rest[s]--;
+      else if (act < n) {
+        start(s);
+        act++;
       }
     } else if (on_[s] == 1) {
-      if (--life[s] <= 0 || s >= n) on_[s] = 2;
+      if (--life[s] <= 0 || act > n) {
+        on_[s] = 2;
+        act--;
+      }
     }
     if (on_[s] == 2) {
       flow[s] -= 6;
@@ -276,17 +315,17 @@ static void step() {
       }
     }
     if (on_[s]) {
-      if (rnd() % 900u == 0u) tx[s] = farFrom(s);
-      else if (rnd() % 120u == 0u) {
-        int32_t t = nx[s] + ((int32_t)(rnd() % 41u) - 20) * 256;
+      if (rnd() % 300u == 0u) tx[s] = farFrom(s);
+      else if (rnd() % 60u == 0u) {
+        int32_t t = nx[s] + ((int32_t)(rnd() % 49u) - 24) * 256;
         if (t < 8 << 8) t = 8 << 8;
         if (t > 56 << 8) t = 56 << 8;
         tx[s] = t;
       }
     }
     int32_t want = ((tx[s] << 4) - hx[s]) >> 7;
-    if (want > 384) want = 384;
-    if (want < -384) want = -384;
+    if (want > 768) want = 768;
+    if (want < -768) want = -768;
     nv[s] += (want - nv[s]) >> 3;
     hx[s] += nv[s];
     nx[s] = hx[s] >> 4;
@@ -317,7 +356,7 @@ static void step() {
     if (ref[s] > 0) ref[s]--;
     const int32_t down = tl > 0 ? 1 : tl < 0 ? -1 : 0;
     if (mode[s] == 0) {
-      int32_t rate = ((slip + 2900) * 110) >> 12;
+      int32_t rate = ((slip + 2900) * 450) >> 12;
       if (rate < 0) rate = 0;
       if (on_[s] == 1 && ref[s] == 0 && HP[lc] > 380 && (int32_t)(rnd() % 10000u) < rate) {
         mode[s] = 1;
@@ -325,7 +364,7 @@ static void step() {
         const int32_t toward = tl < 0 ? -tl : tl;
         if (down != 0 && (int32_t)(rnd() % 256u) < 128 + toward) d = down;
         dir[s] = d;
-        th[s] = 11000 + (int32_t)(rnd() % 1800u);
+        th[s] = 9800 + (int32_t)(rnd() % 3400u);
         om[s] = 80 - ((slip * 30) >> 12) + (int32_t)(rnd() % 40u);
         int32_t sp = ((slip + 4096) * 150) >> 13;
         sp += ((rampA < 0 ? -rampA : rampA) * 40) >> 8;
@@ -339,7 +378,7 @@ static void step() {
       const int32_t eff = th[s] + dir[s] * rampA;
       if (eff < 2600 || on_[s] != 1 || rnd() % 10000u < 22u) {
         mode[s] = 0;
-        ref[s] = 25 + (int32_t)(rnd() % 30u);
+        ref[s] = 10 + (int32_t)(rnd() % 20u);
       }
     }
     if (sx[s] >= 0 && ++sq[s] > 30) sx[s] = -1;
@@ -408,7 +447,7 @@ static void step() {
   }
 }
 
-static bool ready() { return CV && CU && CI && CD && FR && FG && FB && built; }
+static bool ready() { return CV && CU && CI && CD && FR && FG && FB && PX && PY && VX && VY && PZ && PS && PF && PC && built; }
 
 static void prefill() {
   for (int i = 0; i < PREFILL; i++) step();
@@ -423,7 +462,16 @@ void setup() {
   if (!FR) FR = (uint8_t*)PFMem::alloc(W * H);
   if (!FG) FG = (uint8_t*)PFMem::alloc(W * H);
   if (!FB) FB = (uint8_t*)PFMem::alloc(W * H);
+  if (!PX) PX = (int32_t*)PFMem::alloc(MAXS * NP * sizeof(int32_t));
+  if (!PY) PY = (int32_t*)PFMem::alloc(MAXS * NP * sizeof(int32_t));
+  if (!VX) VX = (int32_t*)PFMem::alloc(MAXS * NP * sizeof(int32_t));
+  if (!VY) VY = (int32_t*)PFMem::alloc(MAXS * NP * sizeof(int32_t));
+  if (!PZ) PZ = (int32_t*)PFMem::alloc(MAXS * NP * sizeof(int32_t));
+  if (!PS) PS = (uint32_t*)PFMem::alloc(MAXS * NP * sizeof(uint32_t));
+  if (!PF) PF = (uint8_t*)PFMem::alloc(MAXS * NP);
+  if (!PC) PC = (uint8_t*)PFMem::alloc(MAXS * NP);
   if (!CV || !CU || !CI || !CD || !FR || !FG || !FB) return;
+  if (!PX || !PY || !VX || !VY || !PZ || !PS || !PF || !PC) return;
   if (!tabled) tables();
   first = true;
   filled = false;
@@ -462,7 +510,6 @@ void setup() {
     seq[s] = 0;
     cph[s] = (int32_t)(rnd() & 65535u);
   }
-  for (int s = 0; s < 3; s++) start(s);
   built = true;
 }
 
@@ -524,25 +571,51 @@ static void piece(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r0, in
   if (bx1 > W - 1) bx1 = W - 1;
   if (by1 > H - 1) by1 = H - 1;
   if (bx0 > bx1 || by0 > by1) return;
-  const int32_t len = isqrt(len2);
+  int32_t len = isqrt(len2);
+  if (len > 511) len = 511;
   int32_t nxs = 256;
   int32_t nys = 0;
+  const int32_t rl = RCP[len];
   if (len > 0) {
-    nxs = (-dy * 256) / len;
-    nys = (dx * 256) / len;
+    nxs = (-dy * rl) >> 7;
+    nys = (dx * rl) >> 7;
   }
   if (nxs + nys > 0) {
     nxs = -nxs;
     nys = -nys;
   }
-  const int32_t inv = len2 > 0 ? (1 << 24) / len2 : 0;
+  const int32_t inv = (rl * rl) >> 6;
   const int32_t ra = (r0 + r1) >> 1;
-  const int32_t iu = (128 << 16) / ra;
-  const int32_t i0 = (1 << 20) / (2 * r0);
-  const int32_t i1 = (1 << 20) / (2 * r1);
+  const int32_t iu = IUT[(ra >> 3) & 255];
+  const int32_t i0 = I2T[(r0 >> 3) & 255];
+  const int32_t i1 = I2T[(r1 >> 3) & 255];
+  // the buffers as locals: a byte store may alias any global, and the loop below would reload them
+  uint8_t* const cv = CV;
+  uint8_t* const cu = CU;
+  uint8_t* const ci = CI;
+  uint16_t* const cd = CD;
+  const int32_t ady = dy < 0 ? -dy : dy;
+  const int32_t adx = dx < 0 ? -dx : dx;
+  const bool band = ady > 0 && ady * 2 >= adx;
+  int32_t sl = 0;
+  int32_t hw = 0;
+  if (band) {
+    sl = (dx * RCP[ady]) >> 7;
+    if (dy < 0) sl = -sl;
+    hw = ((rm + 128) * ((len * RCP[ady]) >> 7)) >> 8;
+  }
   for (int32_t y = by0; y <= by1; y++) {
     const int32_t ey = ((y << 8) + 128 - y0) >> 4;
-    for (int32_t x = bx0; x <= bx1; x++) {
+    int32_t xa = bx0;
+    int32_t xb = bx1;
+    if (band) {
+      const int32_t cx = x0 + ((((y << 8) + 128 - y0) * sl) >> 8);
+      const int32_t lo = ((cx - hw - 128) >> 8) + 1;
+      const int32_t hi = (cx + hw - 129) >> 8;
+      if (lo > xa) xa = lo;
+      if (hi < xb) xb = hi;
+    }
+    for (int32_t x = xa; x <= xb; x++) {
       const int32_t ex = ((x << 8) + 128 - x0) >> 4;
       const int32_t dot = ex * dx + ey * dy;
       const int32_t s = (ex * nxs + ey * nys) >> 4;
@@ -556,7 +629,8 @@ static void piece(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r0, in
         if (m <= -(r << 8)) continue;
         a = (((m >> 4) * (dot <= 0 ? i0 : i1)) >> 16) + 128;
       } else {
-        const int32_t t = (dot * inv) >> 16;
+        int32_t t = (dot * inv) >> 16;
+        if (t > 256) t = 256;
         const int32_t r = r0 + (((r1 - r0) * t) >> 8);
         a = r + 128 - (s < 0 ? -s : s);
       }
@@ -564,14 +638,14 @@ static void piece(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r0, in
       if (a > 255) a = 255;
       a = (a * lv) >> 8;
       const int i = (y << 6) | x;
-      if (a <= CV[i]) continue;
+      if (a <= cv[i]) continue;
       int32_t u = 128 - ((s * iu) >> 16);
       if (u < 0) u = 0;
       if (u > 255) u = 255;
-      CV[i] = (uint8_t)a;
-      CU[i] = (uint8_t)u;
-      CI[i] = (uint8_t)c;
-      CD[i] = (uint16_t)lv;
+      cv[i] = (uint8_t)a;
+      cu[i] = (uint8_t)u;
+      ci[i] = (uint8_t)c;
+      cd[i] = (uint16_t)lv;
     }
   }
 }
@@ -586,13 +660,17 @@ static inline int32_t radiusOf(int p) {
 }
 
 void draw() {
+  // a 64x128 frame on the 128x64 panel is rotated, and setFrame clears it: black needs no write
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!ready()) {
     PFCanvas::present();
     return;
   }
   if (!filled) advance(0.0f);
-  for (int i = 0; i < W * H; i++) CV[i] = 0;
+  {
+    uint32_t* const c32 = (uint32_t*)CV;
+    for (int i = 0; i < (W * H) >> 2; i++) c32[i] = 0u;
+  }
   const int32_t pc = plateC();
   const int32_t tl = tilt();
   for (int s = 0; s < MAXS; s++) {
@@ -610,13 +688,14 @@ void draw() {
       if (PF[p] == 0) continue;
       const int q1 = base + ((k + 1) % NP);
       int q = q1;
-      if (PF[p] == 1 && PF[q] == 1 && PS[q] == PS[p] + 1u) {
+      const uint8_t fk = PF[p];
+      if (PF[q] == fk && PS[q] == PS[p] + 1u) {
         if ((PS[p] & 1u) == 0u) {
           const int q2 = base + ((k + 2) % NP);
-          if (PF[q2] == 1 && PS[q2] == PS[p] + 2u) q = q2;
+          if (PF[q2] == fk && PS[q2] == PS[p] + 2u) q = q2;
         } else {
           const int o = base + ((k + NP - 1) % NP);
-          if (PF[o] == 1 && PS[o] == PS[p] - 1u) continue;
+          if (PF[o] == fk && PS[o] == PS[p] - 1u) continue;
         }
       }
       int32_t x0 = PX[p];
@@ -627,7 +706,7 @@ void draw() {
         int32_t y1 = PY[q];
         const int32_t ddx = x1 - x0;
         const int32_t ddy = y1 - y0;
-        const int32_t lim = PF[p] == 1 && PF[q] == 1 ? 6144 : 2560;
+        const int32_t lim = q != q1 ? 5120 : 2560;
         if (ddx > -lim && ddx < lim && ddy > -lim && ddy < lim) {
           if (coil && PF[p] == 1 && PF[q] == 1) {
             if (y0 >= yct && y1 >= yct) continue;
@@ -652,7 +731,7 @@ void draw() {
       int32_t pitch = (rls * 21) >> 3;
       if (pitch < 64) pitch = 64;
       const int32_t span = (hc << 8) / pitch;
-      const int M = 28;
+      const int M = 12;
       int32_t px = lx[s];
       int32_t py = yct;
       int32_t pa = cph[s];
@@ -686,7 +765,36 @@ void draw() {
     SB[x] = 150 + ((sl * 70) >> 8);
     FL[x] = sl + 160;
   }
-  for (int y = 0; y < H; y++) {
+  int32_t top = H;
+  for (int x = 0; x < W; x++) {
+    if (HY[x] < top) top = HY[x];
+    if (PLR[x] < top) top = PLR[x];
+  }
+  for (int32_t y = 0; y < top; y++) {
+    for (int x = 0; x < W; x++) {
+      const int i = (y << 6) | x;
+      const int32_t a = CV[i];
+      int32_t r = 0, g = 0, b = 0;
+      if (a) {
+        const int c = CI[i];
+        const int u = CU[i];
+        const int32_t lv = CD[i];
+        const int32_t sh = (TUBE[u] * lv) >> 8;
+        const int32_t sp = (SPEC[u] * lv) >> 8;
+        r = ((((BR[c] * sh) >> 8) + sp) * a) >> 8;
+        g = ((((BG[c] * sh) >> 8) + sp) * a) >> 8;
+        b = ((((BB[c] * sh) >> 8) + sp) * a) >> 8;
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (b > 255) b = 255;
+      }
+      FR[i] = (uint8_t)r;
+      FG[i] = (uint8_t)g;
+      FB[i] = (uint8_t)b;
+      if (a) PFCanvas::setPixel(x, (int)y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+    }
+  }
+  for (int y = top < 0 ? 0 : top; y < H; y++) {
     for (int x = 0; x < W; x++) {
       if (y >= PLR[x]) continue;
       const int i = (y << 6) | x;
@@ -728,7 +836,7 @@ void draw() {
       FR[i] = (uint8_t)r;
       FG[i] = (uint8_t)g;
       FB[i] = (uint8_t)b;
-      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+      if (r | g | b) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
     }
   }
   for (int x = 0; x < W; x++) {

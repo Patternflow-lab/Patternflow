@@ -11,17 +11,17 @@
 // @matrix 64x128
 // @knobs Slip=-1..1, Pourers=0..4, Ramp=-1..1, Drop=-1..1
 //
-// Knob 1: Slip. How far the liquid thins when it is sheared. At -1 it is a syrup that never leaps, and each thread lays its rope in tall coiling piles; at the opening a thread leaps out of its heap every few seconds and the leap lives about a second; at 1 the leaps come quickly, bounce higher and skip on where they land.
-// Knob 2: Pourers. How many threads are poured: one at 0, three at the opening, five at 4.
+// Knob 1: Slip. How far the liquid thins when it is sheared. At -1 it is a syrup that never leaps, and each thread lays its rope in tall coiling piles; at the opening a thread leaps out of its heap about every three seconds and the leap lives a second and a half; at 1 the leaps live two seconds, bounce higher and more often skip on where they land.
+// Knob 2: Pourers. How many bottles pour at once: one at 0, three at 1, five at the opening, six from 2.75 up. When a bottle runs dry another starts at once in a free hand.
 // Knob 3: Ramp. How the plate tilts. At 0 it lies flat and the leaps climb until they hit their thread; turned either way it tips down to that side, the heaps creep downhill, and the leaps run downhill off the slope and hold, skipping down it.
 // Knob 4: Drop. How far the threads fall. At -1 the plate stands high, the threads are short and thick and the black glass under them shows a tall mirror of everything; at the opening the fall is long enough for leaps to reach a third of the way up; at 1 the plate is near the bottom, the threads fall the whole panel, thin and fast, coil wide and leap high.
 //
-// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand drifts each bottle along now and then, so the thread leans and the heap moves; a bottle runs dry after half a minute to a minute, its thread necks into beads and stops, and a new bottle of another colour starts somewhere else. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
+// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand carries each bottle and keeps moving it a little, and now and then far across, so the thread leans and the heap moves; a bottle runs dry after seven to sixteen seconds, its thread necks into beads and stops, and at once a bottle of another colour starts in a free hand somewhere else. A heap takes the colour of what lands on it. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
 
 const W = 64;
 const H = 128;
 const STEP = 20; // ms a step
-const MAXS = 5; // threads at most
+const MAXS = 7; // threads at most: six pouring and one running dry
 const NP = 128; // drops a thread, a ring
 const GQ = 34; // gravity, Q8 LED a step a step
 const NZY = -24 << 8; // the bottles' mouths, above the panel
@@ -46,16 +46,30 @@ for (let i = 0; i < 512; i++) {
 const sinA = (a) => SIN[(a >> 6) & 1023]; // a in 65536 a turn
 const cosA = (a) => SIN[((a >> 6) + 256) & 1023];
 
-// integer square root
+// integer square root, digit by digit, no division
 function isqrt(n) {
   if (n <= 0) return 0;
-  let x = n;
-  let y = (x + 1) >> 1;
-  while (y < x) {
-    x = y;
-    y = (x + ((n / x) | 0)) >> 1;
+  let r = 0;
+  let b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b !== 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
   }
-  return x;
+  return r;
+}
+
+// reciprocals for drawing, so a piece of thread costs no division: 2^15 / n, 128 * 2^16 / r and 2^19 / r
+const RCP = new Int32Array(512);
+const IUT = new Int32Array(256);
+const I2T = new Int32Array(256);
+for (let i = 1; i < 512; i++) RCP[i] = ((1 << 15) / i) | 0;
+for (let i = 0; i < 256; i++) {
+  IUT[i] = ((128 << 16) / ((i << 3) + 4)) | 0;
+  I2T[i] = ((1 << 19) / ((i << 3) + 4)) | 0;
 }
 
 // the thread's radius at a speed v>>4 (Q8 LED a step): it keeps its flow, so r goes as one over the root of v
@@ -177,8 +191,8 @@ function newState() {
 
 // knob readings for this step
 function plateC(st) {
-  // the plate's middle row, Q8: 70 at -1, 96 at the opening, 118 at 1
-  return (70 << 8) + (((st.k4s + 4096) * 48 * 256) >> 13);
+  // the plate's middle row, Q8: 54 at -1, 84 at the opening, 110 at 1
+  return (54 << 8) + (((st.k4s + 4096) * 56 * 256) >> 13);
 }
 function tilt(st) {
   // Q8 LED of drop per LED across
@@ -233,8 +247,8 @@ function start(st, s) {
   st.tx[s] = x;
   st.nv[s] = 0;
   st.lx[s] = x;
-  st.life[s] = 600 + (rnd() % 700);
-  st.flow[s] = 256;
+  st.life[s] = 350 + (rnd() % 450);
+  st.flow[s] = 200 + (rnd() % 110); // how far this hand tips its bottle
   st.glug[s] = 14; // the first glob
   st.mode[s] = 0;
   st.ref[s] = 50;
@@ -261,7 +275,6 @@ export function setup(params) {
     st.head[s] = 0;
     st.cph[s] = rnd() & 65535;
   }
-  for (let s = 0; s < 3; s++) start(st, s);
   st.built = true;
 }
 
@@ -273,7 +286,7 @@ function lay(st, x, amt, t) {
     const a = d === 0 ? amt >> 1 : amt >> 2;
     st.HP[c] += a;
     // the new liquid tints the heap by its share of it
-    let w = ((a << 8) / (st.HP[c] + 64)) | 0;
+    let w = ((a << 12) / (st.HP[c] + 64)) | 0;
     if (w > 256) w = 256;
     st.HR[c] += (((st.BR[t] << 8) - st.HR[c]) * w) >> 8;
     st.HG[c] += (((st.BG[t] << 8) - st.HG[c]) * w) >> 8;
@@ -289,7 +302,8 @@ function coilR(rl) {
 function step(st) {
   st.now = (st.now + 1) >>> 0;
   const slip = st.k1s; // -4096..4096
-  const n = 1 + ((st.k2s + 512) >> 10);
+  let n = 1 + ((st.k2s * 2 + 512) >> 10); // 1, 3, 5, then 6
+  if (n > MAXS - 1) n = MAXS - 1;
   const pc = plateC(st);
   const tl = tilt(st);
   const rampA = (st.k3s * 3880) >> 12; // the slope's angle, 65536 a turn, signed like the tilt
@@ -299,7 +313,7 @@ function step(st) {
   const HT = st.HT;
   // the heap holds its shape until it stands steeper than the liquid can bear, syrup steepest;
   // a thick heap on a tilted plate creeps downhill, a thin film stays put; it drains slowly
-  const yld = 190 - ((slip * 70) >> 12); // Q8 of height a column
+  const yld = 330 - ((slip * 110) >> 12); // Q8 of height a column
   for (let x = 0; x < W; x++) HT[x] = HP[x];
   for (let x = 0; x < W - 1; x++) {
     const a = HT[x];
@@ -326,25 +340,34 @@ function step(st) {
       st.HB[dst] += ((st.HB[src] - st.HB[dst]) * w) >> 8;
     }
   }
-  for (let x = 0; x < W; x++) {
-    let h = HP[x];
-    h -= ((h * 3) >> 11) + 1;
-    if (h < 0) h = 0;
-    HP[x] = h;
+  // it runs off the far side of the plate slowly, a little every sixteenth step
+  if ((st.now & 15) === 0) {
+    for (let x = 0; x < W; x++) {
+      let h = HP[x];
+      h -= ((h * 3) >> 8) + 1;
+      if (h < 0) h = 0;
+      HP[x] = h;
+    }
   }
   // over the edges
   HP[0] = (HP[0] * 200) >> 8;
   HP[W - 1] = (HP[W - 1] * 200) >> 8;
 
+  // as many bottles pour as the knob asks; when one runs dry the next starts at once in a free hand
+  let act = 0;
+  for (let s = 0; s < MAXS; s++) if (st.on[s] === 1) act++;
   for (let s = 0; s < MAXS; s++) {
-    // threads come and go with the knob and with the bottles
     if (st.on[s] === 0) {
-      if (s < n) {
-        if (st.rest[s] > 0) st.rest[s]--;
-        else start(st, s);
+      if (st.rest[s] > 0) st.rest[s]--;
+      else if (act < n) {
+        start(st, s);
+        act++;
       }
     } else if (st.on[s] === 1) {
-      if (--st.life[s] <= 0 || s >= n) st.on[s] = 2;
+      if (--st.life[s] <= 0 || act > n) {
+        st.on[s] = 2;
+        act--;
+      }
     }
     if (st.on[s] === 2) {
       st.flow[s] -= 6;
@@ -356,9 +379,9 @@ function step(st) {
     }
     // the hand wanders a little every few seconds, and now and then carries the bottle somewhere else
     if (st.on[s]) {
-      if (rnd() % 900 === 0) st.tx[s] = farFrom(st, s);
-      else if (rnd() % 120 === 0) {
-        let t = st.nx[s] + ((rnd() % 41) - 20) * 256;
+      if (rnd() % 300 === 0) st.tx[s] = farFrom(st, s);
+      else if (rnd() % 60 === 0) {
+        let t = st.nx[s] + ((rnd() % 49) - 24) * 256;
         if (t < 8 << 8) t = 8 << 8;
         if (t > 56 << 8) t = 56 << 8;
         st.tx[s] = t;
@@ -366,8 +389,8 @@ function step(st) {
     }
     // in Q12, so the hand settles where it was sent and does not creep on past it
     let want = ((st.tx[s] << 4) - st.hx[s]) >> 7;
-    if (want > 384) want = 384;
-    if (want < -384) want = -384;
+    if (want > 768) want = 768;
+    if (want < -768) want = -768;
     st.nv[s] += (want - st.nv[s]) >> 3;
     st.hx[s] += st.nv[s];
     st.nx[s] = st.hx[s] >> 4;
@@ -399,7 +422,7 @@ function step(st) {
     if (st.ref[s] > 0) st.ref[s]--;
     const down = tl > 0 ? 1 : tl < 0 ? -1 : 0;
     if (st.mode[s] === 0) {
-      let rate = ((slip + 2900) * 110) >> 12;
+      let rate = ((slip + 2900) * 450) >> 12;
       if (rate < 0) rate = 0;
       if (st.on[s] === 1 && st.ref[s] === 0 && HP[lc] > 380 && rnd() % 10000 < rate) {
         st.mode[s] = 1;
@@ -408,7 +431,7 @@ function step(st) {
         const toward = tl < 0 ? -tl : tl;
         if (down !== 0 && rnd() % 256 < 128 + toward) d = down;
         st.dir[s] = d;
-        st.th[s] = 11000 + (rnd() % 1800);
+        st.th[s] = 9800 + (rnd() % 3400);
         st.om[s] = 80 - ((slip * 30) >> 12) + (rnd() % 40);
         let sp = ((slip + 4096) * 150) >> 13;
         sp += (((rampA < 0 ? -rampA : rampA) * 40) >> 8) | 0;
@@ -423,7 +446,7 @@ function step(st) {
       // it hits its own thread once it climbs steep enough, or, holding on a slope, it gives out
       if (eff < 2600 || st.on[s] !== 1 || rnd() % 10000 < 22) {
         st.mode[s] = 0;
-        st.ref[s] = 25 + (rnd() % 30);
+        st.ref[s] = 10 + (rnd() % 20);
       }
     }
     if (st.sx[s] >= 0 && ++st.sq[s] > 30) st.sx[s] = -1;
@@ -552,26 +575,48 @@ function piece(st, x0, y0, x1, y1, r0, r1, c, lv) {
   if (bx1 > W - 1) bx1 = W - 1;
   if (by1 > H - 1) by1 = H - 1;
   if (bx0 > bx1 || by0 > by1) return;
-  const len = isqrt(len2);
+  let len = isqrt(len2);
+  if (len > 511) len = 511;
   // the unit normal, Q8, turned toward the light at the upper left
   let nx = 256;
   let ny = 0;
+  const rl = RCP[len];
   if (len > 0) {
-    nx = ((-dy * 256) / len) | 0;
-    ny = ((dx * 256) / len) | 0;
+    nx = (-dy * rl) >> 7;
+    ny = (dx * rl) >> 7;
   }
   if (nx + ny > 0) {
     nx = -nx;
     ny = -ny;
   }
-  const inv = len2 > 0 ? ((1 << 24) / len2) | 0 : 0; // how far along, from the dot product
+  const inv = (rl * rl) >> 6; // 2^24 / len2, how far along from the dot product
   const ra = (r0 + r1) >> 1;
-  const iu = ((128 << 16) / ra) | 0; // across the tube to the shade table
-  const i0 = ((1 << 20) / (2 * r0)) | 0; // the round ends' cover, from the square of the distance
-  const i1 = ((1 << 20) / (2 * r1)) | 0;
+  const iu = IUT[(ra >> 3) & 255]; // across the tube to the shade table
+  const i0 = I2T[(r0 >> 3) & 255]; // the round ends' cover, from the square of the distance
+  const i1 = I2T[(r1 >> 3) & 255];
+  // a steep piece is scanned row by row across its band only; a flat one across its box
+  const ady = dy < 0 ? -dy : dy;
+  const adx = dx < 0 ? -dx : dx;
+  const band = ady > 0 && ady * 2 >= adx;
+  let sl = 0;
+  let hw = 0;
+  if (band) {
+    sl = (dx * RCP[ady]) >> 7; // LEDs across a LED down, Q8
+    if (dy < 0) sl = -sl;
+    hw = ((rm + 128) * ((len * RCP[ady]) >> 7)) >> 8; // the band's half width along a row, Q8
+  }
   for (let y = by0; y <= by1; y++) {
     const ey = ((y << 8) + 128 - y0) >> 4;
-    for (let x = bx0; x <= bx1; x++) {
+    let xa = bx0;
+    let xb = bx1;
+    if (band) {
+      const cx = x0 + ((((y << 8) + 128 - y0) * sl) >> 8);
+      const lo = ((cx - hw - 128) >> 8) + 1;
+      const hi = (cx + hw - 129) >> 8;
+      if (lo > xa) xa = lo;
+      if (hi < xb) xb = hi;
+    }
+    for (let x = xa; x <= xb; x++) {
       const ex = ((x << 8) + 128 - x0) >> 4;
       const dot = ex * dx + ey * dy;
       const s = (ex * nx + ey * ny) >> 4; // signed across, toward the light positive, Q8
@@ -586,7 +631,8 @@ function piece(st, x0, y0, x1, y1, r0, r1, c, lv) {
         if (m <= -(r << 8)) continue;
         a = (((m >> 4) * (dot <= 0 ? i0 : i1)) >> 16) + 128;
       } else {
-        const t = (dot * inv) >> 16; // 0..256
+        let t = (dot * inv) >> 16; // 0..256
+        if (t > 256) t = 256;
         const r = r0 + (((r1 - r0) * t) >> 8);
         a = r + 128 - (s < 0 ? -s : s);
       }
@@ -618,6 +664,7 @@ function radiusOf(st, p) {
 export function draw(display, params) {
   if (!params.st || !params.st.built || !params.st.filled) update(0, null, params);
   const st = params.st;
+  // the runtime clears the frame before draw, so black needs no write
   const CV = st.CV;
   CV.fill(0);
   const pc = plateC(st);
@@ -638,14 +685,15 @@ export function draw(display, params) {
       const p = base + k;
       if (st.PF[p] === 0) continue;
       let q = base + ((k + 1) % NP);
-      // a straight falling stretch is drawn two drops a piece: an even drop reaches over the odd one above it
-      if (st.PF[p] === 1 && st.PF[q] === 1 && st.PS[q] === ((st.PS[p] + 1) >>> 0)) {
+      // a stretch of one kind is drawn two drops a piece: an even drop reaches over the odd one after it
+      const fk = st.PF[p];
+      if (st.PF[q] === fk && st.PS[q] === ((st.PS[p] + 1) >>> 0)) {
         if ((st.PS[p] & 1) === 0) {
           const q2 = base + ((k + 2) % NP);
-          if (st.PF[q2] === 1 && st.PS[q2] === ((st.PS[p] + 2) >>> 0)) q = q2;
+          if (st.PF[q2] === fk && st.PS[q2] === ((st.PS[p] + 2) >>> 0)) q = q2;
         } else {
           const o = base + ((k + NP - 1) % NP);
-          if (st.PF[o] === 1 && st.PS[o] === ((st.PS[p] - 1) >>> 0)) continue;
+          if (st.PF[o] === fk && st.PS[o] === ((st.PS[p] - 1) >>> 0)) continue;
         }
       }
       let x0 = st.PX[p];
@@ -656,7 +704,7 @@ export function draw(display, params) {
         let y1 = st.PY[q];
         const ddx = x1 - x0;
         const ddy = y1 - y0;
-        const lim = st.PF[p] === 1 && st.PF[q] === 1 ? 6144 : 2560;
+        const lim = q !== base + ((k + 1) % NP) ? 5120 : 2560;
         if (ddx > -lim && ddx < lim && ddy > -lim && ddy < lim) {
           if (coil && st.PF[p] === 1 && st.PF[q] === 1) {
             // below the coil's top the thread is the coil
@@ -683,7 +731,7 @@ export function draw(display, params) {
       let pitch = (rl * 21) >> 3; // Q8 a turn
       if (pitch < 64) pitch = 64;
       const span = ((hc << 8) / pitch) | 0; // turns, Q8
-      const M = 28;
+      const M = 12;
       let px = st.lx[s];
       let py = yct;
       let pa = st.cph[s];
@@ -726,7 +774,39 @@ export function draw(display, params) {
     SB[x] = 150 + ((sl * 70) >> 8);
     FL[x] = sl + 160;
   }
-  for (let y = 0; y < H; y++) {
+  // above every heap and the glass only thread can be lit
+  let top = H;
+  for (let x = 0; x < W; x++) {
+    if (HY[x] < top) top = HY[x];
+    if (PLR[x] < top) top = PLR[x];
+  }
+  for (let y = 0; y < top; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y << 6) | x;
+      const a = CV[i];
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      if (a) {
+        const c = st.CI[i];
+        const u = st.CU[i];
+        const lv = st.CD[i];
+        const sh = (TUBE[u] * lv) >> 8;
+        const sp = (SPEC[u] * lv) >> 8;
+        r = (((((st.BR[c] * sh) >> 8) + sp) * a) >> 8);
+        g = (((((st.BG[c] * sh) >> 8) + sp) * a) >> 8);
+        b = (((((st.BB[c] * sh) >> 8) + sp) * a) >> 8);
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (b > 255) b = 255;
+      }
+      FR[i] = r;
+      FG[i] = g;
+      FB[i] = b;
+      if (a) display.setPixel(x, y, r, g, b);
+    }
+  }
+  for (let y = top < 0 ? 0 : top; y < H; y++) {
     for (let x = 0; x < W; x++) {
       if (y >= PLR[x]) continue; // the glass, below
       const i = (y << 6) | x;
@@ -771,7 +851,7 @@ export function draw(display, params) {
       FR[i] = r;
       FG[i] = g;
       FB[i] = b;
-      display.setPixel(x, y, r, g, b);
+      if (r | g | b) display.setPixel(x, y, r, g, b);
     }
   }
   // the black glass: its lit edge, and under it the mirror
