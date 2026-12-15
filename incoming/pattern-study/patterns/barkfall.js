@@ -852,9 +852,10 @@ export function draw(display, params) {
         }
       }
       if (t > 1) {
-        r = (r * 200 >> 8) + 6;
-        g = (g * 200 >> 8) + 12;
-        b = (b * 200 >> 8) + 14;
+        // the trunks behind, hazed blue-grey, darker than the sky
+        r = ((r * 150) >> 8) + 12;
+        g = ((g * 150) >> 8) + 20;
+        b = ((b * 150) >> 8) + 30;
       }
       FB[o] = r > 255 ? 255 : r;
       FB[o + 1] = g > 255 ? 255 : g;
