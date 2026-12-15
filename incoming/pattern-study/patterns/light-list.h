@@ -924,11 +924,16 @@ void draw() {
       ah += (m2 * 50) >> 12;
     }
     glow(x16, y16, I, c, wc, wh, ah);
-    // the doubles of the lamps up the hill stay about where the opening's
-    // haze leaves them, so clear air sharpens the lamps without fusing their
-    // doubles into a slab; the quay's lamps at the water's edge keep theirs
-    const int cs = (kd == K_TOWN || kd == K_WIN) && ht[i] > 45 ? 115 + ((murk * 126) >> 12) : 230 - ((murk * 90) >> 12);
-    column(ht[i], off[i], x16, d, (I * cs) >> 8, c, chop, murk, swy);
+    // the town's doubles are laid as the opening's haze leaves them whatever
+    // the air, so clear air sharpens its lamps alone and never fuses their
+    // thirty-two doubles into one slab under the skyline
+    int mc = murk;
+    int Ic = I;
+    if ((kd == K_TOWN || kd == K_WIN) && murk < 2048) {
+      mc = 2048;
+      Ic = (((((pn * lv) >> 8) * through(d, visOf(2048))) >> 12) * (256 + (tw[i] >> 1))) >> 8;
+    }
+    column(ht[i], off[i], x16, d, (Ic * (230 - ((mc * 90) >> 12))) >> 8, c, chop, mc, swy);
   }
   if (!shipDone) drawShip(bx, yaw, chop, swy);
   for (int y = 0; y < H; y++) {
