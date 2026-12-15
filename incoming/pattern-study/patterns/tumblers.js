@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Gearing=-1..1, Rings=0..4, Aperture=-1..1, Gels=-1..1
 //
-// Knob 1: Gearing. How the rings move against each other. At -1 neighbours turn the opposite way and fast, so slots cross and part in a flicker of short flashes; at the opening each ring keeps its own slow pace and wanders; towards 1 every ring is drawn to the one place where its first slot lines up with the others, lingers there and then locks on, one ring after another, until the cage turns as one and its beam sweeps round like a lighthouse.
+// Knob 1: Gearing. How the rings move against each other. At -1 neighbours turn the opposite way and fast, so slots cross and part in a flicker of short flashes; at the opening each ring keeps its own slow pace and wanders; towards 1 every ring is drawn to the one place where the slots all the rings share line up, lingers there and then locks on, one ring after another, until the cage turns as one and its three or four beams sweep round like a lighthouse's.
 // Knob 2: Rings. How many rings stand round the lamp: two wide ones at 0, five at the opening, seven packed close at 4.
 // Knob 3: Aperture. How wide the slots are. At -1 they are pinholes that pass thin needles of light; at the opening a slot is about twenty degrees wide; at 1 the rings are more slot than metal and only bars stand between the lamp and the dark.
-// Knob 4: Gels. How many slots hold a coloured gel. At -1 none, and the whole cage is the warm colour of the lamp; at the opening about half, so the fans come out cyan, magenta, amber, rose, green or blue and mix where gels stack; at 1 every slot is glazed and light that crosses two or three gels is often all but stopped.
+// Knob 4: Gels. How many slots hold a coloured gel. At -1 none, and the whole cage is the warm colour of the lamp; at the opening about half, so the fans come out cyan, magenta, amber, rose, green or blue and mix where gels stack; past the middle the dye in every gel grows denser, and at 1 every slot is glazed in deep red, green, blue or magenta and light that crosses two gels is often all but stopped.
 
 const W = 64;
 const H = 128;
@@ -366,6 +366,8 @@ function shine(st) {
   const hwb = 4000 + ((k3 * 4050) >> 12) + ((((k3 * k3) >> 12) * 950) >> 12);
   let share = ((st.k4s + 4096) * 256) >> 13;
   if (share < 0) share = 0;
+  // past the middle of the knob the dye in every gel grows denser
+  const deep = st.k4s > 2048 ? 256 + ((st.k4s - 2048) >> 4) : 256;
   for (let b = 0; b < NA; b++) {
     L[b * 3] = LAMP[0];
     L[b * 3 + 1] = LAMP[1];
@@ -382,11 +384,14 @@ function shine(st) {
       const hw = (((hwb * st.sw[i]) >> 8) * st.rw[k]) >> 8;
       const span = hw + (soft >> 1);
       let str = (share - st.su[i]) * 8;
-      str = str < 0 ? 0 : str > 256 ? 256 : str;
+      str = str < 0 ? 0 : str > deep ? deep : str;
       const gi = st.sg[i] * 3;
-      const fr = 256 + (((GEL[gi] - 256) * str) >> 8);
-      const fg = 256 + (((GEL[gi + 1] - 256) * str) >> 8);
-      const fb = 256 + (((GEL[gi + 2] - 256) * str) >> 8);
+      let fr = 256 + (((GEL[gi] - 256) * str) >> 8);
+      let fg = 256 + (((GEL[gi + 1] - 256) * str) >> 8);
+      let fb = 256 + (((GEL[gi + 2] - 256) * str) >> 8);
+      if (fr < 0) fr = 0;
+      if (fg < 0) fg = 0;
+      if (fb < 0) fb = 0;
       const q0 = (pos - span) >> 7;
       const q1 = (pos + span) >> 7;
       for (let q = q0; q <= q1; q++) {

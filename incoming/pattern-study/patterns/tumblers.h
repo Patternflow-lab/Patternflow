@@ -348,6 +348,8 @@ static void shine() {
   const int hwb = 4000 + ((k3 * 4050) >> 12) + ((((k3 * k3) >> 12) * 950) >> 12);
   int share = ((k4s + 4096) * 256) >> 13;
   if (share < 0) share = 0;
+  // past the middle of the knob the dye in every gel grows denser
+  const int deep = k4s > 2048 ? 256 + ((k4s - 2048) >> 4) : 256;
   for (int b = 0; b < NA; b++) {
     L[b * 3] = (uint8_t)LAMP[0];
     L[b * 3 + 1] = (uint8_t)LAMP[1];
@@ -364,11 +366,14 @@ static void shine() {
       const int hw = (((hwb * sw[i]) >> 8) * rw[k]) >> 8;
       const int span = hw + (sf >> 1);
       int str = (share - su[i]) * 8;
-      str = str < 0 ? 0 : str > 256 ? 256 : str;
+      str = str < 0 ? 0 : str > deep ? deep : str;
       const int gi = sg[i] * 3;
-      const int fr = 256 + (((GEL[gi] - 256) * str) >> 8);
-      const int fg = 256 + (((GEL[gi + 1] - 256) * str) >> 8);
-      const int fb = 256 + (((GEL[gi + 2] - 256) * str) >> 8);
+      int fr = 256 + (((GEL[gi] - 256) * str) >> 8);
+      int fg = 256 + (((GEL[gi + 1] - 256) * str) >> 8);
+      int fb = 256 + (((GEL[gi + 2] - 256) * str) >> 8);
+      if (fr < 0) fr = 0;
+      if (fg < 0) fg = 0;
+      if (fb < 0) fb = 0;
       const int q0 = (pos - span) >> 7;
       const int q1 = (pos + span) >> 7;
       for (int q = q0; q <= q1; q++) {
