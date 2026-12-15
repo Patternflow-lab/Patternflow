@@ -1628,7 +1628,9 @@ export function draw(display, params) {
         g += ((CG - g) * wa) >> 8;
         b += ((CB - b) * wa) >> 8;
       }
-      display.setPixel(x, y, TONE[r < 0 ? 0 : r > 511 ? 511 : r], TONE[g < 0 ? 0 : g > 511 ? 511 : g], TONE[b < 0 ? 0 : b > 511 ? 511 : b]);
+      // every channel stays inside 0..255: the swell keeps v within -96..96, a glint lifts it
+      // below 230, and each layer after that only moves a channel toward a colour of 0..255
+      display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }
 }

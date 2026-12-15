@@ -1396,6 +1396,17 @@ static void drawGull(int g) {
   }
 }
 
+// any field or overlay touching the eight LEDs from p on (p a multiple of eight)
+static inline uint32_t touched(int p) {
+  const uint32_t* const a = (const uint32_t*)(SL + p);
+  const uint32_t* const b = (const uint32_t*)(UP + p);
+  const uint32_t* const c = (const uint32_t*)(WA + p);
+  const uint32_t* const d = (const uint32_t*)(LT + p);
+  const uint32_t* const e = (const uint32_t*)(FO + p);
+  const uint32_t* const f = (const uint32_t*)(OG + p);
+  return a[0] | a[1] | b[0] | b[1] | c[0] | c[1] | d[0] | d[1] | e[0] | e[1] | f[0] | f[1];
+}
+
 void draw() {
   // a 64x128 frame on the 128x64 panel is rotated, and setFrame clears it
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -1489,20 +1500,23 @@ void draw() {
   for (int g = 0; g < NT * NG; g++)
     if (gs[g] != 0) drawGull(g);
 
-  // the sea, column by column, so the rotated panel is written in the order it lies in memory
+  // the sea, row by row, so the eight byte fields are read in the order they lie in memory
   const int32_t tg = now >> 7;
   const int32_t p1 = ph1 >> 4;
   const int32_t p2 = (ph2 >> 4) - 300;
   const int32_t p3 = ph3 >> 4;
-  for (int x = 0; x < W; x++) {
-    const int lx = (x + lox) & 63;
-    for (int y = 0; y < H; y++) {
+  for (int y = 0; y < H; y++) {
+    const uint8_t* const lace = LACE + (((y + loy) & 127) << 6);
+    uint32_t busy = 0;
+    for (int x = 0; x < W; x++) {
       const int p = y * W + x;
+      // eight LEDs at a time: where no field and no overlay touches them, the sea is only the swell
+      if ((x & 7) == 0) busy = touched(p);
       const int32_t s1 = SIN[(x * 5 + y * 13 - p1) & 1023];
       const int32_t s2 = SIN[(x * -11 + y * 7 - p2) & 1023];
       const int32_t s3 = SIN[(x * 29 + y * 23 - p3) & 1023];
       int32_t v = (s1 * 3 + s2 * 2 + s3) >> 10;
-      const int32_t sl = SL[p];
+      const int32_t sl = busy != 0 ? SL[p] : 0;
       if (sl != 0) v = (v * (256 - sl)) >> 8;
       int32_t r = 12 + (v >> 4);
       int32_t g = 64 + ((v * 3) >> 4);
@@ -1515,60 +1529,64 @@ void draw() {
           b += 120;
         }
       }
-      const int32_t up = UP[p];
-      if (up != 0) {
-        const int32_t a = (up * 190) >> 8;
-        r += ((50 - r) * a) >> 8;
-        g += ((190 - g) * a) >> 8;
-        b += ((150 - b) * a) >> 8;
-      }
-      const int32_t wa = WA[p];
-      const int32_t wk = WK[p];
-      if (wa != 0 && (wk & 8) == 0) {
-        COL(wk & 7);
-        r += ((CR - r) * wa) >> 8;
-        g += ((CG - g) * wa) >> 8;
-        b += ((CB - b) * wa) >> 8;
-      }
-      const int32_t lt = LT[p];
-      if (lt != 0) {
-        r += ((200 - r) * lt) >> 8;
-        g += ((225 - g) * lt) >> 8;
-        b += ((235 - b) * lt) >> 8;
-      }
-      const int32_t fo = FO[p];
-      if (fo != 0) {
-        const int32_t l = LACE[(((y + loy) & 127) << 6) + lx];
-        // the holes open as the froth thins, but a strand never gets narrower than two LEDs;
-        // past that the strands only fade
-        int32_t h = 72 + ((fo * fo * fo) >> 16);
-        if (h > 176) h = 176;
-        int32_t a = fo >> 4;
-        if (l < h) {
-          int32_t e = (h - l) << 2;
-          if (e > 255) e = 255;
-          a += (e * (fo > 63 ? 255 : fo << 2)) >> 8;
+      if (busy != 0) {
+        const int32_t up = UP[p];
+        if (up != 0) {
+          const int32_t a = (up * 190) >> 8;
+          r += ((50 - r) * a) >> 8;
+          g += ((190 - g) * a) >> 8;
+          b += ((150 - b) * a) >> 8;
         }
-        if (a > 0) {
-          if (a > 255) a = 255;
-          r += ((245 - r) * a) >> 8;
-          g += ((250 - g) * a) >> 8;
-          b += ((248 - b) * a) >> 8;
+        const int32_t wa = WA[p];
+        const int32_t wk = WK[p];
+        if (wa != 0 && (wk & 8) == 0) {
+          COL(wk & 7);
+          r += ((CR - r) * wa) >> 8;
+          g += ((CG - g) * wa) >> 8;
+          b += ((CB - b) * wa) >> 8;
+        }
+        const int32_t lt = LT[p];
+        if (lt != 0) {
+          r += ((200 - r) * lt) >> 8;
+          g += ((225 - g) * lt) >> 8;
+          b += ((235 - b) * lt) >> 8;
+        }
+        const int32_t fo = FO[p];
+        if (fo != 0) {
+          const int32_t l = lace[(x + lox) & 63];
+          // the holes open as the froth thins, but a strand never gets narrower than two LEDs;
+          // past that the strands only fade
+          int32_t h = 72 + ((fo * fo * fo) >> 16);
+          if (h > 176) h = 176;
+          int32_t a = fo >> 4;
+          if (l < h) {
+            int32_t e = (h - l) << 2;
+            if (e > 255) e = 255;
+            a += (e * (fo > 63 ? 255 : fo << 2)) >> 8;
+          }
+          if (a > 0) {
+            if (a > 255) a = 255;
+            r += ((245 - r) * a) >> 8;
+            g += ((250 - g) * a) >> 8;
+            b += ((248 - b) * a) >> 8;
+          }
+        }
+        const int32_t og = OG[p];
+        if (og != 0) {
+          r += ((255 - r) * og) >> 8;
+          g += ((255 - g) * og) >> 8;
+          b += ((252 - b) * og) >> 8;
+        }
+        if (wa != 0 && (wk & 8) != 0) {
+          COL(wk & 7);
+          r += ((CR - r) * wa) >> 8;
+          g += ((CG - g) * wa) >> 8;
+          b += ((CB - b) * wa) >> 8;
         }
       }
-      const int32_t og = OG[p];
-      if (og != 0) {
-        r += ((255 - r) * og) >> 8;
-        g += ((255 - g) * og) >> 8;
-        b += ((252 - b) * og) >> 8;
-      }
-      if (wa != 0 && (wk & 8) != 0) {
-        COL(wk & 7);
-        r += ((CR - r) * wa) >> 8;
-        g += ((CG - g) * wa) >> 8;
-        b += ((CB - b) * wa) >> 8;
-      }
-      PFCanvas::setPixel(x, y, TONE[r < 0 ? 0 : r > 511 ? 511 : r], TONE[g < 0 ? 0 : g > 511 ? 511 : g], TONE[b < 0 ? 0 : b > 511 ? 511 : b]);
+      // every channel stays inside 0..255: the swell keeps v within -96..96, a glint lifts it
+      // below 230, and each layer after that only moves a channel toward a colour of 0..255
+      PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }
   PFCanvas::present();
