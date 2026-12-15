@@ -8,8 +8,9 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, moves up to 36 kites, each with one integer
-// square root against its line, and tests every pair of lines for a crossing
+// LEDs. A step, 60 a second, moves up to 36 kites, each with an integer
+// square root against its line and one more for its aim when it is not
+// hunting, and tests every pair of lines for a crossing
 // with cross products and one division where they do cross. A frame paints
 // the kites far to near over the sky: each kite's line as up to 200 points
 // on a curve, found by forward differences, and its tail as a chain of 12
@@ -169,11 +170,15 @@ static void readKnobs() {
 // 3 at 0, 20 at the opening, 36 at 4
 static inline int32_t countOf() { return k2V <= 4096 ? 3 + ((k2V * 17) >> 12) : 20 + (((k2V - 4096) * 16) >> 12); }
 static inline int32_t tauOf(int32_t i) { return clampI(96 + ((k1V * 176) >> 12) + toff_[i], 0, 256); }
-static inline int32_t aggOf() { return 40 + (((k3V + 4096) * 184) >> 13); }
-// 0 at -1, 40 at -0.5, 96 at the opening, 256 at 1
+static inline int32_t aggOf() {
+  const int32_t e = (k3V + 4096) >> 5;
+  return (e * e) >> 8;  // 0 at -1, 64 at the opening, 256 at 1
+}
+// 0 at -1, 10 at -0.5, 48 at the opening, 256 at 1
 static inline int32_t edgeOf() {
   const int32_t e = (k3V + 4096) >> 5;
-  return ((e * e) >> 9) + (e >> 1);
+  const int32_t e2 = (e * e) >> 8;
+  return (e2 + ((e2 * e) >> 8)) >> 1;
 }
 
 static void launch(int32_t i, bool inAir) {
@@ -274,6 +279,19 @@ static void flyStep(int32_t i, int32_t n) {
   else if (y < 3 << 8) ty = 50 << 8;    // too high: down
   if (x < -(6 << 8)) tx = 20 << 8;
   else if (x > 70 << 8) tx = 44 << 8;
+  if (j < 0) {
+    // the line is only so long: a flyer not hunting aims a little inside its reach
+    const int32_t rx = (tx - ax_[i]) >> 4;
+    const int32_t ry = (ty - AY) >> 4;
+    const int32_t rd = isqrt(rx * rx + ry * ry);
+    const int32_t rr = (R_[i] >> 4) - (10 << 4);
+    if (rd > rr) {
+      tx = ax_[i] + (rx * rr) / rd * 16;
+      ty = AY + (ry * rr) / rd * 16;
+    }
+    // there: the flyer picks the next place soon
+    if (iabs(tx - x) + iabs(ty - y) < 6 << 8 && planT_[i] > 20) planT_[i] = 20;
+  }
   const int32_t want = angleOf((tx - x) >> 4, (ty - y) >> 4);
   int32_t hd = hd_[i];
   const int32_t e = ((want - hd + 2048) & 4095) - 2048;
@@ -284,7 +302,7 @@ static void flyStep(int32_t i, int32_t n) {
   int32_t dh = 0;
   if (!pull) dh += sh((e > 0 ? SPIN : -SPIN) * fighter, 8);
   else dh += sh(sh(e, 4) * fighter, 8);
-  dh += sh(eu * tau, 12);
+  if (pull) dh += sh(eu * tau, 12); // on a slack line nothing holds it into the wind
   dh += sh(SIN[(ph_[i] + steps * 9) & 4095] * tau, 19);
   hd = (hd + dh) & 4095;
   hd_[i] = hd;

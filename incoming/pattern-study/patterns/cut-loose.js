@@ -17,7 +17,7 @@
 // Knob 4: Hour. Where the sun stands. At -1 it is high behind the viewer and the kites are flat colour on a blue sky; at the opening it is low behind the kites and every paper glows with its spars dark inside it; at 1 it has set and the kites are shapes against the afterglow.
 //
 // What the picture is. Looking up into the sky from among the flyers, whose hands are below the panel. Each kite is a paper diamond on a line that comes up from the bottom edge, nearer kites larger, farther ones smaller and paler in the haze. Where two lines cross and are moving, powdered glass glints at the crossing; when one line parts, its kite tumbles away and shrinks, the cut line hanging under it, the rest of the line falls slack, and a new kite of that flyer climbs from the bottom.
-// The model. Integers, 60 steps a second, positions in 256ths of an LED. A kite is a point held within its line's length of a hand 14 LEDs below the panel, and its flyer keeps it over their own part of the sky unless they go hunting. Its flyer wants its nose toward a target: a point in the sky, or a point just under another kite on that kite's line. A fighter is pulled while its nose points within 30 degrees of the target and then moves along its nose; otherwise it is slack, spins toward the target's direction a turn in 1.1 seconds and drifts with the wind. A tail turns the nose up into the wind and slows the spin in proportion. Two lines crossing on the panel wear each other in proportion to how fast both kites move; the one that wears past its strength parts at the crossing.
+// The model. Integers, 60 steps a second, positions in 256ths of an LED. A kite is a point held within its line's length of a hand 14 LEDs below the panel, and its flyer keeps it over their own part of the sky unless they go hunting. Its flyer wants its nose toward a target: a point in the sky, or a point just under another kite on that kite's line. A fighter is pulled while its nose points within 30 degrees of the target and then moves along its nose; otherwise it is slack, spins toward the target's direction a turn in 1.1 seconds and drifts with the wind. A tail turns a pulled nose up into the wind and slows the spin in proportion; on a slack line nothing holds the nose. A flyer who is not hunting aims a little inside the line's reach and picks the next point on getting there; a hunter climbs to the end of the line to come down across the other one. Two lines crossing on the panel in the upper halves of both wear each other in proportion to how fast both kites move; the one that wears past its strength parts at the crossing.
 
 const W = 64;
 const H = 128;
@@ -232,11 +232,15 @@ function readKnobs(st, kv) {
 // 3 at 0, 20 at the opening, 36 at 4
 const countOf = (st) => (st.k2 <= 4096 ? 3 + ((st.k2 * 17) >> 12) : 20 + (((st.k2 - 4096) * 16) >> 12));
 const tauOf = (st, i) => clamp(96 + ((st.k1 * 176) >> 12) + st.toff[i], 0, 256);
-const aggOf = (st) => 40 + (((st.k3 + 4096) * 184) >> 13);
-// 0 at -1, 40 at -0.5, 96 at the opening, 256 at 1
+const aggOf = (st) => {
+  const e = (st.k3 + 4096) >> 5;
+  return (e * e) >> 8; // 0 at -1, 64 at the opening, 256 at 1
+};
+// 0 at -1, 10 at -0.5, 48 at the opening, 256 at 1
 const edgeOf = (st) => {
   const e = (st.k3 + 4096) >> 5;
-  return ((e * e) >> 9) + (e >> 1);
+  const e2 = (e * e) >> 8;
+  return (e2 + ((e2 * e) >> 8)) >> 1;
 };
 
 function launch(st, i, inAir) {
@@ -337,6 +341,19 @@ function flyStep(st, i, n) {
   else if (y < 3 << 8) ty = 50 << 8; // too high: down
   if (x < -6 << 8) tx = 20 << 8;
   else if (x > 70 << 8) tx = 44 << 8;
+  if (j < 0) {
+    // the line is only so long: a flyer not hunting aims a little inside its reach
+    const rx = (tx - st.ax[i]) >> 4;
+    const ry = (ty - AY) >> 4;
+    const rd = isqrt(rx * rx + ry * ry);
+    const rr = (st.R[i] >> 4) - (10 << 4);
+    if (rd > rr) {
+      tx = st.ax[i] + ((rx * rr) / rd | 0) * 16;
+      ty = AY + ((ry * rr) / rd | 0) * 16;
+    }
+    // there: the flyer picks the next place soon
+    if (iabs(tx - x) + iabs(ty - y) < 6 << 8 && st.planT[i] > 20) st.planT[i] = 20;
+  }
   const want = angleOf((tx - x) >> 4, (ty - y) >> 4);
   let hd = st.hd[i];
   const e = ((want - hd + 2048) & 4095) - 2048;
@@ -347,7 +364,7 @@ function flyStep(st, i, n) {
   let dh = 0;
   if (!pull) dh += sh((e > 0 ? SPIN : -SPIN) * fighter, 8);
   else dh += sh(sh(e, 4) * fighter, 8);
-  dh += sh(eu * tau, 12);
+  if (pull) dh += sh(eu * tau, 12); // on a slack line nothing holds it into the wind
   dh += sh(SIN[(st.ph[i] + st.steps * 9) & 4095] * tau, 19);
   hd = (hd + dh) & 4095;
   st.hd[i] = hd;
