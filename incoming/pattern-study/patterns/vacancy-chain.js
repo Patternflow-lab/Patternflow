@@ -1292,8 +1292,10 @@ function limbs(st, c, px, py, ang, La, R, bareBody) {
     blob(x, y, rad, r, gg, bb);
   };
   if (bareBody) {
-    at(-((R * 120) >> 8), 0, (R * 150) >> 8, 238, 172, 152); // the soft curled body
-    at(0, 0, (R * 100) >> 8, 214, 104, 74);
+    // the soft body curls back and to one side, about as long as the shell it left
+    at(-((R * 290) >> 8), (R * 90) >> 8, (R * 120) >> 8, 224, 150, 134);
+    at(-((R * 130) >> 8), (R * 20) >> 8, (R * 170) >> 8, 238, 172, 152);
+    at(0, 0, (R * 110) >> 8, 214, 104, 74);
   }
   const claw = (st.cc[c] * 46) >> 8;
   for (let side = -1; side <= 1; side += 2)

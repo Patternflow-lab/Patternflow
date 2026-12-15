@@ -1145,8 +1145,10 @@ static void limbs(int32_t c, int32_t px, int32_t py, int32_t ang, int32_t La, in
   const int32_t S = sn(ang);
   const int32_t g = cg[c];
   if (bareBody) {
-    limbAt(px, py, C, S, -((R * 120) >> 8), 0, (R * 150) >> 8, 238, 172, 152);
-    limbAt(px, py, C, S, 0, 0, (R * 100) >> 8, 214, 104, 74);
+    // the soft body curls back and to one side, about as long as the shell it left
+    limbAt(px, py, C, S, -((R * 290) >> 8), (R * 90) >> 8, (R * 120) >> 8, 224, 150, 134);
+    limbAt(px, py, C, S, -((R * 130) >> 8), (R * 20) >> 8, (R * 170) >> 8, 238, 172, 152);
+    limbAt(px, py, C, S, 0, 0, (R * 110) >> 8, 214, 104, 74);
   }
   const int32_t claw = (cc[c] * 46) >> 8;
   for (int32_t side = -1; side <= 1; side += 2)
