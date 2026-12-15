@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Field=-1..1, Balls=0..4, Shake=-1..1, Felt=-1..1
 //
-// Knob 1: Field. A magnet under the tray. At -1 it stands below the middle of the tray and tips every ball's poles upright, so they all push each other away and spread into a even lattice; at the opening there is none and the balls find each other head to tail; at 1 it lies along the tray and every chain stands up the panel.
-// Knob 2: Balls. How many are on the tray: sixteen at 0, fifty-six at the opening, a hundred and twenty-eight at 4. New ones are dropped where there is room and the newest are picked up first.
+// Knob 1: Field. A magnet under the tray. At -1 it stands below the middle of the tray and tips every ball's poles upright, so they all push each other away and spread into an even lattice; at the opening there is none and the balls find each other head to tail; at 1 it lies along the tray and every chain stands up the panel.
+// Knob 2: Balls. How many are on the tray: sixteen at 0, seventy-two at the opening, ninety-six at 4. New ones are dropped where there is room and the newest are picked up first.
 // Knob 3: Shake. How the tray is knocked. At -1 a light tap every half minute or so; at the opening a knock every six to twelve seconds that breaks the weaker links; at 1 it is rattled every second and the chains never last.
 // Knob 4: Felt. What lines the tray. At -1 bare steel, where the balls slide and a chain swings round until it closes on itself; at 1 thick felt, where a ball stops where it lands and the chains freeze into branched clumps.
 //
-// The tray. Every minute or two someone slaps it and every chain flies apart, and the balls snap back together within seconds. The panel opens on ten seconds after a knock, with the next one a few seconds away.
+// The tray. Every half minute to a minute someone slaps it, every chain flies apart and the balls snap back together within seconds, never quite as they were. At Shake -1 the slap is only a nudge. The panel opens ten seconds after the balls were tipped onto the tray, with the first knock a few seconds away.
 
 const W = 64;
 const H = 128;
@@ -33,7 +33,7 @@ const STEP = 4000; // one physics step, microseconds
 // balls on the tray at Balls 0 .. 4
 const NTAB = [16, 36, 72, 84, 96, 96];
 // the base time between knocks at Shake -1 .. 1, ms
-const KTAB = [24000, 15000, 8000, 3600, 1000, 1000];
+const KTAB = [24000, 14000, 6000, 2800, 1000, 1000];
 // the finishes: polished steel, brass, copper, black nickel, and how often each comes
 const FIN = [205, 210, 222, 238, 192, 98, 214, 124, 84, 118, 128, 150];
 const PICK = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 0, 1];
@@ -361,15 +361,17 @@ function step(st) {
   // the knocks: one every few seconds by Shake, and now and then a slap
   st.knock -= 4;
   if (st.knock <= 0) {
-    const base = interp(KTAB, st.k3s + 4096, 4);
+    const base = interp(KTAB, (st.k3s + 4096) * 2, 5);
     st.knock = base + (rnd() % base);
-    const a = 25000 + ((u3 * 25000) >> 13);
+    const a = 40000 + ((u3 * 30000) >> 10);
     knockTray(st, a, 3000);
   }
   st.slap -= 4;
   if (st.slap <= 0) {
-    st.slap = 60000 + (rnd() % 80000);
-    knockTray(st, 160000, 9000);
+    st.slap = 30000 + (rnd() % 30000);
+    let sa = 100000 + ((u3 * 75000) >> 10);
+    if (sa > 400000) sa = 400000;
+    knockTray(st, sa, 9000);
   }
 
   // the balls on the tray in order down it: they were last step, so this
@@ -454,10 +456,10 @@ function step(st) {
         st.py[j] += oy;
         st.px[i] -= ox;
         st.py[i] -= oy;
-        const vn = (((st.vx[j] - st.vx[i]) >> 4) * ux + ((st.vy[j] - st.vy[i]) >> 4) * uy) >> 10;
+        const vn = (((st.vx[j] - st.vx[i]) >> 6) * ux + ((st.vy[j] - st.vy[i]) >> 6) * uy) >> 8;
         if (vn < 0) {
-          const hx2 = ((vn >> 4) * ux) >> 11;
-          const hy2 = ((vn >> 4) * uy) >> 11;
+          const hx2 = ((vn >> 6) * ux) >> 9;
+          const hy2 = ((vn >> 6) * uy) >> 9;
           st.dvx[j] -= hx2;
           st.dvy[j] -= hy2;
           st.dvx[i] += hx2;

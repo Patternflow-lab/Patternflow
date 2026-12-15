@@ -9,13 +9,14 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The balls are integer and move in steps of 4 ms: each step sorts
-// them down the tray and every pair closer than ten LEDs reads 1/r, the pull
-// and the turn from three tables by r squared, then a contact pushes the pair
-// apart. A frame copies the tray, darkens each ball's shadow and lays each
-// ball from a 49 x 49 table of how it looks at that offset, only inside its
-// own 7 x 7 box. No libm call runs after setup(); setup() takes 48 KB from
-// PFMem (the tray and the frame) and 9.6 KB more for the ball tables.
+// Cost. The balls are integer and move in steps of 4 ms: each step keeps
+// them sorted down the tray and every pair closer than 6.5 LEDs reads 1/r,
+// the pull and the turn from three tables by r squared, then a contact
+// pushes the pair apart; the pairs out to ten LEDs are read every other step.
+// A frame copies the tray, darkens each ball's shadow and lays each ball from
+// 49 x 49 tables of how it looks at that offset, only inside its own 7 x 7
+// box. No libm call runs after setup(); setup() takes 48 KB from PFMem (the
+// tray and the frame) and 12 KB more for the ball and shadow tables.
 
 #pragma once
 #include <Arduino.h>
@@ -52,7 +53,7 @@ constexpr int KT = 2049600;
 constexpr int KH = 7690;
 
 static const int NTAB[6] = {16, 36, 72, 84, 96, 96};
-static const int KTAB[6] = {24000, 15000, 8000, 3600, 1000, 1000};
+static const int KTAB[6] = {24000, 14000, 6000, 2800, 1000, 1000};
 static const uint8_t FIN[12] = {205, 210, 222, 238, 192, 98, 214, 124, 84, 118, 128, 150};
 static const uint8_t PICK[16] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 0, 1};
 static const int LAMP[3] = {255, 246, 226};
@@ -354,15 +355,17 @@ static void step() {
 
   knockT -= 4;
   if (knockT <= 0) {
-    const int base = interp(KTAB, k3s + 4096, 4);
+    const int base = interp(KTAB, (k3s + 4096) * 2, 5);
     knockT = base + (int)(rnd() % (uint32_t)base);
-    const int a = 25000 + ((u3 * 25000) >> 13);
+    const int a = 40000 + ((u3 * 30000) >> 10);
     knockTray(a, 3000);
   }
   slapT -= 4;
   if (slapT <= 0) {
-    slapT = 60000 + (int)(rnd() % 80000u);
-    knockTray(160000, 9000);
+    slapT = 30000 + (int)(rnd() % 30000u);
+    int sa = 100000 + ((u3 * 75000) >> 10);
+    if (sa > 400000) sa = 400000;
+    knockTray(sa, 9000);
   }
 
   for (int a = 1; a < no; a++) {
@@ -433,10 +436,10 @@ static void step() {
         cpy[j] += oy;
         cpx[i] -= ox;
         cpy[i] -= oy;
-        const int vn = (((vx_[j] - vx_[i]) >> 4) * ux + ((vy_[j] - vy_[i]) >> 4) * uy) >> 10;
+        const int vn = (((vx_[j] - vx_[i]) >> 6) * ux + ((vy_[j] - vy_[i]) >> 6) * uy) >> 8;
         if (vn < 0) {
-          const int hx2 = ((vn >> 4) * ux) >> 11;
-          const int hy2 = ((vn >> 4) * uy) >> 11;
+          const int hx2 = ((vn >> 6) * ux) >> 9;
+          const int hy2 = ((vn >> 6) * uy) >> 9;
           dvx[j] -= hx2;
           dvy[j] -= hy2;
           dvx[i] += hx2;
