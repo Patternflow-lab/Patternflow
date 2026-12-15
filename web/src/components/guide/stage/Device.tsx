@@ -41,7 +41,8 @@ import {
 } from "./parts";
 import KitFx from "./KitFx";
 import { kitPress } from "./hand";
-import { kitState } from "../timing";
+import { buildClock, kitState } from "../timing";
+import { beatIndex } from "./build/beats";
 import { devkitMaterials } from "./kitMaterials";
 import { forgetPillSize, NO_POINTER, placeTag } from "./tags";
 import { VIEWS } from "./views";
@@ -161,7 +162,7 @@ const caseMaterial = () => plaMaterial();
 /** How fast the panel dies when its power is cut: the time to fall to a third, seconds. A supply's capacitors, not a fade — but not a cut frame either. */
 const POWER_OFF_S = 0.11;
 
-export default function Device() {
+export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
   const [ledGltf, caseGltf, pcbGltf, kitGltf] = useGLTF(DEVICE_MODELS, DRACO_URL);
   const scene = useMemo(() => {
     const root = new THREE.Group();
@@ -589,8 +590,9 @@ export default function Device() {
     downKey: ["", "", "", ""],
     downRun: [false, false, false, false],
   });
-  // The Build guide's Replay, as last seen (the DevKit's seating plays again).
-  const replaySeen = useRef(useGuideStore.getState().replay);
+  // Where the reader entered the DevKit's seating step from, including a
+  // direct link or a map jump (the previous step need not have played).
+  const previous = useRef({ build: undefined as string | undefined, replay: useGuideStore.getState().replay });
   const size = useThree((st) => st.size);
   // The knobs' top centres, world units (the stage's model group: geometry.ts).
   const knobTops = useMemo(() => [0, 1, 2, 3].map((i) => modelToWorld(knobWorldCenter(i, "model"))), []);
@@ -835,6 +837,19 @@ export default function Device() {
     {
       const sh = shown.current;
       const espTarget = s.esp ?? 0;
+      const seating = seatingStep(page, sceneId, step);
+      const last = previous.current;
+      if (page === "build" && reducedMotion) {
+        sh.esp = espTarget;
+        sh.back = espTarget > 0 ? 1 : 0;
+      } else if (seating && (last.build !== s.build || last.replay !== replay)) {
+        // Back from the power-on step holds the seated board. A direct
+        // visit or Replay starts with it in hand and the cover off.
+        const back = last.build === "firmware-3" && last.replay === replay;
+        sh.esp = sh.back = back ? 0 : 1;
+      }
+      last.build = s.build;
+      last.replay = replay;
       // How far each may go given where the other is.
       const espCap = sh.back >= 1 ? 1 : sh.back >= SLIDER_OFF ? DEVKIT_LIFT_END : 0;
       const backFloor = sh.esp > DEVKIT_LIFT_END ? 1 : sh.esp > 0 ? SLIDER_OFF : 0;
@@ -866,18 +881,13 @@ export default function Device() {
       // round the case and onto its pins is the step, so it waits in the
       // reader's hands until the camera has come round behind the case and
       // the card is on screen (it used to be home before the view arrived,
-      // and nothing moved for the rest of the step), and Replay takes it
-      // back out to play it again.
-      const seating = seatingStep(page, sceneId, step);
-      if (replay !== replaySeen.current) {
-        replaySeen.current = replay;
-        if (seating && espTarget === 0) sh.esp = 1;
-      }
+      // and nothing moved for the rest of the step). On a direct link,
+      // wait for the case and sockets to load as well.
       let holdKit = false;
       if (seating && espTarget === 0 && sh.esp === 1) {
         const behind = tmp.pos.copy(state.camera.position).sub(VIEWS.back.target).normalize().dot(VIEWS.back.dir);
         // Nearly there, not just past the case's side: the camera is still by the time the DevKit comes round.
-        holdKit = !cardIn || behind < 0.97;
+        holdKit = !cardIn || Math.floor(buildClock.t) !== beatIndex(s.build) || behind < 0.97;
       }
       const espGoal = holdKit ? sh.esp : Math.min(espTarget, espCap);
       if (espGoal !== sh.esp) {

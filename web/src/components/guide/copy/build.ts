@@ -129,7 +129,7 @@ export type BuildCopy = {
 };
 
 const REPO = "https://github.com/engmung/Patternflow";
-const BUILD_GUIDE_MD = `${REPO}/blob/main/BUILD_GUIDE.md`;
+export const BUILD_GUIDE_MD = `${REPO}/blob/main/BUILD_GUIDE.md`;
 const BLOB = `${REPO}/blob/main`;
 const TREE = `${REPO}/tree/main`;
 const PCBWAY = "https://www.pcbway.com/project/shareproject/Patternflow_An_LED_synthesizer_776d796c.html";
@@ -168,7 +168,7 @@ const en: BuildCopy = {
   opening: {
     kicker: "The guide · Build",
     title: "Build one from scratch.",
-    lede: "The board comes from a fab, the case from your printer, the parts from the parts list. Then about an hour of soldering and putting it together — shown here on the real parts, in the order it really happens.",
+    lede: "Order the board and print the case. Once the parts arrive, soldering and assembly take about an hour.",
     scroll: "Scroll",
     chapters: ["Gather", "Order & print", "Solder", "Into the case", "Wire", "Firmware", "Check & close"],
     back: { label: "All guides", to: "hub" },
@@ -277,19 +277,19 @@ const en: BuildCopy = {
           },
           {
             kicker: "J1 · J3 · J4",
-            title: "Then the header and the two terminals.",
+            title: "Fit the header and both terminals.",
             body: [
-              "J1, the 2×8 box header, goes beside the right-hand row of sockets, its notch toward them: the board prints hole! on that side.",
-              "The two screw terminals go in the bottom corners. Printed side up, encoders at the top: J4 on the left, its wire openings toward the bottom edge; J3 on the right, its openings the other way, up the board. J4 is the board's only power input.",
-              "Seat each one flush, then solder from the plain side: 16 joints for J1, two each for J3 and J4.",
+              "Printed side up, encoder holes at the top. Fit J1, the 2×8 box header, beside the right socket row. Face its notch toward the sockets, at the hole! mark.",
+              "Fit the screw terminals in the bottom corners. J4 goes on the left, wire openings down. J3 goes on the right, openings up. J4 is the board's only power input.",
+              "Seat each flush. Solder 16 pins on J1 and two each on J3 and J4 from the plain side.",
             ],
             extra: "build:order",
           },
           {
             kicker: "C11",
-            title: "The capacitor, the right way round.",
+            title: "Fit C11 just above J4.",
             body: [
-              "C11, the 1000 µF electrolytic, goes above J4. Its long lead is +: it goes in the hole marked + on the board, the one nearer the sockets. The stripe down the can marks −.",
+              "Put the long lead of the 1000 µF electrolytic capacitor in the + hole nearer the sockets. The stripe on the can marks −.",
               "Solder it, then trim the leads.",
             ],
             warn: "Before you solder, check the long lead is in +. Reversed, the capacitor fails.",
@@ -297,10 +297,10 @@ const en: BuildCopy = {
           },
           {
             kicker: "SW1–SW4",
-            title: "The encoders last, from the other side.",
+            title: "Encoders last, from the plain side.",
             body: [
-              "Turn the board over. The four encoders go in from the plain side: their bodies sit there, and their pins come through to the printed side, which says it four times: ENCODER FACING OTHER SIDE.",
-              "Solder the pins on the printed side.",
+              "Flip the board. Fit all four encoders with their bodies on the plain side.",
+              "Solder the pins where they come through on the printed side. It says ENCODER FACING OTHER SIDE four times.",
             ],
             warn: "Check the side twice before you solder each one. On the wrong side the shafts can't reach the front of the case, and a soldered encoder is very hard to get back out.",
             extra: "build:order",
@@ -336,9 +336,9 @@ const en: BuildCopy = {
             kicker: "Power lead",
             title: "The lead goes in before the board.",
             body: [
-              "Cut the USB cable, keeping the power-bank end. Strip only its red (+5 V) and black (GND) wires.",
-              "Thread the cut end through the small cable hole first, from the power-bank compartment up into the board bay, right below J4's place. Not the wide opening beside it, if your case has one.",
-              "Board still outside the case, clamp them into J4, red to the +5v side. Tug each wire.",
+              "Cut the USB cable. Keep the power-bank end. Strip only red (+5 V) and black (GND).",
+              "Feed the cut end from the power-bank compartment up into the board bay through the small cable hole below J4. Not the wide opening beside it, if your case has one.",
+              "With the board still outside, clamp both wires in J4, red to +5v. Tug each wire.",
             ],
             warn: "J4 is the only way power gets in. Never through the DevKit's USB ports.",
             extra: "build:j4",
@@ -380,8 +380,8 @@ const en: BuildCopy = {
             kicker: "J3",
             title: "The panel's power into J3.",
             body: [
-              "Plug the panel's power cable into the 4-pin power header on the panel's back, just below the middle, and clamp its other end into J3: red to the side marked +5v, black to GND.",
-              "J3 is J4's mirror image. From this side J3's +5v is on the left and J4's on the right, so go by the +5v mark, not by left and right.",
+              "Plug the power cable into the 4-pin power header just below the middle of the panel's back. Clamp the other end in J3, red to +5v and black to GND.",
+              "Follow the +5v marks. From behind, they're on opposite sides, left on J3 and right on J4.",
             ],
             warn: "Reversed, J3 can destroy the panel. Look twice before it ever gets power.",
             extra: "build:j3",
@@ -398,10 +398,11 @@ const en: BuildCopy = {
         steps: [
           {
             kicker: "Flash",
-            title: "Flash it in the Play guide.",
+            title: "Flash the DevKit in Play 01.",
             body: [
-              "The DevKit is flashed on its own, out of the board, from desktop Chrome or Edge, through its left USB port. The Play guide's 01 Flash goes in this order: hold BOOT, tap RST, let go, and only then press Flash Patternflow.",
-              "After the install the Wi-Fi step usually doesn't appear, and that's expected: press RST, press Flash Patternflow again, pick the port and choose Connect to Wi-Fi, on 2.4 GHz. Or leave it for later: a lit panel with no Wi-Fi raises a network of its own.",
+              "Keep the DevKit off the board. Use its left USB port and desktop Chrome or Edge. Hold BOOT and tap RST. Release BOOT before pressing Flash Patternflow.",
+              "The Wi-Fi step usually stays hidden after install. Tap RST and press Flash Patternflow again. Pick the port and choose Connect to Wi-Fi (2.4 GHz).",
+              "You can skip Wi-Fi. Once lit, the panel starts its own network if it can't connect.",
             ],
             extra: "build:handoff",
           },
@@ -417,9 +418,9 @@ const en: BuildCopy = {
             kicker: "First light",
             title: "Plug in the power bank.",
             body: [
-              "Slide the power bank into its compartment and plug in the J4 lead. Within a second or two the panel lights with Origin.",
-              "One pattern is right, not a failed install. The Basics pack goes on in the Play guide's 03.",
-              "Skipped the Wi-Fi, or it didn't take? Give it 15 seconds, then hold K2, the top-left shaft from the front, for a second: the panel shows HOTSPOT and the name of the network it raised. Play 01's last step, the one after where you stopped, shows how to join it.",
+              "Slide the power bank into its bay and plug in the J4 lead. Origin lights up in 1–2 seconds.",
+              "One pattern is normal. Add the Basics pack in Play 03.",
+              "Skipped Wi-Fi or couldn't connect? Wait 15 seconds. Hold K2, the top-left shaft from the front, for a second. The panel shows HOTSPOT and its network name. The last step of Play 01, right after your stop, shows how to join.",
             ],
             extra: "build:linksPlay03",
           },
@@ -602,7 +603,7 @@ const ko: BuildCopy = {
   opening: {
     kicker: "가이드 · 조립",
     title: "처음부터 직접 만들어요.",
-    lede: "기판은 제작 업체에 맡기고 케이스는 3D 프린터로 뽑고 부품은 목록대로 준비해요. 손으로 납땜하고 조립하는 데는 한 시간쯤 걸려요. 실제 부품을 실제 조립 순서 그대로 보여줘요.",
+    lede: "기판을 주문하고 케이스를 출력해요. 부품을 다 모으면 납땜과 조립에 한 시간쯤 걸려요.",
     scroll: "스크롤",
     chapters: ["부품", "주문과 출력", "납땜", "케이스", "배선", "펌웨어", "점검과 마무리"],
     back: { label: "가이드 전체", to: "hub" },
@@ -711,30 +712,30 @@ const ko: BuildCopy = {
           },
           {
             kicker: "J1 · J3 · J4",
-            title: "다음은 헤더와 나사 단자 두 개.",
+            title: "헤더와 나사 단자 두 개를 꽂아요.",
             body: [
-              "2×8 박스 헤더 J1은 오른쪽 소켓 줄 옆 자리에 꽂아요. 옆면의 파인 홈이 소켓 쪽을 향하면 돼요. 기판에도 그쪽에 hole!이라고 적혀 있어요.",
-              "나사 단자 두 개는 아래쪽 양 모서리에 꽂아요. 글씨 있는 면을 위로 두고 엔코더 자리가 위쪽으로 오게 놓았을 때 왼쪽이 J4, 오른쪽이 J3예요. 전선이 들어가는 입구는 J4가 기판 아래쪽 가장자리를 향하고 J3는 반대로 위쪽을 향해요. J4가 기판의 유일한 전원 입력이에요.",
-              "부품이 들뜨지 않게 기판에 밀착해 꽂고 글씨 없는 면에서 납땜해요. J1은 16핀, J3와 J4는 2핀씩이에요.",
+              "글씨가 보이게 엔코더 자리를 위로 놓아요. 오른쪽 소켓 줄 옆에 2×8 박스 헤더 J1을 꽂아요. 홈은 hole! 표시가 있는 소켓 쪽으로 향해요.",
+              "아래 왼쪽 모서리에 J4를, 오른쪽에 J3를 꽂아요. 전선 입구는 J4가 아래로, J3가 위로 향해요. J4가 기판의 유일한 전원 입력이에요.",
+              "기판에 바짝 붙인 뒤 글씨 없는 면에서 J1은 16핀, J3와 J4는 2핀씩 납땜해요.",
             ],
             extra: "build:order",
           },
           {
             kicker: "C11",
-            title: "커패시터는 극성을 맞춰서.",
+            title: "J4 바로 위에 C11을 꽂아요.",
             body: [
-              "1000 µF 전해 커패시터 C11은 J4 바로 위 자리에 꽂아요. 다리가 긴 쪽이 +예요. 소켓 쪽에 더 가까운 + 표시 구멍에 긴 다리를 넣으면 돼요. 몸통 옆면의 띠는 − 표시예요.",
-              "납땜한 뒤에 튀어나온 다리는 니퍼로 잘라 내요.",
+              "1000 µF 전해 커패시터의 긴 다리(+)를 소켓에 더 가까운 + 구멍에 넣어요. 몸통의 띠는 − 표시예요.",
+              "납땜한 뒤 튀어나온 다리는 니퍼로 잘라요.",
             ],
             warn: "납땜하기 전에 긴 다리가 + 구멍에 들어갔는지 확인해요. 극성을 반대로 달면 커패시터가 망가져요.",
             extra: "build:order",
           },
           {
             kicker: "SW1–SW4",
-            title: "엔코더는 마지막에 반대쪽 면에서.",
+            title: "엔코더는 마지막에 글씨 없는 면에서.",
             body: [
-              "이제 기판을 뒤집어요. 엔코더 네 개는 글씨 없는 면에서 꽂아야 해요. 엔코더 몸통이 글씨 없는 면에 놓이고 다리가 글씨 있는 면으로 올라오는 식이에요. 기판에도 ENCODER FACING OTHER SIDE라고 네 번 적혀 있어요.",
-              "올라온 다리는 글씨 있는 면에서 납땜해요.",
+              "기판을 뒤집고 엔코더 네 개를 꽂아요. 몸통은 글씨 없는 면에 놓여요.",
+              "다리가 나온 글씨 있는 면에서 납땜해요. 이쪽에 ENCODER FACING OTHER SIDE라고 네 번 적혀 있어요.",
             ],
             warn: "하나 납땜할 때마다 방향이 맞는지 두 번 확인해요. 반대 면에 달면 축이 케이스 앞으로 나오지 못하는데 한번 납땜한 엔코더는 도로 빼내기가 정말 힘들어요.",
             extra: "build:order",
@@ -768,11 +769,11 @@ const ko: BuildCopy = {
           },
           {
             kicker: "전원선",
-            title: "전원선은 기판을 넣기 전에 먼저.",
+            title: "기판보다 전원선을 먼저 넣어요.",
             body: [
-              "보조배터리에 꽂을 플러그 쪽을 남기고 USB 케이블을 잘라요. 겉피복을 벗긴 뒤 빨간 선(+5 V)과 검은 선(GND) 두 가닥만 끝을 까 두고 나머지 선은 안 써요.",
-              "자른 전선 끝을 먼저 작은 케이블 구멍에 통과시켜요. 보조배터리 칸에서 기판 칸 쪽으로 밀어 올리면 J4 자리 바로 아래로 올라와요. 그 옆에 넓은 구멍이 있는 케이스도 있는데, 거기가 아니에요.",
-              "기판을 케이스에 넣기 전에 밖에서 전선 두 가닥을 J4 단자에 먼저 물려요. 빨간 선이 +5v 표시 쪽이에요. 나사를 조인 뒤 한 가닥씩 당겨 봐서 빠지지 않는지 확인해요.",
+              "보조배터리 쪽 플러그를 남기고 USB 케이블을 잘라요. 겉피복을 벗기고 빨간 선(+5 V)과 검은 선(GND)만 끝을 까요.",
+              "보조배터리 칸에서 J4 바로 아래 작은 케이블 구멍으로 자른 끝을 밀어 올려 기판 칸에 넣어요. 옆에 넓은 구멍이 있는 케이스도 있는데, 거기가 아니에요.",
+              "기판은 케이스 밖에 둔 채 두 선을 J4에 물려요. 빨간 선은 +5v 쪽이에요. 나사를 조이고 한 가닥씩 당겨 빠지지 않는지 봐요.",
             ],
             warn: "전원이 들어가는 길은 J4 하나뿐이에요. DevKit의 USB 포트로는 절대 넣지 않아요.",
             extra: "build:j4",
@@ -814,8 +815,8 @@ const ko: BuildCopy = {
             kicker: "J3",
             title: "패널 전원선은 J3에 물려요.",
             body: [
-              "패널 뒷면 가운데 바로 아래의 4핀 전원 단자에 전원 케이블을 꽂고 반대쪽 두 가닥을 J3에 물려요. 빨간 선은 +5v 표시 쪽, 검은 선은 GND 쪽이에요.",
-              "J3와 J4는 방향이 서로 반대예요. 뒤에서 볼 때 J3는 왼쪽이 +5v이고 J4는 오른쪽이 +5v이니 좌우 위치로 외우지 말고 기판에 적힌 +5v 표시를 보고 맞춰요.",
+              "패널 뒷면 가운데 바로 아래 4핀 전원 단자에 케이블을 꽂아요. 반대쪽 두 가닥은 J3에 물려요. 빨간 선은 +5v, 검은 선은 GND예요.",
+              "뒤에서 보면 +5v가 J3는 왼쪽, J4는 오른쪽이에요. 방향이 서로 반대니 기판의 +5v 표시를 보고 맞춰요.",
             ],
             warn: "극성을 거꾸로 물리면 패널이 바로 타 버릴 수 있어요. 전원을 넣기 전에 꼭 두 번 확인해요.",
             extra: "build:j3",
@@ -832,10 +833,11 @@ const ko: BuildCopy = {
         steps: [
           {
             kicker: "굽기",
-            title: "펌웨어는 연주 가이드에서 구워요.",
+            title: "연주 가이드 01장에서 구워요.",
             body: [
-              "아직 기판에 꽂지 않은 DevKit의 왼쪽 USB 포트를 컴퓨터에 연결하고 데스크톱 크롬이나 엣지에서 따로 구워요. 연주 가이드 01장의 순서대로 BOOT를 누른 채 RST를 한 번 눌렀다 떼고 BOOT에서 손을 뗀 다음 Flash Patternflow를 눌러요.",
-              "설치가 끝난 직후에는 대개 와이파이 설정 창이 바로 뜨지 않아요. 원래 그러니 RST를 한 번 누른 뒤 다시 Flash Patternflow를 눌러 포트를 잡고 Connect to Wi-Fi로 2.4 GHz 와이파이를 연결해요. 지금 건너뛰어도 괜찮아요. 와이파이를 못 찾은 패널은 켜진 뒤에 자체 핫스팟을 직접 띄워요.",
+              "DevKit은 기판에 꽂지 말고 왼쪽 USB 포트로 컴퓨터에 연결해요. 데스크톱 크롬이나 엣지를 열어요. BOOT를 누른 채 RST를 한 번 눌렀다 떼요. BOOT에서 손을 떼고 Flash Patternflow를 눌러요.",
+              "설치 직후엔 대개 와이파이 설정 창이 안 떠요. RST를 누르고 Flash Patternflow를 다시 눌러요. 포트를 고른 뒤 Connect to Wi-Fi로 2.4 GHz에 연결해요.",
+              "지금은 건너뛰어도 돼요. 와이파이에 연결되지 않으면 패널이 켜진 뒤 자체 핫스팟을 띄워요.",
             ],
             extra: "build:handoff",
           },
@@ -851,9 +853,9 @@ const ko: BuildCopy = {
             kicker: "첫 점등",
             title: "보조배터리를 연결해요.",
             body: [
-              "보조배터리를 수납칸에 밀어 넣고 J4 전원선을 꽂아요. 1~2초 안에 패널에 Origin 패턴이 켜져요.",
-              "처음엔 패턴이 하나만 들어 있는 게 정상이에요. 설치가 잘못된 게 아니에요. 나머지 Basics 팩은 연주 가이드 03장에서 넣어요.",
-              "와이파이 설정을 건너뛰었거나 연결이 안 됐다면 전원을 켜고 15초쯤 뒤에 앞면 왼쪽 위 축인 K2를 1초간 꾹 눌러 봐요. HOTSPOT이라는 글자와 패널이 띄운 네트워크 이름이 나타나는데 접속 방법은 아까 멈췄던 연주 01장의 마지막 단계에 나와 있어요.",
+              "보조배터리를 수납칸에 밀어 넣고 J4 전원선을 꽂아요. 1~2초 안에 Origin이 켜져요.",
+              "처음엔 패턴이 하나만 뜨는 게 정상이에요. Basics 팩은 연주 가이드 03장에서 넣어요.",
+              "와이파이를 건너뛰었거나 연결이 안 됐나요? 전원을 켜고 15초 뒤에 앞면 왼쪽 위 축 K2를 1초간 꾹 눌러요. HOTSPOT과 네트워크 이름이 떠요. 접속 방법은 아까 멈춘 연주 01장의 마지막 단계에 나와요.",
             ],
             extra: "build:linksPlay03",
           },

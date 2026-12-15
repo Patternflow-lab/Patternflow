@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { Component, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { preload } from "react-dom";
 import { hasWebGL } from "@/lib/webgl";
 import styles from "../Guide.module.css";
@@ -84,6 +84,45 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
   const entered = useGuideStore((s) => s.entered);
   const leaving = useGuideStore((s) => s.leaving);
   const hubTop = useGuideStore((s) => s.hubTop);
+  const buildLang = useGuideStore((s) => (s.page === "build" ? s.lang : null));
+  const canvas = useRef<HTMLDivElement>(null);
+
+  // Build has a place of its own for the device. Size the drawing buffer to
+  // that rectangle too. The step text can scroll without moving the canvas.
+  useLayoutEffect(() => {
+    if (screen !== "build" || !buildLang) return;
+    const box = canvas.current;
+    const slot = document.querySelector<HTMLElement>("[data-build-stage]");
+    if (!box || !slot) return;
+    const fit = () => {
+      const { left, top, width, height } = slot.getBoundingClientRect();
+      Object.assign(box.style, {
+        left: `${left}px`,
+        top: `${top}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+      });
+    };
+    fit();
+    const size = new ResizeObserver(fit);
+    size.observe(slot);
+    // An expanded or rotated stage can move without changing size.
+    const expanded = new MutationObserver(fit);
+    expanded.observe(slot, { attributes: true, attributeFilter: ["data-expanded"] });
+    const stop = useGuideStore.subscribe((s, before) => {
+      if (s.scene !== before.scene || s.step !== before.step) fit();
+    });
+    window.addEventListener("resize", fit);
+    window.addEventListener("scroll", fit, { passive: true });
+    return () => {
+      stop();
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("scroll", fit);
+      expanded.disconnect();
+      size.disconnect();
+      Object.assign(box.style, { left: "", top: "", width: "", height: "" });
+    };
+  }, [screen, buildLang]);
 
   // The stage loads the first time a page with the device is on screen, and stays.
   const [staged, setStaged] = useState(false);
@@ -98,9 +137,12 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
     if (!staged) return;
     for (const url of [...DEVICE_MODELS, ...DRACO_FILES]) preload(url, { as: "fetch", crossOrigin: "anonymous" });
   }, [staged]);
+  // On a phone the opening uses the hub's exploded device alone. Start
+  // the print plates and split case with the first visit to a step.
+  const bench = useGuideStore((s) => s.page === "build" && (!s.narrow || s.scene !== "opening"));
   useEffect(() => {
-    if (staged && page === "build") for (const url of BUILD_MODELS) preload(url, { as: "fetch", crossOrigin: "anonymous" });
-  }, [staged, page]);
+    if (staged && bench) for (const url of BUILD_MODELS) preload(url, { as: "fetch", crossOrigin: "anonymous" });
+  }, [staged, bench]);
   // No stage is coming: whoever waits for it (the first visit's counter) is told.
   useEffect(() => {
     if (entered && page !== "make" && !hasWebGL()) stageLoad.set({ failed: true });
@@ -127,8 +169,8 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
   // The document goes dark while the guide is open (darkDocument.ts).
   useDarkDocument();
 
-  // Narrow screen: the stage sits above the text instead of beside it.
-  useEffect(() => {
+  // Decide before the first model preloads.
+  useLayoutEffect(() => {
     const onResize = () => useGuideStore.getState().setNarrow(window.innerWidth < 900);
     onResize();
     window.addEventListener("resize", onResize);
@@ -145,6 +187,7 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
   // Out of the guide altogether: the next visit starts from nothing.
   useEffect(
     () => () => {
+      stageLoad.set({ failed: false });
       useGuideStore.setState({ entered: false, preview: null, leaving: null, buildLive: false });
     },
     [],
@@ -163,7 +206,7 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
       <div className={styles.stage} aria-hidden="true" style={hubTop > 0 ? ({ "--hub-top": `${hubTop}px` } as CSSProperties) : undefined}>
         <div className={styles.stageGlow} />
         <div className={styles.hubGlow} />
-        <div className={styles.canvasBox}>
+        <div ref={canvas} className={styles.canvasBox}>
           {staged && (
             <StageGuard>
               <WorldStage />

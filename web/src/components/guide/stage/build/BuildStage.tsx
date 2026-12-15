@@ -58,11 +58,8 @@
 //     and only then takes itself off (store.setBuildLive), giving Device its
 //     objects back as it found them: nothing changes on screen when it goes.
 //     Coming back before that carries on from there.
-//   - Where the whole device is more than a couple of steps away — the guide
-//     left from its middle, or opened on a step in its middle — running the
-//     build through would be a second of parts flying past a camera that is
-//     going somewhere else: it cuts instead, with the canvas dipped to dark
-//     for the jump (store.requestCut).
+//   - Leaving mid-build, it cuts to the whole device with the canvas
+//     dipped to dark for the jump (store.requestCut).
 //
 // What a step in scenes/build.ts sets for this stage (the rest of a Step is
 // Play's: scenes.ts):
@@ -116,6 +113,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { getSim, useGuideStore } from "../../store";
 import { buildClock } from "../../timing";
+import { stageLoad } from "../../ui/stageLoad";
 import { stepOf } from "../../scenes";
 import { type ExplodePart, explodeState, partOffset } from "../explodeParts";
 import { DRACO_URL, KNOB_PRESS, MODEL_OFFSET, MODEL_SCALE } from "../geometry";
@@ -271,7 +269,7 @@ const OVER_TOP = [52, 60, -9] as const;
 /** From here on the device is whole again: the last knob is on (check-5), the bench long gone. */
 const WHOLE_AGAIN = at("next");
 
-/** Further than this (beats) from where the stage must be when the guide is opened or left, it cuts there instead of running through. */
+/** Further than this (beats) from where the stage must be when the guide is left, it cuts there instead of running through. */
 const CUT_FAR = 2;
 /** How long after asking for a cut the canvas is out, ms (Guide.module.css [data-cut]: 0.14 s). */
 const CUT_DARK_MS = 170;
@@ -1291,15 +1289,16 @@ export default function BuildStage() {
     };
   }, [gl, kit]);
 
-  // The timeline is not running once this is gone (timing.ts buildClock).
-  useEffect(
-    () => () => {
+  // The phone's opening can be ready before these models have loaded.
+  useEffect(() => {
+    stageLoad.set({ benchReady: true });
+    return () => {
+      stageLoad.set({ benchReady: false });
       buildClock.t = -1;
       buildFocus.on = false;
       settleIn(null, 0);
-    },
-    [],
-  );
+    };
+  }, []);
 
   // ── tags: DOM pills beside what they name ─────────────────────────────────
   const tagEls = useRef<Partial<Record<TagKey, { wrap: HTMLDivElement; pill: HTMLDivElement }>>>({});
@@ -1462,7 +1461,7 @@ export default function BuildStage() {
 
   // Frames since mount, for the one-off warm-up draw below.
   const warmed = useRef(0);
-  const clock = useRef({ beat: -1, start: 0, since: 0, t: -1, mounted: 0, replay: useGuideStore.getState().replay, heldOff: false, cutAt: 0, shown: NaN });
+  const clock = useRef({ beat: -1, start: 0, t: -1, replay: useGuideStore.getState().replay, heldOff: false, cutAt: 0, shown: NaN });
   const tmp = useMemo(
     () => ({
       a: pose(),
@@ -1630,70 +1629,37 @@ export default function BuildStage() {
 
     // ── where on the timeline ───────────────────────────────────────────────
     const dt = Math.min(rawDt, 0.1);
-    const { scene: sid, step, cardIn, replay, narrow } = useGuideStore.getState();
+    const { scene: sid, step, replay, narrow } = useGuideStore.getState();
     const s = stepOf(sid, step);
     let B = beatIndex(s.build);
     if (B < 0) B = sid === "next" ? BEATS.length - 1 : 0;
     const now = performance.now();
     const c = clock.current;
-    if (!c.mounted) c.mounted = now;
-    // The guide has been left: to the nearer end at which the device is whole.
-    if (!onPage) B = c.t >= WHOLE_AGAIN / 2 ? BEATS.length - 1 : 0;
-    if (B !== c.beat) {
-      // Forward, a step plays its own motion; back, it shows how it ends.
-      c.start = c.beat >= 0 && B < c.beat ? now - beatSeconds(B) * 1000 : now;
-      c.beat = B;
-      c.since = now;
-    }
-    // A step plays for its card. A chapter's first step is the current one
-    // from the chapter's title on, a screen and more before its card: until
-    // the card is on screen (store.ts cardIn) the beat waits at its start —
-    // the build as the last chapter left it — and plays when the reader gets
-    // there. Scrolling back up to the title winds it back, to play again.
-    //
-    // One thing does not wait for a card: the opening's device. It goes as
-    // the opening is left — the first sixth of gather-1, the case fading and
-    // the mat coming up — under the first chapter's title, while the camera
-    // comes down to the bench. Held for the card, it hung in the top of the
-    // bench's frame for as long as the title took to pass.
-    if (!cardIn && onPage) c.start = now - (B === beatIndex("gather-1") ? Math.min(now - c.since, (OPENING_GONE - G1) * beatSeconds(B) * 1000) : 0);
-    // "Replay" on the card: this step's motion again, from its start.
-    if (replay !== c.replay) {
-      c.replay = replay;
-      c.start = now;
-      c.t = B;
-    }
-    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    // On the guide, the step's own motion; off it, the end the build is being run to.
-    const target = onPage ? B + Math.min(0.999, (now - c.start) / 1000 / beatSeconds(B)) : B === 0 ? 0 : B + 0.999;
-    // It takes over a whole device: until told otherwise, the build stands at its opening.
-    if (c.t < 0) c.t = Math.min(target, 0.5);
-    const arriving = now - c.mounted < 700;
-    const far = (arriving || !onPage) && Math.abs(target - c.t) > CUT_FAR;
-    if (!far) c.cutAt = 0;
-    if (far) {
-      // Too much of the build lies between what is on stage and where it
-      // must be — the guide opened on a step in its middle (a link, Back,
-      // Forward), or left from one — to run through in view: a cut, made in
-      // the dark. The world dips the canvas (store.requestCut →
-      // Guide.module.css [data-cut]); the timeline jumps once it is out.
-      if (!c.cutAt) {
-        c.cutAt = now;
-        useGuideStore.getState().requestCut();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (onPage) {
+      // Take the chosen step directly, even if the last movement never
+      // finished. Previous shows where the last step left the board.
+      if (B !== c.beat || replay !== c.replay) {
+        c.start = B === c.beat - 1 && replay === c.replay ? now - beatSeconds(B) * 1000 : now;
+        c.beat = B;
+        c.replay = replay;
       }
-      if (now - c.cutAt >= CUT_DARK_MS) {
-        c.t = target;
-        c.cutAt = 0;
+      c.cutAt = 0;
+      c.t = B + (reduced ? beatStill(B) : Math.min(0.999, (now - c.start) / 1000 / beatSeconds(B)));
+    } else {
+      // Hand the device back at the nearer end of the timeline.
+      B = c.t >= WHOLE_AGAIN / 2 ? BEATS.length - 1 : 0;
+      const target = B === 0 ? 0 : B + 0.999;
+      const delta = target - c.t;
+      if (Math.abs(delta) > CUT_FAR) {
+        if (!c.cutAt) {
+          c.cutAt = now;
+          useGuideStore.getState().requestCut();
+        }
+        if (now - c.cutAt >= CUT_DARK_MS) c.t = target;
+      } else {
+        c.t += reduced ? delta : Math.sign(delta) * Math.min(Math.abs(delta), 2.6 * dt);
       }
-    } else if (arriving && onPage) c.t = target;
-    else if (reduced) c.t = onPage ? B + (cardIn ? beatStill(B) : 0) : target;
-    else {
-      const dlt = target - c.t;
-      // Its own pace forward within the beat; quick from another beat, and
-      // quick back to the beat's start.
-      const sameBeat = Math.floor(c.t) === B && dlt >= 0;
-      const rate = sameBeat ? 1.6 / beatSeconds(B) : Math.max(2.6, Math.abs(dlt) / 1.1);
-      c.t += Math.sign(dlt) * Math.min(Math.abs(dlt), rate * dt);
     }
     if (process.env.NODE_ENV !== "production") {
       // For the filming and measuring scripts (scratchpad build3d/): the

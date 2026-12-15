@@ -13,7 +13,7 @@ import Explode from "./Explode";
 import Fx from "./Fx";
 import StageHand from "./StageHand";
 import { smoothDamp, type Damp } from "./damp";
-import { explodeWanted } from "./explodeParts";
+import { explodeWanted, subscribeBuildApart } from "./explodeParts";
 import { MODEL_OFFSET, MODEL_SCALE } from "./geometry";
 import { hand } from "./hand";
 import { HUB_VIEWS } from "./hubViews";
@@ -26,7 +26,8 @@ import { getSim, useGuideStore } from "../store";
 import { stepOf, type DemoAction } from "../scenes";
 import { micReseatStep } from "../scenes/audio";
 import { buildClock, kitState } from "../timing";
-import { beatIndex } from "./build/beats";
+import { beatIndex, beatStill } from "./build/beats";
+import { subscribeTouch } from "./build/touchState";
 import { awayFraming, hubFraming, type Framing, type Free } from "../world/framing";
 
 // The stage: one canvas behind the whole guide. It is mounted once, above
@@ -151,7 +152,7 @@ const PILL_ROW = 30;
 // Where the step's card is when the reader is on that step (its block
 // centred; the opening at the top of the page), and so what it leaves free.
 // `headroom` is what a narrow screen keeps free under the top bar besides, px.
-function freeArea(scene: string, step: number, w: number, h: number, narrow: boolean, tallCards: boolean, headroom = 0): Free {
+function freeArea(scene: string, step: number, w: number, h: number, narrow: boolean, headroom: number): Free {
   const fallback: Free = narrow ? { l: 12, r: w - 12, t: 56, b: h * 0.5 } : { l: 24, r: w * 0.6, t: 64, b: h - 32 };
   const art = document.querySelector<HTMLElement>(`[data-scene="${scene}"] [data-step="${step}"]`);
   if (!art) return fallback;
@@ -172,12 +173,9 @@ function freeArea(scene: string, step: number, w: number, h: number, narrow: boo
   // A card taller than about two thirds of a phone's screen stands higher
   // than 36% when its block is centred. Play's are fitted as if it did not
   // (the device is big, and losing its foot to the card costs nothing).
-  // Build's tall cards are the ones with the most to see above them — which
-  // hole, which screw — so there the stage fits what is really left, down to
-  // a fifth of the screen.
   // With headroom the floor moves down by as much: the device keeps its size
   // and stands that much lower.
-  if (narrow) return { l: 12, r: w - 12, t: 56 + headroom, b: THREE.MathUtils.clamp(cardTop - 14, h * (tallCards ? 0.2 : 0.36) + headroom, h - 12) };
+  if (narrow) return { l: 12, r: w - 12, t: 56 + headroom, b: THREE.MathUtils.clamp(cardTop - 14, h * 0.36 + headroom, h - 12) };
   return { l: 24, r: THREE.MathUtils.clamp(cardLeft - 32, w * 0.35, w - 24), t: 64, b: h - 32 };
 }
 
@@ -235,6 +233,7 @@ type RigState = {
   oy: Damp;
   offset: { x: number; y: number };
   framing: Framing;
+  beat: number;
   freeKey: string;
   freeAge: number;
 };
@@ -255,6 +254,7 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     oy: { v: 0 },
     offset: { x: 0, y: 0 },
     framing: { free: { l: 0, r: 1, t: 0, b: 1 }, scale: 1 },
+    beat: -1,
     freeKey: "",
     freeAge: 0,
   });
@@ -272,8 +272,8 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
   );
 
   useFrame((state, rawDt) => {
-    const dt = Math.min(rawDt, 1 / 20);
     const { scene, step, narrow, handsOn, page, lang, hubTop } = useGuideStore.getState();
+    const dt = Math.min(rawDt, page === "build" ? 0.1 : 1 / 20);
     const s = stepOf(scene, step);
     // The hub, with Build pointed at: the device is coming apart (Explode),
     // and the camera goes round to where its layers show.
@@ -292,7 +292,9 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     const reassembling = ((scene === "flash" && step === 6) || micReseatStep(page, scene, step)) && !kitState.home;
     // A Build step with two places to look at on a narrow screen (scenes.ts
     // narrowLate): its second view from that far through its beat.
-    const late = narrow && s.narrowLate && s.build !== undefined && buildClock.t - beatIndex(s.build) >= s.narrowLate.from ? s.narrowLate.view : null;
+    const beat = beatIndex(s.build);
+    const phase = buildClock.t - beat;
+    const late = narrow && s.narrowLate && beat >= 0 && phase >= s.narrowLate.from && phase < 1 ? s.narrowLate.view : null;
     const view = apart ? HUB_VIEWS.exploded : VIEWS[(devkitView && !kitState.out) || reassembling ? "back" : (late ?? ((narrow && s.narrowView) || s.view))];
     const c = st.current;
     const cam = camera as THREE.PerspectiveCamera;
@@ -310,12 +312,14 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     // over the language switch. That row is kept free under the bar there.
     const headroom = narrow && s.lanes ? PILL_ROW : 0;
     if (key !== c.freeKey || ++c.freeAge > 45) {
-      c.framing =
-        page === "hub"
-          ? hubFraming(w, h, hubTop, narrow)
-          : page === "make"
-            ? awayFraming(w, h)
-            : { free: freeArea(scene, step, w, h, narrow, page === "build", headroom), scale: 1 };
+      if (page === "build") {
+        // The canvas already fits the space left for the model. Keep a row
+        // at the top for the knob names when the whole panel is in view.
+        const top = scene === "check" && step === 1 ? PILL_ROW : 4;
+        c.framing = { free: { l: 4, r: w - 4, t: top, b: h - 4 }, scale: 0.65 };
+      } else if (page === "hub") c.framing = hubFraming(w, h, hubTop, narrow);
+      else if (page === "make") c.framing = awayFraming(w, h);
+      else c.framing = { free: freeArea(scene, step, w, h, narrow, headroom), scale: 1 };
       c.freeKey = key;
       c.freeAge = 0;
     }
@@ -334,7 +338,20 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     const hy = ((free.b - free.t) / h) * view.fill;
     const wantR = Math.max(view.minR * scale, fitDistance(view.target, tmp.d, view.frame, tanHalf, w / h, hx, hy, tmp.fit));
 
-    if (!c.init) {
+    // Map jumps go straight to the part being fitted. On the next or
+    // previous button the camera still follows the work across the bench.
+    const snap = page === "build" && (reducedMotion || Math.abs(c.beat - beat) > 1);
+    c.beat = beat;
+    if (snap) {
+      c.init = true;
+      c.target.copy(view.target);
+      c.r = wantR;
+      c.az = wantAz;
+      c.el = wantEl;
+      c.offset.x = w / 2 - (free.l + free.r) / 2;
+      c.offset.y = h / 2 - (free.t + free.b) / 2;
+      c.vt[0].v = c.vt[1].v = c.vt[2].v = c.vr.v = c.vaz.v = c.vel.v = c.ox.v = c.oy.v = 0;
+    } else if (!c.init) {
       // Arrive from a little further out and round, once, on load.
       c.init = true;
       c.target.copy(view.target);
@@ -343,7 +360,7 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
       c.el = wantEl + 0.08;
     }
 
-    const smooth = reducedMotion ? 0.25 : handsOn ? 0.9 : 0.62;
+    const smooth = reducedMotion ? 0.25 : handsOn ? 0.9 : page === "build" ? 0.32 : 0.62;
     c.target.x = smoothDamp(c.target.x, view.target.x, c.vt[0], smooth, dt);
     c.target.y = smoothDamp(c.target.y, view.target.y, c.vt[1], smooth, dt);
     c.target.z = smoothDamp(c.target.z, view.target.z, c.vt[2], smooth, dt);
@@ -404,6 +421,8 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     c.offset.x = smoothDamp(c.offset.x, wantX, c.ox, 0.5, dt);
     c.offset.y = smoothDamp(c.offset.y, wantY, c.oy, 0.5, dt);
     cam.setViewOffset(w, h, c.offset.x, c.offset.y, w, h);
+    // Project this frame's part labels with the new view after a map jump.
+    if (page === "build") cam.updateMatrixWorld();
   });
 
   return null;
@@ -624,12 +643,62 @@ function debugFlags(): Set<string> {
 /** Make has the desk: how long the device takes to leave before the frame loop rests, ms (the canvas's fade is Guide.module.css's). */
 const REST_AFTER_MS = 1400;
 
+// A phone can rest while the reader solders. Keep drawing until the
+// movement and the camera springs have stopped. A step, a replay or a
+// highlight from the parts list can wake a resting canvas.
+function BuildFrames({ reducedMotion, bench }: { reducedMotion: boolean; bench: boolean }) {
+  const invalidate = useThree((s) => s.invalidate);
+  const size = useThree((s) => s.size);
+  const quiet = useRef(0);
+  useEffect(() => {
+    const wake = () => {
+      quiet.current = 0;
+      invalidate();
+    };
+    wake();
+    const guide = useGuideStore.subscribe(wake);
+    const touch = subscribeTouch(wake);
+    const opening = subscribeBuildApart(wake);
+    const mouse = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") wake();
+    };
+    window.addEventListener("pointermove", mouse, { passive: true });
+    return () => {
+      guide();
+      touch();
+      opening();
+      window.removeEventListener("pointermove", mouse);
+    };
+  }, [invalidate, size, reducedMotion, bench]);
+
+  useFrame((_, dt) => {
+    const { scene, step } = useGuideStore.getState();
+    const s = stepOf(scene, step);
+    const beat = beatIndex(s.build);
+    // The phone's opening has no timeline until the first visit to a step.
+    // Seating the DevKit, in turn, can outlast the timeline on a slow phone.
+    const still = (!bench && scene === "opening") ||
+      Math.abs(buildClock.t - (beat + (reducedMotion ? beatStill(beat) : 0.999))) < 0.0001;
+    const seating = s.build === "firmware-2" && !kitState.seated;
+    if (!still || seating || (s.spin && !reducedMotion) || s.power || s.flashing) quiet.current = 0;
+    else quiet.current += Math.min(dt, 0.1);
+    if (quiet.current < 2) invalidate();
+  });
+  return null;
+}
+
 export default function GuideCanvas() {
   const flags = debugFlags();
   const narrow = useGuideStore((s) => s.narrow);
   // The Build guide's stage: on with its guide, and off it until it has run
   // the build to the whole device and handed it back (store.buildLive).
   const building = useGuideStore((s) => s.page === "build" || s.buildLive);
+  const phoneBuild = useGuideStore((s) => s.page === "build" && s.narrow);
+  // Device and Explode can draw the opening alone. Once the bench has
+  // taken over the model it stays mounted to give the device back.
+  const opening = useGuideStore((s) => s.page === "build" && s.scene === "opening");
+  const [bench, setBench] = useState(false);
+  if (building && !bench && !(phoneBuild && opening)) setBench(true);
   // Make: the device has left. Once it has, nothing is drawn until it comes back.
   const away = useGuideStore((s) => s.page === "make");
   const [rested, setRested] = useState(false);
@@ -650,20 +719,25 @@ export default function GuideCanvas() {
     return () => mq.removeEventListener("change", set);
   }, []);
   // How much this machine draws (look/quality.ts): measured, and stepped down if its frames run long.
-  const quality = settingsFor(useTier(), narrow);
+  const quality = settingsFor(useTier(), narrow, phoneBuild);
   const shadows = !flags.has("noshadow");
 
   return (
     <Canvas
       camera={{ position: [4.2, 1.9, 11.6], fov: 26, near: 0.05, far: 100 }}
-      // A pointer is read by its place on the screen, where the canvas
-      // starts (it fills it, fixed): a touch on a knob lands on that knob's
-      // zone (Device.tsx), and its offset is from the zone's corner.
-      eventPrefix="client"
+      // Knob events land on a small zone over the canvas. Both that zone
+      // and the drawing have an offset on the Build page.
+      onCreated={({ setEvents }) => setEvents({
+        compute(event, state) {
+          const { width, height, left, top } = useGuideStore.getState().page === "build" ? state.gl.domElement.getBoundingClientRect() : state.size;
+          state.pointer.set(((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2);
+          state.raycaster.setFromCamera(state.pointer, state.camera);
+        },
+      })}
       dpr={[1, quality.dpr]}
       gl={{ antialias: false, alpha: true, powerPreference: "high-performance" }}
       flat
-      frameloop={away && rested ? "never" : "always"}
+      frameloop={away && rested ? "never" : phoneBuild ? "demand" : "always"}
       shadows={shadows ? { type: THREE.VSMShadowMap } : false}
     >
       <ambientLight intensity={0.18} color="#fef6e8" />
@@ -696,21 +770,22 @@ export default function GuideCanvas() {
       <StageFloor />
       <Suspense fallback={null}>
         <group scale={MODEL_SCALE} position={MODEL_OFFSET}>
-          <Device />
+          <Device reducedMotion={reducedMotion} />
         </group>
         {/* Straight after the device: each frame it adds to where the device
             has put its parts (the hub's answer to Build). */}
-        <Explode />
+        <Explode reducedMotion={reducedMotion} />
         <Warmup />
         {/* After the device, so each frame it moves the device's parts after
             the device has (it runs later in the frame loop). Its own
             boundary: the device stays on screen while it loads. */}
-        {building && (
+        {building && bench && (
           <Suspense fallback={null}>
             <BuildStage />
           </Suspense>
         )}
       </Suspense>
+      {phoneBuild && <BuildFrames reducedMotion={reducedMotion} bench={bench} />}
       <Director />
       <Fx />
       <CameraRig reducedMotion={reducedMotion} />
