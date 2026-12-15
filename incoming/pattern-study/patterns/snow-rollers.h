@@ -12,11 +12,12 @@
 // Cost. Everything is integer. The layer is a byte an LED with the
 // snowfall count it was last touched at, so the falling snow costs nothing
 // until a cell is read. A rolling roll caps the layer under its front half
-// with two dot products an LED of a small box. A frame shades each LED from
-// its four neighbours with one table lookup for the normal, looks five LEDs
-// towards the sun for the grooves' own shadow, reads the cloud lattice with
-// two smoothstep lerps and the drift with two table lerps, then paints the
-// rolls, their shadows and the flakes over small boxes.
+// with two dot products an LED of a small box. Each 20 ms step shades four
+// rows from their neighbours, with one table lookup for the normal and two
+// looks towards the sun for the grooves' own shadow, and works out eight rows
+// of cloud cover from the bent lattice with two smoothstep lerps. A frame
+// reads those caches, adds the drift with two table lerps when it is dry,
+// then paints the rolls, their shadows and the flakes over small boxes.
 
 #pragma once
 #include <Arduino.h>
@@ -48,8 +49,8 @@ constexpr int32_t DIR0 = 16384;
 constexpr int PREFILL = 9000;
 constexpr int RSTEP = 4;
 constexpr int CSTEP = 8;
-constexpr int CLX = 6;
-constexpr int CLY = 8;
+constexpr int CLX = 8;
+constexpr int CLY = 10;
 constexpr int32_t TX = CLX << 13;
 constexpr int32_t TY = CLY << 13;
 
@@ -67,6 +68,7 @@ static uint8_t ST1[64];
 static uint8_t ST2[256];
 static int32_t END[64];
 static int16_t SMO[256];
+static int16_t WX[TY >> 8], WY[TX >> 8];
 static uint8_t S1T[4096], S2T[4096];
 static int16_t TSR[256], TSG[256], TSB[256], TKR[256], TKG[256], TKB[256];
 static bool tabled = false;
@@ -107,6 +109,10 @@ static void tables() {
     }
   }
   for (int f = 0; f < 256; f++) SMO[f] = (int16_t)((f * f * (768 - 2 * f)) >> 16);
+  for (int k = 0; k < TY >> 8; k++)
+    WX[k] = (int16_t)((SIN[((k * 32) / 5) & 1023] * 1280 + SIN[(k * 16 + 300) & 1023] * 768) >> 14);
+  for (int k = 0; k < TX >> 8; k++)
+    WY[k] = (int16_t)((SIN[(k * 8) & 1023] * 1280 + SIN[(k * 16 + 700) & 1023] * 768) >> 14);
   for (int l = 0; l < 256; l++) {
     int32_t tr8 = 256, tg8 = 256, tb8 = 256;
     if (l < 60) {
@@ -201,7 +207,6 @@ static int32_t rx[NR], ry[NR], rdir[NR], rr[NR], rr2[NR], rlen[NR], rphi[NR], rt
 static int32_t fx[NF], fy[NF], fage[NF], flife[NF];
 static uint8_t CL[CLX * CLY];
 static int32_t cox = 0, coy = 0;
-static int32_t colI[W], colF[W];
 static int16_t HBS[(RSTEP + 4) * W];
 static int32_t ofx[3], ofy[3];
 static int32_t refRow = 0, cref = 0;
@@ -559,11 +564,11 @@ static void step() {
     int32_t r0 = TY - coy;
     if (r0 >= TY) r0 -= TY;
     r0 >>= 13;
-    for (int t = 0; t < 2; t++) {
+    for (int t = 0; t < 4; t++) {
       const int32_t i = rmod(CLX * CLY);
       const int32_t cx = i % CLX;
       const int32_t cy = i / CLX;
-      if (((cx - c0 + CLX) % CLX) > 3 || ((cy - r0 + CLY) % CLY) > 5) CL[i] = (uint8_t)rmod(256);
+      if (((cx - c0 + 1 + CLX) % CLX) > 5 || ((cy - r0 + 1 + CLY) % CLY) > 7) CL[i] = (uint8_t)rmod(256);
     }
   }
   ps1 = (ps1 + 5) & 65535;
@@ -748,22 +753,29 @@ static void light() {
 
 // the cloud cover for rows y0 .. y0 + n - 1
 static void clouds(int y0, int n) {
-  for (int x = 0; x < W; x++) {
-    int32_t v = (x << 8) - cox + TX;
-    if (v >= TX) v -= TX;
-    colI[x] = v >> 13;
-    colF[x] = SMO[(v >> 5) & 255];
-  }
   for (int y = y0; y < y0 + n; y++) {
-    int32_t v = (y << 8) - coy + TY;
-    if (v >= TY) v -= TY;
-    const int32_t r0 = (v >> 13) * CLX;
-    const int32_t r1 = r0 == (CLY - 1) * CLX ? 0 : r0 + CLX;
-    const int32_t fyy = SMO[(v >> 5) & 255];
+    int32_t uy = (y << 8) - coy + TY;
+    if (uy >= TY) uy -= TY;
+    const int32_t wx = WX[uy >> 8];
     for (int x = 0; x < W; x++) {
-      const int32_t ci = colI[x];
+      int32_t ux = (x << 8) - cox + TX;
+      if (ux >= TX) ux -= TX;
+      int32_t vx = ux + wx;
+      if (vx < 0)
+        vx += TX;
+      else if (vx >= TX)
+        vx -= TX;
+      int32_t vy = uy + WY[ux >> 8];
+      if (vy < 0)
+        vy += TY;
+      else if (vy >= TY)
+        vy -= TY;
+      const int32_t ci = vx >> 13;
       const int32_t cj = ci == CLX - 1 ? 0 : ci + 1;
-      const int32_t fxx = colF[x];
+      const int32_t fxx = SMO[(vx >> 5) & 255];
+      const int32_t r0 = (vy >> 13) * CLX;
+      const int32_t r1 = r0 == (CLY - 1) * CLX ? 0 : r0 + CLX;
+      const int32_t fyy = SMO[(vy >> 5) & 255];
       const int32_t a = CL[r0 + ci] * (256 - fyy) + CL[r1 + ci] * fyy;
       const int32_t b = CL[r0 + cj] * (256 - fyy) + CL[r1 + cj] * fyy;
       int32_t cl = ((a + (((b - a) * fxx) >> 8)) >> 8) - 130;

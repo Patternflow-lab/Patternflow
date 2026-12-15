@@ -31,8 +31,8 @@ const DIR0 = 16384; // the wind blows down the panel (Q16 turn)
 const PREFILL = 9000; // steps at most before the panel shows
 const RSTEP = 4; // rows of the field's light worked out again each step, all of it in 0.64 s
 const CSTEP = 8; // rows of the cloud cover worked out again each step, all of it in 0.32 s
-const CLX = 6;
-const CLY = 8;
+const CLX = 8;
+const CLY = 10;
 const TX = CLX << 13; // the cloud torus, Q8 LEDs, its lattice 32 LEDs apart
 const TY = CLY << 13;
 
@@ -46,6 +46,15 @@ for (let i = 0; i < 512; i++) {
 }
 const sinq = (a) => SIN[(a >> 6) & 1023]; // a in Q16 of a turn
 const cosq = (a) => SIN[((a >> 6) + 256) & 1023];
+
+// the cloud lattice is bent a little, so no shadow edge runs square to the panel:
+// across by up to 8 LEDs as the cloud row goes, along by up to 8 as its column goes
+const WX = new Int32Array(TY >> 8);
+const WY = new Int32Array(TX >> 8);
+for (let k = 0; k < TY >> 8; k++)
+  WX[k] = (SIN[Math.floor((k * 32) / 5) & 1023] * 1280 + SIN[(k * 16 + 300) & 1023] * 768) >> 14;
+for (let k = 0; k < TX >> 8; k++)
+  WY[k] = (SIN[(k * 8) & 1023] * 1280 + SIN[(k * 16 + 700) & 1023] * 768) >> 14;
 
 function isqrt(n) {
   let r = 0;
@@ -214,12 +223,10 @@ function newState() {
     fy: new Int32Array(NF),
     fage: new Int32Array(NF),
     flife: new Int32Array(NF),
-    // clouds: a lattice of 6 x 8 points 32 LEDs apart on a torus, carried along by the wind
+    // clouds: a lattice of 8 x 10 points 32 LEDs apart on a torus, carried along by the wind
     CL: new Uint8Array(CLX * CLY),
     cox: 0,
     coy: 0,
-    colI: new Int32Array(W),
-    colF: new Int32Array(W),
     rowI: new Int32Array(H),
     rowF: new Int32Array(H),
     // wind
@@ -639,11 +646,11 @@ function step(st) {
     let r0 = TY - st.coy;
     if (r0 >= TY) r0 -= TY;
     r0 >>= 13;
-    for (let t = 0; t < 2; t++) {
+    for (let t = 0; t < 4; t++) {
       const i = rmod(CLX * CLY);
       const cx = i % CLX;
       const cy = (i / CLX) | 0;
-      if (((cx - c0 + CLX) % CLX) > 3 || ((cy - r0 + CLY) % CLY) > 5) st.CL[i] = rmod(256);
+      if (((cx - c0 + 1 + CLX) % CLX) > 5 || ((cy - r0 + 1 + CLY) % CLY) > 7) st.CL[i] = rmod(256);
     }
   }
   // the sun wanders a little round the top left
@@ -684,26 +691,27 @@ function light(st) {
 
 // the cloud cover for rows y0 .. y0 + n - 1
 function clouds(st, y0, n) {
-  const colI = st.colI;
-  const colF = st.colF;
-  for (let x = 0; x < W; x++) {
-    let v = (x << 8) - st.cox + TX;
-    if (v >= TX) v -= TX;
-    colI[x] = v >> 13;
-    colF[x] = SMO[(v >> 5) & 255];
-  }
   const CL = st.CL;
   const FC = st.FC;
   for (let y = y0; y < y0 + n; y++) {
-    let v = (y << 8) - st.coy + TY;
-    if (v >= TY) v -= TY;
-    const r0 = (v >> 13) * CLX;
-    const r1 = r0 === (CLY - 1) * CLX ? 0 : r0 + CLX;
-    const fy = SMO[(v >> 5) & 255];
+    let uy = (y << 8) - st.coy + TY;
+    if (uy >= TY) uy -= TY;
+    const wx = WX[uy >> 8];
     for (let x = 0; x < W; x++) {
-      const ci = colI[x];
+      let ux = (x << 8) - st.cox + TX;
+      if (ux >= TX) ux -= TX;
+      let vx = ux + wx;
+      if (vx < 0) vx += TX;
+      else if (vx >= TX) vx -= TX;
+      let vy = uy + WY[ux >> 8];
+      if (vy < 0) vy += TY;
+      else if (vy >= TY) vy -= TY;
+      const ci = vx >> 13;
       const cj = ci === CLX - 1 ? 0 : ci + 1;
-      const fx = colF[x];
+      const fx = SMO[(vx >> 5) & 255];
+      const r0 = (vy >> 13) * CLX;
+      const r1 = r0 === (CLY - 1) * CLX ? 0 : r0 + CLX;
+      const fy = SMO[(vy >> 5) & 255];
       const a = CL[r0 + ci] * (256 - fy) + CL[r1 + ci] * fy;
       const b = CL[r0 + cj] * (256 - fy) + CL[r1 + cj] * fy;
       let cl = ((a + (((b - a) * fx) >> 8)) >> 8) - 130;
