@@ -94,8 +94,8 @@ static int32_t BS[W];
 static uint8_t* NZ = nullptr;
 static uint8_t* BG = nullptr;
 static uint8_t* GROUND = nullptr;  // 0 mud, 1 water, 2 stone
-static int16_t* SUNY = nullptr;    // the sun on surfaces, LED by LED, for this frame
-static int16_t* AMB = nullptr;     // the sky's light, LED by LED, 160..256
+static int16_t* SUNY = nullptr;    // the sun on surfaces, a pair of LEDs to a value, for this frame
+static int16_t* AMB = nullptr;     // the sky's light, the same way, 160..256
 static uint8_t* FB = nullptr;
 
 static uint32_t seed = 1;
@@ -105,6 +105,7 @@ static int32_t steps = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float sunK = 0.0f, boughsK = 2.0f, springK = 0.0f, thirstK = 0.06f;
 static int32_t nb = 0, yg = H, lk2 = -1, lyg = -1;
+static int32_t driftK = 0, roamK = 0, thirstP = 0, wooK = 0;  // the knobs' pull on a flight, read once a step
 static int32_t w1 = 0, w2 = 0, w3 = 0, wou = 0, wx = 0, cox = 0, coy = 0, fox = 0;
 static int32_t gust = 0;  // the wind in the canopy
 
@@ -283,8 +284,8 @@ static void layout() {
 
 // -------- the light --------
 
-static void light(int32_t sb) {
-  for (int32_t cy = 0; cy < LH; cy++)
+static void light(int32_t sb, int32_t part) {
+  for (int32_t cy = part * 8; cy < part * 8 + 8; cy++)
     for (int32_t cx = 0; cx < LW; cx++) {
       const int32_t X8 = cx * 1024 + 384;
       const int32_t Y8 = cy * 1024 + 384;
@@ -476,7 +477,7 @@ static void stepAgent(int32_t a) {
     if (x > (W - 6) << 8 && ch > 0) h += sh > 0 ? 48 : -48;
     if (y < 1024 && sh < 0) h += ch > 0 ? 40 : -40;
     if (y > yg8 - 1536 && sh > 0) h += ch > 0 ? -40 : 40;
-    const int32_t dr = lerpK(DRIFT, k3V);
+    const int32_t dr = driftK;
     if (dr) {
       // north-east is heading 3584
       const int32_t e = ((3584 - h + 2048) & 4095) - 2048;
@@ -490,10 +491,10 @@ static void stepAgent(int32_t a) {
     avy[a] = (int16_t)(avy[a] + ((vy - avy[a]) >> 3));
     // the flight runs out when the air has cooled it
     at[a]++;
-    if (aw[a] < TH_LAND << 8 && at[a] > lerpK(ROAM, k3V)) {
+    if (aw[a] < TH_LAND << 8 && at[a] > roamK) {
       as[a] = 2;
       pickSlot(a);
-    } else if (yg < H && rndInt(65536) < lerpK(THIRST, k4V)) {
+    } else if (yg < H && rndInt(65536) < thirstP) {
       as[a] = 3;
       const int32_t gx = 3 + rndInt(W - 6);
       atx[a] = gx << 8;
@@ -502,7 +503,7 @@ static void stepAgent(int32_t a) {
       if (gy < (yg << 8) + 384) gy = (yg << 8) + 384;
       if (gy > (H - 2) << 8) gy = (H - 2) << 8;
       aty[a] = gy;
-    } else if (rndInt(65536) < lerpK(WOO, k3V)) {
+    } else if (rndInt(65536) < wooK) {
       // a male catches a female close by
       for (int32_t k = 0; k < 6; k++) {
         const int32_t b = rndInt(NA);
@@ -602,7 +603,7 @@ static void step() {
     bph[b] = (bph[b] + 7 + b) & 4095;
     if (bp[b] < -15360) newBeam(b, 17920);
   }
-  if ((steps & 1) == 0) light(sb);
+  light(sb, steps & 3);  // a quarter of the grid each step
   // the wind gusts through the canopy and the boughs bob, the tips most
   gust += rndInt(129) - 64 - (gust >> 8);
   for (int32_t j = 0; j < nb; j++) {
@@ -660,6 +661,10 @@ static void step() {
       }
     }
   }
+  driftK = lerpK(DRIFT, k3V);
+  roamK = lerpK(ROAM, k3V);
+  thirstP = lerpK(THIRST, k4V);
+  wooK = lerpK(WOO, k3V);
   for (int32_t a = 0; a < NA; a++)
     if (as[a]) stepAgent(a);
   // the roost keeps its numbers: newcomers fly in, the extra fly out
@@ -760,8 +765,8 @@ void setup() {
   if (!NZ) NZ = grabMem<uint8_t>(N);
   if (!BG) BG = grabMem<uint8_t>(N * 3);
   if (!GROUND) GROUND = grabMem<uint8_t>(N);
-  if (!SUNY) SUNY = grabMem<int16_t>(N);
-  if (!AMB) AMB = grabMem<int16_t>(N);
+  if (!SUNY) SUNY = grabMem<int16_t>(N / 2);
+  if (!AMB) AMB = grabMem<int16_t>(N / 2);
   if (!FB) FB = grabMem<uint8_t>(N * 3);
   if (ready()) {
     // a smooth noise that wraps at 64 x 128, two octaves
@@ -811,12 +816,14 @@ void setup() {
             b = (b * 120) >> 8;
           }
         }
-        BG[i * 3] = (uint8_t)r;
-        BG[i * 3 + 1] = (uint8_t)g;
-        BG[i * 3 + 2] = (uint8_t)b;
+        BG[i * 3] = (uint8_t)((r * 208) >> 8);  // in the canopy's shade, whatever the cloud does
+        BG[i * 3 + 1] = (uint8_t)((g * 208) >> 8);
+        BG[i * 3 + 2] = (uint8_t)((b * 208) >> 8);
       }
     for (int32_t i = 0; i < N; i++) {
       GROUND[i] = 0;
+    }
+    for (int32_t i = 0; i < N / 2; i++) {
       SUNY[i] = 0;
       AMB[i] = 0;
     }
@@ -836,6 +843,7 @@ void setup() {
   for (int32_t i = 0; i < LW * LH; i++) sung[i] = hzg[i] = clg[i] = 0;
   for (int32_t x = 0; x < W; x++) wyc[x] = 0;
   steps = 0;
+  driftK = roamK = thirstP = wooK = 0;
   nb = 0;
   yg = H;
   lk2 = -1;
@@ -917,7 +925,7 @@ static void butterfly(int32_t x, int32_t y, int32_t ph, int32_t glide, int32_t t
 }
 
 static inline int32_t litAt(int32_t x, int32_t y) {
-  return SUNY[(y < 0 ? 0 : y > H - 1 ? H - 1 : y) * W + (x < 0 ? 0 : x > W - 1 ? W - 1 : x)];
+  return SUNY[((y < 0 ? 0 : y > H - 1 ? H - 1 : y) * W + (x < 0 ? 0 : x > W - 1 ? W - 1 : x)) >> 1];
 }
 
 void draw() {
@@ -938,27 +946,45 @@ void draw() {
       const int32_t q = clg[ya * LW + cx];
       CR[cx] = q + (((clg[(ya + 1) * LW + cx] - q) * yw) >> 8);
     }
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t i = y * W + x;
-      const int32_t o = i * 3;
+    const bool ground = y >= yg;
+    for (int32_t x = 0; x < W; x += 2) {
+      // the light changes slowly across, so two LEDs share it
       const int32_t s0 = SR[XA[x]];
       const int32_t sun = s0 + (((SR[XA[x] + 1] - s0) * XW[x]) >> 8);
       const int32_t z0 = ZR[XA[x]];
       const int32_t hz = z0 + (((ZR[XA[x] + 1] - z0) * XW[x]) >> 8);
       const int32_t q0 = CR[XA[x]];
       const int32_t amb = 160 + (((q0 + (((CR[XA[x] + 1] - q0) * XW[x]) >> 8)) * 3) >> 3);  // cloud shadows sweep over the roost
-      SUNY[i] = (int16_t)sun;
-      AMB[i] = (int16_t)amb;
-      int32_t r, g, b;
-      if (y >= yg) {
+      const int32_t p = (y * W + x) >> 1;
+      SUNY[p] = (int16_t)sun;
+      AMB[p] = (int16_t)amb;
+      if (!ground) {
+        // the far forest, and the shafts lighting the air; none of these passes 255
+        const int32_t hr = (SUNC[0] * hz) >> 9;
+        const int32_t hg = (SUNC[1] * hz) >> 9;
+        const int32_t hb = (SUNC[2] * hz) >> 9;
+        uint8_t* f = FB + p * 6;
+        const uint8_t* bg = BG + p * 6;
+        f[0] = (uint8_t)(bg[0] + hr);
+        f[1] = (uint8_t)(bg[1] + hg);
+        f[2] = (uint8_t)(bg[2] + hb);
+        f[3] = (uint8_t)(bg[3] + hr);
+        f[4] = (uint8_t)(bg[4] + hg);
+        f[5] = (uint8_t)(bg[5] + hb);
+        continue;
+      }
+      const int32_t m = 120 + ((sun * 300) >> 8);
+      for (int32_t xx = x; xx < x + 2; xx++) {
+        const int32_t i = y * W + xx;
+        const int32_t o = i * 3;
         const int32_t t = GROUND[i];
-        const int32_t m = 120 + ((sun * 300) >> 8);
+        int32_t r, g, b;
         if (t == 1) {
           // water: the sky in it, the sun glinting
           r = (28 * amb) >> 8;
           g = (52 * amb) >> 8;
           b = (64 * amb) >> 8;
-          if (sun > 60 && (int32_t)(hsh(x * 7 + (steps >> 4), y) & 255) < (sun >> 2)) {
+          if (sun > 60 && (int32_t)(hsh(xx * 7 + (steps >> 4), y) & 255) < (sun >> 2)) {
             r += 150;
             g += 140;
             b += 110;
@@ -977,17 +1003,10 @@ void draw() {
           g = ((24 + (n >> 5)) * m) >> 8;
           b = ((18 + (n >> 5)) * m) >> 8;
         }
-      } else {
-        r = (BG[o] * amb) >> 8;
-        g = (BG[o + 1] * amb) >> 8;
-        b = (BG[o + 2] * amb) >> 8;
-        r += (SUNC[0] * hz) >> 9;
-        g += (SUNC[1] * hz) >> 9;
-        b += (SUNC[2] * hz) >> 9;
+        FB[o] = (uint8_t)r;
+        FB[o + 1] = (uint8_t)g;
+        FB[o + 2] = (uint8_t)b;
       }
-      FB[o] = (uint8_t)(r > 255 ? 255 : r);
-      FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-      FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
     }
   }
   // the boughs, top to bottom, each with its bunches hanging under it
@@ -1033,10 +1052,9 @@ void draw() {
         const int32_t y = yi + dy;
         if (y < 0 || y >= H) continue;
         const int32_t i = y * W + x;
-        const int32_t n = NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)];
-        if ((dy == -th || dy == th - 1) && n < 110) continue;  // ragged edges
-        const int32_t sun = SUNY[i];
-        const int32_t lit = ((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i]) >> 8;
+        if ((dy == -th || dy == th - 1) && NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)] < 110) continue;  // ragged edges
+        const int32_t sun = SUNY[i >> 1];
+        const int32_t lit = ((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i >> 1]) >> 8;
         const bool tip = ((x * 3 + dy * 5 + j) & 7) < 3;
         const int32_t o = i * 3;
         int32_t r = ((tip ? NEEDLEL[0] : NEEDLE[0]) * lit) >> 8;
@@ -1061,16 +1079,21 @@ void draw() {
       const int32_t xx = x + 17 * j + 64;
       const int32_t col = xx / 3;
       const int32_t lx = xx - col * 3;
+      int32_t hrow = -1;
+      uint32_t h = 0;
       for (int32_t y = yi + 1; y <= bot; y++) {
         if (y < 0 || y >= H) continue;
         const int32_t rr = y - yi + (col & 1) + 2;
         const int32_t row = rr / 3;
         const int32_t ly = rr - row * 3;
-        const uint32_t h = hsh(col, row + j * 64);
+        if (row != hrow) {
+          hrow = row;
+          h = hsh(col, row + j * 64);
+        }
         const int32_t i = y * W + x;
         const int32_t o = i * 3;
-        const int32_t sun = SUNY[i];
-        const int32_t lit = ((196 + ((sun * 200) >> 8)) * AMB[i]) >> 8;
+        const int32_t sun = SUNY[i >> 1];
+        const int32_t lit = ((196 + ((sun * 200) >> 8)) * AMB[i >> 1]) >> 8;
         int32_t r, g, b;
         const int32_t ph = (int32_t)((h >> 8) & 4095) + (((steps & 4095) * (3 + (int32_t)((h >> 20) & 7))) & 4095);
         if (sun > 40 && (int32_t)(h & 255) < opn && SIN[ph & 4095] > 4000) {

@@ -142,9 +142,9 @@ const BG = new Uint8Array(N * 3);
           b = (b * 120) >> 8;
         }
       }
-      BG[i * 3] = r;
-      BG[i * 3 + 1] = g;
-      BG[i * 3 + 2] = b;
+      BG[i * 3] = (r * 208) >> 8; // in the canopy's shade, whatever the cloud does
+      BG[i * 3 + 1] = (g * 208) >> 8;
+      BG[i * 3 + 2] = (b * 208) >> 8;
     }
 }
 
@@ -189,6 +189,10 @@ function newState() {
     yg: H, // where the wet ground starts
     lk2: -1, // the knobs the layout was built for
     lyg: -1,
+    drift: 0, // the knobs' pull on a flight, read once a step
+    roam: 0,
+    thirst: 0,
+    woo: 0,
     // the weather
     w1: 0,
     w2: 0,
@@ -347,11 +351,11 @@ function layout(st) {
 
 // -------- the light --------
 
-function light(st, sb) {
+function light(st, sb, part) {
   const G = st.sung;
   const Z = st.hzg;
   const C = st.clg;
-  for (let cy = 0; cy < LH; cy++)
+  for (let cy = part * 8; cy < part * 8 + 8; cy++)
     for (let cx = 0; cx < LW; cx++) {
       const X8 = cx * 1024 + 384;
       const Y8 = cy * 1024 + 384;
@@ -558,7 +562,7 @@ function stepAgent(st, a) {
     if (x > (W - 6) << 8 && ch > 0) h += sh > 0 ? 48 : -48;
     if (y < 1024 && sh < 0) h += ch > 0 ? 40 : -40;
     if (y > yg8 - 1536 && sh > 0) h += ch > 0 ? -40 : 40;
-    const dr = lerpK(DRIFT, st.k3);
+    const dr = st.drift;
     if (dr) {
       // north-east is heading 3584
       const e = ((3584 - h + 2048) & 4095) - 2048;
@@ -572,10 +576,10 @@ function stepAgent(st, a) {
     st.avy[a] += (vy - st.avy[a]) >> 3;
     // the flight runs out when the air has cooled it
     st.at[a]++;
-    if (st.aw[a] < TH_LAND << 8 && st.at[a] > lerpK(ROAM, st.k3)) {
+    if (st.aw[a] < TH_LAND << 8 && st.at[a] > st.roam) {
       st.as[a] = 2;
       pickSlot(st, a);
-    } else if (st.yg < H && rndInt(st, 65536) < lerpK(THIRST, st.k4)) {
+    } else if (st.yg < H && rndInt(st, 65536) < st.thirst) {
       st.as[a] = 3;
       const gx = 3 + rndInt(st, W - 6);
       st.atx[a] = gx << 8;
@@ -584,7 +588,7 @@ function stepAgent(st, a) {
       if (gy < (st.yg << 8) + 384) gy = (st.yg << 8) + 384;
       if (gy > (H - 2) << 8) gy = (H - 2) << 8;
       st.aty[a] = gy;
-    } else if (rndInt(st, 65536) < lerpK(WOO, st.k3)) {
+    } else if (rndInt(st, 65536) < st.woo) {
       // a male catches a female close by
       for (let k = 0; k < 6; k++) {
         const b = rndInt(st, NA);
@@ -684,9 +688,7 @@ function step(st) {
     st.bph[b] = (st.bph[b] + 7 + b) & 4095;
     if (st.bp[b] < -15360) newBeam(st, b, 17920);
   }
-  if ((st.steps & 1) === 0) {
-    light(st, sb);
-  }
+  light(st, sb, st.steps & 3); // a quarter of the grid each step
   // the wind gusts through the canopy and the boughs bob, the tips most
   st.gust += rndInt(st, 129) - 64 - (st.gust >> 8);
   for (let j = 0; j < st.nb; j++) {
@@ -743,6 +745,10 @@ function step(st) {
       }
     }
   }
+  st.drift = lerpK(DRIFT, st.k3);
+  st.roam = lerpK(ROAM, st.k3);
+  st.thirst = lerpK(THIRST, st.k4);
+  st.woo = lerpK(WOO, st.k3);
   for (let a = 0; a < NA; a++) if (st.as[a]) stepAgent(st, a);
   // the roost keeps its numbers: newcomers fly in, the extra fly out
   if (st.steps % 30 === 0) {
@@ -841,8 +847,8 @@ for (let y = 0; y < H; y++) {
   YA[y] = fy < 0 ? 0 : Math.min(LH - 2, fy >> 8);
   YW[y] = fy < 0 ? 0 : (fy >> 8) >= LH - 1 ? 256 : fy & 255;
 }
-const SUNY = new Int32Array(H * W); // the sun on surfaces, LED by LED, for this frame
-const AMB = new Int32Array(H * W); // the sky's light, LED by LED, 128..256
+const SUNY = new Int32Array((H * W) >> 1); // the sun on surfaces, a pair of LEDs to a value, for this frame
+const AMB = new Int32Array((H * W) >> 1); // the sky's light, the same way, 160..256
 const BL = new Int32Array(W); // the bunches' length under one bough, 256ths
 const BS = new Int32Array(W); // which slot each column hangs from
 
@@ -913,29 +919,44 @@ export function draw(display, params) {
       const q = C[ya * LW + cx];
       CR[cx] = q + (((C[(ya + 1) * LW + cx] - q) * yw) >> 8);
     }
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const o = i * 3;
+    const ground = y >= yg;
+    for (let x = 0; x < W; x += 2) {
+      // the light changes slowly across, so two LEDs share it
       const s0 = SR[XA[x]];
       const sun = s0 + (((SR[XA[x] + 1] - s0) * XW[x]) >> 8);
       const z0 = ZR[XA[x]];
       const hz = z0 + (((ZR[XA[x] + 1] - z0) * XW[x]) >> 8);
       const q0 = CR[XA[x]];
       const amb = 160 + (((q0 + (((CR[XA[x] + 1] - q0) * XW[x]) >> 8)) * 3) >> 3); // cloud shadows sweep over the roost
-      SUNY[i] = sun;
-      AMB[i] = amb;
-      let r;
-      let g;
-      let b;
-      if (y >= yg) {
+      const p = (y * W + x) >> 1;
+      SUNY[p] = sun;
+      AMB[p] = amb;
+      if (!ground) {
+        // the far forest, and the shafts lighting the air; none of these passes 255
+        const hr = (SUNC[0] * hz) >> 9;
+        const hg = (SUNC[1] * hz) >> 9;
+        const hb = (SUNC[2] * hz) >> 9;
+        for (let o = p * 6; o < p * 6 + 6; o += 3) {
+          FB[o] = BG[o] + hr;
+          FB[o + 1] = BG[o + 1] + hg;
+          FB[o + 2] = BG[o + 2] + hb;
+        }
+        continue;
+      }
+      const m = 120 + ((sun * 300) >> 8);
+      for (let xx = x; xx < x + 2; xx++) {
+        const i = y * W + xx;
+        const o = i * 3;
         const t = st.ground[i];
-        const m = 120 + ((sun * 300) >> 8);
+        let r;
+        let g;
+        let b;
         if (t === 1) {
           // water: the sky in it, the sun glinting
           r = (28 * amb) >> 8;
           g = (52 * amb) >> 8;
           b = (64 * amb) >> 8;
-          if (sun > 60 && (hash(x * 7 + (st.steps >> 4), y) & 255) < (sun >> 2)) {
+          if (sun > 60 && (hash(xx * 7 + (st.steps >> 4), y) & 255) < (sun >> 2)) {
             r += 150;
             g += 140;
             b += 110;
@@ -954,17 +975,10 @@ export function draw(display, params) {
           g = ((24 + (n >> 5)) * m) >> 8;
           b = ((18 + (n >> 5)) * m) >> 8;
         }
-      } else {
-        r = (BG[o] * amb) >> 8;
-        g = (BG[o + 1] * amb) >> 8;
-        b = (BG[o + 2] * amb) >> 8;
-        r += (SUNC[0] * hz) >> 9;
-        g += (SUNC[1] * hz) >> 9;
-        b += (SUNC[2] * hz) >> 9;
+        FB[o] = r;
+        FB[o + 1] = g;
+        FB[o + 2] = b;
       }
-      FB[o] = r > 255 ? 255 : r;
-      FB[o + 1] = g > 255 ? 255 : g;
-      FB[o + 2] = b > 255 ? 255 : b;
     }
   }
   // the boughs, top to bottom, each with its bunches hanging under it
@@ -1010,10 +1024,9 @@ export function draw(display, params) {
         const y = yi + dy;
         if (y < 0 || y >= H) continue;
         const i = y * W + x;
-        const n = NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)];
-        if ((dy === -th || dy === th - 1) && n < 110) continue; // ragged edges
-        const sun = SUNY[i];
-        const lit = (((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i]) >> 8);
+        if ((dy === -th || dy === th - 1) && NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)] < 110) continue; // ragged edges
+        const sun = SUNY[i >> 1];
+        const lit = ((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i >> 1]) >> 8;
         const tip = ((x * 3 + dy * 5 + j) & 7) < 3 ? 1 : 0;
         const o = i * 3;
         let r = ((tip ? NEEDLEL[0] : NEEDLE[0]) * lit) >> 8;
@@ -1038,16 +1051,21 @@ export function draw(display, params) {
       const xx = x + 17 * j + 64;
       const col = (xx / 3) | 0;
       const lx = xx - col * 3;
+      let hrow = -1;
+      let h = 0;
       for (let y = yi + 1; y <= bot; y++) {
         if (y < 0 || y >= H) continue;
         const rr = y - yi + (col & 1) + 2;
         const row = (rr / 3) | 0;
         const ly = rr - row * 3;
-        const h = hash(col, row + j * 64);
+        if (row !== hrow) {
+          hrow = row;
+          h = hash(col, row + j * 64);
+        }
         const i = y * W + x;
         const o = i * 3;
-        const sun = SUNY[i];
-        const lit = ((196 + ((sun * 200) >> 8)) * AMB[i]) >> 8;
+        const sun = SUNY[i >> 1];
+        const lit = ((196 + ((sun * 200) >> 8)) * AMB[i >> 1]) >> 8;
         let r;
         let g;
         let b;
@@ -1096,7 +1114,7 @@ export function draw(display, params) {
     if (s !== 4 && s !== 6) continue;
     const x = st.ax[a] >> 8;
     const y = st.ay[a] >> 8;
-    const lit = SUNY[(y < 0 ? 0 : y > H - 1 ? H - 1 : y) * W + (x < 0 ? 0 : x > W - 1 ? W - 1 : x)];
+    const lit = SUNY[((y < 0 ? 0 : y > H - 1 ? H - 1 : y) * W + (x < 0 ? 0 : x > W - 1 ? W - 1 : x)) >> 1];
     if (s === 6) {
       butterfly(x - 1, y, 2048, 0, st.atn[a], lit >> 1);
       butterfly(x + 1, y, 2048, 0, st.atn[a] ^ 77, lit >> 1);
@@ -1120,7 +1138,7 @@ export function draw(display, params) {
     if (!s || s === 4 || s === 6 || s === 9) continue;
     const x = st.ax[a] >> 8;
     const y = st.ay[a] >> 8;
-    const lit = SUNY[(y < 0 ? 0 : y > H - 1 ? H - 1 : y) * W + (x < 0 ? 0 : x > W - 1 ? W - 1 : x)];
+    const lit = SUNY[((y < 0 ? 0 : y > H - 1 ? H - 1 : y) * W + (x < 0 ? 0 : x > W - 1 ? W - 1 : x)) >> 1];
     if (s === 5) {
       // a pair tumbling: two butterflies turning round each other
       const ox = (SIN[(st.aph[a] + 1024) & 4095] * 2) >> 14;
