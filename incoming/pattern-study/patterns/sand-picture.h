@@ -559,7 +559,7 @@ static void step(bool fast) {
   const int32_t vtBase = 110 + ((g1 * 55) >> 12);
   const int32_t drift = (k3s * 46) >> 12;
   const int32_t rate = ((210 + (((4096 - g1) * 110) >> 13)) * 3) / cap;
-  const int32_t fineQ = 4 + (((4096 - g1) * 16) >> 13);
+  const int32_t fineQ = 4 + (((4096 - g1) * 40) >> 13);
   const int32_t domeS = rep + 150;
   if (phase == 0) {
     drips(rate, fineQ, domeS);

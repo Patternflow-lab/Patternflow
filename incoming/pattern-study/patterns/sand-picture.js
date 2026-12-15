@@ -568,7 +568,7 @@ function step(st, fast) {
   const vtBase = 110 + ((g1 * 55) >> 12);
   const drift = (st.k3s * 46) >> 12;
   const rate = (((210 + (((4096 - g1) * 110) >> 13)) * 3) / st.cap) | 0;
-  const fineQ = 4 + (((4096 - g1) * 16) >> 13);
+  const fineQ = 4 + (((4096 - g1) * 40) >> 13);
   const domeS = rep + 150;
   if (st.phase === 0) {
     drips(st, rate, fineQ, domeS);
