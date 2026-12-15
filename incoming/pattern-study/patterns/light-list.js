@@ -761,7 +761,7 @@ export function draw(display, params) {
   // marks off the channel at 4
   const np16 = st.k2s < 8192 ? (st.k2s * 96) >> 13 : 96 + (((st.k2s - 8192) * 64) >> 13);
   // where the boat lies, dm, and where it heads, 1/16 LED
-  const bx = ((st.k1s * 300) >> 12) + (st.sw8 >> 8);
+  const bx = ((st.k1s * 190) >> 12) + (st.sw8 >> 8);
   const yaw = st.hd8 >> 8;
   const sw = st.ph[1] >> 10;
   const R = st.R;

@@ -778,7 +778,7 @@ void draw() {
   const int chop = (k3s + 4096) >> 1;
   const int haze = (k4s + 4096) >> 1;
   const int np16 = k2s < 8192 ? (k2s * 96) >> 13 : 96 + (((k2s - 8192) * 64) >> 13);
-  const int bx = ((k1s * 300) >> 12) + (sw8 >> 8);
+  const int bx = ((k1s * 190) >> 12) + (sw8 >> 8);
   const int yaw = hd8 >> 8;
   const int swy = ph[1] >> 10;
   int gm = 0;
