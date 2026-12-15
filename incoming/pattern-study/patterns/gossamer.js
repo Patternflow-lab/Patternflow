@@ -152,6 +152,15 @@ function newState() {
     thA: 0, // its strength
     ax: 0,
     ay: 0,
+    u0: 0,
+    v0: 0,
+    p1: 0,
+    p2: 0,
+    p3: 0,
+    TR: new Int32Array(256), // the glow's colour at each strength, for the sky
+    TG: new Int32Array(256),
+    TB: new Int32Array(256),
+    CX: new Int32Array(W), // the draped silk's stir, a column at a time
   };
 }
 
@@ -192,23 +201,30 @@ function buildMeadow(st) {
       if ((k & 1) === 1 && hx + 1 < W && hy + k < H) GM[((hy + k) << 6) | (hx + 1)] = 1;
     }
   }
+  // the edges of the grass that the sky touches
+  for (let y = 1; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y << 6) | x;
+      if (GM[i] === 1 && (GM[i - 64] === 0 || (x > 0 && GM[i - 1] === 0) || (x < W - 1 && GM[i + 1] === 0))) GM[i] = 2;
+    }
+  }
   // draped silk: sheets slung between the seed heads and lying on the sward
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = (y << 6) | x;
       let v = 0;
-      if (y > 84) {
+      if (y > 76) {
         const n1 = hash(((x >> 3) * 37 + (y >> 3) * 101) | 0) & 255;
         const n2 = hash(((x >> 2) * 53 + (y >> 2) * 211 + 7) | 0) & 255;
         let d = 0;
         // close to the sward's top or a seed head
         for (let k = 1; k <= 6; k++) {
-          if (y + k < H && GM[((y + k) << 6) | x]) {
+          if (y + k < H && GM[((y + k) << 6) | x] !== 0) {
             d = 7 - k;
             break;
           }
         }
-        if (GM[i]) d = 6;
+        if (GM[i] !== 0) d = 6;
         v = ((n1 + (n2 >> 1)) * d) >> 3;
         if (v > 255) v = 255;
       }
@@ -257,7 +273,7 @@ function relight(st) {
       const ey = dy >> 4;
       const r2 = ex * ex + ey * ey; // in 1/16 LED squared
       // forward scatter through silk: bright near the sun, a floor far off
-      st.FS[i] = (40 + ((215 * 409600) / (409600 + r2)) | 0) & 255;
+      st.FS[i] = (64 + ((191 * 409600) / (409600 + r2)) | 0) & 255;
       // the glow round the disc
       const g = ((255 * 25600) / (25600 + r2)) | 0;
       st.GW[i] = r2 < 2304 ? 255 : g;
@@ -303,23 +319,19 @@ function spawn(st, s) {
 }
 
 // the moving air at (x, y), Q8 LEDs a step, into st.ax and st.ay
-function air(st, x, y, lift) {
-  const t = st.now;
-  // the mean wind veers slowly through the morning
-  const wa = (sinA((t * 3) & 65535) * 5000 + sinA((t * 2 + 30000) & 65535) * 3000) >> 14;
-  let u = (cosA(wa) * 14) >> 14;
-  let v = (sinA(wa) * 14) >> 14;
-  v -= lift;
+function air(st, x, y) {
+  let u = st.u0;
+  let v = st.v0;
   // three travelling eddies, each a stream function so the air neither piles up nor thins
-  const p1 = ((x * 683) >> 8) + ((y * 394) >> 8) - t * 173;
+  const p1 = ((x * 683) >> 8) + ((y * 394) >> 8) - st.p1;
   const c1 = cosA(p1 & 65535);
   u += (c1 * 4) >> 14;
   v -= (c1 * 7) >> 14;
-  const p2 = ((y * 1024) >> 8) - ((x * 410) >> 8) + t * 241;
+  const p2 = ((y * 1024) >> 8) - ((x * 410) >> 8) + st.p2;
   const c2 = cosA(p2 & 65535);
   u += (c2 * 7) >> 14;
   v += (c2 * 3) >> 14;
-  const p3 = ((x * 2731) >> 8) + ((y * 1092) >> 8) + t * 389;
+  const p3 = ((x * 2731) >> 8) + ((y * 1092) >> 8) + st.p3;
   const c3 = cosA(p3 & 65535);
   u += (c3 * 2) >> 14;
   v -= (c3 * 4) >> 14;
@@ -347,9 +359,17 @@ function step(st) {
   st.th += ((st.thA - st.th) * 6) >> 8;
   if (st.thA > 0) st.thA -= 1;
   // lift a step, Q8 LEDs: about one LED a second at -1, five at the opening, eleven at 1
-  const base = 4 + ((((k1 + 4096) * 44) / 8192) | 0);
+  const base = 2 + ((((k1 + 4096) * 50) / 8192) | 0);
   const lift = (((base * (256 + st.th)) >> 8) * 3) >> 2;
   sunPlace(st);
+  // the mean wind veers through the morning, the lift on top of it, and the eddies' phases this step
+  const t = st.now;
+  const wa = (sinA((t * 13) & 65535) * 5000 + sinA((t * 8 + 30000) & 65535) * 3500) >> 14;
+  st.u0 = (cosA(wa) * 14) >> 14;
+  st.v0 = ((sinA(wa) * 14) >> 14) - lift;
+  st.p1 = (t * 173) & 65535;
+  st.p2 = (t * 241) & 65535;
+  st.p3 = (t * 389) & 65535;
   const SX = st.SX;
   const SY = st.SY;
   const PX = st.PX;
@@ -385,7 +405,7 @@ function step(st) {
       }
     } else {
       // aloft: carried by the air, sinking through it a little under its own weight
-      air(st, SX[s], SY[s], lift);
+      air(st, SX[s], SY[s]);
       st.VX[s] += ((st.ax - st.VX[s]) * 20) >> 8;
       st.VY[s] += ((st.ay + 8 - st.VY[s]) * 20) >> 8;
       SX[s] += st.VX[s];
@@ -414,7 +434,7 @@ function step(st) {
         }
         const x = PX[j];
         const y = PY[j];
-        air(st, x + ox, y, lift);
+        air(st, x + ox, y);
         let vx = x - QX[j];
         let vy = y - QY[j];
         vx += ((st.ax - vx) * 70) >> 8;
@@ -533,9 +553,6 @@ export function draw(display, params) {
   const AR = st.AR;
   const AG = st.AG;
   const AB = st.AB;
-  AR.fill(0);
-  AG.fill(0);
-  AB.fill(0);
   const si = st.si;
   const n = 2 + ((st.k2s * 14) >> 12);
   const RA = st.RA;
@@ -563,10 +580,11 @@ export function draw(display, params) {
         // the young end of the silk is finer and fainter
         const fine = i === li ? 128 : 256;
         const gl = (GL[gi] * fs * fine) >> 16;
-        const bs = (fs * 64 * fine) >> 16;
+        const bs = (fs * 112 * fine) >> 16;
         const r = (bs * 236 + gl * GR[gi]) >> 9;
         const g = (bs * 214 + gl * GG[gi]) >> 9;
         const bl = (bs * 200 + gl * GB[gi]) >> 9;
+        if (r + g + bl < 6) continue;
         for (let q = 32; q < 256; q += 64) {
           splat(st, x0 + ((dx * q) >> 8), y0 + ((dy * q) >> 8), r, g, bl);
         }
@@ -580,17 +598,17 @@ export function draw(display, params) {
   // draped silk on the meadow, its fibres stirring a little in the air
   const vk = (st.k4s + 4096) >> 5; // 0..256
   const sway = (sinA((st.now * 211) & 65535) * 1800) >> 14;
-  const sun = (si * 255) >> 8;
-  for (let y = 84; y < H; y++) {
+  for (let x = 0; x < W; x++) st.CX[x] = sway + ((sinA(((x << 10) + st.now * 97) & 65535) * 900) >> 14);
+  for (let y = 77; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = (y << 6) | x;
       const va = (st.VA[i] * vk) >> 8;
       if (va === 0) continue;
-      const a = (st.FA[i] + sway + ((sinA(((x << 10) + st.now * 97) & 65535) * 900) >> 14) - RA[i]) & 32767;
+      const a = (st.FA[i] + st.CX[x] - RA[i]) & 32767;
       const gi = a >> 7;
       const fs = (FS[i] * si) >> 8;
       const gl = (GL[gi] * fs * va) >> 16;
-      const bs = (fs * va * 60) >> 16;
+      const bs = (fs * va * 110) >> 16;
       AR[i] += (bs * 236 + gl * GR[gi]) >> 7;
       AG[i] += (bs * 214 + gl * GG[gi]) >> 7;
       AB[i] += (bs * 200 + gl * GB[gi]) >> 7;
@@ -603,33 +621,50 @@ export function draw(display, params) {
   const cr = 255;
   const cg = 120 + ((up * 110) >> 8);
   const cb = 60 + ((up * 120) >> 8);
+  const sun = (si * 255) >> 8;
+  const TR = st.TR;
+  const TG = st.TG;
+  const TB = st.TB;
+  for (let k = 0; k < 256; k++) {
+    const gw = (k * sun) >> 8;
+    TR[k] = (gw * cr) >> 8;
+    TG[k] = (gw * cg) >> 8;
+    TB[k] = (gw * cb) >> 8;
+  }
+  const GM = st.GM;
+  const GW = st.GW;
   for (let y = 0; y < H; y++) {
+    const sr = st.SKR[y];
+    const sg = st.SKG[y];
+    const sb = st.SKB[y];
     for (let x = 0; x < W; x++) {
       const i = (y << 6) | x;
+      const kind = GM[i];
       let r;
       let g;
       let b;
-      if (st.GM[i]) {
-        // grass: near black, with a rim where the sky touches it near the sun
-        const rim = (y > 0 && !st.GM[i - 64]) || (x > 0 && !st.GM[i - 1]) || (x < W - 1 && !st.GM[i + 1]);
+      if (kind === 0) {
+        const k = GW[i];
+        r = sr + TR[k];
+        g = sg + TG[k];
+        b = sb + TB[k];
+      } else if (kind === 2) {
+        // the grass's edge, lit by the glow behind it at half strength
+        const k = GW[i];
+        r = 3 + (TR[k] >> 1);
+        g = 4 + (TG[k] >> 1);
+        b = 3 + (TB[k] >> 1);
+      } else {
         r = 3;
         g = 4;
         b = 3;
-        if (rim) {
-          const gw = (st.GW[i] * sun) >> 8;
-          r += (gw * cr) >> 9;
-          g += (gw * cg) >> 9;
-          b += (gw * cb) >> 9;
-        }
-      } else {
-        const gw = (st.GW[i] * sun) >> 8;
-        r = st.SKR[y] + ((gw * cr) >> 8);
-        g = st.SKG[y] + ((gw * cg) >> 8);
-        b = st.SKB[y] + ((gw * cb) >> 8);
       }
       r += AR[i];
       g += AG[i];
       b += AB[i];
+      AR[i] = 0;
+      AG[i] = 0;
+      AB[i] = 0;
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }

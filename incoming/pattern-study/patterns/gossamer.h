@@ -83,7 +83,8 @@ static uint32_t now = 0;
 static int32_t k1s = 0, k2s = 2048, k3s = 0, k4s = 246;
 static int32_t sunX = 38 << 8, sunY = 95 << 8, litX = -9999, litY = -9999;
 static int32_t si = 256, hz = 0, hzT = 0, hzN = 3000, th = 0, thN = 1500, thA = 0;
-static int32_t ax = 0, ay = 0;
+static int32_t ax = 0, ay = 0, u0 = 0, v0 = 0, p1s = 0, p2s = 0, p3s = 0;
+static int32_t TRt[256], TGt[256], TBt[256], CX[W];
 
 static inline uint32_t rnd() {
   uint32_t x = rs;
@@ -177,21 +178,27 @@ static void buildMeadow() {
       if ((k & 1) == 1 && hx + 1 < W && hy + k < H) GM[((hy + k) << 6) | (hx + 1)] = 1;
     }
   }
+  for (int y = 1; y < H; y++) {
+    for (int x = 0; x < W; x++) {
+      const int i = (y << 6) | x;
+      if (GM[i] == 1 && (GM[i - 64] == 0 || (x > 0 && GM[i - 1] == 0) || (x < W - 1 && GM[i + 1] == 0))) GM[i] = 2;
+    }
+  }
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
       const int i = (y << 6) | x;
       int32_t v = 0;
-      if (y > 84) {
+      if (y > 76) {
         const int32_t n1 = (int32_t)(hash((uint32_t)((x >> 3) * 37 + (y >> 3) * 101)) & 255u);
         const int32_t n2 = (int32_t)(hash((uint32_t)((x >> 2) * 53 + (y >> 2) * 211 + 7)) & 255u);
         int32_t d = 0;
         for (int k = 1; k <= 6; k++) {
-          if (y + k < H && GM[((y + k) << 6) | x]) {
+          if (y + k < H && GM[((y + k) << 6) | x] != 0) {
             d = 7 - k;
             break;
           }
         }
-        if (GM[i]) d = 6;
+        if (GM[i] != 0) d = 6;
         v = ((n1 + (n2 >> 1)) * d) >> 3;
         if (v > 255) v = 255;
       }
@@ -233,7 +240,7 @@ static void relight() {
       const int32_t ex = dx >> 4;
       const int32_t ey = dy >> 4;
       const int32_t r2 = ex * ex + ey * ey;
-      FS[i] = (uint8_t)((40 + (215 * 409600) / (409600 + r2)) & 255);
+      FS[i] = (uint8_t)((64 + (191 * 409600) / (409600 + r2)) & 255);
       const int32_t g = (255 * 25600) / (25600 + r2);
       GW[i] = (uint8_t)(r2 < 2304 ? 255 : g);
     }
@@ -261,21 +268,18 @@ static void spawn(int s) {
   }
 }
 
-static void air(int32_t x, int32_t y, int32_t lift) {
-  const uint32_t t = now;
-  const int32_t wa = (sinA(ph(t * 3u)) * 5000 + sinA(ph(t * 2u + 30000u)) * 3000) >> 14;
-  int32_t u = (cosA(wa) * 14) >> 14;
-  int32_t v = (sinA(wa) * 14) >> 14;
-  v -= lift;
-  const uint32_t p1 = (uint32_t)(((x * 683) >> 8) + ((y * 394) >> 8)) - t * 173u;
+static void air(int32_t x, int32_t y) {
+  int32_t u = u0;
+  int32_t v = v0;
+  const uint32_t p1 = (uint32_t)(((x * 683) >> 8) + ((y * 394) >> 8)) - (uint32_t)p1s;
   const int32_t c1 = cosA(ph(p1));
   u += (c1 * 4) >> 14;
   v -= (c1 * 7) >> 14;
-  const uint32_t p2 = (uint32_t)(((y * 1024) >> 8) - ((x * 410) >> 8)) + t * 241u;
+  const uint32_t p2 = (uint32_t)(((y * 1024) >> 8) - ((x * 410) >> 8)) + (uint32_t)p2s;
   const int32_t c2 = cosA(ph(p2));
   u += (c2 * 7) >> 14;
   v += (c2 * 3) >> 14;
-  const uint32_t p3 = (uint32_t)(((x * 2731) >> 8) + ((y * 1092) >> 8)) + t * 389u;
+  const uint32_t p3 = (uint32_t)(((x * 2731) >> 8) + ((y * 1092) >> 8)) + (uint32_t)p3s;
   const int32_t c3 = cosA(ph(p3));
   u += (c3 * 2) >> 14;
   v -= (c3 * 4) >> 14;
@@ -300,9 +304,18 @@ static void step() {
   }
   th += ((thA - th) * 6) >> 8;
   if (thA > 0) thA -= 1;
-  const int32_t base = 4 + ((k1 + 4096) * 44) / 8192;
+  const int32_t base = 2 + ((k1 + 4096) * 50) / 8192;
   const int32_t lift = (((base * (256 + th)) >> 8) * 3) >> 2;
   sunPlace();
+  {
+    const uint32_t t = now;
+    const int32_t wa = (sinA(ph(t * 13u)) * 5000 + sinA(ph(t * 8u + 30000u)) * 3500) >> 14;
+    u0 = (cosA(wa) * 14) >> 14;
+    v0 = ((sinA(wa) * 14) >> 14) - lift;
+    p1s = ph(t * 173u);
+    p2s = ph(t * 241u);
+    p3s = ph(t * 389u);
+  }
   for (int s = 0; s < n; s++) {
     const int32_t m = SM[s];
     const int bi = s * NT * NN;
@@ -329,7 +342,7 @@ static void step() {
         VY[s] = -8;
       }
     } else {
-      air(SX[s], SY[s], lift);
+      air(SX[s], SY[s]);
       VX[s] += ((ax - VX[s]) * 20) >> 8;
       VY[s] += ((ay + 8 - VY[s]) * 20) >> 8;
       SX[s] += VX[s];
@@ -358,7 +371,7 @@ static void step() {
         }
         const int32_t x = PX[j];
         const int32_t y = PY[j];
-        air(x + ox, y, lift);
+        air(x + ox, y);
         int32_t vx = x - QX[j];
         int32_t vy = y - QY[j];
         vx += ((ax - vx) * 70) >> 8;
@@ -436,6 +449,7 @@ void setup() {
   ax = 0;
   ay = 0;
   for (int s = 0; s < MAXS; s++) SX[s] = SY[s] = VX[s] = VY[s] = ST[s] = LN[s] = TE[s] = TH[s] = SM[s] = CL[s] = 0;
+  for (int i = 0; i < W * H; i++) AR[i] = AG[i] = AB[i] = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   buildMeadow();
@@ -527,7 +541,6 @@ void draw() {
   const int32_t dxs = sunX - litX;
   const int32_t dys = sunY - litY;
   if (dxs > 64 || dxs < -64 || dys > 64 || dys < -64) relight();
-  for (int i = 0; i < W * H; i++) AR[i] = AG[i] = AB[i] = 0;
   const int n = 2 + ((k2s * 14) >> 12);
   for (int s = 0; s < n; s++) {
     if (ST[s] == 0) continue;
@@ -550,10 +563,11 @@ void draw() {
         const int32_t fs = ((int32_t)FS[m] * si) >> 8;
         const int32_t fine = i == li ? 128 : 256;
         const int32_t gl = (GL[gi] * fs * fine) >> 16;
-        const int32_t bs = (fs * 64 * fine) >> 16;
+        const int32_t bs = (fs * 112 * fine) >> 16;
         const int32_t r = (bs * 236 + gl * GR[gi]) >> 9;
         const int32_t g = (bs * 214 + gl * GG[gi]) >> 9;
         const int32_t bl = (bs * 200 + gl * GB[gi]) >> 9;
+        if (r + g + bl < 6) continue;
         for (int32_t q = 32; q < 256; q += 64) {
           splat(x0 + ((dx * q) >> 8), y0 + ((dy * q) >> 8), r, g, bl);
         }
@@ -567,17 +581,17 @@ void draw() {
   }
   const int32_t vk = (k4s + 4096) >> 5;
   const int32_t sway = (sinA(ph(now * 211u)) * 1800) >> 14;
-  const int32_t sun = (si * 255) >> 8;
-  for (int y = 84; y < H; y++) {
+  for (int x = 0; x < W; x++) CX[x] = sway + ((sinA(ph((uint32_t)(x << 10) + now * 97u)) * 900) >> 14);
+  for (int y = 77; y < H; y++) {
     for (int x = 0; x < W; x++) {
       const int i = (y << 6) | x;
       const int32_t va = ((int32_t)VA[i] * vk) >> 8;
       if (va == 0) continue;
-      const int32_t a = ((int32_t)FA[i] + sway + ((sinA(ph((uint32_t)(x << 10) + now * 97u)) * 900) >> 14) - (int32_t)RA[i]) & 32767;
+      const int32_t a = ((int32_t)FA[i] + CX[x] - (int32_t)RA[i]) & 32767;
       const int32_t gi = a >> 7;
       const int32_t fs = ((int32_t)FS[i] * si) >> 8;
       const int32_t gl = (GL[gi] * fs * va) >> 16;
-      const int32_t bs = (fs * va * 60) >> 16;
+      const int32_t bs = (fs * va * 110) >> 16;
       AR[i] = (uint16_t)(AR[i] + ((bs * 236 + gl * GR[gi]) >> 7));
       AG[i] = (uint16_t)(AG[i] + ((bs * 214 + gl * GG[gi]) >> 7));
       AB[i] = (uint16_t)(AB[i] + ((bs * 200 + gl * GB[gi]) >> 7));
@@ -587,30 +601,42 @@ void draw() {
   const int32_t cr = 255;
   const int32_t cg = 120 + ((up * 110) >> 8);
   const int32_t cb = 60 + ((up * 120) >> 8);
+  const int32_t sun = (si * 255) >> 8;
+  for (int k = 0; k < 256; k++) {
+    const int32_t gw = (k * sun) >> 8;
+    TRt[k] = (gw * cr) >> 8;
+    TGt[k] = (gw * cg) >> 8;
+    TBt[k] = (gw * cb) >> 8;
+  }
   for (int y = 0; y < H; y++) {
+    const int32_t sr = SKR[y];
+    const int32_t sg = SKG[y];
+    const int32_t sb = SKB[y];
     for (int x = 0; x < W; x++) {
       const int i = (y << 6) | x;
+      const uint8_t kind = GM[i];
       int32_t r, g, b;
-      if (GM[i]) {
-        const bool rim = (y > 0 && !GM[i - 64]) || (x > 0 && !GM[i - 1]) || (x < W - 1 && !GM[i + 1]);
+      if (kind == 0) {
+        const int k = GW[i];
+        r = sr + TRt[k];
+        g = sg + TGt[k];
+        b = sb + TBt[k];
+      } else if (kind == 2) {
+        const int k = GW[i];
+        r = 3 + (TRt[k] >> 1);
+        g = 4 + (TGt[k] >> 1);
+        b = 3 + (TBt[k] >> 1);
+      } else {
         r = 3;
         g = 4;
         b = 3;
-        if (rim) {
-          const int32_t gw = ((int32_t)GW[i] * sun) >> 8;
-          r += (gw * cr) >> 9;
-          g += (gw * cg) >> 9;
-          b += (gw * cb) >> 9;
-        }
-      } else {
-        const int32_t gw = ((int32_t)GW[i] * sun) >> 8;
-        r = SKR[y] + ((gw * cr) >> 8);
-        g = SKG[y] + ((gw * cg) >> 8);
-        b = SKB[y] + ((gw * cb) >> 8);
       }
       r += AR[i];
       g += AG[i];
       b += AB[i];
+      AR[i] = 0;
+      AG[i] = 0;
+      AB[i] = 0;
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
   }
