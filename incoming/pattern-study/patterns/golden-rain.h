@@ -253,7 +253,7 @@ static void thermostat(int ms) {
       on = 1;
       cl = -1;
       // now and then the thermostat sticks and the plate runs far past its mark
-      tHi = (rnd() & 7u) == 0u ? 132000 : 100000 + (int)(rnd() % 18000u);
+      tHi = (rnd() & 7u) == 0u ? 124000 : 90000 + (int)(rnd() % 18000u);
     }
   }
 }
@@ -304,8 +304,6 @@ static void flow(int ms) {
 }
 
 static void nucleate(int ms) {
-  // while the plate is on the stirred warm water dissolves what nuclei it makes
-  if (on) return;
   const int g = k1s;
   const int tries = ((g < 0 ? 160 + ((g * 140) >> 12) : 160 + ((g * 480) >> 12)) * ms) >> 5;
   const int gain = g < 0 ? 64 + ((g * 58) >> 12) : 64 + ((g * 448) >> 12);
@@ -377,7 +375,7 @@ static void bedwork(int ms) {
     int h = bed[x] >> (8 - BEDK);
     if (h > H - 1) h = H - 1;
     const int sig = C - satAt(x, H - 1 - h);
-    int d = (sig * ms) >> (sig < 0 ? 9 : 17);
+    int d = (sig * ms) >> 17;
     if (bed[x] + d < 0) d = -bed[x];
     bed[x] += d;
     C -= d;

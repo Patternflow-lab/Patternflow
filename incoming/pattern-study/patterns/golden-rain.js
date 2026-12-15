@@ -255,7 +255,7 @@ function thermostat(st, ms) {
       st.on = 1;
       st.cl = -1;
       // now and then the thermostat sticks and the plate runs far past its mark
-      st.tHi = (rnd() & 7) === 0 ? 132000 : 100000 + (rnd() % 18000);
+      st.tHi = (rnd() & 7) === 0 ? 124000 : 90000 + (rnd() % 18000);
     }
   }
 }
@@ -307,8 +307,6 @@ function flow(st, ms) {
 }
 
 function nucleate(st, ms) {
-  // while the plate is on the stirred warm water dissolves what nuclei it makes
-  if (st.on) return;
   const g = st.k1s;
   const tries = ((g < 0 ? 160 + ((g * 140) >> 12) : 160 + ((g * 480) >> 12)) * ms) >> 5;
   const gain = g < 0 ? 64 + ((g * 58) >> 12) : 64 + ((g * 448) >> 12);
@@ -382,7 +380,7 @@ function bedwork(st, ms) {
     let h = bed[x] >> (8 - BEDK);
     if (h > H - 1) h = H - 1;
     const sig = st.C - satAt(st, x, H - 1 - h);
-    let d = (sig * ms) >> (sig < 0 ? 9 : 17);
+    let d = (sig * ms) >> 17;
     if (bed[x] + d < 0) d = -bed[x];
     bed[x] += d;
     st.C -= d;
