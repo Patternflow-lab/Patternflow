@@ -11,8 +11,8 @@
 // LEDs. A step, 60 a second, rebuilds each of up to 4 white cells' 32 radii,
 // tests up to 100 red cells against each white cell's edge, finds neighbouring
 // red cells through a grid of 16-LED squares and springs them apart without a
-// square root, holds the bacteria apart, and pushes each bacterium out from
-// under the red cells in its square. Every fourth step each white cell sums
+// square root, holds the bacteria apart and in line, and pushes each bacterium
+// out from under the red cells in its square. Every fourth step each white cell sums
 // the pull of up to 56 bacteria, with an integer square root and a division
 // each. A frame paints the scent round each free bacterium from one sprite,
 // rebuilt only when Scent turns; each red cell from one of 48 sprites, 11 by 11
@@ -555,8 +555,13 @@ static void step() {
       if (bs_[k] != 1) continue;
       const int32_t dx = wdx(bx_[k] - bx_[j]) >> 4;
       const int32_t dy = wdy(by_[k] - by_[j]) >> 4;
-      if (dx >= 50 || dx <= -50 || dy >= 50 || dy <= -50) continue;
+      if (dx >= 96 || dx <= -96 || dy >= 96 || dy <= -96) continue;
       const int32_t d2 = dx * dx + dy * dy;
+      if (d2 >= 9216) continue;
+      // rods lying near each other swing into line, so a colony reads as rods
+      const int32_t da = (((ba_[k] - ba_[j] + 1024) & 2047) - 1024);
+      ba_[j] = (ba_[j] + sh(da, 5)) & 4095;
+      ba_[k] = (ba_[k] - sh(da, 5)) & 4095;
       if (d2 >= 2500) continue;
       const int32_t px = (dx * (2500 - d2) * 3) / 5000;
       const int32_t py = (dy * (2500 - d2) * 3) / 5000;
