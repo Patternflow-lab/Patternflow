@@ -551,13 +551,17 @@ function view(st, ph) {
   }
 }
 
-// the arc across its width, LED/16 from -8 to 8, with the fringes and the
-// echo lines the Teeth knob brings
+// the arc across its width, in LED/16 from -128 to 128, with the colour rims
+// the Teeth knob brings: a soft bump, and a fuller one for the core
 function bump(e, c, w) {
   const d = e - c;
   if (d >= w || d <= -w) return 0;
   const v = ((w * w - d * d) * 255) / (w * w) | 0;
   return (v * v) >> 8;
+}
+function full(e, w) {
+  if (e >= w || e <= -w) return 0;
+  return ((w * w - e * e) * 255) / (w * w) | 0;
 }
 function profile(st) {
   const PRO = st.PRO;
@@ -565,14 +569,14 @@ function profile(st) {
   // worked out again only when the knob has moved
   if (g4 === st.pg4) return st.pe;
   st.pg4 = g4;
-  const cw = 9 + ((g4 * 5) >> 12);
+  const cw = 12 + ((g4 * 12) >> 12);
   const fw = (g4 * 22) >> 12;
   const hw = 4 + ((fw * 3) >> 2);
   for (let i = 0; i < 256; i++) {
     const e = i - 128;
-    const core = bump(e, 0, cw);
-    const out = bump(e, 16, hw);
-    const inn = bump(e, -16, hw);
+    const core = full(e, cw);
+    const out = bump(e, cw - 2, hw);
+    const inn = bump(e, 2 - cw, hw);
     const fo = (out * fw) / 22 | 0;
     const fi = (inn * fw) / 22 | 0;
     PRO[i * 3] = core;

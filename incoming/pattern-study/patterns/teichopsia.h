@@ -560,27 +560,31 @@ static void view(int ph) {
   }
 }
 
-// the arc across its width, LED/16 from -8 to 8, with the fringes and the
-// echo lines the Teeth knob brings
+// the arc across its width, in LED/16 from -128 to 128, with the colour rims
+// the Teeth knob brings: a soft bump, and a fuller one for the core
 static int bump(int e, int c, int w) {
   const int d = e - c;
   if (d >= w || d <= -w) return 0;
   const int v = ((w * w - d * d) * 255) / (w * w);
   return (v * v) >> 8;
 }
+static int full(int e, int w) {
+  if (e >= w || e <= -w) return 0;
+  return ((w * w - e * e) * 255) / (w * w);
+}
 static int profile() {
   const int g4 = k4s + 4096;
   // worked out again only when the knob has moved
   if (g4 == pg4) return pec;
   pg4 = g4;
-  const int cw = 9 + ((g4 * 5) >> 12);
+  const int cw = 12 + ((g4 * 12) >> 12);
   const int fw4 = (g4 * 22) >> 12;
   const int hw = 4 + ((fw4 * 3) >> 2);
   for (int i = 0; i < 256; i++) {
     const int e = i - 128;
-    const int core = bump(e, 0, cw);
-    const int out = bump(e, 16, hw);
-    const int inn = bump(e, -16, hw);
+    const int core = full(e, cw);
+    const int out = bump(e, cw - 2, hw);
+    const int inn = bump(e, 2 - cw, hw);
     PRO[i * 3] = core;
     PRO[i * 3 + 1] = (out * fw4) / 22;
     PRO[i * 3 + 2] = (inn * fw4) / 22;
