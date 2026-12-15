@@ -12,7 +12,7 @@
 // @knobs Onset=-1..1, Fronts=0..4, Scotoma=-1..1, Teeth=-1..1
 //
 // Knob 1: Onset. Where on the cortex each wave starts. At -1 right at the centre of sight, so a small half ring opens round the middle and swells; at the opening a few LEDs off the centre, the classic arc that grows into a C and runs for the edge; at 1 out near the edge of the field, so the outward half leaves at once and a wide arc closes in on the centre, slowing and shrinking its teeth as it comes.
-// Knob 2: Fronts. How many waves can run at once: one at 0, two at the opening, four at 4, where arcs in the same half of the field cut each other off and both stop where they meet.
+// Knob 2: Fronts. How many arcs can cross at once: one at 0, two at the opening, four at 4, where arcs in the same half of the field cut each other off and both stop where they meet. Whatever the count, a new wave starts within a couple of seconds of the last arc leaving the panel.
 // Knob 3: Scotoma. What the blind patch behind each arc shows and for how long. At -1 the brain fills it in, so the small lights go but the colour wash stays and it heals quickly; at the opening a grey boiling fog; at 1 a black hole that trails far behind the arc and heals slowly.
 // Knob 4: Teeth. The zigzag of the arc and its weight. At -1 a faint smooth thread; at the opening the fortification teeth, small near the centre and large at the edge, gold and red outside and cyan and violet inside; at 1 tall teeth on a heavy line with wide coloured fringes.
 
@@ -218,7 +218,8 @@ function newState() {
     fab: new Int32Array(NFM),
     fsm: new Int32Array(NFM),
     fw: new Int32Array(NFM),
-    sp: 0,
+    qt: 0,
+    qw: 1500,
     bx: new Int32Array(NB),
     by: new Int32Array(NB),
     bvx: new Int32Array(NB),
@@ -445,6 +446,31 @@ export function update(dt, input, params) {
     } else if (k < st.nf) {
       st.fw[k] -= ms;
       if (st.fw[k] <= 0) newWave(st, k);
+    }
+  }
+  // Sight is never long without an arc: when none has been on the panel for a
+  // second or two, a wave starts in any free slot, on the side with fewer
+  // waves going, while the others still heal.
+  let front = 0;
+  let sd = 0;
+  for (let k = 0; k < NFM; k++) {
+    if (!st.act[k]) continue;
+    const R10 = st.fR[k] >> 14;
+    if (R10 < st.fend[k] - 40 && R10 < st.fab[k] + 200) front = 1;
+    sd += st.fs[k];
+  }
+  if (front) st.qt = 0;
+  else {
+    st.qt += ms;
+    if (st.qt > st.qw) {
+      for (let k = 0; k < NFM; k++) {
+        if (!st.act[k]) {
+          newWave(st, k, sd > 0 ? -1 : sd < 0 ? 1 : 0);
+          st.qt = 0;
+          st.qw = 1000 + (rnd() % 1500);
+          break;
+        }
+      }
     }
   }
 

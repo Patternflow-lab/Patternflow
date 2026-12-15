@@ -12,18 +12,19 @@
 // Cost. setup() works out the cortex under the middle of each cell of a 32 by
 // 64 half grid, by an integer log and a CORDIC, and the LEDs per cortex unit
 // under each LED of the lower half (the upper half is its mirror). The colour
-// washes and the small lights drift a third of a cell a second, so each frame
-// stamps them again on one row of cells in four. Each running wave walks the
-// cells of its own half of the field once: a squared distance on the cortex
-// gives the blind patch and the spent tissue, and near the front one division
-// (a square root far from a small wave) and one quick arctangent give how far
-// past the front the cell is and where along it, kept in 16 bits. A cell is
-// marked only when its middle lies near the toothed line, and only the LEDs
-// of marked cells read their four cells by steps of a quarter and draw the
-// teeth. The background is read back two LEDs at a time from cells packed ten
-// bits a colour. No libm call runs after setup(). The tables from PFMem come
-// to about 118 KB and the statics to about 30 KB. The clocks are 32-bit
-// integers that wrap by themselves.
+// washes and the small lights drift a quarter to a third of a cell a second, so
+// each frame stamps them again on one row of cells in four. When a wave starts
+// it works out once, for each cell of its half of the field, how far the cell
+// lies from the start on the cortex and in what direction, by a square root and
+// a quick arctangent kept in 16 bits; the start never moves, so the table holds
+// for the wave's life. Each frame the wave walks those cells and takes its
+// radius from each distance, which gives the blind patch, the spent tissue and
+// how far past the front the cell is. A cell is marked only when its middle
+// lies near the toothed line, and only the LEDs of marked cells read their four
+// cells by steps of a quarter and draw the teeth. The background is read back
+// two LEDs at a time from cells packed ten bits a colour. No libm call runs
+// after setup(). The tables from PFMem come to about 116 KB and the statics to
+// about 28 KB. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -100,6 +101,7 @@ int bx[NB], by[NB], bvx[NB], bvy[NB], br[NB];
 int lx[NL], ly[NL], lvx[NL], lvy[NL], lf[NL];
 uint32_t lp[NL];
 int shv = 0;
+int qt = 0, qw = 1500;
 int gw = 256, gq = 65536, gs = 0, gn = 0;
 uint32_t b1 = 0u, b2 = 0u;
 int T10 = 0, H10 = 0, lam = 0, amp = 0;
@@ -361,6 +363,8 @@ void setup() {
   for (int k = 0; k < NFM; k++) {
     act[k] = fs[k] = fu[k] = fv[k] = fR[k] = fc[k] = fend[k] = fab[k] = fsm[k] = fw[k] = 0;
   }
+  qt = 0;
+  qw = 1500;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = (int)(rnd() & 0xffffu);
@@ -447,6 +451,31 @@ static void advance(float dt) {
     } else if (k < nf) {
       fw[k] -= ms;
       if (fw[k] <= 0) newWave(k, 0);
+    }
+  }
+  // Sight is never long without an arc: when none has been on the panel for a
+  // second or two, a wave starts in any free slot, on the side with fewer
+  // waves going, while the others still heal.
+  int front = 0;
+  int sd = 0;
+  for (int k = 0; k < NFM; k++) {
+    if (!act[k]) continue;
+    const int R10 = fR[k] >> 14;
+    if (R10 < fend[k] - 40 && R10 < fab[k] + 200) front = 1;
+    sd += fs[k];
+  }
+  if (front) qt = 0;
+  else {
+    qt += ms;
+    if (qt > qw) {
+      for (int k = 0; k < NFM; k++) {
+        if (!act[k]) {
+          newWave(k, sd > 0 ? -1 : sd < 0 ? 1 : 0);
+          qt = 0;
+          qw = 1000 + (int)(rnd() % 1500u);
+          break;
+        }
+      }
     }
   }
 
