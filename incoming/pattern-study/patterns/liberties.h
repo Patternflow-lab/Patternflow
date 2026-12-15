@@ -9,7 +9,7 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, counts down each point's landing and lifting.
-// A move, every 12 to 90 steps, labels the groups and their liberties with one
+// A move, every 10 to 77 steps, labels the groups and their liberties with one
 // flood fill over at most 512 points, sums each colour's stones into a table so
 // that the stones within two points of any point take four reads, and scores
 // every empty point once. A frame reads, for each of the 8192 LEDs, the wood's
@@ -655,9 +655,9 @@ void setup() {
   }
   for (int32_t y = 0; y < H; y++) WOB[y] = (int16_t)((SIN[(y * 9) & 1023] * 22 + SIN[(y * 23 + 500) & 1023] * 9) >> 14);
   for (int32_t g = 0; g < 256; g++) {
-    WOOD[g * 3] = (uint8_t)(178 - ((g * 40) >> 8));
-    WOOD[g * 3 + 1] = (uint8_t)(142 - ((g * 40) >> 8));
-    WOOD[g * 3 + 2] = (uint8_t)(92 - ((g * 30) >> 8));
+    WOOD[g * 3] = (uint8_t)(176 - ((g * 40) >> 8));
+    WOOD[g * 3 + 1] = (uint8_t)(150 - ((g * 40) >> 8));
+    WOOD[g * 3 + 2] = (uint8_t)(110 - ((g * 34) >> 8));
   }
   for (int32_t i = 0; i < 256; i++) LT[i] = (uint8_t)(150 + (105 * 3000) / (3000 + 100 * i));
   if (!MEMB) MEMB = (uint8_t*)PFMem::alloc(NMAX * 4 * 2 + NMAX * 4 * 2);
@@ -727,9 +727,9 @@ void draw() {
       const int32_t li = LT[(dy2 + DX2[x]) >> 11];
       int32_t r = WOOD[g], gg = WOOD[g + 1], bb = WOOD[g + 2];
       if ((onRow && x >= x0 && x <= x1) || (dx == 0 && inY && x >= x0 && x <= x1) || (STAR[pt] && dx * dx + dy * dy <= starR)) {
-        r = (r * 112) >> 8;
-        gg = (gg * 100) >> 8;
-        bb = (bb * 92) >> 8;
+        r = (r * 76) >> 8;
+        gg = (gg * 68) >> 8;
+        bb = (bb * 60) >> 8;
       }
       const int32_t ps = rowS + COLX[x + 4 - so];
       if (b_[ps] != 0 || lift_[ps] > 0) {

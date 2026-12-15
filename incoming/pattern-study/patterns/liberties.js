@@ -5,22 +5,22 @@
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the capture rule of Go (weiqi, baduk) with the simple ko rule, played by two rule-of-thumb players; original code, pattern round 501
+// Lineage: the capture rule of Go (weiqi, baduk), played by two rule-of-thumb players; original code, pattern round 501
 // Round:   501
 // ===============================
 // @matrix 64x128
 // @knobs Contact=-1..1, Lines=0..4, Height=-1..1, Handicap=-1..1
 //
-// Knob 1: Contact. How close the players come to each other's stones. At -1 they keep a point of air between the colours and extend along their own walls, so black and white fence off big separate fields and little is ever taken; at the opening they mix both; at 1 they play against the enemy, cut and put groups in atari, so the colours knit into a tangle and groups are lifted off all the time.
+// Knob 1: Contact. How close the players come to each other's stones. At -1 they keep a point of air between the colours and add to their own stones in lines and one-point jumps, so black and white walls face each other across a gap, fence off big separate fields and little is ever taken; at the opening the groups touch here and there; at 1 they play against the enemy, cut and put groups in atari, so the colours knit into a tangle and groups are lifted off all the time.
 // Knob 2: Lines. How the board is ruled: 6 by 12 points 10 LEDs apart at 0, 8 by 16 at 1, 10 by 21 at the opening 2, 12 by 25 at 3 and 16 by 32 points 4 LEDs apart at 4. A new ruling sets up a fresh game already half played.
-// Knob 3: Height. Where the players like to stand. At -1 they keep low, on the second and third lines, and the middle of the board stays open; at the opening they start on the third and fourth lines; at 1 they play high and into the middle, so walls face outward and the edges are taken last.
-// Knob 4: Handicap. Which side is stronger. At the opening 0.06 the two are nearly even; toward 1 white plays more and more loosely and black starts every game with stones on the star points, so black walls swallow white groups; toward -1 the same for white.
+// Knob 3: Height. Where the players like to stand. At -1 they keep low, on the second line, and the middle of the board stays open; at the opening they start on the third line, in the corners and along the sides; at 1 they play high and into the middle, so walls face outward and the edges are taken last.
+// Knob 4: Handicap. Which side is stronger. At the opening 0.06 the two are even; toward 1 white plays more and more loosely and black starts every game with up to six stones on the star points, so black holds about twice as many stones as white; toward -1 the same for white.
 //
-// The board. A pale wooden board under one lamp that drifts slowly over it (periods of 71 and 113 seconds), lines ruled in a darker brown and star points marked. The stones are lenses: black slate with a soft sheen and white shell with a warmer glow, lit from the lamp's side, each with a soft shadow to the lower right. A new stone lands with a short glint; a captured group fades off in the order its stones are picked up.
+// The board. A pale wooden board under one lamp that drifts slowly over it (periods of 71 and 113 seconds), lines ruled in dark brown and star points marked. The stones are lenses: black slate with a soft sheen and white shell with a warmer glow, lit from the upper left, each with a soft shadow to the lower right. A new stone lands with a short glint; a captured group fades off in the order its stones are picked up.
 //
-// The game. Every point is either empty, black or white. A group is a set of same-coloured stones joined along the lines, and its liberties are the empty points beside it. A move that leaves an enemy group without liberties takes it off the board; a move that leaves its own group without liberties is not played unless it takes something; the point of a single stone just taken back cannot be retaken at once (ko). Each player scores every legal point with rules of thumb: taking, saving a group in atari, putting one in atari, not putting its own in atari, not filling its own eye, how near the enemy it stands (Contact), which line it is on (Height), whether the ground round it is already its own or the enemy's, and a little chance that is larger for the weaker side (Handicap). It plays the best, or passes when nothing scores. After two passes, or a game twice as long as the board has points, the empty ground is counted, black and white markers show whose it is, and then a third of the board, a band of rows or a half of the columns, is cleared in a wave and play starts again there. Quiet moves come every half second or so, moves in a fight faster, and a big capture is followed by a pause.
+// The game. Every point is either empty, black or white. A group is a set of same-coloured stones joined along the lines, and its liberties are the empty points beside it. A move that leaves an enemy group without liberties takes it off the board; a move that leaves its own group without liberties is not played unless it takes something. A single stone taken in a ko may not be retaken by its own colour for twelve moves, a longer wait than the usual rule, which would let two or three kos cycle for ever. Each player scores every legal point with rules of thumb: taking, saving a group in atari, putting one in atari, not putting its own in atari, not filling its own eye, how near the enemy it stands and how it joins its own stones (Contact), which line it is on (Height), whether the ground round it is already its own or the enemy's, the corners first in a new game, an answer near the last move three times in four, and a little chance that is larger for the weaker side (Handicap). It plays the best, or passes when no point scores 3 before chance. After two passes, or a game twice as long as the board has points, the empty ground is counted, small black and white markers show whose it is, and then a third of the board, a band of rows or a half of the columns, whichever's stones have stood longest, is cleared in a wave and play starts again there. Quiet moves come every third to two thirds of a second, moves in a fight and small last moves faster, and a capture of three or more is followed by a pause of a second.
 //
-// The device twin, liberties.h, draws the same frames: the rules run on integers, the tables (wood, lamp falloff, the stone lenses at each ruling, a sine) are built without libm, the clocks count microseconds at 60 steps a second, and each move draws one 32-bit random number that seeds the move's own small generator, so a .h that calls esp_random() where this calls Math.random() matches it frame for frame.
+// The device twin, liberties.h, draws the same frames: the rules run on integers, the tables (wood, lamp falloff, the stone lenses at each ruling, a sine) are built without libm, the clocks count microseconds at 60 steps a second, the first update plays as many moves as two fifths of the points before anything is drawn, and each move draws one 32-bit random number that seeds the move's own small generator, so a .h that calls esp_random() where this calls Math.random() matches it frame for frame.
 
 const W = 64;
 const H = 128;
@@ -84,9 +84,9 @@ for (let y = 0; y < H; y++) WOB[y] = (SIN[(y * 9) & 1023] * 22 + SIN[(y * 23 + 5
 // the wood's colour by grain darkness
 const WOOD = new Uint8Array(256 * 3);
 for (let g = 0; g < 256; g++) {
-  WOOD[g * 3] = 178 - ((g * 40) >> 8);
-  WOOD[g * 3 + 1] = 142 - ((g * 40) >> 8);
-  WOOD[g * 3 + 2] = 92 - ((g * 30) >> 8);
+  WOOD[g * 3] = 176 - ((g * 40) >> 8);
+  WOOD[g * 3 + 1] = 150 - ((g * 40) >> 8);
+  WOOD[g * 3 + 2] = 110 - ((g * 34) >> 8);
 }
 // the lamp's light by squared distance in quarter LEDs, shifted down 11 bits: 255 under it, about 180 in the far corners
 const LT = new Uint8Array(256);
@@ -708,9 +708,9 @@ export function draw(display, params) {
       let r = WOOD[g], gg = WOOD[g + 1], bb = WOOD[g + 2];
       // the lines and star points
       if ((onRow && x >= x0 && x <= x1) || (dx === 0 && inY && x >= x0 && x <= x1) || (st.STAR[pt] && dx * dx + dy * dy <= (P >= 6 ? 1 : 0))) {
-        r = (r * 112) >> 8;
-        gg = (gg * 100) >> 8;
-        bb = (bb * 92) >> 8;
+        r = (r * 76) >> 8;
+        gg = (gg * 68) >> 8;
+        bb = (bb * 60) >> 8;
       }
       // a shadow from the stone up and left
       const ps = rowS + COLX[x + 4 - so];
