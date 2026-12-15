@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Rain Shadows
 // Family:  rainprint
-// Idea:    Rain darkens the paving wherever it reaches, so the crowd that opens its umbrellas as a shower comes over is printed on the stone in pale dry shadows, crisp where people stood waiting to cross and drawn out into streaks where they walked, until the rain fills them in and the street dries back to one colour.
+// Idea:    Rain darkens the paving wherever it reaches, so the crowd that opens its umbrellas as a shower comes over is printed on the stone in pale dry shadows, crisp where people stood waiting to cross and drawn out into streaks where they walked, until the rain fills them in or the next break dries the whole street around them.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Showers=-1..1, Crowd=0..4, Linger=-1..1, Sun=-1..1
 //
-// Knob 1: Showers. What kind of rain comes over. At -1 a fine drizzle drifts in on a soft edge and wets the street slowly, so the dry shadows are faint and long; at the opening showers come over on a clear front with drops that spot the stone before they join; at 1 cloudbursts arrive on a hard edge with fat drops, people without umbrellas run, and the stone goes dark in a few seconds.
+// Knob 1: Showers. What kind of rain comes over. At -1 a fine drizzle drifts in on a soft edge for minutes at a time and wets the street slowly, so the dry shadows are faint and long; at the opening one short shower follows another a few seconds behind, each on a clear front with drops that spot the stone before they join; at 1 cloudbursts arrive on a hard edge with fat drops half a minute or more apart, and people without umbrellas run.
 // Knob 2: Crowd. How many people are about, from a few on their own at 0 to a packed crossing at 4.
-// Knob 3: Linger. How long people stand. At -1 the lights never stop anyone and nobody pauses, so every shadow is a streak; at the opening people wait a quarter of a minute to cross and now and then stop to talk; at 1 they wait long at the kerb and stand about, so the shadows come out as crowds of crisp discs.
-// Knob 4: Sun. How the sky behaves between showers. At -1 it stays dull and the street stays wet for minutes, so each shower's prints linger; at the opening it dries in under a minute; at 1 a hot sun comes out between showers, throws the umbrellas' shadows across the street and dries it in seconds.
+// Knob 3: Linger. How long people stand. At -1 the lights never stop anyone and nobody pauses, so every shadow is a streak; at the opening people wait about nine seconds to cross, bunch up behind whoever got to the kerb first, and now and then stop to talk; at 1 they wait half a minute and stand about, so the shadows come out as crowds of crisp discs.
+// Knob 4: Sun. How the sky behaves around the showers. At -1 it stays dull and the street stays wet for minutes, so each shower's prints linger; at the opening a slab dries in about half a minute; at 1 a hot sun breaks through even the showers, throws the umbrellas' shadows across the street and dries a slab in ten seconds.
 //
-// The street is seen from straight above: paving slabs on both pavements with a granite kerb, and a road with a zebra crossing across the middle. People walk up and down it, keep to their right so the two streams form lanes, and wait at the kerb while the crossing is held. A shower comes over on a front with drifting cells of heavier rain in it; every drop darkens a few LEDs of whatever it lands on, so the stone spots before it goes dark, and a drop that lands on an umbrella only glints on it. Whoever has an umbrella opens it when the rain reaches them, and under it the stone stays dry until they move on and the rain finds the spot. Wet soles print footsteps on dry stone. Between showers the slabs dry first, the joints and the gutters last, and the hollows hold puddles that show the sky.
+// The street is seen from straight above: paving slabs on both pavements with a granite kerb, and a road with a zebra crossing across the middle. People walk up and down it, keep to their right so the two streams form lanes, and wait at the kerb while the crossing is held. A shower comes over on a front with drifting cells of heavier rain in it, under a cloud of its own weight that dims and cools the light, and the next comes in behind it; every drop darkens a few LEDs of whatever it lands on, so the stone spots before it goes dark, and a drop that lands on an umbrella only glints on it. Whoever has an umbrella opens it when the rain reaches them, and under it the stone stays dry until they move on and the rain finds the spot. Wet soles print footsteps on dry stone. Between showers the slabs dry first, the joints and the gutters last, in patches the wind carries along, and the hollows hold puddles that show the sky. People keep their umbrellas up for a few seconds after the rain stops, in case.
 
 const W = 64;
 const H = 128;

@@ -10,14 +10,17 @@
 // with firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. The street keeps a 16-bit wetness an LED
-// and four bytes of what it is made of, laid once in setup. A 20 ms step
-// works out the rain on 512 cells of 4 x 4 LEDs from at most two shower
-// fronts, drops the few dozen drops the cells have earned, each checked
-// against the people under it, walks up to 64 people against each other,
-// and dries one eighth of the street. A frame marks who stands over each
-// LED and where the sun throws their shadows into two byte buffers, then
-// reads one colour an LED from a table of each material from dry to wet,
-// working out an umbrella's gore and light only on the LEDs it covers.
+// and four bytes of what it is made of, laid once in setup. Every eighth
+// 20 ms step works out the rain on 512 cells of 4 x 4 LEDs from at most
+// three shower fronts. Each step drops the few dozen drops the cells have
+// earned, checking only the drops that land on a cell someone stands
+// under, walks up to 31 people against the few near them up the street,
+// and dries one sixteenth of the street. A frame marks who stands over
+// each LED and, when the sun is strong enough to matter, where it throws
+// their shadows, then reads one colour an LED from a table of each
+// material from dry to wet under this frame's light, rebuilt only when
+// the light changes. An umbrella's gore comes from a 64 x 64 table of
+// angles and is worked out only on the LEDs it covers.
 
 #pragma once
 #include <Arduino.h>
