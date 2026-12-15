@@ -49,7 +49,7 @@ constexpr int NN = 16;
 constexpr int32_t SEG = 512;
 constexpr int NSTEM = 18;
 constexpr int PREFILL = 700;
-constexpr int NF = 48;
+constexpr int NF = 64;
 
 // knobs, opening where the Lab opens them
 float liftK = 0.0f;
@@ -59,7 +59,7 @@ float veilK = 0.06f;
 
 static int32_t SIN[1024];
 static int32_t AT[257];
-static int16_t GL[256], GR[256], GG[256], GB[256];
+static int16_t GL[256], GR[256], GG[256], GB[256], SQ[256];
 
 static int32_t SX[MAXS], SY[MAXS], VX[MAXS], VY[MAXS], ST[MAXS], LN[MAXS], TE[MAXS], TH[MAXS], SM[MAXS], CL[MAXS];
 static int32_t PX[MAXS * NT * NN], PY[MAXS * NT * NN], QX[MAXS * NT * NN], QY[MAXS * NT * NN];
@@ -125,6 +125,11 @@ static void tables() {
     GR[i] = 255 - ((sb * 120) >> 8);
     GG[i] = 232 - ((sr * 70) >> 8) - ((sb * 50) >> 8);
     GB[i] = 190 - ((sr * 120) >> 8) + ((sb * 50) >> 8);
+  }
+  for (int i = 0; i < 256; i++) {
+    int32_t r = 0;
+    while ((r + 1) * (r + 1) <= i * 255) r++;
+    SQ[i] = (int16_t)r;
   }
   tabled = true;
 }
@@ -419,7 +424,7 @@ static void step() {
       }
     }
   }
-  const int nf = 8 + ((k2s * 40) >> 12);
+  const int nf = 2 + ((k2s * 62) >> 12);
   for (int f = 0; f < nf; f++) {
     air(RX[f], RY[f]);
     RX[f] += (ax * RP[f]) >> 8;
@@ -601,7 +606,7 @@ void draw() {
     const int32_t v = (fs * si) >> 8;
     splat(SX[s], SY[s], (v * 200) >> 8, (v * 120) >> 8, (v * 60) >> 8);
   }
-  const int nf = 8 + ((k2s * 40) >> 12);
+  const int nf = 2 + ((k2s * 62) >> 12);
   const int32_t wth = ang((cosA(windA & 65535) * 14) >> 6, ((sinA(windA & 65535) * 14) >> 6) - (liftNow << 8));
   for (int f = 0; f < nf; f++) {
     const int32_t mx = RX[f] >> 8;
@@ -612,7 +617,7 @@ void draw() {
     const int32_t gi = 128 + ((((th - (int32_t)RA[m]) & 32767) - 16384) >> 8);
     const int32_t fs = ((int32_t)FS[m] * si) >> 8;
     const int32_t gl = (GL[gi] * (fs + 160)) >> 9;
-    const int32_t bs = (fs * 24) >> 8;
+    const int32_t bs = (fs * 96) >> 8;
     const int32_t r = (bs * 236 + gl * GR[gi]) >> 8;
     const int32_t g = (bs * 214 + gl * GG[gi]) >> 8;
     const int32_t bl = (bs * 200 + gl * GB[gi]) >> 8;
@@ -647,11 +652,13 @@ void draw() {
   const int32_t cg = 120 + ((up * 110) >> 8);
   const int32_t cb = 60 + ((up * 120) >> 8);
   const int32_t sun = (si * 255) >> 8;
+  const int32_t mist = (k2s * 24 * si) >> 20;
   for (int k = 0; k < 256; k++) {
     const int32_t gw = (k * sun) >> 8;
-    TRt[k] = (gw * cr) >> 8;
-    TGt[k] = (gw * cg) >> 8;
-    TBt[k] = (gw * cb) >> 8;
+    const int32_t sv = (SQ[k] * mist) >> 8;
+    TRt[k] = (int16_t)(((gw * cr) >> 8) + ((sv * 200) >> 8));
+    TGt[k] = (int16_t)(((gw * cg) >> 8) + ((sv * 205) >> 8));
+    TBt[k] = (int16_t)(((gw * cb) >> 8) + ((sv * 225) >> 8));
   }
   for (int y = 0; y < H; y++) {
     const int32_t sr = SKR[y];

@@ -25,7 +25,7 @@ const NN = 16; // nodes a thread
 const SEG = 512; // Q8, two LEDs between nodes
 const NSTEM = 18;
 const PREFILL = 700;
-const NF = 48; // far strands, ballooners too far off to see but for their silk
+const NF = 64; // far strands, ballooners too far off to see but for their silk
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -75,6 +75,13 @@ for (let i = 0; i < 256; i++) {
   GR[i] = 255 - ((sb * 120) >> 8);
   GG[i] = 232 - ((sr * 70) >> 8) - ((sb * 50) >> 8);
   GB[i] = 190 - ((sr * 120) >> 8) + ((sb * 50) >> 8);
+}
+// the square root of the glow, 0..255: the silk too fine to see scatters light further out than the glow reaches
+const SQ = new Int32Array(256);
+for (let i = 0; i < 256; i++) {
+  let r = 0;
+  while ((r + 1) * (r + 1) <= i * 255) r++;
+  SQ[i] = r;
 }
 
 let rs = 1;
@@ -493,7 +500,7 @@ function step(st) {
     }
   }
   // the far strands ride the same air, slower for being further off
-  const nf = 8 + ((st.k2s * 40) >> 12);
+  const nf = 2 + ((st.k2s * 62) >> 12);
   const RX = st.RX;
   const RY = st.RY;
   for (let f = 0; f < nf; f++) {
@@ -630,7 +637,7 @@ export function draw(display, params) {
     splat(st, st.SX[s], st.SY[s], (v * 200) >> 8, (v * 120) >> 8, (v * 60) >> 8);
   }
   // the far strands: short and faint, hanging below the wind, flashing as their sway turns them square to the sun
-  const nf = 8 + ((st.k2s * 40) >> 12);
+  const nf = 2 + ((st.k2s * 62) >> 12);
   const tn = st.now;
   // they lie along the air going past them: up and downwind, flatter when the lift is weak
   const wth = ang((cosA(st.wa & 65535) * 14) >> 6, ((sinA(st.wa & 65535) * 14) >> 6) - (st.lift << 8));
@@ -644,7 +651,7 @@ export function draw(display, params) {
     const gi = 128 + ((((th - RA[m]) & 32767) - 16384) >> 8);
     const fs = (FS[m] * si) >> 8;
     const gl = (GL[gi] * (fs + 160)) >> 9;
-    const bs = (fs * 24) >> 8;
+    const bs = (fs * 96) >> 8;
     const r = (bs * 236 + gl * GR[gi]) >> 8;
     const g = (bs * 214 + gl * GG[gi]) >> 8;
     const bl = (bs * 200 + gl * GB[gi]) >> 8;
@@ -686,11 +693,14 @@ export function draw(display, params) {
   const TR = st.TR;
   const TG = st.TG;
   const TB = st.TB;
+  // the more spiders are up, the more silk too fine to see hangs in the air and spreads a silver haze round the sun
+  const mist = (st.k2s * 24 * si) >> 20;
   for (let k = 0; k < 256; k++) {
     const gw = (k * sun) >> 8;
-    TR[k] = (gw * cr) >> 8;
-    TG[k] = (gw * cg) >> 8;
-    TB[k] = (gw * cb) >> 8;
+    const sv = (SQ[k] * mist) >> 8;
+    TR[k] = ((gw * cr) >> 8) + ((sv * 200) >> 8);
+    TG[k] = ((gw * cg) >> 8) + ((sv * 205) >> 8);
+    TB[k] = ((gw * cb) >> 8) + ((sv * 225) >> 8);
   }
   const GM = st.GM;
   const GW = st.GW;
