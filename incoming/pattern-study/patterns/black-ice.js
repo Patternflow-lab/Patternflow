@@ -192,9 +192,9 @@ export function setup(params) {
       st.NZ[y * 64 + x] = (top * 64 + (bot - top) * sy) >> 12;
     }
   }
-  // the snow, read out of the noise once: long streamers slanting half a LED a row, then a finer drift
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) st.SA[y * 64 + x] = nzAt(st.NZ, 4 * y - 2 * x, 16 * x + 8 * y);
-  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) st.SB[y * 64 + x] = nzAt(st.NZ, 8 * y - 4 * x + 832, 32 * x + 16 * y + 496);
+  // the snow, read out of the noise once: long streamers slanting a third of a LED a row, then a finer drift
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) st.SA[y * 64 + x] = nzAt(st.NZ, 4 * y - x, 12 * x + 4 * y);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) st.SB[y * 64 + x] = nzAt(st.NZ, 8 * y - 2 * x + 832, 24 * x + 8 * y + 496);
   // the ice: dark water seen through it, a few milky patches of refrozen slush, some frozen bubbles
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -597,7 +597,7 @@ export function draw(display, params) {
   const gb = 256 - fb;
   // Powder: where the snow starts, how quickly it thickens, how much catches in seams
   const k4 = st.k4s;
-  const thr = 176 - ((k4 * 140) >> 12);
+  const thr = 160 - ((k4 * 140) >> 12);
   const catchG = (k4 + 4096) >> 5; // 0..256
   // the holes: black water with a rim of slush, drawn over the LEDs of their boxes
   const HB = st.HB;
@@ -631,7 +631,7 @@ export function draw(display, params) {
       let b = P >> 20;
       // the snow blown over it: three parts streamer, one part finer drift
       const sn = (SA[a0 + x] * fa3 + SA[a1 + x] * ga3 + SB[b0 + x] * fb + SB[b1 + x] * gb) >> 10;
-      let a = (sn - thr) * 3 + ((seam * catchG) >> 8);
+      let a = (sn - thr) * 2 + ((seam * catchG) >> 8);
       if (a > 0) {
         if (a > 255) a = 255;
         const keep = 255 - a;
