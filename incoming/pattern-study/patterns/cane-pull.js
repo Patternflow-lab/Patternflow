@@ -21,17 +21,19 @@ const H = 128;
 const DM = 8; // levels kept, the oldest first to go
 const NT = [4, 5, 6, 8, 10]; // lengths round the middle at Pieces 0 to 4
 const MT = [4096, 4096, 4014, 2488, 1795]; // radius of a length against the middle one, Q12
-const LRB = 380591; // log2 of 56 in Q16: a cane begins with its middle piece 56 LED across the radius and ends with all of it there
+const LC0 = 373584; // log2 of 40 in Q16: the thinnest a cane is cut, its radius in LED
+const LCR = 35880; // up to log2 of 64: each cane is cut somewhere between, and the next begins with its middle piece that size
 const VZ = 14; // the pull, Q16 octaves a millisecond (a fifth of an octave a second on average)
 const EXP2 = [65536, 66250, 66971, 67700, 68438, 69183, 69936, 70698, 71468, 72246, 73032, 73828, 74632, 75444, 76266, 77096, 77936, 78785, 79642, 80510, 81386, 82273, 83169, 84074, 84990, 85915, 86851, 87796, 88752, 89719, 90696, 91684, 92682, 93691, 94711, 95743, 96785, 97839, 98905, 99982, 101070, 102171, 103283, 104408, 105545, 106694, 107856, 109031, 110218, 111418, 112631, 113858, 115098, 116351, 117618, 118899, 120194, 121502, 122825, 124163, 125515, 126882, 128263, 129660, 131072];
 const LOG2 = [0, 1466, 2909, 4331, 5732, 7112, 8473, 9814, 11136, 12440, 13727, 14996, 16248, 17484, 18704, 19909, 21098, 22272, 23433, 24579, 25711, 26830, 27936, 29029, 30109, 31178, 32234, 33279, 34312, 35334, 36346, 37346, 38336, 39316, 40286, 41246, 42196, 43137, 44068, 44990, 45904, 46809, 47705, 48593, 49472, 50344, 51207, 52063, 52911, 53751, 54584, 55410, 56229, 57040, 57845, 58643, 59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794, 65536];
 // atan of 2^-i in 1/65536 of a turn, for the vectoring CORDIC
 const CAT = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0];
 const BOARD = 0x0d0c10;
-// a level once bundled is kept as a picture: 112 texels across, then 56, 28 and 14
-const MR = [56, 28, 14, 7];
-const MO = [0, 12544, 15680, 16464];
-const TN = 16660;
+// a level once bundled is kept as a picture: 128 texels across, then 64, 32 and 16
+const MR = [64, 32, 16, 8];
+const MO = [0, 16384, 20480, 21504];
+const TN = 21760;
+const BR = 2; // rows of the next picture baked a frame
 // boiled-sugar colours
 const PAL = [
   0xeee6d8, // opaque white
@@ -103,6 +105,10 @@ for (let i = 1; i <= 1024; i++) RCP[i] = Math.floor(1048576 / i);
 const CJT = new Int32Array(110);
 for (let n = 1; n <= 10; n++) for (let j = 0; j < n; j++) CJT[n * 10 + j] = Math.floor((j * 65536) / n);
 const PX = new Int32Array(W);
+// the cane slides along the slab, up to 16 LED either way, in sixteenths of a LED
+const KR = 1272; // rows of the polar table either side of the middle, a sixteenth of a LED apart
+const P1 = 67000;
+const P2 = 41000;
 
 function atan2q(y, x) {
   const ax = x < 0 ? -x : x;
@@ -189,6 +195,8 @@ function newState() {
     tp: 0, // the level being bundled
     nl: 0, // levels kept
     z: 0, // log2 of the LED a unit of the top level spans, Q16
+    z0: 0, // and where it stood when the top level was begun
+    lc: 0, // log2 of the LED its whole radius will span when it is cut
     u: 0, // how far the top level is from its middle piece to all of it, Q12
     lt: 0, // log2 of the top level's whole radius, Q16
     s8: 0, // LED a unit of the top level spans, Q8
@@ -224,9 +232,17 @@ function newState() {
     // the piece ring of the level being drawn, where a length can be at all, Q12
     rlo: 0,
     rhi: 0,
-    ra: new Int32Array(W * H), // each LED's distance from the middle (Q8 LED) and direction
+    ra: new Int32Array(W * (2 * KR + 1)), // distance (Q8 LED) and direction from the middle, a row every sixteenth of a LED
+    d1: 0, // where the cane is in its two slides along the slab, ms
+    d2: 0,
+    oy: 0, // and how far it is from the panel's middle, a sixteenth of a LED
     tex: [new Int32Array(TN), new Int32Array(TN)], // the level under the top, and the one being made from it
     cur: 0,
+    bk: -1, // the next row of the top level's picture to bake, -1 before it is begun
+    bs1: 0, // the knobs it is being baked at
+    bs2: 0,
+    bs3: 0,
+    bs4: 0,
   };
 }
 
@@ -293,12 +309,14 @@ export function setup(params) {
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
   st.theme = rnd() % THEMES.length;
-  for (let y = 0; y < H; y++)
+  for (let k = 0; k <= 2 * KR; k++)
     for (let x = 0; x < W; x++) {
       const dx = (2 * x - 63) * 128;
-      const dy = (2 * y - 127) * 128;
-      st.ra[y * W + x] = (isq(dx * dx + dy * dy) << 16) | atan2q(dy, dx);
+      const dy = (k - KR) * 16;
+      st.ra[k * W + x] = (isq(dx * dx + dy * dy) << 16) | atan2q(dy, dx);
     }
+  st.d1 = rnd() % P1;
+  st.d2 = rnd() % P2;
 }
 
 // the top level's lengths come in, the soft sugar fills and the sheet goes round
@@ -347,7 +365,9 @@ export function update(dt, input, params) {
     for (let i = 1; i < 4; i++) bake(st, i, st.tex[(i - 1) & 1], st.tex[i & 1]);
     st.cur = 1;
     st.lt = lg2(st.T[4]);
-    st.z = LRB - ((st.lt * 1500) >> 12);
+    st.z0 = LC0 + (rnd() % LCR);
+    st.lc = LC0 + (rnd() % LCR);
+    st.z = st.z0 - (((st.z0 - st.lc + st.lt) * 1500) >> 12);
     st.ws = rnd() & 65535;
   } else {
     st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
@@ -361,10 +381,25 @@ export function update(dt, input, params) {
   // the pull quickens as the cane thins, the way a pulled rod necks: 0.6 of
   // VZ while the lengths are laid, 1.4 of it when the sheet is on
   st.z -= (VZ * ms * (2458 + ((3277 * st.u) >> 12))) >> 12;
-  let u = (((LRB - st.z) * 4096) / st.lt) | 0;
+  let u = (((st.z0 - st.z) * 4096) / (st.z0 - st.lc + st.lt)) | 0;
+  // from halfway the top level is baked into the spare picture a few rows a
+  // frame, and begun again if the knobs have moved it since
+  const D = 2 * MR[0];
+  const same = st.bk >= 0 && st.bs1 === st.k1s && st.bs2 === st.ni && st.bs3 === st.k3s && st.bs4 === st.k4s;
+  if (u >= 2048 && !same) {
+    st.bk = 0;
+    st.bs1 = st.k1s;
+    st.bs2 = st.ni;
+    st.bs3 = st.k3s;
+    st.bs4 = st.k4s;
+  }
   if (u >= 4096) {
     // bundled and wrapped: it becomes the middle piece of the next
-    bake(st, tp, st.tex[st.cur], st.tex[st.cur ^ 1]);
+    if (st.bk < D) {
+      bakeRows(st, tp, st.tex[st.cur], st.tex[st.cur ^ 1], st.bk, D);
+      bakeMips(st.tex[st.cur ^ 1]);
+    }
+    st.bk = -1;
     st.cur ^= 1;
     st.z += st.lt;
     const nt = (tp + 1) % DM;
@@ -374,17 +409,27 @@ export function update(dt, input, params) {
     shape(st, nt, st.k1s, st.ni, st.k3s, st.k4s);
     st.lt = lg2(st.T[nt]);
     st.ws = rnd() & 65535;
-    u = (((LRB - st.z) * 4096) / st.lt) | 0;
+    st.z0 = st.z;
+    st.lc = LC0 + (rnd() % LCR);
+    u = 0;
+  } else if (u >= 2048 && st.bk < D) {
+    const y1 = st.bk + BR < D ? st.bk + BR : D;
+    bakeRows(st, tp, st.tex[st.cur], st.tex[st.cur ^ 1], st.bk, y1);
+    st.bk = y1;
+    if (y1 === D) bakeMips(st.tex[st.cur ^ 1]);
   }
   st.u = u < 0 ? 0 : u;
   making(st);
   st.s8 = ex2(st.z);
+  st.d1 = (st.d1 + ms) % P1;
+  st.d2 = (st.d2 + ms) % P2;
+  st.oy = (160 * SIN[((st.d1 * 4096) / P1) | 0] + 96 * SIN[((st.d2 * 4096) / P2) | 0]) >> 14;
 }
 
 // the picture of a level, cs pixels across its radius (Q8), at (qx, qy) of
 // its whole radius 4096: the mip that is one to two texels a pixel
 function look(tex, cs, qx, qy) {
-  const k = cs >= 7168 ? 0 : cs >= 3584 ? 1 : cs >= 1792 ? 2 : 3;
+  const k = cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
   const R = MR[k];
   const e = 2 * R - 1;
   let tx = ((qx + 4096) * R) >> 12;
@@ -475,19 +520,24 @@ function shade(st, i, top, r, th, x, y, s, tex) {
   return dp >= 128 ? cp : mix(base(st, i, top, r, th, s), cp, 128 + dp);
 }
 
-// level i, bundled and wrapped, kept as a picture in dst, with src the level under it
-function bake(st, i, src, dst) {
+// rows y0 to y1 of level i, bundled and wrapped, kept as a picture in dst,
+// with src the level under it
+function bakeRows(st, i, src, dst, y0, y1) {
   const T = st.T[i];
   const D = 2 * MR[0];
   const s = ((MR[0] << 20) / T) | 0; // texels a unit, Q8
   ring(st, i, false, s);
-  for (let ty = 0; ty < D; ty++) {
+  for (let ty = y0; ty < y1; ty++) {
     const y = (((2 * ty + 1 - D) * T) / D) | 0;
     for (let tx = 0; tx < D; tx++) {
       const x = (((2 * tx + 1 - D) * T) / D) | 0;
       dst[ty * D + tx] = shade(st, i, false, isq(x * x + y * y), atan2q(y, x), x, y, s, src);
     }
   }
+}
+
+// and its smaller copies, each texel the mean of four
+function bakeMips(dst) {
   for (let k = 1; k < 4; k++) {
     const R = MR[k];
     const D2 = 2 * R;
@@ -509,6 +559,11 @@ function bake(st, i, src, dst) {
   }
 }
 
+function bake(st, i, src, dst) {
+  bakeRows(st, i, src, dst, 0, 2 * MR[0]);
+  bakeMips(dst);
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built || params.st.nl === 0) update(0, null, params);
   const st = params.st;
@@ -520,10 +575,12 @@ export function draw(display, params) {
   for (let x = 0; x < W; x++) PX[x] = ((2 * x - 63) * step) >> 9;
   let p = 0;
   for (let y = 0; y < H; y++) {
-    const py = ((2 * y - 127) * step) >> 9;
+    const dy = 16 * y - 1016 - st.oy;
+    const py = (dy * step) >> 12;
+    const row = (dy + KR) * W;
     for (let x = 0; x < W; x++, p++) {
-      const ra = st.ra[p];
-      const c = shade(st, tp, true, ((ra >> 16) * step) >> 16, ra & 65535, PX[x], py, s, tex);
+      const ra = st.ra[row + x];
+      const c = shade(st, tp, true, ((ra >> 17) * step) >> 15, ra & 65535, PX[x], py, s, tex);
       display.setPixel(x, y, (c >> 16) & 255, (c >> 8) & 255, c & 255);
     }
   }

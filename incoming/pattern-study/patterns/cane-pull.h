@@ -41,15 +41,20 @@ constexpr int FRAME_H = 128;
 constexpr int DM = 8;
 constexpr int NT[5] = {4, 5, 6, 8, 10};
 constexpr int MT[5] = {4096, 4096, 4014, 2488, 1795};
-constexpr int LRB = 380591;
+constexpr int LC0 = 373584;
+constexpr int LCR = 35880;
 constexpr int VZ = 14;
 constexpr int EXP2[65] = {65536, 66250, 66971, 67700, 68438, 69183, 69936, 70698, 71468, 72246, 73032, 73828, 74632, 75444, 76266, 77096, 77936, 78785, 79642, 80510, 81386, 82273, 83169, 84074, 84990, 85915, 86851, 87796, 88752, 89719, 90696, 91684, 92682, 93691, 94711, 95743, 96785, 97839, 98905, 99982, 101070, 102171, 103283, 104408, 105545, 106694, 107856, 109031, 110218, 111418, 112631, 113858, 115098, 116351, 117618, 118899, 120194, 121502, 122825, 124163, 125515, 126882, 128263, 129660, 131072};
 constexpr int LOG2[65] = {0, 1466, 2909, 4331, 5732, 7112, 8473, 9814, 11136, 12440, 13727, 14996, 16248, 17484, 18704, 19909, 21098, 22272, 23433, 24579, 25711, 26830, 27936, 29029, 30109, 31178, 32234, 33279, 34312, 35334, 36346, 37346, 38336, 39316, 40286, 41246, 42196, 43137, 44068, 44990, 45904, 46809, 47705, 48593, 49472, 50344, 51207, 52063, 52911, 53751, 54584, 55410, 56229, 57040, 57845, 58643, 59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794, 65536};
 constexpr int CAT[16] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0};
 constexpr int BOARD = 0x0d0c10;
-constexpr int MR[4] = {56, 28, 14, 7};
-constexpr int MO[4] = {0, 12544, 15680, 16464};
-constexpr int TN = 16660;
+constexpr int MR[4] = {64, 32, 16, 8};
+constexpr int MO[4] = {0, 16384, 20480, 21504};
+constexpr int TN = 21760;
+constexpr int BR = 2;
+constexpr int KR = 1272;
+constexpr int P1 = 67000;
+constexpr int P2 = 41000;
 constexpr int PAL[12] = {0xeee6d8, 0xc42838, 0x46b48c, 0xecc846, 0xe87028, 0x7846a8,
                          0x4078c8, 0xe678a0, 0x281e24, 0xbe7832, 0x96be3c, 0x2896a0};
 constexpr int NTH = 8;
@@ -79,7 +84,9 @@ static uint32_t rnd() {
 static bool first = true;
 static uint32_t tr = 0, tms = 0;
 static int k1s = 0, k3s = 0, k4s = 0, ni = 2;
-static int tp = 0, nl = 0, z = 0, uu = 0, lt = 0, s8 = 0, theme = 0, par = 0;
+static int tp = 0, nl = 0, z = 0, z0 = 0, lc = 0, uu = 0, lt = 0, s8 = 0, theme = 0, par = 0;
+static int d1 = 0, d2 = 0, oy = 0;
+static int bk = -1, bs1 = 0, bs2 = 0, bs3 = 0, bs4 = 0;
 static int Ln[DM], Lm[DM], Lim[DM], Lrr[DM], Lop[DM], LT[DM], Lit[DM], Lpe[DM], Ltw[DM], Lr0[DM];
 static int Lb1[DM], Lb2[DM], Lfill[DM], Lc1[DM], Lc2[DM], Lc3[DM], Lcav[DM], Lpm[DM], Lpc[DM];
 static int doff[10];
@@ -245,22 +252,28 @@ void setup() {
   for (int i = 0; i < 8; i++) rnd();
   theme = (int)(rnd() % (uint32_t)NTH);
   if (!RA) {
-    RA = (int32_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(int32_t));
+    RA = (int32_t*)PFMem::alloc(FRAME_W * (2 * KR + 1) * sizeof(int32_t));
     TEX[0] = (int32_t*)PFMem::alloc(TN * sizeof(int32_t));
     TEX[1] = (int32_t*)PFMem::alloc(TN * sizeof(int32_t));
   }
   cur = 0;
+  bk = -1;
+  bs1 = bs2 = bs3 = bs4 = 0;
   if (!RA || !TEX[0] || !TEX[1]) return;
-  for (int y = 0; y < FRAME_H; y++)
+  for (int k = 0; k <= 2 * KR; k++)
     for (int x = 0; x < FRAME_W; x++) {
       const int dx = (2 * x - 63) * 128;
-      const int dy = (2 * y - 127) * 128;
-      RA[y * FRAME_W + x] = (isq(dx * dx + dy * dy) << 16) | atan2q(dy, dx);
+      const int dy = (k - KR) * 16;
+      RA[k * FRAME_W + x] = (isq(dx * dx + dy * dy) << 16) | atan2q(dy, dx);
     }
+  d1 = (int)(rnd() % (uint32_t)P1);
+  d2 = (int)(rnd() % (uint32_t)P2);
 }
 
 static bool ready() { return RA && TEX[0] && TEX[1]; }
 static void bake(int i, const int32_t* src, int32_t* dst);
+static void bakeRows(int i, const int32_t* src, int32_t* dst, int y0, int y1);
+static void bakeMips(int32_t* dst);
 
 static void making() {
   const int i = tp;
@@ -312,7 +325,9 @@ static void advance(float dt) {
     for (int i = 1; i < 4; i++) bake(i, TEX[(i - 1) & 1], TEX[i & 1]);
     cur = 1;
     lt = lg2(LT[4]);
-    z = LRB - ((lt * 1500) >> 12);
+    z0 = LC0 + (int)(rnd() % (uint32_t)LCR);
+    lc = LC0 + (int)(rnd() % (uint32_t)LCR);
+    z = z0 - (((z0 - lc + lt) * 1500) >> 12);
     ws = (int)(rnd() & 65535u);
   } else {
     k1s += ((t1 - k1s) * ms) / 300;
@@ -323,9 +338,22 @@ static void advance(float dt) {
   shape(tp, k1s, ni, k3s, k4s);
   lt = lg2(LT[tp]);
   z -= (VZ * ms * (2458 + ((3277 * uu) >> 12))) >> 12;
-  int u = ((LRB - z) * 4096) / lt;
+  int u = ((z0 - z) * 4096) / (z0 - lc + lt);
+  const int D = 2 * MR[0];
+  const bool same = bk >= 0 && bs1 == k1s && bs2 == ni && bs3 == k3s && bs4 == k4s;
+  if (u >= 2048 && !same) {
+    bk = 0;
+    bs1 = k1s;
+    bs2 = ni;
+    bs3 = k3s;
+    bs4 = k4s;
+  }
   if (u >= 4096) {
-    bake(tp, TEX[cur], TEX[cur ^ 1]);
+    if (bk < D) {
+      bakeRows(tp, TEX[cur], TEX[cur ^ 1], bk, D);
+      bakeMips(TEX[cur ^ 1]);
+    }
+    bk = -1;
     cur ^= 1;
     z += lt;
     const int nt = (tp + 1) % DM;
@@ -336,11 +364,21 @@ static void advance(float dt) {
     shape(nt, k1s, ni, k3s, k4s);
     lt = lg2(LT[nt]);
     ws = (int)(rnd() & 65535u);
-    u = ((LRB - z) * 4096) / lt;
+    z0 = z;
+    lc = LC0 + (int)(rnd() % (uint32_t)LCR);
+    u = 0;
+  } else if (u >= 2048 && bk < D) {
+    const int y1 = bk + BR < D ? bk + BR : D;
+    bakeRows(tp, TEX[cur], TEX[cur ^ 1], bk, y1);
+    bk = y1;
+    if (y1 == D) bakeMips(TEX[cur ^ 1]);
   }
   uu = u < 0 ? 0 : u;
   making();
   s8 = ex2(z);
+  d1 = (d1 + ms) % P1;
+  d2 = (d2 + ms) % P2;
+  oy = (160 * (int16_t)(CS[(d1 * 4096) / P1] & 65535) + 96 * (int16_t)(CS[(d2 * 4096) / P2] & 65535)) >> 14;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -353,7 +391,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline int look(const int32_t* tex, int cs, int qx, int qy) {
-  const int k = cs >= 7168 ? 0 : cs >= 3584 ? 1 : cs >= 1792 ? 2 : 3;
+  const int k = cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3;
   const int R = MR[k];
   const int e = 2 * R - 1;
   int tx = ((qx + 4096) * R) >> 12;
@@ -440,18 +478,21 @@ static inline int shade(int i, bool top, int r, int th, int x, int y, int s, con
   return dp >= 128 ? cp : mix(base(i, top, r, th, s), cp, 128 + dp);
 }
 
-static void bake(int i, const int32_t* src, int32_t* dst) {
+static void bakeRows(int i, const int32_t* src, int32_t* dst, int y0, int y1) {
   const int T = LT[i];
   const int D = 2 * MR[0];
   const int s = (MR[0] << 20) / T;
   ring(i, false, s);
-  for (int ty = 0; ty < D; ty++) {
+  for (int ty = y0; ty < y1; ty++) {
     const int y = ((2 * ty + 1 - D) * T) / D;
     for (int tx = 0; tx < D; tx++) {
       const int x = ((2 * tx + 1 - D) * T) / D;
       dst[ty * D + tx] = shade(i, false, isq(x * x + y * y), atan2q(y, x), x, y, s, src);
     }
   }
+}
+
+static void bakeMips(int32_t* dst) {
   for (int k = 1; k < 4; k++) {
     const int R = MR[k];
     const int D2 = 2 * R;
@@ -471,6 +512,11 @@ static void bake(int i, const int32_t* src, int32_t* dst) {
         dst[o + ty * D2 + tx] = (rr << 16) | (gg << 8) | bb;
       }
   }
+}
+
+static void bake(int i, const int32_t* src, int32_t* dst) {
+  bakeRows(i, src, dst, 0, 2 * MR[0]);
+  bakeMips(dst);
 }
 
 struct Top {
@@ -505,7 +551,7 @@ static inline int baseTop(const Top& B, int r, int th, int s) {
   return c;
 }
 
-static inline int mipOf(int cs) { return cs >= 7168 ? 0 : cs >= 3584 ? 1 : cs >= 1792 ? 2 : 3; }
+static inline int mipOf(int cs) { return cs >= 8192 ? 0 : cs >= 4096 ? 1 : cs >= 2048 ? 2 : 3; }
 
 static int MX[FRAME_W];
 static int MY[FRAME_H];
@@ -542,44 +588,44 @@ void draw() {
     MX[x] = tx < 0 ? 0 : tx > mE ? mE : tx;
   }
   for (int y = 0; y < FRAME_H; y++) {
-    const int py = ((2 * y - 127) * step) >> 9;
+    const int py = ((16 * y - 1016 - oy) * step) >> 12;
     int ty = ((py + 4096) * mR) >> 12;
     MY[y] = (ty < 0 ? 0 : ty > mE ? mE : ty) * 2 * mR;
   }
   // the farthest LED radius (Q8) still wholly inside the middle piece
-  int in8 = 0, out8 = 18432;
+  int in8 = 0, out8 = 22528;
   while (out8 - in8 > 1) {
     const int mid = (in8 + out8) >> 1;
-    const int r = (mid * step) >> 16;
+    const int r = ((mid >> 1) * step) >> 15;
     if ((((4096 - r) * s) >> 12) >= 128) in8 = mid;
     else out8 = mid;
   }
   // and the nearest past the middle piece's rim, and past the slab's edge and every length
-  int rim8 = in8, past8 = 18432;
+  int rim8 = in8, past8 = 22528;
   while (past8 - rim8 > 1) {
     const int mid = (rim8 + past8) >> 1;
-    const int r = (mid * step) >> 16;
+    const int r = ((mid >> 1) * step) >> 15;
     if ((((4096 - r) * s) >> 12) > -128) rim8 = mid;
     else past8 = mid;
   }
-  int near8 = in8, far8 = 18432;
+  int near8 = in8, far8 = 22528;
   while (far8 - near8 > 1) {
     const int mid = (near8 + far8) >> 1;
-    const int r = (mid * step) >> 16;
+    const int r = ((mid >> 1) * step) >> 15;
     if (r > hi && (((B.T - r) * s) >> 12) <= -128) far8 = mid;
     else near8 = mid;
   }
-  int p = 0;
   for (int y = 0; y < FRAME_H; y++) {
     const int my = MY[y];
-    for (int x = 0; x < FRAME_W; x++, p++) {
-      const int ra = RA[p];
+    const int32_t* row = RA + (16 * y - 1016 - oy + KR) * FRAME_W;
+    for (int x = 0; x < FRAME_W; x++) {
+      const int ra = row[x];
       const int r8 = ra >> 16;
       int c;
       if (r8 <= in8) c = tm[my + MX[x]];
       else if (r8 >= far8) c = BOARD;
       else {
-        const int r = (r8 * step) >> 16;
+        const int r = ((r8 >> 1) * step) >> 15;
         const int th = ra & 65535;
         if (r8 < past8) c = mix(baseTop(B, r, th, s), tm[my + MX[x]], 128 + (((4096 - r) * s) >> 12));
         else if (r < lo || r > hi) c = baseTop(B, r, th, s);
