@@ -441,68 +441,74 @@ void draw() {
   }
 
   const int fl = 236 + ((SIN[fl1 >> 22] * 10) >> 14) + ((SIN[fl2 >> 22] * 8) >> 14);
-  for (int y = 0; y < FRAME_H; y++) {
-    const int qy = y >= 64 ? y - 64 : 63 - y;
-    const bool flipY = y < 64;
-    for (int x = 0; x < FRAME_W; x++) {
-      const int p = y * FRAME_W + x;
-      const int qi = qy * 32 + (x >= 32 ? x - 32 : 31 - x);
-      int a = QA[qi];
-      if (x < 32) a = 255 - a;
-      if (flipY) a = 511 - a;
-      const int a3 = a * 3;
+  // one LED of the lower right quarter and its three mirrors share a
+  // radius, so whatever depends on the radius is read once for all four
+  for (int qy = 0; qy < 64; qy++) {
+    for (int qx = 0; qx < 32; qx++) {
+      const int qi = qy * 32 + qx;
+      const int aq = QA[qi];
       const int r = QR[qi];
       const int cv = CV[r];
-      int c0 = 0, c1 = 0, c2 = 0;
-      if (cv < 256) {
-        const int lb = ZO[r] + a3;
-        const int m = ZM[r];
-        c0 = (L[lb] * m) >> 8;
-        c1 = (L[lb + 1] * m) >> 8;
-        c2 = (L[lb + 2] * m) >> 8;
-        const int cr = ZC[r];
-        if (cr) {
-          c0 += cr;
-          c1 += (cr * 235) >> 8;
-          c2 += (cr * 200) >> 8;
+      const int zo = ZO[r];
+      const int m = ZM[r];
+      const int cr = ZC[r];
+      const int ko = KO[r];
+      const int fa = FA[r];
+      const int hr = HZ[r];
+      const int ka = KA[r];
+      const int am0 = AMB[ka], am1 = AMB[ka + 1], am2 = AMB[ka + 2];
+      for (int c = 0; c < 4; c++) {
+        const int x = (c & 1) ? 31 - qx : 32 + qx;
+        const int y = (c & 2) ? 63 - qy : 64 + qy;
+        const int a3 = (c == 0 ? aq : c == 1 ? 255 - aq : c == 2 ? 511 - aq : 256 + aq) * 3;
+        int c0 = 0, c1 = 0, c2 = 0;
+        if (cv < 256) {
+          const int lb = zo + a3;
+          c0 = (L[lb] * m) >> 8;
+          c1 = (L[lb + 1] * m) >> 8;
+          c2 = (L[lb + 2] * m) >> 8;
+          if (cr) {
+            c0 += cr;
+            c1 += (cr * 235) >> 8;
+            c2 += (cr * 200) >> 8;
+          }
         }
-      }
-      if (cv > 0) {
-        const int lb = KO[r] + a3;
-        const int ka = KA[r];
-        const int t0 = T[lb], t1 = T[lb + 1], t2 = T[lb + 2];
-        int mt = t0 > t1 ? t0 : t1;
-        if (t2 > mt) mt = t2;
-        int mn = t0 < t1 ? t0 : t1;
-        if (t2 < mn) mn = t2;
-        const int fm = ((255 - mt) * FA[r]) >> 8;
-        // a gel lit from behind glows in its own colour, the more the
-        // deeper its colour: the haze in a plain slot, the pane in a glazed one
-        const int hz = HZ[r] + (((mt - mn) * 160) >> 8);
-        const int l0 = L[lb], l1 = L[lb + 1], l2 = L[lb + 2];
-        const int r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + AMB[ka];
-        const int r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + AMB[ka + 1];
-        const int r2 = ((l2 * fm) >> 8) + ((((l2 * t2) >> 8) * hz) >> 8) + AMB[ka + 2];
-        if (cv >= 256) {
-          c0 = r0;
-          c1 = r1;
-          c2 = r2;
-        } else {
-          c0 += ((r0 - c0) * cv) >> 8;
-          c1 += ((r1 - c1) * cv) >> 8;
-          c2 += ((r2 - c2) * cv) >> 8;
+        if (cv > 0) {
+          const int lb = ko + a3;
+          const int t0 = T[lb], t1 = T[lb + 1], t2 = T[lb + 2];
+          int mt = t0 > t1 ? t0 : t1;
+          if (t2 > mt) mt = t2;
+          int mn = t0 < t1 ? t0 : t1;
+          if (t2 < mn) mn = t2;
+          const int fm = ((255 - mt) * fa) >> 8;
+          // a gel lit from behind glows in its own colour, the more the
+          // deeper its colour: the haze in a plain slot, the pane in a glazed one
+          const int hz = hr + (((mt - mn) * 160) >> 8);
+          const int l0 = L[lb], l1 = L[lb + 1], l2 = L[lb + 2];
+          const int r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + am0;
+          const int r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + am1;
+          const int r2 = ((l2 * fm) >> 8) + ((((l2 * t2) >> 8) * hz) >> 8) + am2;
+          if (cv >= 256) {
+            c0 = r0;
+            c1 = r1;
+            c2 = r2;
+          } else {
+            c0 += ((r0 - c0) * cv) >> 8;
+            c1 += ((r1 - c1) * cv) >> 8;
+            c2 += ((r2 - c2) * cv) >> 8;
+          }
         }
+        const int mb = MOTE[y * FRAME_W + x];
+        if (mb) {
+          c0 += (c0 * mb) >> 8;
+          c1 += (c1 * mb) >> 8;
+          c2 += (c2 * mb) >> 8;
+        }
+        c0 = (c0 * fl) >> 8;
+        c1 = (c1 * fl) >> 8;
+        c2 = (c2 * fl) >> 8;
+        PFCanvas::setPixel(x, y, (uint8_t)(c0 > 255 ? 255 : c0), (uint8_t)(c1 > 255 ? 255 : c1), (uint8_t)(c2 > 255 ? 255 : c2));
       }
-      const int mb = MOTE[p];
-      if (mb) {
-        c0 += (c0 * mb) >> 8;
-        c1 += (c1 * mb) >> 8;
-        c2 += (c2 * mb) >> 8;
-      }
-      c0 = (c0 * fl) >> 8;
-      c1 = (c1 * fl) >> 8;
-      c2 = (c2 * fl) >> 8;
-      PFCanvas::setPixel(x, y, (uint8_t)(c0 > 255 ? 255 : c0), (uint8_t)(c1 > 255 ? 255 : c1), (uint8_t)(c2 > 255 ? 255 : c2));
     }
   }
   PFCanvas::present();
