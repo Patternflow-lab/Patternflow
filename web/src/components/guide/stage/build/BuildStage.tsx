@@ -122,6 +122,7 @@ import { makeCallouts, type Callout } from "./callouts";
 import { handHold } from "../hand";
 import { stageFocus } from "../look/focus";
 import { at, BEATS, beatIndex, beatSeconds, beatStill, clamp01, OPENING_GONE, smooth, span } from "./beats";
+import { boardShadows } from "./boardShadows";
 import { Path, Tube } from "./cable";
 import { buildView, detailFor } from "./details";
 import { buildFocus } from "./focus";
@@ -1028,6 +1029,7 @@ export default function BuildStage() {
   type DeviceRig = {
     root: THREE.Object3D;
     pcb: THREE.Object3D;
+    skipBoardShadow: (skip: boolean) => void;
     parts: Record<PartName, { node: THREE.Object3D; hp: THREE.Vector3; hq: THREE.Quaternion; min: THREE.Vector3; max: THREE.Vector3 }>;
     body: THREE.Mesh;
     backPlate: THREE.Mesh;
@@ -1134,6 +1136,7 @@ export default function BuildStage() {
     return {
       root,
       pcb,
+      skipBoardShadow: boardShadows(pcb, kitPivot),
       parts,
       body,
       backPlate,
@@ -1162,6 +1165,7 @@ export default function BuildStage() {
       touch.release();
       touch.set([]);
       if (!d) return;
+      d.skipBoardShadow(false);
       for (const name of PART_ORDER) {
         const p = d.parts[name];
         d.pcb.add(p.node);
@@ -1589,6 +1593,7 @@ export default function BuildStage() {
       w.__pfBuild ??= { kit, dev: d, THREE };
     }
     const t = c.t;
+    d.skipBoardShadow(onPage && narrow && t >= W1 && t < F1 && gl.shadowMap.enabled && gl.shadowMap.type === THREE.VSMShadowMap);
     // The timeline has not moved since the last frame — a step holding its
     // end, which is most of the time a reader spends on it: the cables, each
     // a tube rebuilt from a curve, are as they were, and are left alone.

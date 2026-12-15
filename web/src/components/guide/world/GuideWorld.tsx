@@ -9,6 +9,7 @@ import styles from "../Guide.module.css";
 import { useDarkDocument } from "../darkDocument";
 import { screenAt } from "../pages";
 import { useGuideStore, type GuideScreen } from "../store";
+import { loadBench } from "../stage/loadBench";
 import { stageSlot } from "../stage/viewport";
 import { stageLoad } from "../ui/stageLoad";
 import { BUILD_MODELS, DEVICE_MODELS, DRACO_FILES } from "../stage/files";
@@ -166,8 +167,10 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
   // the print plates and split case with the first visit to a step.
   const bench = useGuideStore((s) => s.page === "build" && (!s.narrow || s.scene !== "opening"));
   useEffect(() => {
-    if (staged && bench) for (const url of BUILD_MODELS) preload(url, { as: "fetch", crossOrigin: "anonymous" });
-  }, [staged, bench]);
+    if (!staged || !bench || failed) return;
+    for (const url of BUILD_MODELS) preload(url, { as: "fetch", crossOrigin: "anonymous" });
+    void loadBench().catch(() => stageLoad.set({ failed: true }));
+  }, [staged, bench, failed]);
   // No stage is coming: whoever waits for it (the first visit's counter) is told.
   useEffect(() => {
     if (entered && page !== "make" && !hasWebGL()) stageLoad.set({ failed: true });
@@ -233,7 +236,7 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
         <div className={styles.stageGlow} />
         <div className={styles.hubGlow} />
         <div ref={canvas} className={styles.canvasBox}>
-          {staged && (
+          {staged && !failed && (
             <StageGuard>
               <WorldStage />
             </StageGuard>

@@ -13,6 +13,7 @@ import Explode from "./Explode";
 import Fx from "./Fx";
 import { MicLabels, micFrame, type MicProjection } from "./MicLabels";
 import StageHand from "./StageHand";
+import { loadBench } from "./loadBench";
 import { smoothDamp, type Damp } from "./damp";
 import { explodeWanted, subscribeBuildApart } from "./explodeParts";
 import { MODEL_OFFSET, MODEL_SCALE } from "./geometry";
@@ -47,7 +48,7 @@ import { awayFraming, hubFraming, type Framing, type Free } from "../world/frami
 
 // The Build guide's bench, plates and assembly (build/BuildStage): loaded
 // only on that page, after the device, which it takes over and adds to.
-const BuildStage = lazy(() => import("./build/BuildStage"));
+const BuildStage = lazy(loadBench);
 
 function Director() {
   const last = useRef({ page: "", scene: "", step: -1, clock: 0, fired: new Set<number>() });
@@ -758,7 +759,7 @@ export default function GuideCanvas() {
           highlight along an edge, and they are too small to change how
           bright the white case is. */}
       {!flags.has("noenv") && (
-        <Environment resolution={256} frames={1}>
+        <Environment resolution={narrow ? 128 : 256} frames={1}>
           <Lightformer form="rect" intensity={2} color="#fff4e6" position={[0, 5, 4]} scale={[8, 3, 1]} />
           <Lightformer form="rect" intensity={0.9} color="#e4ebff" position={[-6, 1, -3]} rotation-y={Math.PI / 2} scale={[6, 4, 1]} />
           <Lightformer form="rect" intensity={0.5} color="#ffe2d6" position={[6, -1, -2]} rotation-y={-Math.PI / 2} scale={[5, 3, 1]} />
@@ -774,7 +775,9 @@ export default function GuideCanvas() {
         {/* Straight after the device: each frame it adds to where the device
             has put its parts (the hub's answer to Build). */}
         <Explode reducedMotion={reducedMotion} />
-        <Warmup />
+        {/* compileAsync traverses even the hidden printing plates on a
+            phone. Let the visible materials compile on their first draw. */}
+        {!phoneBuild && <Warmup />}
         {/* After the device, so each frame it moves the device's parts after
             the device has (it runs later in the frame loop). Its own
             boundary: the device stays on screen while it loads. */}

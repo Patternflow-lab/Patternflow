@@ -180,10 +180,18 @@ export default function Preloader() {
     let fullAt = 0;
     let lifted = false;
 
+    let lastCount = -1;
+    let lastDark = -1;
+    let lastColour = -1;
     const draw = (count: number, dark: number, roll = false) => {
       if (!ctx) return;
-      countMatrix(count, grid, roll && !still);
       const [r, g, b] = accentNow();
+      const colour = (r << 16) | (g << 8) | b;
+      if (count === lastCount && dark === lastDark && colour === lastColour) return;
+      lastCount = count;
+      lastDark = dark;
+      lastColour = colour;
+      countMatrix(count, grid, roll && !still);
       ctx.clearRect(0, 0, cv.width, cv.height);
       const cell = pitch * dpr;
       const led = (pitch - 2) * dpr;
