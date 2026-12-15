@@ -23,7 +23,7 @@ const GW = 16; // stress grid, 4 by 4 LEDs a cell
 const GH = 32;
 const MT = 40; // crack tips running at once
 const NH = 4; // holes
-const MAXAGE = 7400; // steps a seam stays before it has healed away, about two minutes
+const MAXAGE = 3840; // steps a seam stays before it has healed away, about a minute
 const OPEN = 1600; // steps a crack stays open water that stops the next crack, about 25 s
 const PREFILL = 3750; // steps run before the first frame, 60 s
 
@@ -52,11 +52,11 @@ for (let a = 0; a < 256; a++) {
   else TA[a] = 170 - ((((a - 40) * 50) / 216) | 0); // 170 -> 120 by 4 s
 }
 for (let i = 0; i < 64; i++) {
-  // 120 at 4 s, 50 by 20 s, 22 by a minute, gone by two
+  // 120 at 4 s, 36 by 20 s, 8 by 45 s, gone by a minute
   let v;
-  if (i < 8) v = 120 - ((i * 70) >> 3);
-  else if (i < 28) v = 50 - ((((i - 8) * 28) / 20) | 0);
-  else if (i < 57) v = 22 - ((((i - 28) * 22) / 29) | 0);
+  if (i < 8) v = 120 - ((i * 84) >> 3);
+  else if (i < 20) v = 36 - ((((i - 8) * 28) / 12) | 0);
+  else if (i < 28) v = 8 - (i - 20);
   else v = 0;
   TB[i] = v < 0 ? 0 : v;
 }
@@ -201,9 +201,9 @@ export function setup(params) {
       const n1 = st.NZ[((y >> 1) & 63) * 64 + ((x >> 1) & 63)];
       const n2 = st.NZ[((y + 17) & 63) * 64 + ((x + 29) & 63)];
       const d = (n1 * 3 + n2) >> 2;
-      let r = 3 + ((d * 8) >> 8);
-      let g = 15 + ((d * 15) >> 8);
-      let b = 28 + ((d * 22) >> 8);
+      let r = 2 + ((d * 6) >> 8);
+      let g = 10 + ((d * 12) >> 8);
+      let b = 20 + ((d * 22) >> 8);
       const n3 = st.NZ[(((y >> 2) + 40) & 63) * 64 + (((x >> 2) + 11) & 63)];
       if (n3 > 196) {
         const m = (n3 - 196) * 4 > 200 ? 200 : (n3 - 196) * 4;

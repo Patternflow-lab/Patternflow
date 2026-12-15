@@ -46,7 +46,7 @@ constexpr int GW = 16;
 constexpr int GH = 32;
 constexpr int MT = 40;
 constexpr int NH = 4;
-constexpr int MAXAGE = 7400;
+constexpr int MAXAGE = 3840;
 constexpr int OPEN = 1600;
 constexpr int PREFILL = 3750;
 static const int32_t PULL[10] = {64, 91, 128, 181, 256, 362, 512, 724, 1024, 1024};
@@ -152,9 +152,9 @@ static void tables() {
   }
   for (int i = 0; i < 64; i++) {
     int32_t v;
-    if (i < 8) v = 120 - ((i * 70) >> 3);
-    else if (i < 28) v = 50 - (((i - 8) * 28) / 20);
-    else if (i < 57) v = 22 - (((i - 28) * 22) / 29);
+    if (i < 8) v = 120 - ((i * 84) >> 3);
+    else if (i < 20) v = 36 - (((i - 8) * 28) / 12);
+    else if (i < 28) v = 8 - (i - 20);
     else v = 0;
     TB[i] = (uint8_t)(v < 0 ? 0 : v);
   }
@@ -222,9 +222,9 @@ void setup() {
       const int32_t n1 = NZ[((y >> 1) & 63) * 64 + ((x >> 1) & 63)];
       const int32_t n2 = NZ[((y + 17) & 63) * 64 + ((x + 29) & 63)];
       const int32_t d = (n1 * 3 + n2) >> 2;
-      int32_t r = 3 + ((d * 8) >> 8);
-      int32_t g = 15 + ((d * 15) >> 8);
-      int32_t b = 28 + ((d * 22) >> 8);
+      int32_t r = 2 + ((d * 6) >> 8);
+      int32_t g = 10 + ((d * 12) >> 8);
+      int32_t b = 20 + ((d * 22) >> 8);
       const int32_t n3 = NZ[(((y >> 2) + 40) & 63) * 64 + (((x >> 2) + 11) & 63)];
       if (n3 > 196) {
         const int32_t m = (n3 - 196) * 4 > 200 ? 200 : (n3 - 196) * 4;
