@@ -13,7 +13,7 @@
 //
 // Knob 1: Peen. The hammer's face. At -1 a cross peen whose long narrow strokes run along the radius and rib each boss like a shell; at the opening a round face that leaves dishes about three LEDs across; at 1 a broad planishing face whose shallow dishes smooth the boss into a bright dome.
 // Knob 2: Bosses. How many bosses the strip carries and how big they are: one wide boss down the middle at 0, two at 1, three in two staggered columns at the opening, a close double column of small ones at 4. The strip comes up a little faster when they are few and large.
-// Knob 3: Anneal. How long the metal takes to harden before the torch comes. At -1 about 330 blows, a minute and a half of hammering, and the last of them sink only shallow dishes; at the opening about 250, a little over a minute; at 1 under a hundred, so the torch passes every half minute and burns hotter, and the film runs further into its blues and golds.
+// Knob 3: Anneal. How long the metal takes to harden before the torch comes. At -1 about 330 blows, a minute and a half of hammering, and the last of them sink only shallow dishes; at the opening about 250, a little over a minute; at 1 under a hundred, so the torch comes round about every 35 seconds and burns hotter, and the film runs further into its blues and golds.
 // Knob 4: Polish. The copper's finish. At -1 satin, a matte skin that spreads the window's light over every slope, so the bosses show only as soft shading; at the opening mostly bright; at 1 a mirror where every dish holds a sharp piece of the window and its glazing bars.
 
 const W = 64;
