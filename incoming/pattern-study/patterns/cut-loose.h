@@ -8,7 +8,7 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, moves up to 40 kites, each with one integer
+// LEDs. A step, 60 a second, moves up to 36 kites, each with one integer
 // square root against its line, and tests every pair of lines for a crossing
 // with cross products and one division where they do cross. A frame paints
 // the kites far to near over the sky: each kite's line as up to 200 points
@@ -39,7 +39,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W;
 constexpr int32_t H = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 a second
-constexpr int32_t NMAX = 40;     // kites at most
+constexpr int32_t NMAX = 36;     // kites at most
 constexpr int32_t PRE = 600;     // steps before the first frame
 constexpr int32_t AY = (H + 14) << 8;  // the flyers' hands, under the panel
 constexpr int32_t VP = 150;      // a pulled near kite in an average wind, 256ths of an LED a step
@@ -47,6 +47,7 @@ constexpr int32_t SPIN = 62;     // a slack fighter's spin, 4096ths of a turn a 
 constexpr int32_t PULLW = 340;   // a fighter is pulled while its nose is within this of the target (30 degrees)
 constexpr int32_t FALL = 90;     // steps the parted line takes to fall away
 constexpr int32_t GLINT = 14;    // steps a crossing glints after it last moved
+constexpr int32_t SNAP = 20;     // steps the parting flashes
 constexpr int32_t LAUNCH = 24;   // steps between two kites climbing in
 constexpr int32_t NT = 12;       // points along a tail
 constexpr int32_t NPAL = 8;      // the bright papers; two dark ones follow
@@ -165,14 +166,14 @@ static void readKnobs() {
   k4V = clampI(PFMath::ifloor(hourK * 4096.0f), -4096, 4096);
 }
 
-// 3 at 0, 20 at the opening, 40 at 4
-static inline int32_t countOf() { return k2V <= 4096 ? 3 + ((k2V * 17) >> 12) : 20 + (((k2V - 4096) * 20) >> 12); }
+// 3 at 0, 20 at the opening, 36 at 4
+static inline int32_t countOf() { return k2V <= 4096 ? 3 + ((k2V * 17) >> 12) : 20 + (((k2V - 4096) * 16) >> 12); }
 static inline int32_t tauOf(int32_t i) { return clampI(96 + ((k1V * 176) >> 12) + toff_[i], 0, 256); }
 static inline int32_t aggOf() { return 40 + (((k3V + 4096) * 184) >> 13); }
-// 0 at -1, 16 at -0.5, 64 at the opening, 256 at 1
+// 0 at -1, 40 at -0.5, 96 at the opening, 256 at 1
 static inline int32_t edgeOf() {
   const int32_t e = (k3V + 4096) >> 5;
-  return (e * e) >> 8;
+  return ((e * e) >> 9) + (e >> 1);
 }
 
 static void launch(int32_t i, bool inAir) {
@@ -327,13 +328,15 @@ static void flyStep(int32_t i, int32_t n) {
 
 static void looseStep(int32_t i) {
   const int32_t t = ++cutT_[i];
-  hd_[i] = (hd_[i] + 70) & 4095;
+  // it flutters as the line goes, then settles into a slow turn
+  hd_[i] = (hd_[i] + 40 + (t < 40 ? (40 - t) * 3 : 0)) & 4095;
   const int32_t vy = t < 60 ? -10 : clampI(-10 + ((t - 60) >> 3), -10, 22);
   vx_[i] += sh(lx_ * 2 - vx_[i], 5);
   vy_[i] += sh(vy - vy_[i], 5);
   x_[i] += vx_[i];
   y_[i] += vy_[i];
-  if ((t & 3) == 0 && z_[i] < 255) z_[i]++;
+  // it falls away downwind, quickly at first
+  z_[i] = imin(255, z_[i] + (t < 90 ? 2 : 1));
   const int32_t x = x_[i];
   const int32_t y = y_[i];
   if (z_[i] >= 255 || x < -(24 << 8) || x > 88 << 8 || y > (H + 24) << 8 || y < -(30 << 8)) on_[i] = 0;
@@ -403,7 +406,9 @@ static void fight(int32_t i, int32_t j, int32_t er) {
   } else if (un >= 0 || un <= d || vn >= 0 || vn <= d) {
     return;
   }
+  // they saw only up among the kites, in the upper half of both lines
   const int32_t t = (int32_t)(((int64_t)un * 256) / d);
+  if (t < 128 || (int32_t)(((int64_t)vn * 256) / d) < 128) return;
   const int32_t px = x1 + (((x2 - x1) * t) >> 8);
   const int32_t py = y1 + (((y2 - y1) * t) >> 8);
   if (py >= (H - 2) << 4 || py < 0 || px < 0 || px >= W << 4) return;
@@ -724,6 +729,22 @@ static void tail(int32_t i) {
   }
 }
 
+// the line parting: a flash that spreads and fades
+static void snap(int32_t i, int32_t age) {
+  const int32_t X = fx_[i] >> 8;
+  const int32_t Y = fy_[i] >> 8;
+  const int32_t a = ((SNAP - age) * 256) / SNAP;
+  const int32_t L = 1 + (age >> 1);
+  mix(X, Y, 255, 250, 230, a);
+  for (int32_t k = 1; k <= L; k++) {
+    const int32_t w = (a * (L + 1 - k)) / (L + 1);
+    mix(X - k, Y, 255, 236, 190, w);
+    mix(X + k, Y, 255, 236, 190, w);
+    mix(X, Y - k, 255, 236, 190, w);
+    mix(X, Y + k, 255, 236, 190, w);
+  }
+}
+
 static void glint(int32_t i) {
   const int32_t X = gx_[i] >> 8;
   const int32_t Y = gy_[i] >> 8;
@@ -842,6 +863,9 @@ void draw() {
     kite(i);
     if (gt_[i] > 0 && mode_[i] == 0) glint(i);
   }
+  // the partings over everything
+  for (int32_t i = 0; i < NMAX; i++)
+    if (ft_[i] > FALL - SNAP) snap(i, FALL - ft_[i]);
   const uint8_t* p = FB;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, p += 3) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);

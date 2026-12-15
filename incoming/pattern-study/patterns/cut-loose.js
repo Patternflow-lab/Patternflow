@@ -12,7 +12,7 @@
 // @knobs Tails=-1..1, Kites=0..4, Edge=-1..1, Hour=-1..1
 //
 // Knob 1: Tails. How much tail the kites carry. At -1 none has one: every kite is a fighter that spins when its line is slack and darts when it is pulled. At 1 every kite trails a long tail that keeps its nose up, so the sky hangs still and sways. In between each kite has its own share, the tailless ones fighting and the long-tailed ones looking on.
-// Knob 2: Kites. How many fly: 3 at 0, 20 at the opening, 40 at 4. New kites climb in from the bottom; kites over the count are reeled in.
+// Knob 2: Kites. How many fly: 3 at 0, 20 at the opening, 36 at 4. New kites climb in from the bottom; kites over the count are reeled in.
 // Knob 3: Edge. How sharp the lines are and how keen the flyers. At -1 the lines are plain thread, crossed lines slide over each other and nobody hunts. At 1 every flyer goes after a line and a crossing parts in a second.
 // Knob 4: Hour. Where the sun stands. At -1 it is high behind the viewer and the kites are flat colour on a blue sky; at the opening it is low behind the kites and every paper glows with its spars dark inside it; at 1 it has set and the kites are shapes against the afterglow.
 //
@@ -22,7 +22,7 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
-const NMAX = 40; // kites at most
+const NMAX = 36; // kites at most
 const PRE = 600; // steps before the first frame
 const AY = (H + 14) << 8; // the flyers' hands, under the panel
 const VP = 150; // a pulled near kite in an average wind, 256ths of an LED a step
@@ -30,6 +30,7 @@ const SPIN = 62; // a slack fighter's spin, 4096ths of a turn a step
 const PULLW = 340; // a fighter is pulled while its nose is within this of the target (30 degrees)
 const FALL = 90; // steps the parted line takes to fall away
 const GLINT = 14; // steps a crossing glints after it last moved
+const SNAP = 20; // steps the parting flashes
 const LAUNCH = 24; // steps between two kites climbing in
 const NT = 12; // points along a tail
 const NPAL = 8; // the bright papers; two dark ones follow
@@ -228,14 +229,14 @@ function readKnobs(st, kv) {
   st.k4 = clamp(Math.floor(kv[3] * 4096), -4096, 4096);
 }
 
-// 3 at 0, 20 at the opening, 40 at 4
-const countOf = (st) => (st.k2 <= 4096 ? 3 + ((st.k2 * 17) >> 12) : 20 + (((st.k2 - 4096) * 20) >> 12));
+// 3 at 0, 20 at the opening, 36 at 4
+const countOf = (st) => (st.k2 <= 4096 ? 3 + ((st.k2 * 17) >> 12) : 20 + (((st.k2 - 4096) * 16) >> 12));
 const tauOf = (st, i) => clamp(96 + ((st.k1 * 176) >> 12) + st.toff[i], 0, 256);
 const aggOf = (st) => 40 + (((st.k3 + 4096) * 184) >> 13);
-// 0 at -1, 16 at -0.5, 64 at the opening, 256 at 1
+// 0 at -1, 40 at -0.5, 96 at the opening, 256 at 1
 const edgeOf = (st) => {
   const e = (st.k3 + 4096) >> 5;
-  return (e * e) >> 8;
+  return ((e * e) >> 9) + (e >> 1);
 };
 
 function launch(st, i, inAir) {
@@ -389,13 +390,15 @@ function flyStep(st, i, n) {
 
 function looseStep(st, i) {
   const t = ++st.cutT[i];
-  st.hd[i] = (st.hd[i] + 70) & 4095;
+  // it flutters as the line goes, then settles into a slow turn
+  st.hd[i] = (st.hd[i] + 40 + (t < 40 ? (40 - t) * 3 : 0)) & 4095;
   const vy = t < 60 ? -10 : clamp(-10 + ((t - 60) >> 3), -10, 22);
   st.vx[i] += sh(st.lx * 2 - st.vx[i], 5);
   st.vy[i] += sh(vy - st.vy[i], 5);
   st.x[i] += st.vx[i];
   st.y[i] += st.vy[i];
-  if ((t & 3) === 0 && st.z[i] < 255) st.z[i]++;
+  // it falls away downwind, quickly at first
+  st.z[i] = Math.min(255, st.z[i] + (t < 90 ? 2 : 1));
   const x = st.x[i];
   const y = st.y[i];
   if (st.z[i] >= 255 || x < -24 << 8 || x > 88 << 8 || y > (H + 24) << 8 || y < -30 << 8) st.on[i] = 0;
@@ -463,7 +466,9 @@ function fight(st, i, j, er) {
   if (d > 0) {
     if (un <= 0 || un >= d || vn <= 0 || vn >= d) return;
   } else if (un >= 0 || un <= d || vn >= 0 || vn <= d) return;
+  // they saw only up among the kites, in the upper half of both lines
   const t = ((un * 256) / d) | 0;
+  if (t < 128 || (((vn * 256) / d) | 0) < 128) return;
   const px = x1 + (((x2 - x1) * t) >> 8);
   const py = y1 + (((y2 - y1) * t) >> 8);
   if (py >= (H - 2) << 4 || py < 0 || px < 0 || px >= W << 4) return;
@@ -789,6 +794,22 @@ function tail(st, i) {
   }
 }
 
+// the line parting: a flash that spreads and fades
+function snap(st, i, age) {
+  const X = st.fx[i] >> 8;
+  const Y = st.fy[i] >> 8;
+  const a = (((SNAP - age) * 256) / SNAP) | 0;
+  const L = 1 + (age >> 1);
+  mix(X, Y, 255, 250, 230, a);
+  for (let k = 1; k <= L; k++) {
+    const w = ((a * (L + 1 - k)) / (L + 1)) | 0;
+    mix(X - k, Y, 255, 236, 190, w);
+    mix(X + k, Y, 255, 236, 190, w);
+    mix(X, Y - k, 255, 236, 190, w);
+    mix(X, Y + k, 255, 236, 190, w);
+  }
+}
+
 function glint(st, i) {
   const X = st.gx[i] >> 8;
   const Y = st.gy[i] >> 8;
@@ -851,6 +872,8 @@ export function draw(display, params) {
       kite(st, i);
       if (st.gt[i] > 0 && st.mode[i] === 0) glint(st, i);
     }
+    // the partings over everything
+    for (let i = 0; i < NMAX; i++) if (st.ft[i] > FALL - SNAP) snap(st, i, FALL - st.ft[i]);
   }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
