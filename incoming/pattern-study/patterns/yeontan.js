@@ -743,9 +743,9 @@ function buildLut(st) {
   vb = (vb * (256 - ((k4 * 36) >> 12))) >> 8;
   // ash: rose-grey with clay, paler grey without
   const t = (4096 - k4) >> 5; // 0 .. 256, 256 at Clay -1
-  const ar = 60 + ((12 * t) >> 8);
-  const ag = 44 + ((26 * t) >> 8);
-  const ab = 40 + ((26 * t) >> 8);
+  const ar = 84 + ((17 * t) >> 8);
+  const ag = 62 + ((36 * t) >> 8);
+  const ab = 56 + ((36 * t) >> 8);
   for (let i = 0; i < 128; i++) {
     let k = 0;
     while (k < 3 && ANCH[k + 1][0] < i) k++;

@@ -768,9 +768,9 @@ static int buildLut() {
   vb = (vb * (256 - ((k4 * 36) >> 12))) >> 8;
   // ash: rose-grey with clay, paler grey without
   const int t = (4096 - k4) >> 5;
-  const int ar = 60 + ((12 * t) >> 8);
-  const int ag = 44 + ((26 * t) >> 8);
-  const int ab = 40 + ((26 * t) >> 8);
+  const int ar = 84 + ((17 * t) >> 8);
+  const int ag = 62 + ((36 * t) >> 8);
+  const int ab = 56 + ((36 * t) >> 8);
   for (int i = 0; i < 128; i++) {
     int k = 0;
     while (k < 3 && ANCH[k + 1][0] < i) k++;
