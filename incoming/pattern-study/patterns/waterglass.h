@@ -506,7 +506,25 @@ static void land() {
   }
   const int drop = (FLOOR << 8) - low;
   const int life = 20 + rmod(25);
-  lg = (lg + 1) & 31;
+  lg = (lg + 1) & 127;
+  // room on the sand: if the lengths will not all fit, the pieces that were to crumble soonest go now, whole
+  int need = 0;
+  for (int k = 0; k < fn; k++)
+    if (FL[k] != 0) need++;
+  for (int n = 0; n < MAXR; n++) {
+    int room = 0;
+    int soon = -1;
+    for (int i = 0; i < MAXR; i++) {
+      if (RS[i] < 0)
+        room++;
+      else if (soon < 0 || RE[i] < RE[soon])
+        soon = i;
+    }
+    if (room >= need || soon < 0) break;
+    const int g = RG[soon];
+    for (int i = 0; i < MAXR; i++)
+      if (RS[i] >= 0 && RG[i] == g) RS[i] = -1;
+  }
   int prevx = 0;
   int prevy = 0;
   for (int k = 0; k < fn; k++) {
@@ -526,8 +544,11 @@ static void land() {
         RR[i] = (int16_t)r;
         RS[i] = FS[k];
         RB[i] = FB[k];
-        RE[i] = tk + life + (k & 7);
-        RG[i] = 200 + lg;
+        // it crumbles from the top down, so nothing is left hanging: raised lengths go first, the highest soonest
+        int hl = ((FLOOR << 8) - (prevy < y ? prevy : y)) >> 10;
+        if (hl > 8) hl = 8;
+        RE[i] = tk + life + 8 - hl + (hl == 0 ? (k & 7) : 0);
+        RG[i] = 64 + lg;
         break;
       }
     }
