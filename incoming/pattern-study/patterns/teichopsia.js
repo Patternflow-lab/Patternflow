@@ -25,6 +25,7 @@ const NL = 30; // small lights
 const UMIN = 1159; // ln(3.1) in Q10, the cortex at the centre of sight
 const UMAX = 3670; // ln(36), near the side edges of the panel
 const NEVER = 30000;
+const LEVEL = 84; // the level the eye holds the washes at, brightest colour of 255
 const TQM = 24; // how far an LED can sit from its cell's middle, LED/16, with room to spare // the radius a wave that does not die on the way dies at, Q10
 // atan of 2^-i in 1/65536 of a turn, for the vectoring CORDIC
 const CAT = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0];
@@ -230,6 +231,10 @@ function newState() {
     lp: new Uint32Array(NL),
     lf: new Int32Array(NL),
     sh: 0,
+    gw: 256,
+    gq: 65536,
+    gs: 0,
+    gn: 0,
     b1: 0,
     b2: 0,
     // per frame
@@ -443,12 +448,15 @@ export function update(dt, input, params) {
     }
   }
 
-  // the colour washes and the small lights drift
+  // the colour washes and the small lights drift, each wash about its own
+  // ninth of the panel so that together they keep it covered
   for (let b = 0; b < NB; b++) {
     st.bx[b] += st.bvx[b] * ms;
     st.by[b] += st.bvy[b] * ms;
-    if ((st.bx[b] < -(4 << 20) && st.bvx[b] < 0) || (st.bx[b] > 36 << 20 && st.bvx[b] > 0)) st.bvx[b] = -st.bvx[b];
-    if ((st.by[b] < -(4 << 20) && st.bvy[b] < 0) || (st.by[b] > 68 << 20 && st.bvy[b] > 0)) st.bvy[b] = -st.bvy[b];
+    const hx = (b % 3) * 11 + 5;
+    const hy = ((b / 3) | 0) * 21 + 10;
+    if ((st.bx[b] < (hx - 9) << 20 && st.bvx[b] < 0) || (st.bx[b] > (hx + 9) << 20 && st.bvx[b] > 0)) st.bvx[b] = -st.bvx[b];
+    if ((st.by[b] < (hy - 16) << 20 && st.bvy[b] < 0) || (st.by[b] > (hy + 16) << 20 && st.bvy[b] > 0)) st.bvy[b] = -st.bvy[b];
   }
   for (let l = 0; l < NL; l++) {
     st.lx[l] += st.lvx[l] * ms;
@@ -460,6 +468,15 @@ export function update(dt, input, params) {
   st.sh = (st.sh + ms * 3) & 1023;
   st.b1 = (st.b1 + Math.imul(ms, 2311347)) >>> 0;
   st.b2 = (st.b2 + Math.imul(ms, 1650731)) >>> 0;
+  // the eye adapts, so the washes brighten or dim toward one level in a few
+  // seconds however they lie
+  if (st.gn > 0) {
+    const m = (st.gs / st.gn) | 0;
+    st.gq += (((LEVEL - m) * st.gw * ms) / ((LEVEL * 3000) >> 8)) | 0;
+    if (st.gq < 128 << 8) st.gq = 128 << 8;
+    if (st.gq > 640 << 8) st.gq = 640 << 8;
+    st.gw = st.gq >> 8;
+  }
 }
 
 // The view: washes and lights on a half-size grid, and the two together,
@@ -537,18 +554,24 @@ function view(st, ph) {
       }
     }
   }
+  // the washes through the eye's gain, and how bright the rows came out
+  const gw = st.gw;
+  let gs = 0;
   for (let j = j00; j < 64; j += sj) {
     for (let c = j * 32; c < j * 32 + 32; c++) {
       const o = c * 3;
-      let c0 = (VA[o] >> 8) + (VL[o] >> 8);
-      let c1 = (VA[o + 1] >> 8) + (VL[o + 1] >> 8);
-      let c2 = (VA[o + 2] >> 8) + (VL[o + 2] >> 8);
+      let c0 = (((VA[o] >> 8) * gw) >> 8) + (VL[o] >> 8);
+      let c1 = (((VA[o + 1] >> 8) * gw) >> 8) + (VL[o + 1] >> 8);
+      let c2 = (((VA[o + 2] >> 8) * gw) >> 8) + (VL[o + 2] >> 8);
       if (c0 > 255) c0 = 255;
       if (c1 > 255) c1 = 255;
       if (c2 > 255) c2 = 255;
       BB[c] = c0 | (c1 << 10) | (c2 << 20);
+      gs += c0 > c1 ? (c0 > c2 ? c0 : c2) : c1 > c2 ? c1 : c2;
     }
   }
+  st.gs = gs;
+  st.gn = ph < 0 ? 2048 : 512;
 }
 
 // the arc across its width, in LED/16 from -128 to 128, with the colour rims
@@ -615,6 +638,7 @@ export function draw(display, params) {
   const VL = st.VL;
   const BG = st.BG;
   const BB = st.BB;
+  const gw = st.gw;
   const CM = st.CM;
   const SM = st.SM;
   const BL = st.BL;
@@ -740,9 +764,9 @@ export function draw(display, params) {
         continue;
       }
       const o = c * 3;
-      const a0 = VA[o] >> 8;
-      const a1 = VA[o + 1] >> 8;
-      const a2 = VA[o + 2] >> 8;
+      const a0 = ((VA[o] >> 8) * gw) >> 8;
+      const a1 = ((VA[o + 1] >> 8) * gw) >> 8;
+      const a2 = ((VA[o + 2] >> 8) * gw) >> 8;
       let c0 = a0 + (VL[o] >> 8);
       let c1 = a1 + (VL[o + 1] >> 8);
       let c2 = a2 + (VL[o + 2] >> 8);

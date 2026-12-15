@@ -48,6 +48,7 @@ constexpr int NL = 30;
 constexpr int UMIN = 1159;
 constexpr int UMAX = 3670;
 constexpr int NEVER = 30000;
+constexpr int LEVEL = 84;  // the level the eye holds the washes at, brightest colour of 255
 constexpr int TQM = 24;  // how far an LED can sit from its cell's middle, LED/16, with room to spare
 static const int NFT[5] = {1, 2, 2, 3, 4};
 static const int CAT[16] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0};
@@ -99,6 +100,7 @@ int bx[NB], by[NB], bvx[NB], bvy[NB], br[NB];
 int lx[NL], ly[NL], lvx[NL], lvy[NL], lf[NL];
 uint32_t lp[NL];
 int shv = 0;
+int gw = 256, gq = 65536, gs = 0, gn = 0;
 uint32_t b1 = 0u, b2 = 0u;
 int T10 = 0, H10 = 0, lam = 0, amp = 0;
 
@@ -382,6 +384,9 @@ void setup() {
   b1 = hashv(1, 21, seedv);
   b2 = hashv(2, 21, seedv);
   shv = 0;
+  gw = 256;
+  gq = 65536;
+  gs = gn = 0;
   nf = 3;
   pg4 = rpe = rlam = ra0 = -1;
   vfull = true;
@@ -445,12 +450,15 @@ static void advance(float dt) {
     }
   }
 
-  // the colour washes and the small lights drift
+  // the colour washes and the small lights drift, each wash about its own
+  // ninth of the panel so that together they keep it covered
   for (int b = 0; b < NB; b++) {
     bx[b] += bvx[b] * ms;
     by[b] += bvy[b] * ms;
-    if ((bx[b] < -(4 << 20) && bvx[b] < 0) || (bx[b] > (36 << 20) && bvx[b] > 0)) bvx[b] = -bvx[b];
-    if ((by[b] < -(4 << 20) && bvy[b] < 0) || (by[b] > (68 << 20) && bvy[b] > 0)) bvy[b] = -bvy[b];
+    const int hx = (b % 3) * 11 + 5;
+    const int hy = (b / 3) * 21 + 10;
+    if ((bx[b] < ((hx - 9) << 20) && bvx[b] < 0) || (bx[b] > ((hx + 9) << 20) && bvx[b] > 0)) bvx[b] = -bvx[b];
+    if ((by[b] < ((hy - 16) << 20) && bvy[b] < 0) || (by[b] > ((hy + 16) << 20) && bvy[b] > 0)) bvy[b] = -bvy[b];
   }
   for (int l = 0; l < NL; l++) {
     lx[l] += lvx[l] * ms;
@@ -462,6 +470,15 @@ static void advance(float dt) {
   shv = (shv + ms * 3) & 1023;
   b1 += (uint32_t)ms * 2311347u;
   b2 += (uint32_t)ms * 1650731u;
+  // the eye adapts, so the washes brighten or dim toward one level in a few
+  // seconds however they lie
+  if (gn > 0) {
+    const int m = gs / gn;
+    gq += ((LEVEL - m) * gw * ms) / ((LEVEL * 3000) >> 8);
+    if (gq < (128 << 8)) gq = 128 << 8;
+    if (gq > (640 << 8)) gq = 640 << 8;
+    gw = gq >> 8;
+  }
 }
 
 void update(float dt, const InputFrame& input) {
@@ -546,18 +563,23 @@ static void view(int ph) {
       }
     }
   }
+  // the washes through the eye's gain, and how bright the rows came out
+  int sum = 0;
   for (int j = j00; j < 64; j += sj) {
     for (int c = j * 32; c < j * 32 + 32; c++) {
       const int o = c * 3;
-      int c0 = (VA[o] >> 8) + (VL[o] >> 8);
-      int c1 = (VA[o + 1] >> 8) + (VL[o + 1] >> 8);
-      int c2 = (VA[o + 2] >> 8) + (VL[o + 2] >> 8);
+      int c0 = (((VA[o] >> 8) * gw) >> 8) + (VL[o] >> 8);
+      int c1 = (((VA[o + 1] >> 8) * gw) >> 8) + (VL[o + 1] >> 8);
+      int c2 = (((VA[o + 2] >> 8) * gw) >> 8) + (VL[o + 2] >> 8);
       if (c0 > 255) c0 = 255;
       if (c1 > 255) c1 = 255;
       if (c2 > 255) c2 = 255;
       BB[c] = (uint32_t)c0 | ((uint32_t)c1 << 10) | ((uint32_t)c2 << 20);
+      sum += c0 > c1 ? (c0 > c2 ? c0 : c2) : c1 > c2 ? c1 : c2;
     }
   }
+  gs = sum;
+  gn = ph < 0 ? 2048 : 512;
 }
 
 // the arc across its width, in LED/16 from -128 to 128, with the colour rims
@@ -731,9 +753,9 @@ void draw() {
         continue;
       }
       const int o = c * 3;
-      const int a0 = VA[o] >> 8;
-      const int a1 = VA[o + 1] >> 8;
-      const int a2 = VA[o + 2] >> 8;
+      const int a0 = ((VA[o] >> 8) * gw) >> 8;
+      const int a1 = ((VA[o + 1] >> 8) * gw) >> 8;
+      const int a2 = ((VA[o + 2] >> 8) * gw) >> 8;
       int c0 = a0 + (VL[o] >> 8);
       int c1 = a1 + (VL[o + 1] >> 8);
       int c2 = a2 + (VL[o + 2] >> 8);
