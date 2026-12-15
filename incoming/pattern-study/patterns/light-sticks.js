@@ -13,8 +13,8 @@
 //
 // Knob 1: Bend. Whether the hand keeps them straight or closes them into bracelets. At -1 every one is a straight stick; at the opening one in four is a bracelet; at 1 every one is closed into a ring.
 // Knob 2: Sticks. How many lie on the table: three at 0, twelve at the opening, thirty-two at 4. When there are more, the oldest is picked up.
-// Knob 3: Cracks. How the vial breaks. At -1 it cracks once at one end and the glow creeps the length of the tube over a couple of minutes, so most sticks are lit at one end and dark at the other; at the opening it cracks in two places and the stick is lit in about ten seconds; at 1 it shatters in six and the light joins up in about a second.
-// Knob 4: Catalyst. How fast the dye burns. At -1 the sticks are dim and last ten minutes, so the whole pile glows evenly; at the opening a stick fades over a few minutes; at 1 they blaze and are spent in half a minute, so the table is dark but for the newest few.
+// Knob 3: Cracks. How the vial breaks. At -1 it cracks once near one end and the glow creeps the length of the tube in two or three minutes, so most sticks are lit at one end and dark at the other; at the opening it cracks in two places and the stick is lit end to end in about ten seconds; at 1 it shatters in six and the light joins up in about a second.
+// Knob 4: Catalyst. How fast the dye burns. At -1 a stick burns at half strength for a quarter of an hour, so every stick on the table glows alike; at the opening a fresh one is bright and fades over two or three minutes; at 1 it blazes and is spent inside a minute, so the table is dark but for the newest two or three.
 
 const W = 64;
 const H = 128;
@@ -30,9 +30,9 @@ const PICK = [0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 0, 3, 2, 1, 5];
 // sticks on the table at Sticks 0 .. 4
 const NTAB = [3, 6, 12, 20, 32, 32];
 // the slow time of the dye, ms, at Catalyst -1, -0.75 ... 1
-const TAU = [600000, 424000, 300000, 212000, 150000, 106000, 75000, 53000, 37500];
+const TAU = [900000, 559300, 347600, 216000, 134200, 83420, 51840, 32220, 20000];
 // how bright a fresh stick burns, Q8, at Catalyst -1, 0, 1
-const IB = [110, 190, 256];
+const IB = [120, 180, 256];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);

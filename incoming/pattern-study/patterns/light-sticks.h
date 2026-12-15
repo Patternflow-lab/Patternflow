@@ -47,8 +47,8 @@ static const uint8_t COL[24] = {60, 255, 40, 220, 255, 40, 255, 130, 16, 255, 50
 static const int EFF[8] = {256, 240, 210, 190, 150, 150, 150, 220};
 static const uint8_t PICK[16] = {0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 0, 3, 2, 1, 5};
 static const int NTAB[6] = {3, 6, 12, 20, 32, 32};
-static const int TAU[9] = {600000, 424000, 300000, 212000, 150000, 106000, 75000, 53000, 37500};
-static const int IB[3] = {110, 190, 256};
+static const int TAU[9] = {900000, 559300, 347600, 216000, 134200, 83420, 51840, 32220, 20000};
+static const int IB[3] = {120, 180, 256};
 
 // knobs, opening where the Lab opens them
 float bend = 0.0f;
