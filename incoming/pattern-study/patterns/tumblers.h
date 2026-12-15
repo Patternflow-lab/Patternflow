@@ -483,7 +483,7 @@ void draw() {
           const int fm = ((255 - mt) * fa) >> 8;
           // a gel lit from behind glows in its own colour, the more the
           // deeper its colour: the haze in a plain slot, the pane in a glazed one
-          const int hz = hr + (((mt - mn) * 160) >> 8);
+          const int hz = hr + (((mt - mn) * 288) >> 8);
           const int l0 = L[lb], l1 = L[lb + 1], l2 = L[lb + 2];
           const int r0 = ((l0 * fm) >> 8) + ((((l0 * t0) >> 8) * hz) >> 8) + am0;
           const int r1 = ((l1 * fm) >> 8) + ((((l1 * t1) >> 8) * hz) >> 8) + am1;

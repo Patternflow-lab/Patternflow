@@ -518,7 +518,7 @@ export function draw(display, params) {
           const fm = ((255 - mt) * fa) >> 8;
           // a gel lit from behind glows in its own colour, the more the
           // deeper its colour: the haze in a plain slot, the pane in a glazed one
-          const hz = hr + (((mt - mn) * 160) >> 8);
+          const hz = hr + (((mt - mn) * 288) >> 8);
           const l0 = L[lb];
           const l1 = L[lb + 1];
           const l2 = L[lb + 2];
