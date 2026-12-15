@@ -178,7 +178,7 @@ static void spot(int i) {
   for (int tr2 = 0; tr2 < 16; tr2++) {
     const int R = 10 + (int)(rnd() % 8u);
     const int x = R - 3 + (int)(rnd() % (uint32_t)(70 - 2 * R));
-    const int y = 16 + (int)(rnd() % 86u);
+    const int y = 30 + (int)(rnd() % 72u);
     int sc = 0;
     for (int j = 0; j < NS; j++) {
       if (j == i || !pr[j] || j >= nlv) continue;
@@ -359,7 +359,16 @@ static void step(int ms) {
       if (pr[i] < 200) V[i] = 0;
       if (!pr[i]) ns[i] = 1;
     }
-    if (pr[i] == 256) ag[i] += ms;
+    if (pr[i] == 256) {
+      // a standing leaf keeps rising on its lengthening stalk and opens wider as it ages
+      const int a0 = ag[i];
+      ag[i] += ms;
+      if (a0 < 120000 && (lu[i] >> 4) > 12 + (lr[i] >> 5)) {
+        const int a1 = ag[i];
+        lu[i] -= ((a1 * 13) >> 12) - ((a0 * 13) >> 12);
+        lr[i] += ((a1 * 2) >> 12) - ((a0 * 2) >> 12);
+      }
+    }
   }
   for (int i = 0; i < NS; i++) {
     if (!pr[i]) continue;

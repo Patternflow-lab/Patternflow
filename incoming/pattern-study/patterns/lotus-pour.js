@@ -237,7 +237,7 @@ function spot(st, i) {
   for (let tr = 0; tr < 16; tr++) {
     const R = 10 + (rnd() % 8);
     const x = R - 3 + (rnd() % (70 - 2 * R));
-    const y = 16 + (rnd() % 86);
+    const y = 30 + (rnd() % 72);
     let sc = 0;
     for (let j = 0; j < NS; j++) {
       if (j === i || !st.pr[j] || j >= st.n) continue;
@@ -431,7 +431,16 @@ function step(st, ms) {
       if (st.pr[i] < 200) st.V[i] = 0;
       if (!st.pr[i]) st.ns[i] = 1;
     }
-    if (st.pr[i] === 256) st.ag[i] += ms;
+    if (st.pr[i] === 256) {
+      // a standing leaf keeps rising on its lengthening stalk and opens wider as it ages
+      const a0 = st.ag[i];
+      st.ag[i] += ms;
+      if (a0 < 120000 && st.lu[i] >> 4 > 12 + (st.lr[i] >> 5)) {
+        const a1 = st.ag[i];
+        st.lu[i] -= ((a1 * 13) >> 12) - ((a0 * 13) >> 12);
+        st.lr[i] += ((a1 * 2) >> 12) - ((a0 * 2) >> 12);
+      }
+    }
   }
   // a leaf: a spring to where the wind leans it, and the water's weight once it gives way
   for (let i = 0; i < NS; i++) {
