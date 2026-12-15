@@ -482,11 +482,11 @@ function figure(st, e) {
     st.ew[e] = 24 + (rnd() % 24);
   } else {
     // a ribbon: a walk of segments that turns as it goes, some of them steadily into a hook
-    const len = 10 + ((k4 + 4096) >> 9);
+    const len = 7 + ((k4 + 4096) >> 10);
     const bias = (rnd() % 161) - 80;
     let a = rnd() & 1023;
-    let px = bx * 16;
-    let py = by * 16;
+    let px = 0;
+    let py = 0;
     const b0 = e * NPATH;
     for (let j = 0; j < NPATH; j++) {
       st.epx[b0 + j] = px;
@@ -494,10 +494,19 @@ function figure(st, e) {
       a = (a + bias + (rnd() % 161) - 80) & 1023;
       px += (SIN[(a + 256) & 1023] * len) >> 10;
       py += (SIN[a] * len) >> 10;
-      if (px < 64) px = 64;
-      if (px > 59 * 16) px = 59 * 16;
-      if (py < 64) py = 64;
-      if (py > 123 * 16) py = 123 * 16;
+    }
+    // the walk is laid with its middle on the figure's place
+    const ox = bx * 16 - st.epx[b0 + 4];
+    const oy = by * 16 - st.epy[b0 + 4];
+    for (let j = 0; j < NPATH; j++) {
+      let x = st.epx[b0 + j] + ox;
+      let y = st.epy[b0 + j] + oy;
+      if (x < 64) x = 64;
+      if (x > 59 * 16) x = 59 * 16;
+      if (y < 64) y = 64;
+      if (y > 123 * 16) y = 123 * 16;
+      st.epx[b0 + j] = x;
+      st.epy[b0 + j] = y;
     }
     st.ew[e] = 40 + (rnd() % 24);
   }

@@ -446,11 +446,11 @@ static void figure(int e) {
     er[e] = (6 + (int32_t)(rnd() % 7u)) * 16;
     ew[e] = 24 + (int32_t)(rnd() % 24u);
   } else {
-    const int32_t len = 10 + ((k4 + 4096) >> 9);
+    const int32_t len = 7 + ((k4 + 4096) >> 10);
     const int32_t bias = (int32_t)(rnd() % 161u) - 80;
     int32_t a = (int32_t)(rnd() & 1023u);
-    int32_t px = bx * 16;
-    int32_t py = by * 16;
+    int32_t px = 0;
+    int32_t py = 0;
     const int b0 = e * NPATH;
     for (int j = 0; j < NPATH; j++) {
       epx[b0 + j] = px;
@@ -458,10 +458,19 @@ static void figure(int e) {
       a = (a + bias + (int32_t)(rnd() % 161u) - 80) & 1023;
       px += (SIN[(a + 256) & 1023] * len) >> 10;
       py += (SIN[a] * len) >> 10;
-      if (px < 64) px = 64;
-      if (px > 59 * 16) px = 59 * 16;
-      if (py < 64) py = 64;
-      if (py > 123 * 16) py = 123 * 16;
+    }
+    // the walk is laid with its middle on the figure's place
+    const int32_t ox = bx * 16 - epx[b0 + 4];
+    const int32_t oy = by * 16 - epy[b0 + 4];
+    for (int j = 0; j < NPATH; j++) {
+      int32_t x = epx[b0 + j] + ox;
+      int32_t y = epy[b0 + j] + oy;
+      if (x < 64) x = 64;
+      if (x > 59 * 16) x = 59 * 16;
+      if (y < 64) y = 64;
+      if (y > 123 * 16) y = 123 * 16;
+      epx[b0 + j] = x;
+      epy[b0 + j] = y;
     }
     ew[e] = 40 + (int32_t)(rnd() % 24u);
   }
