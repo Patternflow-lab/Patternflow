@@ -268,8 +268,8 @@ function lerp5(T, k) {
   const f = k & 1023;
   return T[i] + (((T[i + 1] - T[i]) * f) >> 10);
 }
-const LIFE = [4000, 9000, 18000, 32000, 50000];
-const DRAIN = [6000, 11000, 18000, 28000, 40000];
+const LIFE = [4000, 10000, 24000, 40000, 60000];
+const DRAIN = [2500, 6000, 14000, 26000, 40000];
 const PRT = [500, 800, 1200, 1800, 2600]; // ms for the swell on a tube to grow e-fold
 
 // the air at a place, Q12 LED a step
@@ -277,13 +277,13 @@ function airX(st, x, y) {
   const t = st.tms;
   const w1 = SIN[((t * 7) >> 8) & 1023];
   const w2 = SIN[(((t * 11) >> 8) + 300) & 1023];
-  const e = SIN[(((y >> 12) * 9 + ((t * 5) >> 8)) & 1023)];
-  return ((w1 * 90 + w2 * 36 + e * 40) >> 14) - ((x >> 12) - 32) + (st.gust >> 4);
+  const e = SIN[(((y >> 12) * 24 + ((t * 5) >> 8)) & 1023)];
+  return ((w1 * 70 + w2 * 30 + e * 60) >> 14) - ((((x >> 12) - 32) * 3) >> 1) + (st.gust >> 4);
 }
 function airY(st, x) {
   const t = st.tms;
-  const e = SIN[(((x >> 12) * 13 - ((t * 3) >> 8)) & 1023)];
-  return 170 + ((e * 40) >> 14);
+  const e = SIN[(((x >> 12) * 20 - ((t * 3) >> 8)) & 1023)];
+  return 125 + ((e * 55) >> 14);
 }
 
 function freeBubble(st) {
@@ -469,7 +469,7 @@ function wand(st) {
 function tube(st) {
   const k1 = st.k1s;
   const sag = (st.k4s * 100) >> 12;
-  const jet = k1 < 0 ? 330 - ((k1 * 150) >> 12) : 330;
+  const jet = k1 < 0 ? 450 - ((k1 * 150) >> 12) : 450;
   const gro = ((65536 * STEP) / lerp5(PRT, st.k2s)) | 0;
   // a new node leaves the loop
   if ((st.ws === 1 || st.ws === 2) && st.R > 512 && st.nt < MT) {
@@ -506,7 +506,7 @@ function tube(st) {
     const ax = airX(st, st.tx[j], st.ty[j]);
     let ay = airY(st, st.tx[j]) + sag;
     const d = (Math.abs(st.tx[j] - st.lx) + Math.abs(st.ty[j] - st.ly)) >> 12;
-    if (d < 40) ay += ((jet - 170) * (40 - d)) / 40 | 0;
+    if (d < 40) ay += ((jet - 125) * (40 - d)) / 40 | 0;
     st.tvx[j] += ((ax - st.tvx[j]) * 30) >> 8;
     st.tvy[j] += ((ay - st.tvy[j]) * 30) >> 8;
     st.tx[j] += st.tvx[j];
@@ -653,7 +653,8 @@ function bubbles(st) {
       const dy = (st.by[j] - st.by[i]) >> 4;
       const rs2 = st.br[i] + st.br[j];
       const q = i * MB + j;
-      if (Math.abs(dx) > rs2 || Math.abs(dy) > rs2) {
+      const far = (rs2 * 3) >> 1;
+      if (Math.abs(dx) > far || Math.abs(dy) > far) {
         if (st.ps[q] === 2) {
           st.nl[i]--;
           st.nl[j]--;
@@ -692,6 +693,16 @@ function bubbles(st) {
       if (d >= rs2) {
         st.ps[q] = 0;
         st.ps[j * MB + i] = 0;
+        // sticky films draw together when they pass close
+        if (k3 > 0 && d < far) {
+          const ac = (k3 * 3) >> 12;
+          const gx = ((dx * ac) / d) | 0;
+          const gy = ((dy * ac) / d) | 0;
+          st.bvx[i] += gx;
+          st.bvy[i] += gy;
+          st.bvx[j] -= gx;
+          st.bvy[j] -= gy;
+        }
         continue;
       }
       if (st.ps[q] === 0) {
