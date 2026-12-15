@@ -836,13 +836,12 @@ void draw() {
     const int y = dy[j] >> 16;
     const int k = dk[j];
     if (k == 1) {
-      const int tx = (dx[j] - vx[j] * 14) >> 16;
-      const int ty = (dy[j] - vy[j] * 14) >> 16;
-      const int mx = (dx[j] - vx[j] * 28) >> 16;
-      const int my = (dy[j] - vy[j] * 28) >> 16;
-      addPx(x, y, 46, 54, 66);
-      if (ty != y || tx != x) addPx(tx, ty, 26, 31, 40);
-      if (my != ty || mx != tx) addPx(mx, my, 14, 17, 22);
+      // a streak three LEDs long, one to a row, slanted the way the drop falls
+      const int q = (vx[j] * 256) / vy[j];
+      const int x8 = dx[j] >> 8;
+      addPx(x, y, 56, 64, 80);
+      addPx((x8 - q) >> 8, y - 1, 36, 42, 54);
+      addPx((x8 - 2 * q) >> 8, y - 2, 22, 26, 34);
     } else if (k == 2) {
       const int fx = (dx[j] >> 12) & 15;
       addPx(x, y, 150, 168, 186);

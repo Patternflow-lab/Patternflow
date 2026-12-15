@@ -861,13 +861,12 @@ export function draw(display, params) {
     const y = st.dy[j] >> 16;
     const k = st.dk[j];
     if (k === 1) {
-      const tx = (st.dx[j] - st.vx[j] * 14) >> 16;
-      const ty = (st.dy[j] - st.vy[j] * 14) >> 16;
-      const mx = (st.dx[j] - st.vx[j] * 28) >> 16;
-      const my = (st.dy[j] - st.vy[j] * 28) >> 16;
-      addPx(FB, x, y, 46, 54, 66);
-      if (ty !== y || tx !== x) addPx(FB, tx, ty, 26, 31, 40);
-      if (my !== ty || mx !== tx) addPx(FB, mx, my, 14, 17, 22);
+      // a streak three LEDs long, one to a row, slanted the way the drop falls
+      const q = ((st.vx[j] * 256) / st.vy[j]) | 0;
+      const x8 = st.dx[j] >> 8;
+      addPx(FB, x, y, 56, 64, 80);
+      addPx(FB, (x8 - q) >> 8, y - 1, 36, 42, 54);
+      addPx(FB, (x8 - 2 * q) >> 8, y - 2, 22, 26, 34);
     } else if (k === 2) {
       const fx = (st.dx[j] >> 12) & 15;
       addPx(FB, x, y, 150, 168, 186);
