@@ -235,7 +235,8 @@ export function setup(params) {
   params.st = st;
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
-  // the lace: one point in each 4 x 4 cell, jittered, on a torus
+  // the lace: one point in each cell of a 10 x 20 grid (6.4 LEDs a side), jittered, on a torus
+  // (512 points are drawn and 200 used, so the timeline matches the 4 x 4 lace it replaced)
   const cpx = new Int32Array(16 * 32);
   const cpy = new Int32Array(16 * 32);
   for (let i = 0; i < 16 * 32; i++) {
@@ -244,15 +245,18 @@ export function setup(params) {
   }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const gx = x >> 2;
-      const gy = y >> 2;
-      const px = ((x & 3) << 8) + 128;
-      const py = ((y & 3) << 8) + 128;
+      // LED centre in cell units, Q10: 80 per half LED
+      const ux = (x * 2 + 1) * 80;
+      const uy = (y * 2 + 1) * 80;
+      const gx = ux >> 10;
+      const gy = uy >> 10;
+      const px = ux & 1023;
+      const py = uy & 1023;
       let d1 = 1 << 30;
       let d2 = 1 << 30;
       for (let oy = -1; oy <= 1; oy++) {
         for (let ox = -1; ox <= 1; ox++) {
-          const c = (((gy + oy) & 31) << 4) + ((gx + ox) & 15);
+          const c = ((gy + oy + 20) % 20) * 10 + ((gx + ox + 10) % 10);
           const dx = (ox << 10) + cpx[c] - px;
           const dy = (oy << 10) + cpy[c] - py;
           const d = ((dx * dx) >> 8) + ((dy * dy) >> 8);
@@ -262,7 +266,7 @@ export function setup(params) {
           } else if (d < d2) d2 = d;
         }
       }
-      // F2 - F1 of the distances, near 0 on the edges between cells
+      // F2 - F1 of the distances, near 0 on the edges between cells; 80 is one LED off the edge
       const e = isqrt(d2 << 8) - isqrt(d1 << 8);
       LACE[y * W + x] = e > 1020 ? 255 : e >> 2;
     }
@@ -1594,7 +1598,16 @@ export function draw(display, params) {
       const fo = FO[p];
       if (fo !== 0) {
         const l = LACE[ly + ((x + lox) & 63)];
-        let a = (fo - l * 2) * 3 + (fo >> 3);
+        // the holes open as the froth thins, but a strand never gets narrower than two LEDs;
+        // past that the strands only fade
+        let h = 72 + ((fo * fo * fo) >> 16);
+        if (h > 176) h = 176;
+        let a = fo >> 4;
+        if (l < h) {
+          let e = (h - l) << 2;
+          if (e > 255) e = 255;
+          a += (e * (fo > 63 ? 255 : fo << 2)) >> 8;
+        }
         if (a > 0) {
           if (a > 255) a = 255;
           r += ((245 - r) * a) >> 8;

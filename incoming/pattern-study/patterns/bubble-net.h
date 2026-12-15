@@ -1027,7 +1027,8 @@ void setup() {
   }
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
-  // the lace: one point in each 4 x 4 cell, jittered, on a torus
+  // the lace: one point in each cell of a 10 x 20 grid (6.4 LEDs a side), jittered, on a torus
+  // (512 points are drawn and 200 used, so the timeline matches the 4 x 4 lace it replaced)
   static int32_t cpx[16 * 32], cpy[16 * 32];
   for (int i = 0; i < 16 * 32; i++) {
     cpx[i] = 40 + rmod(944);
@@ -1035,15 +1036,18 @@ void setup() {
   }
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
-      const int gxx = x >> 2;
-      const int gyy = y >> 2;
-      const int32_t px = ((x & 3) << 8) + 128;
-      const int32_t py = ((y & 3) << 8) + 128;
+      // LED centre in cell units, Q10: 80 per half LED
+      const int32_t ux = (x * 2 + 1) * 80;
+      const int32_t uy = (y * 2 + 1) * 80;
+      const int gxx = ux >> 10;
+      const int gyy = uy >> 10;
+      const int32_t px = ux & 1023;
+      const int32_t py = uy & 1023;
       int32_t d1 = 1 << 30;
       int32_t d2 = 1 << 30;
       for (int oy = -1; oy <= 1; oy++) {
         for (int ox = -1; ox <= 1; ox++) {
-          const int c = (((gyy + oy) & 31) << 4) + ((gxx + ox) & 15);
+          const int c = ((gyy + oy + 20) % 20) * 10 + ((gxx + ox + 10) % 10);
           const int32_t dx = (ox << 10) + cpx[c] - px;
           const int32_t dy = (oy << 10) + cpy[c] - py;
           const int32_t d = ((dx * dx) >> 8) + ((dy * dy) >> 8);
@@ -1054,6 +1058,7 @@ void setup() {
             d2 = d;
         }
       }
+      // F2 - F1 of the distances, near 0 on the edges between cells; 80 is one LED off the edge
       const int32_t e = isqrt(d2 << 8) - isqrt(d1 << 8);
       LACE[y * W + x] = (uint8_t)(e > 1020 ? 255 : e >> 2);
     }
@@ -1534,7 +1539,16 @@ void draw() {
       const int32_t fo = FO[p];
       if (fo != 0) {
         const int32_t l = LACE[(((y + loy) & 127) << 6) + lx];
-        int32_t a = (fo - l * 2) * 3 + (fo >> 3);
+        // the holes open as the froth thins, but a strand never gets narrower than two LEDs;
+        // past that the strands only fade
+        int32_t h = 72 + ((fo * fo * fo) >> 16);
+        if (h > 176) h = 176;
+        int32_t a = fo >> 4;
+        if (l < h) {
+          int32_t e = (h - l) << 2;
+          if (e > 255) e = 255;
+          a += (e * (fo > 63 ? 255 : fo << 2)) >> 8;
+        }
         if (a > 0) {
           if (a > 255) a = 255;
           r += ((245 - r) * a) >> 8;
