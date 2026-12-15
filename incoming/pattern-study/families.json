@@ -963,5 +963,6 @@
   "kitefight": { "label": "줄을 당기고 늦춰 모는 연싸움", "color": "#e8503a" },
   "barkshed": { "label": "조각조각 벗고 새 껍질이 나이 드는 줄기", "color": "#8fb35a" },
   "phagocyte": { "label": "냄새를 따라 기어가 삼키는 흰 세포", "color": "#c8d2ff" },
-  "vacancychain": { "label": "크기 차례로 줄 서서 껍데기를 물려받는 소라게", "color": "#d98a5e" }
+  "vacancychain": { "label": "크기 차례로 줄 서서 껍데기를 물려받는 소라게", "color": "#d98a5e" },
+  "weiqi": { "label": "활로를 잃은 무리를 들어내는 바둑", "color": "#e9dcc0" }
 }
