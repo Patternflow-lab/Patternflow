@@ -57,7 +57,8 @@ float frothK = 0.06f;
 static int16_t SIN[1024];
 static int32_t HW[65];
 static uint8_t TONE[512];
-static const int32_t FDQ[17] = {520, 400, 300, 230, 175, 132, 100, 76, 58, 44, 33, 25, 19, 15, 12, 9, 7};
+static int32_t DST[256];
+static const int32_t FDQ[17] = {520, 317, 193, 118, 72, 44, 27, 16, 10, 8, 7, 5, 4, 4, 3, 3, 2};
 static bool tabled = false;
 
 static inline int32_t sinq(int32_t a) { return SIN[(a >> 6) & 1023]; }
@@ -98,6 +99,7 @@ static void tables() {
       v = 460 - (((i - 30) * 380) / 34);
     HW[i] = v;
   }
+  for (int i = 0; i < 256; i++) DST[i] = isqrt((((i >> 4) * (i >> 4) + (i & 15) * (i & 15)) << 16));
   for (int v = 0; v < 512; v++) {
     if (v <= 200)
       TONE[v] = (uint8_t)v;
@@ -167,7 +169,7 @@ struct Kn {
 };
 static Kn kn;
 
-static int32_t fq = 0, dq = 0, dx16 = 0, dy16 = 0, lox = 0, loy = 0, wnd = 0, sw = 0;
+static int32_t fq = 0, dq = 0, dx16 = 0, dy16 = 0, lox = 0, loy = 0, wnd = 0, sw = 0, ph1 = 0, ph2 = 0, ph3 = 0;
 // groups
 static uint8_t ts[NT];
 static int32_t tt[NT], tcx[NT], tcy[NT], tq[NT], tem[NT], tdur[NT], tlead[NT], tpl[NT], tlast[NT], tlx[NT], tly[NT], tmill[NT];
@@ -380,10 +382,11 @@ static void bubbles() {
       bon[b] = 0;
       continue;
     }
+    if (((age / STEP) + b) & 1) continue;
     const int32_t sq = sp + kn.fsp;
     const int32_t ox = rmod(2 * sq + 1) - sq;
     const int32_t oy = rmod(2 * sq + 1) - sq;
-    addFroth(bx[b] + ox, by[b] + oy, 150, kn.dep >> 3);
+    addFroth(bx[b] + ox, by[b] + oy, 150, kn.dep >> 2);
   }
 }
 
@@ -960,6 +963,9 @@ static void step() {
   }
   fields();
   sw = (sw + 1) & 65535;
+  ph1 = (ph1 + 47 + ((sinq(sw * 3) * 14) >> 14)) & 16383;
+  ph2 = (ph2 + 67 + ((sinq(sw * 5 + 20000) * 22) >> 14)) & 16383;
+  ph3 = (ph3 + 141 + ((sinq(sw * 2 + 41000) * 40) >> 14)) & 16383;
 }
 
 static void prefill() {
@@ -1008,7 +1014,7 @@ void setup() {
   k2s = 8192;
   k3s = 0;
   k4s = 245;
-  fq = dq = dx16 = dy16 = lox = loy = wnd = sw = 0;
+  fq = dq = dx16 = dy16 = lox = loy = wnd = sw = ph1 = ph2 = ph3 = 0;
   for (int p = 0; p < N; p++) FO[p] = UP[p] = SL[p] = WK[p] = WA[p] = LT[p] = OG[p] = 0;
   for (int t = 0; t < NT; t++) {
     ts[t] = 0;
@@ -1087,6 +1093,9 @@ void setup() {
   }
   wnd = rmod(65536);
   sw = rmod(65536);
+  ph1 = rmod(16384);
+  ph2 = rmod(16384);
+  ph3 = rmod(16384);
   built = true;
 }
 
@@ -1249,7 +1258,9 @@ static void drawWhale(int w, int32_t a0, int32_t top) {
 static inline int32_t ell(int32_t f, int32_t g, int32_t f0, int32_t fa, int32_t ga) {
   const int32_t q = ((f - f0) * 256) / fa;
   const int32_t r = (g * 256) / ga;
-  const int32_t d = isqrt(q * q + r * r);
+  const int32_t n = q * q + r * r;
+  if (n > 200704) return -1024;
+  const int32_t d = isqrt(n);
   return ((256 - d) * (fa < ga ? fa : ga)) >> 8;
 }
 
@@ -1279,8 +1290,9 @@ static void drawLunge(int w) {
       const int32_t qy = (py << 8) + 128 - y;
       const int p = py * W + px;
       if (aw > 0) {
-        const int32_t d = isqrt(qx * qx + qy * qy);
-        const int32_t e = d - rw;
+        const int32_t ax = px - bxx < 0 ? bxx - px : px - bxx;
+        const int32_t ay = py - byy < 0 ? byy - py : py - byy;
+        const int32_t e = DST[(ay << 4) + ax] - rw;
         int32_t a = 0;
         if (e < 0)
           a = (aw * (384 + (e < -768 ? -256 : e / 3))) >> 9;
@@ -1489,20 +1501,23 @@ void draw() {
 
   // the sea, column by column, so the rotated panel is written in the order it lies in memory
   const int32_t tg = now >> 7;
+  const int32_t p1 = ph1 >> 4;
+  const int32_t p2 = (ph2 >> 4) - 300;
+  const int32_t p3 = ph3 >> 4;
   for (int x = 0; x < W; x++) {
     const int lx = (x + lox) & 63;
     for (int y = 0; y < H; y++) {
       const int p = y * W + x;
-      const int32_t s1 = SIN[(x * 5 + y * 13 - sw * 3) & 1023];
-      const int32_t s2 = SIN[(x * -11 + y * 7 - sw * 4 + 300) & 1023];
-      const int32_t s3 = SIN[(x * 29 + y * 23 - sw * 9) & 1023];
+      const int32_t s1 = SIN[(x * 5 + y * 13 - p1) & 1023];
+      const int32_t s2 = SIN[(x * -11 + y * 7 - p2) & 1023];
+      const int32_t s3 = SIN[(x * 29 + y * 23 - p3) & 1023];
       int32_t v = (s1 * 3 + s2 * 2 + s3) >> 10;
       const int32_t sl = SL[p];
       if (sl != 0) v = (v * (256 - sl)) >> 8;
-      int32_t r = 12 + (v >> 3);
-      int32_t g = 64 + ((v * 5) >> 4);
-      int32_t b = 86 + ((v * 6) >> 4);
-      if (sl == 0 && v > 76) {
+      int32_t r = 12 + (v >> 4);
+      int32_t g = 64 + ((v * 3) >> 4);
+      int32_t b = 86 + ((v * 7) >> 5);
+      if (sl == 0 && v > 78) {
         const uint32_t h = hsh((uint32_t)(p * 977 + tg));
         if ((h & 63) == 0) {
           r += 150;

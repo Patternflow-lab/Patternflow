@@ -67,10 +67,13 @@ for (let i = 0; i <= 64; i++) {
   else v = 460 - ((((i - 30) * 380) / 34) | 0);
   HW[i] = v;
 }
+// how far apart two LEDs are, Q8, by whole-LED offsets
+const DST = new Int32Array(256);
+for (let i = 0; i < 256; i++) DST[i] = isqrt((((i >> 4) * (i >> 4) + (i & 15) * (i & 15)) << 16));
 // the froth's lace: how far each LED is from the edge between two cells, on a 64 x 128 torus
 const LACE = new Uint8Array(N);
 // froth fade a step, Q8 levels, across the Froth knob in sixteen steps
-const FDQ = [520, 400, 300, 230, 175, 132, 100, 76, 58, 44, 33, 25, 19, 15, 12, 9, 7];
+const FDQ = [520, 317, 193, 118, 72, 44, 27, 16, 10, 8, 7, 5, 4, 4, 3, 3, 2];
 // a soft shoulder so white water and froth go to white without clipping hard
 const TONE = new Uint8Array(512);
 for (let v = 0; v < 512; v++) {
@@ -149,7 +152,10 @@ function newState() {
     lox: 0, // the lace's offset, as the froth has drifted
     loy: 0,
     wnd: 0,
-    sw: 0, // the swell's clock
+    sw: 0, // the swell's slow clock
+    ph1: 0, // the three trains' phases, Q4 of a sine step
+    ph2: 0,
+    ph3: 0,
     // groups: 0 looking, 1 blowing, 2 closing, 3 lunging, 4 after
     ts: new Uint8Array(NT),
     tt: new Int32Array(NT),
@@ -281,6 +287,9 @@ export function setup(params) {
   }
   st.wnd = rmod(65536);
   st.sw = rmod(65536);
+  st.ph1 = rmod(16384);
+  st.ph2 = rmod(16384);
+  st.ph3 = rmod(16384);
   st.built = true;
 }
 
@@ -491,11 +500,12 @@ function bubbles(st, kn) {
       st.bon[b] = 0;
       continue;
     }
-    // it boils: froth where the bubbles come up, scattered across the column
+    // it boils: froth where the bubbles come up, scattered across the column, every other step
+    if ((((age / STEP) | 0) + b) & 1) continue;
     const sq = sp + kn.fsp;
     const ox = (rmod(2 * sq + 1) - sq) | 0;
     const oy = (rmod(2 * sq + 1) - sq) | 0;
-    addFroth(st, st.bx[b] + ox, st.by[b] + oy, 150, kn.dep >> 3);
+    addFroth(st, st.bx[b] + ox, st.by[b] + oy, 150, kn.dep >> 2);
   }
 }
 
@@ -1086,7 +1096,11 @@ function step(st) {
     if (st.blage[b] >= 3200) st.blon[b] = 0;
   }
   fields(st, kn);
+  // the swell: each train's speed wanders on its own slow clock, so the trains never line up the same way twice
   st.sw = (st.sw + 1) & 65535;
+  st.ph1 = (st.ph1 + 47 + ((sinq(st.sw * 3) * 14) >> 14)) & 16383;
+  st.ph2 = (st.ph2 + 67 + ((sinq(st.sw * 5 + 20000) * 22) >> 14)) & 16383;
+  st.ph3 = (st.ph3 + 141 + ((sinq(st.sw * 2 + 41000) * 40) >> 14)) & 16383;
 }
 
 // the panel as it stood when it came on: the last net's froth drifting, the next one being blown
@@ -1282,7 +1296,9 @@ function drawWhale(st, w, a0, top) {
 function ell(f, g, f0, fa, ga) {
   const q = (((f - f0) * 256) / fa) | 0;
   const r = ((g * 256) / ga) | 0;
-  const d = isqrt(q * q + r * r);
+  const n = q * q + r * r;
+  if (n > 200704) return -1024;
+  const d = isqrt(n);
   return ((256 - d) * (fa < ga ? fa : ga)) >> 8;
 }
 
@@ -1319,8 +1335,9 @@ function drawLunge(st, w) {
       const qy = (py << 8) + 128 - y;
       const p = py * W + px;
       if (aw > 0) {
-        const d = isqrt(qx * qx + qy * qy);
-        const e = d - rw;
+        const ax = px - bx < 0 ? bx - px : px - bx;
+        const ay = py - by < 0 ? by - py : py - by;
+        const e = DST[(ay << 4) + ax] - rw;
         let a = 0;
         if (e < 0) a = (aw * (384 + (e < -768 ? -256 : e / 3 | 0))) >> 9;
         else if (e < 384) a = (aw * (384 - e)) / 384 | 0;
@@ -1535,25 +1552,28 @@ export function draw(display, params) {
   const FO = st.FO;
   const UP = st.UP;
   const SL = st.SL;
-  const sw = st.sw;
   const lox = st.lox;
   const loy = st.loy;
   const tg = now >> 7;
+  // the swell's phases: each comes round only after 16384 steps, so the sea never repeats inside five minutes
+  const p1 = st.ph1 >> 4;
+  const p2 = (st.ph2 >> 4) - 300;
+  const p3 = st.ph3 >> 4;
   for (let y = 0; y < H; y++) {
     const ly = ((y + loy) & 127) << 6;
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
       // the swell: two long trains and a short chop
-      const s1 = SIN[(x * 5 + y * 13 - sw * 3) & 1023];
-      const s2 = SIN[(x * -11 + y * 7 - sw * 4 + 300) & 1023];
-      const s3 = SIN[(x * 29 + y * 23 - sw * 9) & 1023];
+      const s1 = SIN[(x * 5 + y * 13 - p1) & 1023];
+      const s2 = SIN[(x * -11 + y * 7 - p2) & 1023];
+      const s3 = SIN[(x * 29 + y * 23 - p3) & 1023];
       let v = (s1 * 3 + s2 * 2 + s3) >> 10; // about -96..96
       const sl = SL[p];
       if (sl !== 0) v = (v * (256 - sl)) >> 8;
-      let r = 12 + (v >> 3);
-      let g = 64 + ((v * 5) >> 4);
-      let b = 86 + ((v * 6) >> 4);
-      if (sl === 0 && v > 76) {
+      let r = 12 + (v >> 4);
+      let g = 64 + ((v * 3) >> 4);
+      let b = 86 + ((v * 7) >> 5);
+      if (sl === 0 && v > 78) {
         const h = hsh(p * 977 + tg);
         if ((h & 63) === 0) {
           r += 150;
