@@ -35,6 +35,7 @@ const ASHV = 24576; // cool enough to count as ash and give under the weight
 const CMAX = 32767;
 const NP = 40; // sparks and ash
 const PREFILL = 9000; // steps at most before the panel shows
+const SEAMQ = 2048; // how far a column has burnt before the seam lights the next one
 const CHG = 140; // how far up the top block the fire is, of 256, when the bottom one is changed
 const LWT = 40000; // ms the liner takes to warm to the fire beside it, or cool
 const DRW0 = 46; // how well a stack draws, of 256, with no hole open into the next
@@ -109,6 +110,7 @@ const LAYOUTS = [
   [372, [1, 0, 0], [10, 1900, 0], [20, 4000, 410]],
 ];
 const HN = new Int32Array(5); // holes in each layout
+const LDR = [180, 236, 256, 268, 280]; // how well each layout draws, of 256: as the wall the holes give the fire
 const HA = new Int32Array(5); // hole radius
 const HS = new Int32Array(5); // first hole
 const HR = new Int32Array(160);
@@ -396,13 +398,13 @@ function step(st, ms) {
     }
   }
   if (st.flare > 0) st.flare -= (st.flare * ms) / 900 | 0 || 1;
-  const vf = (((vb * (256 + wander + g + st.flare)) >> 8) * (st.drw >> 8)) >> 8;
-  st.vf = vf;
-  const k3 = st.k3s;
-  const k4 = st.k4s;
   let lay = (st.k2s + 2048) >> 12;
   if (lay < 0) lay = 0;
   if (lay > 4) lay = 4;
+  const vf = (((((vb * (256 + wander + g + st.flare)) >> 8) * (st.drw >> 8)) >> 8) * LDR[lay]) >> 8;
+  st.vf = vf;
+  const k3 = st.k3s;
+  const k4 = st.k4s;
   const u = 4096 - k3; // 0 .. 8192, 8192 at Align -1
   const u2 = (u * u) >> 13;
   const spr = (((u2 * u2) >> 13) * u) >> 13; // a careful hand: a sixty-fourth of a turn either way at the opening, none at 1
@@ -501,6 +503,8 @@ function step(st, ms) {
       for (let x = 0; x < BW; x++) {
         if (st.hf[ob + x] > 0) continue;
         if (st.hf[lb + x] >= (BH - 1) * Q || st.cout[lb + x] >= 2 * Q) st.hf[ob + x] = 1;
+        // the hot gas runs along the seam and lights the face beside where the block has caught
+        else if ((x > 0 && st.hf[ob + x - 1] >= SEAMQ) || (x < BW - 1 && st.hf[ob + x + 1] >= SEAMQ)) st.hf[ob + x] = 1;
       }
     }
     const sp0 = (64 * ((vf * st.bq[b]) >> 8)) >> 8;
@@ -513,7 +517,7 @@ function step(st, ms) {
       s = (s * (256 + ((st.btl[b] * (2 * x - 43)) / 43 | 0))) >> 8;
       // flame come up the flue from the block below heats the wall ahead of the front
       const fx = st.ft[i] - h - ((((fl * st.cov[i]) >> 8) * st.bfl[b]) >> 8);
-      if (fx > 0) s += fx >> 9;
+      if (fx > 0) s += fx >> 11;
       h += (s * ms) / STEP | 0;
       st.hf[i] = h > BH * Q ? BH * Q : h;
     }

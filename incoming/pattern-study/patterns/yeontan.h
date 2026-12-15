@@ -54,6 +54,7 @@ constexpr int ASHV = 24576;
 constexpr int CMAX = 32767;
 constexpr int NP = 40;
 constexpr int PREFILL = 9000;
+constexpr int SEAMQ = 2048;  // how far a column has burnt before the seam lights the next one
 constexpr int CHG = 140;    // how far up the top block the fire is, of 256, when the bottom one is changed
 constexpr int LWT = 40000;  // ms the liner takes to warm to the fire beside it, or cool
 constexpr int DRW0 = 46;  // how well a stack draws, of 256, with no hole open into the next
@@ -70,6 +71,7 @@ uint8_t NZ[256];
 uint8_t TEX[256];
 uint8_t TM[1024];
 int16_t HN[5], HA[5], HS[5];
+static const int LDR[5] = {180, 236, 256, 268, 280};  // how well each layout draws, of 256: as the wall the holes give the fire
 int16_t HR[160], HT[160];
 int16_t RN[15], RR[15];  // each layout's rings: holes and radius
 static const int ANCH[5][4] = {
@@ -387,13 +389,13 @@ static void step(int ms) {
     if (dfl == 0) dfl = 1;
     flare -= dfl;
   }
-  const int vf = (((vb * (256 + wander + g + flare)) >> 8) * (drw >> 8)) >> 8;
-  vfNow = vf;
-  const int k3 = k3s;
-  const int k4 = k4s;
   int lay = (k2s + 2048) >> 12;
   if (lay < 0) lay = 0;
   if (lay > 4) lay = 4;
+  const int vf = (((((vb * (256 + wander + g + flare)) >> 8) * (drw >> 8)) >> 8) * LDR[lay]) >> 8;
+  vfNow = vf;
+  const int k3 = k3s;
+  const int k4 = k4s;
   const int u = 4096 - k3;  // 0 .. 8192, 8192 at Align -1
   const int u2 = (u * u) >> 13;
   const int spr = (((u2 * u2) >> 13) * u) >> 13;  // a careful hand: a sixty-fourth of a turn either way at the opening, none at 1
@@ -506,6 +508,8 @@ static void step(int ms) {
       for (int x = 0; x < BW; x++) {
         if (hf[ob + x] > 0) continue;
         if (hf[lb + x] >= (BH - 1) * Q || cout[lb + x] >= 2 * Q) hf[ob + x] = 1;
+        // the hot gas runs along the seam and lights the face beside where the block has caught
+        else if ((x > 0 && hf[ob + x - 1] >= SEAMQ) || (x < BW - 1 && hf[ob + x + 1] >= SEAMQ)) hf[ob + x] = 1;
       }
     }
     const int sp0 = (64 * ((vf * bq[b]) >> 8)) >> 8;
@@ -518,7 +522,7 @@ static void step(int ms) {
       s = (s * (256 + (btl[b] * (2 * x - 43)) / 43)) >> 8;
       // flame come up the flue from the block below heats the wall ahead of the front
       const int fx = ft[i] - h - ((((fl * cov[i]) >> 8) * bfl[b]) >> 8);
-      if (fx > 0) s += fx >> 9;
+      if (fx > 0) s += fx >> 11;
       h += (s * ms) / STEP;
       hf[i] = h > BH * Q ? BH * Q : h;
     }
