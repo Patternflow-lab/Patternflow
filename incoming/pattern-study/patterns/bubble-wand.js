@@ -273,7 +273,7 @@ function lerp5(T, k) {
   const f = k & 1023;
   return T[i] + (((T[i + 1] - T[i]) * f) >> 10);
 }
-const LIFE = [4000, 10000, 24000, 40000, 60000];
+const LIFE = [4000, 12000, 30000, 45000, 60000];
 const DRAIN = [2500, 6000, 14000, 26000, 40000];
 const PRT = [500, 800, 1200, 1800, 2600]; // ms for the swell on a tube to grow e-fold
 
@@ -283,7 +283,8 @@ function airX(st, x, y) {
   const w1 = SIN[((t * 7) >> 8) & 1023];
   const w2 = SIN[(((t * 11) >> 8) + 300) & 1023];
   const e = SIN[(((y >> 12) * 24 + ((t * 5) >> 8)) & 1023)];
-  return ((w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (st.gust >> 4);
+  const w0 = SIN[((t >> 9) + 700) & 1023]; // a lean that turns over nine minutes
+  return ((w0 * 40 + w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (st.gust >> 4);
 }
 function airY(st, x) {
   const t = st.tms;
@@ -437,7 +438,7 @@ function wand(st) {
   const k1 = st.k1s;
   // the hands sway
   const t = st.tms;
-  st.lx = (32 << 12) + ((SIN[((t * 3) >> 8) & 1023] * 6 + SIN[(((t * 8) >> 8) + 200) & 1023] * 3) >> 2);
+  st.lx = (32 << 12) + ((SIN[((t >> 9) + 700) & 1023] * 10 + SIN[((t * 3) >> 8) & 1023] * 5 + SIN[(((t * 8) >> 8) + 200) & 1023] * 3) >> 2);
   st.ly = (15 << 12) + ((SIN[(((t * 5) >> 8) + 600) & 1023] * 3) >> 3);
   const Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 640) >> 12);
   if (st.ws === 0) {
@@ -700,9 +701,9 @@ function bubbles(st) {
       if (d >= rs2) {
         st.ps[q] = 0;
         st.ps[j * MB + i] = 0;
-        // sticky films draw together when they pass close
-        if (k3 > 0 && d < far) {
-          const ac = (k3 * 6) >> 12;
+        // sticky films draw together when they pass close, slippery ones shy off
+        if (d < far) {
+          const ac = k3 > 0 ? (k3 * 6) >> 12 : (k3 * 4) >> 12;
           const gx = ((dx * ac) / d) | 0;
           const gy = ((dy * ac) / d) | 0;
           st.bvx[i] += gx;

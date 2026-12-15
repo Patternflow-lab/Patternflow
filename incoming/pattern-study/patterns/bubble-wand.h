@@ -50,7 +50,7 @@ constexpr int NB = 29;
 constexpr int SP = 10240;
 constexpr int SPM = 717;
 constexpr int DRN = 150;
-static const int32_t LIFE[5] = {4000, 10000, 24000, 40000, 60000};
+static const int32_t LIFE[5] = {4000, 12000, 30000, 45000, 60000};
 static const int32_t DRAIN[5] = {2500, 6000, 14000, 26000, 40000};
 static const int32_t PRT[5] = {500, 800, 1200, 1800, 2600};
 
@@ -225,7 +225,8 @@ static int32_t airX(int32_t x, int32_t y) {
   const int32_t w1 = SIN[tsh(t, 7u, 8) & 1023];
   const int32_t w2 = SIN[(tsh(t, 11u, 8) + 300) & 1023];
   const int32_t e = SIN[((y >> 12) * 24 + tsh(t, 5u, 8)) & 1023];
-  return ((w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (gust >> 4);
+  const int32_t w0 = SIN[(tsh(t, 1u, 9) + 700) & 1023];
+  return ((w0 * 40 + w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (gust >> 4);
 }
 static int32_t airY(int32_t x) {
   const uint32_t t = tms;
@@ -378,7 +379,7 @@ static void pinch(int k) {
 static void wand() {
   const int32_t k1 = k1s;
   const uint32_t t = tms;
-  lx = (32 << 12) + ((SIN[tsh(t, 3u, 8) & 1023] * 6 + SIN[(tsh(t, 8u, 8) + 200) & 1023] * 3) >> 2);
+  lx = (32 << 12) + ((SIN[(tsh(t, 1u, 9) + 700) & 1023] * 10 + SIN[tsh(t, 3u, 8) & 1023] * 5 + SIN[(tsh(t, 8u, 8) + 200) & 1023] * 3) >> 2);
   ly = (15 << 12) + ((SIN[(tsh(t, 5u, 8) + 600) & 1023] * 3) >> 3);
   const int32_t Rmax = k1 < 0 ? 1408 + ((k1 * 768) >> 12) : 1408 + ((k1 * 640) >> 12);
   if (ws == 0) {
@@ -631,8 +632,8 @@ static void bubbles() {
       if (d >= rs2) {
         ps[q] = 0;
         ps[j * MB + i] = 0;
-        if (k3 > 0 && d < far) {
-          const int32_t ac = (k3 * 6) >> 12;
+        if (d < far) {
+          const int32_t ac = k3 > 0 ? (k3 * 6) >> 12 : (k3 * 4) >> 12;
           const int32_t gx = (dx * ac) / d;
           const int32_t gy = (dy * ac) / d;
           bvx[i] += gx;
