@@ -62,6 +62,8 @@ static const int32_t SIZE[6] = {0, 1, 3, 2, 1, 2};
 static const int32_t TW[4] = {150, 118, 84, 48};
 
 static int16_t SIN[1024];
+static uint8_t SCR[6 * 128], SCG[6 * 128], SCB[6 * 128];
+static int32_t TCR[6], TCG[6], TCB[6];
 static uint8_t LQR[H], LQG[H], LQB[H];
 static int8_t TX[N];
 static bool tabled = false;
@@ -72,6 +74,20 @@ static void tables() {
     const int32_t q = (int32_t)((v * 262144) / (1310720 - 4 * v));
     SIN[i] = (int16_t)q;
     SIN[i + 512] = (int16_t)-q;
+  }
+  // each sand's colour at every shade the drawing uses, 192 .. 319 of 256, and its threads at 220
+  for (int k = 0; k < 6; k++) {
+    for (int s = 0; s < 128; s++) {
+      const int32_t r = (SR[k] * (s + 192)) >> 8;
+      const int32_t g = (SG[k] * (s + 192)) >> 8;
+      const int32_t b = (SB[k] * (s + 192)) >> 8;
+      SCR[k * 128 + s] = (uint8_t)(r > 255 ? 255 : r);
+      SCG[k * 128 + s] = (uint8_t)(g > 255 ? 255 : g);
+      SCB[k * 128 + s] = (uint8_t)(b > 255 ? 255 : b);
+    }
+    TCR[k] = (SR[k] * 220) >> 8;
+    TCG[k] = (SG[k] * 220) >> 8;
+    TCB[k] = (SB[k] * 220) >> 8;
   }
   for (int y = 0; y < H; y++) {
     LQR[y] = (uint8_t)(30 - ((y * 18) >> 7));
@@ -134,6 +150,7 @@ static int32_t way = 1;  // which way the hands turn the frame
 static int32_t spare = 0;
 static uint8_t smap[6];
 static int32_t HZ[HW * HH];
+static int32_t MZ[HW];  // the mist grid read down to the row being drawn
 static int32_t FT[W], FA[W], CB[W], CA[W];
 
 static inline bool ready() { return built && grid && AL && AK && px && py && vx && vy && pv && pk && pf; }
@@ -828,9 +845,18 @@ void draw() {
     const int32_t lr = LQR[y];
     const int32_t lg = LQG[y];
     const int32_t lb = LQB[y];
+    // the mist grid read down to this row, once for the row
     const int32_t hy = (y << 6) + 32 - 128;
-    const int iy = hy >> 8;
-    const int32_t ay = hy & 255;
+    bool mist = false;
+    if (hy >= 0) {
+      const int j = (hy >> 8) * HW;
+      const int32_t ay = hy & 255;
+      for (int c = 0; c < HW; c++) {
+        const int32_t v = ((HZ[j + c] >> 8) * (256 - ay) + (HZ[j + HW + c] >> 8) * ay) >> 8;
+        MZ[c] = v;
+        if (v) mist = true;
+      }
+    }
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
       int32_t r = lr;
@@ -838,7 +864,6 @@ void draw() {
       int32_t b = lb;
       const uint8_t k = grid[i];
       if (k) {
-        const int kk = smap[k];
         int32_t s = 256 + TX[i];
         int32_t a = 256;
         if (y >= FT[x]) {
@@ -854,25 +879,23 @@ void draw() {
           } else if (y == CB[x] - 1)
             s -= 18;
         }
-        int32_t sr = (SR[kk] * s) >> 8;
-        int32_t sg = (SG[kk] * s) >> 8;
-        int32_t sb = (SB[kk] * s) >> 8;
-        if (sr > 255) sr = 255;
-        if (sg > 255) sg = 255;
-        if (sb > 255) sb = 255;
-        r += ((sr - r) * a) >> 8;
-        gg += ((sg - gg) * a) >> 8;
-        b += ((sb - b) * a) >> 8;
+        const int q = smap[k] * 128 + s - 192;
+        if (a == 256) {
+          r = SCR[q];
+          gg = SCG[q];
+          b = SCB[q];
+        } else {
+          r += ((SCR[q] - r) * a) >> 8;
+          gg += ((SCG[q] - gg) * a) >> 8;
+          b += ((SCB[q] - b) * a) >> 8;
+        }
       }
       // the mist
-      const int32_t hx = (x << 6) + 32 - 128;
-      if (hx >= 0 && hy >= 0) {
+      if (mist && x >= 2) {
+        const int32_t hx = (x << 6) + 32 - 128;
         const int ix = hx >> 8;
         const int32_t ax = hx & 255;
-        const int j = iy * HW + ix;
-        const int32_t top = (HZ[j] >> 8) * (256 - ax) + (HZ[j + 1] >> 8) * ax;
-        const int32_t bot = (HZ[j + HW] >> 8) * (256 - ax) + (HZ[j + HW + 1] >> 8) * ax;
-        int32_t m = ((top >> 8) * (256 - ay) + (bot >> 8) * ay) >> 10;
+        int32_t m = (MZ[ix] * (256 - ax) + MZ[ix + 1] * ax) >> 10;
         if (m > 0) {
           if (m > 200) m = 200;
           r += ((200 - r) * m) >> 8;
@@ -883,12 +906,9 @@ void draw() {
       const int32_t al = AL[i];
       if (al) {
         const int kk = smap[AK[i]];
-        const int32_t sr = (SR[kk] * 220) >> 8;
-        const int32_t sg = (SG[kk] * 220) >> 8;
-        const int32_t sb = (SB[kk] * 220) >> 8;
-        r += ((sr - r) * al) >> 8;
-        gg += ((sg - gg) * al) >> 8;
-        b += ((sb - b) * al) >> 8;
+        r += ((TCR[kk] - r) * al) >> 8;
+        gg += ((TCG[kk] - gg) * al) >> 8;
+        b += ((TCB[kk] - b) * al) >> 8;
       }
       PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)gg, (uint8_t)b);
     }

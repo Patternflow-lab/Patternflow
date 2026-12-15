@@ -45,6 +45,27 @@ const SG = [0, 226, 36, 96, 146, 168];
 const SB = [0, 198, 42, 58, 200, 74];
 const SIZE = [0, 1, 3, 2, 1, 2];
 
+// each sand's colour at every shade the drawing uses, 192 .. 319 of 256, and its threads at 220
+const SCR = new Uint8Array(6 * 128);
+const SCG = new Uint8Array(6 * 128);
+const SCB = new Uint8Array(6 * 128);
+const TCR = new Int32Array(6);
+const TCG = new Int32Array(6);
+const TCB = new Int32Array(6);
+for (let k = 0; k < 6; k++) {
+  for (let s = 0; s < 128; s++) {
+    const r = (SR[k] * (s + 192)) >> 8;
+    const g = (SG[k] * (s + 192)) >> 8;
+    const b = (SB[k] * (s + 192)) >> 8;
+    SCR[k * 128 + s] = r > 255 ? 255 : r;
+    SCG[k * 128 + s] = g > 255 ? 255 : g;
+    SCB[k * 128 + s] = b > 255 ? 255 : b;
+  }
+  TCR[k] = (SR[k] * 220) >> 8;
+  TCG[k] = (SG[k] * 220) >> 8;
+  TCB[k] = (SB[k] * 220) >> 8;
+}
+
 // the water, lit from behind and a little brighter at the top
 const LQR = new Uint8Array(H);
 const LQG = new Uint8Array(H);
@@ -118,6 +139,7 @@ function newState() {
     AL: new Uint8Array(N),
     AK: new Uint8Array(N),
     HZ: new Int32Array(17 * 33),
+    MZ: new Int32Array(17),
     FT: new Int32Array(W),
     FA: new Int32Array(W),
     CB: new Int32Array(W),
@@ -747,10 +769,23 @@ export function draw(display, params) {
     CB[x] = ((c + 255) >> 8) - 1;
     CA[x] = c & 255 ? c & 255 : 256;
   }
+  const MZ = st.MZ;
   for (let y = 0; y < H; y++) {
     const lr = LQR[y];
     const lg = LQG[y];
     const lb = LQB[y];
+    // the mist grid read down to this row, once for the row
+    const hy = (y << 6) + 32 - 128;
+    let mist = false;
+    if (hy >= 0) {
+      const j = (hy >> 8) * HW;
+      const ay = hy & 255;
+      for (let c = 0; c < HW; c++) {
+        const v = ((HZ[j + c] >> 8) * (256 - ay) + (HZ[j + HW + c] >> 8) * ay) >> 8;
+        MZ[c] = v;
+        if (v) mist = true;
+      }
+    }
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let r = lr;
@@ -758,7 +793,6 @@ export function draw(display, params) {
       let b = lb;
       const k = g[i];
       if (k) {
-        const kk = map[k];
         let s = 256 + TX[i];
         let a = 256;
         if (y >= FT[x]) {
@@ -772,28 +806,23 @@ export function draw(display, params) {
             s -= 44;
           } else if (y === CB[x] - 1) s -= 18;
         }
-        let sr = (SR[kk] * s) >> 8;
-        let sg = (SG[kk] * s) >> 8;
-        let sb = (SB[kk] * s) >> 8;
-        if (sr > 255) sr = 255;
-        if (sg > 255) sg = 255;
-        if (sb > 255) sb = 255;
-        r += ((sr - r) * a) >> 8;
-        gg += ((sg - gg) * a) >> 8;
-        b += ((sb - b) * a) >> 8;
+        const q = map[k] * 128 + s - 192;
+        if (a === 256) {
+          r = SCR[q];
+          gg = SCG[q];
+          b = SCB[q];
+        } else {
+          r += ((SCR[q] - r) * a) >> 8;
+          gg += ((SCG[q] - gg) * a) >> 8;
+          b += ((SCB[q] - b) * a) >> 8;
+        }
       }
       // the mist
-      const hx = (x << 6) + 32 - 128;
-      const hy = (y << 6) + 32 - 128;
-      if (hx >= 0 && hy >= 0) {
+      if (mist && x >= 2) {
+        const hx = (x << 6) + 32 - 128;
         const ix = hx >> 8;
-        const iy = hy >> 8;
         const ax = hx & 255;
-        const ay = hy & 255;
-        const j = iy * HW + ix;
-        const top = (HZ[j] >> 8) * (256 - ax) + (HZ[j + 1] >> 8) * ax;
-        const bot = (HZ[j + HW] >> 8) * (256 - ax) + (HZ[j + HW + 1] >> 8) * ax;
-        let m = ((top >> 8) * (256 - ay) + (bot >> 8) * ay) >> 10;
+        let m = (MZ[ix] * (256 - ax) + MZ[ix + 1] * ax) >> 10;
         if (m > 0) {
           if (m > 200) m = 200;
           r += ((200 - r) * m) >> 8;
@@ -804,12 +833,9 @@ export function draw(display, params) {
       const al = AL[i];
       if (al) {
         const kk = map[AK[i]];
-        const sr = (SR[kk] * 220) >> 8;
-        const sg = (SG[kk] * 220) >> 8;
-        const sb = (SB[kk] * 220) >> 8;
-        r += ((sr - r) * al) >> 8;
-        gg += ((sg - gg) * al) >> 8;
-        b += ((sb - b) * al) >> 8;
+        r += ((TCR[kk] - r) * al) >> 8;
+        gg += ((TCG[kk] - gg) * al) >> 8;
+        b += ((TCB[kk] - b) * al) >> 8;
       }
       display.setPixel(x, y, r, gg, b);
     }
