@@ -895,13 +895,17 @@ void draw() {
           el -= (a * (2 * tz - 128)) >> 7;
           if (el <= -pe || el >= pe) continue;
           const int pi = (el + 128) * 3;
-          const int sh = 150 + ((SIN[(p8 * 4 + shv) & 1023] * 106) >> 14);
+          // where the teeth are finer than the LEDs the colour stops running
+          // along them, and the small ring flickers as a whole instead
+          const int lm = (lam * M4) >> 10;
+          const int fine = lm <= 40 ? 0 : lm >= 72 ? 256 : (lm - 40) * 8;
+          const int sh = 150 + ((SIN[(((p8 * fine) >> 6) + shv) & 1023] * 106) >> 14);
           const int v = (((fade[k] * sh * CF[pos ? x : 63 - x]) >> 16) * wt) >> 8;
           const int pc = (PRO[pi] * v) >> 8;
           const int po = (PRO[pi + 1] * v) >> 8;
           const int pn = (PRO[pi + 2] * v) >> 8;
           // gold and red outside, cyan and violet inside, shifting along each tooth
-          const int s2 = tz * 2;
+          const int s2 = 128 + (((tz * 2 - 128) * fine) >> 8);
           c0 += pc + ((po * 255 + pn * (60 + ((s2 * 80) >> 8))) >> 8);
           c1 += ((pc * 236) >> 8) + ((po * (170 - ((s2 * 100) >> 8)) + pn * (200 - ((s2 * 110) >> 8))) >> 8);
           c2 += ((pc * 205) >> 8) + ((po * (40 + ((s2 * 30) >> 8)) + pn * 255) >> 8);
