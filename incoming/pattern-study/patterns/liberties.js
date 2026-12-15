@@ -300,7 +300,7 @@ function choose(st, c) {
   const join = k1 < 0 ? -2 + ((-k1 * 6) >> 12) : -2 - ((k1 * 3) >> 12); // per own stone beside it: 4 at -1, -2, -5 at 1
   // Height: the line it likes, 1 (the second line) at -1 up to the middle at 1
   const half = (NX < NY ? NX : NY) >> 1;
-  const lp = 1 + (((k3 + 4096) * (half - 1) + 4096) >> 13);
+  const lp = 1 + (((k3 + 4096) * (half - 1) * 3) >> 15);
   // Handicap: the weaker side's chance
   const weak = c === 1 ? (k4 < 0 ? -k4 : 0) : k4 > 0 ? k4 : 0;
   const jit = 6 + ((weak * 60) >> 12);

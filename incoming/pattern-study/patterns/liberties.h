@@ -286,7 +286,7 @@ static int32_t choose(int32_t c) {
   const int32_t cut = k1 > 0 ? (k1 * 14) >> 12 : 0;
   const int32_t join = k1 < 0 ? -2 + ((-k1 * 6) >> 12) : -2 - ((k1 * 3) >> 12);
   const int32_t half = (NX < NY ? NX : NY) >> 1;
-  const int32_t lp = 1 + (((k3 + 4096) * (half - 1) + 4096) >> 13);
+  const int32_t lp = 1 + (((k3 + 4096) * (half - 1) * 3) >> 15);
   const int32_t weak = c == 1 ? (k4 < 0 ? -k4 : 0) : k4 > 0 ? k4 : 0;
   const uint32_t jit = (uint32_t)(6 + ((weak * 60) >> 12));
   const bool late = moves > (N_ >> 1);
