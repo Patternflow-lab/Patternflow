@@ -824,7 +824,7 @@ export function draw(display, params) {
             if (e < 4096) {
               // the pool: the sky on its far half, a dark meniscus at its edge, a glint
               const up = ((-dv * 256) / pv) | 0;
-              let L = 150 + (up >> 2) - (e >> 6);
+              let L = 172 + (up >> 2) - (e >> 6);
               if (e > 3000) L -= (e - 3000) >> 3;
               const gx = du + (pl >> 2);
               const gy = dv + ((pv * 9) >> 4);

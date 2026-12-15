@@ -800,7 +800,7 @@ void draw() {
             const int e = ((du * du * kpa) >> 16) + ((dv * dv * kpb) >> 16);
             if (e < 4096) {
               const int up = (-dv * 256) / pvv;
-              int L = 150 + (up >> 2) - (e >> 6);
+              int L = 172 + (up >> 2) - (e >> 6);
               if (e > 3000) L -= (e - 3000) >> 3;
               const int gx = du + (pll >> 2);
               const int gy = dv + ((pvv * 9) >> 4);
