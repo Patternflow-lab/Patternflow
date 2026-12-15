@@ -14,9 +14,9 @@
 // grain that lands or a wall that gives way touches one column. A 20 ms step
 // moves at most 640 grains, looks fourteen columns either side of each drip
 // for the wall that gives way next and lets the floor slide twice across.
-// A frame paints the sand from its kind and the LED's grain, lays the falling
-// threads over it from a byte buffer and reads the mist back from a 17 x 33
-// grid with one bilinear lerp an LED.
+// A frame paints the sand from a table of each sand at each shade, lays the
+// falling threads over it from a byte buffer and reads the mist back from a
+// 17 x 33 grid, lerped down to the row once and across once an LED.
 
 #pragma once
 #include <Arduino.h>
