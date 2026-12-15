@@ -33,6 +33,7 @@ const NDROP = 32; // drops falling through the air
 const WRES = 48; // water a cell keeps
 const WET = 36; // a cell this full (of 256) counts as wet
 const DYEMAX = 30000;
+const PONDMAX = 60000; // a pond this deep runs off the face
 
 // the materials
 const AIR = 0;
@@ -500,7 +501,7 @@ function step(st) {
       st.rainAcc -= 256 * 8;
       const x = st.rainX0 + rndInt(st, st.rainX1 - st.rainX0);
       const add = 200;
-      st.pond[x] += add;
+      st.pond[x] = Math.min(PONDMAX, st.pond[x] + add);
       if (st.rainDye === 1) st.pa[x] = Math.min(DYEMAX, st.pa[x] + add);
       else if (st.rainDye === 2) st.pb[x] = Math.min(DYEMAX, st.pb[x] + add);
       // a drop to draw falling
@@ -575,6 +576,7 @@ function step(st) {
       const i = y * GW + x;
       if (w[i] <= WRES) continue;
       const s = full(st, i);
+      if (s < 16) continue; // too dry to pass anything on: KS is 0 below 16
       let j = i + GW;
       let moved = 0;
       if (cap[j] > 0) {
@@ -621,6 +623,7 @@ function step(st) {
       const i = y * GW + x;
       const j = i + 1;
       if (cap[i] === 0 || cap[j] === 0) continue;
+      if (w[i] <= WRES && w[j] <= WRES) continue;
       const si = full(st, i);
       const sj = full(st, j);
       let gi = i;
@@ -648,13 +651,16 @@ function step(st) {
 
   // the water table drains, the top dries, the lamp bleaches the dye
   for (let i = 0; i < G; i++) {
+    const a = st.act[i];
+    if (a) st.act[i] = (a * 7) >> 3;
+  }
+  // the base lies below row 47 at any tilt
+  for (let i = 40 * GW; i < G; i++)
     if (st.kind[i] === BASE) {
       w[i] -= w[i] >> 7;
       da[i] -= da[i] >> 8;
       db[i] -= db[i] >> 8;
     }
-    st.act[i] -= st.act[i] >> 3;
-  }
   // the lamp bleaches the dye, a 256th every sixteen steps: about a minute to fade
   if ((st.steps & 15) === 0)
     for (let i = 0; i < G; i++) {
@@ -762,7 +768,7 @@ export function update(dt, input, params) {
 
 // -------- drawing --------
 
-const FB = new Uint8Array(N * 3);
+const FB = new Uint8Array(W * SURF * 2 * 3); // the rows above the ground
 // where each LED reads the grid: the cell before it and its weight, 0..256
 const XA = new Int32Array(W);
 const XW = new Int32Array(W);
@@ -778,7 +784,10 @@ for (let y = 0; y < H; y++) {
   YA[y] = f < 0 ? 0 : Math.min(GH - 2, f >> 8);
   YW[y] = f < 0 ? 0 : (f >> 8) >= GH - 1 ? 256 : f & 255;
 }
-const RA = new Int32Array(W * 4); // one row of the grid read across: dye a, dye b, water, flow
+const CO = new Int32Array(GW * 4); // one grid row: the dyes' glow as red, green and blue, and how full
+const HR = new Int32Array(2 * W * 4); // two grid rows read across at each LED column
+const HF = new Uint8Array(2 * W); // 1 where a row may have dye at that column
+const CF = new Uint8Array(GW + 1); // 1 where a cell of the row has dye
 
 function paintSoil(st) {
   const bg = st.bg;
@@ -835,61 +844,104 @@ function paintSoil(st) {
   st.bgDirty = false;
 }
 
+// grid row gy read across at each LED column, into HR from o
+function readRow(st, gy, o) {
+  const da = st.da;
+  const db = st.db;
+  const w = st.w;
+  const icap = st.icap;
+  const act = st.act;
+  for (let cx = 0; cx < GW; cx++) {
+    const i = gy * GW + cx;
+    let s = (w[i] * icap[i]) >> 16;
+    if (s > 255) s = 255;
+    const c = cx * 4;
+    CO[c + 3] = s;
+    let ga = da[i] >> 3;
+    let gb = db[i] >> 3;
+    if ((ga | gb) === 0) {
+      CO[c] = 0;
+      CO[c + 1] = 0;
+      CO[c + 2] = 0;
+      CF[cx] = 0;
+      continue;
+    }
+    if (ga > 255) ga = 255;
+    if (gb > 255) gb = 255;
+    // the dyes glow, brighter where the water is moving
+    const boost = 256 + (act[i] << 1);
+    const ka = (GLOW[ga] * boost) >> 8;
+    const kb = (GLOW[gb] * boost) >> 8;
+    CO[c] = (DYEA[0] * ka + DYEB[0] * kb) >> 8;
+    CO[c + 1] = (DYEA[1] * ka + DYEB[1] * kb) >> 8;
+    CO[c + 2] = (DYEA[2] * ka + DYEB[2] * kb) >> 8;
+    CF[cx] = 1;
+  }
+  CF[GW] = 0;
+  for (let x = 0; x < W; x++) {
+    const a = XA[x];
+    const p = a * 4;
+    const xw = XW[x];
+    const q = o + x * 4;
+    HR[q + 3] = CO[p + 3] + (((CO[p + 7] - CO[p + 3]) * xw) >> 8);
+    if (CF[a] | CF[a + 1]) {
+      HR[q] = CO[p] + (((CO[p + 4] - CO[p]) * xw) >> 8);
+      HR[q + 1] = CO[p + 1] + (((CO[p + 5] - CO[p + 1]) * xw) >> 8);
+      HR[q + 2] = CO[p + 2] + (((CO[p + 6] - CO[p + 2]) * xw) >> 8);
+      HF[(o >> 2) + x] = 1;
+    } else {
+      HR[q] = 0;
+      HR[q + 1] = 0;
+      HR[q + 2] = 0;
+      HF[(o >> 2) + x] = 0;
+    }
+  }
+}
+
 export function draw(display, params) {
   const st = params.st;
   if (!st) return;
   if (st.bgDirty) paintSoil(st);
   const bg = st.bg;
-  const da = st.da;
-  const db = st.db;
-  const w = st.w;
-  const act = st.act;
+  let cur = -2;
+  let s0 = 0;
+  let s1 = W * 4;
   for (let y = 0; y < H; y++) {
     const ya = YA[y];
     const yw = YW[y];
-    // read the two grid rows this LED row lies between, across
-    for (let cx = 0; cx < GW; cx++) {
-      const i0 = ya * GW + cx;
-      const i1 = i0 + GW;
-      const a0 = da[i0];
-      const b0 = db[i0];
-      const w0 = (w[i0] * st.icap[i0]) >> 16;
-      const f0 = act[i0];
-      RA[cx * 4] = a0 + (((da[i1] - a0) * yw) >> 8);
-      RA[cx * 4 + 1] = b0 + (((db[i1] - b0) * yw) >> 8);
-      RA[cx * 4 + 2] = w0 + ((((w[i1] * st.icap[i1]) >> 16) - w0) * yw >> 8);
-      RA[cx * 4 + 3] = f0 + (((act[i1] - f0) * yw) >> 8);
+    if (ya !== cur) {
+      if (ya === cur + 1) {
+        const t = s0;
+        s0 = s1;
+        s1 = t;
+      } else readRow(st, ya, s0);
+      readRow(st, ya + 1, s1);
+      cur = ya;
     }
+    const top = y < SURF * 2; // the air and the grass go through FB, for the ponds and the rain
     for (let x = 0; x < W; x++) {
-      const xa = XA[x];
-      const xw = XW[x];
-      const p = xa * 4;
-      const a = RA[p] + (((RA[p + 4] - RA[p]) * xw) >> 8);
-      const b = RA[p + 1] + (((RA[p + 5] - RA[p + 1]) * xw) >> 8);
-      let s = RA[p + 2] + (((RA[p + 6] - RA[p + 2]) * xw) >> 8);
-      if (s < 0) s = 0;
-      const f = RA[p + 3] + (((RA[p + 7] - RA[p + 3]) * xw) >> 8);
+      const p0 = s0 + x * 4;
+      const p1 = s1 + x * 4;
       const o = (y * W + x) * 3;
       // wet soil is darker
-      if (s > 255) s = 255;
+      const s = HR[p0 + 3] + (((HR[p1 + 3] - HR[p0 + 3]) * yw) >> 8);
       const dk = 256 - (s >> 2);
       let r = (bg[o] * dk) >> 8;
       let g = (bg[o + 1] * dk) >> 8;
-      let bl = (bg[o + 2] * dk) >> 8;
-      // the dyes glow, brighter where the water is moving
-      const boost = 256 + (f << 1);
-      let ga = a >> 3;
-      let gb = b >> 3;
-      ga = ga > 255 ? 255 : ga;
-      gb = gb > 255 ? 255 : gb;
-      const ka = (GLOW[ga] * boost) >> 8;
-      const kb = (GLOW[gb] * boost) >> 8;
-      r += (DYEA[0] * ka + DYEB[0] * kb) >> 8;
-      g += (DYEA[1] * ka + DYEB[1] * kb) >> 8;
-      bl += (DYEA[2] * ka + DYEB[2] * kb) >> 8;
-      FB[o] = r > 255 ? 255 : r;
-      FB[o + 1] = g > 255 ? 255 : g;
-      FB[o + 2] = bl > 255 ? 255 : bl;
+      let b = (bg[o + 2] * dk) >> 8;
+      if (HF[(s0 >> 2) + x] | HF[(s1 >> 2) + x]) {
+        r += HR[p0] + (((HR[p1] - HR[p0]) * yw) >> 8);
+        g += HR[p0 + 1] + (((HR[p1 + 1] - HR[p0 + 1]) * yw) >> 8);
+        b += HR[p0 + 2] + (((HR[p1 + 2] - HR[p0 + 2]) * yw) >> 8);
+      }
+      if (r > 255) r = 255;
+      if (g > 255) g = 255;
+      if (b > 255) b = 255;
+      if (top) {
+        FB[o] = r;
+        FB[o + 1] = g;
+        FB[o + 2] = b;
+      } else display.setPixel(x, y, r, g, b);
     }
   }
   // ponds: a film of water on the surface, glowing with its dye
@@ -929,7 +981,7 @@ export function draw(display, params) {
       FB[o + 2] = Math.min(255, FB[o + 2] + b);
     }
   }
-  for (let y = 0; y < H; y++)
+  for (let y = 0; y < SURF * 2; y++)
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 3;
       display.setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
