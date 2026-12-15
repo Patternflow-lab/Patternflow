@@ -83,3 +83,15 @@ it.each(["ko", "en"] as const)("announces the %s warning with the new step", (la
   expect(status).toHaveTextContent(lang === "ko" ? "주의." : "Warning.");
   expect(status).toHaveTextContent(warning);
 });
+
+it.each(["en", "ko"] as const)("takes an assembled board straight to the knobs in %s", (lang) => {
+  history.replaceState(null, "", "#next");
+  const path = lang === "en" ? "/guide/play" : "/guide/play/ko";
+  render(<BuildGuide lang={lang} />);
+  const links = within(screen.getByRole("article")).getAllByRole("link");
+  expect(links.slice(0, 4).map((link) => link.getAttribute("href")))
+    .toEqual(["", "#knobs", "#patterns", "#console"].map((hash) => path + hash));
+  const controls = screen.getByRole("navigation", { name: lang === "ko" ? "가이드 · 조립" : "The guide · Build" });
+  const play = within(controls).getByRole("link", { name: lang === "ko" ? /02 노브/ : /02 Knobs/ });
+  expect(play).toHaveAttribute("href", path + "#knobs");
+});

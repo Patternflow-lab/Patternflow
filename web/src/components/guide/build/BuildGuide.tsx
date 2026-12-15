@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
 import { COPY } from "../copy";
 import { BUILD_COPY, BUILD_GUIDE_MD } from "../copy/build";
+import { PAGES } from "../pages";
 import { hereFor, reportUrl } from "../report";
 import { beatIndex, beatSeconds } from "../stage/build/beats";
 import { detailFor } from "../stage/build/details";
@@ -143,15 +144,23 @@ function Report({ lang, step }: { lang: GuideLang; step?: BuildStep }) {
 
 function Finish({ lang }: { lang: GuideLang }) {
   const { next } = BUILD_COPY[lang];
+  const play = PAGES.play.text(lang);
+  const chapters = play.chapters.filter((c) => c.id !== "flash");
   return (
     <>
       <h1>{next.title}</h1>
       <p>{next.lede}</p>
       {next.groups.map(({ label, items, to }) => to && (
-        <GuideLink key={label} to={to} lang={lang} className={css.play}>
-          <span>{label} <Icon name="forward" /></span>
-          {items.map((item) => <span key={item}>{item}</span>)}
-        </GuideLink>
+        <nav key={label} aria-label={label} className={css.play}>
+          <GuideLink to={to} lang={lang}>
+            {label} · {play.name}<Icon name="forward" />
+          </GuideLink>
+          {items.map((item, i) => (
+            <GuideLink key={item} to={to} lang={lang} anchor={`#${chapters[i].id}`}>
+              <span>{chapters[i].copy.num}</span>{item}<Icon name="go" size={16} />
+            </GuideLink>
+          ))}
+        </nav>
       ))}
       <p>{next.until}</p>
       <div className={css.links}>

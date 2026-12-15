@@ -649,6 +649,15 @@
   letter-spacing: 0.06em;
   transition: color 0.3s;
 }
+.openingKicker span {
+  font: 500 14px/1.25 var(--g-num);
+  color: var(--g-ink-2);
+  letter-spacing: 0;
+  border-left: 1px solid var(--g-hair-2);
+  margin-left: 8px;
+  padding-left: 12px;
+  white-space: nowrap;
+}
 .openingTitle {
   --at: 120ms;
   margin: 0 0 22px;
@@ -888,6 +897,13 @@
   font-weight: 600;
   letter-spacing: -0.04em;
   line-height: 1;
+}
+/* The rear view fills more of the stage than the upright panel. */
+@media (min-width: 900px) {
+  .page :is([data-scene="flash"], [data-scene="mic"]) .chapterTitle {
+    font-size: clamp(36px, 4.25vw, 68px);
+    max-width: 33vw;
+  }
 }
 .chapterLede {
   --at: 420ms;

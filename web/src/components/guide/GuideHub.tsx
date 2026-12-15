@@ -11,6 +11,7 @@ import { legacyGuideTarget } from "./legacy";
 import { useGuideStore, type GuideLang, type GuidePageId } from "./store";
 import GuideLink from "./world/GuideLink";
 import { useGuidePage } from "./world/usePage";
+import { stepCount } from "./ui/reading";
 import { GuideHeader } from "./ui/GuideNavigation";
 import Preloader from "./ui/Preloader";
 import Words from "./ui/Words";
@@ -193,8 +194,9 @@ export default function GuideHub({ lang }: { lang: GuideLang }) {
                       <span className={`${hub.name} ${styles.wordsNow}`}>
                         <Words text={text.name} />
                       </span>
-                      <span className={hub.arrow} aria-hidden="true">
-                        →
+                      <span className={hub.distance}>
+                        {stepCount(text, lang)}
+                        <span className={hub.arrow} aria-hidden="true">→</span>
                       </span>
                       <span className={hub.situation}>{words.guides[id].situation}</span>
                     </GuideLink>

@@ -198,8 +198,16 @@
   animation-delay: var(--at);
   transition: color 0.3s;
 }
-.arrow {
+.distance {
   grid-area: arrow;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--g-ink-2);
+  white-space: nowrap;
+  font: 500 13px/1.2 var(--g-num);
+}
+.arrow {
   font-size: 18px;
   line-height: 1;
   color: var(--g-led);
@@ -413,8 +421,11 @@
   .name {
     margin-top: 0;
   }
-  .arrow {
+  .distance {
     align-self: center;
+    gap: 10px;
+  }
+  .arrow {
     font-size: 22px;
   }
   .situation {
@@ -453,6 +464,10 @@
   .start,
   .inner .report {
     margin-bottom: 0;
+  }
+  .distance {
+    gap: 3px;
+    font-size: clamp(10px, 2.1vw, 13px);
   }
   .start {
     flex-wrap: nowrap;

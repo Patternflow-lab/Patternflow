@@ -14,7 +14,7 @@ import { scriptMismatches } from "./checks";
 import { useDeskFits } from "./desk/query";
 import DeskCue from "./desk/DeskCue";
 import { caution, GuideControls, GuideHeader, MapButton, StepMap, useGuideHash } from "./ui/GuideNavigation";
-import { readingOrder, type Stop } from "./ui/reading";
+import { readingOrder, stepCount, type Stop } from "./ui/reading";
 import GuideLink from "./world/GuideLink";
 import { useGuidePage } from "./world/usePage";
 import Later, { arrived, arrivedByHistory, whenQuiet } from "./ui/Later";
@@ -555,6 +555,7 @@ export default function GuideExperience({ lang, page = "play" }: { lang: GuideLa
       {current && (
         <div className={styles.location} role="status" aria-atomic="true">
           <span>{name}</span>
+          {current.scene === "opening" && <strong>{stepCount(text, lang)}</strong>}
           {current.count > 0 && <strong>{current.label}</strong>}
           {current.index >= 0 && <span>{current.index + 1} / {current.count}</span>}
           <span className={styles.spokenTitle}>{current.title}{caution(lang, warning)}</span>
@@ -569,7 +570,7 @@ export default function GuideExperience({ lang, page = "play" }: { lang: GuideLa
                 <LiveThumbs slugs={MAKE_BAND} variant="band" />
               </div>
             )}
-            <p className={styles.openingKicker}>{opening.kicker}</p>
+            <p className={styles.openingKicker}>{opening.kicker} <span>{stepCount(text, lang)}</span></p>
             <h1 tabIndex={-1} className={`${styles.openingTitle} ${styles.wordsNow}`}>
               <Words text={opening.title} />
             </h1>
@@ -707,7 +708,7 @@ export default function GuideExperience({ lang, page = "play" }: { lang: GuideLa
 
       {paged && (
         <GuideControls lang={lang} page={page} prev={prev} next={following?.anchor}
-          hint={following?.count ? following.label : undefined} open={openMap} />
+          hint={following?.count ? following.kicker ?? following.label : undefined} open={openMap} />
       )}
       {map && <StepMap page={page} lang={lang} current={map} close={() => setMap(null)} />}
       {page === "make" && deskFits && <DeskStage lang={lang} />}

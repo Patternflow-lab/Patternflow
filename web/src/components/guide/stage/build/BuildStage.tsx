@@ -44,7 +44,7 @@
 //     frame (warmStep, below), and only while nothing on stage is moving
 //     much: taking over with them unbuilt froze the page for half a second,
 //     in the middle of the scene it had just flowed into. It can do that
-//     ahead of time, on the hub: when the reader lingers on Build there, the
+//     ahead of time on desktop: when the reader lingers on Build there, the
 //     hub mounts this in standby (world/HubAnswers → store.setBuildLive), and
 //     by the time Build is chosen there is nothing left to wait for.
 //   - What it adds to the stage is made once (keepKit, below) and kept for
@@ -59,7 +59,7 @@
 //     objects back as it found them: nothing changes on screen when it goes.
 //     Coming back before that carries on from there.
 //   - Leaving mid-build, it cuts to the whole device with the canvas
-//     dipped to dark for the jump (store.requestCut).
+//     dipped to dark for the jump (store.requestCut), unless motion is reduced.
 //
 // What a step in scenes/build.ts sets for this stage (the rest of a Step is
 // Play's: scenes.ts):
@@ -1573,14 +1573,16 @@ export default function BuildStage() {
       B = c.t >= WHOLE_AGAIN / 2 ? BEATS.length - 1 : 0;
       const target = B === 0 ? 0 : B + 0.999;
       const delta = target - c.t;
-      if (Math.abs(delta) > CUT_FAR) {
+      if (reduced) {
+        c.t = target;
+      } else if (Math.abs(delta) > CUT_FAR) {
         if (!c.cutAt) {
           c.cutAt = now;
           useGuideStore.getState().requestCut();
         }
         if (now - c.cutAt >= CUT_DARK_MS) c.t = target;
       } else {
-        c.t += reduced ? delta : Math.sign(delta) * Math.min(Math.abs(delta), 2.6 * dt);
+        c.t += Math.sign(delta) * Math.min(Math.abs(delta), 2.6 * dt);
       }
     }
     if (process.env.NODE_ENV !== "production") {

@@ -112,6 +112,8 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
       const counter = world.querySelector<HTMLElement>("[data-preloader]");
       counter?.style.setProperty("--at-x", `${left + width / 2}px`);
       counter?.style.setProperty("--at-y", `${top + height / 2}px`);
+      counter?.style.setProperty("--slot-width", `${width}px`);
+      counter?.style.setProperty("--slot-height", `${height}px`);
     };
     const size = new ResizeObserver(fit);
     const expanded = new MutationObserver(fit);
@@ -147,6 +149,8 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
       const counter = world.querySelector<HTMLElement>("[data-preloader]");
       counter?.style.removeProperty("--at-x");
       counter?.style.removeProperty("--at-y");
+      counter?.style.removeProperty("--slot-width");
+      counter?.style.removeProperty("--slot-height");
     };
   }, [screen, page, slotLang]);
 

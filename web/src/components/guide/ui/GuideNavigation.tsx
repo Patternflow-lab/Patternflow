@@ -78,7 +78,12 @@ export function GuideControls({ lang, page, prev, next, hint, open }: Controls) 
   const build = page === "build";
   const text = PAGES[page].text(lang);
   const start = build ? (lang === "en" ? "Start building" : "조립 시작") : words.start;
-  const end = build ? (lang === "en" ? "Play guide" : "연주 가이드") : text.opening.back?.label;
+  // Follow the first guide offered in the closing card. The board is
+  // already running after Build, so go straight to the knobs in Play.
+  const onward = next ? undefined : text.next.groups.find((group) => group.to)?.to;
+  const target = onward && PAGES[onward].text(lang);
+  const knobs = build && target?.chapters.find((chapter) => chapter.id === "knobs");
+  const end = target?.name ?? text.opening.back?.label;
   const label = !prev ? start : next === "next" ? words.finish : words.next;
   return (
     <nav className={`${css.controls} ${nav.controls}`} data-start={!prev} aria-label={text.opening.kicker}>
@@ -86,12 +91,13 @@ export function GuideControls({ lang, page, prev, next, hint, open }: Controls) 
       <MapButton lang={lang} open={open} />
       {next ? (
         <a href={`#${next}`} data-next="" className={css.primary}>
-          {prev && hint ? <span>{label}<small>{hint}</small></span> : label}
+          {hint ? <span>{label}<small>{hint}</small></span> : label}
           <Icon name="forward" />
         </a>
       ) : (
-        <GuideLink to={build ? "play" : "hub"} lang={lang} className={css.primary}>
-          {end}<Icon name="forward" />
+        <GuideLink to={onward ?? "hub"} anchor={knobs ? `#${knobs.id}` : undefined} lang={lang} className={css.primary}>
+          {knobs ? <span>{end}<small>{knobs.copy.num} {knobs.label}</small></span> : end}
+          <Icon name="forward" />
         </GuideLink>
       )}
     </nav>
