@@ -254,7 +254,7 @@ static void place() {
     const int wx = k1s;
     const int wide = wx < 0 ? 160 - ((wx * 60) >> 12) : 160 - ((wx * 30) >> 12);
     pl[i] = (R * SQ[f] * wide) >> 16;
-    if (pl[i] > (R * 218) >> 8) pl[i] = (R * 218) >> 8;
+    if (pl[i] > (R * 200) >> 8) pl[i] = (R * 200) >> 8;
     const int tall = 150 + ((wx * 50) >> 12);
     pv[i] = (((lh[i] * SQ[f]) >> 8) * tall) >> 8;
     if (pv[i] > (lh[i] * 200) >> 8) pv[i] = (lh[i] * 200) >> 8;
@@ -411,7 +411,7 @@ static void step(int ms) {
       if (per < 1) per = 1;
       out = per * ms;
     }
-    if (wx < 0) out += ((((V[i] >> 6) * -wx) >> 12) * ms) >> 4;
+    if (wx < 0) out += ((((V[i] >> 6) * ((wx * wx) >> 12)) >> 12) * ms) >> 8;
     if (out > V[i]) out = V[i];
     if (out <= 0) continue;
     V[i] -= out;
@@ -419,8 +419,9 @@ static void step(int ms) {
     const int side = pu[i] < 0 ? -1 : pu[i] > 0 ? 1 : (((tms >> 7) & 1u) ? 1 : -1);
     while (pa[i] >= PQ) {
       pa[i] -= PQ;
-      const int u = side * ((R * 240) >> 8);
-      const int v = -(lh[i] >> 2);
+      // three quarters of a LED past the end of the low rim, so it falls clear of the leaf
+      const int u = side * (R + 12);
+      const int v = 0;
       const int sx = cxL[i] + ((u * CL[i] - v * SL[i]) >> 14);
       const int sy = cyL[i] + ((u * SL[i] + v * CL[i]) >> 14);
       const int jit = (int)(rnd() % 1200u) - 600;

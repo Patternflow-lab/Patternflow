@@ -316,7 +316,7 @@ function place(st) {
     // a worn leaf lets the water spread flat, a waxed one holds it in a tall bead
     const wide = wx < 0 ? 160 - ((wx * 60) >> 12) : 160 - ((wx * 30) >> 12);
     st.pl[i] = (R * SQ[f] * wide) >> 16;
-    if (st.pl[i] > (R * 218) >> 8) st.pl[i] = (R * 218) >> 8;
+    if (st.pl[i] > (R * 200) >> 8) st.pl[i] = (R * 200) >> 8;
     const tall = 150 + ((wx * 50) >> 12);
     st.pv[i] = (((st.lh[i] * SQ[f]) >> 8) * tall) >> 8;
     if (st.pv[i] > (st.lh[i] * 200) >> 8) st.pv[i] = (st.lh[i] * 200) >> 8;
@@ -494,7 +494,7 @@ function step(st, ms) {
       if (per < 1) per = 1;
       out = per * ms;
     }
-    if (wx < 0) out += ((((st.V[i] >> 6) * -wx) >> 12) * ms) >> 4;
+    if (wx < 0) out += ((((st.V[i] >> 6) * ((wx * wx) >> 12)) >> 12) * ms) >> 8;
     if (out > st.V[i]) out = st.V[i];
     if (out <= 0) continue;
     st.V[i] -= out;
@@ -502,9 +502,9 @@ function step(st, ms) {
     const side = st.pu[i] < 0 ? -1 : st.pu[i] > 0 ? 1 : (st.tms >> 7) & 1 ? 1 : -1;
     while (st.pa[i] >= PQ) {
       st.pa[i] -= PQ;
-      // off the rim on the low side, a sixteenth of the way in from the end
-      const u = side * ((R * 240) >> 8);
-      const v = -(st.lh[i] >> 2);
+      // off the rim on the low side, three quarters of a LED past its end so it falls clear of the leaf
+      const u = side * (R + 12);
+      const v = 0;
       const sx = st.cx[i] + ((u * st.C[i] - v * st.S[i]) >> 14);
       const sy = st.cy[i] + ((u * st.S[i] + v * st.C[i]) >> 14);
       const jit = (rnd() % 1200) - 600;
