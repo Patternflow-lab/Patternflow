@@ -73,6 +73,8 @@ const rnd = () => {
   return rs;
 };
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
+// smoothstep over eight LEDs, 0..256
+const SM = [0, 10, 40, 81, 128, 175, 216, 246];
 const sinA = (a) => SIN[(a >> 6) & 1023]; // a in 65536 a turn
 const cosA = (a) => SIN[((a >> 6) + 256) & 1023];
 
@@ -95,6 +97,7 @@ function newState() {
     MT: new Uint8Array(W * H), // the grey left by the stone
     FM: new Uint8Array(W * H), // each LED's own grain of dust
     FB: new Uint8Array(W * H), // and the flake it falls in, in two by two blocks
+    TH: new Uint8Array(W * H), // how thin the lacquer lies, a smooth field
     GCOL: new Int32Array(256), // gold by depth, ten bits a colour
     HLC: new Uint8Array(W), // the lamp's reflection, by column and by row
     HLR: new Uint8Array(H),
@@ -162,6 +165,20 @@ export function setup(params) {
       st.FB[y * W + x + 1] = f;
       st.FB[(y + 1) * W + x] = f;
       st.FB[(y + 1) * W + x + 1] = f;
+    }
+  }
+  // the lacquer lies unevenly: a smooth field on an eight LED lattice, read from the dust grains
+  for (let y = 0; y < H; y++) {
+    const r0 = (y & ~7) * W;
+    const r1 = ((y + 8) & 127 & ~7) * W;
+    const wy = SM[y & 7];
+    for (let x = 0; x < W; x++) {
+      const c0 = x & ~7;
+      const c1 = (x + 8) & 63 & ~7;
+      const wx = SM[x & 7];
+      const top = (st.FM[r0 + c0] * (256 - wx) + st.FM[r0 + c1] * wx) >> 8;
+      const bot = (st.FM[r1 + c0] * (256 - wx) + st.FM[r1 + c1] * wx) >> 8;
+      st.TH[y * W + x] = (top * (256 - wy) + bot * wy) >> 8;
     }
   }
   st.cclock = 900 + (rnd() % 600);
@@ -450,7 +467,7 @@ function stone(st) {
   const ext = (pr >> 4) + 1;
   const x0 = (cx >> 4) - ext;
   const y0 = (cy >> 4) - ext;
-  const { GOLD, GD, BK, MT } = st;
+  const { GOLD, GD, BK, MT, TH } = st;
   for (let y = y0; y <= y0 + 2 * ext; y++) {
     if (y < 0 || y >= H) continue;
     const dy = y * 16 + 8 - cy;
@@ -462,8 +479,12 @@ function stone(st) {
       const d = SQ[d2 >> 2];
       if (d >= pr) continue;
       const f = ((pr - d) * rec) >> 8; // 0..256
-      const cut = (f * rate) >> 8;
       const i = y * W + x;
+      // it wears through first where the lacquer is thin
+      let hm = 224 + (TH[i] - 128) * 3;
+      if (hm < 16) hm = 16;
+      if (hm > 512) hm = 512;
+      const cut = (f * rate * hm) >> 16;
       const m = (f * 220) >> 8;
       if (m > MT[i]) MT[i] = m;
       if (cut <= 0) continue;

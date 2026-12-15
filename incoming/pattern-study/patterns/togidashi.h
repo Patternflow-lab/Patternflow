@@ -69,6 +69,7 @@ static uint8_t HLR[H];
 static int32_t TX[TRAIL], TY[TRAIL];
 static uint8_t TV[TRAIL];
 static int32_t RA[H]; // the step each row last had a coat
+static const int32_t SM[8] = {0, 10, 40, 81, 128, 175, 216, 246}; // smoothstep over eight LEDs
 
 uint8_t* GOLD = nullptr; // how much gold lies on each LED
 uint16_t* GD = nullptr;  // how much black lies over that gold, COAT a coat
@@ -77,6 +78,7 @@ uint8_t* WET = nullptr;  // how wet the lacquer is
 uint8_t* MT = nullptr;   // the grey left by the stone
 uint8_t* FM = nullptr;   // each LED's own grain of dust
 uint8_t* FB = nullptr;   // and the flake it falls in, in two by two blocks
+uint8_t* TH = nullptr;   // how thin the lacquer lies, a smooth field
 
 static uint32_t rs = 1;
 static bool built = false, first = true, filled = false, tabled = false;
@@ -138,7 +140,8 @@ void setup() {
   if (!MT) MT = (uint8_t*)PFMem::alloc(W * H);
   if (!FM) FM = (uint8_t*)PFMem::alloc(W * H);
   if (!FB) FB = (uint8_t*)PFMem::alloc(W * H);
-  if (!GOLD || !GD || !BK || !WET || !MT || !FM || !FB) return;
+  if (!TH) TH = (uint8_t*)PFMem::alloc(W * H);
+  if (!GOLD || !GD || !BK || !WET || !MT || !FM || !FB || !TH) return;
   if (!tabled) tables();
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
@@ -157,6 +160,20 @@ void setup() {
       FB[y * W + x + 1] = f;
       FB[(y + 1) * W + x] = f;
       FB[(y + 1) * W + x + 1] = f;
+    }
+  }
+  // the lacquer lies unevenly: a smooth field on an eight LED lattice, read from the dust grains
+  for (int y = 0; y < H; y++) {
+    const int r0 = (y & ~7) * W;
+    const int r1 = ((y + 8) & 127 & ~7) * W;
+    const int32_t wy = SM[y & 7];
+    for (int x = 0; x < W; x++) {
+      const int c0 = x & ~7;
+      const int c1 = (x + 8) & 63 & ~7;
+      const int32_t wx = SM[x & 7];
+      const int32_t top = (FM[r0 + c0] * (256 - wx) + FM[r0 + c1] * wx) >> 8;
+      const int32_t bot = (FM[r1 + c0] * (256 - wx) + FM[r1 + c1] * wx) >> 8;
+      TH[y * W + x] = (uint8_t)((top * (256 - wy) + bot * wy) >> 8);
     }
   }
   for (int i = 0; i < TRAIL; i++) {
@@ -475,8 +492,12 @@ static void stone() {
       const int32_t d = SQ[d2 >> 2];
       if (d >= pr) continue;
       const int32_t f = ((pr - d) * rec) >> 8;
-      const int32_t cut = (f * rate) >> 8;
       const int i = y * W + x;
+      // it wears through first where the lacquer is thin
+      int32_t hm = 224 + (TH[i] - 128) * 3;
+      if (hm < 16) hm = 16;
+      if (hm > 512) hm = 512;
+      const int32_t cut = (f * rate * hm) >> 16;
       const int32_t m = (f * 220) >> 8;
       if (m > MT[i]) MT[i] = (uint8_t)m;
       if (cut <= 0) continue;
@@ -517,7 +538,7 @@ static void prefill() {
 }
 
 static void advance(float dt) {
-  if (!built || !GOLD || !GD || !BK || !WET || !MT || !FM || !FB) return;
+  if (!built || !GOLD || !GD || !BK || !WET || !MT || !FM || !FB || !TH) return;
   const float k1 = brushK < -1.0f ? -1.0f : brushK > 1.0f ? 1.0f : brushK;
   const float k2 = layersK < 0.0f ? 0.0f : layersK > 4.0f ? 4.0f : layersK;
   const float k3 = polishK < -1.0f ? -1.0f : polishK > 1.0f ? 1.0f : polishK;
@@ -561,7 +582,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !GOLD || !GD || !BK || !WET || !MT || !FM || !FB) {
+  if (!built || !GOLD || !GD || !BK || !WET || !MT || !FM || !FB || !TH) {
     PFCanvas::present();
     return;
   }
