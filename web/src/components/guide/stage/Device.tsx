@@ -44,7 +44,7 @@ import { kitPress } from "./hand";
 import { buildClock, kitState } from "../timing";
 import { beatIndex } from "./build/beats";
 import { devkitMaterials } from "./kitMaterials";
-import { forgetPillSize, NO_POINTER, placeTag } from "./tags";
+import { forgetPillSize, NO_POINTER, pillSize, placeTag, screenY } from "./tags";
 import { VIEWS } from "./views";
 
 // The Patternflow in the guide, put together from four files (parts.ts): the
@@ -389,8 +389,9 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
     turned: boolean;
   } | null>(null);
   const canvas = useThree((st) => st.gl.domElement);
-  // Where the stage's DOM goes (the knob tags are there): the element its
-  // pointer events are read from.
+  // Keep each tag beside the canvas. When pointer events connect to the
+  // outer div, drei otherwise unmounts four DOM roots during React's commit.
+  const tagPortal = useMemo(() => ({ current: canvas.parentElement ?? canvas }), [canvas]);
   const surface = useThree((st) => (st.events.connected as HTMLElement | null | undefined) ?? st.gl.domElement);
 
   // A finger on a knob turns it; anywhere else it scrolls the page. Holding a
@@ -604,7 +605,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
     // let the timed motions below jump on it.
     const dt = Math.min(rawDt, 0.1);
     const sim = getSim();
-    const { scene: sceneId, step, page, cardIn, replay } = useGuideStore.getState();
+    const { scene: sceneId, step, page, cardIn, replay, narrow, handsOn } = useGuideStore.getState();
     const s = stepOf(sceneId, step);
     const snap = sim.snapshot();
 
@@ -670,6 +671,16 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
     // Knobs: rotation about their own axis follows the detents, a press
     // pushes the cap in along it.
     const t = state.clock.elapsedTime;
+    // The two knob checks on a phone need the four names to stay put as
+    // each lights up. With the whole panel in view K1 and K3 can be closer
+    // together than the height of a name.
+    const compact = page === "build" && narrow && s.labels;
+    const first = labelRefs.current[0];
+    let spread = 0;
+    if (compact && first) {
+      const dy = screenY(state.camera, size, knobTops[2]) - screenY(state.camera, size, knobTops[0]);
+      spread = Math.max(0, (pillSize(first).h + 4 - Math.abs(dy)) / 2);
+    }
     parts.knobs.forEach((m, i) => {
       if (!m) return;
       const target = snap.turns[i];
@@ -716,7 +727,6 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
       const moved = nowMs - ro.movedAt[i] < READOUT_HOLD;
       const movedVal = nowMs - ro.valAt[i] < READOUT_HOLD;
       const live = mine || snap.down[i] || hovered.current === i || moved;
-      const handsOn = useGuideStore.getState().handsOn;
 
       // The dial: faint wherever the knobs are the subject, bright while live.
       const dial = dials[i];
@@ -737,7 +747,8 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
         // name or number comes up beside it there.
         const on = Boolean(s.labels) || s.focus === i || snap.mode === "knobmap" || (live && page !== "hub");
         label.dataset.on = on ? "1" : "0";
-        label.dataset.active = snap.activeKnob === i || snap.down[i] ? "1" : "0";
+        const active = compact && drag.current ? mine : snap.activeKnob === i || snap.down[i];
+        label.dataset.active = active ? "1" : "0";
         // Beside the name, what the pattern calls this knob and where it is:
         // while the reader has it, or it has just turned or clicked. Not for
         // a scripted press alone — the hold demos press a knob for a second
@@ -751,7 +762,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
         // to see of what sound is doing to it. It stays up through a hand's
         // five seconds, showing the knob's own value, which is the hand's.
         const laned = snap.lanes[i] || snap.laneHeld[i];
-        const showVal = (mine || hovered.current === i || movedVal || laned) && snap.mode === "run" && page !== "hub";
+        const showVal = !compact && (mine || hovered.current === i || movedVal || laned) && snap.mode === "run" && page !== "hub";
         if ((label.dataset.val === "1") !== showVal) {
           label.dataset.val = showVal ? "1" : "0";
           forgetPillSize(label);
@@ -780,9 +791,10 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
         const side = i === 0 || i === 2 ? "right" : i === 1 ? "up" : "down";
         if (on) {
           const reach = (KNOB_R + (FOCUS_RING_R - KNOB_R) * Math.min(1, ring.uniforms.uFocus.value * 1.5)) * MODEL_SCALE;
-          placeTag(label, state.camera, size, knobTops[i], reach, side, 6, undefined, 0, {
+          const nudge = i === 0 ? -spread : i === 2 ? spread : 0;
+          placeTag(label, state.camera, size, knobTops[i], reach, side, 6, undefined, nudge, {
             also: dialAt[i],
-            growRight: true,
+            growRight: !compact,
             alt: i === 0 ? "up" : i === 2 ? "down" : undefined,
             altRow: 1,
           });
@@ -936,7 +948,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
         const c = knobWorldCenter(i, "model");
         // Anchored on the knob's axis; placeTag pushes the pill out beside it.
         return (
-          <Html key={i} position={[c.x, c.y, c.z]} center zIndexRange={[20, 0]} style={NO_POINTER}>
+          <Html key={i} portal={tagPortal} position={[c.x, c.y, c.z]} center zIndexRange={[20, 0]} style={NO_POINTER}>
             <div
               ref={(el) => {
                 labelRefs.current[i] = el;

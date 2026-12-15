@@ -21,12 +21,14 @@ import { stageFocus } from "./look/focus";
 import { settingsFor, useTier } from "./look/quality";
 import { PanelAir, PanelLights, StageFloor } from "./look/StageLight";
 import StagePost from "./look/StagePost";
+import { setStageFiltering } from "./look/textures";
 import { VIEWS } from "./views";
 import { getSim, useGuideStore } from "../store";
 import { stepOf, type DemoAction } from "../scenes";
 import { micReseatStep } from "../scenes/audio";
 import { buildClock, kitState } from "../timing";
 import { beatIndex, beatStill } from "./build/beats";
+import { buildView, detailFor } from "./build/details";
 import { subscribeTouch } from "./build/touchState";
 import { awayFraming, hubFraming, type Framing, type Free } from "../world/framing";
 
@@ -294,8 +296,9 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     // narrowLate): its second view from that far through its beat.
     const beat = beatIndex(s.build);
     const phase = buildClock.t - beat;
-    const late = narrow && s.narrowLate && beat >= 0 && phase >= s.narrowLate.from && phase < 1 ? s.narrowLate.view : null;
-    const view = apart ? HUB_VIEWS.exploded : VIEWS[(devkitView && !kitState.out) || reassembling ? "back" : (late ?? ((narrow && s.narrowView) || s.view))];
+    const detail = useGuideStore.getState().buildDetail;
+    const shot = buildView(s, narrow, phase, detail);
+    const view = apart ? HUB_VIEWS.exploded : VIEWS[(devkitView && !kitState.out) || reassembling ? "back" : shot];
     const c = st.current;
     const cam = camera as THREE.PerspectiveCamera;
     const w = size.width;
@@ -340,7 +343,7 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
 
     // Map jumps go straight to the part being fitted. On the next or
     // previous button the camera still follows the work across the bench.
-    const snap = page === "build" && (reducedMotion || Math.abs(c.beat - beat) > 1);
+    const snap = page === "build" && (reducedMotion || detail !== null || Math.abs(c.beat - beat) > 1);
     c.beat = beat;
     if (snap) {
       c.init = true;
@@ -481,7 +484,7 @@ function Warmup() {
 
 // The key light's shadow is drawn again only when what it falls from has
 // moved. three draws it on every render of the scene: the casters into a
-// map 2048 across (1024 on the lower tiers) and then a 16-sample blur over
+// map 512 to 2048 across, followed by an 8 or 16 sample blur over
 // the whole map, both ways (VSM), while most of the time the reader is
 // reading a card and nothing on the stage moves but the camera, which the
 // map does not depend on. Before each frame's first render it takes down
@@ -622,7 +625,7 @@ function KeyLight({ shadows, mapSize }: { shadows: boolean; mapSize: number }) {
       shadow-mapSize-width={mapSize}
       shadow-mapSize-height={mapSize}
       shadow-radius={9}
-      shadow-blurSamples={16}
+      shadow-blurSamples={mapSize === 512 ? 8 : 16}
       shadow-bias={-0.0006}
       shadow-camera-left={-4}
       shadow-camera-right={4}
@@ -677,8 +680,10 @@ function BuildFrames({ reducedMotion, bench }: { reducedMotion: boolean; bench: 
     const beat = beatIndex(s.build);
     // The phone's opening has no timeline until the first visit to a step.
     // Seating the DevKit, in turn, can outlast the timeline on a slow phone.
+    const detail = useGuideStore.getState().buildDetail;
+    const hold = detail ? detailFor(s.build)?.phase : undefined;
     const still = (!bench && scene === "opening") ||
-      Math.abs(buildClock.t - (beat + (reducedMotion ? beatStill(beat) : 0.999))) < 0.0001;
+      Math.abs(buildClock.t - (beat + (hold ?? (reducedMotion ? beatStill(beat) : 0.999)))) < 0.0001;
     const seating = s.build === "firmware-2" && !kitState.seated;
     if (!still || seating || (s.spin && !reducedMotion) || s.power || s.flashing) quiet.current = 0;
     else quiet.current += Math.min(dt, 0.1);
@@ -727,13 +732,16 @@ export default function GuideCanvas() {
       camera={{ position: [4.2, 1.9, 11.6], fov: 26, near: 0.05, far: 100 }}
       // Knob events land on a small zone over the canvas. Both that zone
       // and the drawing have an offset on the Build page.
-      onCreated={({ setEvents }) => setEvents({
-        compute(event, state) {
-          const { width, height, left, top } = useGuideStore.getState().page === "build" ? state.gl.domElement.getBoundingClientRect() : state.size;
-          state.pointer.set(((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2);
-          state.raycaster.setFromCamera(state.pointer, state.camera);
-        },
-      })}
+      onCreated={({ gl, setEvents }) => {
+        setStageFiltering(gl.getContext());
+        setEvents({
+          compute(event, state) {
+            const { width, height, left, top } = useGuideStore.getState().page === "build" ? state.gl.domElement.getBoundingClientRect() : state.size;
+            state.pointer.set(((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2);
+            state.raycaster.setFromCamera(state.pointer, state.camera);
+          },
+        });
+      }}
       dpr={[1, quality.dpr]}
       gl={{ antialias: false, alpha: true, powerPreference: "high-performance" }}
       flat

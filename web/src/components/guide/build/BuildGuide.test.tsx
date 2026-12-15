@@ -55,3 +55,22 @@ it("keeps the directions available while waiting for the bench and if 3D fails",
   expect(screen.getByRole("link", { name: /Written build guide/ })).toHaveAttribute("href", BUILD_GUIDE_MD);
   expect(screen.getByRole("link", { name: /Next/ })).toHaveAttribute("href", "#solder-4");
 });
+
+it("holds the other face until the reader replays or moves to a different step", () => {
+  render(<BuildGuide lang="en" />);
+  const state = useGuideStore.getState;
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  press("Holes");
+  expect(state().buildDetail).toBe(true);
+  press("C11");
+  expect(state().buildDetail).toBe(false);
+  press(COPY.en.ui.replay);
+  expect(state().buildDetail).toBeNull();
+
+  press("Holes");
+  history.replaceState(null, "", "#solder-4");
+  fireEvent.popState(window);
+  expect(state().buildDetail).toBeNull();
+  press("Pins");
+  expect(screen.getByRole("button", { name: "Bodies" })).toBeVisible();
+});

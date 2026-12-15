@@ -7,6 +7,7 @@ import { COPY } from "../copy";
 import { BUILD_COPY, BUILD_GUIDE_MD } from "../copy/build";
 import { hereFor, reportUrl } from "../report";
 import { beatIndex, beatSeconds } from "../stage/build/beats";
+import { detailFor } from "../stage/build/details";
 import { setBuildApart } from "../stage/explodeParts";
 import { useGuideStore, type GuideLang } from "../store";
 import { stageLoad } from "../ui/stageLoad";
@@ -82,6 +83,7 @@ function stageStatus(bench: boolean) {
 function AssemblyView({ lang, step }: { lang: GuideLang; step?: BuildStep }) {
   const words = labels[lang];
   const reduced = useReducedMotion();
+  const detail = useGuideStore((s) => s.buildDetail);
   const [choice, choose] = useState<boolean | null>(null);
   const apart = choice ?? !reduced;
   useLayoutEffect(() => {
@@ -96,11 +98,22 @@ function AssemblyView({ lang, step }: { lang: GuideLang; step?: BuildStep }) {
       </button>
     );
   }
-  if (reduced || beatSeconds(beatIndex(step.anchor)) < 2.5) return null;
+  const views = detailFor(step.anchor);
+  const replay = COPY[lang].ui.replay;
   return (
-    <button type="button" onClick={() => useGuideStore.getState().replayStep()}>
-      <Icon name="replay" size={18} />{COPY[lang].ui.replay}
-    </button>
+    <>
+      {views && (
+        <button type="button" className={css.switchView}
+          onClick={() => useGuideStore.setState({ buildDetail: !detail })}>
+          <Icon name="layers" size={17} />{views[lang][detail ? 1 : 0]}
+        </button>
+      )}
+      {!reduced && beatSeconds(beatIndex(step.anchor)) >= 2.5 && (
+        <button type="button" aria-label={replay} title={replay} onClick={() => useGuideStore.getState().replayStep()}>
+          <Icon name="replay" size={18} /><span className={css.replay}>{replay}</span>
+        </button>
+      )}
+    </>
   );
 }
 
