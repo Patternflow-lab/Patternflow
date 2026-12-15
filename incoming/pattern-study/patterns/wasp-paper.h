@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Wasp Paper
 // Author:  patternflow-lab
-// Lineage: original, pattern round 506; each strip is a parabolic crescent added to the envelope's edge column by column as the wasp walks it, and the site is the least grown of three the wasp looks at
+// Lineage: original, pattern round 506; each strip is a parabola hung from the lowest point of the edge under it and fills the hollow above, column by column as the wasp walks it, and a wasp lands where it lands and walks to the shortest part of the edge within its strip's length and ten LEDs either side
 // Twin:    incoming/pattern-study/patterns/wasp-paper.js (the JavaScript is the source of truth)
 //
 // The device's copy of Wasp Paper, in the form Pattern Lab's C++ export
@@ -15,7 +15,7 @@
 // dozen pixels on top. A strip touches only the columns its wasp walks past.
 // When the edge has grown a row the five planes move up a row by memmove.
 // No libm call runs after setup(); setup() takes 40 KB from PFMem for the
-// five planes, and the statics come to about 3 KB.
+// five planes, and the statics come to about 4 KB.
 
 #pragma once
 #include <Arduino.h>

@@ -5,15 +5,15 @@
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 506; each strip is a parabolic crescent added to the envelope's edge column by column as the wasp walks it, and the site is the least grown of three the wasp looks at
+// Lineage: original, pattern round 506; each strip is a parabola hung from the lowest point of the edge under it and fills the hollow above, column by column as the wasp walks it, and a wasp lands where it lands and walks to the shortest part of the edge within its strip's length and ten LEDs either side
 // Round:   506
 // ===============================
 // @matrix 64x128
 // @knobs Sweep=-1..1, Woods=0..4, Habit=-1..1, Loft=-1..1
 //
-// Knob 1: Sweep. How long a strip each wasp lays. At -1 short deep crescents, so the envelope is covered in small scales like a yellowjacket's; at the opening a strip runs about fourteen LEDs; at 1 a strip runs most of the way across the panel and thin, so the paper grows in long wavy bands like a hornet's.
+// Knob 1: Sweep. How long a strip each wasp lays. At -1 a strip is seven LEDs long and seven deep, so the envelope is covered in small round scales like a yellowjacket's; at the opening a strip runs thirteen LEDs and hangs five and a half deep; at 1 it runs forty-odd LEDs, two thirds of the way across, and the paper grows in long wavy bands like a hornet's.
 // Knob 2: Woods. How many woods the colony chews: only weathered grey fence at 0, grey, cream pine and red cedar at the opening, and at 4 also white birch, dark rotten wood and a blue painted shed.
-// Knob 3: Habit. How much the colony agrees on where to forage. At -1 every wasp goes its own way each trip and the strips come out mixed like confetti; at the opening most of them go where the others go, and the paper is banded with strays; at 1 all of them go to the same wood for half a minute at a time and the envelope is striped in broad bands.
+// Knob 3: Habit. How much the colony agrees on where to forage. At -1 every wasp goes its own way each trip and the strips come out mixed like confetti; at the opening about two trips in three go to the wood the colony is using, which changes every five to thirteen seconds, so the paper is banded with strays; at 1 every wasp goes to the same wood for fifteen to forty-five seconds at a time and the envelope is striped in broad bands.
 // Knob 4: Loft. How much air the wasps leave between one strip and the next. At -1 the strips are pressed flat into one smooth sheet; at the opening each strip shows a thin shadow under the one above; at 1 every strip stands off the last on a deep dark gap, and the envelope looks like a stack of shells.
 
 const W = 64;
