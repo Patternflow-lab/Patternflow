@@ -8,20 +8,24 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, moves the weather and five shafts of sun, and
-// every second step works out the sun on a quarter-size grid, 512 cells, each
-// reading up to five shafts and the noise twice. It then warms each bunch, up
-// to 108, from the sun where it hangs, and moves up to 256 butterflies, each
-// reading the grid once, or three times while it flies free. A frame fills
-// the panel from the far forest, the shafts in the air and the wet ground,
-// read from the grid one row at a time, then draws each bough's needles and
-// the bunches under it a column at a time, three by three cells of scales,
-// and puts each butterfly in the air or on the ground as a sprite of up to
-// eleven LEDs. setup() builds the sine, the noise and the far forest, 23.4 KB
-// of statics with the butterflies and the grid, and allocates the noise, the
-// forest, the ground, the sun on each LED and the frame, 80 KB in all, once.
-// Before the first frame the roost runs ten seconds. No libm call runs, and
-// nothing is allocated after setup().
+// LEDs. A step, 60 a second, moves the weather and five shafts of sun and
+// works out the sun on a quarter of a 16 by 32 grid, 128 cells, each reading
+// up to five shafts and the noise twice. It then warms each bunch, up to 108,
+// from the sun where it hangs, and moves up to 256 butterflies, each reading
+// the grid once, or three times while it flies free. A frame draws again only
+// the rows of far forest and shafts that lie under the quarter just lit, two
+// LEDs to a value, and copies the rest from the frame before. The JavaScript
+// draws the whole sky each frame, and the LEDs come out the same. The wet
+// ground is drawn every frame. Then each bough's needles and the bunches
+// under it go down a column at a time, three by three cells of scales, and
+// each butterfly in the air or on the ground is a sprite of up to eleven
+// LEDs. setup() builds the sine, the noise, the far forest and a table of
+// which needles are new growth. The first update lays out the boughs and
+// their curves. That is 28.0 KB of statics with the butterflies and the grid.
+// setup() allocates the noise, the forest, the ground, the sun on each pair
+// of LEDs, the sky and the frame, 104 KB in all, once. Before the first frame
+// the roost runs ten seconds. No libm call runs, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -99,6 +103,9 @@ static uint8_t* GROUND = nullptr;  // 0 mud, 1 water, 2 stone
 static int16_t* SUNY = nullptr;    // the sun on surfaces, a pair of LEDs to a value, for this frame
 static int16_t* AMB = nullptr;     // the sky's light, the same way, 160..256
 static uint8_t* FB = nullptr;
+static uint8_t* SKY = nullptr;  // the far forest and its shafts, kept between frames
+static uint32_t dirtyL = 0xFFFFFFFFu;  // light rows changed since the last frame, a bit each
+static int32_t skyYg = -1;  // where the ground began when the sky was last drawn
 
 static uint32_t seed = 1;
 static bool inited = false;
@@ -127,7 +134,7 @@ static uint8_t atn[NA];
 
 static int32_t wyc[W];
 
-static bool ready() { return NZ && BG && GROUND && SUNY && AMB && FB; }
+static bool ready() { return NZ && BG && GROUND && SUNY && AMB && FB && SKY; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -286,6 +293,7 @@ static void layout() {
 // -------- the light --------
 
 static void light(int32_t sb, int32_t part) {
+  dirtyL |= 0xFFu << (part * 8);
   for (int32_t cy = part * 8; cy < part * 8 + 8; cy++)
     for (int32_t cx = 0; cx < LW; cx++) {
       const int32_t X8 = cx * 1024 + 384;
@@ -771,6 +779,7 @@ void setup() {
   if (!SUNY) SUNY = grabMem<int16_t>(N / 2);
   if (!AMB) AMB = grabMem<int16_t>(N / 2);
   if (!FB) FB = grabMem<uint8_t>(N * 3);
+  if (!SKY) SKY = grabMem<uint8_t>(N * 3);
   if (ready()) {
     // a smooth noise that wraps at 64 x 128, two octaves
     for (int32_t y = 0; y < H; y++)
@@ -861,6 +870,8 @@ void setup() {
   w1 = w2 = w3 = wou = wx = cox = coy = fox = gust = 0;
   inited = false;
   tacc = 0;
+  dirtyL = 0xFFFFFFFFu;
+  skyYg = -1;
 }
 
 void update(float dtS, const InputFrame& input) {
@@ -944,9 +955,13 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the far forest and the shafts in the air
+  // the far forest and the shafts in the air; a step relights a quarter of the grid,
+  // so only the rows under it are drawn again, and the rest come from the last frame
+  const bool all = skyYg != yg;
+  skyYg = yg;
   for (int32_t y = 0; y < H; y++) {
     const int32_t ya = YA[y];
+    if (!all && y < yg && !((dirtyL >> ya) & 3u)) continue;
     const int32_t yw = YW[y];
     for (int32_t cx = 0; cx < LW; cx++) {
       const int32_t a = sung[ya * LW + cx];
@@ -973,7 +988,7 @@ void draw() {
         const int32_t hr = (SUNC[0] * hz) >> 9;
         const int32_t hg = (SUNC[1] * hz) >> 9;
         const int32_t hb = (SUNC[2] * hz) >> 9;
-        uint8_t* f = FB + p * 6;
+        uint8_t* f = SKY + p * 6;
         const uint8_t* bg = BG + p * 6;
         f[0] = (uint8_t)(bg[0] + hr);
         f[1] = (uint8_t)(bg[1] + hg);
@@ -1019,6 +1034,8 @@ void draw() {
       }
     }
   }
+  dirtyL = 0;
+  memcpy(FB, SKY, (size_t)yg * W * 3);
   // the boughs, top to bottom, each with its bunches hanging under it
   const int32_t open0 = TH_OPEN << 8;
   const int32_t stp = steps & 4095;
