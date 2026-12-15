@@ -893,7 +893,12 @@ function drawBlock(st, b, vb) {
         g = (g * (256 - cov) + hg * cov) >> 8;
         bl = (bl * (256 - cov) + hb2 * cov) >> 8;
       }
-      if (edge || d === hb - 1) {
+      if (d === hb - 1) {
+        // the rounded top edge of a block: the seam on it shows dark
+        r >>= 1;
+        g >>= 1;
+        bl >>= 1;
+      } else if (edge || d === 0) {
         r = (r * 3) >> 2;
         g = (g * 3) >> 2;
         bl = (bl * 3) >> 2;

@@ -916,7 +916,12 @@ static void drawBlock(int b, int vb) {
         g = (g * (256 - cv) + hg * cv) >> 8;
         bl = (bl * (256 - cv) + hb2 * cv) >> 8;
       }
-      if (edge || d == hb - 1) {
+      if (d == hb - 1) {
+        // the rounded top edge of a block: the seam on it shows dark
+        r >>= 1;
+        g >>= 1;
+        bl >>= 1;
+      } else if (edge || d == 0) {
         r = (r * 3) >> 2;
         g = (g * 3) >> 2;
         bl = (bl * 3) >> 2;
