@@ -12,7 +12,8 @@
 // square root against its line, and tests every pair of lines for a crossing
 // with cross products and one division where they do cross. A frame paints
 // the kites far to near over the sky: each kite's line as up to 200 points
-// on a curve, found by forward differences, and its tail as up to 36, each point split between two LEDs,
+// on a curve, found by forward differences, and its tail as a chain of 12
+// points, each point split between two LEDs,
 // then the diamond over the box its corners make, 25 by 25 LEDs at most, in
 // eight colours worked out once for the kite. The sky is painted into a buffer of its own only when Hour turns,
 // and copied under each frame. setup() builds the sine, arctangent and glow
@@ -47,6 +48,7 @@ constexpr int32_t PULLW = 340;   // a fighter is pulled while its nose is within
 constexpr int32_t FALL = 90;     // steps the parted line takes to fall away
 constexpr int32_t GLINT = 14;    // steps a crossing glints after it last moved
 constexpr int32_t LAUNCH = 24;   // steps between two kites climbing in
+constexpr int32_t NT = 12;       // points along a tail
 constexpr int32_t NPAL = 8;      // the bright papers; two dark ones follow
 constexpr int32_t NALL = 10;
 constexpr int32_t NG = 2600;
@@ -89,6 +91,7 @@ static int32_t slack_[NMAX], cutT_[NMAX], dl_[NMAX];
 static int32_t gx_[NMAX], gy_[NMAX], gt_[NMAX];
 static int32_t fx_[NMAX], fy_[NMAX], ft_[NMAX];
 static int32_t ord_[NMAX];
+static int32_t tlx_[NMAX * NT], tly_[NMAX * NT];  // the tail, from the kite's foot down
 
 static uint32_t seed = 1;
 static bool inited = false;
@@ -198,6 +201,10 @@ static void launch(int32_t i, bool inAir) {
     x_[i] = clampI(ax_[i], 6 << 8, 58 << 8) + ((rndInt(17) - 8) << 8);
     y_[i] = (H + 6) << 8;
     hd_[i] = (4096 - 160 + rndInt(321)) & 4095;
+  }
+  for (int32_t k = 0; k < NT; k++) {
+    tlx_[i * NT + k] = x_[i];
+    tly_[i * NT + k] = y_[i];
   }
 }
 
@@ -333,6 +340,42 @@ static void reelStep(int32_t i) {
   if (y_[i] > (H + 12) << 8) on_[i] = 0;
 }
 
+// a tail's length in 256ths of an LED, for a kite of half spine a
+static inline int32_t tailLen(int32_t a, int32_t tau) { return (((tau * a) >> 8) * 1080) >> 8; }
+
+// the tail hangs from the kite's foot as a chain: each point is drawn down and
+// downwind, then set back one segment from the point above it
+static void tailStep(int32_t i) {
+  const int32_t o = i * NT;
+  const int32_t tau = mode_[i] == 2 ? 0 : tauOf(i);
+  const int32_t a = 2560 - ((z_[i] * 1664) >> 8);
+  const int32_t hd = hd_[i];
+  const int32_t fx = x_[i] - ((SIN[hd] * a) >> 14);
+  const int32_t fy = y_[i] + ((SIN[(hd + 1024) & 4095] * a) >> 14);
+  tlx_[o] = fx;
+  tly_[o] = fy;
+  const int32_t seg = tailLen(a, tau) / (NT - 1);
+  if (seg < 64) {
+    for (int32_t k = 1; k < NT; k++) {
+      tlx_[o + k] = fx;
+      tly_[o + k] = fy;
+    }
+    return;
+  }
+  // one Newton step toward 1/length puts each point back near one segment away
+  const int32_t s4 = seg >> 4;
+  const int32_t inv = (2048 << 12) / (s4 * s4);
+  for (int32_t k = 1; k < NT; k++) {
+    const int32_t sway = (SIN[(ph_[i] + steps * 40 - k * 300) & 4095] * seg) >> 16;
+    const int32_t dx = tlx_[o + k] + lx_ * 4 + sway - tlx_[o + k - 1];
+    const int32_t dy = tly_[o + k] + (seg >> 2) - tly_[o + k - 1];
+    const int32_t r2 = imin((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), 3 * s4 * s4);
+    const int32_t f = clampI(6144 - ((r2 * inv) >> 12), 1024, 6144);
+    tlx_[o + k] = tlx_[o + k - 1] + ((dx * f) >> 12);
+    tly_[o + k] = tly_[o + k - 1] + ((dy * f) >> 12);
+  }
+}
+
 // do the lines of i and j cross on the panel? Positions in 16ths of an LED.
 static void fight(int32_t i, int32_t j, int32_t er) {
   const int32_t x1 = ax_[i] >> 4;
@@ -399,6 +442,7 @@ static void step() {
     if (mode_[i] == 0) flyStep(i, n);
     else if (mode_[i] == 1) looseStep(i);
     else reelStep(i);
+    if (on_[i]) tailStep(i);
     if (gt_[i] > 0) gt_[i]--;
     wear_[i] -= wear_[i] >> 11;
   }
@@ -639,35 +683,35 @@ static void kite(int32_t i) {
   }
 }
 
-static void tail(int32_t i, int32_t tau) {
-  const int32_t z = z_[i];
-  const int32_t hz = (z * 110) >> 8;
-  const int32_t a = 2560 - ((z * 1664) >> 8);
-  const int32_t hd = hd_[i];
-  const int32_t S = SIN[hd];
-  const int32_t C = SIN[(hd + 1024) & 4095];
-  const int32_t n = (tau * 36) >> 8;
-  const int32_t stp = (a * 30) >> 8;
+static void tail(int32_t i) {
+  const int32_t o = i * NT;
+  const int32_t hz = (z_[i] * 110) >> 8;
   const int32_t* c = PAPER[c2_[i]];
   const int32_t lit = Lfl + ((Lbl * (Lds + (((256 - Lds) * 160) >> 8))) >> 8);
   const int32_t r = imin(255, (c[0] * lit) >> 8);
   const int32_t g = imin(255, (c[1] * lit) >> 8);
   const int32_t b = imin(255, (c[2] * lit) >> 8);
-  const bool steep = iabs(C) >= iabs(S);
-  for (int32_t k = 1; k <= n; k++) {
-    const int32_t back = a + k * stp;
-    const int32_t off = (SIN[(ph_[i] + steps * 40 - k * 130) & 4095] * k * 12) >> 14;
-    const int32_t px = x_[i] - ((S * back) >> 14) + ((C * off) >> 14);
-    const int32_t py = y_[i] + ((C * back) >> 14) + ((S * off) >> 14);
-    const int32_t al = ((256 - hz) * (256 - (k * 160) / (n + 1))) >> 8;
-    if (steep) {
-      const int32_t f = (px - 128) & 255;
-      mix((px - 128) >> 8, py >> 8, r, g, b, (al * (256 - f)) >> 8);
-      mix(((px - 128) >> 8) + 1, py >> 8, r, g, b, (al * f) >> 8);
-    } else {
-      const int32_t f = (py - 128) & 255;
-      mix(px >> 8, (py - 128) >> 8, r, g, b, (al * (256 - f)) >> 8);
-      mix(px >> 8, ((py - 128) >> 8) + 1, r, g, b, (al * f) >> 8);
+  for (int32_t k = 1; k < NT; k++) {
+    const int32_t x0 = tlx_[o + k - 1];
+    const int32_t y0 = tly_[o + k - 1];
+    const int32_t dx = tlx_[o + k] - x0;
+    const int32_t dy = tly_[o + k] - y0;
+    const bool steep = iabs(dy) >= iabs(dx);
+    const int32_t m = ((steep ? iabs(dy) : iabs(dx)) >> 8) + 1;
+    const int32_t al = ((256 - hz) * (256 - (k * 170) / NT)) >> 8;
+    const int32_t sx = dx / m;
+    const int32_t sy = dy / m;
+    int32_t px = x0 + sx, py = y0 + sy;
+    for (int32_t j = 1; j <= m; j++, px += sx, py += sy) {
+      if (steep) {
+        const int32_t f = (px - 128) & 255;
+        mix((px - 128) >> 8, py >> 8, r, g, b, (al * (256 - f)) >> 8);
+        mix(((px - 128) >> 8) + 1, py >> 8, r, g, b, (al * f) >> 8);
+      } else {
+        const int32_t f = (py - 128) & 255;
+        mix(px >> 8, (py - 128) >> 8, r, g, b, (al * (256 - f)) >> 8);
+        mix(px >> 8, ((py - 128) >> 8) + 1, r, g, b, (al * f) >> 8);
+      }
     }
   }
 }
@@ -786,8 +830,7 @@ void draw() {
       const int32_t my = ((AY + y_[i]) >> 1) + sag;
       thread(ax_[i], AY, mx, my, x_[i], y_[i], la, hz);
     }
-    const int32_t tau = mode_[i] == 0 ? tauOf(i) : 0;
-    if (tau > 40) tail(i, tau);
+    if (mode_[i] != 2 && tauOf(i) > 40) tail(i);
     kite(i);
     if (gt_[i] > 0 && mode_[i] == 0) glint(i);
   }

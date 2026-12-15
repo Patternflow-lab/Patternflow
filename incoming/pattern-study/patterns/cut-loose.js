@@ -31,6 +31,7 @@ const PULLW = 340; // a fighter is pulled while its nose is within this of the t
 const FALL = 90; // steps the parted line takes to fall away
 const GLINT = 14; // steps a crossing glints after it last moved
 const LAUNCH = 24; // steps between two kites climbing in
+const NT = 12; // points along a tail
 const NPAL = 8; // the bright papers; two dark ones follow
 const NALL = 10;
 const PAPER = [
@@ -207,6 +208,8 @@ function newState() {
     fy: a(),
     ft: a(),
     ord: a(), // drawing order, far first
+    tlx: new Int32Array(NMAX * NT), // the tail, from the kite's foot down
+    tly: new Int32Array(NMAX * NT),
   };
 }
 
@@ -261,6 +264,10 @@ function launch(st, i, inAir) {
     st.x[i] = clamp(st.ax[i], 6 << 8, 58 << 8) + ((rndInt(st, 17) - 8) << 8);
     st.y[i] = (H + 6) << 8;
     st.hd[i] = (4096 - 160 + rndInt(st, 321)) & 4095;
+  }
+  for (let k = 0; k < NT; k++) {
+    st.tlx[i * NT + k] = st.x[i];
+    st.tly[i * NT + k] = st.y[i];
   }
 }
 
@@ -395,6 +402,42 @@ function reelStep(st, i) {
   if (st.y[i] > (H + 12) << 8) st.on[i] = 0;
 }
 
+// a tail's length in 256ths of an LED, for a kite of half spine a
+const tailLen = (a, tau) => (((tau * a) >> 8) * 1080) >> 8;
+
+// the tail hangs from the kite's foot as a chain: each point is drawn down and
+// downwind, then set back one segment from the point above it
+function tailStep(st, i) {
+  const o = i * NT;
+  const tau = st.mode[i] === 2 ? 0 : tauOf(st, i);
+  const a = 2560 - ((st.z[i] * 1664) >> 8);
+  const hd = st.hd[i];
+  const fx = st.x[i] - ((SIN[hd] * a) >> 14);
+  const fy = st.y[i] + ((SIN[(hd + 1024) & 4095] * a) >> 14);
+  st.tlx[o] = fx;
+  st.tly[o] = fy;
+  const seg = (tailLen(a, tau) / (NT - 1)) | 0;
+  if (seg < 64) {
+    for (let k = 1; k < NT; k++) {
+      st.tlx[o + k] = fx;
+      st.tly[o + k] = fy;
+    }
+    return;
+  }
+  // one Newton step toward 1/length puts each point back near one segment away
+  const s4 = seg >> 4;
+  const inv = ((2048 << 12) / (s4 * s4)) | 0;
+  for (let k = 1; k < NT; k++) {
+    const sway = (SIN[(st.ph[i] + st.steps * 40 - k * 300) & 4095] * seg) >> 16;
+    const dx = st.tlx[o + k] + st.lx * 4 + sway - st.tlx[o + k - 1];
+    const dy = st.tly[o + k] + (seg >> 2) - st.tly[o + k - 1];
+    const r2 = Math.min((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), 3 * s4 * s4);
+    const f = clamp(6144 - ((r2 * inv) >> 12), 1024, 6144);
+    st.tlx[o + k] = st.tlx[o + k - 1] + ((dx * f) >> 12);
+    st.tly[o + k] = st.tly[o + k - 1] + ((dy * f) >> 12);
+  }
+}
+
 // do the lines of i and j cross on the panel? Positions in 16ths of an LED.
 function fight(st, i, j, er) {
   const x1 = st.ax[i] >> 4;
@@ -460,6 +503,7 @@ function step(st) {
     if (st.mode[i] === 0) flyStep(st, i, n);
     else if (st.mode[i] === 1) looseStep(st, i);
     else reelStep(st, i);
+    if (st.on[i]) tailStep(st, i);
     if (st.gt[i] > 0) st.gt[i]--;
     st.wear[i] -= st.wear[i] >> 11;
   }
@@ -702,15 +746,9 @@ function kite(st, i) {
   }
 }
 
-function tail(st, i, tau) {
-  const z = st.z[i];
-  const hz = (z * 110) >> 8;
-  const a = 2560 - ((z * 1664) >> 8);
-  const hd = st.hd[i];
-  const S = SIN[hd];
-  const C = SIN[(hd + 1024) & 4095];
-  const n = (tau * 36) >> 8;
-  const step = (a * 30) >> 8;
+function tail(st, i) {
+  const o = i * NT;
+  const hz = (st.z[i] * 110) >> 8;
   const c = PAPER[st.c2[i]];
   const lit = LT.fl + ((LT.bl * (LT.ds + (((256 - LT.ds) * 160) >> 8))) >> 8);
   let r = (c[0] * lit) >> 8;
@@ -719,21 +757,26 @@ function tail(st, i, tau) {
   if (r > 255) r = 255;
   if (g > 255) g = 255;
   if (b > 255) b = 255;
-  const steep = iabs(C) >= iabs(S);
-  for (let k = 1; k <= n; k++) {
-    const back = a + k * step;
-    const off = (SIN[(st.ph[i] + st.steps * 40 - k * 130) & 4095] * k * 12) >> 14;
-    const px = st.x[i] - ((S * back) >> 14) + ((C * off) >> 14);
-    const py = st.y[i] + ((C * back) >> 14) + ((S * off) >> 14);
-    const al = ((256 - hz) * (256 - ((k * 160) / (n + 1) | 0))) >> 8;
-    if (steep) {
-      const f = (px - 128) & 255;
-      mix((px - 128) >> 8, py >> 8, r, g, b, (al * (256 - f)) >> 8);
-      mix(((px - 128) >> 8) + 1, py >> 8, r, g, b, (al * f) >> 8);
-    } else {
-      const f = (py - 128) & 255;
-      mix(px >> 8, (py - 128) >> 8, r, g, b, (al * (256 - f)) >> 8);
-      mix(px >> 8, ((py - 128) >> 8) + 1, r, g, b, (al * f) >> 8);
+  for (let k = 1; k < NT; k++) {
+    const x0 = st.tlx[o + k - 1];
+    const y0 = st.tly[o + k - 1];
+    const dx = st.tlx[o + k] - x0;
+    const dy = st.tly[o + k] - y0;
+    const steep = iabs(dy) >= iabs(dx);
+    const m = ((steep ? iabs(dy) : iabs(dx)) >> 8) + 1;
+    const al = ((256 - hz) * (256 - (((k * 170) / NT) | 0))) >> 8;
+    const sx = (dx / m) | 0;
+    const sy = (dy / m) | 0;
+    for (let j = 1, px = x0 + sx, py = y0 + sy; j <= m; j++, px += sx, py += sy) {
+      if (steep) {
+        const f = (px - 128) & 255;
+        mix((px - 128) >> 8, py >> 8, r, g, b, (al * (256 - f)) >> 8);
+        mix(((px - 128) >> 8) + 1, py >> 8, r, g, b, (al * f) >> 8);
+      } else {
+        const f = (py - 128) & 255;
+        mix(px >> 8, (py - 128) >> 8, r, g, b, (al * (256 - f)) >> 8);
+        mix(px >> 8, ((py - 128) >> 8) + 1, r, g, b, (al * f) >> 8);
+      }
     }
   }
 }
@@ -796,8 +839,7 @@ export function draw(display, params) {
         const my = ((AY + st.y[i]) >> 1) + sag;
         thread(st.ax[i], AY, mx, my, st.x[i], st.y[i], la, hz);
       }
-      const tau = st.mode[i] === 0 ? tauOf(st, i) : 0;
-      if (tau > 40) tail(st, i, tau);
+      if (st.mode[i] !== 2 && tauOf(st, i) > 40) tail(st, i);
       kite(st, i);
       if (st.gt[i] > 0 && st.mode[i] === 0) glint(st, i);
     }
