@@ -773,7 +773,7 @@ void draw() {
   const int bb1 = (int)(b1 >> 22);
   const int bb2 = (int)(b2 >> 22);
   for (int j = 0; j < 64; j++) {
-    const int byo = 24 + ((SIN[((j * 56) + bb2) & 1023] * 8) >> 14);
+    const int byo = 14 + ((SIN[((j * 56) + bb2) & 1023] * 8) >> 14);
     for (int i = 0; i < 32; i++) {
       const int c = j * 32 + i;
       const int blind = BL[c];
@@ -788,19 +788,26 @@ void draw() {
       int c0 = a0 + (VL[o] >> 8);
       int c1 = a1 + (VL[o + 1] >> 8);
       int c2 = a2 + (VL[o + 2] >> 8);
-      // what the blind patch shows
+      // what the blind patch shows: a dim fog that keeps a third of the
+      // colour beneath, so it reads as the scene draining, not as grey LEDs
       const int lum = (a0 * 77 + a1 * 150 + a2 * 29) >> 8;
       const int fg = ((lum * 100) >> 8) + byo + ((SIN[((i * 80) + bb1) & 1023] * 8) >> 14);
+      int t0 = fg + (((a0 - lum) * 90) >> 8);
+      int t1 = fg + (((a1 - lum) * 90) >> 8);
+      int t2 = fg + 3 + (((a2 - lum) * 90) >> 8);
+      if (t0 < 0) t0 = 0;
+      if (t1 < 0) t1 = 0;
+      if (t2 < 0) t2 = 0;
       int f0, f1, f2;
       if (g3 < 0) {
         const int m = -g3;
-        f0 = (a0 * m + fg * (4096 - m)) >> 12;
-        f1 = (a1 * m + fg * (4096 - m)) >> 12;
-        f2 = (a2 * m + (fg + 3) * (4096 - m)) >> 12;
+        f0 = (a0 * m + t0 * (4096 - m)) >> 12;
+        f1 = (a1 * m + t1 * (4096 - m)) >> 12;
+        f2 = (a2 * m + t2 * (4096 - m)) >> 12;
       } else {
-        f0 = (fg * (4096 - g3) + 2 * g3) >> 12;
-        f1 = (fg * (4096 - g3) + 2 * g3) >> 12;
-        f2 = ((fg + 3) * (4096 - g3) + 3 * g3) >> 12;
+        f0 = (t0 * (4096 - g3) + 2 * g3) >> 12;
+        f1 = (t1 * (4096 - g3) + 2 * g3) >> 12;
+        f2 = (t2 * (4096 - g3) + 3 * g3) >> 12;
       }
       c0 = (c0 * (256 - blind) + f0 * blind) >> 8;
       c1 = (c1 * (256 - blind) + f1 * blind) >> 8;

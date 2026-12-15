@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Teichopsia
 // Family:  teichopsia
-// Idea:    A slow wave of spent nerve cells crosses the visual cortex at one steady pace, and because the cortex gives the middle of sight far more room than its edge, the wave shows up as a zigzag arc of shimmering colour that is born small beside the centre and swells and speeds outward, wiping the soft lights it passes into a grey blind patch that fills back in behind it; where two waves meet, both stop.
+// Idea:    A slow wave of spent nerve cells crosses the visual cortex at one steady pace, and because the cortex gives the middle of sight far more room than its edge, the wave shows up as a zigzag arc of shimmering colour that is born small beside the centre and swells and speeds outward, wiping the soft lights it passes into a dim, drained blind patch that fills back in behind it; where two waves meet, both stop.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 //
 // Knob 1: Onset. Where on the cortex each wave starts. At -1 right at the centre of sight, so a small half ring opens round the middle and swells; at the opening a few LEDs off the centre, the classic arc that grows into a C and runs for the edge; at 1 out near the edge of the field, so the outward half leaves at once and a wide arc closes in on the centre, slowing and shrinking its teeth as it comes.
 // Knob 2: Fronts. How many arcs can cross at once: one at 0, two at the opening, four at 4, where arcs in the same half of the field cut each other off and both stop where they meet. Whatever the count, a new wave starts within a couple of seconds of the last arc leaving the panel.
-// Knob 3: Scotoma. What the blind patch behind each arc shows and for how long. At -1 the brain fills it in, so the small lights go but the colour wash stays and it heals quickly; at the opening a grey boiling fog; at 1 a black hole that trails far behind the arc and heals slowly.
+// Knob 3: Scotoma. What the blind patch behind each arc shows and for how long. At -1 the brain fills it in, so the small lights go but the colour wash stays and it heals quickly; at the opening a dim boiling fog that keeps a third of the colour beneath; at 1 a black hole that trails far behind the arc and heals slowly.
 // Knob 4: Teeth. The zigzag of the arc and its weight. At -1 a faint smooth thread; at the opening the fortification teeth, small near the centre and large at the edge, gold and red outside and cyan and violet inside; at 1 tall teeth on a heavy line with wide coloured fringes.
 
 const W = 64;
@@ -781,7 +781,7 @@ export function draw(display, params) {
   const b1 = st.b1 >>> 22;
   const b2 = st.b2 >>> 22;
   for (let j = 0; j < 64; j++) {
-    const by = 24 + ((SIN[((j * 56) + b2) & 1023] * 8) >> 14);
+    const by = 14 + ((SIN[((j * 56) + b2) & 1023] * 8) >> 14);
     for (let i = 0; i < 32; i++) {
       const c = j * 32 + i;
       const blind = BL[c];
@@ -796,21 +796,28 @@ export function draw(display, params) {
       let c0 = a0 + (VL[o] >> 8);
       let c1 = a1 + (VL[o + 1] >> 8);
       let c2 = a2 + (VL[o + 2] >> 8);
-      // what the blind patch shows
+      // what the blind patch shows: a dim fog that keeps a third of the
+      // colour beneath, so it reads as the scene draining, not as grey LEDs
       const lum = (a0 * 77 + a1 * 150 + a2 * 29) >> 8;
       const fg = ((lum * 100) >> 8) + by + ((SIN[((i * 80) + b1) & 1023] * 8) >> 14);
+      let t0 = fg + (((a0 - lum) * 90) >> 8);
+      let t1 = fg + (((a1 - lum) * 90) >> 8);
+      let t2 = fg + 3 + (((a2 - lum) * 90) >> 8);
+      if (t0 < 0) t0 = 0;
+      if (t1 < 0) t1 = 0;
+      if (t2 < 0) t2 = 0;
       let f0;
       let f1;
       let f2;
       if (g3 < 0) {
         const m = -g3;
-        f0 = (a0 * m + fg * (4096 - m)) >> 12;
-        f1 = (a1 * m + fg * (4096 - m)) >> 12;
-        f2 = (a2 * m + (fg + 3) * (4096 - m)) >> 12;
+        f0 = (a0 * m + t0 * (4096 - m)) >> 12;
+        f1 = (a1 * m + t1 * (4096 - m)) >> 12;
+        f2 = (a2 * m + t2 * (4096 - m)) >> 12;
       } else {
-        f0 = (fg * (4096 - g3) + 2 * g3) >> 12;
-        f1 = (fg * (4096 - g3) + 2 * g3) >> 12;
-        f2 = ((fg + 3) * (4096 - g3) + 3 * g3) >> 12;
+        f0 = (t0 * (4096 - g3) + 2 * g3) >> 12;
+        f1 = (t1 * (4096 - g3) + 2 * g3) >> 12;
+        f2 = (t2 * (4096 - g3) + 3 * g3) >> 12;
       }
       c0 = (c0 * (256 - blind) + f0 * blind) >> 8;
       c1 = (c1 * (256 - blind) + f1 * blind) >> 8;
