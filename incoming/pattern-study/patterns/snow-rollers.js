@@ -29,8 +29,8 @@ const WMIN = 1400; // below this the wind cannot turn a roll (Q12)
 const SPAWN = 2400; // above this a gust tips a slab
 const DIR0 = 16384; // the wind blows down the panel (Q16 turn)
 const PREFILL = 9000; // steps at most before the panel shows
-const RROWS = 8; // rows of the field's light worked out again each frame
-const CROWS = 16; // rows of the cloud cover worked out again each frame
+const RSTEP = 4; // rows of the field's light worked out again each step, all of it in 0.64 s
+const CSTEP = 8; // rows of the cloud cover worked out again each step, all of it in 0.32 s
 const CLX = 6;
 const CLY = 8;
 const TX = CLX << 13; // the cloud torus, Q8 LEDs, its lattice 32 LEDs apart
@@ -169,17 +169,25 @@ function newState() {
     Lc: new Uint8Array(N), // the layer as it stood when the cell was last touched
     Gc: new Uint16Array(N), // the snowfall count then
     SH: new Uint8Array(N), // this frame's roll shadows
-    // the field's light, eight rows of it worked out again each frame
+    // the field's light, a few rows of it worked out again each step
     // eight bytes an LED, column by column: the sun's light in red, green and blue at half scale, the
     // groove's own shadow at half scale with the top bit set where the snow is deep enough to drift,
     // the sky's light in red, green and blue, the cloud cover
     FC: new Uint8Array(N * 8),
     FA: new Uint8Array(N), // this frame's flakes
-    HBS: new Int16Array((RROWS + 4) * W), // the height of the rows being worked out
+    HBS: new Int16Array((RSTEP + 4) * W), // the height of the rows being worked out
     cref: 0,
-    cloudy: false,
     ref: 0,
-    cached: false,
+    // the sun as the last step saw it
+    sx: 0,
+    sy: 0,
+    sz: 0,
+    ca: 0,
+    sa: 0,
+    ce: 1,
+    se: 1,
+    rise: 0,
+    tamp: 128,
     ofx: new Int32Array(3),
     ofy: new Int32Array(3),
     kn: { rmax: 0, len0: 0, grow: 0, fr: 0, vk: 0, n: 0, va: 0, vf: 0, wob: 0, fall: 0 },
@@ -641,6 +649,68 @@ function step(st) {
   // the sun wanders a little round the top left
   st.ps1 = (st.ps1 + 5) & 65535;
   st.ps2 = (st.ps2 + 3) & 65535;
+  // the light is worked out a few rows a step, so it keeps up however often the panel is drawn
+  if (st.filled) {
+    light(st);
+    refresh(st, st.ref, RSTEP);
+    st.ref = (st.ref + RSTEP) & (H - 1);
+    clouds(st, st.cref, CSTEP);
+    st.cref = (st.cref + CSTEP) & (H - 1);
+  }
+}
+
+// the sun: azimuth round the top left, elevation about 30 degrees
+function light(st) {
+  const az = (40960 + ((sinq(st.ps1) * 3600) >> 14) + ((sinq(st.ps2) * 1800) >> 14)) & 65535;
+  const el = 5460 + ((sinq((st.ps1 * 3) & 65535) * 400) >> 14);
+  const ca = cosq(az);
+  const sa = sinq(az);
+  const ce = cosq(el);
+  const se = sinq(el);
+  st.ca = ca;
+  st.sa = sa;
+  st.ce = ce;
+  st.se = se;
+  st.sx = (ca * ce) >> 20; // Q8
+  st.sy = (sa * ce) >> 20;
+  st.sz = se >> 6;
+  st.rise = ((100 * se) / ce) | 0; // hundredths of an LED of height per LED towards the sun
+  for (let k = 1; k <= 2; k++) {
+    st.ofx[k] = (k * ca + 8192) >> 14;
+    st.ofy[k] = (k * sa + 8192) >> 14;
+  }
+  st.tamp = 128 - ((st.k1s * 96) >> 12);
+}
+
+// the cloud cover for rows y0 .. y0 + n - 1
+function clouds(st, y0, n) {
+  const colI = st.colI;
+  const colF = st.colF;
+  for (let x = 0; x < W; x++) {
+    let v = (x << 8) - st.cox + TX;
+    if (v >= TX) v -= TX;
+    colI[x] = v >> 13;
+    colF[x] = SMO[(v >> 5) & 255];
+  }
+  const CL = st.CL;
+  const FC = st.FC;
+  for (let y = y0; y < y0 + n; y++) {
+    let v = (y << 8) - st.coy + TY;
+    if (v >= TY) v -= TY;
+    const r0 = (v >> 13) * CLX;
+    const r1 = r0 === (CLY - 1) * CLX ? 0 : r0 + CLX;
+    const fy = SMO[(v >> 5) & 255];
+    for (let x = 0; x < W; x++) {
+      const ci = colI[x];
+      const cj = ci === CLX - 1 ? 0 : ci + 1;
+      const fx = colF[x];
+      const a = CL[r0 + ci] * (256 - fy) + CL[r1 + ci] * fy;
+      const b = CL[r0 + cj] * (256 - fy) + CL[r1 + cj] * fy;
+      let cl = ((a + (((b - a) * fx) >> 8)) >> 8) - 130;
+      cl = cl <= 0 ? 0 : cl >= 100 ? 150 : (cl * 3) >> 1;
+      FC[((x * H + y) << 3) + 7] = cl;
+    }
+  }
 }
 
 // the panel as it stood when it came on: rolls already going, grooves behind them
@@ -654,6 +724,9 @@ function prefill(st) {
       if (going >= want) break;
     }
   }
+  light(st);
+  for (let y0 = 0; y0 < H; y0 += RSTEP) refresh(st, y0, RSTEP);
+  clouds(st, 0, H);
   st.filled = true;
 }
 
@@ -694,7 +767,12 @@ export function update(dt, input, params) {
 }
 
 // the field's light for rows y0 .. y0 + n - 1, from the layer as it stands
-function refresh(st, y0, n, sx, sy, sz, rise, tamp) {
+function refresh(st, y0, n) {
+  const sx = st.sx;
+  const sy = st.sy;
+  const sz = st.sz;
+  const rise = st.rise;
+  const tamp = st.tamp;
   const HBS = st.HBS;
   const FC = st.FC;
   const T = st.T;
@@ -843,29 +921,13 @@ export function draw(display, params) {
   const st = params.st;
   const SH = st.SH;
   const wet = st.k1s;
-  // the sun: azimuth round the top left, elevation about 30 degrees
-  const az = (40960 + ((sinq(st.ps1) * 3600) >> 14) + ((sinq(st.ps2) * 1800) >> 14)) & 65535;
-  const el = 5460 + ((sinq((st.ps1 * 3) & 65535) * 400) >> 14);
-  const ca = cosq(az);
-  const sa = sinq(az);
-  const ce = cosq(el);
-  const se = sinq(el);
-  const sx = (ca * ce) >> 20; // Q8
-  const sy = (sa * ce) >> 20;
-  const sz = se >> 6;
-  const rise = ((100 * se) / ce) | 0; // hundredths of an LED of height per LED towards the sun
-  for (let k = 1; k <= 2; k++) {
-    st.ofx[k] = (k * ca + 8192) >> 14;
-    st.ofy[k] = (k * sa + 8192) >> 14;
-  }
-  const tamp = 128 - ((wet * 96) >> 12);
-  if (!st.cached) {
-    for (let y0 = 0; y0 < H; y0 += RROWS) refresh(st, y0, RROWS, sx, sy, sz, rise, tamp);
-    st.cached = true;
-  } else {
-    refresh(st, st.ref, RROWS, sx, sy, sz, rise, tamp);
-    st.ref = (st.ref + RROWS) & (H - 1);
-  }
+  const ca = st.ca;
+  const sa = st.sa;
+  const ce = st.ce;
+  const se = st.se;
+  const sx = st.sx;
+  const sy = st.sy;
+  const sz = st.sz;
   SH.fill(0);
   // the rolls' shadows, each a hexagon: its footprint swept away from the sun
   const mx = -sa >> 6; // Q8 unit across the sun's direction
@@ -957,39 +1019,6 @@ export function draw(display, params) {
   if (dstr < 0) dstr = 0;
   dS = wet < 0 ? (dstr * ((-wet * 280) >> 12)) >> 8 : 0;
   dRush = st.rushOn ? st.rushS : -100000;
-  const colI = st.colI;
-  const colF = st.colF;
-  for (let x = 0; x < W; x++) {
-    let v = (x << 8) - st.cox + TX;
-    if (v >= TX) v -= TX;
-    colI[x] = v >> 13;
-    colF[x] = SMO[(v >> 5) & 255];
-  }
-  // the clouds go over a tenth of an LED a frame, so a quarter of the rows is worked out again each time
-  const CL = st.CL;
-  const FC = st.FC;
-  const all = !st.cloudy;
-  st.cloudy = true;
-  const cy0 = all ? 0 : st.cref;
-  const cy1 = all ? H : st.cref + CROWS;
-  for (let y = cy0; y < cy1; y++) {
-    let v = (y << 8) - st.coy + TY;
-    if (v >= TY) v -= TY;
-    const r0 = (v >> 13) * CLX;
-    const r1 = r0 === (CLY - 1) * CLX ? 0 : r0 + CLX;
-    const fy = SMO[(v >> 5) & 255];
-    for (let x = 0; x < W; x++) {
-      const ci = colI[x];
-      const cj = ci === CLX - 1 ? 0 : ci + 1;
-      const fx = colF[x];
-      const a = CL[r0 + ci] * (256 - fy) + CL[r1 + ci] * fy;
-      const b = CL[r0 + cj] * (256 - fy) + CL[r1 + cj] * fy;
-      let cl = ((a + (((b - a) * fx) >> 8)) >> 8) - 130;
-      cl = cl <= 0 ? 0 : cl >= 100 ? 150 : (cl * 3) >> 1;
-      FC[((x * H + y) << 3) + 7] = cl;
-    }
-  }
-  if (!all) st.cref = (st.cref + CROWS) & (H - 1);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x;

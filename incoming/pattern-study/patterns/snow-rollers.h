@@ -46,8 +46,8 @@ constexpr int32_t WMIN = 1400;
 constexpr int32_t SPAWN = 2400;
 constexpr int32_t DIR0 = 16384;
 constexpr int PREFILL = 9000;
-constexpr int RROWS = 8;
-constexpr int CROWS = 16;
+constexpr int RSTEP = 4;
+constexpr int CSTEP = 8;
 constexpr int CLX = 6;
 constexpr int CLY = 8;
 constexpr int32_t TX = CLX << 13;
@@ -202,10 +202,14 @@ static int32_t fx[NF], fy[NF], fage[NF], flife[NF];
 static uint8_t CL[CLX * CLY];
 static int32_t cox = 0, coy = 0;
 static int32_t colI[W], colF[W];
-static int16_t HBS[(RROWS + 4) * W];
+static int16_t HBS[(RSTEP + 4) * W];
 static int32_t ofx[3], ofy[3];
 static int32_t refRow = 0, cref = 0;
-static bool cached = false, cloudy = false;
+// the sun as the last step saw it
+static int32_t sunX = 0, sunY = 0, sunZ = 0, sunCa = 0, sunSa = 0, sunCe = 1, sunSe = 1, sunRise = 0, sunTamp = 128;
+static void light();
+static void refresh(int y0, int n);
+static void clouds(int y0, int n);
 
 static int32_t ph1, ph2, ph3, pv1, pv2, wd, wdir;
 static int32_t gA, gT, gR, gHo, gF, gDir, nextGust, nextSpawn;
@@ -564,6 +568,13 @@ static void step() {
   }
   ps1 = (ps1 + 5) & 65535;
   ps2 = (ps2 + 3) & 65535;
+  if (filled) {
+    light();
+    refresh(refRow, RSTEP);
+    refRow = (refRow + RSTEP) & (H - 1);
+    clouds(cref, CSTEP);
+    cref = (cref + CSTEP) & (H - 1);
+  }
 }
 
 static void prefill() {
@@ -578,6 +589,9 @@ static void prefill() {
       if (going >= want) break;
     }
   }
+  light();
+  for (int y0 = 0; y0 < H; y0 += RSTEP) refresh(y0, RSTEP);
+  clouds(0, H);
   filled = true;
 }
 
@@ -626,8 +640,6 @@ void setup() {
   for (int i = 0; i < N * 8; i++) FC[i] = 0;
   refRow = 0;
   cref = 0;
-  cached = false;
-  cloudy = false;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   // the fresh surface: soft value noise on a 9 x 17 lattice of 8 LEDs
@@ -711,7 +723,58 @@ void update(float dt, const InputFrame& input) {
 }
 
 // the field's light for rows y0 .. y0 + n - 1, from the layer as it stands
-static void refresh(int y0, int n, int32_t sx, int32_t sy, int32_t sz, int32_t rise, int32_t tamp) {
+// the sun: azimuth round the top left, elevation about 30 degrees
+static void light() {
+  const int32_t az = (40960 + ((sinq(ps1) * 3600) >> 14) + ((sinq(ps2) * 1800) >> 14)) & 65535;
+  const int32_t el = 5460 + ((sinq((ps1 * 3) & 65535) * 400) >> 14);
+  const int32_t ca = cosq(az);
+  const int32_t sa = sinq(az);
+  const int32_t ce = cosq(el);
+  const int32_t se = sinq(el);
+  sunCa = ca;
+  sunSa = sa;
+  sunCe = ce;
+  sunSe = se;
+  sunX = (ca * ce) >> 20;
+  sunY = (sa * ce) >> 20;
+  sunZ = se >> 6;
+  sunRise = (100 * se) / ce;
+  for (int k = 1; k <= 2; k++) {
+    ofx[k] = (k * ca + 8192) >> 14;
+    ofy[k] = (k * sa + 8192) >> 14;
+  }
+  sunTamp = 128 - ((k1s * 96) >> 12);
+}
+
+// the cloud cover for rows y0 .. y0 + n - 1
+static void clouds(int y0, int n) {
+  for (int x = 0; x < W; x++) {
+    int32_t v = (x << 8) - cox + TX;
+    if (v >= TX) v -= TX;
+    colI[x] = v >> 13;
+    colF[x] = SMO[(v >> 5) & 255];
+  }
+  for (int y = y0; y < y0 + n; y++) {
+    int32_t v = (y << 8) - coy + TY;
+    if (v >= TY) v -= TY;
+    const int32_t r0 = (v >> 13) * CLX;
+    const int32_t r1 = r0 == (CLY - 1) * CLX ? 0 : r0 + CLX;
+    const int32_t fyy = SMO[(v >> 5) & 255];
+    for (int x = 0; x < W; x++) {
+      const int32_t ci = colI[x];
+      const int32_t cj = ci == CLX - 1 ? 0 : ci + 1;
+      const int32_t fxx = colF[x];
+      const int32_t a = CL[r0 + ci] * (256 - fyy) + CL[r1 + ci] * fyy;
+      const int32_t b = CL[r0 + cj] * (256 - fyy) + CL[r1 + cj] * fyy;
+      int32_t cl = ((a + (((b - a) * fxx) >> 8)) >> 8) - 130;
+      cl = cl <= 0 ? 0 : cl >= 100 ? 150 : (cl * 3) >> 1;
+      FC[((x * H + y) << 3) + 7] = (uint8_t)cl;
+    }
+  }
+}
+
+static void refresh(int y0, int n) {
+  const int32_t sx = sunX, sy = sunY, sz = sunZ, rise = sunRise, tamp = sunTamp;
   const int32_t g8 = (int32_t)((G >> 8) & 65535u);
   const int ys = y0 - 2 < 0 ? 0 : y0 - 2;
   const int ye = y0 + n + 1 > H ? H : y0 + n + 1;
@@ -891,28 +954,8 @@ void draw() {
   }
   if (!filled) advance(0.0f);
   const int32_t wet = k1s;
-  const int32_t az = (40960 + ((sinq(ps1) * 3600) >> 14) + ((sinq(ps2) * 1800) >> 14)) & 65535;
-  const int32_t el = 5460 + ((sinq((ps1 * 3) & 65535) * 400) >> 14);
-  const int32_t ca = cosq(az);
-  const int32_t sa = sinq(az);
-  const int32_t ce = cosq(el);
-  const int32_t se = sinq(el);
-  const int32_t sx = (ca * ce) >> 20;
-  const int32_t sy = (sa * ce) >> 20;
-  const int32_t sz = se >> 6;
-  const int32_t rise = (100 * se) / ce;
-  for (int k = 1; k <= 2; k++) {
-    ofx[k] = (k * ca + 8192) >> 14;
-    ofy[k] = (k * sa + 8192) >> 14;
-  }
-  const int32_t tamp = 128 - ((wet * 96) >> 12);
-  if (!cached) {
-    for (int y0 = 0; y0 < H; y0 += RROWS) refresh(y0, RROWS, sx, sy, sz, rise, tamp);
-    cached = true;
-  } else {
-    refresh(refRow, RROWS, sx, sy, sz, rise, tamp);
-    refRow = (refRow + RROWS) & (H - 1);
-  }
+  const int32_t ca = sunCa, sa = sunSa, ce = sunCe, se = sunSe;
+  const int32_t sx = sunX, sy = sunY, sz = sunZ;
   {
     uint32_t* const s32 = (uint32_t*)SH;
     for (int i = 0; i < N / 4; i++) s32[i] = 0;
@@ -997,42 +1040,13 @@ void draw() {
       }
     }
   }
-  // the drift streams along the wind; the cloud lattice is blended down each row once
+  // the drift streams along the wind, where the snow is dry enough to blow
   dWC = cosq(wdir) >> 6;
   dWS = sinq(wdir) >> 6;
   int32_t dstr = (wd - 1800) >> 3;
   if (dstr < 0) dstr = 0;
   dS = wet < 0 ? (dstr * ((-wet * 280) >> 12)) >> 8 : 0;
   dRush = rushOn ? rushS : -100000;
-  for (int x = 0; x < W; x++) {
-    int32_t v = (x << 8) - cox + TX;
-    if (v >= TX) v -= TX;
-    colI[x] = v >> 13;
-    colF[x] = SMO[(v >> 5) & 255];
-  }
-  // the clouds go over a tenth of an LED a frame, so a quarter of the rows is worked out again each time
-  const bool all = !cloudy;
-  cloudy = true;
-  const int cy0 = all ? 0 : cref;
-  const int cy1 = all ? H : cref + CROWS;
-  for (int y = cy0; y < cy1; y++) {
-    int32_t v = (y << 8) - coy + TY;
-    if (v >= TY) v -= TY;
-    const int32_t r0 = (v >> 13) * CLX;
-    const int32_t r1 = r0 == (CLY - 1) * CLX ? 0 : r0 + CLX;
-    const int32_t fyy = SMO[(v >> 5) & 255];
-    for (int x = 0; x < W; x++) {
-      const int32_t ci = colI[x];
-      const int32_t cj = ci == CLX - 1 ? 0 : ci + 1;
-      const int32_t fxx = colF[x];
-      const int32_t a = CL[r0 + ci] * (256 - fyy) + CL[r1 + ci] * fyy;
-      const int32_t b = CL[r0 + cj] * (256 - fyy) + CL[r1 + cj] * fyy;
-      int32_t cl = ((a + (((b - a) * fxx) >> 8)) >> 8) - 130;
-      cl = cl <= 0 ? 0 : cl >= 100 ? 150 : (cl * 3) >> 1;
-      FC[((x * H + y) << 3) + 7] = (uint8_t)cl;
-    }
-  }
-  if (!all) cref = (cref + CROWS) & (H - 1);
   {
     const bool d = dS > 0 || rushOn;
     const bool hz = shI > 0;
