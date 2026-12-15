@@ -523,7 +523,7 @@ function step(st, ms) {
   for (let i = 0; i < NL; i++) if (st.lon[i]) spine(st, i);
 
   // the gnats
-  const ng = interp(GTAB, st.k3s + 4096, 4);
+  const ng = interp(GTAB, (st.k3s + 4096) * 2, 4);
   let flying = 0;
   for (let g = 0; g < NG; g++) if (st.gs[g] === 1) flying++;
   st.gspawn -= ms;
