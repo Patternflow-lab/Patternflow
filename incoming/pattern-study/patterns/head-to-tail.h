@@ -45,11 +45,11 @@ constexpr int NQ = 1600;
 constexpr uint32_t STEP = 4000u;
 constexpr int SG = 49;
 constexpr int SHN = 64;
-constexpr int KG = 604800;
-constexpr int KT = 1024800;
+constexpr int KG = 1512000;
+constexpr int KT = 2049600;
 constexpr int KH = 7690;
 
-static const int NTAB[6] = {16, 32, 56, 88, 128, 128};
+static const int NTAB[6] = {16, 36, 72, 100, 128, 128};
 static const int KTAB[6] = {24000, 15000, 8000, 3600, 1000, 1000};
 static const uint8_t FIN[12] = {205, 210, 222, 238, 192, 98, 214, 124, 84, 118, 128, 150};
 static const uint8_t PICK[16] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 0, 1};
@@ -276,9 +276,12 @@ static void step() {
   } else hx = (f1 * KH) >> 12;
   const int s2 = (s * s) >> 14;
   const int u4 = k4s + 4096;
-  const int damp = 524 + ((u4 * 3146) >> 13);
-  const int fst = (u4 * 605) >> 13;
-  const int vst = (u4 * 7550) >> 13;
+  const int damp = 400 + ((((u4 * u4) >> 13) * 3000) >> 13);
+  const int uf = k4s > 0 ? k4s : 0;
+  const int fst = (uf * 1200) >> 12;
+  const int vst = (uf * 12000) >> 12;
+  const int u3 = k3s + 4096;
+  const int hum = (((u3 * u3) >> 13) * 7000) >> 13;
 
   const int nk = interp(NTAB, k2s, 5);
   int n = 0;
@@ -317,7 +320,6 @@ static void step() {
   if (knockT <= 0) {
     const int base = interp(KTAB, k3s + 4096, 4);
     knockT = base + (int)(rnd() % (uint32_t)base);
-    const int u3 = k3s + 4096;
     const int a = 25000 + ((u3 * 25000) >> 13);
     knockTray(a, 3000);
   }
@@ -409,6 +411,10 @@ static void step() {
     const int i = ord[a];
     int vx = vx_[i] + fx[i] + dvx[i];
     int vy = vy_[i] + fy[i] + dvy[i];
+    if (hum > 0) {
+      vx += (int)(rnd() % (uint32_t)(2 * hum + 1)) - hum;
+      vy += (int)(rnd() % (uint32_t)(2 * hum + 1)) - hum;
+    }
     vx -= ((vx >> 8) * damp) >> 8;
     vy -= ((vy >> 8) * damp) >> 8;
     if (vx > 400000) vx = 400000;

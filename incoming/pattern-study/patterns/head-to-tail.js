@@ -28,7 +28,7 @@ const CUT8 = 2560; // the farthest two balls feel each other, Q8 LED
 const NQ = 1600; // r squared in 1/16 LED^2 below the cut
 const STEP = 4000; // one physics step, microseconds
 // balls on the tray at Balls 0 .. 4
-const NTAB = [16, 32, 56, 88, 128, 128];
+const NTAB = [16, 36, 72, 100, 128, 128];
 // the base time between knocks at Shake -1 .. 1, ms
 const KTAB = [24000, 15000, 8000, 3600, 1000, 1000];
 // the finishes: polished steel, brass, copper, black nickel, and how often each comes
@@ -37,8 +37,8 @@ const PICK = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 0, 1];
 const LAMP = [255, 246, 226];
 const RIMC = [40, 92, 168];
 // strengths, tuned by eye on the panel
-const KG = 604800; // pull between two balls, velocity Q20 a step squared, times r^4
-const KT = 1024800; // turn between two balls, spin Q8 a step squared, times r^3
+const KG = 1512000; // pull between two balls, velocity Q20 a step squared, times r^4
+const KT = 2049600; // turn between two balls, spin Q8 a step squared, times r^3
 const KH = 7690; // turn from the magnet along the tray at Field 1
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -279,9 +279,13 @@ function step(st) {
   } else hx = (f1 * KH) >> 12;
   const s2 = (s * s) >> 14;
   const u4 = st.k4s + 4096; // 0 .. 8192
-  const damp = 524 + ((u4 * 3146) >> 13);
-  const fst = (u4 * 605) >> 13;
-  const vst = (u4 * 7550) >> 13;
+  const damp = 400 + ((((u4 * u4) >> 13) * 3000) >> 13);
+  const uf = st.k4s > 0 ? st.k4s : 0;
+  const fst = (uf * 1200) >> 12;
+  const vst = (uf * 12000) >> 12;
+  // the tray's hum: none at Shake -1, a gentle one at the opening
+  const u3 = st.k3s + 4096;
+  const hum = (((u3 * u3) >> 13) * 7000) >> 13;
 
   // balls on and off the tray
   const nk = interp(NTAB, st.k2s, 5);
@@ -322,7 +326,6 @@ function step(st) {
   if (st.knock <= 0) {
     const base = interp(KTAB, st.k3s + 4096, 4);
     st.knock = base + (rnd() % base);
-    const u3 = st.k3s + 4096;
     const a = 25000 + ((u3 * 25000) >> 13);
     knockTray(st, a, 3000);
   }
@@ -427,6 +430,10 @@ function step(st) {
     const i = st.ord[a];
     let vx = st.vx[i] + st.fx[i] + st.dvx[i];
     let vy = st.vy[i] + st.fy[i] + st.dvy[i];
+    if (hum > 0) {
+      vx += (rnd() % (2 * hum + 1)) - hum;
+      vy += (rnd() % (2 * hum + 1)) - hum;
+    }
     vx -= ((vx >> 8) * damp) >> 8;
     vy -= ((vy >> 8) * damp) >> 8;
     if (vx > 400000) vx = 400000;
