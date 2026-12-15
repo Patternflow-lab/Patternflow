@@ -642,9 +642,9 @@ void setup() {
   }
   for (int32_t y = 0; y < H; y++) WOB[y] = (int16_t)((SIN[(y * 9) & 1023] * 22 + SIN[(y * 23 + 500) & 1023] * 9) >> 14);
   for (int32_t g = 0; g < 256; g++) {
-    WOOD[g * 3] = (uint8_t)(196 - ((g * 46) >> 8));
-    WOOD[g * 3 + 1] = (uint8_t)(142 - ((g * 44) >> 8));
-    WOOD[g * 3 + 2] = (uint8_t)(78 - ((g * 30) >> 8));
+    WOOD[g * 3] = (uint8_t)(178 - ((g * 40) >> 8));
+    WOOD[g * 3 + 1] = (uint8_t)(142 - ((g * 40) >> 8));
+    WOOD[g * 3 + 2] = (uint8_t)(92 - ((g * 30) >> 8));
   }
   for (int32_t i = 0; i < 256; i++) LT[i] = (uint8_t)(150 + (105 * 3000) / (3000 + 100 * i));
   if (!MEMB) MEMB = (uint8_t*)PFMem::alloc(NMAX * 4 * 2 + NMAX * 4 * 2);

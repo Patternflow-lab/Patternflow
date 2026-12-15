@@ -84,9 +84,9 @@ for (let y = 0; y < H; y++) WOB[y] = (SIN[(y * 9) & 1023] * 22 + SIN[(y * 23 + 5
 // the wood's colour by grain darkness
 const WOOD = new Uint8Array(256 * 3);
 for (let g = 0; g < 256; g++) {
-  WOOD[g * 3] = 196 - ((g * 46) >> 8);
-  WOOD[g * 3 + 1] = 142 - ((g * 44) >> 8);
-  WOOD[g * 3 + 2] = 78 - ((g * 30) >> 8);
+  WOOD[g * 3] = 178 - ((g * 40) >> 8);
+  WOOD[g * 3 + 1] = 142 - ((g * 40) >> 8);
+  WOOD[g * 3 + 2] = 92 - ((g * 30) >> 8);
 }
 // the lamp's light by squared distance in quarter LEDs, shifted down 11 bits: 255 under it, about 180 in the far corners
 const LT = new Uint8Array(256);
