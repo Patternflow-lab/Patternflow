@@ -488,6 +488,7 @@ void draw() {
     if (blur > 256) blur = 256;
     const int32_t cf = (((100 * (256 - blur)) >> 8) * (300 - ((k4 * 150) >> 12))) >> 8;
     const int32_t arm = 300 + ((AR[i] * 1150) >> 8);
+    const int32_t swp = (om * 5) / 3;
     const int32_t tn = TN[i];
     const int32_t sheer = k4 > 1536 ? ((k4 - 1536) * 8) / 5 : 0;
     const int32_t wool = ((4096 - k4) * 20) >> 12;
@@ -553,12 +554,24 @@ void draw() {
           const int32_t d = q < 16384 ? q : q - 32768;
           const int32_t s = sinA(d);
           const int32_t perp = (r * (s < 0 ? -s : s)) >> 14;
-          if (perp < 150) {
+          const int32_t as = (r * swp) >> 14;
+          if (perp < 150 + (as >> 1)) {
+            const int32_t aa = (300 << 8) / (300 + as);
             const int32_t v = (255 * (170 + ((lp * 86) >> 8))) >> 8;
-            cr = (v * 250) >> 8;
-            cg = (v * 246) >> 8;
-            cb = (v * 236) >> 8;
-            cov = 256;
+            const int32_t ar = (v * 250) >> 8;
+            const int32_t ag = (v * 246) >> 8;
+            const int32_t ab = (v * 236) >> 8;
+            if (cov > 0) {
+              cr += ((ar - cr) * aa) >> 8;
+              cg += ((ag - cg) * aa) >> 8;
+              cb += ((ab - cb) * aa) >> 8;
+              cov += ((256 - cov) * aa) >> 8;
+            } else {
+              cr = ar;
+              cg = ag;
+              cb = ab;
+              cov = aa;
+            }
           }
         }
         if (r < 300) {

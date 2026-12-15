@@ -487,6 +487,7 @@ export function draw(display, params) {
     if (blur > 256) blur = 256;
     const cf = (((100 * (256 - blur)) >> 8) * (300 - ((k4 * 150) >> 12))) >> 8; // how much the folds still show: deep in wool
     const arm = 300 + ((st.AR[i] * 1150) >> 8);
+    const swp = ((om * 5) / 3) | 0; // how far it turns in a frame
     const tn = st.TN[i];
     // gauze lets the floor through, most toward the hem
     const sheer = k4 > 1536 ? ((k4 - 1536) * 8) / 5 | 0 : 0;
@@ -557,18 +558,31 @@ export function draw(display, params) {
           // gauze is thinner toward the hem
           if (sheer) cov = (cov * (256 - ((sheer * (20 + ((depth * 84) >> 8))) >> 12))) >> 8;
         }
-        // the arms, out along the body's own line, over the skirt
+        // the arms, out along the body's own line, over the skirt, smeared over half the arc they sweep in a
+        // frame and thinner for it
         if (r < arm && r > 200) {
           const q = (th + ph) & 32767;
           const d = q < 16384 ? q : q - 32768;
           const s = sinA(d);
           const perp = (r * (s < 0 ? -s : s)) >> 14;
-          if (perp < 150) {
+          const as = (r * swp) >> 14;
+          if (perp < 150 + (as >> 1)) {
+            const aa = ((300 << 8) / (300 + as)) | 0;
             const v = (255 * (170 + ((lp * 86) >> 8))) >> 8;
-            cr = (v * 250) >> 8;
-            cg = (v * 246) >> 8;
-            cb = (v * 236) >> 8;
-            cov = 256;
+            const ar = (v * 250) >> 8;
+            const ag = (v * 246) >> 8;
+            const ab = (v * 236) >> 8;
+            if (cov > 0) {
+              cr += ((ar - cr) * aa) >> 8;
+              cg += ((ag - cg) * aa) >> 8;
+              cb += ((ab - cb) * aa) >> 8;
+              cov += ((256 - cov) * aa) >> 8;
+            } else {
+              cr = ar;
+              cg = ag;
+              cb = ab;
+              cov = aa;
+            }
           }
         }
         // the hat: a camel felt cone, lit on its upper left
