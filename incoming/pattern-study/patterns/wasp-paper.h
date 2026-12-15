@@ -124,7 +124,7 @@ static void strip(int i) {
   int L = (((L16 * (205 + (int)(rnd() % 103u))) >> 8) + 8) >> 4;
   if (L < 2) L = 2;
   wL[i] = L;
-  wT[i] = ((g < 0 ? 88 - ((g * 24) >> 12) : 88 - ((g * 40) >> 12)) * (220 + (int)(rnd() % 72u))) >> 8;
+  wT[i] = ((g < 0 ? 88 - ((g * 24) >> 12) : 88 - ((g * 16) >> 12)) * (220 + (int)(rnd() % 72u))) >> 8;
 }
 
 // one column of a crescent: the strip hangs from the shortest point of the
@@ -354,7 +354,13 @@ static void advance(float dt) {
         wx[i] = tx;
         wy[i] = ty;
         ws[i] = 2;
-        wb[i] = E[(wc[i] + wd[i] * wL[i]) & 63];
+        // the strip hangs from the lowest point of the edge it will cover
+        int b = 1 << 30;
+        for (int k = 0; k <= 2 * wL[i]; k++) {
+          const int e = E[(wc[i] + k * wd[i]) & 63];
+          if (e < b) b = e;
+        }
+        wb[i] = b;
       } else {
         wx[i] += (dx * step) / m;
         wy[i] += (dy * step) / m;

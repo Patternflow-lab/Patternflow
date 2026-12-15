@@ -144,7 +144,7 @@ function strip(st, i) {
   let L = (((L16 * (205 + (rnd() % 103))) >> 8) + 8) >> 4;
   if (L < 2) L = 2;
   st.wL[i] = L;
-  st.wT[i] = ((g < 0 ? 88 - ((g * 24) >> 12) : 88 - ((g * 40) >> 12)) * (220 + (rnd() % 72))) >> 8;
+  st.wT[i] = ((g < 0 ? 88 - ((g * 24) >> 12) : 88 - ((g * 16) >> 12)) * (220 + (rnd() % 72))) >> 8;
 }
 
 // one column of a crescent: the strip hangs from the shortest point of the
@@ -340,7 +340,13 @@ export function update(dt, input, params) {
         st.wx[i] = tx;
         st.wy[i] = ty;
         st.ws[i] = 2;
-        st.wb[i] = st.E[(st.wc[i] + st.wd[i] * st.wL[i]) & 63];
+        // the strip hangs from the lowest point of the edge it will cover
+        let b = 1 << 30;
+        for (let k = 0; k <= 2 * st.wL[i]; k++) {
+          const e = st.E[(st.wc[i] + k * st.wd[i]) & 63];
+          if (e < b) b = e;
+        }
+        st.wb[i] = b;
       } else {
         st.wx[i] += ((dx * step) / m) | 0;
         st.wy[i] += ((dy * step) / m) | 0;
