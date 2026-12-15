@@ -955,24 +955,23 @@ function blob(cx, cy, rad, r, g, b, a) {
   }
 }
 
-// a bacterium inside a white cell: it shortens, turns amber and goes; when it is first taken it flares
+// a bacterium inside a white cell: it shortens in its vacuole, turns amber and goes; when it is first taken the cell's burst flares round it
 function eaten(st, j) {
   const h = st.bh[j];
   const t = st.bt[j];
   const x = st.hx[h] + st.box[j];
   const y = st.hy[h] + st.boy[j];
   const left = DIG - t;
-  const len = (BL0 * left) / DIG | 0;
-  const w = (t * 256) / DIG | 0;
-  const r = 80 + ((175 * w) >> 8);
-  const g = 255 - ((140 * w) >> 8);
-  const b = 120 - ((100 * w) >> 8);
-  const a = left < 120 ? (left * 256) / 120 | 0 : 256;
-  rod(x, y, st.ba[j], len, r, g, b, (a * st.ha[h]) >> 8, 0);
-  if (t < 30) {
-    const fl = ((30 - t) * 256) / 30 | 0;
-    ring(x, y, 24 + t, 255, 230, 255, fl);
-  }
+  const a = ((left < 120 ? ((left * 256) / 120) | 0 : 256) * st.ha[h]) >> 8;
+  // the vacuole it lies in, darker than the body
+  blob(x, y, 34, 14, 16, 30, (a * 170) >> 8);
+  const len = ((BL0 * left) / DIG) | 0;
+  const w = ((t * 256) / DIG) | 0;
+  const r = 60 + ((150 * w) >> 8);
+  const g = 190 - ((110 * w) >> 8);
+  const b = 90 - ((70 * w) >> 8);
+  rod(x, y, st.ba[j], len, r, g, b, (a * 150) >> 8, 0);
+  if (t < 24) ring(x, y, 20 + t, 230, 90, 255, (((24 - t) * 150) / 24) | 0);
 }
 
 function ring(cx, cy, rad, r, g, b, a) {

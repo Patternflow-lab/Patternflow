@@ -863,24 +863,23 @@ static void ring(int32_t cx, int32_t cy, int32_t rad, int32_t r, int32_t g, int3
   }
 }
 
-// a bacterium inside a white cell: it shortens, turns amber and goes; when it is first taken it flares
+// a bacterium inside a white cell: it shortens in its vacuole, turns amber and goes; when it is first taken the cell's burst flares round it
 static void eaten(int32_t j) {
   const int32_t h = bh_[j];
   const int32_t t = bt_[j];
   const int32_t x = hx_[h] + box_[j];
   const int32_t y = hy_[h] + boy_[j];
   const int32_t left = DIG - t;
+  const int32_t a = ((left < 120 ? (left * 256) / 120 : 256) * ha_[h]) >> 8;
+  // the vacuole it lies in, darker than the body
+  blob(x, y, 34, 14, 16, 30, (a * 170) >> 8);
   const int32_t len = (BL0 * left) / DIG;
   const int32_t w = (t * 256) / DIG;
-  const int32_t r = 80 + ((175 * w) >> 8);
-  const int32_t g = 255 - ((140 * w) >> 8);
-  const int32_t b = 120 - ((100 * w) >> 8);
-  const int32_t a = left < 120 ? (left * 256) / 120 : 256;
-  rod(x, y, ba_[j], len, r, g, b, (a * ha_[h]) >> 8, 0);
-  if (t < 30) {
-    const int32_t fl = ((30 - t) * 256) / 30;
-    ring(x, y, 24 + t, 255, 230, 255, fl);
-  }
+  const int32_t r = 60 + ((150 * w) >> 8);
+  const int32_t g = 190 - ((110 * w) >> 8);
+  const int32_t b = 90 - ((70 * w) >> 8);
+  rod(x, y, ba_[j], len, r, g, b, (a * 150) >> 8, 0);
+  if (t < 24) ring(x, y, 20 + t, 230, 90, 255, ((24 - t) * 150) / 24);
 }
 
 void setup() {
