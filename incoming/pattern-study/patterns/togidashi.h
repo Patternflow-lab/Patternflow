@@ -91,7 +91,7 @@ static int32_t bx = 0, by = 0, ba = 0, bs = 0, ph = 0, tipx = 0, tipy = 0;
 static bool drawn = false;
 static int32_t tpos = 0;
 // the coat
-static int32_t cclock = 0, cfront = -1, cfrom = 0, cto = H;
+static int32_t cclock = 0, cfront = -1, cfrom = 0, cto = H, cend = 0;
 // the stone
 static int32_t pclock = 0, pleft = 0, px = 0, py = 0, pa = 0, pturn = 0, pr = 0;
 
@@ -175,6 +175,7 @@ void setup() {
   cfront = -1;
   cfrom = 0;
   cto = H;
+  cend = 0;
   pleft = 0;
   cclock = 900 + (int32_t)(rnd() % 600u);
   pclock = 300 + (int32_t)(rnd() % 400u);
@@ -408,7 +409,10 @@ static void coat() {
       }
     }
   }
-  if ((cfront >> 8) >= cto + 10) cfront = -1;
+  if ((cfront >> 8) >= cto + 10) {
+    cfront = -1;
+    cend = now;
+  }
 }
 
 static void stone() {
@@ -499,6 +503,8 @@ static void step() {
 
 static void prefill() {
   for (int i = 0; i < PREFILL; i++) step();
+  // the first frame has fresh gold on it and the brush at work
+  for (int i = 0; i < 1500 && (cfront >= 0 || now - cend < 600 || bmode == 0); i++) step();
   if (bmode == 0) bwait = 0;
   filled = true;
 }
@@ -561,6 +567,7 @@ void draw() {
   const uint8_t* const fm = FM;
   const uint8_t* const fb = FB;
   const int32_t c4 = (k4s + 4096) >> 5;
+  const int32_t fk = (c4 * c4) >> 6;
   // the lamp's reflection, a soft window that wanders over the lacquer
   const int32_t hx = 32 * 4 + ((SIN[(((uint32_t)now * 14u) >> 4) & 1023u] * 88) >> 14);
   const int32_t hy = 64 * 4 + ((SIN[((((uint32_t)now * 9u) >> 4) + 300u) & 1023u] * 210) >> 14);
@@ -609,8 +616,13 @@ void draw() {
         g += (rl * 22) >> 8;
         b += (rl * 16) >> 8;
       }
-      const int32_t gv = gold[i];
+      int32_t gv = gold[i];
       if (gv) {
+        // what the gold is: smooth powder, or dust that settles mottled, or flakes that lie two by two
+        const int32_t n = (fm[i] * (256 - c4) + fb[i] * c4) >> 8;
+        int32_t mg = 256 + (((n - 128) * fk) >> 8);
+        if (mg < 24) mg = 24;
+        gv = (gv * mg) >> 8;
         const int32_t di = gd[i] >> 4;
         const int32_t P = GCOL[di > 255 ? 255 : di];
         r += ((P & 1023) * gv) >> 8;

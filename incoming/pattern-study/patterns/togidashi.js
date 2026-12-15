@@ -133,6 +133,7 @@ function newState() {
     cfront: -1, // the coat's front, Q8 rows, or -1
     cfrom: 0, // the band of rows this coat covers
     cto: H,
+    cend: 0, // the step the last coat was done
     // the stone
     pclock: 0,
     pleft: 0,
@@ -394,7 +395,10 @@ function coat(st) {
       }
     }
   }
-  if (st.cfront >> 8 >= st.cto + 10) st.cfront = -1;
+  if (st.cfront >> 8 >= st.cto + 10) {
+    st.cfront = -1;
+    st.cend = st.now;
+  }
 }
 
 function stone(st) {
@@ -491,7 +495,8 @@ function step(st) {
 
 function prefill(st) {
   for (let i = 0; i < PREFILL; i++) step(st);
-  // the first frame has the brush at work
+  // the first frame has fresh gold on it and the brush at work
+  for (let i = 0; i < 1500 && (st.cfront >= 0 || st.now - st.cend < 600 || st.bmode === 0); i++) step(st);
   if (st.bmode === 0) st.bwait = 0;
   st.filled = true;
 }
@@ -538,6 +543,7 @@ export function draw(display, params) {
   const now = st.now;
   const { GOLD, GD, BK, WET, MT, FM, FB, GCOL } = st;
   const c4 = (st.k4s + 4096) >> 5; // Flakes: how many glints
+  const fk = (c4 * c4) >> 6; // and how unevenly the gold lies
   // the lamp's reflection, a soft window that wanders over the lacquer
   const hx = 32 * 4 + ((SIN[((now * 14) >> 4) & 1023] * 88) >> 14); // Q2 LED, 71.5 s
   const hy = 64 * 4 + ((SIN[(((now * 9) >> 4) + 300) & 1023] * 210) >> 14); // 113.8 s
@@ -590,8 +596,13 @@ export function draw(display, params) {
         g += (rl * 22) >> 8;
         b += (rl * 16) >> 8;
       }
-      const gv = GOLD[i];
+      let gv = GOLD[i];
       if (gv) {
+        // what the gold is: smooth powder, or dust that settles mottled, or flakes that lie two by two
+        const n = (FM[i] * (256 - c4) + FB[i] * c4) >> 8;
+        let mg = 256 + (((n - 128) * fk) >> 8);
+        if (mg < 24) mg = 24;
+        gv = (gv * mg) >> 8;
         const di = GD[i] >> 4;
         const P = GCOL[di > 255 ? 255 : di];
         r += ((P & 1023) * gv) >> 8;
