@@ -6,13 +6,16 @@ import { BUILD_STEPS } from "./script";
 import { PADS, PAD_COUNT } from "./pads";
 import { BOARD_WORK, CABLE_HOLE, PANEL_CENTRE, PANEL_IN, PANEL_OUT, PANEL_POWER, SCREW_HOLES } from "./layout";
 import { BUILD_VIEWS, settleIn } from "./views";
-import { ease, fall, glide, grow, land, latch, past, press, reach, rock, runPace, setDown, swing, windUp } from "./motion";
+import { ease, fall, glide, grow, land, latch, past, press, reach, rock, setDown, swing, windUp } from "./motion";
 import { footprint, foldedRibbon } from "./props";
 import * as THREE from "three";
 import { VIEWS } from "../views";
 import { BUILD_SCENES } from "../../scenes/build";
 import { BOM_FILE, bomKey, parseBom } from "../../build/bom";
 import { TOUCH_KEYS } from "./touchState";
+import { explodeWanted, setBuildApart } from "../explodeParts";
+import { settingsFor } from "../look/quality";
+import { useGuideStore } from "../../store";
 
 // The build stage's contract with the Build guide's script (scenes/build.ts):
 // every beat has a ready step that names itself and a view the camera knows,
@@ -20,6 +23,33 @@ import { TOUCH_KEYS } from "./touchState";
 // the KiCad file's.
 
 describe("build stage", () => {
+  it("keeps the opening's choice of view off the bench and out of other guides", () => {
+    const guide = useGuideStore.getState();
+    try {
+      guide.enterPage("build");
+      setBuildApart(false);
+      expect(explodeWanted()).toBe(false);
+      setBuildApart(true);
+      expect(explodeWanted()).toBe(true);
+      guide.setScroll("gather", 0, 0);
+      expect(explodeWanted()).toBe(false);
+      guide.enterPage("play");
+      expect(explodeWanted()).toBe(false);
+    } finally {
+      setBuildApart(null);
+      useGuideStore.setState(guide);
+    }
+  });
+
+  it("uses smaller buffers from the first frame on phones", () => {
+    const first = settingsFor(0, true, true);
+    const slow = settingsFor(2, true, true);
+    expect(first.dpr).toBeLessThan(settingsFor(0, true).dpr);
+    expect(first.msaa).toBe(0);
+    expect(slow.shadow).toBeLessThan(first.shadow);
+    expect(settingsFor(0, false, true)).toEqual(settingsFor(0, false));
+  });
+
   it("has a ready step for every beat, naming that beat and a known view", () => {
     for (const [id] of BEATS) {
       const s = BUILD_STEPS[id];
@@ -249,23 +279,5 @@ describe("the parts that can be touched", () => {
     const csv = readFileSync(path.resolve(__dirname, "../../../../../..", BOM_FILE), "utf8");
     const lines = parseBom(csv).map(bomKey);
     expect([...TOUCH_KEYS].sort()).toEqual([...lines].sort());
-  });
-});
-
-describe("the run to a step a beat or more away", () => {
-  it("sets off and comes in at two fifths of its pace, and is fastest half way", () => {
-    expect(runPace(0)).toBeCloseTo(0.4, 6);
-    expect(runPace(1)).toBeCloseTo(0.4, 6);
-    expect(runPace(0.5)).toBeCloseTo(1.6, 6);
-    expect(runPace(0.25)).toBeCloseTo(runPace(0.75), 6);
-  });
-
-  it("takes about as long as it did at one pace", () => {
-    // The time to cover the run, in units of the time it took at the plain pace: the mean of 1 / pace over the way.
-    let time = 0;
-    const n = 2000;
-    for (let i = 0; i < n; i++) time += 1 / runPace((i + 0.5) / n) / n;
-    expect(time).toBeGreaterThan(0.85);
-    expect(time).toBeLessThan(1.15);
   });
 });
