@@ -9,16 +9,18 @@
 // it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. A step moves the burning front of each of
-// the 44 columns of three blocks, ages the cells the front has passed and
-// works out how far the flame in each flue reaches. Where the holes cross the
-// cut is worked out with an integer square root only when a block is made or
-// Flues or Align turn. A frame builds the 256-step burning colour for the
-// draw, then writes each cell of each block once, mixing in its flue and the
-// flame up it from a smooth flicker table, warms the liner from the edge of
-// the blocks, adds the blue flame over the top and the sparks, and reads the
-// eye's curve from a table. No libm call runs after setup(); setup() takes
-// 64 KB from PFMem (three light buffers and the cells of five blocks).
+// Cost. Everything is integer. A step moves the burning front of each of the
+// 44 columns of three blocks, ages the cells the front has passed and works
+// out how far the flame in each flue reaches. Where the holes cross the cut
+// is worked out with an integer square root only when a block is made or
+// Flues or Align turn. How much of each seam's holes meet is a sum over the
+// rings with one multiply per ring, once a step for each seam. A frame
+// builds the 256-step burning colour for the draw, then writes each cell of
+// each block once, mixing in its flue and the flame up it from a smooth
+// flicker table, warms the liner from the edge of the blocks through a slow
+// per-row memory, adds the blue flame over the top and the sparks, and reads
+// the eye's curve from a table. No libm call runs after setup(); setup()
+// takes 64 KB from PFMem (three light buffers and the cells of five blocks).
 
 #pragma once
 #include <Arduino.h>
