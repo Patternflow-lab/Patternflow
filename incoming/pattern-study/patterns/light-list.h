@@ -315,10 +315,10 @@ void setup() {
   addLight(K_ANCHOR, 2, 10, 2, -260, 420, 70, 170);
   addLight(K_ANCHOR, 2, 10, 3, 300, 520, 60, 160);
   // marks off the channel that the Buoys knob lights last
-  addLight(K_BUOY, 2, 13, 8, 520, 330, 20, 300);
-  addLight(K_BUOY, 3, 14, 8, -380, 150, 15, 280);
-  addLight(K_BUOY, 0, 1, 9, -300, 104, 15, 280);
-  addLight(K_BUOY, 3, 5, 9, 360, 125, 15, 280);
+  addLight(K_BUOY, 2, 13, 8, 124, 330, 20, 300);
+  addLight(K_BUOY, 3, 14, 8, -127, 150, 15, 280);
+  addLight(K_BUOY, 0, 1, 9, -94, 104, 15, 280);
+  addLight(K_BUOY, 3, 5, 9, 109, 125, 15, 280);
   sortFar();
   for (int i = 0; i < 2; i++) ph[i] = (int32_t)(rnd() & 1023u) << 10;
   snext = 20000 + (int)(rnd() % 40000u);
