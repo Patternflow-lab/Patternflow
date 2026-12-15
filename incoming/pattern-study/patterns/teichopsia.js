@@ -353,8 +353,8 @@ export function setup(params) {
     // one wash to each ninth of the panel to begin with
     st.bx[b] = ((b % 3) * 11 + (hash(b, 1, st.seed) % 11)) << 20;
     st.by[b] = (((b / 3) | 0) * 21 + (hash(b, 2, st.seed) % 21)) << 20;
-    st.bvx[b] = (hash(b, 3, st.seed) % 260) - 130;
-    st.bvy[b] = (hash(b, 4, st.seed) % 360) - 180;
+    st.bvx[b] = (hash(b, 3, st.seed) % 520) - 260;
+    st.bvy[b] = (hash(b, 4, st.seed) % 720) - 360;
     st.br[b] = 2200 + (hash(b, 5, st.seed) % 1300);
   }
   for (let l = 0; l < NL; l++) {
@@ -435,7 +435,7 @@ export function update(dt, input, params) {
       const R10 = st.fR[k] >> 14;
       if (R10 > st.fend[k] + st.T10 + st.H10 || R10 > st.fab[k] + st.T10 + st.H10 + 200) {
         st.act[k] = 0;
-        st.fw[k] = 3000 + (rnd() % 11000) + (k >= 3 ? 6000 : 0);
+        st.fw[k] = 1500 + (rnd() % 5000) + (k >= 3 ? 3000 : 0);
       }
     } else if (k < st.nf) {
       st.fw[k] -= ms;
@@ -463,7 +463,7 @@ export function update(dt, input, params) {
 }
 
 // The view: washes and lights on a half-size grid, and the two together,
-// packed ten bits a colour. They drift a tenth of a cell a second, so each
+// packed ten bits a colour. They drift a third of a cell a second, so each
 // frame works out one row in four, ph to 3 apart, or every row when ph is -1.
 function view(st, ph) {
   const VA = st.VA;

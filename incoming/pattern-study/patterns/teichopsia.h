@@ -12,7 +12,7 @@
 // Cost. setup() works out the cortex under the middle of each cell of a 32 by
 // 64 half grid, by an integer log and a CORDIC, and the LEDs per cortex unit
 // under each LED of the lower half (the upper half is its mirror). The colour
-// washes and the small lights drift a tenth of a cell a second, so each frame
+// washes and the small lights drift a third of a cell a second, so each frame
 // stamps them again on one row of cells in four. Each running wave walks the
 // cells of its own half of the field once: a squared distance on the cortex
 // gives the blind patch and the spent tissue, and near the front one division
@@ -367,8 +367,8 @@ void setup() {
     // one wash to each ninth of the panel to begin with
     bx[b] = ((b % 3) * 11 + (int)(hashv(b, 1, seedv) % 11u)) << 20;
     by[b] = ((b / 3) * 21 + (int)(hashv(b, 2, seedv) % 21u)) << 20;
-    bvx[b] = (int)(hashv(b, 3, seedv) % 260u) - 130;
-    bvy[b] = (int)(hashv(b, 4, seedv) % 360u) - 180;
+    bvx[b] = (int)(hashv(b, 3, seedv) % 520u) - 260;
+    bvy[b] = (int)(hashv(b, 4, seedv) % 720u) - 360;
     br[b] = 2200 + (int)(hashv(b, 5, seedv) % 1300u);
   }
   for (int l = 0; l < NL; l++) {
@@ -437,7 +437,7 @@ static void advance(float dt) {
       const int R10 = fR[k] >> 14;
       if (R10 > fend[k] + T10 + H10 || R10 > fab[k] + T10 + H10 + 200) {
         act[k] = 0;
-        fw[k] = 3000 + (int)(rnd() % 11000u) + (k >= 3 ? 6000 : 0);
+        fw[k] = 1500 + (int)(rnd() % 5000u) + (k >= 3 ? 3000 : 0);
       }
     } else if (k < nf) {
       fw[k] -= ms;
@@ -473,7 +473,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 // The view: washes and lights on a half-size grid, and the two together,
-// packed ten bits a colour. They drift a tenth of a cell a second, so each
+// packed ten bits a colour. They drift a third of a cell a second, so each
 // frame works out one row in four, ph to 3 apart, or every row when ph is -1.
 static void view(int ph) {
   const int sj = ph < 0 ? 1 : 4;
