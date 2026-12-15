@@ -37,7 +37,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = 64;
 constexpr int H = 128;
 constexpr int POND = 112;
-constexpr int NS = 9;
+constexpr int NS = 12;
 constexpr int MD = 384;
 constexpr int MB = 72;
 constexpr int MR = 40;
@@ -46,10 +46,10 @@ constexpr int RQ = 256;
 constexpr int PQ = 640;
 constexpr int GR = 14;
 constexpr int VR = 5600;
-static const int NLV[5] = {1, 3, 5, 7, 9};
-static const int TX[NS] = {30, 46, 17, 13, 50, 37, 41, 7, 57};
-static const int TY[NS] = {63, 35, 89, 44, 85, 18, 103, 69, 59};
-static const int TR[NS] = {17, 14, 16, 12, 15, 11, 13, 10, 10};
+static const int NLV[5] = {1, 3, 5, 8, 12};
+static const int TX[NS] = {30, 46, 17, 13, 50, 37, 41, 7, 57, 18, 9, 60};
+static const int TY[NS] = {63, 35, 89, 44, 85, 18, 103, 69, 59, 22, 106, 18};
+static const int TR[NS] = {17, 14, 16, 12, 15, 11, 13, 10, 10, 11, 10, 10};
 
 // knobs, opening where the Lab opens them
 float wax = 0.0f;

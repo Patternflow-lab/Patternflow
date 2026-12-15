@@ -19,8 +19,8 @@
 const W = 64;
 const H = 128;
 const POND = 112; // the first row of water
-const NS = 9; // leaf places
-const NLV = [1, 3, 5, 7, 9]; // leaves at Leaves 0 to 4
+const NS = 12; // leaf places
+const NLV = [1, 3, 5, 8, 12]; // leaves at Leaves 0 to 4
 const MD = 384; // drops in the air
 const MB = 72; // beads on the leaves
 const MR = 40; // rings on the pond
@@ -30,9 +30,9 @@ const PQ = 640; // the water in one drop of a pour
 const GR = 14; // gravity, 1/65536 LED a millisecond a millisecond
 const VR = 5600; // raindrops fall 0.085 LED a millisecond
 // where the leaves stand, in the order Leaves adds them: x, the row of the middle, the radius
-const TX = [30, 46, 17, 13, 50, 37, 41, 7, 57];
-const TY = [63, 35, 89, 44, 85, 18, 103, 69, 59];
-const TR = [17, 14, 16, 12, 15, 11, 13, 10, 10];
+const TX = [30, 46, 17, 13, 50, 37, 41, 7, 57, 18, 9, 60];
+const TY = [63, 35, 89, 44, 85, 18, 103, 69, 59, 22, 106, 18];
+const TR = [17, 14, 16, 12, 15, 11, 13, 10, 10, 11, 10, 10];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
