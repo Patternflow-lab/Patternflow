@@ -211,6 +211,9 @@ function newState() {
     wet: new Uint16Array(N),
     ri: new Uint8Array(NG), // rain on each cell, 0..255
     racc: new Int32Array(NG),
+    dr: new Uint16Array(NG), // how fast each cell dries in the wind and the gaps of sky, 256ths
+    wx: 0, // how far the wind has carried the gaps, Q8 LEDs
+    wy: 0,
     // showers
     son: new Uint8Array(MSH),
     sdx: new Int32Array(MSH),
@@ -223,6 +226,7 @@ function newState() {
     speak: new Int32Array(MSH),
     samp: new Int32Array(MSH),
     sseed: new Uint32Array(MSH),
+    sdark: new Int32Array(MSH), // how heavy its cloud is, 0..255
     nextShower: 0,
     last: 0, // the shower that came last
     nshow: 0, // showers so far
@@ -332,6 +336,7 @@ function newShower(st) {
   st.sv[s] = v + rndi((v >> 2) + 1);
   st.sfront[s] = lo - 256;
   st.sseed[s] = rnd();
+  st.sdark[s] = 70 + rndi(186);
   st.son[s] = 1;
   st.last = s;
   st.nshow++;
@@ -339,25 +344,28 @@ function newShower(st) {
 
 function showers(st) {
   const k1 = st.k1s;
-  let any = 0;
+  let want = 0;
   for (let s = 0; s < MSH; s++) {
     if (!st.son[s]) continue;
     st.sfront[s] += st.sv[s];
     const [, hi] = spanOf(st.sdx[s], st.sdy[s]);
     if (st.sfront[s] - st.slen[s] - st.stail[s] > hi + 2048) st.son[s] = 0;
-    else any++;
+    else if (st.sdark[s] > want) want = st.sdark[s];
   }
+  // the wind carries the gaps in the cloud along
+  const wa = ((64 + st.wind) & 255) << 2;
+  st.wx += (SIN[(wa + 256) & 1023] * 3) >> 12;
+  st.wy += (SIN[wa] * 3) >> 12;
   st.nextShower -= STEP;
   if (st.nextShower <= 0) {
     newShower(st);
-    // the next one: a gap after this one has passed, so showers seldom overlap
+    // the next one comes in behind it: a spell without rain at any one place, then the next front
     const s0 = st.last;
-    const pass = (((st.slen[s0] + st.stail[s0] + (H << 8)) * STEP) / st.sv[s0]) | 0;
-    const gap = lerp3(k1, 9000, 22000, 34000);
+    const pass = (((st.slen[s0] + st.stail[s0]) * STEP) / st.sv[s0]) | 0;
+    const gap = lerp3(k1, 2500, 5000, 30000);
     st.nextShower = pass + gap + rndi(gap);
   }
-  // the clouds thicken over a shower and clear after it
-  const want = any ? 255 : 0;
+  // the clouds thicken over a shower, each shower's its own, and clear after it
   st.cloud += (want - st.cloud) >> 5;
 }
 
@@ -365,6 +373,13 @@ function showers(st) {
 function rainGrid(st) {
   const ri = st.ri;
   ri.fill(0);
+  // where the street dries fast and where slowly: patches of sun and wind the size of half the street
+  const dr = st.dr;
+  for (let cy = 0; cy < GH; cy++)
+    for (let cx = 0; cx < GW; cx++) {
+      const n = noise2(st.seed ^ 0x2f6b4c1d, ((cx << 2) + 2) - (st.wx >> 8), ((cy << 2) + 2) - (st.wy >> 8), 5);
+      dr[cy * GW + cx] = 64 + ((n * 3) >> 1);
+    }
   for (let s = 0; s < MSH; s++) {
     if (!st.son[s]) continue;
     const dx = st.sdx[s];
@@ -478,7 +493,7 @@ function drops(st) {
 function dry(st) {
   const k4 = st.k4s;
   // Q8 wet units a visit for the fastest-drying stone: about 400 s, 45 s and 9 s from wet to dry
-  const rate = k4 < 0 ? 232 + ((206 * k4) >> 12) : 232 + ((928 * k4) >> 12);
+  const rate = k4 < 0 ? 500 + ((440 * k4) >> 12) : 500 + ((1600 * k4) >> 12);
   const band = ((st.now / STEP) | 0) & 15;
   const y0 = band << 3;
   const wet = st.wet;
@@ -490,7 +505,7 @@ function dry(st) {
       if (w === 0) continue;
       let damp = 256 - st.ri[rrow + (x >> 2)] * 3;
       if (damp <= 0) continue;
-      const d = (((rate * DRYF[i]) >> 8) * damp) >> 7;
+      const d = (((((rate * DRYF[i]) >> 8) * damp) >> 7) * st.dr[rrow + (x >> 2)]) >> 8;
       wet[i] = w > d ? w - d : 0;
     }
   }
@@ -831,15 +846,16 @@ function light(st) {
   // a high sun breaks through the shower cloud, so the rain falls in sunshine and the umbrellas throw shadows
   const thin = k4 > 0 ? (k4 * 150) >> 12 : 0;
   sun = (sun * (256 - ((cloud * (256 - thin)) >> 8))) >> 8;
-  LG = 212 + ((k4 + 4096) * 20 >> 12) + ((sun * 30) >> 8);
+  // a heavy cloud dims the street and cools it
+  LG = 212 + ((k4 + 4096) * 20 >> 12) + ((sun * 30) >> 8) - ((cloud * 40) >> 8);
   LWR = (sun * 14) >> 8;
-  LWB = (sun * 16) >> 8;
+  LWB = ((sun * 16) >> 8) - ((cloud * 12) >> 8);
   SHX = 3 * sun;
   SHY = 4 * sun;
   SHA = (sun * 150) >> 8;
   LA = 160;
   LK = 70 + ((sun * 90) >> 8);
-  const key = (LG << 10) | (LWR << 5) | LWB;
+  const key = (LG << 12) | ((LWR + 32) << 6) | (LWB + 32);
   if (key === LKEY) return;
   LKEY = key;
   for (let j = 0; j < 6 * 256; j++) {

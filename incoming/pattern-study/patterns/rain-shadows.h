@@ -193,9 +193,12 @@ static int32_t k1s = 0, k2s = 8192, k3s = 0, k4s = 246;
 static uint16_t* wet = nullptr;
 static uint8_t ri[NG];
 static int32_t racc[NG];
+static uint16_t dr[NG];
+static int32_t wx = 0, wy = 0;
 static uint8_t son[MSH];
 static int32_t sdx[MSH], sdy[MSH], sfront[MSH], sv[MSH], sramp[MSH], slen[MSH], stail[MSH], speak[MSH], samp[MSH];
 static uint32_t sseed[MSH];
+static int32_t sdark[MSH];
 static int32_t nextShower = 0;
 static int32_t last = 0;
 static int32_t nshow = 0;
@@ -289,12 +292,15 @@ void setup() {
   for (int c = 0; c < NG; c++) {
     ri[c] = 0;
     racc[c] = 0;
+    dr[c] = 0;
   }
   for (int s = 0; s < MSH; s++) {
     son[s] = 0;
     sdx[s] = sdy[s] = sfront[s] = sv[s] = sramp[s] = slen[s] = stail[s] = speak[s] = samp[s] = 0;
     sseed[s] = 0;
+    sdark[s] = 0;
   }
+  wx = wy = 0;
   nextShower = 0;
   last = 0;
   nshow = 0;
@@ -376,6 +382,7 @@ static void newShower() {
   sv[s] = v + rndi((v >> 2) + 1);
   sfront[s] = lo - 256;
   sseed[s] = rnd();
+  sdark[s] = 70 + rndi(186);
   son[s] = 1;
   last = s;
   nshow++;
@@ -383,29 +390,36 @@ static void newShower() {
 
 static void showers() {
   const int32_t k1 = k1s;
-  int32_t any = 0;
+  int32_t want = 0;
   for (int s = 0; s < MSH; s++) {
     if (!son[s]) continue;
     sfront[s] += sv[s];
     int32_t lo, hi;
     spanOf(sdx[s], sdy[s], &lo, &hi);
     if (sfront[s] - slen[s] - stail[s] > hi + 2048) son[s] = 0;
-    else any++;
+    else if (sdark[s] > want) want = sdark[s];
   }
+  const int32_t wa = ((64 + wind) & 255) << 2;
+  wx += (SIN[(wa + 256) & 1023] * 3) >> 12;
+  wy += (SIN[wa] * 3) >> 12;
   nextShower -= STEP;
   if (nextShower <= 0) {
     newShower();
     const int s0 = last;
-    const int32_t pass = ((slen[s0] + stail[s0] + (H << 8)) * STEP) / sv[s0];
-    const int32_t gap = lerp3(k1, 9000, 22000, 34000);
+    const int32_t pass = ((slen[s0] + stail[s0]) * STEP) / sv[s0];
+    const int32_t gap = lerp3(k1, 2500, 5000, 30000);
     nextShower = pass + gap + rndi(gap);
   }
-  const int32_t want = any ? 255 : 0;
   cloud += (want - cloud) >> 5;
 }
 
 static void rainGrid() {
   for (int c = 0; c < NG; c++) ri[c] = 0;
+  for (int32_t cy = 0; cy < GH; cy++)
+    for (int32_t cx = 0; cx < GW; cx++) {
+      const int32_t n = noise2(seed ^ 0x2f6b4c1du, ((cx << 2) + 2) - (wx >> 8), ((cy << 2) + 2) - (wy >> 8), 5);
+      dr[cy * GW + cx] = (uint16_t)(64 + ((n * 3) >> 1));
+    }
   for (int s = 0; s < MSH; s++) {
     if (!son[s]) continue;
     const int32_t dx = sdx[s];
@@ -513,7 +527,7 @@ static void drops() {
 
 static void dry() {
   const int32_t k4 = k4s;
-  const int32_t rate = k4 < 0 ? 232 + ((206 * k4) >> 12) : 232 + ((928 * k4) >> 12);
+  const int32_t rate = k4 < 0 ? 500 + ((440 * k4) >> 12) : 500 + ((1600 * k4) >> 12);
   const int32_t band = (now / STEP) & 15;
   const int32_t y0 = band << 3;
   for (int32_t y = y0; y < y0 + 8; y++) {
@@ -524,7 +538,7 @@ static void dry() {
       if (w == 0) continue;
       const int32_t damp = 256 - ri[rrow + (x >> 2)] * 3;
       if (damp <= 0) continue;
-      const int32_t d = (((rate * DRYF[i]) >> 8) * damp) >> 7;
+      const int32_t d = (((((rate * DRYF[i]) >> 8) * damp) >> 7) * dr[rrow + (x >> 2)]) >> 8;
       wet[i] = (uint16_t)(w > d ? w - d : 0);
     }
   }
@@ -845,15 +859,15 @@ static void light() {
   int32_t sun = k4 <= -1200 ? 0 : ((k4 + 1200) * 256) / 5296;
   const int32_t thin = k4 > 0 ? (k4 * 150) >> 12 : 0;
   sun = (sun * (256 - ((cloud * (256 - thin)) >> 8))) >> 8;
-  LG = 212 + (((k4 + 4096) * 20) >> 12) + ((sun * 30) >> 8);
+  LG = 212 + (((k4 + 4096) * 20) >> 12) + ((sun * 30) >> 8) - ((cloud * 40) >> 8);
   LWR = (sun * 14) >> 8;
-  LWB = (sun * 16) >> 8;
+  LWB = ((sun * 16) >> 8) - ((cloud * 12) >> 8);
   SHX = 3 * sun;
   SHY = 4 * sun;
   SHA = (sun * 150) >> 8;
   LA = 160;
   LK = 70 + ((sun * 90) >> 8);
-  const int32_t key = (LG << 10) | (LWR << 5) | LWB;
+  const int32_t key = (LG << 12) | ((LWR + 32) << 6) | (LWB + 32);
   if (key == LKEY) return;
   LKEY = key;
   for (int j = 0; j < 6 * 256; j++) {
