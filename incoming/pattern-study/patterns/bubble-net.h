@@ -1298,15 +1298,15 @@ static void drawLunge(int w) {
       int32_t a = 0;
       int32_t k = 0;
       if (u < 900) {
-        const int32_t e = ell(f, g, 0, 500 + ((u * 400) / 900), 300 + ((u * 200) / 900));
+        const int32_t e = ell(f, g, 0, 700 + ((u * 560) / 900), 420 + ((u * 280) / 900));
         if (e > -128) {
           a = ((e >= 128 ? 256 : e + 128) * (60 + ((u * 180) / 900))) >> 8;
           k = 1;
         }
       } else if (u < 1900) {
-        const int32_t lo = ell(f, g, -160, 840, 600);
-        const int32_t mo = ell(f, g, 60, 600, 460);
-        const int32_t up = ell(f, g, 540, 840, 300);
+        const int32_t lo = ell(f, g, -220, 1180, 840);
+        const int32_t mo = ell(f, g, 80, 840, 640);
+        const int32_t up = ell(f, g, 760, 1180, 420);
         if (lo > -128) {
           a = lo >= 128 ? 256 : lo + 128;
           k = 9;
@@ -1326,8 +1326,8 @@ static void drawLunge(int w) {
           }
         }
       } else if (u < 3400) {
-        const int32_t th = ell(f, g, -200, 1000, 760);
-        const int32_t up = ell(f, g, 600, 760, 280);
+        const int32_t th = ell(f, g, -280, 1400, 1060);
+        const int32_t up = ell(f, g, 840, 1060, 390);
         if (th > -128) {
           a = th >= 128 ? 256 : th + 128;
           const int32_t ag = g < 0 ? -g : g;
