@@ -796,13 +796,13 @@ void update(float dt, const InputFrame& input) {
 // each live sheet's inks, bleached by how long the sun has had them
 static void inks() {
   const int32_t k4 = k4s;
-  const int32_t rate = k4 < 0 ? ((k4 + 4096) * 961) >> 12 : 961 + ((k4 * 2883) >> 12);
+  const int32_t rate = k4 < 0 ? ((k4 + 4096) * 961) >> 12 : 961 + ((k4 * 7000) >> 12);
   for (int id = 1; id < 256; id++) {
     if (ref[id] <= 0) continue;
     int32_t age = now - sborn[id];
     if (age > 200000) age = 200000;
     int32_t f = (age * rate) >> 16;
-    if (f > 176) f = 176;
+    if (f > 208) f = 208;
     for (int k = 0; k < 3; k++) {
       const int32_t p = k == 0 ? sg[id] : k == 1 ? sc2[id] : sc3[id];
       const int j = id * 3 + k;

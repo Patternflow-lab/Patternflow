@@ -768,13 +768,13 @@ export function update(dt, input, params) {
 // each live sheet's inks, bleached by how long the sun has had them
 function inks(st) {
   const k4 = st.k4s;
-  const rate = k4 < 0 ? ((k4 + 4096) * 961) >> 12 : 961 + ((k4 * 2883) >> 12);
+  const rate = k4 < 0 ? ((k4 + 4096) * 961) >> 12 : 961 + ((k4 * 7000) >> 12);
   for (let id = 1; id < 256; id++) {
     if (st.ref[id] <= 0) continue;
     let age = st.now - st.sborn[id];
     if (age > 200000) age = 200000;
     let f = (age * rate) >> 16;
-    if (f > 176) f = 176;
+    if (f > 208) f = 208;
     for (let k = 0; k < 3; k++) {
       const p = k === 0 ? st.sg[id] : k === 1 ? st.sc2[id] : st.sc3[id];
       const j = id * 3 + k;
