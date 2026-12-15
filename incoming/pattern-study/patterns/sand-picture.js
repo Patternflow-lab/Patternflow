@@ -26,8 +26,9 @@ const STEP = 20; // ms a step
 const MAXP = 640; // grains in the water at most
 const MAXD = 8; // drips at most
 const PV = 64; // the sand one grain carries, Q8 of an LED
-const ROT = 90; // steps a turn-over takes
+const ROT = 60; // steps a turn-over takes
 const REACH = 14; // how wide a dome may grow either side of its drip
+const ENDQ = [2, 3, 5, 8]; // a turn comes when all but 1/q of the sand has run out
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -105,6 +106,7 @@ function newState() {
     dk: new Uint8Array(MAXD),
     dn: 0,
     cap: 3,
+    endQ: 8,
     phase: 0,
     since: 0,
     full: 1,
@@ -399,6 +401,7 @@ function seedDrips(st) {
   const hc = st.hc;
   st.dn = 0;
   st.cap = 1 + (rnd() % 4);
+  st.endQ = ENDQ[rnd() & 3];
   for (let n = 0; n < st.cap; n++) {
     let best = -1;
     let bv = 768;
@@ -574,7 +577,7 @@ function step(st, fast) {
       addDrip(st, best, 0);
     }
     st.since++;
-    if (left * 8 < st.full || (st.dn === 0 && most < 2 * PV) || st.since > 9000) {
+    if (left * st.endQ < st.full || (st.dn === 0 && most < 2 * PV) || st.since > 9000) {
       st.phase = 1;
       st.timer = fast ? 0 : 150 + (rnd() % 150);
       st.dn = 0;

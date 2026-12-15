@@ -43,8 +43,9 @@ constexpr int32_t STEP = 20;
 constexpr int MAXP = 640;
 constexpr int MAXD = 8;
 constexpr int32_t PV = 64;
-constexpr int32_t ROT = 90;
+constexpr int32_t ROT = 60;
 constexpr int REACH = 14;
+static const int32_t ENDQ[4] = {2, 3, 5, 8};
 constexpr int HW = 17;
 constexpr int HH = 33;
 
@@ -123,6 +124,7 @@ static int32_t dx[MAXD], dacc[MAXD], dc[MAXD];
 static uint8_t dk[MAXD];  // the sand each drip is running
 static int dn = 0;
 static int cap = 3;  // how many drips this turn runs out through
+static int32_t endQ = 8;  // the frame is turned once all but 1/endQ of the sand has run out
 static int phase = 0;
 static int32_t since = 0;
 static int32_t full = 1;
@@ -397,6 +399,7 @@ static void drips(int32_t rate, int32_t fineQ, int32_t domeS) {
 static void seedDrips() {
   dn = 0;
   cap = 1 + (int)(rnd() % 4u);
+  endQ = ENDQ[rnd() & 3u];
   for (int n = 0; n < cap; n++) {
     int best = -1;
     int32_t bv = 768;
@@ -571,7 +574,7 @@ static void step(bool fast) {
       addDrip(best, 0);
     }
     since++;
-    if (left * 8 < full || (dn == 0 && most < 2 * PV) || since > 9000) {
+    if (left * endQ < full || (dn == 0 && most < 2 * PV) || since > 9000) {
       phase = 1;
       timer = fast ? 0 : 150 + (int32_t)(rnd() % 150u);
       dn = 0;
@@ -628,6 +631,7 @@ void setup() {
   }
   dn = 0;
   cap = 3;
+  endQ = 8;
   phase = 0;
   since = 0;
   full = 1;
