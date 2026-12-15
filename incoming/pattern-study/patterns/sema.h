@@ -503,7 +503,7 @@ void draw() {
         if (cov > 0) {
           if (cov > 256) cov = 256;
           const int32_t lit = cosA(th - 40960);
-          int32_t v = 180 + ((lit * (20 + ((fl * 40) >> 8))) >> 14);
+          int32_t v = 168 + ((fl * 50) >> 8) + ((lit * (14 + (((256 - fl) * 40) >> 8))) >> 14);
           int32_t depth = (r * irm) >> 16;
           if (depth > 256) depth = 256;
           v += (((cosA(al2 << 3) * cf) >> 14) * depth) >> 8;

@@ -497,9 +497,10 @@ export function draw(display, params) {
         let cb = 0;
         if (cov > 0) {
           if (cov > 256) cov = 256;
-          // the cone lit from the upper left; the more it opens the more it faces the lamps
+          // the cone lit from the upper left: a hanging bell is shaded on its far side, and the further
+          // it opens the more it faces the lamps, brighter and more even
           const lit = cosA(th - 40960);
-          let v = 180 + ((lit * (20 + ((fl * 40) >> 8))) >> 14);
+          let v = 168 + ((fl * 50) >> 8) + ((lit * (14 + (((256 - fl) * 40) >> 8))) >> 14);
           // eight gores, deeper toward the hem, blurring as it turns faster
           let depth = (r * irm) >> 16;
           if (depth > 256) depth = 256;
