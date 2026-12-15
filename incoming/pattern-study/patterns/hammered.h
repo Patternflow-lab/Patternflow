@@ -638,7 +638,7 @@ static void step(int ms) {
     px = hx;
     py = hy;
     aim();
-    const int lim = interp3(6000, 3000, 1100, k3s);
+    const int lim = interp3(4000, 3000, 1100, k3s);
     if (hard >= lim) startAnneal();
   }
 }
