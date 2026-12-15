@@ -9,16 +9,21 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. setup() works out the cortex under every LED of one quarter of the
-// panel once, by an integer log and a CORDIC (the other quarters are
-// mirrors), into four tables of 8 KB from PFMem. Each frame the colour washes
-// and the small lights are stamped on a half-size grid, 48 KB from PFMem, and
-// read back by bilinear steps of a quarter. A LED then pays, for each running
-// wave, one squared distance on the cortex and a compare against the wave's
-// rings; only the LEDs within a dozen LEDs of a front go on to the teeth, an
-// eight-step division pair (a square root far from a small wave) and one
-// CORDIC for the angle. No libm call runs after setup(), and the statics
-// come to about 9 KB. The clocks are 32-bit integers that wrap by themselves.
+// Cost. setup() works out the cortex under the middle of each cell of a 32 by
+// 64 half grid, by an integer log and a CORDIC, and the LEDs per cortex unit
+// under each LED of the lower half (the upper half is its mirror). The colour
+// washes and the small lights drift a tenth of a cell a second, so each frame
+// stamps them again on one row of cells in four. Each running wave walks the
+// cells of its own half of the field once: a squared distance on the cortex
+// gives the blind patch and the spent tissue, and near the front one division
+// (a square root far from a small wave) and one quick arctangent give how far
+// past the front the cell is and where along it, kept in 16 bits. A cell is
+// marked only when its middle lies near the toothed line, and only the LEDs
+// of marked cells read their four cells by steps of a quarter and draw the
+// teeth. The background is read back two LEDs at a time from cells packed ten
+// bits a colour. No libm call runs after setup(). The tables from PFMem come
+// to about 118 KB and the statics to about 30 KB. The clocks are 32-bit
+// integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -43,6 +48,7 @@ constexpr int NL = 30;
 constexpr int UMIN = 1159;
 constexpr int UMAX = 3670;
 constexpr int NEVER = 30000;
+constexpr int TQM = 24;  // how far an LED can sit from its cell's middle, LED/16, with room to spare
 static const int NFT[5] = {1, 2, 2, 3, 4};
 static const int CAT[16] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1, 1, 0};
 static const int L2T[65] = {0, 1466, 2909, 4331, 5732, 7112, 8473, 9814, 11136, 12440, 13727, 14996, 16248, 17484, 18704, 19909, 21098, 22272, 23433, 24579, 25711, 26830, 27936, 29029, 30109, 31178, 32234, 33279, 34312, 35334, 36346, 37346, 38336, 39316, 40286, 41246, 42196, 43137, 44068, 44990, 45904, 46809, 47705, 48593, 49472, 50344, 51207, 52063, 52911, 53751, 54584, 55410, 56229, 57040, 57845, 58643, 59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794, 65536};
@@ -62,21 +68,25 @@ int16_t CU[32 * 32], CV[32 * 32];
 uint16_t CI[32 * 32], CMT[32 * 32];
 int STW[257], STL[257];
 int PRO[256 * 3];
-uint32_t RB0[32], RB1[32], RCP[64];
-int XA[64], XB[64], XW[64], YA[128], YB[128], YW[128];
-int RCQ[32 * 32], RCV[32 * 32];
+uint32_t RB0[34], RB1[34], RCP[64];
+int YA[128], YB[128], YW[128];
+int RQ[32 * 32];
+int16_t TA[32 * 32], TQ[32 * 32];
 int pg4 = -1, pec = 0, rpe = -1, rlam = -1, ra0 = -1;
 
 uint16_t* TM = nullptr; // LEDs per cortex unit under each LED of the lower right quarter, Q4
+uint8_t* TT = nullptr;  // the height of the teeth under each LED, LED/16
 int32_t* VA = nullptr;  // the washes on the half grid
 int32_t* VL = nullptr;  // the small lights on the half grid
 uint32_t* BG = nullptr; // the background with the blind patch over it, ten bits a colour
+uint32_t* BB = nullptr; // the washes and lights together, ten bits a colour
+bool vfull = true;
+int dc = 0;
 uint8_t* CM = nullptr;  // per cell, the fronts that pass near
 uint8_t* SM = nullptr;  // per cell, the waves that have spent the tissue there
-int16_t* EV = nullptr;  // per cell and wave near a front, how far past it, Q10
-int16_t* PV = nullptr;  // and where along it, 256 to a tooth
+int16_t* DK = nullptr;  // per wave and cell of its half, how far from its start, Q10
+int16_t* AK = nullptr;  // and in what direction, 32768 to a turn
 uint16_t* BL = nullptr; // per cell, the deepest blind patch over it
-uint8_t* VM = nullptr;  // per cell, the waves whose EV and PV it holds this frame
 
 uint32_t rs = 1u;
 int seedv = 0;
@@ -213,18 +223,8 @@ static void buildTables() {
     const int P = 4 * i - 57;
     CFC[i] = P <= 0 ? 0 : P >= 9 ? 256 : (P * 256) / 9;
   }
-  // the quarter steps between cells: for each LED column and row, the two
-  // cells it lies between and their weights, three to the nearer
-  for (int x = 0; x < 64; x++) {
-    const int odd = x & 1;
-    int a = odd ? x >> 1 : (x >> 1) - 1;
-    int b = a + 1;
-    if (a < 0) a = 0;
-    if (b > 31) b = 31;
-    XA[x] = a;
-    XB[x] = b;
-    XW[x] = odd ? 3 : 1;
-  }
+  // the quarter steps between cells: for each LED row, the two rows of
+  // cells it lies between and the weight of the first, three to the nearer
   for (int y = 0; y < 128; y++) {
     const int odd = y & 1;
     int a = odd ? y >> 1 : (y >> 1) - 1;
@@ -276,6 +276,22 @@ static void spawn(int k, int u0, int v0, int s) {
   }
   // the seam of the teeth goes where the wave leaves the panel first
   fsm[k] = u0 > 2400 ? 1 : 0;
+  // The wave never moves its start, so how far each cell of its half lies
+  // from the start on the cortex, and in what direction, holds for its life.
+  const int o = k * 2048;
+  const bool pos = s > 0;
+  for (int j = 0; j < 64; j++) {
+    const int row = (j >= 32 ? j - 32 : 31 - j) * 32;
+    const int sv = j >= 32 ? 1 : -1;
+    for (int m = 14; m < 32; m++) {
+      const int ci = row + m;
+      const int du = CU[ci] - u0;
+      const int dv = sv * CV[ci] - v0;
+      const int c = o + j * 32 + (pos ? m : 31 - m);
+      DK[c] = (int16_t)isqrt(du * du + dv * dv);
+      AK[c] = (int16_t)((fsm[k] ? fatan(-du, -dv) : fatan(du, dv)) >> 1);
+    }
+  }
 }
 
 static int onsetU() {
@@ -328,16 +344,17 @@ static void opening() {
 
 void setup() {
   if (!TM) TM = (uint16_t*)PFMem::alloc((size_t)64 * 64 * sizeof(uint16_t));
+  if (!TT) TT = (uint8_t*)PFMem::alloc((size_t)64 * 64);
   if (!VA) VA = (int32_t*)PFMem::alloc((size_t)32 * 64 * 3 * sizeof(int32_t));
   if (!VL) VL = (int32_t*)PFMem::alloc((size_t)32 * 64 * 3 * sizeof(int32_t));
   if (!BG) BG = (uint32_t*)PFMem::alloc((size_t)32 * 64 * sizeof(uint32_t));
+  if (!BB) BB = (uint32_t*)PFMem::alloc((size_t)32 * 64 * sizeof(uint32_t));
   if (!CM) CM = (uint8_t*)PFMem::alloc((size_t)32 * 64);
   if (!SM) SM = (uint8_t*)PFMem::alloc((size_t)32 * 64);
-  if (!EV) EV = (int16_t*)PFMem::alloc((size_t)32 * 64 * NFM * sizeof(int16_t));
-  if (!PV) PV = (int16_t*)PFMem::alloc((size_t)32 * 64 * NFM * sizeof(int16_t));
+  if (!DK) DK = (int16_t*)PFMem::alloc((size_t)2048 * NFM * sizeof(int16_t));
+  if (!AK) AK = (int16_t*)PFMem::alloc((size_t)2048 * NFM * sizeof(int16_t));
   if (!BL) BL = (uint16_t*)PFMem::alloc((size_t)32 * 64 * sizeof(uint16_t));
-  if (!VM) VM = (uint8_t*)PFMem::alloc((size_t)32 * 64);
-  if (!TM || !VA || !VL || !BG || !CM || !SM || !EV || !PV || !BL || !VM) return;
+  if (!TM || !VA || !VL || !BG || !CM || !SM || !DK || !AK || !BL) return;
   buildTables();
   for (int k = 0; k < NFM; k++) {
     act[k] = fs[k] = fu[k] = fv[k] = fR[k] = fc[k] = fend[k] = fab[k] = fsm[k] = fw[k] = 0;
@@ -367,6 +384,8 @@ void setup() {
   shv = 0;
   nf = 3;
   pg4 = rpe = rlam = ra0 = -1;
+  vfull = true;
+  dc = 0;
   pec = 0;
   first = true;
   tr = 0u;
@@ -453,11 +472,17 @@ void update(float dt, const InputFrame& input) {
   advance(dt);
 }
 
-// the view: washes and lights on a half-size grid
-static void view() {
-  for (int i = 0; i < 32 * 64 * 3; i++) {
-    VA[i] = 0;
-    VL[i] = 0;
+// The view: washes and lights on a half-size grid, and the two together,
+// packed ten bits a colour. They drift a tenth of a cell a second, so each
+// frame works out one row in four, ph to 3 apart, or every row when ph is -1.
+static void view(int ph) {
+  const int sj = ph < 0 ? 1 : 4;
+  const int j00 = ph < 0 ? 0 : ph;
+  for (int j = j00; j < 64; j += sj) {
+    for (int o = j * 96; o < j * 96 + 96; o++) {
+      VA[o] = 0;
+      VL[o] = 0;
+    }
   }
   for (int b = 0; b < NB; b++) {
     const int R8 = br[b];
@@ -475,7 +500,7 @@ static void view() {
     const int c0 = WASH[b * 3];
     const int c1 = WASH[b * 3 + 1];
     const int c2 = WASH[b * 3 + 2];
-    for (int j = j0; j <= j1; j++) {
+    for (int j = ph < 0 ? j0 : j0 + ((ph - j0) & 3); j <= j1; j += sj) {
       const int dy = (j << 8) + 128 - cy;
       for (int i = i0; i <= i1; i++) {
         const int dx = (i << 8) + 128 - cx;
@@ -507,7 +532,7 @@ static void view() {
     const int c0 = (LITE[lc] * tw) >> 8;
     const int c1 = (LITE[lc + 1] * tw) >> 8;
     const int c2 = (LITE[lc + 2] * tw) >> 8;
-    for (int j = j0; j <= j1; j++) {
+    for (int j = ph < 0 ? j0 : j0 + ((ph - j0) & 3); j <= j1; j += sj) {
       const int dy = (j << 8) + 128 - cy;
       for (int i = i0; i <= i1; i++) {
         const int dx = (i << 8) + 128 - cx;
@@ -519,6 +544,18 @@ static void view() {
         VL[o + 1] += c1 * p;
         VL[o + 2] += c2 * p;
       }
+    }
+  }
+  for (int j = j00; j < 64; j += sj) {
+    for (int c = j * 32; c < j * 32 + 32; c++) {
+      const int o = c * 3;
+      int c0 = (VA[o] >> 8) + (VL[o] >> 8);
+      int c1 = (VA[o + 1] >> 8) + (VL[o + 1] >> 8);
+      int c2 = (VA[o + 2] >> 8) + (VL[o + 2] >> 8);
+      if (c0 > 255) c0 = 255;
+      if (c1 > 255) c1 = 255;
+      if (c2 > 255) c2 = 255;
+      BB[c] = (uint32_t)c0 | ((uint32_t)c1 << 10) | ((uint32_t)c2 << 20);
     }
   }
 }
@@ -575,7 +612,9 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  view();
+  view(vfull ? -1 : dc);
+  vfull = false;
+  dc = (dc + 1) & 3;
   const int pe = profile();
   const int g3 = k3s;
   const int D = (41722 * lam) >> 10;
@@ -583,109 +622,85 @@ void draw() {
   // the arc's weight: a faint thread with no teeth, a heavy line with tall ones
   const int wt = 80 + (((k4s + 4096) * 200) >> 12);
 
-  // How far from a front, on the cortex, a cell can still be lit by its
-  // teeth; and three LEDs further, how far it has to know where the front is
-  // for the LEDs round a lit cell to step to it.
+  // The height of the teeth at each cell and each LED, how close to the
+  // toothed line a cell's middle has to be for one of its four LEDs to be
+  // lit, and so how far from the front, on the cortex, a cell can be lit.
   if (pe != rpe || lam != rlam || A0 != ra0) {
     rpe = pe;
     rlam = lam;
     ra0 = A0;
     for (int c = 0; c < 32 * 32; c++) {
-      RCQ[c] = ((pe + teethh(A0, CMT[c]) + 24) * CI[c] * 5) >> 10;
-      RCV[c] = RCQ[c] + ((CI[c] * 3) >> 4);
+      const int a = teethh(A0, CMT[c]);
+      TA[c] = (int16_t)a;
+      TQ[c] = (int16_t)(pe + TQM + (a > 0 ? (48 * a) / ((lam * CMT[c]) >> 10) : 0));
+      RQ[c] = (((TQ[c] + a + 1) * CI[c]) >> 8) + 2;
     }
+    for (int i = 0; i < 64 * 64; i++) TT[i] = (uint8_t)teethh(A0, TM[i]);
   }
 
-  // Each wave lays over the half grid, in its own half of the field: its
-  // blind patch, the tissue it has spent (where another wave's arc stops),
-  // the band its front passes through, and near that, how far past the front
-  // each cell is and where along it, so an LED only steps between cells.
+  // Each wave lays over the cells of its own half of the field its blind
+  // patch, the tissue it has spent (where another wave's arc stops), and the
+  // cells whose middle lies near its toothed line.
   for (int c = 0; c < 32 * 64; c++) {
     BL[c] = 0;
     CM[c] = 0;
     SM[c] = 0;
-    VM[c] = 0;
   }
   int fk[NFM];
   int nk = 0;
-  int fade[NFM], RD[NFM], IR2[NFM], JT[NFM], SAME[NFM];
+  int fade[NFM], RW[NFM], RD[NFM], SAME[NFM];
   for (int k = 0; k < NFM; k++) {
-    fade[k] = RD[k] = IR2[k] = JT[k] = SAME[k] = 0;
+    fade[k] = RW[k] = RD[k] = SAME[k] = 0;
     if (!act[k]) continue;
     fk[nk++] = k;
     const int R = fR[k] >> 14;
-    const int r2 = R * R;
     const int rr = R - 40 > 0 ? R - 40 : 0;
     const int rt = R - T10 > 0 ? R - T10 : 0;
     const int rh = R - T10 - H10 > 0 ? R - T10 - H10 : 0;
     const int rf = R - T10 - H10 - 300 > 0 ? R - T10 - H10 - 300 : 0;
-    const int rr2 = rr * rr;
-    const int rt2 = rt * rt;
-    const int rh2 = rh * rh;
-    const int rf2 = rf * rf;
-    const int iR = r2 > rr2 ? (1 << 24) / (r2 - rr2) : 0;
-    const int iH = rt2 > rh2 ? (1 << 24) / (rt2 - rh2) : 0;
+    const int iR = R > rr ? (1 << 16) / (R - rr) : 0;
+    const int iH = rt > rh ? (1 << 16) / (rt - rh) : 0;
     const int ab = fab[k];
     const int ae = ab + 200;
-    const int ab2 = ab * ab;
-    const int ae2 = ae * ae;
-    const int iA = (1 << 24) / (ae2 - ab2);
     int f = R < 120 ? (R * 256) / 120 : 256;
     if (R > ab) f = R > ae ? 0 : (f * (ae - R)) / 200;
     fade[k] = f;
-    RD[k] = (R << 12) / D;
-    IR2[k] = (1 << 20) / (2 * R + 1);
-    JT[k] = RD[k] << 4;
+    RW[k] = R;
+    const int rd = (R << 12) / D;
+    RD[k] = rd;
     const int bit = 1 << k;
     const bool pos = fs[k] > 0;
-    const int u0 = fu[k];
-    const int v0 = fv[k];
+    const int16_t* dk = DK + k * 2048;
+    const int16_t* ak = AK + k * 2048;
     for (int j = 0; j < 64; j++) {
       const int row = (j >= 32 ? j - 32 : 31 - j) * 32;
-      const int sv = j >= 32 ? 1 : -1;
-      // m counts cells out from the meridian on the wave's side; the column
-      // just past it only knows the front, for the LEDs that step to it
-      for (int m = 14; m < 32; m++) {
+      // m counts cells out from the meridian on the wave's side
+      for (int m = 15; m < 32; m++) {
         const int c = j * 32 + (pos ? m : 31 - m);
-        const int ci = row + m;
-        const int du = CU[ci] - u0;
-        const int dv = sv * CV[ci] - v0;
-        const int d2 = du * du + dv * dv;
-        if (f) {
-          const int rv = RCV[ci];
-          const int hv = R + rv;
-          const int lv = R - rv;
-          if (d2 < hv * hv && (lv <= 0 || d2 > lv * lv)) {
-            VM[c] |= (uint8_t)bit;
-            // the distance past the front, by two divisions near it and a square root far off
-            int e;
-            if (d2 > 4 * r2) {
-              e = isqrt(d2) - R;
-            } else {
-              const int X = d2 - r2;
-              const int e1 = ((X >> 4) * IR2[k]) >> 16;
-              e = X / (2 * R + 1 + e1);
-            }
-            EV[c * NFM + k] = (int16_t)(e > 32767 ? 32767 : e);
-            const int ph = fsm[k] ? fatan(-du, -dv) : fatan(du, dv);
-            PV[c * NFM + k] = (int16_t)((ph * RD[k]) >> 12);
-            const int rc = RCQ[ci];
-            const int hi = R + rc;
-            const int lo = R - rc;
-            if (m > 14 && d2 < hi * hi && (lo <= 0 || d2 > lo * lo)) CM[c] |= (uint8_t)bit;
-          }
-        }
-        if (m > 14 && d2 < r2) {
-          if (d2 >= rh2) {
+        const int d = dk[c];
+        if (d < R) {
+          if (d >= rh) {
             int b;
-            if (d2 >= rr2) b = ((r2 - d2) * iR) >> 16;
-            else if (d2 >= rt2) b = 256;
-            else b = ((d2 - rh2) * iH) >> 16;
-            if (d2 > ab2) b = d2 >= ae2 ? 0 : (b * (((ae2 - d2) * iA) >> 16)) >> 8;
+            if (d >= rr) b = ((R - d) * iR) >> 8;
+            else if (d >= rt) b = 256;
+            else b = ((d - rh) * iH) >> 8;
+            if (d > ab) b = d >= ae ? 0 : (b * (((ae - d) * 327) >> 8)) >> 8;
             b = (b * CFC[m]) >> 8;
             if (b > BL[c]) BL[c] = (uint16_t)b;
           }
-          if (d2 > rf2 && d2 < ae2) SM[c] |= (uint8_t)bit;
+          if (d > rf && d < ae) SM[c] |= (uint8_t)bit;
+        }
+        if (f) {
+          const int e = d - R;
+          const int ci = row + m;
+          const int rq = RQ[ci];
+          if (e < rq && e > -rq) {
+            // the toothed line through the middle of the cell
+            const int tri = (((ak[c] * rd) >> 11) & 255) - 128;
+            int el = ((e * CMT[ci]) >> 10) - ((TA[ci] * (2 * (tri < 0 ? -tri : tri) - 128)) >> 7);
+            if (el < 0) el = -el;
+            if (el < TQ[ci]) CM[c] |= (uint8_t)bit;
+          }
         }
       }
     }
@@ -706,6 +721,11 @@ void draw() {
     const int byo = 24 + ((SIN[((j * 56) + bb2) & 1023] * 8) >> 14);
     for (int i = 0; i < 32; i++) {
       const int c = j * 32 + i;
+      const int blind = BL[c];
+      if (blind <= 0) {
+        BG[c] = BB[c];
+        continue;
+      }
       const int o = c * 3;
       const int a0 = VA[o] >> 8;
       const int a1 = VA[o + 1] >> 8;
@@ -713,26 +733,23 @@ void draw() {
       int c0 = a0 + (VL[o] >> 8);
       int c1 = a1 + (VL[o + 1] >> 8);
       int c2 = a2 + (VL[o + 2] >> 8);
-      const int blind = BL[c];
-      if (blind > 0) {
-        // what the blind patch shows
-        const int lum = (a0 * 77 + a1 * 150 + a2 * 29) >> 8;
-        const int fg = ((lum * 100) >> 8) + byo + ((SIN[((i * 80) + bb1) & 1023] * 8) >> 14);
-        int f0, f1, f2;
-        if (g3 < 0) {
-          const int m = -g3;
-          f0 = (a0 * m + fg * (4096 - m)) >> 12;
-          f1 = (a1 * m + fg * (4096 - m)) >> 12;
-          f2 = (a2 * m + (fg + 3) * (4096 - m)) >> 12;
-        } else {
-          f0 = (fg * (4096 - g3) + 2 * g3) >> 12;
-          f1 = (fg * (4096 - g3) + 2 * g3) >> 12;
-          f2 = ((fg + 3) * (4096 - g3) + 3 * g3) >> 12;
-        }
-        c0 = (c0 * (256 - blind) + f0 * blind) >> 8;
-        c1 = (c1 * (256 - blind) + f1 * blind) >> 8;
-        c2 = (c2 * (256 - blind) + f2 * blind) >> 8;
+      // what the blind patch shows
+      const int lum = (a0 * 77 + a1 * 150 + a2 * 29) >> 8;
+      const int fg = ((lum * 100) >> 8) + byo + ((SIN[((i * 80) + bb1) & 1023] * 8) >> 14);
+      int f0, f1, f2;
+      if (g3 < 0) {
+        const int m = -g3;
+        f0 = (a0 * m + fg * (4096 - m)) >> 12;
+        f1 = (a1 * m + fg * (4096 - m)) >> 12;
+        f2 = (a2 * m + (fg + 3) * (4096 - m)) >> 12;
+      } else {
+        f0 = (fg * (4096 - g3) + 2 * g3) >> 12;
+        f1 = (fg * (4096 - g3) + 2 * g3) >> 12;
+        f2 = ((fg + 3) * (4096 - g3) + 3 * g3) >> 12;
       }
+      c0 = (c0 * (256 - blind) + f0 * blind) >> 8;
+      c1 = (c1 * (256 - blind) + f1 * blind) >> 8;
+      c2 = (c2 * (256 - blind) + f2 * blind) >> 8;
       if (c0 > 255) c0 = 255;
       if (c1 > 255) c1 = 255;
       if (c2 > 255) c2 = 255;
@@ -748,9 +765,13 @@ void draw() {
     const int r2 = (j < 63 ? j + 1 : 63) * 32;
     for (int i = 0; i < 32; i++) {
       const uint32_t m3 = BG[r1 + i] * 3u;
-      RB0[i] = ((BG[r0 + i] + m3) >> 2) & 0x0ff3fcffu;
-      RB1[i] = ((m3 + BG[r2 + i]) >> 2) & 0x0ff3fcffu;
+      RB0[i + 1] = ((BG[r0 + i] + m3) >> 2) & 0x0ff3fcffu;
+      RB1[i + 1] = ((m3 + BG[r2 + i]) >> 2) & 0x0ff3fcffu;
     }
+    RB0[0] = RB0[1];
+    RB1[0] = RB1[1];
+    RB0[33] = RB0[32];
+    RB1[33] = RB1[32];
     for (int h2 = 0; h2 < 2; h2++) {
       const int y = 2 * j + h2;
       const uint32_t* RB = h2 ? RB1 : RB0;
@@ -760,9 +781,9 @@ void draw() {
       const int wb = 4 - wa;
       const int yy = y >= 64 ? y - 64 : 63 - y;
       for (int i = 0; i < 32; i++) {
-        const uint32_t rm = RB[i] * 3u;
-        RCP[2 * i] = RB[i > 0 ? i - 1 : 0] + rm;
-        RCP[2 * i + 1] = rm + RB[i < 31 ? i + 1 : 31];
+        const uint32_t rm = RB[i + 1] * 3u;
+        RCP[2 * i] = RB[i] + rm;
+        RCP[2 * i + 1] = rm + RB[i + 2];
       }
       const int crow = j * 32;
       const int tr = yy * 64;
@@ -776,13 +797,10 @@ void draw() {
           const int ib = h ? (i < 31 ? i + 1 : 31) : i;
           const int xa = h ? 3 : 1;
           const int xb = 4 - xa;
-          // the waves the four cells round this LED all know
-          const int ok = cm & VM[ja * 32 + ia] & VM[ja * 32 + ib] & VM[jb * 32 + ia] & VM[jb * 32 + ib];
-          if (!ok) continue;
-          const int caa = (ja * 32 + ia) * NFM;
-          const int cab = (ja * 32 + ib) * NFM;
-          const int cba = (jb * 32 + ia) * NFM;
-          const int cbb = (jb * 32 + ib) * NFM;
+          const int caa = ja * 32 + ia;
+          const int cab = ja * 32 + ib;
+          const int cba = jb * 32 + ia;
+          const int cbb = jb * 32 + ib;
           const int waa = wa * xa;
           const int wab = wa * xb;
           const int wba = wb * xa;
@@ -791,35 +809,36 @@ void draw() {
           int c0 = (int)((P & 1023u) >> 2);
           int c1 = (int)((P >> 12) & 255u);
           int c2 = (int)((P >> 22) & 255u);
-          for (int q = ok; q; q &= q - 1) {
+          for (int q = cm; q; q &= q - 1) {
           const int k = __builtin_ctz((unsigned)q);
           if (cs & SAME[k]) continue;
           const bool pos = fs[k] > 0;
           // the teeth: their height on the cortex, faded where they would be finer than the LEDs
-          const int M4 = TM[tr + (pos ? x : 63 - x)];
-          const int a = teethh(A0, M4);
-          const int e = (EV[caa + k] * waa + EV[cab + k] * wab + EV[cba + k] * wba + EV[cbb + k] * wbb) >> 4;
+          const int xm = tr + (pos ? x : 63 - x);
+          const int M4 = TM[xm];
+          const int a = TT[xm];
+          const int16_t* dk = DK + k * 2048;
+          const int16_t* ak = AK + k * 2048;
+          const int e = ((dk[caa] * waa + dk[cab] * wab + dk[cba] * wba + dk[cbb] * wbb) >> 4) - RW[k];
           int el = (e * M4) >> 10;
           const int lim = pe + a;
           if (el >= lim || el <= -lim) continue;
           // where along the front, stepped across the seam behind the wave's start
-          const int jt = JT[k];
-          const int jh = jt >> 1;
-          const int p0 = PV[caa + k];
-          int p1 = PV[cab + k];
-          int p2 = PV[cba + k];
-          int p3 = PV[cbb + k];
-          if (p1 - p0 > jh) p1 -= jt;
-          else if (p0 - p1 > jh) p1 += jt;
-          if (p2 - p0 > jh) p2 -= jt;
-          else if (p0 - p2 > jh) p2 += jt;
-          if (p3 - p0 > jh) p3 -= jt;
-          else if (p0 - p3 > jh) p3 += jt;
-          const int p8 = (p0 * waa + p1 * wab + p2 * wba + p3 * wbb) >> 4;
+          const int a0 = ak[caa];
+          int a1 = ak[cab];
+          int a2 = ak[cba];
+          int a3 = ak[cbb];
+          if (a1 - a0 > 16384) a1 -= 32768;
+          else if (a0 - a1 > 16384) a1 += 32768;
+          if (a2 - a0 > 16384) a2 -= 32768;
+          else if (a0 - a2 > 16384) a2 += 32768;
+          if (a3 - a0 > 16384) a3 -= 32768;
+          else if (a0 - a3 > 16384) a3 += 32768;
+          const int p8 = (((a0 * waa + a1 * wab + a2 * wba + a3 * wbb) >> 4) * RD[k]) >> 11;
           const int tri = (p8 & 255) - 128;
           const int tz = tri < 0 ? -tri : tri;
           el -= (a * (2 * tz - 128)) >> 7;
-          if (el <= -128 || el >= 128) continue;
+          if (el <= -pe || el >= pe) continue;
           const int pi = (el + 128) * 3;
           const int sh = 150 + ((SIN[(p8 * 4 + shv) & 1023] * 106) >> 14);
           const int v = (((fade[k] * sh * CF[pos ? x : 63 - x]) >> 16) * wt) >> 8;
