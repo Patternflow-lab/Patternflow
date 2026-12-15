@@ -54,7 +54,7 @@ constexpr int32_t FULL = 3;      // a white cell holding this many stops hunting
 constexpr int32_t HOLD = 5;      // and it takes in no more than this
 constexpr int32_t TOUCH = 300;   // white cells nearer than this, in 16ths of an LED, turn away from each other
 constexpr int32_t MINB = 3;      // bacteria drift in, a few together, while fewer than this are free
-constexpr int32_t NGR = 10;      // granules in a white cell
+constexpr int32_t NGR = 16;      // granules in a white cell
 constexpr int32_t RPN = 660;
 constexpr int32_t HZR = 8;   // the scent's sprite reaches this many LEDs at most
 constexpr int32_t RM = 16;   // a white cell is drawn over a box this many LEDs each way at most
@@ -98,7 +98,7 @@ static int32_t ha_[NH], hx_[NH], hy_[NH], hd_[NH], hT_[NH], hold_[NH], hph_[NH],
 static int32_t pol_[NH];  // how drawn out along its heading, 0..256
 static int32_t hgx_[NH], hgy_[NH];  // the bacteria's pull, as last summed
 static int32_t pa_[NH * NK], pr_[NH * NK];
-static int32_t gq_[NH * NGR], gp_[NH * NGR];  // granules: angle and depth
+static int32_t gq_[NH * NGR], gp_[NH * NGR], gt_[NH * NGR];  // granules: angle, depth and how far through its glint
 
 static bool ready() { return FB != nullptr && SPR != nullptr; }
 
@@ -247,6 +247,7 @@ static void placeHunter(int32_t h) {
   for (int32_t g = 0; g < NGR; g++) {
     gq_[h * NGR + g] = rndInt(4096);
     gp_[h * NGR + g] = 60 + rndInt(140);
+    gt_[h * NGR + g] = rndInt(4096);
   }
 }
 
@@ -339,11 +340,11 @@ static void hunt(int32_t h, int32_t reach) {
     pa_[o + k] = a - (a >> 6) - (a > 0 ? 1 : 0);
   }
   if (--hT_[h] <= 0) {
-    hT_[h] = 8 + rndInt(16);
+    hT_[h] = 6 + rndInt(12);
     const int32_t at = (hd_[h] + rndInt(spread * 2 + 1) - spread) & 4095;
     const int32_t kc = (at + 64) >> 7;
     const int32_t amp = 360 + rndInt(360);
-    for (int32_t j = -3; j <= 3; j++) {
+    for (int32_t j = -2; j <= 2; j++) {
       const int32_t k = (kc + j) & (NK - 1);
       const int32_t v = pa_[o + k] + ((amp * BUMP[j < 0 ? -j : j]) >> 8);
       pa_[o + k] = v > 1600 ? 1600 : v;
@@ -357,8 +358,16 @@ static void hunt(int32_t h, int32_t reach) {
     const int32_t c1 = SIN[(th - hd_[h] + 1024) & 4095];
     const int32_t c2 = SIN[((th - hd_[h]) * 2 + 1024) & 4095];
     int32_t r = R0 + pa_[o + k] + ((SIN[(th * 5 + hph_[h]) & 4095] * 40) >> 14);
-    r += (((c2 * 300) >> 14) * pol_[h]) >> 8;
-    if (c1 < 0) r += (((c1 * 260) >> 14) * pol_[h]) >> 8;
+    // a broad front, a waist, and a narrow tail behind
+    int32_t shape = ((c2 * 200) >> 14) + (c1 > 0 ? (c1 * 260) >> 14 : 0);
+    if (c1 < 0) {
+      int32_t t = -c1 >> 6;
+      t = (t * t) >> 8;
+      t = (t * t) >> 8;
+      t = (t * t) >> 8;
+      shape += (t * 560) >> 8;
+    }
+    r += (shape * pol_[h]) >> 8;
     TMP[k] = r;
     S += r * r;
   }
@@ -392,7 +401,8 @@ static void hunt(int32_t h, int32_t reach) {
   for (int32_t g = 0; g < NGR; g++) {
     const int32_t i = h * NGR + g;
     gq_[i] = (gq_[i] + rndInt(21) - 10) & 4095;
-    gp_[i] = clampI(gp_[i] + rndInt(7) - 3, 50, 200);
+    gp_[i] = clampI(gp_[i] + rndInt(7) - 3, 50, 190);
+    gt_[i] = (gt_[i] + 30 + g * 5) & 4095;
   }
 }
 
@@ -761,12 +771,14 @@ static void hunter(int32_t h) {
     if (r < rmin) rmin = r;
   }
   const int32_t R = (rmax >> 8) + 2 > RM ? RM : (rmax >> 8) + 2;
+  const int32_t hd = hd_[h];
+  const int32_t ph = hph_[h] * 3;
   const int32_t cx = hx_[h];
   const int32_t cy = hy_[h];
   const int32_t X0 = cx >> 8;
   const int32_t Y0 = cy >> 8;
   // inside the inner circle the rim is out of reach and no veil runs; past the outer one nothing shows
-  const int32_t rin = (rmin >> 4) - 26;
+  const int32_t rin = (rmin >> 4) - 40;
   const int32_t in2 = rin > 0 ? rin * rin : -1;
   const int32_t rout = (rmax >> 4) + 14 > 255 ? 255 : (rmax >> 4) + 14;
   const int32_t out2 = rout * rout;
@@ -778,7 +790,7 @@ static void hunter(int32_t h) {
       const int32_t d2 = dx * dx + dy * dy;
       if (d2 >= out2) continue;
       if (d2 < in2) {
-        mix(X0 + u, Y0 + v, 46, 52, 80, a);
+        mix(X0 + u, Y0 + v, 62, 68, 98, a);
         continue;
       }
       const int32_t n = d2 >> 6;
@@ -787,22 +799,28 @@ static void hunter(int32_t h) {
       const int32_t rb = radiusAt(o, th) >> 4;
       const int32_t e = rb - d;
       if (e < -14) continue;
-      const int32_t m = e < 26 ? MEM[e + 14] : 0;
+      // the rim is brightest and ruffled across the front, faint along the tail
+      const int32_t c = SIN[(th - hd + 1024) & 4095];
+      const int32_t front = c > 0 ? c >> 6 : 0;
+      const int32_t wob = (SIN[(th * 7 + ph) & 4095] + 16384) >> 7;
+      int32_t m = e < 26 ? MEM[e + 14] : 0;
+      m = (m * (90 + ((front * 166) >> 8))) >> 8;
+      m = (m * (256 - ((front * wob) >> 9))) >> 8;
       if (e >= 0) {
-        // the body: a thin veil where the edge has run out ahead of it
+        // the body, and a thin dim veil where the edge has run out ahead of it
         const int32_t k = th >> 7;
-        const int32_t veil = pa_[o + k] >> 4 > 26 ? 26 : pa_[o + k] >> 4;
-        int32_t r = 46;
-        int32_t g = 52;
-        int32_t b = 80;
+        const int32_t veil = pa_[o + k] >> 4 > 40 ? 40 : pa_[o + k] >> 4;
+        int32_t r = 62;
+        int32_t g = 68;
+        int32_t b = 98;
         if (e < veil) {
-          r = 22;
-          g = 26;
-          b = 42;
+          r = 26;
+          g = 30;
+          b = 48;
         }
-        r += (200 * m) >> 8;
-        g += (210 * m) >> 8;
-        b += (250 * m) >> 8;
+        r += (215 * m) >> 8;
+        g += (225 * m) >> 8;
+        b += (255 * m) >> 8;
         mix(X0 + u, Y0 + v, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b, a);
       } else {
         add(X0 + u, Y0 + v, 170, 180, 230, (m * a) >> 8);
@@ -816,7 +834,8 @@ static void hunter(int32_t h) {
     const int32_t rr = (radiusAt(o, th) * gp_[i]) >> 8;
     const int32_t gx = cx + ((SIN[th] * rr) >> 14);
     const int32_t gy = cy - ((SIN[(th + 1024) & 4095] * rr) >> 14);
-    blob(gx, gy, 22, 130, 140, 180, (a * 110) >> 8);
+    const int32_t tw = (SIN[gt_[i]] + 16384) >> 7;
+    blob(gx, gy, 20, 180, 190, 225, (a * (40 + ((tw * 130) >> 8))) >> 8);
   }
   // the nucleus: three lobes across the heading, bent back at the ends
   const int32_t nd = hnd_[h];

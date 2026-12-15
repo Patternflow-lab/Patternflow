@@ -37,7 +37,7 @@ const FULL = 3; // a white cell holding this many stops hunting
 const HOLD = 5; // and it takes in no more than this
 const TOUCH = 300; // white cells nearer than this, in 16ths of an LED, turn away from each other
 const MINB = 3; // bacteria drift in, a few together, while fewer than this are free
-const NGR = 10; // granules in a white cell
+const NGR = 16; // granules in a white cell
 const BUMP = [256, 220, 140, 60]; // a veil across its radii
 const RPN = 660;
 const HZR = 8; // the scent's sprite reaches this many LEDs at most
@@ -295,6 +295,7 @@ function newState() {
     pr: new Int32Array(NH * NK),
     gq: new Int32Array(NH * NGR), // granules: angle and depth
     gp: new Int32Array(NH * NGR),
+    gt: new Int32Array(NH * NGR), // and how far through its glint
   };
 }
 
@@ -348,6 +349,7 @@ function placeHunter(st, h) {
   for (let g = 0; g < NGR; g++) {
     st.gq[h * NGR + g] = rndInt(st, 4096);
     st.gp[h * NGR + g] = 60 + rndInt(st, 140);
+    st.gt[h * NGR + g] = rndInt(st, 4096);
   }
 }
 
@@ -439,11 +441,11 @@ function hunt(st, h, reach) {
     st.pa[o + k] = a - (a >> 6) - (a > 0 ? 1 : 0);
   }
   if (--st.hT[h] <= 0) {
-    st.hT[h] = 8 + rndInt(st, 16);
+    st.hT[h] = 6 + rndInt(st, 12);
     const at = (st.hd[h] + rndInt(st, spread * 2 + 1) - spread) & 4095;
     const kc = (at + 64) >> 7;
     const amp = 360 + rndInt(st, 360);
-    for (let j = -3; j <= 3; j++) {
+    for (let j = -2; j <= 2; j++) {
       const k = (kc + j) & (NK - 1);
       const v = st.pa[o + k] + ((amp * BUMP[j < 0 ? -j : j]) >> 8);
       st.pa[o + k] = v > 1600 ? 1600 : v;
@@ -457,8 +459,16 @@ function hunt(st, h, reach) {
     const c1 = SIN[(th - st.hd[h] + 1024) & 4095];
     const c2 = SIN[((th - st.hd[h]) * 2 + 1024) & 4095];
     let r = R0 + st.pa[o + k] + ((SIN[(th * 5 + st.hph[h]) & 4095] * 40) >> 14);
-    r += (((c2 * 300) >> 14) * st.pol[h]) >> 8;
-    if (c1 < 0) r += (((c1 * 260) >> 14) * st.pol[h]) >> 8;
+    // a broad front, a waist, and a narrow tail behind
+    let shape = ((c2 * 200) >> 14) + (c1 > 0 ? (c1 * 260) >> 14 : 0);
+    if (c1 < 0) {
+      let t = -c1 >> 6;
+      t = (t * t) >> 8;
+      t = (t * t) >> 8;
+      t = (t * t) >> 8;
+      shape += (t * 560) >> 8;
+    }
+    r += (shape * st.pol[h]) >> 8;
     TMP[k] = r;
     S += r * r;
   }
@@ -492,7 +502,8 @@ function hunt(st, h, reach) {
   for (let g = 0; g < NGR; g++) {
     const i = h * NGR + g;
     st.gq[i] = (st.gq[i] + rndInt(st, 21) - 10) & 4095;
-    st.gp[i] = clamp(st.gp[i] + rndInt(st, 7) - 3, 50, 200);
+    st.gp[i] = clamp(st.gp[i] + rndInt(st, 7) - 3, 50, 190);
+    st.gt[i] = (st.gt[i] + 30 + g * 5) & 4095;
   }
 }
 
@@ -847,12 +858,14 @@ function hunter(st, h) {
     if (r < rmin) rmin = r;
   }
   const R = (rmax >> 8) + 2 > RM ? RM : (rmax >> 8) + 2;
+  const hd = st.hd[h];
+  const ph = st.hph[h] * 3;
   const cx = st.hx[h];
   const cy = st.hy[h];
   const X0 = cx >> 8;
   const Y0 = cy >> 8;
   // inside the inner circle the rim is out of reach and no veil runs; past the outer one nothing shows
-  const rin = (rmin >> 4) - 26;
+  const rin = (rmin >> 4) - 40;
   const in2 = rin > 0 ? rin * rin : -1;
   const rout = (rmax >> 4) + 14 > 255 ? 255 : (rmax >> 4) + 14;
   const out2 = rout * rout;
@@ -864,7 +877,7 @@ function hunter(st, h) {
       const d2 = dx * dx + dy * dy;
       if (d2 >= out2) continue;
       if (d2 < in2) {
-        mix(X0 + u, Y0 + v, 46, 52, 80, a);
+        mix(X0 + u, Y0 + v, 62, 68, 98, a);
         continue;
       }
       const n = d2 >> 6;
@@ -873,22 +886,28 @@ function hunter(st, h) {
       const rb = radiusAt(st, o, th) >> 4;
       const e = rb - d;
       if (e < -14) continue;
-      const m = e < 26 ? MEM[e + 14] : 0;
+      // the rim is brightest and ruffled across the front, faint along the tail
+      const c = SIN[(th - hd + 1024) & 4095];
+      const front = c > 0 ? c >> 6 : 0;
+      const wob = (SIN[(th * 7 + ph) & 4095] + 16384) >> 7;
+      let m = e < 26 ? MEM[e + 14] : 0;
+      m = (m * (90 + ((front * 166) >> 8))) >> 8;
+      m = (m * (256 - ((front * wob) >> 9))) >> 8;
       if (e >= 0) {
-        // the body: a thin veil where the edge has run out ahead of it
+        // the body, and a thin dim veil where the edge has run out ahead of it
         const k = th >> 7;
-        const veil = st.pa[o + k] >> 4 > 26 ? 26 : st.pa[o + k] >> 4;
-        let r = 46;
-        let g = 52;
-        let b = 80;
+        const veil = st.pa[o + k] >> 4 > 40 ? 40 : st.pa[o + k] >> 4;
+        let r = 62;
+        let g = 68;
+        let b = 98;
         if (e < veil) {
-          r = 22;
-          g = 26;
-          b = 42;
+          r = 26;
+          g = 30;
+          b = 48;
         }
-        r += (200 * m) >> 8;
-        g += (210 * m) >> 8;
-        b += (250 * m) >> 8;
+        r += (215 * m) >> 8;
+        g += (225 * m) >> 8;
+        b += (255 * m) >> 8;
         mix(X0 + u, Y0 + v, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b, a);
       } else {
         add(X0 + u, Y0 + v, 170, 180, 230, (m * a) >> 8);
@@ -902,7 +921,8 @@ function hunter(st, h) {
     const rr = (radiusAt(st, o, th) * st.gp[i]) >> 8;
     const gx = cx + ((SIN[th] * rr) >> 14);
     const gy = cy - ((SIN[(th + 1024) & 4095] * rr) >> 14);
-    blob(gx, gy, 22, 130, 140, 180, (a * 110) >> 8);
+    const tw = (SIN[st.gt[i]] + 16384) >> 7;
+    blob(gx, gy, 20, 180, 190, 225, (a * (40 + ((tw * 130) >> 8))) >> 8);
   }
   // the nucleus: three lobes across the heading, bent back at the ends
   const nd = st.hnd[h];
