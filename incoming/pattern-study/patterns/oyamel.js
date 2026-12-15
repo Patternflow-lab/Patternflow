@@ -265,6 +265,7 @@ const ROAM = [40, 60, 80, 110, 150, 200, 260, 330, 400, 480, 560]; // how long a
 const WOO = [0, 0, 0, 2, 5, 9, 16, 26, 40, 58, 80]; // how often a male courts, by Spring
 const DRIFT = [0, 0, 0, 0, 0, 0, 4, 9, 14, 20, 26]; // the pull to the north-east in spring
 const GROUNDH = [0, 0, 3, 6, 8, 10, 13, 16, 19, 22, 24]; // the wet ground's height, by Thirst
+const REST = [0, 0, 1, 1, 2, 3, 5, 8, 12, 17, 24]; // how often one lets go in the shade, by Spring
 const THIRST = [0, 0, 4, 8, 12, 18, 30, 46, 66, 90, 120]; // how often one goes down to drink
 
 const SINB = 6918; // the sun's slant: 25 degrees from straight down, Q14
@@ -702,6 +703,7 @@ function step(st) {
     }
   // bunches warm in the sun and send off butterflies
   const fly = lerpK(FLYT, st.k3);
+  const rest = lerpK(REST, st.k3);
   const G = st.sung;
   for (let j = 0; j < st.nb; j++)
     for (let s = 0; s < st.nsl[j]; s++) {
@@ -712,7 +714,7 @@ function step(st) {
       const tw = (BASE + ((sun * (255 - BASE)) >> 8)) << 8;
       st.warm[c] += (tw - st.warm[c]) >> 8;
       const over = (st.warm[c] >> 8) - fly;
-      if (over > 0 && st.cnt[c] > 0 && rndInt(st, 65536) < over * 22) {
+      if (st.cnt[c] > 0 && rndInt(st, 65536) < (over > 0 ? over * 22 : 0) + st.cnt[c] * rest) {
         const a = freeAgent(st);
         if (a >= 0) {
           st.cnt[c]--;

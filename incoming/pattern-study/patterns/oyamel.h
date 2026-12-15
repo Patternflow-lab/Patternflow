@@ -76,6 +76,7 @@ static const int32_t ROAM[11] = {40, 60, 80, 110, 150, 200, 260, 330, 400, 480, 
 static const int32_t WOO[11] = {0, 0, 0, 2, 5, 9, 16, 26, 40, 58, 80};
 static const int32_t DRIFT[11] = {0, 0, 0, 0, 0, 0, 4, 9, 14, 20, 26};
 static const int32_t GROUNDH[11] = {0, 0, 3, 6, 8, 10, 13, 16, 19, 22, 24};
+static const int32_t REST[11] = {0, 0, 1, 1, 2, 3, 5, 8, 12, 17, 24};
 static const int32_t THIRST[11] = {0, 0, 4, 8, 12, 18, 30, 46, 66, 90, 120};
 
 static int16_t SIN[4096];
@@ -618,6 +619,7 @@ static void step() {
     }
   // bunches warm in the sun and send off butterflies
   const int32_t fly = lerpK(FLYT, k3V);
+  const int32_t rest = lerpK(REST, k3V);
   for (int32_t j = 0; j < nb; j++)
     for (int32_t s = 0; s < nsl[j]; s++) {
       const int32_t c = j * MAXS + s;
@@ -627,7 +629,7 @@ static void step() {
       const int32_t tw = (BASE + ((sun * (255 - BASE)) >> 8)) << 8;
       warm[c] += (tw - warm[c]) >> 8;
       const int32_t over = (warm[c] >> 8) - fly;
-      if (over > 0 && cnt[c] > 0 && rndInt(65536) < over * 22) {
+      if (cnt[c] > 0 && rndInt(65536) < (over > 0 ? over * 22 : 0) + cnt[c] * rest) {
         const int32_t a = freeAgent();
         if (a >= 0) {
           cnt[c]--;
