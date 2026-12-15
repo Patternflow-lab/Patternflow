@@ -41,8 +41,8 @@ constexpr int32_t N = W * H;
 constexpr int32_t GW = 32;
 constexpr int32_t GH = 64;
 constexpr int32_t G = GW * GH;
-constexpr int32_t TICK = 16667;
-constexpr int32_t PRESTEPS = 2400;
+constexpr int32_t TICK = 33333;
+constexpr int32_t PRESTEPS = 1200;
 constexpr int32_t SURF = 3;
 constexpr int32_t NBUR = 10;
 constexpr int32_t BLEN = 96;
@@ -411,11 +411,11 @@ static inline int32_t full(int32_t i) {
 
 static void newRain(bool big) {
   const int32_t k = k3V;
-  rain = lerp3(150, 420, 900, k) + rndInt(lerp3(120, 300, 500, k));
-  rainRate = lerp3(28, 70, 150, k);
+  rain = lerp3(75, 210, 450, k) + rndInt(lerp3(60, 150, 250, k));
+  rainRate = lerp3(56, 140, 300, k);
   if (big) {
-    rain = 1500 + rndInt(600);
-    rainRate = 210;
+    rain = 750 + rndInt(300);
+    rainRate = 420;
   }
   int32_t d = 1 + rndInt(2);
   if (d == lastDye) d = 3 - d;
@@ -453,15 +453,15 @@ static void step() {
       ddy[d] = 0;
       ddv[d] = 1 + rainDye;
     }
-    if (rain == 0) dryT = lerp3(1800, 1500, 1200, k3V) + rndInt(1200);
+    if (rain == 0) dryT = lerp3(450, 250, 120, k3V) + rndInt(lerp3(450, 300, 150, k3V));
   } else if (--dryT <= 0) newRain(false);
   if (--burst <= 0) {
-    burst = 10800 + rndInt(7200);
+    burst = 5400 + rndInt(3600);
     newRain(true);
   }
   for (int32_t d = 0; d < NDROP; d++)
     if (ddv[d]) {
-      ddy[d] += 2;
+      ddy[d] += 4;
       if (ddy[d] > SURF * 2 + 1) ddv[d] = 0;
     }
 
@@ -471,7 +471,7 @@ static void step() {
     if (p <= 0) continue;
     const int32_t i = SURF * GW + x;
     int32_t q = capA[i] - wA[i];
-    const int32_t rate = 40 + (kcA[i] << 2);
+    const int32_t rate = 80 + (kcA[i] << 3);
     if (q > rate) q = rate;
     if (q > p) q = p;
     if (q > 0) {
@@ -491,7 +491,7 @@ static void step() {
     const int32_t x = odd ? GW - 2 - k : k;
     const int32_t p = pond[x];
     const int32_t r = pond[x + 1];
-    const int32_t q = (p - r) >> 3;
+    const int32_t q = (p - r) >> 2;
     if (q > 0 && p > 0) {
       const int32_t fa = (pa[x] * q) / p;
       const int32_t fb = (pb[x] * q) / p;
@@ -526,7 +526,7 @@ static void step() {
       if (capA[j] > 0) {
         const int32_t sj = full(j);
         if (sj >= WET || s > entA[j]) {
-          int32_t q = (kcA[j] * KS[s]) >> 8;
+          int32_t q = (kcA[j] * KS[s]) >> 7;
           const int32_t room = capA[j] - wA[j];
           if (q > room) q = room;
           if (q > wA[i] - WRES) q = wA[i] - WRES;
@@ -545,7 +545,7 @@ static void step() {
           if (capA[j] == 0 || capA[i + dxs] == 0) continue;
           const int32_t sj = full(j);
           if (sj >= WET || s > entA[j]) {
-            int32_t q = (kcA[j] * KS[s]) >> 10;
+            int32_t q = (kcA[j] * KS[s]) >> 9;
             const int32_t room = capA[j] - wA[j];
             if (q > room) q = room;
             if (q > wA[i] - WRES) q = wA[i] - WRES;
@@ -580,7 +580,10 @@ static void step() {
       if (d < 12 || wA[gi] <= WRES) continue;
       if (sr < WET && sg <= entA[gj]) continue;
       const int32_t l = latA[gi] < latA[gj] ? latA[gi] : latA[gj];
-      int32_t q = (d * l) >> 3;
+      const int32_t cm = capA[gi] < capA[gj] ? capA[gi] : capA[gj];
+      int32_t q = (d * cm * l) >> 15;
+      const int32_t half = (d * cm) >> 10;
+      if (q > half) q = half;
       const int32_t room = capA[gj] - wA[gj];
       if (q > room) q = room;
       const int32_t most = (wA[gi] - WRES) >> 2;
@@ -592,13 +595,13 @@ static void step() {
   // the water table drains, the top dries, the lamp bleaches the dye
   for (int32_t i = 0; i < G; i++) {
     const int32_t a = actA[i];
-    if (a) actA[i] = (uint8_t)((a * 7) >> 3);
+    if (a) actA[i] = (uint8_t)((a * 3) >> 2);
   }
   for (int32_t i = 40 * GW; i < G; i++)
     if (kind[i] == BASE) {
-      wA[i] = (int16_t)(wA[i] - (wA[i] >> 7));
-      daA[i] = (int16_t)(daA[i] - (daA[i] >> 8));
-      dbA[i] = (int16_t)(dbA[i] - (dbA[i] >> 8));
+      wA[i] = (int16_t)(wA[i] - (wA[i] >> 6));
+      daA[i] = (int16_t)(daA[i] - (daA[i] >> 7));
+      dbA[i] = (int16_t)(dbA[i] - (dbA[i] >> 7));
     }
   if ((steps & 15) == 0)
     for (int32_t i = 0; i < G; i++) {
@@ -608,23 +611,23 @@ static void step() {
   for (int32_t y = SURF; y < SURF + 3; y++)
     for (int32_t x = 0; x < GW; x++) {
       const int32_t i = y * GW + x;
-      wA[i] = (int16_t)(wA[i] - ((wA[i] * (3 - (y - SURF))) >> 11));
+      wA[i] = (int16_t)(wA[i] - ((wA[i] * (3 - (y - SURF))) >> 10));
     }
   for (int32_t x = 0; x < GW; x++) {
-    pond[x] -= (pond[x] + 255) >> 8;
+    pond[x] -= (pond[x] + 127) >> 7;
     if (pond[x] < 0) pond[x] = 0;
     if (pa[x] > pond[x]) pa[x] = pond[x];
     if (pb[x] > pond[x]) pb[x] = pond[x];
   }
 
   // the cracks of a clay
-  if ((steps & 15) == 0 && k1V >= 1200) {
+  if ((steps & 7) == 0 && k1V >= 1200) {
     int32_t sum = 0;
     for (int32_t x = 0; x < GW; x++) sum += full((SURF + 1) * GW + x);
     const int32_t want = 256 - imin(256, (sum >> 5) * 3);
     if (want != crackOpen) {
       crackOpen += want > crackOpen ? 1 : -1;
-      if ((steps & 255) == 0)
+      if ((steps & 127) == 0)
         for (int32_t i = 0; i < G; i++)
           if (kind[i] == CRACK) setCell(i, CRACK);
     }
@@ -635,7 +638,7 @@ static void step() {
     if (bdig >= 0) {
       if (--bdigt <= 0) {
         const int32_t b = bdig;
-        bdigt = 20;
+        bdigt = 10;
         if (blen[b] < bful[b]) {
           const int32_t i = bcell[b * BLEN + blen[b]];
           if (basek[i] != STONE && basek[i] != AIR) setCell(i, BURROW);
@@ -645,14 +648,14 @@ static void step() {
           bdig = -1;
       }
     } else if (--worm <= 0) {
-      worm = 7200 + rndInt(7200);
+      worm = 3600 + rndInt(3600);
       const int32_t b = rndInt(nb);
       unlayBurrow(b);
       blen[b] = 0;
       bgen[b]++;
       planBurrow(b);
       bdig = b;
-      bdigt = 20;
+      bdigt = 10;
       bgDirty = true;
     }
   }
@@ -662,8 +665,8 @@ static void begin() {
   seed = rnd32();
   if (!seed) seed = 1;
   sseed = nextR() & 0xffffffu;
-  burst = 10800 + rndInt(7200);
-  worm = 7200 + rndInt(7200);
+  burst = 5400 + rndInt(3600);
+  worm = 3600 + rndInt(3600);
   bdig = -1;
   nb = 0;
   crackOpen = 256;
@@ -753,7 +756,7 @@ void update(float dtS, const InputFrame& input) {
     begin();
     for (int32_t n = 0; n < PRESTEPS; n++) {
       step();
-      if (n == PRESTEPS - 420) {
+      if (n == PRESTEPS - 210) {
         rain = 0;
         newRain(false);
         if (rainDye == 0) {

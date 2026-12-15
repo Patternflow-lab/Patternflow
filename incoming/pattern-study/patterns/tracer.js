@@ -24,8 +24,8 @@ const N = W * H;
 const GW = 32; // the water grid, two LEDs to a cell
 const GH = 64;
 const G = GW * GH;
-const TICK = 16667; // microseconds a step, sixty a second
-const PRESTEPS = 2400; // steps run before the first frame, 40 s
+const TICK = 33333; // microseconds a step, thirty a second
+const PRESTEPS = 1200; // steps run before the first frame, 40 s
 const SURF = 3; // the grid row of the ground surface; the rows above are air
 const NBUR = 10; // burrows at most
 const BLEN = 96; // cells in one burrow at most
@@ -458,11 +458,11 @@ const full = (st, i) => {
 
 function newRain(st, big) {
   const k = st.k3;
-  st.rain = lerp3(150, 420, 900, k) + rndInt(st, lerp3(120, 300, 500, k));
-  st.rainRate = lerp3(28, 70, 150, k);
+  st.rain = lerp3(75, 210, 450, k) + rndInt(st, lerp3(60, 150, 250, k));
+  st.rainRate = lerp3(56, 140, 300, k);
   if (big) {
-    st.rain = 1500 + rndInt(st, 600);
-    st.rainRate = 210;
+    st.rain = 750 + rndInt(st, 300);
+    st.rainRate = 420;
   }
   // which dye: never the same twice running, and now and then clear water
   let d = 1 + rndInt(st, 2);
@@ -510,14 +510,14 @@ function step(st) {
       st.dy[d] = 0;
       st.dv[d] = 1 + st.rainDye;
     }
-    if (st.rain === 0) st.dry = lerp3(1800, 1500, 1200, st.k3) + rndInt(st, 1200);
+    if (st.rain === 0) st.dry = lerp3(450, 250, 120, st.k3) + rndInt(st, lerp3(450, 300, 150, st.k3));
   } else if (--st.dry <= 0) newRain(st, false);
   if (--st.burst <= 0) {
-    st.burst = 10800 + rndInt(st, 7200);
+    st.burst = 5400 + rndInt(st, 3600);
     newRain(st, true);
   }
   for (let d = 0; d < NDROP; d++) if (st.dv[d]) {
-    st.dy[d] += 2;
+    st.dy[d] += 4;
     if (st.dy[d] > SURF * 2 + 1) st.dv[d] = 0;
   }
 
@@ -527,7 +527,7 @@ function step(st) {
     if (p <= 0) continue;
     const i = SURF * GW + x;
     let q = cap[i] - w[i];
-    const rate = 40 + (kc[i] << 2);
+    const rate = 80 + (kc[i] << 3);
     if (q > rate) q = rate;
     if (q > p) q = p;
     if (q > 0) {
@@ -547,7 +547,7 @@ function step(st) {
     const x = odd ? GW - 2 - k : k;
     const p = st.pond[x];
     const r = st.pond[x + 1];
-    const q = (p - r) >> 3;
+    const q = (p - r) >> 2;
     if (q > 0 && p > 0) {
       const fa = Math.floor((st.pa[x] * q) / p);
       const fb = Math.floor((st.pb[x] * q) / p);
@@ -582,7 +582,7 @@ function step(st) {
       if (cap[j] > 0) {
         const sj = full(st, j);
         if (sj >= WET || s > ent[j]) {
-          let q = (kc[j] * KS[s]) >> 8;
+          let q = (kc[j] * KS[s]) >> 7;
           const room = cap[j] - w[j];
           if (q > room) q = room;
           if (q > w[i] - WRES) q = w[i] - WRES;
@@ -602,7 +602,7 @@ function step(st) {
           if (cap[j] === 0 || cap[i + dxs] === 0) continue;
           const sj = full(st, j);
           if (sj >= WET || s > ent[j]) {
-            let q = (kc[j] * KS[s]) >> 10;
+            let q = (kc[j] * KS[s]) >> 9;
             const room = cap[j] - w[j];
             if (q > room) q = room;
             if (q > w[i] - WRES) q = w[i] - WRES;
@@ -639,8 +639,12 @@ function step(st) {
       const d = sg - sr;
       if (d < 12 || w[gi] <= WRES) continue;
       if (sr < WET && sg <= ent[gj]) continue;
+      // a share of the difference, lat/64 of it but never past half, so it cannot overshoot
       const l = lat[gi] < lat[gj] ? lat[gi] : lat[gj];
-      let q = (d * l) >> 3;
+      const cm = cap[gi] < cap[gj] ? cap[gi] : cap[gj];
+      let q = (d * cm * l) >> 15;
+      const half = (d * cm) >> 10;
+      if (q > half) q = half;
       const room = cap[gj] - w[gj];
       if (q > room) q = room;
       const most = (w[gi] - WRES) >> 2;
@@ -652,16 +656,16 @@ function step(st) {
   // the water table drains, the top dries, the lamp bleaches the dye
   for (let i = 0; i < G; i++) {
     const a = st.act[i];
-    if (a) st.act[i] = (a * 7) >> 3;
+    if (a) st.act[i] = (a * 3) >> 2;
   }
   // the base lies below row 47 at any tilt
   for (let i = 40 * GW; i < G; i++)
     if (st.kind[i] === BASE) {
-      w[i] -= w[i] >> 7;
-      da[i] -= da[i] >> 8;
-      db[i] -= db[i] >> 8;
+      w[i] -= w[i] >> 6;
+      da[i] -= da[i] >> 7;
+      db[i] -= db[i] >> 7;
     }
-  // the lamp bleaches the dye, a 256th every sixteen steps: about a minute to fade
+  // the lamp bleaches the dye, a 256th every sixteen steps: two minutes to fade
   if ((st.steps & 15) === 0)
     for (let i = 0; i < G; i++) {
       if (da[i] > 0) da[i] -= (da[i] + 255) >> 8;
@@ -670,23 +674,23 @@ function step(st) {
   for (let y = SURF; y < SURF + 3; y++)
     for (let x = 0; x < GW; x++) {
       const i = y * GW + x;
-      w[i] -= (w[i] * (3 - (y - SURF))) >> 11;
+      w[i] -= (w[i] * (3 - (y - SURF))) >> 10;
     }
   for (let x = 0; x < GW; x++) {
-    st.pond[x] -= (st.pond[x] + 255) >> 8;
+    st.pond[x] -= (st.pond[x] + 127) >> 7;
     if (st.pond[x] < 0) st.pond[x] = 0;
     if (st.pa[x] > st.pond[x]) st.pa[x] = st.pond[x];
     if (st.pb[x] > st.pond[x]) st.pb[x] = st.pond[x];
   }
 
   // the cracks of a clay open as the topsoil dries and close as it swells
-  if ((st.steps & 15) === 0 && st.k1 >= 1200) {
+  if ((st.steps & 7) === 0 && st.k1 >= 1200) {
     let sum = 0;
     for (let x = 0; x < GW; x++) sum += full(st, (SURF + 1) * GW + x);
     const want = 256 - Math.min(256, (sum >> 5) * 3);
     if (want !== st.crackOpen) {
       st.crackOpen += want > st.crackOpen ? 1 : -1;
-      if ((st.steps & 255) === 0)
+      if ((st.steps & 127) === 0)
         for (let i = 0; i < G; i++) if (st.kind[i] === CRACK) setCell(st, i, CRACK);
     }
   }
@@ -696,7 +700,7 @@ function step(st) {
     if (st.bdig >= 0) {
       if (--st.bdigt <= 0) {
         const b = st.bdig;
-        st.bdigt = 20;
+        st.bdigt = 10;
         if (st.blen[b] < st.bful[b]) {
           const i = st.bcell[b * BLEN + st.blen[b]];
           if (st.base[i] !== STONE && st.base[i] !== AIR) setCell(st, i, BURROW);
@@ -705,14 +709,14 @@ function step(st) {
         } else st.bdig = -1;
       }
     } else if (--st.worm <= 0) {
-      st.worm = 7200 + rndInt(st, 7200);
+      st.worm = 3600 + rndInt(st, 3600);
       const b = rndInt(st, st.nb);
       unlayBurrow(st, b);
       st.blen[b] = 0;
       st.bgen[b]++;
       planBurrow(st, b);
       st.bdig = b;
-      st.bdigt = 20;
+      st.bdigt = 10;
       st.bgDirty = true;
     }
   }
@@ -721,8 +725,8 @@ function step(st) {
 function begin(st) {
   st.seed = rnd32() || 1;
   st.sseed = next(st) & 0xffffff;
-  st.burst = 10800 + rndInt(st, 7200);
-  st.worm = 7200 + rndInt(st, 7200);
+  st.burst = 5400 + rndInt(st, 3600);
+  st.worm = 3600 + rndInt(st, 3600);
   st.bdig = -1;
   st.nb = 0;
   st.crackOpen = 256;
@@ -747,7 +751,7 @@ export function update(dt, input, params) {
     for (let n = 0; n < PRESTEPS; n++) {
       step(st);
       // the second rain starts so that it is under way at the first frame
-      if (n === PRESTEPS - 420) {
+      if (n === PRESTEPS - 210) {
         st.rain = 0;
         newRain(st, false);
         if (st.rainDye === 0) {
