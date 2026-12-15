@@ -87,7 +87,7 @@ static int32_t rx[MR], ry[MR], ra[MR], rk[MR];
 static int nr = 0;
 static int32_t rain = 2400, rainT = 2400, rainMs = 8000, racc = 0;
 static int32_t tov = 0;
-static int32_t wind = 0, gust = 0, gustT = 0, gustMs = 6000;
+static int32_t wind = 0, gust = 0, gustT = 0, gustMs = 6000, mx = 0;
 
 static inline int sn(int32_t a) { return SIN[(a >> 4) & 1023]; }
 static inline int cs(int32_t a) { return SIN[((a >> 4) + 256) & 1023]; }
@@ -311,6 +311,8 @@ static void weather(int ms) {
   const int d = (sn(((int32_t)(tms * 7u)) >> 6) * 3 + sn((((int32_t)(tms * 3u)) >> 5) + 5000) * 2) >> 2;
   const int blow = ((((d * 5) >> 5) + (d > 0 ? 1 : -1) * (600 + ((gust * 3) >> 2))) * bm) >> 12;
   wind = blow > 4096 ? 4096 : blow < -4096 ? -4096 : blow;
+  const int ex = bm > 1024 ? bm - 1024 : 0;
+  mx = (mx + ((wind * ex) >> 12) * ms) & 0xffffff;
 }
 
 static void step(int ms) {
@@ -593,7 +595,7 @@ void setup() {
   rain = rainT = 2400;
   rainMs = 8000;
   racc = 0;
-  wind = gust = gustT = 0;
+  wind = gust = gustT = mx = 0;
   gustMs = 6000;
   tr = 0;
   first = true;
@@ -660,6 +662,12 @@ void draw() {
   const uint32_t t = tms;
   const int wx = k1s;
   const int mo = ((int32_t)(t * 3u)) >> 7;
+  // the mist: the wind tears it into streaks and drives it
+  const int sg4 = k4s + 4096;
+  const int sbm = (sg4 * sg4) >> 14;
+  const int fx = 23 - (sbm >> 8);
+  const int m1 = mo + (mx >> 14);
+  const int m2 = (mx >> 15) - (mo >> 1);
   for (int y = 0; y < POND; y++) {
     const int m = y > 70 ? (y - 70) * 3 : 0;
     const int mb = m > 70 ? 70 - ((m - 70) >> 1) : m;
@@ -667,13 +675,16 @@ void draw() {
     const int g0 = 22 + (y >> 3) + (mb >> 1) + (mb >> 3);
     const int b0 = 36 + (y >> 4) + (mb >> 1);
     uint8_t* p = FB + y * W * 3;
-    const int amp = 8 + (mb >> 3);
+    const int amp = 5 + (mb >> 3) + ((sbm * 3) >> 10);
     for (int x = 0; x < W; x++) {
-      const int nz = (SIN[(x * 23 + y * 7 + mo) & 1023] + SIN[(x * 9 - y * 31 - (mo >> 1)) & 1023]) >> 12;
+      const int nz = (SIN[(x * fx + y * 7 + m1) & 1023] + SIN[(x * 9 - y * 31 + m2) & 1023]) >> 12;
       const int a = (nz * amp) >> 3;
-      p[0] = (uint8_t)(r0 + a);
-      p[1] = (uint8_t)(g0 + a);
-      p[2] = (uint8_t)(b0 + a);
+      const int r = r0 + a;
+      const int g = g0 + a;
+      const int b = b0 + a;
+      p[0] = (uint8_t)(r < 0 ? 0 : r);
+      p[1] = (uint8_t)(g < 0 ? 0 : g);
+      p[2] = (uint8_t)(b < 0 ? 0 : b);
       p += 3;
     }
   }

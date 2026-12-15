@@ -191,6 +191,7 @@ function newState() {
     gust: 0,
     gustT: 0,
     gustMs: 6000,
+    mx: 0, // how far the wind has carried the mist
     FB: new Uint8Array(W * H * 3),
   };
 }
@@ -373,6 +374,9 @@ function weather(st, ms) {
   const d = (sn(Math.imul(st.tms, 7) >> 6) * 3 + sn((Math.imul(st.tms, 3) >> 5) + 5000) * 2) >> 2; // Q14, about -1.25..1.25
   const blow = ((((d * 5) >> 5) + (d > 0 ? 1 : -1) * (600 + ((st.gust * 3) >> 2))) * bm) >> 12;
   st.wind = blow > 4096 ? 4096 : blow < -4096 ? -4096 : blow;
+  // past a light air the wind starts to drive the mist
+  const ex = bm > 1024 ? bm - 1024 : 0;
+  st.mx = (st.mx + ((st.wind * ex) >> 12) * ms) & 0xffffff;
 }
 
 function step(st, ms) {
@@ -675,21 +679,30 @@ export function draw(display, params) {
   const FB = st.FB;
   const t = st.tms;
   const wx = st.k1s;
-  // the sky in rain: slate above, a pale band of mist over the far bank
+  // the sky in rain: slate above, a pale band of mist over the far bank that the wind tears into streaks and drives
   const mo = Math.imul(t, 3) >> 7;
+  const sg4 = st.k4s + 4096;
+  const sbm = (sg4 * sg4) >> 14;
+  const fx = 23 - (sbm >> 8);
+  const m1 = mo + (st.mx >> 14);
+  const m2 = (st.mx >> 15) - (mo >> 1);
   for (let y = 0; y < POND; y++) {
     const m = y > 70 ? (y - 70) * 3 : 0;
     const mb = m > 70 ? 70 - ((m - 70) >> 1) : m;
     const r0 = 16 + (y >> 3) + (mb >> 1);
     const g0 = 22 + (y >> 3) + (mb >> 1) + (mb >> 3);
     const b0 = 36 + (y >> 4) + (mb >> 1);
+    const amp = 5 + (mb >> 3) + ((sbm * 3) >> 10);
     let o = y * W * 3;
     for (let x = 0; x < W; x++) {
-      const nz = (SIN[(x * 23 + y * 7 + mo) & 1023] + SIN[(x * 9 - y * 31 - (mo >> 1)) & 1023]) >> 12;
-      const a = (nz * (8 + (mb >> 3))) >> 3;
-      FB[o] = r0 + a;
-      FB[o + 1] = g0 + a;
-      FB[o + 2] = b0 + a;
+      const nz = (SIN[(x * fx + y * 7 + m1) & 1023] + SIN[(x * 9 - y * 31 + m2) & 1023]) >> 12;
+      const a = (nz * amp) >> 3;
+      const r = r0 + a;
+      const g = g0 + a;
+      const b = b0 + a;
+      FB[o] = r < 0 ? 0 : r;
+      FB[o + 1] = g < 0 ? 0 : g;
+      FB[o + 2] = b < 0 ? 0 : b;
       o += 3;
     }
   }
