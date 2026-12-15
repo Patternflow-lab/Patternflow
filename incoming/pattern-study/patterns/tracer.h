@@ -457,7 +457,7 @@ static void step() {
     }
     if (rain == 0) dryT = lerp3(450, 250, 120, k3V) + rndInt(lerp3(450, 300, 150, k3V));
   } else if (--dryT <= 0) newRain(false);
-  if (--burst <= 0) {
+  if (k3V > 1024 && --burst <= 0) {
     burst = 5400 + rndInt(3600);
     newRain(true);
   }

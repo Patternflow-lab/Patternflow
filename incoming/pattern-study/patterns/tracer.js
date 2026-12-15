@@ -13,10 +13,10 @@
 //
 // Knob 1: Clay. What the soil is made of: at -1 a clean sand, where the dye runs down in narrow fingers that hardly spread, at the opening a loam, where fingers swell into lobes and halos form round the burrows, at 1 a heavy clay that barely drinks, so the rain ponds on top and pours down the cracks that open in it as it dries and close again as it swells.
 // Knob 2: Burrows. How many worm burrows and old root channels cross the face: none at 0, five at the opening, ten at 4. Each is a fast road down: water that reaches its mouth or its wall shoots to its bottom in seconds and bleeds out sideways from there.
-// Knob 3: Storm. How hard it rains: at -1 short drizzles that wet a skin of soil and stop, at the opening showers that send fingers halfway down, at 1 downpours that pond on the surface, flood every burrow and push the dye to the water table at the foot of the panel.
+// Knob 3: Storm. How hard it rains: at -1 short drizzles that wet a skin of soil and stop, at the opening showers that send fingers halfway down, past a quarter cloudbursts now and then, and at 1 downpours that pond on the surface, flood every burrow and push the dye to the water table at the foot of the panel.
 // Knob 4: Dip. How the layers lie: level at the opening's 0.06, tilted down to the left at -1 and to the right at 1, so water perched on a clay lens or held over the gravel runs downhill along it and spills off its low end.
 //
-// What the picture is. A trench wall seen straight on in ultraviolet light: a strip of night air at the top where the rain falls, grass whose chlorophyll glows a dim red, then soil in horizons, a dark crumbly topsoil, a violet loam with lenses of grey clay and streaks of sparkling sand, coarse gravel and stones, and at the foot the wet band of the water table. Each rain carries a dye that glows under the lamp, fluorescein green or rhodamine pink, or carries none and only pushes the old stains deeper. The water moves on a grid half the panel's size, two LEDs to a cell. A dry cell takes water from the cell above only when that cell is wet past the dry cell's entry threshold, and a wet cell passes water on as the cube of how full it is, so the wet paths drink and the dry ground between them stays dry. Burrows and cracks take water at once and pass it fast. The dye rides with the water and stays where the water leaves it, and the lamp slowly bleaches it. The face of a finger that is moving glows brighter. Every few minutes a worm abandons a burrow and digs a new one, so the roads change, and now and then a cloudburst floods the surface.
+// What the picture is. A trench wall seen straight on in ultraviolet light: a strip of night air at the top where the rain falls, grass whose chlorophyll glows a dim red, then soil in horizons, a dark crumbly topsoil, a violet loam with lenses of grey clay and streaks of sparkling sand, coarse gravel and stones, and at the foot the wet band of the water table. Each rain carries a dye that glows under the lamp, fluorescein green or rhodamine pink, or carries none and only pushes the old stains deeper. The water moves on a grid half the panel's size, two LEDs to a cell. A dry cell takes water from the cell above only when that cell is wet past the dry cell's entry threshold, and a wet cell passes water on as the cube of how full it is, so the wet paths drink and the dry ground between them stays dry. Burrows and cracks take water at once and pass it fast. The dye rides with the water and stays where the water leaves it, and the lamp slowly bleaches it. The face of a finger that is moving glows brighter. Every few minutes a worm abandons a burrow and digs a new one, so the roads change, and past a quarter of Storm a cloudburst now and then floods the surface.
 
 const W = 64;
 const H = 128;
@@ -519,7 +519,8 @@ function step(st) {
     }
     if (st.rain === 0) st.dry = lerp3(450, 250, 120, st.k3) + rndInt(st, lerp3(450, 300, 150, st.k3));
   } else if (--st.dry <= 0) newRain(st, false);
-  if (--st.burst <= 0) {
+  // cloudbursts only come with the heavier storms
+  if (st.k3 > 1024 && --st.burst <= 0) {
     st.burst = 5400 + rndInt(st, 3600);
     newRain(st, true);
   }
