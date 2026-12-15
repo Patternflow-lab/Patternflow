@@ -700,6 +700,13 @@ void draw() {
   }
   const int film = wx < 0 ? (-wx) >> 4 : 0;
   const int lip3 = (k3s * 90) >> 12;
+  // the wax: a pale blue bloom when it is whole, a dark wet green when it is worn
+  const int cra = wx > 0 ? 14 + ((wx * 16) >> 12) : 14 + ((wx * 6) >> 12);
+  const int crc = wx > 0 ? 54 + ((wx * 26) >> 12) : 54 + ((wx * 24) >> 12);
+  const int cga = wx > 0 ? 34 + ((wx * 26) >> 12) : 34 + ((wx * 10) >> 12);
+  const int cgc = wx > 0 ? 112 + ((wx * 18) >> 12) : 112 + ((wx * 32) >> 12);
+  const int cba = wx > 0 ? 30 + ((wx * 32) >> 12) : 30 + ((wx * 10) >> 12);
+  const int cbc = wx > 0 ? 66 + ((wx * 44) >> 12) : 66 + ((wx * 26) >> 12);
   const int lip2 = (k3s * 40) >> 12;
   for (int q = 0; q < NS; q++) {
     const int i = ord[q];
@@ -748,9 +755,9 @@ void draw() {
           s -= (film * (kind == 3 ? 40 : 60)) >> 8;
           if (kind == 3) s += lip3;
           else if (kind == 2) s += lip2;
-          r = 14 + ((s * 54) >> 8);
-          g = 34 + ((s * 112) >> 8);
-          b = 30 + ((s * 66) >> 8);
+          r = cra + ((s * crc) >> 8);
+          g = cga + ((s * cgc) >> 8);
+          b = cba + ((s * cbc) >> 8);
           if (film && v < 0) {
             const int sh = (-v * film) / hh;
             r += sh >> 3;
