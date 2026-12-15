@@ -709,9 +709,9 @@ void setup() {
         } else {
           SH[i] = 0;
           FIB[i] = 0;
-          const int32_t n = NZ[((y * 2) & 127) * W + ((x * 3 + 17) & 63)];
-          const int32_t sky = 150 - y;
-          int32_t v = sky + (((n - 128) * 90) >> 8);
+          const int32_t n = NZ[(((y >> 1) + 40) & 127) * W + (((x >> 1) + 23) & 63)];
+          const int32_t sky = 130 - ((y * 5) >> 3);
+          int32_t v = sky + (((n - 128) * 40) >> 8);
           if (v < 24) v = 24;
           BGC[i * 3] = (uint8_t)((v * 150) >> 8);
           BGC[i * 3 + 1] = (uint8_t)((v * 190) >> 8);

@@ -148,9 +148,9 @@ let AREA = 0;
         FIB[i] = f > 255 ? 255 : f;
       } else {
         // leaves far off against a pale sky, lighter toward the top
-        const n = NZ[((y * 2) & 127) * W + ((x * 3 + 17) & 63)];
-        const sky = 150 - y;
-        let v = sky + (((n - 128) * 90) >> 8);
+        const n = NZ[(((y >> 1) + 40) & 127) * W + (((x >> 1) + 23) & 63)];
+        const sky = 130 - ((y * 5) >> 3);
+        let v = sky + (((n - 128) * 40) >> 8);
         if (v < 24) v = 24;
         BGC[i * 3] = (v * 150) >> 8;
         BGC[i * 3 + 1] = (v * 190) >> 8;
