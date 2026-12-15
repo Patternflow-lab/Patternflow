@@ -99,7 +99,7 @@ for (let r = 0; r < NRAD; r++) {
   BM[r] = bm > 255 ? 255 : bm;
   const f = (52000 / (r + 60)) | 0;
   FC[r] = f > 255 ? 255 : f;
-  CORE[r] = (51000 / (200 + r * r)) | 0;
+  CORE[r] = (146880 / (576 + r * r)) | 0;
 }
 // the face of a ring across its width, brightest at the inner edge
 const FP = new Int32Array(256);

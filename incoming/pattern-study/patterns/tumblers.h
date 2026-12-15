@@ -136,7 +136,7 @@ static void buildTables() {
     BM[r] = (uint8_t)(bm > 255 ? 255 : bm);
     const int f = 52000 / (r + 60);
     FC[r] = (uint8_t)(f > 255 ? 255 : f);
-    CORE[r] = (uint8_t)(51000 / (200 + r * r));
+    CORE[r] = (uint8_t)(146880 / (576 + r * r));
   }
   for (int d = 0; d < 256; d++) {
     const int v = (((255 - d) * (255 - d)) >> 8) + 64;
