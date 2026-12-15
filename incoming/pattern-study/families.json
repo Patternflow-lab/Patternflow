@@ -960,5 +960,6 @@
   "serpentine": { "label": "막대에 실어 휘두르는 비단 자락", "color": "#b46ee0" },
   "phenology": { "label": "높이마다 제 달력으로 오르내리는 철", "color": "#c99a2e" },
   "firelay": { "label": "마주 본 장작 틈에서만 서는 불", "color": "#ff8a4c" },
+  "kitefight": { "label": "줄을 당기고 늦춰 모는 연싸움", "color": "#e8503a" },
   "barkshed": { "label": "조각조각 벗고 새 껍질이 나이 드는 줄기", "color": "#8fb35a" }
 }
