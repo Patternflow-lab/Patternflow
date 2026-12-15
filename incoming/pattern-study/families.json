@@ -971,5 +971,6 @@
   "teichopsia": { "label": "시야를 건너며 지나간 자리를 지우는 편두통 전조의 톱니 빛", "color": "#d4b24c" },
   "pulpnest": { "label": "말벌이 씹어 온 나무를 한 줄씩 덧대어 자라는 종이 둥지", "color": "#d8b878" },
   "canework": { "label": "당겨 가늘게 하고 토막 내어 다시 묶는 사탕 막대", "color": "#e8789c" },
-  "lotusspill": { "label": "고인 빗물이 넘치면 기울어 아래 잎에 쏟는 연잎", "color": "#6fc4a0" }
+  "lotusspill": { "label": "고인 빗물이 넘치면 기울어 아래 잎에 쏟는 연잎", "color": "#6fc4a0" },
+  "bubblewand": { "label": "줄 고리가 끌어낸 비누막 관이 끊겨 방울로 붙고 터지는 것", "color": "#b48cdc" }
 }
