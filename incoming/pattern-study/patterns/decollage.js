@@ -511,6 +511,9 @@ function chooseTear(st, t) {
   const lenSpan = r < 0 ? 60 - ((r * 10) >> 12) : 60 - ((r * 28) >> 12);
   const rag = 110 + ((r * (r < 0 ? 70 : 80)) >> 12);
   const spd = r < 0 ? 320 + ((r * 120) >> 12) : 320 + ((r * 320) >> 12);
+  // a patient hand pulls straight down, a hurried one any which way
+  const spread = r < 0 ? 400 + ((r * 300) >> 12) : 400;
+  const sideP = r < 0 ? 20 + ((r * 20) >> 12) : 20;
   let best = -1;
   let bx = 0;
   let by = 0;
@@ -519,8 +522,8 @@ function chooseTear(st, t) {
   for (let c = 0; c < 4; c++) {
     const x = rndi(W);
     const y = rndi(H - 24);
-    const side = rndi(100) < 20;
-    const a = side ? (rndi(2) ? 0 : 512) + rndi(200) - 100 : 256 + rndi(400) - 200;
+    const side = rndi(100) < sideP;
+    const a = side ? (rndi(2) ? 0 : 512) + rndi(200) - 100 : 256 + rndi(spread) - (spread >> 1);
     const len = lenLo + rndi(lenSpan);
     const ux = SIN[(a + 256) & 1023];
     const uy = SIN[a & 1023];

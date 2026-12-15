@@ -489,18 +489,21 @@ static void chooseTear(int t) {
   const int32_t lenSpan = r < 0 ? 60 - ((r * 10) >> 12) : 60 - ((r * 28) >> 12);
   const int32_t rag = 110 + ((r * (r < 0 ? 70 : 80)) >> 12);
   const int32_t spd = r < 0 ? 320 + ((r * 120) >> 12) : 320 + ((r * 320) >> 12);
+  // a patient hand pulls straight down, a hurried one any which way
+  const int32_t spread = r < 0 ? 400 + ((r * 300) >> 12) : 400;
+  const int32_t sideP = r < 0 ? 20 + ((r * 20) >> 12) : 20;
   int32_t best = -1;
   int32_t bx = 0, by = 0, ba = 256, blen = 40;
   for (int c = 0; c < 4; c++) {
     const int32_t x = rndi(W);
     const int32_t y = rndi(H - 24);
-    const bool side = rndi(100) < 20;
+    const bool side = rndi(100) < sideP;
     int32_t a;
     if (side) {
       const int32_t lr = rndi(2) ? 0 : 512;
       a = lr + rndi(200) - 100;
     } else {
-      a = 256 + rndi(400) - 200;
+      a = 256 + rndi(spread) - (spread >> 1);
     }
     const int32_t len = lenLo + rndi(lenSpan);
     const int32_t ux = SIN[(a + 256) & 1023];
