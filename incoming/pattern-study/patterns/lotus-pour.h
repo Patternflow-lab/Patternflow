@@ -576,8 +576,22 @@ static void prefill() {
     V[i] = (cap(i) * (10 + (int)(rnd() % 55u))) / 100;
   }
   for (int k = 0; k < 180; k++) step(33);
+  // the second leaf is about to go, over the rim that has a leaf under it
   V[1] = (cap(1) * 97) / 100;
   md[1] = 0;
+  const int rl = (lt[1] - lr[1]) >> 4;
+  const int rr = (lt[1] + lr[1]) >> 4;
+  for (int j = 0; j < nlv; j++) {
+    if (j == 1 || (lu[j] >> 4) <= (lu[1] >> 4) + 6) continue;
+    const int jx = lt[j] >> 4;
+    const int jr = lr[j] >> 4;
+    const int side = (rl > jx - jr && rl < jx + jr) ? -1 : (rr > jx - jr && rr < jx + jr) ? 1 : 0;
+    if (side) {
+      th[1] = side * 200;
+      V[1] = cap(1) + RQ;
+      break;
+    }
+  }
   filled = true;
 }
 

@@ -337,9 +337,22 @@ function prefill(st) {
     st.V[i] = ((cap(st, i) * (10 + (rnd() % 55))) / 100) | 0;
   }
   for (let k = 0; k < 180; k++) step(st, 33);
-  // the second leaf is about to go
+  // the second leaf is about to go, over the rim that has a leaf under it
   st.V[1] = ((cap(st, 1) * 97) / 100) | 0;
   st.md[1] = 0;
+  const rl = (st.lt[1] - st.lr[1]) >> 4;
+  const rr = (st.lt[1] + st.lr[1]) >> 4;
+  for (let j = 0; j < st.n; j++) {
+    if (j === 1 || st.lu[j] >> 4 <= (st.lu[1] >> 4) + 6) continue;
+    const jx = st.lt[j] >> 4;
+    const jr = st.lr[j] >> 4;
+    const side = rl > jx - jr && rl < jx + jr ? -1 : rr > jx - jr && rr < jx + jr ? 1 : 0;
+    if (side) {
+      st.th[1] = side * 200;
+      st.V[1] = cap(st, 1) + RQ;
+      break;
+    }
+  }
   st.filled = true;
 }
 
