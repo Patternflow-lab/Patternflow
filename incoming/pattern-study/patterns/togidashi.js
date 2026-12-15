@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Togidashi
 // Family:  buriedgold
-// Idea:    A brush lays lines of red drawing lacquer on a black ground and gold dust sifted behind it sticks only where the lacquer is still wet, so each drawing comes up in gold out of a drifting glitter; a fresh coat of black wipes down over everything every half minute or so and buries it, and a polishing stone working here and there grinds the black back down, so earlier drawings come up again through it, dark amber where they lie deep and bright where the stone has reached them, and where it grinds too long the red coat under the black shows through.
+// Idea:    A brush lays lines of red drawing lacquer on a black ground and gold dust sifted behind it sticks only where the lacquer is still wet, so each drawing comes up in gold out of a drifting glitter; every fifteen to twenty seconds a fresh coat of black wipes down over half the panel or more and buries what lies there, and a polishing stone working here and there grinds the black back down, so earlier drawings come up again through it, dark amber where they lie deep and bright where the stone has reached them, and where it grinds too long the red coat under the black shows through.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Brush=-1..1, Layers=0..4, Polish=-1..1, Flakes=-1..1
 //
-// Knob 1: Brush. What the brush draws. At -1 sets of six hairlines run side by side like a stream; at the opening three or four lines two LEDs wide; at 1 one or two broad washes that lay gold over whole bands.
-// Knob 2: Layers. How much the black lets through. At 0 a single coat hides a drawing until the stone grinds it bare; at 2 a drawing still shows dark amber under one coat and faintly under two; at 4 four or five coats deep of earlier drawings glow through.
-// Knob 3: Polish. How hard and how often the stone works. At -1 it never comes and drawings only sink; at the opening it comes every half minute or so and opens a grey window onto older gold; at 1 it grinds often and long, and wears through to the red coat in patches.
+// Knob 1: Brush. What the brush draws. At -1 sets of six hairlines one LED wide run side by side like a stream; at the opening sets of three lines two LEDs wide; at 1 a single wash ten LEDs wide that lays gold over a whole band.
+// Knob 2: Layers. How much the black lets through. At 0 a single coat hides a drawing until the stone grinds it bare; at 2 a drawing shows at half its light under one coat and at a fifth under two; at 4 drawings glow through from eight coats deep.
+// Knob 3: Polish. How hard and how often the stone works. At -1 it never comes and drawings only sink; at the opening it comes every 30 to 45 seconds and opens a grey window about twenty LEDs across onto older gold; at 1 it grinds often and long, and wears through to the red coat in patches where the lacquer is thin.
 // Knob 4: Flakes. What the gold is. At -1 a fine powder that lies in smooth satin lines; at the opening a dust that settles a little mottled with a few sparks; at 1 coarse flakes that stick in separate glinting chips.
 
 const W = 64;
