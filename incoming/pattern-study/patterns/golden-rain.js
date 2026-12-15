@@ -36,7 +36,7 @@ const SIG0 = 1500; // supersaturation a nucleus needs
 const M0 = 48; // a nucleus's mass
 const MMAX = 4095;
 const BEDK = 1; // the bed's height in 1/256 row is its mass << BEDK
-const KWN = 129;
+const KWN = 201;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -69,10 +69,10 @@ const SQ = new Int32Array(101);
 for (let i = 0; i <= 100; i++) SQ[i] = isqrt(i * 256);
 // a crystal's radius in sixteenths of a LED by its mass >> 5; a plate's area grows with its mass
 const RAD = new Int32Array(128);
-for (let i = 0; i < 128; i++) RAD[i] = 14 + ((isqrt(i * 32) * 18) >> 6);
+for (let i = 0; i < 128; i++) RAD[i] = 14 + ((isqrt(i * 32) * 26) >> 6);
 // the soft disc a crystal is drawn with, by radius and squared distance >> 3, in sixteenths
-const KW = new Int32Array(33 * KWN);
-for (let r = 8; r <= 32; r++) {
+const KW = new Int32Array(40 * KWN);
+for (let r = 8; r <= 39; r++) {
   const R2 = r * r;
   for (let k = 0; k < KWN; k++) {
     const d2 = k * 8 + 4;
@@ -255,7 +255,7 @@ function thermostat(st, ms) {
       st.on = 1;
       st.cl = -1;
       // now and then the thermostat sticks and the plate runs far past its mark
-      st.tHi = (rnd() & 7) === 0 ? 124000 : 90000 + (rnd() % 18000);
+      st.tHi = (rnd() & 7) === 0 ? 112000 : 90000 + (rnd() % 18000);
     }
   }
 }
@@ -333,7 +333,7 @@ function crystals(st, ms) {
     // grows where the water holds more than it can keep, dissolves where it holds less
     const sig = st.C - satAt(st, xi, yi);
     // rounded at random so slow growth still adds up
-    let dm = sig > 0 ? ((((((sig * r) >> 8) * st.ph[i]) >> 4) * ms + (rnd() & 0x1ffff)) >> 17) : (sig * r * ms + (rnd() & 0x1fffff)) >> 21;
+    let dm = sig > 0 ? ((((((sig * r) >> 8) * st.ph[i]) >> 4) * ms + (rnd() & 0x1ffff)) >> 17) : (sig * r * ms + (rnd() & 0x3fffff)) >> 22;
     if (m + dm > MMAX) dm = MMAX - m;
     if (m + dm <= 0) {
       st.C += m;
@@ -348,7 +348,7 @@ function crystals(st, ms) {
     const s = SIN[st.pp[i] >> 6];
     st.pa[i] = (st.pa[i] + st.pw[i] * ms) & 0xffff;
     const rr = r - 14;
-    const vs = 140 + rr * 70 + rr * rr * 6;
+    const vs = 140 + rr * 60 + rr * rr * 3;
     // small eddies push it about, the fine flakes most
     const kk = (SQ[ms] * (256 - rr * 7)) >> 8;
     st.pu[i] += (((rnd() & 127) - 64) * kk) >> 4;
@@ -486,13 +486,19 @@ export function draw(display, params) {
     // its face, rocking about the angle it drifts to
     const ang = (st.pa[i] >> 6) + ((140 * SIN[st.pp[i] >> 6]) >> 14);
     // as bright as the lamps make the water round it, and flashing when its face turns to one of them
-    let lt = 48 + ((st.LMAP[(y >> 10) * GW + (x >> 10)] * 13) >> 8);
+    let lt = 24 + ((st.LMAP[(y >> 10) * GW + (x >> 10)] * 15) >> 8);
     if (lt > 320) lt = 320;
     let gl = 0;
     if (rr < 3) for (let k = 0; k < nl; k++) gl += GLF[(ang - LANG[k]) & 1023];
     else for (let k = 0; k < nl; k++) gl += GLP[(ang - LANG[k]) & 1023];
     gl = (((gl * (4 + rr)) >> 2) * lt) >> 8;
-    const body = ((72 + rr * 8) * lt) >> 8;
+    const body = ((72 + rr * 5) * lt) >> 8;
+    // a plate seen from the side: flat when it lies level at the bottom of its swing, round when it tips
+    let sy = 256;
+    if (rr >= 4) {
+      const s = SIN[st.pp[i] >> 6];
+      sy = 256 + (((16384 - (s < 0 ? -s : s)) * 512) >> 14);
+    }
     const x16 = x >> 4;
     const y16 = y >> 4;
     let X0 = (x16 - r) >> 4;
@@ -506,10 +512,10 @@ export function draw(display, params) {
     const R2 = r * r;
     const kb = r * KWN;
     for (let Y = Y0; Y <= Y1; Y++) {
-      const dy = Y * 16 + 8 - y16;
+      const dye = ((Y * 16 + 8 - y16) * sy) >> 8;
       for (let X = X0; X <= X1; X++) {
         const dx = X * 16 + 8 - x16;
-        const d2 = dx * dx + dy * dy;
+        const d2 = dx * dx + dye * dye;
         if (d2 >= R2) continue;
         const w = KW[kb + (d2 >> 3)];
         const p = Y * W + X;

@@ -44,7 +44,7 @@ constexpr int SIG0 = 1500;
 constexpr int M0 = 48;
 constexpr int MMAX = 4095;
 constexpr int BEDK = 1;
-constexpr int KWN = 129;
+constexpr int KWN = 201;
 static const int NLAMP[5] = {1, 2, 3, 4, 6};
 static const int LANG[6] = {150, 690, 420, 930, 300, 560};
 // where each lamp stands, in LEDs off the panel's edges
@@ -62,7 +62,7 @@ uint16_t GLP[1024];
 uint8_t GLF[1024];
 uint8_t RAD[128];
 uint8_t SQ[101];
-uint8_t KW[33 * KWN];
+uint8_t KW[40 * KWN];
 int TOPS[H], BOTS[H], PLY[H], HGL[H];
 
 // the crystals, one block from PFMem: position in 1/256 LED, mass, face
@@ -123,9 +123,9 @@ static void buildTables() {
     GLF[i] = (uint8_t)((c4 * 160) >> 14);
   }
   for (int i = 0; i <= 100; i++) SQ[i] = (uint8_t)isqrt(i * 256);
-  for (int i = 0; i < 128; i++) RAD[i] = (uint8_t)(14 + ((isqrt(i * 32) * 18) >> 6));
-  for (int i = 0; i < 33 * KWN; i++) KW[i] = 0;
-  for (int r = 8; r <= 32; r++) {
+  for (int i = 0; i < 128; i++) RAD[i] = (uint8_t)(14 + ((isqrt(i * 32) * 26) >> 6));
+  for (int i = 0; i < 40 * KWN; i++) KW[i] = 0;
+  for (int r = 8; r <= 39; r++) {
     const int R2 = r * r;
     for (int k = 0; k < KWN; k++) {
       const int d2 = k * 8 + 4;
@@ -253,7 +253,7 @@ static void thermostat(int ms) {
       on = 1;
       cl = -1;
       // now and then the thermostat sticks and the plate runs far past its mark
-      tHi = (rnd() & 7u) == 0u ? 124000 : 90000 + (int)(rnd() % 18000u);
+      tHi = (rnd() & 7u) == 0u ? 112000 : 90000 + (int)(rnd() % 18000u);
     }
   }
 }
@@ -329,7 +329,7 @@ static void crystals(int ms) {
     // grows where the water holds more than it can keep, dissolves where it holds less
     const int sig = C - satAt(xi, yi);
     // rounded at random so slow growth still adds up
-    int dm = sig > 0 ? ((((((sig * r) >> 8) * ph[i]) >> 4) * ms + (int)(rnd() & 0x1ffffu)) >> 17) : (sig * r * ms + (int)(rnd() & 0x1fffffu)) >> 21;
+    int dm = sig > 0 ? ((((((sig * r) >> 8) * ph[i]) >> 4) * ms + (int)(rnd() & 0x1ffffu)) >> 17) : (sig * r * ms + (int)(rnd() & 0x3fffffu)) >> 22;
     if (m + dm > MMAX) dm = MMAX - m;
     if (m + dm <= 0) {
       C += m;
@@ -344,7 +344,7 @@ static void crystals(int ms) {
     const int s = SIN[pp[i] >> 6];
     pa[i] = (pa[i] + pw[i] * ms) & 0xffff;
     const int rr = r - 14;
-    const int vs = 140 + rr * 70 + rr * rr * 6;
+    const int vs = 140 + rr * 60 + rr * rr * 3;
     // small eddies push it about, the fine flakes most
     const int kk = (SQ[ms] * (256 - rr * 7)) >> 8;
     pu[i] += ((((int)(rnd() & 127u)) - 64) * kk) >> 4;
@@ -488,7 +488,7 @@ void draw() {
     // its face, rocking about the angle it drifts to
     const int ang = (pa[i] >> 6) + ((140 * SIN[pp[i] >> 6]) >> 14);
     // as bright as the lamps make the water round it, and flashing when its face turns to one of them
-    int lt = 48 + ((LMAP[(y >> 10) * GW + (x >> 10)] * 13) >> 8);
+    int lt = 24 + ((LMAP[(y >> 10) * GW + (x >> 10)] * 15) >> 8);
     if (lt > 320) lt = 320;
     int gl = 0;
     if (rr < 3)
@@ -496,7 +496,13 @@ void draw() {
     else
       for (int k = 0; k < nl; k++) gl += GLP[(ang - LANG[k]) & 1023];
     gl = (((gl * (4 + rr)) >> 2) * lt) >> 8;
-    const int body = ((72 + rr * 8) * lt) >> 8;
+    const int body = ((72 + rr * 5) * lt) >> 8;
+    // a plate seen from the side: flat when it lies level at the bottom of its swing, round when it tips
+    int sy = 256;
+    if (rr >= 4) {
+      const int s = SIN[pp[i] >> 6];
+      sy = 256 + (((16384 - (s < 0 ? -s : s)) * 512) >> 14);
+    }
     const int x16 = x >> 4;
     const int y16 = y >> 4;
     int X0 = (x16 - r) >> 4;
@@ -510,10 +516,10 @@ void draw() {
     const int R2 = r * r;
     const int kb = r * KWN;
     for (int Y = Y0; Y <= Y1; Y++) {
-      const int dy = Y * 16 + 8 - y16;
+      const int dye = ((Y * 16 + 8 - y16) * sy) >> 8;
       for (int X = X0; X <= X1; X++) {
         const int dx = X * 16 + 8 - x16;
-        const int d2 = dx * dx + dy * dy;
+        const int d2 = dx * dx + dye * dye;
         if (d2 >= R2) continue;
         const int w = KW[kb + (d2 >> 3)];
         const int p = Y * W + X;
