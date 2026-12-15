@@ -283,12 +283,12 @@ function airX(st, x, y) {
   const w1 = SIN[((t * 7) >> 8) & 1023];
   const w2 = SIN[(((t * 11) >> 8) + 300) & 1023];
   const e = SIN[(((y >> 12) * 24 + ((t * 5) >> 8)) & 1023)];
-  return ((w1 * 70 + w2 * 30 + e * 60) >> 14) - ((((x >> 12) - 32) * 3) >> 1) + (st.gust >> 4);
+  return ((w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (st.gust >> 4);
 }
 function airY(st, x) {
   const t = st.tms;
   const e = SIN[(((x >> 12) * 20 - ((t * 3) >> 8)) & 1023)];
-  return 125 + ((e * 55) >> 14);
+  return 165 + ((e * 55) >> 14);
 }
 
 function freeBubble(st) {
@@ -466,7 +466,7 @@ function wand(st) {
       st.R = 0;
       if (st.nt > 0) pinch(st, st.nt);
       st.ws = 0;
-      st.wt = k1 < 0 ? 150 + (rnd() % 250) : 400 + (rnd() % 900);
+      st.wt = k1 < 0 ? 150 + (rnd() % 250) : 300 + (rnd() % 600);
     }
   }
 }
@@ -474,7 +474,7 @@ function wand(st) {
 function tube(st) {
   const k1 = st.k1s;
   const sag = (st.k4s * 100) >> 12;
-  const jet = k1 < 0 ? 450 - ((k1 * 150) >> 12) : 450;
+  const jet = k1 < 0 ? 560 - ((k1 * 150) >> 12) : 560;
   const gro = ((65536 * STEP) / lerp5(PRT, st.k2s)) | 0;
   // a new node leaves the loop
   if ((st.ws === 1 || st.ws === 2) && st.R > 512 && st.nt < MT) {
@@ -497,9 +497,11 @@ function tube(st) {
       st.tA[j] = 500 + (rnd() % 300);
       st.tp[j] = st.tph;
       st.tph = (st.tph + st.dph) & 1023;
+      // glycerin makes a thicker film: paler at first, slower to drain
+      const lo = 180 + ((st.k2s * 120) >> 10);
       st.thx += (rnd() % 61) - 30;
-      if (st.thx < 420) st.thx = 420;
-      if (st.thx > 820) st.thx = 820;
+      if (st.thx < lo) st.thx = lo;
+      if (st.thx > lo + 400) st.thx = lo + 400;
       st.th[j] = st.thx << 4;
     }
   }
@@ -511,7 +513,7 @@ function tube(st) {
     const ax = airX(st, st.tx[j], st.ty[j]);
     let ay = airY(st, st.tx[j]) + sag;
     const d = (Math.abs(st.tx[j] - st.lx) + Math.abs(st.ty[j] - st.ly)) >> 12;
-    if (d < 40) ay += ((jet - 125) * (40 - d)) / 40 | 0;
+    if (d < 40) ay += ((jet - 165) * (40 - d)) / 40 | 0;
     st.tvx[j] += ((ax - st.tvx[j]) * 30) >> 8;
     st.tvy[j] += ((ay - st.tvy[j]) * 30) >> 8;
     st.tx[j] += st.tvx[j];
@@ -658,7 +660,7 @@ function bubbles(st) {
       const dy = (st.by[j] - st.by[i]) >> 4;
       const rs2 = st.br[i] + st.br[j];
       const q = i * MB + j;
-      const far = (rs2 * 3) >> 1;
+      const far = rs2 * 2;
       if (Math.abs(dx) > far || Math.abs(dy) > far) {
         if (st.ps[q] === 2) {
           st.nl[i]--;
@@ -700,7 +702,7 @@ function bubbles(st) {
         st.ps[j * MB + i] = 0;
         // sticky films draw together when they pass close
         if (k3 > 0 && d < far) {
-          const ac = (k3 * 3) >> 12;
+          const ac = (k3 * 6) >> 12;
           const gx = ((dx * ac) / d) | 0;
           const gy = ((dy * ac) / d) | 0;
           st.bvx[i] += gx;

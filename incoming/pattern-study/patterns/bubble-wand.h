@@ -225,12 +225,12 @@ static int32_t airX(int32_t x, int32_t y) {
   const int32_t w1 = SIN[tsh(t, 7u, 8) & 1023];
   const int32_t w2 = SIN[(tsh(t, 11u, 8) + 300) & 1023];
   const int32_t e = SIN[((y >> 12) * 24 + tsh(t, 5u, 8)) & 1023];
-  return ((w1 * 70 + w2 * 30 + e * 60) >> 14) - ((((x >> 12) - 32) * 3) >> 1) + (gust >> 4);
+  return ((w1 * 45 + w2 * 20 + e * 60) >> 14) - ((((x >> 12) - 32) * 5) >> 1) + (gust >> 4);
 }
 static int32_t airY(int32_t x) {
   const uint32_t t = tms;
   const int32_t e = SIN[((x >> 12) * 20 - tsh(t, 3u, 8)) & 1023];
-  return 125 + ((e * 55) >> 14);
+  return 165 + ((e * 55) >> 14);
 }
 
 static void burst(int i);
@@ -407,7 +407,7 @@ static void wand() {
       R = 0;
       if (nt > 0) pinch(nt);
       ws = 0;
-      wt = k1 < 0 ? 150 + (int32_t)(rnd() % 250u) : 400 + (int32_t)(rnd() % 900u);
+      wt = k1 < 0 ? 150 + (int32_t)(rnd() % 250u) : 300 + (int32_t)(rnd() % 600u);
     }
   }
 }
@@ -415,7 +415,7 @@ static void wand() {
 static void tube() {
   const int32_t k1 = k1s;
   const int32_t sag = (k4s * 100) >> 12;
-  const int32_t jet = k1 < 0 ? 450 - ((k1 * 150) >> 12) : 450;
+  const int32_t jet = k1 < 0 ? 560 - ((k1 * 150) >> 12) : 560;
   const int32_t gro = (65536 * STEP) / lerp5(PRT, k2s);
   if ((ws == 1 || ws == 2) && R > 512 && nt < MT) {
     bool far = true;
@@ -437,9 +437,10 @@ static void tube() {
       tA[j] = 500 + (int32_t)(rnd() % 300u);
       tp[j] = tph;
       tph = (tph + dph) & 1023;
+      const int32_t lo = 180 + ((k2s * 120) >> 10);
       thx += (int32_t)(rnd() % 61u) - 30;
-      if (thx < 420) thx = 420;
-      if (thx > 820) thx = 820;
+      if (thx < lo) thx = lo;
+      if (thx > lo + 400) thx = lo + 400;
       th[j] = thx << 4;
     }
   }
@@ -451,7 +452,7 @@ static void tube() {
     const int32_t ax = airX(tx[j], ty[j]);
     int32_t ay = airY(tx[j]) + sag;
     const int32_t d = (abs(tx[j] - lx) + abs(ty[j] - ly)) >> 12;
-    if (d < 40) ay += ((jet - 125) * (40 - d)) / 40;
+    if (d < 40) ay += ((jet - 165) * (40 - d)) / 40;
     tvx[j] += ((ax - tvx[j]) * 30) >> 8;
     tvy[j] += ((ay - tvy[j]) * 30) >> 8;
     tx[j] += tvx[j];
@@ -590,7 +591,7 @@ static void bubbles() {
       const int32_t dy = (by[j] - by[i]) >> 4;
       const int32_t rs2 = br[i] + br[j];
       const int q = i * MB + j;
-      const int32_t far = (rs2 * 3) >> 1;
+      const int32_t far = rs2 * 2;
       if (abs(dx) > far || abs(dy) > far) {
         if (ps[q] == 2) {
           nl[i]--;
@@ -631,7 +632,7 @@ static void bubbles() {
         ps[q] = 0;
         ps[j * MB + i] = 0;
         if (k3 > 0 && d < far) {
-          const int32_t ac = (k3 * 3) >> 12;
+          const int32_t ac = (k3 * 6) >> 12;
           const int32_t gx = (dx * ac) / d;
           const int32_t gy = (dy * ac) / d;
           bvx[i] += gx;
