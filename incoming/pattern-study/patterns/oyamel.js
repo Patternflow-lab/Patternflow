@@ -198,7 +198,6 @@ function newState() {
     cox: 0,
     coy: 0,
     fox: 0,
-    cmean: 0,
     // shafts
     bp: new Int32Array(NBEAM), // across the shaft, 256ths of an LED
     bw: new Int32Array(NBEAM), // half width
@@ -207,6 +206,7 @@ function newState() {
     bph: new Int32Array(NBEAM),
     sung: new Int32Array(LW * LH), // sun reaching a surface, 0..256
     hzg: new Int32Array(LW * LH), // sun lighting the air
+    clg: new Int32Array(LW * LH), // the sky's light through the cloud
     // boughs
     side: new Int32Array(MAXB),
     yr: new Int32Array(MAXB), // the root, 256ths
@@ -214,6 +214,9 @@ function newState() {
     droop: new Int32Array(MAXB), // 256ths
     sag: new Int32Array(MAXB), // more droop from its load
     bj: new Int32Array(MAXB), // its own jitter
+    swy: new Int32Array(MAXB), // how far the wind has it bobbing, 256ths
+    swv: new Int32Array(MAXB),
+    gust: 0, // the wind in the canopy
     nsl: new Int32Array(MAXB),
     cnt: new Int32Array(NS),
     warm: new Int32Array(NS), // 0..255 << 8
@@ -273,7 +276,7 @@ function ycAt(st, j, u) {
   // the bough's middle line u LEDs from its root, 256ths
   const L = st.blen[j];
   const q = ((u * u) << 8) / (L * L) | 0;
-  return st.yr[j] + (((st.droop[j] + st.sag[j]) * q) >> 8);
+  return st.yr[j] + (((st.droop[j] + st.sag[j]) * q) >> 8) + ((st.swy[j] * q) >> 8);
 }
 
 function slotU(s) {
@@ -346,7 +349,7 @@ function layout(st) {
 function light(st, sb) {
   const G = st.sung;
   const Z = st.hzg;
-  let sum = 0;
+  const C = st.clg;
   for (let cy = 0; cy < LH; cy++)
     for (let cx = 0; cx < LW; cx++) {
       const X8 = cx * 1024 + 384;
@@ -368,16 +371,15 @@ function light(st, sb) {
       const c = nzAt((X8 >> 2) + st.cox, (Y8 >> 2) + st.coy);
       let cl = (c * 256 - st.wx) >> 6; // through the cloud
       cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
-      sum += cl;
-      const hz = (((beam * cl) >> 8) * sb) >> 8;
+      const hz = (((beam * (cl < 80 ? 80 : cl)) >> 8) * sb) >> 8; // a thin cloud still lets a pale shaft through
       const n = nzAt(p + p + st.fox, (q >> 1) + 4000);
       let fl = 120 + ((n * 180) >> 8); // the canopy breaks a shaft into flecks
       if (fl > 256) fl = 256;
       const sv = (hz * fl) >> 7;
       G[cy * LW + cx] = sv > 256 ? 256 : sv;
       Z[cy * LW + cx] = hz;
+      C[cy * LW + cx] = (cl + c) >> 1; // thicker and thinner cloud, even when it covers the sun
     }
-  st.cmean = sum >> 9;
 }
 
 function sunAt(G, x8, y8) {
@@ -664,9 +666,9 @@ function stepAgent(st, a) {
 function step(st) {
   st.steps++;
   // weather: three slow waves that never line up, and a walk
-  st.w1 = (st.w1 + 251) & 0xfffff; // 70 s
-  st.w2 = (st.w2 + 157) & 0xfffff; // 111 s
-  st.w3 = (st.w3 + 389) & 0xfffff; // 45 s
+  st.w1 = (st.w1 + 419) & 0xfffff; // 42 s
+  st.w2 = (st.w2 + 263) & 0xfffff; // 66 s
+  st.w3 = (st.w3 + 643) & 0xfffff; // 27 s
   st.wou += rndInt(st, 2773) - 1386 - (st.wou >> 11);
   const wave = (SIN[st.w1 >> 8] * 34 + SIN[st.w2 >> 8] * 22 + SIN[st.w3 >> 8] * 18) >> 14;
   let wx = lerpK(CLOUDT, st.k1) + wave + (st.wou >> 10);
@@ -683,6 +685,12 @@ function step(st) {
   }
   if ((st.steps & 1) === 0) {
     light(st, sb);
+  }
+  // the wind gusts through the canopy and the boughs bob, the tips most
+  st.gust += rndInt(st, 129) - 64 - (st.gust >> 8);
+  for (let j = 0; j < st.nb; j++) {
+    st.swv[j] += ((st.gust - st.swy[j]) >> 5) - (st.swv[j] >> 4) + rndInt(st, 33) - 16;
+    st.swy[j] += st.swv[j] >> 2;
   }
   // boughs bow under their load
   if ((st.steps & 7) === 0)
@@ -816,6 +824,7 @@ export function update(dt, input, params) {
 const FB = new Uint8Array(N * 3);
 const SR = new Int32Array(W); // one row of the sun on surfaces
 const ZR = new Int32Array(W); // and in the air
+const CR = new Int32Array(W); // and the sky through the cloud
 const XA = new Int32Array(W);
 const XW = new Int32Array(W);
 const YA = new Int32Array(H);
@@ -831,6 +840,7 @@ for (let y = 0; y < H; y++) {
   YW[y] = fy < 0 ? 0 : (fy >> 8) >= LH - 1 ? 256 : fy & 255;
 }
 const SUNY = new Int32Array(H * W); // the sun on surfaces, LED by LED, for this frame
+const AMB = new Int32Array(H * W); // the sky's light, LED by LED, 128..256
 const BL = new Int32Array(W); // the bunches' length under one bough, 256ths
 const BS = new Int32Array(W); // which slot each column hangs from
 
@@ -887,7 +897,7 @@ export function draw(display, params) {
   if (!st) return;
   const G = st.sung;
   const Z = st.hzg;
-  const amb = 150 + (st.cmean >> 2); // the sky's light through the canopy
+  const C = st.clg;
   const yg = st.yg;
   // the far forest and the shafts in the air
   for (let y = 0; y < H; y++) {
@@ -898,6 +908,8 @@ export function draw(display, params) {
       SR[cx] = a + (((G[(ya + 1) * LW + cx] - a) * yw) >> 8);
       const z = Z[ya * LW + cx];
       ZR[cx] = z + (((Z[(ya + 1) * LW + cx] - z) * yw) >> 8);
+      const q = C[ya * LW + cx];
+      CR[cx] = q + (((C[(ya + 1) * LW + cx] - q) * yw) >> 8);
     }
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -906,7 +918,10 @@ export function draw(display, params) {
       const sun = s0 + (((SR[XA[x] + 1] - s0) * XW[x]) >> 8);
       const z0 = ZR[XA[x]];
       const hz = z0 + (((ZR[XA[x] + 1] - z0) * XW[x]) >> 8);
+      const q0 = CR[XA[x]];
+      const amb = 160 + (((q0 + (((CR[XA[x] + 1] - q0) * XW[x]) >> 8)) * 3) >> 3); // cloud shadows sweep over the roost
       SUNY[i] = sun;
+      AMB[i] = amb;
       let r;
       let g;
       let b;
@@ -996,7 +1011,7 @@ export function draw(display, params) {
         const n = NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)];
         if ((dy === -th || dy === th - 1) && n < 110) continue; // ragged edges
         const sun = SUNY[i];
-        const lit = 96 + ((sun * 200) >> 8) + (dy < 0 ? 30 : 0);
+        const lit = (((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i]) >> 8);
         const tip = ((x * 3 + dy * 5 + j) & 7) < 3 ? 1 : 0;
         const o = i * 3;
         let r = ((tip ? NEEDLEL[0] : NEEDLE[0]) * lit) >> 8;
@@ -1030,7 +1045,7 @@ export function draw(display, params) {
         const i = y * W + x;
         const o = i * 3;
         const sun = SUNY[i];
-        const lit = 110 + ((sun * 230) >> 8);
+        const lit = ((196 + ((sun * 200) >> 8)) * AMB[i]) >> 8;
         let r;
         let g;
         let b;

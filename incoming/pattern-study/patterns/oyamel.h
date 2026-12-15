@@ -86,6 +86,7 @@ static uint8_t YA[H];
 static int16_t YW[H];
 static int32_t SR[W];
 static int32_t ZR[W];
+static int32_t CR[W];
 static int32_t BL[W];
 static int32_t BS[W];
 
@@ -93,6 +94,7 @@ static uint8_t* NZ = nullptr;
 static uint8_t* BG = nullptr;
 static uint8_t* GROUND = nullptr;  // 0 mud, 1 water, 2 stone
 static int16_t* SUNY = nullptr;    // the sun on surfaces, LED by LED, for this frame
+static int16_t* AMB = nullptr;     // the sky's light, LED by LED, 160..256
 static uint8_t* FB = nullptr;
 
 static uint32_t seed = 1;
@@ -102,13 +104,16 @@ static int32_t steps = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float sunK = 0.0f, boughsK = 2.0f, springK = 0.0f, thirstK = 0.06f;
 static int32_t nb = 0, yg = H, lk2 = -1, lyg = -1;
-static int32_t w1 = 0, w2 = 0, w3 = 0, wou = 0, wx = 0, cox = 0, coy = 0, fox = 0, cmean = 0;
+static int32_t w1 = 0, w2 = 0, w3 = 0, wou = 0, wx = 0, cox = 0, coy = 0, fox = 0;
+static int32_t gust = 0;  // the wind in the canopy
 
 static int32_t bp[NBEAM], bw[NBEAM], bs[NBEAM], bv[NBEAM], bph[NBEAM];
 static int16_t sung[LW * LH];  // sun reaching a surface, 0..256
 static int16_t hzg[LW * LH];   // sun lighting the air
+static int16_t clg[LW * LH];   // the sky's light through the cloud
 
 static int32_t side[MAXB], yr[MAXB], blen[MAXB], droop[MAXB], sag[MAXB], bj[MAXB], nsl[MAXB];
+static int32_t swy[MAXB], swv[MAXB];  // how far the wind has a bough bobbing, 256ths
 static int32_t cnt[NS], warm[NS];
 
 static uint8_t as[NA];  // 0 none, 1 flying, 2 making for a bunch, 3 going to drink, 4 drinking, 5 a pair falling, 6 a pair resting, 7 a pair rising, 8 leaving, 9 a falling clump
@@ -118,7 +123,7 @@ static uint8_t atn[NA];
 
 static int32_t wyc[W];
 
-static bool ready() { return NZ && BG && GROUND && SUNY && FB; }
+static bool ready() { return NZ && BG && GROUND && SUNY && AMB && FB; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -191,7 +196,7 @@ static int32_t ycAt(int32_t j, int32_t u) {
   // the bough's middle line u LEDs from its root, 256ths
   const int32_t L = blen[j];
   const int32_t q = ((u * u) << 8) / (L * L);
-  return yr[j] + (((droop[j] + sag[j]) * q) >> 8);
+  return yr[j] + (((droop[j] + sag[j]) * q) >> 8) + ((swy[j] * q) >> 8);
 }
 
 static inline int32_t slotU(int32_t s) { return 8 + s * 6; }
@@ -278,7 +283,6 @@ static void layout() {
 // -------- the light --------
 
 static void light(int32_t sb) {
-  int32_t sum = 0;
   for (int32_t cy = 0; cy < LH; cy++)
     for (int32_t cx = 0; cx < LW; cx++) {
       const int32_t X8 = cx * 1024 + 384;
@@ -300,16 +304,15 @@ static void light(int32_t sb) {
       const int32_t c = nzAt((X8 >> 2) + cox, (Y8 >> 2) + coy);
       int32_t cl = (c * 256 - wx) >> 6;  // through the cloud
       cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
-      sum += cl;
-      const int32_t hz = (((beam * cl) >> 8) * sb) >> 8;
+      const int32_t hz = (((beam * (cl < 80 ? 80 : cl)) >> 8) * sb) >> 8;  // a thin cloud still lets a pale shaft through
       const int32_t n = nzAt(p + p + fox, (q >> 1) + 4000);
       int32_t fl = 120 + ((n * 180) >> 8);  // the canopy breaks a shaft into flecks
       if (fl > 256) fl = 256;
       const int32_t sv = (hz * fl) >> 7;
       sung[cy * LW + cx] = (int16_t)(sv > 256 ? 256 : sv);
       hzg[cy * LW + cx] = (int16_t)hz;
+      clg[cy * LW + cx] = (int16_t)((cl + c) >> 1);  // thicker and thinner cloud, even when it covers the sun
     }
-  cmean = sum >> 9;
 }
 
 static int32_t sunAt(int32_t x8, int32_t y8) {
@@ -581,9 +584,9 @@ static void stepAgent(int32_t a) {
 static void step() {
   steps++;
   // weather: three slow waves that never line up, and a walk
-  w1 = (w1 + 251) & 0xfffff;
-  w2 = (w2 + 157) & 0xfffff;
-  w3 = (w3 + 389) & 0xfffff;
+  w1 = (w1 + 419) & 0xfffff;
+  w2 = (w2 + 263) & 0xfffff;
+  w3 = (w3 + 643) & 0xfffff;
   wou += rndInt(2773) - 1386 - (wou >> 11);
   const int32_t wave = (SIN[w1 >> 8] * 34 + SIN[w2 >> 8] * 22 + SIN[w3 >> 8] * 18) >> 14;
   const int32_t wxn = lerpK(CLOUDT, k1V) + wave + (wou >> 10);
@@ -599,6 +602,12 @@ static void step() {
     if (bp[b] < -15360) newBeam(b, 17920);
   }
   if ((steps & 1) == 0) light(sb);
+  // the wind gusts through the canopy and the boughs bob, the tips most
+  gust += rndInt(129) - 64 - (gust >> 8);
+  for (int32_t j = 0; j < nb; j++) {
+    swv[j] += ((gust - swy[j]) >> 5) - (swv[j] >> 4) + rndInt(33) - 16;
+    swy[j] += swv[j] >> 2;
+  }
   // boughs bow under their load
   if ((steps & 7) == 0)
     for (int32_t j = 0; j < nb; j++) {
@@ -750,6 +759,7 @@ void setup() {
   if (!BG) BG = grabMem<uint8_t>(N * 3);
   if (!GROUND) GROUND = grabMem<uint8_t>(N);
   if (!SUNY) SUNY = grabMem<int16_t>(N);
+  if (!AMB) AMB = grabMem<int16_t>(N);
   if (!FB) FB = grabMem<uint8_t>(N * 3);
   if (ready()) {
     // a smooth noise that wraps at 64 x 128, two octaves
@@ -806,6 +816,7 @@ void setup() {
     for (int32_t i = 0; i < N; i++) {
       GROUND[i] = 0;
       SUNY[i] = 0;
+      AMB[i] = 0;
     }
   }
   for (int32_t a = 0; a < NA; a++) {
@@ -818,16 +829,16 @@ void setup() {
     cnt[c] = 0;
     warm[c] = 0;
   }
-  for (int32_t j = 0; j < MAXB; j++) side[j] = yr[j] = blen[j] = droop[j] = sag[j] = bj[j] = nsl[j] = 0;
+  for (int32_t j = 0; j < MAXB; j++) side[j] = yr[j] = blen[j] = droop[j] = sag[j] = bj[j] = nsl[j] = swy[j] = swv[j] = 0;
   for (int32_t b = 0; b < NBEAM; b++) bp[b] = bw[b] = bs[b] = bv[b] = bph[b] = 0;
-  for (int32_t i = 0; i < LW * LH; i++) sung[i] = hzg[i] = 0;
+  for (int32_t i = 0; i < LW * LH; i++) sung[i] = hzg[i] = clg[i] = 0;
   for (int32_t x = 0; x < W; x++) wyc[x] = 0;
   steps = 0;
   nb = 0;
   yg = H;
   lk2 = -1;
   lyg = -1;
-  w1 = w2 = w3 = wou = wx = cox = coy = fox = cmean = 0;
+  w1 = w2 = w3 = wou = wx = cox = coy = fox = gust = 0;
   inited = false;
   tacc = 0;
 }
@@ -913,7 +924,6 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t amb = 150 + (cmean >> 2);  // the sky's light through the canopy
   // the far forest and the shafts in the air
   for (int32_t y = 0; y < H; y++) {
     const int32_t ya = YA[y];
@@ -923,6 +933,8 @@ void draw() {
       SR[cx] = a + (((sung[(ya + 1) * LW + cx] - a) * yw) >> 8);
       const int32_t z = hzg[ya * LW + cx];
       ZR[cx] = z + (((hzg[(ya + 1) * LW + cx] - z) * yw) >> 8);
+      const int32_t q = clg[ya * LW + cx];
+      CR[cx] = q + (((clg[(ya + 1) * LW + cx] - q) * yw) >> 8);
     }
     for (int32_t x = 0; x < W; x++) {
       const int32_t i = y * W + x;
@@ -931,7 +943,10 @@ void draw() {
       const int32_t sun = s0 + (((SR[XA[x] + 1] - s0) * XW[x]) >> 8);
       const int32_t z0 = ZR[XA[x]];
       const int32_t hz = z0 + (((ZR[XA[x] + 1] - z0) * XW[x]) >> 8);
+      const int32_t q0 = CR[XA[x]];
+      const int32_t amb = 160 + (((q0 + (((CR[XA[x] + 1] - q0) * XW[x]) >> 8)) * 3) >> 3);  // cloud shadows sweep over the roost
       SUNY[i] = (int16_t)sun;
+      AMB[i] = (int16_t)amb;
       int32_t r, g, b;
       if (y >= yg) {
         const int32_t t = GROUND[i];
@@ -1019,7 +1034,7 @@ void draw() {
         const int32_t n = NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)];
         if ((dy == -th || dy == th - 1) && n < 110) continue;  // ragged edges
         const int32_t sun = SUNY[i];
-        const int32_t lit = 96 + ((sun * 200) >> 8) + (dy < 0 ? 30 : 0);
+        const int32_t lit = ((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i]) >> 8;
         const bool tip = ((x * 3 + dy * 5 + j) & 7) < 3;
         const int32_t o = i * 3;
         int32_t r = ((tip ? NEEDLEL[0] : NEEDLE[0]) * lit) >> 8;
@@ -1053,7 +1068,7 @@ void draw() {
         const int32_t i = y * W + x;
         const int32_t o = i * 3;
         const int32_t sun = SUNY[i];
-        const int32_t lit = 110 + ((sun * 230) >> 8);
+        const int32_t lit = ((196 + ((sun * 200) >> 8)) * AMB[i]) >> 8;
         int32_t r, g, b;
         const int32_t ph = (int32_t)((h >> 8) & 4095) + (((steps & 4095) * (3 + (int32_t)((h >> 20) & 7))) & 4095);
         if (sun > 40 && (int32_t)(h & 255) < opn && SIN[ph & 4095] > 4000) {
