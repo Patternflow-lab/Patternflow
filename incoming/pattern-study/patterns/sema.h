@@ -58,7 +58,7 @@ static int32_t SIN[1024];
 static int32_t AT[257];
 static int32_t SQ[257];
 
-static int32_t X[MAXD], Y[MAXD], U[MAXD], PH[MAXD], OM[MAXD], LG[MAXD], WP[MAXD], HW[MAXD], OA[MAXD], LN[MAXD];
+static int32_t X[MAXD], Y[MAXD], U[MAXD], PH[MAXD], OM[MAXD], LG[MAXD], WP[MAXD], HW[MAXD], OA[MAXD], LN[MAXD], OX[MAXD], OY[MAXD], RC[MAXD];
 static int32_t OMI[MAXD], OS[MAXD], SZ[MAXD], TN[MAXD], AR[MAXD], AL[MAXD];
 static int32_t HR[MAXD * NB], HV[MAXD * NB];
 static int32_t HA[NB];
@@ -186,7 +186,7 @@ void setup() {
   k3s = 0;
   k4s = 0;
   for (int i = 0; i < MAXD; i++) {
-    X[i] = Y[i] = U[i] = PH[i] = OM[i] = LG[i] = WP[i] = HW[i] = OA[i] = LN[i] = 0;
+    X[i] = Y[i] = U[i] = PH[i] = OM[i] = LG[i] = WP[i] = HW[i] = OA[i] = LN[i] = OX[i] = OY[i] = RC[i] = 0;
     OMI[i] = OS[i] = SZ[i] = TN[i] = AR[i] = AL[i] = 0;
   }
   for (int i = 0; i < MAXD * NB; i++) HR[i] = HV[i] = 0;
@@ -214,6 +214,10 @@ void setup() {
 static inline int32_t flare(int32_t om) {
   const int32_t w2 = (om * om) >> 8;
   return (w2 * 256) / (w2 + 3164);
+}
+
+static inline int32_t reach(int i, int32_t sk) {
+  return ((((768 + ((1664 * flare(OM[i])) >> 8)) * SZ[i]) >> 8) * sk) >> 12;
 }
 
 // the angle of (dx, dy) in 65536 a turn, screen axes, and its length, both from two table reads
@@ -269,6 +273,27 @@ static void step() {
 
   const int32_t rows = (n + 1) >> 1;
   const int32_t sk = ((4915 - ((k4 * 1840) >> 12)) * (n > 5 ? 4096 - (n - 5) * 170 : 4096)) >> 12;
+  for (int i = 0; i < MAXD; i++) RC[i] = AL[i] ? reach(i, sk) : 0;
+  for (int i = 0; i < MAXD; i++) {
+    if (!RC[i]) continue;
+    for (int j = i + 1; j < MAXD; j++) {
+      if (!RC[j]) continue;
+      const int32_t dm = RC[i] + RC[j] + 384;
+      const int32_t ex = X[j] - X[i];
+      const int32_t ey = Y[j] - Y[i];
+      if (ex >= dm || ex <= -dm || ey >= dm || ey <= -dm) continue;
+      polar(ex, ey);
+      const int32_t d = PO[1];
+      if (d >= dm) continue;
+      const int32_t push = (dm - d) >> 3;
+      const int32_t px = (ex * push) / (d + 1);
+      const int32_t py = (ey * push) / (d + 1);
+      OX[i] -= px;
+      OY[i] -= py;
+      OX[j] += px;
+      OY[j] += py;
+    }
+  }
   for (int i = 0; i < MAXD; i++) {
     const bool on = i < n;
     if (on) {
@@ -278,6 +303,8 @@ static void step() {
         if (AL[j]) U[i] = (U[j] - 65536 / n) & 65535;
         X[i] = 32 << 8;
         Y[i] = 6 << 8;
+        OX[i] = 0;
+        OY[i] = 0;
       }
       AL[i] = AL[i] + 6 > 256 ? 256 : AL[i] + 6;
     } else if (AL[i] > 0) {
@@ -301,11 +328,14 @@ static void step() {
 
     if (on) {
       int32_t du = (((oms * OS[i]) >> 8) * g) >> 8;
+      polar((5376 * cosA(U[i])) >> 14, (11776 * sinA(U[i])) >> 14);
+      du = (du * 8576) / (PO[1] + 1);
       if (n > 1) {
         const int ahead = i + 1 < n ? i + 1 : 0;
         const int32_t gap = (U[ahead] - U[i]) & 65535;
         const int32_t near = (65536 / n) * 9 >> 4;
-        if (gap < near) du -= (near - gap) >> 4;
+        if (gap < near) du = (du * gap) / near - 2;
+        if (du < -6) du = -6;
       }
       U[i] = (U[i] + du) & 65535;
     }
@@ -318,8 +348,10 @@ static void step() {
     const int32_t ly = (16 << 8) + ((row * 2 + 1) * (104 << 8)) / (2 * rows);
     const int32_t tx = (rx * (4096 - bl) + lx * bl) >> 12;
     const int32_t ty = (ry * (4096 - bl) + ly * bl) >> 12;
-    X[i] += (tx - X[i]) >> 4;
-    Y[i] += (ty - Y[i]) >> 4;
+    OX[i] -= OX[i] >> 5;
+    OY[i] -= OY[i] >> 5;
+    X[i] += (tx + OX[i] - X[i]) >> 4;
+    Y[i] += (ty + OY[i] - Y[i]) >> 4;
 
     polar(X[i] - (32 << 8), Y[i] - (68 << 8));
     OA[i] = PO[0];
@@ -327,7 +359,7 @@ static void step() {
     const int32_t m = 8 + (i & 3);
     WP[i] = (WP[i] - (m * OM[i]) / 3) & 65535;
     HW[i] = ((30 + ((k4 * 120) >> 12)) * g) >> 8;
-    const int32_t rt = ((((768 + ((1664 * flare(OM[i])) >> 8)) * SZ[i]) >> 8) * sk) >> 12;
+    const int32_t rt = reach(i, sk);
     const int base = i * NB;
     for (int k = 0; k < NB; k++) {
       const int32_t r = HR[base + k];

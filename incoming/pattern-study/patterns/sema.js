@@ -84,6 +84,9 @@ function newState() {
     HW: new Int32Array(MAXD), // how tall they are
     OA: new Int32Array(MAXD), // which way is out from the middle of the ring
     LN: new Int32Array(MAXD), // how far the skirt is flung that way
+    OX: new Int32Array(MAXD), // how far it has stepped aside from its place, Q8
+    OY: new Int32Array(MAXD),
+    RC: new Int32Array(MAXD), // how far its skirt reaches this step
     OMI: new Int32Array(MAXD), // its own pace, Q8
     OS: new Int32Array(MAXD), // its own pace round the ring, Q8
     SZ: new Int32Array(MAXD), // its size, Q8
@@ -196,6 +199,11 @@ function flare(om) {
   return ((w2 * 256) / (w2 + 3164)) | 0;
 }
 
+// how far a dervish's skirt reaches at the turn it has now, Q8 LEDs
+function reach(st, i, sk) {
+  return ((((768 + ((1664 * flare(st.OM[i])) >> 8)) * st.SZ[i]) >> 8) * sk) >> 12;
+}
+
 // the angle of (dx, dy) in 65536 a turn, screen axes, and its length, both from two table reads
 function polar(dx, dy, out) {
   const ax = dx < 0 ? -dx : dx;
@@ -260,6 +268,29 @@ function step(st) {
   // heavy wool flies out to its full bell while the air holds light gauze back; and a crowded hall is
   // seen from higher up, so each skirt is smaller
   const sk = ((4915 - ((k4 * 1840) >> 12)) * (n > 5 ? 4096 - (n - 5) * 170 : 4096)) >> 12;
+  // two dervishes whose skirts would touch each step aside, along the line between them
+  const RC = st.RC;
+  for (let i = 0; i < MAXD; i++) RC[i] = st.AL[i] ? reach(st, i, sk) : 0;
+  for (let i = 0; i < MAXD; i++) {
+    if (!RC[i]) continue;
+    for (let j = i + 1; j < MAXD; j++) {
+      if (!RC[j]) continue;
+      const dm = RC[i] + RC[j] + 384;
+      const ex = X[j] - X[i];
+      const ey = Y[j] - Y[i];
+      if (ex >= dm || ex <= -dm || ey >= dm || ey <= -dm) continue;
+      polar(ex, ey, PO);
+      const d = PO[1];
+      if (d >= dm) continue;
+      const push = (dm - d) >> 3;
+      const px = ((ex * push) / (d + 1)) | 0;
+      const py = ((ey * push) / (d + 1)) | 0;
+      st.OX[i] -= px;
+      st.OY[i] -= py;
+      st.OX[j] += px;
+      st.OY[j] += py;
+    }
+  }
   for (let i = 0; i < MAXD; i++) {
     const on = i < n;
     if (on) {
@@ -269,6 +300,8 @@ function step(st) {
         if (st.AL[j]) U[i] = (U[j] - ((65536 / n) | 0)) & 65535;
         X[i] = 32 << 8;
         Y[i] = 6 << 8;
+        st.OX[i] = 0;
+        st.OY[i] = 0;
       }
       st.AL[i] = st.AL[i] + 6 > 256 ? 256 : st.AL[i] + 6;
     } else if (st.AL[i] > 0) {
@@ -296,11 +329,15 @@ function step(st) {
     // so the ring bunches and opens; and each drifts in and out from the ring on its own slow swell
     if (on) {
       let du = (((oms * st.OS[i]) >> 8) * g) >> 8;
+      // the same pace in the hall at the ends of the ring as along its sides
+      polar((5376 * cosA(U[i])) >> 14, (11776 * sinA(U[i])) >> 14, PO);
+      du = ((du * 8576) / (PO[1] + 1)) | 0;
       if (n > 1) {
         const ahead = i + 1 < n ? i + 1 : 0;
         const gap = (U[ahead] - U[i]) & 65535;
         const near = ((65536 / n) | 0) * 9 >> 4;
-        if (gap < near) du -= (near - gap) >> 4;
+        if (gap < near) du = ((du * gap) / near | 0) - 2;
+        if (du < -6) du = -6;
       }
       U[i] = (U[i] + du) & 65535;
     }
@@ -313,8 +350,10 @@ function step(st) {
     const ly = (16 << 8) + ((((row * 2 + 1) * (104 << 8)) / (2 * rows)) | 0);
     const tx = (rx * (4096 - bl) + lx * bl) >> 12;
     const ty = (ry * (4096 - bl) + ly * bl) >> 12;
-    X[i] += (tx - X[i]) >> 4;
-    Y[i] += (ty - Y[i]) >> 4;
+    st.OX[i] -= st.OX[i] >> 5;
+    st.OY[i] -= st.OY[i] >> 5;
+    X[i] += (tx + st.OX[i] - X[i]) >> 4;
+    Y[i] += (ty + st.OY[i] - Y[i]) >> 4;
 
     // the skirt is flung out a little further on the side away from the middle of the ring
     polar(X[i] - (32 << 8), Y[i] - (68 << 8), PO);
@@ -327,7 +366,7 @@ function step(st) {
     st.HW[i] = ((30 + ((k4 * 120) >> 12)) * g) >> 8;
     // the hem: each place is pulled out to where the turning holds the cloth, held to its neighbours,
     // damped and buffeted
-    const rt = ((((768 + ((1664 * flare(st.OM[i])) >> 8)) * st.SZ[i]) >> 8) * sk) >> 12;
+    const rt = reach(st, i, sk);
     const base = i * NB;
     // every place reads its neighbours as they were before this step
     for (let k = 0; k < NB; k++) {
