@@ -121,17 +121,18 @@ function buildFloor(st) {
       const dx = x * 2 + 1 - 64;
       const dy = y * 2 + 1 - 136;
       const d2 = dx * dx * 4 + dy * dy; // stretched along the hall
-      let lp = 255 - ((d2 * 150) / 20000 | 0);
-      if (lp < 70) lp = 70;
+      let lp = 255 - ((d2 * 75) / 20000 | 0);
+      if (lp < 180) lp = 180;
       st.LP[i] = lp;
       const board = (x + 2) / 7 | 0;
       const tone = hash(board * 131 + ((y + (hash(board) & 63)) >> 5)) & 15;
-      let r = 46 + tone;
-      let g = 27 + (tone >> 1);
-      let b = 13 + (tone >> 2);
+      // the boards stay under the skirts' brightness on the panel, and the seams just lit
+      let r = 30 + tone;
+      let g = 17 + (tone >> 1);
+      let b = 8 + (tone >> 2);
       if ((x + 2) % 7 === 0) {
-        r = 20;
-        g = 11;
+        r = 26;
+        g = 13;
         b = 6;
       }
       r = (r * lp) >> 8;

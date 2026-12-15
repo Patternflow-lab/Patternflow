@@ -121,17 +121,17 @@ static void buildFloor() {
       const int32_t dx = x * 2 + 1 - 64;
       const int32_t dy = y * 2 + 1 - 136;
       const int32_t d2 = dx * dx * 4 + dy * dy;
-      int32_t lp = 255 - (d2 * 150) / 20000;
-      if (lp < 70) lp = 70;
+      int32_t lp = 255 - (d2 * 75) / 20000;
+      if (lp < 180) lp = 180;
       LP[i] = (uint8_t)lp;
       const int32_t board = (x + 2) / 7;
       const int32_t tone = (int32_t)(hash((uint32_t)(board * 131 + ((y + (int32_t)(hash((uint32_t)board) & 63u)) >> 5))) & 15u);
-      int32_t r = 46 + tone;
-      int32_t g = 27 + (tone >> 1);
-      int32_t b = 13 + (tone >> 2);
+      int32_t r = 30 + tone;
+      int32_t g = 17 + (tone >> 1);
+      int32_t b = 8 + (tone >> 2);
       if ((x + 2) % 7 == 0) {
-        r = 20;
-        g = 11;
+        r = 26;
+        g = 13;
         b = 6;
       }
       r = (r * lp) >> 8;
