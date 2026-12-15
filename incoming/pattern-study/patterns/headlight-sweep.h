@@ -687,9 +687,22 @@ static void project(int s, int ZB, int ZC) {
   const int L = sL[s];
   const int hzs = ZC - sz;
   if (hzs < 40) return;
-  const bool treeOn = D > DT + 40 && L < 60;
-  for (int x = 0; x < W; x++) {
-    const int dx = x * P + (P >> 1);
+  const int kind = sC[s];
+  const int sr = L >= 60 || kind == 3 || kind == 4 || kind == 5 ? 2 : 1;
+  const bool treeOn = D > DT + 40 && sr == 1;
+  const int off = sr == 1 ? P >> 1 : P;
+  const int emax = (I * (hzs >> 2)) >> 8;
+  if (((ATT[8] * emax) >> 6) < 16) return;
+  int lo8 = 8;
+  int hi8 = NK;
+  while (lo8 < hi8) {
+    const int mid = (lo8 + hi8) >> 1;
+    if (((ATT[mid] * emax) >> 6) < 16) hi8 = mid;
+    else lo8 = mid + 1;
+  }
+  const int d2max = lo8 << 14;
+  for (int x = 0; x < W; x += sr) {
+    const int dx = x * P + off;
     const int u = (dx * 65536) / (dx + D);
     const int b = ZC - ((u * hzs) >> 16) - ZB;
     int w = (L * u) >> 16;
@@ -701,16 +714,17 @@ static void project(int s, int ZB, int ZC) {
     const int nu = 65536 - u;
     const int lo = WY0 - w - 1;
     const int hiw = WY0 + WW + w + 1;
-    int ylo = fdiv(lo * 65536 - u * sy - (P >> 1) * nu, P * nu);
-    int yhi = fdiv(hiw * 65536 - u * sy - (P >> 1) * nu, P * nu) + 1;
+    int ylo = fdiv(lo * 65536 - u * sy - off * nu, P * nu);
+    int yhi = fdiv(hiw * 65536 - u * sy - off * nu, P * nu) + 1;
     if (ylo < 0) ylo = 0;
     if (yhi > H - 1) yhi = H - 1;
+    if (sr == 2) ylo -= ylo & 1;
     if (ylo > yhi) continue;
     const int ex = dx + D;
     const int cxz = ex * ex + hzs * hzs;
     const int e = (((I * fb) >> 8) * (hzs >> 2)) >> 8;
-    const int cy0 = ylo * P + (P >> 1);
-    const int cy1 = yhi * P + (P >> 1);
+    const int cy0 = ylo * P + off;
+    const int cy1 = yhi * P + off;
     const int en = sy < cy0 ? cy0 - sy : sy > cy1 ? sy - cy1 : 0;
     if (((fall(cxz + en * en) * e) >> 6) < 16) continue;
     int tu = 0;
@@ -736,22 +750,24 @@ static void project(int s, int ZB, int ZC) {
         }
       }
     }
-    const int cy = ylo * P + (P >> 1);
+    const int cy = ylo * P + off;
     int wy = cy * nu + u * sy;
-    const int wstep = P * nu;
+    const int wstep = P * sr * nu;
     int ty = cy * (65536 - tu) + tu * sy;
-    const int tstep = P * (65536 - tu);
+    const int tstep = P * sr * (65536 - tu);
     int ey = cy - sy;
+    const int ps = P * sr;
     int at = 0;
     int ats = 0;
     int k8 = 0;
-    for (int y = ylo; y <= yhi; y++, wy += wstep, ty += tstep, ey += P, at += ats, k8--) {
+    for (int y = ylo; y <= yhi; y += sr, wy += wstep, ty += tstep, ey += ps, at += ats, k8--) {
       if (k8 == 0) {
         at = fall(cxz + ey * ey);
-        const int e8 = ey + 8 * P;
+        const int e8 = ey + 8 * ps;
         ats = (fall(cxz + e8 * e8) - at) >> 3;
         k8 = 8;
       }
+      if (cxz + ey * ey > d2max) continue;
       const int a = (wy >> 16) - WY0;
       if (a < -w || a > WW + w) continue;
       const int ai = a + M;
@@ -778,10 +794,24 @@ static void project(int s, int ZB, int ZC) {
         }
       }
       const int val = (((at * e) >> 6) * t) >> 8;
+      const int vr = (val * cr) >> 8;
+      const int vg = (val * cg) >> 8;
+      const int vb = (val * cb) >> 8;
       const int p = y * W + x;
-      R[p] += (val * cr) >> 8;
-      G[p] += (val * cg) >> 8;
-      B[p] += (val * cb) >> 8;
+      R[p] += vr;
+      G[p] += vg;
+      B[p] += vb;
+      if (sr == 2) {
+        R[p + 1] += vr;
+        G[p + 1] += vg;
+        B[p + 1] += vb;
+        R[p + W] += vr;
+        G[p + W] += vg;
+        B[p + W] += vb;
+        R[p + W + 1] += vr;
+        G[p + W + 1] += vg;
+        B[p + W + 1] += vb;
+      }
     }
   }
 }

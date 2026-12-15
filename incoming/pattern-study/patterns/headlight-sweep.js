@@ -738,8 +738,25 @@ function project(st, s, ZB, ZC) {
   const L = st.sL[s];
   const hz = ZC - sz;
   if (hz < 40) return; // a lamp at the ceiling's height or above lights the floor
-  // a broad light throws no sharp shadow of the limbs
-  const treeOn = D > DT + 40 && L < 60;
+  // a broad light, and the faint tail lamps and blinkers, are worked out
+  // once for each 2 x 2 LEDs, and the broad lights throw no sharp shadow of
+  // the limbs; the faint ones' shadows would not show
+  const kind = st.sC[s];
+  const sr = L >= 60 || kind === 3 || kind === 4 || kind === 5 ? 2 : 1;
+  const treeOn = D > DT + 40 && sr === 1;
+  const off = sr === 1 ? P >> 1 : P;
+  // past the squared distance d2max this lamp stays under 4 of the eye's
+  // 1023 steps wherever it falls
+  const emax = (I * (hz >> 2)) >> 8;
+  if (((ATT[8] * emax) >> 6) < 16) return;
+  let lo8 = 8;
+  let hi8 = NK;
+  while (lo8 < hi8) {
+    const mid = (lo8 + hi8) >> 1;
+    if (((ATT[mid] * emax) >> 6) < 16) hi8 = mid;
+    else lo8 = mid + 1;
+  }
+  const d2max = lo8 << 14;
   const R = st.R;
   const G = st.G;
   const B = st.B;
@@ -748,8 +765,8 @@ function project(st, s, ZB, ZC) {
   const TT = st.TT;
   const dsp = st.dsp;
   const colD = st.colD;
-  for (let x = 0; x < W; x++) {
-    const dx = x * P + (P >> 1);
+  for (let x = 0; x < W; x += sr) {
+    const dx = x * P + off;
     const u = ((dx * 65536) / (dx + D)) | 0; // Q16
     // where the ray meets the wall's plane, up from the sill, cm
     const b = ZC - ((u * hz) >> 16) - ZB;
@@ -764,10 +781,11 @@ function project(st, s, ZB, ZC) {
     const lo = WY0 - w - 1;
     const hi = WY0 + WW + w + 1;
     // cy (1 - u) + u sy = wy
-    let ylo = fdiv(lo * 65536 - u * sy - (P >> 1) * nu, P * nu);
-    let yhi = fdiv(hi * 65536 - u * sy - (P >> 1) * nu, P * nu) + 1;
+    let ylo = fdiv(lo * 65536 - u * sy - off * nu, P * nu);
+    let yhi = fdiv(hi * 65536 - u * sy - off * nu, P * nu) + 1;
     if (ylo < 0) ylo = 0;
     if (yhi > H - 1) yhi = H - 1;
+    if (sr === 2) ylo -= ylo & 1;
     if (ylo > yhi) continue;
     // falloff: the column's share of the squared distance
     const ex = dx + D;
@@ -775,8 +793,8 @@ function project(st, s, ZB, ZC) {
     const e = (((I * fb) >> 8) * (hz >> 2)) >> 8;
     // a column whose brightest row stays under 4 of the eye's 1023 steps is
     // left out: the row nearest the lamp is the brightest
-    const cy0 = ylo * P + (P >> 1);
-    const cy1 = yhi * P + (P >> 1);
+    const cy0 = ylo * P + off;
+    const cy1 = yhi * P + off;
     const en = sy < cy0 ? cy0 - sy : sy > cy1 ? sy - cy1 : 0;
     if (((fall(cxz + en * en) * e) >> 6) < 16) continue;
     // the tree's plane: the height the rays cross it at, the tree's row
@@ -804,23 +822,25 @@ function project(st, s, ZB, ZC) {
         }
       }
     }
-    const cy = ylo * P + (P >> 1);
+    const cy = ylo * P + off;
     let wy = cy * nu + u * sy; // Q16
-    const wstep = P * nu;
+    const wstep = P * sr * nu;
     let ty = cy * (65536 - tu) + tu * sy;
-    const tstep = P * (65536 - tu);
+    const tstep = P * sr * (65536 - tu);
     let ey = cy - sy;
+    const ps = P * sr;
     // the falloff is worked out every eighth row and stepped between
     let at = 0;
     let ats = 0;
     let k8 = 0;
-    for (let y = ylo; y <= yhi; y++, wy += wstep, ty += tstep, ey += P, at += ats, k8--) {
+    for (let y = ylo; y <= yhi; y += sr, wy += wstep, ty += tstep, ey += ps, at += ats, k8--) {
       if (k8 === 0) {
         at = fall(cxz + ey * ey);
-        const e8 = ey + 8 * P;
+        const e8 = ey + 8 * ps;
         ats = (fall(cxz + e8 * e8) - at) >> 3;
         k8 = 8;
       }
+      if (cxz + ey * ey > d2max) continue;
       const a = (wy >> 16) - WY0;
       if (a < -w || a > WW + w) continue;
       const ai = a + M;
@@ -848,10 +868,24 @@ function project(st, s, ZB, ZC) {
         }
       }
       const v = (((at * e) >> 6) * t) >> 8;
+      const vr = (v * cr) >> 8;
+      const vg = (v * cg) >> 8;
+      const vb = (v * cb) >> 8;
       const p = y * W + x;
-      R[p] += (v * cr) >> 8;
-      G[p] += (v * cg) >> 8;
-      B[p] += (v * cb) >> 8;
+      R[p] += vr;
+      G[p] += vg;
+      B[p] += vb;
+      if (sr === 2) {
+        R[p + 1] += vr;
+        G[p + 1] += vg;
+        B[p + 1] += vb;
+        R[p + W] += vr;
+        G[p + W] += vg;
+        B[p + W] += vb;
+        R[p + W + 1] += vr;
+        G[p + W + 1] += vg;
+        B[p + W + 1] += vb;
+      }
     }
   }
 }
