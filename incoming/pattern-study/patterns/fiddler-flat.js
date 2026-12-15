@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Fiddler Flat
 // Family:  fiddler
-// Idea:    A mudflat at low tide seen from above, dotted with burrows: fiddler crabs come up to feed and roll the mud they have sifted into little balls that pile in rays round each hole, the males stand at their doors waving one huge white claw and fall into step with their neighbours until whole stretches of the flat beat together, a gull walking over sends every crab near it diving home and leaves a line of footprints, and the tide comes up over the flat and wipes it clean.
+// Idea:    A mudflat at low tide seen from above, dotted with burrows: fiddler crabs come up and feed out along rays from their holes, leaving the mud they have sifted in little balls like spokes, the males stand at their doors waving one huge white claw and fall into step with their neighbours until the whole flat beats together, a gull gliding down sends every crab near it diving home and walks off leaving footprints, the tide laps in over the lower flat and wipes it clean, and cloud shadows pass over the wet mud.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Claws=-1..1, Crabs=0..4, Tide=-1..1, Gulls=-1..1
 //
-// Knob 1: Claws. How the males wave. At -1 they hardly wave and feed instead; at the opening they wave in bouts and fall into step with the males around them; at 1 they wave all the time and the whole flat beats as one.
+// Knob 1: Claws. How the males wave. At -1 they hardly wave and feed instead; at the opening they wave in bouts and fall into step with the males around them; at 1 most of the males out are waving at any moment and the whole flat beats as one.
 // Knob 2: Crabs. How many live on the flat: eight at 0, thirty-two at the opening, sixty-four at 4.
 // Knob 3: Tide. At -1 the water stays off the flat; at the opening it laps over the lower part and goes out again; at 1 it floods most of the flat and drains, and wherever it has been the pellets and footprints are gone.
-// Knob 4: Gulls. At -1 no gull comes; at the opening one walks over the flat every half minute or so; at 1 two of them work the flat almost without a break.
+// Knob 4: Gulls. At -1 no gull comes; at the opening one glides down every forty seconds or so, walks and pecks a while and flies off; at 1 two of them work the flat almost without a break.
 //
 // The panel opens two minutes into the low tide, with the pellets already piled round the busy holes.
 
@@ -28,7 +28,7 @@ const CN = [8, 20, 32, 48, 64];
 // the claws: the share of a male's time spent waving (Q8) and how hard neighbours pull (Q8)
 const WV = [30, 170, 250];
 const KC = [0, 160, 400];
-// the tide: lowest and highest line of the water, LEDs from the top, and the slowest half-period in steps
+// the tide: lowest and highest line of the water, LEDs from the top
 const TLO = [140, 128, 120];
 const THI = [140, 96, 34];
 // the gulls: base steps between visits, and two at once
