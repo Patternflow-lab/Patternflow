@@ -149,6 +149,10 @@ function newState() {
     tt: new Int32Array(NS), // how long it has been tipping, ms
     pr: new Int32Array(NS), // presence, 0 under the pond to 256 standing
     ph: new Int32Array(NS), // flutter phase
+    wl: new Int32Array(NS), // 0 green, 1 or -1 wilting and drooping that way
+    wi: new Int32Array(NS), // how long it has wilted, ms
+    ag: new Int32Array(NS), // how long it has stood, ms
+    ns: new Int32Array(NS), // it rises at a new place
     // the frame's view of each leaf
     cx: new Int32Array(NS),
     cy: new Int32Array(NS),
@@ -182,6 +186,7 @@ function newState() {
     rainT: 2400,
     rainMs: 8000,
     racc: 0,
+    tov: 0, // until an old leaf wilts, ms
     wind: 0, // -4096 a gale to the left to 4096 to the right
     gust: 0,
     gustT: 0,
@@ -209,6 +214,8 @@ export function setup(params) {
     st.ph[i] = rnd() & 16383;
     st.pr[i] = 0;
   }
+  for (let i = 0; i < NS; i++) st.ag[i] = rnd() % 20000;
+  st.tov = 9000 + (rnd() % 8000);
   st.built = true;
 }
 
@@ -218,6 +225,53 @@ function cap(st, i) {
   const g = st.k3s;
   const f = g < 0 ? 1800 + ((g * 1500) >> 12) : 1800 + ((g * 3600) >> 12);
   return (r * r * f) >> 2;
+}
+
+// a new place for leaf i: clear of the leaves standing, and under or over one of their rims so it pours or is poured on
+function spot(st, i) {
+  let best = -(1 << 30);
+  let bx = 0;
+  let by = 0;
+  let br = 0;
+  for (let tr = 0; tr < 16; tr++) {
+    const R = 10 + (rnd() % 8);
+    const x = R - 3 + (rnd() % (70 - 2 * R));
+    const y = 16 + (rnd() % 86);
+    let sc = 0;
+    for (let j = 0; j < NS; j++) {
+      if (j === i || !st.pr[j] || j >= st.n) continue;
+      const jx = st.lt[j] >> 4;
+      const jy = st.lu[j] >> 4;
+      const jr = st.lr[j] >> 4;
+      const ax = x > jx ? x - jx : jx - x;
+      const ay = y > jy ? y - jy : jy - y;
+      if (ay < 12 && ax < R + jr - 3) sc -= 1000;
+      else if (ay >= 12) {
+        const up = y < jy;
+        const ux = up ? x : jx;
+        const ur = up ? R : jr;
+        const lx = up ? jx : x;
+        const lr = up ? jr : R;
+        const a = ux + ur - lx;
+        const b = ux - ur - lx;
+        if ((a < lr && a > -lr) || (b < lr && b > -lr)) sc += 10;
+        if (ay < 18 && ax < R + jr - 6) sc -= 30;
+      }
+    }
+    if (sc > best) {
+      best = sc;
+      bx = x;
+      by = y;
+      br = R;
+    }
+  }
+  const lean = (rnd() % 5) - 2;
+  const rr = (rnd() % 24) - 12;
+  st.lr[i] = br * 16 + rr;
+  st.lh[i] = (st.lr[i] * 80) >> 8;
+  st.lt[i] = bx * 16 + 8;
+  st.lu[i] = by * 16 + 8;
+  st.lx[i] = bx + lean;
 }
 
 function addDrop(st, x, y, vx, vy, k) {
@@ -322,20 +376,60 @@ function step(st, ms) {
   const n = st.n;
   const g4 = st.k4s + 4096;
   const bm = (g4 * g4) >> 14;
+  // now and then the oldest leaf wilts, droops and sinks, and rises again somewhere new
+  st.tov -= ms;
+  if (st.tov <= 0) {
+    let pick = -1;
+    let old = -1;
+    for (let i = 0; i < n; i++)
+      if (st.pr[i] === 256 && !st.wl[i] && !st.md[i] && st.ag[i] > old) {
+        old = st.ag[i];
+        pick = i;
+      }
+    if (pick >= 0) {
+      st.wl[pick] = rnd() & 1 ? 1 : -1;
+      st.wi[pick] = 0;
+      st.tov = 15000 + (rnd() % 14000);
+    } else st.tov = 1500;
+  }
   // leaves rise out of the pond or sink back
   for (let i = 0; i < NS; i++) {
     const dp = (ms * 11) >> 6;
-    if (i < n) st.pr[i] = st.pr[i] + dp > 256 ? 256 : st.pr[i] + dp;
-    else {
+    if (st.wl[i]) {
+      st.wi[i] = st.wi[i] + ms > 4000 ? 4000 : st.wi[i] + ms;
+      if (st.wi[i] >= 4000) {
+        st.pr[i] = st.pr[i] - dp < 0 ? 0 : st.pr[i] - dp;
+        if (st.pr[i] < 200) st.V[i] = 0;
+        if (!st.pr[i]) {
+          st.wl[i] = 0;
+          st.wi[i] = 0;
+          st.V[i] = 0;
+          st.pa[i] = 0;
+          st.th[i] = 0;
+          st.om[i] = 0;
+          st.md[i] = 0;
+          st.ns[i] = 1;
+        }
+      }
+    } else if (i < n) {
+      if (!st.pr[i] && st.ns[i]) {
+        spot(st, i);
+        st.ns[i] = 0;
+        st.ag[i] = 0;
+      }
+      st.pr[i] = st.pr[i] + dp > 256 ? 256 : st.pr[i] + dp;
+    } else {
       st.pr[i] = st.pr[i] - dp < 0 ? 0 : st.pr[i] - dp;
       if (st.pr[i] < 200) st.V[i] = 0;
+      if (!st.pr[i]) st.ns[i] = 1;
     }
+    if (st.pr[i] === 256) st.ag[i] += ms;
   }
   // a leaf: a spring to where the wind leans it, and the water's weight once it gives way
   for (let i = 0; i < NS; i++) {
     if (!st.pr[i]) continue;
     const c = cap(st, i);
-    if (st.md[i] === 0 && st.V[i] > c) {
+    if (st.md[i] === 0 && !st.wl[i] && st.V[i] > c) {
       const a = st.th[i];
       st.md[i] = a > 60 ? 1 : a < -60 ? -1 : st.wind > 300 ? 1 : st.wind < -300 ? -1 : rnd() & 1 ? 1 : -1;
       st.tt[i] = 0;
@@ -347,7 +441,8 @@ function step(st, ms) {
     }
     const flut = (((bm * (90 + (st.gust >> 5))) >> 12) * sn(Math.imul(st.tms, 41) + st.ph[i])) >> 14;
     const rest = ((st.wind * 380) >> 12) + flut;
-    const target = st.md[i] ? rest + st.md[i] * TIP : rest;
+    let target = st.md[i] ? rest + st.md[i] * TIP : rest;
+    if (st.wl[i]) target = rest + st.wl[i] * ((st.wi[i] * 41) >> 6);
     const ks = st.md[i] ? 46 : 24;
     const kd = st.md[i] ? 9 : 5;
     for (let m = 0; m < ms; m++) {
@@ -621,14 +716,17 @@ export function draw(display, params) {
   for (let q = 0; q < NS; q++) {
     const i = ord[q];
     if (!st.pr[i]) continue;
-    const R = st.lr[i];
-    const hh = st.lh[i];
+    // a leaf comes up rolled and opens, and folds as it goes under
+    const sc = st.pr[i] >= 200 ? 256 : 70 + ((st.pr[i] * 186) / 200 | 0);
+    const R = (st.lr[i] * sc) >> 8;
+    const hh = (st.lh[i] * sc) >> 8;
     const cx = st.cx[i];
     const cy = st.cy[i];
     const C = st.C[i];
     const S = st.S[i];
-    const kU = st.kU[i];
-    const kV = st.kV[i];
+    const kU = sc === 256 ? st.kU[i] : ((1 << 21) / R) | 0;
+    const kV = sc === 256 ? st.kV[i] : ((1 << 20) / hh) | 0;
+    const wf = (st.wi[i] * 65) >> 10;
     const pl = st.pl[i];
     const pv = st.pv[i];
     const pu = st.pu[i];
@@ -672,6 +770,11 @@ export function draw(display, params) {
             g += sh >> 3;
             b += sh >> 2;
           }
+        }
+        if (wf) {
+          r += (wf * (60 + ((s * 110) >> 8) - r)) >> 8;
+          g += (wf * (46 + ((s * 84) >> 8) - g)) >> 8;
+          b += (wf * (12 + ((s * 20) >> 8) - b)) >> 8;
         }
         r += (haze * (40 - r)) >> 8;
         g += (haze * (52 - g)) >> 8;

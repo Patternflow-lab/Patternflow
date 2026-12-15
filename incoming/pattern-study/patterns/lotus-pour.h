@@ -77,6 +77,7 @@ static int k1s = 0, k3s = 0, k4s = 0;
 static int nlv = 5;
 
 static int32_t lx[NS], lt[NS], lu[NS], lr[NS], lh[NS], th[NS], om[NS], V[NS], pa[NS], md[NS], tt[NS], pr[NS], ph[NS];
+static int32_t wl[NS], wi[NS], ag[NS], ns[NS];
 static int32_t cxL[NS], cyL[NS], CL[NS], SL[NS], pu[NS], pl[NS], pv[NS], ord[NS], kU[NS], kV[NS];
 static int32_t dx[MD], dy[MD], vx[MD], vy[MD], dk[MD];
 static int nd = 0;
@@ -85,6 +86,7 @@ static int nb = 0;
 static int32_t rx[MR], ry[MR], ra[MR], rk[MR];
 static int nr = 0;
 static int32_t rain = 2400, rainT = 2400, rainMs = 8000, racc = 0;
+static int32_t tov = 0;
 static int32_t wind = 0, gust = 0, gustT = 0, gustMs = 6000;
 
 static inline int sn(int32_t a) { return SIN[(a >> 4) & 1023]; }
@@ -167,6 +169,51 @@ static int cap(int i) {
   const int g = k3s;
   const int f = g < 0 ? 1800 + ((g * 1500) >> 12) : 1800 + ((g * 3600) >> 12);
   return (r * r * f) >> 2;
+}
+
+// a new place for leaf i: clear of the leaves standing, and under or over one of their rims
+static void spot(int i) {
+  int best = -(1 << 30);
+  int bx = 0, by = 0, br = 0;
+  for (int tr2 = 0; tr2 < 16; tr2++) {
+    const int R = 10 + (int)(rnd() % 8u);
+    const int x = R - 3 + (int)(rnd() % (uint32_t)(70 - 2 * R));
+    const int y = 16 + (int)(rnd() % 86u);
+    int sc = 0;
+    for (int j = 0; j < NS; j++) {
+      if (j == i || !pr[j] || j >= nlv) continue;
+      const int jx = lt[j] >> 4;
+      const int jy = lu[j] >> 4;
+      const int jr = lr[j] >> 4;
+      const int ax = x > jx ? x - jx : jx - x;
+      const int ay = y > jy ? y - jy : jy - y;
+      if (ay < 12 && ax < R + jr - 3) sc -= 1000;
+      else if (ay >= 12) {
+        const bool up = y < jy;
+        const int ux = up ? x : jx;
+        const int ur = up ? R : jr;
+        const int lxx = up ? jx : x;
+        const int lrr = up ? jr : R;
+        const int a = ux + ur - lxx;
+        const int b = ux - ur - lxx;
+        if ((a < lrr && a > -lrr) || (b < lrr && b > -lrr)) sc += 10;
+        if (ay < 18 && ax < R + jr - 6) sc -= 30;
+      }
+    }
+    if (sc > best) {
+      best = sc;
+      bx = x;
+      by = y;
+      br = R;
+    }
+  }
+  const int lean = (int)(rnd() % 5u) - 2;
+  const int rr = (int)(rnd() % 24u) - 12;
+  lr[i] = br * 16 + rr;
+  lh[i] = (lr[i] * 80) >> 8;
+  lt[i] = bx * 16 + 8;
+  lu[i] = by * 16 + 8;
+  lx[i] = bx + lean;
 }
 
 static void addDrop(int32_t x, int32_t y, int32_t vxx, int32_t vyy, int k) {
@@ -267,18 +314,51 @@ static void step(int ms) {
   const int n = nlv;
   const int g4 = k4s + 4096;
   const int bm = (g4 * g4) >> 14;
+  // now and then the oldest leaf wilts, droops and sinks, and rises again somewhere new
+  tov -= ms;
+  if (tov <= 0) {
+    int pick = -1, old = -1;
+    for (int i = 0; i < n; i++)
+      if (pr[i] == 256 && !wl[i] && !md[i] && ag[i] > old) {
+        old = ag[i];
+        pick = i;
+      }
+    if (pick >= 0) {
+      wl[pick] = (rnd() & 1u) ? 1 : -1;
+      wi[pick] = 0;
+      tov = 15000 + (int)(rnd() % 14000u);
+    } else tov = 1500;
+  }
   for (int i = 0; i < NS; i++) {
     const int dp = (ms * 11) >> 6;
-    if (i < n) pr[i] = pr[i] + dp > 256 ? 256 : pr[i] + dp;
-    else {
+    if (wl[i]) {
+      wi[i] = wi[i] + ms > 4000 ? 4000 : wi[i] + ms;
+      if (wi[i] >= 4000) {
+        pr[i] = pr[i] - dp < 0 ? 0 : pr[i] - dp;
+        if (pr[i] < 200) V[i] = 0;
+        if (!pr[i]) {
+          wl[i] = wi[i] = V[i] = pa[i] = th[i] = om[i] = md[i] = 0;
+          ns[i] = 1;
+        }
+      }
+    } else if (i < n) {
+      if (!pr[i] && ns[i]) {
+        spot(i);
+        ns[i] = 0;
+        ag[i] = 0;
+      }
+      pr[i] = pr[i] + dp > 256 ? 256 : pr[i] + dp;
+    } else {
       pr[i] = pr[i] - dp < 0 ? 0 : pr[i] - dp;
       if (pr[i] < 200) V[i] = 0;
+      if (!pr[i]) ns[i] = 1;
     }
+    if (pr[i] == 256) ag[i] += ms;
   }
   for (int i = 0; i < NS; i++) {
     if (!pr[i]) continue;
     const int c = cap(i);
-    if (md[i] == 0 && V[i] > c) {
+    if (md[i] == 0 && !wl[i] && V[i] > c) {
       const int a = th[i];
       if (a > 60) md[i] = 1;
       else if (a < -60) md[i] = -1;
@@ -294,7 +374,8 @@ static void step(int ms) {
     const int ang = (int32_t)(tms * 41u + (uint32_t)ph[i]);
     const int flut = (((bm * (90 + (gust >> 5))) >> 12) * sn(ang)) >> 14;
     const int rest = ((wind * 380) >> 12) + flut;
-    const int target = md[i] ? rest + md[i] * TIP : rest;
+    int target = md[i] ? rest + md[i] * TIP : rest;
+    if (wl[i]) target = rest + wl[i] * ((wi[i] * 41) >> 6);
     const int ks = md[i] ? 46 : 24;
     const int kd = md[i] ? 9 : 5;
     for (int m = 0; m < ms; m++) {
@@ -500,7 +581,10 @@ void setup() {
     ph[i] = (int)(rnd() & 16383u);
     pr[i] = 0;
     th[i] = om[i] = V[i] = pa[i] = md[i] = tt[i] = 0;
+    wl[i] = wi[i] = ns[i] = 0;
   }
+  for (int i = 0; i < NS; i++) ag[i] = (int)(rnd() % 20000u);
+  tov = 9000 + (int)(rnd() % 8000u);
   nd = nb = nr = 0;
   rain = rainT = 2400;
   rainMs = 8000;
@@ -614,14 +698,17 @@ void draw() {
   for (int q = 0; q < NS; q++) {
     const int i = ord[q];
     if (!pr[i]) continue;
-    const int R = lr[i];
-    const int hh = lh[i];
+    // a leaf comes up rolled and opens, and folds as it goes under
+    const int sc = pr[i] >= 200 ? 256 : 70 + (pr[i] * 186) / 200;
+    const int R = (lr[i] * sc) >> 8;
+    const int hh = (lh[i] * sc) >> 8;
     const int cx = cxL[i];
     const int cy = cyL[i];
     const int C = CL[i];
     const int S = SL[i];
-    const int ku = kU[i];
-    const int kv = kV[i];
+    const int ku = sc == 256 ? kU[i] : (1 << 21) / R;
+    const int kv = sc == 256 ? kV[i] : (1 << 20) / hh;
+    const int wf = (wi[i] * 65) >> 10;
     const int pll = pl[i];
     const int pvv = pv[i];
     const int puu = pu[i];
@@ -662,6 +749,11 @@ void draw() {
             g += sh >> 3;
             b += sh >> 2;
           }
+        }
+        if (wf) {
+          r += (wf * (60 + ((s * 110) >> 8) - r)) >> 8;
+          g += (wf * (46 + ((s * 84) >> 8) - g)) >> 8;
+          b += (wf * (12 + ((s * 20) >> 8) - b)) >> 8;
         }
         r += (haze * (40 - r)) >> 8;
         g += (haze * (52 - g)) >> 8;
