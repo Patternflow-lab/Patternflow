@@ -13,8 +13,10 @@
 //
 // Knob 1: Bend. Whether the hand keeps them straight or closes them into bracelets. At -1 every one is a straight stick; at the opening one in four is a bracelet; at 1 every one is closed into a ring.
 // Knob 2: Sticks. How many lie on the table: three at 0, twelve at the opening, thirty-two at 4. When there are more, the oldest is picked up.
-// Knob 3: Cracks. How the vial breaks. At -1 it cracks once near one end and the glow creeps the length of the tube in two or three minutes, so most sticks are lit at one end and dark at the other; at the opening it cracks in two places and the stick is lit end to end in about ten seconds; at 1 it shatters in six and the light joins up in about a second.
-// Knob 4: Catalyst. How fast the dye burns. At -1 a stick burns at half strength for a quarter of an hour, so every stick on the table glows alike; at the opening a fresh one is bright and fades over two or three minutes; at 1 it blazes and is spent inside a minute, so the table is dark but for the newest two or three.
+// Knob 3: Cracks. How the vial breaks. At -1 it cracks once near one end and the glow creeps the length of the tube in two or three minutes, so every stick on the table is lit at one end and faint at the other; at the opening it cracks in two places and a stick is lit end to end in about fifteen seconds, a bracelet in about a minute; at 1 it shatters in six and the light joins up in three or four seconds.
+// Knob 4: Catalyst. How fast the dye burns. At -1 a stick burns at a little over half strength and takes seven minutes to fall to half of that, so every stick on the table glows alike; at the opening a fresh one is bright and halves in about forty seconds; at 1 it blazes and halves in five, so the table is dark but for the newest two or three.
+//
+// The table. A stick is cracked and tossed every two and a half to five and a half seconds, and every minute and a half to three minutes a handful of three to five cracked together lands in a bundle. The hand tosses where the table has room, the farthest of four places from the middles of the sticks already lying there. Each crack bursts in the dye's own colour for a third of a second, the glow creeps from it as the square root of time, and the stretch of tube it has not reached yet carries a sixth of the light along the plastic. When the table holds more than the knob asks, the oldest is picked up and goes dark in 0.6 s. The panel opens on five minutes of table with the next stick about to crack.
 
 const W = 64;
 const H = 128;

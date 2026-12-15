@@ -15,8 +15,11 @@
 // distance to the segment and a bracelet by its distance to the circle, the
 // glow's reach along the tube from the nearest crack, then one pass mixes a
 // little of each colour into the others and reads the eye's curve from a
-// table. No libm call runs after setup(); setup() takes 48 KB from PFMem
-// (the three buffers) and the statics come to about 6 KB.
+// table. A stick lit end to end skips its cracks, and a slanted stick scans
+// only the columns its halo reaches. The board estimate is 6.1 ms at the
+// opening and 10.4 ms with thirty-two sticks on the table. No libm call runs
+// after setup(); setup() takes 48 KB from PFMem (the three buffers) and the
+// statics come to about 8 KB.
 
 #pragma once
 #include <Arduino.h>
