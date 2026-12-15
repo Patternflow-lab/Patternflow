@@ -1,17 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import styles from "./Guide.module.css";
 import hub from "./Hub.module.css";
 import { COPY } from "./copy";
 import { HUB_COPY } from "./copy/hub";
-import { GUIDE_ORDER, PAGES } from "./pages";
+import { GUIDE_ORDER, PAGES, placeAnchor } from "./pages";
 import { hereFor, reportUrl } from "./report";
 import { legacyGuideTarget } from "./legacy";
 import { useGuideStore, type GuideLang, type GuidePageId } from "./store";
 import GuideLink from "./world/GuideLink";
 import { useGuidePage } from "./world/usePage";
+import { GuideHeader } from "./ui/GuideNavigation";
 import Preloader from "./ui/Preloader";
 import Words from "./ui/Words";
 import { usePanelTint } from "./ui/panelTint";
@@ -105,10 +105,24 @@ function pointAway(id: GuidePageId) {
   if (s.preview === id) s.setPreview(null);
 }
 
+function Resume({ lang }: { lang: GuideLang }) {
+  const last = useGuideStore((s) => s.resume);
+  if (!last) return null;
+  const { page, scene, step, cardIn } = last;
+  const { name, chapters } = PAGES[page].text(lang);
+  const chapter = chapters.find((c) => c.id === scene);
+  if (!chapter || (cardIn && !chapter.copy.steps[step])) return null;
+  return (
+    <GuideLink to={page} lang={lang} anchor={placeAnchor(scene, step, cardIn)} className={hub.resume}>
+      {lang === "ko" ? "이어서" : "Resume"} · {name} · {chapter.label}{cardIn && ` ${step + 1}/${chapter.copy.steps.length}`}
+      <span aria-hidden="true">→</span>
+    </GuideLink>
+  );
+}
+
 export default function GuideHub({ lang }: { lang: GuideLang }) {
   const copy = COPY[lang];
   const words = HUB_COPY[lang];
-  const other: GuideLang = lang === "en" ? "ko" : "en";
   const root = useRef<HTMLDivElement>(null);
   const choices = useRef<HTMLDivElement>(null);
   // The guide chosen by walking the resident to it (ui/resident/HubResident), or null.
@@ -125,26 +139,17 @@ export default function GuideHub({ lang }: { lang: GuideLang }) {
     <div className={`${styles.page} ${hub.page}`} lang={lang} ref={root} data-page="hub">
       {/* The first visit's cover, while the stage loads (ui/Preloader). */}
       <Preloader />
-      <header className={`${styles.top} ${hub.top}`}>
-        <div className={styles.brandRow}>
-          <Link href="/" className={styles.brand}>
-            {copy.brand}
-          </Link>
-          <span className={styles.wip} title={copy.ui.wip}>
-            WIP
-          </span>
-        </div>
-        <GuideLink to="hub" lang={other} className={styles.lang} hrefLang={other}>
-          <span lang={other}>{copy.langSwitch.label}</span>
-        </GuideLink>
-      </header>
+      <GuideHeader page="hub" lang={lang} />
 
       <main className={styles.story}>
         <section className={`${styles.scene} ${hub.hub}`} data-scene="opening" id="top">
           <div ref={choices} className={hub.inner} data-leaves="">
-            <h1 className={hub.title}>
-              <span className={hub.kicker}>{words.kicker}</span> {words.title}
-            </h1>
+            <div className={hub.start}>
+              <h1 className={hub.title}>
+                <span className={hub.kicker}>{words.kicker}</span> {words.title}
+              </h1>
+              <Resume lang={lang} />
+            </div>
 
             <HubResident within={choices} chosen={walked} onChoose={setWalked} />
 

@@ -264,6 +264,7 @@ function LabFrame({
       {mount && (
         <iframe
           ref={frame}
+          data-guide-lab=""
           className={styles.labFrame}
           src={LAB_PATH}
           title="Pattern Lab"

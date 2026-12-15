@@ -3,6 +3,7 @@
 /* eslint-disable react-hooks/immutability --
    Three.js objects are imperative; per-frame mutation is their API. */
 
+import { isPlayOrAudio } from "./viewport";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
@@ -180,9 +181,10 @@ function buildCable() {
 type Props = {
   boot: THREE.Object3D | null;
   rst: THREE.Object3D | null;
+  reducedMotion: boolean;
 };
 
-export default function KitFx({ boot, rst }: Props) {
+export default function KitFx({ boot, rst, reducedMotion }: Props) {
   const root = useRef<THREE.Group>(null);
   const cable = useMemo(() => buildCable(), []);
 
@@ -283,7 +285,10 @@ export default function KitFx({ boot, rst }: Props) {
     const dt = Math.min(rawDt, 0.1);
     const { scene, step, page } = useGuideStore.getState();
     const s = stepOf(scene, step);
-    const t = state.clock.elapsedTime;
+    // Hold the decorative animation. The BOOT and RST steps still share
+    // their clock with the instructions on the card.
+    const still = reducedMotion && isPlayOrAudio(page);
+    const t = still ? 0 : state.clock.elapsedTime;
     const now = performance.now();
 
     // Where the DevKit is: held up in front (the cable may come), or home.
@@ -326,6 +331,7 @@ export default function KitFx({ boot, rst }: Props) {
     // Up to 1 it comes (rising into place and fading in) or goes (dropping
     // and fading out); from 1 to 2 the plug slides along the port's axis.
     const want = s.cable && presented ? 2 : 0;
+    if (still) kitState.cable = want;
     let c = kitState.cable;
     if (want !== c) {
       // Unplugging on the way to another step is quicker than plugging in.
@@ -385,7 +391,7 @@ export default function KitFx({ boot, rst }: Props) {
     const tagsOn = new Set(presented ? (s.espTags ?? []).filter((k) => k !== "rst" || !s.rstPulse || rstNow) : []);
     const fade = (ring: THREE.Mesh, target: number) => {
       const mat = ring.material as THREE.MeshBasicMaterial;
-      mat.opacity += (target - mat.opacity) * Math.min(1, dt * 8);
+      mat.opacity += (target - mat.opacity) * (still ? 1 : Math.min(1, dt * 8));
       ring.visible = mat.opacity > 0.01;
     };
     const pulse = 0.55 + 0.35 * Math.sin(t * 5);
@@ -422,11 +428,11 @@ export default function KitFx({ boot, rst }: Props) {
     {
       const u = (sweep.material as THREE.ShaderMaterial).uniforms;
       u.uTime.value = t;
-      u.uFade.value += ((flashing ? 1 : 0) - u.uFade.value) * Math.min(1, dt * 5);
+      u.uFade.value += ((flashing ? 1 : 0) - u.uFade.value) * (still ? 1 : Math.min(1, dt * 5));
       sweep.visible = u.uFade.value > 0.01;
     }
     // The DevKit's own light, up while it is held up in front.
-    light.intensity += ((presented ? KIT_LIGHT : 0) - light.intensity) * Math.min(1, dt * 3);
+    light.intensity += ((presented ? KIT_LIGHT : 0) - light.intensity) * (still ? 1 : Math.min(1, dt * 3));
 
     // The Wi-Fi's arcs are the page's sign, as the device's own are (Fx.tsx): in the page's accent.
     // They wait while RST is the thing to do: the Wi-Fi comes after it.
@@ -438,7 +444,7 @@ export default function KitFx({ boot, rst }: Props) {
       const mat = w.material as THREE.MeshBasicMaterial;
       mat.color.copy(accent);
       const target = arcs ? (1 - phase) * 0.9 * here : 0;
-      mat.opacity += (target - mat.opacity) * Math.min(1, dt * (arcs ? 6 : 10));
+      mat.opacity += (target - mat.opacity) * (still ? 1 : Math.min(1, dt * (arcs ? 6 : 10)));
       w.visible = mat.opacity > 0.01;
     });
 

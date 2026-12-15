@@ -4,6 +4,7 @@
    Three.js objects (materials, textures, meshes) are imperative; mutating them
    per frame is their API and never feeds back into React rendering. */
 
+import { isPlayOrAudio } from "./viewport";
 import { createPortal, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Html, useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
@@ -606,7 +607,14 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
     const dt = Math.min(rawDt, 0.1);
     const sim = getSim();
     const { scene: sceneId, step, page, cardIn, replay, narrow, handsOn } = useGuideStore.getState();
-    const s = stepOf(sceneId, step);
+    const still = reducedMotion && isPlayOrAudio(page);
+    let s = stepOf(sceneId, step);
+    if (still && !s.cable && kitState.cable > 0) {
+      // stepOf holds the DevKit up until the plug is clear. Without the
+      // unplug animation the board can take its new pose this frame.
+      kitState.cable = 0;
+      s = stepOf(sceneId, step);
+    }
     const snap = sim.snapshot();
 
     // A new step starts with no knob "just moved": the last step's demo may
@@ -670,17 +678,18 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
 
     // Knobs: rotation about their own axis follows the detents, a press
     // pushes the cap in along it.
-    const t = state.clock.elapsedTime;
+    const t = still ? 0 : state.clock.elapsedTime;
     // The two knob checks on a phone need the four names to stay put as
     // each lights up. With the whole panel in view K1 and K3 can be closer
     // together than the height of a name.
     const compact = page === "build" && narrow && s.labels;
     const first = labelRefs.current[0];
     let spread = 0;
-    if (compact && first) {
+    if (narrow && s.labels && first) {
       const dy = screenY(state.camera, size, knobTops[2]) - screenY(state.camera, size, knobTops[0]);
       spread = Math.max(0, (pillSize(first).h + 4 - Math.abs(dy)) / 2);
     }
+    const dialFade = still ? 1 : Math.min(1, dt * 8);
     parts.knobs.forEach((m, i) => {
       if (!m) return;
       const target = snap.turns[i];
@@ -695,7 +704,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
       ring.uniforms.uTime.value = t;
       ring.uniforms.uFill.value = snap.hold[i] > 0.04 ? snap.hold[i] : 0;
       const focusTarget = s.focus === i ? 1 : 0;
-      ring.uniforms.uFocus.value += (focusTarget - ring.uniforms.uFocus.value) * Math.min(1, dt * 5);
+      ring.uniforms.uFocus.value += (focusTarget - ring.uniforms.uFocus.value) * (still ? 1 : Math.min(1, dt * 5));
       rings[i].position.z = KNOB_TOP_Z + 0.08 - shown.current.press[i] * KNOB_PRESS;
 
       // Has it moved lately, or is a hand on it?
@@ -735,11 +744,11 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
       const dotTarget = live ? 1 : dialShown ? 0.75 : 0;
       const bandMat = dial.band.material as THREE.MeshBasicMaterial;
       const dotMat = dial.dot.material as THREE.MeshBasicMaterial;
-      bandMat.opacity += (bandTarget - bandMat.opacity) * Math.min(1, dt * 8);
-      dotMat.opacity += (dotTarget - dotMat.opacity) * Math.min(1, dt * 8);
+      bandMat.opacity += (bandTarget - bandMat.opacity) * dialFade;
+      dotMat.opacity += (dotTarget - dotMat.opacity) * dialFade;
       dial.spin.rotation.z = m.rotation.z - m.userData.baseRotZ;
       const dotScale = live ? 1.25 : 1;
-      dial.dot.scale.setScalar(dial.dot.scale.x + (dotScale - dial.dot.scale.x) * Math.min(1, dt * 10));
+      dial.dot.scale.setScalar(dial.dot.scale.x + (dotScale - dial.dot.scale.x) * (still ? 1 : Math.min(1, dt * 10)));
 
       const label = labelRefs.current[i];
       if (label) {
@@ -851,7 +860,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
       const espTarget = s.esp ?? 0;
       const seating = seatingStep(page, sceneId, step);
       const last = previous.current;
-      if (page === "build" && reducedMotion) {
+      if (still || (page === "build" && reducedMotion)) {
         sh.esp = espTarget;
         sh.back = espTarget > 0 ? 1 : 0;
       } else if (seating && (last.build !== s.build || last.replay !== replay)) {
@@ -943,7 +952,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
         onPointerOver={onPointerOver}
         onPointerOut={onPointerOut}
       />
-      {createPortal(<KitFx boot={kit.boot} rst={kit.rst} />, kit.pivot)}
+      {createPortal(<KitFx boot={kit.boot} rst={kit.rst} reducedMotion={reducedMotion} />, kit.pivot)}
       {[0, 1, 2, 3].map((i) => {
         const c = knobWorldCenter(i, "model");
         // Anchored on the knob's axis; placeTag pushes the pill out beside it.

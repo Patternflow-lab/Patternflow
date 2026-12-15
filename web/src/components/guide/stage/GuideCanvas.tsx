@@ -22,6 +22,7 @@ import { settingsFor, useTier } from "./look/quality";
 import { PanelAir, PanelLights, StageFloor } from "./look/StageLight";
 import StagePost from "./look/StagePost";
 import { setStageFiltering } from "./look/textures";
+import { isPlayOrAudio, stageSlot } from "./viewport";
 import { VIEWS } from "./views";
 import { getSim, useGuideStore } from "../store";
 import { stepOf, type DemoAction } from "../scenes";
@@ -151,33 +152,12 @@ const DEVICE_BOX = new THREE.Box3(new THREE.Vector3(-1.3, -1.7, -0.3), new THREE
  */
 const PILL_ROW = 30;
 
-// Where the step's card is when the reader is on that step (its block
-// centred; the opening at the top of the page), and so what it leaves free.
-// `headroom` is what a narrow screen keeps free under the top bar besides, px.
-function freeArea(scene: string, step: number, w: number, h: number, narrow: boolean, headroom: number): Free {
-  const fallback: Free = narrow ? { l: 12, r: w - 12, t: 56, b: h * 0.5 } : { l: 24, r: w * 0.6, t: 64, b: h - 32 };
+// On a wide screen the story leaves the left of the window free.
+function freeArea(scene: string, step: number, w: number, h: number): Free {
   const art = document.querySelector<HTMLElement>(`[data-scene="${scene}"] [data-step="${step}"]`);
-  if (!art) return fallback;
-  // A chapter step's block holds its card; the opening and the end are their own card.
+  if (!art) return { l: 24, r: w * 0.6, t: 64, b: h - 32 };
   const card = art.children.length === 1 ? (art.firstElementChild as HTMLElement) : art;
-  const ar = art.getBoundingClientRect();
-  const docTop = ar.top + window.scrollY;
-  const maxScroll = Math.max(0, document.documentElement.scrollHeight - h);
-  const at = scene === "opening" ? 0 : THREE.MathUtils.clamp(docTop + ar.height / 2 - h / 2, 0, maxScroll);
-  // A dwell step's card is sticky (Guide.module.css): on a narrow screen it
-  // rests 6vh above the bottom while its long block is centred, and its
-  // offsetTop follows the scroll, so it can't be read from the layout.
-  const cardTop =
-    narrow && art.dataset.dwell && card !== art
-      ? h * 0.94 - card.offsetHeight
-      : docTop + (card === art ? 0 : card.offsetTop - art.offsetTop) - at;
-  const cardLeft = ar.left + (card === art ? 0 : card.offsetLeft - art.offsetLeft);
-  // A card taller than about two thirds of a phone's screen stands higher
-  // than 36% when its block is centred. Play's are fitted as if it did not
-  // (the device is big, and losing its foot to the card costs nothing).
-  // With headroom the floor moves down by as much: the device keeps its size
-  // and stands that much lower.
-  if (narrow) return { l: 12, r: w - 12, t: 56 + headroom, b: THREE.MathUtils.clamp(cardTop - 14, h * 0.36 + headroom, h - 12) };
+  const cardLeft = art.getBoundingClientRect().left + (card === art ? 0 : card.offsetLeft - art.offsetLeft);
   return { l: 24, r: THREE.MathUtils.clamp(cardLeft - 32, w * 0.35, w - 24), t: 64, b: h - 32 };
 }
 
@@ -298,7 +278,9 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     const phase = buildClock.t - beat;
     const detail = useGuideStore.getState().buildDetail;
     const shot = buildView(s, narrow, phase, detail);
-    const view = apart ? HUB_VIEWS.exploded : VIEWS[(devkitView && !kitState.out) || reassembling ? "back" : shot];
+    const still = reducedMotion && isPlayOrAudio(page);
+    const watchBack = !still && ((devkitView && !kitState.out) || reassembling);
+    const view = apart ? HUB_VIEWS.exploded : VIEWS[watchBack ? "back" : shot];
     const c = st.current;
     const cam = camera as THREE.PerspectiveCamera;
     const w = size.width;
@@ -309,11 +291,6 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     // (fonts, images). The hub's is above its choices; Make has no device,
     // and it stands far back there.
     const key = `${page}.${lang}.${scene}.${step}.${w}x${h}.${narrow ? 1 : 0}.${hubTop}`;
-    // The Audio guide's editor step has all four knobs' readouts up at once.
-    // On a phone there is no room for K1's beside its knob, so it stands a
-    // row above K2's (Device.tsx, tags.ts `alt`) — which was in the top bar,
-    // over the language switch. That row is kept free under the bar there.
-    const headroom = narrow && s.lanes ? PILL_ROW : 0;
     if (key !== c.freeKey || ++c.freeAge > 45) {
       if (page === "build") {
         // The canvas already fits the space left for the model. Keep a row
@@ -322,7 +299,13 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
         c.framing = { free: { l: 4, r: w - 4, t: top, b: h - 4 }, scale: 0.65 };
       } else if (page === "hub") c.framing = hubFraming(w, h, hubTop, narrow);
       else if (page === "make") c.framing = awayFraming(w, h);
-      else c.framing = { free: freeArea(scene, step, w, h, narrow, headroom), scale: 1 };
+      else if (narrow) {
+        // The canvas stops at the card. Reserve room above the knobs for
+        // K2 and, with the editor's live values, another row for K1.
+        const rows = s.lanes ? 2 : s.labels || s.focus != null ? 1 : 0;
+        const top = Math.min(h * 0.35, 4 + rows * PILL_ROW);
+        c.framing = { free: { l: 6, r: w - 6, t: top, b: h - 6 }, scale: 0.65 };
+      } else c.framing = { free: freeArea(scene, step, w, h), scale: 1 };
       c.freeKey = key;
       c.freeAge = 0;
     }
@@ -343,7 +326,7 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
 
     // Map jumps go straight to the part being fitted. On the next or
     // previous button the camera still follows the work across the bench.
-    const snap = page === "build" && (reducedMotion || detail !== null || Math.abs(c.beat - beat) > 1);
+    const snap = still || (page === "build" && (reducedMotion || detail !== null || Math.abs(c.beat - beat) > 1));
     c.beat = beat;
     if (snap) {
       c.init = true;
@@ -393,7 +376,8 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     const follow = Math.min(1, dt * 2.4);
     pt.sx += ((hand.here ? hand.x : 0) - pt.sx) * follow;
     pt.sy += ((hand.here ? hand.y : 0) - pt.sy) * follow;
-    pt.w += ((reducedMotion || handsOn ? 0 : 1) - pt.w) * Math.min(1, dt * 5);
+    if (still) pt.w = 0;
+    else pt.w += ((reducedMotion || handsOn ? 0 : 1) - pt.w) * Math.min(1, dt * 5);
     tmp.d.subVectors(c.target, tmp.p).normalize();
     tmp.right.crossVectors(tmp.d, camera.up).normalize();
     tmp.up.crossVectors(tmp.right, tmp.d).normalize();
@@ -425,7 +409,7 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     c.offset.y = smoothDamp(c.offset.y, wantY, c.oy, 0.5, dt);
     cam.setViewOffset(w, h, c.offset.x, c.offset.y, w, h);
     // Project this frame's part labels with the new view after a map jump.
-    if (page === "build") cam.updateMatrixWorld();
+    if (page === "build" || still) cam.updateMatrixWorld();
   });
 
   return null;
@@ -731,12 +715,12 @@ export default function GuideCanvas() {
     <Canvas
       camera={{ position: [4.2, 1.9, 11.6], fov: 26, near: 0.05, far: 100 }}
       // Knob events land on a small zone over the canvas. Both that zone
-      // and the drawing have an offset on the Build page.
+      // and the drawing can have an offset from the window.
       onCreated={({ gl, setEvents }) => {
         setStageFiltering(gl.getContext());
         setEvents({
           compute(event, state) {
-            const { width, height, left, top } = useGuideStore.getState().page === "build" ? state.gl.domElement.getBoundingClientRect() : state.size;
+            const { width, height, left, top } = stageSlot(useGuideStore.getState()) ? state.gl.domElement.getBoundingClientRect() : state.size;
             state.pointer.set(((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2);
             state.raycaster.setFromCamera(state.pointer, state.camera);
           },
@@ -795,7 +779,7 @@ export default function GuideCanvas() {
       </Suspense>
       {phoneBuild && <BuildFrames reducedMotion={reducedMotion} bench={bench} />}
       <Director />
-      <Fx />
+      <Fx reducedMotion={reducedMotion} />
       <CameraRig reducedMotion={reducedMotion} />
       {/* The reader's mouse on the stage: the light it carries, and the hub's panel under it. After the rig, whose camera it reads. */}
       <StageHand reducedMotion={reducedMotion} />

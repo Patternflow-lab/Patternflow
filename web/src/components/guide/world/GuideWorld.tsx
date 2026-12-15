@@ -2,13 +2,14 @@
 
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { preload } from "react-dom";
 import { hasWebGL } from "@/lib/webgl";
 import styles from "../Guide.module.css";
 import { useDarkDocument } from "../darkDocument";
 import { screenAt } from "../pages";
 import { useGuideStore, type GuideScreen } from "../store";
+import { stageSlot } from "../stage/viewport";
 import { stageLoad } from "../ui/stageLoad";
 import { BUILD_MODELS, DEVICE_MODELS, DRACO_FILES } from "../stage/files";
 
@@ -81,34 +82,54 @@ export default function GuideWorld({ children }: { children: ReactNode }) {
 
 function World({ screen, children }: { screen: GuideScreen; children: ReactNode }) {
   const page = useGuideStore((s) => s.page);
+  const failed = useSyncExternalStore(stageLoad.subscribe, () => stageLoad.get().failed, () => false);
   const entered = useGuideStore((s) => s.entered);
   const leaving = useGuideStore((s) => s.leaving);
   const hubTop = useGuideStore((s) => s.hubTop);
-  const buildLang = useGuideStore((s) => (s.page === "build" ? s.lang : null));
+  const slotLang = useGuideStore((s) => s.entered && stageSlot(s) ? s.lang : null);
   const canvas = useRef<HTMLDivElement>(null);
 
-  // Build has a place of its own for the device. Size the drawing buffer to
-  // that rectangle too. The step text can scroll without moving the canvas.
+  // Build and the phone layouts of Play and Audio leave a rectangle for
+  // the device. The reader can scroll the words without moving the canvas.
   useLayoutEffect(() => {
-    if (screen !== "build" || !buildLang) return;
+    if (screen !== page || !slotLang) return;
     const box = canvas.current;
-    const slot = document.querySelector<HTMLElement>("[data-build-stage]");
-    if (!box || !slot) return;
+    const world = box?.closest("[data-guide-world]");
+    if (!box || !world) return;
+    const selector = page === "build" ? "[data-build-stage]" : "[data-guide-stage]";
+    let slot = world.querySelector<HTMLElement>(selector);
     const fit = () => {
+      if (!slot) return;
       const { left, top, width, height } = slot.getBoundingClientRect();
+      if (!width || !height) return;
       Object.assign(box.style, {
         left: `${left}px`,
         top: `${top}px`,
         width: `${width}px`,
         height: `${height}px`,
       });
+      const counter = world.querySelector<HTMLElement>("[data-preloader]");
+      counter?.style.setProperty("--at-x", `${left + width / 2}px`);
+      counter?.style.setProperty("--at-y", `${top + height / 2}px`);
     };
-    fit();
     const size = new ResizeObserver(fit);
-    size.observe(slot);
-    // An expanded or rotated stage can move without changing size.
     const expanded = new MutationObserver(fit);
-    expanded.observe(slot, { attributes: true, attributeFilter: ["data-expanded"] });
+    const attach = () => {
+      if (!slot) return;
+      size.observe(slot);
+      expanded.observe(slot, { attributes: true, attributeFilter: ["data-expanded"] });
+      fit();
+    };
+    // On a direct visit the phone layout can mount after the world.
+    const pending = new MutationObserver(() => {
+      slot = world.querySelector<HTMLElement>(selector);
+      if (slot) {
+        pending.disconnect();
+        attach();
+      }
+    });
+    if (slot) attach();
+    else pending.observe(world, { childList: true, subtree: true });
     const stop = useGuideStore.subscribe((s, before) => {
       if (s.scene !== before.scene || s.step !== before.step) fit();
     });
@@ -118,11 +139,15 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
       stop();
       window.removeEventListener("resize", fit);
       window.removeEventListener("scroll", fit);
+      pending.disconnect();
       expanded.disconnect();
       size.disconnect();
       Object.assign(box.style, { left: "", top: "", width: "", height: "" });
+      const counter = world.querySelector<HTMLElement>("[data-preloader]");
+      counter?.style.removeProperty("--at-x");
+      counter?.style.removeProperty("--at-y");
     };
-  }, [screen, buildLang]);
+  }, [screen, page, slotLang]);
 
   // The stage loads the first time a page with the device is on screen, and stays.
   const [staged, setStaged] = useState(false);
@@ -198,6 +223,7 @@ function World({ screen, children }: { screen: GuideScreen; children: ReactNode 
       className={styles.world}
       data-guide-world=""
       data-screen={screen}
+      data-failed={failed || undefined}
       data-leaving={leaving ? "1" : undefined}
       data-going={leaving ?? undefined}
       data-foot={foot ? "1" : undefined}

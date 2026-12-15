@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { GuideControls, GuideHeader, StepMap, useGuideHash } from "../ui/GuideNavigation";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
 import { COPY } from "../copy";
@@ -24,55 +24,18 @@ const stepsByLang = { en: buildSteps(BUILD_COPY.en), ko: buildSteps(BUILD_COPY.k
 
 const labels = {
   en: {
-    guide: "Build guide", start: "Start building", prev: "Back", next: "Next", finish: "Finish", play: "Play guide",
-    map: "Map", close: "Close", intro: "Overview", steps: "steps",
+    guide: "Build guide", steps: "steps",
     more: "Read more", top: "Back to instructions", pins: "Pins",
     expand: "Enlarge 3D view", fit: "Show instructions", apart: "Take apart", whole: "Put together",
     loading: "Loading 3D parts", unavailable: "3D unavailable", written: "Written build guide",
   },
   ko: {
-    guide: "조립 가이드", start: "조립 시작", prev: "이전", next: "다음", finish: "마무리", play: "연주 가이드",
-    map: "전체 지도", close: "닫기", intro: "처음으로", steps: "단계",
+    guide: "조립 가이드", steps: "단계",
     more: "설명 더 보기", top: "설명 처음으로", pins: "단자",
     expand: "3D 크게 보기", fit: "설명 보기", apart: "분해해 보기", whole: "조립해 보기",
     loading: "3D 부품을 불러오는 중", unavailable: "3D를 불러오지 못했어요", written: "글로 보는 조립 가이드",
   },
 };
-
-function watchAddress(update: () => void) {
-  window.addEventListener("hashchange", update);
-  window.addEventListener("popstate", update);
-  return () => {
-    window.removeEventListener("hashchange", update);
-    window.removeEventListener("popstate", update);
-  };
-}
-
-const readHash = () => location.hash;
-const initialHash = () => "";
-
-function Header({ lang }: { lang: GuideLang }) {
-  const other = lang === "en" ? "ko" : "en";
-  const { brand, langSwitch, ui } = COPY[lang];
-  const back = BUILD_COPY[lang].opening.back;
-  return (
-    <header className={css.header}>
-      <Link href="/" prefetch={false} className={css.brand}>
-        <svg width="25" height="24" viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">
-          <path d="M0 0h11v22H0z" />
-          <circle cx="16.5" cy="2.5" r="2" /><circle cx="22" cy="2.5" r="2" />
-          <circle cx="16.5" cy="8" r="2" /><circle cx="22" cy="8" r="2" />
-        </svg>
-        {brand}
-      </Link>
-      {back && <GuideLink to={back.to} lang={lang} prefetch={false} className={css.hub}>{back.label}</GuideLink>}
-      <span className={css.wip} title={ui.wip}>WIP</span>
-      <GuideLink to="build" lang={other} keepPlace hrefLang={other} prefetch={false} className={css.language}>
-        <Icon name="globe" size={17} /><span lang={other}>{langSwitch.label}</span>
-      </GuideLink>
-    </header>
-  );
-}
 
 function stageStatus(bench: boolean) {
   const { failed, ready, benchReady } = stageLoad.get();
@@ -161,48 +124,6 @@ function Chapters({ lang, scene }: { lang: GuideLang; scene?: string }) {
         </a>
       ))}
     </nav>
-  );
-}
-
-function StepMap({ lang, current, close }: { lang: GuideLang; current: string; close: () => void }) {
-  const map = useRef<HTMLDialogElement>(null);
-  const { chapters } = BUILD_COPY[lang];
-  const words = labels[lang];
-  useLayoutEffect(() => {
-    const dialog = map.current!;
-    dialog.showModal();
-    const selected = dialog.querySelector<HTMLElement>("[aria-current]");
-    selected?.focus({ preventScroll: true });
-    selected?.scrollIntoView({ block: "center" });
-    return () => dialog.close();
-  }, []);
-
-  return (
-    <dialog ref={map} className={css.map} aria-labelledby="build-map-title" onCancel={close}
-      onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <header>
-        <h2 id="build-map-title"><Icon name="map" />{words.map}</h2>
-        <button type="button" onClick={close} aria-label={words.close}><Icon name="close" /></button>
-      </header>
-      <div className={css.mapList}>
-        <a href="#top" onClick={close} aria-current={current === "top" ? "page" : undefined}>{words.intro}<Icon name="go" size={16} /></a>
-        {chapters.map(({ id, copy }) => (
-          <section key={id}>
-            <h3><span>{copy.num}</span>{copy.title}</h3>
-            <p>{copy.lede}</p>
-            <div>
-              {stepsByLang[lang].map((step, i) => step.scene === id && (
-                <a key={step.anchor} href={`#${step.anchor}`} onClick={close}
-                  aria-current={step.anchor === current ? "step" : undefined} title={step.text.title}>
-                  <span>{String(i + 1).padStart(2, "0")}</span>{step.text.kicker}
-                </a>
-              ))}
-            </div>
-          </section>
-        ))}
-        <a href="#next" onClick={close} aria-current={current === "next" ? "page" : undefined}>{words.finish}<Icon name="go" size={16} /></a>
-      </div>
-    </dialog>
   );
 }
 
@@ -323,7 +244,7 @@ export default function BuildGuide({ lang }: { lang: GuideLang }) {
   const steps = stepsByLang[lang];
   const { opening, next } = BUILD_COPY[lang];
   const words = labels[lang];
-  const hash = useSyncExternalStore(watchAddress, readHash, initialHash);
+  const hash = useGuideHash();
   const at = position(steps, hash);
   const step = steps[at - 1];
   const end = at > steps.length;
@@ -368,7 +289,7 @@ export default function BuildGuide({ lang }: { lang: GuideLang }) {
 
   return (
     <main lang={lang} className={css.guide} data-page="build" data-expanded={expanded} data-opening={!at} data-failed={status === "failed"}>
-      <Header lang={lang} />
+      <GuideHeader lang={lang} page="build" />
       <noscript className={css.noScript}>
         <a href={BUILD_GUIDE_MD}>{words.written} ↗</a>
       </noscript>
@@ -392,20 +313,10 @@ export default function BuildGuide({ lang }: { lang: GuideLang }) {
         {step ? `${at} / ${steps.length} · ${step.chapter.title} · ${step.text.title}` : end ? next.title : opening.title}
       </div>
       {at > 0 && <Chapters lang={lang} scene={step?.scene} />}
-      <nav className={css.controls} aria-label={words.guide}>
-        {at > 0 && <a href={`#${prev}`} data-prev=""><Icon name="back" />{words.prev}</a>}
-        <button type="button" onClick={() => setMap(true)} aria-haspopup="dialog"><Icon name="map" />{words.map}</button>
-        {end ? (
-          <GuideLink to="play" lang={lang} className={css.primary}>{words.play}<Icon name="forward" /></GuideLink>
-        ) : (
-          <a href={`#${forward}`} data-next="" className={css.primary}>
-            {!at ? words.start : !following ? words.finish :
-              <span>{words.next}<small>{following.index ? following.text.kicker : following.shortTitle}</small></span>}
-            <Icon name="forward" />
-          </a>
-        )}
-      </nav>
-      {map && <StepMap lang={lang} current={anchor} close={() => setMap(false)} />}
+      <GuideControls lang={lang} page="build" open={() => setMap(true)}
+        prev={at ? prev : undefined} next={end ? undefined : forward}
+        hint={following && (following.index ? following.text.kicker : following.shortTitle)} />
+      {map && <StepMap page="build" lang={lang} current={anchor} close={() => setMap(false)} />}
     </main>
   );
 }

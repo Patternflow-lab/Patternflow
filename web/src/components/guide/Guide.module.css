@@ -79,7 +79,7 @@
    bar, and each block of the page while it is on screen. The colours made
    from the three numbers are made again on each of those, from its own. */
 .stage,
-.top,
+.page > header,
 .page [data-leaves=""] {
   --g-led: rgb(var(--g-led-rgb));
   --g-led-wash: rgb(var(--g-led-rgb) / 0.1);
@@ -485,76 +485,6 @@
 }
 
 /* ── top bar ─────────────────────────────────────────────────────────────── */
-
-.top {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 28px;
-  pointer-events: none;
-}
-.top > * {
-  pointer-events: auto;
-}
-.brandRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  pointer-events: auto;
-}
-.wip {
-  font-family: var(--g-pixel);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: var(--g-led);
-  border: 1px solid rgb(var(--g-led-rgb) / 0.55);
-  border-radius: 999px;
-  padding: 3px 8px 2px;
-  line-height: 1;
-  cursor: default;
-}
-.brand,
-.lang {
-  font-family: var(--pf-mono);
-  font-size: 12px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--g-ink-3);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-.brand:hover,
-.lang:hover {
-  color: var(--g-ink);
-  text-decoration: none;
-}
-.lang {
-  letter-spacing: 0.04em;
-  text-transform: none;
-  border: 1px solid var(--g-hair-2);
-  border-radius: 999px;
-  padding: 5px 12px;
-  transition:
-    color 0.2s,
-    border-color 0.3s,
-    background 0.3s,
-    transform 0.4s var(--g-out);
-}
-.lang:hover,
-.lang:focus-visible {
-  border-color: rgb(var(--g-led-rgb) / 0.7);
-  background: var(--g-led-wash);
-}
-.lang:active {
-  transform: scale(0.96);
-  transition-duration: 0.08s;
-}
 
 .rail {
   position: relative;
@@ -1175,47 +1105,6 @@
   background: var(--g-led);
   box-shadow: 0 0 10px rgb(var(--g-led-rgb) / 0.75);
 }
-.steps + .replay {
-  margin-left: 6px;
-}
-/* "Replay", at the end of a Build card's kicker: the step's motion on the
-   stage again (GuideExperience, store.ts replayStep). */
-.replay {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: -4px -6px -4px auto;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  font: inherit;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: none;
-  color: var(--g-ink-3);
-  cursor: pointer;
-  transition: color 0.2s;
-}
-.replay:hover,
-.replay:focus-visible {
-  color: var(--g-led);
-}
-.replay span {
-  display: inline-block;
-  font-size: 13px;
-  line-height: 1;
-  transition: transform 0.7s var(--g-out);
-}
-/* The arrow goes once round, the way the step is about to. */
-.replay:hover span,
-.replay:focus-visible span {
-  transform: rotate(360deg);
-}
-.replay:active span {
-  transform: rotate(360deg) scale(0.86);
-  transition-duration: 0.08s;
-}
 .stepTitle {
   margin: 0 0 12px;
   text-wrap: balance;
@@ -1756,9 +1645,6 @@
 /* ── narrow screens: the stage on top, the story underneath ─────────────── */
 
 @media (max-width: 899px) {
-  .top {
-    padding: 12px 16px;
-  }
   .rail {
     display: none;
   }
@@ -1883,10 +1769,8 @@
   .action span,
   .report,
   .report span,
-  .replay span,
   .nextLink,
   .nextLink span,
-  .lang,
   .openingChapters a,
   .openingChapters a::after,
   .openingBack a span {
@@ -1904,7 +1788,6 @@
   .action:focus-visible,
   .action:hover span,
   .report:hover span,
-  .replay:hover span,
   .nextLink:hover span,
   .nextLink[data-in]:hover span,
   .openingBack a:hover span {
@@ -2092,10 +1975,6 @@
 
 /* The desk query's opposite, spelled out (a query list can't be negated as a whole). */
 @media (max-width: 1179.98px), (max-height: 639.98px), (max-width: 1279.98px) and (max-height: 699.98px), (max-width: 1339.98px) and (max-height: 659.98px) {
-  /* No stage behind: the cards pass under the top bar, which fades them out. */
-  .page[data-page="make"] .top {
-    background: linear-gradient(rgba(10, 9, 8, 0.94) 55%, rgba(10, 9, 8, 0));
-  }
   .page[data-page="make"] .story {
     max-width: 640px;
     margin: 0 auto;
@@ -2476,5 +2355,251 @@
   /* A column's items take its width: the link at the card's foot keeps to its words. */
   .page[data-page="audio"] .card:has(> [data-editor-window]) > .report {
     align-self: flex-start;
+  }
+}
+
+/* The reader keeps the device in sight while a thumb scrolls a long card.
+   With no desk on Make, the example and its caption share the whole page. */
+@media (min-width: 900px) {
+  .story :is([id], a, button, summary, [tabindex]) {
+    scroll-margin-top: 76px;
+  }
+  .page[data-page="play"] .step[data-dwell] .card {
+    top: max(76px, calc(50vh - 375px));
+  }
+}
+.world:has(.page[data-paged]) {
+  min-height: 100dvh;
+}
+.page[data-paged] {
+  --bar: 54px;
+  --pad: clamp(16px, 5vw, 28px);
+  --foot: calc(80px + env(safe-area-inset-bottom));
+  --view: clamp(146px, 34dvh, 480px);
+  display: grid;
+  grid-template-areas: "." "stage" "place" "reader" "foot";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--bar) var(--view) 40px minmax(0, 1fr) var(--foot);
+  min-height: 0;
+  height: 100dvh;
+  overflow: clip;
+  background: #10100f;
+}
+.page[data-paged][data-opening] {
+  --view: clamp(142px, 100dvh - 544px, 436px);
+}
+.page[data-paged][data-page="audio"][data-opening] {
+  --view: clamp(122px, 100dvh - 595px, 420px);
+}
+.page[data-paged][data-page="make"] {
+  --view: 0px;
+}
+.page[data-paged] [data-guide-stage] {
+  grid-area: stage;
+  pointer-events: none;
+}
+.location {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  grid-area: place;
+  z-index: 2;
+  color: var(--g-ink-2);
+  padding-inline: var(--pad);
+  background: #10100f;
+  border-block: 1px solid var(--g-hair);
+  font-size: 14px;
+  font-weight: 560;
+}
+.location span:first-child {
+  color: var(--g-led-fixed);
+}
+.location strong {
+  border-left: 1px solid var(--g-hair-2);
+  padding-left: 10px;
+  font-weight: 550;
+}
+.location strong + span {
+  margin-left: auto;
+  font: 14px var(--g-num);
+}
+.spokenTitle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.page[data-paged][data-page] .story {
+  grid-area: reader;
+  min-height: 0;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 10px;
+  background: #171614;
+  pointer-events: auto;
+}
+.page[data-paged] [data-scene][hidden],
+.page[data-paged] .scene > [hidden] {
+  display: none;
+}
+.page[data-paged][data-page] :is(.opening, .next, .step, .chapterHead):not([hidden]) {
+  padding: 0;
+  width: 100%;
+  min-height: 0;
+  max-width: 650px;
+  margin: 0 auto;
+  display: block;
+}
+.page[data-paged][data-page] :is(.openingInner, .nextInner, .step .card, .chapterHead:not([hidden])) {
+  position: static;
+  width: 100%;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+  padding: 18px var(--pad) 32px;
+  text-align: left;
+  transform: none;
+}
+.page[data-paged] .step .card::before,
+.page[data-paged] .step .card::after,
+.page[data-paged] .openingKicker {
+  display: none;
+}
+.page[data-paged] .step[data-seen] .card > *,
+.page[data-paged] .openingInner > *,
+.page[data-paged] .openingChapters li {
+  animation: none;
+}
+.page[data-paged] .openingTitle,
+.page[data-paged] .chapterTitle,
+.page[data-paged] .nextTitle {
+  max-width: none;
+  font-size: clamp(28px, 8vw, 42px);
+  line-height: 1.12;
+  margin: 0 0 12px;
+  text-align: left;
+}
+.page[data-paged] .chapterHead .chapterNum {
+  font-size: 54px;
+  transform: none;
+  margin-bottom: 18px;
+}
+.page[data-paged] .openingLede,
+.page[data-paged] .chapterLede,
+.page[data-paged] .nextLede {
+  max-width: none;
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+.page[data-paged] :is(.openingGroups,.openingChapters) {
+  margin: 0;
+}
+.page[data-paged] .openingGroup + .openingGroup {
+  margin-top: 10px;
+}
+.page[data-paged] .openingChapters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 7px;
+}
+.page[data-paged] .openingGroups .openingChapters li:only-child {
+  grid-column: 1/-1;
+}
+.page[data-paged] .openingChapters a {
+  min-height: 46px;
+  font-size: 15px;
+  padding: 8px 10px;
+  line-height: 1.25;
+  border: 1px solid #45433f;
+  border-radius: 8px;
+  background: #1e1d1b;
+}
+.page[data-paged] .openingGroupLabel {
+  margin-bottom: 5px;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: var(--g-ink-2);
+}
+.page[data-paged] .stepTitle {
+  font-size: clamp(22px, 6vw, 29px);
+  margin-bottom: 12px;
+}
+.page[data-paged] .warn {
+  padding: 10px 12px;
+  border-radius: 7px;
+  color: #ffd5ae;
+  background: #36261a;
+  border: none;
+  font-size: 15px;
+  line-height: 1.45;
+  margin: 0 0 14px;
+}
+.page[data-paged] .report {
+  min-height: 44px;
+}
+.page[data-paged] .body {
+  font-size: 16px;
+  line-height: 1.57;
+}
+@media (max-height: 670px) {
+  .page[data-paged] {
+    --pad: 14px;
+    --bar: 46px;
+    --foot: calc(64px + env(safe-area-inset-bottom));
+  }
+  .page[data-paged] .step .card {
+    padding-top: 10px;
+  }
+}
+@media (min-width: 460px) and (max-height: 540px) {
+  .world:not([data-failed]) .page[data-paged]:not([data-page="make"]) {
+    grid-template-areas: ". ." "stage place" "stage reader" "stage foot";
+    grid-template-columns: minmax(0,1fr) clamp(320px, 57vw, 430px);
+    grid-template-rows: var(--bar) 32px minmax(0, 1fr) var(--foot);
+  }
+}
+
+@media (max-width: 459px) and (max-height: 420px) {
+  .world .page[data-paged][data-page]:not([data-page="make"]) {
+    --view: clamp(82px, 28dvh, 116px);
+  }
+}
+.world[data-failed] .page[data-paged][data-page] {
+  --view: 0px;
+}
+@media (min-width: 900px) {
+  .world[data-failed] .page:is([data-page="play"], [data-page="audio"]) :is(.opening, .step, .next) {
+    justify-content: center;
+  }
+  .world[data-failed] .page:is([data-page="play"], [data-page="audio"]) .chapterHead {
+    align-items: center;
+    text-align: center;
+  }
+}
+
+/* Keep the instructions in view while the reader follows the flasher. */
+@media (min-width: 1180px) {
+  .page[data-page="play"] .step:is([data-extra="flashButton"], [data-extra="wifiShots"]) .card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    width: min(760px, 51vw);
+    column-gap: 22px;
+  }
+  .page[data-page="play"] .step:is([data-extra="flashButton"], [data-extra="wifiShots"]) .card > * {
+    grid-column: 1;
+  }
+  .page[data-page="play"] .step:is([data-extra="flashButton"], [data-extra="wifiShots"]) .card > .extra {
+    margin-top: 0;
+    grid-column: 2;
+    grid-row: 1 / span 10;
   }
 }

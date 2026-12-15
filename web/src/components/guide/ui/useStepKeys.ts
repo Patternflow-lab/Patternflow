@@ -4,9 +4,8 @@ import { useEffect, type RefObject } from "react";
 
 // The guide by keyboard: → or J to the next stop, ← or K to the one before.
 // A stop is what the scroll would stop on: the opening, each chapter's title,
-// each step's card, the end. The page is scrolled there — the same thing a
-// wheel does, so the stage follows as it always does — and nothing takes the
-// focus: Tab still walks the links from where it was.
+// each step's card, the end. The phone follows the same links as its buttons.
+// On a wide screen a key scrolls the page and leaves Tab where it was.
 //
 // The keys are left alone while they are someone else's: typing in a field
 // or the Lab's editor, a window on Make's desk (its patterns scroll and its
@@ -24,14 +23,33 @@ function reducedMotion() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
+function clearTop(root: HTMLElement) {
+  return (root.querySelector(":scope > header")?.getBoundingClientRect().bottom ?? 0) + 8;
+}
+
 /** The page's stops, top to bottom, as scroll positions. */
 function stops(root: HTMLElement): number[] {
   const vh = window.innerHeight;
   const max = Math.max(0, document.documentElement.scrollHeight - vh);
+  const top = clearTop(root);
   const out: number[] = [0];
-  const centre = (el: Element) => {
+  const centre = (el: HTMLElement, anchor = el) => {
     const r = el.getBoundingClientRect();
-    return Math.round(Math.min(max, Math.max(0, window.scrollY + r.top + r.height / 2 - vh / 2)));
+    // A link lands at the start of its block. Count that as being on
+    // the stop already, or the first arrow takes us to the same step.
+    if (anchor.id && location.hash === `#${anchor.id}`) {
+      const margin = parseFloat(getComputedStyle(anchor).scrollMarginTop) || 0;
+      if (Math.abs(anchor.getBoundingClientRect().top - margin) <= 8) return window.scrollY;
+    }
+    let dy = r.top + (r.height - vh) / 2;
+    // Flash's Wi-Fi card can be taller than the screen. Start with
+    // its title in sight. offsetTop ignores the card's entrance motion.
+    const card = el.firstElementChild;
+    if (card instanceof HTMLElement && el.hasAttribute("data-step") && !el.hasAttribute("data-dwell")) {
+      const inset = card.offsetTop - (card.offsetParent === el ? 0 : el.offsetTop);
+      dy = Math.min(dy, r.top + inset - top);
+    }
+    return Math.round(Math.min(max, Math.max(0, window.scrollY + dy)));
   };
   root.querySelectorAll<HTMLElement>("[data-scene]").forEach((scene) => {
     const id = scene.dataset.scene;
@@ -41,23 +59,32 @@ function stops(root: HTMLElement): number[] {
       return;
     }
     const head = scene.querySelector("header");
-    if (head) out.push(centre(head));
-    scene.querySelectorAll("[data-step]").forEach((step) => out.push(centre(step)));
+    if (head) out.push(centre(head, scene));
+    scene.querySelectorAll<HTMLElement>("[data-step]").forEach((step) => out.push(centre(step)));
   });
   // In order, and no two on top of each other (a short page's last stops all clamp to its end).
   return out.sort((a, b) => a - b).filter((y, i, all) => i === 0 || y - all[i - 1] > 8);
 }
 
-export function useStepKeys(root: RefObject<HTMLElement | null>) {
+type Neighbours = { prev?: string; next?: string };
+
+export function useStepKeys(root: RefObject<HTMLElement | null>, paged?: Neighbours) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const dir = e.key === "ArrowRight" || e.key === "j" || e.key === "J" ? 1 : e.key === "ArrowLeft" || e.key === "k" || e.key === "K" ? -1 : 0;
       if (!dir || busy(e.target) || busy(document.activeElement)) return;
       // A window lifted off the page (the console, a practice dialog) holds the page still.
-      if (document.querySelector("[role='dialog']")) return;
+      if (document.querySelector("[role='dialog'], dialog[open]")) return;
       const el = root.current;
       if (!el) return;
+      if (paged) {
+        const anchor = dir > 0 ? paged.next : paged.prev;
+        if (!anchor) return;
+        e.preventDefault();
+        location.hash = anchor;
+        return;
+      }
       const all = stops(el);
       const y = window.scrollY;
       // From between two stops, the next one in that direction; from on one, the one after.
@@ -66,7 +93,22 @@ export function useStepKeys(root: RefObject<HTMLElement | null>) {
       e.preventDefault();
       window.scrollTo({ top: next, behavior: reducedMotion() ? "auto" : "smooth" });
     };
+    // The browser can leave a tab stop behind the fixed header because
+    // the link is already inside the viewport.
+    const el = root.current;
+    const onFocus = (e: FocusEvent) => {
+      const link = e.target;
+      if (!el || !(link instanceof HTMLElement) || !link.matches(":focus-visible") || !link.closest("[data-scene]")) return;
+      if (link.closest("[role='dialog'], dialog[open], [data-win]")) return;
+      const r = link.getBoundingClientRect();
+      const top = clearTop(el);
+      if (r.top < top && r.bottom > 0) window.scrollBy({ top: r.top - top, behavior: "instant" });
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [root]);
+    if (!paged) el?.addEventListener("focusin", onFocus);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      el?.removeEventListener("focusin", onFocus);
+    };
+  }, [root, paged]);
 }
