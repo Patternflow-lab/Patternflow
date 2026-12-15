@@ -16,7 +16,7 @@
 // Knob 3: Bubbles. How much air the jets carry. At -1 none, so every tube grows by bursts and wanders; at the opening about one burst in four catches a bubble that rides the tip and draws the tube up straight and even for a few seconds before it breaks free and rises to the surface; at 1 nearly every tip carries one and the garden is a stand of straight rods with bubbles streaming up between them.
 // Knob 4: Metals. Which salts the hand drops. At -1 copper, nickel and cobalt: thick sky-blue columns, beaded green and forking violet; at the opening all six; at 1 iron, manganese and calcium: fast wandering rust, fat rose stubs and thin white hairs. Each salt grows its own way, so the garden changes its shape as well as its colours, one crystal at a time.
 //
-// The jar. Waterglass fills the panel to a bright meniscus near the top, over a bed of pale sand, lit from the upper left. A crystal sinks, lands and after a moment starts a tube. The tube is a hollow gel wall round a core of the salt's solution, so it shows as two bright walls with a darker tinted core between, the lit wall brighter and a gleam just inside it. A new length is pale and glowing and deepens to its salt's colour over twenty seconds, then over minutes dulls to a chalky shade. A tube that reaches the surface spreads along under it. When a crystal is spent its tubes stop; when a tube has stood long enough it snaps near its foot and falls, carrying the branches above the break with it, and lies on the sand until it crumbles away.
+// The jar. Waterglass fills the panel to a bright meniscus near the top, over a bed of pale sand, lit from the upper left. A crystal sinks, lands and after a moment starts a tube. The tube is a hollow gel wall round a core of the salt's solution, so it shows as two bright walls with a darker tinted core between, the lit wall brighter and a gleam just inside it, and where one plant stands in front of another a thin dark seam parts them. A new length is pale and glowing and deepens to its salt's colour over twenty seconds, then over minutes dulls to a chalky shade. A tube that reaches the surface spreads along under it. When a crystal is spent its tubes stop; when a tube has stood long enough it snaps near its foot and falls, carrying the branches above the break with it, and lies on the sand until it crumbles away.
 
 const W = 64;
 const H = 128;
@@ -141,6 +141,7 @@ function newState() {
     CS: new Uint8Array(W * H),
     CQ: new Uint8Array(W * H),
     CA: new Uint8Array(W * H),
+    CT: new Uint8Array(W * H), // whose gel: the plant a tube grew from, or the fall a length came down in
     // tubes
     TST: new Int32Array(MAXT), // 0 free, 1 growing, 2 standing
     TSALT: new Int32Array(MAXT),
@@ -183,6 +184,8 @@ function newState() {
     RS: new Int32Array(MAXR), // salt, -1 free
     RB: new Int32Array(MAXR),
     RE: new Int32Array(MAXR),
+    RG: new Int32Array(MAXR), // which fall
+    lg: 0,
     // the falling piece
     fon: 0,
     fn: 0,
@@ -239,7 +242,7 @@ function spawn(st, kind, x, y, vx, vy, life, s) {
 
 // lay a length of tube into the gel: cells within r of the segment take its salt, their place across it and the age,
 // unless a newer length is already there
-function rast(st, ax, ay, bx, by, r, s, age) {
+function rast(st, ax, ay, bx, by, r, s, age, id) {
   if (r < 160) r = 160;
   const dx = bx - ax;
   const dy = by - ay;
@@ -288,6 +291,7 @@ function rast(st, ax, ay, bx, by, r, s, age) {
       st.CS[p] = s + 1;
       st.CQ[p] = q + 8;
       st.CA[p] = age;
+      st.CT[p] = id;
     }
   }
 }
@@ -297,26 +301,35 @@ function ageOf(st, b) {
   return a > 255 ? 255 : a < 0 ? 0 : a;
 }
 
+// the plant a tube belongs to: the tube it branched from, back to the one that rose from the crystal
+function plantOf(st, t) {
+  let r = t;
+  for (let i = 0; i < MAXT && st.TPAR[r] >= 0; i++) r = st.TPAR[r];
+  return r + 1;
+}
+
 // lay the whole gel again from the tubes and the fallen lengths
 function rebuild(st) {
   for (let p = 0; p < W * H; p++) {
     st.CS[p] = 0;
     st.CQ[p] = 0;
     st.CA[p] = 0;
+    st.CT[p] = 0;
   }
   for (let i = 0; i < MAXR; i++) {
     if (st.RS[i] < 0) continue;
-    rast(st, st.RX0[i], st.RY0[i], st.RX1[i], st.RY1[i], st.RR[i], st.RS[i], ageOf(st, st.RB[i]));
+    rast(st, st.RX0[i], st.RY0[i], st.RX1[i], st.RY1[i], st.RR[i], st.RS[i], ageOf(st, st.RB[i]), st.RG[i]);
   }
   for (let t = 0; t < MAXT; t++) {
     if (st.TST[t] === 0) continue;
     const o = t * MAXN;
     const n = st.TN[t];
+    const id = plantOf(st, t);
     for (let k = 1; k < n; k++) {
-      rast(st, st.NX[o + k - 1], st.NY[o + k - 1], st.NX[o + k], st.NY[o + k], st.NR[o + k], st.TSALT[t], ageOf(st, st.NB[o + k]));
+      rast(st, st.NX[o + k - 1], st.NY[o + k - 1], st.NX[o + k], st.NY[o + k], st.NR[o + k], st.TSALT[t], ageOf(st, st.NB[o + k]), id);
     }
     if (st.TST[t] === 1 && n > 0) {
-      rast(st, st.NX[o + n - 1], st.NY[o + n - 1], st.TX[t], st.TY[t], st.TR[t], st.TSALT[t], 0);
+      rast(st, st.NX[o + n - 1], st.NY[o + n - 1], st.TX[t], st.TY[t], st.TR[t], st.TSALT[t], 0, id);
     }
   }
 }
@@ -534,6 +547,7 @@ function land(st) {
   }
   const drop = (FLOOR << 8) - low;
   const life = 20 + rmod(25);
+  st.lg = (st.lg + 1) & 31;
   let prevx = 0;
   let prevy = 0;
   for (let k = 0; k < st.fn; k++) {
@@ -554,6 +568,7 @@ function land(st) {
         st.RS[i] = st.FS[k];
         st.RB[i] = st.FB[k];
         st.RE[i] = st.tk + life + (k & 7);
+        st.RG[i] = 200 + st.lg;
         break;
       }
     }
@@ -703,7 +718,7 @@ function growTube(st, t, ms) {
     }
   }
   const n = st.TN[t];
-  rast(st, st.NX[o + n - 1], st.NY[o + n - 1], st.TX[t], st.TY[t], st.TR[t], s, 0);
+  rast(st, st.NX[o + n - 1], st.NY[o + n - 1], st.TX[t], st.TY[t], st.TR[t], s, 0, plantOf(st, t));
 }
 
 function step(st, ms) {
@@ -955,6 +970,17 @@ function paint(st, ax, ay, bx, by, r, s, age) {
   }
 }
 
+// whether a neighbouring cell belongs to another plant or fall that stands in front of this one
+function front(st, q, id, a) {
+  return st.CS[q] !== 0 && st.CT[q] !== id && (st.CA[q] < a || (st.CA[q] === a && st.CT[q] < id));
+}
+
+function behind(st, p, x, y) {
+  const id = st.CT[p];
+  const a = st.CA[p];
+  return (x > 0 && front(st, p - 1, id, a)) || (x < W - 1 && front(st, p + 1, id, a)) || (y > 0 && front(st, p - W, id, a)) || (y < H - 1 && front(st, p + W, id, a));
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built || !params.st.filled) update(0, null, params);
   const st = params.st;
@@ -1000,7 +1026,9 @@ export function draw(display, params) {
       const s = st.CS[p];
       if (s !== 0) {
         const ci = (s - 1) * 64 + AB[st.CA[p]];
-        const sh = SH[st.CQ[p]];
+        let sh = SH[st.CQ[p]];
+        // where another plant stands in front, a thin dark seam
+        if (behind(st, p, x, y)) sh = (sh * 80) >> 8;
         r += (CR[ci] * sh) >> 8;
         g += (CG[ci] * sh) >> 8;
         b += (CB[ci] * sh) >> 8;

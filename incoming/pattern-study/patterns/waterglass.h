@@ -10,15 +10,17 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. The gel is a grid of one byte each for salt,
-// place across the tube and age, so a frame reads three bytes for each LED,
-// a colour from a 64-step age ramp of its salt and a 17-step shade across
-// the tube, and multiplies three times. A growing tip lays the length from
+// place across the tube, age and whose plant it is, so a frame reads four
+// bytes for each LED, a colour from a 64-step age ramp of its salt and a
+// 17-step shade across the tube, and multiplies three times. A lit cell also
+// looks at its four neighbours: where another plant stands in front, it
+// darkens to a seam. A growing tip lays the length from
 // its last node to itself into the grid each step, a box a few LEDs on a
 // side with one integer square root and one division for the length. The
 // whole grid is laid again from the nodes only when a tube snaps, lands or
-// crumbles away, every half minute or so. The falling piece is painted
+// crumbles away, every few seconds. The falling piece is painted
 // straight into the light for the second it takes to fall. No libm call
-// runs after setup(); setup() takes 99 KB from PFMem (the gel, the light,
+// runs after setup(); setup() takes 107 KB from PFMem (the gel, the light,
 // and the nodes of forty tubes).
 
 #pragma once
@@ -82,6 +84,7 @@ int16_t CR[NS * 64], CG[NS * 64], CB[NS * 64];
 uint8_t* CS = nullptr;  // the gel, 64 x 128 each, from PFMem
 uint8_t* CQ = nullptr;
 uint8_t* CA = nullptr;
+uint8_t* CT = nullptr;  // whose gel: the plant a tube grew from, or the fall a length came down in
 uint16_t* R = nullptr;  // the light
 uint16_t* G = nullptr;
 uint16_t* B = nullptr;
@@ -101,7 +104,8 @@ int32_t TX[MAXT], TY[MAXT], TA[MAXT], TR[MAXT], TP[MAXT], TJET[MAXT], TJV[MAXT],
 int32_t TLAST[MAXT], TAGE[MAXT], TBRK[MAXT], TSPR[MAXT], TSN[MAXT];
 int SST[MAXS], SX[MAXS], SSALT[MAXS];
 int32_t SY[MAXS], SVY[MAXS], SSUP[MAXS], SSUP0[MAXS], SWAIT[MAXS];
-int32_t RX0[MAXR], RY0[MAXR], RX1[MAXR], RY1[MAXR], RB[MAXR], RE[MAXR];
+int32_t RX0[MAXR], RY0[MAXR], RX1[MAXR], RY1[MAXR], RB[MAXR], RE[MAXR], RG[MAXR];
+int lg = 0;
 int16_t RR[MAXR], RS[MAXR];
 int fon = 0, fn = 0;
 int32_t FX[MAXF], FY[MAXF], FB[MAXF];
@@ -196,7 +200,7 @@ static void spawn(int kind, int x, int y, int vx, int vy, int life, int s) {
 }
 
 // lay a length of tube into the gel, unless a newer length is already there
-static void rast(int ax, int ay, int bx, int by, int r, int s, int age) {
+static void rast(int ax, int ay, int bx, int by, int r, int s, int age, int id) {
   if (r < 160) r = 160;
   const int dx = bx - ax;
   const int dy = by - ay;
@@ -247,6 +251,7 @@ static void rast(int ax, int ay, int bx, int by, int r, int s, int age) {
       CS[p] = (uint8_t)(s + 1);
       CQ[p] = (uint8_t)(q + 8);
       CA[p] = (uint8_t)age;
+      CT[p] = (uint8_t)id;
     }
   }
 }
@@ -256,22 +261,31 @@ static inline int ageOf(int b) {
   return a > 255 ? 255 : a < 0 ? 0 : a;
 }
 
+// the plant a tube belongs to: the tube it branched from, back to the one that rose from the crystal
+static int plantOf(int t) {
+  int r = t;
+  for (int i = 0; i < MAXT && TPAR[r] >= 0; i++) r = TPAR[r];
+  return r + 1;
+}
+
 static void rebuild() {
   for (int p = 0; p < W * H; p++) {
     CS[p] = 0;
     CQ[p] = 0;
     CA[p] = 0;
+    CT[p] = 0;
   }
   for (int i = 0; i < MAXR; i++) {
     if (RS[i] < 0) continue;
-    rast(RX0[i], RY0[i], RX1[i], RY1[i], RR[i], RS[i], ageOf(RB[i]));
+    rast(RX0[i], RY0[i], RX1[i], RY1[i], RR[i], RS[i], ageOf(RB[i]), RG[i]);
   }
   for (int t = 0; t < MAXT; t++) {
     if (TST[t] == 0) continue;
     const int o = t * MAXN;
     const int n = TN[t];
-    for (int k = 1; k < n; k++) rast(NX[o + k - 1], NY[o + k - 1], NX[o + k], NY[o + k], NR[o + k], TSALT[t], ageOf(NB[o + k]));
-    if (TST[t] == 1 && n > 0) rast(NX[o + n - 1], NY[o + n - 1], TX[t], TY[t], TR[t], TSALT[t], 0);
+    const int id = plantOf(t);
+    for (int k = 1; k < n; k++) rast(NX[o + k - 1], NY[o + k - 1], NX[o + k], NY[o + k], NR[o + k], TSALT[t], ageOf(NB[o + k]), id);
+    if (TST[t] == 1 && n > 0) rast(NX[o + n - 1], NY[o + n - 1], TX[t], TY[t], TR[t], TSALT[t], 0, id);
   }
 }
 
@@ -492,6 +506,7 @@ static void land() {
   }
   const int drop = (FLOOR << 8) - low;
   const int life = 20 + rmod(25);
+  lg = (lg + 1) & 31;
   int prevx = 0;
   int prevy = 0;
   for (int k = 0; k < fn; k++) {
@@ -512,6 +527,7 @@ static void land() {
         RS[i] = FS[k];
         RB[i] = FB[k];
         RE[i] = tk + life + (k & 7);
+        RG[i] = 200 + lg;
         break;
       }
     }
@@ -666,7 +682,7 @@ static void growTube(int t, int ms) {
     }
   }
   const int n = TN[t];
-  rast(NX[o + n - 1], NY[o + n - 1], TX[t], TY[t], TR[t], s, 0);
+  rast(NX[o + n - 1], NY[o + n - 1], TX[t], TY[t], TR[t], s, 0, plantOf(t));
 }
 
 static void step(int ms) {
@@ -798,6 +814,7 @@ void setup() {
   if (!CS) CS = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!CQ) CQ = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!CA) CA = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!CT) CT = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!R) R = (uint16_t*)PFMem::alloc((size_t)W * H * 2);
   if (!G) G = (uint16_t*)PFMem::alloc((size_t)W * H * 2);
   if (!B) B = (uint16_t*)PFMem::alloc((size_t)W * H * 2);
@@ -805,7 +822,7 @@ void setup() {
   if (!NY) NY = (int32_t*)PFMem::alloc((size_t)MAXT * MAXN * 4);
   if (!NR) NR = (int16_t*)PFMem::alloc((size_t)MAXT * MAXN * 2);
   if (!NB) NB = (int32_t*)PFMem::alloc((size_t)MAXT * MAXN * 4);
-  if (!CS || !CQ || !CA || !R || !G || !B || !NX || !NY || !NR || !NB) return;
+  if (!CS || !CQ || !CA || !CT || !R || !G || !B || !NX || !NY || !NR || !NB) return;
   buildTables();
   first = true;
   filled = false;
@@ -814,7 +831,7 @@ void setup() {
   k1s = k2s = k3s = k4s = 0;
   tk = tms = dropT = 0;
   for (int p = 0; p < W * H; p++) {
-    CS[p] = CQ[p] = CA[p] = 0;
+    CS[p] = CQ[p] = CA[p] = CT[p] = 0;
     R[p] = G[p] = B[p] = 0;
   }
   for (int i = 0; i < MAXT * MAXN; i++) {
@@ -831,11 +848,12 @@ void setup() {
     SY[i] = SVY[i] = SSUP[i] = SSUP0[i] = SWAIT[i] = 0;
   }
   for (int i = 0; i < MAXR; i++) {
-    RX0[i] = RY0[i] = RX1[i] = RY1[i] = RB[i] = RE[i] = 0;
+    RX0[i] = RY0[i] = RX1[i] = RY1[i] = RB[i] = RE[i] = RG[i] = 0;
     RR[i] = 0;
     RS[i] = -1;
   }
   fon = fn = 0;
+  lg = 0;
   fpx = fpy = fphi = fom = 0;
   fsg = 1;
   for (int k = 0; k < NP; k++) {
@@ -988,6 +1006,17 @@ static void paint(int ax, int ay, int bx, int by, int r, int s, int age) {
   }
 }
 
+// whether a neighbouring cell belongs to another plant or fall that stands in front of this one
+static inline bool front(int q, int id, int a) {
+  return CS[q] != 0 && CT[q] != id && (CA[q] < a || (CA[q] == a && CT[q] < id));
+}
+
+static inline bool behind(int p, int x, int y) {
+  const int id = CT[p];
+  const int a = CA[p];
+  return (x > 0 && front(p - 1, id, a)) || (x < W - 1 && front(p + 1, id, a)) || (y > 0 && front(p - W, id, a)) || (y < H - 1 && front(p + W, id, a));
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!built || !CS || !R) {
@@ -1034,7 +1063,9 @@ void draw() {
       const int s = CS[p];
       if (s != 0) {
         const int ci = (s - 1) * 64 + AB[CA[p]];
-        const int sh = SH[CQ[p]];
+        int sh = SH[CQ[p]];
+        // where another plant stands in front, a thin dark seam
+        if (behind(p, x, y)) sh = (sh * 80) >> 8;
         r += (CR[ci] * sh) >> 8;
         g += (CG[ci] * sh) >> 8;
         b += (CB[ci] * sh) >> 8;
