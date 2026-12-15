@@ -60,7 +60,7 @@ static const int32_t GR[6] = {40, 150, 255, 255, 48, 16};
 static const int32_t GG[6] = {56, 40, 52, 164, 230, 180};
 static const int32_t GB[6] = {255, 255, 140, 30, 116, 240};
 static const int32_t HXS[NF] = {32, 17, 47, 24, 40};
-static const int32_t HYS[NF] = {64, 50, 78, 84, 44};
+static const int32_t HYS[NF] = {72, 44, 92, 100, 28};
 static const int32_t ABASE[NF] = {256, 184, 332, 214, 300};
 
 static int16_t SIN[1024];

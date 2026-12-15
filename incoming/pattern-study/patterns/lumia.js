@@ -127,7 +127,7 @@ const RATE = (mt) => mt * 85899;
 
 // where the strips stand on the screen, in LEDs
 const HXS = [32, 17, 47, 24, 40];
-const HYS = [64, 50, 78, 84, 44];
+const HYS = [72, 44, 92, 100, 28];
 // and which way each one's axis leans, in 1024ths of a turn: 256 is upright
 const ABASE = [256, 184, 332, 214, 300];
 
