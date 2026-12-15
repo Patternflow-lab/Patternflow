@@ -610,12 +610,15 @@ static void thread(int32_t x0, int32_t y0, int32_t cx, int32_t cy, int32_t x1, i
     const int32_t py = fy >> 8;
     if (py >= (H + 1) << 8 || py < -256 || px < -256 || px >= (W + 1) << 8) continue;
     if (k - ck >= 8) {
-      // the glint of the sun along it, every eighth point
+      // every eighth point, against the sky behind it: a pale thread on dark sky, a dark one on bright
       ck = k;
-      const int32_t gw = clampI(glowAt(px >> 8, py >> 8), 0, 256);
-      r = Ldr + (((Llr - Ldr) * gw) >> 8);
-      g = Ldg + (((Llg - Ldg) * gw) >> 8);
-      b = Ldb + (((Llb - Ldb) * gw) >> 8);
+      const int32_t sp = (clampI(py >> 8, 0, H - 1) * W + clampI(px >> 8, 0, W - 1)) * 3;
+      int32_t L = SKY[sp] > SKY[sp + 1] ? SKY[sp] : SKY[sp + 1];
+      if (SKY[sp + 2] > L) L = SKY[sp + 2];
+      const int32_t w = clampI((L - 96) * 3, 0, 256);
+      r = Llr + (((Ldr - Llr) * w) >> 8);
+      g = Llg + (((Ldg - Llg) * w) >> 8);
+      b = Llb + (((Ldb - Llb) * w) >> 8);
     }
     const int32_t al = (alk * (t16 >> 8)) >> 8;
     // split across the two LEDs either side of the curve

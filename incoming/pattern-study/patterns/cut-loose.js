@@ -676,12 +676,15 @@ function thread(x0, y0, cx, cy, x1, y1, a, hz) {
     const py = fy >> 8;
     if (py >= (H + 1) << 8 || py < -256 || px < -256 || px >= (W + 1) << 8) continue;
     if (k - ck >= 8) {
-      // the glint of the sun along it, every eighth point
+      // every eighth point, against the sky behind it: a pale thread on dark sky, a dark one on bright
       ck = k;
-      const gw = clamp(glowAt(px >> 8, py >> 8), 0, 256);
-      r = LT.dr + (((LT.lr - LT.dr) * gw) >> 8);
-      g = LT.dg + (((LT.lg - LT.dg) * gw) >> 8);
-      b = LT.db + (((LT.lb - LT.db) * gw) >> 8);
+      const sp = (clamp(py >> 8, 0, H - 1) * W + clamp(px >> 8, 0, W - 1)) * 3;
+      let L = SKY[sp] > SKY[sp + 1] ? SKY[sp] : SKY[sp + 1];
+      if (SKY[sp + 2] > L) L = SKY[sp + 2];
+      const w = clamp((L - 96) * 3, 0, 256);
+      r = LT.lr + (((LT.dr - LT.lr) * w) >> 8);
+      g = LT.lg + (((LT.dg - LT.lg) * w) >> 8);
+      b = LT.lb + (((LT.db - LT.lb) * w) >> 8);
     }
     const al = (alk * (t16 >> 8)) >> 8;
     // split across the two LEDs either side of the curve
