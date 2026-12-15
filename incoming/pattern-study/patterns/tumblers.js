@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Tumblers
 // Family:  slotcage
-// Idea:    Rings pierced with a few slots each turn at their own pace round one lamp, so its light gets out only where slots happen to overlap: it crosses the cage ring by ring in narrowing fans, takes the colour of every gel it passes through, lights the inner face of the ring that stops it, and only now and then, when a whole line of slots agrees, throws a beam out to the edge of the panel.
+// Idea:    Rings pierced with a few slots each turn at their own pace round one lamp, so its light gets out only where slots happen to overlap: it crosses the cage ring by ring in narrowing fans, takes the colour of every gel it passes through, lights the inner face of the ring that stops it, and wherever a line of slots agrees all the way out throws a beam to the edge of the panel that swings round until the rings part again.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
