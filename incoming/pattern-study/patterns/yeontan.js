@@ -236,6 +236,7 @@ function newState() {
     hr: new Int32Array(NB * BW),
     cov: new Int32Array(NB * BW),
     ox: new Int32Array(NB * BW),
+    hg: new Int32Array(NB * BW), // how hot the coal of a column glows: by its distance along the cut from an open flue
     jit: new Int32Array(NB * BW),
     ash: new Int32Array(NB * BW),
     fb: new Int32Array(NB * BW),
@@ -304,6 +305,19 @@ function holes(st, b, lay, phi) {
     let v = 256 - ((st.ox[o + x] * 40) >> 8);
     if (v < 40) v = 40;
     st.ox[o + x] = v;
+  }
+  // the coal glows hottest along the flues the cut opens and dulls away from them
+  let dl = 8;
+  for (let x = 0; x < BW; x++) {
+    dl = st.cov[o + x] >= 128 ? 0 : dl < 8 ? dl + 1 : 8;
+    st.hg[o + x] = dl;
+  }
+  dl = 8;
+  for (let x = BW - 1; x >= 0; x--) {
+    dl = st.cov[o + x] >= 128 ? 0 : dl < 8 ? dl + 1 : 8;
+    const dm = dl < st.hg[o + x] ? dl : st.hg[o + x];
+    const g = 290 - dm * 32;
+    st.hg[o + x] = g < 130 ? 130 : g;
   }
 }
 
@@ -814,6 +828,7 @@ function drawBlock(st, b, vb) {
     const gtx = st.gt[i];
     const gspan = gtx - ft;
     const edge = x === 0 || x === BW - 1;
+    const gwx = (gw * st.hg[i]) >> 8;
     for (let d = 0; d < hb; d++) {
       const y = yb - 1 - d;
       if (y < 0) break;
@@ -843,9 +858,9 @@ function drawBlock(st, b, vb) {
         g = st.LG[li];
         bl = st.LB[li];
         if (v < BURN) {
-          r = (r * gw) >> 8;
-          g = (g * gw) >> 8;
-          bl = (bl * gw) >> 8;
+          r = (r * gwx) >> 8;
+          g = (g * gwx) >> 8;
+          bl = (bl * gwx) >> 8;
         }
         if (v >= BURN) {
           const k = 248 + (tx >> 1);

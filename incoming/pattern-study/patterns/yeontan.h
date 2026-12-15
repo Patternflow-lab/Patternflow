@@ -99,6 +99,7 @@ int ord[NB], bon[NB], by[NB], bvy[NB], bmis[NB], bq[NB], bacc[NB], cacc[NB];
 int bseed[NB], bcare[NB], bfl[NB], bash[NB], bgl[NB], btl[NB], blay[NB], bphi[NB], bmax[NB];
 int32_t hf[NB * BW], ft[NB * BW], fb[NB * BW], cout[NB * BW], gt[NB * BW], gout[NB * BW];
 int16_t hr[NB * BW], cov[NB * BW], ox[NB * BW], jit[NB * BW], ash[NB * BW];
+int16_t hg[NB * BW]; // how hot the coal of a column glows: by its distance along the cut from an open flue
 int32_t px[NP], py[NP], pvx[NP], pvy[NP], page[NP], plife[NP];
 uint8_t pk[NP];
 int16_t LR[256], LG[256], LB[256];
@@ -261,6 +262,19 @@ static void holes(int b, int lay, int phi) {
     if (v < 40) v = 40;
     ox[o + x] = (int16_t)v;
   }
+  // the coal glows hottest along the flues the cut opens and dulls away from them
+  int dl = 8;
+  for (int x = 0; x < BW; x++) {
+    dl = cov[o + x] >= 128 ? 0 : dl < 8 ? dl + 1 : 8;
+    hg[o + x] = (int16_t)dl;
+  }
+  dl = 8;
+  for (int x = BW - 1; x >= 0; x--) {
+    dl = cov[o + x] >= 128 ? 0 : dl < 8 ? dl + 1 : 8;
+    const int dm = dl < hg[o + x] ? dl : hg[o + x];
+    const int g = 290 - dm * 32;
+    hg[o + x] = (int16_t)(g < 130 ? 130 : g);
+  }
 }
 
 static void newBlock(int b, int y, int state) {
@@ -322,7 +336,7 @@ void setup() {
   }
   for (int i = 0; i < NB * BW; i++) {
     hf[i] = ft[i] = fb[i] = cout[i] = gt[i] = gout[i] = 0;
-    hr[i] = cov[i] = ox[i] = jit[i] = ash[i] = 0;
+    hr[i] = cov[i] = ox[i] = jit[i] = ash[i] = hg[i] = 0;
   }
   for (int i = 0; i < NB * NC; i++) CV[i] = 0;
   for (int k = 0; k < NP; k++) {
@@ -841,6 +855,7 @@ static void drawBlock(int b, int vb) {
     const int gtx = gt[i];
     const int gspan = gtx - ftx;
     const bool edge = x == 0 || x == BW - 1;
+    const int gwx = (gw * hg[i]) >> 8;
     for (int d = 0; d < hb; d++) {
       const int y = yb - 1 - d;
       if (y < 0) break;
@@ -868,9 +883,9 @@ static void drawBlock(int b, int vb) {
         g = LG[li];
         bl = LB[li];
         if (v < BURN) {
-          r = (r * gw) >> 8;
-          g = (g * gw) >> 8;
-          bl = (bl * gw) >> 8;
+          r = (r * gwx) >> 8;
+          g = (g * gwx) >> 8;
+          bl = (bl * gwx) >> 8;
         }
         if (v >= BURN) {
           const int k = 248 + (tx >> 1);
