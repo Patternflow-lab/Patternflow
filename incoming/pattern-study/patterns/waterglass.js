@@ -390,7 +390,7 @@ function seal(st, t) {
   st.TJET[t] = 0;
   st.TAGE[t] = 0;
   const km = 256 + ((st.k1s * 110) >> 12);
-  st.TBRK[t] = ((20000 + rmod(60000)) * km) >> 8;
+  st.TBRK[t] = ((8000 + rmod(30000)) * km) >> 8;
 }
 
 // which salt the hand picks: the nearer a salt's warmth to Metals, the likelier
@@ -442,7 +442,7 @@ function dropCrystal(st) {
   st.SY[s] = (SURF + 1) << 8;
   st.SVY[s] = 0;
   st.SSALT[s] = pickSalt(st);
-  st.SSUP[s] = 25000 + rmod(45000);
+  st.SSUP[s] = 18000 + rmod(30000);
   st.SSUP0[s] = st.SSUP[s];
   st.SWAIT[s] = 0;
 }
@@ -533,7 +533,7 @@ function land(st) {
     if (y > low) low = y;
   }
   const drop = (FLOOR << 8) - low;
-  const life = 45 + rmod(45);
+  const life = 20 + rmod(25);
   let prevx = 0;
   let prevy = 0;
   for (let k = 0; k < st.fn; k++) {

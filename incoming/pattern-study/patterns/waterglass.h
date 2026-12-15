@@ -345,7 +345,7 @@ static void seal(int t) {
   TJET[t] = 0;
   TAGE[t] = 0;
   const int km = 256 + ((k1s * 110) >> 12);
-  TBRK[t] = ((20000 + rmod(60000)) * km) >> 8;
+  TBRK[t] = ((8000 + rmod(30000)) * km) >> 8;
 }
 
 static int pickSalt() {
@@ -395,7 +395,7 @@ static void dropCrystal() {
   SY[s] = (SURF + 1) << 8;
   SVY[s] = 0;
   SSALT[s] = pickSalt();
-  SSUP[s] = 25000 + rmod(45000);
+  SSUP[s] = 18000 + rmod(30000);
   SSUP0[s] = SSUP[s];
   SWAIT[s] = 0;
 }
@@ -491,7 +491,7 @@ static void land() {
     if (y > low) low = y;
   }
   const int drop = (FLOOR << 8) - low;
-  const int life = 45 + rmod(45);
+  const int life = 20 + rmod(25);
   int prevx = 0;
   int prevy = 0;
   for (int k = 0; k < fn; k++) {
