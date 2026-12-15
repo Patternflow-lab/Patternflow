@@ -8,16 +8,19 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 60 a second, rains into the ponds on the surface, soaks them
-// in, and then passes water down and sideways over a 32 by 64 grid, 2048
-// cells, each reading how full it is and how full the cell under it and
-// beside it are. The dye rides along with each move. A frame reads the grid
-// twice per LED row, blends it onto the soil as the lamp shows it dry, and
-// lays the dyes over it. The dry soil is drawn again only when a burrow, a
-// crack or a knob changes it. setup() builds the tables and allocates the
-// grid, the dry soil and the frame, 89 KB in all, once. Before the first
-// frame the soil takes forty seconds of rain. No libm call runs, and nothing
-// is allocated after setup().
+// LEDs. A step, 30 a second, rains into the ponds on the surface, soaks them
+// in, and passes water down over a 32 by 64 grid, 2048 cells, each reading how
+// full it is and how full the cell under it is. The sideways pass takes every
+// other row in turn, reads how full each cell of the row is once and reads it
+// again only after a move. A move takes its share of the dye through a table of
+// 2^24 / w instead of dividing. A frame reads each grid row once into a row of
+// LED columns, with fixed quarter and three-quarter weights between cells,
+// blends two such rows onto the soil as the lamp shows it dry, and lays the
+// dyes over it. The dry soil is drawn again only when a burrow, a crack or a
+// knob changes it. setup() builds the tables and allocates the grid, the dry
+// soil and the reciprocal table, 70 KB in all, once. Before the first frame the
+// soil takes forty seconds of rain. No libm call runs, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
