@@ -297,7 +297,7 @@ static void step() {
   const int32_t by = cosA(a1) >> 2;
   const int32_t k3 = k3s;
   const int32_t pace = 256 + ((k3 * (k3 > 0 ? 180 : 100)) >> 12);
-  const int32_t wander = 10 + ((4096 - k3) >> 8);
+  const int32_t wander = 2 + ((4096 - k3) >> 8);
   const int32_t want = 60 + ((k2s * 380) >> 12);
   const int32_t per = nact > 400 ? 4 : 3;
   const int32_t mix =

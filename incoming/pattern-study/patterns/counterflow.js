@@ -275,7 +275,7 @@ function step(st) {
   // pace: from a stroll at 0.6 to a rush at 1.7, Q8
   const k3 = st.k3s;
   const pace = 256 + ((k3 * (k3 > 0 ? 180 : 100)) >> 12);
-  const wander = 10 + ((4096 - k3) >> 8); // the size of each step's sway
+  const wander = 2 + ((4096 - k3) >> 8); // the size of each step's sway
   // how many walk: 60 to 440
   const want = 60 + ((st.k2s * 380) >> 12);
   // a packed hall works out its pushes every third step instead of every other
