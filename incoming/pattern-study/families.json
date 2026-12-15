@@ -978,5 +978,6 @@
   "lakecrack": { "label": "추위에 줄어든 맑은 호수 얼음이 번개처럼 갈라지고 다시 얼어 아무는 것", "color": "#7fb8e0" },
   "headtotail": { "label": "머리와 꼬리로 붙어 사슬과 고리가 되는 자석 구슬", "color": "#807868" },
   "buriedgold": { "label": "젖은 옻칠에 붙은 금가루 그림이 검은 칠에 묻혔다 갈아 내면 다시 드러나는 것", "color": "#c8962e" },
-  "windowsweep": { "label": "지나는 차 불빛이 창을 천장에 던져 휩쓸고 가는 것", "color": "#d8924a" }
+  "windowsweep": { "label": "지나는 차 불빛이 창을 천장에 던져 휩쓸고 가는 것", "color": "#d8924a" },
+  "semazen": { "label": "흰 치마를 펼치며 제자리에서 돌고 홀을 도는 세마젠", "color": "#e8e2d0" }
 }
