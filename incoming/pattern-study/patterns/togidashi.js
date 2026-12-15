@@ -609,7 +609,7 @@ export function draw(display, params) {
       const hl = (HLC[x] * hr) >> 8;
       const mt = MT[i];
       // black lacquer: the lamp's reflection where it is glossy, grey where the stone left it dull
-      let base = ((hl * (255 - mt)) >> 8) * 30 + mt * 20;
+      let base = ((hl * (255 - mt)) >> 8) * 44 + mt * 20;
       base >>= 8;
       let r = base + sheen;
       let g = base + sheen;

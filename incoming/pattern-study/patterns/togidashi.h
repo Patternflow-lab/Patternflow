@@ -18,7 +18,7 @@
 // the lacquer dries over the whole panel, the brush stamps one disc, the dust
 // falls in one disc, the stone grinds in one disc of at most 29 by 29 LEDs,
 // and a new coat passes about a row a step. The buffers come from PFMem,
-// 56 KB; the statics come to about 15 KB. No libm call runs after setup(),
+// 80 KB; the statics come to about 15 KB. No libm call runs after setup(),
 // and setup() itself uses none.
 
 #pragma once
@@ -632,7 +632,7 @@ void draw() {
       const int i = y * W + x;
       const int32_t hl = (HLC[x] * hr) >> 8;
       const int32_t m = mt[i];
-      int32_t base = ((hl * (255 - m)) >> 8) * 30 + m * 20;
+      int32_t base = ((hl * (255 - m)) >> 8) * 44 + m * 20;
       base >>= 8;
       int32_t r = base + sheen;
       int32_t g = r;
