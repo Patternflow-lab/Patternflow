@@ -406,7 +406,7 @@ static void stepAgent(int32_t a) {
   const int32_t s = as[a];
   const int32_t yg8 = yg << 8;
   if (s == 9) {
-    // a clump torn from a bough: it falls, turning, and bursts
+    // a clump torn from a bough turns as it falls, then bursts
     avy[a] += 3;
     ax[a] += avx[a];
     ay[a] += avy[a];

@@ -484,7 +484,7 @@ function stepAgent(st, a) {
   const G = st.sung;
   const yg8 = st.yg << 8;
   if (s === 9) {
-    // a clump torn from a bough: it falls, turning, and bursts
+    // a clump torn from a bough turns as it falls, then bursts
     st.avy[a] += 3;
     st.ax[a] += st.avx[a];
     st.ay[a] += st.avy[a];
