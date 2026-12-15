@@ -691,8 +691,8 @@ void setup() {
           const int32_t nz = isqrt(65536 - u * u);
           int32_t dot = (-128 * u + 222 * nz) >> 8;
           if (dot < 0) dot = 0;
-          int32_t s = 92 + ((dot * 180) >> 8);
-          s = (s * (112 + ((nz * 9) >> 4))) >> 8;
+          int32_t s = 120 + ((dot * 150) >> 8);
+          s = (s * (150 + ((nz * 9) >> 4))) >> 8;
           if (t > 1) s = (s * 170) >> 8;
           SH[i] = (uint8_t)(s > 255 ? 255 : s);
           const int32_t cyy = y + (int32_t)(hsh(x, 7) & 63);

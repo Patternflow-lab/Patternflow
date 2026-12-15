@@ -133,8 +133,8 @@ let AREA = 0;
         const nz = isqrt(65536 - u * u); // the facing, 256 square on
         let dot = (-128 * u + 222 * nz) >> 8; // light from the left and the front
         if (dot < 0) dot = 0;
-        let s = 92 + ((dot * 180) >> 8);
-        s = (s * (112 + ((nz * 9) >> 4))) >> 8; // the round edge falls off
+        let s = 120 + ((dot * 150) >> 8);
+        s = (s * (150 + ((nz * 9) >> 4))) >> 8; // the round edge falls off
         if (t > 1) s = (s * 170) >> 8;
         SH[i] = s > 255 ? 255 : s;
         // fibres running up the trunk, a few short dark lenticels across them
