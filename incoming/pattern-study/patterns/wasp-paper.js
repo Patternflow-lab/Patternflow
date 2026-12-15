@@ -29,6 +29,10 @@ const CH = 14;
 const VF = 10; // flight, 1/256 LED a millisecond
 const VL = 3; // walking while laying
 const VO = 11; // flying off
+// a wasp: the head and the bands of the abdomen are dark brown, lit enough to show against the comb
+const HEAD = [128, 84, 22];
+const YEL = [255, 204, 36];
+const BAND = [96, 62, 14];
 
 // how much of the comb shows, by rows under the paper's edge
 const FADE = new Int32Array(32);
@@ -429,8 +433,8 @@ export function draw(display, params) {
       const hy = (st.wy[i] >> 8) - 1;
       for (let k = 0; k < 4; k++) {
         const x = (hx - d * k) & 63;
-        const top = k < 2 ? [70, 48, 14] : k === 2 ? [255, 204, 36] : [44, 30, 8];
-        const bot = k === 0 ? [70, 48, 14] : k === 1 ? [255, 204, 36] : k === 2 ? [44, 30, 8] : [255, 204, 36];
+        const top = k < 2 ? HEAD : k === 2 ? YEL : BAND;
+        const bot = k === 0 ? HEAD : k === 1 ? YEL : k === 2 ? BAND : YEL;
         put(display, x, hy, top[0], top[1], top[2]);
         put(display, x, hy + 1, bot[0], bot[1], bot[2]);
       }
@@ -443,7 +447,7 @@ export function draw(display, params) {
       // head first: head, thorax, then the striped abdomen
       for (let k = 0; k < 4; k++) {
         const y = y0 + up * k;
-        const c = k === 0 ? [70, 48, 14] : k === 2 ? [44, 30, 8] : [255, 204, 36];
+        const c = k === 0 ? HEAD : k === 2 ? BAND : YEL;
         put(display, x0, y, c[0], c[1], c[2]);
         put(display, x0 + 1, y, c[0], c[1], c[2]);
       }

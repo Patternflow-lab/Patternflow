@@ -442,9 +442,9 @@ void draw() {
   }
 
   // the wasps
-  static const int HEAD[3] = {70, 48, 14};
+  static const int HEAD[3] = {128, 84, 22};
   static const int YEL[3] = {255, 204, 36};
-  static const int BLK[3] = {44, 30, 8};
+  static const int BAND[3] = {96, 62, 14};
   const int wing = (int)((tms >> 6) & 1u);
   for (int i = 0; i < NW; i++) {
     const int s = ws[i];
@@ -455,8 +455,8 @@ void draw() {
       const int hy = (wy[i] >> 8) - 1;
       for (int k = 0; k < 4; k++) {
         const int x = (hx - d * k) & 63;
-        const int* top = k < 2 ? HEAD : k == 2 ? YEL : BLK;
-        const int* bot = k == 0 ? HEAD : k == 1 ? YEL : k == 2 ? BLK : YEL;
+        const int* top = k < 2 ? HEAD : k == 2 ? YEL : BAND;
+        const int* bot = k == 0 ? HEAD : k == 1 ? YEL : k == 2 ? BAND : YEL;
         put(x, hy, top[0], top[1], top[2]);
         put(x, hy + 1, bot[0], bot[1], bot[2]);
       }
@@ -469,7 +469,7 @@ void draw() {
       // head first: head, thorax, then the striped abdomen
       for (int k = 0; k < 4; k++) {
         const int y = y0 + up * k;
-        const int* c = k == 0 ? HEAD : k == 2 ? BLK : YEL;
+        const int* c = k == 0 ? HEAD : k == 2 ? BAND : YEL;
         put(x0, y, c[0], c[1], c[2]);
         put(x0 + 1, y, c[0], c[1], c[2]);
       }
