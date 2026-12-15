@@ -254,12 +254,31 @@ for (let y = 0; y < H; y++) {
   YW[y] = fy < 0 ? 0 : fy >> 8 >= BH - 1 ? 256 : fy & 255;
 }
 // a quarter-size buffer read at an LED
+// down first, then across, so a whole row can share the first step (rowQ)
 function atQ(q, x, y) {
   const o = YA[y] * BW + XA[x];
-  const wx = XW[x];
-  const a = q[o] + (((q[o + 1] - q[o]) * wx) >> 8);
-  const b = q[o + BW] + (((q[o + BW + 1] - q[o + BW]) * wx) >> 8);
-  return a + (((b - a) * YW[y]) >> 8);
+  const wy = YW[y];
+  const a = q[o] + (((q[o + BW] - q[o]) * wy) >> 8);
+  const b = q[o + 1] + (((q[o + BW + 1] - q[o + 1]) * wy) >> 8);
+  return a + (((b - a) * XW[x]) >> 8);
+}
+// one row of a quarter-size buffer taken down to row y, for reading across with atRow
+const SR = new Int32Array(BW);
+const BR = new Int32Array(BW);
+function rowQ(q, y, out) {
+  const o = YA[y] * BW;
+  const wy = YW[y];
+  let top = 0;
+  for (let bx = 0; bx < BW; bx++) {
+    const v = q[o + bx] + (((q[o + BW + bx] - q[o + bx]) * wy) >> 8);
+    out[bx] = v;
+    if (v > top) top = v;
+  }
+  return top; // nothing read across this row is more
+}
+function atRow(r, x) {
+  const a = r[XA[x]];
+  return a + (((r[XA[x] + 1] - a) * XW[x]) >> 8);
 }
 // two passes of 1 2 1 each way over a quarter-size buffer
 function blurQ(q) {
@@ -1051,38 +1070,44 @@ export function draw(display, params) {
       FB[o + 1] = g > 255 ? 255 : g;
       FB[o + 2] = b > 255 ? 255 : b;
     }
-  else
-  for (let i = from; i < N; i++) {
-    const h = HEAT[i];
-    const bl = blueOn ? BLU[i] : 0;
-    const sm = smoky ? atQ(SMQ, i & 63, i >> 6) : 0;
-    if (h <= 240 && !bl && !sm) continue;
-    const o = i * 3;
-    let r = FB[o];
-    let g = FB[o + 1];
-    let b = FB[o + 2];
-    if (h > 240) {
-      const e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
-      r += FIRE[e * 3];
-      g += FIRE[e * 3 + 1];
-      b += FIRE[e * 3 + 2];
+  else {
+    let smRow = false; // a row whose smoke is all under 8 adds none
+    for (let i = from; i < N; i++) {
+      if (smoky && (i & 63) === 0) {
+        smRow = rowQ(SMQ, i >> 6, SR) >= 8;
+        if (smRow) rowQ(BLM, i >> 6, BR);
+      }
+      const h = HEAT[i];
+      const bl = blueOn ? BLU[i] : 0;
+      const sm = smRow ? atRow(SR, i & 63) >> 3 : 0;
+      if (h <= 240 && !bl && !sm) continue;
+      const o = i * 3;
+      let r = FB[o];
+      let g = FB[o + 1];
+      let b = FB[o + 2];
+      if (h > 240) {
+        const e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
+        r += FIRE[e * 3];
+        g += FIRE[e * 3 + 1];
+        b += FIRE[e * 3 + 2];
+      }
+      if (bl) {
+        const e = bl >> 4 > 160 ? 160 : bl >> 4;
+        r += e >> 3;
+        g += (e * 3) >> 3;
+        b += e;
+      }
+      if (sm) {
+        const e = sm > 120 ? 120 : sm;
+        const w = 80 + Math.min(176, atRow(BR, i & 63) >> 4);
+        r += (e * w) >> 8;
+        g += (e * ((w * 15) >> 4)) >> 8;
+        b += (e * ((w * 14) >> 4)) >> 8;
+      }
+      FB[o] = r > 255 ? 255 : r;
+      FB[o + 1] = g > 255 ? 255 : g;
+      FB[o + 2] = b > 255 ? 255 : b;
     }
-    if (bl) {
-      const e = bl >> 4 > 160 ? 160 : bl >> 4;
-      r += e >> 3;
-      g += (e * 3) >> 3;
-      b += e;
-    }
-    if (sm) {
-      const e = sm >> 3 > 120 ? 120 : sm >> 3;
-      const w = 80 + Math.min(176, atQ(BLM, i & 63, i >> 6) >> 4);
-      r += (e * w) >> 8;
-      g += (e * ((w * 15) >> 4)) >> 8;
-      b += (e * ((w * 14) >> 4)) >> 8;
-    }
-    FB[o] = r > 255 ? 255 : r;
-    FB[o + 1] = g > 255 ? 255 : g;
-    FB[o + 2] = b > 255 ? 255 : b;
   }
   // the sparks, each over two LEDs, with a fainter tail
   for (let j = 0; j < st.sn; j++) {

@@ -866,12 +866,31 @@ static void blurQ(int32_t* q) {
   }
 }
 
+// down first, then across, so a whole row can share the first step (rowQ)
 static inline int32_t atQ(const int32_t* q, int32_t x, int32_t y) {
   const int32_t o = YA[y] * BW + XA[x];
-  const int32_t wx = XW[x];
-  const int32_t a = q[o] + (((q[o + 1] - q[o]) * wx) >> 8);
-  const int32_t b = q[o + BW] + (((q[o + BW + 1] - q[o + BW]) * wx) >> 8);
-  return a + (((b - a) * YW[y]) >> 8);
+  const int32_t wy = YW[y];
+  const int32_t a = q[o] + (((q[o + BW] - q[o]) * wy) >> 8);
+  const int32_t b = q[o + 1] + (((q[o + BW + 1] - q[o + 1]) * wy) >> 8);
+  return a + (((b - a) * XW[x]) >> 8);
+}
+// one row of a quarter-size buffer taken down to row y, for reading across with atRow
+static int32_t SR[BW];
+static int32_t BR[BW];
+static inline int32_t rowQ(const int32_t* q, int32_t y, int32_t* out) {
+  const int32_t o = YA[y] * BW;
+  const int32_t wy = YW[y];
+  int32_t top = 0;
+  for (int32_t bx = 0; bx < BW; bx++) {
+    const int32_t v = q[o + bx] + (((q[o + BW + bx] - q[o + bx]) * wy) >> 8);
+    out[bx] = v;
+    if (v > top) top = v;
+  }
+  return top;  // nothing read across this row is more
+}
+static inline int32_t atRow(const int32_t* r, int32_t x) {
+  const int32_t a = r[XA[x]];
+  return a + (((r[XA[x] + 1] - a) * XW[x]) >> 8);
 }
 
 static void spark(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, int32_t v) {
@@ -1062,38 +1081,44 @@ void draw() {
       FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
       FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
     }
-  else
-  for (int32_t i = from; i < N; i++) {
-    const int32_t h = HEAT[i];
-    const int32_t bl = blueOn ? BLU[i] : 0;
-    const int32_t sm = smoky ? atQ(SMQ, i & 63, i >> 6) : 0;
-    if (h <= 240 && !bl && !sm) continue;
-    const int32_t o = i * 3;
-    int32_t r = FB[o];
-    int32_t g = FB[o + 1];
-    int32_t b = FB[o + 2];
-    if (h > 240) {
-      const int32_t e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
-      r += FIRE[e * 3];
-      g += FIRE[e * 3 + 1];
-      b += FIRE[e * 3 + 2];
+  else {
+    bool smRow = false;  // a row whose smoke is all under 8 adds none
+    for (int32_t i = from; i < N; i++) {
+      if (smoky && (i & 63) == 0) {
+        smRow = rowQ(SMQ, i >> 6, SR) >= 8;
+        if (smRow) rowQ(BLM, i >> 6, BR);
+      }
+      const int32_t h = HEAT[i];
+      const int32_t bl = blueOn ? BLU[i] : 0;
+      const int32_t sm = smRow ? atRow(SR, i & 63) >> 3 : 0;
+      if (h <= 240 && !bl && !sm) continue;
+      const int32_t o = i * 3;
+      int32_t r = FB[o];
+      int32_t g = FB[o + 1];
+      int32_t b = FB[o + 2];
+      if (h > 240) {
+        const int32_t e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
+        r += FIRE[e * 3];
+        g += FIRE[e * 3 + 1];
+        b += FIRE[e * 3 + 2];
+      }
+      if (bl) {
+        const int32_t e = bl >> 4 > 160 ? 160 : bl >> 4;
+        r += e >> 3;
+        g += (e * 3) >> 3;
+        b += e;
+      }
+      if (sm) {
+        const int32_t e = sm > 120 ? 120 : sm;
+        const int32_t w = 80 + imin(176, atRow(BR, i & 63) >> 4);
+        r += (e * w) >> 8;
+        g += (e * ((w * 15) >> 4)) >> 8;
+        b += (e * ((w * 14) >> 4)) >> 8;
+      }
+      FB[o] = (uint8_t)(r > 255 ? 255 : r);
+      FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+      FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
     }
-    if (bl) {
-      const int32_t e = bl >> 4 > 160 ? 160 : bl >> 4;
-      r += e >> 3;
-      g += (e * 3) >> 3;
-      b += e;
-    }
-    if (sm) {
-      const int32_t e = sm >> 3 > 120 ? 120 : sm >> 3;
-      const int32_t w = 80 + imin(176, atQ(BLM, i & 63, i >> 6) >> 4);
-      r += (e * w) >> 8;
-      g += (e * ((w * 15) >> 4)) >> 8;
-      b += (e * ((w * 14) >> 4)) >> 8;
-    }
-    FB[o] = (uint8_t)(r > 255 ? 255 : r);
-    FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-    FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
   }
   // the sparks, each over two LEDs, with a fainter tail
   for (int32_t j = 0; j < sn; j++) {
