@@ -40,10 +40,10 @@ for (let i = 0; i < 512; i++) {
   SIN[i + 512] = -q;
 }
 
-// Newton from the first power of two at or above the root, so it takes a few steps
+// Newton from a power of two at or above the root, so it takes a few steps
 function isqrt(n) {
   if (n <= 0) return 0;
-  let x = 1;
+  let x = 64;
   while (x * x < n) x *= 2;
   let y = (x + ((n / x) | 0)) >> 1;
   while (y < x) {
@@ -961,11 +961,29 @@ function addPx(FB, x, y, r, g, b) {
   FB[i + 2] = B > 255 ? 255 : B;
 }
 
-// a soft line from (ax, ay) to (bx, by) in Q4, a quarter LED a step, split between four LEDs
+// one soft point at (x, y) in Q4, split between four LEDs
+function dot(FB, x0, y0, r, g, b) {
+  const x = x0 - 8;
+  const y = y0 - 8;
+  const xi = x >> 4;
+  const yi = y >> 4;
+  const fx = x & 15;
+  const fy = y & 15;
+  const w00 = ((16 - fx) * (16 - fy)) >> 2;
+  const w10 = (fx * (16 - fy)) >> 2;
+  const w01 = ((16 - fx) * fy) >> 2;
+  const w11 = (fx * fy) >> 2;
+  addPx(FB, xi, yi, (r * w00) >> 8, (g * w00) >> 8, (b * w00) >> 8);
+  addPx(FB, xi + 1, yi, (r * w10) >> 8, (g * w10) >> 8, (b * w10) >> 8);
+  addPx(FB, xi, yi + 1, (r * w01) >> 8, (g * w01) >> 8, (b * w01) >> 8);
+  addPx(FB, xi + 1, yi + 1, (r * w11) >> 8, (g * w11) >> 8, (b * w11) >> 8);
+}
+
+// a soft line from (ax, ay) to (bx, by) in Q4, half a LED a step, split between four LEDs
 function line(FB, ax, ay, bx, by, r, g, b) {
   const dx = bx - ax;
   const dy = by - ay;
-  const n = ((Math.abs(dx) > Math.abs(dy) ? Math.abs(dx) : Math.abs(dy)) >> 2) + 1;
+  const n = ((Math.abs(dx) > Math.abs(dy) ? Math.abs(dx) : Math.abs(dy)) >> 3) + 1;
   for (let k = 0; k <= n; k++) {
     const x = ax + ((dx * k) / n | 0) - 8;
     const y = ay + ((dy * k) / n | 0) - 8;
@@ -1131,19 +1149,19 @@ export function draw(display, params) {
   const ly4 = st.ly >> 8;
   const R4 = st.R >> 4;
   const sp = R4 > 40 ? R4 : 40;
-  line(FB, lx4 - sp, ly4, lx4 - (sp >> 1) - 40, -32, 70, 46, 26);
-  line(FB, lx4 + sp, ly4, lx4 + (sp >> 1) + 40, -32, 70, 46, 26);
+  line(FB, lx4 - sp, ly4, lx4 - (sp >> 1) - 40, -32, 140, 92, 52);
+  line(FB, lx4 + sp, ly4, lx4 + (sp >> 1) + 40, -32, 140, 92, 52);
   for (let a = 0; a < 64; a++) {
     const c = SIN[(a * 16 + 256) & 1023];
     const s = SIN[(a * 16) & 1023];
     const x = lx4 + ((c * sp) >> 14);
     const y = ly4 + ((s * ((sp * 5) >> 4)) >> 14) + (sp > 48 ? 0 : 6);
-    line(FB, x, y, x, y, 120, 104, 80);
+    dot(FB, x, y, 240, 208, 160);
   }
   for (let s = 0; s < MS; s++) {
     if (st.sl[s] <= 0) continue;
     const v = st.sl[s] > 255 ? 255 : st.sl[s];
-    line(FB, st.sx[s] >> 8, st.sy[s] >> 8, st.sx[s] >> 8, st.sy[s] >> 8, (v * 3) >> 2, (v * 3) >> 2, v);
+    dot(FB, st.sx[s] >> 8, st.sy[s] >> 8, (v * 3) >> 1, (v * 3) >> 1, v * 2);
   }
   o = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++, o += 3) display.setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);

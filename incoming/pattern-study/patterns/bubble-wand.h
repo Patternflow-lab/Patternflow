@@ -116,7 +116,7 @@ static uint32_t rnd() {
 
 static int32_t isqrt(int64_t n) {
   if (n <= 0) return 0;
-  int64_t x = 1;
+  int64_t x = 64;
   while (x * x < n) x *= 2;
   int64_t y = (x + n / x) >> 1;
   while (y < x) {
@@ -968,11 +968,29 @@ static inline void addPx(int x, int y, int r, int g, int b) {
   p[2] = (uint8_t)(B > 255 ? 255 : B);
 }
 
-// a soft line from (ax, ay) to (bx, by) in Q4, a quarter LED a step, split between four LEDs
+// one soft point at (x, y) in Q4, split between four LEDs
+static void dot(int32_t x0, int32_t y0, int r, int g, int b) {
+  const int32_t x = x0 - 8;
+  const int32_t y = y0 - 8;
+  const int xi = x >> 4;
+  const int yi = y >> 4;
+  const int fx2 = x & 15;
+  const int fy2 = y & 15;
+  const int w00 = ((16 - fx2) * (16 - fy2)) >> 2;
+  const int w10 = (fx2 * (16 - fy2)) >> 2;
+  const int w01 = ((16 - fx2) * fy2) >> 2;
+  const int w11 = (fx2 * fy2) >> 2;
+  addPx(xi, yi, (r * w00) >> 8, (g * w00) >> 8, (b * w00) >> 8);
+  addPx(xi + 1, yi, (r * w10) >> 8, (g * w10) >> 8, (b * w10) >> 8);
+  addPx(xi, yi + 1, (r * w01) >> 8, (g * w01) >> 8, (b * w01) >> 8);
+  addPx(xi + 1, yi + 1, (r * w11) >> 8, (g * w11) >> 8, (b * w11) >> 8);
+}
+
+// a soft line from (ax, ay) to (bx, by) in Q4, half a LED a step, split between four LEDs
 static void soft(int32_t ax, int32_t ay, int32_t bx2, int32_t by2, int r, int g, int b) {
   const int32_t dx = bx2 - ax;
   const int32_t dy = by2 - ay;
-  const int32_t n = ((abs(dx) > abs(dy) ? abs(dx) : abs(dy)) >> 2) + 1;
+  const int32_t n = ((abs(dx) > abs(dy) ? abs(dx) : abs(dy)) >> 3) + 1;
   for (int32_t k = 0; k <= n; k++) {
     const int32_t x = ax + (dx * k) / n - 8;
     const int32_t y = ay + (dy * k) / n - 8;
@@ -1131,19 +1149,19 @@ void draw() {
   const int32_t ly4 = ly >> 8;
   const int32_t R4 = R >> 4;
   const int32_t sp = R4 > 40 ? R4 : 40;
-  soft(lx4 - sp, ly4, lx4 - (sp >> 1) - 40, -32, 70, 46, 26);
-  soft(lx4 + sp, ly4, lx4 + (sp >> 1) + 40, -32, 70, 46, 26);
+  soft(lx4 - sp, ly4, lx4 - (sp >> 1) - 40, -32, 140, 92, 52);
+  soft(lx4 + sp, ly4, lx4 + (sp >> 1) + 40, -32, 140, 92, 52);
   for (int a = 0; a < 64; a++) {
     const int32_t c = SIN[(a * 16 + 256) & 1023];
     const int32_t s = SIN[(a * 16) & 1023];
     const int32_t x = lx4 + ((c * sp) >> 14);
     const int32_t y = ly4 + ((s * ((sp * 5) >> 4)) >> 14) + (sp > 48 ? 0 : 6);
-    soft(x, y, x, y, 120, 104, 80);
+    dot(x, y, 240, 208, 160);
   }
   for (int s = 0; s < MS; s++) {
     if (sl[s] <= 0) continue;
     const int v = sl[s] > 255 ? 255 : sl[s];
-    soft(sx[s] >> 8, sy[s] >> 8, sx[s] >> 8, sy[s] >> 8, (v * 3) >> 2, (v * 3) >> 2, v);
+    dot(sx[s] >> 8, sy[s] >> 8, (v * 3) >> 1, (v * 3) >> 1, v * 2);
   }
   const uint8_t* p = FB;
   for (int y = 0; y < FRAME_H; y++)
