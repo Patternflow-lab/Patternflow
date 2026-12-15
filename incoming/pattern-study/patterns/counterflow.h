@@ -185,6 +185,11 @@ static void placePillars(int32_t c) {
         if (d2 >= r2 + 1600) continue;
         int32_t v = d2 <= r2 - 1200 ? 255 : ((r2 + 1600 - d2) * 255) / 2800;
         if (v > 255) v = 255;
+        // the top of the column, lit from the upper left and in shadow on the lower right
+        int32_t l = 128 - ((dx + dy) * 72) / 56;
+        if (l < 24) l = 24;
+        if (l > 230) l = 230;
+        v = (v * l) >> 8;
         if (v > PILL[y * W + x]) PILL[y * W + x] = (uint8_t)v;
       }
     }
@@ -644,9 +649,13 @@ void draw() {
       int32_t bl = s >> 20;
       const int32_t p = PILL[i];
       if (p) {
-        r = ((r * (256 - p)) >> 8) + ((p * 44) >> 8);
-        g = ((g * (256 - p)) >> 8) + ((p * 40) >> 8);
-        bl = ((bl * (256 - p)) >> 8) + ((p * 50) >> 8);
+        // a pale stone column; a walker brushing past still shows over it
+        const int32_t sr = (p * 160) >> 8;
+        const int32_t sg = (p * 150) >> 8;
+        const int32_t sb = (p * 156) >> 8;
+        if (sr > r) r = sr;
+        if (sg > g) g = sg;
+        if (sb > bl) bl = sb;
       }
       if (r > 255) r = 255;
       if (g > 255) g = 255;

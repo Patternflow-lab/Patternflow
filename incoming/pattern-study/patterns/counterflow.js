@@ -188,6 +188,11 @@ function placePillars(st, c) {
         if (d2 >= r2 + 1600) continue;
         let v = d2 <= r2 - 1200 ? 255 : Math.floor(((r2 + 1600 - d2) * 255) / 2800);
         if (v > 255) v = 255;
+        // the top of the column, lit from the upper left and in shadow on the lower right
+        let l = 128 - ((((dx + dy) * 72) / 56) | 0);
+        if (l < 24) l = 24;
+        if (l > 230) l = 230;
+        v = (v * l) >> 8;
         if (v > P[y * W + x]) P[y * W + x] = v;
       }
     }
@@ -640,10 +645,13 @@ export function draw(display, params) {
       let bl = s >> 20;
       const p = PILL[i];
       if (p) {
-        // a stone column, a little lit by the lanes round it
-        r = ((r * (256 - p)) >> 8) + ((p * 44) >> 8);
-        g = ((g * (256 - p)) >> 8) + ((p * 40) >> 8);
-        bl = ((bl * (256 - p)) >> 8) + ((p * 50) >> 8);
+        // a pale stone column; a walker brushing past still shows over it
+        const sr = (p * 160) >> 8;
+        const sg = (p * 150) >> 8;
+        const sb = (p * 156) >> 8;
+        if (sr > r) r = sr;
+        if (sg > g) g = sg;
+        if (sb > bl) bl = sb;
       }
       if (r > 255) r = 255;
       if (g > 255) g = 255;
