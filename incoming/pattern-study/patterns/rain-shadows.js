@@ -593,7 +593,7 @@ function lights(st) {
   const k3 = st.k3s;
   st.lightT -= STEP;
   if (st.lightT > 0) return;
-  const holdMs = k3 < -3600 ? 0 : 3000 + (((k3 + 4096) * 15000) >> 12);
+  const holdMs = k3 < -3600 ? 0 : lerp3(k3, 2000, 9000, 30000);
   if (st.hold || holdMs === 0) {
     st.hold = 0;
     st.lightT = 11000 + rndi(4000);
@@ -645,7 +645,7 @@ function people(st) {
           if (st.preact[p] > 0) st.preact[p]--;
           else st.popen[p] = st.popen[p] + 14 > 256 ? 256 : st.popen[p] + 14;
         }
-        st.pclose[p] = 40 + rndi(260);
+        st.pclose[p] = 100 + rndi(500);
       } else {
         st.pwas[p] = 0;
         if (st.popen[p] > 0) {
@@ -795,7 +795,7 @@ function prefill(st) {
   for (let k = 0; k < PREFILL; k++) {
     step(st);
     const s = st.last;
-    if (st.nshow >= 2 && st.son[s]) {
+    if (st.nshow >= 2 && st.son[s] && !st.hold) {
       const [lo, hi] = spanOf(st.sdx[s], st.sdy[s]);
       if (st.sfront[s] > lo + (((hi - lo) * 12) >> 4)) break;
     }

@@ -627,7 +627,7 @@ static void lights() {
   const int32_t k3 = k3s;
   lightT -= STEP;
   if (lightT > 0) return;
-  const int32_t holdMs = k3 < -3600 ? 0 : 3000 + (((k3 + 4096) * 15000) >> 12);
+  const int32_t holdMs = k3 < -3600 ? 0 : lerp3(k3, 2000, 9000, 30000);
   if (hold || holdMs == 0) {
     hold = 0;
     lightT = 11000 + rndi(4000);
@@ -673,7 +673,7 @@ static void people() {
           if (preact[p] > 0) preact[p]--;
           else popen[p] = popen[p] + 14 > 256 ? 256 : popen[p] + 14;
         }
-        pclose[p] = 40 + rndi(260);
+        pclose[p] = 100 + rndi(500);
       } else {
         pwas[p] = 0;
         if (popen[p] > 0) {
@@ -813,7 +813,7 @@ static void prefill() {
   for (int k = 0; k < PREFILL; k++) {
     step();
     const int s = last;
-    if (nshow >= 2 && son[s]) {
+    if (nshow >= 2 && son[s] && !hold) {
       int32_t lo, hi;
       spanOf(sdx[s], sdy[s], &lo, &hi);
       if (sfront[s] > lo + (((hi - lo) * 12) >> 4)) break;
