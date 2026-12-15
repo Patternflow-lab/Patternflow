@@ -34,7 +34,7 @@ constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
-constexpr int NW = 8;
+constexpr int NW = 12;
 constexpr int EDGE_AT = 100;
 constexpr int CW = 8;
 constexpr int CH = 14;
@@ -380,7 +380,7 @@ static void advance(float dt) {
       wy[i] += VO * ms;
       if (wy[i] > (FRAME_H + 4) * 256) {
         ws[i] = 0;
-        wt[i] = 300 + (int)(rnd() % 2500u);
+        wt[i] = 200 + (int)(rnd() % 1600u);
       }
     }
   }
@@ -423,7 +423,7 @@ void draw() {
         int s = 256 - range + ((fr * range) >> 8);
         if (DEP[i] < gap && fr < 160) s = (s * seam) >> 8;
         s += NZ[i] - 8 + (((lot * 37) >> 2) & 15) - 8;
-        s = (s * (256 - ((WET[i] * 96) >> 8))) >> 8;
+        s = (s * (256 - ((WET[i] * 140) >> 8))) >> 8;
         if (s < 0) s = 0;
         const int r = (PAL[src * 3] * s) >> 8;
         const int g = (PAL[src * 3 + 1] * s) >> 8;

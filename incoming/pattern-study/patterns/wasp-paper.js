@@ -18,7 +18,7 @@
 
 const W = 64;
 const H = 128;
-const NW = 8; // wasps
+const NW = 12; // wasps
 const EDGE_AT = 100; // the mean edge of the paper is held near this row
 const NSRC = [1, 2, 3, 4, 6]; // woods at Woods 0 to 4
 // dry pulp from each wood, in the order more woods come into use:
@@ -360,7 +360,7 @@ export function update(dt, input, params) {
       st.wy[i] += VO * ms;
       if (st.wy[i] > (H + 4) * 256) {
         st.ws[i] = 0;
-        st.wt[i] = 300 + (rnd() % 2500);
+        st.wt[i] = 200 + (rnd() % 1600);
       }
     }
   }
@@ -398,7 +398,7 @@ export function draw(display, params) {
         let s = 256 - range + ((fr * range) >> 8);
         if (DEP[i] < gap && fr < 160) s = (s * seam) >> 8;
         s += NZ[i] - 8 + ((Math.imul(lot, 37) >> 2) & 15) - 8;
-        s = (s * (256 - ((WET[i] * 96) >> 8))) >> 8;
+        s = (s * (256 - ((WET[i] * 140) >> 8))) >> 8;
         if (s < 0) s = 0;
         let r = (PAL[src * 3] * s) >> 8;
         let g = (PAL[src * 3 + 1] * s) >> 8;
