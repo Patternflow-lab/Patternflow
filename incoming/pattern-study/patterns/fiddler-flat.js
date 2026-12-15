@@ -92,6 +92,7 @@ const FEMALE = [
   -2, -2, 4, 1, -2, 4,
 ];
 const CLAW_DOWN = [3, -1, 5, 4, -1, 5, 3, -2, 5, 4, -2, 6];
+const CLAW_MID = [3, -1, 5, 4, -1, 5, 4, -2, 5, 5, -2, 5, 6, -2, 6, 6, -3, 6];
 const CLAW_UP = [3, -1, 5, 3, -2, 5, 4, -2, 5, 4, -3, 5, 5, -3, 5, 4, -4, 6, 5, -4, 6, 5, -5, 6];
 const MCOL = [38, 104, 168, 96, 172, 220, 30, 24, 22, 118, 66, 56, 214, 132, 70, 236, 148, 62, 252, 240, 222];
 const FCOL = [112, 86, 70, 150, 120, 96, 30, 24, 22, 118, 66, 56, 196, 120, 64, 236, 148, 62, 252, 240, 222];
@@ -784,9 +785,10 @@ export function draw(display, params) {
     const fy = st.face[i] ? 1 : -1;
     if (st.male[i]) {
       sprite(F, MALE, MCOL, cx, cy, fx, fy);
-      const ph = st.ph[i];
-      const up = st.cs[i] === 2 && ph < 30000;
-      sprite(F, up ? CLAW_UP : CLAW_DOWN, MCOL, cx, cy, fx, fy);
+      // the wave: out to the side, up high, out again, and folded down
+      const ph = st.cs[i] === 2 ? st.ph[i] : 65535;
+      const claw = ph < 7000 || (ph >= 27000 && ph < 34000) ? CLAW_MID : ph < 27000 ? CLAW_UP : CLAW_DOWN;
+      sprite(F, claw, MCOL, cx, cy, fx, fy);
     } else sprite(F, FEMALE, FCOL, cx, cy, fx, fy);
   }
   // the water, clear at its edge and darker as it deepens, with the clouds in it

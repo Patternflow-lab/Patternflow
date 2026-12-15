@@ -67,6 +67,7 @@ static const int8_t FEMALE[] = {
     -2, -2, 4, 1, -2, 4,
 };
 static const int8_t CLAW_DOWN[] = {3, -1, 5, 4, -1, 5, 3, -2, 5, 4, -2, 6};
+static const int8_t CLAW_MID[] = {3, -1, 5, 4, -1, 5, 4, -2, 5, 5, -2, 5, 6, -2, 6, 6, -3, 6};
 static const int8_t CLAW_UP[] = {3, -1, 5, 3, -2, 5, 4, -2, 5, 4, -3, 5, 5, -3, 5, 4, -4, 6, 5, -4, 6, 5, -5, 6};
 static const uint8_t MCOL[21] = {38, 104, 168, 96, 172, 220, 30, 24, 22, 118, 66, 56, 214, 132, 70, 236, 148, 62, 252, 240, 222};
 static const uint8_t FCOL[21] = {112, 86, 70, 150, 120, 96, 30, 24, 22, 118, 66, 56, 196, 120, 64, 236, 148, 62, 252, 240, 222};
@@ -802,8 +803,11 @@ void draw() {
     const int fy = face[i] ? 1 : -1;
     if (male[i]) {
       sprite(MALE, (int)sizeof(MALE), MCOL, x, y, fx, fy);
-      const bool up = cs[i] == 2 && ph[i] < 30000;
-      if (up)
+      // the wave: out to the side, up high, out again, and folded down
+      const int w = cs[i] == 2 ? ph[i] : 65535;
+      if (w < 7000 || (w >= 27000 && w < 34000))
+        sprite(CLAW_MID, (int)sizeof(CLAW_MID), MCOL, x, y, fx, fy);
+      else if (w < 27000)
         sprite(CLAW_UP, (int)sizeof(CLAW_UP), MCOL, x, y, fx, fy);
       else
         sprite(CLAW_DOWN, (int)sizeof(CLAW_DOWN), MCOL, x, y, fx, fy);
