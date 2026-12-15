@@ -205,19 +205,44 @@ static void crack(int x, int y, int a) {
   }
 }
 
+static void place(int mx, int my, int* ox, int* oy) {
+  int bx = 0;
+  int by = 0;
+  int bd = -1;
+  for (int t = 0; t < 4; t++) {
+    int x = (mx + (int)(rnd() % (uint32_t)(W - 2 * mx))) * 16;
+    x += (int)(rnd() & 15u);
+    int y = (my + (int)(rnd() % (uint32_t)(H - 2 * my))) * 16;
+    y += (int)(rnd() & 15u);
+    int d = 1 << 30;
+    for (int i = 0; i < NI; i++) {
+      if (!on[i] || outv[i] > 0) continue;
+      const int dx = cx[i] - x;
+      const int dy = cy[i] - y;
+      const int e = dx * dx + dy * dy;
+      if (e < d) d = e;
+    }
+    if (d > bd) {
+      bd = d;
+      bx = x;
+      by = y;
+    }
+  }
+  *ox = bx;
+  *oy = by;
+}
+
 static void toss() {
-  int x = (6 + (int)(rnd() % 52u)) * 16;
-  x += (int)(rnd() & 15u);
-  int y = (6 + (int)(rnd() % 116u)) * 16;
-  y += (int)(rnd() & 15u);
+  int x, y;
+  place(6, 6, &x, &y);
   const int a = (int)(rnd() & 1023u);
   crack(x, y, a);
 }
 
 static void handful() {
   const int n = 3 + (int)(rnd() % 3u);
-  const int x = (14 + (int)(rnd() % 36u)) * 16;
-  const int y = (16 + (int)(rnd() % 96u)) * 16;
+  int x, y;
+  place(14, 16, &x, &y);
   const int a = (int)(rnd() & 1023u);
   for (int k = 0; k < n; k++) {
     const int o = (k - (n >> 1)) * 40;

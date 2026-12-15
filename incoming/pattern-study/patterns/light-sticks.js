@@ -135,6 +135,8 @@ function newState() {
     nc: new Uint8Array(NI),
     cr: new Int32Array(NI * 6), // the cracks: along a stick, Q8 of its length; round a bracelet, 1024 a turn
     next: 2000,
+    px: 0, // where place() chose, 1/16 LED
+    py: 0,
     hand: 120000,
     R: new Uint16Array(W * H),
     G: new Uint16Array(W * H),
@@ -197,20 +199,48 @@ function crack(st, x, y, a) {
   else for (let k = 0; k < n; k++) st.cr[i * 6 + k] = ((((2 * k + 1) * 256) / (2 * n)) | 0) + (rnd() % 41) - 20;
 }
 
+// the hand tosses where the table has room: of four places, the one farthest
+// from the middle of any stick already lying there, mx and my LEDs in from
+// the edges
+function place(st, mx, my) {
+  let bx = 0;
+  let by = 0;
+  let bd = -1;
+  for (let t = 0; t < 4; t++) {
+    let x = (mx + (rnd() % (W - 2 * mx))) * 16;
+    x += rnd() & 15;
+    let y = (my + (rnd() % (H - 2 * my))) * 16;
+    y += rnd() & 15;
+    let d = 1 << 30;
+    for (let i = 0; i < NI; i++) {
+      if (!st.on[i] || st.out[i] > 0) continue;
+      const dx = st.cx[i] - x;
+      const dy = st.cy[i] - y;
+      const e = dx * dx + dy * dy;
+      if (e < d) d = e;
+    }
+    if (d > bd) {
+      bd = d;
+      bx = x;
+      by = y;
+    }
+  }
+  st.px = bx;
+  st.py = by;
+}
+
 function toss(st) {
-  let x = (6 + (rnd() % 52)) * 16;
-  x += rnd() & 15;
-  let y = (6 + (rnd() % 116)) * 16;
-  y += rnd() & 15;
+  place(st, 6, 6);
   const a = rnd() & 1023;
-  crack(st, x, y, a);
+  crack(st, st.px, st.py, a);
 }
 
 // a handful cracked together and dropped in a bundle
 function handful(st) {
   const n = 3 + (rnd() % 3);
-  const x = (14 + (rnd() % 36)) * 16;
-  const y = (16 + (rnd() % 96)) * 16;
+  place(st, 14, 16);
+  const x = st.px;
+  const y = st.py;
   const a = rnd() & 1023;
   for (let k = 0; k < n; k++) {
     const o = (k - (n >> 1)) * 40;
