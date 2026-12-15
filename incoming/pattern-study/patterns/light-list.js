@@ -16,7 +16,7 @@
 // Knob 3: Chop. The sea. At -1 it is glassy and every light stands over a short clean double of itself; at the opening a breeze breaks each reflection into a column of shards a few lanterns long; at 1 the columns are wide, torn and swaying, run the length of the water and the buoys bob.
 // Knob 4: Murk. The air. At -1 it is clear and the far town shows as a row of pinpoints; at the opening a light haze rings each light; at 1 a fog hides the far lights, swells the near ones into soft balls and turns the lighthouse's flash into a glow over the headland.
 //
-// The approach. The boat lies at anchor in the channel of a small harbour and sheers on its cable, so the whole view drifts a little from side to side. The lighthouse on the headland shows three white flashes every twenty seconds; the pier heads a red and a green flash every three; the sector light on the harbour wall occults every five seconds in red, white or green; the leading lights on the hill behind are a steady front light and an occulting rear one. A row of lamps along the quay marks the shore, and the rest of the town climbs the hill behind it. Each buoy keeps its own lantern clock, a little fast or slow, so their codes drift through each other. Four other boats lie in the anchorage either side, each a white masthead light swinging on its own cable. Up in the town a window lights or goes dark about once a minute. Cat's paws run down the water from the harbour every few seconds and break the columns they cross wider, and the swell comes in groups that light more shards as they pass. Every two to four minutes a ship crosses the approach behind the buoys, its hull hiding what lies beyond it, and every few minutes a fog bank drifts across from one side and swallows the lights it passes.
+// The approach. The boat lies at anchor in the channel of a small harbour and sheers on its cable, so the whole view drifts a little from side to side. The lighthouse on the headland shows three white flashes every twenty seconds; the pier heads a red and a green flash every three; the sector light on the harbour wall occults every five seconds in red, white or green; the leading lights on the hill behind are a steady front light and an occulting rear one. A row of lamps along the quay marks the shore, and the rest of the town climbs the hill behind it. Each buoy keeps its own lantern clock, a little fast or slow, so their codes drift through each other. Four other boats lie in the anchorage either side, each a white masthead light swinging on its own cable. Up in the town a window lights or goes dark about once a minute. Cat's paws run down the water from the harbour every few seconds and break the columns they cross wider, and the swell comes in groups that light more shards as they pass. Every few minutes a ship takes about a minute to cross the approach behind the buoys, a dark hull with a row of lit ports hiding what lies beyond it, and every few minutes a fog bank drifts across from one side and swallows the lights it passes.
 
 const W = 64;
 const H = 128;
@@ -185,6 +185,7 @@ function newState() {
     wt: 0, // the sea's clock, steps of the glints
     ship: 0, // 0 none, else the ship's direction, 1 or -1
     sx: 0, // ship's bow, dm across
+    sx8: 0, // the same, 1/256 dm
     sd: 0, // ship's distance, m
     sl: 0, // ship's length, dm
     sv: 0, // ship's speed, dm per s, Q8
@@ -426,9 +427,11 @@ function step(st, ms) {
     st.sea2[(st.wt * 91) & 255] = rnd() & 255;
     // a ship
     if (st.ship) {
-      st.sx += (st.ship * st.sv * STEP) >> 8;
-      // gone past the far side
-      const lim = 4 * st.sd + st.sl;
+      // three to six metres a second, so a crossing takes about a minute
+      st.sx8 += ((st.ship * st.sv * STEP) / 1000) | 0;
+      st.sx = st.sx8 >> 8;
+      // gone past the far side, just out of view
+      const lim = st.sd + (st.sd >> 2) + st.sl;
       if ((st.ship > 0 && st.sx - st.sl > lim) || (st.ship < 0 && st.sx + st.sl < -lim)) {
         st.ship = 0;
         st.snext = 110000 + (rnd() % 130000);
@@ -439,8 +442,9 @@ function step(st, ms) {
         st.ship = rnd() & 1 ? 1 : -1;
         st.sd = 380 + (rnd() % 420);
         st.sl = 500 + (rnd() % 700);
-        st.sv = (25 + (rnd() % 30)) << 8;
-        st.sx = -st.ship * (4 * st.sd + st.sl);
+        st.sv = (30 + (rnd() % 30)) << 8;
+        st.sx = -st.ship * (st.sd + (st.sd >> 2) + st.sl);
+        st.sx8 = st.sx << 8;
       }
     }
     // cat's paws: a gust touches down by the far shore and runs at the boat,

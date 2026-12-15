@@ -129,7 +129,7 @@ int32_t ph[2];
 int32_t sw8 = 0, swv = 0, hd8 = 0, hdv = 0;
 int32_t ax8[4], av[4];
 int32_t wt = 0;
-int32_t ship = 0, sx = 0, sd = 0, sl = 0, sv = 0, snext = 0;
+int32_t ship = 0, sx = 0, sx8 = 0, sd = 0, sl = 0, sv = 0, snext = 0;
 int32_t fon = 0, fx = 0, fvx = 0, fw = 0, fogA = 0, fnext = 0;
 int32_t MX[W], GA[W];
 int32_t gy[3], gx[3], gw[3], gs[3], gv[3];
@@ -245,7 +245,7 @@ void setup() {
   wt = 0;
   sw8 = swv = hd8 = hdv = 0;
   for (int j = 0; j < 4; j++) ax8[j] = av[j] = 0;
-  ship = sx = sd = sl = sv = snext = 0;
+  ship = sx = sx8 = sd = sl = sv = snext = 0;
   fon = fx = fvx = fw = fogA = fnext = 0;
   for (int j = 0; j < 3; j++) gy[j] = gx[j] = gw[j] = gs[j] = gv[j] = 0;
   gnext = 0;
@@ -402,8 +402,9 @@ static void step(int ms) {
     sea2[((uint32_t)wt * 91u) & 255u] = (uint8_t)(rnd() & 255u);
     // a ship
     if (ship) {
-      sx += (ship * sv * STEP) >> 8;
-      const int lim = 4 * sd + sl;
+      sx8 += (ship * sv * STEP) / 1000;
+      sx = sx8 >> 8;
+      const int lim = sd + (sd >> 2) + sl;
       if ((ship > 0 && sx - sl > lim) || (ship < 0 && sx + sl < -lim)) {
         ship = 0;
         snext = 110000 + (int)(rnd() % 130000u);
@@ -414,8 +415,9 @@ static void step(int ms) {
         ship = (rnd() & 1u) ? 1 : -1;
         sd = 380 + (int)(rnd() % 420u);
         sl = 500 + (int)(rnd() % 700u);
-        sv = (25 + (int)(rnd() % 30u)) << 8;
-        sx = -ship * (4 * sd + sl);
+        sv = (30 + (int)(rnd() % 30u)) << 8;
+        sx = -ship * (sd + (sd >> 2) + sl);
+        sx8 = sx << 8;
       }
     }
     // cat's paws
