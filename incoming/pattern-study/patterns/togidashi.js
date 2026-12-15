@@ -96,6 +96,8 @@ function newState() {
     FM: new Uint8Array(W * H), // each LED's own grain of dust
     FB: new Uint8Array(W * H), // and the flake it falls in, in two by two blocks
     GCOL: new Int32Array(256), // gold by depth, ten bits a colour
+    HLC: new Uint8Array(W), // the lamp's reflection, by column and by row
+    HLR: new Uint8Array(H),
     glev: -1,
     // the brush
     bmode: 0, // 0 resting, 1 drawing
@@ -173,9 +175,9 @@ function buildGold(st, lev) {
     const g = v >> 6; // 0..256
     // flush gold is pale yellow gold; under the black it goes deep amber
     const m = d < 48 ? d : 48;
-    const r = 236 - ((m * 76) / 48) | 0;
-    const gg = 184 - ((m * 120) / 48) | 0;
-    const b = 92 - ((m * 78) / 48) | 0;
+    const r = 236 - (((m * 76) / 48) | 0);
+    const gg = 184 - (((m * 120) / 48) | 0);
+    const b = 92 - (((m * 78) / 48) | 0);
     st.GCOL[d] = ((r * g) >> 8) | (((gg * g) >> 8) << 10) | (((b * g) >> 8) << 20);
     v = (v * t16) >> 16;
     if (v < 16) v = 0;
@@ -529,8 +531,7 @@ export function draw(display, params) {
   // the lamp's reflection, a soft window that wanders over the lacquer
   const hx = 32 * 4 + ((SIN[((now * 14) >> 4) & 1023] * 88) >> 14); // Q2 LED, 71.5 s
   const hy = 64 * 4 + ((SIN[(((now * 9) >> 4) + 300) & 1023] * 210) >> 14); // 113.8 s
-  const HLC = new Uint8Array(W);
-  const HLR = new Uint8Array(H);
+  const { HLC, HLR } = st;
   for (let x = 0; x < W; x++) {
     let d = x * 4 + 2 - hx;
     if (d < 0) d = -d;
