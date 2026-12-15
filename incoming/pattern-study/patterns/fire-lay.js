@@ -88,6 +88,7 @@ const KK1 = [2, 2, 3, 3];
 const KJ0 = [-1, -1, -2, -4];
 const KJ1 = [2, 2, 3, 5];
 const KT = new Int32Array(4 * 16 * 96);
+const ROWH = new Uint8Array(H); // rows a flame was stamped on this frame
 for (let c = 0; c < 4; c++) {
   const R2 = (KC[c] * KC[c]) >> 8;
   const inv = Math.floor(16777216 / R2);
@@ -870,6 +871,7 @@ function stampK(buf, x, y, c, v) {
   const j1 = Math.min(KJ1[c], H - 1 - Y0);
   for (let j = j0; j <= j1; j++) {
     const row = base + j * 8;
+    ROWH[Y0 + j] = 1;
     let o = (Y0 + j) * W + X0;
     for (let k = k0; k <= k1; k++) {
       const w = KT[row + k];
@@ -903,6 +905,7 @@ export function draw(display, params) {
   if (!st || !st.init) return;
   firePalette(st);
   HEAT.fill(0);
+  ROWH.fill(0);
   const blueOn = st.k4 > 0 ? st.k4 >> 4 : 0; // 0..256
   if (blueOn) BLU.fill(0);
   let smoky = 0;
@@ -916,7 +919,13 @@ export function draw(display, params) {
   for (let j = 0; j < st.pn; j++) {
     const a = st.pa[j];
     if (st.pk[j] === 0) {
-      stampK(HEAT, st.px[j], st.py[j], a < 12 ? 0 : a < 32 ? 1 : a < 52 ? 2 : 3, st.ph[j] << 2);
+      if (a < 32) stampK(HEAT, st.px[j], st.py[j], a < 12 ? 0 : 1, st.ph[j] << 2);
+      else {
+        // an older flame is drawn along the way it came this frame, so a tongue's tip runs on instead of beading
+        const c = a < 52 ? 2 : 3;
+        stampK(HEAT, st.px[j], st.py[j], c, (st.ph[j] * 5) >> 1);
+        stampK(HEAT, st.px[j] - st.pvx[j] * 2, st.py[j] - st.pvy[j] * 2, c, (st.ph[j] * 5) >> 1);
+      }
       if (blueOn && a < 8) stampK(BLU, st.px[j], st.py[j], 0, (st.ph[j] * blueOn) >> 8);
     } else puff(st.px[j], st.py[j], st.ph[j] << 2);
   }
@@ -1059,6 +1068,10 @@ export function draw(display, params) {
   // the flame alone, most of the time
   if (!blueOn && !smoky)
     for (let i = from; i < N; i++) {
+      if ((i & 63) === 0 && !ROWH[i >> 6]) {
+        i += 63; // nothing was stamped on this row
+        continue;
+      }
       const h = HEAT[i];
       if (h <= 240) continue;
       const e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
@@ -1073,13 +1086,20 @@ export function draw(display, params) {
   else {
     let smRow = false; // a row whose smoke is all under 8 adds none
     for (let i = from; i < N; i++) {
-      if (smoky && (i & 63) === 0) {
-        smRow = rowQ(SMQ, i >> 6, SR) >= 8;
-        if (smRow) rowQ(BLM, i >> 6, BR);
+      const x = i & 63;
+      if (x === 0) {
+        if (smoky) {
+          smRow = rowQ(SMQ, i >> 6, SR) >= 8;
+          if (smRow) rowQ(BLM, i >> 6, BR);
+        }
+        if (!smRow && !ROWH[i >> 6]) {
+          i += 63; // no flame, root or smoke on this row
+          continue;
+        }
       }
       const h = HEAT[i];
       const bl = blueOn ? BLU[i] : 0;
-      const sm = smRow ? atRow(SR, i & 63) >> 3 : 0;
+      const sm = smRow ? atRow(SR, x) >> 3 : 0;
       if (h <= 240 && !bl && !sm) continue;
       const o = i * 3;
       let r = FB[o];
@@ -1099,7 +1119,7 @@ export function draw(display, params) {
       }
       if (sm) {
         const e = sm > 120 ? 120 : sm;
-        const w = 80 + Math.min(176, atRow(BR, i & 63) >> 4);
+        const w = 80 + Math.min(176, atRow(BR, x) >> 4);
         r += (e * w) >> 8;
         g += (e * ((w * 15) >> 4)) >> 8;
         b += (e * ((w * 14) >> 4)) >> 8;

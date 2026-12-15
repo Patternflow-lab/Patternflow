@@ -13,12 +13,14 @@
 // table reads, and moves up to 768 flame, smoke and steam particles, each
 // with two sine-table reads and, near the pile, a test against each log. A
 // frame stamps each flame through a baked kernel, sixteen cells for a young
-// flame and up to sixty for an old one drawn out upward, splats each puff of
-// smoke and steam into a quarter-size grid and blurs it, blurs a quarter-size
-// copy of the heat for the log faces to read, then gives each LED its bed, its
-// log face or the dark, and adds the flame palette, the blue roots, the smoke
-// and up to 128 sparks. setup() builds the sine, ring, crack, bed and palette
-// tables, 21.9 KB of statics with the logs and sparks, and allocates the
+// flame and up to sixty for an old one drawn out upward, which is stamped
+// twice along the way it came. It splats each puff of smoke and steam into a
+// quarter-size grid and blurs it, blurs a quarter-size copy of the heat for
+// the log faces to read, then gives each LED its bed, its log face or the
+// dark, and adds the flame palette, the blue roots, the smoke and up to 128
+// sparks, reading the quarter grids one row at a time and skipping rows with
+// no flame and no smoke. setup() builds the sine, ring, crack, bed and palette
+// tables, 22.2 KB of statics with the logs and sparks, and allocates the
 // particles (24 KB), the baked kernel (12 KB), the distance table, the heat,
 // root and smoke buffers and the frame, 103 KB in all, once.
 // Before the first frame the fire burns for twenty-five seconds.
@@ -91,6 +93,7 @@ static const int32_t KK1[4] = {2, 2, 3, 3};
 static const int32_t KJ0[4] = {-1, -1, -2, -4};
 static const int32_t KJ1[4] = {2, 2, 3, 5};
 static uint16_t* KT = nullptr;  // the flame kernel baked: 4 ages x 16 places x 8 x 12 cells
+static uint8_t ROWH[H];          // rows a flame was stamped on this frame
 
 static int16_t* DT = nullptr;    // distance from a disc's centre, 49 x 49
 static int32_t* BLM = nullptr;   // the blurred heat, quarter size
@@ -824,6 +827,7 @@ static void stampK(uint16_t* buf, int32_t x, int32_t y, int32_t c, int32_t v) {
   const int32_t j1 = imin(KJ1[c], H - 1 - Y0);
   for (int32_t j = j0; j <= j1; j++) {
     const uint16_t* row = KT + base + j * 8;
+    ROWH[Y0 + j] = 1;
     uint16_t* o = buf + (Y0 + j) * W + X0;
     for (int32_t k = k0; k <= k1; k++) {
       const int32_t w = row[k];
@@ -931,12 +935,19 @@ void draw() {
   }
   const int32_t from = imax(0, (hiY - (smoky ? 4096 : 1024)) >> 8) * W;
   memset(HEAT, 0, N * sizeof(uint16_t));
+  memset(ROWH, 0, sizeof(ROWH));
   if (blueOn) memset(BLU, 0, N * sizeof(uint16_t));
   if (smoky) memset(SMQ, 0, BW * BH * sizeof(int32_t));
   for (int32_t j = 0; j < pn; j++) {
     const int32_t a = pa[j];
     if (pk[j] == 0) {
-      stampK(HEAT, px[j], py[j], a < 12 ? 0 : a < 32 ? 1 : a < 52 ? 2 : 3, ph[j] << 2);
+      if (a < 32) stampK(HEAT, px[j], py[j], a < 12 ? 0 : 1, ph[j] << 2);
+      else {
+        // an older flame is drawn along the way it came this frame, so a tongue's tip runs on instead of beading
+        const int32_t c = a < 52 ? 2 : 3;
+        stampK(HEAT, px[j], py[j], c, (ph[j] * 5) >> 1);
+        stampK(HEAT, px[j] - pvx[j] * 2, py[j] - pvy[j] * 2, c, (ph[j] * 5) >> 1);
+      }
       if (blueOn && a < 8) stampK(BLU, px[j], py[j], 0, (ph[j] * blueOn) >> 8);
     } else {
       puff(px[j], py[j], ph[j] << 2);
@@ -1070,6 +1081,10 @@ void draw() {
   // the flame, its blue roots, the smoke lit by it
   if (!blueOn && !smoky)
     for (int32_t i = from; i < N; i++) {
+      if ((i & 63) == 0 && !ROWH[i >> 6]) {
+        i += 63;  // nothing was stamped on this row
+        continue;
+      }
       const int32_t h = HEAT[i];
       if (h <= 240) continue;
       const int32_t e = (h - 240) >> 4 > 255 ? 255 : (h - 240) >> 4;
@@ -1084,13 +1099,20 @@ void draw() {
   else {
     bool smRow = false;  // a row whose smoke is all under 8 adds none
     for (int32_t i = from; i < N; i++) {
-      if (smoky && (i & 63) == 0) {
-        smRow = rowQ(SMQ, i >> 6, SR) >= 8;
-        if (smRow) rowQ(BLM, i >> 6, BR);
+      const int32_t x = i & 63;
+      if (x == 0) {
+        if (smoky) {
+          smRow = rowQ(SMQ, i >> 6, SR) >= 8;
+          if (smRow) rowQ(BLM, i >> 6, BR);
+        }
+        if (!smRow && !ROWH[i >> 6]) {
+          i += 63;  // no flame, root or smoke on this row
+          continue;
+        }
       }
       const int32_t h = HEAT[i];
       const int32_t bl = blueOn ? BLU[i] : 0;
-      const int32_t sm = smRow ? atRow(SR, i & 63) >> 3 : 0;
+      const int32_t sm = smRow ? atRow(SR, x) >> 3 : 0;
       if (h <= 240 && !bl && !sm) continue;
       const int32_t o = i * 3;
       int32_t r = FB[o];
@@ -1110,7 +1132,7 @@ void draw() {
       }
       if (sm) {
         const int32_t e = sm > 120 ? 120 : sm;
-        const int32_t w = 80 + imin(176, atRow(BR, i & 63) >> 4);
+        const int32_t w = 80 + imin(176, atRow(BR, x) >> 4);
         r += (e * w) >> 8;
         g += (e * ((w * 15) >> 4)) >> 8;
         b += (e * ((w * 14) >> 4)) >> 8;
