@@ -18,6 +18,7 @@ import { readingOrder, type Stop } from "./ui/reading";
 import GuideLink from "./world/GuideLink";
 import { useGuidePage } from "./world/usePage";
 import Later, { arrived, arrivedByHistory, whenQuiet } from "./ui/Later";
+import OriginControls from "./ui/OriginControls";
 import Preloader from "./ui/Preloader";
 import Words from "./ui/Words";
 import { usePanelTint } from "./ui/panelTint";
@@ -271,6 +272,7 @@ function Step({
           <StepMarks index={index} total={total} />
         </p>
         <h3 className={styles.stepTitle}>{copy.title}</h3>
+        {page === "play" && scene === "knobs" && index === 1 && <OriginControls lang={lang} panel="knobs" />}
         {current && copy.warn && <p className={styles.warn}>{copy.warn}</p>}
         {copy.body.map((p, i) => (
           <p key={i} className={styles.body}>
@@ -532,6 +534,7 @@ export default function GuideExperience({ lang, page = "play" }: { lang: GuideLa
               <Words text={opening.title} />
             </h1>
             <p className={styles.openingLede}>{opening.lede}</p>
+            {page === "play" && <OriginControls lang={lang} panel="opening" />}
             {opening.groups ? (
               // Audio: one chapter first, then the rest in no order — two
               // lists under their labels, and no numbers.

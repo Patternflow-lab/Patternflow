@@ -4,7 +4,6 @@
    Three.js objects (materials, textures, meshes) are imperative; mutating them
    per frame is their API and never feeds back into React rendering. */
 
-import { isPlayOrAudio } from "./viewport";
 import { createPortal, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Html, useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
@@ -17,6 +16,7 @@ import { knobMaterial, plaMaterial, tunePcbMaterials } from "./look/materials";
 import { readPanelGlow } from "./look/panelGlow";
 import { getSim, useGuideStore } from "../store";
 import { stepOf } from "../scenes";
+import { syncPlayPad } from "../ui/playPad";
 import { micLiftStep, micReseatStep } from "../scenes/audio";
 import { knobIsTurned } from "../hubKnob";
 import {
@@ -42,10 +42,12 @@ import {
 } from "./parts";
 import KitFx from "./KitFx";
 import { kitPress } from "./hand";
+import { grabKnob } from "./knobDrag";
 import { buildClock, kitState } from "../timing";
 import { beatIndex } from "./build/beats";
 import { devkitMaterials } from "./kitMaterials";
 import { forgetPillSize, NO_POINTER, pillSize, placeTag, screenY } from "./tags";
+import { isPlayOrAudio } from "./viewport";
 import { VIEWS } from "./views";
 
 // The Patternflow in the guide, put together from four files (parts.ts): the
@@ -381,30 +383,15 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
   const overButton = useRef<THREE.Object3D | null>(null);
 
   // ── knobs under the pointer ────────────────────────────────────────────────
-  const drag = useRef<{
-    knob: number;
-    cx: number;
-    cy: number;
-    lastAngle: number;
-    accum: number;
-    turned: boolean;
-  } | null>(null);
+  const drag = useRef<ReturnType<typeof grabKnob> | null>(null);
   const canvas = useThree((st) => st.gl.domElement);
   // Keep each tag beside the canvas. When pointer events connect to the
   // outer div, drei otherwise unmounts four DOM roots during React's commit.
   const tagPortal = useMemo(() => ({ current: canvas.parentElement ?? canvas }), [canvas]);
   const surface = useThree((st) => (st.events.connected as HTMLElement | null | undefined) ?? st.gl.domElement);
 
-  // A finger on a knob turns it; anywhere else it scrolls the page. Holding a
-  // scroll back takes a touch listener that can cancel, and the browser waits
-  // for the page's script before it scrolls wherever such a listener is: not
-  // under the element under the finger, but anywhere in that element's box.
-  // On the window, and then on the stage, which fills the screen, that was
-  // every scroll of the page, over the cards too, and on a phone each one
-  // waited for the frame the stage was drawing. So the listener is on four
-  // small discs of the page instead, one over each knob's hit disc, moved
-  // with it every frame (below). A touch there reaches the stage as before
-  // (the Canvas reads pointers by their place on the screen, GuideCanvas).
+  // Only the four discs over the knobs take a touch away from scrolling.
+  // Keep each one over its hit disc as the camera moves (below).
   const zones = useMemo(
     () =>
       [0, 1, 2, 3].map(() => {
@@ -420,7 +407,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
           height: `${ZONE_PX}px`,
           borderRadius: "50%",
           transformOrigin: "0 0",
-          touchAction: "pan-y",
+          touchAction: "none",
           visibility: "hidden",
         });
         return el;
@@ -428,77 +415,45 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
     [],
   );
   useEffect(() => {
-    // Pointer events come before their touch events, so by touchstart the
-    // knob has already been taken (onPointerDown).
-    const holdTouch = (e: TouchEvent) => {
-      if (drag.current && e.cancelable) e.preventDefault();
-    };
-    for (const z of zones) {
-      if (!z) continue;
-      surface.appendChild(z);
-      z.addEventListener("touchstart", holdTouch, { passive: false });
-      z.addEventListener("touchmove", holdTouch, { passive: false });
-    }
+    for (const z of zones) if (z) surface.appendChild(z);
     return () => {
-      for (const z of zones) {
-        if (!z) continue;
-        z.removeEventListener("touchstart", holdTouch);
-        z.removeEventListener("touchmove", holdTouch);
-        z.remove();
-      }
+      for (const z of zones) z?.remove();
     };
   }, [zones, surface]);
 
   useEffect(() => {
-    const sim = getSim();
-    const onMove = (e: PointerEvent) => {
+    const onMove = (e: PointerEvent) => drag.current?.move(e);
+    const end = (cancelled: boolean, pointerId?: number) => {
       const d = drag.current;
-      if (!d) return;
-      const dx = e.clientX - d.cx;
-      const dy = e.clientY - d.cy;
-      if (dx * dx + dy * dy < 100) return;
-      const angle = Math.atan2(dy, dx);
-      let delta = angle - d.lastAngle;
-      while (delta < -Math.PI) delta += Math.PI * 2;
-      while (delta > Math.PI) delta -= Math.PI * 2;
-      d.lastAngle = angle;
-      d.accum += (delta / (Math.PI * 2)) * PATTERN_DETENTS_PER_TURN;
-      const whole = Math.trunc(d.accum);
-      if (whole !== 0) {
-        if (!d.turned) {
-          // It was a turn all along, not a press.
-          d.turned = true;
-          sim.cancel(d.knob);
-        }
-        d.accum -= whole;
-        sim.turn(d.knob, whole);
-        useGuideStore.getState().setHandsOn(true);
-      }
-    };
-    const onUp = () => {
+      if (d && pointerId !== undefined && d.pointerId !== pointerId) return;
       kitPress.boot = kitPress.rst = false;
-      const d = drag.current;
       if (!d) return;
-      if (!d.turned) sim.release(d.knob);
       drag.current = null;
+      d.end(cancelled);
       document.body.style.cursor = "";
     };
-    // A gesture the browser took over (a scroll, say) was never a click.
-    const onCancel = () => {
-      kitPress.boot = kitPress.rst = false;
-      const d = drag.current;
-      if (!d) return;
-      sim.cancel(d.knob);
-      drag.current = null;
-      document.body.style.cursor = "";
+    const onUp = (e: PointerEvent) => end(false, e.pointerId);
+    const onCancel = (e: PointerEvent) => end(true, e.pointerId);
+    const onLost = (e: PointerEvent) => {
+      if (e.target === drag.current?.surface) onCancel(e);
     };
+    const cancel = () => end(true);
+    const stop = useGuideStore.subscribe((s, before) => {
+      if (s.page !== before.page || s.scene !== before.scene || s.step !== before.step || s.leaving !== before.leaving) cancel();
+    });
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("lostpointercapture", onLost);
+    window.addEventListener("blur", cancel);
     return () => {
+      stop();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("lostpointercapture", onLost);
+      window.removeEventListener("blur", cancel);
+      cancel();
     };
   }, []);
 
@@ -519,6 +474,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
   };
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (drag.current || e.nativeEvent.button !== 0) return;
     const button = buttonUnder(e);
     if (button) {
       e.stopPropagation();
@@ -538,16 +494,14 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
     const rect = canvas.getBoundingClientRect();
     const cx = (world.x * 0.5 + 0.5) * rect.width + rect.left;
     const cy = (-world.y * 0.5 + 0.5) * rect.height + rect.top;
-    drag.current = {
-      knob,
-      cx,
-      cy,
-      lastAngle: Math.atan2(e.nativeEvent.clientY - cy, e.nativeEvent.clientX - cx),
-      accum: 0,
-      turned: false,
-    };
-    getSim().press(knob);
-    useGuideStore.getState().setHandsOn(true);
+    const sim = getSim();
+    const state = useGuideStore.getState();
+    if (!state.handsOn) {
+      // Pausing a demo midway through a hold also pauses its release.
+      sim.releaseAll();
+      state.setHandsOn(true);
+    }
+    drag.current = grabKnob(sim, knob, cx, cy, e.nativeEvent);
     document.body.style.cursor = "grabbing";
   };
 
@@ -616,6 +570,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
       s = stepOf(sceneId, step);
     }
     const snap = sim.snapshot();
+    if (page === "play") syncPlayPad(sim, snap, sceneId, step);
 
     // A new step starts with no knob "just moved": the last step's demo may
     // have turned one a moment ago (K4 through the pattern list), and its
@@ -756,7 +711,7 @@ export default function Device({ reducedMotion }: { reducedMotion: boolean }) {
         // name or number comes up beside it there.
         const on = Boolean(s.labels) || s.focus === i || snap.mode === "knobmap" || (live && page !== "hub");
         label.dataset.on = on ? "1" : "0";
-        const active = compact && drag.current ? mine : snap.activeKnob === i || snap.down[i];
+        const active = drag.current && (compact || mine) ? mine : snap.activeKnob === i || snap.down[i];
         label.dataset.active = active ? "1" : "0";
         // Beside the name, what the pattern calls this knob and where it is:
         // while the reader has it, or it has just turned or clicked. Not for

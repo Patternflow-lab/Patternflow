@@ -2603,3 +2603,41 @@
     grid-row: 1 / span 10;
   }
 }
+
+/* The controls are the four knobs on the simulated board. */
+.world[data-failed] [data-play-pad] {
+  display: none;
+}
+@media (min-width: 900px) {
+  .page[data-page="play"] .openingTitle {
+    font-size: clamp(58px, 5.7vw, 90px);
+    margin-bottom: 15px;
+  }
+  .page[data-page="play"] .openingLede {
+    margin-bottom: 16px;
+  }
+  .page[data-page="play"] .openingChapters {
+    margin-top: 14px;
+  }
+  .page[data-page="play"] .openingBack {
+    display: none;
+  }
+  .page[data-page="play"] .scrollCue {
+    margin-top: 14px;
+  }
+}
+.page[data-page="play"][data-paged][data-opening] {
+  --view: clamp(140px, 100dvh - 621px, 412px);
+}
+.page[data-page="play"][data-paged] .openingLede {
+  margin-bottom: 8px;
+}
+.page[data-page="play"][data-paged] .opening .openingInner {
+  padding-block: 13px 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world :global(.guide-knob-tag) {
+    transition: none;
+  }
+}

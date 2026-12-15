@@ -25,9 +25,10 @@ import { setStageFiltering } from "./look/textures";
 import { isPlayOrAudio, stageSlot } from "./viewport";
 import { VIEWS } from "./views";
 import { getSim, useGuideStore } from "../store";
-import { stepOf, type DemoAction } from "../scenes";
+import { playView, stepOf, type DemoAction } from "../scenes";
 import { micReseatStep } from "../scenes/audio";
 import { buildClock, kitState } from "../timing";
+import { playMenuOpen } from "../ui/playPad";
 import { beatIndex, beatStill } from "./build/beats";
 import { buildView, detailFor } from "./build/details";
 import { subscribeTouch } from "./build/touchState";
@@ -277,7 +278,8 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     const beat = beatIndex(s.build);
     const phase = buildClock.t - beat;
     const detail = useGuideStore.getState().buildDetail;
-    const shot = buildView(s, narrow, phase, detail);
+    const framed = buildView(s, narrow, phase, detail);
+    const shot = page === "play" ? playView(framed, playMenuOpen()) : framed;
     const still = reducedMotion && isPlayOrAudio(page);
     const watchBack = !still && ((devkitView && !kitState.out) || reassembling);
     const view = apart ? HUB_VIEWS.exploded : VIEWS[watchBack ? "back" : shot];
@@ -346,7 +348,8 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
       c.el = wantEl + 0.08;
     }
 
-    const smooth = reducedMotion ? 0.25 : handsOn ? 0.9 : page === "build" ? 0.32 : 0.62;
+    // Pull back promptly on a long press. The menu's idle timer is already running.
+    const smooth = reducedMotion || shot !== framed ? 0.25 : handsOn ? 0.9 : page === "build" ? 0.32 : 0.62;
     c.target.x = smoothDamp(c.target.x, view.target.x, c.vt[0], smooth, dt);
     c.target.y = smoothDamp(c.target.y, view.target.y, c.vt[1], smooth, dt);
     c.target.z = smoothDamp(c.target.z, view.target.z, c.vt[2], smooth, dt);
