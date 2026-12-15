@@ -274,6 +274,10 @@ function lay(st, ox, oy, tx, ty, rid, col) {
   if (y1 > H - 1) y1 = H - 1;
   const id = st.nid;
   let n = 0;
+  let mx0 = W;
+  let mx1 = -1;
+  let my0 = H;
+  let my1 = -1;
   for (let y = y0; y <= y1; y++) {
     const vy = y * 256 + 128 - oy;
     for (let x = x0; x <= x1; x++) {
@@ -287,11 +291,15 @@ function lay(st, ox, oy, tx, ty, rid, col) {
       TID[i] = id;
       COL[i] = col;
       n++;
+      if (x < mx0) mx0 = x;
+      if (x > mx1) mx1 = x;
+      if (y < my0) my0 = y;
+      if (y > my1) my1 = y;
     }
   }
   if (n === 0) return 0;
-  if (n < 3) {
-    // a sliver joins the tile beside it
+  if (n < 3 || mx1 - mx0 < 2 || my1 - my0 < 2) {
+    // a sliver, or a piece two LEDs thin that the joint would leave one LED wide, joins the tile beside it
     let nb = 0;
     let nc = 0;
     for (let y = y0; y <= y1 && nb === 0; y++)

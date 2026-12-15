@@ -245,6 +245,7 @@ static int lay(int32_t ox, int32_t oy, int32_t tx, int32_t ty, int32_t rid, int3
   if (y1 > H - 1) y1 = H - 1;
   const uint16_t id = (uint16_t)nid;
   int n = 0;
+  int32_t mx0 = W, mx1 = -1, my0 = H, my1 = -1;
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t vy = y * 256 + 128 - oy;
     for (int32_t x = x0; x <= x1; x++) {
@@ -258,11 +259,15 @@ static int lay(int32_t ox, int32_t oy, int32_t tx, int32_t ty, int32_t rid, int3
       tid[i] = id;
       cl[i] = (uint8_t)col;
       n++;
+      if (x < mx0) mx0 = x;
+      if (x > mx1) mx1 = x;
+      if (y < my0) my0 = y;
+      if (y > my1) my1 = y;
     }
   }
   if (n == 0) return 0;
-  if (n < 3) {
-    // a sliver joins the tile beside it
+  if (n < 3 || mx1 - mx0 < 2 || my1 - my0 < 2) {
+    // a sliver, or a piece two LEDs thin that the joint would leave one LED wide, joins the tile beside it
     uint16_t nb = 0;
     uint8_t nc = 0;
     for (int32_t y = y0; y <= y1 && nb == 0; y++)
