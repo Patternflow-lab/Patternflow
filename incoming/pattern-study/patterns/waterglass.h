@@ -161,7 +161,7 @@ static void buildTables() {
   }
   for (int s = 0; s < NS; s++) {
     for (int b = 0; b < 64; b++) {
-      const int f = b < 10 ? (10 - b) * 26 : 0;
+      const int f = b < 4 ? (4 - b) * 65 : 0;
       int d = 0;
       if (b > 34) {
         d = (b - 34) * 9;

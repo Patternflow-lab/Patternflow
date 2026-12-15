@@ -16,7 +16,7 @@
 // Knob 3: Bubbles. How much air the jets carry. At -1 none, so every tube grows by bursts and wanders; at the opening about one burst in four catches a bubble that rides the tip and draws the tube up straight and even for a few seconds before it breaks free and rises to the surface; at 1 nearly every tip carries one and the garden is a stand of straight rods with bubbles streaming up between them.
 // Knob 4: Metals. Which salts the hand drops. At -1 copper, nickel and cobalt: thick sky-blue columns, beaded green and forking violet; at the opening all six; at 1 iron, manganese and calcium: fast wandering rust, fat rose stubs and thin white hairs. Each salt grows its own way, so the garden changes its shape as well as its colours, one crystal at a time.
 //
-// The jar. Waterglass fills the panel to a bright meniscus near the top, over a bed of pale sand, lit from the upper left. A crystal sinks, lands and after a moment starts a tube. The tube is a hollow gel wall round a core of the salt's solution, so it shows as two bright walls with a darker tinted core between, the lit wall brighter and a gleam just inside it, and where one plant stands in front of another a thin dark seam parts them. A new length is pale and glowing and deepens to its salt's colour over twenty seconds, then over minutes dulls to a chalky shade. A tube that reaches the surface spreads along under it. When a crystal is spent its tubes stop; when a tube has stood long enough it snaps near its foot and falls, carrying the branches above the break with it, and lies on the sand until it crumbles away.
+// The jar. Waterglass fills the panel to a bright meniscus near the top, over a bed of pale sand, lit from the upper left. A crystal sinks, lands and after a moment starts a tube. The tube is a hollow gel wall round a core of the salt's solution, so it shows as two bright walls with a darker tinted core between, the lit wall brighter and a gleam just inside it, and where one plant stands in front of another a thin dark seam parts them. A new length is pale and glowing and deepens to its salt's colour over eight seconds, then over minutes dulls to a chalky shade. A tube that reaches the surface spreads along under it. When a crystal is spent its tubes stop; when a tube has stood long enough it snaps near its foot and falls, carrying the branches above the break with it, and lies on the sand until it crumbles away.
 
 const W = 64;
 const H = 128;
@@ -88,13 +88,13 @@ for (let i = 0; i < 256; i++) TEX[i] = (Math.imul(i, 2654435761) >>> 24) & 15;
 const AB = new Uint8Array(256);
 for (let a = 0; a < 256; a++) AB[a] = a < 16 ? a : Math.min(63, 16 + ((a - 16) >> 2));
 
-// each salt's colour by age shade: pale and glowing when new, its own colour after twenty seconds, chalky after minutes
+// each salt's colour by age shade: pale and glowing when new, its own colour after eight seconds, chalky after minutes
 const CR = new Int32Array(NS * 64);
 const CG = new Int32Array(NS * 64);
 const CB = new Int32Array(NS * 64);
 for (let s = 0; s < NS; s++) {
   for (let b = 0; b < 64; b++) {
-    const f = b < 10 ? (10 - b) * 26 : 0; // fresh, of 256
+    const f = b < 4 ? (4 - b) * 65 : 0; // fresh, of 256
     const d = b > 34 ? Math.min(256, (b - 34) * 9) : 0; // dull, of 256
     let r = SALT[s][0];
     let g = SALT[s][1];
