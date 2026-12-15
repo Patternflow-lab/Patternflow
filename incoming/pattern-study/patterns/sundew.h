@@ -55,7 +55,7 @@ constexpr int UF = 40000;
 constexpr int DIG = 45000;
 constexpr int REL = 75000;
 static const int NTAB[6] = {2, 4, 7, 10, 14, 14};
-static const int GTAB[6] = {1, 2, 5, 10, 18, 18};
+static const int GTAB[6] = {1, 2, 3, 7, 14, 14};
 
 // knobs, opening where the Lab opens them
 float clasp = 0.0f;
@@ -301,9 +301,9 @@ static void spawnLeaf(bool grown) {
   lon[i] = 1;
   lbx[i] = bx;
   const int off = (bx - (32 << 8)) >> 8;
-  const int lean = off * 46 + rmod(1001) - 500;
+  const int lean = off * 26 + rmod(801) - 400;
   la0[i] = UP + lean;
-  lcv[i] = (lean >> 5) + rmod(31) - 15;
+  lcv[i] = (lean >> 6) + rmod(31) - 15;
   lsl[i] = 760 + rmod(480);
   lhw[i] = 200 + rmod(90);
   llife[i] = 240000 + rmod(300000);
@@ -549,7 +549,8 @@ static void step(int ms) {
     gspawn = 600 + rmod(1400);
   }
   const int q4 = (k4 * k4) >> 12;
-  const int stick = 4 + ((((q4 * q4) >> 20) * 3) >> 1);
+  const int q8 = (q4 * q4) >> 14;
+  const int stick = 3 + ((q8 * q8) >> 20) * 3;
   for (int g = 0; g < NG; g++) {
     const int s0 = gs[g];
     if (s0 == 2) {

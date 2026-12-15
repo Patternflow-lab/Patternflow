@@ -13,7 +13,7 @@
 //
 // Knob 1: Clasp. How far a leaf goes round what it caught. At -1 only the tentacles bend in and the leaf stays straight; at the opening the leaf above the catch folds over it in a half turn; at 1 it rolls up round it in a coil of more than a turn.
 // Knob 2: Leaves. How many leaves stand up from the pot: two at 0, seven at the opening, fourteen at 4.
-// Knob 3: Gnats. How many gnats are about: one at -1, five at the opening, eighteen at 1, so at 1 most leaves are folded on a catch.
+// Knob 3: Gnats. How many gnats are about: one at -1, three at the opening, fourteen at 1, so at 1 most leaves are folded on a catch.
 // Knob 4: Dew. How much glue each tentacle holds. At -1 the beads are small and dull and few gnats stick; at the opening each is a bright point; at 1 they are fat and run together into a glowing beaded edge and nearly every gnat that touches one stays.
 //
 // The plant. Leaves stand up from the bottom of the panel, leaning out, each with a bare green stalk and a red blade fringed with tentacles that carry a bead of glue at the tip. The light comes from behind through leaves overhead, in a few patches of sun that drift across the plant and fade, so the beads blaze where a patch falls and glint dully in the shade, and each leaf flutters on its own in a breeze that never repeats. A gnat that touches the beads sticks and struggles; the signal runs out from it along the leaf, each tentacle it reaches turning toward the gnat, and after a few seconds the leaf above the catch curls toward it. After forty-five seconds the catch is spent: the leaf unrolls, the gnat is left as a dark husk and the beads build back up. Every few minutes a leaf grows old, loses its glue, droops and goes, and a new one comes up rolled and unrolls. Now and then a gust bends the whole plant. The panel opens on two minutes of this.
@@ -37,7 +37,7 @@ const DIG = 45000; // ms a catch is held
 const REL = 75000; // ms after which the leaf has let go
 // leaves on the plant at Leaves 0 .. 4, gnats about at Gnats -1 .. 1
 const NTAB = [2, 4, 7, 10, 14, 14];
-const GTAB = [1, 2, 5, 10, 18, 18];
+const GTAB = [1, 2, 3, 7, 14, 14];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -303,9 +303,9 @@ function spawnLeaf(st, grown) {
   st.lon[i] = 1;
   st.lbx[i] = bx;
   const off = (bx - (32 << 8)) >> 8; // -22 .. 22
-  const lean = off * 46 + (rnd() % 1001) - 500;
+  const lean = off * 26 + (rnd() % 801) - 400;
   st.la0[i] = UP + lean;
-  st.lcv[i] = (lean >> 5) + (rnd() % 31) - 15;
+  st.lcv[i] = (lean >> 6) + (rnd() % 31) - 15;
   st.lsl[i] = 760 + (rnd() % 480);
   st.lhw[i] = 200 + (rnd() % 90);
   st.llife[i] = 240000 + (rnd() % 300000);
@@ -561,9 +561,12 @@ function step(st, ms) {
     spawnGnat(st);
     st.gspawn = 600 + (rnd() % 1400);
   }
-  // how likely a gnat in reach of the beads sticks this step, 1/65536
+  // how likely a gnat in reach of the beads sticks this step, 1/65536: the
+  // eighth power of Dew, so a catch is now and then at the opening and nearly
+  // every touch at 1
   const q4 = (k4 * k4) >> 12;
-  const stick = 4 + ((((q4 * q4) >> 20) * 3) >> 1);
+  const q8 = (q4 * q4) >> 14;
+  const stick = 3 + ((q8 * q8) >> 20) * 3;
   const ns1 = NS + 1;
   for (let g = 0; g < NG; g++) {
     const s0 = st.gs[g];
