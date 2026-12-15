@@ -82,6 +82,8 @@ static int32_t BR[NB], BG[NB], BB[NB];
 // per column while drawing: the plate's row, the heap's first row and top, its light
 static int32_t PLR[W], HY[W], TPc[W], SB[W], FL[W];
 static int32_t bn = 0;
+static int32_t cp = 32 << 8; // where along the plate the bottles are poured now, Q8
+static int32_t ct = 32 << 8; // and where that is heading
 // drops
 int32_t* PX = nullptr; // drops: place and speed, Q8
 int32_t* PY = nullptr;
@@ -178,7 +180,9 @@ static int32_t farFrom(int s) {
   int32_t best = 32 << 8;
   int32_t bd = -1;
   for (int k = 0; k < 6; k++) {
-    const int32_t c = (10 + (int32_t)(rnd() % 45u)) << 8;
+    int32_t c = cp + (((int32_t)(rnd() % 31u) - 15) << 8);
+    if (c < (10 << 8)) c = 10 << 8;
+    if (c > (54 << 8)) c = 54 << 8;
     int32_t d = 1 << 20;
     for (int o = 0; o < MAXS; o++) {
       if (o == s || !on_[o]) continue;
@@ -247,6 +251,9 @@ static inline int32_t coilR(int32_t r) { return r * 2 + 128; }
 
 static void step() {
   now += 1u;
+  // the pouring moves along the plate over half a minute or so
+  if (rnd() % 1500u == 0u) ct = (18 + (int32_t)(rnd() % 29u)) << 8;
+  cp += (ct - cp) >> 9;
   const int32_t slip = k1s;
   int32_t n = 1 + ((k2s * 2 + 512) >> 10);
   if (n > MAXS - 1) n = MAXS - 1;
@@ -498,6 +505,8 @@ void setup() {
     PF[i] = PC[i] = 0;
   }
   bn = 0;
+  cp = 32 << 8;
+  ct = 32 << 8;
   for (int e = 0; e < NB; e++) BR[e] = BG[e] = BB[e] = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();

@@ -16,7 +16,7 @@
 // Knob 3: Ramp. How the plate tilts. At 0 it lies flat and the leaps climb until they hit their thread; turned either way it tips down to that side, the heaps creep downhill, and the leaps run downhill off the slope and hold, skipping down it.
 // Knob 4: Drop. How far the threads fall. At -1 the plate stands high, the threads are short and thick and the black glass under them shows a tall mirror of everything; at the opening the fall is long enough for leaps to reach a third of the way up; at 1 the plate is near the bottom, the threads fall the whole panel, thin and fast, coil wide and leap high.
 //
-// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand carries each bottle and keeps moving it a little, and now and then far across, so the thread leans and the heap moves; a bottle runs dry after seven to sixteen seconds, its thread necks into beads on a thin string for a second or two, the string breaks and the last beads fall free, and at once a bottle of another colour starts in a free hand somewhere else. A heap takes the colour of what lands on it. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
+// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand carries each bottle and keeps moving it a little, and now and then far across, so the thread leans and the heap moves; a bottle runs dry after seven to sixteen seconds, its thread necks into beads on a thin string for a second or two, the string breaks and the last beads fall free, and at once a bottle of another colour starts in a free hand somewhere else. A heap takes the colour of what lands on it. The pouring moves along the plate every half minute or so, and the heaps it leaves drain away while new ones grow. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
 
 const W = 64;
 const H = 128;
@@ -138,6 +138,8 @@ function newState() {
     tint: new Int32Array(MAXS), // the shampoo it is mostly
     bc: new Int32Array(MAXS), // its bottle in the ring
     bn: 0,
+    cp: 32 << 8, // where along the plate the bottles are poured now, Q8
+    ct: 32 << 8, // and where that is heading
     BR: new Int32Array(NB), // each bottle's colour: no two pours are quite the same
     BG: new Int32Array(NB),
     BB: new Int32Array(NB),
@@ -203,11 +205,13 @@ function plateY(st, pc, tl, x) {
 }
 
 function farFrom(st, s) {
-  // a spot for a mouth away from the other threads
+  // a spot for a mouth near where the pouring is now, away from the other threads
   let best = 32 << 8;
   let bd = -1;
   for (let k = 0; k < 6; k++) {
-    const c = (10 + (rnd() % 45)) << 8;
+    let c = st.cp + (((rnd() % 31) - 15) << 8);
+    if (c < 10 << 8) c = 10 << 8;
+    if (c > 54 << 8) c = 54 << 8;
     let d = 1 << 20;
     for (let o = 0; o < MAXS; o++) {
       if (o === s || !st.on[o]) continue;
@@ -301,6 +305,9 @@ function coilR(rl) {
 
 function step(st) {
   st.now = (st.now + 1) >>> 0;
+  // the pouring moves along the plate over half a minute or so
+  if (rnd() % 1500 === 0) st.ct = (18 + (rnd() % 29)) << 8;
+  st.cp += (st.ct - st.cp) >> 9;
   const slip = st.k1s; // -4096..4096
   let n = 1 + ((st.k2s * 2 + 512) >> 10); // 1, 3, 5, then 6
   if (n > MAXS - 1) n = MAXS - 1;
