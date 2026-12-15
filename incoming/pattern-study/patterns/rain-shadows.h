@@ -1062,7 +1062,8 @@ static void figure(int p, int32_t x, int32_t y, int i) {
   bb = (bb * lit) >> 8;
   int32_t sh = cosv > 0 ? ((cosv >> 6) * t) >> 8 : 0;
   if (across < 14) sh >>= 1;
-  sh = (sh * 70) >> 8;
+  sh = (sh * 110) >> 8;
+  if (t > 168 && t <= 232) sh += 40;
   OR_ = rr + sh;
   OG_ = gg + sh + (sh >> 4);
   OB_ = bb + sh + (sh >> 3);

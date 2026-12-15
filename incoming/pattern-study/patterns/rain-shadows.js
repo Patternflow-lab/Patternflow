@@ -1063,7 +1063,9 @@ function figure(st, p, x, y, i) {
   // wet cloth holds a sheen of sky on its lit side, strongest toward the rim, so even a black one shows
   let sh = cosv > 0 ? ((cosv >> 6) * t) >> 8 : 0; // 0..256
   if (across < 14) sh >>= 1;
-  sh = (sh * 70) >> 8;
+  sh = (sh * 110) >> 8;
+  // the wet band just inside the hem catches the sky all round
+  if (t > 168 && t <= 232) sh += 40;
   OR = rr + sh;
   OG = gg + sh + (sh >> 4);
   OB = bb + sh + (sh >> 3);
