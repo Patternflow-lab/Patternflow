@@ -11,13 +11,13 @@
 //
 // Cost. Every body is laid into a power buffer first: a bubble is a
 // stretched disc found with two adds a LED, the tube and the pieces are
-// capsules between nodes with one divide a LED. A LED keeps the body whose
-// power is lowest there, which is what puts a flat wall between two
-// bubbles that cling. Then one pass shades each lit LED with three sine
+// capsules between nodes with one table reciprocal a LED. A LED keeps the
+// body whose power is lowest there, which is what puts a flat wall between
+// two bubbles that cling. Then one pass shades each lit LED with three sine
 // reads for the swirl, two film colour lookups and two light lookups from
-// 64 by 64 tables. The frame buffers come from PFMem, about 120 KB. The
+// 64 by 64 tables. The frame buffers come from PFMem, about 144 KB. The
 // physics steps 8 ms at a time over 24 bubbles, a 48-node tube and four
-// pieces. No libm call runs after setup(); the statics come to about 26 KB.
+// pieces. No libm call runs after setup(); the statics come to about 29 KB.
 
 #pragma once
 #include <Arduino.h>
