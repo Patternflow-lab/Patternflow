@@ -43,7 +43,7 @@ constexpr int H = 128;
 constexpr int STEP = 20;
 constexpr int COAT = 256;
 constexpr int PREFILL = 5200;
-constexpr int TRAIL = 12;
+constexpr int TRAIL = 20;
 
 // knobs, opening where the Lab opens them
 float brushK = 0.0f;
@@ -504,7 +504,7 @@ static void step() {
 static void prefill() {
   for (int i = 0; i < PREFILL; i++) step();
   // the first frame has fresh gold on it and the brush at work
-  for (int i = 0; i < 1500 && (cfront >= 0 || now - cend < 600 || bmode == 0); i++) step();
+  for (int i = 0; i < 1500 && (cfront >= 0 || now - cend < 600 || cclock < 400 || bmode == 0); i++) step();
   if (bmode == 0) bwait = 0;
   filled = true;
 }
@@ -642,12 +642,14 @@ void draw() {
           }
         }
       }
+      // wet lacquer shines a little, and the drawing lacquer is red until the gold hides it
       const int32_t w = wet[i];
       if (w) {
         const int32_t s = (w * (10 + (hl >> 4))) >> 8;
-        r += s;
-        g += s;
-        b += s;
+        const int32_t e = (w * (256 - (gv > 255 ? 256 : gv))) >> 8;
+        r += s + ((e * 120) >> 8);
+        g += s + ((e * 26) >> 8);
+        b += s + ((e * 14) >> 8);
       }
       if (r > 255) r = 255;
       if (g > 255) g = 255;

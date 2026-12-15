@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Togidashi
 // Family:  buriedgold
-// Idea:    A brush lays lines of wet lacquer on a black ground and gold dust sifted behind it sticks only where the lacquer is still wet, so each drawing comes up in gold out of a drifting glitter; a fresh coat of black wipes down over everything every half minute or so and buries it, and a polishing stone working here and there grinds the black back down, so earlier drawings come up again through it, dark amber where they lie deep and bright where the stone has reached them, and where it grinds too long the red coat under the black shows through.
+// Idea:    A brush lays lines of red drawing lacquer on a black ground and gold dust sifted behind it sticks only where the lacquer is still wet, so each drawing comes up in gold out of a drifting glitter; a fresh coat of black wipes down over everything every half minute or so and buries it, and a polishing stone working here and there grinds the black back down, so earlier drawings come up again through it, dark amber where they lie deep and bright where the stone has reached them, and where it grinds too long the red coat under the black shows through.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -21,7 +21,7 @@ const H = 128;
 const STEP = 20; // ms a step
 const COAT = 256; // one coat of black, in the depth units
 const PREFILL = 5200; // steps run before the first frame, 104 s
-const TRAIL = 12; // the dust falls this many steps behind the brush
+const TRAIL = 20; // the dust falls this many steps behind the brush
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -486,7 +486,7 @@ function step(st) {
     for (let i = 0; i < W * H; i++) if (MT[i]) MT[i]--;
   }
   brush(st);
-  // the dust from where the tip was a quarter second ago
+  // the dust from where the tip was four tenths of a second ago
   const k = st.tpos; // the oldest
   if (st.TV[k]) dust(st, st.TX[k], st.TY[k], st.TV[k]);
   coat(st);
@@ -496,7 +496,7 @@ function step(st) {
 function prefill(st) {
   for (let i = 0; i < PREFILL; i++) step(st);
   // the first frame has fresh gold on it and the brush at work
-  for (let i = 0; i < 1500 && (st.cfront >= 0 || st.now - st.cend < 600 || st.bmode === 0); i++) step(st);
+  for (let i = 0; i < 1500 && (st.cfront >= 0 || st.now - st.cend < 600 || st.cclock < 400 || st.bmode === 0); i++) step(st);
   if (st.bmode === 0) st.bwait = 0;
   st.filled = true;
 }
@@ -624,13 +624,14 @@ export function draw(display, params) {
           }
         }
       }
-      // wet lacquer shines a little
+      // wet lacquer shines a little, and the drawing lacquer is red until the gold hides it
       const w = WET[i];
       if (w) {
         const s = (w * (10 + (hl >> 4))) >> 8;
-        r += s;
-        g += s;
-        b += s;
+        const e = (w * (256 - (gv > 255 ? 256 : gv))) >> 8;
+        r += s + ((e * 120) >> 8);
+        g += s + ((e * 26) >> 8);
+        b += s + ((e * 14) >> 8);
       }
       if (r > 255) r = 255;
       if (g > 255) g = 255;
