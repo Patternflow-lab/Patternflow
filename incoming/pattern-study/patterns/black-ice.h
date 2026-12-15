@@ -74,6 +74,7 @@ uint8_t* GLV = nullptr;    // how bright the glint is on each LED
 uint8_t* NZ = nullptr;     // smooth noise that tiles, 64 by 64
 uint8_t* SA = nullptr;     // the snow's streamers, slanted, tiling every 256 rows
 uint8_t* SB = nullptr;     // its finer drift, tiling every 128 rows
+uint8_t* GF = nullptr;     // the gust fronts: how much snow is up, row by row, over 2048 rows
 
 static int32_t REL[GW * GH];
 static int32_t TX[MT], TY[MT], TAN[MT], TL[MT], TWD[MT], TID[MT], TT[MT], TBR[MT];
@@ -95,7 +96,7 @@ static int32_t sweep = 0, gsweep = 0;
 static int32_t br = 0, bth = 65536;
 static int32_t pc1 = 0, pc2 = 0, pg1 = 0, pg2 = 0, pw1 = 0;
 static int32_t axisA = 0;
-static int32_t offA = 0, offB = 0;
+static int32_t offA = 0, offB = 0, offG = 0;
 
 static inline uint32_t rnd() {
   uint32_t x = rs;
@@ -182,7 +183,8 @@ void setup() {
   if (!NZ) NZ = (uint8_t*)PFMem::alloc(64 * 64);
   if (!SA) SA = (uint8_t*)PFMem::alloc(64 * 256);
   if (!SB) SB = (uint8_t*)PFMem::alloc(64 * 128);
-  if (!BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB) return;
+  if (!GF) GF = (uint8_t*)PFMem::alloc(2048);
+  if (!BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB || !GF) return;
   tables();
   for (int i = 0; i < W * H; i++) {
     BIRTH[i] = 0;
@@ -216,6 +218,7 @@ void setup() {
     for (int x = 0; x < 64; x++) SA[y * 64 + x] = (uint8_t)nzAt(4 * y - x, 12 * x + 4 * y);
   for (int y = 0; y < 128; y++)
     for (int x = 0; x < 64; x++) SB[y * 64 + x] = (uint8_t)nzAt(8 * y - 2 * x + 832, 24 * x + 8 * y + 496);
+  for (int i = 0; i < 2048; i++) GF[i] = (uint8_t)nzAt(2 * i, (i >> 1) + 500);
   // the ice: dark water seen through it, a few milky patches of refrozen slush, some frozen bubbles
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
@@ -300,6 +303,7 @@ void setup() {
   now = 0;
   offA = 0;
   offB = 0;
+  offG = 0;
   tr = 0;
   acc = 0;
   first = true;
@@ -453,7 +457,7 @@ static void step() {
   pc1 = (pc1 + 31) & 65535;
   pc2 = (pc2 + 13) & 65535;
   int32_t cold = 4096 + ((SIN[pc1 >> 6] * 5) >> 4) + ((SIN[pc2 >> 6] * 3) >> 4);
-  if (cold < 300) cold = 300;
+  if (cold < 1400) cold = 1400;
   // Strain sets the pull
   const int32_t kq = k3s + 4096;
   const int32_t pi = kq >> 10;
@@ -532,8 +536,8 @@ static void step() {
     }
   }
   // the moon's glint wanders slowly over the sheet; two rows of it are brought up to date a step
-  pg1 = (pg1 + 7) & 65535;
-  pg2 = (pg2 + 5) & 65535;
+  pg1 = (pg1 + 2) & 65535;
+  pg2 = (pg2 + 3) & 65535;
   const int32_t gx = 32 + ((SIN[pg1 >> 6] * 26) >> 14);
   const int32_t gy = 60 + ((SIN[pg2 >> 6] * 52) >> 14);
   for (int r = 0; r < 2; r++) {
@@ -553,6 +557,7 @@ static void step() {
   const int32_t gust = 40 + ((SIN[pw1 >> 6] + 16384) >> 9);
   offA = (offA + gust) & 65535;
   offB = (offB + gust + (gust >> 1)) & 32767;
+  offG = (offG + ((gust * 3) >> 3)) & 524287;
 }
 
 static void prefill() {
@@ -563,7 +568,7 @@ static void prefill() {
 }
 
 static void advance(float dt) {
-  if (!built || !BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB) return;
+  if (!built || !BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB || !GF) return;
   const float k1 = snap < -1.0f ? -1.0f : snap > 1.0f ? 1.0f : snap;
   const float k2 = holes < 0.0f ? 0.0f : holes > 4.0f ? 4.0f : holes;
   const float k3 = strain < -1.0f ? -1.0f : strain > 1.0f ? 1.0f : strain;
@@ -607,7 +612,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB) {
+  if (!built || !BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB || !GF) {
     PFCanvas::present();
     return;
   }
@@ -634,7 +639,10 @@ void draw() {
   const int32_t thr = 160 - ((k4 * 140) >> 12);
   const int32_t catchG = (k4 + 4096) >> 5;
   // the holes: black water with a rim of slush, drawn over the LEDs of their boxes
+  const int32_t ig = offG >> 8;
   for (int y = 0; y < H; y++) {
+    // a gust front lifts more snow off the ice than the lull behind it
+    const int32_t thrY = thr - (((GF[(y - ig) & 2047] - 128) * 96) >> 8);
     const uint8_t* const A0 = sa + ((y - ia - 1) & 255) * 64;
     const uint8_t* const A1 = sa + ((y - ia) & 255) * 64;
     const uint8_t* const B0 = sb + ((y - ib - 1) & 127) * 64;
@@ -664,7 +672,7 @@ void draw() {
       int32_t b = P >> 20;
       // the snow blown over it: three parts streamer, one part finer drift
       const int32_t sn = (A0[x] * fa3 + A1[x] * ga3 + B0[x] * fb + B1[x] * gb) >> 10;
-      int32_t a = (sn - thr) * 2 + ((seam * catchG) >> 8);
+      int32_t a = (sn - thrY) * 2 + ((seam * catchG) >> 8);
       if (a > 0) {
         if (a > 255) a = 255;
         const int32_t keep = 255 - a;

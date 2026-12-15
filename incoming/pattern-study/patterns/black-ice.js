@@ -132,6 +132,7 @@ function newState() {
     NZ: new Uint8Array(64 * 64), // smooth noise that tiles
     SA: new Uint8Array(64 * 256), // the snow's streamers, slanted, tiling every 256 rows
     SB: new Uint8Array(64 * 128), // its finer drift, tiling every 128 rows
+    GF: new Uint8Array(2048), // the gust fronts: how much snow is up, row by row, over 2048 rows
     // crack tips
     nt: 0,
     TX: new Int32Array(MT), // Q8 LED
@@ -162,6 +163,7 @@ function newState() {
     axis: 0, // the way long cracks lean, 16384 a turn
     offA: 0, // how far the streamers have blown, Q8 LED
     offB: 0, // and the finer drift, which blows faster
+    offG: 0, // and the gust fronts, which come on slower than the snow they carry
     HB: new Int32Array(NH * 4), // each hole's box in LEDs
     HD: new Int32Array(NH * 169), // each LED's distance from its hole's middle, Q4 LED, 13 by 13
   };
@@ -195,6 +197,7 @@ export function setup(params) {
   // the snow, read out of the noise once: long streamers slanting a third of a LED a row, then a finer drift
   for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) st.SA[y * 64 + x] = nzAt(st.NZ, 4 * y - x, 12 * x + 4 * y);
   for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) st.SB[y * 64 + x] = nzAt(st.NZ, 8 * y - 2 * x + 832, 24 * x + 8 * y + 496);
+  for (let i = 0; i < 2048; i++) st.GF[i] = nzAt(st.NZ, 2 * i, (i >> 1) + 500);
   // the ice: dark water seen through it, a few milky patches of refrozen slush, some frozen bubbles
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -433,7 +436,7 @@ function step(st) {
   st.pc1 = (st.pc1 + 31) & 65535;
   st.pc2 = (st.pc2 + 13) & 65535;
   let cold = 4096 + ((SIN[st.pc1 >> 6] * 5) >> 4) + ((SIN[st.pc2 >> 6] * 3) >> 4);
-  if (cold < 300) cold = 300;
+  if (cold < 1400) cold = 1400;
   // Strain sets the pull
   const kq = st.k3s + 4096;
   const pi = kq >> 10;
@@ -511,8 +514,8 @@ function step(st) {
     }
   }
   // the moon's glint wanders slowly over the sheet; two rows of it are brought up to date a step
-  st.pg1 = (st.pg1 + 7) & 65535;
-  st.pg2 = (st.pg2 + 5) & 65535;
+  st.pg1 = (st.pg1 + 2) & 65535;
+  st.pg2 = (st.pg2 + 3) & 65535;
   const gx = 32 + ((SIN[st.pg1 >> 6] * 26) >> 14);
   const gy = 60 + ((SIN[st.pg2 >> 6] * 52) >> 14);
   for (let r = 0; r < 2; r++) {
@@ -532,6 +535,7 @@ function step(st) {
   const gust = 40 + ((SIN[st.pw1 >> 6] + 16384) >> 9); // Q8 LED a step: 0.16..0.41
   st.offA = (st.offA + gust) & 65535; // the streamers tile every 256 rows, so the wrap does not show
   st.offB = (st.offB + gust + (gust >> 1)) & 32767;
+  st.offG = (st.offG + ((gust * 3) >> 3)) & 524287;
 }
 
 function prefill(st) {
@@ -602,7 +606,10 @@ export function draw(display, params) {
   // the holes: black water with a rim of slush, drawn over the LEDs of their boxes
   const HB = st.HB;
   const HD = st.HD;
+  const ig = st.offG >> 8;
   for (let y = 0; y < H; y++) {
+    // a gust front lifts more snow off the ice than the lull behind it
+    const thrY = thr - (((st.GF[(y - ig) & 2047] - 128) * 96) >> 8);
     const a0 = ((y - ia - 1) & 255) * 64;
     const a1 = ((y - ia) & 255) * 64;
     const b0 = ((y - ib - 1) & 127) * 64;
@@ -631,7 +638,7 @@ export function draw(display, params) {
       let b = P >> 20;
       // the snow blown over it: three parts streamer, one part finer drift
       const sn = (SA[a0 + x] * fa3 + SA[a1 + x] * ga3 + SB[b0 + x] * fb + SB[b1 + x] * gb) >> 10;
-      let a = (sn - thr) * 2 + ((seam * catchG) >> 8);
+      let a = (sn - thrY) * 2 + ((seam * catchG) >> 8);
       if (a > 0) {
         if (a > 255) a = 255;
         const keep = 255 - a;
