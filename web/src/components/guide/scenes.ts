@@ -38,6 +38,7 @@ export type ViewName =
   | "screenKnobs"
   | "knobs"
   | "esp"
+  | "espMic"
   | "espPorts"
   | "espButtons"
   | "wide"

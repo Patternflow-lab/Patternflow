@@ -91,7 +91,7 @@ const en: AudioCopy = {
   opening: {
     kicker: "The guide · Audio",
     title: "Give it sound and MIDI.",
-    lede: "The Audio edition is the same Patternflow with more ways in and out: sound from a browser tab, a microphone on the board, and MIDI between the board and your DAW. Put the edition on once, then take whichever you came for.",
+    lede: "Install the Audio edition once. Let a browser tab or a mic on the board turn the knobs. The board can also trade MIDI with your DAW.",
     scroll: "Scroll",
     chapters: ["The Audio edition", "A browser tab", "The microphone", "MIDI & your DAW"],
     groups: { first: "First", rest: "Then, any of these" },
@@ -167,11 +167,11 @@ const en: AudioCopy = {
       },
       {
         kicker: "The editor",
-        title: "Each knob is a box on the spectrum.",
+        title: "Drag the K1 box across the spectrum.",
         body: [
-          "Press Mapping editor in the popup. K1 to K4 are four boxes on the live spectrum: a box's width is the frequencies that knob listens to, its height the quiet-to-loud window. The mapping is saved in your browser, not on the board.",
-          "Below is the real editor, driving the board on this page. Open it and drag K1's box sideways: K1 now follows another part of the spectrum. Mute, at the foot of K1's card, gives that knob back while it's on.",
-          "Now take a knob on the board here, by the orange dot on its ring. It's yours while you hold it, and for about five seconds after you let go. Your board does the same.",
+          "Open the editor here to try it with a demo signal. Drag the K1 box sideways and watch K1 follow another part of the spectrum. Mute at the foot of the K1 card gives you control of that knob.",
+          "For your own tab, press Mapping editor in the popup. Each box from K1 to K4 listens to a range of frequencies across its width. Its height sets the range from quiet to loud. Your browser saves the mapping.",
+          "Close the editor on a phone to see the board again. Drag the orange dot on a knob. You have control while you hold it and for about five seconds after you let go. Your board works the same way.",
         ],
         extra: "editorLive",
       },
@@ -215,7 +215,7 @@ const en: AudioCopy = {
         body: [
           "Route the leads out the top and seat the ESP32 the way the silkscreen shows. Put the microphone wherever sound reaches it, and power the board from its power cable, as always.",
         ],
-        warn: "While the microphone is wired, plug nothing into the right USB port, the one labelled UART. It shares TX and RX.",
+        warn: "With the mic wired, leave the right USB port (UART) empty. It shares TX and RX.",
         extra: "audioShots:micSeated",
       },
       {
@@ -279,12 +279,12 @@ const en: AudioCopy = {
       },
       {
         kicker: "The map",
-        title: "Channel 1, and the numbers each way.",
+        title: "Match each knob to your DAW.",
         body: [
-          "Everything is on channel 1. It's fixed in the firmware, so that's the channel to set in your DAW.",
-          "Out of the board: K1 to K4 send CC 24 to 27 as a hand turns them. Their buttons send notes 60 to 63. A change of pattern sends a Program Change.",
-          "Into the board: CC 20 to 23 set knobs 1 to 4, each until a hand turns that knob. Notes 60 to 63 press the buttons. A Program Change picks a pattern.",
-          "In Live: to get the buttons' notes on a track, tick Track on the session's row under Input Ports. To send to the board, tick Track on its row under Output Ports and set a MIDI track's MIDI To to the session.",
+          "Set your DAW to channel 1. The firmware fixes the channel.",
+          "Turn K1 by hand to send CC 24. Send CC 20 back to set K1 until the next turn. Read across for the other knobs.",
+          "Buttons send notes and incoming notes press the buttons. Changing patterns sends a Program Change. Send one back to pick a pattern.",
+          "In Live, tick Track in the session’s Input Ports row for button notes. To send to the board, tick Track under Output Ports and set the MIDI track’s MIDI To to that session.",
         ],
         note: "I was sure OSC was enough, and added MIDI late and a little reluctantly. It turned out far easier to use: it's all built in, with no patch to make. I don't use OSC myself any more.",
       },
@@ -340,7 +340,7 @@ const ko: AudioCopy = {
   opening: {
     kicker: "가이드 · 오디오",
     title: "소리와 MIDI를 이어요.",
-    lede: "오디오 에디션은 같은 패턴플로우에 드나드는 길이 늘어난 거예요. 브라우저 탭의 소리, 보드에 다는 마이크, 그리고 보드와 DAW가 주고받는 MIDI. 에디션은 한 번만 올리면 되고, 그다음은 필요한 것부터 봐요.",
+    lede: "오디오 에디션은 한 번만 올려요. 브라우저 탭의 소리나 보드에 단 마이크로 노브를 움직여요. DAW와 MIDI를 주고받을 수도 있어요.",
     scroll: "스크롤",
     chapters: ["오디오 에디션", "브라우저 탭", "마이크", "MIDI와 DAW"],
     groups: { first: "먼저", rest: "그다음엔 아무거나" },
@@ -416,11 +416,11 @@ const ko: AudioCopy = {
       },
       {
         kicker: "에디터",
-        title: "노브 하나가 스펙트럼 위의 상자 하나.",
+        title: "K1 상자를 옆으로 끌어 봐요.",
         body: [
-          "팝업에서 Mapping editor를 눌러요. K1부터 K4까지가 실시간 스펙트럼 위의 상자 네 개예요. 상자의 너비는 그 노브가 듣는 주파수, 높이는 작은 소리부터 큰 소리까지의 범위예요. 매핑은 보드가 아니라 브라우저에 저장돼요.",
-          "아래는 진짜 에디터예요. 이 페이지의 보드를 움직이고 있어요. 열어서 K1 상자를 옆으로 끌어 보세요. K1이 스펙트럼의 다른 자리를 따라가요. K1 카드 맨 아래의 Mute를 켜 두면 그 노브는 다시 내 손으로 돌아와요.",
-          "이제 여기 보드의 노브를 잡아 보세요. 노브 둘레의 주황 점을 끌면 돼요. 잡고 있는 동안은 내 것이고, 놓고 5초쯤 지나면 소리가 다시 가져가요. 내 보드도 똑같아요.",
+          "여기서 에디터를 열면 데모 신호로 연습할 수 있어요. K1 상자를 옆으로 끌면 K1이 스펙트럼의 다른 자리를 따라가요. K1 카드 맨 아래 Mute를 켜면 그 노브를 직접 돌릴 수 있어요.",
+          "내 탭의 소리로 해 볼 땐 팝업에서 Mapping editor를 눌러요. 상자 넷이 K1부터 K4예요. 너비는 그 노브가 듣는 주파수, 높이는 작은 소리부터 큰 소리까지의 범위예요. 매핑은 브라우저에 저장돼요.",
+          "폰에서는 에디터를 닫으면 보드가 다시 보여요. 노브 둘레의 주황 점을 끌어 봐요. 잡고 있는 동안은 내 손을 따라가고, 놓고 5초쯤 지나면 소리를 따라가요. 내 보드도 똑같아요.",
         ],
         extra: "editorLive",
       },
@@ -464,7 +464,7 @@ const ko: AudioCopy = {
         body: [
           "선을 위쪽으로 빼고, ESP32를 실크 인쇄 방향대로 소켓에 다시 꽂아요. 마이크는 소리가 닿는 곳에 두고, 전원은 언제나처럼 전원 케이블로 넣어요.",
         ],
-        warn: "마이크가 달려 있는 동안엔 UART라고 적힌 오른쪽 USB 포트에 아무것도 꽂지 않아요. TX, RX를 같이 쓰는 포트예요.",
+        warn: "마이크를 단 동안은 오른쪽 USB 포트(UART)를 비워 둬요. TX와 RX를 같이 써요.",
         extra: "audioShots:micSeated",
       },
       {
@@ -528,12 +528,12 @@ const ko: AudioCopy = {
       },
       {
         kicker: "맵",
-        title: "채널 1, 그리고 오가는 숫자들.",
+        title: "노브마다 오가는 번호를 봐요.",
         body: [
-          "전부 채널 1이에요. 펌웨어에 고정돼 있으니, DAW에서 채널을 정할 땐 1로 맞춰요.",
-          "보드에서 나가는 것: 손으로 돌린 K1부터 K4는 CC 24부터 27을 보내요. 버튼은 노트 60부터 63을 보내요. 패턴이 바뀌면 Program Change가 나가요.",
-          "보드로 들어가는 것: CC 20부터 23은 노브 1부터 4의 값을 정하고, 손이 그 노브를 돌릴 때까지 유지돼요. 노트 60부터 63은 버튼을 눌러요. Program Change는 패턴을 골라요.",
-          "Live에선: 버튼의 노트를 트랙으로 받으려면 Input Ports에서 세션 줄의 Track에 체크해요. 보드로 보내려면 Output Ports에서 그 줄의 Track에 체크하고, MIDI 트랙의 MIDI To를 그 세션으로 맞춰요.",
+          "펌웨어는 채널 1로 고정돼 있어요. DAW도 1로 맞춰요.",
+          "K1을 손으로 돌리면 CC 24가 나가요. DAW에서 CC 20을 보내면 다음에 손으로 돌릴 때까지 K1이 그 값에 머물러요. 나머지 노브도 표에서 같은 열을 따라 읽어요.",
+          "버튼을 누르면 노트가 나가고, 노트를 보내면 버튼이 눌려요. 패턴을 바꾸면 Program Change가 나가요. 보드에 Program Change를 보내 패턴을 고를 수도 있어요.",
+          "Live에서 버튼 노트를 받으려면 Input Ports의 세션 줄에서 Track에 체크해요. 보드로 보낼 땐 Output Ports의 세션 줄에서 Track에 체크하고 MIDI 트랙의 MIDI To를 그 세션으로 맞춰요.",
         ],
         note: "OSC가 있어서 괜찮을 줄 알았다. 그래서 MIDI는 떨떠름한 기분으로 뒤늦게 추가했는데, 웬걸, 사용하기 훨씬 편하다. 전부 내장되어 있어서 따로 패치를 만들지 않아도 된다. 이제는 나조차 OSC를 쓰지 않는다.",
       },

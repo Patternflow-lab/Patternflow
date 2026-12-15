@@ -11,6 +11,7 @@ import * as THREE from "three";
 import Device from "./Device";
 import Explode from "./Explode";
 import Fx from "./Fx";
+import { MicLabels, micFrame, type MicProjection } from "./MicLabels";
 import StageHand from "./StageHand";
 import { smoothDamp, type Damp } from "./damp";
 import { explodeWanted, subscribeBuildApart } from "./explodeParts";
@@ -221,7 +222,7 @@ type RigState = {
   freeAge: number;
 };
 
-function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
+function CameraRig({ reducedMotion, mic }: { reducedMotion: boolean; mic: RefObject<MicProjection | null> }) {
   const { camera, size } = useThree();
   const st = useRef<RigState>({
     init: false,
@@ -265,7 +266,7 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     // back up into chapter one, say) would stare at empty air while the back
     // cover comes off; it watches from behind, as the chapter's first step
     // does, and follows the DevKit round once it clears the case's side.
-    const devkitView = s.view === "esp" || s.view === "espPorts" || s.view === "espButtons";
+    const devkitView = s.view === "esp" || s.view === "espMic" || s.view === "espPorts" || s.view === "espButtons";
     // "Back in. Power on.": while the DevKit goes back on its pins and the
     // cover slides shut, the camera watches that from behind — the order the
     // copy gives — and comes round to the front once the device is whole,
@@ -308,6 +309,7 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
         const top = Math.min(h * 0.35, 4 + rows * PILL_ROW);
         c.framing = { free: { l: 6, r: w - 6, t: top, b: h - 6 }, scale: 0.65 };
       } else c.framing = { free: freeArea(scene, step, w, h), scale: 1 };
+      if (s.view === "espMic") c.framing.free = micFrame(c.framing.free);
       c.freeKey = key;
       c.freeAge = 0;
     }
@@ -412,7 +414,8 @@ function CameraRig({ reducedMotion }: { reducedMotion: boolean }) {
     c.offset.y = smoothDamp(c.offset.y, wantY, c.oy, 0.5, dt);
     cam.setViewOffset(w, h, c.offset.x, c.offset.y, w, h);
     // Project this frame's part labels with the new view after a map jump.
-    if (page === "build" || still) cam.updateMatrixWorld();
+    if (page === "build" || still || mic.current) cam.updateMatrixWorld();
+    mic.current?.(cam, w, h, kitState.presented);
   });
 
   return null;
@@ -714,7 +717,8 @@ export default function GuideCanvas() {
   const quality = settingsFor(useTier(), narrow, phoneBuild);
   const shadows = !flags.has("noshadow");
 
-  return (
+  const mic = useRef<MicProjection | null>(null);
+  const canvas = (
     <Canvas
       camera={{ position: [4.2, 1.9, 11.6], fov: 26, near: 0.05, far: 100 }}
       // Knob events land on a small zone over the canvas. Both that zone
@@ -783,12 +787,18 @@ export default function GuideCanvas() {
       {phoneBuild && <BuildFrames reducedMotion={reducedMotion} bench={bench} />}
       <Director />
       <Fx reducedMotion={reducedMotion} />
-      <CameraRig reducedMotion={reducedMotion} />
+      <CameraRig reducedMotion={reducedMotion} mic={mic} />
       {/* The reader's mouse on the stage: the light it carries, and the hub's panel under it. After the rig, whose camera it reads. */}
       <StageHand reducedMotion={reducedMotion} />
       {/* The panel's veil in the dark round it, over everything else that is lit. */}
       <PanelAir />
       {!flags.has("nobloom") && <StagePost narrow={narrow} reducedMotion={reducedMotion} ao={!flags.has("noao")} dof={!flags.has("nodof")} />}
     </Canvas>
+  );
+  return (
+    <>
+      {canvas}
+      <MicLabels projectRef={mic} />
+    </>
   );
 }

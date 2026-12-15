@@ -36,6 +36,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AudioShotSet } from "./copy";
 import { useGuideStore, type GuideLang } from "./store";
+import ShotZoom from "./ui/ShotZoom";
+import zoom from "./ui/ShotZoom.module.css";
 import styles from "./AudioShots.module.css";
 
 /** Where a ring sits: [left, top, width, height] as fractions of the image. */
@@ -551,6 +553,11 @@ export default function AudioShots({ set, lang, step }: { set: AudioShotSet; lan
 
   const rootRef = useRef<HTMLElement>(null);
   const [index, setIndex] = useState(0);
+  const [held, setHeld] = useState(false);
+  const select = (next: number) => {
+    setHeld(true);
+    setIndex(next);
+  };
   const [visible, setVisible] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -562,11 +569,15 @@ export default function AudioShots({ set, lang, step }: { set: AudioShotSet; lan
   const [wasOnStage, setWasOnStage] = useState(onStage);
   if (wasOnStage !== onStage) {
     setWasOnStage(onStage);
-    if (!onStage) setIndex(0);
+    if (!onStage) {
+      setIndex(0);
+      setHeld(false);
+    }
   }
 
   const active = index % n;
-  const running = n > 1 && onStage && visible && !hovered && !focused && !reduced;
+  const shot = shots[active];
+  const running = n > 1 && onStage && visible && !held && !hovered && !focused && !reduced;
 
   useEffect(() => {
     const el = rootRef.current;
@@ -578,13 +589,13 @@ export default function AudioShots({ set, lang, step }: { set: AudioShotSet; lan
     return () => io.disconnect();
   }, [n]);
 
-  // One timeout per frame, so a click restarts the clock on the new one.
+  // Picking a screen or opening the larger view pauses this set until the next step.
   useEffect(() => {
     if (!running) return;
-    const ms = (shots[active].ms ?? STEP_MS) + (active === n - 1 ? LAST_HOLD_MS : 0);
+    const ms = (shot.ms ?? STEP_MS) + (active === n - 1 ? LAST_HOLD_MS : 0);
     const t = window.setTimeout(() => setIndex((i) => (i + 1) % n), ms);
     return () => window.clearTimeout(t);
-  }, [running, active, n, shots]);
+  }, [running, active, n, shot.ms]);
 
   const onBlur = useCallback((e: React.FocusEvent<HTMLElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
@@ -648,8 +659,8 @@ export default function AudioShots({ set, lang, step }: { set: AudioShotSet; lan
                 height={geo.h}
                 alt={on ? s.alt[lang] : ""}
                 aria-hidden={on ? undefined : true}
-                loading="lazy"
-                decoding="async"
+                loading={on && onStage ? "eager" : "lazy"}
+                decoding={on && onStage ? "auto" : "async"}
                 draggable={false}
               />
               {/* The control this frame is about. Remounted per frame: it
@@ -666,6 +677,9 @@ export default function AudioShots({ set, lang, step }: { set: AudioShotSet; lan
             </div>
           );
         })}
+        <ShotZoom lang={lang} src={`${BASE}${shot.file}.webp`} alt={shot.alt[lang]} title={shot.title ?? def.label[lang]}
+          caption={shot[lang]} rings={GEO[shot.file].rings.map(([x, y, w, h]) => ({ x, y, w, h }))}
+          index={active} count={n} select={select} />
       </div>
 
       {def.under === "leads" && <Leads lang={lang} />}
@@ -680,12 +694,12 @@ export default function AudioShots({ set, lang, step }: { set: AudioShotSet; lan
                 <button
                   key={s.file}
                   type="button"
-                  className={styles.dot}
+                  className={zoom.dot}
                   data-on={i === active ? "1" : "0"}
                   data-done={i < active ? "1" : "0"}
                   aria-label={`${ui.step} ${i + 1}: ${s.name}`}
                   aria-current={i === active ? "step" : undefined}
-                  onClick={() => setIndex(i)}
+                  onClick={() => select(i)}
                 >
                   <span>{i + 1}</span>
                 </button>

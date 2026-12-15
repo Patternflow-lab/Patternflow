@@ -454,12 +454,9 @@ export default function KitFx({ boot, rst, reducedMotion }: Props) {
       el.dataset.on = on ? "1" : "0";
       el.dataset.active = active ? "1" : "0";
     };
-    // Of the two ports the marked one is the one the step is about: USB, the
-    // port the cable goes into — except on the Audio guide's "leave the right
-    // port empty", whose card and warning are about UART (scenes/audio.ts).
-    const uartMarked = micPortStep(page, scene, step);
-    setTag("usb", tagsOn.has("usb"), !uartMarked);
-    setTag("uart", tagsOn.has("uart"), uartMarked);
+    // Only light a port when the reader should plug something into it.
+    setTag("usb", tagsOn.has("usb"), !micPortStep(page, scene, step));
+    setTag("uart", tagsOn.has("uart"));
     setTag("boot", tagsOn.has("boot"), bootDown);
     setTag("rst", tagsOn.has("rst"), rstDown);
 

@@ -18,6 +18,7 @@ import { readingOrder, type Stop } from "./ui/reading";
 import GuideLink from "./world/GuideLink";
 import { useGuidePage } from "./world/usePage";
 import Later, { arrived, arrivedByHistory, whenQuiet } from "./ui/Later";
+import { AudioRoutes, AudioStatus, MappingLink, MidiMap } from "./ui/AudioGuide";
 import { LabLink, LabPath, LabTransfer } from "./ui/LabGuide";
 import OriginControls from "./ui/OriginControls";
 import Preloader from "./ui/Preloader";
@@ -253,8 +254,9 @@ function Step({
   const ui = COPY[lang].ui;
   // Steps count from 1 where people see them: #flash-3 is the third.
   const anchor = `${scene}-${index + 1}`;
-  const transfer = scene === "lab" && index === 6;
-  const warnFirst = Boolean(current) || transfer;
+  const transfer = anchor === "lab-7";
+  const troubleshoot = anchor === "browser-3" || anchor === "mic-7";
+  const warnFirst = Boolean(current) || transfer || page === "audio";
   return (
     <article
       id={anchor}
@@ -277,11 +279,14 @@ function Step({
         <h3 className={styles.stepTitle}>{copy.title}</h3>
         {page === "play" && scene === "knobs" && index === 1 && <OriginControls lang={lang} panel="knobs" />}
         {warnFirst && copy.warn && <p className={styles.warn}>{copy.warn}</p>}
+        {anchor === "midi-3" && <MidiMap lang={lang} />}
         {transfer ? <LabTransfer lang={lang} instructions={copy.body} /> : copy.body.map((p, i) => (
           <p key={i} className={styles.body}>
-            {p}
+            {troubleshoot ? <AudioStatus text={p} /> : p}
           </p>
         ))}
+        {anchor === "edition-3" && <AudioRoutes lang={lang} />}
+        {anchor === "mic-6" && <MappingLink lang={lang} />}
         {!warnFirst && copy.warn && <p className={styles.warn}>{copy.warn}</p>}
         {scene === "lab" && index > 0 && (
           <div className={styles.offDesk}><LabLink lang={lang} /></div>
@@ -561,6 +566,7 @@ export default function GuideExperience({ lang, page = "play" }: { lang: GuideLa
                           <a href={`#${c.id}`}>{c.label}</a>
                         </li>
                       ))}
+                      {gi === 1 && <li><MappingLink lang={lang} /></li>}
                     </ul>
                   </div>
                 ))}
