@@ -44,7 +44,11 @@ const REARM = [52000, 39000, 29000, 20500, 14000, 10200, 7400, 5400, 4000];
 // a set trap, 6 x 4 LEDs, top row first: 0 floor, 1 wood, 2 dark wood, 3 steel, 4 spring, 5 brass
 const TRAP_SET = [3, 3, 3, 3, 3, 3, 1, 4, 1, 1, 4, 1, 1, 1, 5, 5, 1, 1, 2, 1, 1, 1, 1, 2];
 const TRAP_SPRUNG = [2, 1, 1, 1, 1, 2, 1, 4, 1, 1, 4, 1, 1, 1, 5, 5, 1, 1, 3, 3, 3, 3, 3, 3];
-const MAT = [0, 0, 0, 150, 116, 74, 104, 76, 46, 168, 170, 178, 96, 96, 104, 186, 146, 64];
+// and a snapped trap in the same materials, darker: the spent floor recedes
+const MAT = [
+  0, 0, 0, 150, 116, 74, 104, 76, 46, 168, 170, 178, 96, 96, 104, 186, 146, 64,
+  0, 0, 0, 84, 64, 42, 58, 42, 28, 110, 112, 120, 56, 56, 62, 112, 88, 40,
+];
 const BALL = [
   [236, 233, 222],
   [250, 128, 34],
@@ -596,6 +600,7 @@ export function draw(display, params) {
   // the traps
   for (let t = 0; t < NT; t++) {
     const pat = st.ts[t] === 0 ? TRAP_SET : TRAP_SPRUNG;
+    const mo = st.ts[t] === 0 ? 0 : 18;
     const x0 = (st.tx[t] >> 16) - 3;
     const y0 = (st.ty[t] >> 16) - 2;
     for (let v = 0; v < 4; v++) {
@@ -607,9 +612,9 @@ export function draw(display, params) {
         const m = pat[v * 6 + u];
         if (m === 0) continue;
         const p = (py * W + px) * 3;
-        A[p] = MAT[m * 3];
-        A[p + 1] = MAT[m * 3 + 1];
-        A[p + 2] = MAT[m * 3 + 2];
+        A[p] = MAT[mo + m * 3];
+        A[p + 1] = MAT[mo + m * 3 + 1];
+        A[p + 2] = MAT[mo + m * 3 + 2];
       }
     }
     // a 1-LED shadow under the trap's far edge

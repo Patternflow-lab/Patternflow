@@ -64,7 +64,8 @@ static const int8_t SEAT[5][10] = {
 static const int REARM[9] = {52000, 39000, 29000, 20500, 14000, 10200, 7400, 5400, 4000};
 static const uint8_t TRAP_SET[24] = {3, 3, 3, 3, 3, 3, 1, 4, 1, 1, 4, 1, 1, 1, 5, 5, 1, 1, 2, 1, 1, 1, 1, 2};
 static const uint8_t TRAP_SPRUNG[24] = {2, 1, 1, 1, 1, 2, 1, 4, 1, 1, 4, 1, 1, 1, 5, 5, 1, 1, 3, 3, 3, 3, 3, 3};
-static const uint8_t MAT[18] = {0, 0, 0, 150, 116, 74, 104, 76, 46, 168, 170, 178, 96, 96, 104, 186, 146, 64};
+static const uint8_t MAT[36] = {0, 0, 0, 150, 116, 74, 104, 76, 46, 168, 170, 178, 96, 96, 104, 186, 146, 64,
+                                0, 0, 0, 84,  64,  42, 58,  42, 28, 110, 112, 120, 56, 56, 62,  112, 88,  40};
 static const uint8_t BALL[2][3] = {{236, 233, 222}, {250, 128, 34}};
 
 // knobs, opening where the Lab opens them
@@ -607,6 +608,7 @@ void draw() {
 
   for (int t = 0; t < NT; t++) {
     const uint8_t* pat = ts[t] == 0 ? TRAP_SET : TRAP_SPRUNG;
+    const int mo = ts[t] == 0 ? 0 : 18;
     const int x0 = (tx[t] >> 16) - 3;
     const int y0 = (ty[t] >> 16) - 2;
     for (int v = 0; v < 4; v++) {
@@ -618,9 +620,9 @@ void draw() {
         const int m = pat[v * 6 + u];
         if (m == 0) continue;
         const int p = (py * W + px) * 3;
-        A[p] = MAT[m * 3];
-        A[p + 1] = MAT[m * 3 + 1];
-        A[p + 2] = MAT[m * 3 + 2];
+        A[p] = MAT[mo + m * 3];
+        A[p + 1] = MAT[mo + m * 3 + 1];
+        A[p + 2] = MAT[mo + m * 3 + 2];
       }
     }
     const int sy = y0 + 4;
