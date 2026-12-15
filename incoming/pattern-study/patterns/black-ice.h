@@ -365,7 +365,7 @@ static void habit() {
   const int32_t k = k1s;
   if (k < 0) {
     const int32_t m = -k;
-    HAB[0] = 300 + ((m * 600) >> 12);
+    HAB[0] = 300 + ((m * 100) >> 12);
     HAB[1] = 700 + ((m * 1900) >> 12);
     HAB[2] = 40 - ((m * 28) >> 12);
     HAB[3] = 70 - ((m * 46) >> 12);
