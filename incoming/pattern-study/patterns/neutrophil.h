@@ -57,6 +57,7 @@ constexpr int32_t MINB = 3;      // bacteria drift in, a few together, while few
 constexpr int32_t NGR = 16;      // granules in a white cell
 constexpr int32_t RPN = 660;
 constexpr int32_t HZR = 8;   // the scent's sprite reaches this many LEDs at most
+constexpr int32_t FOG = 96;  // the scent never lights green past this
 constexpr int32_t RM = 16;   // a white cell is drawn over a box this many LEDs each way at most
 constexpr int32_t NSQ = 1024;
 constexpr int32_t BPN = 330;
@@ -647,6 +648,25 @@ static inline void add(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, in
   p[1] = (uint8_t)(G > 255 ? 255 : G);
   p[2] = (uint8_t)(B > 255 ? 255 : B);
 }
+// a rod lights a pixel to its own colour and no further, so a heap of them stays green
+static inline void lit(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, int32_t a) {
+  uint8_t* p = at(x, y);
+  const int32_t R = (r * a) >> 8;
+  const int32_t G = (g * a) >> 8;
+  const int32_t B = (b * a) >> 8;
+  if (R > p[0]) p[0] = (uint8_t)R;
+  if (G > p[1]) p[1] = (uint8_t)G;
+  if (B > p[2]) p[2] = (uint8_t)B;
+}
+// the scent piles up where bacteria crowd but never past a dim green
+static inline void fog(int32_t x, int32_t y, int32_t a) {
+  uint8_t* p = at(x, y);
+  int32_t G = p[1] + ((140 * a) >> 8);
+  if (G > FOG) G = FOG;
+  p[0] = (uint8_t)((G * 73) >> 8);
+  p[1] = (uint8_t)G;
+  p[2] = (uint8_t)((G * 164) >> 8);
+}
 static inline void mix(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, int32_t a) {
   uint8_t* p = at(x, y);
   p[0] = (uint8_t)(p[0] + (((r - p[0]) * a) >> 8));
@@ -678,7 +698,7 @@ static void haze(int32_t j) {
   for (int32_t v = -R; v <= R; v++) {
     const int32_t row = (v + HZR) * (2 * HZR + 1) + HZR;
     const int32_t e = HZX[v + HZR];
-    for (int32_t u = -e; u <= e; u++) add(X0 + u, Y0 + v, 40, 140, 90, (HZ[row + u] * a) >> 8);
+    for (int32_t u = -e; u <= e; u++) fog(X0 + u, Y0 + v, (HZ[row + u] * a) >> 8);
   }
 }
 
@@ -730,7 +750,7 @@ static void rod(int32_t cx, int32_t cy, int32_t ang, int32_t len, int32_t r, int
       if (n >= BPN) continue;
       int32_t I = BP[n];
       if (pinch > 0 && t > -6 && t < 6) I = (I * (256 - pinch)) >> 8;
-      add(X0 + u, Y0 + v, r, g, b, (I * a) >> 8);
+      lit(X0 + u, Y0 + v, r, g, b, (I * a) >> 8);
     }
   }
 }

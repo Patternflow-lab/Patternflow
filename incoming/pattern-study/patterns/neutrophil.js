@@ -41,6 +41,7 @@ const NGR = 16; // granules in a white cell
 const BUMP = [256, 220, 140, 60]; // a veil across its radii
 const RPN = 660;
 const HZR = 8; // the scent's sprite reaches this many LEDs at most
+const FOG = 96; // the scent never lights green past this
 const RM = 16; // a white cell is drawn over a box this many LEDs each way at most
 const NSQ = 1024;
 const BPN = 330;
@@ -749,6 +750,25 @@ function add(x, y, r, g, b, a) {
   FB[p + 1] = G > 255 ? 255 : G;
   FB[p + 2] = B > 255 ? 255 : B;
 }
+// a rod lights a pixel to its own colour and no further, so a heap of them stays green
+function lit(x, y, r, g, b, a) {
+  const p = (((y & (H - 1)) * W + (x & (W - 1))) * 3) | 0;
+  const R = (r * a) >> 8;
+  const G = (g * a) >> 8;
+  const B = (b * a) >> 8;
+  if (R > FB[p]) FB[p] = R;
+  if (G > FB[p + 1]) FB[p + 1] = G;
+  if (B > FB[p + 2]) FB[p + 2] = B;
+}
+// the scent piles up where bacteria crowd but never past a dim green
+function fog(x, y, a) {
+  const p = (((y & (H - 1)) * W + (x & (W - 1))) * 3) | 0;
+  let G = FB[p + 1] + ((140 * a) >> 8);
+  if (G > FOG) G = FOG;
+  FB[p] = (G * 73) >> 8;
+  FB[p + 1] = G;
+  FB[p + 2] = (G * 164) >> 8;
+}
 function mix(x, y, r, g, b, a) {
   const p = (((y & (H - 1)) * W + (x & (W - 1))) * 3) | 0;
   FB[p] += ((r - FB[p]) * a) >> 8;
@@ -784,7 +804,7 @@ function haze(st, j) {
   for (let v = -R; v <= R; v++) {
     const row = (v + HZR) * (2 * HZR + 1) + HZR;
     const e = HZX[v + HZR];
-    for (let u = -e; u <= e; u++) add(X0 + u, Y0 + v, 40, 140, 90, (HZ[row + u] * a) >> 8);
+    for (let u = -e; u <= e; u++) fog(X0 + u, Y0 + v, (HZ[row + u] * a) >> 8);
   }
 }
 
@@ -836,7 +856,7 @@ function rod(cx, cy, ang, len, r, g, b, a, pinch) {
       if (n >= BPN) continue;
       let I = BP[n];
       if (pinch > 0 && t > -6 && t < 6) I = (I * (256 - pinch)) >> 8;
-      add(X0 + u, Y0 + v, r, g, b, (I * a) >> 8);
+      lit(X0 + u, Y0 + v, r, g, b, (I * a) >> 8);
     }
   }
 }
