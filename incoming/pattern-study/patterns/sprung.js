@@ -360,7 +360,7 @@ function step(st, ms, drops) {
           if (up < VREST) {
             st.bs[i] = 2;
             st.bvz[i] = 0;
-            st.bl[i] = 5000 + (rnd() % 6000);
+            st.bl[i] = 2500 + (rnd() % 3000);
           } else st.bvz[i] = up;
         }
       }

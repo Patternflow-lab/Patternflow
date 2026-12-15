@@ -375,7 +375,7 @@ static void step(int ms, bool drops) {
           if (up < VREST) {
             bs[i] = 2;
             bvz[i] = 0;
-            bl[i] = (int16_t)(5000 + (int)(rnd() % 6000u));
+            bl[i] = (int16_t)(2500 + (int)(rnd() % 3000u));
           } else {
             bvz[i] = (int16_t)up;
           }
