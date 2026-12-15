@@ -42,7 +42,7 @@ constexpr int N = W * H;
 constexpr int32_t STEP = 20;
 constexpr int NP = 64;
 constexpr int NS = 96;
-constexpr int MSH = 2;
+constexpr int MSH = 3;
 constexpr int GW = 16;
 constexpr int GH = 32;
 constexpr int NG = GW * GH;
@@ -217,6 +217,9 @@ static int32_t pspin[NP];
 static int32_t np = 0;
 static uint8_t act[NP];
 static int32_t na = 0;
+static uint8_t ord[NP];
+static int32_t sy[NP];
+static uint8_t rnk[NP];
 static uint8_t occ[NG];
 static int32_t prad[NP], pinv[NP];
 static uint8_t gx[NS], gy[NS], ga[NS];
@@ -319,7 +322,10 @@ void setup() {
     pspin[p] = 0;
   }
   np = 0;
-  for (int p = 0; p < NP; p++) act[p] = 0;
+  for (int p = 0; p < NP; p++) {
+    act[p] = ord[p] = rnk[p] = 0;
+    sy[p] = 0;
+  }
   na = 0;
   for (int c = 0; c < NG; c++) occ[c] = 0;
   for (int p = 0; p < NP; p++) prad[p] = pinv[p] = 0;
@@ -373,7 +379,7 @@ static void newShower() {
   int32_t lo, hi;
   spanOf(sdx[s], sdy[s], &lo, &hi);
   sramp[s] = lerp3(k1, 48, 12, 3) << 8;
-  const int32_t len = lerp3(k1, 760, 240, 110);
+  const int32_t len = lerp3(k1, 600, 100, 90);
   slen[s] = (len + rndi(len)) << 8;
   stail[s] = lerp3(k1, 120, 40, 14) << 8;
   speak[s] = lerp3(k1, 70, 160, 255) - rndi(30);
@@ -483,10 +489,10 @@ static int coverAt(int32_t x, int32_t y) {
 
 static void drops() {
   const int32_t k1 = k1s;
-  const int32_t rate = lerp3(k1, 110, 64, 48);
+  const int32_t rate = lerp3(k1, 30, 18, 18);
   const int32_t size = lerp3(k1, 0, 110, 255);
-  const int32_t ac = 50 + ((size * 150) >> 8);
-  const int32_t ae = 12 + ((size * 98) >> 8);
+  const int32_t ac = 30 + ((size * 110) >> 8);
+  const int32_t ae = 8 + ((size * 60) >> 8);
   const int32_t ad = size > 170 ? ((size - 170) * 150) >> 8 : 0;
   for (int c = 0; c < NG; c++) {
     const int32_t v = ri[c];
@@ -634,12 +640,25 @@ static void lights() {
 static void people() {
   const int32_t k2 = k2s;
   const int32_t k3 = k3s;
-  const int32_t want = 3 + ((k2 * 9) >> 12);
+  const int32_t want = 3 + ((k2 * 7) >> 12);
   if (np < want && rndi(12) == 0) spawn();
   lights();
   const int32_t stopP = k3 < -3600 ? 0 : ((k3 + 4096) * 3) >> 12;
   listPeople();
   const int32_t n = na;
+  for (int k = 0; k < n; k++) {
+    const int p = act[k];
+    const int32_t yy = py[p];
+    int j = k;
+    while (j > 0 && sy[j - 1] > yy) {
+      ord[j] = ord[j - 1];
+      sy[j] = sy[j - 1];
+      j--;
+    }
+    ord[j] = (uint8_t)p;
+    sy[j] = yy;
+  }
+  for (int j = 0; j < n; j++) rnk[ord[j]] = (uint8_t)j;
   for (int k = 0; k < n; k++) {
     const int p = act[k];
     const int32_t dir = pdir[p];
@@ -686,8 +705,12 @@ static void people() {
     }
     int32_t side = 0;
     bool blocked = false;
-    for (int kq = 0; kq < n; kq++) {
-      const int q = act[kq];
+    int ja = rnk[p];
+    while (ja > 0 && sy[ja - 1] >= y - 6400) ja--;
+    int jb = rnk[p] + 1;
+    while (jb < n && sy[jb] <= y + 6400) jb++;
+    for (int jq = ja; jq < jb; jq++) {
+      const int q = ord[jq];
       if (q == p || !pon[q]) continue;
       const int32_t dx = px[q] - x;
       const int32_t ahead = (py[q] - y) * dir;
@@ -859,12 +882,14 @@ static void light() {
   int32_t sun = k4 <= -1200 ? 0 : ((k4 + 1200) * 256) / 5296;
   const int32_t thin = k4 > 0 ? (k4 * 150) >> 12 : 0;
   sun = (sun * (256 - ((cloud * (256 - thin)) >> 8))) >> 8;
-  LG = 212 + (((k4 + 4096) * 20) >> 12) + ((sun * 30) >> 8) - ((cloud * 40) >> 8);
-  LWR = (sun * 14) >> 8;
+  const int32_t sky = noise1(seed ^ 0x7f4a7c15u, now, 9) - 128;
+  LG = 212 + (((k4 + 4096) * 20) >> 12) + ((sun * 30) >> 8) - ((cloud * 40) >> 8) + ((sky * 44) >> 8);
+  LWR = ((sun * 14) >> 8) + ((sky * 6) >> 8);
   LWB = ((sun * 16) >> 8) - ((cloud * 12) >> 8);
   SHX = 3 * sun;
   SHY = 4 * sun;
   SHA = (sun * 150) >> 8;
+  if (SHA < 24) SHA = 0;
   LA = 160;
   LK = 70 + ((sun * 90) >> 8);
   const int32_t key = (LG << 12) | ((LWR + 32) << 6) | (LWB + 32);

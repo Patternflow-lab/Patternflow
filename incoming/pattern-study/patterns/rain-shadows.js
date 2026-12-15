@@ -24,7 +24,7 @@ const N = W * H;
 const STEP = 20; // ms a step
 const NP = 64; // people at most
 const NS = 96; // glints of drops on umbrellas
-const MSH = 2; // showers at once
+const MSH = 3; // showers at once
 const GW = 16; // the rain grid, cells of 4 x 4 LEDs
 const GH = 32;
 const NG = GW * GH;
@@ -261,6 +261,9 @@ function newState() {
     np: 0,
     act: new Uint8Array(NP), // who is out, in order
     na: 0,
+    ord: new Uint8Array(NP), // the same by where they stand up the street
+    sy: new Int32Array(NP),
+    rank: new Uint8Array(NP),
     occ: new Uint8Array(NG), // 1 on the rain cells someone stands under
     prad: new Int32Array(NP), // this frame's room of each, Q8 LEDs
     pinv: new Int32Array(NP), // and 2^24 over its square in Q4
@@ -327,7 +330,7 @@ function newShower(st) {
   st.sdy[s] = SIN[ai];
   const [lo] = spanOf(st.sdx[s], st.sdy[s]);
   st.sramp[s] = lerp3(k1, 48, 12, 3) << 8;
-  const len = lerp3(k1, 760, 240, 110);
+  const len = lerp3(k1, 600, 100, 90);
   st.slen[s] = (len + rndi(len)) << 8;
   st.stail[s] = lerp3(k1, 120, 40, 14) << 8;
   st.speak[s] = lerp3(k1, 70, 160, 255) - rndi(30);
@@ -446,10 +449,10 @@ function coverAt(st, x, y) {
 
 function drops(st) {
   const k1 = st.k1s;
-  const rate = lerp3(k1, 110, 64, 48);
+  const rate = lerp3(k1, 30, 18, 18);
   const size = lerp3(k1, 0, 110, 255);
-  const ac = 50 + ((size * 150) >> 8);
-  const ae = 12 + ((size * 98) >> 8);
+  const ac = 30 + ((size * 110) >> 8);
+  const ae = 8 + ((size * 60) >> 8);
   const ad = size > 170 ? ((size - 170) * 150) >> 8 : 0;
   const ri = st.ri;
   for (let c = 0; c < NG; c++) {
@@ -603,13 +606,30 @@ function lights(st) {
 function people(st) {
   const k2 = st.k2s;
   const k3 = st.k3s;
-  const want = 3 + ((k2 * 9) >> 12);
+  const want = 3 + ((k2 * 7) >> 12);
   if (st.np < want && rndi(12) === 0) spawn(st);
   lights(st);
   const stopP = k3 < -3600 ? 0 : ((k3 + 4096) * 3) >> 12; // in 10000ths a step
   listPeople(st);
   const act = st.act;
   const na = st.na;
+  // the same people by where they stand up the street, so each looks only at those near
+  const ord = st.ord;
+  const sy = st.sy;
+  const rank = st.rank;
+  for (let k = 0; k < na; k++) {
+    const p = act[k];
+    const yy = st.py[p];
+    let j = k;
+    while (j > 0 && sy[j - 1] > yy) {
+      ord[j] = ord[j - 1];
+      sy[j] = sy[j - 1];
+      j--;
+    }
+    ord[j] = p;
+    sy[j] = yy;
+  }
+  for (let j = 0; j < na; j++) rank[ord[j]] = j;
   for (let k = 0; k < na; k++) {
     const p = act[k];
     const dir = st.pdir[p];
@@ -661,8 +681,12 @@ function people(st) {
     // the people around them
     let side = 0;
     let blocked = false;
-    for (let kq = 0; kq < na; kq++) {
-      const q = act[kq];
+    let ja = rank[p];
+    while (ja > 0 && sy[ja - 1] >= y - 6400) ja--;
+    let jb = rank[p] + 1;
+    while (jb < na && sy[jb] <= y + 6400) jb++;
+    for (let jq = ja; jq < jb; jq++) {
+      const q = ord[jq];
       if (q === p || !st.pon[q]) continue;
       const dx = st.px[q] - x;
       const ahead = (st.py[q] - y) * dir;
@@ -846,13 +870,15 @@ function light(st) {
   // a high sun breaks through the shower cloud, so the rain falls in sunshine and the umbrellas throw shadows
   const thin = k4 > 0 ? (k4 * 150) >> 12 : 0;
   sun = (sun * (256 - ((cloud * (256 - thin)) >> 8))) >> 8;
-  // a heavy cloud dims the street and cools it
-  LG = 212 + ((k4 + 4096) * 20 >> 12) + ((sun * 30) >> 8) - ((cloud * 40) >> 8);
-  LWR = (sun * 14) >> 8;
+  // the sky brightens and darkens over a couple of minutes, and a heavy cloud dims the street and cools it
+  const sky = noise1(st.seed ^ 0x7f4a7c15, st.now, 9) - 128;
+  LG = 212 + ((k4 + 4096) * 20 >> 12) + ((sun * 30) >> 8) - ((cloud * 40) >> 8) + ((sky * 44) >> 8);
+  LWR = ((sun * 14) >> 8) + ((sky * 6) >> 8);
   LWB = ((sun * 16) >> 8) - ((cloud * 12) >> 8);
   SHX = 3 * sun;
   SHY = 4 * sun;
   SHA = (sun * 150) >> 8;
+  if (SHA < 24) SHA = 0; // a shadow fainter than a tenth is not worth drawing
   LA = 160;
   LK = 70 + ((sun * 90) >> 8);
   const key = (LG << 12) | ((LWR + 32) << 6) | (LWB + 32);
