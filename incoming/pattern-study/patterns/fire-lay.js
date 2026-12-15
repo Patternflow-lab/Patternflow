@@ -304,6 +304,7 @@ function newState() {
     full: 1,
     refuel: 0,
     bed: 2400,
+    choke: 0, // how little air the pile gets, 0..232
     top: GY,
     // logs
     da: new Int32Array(ND), // 0 none, 1 in the fire, 2 lifted out
@@ -355,7 +356,7 @@ function lerpK(tab, k) {
   return tab[i] + (((tab[i + 1] - tab[i]) * f) >> 13);
 }
 
-const GAPS = [0, 30, 80, 150, 220, 300, 460, 700, 1100, 1700, 2400]; // bottom gap, 256ths of an LED, by Spacing
+const GAPS = [0, 30, 80, 150, 220, 300, 480, 760, 1250, 2000, 3000]; // bottom gap, 256ths of an LED, by Spacing
 const MOIST = [0, 0, 0, 0, 200, 700, 1400, 2200, 3000, 3600, 4096]; // a new log's water, by Damp
 const POPS = [90, 70, 52, 38, 26, 18, 12, 8, 5, 3, 2]; // sparks popping, by Damp
 const BUOY = [4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13]; // flame lift a step, by Draught
@@ -595,7 +596,9 @@ function step(st) {
       }
     }
   }
-  // every pair of facing logs
+  // every pair of facing logs; the air the bottom gaps let into the pile feeds the wedges between logs that touch
+  const air = FE[Math.min(80, lerpK(GAPS, st.k1) >> 5)];
+  st.choke = 256 - air;
   for (let a = 0; a < ND; a++) {
     if (st.da[a] !== 1) continue;
     const ra = st.dr[a] >> 8;
@@ -616,8 +619,10 @@ function step(st) {
       st.dt[a] += (f * tb) >> 14;
       st.dt[b] += (f * ta) >> 14;
       // two logs resting on each other flame in the wedge either side of where they touch
-      const s = ((g <= 0 ? 150 : (f * FE[gi]) >> 8) * Math.max(0, Math.min(ta, tb) - 1800)) >> 8;
+      const s = ((g <= 0 ? (150 * (40 + air)) >> 8 : (f * FE[gi]) >> 8) * Math.max(0, Math.min(ta, tb) - 1800)) >> 8;
       if (s <= 0) continue;
+      // a choked pile smokes from its wedges
+      if (g <= 0 && air < 160 && rndInt(st, 4096) < (160 - air) * 6) emit(st, st.dx[a] + ((ex * ra) / d | 0), st.dy[a] + ((ey * ra) / d | 0), 0, -256, 256, 0, 0, 1600, 1);
       const nx = ((ex * 256) / d) | 0;
       const ny = ((ey * 256) / d) | 0;
       const gx = st.dx[a] + (((ra + (Math.max(0, g) >> 1)) * nx) >> 8);
@@ -965,7 +970,8 @@ export function draw(display, params) {
           // char, crazed, its cracks glowing by the log's heat; the very rim glows most
           const cr = CRACK[((y + oy) & 31) * 32 + ((x + ox) & 31)];
           // the char glows where flame or bed is on it, and goes dark where nothing faces it
-          const near = Math.min(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0));
+          // a choked pile glows from inside
+          const near = Math.min(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0) + (st.choke >> 1));
           let e = (((cr * glow) >> 8) * (96 + (near >> 1) + (near >> 2))) >> 8;
           if (rim < 28) e = Math.max(e, (((glow * (28 - rim) * 9) >> 8) * near) >> 8);
           if (e > 255) e = 255;

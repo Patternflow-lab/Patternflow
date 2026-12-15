@@ -51,7 +51,7 @@ constexpr int32_t NS = 128;
 constexpr int32_t BW = 16;
 constexpr int32_t BH = 32;
 
-static const int32_t GAPS[11] = {0, 30, 80, 150, 220, 300, 460, 700, 1100, 1700, 2400};
+static const int32_t GAPS[11] = {0, 30, 80, 150, 220, 300, 480, 760, 1250, 2000, 3000};
 static const int32_t MOIST[11] = {0, 0, 0, 0, 200, 700, 1400, 2200, 3000, 3600, 4096};
 static const int32_t POPS[11] = {90, 70, 52, 38, 26, 18, 12, 8, 5, 3, 2};
 static const int32_t BUOY[11] = {4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13};
@@ -100,6 +100,7 @@ static bool inited = false;
 static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float spacingK = 0.0f, logsK = 2.0f, dampK = 0.0f, draughtK = 0.06f;
+static int32_t choke = 0;
 static int32_t fk4 = -99999, steps = 0, nLogs = 5, full = 1, refuel = 0, bed = 2400, topY = GY;
 static int32_t da[ND], dx[ND], dy[ND], dpx[ND], dpy[ND], dr[ND], dt[ND], dm[ND], dc[ND], dl[ND], dsd[ND];
 static int32_t pn = 0;
@@ -386,6 +387,8 @@ static void step() {
     }
   }
   // every pair of facing logs
+  const int32_t air = FE[imin(80, lerpK(GAPS, k1V) >> 5)];
+  choke = 256 - air;
   for (int32_t a = 0; a < ND; a++) {
     if (da[a] != 1) continue;
     const int32_t ra = dr[a] >> 8;
@@ -405,8 +408,9 @@ static void step() {
       const int32_t tb = dt[b];
       dt[a] += (f * tb) >> 14;
       dt[b] += (f * ta) >> 14;
-      const int32_t s = ((g <= 0 ? 150 : (f * FE[gi]) >> 8) * imax(0, imin(ta, tb) - 1800)) >> 8;
+      const int32_t s = ((g <= 0 ? (150 * (40 + air)) >> 8 : (f * FE[gi]) >> 8) * imax(0, imin(ta, tb) - 1800)) >> 8;
       if (s <= 0) continue;
+      if (g <= 0 && air < 160 && rndInt(4096) < (160 - air) * 6) emit(dx[a] + (ex * ra) / d, dy[a] + (ey * ra) / d, 0, -256, 256, 0, 0, 1600, 1);
       const int32_t nx = (ex * 256) / d;
       const int32_t ny = (ey * 256) / d;
       const int32_t gx = dx[a] + (((ra + (imax(0, g) >> 1)) * nx) >> 8);
@@ -759,6 +763,7 @@ void setup() {
   bed = 2400;
   topY = GY;
   fk4 = -99999;
+  choke = 0;
   inited = false;
   tacc = 0;
 }
@@ -983,7 +988,7 @@ void draw() {
         int32_t r, g, b;
         if (rim < ch16) {
           const int32_t cr = CRACK[((y + oy) & 31) * 32 + ((x + ox) & 31)];
-          const int32_t near = imin(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0));
+          const int32_t near = imin(256, 40 + (gl >> 3) + (y >= GROUND - 3 ? 120 : 0) + (choke >> 1));
           int32_t e = (((cr * glow) >> 8) * (96 + (near >> 1) + (near >> 2))) >> 8;
           if (rim < 28) e = imax(e, (((glow * (28 - rim) * 9) >> 8) * near) >> 8);
           if (e > 255) e = 255;
