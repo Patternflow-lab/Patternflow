@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Clasp=-1..1, Leaves=0..4, Gnats=-1..1, Dew=-1..1
 //
-// Knob 1: Clasp. How far a leaf goes round what it caught. At -1 only the tentacles bend in and the leaf stays straight; at the opening the leaf above the catch folds over it in a half turn; at 1 it rolls up round it in a coil of more than a turn.
+// Knob 1: Clasp. How far a leaf goes round what it caught, and how far every tip stays curled. At -1 only the tentacles bend in and the leaves stand straight; at the opening the leaf above the catch folds over it in a half turn and the tips lean in a little; at 1 it rolls up round the catch in a coil of more than a turn and every tip is a crook.
 // Knob 2: Leaves. How many leaves stand up from the pot: two at 0, seven at the opening, fourteen at 4.
 // Knob 3: Gnats. How many gnats are about: one at -1, three at the opening, fourteen at 1, so at 1 most leaves are folded on a catch.
 // Knob 4: Dew. How much glue each tentacle holds. At -1 the beads are small and dull and few gnats stick; at the opening each is a bright point; at 1 they are fat and run together into a glowing beaded edge and nearly every gnat that touches one stays.

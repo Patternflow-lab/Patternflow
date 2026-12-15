@@ -11,13 +11,16 @@
 //
 // Cost. Everything is integer. A step walks fourteen leaves of 24 segments
 // and 72 tentacles each, and the gnats test only the spine points of leaves
-// that have nothing yet. A frame copies the background into three 16-bit
-// buffers, adds each leaf as two lines of points and each tentacle as three
-// points and a bead, then reads the eye's curve from a table. The arctangent
-// a bending tentacle needs comes from a table built from the sine table.
-// No libm call runs after setup(); setup() takes 72 KB from PFMem (three
-// light buffers and three bytes of background) and the statics come to
-// about 22 KB.
+// that have nothing yet. A frame works out the sun on a grid of 17 x 33
+// nodes, copies the background into three 16-bit buffers, adds each leaf as
+// one line of points and each edge tentacle as two points and a bead, then
+// reads the eye's curve from a table. A point of light away from the edges
+// takes the fast path without bounds checks. The arctangent a bending
+// tentacle needs comes from a table built from the sine table. The board
+// estimate is 7.2 ms at the opening and 10.9 ms with fourteen leaves and
+// fourteen gnats. No libm call runs after setup(); setup() takes 72 KB from
+// PFMem (three light buffers and three bytes of background) and the statics
+// come to about 28 KB.
 
 #pragma once
 #include <Arduino.h>
