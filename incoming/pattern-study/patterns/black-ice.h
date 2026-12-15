@@ -61,20 +61,25 @@ int32_t SIN[1024];
 uint8_t WT[160];
 uint8_t TA[256];
 uint8_t TB[64];
-uint8_t CR[256], CG[256], CB[256];
+int32_t CP[256];
 uint8_t GL[1024];
+int32_t GLP[1024];
 
 uint16_t* BIRTH = nullptr; // the step a crack passed each LED
 uint8_t* WGT = nullptr;    // how much of that crack lies on the LED
 uint8_t* IDM = nullptr;    // which crack it was
-uint8_t* BASE = nullptr;   // the ice itself, worked out once
-uint8_t* FB = nullptr;
+int32_t* BASEP = nullptr;  // the ice itself, worked out once, ten bits a colour
+int32_t* BG = nullptr;     // the ice with the moon's glint on it, a few rows brought up to date each step
+uint8_t* GLV = nullptr;    // how bright the glint is on each LED
 uint8_t* NZ = nullptr;     // smooth noise that tiles, 64 by 64
+uint8_t* SA = nullptr;     // the snow's streamers, slanted, tiling every 256 rows
+uint8_t* SB = nullptr;     // its finer drift, tiling every 128 rows
 
 static int32_t REL[GW * GH];
 static int32_t TX[MT], TY[MT], TAN[MT], TL[MT], TWD[MT], TID[MT], TT[MT], TBR[MT];
 static int32_t HX[NH], HY[NH], HR[NH], HS[NH], HT[NH];
-static int32_t DX2[W], DY2[H];
+static int32_t HB[NH * 4];
+static int32_t HD[NH * 169];
 static int32_t HAB[6];
 
 static uint32_t rs = 1;
@@ -86,11 +91,11 @@ static int32_t k1s = 0, k2s = 2048, k3s = 0, k4s = 0;
 static int32_t na = 0, nth = 65536;
 static int32_t nt = 0;
 static int32_t cid = 1;
-static int32_t sweep = 0;
+static int32_t sweep = 0, gsweep = 0;
 static int32_t br = 0, bth = 65536;
-static int32_t pc1 = 0, pc2 = 0, pg1 = 0, pg2 = 0, pw1 = 0, pw2 = 0;
+static int32_t pc1 = 0, pc2 = 0, pg1 = 0, pg2 = 0, pw1 = 0;
 static int32_t axisA = 0;
-static int32_t offU = 0;
+static int32_t offA = 0, offB = 0;
 
 static inline uint32_t rnd() {
   uint32_t x = rs;
@@ -112,6 +117,20 @@ static int32_t isqrt(int32_t n) {
     y = (x + n / x) >> 1;
   }
   return x;
+}
+
+// the noise between its cells, at a and c in sixteenths of a cell
+static int32_t nzAt(int32_t a, int32_t c) {
+  const int32_t ia = (a >> 4) & 63;
+  const int32_t fa = (a & 15) << 2;
+  const int32_t ic = (c >> 4) & 63;
+  const int32_t fc = (c & 15) << 2;
+  const int32_t ia1 = (ia + 1) & 63;
+  const int32_t r0 = ic * 64;
+  const int32_t r1 = ((ic + 1) & 63) * 64;
+  const int32_t v0 = NZ[r0 + ia] * 64 + (NZ[r0 + ia1] - NZ[r0 + ia]) * fa;
+  const int32_t v1 = NZ[r1 + ia] * 64 + (NZ[r1 + ia1] - NZ[r1 + ia]) * fa;
+  return (v0 * 64 + (v1 - v0) * fc) >> 12;
 }
 
 static void tables() {
@@ -140,14 +159,16 @@ static void tables() {
     TB[i] = (uint8_t)(v < 0 ? 0 : v);
   }
   for (int c = 0; c < 256; c++) {
-    CR[c] = (uint8_t)((c * (120 + ((c * 135) >> 8))) >> 8);
-    CG[c] = (uint8_t)((c * (180 + ((c * 75) >> 8))) >> 8);
-    CB[c] = (uint8_t)((c * (232 + ((c * 23) >> 8))) >> 8);
+    const int32_t r = (c * (120 + ((c * 135) >> 8))) >> 8;
+    const int32_t g = (c * (180 + ((c * 75) >> 8))) >> 8;
+    const int32_t b = (c * (232 + ((c * 23) >> 8))) >> 8;
+    CP[c] = r | (g << 10) | (b << 20);
   }
   for (int i = 0; i < 1024; i++) {
     const int32_t d = 900 + i * 8;
     const int32_t g = (255 * 810000) / (d * d);
     GL[i] = (uint8_t)(g > 255 ? 255 : g);
+    GLP[i] = ((GL[i] * 14) >> 8) | (((GL[i] * 30) >> 8) << 10) | (((GL[i] * 44) >> 8) << 20);
   }
 }
 
@@ -155,10 +176,13 @@ void setup() {
   if (!BIRTH) BIRTH = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
   if (!WGT) WGT = (uint8_t*)PFMem::alloc(W * H);
   if (!IDM) IDM = (uint8_t*)PFMem::alloc(W * H);
-  if (!BASE) BASE = (uint8_t*)PFMem::alloc(W * H * 3);
-  if (!FB) FB = (uint8_t*)PFMem::alloc(W * H * 3);
+  if (!BASEP) BASEP = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
+  if (!BG) BG = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
+  if (!GLV) GLV = (uint8_t*)PFMem::alloc(W * H);
   if (!NZ) NZ = (uint8_t*)PFMem::alloc(64 * 64);
-  if (!BIRTH || !WGT || !IDM || !BASE || !FB || !NZ) return;
+  if (!SA) SA = (uint8_t*)PFMem::alloc(64 * 256);
+  if (!SB) SB = (uint8_t*)PFMem::alloc(64 * 128);
+  if (!BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB) return;
   tables();
   for (int i = 0; i < W * H; i++) {
     BIRTH[i] = 0;
@@ -187,6 +211,11 @@ void setup() {
       NZ[y * 64 + x] = (uint8_t)((top * 64 + (bot - top) * sy) >> 12);
     }
   }
+  // the snow, read out of the noise once: long streamers slanting half a LED a row, then a finer drift
+  for (int y = 0; y < 256; y++)
+    for (int x = 0; x < 64; x++) SA[y * 64 + x] = (uint8_t)nzAt(4 * y - 2 * x, 16 * x + 8 * y);
+  for (int y = 0; y < 128; y++)
+    for (int x = 0; x < 64; x++) SB[y * 64 + x] = (uint8_t)nzAt(8 * y - 4 * x + 832, 32 * x + 16 * y + 496);
   // the ice: dark water seen through it, a few milky patches of refrozen slush, some frozen bubbles
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
@@ -203,10 +232,7 @@ void setup() {
         g += (m * 36) >> 8;
         b += (m * 40) >> 8;
       }
-      const int o = (y * W + x) * 3;
-      BASE[o] = (uint8_t)r;
-      BASE[o + 1] = (uint8_t)g;
-      BASE[o + 2] = (uint8_t)b;
+      BASEP[y * W + x] = r | (g << 10) | (b << 20);
     }
   }
   for (int k = 0; k < 11; k++) {
@@ -223,11 +249,13 @@ void setup() {
           if (px < 0 || py < 0 || px >= W || py >= H) continue;
           const int32_t q = dx * dx * 16 + dy * dy * 16;
           if (q >= rr * rr) continue;
-          const int o = (py * W + px) * 3;
+          const int o = py * W + px;
           const int32_t e = (lift * (rr * rr - q)) / (rr * rr);
-          BASE[o] = (uint8_t)(BASE[o] + e > 255 ? 255 : BASE[o] + e);
-          BASE[o + 1] = (uint8_t)(BASE[o + 1] + e + 6 > 255 ? 255 : BASE[o + 1] + e + 6);
-          BASE[o + 2] = (uint8_t)(BASE[o + 2] + e + 12 > 255 ? 255 : BASE[o + 2] + e + 12);
+          const int32_t P = BASEP[o];
+          const int32_t r = (P & 1023) + e;
+          const int32_t g = ((P >> 10) & 1023) + e + 6;
+          const int32_t b = (P >> 20) + e + 12;
+          BASEP[o] = (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 10) | ((b > 255 ? 255 : b) << 20);
         }
       bx += (int32_t)(rnd() % 3u) - 1;
       by += 1 + (int32_t)(rnd() % 2u);
@@ -241,12 +269,25 @@ void setup() {
     HT[i] = 32768 + (int32_t)(rnd() & 65535u);
     HS[i] = (int32_t)(rnd() & 32767u);
   }
+  // the holes stay where they are, so their LEDs' distances are worked out once
+  for (int h = 0; h < NH; h++) {
+    const int32_t ext = (HR[h] >> 8) + 3;
+    HB[h * 4] = (HX[h] >> 8) - ext;
+    HB[h * 4 + 1] = (HX[h] >> 8) + ext;
+    HB[h * 4 + 2] = (HY[h] >> 8) - ext;
+    HB[h * 4 + 3] = (HY[h] >> 8) + ext;
+    for (int j = 0; j <= 2 * ext; j++)
+      for (int i = 0; i <= 2 * ext; i++) {
+        const int32_t dx = (((HB[h * 4] + i) << 8) + 128 - HX[h]) >> 4;
+        const int32_t dy = (((HB[h * 4 + 2] + j) << 8) + 128 - HY[h]) >> 4;
+        HD[h * 169 + j * 13 + i] = isqrt(dx * dx + dy * dy);
+      }
+  }
   pc1 = (int32_t)(rnd() & 65535u);
   pc2 = (int32_t)(rnd() & 65535u);
   pg1 = (int32_t)(rnd() & 65535u);
   pg2 = (int32_t)(rnd() & 65535u);
   pw1 = (int32_t)(rnd() & 65535u);
-  pw2 = (int32_t)(rnd() & 65535u);
   axisA = (int32_t)(rnd() & 16383u);
   bth = 32768 + (int32_t)(rnd() & 65535u);
   nth = 32768 + (int32_t)(rnd() & 65535u);
@@ -255,8 +296,10 @@ void setup() {
   nt = 0;
   cid = 1;
   sweep = 0;
+  gsweep = 0;
   now = 0;
-  offU = 0;
+  offA = 0;
+  offB = 0;
   tr = 0;
   acc = 0;
   first = true;
@@ -488,13 +531,28 @@ static void step() {
       }
     }
   }
-  // glint and wind drift
+  // the moon's glint wanders slowly over the sheet; two rows of it are brought up to date a step
   pg1 = (pg1 + 7) & 65535;
   pg2 = (pg2 + 5) & 65535;
+  const int32_t gx = 32 + ((SIN[pg1 >> 6] * 26) >> 14);
+  const int32_t gy = 60 + ((SIN[pg2 >> 6] * 52) >> 14);
+  for (int r = 0; r < 2; r++) {
+    const int y = gsweep;
+    gsweep = (gsweep + 1) & (H - 1);
+    const int32_t dy2 = (y - gy) * (y - gy);
+    for (int x = 0; x < W; x++) {
+      const int o = y * W + x;
+      int32_t gi = ((x - gx) * (x - gx) + dy2) >> 3;
+      if (gi > 1023) gi = 1023;
+      GLV[o] = GL[gi];
+      BG[o] = BASEP[o] + GLP[gi];
+    }
+  }
+  // wind drift
   pw1 = (pw1 + 11) & 65535;
-  pw2 = (pw2 + 4) & 65535;
   const int32_t gust = 40 + ((SIN[pw1 >> 6] + 16384) >> 9);
-  offU = (offU + gust) & 65535;
+  offA = (offA + gust) & 65535;
+  offB = (offB + gust + (gust >> 1)) & 32767;
 }
 
 static void prefill() {
@@ -505,7 +563,7 @@ static void prefill() {
 }
 
 static void advance(float dt) {
-  if (!built || !BIRTH || !WGT || !IDM || !BASE || !FB || !NZ) return;
+  if (!built || !BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB) return;
   const float k1 = snap < -1.0f ? -1.0f : snap > 1.0f ? 1.0f : snap;
   const float k2 = holes < 0.0f ? 0.0f : holes > 4.0f ? 4.0f : holes;
   const float k3 = strain < -1.0f ? -1.0f : strain > 1.0f ? 1.0f : strain;
@@ -549,162 +607,113 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !BIRTH || !WGT || !IDM || !BASE || !FB || !NZ) {
+  if (!built || !BIRTH || !WGT || !IDM || !BASEP || !BG || !GLV || !NZ || !SA || !SB) {
     PFCanvas::present();
     return;
   }
   if (!filled) advance(0.0f);
   const int32_t now16 = now & 0xffff;
   const int nh = ((k2s + 512) >> 10) > NH ? NH : ((k2s + 512) >> 10);
-  // the moon's glint wanders slowly over the sheet
-  const int32_t gx = 32 + ((SIN[pg1 >> 6] * 26) >> 14);
-  const int32_t gy = 60 + ((SIN[pg2 >> 6] * 52) >> 14);
-  for (int x = 0; x < W; x++) DX2[x] = (x - gx) * (x - gx);
-  for (int y = 0; y < H; y++) DY2[y] = (y - gy) * (y - gy);
-  // the wind sets the streamers' direction
-  const int32_t wa = (128 + ((SIN[pw2 >> 6] * 90) >> 14)) & 1023;
-  const int32_t cw = SIN[(wa + 256) & 1023];
-  const int32_t sw = SIN[wa];
-  const int32_t off = offU >> 4;
+  // the buffers in locals, so the canvas's byte stores do not make the loop reload them
+  const int32_t* const bg = BG;
+  const uint8_t* const glv = GLV;
+  const uint8_t* const wgt = WGT;
+  const uint16_t* const birth = BIRTH;
+  const uint8_t* const sa = SA;
+  const uint8_t* const sb = SB;
+  const uint8_t* const nz = NZ;
+  // the snow blows down the sheet: each layer is read between two of its rows
+  const int32_t ia = offA >> 8;
+  const int32_t fa3 = (offA & 255) * 3;
+  const int32_t ga3 = 768 - fa3;
+  const int32_t ib = offB >> 8;
+  const int32_t fb = offB & 255;
+  const int32_t gb = 256 - fb;
   // Powder: where the snow starts, how quickly it thickens, how much catches in seams
   const int32_t k4 = k4s;
   const int32_t thr = 176 - ((k4 * 140) >> 12);
   const int32_t catchG = (k4 + 4096) >> 5;
+  // the holes: black water with a rim of slush, drawn over the LEDs of their boxes
   for (int y = 0; y < H; y++) {
-    int32_t u = y * sw;
-    int32_t v = y * cw;
-    const int32_t dy2 = DY2[y];
+    const uint8_t* const A0 = sa + ((y - ia - 1) & 255) * 64;
+    const uint8_t* const A1 = sa + ((y - ia) & 255) * 64;
+    const uint8_t* const B0 = sb + ((y - ib - 1) & 127) * 64;
+    const uint8_t* const B1 = sb + ((y - ib) & 127) * 64;
+    int hm = 0;
+    for (int h = 0; h < nh; h++)
+      if (y >= HB[h * 4 + 2] && y <= HB[h * 4 + 3]) hm |= 1 << h;
     for (int x = 0; x < W; x++) {
       const int o = y * W + x;
-      const int o3 = o * 3;
-      int32_t r = BASE[o3];
-      int32_t g = BASE[o3 + 1];
-      int32_t b = BASE[o3 + 2];
-      int32_t gi = (DX2[x] + dy2) >> 3;
-      if (gi > 1023) gi = 1023;
-      const int32_t gl = GL[gi];
-      r += (gl * 14) >> 8;
-      g += (gl * 30) >> 8;
-      b += (gl * 44) >> 8;
+      const int32_t gl = glv[o];
       // the crack record
       int32_t c = 0;
       int32_t seam = 0;
-      const int32_t w = WGT[o];
+      const int32_t w = wgt[o];
       if (w) {
-        const int32_t age = (now16 - BIRTH[o]) & 0xffff;
+        const int32_t age = (now16 - birth[o]) & 0xffff;
         const int32_t I = age < 256 ? TA[age] : age < MAXAGE ? TB[(age - 256) >> 7] : 0;
         c = (I * w) >> 8;
         if (age >= 256) seam = c;
         c = (c * (300 + gl)) >> 8;
         if (c > 255) c = 255;
       }
-      // the snow blown over it, in streamers along the wind, read between noise cells
-      const int32_t uu = (u >> 10) - off;
-      const int32_t vv = v >> 10;
-      const int32_t iu = (uu >> 6) & 63;
-      const int32_t fu = uu & 63;
-      const int32_t iv = (vv >> 4) & 63;
-      const int32_t fv = (vv & 15) << 2;
-      const int32_t iu1 = (iu + 1) & 63;
-      const int32_t rv0 = iv * 64;
-      const int32_t rv1 = ((iv + 1) & 63) * 64;
-      const int32_t a0 = NZ[rv0 + iu] * 64 + (NZ[rv0 + iu1] - NZ[rv0 + iu]) * fu;
-      const int32_t a1 = NZ[rv1 + iu] * 64 + (NZ[rv1 + iu1] - NZ[rv1 + iu]) * fu;
-      const int32_t n1 = (a0 * 64 + (a1 - a0) * fv) >> 12;
-      const int32_t u2 = uu - off + 832;
-      const int32_t v2 = vv + 496;
-      const int32_t ju = (u2 >> 5) & 63;
-      const int32_t gu = (u2 & 31) << 1;
-      const int32_t jv = (v2 >> 3) & 63;
-      const int32_t gv = (v2 & 7) << 3;
-      const int32_t ju1 = (ju + 1) & 63;
-      const int32_t sv0 = jv * 64;
-      const int32_t sv1 = ((jv + 1) & 63) * 64;
-      const int32_t b0 = NZ[sv0 + ju] * 64 + (NZ[sv0 + ju1] - NZ[sv0 + ju]) * gu;
-      const int32_t b1 = NZ[sv1 + ju] * 64 + (NZ[sv1 + ju1] - NZ[sv1 + ju]) * gu;
-      const int32_t n2 = (b0 * 64 + (b1 - b0) * gv) >> 12;
-      const int32_t sn = (n1 * 3 + n2) >> 2;
-      int32_t a = (sn - thr) * 3;
-      a += (seam * catchG) >> 8;
-      if (a < 0) a = 0;
-      if (a > 255) a = 255;
-      if (a == 0) {
-        r += CR[c];
-        g += CG[c];
-        b += CB[c];
-      } else {
-        const int32_t ia = 255 - a;
+      // the ice, the glint and the crack's light, ten bits a colour in one word
+      const int32_t P = bg[o] + CP[c];
+      int32_t r = P & 1023;
+      int32_t g = (P >> 10) & 1023;
+      int32_t b = P >> 20;
+      // the snow blown over it: three parts streamer, one part finer drift
+      const int32_t sn = (A0[x] * fa3 + A1[x] * ga3 + B0[x] * fb + B1[x] * gb) >> 10;
+      int32_t a = (sn - thr) * 3 + ((seam * catchG) >> 8);
+      if (a > 0) {
+        if (a > 255) a = 255;
+        const int32_t keep = 255 - a;
         const int32_t lift = 64 + ((sn * 56) >> 8) + (gl >> 2);
         // a fresh crack under the snow is water wicking up, a dark line
         int32_t wet = 0;
-        if (c > seam) wet = (c - seam) > 255 ? 255 : c - seam;
-        const int32_t sr = lift - ((wet * 150) >> 8);
-        const int32_t sg = lift + 10 - ((wet * 140) >> 8);
-        const int32_t sb = lift + 24 - ((wet * 110) >> 8);
-        r = ((r + CR[c]) * ia + sr * a) >> 8;
-        g = ((g + CG[c]) * ia + sg * a) >> 8;
-        b = ((b + CB[c]) * ia + sb * a) >> 8;
+        if (c > seam) wet = c - seam;
+        r = (r * keep + (lift - ((wet * 150) >> 8)) * a) >> 8;
+        g = (g * keep + (lift + 10 - ((wet * 140) >> 8)) * a) >> 8;
+        b = (b * keep + (lift + 24 - ((wet * 110) >> 8)) * a) >> 8;
+        if (r < 0) r = 0;
+        if (g < 0) g = 0;
+        if (b < 0) b = 0;
       }
-      FB[o3] = (uint8_t)(r > 255 ? 255 : r < 0 ? 0 : r);
-      FB[o3 + 1] = (uint8_t)(g > 255 ? 255 : g < 0 ? 0 : g);
-      FB[o3 + 2] = (uint8_t)(b > 255 ? 255 : b < 0 ? 0 : b);
-      u += cw;
-      v -= sw;
+      if (r > 255) r = 255;
+      if (g > 255) g = 255;
+      if (b > 255) b = 255;
+      if (hm) {
+        for (int h = 0; h < nh; h++) {
+          if (!((hm >> h) & 1) || x < HB[h * 4] || x > HB[h * 4 + 1]) continue;
+          const int32_t d = HD[h * 169 + (y - HB[h * 4 + 2]) * 13 + (x - HB[h * 4])];
+          const int32_t e = d - (HR[h] >> 4);
+          if (e > 24) continue;
+          int32_t wc = (8 - e) * 16;
+          if (wc < 0) wc = 0;
+          if (wc > 256) wc = 256;
+          int32_t rk = 256 - (e - 4 < 0 ? 4 - e : e - 4) * 14;
+          if (rk < 0) rk = 0;
+          rk = (rk * 200) >> 8;
+          if (wc > 0) {
+            const int32_t ph = (((d * d) >> 6) * 3 - now * 5) >> 2;
+            const int32_t rip = (SIN[ph & 1023] + 16384) >> 11;
+            const int32_t iw = 256 - wc;
+            r = (r * iw) >> 8;
+            g = (g * iw + (4 + (rip >> 1)) * wc) >> 8;
+            b = (b * iw + (10 + rip) * wc) >> 8;
+          }
+          if (rk > 0) {
+            const int32_t sl = 64 + (nz[((y + h * 9) & 63) * 64 + ((x * 3) & 63)] >> 2);
+            const int32_t ir = 256 - rk;
+            r = (r * ir + sl * rk) >> 8;
+            g = (g * ir + (sl + 10) * rk) >> 8;
+            b = (b * ir + (sl + 22) * rk) >> 8;
+          }
+        }
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
     }
   }
-  // the holes: black water with a rim of slush, edges by distance so they stay round
-  const int32_t t = now;
-  for (int h = 0; h < nh; h++) {
-    const int32_t hx = HX[h];
-    const int32_t hy = HY[h];
-    const int32_t r4 = HR[h] >> 4;
-    const int32_t ext = (r4 >> 4) + 3;
-    const int32_t x0 = (hx >> 8) - ext;
-    const int32_t y0 = (hy >> 8) - ext;
-    for (int32_t y = y0; y <= y0 + 2 * ext; y++) {
-      if (y < 0 || y >= H) continue;
-      for (int32_t x = x0; x <= x0 + 2 * ext; x++) {
-        if (x < 0 || x >= W) continue;
-        const int32_t dx = ((x << 8) + 128 - hx) >> 4;
-        const int32_t dy = ((y << 8) + 128 - hy) >> 4;
-        const int32_t d = isqrt(dx * dx + dy * dy);
-        const int32_t e = d - r4;
-        if (e > 24) continue;
-        const int o3 = (y * W + x) * 3;
-        int32_t wc = (8 - e) * 16;
-        if (wc < 0) wc = 0;
-        if (wc > 256) wc = 256;
-        int32_t rk = 256 - (e - 4 < 0 ? 4 - e : e - 4) * 14;
-        if (rk < 0) rk = 0;
-        rk = (rk * 200) >> 8;
-        int32_t R = FB[o3];
-        int32_t G = FB[o3 + 1];
-        int32_t B = FB[o3 + 2];
-        if (wc > 0) {
-          const int32_t ph = (((d * d) >> 6) * 3 - t * 5) >> 2;
-          const int32_t rip = (SIN[ph & 1023] + 16384) >> 11;
-          const int32_t iw = 256 - wc;
-          R = (R * iw) >> 8;
-          G = (G * iw + (4 + (rip >> 1)) * wc) >> 8;
-          B = (B * iw + (10 + rip) * wc) >> 8;
-        }
-        if (rk > 0) {
-          const int32_t nn = NZ[((y + h * 9) & 63) * 64 + ((x * 3) & 63)];
-          const int32_t sl = 64 + (nn >> 2);
-          const int32_t ir = 256 - rk;
-          R = (R * ir + sl * rk) >> 8;
-          G = (G * ir + (sl + 10) * rk) >> 8;
-          B = (B * ir + (sl + 22) * rk) >> 8;
-        }
-        FB[o3] = (uint8_t)R;
-        FB[o3 + 1] = (uint8_t)G;
-        FB[o3 + 2] = (uint8_t)B;
-      }
-    }
-  }
-  int o = 0;
-  for (int y = 0; y < FRAME_H; y++)
-    for (int x = 0; x < FRAME_W; x++, o += 3) PFCanvas::setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
   PFCanvas::present();
 }
 }  // namespace BlackIce

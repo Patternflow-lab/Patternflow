@@ -61,22 +61,23 @@ for (let i = 0; i < 64; i++) {
   TB[i] = v < 0 ? 0 : v;
 }
 
-// crack light: bluish where faint, white where bright
-const CR = new Uint8Array(256);
-const CG = new Uint8Array(256);
-const CB = new Uint8Array(256);
+// crack light: bluish where faint, white where bright, packed ten bits a colour
+const CP = new Int32Array(256);
 for (let c = 0; c < 256; c++) {
-  CR[c] = (c * (120 + ((c * 135) >> 8))) >> 8;
-  CG[c] = (c * (180 + ((c * 75) >> 8))) >> 8;
-  CB[c] = (c * (232 + ((c * 23) >> 8))) >> 8;
+  const r = (c * (120 + ((c * 135) >> 8))) >> 8;
+  const g = (c * (180 + ((c * 75) >> 8))) >> 8;
+  const b = (c * (232 + ((c * 23) >> 8))) >> 8;
+  CP[c] = r | (g << 10) | (b << 20);
 }
 
 // the glint of the low moon on the ice, by squared distance in steps of 8 LED^2
 const GL = new Uint8Array(1024);
+const GLP = new Int32Array(1024); // its colour, cold blue-white, packed
 for (let i = 0; i < 1024; i++) {
   const d = 900 + i * 8;
   const g = Math.floor((255 * 810000) / (d * d));
   GL[i] = g > 255 ? 255 : g;
+  GLP[i] = ((GL[i] * 14) >> 8) | (((GL[i] * 30) >> 8) << 10) | (((GL[i] * 44) >> 8) << 20);
 }
 
 // how hard the cold pulls, Q8, at Strain -1, -0.75, ... 1: two to the power 2k
@@ -124,9 +125,13 @@ function newState() {
     BIRTH: new Uint16Array(W * H), // the step a crack passed each LED
     WGT: new Uint8Array(W * H), // how much of that crack lies on the LED
     IDM: new Uint8Array(W * H), // which crack it was
-    BASE: new Uint8Array(W * H * 3), // the ice itself, worked out once
-    FB: new Uint8Array(W * H * 3),
+    BASEP: new Int32Array(W * H), // the ice itself, worked out once, ten bits a colour
+    BG: new Int32Array(W * H), // the ice with the moon's glint on it, a few rows brought up to date each step
+    GLV: new Uint8Array(W * H), // how bright the glint is on each LED
+    gsweep: 0,
     NZ: new Uint8Array(64 * 64), // smooth noise that tiles
+    SA: new Uint8Array(64 * 256), // the snow's streamers, slanted, tiling every 256 rows
+    SB: new Uint8Array(64 * 128), // its finer drift, tiling every 128 rows
     // crack tips
     nt: 0,
     TX: new Int32Array(MT), // Q8 LED
@@ -154,11 +159,11 @@ function newState() {
     pg1: 0,
     pg2: 0,
     pw1: 0,
-    pw2: 0,
     axis: 0, // the way long cracks lean, 16384 a turn
-    offU: 0, // how far the snow has blown, Q8 LED
-    DX2: new Int32Array(W),
-    DY2: new Int32Array(H),
+    offA: 0, // how far the streamers have blown, Q8 LED
+    offB: 0, // and the finer drift, which blows faster
+    HB: new Int32Array(NH * 4), // each hole's box in LEDs
+    HD: new Int32Array(NH * 169), // each LED's distance from its hole's middle, Q4 LED, 13 by 13
   };
 }
 
@@ -187,6 +192,9 @@ export function setup(params) {
       st.NZ[y * 64 + x] = (top * 64 + (bot - top) * sy) >> 12;
     }
   }
+  // the snow, read out of the noise once: long streamers slanting half a LED a row, then a finer drift
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) st.SA[y * 64 + x] = nzAt(st.NZ, 4 * y - 2 * x, 16 * x + 8 * y);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) st.SB[y * 64 + x] = nzAt(st.NZ, 8 * y - 4 * x + 832, 32 * x + 16 * y + 496);
   // the ice: dark water seen through it, a few milky patches of refrozen slush, some frozen bubbles
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -203,10 +211,7 @@ export function setup(params) {
         g += (m * 36) >> 8;
         b += (m * 40) >> 8;
       }
-      const o = (y * W + x) * 3;
-      st.BASE[o] = r;
-      st.BASE[o + 1] = g;
-      st.BASE[o + 2] = b;
+      st.BASEP[y * W + x] = r | (g << 10) | (b << 20);
     }
   }
   for (let k = 0; k < 11; k++) {
@@ -223,11 +228,13 @@ export function setup(params) {
           if (px < 0 || py < 0 || px >= W || py >= H) continue;
           const q = dx * dx * 16 + dy * dy * 16;
           if (q >= rr * rr) continue;
-          const o = (py * W + px) * 3;
+          const o = py * W + px;
           const e = ((lift * (rr * rr - q)) / (rr * rr)) | 0;
-          st.BASE[o] = st.BASE[o] + e > 255 ? 255 : st.BASE[o] + e;
-          st.BASE[o + 1] = st.BASE[o + 1] + e + 6 > 255 ? 255 : st.BASE[o + 1] + e + 6;
-          st.BASE[o + 2] = st.BASE[o + 2] + e + 12 > 255 ? 255 : st.BASE[o + 2] + e + 12;
+          const P = st.BASEP[o];
+          const r = (P & 1023) + e;
+          const g = ((P >> 10) & 1023) + e + 6;
+          const b = (P >> 20) + e + 12;
+          st.BASEP[o] = (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 10) | ((b > 255 ? 255 : b) << 20);
         }
       bx += (rnd() % 3) - 1;
       by += 1 + (rnd() % 2);
@@ -241,16 +248,43 @@ export function setup(params) {
     st.HT[i] = 32768 + (rnd() & 65535);
     st.HS[i] = rnd() & 32767;
   }
+  // the holes stay where they are, so their LEDs' distances are worked out once
+  for (let h = 0; h < NH; h++) {
+    const ext = (st.HR[h] >> 8) + 3;
+    st.HB[h * 4] = (st.HX[h] >> 8) - ext;
+    st.HB[h * 4 + 1] = (st.HX[h] >> 8) + ext;
+    st.HB[h * 4 + 2] = (st.HY[h] >> 8) - ext;
+    st.HB[h * 4 + 3] = (st.HY[h] >> 8) + ext;
+    for (let j = 0; j <= 2 * ext; j++)
+      for (let i = 0; i <= 2 * ext; i++) {
+        const dx = (((st.HB[h * 4] + i) << 8) + 128 - st.HX[h]) >> 4;
+        const dy = (((st.HB[h * 4 + 2] + j) << 8) + 128 - st.HY[h]) >> 4;
+        st.HD[h * 169 + j * 13 + i] = isqrt(dx * dx + dy * dy);
+      }
+  }
   st.pc1 = rnd() & 65535;
   st.pc2 = rnd() & 65535;
   st.pg1 = rnd() & 65535;
   st.pg2 = rnd() & 65535;
   st.pw1 = rnd() & 65535;
-  st.pw2 = rnd() & 65535;
   st.axis = rnd() & 16383;
   st.bth = 32768 + (rnd() & 65535);
   st.nth = 32768 + (rnd() & 65535);
   st.built = true;
+}
+
+// the noise between its cells, at a and c in sixteenths of a cell
+function nzAt(NZ, a, c) {
+  const ia = (a >> 4) & 63;
+  const fa = (a & 15) << 2;
+  const ic = (c >> 4) & 63;
+  const fc = (c & 15) << 2;
+  const ia1 = (ia + 1) & 63;
+  const r0 = ic * 64;
+  const r1 = ((ic + 1) & 63) * 64;
+  const v0 = NZ[r0 + ia] * 64 + (NZ[r0 + ia1] - NZ[r0 + ia]) * fa;
+  const v1 = NZ[r1 + ia] * 64 + (NZ[r1 + ia1] - NZ[r1 + ia]) * fa;
+  return (v0 * 64 + (v1 - v0) * fc) >> 12;
 }
 
 function stamp(st, tx, ty, w, id) {
@@ -476,13 +510,28 @@ function step(st) {
       }
     }
   }
-  // glint and wind drift
+  // the moon's glint wanders slowly over the sheet; two rows of it are brought up to date a step
   st.pg1 = (st.pg1 + 7) & 65535;
   st.pg2 = (st.pg2 + 5) & 65535;
+  const gx = 32 + ((SIN[st.pg1 >> 6] * 26) >> 14);
+  const gy = 60 + ((SIN[st.pg2 >> 6] * 52) >> 14);
+  for (let r = 0; r < 2; r++) {
+    const y = st.gsweep;
+    st.gsweep = (st.gsweep + 1) & (H - 1);
+    const dy2 = (y - gy) * (y - gy);
+    for (let x = 0; x < W; x++) {
+      const o = y * W + x;
+      let gi = ((x - gx) * (x - gx) + dy2) >> 3;
+      if (gi > 1023) gi = 1023;
+      st.GLV[o] = GL[gi];
+      st.BG[o] = st.BASEP[o] + GLP[gi];
+    }
+  }
+  // wind drift
   st.pw1 = (st.pw1 + 11) & 65535;
-  st.pw2 = (st.pw2 + 4) & 65535;
   const gust = 40 + ((SIN[st.pw1 >> 6] + 16384) >> 9); // Q8 LED a step: 0.16..0.41
-  st.offU = (st.offU + gust) & 65535; // the noise tiles every 4096 in Q4, so the wrap does not show
+  st.offA = (st.offA + gust) & 65535; // the streamers tile every 256 rows, so the wrap does not show
+  st.offB = (st.offB + gust + (gust >> 1)) & 32767;
 }
 
 function prefill(st) {
@@ -533,151 +582,103 @@ export function draw(display, params) {
   const st = params.st;
   const now16 = st.now & 0xffff;
   const nh = (st.k2s + 512) >> 10 > NH ? NH : (st.k2s + 512) >> 10;
-  // the moon's glint wanders slowly over the sheet
-  const gx = 32 + ((SIN[st.pg1 >> 6] * 26) >> 14);
-  const gy = 60 + ((SIN[st.pg2 >> 6] * 52) >> 14);
-  for (let x = 0; x < W; x++) st.DX2[x] = (x - gx) * (x - gx);
-  for (let y = 0; y < H; y++) st.DY2[y] = (y - gy) * (y - gy);
-  // the wind sets the streamers' direction
-  const wa = (128 + ((SIN[st.pw2 >> 6] * 90) >> 14)) & 1023;
-  const cw = SIN[(wa + 256) & 1023];
-  const sw = SIN[wa];
-  const offU = st.offU >> 4; // Q4 LED
+  const BG = st.BG;
+  const GLV = st.GLV;
+  const WGT = st.WGT;
+  const BIRTH = st.BIRTH;
+  const SA = st.SA;
+  const SB = st.SB;
+  // the snow blows down the sheet: each layer is read between two of its rows
+  const ia = st.offA >> 8;
+  const fa3 = (st.offA & 255) * 3;
+  const ga3 = 768 - fa3;
+  const ib = st.offB >> 8;
+  const fb = st.offB & 255;
+  const gb = 256 - fb;
   // Powder: where the snow starts, how quickly it thickens, how much catches in seams
   const k4 = st.k4s;
   const thr = 176 - ((k4 * 140) >> 12);
   const catchG = (k4 + 4096) >> 5; // 0..256
+  // the holes: black water with a rim of slush, drawn over the LEDs of their boxes
+  const HB = st.HB;
+  const HD = st.HD;
   for (let y = 0; y < H; y++) {
-    let u = y * sw; // Q14 LED along the wind
-    let v = y * cw; // across it
-    const dy2 = st.DY2[y];
+    const a0 = ((y - ia - 1) & 255) * 64;
+    const a1 = ((y - ia) & 255) * 64;
+    const b0 = ((y - ib - 1) & 127) * 64;
+    const b1 = ((y - ib) & 127) * 64;
+    let hm = 0;
+    for (let h = 0; h < nh; h++) if (y >= HB[h * 4 + 2] && y <= HB[h * 4 + 3]) hm |= 1 << h;
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
-      const o3 = o * 3;
-      let r = st.BASE[o3];
-      let g = st.BASE[o3 + 1];
-      let b = st.BASE[o3 + 2];
-      let gi = (st.DX2[x] + dy2) >> 3;
-      if (gi > 1023) gi = 1023;
-      const gl = GL[gi];
-      r += (gl * 14) >> 8;
-      g += (gl * 30) >> 8;
-      b += (gl * 44) >> 8;
+      const gl = GLV[o];
       // the crack record
       let c = 0;
       let seam = 0;
-      const w = st.WGT[o];
+      const w = WGT[o];
       if (w) {
-        const age = (now16 - st.BIRTH[o]) & 0xffff;
+        const age = (now16 - BIRTH[o]) & 0xffff;
         const I = age < 256 ? TA[age] : age < MAXAGE ? TB[(age - 256) >> 7] : 0;
         c = (I * w) >> 8;
         if (age >= 256) seam = c;
         c = (c * (300 + gl)) >> 8;
         if (c > 255) c = 255;
       }
-      // the snow blown over it, in streamers along the wind, read between noise cells
-      const uu = (u >> 10) - offU; // Q4 LED
-      const vv = v >> 10;
-      const iu = (uu >> 6) & 63;
-      const fu = uu & 63;
-      const iv = (vv >> 4) & 63;
-      const fv = (vv & 15) << 2;
-      const iu1 = (iu + 1) & 63;
-      const rv0 = iv * 64;
-      const rv1 = ((iv + 1) & 63) * 64;
-      const a0 = st.NZ[rv0 + iu] * 64 + (st.NZ[rv0 + iu1] - st.NZ[rv0 + iu]) * fu;
-      const a1 = st.NZ[rv1 + iu] * 64 + (st.NZ[rv1 + iu1] - st.NZ[rv1 + iu]) * fu;
-      const n1 = (a0 * 64 + (a1 - a0) * fv) >> 12;
-      const u2 = uu - offU + 832;
-      const v2 = vv + 496;
-      const ju = (u2 >> 5) & 63;
-      const gu = (u2 & 31) << 1;
-      const jv = (v2 >> 3) & 63;
-      const gv = (v2 & 7) << 3;
-      const ju1 = (ju + 1) & 63;
-      const sv0 = jv * 64;
-      const sv1 = ((jv + 1) & 63) * 64;
-      const b0 = st.NZ[sv0 + ju] * 64 + (st.NZ[sv0 + ju1] - st.NZ[sv0 + ju]) * gu;
-      const b1 = st.NZ[sv1 + ju] * 64 + (st.NZ[sv1 + ju1] - st.NZ[sv1 + ju]) * gu;
-      const n2 = (b0 * 64 + (b1 - b0) * gv) >> 12;
-      const sn = (n1 * 3 + n2) >> 2;
-      let a = ((sn - thr) * 3) | 0;
-      a += (seam * catchG) >> 8;
-      if (a < 0) a = 0;
-      if (a > 255) a = 255;
-      if (a === 0) {
-        r += CR[c];
-        g += CG[c];
-        b += CB[c];
-      } else {
-        const ia = 255 - a;
+      // the ice, the glint and the crack's light, ten bits a colour in one word
+      const P = BG[o] + CP[c];
+      let r = P & 1023;
+      let g = (P >> 10) & 1023;
+      let b = P >> 20;
+      // the snow blown over it: three parts streamer, one part finer drift
+      const sn = (SA[a0 + x] * fa3 + SA[a1 + x] * ga3 + SB[b0 + x] * fb + SB[b1 + x] * gb) >> 10;
+      let a = (sn - thr) * 3 + ((seam * catchG) >> 8);
+      if (a > 0) {
+        if (a > 255) a = 255;
+        const keep = 255 - a;
         const lift = 64 + ((sn * 56) >> 8) + (gl >> 2);
         // a fresh crack under the snow is water wicking up, a dark line
         let wet = 0;
-        if (c > seam) wet = (c - seam) > 255 ? 255 : c - seam;
-        const sr = lift - ((wet * 150) >> 8);
-        const sg = lift + 10 - ((wet * 140) >> 8);
-        const sb = lift + 24 - ((wet * 110) >> 8);
-        r = ((r + CR[c]) * ia + sr * a) >> 8;
-        g = ((g + CG[c]) * ia + sg * a) >> 8;
-        b = ((b + CB[c]) * ia + sb * a) >> 8;
+        if (c > seam) wet = c - seam;
+        r = (r * keep + (lift - ((wet * 150) >> 8)) * a) >> 8;
+        g = (g * keep + (lift + 10 - ((wet * 140) >> 8)) * a) >> 8;
+        b = (b * keep + (lift + 24 - ((wet * 110) >> 8)) * a) >> 8;
+        if (r < 0) r = 0;
+        if (g < 0) g = 0;
+        if (b < 0) b = 0;
       }
-      st.FB[o3] = r > 255 ? 255 : r < 0 ? 0 : r;
-      st.FB[o3 + 1] = g > 255 ? 255 : g < 0 ? 0 : g;
-      st.FB[o3 + 2] = b > 255 ? 255 : b < 0 ? 0 : b;
-      u += cw;
-      v -= sw;
+      if (r > 255) r = 255;
+      if (g > 255) g = 255;
+      if (b > 255) b = 255;
+      if (hm) {
+        for (let h = 0; h < nh; h++) {
+          if (!((hm >> h) & 1) || x < HB[h * 4] || x > HB[h * 4 + 1]) continue;
+          const d = HD[h * 169 + (y - HB[h * 4 + 2]) * 13 + (x - HB[h * 4])]; // Q4 LED
+          const e = d - (st.HR[h] >> 4);
+          if (e > 24) continue;
+          let wc = (8 - e) * 16; // open water, soft over a LED
+          if (wc < 0) wc = 0;
+          if (wc > 256) wc = 256;
+          let rk = 256 - (e - 4 < 0 ? 4 - e : e - 4) * 14; // the slush rim, just outside the water
+          if (rk < 0) rk = 0;
+          rk = (rk * 200) >> 8;
+          if (wc > 0) {
+            const ph = (((d * d) >> 6) * 3 - st.now * 5) >> 2;
+            const rip = (SIN[ph & 1023] + 16384) >> 11; // 0..16
+            const iw = 256 - wc;
+            r = (r * iw) >> 8;
+            g = (g * iw + (4 + (rip >> 1)) * wc) >> 8;
+            b = (b * iw + (10 + rip) * wc) >> 8;
+          }
+          if (rk > 0) {
+            const sl = 64 + (st.NZ[((y + h * 9) & 63) * 64 + ((x * 3) & 63)] >> 2);
+            const ir = 256 - rk;
+            r = (r * ir + sl * rk) >> 8;
+            g = (g * ir + (sl + 10) * rk) >> 8;
+            b = (b * ir + (sl + 22) * rk) >> 8;
+          }
+        }
+      }
+      display.setPixel(x, y, r, g, b);
     }
   }
-  // the holes: black water with a rim of slush, edges by distance so they stay round
-  const t = st.now;
-  for (let h = 0; h < nh; h++) {
-    const hx = st.HX[h];
-    const hy = st.HY[h];
-    const r4 = st.HR[h] >> 4; // Q4 LED
-    const ext = (r4 >> 4) + 3;
-    const x0 = (hx >> 8) - ext;
-    const y0 = (hy >> 8) - ext;
-    for (let y = y0; y <= y0 + 2 * ext; y++) {
-      if (y < 0 || y >= H) continue;
-      for (let x = x0; x <= x0 + 2 * ext; x++) {
-        if (x < 0 || x >= W) continue;
-        const dx = ((x << 8) + 128 - hx) >> 4;
-        const dy = ((y << 8) + 128 - hy) >> 4;
-        const d = isqrt(dx * dx + dy * dy); // Q4 LED
-        const e = d - r4;
-        if (e > 24) continue;
-        const o3 = (y * W + x) * 3;
-        let wc = (8 - e) * 16; // open water, soft over a LED
-        if (wc < 0) wc = 0;
-        if (wc > 256) wc = 256;
-        let rk = 256 - (e - 4 < 0 ? 4 - e : e - 4) * 14; // the slush rim, just outside the water
-        if (rk < 0) rk = 0;
-        rk = (rk * 200) >> 8;
-        let R = st.FB[o3];
-        let G = st.FB[o3 + 1];
-        let B = st.FB[o3 + 2];
-        if (wc > 0) {
-          const ph = (((d * d) >> 6) * 3 - t * 5) >> 2;
-          const rip = (SIN[ph & 1023] + 16384) >> 11; // 0..16
-          const iw = 256 - wc;
-          R = (R * iw) >> 8;
-          G = (G * iw + (4 + (rip >> 1)) * wc) >> 8;
-          B = (B * iw + (10 + rip) * wc) >> 8;
-        }
-        if (rk > 0) {
-          const nn = st.NZ[((y + h * 9) & 63) * 64 + ((x * 3) & 63)];
-          const sl = 64 + (nn >> 2);
-          const ir = 256 - rk;
-          R = (R * ir + sl * rk) >> 8;
-          G = (G * ir + (sl + 10) * rk) >> 8;
-          B = (B * ir + (sl + 22) * rk) >> 8;
-        }
-        st.FB[o3] = R;
-        st.FB[o3 + 1] = G;
-        st.FB[o3 + 2] = B;
-      }
-    }
-  }
-  for (let o = 0, y = 0; y < H; y++) for (let x = 0; x < W; x++, o += 3) display.setPixel(x, y, st.FB[o], st.FB[o + 1], st.FB[o + 2]);
 }
