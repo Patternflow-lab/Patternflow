@@ -593,7 +593,7 @@ function stepAgent(st, a) {
           st.as[a] = 5;
           st.au[a] = 2;
           st.aph[a] = rndInt(st, 4096);
-          let gy = st.yg < H ? (st.yg << 8) + 512 + rndInt(st, ((H - st.yg - 3) << 8) + 1) : H << 8;
+          const gy = st.yg < H ? (st.yg << 8) + 512 + rndInt(st, Math.max(1, ((H - st.yg - 3) << 8) + 1)) : H << 8;
           st.aty[a] = gy;
           break;
         }
