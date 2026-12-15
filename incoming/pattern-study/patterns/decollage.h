@@ -157,6 +157,7 @@ static uint8_t* bk = nullptr;    // white backing left stuck over the top sheet
 static uint8_t* rm = nullptr;    // the white torn rim along the top sheet's edge
 static uint8_t* cb = nullptr;    // this frame's curls: 1 a curl's shadow, 2..255 the curl's shade
 static uint8_t* pk = nullptr;    // which of its top sheet's inks covers an LED
+static uint8_t* sh = nullptr;    // the shadow a neighbour's sheet standing over it casts on an LED
 // the sheets, by id 1..255
 static int32_t ref[256];
 static int16_t sx0[256], sy0[256], sx1[256], sy1[256];
@@ -179,9 +180,38 @@ static int32_t qn = 0, qi = 0;
 static int32_t qy0[6], qh[6];
 static int32_t tearT = 0, pasteT = 0, bigT = 0, crewT = 0;
 
-static inline bool ready() { return built && stk && stk5 && cnt && bk && rm && cb && pk && TX && SQ; }
+static inline bool ready() { return built && stk && stk5 && cnt && bk && rm && cb && pk && sh && TX && SQ; }
 
 static inline int32_t part(int32_t id, int32_t x, int32_t y);
+
+static inline bool inRect(int32_t id, int32_t x, int32_t y) {
+  return x >= sx0[id] && x < sx1[id] && y >= sy0[id] && y < sy1[id];
+}
+
+// the shadow over an LED where its left, right or upper neighbour holds more sheets
+// and a different top: lighter if that sheet's rectangle reaches over the LED
+static void reshade(int i) {
+  const int32_t c = cnt[i];
+  int32_t s = 0;
+  if (c) {
+    const int32_t x = i & 63;
+    const int32_t y = i >> 6;
+    const uint32_t id = stk[i] & 255u;
+    if (x > 0 && cnt[i - 1] > c && (stk[i - 1] & 255u) != id) s = inRect((int32_t)(stk[i - 1] & 255u), x, y) ? 36 : 72;
+    if (x < W - 1 && cnt[i + 1] > c && (stk[i + 1] & 255u) != id) s = inRect((int32_t)(stk[i + 1] & 255u), x, y) ? 36 : 72;
+    if (y > 0 && cnt[i - W] > c && (stk[i - W] & 255u) != id) s = inRect((int32_t)(stk[i - W] & 255u), x, y) ? 36 : 72;
+  }
+  sh[i] = (uint8_t)s;
+}
+
+// an LED's stack changed: its shadow and those of the three LEDs it can shade
+static void touched(int i) {
+  const int32_t x = i & 63;
+  reshade(i);
+  if (x > 0) reshade(i - 1);
+  if (x < W - 1) reshade(i + 1);
+  if (i + W < N) reshade(i + W);
+}
 
 // ---- the stack an LED holds ---------------------------------------------------
 
@@ -204,6 +234,7 @@ static void push(int i, int32_t id) {
   bk[i] = 0;
   rm[i] = 0;
   pk[i] = (uint8_t)part(id, i & 63, i >> 6);
+  touched(i);
 }
 
 static void pop(int i) {
@@ -215,6 +246,7 @@ static void pop(int i) {
   total--;
   rm[i] = 0;
   if (c) pk[i] = (uint8_t)part((int32_t)(stk[i] & 255u), i & 63, i >> 6);
+  touched(i);
 }
 
 // ---- sheets -----------------------------------------------------------------
@@ -644,9 +676,10 @@ void setup() {
   if (!rm) rm = (uint8_t*)PFMem::alloc(N);
   if (!cb) cb = (uint8_t*)PFMem::alloc(N);
   if (!pk) pk = (uint8_t*)PFMem::alloc(N);
+  if (!sh) sh = (uint8_t*)PFMem::alloc(N);
   if (!TX) TX = (int8_t*)PFMem::alloc(N);
   if (!SQ) SQ = (uint8_t*)PFMem::alloc(NSQ);
-  if (!stk || !stk5 || !cnt || !bk || !rm || !cb || !pk || !TX || !SQ) return;
+  if (!stk || !stk5 || !cnt || !bk || !rm || !cb || !pk || !sh || !TX || !SQ) return;
   if (!tabled) tables();
   first = true;
   filled = false;
@@ -658,7 +691,7 @@ void setup() {
   total = 0;
   for (int i = 0; i < N; i++) {
     stk[i] = 0;
-    stk5[i] = cnt[i] = bk[i] = rm[i] = cb[i] = pk[i] = 0;
+    stk5[i] = cnt[i] = bk[i] = rm[i] = cb[i] = pk[i] = sh[i] = 0;
   }
   for (int id = 0; id < 256; id++) {
     ref[id] = 0;
@@ -780,10 +813,6 @@ static void inks() {
   }
 }
 
-static inline bool inRect(int32_t id, int32_t x, int32_t y) {
-  return x >= sx0[id] && x < sx1[id] && y >= sy0[id] && y < sy1[id];
-}
-
 // the curl of paper rolling back at a tear's front, and its shadow on the paper ahead
 static void curl(int t) {
   const int32_t front = tfront[t];
@@ -894,10 +923,7 @@ void draw() {
           }
         }
         // a shadow where a neighbour's sheet stands over this one
-        int32_t shade = 0;
-        if (x > 0 && cnt[i - 1] > c && (int32_t)(stk[i - 1] & 255u) != id) shade = inRect((int32_t)(stk[i - 1] & 255u), x, y) ? 36 : 72;
-        if (x < W - 1 && cnt[i + 1] > c && (int32_t)(stk[i + 1] & 255u) != id) shade = inRect((int32_t)(stk[i + 1] & 255u), x, y) ? 36 : 72;
-        if (y > 0 && cnt[i - W] > c && (int32_t)(stk[i - W] & 255u) != id) shade = inRect((int32_t)(stk[i - W] & 255u), x, y) ? 36 : 72;
+        const int32_t shade = sh[i];
         const int32_t e = rm[i];
         if (e) {
           r += ((BKR - r) * e) >> 8;

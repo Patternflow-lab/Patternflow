@@ -139,6 +139,7 @@ function newState() {
     rm: new Uint8Array(N), // the white torn rim along the top sheet's edge, 0..255
     cb: new Uint8Array(N), // this frame's curls: 1 a curl's shadow, 2..255 the curl's shade
     pk: new Uint8Array(N), // which of its top sheet's inks covers an LED, worked out when the sheet goes on top
+    sh: new Uint8Array(N), // the shadow a neighbour's sheet standing over it casts on an LED
     // the sheets, by id 1..255
     ref: new Int32Array(256),
     sx0: new Int32Array(256),
@@ -201,6 +202,8 @@ function newState() {
 
 // ---- the stack an LED holds ---------------------------------------------------
 
+const inRect = (st, id, x, y) => x >= st.sx0[id] && x < st.sx1[id] && y >= st.sy0[id] && y < st.sy1[id];
+
 function idAt(st, i, k) {
   return k < 4 ? (st.stk[i] >>> (8 * k)) & 255 : st.stk5[i];
 }
@@ -222,6 +225,7 @@ function push(st, i, id) {
   st.bk[i] = 0;
   st.rm[i] = 0;
   st.pk[i] = part(st, id, i & 63, i >> 6);
+  touched(st, i);
 }
 
 function pop(st, i) {
@@ -233,6 +237,33 @@ function pop(st, i) {
   st.total--;
   st.rm[i] = 0;
   if (c) st.pk[i] = part(st, st.stk[i] & 255, i & 63, i >> 6);
+  touched(st, i);
+}
+
+// the shadow over an LED where its left, right or upper neighbour holds more sheets
+// and a different top: lighter if that sheet's rectangle reaches over the LED
+function reshade(st, i) {
+  const { cnt, stk } = st;
+  const c = cnt[i];
+  let s = 0;
+  if (c) {
+    const x = i & 63;
+    const y = i >> 6;
+    const id = stk[i] & 255;
+    if (x > 0 && cnt[i - 1] > c && (stk[i - 1] & 255) !== id) s = inRect(st, stk[i - 1] & 255, x, y) ? 36 : 72;
+    if (x < W - 1 && cnt[i + 1] > c && (stk[i + 1] & 255) !== id) s = inRect(st, stk[i + 1] & 255, x, y) ? 36 : 72;
+    if (y > 0 && cnt[i - W] > c && (stk[i - W] & 255) !== id) s = inRect(st, stk[i - W] & 255, x, y) ? 36 : 72;
+  }
+  st.sh[i] = s;
+}
+
+// an LED's stack changed: its shadow and those of the three LEDs it can shade
+function touched(st, i) {
+  const x = i & 63;
+  reshade(st, i);
+  if (x > 0) reshade(st, i - 1);
+  if (x < W - 1) reshade(st, i + 1);
+  if (i + W < N) reshade(st, i + W);
 }
 
 // ---- sheets -----------------------------------------------------------------
@@ -754,13 +785,11 @@ function inks(st) {
   }
 }
 
-const inRect = (st, id, x, y) => x >= st.sx0[id] && x < st.sx1[id] && y >= st.sy0[id] && y < st.sy1[id];
-
 export function draw(display, params) {
   if (!params.st || !params.st.built || !params.st.filled) update(0, null, params);
   const st = params.st;
   inks(st);
-  const { stk, cnt, bk, cb, pk, fr, fg, fb, sborn } = st;
+  const { stk, cnt, bk, cb, pk, sh, fr, fg, fb, sborn } = st;
   cb.fill(0);
   for (let t = 0; t < MAXT; t++) if (st.ta[t]) curl(st, t);
   const now = st.now;
@@ -818,10 +847,7 @@ export function draw(display, params) {
           }
         }
         // a shadow where a neighbour's sheet stands over this one
-        let shade = 0;
-        if (x > 0 && cnt[i - 1] > c && (stk[i - 1] & 255) !== id) shade = inRect(st, stk[i - 1] & 255, x, y) ? 36 : 72;
-        if (x < W - 1 && cnt[i + 1] > c && (stk[i + 1] & 255) !== id) shade = inRect(st, stk[i + 1] & 255, x, y) ? 36 : 72;
-        if (y > 0 && cnt[i - W] > c && (stk[i - W] & 255) !== id) shade = inRect(st, stk[i - W] & 255, x, y) ? 36 : 72;
+        const shade = sh[i];
         const e = st.rm[i];
         if (e) {
           r += ((BKR - r) * e) >> 8;
