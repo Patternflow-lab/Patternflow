@@ -10,14 +10,20 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Every lamp that reaches the window, the street lamp, two lights
-// across the road and each car's head, tail and blinker lamps, throws one
-// copy. A copy walks the 64 columns: a column is one depth in the room, so
-// the height its rays cross the wall at, the blur of the window's edges, the
-// rows that see the window and the height they cross the tree at are worked
-// out once a column, and a row only steps three sums along and reads the
-// window's two prefix tables, the tree's four texels and the falloff table.
-// No libm call runs after setup(); setup() takes 80 KB for the tree and
-// 96 KB for the three light buffers from PFMem.
+// across the road and each car's head pair, tail pair and blinkers, throws
+// one copy. A copy walks the 64 columns: a column is one depth in the room,
+// so the height its rays cross the wall at, the blur of the window's edges,
+// the rows that see the window and the tree's row they cross are worked out
+// once a column, and a row steps four sums along (the window, the tree, the
+// falloff, the wind's push) and reads the window's two prefix tables and the
+// tree's four light texels. The falloff table is read every eighth row, the
+// wind's grid only where a row crosses one of its nodes, and the tree's light
+// texels are made again only when Branches moves. The broad lights and the
+// faint tail lamps and blinkers are worked out once for each 2 x 2 LEDs and
+// leave the tree out, and a lamp skips the rows where it would stay under 4
+// of the eye's 1023 steps. No libm call runs after setup(); setup() takes
+// 80 KB for the tree, 80 KB for its light and 96 KB for the three light
+// buffers from PFMem.
 
 #pragma once
 #include <Arduino.h>

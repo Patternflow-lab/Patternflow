@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Headlight Sweep
 // Family:  windowsweep
-// Idea:    Lying in bed at night under a street lamp that stands lower than the window, the ceiling holds the lamp's copy of the window with the soft shadows of a street tree tossing in it, and every car that passes throws a second, brighter copy that leans and sweeps across, slowly by the window wall and fast on the far side of the room, the tree's limbs sliding through it at their own pace and its tail lights dragging a faint red copy behind.
+// Idea:    Lying in bed at night under a street lamp that stands lower than the window, the ceiling holds the lamp's copy of the window with the shadows of a street tree tossing in it, and every car that passes throws a second, brighter copy that leans and sweeps across, slowly by the window wall and fast on the far side of the room, the tree's limbs sliding through it at their own pace and its tail lights dragging a faint red copy behind.
 // Author:  patternflow-lab
 // Date:    2026-12-15
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,7 +14,7 @@
 // Knob 1: Curtain. What hangs in the window. At -1 nothing, so every copy is three clean panes and a cross bar; at the opening two sheer curtains are drawn a third of the way in from either side, the draught from the open window pushes them in and out, and their folds come through as soft stripes; at 1 heavy drapes are nearly shut and every copy is a blade of light through the gap.
 // Knob 2: Traffic. How busy the street is: a car a minute or so on either lane at 0, one every four seconds at the opening, and at 4 a stream both ways that bunches up behind the slow ones.
 // Knob 3: Storey. How high the room is above the street. At -1 it is a raised ground floor: the street lamp stands above the window and lights only the floor, the ceiling is dark between cars, and each car's copy is thrown long across the whole ceiling and races. At the opening it is the second floor and the lamp's copy fills the ceiling. At 1 the fourth floor: every copy stays short by the window wall and creeps.
-// Knob 4: Branches. The street tree between the lamp and the window. At -1 there is none; at the opening it is bare, and its limbs toss as soft dark bars across the lamp's copy and slide through each car's; at 1 it is in leaf and every copy comes through dappled.
+// Knob 4: Branches. The street tree between the lamp and the window. At -1 there is none; at the opening it is bare, and its limbs toss as long dark bars across the lamp's copy and slide through each car's; at 1 it is in leaf and the top of every copy goes dark under the leaves.
 //
 // The room. The panel is the ceiling seen from the bed, the window wall along its left edge and the street running up and down it; one LED is 7 cm. Cars on the near lane drive down the panel and their copies go up, cars on the far lane the other way. A shop across the road and a neighbour's lamp leave faint soft copies that come and go, gusts shake the tree, and now and then a car pulls in by the window, a taxi waiting or a van unloading with its hazards on, and stands lit for a while before it drives off. The panel opens two minutes into the night.
 
