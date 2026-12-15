@@ -176,7 +176,7 @@ const BEDL = new Uint8Array(64 * 14);
         } else if (d < b) b = d;
       }
       const e = isqrt(b) - isqrt(a);
-      BEDC[y * 64 + x] = e < 40 ? 255 - e * 6 : 0;
+      BEDC[y * 64 + x] = e < 24 ? 255 - e * 10 : 0;
       BEDL[y * 64 + x] = Math.max(0, 255 - isqrt(a));
     }
 }
@@ -793,7 +793,7 @@ function step(st) {
   // the bed by column follows the bed and the logs on it
   if ((steps & 3) === 0) {
     for (let x = 0; x < W; x++) {
-      let tg = (st.bed * 3) >> 2;
+      let tg = st.bed >> 1; // away from the logs the bed dies down toward ash
       for (let i = 0; i < ND; i++) {
         if (st.da[i] !== 1) continue;
         const r = st.dr[i] >> 8;
@@ -921,7 +921,7 @@ export function draw(display, params) {
       const heat = (st.bh[x] * breathe) >> 8;
       const c = BEDC[t];
       const l = BEDL[t];
-      let e = ((heat >> 4) * (90 + ((c * 166) >> 8))) >> 8; // 0..~255
+      let e = ((heat >> 4) * (36 + ((c * 220) >> 8))) >> 8; // 0..~255, the seams between lumps glow
       e = (e * (256 - (y - GROUND) * 10)) >> 8;
       if (e > 255) e = 255;
       const ash = (((l * 40) >> 8) * (256 - Math.min(256, heat >> 4))) >> 8;

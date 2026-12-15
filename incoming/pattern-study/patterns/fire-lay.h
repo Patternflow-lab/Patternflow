@@ -587,7 +587,7 @@ static void step() {
   // the bed by column follows the bed and the logs on it
   if ((steps & 3) == 0) {
     for (int32_t x = 0; x < W; x++) {
-      int32_t tg = (bed * 3) >> 2;
+      int32_t tg = bed >> 1;
       for (int32_t i = 0; i < ND; i++) {
         if (da[i] != 1) continue;
         const int32_t r = dr[i] >> 8;
@@ -714,7 +714,7 @@ void setup() {
           } else if (d < b) b = d;
         }
         const int32_t e = isqrt(b) - isqrt(a);
-        BEDC[y * 64 + x] = (uint8_t)(e < 40 ? 255 - e * 6 : 0);
+        BEDC[y * 64 + x] = (uint8_t)(e < 24 ? 255 - e * 10 : 0);
         BEDL[y * 64 + x] = (uint8_t)imax(0, 255 - isqrt(a));
       }
   }
@@ -940,7 +940,7 @@ void draw() {
       const int32_t heat = (bh[x] * breathe) >> 8;
       const int32_t c = BEDC[t];
       const int32_t l = BEDL[t];
-      int32_t e = ((heat >> 4) * (90 + ((c * 166) >> 8))) >> 8;
+      int32_t e = ((heat >> 4) * (36 + ((c * 220) >> 8))) >> 8;
       e = (e * (256 - (y - GROUND) * 10)) >> 8;
       if (e > 255) e = 255;
       const int32_t ash = (((l * 40) >> 8) * (256 - imin(256, heat >> 4))) >> 8;
