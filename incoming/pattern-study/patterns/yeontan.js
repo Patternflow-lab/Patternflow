@@ -171,6 +171,7 @@ function newState() {
     swaps: 0,
     since: 0,
     delay: 0,
+    tend: -1,
     nst: 0,
     ent: -1,
     lev: -1,
@@ -265,7 +266,7 @@ function newBlock(st, b, y, state) {
   st.by[b] = y;
   st.bvy[b] = 0;
   st.bmis[b] = rmod(8193) - 4096;
-  st.bq[b] = 215 + rmod(82);
+  st.bq[b] = 190 + rmod(141);
   st.bacc[b] = 0;
   st.cacc[b] = 0;
   st.bseed[b] = rmod(256);
@@ -321,9 +322,9 @@ function step(st, ms) {
   // the air the stove draws: the vent, a slow wander, gusts, and a stir after a fall
   const k1 = st.k1s;
   let vb = k1 < 0 ? 256 + ((k1 * 216) >> 12) : 256 + ((k1 * 384) >> 12);
-  st.wp1 = (st.wp1 + ms * 443) % (16384 << 10);
-  st.wp2 = (st.wp2 + ms * 271) % (16384 << 10);
-  const wander = (sinq(st.wp1 >> 10) * 20 + sinq(st.wp2 >> 10) * 14) >> 14;
+  st.wp1 = (st.wp1 + ms * 173) % (16384 << 10);
+  st.wp2 = (st.wp2 + ms * 111) % (16384 << 10);
+  const wander = (sinq(st.wp1 >> 10) * 32 + sinq(st.wp2 >> 10) * 24) >> 14;
   let g = 0;
   if (st.gustP < 0) {
     st.gustT -= ms;
@@ -349,17 +350,21 @@ function step(st, ms) {
   let lay = (st.k2s + 2048) >> 12;
   if (lay < 0) lay = 0;
   if (lay > 4) lay = 4;
-  const spr = ((4096 - k3) * 1170) >> 13;
+  const u = 4096 - k3; // 0 .. 8192, 8192 at Align -1
+  const spr = (((u * u) >> 13) * u) >> 13; // a whole turn either way at -1, a sixteenth at the opening, none at 1
   const cr = k4 < 0 ? 256 - ((k4 * 84) >> 12) : 256 - ((k4 * 76) >> 12);
   const sl = k4 < 0 ? 45 - ((k4 * 60) >> 12) : 45 - ((k4 * 45) >> 12);
   const fl = ((vf * 9 * Q) >> 8) > 26 * Q ? 26 * Q : (vf * 9 * Q) >> 8;
   st.fp1 = (st.fp1 + ms * 47) & ((256 << 8) - 1);
   st.fp2 = (st.fp2 + ms * 29) & ((256 << 8) - 1);
 
-  // where the holes are
-  for (let b = 0; b < NB; b++) {
-    if (st.bon[b] === 0) continue;
-    const phi = (st.phiB + ((st.bmis[b] * spr) >> 12)) & 16383;
+  // where the holes are: each block set on the one under it, off by its own miss
+  let pp = st.phiB;
+  for (let o = 0; o <= st.nst; o++) {
+    const b = o < st.nst ? st.ord[o] : st.ent;
+    if (b < 0) break;
+    const phi = o === 0 ? pp : (pp + ((st.bmis[b] * spr) >> 12)) & 16383;
+    pp = phi;
     let dphi = phi - st.bphi[b];
     if (dphi < 0) dphi = -dphi;
     if (st.blay[b] !== lay || dphi >= 4) holes(st, b, lay, phi);
@@ -522,13 +527,17 @@ function step(st, ms) {
         done = false;
         break;
       }
-    if (done) {
+    if (done && st.tend < 0) st.tend = 1500 + rmod(9000);
+    else if (done) st.tend -= ms;
+    if (done && st.tend <= 0) {
+      st.tend = -1;
       st.lev = b0;
       st.bon[b0] = 2;
       st.bvy[b0] = 0;
       for (let o = 1; o < st.nst; o++) st.ord[o - 1] = st.ord[o];
       st.nst--;
-      st.delay = 900;
+      st.phiB = st.bphi[st.ord[0]];
+      st.delay = 900 + rmod(14000);
       st.swaps++;
       st.since = 0;
       for (let k = 0; k < 5; k++) spawn(st, 1, (BX + rmod(BW)) << 8, (GRATE - 2) << 8, rmod(161) - 80, -rmod(120), 1000 + rmod(800));
@@ -544,7 +553,7 @@ function step(st, ms) {
     if (b >= 0) {
       newBlock(st, b, rest - (44 << 8), 3);
       st.ent = b;
-      const phi = (st.phiB + ((st.bmis[b] * spr) >> 12)) & 16383;
+      const phi = (st.bphi[st.ord[st.nst - 1]] + ((st.bmis[b] * spr) >> 12)) & 16383;
       holes(st, b, lay, phi);
     }
   }
@@ -581,7 +590,7 @@ function step(st, ms) {
 function prefill(st) {
   for (let k = 0; k < PREFILL; k++) {
     step(st, STEP);
-    if (st.swaps > 0 && st.since >= 12000 && st.ent < 0 && st.lev < 0) break;
+    if (st.swaps > 0 && st.since >= 12000 && st.nst === 3 && st.ent < 0 && st.lev < 0) break;
   }
   st.filled = true;
 }

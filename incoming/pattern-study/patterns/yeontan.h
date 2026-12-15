@@ -82,7 +82,7 @@ int acc = 0;
 int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
 int phiB = 0, wp1 = 0, wp2 = 0, fp1 = 0, fp2 = 0;
 int gustT = 0, gustP = -1, gustL = 0, gustA = 0, flare = 0, vfNow = 256;
-int swaps = 0, since = 0, delayMs = 0, nst = 0, ent = -1, lev = -1;
+int swaps = 0, since = 0, delayMs = 0, tend = -1, nst = 0, ent = -1, lev = -1;
 int ord[NB], bon[NB], by[NB], bvy[NB], bmis[NB], bq[NB], bacc[NB], cacc[NB];
 int bseed[NB], blay[NB], bphi[NB], bmax[NB];
 int32_t hf[NB * BW], ft[NB * BW], fb[NB * BW], cout[NB * BW];
@@ -230,7 +230,7 @@ static void newBlock(int b, int y, int state) {
   by[b] = y;
   bvy[b] = 0;
   bmis[b] = rmod(8193) - 4096;
-  bq[b] = 215 + rmod(82);
+  bq[b] = 190 + rmod(141);
   bacc[b] = 0;
   cacc[b] = 0;
   bseed[b] = rmod(256);
@@ -264,6 +264,7 @@ void setup() {
   gustL = gustA = flare = 0;
   vfNow = 256;
   swaps = since = delayMs = 0;
+  tend = -1;
   ent = lev = -1;
   for (int b = 0; b < NB; b++) {
     bon[b] = by[b] = bvy[b] = bmis[b] = bq[b] = bacc[b] = cacc[b] = 0;
@@ -314,9 +315,9 @@ static void step(int ms) {
   // the air the stove draws: the vent, a slow wander, gusts, and a stir after a fall
   const int k1 = k1s;
   const int vb = k1 < 0 ? 256 + ((k1 * 216) >> 12) : 256 + ((k1 * 384) >> 12);
-  wp1 = (wp1 + ms * 443) % (16384 << 10);
-  wp2 = (wp2 + ms * 271) % (16384 << 10);
-  const int wander = (sinq(wp1 >> 10) * 20 + sinq(wp2 >> 10) * 14) >> 14;
+  wp1 = (wp1 + ms * 173) % (16384 << 10);
+  wp2 = (wp2 + ms * 111) % (16384 << 10);
+  const int wander = (sinq(wp1 >> 10) * 32 + sinq(wp2 >> 10) * 24) >> 14;
   int g = 0;
   if (gustP < 0) {
     gustT -= ms;
@@ -346,20 +347,26 @@ static void step(int ms) {
   int lay = (k2s + 2048) >> 12;
   if (lay < 0) lay = 0;
   if (lay > 4) lay = 4;
-  const int spr = ((4096 - k3) * 1170) >> 13;
+  const int u = 4096 - k3;  // 0 .. 8192, 8192 at Align -1
+  const int spr = (((u * u) >> 13) * u) >> 13;  // a whole turn either way at -1, a sixteenth at the opening, none at 1
   const int cr = k4 < 0 ? 256 - ((k4 * 84) >> 12) : 256 - ((k4 * 76) >> 12);
   const int sl = k4 < 0 ? 45 - ((k4 * 60) >> 12) : 45 - ((k4 * 45) >> 12);
   const int fl = ((vf * 9 * Q) >> 8) > 26 * Q ? 26 * Q : (vf * 9 * Q) >> 8;
   fp1 = (fp1 + ms * 47) & ((256 << 8) - 1);
   fp2 = (fp2 + ms * 29) & ((256 << 8) - 1);
 
-  // where the holes are
-  for (int b = 0; b < NB; b++) {
-    if (bon[b] == 0) continue;
-    const int phi = (phiB + ((bmis[b] * spr) >> 12)) & 16383;
-    int dphi = phi - bphi[b];
-    if (dphi < 0) dphi = -dphi;
-    if (blay[b] != lay || dphi >= 4) holes(b, lay, phi);
+  // where the holes are: each block set on the one under it, off by its own miss
+  {
+    int pp = phiB;
+    for (int o = 0; o <= nst; o++) {
+      const int b = o < nst ? ord[o] : ent;
+      if (b < 0) break;
+      const int phi = o == 0 ? pp : (pp + ((bmis[b] * spr) >> 12)) & 16383;
+      pp = phi;
+      int dphi = phi - bphi[b];
+      if (dphi < 0) dphi = -dphi;
+      if (blay[b] != lay || dphi >= 4) holes(b, lay, phi);
+    }
   }
 
   // the blocks fall onto what is under them
@@ -531,13 +538,17 @@ static void step(int ms) {
         done = false;
         break;
       }
-    if (done) {
+    if (done && tend < 0) tend = 1500 + rmod(9000);
+    else if (done) tend -= ms;
+    if (done && tend <= 0) {
+      tend = -1;
       lev = b0;
       bon[b0] = 2;
       bvy[b0] = 0;
       for (int o = 1; o < nst; o++) ord[o - 1] = ord[o];
       nst--;
-      delayMs = 900;
+      phiB = bphi[ord[0]];
+      delayMs = 900 + rmod(14000);
       swaps++;
       since = 0;
       for (int k = 0; k < 5; k++) {
@@ -560,7 +571,7 @@ static void step(int ms) {
     if (b >= 0) {
       newBlock(b, rest - (44 << 8), 3);
       ent = b;
-      const int phi = (phiB + ((bmis[b] * spr) >> 12)) & 16383;
+      const int phi = (bphi[ord[nst - 1]] + ((bmis[b] * spr) >> 12)) & 16383;
       holes(b, lay, phi);
     }
   }
@@ -603,7 +614,7 @@ static void step(int ms) {
 static void prefill() {
   for (int k = 0; k < PREFILL; k++) {
     step(STEP);
-    if (swaps > 0 && since >= 12000 && ent < 0 && lev < 0) break;
+    if (swaps > 0 && since >= 12000 && nst == 3 && ent < 0 && lev < 0) break;
   }
   filled = true;
 }
