@@ -218,7 +218,7 @@ static void spawn(int x, int y) {
   pa[i] = (int)(rnd() & 0xffffu);
   pw[i] = (int)(rnd() % 61u) - 30;
   pp[i] = (int)(rnd() & 0xffffu);
-  pf[i] = 30 + (int)(rnd() % 40u);
+  pf[i] = 14 + (int)(rnd() % 20u);
   pu[i] = 0;
   pv[i] = 0;
   // a few nuclei come out with faces that take salt far faster than the rest
@@ -482,8 +482,26 @@ void draw() {
     const int x = px[i];
     const int y = py[i];
     const int r = RAD[m >> 5];
-    // the fine flakes light the water round them
-    HZ[(y >> 10) * GW + (x >> 10)] += 32 + (m >> 4);
+    // the fine flakes light the water round them, shared among the four nearest cells
+    {
+      const int c = 32 + (m >> 4);
+      const int fx = x - 512;
+      const int fy = y - 512;
+      int gx0 = fx >> 10;
+      int gy0 = fy >> 10;
+      const int wx = fx & 1023;
+      const int wy = fy & 1023;
+      int gx1 = gx0 + 1;
+      int gy1 = gy0 + 1;
+      if (gx0 < 0) gx0 = 0;
+      if (gy0 < 0) gy0 = 0;
+      if (gx1 > GW - 1) gx1 = GW - 1;
+      if (gy1 > GH - 1) gy1 = GH - 1;
+      HZ[gy0 * GW + gx0] += (c * (1024 - wx) * (1024 - wy)) >> 20;
+      HZ[gy0 * GW + gx1] += (c * wx * (1024 - wy)) >> 20;
+      HZ[gy1 * GW + gx0] += (c * (1024 - wx) * wy) >> 20;
+      HZ[gy1 * GW + gx1] += (c * wx * wy) >> 20;
+    }
     const int rr = r - 14;
     // its face, rocking about the angle it drifts to
     const int ang = (pa[i] >> 6) + ((140 * SIN[pp[i] >> 6]) >> 14);
