@@ -130,7 +130,8 @@ static void buildTables() {
   }
   for (int r = 0; r < NRAD; r++) {
     HZ[r] = (uint8_t)(12000 / (r + 80));
-    BM[r] = (uint8_t)(26000 / (r + 140));
+    const int bm = 56000 / (r + 180);
+    BM[r] = (uint8_t)(bm > 255 ? 255 : bm);
     const int f = 52000 / (r + 60);
     FC[r] = (uint8_t)(f > 255 ? 255 : f);
     CORE[r] = (uint8_t)(51000 / (200 + r * r));
