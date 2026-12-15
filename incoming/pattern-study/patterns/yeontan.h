@@ -54,6 +54,10 @@ constexpr int ASHV = 24576;
 constexpr int CMAX = 32767;
 constexpr int NP = 40;
 constexpr int PREFILL = 9000;
+constexpr int CHG = 140;    // how far up the top block the fire is, of 256, when the bottom one is changed
+constexpr int LWT = 40000;  // ms the liner takes to warm to the fire beside it, or cool
+constexpr int DRW0 = 46;  // how well a stack draws, of 256, with no hole open into the next
+constexpr int DRWS = 292;  // and how much more a straight one draws
 
 // knobs, opening where the Lab opens them
 float vent = 0.0f;
@@ -67,6 +71,7 @@ uint8_t TEX[256];
 uint8_t TM[1024];
 int16_t HN[5], HA[5], HS[5];
 int16_t HR[160], HT[160];
+int16_t RN[15], RR[15];  // each layout's rings: holes and radius
 static const int ANCH[5][4] = {
     {0, 1150, 360, 105}, {6, 937, 163, 35}, {32, 395, 93, 14}, {80, 163, 46, 7}, {127, 93, 21, 5}};
 
@@ -80,12 +85,15 @@ bool built = false, first = true, filled = false;
 uint32_t tr = 0u;
 int acc = 0;
 int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
-int phiB = 0, wp1 = 0, wp2 = 0, fp1 = 0, fp2 = 0;
-int gustT = 0, gustP = -1, gustL = 0, gustA = 0, flare = 0, vfNow = 256;
+int phiB = 0, wp1 = 0, wp2 = 0, wp3 = 0, fp1 = 0, fp2 = 0;
+int lms = 0;
+bool lwi = false;
+int32_t lw[H];
+int gustT = 0, gustP = -1, gustL = 0, gustA = 0, flare = 0, vfNow = 256, drw = 256 << 8;
 int swaps = 0, since = 0, delayMs = 0, tend = -1, nst = 0, ent = -1, lev = -1;
 int ord[NB], bon[NB], by[NB], bvy[NB], bmis[NB], bq[NB], bacc[NB], cacc[NB];
-int bseed[NB], blay[NB], bphi[NB], bmax[NB];
-int32_t hf[NB * BW], ft[NB * BW], fb[NB * BW], cout[NB * BW];
+int bseed[NB], bcare[NB], bfl[NB], bash[NB], bgl[NB], btl[NB], blay[NB], bphi[NB], bmax[NB];
+int32_t hf[NB * BW], ft[NB * BW], fb[NB * BW], cout[NB * BW], gt[NB * BW], gout[NB * BW];
 int16_t hr[NB * BW], cov[NB * BW], ox[NB * BW], jit[NB * BW], ash[NB * BW];
 int32_t px[NP], py[NP], pvx[NP], pvy[NP], page[NP], plife[NP];
 uint8_t pk[NP];
@@ -167,6 +175,8 @@ static void buildTables() {
     HS[l] = (int16_t)n;
     for (int k = 0; k < 3; k++) {
       const int c = RINGS[l][k][0];
+      RN[l * 3 + k] = (int16_t)c;
+      RR[l * 3 + k] = (int16_t)RINGS[l][k][1];
       for (int j = 0; j < c; j++) {
         HR[n] = (int16_t)RINGS[l][k][1];
         HT[n] = (int16_t)((((j * 16384) / c) + RINGS[l][k][2]) & 16383);
@@ -175,6 +185,30 @@ static void buildTables() {
     }
     HN[l] = (int16_t)(n - HS[l]);
   }
+}
+
+// how much of a block's holes open into those of a block turned dphi from it, 0..256:
+// each ring's holes are off their neighbours by an arc, and two holes of radius a
+// a distance d apart are taken to share (1 - d/2a)^2 of their opening, near the lens they make
+static int seam(int lay, int dphi) {
+  const int a = HA[lay];
+  int sum = 0;
+  for (int k = 0; k < 3; k++) {
+    const int n = RN[lay * 3 + k];
+    if (n == 0) continue;
+    if (n == 1) {
+      sum += 256;
+      continue;
+    }
+    const int sp = 16384 / n;
+    int d = ((dphi % sp) + sp) % sp;
+    if (d > (sp >> 1)) d = sp - d;
+    const int dist = (((RR[lay * 3 + k] * d) >> 8) * 804) >> 13;
+    int o = 256 - (dist * 128) / a;
+    if (o < 0) o = 0;
+    sum += n * ((o * o) >> 8);
+  }
+  return sum / HN[lay];
 }
 
 // where the holes of block b fall in the cut, and how much air each column gets
@@ -234,6 +268,11 @@ static void newBlock(int b, int y, int state) {
   bacc[b] = 0;
   cacc[b] = 0;
   bseed[b] = rmod(256);
+  bcare[b] = rmod(256);
+  bfl[b] = 128 + rmod(257);  // how much this block's coal flames, of 256
+  bash[b] = rmod(141) - 70;  // and how pink, or grey, its ash comes out
+  bgl[b] = 154 + rmod(205);  // and how hot it glows
+  btl[b] = rmod(321) - 160;  // and which side of it burns ahead
   blay[b] = -1;
   bphi[b] = 0;
   bmax[b] = BH << 8;
@@ -247,6 +286,8 @@ static void newBlock(int b, int y, int state) {
     fb[i] = 0;
     ft[i] = 0;
     cout[i] = 0;
+    gt[i] = 0;
+    gout[i] = 0;
   }
 }
 
@@ -260,19 +301,23 @@ void setup() {
   acc = 0;
   k1s = k2s = k3s = k4s = 0;
   fp1 = fp2 = 0;
+  lms = 0;
+  lwi = false;
+  for (int y = 0; y < H; y++) lw[y] = 0;
   gustP = -1;
   gustL = gustA = flare = 0;
+  drw = 256 << 8;
   vfNow = 256;
   swaps = since = delayMs = 0;
   tend = -1;
   ent = lev = -1;
   for (int b = 0; b < NB; b++) {
     bon[b] = by[b] = bvy[b] = bmis[b] = bq[b] = bacc[b] = cacc[b] = 0;
-    bseed[b] = blay[b] = bphi[b] = bmax[b] = 0;
+    bseed[b] = bcare[b] = bfl[b] = bash[b] = bgl[b] = btl[b] = blay[b] = bphi[b] = bmax[b] = 0;
     ord[b] = 0;
   }
   for (int i = 0; i < NB * BW; i++) {
-    hf[i] = ft[i] = fb[i] = cout[i] = 0;
+    hf[i] = ft[i] = fb[i] = cout[i] = gt[i] = gout[i] = 0;
     hr[i] = cov[i] = ox[i] = jit[i] = ash[i] = 0;
   }
   for (int i = 0; i < NB * NC; i++) CV[i] = 0;
@@ -285,6 +330,7 @@ void setup() {
   phiB = rmod(16384);
   wp1 = rmod(16384 << 10);
   wp2 = rmod(16384 << 10);
+  wp3 = rmod(16384 << 10);
   gustT = 6000 + rmod(12000);
   for (int k = 0; k < 3; k++) {
     newBlock(k, (GRATE - k * BH) << 8, 1);
@@ -315,9 +361,10 @@ static void step(int ms) {
   // the air the stove draws: the vent, a slow wander, gusts, and a stir after a fall
   const int k1 = k1s;
   const int vb = k1 < 0 ? 256 + ((k1 * 216) >> 12) : 256 + ((k1 * 384) >> 12);
-  wp1 = (wp1 + ms * 173) % (16384 << 10);
-  wp2 = (wp2 + ms * 111) % (16384 << 10);
-  const int wander = (sinq(wp1 >> 10) * 32 + sinq(wp2 >> 10) * 24) >> 14;
+  wp1 = (wp1 + ms * 336) % (16384 << 10);  // 50 s
+  wp2 = (wp2 + ms * 207) % (16384 << 10);  // 81 s
+  wp3 = (wp3 + ms * 126) % (16384 << 10);  // 133 s
+  const int wander = (sinq(wp1 >> 10) * 40 + sinq(wp2 >> 10) * 30 + sinq(wp3 >> 10) * 38) >> 14;
   int g = 0;
   if (gustP < 0) {
     gustT -= ms;
@@ -340,7 +387,7 @@ static void step(int ms) {
     if (dfl == 0) dfl = 1;
     flare -= dfl;
   }
-  const int vf = (vb * (256 + wander + g + flare)) >> 8;
+  const int vf = (((vb * (256 + wander + g + flare)) >> 8) * (drw >> 8)) >> 8;
   vfNow = vf;
   const int k3 = k3s;
   const int k4 = k4s;
@@ -348,10 +395,13 @@ static void step(int ms) {
   if (lay < 0) lay = 0;
   if (lay > 4) lay = 4;
   const int u = 4096 - k3;  // 0 .. 8192, 8192 at Align -1
-  const int spr = (((u * u) >> 13) * u) >> 13;  // a whole turn either way at -1, a sixteenth at the opening, none at 1
+  const int u2 = (u * u) >> 13;
+  const int spr = (((u2 * u2) >> 13) * u) >> 13;  // a careful hand: a sixty-fourth of a turn either way at the opening, none at 1
+  const int pc = k3 < 0 ? 64 - ((k3 * 192) >> 12) : 64 - ((k3 * 64) >> 12);  // and how often, of 256, a block goes on carelessly
   const int cr = k4 < 0 ? 256 - ((k4 * 84) >> 12) : 256 - ((k4 * 76) >> 12);
   const int sl = k4 < 0 ? 45 - ((k4 * 60) >> 12) : 45 - ((k4 * 45) >> 12);
   const int fl = ((vf * 9 * Q) >> 8) > 26 * Q ? 26 * Q : (vf * 9 * Q) >> 8;
+  const int gl = ((vf * 48 * Q) >> 8) > 96 * Q ? 96 * Q : (vf * 48 * Q) >> 8;
   fp1 = (fp1 + ms * 47) & ((256 << 8) - 1);
   fp2 = (fp2 + ms * 29) & ((256 << 8) - 1);
 
@@ -361,12 +411,26 @@ static void step(int ms) {
     for (int o = 0; o <= nst; o++) {
       const int b = o < nst ? ord[o] : ent;
       if (b < 0) break;
-      const int phi = o == 0 ? pp : (pp + ((bmis[b] * spr) >> 12)) & 16383;
+      const int mis = bcare[b] < pc ? (bmis[b] * 8192) >> 12 : (bmis[b] * spr) >> 12;
+      const int phi = o == 0 ? pp : (pp + mis) & 16383;
       pp = phi;
       int dphi = phi - bphi[b];
       if (dphi < 0) dphi = -dphi;
       if (blay[b] != lay || dphi >= 4) holes(b, lay, phi);
     }
+  }
+
+  // how well the stack draws: how much of each block's holes open into the holes of the one above
+  {
+    int ovs = 0;
+    int nse = 0;
+    for (int o = 1; o < nst; o++) {
+      ovs += seam(lay, bphi[ord[o]] - bphi[ord[o - 1]]);
+      nse++;
+    }
+    const int ov = nse > 0 ? ovs / nse : 256;
+    const int dtg = (DRW0 + ((ov * DRWS) >> 8)) << 8;
+    drw += ((dtg - drw) * ms) / 2000;
   }
 
   // the blocks fall onto what is under them
@@ -444,13 +508,17 @@ static void step(int ms) {
         if (hf[lb + x] >= (BH - 1) * Q || cout[lb + x] >= 2 * Q) hf[ob + x] = 1;
       }
     }
-    const int sp0 = (40 * ((vf * bq[b]) >> 8)) >> 8;
+    const int sp0 = (64 * ((vf * bq[b]) >> 8)) >> 8;
     for (int x = 0; x < BW; x++) {
       const int i = ob + x;
       int h = hf[i];
       if (h <= 0 || h >= BH * Q) continue;
       int s = (sp0 * (48 + ((ox[i] * 208) >> 8))) >> 8;
       s = (s * jit[i]) >> 8;
+      s = (s * (256 + (btl[b] * (2 * x - 43)) / 43)) >> 8;
+      // flame come up the flue from the block below heats the wall ahead of the front
+      const int fx = ft[i] - h - ((((fl * cov[i]) >> 8) * bfl[b]) >> 8);
+      if (fx > 0) s += fx >> 9;
       h += (s * ms) / STEP;
       hf[i] = h > BH * Q ? BH * Q : h;
     }
@@ -471,10 +539,10 @@ static void step(int ms) {
       jit[i] = (int16_t)j;
     }
     // the cells burn and cool
-    bacc[b] += ((((2304 * bft) >> 8) * bq[b] >> 8) * ms) / STEP;
+    bacc[b] += ((((1884 * bft) >> 8) * bq[b] >> 8) * ms) / STEP;
     const int ib = bacc[b] >> 8;
     bacc[b] &= 255;
-    cacc[b] += ((((3584 * (128 + (vf >> 1))) >> 8)) * ms) / STEP;
+    cacc[b] += ((((2575 * (128 + (vf >> 1))) >> 8)) * ms) / STEP;
     const int ic = cacc[b] >> 8;
     cacc[b] &= 255;
     int as = 0;
@@ -500,45 +568,56 @@ static void step(int ms) {
     }
     // the ash gives under the weight above it, the whole block together
     bmax[b] = (BH << 8) - (as * sl) / BW;
-    // the flames up the flues
+    // the flames up the flues, and the hot gas on past them
     for (int x = 0; x < BW; x++) {
       const int i = ob + x;
       const int cin = touch ? cout[below * BW + x] : 0;
+      const int gin = touch ? gout[below * BW + x] : 0;
       fb[i] = 0;
       ft[i] = 0;
       cout[i] = 0;
+      gt[i] = 0;
+      gout[i] = 0;
       if (cov[i] < 24) continue;
       const int h = hf[i];
-      if (h <= 0 && cin <= 0) continue;
-      const int lf = (fl * cov[i]) >> 8;
+      if (h <= 0 && cin <= 0 && gin <= 0) continue;
+      const int lf = (((fl * cov[i]) >> 8) * bfl[b]) >> 8;
+      const int lg = (((gl * cov[i]) >> 8) * bfl[b]) >> 8;
       int top = 0;
+      int gtop = 0;
       if (h > 0) {
-        if (h < BH * Q) top = h + lf;
-        else {
+        if (h < BH * Q) {
+          top = h + lf;
+          gtop = h + lg;
+        } else {
           const int tc = CV[b * NC + (BH - 1) * BW + x];
           const int f = tc > 0 && tc < BURN ? (BURN - tc) >> 6 : 0;
           top = BH * Q + ((lf * f) >> 8);
+          gtop = BH * Q + ((lg * f) >> 8);
         }
       }
       if (cin > top) top = cin;
+      if (gin > gtop) gtop = gin;
+      if (top > gtop) gtop = top;
       fb[i] = h > 0 ? (h < BH * Q ? h : BH * Q) : 0;
       ft[i] = top;
       cout[i] = top > BH * Q ? top - BH * Q : 0;
+      gt[i] = gtop;
+      gout[i] = gtop > BH * Q ? gtop - BH * Q : 0;
     }
   }
 
-  // the bottom block, all ash, drops out and a new one is lowered on top
+  // once the top block has caught well the bottom one is spent: someone comes, pulls it
+  // out, and a new one is lowered on top
   if (delayMs > 0) delayMs -= ms;
   since += ms;
-  if (lev < 0 && ent < 0 && nst >= 2) {
+  if (lev < 0 && ent < 0 && nst >= 3) {
     const int b0 = ord[0];
-    bool done = true;
-    for (int x = 0; x < BW; x++)
-      if (ash[b0 * BW + x] < BH) {
-        done = false;
-        break;
-      }
-    if (done && tend < 0) tend = 1500 + rmod(9000);
+    const int tb = ord[nst - 1] * BW;
+    int hs = 0;
+    for (int x = 0; x < BW; x++) hs += hf[tb + x];
+    const bool done = hs >= ((BW * BH * Q) >> 8) * CHG;
+    if (done && tend < 0) tend = 1500 + rmod(7000);
     else if (done) tend -= ms;
     if (done && tend <= 0) {
       tend = -1;
@@ -547,8 +626,14 @@ static void step(int ms) {
       bvy[b0] = 0;
       for (int o = 1; o < nst; o++) ord[o - 1] = ord[o];
       nst--;
-      phiB = bphi[ord[0]];
-      delayMs = 900 + rmod(14000);
+      // the blocks left are lifted out and set back on the grate, each turned anew on the one under it
+      phiB = rmod(16384);
+      for (int o = 0; o < nst; o++) {
+        const int k = ord[o];
+        bmis[k] = rmod(8193) - 4096;
+        bcare[k] = rmod(256);
+      }
+      delayMs = 900 + rmod(5000);
       swaps++;
       since = 0;
       for (int k = 0; k < 5; k++) {
@@ -571,7 +656,8 @@ static void step(int ms) {
     if (b >= 0) {
       newBlock(b, rest - (44 << 8), 3);
       ent = b;
-      const int phi = (bphi[ord[nst - 1]] + ((bmis[b] * spr) >> 12)) & 16383;
+      const int mis = bcare[b] < pc ? (bmis[b] * 8192) >> 12 : (bmis[b] * spr) >> 12;
+      const int phi = (bphi[ord[nst - 1]] + mis) & 16383;
       holes(b, lay, phi);
     }
   }
@@ -648,6 +734,7 @@ static void advance(float dt) {
   }
   if (!filled) prefill();
   acc += ms;
+  lms += ms;
   while (acc >= STEP) {
     acc -= STEP;
     step(STEP);
@@ -727,6 +814,8 @@ static void drawBlock(int b, int vb) {
   if (hb <= 0) return;
   const int rsc = (BH << 16) / hb;
   const int seed = bseed[b];
+  const int bt = bash[b];
+  const int gw = bgl[b];
   const int f1 = fp1 >> 8;
   const int f2 = fp2 >> 8;
   for (int x = 0; x < BW; x++) {
@@ -737,6 +826,8 @@ static void drawBlock(int b, int vb) {
     const int fbx = fb[i];
     const int ftx = ft[i];
     const int fspan = ftx - fbx;
+    const int gtx = gt[i];
+    const int gspan = gtx - ftx;
     const bool edge = x == 0 || x == BW - 1;
     for (int d = 0; d < hb; d++) {
       const int y = yb - 1 - d;
@@ -764,11 +855,16 @@ static void drawBlock(int b, int vb) {
         r = LR[li];
         g = LG[li];
         bl = LB[li];
+        if (v < BURN) {
+          r = (r * gw) >> 8;
+          g = (g * gw) >> 8;
+          bl = (bl * gw) >> 8;
+        }
         if (v >= BURN) {
           const int k = 248 + (tx >> 1);
-          r = (r * k) >> 8;
-          g = (g * k) >> 8;
-          bl = (bl * k) >> 8;
+          r = (r * ((k * (256 + bt)) >> 8)) >> 8;
+          g = (g * ((k * (256 - (bt >> 1))) >> 8)) >> 8;
+          bl = (bl * ((k * (256 - (bt >> 1))) >> 8)) >> 8;
         }
       }
       if (cv > 0) {
@@ -794,6 +890,15 @@ static void drawBlock(int b, int vb) {
           hr2 += (900 * a) >> 8;
           hg += ((520 - ((t * 300) >> 8)) * a) >> 8;
           hb2 += ((150 - ((t * 140) >> 8)) * a) >> 8;
+        } else if (gspan >= 16 && yq >= ftx && yq < gtx) {
+          // the hot gas on up the flue warms its wall a dull red
+          const int t = (((yq - ftx) >> 4) * 256) / (gspan >> 4);
+          const int n3 = NZ[(sr * 3 + x * 53 - f1) & 255];
+          int a = ((256 - t) * (40 + ((n3 * 90) >> 8))) >> 8;
+          a = (a * vb) >> 8;
+          hr2 += (420 * a) >> 8;
+          hg += (70 * a) >> 8;
+          hb2 += (12 * a) >> 8;
         }
         r = (r * (256 - cv) + hr2 * cv) >> 8;
         g = (g * (256 - cv) + hg * cv) >> 8;
@@ -881,8 +986,13 @@ void draw() {
       a = c;
     }
   }
+  // the clay takes up the heat slowly and gives it back slowly
+  const int lm = lms > 1000 ? 1000 : lms;
+  lms = 0;
   for (int y = 0; y < H; y++) {
-    const int hv = hrow[y] >> 3;
+    if (!lwi) lw[y] = hrow[y] << 8;
+    else lw[y] += (((hrow[y] << 8) - lw[y]) * lm) / LWT;
+    const int hv = lw[y] >> 9;
     for (int s = 0; s < 2; s++) {
       for (int k = 0; k < 6; k++) {
         const int x = s == 0 ? BX - 1 - k : BX + BW + k;
@@ -911,6 +1021,7 @@ void draw() {
     if (pk[k] == 0) splat(px[k], py[k], f, 700, 300 + f, 60);
     else splat(px[k], py[k], (f * 160) >> 8, 70, 62, 58);
   }
+  lwi = true;
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
       const int p = y * W + x;

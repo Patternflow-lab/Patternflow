@@ -35,6 +35,10 @@ const ASHV = 24576; // cool enough to count as ash and give under the weight
 const CMAX = 32767;
 const NP = 40; // sparks and ash
 const PREFILL = 9000; // steps at most before the panel shows
+const CHG = 140; // how far up the top block the fire is, of 256, when the bottom one is changed
+const LWT = 40000; // ms the liner takes to warm to the fire beside it, or cool
+const DRW0 = 46; // how well a stack draws, of 256, with no hole open into the next
+const DRWS = 292; // and how much more a straight one draws
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -109,6 +113,8 @@ const HA = new Int32Array(5); // hole radius
 const HS = new Int32Array(5); // first hole
 const HR = new Int32Array(160);
 const HT = new Int32Array(160);
+const RN = new Int32Array(15); // each layout's rings: holes
+const RR = new Int32Array(15); // and radius
 {
   let n = 0;
   for (let l = 0; l < 5; l++) {
@@ -117,6 +123,8 @@ const HT = new Int32Array(160);
     HS[l] = n;
     for (let k = 1; k < lay.length; k++) {
       const c = lay[k][0];
+      RN[l * 3 + k - 1] = c;
+      RR[l * 3 + k - 1] = lay[k][1];
       for (let j = 0; j < c; j++) {
         HR[n] = lay[k][1];
         HT[n] = (Math.floor((j * 16384) / c) + lay[k][2]) & 16383;
@@ -125,6 +133,30 @@ const HT = new Int32Array(160);
     }
     HN[l] = n - HS[l];
   }
+}
+
+// how much of a block's holes open into those of a block turned dphi from it, 0..256:
+// each ring's holes are off their neighbours by an arc, and two holes of radius a
+// a distance d apart are taken to share (1 - d/2a)^2 of their opening, near the lens they make
+function seam(lay, dphi) {
+  const a = HA[lay];
+  let sum = 0;
+  for (let k = 0; k < 3; k++) {
+    const n = RN[lay * 3 + k];
+    if (n === 0) continue;
+    if (n === 1) {
+      sum += 256;
+      continue;
+    }
+    const sp = (16384 / n) | 0;
+    let d = ((dphi % sp) + sp) % sp;
+    if (d > sp >> 1) d = sp - d;
+    const dist = (((RR[lay * 3 + k] * d) >> 8) * 804) >> 13;
+    let o = 256 - (((dist * 128) / a) | 0);
+    if (o < 0) o = 0;
+    sum += n * ((o * o) >> 8);
+  }
+  return (sum / HN[lay]) | 0;
 }
 
 // the colour of the burning, as a block's cells go from catching to cold ash
@@ -160,6 +192,10 @@ function newState() {
     phiB: 0,
     wp1: 0,
     wp2: 0,
+    wp3: 0,
+    lms: 0,
+    lwi: false,
+    lw: new Int32Array(H),
     fp1: 0,
     fp2: 0,
     gustT: 0,
@@ -167,6 +203,7 @@ function newState() {
     gustL: 0,
     gustA: 0,
     flare: 0,
+    drw: 256 << 8,
     vf: 256,
     swaps: 0,
     since: 0,
@@ -184,6 +221,11 @@ function newState() {
     bacc: new Int32Array(NB),
     cacc: new Int32Array(NB),
     bseed: new Int32Array(NB),
+    bcare: new Int32Array(NB),
+    bfl: new Int32Array(NB),
+    bash: new Int32Array(NB),
+    bgl: new Int32Array(NB),
+    btl: new Int32Array(NB),
     blay: new Int32Array(NB),
     bphi: new Int32Array(NB),
     bmax: new Int32Array(NB),
@@ -197,6 +239,8 @@ function newState() {
     fb: new Int32Array(NB * BW),
     ft: new Int32Array(NB * BW),
     cout: new Int32Array(NB * BW),
+    gt: new Int32Array(NB * BW),
+    gout: new Int32Array(NB * BW),
     px: new Int32Array(NP),
     py: new Int32Array(NP),
     pvx: new Int32Array(NP),
@@ -270,6 +314,11 @@ function newBlock(st, b, y, state) {
   st.bacc[b] = 0;
   st.cacc[b] = 0;
   st.bseed[b] = rmod(256);
+  st.bcare[b] = rmod(256);
+  st.bfl[b] = 128 + rmod(257); // how much this block's coal flames, of 256
+  st.bash[b] = rmod(141) - 70; // and how pink, or grey, its ash comes out
+  st.bgl[b] = 154 + rmod(205); // and how hot it glows
+  st.btl[b] = rmod(321) - 160; // and which side of it burns ahead
   st.blay[b] = -1;
   st.bphi[b] = 0;
   st.bmax[b] = BH << 8;
@@ -283,6 +332,8 @@ function newBlock(st, b, y, state) {
     st.fb[i] = 0;
     st.ft[i] = 0;
     st.cout[i] = 0;
+    st.gt[i] = 0;
+    st.gout[i] = 0;
   }
 }
 
@@ -294,6 +345,7 @@ export function setup(params) {
   st.phiB = rmod(16384);
   st.wp1 = rmod(16384 << 10);
   st.wp2 = rmod(16384 << 10);
+  st.wp3 = rmod(16384 << 10);
   st.gustT = 6000 + rmod(12000);
   for (let k = 0; k < 3; k++) {
     newBlock(st, k, (GRATE - k * BH) << 8, 1);
@@ -322,9 +374,10 @@ function step(st, ms) {
   // the air the stove draws: the vent, a slow wander, gusts, and a stir after a fall
   const k1 = st.k1s;
   let vb = k1 < 0 ? 256 + ((k1 * 216) >> 12) : 256 + ((k1 * 384) >> 12);
-  st.wp1 = (st.wp1 + ms * 173) % (16384 << 10);
-  st.wp2 = (st.wp2 + ms * 111) % (16384 << 10);
-  const wander = (sinq(st.wp1 >> 10) * 32 + sinq(st.wp2 >> 10) * 24) >> 14;
+  st.wp1 = (st.wp1 + ms * 336) % (16384 << 10); // 50 s
+  st.wp2 = (st.wp2 + ms * 207) % (16384 << 10); // 81 s
+  st.wp3 = (st.wp3 + ms * 126) % (16384 << 10); // 133 s
+  const wander = (sinq(st.wp1 >> 10) * 40 + sinq(st.wp2 >> 10) * 30 + sinq(st.wp3 >> 10) * 38) >> 14;
   let g = 0;
   if (st.gustP < 0) {
     st.gustT -= ms;
@@ -343,7 +396,7 @@ function step(st, ms) {
     }
   }
   if (st.flare > 0) st.flare -= (st.flare * ms) / 900 | 0 || 1;
-  const vf = (vb * (256 + wander + g + st.flare)) >> 8;
+  const vf = (((vb * (256 + wander + g + st.flare)) >> 8) * (st.drw >> 8)) >> 8;
   st.vf = vf;
   const k3 = st.k3s;
   const k4 = st.k4s;
@@ -351,10 +404,13 @@ function step(st, ms) {
   if (lay < 0) lay = 0;
   if (lay > 4) lay = 4;
   const u = 4096 - k3; // 0 .. 8192, 8192 at Align -1
-  const spr = (((u * u) >> 13) * u) >> 13; // a whole turn either way at -1, a sixteenth at the opening, none at 1
+  const u2 = (u * u) >> 13;
+  const spr = (((u2 * u2) >> 13) * u) >> 13; // a careful hand: a sixty-fourth of a turn either way at the opening, none at 1
+  const pc = k3 < 0 ? 64 - ((k3 * 192) >> 12) : 64 - ((k3 * 64) >> 12); // and how often, of 256, a block goes on carelessly
   const cr = k4 < 0 ? 256 - ((k4 * 84) >> 12) : 256 - ((k4 * 76) >> 12);
   const sl = k4 < 0 ? 45 - ((k4 * 60) >> 12) : 45 - ((k4 * 45) >> 12);
   const fl = ((vf * 9 * Q) >> 8) > 26 * Q ? 26 * Q : (vf * 9 * Q) >> 8;
+  const gl = ((vf * 48 * Q) >> 8) > 96 * Q ? 96 * Q : (vf * 48 * Q) >> 8;
   st.fp1 = (st.fp1 + ms * 47) & ((256 << 8) - 1);
   st.fp2 = (st.fp2 + ms * 29) & ((256 << 8) - 1);
 
@@ -363,11 +419,25 @@ function step(st, ms) {
   for (let o = 0; o <= st.nst; o++) {
     const b = o < st.nst ? st.ord[o] : st.ent;
     if (b < 0) break;
-    const phi = o === 0 ? pp : (pp + ((st.bmis[b] * spr) >> 12)) & 16383;
+    const mis = st.bcare[b] < pc ? (st.bmis[b] * 8192) >> 12 : (st.bmis[b] * spr) >> 12;
+    const phi = o === 0 ? pp : (pp + mis) & 16383;
     pp = phi;
     let dphi = phi - st.bphi[b];
     if (dphi < 0) dphi = -dphi;
     if (st.blay[b] !== lay || dphi >= 4) holes(st, b, lay, phi);
+  }
+
+  // how well the stack draws: how much of each block's holes open into the holes of the one above
+  {
+    let ovs = 0;
+    let nse = 0;
+    for (let o = 1; o < st.nst; o++) {
+      ovs += seam(lay, st.bphi[st.ord[o]] - st.bphi[st.ord[o - 1]]);
+      nse++;
+    }
+    const ov = nse > 0 ? (ovs / nse) | 0 : 256;
+    const dtg = (DRW0 + ((ov * DRWS) >> 8)) << 8;
+    st.drw += ((dtg - st.drw) * ms) / 2000 | 0;
   }
 
   // the blocks fall onto what is under them
@@ -433,13 +503,17 @@ function step(st, ms) {
         if (st.hf[lb + x] >= (BH - 1) * Q || st.cout[lb + x] >= 2 * Q) st.hf[ob + x] = 1;
       }
     }
-    const sp0 = (40 * ((vf * st.bq[b]) >> 8)) >> 8;
+    const sp0 = (64 * ((vf * st.bq[b]) >> 8)) >> 8;
     for (let x = 0; x < BW; x++) {
       const i = ob + x;
       let h = st.hf[i];
       if (h <= 0 || h >= BH * Q) continue;
       let s = (sp0 * (48 + ((st.ox[i] * 208) >> 8))) >> 8;
       s = (s * st.jit[i]) >> 8;
+      s = (s * (256 + ((st.btl[b] * (2 * x - 43)) / 43 | 0))) >> 8;
+      // flame come up the flue from the block below heats the wall ahead of the front
+      const fx = st.ft[i] - h - ((((fl * st.cov[i]) >> 8) * st.bfl[b]) >> 8);
+      if (fx > 0) s += fx >> 9;
       h += (s * ms) / STEP | 0;
       st.hf[i] = h > BH * Q ? BH * Q : h;
     }
@@ -460,10 +534,10 @@ function step(st, ms) {
       st.jit[i] = j;
     }
     // the cells burn and cool
-    st.bacc[b] += (((2304 * bft) >> 8) * st.bq[b] >> 8) * ms / STEP | 0;
+    st.bacc[b] += (((1884 * bft) >> 8) * st.bq[b] >> 8) * ms / STEP | 0;
     const ib = st.bacc[b] >> 8;
     st.bacc[b] &= 255;
-    st.cacc[b] += ((3584 * (128 + (vf >> 1))) >> 8) * ms / STEP | 0;
+    st.cacc[b] += ((2575 * (128 + (vf >> 1))) >> 8) * ms / STEP | 0;
     const ic = st.cacc[b] >> 8;
     st.cacc[b] &= 255;
     let as = 0;
@@ -489,45 +563,56 @@ function step(st, ms) {
     }
     // the ash gives under the weight above it, the whole block together
     st.bmax[b] = (BH << 8) - ((as * sl) / BW | 0);
-    // the flames up the flues
+    // the flames up the flues, and the hot gas on past them
     for (let x = 0; x < BW; x++) {
       const i = ob + x;
       const cin = touch ? st.cout[below * BW + x] : 0;
+      const gin = touch ? st.gout[below * BW + x] : 0;
       st.fb[i] = 0;
       st.ft[i] = 0;
       st.cout[i] = 0;
+      st.gt[i] = 0;
+      st.gout[i] = 0;
       if (st.cov[i] < 24) continue;
       const h = st.hf[i];
-      if (h <= 0 && cin <= 0) continue;
-      const lf = (fl * st.cov[i]) >> 8;
+      if (h <= 0 && cin <= 0 && gin <= 0) continue;
+      const lf = (((fl * st.cov[i]) >> 8) * st.bfl[b]) >> 8;
+      const lg = (((gl * st.cov[i]) >> 8) * st.bfl[b]) >> 8;
       let top = 0;
+      let gtop = 0;
       if (h > 0) {
-        if (h < BH * Q) top = h + lf;
-        else {
+        if (h < BH * Q) {
+          top = h + lf;
+          gtop = h + lg;
+        } else {
           const tc = st.cv[b * NC + (BH - 1) * BW + x];
           const f = tc > 0 && tc < BURN ? (BURN - tc) >> 6 : 0;
           top = BH * Q + ((lf * f) >> 8);
+          gtop = BH * Q + ((lg * f) >> 8);
         }
       }
       if (cin > top) top = cin;
+      if (gin > gtop) gtop = gin;
+      if (top > gtop) gtop = top;
       st.fb[i] = h > 0 ? (h < BH * Q ? h : BH * Q) : 0;
       st.ft[i] = top;
       st.cout[i] = top > BH * Q ? top - BH * Q : 0;
+      st.gt[i] = gtop;
+      st.gout[i] = gtop > BH * Q ? gtop - BH * Q : 0;
     }
   }
 
-  // the bottom block, all ash, drops out and a new one is lowered on top
+  // once the top block has caught well the bottom one is spent: someone comes, pulls it
+  // out, and a new one is lowered on top
   if (st.delay > 0) st.delay -= ms;
   st.since += ms;
-  if (st.lev < 0 && st.ent < 0 && st.nst >= 2) {
+  if (st.lev < 0 && st.ent < 0 && st.nst >= 3) {
     const b0 = st.ord[0];
-    let done = true;
-    for (let x = 0; x < BW; x++)
-      if (st.ash[b0 * BW + x] < BH) {
-        done = false;
-        break;
-      }
-    if (done && st.tend < 0) st.tend = 1500 + rmod(9000);
+    const tb = st.ord[st.nst - 1] * BW;
+    let hs = 0;
+    for (let x = 0; x < BW; x++) hs += st.hf[tb + x];
+    const done = hs >= ((BW * BH * Q) >> 8) * CHG;
+    if (done && st.tend < 0) st.tend = 1500 + rmod(7000);
     else if (done) st.tend -= ms;
     if (done && st.tend <= 0) {
       st.tend = -1;
@@ -536,8 +621,14 @@ function step(st, ms) {
       st.bvy[b0] = 0;
       for (let o = 1; o < st.nst; o++) st.ord[o - 1] = st.ord[o];
       st.nst--;
-      st.phiB = st.bphi[st.ord[0]];
-      st.delay = 900 + rmod(14000);
+      // the blocks left are lifted out and set back on the grate, each turned anew on the one under it
+      st.phiB = rmod(16384);
+      for (let o = 0; o < st.nst; o++) {
+        const k = st.ord[o];
+        st.bmis[k] = rmod(8193) - 4096;
+        st.bcare[k] = rmod(256);
+      }
+      st.delay = 900 + rmod(5000);
       st.swaps++;
       st.since = 0;
       for (let k = 0; k < 5; k++) spawn(st, 1, (BX + rmod(BW)) << 8, (GRATE - 2) << 8, rmod(161) - 80, -rmod(120), 1000 + rmod(800));
@@ -553,7 +644,8 @@ function step(st, ms) {
     if (b >= 0) {
       newBlock(st, b, rest - (44 << 8), 3);
       st.ent = b;
-      const phi = (st.bphi[st.ord[st.nst - 1]] + ((st.bmis[b] * spr) >> 12)) & 16383;
+      const mis = st.bcare[b] < pc ? (st.bmis[b] * 8192) >> 12 : (st.bmis[b] * spr) >> 12;
+      const phi = (st.bphi[st.ord[st.nst - 1]] + mis) & 16383;
       holes(st, b, lay, phi);
     }
   }
@@ -625,6 +717,7 @@ export function update(dt, input, params) {
   }
   if (!st.filled) prefill(st);
   st.acc += ms;
+  st.lms += ms;
   while (st.acc >= STEP) {
     st.acc -= STEP;
     step(st, STEP);
@@ -696,6 +789,8 @@ function drawBlock(st, b, vb) {
   if (hb <= 0) return;
   const rsc = ((BH << 16) / hb) | 0;
   const seed = st.bseed[b];
+  const bt = st.bash[b];
+  const gw = st.bgl[b];
   const f1 = st.fp1 >> 8;
   const f2 = st.fp2 >> 8;
   for (let x = 0; x < BW; x++) {
@@ -706,6 +801,8 @@ function drawBlock(st, b, vb) {
     const fb = st.fb[i];
     const ft = st.ft[i];
     const fspan = ft - fb;
+    const gtx = st.gt[i];
+    const gspan = gtx - ft;
     const edge = x === 0 || x === BW - 1;
     for (let d = 0; d < hb; d++) {
       const y = yb - 1 - d;
@@ -735,11 +832,16 @@ function drawBlock(st, b, vb) {
         r = st.LR[li];
         g = st.LG[li];
         bl = st.LB[li];
+        if (v < BURN) {
+          r = (r * gw) >> 8;
+          g = (g * gw) >> 8;
+          bl = (bl * gw) >> 8;
+        }
         if (v >= BURN) {
           const k = 248 + (tx >> 1);
-          r = (r * k) >> 8;
-          g = (g * k) >> 8;
-          bl = (bl * k) >> 8;
+          r = (r * ((k * (256 + bt)) >> 8)) >> 8;
+          g = (g * ((k * (256 - (bt >> 1))) >> 8)) >> 8;
+          bl = (bl * ((k * (256 - (bt >> 1))) >> 8)) >> 8;
         }
       }
       if (cov > 0) {
@@ -767,6 +869,15 @@ function drawBlock(st, b, vb) {
           hr2 += (900 * a) >> 8;
           hg += ((520 - ((t * 300) >> 8)) * a) >> 8;
           hb2 += ((150 - ((t * 140) >> 8)) * a) >> 8;
+        } else if (gspan >= 16 && yq >= ft && yq < gtx) {
+          // the hot gas on up the flue warms its wall a dull red
+          const t = (((yq - ft) >> 4) * 256) / (gspan >> 4) | 0;
+          const n3 = NZ[(sr * 3 + x * 53 - f1) & 255];
+          let a = ((256 - t) * (40 + ((n3 * 90) >> 8))) >> 8;
+          a = (a * vb) >> 8;
+          hr2 += (420 * a) >> 8;
+          hg += (70 * a) >> 8;
+          hb2 += (12 * a) >> 8;
         }
         r = (r * (256 - cov) + hr2 * cov) >> 8;
         g = (g * (256 - cov) + hg * cov) >> 8;
@@ -848,8 +959,13 @@ export function draw(display, params) {
       a = c;
     }
   }
+  // the clay takes up the heat slowly and gives it back slowly
+  const lms = st.lms > 1000 ? 1000 : st.lms;
+  st.lms = 0;
   for (let y = 0; y < H; y++) {
-    const hv = st.hrow[y] >> 3;
+    if (!st.lwi) st.lw[y] = st.hrow[y] << 8;
+    else st.lw[y] += (((st.hrow[y] << 8) - st.lw[y]) * lms) / LWT | 0;
+    const hv = st.lw[y] >> 9;
     for (let s = 0; s < 2; s++) {
       for (let k = 0; k < 6; k++) {
         const x = s === 0 ? BX - 1 - k : BX + BW + k;
@@ -878,6 +994,7 @@ export function draw(display, params) {
     if (st.pk[k] === 0) splat(st, st.px[k], st.py[k], f, 700, 300 + f, 60);
     else splat(st, st.px[k], st.py[k], (f * 160) >> 8, 70, 62, 58);
   }
+  st.lwi = true;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
