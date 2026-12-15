@@ -213,8 +213,9 @@ function newState() {
     c1: new Int32Array(DM),
     c2: new Int32Array(DM),
     c3: new Int32Array(DM),
-    avg: new Int32Array(DM),
-    cav: new Int32Array(DM), // the child's colour seen from far off
+    cav: new Int32Array(DM), // what the first level's lengths are made of
+    pm: new Int32Array(DM), // which lengths are plain rods, a bit each
+    pc: new Int32Array(DM), // and their colour
     // the top level's making
     doff: new Int32Array(10), // how far each length still has to come, Q12
     fr: 0, // soft sugar has reached this radius, Q12
@@ -227,39 +228,6 @@ function newState() {
     tex: [new Int32Array(TN), new Int32Array(TN)], // the level under the top, and the one being made from it
     cur: 0,
   };
-}
-
-// colour of a level seen from far off, by the areas of its parts
-function average(st, i) {
-  const m = st.m[i];
-  const n = st.n[i];
-  const op = st.op[i];
-  const T = st.T[i];
-  const pa = 4096 + (st.pe[i] >> 2);
-  let ap = (((n * m * m) >> 12) * pa) >> 12; // the lengths, Q12 of the middle piece's area
-  const ao = (op * op) >> 12;
-  if (ap > ao - 4096) ap = ao - 4096;
-  const af = ao - 4096 - ap;
-  const at = (T * T) >> 12;
-  const as1 = ((st.b1[i] * st.b1[i]) >> 12) - ao;
-  const as2 = ((st.b2[i] * st.b2[i]) >> 12) - ((st.b1[i] * st.b1[i]) >> 12);
-  const as3 = at - ((st.b2[i] * st.b2[i]) >> 12);
-  const cav = st.cav[i];
-  const parts = [cav, 4096 + ap, st.fill[i], af, st.c1[i], as1, st.c2[i], as2, st.c3[i], as3];
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  for (let k = 0; k < 10; k += 2) {
-    const c = parts[k];
-    const w = parts[k + 1] > 0 ? parts[k + 1] : 0;
-    r += ((c >> 16) & 255) * w;
-    g += ((c >> 8) & 255) * w;
-    b += (c & 255) * w;
-  }
-  r = (r / at) | 0;
-  g = (g / at) | 0;
-  b = (b / at) | 0;
-  return ((r > 255 ? 255 : r) << 16) | ((g > 255 ? 255 : g) << 8) | (b > 255 ? 255 : b);
 }
 
 // a level's shape from the knobs
@@ -282,7 +250,6 @@ function shape(st, i, k1, ni, k3, k4) {
   st.it[i] = (16777216 / T) | 0;
   st.b1[i] = op + (((T - op) * 901) >> 12);
   st.b2[i] = op + (((T - op) * 3195) >> 12);
-  st.avg[i] = average(st, i);
 }
 
 // a new level on top of the old: its colours from the slab, the soft
@@ -302,7 +269,13 @@ function make(st, i, child) {
   st.c1[i] = B;
   st.c3[i] = st.par ? A : PAL[0];
   st.r0[i] = rnd() & 65535;
-  st.cav[i] = child >= 0 ? st.avg[child] : B;
+  st.cav[i] = B;
+  // a third of the lengths are plain rods of clear sugar tinted with the
+  // second colour; the first is always a length of the old cane
+  let pm = 0;
+  for (let j = 1; j < 10; j++) if (rnd() % 3 === 0) pm |= 1 << j;
+  st.pm[i] = pm;
+  st.pc[i] = mix(BOARD, B, 110);
 }
 
 function knobsOf(st, input) {
@@ -498,7 +471,7 @@ function shade(st, i, top, r, th, x, y, s, tex) {
   const pl = (st.m[i] * s) >> 12; // the length's radius in pixels, Q8
   const dp = (((16777216 - q2) >> 12) * pl) >> 13;
   if (dp <= -128) return base(st, i, top, r, th, s);
-  const cp = tex ? look(tex, pl, qu, qv) : st.cav[i];
+  const cp = (st.pm[i] >> j) & 1 ? st.pc[i] : tex ? look(tex, pl, qu, qv) : st.cav[i];
   return dp >= 128 ? cp : mix(base(st, i, top, r, th, s), cp, 128 + dp);
 }
 

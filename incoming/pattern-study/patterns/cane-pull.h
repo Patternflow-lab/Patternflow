@@ -81,7 +81,7 @@ static uint32_t tr = 0, tms = 0;
 static int k1s = 0, k3s = 0, k4s = 0, ni = 2;
 static int tp = 0, nl = 0, z = 0, uu = 0, lt = 0, s8 = 0, theme = 0, par = 0;
 static int Ln[DM], Lm[DM], Lim[DM], Lrr[DM], Lop[DM], LT[DM], Lit[DM], Lpe[DM], Ltw[DM], Lr0[DM];
-static int Lb1[DM], Lb2[DM], Lfill[DM], Lc1[DM], Lc2[DM], Lc3[DM], Lavg[DM], Lcav[DM];
+static int Lb1[DM], Lb2[DM], Lfill[DM], Lc1[DM], Lc2[DM], Lc3[DM], Lcav[DM], Lpm[DM], Lpc[DM];
 static int doff[10];
 static int fr = 0, wa = 0, ws = 0;
 
@@ -187,34 +187,6 @@ static inline int mix(int a, int b, int w) {
   return (r << 16) | (g << 8) | bl;
 }
 
-static int average(int i) {
-  const int m = Lm[i];
-  const int n = Ln[i];
-  const int op = Lop[i];
-  const int T = LT[i];
-  const int pa = 4096 + (Lpe[i] >> 2);
-  int ap = (((n * m * m) >> 12) * pa) >> 12;
-  const int ao = (op * op) >> 12;
-  if (ap > ao - 4096) ap = ao - 4096;
-  const int af = ao - 4096 - ap;
-  const int at = (T * T) >> 12;
-  const int b1q = (Lb1[i] * Lb1[i]) >> 12;
-  const int b2q = (Lb2[i] * Lb2[i]) >> 12;
-  const int parts[10] = {Lcav[i], 4096 + ap, Lfill[i], af, Lc1[i], b1q - ao, Lc2[i], b2q - b1q, Lc3[i], at - b2q};
-  int r = 0, g = 0, b = 0;
-  for (int k = 0; k < 10; k += 2) {
-    const int c = parts[k];
-    const int w = parts[k + 1] > 0 ? parts[k + 1] : 0;
-    r += ((c >> 16) & 255) * w;
-    g += ((c >> 8) & 255) * w;
-    b += (c & 255) * w;
-  }
-  r /= at;
-  g /= at;
-  b /= at;
-  return ((r > 255 ? 255 : r) << 16) | ((g > 255 ? 255 : g) << 8) | (b > 255 ? 255 : b);
-}
-
 static void shape(int i, int k1, int nix, int k3, int k4) {
   const int n = NT[nix];
   Ln[i] = n;
@@ -233,7 +205,6 @@ static void shape(int i, int k1, int nix, int k3, int k4) {
   Lit[i] = 16777216 / T;
   Lb1[i] = op + (((T - op) * 901) >> 12);
   Lb2[i] = op + (((T - op) * 3195) >> 12);
-  Lavg[i] = average(i);
 }
 
 static void make(int i, int child) {
@@ -249,7 +220,12 @@ static void make(int i, int child) {
   Lc1[i] = B;
   Lc3[i] = par ? A : PAL[0];
   Lr0[i] = (int)(rnd() & 65535u);
-  Lcav[i] = child >= 0 ? Lavg[child] : B;
+  Lcav[i] = B;
+  int pm = 0;
+  for (int j = 1; j < 10; j++)
+    if (rnd() % 3u == 0u) pm |= 1 << j;
+  Lpm[i] = pm;
+  Lpc[i] = mix(BOARD, B, 110);
 }
 
 void setup() {
@@ -460,7 +436,7 @@ static inline int shade(int i, bool top, int r, int th, int x, int y, int s, con
   const int pl = (Lm[i] * s) >> 12;
   const int dp = (((16777216 - q2) >> 12) * pl) >> 13;
   if (dp <= -128) return base(i, top, r, th, s);
-  const int cp = tex ? look(tex, pl, qu, qv) : Lcav[i];
+  const int cp = (Lpm[i] >> j) & 1 ? Lpc[i] : tex ? look(tex, pl, qu, qv) : Lcav[i];
   return dp >= 128 ? cp : mix(base(i, top, r, th, s), cp, 128 + dp);
 }
 
@@ -549,7 +525,7 @@ void draw() {
   ring(i, true, s);
   const int lo = rlo, hi = rhi;
   const Top B = {Lfill[i], Lop[i], Lb1[i], Lb2[i], Lc1[i], Lc2[i], Lc3[i], LT[i], fr, wa, ws};
-  const int n = Ln[i], tw = Ltw[i], r0 = Lr0[i], im = Lim[i], pe = Lpe[i];
+  const int n = Ln[i], tw = Ltw[i], r0 = Lr0[i], im = Lim[i], pe = Lpe[i], pm = Lpm[i], pc = Lpc[i];
   const int pl = (Lm[i] * s) >> 12;
   int rrj[10];
   for (int j = 0; j < n; j++) rrj[j] = Lrr[i] + doff[j];
@@ -637,7 +613,7 @@ void draw() {
                 int ty = ((qv + 4096) * pR) >> 12;
                 tx = tx < 0 ? 0 : tx > pE ? pE : tx;
                 ty = ty < 0 ? 0 : ty > pE ? pE : ty;
-                const int cp = tq[ty * pW + tx];
+                const int cp = (pm >> j) & 1 ? pc : tq[ty * pW + tx];
                 c = dp >= 128 ? cp : mix(baseTop(B, r, th, s), cp, 128 + dp);
               }
             }
