@@ -11,10 +11,12 @@
 // @matrix 64x128
 // @knobs Echo=-1..1, Emblems=0..4, Course=-1..1, Meander=-1..1
 //
-// Knob 1: Echo. How far the rows follow a figure before they give up its outline and run straight across the floor.
-// Knob 2: Emblems. How many figures lie on the floor.
-// Knob 3: Course. How wide a row of tesserae is.
-// Knob 4: Meander. What the figures are: roundels and rings, or winding ribbons.
+// Knob 1: Echo. How far the rows follow a figure before they give up its outline. At -1 one row goes round each figure and the rest of the floor is straight rows like brickwork; at the opening eight rows follow it and then run straight; at 0.5 sixteen; from 0.88 up there are no straight rows and every echo runs until it meets another.
+// Knob 2: Emblems. How many figures lie on the floor: one at 0, two from 0.5, three from 1.5 and at the opening, four from 2.5, six from 3.5. A turn brings the next figure within two seconds.
+// Knob 3: Course. How wide a row of tesserae is: 3 LEDs at -1, 4.5 at the opening, 7 at 1. The tesserae are a little longer than the row is wide, so the small course is a fine floor and the large one a coarse floor of big stones.
+// Knob 4: Meander. What the figures are. At -1 roundels and rings only; at the opening about three in ten are ribbons; at 1 three in four are ribbons, and their walk takes longer steps, so they wind across the panel.
+//
+// The floor. Each figure is a roundel, a ring or a ribbon in one of seven stones. Its own rows fill it from the outline in, with a row of dark stone just outside, then rows of marble tinted with its stone that pale with distance. Where the rows of two figures meet they cut each other off along a seam. Every ten to twenty seconds the oldest figure goes and a new one comes elsewhere. The floor round the new one is prised up three rows wide and round the old one only one row wide, so the old one's echo rows stay round the place it lay. The bare bed shows the plan in red, and the setter lays the new rows tile by tile, the figure first and then outward; a fresh tile is wet and shines for a moment. Every fifth time the floor is prised eight rows wide round the new one and six round the old, and nearly all of it comes up.
 
 const W = 64;
 const H = 128;
