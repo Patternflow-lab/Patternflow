@@ -110,6 +110,9 @@ for (let i = 0; i < 256; i++) {
   RINGS[i] = f < 12 ? 120 + f * 6 : f < 52 ? 200 + Math.floor(((f - 12) * 56) / 40) : 256 - (f - 52) * 12;
 }
 
+// end grain of eight woods: birch, oak, pine, cherry, ash, walnut, beech, alder
+const WOOD = [236, 208, 160, 220, 164, 100, 240, 190, 116, 214, 130, 84, 228, 200, 148, 176, 116, 72, 222, 170, 120, 226, 150, 92];
+
 // a 32 x 32 tile of crazed char: 255 on a crack, falling off over an LED
 const CRACK = new Uint8Array(32 * 32);
 // a 64 x 14 tile of the ember bed: lumps and the glowing crevices between them
@@ -304,6 +307,7 @@ function newState() {
     full: 1,
     refuel: 0,
     bed: 2400,
+    lay: 32 * 256, // the middle of the lay, which the hand drifts over minutes
     choke: 0, // how little air the pile gets, 0..232
     top: GY,
     // logs
@@ -414,12 +418,12 @@ function begin(st) {
   const m = lerpK(MOIST, st.k3);
   for (let k = 0; k < nb; k++) {
     const r16 = between(st, 2000, 2400) << 8;
-    const x = 32 * 256 + (((2 * k - nb + 1) * pitch) >> 1);
+    const x = st.lay + (((2 * k - nb + 1) * pitch) >> 1);
     addLog(st, x, GY - (r16 >> 8), r16, 3000, 0);
   }
   for (let k = nb; k < st.n; k++) {
     const r16 = between(st, 1900, 2400) << 8;
-    const i = addLog(st, 32 * 256 + between(st, -2000, 2000), GY - 5000 - (k - nb) * 4200, r16, 2600, m >> 2);
+    const i = addLog(st, st.lay + between(st, -2000, 2000), GY - 5000 - (k - nb) * 4200, r16, 2600, m >> 2);
     if (i >= 0) st.dc[i] = 200 << 8;
   }
   for (let s = 0; s < PRESTEPS; s++) step(st);
@@ -455,7 +459,7 @@ function physics(st) {
         let best = 0;
         let bd = 1 << 30;
         for (let k = 0; k < nb; k++) {
-          const sx = 32 * 256 + (((2 * k - nb + 1) * pitch) >> 1);
+          const sx = st.lay + (((2 * k - nb + 1) * pitch) >> 1);
           const d = Math.abs(sx - st.dx[i]);
           if (d < bd) {
             bd = d;
@@ -515,6 +519,7 @@ function emit(st, x, y, tx, ty, nx, ny, g, s, kind) {
 function step(st) {
   st.steps++;
   const steps = st.steps;
+  st.lay = 32 * 256 + ((sinT(steps * 53 + 123456) * 3 + sinT(steps * 23 + 456789) * 2) >> 6);
   // keep the fire fed: a log laid on top a few seconds after one burns through
   let alive = 0;
   let top = -1;
@@ -542,7 +547,7 @@ function step(st) {
           cx += st.dx[i];
           c++;
         }
-      cx = c ? (cx / c) | 0 : 32 * 256;
+      cx = c ? (cx / c) | 0 : st.lay;
       const r16 = between(st, 1900, 2400) << 8;
       const r = r16 >> 8;
       let x = cx + between(st, -3000, 3000);
@@ -556,7 +561,8 @@ function step(st) {
 
   physics(st);
 
-  const bedT = lerpK(BEDT, st.k4);
+  // the bed breathes a quarter either way over two minutes
+  const bedT = (lerpK(BEDT, st.k4) * (256 + (sinT(steps * 131 + 700000) >> 8))) >> 8;
   st.bed += (bedT - st.bed) >> 9;
   const burn = lerpK(BURN, st.k4);
   const pops = lerpK(POPS, st.k3);
@@ -677,8 +683,10 @@ function step(st) {
 
   // the particles
   const buoy = lerpK(BUOY, st.k4);
+  // a slow draught across the hearth that leans the flames, never the same twice
+  const wind = (sinT(steps * 97) * 3 + sinT(steps * 41 + 300000) * 2) >> 14;
   const dec = 256 - lerpK(DECAY, st.k4);
-  const cx = 32 * 256 + (sinT(steps * 2600) >> 5);
+  const cx = st.lay + (sinT(steps * 2600) >> 5);
   const pile = st.top;
   const soot = st.k4 < 0 ? -st.k4 >> 2 : 0;
   let na = 0;
@@ -703,11 +711,12 @@ function step(st) {
       const tw = a < 32 ? a * 8 : 256; // a flame is smooth at its root and flickers toward its tip
       vx += (((sinT(y * 3 + steps * 9000 + p) * 3 + sinT(y * 7 - steps * 23000 + (p << 1)) * 2) >> 13) * tw) >> 8;
       if (y < pile - 1024) vx += ((cx - x) * 5) >> 12;
+      vx += wind;
       vx = (vx * 232) >> 8;
       vy = (vy * 246) >> 8;
     } else {
       vy -= 1;
-      vx += (sinT(y * 2 + steps * 5000 + p) * 3) >> 14;
+      vx += ((sinT(y * 2 + steps * 5000 + p) * 3) >> 14) + (wind >> 1);
       vx = (vx * 240) >> 8;
       vy = (vy * 250) >> 8;
     }
@@ -940,6 +949,7 @@ export function draw(display, params) {
     const ox = sd & 31;
     const oy = (sd >> 5) & 31;
     const ro = (sd >> 10) & 63;
+    const wood = ((sd >> 16) & 7) * 3; // each log its own tree
     const wet = st.dm[k];
     const x0 = Math.max(0, (cxq - R) >> 8);
     const x1 = Math.min(W - 1, (cxq + R) >> 8);
@@ -981,9 +991,9 @@ export function draw(display, params) {
         } else {
           // end grain: rings, pith, two drying checks, scorched near the char
           const tone = RINGS[(dd * 2 + ro * 4) & 255];
-          let wr = (232 * tone) >> 8;
-          let wg = (164 * tone) >> 8;
-          let wb = (96 * tone) >> 8;
+          let wr = (WOOD[wood] * tone) >> 8;
+          let wg = (WOOD[wood + 1] * tone) >> 8;
+          let wb = (WOOD[wood + 2] * tone) >> 8;
           if (dd < 12) {
             wr = 110;
             wg = 70;

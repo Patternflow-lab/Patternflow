@@ -61,6 +61,7 @@ static const int32_t BURN[11] = {5, 5, 6, 7, 8, 10, 11, 13, 14, 16, 18};
 static const int32_t DRY[11] = {6800, 6200, 5600, 5000, 4500, 4096, 3500, 2900, 2300, 1800, 1400};
 static const int32_t BEDT[11] = {1500, 1700, 1900, 2100, 2300, 2500, 2700, 2900, 3100, 3300, 3500};
 static const int32_t LOGS[5] = {3, 4, 5, 6, 8};
+static const int16_t WOOD[24] = {236, 208, 160, 220, 164, 100, 240, 190, 116, 214, 130, 84, 228, 200, 148, 176, 116, 72, 222, 170, 120, 226, 150, 92};
 static const int32_t LOGF[5] = {4096, 4096, 4096, 3500, 2800};
 
 static int16_t SIN[4096];
@@ -101,6 +102,7 @@ static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float spacingK = 0.0f, logsK = 2.0f, dampK = 0.0f, draughtK = 0.06f;
 static int32_t choke = 0;
+static int32_t lay = 32 * 256;
 static int32_t fk4 = -99999, steps = 0, nLogs = 5, full = 1, refuel = 0, bed = 2400, topY = GY;
 static int32_t da[ND], dx[ND], dy[ND], dpx[ND], dpy[ND], dr[ND], dt[ND], dm[ND], dc[ND], dl[ND], dsd[ND];
 static int32_t pn = 0;
@@ -207,12 +209,12 @@ static void begin() {
   const int32_t m = lerpK(MOIST, k3V);
   for (int32_t k = 0; k < nb; k++) {
     const int32_t r16 = between(2000, 2400) << 8;
-    const int32_t x = 32 * 256 + (((2 * k - nb + 1) * pitch) >> 1);
+    const int32_t x = lay + (((2 * k - nb + 1) * pitch) >> 1);
     addLog(x, GY - (r16 >> 8), r16, 3000, 0);
   }
   for (int32_t k = nb; k < nLogs; k++) {
     const int32_t r16 = between(1900, 2400) << 8;
-    const int32_t xx = 32 * 256 + between(-2000, 2000);
+    const int32_t xx = lay + between(-2000, 2000);
     const int32_t i = addLog(xx, GY - 5000 - (k - nb) * 4200, r16, 2600, m >> 2);
     if (i >= 0) dc[i] = 200 << 8;
   }
@@ -249,7 +251,7 @@ static void physics() {
         int32_t best = 0;
         int32_t bd = 1 << 30;
         for (int32_t k = 0; k < nb; k++) {
-          const int32_t sxk = 32 * 256 + (((2 * k - nb + 1) * pitch) >> 1);
+          const int32_t sxk = lay + (((2 * k - nb + 1) * pitch) >> 1);
           const int32_t d = iabs(sxk - dx[i]);
           if (d < bd) {
             bd = d;
@@ -308,6 +310,7 @@ static void emit(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t nx, int32
 
 static void step() {
   steps++;
+  lay = 32 * 256 + ((sinT((uint32_t)steps * 53u + 123456u) * 3 + sinT((uint32_t)steps * 23u + 456789u) * 2) >> 6);
   // keep the fire fed: a log laid on top a few seconds after one burns through
   int32_t alive = 0;
   int32_t top = -1;
@@ -335,7 +338,7 @@ static void step() {
           cx += dx[i];
           c++;
         }
-      cx = c ? cx / c : 32 * 256;
+      cx = c ? cx / c : lay;
       const int32_t r16 = between(1900, 2400) << 8;
       const int32_t r = r16 >> 8;
       int32_t x = cx + between(-3000, 3000);
@@ -349,7 +352,7 @@ static void step() {
 
   physics();
 
-  const int32_t bedT = lerpK(BEDT, k4V);
+  const int32_t bedT = (lerpK(BEDT, k4V) * (256 + (sinT((uint32_t)steps * 131u + 700000u) >> 8))) >> 8;
   bed += (bedT - bed) >> 9;
   const int32_t burn = lerpK(BURN, k4V);
   const int32_t pops = lerpK(POPS, k3V);
@@ -475,9 +478,10 @@ static void step() {
 
   // the particles
   const int32_t buoy = lerpK(BUOY, k4V);
+  const int32_t wind = (sinT((uint32_t)steps * 97u) * 3 + sinT((uint32_t)steps * 41u + 300000u) * 2) >> 14;
   const int32_t dec = 256 - lerpK(DECAY, k4V);
   const uint32_t us = (uint32_t)steps;
-  const int32_t cx = 32 * 256 + (sinT(us * 2600u) >> 5);
+  const int32_t cx = lay + (sinT(us * 2600u) >> 5);
   const int32_t pile = topY;
   const int32_t soot = k4V < 0 ? -k4V >> 2 : 0;
   int32_t na = 0;
@@ -502,11 +506,12 @@ static void step() {
       const int32_t tw = a < 32 ? a * 8 : 256;
       vx += (((sinT((uint32_t)y * 3u + us * 9000u + p) * 3 + sinT((uint32_t)y * 7u - us * 23000u + (p << 1)) * 2) >> 13) * tw) >> 8;
       if (y < pile - 1024) vx += ((cx - x) * 5) >> 12;
+      vx += wind;
       vx = (vx * 232) >> 8;
       vy = (vy * 246) >> 8;
     } else {
       vy -= 1;
-      vx += (sinT((uint32_t)y * 2u + us * 5000u + p) * 3) >> 14;
+      vx += ((sinT((uint32_t)y * 2u + us * 5000u + p) * 3) >> 14) + (wind >> 1);
       vx = (vx * 240) >> 8;
       vy = (vy * 250) >> 8;
     }
@@ -764,6 +769,7 @@ void setup() {
   topY = GY;
   fk4 = -99999;
   choke = 0;
+  lay = 32 * 256;
   inited = false;
   tacc = 0;
 }
@@ -962,6 +968,7 @@ void draw() {
     const int32_t ox = sd & 31;
     const int32_t oy = (sd >> 5) & 31;
     const int32_t ro = (sd >> 10) & 63;
+    const int32_t wood = ((sd >> 16) & 7) * 3;
     const int32_t wet = dm[k];
     const int32_t froth = (wet >> 5) + (k3V > 0 ? k3V >> 6 : 0);
     const int32_t x0 = imax(0, (cxq - R) >> 8);
@@ -997,9 +1004,9 @@ void draw() {
           b = 10 + EMB[e * 3 + 2];
         } else {
           const int32_t tone = RINGS[(dd * 2 + ro * 4) & 255];
-          int32_t wr = (232 * tone) >> 8;
-          int32_t wg = (164 * tone) >> 8;
-          int32_t wb = (96 * tone) >> 8;
+          int32_t wr = (WOOD[wood] * tone) >> 8;
+          int32_t wg = (WOOD[wood + 1] * tone) >> 8;
+          int32_t wb = (WOOD[wood + 2] * tone) >> 8;
           if (dd < 12) {
             wr = 110;
             wg = 70;
