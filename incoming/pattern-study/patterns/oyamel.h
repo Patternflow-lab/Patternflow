@@ -89,6 +89,8 @@ static int32_t SR[W];
 static int32_t ZR[W];
 static int32_t CR[W];
 static int32_t BL[W];
+static int16_t QU[MAXB * W];   // how far down its curve a bough is u LEDs out
+static uint8_t TIPM[MAXB * W]; // which needles are new growth, by bough and column, a bit for each row
 static int32_t BS[W];
 
 static uint8_t* NZ = nullptr;
@@ -196,8 +198,7 @@ static int32_t lerpK(const int32_t* tab, int32_t k) {
 
 static int32_t ycAt(int32_t j, int32_t u) {
   // the bough's middle line u LEDs from its root, 256ths
-  const int32_t L = blen[j];
-  const int32_t q = ((u * u) << 8) / (L * L);
+  const int32_t q = QU[j * W + u];  // ((u * u) << 8) / (L * L), kept from begin()
   return yr[j] + (((droop[j] + sag[j]) * q) >> 8) + ((swy[j] * q) >> 8);
 }
 
@@ -713,6 +714,8 @@ static void begin() {
     droop[j] = (2 << 8) + rndInt(3 << 8);
     bj[j] = rndInt(9) - 4;
     sag[j] = 0;
+    const int32_t LL = blen[j] * blen[j];
+    for (int32_t u = 0; u < W; u++) QU[j * W + u] = (int16_t)(((u * u) << 8) / LL);
   }
   w1 = rndInt(4096) << 8;
   w2 = rndInt(4096) << 8;
@@ -823,6 +826,13 @@ void setup() {
     for (int32_t i = 0; i < N; i++) {
       GROUND[i] = 0;
     }
+    for (int32_t j = 0; j < MAXB; j++)
+      for (int32_t x = 0; x < W; x++) {
+        uint8_t m = 0;
+        for (int32_t dy = -3; dy <= 2; dy++)
+          if (NZ[((x * 3 + dy * 7 + j * 11) & 127) * W + ((x * 5 + dy * 3 + j * 13) & 63)] > 150) m |= (uint8_t)(1 << (dy + 3));
+        TIPM[j * W + x] = m;
+      }
     for (int32_t i = 0; i < N / 2; i++) {
       SUNY[i] = 0;
       AMB[i] = 0;
@@ -1011,6 +1021,7 @@ void draw() {
   }
   // the boughs, top to bottom, each with its bunches hanging under it
   const int32_t open0 = TH_OPEN << 8;
+  const int32_t stp = steps & 4095;
   for (int32_t j = 0; j < nb; j++) {
     const int32_t sd = side[j];
     const int32_t L = blen[j];
@@ -1055,7 +1066,7 @@ void draw() {
         if ((dy == -th || dy == th - 1) && NZ[((y * 5 + j * 13) & 127) * W + ((x * 3 + j * 7) & 63)] < 110) continue;  // ragged edges
         const int32_t sun = SUNY[i >> 1];
         const int32_t lit = ((160 + ((sun * 200) >> 8) + (dy < 0 ? 36 : 0)) * AMB[i >> 1]) >> 8;
-        const bool tip = NZ[((x * 3 + dy * 7 + j * 11) & 127) * W + ((x * 5 + dy * 3 + j * 13) & 63)] > 150;  // new growth, here and there
+        const bool tip = (TIPM[j * W + x] >> (dy + 3)) & 1;  // new growth, here and there
         const int32_t o = i * 3;
         int32_t r = ((tip ? NEEDLEL[0] : NEEDLE[0]) * lit) >> 8;
         int32_t g = ((tip ? NEEDLEL[1] : NEEDLE[1]) * lit) >> 8;
@@ -1065,9 +1076,9 @@ void draw() {
           g = (g * 3) >> 2;
           b = (b * 3) >> 2;
         }
-        FB[o] = (uint8_t)(r > 255 ? 255 : r);
-        FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-        FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+        FB[o] = (uint8_t)r;  // the brightest tip stays under 190
+        FB[o + 1] = (uint8_t)g;
+        FB[o + 2] = (uint8_t)b;
       }
       // the bunch hanging here: scales, one a butterfly, staggered
       const int32_t bl = BL[x];
@@ -1080,25 +1091,32 @@ void draw() {
       const int32_t col = xx / 3;
       const int32_t lx = xx - col * 3;
       int32_t hrow = -1;
-      uint32_t h = 0;
+      int32_t hb = 0;
+      bool opn = false;
+      int32_t tone = 0;
+      int32_t red = 0;
       for (int32_t y = yi + 1; y <= bot; y++) {
         if (y < 0 || y >= H) continue;
         const int32_t rr = y - yi + (col & 1) + 2;
         const int32_t row = rr / 3;
         const int32_t ly = rr - row * 3;
         if (row != hrow) {
+          // one scale, one butterfly: its threshold, its wingbeat, its tone
           hrow = row;
-          h = hsh(col, row + j * 64);
+          const uint32_t h = hsh(col, row + j * 64);
+          hb = (int32_t)(h & 255);
+          opn = SIN[((int32_t)((h >> 8) & 4095) + ((stp * (3 + (int32_t)((h >> 20) & 7))) & 4095)) & 4095] > 2000;
+          tone = 200 + (int32_t)((h >> 12) & 63) - 32;
+          red = ((h >> 24) & 15) > 11 ? 18 : 0;
         }
         const int32_t i = y * W + x;
         const int32_t o = i * 3;
         const int32_t sun = SUNY[i >> 1];
         const int32_t lit = ((196 + ((sun * 200) >> 8)) * AMB[i >> 1]) >> 8;
         int32_t r, g, b;
-        const int32_t ph = (int32_t)((h >> 8) & 4095) + (((steps & 4095) * (3 + (int32_t)((h >> 20) & 7))) & 4095);
         int32_t bask = sun > 32 ? ((sun - 32) * 3) >> 1 : 0;  // where a shaft lands they open to it
         bask += wo;
-        if ((int32_t)(h & 255) < (bask > 230 ? 230 : bask) && SIN[ph & 4095] > 2000) {
+        if (opn && hb < (bask > 230 ? 230 : bask)) {
           // basking: the wings open to the sun
           if (ly == 2 && lx != 1) {
             r = VEIN[0];
@@ -1114,11 +1132,10 @@ void draw() {
             b = (WING[2] * lit) >> 8;
           }
         } else {
-          const int32_t tone = 200 + (int32_t)((h >> 12) & 63) - 32;
           int32_t k = ly == 0 ? 256 : ly == 1 ? 200 : 120;
           if (lx == 2) k -= 40;
           k = (k * tone) >> 8;
-          r = ((SCALE[0] * k) >> 8) + (((h >> 24) & 15) > 11 ? 18 : 0);
+          r = ((SCALE[0] * k) >> 8) + red;
           g = (SCALE[1] * k) >> 8;
           b = (SCALE[2] * k) >> 8;
           if (y >= bot - 1) {

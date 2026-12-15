@@ -983,6 +983,7 @@ export function draw(display, params) {
   }
   // the boughs, top to bottom, each with its bunches hanging under it
   const open0 = TH_OPEN << 8;
+  const stp = st.steps & 4095;
   for (let j = 0; j < st.nb; j++) {
     const side = st.side[j];
     const L = st.blen[j];
@@ -1037,9 +1038,9 @@ export function draw(display, params) {
           g = (g * 3) >> 2;
           b = (b * 3) >> 2;
         }
-        FB[o] = r > 255 ? 255 : r;
-        FB[o + 1] = g > 255 ? 255 : g;
-        FB[o + 2] = b > 255 ? 255 : b;
+        FB[o] = r; // the brightest tip stays under 190
+        FB[o + 1] = g;
+        FB[o + 2] = b;
       }
       // the bunch hanging here: scales, one a butterfly, staggered
       const bl = BL[x];
@@ -1052,15 +1053,23 @@ export function draw(display, params) {
       const col = (xx / 3) | 0;
       const lx = xx - col * 3;
       let hrow = -1;
-      let h = 0;
+      let hb = 0;
+      let opn = false;
+      let tone = 0;
+      let red = 0;
       for (let y = yi + 1; y <= bot; y++) {
         if (y < 0 || y >= H) continue;
         const rr = y - yi + (col & 1) + 2;
         const row = (rr / 3) | 0;
         const ly = rr - row * 3;
         if (row !== hrow) {
+          // one scale, one butterfly: its threshold, its wingbeat, its tone
           hrow = row;
-          h = hash(col, row + j * 64);
+          const h = hash(col, row + j * 64);
+          hb = h & 255;
+          opn = SIN[(((h >> 8) & 4095) + ((stp * (3 + ((h >> 20) & 7))) & 4095)) & 4095] > 2000;
+          tone = 200 + ((h >> 12) & 63) - 32;
+          red = ((h >> 24) & 15) > 11 ? 18 : 0;
         }
         const i = y * W + x;
         const o = i * 3;
@@ -1069,10 +1078,9 @@ export function draw(display, params) {
         let r;
         let g;
         let b;
-        const ph = ((h >> 8) & 4095) + (((st.steps & 4095) * (3 + ((h >> 20) & 7))) & 4095);
         let bask = sun > 32 ? ((sun - 32) * 3) >> 1 : 0; // where a shaft lands they open to it
         bask += wo;
-        if ((h & 255) < (bask > 230 ? 230 : bask) && SIN[ph & 4095] > 2000) {
+        if (opn && hb < (bask > 230 ? 230 : bask)) {
           // basking: the wings open to the sun
           if (ly === 2 && lx !== 1) {
             r = VEIN[0];
@@ -1088,11 +1096,10 @@ export function draw(display, params) {
             b = (WING[2] * lit) >> 8;
           }
         } else {
-          const tone = 200 + ((h >> 12) & 63) - 32;
           let k = ly === 0 ? 256 : ly === 1 ? 200 : 120;
           if (lx === 2) k -= 40;
           k = (k * tone) >> 8;
-          r = ((SCALE[0] * k) >> 8) + (((h >> 24) & 15) > 11 ? 18 : 0);
+          r = ((SCALE[0] * k) >> 8) + red;
           g = (SCALE[1] * k) >> 8;
           b = (SCALE[2] * k) >> 8;
           if (y >= bot - 1) {
