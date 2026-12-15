@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Snap=-1..1, Holes=0..4, Strain=-1..1, Powder=-1..1
 //
-// Knob 1: Snap. How the ice breaks. At -1 it is warm and soft and crazes into short wavering cracks that fork again and again; at the opening a crack runs a hand or two and forks now and then; at 1 it is cold and brittle and each crack shoots straight across the whole sheet, all of them leaning the same way.
+// Knob 1: Snap. How the ice breaks. At -1 it is warm and soft and crazes into short cracks that fork again and again; at the opening a crack runs a hand or two, wavers a little and forks now and then; at 1 it is cold and brittle and each crack shoots straight until it meets another, all of them leaning the same way.
 // Knob 2: Holes. How many holes are open in the sheet, none to four. Each is black water with a rim of slush, and the stress gathers there, so cracks start at its rim and run out like spokes.
-// Knob 3: Strain. How hard the cold pulls. At -1 the night is mild, a crack comes every few seconds and the old seams heal between them; at 1 the ice crackles all the time and a long crack booms across the panel every few seconds.
-// Knob 4: Powder. How much dry snow lies on the ice. At -1 the ice is bare and black; at the opening a few streamers blow across and snow catches in the old seams; at 1 the ice is under a drifting white cover and every new crack shows as a dark line of water wicking up into the snow.
+// Knob 3: Strain. How hard the cold pulls. At -1 the night is mild, a crack comes every four seconds or so and the old seams heal between them; at the opening about one a second, nearly half of them from the holes' rims, and once a minute a crack runs the length of the panel; at 1 the ice crackles four times a second and a long crack booms down the panel every fifteen seconds.
+// Knob 4: Powder. How much dry snow blows over the ice. At -1 the ice is bare and black; at the opening a few soft streamers blow down the sheet, thicker where a gust front passes, and an eighth of it is under snow; at 1 the ice is under a drifting white cover and every new crack shows as a dark line of water wicking up into the snow.
 
 const W = 64;
 const H = 128;
