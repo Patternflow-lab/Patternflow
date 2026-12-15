@@ -703,8 +703,8 @@ static void people() {
         if (room2 < v) v = room2 > 0 ? room2 : 0;
       }
     }
+    const bool queue = hold && (dir > 0 ? y > ((KERB0 - 26) << 8) && y < (KERB0 << 8) : y < ((KERB1 + 26) << 8) && y > (KERB1 << 8));
     int32_t side = 0;
-    bool blocked = false;
     int ja = rnk[p];
     while (ja > 0 && sy[ja - 1] >= y - 6400) ja--;
     int jb = rnk[p] + 1;
@@ -722,8 +722,7 @@ static void people() {
           const int32_t gap = ahead - ((rr * 7) >> 3);
           if (gap < v) {
             v = gap > 0 ? gap : 0;
-            blocked = true;
-            side += dx > 0 ? -1 : 1;
+            if (!queue) side += dx > 0 ? -1 : 1;
           }
         }
       } else if (ahead > -rr && adx < rr + 256) {
@@ -744,7 +743,6 @@ static void people() {
       if (vx > 12) vx = 12;
       if (vx < -12) vx = -12;
     }
-    if (blocked && v == 0 && !onRoad) vx = vx * 2;
     pvx[p] += (vx - pvx[p]) >> 2;
     x += pvx[p];
     const int32_t lo = room;

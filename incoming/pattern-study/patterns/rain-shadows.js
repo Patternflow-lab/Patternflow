@@ -678,9 +678,9 @@ function people(st) {
         if (room2 < v) v = room2 > 0 ? room2 : 0;
       }
     }
-    // the people around them
+    // the people around them; near the kerb while the crossing is held, whoever is blocked waits behind
+    const queue = st.hold && (dir > 0 ? y > (KERB0 - 26) << 8 && y < KERB0 << 8 : y < (KERB1 + 26) << 8 && y > KERB1 << 8);
     let side = 0;
-    let blocked = false;
     let ja = rank[p];
     while (ja > 0 && sy[ja - 1] >= y - 6400) ja--;
     let jb = rank[p] + 1;
@@ -699,8 +699,7 @@ function people(st) {
           const gap = ahead - ((rr * 7) >> 3);
           if (gap < v) {
             v = gap > 0 ? gap : 0;
-            blocked = true;
-            side += dx > 0 ? -1 : 1;
+            if (!queue) side += dx > 0 ? -1 : 1;
           }
         }
       } else if (ahead > -rr && adx < rr + 256) {
@@ -724,7 +723,6 @@ function people(st) {
       if (vx > 12) vx = 12;
       if (vx < -12) vx = -12;
     }
-    if (blocked && v === 0 && !onRoad) vx = vx * 2; // a waiting crowd spreads along the kerb
     st.pvx[p] += (vx - st.pvx[p]) >> 2;
     x += st.pvx[p];
     const lo = room;
