@@ -30,9 +30,9 @@ const PICK = [0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 0, 3, 2, 1, 5];
 // sticks on the table at Sticks 0 .. 4
 const NTAB = [3, 6, 12, 20, 32, 32];
 // the slow time of the dye, ms, at Catalyst -1, -0.75 ... 1
-const TAU = [900000, 559300, 347600, 216000, 134200, 83420, 51840, 32220, 20000];
+const TAU = [900000, 524600, 305700, 178200, 103900, 60540, 35290, 20570, 12000];
 // how bright a fresh stick burns, Q8, at Catalyst -1, 0, 1
-const IB = [120, 180, 256];
+const IB = [150, 190, 256];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -247,7 +247,7 @@ function step(st, ms) {
   }
   st.next -= ms;
   if (st.next <= 0) {
-    st.next = 4000 + (rnd() % 5000);
+    st.next = 2500 + (rnd() % 3000);
     toss(st);
   }
   st.hand -= ms;

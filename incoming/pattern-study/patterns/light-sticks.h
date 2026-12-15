@@ -47,8 +47,8 @@ static const uint8_t COL[24] = {60, 255, 40, 220, 255, 40, 255, 130, 16, 255, 50
 static const int EFF[8] = {256, 240, 210, 190, 150, 150, 150, 220};
 static const uint8_t PICK[16] = {0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 0, 3, 2, 1, 5};
 static const int NTAB[6] = {3, 6, 12, 20, 32, 32};
-static const int TAU[9] = {900000, 559300, 347600, 216000, 134200, 83420, 51840, 32220, 20000};
-static const int IB[3] = {120, 180, 256};
+static const int TAU[9] = {900000, 524600, 305700, 178200, 103900, 60540, 35290, 20570, 12000};
+static const int IB[3] = {150, 190, 256};
 
 // knobs, opening where the Lab opens them
 float bend = 0.0f;
@@ -254,7 +254,7 @@ static void step(int ms) {
   }
   nextv -= ms;
   if (nextv <= 0) {
-    nextv = 4000 + (int)(rnd() % 5000u);
+    nextv = 2500 + (int)(rnd() % 3000u);
     toss();
   }
   hand -= ms;
