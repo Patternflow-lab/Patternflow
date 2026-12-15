@@ -732,7 +732,10 @@ export function draw(display, params) {
   }
   sortLeaves(st);
   const ord = st.ord;
-  // stalks, all behind the leaves
+  // stalks, all behind the leaves, with the same wax as the leaves
+  const sr = wx > 0 ? (wx * 20) >> 12 : (wx * 10) >> 12;
+  const sg = wx > 0 ? (wx * 20) >> 12 : (wx * 16) >> 12;
+  const sb = wx > 0 ? (wx * 28) >> 12 : (wx * 10) >> 12;
   for (let q = 0; q < NS; q++) {
     const i = ord[q];
     if (!st.pr[i]) continue;
@@ -747,9 +750,9 @@ export function draw(display, params) {
         const x = xs + w;
         if (x < 0 || x >= W) continue;
         const o = (y * W + x) * 3;
-        FB[o] = 30 + w * 12 + (haze >> 2);
-        FB[o + 1] = 64 + w * 24 + (haze >> 3);
-        FB[o + 2] = 44 + w * 8 + (haze >> 2);
+        FB[o] = 30 + w * 12 + (haze >> 2) + sr;
+        FB[o + 1] = 64 + w * 24 + (haze >> 3) + sg;
+        FB[o + 2] = 44 + w * 8 + (haze >> 2) + sb;
       }
     }
   }
@@ -783,12 +786,12 @@ export function draw(display, params) {
     const film = wx < 0 ? -wx >> 4 : 0;
     const lip3 = (st.k3s * 90) >> 12;
     // the wax: a pale blue bloom when it is whole, a dark wet green when it is worn
-    const cra = wx > 0 ? 20 + ((wx * 16) >> 12) : 20 + ((wx * 12) >> 12);
-    const crc = wx > 0 ? 58 + ((wx * 26) >> 12) : 58 + ((wx * 28) >> 12);
-    const cga = wx > 0 ? 44 + ((wx * 22) >> 12) : 44 + ((wx * 20) >> 12);
-    const cgc = wx > 0 ? 122 + ((wx * 12) >> 12) : 122 + ((wx * 42) >> 12);
-    const cba = wx > 0 ? 40 + ((wx * 30) >> 12) : 40 + ((wx * 20) >> 12);
-    const cbc = wx > 0 ? 74 + ((wx * 42) >> 12) : 74 + ((wx * 34) >> 12);
+    const cra = wx > 0 ? 20 + ((wx * 24) >> 12) : 20 + ((wx * 12) >> 12);
+    const crc = wx > 0 ? 58 + ((wx * 32) >> 12) : 58 + ((wx * 28) >> 12);
+    const cga = wx > 0 ? 44 + ((wx * 32) >> 12) : 44 + ((wx * 20) >> 12);
+    const cgc = wx > 0 ? 122 + ((wx * 18) >> 12) : 122 + ((wx * 42) >> 12);
+    const cba = wx > 0 ? 40 + ((wx * 44) >> 12) : 40 + ((wx * 20) >> 12);
+    const cbc = wx > 0 ? 74 + ((wx * 50) >> 12) : 74 + ((wx * 34) >> 12);
     const lip2 = (st.k3s * 40) >> 12;
     for (let y = top < 0 ? 0 : top; y <= bot && y < POND; y++) {
       const ddy = y * 16 + 8 - cy;
