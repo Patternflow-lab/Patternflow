@@ -244,10 +244,17 @@ static void rast(int ax, int ay, int bx, int by, int r, int s, int age, int id) 
         d2 = perp * perp;
       if (d2 > r2) continue;
       const int p = y * W + x;
-      if (CS[p] != 0 && CA[p] < age) continue;
       int q = (perp * rinv) >> 16;
       if (q < -8) q = -8;
       if (q > 8) q = 8;
+      if (CS[p] != 0) {
+        if (CT[p] == id) {
+          // one plant is one body of gel: the length this cell lies deeper inside wins, so walls stand only on the outside
+          const int qo = CQ[p] - 8;
+          if ((qo < 0 ? -qo : qo) <= (q < 0 ? -q : q)) continue;
+        } else if (CA[p] < age)
+          continue;
+      }
       CS[p] = (uint8_t)(s + 1);
       CQ[p] = (uint8_t)(q + 8);
       CA[p] = (uint8_t)age;

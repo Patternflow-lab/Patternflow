@@ -284,10 +284,16 @@ function rast(st, ax, ay, bx, by, r, s, age, id) {
       } else d2 = perp * perp;
       if (d2 > r2) continue;
       const p = y * W + x;
-      if (st.CS[p] !== 0 && st.CA[p] < age) continue;
       let q = (perp * rinv) >> 16;
       if (q < -8) q = -8;
       if (q > 8) q = 8;
+      if (st.CS[p] !== 0) {
+        if (st.CT[p] === id) {
+          // one plant is one body of gel: the length this cell lies deeper inside wins, so walls stand only on the outside
+          const qo = st.CQ[p] - 8;
+          if ((qo < 0 ? -qo : qo) <= (q < 0 ? -q : q)) continue;
+        } else if (st.CA[p] < age) continue;
+      }
       st.CS[p] = s + 1;
       st.CQ[p] = q + 8;
       st.CA[p] = age;
