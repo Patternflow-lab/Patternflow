@@ -324,10 +324,38 @@ static void step() {
     if (on_[s]) {
       if (rnd() % 300u == 0u) tx[s] = farFrom(s);
       else if (rnd() % 60u == 0u) {
-        int32_t t = nx[s] + ((int32_t)(rnd() % 49u) - 24) * 256;
+        // of three spots near it, the one with the most room from the other hands
+        int32_t bd = -1;
+        for (int k = 0; k < 3; k++) {
+          int32_t t = nx[s] + ((int32_t)(rnd() % 49u) - 24) * 256;
+          if (t < 8 << 8) t = 8 << 8;
+          if (t > 56 << 8) t = 56 << 8;
+          int32_t d = 1 << 20;
+          for (int o = 0; o < MAXS; o++) {
+            if (o == s || !on_[o]) continue;
+            const int32_t e = t - tx[o] < 0 ? tx[o] - t : t - tx[o];
+            if (e < d) d = e;
+          }
+          if (d > bd) {
+            bd = d;
+            tx[s] = t;
+          }
+        }
+      }
+    }
+    // two hands closer than four LEDs step apart, six LEDs each way
+    if (on_[s] == 1) {
+      for (int o = 0; o < MAXS; o++) {
+        if (o == s || on_[o] != 1) continue;
+        const int32_t d = nx[s] - nx[o];
+        if (d <= -1024 || d >= 1024) continue;
+        const bool up = d > 0 || (d == 0 && s > o);
+        if (up ? tx[s] >= nx[s] + 1024 : tx[s] <= nx[s] - 1024) break;
+        int32_t t = nx[s] + (up ? 1536 : -1536);
         if (t < 8 << 8) t = 8 << 8;
         if (t > 56 << 8) t = 56 << 8;
         tx[s] = t;
+        break;
       }
     }
     int32_t want = ((tx[s] << 4) - hx[s]) >> 7;

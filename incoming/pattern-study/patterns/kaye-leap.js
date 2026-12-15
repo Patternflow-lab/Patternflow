@@ -16,7 +16,7 @@
 // Knob 3: Ramp. How the plate tilts. At 0 it lies flat and the leaps climb until they hit their thread; turned either way it tips down to that side, the heaps creep downhill, and the leaps run downhill off the slope and hold, skipping down it.
 // Knob 4: Drop. How far the threads fall. At -1 the plate stands high, the threads are short and thick and the black glass under them shows a tall mirror of everything; at the opening the fall is long enough for leaps to reach a third of the way up; at 1 the plate is near the bottom, the threads fall the whole panel, thin and fast, coil wide and leap high.
 //
-// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand carries each bottle and keeps moving it a little, and now and then far across, so the thread leans and the heap moves; a bottle runs dry after seven to sixteen seconds, its thread necks into beads on a thin string for a second or two, the string breaks and the last beads fall free, and at once a bottle of another colour starts in a free hand somewhere else. A heap takes the colour of what lands on it. The pouring moves along the plate every half minute or so, and the heaps it leaves drain away while new ones grow. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
+// The pour. Each thread comes from a bottle above the panel and keeps its flow as it falls, so it thins as it speeds up. Where it lands it lays a coil that swings round, and the heap it builds spreads, creeps down a tilted plate and runs off the edges. A hand carries each bottle and keeps moving it a little, and now and then far across, so the thread leans and the heap moves; two hands that come within four LEDs step apart, so each thread builds its own heap; a bottle runs dry after seven to sixteen seconds, its thread necks into beads on a thin string for a second or two, the string breaks and the last beads fall free, and at once a bottle of another colour starts in a free hand somewhere else. A heap takes the colour of what lands on it. The pouring moves along the plate every half minute or so, and the heaps it leaves drain away while new ones grow. Now and then a bottle glugs and a bulge runs down its thread. A leap needs a heap: the thread meets the heap in a dimple, slides off on its own sheared skin and leaves at a slant, its slant rising as the leap goes on. The black glass plate under it all mirrors the threads and the heaps.
 
 const W = 64;
 const H = 128;
@@ -388,10 +388,38 @@ function step(st) {
     if (st.on[s]) {
       if (rnd() % 300 === 0) st.tx[s] = farFrom(st, s);
       else if (rnd() % 60 === 0) {
-        let t = st.nx[s] + ((rnd() % 49) - 24) * 256;
+        // of three spots near it, the one with the most room from the other hands
+        let bd = -1;
+        for (let k = 0; k < 3; k++) {
+          let t = st.nx[s] + ((rnd() % 49) - 24) * 256;
+          if (t < 8 << 8) t = 8 << 8;
+          if (t > 56 << 8) t = 56 << 8;
+          let d = 1 << 20;
+          for (let o = 0; o < MAXS; o++) {
+            if (o === s || !st.on[o]) continue;
+            const e = t - st.tx[o] < 0 ? st.tx[o] - t : t - st.tx[o];
+            if (e < d) d = e;
+          }
+          if (d > bd) {
+            bd = d;
+            st.tx[s] = t;
+          }
+        }
+      }
+    }
+    // two hands closer than four LEDs step apart, six LEDs each way
+    if (st.on[s] === 1) {
+      for (let o = 0; o < MAXS; o++) {
+        if (o === s || st.on[o] !== 1) continue;
+        const d = st.nx[s] - st.nx[o];
+        if (d <= -1024 || d >= 1024) continue;
+        const up = d > 0 || (d === 0 && s > o);
+        if (up ? st.tx[s] >= st.nx[s] + 1024 : st.tx[s] <= st.nx[s] - 1024) break;
+        let t = st.nx[s] + (up ? 1536 : -1536);
         if (t < 8 << 8) t = 8 << 8;
         if (t > 56 << 8) t = 56 << 8;
         st.tx[s] = t;
+        break;
       }
     }
     // in Q12, so the hand settles where it was sent and does not creep on past it
