@@ -648,6 +648,8 @@ void draw() {
       const int32_t* silk = SILK[C.silk];
       const int32_t s0 = silk[0], s1 = silk[1], s2 = silk[2], cfl = C.fl, xe = C.x0 + C.w;
       const int cb = c * MS;
+      const int32_t late = C.strokes * 3 - C.target * 2;
+      const int32_t inner = late > 0 ? (late * (64 + ((k1 * 64) >> 8))) / C.target : 0;
       const int32_t lu = (lx * C.ca - ly * C.sa) >> 14, lv = (lx * C.sa + ly * C.ca) >> 14;
       for (; x < xe; x++) {
         const int j = y * W + x;
@@ -679,7 +681,7 @@ void draw() {
           const int32_t u = U16[j], v = V16[j];
           const int32_t iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
           const int k = cb + iv * MW + iu;
-          const int32_t d = DN[k];
+          const int32_t d0 = DN[k] + inner, d = d0 > 255 ? 255 : d0;
           const int32_t nz = NZ[r2 >> 2];
           int32_t ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
           ndl += ((GXM[k] * lu + GYM[k] * lv) * 3) >> 11;

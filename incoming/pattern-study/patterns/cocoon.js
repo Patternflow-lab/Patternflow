@@ -513,6 +513,9 @@ export function draw(display, params) {
       for (; x < C.x0; x++) display.setPixel(x, y, wr, wg, wb);
       const silk = SILKS[C.silk];
       const lu = (lx * C.ca - ly * C.sa) >> 14, lv = (lx * C.sa + ly * C.ca) >> 14;
+      // the fine, even inner layers the worm spins in its last third, none for the lacy zigzag
+      const late = C.strokes * 3 - C.target * 2;
+      const inner = late > 0 ? ((late * (64 + ((s.k1 * 64) >> 8))) / C.target) | 0 : 0;
       for (; x < C.x0 + C.w; x++) {
         const j = y * W + x;
         // behind the cells: a dark room, left unwritten, or the lamp's glow when it stands behind the frame
@@ -541,7 +544,7 @@ export function draw(display, params) {
           const u = GU[j], v = GV[j];
           const iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
           const k = c * MS + iv * MW + iu;
-          const d = D[k];
+          const d0 = D[k] + inner, d = d0 > 255 ? 255 : d0;
           const nz = NZ[r2 >> 2];
           let ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
           ndl += ((s.gx[k] * lu + s.gy[k] * lv) * 3) >> 11;
