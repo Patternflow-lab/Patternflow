@@ -1,26 +1,26 @@
 // ===== Patternflow pattern =====
 // Title:   Purkinje Tree
 // Family:  entoptic
-// Idea:    The blood vessels that lie in front of the retina cast a tree of shadow that the eye never sees, because it stops seeing whatever holds still on it, so the tree shows only while the light coming into the eye moves: it swings the opposite way to the light, dark on the side it moves toward with a pale ghost on the side it leaves, and sinks back into an even glow the moment the light rests, until a blink wipes the eye's memory and the whole tree stands up black for a breath.
+// Idea:    The blood vessels that lie in front of the retina cast a tree of shadow the eye never sees, because a shadow that stays on the same cells fades from sight, so the tree shows only while the lamp held up to the eye moves or the eye itself jumps: it rises dark on the edges it moves toward with a pale ghost on the edges it leaves, slides across the field with every jump of the gaze, sinks back into the glow while the hand rests and stands up whole after each blink, seen through a tear film whose lumps drift down and thicken until the next blink lays it smooth.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the Purkinje tree, the entoptic shadow of the retinal vessels Jan Evangelista Purkyne described in 1823; Troxler fading, Ignaz Troxler 1804; the blue field entoptic phenomenon, Richard Scheerer 1924; original, pattern round 555
+// Lineage: the Purkinje tree, the entoptic shadow of the retinal vessels Jan Evangelista Purkyne described in 1823; Troxler fading, Ignaz Troxler 1804; the blue field entoptic phenomenon, Richard Scheerer 1924; the tear film's lumps and the afterimage of a light; original, pattern round 555
 // Round:   555
 // ===============================
 // @matrix 64x128
 // @knobs Sweep=-1..1, Vessels=0..4, Linger=-1..1, Lamp=-1..1
 //
-// Knob 1: Sweep. How the hand moves the light. At -1 it mostly rests, so the tree shows only when the eye jumps or blinks; at the opening, 0, it circles slowly with a small tremor and the tree comes and goes in relief; at 1 it shakes the light hard and the tree stands sharp everywhere, doubled into a dark line and its pale ghost.
-// Knob 2: Vessels. How much of the tree there is: the four arcades round the centre of gaze and the trunks up and down the side, then the branches off them, and at 4 the twigs that reach in to the rim of the centre and out to the edges.
-// Knob 3: Linger. How long the eye takes to forget. At -1 a fifth of a second, so only the edges that are moving flash up thin; at the opening most of a second; at 1 four seconds, so the tree drags long ghosts behind it and several copies stand at once.
-// Knob 4: Lamp. What the light is. At -1 a candle seen through the eyelid, the field a deep red and only the thick vessels show; at the opening a white torch, warm white where it comes in and rose farther off; at 1 a blue lamp, where blood swallows the light, the shadows go darkest, the yellow of the macula shows as a dim spot at the centre and the white cells come out as bright specks running round it in step with the heart.
+// Knob 1: Sweep. How the hand moves the lamp. At -1 it holds the lamp still for six seconds at a time and moves it a short way, so the tree shows mostly when the eye jumps or blinks; at the opening it strokes the lamp back and forth about once a second, a few LEDs each way, and now and then rests; at 1 it shakes the lamp in quick wide strokes with a tremor, so the tree stands sharp nearly all the time, doubled into a dark line and its pale ghost.
+// Knob 2: Vessels. How much of the tree there is. At 0 only the four arcades bending round the centre of gaze and the four trunks up and down the side; each step adds a generation of branches off them, and at 4 the twigs reach in to the rim of the clear centre and out to the edges.
+// Knob 3: Linger. How long the eye takes to forget. At -1 a fifth of a second, so only the edges that are moving flash up thin; at the opening most of a second; at 1 four seconds, so the tree drags long ghosts and several copies stand at once. The eye's afterimage of the light itself lasts five times as long: where the lamp has shone a while the field dims and cools, and where it has just arrived it flares.
+// Knob 4: Lamp. What the light is. At -1 a candle, the field a deep red and only the thick vessels show; at the opening a white torch, warm white where it comes in and rose farther off, with the white cells just showing; at 1 a blue lamp, where blood swallows the light, the shadows go darkest, the yellow of the macula shows as a dim spot at the centre and the white cells run round it as bright specks with dark tails, faster on every beat of the heart.
 //
-// The picture. The panel is the eye's own view of its retina. The centre of gaze sits a little above the middle, a clear round field with no vessels in it. The vessels come in from the optic disc at the left edge, two arcades over the top and two under the bottom bending round the centre, trunks running up and down the left side, and branches off them reaching in toward the centre and out to the edges of the panel. None of it is seen directly. The light that comes into the eye lights the retina brightest where it enters and falls off across the field, white where it comes in and redder farther away as blood takes the blue and the green out of it, and the vessels throw their shadows on the cells behind them.
+// The picture. The panel is the eye's own view of its retina. The centre of gaze sits a little above the middle and right of it, a clear oval with no vessels in it. The vessels come in from the optic disc at the left edge. Two arcades over the top and two under the bottom bend round the centre and stop short of a seam on the right that the branches from above and below never cross, trunks run up and down the left side, and branches off them reach in toward the centre and out to the edges. None of it is seen directly. The lamp lights the retina brightest where its light comes in and falls off across the field, white there and redder farther away as blood takes the blue and the green out of it, and the vessels throw their shadows on the cells behind them.
 //
-// What the eye sees. Every LED remembers, as the eye does, the shadow it has had lately, and shows only how the shadow now differs from that memory. Where a shadow has just arrived the LED goes dark; where one has just left, the cell is less tired than its neighbours and goes pale. So a still light shows nothing but the glow, and a moving one raises the tree in relief, dark on its leading edges and pale on its trailing ones, the shadow moving the opposite way to the light. The memory takes most of a second to catch up.
+// What the eye sees. Every LED remembers, as the eye does, the shadow it has had lately, and shows only how the shadow now differs from that memory. Where a shadow has just arrived the LED goes dark; where one has just left, the cell is less tired than its neighbours and goes pale. So a still lamp shows the glow with only a faint trace of the thick vessels, and a moving one raises the tree in relief, dark on its leading edges and pale on its trailing ones, the shadow moving the opposite way to the lamp. Every block of 2 by 2 LEDs remembers the light as well, more slowly, and the tear film lies over the light in lumps of two sizes that drift down the eye.
 //
-// Time. The panel runs 60 ticks a second. The hand circles the light round a wandering centre on its own slow swings, with a tremor on top, and now and then holds it still for a few seconds and lets the tree sink away. The eye jumps every three to seven seconds and twitches every second or so; each jump throws the tree up afresh. A blink comes every half minute or so: the lid sweeps down and up, and in the dark the eye forgets the shadow, so when it opens the whole tree stands black and fades. The heart beats about once a second and the vessels swell a little with each beat; in blue light the white cells speed up on every beat. The first update runs a second and a half so the light is already moving when the panel opens.
+// Time. The panel runs 60 ticks a second. The hand strokes the lamp back and forth round a centre that wanders on its own slow swings, turning the stroke a little each time, and now and then holds it still for a few seconds and lets the tree sink away. The eye jumps every three to seven seconds and twitches every second or so. The tree and both memories move with the retina, so each jump throws the tree up afresh in a new place. A blink comes every twenty-five seconds to a minute: the lid sweeps down and up with the lamp glowing red through it, the eye forgets the shadow and the tear film is laid down smooth, so when it opens the whole tree stands black and fades, and the film gathers into lumps over the next fifteen seconds. The heart beats about once a second and the vessels swell a little with each beat. The first update runs a second and a half so the lamp is already moving when the panel opens.
 //
 // The device twin, purkinje-tree.h, draws the same frames: every number is an integer, every table is built from integers at load, the clock counts microseconds and the only random number is one 32-bit draw that seeds a shift register.
 
@@ -222,7 +222,7 @@ function buildTree(s) {
     const g = K[o + 4], kind = K[o + 6], side = K[o + 7];
     let len = K[o + 5];
     let kap = 0, nextBr = (brs >> 1) + rr(s, brs), bside = (rr(s, 2) << 1) - 1;
-    const a0 = a;
+    let a0 = a;
     let swept = 0, angp = iatan2(((y - FY) * EYS) >> 8, x - FX);
     const R = kind === ARC ? (w > 650 ? 23 << 8 : 20 << 8) : 0;
     while (len-- > 0) {
@@ -269,10 +269,11 @@ function buildTree(s) {
       if (g === 0 && w < 300) w = 300;
       if (w < wmin) break;
       if (--nextBr <= 0) {
-        nextBr = (brs >> 1) + rr(s, brs);
+        nextBr = (brs >> 1) + rr(s, brs + (brs >> 1));
         if (g < G) {
-          bside = -bside;
-          const ca = (a + bside * (80 + rr(s, 70))) & 1023;
+          if (rr(s, 3)) bside = -bside;
+          const da = 80 + rr(s, 110);
+          const ca = (a + bside * da) & 1023;
           let cw = (w * (150 + rr(s, 44))) >> 8;
           // a branch that points toward the centre and starts near it reaches in as a twig
           const toward = COS(ca) * (-rx >> 8) + SIN[ca] * (-ry >> 8) > 0;
@@ -280,6 +281,10 @@ function buildTree(s) {
           if (ck === INB) cw = (cw * 200) >> 8; // the twigs into the centre are fine
           if (cw >= wmin) n = push(s, n, x, y, ca, cw, g + 1, ck === INB ? (r - FAZ) >> 7 : 60 + ((cw * 120) >> 8), ck, side);
           w = (w * (g === 0 ? 246 : 236)) >> 8;
+          // the vessel gives way to its branch: an arcade or a trunk kinks a little, a branch forks
+          const kink = g === 0 ? da >> 3 : da >> 1;
+          a = (a - bside * kink) & 1023;
+          a0 = (a0 - bside * kink) & 1023;
         }
       }
     }

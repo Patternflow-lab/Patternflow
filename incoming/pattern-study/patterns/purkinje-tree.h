@@ -1,9 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Purkinje Tree
 // Family:  entoptic
+// Idea:    The blood vessels that lie in front of the retina cast a tree of shadow the eye never sees, because a shadow that stays on the same cells fades from sight, so the tree shows only while the lamp held up to the eye moves or the eye itself jumps: it rises dark on the edges it moves toward with a pale ghost on the edges it leaves, slides across the field with every jump of the gaze, sinks back into the glow while the hand rests and stands up whole after each blink, seen through a tear film whose lumps drift down and thicken until the next blink lays it smooth.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: the Purkinje tree, the entoptic shadow of the retinal vessels Jan Evangelista Purkyne described in 1823; Troxler fading, Ignaz Troxler 1804; the blue field entoptic phenomenon, Richard Scheerer 1924; the tear film's lumps and the afterimage of a light; original, pattern round 555
 // Round:   555
 // ===============================
 // @matrix 64x128
@@ -13,11 +15,12 @@
 // shows the frames the Lab does. See the JS for what the knobs and the picture do.
 //
 // Cost: the tree is grown once into a map of its shadow, and again when
-// Vessels turns. A frame samples that map shifted under each LED, keeps two
-// memories an LED (the shadow it has had and the light it has had), lays the
-// tear film's two grids of lumps over the light and splats the white cells.
-// Buffers: the shadow map, the two memories, the frame and the stack the tree
-// grows from, 98 KB from PFMem.
+// Vessels turns. A frame samples that map shifted under each LED and keeps
+// the shadow each LED has had. The light, its afterimage and the tear film's
+// two grids of lumps are worked out once for each block of 2 by 2 LEDs, and
+// rows the lid does not cross take a shorter path. Then the white cells are
+// splatted. Buffers: the shadow map, the two memories, the block light, the
+// frame and the stack the tree grows from, 113 KB from PFMem.
 #pragma once
 #include <Arduino.h>
 #include "config.h"
@@ -249,7 +252,7 @@ static void buildTree() {
     int32_t kap = 0;
     int32_t nextBr = (brs >> 1) + rr(brs);
     int32_t bside = (rr(2) << 1) - 1;
-    const int32_t a0 = a;
+    int32_t a0 = a;
     int32_t swept = 0, angp = iatan2(((y - FY) * EYS) >> 8, x - FX);
     const int32_t R = kind == ARC ? (w > 650 ? 23 << 8 : 20 << 8) : 0;
     while (len-- > 0) {
@@ -290,16 +293,21 @@ static void buildTree() {
       if (g == 0 && w < 300) w = 300;
       if (w < wmin) break;
       if (--nextBr <= 0) {
-        nextBr = (brs >> 1) + rr(brs);
+        nextBr = (brs >> 1) + rr(brs + (brs >> 1));
         if (g < G) {
-          bside = -bside;
-          const int32_t ca = (a + bside * (80 + rr(70))) & 1023;
+          if (rr(3)) bside = -bside;
+          const int32_t da = 80 + rr(110);
+          const int32_t ca = (a + bside * da) & 1023;
           int32_t cw = (w * (150 + rr(44))) >> 8;
           const bool toward = COS(ca) * (-rx >> 8) + SIN[ca] * (-ry >> 8) > 0;
           const int32_t ck = toward && r < (34 << 8) ? INB : OUTB;
           if (ck == INB) cw = (cw * 200) >> 8;
           if (cw >= wmin) n = push(n, x, y, ca, cw, g + 1, ck == INB ? (r - FAZ) >> 7 : 60 + ((cw * 120) >> 8), ck, side);
           w = (w * (g == 0 ? 246 : 236)) >> 8;
+          // the vessel gives way to its branch: an arcade or a trunk kinks a little, a branch forks
+          const int32_t kink = g == 0 ? da >> 3 : da >> 1;
+          a = (a - bside * kink) & 1023;
+          a0 = (a0 - bside * kink) & 1023;
         }
       }
     }
