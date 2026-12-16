@@ -1024,5 +1024,6 @@
   "flamesync": { "label": "촛불 다발·박자를 맞추는 불꽃", "color": "#f0a030" },
   "gustfield": { "label": "바람개비 밭·돌풍이 지나는 자리", "color": "#e87a5d" },
   "koipond": { "label": "비단잉어·떠오를 때만 또렷한 무늬", "color": "#4aa58c" },
-  "dewet": { "label": "얇은 막·스스로 찢어져 방울로 맺히는 것", "color": "#58b6e8" }
+  "scratchholo": { "label": "긁은 홀로그램·호를 따라 미끄러지는 반짝임", "color": "#9fc8e8" },
+  "dewet": { "label": "얇은 막·스스로 찢어져 방울로 맺히는 것", "color": "#d08a2e" }
 }
