@@ -89,10 +89,10 @@ static int init = 0;
 static int32_t acc = 0, tk = 0;
 static uint32_t sr = 1, seed = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, p = 128, pq = 16, n = 7, c01 = 128, d01 = 128;
-static int32_t lay = -1, built = 0, dirty = 0, S = 32;
+static int32_t lay = -1, layp = -1, built = 0, dirty = 0, S = 32;
 static int32_t breeze = 0, gust = 0, gamp = 0, cloudT = 0, cloudA = 0, cloudN = 2400, cf = 256, frost = 0;
 static int32_t EXT[NV * 3];
-static int32_t NXq[NL], NYq[NL], AB[NL], LB0[NL], A0[NL], LEN[NL], VAR[NL], MIR[NL];
+static int32_t NXq[NL], NYq[NL], AB[NL], LB0[NL], AJ[NL], A0[NL], LEN[NL], VAR[NL], MIR[NL];
 static int32_t P[NL], RATE[NL], PD[NL], SUNE[NL], ST[NL], WAIT[NL], PH[NL * 3];
 static int32_t FX[NL], FY[NL], FVY[NL], FA[NL], FS[NL], FT[NL];
 static int16_t PAL[NL * 64 * 3];
@@ -257,11 +257,11 @@ static void reset() {
   sr = seed = 1;
   k1 = 0; k2 = 512; k3 = 0; k4 = 15;
   p = 128; pq = 16; n = 7; c01 = 128; d01 = 128;
-  lay = -1; built = 0; dirty = 0; S = 32;
+  lay = -1; layp = -1; built = 0; dirty = 0; S = 32;
   breeze = 0; gust = 0; gamp = 0; cloudT = 0; cloudA = 0; cloudN = 2400; cf = 256; frost = 0;
   for (int i = 0; i < NV * 3; i++) EXT[i] = 0;
   for (int k = 0; k < NL; k++) {
-    NXq[k] = NYq[k] = AB[k] = LB0[k] = A0[k] = LEN[k] = VAR[k] = MIR[k] = 0;
+    NXq[k] = NYq[k] = AB[k] = LB0[k] = AJ[k] = A0[k] = LEN[k] = VAR[k] = MIR[k] = 0;
     P[k] = RATE[k] = PD[k] = SUNE[k] = ST[k] = WAIT[k] = 0;
     FX[k] = FY[k] = FVY[k] = FA[k] = FS[k] = FT[k] = 0;
   }
@@ -422,14 +422,19 @@ static void buildVariant(int v) {
 
 static void layout() {
   lay = n;
+  layp = pq;
   int32_t pt[2], tan[2];
+  const int32_t wo = clampi((p - 128) * 2, 0, 256);
   const int32_t nm = n - (n * 2) / 5;
   const int32_t ns = n - nm;
   for (int k = 0; k < n; k++) {
     const bool onMain = k < nm;
     const int32_t* tw = TWIGS[onMain ? 0 : 1];
     const int32_t kk = onMain ? k : k - nm, cnt = onMain ? nm : ns;
-    const int32_t t = onMain ? 26 + ((kk * 2 + 1) * 210) / (cnt * 2) : 70 + ((kk * 2 + 1) * 180) / (cnt * 2);
+    const int32_t t0 = onMain ? 26 : 70, span = onMain ? 210 : 180, np = (cnt + 1) >> 1;
+    const int32_t tA = t0 + ((kk * 2 + 1) * span) / (cnt * 2);
+    const int32_t tO = t0 + ((((kk >> 1) * 2) + 1) * span) / (np * 2);
+    const int32_t t = tA + (((tO - tA) * wo) >> 8);
     bez(tw, t, pt);
     bez(tw, t + 4, tan);
     const int32_t ta = iatan2(tan[1] - pt[1], tan[0] - pt[0]);
@@ -442,6 +447,7 @@ static void layout() {
     NXq[k] = pt[0];
     NYq[k] = pt[1];
     AB[k] = a & 1023;
+    A0[k] = (AB[k] + AJ[k]) & 1023;
     LB0[k] = LLEN[(n - 3) >> 1] << 8;
     PH[k * 3] = hj & 1023;
     PH[k * 3 + 1] = (hj >> 10) & 1023;
@@ -452,7 +458,8 @@ static void layout() {
 static void bud(int k) {
   ST[k] = BARE;
   WAIT[k] = 120 + rr(360);
-  A0[k] = (AB[k] + rr(100) - 50) & 1023;
+  AJ[k] = rr(100) - 50;
+  A0[k] = (AB[k] + AJ[k]) & 1023;
   LEN[k] = (LB0[k] * (216 + rr(72))) >> 8;
   VAR[k] = rr(NV);
   MIR[k] = rr(2);
@@ -620,6 +627,8 @@ void update(float dt, const InputFrame& input) {
     }
     for (int t = 0; t < WARM; t++) tick();
     skyRows(0, H);
+  } else if (layp != pq) {
+    layout();
   }
   if (dirty) {
     for (int v = 0; v < NV; v++)

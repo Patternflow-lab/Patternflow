@@ -185,7 +185,7 @@ function newState() {
   const s = {
     init: 0, acc: 0, t: 0, sr: 1,
     k1: 0, k2: 512, k3: 0, k4: 15, p: 128, pq: 16, n: 7, c01: 128, d01: 128,
-    lay: -1, built: 0, dirty: 0, // the leaf count the branch is laid out for, the Palm the textures are made for, which still need making
+    lay: -1, layp: -1, built: 0, dirty: 0, // the leaf count and the Palm the branch is laid out for; which leaf textures still need making
     S: 32, // texels to a leaf's length
     seed: 1,
     breeze: 0, gust: 0, gamp: 0, cloudT: 0, cloudA: 0, cloudN: 2400, cf: 256, frost: 0,
@@ -193,7 +193,7 @@ function newState() {
     EXT: new Int32Array(NV * 3), // per shape: the texture rows it starts and ends on, and its half width
     // leaves
     NXq: new Int32Array(NL), NYq: new Int32Array(NL), AB: new Int32Array(NL), LB0: new Int32Array(NL), // the node, its way out and its leaf size
-    A0: new Int32Array(NL), LEN: new Int32Array(NL), // this year's leaf: its angle and length
+    AJ: new Int32Array(NL), A0: new Int32Array(NL), LEN: new Int32Array(NL), // this year's leaf: its turn from the node's way out, its angle and length
     VAR: new Int32Array(NL), MIR: new Int32Array(NL),
     P: new Int32Array(NL), RATE: new Int32Array(NL), PD: new Int32Array(NL), SUNE: new Int32Array(NL),
     ST: new Int32Array(NL), WAIT: new Int32Array(NL), PH: new Int32Array(NL * 3),
@@ -311,12 +311,15 @@ function buildVariant(s, v) {
   s.EXT[v * 3] = umin; s.EXT[v * 3 + 1] = umax + 1; s.EXT[v * 3 + 2] = vmax + 1;
 }
 
-// the nodes on the branch for this many leaves
+// the nodes on the branch for this many leaves and this Palm
 function layout(s) {
   const n = s.n;
   s.lay = n;
+  s.layp = s.pq;
   const pt = [0, 0];
-  // the nodes: about three in five on the main shoot, the rest on the side one, alternating sides
+  // the nodes: about three in five on the main shoot, the rest on the side one, the leaves one side then the other;
+  // past the middle of Palm they draw together into opposite pairs, the way a maple holds its leaves
+  const wo = clamp((s.p - 128) * 2, 0, 256);
   const nm = n - ((n * 2) / 5 | 0);
   const ns = n - nm;
   const tan = [0, 0];
@@ -324,7 +327,10 @@ function layout(s) {
     const main = k < nm;
     const tw = TWIGS[main ? 0 : 1];
     const kk = main ? k : k - nm, cnt = main ? nm : ns;
-    const t = main ? 26 + ((kk * 2 + 1) * 210) / (cnt * 2) | 0 : 70 + ((kk * 2 + 1) * 180) / (cnt * 2) | 0;
+    const t0 = main ? 26 : 70, span = main ? 210 : 180, np = (cnt + 1) >> 1;
+    const tA = t0 + (((kk * 2 + 1) * span) / (cnt * 2) | 0);
+    const tO = t0 + (((((kk >> 1) * 2) + 1) * span) / (np * 2) | 0);
+    const t = tA + (((tO - tA) * wo) >> 8);
     bez(tw, t, pt);
     bez(tw, t + 4, tan);
     const ta = iatan2(tan[1] - pt[1], tan[0] - pt[0]);
@@ -337,6 +343,7 @@ function layout(s) {
     a = a + ((d * 50) >> 8);
     s.NXq[k] = pt[0]; s.NYq[k] = pt[1];
     s.AB[k] = a & 1023;
+    s.A0[k] = (s.AB[k] + s.AJ[k]) & 1023;
     s.LB0[k] = LLEN[(n - 3) >> 1] << 8; // Q8 LEDs
     s.PH[k * 3] = hj & 1023; s.PH[k * 3 + 1] = (hj >>> 10) & 1023; s.PH[k * 3 + 2] = (hj >>> 20) & 1023;
   }
@@ -346,7 +353,8 @@ function layout(s) {
 function bud(s, k) {
   s.ST[k] = BARE;
   s.WAIT[k] = 120 + rr(s, 360);
-  s.A0[k] = (s.AB[k] + rr(s, 100) - 50) & 1023;
+  s.AJ[k] = rr(s, 100) - 50;
+  s.A0[k] = (s.AB[k] + s.AJ[k]) & 1023;
   s.LEN[k] = (s.LB0[k] * (216 + rr(s, 72))) >> 8;
   s.VAR[k] = rr(s, NV);
   s.MIR[k] = rr(s, 2);
@@ -500,7 +508,7 @@ export function update(dt, input, params) {
     }
     for (let t = 0; t < WARM; t++) tick(s);
     skyRows(s, 0, H);
-  }
+  } else if (s.layp !== s.pq) layout(s);
   // all the leaf shapes at the start; after that one a frame while Palm or the count changes
   if (s.dirty) {
     for (let v = 0; v < NV; v++) if (s.dirty & (1 << v)) { buildVariant(s, v); s.dirty &= ~(1 << v); if (s.built) break; }
