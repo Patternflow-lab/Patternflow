@@ -249,7 +249,7 @@ function tick(s) {
     if (e >= d) { s.ev = 0; s.evT = 3000 + xri(s, 4800); }
   }
   s.sup = sup;
-  const lmax = ((20 * 256 * oct((s.k3 * 128) >> 8)) >> 12) * sup >> 8;
+  const lmax = ((((20 * 256 * oct((s.k3 * 128) >> 8)) >> 12) * oct(s.k4)) >> 12) * sup >> 8;
   const lift = oct((s.k4 * 300) >> 8); // Q12
   const peak = 150 + ((s.k4 * 100) >> 8); // how much of the rise is the middle's, Q8
   const t = s.tick;
@@ -406,9 +406,11 @@ export function draw(display, params) {
   const wide = oct((s.k3 * 200) >> 8); // Q12, larger is wider
   const sc0 = idiv(256 * 4096, (wide * (sup < 128 ? 128 : sup)) >> 8);
   const a0 = (200 * oct(s.k3)) >> 12;
-  const lmax = (20 * 256 * oct((s.k3 * 128) >> 8)) >> 12;
+  const lmax = (((20 * 256 * oct((s.k3 * 128) >> 8)) >> 12) * oct(s.k4)) >> 12;
   // the light thrown on the wall: each arc and flash, a soft round spot
-  const SX = new Int32Array(NG + NF), SY = new Int32Array(NG + NF), SP = new Int32Array(NG + NF);
+  const SX = new Int32Array(NG + NF), SY = new Int32Array(NG + NF), SP = new Int32Array(NG + NF), SU = new Int32Array(NG + NF);
+  // the hot air carries an arc's glow up the wall, further the harder it lifts
+  const plume = idiv(256 * 4096, oct(s.k4));
   let ns = 0;
   for (let g = 0; g < NG; g++) {
     if (!s.st[g]) continue;
@@ -423,7 +425,7 @@ export function draw(display, params) {
       const j = i + 2 < M ? i + 2 : M - 1;
       seg(s, s.ax[o + i], s.ay[o + i], s.ax[o + j], s.ay[o + j], a, sc, rw);
     }
-    SX[ns] = s.ax[o + (M >> 1)] >> 8; SY[ns] = s.ay[o + (M >> 1)] >> 8;
+    SX[ns] = s.ax[o + (M >> 1)] >> 8; SY[ns] = s.ay[o + (M >> 1)] >> 8; SU[ns] = plume;
     SP[ns++] = (a * (s.len[g] < 16384 ? s.len[g] : 16384)) >> 14;
   }
   for (let k = 0; k < NW; k++) {
@@ -440,7 +442,7 @@ export function draw(display, params) {
     if (l <= 0) continue;
     const a = idiv(s.fa[k] * l, 10);
     seg(s, s.fx[k], s.fy[k], s.fx[k], s.fy[k], a, 128, 6);
-    SX[ns] = s.fx[k] >> 8; SY[ns] = s.fy[k] >> 8; SP[ns++] = a >> 2;
+    SX[ns] = s.fx[k] >> 8; SY[ns] = s.fy[k] >> 8; SU[ns] = 256; SP[ns++] = a >> 2;
   }
   // the wall light is soft, so it is summed once for each 2 x 2 LEDs:
   // each source's light across the columns, then one product a source
@@ -452,8 +454,8 @@ export function draw(display, params) {
   for (let y = 0; y < H >> 1; y++) {
     let nr = 0;
     for (let k = 0; k < ns; k++) {
-      const d = 2 * y - SY[k], ad = d < 0 ? -d : d;
-      const gy = GT[ad > 159 ? 159 : ad];
+      const d = 2 * y - SY[k], ad = d < 0 ? (-d * SU[k]) >> 8 : d;
+      const gy = d < 0 ? (GT[ad > 159 ? 159 : ad] * idiv(65536, SU[k])) >> 8 : GT[ad > 159 ? 159 : ad];
       if (gy > 1) { s.RK[nr] = k; GY[nr++] = gy; }
     }
     for (let x = 0; x < W >> 1; x++) {

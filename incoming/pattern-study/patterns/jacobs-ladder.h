@@ -93,7 +93,7 @@ static int16_t heat[10 * H];
 static int32_t rf = 0;
 static int32_t sp1 = 0, sp2 = 0, ev = 0, evT = 0, evL = 0, evD = 0, sup = 256;
 static int32_t tx[M], ty[M], cl[M];
-static int32_t SX[NG + NF], SY[NG + NF], SP[NG + NF];
+static int32_t SX[NG + NF], SY[NG + NF], SP[NG + NF], SU[NG + NF];
 static int32_t GXS[(NG + NF) * 32], GYS[NG + NF], RK[NG + NF];
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
@@ -327,7 +327,7 @@ static void tick() {
     }
   }
   sup = s;
-  const int32_t lmax = ((((20 * 256 * oct((k3 * 128) >> 8)) >> 12) * s) >> 8);
+  const int32_t lmax = ((((((20 * 256 * oct((k3 * 128) >> 8)) >> 12) * oct(k4)) >> 12) * s) >> 8);
   const int32_t lift = oct((k4 * 300) >> 8);
   const int32_t peak = 150 + ((k4 * 100) >> 8);
   const int32_t t = tk;
@@ -526,9 +526,11 @@ void draw() {
   const int32_t wide = oct((k3 * 200) >> 8);
   const int32_t sc0 = (256 * 4096) / ((wide * (s < 128 ? 128 : s)) >> 8);
   const int32_t a0 = (200 * oct(k3)) >> 12;
-  const int32_t lmax = (20 * 256 * oct((k3 * 128) >> 8)) >> 12;
+  const int32_t lmax = (((20 * 256 * oct((k3 * 128) >> 8)) >> 12) * oct(k4)) >> 12;
   // the light thrown on the wall: each arc and flash, a soft round spot
   int ns = 0;
+  // the hot air carries an arc's glow up the wall, further the harder it lifts
+  const int32_t plume = (256 * 4096) / oct(k4);
   for (int g = 0; g < NG; g++) {
     if (!st[g]) continue;
     const int32_t o = g * M;
@@ -544,6 +546,7 @@ void draw() {
     }
     SX[ns] = ax[o + (M >> 1)] >> 8;
     SY[ns] = ay[o + (M >> 1)] >> 8;
+    SU[ns] = plume;
     SP[ns++] = (a * (len[g] < 16384 ? len[g] : 16384)) >> 14;
   }
   for (int k = 0; k < NW; k++) {
@@ -563,6 +566,7 @@ void draw() {
     seg(fx[k], fy[k], fx[k], fy[k], a, 128, 6);
     SX[ns] = fx[k] >> 8;
     SY[ns] = fy[k] >> 8;
+    SU[ns] = 256;
     SP[ns++] = a >> 2;
   }
   // the wall light is soft, so it is summed once for each 2 x 2 LEDs:
@@ -575,8 +579,8 @@ void draw() {
   for (int y = 0; y < H / 2; y++) {
     int nr = 0;
     for (int k = 0; k < ns; k++) {
-      const int32_t ad = iabs(2 * y - SY[k]);
-      const int32_t gy = GT[ad > 159 ? 159 : ad];
+      const int32_t d = 2 * y - SY[k], ad = d < 0 ? (-d * SU[k]) >> 8 : d;
+      const int32_t gy = d < 0 ? (GT[ad > 159 ? 159 : ad] * (65536 / SU[k])) >> 8 : GT[ad > 159 ? 159 : ad];
       if (gy > 1) {
         RK[nr] = k;
         GYS[nr++] = gy;
