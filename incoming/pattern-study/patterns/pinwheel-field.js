@@ -199,9 +199,9 @@ function ground(s) {
       const i = (y * W + x) * 3;
       const f = dep >= 90 ? 256 : (dep * 2913) >> 10;
       const tex = (hsh(y * W + x, 77) >>> 28) - 7;
-      s.gnd[i] = 92 - ((f * 64) >> 8) + tex;
-      s.gnd[i + 1] = 78 - ((f * 32) >> 8) + tex;
-      s.gnd[i + 2] = 58 - ((f * 38) >> 8) + (tex >> 1);
+      s.gnd[i] = 56 - ((f * 40) >> 8) + tex;
+      s.gnd[i + 1] = 50 - ((f * 20) >> 8) + tex;
+      s.gnd[i + 2] = 38 - ((f * 26) >> 8) + (tex >> 1);
     }
   }
   // deep violet overhead to a warm haze at the ridge, with the low sun's glow beyond it
@@ -352,9 +352,11 @@ function tick(s) {
     s.nL[k] = lt < 150 ? 150 : lt;
   }
   // every pinwheel spins up toward the speed its wind gives it, and coasts down at its bearing's rate
-  const thr = 150 + ((-k3 * 110) >> 8); // the wind it takes to start a pinwheel
-  const keep = 238 + ((k3 * 15) >> 8); // the share of its spin a coasting pinwheel keeps each tick, in 256ths
-  const drag = 60 - ((k3 * 50) >> 8); // the dry friction it loses besides
+  const thr = 150 - ((k3 * 130) >> 8); // the wind it takes to start a pinwheel
+  const gain = 22 + ((k3 * 10) >> 8); // how fast that wind turns it
+  const grip = 40 + ((k3 * 20) >> 8); // the share of the way to that speed it spins up each tick, in 256ths
+  const keep = k3 < 0 ? 238 + ((k3 * 38) >> 8) : 238 + ((k3 * 16) >> 8); // the share of its spin a coasting pinwheel keeps each tick
+  const drag = k3 < 0 ? 60 - ((k3 * 190) >> 8) : 60 - ((k3 * 56) >> 8); // the dry friction it loses besides
   for (let p = 0; p < s.n; p++) {
     let u = s.base;
     for (let g = 0; g < NG; g++) {
@@ -363,9 +365,9 @@ function tick(s) {
       if (e) u += (s.ga[g] * e) >> 8;
     }
     const t = ((u - thr) * s.fr[p]) >> 8;
-    const target = t > 0 ? t * 22 : 0;
+    const target = t > 0 ? t * gain : 0;
     let om = s.om[p];
-    if (target > om) om += ((target - om) * 40) >> 8;
+    if (target > om) om += ((target - om) * grip) >> 8;
     else {
       om = (om * keep) >> 8;
       om = om > drag ? om - drag : 0;

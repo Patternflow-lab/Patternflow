@@ -220,9 +220,9 @@ static void ground() {
       const int i = (y * W + x) * 3;
       const int32_t f = dep >= 90 ? 256 : (dep * 2913) >> 10;
       const int32_t tex = (int32_t)(hsh((uint32_t)(y * W + x), 77) >> 28) - 7;
-      GND[i] = (uint8_t)(92 - ((f * 64) >> 8) + tex);
-      GND[i + 1] = (uint8_t)(78 - ((f * 32) >> 8) + tex);
-      GND[i + 2] = (uint8_t)(58 - ((f * 38) >> 8) + (tex >> 1));
+      GND[i] = (uint8_t)(56 - ((f * 40) >> 8) + tex);
+      GND[i + 1] = (uint8_t)(50 - ((f * 20) >> 8) + tex);
+      GND[i + 2] = (uint8_t)(38 - ((f * 26) >> 8) + (tex >> 1));
     }
   }
   uint8_t* fb = FB;
@@ -371,9 +371,11 @@ static void tick() {
     }
     nL[k] = lt < 150 ? 150 : lt;
   }
-  const int32_t thr = 150 + ((-k3 * 110) >> 8);
-  const int32_t keep = 238 + ((k3 * 15) >> 8);
-  const int32_t drag = 60 - ((k3 * 50) >> 8);
+  const int32_t thr = 150 - ((k3 * 130) >> 8);
+  const int32_t gain = 22 + ((k3 * 10) >> 8);
+  const int32_t grip = 40 + ((k3 * 20) >> 8);
+  const int32_t keep = k3 < 0 ? 238 + ((k3 * 38) >> 8) : 238 + ((k3 * 16) >> 8);
+  const int32_t drag = k3 < 0 ? 60 - ((k3 * 190) >> 8) : 60 - ((k3 * 56) >> 8);
   for (int p = 0; p < n; p++) {
     int32_t u = base;
     for (int g = 0; g < NG; g++) {
@@ -382,9 +384,9 @@ static void tick() {
       if (e) u += (ga[g] * e) >> 8;
     }
     const int32_t t = ((u - thr) * fr[p]) >> 8;
-    const int32_t target = t > 0 ? t * 22 : 0;
+    const int32_t target = t > 0 ? t * gain : 0;
     int32_t o = om[p];
-    if (target > o) o += ((target - o) * 40) >> 8;
+    if (target > o) o += ((target - o) * grip) >> 8;
     else {
       o = (o * keep) >> 8;
       o = o > drag ? o - drag : 0;
