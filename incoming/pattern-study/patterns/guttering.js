@@ -16,7 +16,7 @@
 // Knob 3: Taper. How thick the candle is. At -1 a thin taper spills a small drip every second or so, threading the bottle with fine runs; at 1 a fat candle fills the neck, keeps a deep pool and floods over the rim every few seconds in broad runs.
 // Knob 4: Belly. The bottle. At -1 a tall wine bottle with a straight side, at 1 a round-bellied flask with a long neck that the wax has to cross the swell of.
 //
-// The picture. A dark green bottle stands on a table in a dark room, one candle in its neck. Each candle is one colour and the next one is another, so the crust holds every colour burned, the newest on top. Hot wax is glossy and turns satin as it sets. The flame lights the top of the crust warm and the room's lamp lights it from the upper left, so every run reads as a rounded ridge with a bead at its foot.
+// The picture. A dark green bottle stands on a table in a dark room, one candle in its neck. Each candle is one colour and the next one is another, so the crust holds every colour burned, the newest on top. Hot wax runs dark and glassy and turns pale and satin over about four seconds as it sets. The flame lights the top of the crust warm and the room's lamp lights it from the upper left, so every run reads as a rounded ridge with a bead at its foot.
 //
 // Time. A candle burns about a minute, faster when thin. Its last pool floods over the rim, the flame goes out in a curl of smoke and a hand sets a new candle in. A drip runs fast while it is hot and slows as it cools, so it thickens towards its foot; on the shoulder it slows and heaps. Old runs slowly settle flatter, and about once every half minute to a minute a heavy plate of crust lets go, slides and drops to the table, leaving bare glass for the next runs.
 //
@@ -358,7 +358,7 @@ function tick(s) {
     if (r0 > BASE) { if (h) { const n = h - ((h + 15) >> 4); s.H8[p] = n; if (!n) s.CL[p] = 0; } }
     else if (h > FLOOR) s.H8[p] = h - ((h - FLOOR + 23) >> 4);
   }
-  for (let p = 0; p < NPX; p++) { const f = s.FR[p]; if (f) s.FR[p] = f > 5 ? f - 5 : 0; }
+  for (let p = 0; p < NPX; p++) { const f = s.FR[p]; if (f) s.FR[p] = f > 2 ? f - 2 : 0; }
 }
 
 export function setup(params) {
@@ -457,10 +457,11 @@ export function draw(display, params) {
           const sp = SPW[hv] >> 1;
           sr = RAMP[k] + sp; sg = RAMP[k + 1] + sp; sb = RAMP[k + 2] + sp;
           if (h0) {
-            let sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) + (s.FR[p] >> 5);
-            sh2 = sh2 > 63 ? 63 : sh2;
+            // wet wax is darker and glassy until it sets
+            let sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (s.FR[p] >> 5);
+            sh2 = sh2 < 0 ? 0 : sh2 > 63 ? 63 : sh2;
             const k2 = (s.CL[p] * 64 + sh2) * 3;
-            const sp2 = (SPW[hv] * (100 + s.FR[p])) >> 8;
+            const sp2 = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * s.FR[p]) >> 7);
             sr = RAMP[k2] + sp2; sg = RAMP[k2 + 1] + sp2; sb = RAMP[k2 + 2] + sp2;
           }
         } else {
@@ -469,11 +470,11 @@ export function draw(display, params) {
           const spg = SPG[hv];
           gr += spg + ((fl * 40) >> 8); ggr += spg + ((fl * 34) >> 8); gb += spg + ((fl * 14) >> 8);
           if (h0) {
-            let sh = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) + (s.FR[p] >> 5);
-            sh = sh > 63 ? 63 : sh;
+            let sh = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (s.FR[p] >> 5);
+            sh = sh < 0 ? 0 : sh > 63 ? 63 : sh;
             const k = (s.CL[p] * 64 + sh) * 3;
             const al = h0 >= 48 ? 256 : (h0 * 16) / 3 | 0;
-            const sp = (SPW[hv] * (100 + s.FR[p])) >> 8;
+            const sp = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * s.FR[p]) >> 7);
             sr = ((RAMP[k] * al + gr * (256 - al)) >> 8) + sp;
             sg = ((RAMP[k + 1] * al + ggr * (256 - al)) >> 8) + sp;
             sb = ((RAMP[k + 2] * al + gb * (256 - al)) >> 8) + sp;
@@ -487,8 +488,8 @@ export function draw(display, params) {
       } else if (y > BASE && s.H8[p]) {
         // a puddle on the table
         const h0 = s.H8[p];
-        const sh = 12 + ((halo * 30) >> 8) + (s.FR[p] >> 5);
-        const k = (s.CL[p] * 64 + (sh > 63 ? 63 : sh)) * 3;
+        const sh = 12 + ((halo * 30) >> 8) - (s.FR[p] >> 5);
+        const k = (s.CL[p] * 64 + (sh < 0 ? 0 : sh > 63 ? 63 : sh)) * 3;
         const al = h0 >= 40 ? 256 : h0 * 6;
         r = (RAMP[k] * al + r * (256 - al)) >> 8;
         gg = (RAMP[k + 1] * al + gg * (256 - al)) >> 8;

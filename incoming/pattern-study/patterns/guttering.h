@@ -445,7 +445,7 @@ static void tick() {
   }
   for (int p = 0; p < NPX; p++) {
     const int32_t f = FR[p];
-    if (f) FR[p] = (uint8_t)(f > 5 ? f - 5 : 0);
+    if (f) FR[p] = (uint8_t)(f > 2 ? f - 2 : 0);
   }
 }
 
@@ -608,10 +608,11 @@ void draw() {
           sg = RAMP[k + 1] + sp;
           sb = RAMP[k + 2] + sp;
           if (h0) {
-            int32_t sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) + (FR[p] >> 5);
-            sh2 = sh2 > 63 ? 63 : sh2;
+            // wet wax is darker and glassy until it sets
+            int32_t sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (FR[p] >> 5);
+            sh2 = sh2 < 0 ? 0 : sh2 > 63 ? 63 : sh2;
             const int kk = (CL[p] * 64 + sh2) * 3;
-            const int32_t sp2 = (SPW[hv] * (100 + FR[p])) >> 8;
+            const int32_t sp2 = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * FR[p]) >> 7);
             sr = RAMP[kk] + sp2;
             sg = RAMP[kk + 1] + sp2;
             sb = RAMP[kk + 2] + sp2;
@@ -624,11 +625,11 @@ void draw() {
           ggr += spg + ((fl * 34) >> 8);
           gb += spg + ((fl * 14) >> 8);
           if (h0) {
-            int32_t shd = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) + (FR[p] >> 5);
-            shd = shd > 63 ? 63 : shd;
+            int32_t shd = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (FR[p] >> 5);
+            shd = shd < 0 ? 0 : shd > 63 ? 63 : shd;
             const int k = (CL[p] * 64 + shd) * 3;
             const int32_t al = h0 >= 48 ? 256 : (h0 * 16) / 3;
-            const int32_t sp = (SPW[hv] * (100 + FR[p])) >> 8;
+            const int32_t sp = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * FR[p]) >> 7);
             sr = ((RAMP[k] * al + gr * (256 - al)) >> 8) + sp;
             sg = ((RAMP[k + 1] * al + ggr * (256 - al)) >> 8) + sp;
             sb = ((RAMP[k + 2] * al + gb * (256 - al)) >> 8) + sp;
@@ -646,8 +647,8 @@ void draw() {
       } else if (y > BASE && H8[p]) {
         // a puddle on the table
         const int32_t h0 = H8[p];
-        const int32_t shd = 12 + ((halo * 30) >> 8) + (FR[p] >> 5);
-        const int k = (CL[p] * 64 + (shd > 63 ? 63 : shd)) * 3;
+        const int32_t shd = 12 + ((halo * 30) >> 8) - (FR[p] >> 5);
+        const int k = (CL[p] * 64 + (shd < 0 ? 0 : shd > 63 ? 63 : shd)) * 3;
         const int32_t al = h0 >= 40 ? 256 : h0 * 6;
         r = (RAMP[k] * al + r * (256 - al)) >> 8;
         gg = (RAMP[k + 1] * al + gg * (256 - al)) >> 8;
