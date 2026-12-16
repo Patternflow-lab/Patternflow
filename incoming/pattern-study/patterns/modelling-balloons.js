@@ -28,7 +28,7 @@ const W = 64, H = 128, NPX = W * H;
 const TICK = 16667; // the loop runs 60 times a second
 const WARM = 1500; // ticks run before the first frame
 const NB = 5; // balloons at most
-const LMAX = 112; // the longest balloon, material LEDs
+const LMAX = 152; // the longest balloon, material LEDs
 const NFM = 2 * LMAX + 4; // fine samples a balloon, every half LED of rubber
 const NSM = (LMAX >> 1) + 2; // spine samples a balloon, every two LEDs of rubber
 const NWS = 16; // twists at most
@@ -130,9 +130,9 @@ function newState() {
     flx: new Int32Array(NFL), fly: new Int32Array(NFL), flt: new Int32Array(NFL), flr: new Int32Array(NFL), fln: 0,
     lpa: 0, lpb: 0, lpc: 0,
     // a frame
-    FB: new Int32Array(NPX * 3), STAMP: new Int32Array(NPX), BD: new Float64Array(NPX), BR: new Float64Array(NPX),
+    FB: new Int32Array(NPX * 3), STAMP: new Int32Array(NPX), BD: new Int32Array(NPX), BR: new Int32Array(NPX),
     BU: new Int32Array(NPX), BS: new Int32Array(NPX), BJ: new Int32Array(NPX), LIST: new Int32Array(NPX), stamp: 0,
-    LX: new Int32Array(W), LY: new Int32Array(H),
+    LX: new Int32Array(W), LY: new Int32Array(H), ORD: new Int32Array(NB),
     SGX: new Int32Array(NSM), SGY: new Int32Array(NSM), SL2: new Int32Array(NSM), SIL2: new Int32Array(NSM),
     SLN: new Int32Array(NSM), SIL: new Int32Array(NSM), SUH: new Int32Array(NSM), SLN2: new Int32Array(NSM),
   };
@@ -147,11 +147,11 @@ function knobs(s) {
   s.lockP = s.k1 > 77 ? idiv((s.k1 - 77) * 256, 179) : 0;
   s.sper = 54 - ((u3 * 30) >> 9); // ticks a stroke
   s.nst = 20 - ((u3 * 10) >> 9); // strokes to fill
-  s.lb = 832 + ((u3 * 256) >> 9); // full hoop stretch, Q8
+  s.lb = ((832 + ((u3 * 256) >> 9)) * (256 + ((k4 * 44) >> 8))) >> 8; // full hoop stretch, Q8: soft rubber blows fatter
   s.fill = 200 + ((u3 * 51) >> 9); // how much of the balloon is filled, Q8
   s.bulge = k4 >= 0 ? 243 + ((k4 * 13) >> 8) : 243 + ((k4 * 243) >> 8); // 0 swells evenly, 256 by a shoulder
-  s.tau0 = k4 >= 0 ? 256 - ((k4 * 96) >> 8) : 256 + ((-k4 * 128) >> 8); // wall thickness, Q8
-  s.glow = k4 >= 0 ? 236 + ((k4 * 40) >> 8) : 236 + ((k4 * 60) >> 8);
+  s.tau0 = k4 >= 0 ? 256 - ((k4 * 150) >> 8) : 256 + ((-k4 * 240) >> 8); // wall thickness, Q8
+  s.glow = k4 >= 0 ? 236 + ((k4 * 60) >> 8) : 236 + ((k4 * 96) >> 8);
 }
 
 function spawn(s, b) {
@@ -162,7 +162,7 @@ function spawn(s, b) {
   let c = rndi(NCOL);
   for (let i = 0; i < NB; i++) if (i !== b && s.ph[i] && s.col[i] === c) { c = (c + 1 + rndi(NCOL - 1)) % NCOL; break; }
   s.col[b] = c;
-  s.L0[b] = 84 + rndi(25);
+  s.L0[b] = 116 + rndi(37);
   s.dep[b] = rndi(65536);
   s.P[b] = 0; s.st[b] = 0; s.F[b] = 0; s.push[b] = 0;
   s.tw[b] = 0; s.wd[b] = 0; s.lk[b] = 0;
@@ -217,7 +217,7 @@ function rubber(s, b) {
       lam = e <= -hw ? lb : e >= hw ? ls : ls + (((lb - ls) * SM[idiv((hw - e) * 128, hw)]) >> 8);
     }
     // the tip of a tube blown to its end rounds off
-    const tipD = L0 * 256 - S8;
+    const tipD = Math.max(0, L0 * 256 - S8);
     if (tipD < rho && lam > ls) lam = ls + (((lam - ls) * PIN[idiv(tipD * 256, rho)]) >> 8);
     s.LR[o + i] = lam;
     let g = clamp(60 + idiv((lam - LMIN) * 196, Math.max(1, lb - LMIN)), 40, 256);
@@ -432,6 +432,8 @@ function tick(s) {
   for (let f = 0; f < NFL; f++) if (s.flt[f] > 0) s.flt[f]--;
 }
 
+const knob256 = (v, lo, hi) => { const q = Math.floor(v * 256); return q < lo ? lo : q > hi ? hi : q; };
+
 export function setup(params) {
   params.st = newState();
 }
@@ -440,11 +442,10 @@ export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st;
   const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  const cl = (v, lo, hi) => { const q = Math.floor(v * 256); return q < lo ? lo : q > hi ? hi : q; };
-  s.k1 = cl(kv[0], -256, 256);
-  s.k2 = cl(kv[1], 0, 1024);
-  s.k3 = cl(kv[2], -256, 256);
-  s.k4 = cl(kv[3], -256, 256);
+  s.k1 = knob256(kv[0], -256, 256);
+  s.k2 = knob256(kv[1], 0, 1024);
+  s.k3 = knob256(kv[2], -256, 256);
+  s.k4 = knob256(kv[3], -256, 256);
   knobs(s);
   if (!s.init) {
     s.init = 1;
@@ -566,7 +567,8 @@ export function draw(display, params) {
     }
   }
   // back to front
-  const ord = [0, 1, 2, 3, 4];
+  const ord = s.ORD;
+  for (let i = 0; i < NB; i++) ord[i] = i;
   for (let i = 1; i < NB; i++) { const v = ord[i]; let j = i - 1; while (j >= 0 && s.dep[ord[j]] > s.dep[v]) { ord[j + 1] = ord[j]; j--; } ord[j + 1] = v; }
   for (let k = 0; k < NB; k++) {
     const b = ord[k];
