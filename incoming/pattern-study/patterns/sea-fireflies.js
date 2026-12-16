@@ -79,6 +79,13 @@ for (let y = 0; y < H; y++) {
   MROW[y] = Math.floor((44 * 40) / (40 + y * 2));
   SROW[y] = y < 14 ? ((14 - y) * (14 - y) * 120) / 196 | 0 : 0;
 }
+// the moon's light by the knob, a square root so a thin moon already glints on the surface
+const MOONL = new Int32Array(257);
+for (let m = 0; m <= 256; m++) {
+  let r = 0;
+  while ((r + 1) * (r + 1) <= m * 256) r++;
+  MOONL[m] = r;
+}
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rndi = (n) => ((rnd32() >>> 16) * n) >>> 16;
@@ -434,7 +441,7 @@ export function draw(display, params) {
       }
     }
   }
-  const m = s.k4;
+  const m = MOONL[s.k4];
   const t1 = s.s1 >> 3, t2 = s.s2 >> 4;
   for (let y = 0; y < H; y++) {
     const mg = (m * MROW[y]) >> 8;
@@ -446,8 +453,9 @@ export function draw(display, params) {
       let r = PAL[l * 3], g = PAL[l * 3 + 1], b = PAL[l * 3 + 2];
       let w = mg;
       if (sr > 0) {
-        const rp = (sinq(x * 37 + y * 11 + t1) + sinq(y * 29 - x * 23 + t2)) >> 8; // -128..128
-        w += (sr * (rp + 128)) >> 8;
+        const rp = (sinq(x * 101 + y * 37 + t1) + sinq(y * 83 - x * 67 + t2)) >> 8; // -128..128
+        // only the crests catch the moon: thin glints that slide as the two swells cross
+        if (rp > 48) w += ((rp - 48) * sr) >> 4;
       }
       r += (w * 120) >> 8; g += (w * 165) >> 8; b += (w * 220) >> 8;
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);

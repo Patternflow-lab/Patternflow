@@ -59,6 +59,7 @@ static int32_t INVR2[160];
 static uint8_t ENV[7 * ENVN];
 static uint8_t PAL[1024 * 3];
 static int16_t MROW[H], SROW[H];
+static int16_t MOONL[257];
 static bool tabled = false;
 
 struct Drops {
@@ -105,6 +106,12 @@ static void tables() {
   for (int y = 0; y < H; y++) {
     MROW[y] = (int16_t)((44 * 40) / (40 + y * 2));
     SROW[y] = (int16_t)(y < 14 ? ((14 - y) * (14 - y) * 120) / 196 : 0);
+  }
+  // the moon's light by the knob, a square root so a thin moon already glints on the surface
+  for (int m = 0; m <= 256; m++) {
+    int32_t r = 0;
+    while ((r + 1) * (r + 1) <= m * 256) r++;
+    MOONL[m] = (int16_t)r;
   }
   tabled = true;
 }
@@ -579,7 +586,7 @@ void draw() {
       }
     }
   }
-  const int32_t m = k4;
+  const int32_t m = MOONL[k4];
   const int32_t t1 = s1 >> 3, t2 = s2 >> 4;
   for (int y = 0; y < H; y++) {
     const int32_t mg = (m * MROW[y]) >> 8;
@@ -591,8 +598,9 @@ void draw() {
       int32_t r = PAL[l * 3], g = PAL[l * 3 + 1], b = PAL[l * 3 + 2];
       int32_t w = mg;
       if (sr > 0) {
-        const int32_t rp = (sinq(x * 37 + y * 11 + t1) + sinq(y * 29 - x * 23 + t2)) >> 8;
-        w += (sr * (rp + 128)) >> 8;
+        const int32_t rp = (sinq(x * 101 + y * 37 + t1) + sinq(y * 83 - x * 67 + t2)) >> 8;
+        // only the crests catch the moon: thin glints that slide as the two swells cross
+        if (rp > 48) w += ((rp - 48) * sr) >> 4;
       }
       r += (w * 120) >> 8;
       g += (w * 165) >> 8;
