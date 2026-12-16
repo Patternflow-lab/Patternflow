@@ -120,6 +120,7 @@ function newState() {
     NW: new Int32Array(NNODE), // width 0..3
     NA: new Int32Array(NNODE), // 1 on a struck arc
     MK: new Int32Array(NNODE), // a step something grew from
+    DX: new Int32Array(NNODE), DY: new Int32Array(NNODE), // how far a kept step moves this burst
     NN: new Int32Array(NSPK), // steps a spark holds
     PH: new Int32Array(NSPK), // breakout point round the rim, 1024 a turn
     HT: new Int32Array(NSPK), // channel heat, 0..65535
@@ -190,10 +191,15 @@ function burst(s) {
     const keep = s.NN[j] ? (s.NN[j] * hh * (128 + rndi(129))) >> 16 : 0;
     if (keep >= 2) {
       s.NX[b] = rx; s.NY[b] = ry;
+      s.DX[b] = 0; s.DY[b] = 0;
       for (let i = 1; i < keep; i++) {
-        // the air jostles the old channel and lifts it a little, inside the panel's margin
-        const x = s.NX[b + i] + rndi(65) - 32 + (s.wx >> 1);
-        const y = s.NY[b + i] + rndi(65) - 32 - 4;
+        // the air bends the old channel, a little more at each step out from the root, and
+        // lifts it, inside the panel's margin
+        const p = s.NP[b + i];
+        s.DX[b + i] = s.DX[p] + rndi(33) - 16;
+        s.DY[b + i] = s.DY[p] + rndi(33) - 16;
+        const x = s.NX[b + i] + s.DX[b + i] + (s.wx >> 1);
+        const y = s.NY[b + i] + s.DY[b + i] - 4;
         s.NX[b + i] = x < -2048 ? -2048 : x > 18431 ? 18431 : x;
         s.NY[b + i] = y < -2048 ? -2048 : y > 32255 ? 32255 : y;
         s.NA[b + i] = 0;
@@ -428,7 +434,7 @@ export function draw(display, params) {
   const HL = s.HL, CR = s.CR;
   const by = -12 + (((s.k3 + 256) * 74) >> 9); // the ball's middle, LEDs
   const fl = s.fl;
-  const amb = 60 + ((fl * 190) >> 8);
+  const amb = 120 + ((fl * 150) >> 8);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;

@@ -77,6 +77,7 @@ static int16_t NP[NNODE];             // the step before, -1 at the root
 static uint8_t NW[NNODE];             // width 0..3
 static uint8_t NA[NNODE];             // 1 on a struck arc
 static uint8_t MK[NNODE];             // a step something grew from
+static int16_t DX[NNODE], DY[NNODE];  // how far a kept step moves this burst
 static int32_t NN[NSPK], PH[NSPK], HT[NSPK], AR[NSPK], TN[NSPK];
 static int32_t TI[NSPK * NTIP], TDX[NSPK * NTIP], TDY[NSPK * NTIP], TW[NSPK * NTIP];
 
@@ -235,9 +236,16 @@ static void burst() {
     if (keep >= 2) {
       NX[b] = rx;
       NY[b] = ry;
+      DX[b] = 0;
+      DY[b] = 0;
       for (int i = 1; i < keep; i++) {
-        int32_t x = NX[b + i] + rndi(65) - 32 + (wx >> 1);
-        int32_t y = NY[b + i] + rndi(65) - 32 - 4;
+        // the air bends the old channel, a little more at each step out from the root, and
+        // lifts it, inside the panel's margin
+        const int p = NP[b + i];
+        DX[b + i] = (int16_t)(DX[p] + rndi(33) - 16);
+        DY[b + i] = (int16_t)(DY[p] + rndi(33) - 16);
+        const int32_t x = NX[b + i] + DX[b + i] + (wx >> 1);
+        const int32_t y = NY[b + i] + DY[b + i] - 4;
         NX[b + i] = x < -2048 ? -2048 : x > 18431 ? 18431 : x;
         NY[b + i] = y < -2048 ? -2048 : y > 32255 ? 32255 : y;
         NA[b + i] = 0;
@@ -477,6 +485,7 @@ static void clearState() {
     NX[i] = NY[i] = 0;
     NP[i] = 0;
     NW[i] = NA[i] = MK[i] = 0;
+    DX[i] = DY[i] = 0;
   }
   for (int j = 0; j < NSPK; j++) NN[j] = PH[j] = HT[j] = AR[j] = TN[j] = 0;
   for (int t = 0; t < NSPK * NTIP; t++) TI[t] = TDX[t] = TDY[t] = TW[t] = 0;
@@ -541,7 +550,7 @@ void draw() {
     return;
   }
   const int32_t by = -12 + (((k3 + 256) * 74) >> 9);  // the ball's middle, LEDs
-  const int32_t amb = 60 + ((fl * 190) >> 8);
+  const int32_t amb = 120 + ((fl * 150) >> 8);
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
