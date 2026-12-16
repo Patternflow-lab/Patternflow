@@ -106,10 +106,11 @@ for (let n = 0; n <= 64; n++) { let l = 0; while (l < NL - 1 && BW[l + 1] <= n) 
 
 // The petal across 32 bins of its own angle and 16 of the radius: how much of an LED it covers, and that
 // times its shade, smeared over each blur level's window; a window of up to two petals reaches into the
-// petal before and the one after, and TP and TN keep how much of the shade came from each.
-const TC = new Uint8Array(NL * NRB * NB), TS = new Uint8Array(NL * NRB * NB);
-const TP = new Uint8Array(NL * NRB * NB), TN = new Uint8Array(NL * NRB * NB);
-{
+// petal before and the one after, and TP and TN keep how much of the shade came from each. One set for
+// each Petals: two petals are slender blades, four and six the folded square's petals, eight plump ones.
+const NT = NL * NRB * NB;
+const TC = new Uint8Array(4 * NT), TS = new Uint8Array(4 * NT), TP = new Uint8Array(4 * NT), TN = new Uint8Array(4 * NT);
+for (let si = 0; si < 4; si++) {
   const c0 = new Int32Array(NRB * NB), s0 = new Int32Array(NRB * NB);
   for (let rb = 0; rb < NRB; rb++) {
     for (let b = 0; b < NB; b++) {
@@ -118,8 +119,11 @@ const TP = new Uint8Array(NL * NRB * NB), TN = new Uint8Array(NL * NRB * NB);
         for (let j = 0; j < 4; j++) {
           const r = rb * 64 + i * 16 + 8; // radius in Q10 of R
           const u = b * 32 + j * 8 + 4; // place along the petal in Q10, 0 at the notch and 1024 at the tip
-          // the petal's edge: 0.24 R at the notch, rising to R at the tip, a little bowed
-          const e = 246 + ((778 * ((u * (1434 - ((410 * u) >> 10))) >> 10)) >> 10);
+          // the petal's edge: 0.24 R at the notch, rising to R at the tip, late for a blade, a little bowed
+          // for a folded petal and early for a plump one
+          const v = 1024 - u;
+          const pf = si === 0 ? (u * u) >> 10 : si === 3 ? 1024 - ((v * v) >> 10) : (u * (1434 - ((410 * u) >> 10))) >> 10;
+          const e = 246 + ((778 * pf) >> 10);
           if (r < e || r < 150) {
             cov++;
             // the fold: a double layer of film, darker, then a bright crease, then the single layer
@@ -145,7 +149,7 @@ const TP = new Uint8Array(NL * NRB * NB), TN = new Uint8Array(NL * NRB * NB);
       const w = BW[l] + 1;
       for (let b = 0; b < NB; b++) {
         const lo = b - (BW[l] >> 1) + NB, hi = lo + w; // the window, centred, in the three petals' run
-        const t = (l * NRB + rb) * NB + b;
+        const t = si * NT + (l * NRB + rb) * NB + b;
         TC[t] = idiv(pc[hi] - pc[lo], w);
         TS[t] = idiv(ps[hi] - ps[lo], w);
         TP[t] = lo < NB ? idiv(ps[hi < NB ? hi : NB] - ps[lo], w) : 0;
@@ -158,7 +162,7 @@ const TP = new Uint8Array(NL * NRB * NB), TN = new Uint8Array(NL * NRB * NB);
 function newState() {
   return {
     init: 0, dfar: 1000, rfar: 80, acc: 0, now: 0, k1: 0, k2: 512, k3: 0, k4: 15, lrows: -1, lpet: -1,
-    n: 0, P: 4, nc: 2, ER: new Int32Array(10), EG: new Int32Array(10), EB: new Int32Array(10), CR: new Int32Array(4), CG: new Int32Array(4), CB: new Int32Array(4),
+    n: 0, P: 4, nc: 2, si: 1, ER: new Int32Array(10), EG: new Int32Array(10), EB: new Int32Array(10), CR: new Int32Array(4), CG: new Int32Array(4), CB: new Int32Array(4),
     px: new Int32Array(NPW), py: new Int32Array(NPW), pr: new Int32Array(NPW), pk: new Int32Array(NPW),
     pd: new Int32Array(NPW), pX: new Int32Array(NPW), cs: new Int32Array(NPW * 4),
     ph: new Int32Array(NPW), om: new Int32Array(NPW), fr: new Int32Array(NPW), hz: new Int32Array(NPW), stk: new Int32Array(NPW),
@@ -396,6 +400,7 @@ export function update(dt, input, params) {
   const pi = s.k4 < -154 ? 0 : s.k4 < 102 ? 1 : s.k4 < 205 ? 2 : 3;
   s.P = PET[pi];
   s.nc = NCOL[pi];
+  s.si = pi;
   if (!s.init) {
     s.init = 1;
     ground(s);
@@ -482,7 +487,7 @@ export function draw(display, params) {
         fb[i] = (130 * lt) >> 8; fb[i + 1] = (100 * lt) >> 8; fb[i + 2] = (64 * lt) >> 8;
       }
     }
-    const base = LVB[blur > 64 ? 64 : blur] * NRB * NB;
+    const base = s.si * NT + LVB[blur > 64 ? 64 : blur] * NRB * NB;
     const ph = s.ph[p] >> 4;
     const k = s.pk[p];
     const lim = idiv(65536, k); // the radius squared, in LEDs

@@ -13,7 +13,8 @@
 // JavaScript builds the same ones. The wind runs 30 ticks a second on at most
 // 72 pinwheels, ten gusts and two cloud shadows, and on a 9 x 17 grid of
 // nodes for the grass. A petal, and every blur a turning one can show, are
-// four tables of 14 x 16 x 32 bytes built once, the last two keeping how much
+// four tables of 14 x 16 x 32 bytes for each of the four petal shapes, built
+// once, the last two keeping how much
 // of a smear came from the petal before and the petal after: a frame gives
 // each LED inside a pinwheel one angle read, one radius read and four table
 // reads, and mixes the three petals' colours.
@@ -65,6 +66,7 @@ static const int32_t PR[NPAL] = {255, 255, 150, 20, 50, 235, 255};
 static const int32_t PG[NPAL] = {64, 170, 225, 200, 100, 46, 238};
 static const int32_t PB[NPAL] = {36, 20, 40, 170, 255, 165, 180};
 constexpr int NT = NL * NRB * NB;
+constexpr int NS = 4;
 
 float gustK = 0.0f;
 float rowsK = 2.0f;
@@ -88,7 +90,7 @@ static uint8_t* GND = nullptr;
 
 static int32_t init = 0, dfar = 1000, rfar = 80, acc = 0, now = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, lrows = -1;
-static int32_t n = 0, P = 4, nc = 2;
+static int32_t n = 0, P = 4, nc = 2, si = 1;
 static int32_t ER[10], EG[10], EB[10], CR[4], CG[4], CB[4];
 static int32_t px[NPW], py[NPW], pr[NPW], pk[NPW], pd[NPW], pX[NPW], cs[NPW * 4];
 static int32_t ph[NPW], om[NPW], fr[NPW], hz[NPW], stk[NPW];
@@ -153,7 +155,7 @@ static void tables() {
 
 // the petal tables, built into the PFMem tables once they exist; the frame is borrowed as scratch for the unsmeared petal
 static int32_t pc[3 * NB + 1], ps[3 * NB + 1];
-static void petals() {
+static void petals(int si) {
   int16_t* c0 = (int16_t*)FB;
   int16_t* s0 = c0 + NRB * NB;
   for (int rb = 0; rb < NRB; rb++) {
@@ -163,7 +165,9 @@ static void petals() {
         for (int j = 0; j < 4; j++) {
           const int32_t r = rb * 64 + i * 16 + 8;
           const int32_t u = b * 32 + j * 8 + 4;
-          const int32_t e = 246 + ((778 * ((u * (1434 - ((410 * u) >> 10))) >> 10)) >> 10);
+          const int32_t v = 1024 - u;
+          const int32_t pf = si == 0 ? (u * u) >> 10 : si == 3 ? 1024 - ((v * v) >> 10) : (u * (1434 - ((410 * u) >> 10))) >> 10;
+          const int32_t e = 246 + ((778 * pf) >> 10);
           if (r < e || r < 150) {
             cov++;
             int32_t sh = u < 380 ? 120 + ((u * 60) >> 9) : u < 430 ? 250 : 214;
@@ -187,7 +191,7 @@ static void petals() {
       const int32_t w = BW[l] + 1;
       for (int b = 0; b < NB; b++) {
         const int32_t lo = b - (BW[l] >> 1) + NB, hi = lo + w;
-        const int t = (l * NRB + rb) * NB + b;
+        const int t = si * NT + (l * NRB + rb) * NB + b;
         TC[t] = (uint8_t)((pc[hi] - pc[lo]) / w);
         TS[t] = (uint8_t)((ps[hi] - ps[lo]) / w);
         TP[t] = (uint8_t)(lo < NB ? (ps[hi < NB ? hi : NB] - ps[lo]) / w : 0);
@@ -409,21 +413,21 @@ static void reset() {
   for (int g = 0; g < NG; g++) { gon[g] = 0; gd[g] = 0; gX[g] = 0; gvx[g] = 0; gv[g] = 0; ga[g] = 0; gix[g] = 0; gid[g] = 0; gxw[g] = 0; gdw[g] = 0; gage[g] = 0; }
   for (int c = 0; c < NCL; c++) { cd[c] = 0; cX[c] = 0; cix[c] = 0; cid[c] = 0; cxw[c] = 0; cdw[c] = 0; cdk[c] = 0; }
   for (int k = 0; k < GW * GH; k++) { nX[k] = 0; nD[k] = 0; nU[k] = 0; nL[k] = 0; }
-  init = 0; dfar = 1000; rfar = 80; acc = 0; now = 0; lrows = -1; n = 0; P = 4; nc = 2;
+  init = 0; dfar = 1000; rfar = 80; acc = 0; now = 0; lrows = -1; n = 0; P = 4; nc = 2; si = 1;
   gustT = 0; lullT = 0; lull = 0; squallT = 0; base = 0;
 }
 
 void setup() {
-  if (!TC) TC = (uint8_t*)PFMem::alloc(NT);
-  if (!TS) TS = (uint8_t*)PFMem::alloc(NT);
-  if (!TP) TP = (uint8_t*)PFMem::alloc(NT);
-  if (!TN) TN = (uint8_t*)PFMem::alloc(NT);
+  if (!TC) TC = (uint8_t*)PFMem::alloc(NS * NT);
+  if (!TS) TS = (uint8_t*)PFMem::alloc(NS * NT);
+  if (!TP) TP = (uint8_t*)PFMem::alloc(NS * NT);
+  if (!TN) TN = (uint8_t*)PFMem::alloc(NS * NT);
   if (!FB) FB = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!GND) GND = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!ready()) return;
   if (!tabled) {
     tables();
-    petals();
+    for (int si = 0; si < NS; si++) petals(si);
   }
   reset();
 }
@@ -446,6 +450,7 @@ void update(float dt, const InputFrame& input) {
   const int pi = k4 < -154 ? 0 : k4 < 102 ? 1 : k4 < 205 ? 2 : 3;
   P = PET[pi];
   nc = NCOL[pi];
+  si = pi;
   if (!init) {
     init = 1;
     ground();
@@ -540,7 +545,7 @@ void draw() {
         fb[i] = (uint8_t)((130 * lt) >> 8); fb[i + 1] = (uint8_t)((100 * lt) >> 8); fb[i + 2] = (uint8_t)((64 * lt) >> 8);
       }
     }
-    const int bs = LVB[blur > 64 ? 64 : blur] * NRB * NB;
+    const int bs = si * NT + LVB[blur > 64 ? 64 : blur] * NRB * NB;
     const int32_t phs = ph[p] >> 4;
     const int32_t kq = pk[p];
     const int32_t lim = 65536 / kq;
