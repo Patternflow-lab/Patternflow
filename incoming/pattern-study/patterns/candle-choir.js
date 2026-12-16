@@ -329,12 +329,6 @@ function tick(s) {
       const cx = s.BX[i] - (3 * s.BK[i] << 7) + 3 * (s.BDR[i] << 8) + 384;
       spawn(s, cx, top - 256, 30, 200, 300, 0, 1);
     }
-    // a sooty flame trails smoke from its tip
-    const sq = (s.k4 + 256) >> 1;
-    if (st === 0 && sq > 140 && (s.T & 3) === (i & 3)) {
-      const p0 = power(s, i), L = lenAt(meanLen(s, p0), (s.BAMP[i] * s.BLV[i]) >> 8, s.BPH[i]);
-      spawn(s, s.BX[i] + ((lean(s, i) * 220) >> 8), top - 256 - L, 26, 160 + sq, 300 + sq, s.gl >> 2, 1);
-    }
     // the beat
     const p = power(s, i);
     let at = (((p - 200) * 256) / 450) | 0;
@@ -458,6 +452,8 @@ export function draw(display, params) {
   // each bundle's flame now: length, base width, lean, light
   const FLN = new Int32Array(NB), FHW = new Int32Array(NB), FLE = new Int32Array(NB);
   const FNK = new Int32Array(NB), FBU = new Int32Array(NB), FB = new Int32Array(NB), FI = new Int32Array(NB), FCY = new Int32Array(NB);
+  const PLD = new Int32Array(NB), PTX = new Int32Array(NB), PTY = new Int32Array(NB), PPH = new Int32Array(NB);
+  const sq = (s.k4 + 256) >> 1;
   for (let i = 0; i < n; i++) {
     const p = power(s, i);
     const a = (s.BAMP[i] * s.BLV[i]) >> 8;
@@ -473,6 +469,11 @@ export function draw(display, params) {
     FB[i] = (s.BTOP[i] >> 4) - 256; // the flame's root, Q8 rows
     FI[i] = (((L >> 8) * (FHW[i] >> 4)) * s.BLV[i]) >> 8;
     FCY[i] = (FB[i] - (L >> 2)) >> 8;
+    // a sooty flame's plume starts at its tip
+    PLD[i] = s.BST[i] === 0 && sq > 140 ? ((((((sq - 140) * 256) / 116) | 0) * s.BLV[i]) >> 8) : 0;
+    PTX[i] = s.BX[i] + FLE[i];
+    PTY[i] = FB[i] - L;
+    PPH[i] = (((s.T * 900) & 65535) + i * 21000) & 65535;
   }
   const row = new Int32Array(W * 3), gsr = new Int32Array(W);
   const gyr = new Int32Array(NB);
@@ -601,6 +602,32 @@ export function draw(display, params) {
         row[x * 3] += s.FCOL[o];
         row[x * 3 + 1] += s.FCOL[o + 1];
         row[x * 3 + 2] += s.FCOL[o + 2];
+      }
+    }
+    // the plumes: a thread of smoke from each sooty tip that wavers and widens as it rises
+    for (let i = 0; i < n; i++) {
+      const pd = PLD[i];
+      if (pd <= 0) continue;
+      const h = PTY[i] - yq;
+      if (h < 0 || h >= 64 << 8) continue;
+      const hl = h >> 8;
+      const cx = PTX[i] + ((hl * 22 * sin16((PPH[i] - hl * 2400) & 65535)) >> 14) + ((s.gl * hl) >> 5);
+      const w = 160 + hl * 14;
+      const rw = RCP[w >> 3];
+      let dens = (pd * (256 - hl * 4)) >> 8;
+      if (hl < 3) dens = (dens * (hl + 1)) >> 2;
+      let xa = (cx - w) >> 8, xb = (cx + w) >> 8;
+      if (xa < 0) xa = 0;
+      if (xb > W - 1) xb = W - 1;
+      for (let x = xa; x <= xb; x++) {
+        const dx = (x << 8) + 128 - cx;
+        const e = ((dx < 0 ? -dx : dx) * rw) >> 13;
+        if (e >= 256) continue;
+        const sm = (dens * (256 - e)) >> 8;
+        const lw = row[x * 3] >> 2;
+        row[x * 3] += (sm * (30 + lw)) >> 8;
+        row[x * 3 + 1] += (sm * (26 + (lw >> 1))) >> 8;
+        row[x * 3 + 2] += (sm * (24 + (lw >> 2))) >> 8;
       }
     }
     // flamelets and smoke

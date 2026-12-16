@@ -379,13 +379,6 @@ static void tick() {
       const int32_t cx = BX[i] - ((3 * BK[i]) << 7) + 3 * (BDR[i] << 8) + 384;
       spawn(cx, top - 256, 30, 200, 300, 0, 1);
     }
-    // a sooty flame trails smoke from its tip
-    const int32_t sq = (k4 + 256) >> 1;
-    if (st == 0 && sq > 140 && (int32_t)(T & 3) == (i & 3)) {
-      const int32_t p0 = power(i);
-      const int32_t L = lenAt(meanLen(p0), (BAMP[i] * BLV[i]) >> 8, BPH[i]);
-      spawn(BX[i] + ((lean(i) * 220) >> 8), top - 256 - L, 26, 160 + sq, 300 + sq, gl >> 2, 1);
-    }
     // the beat
     const int32_t p = power(i);
     int32_t at = ((p - 200) * 256) / 450;
@@ -540,6 +533,8 @@ void draw() {
   if (k4 != kq) flameTable();
   const int32_t n = nb;
   int32_t FLN[NB], FHW[NB], FLE[NB], FNK[NB], FBU[NB], FB[NB], FI[NB], FCY[NB];
+  int32_t PLD[NB], PTX[NB], PTY[NB], PPH[NB];
+  const int32_t sq = (k4 + 256) >> 1;
   for (int i = 0; i < n; i++) {
     const int32_t p = power(i);
     const int32_t a = (BAMP[i] * BLV[i]) >> 8;
@@ -555,6 +550,11 @@ void draw() {
     FB[i] = (BTOP[i] >> 4) - 256;
     FI[i] = (((L >> 8) * (FHW[i] >> 4)) * BLV[i]) >> 8;
     FCY[i] = (FB[i] - (L >> 2)) >> 8;
+    // a sooty flame's plume starts at its tip
+    PLD[i] = BST[i] == 0 && sq > 140 ? (((((sq - 140) * 256) / 116) * BLV[i]) >> 8) : 0;
+    PTX[i] = BX[i] + FLE[i];
+    PTY[i] = FB[i] - L;
+    PPH[i] = ((int32_t)((T * 900u) & 65535u) + i * 21000) & 65535;
   }
   int32_t row[W * 3];
   int32_t gsr[W];
@@ -687,6 +687,32 @@ void draw() {
         row[x * 3] += FCOL[o];
         row[x * 3 + 1] += FCOL[o + 1];
         row[x * 3 + 2] += FCOL[o + 2];
+      }
+    }
+    // the plumes: a thread of smoke from each sooty tip that wavers and widens as it rises
+    for (int i = 0; i < n; i++) {
+      const int32_t pd = PLD[i];
+      if (pd <= 0) continue;
+      const int32_t h = PTY[i] - yq;
+      if (h < 0 || h >= (64 << 8)) continue;
+      const int32_t hl = h >> 8;
+      const int32_t cx = PTX[i] + ((hl * 22 * sin16((PPH[i] - hl * 2400) & 65535)) >> 14) + ((gl * hl) >> 5);
+      const int32_t w = 160 + hl * 14;
+      const int32_t rw = RCP[w >> 3];
+      int32_t dens = (pd * (256 - hl * 4)) >> 8;
+      if (hl < 3) dens = (dens * (hl + 1)) >> 2;
+      int32_t xa = (cx - w) >> 8, xb = (cx + w) >> 8;
+      if (xa < 0) xa = 0;
+      if (xb > W - 1) xb = W - 1;
+      for (int32_t x = xa; x <= xb; x++) {
+        const int32_t dx = (x << 8) + 128 - cx;
+        const int32_t e = ((dx < 0 ? -dx : dx) * rw) >> 13;
+        if (e >= 256) continue;
+        const int32_t sm = (dens * (256 - e)) >> 8;
+        const int32_t lw = row[x * 3] >> 2;
+        row[x * 3] += (sm * (30 + lw)) >> 8;
+        row[x * 3 + 1] += (sm * (26 + (lw >> 1))) >> 8;
+        row[x * 3 + 2] += (sm * (24 + (lw >> 2))) >> 8;
       }
     }
     // flamelets and smoke
