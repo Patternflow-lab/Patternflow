@@ -625,8 +625,9 @@ static void card(int32_t x, int32_t y, int32_t z, int32_t psi, int32_t gam, int3
   const int32_t sd = vd >= 0 ? 1 : -1;
   const int32_t ld = sd * (((nx * LD[0]) >> 14) + ((ny * LD[1]) >> 14) + ((nz * LD[2]) >> 14));
   const int32_t hd = sd * (((nx * HD[0]) >> 14) + ((ny * HD[1]) >> 14) + ((nz * HD[2]) >> 14));
-  const int32_t br = 110 + (ld > 0 ? (ld * 190) >> 14 : 0);
-  const int32_t spec = SPEC[hd > 0 ? hd >> 6 : 0];
+  const int32_t br0 = 110 + (ld > 0 ? (ld * 190) >> 14 : 0);
+  const int32_t br = lying ? (br0 * 160) >> 8 : br0;
+  const int32_t spec = lying ? 0 : SPEC[hd > 0 ? hd >> 6 : 0];
   const bool showFace = (sd > 0) == (fc > 0);
   int32_t fr, fg, fb, orr, og, ob;
   if (showFace) {

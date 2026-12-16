@@ -499,8 +499,10 @@ function card(s, x, y, z, psi, gam, rho, L, S, colI, face, lying) {
   const sd = vd >= 0 ? 1 : -1;
   const ld = sd * (((nx * LD[0]) >> 14) + ((ny * LD[1]) >> 14) + ((nz * LD[2]) >> 14));
   const hd = sd * (((nx * HD[0]) >> 14) + ((ny * HD[1]) >> 14) + ((nz * HD[2]) >> 14));
-  const br = 110 + (ld > 0 ? (ld * 190) >> 14 : 0);
-  const spec = SPEC[hd > 0 ? hd >> 6 : 0];
+  // the fallen cards lie low in the house's shade
+  const br0 = 110 + (ld > 0 ? (ld * 190) >> 14 : 0);
+  const br = lying ? (br0 * 160) >> 8 : br0;
+  const spec = lying ? 0 : SPEC[hd > 0 ? hd >> 6 : 0];
   // which side shows: the face is the card's front when face is 1
   const showFace = (sd > 0) === (face > 0);
   // the colours of the regions: rim, field, oval or pip
