@@ -16,7 +16,7 @@
 // Knob 3: Roller. How hard the roller lays the grass. At -1 a light roller tips the blades only a little, so stripes are faint and the last few mowings show through each other as a plaid; at the opening the newest mowing leads and the last one still shows as checks; at 1 a heavy roller lays every strip flat and the newest stripes cover everything before them.
 // Knob 4: Clip. How long the grass is left. At -1 it is cut short: the stripes are faint and crisp, the fresh cut shows straw-pale stems and the gusts hardly ruffle it; at 1 it is left long, so the stripes are bold with soft edges, every blade leans its own way and the gusts roll big silver waves across.
 //
-// The lawn. Each LED keeps the way its grass leans, a vector that is zero when the blades stand up. The light comes from the far side, so a blade leaning away shows its glossy face and one leaning toward you shows the dark side of its neighbours; the shade is the lean dotted with that direction, and the direction wanders slowly over minutes, so a stripe that was bold can fade while the cross stripes come up. The mower lays its strip toward the way it drives as it passes, without being seen; the grass it has just cut is paler and yellower for about a minute, the cut tips and the clippings, so the strips it has done this mowing stand out from the rest. It takes a minute or so to do the lawn, waits, and starts the next mowing at the angle the plan gives. The blades stand back up over five or six minutes. Cat's paws, little gusts with ripples running through them, cross every few seconds; now and then a squall runs a broad silver wave over the whole lawn. Clouds drift over and dull the sheen where their shadow lies.
+// The lawn. Each LED keeps the way its grass leans, a vector that is zero when the blades stand up. The light comes from the far side, so a blade leaning away shows its glossy face and one leaning toward you shows the dark side of its neighbours; the shade is the lean dotted with that direction, and the direction wanders slowly over minutes, so a stripe that was bold can fade while the cross stripes come up. The mower lays its strip toward the way it drives as it passes, without being seen; the grass it has just cut is paler and yellower for about a minute, the cut tips and the clippings, so the strips it has done this mowing stand out from the rest. It takes a minute or so to do the lawn, waits, and starts the next mowing at the angle the plan gives. The blades stand back up over five or six minutes. Cat's paws, little gusts with ripples running through them, cross every few seconds; now and then a squall runs a broad silver wave over the whole lawn. Three clouds drift over at a time and dull the sheen where their shadows lie, so some part of the lawn is nearly always in shade.
 //
 // The device twin, lawn-striping.h, draws the same frames: every number below is an integer, the tables are built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -104,7 +104,7 @@ function newState() {
     gOn: 0, gNext: 2000, gx0: 0, gy0: 0, gdx: 0, gdy: 0, gsp: 0, gp: 0, grem: 0, gr: 10, glife: 0, gage: 0, gamp: 0, gcp: 0,
     sOn: 0, sNext: 60000, sdx: 0, sdy: 0, sp: 0, srem: 0, s0: 0, s1: 0,
     // clouds: two, each a soft blob drifting downwind
-    cx: [0, 0], cy: [0, 0], cdx: [0, 0], cdy: [0, 0], cp: [0, 0], crem: [0, 0], crx: [30, 30], cry: [40, 40], cd: [0, 0], cx0: [0, 0], cy0: [0, 0], clen: [0, 0],
+    cx: [0, 0, 0], cy: [0, 0, 0], cdx: [0, 0, 0], cdy: [0, 0, 0], cp: [0, 0, 0], crem: [0, 0, 0], crx: [30, 30, 30], cry: [40, 40, 40], cd: [0, 0, 0], cx0: [0, 0, 0], cy0: [0, 0, 0], clen: [0, 0, 0],
     // knobs
     k1: 0, li: 2, k3: 0, k4: 15,
   };
@@ -334,7 +334,7 @@ function step(s, us) {
   }
 
   // clouds
-  for (let c = 0; c < 2; c++) {
+  for (let c = 0; c < 3; c++) {
     const acc = s.crem[c] + 3 * 256 * ms;
     const d = (acc / 1000) | 0;
     s.crem[c] = acc - d * 1000;
@@ -359,6 +359,7 @@ function start(s) {
   s.sNext = 50000 + rndi(90000);
   spawnCloud(s, 0, 1);
   spawnCloud(s, 1, 1);
+  spawnCloud(s, 2, 1);
   startMow(s, 1);
   // open on a lawn already mown once and being mown again
   for (let i = 0; i < 1000; i++) step(s, 100000);
@@ -393,7 +394,10 @@ export function update(dt, input, params) {
 // clippings and, the closer the cut, the pale stems under the leaves. Added on
 // top of the palette, by freshness in 64 steps.
 const FTR = new Uint8Array(64), FTG = new Uint8Array(64), FTB = new Uint8Array(64);
-const PX = new Int32Array(2 * W), PY = new Int32Array(2 * H), GS = new Int32Array(256);
+// the palette row for a cloud's shade: sixteen levels of sun
+const ROWT = new Int32Array(256);
+for (let c = 0; c < 256; c++) ROWT[c] = ((256 - c) >> 4 > 15 ? 15 : (256 - c) >> 4) * 128;
+const PX = new Int32Array(3 * W), PY = new Int32Array(3 * H), GS = new Int32Array(256);
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
@@ -417,7 +421,7 @@ export function draw(display, params) {
   for (let c = 0; c < 256; c++) GS[c] = (gclip * (96 + (((256 - c) * 160) >> 8))) >> 8;
   const gs0 = GS[0];
   // clouds, as a soft blob each, separable in x and y
-  for (let c = 0; c < 2; c++) {
+  for (let c = 0; c < 3; c++) {
     const irx = (65536 / (s.crx[c] * s.crx[c])) | 0, iry = (65536 / (s.cry[c] * s.cry[c])) | 0;
     const rx16 = s.crx[c] * 16, ry16 = s.cry[c] * 16;
     for (let x = 0; x < W; x++) {
@@ -448,6 +452,7 @@ export function draw(display, params) {
     gxa = (gx >> 8) - s.gr - 1; gxb = (gx >> 8) + s.gr + 1;
     gya = (gy >> 8) - s.gr - 1; gyb = (gy >> 8) + s.gr + 1;
   }
+  const gspan = gxb >= gxa ? gxb - gxa : 0;
   // the squall's band
   let sa = 0, sp = 0, sdx = 0, sdy = 0;
   if (s.sOn) {
@@ -457,15 +462,16 @@ export function draw(display, params) {
 
   for (let y = 0; y < H; y++) {
     const Y = y * 256 + 128;
-    const py0 = PY[y], py1 = PY[H + y];
-    const cloudy = (py0 | py1) !== 0;
-    const inG = y >= gya && y <= gyb;
+    const py0 = PY[y], py1 = PY[H + y], py2 = PY[2 * H + y];
+    const cloudy = (py0 | py1 | py2) !== 0;
+    const ga0 = y >= gya && y <= gyb ? gxa : 1 << 20; // the paw's box on this row, if any
     const jr = (y & 63) * 64;
+    let g = gs0, row = 15 * 128; // a row no cloud reaches is in full sun
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       // the lean, and a blade's own
       let lx = LX[i] + JX[jr + x] * jit, ly = LY[i] + JY[jr + x] * jit;
-      if (inG && x >= gxa && x <= gxb) {
+      if ((x - ga0) >>> 0 <= gspan) {
         const ddx = (x * 256 + 128 - gx) >> 4, ddy = (Y - gy) >> 4;
         const d2 = ddx * ddx + ddy * ddy;
         if (d2 < gr16 * gr16) {
@@ -491,15 +497,13 @@ export function draw(display, params) {
       }
       // the sheen: the lean along the light
       let sh = (lx * Lx + ly * Ly) >> 14;
-      // sunlight left between the clouds; a row no cloud reaches is in full sun
-      let g = gs0, row = 15 * 128;
-      if (cloudy) {
-        let cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
+      // sunlight left between the clouds, once for each two LEDs: a shadow
+      // is tens of LEDs across
+      if (cloudy && (x & 1) === 0) {
+        let cl = (PX[x] * py0 + PX[W + x] * py1 + PX[2 * W + x] * py2) >> 8;
         if (cl > 255) cl = 255;
         g = GS[cl];
-        let l = (256 - cl) >> 4;
-        if (l > 15) l = 15;
-        row = l * 128;
+        row = ROWT[cl];
       }
       sh = (sh * g) >> 8;
       let si = (sh + 4096) >> 6;

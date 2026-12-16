@@ -17,11 +17,11 @@
 // stand up a little, two multiplies an LED. A frame reads the lean, adds a
 // blade's own lean from a 64 x 64 table (two multiplies), the cat's paw and
 // the squall where they are, takes the dot product with the light (two
-// multiplies), dims it by the clouds on the rows a cloud reaches (two
-// multiplies from per-column and per-row tables), and reads the colour from a
-// 16 x 128 palette packed one word a colour, adding the fresh-cut tint as one
-// more word. About a million instructions a frame on the PC. No libm call
-// runs after setup(), nothing is allocated after it.
+// multiplies), dims it by the clouds on the rows a cloud reaches (three
+// multiplies from per-column and per-row tables, once for each two LEDs), and
+// reads the colour from a 16 x 128 palette packed one word a colour, adding
+// the fresh-cut tint as one more word. Under a million instructions a frame on
+// the PC. No libm call runs after setup(), nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -54,7 +54,8 @@ float clipK = 0.06f;
 static int16_t SIN[1024];
 static int16_t BUMP[257];
 static uint32_t PAL[16 * 128];  // r | g << 8 | b << 16
-static int32_t PX[2 * W], PY[2 * H], GS[256];
+static int32_t PX[3 * W], PY[3 * H], GS[256];
+static int16_t ROWT[256];
 static int8_t JX[64 * 64], JY[64 * 64];
 static bool tabled = false;
 
@@ -106,6 +107,7 @@ static void tables() {
       PAL[l * 128 + i] = p;
     }
   }
+  for (int c = 0; c < 256; c++) ROWT[c] = (int16_t)(((256 - c) >> 4 > 15 ? 15 : (256 - c) >> 4) * 128);
   tabled = true;
 }
 
@@ -125,7 +127,7 @@ static int32_t wa = 0;
 static int32_t gOn = 0, gNext = 2000, gx0 = 0, gy0 = 0, gdx = 0, gdy = 0, gsp = 0, gp = 0, grem = 0, gr = 10, glife = 0, gage = 0, gamp = 0, gcp = 0;
 static int32_t sOn = 0, sNext = 60000, sdx = 0, sdy = 0, sp = 0, srem = 0, s0 = 0, s1 = 0;
 // clouds
-static int32_t cx[2], cy[2], cdx[2], cdy[2], cp[2], crem[2], crx[2], cry[2], cd[2], cx0[2], cy0[2], clen[2];
+static int32_t cx[3], cy[3], cdx[3], cdy[3], cp[3], crem[3], crx[3], cry[3], cd[3], cx0[3], cy0[3], clen[3];
 
 static void reset() {
   init = 0;
@@ -137,7 +139,7 @@ static void reset() {
   wa = 0;
   gOn = 0; gNext = 2000; gx0 = gy0 = gdx = gdy = gsp = gp = grem = 0; gr = 10; glife = gage = gamp = gcp = 0;
   sOn = 0; sNext = 60000; sdx = sdy = sp = srem = s0 = s1 = 0;
-  for (int c = 0; c < 2; c++) {
+  for (int c = 0; c < 3; c++) {
     cx[c] = cy[c] = cdx[c] = cdy[c] = cp[c] = crem[c] = 0;
     crx[c] = 30; cry[c] = 40; cd[c] = cx0[c] = cy0[c] = clen[c] = 0;
   }
@@ -379,7 +381,7 @@ static void step(int32_t us) {
     }
   }
 
-  for (int c = 0; c < 2; c++) {
+  for (int c = 0; c < 3; c++) {
     const int32_t acc = crem[c] + 3 * 256 * ms;
     const int32_t d = acc / 1000;
     crem[c] = acc - d * 1000;
@@ -403,6 +405,7 @@ static void start() {
   sNext = 50000 + rndi(90000);
   spawnCloud(0, 1);
   spawnCloud(1, 1);
+  spawnCloud(2, 1);
   startMow(1);
   for (int i = 0; i < 1000; i++) step(100000);
 }
@@ -457,7 +460,7 @@ void draw() {
 
   for (int c = 0; c < 256; c++) GS[c] = (gclip * (96 + (((256 - c) * 160) >> 8))) >> 8;
   const int32_t gs0 = GS[0];
-  for (int c = 0; c < 2; c++) {
+  for (int c = 0; c < 3; c++) {
     const int32_t irx = 65536 / (crx[c] * crx[c]), iry = 65536 / (cry[c] * cry[c]);
     const int32_t rx16 = crx[c] * 16, ry16 = cry[c] * 16;
     for (int32_t x = 0; x < W; x++) {
@@ -489,6 +492,7 @@ void draw() {
     gya = (gy >> 8) - gr - 1;
     gyb = (gy >> 8) + gr + 1;
   }
+  const int32_t gspan = gxb >= gxa ? gxb - gxa : 0;
   int32_t sa = 0, spp = 0, sx = 0, sy = 0;
   if (sOn) {
     sa = (2600 * gk) >> 8;
@@ -499,14 +503,15 @@ void draw() {
 
   for (int32_t y = 0; y < H; y++) {
     const int32_t Y = y * 256 + 128;
-    const int32_t py0 = PY[y], py1 = PY[H + y];
-    const bool cloudy = (py0 | py1) != 0;
-    const bool inG = y >= gya && y <= gyb;
+    const int32_t py0 = PY[y], py1 = PY[H + y], py2 = PY[2 * H + y];
+    const bool cloudy = (py0 | py1 | py2) != 0;
+    const int32_t ga0 = y >= gya && y <= gyb ? gxa : 1 << 20;
     const int jr = (y & 63) * 64;
+    int32_t g = gs0, row = 15 * 128;
     for (int32_t x = 0; x < W; x++) {
       const int i = y * W + x;
       int32_t lx = LX[i] + JX[jr + x] * jit, ly = LY[i] + JY[jr + x] * jit;
-      if (inG && x >= gxa && x <= gxb) {
+      if ((uint32_t)(x - ga0) <= (uint32_t)gspan) {
         const int32_t ddx = (x * 256 + 128 - gx) >> 4, ddy = (Y - gy) >> 4;
         const int32_t d2 = ddx * ddx + ddy * ddy;
         if (d2 < gr16 * gr16) {
@@ -531,14 +536,11 @@ void draw() {
         }
       }
       int32_t sh = (lx * Lx + ly * Ly) >> 14;
-      int32_t g = gs0, row = 15 * 128;
-      if (cloudy) {
-        int32_t cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
+      if (cloudy && (x & 1) == 0) {
+        int32_t cl = (PX[x] * py0 + PX[W + x] * py1 + PX[2 * W + x] * py2) >> 8;
         if (cl > 255) cl = 255;
         g = GS[cl];
-        int32_t l = (256 - cl) >> 4;
-        if (l > 15) l = 15;
-        row = l * 128;
+        row = ROWT[cl];
       }
       sh = (sh * g) >> 8;
       int32_t si = (sh + 4096) >> 6;
