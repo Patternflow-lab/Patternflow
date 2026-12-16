@@ -40,9 +40,13 @@ const sinq = (a) => SIN[a & 1023];
 const cosq = (a) => SIN[(a + 256) & 1023];
 const isqrt = (n) => {
   if (n <= 0) return 0;
-  let x = n, y = (x + 1) >> 1;
-  while (y < x) { x = y; y = (x + ((n / x) | 0)) >> 1; }
-  return x;
+  let bit = 1 << ((31 - Math.clz32(n)) & ~1), res = 0;
+  while (bit) {
+    if (n >= res + bit) { n -= res + bit; res = (res >> 1) + bit; }
+    else res >>= 1;
+    bit >>= 2;
+  }
+  return res;
 };
 // the height of a unit sphere from r^2 in Q8, Q8
 const NZ = new Uint8Array(257);
@@ -100,18 +104,26 @@ function newState() {
     x: new Int32Array(MAXB), y: new Int32Array(MAXB), f: new Int32Array(MAXB), u: new Int32Array(MAXB),
     r: new Int32Array(MAXB), c: new Uint8Array(MAXB), st: new Uint8Array(MAXB), t: new Int32Array(MAXB),
     ph: new Int32Array(MAXB), fq: new Int32Array(MAXB), ca: new Int32Array(MAXB),
+    ord: new Uint8Array(MAXB), ordN: -1,
     k1: 0, k3: 0, k4: 0,
     scoop: 0, sx: 0, sy: 0, srad: 0, drop: 0, crack: 0,
     oW: 0, oS1: 0x1d000000, oS2: 0x6a000000,
-    B: new Uint16Array(NPX * 3), O: new Uint8Array(NPX * 3),
+    B: new Uint8Array(NPX * 3),
     zb: new Int32Array(NPX), z2: new Int32Array(NPX), zi: new Uint8Array(NPX),
+    BX: new Int32Array(MAXB), BY: new Int32Array(MAXB), BR: new Int32Array(MAXB), IV: new Int32Array(MAXB), AL: new Int32Array(MAXB),
+    TR: new Int32Array(MAXB), TG: new Int32Array(MAXB), TB: new Int32Array(MAXB),
+    // each bead's light through it in 16 rings of r^2: its dye, deeper where it is thicker, and its rim
+    TL: new Uint8Array(MAXB * 48), FS: new Int32Array(48),
+    // what follows Clear: a bead's shading by where on it an LED falls (64 x 64 cells across it), its shadow by r^2
+    tm: -1, SPT: new Uint8Array(4096), SPW: new Uint16Array(4096),
+    SHM: new Uint16Array(257), CAM: new Uint16Array(257),
   };
 }
 
 // a bead's full size: the knob sets how much of the dish the beads would cover
 function baseRadius(s) {
   const k1 = s.k1;
-  const phi = k1 >= 0 ? 205 + ((k1 * 115) >> 8) : 205 + ((k1 * 125) >> 8);
+  const phi = k1 >= 0 ? 205 + ((k1 * 60) >> 8) : 205 + ((k1 * 125) >> 8);
   const r2 = ((phi * 2097152) / (804 * s.nt)) | 0; // LED^2 in Q8
   return isqrt(r2 * 256);
 }
@@ -146,26 +158,38 @@ function sizes(s) {
   }
 }
 
-// pressed beads push each other apart; positions are Q12, the pushing is done in Q8
+// pressed beads push each other apart; positions are Q12, the pushing is done in Q8. The beads are
+// kept sorted by height so each one looks down only as far as a bead can reach, and a pair pushes in
+// proportion to 1 - d^2/(r1+r2)^2, which wants no square root.
 function relax(s) {
-  const n = s.n, X = s.x, Y = s.y, r = s.r, st = s.st;
-  for (let i = 0; i < n; i++) {
+  const n = s.n, X = s.x, Y = s.y, r = s.r, st = s.st, ord = s.ord;
+  if (s.ordN !== n) { for (let a = 0; a < n; a++) ord[a] = a; s.ordN = n; }
+  for (let a = 1; a < n; a++) {
+    const i = ord[a], yi = Y[i];
+    let b = a - 1;
+    while (b >= 0 && Y[ord[b]] > yi) { ord[b + 1] = ord[b]; b--; }
+    ord[b + 1] = i;
+  }
+  let rmax = 0;
+  for (let i = 0; i < n; i++) if (st[i] !== 2 && r[i] > rmax) rmax = r[i];
+  for (let a = 0; a < n; a++) {
+    const i = ord[a];
     if (st[i] === 2) continue;
-    const ri = r[i];
-    for (let j = i + 1; j < n; j++) {
+    const ri = r[i], reach = ri + rmax;
+    for (let b = a + 1; b < n; b++) {
+      const j = ord[b];
+      const dy = (Y[j] >> 4) - (Y[i] >> 4);
+      if (dy >= reach) break;
       if (st[j] === 2) continue;
       const rr = ri + r[j];
+      if (dy >= rr || -dy >= rr) continue;
       const dx = (X[j] >> 4) - (X[i] >> 4);
       if (dx >= rr || -dx >= rr) continue;
-      const dy = (Y[j] >> 4) - (Y[i] >> 4);
-      if (dy >= rr || -dy >= rr) continue;
-      const d2 = dx * dx + dy * dy;
-      if (d2 >= rr * rr) continue;
-      let d = isqrt(d2);
-      let ex = dx, ey = dy;
-      if (d < 1) { d = 1; ex = ((i * 37 + j * 11) & 1) ? 1 : -1; ey = 0; }
-      const push = ((rr - d) * 3) >> 3;
-      const px = ((ex * push) / d | 0) << 4, py = ((ey * push) / d | 0) << 4;
+      const d2 = dx * dx + dy * dy, rr2 = rr * rr;
+      if (d2 >= rr2) continue;
+      let ex = dx, ey = dy, f = ((rr2 - d2) / (rr2 >> 8)) | 0;
+      if (d2 < 64) { ex = ((i * 37 + j * 11) & 1) ? rr : -rr; ey = 0; f = 256; }
+      const px = ((ex * f * 3) >> 12) << 4, py = ((ey * f * 3) >> 12) << 4;
       X[i] -= px; Y[i] -= py; X[j] += px; Y[j] += py;
     }
   }
@@ -220,7 +244,7 @@ function step(s, us, events) {
   sizes(s);
   // a slow wander of each bead and the eddy the spoon left
   const kst = s.k4 + 256;
-  const gam = ((kst * kst) >> 10) * 80 >> 8;
+  const gam = (((kst * kst) >> 10) * 16000) >> 8;
   const cx = (32 << 4) + ((sinq(s.oS1 >>> 22) * 224) >> 14);
   const cy = (64 << 4) + ((sinq(s.oS2 >>> 22) * 640) >> 14);
   const u4 = us >> 4;
@@ -316,20 +340,45 @@ export function update(dt, input, params) {
   let li = Math.floor(kv[1] + 0.5);
   li = li < 0 ? 0 : li > 4 ? 4 : li;
   if (COUNTS[li] !== s.nt) refill(s, COUNTS[li]);
-  const us = Math.round(dt * 1e6);
+  let us = Math.round(dt * 1e6);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   step(s, us, true);
+}
+
+function shadeTables(s, m, gm, dim, caus) {
+  s.tm = m;
+  for (let cv = 0; cv < 64; cv++)
+    for (let cu = 0; cu < 64; cu++) {
+      const u = (cu << 3) - 252, v = (cv << 3) - 252, c = (cv << 6) | cu;
+      let q = (u * u + v * v) >> 8;
+      q = q > 256 ? 256 : q;
+      const nz = NZ[q];
+      // which of the 16 rings
+      s.SPT[c] = q > 255 ? 15 : q >> 4;
+      // the lamp's light gathered on the far side of the rim, and the glint off the top
+      const lit = (-(u * -150 + v * -200)) >> 8;
+      let w = lit > 0 ? (((RIMH[q] * lit) >> 8) * m) >> 8 : 0;
+      const hd = (u * -70 + v * -93 + nz * 228) >> 8;
+      w += hd > 0 ? (GLT[hd > 256 ? 256 : hd] * gm) >> 8 : 0;
+      s.SPW[c] = w;
+    }
+  for (let q = 0; q <= 256; q++) {
+    s.SHM[q] = 256 - ((dim * SHP[q]) >> 8);
+    s.CAM[q] = (CAP[q] * caus) >> 8;
+  }
 }
 
 export function draw(display, params) {
   if (!params.st || !params.st.nt) update(0, null, params);
   const s = params.st;
-  const n = s.n, B = s.B, O = s.O, zb = s.zb, z2 = s.z2, zi = s.zi;
+  const n = s.n, B = s.B, zb = s.zb, z2 = s.z2, zi = s.zi, TL = s.TL;
+  const BX = s.BX, BY = s.BY, BR = s.BR, IV = s.IV, AL = s.AL, TR = s.TR, TG = s.TG, TB = s.TB;
   const m = 150 - ((s.k3 * 130) >> 8) > 256 ? 256 : 150 - ((s.k3 * 130) >> 8); // how far the index stands off, Q8
   const cmax = 230 - ((s.k3 * 110) >> 8);
   const dim = 30 + ((m * 90) >> 8), caus = (m * 380) >> 8, lens = (m * 220) >> 8, gm = 60 + ((m * 196) >> 8);
+  if (m !== s.tm) shadeTables(s, m, gm, dim, caus);
+  const SPT = s.SPT, SPW = s.SPW, SHM = s.SHM, CAM = s.CAM;
   // per bead: where it is, how big, what light it lets through
-  const BX = new Int32Array(n), BY = new Int32Array(n), BR = new Int32Array(n), IV = new Int32Array(n);
-  const TR = new Int32Array(n), TG = new Int32Array(n), TB = new Int32Array(n), AL = new Int32Array(n);
   for (let i = 0; i < n; i++) {
     let r = s.r[i], al = 256;
     if (s.st[i] === 2) {
@@ -344,17 +393,32 @@ export function draw(display, params) {
     TR[i] = 256 - (((256 - d[0]) * conc) >> 8);
     TG[i] = 256 - (((256 - d[1]) * conc) >> 8);
     TB[i] = 256 - (((256 - d[2]) * conc) >> 8);
+    for (let l = 0; l < 16; l++) {
+      // the dye deepens toward the middle, where the gel is thicker, and the rim darkens where the surface turns away
+      const qm = (l << 4) + 8, th = 128 + (NZ[qm] >> 1), rd = 256 - ((RIM[qm] * m) >> 8), o = i * 48 + l * 3;
+      const lr = ((256 - (((256 - TR[i]) * th) >> 8)) * rd) >> 8;
+      const lg = ((256 - (((256 - TG[i]) * th) >> 8)) * rd) >> 8;
+      const lb = ((256 - (((256 - TB[i]) * th) >> 8)) * rd) >> 8;
+      TL[o] = lr > 255 ? 255 : lr; TL[o + 1] = lg > 255 ? 255 : lg; TL[o + 2] = lb > 255 ? 255 : lb;
+    }
   }
   // the dish with every bead's coloured shadow and focus on it
-  for (let k = 0; k < NPX * 3; k++) B[k] = BASE[k];
+  B.set(BASE);
   for (let i = 0; i < n; i++) {
-    const r = BR[i], al = AL[i];
-    const ox = BX[i] + ((r * 150) >> 8), oy = BY[i] + ((r * 200) >> 8);
+    // the shadow starts under the bead and falls away from the lamp, four fifths of its width
+    const al = AL[i], r = (BR[i] * 205) >> 8;
+    const ox = BX[i] + ((BR[i] * 96) >> 8), oy = BY[i] + ((BR[i] * 128) >> 8);
     const x0 = Math.max(0, (ox - r) >> 8), x1 = Math.min(W - 1, (ox + r) >> 8);
     const y0 = Math.max(0, (oy - r) >> 8), y1 = Math.min(H - 1, (oy + r) >> 8);
-    const iv = IV[i];
+    const iv = (1048576 / r) | 0;
     const sr = 256 - (((256 - TR[i]) * 3) >> 2), sg = 256 - (((256 - TG[i]) * 3) >> 2), sb = 256 - (((256 - TB[i]) * 3) >> 2);
     const dm = (dim * al) >> 8, ca = (caus * al) >> 8;
+    const tr = TR[i], tg = TG[i], tb = TB[i], FS = s.FS;
+    // the shadow's darkness in 16 rings of r^2, coloured by the dye
+    for (let l = 0; l < 16; l++) {
+      const qm = (l << 4) + 8, sh = al === 256 ? SHM[qm] : 256 - ((dm * SHP[qm]) >> 8);
+      FS[l * 3] = (sh * sr) >> 8; FS[l * 3 + 1] = (sh * sg) >> 8; FS[l * 3 + 2] = (sh * sb) >> 8;
+    }
     for (let y = y0; y <= y1; y++) {
       const v = ((((y << 8) + 128 - oy) * iv) >> 12);
       for (let x = x0; x <= x1; x++) {
@@ -362,19 +426,45 @@ export function draw(display, params) {
         const q = (u * u + v * v) >> 8;
         if (q >= 256) continue;
         const k = (y * W + x) * 3;
-        const sh = 256 - ((dm * SHP[q]) >> 8);
-        const cp = (CAP[q] * ca) >> 8;
-        const r0 = (((B[k] * sh) >> 8) * sr) >> 8, g0 = (((B[k + 1] * sh) >> 8) * sg) >> 8, b0 = (((B[k + 2] * sh) >> 8) * sb) >> 8;
-        B[k] = r0 + ((cp * TR[i]) >> 8);
-        B[k + 1] = g0 + ((cp * TG[i]) >> 8);
-        B[k + 2] = b0 + ((cp * TB[i]) >> 8);
+        const f = (q >> 4) * 3;
+        const r0 = (B[k] * FS[f]) >> 8, g0 = (B[k + 1] * FS[f + 1]) >> 8, b0 = (B[k + 2] * FS[f + 2]) >> 8;
+        if (q < 64) {
+          const cp = al === 256 ? CAM[q] : (CAP[q] * ca) >> 8;
+          const r1 = r0 + ((cp * tr) >> 8), g1 = g0 + ((cp * tg) >> 8), b1 = b0 + ((cp * tb) >> 8);
+          B[k] = r1 > 255 ? 255 : r1;
+          B[k + 1] = g1 > 255 ? 255 : g1;
+          B[k + 2] = b1 > 255 ? 255 : b1;
+        } else {
+          B[k] = r0; B[k + 1] = g0; B[k + 2] = b0;
+        }
       }
     }
   }
+  // the ripple a seed sends out as it lands, on the water over the dish
+  for (let i = 0; i < n; i++) {
+    if (s.st[i] !== 3) continue;
+    const t = (s.t[i] >> 10) * 256 / (SINK_US >> 10) | 0;
+    const rr = 256 + t * 9, X = BX[i], Y = BY[i];
+    const x0 = Math.max(0, (X - rr - 512) >> 8), x1 = Math.min(W - 1, (X + rr + 512) >> 8);
+    const y0 = Math.max(0, (Y - rr - 512) >> 8), y1 = Math.min(H - 1, (Y + rr + 512) >> 8);
+    const amp = ((256 - t) * 70) >> 8;
+    const lo = rr > 400 ? (rr - 400) * (rr - 400) : 0, hi = (rr + 400) * (rr + 400);
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const dx = (x << 8) + 128 - X, dy = (y << 8) + 128 - Y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= lo || d2 >= hi) continue;
+        let e = isqrt(d2) - rr;
+        e = e < 0 ? -e : e;
+        if (e >= 400) continue;
+        const a = (amp * (400 - e)) / 400 | 0;
+        const kb = (y * W + x) * 3;
+        const r = B[kb] + a, g = B[kb + 1] + a, b = B[kb + 2] + a;
+        B[kb] = r > 255 ? 255 : r; B[kb + 1] = g > 255 ? 255 : g; B[kb + 2] = b > 255 ? 255 : b;
+      }
+  }
   // which bead is on top at each LED: the deepest r^2 - d^2, and the runner-up for the seams
   zi.fill(255);
-  zb.fill(0);
-  z2.fill(0);
   for (let i = 0; i < n; i++) {
     const r = BR[i], X = BX[i], Y = BY[i], r2 = r * r;
     const x0 = Math.max(0, (X - r) >> 8), x1 = Math.min(W - 1, (X + r) >> 8);
@@ -387,7 +477,8 @@ export function draw(display, params) {
         const p = ry - dx * dx;
         if (p <= 0) continue;
         const k = y * W + x;
-        if (p > zb[k]) { z2[k] = zb[k]; zb[k] = p; zi[k] = i; }
+        if (zi[k] === 255) { zb[k] = p; z2[k] = 0; zi[k] = i; }
+        else if (p > zb[k]) { z2[k] = zb[k]; zb[k] = p; zi[k] = i; }
         else if (p > z2[k]) z2[k] = p;
       }
     }
@@ -395,97 +486,55 @@ export function draw(display, params) {
   // each LED: the dish, or the dish seen through the bead on top
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const k = y * W + x, i = zi[k];
-      let r, g, b;
-      const kb = k * 3;
-      if (i === 255) { r = B[kb]; g = B[kb + 1]; b = B[kb + 2]; }
-      else {
-        const dx = (x << 8) + 128 - BX[i], dy = (y << 8) + 128 - BY[i];
-        const iv = IV[i];
-        const u = (dx * iv) >> 12, v = (dy * iv) >> 12;
-        let q = (u * u + v * v) >> 8;
-        q = q > 256 ? 256 : q;
-        const nz = NZ[q];
-        // the dish through the lens
-        let sx = x - ((dx * lens) >> 16);
-        let sy = y - ((dy * lens) >> 16);
-        sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
-        sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
-        const ks = (sy * W + sx) * 3;
-        const th = 128 + (nz >> 1);
-        const tr = 256 - (((256 - TR[i]) * th) >> 8), tg = 256 - (((256 - TG[i]) * th) >> 8), tb = 256 - (((256 - TB[i]) * th) >> 8);
-        const rd = 256 - ((RIM[q] * m) >> 8);
-        r = (((B[ks] * tr) >> 8) * rd) >> 8;
-        g = (((B[ks + 1] * tg) >> 8) * rd) >> 8;
-        b = (((B[ks + 2] * tb) >> 8) * rd) >> 8;
-        // the flat face where two beads press
-        const zz = z2[k];
-        if (zz > 0) {
-          const dl = (((zb[k] - zz) >> 8) * iv) >> 14;
-          if (dl < 256) {
-            const sm = ((256 - dl) * m) >> 9;
-            r = (r * (256 - sm)) >> 8; g = (g * (256 - sm)) >> 8; b = (b * (256 - sm)) >> 8;
-          }
-        }
-        // the lamp's side of the rim, and the glint
-        const lit = -(u * -150 + v * -200) >> 8;
-        let w = lit > 0 ? (((RIMH[q] * lit) >> 8) * m) >> 8 : 0;
-        const hd = (u * -70 + v * -93 + nz * 228) >> 8;
-        w += hd > 0 ? (GLT[hd > 256 ? 256 : hd] * gm) >> 8 : 0;
-        r += w; g += w; b += (w * 240) >> 8;
-        // a crack running through it
-        if (s.st[i] === 4) {
-          const ct = s.t[i] > CRACK_US ? CRACK_US : s.t[i];
-          const len = ((BR[i] * (ct >> 10)) / (CRACK_US >> 10)) | 0;
-          for (let c = 0; c < 3; c++) {
-            const a = s.ca[i] + 171 + c * 341;
-            const ex = cosq(a), ey = sinq(a);
-            const along = (dx * ex + dy * ey) >> 14;
-            if (along < 0 || along > len) continue;
-            let perp = (dx * ey - dy * ex) >> 14;
-            perp = perp < 0 ? -perp : perp;
-            if (perp < 300) {
-              const cv = ((300 - perp) * (90 + (m >> 1))) >> 8;
-              r += cv; g += cv; b += cv;
-            }
-          }
-        }
-        const al = AL[i];
-        if (al < 256) {
-          r = B[kb] + (((r - B[kb]) * al) >> 8);
-          g = B[kb + 1] + (((g - B[kb + 1]) * al) >> 8);
-          b = B[kb + 2] + (((b - B[kb + 2]) * al) >> 8);
+      const k = y * W + x, i = zi[k], kb = k * 3;
+      if (i === 255) { display.setPixel(x, y, B[kb], B[kb + 1], B[kb + 2]); continue; }
+      const dx = (x << 8) + 128 - BX[i], dy = (y << 8) + 128 - BY[i];
+      const iv = IV[i];
+      // inside the disc |dx| < r, so each of these is 0..63
+      const c = (((((dy * iv) >> 12) + 256) >> 3 & 63) << 6) | ((((dx * iv) >> 12) + 256) >> 3 & 63);
+      // the dish through the lens
+      let sx = x - ((dx * lens) >> 16);
+      let sy = y - ((dy * lens) >> 16);
+      sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
+      sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
+      const ks = (sy * W + sx) * 3;
+      const o = i * 48 + SPT[c] * 3;
+      let r = (B[ks] * TL[o]) >> 8, g = (B[ks + 1] * TL[o + 1]) >> 8, b = (B[ks + 2] * TL[o + 2]) >> 8;
+      // the flat face where two beads press
+      const zz = z2[k];
+      if (zz > 0) {
+        const dl = (((zb[k] - zz) >> 8) * iv) >> 14;
+        if (dl < 256) {
+          const sm = 256 - (((256 - dl) * m) >> 9);
+          r = (r * sm) >> 8; g = (g * sm) >> 8; b = (b * sm) >> 8;
         }
       }
-      O[kb] = r > 255 ? 255 : r < 0 ? 0 : r;
-      O[kb + 1] = g > 255 ? 255 : g < 0 ? 0 : g;
-      O[kb + 2] = b > 255 ? 255 : b < 0 ? 0 : b;
-    }
-  }
-  // the ripple a seed sends out as it lands
-  for (let i = 0; i < n; i++) {
-    if (s.st[i] !== 3) continue;
-    const t = (s.t[i] >> 10) * 256 / (SINK_US >> 10) | 0;
-    const rr = 256 + t * 9, X = BX[i], Y = BY[i];
-    const x0 = Math.max(0, (X - rr - 512) >> 8), x1 = Math.min(W - 1, (X + rr + 512) >> 8);
-    const y0 = Math.max(0, (Y - rr - 512) >> 8), y1 = Math.min(H - 1, (Y + rr + 512) >> 8);
-    const amp = ((256 - t) * 70) >> 8;
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) {
-        const dx = (x << 8) + 128 - X, dy = (y << 8) + 128 - Y;
-        const d = isqrt(dx * dx + dy * dy);
-        let e = d - rr;
-        e = e < 0 ? -e : e;
-        if (e >= 400) continue;
-        const a = (amp * (400 - e)) / 400 | 0;
-        const kb = (y * W + x) * 3;
-        const r = O[kb] + a, g = O[kb + 1] + a, b = O[kb + 2] + a;
-        O[kb] = r > 255 ? 255 : r; O[kb + 1] = g > 255 ? 255 : g; O[kb + 2] = b > 255 ? 255 : b;
+      const w = SPW[c];
+      r += w; g += w; b += (w * 240) >> 8;
+      // a crack running through it
+      if (s.st[i] === 4) {
+        const ct = s.t[i] > CRACK_US ? CRACK_US : s.t[i];
+        const len = ((BR[i] * (ct >> 10)) / (CRACK_US >> 10)) | 0;
+        for (let cc = 0; cc < 3; cc++) {
+          const a = s.ca[i] + 171 + cc * 341;
+          const ex = cosq(a), ey = sinq(a);
+          const along = (dx * ex + dy * ey) >> 14;
+          if (along < 0 || along > len) continue;
+          let perp = (dx * ey - dy * ex) >> 14;
+          perp = perp < 0 ? -perp : perp;
+          if (perp < 300) {
+            const cw = ((300 - perp) * (90 + (m >> 1))) >> 8;
+            r += cw; g += cw; b += cw;
+          }
+        }
       }
-  }
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const kb = (y * W + x) * 3;
-      display.setPixel(x, y, O[kb], O[kb + 1], O[kb + 2]);
+      const al = AL[i];
+      if (al < 256) {
+        r = B[kb] + (((r - B[kb]) * al) >> 8);
+        g = B[kb + 1] + (((g - B[kb + 1]) * al) >> 8);
+        b = B[kb + 2] + (((b - B[kb + 2]) * al) >> 8);
+      }
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
+  }
 }

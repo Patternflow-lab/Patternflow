@@ -67,8 +67,7 @@ static const int32_t DYE[8][3] = {
 static bool tabled = false;
 
 static uint8_t* BASE = nullptr;
-static uint16_t* Bd = nullptr;
-static uint8_t* Ob = nullptr;
+static uint8_t* Bd = nullptr;
 static int32_t* zb = nullptr;
 static int32_t* z2 = nullptr;
 static uint8_t* zi = nullptr;
@@ -78,12 +77,17 @@ static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
 
 static int32_t isqrt(int32_t n) {
   if (n <= 0) return 0;
-  int32_t x = n, y = (x + 1) >> 1;
-  while (y < x) {
-    x = y;
-    y = (x + n / x) >> 1;
+  int32_t bit = 1 << ((31 - __builtin_clz((uint32_t)n)) & ~1), res = 0;
+  while (bit) {
+    if (n >= res + bit) {
+      n -= res + bit;
+      res = (res >> 1) + bit;
+    } else {
+      res >>= 1;
+    }
+    bit >>= 2;
   }
-  return x;
+  return res;
 }
 
 static void tables() {
@@ -145,9 +149,16 @@ static int32_t scoopT = 0, scx = 0, scy = 0, srad = 0, dropN = 0, dropT = 0, cra
 static uint32_t oW = 0, oS1 = 0x1d000000u, oS2 = 0x6a000000u;
 // per frame, per bead
 static int32_t PX[MAXB], PY[MAXB], PR[MAXB], IV[MAXB], TR[MAXB], TG[MAXB], TB[MAXB], AL[MAXB];
+// what follows Clear: a bead's shading by where on it an LED falls (64 x 64 cells across it), its shadow by r^2
+static int32_t tm = -1;
+static uint8_t* SPT = nullptr;
+static uint16_t* SPW = nullptr;
+static uint16_t SHM[257], CAM[257];
+// each bead's light through it in 16 rings of r^2: its dye, deeper where it is thicker, and its rim
+static uint8_t TL[MAXB * 48];
 
 static int32_t baseRadius() {
-  const int32_t phi = k1 >= 0 ? 205 + ((k1 * 115) >> 8) : 205 + ((k1 * 125) >> 8);
+  const int32_t phi = k1 >= 0 ? 205 + ((k1 * 60) >> 8) : 205 + ((k1 * 125) >> 8);
   const int32_t r2 = (phi * 2097152) / (804 * nt);
   return isqrt(r2 * 256);
 }
@@ -184,32 +195,57 @@ static void sizes() {
   }
 }
 
+// pressed beads push each other apart; positions are Q12, the pushing is done in Q8. The beads are
+// kept sorted by height so each one looks down only as far as a bead can reach, and a pair pushes in
+// proportion to 1 - d^2/(r1+r2)^2, which wants no square root.
+static uint8_t ord[MAXB];
+static int ordN = -1;
+
 static void relax() {
-  for (int i = 0; i < nb; i++) {
+  const int n = nb;
+  if (ordN != n) {
+    for (int a = 0; a < n; a++) ord[a] = (uint8_t)a;
+    ordN = n;
+  }
+  for (int a = 1; a < n; a++) {
+    const uint8_t i = ord[a];
+    const int32_t yi = by[i];
+    int b = a - 1;
+    while (b >= 0 && by[ord[b]] > yi) {
+      ord[b + 1] = ord[b];
+      b--;
+    }
+    ord[b + 1] = i;
+  }
+  int32_t rmax = 0;
+  for (int i = 0; i < n; i++)
+    if (bst[i] != 2 && br[i] > rmax) rmax = br[i];
+  for (int a = 0; a < n; a++) {
+    const int i = ord[a];
     if (bst[i] == 2) continue;
-    const int32_t ri = br[i];
-    for (int j = i + 1; j < nb; j++) {
+    const int32_t ri = br[i], reach = ri + rmax;
+    for (int b = a + 1; b < n; b++) {
+      const int j = ord[b];
+      const int32_t dy = (by[j] >> 4) - (by[i] >> 4);
+      if (dy >= reach) break;
       if (bst[j] == 2) continue;
       const int32_t rr = ri + br[j];
+      if (dy >= rr || -dy >= rr) continue;
       const int32_t dx = (bx[j] >> 4) - (bx[i] >> 4);
       if (dx >= rr || -dx >= rr) continue;
-      const int32_t dy = (by[j] >> 4) - (by[i] >> 4);
-      if (dy >= rr || -dy >= rr) continue;
-      const int32_t d2 = dx * dx + dy * dy;
-      if (d2 >= rr * rr) continue;
-      int32_t d = isqrt(d2);
-      int32_t ex = dx, ey = dy;
-      if (d < 1) {
-        d = 1;
-        ex = ((i * 37 + j * 11) & 1) ? 1 : -1;
+      const int32_t d2 = dx * dx + dy * dy, rr2 = rr * rr;
+      if (d2 >= rr2) continue;
+      int32_t ex = dx, ey = dy, f = (rr2 - d2) / (rr2 >> 8);
+      if (d2 < 64) {
+        ex = ((i * 37 + j * 11) & 1) ? rr : -rr;
         ey = 0;
+        f = 256;
       }
-      const int32_t push = ((rr - d) * 3) >> 3;
-      const int32_t px = ((ex * push) / d) * 16, py = ((ey * push) / d) * 16;
+      const int32_t px = ((ex * f * 3) >> 12) * 16, py = ((ey * f * 3) >> 12) * 16;
       bx[i] -= px; by[i] -= py; bx[j] += px; by[j] += py;
     }
   }
-  for (int i = 0; i < nb; i++) {
+  for (int i = 0; i < n; i++) {
     const int32_t ri = br[i] << 4;
     if (bx[i] < ri) bx[i] = ri;
     if (bx[i] > (W << 12) - ri) bx[i] = (W << 12) - ri;
@@ -263,7 +299,7 @@ static void step(int32_t us, bool events) {
   }
   sizes();
   const int32_t kst = k4 + 256;
-  const int32_t gam = ((((kst * kst) >> 10) * 80) >> 8);
+  const int32_t gam = (((kst * kst) >> 10) * 16000) >> 8;
   const int32_t cx = (32 << 4) + ((sinq((int32_t)(oS1 >> 22)) * 224) >> 14);
   const int32_t cy = (64 << 4) + ((sinq((int32_t)(oS2 >> 22)) * 640) >> 14);
   const int32_t u4 = us >> 4;
@@ -372,19 +408,22 @@ void setup() {
     BASE = (uint8_t*)PFMem::alloc(NPX * 3);
     if (BASE) dish();
   }
-  if (!Bd) Bd = (uint16_t*)PFMem::alloc(NPX * 3 * sizeof(uint16_t));
-  if (!Ob) Ob = (uint8_t*)PFMem::alloc(NPX * 3);
+  if (!Bd) Bd = (uint8_t*)PFMem::alloc(NPX * 3);
+  if (!SPT) SPT = (uint8_t*)PFMem::alloc(4096);
+  if (!SPW) SPW = (uint16_t*)PFMem::alloc(4096 * sizeof(uint16_t));
   if (!zb) zb = (int32_t*)PFMem::alloc(NPX * sizeof(int32_t));
   if (!z2) z2 = (int32_t*)PFMem::alloc(NPX * sizeof(int32_t));
   if (!zi) zi = (uint8_t*)PFMem::alloc(NPX);
   nb = 0;
   nt = 0;
+  ordN = -1;
   oW = 0;
   oS1 = 0x1d000000u;
   oS2 = 0x6a000000u;
+  tm = -1;
 }
 
-static bool ready() { return BASE && Bd && Ob && zb && z2 && zi; }
+static bool ready() { return BASE && Bd && SPT && SPW && zb && z2 && zi; }
 
 static int32_t knob256(float v) { return v < -1.0f ? -256 : v > 1.0f ? 256 : PFMath::ifloor(v * 256.0f); }
 
@@ -400,11 +439,34 @@ void update(float dt, const InputFrame& input) {
   int li = PFMath::ifloor(beadsK + 0.5f);
   li = li < 0 ? 0 : li > 4 ? 4 : li;
   if (COUNTS[li] != nt) refill(COUNTS[li]);
-  const int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   step(us, true);
 }
 
 static inline uint8_t c8(int32_t v) { return (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v); }
+
+static void shadeTables(int32_t m, int32_t gm, int32_t dim, int32_t caus) {
+  tm = m;
+  for (int cv = 0; cv < 64; cv++)
+    for (int cu = 0; cu < 64; cu++) {
+      const int32_t u = (cu << 3) - 252, v = (cv << 3) - 252;
+      const int c = (cv << 6) | cu;
+      int32_t q = (u * u + v * v) >> 8;
+      q = q > 256 ? 256 : q;
+      const int32_t nz = NZ[q];
+      SPT[c] = (uint8_t)(q > 255 ? 15 : q >> 4);
+      const int32_t lit = (-(u * -150 + v * -200)) >> 8;
+      int32_t w = lit > 0 ? (((RIMH[q] * lit) >> 8) * m) >> 8 : 0;
+      const int32_t hd = (u * -70 + v * -93 + nz * 228) >> 8;
+      w += hd > 0 ? (GLT[hd > 256 ? 256 : hd] * gm) >> 8 : 0;
+      SPW[c] = (uint16_t)w;
+    }
+  for (int q = 0; q <= 256; q++) {
+    SHM[q] = (uint16_t)(256 - ((dim * SHP[q]) >> 8));
+    CAM[q] = (uint16_t)((CAP[q] * caus) >> 8);
+  }
+}
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -417,6 +479,7 @@ void draw() {
   if (m > 256) m = 256;
   const int32_t cmax = 230 - ((k3 * 110) >> 8);
   const int32_t dim = 30 + ((m * 90) >> 8), caus = (m * 380) >> 8, lens = (m * 220) >> 8, gm = 60 + ((m * 196) >> 8);
+  if (m != tm) shadeTables(m, gm, dim, caus);
   for (int i = 0; i < n; i++) {
     int32_t r = br[i], al = 256;
     if (bst[i] == 2) {
@@ -434,21 +497,42 @@ void draw() {
     TR[i] = 256 - (((256 - d[0]) * conc) >> 8);
     TG[i] = 256 - (((256 - d[1]) * conc) >> 8);
     TB[i] = 256 - (((256 - d[2]) * conc) >> 8);
+    for (int l = 0; l < 16; l++) {
+      const int qm = (l << 4) + 8;
+      const int32_t th = 128 + (NZ[qm] >> 1), rd = 256 - ((RIM[qm] * m) >> 8);
+      uint8_t* o = TL + i * 48 + l * 3;
+      const int32_t lr = ((256 - (((256 - TR[i]) * th) >> 8)) * rd) >> 8;
+      const int32_t lg = ((256 - (((256 - TG[i]) * th) >> 8)) * rd) >> 8;
+      const int32_t lb = ((256 - (((256 - TB[i]) * th) >> 8)) * rd) >> 8;
+      o[0] = (uint8_t)(lr > 255 ? 255 : lr);
+      o[1] = (uint8_t)(lg > 255 ? 255 : lg);
+      o[2] = (uint8_t)(lb > 255 ? 255 : lb);
+    }
   }
   // the dish with every bead's coloured shadow and focus on it
-  for (int k = 0; k < NPX * 3; k++) Bd[k] = BASE[k];
+  memcpy(Bd, BASE, NPX * 3);
   for (int i = 0; i < n; i++) {
-    const int32_t r = PR[i], al = AL[i];
-    const int32_t ox = PX[i] + ((r * 150) >> 8), oy = PY[i] + ((r * 200) >> 8);
+    // the shadow starts under the bead and falls away from the lamp, four fifths of its width
+    const int32_t al = AL[i], r = (PR[i] * 205) >> 8;
+    const int32_t ox = PX[i] + ((PR[i] * 96) >> 8), oy = PY[i] + ((PR[i] * 128) >> 8);
     int32_t x0 = (ox - r) >> 8, x1 = (ox + r) >> 8, y0 = (oy - r) >> 8, y1 = (oy + r) >> 8;
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
-    const int32_t iv = IV[i];
+    const int32_t iv = 1048576 / r;
     const int32_t sr = 256 - (((256 - TR[i]) * 3) >> 2), sg = 256 - (((256 - TG[i]) * 3) >> 2), sb = 256 - (((256 - TB[i]) * 3) >> 2);
     const int32_t dm = (dim * al) >> 8, ca = (caus * al) >> 8;
     const int32_t tr = TR[i], tg = TG[i], tb = TB[i];
+    const bool full = al == 256;
+    int32_t FS[48];
+    for (int l = 0; l < 16; l++) {
+      const int qm = (l << 4) + 8;
+      const int32_t sh = full ? SHM[qm] : 256 - ((dm * SHP[qm]) >> 8);
+      FS[l * 3] = (sh * sr) >> 8;
+      FS[l * 3 + 1] = (sh * sg) >> 8;
+      FS[l * 3 + 2] = (sh * sb) >> 8;
+    }
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t v = ((((y << 8) + 128 - oy) * iv) >> 12);
       for (int32_t x = x0; x <= x1; x++) {
@@ -456,21 +540,51 @@ void draw() {
         const int32_t q = (u * u + v * v) >> 8;
         if (q >= 256) continue;
         const int k = (y * W + x) * 3;
-        const int32_t sh = 256 - ((dm * SHP[q]) >> 8);
-        const int32_t cp = (CAP[q] * ca) >> 8;
-        const int32_t r0 = ((((int32_t)Bd[k] * sh) >> 8) * sr) >> 8;
-        const int32_t g0 = ((((int32_t)Bd[k + 1] * sh) >> 8) * sg) >> 8;
-        const int32_t b0 = ((((int32_t)Bd[k + 2] * sh) >> 8) * sb) >> 8;
-        Bd[k] = (uint16_t)(r0 + ((cp * tr) >> 8));
-        Bd[k + 1] = (uint16_t)(g0 + ((cp * tg) >> 8));
-        Bd[k + 2] = (uint16_t)(b0 + ((cp * tb) >> 8));
+        const int32_t* f = FS + (q >> 4) * 3;
+        const int32_t r0 = ((int32_t)Bd[k] * f[0]) >> 8, g0 = ((int32_t)Bd[k + 1] * f[1]) >> 8, b0 = ((int32_t)Bd[k + 2] * f[2]) >> 8;
+        if (q < 64) {
+          const int32_t cp = full ? CAM[q] : (CAP[q] * ca) >> 8;
+          const int32_t r1 = r0 + ((cp * tr) >> 8), g1 = g0 + ((cp * tg) >> 8), b1 = b0 + ((cp * tb) >> 8);
+          Bd[k] = (uint8_t)(r1 > 255 ? 255 : r1);
+          Bd[k + 1] = (uint8_t)(g1 > 255 ? 255 : g1);
+          Bd[k + 2] = (uint8_t)(b1 > 255 ? 255 : b1);
+        } else {
+          Bd[k] = (uint8_t)r0;
+          Bd[k + 1] = (uint8_t)g0;
+          Bd[k + 2] = (uint8_t)b0;
+        }
       }
     }
   }
+  // the ripple a seed sends out as it lands, on the water over the dish
+  for (int i = 0; i < n; i++) {
+    if (bst[i] != 3) continue;
+    const int32_t t = ((bt[i] >> 10) * 256) / (SINK_US >> 10);
+    const int32_t rr = 256 + t * 9, X = PX[i], Y = PY[i];
+    int32_t x0 = (X - rr - 512) >> 8, x1 = (X + rr + 512) >> 8, y0 = (Y - rr - 512) >> 8, y1 = (Y + rr + 512) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    const int32_t amp = ((256 - t) * 70) >> 8;
+    const int32_t lo = rr > 400 ? (rr - 400) * (rr - 400) : 0, hi = (rr + 400) * (rr + 400);
+    for (int32_t y = y0; y <= y1; y++)
+      for (int32_t x = x0; x <= x1; x++) {
+        const int32_t dx = (x << 8) + 128 - X, dy = (y << 8) + 128 - Y;
+        const int32_t d2 = dx * dx + dy * dy;
+        if (d2 <= lo || d2 >= hi) continue;
+        int32_t e = isqrt(d2) - rr;
+        e = e < 0 ? -e : e;
+        if (e >= 400) continue;
+        const int32_t a = (amp * (400 - e)) / 400;
+        const int kb = (y * W + x) * 3;
+        Bd[kb] = c8(Bd[kb] + a);
+        Bd[kb + 1] = c8(Bd[kb + 1] + a);
+        Bd[kb + 2] = c8(Bd[kb + 2] + a);
+      }
+  }
   // which bead is on top at each LED: the deepest r^2 - d^2, and the runner-up for the seams
   memset(zi, 255, NPX);
-  memset(zb, 0, NPX * sizeof(int32_t));
-  memset(z2, 0, NPX * sizeof(int32_t));
   for (int i = 0; i < n; i++) {
     const int32_t r = PR[i], X = PX[i], Y = PY[i], r2 = r * r;
     int32_t x0 = (X - r) >> 8, x1 = (X + r) >> 8, y0 = (Y - r) >> 8, y1 = (Y + r) >> 8;
@@ -486,7 +600,11 @@ void draw() {
         const int32_t p = ry - dx * dx;
         if (p <= 0) continue;
         const int k = y * W + x;
-        if (p > zb[k]) {
+        if (zi[k] == 255) {
+          zb[k] = p;
+          z2[k] = 0;
+          zi[k] = (uint8_t)i;
+        } else if (p > zb[k]) {
           z2[k] = zb[k];
           zb[k] = p;
           zi[k] = (uint8_t)i;
@@ -496,111 +614,93 @@ void draw() {
       }
     }
   }
-  // each LED: the dish, or the dish seen through the bead on top
+  // each LED: the dish, or the dish seen through the bead on top. Along a row the LEDs of one bead
+  // come in runs, so a run keeps that bead's constants and steps dx * iv and dx * lens by adding;
+  // every LED gets the value the JavaScript gives it.
+  const int32_t lens256 = lens << 8;
   for (int y = 0; y < H; y++) {
+    int pi = -1;
+    int32_t dx = 0, dy = 0, iv = 0, ivs = 0, pu = 0, pl = 0, al = 256, len = 0;
+    int cvrow = 0, rowS = 0;
+    const uint8_t* tl = TL;
+    bool crack = false;
     for (int x = 0; x < W; x++) {
       const int k = y * W + x, i = zi[k];
       const int kb = k * 3;
-      int32_t r, g, b;
       if (i == 255) {
-        r = Bd[kb];
-        g = Bd[kb + 1];
-        b = Bd[kb + 2];
-      } else {
-        const int32_t dx = (x << 8) + 128 - PX[i], dy = (y << 8) + 128 - PY[i];
-        const int32_t iv = IV[i];
-        const int32_t u = (dx * iv) >> 12, v = (dy * iv) >> 12;
-        int32_t q = (u * u + v * v) >> 8;
-        q = q > 256 ? 256 : q;
-        const int32_t nz = NZ[q];
-        int32_t sx = x - ((dx * lens) >> 16);
+        PFCanvas::setPixel(x, y, Bd[kb], Bd[kb + 1], Bd[kb + 2]);
+        pi = -1;
+        continue;
+      }
+      if (i != pi) {
+        pi = i;
+        iv = IV[i];
+        ivs = iv << 8;
+        dx = (x << 8) + 128 - PX[i];
+        dy = (y << 8) + 128 - PY[i];
+        pu = dx * iv;
+        pl = dx * lens;
+        // inside the disc |dx| < r, so each cell index is 0..63
+        cvrow = ((((((dy * iv) >> 12) + 256) >> 3) & 63) << 6);
         int32_t sy = y - ((dy * lens) >> 16);
-        sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
         sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
-        const int ks = (sy * W + sx) * 3;
-        const int32_t th = 128 + (nz >> 1);
-        const int32_t tr = 256 - (((256 - TR[i]) * th) >> 8), tg = 256 - (((256 - TG[i]) * th) >> 8), tb = 256 - (((256 - TB[i]) * th) >> 8);
-        const int32_t rd = 256 - ((RIM[q] * m) >> 8);
-        r = ((((int32_t)Bd[ks] * tr) >> 8) * rd) >> 8;
-        g = ((((int32_t)Bd[ks + 1] * tg) >> 8) * rd) >> 8;
-        b = ((((int32_t)Bd[ks + 2] * tb) >> 8) * rd) >> 8;
-        const int32_t zz = z2[k];
-        if (zz > 0) {
-          const int32_t dl = (((zb[k] - zz) >> 8) * iv) >> 14;
-          if (dl < 256) {
-            const int32_t sm = ((256 - dl) * m) >> 9;
-            r = (r * (256 - sm)) >> 8;
-            g = (g * (256 - sm)) >> 8;
-            b = (b * (256 - sm)) >> 8;
-          }
-        }
-        const int32_t lit = (-(u * -150 + v * -200)) >> 8;
-        int32_t w = lit > 0 ? (((RIMH[q] * lit) >> 8) * m) >> 8 : 0;
-        const int32_t hd = (u * -70 + v * -93 + nz * 228) >> 8;
-        w += hd > 0 ? (GLT[hd > 256 ? 256 : hd] * gm) >> 8 : 0;
-        r += w;
-        g += w;
-        b += (w * 240) >> 8;
-        if (bst[i] == 4) {
+        rowS = sy * W;
+        tl = TL + i * 48;
+        al = AL[i];
+        crack = bst[i] == 4;
+        if (crack) {
           const int32_t ct = bt[i] > CRACK_US ? CRACK_US : bt[i];
-          const int32_t len = (PR[i] * (ct >> 10)) / (CRACK_US >> 10);
-          for (int c = 0; c < 3; c++) {
-            const int32_t a = bca[i] + 171 + c * 341;
-            const int32_t ex = cosq(a), ey = sinq(a);
-            const int32_t along = (dx * ex + dy * ey) >> 14;
-            if (along < 0 || along > len) continue;
-            int32_t perp = (dx * ey - dy * ex) >> 14;
-            perp = perp < 0 ? -perp : perp;
-            if (perp < 300) {
-              const int32_t cv = ((300 - perp) * (90 + (m >> 1))) >> 8;
-              r += cv;
-              g += cv;
-              b += cv;
-            }
+          len = (PR[i] * (ct >> 10)) / (CRACK_US >> 10);
+        }
+      } else {
+        dx += 256;
+        pu += ivs;
+        pl += lens256;
+      }
+      const int c = cvrow | ((((pu >> 12) + 256) >> 3) & 63);
+      int32_t sx = x - (pl >> 16);
+      sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
+      const int ks = (rowS + sx) * 3;
+      const uint8_t* o = tl + SPT[c] * 3;
+      int32_t cr = ((int32_t)Bd[ks] * o[0]) >> 8, cg = ((int32_t)Bd[ks + 1] * o[1]) >> 8, cb = ((int32_t)Bd[ks + 2] * o[2]) >> 8;
+      const int32_t zz = z2[k];
+      if (zz > 0) {
+        const int32_t dl = (((zb[k] - zz) >> 8) * iv) >> 14;
+        if (dl < 256) {
+          const int32_t sm = 256 - (((256 - dl) * m) >> 9);
+          cr = (cr * sm) >> 8;
+          cg = (cg * sm) >> 8;
+          cb = (cb * sm) >> 8;
+        }
+      }
+      const int32_t w = SPW[c];
+      cr += w;
+      cg += w;
+      cb += (w * 240) >> 8;
+      if (crack) {
+        for (int cc = 0; cc < 3; cc++) {
+          const int32_t a = bca[i] + 171 + cc * 341;
+          const int32_t ex = cosq(a), ey = sinq(a);
+          const int32_t along = (dx * ex + dy * ey) >> 14;
+          if (along < 0 || along > len) continue;
+          int32_t perp = (dx * ey - dy * ex) >> 14;
+          perp = perp < 0 ? -perp : perp;
+          if (perp < 300) {
+            const int32_t cw = ((300 - perp) * (90 + (m >> 1))) >> 8;
+            cr += cw;
+            cg += cw;
+            cb += cw;
           }
         }
-        const int32_t al = AL[i];
-        if (al < 256) {
-          r = Bd[kb] + (((r - (int32_t)Bd[kb]) * al) >> 8);
-          g = Bd[kb + 1] + (((g - (int32_t)Bd[kb + 1]) * al) >> 8);
-          b = Bd[kb + 2] + (((b - (int32_t)Bd[kb + 2]) * al) >> 8);
-        }
       }
-      Ob[kb] = c8(r);
-      Ob[kb + 1] = c8(g);
-      Ob[kb + 2] = c8(b);
+      if (al < 256) {
+        cr = Bd[kb] + (((cr - (int32_t)Bd[kb]) * al) >> 8);
+        cg = Bd[kb + 1] + (((cg - (int32_t)Bd[kb + 1]) * al) >> 8);
+        cb = Bd[kb + 2] + (((cb - (int32_t)Bd[kb + 2]) * al) >> 8);
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)(cr > 255 ? 255 : cr), (uint8_t)(cg > 255 ? 255 : cg), (uint8_t)(cb > 255 ? 255 : cb));
     }
   }
-  // the ripple a seed sends out as it lands
-  for (int i = 0; i < n; i++) {
-    if (bst[i] != 3) continue;
-    const int32_t t = ((bt[i] >> 10) * 256) / (SINK_US >> 10);
-    const int32_t rr = 256 + t * 9, X = PX[i], Y = PY[i];
-    int32_t x0 = (X - rr - 512) >> 8, x1 = (X + rr + 512) >> 8, y0 = (Y - rr - 512) >> 8, y1 = (Y + rr + 512) >> 8;
-    if (x0 < 0) x0 = 0;
-    if (x1 > W - 1) x1 = W - 1;
-    if (y0 < 0) y0 = 0;
-    if (y1 > H - 1) y1 = H - 1;
-    const int32_t amp = ((256 - t) * 70) >> 8;
-    for (int32_t y = y0; y <= y1; y++)
-      for (int32_t x = x0; x <= x1; x++) {
-        const int32_t dx = (x << 8) + 128 - X, dy = (y << 8) + 128 - Y;
-        const int32_t d = isqrt(dx * dx + dy * dy);
-        int32_t e = d - rr;
-        e = e < 0 ? -e : e;
-        if (e >= 400) continue;
-        const int32_t a = (amp * (400 - e)) / 400;
-        const int kb = (y * W + x) * 3;
-        Ob[kb] = c8(Ob[kb] + a);
-        Ob[kb + 1] = c8(Ob[kb + 1] + a);
-        Ob[kb + 2] = c8(Ob[kb + 2] + a);
-      }
-  }
-  for (int y = 0; y < H; y++)
-    for (int x = 0; x < W; x++) {
-      const int kb = (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, Ob[kb], Ob[kb + 1], Ob[kb + 2]);
-    }
   PFCanvas::present();
 }
 }  // namespace WaterBeads
