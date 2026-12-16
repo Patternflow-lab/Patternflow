@@ -170,8 +170,10 @@ function spawn(s) {
   const m = s.k4;
   const ceil = 10 + ((m * 74) >> 8); // the moon's light reaches this far down
   const sr = rndi(256);
-  const skimP = 38 + ((m * 64) >> 8);
-  let sid = sr < 90 ? 0 : sr < 166 ? 1 : sr < 166 + skimP ? 2 : 3;
+  // under a bright moon the males keep low: fewer rise, more skim the bottom
+  const riseP = (90 * (256 - m)) >> 8, slantP = riseP + ((76 * (256 - m)) >> 8);
+  const skimP = slantP + 38 + ((m * 150) >> 8);
+  const sid = sr < riseP ? 0 : sr < slantP ? 1 : sr < skimP ? 2 : 3;
   const dr = rndi(256);
   s.dep[i] = dr < 90 ? 0 : dr < 205 ? 1 : 2;
   let x = 6 + rndi(53), y, a, sw, ps;
@@ -301,6 +303,7 @@ function step(s, us) {
     i++;
   }
   // the males swim and pulse
+  const lit = 10 + ((s.k4 * 74) >> 8);
   for (let i = 0; i < MAXD; i++) {
     if (!s.dl[i]) continue;
     if (s.ro[i] === 1 && s.ld[i] < 0 && s.ft[i] < 0) { s.dl[i] = 0; continue; }
@@ -309,6 +312,8 @@ function step(s, us) {
     s.y[i] += ((((((v >> 6) * sinq(s.a[i])) >> 8) + cy) >> 2) * ub) >> 12;
     const xi = s.x[i] >> 16, yi = s.y[i] >> 16;
     if (xi < -2 || xi > W + 1 || yi < 2 || yi > H + 1) { stop(s, i); continue; }
+    // a leader who swims up into the moonlight stops
+    if (s.ro[i] === 0 && yi < lit) { stop(s, i); continue; }
     if (s.ro[i] === 1) {
       if (s.ft[i] >= 0) {
         s.ft[i] -= us;

@@ -236,8 +236,10 @@ static void spawn() {
   const int32_t m = k4;
   const int32_t ceil = 10 + ((m * 74) >> 8);  // the moon's light reaches this far down
   const int32_t sr = rndi(256);
-  const int32_t skimP = 38 + ((m * 64) >> 8);
-  const int sid = sr < 90 ? 0 : sr < 166 ? 1 : sr < 166 + skimP ? 2 : 3;
+  // under a bright moon the males keep low: fewer rise, more skim the bottom
+  const int32_t riseP = (90 * (256 - m)) >> 8, slantP = riseP + ((76 * (256 - m)) >> 8);
+  const int32_t skimP = slantP + 38 + ((m * 150) >> 8);
+  const int sid = sr < riseP ? 0 : sr < slantP ? 1 : sr < skimP ? 2 : 3;
   const int32_t dr = rndi(256);
   dep[i] = (uint8_t)(dr < 90 ? 0 : dr < 205 ? 1 : 2);
   int32_t x = 6 + rndi(53), y, a, w, s;
@@ -426,6 +428,7 @@ static void step(int32_t us) {
     i++;
   }
   // the males swim and pulse
+  const int32_t lit = 10 + ((k4 * 74) >> 8);
   for (int i = 0; i < MAXD; i++) {
     if (!dl[i]) continue;
     if (ro[i] == 1 && ld[i] < 0 && ft[i] < 0) {
@@ -437,6 +440,11 @@ static void step(int32_t us) {
     my[i] += ((((((v >> 6) * sinq(ma[i])) >> 8) + cy) >> 2) * ub) >> 12;
     const int32_t xi = mx[i] >> 16, yi = my[i] >> 16;
     if (xi < -2 || xi > W + 1 || yi < 2 || yi > H + 1) {
+      stop(i);
+      continue;
+    }
+    // a leader who swims up into the moonlight stops
+    if (ro[i] == 0 && yi < lit) {
       stop(i);
       continue;
     }
