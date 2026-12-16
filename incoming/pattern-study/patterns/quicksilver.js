@@ -138,6 +138,8 @@ function newState() {
     SL: new Uint8Array(W * H * 3), // the slate with its lip and grooves
     SH: new Uint8Array(W * H), // the skylight's sheen on the slate, by place
     CN: new Uint8Array(W * H), // clouds, tiling
+    // the slate with the sheen laid on, kept until the tilt's step, the sky's brightness or the grooves change
+    SB: new Uint8Array(W * H * 3), sbx: 0, sby: 0, sbk: -1,
     FB: new Uint8Array(W * H * 3),
   };
 }
@@ -177,6 +179,7 @@ function buildSlate(s, n) {
     SL[q] = r; SL[q + 1] = g; SL[q + 2] = b;
   }
   s.ng = n;
+  s.sbk = -1;
 }
 
 function tick(s) {
@@ -425,19 +428,24 @@ export function draw(display, params) {
   const tx = s.tx, ty = s.ty;
 
   // the slate, with the skylight's sheen sliding with the tilt
-  for (let y = 0; y < H; y++) {
-    let sy = y + ty;
-    sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
-    for (let x = 0; x < W; x++) {
-      let sx = x + tx;
-      sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
-      const q = (y * W + x) * 3;
-      const sh = (SH[sy * W + sx] * skyK) >> 8;
-      FB[q] = SL[q] + ((sh * 14) >> 8);
-      FB[q + 1] = SL[q + 1] + ((sh * 18) >> 8);
-      FB[q + 2] = SL[q + 2] + ((sh * 26) >> 8);
+  if (tx !== s.sbx || ty !== s.sby || skyK !== s.sbk) {
+    s.sbx = tx; s.sby = ty; s.sbk = skyK;
+    const SB = s.SB;
+    for (let y = 0; y < H; y++) {
+      let sy = y + ty;
+      sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
+      for (let x = 0; x < W; x++) {
+        let sx = x + tx;
+        sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
+        const q = (y * W + x) * 3;
+        const sh = (SH[sy * W + sx] * skyK) >> 8;
+        SB[q] = SL[q] + ((sh * 14) >> 8);
+        SB[q + 1] = SL[q + 1] + ((sh * 18) >> 8);
+        SB[q + 2] = SL[q + 2] + ((sh * 26) >> 8);
+      }
     }
   }
+  FB.set(s.SB);
 
   // a dark ring round each body where it sits on the stone
   for (let i = 0; i < MAXB; i++) {

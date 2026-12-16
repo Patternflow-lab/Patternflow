@@ -83,7 +83,9 @@ static bool tabled = false;
 static uint8_t* SL = nullptr;
 static uint8_t* SH = nullptr;
 static uint8_t* CN = nullptr;
+static uint8_t* SB = nullptr;
 static uint8_t* FB = nullptr;
+static int32_t sbx = 0, sby = 0, sbk = -1;
 
 static int32_t init = 0, acc = 0, seed = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, ngs = -1;
@@ -191,6 +193,7 @@ static void buildSlate(int32_t n) {
       SL[q] = (uint8_t)r; SL[q + 1] = (uint8_t)g; SL[q + 2] = (uint8_t)b;
     }
   ngs = n;
+  sbk = -1;
 }
 
 static void burst(int i, int32_t si) {
@@ -358,17 +361,19 @@ static void reset() {
   tx = ty = 0;
   tapT = jolT = 0;
   cxo = cyo = ph5 = 0;
+  sbx = sby = 0; sbk = -1;
   for (int i = 0; i < NPX; i++) { SH[i] = 0; CN[i] = 0; }
-  for (int i = 0; i < NPX * 3; i++) { SL[i] = 0; FB[i] = 0; }
+  for (int i = 0; i < NPX * 3; i++) { SL[i] = 0; SB[i] = 0; FB[i] = 0; }
 }
 
-static bool ready() { return SQ12 && SL && SH && CN && FB; }
+static bool ready() { return SQ12 && SL && SH && CN && SB && FB; }
 
 void setup() {
   if (!SQ12) SQ12 = (uint16_t*)PFMem::alloc(16384 * sizeof(uint16_t));
   if (!SL) SL = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!SH) SH = (uint8_t*)PFMem::alloc(NPX);
   if (!CN) CN = (uint8_t*)PFMem::alloc(NPX);
+  if (!SB) SB = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!FB) FB = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!ready()) return;
   if (!tabled) tables();
@@ -466,19 +471,23 @@ void draw() {
   }
   const int32_t skyK = 232 + ((sinq(ph5 >> 6) * 22) >> 14);
 
-  for (int y = 0; y < H; y++) {
-    int32_t sy = y + ty;
-    sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
-    for (int x = 0; x < W; x++) {
-      int32_t sx = x + tx;
-      sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
-      const int q = (y * W + x) * 3;
-      const int32_t sh = (SH[sy * W + sx] * skyK) >> 8;
-      FB[q] = (uint8_t)(SL[q] + ((sh * 14) >> 8));
-      FB[q + 1] = (uint8_t)(SL[q + 1] + ((sh * 18) >> 8));
-      FB[q + 2] = (uint8_t)(SL[q + 2] + ((sh * 26) >> 8));
+  if (tx != sbx || ty != sby || skyK != sbk) {
+    sbx = tx; sby = ty; sbk = skyK;
+    for (int y = 0; y < H; y++) {
+      int32_t sy = y + ty;
+      sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
+      for (int x = 0; x < W; x++) {
+        int32_t sx = x + tx;
+        sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
+        const int q = (y * W + x) * 3;
+        const int32_t sh = (SH[sy * W + sx] * skyK) >> 8;
+        SB[q] = (uint8_t)(SL[q] + ((sh * 14) >> 8));
+        SB[q + 1] = (uint8_t)(SL[q + 1] + ((sh * 18) >> 8));
+        SB[q + 2] = (uint8_t)(SL[q + 2] + ((sh * 26) >> 8));
+      }
     }
   }
+  memcpy(FB, SB, NPX * 3);
 
   for (int i = 0; i < MAXB; i++) {
     if (!ba[i]) continue;
