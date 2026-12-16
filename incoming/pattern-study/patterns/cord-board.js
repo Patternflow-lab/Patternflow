@@ -14,7 +14,7 @@
 // Knob 1: Rush. How many calls come in. At -1 a quiet night with a cord or two standing and long dark gaps; at the opening, 0, a working afternoon with half the pairs up; at 1 the rush, every pair up, lamps queuing on the board and flashing while they wait.
 // Knob 2: Towns. How many towns the board serves, one to five, side by side across it. People mostly call their own town, so with one town the V's open across the whole board and with five they close into narrow fans over their own strip.
 // Knob 3: Tidy. How the operators pick a pair for a call. At -1 they take any free pair and the cords cross the board diagonally into a tangle; at the opening the nearest free pair; at 1 only the pair under the lamp's own column, so the cords rise straight and calls wait their turn.
-// Knob 4: Sag. How much slack the cord weights leave. At -1 every cord runs taut and straight from its hole to its plug like a string drawn tight; at the opening a gentle belly; at 1 the cords hang straight down from their plugs and sweep along the shelf to their holes, and swing wide when they are plugged.
+// Knob 4: Sag. How much slack the cord weights leave. At -1 every cord runs taut and straight from its hole to its plug like a string drawn tight; at the opening a gentle belly; at 1 they belly out to their own sides, front cords to the left and back cords to the right, so a pair stands as a loose loop, and they swing wide when they are plugged.
 //
 // The picture. A dark walnut board fills the panel above a leather keyshelf. On the board twelve columns and sixteen rows of nickel jacks each sit under a small amber line lamp. On the shelf's back edge twelve pairs of plugs stand in their holes, each pair in its own cloth colour, with a red supervisory lamp under every cord and one key between them that the operator throws back to listen and forward to ring. A cord in use runs from its hole up to its plug in a jack, lit from the left with a cloth weave along it and a soft shadow on the board behind.
 //
@@ -28,7 +28,7 @@ const WARM = 1200; // ticks run before the first frame
 const JC = 12, JR = 16, NJ = JC * JR; // jacks
 const NP = 12; // cord pairs
 const SHELF = 104; // first row of the keyshelf
-const LIFT = 22; // a plug's travel per tick, Q8 of the way
+const LIFT = 13; // a plug's travel per tick, Q8 of the way
 const DROP = 26;
 const HW = 282; // a cord's half width, Q8 LEDs
 // the pairs' cloth: crimson, emerald, ochre, cobalt, ivory, plum
@@ -335,7 +335,9 @@ function plugAt(s, i, j, out) {
   const p = i >> 1, k = i & 1;
   const ax = hx(p, k) << 8, ay = (SHELF - 3) << 8;
   const bx = jx(j % JC) << 8, by = jy((j / JC) | 0) << 8;
-  const u = s.u[i];
+  // a hand eases a plug out of its hole and into the jack; the weight pulls it straight back
+  const u0 = s.u[i];
+  const u = s.st[p] === 6 ? u0 : (u0 * u0 * (768 - 2 * u0)) >> 16;
   // up first, then over: the control point sits above the hole at the jack's height
   const x1 = ax, y1 = ay + (((by - ay) * u) >> 8);
   const x2 = ax + (((bx - ax) * u) >> 8), y2 = by;
@@ -354,8 +356,12 @@ function cordPoints(s, i, j) {
   const bx = (hx(p, k) + 1) << 8, by = (SHELF - 1) << 8;
   const slack = (s.k4 + 256) >> 1; // 0..256
   const mx = (tx + bx) >> 1, my = (ty + by) >> 1;
-  // the cord's belly falls toward the point under its plug on the shelf
-  let cx = mx + (((tx - mx) * slack) >> 8), cy = my + (((by - my) * slack) >> 8);
+  // the cord's belly falls toward a point on the shelf under its plug and out to the
+  // cord's own side, front cords to the left and back cords to the right, an eighth
+  // of the cord's height
+  const lean = by > ty ? (by - ty) >> 3 : 0;
+  const px = k ? tx + lean : tx - lean;
+  let cx = mx + (((px - mx) * slack) >> 8), cy = my + (((by - my) * slack) >> 8);
   cx += (s.sw[i] * (48 + slack)) >> 8;
   const ex = Math.abs(cx - tx) + Math.abs(bx - cx), ey = Math.abs(cy - ty) + Math.abs(by - cy);
   let n = 3 + ((ex > ey ? ex + (ey >> 1) : ey + (ex >> 1)) >> 10);
