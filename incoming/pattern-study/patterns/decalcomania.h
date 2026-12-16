@@ -704,15 +704,16 @@ void draw() {
   const int32_t sx = (sinq((int32_t)(ps >> 22)) * 40) >> 14;
   const uint8_t* ht = HT;
   for (int y = 0; y < H; y++) {
-    const int row = y * W, up = y > 0 ? row - W : row, dn = y < H - 1 ? row + W : row;
+    const int row = y * W;
+    const int u2 = (y > 1 ? y - 2 : 0) * W, d2 = (y < H - 2 ? y + 2 : H - 1) * W;
     for (int x = 0; x < W; x++) {
       const int i = row + x;
       const int32_t h = ht[i];
       int32_t r = P0, g = P1, b = P2, dot = 0;
       if (h > 0) {
-        const int32_t gx = ht[x < W - 1 ? i + 1 : i] - ht[x > 0 ? i - 1 : i];
-        const int32_t gy = ht[dn + x] - ht[up + x];
-        dot = gx * LX + gy * LY;
+        const int32_t gx = ht[row + (x < W - 2 ? x + 2 : W - 1)] - ht[row + (x > 1 ? x - 2 : 0)];
+        const int32_t gy = ht[d2 + x] - ht[u2 + x];
+        dot = ((gx * LX + gy * LY) * 3) >> 2;
         int32_t sh = 256 - (dot >> 7);
         sh = sh < 150 ? 150 : sh > 360 ? 360 : sh;
         const int32_t t = TH[h], op = OPT[h];

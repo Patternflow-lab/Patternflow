@@ -528,15 +528,17 @@ export function draw(display, params) {
   // the gloss on the sheet, a narrow streak that drifts
   const sx = (sinq(s.ps >>> 22) * 40) >> 14;
   for (let y = 0; y < H; y++) {
-    const row = y * W, up = y > 0 ? row - W : row, dn = y < H - 1 ? row + W : row;
+    // the slope is read two LEDs to each side, so a ridge's lit and shaded flanks are a few LEDs wide
+    const row = y * W;
+    const u2 = (y > 1 ? y - 2 : 0) * W, d2 = (y < H - 2 ? y + 2 : H - 1) * W;
     for (let x = 0; x < W; x++) {
       const i = row + x;
       const h = HT[i];
       let r = P0, g = P1, b = P2, dot = 0;
       if (h > 0) {
-        const gx = HT[x < W - 1 ? i + 1 : i] - HT[x > 0 ? i - 1 : i];
-        const gy = HT[dn + x] - HT[up + x];
-        dot = gx * LX + gy * LY; // Q8
+        const gx = HT[row + (x < W - 2 ? x + 2 : W - 1)] - HT[row + (x > 1 ? x - 2 : 0)];
+        const gy = HT[d2 + x] - HT[u2 + x];
+        dot = ((gx * LX + gy * LY) * 3) >> 2; // Q8
         let sh = 256 - (dot >> 7);
         sh = sh < 150 ? 150 : sh > 360 ? 360 : sh;
         const t = TH[h], op = OPT[h];
