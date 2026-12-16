@@ -260,7 +260,7 @@ function front(s) {
 
 // how fast a front runs, Q8 LEDs a tick, and how far its needles lead, Q8
 function speed(k3) {
-  return k3 <= 0 ? 96 + (((k3 + 256) * 288) >> 8) : 384 + ((k3 * 768) >> 8);
+  return k3 <= 0 ? 64 + (((k3 + 256) * 128) >> 8) : 192 + ((k3 * 768) >> 8);
 }
 function leadAmp(k1, k3) {
   const base = 96 + (((k3 + 256) * 128) >> 9);

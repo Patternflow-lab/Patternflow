@@ -295,7 +295,7 @@ static void front() {
 
 // how fast a front runs, Q8 LEDs a tick, and how far its needles lead, Q8
 static inline int32_t speed(int32_t kk) {
-  return kk <= 0 ? 96 + (((kk + 256) * 288) >> 8) : 384 + ((kk * 768) >> 8);
+  return kk <= 0 ? 64 + (((kk + 256) * 128) >> 8) : 192 + ((kk * 768) >> 8);
 }
 static inline int32_t leadAmp(int32_t ka, int32_t kb) {
   const int32_t base = 96 + (((kb + 256) * 128) >> 9);
