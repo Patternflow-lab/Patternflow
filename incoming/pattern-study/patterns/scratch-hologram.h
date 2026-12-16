@@ -44,9 +44,11 @@ constexpr int NFIG = 8;
 constexpr int NS = 6;
 constexpr int NA = 440;
 constexpr int32_t SPD = 13;
-static const int32_t DENS[5] = {36, 60, 92, 112, 132};
+static const int32_t DENS[5] = {36, 60, 92, 108, 122};
 static const int32_t DW[5] = {290, 274, 256, 236, 220};
-static const int32_t FLEN[NFIG] = {330, 220, 230, 175, 520, 288, 210, 340};
+static const int32_t FLEN[NFIG] = {330, 220, 230, 175, 520, 288, 240, 200};
+static const int32_t TV[12] = {1, 1, 1, 1, -1, -1, -1, 1, -1, -1, -1, 1};
+static const int32_t TE[12] = {0, 1, 0, 2, 0, 3, 1, 2, 1, 3, 2, 3};
 constexpr int32_t DQ = 51200;
 constexpr int32_t KR = 180;
 constexpr int32_t SPAN = 700;
@@ -181,13 +183,17 @@ static void figPoint(int f, int32_t i, int32_t n, int32_t* out) {
     const int32_t p = (e & 1) ? 12 * 256 : -12 * 256, q = (e & 2) ? 12 * 256 : -12 * 256, ax = e >> 2;
     if (ax == 0) { x = v; y = p; z = q; } else if (ax == 1) { x = p; y = v; z = q; } else { x = p; y = q; z = v; }
   } else if (f == 6) {
-    const int32_t t = (i * 1024) / n, rr = 13 * 256 + ((6 * 256 * cs(5 * t)) >> 14);
-    x = (rr * cs(2 * t)) >> 14; y = (rr * sn(2 * t)) >> 14; z = (7 * 256 * sn(5 * t)) >> 14;
+    const int32_t e = (i * 6) / n, s0 = (e * n + 5) / 6, s1 = ((e + 1) * n + 5) / 6;
+    const int32_t u = ((i - s0) * 256) / (s1 - s0);
+    const int32_t a = TE[e * 2], b = TE[e * 2 + 1];
+    x = 14 * (TV[a * 3] * (256 - u) + TV[b * 3] * u);
+    y = 14 * (TV[a * 3 + 1] * (256 - u) + TV[b * 3 + 1] * u);
+    z = 14 * (TV[a * 3 + 2] * (256 - u) + TV[b * 3 + 2] * u);
   } else {
-    const int32_t l = (i * 10) / n, s0 = (l * n + 9) / 10, s1 = ((l + 1) * n + 9) / 10;
-    const int32_t v = -17 * 256 + ((i - s0) * 34 * 256) / (s1 - s0);
-    if (l < 5) { x = v; y = (l - 2) * 8 * 256; } else { x = (l - 7) * 8 * 256; y = v; }
-    z = ((x >> 4) * (x >> 4) - (y >> 4) * (y >> 4)) / 22;
+    const int32_t c = (i * 2) / n, s0 = (c * n + 1) / 2, s1 = ((c + 1) * n + 1) / 2;
+    const int32_t a = ((i - s0) * 1024) / (s1 - s0);
+    if (c == 0) { x = (16 * 256 * cs(a)) >> 14; y = (16 * 256 * sn(a)) >> 14; }
+    else { y = (16 * 256 * cs(a)) >> 14; z = (16 * 256 * sn(a)) >> 14; }
   }
   out[0] = x; out[1] = y; out[2] = z;
 }
@@ -200,9 +206,9 @@ static void cut(int j) {
   int32_t n = (ls * DENS[k2 >> 8]) >> 8;
   if (n > NA) n = NA;
   nn[j] = n;
-  room[j] = 44 + ls / 12;
+  room[j] = 40 + ls / 12;
   const int32_t cy = cs(yaw[j]), sy = sn(yaw[j]), cp = cs(pit[j]), sp = sn(pit[j]), cr = cs(rol[j]), sr = sn(rol[j]);
-  const int32_t z0 = zo[j] + k1 * 40;
+  const int32_t z0 = zo[j] + k1 * 32;
   for (int32_t m = 0; m < n; m++) {
     figPoint(f, m, n, pt);
     int32_t x = pt[0], y = pt[1], z = pt[2];
@@ -220,7 +226,7 @@ static void cut(int j) {
     ST[i] = ar < 64 ? 4096 : (STEP * 256) / ar;
     const uint32_t h = hsh(seed[j], (uint32_t)m);
     Q[i] = (uint8_t)(150 + (h & 105));
-    HP[i] = (uint8_t)(((m * 512) / n + (int32_t)((h >> 8) & 31) - 16) & 255);
+    HP[i] = (uint8_t)(((m * 512) / n + (int32_t)(seed[j] >> 24) + (int32_t)((h >> 8) & 31) - 16) & 255);
   }
 }
 
@@ -232,8 +238,8 @@ static void spawn(int j, int b) {
   yaw[j] = rndi(400) - 200;
   pit[j] = rndi(320) - 160;
   rol[j] = rndi(1024);
-  sc[j] = 200 + rndi(56);
-  X0[j] = (29 << 8) + rndi(6 << 8);
+  sc[j] = 184 + rndi(72);
+  X0[j] = (22 << 8) + rndi(20 << 8);
   const int32_t d = (8 + rndi(10)) * 256;
   zo[j] = zo[b] > 0 ? -d : d;
   seed[j] = rnd32() | 1u;
@@ -441,6 +447,8 @@ void draw() {
       if (I == 0) continue;
       const int32_t t = th[k];
       for (int i = i0; i < i1; i++) {
+        const int32_t zr = ZR[i], cy = (AY[i] + oy) >> 8, r = (zr < 0 ? -zr : zr) >> 8;
+        if (cy + r < -3 || cy - r > H + 3) continue;
         const int32_t a = t - (((AX[i] - 8192) * 480) >> 16);
         const int32_t aa = a < 0 ? -a : a;
         if (aa >= SPAN) continue;

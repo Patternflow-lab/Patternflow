@@ -29,9 +29,9 @@ const NFIG = 8;
 const NS = 6; // figures on the strip at once
 const NA = 440; // arcs for one figure at most
 const SPD = 13; // the strip creeps up this many 256ths of an LED a tick, an LED and a half a second
-const DENS = [36, 60, 92, 112, 132]; // arcs for each LED of a figure's lines, in 256ths
+const DENS = [36, 60, 92, 108, 122]; // arcs for each LED of a figure's lines, in 256ths
 const DW = [290, 274, 256, 236, 220]; // and each glint's weight, so close-set arcs do not pile up to white
-const FLEN = [330, 220, 230, 175, 520, 288, 210, 340]; // how long each figure's lines are, in LEDs
+const FLEN = [330, 220, 230, 175, 520, 288, 240, 200]; // how long each figure's lines are, in LEDs
 const DQ = 51200; // the eye's distance, 200 LEDs in Q8
 const KR = 180; // an arc's radius for each LED of depth, in 256ths
 const SPAN = 700; // an arc runs this far either side of its point, in 4096ths of a turn
@@ -113,6 +113,9 @@ for (let k = 0; k < 4; k++) for (let i = 0; i < 256; i++) {
 const TMN = 4096;
 const TM = new Uint8Array(TMN);
 for (let v = 0; v < TMN; v++) { const o = idiv(300 * v, v + 300); TM[v] = o > 255 ? 255 : o; }
+// the tetrahedron's corners and edges
+const TV = [1, 1, 1, 1, -1, -1, -1, 1, -1, -1, -1, 1];
+const TE = [0, 1, 0, 2, 0, 3, 1, 2, 1, 3, 2, 3];
 // a figure, as point i of n, in Q8 LEDs, z growing away from the eye
 function figPoint(f, i, n, out) {
   let x = 0, y = 0, z = 0;
@@ -146,14 +149,18 @@ function figPoint(f, i, n, out) {
     const v = -12 * 256 + idiv((i - s0) * 24 * 256, s1 - s0);
     const p = (e & 1) ? 12 * 256 : -12 * 256, q = (e & 2) ? 12 * 256 : -12 * 256, ax = e >> 2;
     if (ax === 0) { x = v; y = p; z = q; } else if (ax === 1) { x = p; y = v; z = q; } else { x = p; y = q; z = v; }
-  } else if (f === 6) { // torus knot, twice round and five times through
-    const t = idiv(i * 1024, n), rr = 13 * 256 + ((6 * 256 * cs(5 * t)) >> 14);
-    x = (rr * cs(2 * t)) >> 14; y = (rr * sn(2 * t)) >> 14; z = (7 * 256 * sn(5 * t)) >> 14;
-  } else { // saddle of crossed lines
-    const l = idiv(i * 10, n), s0 = idiv(l * n + 9, 10), s1 = idiv((l + 1) * n + 9, 10);
-    const v = -17 * 256 + idiv((i - s0) * 34 * 256, s1 - s0);
-    if (l < 5) { x = v; y = (l - 2) * 8 * 256; } else { x = (l - 7) * 8 * 256; y = v; }
-    z = idiv((x >> 4) * (x >> 4) - (y >> 4) * (y >> 4), 22);
+  } else if (f === 6) { // tetrahedron: six edges between four corners of a cube
+    const e = idiv(i * 6, n), s0 = idiv(e * n + 5, 6), s1 = idiv((e + 1) * n + 5, 6);
+    const u = idiv((i - s0) * 256, s1 - s0);
+    const a = TE[e * 2], b = TE[e * 2 + 1];
+    x = 14 * (TV[a * 3] * (256 - u) + TV[b * 3] * u);
+    y = 14 * (TV[a * 3 + 1] * (256 - u) + TV[b * 3 + 1] * u);
+    z = 14 * (TV[a * 3 + 2] * (256 - u) + TV[b * 3 + 2] * u);
+  } else { // two rings at right angles, as in a gimbal
+    const c = idiv(i * 2, n), s0 = idiv(c * n + 1, 2), s1 = idiv((c + 1) * n + 1, 2);
+    const a = idiv((i - s0) * 1024, s1 - s0);
+    if (c === 0) { x = (16 * 256 * cs(a)) >> 14; y = (16 * 256 * sn(a)) >> 14; }
+    else { y = (16 * 256 * cs(a)) >> 14; z = (16 * 256 * sn(a)) >> 14; }
   }
   out[0] = x; out[1] = y; out[2] = z;
 }
@@ -178,10 +185,10 @@ function cut(s, j) {
   let n = (ls * DENS[s.k2 >> 8]) >> 8;
   if (n > NA) n = NA;
   s.n[j] = n;
-  s.room[j] = 44 + idiv(ls, 12);
+  s.room[j] = 40 + idiv(ls, 12);
   const pt = s.pt;
   const cy = cs(s.yaw[j]), sy = sn(s.yaw[j]), cp = cs(s.pit[j]), sp = sn(s.pit[j]), cr = cs(s.rol[j]), sr = sn(s.rol[j]);
-  const zo = s.zo[j] + s.k1 * 40;
+  const zo = s.zo[j] + s.k1 * 32;
   for (let m = 0; m < n; m++) {
     figPoint(f, m, n, pt);
     let x = pt[0], y = pt[1], z = pt[2];
@@ -200,7 +207,7 @@ function cut(s, j) {
     s.st[i] = ar < 64 ? 4096 : idiv(STEP * 256, ar);
     const h = hsh(s.seed[j], m);
     s.q[i] = 150 + (h & 105);
-    s.hp[i] = (idiv(m * 512, n) + ((h >>> 8) & 31) - 16) & 255;
+    s.hp[i] = (idiv(m * 512, n) + (s.seed[j] >>> 24) + ((h >>> 8) & 31) - 16) & 255;
   }
 }
 
@@ -212,8 +219,8 @@ function spawn(s, j, b) {
   s.yaw[j] = rndi(400) - 200;
   s.pit[j] = rndi(320) - 160;
   s.rol[j] = rndi(1024);
-  s.sc[j] = 200 + rndi(56);
-  s.X0[j] = (29 << 8) + rndi(6 << 8);
+  s.sc[j] = 184 + rndi(72);
+  s.X0[j] = (22 << 8) + rndi(20 << 8);
   const d = (8 + rndi(10)) * 256;
   s.zo[j] = s.zo[b] > 0 ? -d : d;
   s.seed[j] = rnd32() | 1;
@@ -391,6 +398,9 @@ export function draw(display, params) {
       if (I === 0) continue;
       const th = s.th[k];
       for (let i = i0; i < i1; i++) {
+        // an arc wholly above or below the panel shows nothing
+        const zr = s.zr[i], cy = (s.ay[i] + oy) >> 8, r = (zr < 0 ? -zr : zr) >> 8;
+        if (cy + r < -3 || cy - r > H + 3) continue;
         // the lamp is near, so an arc further left sees it further round
         const a = th - (((s.ax[i] - 8192) * 480) >> 16);
         const aa = a < 0 ? -a : a;
