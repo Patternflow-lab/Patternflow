@@ -66,7 +66,7 @@ const cosq = (a) => SIN[(a + 256) & 1023];
 
 // the bar's cross-section seen from above: squared distance over squared radius in Q8 to brightness 0..255
 const PROF = new Int32Array(512);
-for (let q = 0; q < 512; q++) PROF[q] = q < 256 ? 255 - ((q * q) >> 9) : 127 - (((q - 256) * 127) >> 8);
+for (let q = 0; q < 512; q++) PROF[q] = q < 256 ? 255 - ((q * q) >> 9) : q < 400 ? 127 - (((q - 256) * 227) >> 8) : 0;
 // a radius from an area, Q8 LEDs from Q12 >> 4: 0.6 LED for a wire to 1.6 for the billet
 const RAD = new Int32Array(257);
 for (let i = 0; i <= 256; i++) RAD[i] = 154 + ((256 * isqrt(i << 8)) >> 8);
@@ -460,17 +460,18 @@ function point(s, i, u) {
 }
 
 // one dot of bar: core into CORE and HEAT by the brightest, light onto the floor grid
-function dot(s, x, y, r, br, ht, glow) {
+function dot(s, x, y, r, br, ht, glow, core) {
   const CORE = s.CORE, HEAT = s.HEAT;
   if (r < 150) r = 150;
-  const r2 = (r * r) >> 8, lim = r2 * 2;
+  const r2 = (r * r) >> 8, lim = r2 + ((r2 * 9) >> 4);
   const inv = idiv(1 << 24, r2);
-  const reach = (r * 362) >> 8; // the profile ends at the square root of two radii
+  const reach = (r * 320) >> 8; // the profile ends at a radius and a quarter
   let x0 = (x - reach + 128) >> 8, x1 = (x + reach - 128) >> 8, y0 = (y - reach + 128) >> 8, y1 = (y + reach - 128) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
   if (y1 > H - 1) y1 = H - 1;
+  if (!core) y1 = y0 - 1;
   for (let py = y0; py <= y1; py++) {
     const dy = (py << 8) + 128 - y;
     const dy2 = (dy * dy) >> 8;
@@ -516,7 +517,7 @@ function section(k1, j, m) {
   const c = cosq((m >> 14) & 1023);
   let ac = c < 0 ? -c : c; // Q14
   ac = ac > 10923 ? 16384 : (ac * 3) >> 1; // the face stays broad most of the turn and flips edge-on quickly
-  const ff = 50 + ((ac * 540) >> 14), fg = 255 - ((ac * 80) >> 14);
+  const ff = 50 + ((ac * 370) >> 14), fg = 255 - ((ac * 80) >> 14);
   if (k1 <= 0) {
     const t = k1 + 256;
     SF = 210 + (((ov - 210) * t) >> 8);
@@ -538,6 +539,8 @@ export function draw(display, params) {
   const n = s.n;
   // a strip has more face to lose heat from than a rod: 4 to 20 heat steps a stand
   const CR = s.k1 <= 0 ? 1792 + ((s.k1 * 1024) >> 8) : 1792 + ((s.k1 * 3328) >> 8);
+  // a crowded mill rolls thinner bar: 0.89 at seven stands, 1.33 at three
+  const TS = idiv((idiv((XR - XL) << 8, n - 1) + (24 << 8)) << 8, 36 << 8);
   for (let b = 0; b < NB; b++) {
     if (!s.BON[b]) continue;
     const R = s.BR[b], V = s.BV[b];
@@ -553,13 +556,15 @@ export function draw(display, params) {
       // the stand this piece comes after, for heat and section
       const j = i === 0 ? -1 : idiv(i - 1, 3) + ((i - 1) % 3 === 0 ? -1 : 0);
       const pass = j + 1; // stands passed
-      const rad = (RAD[A >> 4] * s.BS[b]) >> 8;
+      const rad = (((RAD[A >> 4] * s.BS[b]) >> 8) * TS) >> 8;
       const cool = ((pass * CR) >> 8) + ((4096 - A) >> 8);
       // a dot every 0.6 to 1 LED, closer on thin bar, and floor light every 4 LEDs of path
       const step = clamp((rad * 230) >> 8, 154, 256);
       let u = idiv(ua + step - 1, step) * step;
       for (; u <= ub; u += step) {
         point(s, i, u);
+        // a loop hanging past the panel's edge is not drawn, nor lights the floor
+        if (PYo < -(4 << 8) || PYo > ((H + 4) << 8)) continue;
         const m = R + S0 + A * u; // the steel here, Q20 from the tail
         // scale on the surface
         const nz = m >> 21;
@@ -578,7 +583,9 @@ export function draw(display, params) {
         section(s.k1, pass, m);
         rr = (rr * SF) >> 8;
         br = (br * SG) >> 8;
-        dot(s, PXo, PYo, rr, clamp(br, 0, 255), clamp(ht, 0, 255), idiv(u, 1024) !== idiv(u - step, 1024));
+        // a broad face needs a dot only every second or third step, each no further than its radius from the last
+        const k = idiv(rr, step);
+        dot(s, PXo, PYo, rr, clamp(br, 0, 255), clamp(ht, 0, 255), idiv(u, 1024) !== idiv(u - step, 1024), k <= 1 || idiv(u, step) % k === 0);
       }
     }
   }

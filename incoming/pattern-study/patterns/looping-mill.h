@@ -121,7 +121,7 @@ static void consts() {
     SIN[i] = q;
     SIN[i + 512] = -q;
   }
-  for (int q = 0; q < 512; q++) PROF[q] = q < 256 ? 255 - ((q * q) >> 9) : 127 - (((q - 256) * 127) >> 8);
+  for (int q = 0; q < 512; q++) PROF[q] = q < 256 ? 255 - ((q * q) >> 9) : q < 400 ? 127 - (((q - 256) * 227) >> 8) : 0;
   for (int i = 0; i <= 256; i++) RAD[i] = 154 + ((256 * isqrt(i << 8)) >> 8);
   {
     static const int32_t K[7][4] = {{0, 70, 4, 0}, {55, 150, 18, 0}, {91, 215, 52, 2}, {128, 255, 102, 12}, {164, 255, 150, 36}, {201, 255, 196, 84}, {255, 255, 236, 170}};
@@ -521,16 +521,17 @@ static void point(int i, int32_t u) {
   }
 }
 
-static void dot(int32_t x, int32_t y, int32_t r, int32_t br, int32_t ht, bool glow) {
+static void dot(int32_t x, int32_t y, int32_t r, int32_t br, int32_t ht, bool glow, bool core) {
   if (r < 150) r = 150;
-  const int32_t r2 = (r * r) >> 8, lim = r2 * 2;
+  const int32_t r2 = (r * r) >> 8, lim = r2 + ((r2 * 9) >> 4);
   const int32_t inv = (1 << 24) / r2;
-  const int32_t reach = (r * 362) >> 8;
+  const int32_t reach = (r * 320) >> 8;
   int32_t x0 = (x - reach + 128) >> 8, x1 = (x + reach - 128) >> 8, y0 = (y - reach + 128) >> 8, y1 = (y + reach - 128) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
   if (y1 > H - 1) y1 = H - 1;
+  if (!core) y1 = y0 - 1;
   for (int32_t py = y0; py <= y1; py++) {
     const int32_t dy = (py << 8) + 128 - y;
     const int32_t dy2 = (dy * dy) >> 8;
@@ -578,7 +579,7 @@ static void section(int32_t kk1, int32_t j, int32_t m) {
   const int32_t c = cosq((m >> 14) & 1023);
   int32_t ac = c < 0 ? -c : c;
   ac = ac > 10923 ? 16384 : (ac * 3) >> 1;
-  const int32_t ff = 50 + ((ac * 540) >> 14), fg = 255 - ((ac * 80) >> 14);
+  const int32_t ff = 50 + ((ac * 370) >> 14), fg = 255 - ((ac * 80) >> 14);
   if (kk1 <= 0) {
     const int32_t t = kk1 + 256;
     SF = 210 + (((ov - 210) * t) >> 8);
@@ -613,6 +614,7 @@ void draw() {
   memset(CORE, 0, NPX);
   memset(GL, 0, GW * GH * 4);
   const int32_t CR = k1 <= 0 ? 1792 + ((k1 * 1024) >> 8) : 1792 + ((k1 * 3328) >> 8);
+  const int32_t TS = ((((XR - XL) << 8) / (n - 1) + (24 << 8)) << 8) / (36 << 8);
   for (int b = 0; b < NB; b++) {
     if (!BON[b]) continue;
     const int32_t R = BR[b], V = BV[b];
@@ -626,12 +628,13 @@ void draw() {
       const int32_t ub = hi < S1 ? (hi - S0) / A : PL[i];
       const int32_t j = i == 0 ? -1 : (i - 1) / 3 + ((i - 1) % 3 == 0 ? -1 : 0);
       const int32_t pass = j + 1;
-      const int32_t rad = (RAD[A >> 4] * BS[b]) >> 8;
+      const int32_t rad = (((RAD[A >> 4] * BS[b]) >> 8) * TS) >> 8;
       const int32_t cool = ((pass * CR) >> 8) + ((4096 - A) >> 8);
       const int32_t step = clampi((rad * 230) >> 8, 154, 256);
       int32_t u = ((ua + step - 1) / step) * step;
       for (; u <= ub; u += step) {
         point(i, u);
+        if (PYo < -(4 << 8) || PYo > ((H + 4) << 8)) continue;
         const int32_t m = R + S0 + A * u;
         const int32_t nz = m >> 21;
         const int32_t sc = NOISE[nz & 1023] + (((NOISE[(nz + 1) & 1023] - NOISE[nz & 1023]) * ((m >> 13) & 255)) >> 8);
@@ -656,7 +659,8 @@ void draw() {
         section(k1, pass, m);
         rr = (rr * SF) >> 8;
         br = (br * SG) >> 8;
-        dot(PXo, PYo, rr, clampi(br, 0, 255), clampi(ht, 0, 255), u / 1024 != (u - step) / 1024);
+        const int32_t k = rr / step;
+        dot(PXo, PYo, rr, clampi(br, 0, 255), clampi(ht, 0, 255), u / 1024 != (u - step) / 1024, k <= 1 || (u / step) % k == 0);
       }
     }
   }
