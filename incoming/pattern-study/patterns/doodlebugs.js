@@ -31,7 +31,7 @@ const MAXA = 10; // ants
 const MAXG = 96; // grains in the air
 const MAXK = 8; // husks on the sand
 const SLOPE = 182; // the angle of repose as a slope, Q8 (35.4 degrees)
-const LARV = [1, 6, 12, 22, 36];
+const LARV = [0, 5, 12, 24, 36];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
 const SIN = new Int32Array(1024);
@@ -131,6 +131,14 @@ function newState() {
     row: 0,
     BH: new Int16Array(NPX), ZB: new Int16Array(NPX), WARP: new Int16Array(NPX), ALB: new Int8Array(NPX),
     RM: new Uint8Array(NPX), // how much of the wind ripples a patch still has, 255 untouched
+    // the open sand's light, kept between frames and redone for the rows that changed or when the sun moves
+    LIT: new Uint16Array(NPX), DX0: new Int16Array(H), DX1: new Int16Array(H), // each row's changed span, x0 > x1 when clean
+    // each LED's pit wall: its light, its shade from the depth, and how much of the LED the pit covers (0 none)
+    PL: new Uint16Array(NPX), PA: new Uint16Array(NPX), PC: new Uint16Array(NPX),
+    dk: new Int32Array(MAXP * 4), // each pit as the kept light has it: radius, floor, centre
+    rk: new Int32Array(10), // the ripple settings and the sun the kept light was made with
+    cgT: -9, // the tick the cloud grid was made at
+    LUT: new Int32Array(288 * 3), PLUT: new Int32Array(257 * 3), KLUT: new Int32Array(257 * 3), CC: new Int32Array(17),
     FB: new Uint8Array(NPX * 3), CG: new Int32Array(17 * 33),
   };
 }
@@ -142,7 +150,7 @@ function wantR(s, l) {
   r = (r * s.ls[l]) >> 8;
   if (s.k3 < 0) r = (r * (256 - ((s.k3 * 128) >> 8))) >> 8; // nobody to argue with: wider pits
   if (s.lf[l] > 0) r = (r * 3) >> 2;
-  return r;
+  return r > 4032 ? 4032 : r; // the distance tables stop at 15.75 LEDs
 }
 // how much of the gap to the nearest pit a pit may fill, Q8
 function capF(s) {
@@ -192,9 +200,22 @@ function leavePit(s, l, quick) {
   s.lp[l] = -1;
 }
 
+// a box of the sand changed: its light is redone at the next frame
+function dirty(s, x0, x1, y0, y1) {
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  for (let y = y0; y <= y1; y++) {
+    if (x0 < s.DX0[y]) s.DX0[y] = x0;
+    if (x1 > s.DX1[y]) s.DX1[y] = x1;
+  }
+}
+
 // a filled pit leaves a disc of smooth sand in the ripples
 function smoothDisc(s, px, py, R) {
   const r = (R >> 8) + 1, cx = px >> 8, cy = py >> 8, r2 = (R >> 4) * (R >> 4);
+  dirty(s, cx - r, cx + r, cy - r, cy + r);
   for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
     if (x < 0 || x >= W || y < 0 || y >= H) continue;
     const dx = ((x << 8) + 128 - px) >> 4, dy = ((y << 8) + 128 - py) >> 4;
@@ -240,6 +261,7 @@ function landGrain(s, g) {
     if (dx * dx + dy * dy < r * r) { s.pf[p] += 80; return; }
   }
   const cx = x >> 8, cy = y >> 8;
+  dirty(s, cx - 1, cx + 2, cy - 1, cy + 2);
   for (let oy = -1; oy < 3; oy++) for (let ox = -1; ox < 3; ox++) {
     const xx = cx + ox, yy = cy + oy;
     if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
@@ -256,6 +278,7 @@ function landGrain(s, g) {
 function plough(s, l) {
   const x = s.lx[l], y = s.ly[l];
   const cx = x >> 8, cy = y >> 8;
+  dirty(s, cx - 3, cx + 3, cy - 3, cy + 3);
   for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
     const xx = cx + ox, yy = cy + oy;
     if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
@@ -287,17 +310,17 @@ function tick(s) {
     const g = (s.wind - 70) >> 5;
     if (s.rs === 0) { s.raA = Math.min(256, s.raA + g); if ((s.tk & 3) === 0 && s.raB > 0) s.raB--; }
     else { s.raB = Math.min(256, s.raB + g); if ((s.tk & 3) === 0 && s.raA > 0) s.raA--; }
-    s.rph += s.wind >> 2;
+    s.rph = (s.rph + (s.wind >> 2)) & 65535;
   } else if ((s.tk & 63) === 0) {
     if (s.raA > 0) s.raA--;
     if (s.raB > 0) s.raB--;
   }
   // clouds drift, the sun swings
-  if ((s.tk & 63) === 0) s.cdir += rndi(41) - 20;
+  if ((s.tk & 63) === 0) s.cdir = (s.cdir + rndi(41) - 20) & 1023;
   const cs = 24 + (s.wind >> 4);
-  s.cx += (cosq(s.cdir) * cs) >> 14;
-  s.cy += (sinq(s.cdir) * cs) >> 14;
-  s.ph1 += 5; s.ph2 += 2; s.ph3 += 6;
+  s.cx = (s.cx + ((cosq(s.cdir) * cs) >> 14)) & 16777215;
+  s.cy = (s.cy + ((sinq(s.cdir) * cs) >> 14)) & 16777215;
+  s.ph1 = (s.ph1 + 5) & 65535; s.ph2 = (s.ph2 + 2) & 65535; s.ph3 = (s.ph3 + 6) & 65535;
 
   // larvae come and go with the knob, one a tick
   const want = LARV[(s.k2 + 128) >> 8];
@@ -478,15 +501,18 @@ function tick(s) {
     const y = s.row;
     s.row = (s.row + 1) % H;
     const up = y > 0 ? -W : 0, dn = y < H - 1 ? W : 0;
+    let h0 = W, h1 = -1, m0 = W, m1 = -1;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const c = BH[i];
       const lf = x > 0 ? BH[i - 1] : c, rt = x < W - 1 ? BH[i + 1] : c;
       let v = c + ((lf + rt + BH[i + up] + BH[i + dn] - 4 * c) >> 4);
       v -= v >> dec;
-      BH[i] = v;
-      if (rr) { const m = RM[i] + rr; RM[i] = m > 255 ? 255 : m; }
+      if (v !== c) { BH[i] = v; if (x < h0) h0 = x; h1 = x; }
+      if (rr && RM[i] < 255) { const m = RM[i] + rr; RM[i] = m > 255 ? 255 : m; if (x < m0) m0 = x; m1 = x; }
     }
+    if (h1 >= 0) dirty(s, h0 - 1, h1 + 1, y - 1, y + 1);
+    if (m1 >= 0) dirty(s, m0, m1, y, y);
   }
 }
 
@@ -525,6 +551,8 @@ export function update(dt, input, params) {
       s.RM[i] = 255;
       s.ALB[i] = ((vnoise(xq, yq, 2, s.seed + 2) * 3) >> 5) + (vnoise(xq, yq, 4, s.seed + 3) >> 4) - 19;
     }
+    s.DX0.fill(0); s.DX1.fill(W - 1);
+    s.rk[0] = -1;
     s.az0 = rndi(1024); s.ph1 = rndi(65536); s.ph2 = rndi(65536); s.ph3 = rndi(65536);
     s.cdir = rndi(1024); s.cx = rndi(1 << 20); s.cy = rndi(1 << 20);
     s.gustT = 600 + rndi(2400); s.wind = 18;
@@ -571,25 +599,60 @@ export function draw(display, params) {
   // light past the flat's share goes toward white, not toward a deeper yellow
   const over = 256 - litF < 32 ? 32 : 256 - litF;
   const HR = idiv((248 - TR) * 256, over), HG = idiv((244 - TG) * 256, over), HB = idiv((234 - TB) * 256, over);
-  // cloud shadows: value noise over a grid of 4-LED steps, two octaves
+  // cloud shadows: value noise over a grid of 4-LED steps, two octaves, made every fourth tick
   const cov = 70 + ((sinq(s.ph3 >> 6) * 24) >> 14);
   const thr = 255 - cov;
+  if (s.tk - s.cgT >= 4 || s.tk < s.cgT) {
+  s.cgT = s.tk;
   for (let gy = 0; gy < 33; gy++) for (let gx = 0; gx < 17; gx++) {
     const xq = (gx << 10) + s.cx, yq = (gy << 10) + s.cy;
     const v = (vnoise(xq, yq, 5, s.seed + 7) * 2 + vnoise(xq, yq, 4, s.seed + 8)) / 3 | 0;
     const m = v - thr;
     CG[gy * 17 + gx] = m <= -24 ? 256 : m >= 24 ? 150 : 256 - (((m + 24) * 106) / 48 | 0);
   }
+  }
   // ripples, two sets
   const kAx = (46 * cosq(s.rdA)) >> 14, kAy = (46 * sinq(s.rdA)) >> 14;
   const kBx = (46 * cosq(s.rdB)) >> 14, kBy = (46 * sinq(s.rdB)) >> 14;
   const aA = (11 * s.raA) >> 8, aB = (11 * s.raB) >> 8;
   const rp = s.rph >> 8;
+  const rk = s.rk;
+  if (rk[0] !== aA || rk[1] !== aB || rk[2] !== rp || rk[3] !== kAx || rk[4] !== kAy || rk[5] !== kBx || rk[6] !== kBy ||
+      rk[7] !== Lx || rk[8] !== Ly || rk[9] !== Lz) {
+    rk[0] = aA; rk[1] = aB; rk[2] = rp; rk[3] = kAx; rk[4] = kAy; rk[5] = kBx; rk[6] = kBy; rk[7] = Lx; rk[8] = Ly; rk[9] = Lz;
+    s.DX0.fill(0); s.DX1.fill(W - 1);
+  }
+  // the pits as they will be drawn: the radius in eighths of an LED and the floor in eighths of a height step,
+  // so a pit is drawn again only when it has changed by that much
+  const dk = s.dk;
+  for (let p = 0; p < MAXP; p++) {
+    let R = 0, zq = 0, X = 0, Y = 0;
+    if (s.pa[p]) {
+      const Rr = s.pr[p] & ~31;
+      if (Rr >= 256) {
+        const zf = (((s.pf[p] >> 4) - ((Rr * SLOPE) >> 10)) >> 3) << 3;
+        if (zf < -1) { R = Rr; zq = zf; X = s.px[p]; Y = s.py[p]; }
+      }
+    }
+    const k = p * 4;
+    if (R !== dk[k] || zq !== dk[k + 1] || X !== dk[k + 2] || Y !== dk[k + 3]) {
+      if (dk[k]) dirty(s, (dk[k + 2] - dk[k]) >> 8, (dk[k + 2] + dk[k]) >> 8, (dk[k + 3] - dk[k]) >> 8, (dk[k + 3] + dk[k]) >> 8);
+      if (R) dirty(s, (X - R) >> 8, (X + R) >> 8, (Y - R) >> 8, (Y + R) >> 8);
+      dk[k] = R; dk[k + 1] = zq; dk[k + 2] = X; dk[k + 3] = Y;
+    }
+  }
 
-  // the open sand
+  // the light on the rows that changed: the open sand from the height map's slope and the ripples',
+  // then each pit across the row, nearest surface first
+  const LIT = s.LIT, PL = s.PL, PA = s.PA, PC = s.PC, DX0 = s.DX0, DX1 = s.DX1, CC = s.CC;
+  const LUT = s.LUT, PLUT = s.PLUT, KLUT = s.KLUT;
+  const L8 = Lz << 8;
+  const ua = ux << 8, ub = uy << 8;
   for (let y = 0; y < H; y++) {
-    const gy = y >> 2, fy = (y & 3) << 6;
-    for (let x = 0; x < W; x++) {
+    const sa = DX0[y], sb = DX1[y];
+    if (sa > sb) continue;
+    DX0[y] = W; DX1[y] = -1;
+    for (let x = sa; x <= sb; x++) {
       const i = y * W + x;
       const c = BH[i];
       const lf = x > 0 ? BH[i - 1] : c, rt = x < W - 1 ? BH[i + 1] : c;
@@ -608,38 +671,27 @@ export function draw(display, params) {
       }
       let g2 = (gxs * gxs + gys * gys) >> 8;
       if (g2 > 255) g2 = 255;
-      let lit = (((Lz << 8) - gxs * Lx - gys * Ly) >> 8) * INVN[g2] >> 16; // Q8
-      if (lit < 0) lit = 0;
-      const gx = x >> 2, fx = (x & 3) << 6;
-      const c0 = CG[gy * 17 + gx], c1 = CG[gy * 17 + gx + 1], c2 = CG[(gy + 1) * 17 + gx], c3 = CG[(gy + 1) * 17 + gx + 1];
-      const ct = c0 + (((c1 - c0) * fx) >> 8), cb = c2 + (((c3 - c2) * fx) >> 8);
-      const cl = ct + (((cb - ct) * fy) >> 8);
-      const le = (lit * cl) >> 8;
-      const a = 256 + ALB[i];
-      let r = (((SR * le) >> 8) + KR) * a >> 8, g = (((SG * le) >> 8) + KG) * a >> 8, b = (((SB * le) >> 8) + KB) * a >> 8;
-      const q = i * 3;
-      FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = b > 255 ? 255 : b;
-      ZB[i] = 32767;
+      let lit = ((L8 - gxs * Lx - gys * Ly) >> 8) * INVN[g2] >> 16; // Q8
+      if (lit < 0) lit = 0; else if (lit > 256) lit = 256;
+      // the grain of the sand: a little more or less of the sun's light
+      LIT[i] = (lit * (256 + ALB[i])) >> 8;
+      ZB[i] = 32767; PC[i] = 0;
     }
-  }
-
-  // the pits
-  for (let p = 0; p < MAXP; p++) {
-    if (!s.pa[p]) continue;
-    const R = s.pr[p];
-    if (R < 256) continue;
-    const D = (R * SLOPE) >> 10;
-    const zf = -D + (s.pf[p] >> 4);
-    if (zf >= -1) continue;
-    const R2 = R * R;
-    const px = s.px[p], py = s.py[p];
-    let x0 = (px - R) >> 8, x1 = (px + R) >> 8, y0 = (py - R) >> 8, y1 = (py + R) >> 8;
-    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > W - 1) x1 = W - 1; if (y1 > H - 1) y1 = H - 1;
-    const invR = idiv(16777216, R);
-    for (let y = y0; y <= y1; y++) {
-      const dy = (y << 8) + 128 - py, dy2 = dy * dy;
-      const gy = y >> 2, fy = (y & 3) << 6;
-      for (let x = x0; x <= x1; x++) {
+    for (let p = 0; p < MAXP; p++) {
+      const k = p * 4, R = dk[k];
+      if (!R) continue;
+      const py = dk[k + 3], dy = (y << 8) + 128 - py;
+      if (dy >= R || dy <= -R) continue;
+      const zf = dk[k + 1], px = dk[k + 2];
+      const R2 = R * R, dy2 = dy * dy;
+      let x0 = (px - R) >> 8, x1 = (px + R) >> 8;
+      if (x0 < sa) x0 = sa; if (x1 > sb) x1 = sb;
+      if (x0 > x1) continue;
+      const invR = idiv(16777216, R);
+      // the sun-ward and across projections step along the row
+      const dx0 = (x0 << 8) + 128 - px;
+      let aq = dx0 * ux + dy * uy, bq = dy * ux - dx0 * uy;
+      for (let x = x0; x <= x1; x++, aq += ua, bq -= ub) {
         const dx = (x << 8) + 128 - px;
         const d2 = dx * dx + dy2;
         if (d2 >= R2) continue;
@@ -661,7 +713,7 @@ export function draw(display, params) {
         let lit = lq >> 4;
         if (lit < 0) lit = 0;
         // the rim's shadow, with half an LED of penumbra
-        const a = (dx * ux + dy * uy) >> 14, b = (dy * ux - dx * uy) >> 14;
+        const a = aq >> 14, b = bq >> 14;
         let ci = ((b < 0 ? -b : b) * invR) >> 16;
         if (ci > 256) ci = 256;
         const t = ((R * CIRC[ci]) >> 8) - a;
@@ -669,42 +721,62 @@ export function draw(display, params) {
         const m = ((t * tanE) >> 8) - dep;
         const sf = m >= 128 ? 256 : m <= -128 ? 0 : m + 128;
         lit = (lit * sf) >> 8;
-        const gx = x >> 2, fx = (x & 3) << 6;
-        const c0 = CG[gy * 17 + gx], c1 = CG[gy * 17 + gx + 1], c2 = CG[(gy + 1) * 17 + gx], c3 = CG[(gy + 1) * 17 + gx + 1];
-        const ct = c0 + (((c1 - c0) * fx) >> 8), cb = c2 + (((c3 - c2) * fx) >> 8);
-        const cl = ct + (((cb - ct) * fy) >> 8);
-        const le = (lit * cl) >> 8;
         let amb = 256 - (dep >> 3);
         if (amb < 120) amb = 120;
-        const al = 256 + ALB[i];
-        let r, g, bb;
-        if (le > litF) {
-          const e = le - litF;
-          const ka = 256 - amb;
-          r = (TR - ((KR * ka) >> 8) + ((HR * e) >> 8)) * al >> 8;
-          g = (TG - ((KG * ka) >> 8) + ((HG * e) >> 8)) * al >> 8;
-          bb = (TB - ((KB * ka) >> 8) + ((HB * e) >> 8)) * al >> 8;
-        } else {
-          r = (((SR * le) >> 8) + ((KR * amb) >> 8)) * al >> 8;
-          g = (((SG * le) >> 8) + ((KG * amb) >> 8)) * al >> 8;
-          bb = (((SB * le) >> 8) + ((KB * amb) >> 8)) * al >> 8;
-        }
-        if (r > 255) r = 255; if (g > 255) g = 255; if (bb > 255) bb = 255;
-        const q = i * 3;
         const cov = R - SQT[j];
-        if (cov < 256) {
-          // the last LED inside the rim takes its share of the sand outside
-          FB[q] = FB[q] + (((r - FB[q]) * cov) >> 8);
-          FB[q + 1] = FB[q + 1] + (((g - FB[q + 1]) * cov) >> 8);
-          FB[q + 2] = FB[q + 2] + (((bb - FB[q + 2]) * cov) >> 8);
-        } else { FB[q] = r; FB[q + 1] = g; FB[q + 2] = bb; }
+        PL[i] = lit > 256 ? 256 : lit; PA[i] = amb; PC[i] = cov < 256 ? cov : 256;
       }
     }
-    // the larva's jaws at the bottom while it throws
-    if (s.pw[p] > 0 && s.po[p] >= 0) {
-      const cx = px >> 8, cy = py >> 8;
-      darken(FB, cx, cy, 90); darken(FB, cx + 1, cy, 140);
+  }
+  // the sand's colour for each amount of light, Q8; in a pit, the sun's part and the sky's part, which the depth dims
+  for (let le = 0; le < 288; le++) {
+    const r = ((SR * le) >> 8) + KR, g = ((SG * le) >> 8) + KG, b = ((SB * le) >> 8) + KB;
+    LUT[le * 3] = r > 255 ? 255 : r; LUT[le * 3 + 1] = g > 255 ? 255 : g; LUT[le * 3 + 2] = b > 255 ? 255 : b;
+  }
+  for (let v = 0; v <= 256; v++) {
+    const q = v * 3;
+    if (v > litF) {
+      // light past the flat's share goes toward white
+      const e = v - litF;
+      PLUT[q] = TR - KR + ((HR * e) >> 8); PLUT[q + 1] = TG - KG + ((HG * e) >> 8); PLUT[q + 2] = TB - KB + ((HB * e) >> 8);
+    } else {
+      PLUT[q] = (SR * v) >> 8; PLUT[q + 1] = (SG * v) >> 8; PLUT[q + 2] = (SB * v) >> 8;
     }
+    KLUT[q] = (KR * v) >> 8; KLUT[q + 1] = (KG * v) >> 8; KLUT[q + 2] = (KB * v) >> 8;
+  }
+
+  // every LED: the kept light under this frame's cloud
+  for (let y = 0; y < H; y++) {
+    const fy = (y & 3) << 6;
+    const r0 = (y >> 2) * 17, r1 = r0 + 17;
+    // the cloud grid down the columns for this row, then across each LED
+    for (let gx = 0; gx < 17; gx++) CC[gx] = CG[r0 + gx] + (((CG[r1 + gx] - CG[r0 + gx]) * fy) >> 8);
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const gx = x >> 2;
+      const cl = CC[gx] + (((CC[gx + 1] - CC[gx]) * ((x & 3) << 6)) >> 8);
+      const u = ((LIT[i] * cl) >> 8) * 3;
+      let r = LUT[u], g = LUT[u + 1], b = LUT[u + 2];
+      const cov = PC[i];
+      if (cov) {
+        // inside a pit, on fresh sand: its wall's light, and the sky's, darkened by the depth
+        const up = ((PL[i] * cl) >> 8) * 3, uk = PA[i] * 3;
+        let pr = PLUT[up] + KLUT[uk], pg = PLUT[up + 1] + KLUT[uk + 1], pb = PLUT[up + 2] + KLUT[uk + 2];
+        if (pr > 255) pr = 255; if (pg > 255) pg = 255; if (pb > 255) pb = 255;
+        if (cov < 256) {
+          // the last LED inside the rim takes its share of the sand outside
+          r += ((pr - r) * cov) >> 8; g += ((pg - g) * cov) >> 8; b += ((pb - b) * cov) >> 8;
+        } else { r = pr; g = pg; b = pb; }
+      }
+      const q = i * 3;
+      FB[q] = r; FB[q + 1] = g; FB[q + 2] = b;
+    }
+  }
+  // the larvae's jaws at the bottom while they throw
+  for (let p = 0; p < MAXP; p++) {
+    if (!s.pa[p] || s.pw[p] <= 0 || s.po[p] < 0) continue;
+    const cx = s.px[p] >> 8, cy = s.py[p] >> 8;
+    darken(FB, cx, cy, 90); darken(FB, cx + 1, cy, 140);
   }
 
   // husks, ants and flying grains, each with a shadow cast away from the sun
