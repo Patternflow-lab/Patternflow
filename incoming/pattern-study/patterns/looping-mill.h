@@ -171,7 +171,7 @@ static void layout() {
   const int32_t a1 = ((r0 - 256) * 3) >> 2;
   A1 = a1 < 1280 ? a1 : 1280;
   for (int j = 0; j < n - 1; j++) {
-    LMAX[j] = (((37 << 8) - r0 + ((201 * A1) >> 8)) * 462) >> 8;
+    LMAX[j] = (((54 << 8) - r0 + ((201 * A1) >> 8)) * 462) >> 8;
     LS[j] = 0;
     LOWN[j] = 0;
   }
@@ -232,7 +232,7 @@ static bool areas() {
   const int32_t key = k3 * 8 + n;
   if (key == akey) return false;
   akey = key;
-  const int32_t keep = 65536 - 15729 - ((k3 * 7864) >> 8);
+  const int32_t keep = 65536 - 15729 - ((k3 * 10500) >> 8);
   AR[0] = A0;
   for (int j = 0; j < n; j++) AR[j + 1] = (AR[j] * keep) >> 16;
   return true;
@@ -283,7 +283,7 @@ static void tick() {
   }
   path();
   const int32_t sl = k4 + 256;
-  const int32_t kp = 900 - ((sl * 650) >> 9);
+  const int32_t kp = 900 - ((sl * 650) >> 9) + (sl < 128 ? (128 - sl) * 4 : 0);
   for (int b = 0; b < NB; b++) {
     ENG[b] = 0;
     if (!BON[b]) continue;
@@ -550,7 +550,7 @@ static void dot(int32_t x, int32_t y, int32_t r, int32_t br, int32_t ht, bool gl
   }
   if (glow) {
     const int32_t gx = x >> 9, gy = y >> 9;
-    const int32_t g = (TI[ht] * br * 27) >> 10;
+    const int32_t g = (TI[ht] * br * 33) >> 10;
     if (gx >= 3 && gx < GW - 3 && gy >= 3 && gy < GH - 3) {
       int32_t* base = GL + gy * GW + gx;
       for (int t = 0; t < NGK; t++) base[GKO[t]] += (g * GKW[t]) >> 8;
@@ -635,7 +635,7 @@ void draw() {
         const int32_t m = R + S0 + A * u;
         const int32_t nz = m >> 21;
         const int32_t sc = NOISE[nz & 1023] + (((NOISE[(nz + 1) & 1023] - NOISE[nz & 1023]) * ((m >> 13) & 255)) >> 8);
-        int32_t br = 120 + ((sc * 135) >> 8);
+        int32_t br = 150 + ((sc * 105) >> 8);
         int32_t ht = BT[b] - cool - ((((V - m) >> 12) * rdk) >> 16);
         if (sc < 80) {
           br -= ((80 - sc) * 5) >> 2;

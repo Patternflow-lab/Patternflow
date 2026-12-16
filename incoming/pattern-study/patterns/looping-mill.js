@@ -147,7 +147,7 @@ function layout(s) {
   s.A1 = a1 < 1280 ? a1 : 1280;
   for (let j = 0; j < n - 1; j++) {
     // the most slack a loop may hold: enough to hang 37 LEDs deep
-    s.LMAX[j] = (((37 << 8) - r0 + ((201 * s.A1) >> 8)) * 462) >> 8;
+    s.LMAX[j] = (((54 << 8) - r0 + ((201 * s.A1) >> 8)) * 462) >> 8;
     s.LS[j] = 0;
     s.LOWN[j] = 0;
   }
@@ -200,7 +200,7 @@ function areas(s) {
   const key = s.k3 * 8 + s.n;
   if (key === s.akey) return false;
   s.akey = key;
-  const keep = 65536 - 15729 - ((s.k3 * 7864) >> 8); // the area a stand leaves, Q16: 0.88 to 0.64
+  const keep = 65536 - 15729 - ((s.k3 * 10500) >> 8); // the area a stand leaves, Q16: 0.92 to 0.60
   s.AR[0] = A0;
   for (let j = 0; j < s.n; j++) s.AR[j + 1] = (s.AR[j] * keep) >> 16;
   return true;
@@ -249,7 +249,7 @@ function tick(s) {
   const SST = s.SST;
   // the looper's target and its grip from the slack knob
   const sl = s.k4 + 256; // 0..512
-  const kp = 900 - ((sl * 650) >> 9);
+  const kp = 900 - ((sl * 650) >> 9) + (sl < 128 ? (128 - sl) * 4 : 0);
   // which stands each billet is in
   const eng = new Int32Array(NB);
   for (let b = 0; b < NB; b++) {
@@ -487,7 +487,7 @@ function dot(s, x, y, r, br, ht, glow) {
   }
   if (glow) {
     const gx = x >> 9, gy = y >> 9;
-    const g = (TI[ht] * br * 27) >> 10;
+    const g = (TI[ht] * br * 33) >> 10;
     const GL = s.GL;
     if (gx >= 3 && gx < GW - 3 && gy >= 3 && gy < GH - 3) {
       const base = gy * GW + gx;
@@ -564,7 +564,7 @@ export function draw(display, params) {
         // scale on the surface
         const nz = m >> 21;
         const sc = NOISE[nz & 1023] + (((NOISE[(nz + 1) & 1023] - NOISE[nz & 1023]) * ((m >> 13) & 255)) >> 8);
-        let br = 120 + ((sc * 135) >> 8);
+        let br = 150 + ((sc * 105) >> 8);
         let ht = s.BT[b] - cool - ((((V - m) >> 12) * rdk) >> 16);
         if (sc < 80) { br -= ((80 - sc) * 5) >> 2; ht -= (80 - sc) >> 2; }
         // the cold bands, and the cooler crop at the head and the tail
