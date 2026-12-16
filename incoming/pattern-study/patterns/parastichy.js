@@ -24,11 +24,10 @@
 
 const W = 64, H = 128, NPX = W * H;
 const MAXB = 2048, MASK = MAXB - 1;
-const CS = 201, CS8 = CS * 256, HALF8 = CS8 >> 1; // the stem's girth, LED of surface
+const SR = 28; // the stem's radius, LED: it stands 56 across with 4 dark LEDs either side
+const CS = 176, CS8 = CS * 256, HALF8 = CS8 >> 1; // its girth, LED of surface
 const Y0_8 = -12 * 256, YEND8 = (H + 16) * 256; // where a bud appears and where it is let go
-const NC = 120; // candidate places tried round the tip per bud
 const V8 = 1024; // growth, Q8 LED a second
-const BIG = 0x3fffffff;
 const LX = -115, LY = -141, LZ = 179; // the light, Q8
 const STRIPES = 13;
 
@@ -54,7 +53,7 @@ const isqrt = (n) => {
 const NZ = new Int32Array(257);
 for (let i = 0; i <= 256; i++) NZ[i] = isqrt((256 - i) * 256);
 // the inhibition a bud puts on a place at distance^2/s^2 = i/256: 1 / (q + 0.05)^1.5, Q16, cut at q = 16
-const F = new Int32Array(4096);
+const F = new Int32Array(4097);
 for (let i = 0; i < 4096; i++) {
   const m = i + 13;
   const v = Math.floor(4294967296 / (m * isqrt(m << 8)));
@@ -71,73 +70,144 @@ for (let i = 0; i <= 256; i++) {
   for (let k = 0; k < 4; k++) p = (p * p) >> 8;
   SPEC[i] = p;
 }
-// every column of the panel: where on the stem's girth it looks (Q8 LED of surface, 0 at the front) and how the light falls there
-const UX8 = new Int32Array(W), CA = new Int32Array(W), CB = new Int32Array(W);
+// every column of the panel: where on the stem's girth it looks, Q8 LED of surface, 0 at the front, and far off the girth beside the stem
+const UX8 = new Int32Array(W);
 for (let x = 32; x < W; x++) {
-  const t = (2 * x - 63) * 256; // sin theta, Q14
+  if (2 * x - 63 > 2 * SR) { UX8[x] = 1 << 20; UX8[63 - x] = -(1 << 20); continue; }
+  const t = Math.floor(((2 * x - 63) * 8192) / SR); // sin theta, Q14
   let a = 0;
   while (SIN[a + 1] <= t) a++;
   const frac = Math.floor(((t - SIN[a]) << 8) / (SIN[a + 1] - SIN[a]));
-  const u8 = Math.floor(((a << 8) + frac) * 201 / 1024);
+  const u8 = Math.floor(((a << 8) + frac) * CS / 1024);
   UX8[x] = u8;
   UX8[63 - x] = -u8;
-  const c14 = isqrt(268435456 - t * t);
-  const s8 = t >> 6, c8 = c14 >> 6;
-  CA[x] = (LX * c8 - LZ * s8) >> 8;
-  CB[x] = (LX * s8 + LZ * c8) >> 8;
-  CA[63 - x] = (LX * c8 + LZ * s8) >> 8;
-  CB[63 - x] = (-LX * s8 + LZ * c8) >> 8;
 }
+
+// a circle's half width by height, Q8 of its radius: HW[k] = sqrt(1 - (k/64)^2)
+const HW = new Int32Array(65);
+for (let k = 0; k <= 64; k++) HW[k] = isqrt((4096 - k * k) * 16);
+// the first column that looks at or right of u LED of surface, u = -52..52
+const XU = new Int32Array(105);
+for (let u = -52; u <= 52; u++) {
+  let x = 0;
+  while (x < W && UX8[x] < u * 256) x++;
+  XU[u + 52] = x;
+}
+// a scale's light falling to its seam, by r^2 over (s/2)^2 in Q8
+const ED = new Int32Array(257);
+for (let q = 0; q <= 256; q++) {
+  const t = q < 140 ? 256 : Math.floor(((256 - q) * 256) / 116);
+  ED[q] = (t * (512 - t)) >> 8;
+}
+// the light on a scale in 29 levels, close together near the top where the highlight is: the level of a light term 0..256, and the light term a level stands for
+const LI = new Int32Array(257), LV = new Int32Array(32);
+for (let i = 0; i <= 256; i++) LI[i] = i < 192 ? i >> 4 : 12 + ((i - 192) >> 2);
+for (let l = 0; l < 32; l++) {
+  const v = l < 12 ? (l << 4) + 8 : 192 + ((l - 12) << 2) + 2;
+  LV[l] = v > 256 ? 256 : v;
+}
+// a scale seen from its bud, nx and ny in 1/32 of a half spacing: its light level, the fall to the seam and r^2,
+// packed as level | fall << 5 | r^2 << 14, or -1 past the rim
+const TN = 68, TO = 34;
+const TAB = new Int32Array(TN * TN);
+for (let ty = 0; ty < TN; ty++) {
+  for (let tx = 0; tx < TN; tx++) {
+    const nx = ((tx - TO) << 3) + 4, ny = ((ty - TO) << 3) + 4;
+    const qn = (nx * nx + ny * ny) >> 8;
+    if (qn >= 256) { TAB[ty * TN + tx] = -1; continue; }
+    let lit = (nx * LX + NZ[qn] * LZ + ny * LY) >> 8;
+    lit = lit < 0 ? 0 : lit > 256 ? 256 : lit;
+    TAB[ty * TN + tx] = LI[lit] | (ED[qn] << 5) | (qn << 14);
+  }
+}
+// the stem's own roundness, lit from the left: brightness by column, Q8
+const CSH = new Int32Array(W);
+for (let x = 0; x < W; x++) {
+  const e = 2 * x - 63;
+  if (e > 2 * SR || e < -2 * SR) continue;
+  const t = Math.floor((e * 8192) / SR);
+  const c14 = isqrt(268435456 - t * t);
+  const v = (LX * (t >> 6) + LZ * (c14 >> 6)) >> 8;
+  CSH[x] = 56 + Math.floor(((v < 0 ? 0 : v) * 200) / 213); // 213 is the light's length
+}
+// a scale's own tone, one of eight, a little brighter on five of every thirteen buds so the spirals they make stand out,
+// times the stem's roundness: by tone and column, Q8
+const KT = new Int32Array(16 * W);
+for (let l = 0; l < 16; l++) for (let x = 0; x < W; x++) KT[l * W + x] = (((l < 8 ? 172 : 196) + ((l & 7) << 3)) * CSH[x]) >> 8;
+const NB = 400; // nearby buds a budding looks at
+const NC1 = 40; // coarse places round the tip, then nine fine ones round the best
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rndi = (n) => ((rnd32() >>> 16) * n) >>> 16;
 
 function newState() {
   return {
-    bu: new Int32Array(MAXB), bb: new Int32Array(MAXB), bf: new Uint8Array(MAXB), bt: new Uint8Array(MAXB),
+    bu: new Int32Array(MAXB), bb: new Int32Array(MAXB), bt: new Uint8Array(MAXB),
     head: 0, tail: 0, odo: 0, rem: 0, gap: 0, ev: 0,
     ph1: rnd32(), ph2: rnd32(), sg: 0,
     k1: 0, k3: 0, k4: 0, nw: 0, started: false,
-    d1: new Int32Array(NPX), d2: new Int32Array(NPX), id: new Int16Array(NPX),
-    rr: new Int32Array(H), rg: new Int32Array(H), rb: new Int32Array(H), ro: new Int32Array(H),
+    cov: new Uint8Array(NPX), col: new Int32Array(NPX), fr: 0, nbu: new Int32Array(NB), nby: new Int32Array(NB), uxs: new Int32Array(W),
+    yb: -1, lut: new Int32Array(H * 32), ro: new Int32Array(H), rc: new Int32Array(H), rl: new Int32Array(H),
   };
 }
 
 // the scale spacing in Q4 LED, from Budding and the wander
 function spacing(s) {
-  let s4 = (176 * EXP2[s.k1 + 256]) >> 16;
+  let s4 = (188 * EXP2[256 + (s.k1 < 0 ? (s.k1 * 154) >> 8 : s.k1)]) >> 16; // 0.66 to 2 times
   const w = 256 + ((SIN[s.ph1 >>> 22] * 34) >> 14) + ((SIN[s.ph2 >>> 22] * 22) >> 14);
   return (s4 * w) >> 8;
+}
+
+// the press nw evenly spaced buds at u0 would feel from the buds nearby
+function press(s, u0, n, inv, r4) {
+  const nw = s.nw, r8 = r4 * 2;
+  let e = 0;
+  for (let k = 0; k < nw; k++) {
+    const uk = u0 + Math.floor((k * CS8) / nw);
+    for (let m = 0; m < n; m++) {
+      let dx = uk - s.nbu[m];
+      dx -= dx > HALF8 ? CS8 : 0;
+      dx += dx < -HALF8 ? CS8 : 0;
+      let a = dx >> 4;
+      a = a < 0 ? -a : a;
+      a = a > r8 ? r8 : a;
+      let q = ((a * a + s.nby[m]) * inv) >> 16;
+      q = q > 4096 ? 4096 : q;
+      e += a <= r4 ? F[q] : 0;
+    }
+  }
+  return e;
 }
 
 // one budding: nw buds round the tip, at the evenly spaced places where the buds nearby press least
 function bud(s, s4) {
   const nw = s.nw;
   const inv = Math.floor(16777216 / (s4 * s4));
-  const reach = s4 * 48; // three spacings, Q8
-  const r4 = s4 * 4; // four spacings, Q4
+  const reach = s4 * 40; // two and a half spacings, Q8
+  const r4 = s4 * 4;
   const span = Math.floor(CS8 / nw);
+  let n = 0;
+  for (let j = s.tail; j !== s.head && n < NB; ) {
+    j = (j - 1) & MASK;
+    const dy = (s.odo - s.bb[j]) | 0;
+    if (dy > reach) break;
+    const dy4 = dy >> 4;
+    s.nbu[n] = s.bu[j];
+    s.nby[n] = dy4 * dy4;
+    n++;
+  }
   let best = 0x7fffffff, bc = 0;
-  for (let c = 0; c < NC; c++) {
-    const u0 = Math.floor((c * span) / NC);
-    let e = 0;
-    let j = s.tail, n = 0;
-    while (j !== s.head && n < 400) {
-      j = (j - 1) & MASK;
-      const dy = Y0_8 - (Y0_8 + ((s.odo - s.bb[j]) | 0));
-      if (-dy > reach) break;
-      n++;
-      const dy4 = dy >> 4;
-      for (let k = 0; k < nw; k++) {
-        let dx = u0 + Math.floor((k * CS8) / nw) - s.bu[j];
-        dx = ((dx % CS8) + CS8) % CS8;
-        if (dx > HALF8) dx -= CS8;
-        const dx4 = dx >> 4;
-        if (dx4 > r4 || dx4 < -r4) continue;
-        const q = ((dx4 * dx4 + dy4 * dy4) * inv) >> 16;
-        if (q < 4096) e += F[q];
-      }
-    }
+  for (let c = 0; c < NC1; c++) {
+    const u0 = Math.floor((c * span) / NC1);
+    const e = press(s, u0, n, inv, r4);
+    if (e < best) { best = e; bc = u0; }
+  }
+  const st = Math.floor(span / NC1);
+  const b0 = bc;
+  for (let f = 0; f < 9; f++) {
+    if (f === 4) continue;
+    const u0 = b0 + (((f - 4) * st) >> 2);
+    const e = press(s, u0, n, inv, r4);
     if (e < best) { best = e; bc = u0; }
   }
   const amp = (s4 * 16 * ((s.k4 + 256) >> 1)) >> 9;
@@ -148,8 +218,7 @@ function bud(s, s4) {
     u = ((u % CS8) + CS8) % CS8;
     s.bu[s.tail] = u;
     s.bb[s.tail] = (s.odo - s.gap) | 0;
-    s.bf[s.tail] = s.ev % STRIPES;
-    s.bt[s.tail] = rndi(64);
+    s.bt[s.tail] = rndi(8) + (s.ev % STRIPES < 5 ? 8 : 0);
     s.tail = (s.tail + 1) & MASK;
   }
   s.ev = (s.ev + 1) % 65536;
@@ -209,99 +278,118 @@ export function update(dt, input, params) {
   step(s, us);
 }
 
+// the stem's colour down its length: young jade at the tip, deep green, gold, and below the bloom line dark bronze round open cups;
+// each row keeps its colour at the 29 light levels, packed r | g << 8 | b << 16, and the size of its cups
+function paint(s) {
+  const yb = 140 - (((s.k3 + 256) * 100) >> 9);
+  if (yb === s.yb) return;
+  s.yb = yb;
+  for (let y = 0; y < H; y++) {
+    const a = y < yb - 46 ? 0 : y > yb ? 256 : ((y - yb + 46) * 256) / 46 | 0;
+    const o = y < yb ? 0 : y > yb + 24 ? 256 : ((y - yb) * 256) / 24 | 0;
+    let r = 120 - ((y * 2 * 90) >> 8), g = 220 - ((y * 2 * 70) >> 8), b = 150 - ((y * 2 * 60) >> 8);
+    r += ((230 - r) * a) >> 8; g += ((160 - g) * a) >> 8; b += ((40 - b) * a) >> 8;
+    r += ((110 - r) * o) >> 8; g += ((52 - g) * o) >> 8; b += ((30 - b) * o) >> 8;
+    for (let l = 0; l < 32; l++) {
+      const v = LV[l], d = 40 + ((v * 215) >> 8), h = SPEC[v];
+      let cr = (r * d + 120 * h) >> 8, cg = (g * d + 130 * h) >> 8, cb = (b * d + 110 * h) >> 8;
+      cr = cr > 255 ? 255 : cr; cg = cg > 255 ? 255 : cg; cb = cb > 255 ? 255 : cb;
+      s.lut[y * 32 + l] = cr | (cg << 8) | (cb << 16);
+    }
+    const cup = o === 0 ? 0 : 20 + ((o * 44) >> 8); // the cup's r^2, Q8 of the dome's
+    s.ro[y] = cup;
+    s.rc[y] = Math.floor(65536 / (cup + 1));
+    s.rl[y] = cup;
+  }
+}
+
+const CUPUP = 7; // the cup's centre above the bud's, 1/32 of the dome's radius
+
 export function draw(display, params) {
   if (!params.st || !params.st.started) update(0, null, params);
   const s = params.st;
-  const { d1, d2, id } = s;
-  d1.fill(BIG); d2.fill(BIG); id.fill(-1);
+  const { cov, col, lut } = s;
+  paint(s);
+  // every other row is drawn afresh each frame, the first frame all of them; the stem moves an eighth of an LED a frame
+  const par = s.fr & 1, dy = s.fr === 0 ? 1 : 2;
+  s.fr = (s.fr & 1) + 1; // 0, then 1, 2, 1, 2
+  for (let y = dy === 1 ? 0 : par; y < H; y += dy) col.fill(0, y * W, y * W + W);
+  // each bud on the front of the stem is a dome two thirds of a spacing across, the oldest drawn first and each LED
+  // taken by the first dome to cover it, so every older scale lies over the base of the younger ones above it
+  cov.fill(0);
   const s4 = spacing(s);
-  const rb8 = (s4 * 230) >> 4; // splat reach, Q8
-  const front = (CS8 >> 2) + rb8;
+  const rd8 = (s4 * 160) >> 4; // the dome's radius, Q8 LED
+  const ird = Math.floor(16777216 / rd8);
+  const inv1 = Math.floor(524288 / rd8); // Q8 LED to the scale table's 32 steps a radius, Q14
+  const front = (CS8 >> 2) + rd8;
+  const uxs = s.uxs;
+  for (let x = 0; x < W; x++) uxs[x] = UX8[x] * inv1;
   for (let j = s.head; j !== s.tail; j = (j + 1) & MASK) {
     let ur = s.bu[j];
     if (ur > HALF8) ur -= CS8;
     if (ur > front || ur < -front) continue;
     const by8 = Y0_8 + ((s.odo - s.bb[j]) | 0);
-    let y0 = (by8 - rb8) >> 8, y1 = (by8 + rb8) >> 8;
+    let y0 = (by8 - rd8) >> 8, y1 = (by8 + rd8) >> 8;
     if (y1 < 0 || y0 >= H) continue;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
-    let x0 = 0;
-    while (x0 < W && UX8[x0] < ur - rb8) x0++;
-    let x1 = x0;
-    while (x1 < W && UX8[x1] <= ur + rb8) x1++;
-    for (let y = y0; y <= y1; y++) {
-      const dy4 = ((y << 8) + 128 - by8) >> 4;
-      const dyy = dy4 * dy4;
-      const row = y * W;
-      for (let x = x0; x < x1; x++) {
-        const dx4 = (UX8[x] - ur) >> 4;
-        const d = dx4 * dx4 + dyy;
-        const i = row + x;
-        if (d < d1[i]) { d2[i] = d1[i]; d1[i] = d; id[i] = j; }
-        else if (d < d2[i]) d2[i] = d;
+    const kt = s.bt[j] * W, pus = ur * inv1;
+    if (dy === 2 && (y0 & 1) !== par) y0++;
+    for (let y = y0; y <= y1; y += dy) {
+      const dy8 = (y << 8) + 128 - by8;
+      const ady = dy8 < 0 ? -dy8 : dy8;
+      if (ady > rd8) continue;
+      const hw = (rd8 * HW[(ady * ird) >> 18]) >> 8;
+      const ul = ur - hw, uh = ur + hw;
+      let ui = (ul >> 8) + 52;
+      ui = ui < 0 ? 0 : ui > 104 ? 104 : ui;
+      let x = XU[ui];
+      while (x < W && UX8[x] < ul) x++;
+      const ty = ((dy8 * inv1) >> 14) + TO;
+      // the cup sits a little above the bud, in the part of the scale the older one below leaves showing
+      const tyo = ty - TO + CUPUP, qy = tyo * tyo;
+      const trow = ty * TN + TO, mrow = (TO - tyo - CUPUP) * TN + TO;
+      const row = y * W, lr = y * 32, cup = s.ro[y], icup = s.rc[y], lip = s.rl[y];
+      for (; x < W && UX8[x] <= uh; x++) {
+        if (cov[row + x]) continue;
+        const tx = (uxs[x] - pus) >> 14;
+        const T = TAB[trow + tx];
+        if (T < 0) continue;
+        cov[row + x] = 1;
+        const k = KT[kt + x];
+        const qn = (tx * tx + qy) >> 2;
+        if (qn >= lip) {
+          const m = (((T >> 5) & 511) * k) >> 8;
+          const c = lut[lr + (T & 31)];
+          col[row + x] = ((((c & 0xff00ff) * m) >>> 8) & 0xff00ff) | (((((c >> 8) & 255) * m) >> 8) << 8);
+          continue;
+        }
+        let r, g, b;
+        if (qn < cup) {
+          // an open scale: a cup whose far wall takes the light and whose floor glows
+          const Tm = TAB[mrow - tx];
+          r = 0; g = 0; b = 0;
+          if (Tm >= 0) {
+            const c = lut[lr + (Tm & 31)], e = (Tm >> 5) & 511;
+            r = ((c & 255) * e) >> 8; g = (((c >> 8) & 255) * e) >> 8; b = ((c >> 16) * e) >> 8;
+          }
+          const gl = 256 - ((qn * icup) >> 8);
+          const g2 = (gl * gl) >> 8, g3 = (g2 * gl) >> 8;
+          r += g2; g += (60 * g2 + 130 * g3) >> 8; b += (20 * g2 + 30 * g3) >> 8;
+        } else {
+          // the lip round the cup
+          const c = lut[lr + (T & 31)], e = (T >> 5) & 511;
+          r = (((c & 255) * e) >> 8) + 28; g = ((((c >> 8) & 255) * e) >> 8) + 20; b = (((c >> 16) * e) >> 8) + 10;
+        }
+        r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+        col[row + x] = ((r * k) >> 8) | (((g * k) >> 8) << 8) | (((b * k) >> 8) << 16);
       }
     }
   }
-
-  // the stem's colour down its length: young jade at the tip, deep green, gold, and an open glowing cup below the bloom line
-  const yb = 140 - (((s.k3 + 256) * 100) >> 9);
-  for (let y = 0; y < H; y++) {
-    const a = y < yb - 46 ? 0 : y > yb ? 256 : ((y - yb + 46) * 256) / 46 | 0;
-    const g0 = y * 2 > 256 ? 256 : y * 2;
-    let r = 120 - ((g0 * 90) >> 8), g = 220 - ((g0 * 70) >> 8), b = 150 - ((g0 * 60) >> 8);
-    r += ((230 - r) * a) >> 8; g += ((160 - g) * a) >> 8; b += ((40 - b) * a) >> 8;
-    s.rr[y] = r; s.rg[y] = g; s.rb[y] = b;
-    const o = y < yb ? 0 : y > yb + 24 ? 256 : ((y - yb) * 256) / 24 | 0;
-    s.ro[y] = o;
-  }
-
-  const inv1 = Math.floor(65536 / s4);
-  const invq = Math.floor(16777216 / (s4 * s4));
-  for (let y = 0; y < H; y++) {
-    const row = y * W;
-    const R0 = s.rr[y], G0 = s.rg[y], B0 = s.rb[y], op = s.ro[y];
-    for (let x = 0; x < W; x++) {
-      const i = row + x;
-      const j = id[i];
-      if (j < 0) { display.setPixel(x, y, 2, 4, 4); continue; }
-      let ur = s.bu[j];
-      if (ur > HALF8) ur -= CS8;
-      const by8 = Y0_8 + ((s.odo - s.bb[j]) | 0);
-      const dx8 = UX8[x] - ur, dy8 = (y << 8) + 128 - by8;
-      let qn = (d1[i] * invq) >> 14; // r^2 over (s/2)^2, Q8
-      if (qn > 256) qn = 256;
-      const nz = NZ[qn];
-      let nx = (dx8 * inv1) >> 11, ny = (dy8 * inv1) >> 11;
-      nx = nx > 256 ? 256 : nx < -256 ? -256 : nx;
-      ny = ny > 256 ? 256 : ny < -256 ? -256 : ny;
-      let lit = (nx * CA[x] + nz * CB[x] + ny * LY) >> 8;
-      if (lit < 0) lit = 0;
-      if (lit > 256) lit = 256;
-      let seam = 256;
-      if (d2[i] < BIG) {
-        const e = ((d2[i] - d1[i]) * inv1) >> 12; // the gap to the next bud's patch, Q8 LED
-        seam = (e * 183) >> 8;
-        if (seam > 256) seam = 256;
-      }
-      const tone = 216 + s.bt[j] + (s.bf[j] < 6 ? 0 : -24);
-      let L = 40 + ((lit * 200) >> 8);
-      let r = (R0 * L) >> 8, g = (G0 * L) >> 8, b = (B0 * L) >> 8;
-      const sp = SPEC[lit];
-      r += (sp * 120) >> 8; g += (sp * 130) >> 8; b += (sp * 110) >> 8;
-      if (op > 0) {
-        const hole = (op * 150) >> 8;
-        if (qn < hole) {
-          const gl = 256 - ((qn << 8) / (hole + 1) | 0);
-          r += (((255 - r) * gl) >> 8) * op >> 8;
-          g += (((110 - g) * gl) >> 8) * op >> 8;
-          b += (((40 - b) * gl) >> 8) * op >> 8;
-        }
-      }
-      r = (((r * tone) >> 8) * seam) >> 8;
-      g = (((g * tone) >> 8) * seam) >> 8;
-      b = (((b * tone) >> 8) * seam) >> 8;
-      display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, g > 255 ? 255 : g < 0 ? 0 : g, b > 255 ? 255 : b < 0 ? 0 : b);
+  for (let y = 0, i = 0; y < H; y++) {
+    for (let x = 0; x < W; x++, i++) {
+      const c = col[i];
+      if (c) display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
     }
   }
 }
