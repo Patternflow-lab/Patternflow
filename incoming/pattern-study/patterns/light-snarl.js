@@ -172,7 +172,7 @@ function tour(s) {
 }
 
 function sprites(s, g) {
-  // g: Glass, -256..256. Below 0 the glass clears toward warm white; above 0 it is painted, bigger and softer
+  // g: Glass, -256..256. Below 0 the glass clears toward warm white and the filament shows whiter through it; above 0 it is painted, bigger and softer
   const gm = g < 0 ? g + 256 : 256;
   const gp = g > 0 ? g : 0;
   for (let i = 0; i < 5; i++) {
@@ -181,8 +181,8 @@ function sprites(s, g) {
     s.gg[i] = ((CLEAR[1] * (256 - gm) + GLASS[i][1] * gm) >> 8) * paint >> 8;
     s.gb[i] = ((CLEAR[2] * (256 - gm) + GLASS[i][2] * gm) >> 8) * paint >> 8;
   }
-  s.white = 120 - ((gp * 120) >> 8); // the filament's white in the core, of 256
-  s.pool = 40 + ((gp * 24) >> 8);
+  s.white = 120 - ((gp * 120) >> 8) + (g < 0 ? ((-g) * 100) >> 8 : 0); // the filament's white in the core, of 256
+  s.pool = 40 + ((gp * 48) >> 8);
   const sl = 300 + ((gp * 140) >> 8), ss = 190 + ((gp * 200) >> 8); // core sigma along and across, Q8 LEDs
   const il = idiv(65536, sl), is = idiv(65536, ss);
   for (let o = 0; o < 4; o++) {
@@ -198,7 +198,7 @@ function sprites(s, g) {
       s.CORE[o * 49 + (v + 3) * 7 + u + 3] = q < 1024 ? EXPT[q] >> 8 : 0;
     }
   }
-  const sp = 520 + ((gp * 160) >> 8), ip = idiv(65536, sp);
+  const sp = 520 + ((gp * 220) >> 8), ip = idiv(65536, sp);
   for (let v = -5; v <= 5; v++) for (let u = -5; u <= 5; u++) {
     const pu = ((u << 8) * ip) >> 8, pv = ((v << 8) * ip) >> 8;
     const q = (pu * pu + pv * pv) >> 11;

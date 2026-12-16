@@ -205,8 +205,8 @@ static void sprites(int32_t g) {
     gg[i] = (((CLEAR[1] * (256 - gm) + GLASS[i][1] * gm) >> 8) * paint) >> 8;
     gb[i] = (((CLEAR[2] * (256 - gm) + GLASS[i][2] * gm) >> 8) * paint) >> 8;
   }
-  white = 120 - ((gp * 120) >> 8);
-  pool = 40 + ((gp * 24) >> 8);
+  white = 120 - ((gp * 120) >> 8) + (g < 0 ? ((-g) * 100) >> 8 : 0);
+  pool = 40 + ((gp * 48) >> 8);
   const int32_t sl = 300 + ((gp * 140) >> 8), ss = 190 + ((gp * 200) >> 8);
   const int32_t il = 65536 / sl, is = 65536 / ss;
   for (int o = 0; o < 4; o++) {
@@ -222,7 +222,7 @@ static void sprites(int32_t g) {
         CORE[o * 49 + (v + 3) * 7 + u + 3] = q < 1024 ? EXPT[q] >> 8 : 0;
       }
   }
-  const int32_t sp = 520 + ((gp * 160) >> 8), ip = 65536 / sp;
+  const int32_t sp = 520 + ((gp * 220) >> 8), ip = 65536 / sp;
   for (int v = -5; v <= 5; v++)
     for (int u = -5; u <= 5; u++) {
       const int32_t pu = ((u << 8) * ip) >> 8, pv = ((v << 8) * ip) >> 8;
