@@ -18,7 +18,7 @@
 // power distance along the chord its rim reaches, and each LED takes its
 // thickness from those two. The old film at the top is gathered into at most
 // 320 drops, and every colour is looked up in a 1024-entry interference table.
-// Opening frame 7.5 ms on the board by study.ts, 9.4 ms at the dearest of the
+// Opening frame 7.6 ms on the board by work.ts, 9.7 ms at the dearest of the
 // knob extremes, Dust at 4. No libm call runs
 // after setup(), nothing is allocated after it, and the per-LED and per-hole
 // arrays come from PFMem.
