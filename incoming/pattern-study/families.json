@@ -1022,5 +1022,6 @@
   "selfstrata": { "label": "모래·저절로 갈라 쌓이는 켜", "color": "#b98a5e" },
   "teslacoil": { "label": "테슬라 코일·뜨거운 길을 잇는 불꽃", "color": "#c08cff" },
   "flamesync": { "label": "촛불 다발·박자를 맞추는 불꽃", "color": "#f0a030" },
-  "gustfield": { "label": "바람개비 밭·돌풍이 지나는 자리", "color": "#e87a5d" }
+  "gustfield": { "label": "바람개비 밭·돌풍이 지나는 자리", "color": "#e87a5d" },
+  "koipond": { "label": "비단잉어·떠오를 때만 또렷한 무늬", "color": "#4aa58c" }
 }
