@@ -511,7 +511,8 @@ static void flake(int b, int32_t x, int32_t y, int32_t mode) {
   ty[b] = y0 + y;
   tage[b] = 0;
   if (cut) {
-    dust += 10;
+    // a big flake raises a cloud, a small chip hardly any
+    dust += 3 + (((k3 + 256) * 14) >> 9);
     if (dust > 400) dust = 400;
     const int32_t* st = STONE[stone[b]];
     const int32_t wr = (st[0] + 236) >> 1, wg = (st[1] + 232) >> 1, wb = (st[2] + 224) >> 1;
@@ -859,6 +860,7 @@ void update(float dt, const InputFrame& input) {
     for (int32_t t = 0; t < most; t++) {
       for (int b = 0; b < nb; b++)
         if (t >= most - pre[b]) blockTick(b);
+      dust -= dust >> 6;
       if (t == most - 60)
         for (int i = 0; i < MAXP; i++) ps[i] = 0;
       if (t >= most - 60) partTick();

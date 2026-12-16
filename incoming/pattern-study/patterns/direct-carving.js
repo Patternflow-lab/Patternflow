@@ -13,7 +13,7 @@
 //
 // Knob 1: Form. What the hidden forms are. At -1 they are cut in flat steps like a stepped pyramid, at 0 they are smooth rounded masses, and towards 1 a hole opens through each one until the stone is pierced right through.
 // Knob 2: Blocks. How many blocks stand on bankers at once: one, two, three, four or six. Turning it clears the yard and new blocks are lowered on.
-// Knob 3: Bite. How big a piece each blow takes. At -1 the chisels take small chips and leave fine marks and a thin skin of stone over the form; at 1 every blow knocks off a big flake, the chips fly further and the marks are coarse.
+// Knob 3: Bite. How big a piece each blow takes. At -1 the chisels take small chips and leave fine marks and a thin skin of stone over the form; at 1 every blow knocks off a big flake, the chips fly further, the marks are coarse and the air fills with stone dust, so the sunbeams stand out. With small chips the air stays clear.
 // Knob 4: Polish. How far the finishing goes. At -1 the carver stops after the tooth chisel and the piece keeps its hatched marks; around 0 it is rubbed smooth and has a soft sheen; at 1 it is polished until the veins go deep and the light shines on it.
 //
 // The picture. A workshop wall of grey-blue limewash lit from the upper left, with a board floor; each block stands on a wooden banker. A block arrives on two ropes, and while the point chisel works it goes white with stone dust at every bruise and its outline is eaten away, flake by flake, from the edges in, so the form comes out of the block as a silhouette first. Then the tooth chisel combs the form in diagonal hatches, one way and then across, and the flat chisel planes them off. The rubbing stone goes over it row by row, and where it has been the dust is gone, the stone darkens and saturates, its veins show and the window catches it. The veins are planes through the block, so they slide over the form as it goes deeper. Chips spring off each blow and lie on the banker and the floor, dust puffs drift up, and the steel of the chisel flashes where the mallet lands.
@@ -403,7 +403,8 @@ function flake(s, b, x, y, mode) {
   }
   s.tx[b] = bx + x; s.ty[b] = by + y; s.tage[b] = 0;
   if (cut) {
-    s.dust += 10;
+    // a big flake raises a cloud, a small chip hardly any
+    s.dust += 3 + (((s.k3 + 256) * 14) >> 9);
     if (s.dust > 400) s.dust = 400;
     const st = STONE[s.stone[b]];
     const wr = (st[0] + 236) >> 1, wg = (st[1] + 232) >> 1, wb = (st[2] + 224) >> 1;
@@ -610,6 +611,7 @@ export function update(dt, input, params) {
     for (let b = 0; b < s.nb; b++) if (pre[b] > most) most = pre[b];
     for (let t = 0; t < most; t++) {
       for (let b = 0; b < s.nb; b++) if (t >= most - pre[b]) blockTick(s, b);
+      s.dust -= s.dust >> 6;
       if (t === most - 60) s.ps.fill(0);
       if (t >= most - 60) partTick(s);
     }
