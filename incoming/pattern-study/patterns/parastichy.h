@@ -83,13 +83,13 @@ static int32_t LV[32];
 constexpr int TN = 68;
 constexpr int TO = 34;
 static int32_t CSH[W];
-static int32_t UXS[W];
 static bool tabled = false;
 
 static int32_t* F = nullptr;
 static int32_t* bu = nullptr;
 static int32_t* bb = nullptr;
 static uint8_t* bt = nullptr;
+static uint16_t* bs = nullptr;
 static int32_t* TAB = nullptr;
 static uint8_t* cov = nullptr;
 static uint32_t* col = nullptr;
@@ -215,8 +215,9 @@ static inline int32_t yOf(int j) { return Y0_8 + (int32_t)(odo - (uint32_t)bb[j]
 // the scale spacing in Q4 LED, from Budding and the wander
 static int32_t spacing() {
   const int32_t s4 = (188 * EXP2[256 + (k1 < 0 ? (k1 * 154) >> 8 : k1)]) >> 16;
-  const int32_t w = 256 + ((SIN[ph1 >> 22] * 34) >> 14) + ((SIN[ph2 >> 22] * 22) >> 14);
-  return (s4 * w) >> 8;
+  const int32_t w = 256 + ((SIN[ph1 >> 22] * 60) >> 14) + ((SIN[ph2 >> 22] * 36) >> 14);
+  const int32_t sw = (s4 * w) >> 8;
+  return sw < 112 ? 112 : sw;
 }
 
 static inline int32_t wrapU(int32_t u) { return ((u % CS8) + CS8) % CS8; }
@@ -288,6 +289,7 @@ static void bud(int32_t s4) {
     bu[tail] = wrapU(bc + (k * CS8) / nw + jit);
     bb[tail] = (int32_t)(odo - (uint32_t)gap);
     bt[tail] = (uint8_t)(rndi(8) + (ev % STRIPES < 5 ? 8 : 0));
+    bs[tail] = (uint16_t)s4;
     tail = (tail + 1) & MASK;
   }
   ev = (ev + 1) % 65536;
@@ -311,8 +313,8 @@ static void grow(int32_t d8) {
 }
 
 static void step(int32_t us) {
-  ph1 += (uint32_t)(us * 44);
-  ph2 += (uint32_t)(us * 16);
+  ph1 += (uint32_t)(us * 66);
+  ph2 += (uint32_t)(us * 24);
   const int32_t sp = V8 + ((V8 * sg) >> 8);
   const int32_t tot = rem + us * sp;
   const int32_t d8 = tot / 1000000;
@@ -330,6 +332,7 @@ void setup() {
   if (!bu) bu = (int32_t*)PFMem::alloc(MAXB * sizeof(int32_t));
   if (!bb) bb = (int32_t*)PFMem::alloc(MAXB * sizeof(int32_t));
   if (!bt) bt = (uint8_t*)PFMem::alloc(MAXB);
+  if (!bs) bs = (uint16_t*)PFMem::alloc(MAXB * sizeof(uint16_t));
   if (!cov) cov = (uint8_t*)PFMem::alloc(NPX);
   if (!col) col = (uint32_t*)PFMem::alloc(NPX * sizeof(uint32_t));
   if (!LUT) LUT = (int32_t*)PFMem::alloc(H * 32 * sizeof(int32_t));
@@ -361,7 +364,7 @@ void setup() {
   started = false;
 }
 
-static bool ready() { return F && bu && bb && bt && TAB && cov && col && LUT && KT; }
+static bool ready() { return F && bu && bb && bt && bs && TAB && cov && col && LUT && KT; }
 
 static int32_t knob256(float v) { return v < -1.0f ? -256 : v > 1.0f ? 256 : PFMath::ifloor(v * 256.0f); }
 
@@ -431,18 +434,14 @@ void draw() {
   const int par = fr & 1, dy = fr == 0 ? 1 : 2;
   fr = (fr & 1) + 1;
   for (int y = dy == 1 ? 0 : par; y < H; y += dy) memset(col + y * W, 0, W * sizeof(uint32_t));
-  // each bud on the front of the stem is a dome two thirds of a spacing across, the oldest drawn first and each LED
+  // each bud on the front of the stem is a dome two thirds of the spacing it budded at across, the oldest drawn first and each LED
   // taken by the first dome to cover it, so every older scale lies over the base of the younger ones above it
   memset(cov, 0, NPX);
-  const int32_t s4 = spacing();
-  const int32_t rd8 = (s4 * 160) >> 4;
-  const int32_t ird = 16777216 / rd8;
-  const int32_t inv1 = 524288 / rd8;
-  const int32_t front = (CS8 >> 2) + rd8;
-  for (int x = 0; x < W; x++) UXS[x] = UX8[x] * inv1;
   for (int j = head; j != tail; j = (j + 1) & MASK) {
     int32_t ur = bu[j];
     if (ur > HALF8) ur -= CS8;
+    const int32_t rd8 = (bs[j] * 160) >> 4;
+    const int32_t front = (CS8 >> 2) + rd8;
     if (ur > front || ur < -front) continue;
     const int32_t by8 = yOf(j);
     int y0 = (by8 - rd8) >> 8, y1 = (by8 + rd8) >> 8;
@@ -450,7 +449,8 @@ void draw() {
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
     const int32_t* kt = KT + bt[j] * W;
-    const int32_t pus = ur * inv1;
+    const int32_t ird = 16777216 / rd8;
+    const int32_t inv1 = 524288 / rd8;
     if (dy == 2 && (y0 & 1) != par) y0++;
     for (int y = y0; y <= y1; y += dy) {
       const int32_t dy8 = (y << 8) + 128 - by8;
@@ -473,7 +473,7 @@ void draw() {
       if (cup == 0) {
         for (; x < W && UX8[x] <= uh; x++) {
           if (cr[x]) continue;
-          const int tx = (UXS[x] - pus) >> 14;
+          const int tx = ((UX8[x] - ur) * inv1) >> 14;
           const int32_t T = trow[tx];
           if (T < 0) continue;
           cr[x] = 1;
@@ -486,7 +486,7 @@ void draw() {
       const int32_t icup = RC[y], gap = RQ[y];
       for (; x < W && UX8[x] <= uh; x++) {
         if (cr[x]) continue;
-        const int tx = (UXS[x] - pus) >> 14;
+        const int tx = ((UX8[x] - ur) * inv1) >> 14;
         const int32_t T = trow[tx];
         if (T < 0) continue;
         cr[x] = 1;

@@ -142,11 +142,11 @@ const rndi = (n) => ((rnd32() >>> 16) * n) >>> 16;
 
 function newState() {
   return {
-    bu: new Int32Array(MAXB), bb: new Int32Array(MAXB), bt: new Uint8Array(MAXB),
+    bu: new Int32Array(MAXB), bb: new Int32Array(MAXB), bt: new Uint8Array(MAXB), bs: new Uint16Array(MAXB),
     head: 0, tail: 0, odo: 0, rem: 0, gap: 0, ev: 0,
     ph1: rnd32(), ph2: rnd32(), sg: 0,
     k1: 0, k3: 0, k4: 0, nw: 0, started: false,
-    cov: new Uint8Array(NPX), col: new Int32Array(NPX), fr: 0, nbu: new Int32Array(NB), nby: new Int32Array(NB), uxs: new Int32Array(W),
+    cov: new Uint8Array(NPX), col: new Int32Array(NPX), fr: 0, nbu: new Int32Array(NB), nby: new Int32Array(NB),
     yb: -1, lut: new Int32Array(H * 32), ro: new Int32Array(H), rc: new Int32Array(H), rq: new Int32Array(H),
   };
 }
@@ -154,8 +154,9 @@ function newState() {
 // the scale spacing in Q4 LED, from Budding and the wander
 function spacing(s) {
   let s4 = (188 * EXP2[256 + (s.k1 < 0 ? (s.k1 * 154) >> 8 : s.k1)]) >> 16; // 0.66 to 2 times
-  const w = 256 + ((SIN[s.ph1 >>> 22] * 34) >> 14) + ((SIN[s.ph2 >>> 22] * 22) >> 14);
-  return (s4 * w) >> 8;
+  const w = 256 + ((SIN[s.ph1 >>> 22] * 60) >> 14) + ((SIN[s.ph2 >>> 22] * 36) >> 14);
+  s4 = (s4 * w) >> 8;
+  return s4 < 112 ? 112 : s4;
 }
 
 // the press nw evenly spaced buds at u0 would feel from the buds nearby
@@ -219,6 +220,7 @@ function bud(s, s4) {
     s.bu[s.tail] = u;
     s.bb[s.tail] = (s.odo - s.gap) | 0;
     s.bt[s.tail] = rndi(8) + (s.ev % STRIPES < 5 ? 8 : 0);
+    s.bs[s.tail] = s4;
     s.tail = (s.tail + 1) & MASK;
   }
   s.ev = (s.ev + 1) % 65536;
@@ -242,8 +244,8 @@ function grow(s, d8) {
 }
 
 function step(s, us) {
-  s.ph1 = (s.ph1 + us * 44) >>> 0;
-  s.ph2 = (s.ph2 + us * 16) >>> 0;
+  s.ph1 = (s.ph1 + us * 66) >>> 0;
+  s.ph2 = (s.ph2 + us * 24) >>> 0;
   const sp = V8 + ((V8 * s.sg) >> 8);
   const tot = s.rem + us * sp;
   const d8 = Math.floor(tot / 1000000);
@@ -314,26 +316,23 @@ export function draw(display, params) {
   const par = s.fr & 1, dy = s.fr === 0 ? 1 : 2;
   s.fr = (s.fr & 1) + 1; // 0, then 1, 2, 1, 2
   for (let y = dy === 1 ? 0 : par; y < H; y += dy) col.fill(0, y * W, y * W + W);
-  // each bud on the front of the stem is a dome two thirds of a spacing across, the oldest drawn first and each LED
+  // each bud on the front of the stem is a dome two thirds of the spacing it budded at across, the oldest drawn first and each LED
   // taken by the first dome to cover it, so every older scale lies over the base of the younger ones above it
   cov.fill(0);
-  const s4 = spacing(s);
-  const rd8 = (s4 * 160) >> 4; // the dome's radius, Q8 LED
-  const ird = Math.floor(16777216 / rd8);
-  const inv1 = Math.floor(524288 / rd8); // Q8 LED to the scale table's 32 steps a radius, Q14
-  const front = (CS8 >> 2) + rd8;
-  const uxs = s.uxs;
-  for (let x = 0; x < W; x++) uxs[x] = UX8[x] * inv1;
   for (let j = s.head; j !== s.tail; j = (j + 1) & MASK) {
     let ur = s.bu[j];
     if (ur > HALF8) ur -= CS8;
+    const rd8 = (s.bs[j] * 160) >> 4; // the dome's radius, Q8 LED
+    const front = (CS8 >> 2) + rd8;
     if (ur > front || ur < -front) continue;
     const by8 = Y0_8 + ((s.odo - s.bb[j]) | 0);
     let y0 = (by8 - rd8) >> 8, y1 = (by8 + rd8) >> 8;
     if (y1 < 0 || y0 >= H) continue;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
-    const kt = s.bt[j] * W, pus = ur * inv1;
+    const kt = s.bt[j] * W;
+    const ird = Math.floor(16777216 / rd8);
+    const inv1 = Math.floor(524288 / rd8); // Q8 LED to the scale table's 32 steps a radius, Q14
     if (dy === 2 && (y0 & 1) !== par) y0++;
     for (let y = y0; y <= y1; y += dy) {
       const dy8 = (y << 8) + 128 - by8;
@@ -353,7 +352,7 @@ export function draw(display, params) {
       if (cup === 0) {
         for (; x < W && UX8[x] <= uh; x++) {
           if (cov[row + x]) continue;
-          const tx = (uxs[x] - pus) >> 14;
+          const tx = ((UX8[x] - ur) * inv1) >> 14;
           const T = TAB[trow + tx];
           if (T < 0) continue;
           cov[row + x] = 1;
@@ -366,7 +365,7 @@ export function draw(display, params) {
       const icup = s.rc[y], gap = s.rq[y];
       for (; x < W && UX8[x] <= uh; x++) {
         if (cov[row + x]) continue;
-        const tx = (uxs[x] - pus) >> 14;
+        const tx = ((UX8[x] - ur) * inv1) >> 14;
         const T = TAB[trow + tx];
         if (T < 0) continue;
         cov[row + x] = 1;
