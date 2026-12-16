@@ -401,10 +401,10 @@ function ceiling(s, u, v, skyK) {
   let e = ex > ey ? ex + (ey >> 1) : ey + (ex >> 1);
   if (e > 48) e = 48;
   const pb = 256 - e * 2;
-  // beams cross the ceiling every 24 LEDs, lit on the skylight side
-  const bm = (v + 240) % 24;
-  if (bm < 4) {
-    const k = bm === 0 ? 150 : 84;
+  // beams cross the ceiling every 12 LEDs, lit on the skylight side
+  const bm = (v + 240) % 12;
+  if (bm < 3) {
+    const k = bm === 0 ? 150 : 64;
     cr = ((k - 4) * pb) >> 8; cg = ((k - 2) * pb) >> 8; cb = ((k + 4) * pb) >> 8;
   } else {
     cr = (186 * pb) >> 8; cg = (182 * pb) >> 8; cb = (176 * pb) >> 8;

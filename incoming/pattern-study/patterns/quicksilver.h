@@ -446,9 +446,9 @@ static void ceiling(int32_t u, int32_t v, int32_t skyK) {
   int32_t e = ex > ey ? ex + (ey >> 1) : ey + (ex >> 1);
   if (e > 48) e = 48;
   const int32_t pb = 256 - e * 2;
-  const int32_t bm = (v + 240) % 24;
-  if (bm < 4) {
-    const int32_t k = bm == 0 ? 150 : 84;
+  const int32_t bm = (v + 240) % 12;
+  if (bm < 3) {
+    const int32_t k = bm == 0 ? 150 : 64;
     cr = ((k - 4) * pb) >> 8; cg = ((k - 2) * pb) >> 8; cb = ((k + 4) * pb) >> 8;
   } else {
     cr = (186 * pb) >> 8; cg = (182 * pb) >> 8; cb = (176 * pb) >> 8;
