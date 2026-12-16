@@ -16,7 +16,7 @@
 // Knob 3: Tidy. How the operators pick a pair for a call. At -1 they take any free pair and the cords cross the board diagonally into a tangle; at the opening the nearest free pair no more than three pairs from the lamp's column, so a call waits rather than send a cord across the board; at 1 only the pair under that column or the one beside it, so the cords rise straight and calls wait their turn.
 // Knob 4: Sag. How much slack the cord weights leave. At -1 every cord runs taut and straight from its hole to its plug like a string drawn tight; at the opening a gentle belly; at 1 they belly out to their own sides, front cords to the left and back cords to the right, so a pair stands as a loose loop, and they swing wide when they are plugged.
 //
-// The picture. A dark walnut board fills the panel above a leather keyshelf. On the board twelve columns and sixteen rows of nickel jacks each sit under a small amber line lamp. On the shelf's back edge twelve pairs of plugs stand in their holes, each pair in its own cloth colour, with a red supervisory lamp under every cord and one key between them that the operator throws back to listen and forward to ring. A cord in use runs from its hole up to its plug in a jack, lit from the left with a cloth weave along it and a soft shadow on the board behind.
+// The picture. A dark walnut board fills the panel above a leather keyshelf. On the board twelve columns and sixteen rows of nickel jacks each sit under a small amber line lamp. On the shelf's back edge twelve pairs of plugs stand in their holes, each pair in its own cloth colour, with a red supervisory lamp under every cord and one key between them that the operator throws back to listen and forward to ring. A cord in use runs from its hole up to its plug in a jack, lit from the left with a cloth weave along it and a soft shadow on the board behind, and lies over the older cords it crosses.
 //
 // The calls. A line that calls lights its lamp. An operator picks a free pair, lifts the front plug up and over into the calling jack, and the lamp goes out; after asking the number the operator lifts the back plug into the called line. The call lasts five to twenty seconds. When it ends both supervisory lamps light, and a moment later both plugs come down into their holes. A cord swings when its plug goes in and when it comes out. A lamp that waits more than three seconds starts to flash. The calls come at a rate that swells and slackens on 173- and 61-second swells, and every one to three minutes a flurry of calls comes in at once. The first update runs forty seconds of calls so the board opens busy.
 //
@@ -89,6 +89,7 @@ function newState() {
     u: new Int32Array(NP * 2), // each plug's way from its hole to its jack, Q8
     sw: new Int32Array(NP * 2), sv: new Int32Array(NP * 2), // each cord's swing and its speed, Q8 LEDs
     sup: new Uint8Array(NP * 2),
+    t0: new Int32Array(NP), // tick each pair took its call
     ph1: 0, ph2: 0, // the swells, Q16 of a turn
     burstT: 0, burstN: 0,
     BG: new Uint8Array(NPX * 3), FB: new Uint8Array(NPX * 3),
@@ -193,7 +194,7 @@ function tick(s) {
     if (p < 0) continue;
     for (let k = i; k < s.qn - 1; k++) s.q[k] = s.q[k + 1];
     s.qn--;
-    s.st[p] = 1; s.pa[p] = j; s.pb[p] = -1;
+    s.st[p] = 1; s.pa[p] = j; s.pb[p] = -1; s.t0[p] = s.tick;
     break;
   }
   for (let p = 0; p < NP; p++) {
@@ -350,6 +351,7 @@ function plugAt(s, i, j, out) {
 }
 
 const PT = new Int32Array(2);
+const ORD = new Int32Array(NP);
 const XS = new Int32Array(40), YS = new Int32Array(40);
 
 // the points of one cord, from its plug's foot down to its hole, into XS and YS; returns how many
@@ -448,10 +450,16 @@ export function draw(display, params) {
     if (ty === 113) { put(FB, kx, ty, 150, 150, 156); put(FB, kx + 1, ty, 104, 104, 110); }
     else { put(FB, kx, ty, 236, 236, 240); put(FB, kx + 1, ty, 170, 170, 178); }
   }
-  // the cords' shadows, then the cords, each pair in its own cloth
+  // the cords' shadows, then the cords, each pair in its own cloth, the newest call on top
+  // because the operator reaches in front of the cords already up
+  for (let p = 0; p < NP; p++) {
+    let k = p;
+    while (k > 0 && s.t0[ORD[k - 1]] > s.t0[p]) { ORD[k] = ORD[k - 1]; k--; }
+    ORD[k] = p;
+  }
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < NP * 2; i++) {
-      const p = i >> 1;
+    for (let o = 0; o < NP * 2; o++) {
+      const p = ORD[o >> 1], i = p * 2 + (o & 1);
       if (s.u[i] <= 0) continue;
       const j = (i & 1) ? s.pb[p] : s.pa[p];
       if (j < 0) continue;

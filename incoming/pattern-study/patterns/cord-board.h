@@ -13,8 +13,8 @@
 // JavaScript builds the same ones. The board runs 30 ticks a second: a call
 // queue, twelve cord pairs stepping through their states, and a damped swing
 // for each of the 24 cords. A frame copies the board drawn at load, adds the
-// glow of the lit lamps from an 8 x 8 table, and draws each cord that is up
-// as a quadratic curve cut into at most 40 straight pieces. A piece is
+// glow of the lit lamps from an 8 x 8 table, and draws each cord that is up,
+// the oldest call first, as a quadratic curve cut into at most 40 straight pieces. A piece is
 // stepped along its longer axis, one row or column at a time, and each step
 // paints four LEDs across the cord from a cross-section table of coverage and
 // shade, once for the shadow and once for the cloth. No libm call runs after
@@ -78,6 +78,8 @@ static int32_t qn = 0;
 static int32_t st[NP], pa[NP], pb[NP], tm[NP];
 static int32_t uu[NP * 2], sw[NP * 2], sv[NP * 2];
 static uint8_t sup[NP * 2];
+static int32_t t0[NP];
+static int32_t ORD[NP];
 static int32_t ph1 = 0, ph2 = 0, burstT = 0, burstN = 0;
 static int32_t PT[2];
 static int32_t XS[40], YS[40];
@@ -173,7 +175,7 @@ static void reset() {
   k1 = 0; k2 = 512; k3 = 0; k4 = 15;
   qn = 0;
   for (int j = 0; j < NJ; j++) { busy[j] = 0; lampT[j] = -1; }
-  for (int p = 0; p < NP; p++) { st[p] = 0; pa[p] = 0; pb[p] = 0; tm[p] = 0; }
+  for (int p = 0; p < NP; p++) { st[p] = 0; pa[p] = 0; pb[p] = 0; tm[p] = 0; t0[p] = 0; }
   for (int i = 0; i < NP * 2; i++) { uu[i] = 0; sw[i] = 0; sv[i] = 0; sup[i] = 0; }
   ph1 = ph2 = burstT = burstN = 0;
 }
@@ -265,6 +267,7 @@ static void tick() {
     st[p] = 1;
     pa[p] = j;
     pb[p] = -1;
+    t0[p] = tk;
     break;
   }
   for (int p = 0; p < NP; p++) {
@@ -551,9 +554,14 @@ void draw() {
     if (ty == 113) { put(kx, ty, 150, 150, 156); put(kx + 1, ty, 104, 104, 110); }
     else { put(kx, ty, 236, 236, 240); put(kx + 1, ty, 170, 170, 178); }
   }
+  for (int p = 0; p < NP; p++) {
+    int k = p;
+    while (k > 0 && t0[ORD[k - 1]] > t0[p]) { ORD[k] = ORD[k - 1]; k--; }
+    ORD[k] = p;
+  }
   for (int pass = 0; pass < 2; pass++) {
-    for (int i = 0; i < NP * 2; i++) {
-      const int p = i >> 1;
+    for (int o = 0; o < NP * 2; o++) {
+      const int p = ORD[o >> 1], i = p * 2 + (o & 1);
       if (uu[i] <= 0) continue;
       const int32_t j = (i & 1) ? pb[p] : pa[p];
       if (j < 0) continue;
