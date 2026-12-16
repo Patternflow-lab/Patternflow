@@ -670,7 +670,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t el = k4 < 0 ? 58 + ((k4 * 40) >> 8) : 58 + ((k4 * 147) >> 8);
+  const int32_t el = k4 < 0 ? 58 + ((k4 * 40) >> 8) : 58 + ((k4 * 107) >> 8);
   const int32_t az = (az0 + ((sinq(ph1 >> 6) * 70) >> 14) + ((sinq(ph2 >> 6) * 40) >> 14)) & 1023;
   const int32_t se = sinq(el), ce = cosq(el);
   const int32_t ux = cosq(az), uy = sinq(az);

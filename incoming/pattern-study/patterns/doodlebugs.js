@@ -590,9 +590,9 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const FB = s.FB, BH = s.BH, ZB = s.ZB, ALB = s.ALB, WARP = s.WARP, CG = s.CG, RM = s.RM;
-  // the sun: its height from the knob, 9 to 66 degrees; its bearing swings slowly round
+  // the sun: its height from the knob, 6 to 58 degrees, 22 at the opening; its bearing swings slowly round
   const k4 = s.k4;
-  const el = k4 < 0 ? 58 + ((k4 * 40) >> 8) : 58 + ((k4 * 147) >> 8);
+  const el = k4 < 0 ? 58 + ((k4 * 40) >> 8) : 58 + ((k4 * 107) >> 8);
   const az = (s.az0 + ((sinq(s.ph1 >> 6) * 70) >> 14) + ((sinq(s.ph2 >> 6) * 40) >> 14)) & 1023;
   const se = sinq(el), ce = cosq(el); // Q14
   const ux = cosq(az), uy = sinq(az); // toward the sun, Q14
