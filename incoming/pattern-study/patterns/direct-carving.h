@@ -76,10 +76,10 @@ static int32_t VT[2][256];
 static int32_t SHADE[256], SPEC[256];
 static bool tabled = false;
 
-static uint8_t *RM = nullptr, *TM = nullptr, *HM = nullptr, *PM = nullptr, *FM = nullptr;
+static uint8_t *RM = nullptr, *TM = nullptr, *HM = nullptr, *PM = nullptr, *FM = nullptr, *GM = nullptr, *TB = nullptr;
 static uint8_t *BG = nullptr, *FB = nullptr, *SB = nullptr;
 static int16_t* SR = nullptr;
-static int8_t *OW = nullptr, *CELL = nullptr;
+static int8_t* CELL = nullptr;
 
 static int init = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, lay = -1, nb = 0;
@@ -384,6 +384,7 @@ static void genRow(int b, int32_t y) {
     HM[p] = (uint8_t)hv;
     const int32_t turb = vnoise(x, y, 3, sd) + (vnoise(x, y, 2, sd + 1) >> 1);
     PM[p] = (uint8_t)((((x * vx[b] + y * vy[b]) >> 2) + ((turb * vamp[b]) >> 8)) & 255);
+    GM[p] = (uint8_t)(hsh(x, y, sd + 3) & 31);
     RM[p] = 0;
     FM[p] = 0;
   }
@@ -776,13 +777,14 @@ static void reset() {
     pr[i] = pg[i] = pb[i] = 0;
   }
   for (int i = 0; i < NPX; i++) {
-    RM[i] = TM[i] = HM[i] = PM[i] = FM[i] = 0;
+    RM[i] = TM[i] = HM[i] = PM[i] = FM[i] = GM[i] = TB[i] = 0;
     SB[i] = 0;
     SR[i] = 0;
-    OW[i] = 0;
     CELL[i] = 0;
   }
 }
+
+static bool ready() { return RM && TM && HM && PM && FM && GM && TB && BG && FB && SB && SR && CELL; }
 
 void setup() {
   if (!tabled) tables();
@@ -791,16 +793,16 @@ void setup() {
   if (!HM) HM = (uint8_t*)PFMem::alloc(NPX);
   if (!PM) PM = (uint8_t*)PFMem::alloc(NPX);
   if (!FM) FM = (uint8_t*)PFMem::alloc(NPX);
+  if (!GM) GM = (uint8_t*)PFMem::alloc(NPX);
+  if (!TB) TB = (uint8_t*)PFMem::alloc(NPX);
   if (!BG) BG = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!FB) FB = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!SB) SB = (uint8_t*)PFMem::alloc(NPX);
   if (!SR) SR = (int16_t*)PFMem::alloc(NPX * 2);
-  if (!OW) OW = (int8_t*)PFMem::alloc(NPX);
   if (!CELL) CELL = (int8_t*)PFMem::alloc(NPX);
-  if (RM && TM && HM && PM && FM && BG && FB && SB && SR && OW && CELL) reset();
+  if (ready()) reset();
 }
 
-static bool ready() { return RM && TM && HM && PM && FM && BG && FB && SB && SR && OW && CELL; }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t q = PFMath::ifloor(v * 256.0f);
@@ -882,16 +884,15 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int i = 0; i < NPX * 3; i++) FB[i] = BG[i];
-  for (int i = 0; i < NPX; i++) {
-    SB[i] = BD;
-    OW[i] = -1;
-  }
+  memcpy(FB, BG, NPX * 3);
+  memset(SB, BD, NPX);
   // where the stone is: the surface depth seen at each LED
   for (int b = 0; b < nb; b++) {
     if (stg[b] == STG_FETCH) continue;
     const int32_t up = liftOf(b);
     const int32_t x0 = bx[b], y0 = by[b], w = bw[b], h = bh[b], top = cy[b];
+    // the shadow falls down and to the right, on the wall and the banker of the cell
+    const int32_t o = cw[b] >> 4, xr = cx[b] + cw[b], fyb = fy[b];
     for (int32_t y = 0; y < h; y++) {
       const int32_t yy = y0 + y - up;
       if (yy < top) continue;
@@ -903,7 +904,13 @@ void draw() {
         const int q = yy * W + x0 + x;
         SB[q] = (uint8_t)d;
         SR[q] = (int16_t)p;
-        OW[q] = (int8_t)b;
+        TB[q] = (uint8_t)t;
+        if (x0 + x + o < xr && yy + o < fyb) {
+          const int k = (q + o * W + o) * 3;
+          FB[k] = (uint8_t)((FB[k] * 9) >> 4);
+          FB[k + 1] = (uint8_t)((FB[k + 1] * 9) >> 4);
+          FB[k + 2] = (uint8_t)((FB[k + 2] * 9) >> 4);
+        }
       }
     }
     // the ropes while it hangs
@@ -918,67 +925,60 @@ void draw() {
         }
     }
   }
-  // the stone's shadow on the wall and the banker, down and to the right
-  for (int y = 1; y < H; y++)
-    for (int x = 1; x < W; x++) {
-      const int q = y * W + x;
-      if (SB[q] < BD) continue;
-      const int c = CELL[q];
-      if (c < 0 || y >= fy[c]) continue;
-      const int32_t o = cw[c] >> 4;
-      if (x - o < 0 || y - o < 0) continue;
-      if (SB[q - o * W - o] < BD) {
-        const int k = q * 3;
-        FB[k] = (uint8_t)((FB[k] * 9) >> 4);
-        FB[k + 1] = (uint8_t)((FB[k + 1] * 9) >> 4);
-        FB[k + 2] = (uint8_t)((FB[k + 2] * 9) >> 4);
-      }
-    }
   // the stone, lit from the window at the upper left
   const int32_t gloss = (k4 + 256) >> 1;
-  for (int y = 0; y < H; y++)
-    for (int x = 0; x < W; x++) {
-      const int q = y * W + x;
-      const int32_t d = SB[q];
-      if (d >= BD) continue;
-      const int32_t e = d + 12;
-      const int32_t l = x > 0 && SB[q - 1] < BD ? SB[q - 1] : e;
-      const int32_t r = x < W - 1 && SB[q + 1] < BD ? SB[q + 1] : e;
-      const int32_t u = y > 0 && SB[q - W] < BD ? SB[q - W] : e;
-      const int32_t dn = y < H - 1 && SB[q + W] < BD ? SB[q + W] : e;
-      int32_t idx = 128 - (((r - l) + (dn - u)) * 5);
-      idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
-      const int p = SR[q], b = OW[q];
-      const int32_t* st = STONE[stone[b]];
-      const int32_t t = tgt(p);
-      // the body and the veins, sliding as the surface goes deeper
-      const int32_t v = (VT[st[8]][(PM[p] + ((d * st[7]) >> 3)) & 255] * st[6]) >> 8;
-      int32_t cr = st[0] + (((st[3] - st[0]) * v) >> 8), cg = st[1] + (((st[4] - st[1]) * v) >> 8), cb = st[2] + (((st[5] - st[2]) * v) >> 8);
-      const int32_t f = (FM[p] * gloss) >> 8;
-      // grain, which the rubbing takes down
-      const int32_t gr = (((hsh(p, 5, seed[b]) & 31) - 16) * (300 - f)) >> 8;
-      cr += gr;
-      cg += gr;
-      cb += gr;
-      // stone dust and bruising where the tool has been and the surface is not yet down
-      int32_t rough = RM[p] > 0 && d < t ? 60 + (t - d) * 8 : 0;
-      if (rough > 150) rough = 150;
-      const int32_t dust = rough + ((256 - FM[p]) >> 3);
-      cr += ((236 - cr) * dust) >> 8;
-      cg += ((232 - cg) * dust) >> 8;
-      cb += ((226 - cb) * dust) >> 8;
-      // polish deepens the colour
-      const int32_t m = (cr + cg + cb) / 3;
-      cr += ((cr - m) * f) >> 8;
-      cg += ((cg - m) * f) >> 8;
-      cb += ((cb - m) * f) >> 8;
-      const int32_t lt = (SHADE[idx] * (256 - (d >> 2))) >> 8;
-      const int32_t sp = (SPEC[idx] * f) >> 8;
-      const int k = q * 3;
-      FB[k] = clamp8(((cr * lt) >> 8) + sp);
-      FB[k + 1] = clamp8(((cg * lt) >> 8) + sp);
-      FB[k + 2] = clamp8(((cb * lt) >> 8) + sp);
-    }
+  for (int b = 0; b < nb; b++) {
+    if (stg[b] == STG_FETCH) continue;
+    const int32_t up = liftOf(b), x0 = bx[b], w = bw[b];
+    int32_t y0 = by[b] - up;
+    if (y0 < cy[b]) y0 = cy[b];
+    const int32_t y1 = by[b] + bh[b] - up;
+    const int32_t* st = STONE[stone[b]];
+    const int32_t* vt = VT[st[8]];
+    for (int32_t y = y0; y < y1; y++)
+      for (int32_t x = x0; x < x0 + w; x++) {
+        const int q = y * W + x;
+        const int32_t d = SB[q];
+        if (d >= BD) continue;
+        const int32_t e = d + 12;
+        const int32_t l = x > 0 && SB[q - 1] < BD ? SB[q - 1] : e;
+        const int32_t r = x < W - 1 && SB[q + 1] < BD ? SB[q + 1] : e;
+        const int32_t u = y > 0 && SB[q - W] < BD ? SB[q - W] : e;
+        const int32_t dn = y < H - 1 && SB[q + W] < BD ? SB[q + W] : e;
+        int32_t idx = 128 - (((r - l) + (dn - u)) * 5);
+        idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
+        const int p = SR[q];
+        const int32_t t = TB[q];
+        // the body and the veins, sliding as the surface goes deeper
+        const int32_t v = (vt[(PM[p] + ((d * st[7]) >> 3)) & 255] * st[6]) >> 8;
+        int32_t cr = st[0] + (((st[3] - st[0]) * v) >> 8), cg = st[1] + (((st[4] - st[1]) * v) >> 8), cb = st[2] + (((st[5] - st[2]) * v) >> 8);
+        const int32_t fm = FM[p];
+        const int32_t f = (fm * gloss) >> 8;
+        // grain, which the rubbing takes down
+        const int32_t gr = ((GM[p] - 16) * (300 - f)) >> 8;
+        cr += gr;
+        cg += gr;
+        cb += gr;
+        // stone dust and bruising where the tool has been and the surface is not yet down
+        int32_t rough = RM[p] > 0 && d < t ? 60 + (t - d) * 8 : 0;
+        if (rough > 150) rough = 150;
+        const int32_t dust = rough + ((256 - fm) >> 3);
+        cr += ((236 - cr) * dust) >> 8;
+        cg += ((232 - cg) * dust) >> 8;
+        cb += ((226 - cb) * dust) >> 8;
+        // polish deepens the colour
+        const int32_t m = ((cr + cg + cb) * 85) >> 8;
+        cr += ((cr - m) * f) >> 8;
+        cg += ((cg - m) * f) >> 8;
+        cb += ((cb - m) * f) >> 8;
+        const int32_t lt = (SHADE[idx] * (256 - (d >> 2))) >> 8;
+        const int32_t sp = (SPEC[idx] * f) >> 8;
+        const int k = q * 3;
+        FB[k] = clamp8(((cr * lt) >> 8) + sp);
+        FB[k + 1] = clamp8(((cg * lt) >> 8) + sp);
+        FB[k + 2] = clamp8(((cb * lt) >> 8) + sp);
+      }
+  }
   // chips lying, chips flying, dust
   for (int i = 0; i < MAXP; i++) {
     const int k = ps[i];

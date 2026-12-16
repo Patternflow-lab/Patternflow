@@ -131,8 +131,8 @@ function newState() {
     pl: new Int32Array(MAXP), pland: new Int32Array(MAXP), pr: new Uint8Array(MAXP), pg: new Uint8Array(MAXP), pb: new Uint8Array(MAXP),
     psz: new Int8Array(MAXP), pn: 0,
     // per LED: what has been cut away, the form's surface, the hole's field, the veins' phase, the polish
-    RM: new Uint8Array(NPX), TM: new Uint8Array(NPX), HM: new Uint8Array(NPX), PM: new Uint8Array(NPX), FM: new Uint8Array(NPX),
-    BG: new Uint8Array(NPX * 3), FB: new Uint8Array(NPX * 3), SB: new Uint8Array(NPX), SR: new Int16Array(NPX), OW: new Int8Array(NPX),
+    RM: new Uint8Array(NPX), TM: new Uint8Array(NPX), HM: new Uint8Array(NPX), PM: new Uint8Array(NPX), FM: new Uint8Array(NPX), GM: new Uint8Array(NPX), TB: new Uint8Array(NPX),
+    BG: new Uint8Array(NPX * 3), FB: new Uint8Array(NPX * 3), SB: new Uint8Array(NPX), SR: new Int16Array(NPX),
     CELL: new Int8Array(NPX),
   };
 }
@@ -300,6 +300,7 @@ function genRow(s, b, y) {
     s.HM[p] = h;
     const turb = vnoise(x, y, 3, sd) + (vnoise(x, y, 2, sd + 1) >> 1);
     s.PM[p] = (((x * s.vx[b] + y * s.vy[b]) >> 2) + ((turb * s.vamp[b]) >> 8)) & 255;
+    s.GM[p] = hsh(x, y, sd + 3) & 31;
     s.RM[p] = 0;
     s.FM[p] = 0;
   }
@@ -620,15 +621,16 @@ function lift(s, b) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const s = params.st;
-  const FB = s.FB, SB = s.SB, SR = s.SR, OW = s.OW, BG = s.BG;
-  for (let i = 0; i < NPX * 3; i++) FB[i] = BG[i];
+  const FB = s.FB, SB = s.SB, SR = s.SR, TB = s.TB, BG = s.BG;
+  FB.set(BG);
   SB.fill(BD);
-  OW.fill(-1);
   // where the stone is: the surface depth seen at each LED
   for (let b = 0; b < s.nb; b++) {
     if (s.stg[b] === STG_FETCH) continue;
     const up = lift(s, b);
     const bx = s.bx[b], by = s.by[b], bw = s.bw[b], bh = s.bh[b], top = s.cy[b];
+    // the shadow falls down and to the right, on the wall and the banker of the cell
+    const o = s.cw[b] >> 4, xr = s.cx[b] + s.cw[b], fyb = s.fy[b];
     for (let y = 0; y < bh; y++) {
       const yy = by + y - up;
       if (yy < top) continue;
@@ -638,7 +640,11 @@ export function draw(display, params) {
         const d = r < t ? r : t;
         if (d >= BD) continue;
         const q = yy * W + bx + x;
-        SB[q] = d; SR[q] = p; OW[q] = b;
+        SB[q] = d; SR[q] = p; TB[q] = t;
+        if (bx + x + o < xr && yy + o < fyb) {
+          const k = (q + o * W + o) * 3;
+          FB[k] = (FB[k] * 9) >> 4; FB[k + 1] = (FB[k + 1] * 9) >> 4; FB[k + 2] = (FB[k + 2] * 9) >> 4;
+        }
       }
     }
     // the ropes while it hangs
@@ -649,52 +655,49 @@ export function draw(display, params) {
       }
     }
   }
-  // the stone's shadow on the wall and the banker, down and to the right
-  for (let y = 1; y < H; y++) for (let x = 1; x < W; x++) {
-    const q = y * W + x;
-    if (SB[q] < BD) continue;
-    const c = s.CELL[q];
-    if (c < 0 || y >= s.fy[c]) continue;
-    const o = s.cw[c] >> 4;
-    if (x - o < 0 || y - o < 0) continue;
-    if (SB[q - o * W - o] < BD) { const k = q * 3; FB[k] = (FB[k] * 9) >> 4; FB[k + 1] = (FB[k + 1] * 9) >> 4; FB[k + 2] = (FB[k + 2] * 9) >> 4; }
-  }
   // the stone, lit from the window at the upper left
   const gloss = (s.k4 + 256) >> 1;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const q = y * W + x;
-    const d = SB[q];
-    if (d >= BD) continue;
-    const e = d + 12;
-    const l = x > 0 && SB[q - 1] < BD ? SB[q - 1] : e;
-    const r = x < W - 1 && SB[q + 1] < BD ? SB[q + 1] : e;
-    const u = y > 0 && SB[q - W] < BD ? SB[q - W] : e;
-    const dn = y < H - 1 && SB[q + W] < BD ? SB[q + W] : e;
-    let idx = 128 - (((r - l) + (dn - u)) * 5);
-    idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
-    const p = SR[q], b = OW[q];
-    const st = STONE[s.stone[b]];
-    const t = tgt(s, p);
-    // the body and the veins, sliding as the surface goes deeper
-    const v = (VT[st[8]][(s.PM[p] + ((d * st[7]) >> 3)) & 255] * st[6]) >> 8;
-    let cr = st[0] + (((st[3] - st[0]) * v) >> 8), cg = st[1] + (((st[4] - st[1]) * v) >> 8), cb = st[2] + (((st[5] - st[2]) * v) >> 8);
-    const f = (s.FM[p] * gloss) >> 8;
-    // grain, which the rubbing takes down
-    const gr = (((hsh(p, 5, s.seed[b]) & 31) - 16) * (300 - f)) >> 8;
-    cr += gr; cg += gr; cb += gr;
-    // stone dust and bruising where the tool has been and the surface is not yet down
-    let rough = s.RM[p] > 0 && d < t ? 60 + (t - d) * 8 : 0;
-    if (rough > 150) rough = 150;
-    const dust = rough + ((256 - s.FM[p]) >> 3);
-    cr += ((236 - cr) * dust) >> 8; cg += ((232 - cg) * dust) >> 8; cb += ((226 - cb) * dust) >> 8;
-    // polish deepens the colour
-    const m = (cr + cg + cb) / 3 | 0;
-    cr += ((cr - m) * f) >> 8; cg += ((cg - m) * f) >> 8; cb += ((cb - m) * f) >> 8;
-    const lt = (SHADE[idx] * (256 - (d >> 2))) >> 8;
-    const sp = (SPEC[idx] * f) >> 8;
-    let R = ((cr * lt) >> 8) + sp, G = ((cg * lt) >> 8) + sp, B = ((cb * lt) >> 8) + sp;
-    const k = q * 3;
-    FB[k] = R < 0 ? 0 : R > 255 ? 255 : R; FB[k + 1] = G < 0 ? 0 : G > 255 ? 255 : G; FB[k + 2] = B < 0 ? 0 : B > 255 ? 255 : B;
+  for (let b = 0; b < s.nb; b++) {
+    if (s.stg[b] === STG_FETCH) continue;
+    const up = lift(s, b), bx = s.bx[b], bw = s.bw[b];
+    let y0 = s.by[b] - up;
+    if (y0 < s.cy[b]) y0 = s.cy[b];
+    const y1 = s.by[b] + s.bh[b] - up;
+    const st = STONE[s.stone[b]], vt = VT[st[8]];
+    for (let y = y0; y < y1; y++) for (let x = bx; x < bx + bw; x++) {
+      const q = y * W + x;
+      const d = SB[q];
+      if (d >= BD) continue;
+      const e = d + 12;
+      const l = x > 0 && SB[q - 1] < BD ? SB[q - 1] : e;
+      const r = x < W - 1 && SB[q + 1] < BD ? SB[q + 1] : e;
+      const u = y > 0 && SB[q - W] < BD ? SB[q - W] : e;
+      const dn = y < H - 1 && SB[q + W] < BD ? SB[q + W] : e;
+      let idx = 128 - (((r - l) + (dn - u)) * 5);
+      idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
+      const p = SR[q], t = TB[q];
+      // the body and the veins, sliding as the surface goes deeper
+      const v = (vt[(s.PM[p] + ((d * st[7]) >> 3)) & 255] * st[6]) >> 8;
+      let cr = st[0] + (((st[3] - st[0]) * v) >> 8), cg = st[1] + (((st[4] - st[1]) * v) >> 8), cb = st[2] + (((st[5] - st[2]) * v) >> 8);
+      const fm = s.FM[p];
+      const f = (fm * gloss) >> 8;
+      // grain, which the rubbing takes down
+      const gr = ((s.GM[p] - 16) * (300 - f)) >> 8;
+      cr += gr; cg += gr; cb += gr;
+      // stone dust and bruising where the tool has been and the surface is not yet down
+      let rough = s.RM[p] > 0 && d < t ? 60 + (t - d) * 8 : 0;
+      if (rough > 150) rough = 150;
+      const dust = rough + ((256 - fm) >> 3);
+      cr += ((236 - cr) * dust) >> 8; cg += ((232 - cg) * dust) >> 8; cb += ((226 - cb) * dust) >> 8;
+      // polish deepens the colour
+      const m = ((cr + cg + cb) * 85) >> 8;
+      cr += ((cr - m) * f) >> 8; cg += ((cg - m) * f) >> 8; cb += ((cb - m) * f) >> 8;
+      const lt = (SHADE[idx] * (256 - (d >> 2))) >> 8;
+      const sp = (SPEC[idx] * f) >> 8;
+      const R = ((cr * lt) >> 8) + sp, G = ((cg * lt) >> 8) + sp, B = ((cb * lt) >> 8) + sp;
+      const k = q * 3;
+      FB[k] = R < 0 ? 0 : R > 255 ? 255 : R; FB[k + 1] = G < 0 ? 0 : G > 255 ? 255 : G; FB[k + 2] = B < 0 ? 0 : B > 255 ? 255 : B;
+    }
   }
   // chips lying, chips flying, dust
   for (let i = 0; i < MAXP; i++) {
