@@ -44,7 +44,7 @@
 const W = 64, H = 128, NPX = W * H;
 const TICK = 16667; // the thread runs 60 ticks a second
 const WARM = 3600; // a minute run before the first frame
-const NC = 5, NS = 32; // crystals, facets each
+const NC = 5, NS = 40; // crystals, facets each
 const SUN = [74, 60, 40]; // the stripe of sun added to the wall
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
@@ -113,6 +113,11 @@ const STIFF = new Int32Array(513);
   let v = 34800 * 4096;
   for (let i = 0; i <= 512; i++) { STIFF[i] = v >> 12; v = Math.floor((v * 64882) / 65536); }
 }
+// smoothstep over a leaf cell, 0..256 in, Q8 out
+const SMOOTH = new Int32Array(257);
+for (let i = 0; i <= 256; i++) SMOOTH[i] = (i * i * (768 - 2 * i)) >> 16;
+const LGW = 16, LGH = 32, LCELL = 1280; // the leaves' lattice, wrapping, and its cell, Q8 LEDs
+const LPX = LGW * LCELL * 256, LPY = LGH * LCELL * 256; // the lattice's period, Q16 LEDs
 // sqrt(1 - u^2) for u 0..256, Q8, by integer square root
 const ROUND = new Int32Array(257);
 for (let u = 0; u <= 256; u++) {
@@ -124,7 +129,7 @@ for (let u = 0; u <= 256; u++) {
 
 function newState() {
   return {
-    init: 0, acc: 0, tick: 0,
+    init: 0, acc: 0, tick: 0, lsx: 0,
     k1: 0, k2: 512, k3: 0, k4: 15,
     th: new Int32Array(NC), om: new Int32Array(NC), // each crystal's turn, Q24 turns, and its speed a tick
     fd: new Int32Array(NC), // the eddies on each
@@ -135,28 +140,61 @@ function newState() {
     fTh: new Int32Array(NC * NS), fPsi: new Int32Array(NC * NS), fSide: new Int32Array(NC * NS),
     fJit: new Int32Array(NC * NS), fTau: new Int32Array(NC * NS), fD: new Int32Array(NC * NS),
     fW: new Int32Array(NC * NS), fL: new Int32Array(NC * NS), fB: new Int32Array(NC * NS),
-    BG: new Uint8Array(NPX * 3), LM: new Uint8Array(NPX), FB: new Uint8Array(NPX * 3),
+    sa: 0, sb: 0, sc: 0, // the stripe's three slow sways, Q24 turns
+    LV: new Uint8Array(LGW * LGH), LT: new Uint8Array(LGW * LGH), // the leaves outside: how thick they are over each cell, and where each is going
+    lx: 0, ly: 0, lvx: 0, lvy: 0, // where the leaves have drifted, Q16 LEDs, and how fast
+    lp: 0, la: 0, // the branches' sway, Q24 turns, and how far, Q8 LEDs
+    WALL: new Uint8Array(NPX * 3), LM: new Uint8Array(NPX), FB: new Uint8Array(NPX * 3),
   };
 }
 
-// the stripe's middle at row y, Q8
-const stripe = (y) => 22 * 256 + y * 24;
-
-// the wall and the stripe of sun, drawn once; LM keeps how much sun falls on each LED
+// the plaster wall, drawn once: warm, a shade lighter toward the top, a slow unevenness
 function background(s) {
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const q = (y * W + x) * 3;
+    const un = (sinq(x * 9 + y * 4) >> 12) + (sinq(y * 7 - x * 3 + 300) >> 12);
+    s.WALL[q] = 30 + un - (y >> 5);
+    s.WALL[q + 1] = 25 + un - (y >> 5);
+    s.WALL[q + 2] = 20 + (un >> 1) - (y >> 6);
+  }
+}
+
+// how far the stripe of sun has crept, Q8 LEDs: three slow sways, 263 s, 619 s and 1499 s, so it
+// never lies the same way twice in a sitting
+function creep(s) {
+  return (sinq(s.sa >> 14) * 4 + sinq(s.sb >> 14) * 3 + sinq(s.sc >> 14) * 4) >> 6;
+}
+
+// the leaves' shade at a point (Q8 LEDs), 0 in full sun .. 224 deep in the leaves: smoothstep
+// between the four cells of the lattice round it
+function leaf(s, x, y) {
+  const u = x + (s.lx >> 8) + s.lsx, v = y + (s.ly >> 8);
+  const cx = idiv(u, LCELL) - (u < 0 && u % LCELL ? 1 : 0), cy = idiv(v, LCELL) - (v < 0 && v % LCELL ? 1 : 0);
+  const fx = SMOOTH[idiv((u - cx * LCELL) * 256, LCELL)], fy = SMOOTH[idiv((v - cy * LCELL) * 256, LCELL)];
+  const i0 = cx & (LGW - 1), i1 = (cx + 1) & (LGW - 1), j0 = (cy & (LGH - 1)) * LGW, j1 = ((cy + 1) & (LGH - 1)) * LGW;
+  const a = s.LV[j0 + i0] + (((s.LV[j0 + i1] - s.LV[j0 + i0]) * fx) >> 8);
+  const b = s.LV[j1 + i0] + (((s.LV[j1 + i1] - s.LV[j1 + i0]) * fx) >> 8);
+  const val = a + (((b - a) * fy) >> 8);
+  return clamp((val - 118) * 3, 0, 224);
+}
+
+// the stripe of sun: the wall plus the sun, and LM, how much sun falls on each LED
+function sunlight(s, FB, xs) {
+  FB.set(s.WALL);
+  s.LM.fill(0);
+  s.lsx = (s.la * sinq(s.lp >> 14)) >> 14;
   for (let y = 0; y < H; y++) {
-    const xc = stripe(y);
-    for (let x = 0; x < W; x++) {
+    const xc = xs + y * 24;
+    const xa = clamp((xc - 12 * 256) >> 8, 0, W), xb = clamp(((xc + 12 * 256) >> 8) + 1, 0, W);
+    for (let x = xa; x < xb; x++) {
       const q = y * W + x;
-      // plaster: warm, a shade lighter toward the top, a slow unevenness
-      const un = (sinq(x * 9 + y * 4) >> 12) + (sinq(y * 7 - x * 3 + 300) >> 12);
-      const r = 30 + un - (y >> 5), g = 25 + un - (y >> 5), b = 20 + (un >> 1) - (y >> 6);
       const d = Math.abs(x * 256 + 128 - xc);
-      const L = clamp(idiv((12 * 256 - d) * 256, 3 * 256), 0, 255);
+      let L = clamp(idiv((12 * 256 - d) * 256, 3 * 256), 0, 255);
+      L = (L * (256 - leaf(s, x * 256 + 128, y * 256 + 128))) >> 8;
       s.LM[q] = L;
-      s.BG[q * 3] = clamp(r + ((SUN[0] * L) >> 8), 0, 255);
-      s.BG[q * 3 + 1] = clamp(g + ((SUN[1] * L) >> 8), 0, 255);
-      s.BG[q * 3 + 2] = clamp(b + ((SUN[2] * L) >> 8), 0, 255);
+      FB[q * 3] += (SUN[0] * L) >> 8;
+      FB[q * 3 + 1] += (SUN[1] * L) >> 8;
+      FB[q * 3 + 2] += (SUN[2] * L) >> 8;
     }
   }
 }
@@ -164,11 +202,34 @@ function background(s) {
 // a puff of air turns every crystal the same way, the lower ones more
 function puff(s, m) {
   const dir = rndi(2) ? 1 : -1;
-  for (let c = 0; c < NC; c++) s.om[c] += dir * ((m * (6 + c)) >> 3);
+  for (let c = 0; c < NC; c++) {
+    s.om[c] += dir * ((m * (6 + c)) >> 3);
+    s.om[c] += rndi((m >> 1) + 1) - (m >> 2);
+  }
 }
 
 function tick(s) {
   s.tick++;
+  s.sa = (s.sa + 1063) & 16777215;
+  s.sb = (s.sb + 452) & 16777215;
+  s.sc = (s.sc + 187) & 16777215;
+  // the leaves drift on the wind and the branches sway
+  s.lvx += rndi(9) - 4; s.lvx -= s.lvx >> 9;
+  s.lvy += rndi(9) - 4; s.lvy -= s.lvy >> 9;
+  s.lx += 60 + s.lvx; s.ly += -40 + s.lvy;
+  if (s.lx >= LPX) s.lx -= LPX; if (s.lx < 0) s.lx += LPX;
+  if (s.ly >= LPY) s.ly -= LPY; if (s.ly < 0) s.ly += LPY;
+  s.lp = (s.lp + 9100 + (s.la << 3)) & 16777215;
+  s.la -= s.la >> 8;
+  // a twig of four leaves turns together, twenty times a second
+  if (s.tick % 3 === 0) {
+    const li = rndi(LGW * LGH), lv = rndi(256);
+    s.LT[li] = lv;
+    s.LT[(li + 1) & (LGW * LGH - 1)] = lv;
+    s.LT[(li + LGW) & (LGW * LGH - 1)] = lv;
+    s.LT[(li + LGW + 1) & (LGW * LGH - 1)] = lv;
+  }
+  for (let i = 0; i < LGW * LGH; i++) s.LV[i] += clamp(s.LT[i] - s.LV[i], -2, 2);
   const u = s.k3 + 256;
   const kq = STIFF[u];
   if (s.tick >= s.puffT) {
@@ -182,17 +243,18 @@ function tick(s) {
     puff(s, P + rndi(P));
     const sd = rndi(2) ? 1 : -1;
     s.sv += sd * (2000 + rndi(4000));
+    s.la += 300 + rndi(300);
     s.gustT = s.tick + 3600 + rndi(5400);
   }
   for (let c = 0; c < NC; c++) {
     s.fd[c] += rndi(13) - 6;
     s.fd[c] -= s.fd[c] >> 7;
   }
-  // the rest twist creeps
-  s.anchorV += rndi(9) - 4;
-  s.anchorV -= s.anchorV >> 8;
+  // the rest twist wanders: the thread winds and unwinds a turn or so over minutes
+  s.anchorV += rndi(355) - 177;
+  s.anchorV -= s.anchorV >> 10;
   s.anchor += s.anchorV;
-  s.anchor -= s.anchor >> 14;
+  s.anchor -= s.anchor >> 16;
   // the chain: each crystal pulled by the thread above and below it
   for (let c = 0; c < NC; c++) {
     const up = c === 0 ? s.anchor : s.th[c - 1];
@@ -246,6 +308,11 @@ export function update(dt, input, params) {
       s.fB[i] = rndi(256);
     }
     for (let c = 0; c < NC; c++) s.th[c] = (rndi(65536) - 32768) << 4;
+    for (let i = 0; i < LGW * LGH; i++) { s.LV[i] = rndi(256); s.LT[i] = s.LV[i]; }
+    s.la = 160;
+    s.sa = rndi(65536) << 8;
+    s.sb = rndi(65536) << 8;
+    s.sc = rndi(65536) << 8;
     s.puffT = rndi(360);
     s.gustT = 1800 + rndi(3600);
     for (let t = 0; t < WARM; t++) tick(s);
@@ -317,13 +384,15 @@ export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const s = params.st;
   const FB = s.FB;
-  FB.set(s.BG);
+  const xs = 22 * 256 + creep(s); // the stripe's middle on the top row, Q8
+  sunlight(s, FB, xs);
   const n = 1 + ((s.k2 + 128) >> 8); // crystals on the thread
   const c8 = (s.k1 + 256) >> 1; // the cut, 0 a ball .. 256 a prism
   const D = DIST[s.k4 + 256];
-  const foot = 8 + idiv(112 * n, n + 1); // the lowest crystal's row
+  const span = 76 + (((s.k3 + 256) * 36) >> 9); // the thread's length below its top row: 76 short, 112 long
+  const foot = 8 + idiv(span * n, n + 1); // the lowest crystal's row
   // where the thread's shadow is at row y, Q8: the stripe's middle, swung at the foot
-  const tx = (y) => stripe(y) - 512 + idiv((s.sw >> 8) * (y + 8), foot + 8);
+  const tx = (y) => xs + y * 24 - 512 + idiv((s.sw >> 8) * (y + 8), foot + 8);
   // the thread
   for (let y = 0; y <= foot; y++) {
     const x = tx(y) - 128, xi = x >> 8, f = x & 255;
@@ -332,11 +401,12 @@ export function draw(display, params) {
   }
   const hh = 896 + c8 * 4; // a crystal's half height, Q8: 3.5 LEDs as a ball, 7.5 as a prism
   const wmax = 896 - c8; // its half width
-  const nact = 32 * 256 - 24 * c8; // facets lit, Q8: 32 on a ball, 20 at the opening, 8 on a prism
+  const nact = 40 * 256 - 30 * c8; // facets lit, Q8: 40 on a ball, 25 at the opening, 10 on a prism
   for (let c = 0; c < n; c++) {
-    const cy = 8 + idiv(112 * (c + 1), n + 1);
+    const cy = 8 + idiv(span * (c + 1), n + 1);
     const cxq = tx(cy), cyq = cy * 256 + 128;
     const t16 = s.th[c] >> 8; // the crystal's turn, Q16
+    const lit = 256 - ((leaf(s, cxq, cyq) * 5) >> 3); // the sun on the crystal through the leaves
     // its shadow: an outline that narrows and widens as the facets come round
     const turn = (t16 >> 6) & 1023;
     const mod = 256 - ((((c8 * 100) >> 8) * (256 - Math.abs(cosq(turn * 3) >> 6))) >> 8) - (((256 - c8) * (Math.abs(sinq(turn * 8)) >> 6)) >> 11);
@@ -355,7 +425,7 @@ export function draw(display, params) {
     {
       const gx = cxq + ((hwm * sinq(turn * 2 + c * 200)) >> 15);
       const gy = cyq + ((hh * sinq(turn * 3 + 100)) >> 15);
-      const gb = 120 + (Math.abs(cosq(turn * 5)) >> 7);
+      const gb = ((120 + (Math.abs(cosq(turn * 5)) >> 7)) * lit) >> 8;
       const xi = (gx - 128) >> 8, yi = (gy - 128) >> 8;
       add(FB, xi, yi, gb, (gb * 236) >> 8, (gb * 200) >> 8);
       add(FB, xi + 1, yi, (gb * 3) >> 2, (gb * 170) >> 8, (gb * 140) >> 8);
@@ -375,7 +445,7 @@ export function draw(display, params) {
       const side = s.fSide[i] ? 1 : -1;
       const dmin = 14563 + s.fD[i] * 28 + (((13107 + s.fD[i] * 6) * c8) >> 8);
       const rise = 14563 + ((7282 * c8) >> 8);
-      const disp = 874 + s.fL[i] * 2 + (((2039 + s.fL[i] * 4) * c8) >> 8);
+      const disp = 1092 + s.fL[i] * 3 + (((2548 + s.fL[i] * 5) * c8) >> 8);
       const t2 = (t * t) >> 8;
       const dl = dmin + ((rise * t2) >> 8);
       const dd = (disp * (256 + t2)) >> 8;
@@ -389,14 +459,14 @@ export function draw(display, params) {
       if (rr > 120 * 256) continue; // its red end is off the wall
       const Ls = ((D * tanA(dl + dd)) >> 8) - rr;
       const sec = secA(dl);
-      const Lf = ((563 + ((307 * c8) >> 8)) * sec) >> 8;
-      const Wf = 614 + ((410 * c8) >> 8);
-      let I = idiv((230 + (s.fB[i] >> 2) + ((60 * c8) >> 8)) * 256, sec);
+      const Lf = ((666 + ((358 * c8) >> 8)) * sec) >> 8;
+      const Wf = 717 + ((461 * c8) >> 8);
+      let I = idiv((270 + (s.fB[i] >> 2) + ((60 * c8) >> 8)) * 256, sec);
       // grazing on one side of the turn, cut off by internal reflection on the other
       let lmax = 256;
       if (t * side < 0) I = (I * (256 - t2)) >> 8;
       else lmax = clamp((256 - Math.abs(t)) * 5, 0, 256);
-      I = (I * wk) >> 8;
+      I = (((I * wk) >> 8) * lit) >> 8;
       if (I <= 0 || lmax <= 0) continue;
       rainbow(FB, cxq + ((rr * ux) >> 14), cyq + ((rr * uy) >> 14), ux, uy, Lf, Wf, Ls, I, lmax);
     }
