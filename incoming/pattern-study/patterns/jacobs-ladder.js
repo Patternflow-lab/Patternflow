@@ -113,7 +113,7 @@ function newState() {
     F: new Int32Array(H + 1), // the wires' spread by row, Q12
     xb: new Int32Array(10), xt: new Int32Array(10), // each wire's foot and tip, Q8
     st: new Int32Array(NG), wait: new Int32Array(NG), age: new Int32Array(NG),
-    len: new Int32Array(NG), lim: new Int32Array(NG), hot: new Int32Array(NG), fl: new Int32Array(NG), flT: new Int32Array(NG),
+    len: new Int32Array(NG), lim: new Int32Array(NG), hot: new Int32Array(NG), pk: new Int32Array(NG), fl: new Int32Array(NG), flT: new Int32Array(NG),
     ax: new Int32Array(NG * M), ay: new Int32Array(NG * M),
     wx: new Int32Array(NW * M), wy: new Int32Array(NW * M), wl: new Int32Array(NW), wb: new Int32Array(NW), wa: new Int32Array(NW), wn: 0,
     fx: new Int32Array(NF), fy: new Int32Array(NF), fl2: new Int32Array(NF), fa: new Int32Array(NF), fn: 0,
@@ -195,6 +195,7 @@ function strike(s, g) {
   s.lim[g] = 205 + xri(s, 102);
   // and climbs at its own pace, 70 to 130 percent
   s.hot[g] = 180 + xri(s, 153);
+  s.pk[g] = 128 + xri(s, 256);
   s.fl[g] = 256; s.flT[g] = 256;
   flash(s, (x0 + x1) >> 1, y0, 300, 10);
 }
@@ -203,7 +204,7 @@ function strike(s, g) {
 function release(s, g) {
   const k = s.wn; s.wn = (s.wn + 1) % NW;
   for (let i = 0; i < M; i++) { s.wx[k * M + i] = s.ax[g * M + i]; s.wy[k * M + i] = s.ay[g * M + i]; }
-  s.wl[k] = 100; s.wb[k] = xri(s, 3); s.wa[k] = (s.fl[g] * s.sup) >> 8;
+  s.wl[k] = 160; s.wb[k] = xri(s, 3); s.wa[k] = (s.fl[g] * s.sup) >> 8;
   s.st[g] = 0;
   s.wait[g] = 4 + xri(s, 30 + ((256 - s.k3) >> 3));
 }
@@ -269,7 +270,8 @@ function tick(s) {
     for (let i = 0; i < M; i++) { s.tx[i] = s.ax[o + i]; s.ty[i] = s.ay[o + i]; }
     for (let i = 1; i < M - 1; i++) {
       const x = s.tx[i], y = s.ty[i];
-      const up = (rise * (256 - peak + ((peak * MID[i]) >> 8))) >> 8;
+      const pg0 = (peak * s.pk[g]) >> 8, pg = pg0 > 250 ? 250 : pg0;
+      const up = (rise * (256 - pg + ((pg * MID[i]) >> 8))) >> 8;
       // eddies in the rising air, and the crackle of the arc
       const ex = (sinq(((y * 3) >> 8) + (t * 5) + g * 211) + sinq(((x * 5 + y * 2) >> 8) - t * 3 + g * 97)) >> 10;
       const ey = sinq(((x * 4) >> 8) + t * 4 + g * 157) >> 10;
@@ -326,7 +328,7 @@ function tick(s) {
     cx = idiv(cx, M);
     for (let i = 0; i < M; i++) {
       s.wx[o + i] += ((s.wx[o + i] - cx) >> 9) + (sinq((s.wy[o + i] >> 6) + t * 6) >> 10);
-      s.wy[o + i] -= 40 + ((MID[i] * 30) >> 8);
+      s.wy[o + i] -= 25 + ((MID[i] * 20) >> 8);
     }
   }
   for (let k = 0; k < NF; k++) if (s.fl2[k] > 0) s.fl2[k]--;
@@ -428,7 +430,7 @@ export function draw(display, params) {
     const l = s.wl[k];
     if (l <= 0) continue;
     const o = k * M;
-    const a = (((s.wa[k] * a0) >> 8) * l) >> 8;
+    const a = (((s.wa[k] * a0) >> 8) * l * 3) >> 9;
     const sc = Math.max(460, (sc0 * (100 + l)) >> 8), rw = reach(sc);
     // a wisp is drawn in three strokes, every fifth point, with one left out where it tore
     for (let i = 0; i < 3; i++) if (i !== s.wb[k]) seg(s, s.wx[o + i * 5], s.wy[o + i * 5], s.wx[o + i * 5 + 5], s.wy[o + i * 5 + 5], a, sc, rw);

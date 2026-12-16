@@ -83,7 +83,7 @@ static uint32_t rng = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, sk1 = 9999, sk2 = -1, nw = 4;
 static int32_t F[H + 1];
 static int32_t xb[10], xt[10];
-static int32_t st[NG], waitT[NG], age[NG], len[NG], lim[NG], hot[NG], fl[NG], flT[NG];
+static int32_t st[NG], waitT[NG], age[NG], len[NG], lim[NG], hot[NG], pk[NG], fl[NG], flT[NG];
 static int32_t ax[NG * M], ay[NG * M];
 static int32_t wx[NW * M], wy[NW * M], wl[NW], wb[NW], wa[NW];
 static int32_t wn = 0;
@@ -259,6 +259,7 @@ static void strike(int32_t g) {
   age[g] = 0;
   lim[g] = 205 + xri(102);
   hot[g] = 180 + xri(153);
+  pk[g] = 128 + xri(256);
   fl[g] = 256;
   flT[g] = 256;
   flash((x0 + x1) >> 1, y0, 300, 10);
@@ -272,7 +273,7 @@ static void release(int32_t g) {
     wx[k * M + i] = ax[g * M + i];
     wy[k * M + i] = ay[g * M + i];
   }
-  wl[k] = 100;
+  wl[k] = 160;
   wb[k] = xri(3);
   wa[k] = (fl[g] * sup) >> 8;
   st[g] = 0;
@@ -356,7 +357,8 @@ static void tick() {
     }
     for (int i = 1; i < M - 1; i++) {
       const int32_t x = tx[i], y = ty[i];
-      const int32_t up = (rise * (256 - peak + ((peak * MID[i]) >> 8))) >> 8;
+      const int32_t pg0 = (peak * pk[g]) >> 8, pg = pg0 > 250 ? 250 : pg0;
+      const int32_t up = (rise * (256 - pg + ((pg * MID[i]) >> 8))) >> 8;
       // eddies in the rising air, and the crackle of the arc
       const int32_t ex = (sinq(((y * 3) >> 8) + (t * 5) + g * 211) + sinq(((x * 5 + y * 2) >> 8) - t * 3 + g * 97)) >> 10;
       const int32_t ey = sinq(((x * 4) >> 8) + t * 4 + g * 157) >> 10;
@@ -421,7 +423,7 @@ static void tick() {
     cx = cx / M;
     for (int i = 0; i < M; i++) {
       wx[o + i] += ((wx[o + i] - cx) >> 9) + (sinq((wy[o + i] >> 6) + t * 6) >> 10);
-      wy[o + i] -= 40 + ((MID[i] * 30) >> 8);
+      wy[o + i] -= 25 + ((MID[i] * 20) >> 8);
     }
   }
   for (int k = 0; k < NF; k++)
@@ -548,7 +550,7 @@ void draw() {
     const int32_t l = wl[k];
     if (l <= 0) continue;
     const int32_t o = k * M;
-    const int32_t a = (((wa[k] * a0) >> 8) * l) >> 8;
+    const int32_t a = (((wa[k] * a0) >> 8) * l * 3) >> 9;
     const int32_t sc0s = (sc0 * (100 + l)) >> 8, sc = sc0s < 460 ? 460 : sc0s, rw = reach(sc);
     // a wisp is drawn in three strokes, every fifth point, with one left out where it tore
     for (int i = 0; i < 3; i++)
