@@ -90,6 +90,7 @@ static int32_t wn = 0;
 static int32_t fx[NF], fy[NF], fl2[NF], fa[NF];
 static int32_t fn = 0;
 static int16_t heat[10 * H];
+static int32_t rf = 0;
 static int32_t sp1 = 0, sp2 = 0, ev = 0, evT = 0, evL = 0, evD = 0, sup = 256;
 static int32_t tx[M], ty[M], cl[M];
 static int32_t SX[NG + NF], SY[NG + NF], SP[NG + NF];
@@ -301,6 +302,7 @@ static int32_t resample(int32_t g, int32_t n) {
 }
 
 static void tick() {
+  if (rf > 0) rf--;
   tk = (tk + 1) & 1048575;
   const int32_t n = nw;
   // the supply: two slow swells, and now and then a surge or a sag
@@ -324,7 +326,7 @@ static void tick() {
     }
   }
   sup = s;
-  const int32_t lmax = ((((38 * 256 * oct((k3 * 128) >> 8)) >> 12) * s) >> 8);
+  const int32_t lmax = ((((20 * 256 * oct((k3 * 128) >> 8)) >> 12) * s) >> 8);
   const int32_t lift = oct((k4 * 300) >> 8);
   const int32_t peak = 150 + ((k4 * 100) >> 8);
   const int32_t t = tk;
@@ -334,7 +336,11 @@ static void tick() {
       continue;
     }
     if (st[g] == 0) {
-      if (--waitT[g] <= 0) strike(g);
+      // the supply feeds one fresh strike at a time
+      if (--waitT[g] <= 0 && rf <= 0) {
+        strike(g);
+        rf = 200 / (nw - 1);
+      }
       continue;
     }
     const int32_t o = g * M;
@@ -343,7 +349,7 @@ static void tick() {
     if ((t + g * 7) % 5 == 0) flT[g] = 200 + xri(112);
     fl[g] += (flT[g] - fl[g]) >> 2;
     // the hot air rises faster the longer the arc has burned
-    const int32_t rise = ((((44 + ((a < 120 ? a : 120) >> 1)) * lift) >> 12) * hot[g]) >> 8;
+    const int32_t rise = ((((60 + ((a < 160 ? a : 160) >> 1)) * lift) >> 12) * hot[g]) >> 8;
     for (int i = 0; i < M; i++) {
       tx[i] = ax[o + i];
       ty[i] = ay[o + i];
@@ -367,7 +373,7 @@ static void tick() {
     for (int e = 0; e < 2; e++) {
       const int i = e == 0 ? 0 : M - 1, nb = e == 0 ? 1 : M - 2;
       int32_t y = ty[i];
-      if (ty[nb] < y) y += (ty[nb] - y) >> 3;
+      if (ty[nb] < y) y += (ty[nb] - y) >> 2;
       if (xri(24) == 0) y -= 128 + xri(512);
       if (y > YS * 256 + 511) y = YS * 256 + 511;
       ty[i] = y;
@@ -518,7 +524,7 @@ void draw() {
   const int32_t wide = oct((k3 * 200) >> 8);
   const int32_t sc0 = (256 * 4096) / ((wide * (s < 128 ? 128 : s)) >> 8);
   const int32_t a0 = (200 * oct(k3)) >> 12;
-  const int32_t lmax = (38 * 256 * oct((k3 * 128) >> 8)) >> 12;
+  const int32_t lmax = (20 * 256 * oct((k3 * 128) >> 8)) >> 12;
   // the light thrown on the wall: each arc and flash, a soft round spot
   int ns = 0;
   for (int g = 0; g < NG; g++) {

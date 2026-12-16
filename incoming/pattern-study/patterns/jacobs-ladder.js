@@ -108,7 +108,7 @@ function isqrt(v) {
 
 function newState() {
   return {
-    init: 0, acc: 0, tick: 0, rng: 1,
+    init: 0, acc: 0, tick: 0, rng: 1, rf: 0,
     k1: 0, k2: 512, k3: 0, k4: 15, sk1: 9999, sk2: -1, n: 4,
     F: new Int32Array(H + 1), // the wires' spread by row, Q12
     xb: new Int32Array(10), xt: new Int32Array(10), // each wire's foot and tip, Q8
@@ -231,6 +231,7 @@ function resample(s, g, n) {
 }
 
 function tick(s) {
+  if (s.rf > 0) s.rf--;
   s.tick = (s.tick + 1) & 1048575; // wraps where every phase below comes round whole
   const n = s.n;
   // the supply: two slow swells, and now and then a surge or a sag
@@ -247,14 +248,15 @@ function tick(s) {
     if (e >= d) { s.ev = 0; s.evT = 3000 + xri(s, 4800); }
   }
   s.sup = sup;
-  const lmax = ((38 * 256 * oct((s.k3 * 128) >> 8)) >> 12) * sup >> 8;
+  const lmax = ((20 * 256 * oct((s.k3 * 128) >> 8)) >> 12) * sup >> 8;
   const lift = oct((s.k4 * 300) >> 8); // Q12
   const peak = 150 + ((s.k4 * 100) >> 8); // how much of the rise is the middle's, Q8
   const t = s.tick;
   for (let g = 0; g < NG; g++) {
     if (g >= n - 1) { s.st[g] = 0; continue; }
     if (s.st[g] === 0) {
-      if (--s.wait[g] <= 0) strike(s, g);
+      // the supply feeds one fresh strike at a time
+      if (--s.wait[g] <= 0 && s.rf <= 0) { strike(s, g); s.rf = idiv(200, n - 1); }
       continue;
     }
     const o = g * M;
@@ -263,7 +265,7 @@ function tick(s) {
     if ((t + g * 7) % 5 === 0) s.flT[g] = 200 + xri(s, 112);
     s.fl[g] += (s.flT[g] - s.fl[g]) >> 2;
     // the hot air rises faster the longer the arc has burned
-    const rise = ((((44 + ((age < 120 ? age : 120) >> 1)) * lift) >> 12) * s.hot[g]) >> 8; // Q8 LEDs a tick at the middle
+    const rise = ((((60 + ((age < 160 ? age : 160) >> 1)) * lift) >> 12) * s.hot[g]) >> 8; // Q8 LEDs a tick at the middle
     for (let i = 0; i < M; i++) { s.tx[i] = s.ax[o + i]; s.ty[i] = s.ay[o + i]; }
     for (let i = 1; i < M - 1; i++) {
       const x = s.tx[i], y = s.ty[i];
@@ -283,7 +285,7 @@ function tick(s) {
     for (let e = 0; e < 2; e++) {
       const i = e === 0 ? 0 : M - 1, nb = e === 0 ? 1 : M - 2;
       let y = s.ty[i];
-      if (s.ty[nb] < y) y += (s.ty[nb] - y) >> 3;
+      if (s.ty[nb] < y) y += (s.ty[nb] - y) >> 2;
       if (xri(s, 24) === 0) y -= 128 + xri(s, 512);
       if (y > YS * 256 + 511) y = YS * 256 + 511;
       s.ty[i] = y; s.tx[i] = wireX(s, g + e, y);
@@ -402,7 +404,7 @@ export function draw(display, params) {
   const wide = oct((s.k3 * 200) >> 8); // Q12, larger is wider
   const sc0 = idiv(256 * 4096, (wide * (sup < 128 ? 128 : sup)) >> 8);
   const a0 = (200 * oct(s.k3)) >> 12;
-  const lmax = (38 * 256 * oct((s.k3 * 128) >> 8)) >> 12;
+  const lmax = (20 * 256 * oct((s.k3 * 128) >> 8)) >> 12;
   // the light thrown on the wall: each arc and flash, a soft round spot
   const SX = new Int32Array(NG + NF), SY = new Int32Array(NG + NF), SP = new Int32Array(NG + NF);
   let ns = 0;
