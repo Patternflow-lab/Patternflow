@@ -12,9 +12,11 @@
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. The wind runs 30 ticks a second on at most
 // 72 pinwheels, ten gusts and two cloud shadows, and on a 9 x 17 grid of
-// nodes for the grass. A pinwheel's petals, and every blur a turning one can
-// show, are three tables of 14 x 16 x 64 bytes built once: a frame gives each
-// LED inside a pinwheel one angle read, one radius read and three table reads.
+// nodes for the grass. A petal, and every blur a turning one can show, are
+// four tables of 14 x 16 x 32 bytes built once, the last two keeping how much
+// of a smear came from the petal before and the petal after: a frame gives
+// each LED inside a pinwheel one angle read, one radius read and four table
+// reads, and mixes the three petals' colours.
 // No libm call runs after setup(), nothing is allocated after it, and the
 // tables and the frame come from PFMem.
 
@@ -43,7 +45,7 @@ constexpr int WARM = 240;
 constexpr int32_t HZ = 20;
 constexpr int32_t NEARY = 108;
 constexpr int32_t YFAR = 34;
-constexpr int NB = 64;
+constexpr int NB = 32;
 constexpr int NRB = 16;
 constexpr int NL = 14;
 static const int32_t BW[NL] = {0, 1, 2, 3, 4, 6, 8, 11, 16, 22, 30, 40, 52, 64};
@@ -55,6 +57,7 @@ static const int32_t ROWR[40] = {256, 196, 150, 0, 0, 0, 0, 0, 256, 193, 146, 11
 constexpr int32_t RNEAR = 256;
 constexpr int32_t SPACE = 680;
 static const int32_t PET[4] = {2, 4, 6, 8};
+static const int32_t NCOL[4] = {2, 2, 3, 4};
 constexpr int GW = 9;
 constexpr int GH = 17;
 constexpr int NPAL = 7;
@@ -78,14 +81,16 @@ static bool tabled = false;
 
 static uint8_t* TC = nullptr;
 static uint8_t* TS = nullptr;
-static uint8_t* TA = nullptr;
+static uint8_t* TP = nullptr;
+static uint8_t* TN = nullptr;
 static uint8_t* FB = nullptr;
 static uint8_t* GND = nullptr;
 
 static int32_t init = 0, dfar = 1000, rfar = 80, acc = 0, now = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, lrows = -1;
-static int32_t n = 0, P = 4;
-static int32_t px[NPW], py[NPW], pr[NPW], pk[NPW], pd[NPW], pX[NPW], ca[NPW], cb[NPW];
+static int32_t n = 0, P = 4, nc = 2;
+static int32_t ER[10], EG[10], EB[10], CR[4], CG[4], CB[4];
+static int32_t px[NPW], py[NPW], pr[NPW], pk[NPW], pd[NPW], pX[NPW], cs[NPW * 4];
 static int32_t ph[NPW], om[NPW], fr[NPW], hz[NPW], stk[NPW];
 static int32_t gon[NG], gd[NG], gX[NG], gvx[NG], gv[NG], ga[NG], gix[NG], gid[NG], gxw[NG], gdw[NG], gage[NG];
 static int32_t cd[NCL], cX[NCL], cix[NCL], cid[NCL], cxw[NCL], cdw[NCL], cdk[NCL];
@@ -147,18 +152,17 @@ static void tables() {
 }
 
 // the petal tables, built into the PFMem tables once they exist; the frame is borrowed as scratch for the unsmeared petal
-static int32_t pc[2 * NB + 1], ps[2 * NB + 1], pa[2 * NB + 1];
+static int32_t pc[3 * NB + 1], ps[3 * NB + 1];
 static void petals() {
   int16_t* c0 = (int16_t*)FB;
   int16_t* s0 = c0 + NRB * NB;
-  int16_t* a0 = s0 + NRB * NB;
   for (int rb = 0; rb < NRB; rb++) {
     for (int b = 0; b < NB; b++) {
       int32_t cov = 0, shd = 0;
       for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 4; j++) {
           const int32_t r = rb * 64 + i * 16 + 8;
-          const int32_t u = (b & 31) * 32 + j * 8 + 4;
+          const int32_t u = b * 32 + j * 8 + 4;
           const int32_t e = 246 + ((778 * ((u * (1434 - ((410 * u) >> 10))) >> 10)) >> 10);
           if (r < e || r < 150) {
             cov++;
@@ -171,28 +175,27 @@ static void petals() {
       }
       c0[rb * NB + b] = (int16_t)((cov * 255 + 8) >> 4);
       s0[rb * NB + b] = (int16_t)((shd * 16 + 8) >> 8);
-      a0[rb * NB + b] = (int16_t)(b < 32 ? (shd * 16 + 8) >> 8 : 0);
     }
   }
-  pc[0] = 0; ps[0] = 0; pa[0] = 0;
+  pc[0] = 0; ps[0] = 0;
   for (int rb = 0; rb < NRB; rb++) {
-    for (int i = 0; i < 2 * NB; i++) {
-      const int k = rb * NB + (i & (NB - 1));
-      pc[i + 1] = pc[i] + c0[k];
-      ps[i + 1] = ps[i] + s0[k];
-      pa[i + 1] = pa[i] + a0[k];
+    for (int i = 0; i < 3 * NB; i++) {
+      pc[i + 1] = pc[i] + c0[rb * NB + (i & (NB - 1))];
+      ps[i + 1] = ps[i] + s0[rb * NB + (i & (NB - 1))];
     }
     for (int l = 0; l < NL; l++) {
       const int32_t w = BW[l] + 1;
       for (int b = 0; b < NB; b++) {
-        const int32_t l0 = (b - (BW[l] >> 1) + NB) & (NB - 1), h0 = l0 + w;
+        const int32_t lo = b - (BW[l] >> 1) + NB, hi = lo + w;
         const int t = (l * NRB + rb) * NB + b;
-        TC[t] = (uint8_t)((pc[h0] - pc[l0]) / w);
-        TS[t] = (uint8_t)((ps[h0] - ps[l0]) / w);
-        TA[t] = (uint8_t)((pa[h0] - pa[l0]) / w);
+        TC[t] = (uint8_t)((pc[hi] - pc[lo]) / w);
+        TS[t] = (uint8_t)((ps[hi] - ps[lo]) / w);
+        TP[t] = (uint8_t)(lo < NB ? (ps[hi < NB ? hi : NB] - ps[lo]) / w : 0);
+        TN[t] = (uint8_t)(hi > 2 * NB ? (ps[hi] - ps[lo > 2 * NB ? lo : 2 * NB]) / w : 0);
       }
     }
   }
+  for (int i = 0; i < 2 * NRB * NB; i++) c0[i] = 0;
 }
 
 static void grid() {
@@ -259,11 +262,19 @@ static void plant() {
       pk[m] = 16777216 / (R * R);
       pd[m] = d;
       pX[m] = ((px[m] - 32) * d) / 16;
-      const int32_t a = rndi(NPAL);
-      int32_t b = rndi(NPAL - 1);
-      if (b >= a) b++;
-      ca[m] = a;
-      cb[m] = b;
+      int32_t used = 0;
+      for (int c = 0; c < 4; c++) {
+        int32_t mm = rndi(NPAL - c), col = 0;
+        for (;;) {
+          if (!(used & (1 << col))) {
+            if (mm == 0) break;
+            mm--;
+          }
+          col++;
+        }
+        used |= 1 << col;
+        cs[m * 4 + c] = col;
+      }
       ph[m] = (int32_t)(rnd32() >> 16);
       om[m] = 0;
       fr[m] = 200 + rndi(112);
@@ -384,24 +395,26 @@ static void tick() {
   }
 }
 
-static bool ready() { return TC && TS && TA && FB && GND; }
+static bool ready() { return TC && TS && TP && TN && FB && GND; }
 
 static void reset() {
   for (int p = 0; p < NPW; p++) {
-    px[p] = 0; py[p] = 0; pr[p] = 0; pk[p] = 0; pd[p] = 0; pX[p] = 0; ca[p] = 0; cb[p] = 0;
+    px[p] = 0; py[p] = 0; pr[p] = 0; pk[p] = 0; pd[p] = 0; pX[p] = 0;
+    cs[p * 4] = 0; cs[p * 4 + 1] = 0; cs[p * 4 + 2] = 0; cs[p * 4 + 3] = 0;
     ph[p] = 0; om[p] = 0; fr[p] = 0; hz[p] = 0; stk[p] = 0;
   }
   for (int g = 0; g < NG; g++) { gon[g] = 0; gd[g] = 0; gX[g] = 0; gvx[g] = 0; gv[g] = 0; ga[g] = 0; gix[g] = 0; gid[g] = 0; gxw[g] = 0; gdw[g] = 0; gage[g] = 0; }
   for (int c = 0; c < NCL; c++) { cd[c] = 0; cX[c] = 0; cix[c] = 0; cid[c] = 0; cxw[c] = 0; cdw[c] = 0; cdk[c] = 0; }
   for (int k = 0; k < GW * GH; k++) { nX[k] = 0; nD[k] = 0; nU[k] = 0; nL[k] = 0; }
-  init = 0; dfar = 1000; rfar = 80; acc = 0; now = 0; lrows = -1; n = 0; P = 4;
+  init = 0; dfar = 1000; rfar = 80; acc = 0; now = 0; lrows = -1; n = 0; P = 4; nc = 2;
   gustT = 0; lullT = 0; lull = 0; squallT = 0; base = 0;
 }
 
 void setup() {
   if (!TC) TC = (uint8_t*)PFMem::alloc(NT);
   if (!TS) TS = (uint8_t*)PFMem::alloc(NT);
-  if (!TA) TA = (uint8_t*)PFMem::alloc(NT);
+  if (!TP) TP = (uint8_t*)PFMem::alloc(NT);
+  if (!TN) TN = (uint8_t*)PFMem::alloc(NT);
   if (!FB) FB = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!GND) GND = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!ready()) return;
@@ -427,7 +440,9 @@ void update(float dt, const InputFrame& input) {
   k2 = knob256(rowsK, 0, 1024);
   k3 = knob256(bearingK, -256, 256);
   k4 = knob256(petalsK, -256, 256);
-  P = PET[k4 < -154 ? 0 : k4 < 102 ? 1 : k4 < 205 ? 2 : 3];
+  const int pi = k4 < -154 ? 0 : k4 < 102 ? 1 : k4 < 205 ? 2 : 3;
+  P = PET[pi];
+  nc = NCOL[pi];
   if (!init) {
     init = 1;
     ground();
@@ -493,9 +508,25 @@ void draw() {
     const int gx = cx < 0 ? 0 : cx > 63 ? 7 : cx >> 3, gy = cy >> 3;
     const int32_t lt = nL[gy * GW + gx];
     const int32_t h = hz[p];
-    const int32_t a1 = ca[p], b1 = cb[p];
-    const int32_t ar = (((PR[a1] * (256 - h) + 150 * h) >> 8) * lt) >> 8, ag = (((PG[a1] * (256 - h) + 110 * h) >> 8) * lt) >> 8, ab = (((PB[a1] * (256 - h) + 90 * h) >> 8) * lt) >> 8;
-    const int32_t br = (((PR[b1] * (256 - h) + 150 * h) >> 8) * lt) >> 8, bg = (((PG[b1] * (256 - h) + 110 * h) >> 8) * lt) >> 8, bb = (((PB[b1] * (256 - h) + 90 * h) >> 8) * lt) >> 8;
+    const int32_t blur = (om[p] * P) >> 11;
+    const int32_t cyc = nc * NB;
+    const int32_t mf = nc == 2 || blur <= 2 * NB ? 0 : blur >= cyc ? 256 : ((blur - 2 * NB) * 256) / (cyc - 2 * NB);
+    int32_t mr = 0, mg = 0, mb = 0;
+    for (int c = 0; c < nc; c++) {
+      const int32_t col = cs[p * 4 + c];
+      const int32_t r = (((PR[col] * (256 - h) + 150 * h) >> 8) * lt) >> 8;
+      const int32_t g = (((PG[col] * (256 - h) + 110 * h) >> 8) * lt) >> 8;
+      const int32_t b = (((PB[col] * (256 - h) + 90 * h) >> 8) * lt) >> 8;
+      CR[c] = r; CG[c] = g; CB[c] = b;
+      mr += r; mg += g; mb += b;
+    }
+    mr /= nc; mg /= nc; mb /= nc;
+    for (int j = 0; j <= P + 1; j++) {
+      const int c = (j + P - 1) % nc;
+      ER[j] = (CR[c] * (256 - mf) + mr * mf) >> 8;
+      EG[j] = (CG[c] * (256 - mf) + mg * mf) >> 8;
+      EB[j] = (CB[c] * (256 - mf) + mb * mf) >> 8;
+    }
     const int32_t sl = stk[p];
     const int32_t sw = R >= 12 ? 2 : 1;
     for (int32_t y = cy + 1; y <= cy + sl && y < H; y++) {
@@ -506,7 +537,6 @@ void draw() {
         fb[i] = (uint8_t)((130 * lt) >> 8); fb[i + 1] = (uint8_t)((100 * lt) >> 8); fb[i + 2] = (uint8_t)((64 * lt) >> 8);
       }
     }
-    const int32_t blur = (om[p] * P) >> 11;
     const int bs = LVB[blur > 64 ? 64 : blur] * NRB * NB;
     const int32_t phs = ph[p] >> 4;
     const int32_t kq = pk[p];
@@ -523,14 +553,15 @@ void draw() {
         const int32_t q = ((dx * dx + dy * dy) * kq) >> 8;
         if (q >= 256) continue;
         const int32_t a = ANG[(dy + 32) * 65 + dx + 32];
-        const int t = bs + SQB[q] * NB + ((((a - phs) * P) & 8191) >> 7);
+        const int32_t v = ((a - phs) & 4095) * P;
+        const int t = bs + SQB[q] * NB + ((v >> 7) & 31);
         const int32_t c = TC[t];
         if (c == 0) continue;
-        const int32_t sh = TS[t], sa = TA[t], sb = sh - sa, ic = 256 - c;
+        const int32_t j = v >> 12, tp = TP[t], tn = TN[t], tc = TS[t] - tp - tn, ic = 256 - c;
         const int i = (y * W + x) * 3;
-        const int32_t r = (ar * sa + br * sb + fb[i] * ic) >> 8;
-        const int32_t g = (ag * sa + bg * sb + fb[i + 1] * ic) >> 8;
-        const int32_t b = (ab * sa + bb * sb + fb[i + 2] * ic) >> 8;
+        const int32_t r = (ER[j] * tp + ER[j + 1] * tc + ER[j + 2] * tn + fb[i] * ic) >> 8;
+        const int32_t g = (EG[j] * tp + EG[j + 1] * tc + EG[j + 2] * tn + fb[i + 1] * ic) >> 8;
+        const int32_t b = (EB[j] * tp + EB[j + 1] * tc + EB[j + 2] * tn + fb[i + 2] * ic) >> 8;
         fb[i] = (uint8_t)(r > 255 ? 255 : r); fb[i + 1] = (uint8_t)(g > 255 ? 255 : g); fb[i + 2] = (uint8_t)(b > 255 ? 255 : b);
       }
     }

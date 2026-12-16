@@ -28,8 +28,8 @@ const WARM = 240; // ticks run before the first frame
 const HZ = 20; // the ridge's mean row
 const NEARY = 108; // the hub row of the nearest pinwheels
 const YFAR = 34; // the hub row of the farthest
-const NB = 64, NRB = 16, NL = 14; // petal table: bins across two petals, radius bins, blur levels
-const BW = [0, 1, 2, 3, 4, 6, 8, 11, 16, 22, 30, 40, 52, 64]; // each blur level's window, in bins
+const NB = 32, NRB = 16, NL = 14; // petal table: bins across a petal, radius bins, blur levels
+const BW = [0, 1, 2, 3, 4, 6, 8, 11, 16, 22, 30, 40, 52, 64]; // each blur level's window, in 32nds of a petal
 const NPW = 72; // pinwheel slots
 const NG = 10; // gust slots
 const NCL = 2; // cloud shadows
@@ -39,6 +39,7 @@ const ROWR = [256, 196, 150, 0, 0, 0, 0, 0, 256, 193, 146, 110, 0, 0, 0, 0, 256,
 const RNEAR = 256; // the nearest row's radius, 16 LEDs in 1/16
 const SPACE = 680; // the planting distance across a row, in 1/16 LED at the nearest row
 const PET = [2, 4, 6, 8];
+const NCOL = [2, 2, 3, 4]; // how many colours the petals take turns in, for each Petals
 const GW = 9, GH = 17; // the coarse grid the grass and the light are worked on, one node every 8 LEDs
 // thin film lit from behind: vermilion, saffron, lime, teal, cobalt, magenta, cream
 const PR = [255, 255, 150, 20, 50, 235, 255];
@@ -103,18 +104,20 @@ for (let q = 0; q < 256; q++) SQB[q] = isqrt(q * 256) >> 4;
 const LVB = new Int32Array(65);
 for (let n = 0; n <= 64; n++) { let l = 0; while (l < NL - 1 && BW[l + 1] <= n) l++; LVB[n] = l; }
 
-// The petal, two petals across 64 bins and the radius across 16: its cover, its cover times its shade,
-// and that again for the first petal only, each smeared over the blur levels' windows.
-const TC = new Uint8Array(NL * NRB * NB), TS = new Uint8Array(NL * NRB * NB), TA = new Uint8Array(NL * NRB * NB);
+// The petal across 32 bins of its own angle and 16 of the radius: how much of an LED it covers, and that
+// times its shade, smeared over each blur level's window; a window of up to two petals reaches into the
+// petal before and the one after, and TP and TN keep how much of the shade came from each.
+const TC = new Uint8Array(NL * NRB * NB), TS = new Uint8Array(NL * NRB * NB);
+const TP = new Uint8Array(NL * NRB * NB), TN = new Uint8Array(NL * NRB * NB);
 {
-  const c0 = new Int32Array(NRB * NB), s0 = new Int32Array(NRB * NB), a0 = new Int32Array(NRB * NB);
+  const c0 = new Int32Array(NRB * NB), s0 = new Int32Array(NRB * NB);
   for (let rb = 0; rb < NRB; rb++) {
     for (let b = 0; b < NB; b++) {
       let cov = 0, shd = 0;
       for (let i = 0; i < 4; i++) {
         for (let j = 0; j < 4; j++) {
           const r = rb * 64 + i * 16 + 8; // radius in Q10 of R
-          const u = (b & 31) * 32 + j * 8 + 4; // place along the petal in Q10, 0 at the notch and 1024 at the tip
+          const u = b * 32 + j * 8 + 4; // place along the petal in Q10, 0 at the notch and 1024 at the tip
           // the petal's edge: 0.24 R at the notch, rising to R at the tip, a little bowed
           const e = 246 + ((778 * ((u * (1434 - ((410 * u) >> 10))) >> 10)) >> 10);
           if (r < e || r < 150) {
@@ -129,25 +132,24 @@ const TC = new Uint8Array(NL * NRB * NB), TS = new Uint8Array(NL * NRB * NB), TA
       }
       c0[rb * NB + b] = (cov * 255 + 8) >> 4;
       s0[rb * NB + b] = (shd * 16 + 8) >> 8;
-      a0[rb * NB + b] = b < 32 ? (shd * 16 + 8) >> 8 : 0;
     }
   }
-  const pc = new Int32Array(2 * NB + 1), ps = new Int32Array(2 * NB + 1), pa = new Int32Array(2 * NB + 1);
+  // running sums over three petals, the one before, this one and the one after
+  const pc = new Int32Array(3 * NB + 1), ps = new Int32Array(3 * NB + 1);
   for (let rb = 0; rb < NRB; rb++) {
-    for (let i = 0; i < 2 * NB; i++) {
-      const k = rb * NB + (i & (NB - 1));
-      pc[i + 1] = pc[i] + c0[k];
-      ps[i + 1] = ps[i] + s0[k];
-      pa[i + 1] = pa[i] + a0[k];
+    for (let i = 0; i < 3 * NB; i++) {
+      pc[i + 1] = pc[i] + c0[rb * NB + (i & (NB - 1))];
+      ps[i + 1] = ps[i] + s0[rb * NB + (i & (NB - 1))];
     }
     for (let l = 0; l < NL; l++) {
       const w = BW[l] + 1;
       for (let b = 0; b < NB; b++) {
-        const l0 = (b - (BW[l] >> 1) + NB) & (NB - 1), h0 = l0 + w; // the window, centred, in the doubled run
+        const lo = b - (BW[l] >> 1) + NB, hi = lo + w; // the window, centred, in the three petals' run
         const t = (l * NRB + rb) * NB + b;
-        TC[t] = idiv(pc[h0] - pc[l0], w);
-        TS[t] = idiv(ps[h0] - ps[l0], w);
-        TA[t] = idiv(pa[h0] - pa[l0], w);
+        TC[t] = idiv(pc[hi] - pc[lo], w);
+        TS[t] = idiv(ps[hi] - ps[lo], w);
+        TP[t] = lo < NB ? idiv(ps[hi < NB ? hi : NB] - ps[lo], w) : 0;
+        TN[t] = hi > 2 * NB ? idiv(ps[hi] - ps[lo > 2 * NB ? lo : 2 * NB], w) : 0;
       }
     }
   }
@@ -156,9 +158,9 @@ const TC = new Uint8Array(NL * NRB * NB), TS = new Uint8Array(NL * NRB * NB), TA
 function newState() {
   return {
     init: 0, dfar: 1000, rfar: 80, acc: 0, now: 0, k1: 0, k2: 512, k3: 0, k4: 15, lrows: -1, lpet: -1,
-    n: 0, P: 4,
+    n: 0, P: 4, nc: 2, ER: new Int32Array(10), EG: new Int32Array(10), EB: new Int32Array(10), CR: new Int32Array(4), CG: new Int32Array(4), CB: new Int32Array(4),
     px: new Int32Array(NPW), py: new Int32Array(NPW), pr: new Int32Array(NPW), pk: new Int32Array(NPW),
-    pd: new Int32Array(NPW), pX: new Int32Array(NPW), ca: new Int32Array(NPW), cb: new Int32Array(NPW),
+    pd: new Int32Array(NPW), pX: new Int32Array(NPW), cs: new Int32Array(NPW * 4),
     ph: new Int32Array(NPW), om: new Int32Array(NPW), fr: new Int32Array(NPW), hz: new Int32Array(NPW), stk: new Int32Array(NPW),
     gon: new Int32Array(NG), gd: new Int32Array(NG), gX: new Int32Array(NG), gvx: new Int32Array(NG), gv: new Int32Array(NG),
     ga: new Int32Array(NG), gix: new Int32Array(NG), gid: new Int32Array(NG), gxw: new Int32Array(NG), gdw: new Int32Array(NG), gage: new Int32Array(NG),
@@ -240,11 +242,17 @@ function plant(s) {
       s.pk[n] = idiv(16777216, R * R);
       s.pd[n] = d;
       s.pX[n] = idiv((s.px[n] - 32) * d, 16);
-      const a = rndi(NPAL);
-      let b = rndi(NPAL - 1);
-      if (b >= a) b++;
-      s.ca[n] = a;
-      s.cb[n] = b;
+      // four different colours, of which the petals use two, three or four
+      let used = 0;
+      for (let c = 0; c < 4; c++) {
+        let m = rndi(NPAL - c), col = 0;
+        for (;;) {
+          if (!(used & (1 << col))) { if (m === 0) break; m--; }
+          col++;
+        }
+        used |= 1 << col;
+        s.cs[n * 4 + c] = col;
+      }
       s.ph[n] = rnd32() >>> 16;
       s.om[n] = 0;
       s.fr[n] = 200 + rndi(112); // each one's own stiffness, 0.8 to 1.2 of the field's
@@ -383,6 +391,7 @@ export function update(dt, input, params) {
   s.k4 = cl(kv[3], -256, 256);
   const pi = s.k4 < -154 ? 0 : s.k4 < 102 ? 1 : s.k4 < 205 ? 2 : 3;
   s.P = PET[pi];
+  s.nc = NCOL[pi];
   if (!s.init) {
     s.init = 1;
     ground(s);
@@ -430,16 +439,34 @@ export function draw(display, params) {
     }
   }
   // the pinwheels, from the ridge down so the near ones stand in front
-  const P = s.P;
+  const P = s.P, nc = s.nc, ER = s.ER, EG = s.EG, EB = s.EB, CR = s.CR, CG = s.CG, CB = s.CB;
   for (let p = s.n - 1; p >= 0; p--) {
     const cx = s.px[p], cy = s.py[p], R = s.pr[p] >> 4;
     // light at the pin from the grid, and haze toward the ridge
     const gx = cx < 0 ? 0 : cx > 63 ? 7 : cx >> 3, gy = cy >> 3;
     const lt = nL[gy * GW + gx];
     const hz = s.hz[p];
-    const ca = s.ca[p], cb = s.cb[p];
-    const ar = ((PR[ca] * (256 - hz) + 150 * hz) >> 8) * lt >> 8, ag = ((PG[ca] * (256 - hz) + 110 * hz) >> 8) * lt >> 8, ab = ((PB[ca] * (256 - hz) + 90 * hz) >> 8) * lt >> 8;
-    const br = ((PR[cb] * (256 - hz) + 150 * hz) >> 8) * lt >> 8, bg = ((PG[cb] * (256 - hz) + 110 * hz) >> 8) * lt >> 8, bb = ((PB[cb] * (256 - hz) + 90 * hz) >> 8) * lt >> 8;
+    // its colours, hazed and lit; turning faster than its colours take to come round once, they mix toward their mean
+    const blur = (s.om[p] * P) >> 11;
+    const cyc = nc * NB; // bins in one round of its colours
+    const mf = nc === 2 || blur <= 2 * NB ? 0 : blur >= cyc ? 256 : idiv((blur - 2 * NB) * 256, cyc - 2 * NB);
+    let mr = 0, mg = 0, mb = 0;
+    for (let c = 0; c < nc; c++) {
+      const col = s.cs[p * 4 + c];
+      const r = (((PR[col] * (256 - hz) + 150 * hz) >> 8) * lt) >> 8;
+      const g = (((PG[col] * (256 - hz) + 110 * hz) >> 8) * lt) >> 8;
+      const b = (((PB[col] * (256 - hz) + 90 * hz) >> 8) * lt) >> 8;
+      CR[c] = r; CG[c] = g; CB[c] = b;
+      mr += r; mg += g; mb += b;
+    }
+    mr = idiv(mr, nc); mg = idiv(mg, nc); mb = idiv(mb, nc);
+    // petal j's colour sits at j + 1, with the last petal's before it and the first's after it
+    for (let j = 0; j <= P + 1; j++) {
+      const c = (j + P - 1) % nc;
+      ER[j] = (CR[c] * (256 - mf) + mr * mf) >> 8;
+      EG[j] = (CG[c] * (256 - mf) + mg * mf) >> 8;
+      EB[j] = (CB[c] * (256 - mf) + mb * mf) >> 8;
+    }
     // the stick, from below the pin down to the grass
     const sl = s.stk[p];
     const sw = R >= 12 ? 2 : 1;
@@ -451,7 +478,6 @@ export function draw(display, params) {
         fb[i] = (130 * lt) >> 8; fb[i + 1] = (100 * lt) >> 8; fb[i + 2] = (64 * lt) >> 8;
       }
     }
-    const blur = (s.om[p] * P) >> 11;
     const base = LVB[blur > 64 ? 64 : blur] * NRB * NB;
     const ph = s.ph[p] >> 4;
     const k = s.pk[p];
@@ -468,14 +494,15 @@ export function draw(display, params) {
         const q = ((dx * dx + dy * dy) * k) >> 8;
         if (q >= 256) continue;
         const a = ANG[(dy + 32) * 65 + dx + 32];
-        const t = base + SQB[q] * NB + ((((a - ph) * P) & 8191) >> 7);
+        const v = ((a - ph) & 4095) * P; // the angle in petals, 4096 to a petal
+        const t = base + SQB[q] * NB + ((v >> 7) & 31);
         const c = TC[t];
         if (c === 0) continue;
-        const sh = TS[t], sa = TA[t], sb = sh - sa, ic = 256 - c;
+        const j = v >> 12, tp = TP[t], tn = TN[t], tc = TS[t] - tp - tn, ic = 256 - c;
         const i = (y * W + x) * 3;
-        const r = (ar * sa + br * sb + fb[i] * ic) >> 8;
-        const g = (ag * sa + bg * sb + fb[i + 1] * ic) >> 8;
-        const b = (ab * sa + bb * sb + fb[i + 2] * ic) >> 8;
+        const r = (ER[j] * tp + ER[j + 1] * tc + ER[j + 2] * tn + fb[i] * ic) >> 8;
+        const g = (EG[j] * tp + EG[j + 1] * tc + EG[j + 2] * tn + fb[i + 1] * ic) >> 8;
+        const b = (EB[j] * tp + EB[j + 1] * tc + EB[j + 2] * tn + fb[i + 2] * ic) >> 8;
         fb[i] = r > 255 ? 255 : r; fb[i + 1] = g > 255 ? 255 : g; fb[i + 2] = b > 255 ? 255 : b;
       }
     }
