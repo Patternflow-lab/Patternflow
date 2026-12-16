@@ -70,6 +70,8 @@ for (let i = 0; i <= 256; i++) CIRC[i] = isqrt(65536 - i * i);
 const INVN = new Int32Array(256);
 for (let i = 0; i < 256; i++) INVN[i] = idiv(16777216, isqrt((256 + i) << 16));
 const INVS = INVN[(SLOPE * SLOPE) >> 8];
+// the mound a landed grain leaves, in height steps: (1 2 2 1) across times (1 2 2 1) down
+const MOUND = [1, 2, 2, 1, 2, 4, 4, 2, 2, 4, 4, 2, 1, 2, 2, 1];
 // smoothstep, Q8
 const SMO = new Int32Array(257);
 for (let i = 0; i <= 256; i++) SMO[i] = (i * i * (768 - 2 * i)) >> 16;
@@ -261,15 +263,14 @@ function landGrain(s, g) {
     if (dx * dx + dy * dy < r * r) { s.pf[p] += 80; return; }
   }
   const cx = x >> 8, cy = y >> 8;
-  dirty(s, cx - 1, cx + 2, cy - 1, cy + 2);
+  dirty(s, cx - 2, cx + 3, cy - 2, cy + 3);
   for (let oy = -1; oy < 3; oy++) for (let ox = -1; ox < 3; ox++) {
     const xx = cx + ox, yy = cy + oy;
     if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
     const i = yy * W + xx;
-    // the grain buries the ripple it lands on
+    // the grain buries the ripple it lands on, and leaves a low mound four LEDs across
     s.RM[i] = s.RM[i] > 40 ? s.RM[i] - 40 : 0;
-    if (ox < 0 || oy < 0 || ox > 1 || oy > 1) continue;
-    const v = s.BH[i] + 12;
+    const v = s.BH[i] + MOUND[(oy + 1) * 4 + ox + 1];
     s.BH[i] = v > 700 ? 700 : v;
   }
 }

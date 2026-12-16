@@ -49,6 +49,7 @@ constexpr int MAXA = 10;
 constexpr int MAXG = 96;
 constexpr int MAXK = 8;
 constexpr int32_t SLOPE = 182;
+static const int32_t MOUND[16] = {1, 2, 2, 1, 2, 4, 4, 2, 2, 4, 4, 2, 1, 2, 2, 1};
 static const int32_t LARV[5] = {0, 5, 12, 24, 36};
 
 // knobs, opening where the Lab opens them
@@ -322,15 +323,14 @@ static void landGrain(int g) {
     if (dx * dx + dy * dy < r * r) { pf[p] += 80; return; }
   }
   const int32_t cx = x >> 8, cy = y >> 8;
-  dirty(cx - 1, cx + 2, cy - 1, cy + 2);
+  dirty(cx - 2, cx + 3, cy - 2, cy + 3);
   for (int oy = -1; oy < 3; oy++)
     for (int ox = -1; ox < 3; ox++) {
       const int32_t xx = cx + ox, yy = cy + oy;
       if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
       const int i = yy * W + xx;
       RM[i] = RM[i] > 40 ? RM[i] - 40 : 0;
-      if (ox < 0 || oy < 0 || ox > 1 || oy > 1) continue;
-      const int32_t v = BH[i] + 12;
+      const int32_t v = BH[i] + MOUND[(oy + 1) * 4 + ox + 1];
       BH[i] = (int16_t)(v > 700 ? 700 : v);
     }
 }
