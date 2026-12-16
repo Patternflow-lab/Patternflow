@@ -18,7 +18,7 @@
 //
 // The board. Every gear is tinted acrylic lit from below, brightest along its cut edges: its teeth, the round holes cut through it to lighten it and the rim of its peg. The two motors are frosted white with a lamp in the hub, amber while they turn and blinking red while they strain. A gear that no motor reaches stands still. Where two running gears mesh a small glint pulses as each tooth goes through.
 //
-// Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every three to five seconds the hand lifts the oldest gear, or a gear at the end of a train, and a moment later sets a new one down. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second, glows hot along the ring and shudders; one to two and a half seconds later the hand lifts a gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
+// Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every two and a half to four seconds the hand lifts the oldest gear and a moment later sets a new one down, so no gear stays on the board much more than a minute. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second, glows hot along the ring and shudders; one to two and a half seconds later the hand lifts the oldest gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
 //
 // The device twin, odd-loop.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -351,20 +351,12 @@ const countOn = (s) => {
   return n;
 };
 
-// the gear the hand takes when the board is full: a standing gear first, else the oldest or the end of a train
+// the gear the hand takes when the board is full: a standing gear first, else the oldest
 function victim(s) {
   let best = -1, bb = 0x7fffffff;
   for (let i = 2; i < MAXG; i++)
     if (onBoard(s, i) && s.comp[i] < 0 && s.born[i] < bb) { bb = s.born[i]; best = i; }
   if (best >= 0) return best;
-  if (!s.burst && rndi(256) >= 110) {
-    let nl = 0;
-    for (let i = 2; i < MAXG; i++) if (onBoard(s, i) && s.deg[i] <= 1) nl++;
-    if (nl) {
-      let k = rndi(nl);
-      for (let i = 2; i < MAXG; i++) if (onBoard(s, i) && s.deg[i] <= 1 && k-- === 0) return i;
-    }
-  }
   for (let i = 2; i < MAXG; i++)
     if (onBoard(s, i) && s.born[i] < bb) { bb = s.born[i]; best = i; }
   return best;
@@ -408,7 +400,10 @@ function hand(s) {
   const n = countOn(s);
   if (s.jam[0] || s.jam[1]) {
     // the hand frees the ring
-    const v = s.ncand ? s.cand[rndi(s.ncand)] : victim(s);
+    // the hand frees the ring by its oldest gear
+    let v = -1, bb = 0x7fffffff;
+    for (let k = 0; k < s.ncand; k++) if (s.born[s.cand[k]] < bb) { bb = s.born[s.cand[k]]; v = s.cand[k]; }
+    if (v < 0) v = victim(s);
     if (v >= 0) lift(s, v);
     s.hT = 900000 + rndi(600) * 1000;
     return;
@@ -416,7 +411,7 @@ function hand(s) {
   if (n < target && s.fail < 2) {
     const g = place(s);
     if (s.burst > 0) s.burst--;
-    s.hT = s.burst > 0 || n < target - 1 ? 450000 + rndi(200) * 1000 : 2600000 + rndi(1700) * 1000;
+    s.hT = s.burst > 0 || n < target - 1 ? 450000 + rndi(200) * 1000 : 1900000 + rndi(1300) * 1000;
     if (g < 0) { s.fail++; s.hT = 300000; } else s.fail = 0;
   } else {
     // a full board, or no room left for the gear in the hand: it takes one off first

@@ -507,7 +507,7 @@ static int countOn() {
   return n;
 }
 
-// the gear the hand takes when the board is full: a standing gear first, else the oldest or the end of a train
+// the gear the hand takes when the board is full: a standing gear first, else the oldest
 static int victim() {
   int best = -1;
   int32_t bb = 0x7fffffff;
@@ -517,16 +517,6 @@ static int victim() {
       best = i;
     }
   if (best >= 0) return best;
-  if (!burst && rndi(256) >= 110) {
-    int nl = 0;
-    for (int i = 2; i < MAXG; i++)
-      if (onBoard(i) && deg[i] <= 1) nl++;
-    if (nl) {
-      int k = rndi(nl);
-      for (int i = 2; i < MAXG; i++)
-        if (onBoard(i) && deg[i] <= 1 && k-- == 0) return i;
-    }
-  }
   for (int i = 2; i < MAXG; i++)
     if (onBoard(i) && born[i] < bb) {
       bb = born[i];
@@ -576,7 +566,15 @@ static void hand() {
   const int n = countOn();
   if (jam[0] || jam[1]) {
     // the hand frees the ring
-    const int v = ncand ? cand[rndi(ncand)] : victim();
+    // the hand frees the ring by its oldest gear
+    int v = -1;
+    int32_t bb = 0x7fffffff;
+    for (int k = 0; k < ncand; k++)
+      if (born[cand[k]] < bb) {
+        bb = born[cand[k]];
+        v = cand[k];
+      }
+    if (v < 0) v = victim();
     if (v >= 0) lift(v);
     hT = 900000 + rndi(600) * 1000;
     return;
@@ -584,7 +582,7 @@ static void hand() {
   if (n < target && fail < 2) {
     const int g = place();
     if (burst > 0) burst--;
-    hT = burst > 0 || n < target - 1 ? 450000 + rndi(200) * 1000 : 2600000 + rndi(1700) * 1000;
+    hT = burst > 0 || n < target - 1 ? 450000 + rndi(200) * 1000 : 1900000 + rndi(1300) * 1000;
     if (g < 0) {
       fail++;
       hT = 300000;
