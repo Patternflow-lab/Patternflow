@@ -200,7 +200,7 @@ function cut(s, j) {
     s.st[i] = ar < 64 ? 4096 : idiv(STEP * 256, ar);
     const h = hsh(s.seed[j], m);
     s.q[i] = 150 + (h & 105);
-    s.hp[i] = (h >>> 8) & 255;
+    s.hp[i] = (idiv(m * 512, n) + ((h >>> 8) & 31) - 16) & 255;
   }
 }
 

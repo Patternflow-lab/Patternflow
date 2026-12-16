@@ -220,7 +220,7 @@ static void cut(int j) {
     ST[i] = ar < 64 ? 4096 : (STEP * 256) / ar;
     const uint32_t h = hsh(seed[j], (uint32_t)m);
     Q[i] = (uint8_t)(150 + (h & 105));
-    HP[i] = (uint8_t)((h >> 8) & 255);
+    HP[i] = (uint8_t)(((m * 512) / n + (int32_t)((h >> 8) & 31) - 16) & 255);
   }
 }
 
