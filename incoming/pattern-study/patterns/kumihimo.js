@@ -42,11 +42,10 @@ const sinT = (t) => SIN[(t >> 6) & 1023]; // t in Q16 of a turn
 const cosT = (t) => SIN[((t >> 6) + 256) & 1023];
 
 // a fine quarter sine, 4096 steps to a quarter turn, Q14, by the same formula
-const SQ = new Int32Array(4097);
-for (let i = 0; i <= 4096; i++) {
+const sq = (i) => {
   const v = i * (8192 - i);
-  SQ[i] = Math.floor((v * 65536) / (83886080 - v));
-}
+  return Math.floor((v * 65536) / (83886080 - v));
+};
 
 // integer square root
 const isqrt = (n) => {
@@ -71,7 +70,7 @@ const LAM = new Int32Array(2049);
   let i = 0;
   for (let k = 0; k <= 1024; k++) {
     const t = k * 16;
-    while (i < 4096 && SQ[i] < t) i++;
+    while (i < 4096 && sq(i) < t) i++;
     ASIN[1024 + k] = i * 4;
     ASIN[1024 - k] = -i * 4;
   }
@@ -84,8 +83,8 @@ const LAM = new Int32Array(2049);
   }
 }
 
-// the sheen of silk: a narrow band of glint, Q8, over a shifted index
-const SHN = new Int32Array(2049);
+// the sheen of silk: a narrow band of glint, Q8, over a shifted index that runs to 2457
+const SHN = new Int32Array(2560);
 for (let k = 0; k <= 2048; k++) {
   const d = k - 1024;
   const f = 4096 - Math.floor((d * d * 4096) / (150 * 150));
@@ -396,10 +395,19 @@ function cordColours(st, pal, ci, m, la, lb, lt) {
     const out = f ? st.cz : st.cs;
     const A = ((ci * 5 + la) * 2 + f) * MMAX;
     const B = ((ci * 5 + lb) * 2 + f) * MMAX;
-    for (let i = 0; i < m; i++) {
-      const a = 3 * LAY[A + i];
-      const b = 3 * LAY[B + i];
-      for (let c = 0; c < 3; c++) out[3 * i + c] = pal[a + c] + (((pal[b + c] - pal[a + c]) * lt) >> 8);
+    if (lt === 0) {
+      for (let i = 0; i < m; i++) {
+        const a = 3 * LAY[A + i];
+        out[3 * i] = pal[a];
+        out[3 * i + 1] = pal[a + 1];
+        out[3 * i + 2] = pal[a + 2];
+      }
+    } else {
+      for (let i = 0; i < m; i++) {
+        const a = 3 * LAY[A + i];
+        const b = 3 * LAY[B + i];
+        for (let c = 0; c < 3; c++) out[3 * i + c] = pal[a + c] + (((pal[b + c] - pal[a + c]) * lt) >> 8);
+      }
     }
   }
 }
@@ -494,13 +502,13 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     // the wall: a pool of lamp light at the upper left
     const ly = LY[y];
-    for (let x = 0; x < W; x++) {
-      const l = (LX[x] * ly) >> 8;
-      bg[3 * x] = 4 + ((l * 44) >> 8);
-      bg[3 * x + 1] = 4 + ((l * 32) >> 8);
-      bg[3 * x + 2] = 8 + ((l * 20) >> 8);
-    }
     if (y < Y0) {
+      for (let x = 0; x < W; x++) {
+        const l = (LX[x] * ly) >> 8;
+        bg[3 * x] = 4 + ((l * 44) >> 8);
+        bg[3 * x + 1] = 4 + ((l * 32) >> 8);
+        bg[3 * x + 2] = 8 + ((l * 20) >> 8);
+      }
       for (let j = 0; j < n; j++) {
         const c = st.cord[j];
         if (y << 8 < st.cyt[c]) continue;
@@ -545,32 +553,16 @@ export function draw(display, params) {
     }
     cordColours(st, pal, ci, m, la, lb, lt);
     const vm = m * (lrow & LWRAP);
-    // the braid's shadow on the wall, off to the right
     const shx = cx + 8 * 256;
     const shw = (r * 220) >> 8;
-    if (dy > 4) {
-      let x0 = (shx - shw - 512) >> 8;
-      let x1 = (shx + shw + 512) >> 8;
-      if (x0 < 0) x0 = 0;
-      if (x1 > W - 1) x1 = W - 1;
-      for (let x = x0; x <= x1; x++) {
-        let d = (x << 8) + 128 - shx;
-        if (d < 0) d = -d;
-        if (d < shw + 512) {
-          const k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
-          bg[3 * x] = (bg[3 * x] * k) >> 8;
-          bg[3 * x + 1] = (bg[3 * x + 1] * k) >> 8;
-          bg[3 * x + 2] = (bg[3 * x + 2] * k) >> 8;
-        }
-      }
-    }
     const RI = Math.floor(67108864 / r);
     let sacc = (128 - cx) * RI;
     const sstep = 256 * RI;
     for (let x = 0; x < W; x++, sacc += sstep) {
-      let rr = bg[3 * x];
-      let gg = bg[3 * x + 1];
-      let bb = bg[3 * x + 2];
+      let rr = 0;
+      let gg = 0;
+      let bb = 0;
+      let wall = 1; // 1 the wall, 2 the dark inside of the braid
       const idx = 1024 + (sacc >> 16);
       if (idx > 0 && idx < 2048) {
         const th = ASIN[idx];
@@ -594,6 +586,7 @@ export function draw(display, params) {
           back = 1;
         }
         if (ws || wz) {
+          wall = 0;
           const ia = a >> 16;
           const ib = b >> 16;
           const par = (ia + ib) & 3;
@@ -628,15 +621,37 @@ export function draw(display, params) {
             bb = (bb * k) >> 8;
           } else {
             const sh = (((LAM[idx] * (96 + ((bump * 160) >> 8))) >> 8) * DIVE[along]) >> 8;
-            let si = idx + dir * 70 + ((ax * 40) >> 8) + 300;
-            if (si < 0) si = 0;
-            if (si > 2048) si = 2048;
-            const gl = (SHN[si] * bump * DIVE[along]) >> 16;
-            rr = ((rr * sh) >> 8) + ((gl * (170 + (rr >> 2))) >> 8);
-            gg = ((gg * sh) >> 8) + ((gl * (160 + (gg >> 2))) >> 8);
-            bb = ((bb * sh) >> 8) + ((gl * (140 + (bb >> 2))) >> 8);
+            const sg = SHN[idx + dir * 70 + ((ax * 40) >> 8) + 300];
+            if (sg) {
+              const gl = (sg * bump * DIVE[along]) >> 16;
+              rr = ((rr * sh) >> 8) + ((gl * (170 + (rr >> 2))) >> 8);
+              gg = ((gg * sh) >> 8) + ((gl * (160 + (gg >> 2))) >> 8);
+              bb = ((bb * sh) >> 8) + ((gl * (140 + (bb >> 2))) >> 8);
+            } else {
+              rr = (rr * sh) >> 8;
+              gg = (gg * sh) >> 8;
+              bb = (bb * sh) >> 8;
+            }
           }
-        } else {
+        } else wall = 2;
+      }
+      if (wall) {
+        // the wall: the lamp's pool and the braid's shadow off to the right
+        const l = (LX[x] * ly) >> 8;
+        rr = 4 + ((l * 44) >> 8);
+        gg = 4 + ((l * 32) >> 8);
+        bb = 8 + ((l * 20) >> 8);
+        if (dy > 4) {
+          let d = (x << 8) + 128 - shx;
+          if (d < 0) d = -d;
+          if (d < shw + 512) {
+            const k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
+            rr = (rr * k) >> 8;
+            gg = (gg * k) >> 8;
+            bb = (bb * k) >> 8;
+          }
+        }
+        if (wall === 2) {
           rr = (rr * 70) >> 8;
           gg = (gg * 70) >> 8;
           bb = (bb * 70) >> 8;

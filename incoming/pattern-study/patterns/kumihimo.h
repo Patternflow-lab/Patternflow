@@ -59,10 +59,9 @@ static const int32_t BEADW[9] = {150, 210, 120, 210, 256, 170, 110, 160, 90};
 static const int32_t MS[5] = {4, 6, 8, 12, 16};
 
 static int16_t SIN[1024];
-static int16_t SQ[4097];
 static int16_t ASIN[2049];
 static int16_t LAM[2049];
-static int16_t SHN[2049];
+static int16_t SHN[2560];
 static int16_t TAPER[16];
 static int16_t DIVE[512];
 static uint8_t LAY[5 * 5 * 2 * MMAX];
@@ -94,6 +93,12 @@ static int32_t isqrt(int64_t n0) {
   return (int32_t)x;
 }
 
+// a fine quarter sine, 4096 steps to a quarter turn, Q14
+static inline int32_t sq(int32_t i) {
+  const int64_t v = (int64_t)i * (8192 - i);
+  return (int32_t)((v * 65536) / (83886080 - v));
+}
+
 static void tables() {
   for (int i = 0; i < 512; i++) {
     const int64_t v = (int64_t)i * (512 - i);
@@ -101,15 +106,11 @@ static void tables() {
     SIN[i] = (int16_t)q;
     SIN[i + 512] = (int16_t)-q;
   }
-  for (int i = 0; i <= 4096; i++) {
-    const int64_t v = (int64_t)i * (8192 - i);
-    SQ[i] = (int16_t)((v * 65536) / (83886080 - v));
-  }
   {
     int i = 0;
     for (int k = 0; k <= 1024; k++) {
       const int32_t t = k * 16;
-      while (i < 4096 && SQ[i] < t) i++;
+      while (i < 4096 && sq(i) < t) i++;
       ASIN[1024 + k] = (int16_t)(i * 4);
       ASIN[1024 - k] = (int16_t)(-i * 4);
     }
@@ -121,6 +122,7 @@ static void tables() {
       LAM[k] = (int16_t)(54 + ((d * 201) >> 20));
     }
   }
+  for (int k = 0; k < 2560; k++) SHN[k] = 0;
   for (int k = 0; k <= 2048; k++) {
     const int64_t d = k - 1024;
     const int32_t f = 4096 - (int32_t)((d * d * 4096) / (150 * 150));
@@ -383,10 +385,19 @@ static void cordColours(int ci, int32_t m, int la, int lb, int32_t lt) {
     int32_t* out = f ? cz : cs;
     const int A = ((ci * 5 + la) * 2 + f) * MMAX;
     const int B = ((ci * 5 + lb) * 2 + f) * MMAX;
-    for (int i = 0; i < m; i++) {
-      const int a = 3 * LAY[A + i];
-      const int b = 3 * LAY[B + i];
-      for (int c = 0; c < 3; c++) out[3 * i + c] = pal[a + c] + (((pal[b + c] - pal[a + c]) * lt) >> 8);
+    if (lt == 0) {
+      for (int i = 0; i < m; i++) {
+        const int a = 3 * LAY[A + i];
+        out[3 * i] = pal[a];
+        out[3 * i + 1] = pal[a + 1];
+        out[3 * i + 2] = pal[a + 2];
+      }
+    } else {
+      for (int i = 0; i < m; i++) {
+        const int a = 3 * LAY[A + i];
+        const int b = 3 * LAY[B + i];
+        for (int c = 0; c < 3; c++) out[3 * i + c] = pal[a + c] + (((pal[b + c] - pal[a + c]) * lt) >> 8);
+      }
     }
   }
 }
@@ -475,13 +486,13 @@ void draw() {
   int32_t kp = nkey - 1;
   for (int y = 0; y < H; y++) {
     const int32_t ly = LY[y];
-    for (int x = 0; x < W; x++) {
-      const int32_t l = (LX[x] * ly) >> 8;
-      bg[3 * x] = 4 + ((l * 44) >> 8);
-      bg[3 * x + 1] = 4 + ((l * 32) >> 8);
-      bg[3 * x + 2] = 8 + ((l * 20) >> 8);
-    }
     if (y < Y0) {
+      for (int x = 0; x < W; x++) {
+        const int32_t l = (LX[x] * ly) >> 8;
+        bg[3 * x] = 4 + ((l * 44) >> 8);
+        bg[3 * x + 1] = 4 + ((l * 32) >> 8);
+        bg[3 * x + 2] = 8 + ((l * 20) >> 8);
+      }
       for (int j = 0; j < n; j++) {
         const int c = cord[j];
         if ((y << 8) < cyt[c]) continue;
@@ -526,29 +537,14 @@ void draw() {
     const int32_t vm = m * (lrow & LWRAP);
     const int32_t shx = cx + 8 * 256;
     const int32_t shw = (r * 220) >> 8;
-    if (dy > 4) {
-      int x0 = (shx - shw - 512) >> 8;
-      int x1 = (shx + shw + 512) >> 8;
-      if (x0 < 0) x0 = 0;
-      if (x1 > W - 1) x1 = W - 1;
-      for (int x = x0; x <= x1; x++) {
-        int32_t d = (x << 8) + 128 - shx;
-        if (d < 0) d = -d;
-        if (d < shw + 512) {
-          const int32_t k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
-          bg[3 * x] = (bg[3 * x] * k) >> 8;
-          bg[3 * x + 1] = (bg[3 * x + 1] * k) >> 8;
-          bg[3 * x + 2] = (bg[3 * x + 2] * k) >> 8;
-        }
-      }
-    }
     const int32_t RI = 67108864 / r;
     int32_t sacc = (128 - cx) * RI;
     const int32_t sstep = 256 * RI;
     for (int x = 0; x < W; x++, sacc += sstep) {
-      int32_t rr = bg[3 * x];
-      int32_t gg = bg[3 * x + 1];
-      int32_t bb = bg[3 * x + 2];
+      int32_t rr = 0;
+      int32_t gg = 0;
+      int32_t bb = 0;
+      int wall = 1;
       const int32_t idx = 1024 + (sacc >> 16);
       if (idx > 0 && idx < 2048) {
         const int32_t th = ASIN[idx];
@@ -571,6 +567,7 @@ void draw() {
           back = true;
         }
         if (ws || wz) {
+          wall = 0;
           const int32_t ia = a >> 16;
           const int32_t ib = b >> 16;
           const int32_t par = (ia + ib) & 3;
@@ -602,15 +599,38 @@ void draw() {
             bb = (bb * k) >> 8;
           } else {
             const int32_t sh = (((LAM[idx] * (96 + ((bump * 160) >> 8))) >> 8) * DIVE[along]) >> 8;
-            int32_t si = idx + dir * 70 + ((ax * 40) >> 8) + 300;
-            if (si < 0) si = 0;
-            if (si > 2048) si = 2048;
-            const int32_t gl = (SHN[si] * bump * DIVE[along]) >> 16;
-            rr = ((rr * sh) >> 8) + ((gl * (170 + (rr >> 2))) >> 8);
-            gg = ((gg * sh) >> 8) + ((gl * (160 + (gg >> 2))) >> 8);
-            bb = ((bb * sh) >> 8) + ((gl * (140 + (bb >> 2))) >> 8);
+            const int32_t sg = SHN[idx + dir * 70 + ((ax * 40) >> 8) + 300];
+            if (sg) {
+              const int32_t gl = (sg * bump * DIVE[along]) >> 16;
+              rr = ((rr * sh) >> 8) + ((gl * (170 + (rr >> 2))) >> 8);
+              gg = ((gg * sh) >> 8) + ((gl * (160 + (gg >> 2))) >> 8);
+              bb = ((bb * sh) >> 8) + ((gl * (140 + (bb >> 2))) >> 8);
+            } else {
+              rr = (rr * sh) >> 8;
+              gg = (gg * sh) >> 8;
+              bb = (bb * sh) >> 8;
+            }
           }
         } else {
+          wall = 2;
+        }
+      }
+      if (wall) {
+        const int32_t l = (LX[x] * ly) >> 8;
+        rr = 4 + ((l * 44) >> 8);
+        gg = 4 + ((l * 32) >> 8);
+        bb = 8 + ((l * 20) >> 8);
+        if (dy > 4) {
+          int32_t d = (x << 8) + 128 - shx;
+          if (d < 0) d = -d;
+          if (d < shw + 512) {
+            const int32_t k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
+            rr = (rr * k) >> 8;
+            gg = (gg * k) >> 8;
+            bb = (bb * k) >> 8;
+          }
+        }
+        if (wall == 2) {
           rr = (rr * 70) >> 8;
           gg = (gg * 70) >> 8;
           bb = (bb * 70) >> 8;
