@@ -87,10 +87,11 @@ static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, lrows = -1;
 static int32_t n = 0, P = 4;
 static int32_t px[NPW], py[NPW], pr[NPW], pk[NPW], pd[NPW], pX[NPW], ca[NPW], cb[NPW];
 static int32_t ph[NPW], om[NPW], fr[NPW], hz[NPW], stk[NPW];
-static int32_t gon[NG], gd[NG], gX[NG], gvx[NG], gv[NG], ga[NG], gix[NG], gid[NG], gage[NG];
-static int32_t cd[NCL], cX[NCL], cix[NCL], cid[NCL], cdk[NCL];
+static int32_t gon[NG], gd[NG], gX[NG], gvx[NG], gv[NG], ga[NG], gix[NG], gid[NG], gxw[NG], gdw[NG], gage[NG];
+static int32_t cd[NCL], cX[NCL], cix[NCL], cid[NCL], cxw[NCL], cdw[NCL], cdk[NCL];
 static int32_t nX[GW * GH], nD[GW * GH], nU[GW * GH], nL[GW * GH];
 static int32_t ridge[W];
+static int32_t UR[GW], LR[GW];
 static int32_t gustT = 0, lullT = 0, lull = 0, squallT = 0, base = 0;
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
@@ -209,7 +210,32 @@ static void grid() {
 }
 static void ground() {
   for (int x = 0; x < W; x++) ridge[x] = HZ + ((sinq(x * 9 + 100) * 2) >> 14) + ((sinq(x * 23 + 400) * 1) >> 14);
-  for (int i = 0; i < NPX; i++) GND[i] = (uint8_t)(hsh((uint32_t)i, 77) & 255);
+  for (int y = 0; y < H; y++) {
+    for (int x = 0; x < W; x++) {
+      const int32_t dep = y - ridge[x];
+      if (dep < 0) continue;
+      const int i = (y * W + x) * 3;
+      const int32_t f = dep >= 90 ? 256 : (dep * 2913) >> 10;
+      const int32_t tex = (int32_t)(hsh((uint32_t)(y * W + x), 77) >> 28) - 7;
+      GND[i] = (uint8_t)(92 - ((f * 64) >> 8) + tex);
+      GND[i + 1] = (uint8_t)(78 - ((f * 32) >> 8) + tex);
+      GND[i + 2] = (uint8_t)(58 - ((f * 38) >> 8) + (tex >> 1));
+    }
+  }
+  uint8_t* fb = FB;
+  const int32_t sx = 20, sy = HZ - 3;
+  for (int x = 0; x < W; x++) {
+    for (int y = 0; y < ridge[x]; y++) {
+      const int i = (y * W + x) * 3;
+      const int32_t f = (y * 256) / (HZ + 2);
+      int32_t r = 40 + ((170 * f) >> 8), g = 26 + ((96 * f) >> 8), b = 66 + ((10 * f) >> 8);
+      const int32_t dx = x - sx, dy = y - sy;
+      const int32_t q = (dx * dx + 3 * dy * dy) >> 2;
+      const int32_t gl = q < 255 ? EXT[q] : 0;
+      r += (gl * 70) >> 8; g += (gl * 60) >> 8; b += (gl * 30) >> 8;
+      fb[i] = (uint8_t)(r > 255 ? 255 : r); fb[i + 1] = (uint8_t)(g > 255 ? 255 : g); fb[i + 2] = (uint8_t)(b > 255 ? 255 : b);
+    }
+  }
 }
 
 static void plant() {
@@ -264,8 +290,10 @@ static void gust(int squall) {
   gv[g] = 10 + rndi(8) + (k1 > 0 ? (k1 * 8) >> 8 : 0);
   ga[g] = (squall ? 900 : 420 + rndi(380)) + ((k1 * 160) >> 8);
   gix[g] = (1 << 25) / (wide * wide);
+  gxw[g] = wide * 3;
   const int32_t deep = squall ? 220 : 160 + rndi(200);
   gid[g] = (1 << 25) / (deep * deep);
+  gdw[g] = deep * 3;
   gage[g] = 0;
 }
 
@@ -276,12 +304,14 @@ static void cloud(int c, int far) {
   const int32_t deep = 500 + rndi(500);
   cix[c] = (1 << 25) / (wide * wide);
   cid[c] = (1 << 25) / (deep * deep);
+  cxw[c] = wide * 3;
+  cdw[c] = deep * 3;
   cdk[c] = 50 + rndi(50);
 }
 
-static inline int32_t patch(int32_t dx, int32_t dd, int32_t ix, int32_t id) {
+static inline int32_t patch(int32_t dx, int32_t dd, int32_t ix, int32_t id, int32_t xw, int32_t dw) {
   const int32_t ax = dx < 0 ? -dx : dx, ad = dd < 0 ? -dd : dd;
-  if (ax > 4000 || ad > 4000) return 0;
+  if (ax >= xw || ad >= dw) return 0;
   const int32_t q = ((((ax * ax) >> 6) * ix) >> 14) + ((((ad * ad) >> 6) * id) >> 14);
   return q >= 255 ? 0 : EXT[q];
 }
@@ -319,13 +349,13 @@ static void tick() {
     int32_t u = 0;
     for (int g = 0; g < NG; g++) {
       if (!gon[g]) continue;
-      const int32_t e = patch(nX[k] - gX[g], nD[k] - gd[g], gix[g], gid[g]);
+      const int32_t e = patch(nX[k] - gX[g], nD[k] - gd[g], gix[g], gid[g], gxw[g], gdw[g]);
       if (e) u += (ga[g] * e) >> 8;
     }
     nU[k] = u;
     int32_t lt = 256;
     for (int c = 0; c < NCL; c++) {
-      const int32_t e = patch(nX[k] - cX[c], nD[k] - cd[c], cix[c], cid[c]);
+      const int32_t e = patch(nX[k] - cX[c], nD[k] - cd[c], cix[c], cid[c], cxw[c], cdw[c]);
       if (e) lt -= (cdk[c] * e) >> 8;
     }
     nL[k] = lt < 150 ? 150 : lt;
@@ -337,7 +367,7 @@ static void tick() {
     int32_t u = base;
     for (int g = 0; g < NG; g++) {
       if (!gon[g]) continue;
-      const int32_t e = patch(pX[p] - gX[g], pd[p] - gd[g], gix[g], gid[g]);
+      const int32_t e = patch(pX[p] - gX[g], pd[p] - gd[g], gix[g], gid[g], gxw[g], gdw[g]);
       if (e) u += (ga[g] * e) >> 8;
     }
     const int32_t t = ((u - thr) * fr[p]) >> 8;
@@ -361,8 +391,8 @@ static void reset() {
     px[p] = 0; py[p] = 0; pr[p] = 0; pk[p] = 0; pd[p] = 0; pX[p] = 0; ca[p] = 0; cb[p] = 0;
     ph[p] = 0; om[p] = 0; fr[p] = 0; hz[p] = 0; stk[p] = 0;
   }
-  for (int g = 0; g < NG; g++) { gon[g] = 0; gd[g] = 0; gX[g] = 0; gvx[g] = 0; gv[g] = 0; ga[g] = 0; gix[g] = 0; gid[g] = 0; gage[g] = 0; }
-  for (int c = 0; c < NCL; c++) { cd[c] = 0; cX[c] = 0; cix[c] = 0; cid[c] = 0; cdk[c] = 0; }
+  for (int g = 0; g < NG; g++) { gon[g] = 0; gd[g] = 0; gX[g] = 0; gvx[g] = 0; gv[g] = 0; ga[g] = 0; gix[g] = 0; gid[g] = 0; gxw[g] = 0; gdw[g] = 0; gage[g] = 0; }
+  for (int c = 0; c < NCL; c++) { cd[c] = 0; cX[c] = 0; cix[c] = 0; cid[c] = 0; cxw[c] = 0; cdw[c] = 0; cdk[c] = 0; }
   for (int k = 0; k < GW * GH; k++) { nX[k] = 0; nD[k] = 0; nU[k] = 0; nL[k] = 0; }
   init = 0; dfar = 1000; rfar = 80; acc = 0; now = 0; lrows = -1; n = 0; P = 4;
   gustT = 0; lullT = 0; lull = 0; squallT = 0; base = 0;
@@ -373,7 +403,7 @@ void setup() {
   if (!TS) TS = (uint8_t*)PFMem::alloc(NT);
   if (!TA) TA = (uint8_t*)PFMem::alloc(NT);
   if (!FB) FB = (uint8_t*)PFMem::alloc(NPX * 3);
-  if (!GND) GND = (uint8_t*)PFMem::alloc(NPX);
+  if (!GND) GND = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!ready()) return;
   if (!tabled) {
     tables();
@@ -411,7 +441,7 @@ void update(float dt, const InputFrame& input) {
     gust(0);
     for (int g = NG - 1; g >= 0; g--) {
       if (gon[g] && gage[g] == 0) {
-        gd[g] = 1420; gv[g] = 12; gX[g] = 0; ga[g] = 720; gix[g] = (1 << 25) / (700 * 700);
+        gd[g] = 1420; gv[g] = 12; gX[g] = 0; ga[g] = 720; gix[g] = (1 << 25) / (700 * 700); gxw[g] = 2100;
         break;
       }
     }
@@ -439,36 +469,23 @@ void draw() {
     return;
   }
   uint8_t* fb = FB;
-  const int32_t sx = 20, sy = HZ - 3;
-  for (int y = 0; y < H; y++) {
+  for (int y = HZ - 3; y < H; y++) {
+    const int gy = y >> 3, fy = y & 7;
+    for (int j = 0; j < GW; j++) {
+      const int k = gy * GW + j;
+      UR[j] = nU[k] + (((nU[k + GW] - nU[k]) * fy) >> 3);
+      LR[j] = nL[k] + (((nL[k + GW] - nL[k]) * fy) >> 3);
+    }
     for (int x = 0; x < W; x++) {
-      const int i = (y * W + x) * 3;
       const int32_t ry = ridge[x];
-      if (y < ry) {
-        const int32_t f = (y * 256) / (HZ + 2);
-        int32_t r = 40 + ((170 * f) >> 8), g = 26 + ((96 * f) >> 8), b = 66 + ((10 * f) >> 8);
-        const int32_t dx = x - sx, dy = y - sy;
-        const int32_t q = (dx * dx + 3 * dy * dy) >> 2;
-        const int32_t gl = q < 255 ? EXT[q] : 0;
-        r += (gl * 70) >> 8; g += (gl * 60) >> 8; b += (gl * 30) >> 8;
-        fb[i] = (uint8_t)(r > 255 ? 255 : r); fb[i + 1] = (uint8_t)(g > 255 ? 255 : g); fb[i + 2] = (uint8_t)(b > 255 ? 255 : b);
-        continue;
-      }
-      const int gx = x >> 3, gy = y >> 3, fx = x & 7, fy = y & 7;
-      const int k = gy * GW + gx;
-      const int kk = gy < GH - 1 ? k + GW : k;
-      const int32_t u0 = nU[k] + (((nU[k + 1] - nU[k]) * fx) >> 3), u1 = nU[kk] + (((nU[kk + 1] - nU[kk]) * fx) >> 3);
-      const int32_t l0 = nL[k] + (((nL[k + 1] - nL[k]) * fx) >> 3), l1 = nL[kk] + (((nL[kk + 1] - nL[kk]) * fx) >> 3);
-      const int32_t u = u0 + (((u1 - u0) * fy) >> 3), lt = l0 + (((l1 - l0) * fy) >> 3);
-      const int32_t dep = y - ry;
-      const int32_t f = dep >= 90 ? 256 : (dep * 256) / 90;
-      const int32_t tex = (GND[y * W + x] >> 4) - 7;
-      const int32_t sheen = u > 600 ? 60 : (u * 60) / 600;
-      int32_t r = 92 - ((f * 64) >> 8) + tex + sheen;
-      int32_t g = 78 - ((f * 32) >> 8) + tex + ((sheen * 7) >> 3);
-      int32_t b = 58 - ((f * 38) >> 8) + (tex >> 1) + ((sheen * 3) >> 3);
-      r = (r * lt) >> 8; g = (g * lt) >> 8; b = (b * lt) >> 8;
-      fb[i] = (uint8_t)(r < 0 ? 0 : r); fb[i + 1] = (uint8_t)(g < 0 ? 0 : g); fb[i + 2] = (uint8_t)(b < 0 ? 0 : b);
+      if (y < ry) continue;
+      const int i = (y * W + x) * 3;
+      const int gx = x >> 3, fx = x & 7;
+      const int32_t u = UR[gx] + (((UR[gx + 1] - UR[gx]) * fx) >> 3), lt = LR[gx] + (((LR[gx + 1] - LR[gx]) * fx) >> 3);
+      const int32_t sheen = u > 600 ? 60 : (u * 205) >> 11;
+      fb[i] = (uint8_t)(((GND[i] + sheen) * lt) >> 8);
+      fb[i + 1] = (uint8_t)(((GND[i + 1] + ((sheen * 7) >> 3)) * lt) >> 8);
+      fb[i + 2] = (uint8_t)(((GND[i + 2] + ((sheen * 3) >> 3)) * lt) >> 8);
     }
   }
   for (int p = n - 1; p >= 0; p--) {
@@ -493,10 +510,14 @@ void draw() {
     const int bs = LVB[blur > 64 ? 64 : blur] * NRB * NB;
     const int32_t phs = ph[p] >> 4;
     const int32_t kq = pk[p];
-    const int32_t x0 = cx - R - 1 < 0 ? 0 : cx - R - 1, x1 = cx + R + 1 > W - 1 ? W - 1 : cx + R + 1;
+    const int32_t lim = 65536 / kq;
     const int32_t y0 = cy - R - 1 < 0 ? 0 : cy - R - 1, y1 = cy + R + 1 > H - 1 ? H - 1 : cy + R + 1;
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t dy = y - cy;
+      const int32_t m = lim - dy * dy;
+      if (m < 0) continue;
+      const int32_t hw = isqrt(m) + 1;
+      const int32_t x0 = cx - hw < 0 ? 0 : cx - hw, x1 = cx + hw > W - 1 ? W - 1 : cx + hw;
       for (int32_t x = x0; x <= x1; x++) {
         const int32_t dx = x - cx;
         const int32_t q = ((dx * dx + dy * dy) * kq) >> 8;

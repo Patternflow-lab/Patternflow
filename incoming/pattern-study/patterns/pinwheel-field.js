@@ -161,10 +161,10 @@ function newState() {
     pd: new Int32Array(NPW), pX: new Int32Array(NPW), ca: new Int32Array(NPW), cb: new Int32Array(NPW),
     ph: new Int32Array(NPW), om: new Int32Array(NPW), fr: new Int32Array(NPW), hz: new Int32Array(NPW), stk: new Int32Array(NPW),
     gon: new Int32Array(NG), gd: new Int32Array(NG), gX: new Int32Array(NG), gvx: new Int32Array(NG), gv: new Int32Array(NG),
-    ga: new Int32Array(NG), gix: new Int32Array(NG), gid: new Int32Array(NG), gage: new Int32Array(NG),
-    cd: new Int32Array(NCL), cX: new Int32Array(NCL), cix: new Int32Array(NCL), cid: new Int32Array(NCL), cdk: new Int32Array(NCL),
+    ga: new Int32Array(NG), gix: new Int32Array(NG), gid: new Int32Array(NG), gxw: new Int32Array(NG), gdw: new Int32Array(NG), gage: new Int32Array(NG),
+    cd: new Int32Array(NCL), cX: new Int32Array(NCL), cix: new Int32Array(NCL), cid: new Int32Array(NCL), cxw: new Int32Array(NCL), cdw: new Int32Array(NCL), cdk: new Int32Array(NCL),
     nX: new Int32Array(GW * GH), nD: new Int32Array(GW * GH), nU: new Int32Array(GW * GH), nL: new Int32Array(GW * GH),
-    ridge: new Int32Array(W), gnd: new Uint8Array(NPX),
+    ridge: new Int32Array(W), gnd: new Uint8Array(NPX * 3), UR: new Int32Array(GW), LR: new Int32Array(GW),
     gustT: 0, lullT: 0, lull: 0, squallT: 0, base: 0,
     fb: new Uint8Array(NPX * 3),
   };
@@ -186,9 +186,36 @@ function grid(s) {
     }
   }
 }
+// The ridge, the grass's grain, and the sky, which nothing ever covers, so it is drawn once into the frame.
 function ground(s) {
   for (let x = 0; x < W; x++) s.ridge[x] = HZ + ((sinq(x * 9 + 100) * 2) >> 14) + ((sinq(x * 23 + 400) * 1) >> 14);
-  for (let i = 0; i < NPX; i++) s.gnd[i] = hsh(i, 77) & 255;
+  // the grass's own colour, hazy at the ridge and dark at your feet, with a grain
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dep = y - s.ridge[x];
+      if (dep < 0) continue;
+      const i = (y * W + x) * 3;
+      const f = dep >= 90 ? 256 : (dep * 2913) >> 10;
+      const tex = (hsh(y * W + x, 77) >>> 28) - 7;
+      s.gnd[i] = 92 - ((f * 64) >> 8) + tex;
+      s.gnd[i + 1] = 78 - ((f * 32) >> 8) + tex;
+      s.gnd[i + 2] = 58 - ((f * 38) >> 8) + (tex >> 1);
+    }
+  }
+  // deep violet overhead to a warm haze at the ridge, with the low sun's glow beyond it
+  const fb = s.fb, sx = 20, sy = HZ - 3;
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < s.ridge[x]; y++) {
+      const i = (y * W + x) * 3;
+      const f = idiv(y * 256, HZ + 2);
+      let r = 40 + ((170 * f) >> 8), g = 26 + ((96 * f) >> 8), b = 66 + ((10 * f) >> 8);
+      const dx = x - sx, dy = y - sy;
+      const q = (dx * dx + 3 * dy * dy) >> 2;
+      const gl = q < 255 ? EXT[q] : 0;
+      r += (gl * 70) >> 8; g += (gl * 60) >> 8; b += (gl * 30) >> 8;
+      fb[i] = r > 255 ? 255 : r; fb[i + 1] = g > 255 ? 255 : g; fb[i + 2] = b > 255 ? 255 : b;
+    }
+  }
 }
 
 // Plants the rows: evenly spaced in depth from the nearest row to the farthest, so they crowd toward the ridge.
@@ -246,8 +273,10 @@ function gust(s, squall) {
   s.gv[g] = 10 + rndi(8) + (k1 > 0 ? (k1 * 8) >> 8 : 0);
   s.ga[g] = (squall ? 900 : 420 + rndi(380)) + (k1 * 160 >> 8);
   s.gix[g] = idiv(1 << 25, wide * wide);
+  s.gxw[g] = wide * 3;
   const deep = squall ? 220 : 160 + rndi(200);
   s.gid[g] = idiv(1 << 25, deep * deep);
+  s.gdw[g] = deep * 3;
   s.gage[g] = 0;
 }
 
@@ -257,13 +286,16 @@ function cloud(s, c, far) {
   const wide = 500 + rndi(500), deep = 500 + rndi(500);
   s.cix[c] = idiv(1 << 25, wide * wide);
   s.cid[c] = idiv(1 << 25, deep * deep);
+  s.cxw[c] = wide * 3;
+  s.cdw[c] = deep * 3;
   s.cdk[c] = 50 + rndi(50);
 }
 
-// how strong a patch is at a point: q from the scaled offsets, through the exponential table
-function patch(dx, dd, ix, id) {
+// how strong a patch is at a point: q from the scaled offsets, through the exponential table;
+// past three widths it is nothing, which the table says too, so that is a shortcut and not a cut
+function patch(dx, dd, ix, id, xw, dw) {
   const ax = dx < 0 ? -dx : dx, ad = dd < 0 ? -dd : dd;
-  if (ax > 4000 || ad > 4000) return 0;
+  if (ax >= xw || ad >= dw) return 0;
   const q = ((((ax * ax) >> 6) * ix) >> 14) + ((((ad * ad) >> 6) * id) >> 14);
   return q >= 255 ? 0 : EXT[q];
 }
@@ -300,13 +332,13 @@ function tick(s) {
     let u = 0;
     for (let g = 0; g < NG; g++) {
       if (!s.gon[g]) continue;
-      const e = patch(s.nX[k] - s.gX[g], s.nD[k] - s.gd[g], s.gix[g], s.gid[g]);
+      const e = patch(s.nX[k] - s.gX[g], s.nD[k] - s.gd[g], s.gix[g], s.gid[g], s.gxw[g], s.gdw[g]);
       if (e) u += (s.ga[g] * e) >> 8;
     }
     s.nU[k] = u;
     let lt = 256;
     for (let c = 0; c < NCL; c++) {
-      const e = patch(s.nX[k] - s.cX[c], s.nD[k] - s.cd[c], s.cix[c], s.cid[c]);
+      const e = patch(s.nX[k] - s.cX[c], s.nD[k] - s.cd[c], s.cix[c], s.cid[c], s.cxw[c], s.cdw[c]);
       if (e) lt -= (s.cdk[c] * e) >> 8;
     }
     s.nL[k] = lt < 150 ? 150 : lt;
@@ -319,7 +351,7 @@ function tick(s) {
     let u = s.base;
     for (let g = 0; g < NG; g++) {
       if (!s.gon[g]) continue;
-      const e = patch(s.pX[p] - s.gX[g], s.pd[p] - s.gd[g], s.gix[g], s.gid[g]);
+      const e = patch(s.pX[p] - s.gX[g], s.pd[p] - s.gd[g], s.gix[g], s.gid[g], s.gxw[g], s.gdw[g]);
       if (e) u += (s.ga[g] * e) >> 8;
     }
     const t = ((u - thr) * s.fr[p]) >> 8;
@@ -363,7 +395,7 @@ export function update(dt, input, params) {
     for (let t = 0; t < WARM; t++) tick(s);
     // the opening: a gust already on the near rows
     gust(s, 0);
-    for (let g = NG - 1; g >= 0; g--) if (s.gon[g] && s.gage[g] === 0) { s.gd[g] = 1420; s.gv[g] = 12; s.gX[g] = 0; s.ga[g] = 720; s.gix[g] = idiv(1 << 25, 700 * 700); break; }
+    for (let g = NG - 1; g >= 0; g--) if (s.gon[g] && s.gage[g] === 0) { s.gd[g] = 1420; s.gv[g] = 12; s.gX[g] = 0; s.ga[g] = 720; s.gix[g] = idiv(1 << 25, 700 * 700); s.gxw[g] = 2100; break; }
     for (let t = 0; t < 20; t++) tick(s);
   }
   if (s.k2 >> 8 !== s.lrows) { s.lrows = s.k2 >> 8; plant(s); }
@@ -376,39 +408,25 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const fb = s.fb, ridge = s.ridge, gnd = s.gnd, nU = s.nU, nL = s.nL;
-  // the sky: deep violet overhead to a warm haze at the ridge, with the low sun's glow beyond it
-  const sx = 20, sy = HZ - 3;
-  for (let y = 0; y < H; y++) {
+  const fb = s.fb, ridge = s.ridge, gnd = s.gnd, nU = s.nU, nL = s.nL, UR = s.UR, LR = s.LR;
+  // the grass, paler where a gust presses it over, darker under cloud
+  for (let y = HZ - 3; y < H; y++) {
+    const gy = y >> 3, fy = y & 7;
+    for (let j = 0; j < GW; j++) {
+      const k = gy * GW + j;
+      UR[j] = nU[k] + (((nU[k + GW] - nU[k]) * fy) >> 3);
+      LR[j] = nL[k] + (((nL[k + GW] - nL[k]) * fy) >> 3);
+    }
     for (let x = 0; x < W; x++) {
-      const i = (y * W + x) * 3;
       const ry = ridge[x];
-      if (y < ry) {
-        const f = idiv(y * 256, HZ + 2);
-        let r = 40 + ((170 * f) >> 8), g = 26 + ((96 * f) >> 8), b = 66 + ((10 * f) >> 8);
-        const dx = x - sx, dy = y - sy;
-        const q = (dx * dx + 3 * dy * dy) >> 2;
-        const gl = q < 255 ? EXT[q] : 0;
-        r += (gl * 70) >> 8; g += (gl * 60) >> 8; b += (gl * 30) >> 8;
-        fb[i] = r > 255 ? 255 : r; fb[i + 1] = g > 255 ? 255 : g; fb[i + 2] = b > 255 ? 255 : b;
-        continue;
-      }
-      // the grass: hazy at the ridge, dark at your feet, paler where a gust presses it over, darker under cloud
-      const gx = x >> 3, gy = y >> 3, fx = x & 7, fy = y & 7;
-      const k = gy * GW + gx;
-      const k2 = gy < GH - 1 ? k + GW : k;
-      const u0 = nU[k] + (((nU[k + 1] - nU[k]) * fx) >> 3), u1 = nU[k2] + (((nU[k2 + 1] - nU[k2]) * fx) >> 3);
-      const l0 = nL[k] + (((nL[k + 1] - nL[k]) * fx) >> 3), l1 = nL[k2] + (((nL[k2 + 1] - nL[k2]) * fx) >> 3);
-      const u = u0 + (((u1 - u0) * fy) >> 3), lt = l0 + (((l1 - l0) * fy) >> 3);
-      const dep = y - ry; // rows below the ridge
-      const f = dep >= 90 ? 256 : idiv(dep * 256, 90);
-      const tex = (gnd[y * W + x] >> 4) - 7;
-      const sheen = u > 600 ? 60 : idiv(u * 60, 600);
-      let r = 92 - ((f * 64) >> 8) + tex + sheen;
-      let g = 78 - ((f * 32) >> 8) + tex + ((sheen * 7) >> 3);
-      let b = 58 - ((f * 38) >> 8) + (tex >> 1) + ((sheen * 3) >> 3);
-      r = (r * lt) >> 8; g = (g * lt) >> 8; b = (b * lt) >> 8;
-      fb[i] = r < 0 ? 0 : r; fb[i + 1] = g < 0 ? 0 : g; fb[i + 2] = b < 0 ? 0 : b;
+      if (y < ry) continue;
+      const i = (y * W + x) * 3;
+      const gx = x >> 3, fx = x & 7;
+      const u = UR[gx] + (((UR[gx + 1] - UR[gx]) * fx) >> 3), lt = LR[gx] + (((LR[gx + 1] - LR[gx]) * fx) >> 3);
+      const sheen = u > 600 ? 60 : (u * 205) >> 11;
+      fb[i] = ((gnd[i] + sheen) * lt) >> 8;
+      fb[i + 1] = ((gnd[i + 1] + ((sheen * 7) >> 3)) * lt) >> 8;
+      fb[i + 2] = ((gnd[i + 2] + ((sheen * 3) >> 3)) * lt) >> 8;
     }
   }
   // the pinwheels, from the ridge down so the near ones stand in front
@@ -437,10 +455,14 @@ export function draw(display, params) {
     const base = LVB[blur > 64 ? 64 : blur] * NRB * NB;
     const ph = s.ph[p] >> 4;
     const k = s.pk[p];
-    const x0 = cx - R - 1 < 0 ? 0 : cx - R - 1, x1 = cx + R + 1 > W - 1 ? W - 1 : cx + R + 1;
+    const lim = idiv(65536, k); // the radius squared, in LEDs
     const y0 = cy - R - 1 < 0 ? 0 : cy - R - 1, y1 = cy + R + 1 > H - 1 ? H - 1 : cy + R + 1;
     for (let y = y0; y <= y1; y++) {
       const dy = y - cy;
+      const m = lim - dy * dy;
+      if (m < 0) continue;
+      const hw = isqrt(m) + 1; // the row's half width, and one over
+      const x0 = cx - hw < 0 ? 0 : cx - hw, x1 = cx + hw > W - 1 ? W - 1 : cx + hw;
       for (let x = x0; x <= x1; x++) {
         const dx = x - cx;
         const q = ((dx * dx + dy * dy) * k) >> 8;
