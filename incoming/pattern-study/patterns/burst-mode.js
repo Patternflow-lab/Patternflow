@@ -66,10 +66,10 @@ SIN[1024] = SIN[0];
 const sinT = (a) => SIN[a & 1023];
 const cosT = (a) => SIN[(a + 256) & 1023];
 
-// exp(-k/32) in Q16 for k = 0..255, a falloff in sixteenths of an LED squared
+// exp(-k/20) in Q16 for k = 0..255, a falloff in sixteenths of an LED squared
 const EXQ = new Int32Array(256);
 EXQ[0] = 65536;
-for (let k = 1; k < 256; k++) EXQ[k] = (EXQ[k - 1] * 63520) >>> 16;
+for (let k = 1; k < 256; k++) EXQ[k] = (EXQ[k - 1] * 60970) >>> 16;
 // the halo a point leaves, 5 x 5 LEDs for each quarter-LED offset, Q8
 const KH = new Int32Array(16 * 25);
 for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++) {
@@ -238,7 +238,7 @@ function stamp(s, px, py, a, core) {
       const x = ix + dx;
       if (x < 0 || x >= W) continue;
       const i = y * W + x;
-      const v = HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 5);
+      const v = HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 4);
       HL[i] = v > 65535 ? 65535 : v;
     }
   }
@@ -354,7 +354,7 @@ function pulse(s) {
       if (s.NA[i]) segment(s, s.NX[p], s.NY[p], s.NX[i], s.NY[i], 255, 255);
       else {
         const a = (AW[s.NW[i]] * fa) >> 8;
-        segment(s, s.NX[p], s.NY[p], s.NX[i], s.NY[i], s.AR[j] ? (a * 150) >> 8 : a, s.NW[i] >= 2 ? a : 0);
+        segment(s, s.NX[p], s.NY[p], s.NX[i], s.NY[i], s.AR[j] ? (a * 150) >> 8 : a, s.NW[i] >= 2 ? a : s.NW[i] === 1 ? a >> 1 : 0);
       }
     }
   }
@@ -375,7 +375,7 @@ function tick(s) {
   const HL = s.HL, CR = s.CR;
   for (let i = 0; i < NPX; i++) {
     HL[i] = (HL[i] * 246) >> 8;
-    CR[i] = (CR[i] * 200) >> 8;
+    CR[i] = (CR[i] * 214) >> 8;
   }
   s.fl = (s.fl * 225) >> 8;
   for (let j = 0; j < NSPK; j++) s.HT[j] -= s.HT[j] >> 6;

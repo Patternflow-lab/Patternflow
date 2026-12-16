@@ -120,10 +120,10 @@ static void consts() {
     SIN[i + 512] = (int16_t)-q;
   }
   SIN[1024] = SIN[0];
-  // exp(-k/32) in Q16, a falloff in sixteenths of an LED squared
+  // exp(-k/20) in Q16, a falloff in sixteenths of an LED squared
   static uint32_t EXQ[256];
   EXQ[0] = 65536;
-  for (int k = 1; k < 256; k++) EXQ[k] = (EXQ[k - 1] * 63520u) >> 16;
+  for (int k = 1; k < 256; k++) EXQ[k] = (EXQ[k - 1] * 60970u) >> 16;
   for (int fy = 0; fy < 4; fy++)
     for (int fx = 0; fx < 4; fx++)
       for (int dy = -2; dy <= 2; dy++)
@@ -287,7 +287,7 @@ static void stamp(int32_t px, int32_t py, int32_t a, int32_t core) {
       const int32_t x = ix + dx;
       if (x < 0 || x >= W) continue;
       const int i = y * W + x;
-      HL[i] = (uint16_t)cap16(HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 5));
+      HL[i] = (uint16_t)cap16(HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 4));
     }
   }
   if (core && ix >= 0 && ix < W - 1 && iy >= 0 && iy < H - 1) {
@@ -422,7 +422,7 @@ static void pulse() {
         segment(NX[p], NY[p], NX[i], NY[i], 255, 255);
       } else {
         const int32_t a = (AW[NW[i]] * fa) >> 8;
-        segment(NX[p], NY[p], NX[i], NY[i], AR[j] ? (a * 150) >> 8 : a, NW[i] >= 2 ? a : 0);
+        segment(NX[p], NY[p], NX[i], NY[i], AR[j] ? (a * 150) >> 8 : a, NW[i] >= 2 ? a : NW[i] == 1 ? a >> 1 : 0);
       }
     }
   }
@@ -445,7 +445,7 @@ static void racing() {
 static void tick() {
   for (int i = 0; i < NPX; i++) {
     HL[i] = (uint16_t)((HL[i] * 246) >> 8);
-    CR[i] = (uint16_t)((CR[i] * 200) >> 8);
+    CR[i] = (uint16_t)((CR[i] * 214) >> 8);
   }
   fl = (fl * 225) >> 8;
   for (int j = 0; j < NSPK; j++) HT[j] -= HT[j] >> 6;
