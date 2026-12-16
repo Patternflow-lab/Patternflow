@@ -213,8 +213,14 @@ function newBlock(s, b) {
   s.bw[b] = bw; s.bh[b] = bh;
   s.bx[b] = s.cx[b] + ((cw - bw) >> 1) + rndi(3) - 1;
   s.by[b] = s.sy[b] - bh;
+  // a stone not standing in the yard already, and not the one just finished here
   let st = rndi(NS);
-  if (st === s.stone[b]) st = (st + 1 + rndi(NS - 1)) % NS;
+  for (let k = 0; k < NS; k++) {
+    let used = st === s.stone[b];
+    for (let o = 0; o < s.nb; o++) if (o !== b && s.stone[o] === st) used = true;
+    if (!used) break;
+    st = (st + 1) % NS;
+  }
   s.stone[b] = st;
   s.seed[b] = rnd32() & 65535;
   // the veins: marbles at any angle and swirled, the layered stones nearly level

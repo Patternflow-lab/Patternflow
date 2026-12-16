@@ -276,8 +276,15 @@ static void newBlock(int b) {
   bh[b] = h;
   bx[b] = cx[b] + ((cww - w) >> 1) + rndi(3) - 1;
   by[b] = sy[b] - h;
+  // a stone not standing in the yard already, and not the one just finished here
   int32_t st = rndi(NS);
-  if (st == stone[b]) st = (st + 1 + rndi(NS - 1)) % NS;
+  for (int k = 0; k < NS; k++) {
+    bool used = st == stone[b];
+    for (int o = 0; o < nb; o++)
+      if (o != b && stone[o] == st) used = true;
+    if (!used) break;
+    st = (st + 1) % NS;
+  }
   stone[b] = st;
   seed[b] = (int32_t)(rnd32() & 65535u);
   // the veins: marbles at any angle and swirled, the layered stones nearly level
