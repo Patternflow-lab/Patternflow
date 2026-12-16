@@ -29,13 +29,13 @@ const NFIG = 8;
 const NS = 6; // figures on the strip at once
 const NA = 440; // arcs for one figure at most
 const SPD = 13; // the strip creeps up this many 256ths of an LED a tick, an LED and a half a second
-const DENS = [40, 64, 92, 128, 180]; // arcs for each LED of a figure's lines, in 256ths
+const DENS = [40, 64, 92, 120, 150]; // arcs for each LED of a figure's lines, in 256ths
 const FLEN = [330, 220, 230, 175, 520, 288, 210, 340]; // how long each figure's lines are, in LEDs
 const DQ = 51200; // the eye's distance, 200 LEDs in Q8
 const KR = 180; // an arc's radius for each LED of depth, in 256ths
 const SPAN = 700; // an arc runs this far either side of its point, in 4096ths of a turn
 const FADE = 160; // and fades over its last stretch
-const STEP = 978; // a glint's tail is sampled every LED and a half: this many 4096ths of a turn on an arc of one LED
+const STEP = 717; // a glint's tail is sampled about every LED: this many 4096ths of a turn on an arc of one LED
 const HS = 176; // how far the spectrum slides as a glint goes round, in 1024ths of the table for each 4096th of a turn
 const MIX = 120; // the spectrum's share of a glint's colour, in 256ths
 const TORCH = 60; // ticks a torch takes to sweep across
@@ -105,9 +105,6 @@ for (let i = 0; i < 256; i++) {
 const TMN = 4096;
 const TM = new Uint8Array(TMN);
 for (let v = 0; v < TMN; v++) { const o = idiv(300 * v, v + 300); TM[v] = o > 255 ? 255 : o; }
-// the haze round a lamp's reflection with the squared distance in LEDs, in 16ths
-const HAZE = new Int32Array(101);
-for (let i = 0; i <= 100; i++) { const u = 100 - i; HAZE[i] = idiv(u * u * u, 25000); }
 // a figure, as point i of n, in Q8 LEDs, z growing away from the eye
 function figPoint(f, i, n, out) {
   let x = 0, y = 0, z = 0;
@@ -160,7 +157,7 @@ function newState() {
     f: fig(), yaw: fig(), pit: fig(), rol: fig(), sc: fig(), X0: fig(), y: fig(), zo: fig(), seed: fig(), room: fig(), n: fig(),
     ax: new Int32Array(NS * NA), ay: new Int32Array(NS * NA), zr: new Int32Array(NS * NA), st: new Int32Array(NS * NA),
     q: new Uint8Array(NS * NA), hp: new Uint8Array(NS * NA),
-    ph: new Int32Array(6), th: new Int32Array(4), el: 0,
+    ph: new Int32Array(6), th: new Int32Array(4),
     torchT: 0, tAge: -1, tDir: 1,
     pt: new Int32Array(3), acc3: new Int32Array(NPX * 3),
   };
@@ -223,7 +220,6 @@ function tick(s) {
   s.ph[3] = (s.ph[3] + 97) & 65535;
   s.ph[4] = (s.ph[4] + 233) & 65535;
   s.ph[5] = (s.ph[5] + 37) & 65535;
-  s.el = (s.el + 19) & 65535;
   const env = 96 + ((160 * (16384 + sn(s.ph[5] >> 6))) >> 15);
   const sway = (((380 * sn(s.ph[3] >> 6) + 170 * sn(s.ph[4] >> 6)) >> 14) * env) >> 8;
   const S = ((s.k3 + 256) * 440) >> 9;
@@ -318,6 +314,32 @@ function splat(s, i, a, g, k, oy, a3) {
   }
 }
 
+// a point of a glint's tail, one LED shared between its four neighbours
+function dot(s, i, a, g, k, oy, a3) {
+  const zr = s.zr[i];
+  const gx = s.ax[i] + ((zr * sn(a >> 2)) >> 14);
+  const gy = s.ay[i] - ((zr * (16384 - cs(a >> 2))) >> 14) + oy;
+  const px = gx >> 8, py = gy >> 8;
+  if (px < -1 || px >= W || py < -1 || py >= H) return;
+  const hu = (((a * HS) >> 10) + s.hp[i] + LHUE[k]) & 255;
+  const cr = (LR[k] * (256 - MIX) + RB[hu] * MIX) >> 8;
+  const cg = (LG[k] * (256 - MIX) + GB[hu] * MIX) >> 8;
+  const cb = (LB[k] * (256 - MIX) + BB[hu] * MIX) >> 8;
+  const fx = (gx >> 4) & 15, fy = (gy >> 4) & 15;
+  for (let v = 0; v < 2; v++) {
+    const y = py + v;
+    if (y < 0 || y >= H) continue;
+    const wy = v ? fy : 16 - fy;
+    for (let u = 0; u < 2; u++) {
+      const x = px + u;
+      if (x < 0 || x >= W) continue;
+      const w = (u ? fx : 16 - fx) * wy * g;
+      const j = (y * W + x) * 3;
+      a3[j] += (w * cr) >> 14; a3[j + 1] += (w * cg) >> 14; a3[j + 2] += (w * cb) >> 14;
+    }
+  }
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
@@ -328,28 +350,7 @@ export function draw(display, params) {
   // how far a glint is drawn out along its arc either way, in 4096ths of a turn, and its steps
   const f3 = (((fr * fr) >> 9) * fr) >> 9;
   const TL = 24 + ((f3 * 420) >> 9);
-  const tmin = idiv(TL, 7) + 1;
-  // the lamps' reflections in the plate, a soft haze near the top
-  const hz = 40 + ((fr * 120) >> 9);
-  for (let k = 0; k < nl; k++) {
-    const m = (lampI(s, k) * hz) >> 8;
-    if (m === 0) continue;
-    const hx = 32 + ((s.th[k] * 7) >> 8);
-    const hy = 18 + ((5 * sn((s.el >> 6) + k * 300)) >> 14);
-    const y0 = hy - 39 < 0 ? 0 : hy - 39, y1 = hy + 39 > H - 1 ? H - 1 : hy + 39;
-    const x0 = hx - 39 < 0 ? 0 : hx - 39, x1 = hx + 39 > W - 1 ? W - 1 : hx + 39;
-    for (let y = y0; y <= y1; y++) {
-      const dy = y - hy;
-      for (let x = x0; x <= x1; x++) {
-        const dx = x - hx, d2 = dx * dx + dy * dy;
-        if (d2 >= 1600) continue;
-        const v = (HAZE[d2 >> 4] * m) >> 8;
-        if (v === 0) continue;
-        const i = (y * W + x) * 3;
-        a3[i] += (v * LR[k]) >> 8; a3[i + 1] += (v * LG[k]) >> 8; a3[i + 2] += (v * LB[k]) >> 8;
-      }
-    }
-  }
+  const tmin = idiv(TL, 6) + 1;
   // the glints, each drawn out along its arc by the size of the lamp
   for (let j = 0; j < NS; j++) {
     const oy = s.y[j];
@@ -373,8 +374,8 @@ export function draw(display, params) {
         for (let d = step; d <= TL; d += step) {
           const gt = idiv(g * (TL - d + 16), TL + 16);
           const p = a + d, q = a - d;
-          if ((p < 0 ? -p : p) < SPAN) splat(s, i, p, gt, k, oy, a3);
-          if ((q < 0 ? -q : q) < SPAN) splat(s, i, q, gt, k, oy, a3);
+          if ((p < 0 ? -p : p) < SPAN) dot(s, i, p, gt, k, oy, a3);
+          if ((q < 0 ? -q : q) < SPAN) dot(s, i, q, gt, k, oy, a3);
         }
       }
     }

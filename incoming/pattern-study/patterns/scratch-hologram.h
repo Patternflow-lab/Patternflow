@@ -44,13 +44,13 @@ constexpr int NFIG = 8;
 constexpr int NS = 6;
 constexpr int NA = 440;
 constexpr int32_t SPD = 13;
-static const int32_t DENS[5] = {40, 64, 92, 128, 180};
+static const int32_t DENS[5] = {40, 64, 92, 120, 150};
 static const int32_t FLEN[NFIG] = {330, 220, 230, 175, 520, 288, 210, 340};
 constexpr int32_t DQ = 51200;
 constexpr int32_t KR = 180;
 constexpr int32_t SPAN = 700;
 constexpr int32_t FADE = 160;
-constexpr int32_t STEP = 978;
+constexpr int32_t STEP = 717;
 constexpr int32_t HS = 176;
 constexpr int32_t MIX = 120;
 constexpr int32_t TORCH = 60;
@@ -70,7 +70,6 @@ static int32_t AT[257];
 static int32_t KER[256];
 static int32_t RB[256], GB[256], BB[256];
 static uint8_t TM[TMN];
-static int32_t HAZE[101];
 static bool tabled = false;
 
 static int32_t* AX = nullptr;
@@ -84,7 +83,7 @@ static int32_t* ACC = nullptr;
 static int32_t init = 0, acc = 0, now = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, cutK1 = -999, cutN = -1;
 static int32_t ff[NS], yaw[NS], pit[NS], rol[NS], sc[NS], X0[NS], yy[NS], zo[NS], room[NS], nn[NS];
 static uint32_t seed[NS];
-static int32_t ph[6], th[4], el = 0;
+static int32_t ph[6], th[4];
 static int32_t torchT = 0, tAge = -1, tDir = 1;
 static int32_t pt[3];
 
@@ -137,7 +136,6 @@ static void tables() {
     RB[i] = 40 + ((r * 215) >> 8); GB[i] = 40 + ((g * 215) >> 8); BB[i] = 40 + ((b * 215) >> 8);
   }
   for (int v = 0; v < TMN; v++) { const int32_t o = (300 * v) / (v + 300); TM[v] = (uint8_t)(o > 255 ? 255 : o); }
-  for (int i = 0; i <= 100; i++) { const int32_t u = 100 - i; HAZE[i] = (u * u * u) / 25000; }
   tabled = true;
 }
 
@@ -241,7 +239,6 @@ static void tick() {
   ph[3] = (ph[3] + 97) & 65535;
   ph[4] = (ph[4] + 233) & 65535;
   ph[5] = (ph[5] + 37) & 65535;
-  el = (el + 19) & 65535;
   const int32_t env = 96 + ((160 * (16384 + sn(ph[5] >> 6))) >> 15);
   const int32_t sway = (((380 * sn(ph[3] >> 6) + 170 * sn(ph[4] >> 6)) >> 14) * env) >> 8;
   const int32_t S = ((k3 + 256) * 440) >> 9;
@@ -272,7 +269,7 @@ static void reset() {
   }
   for (int k = 0; k < 6; k++) ph[k] = 0;
   for (int k = 0; k < 4; k++) th[k] = 0;
-  init = 0; acc = 0; now = 0; cutK1 = -999; cutN = -1; el = 0;
+  init = 0; acc = 0; now = 0; cutK1 = -999; cutN = -1;
   torchT = 0; tAge = -1; tDir = 1;
 }
 
@@ -363,6 +360,32 @@ static inline void splat(int i, int32_t a, int32_t g, int k, int32_t oy) {
   }
 }
 
+// a point of a glint's tail, one LED shared between its four neighbours
+static inline void dot(int i, int32_t a, int32_t g, int k, int32_t oy) {
+  const int32_t zr = ZR[i];
+  const int32_t gx = AX[i] + ((zr * sn(a >> 2)) >> 14);
+  const int32_t gy = AY[i] - ((zr * (16384 - cs(a >> 2))) >> 14) + oy;
+  const int32_t px = gx >> 8, py = gy >> 8;
+  if (px < -1 || px >= W || py < -1 || py >= H) return;
+  const int32_t hu = (((a * HS) >> 10) + HP[i] + LHUE[k]) & 255;
+  const int32_t cr = (LR[k] * (256 - MIX) + RB[hu] * MIX) >> 8;
+  const int32_t cg = (LG[k] * (256 - MIX) + GB[hu] * MIX) >> 8;
+  const int32_t cb = (LB[k] * (256 - MIX) + BB[hu] * MIX) >> 8;
+  const int32_t fx = (gx >> 4) & 15, fy = (gy >> 4) & 15;
+  for (int v = 0; v < 2; v++) {
+    const int32_t y = py + v;
+    if (y < 0 || y >= H) continue;
+    const int32_t wy = v ? fy : 16 - fy;
+    for (int u = 0; u < 2; u++) {
+      const int32_t x = px + u;
+      if (x < 0 || x >= W) continue;
+      const int32_t w = (u ? fx : 16 - fx) * wy * g;
+      int32_t* p = ACC + (y * W + x) * 3;
+      p[0] += (w * cr) >> 14; p[1] += (w * cg) >> 14; p[2] += (w * cb) >> 14;
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!ready() || !init) {
@@ -377,27 +400,7 @@ void draw() {
   const int32_t fr = k4 + 256;
   const int32_t f3 = (((fr * fr) >> 9) * fr) >> 9;
   const int32_t TL = 24 + ((f3 * 420) >> 9);
-  const int32_t tmin = TL / 7 + 1;
-  const int32_t hz = 40 + ((fr * 120) >> 9);
-  for (int k = 0; k < nl; k++) {
-    const int32_t m = (lampI(k) * hz) >> 8;
-    if (m == 0) continue;
-    const int32_t hx = 32 + ((th[k] * 7) >> 8);
-    const int32_t hy = 18 + ((5 * sn((el >> 6) + k * 300)) >> 14);
-    const int32_t y0 = hy - 39 < 0 ? 0 : hy - 39, y1 = hy + 39 > H - 1 ? H - 1 : hy + 39;
-    const int32_t x0 = hx - 39 < 0 ? 0 : hx - 39, x1 = hx + 39 > W - 1 ? W - 1 : hx + 39;
-    for (int32_t y = y0; y <= y1; y++) {
-      const int32_t dy = y - hy;
-      for (int32_t x = x0; x <= x1; x++) {
-        const int32_t dx = x - hx, d2 = dx * dx + dy * dy;
-        if (d2 >= 1600) continue;
-        const int32_t v = (HAZE[d2 >> 4] * m) >> 8;
-        if (v == 0) continue;
-        int32_t* p = a3 + (y * W + x) * 3;
-        p[0] += (v * LR[k]) >> 8; p[1] += (v * LG[k]) >> 8; p[2] += (v * LB[k]) >> 8;
-      }
-    }
-  }
+  const int32_t tmin = TL / 6 + 1;
   for (int j = 0; j < NS; j++) {
     const int32_t oy = yy[j];
     if (oy < -(80 << 8) || oy > (H + 80) << 8) continue;
@@ -419,8 +422,8 @@ void draw() {
         for (int32_t d = step; d <= TL; d += step) {
           const int32_t gt = (g * (TL - d + 16)) / (TL + 16);
           const int32_t p = a + d, q = a - d;
-          if ((p < 0 ? -p : p) < SPAN) splat(i, p, gt, k, oy);
-          if ((q < 0 ? -q : q) < SPAN) splat(i, q, gt, k, oy);
+          if ((p < 0 ? -p : p) < SPAN) dot(i, p, gt, k, oy);
+          if ((q < 0 ? -q : q) < SPAN) dot(i, q, gt, k, oy);
         }
       }
     }
