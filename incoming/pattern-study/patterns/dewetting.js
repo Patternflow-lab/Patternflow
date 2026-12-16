@@ -140,7 +140,7 @@ function newState() {
     FR: new Int32Array(W), CVR: new Int32Array(W / 2), SPR: new Int32Array(W / 2 + 1),
     // the ridges met this frame: each pair of holes once, whichever is nearer, in 64 slots
     PK: new Int32Array(64), PQ: new Int32Array(64), PH: new Int32Array(64), sa: 0,
-    // the liquid, thickness and cover, kept between frames: a frame works out a third of the rows
+    // the liquid, thickness and cover, kept between frames: a frame works out a share of the rows
     T: new Uint16Array(NPX), L: new Uint16Array(NPX), RF: new Int32Array(H), BT: new Int32Array(H),
     fc: 0, lastNow: 0, drawn: 0, nd: 0,
     DM: new Uint16Array(NPX), DT: new Uint16Array(NPX),
@@ -417,9 +417,9 @@ export function draw(display, params) {
   while (yd < H && BT[yd] >= 256) yd++;
   s.ndl = 0;
   for (let j = 0; j < na; j++) if (s.y0[act[j]] < yd) s.dl[s.ndl++] = act[j];
-  // the liquid, a row in three each frame, or in two while the plate runs fast enough that a row
-  // two frames old would show it; all of it after a jump, and any row left older than its turn
-  const nph = s.v > 48 ? 2 : 3;
+  // the liquid, a row in four each frame, in three or two as the plate runs faster, so that no row
+  // lags the plate by half an LED; all of it after a jump, and any row left older than its turn
+  const nph = s.v > 48 ? 2 : s.v > 40 ? 3 : 4;
   s.fc++;
   const fc = s.fc;
   const full = !s.drawn || now - s.lastNow > 4;

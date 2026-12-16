@@ -523,8 +523,9 @@ void draw() {
   while (yd < H && BT[yd] >= 256) yd++;
   ndl = 0;
   for (int j = 0; j < na; j++) if (by0[act[j]] < yd) dl[ndl++] = act[j];
-  // the liquid, a row in three each frame, or in two while the plate runs fast; all of it after a jump
-  const int32_t nph = v > 48 ? 2 : 3;
+  // the liquid, a row in four each frame, in three or two as the plate runs faster, so that no row
+  // lags the plate by half an LED; all of it after a jump, and any row left older than its turn
+  const int32_t nph = v > 48 ? 2 : v > 40 ? 3 : 4;
   fc++;
   const bool full = !drawn || now - lastNow > 4;
   drawn = 1;
