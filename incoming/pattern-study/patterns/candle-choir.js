@@ -474,6 +474,18 @@ export function draw(display, params) {
   }
   const row = new Int32Array(W * 3), gsr = new Int32Array(W);
   const gyr = new Int32Array(NB);
+  // each bundle's light across the row, and the flamelets and smoke that are alight
+  const gxr = new Int32Array(NB * W);
+  for (let i = 0; i < n; i++) {
+    const cx = s.BX[i] >> 8;
+    for (let x = 0; x < W; x++) {
+      const d = x > cx ? x - cx : cx - x;
+      gxr[i * W + x] = GX[d > 63 ? 63 : d];
+    }
+  }
+  const act = new Int32Array(NF);
+  let na = 0;
+  for (let k = 0; k < NF; k++) if (s.FL[k] > 0) act[na++] = k;
   for (let y = 0; y < H; y++) {
     const yq = (y << 8) + 128;
     // the wall and the table in the flames' light
@@ -481,14 +493,13 @@ export function draw(display, params) {
       const d = y > FCY[i] ? y - FCY[i] : FCY[i] - y;
       gyr[i] = (FI[i] * GY[d > 127 ? 127 : d]) >> 12;
     }
+    gsr.fill(0);
+    for (let i = 0; i < n; i++) {
+      const g = gyr[i], o = i * W;
+      for (let x = 0; x < W; x++) gsr[x] += g * gxr[o + x];
+    }
     for (let x = 0; x < W; x++) {
-      let gsum = 0;
-      for (let i = 0; i < n; i++) {
-        const cx = s.BX[i] >> 8;
-        const d = x > cx ? x - cx : cx - x;
-        gsum += gyr[i] * GX[d > 63 ? 63 : d];
-      }
-      gsum >>= 12;
+      const gsum = gsr[x] >> 12;
       gsr[x] = gsum;
       let r, g, b;
       if (y >= TY) {
@@ -568,9 +579,9 @@ export function draw(display, params) {
       }
     }
     // flamelets and smoke
-    for (let k = 0; k < NF; k++) {
+    for (let j = 0; j < na; j++) {
+      const k = act[j];
       const life = s.FL[k];
-      if (life <= 0) continue;
       const fw = s.FW[k];
       const dy = yq - s.FY[k];
       const fh = dy < 0 && s.FT[k] === 0 ? (s.FH[k] * 5) >> 2 : s.FH[k];

@@ -57,6 +57,7 @@ static int16_t GROW[256], NECK[256], BULGE[256];
 static int16_t BUMP[65];
 static uint8_t RAMP[257 * 3];
 static int16_t GX[64], GY[128];
+static int16_t GXR[NB * 64];
 static int16_t TG[128];
 static int32_t RCP[1025];
 static int16_t CC[64];
@@ -557,6 +558,18 @@ void draw() {
   int32_t row[W * 3];
   int32_t gsr[W];
   int32_t gyr[NB];
+  // each bundle's light across the row, and the flamelets and smoke that are alight
+  for (int i = 0; i < n; i++) {
+    const int32_t cx = BX[i] >> 8;
+    for (int x = 0; x < W; x++) {
+      const int32_t d = x > cx ? x - cx : cx - x;
+      GXR[i * W + x] = GX[d > 63 ? 63 : d];
+    }
+  }
+  int act[NF];
+  int na = 0;
+  for (int k = 0; k < NF; k++)
+    if (FL[k] > 0) act[na++] = k;
   for (int y = 0; y < H; y++) {
     const int32_t yq = (y << 8) + 128;
     // the wall and the table in the flames' light
@@ -564,14 +577,14 @@ void draw() {
       const int32_t d = y > FCY[i] ? y - FCY[i] : FCY[i] - y;
       gyr[i] = (FI[i] * GY[d > 127 ? 127 : d]) >> 12;
     }
+    for (int x = 0; x < W; x++) gsr[x] = 0;
+    for (int i = 0; i < n; i++) {
+      const int32_t g = gyr[i];
+      const int16_t* gr = GXR + i * W;
+      for (int x = 0; x < W; x++) gsr[x] += g * gr[x];
+    }
     for (int x = 0; x < W; x++) {
-      int32_t gsum = 0;
-      for (int i = 0; i < n; i++) {
-        const int32_t cx = BX[i] >> 8;
-        const int32_t d = x > cx ? x - cx : cx - x;
-        gsum += gyr[i] * GX[d > 63 ? 63 : d];
-      }
-      gsum >>= 12;
+      const int32_t gsum = gsr[x] >> 12;
       gsr[x] = gsum;
       int32_t r, g, b;
       if (y >= TY) {
@@ -653,9 +666,9 @@ void draw() {
       }
     }
     // flamelets and smoke
-    for (int k = 0; k < NF; k++) {
+    for (int j = 0; j < na; j++) {
+      const int k = act[j];
       const int32_t life = FL[k];
-      if (life <= 0) continue;
       const int32_t fw = FW[k];
       const int32_t dy = yq - FY[k];
       const int32_t fh = dy < 0 && FT[k] == 0 ? (FH[k] * 5) >> 2 : FH[k];
