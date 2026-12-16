@@ -94,12 +94,14 @@ const LAYOUT = [1, 2, 3, 4, 6];
 const CYCLE = 380; // strokes of a cell's life, for spreading the cells out at the start
 
 function newState() {
-  return {
+  const s = {
     n: 0, cells: [], dens: new Uint8Array(MAXC * MS), fresh: new Uint8Array(MAXC * MS),
-    gu: new Int16Array(W * H), gv: new Int16Array(W * H),
+    gu: new Int16Array(W * H), gv: new Int16Array(W * H), gr: new Uint16Array(W * H), gz: new Uint8Array(W * H), lkey: -1,
     wa: new Uint8Array(W * H), ws: new Uint8Array(W * H), teth: new Uint8Array(W * H),
-    oA: 0x2f1a3c00, oB: 0x71b3e000, oC: 0x1234abcd, first: true, k: [0, 2, 0, 0.06],
+    oA: 0x2f1a3c00, oB: 0x71b3e000, oC: 0x1234abcd, first: true,
   };
+  s.f32 = new Uint32Array(s.fresh.buffer);
+  return s;
 }
 
 function newCell(s, c) {
@@ -130,7 +132,7 @@ function layout(s, n) {
     for (let q = 0; q < cols; q++) {
       const x0 = (((q * 64) / cols) | 0) + 2, x1 = ((((q + 1) * 64) / cols) | 0) - (q === cols - 1 ? 2 : 1);
       const y0 = (((r * 128) / rows) | 0) + 2, y1 = ((((r + 1) * 128) / rows) | 0) - (r === rows - 1 ? 2 : 1);
-      s.cells.push({ x0, y0, w: x1 - x0, h: y1 - y0, A16: -1, dirty: 1, invB: new Int32Array(65), ta: new Int32Array(TETH), tx: new Int32Array(TETH), ty: new Int32Array(TETH), ts: new Int32Array(TETH), tp: new Int32Array(TETH) });
+      s.cells.push({ x0, y0, w: x1 - x0, h: y1 - y0, A16: -1, dirty: 1, hz: -1, invB: new Int32Array(65), ta: new Int32Array(TETH), tx: new Int32Array(TETH), ty: new Int32Array(TETH), ts: new Int32Array(TETH), tp: new Int32Array(TETH) });
     }
   for (let c = 0; c < n; c++) newCell(s, c);
 }
@@ -300,8 +302,11 @@ export function update(dt, input, params) {
   s.oC = (s.oC + Math.imul(us, 157)) >>> 0;
   for (let c = 0; c < s.n; c++) shape(s, s.cells[c]);
   for (let c = 0; c < s.n; c++) step(s, c, us);
-  const f = s.fresh;
-  for (let i = 0; i < s.n * MS; i++) if (f[i]) f[i] = f[i] > 9 ? f[i] - 9 : 0;
+  // wet thread dries; most of the map is dry, so it is read a word at a time
+  const f = s.fresh, f32 = s.f32;
+  for (let i = 0; i < (s.n * MS) >> 2; i++)
+    if (f32[i])
+      for (let k = i << 2; k < (i << 2) + 4; k++) if (f[k]) f[k] = f[k] > 9 ? f[k] - 9 : 0;
   s.first = false;
 }
 
@@ -314,11 +319,11 @@ function toScreen(C, u, v, out) {
 
 const SP = [0, 0];
 // the worm's girth along its body, tail to head (Q8): a thin tail, the swollen chest, a small head
-const GIRTH = new Int32Array(33);
-for (let i = 0; i <= 32; i++) GIRTH[i] = i < 6 ? 120 + i * 22 : i < 22 ? 236 : i < 29 ? 236 + (i - 21) * 6 : 150;
+const GIRTH = new Int32Array(17);
+for (let i = 0; i <= 16; i++) GIRTH[i] = i < 3 ? 120 + i * 44 : i < 11 ? 236 : i < 15 ? 230 + (i - 10) * 12 : 150;
 // the ridges of the segments, Q8
-const RING = new Int32Array(33);
-for (let i = 0; i <= 32; i++) RING[i] = 200 + ((55 * cosq(i * 384)) >> 14);
+const RING = new Int32Array(17);
+for (let i = 0; i <= 16; i++) RING[i] = 200 + ((55 * cosq(i * 384)) >> 14);
 
 function stampWorm(s, C) {
   strokePoint(s, C, C.t, PT);
@@ -328,8 +333,8 @@ function stampWorm(s, C) {
   const cu = hu > 0 ? -1900 : 1900;
   const shrink = 256 - (((C.strokes * 70) / C.target) | 0);
   const R = (C.B16 * 84 * shrink) >> 16;
-  for (let i = 0; i <= 32; i++) {
-    const f = i * 8, g = 256 - f;
+  for (let i = 0; i <= 16; i++) {
+    const f = i * 16, g = 256 - f;
     const u = (2 * f * g * cu + f * f * hu) >> 16;
     const v = (g * g * tv + f * f * hv) >> 16;
     toScreen(C, u, v, SP);
@@ -337,16 +342,19 @@ function stampWorm(s, C) {
     const r = (R * GIRTH[i]) >> 8;
     const rl = (r >> 4) + 1;
     const X0 = sx >> 4, Y0 = sy >> 4;
-    const head = i >= 30;
+    const head = i >= 15;
     const r2 = r * r;
-    for (let y = Y0 - rl; y <= Y0 + rl; y++) {
-      if (y < C.y0 || y >= C.y0 + C.h) continue;
-      for (let x = X0 - rl; x <= X0 + rl; x++) {
-        if (x < C.x0 || x >= C.x0 + C.w) continue;
-        const dx = x * 16 + 8 - sx, dy = y * 16 + 8 - sy;
+    if (!r2) continue;
+    const inv = (16711680 / r2) | 0; // 255 / r2 in Q16
+    const ya = Y0 - rl < C.y0 ? C.y0 : Y0 - rl, yb = Y0 + rl >= C.y0 + C.h ? C.y0 + C.h - 1 : Y0 + rl;
+    const xa = X0 - rl < C.x0 ? C.x0 : X0 - rl, xb = X0 + rl >= C.x0 + C.w ? C.x0 + C.w - 1 : X0 + rl;
+    for (let y = ya; y <= yb; y++) {
+      const dy = y * 16 + 8 - sy;
+      for (let x = xa; x <= xb; x++) {
+        const dx = x * 16 + 8 - sx;
         const d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
-        const p = 255 - (((d2 * 255) / r2) | 0);
+        const p = 255 - ((d2 * inv) >> 16);
         const j = y * W + x;
         const a = p * 3 > 255 ? 255 : p * 3;
         if (a > s.wa[j]) s.wa[j] = a;
@@ -365,10 +373,12 @@ function stampTethers(s, C) {
     const sx = SP[0], sy = SP[1];
     const ex = C.x0 * 16 + C.tx[i], ey = C.y0 * 16 + C.ty[i];
     const dx = ex - sx, dy = ey - sy;
-    const len = (Math.abs(dx) > Math.abs(dy) ? Math.abs(dx) : Math.abs(dy)) >> 3;
+    const len = (Math.abs(dx) > Math.abs(dy) ? Math.abs(dx) : Math.abs(dy)) >> 4; // a step an LED
+    if (len < 2) continue;
+    const fs = (16777216 / len) | 0; // 256 / len in Q16
     const sag = C.ts[i] + ((sinq((s.oC >>> 22) + C.tp[i]) * 24) >> 14);
     for (let k = 1; k < len; k++) {
-      const f = ((k * 256) / len) | 0;
+      const f = (k * fs) >> 16;
       const x = sx + ((dx * f) >> 8), y = sy + ((dy * f) >> 8) + ((sag * f * (256 - f)) >> 14);
       const X = (x - 8) >> 4, Y = (y - 8) >> 4;
       if (X < C.x0 || X >= C.x0 + C.w - 1 || Y < C.y0 || Y >= C.y0 + C.h - 1) continue;
@@ -376,10 +386,10 @@ function stampTethers(s, C) {
       const j = Y * W + X;
       const T = s.teth;
       let v;
-      v = T[j] + (((16 - fx) * (16 - fy) * 3) >> 3); T[j] = v > 255 ? 255 : v;
-      v = T[j + 1] + ((fx * (16 - fy) * 3) >> 3); T[j + 1] = v > 255 ? 255 : v;
-      v = T[j + W] + (((16 - fx) * fy * 3) >> 3); T[j + W] = v > 255 ? 255 : v;
-      v = T[j + W + 1] + ((fx * fy * 3) >> 3); T[j + W + 1] = v > 255 ? 255 : v;
+      v = T[j] + (((16 - fx) * (16 - fy) * 3) >> 2); T[j] = v > 255 ? 255 : v;
+      v = T[j + 1] + ((fx * (16 - fy) * 3) >> 2); T[j + 1] = v > 255 ? 255 : v;
+      v = T[j + W] + (((16 - fx) * fy * 3) >> 2); T[j + W] = v > 255 ? 255 : v;
+      v = T[j + W + 1] + ((fx * fy * 3) >> 2); T[j + W + 1] = v > 255 ? 255 : v;
     }
   }
 }
@@ -387,6 +397,7 @@ function stampTethers(s, C) {
 // where each LED of a cell sits on its cocoon (Q12), kept until the outline changes
 function mapCell(s, C) {
   C.dirty = 0;
+  C.hz = -1;
   for (let y = C.y0; y < C.y0 + C.h; y++)
     for (let x = C.x0; x < C.x0 + C.w; x++) {
       const dx = x * 16 + 8 - C.cx, dy = y * 16 + 8 - C.cy;
@@ -395,10 +406,35 @@ function mapCell(s, C) {
       let vi = (v + 4096) >> 7;
       vi = vi < 0 ? 0 : vi > 64 ? 64 : vi;
       const u = (across * C.invB[vi]) >> 8;
-      s.gu[y * W + x] = u < -16384 ? -16384 : u > 16384 ? 16384 : u;
-      s.gv[y * W + x] = v < -16384 ? -16384 : v > 16384 ? 16384 : v;
+      const uc = u < -16384 ? -16384 : u > 16384 ? 16384 : u;
+      const vc = v < -16384 ? -16384 : v > 16384 ? 16384 : v;
+      s.gu[y * W + x] = uc;
+      s.gv[y * W + x] = vc;
+      const r2 = ((uc >> 2) * (uc >> 2) + (vc >> 2) * (vc >> 2)) >> 8; // Q12
+      s.gr[y * W + x] = r2 > 65535 ? 65535 : r2;
     }
 }
+
+// the halo of loose fibres round the shell, kept until the outline or the floss changes
+function haloCell(s, C, hk) {
+  C.hz = hk;
+  for (let y = C.y0; y < C.y0 + C.h; y++)
+    for (let x = C.x0; x < C.x0 + C.w; x++) {
+      const j = y * W + x, r2 = s.gr[j];
+      let z = 0;
+      if (r2 < 4096 * 3) {
+        const hq = r2 < 4096 ? 4096 : r2;
+        let h = 8192 - (((hq - 4096) * hk) >> 8);
+        h = h < 0 ? 0 : h > 8192 ? 8192 : h;
+        z = (FIB[j] * (h >> 5)) >> 8;
+      }
+      s.gz[j] = z;
+    }
+}
+
+// light that depends only on the lamp, by n.l and by the sphere's z
+const LA = new Int32Array(513), LB = new Int32Array(256), SK = new Int32Array(257);
+const GLR = new Int32Array(256), GLG = new Int32Array(256), GLB = new Int32Array(256);
 
 export function draw(display, params) {
   if (!params.st || !params.st.n) update(0, null, params);
@@ -425,8 +461,31 @@ export function draw(display, params) {
 
   const wallLit = 26 + ((front * 90) >> 8) + ((Math.abs(lat) * 40) >> 8) - ((back * 22) >> 8);
   const wr = (wallLit * 132) >> 8, wg = (wallLit * 104) >> 8, wb = (wallLit * 74) >> 8;
-  for (let c = 0; c < s.n; c++) if (s.cells[c].dirty) mapCell(s, s.cells[c]);
-  const D = s.dens, GU = s.gu, GV = s.gv;
+  for (let c = 0; c < s.n; c++) {
+    const C = s.cells[c];
+    if (C.dirty) mapCell(s, C);
+    if (C.hz !== hk) haloCell(s, C, hk);
+  }
+  if (key !== s.lkey) {
+    s.lkey = key;
+    for (let n = 0; n <= 512; n++) {
+      const wrap = n >> 1;
+      LA[n] = 30 + ((((wrap * wrap) >> 8) * 210 * key) >> 16);
+    }
+    for (let z = 0; z < 256; z++) {
+      const rim = 255 - z;
+      LB[z] = (((rim * rim) >> 8) * 70 * key) >> 16;
+    }
+    for (let n = 0; n <= 256; n++) SK[n] = SPEC[n] * key;
+  }
+  if (back)
+    for (let q = 0; q < 256; q++) {
+      const fall = 255 - q;
+      GLR[q] = 6 + ((back * (70 + ((fall * 170) >> 8))) >> 8);
+      GLG[q] = 5 + ((back * (46 + ((fall * 118) >> 8))) >> 8);
+      GLB[q] = 4 + ((back * (22 + ((fall * 56) >> 8))) >> 8);
+    }
+  const D = s.dens, GU = s.gu, GV = s.gv, GR = s.gr, GZ = s.gz, T = s.teth;
   for (let y = 0; y < H; y++) {
     let x = 0;
     for (let c = 0; c < s.n; c++) {
@@ -444,21 +503,13 @@ export function draw(display, params) {
           const ddx = x - gx, ddy = y - gy;
           let q = (ddx * ddx + ddy * ddy) >> 4;
           q = q > 255 ? 255 : q;
-          const fall = 255 - q;
-          r += (back * (70 + ((fall * 170) >> 8))) >> 8;
-          g += (back * (46 + ((fall * 118) >> 8))) >> 8;
-          b += (back * (22 + ((fall * 56) >> 8))) >> 8;
+          r = GLR[q]; g = GLG[q]; b = GLB[q];
         }
-        const u = GU[j], v = GV[j];
-        const r2 = ((u >> 2) * (u >> 2) + (v >> 2) * (v >> 2)) >> 8; // Q12
+        const t = T[j], z = GZ[j], r2 = GR[j];
+        if (!(t | z) && r2 >= 4096) { display.setPixel(x, y, r, g, b); continue; }
         // floss: tethers and the halo of loose fibres round the shell
-        let fl = (s.teth[j] * C.fl) >> 8;
-        if (r2 < 4096 * 3 && C.fl) {
-          const hq = r2 < 4096 ? 4096 : r2;
-          let h = 8192 - (((hq - 4096) * hk) >> 8);
-          h = h < 0 ? 0 : h > 8192 ? 8192 : h;
-          fl += (((FIB[j] * (h >> 5)) >> 8) * C.fl) >> 8;
-        }
+        let fl = (t * C.fl) >> 8;
+        if (z) fl += (z * C.fl) >> 8;
         fl = (fl * fk) >> 8;
         if (fl) {
           fl = fl > 255 ? 255 : fl;
@@ -466,6 +517,7 @@ export function draw(display, params) {
           r += (silk[0] * fv) >> 8; g += (silk[1] * fv) >> 8; b += (silk[2] * fv) >> 8;
         }
         if (r2 < 4096) {
+          const u = GU[j], v = GV[j];
           const iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
           const base = c * MS + iv * MW;
           const d = D[base + iu];
@@ -475,9 +527,8 @@ export function draw(display, params) {
           let ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
           ndl += (((dl - dr) * lu + (du - dd) * lv) * 3) >> 11;
           ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
-          const wrap = (ndl + 256) >> 1;
           const rim = 255 - nz;
-          const lit = 30 + ((((wrap * wrap) >> 8) * 210 * key) >> 16) + ((((rim * rim) >> 8) * 70 * key) >> 16);
+          const lit = LA[ndl + 256] + LB[nz];
           const al = OPAC[d];
           // under the shell: the worm, or the hollow
           let ur = (r * 150) >> 8, ug = (g * 150) >> 8, ub = (b * 150) >> 8;
@@ -499,7 +550,7 @@ export function draw(display, params) {
             g += (back * ((196 * tr + silk[1] * gl) >> 8)) >> 8;
             b += (back * ((130 * tr + silk[2] * gl) >> 8)) >> 8;
           }
-          const sp = (SPEC[ndl > 0 ? ndl : 0] * key * al) >> 16;
+          const sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
           const fr = s.fresh[base + iu];
           const gv = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
           if (gv) { r += gv; g += gv; b += (gv * 225) >> 8; }

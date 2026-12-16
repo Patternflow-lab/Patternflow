@@ -58,8 +58,8 @@ static uint8_t OPAC[256];
 static uint8_t TRANS[256];
 static uint8_t GLOW[256];
 static uint8_t SPEC[257];
-static int32_t GIRTH[33];
-static int32_t RING[33];
+static int32_t GIRTH[17];
+static int32_t RING[17];
 static const int32_t SILK[6][3] = {{244, 240, 226}, {250, 238, 206}, {250, 206, 112}, {226, 240, 184}, {250, 218, 180}, {246, 232, 200}};
 static const int LAYOUT[5] = {1, 2, 3, 4, 6};
 
@@ -82,6 +82,10 @@ static uint8_t* dens = nullptr;  // thread laid, MAXC maps
 static uint8_t* fresh = nullptr; // thread still wet
 static int16_t* gu = nullptr;   // where each LED sits on its cocoon
 static int16_t* gv = nullptr;
+static uint16_t* gr = nullptr;  // and how far from its middle
+static uint8_t* gz = nullptr;   // the halo of loose fibres there
+static int32_t lkey = -1;
+static int32_t LA[513], LB[256], SK[257], GLR[256], GLG[256], GLB[256];
 static uint8_t* wa = nullptr;    // the worms this frame: cover
 static uint8_t* wsh = nullptr;   // and shade
 static uint8_t* teth = nullptr;  // floss lines this frame
@@ -112,8 +116,8 @@ static void tables() {
     const int32_t q2 = (i * i) >> 8, q4 = (q2 * q2) >> 8, q6 = (q4 * q2) >> 8;
     SPEC[i] = (uint8_t)((q6 * 255) >> 8);
   }
-  for (int i = 0; i <= 32; i++) {
-    GIRTH[i] = i < 6 ? 120 + i * 22 : i < 22 ? 236 : i < 29 ? 236 + (i - 21) * 6 : 150;
+  for (int i = 0; i <= 16; i++) {
+    GIRTH[i] = i < 3 ? 120 + i * 44 : i < 11 ? 236 : i < 15 ? 230 + (i - 10) * 12 : 150;
     RING[i] = 200 + ((55 * cosq(i * 384)) >> 14);
   }
   tabled = true;
@@ -148,7 +152,7 @@ static inline int32_t rndi(int32_t n) { return (int32_t)(((rnd32() >> 16) * (uin
 struct Cell {
   int32_t x0, y0, w, h;
   int32_t silk, jit, tilt, stage, timer, strokes, target, e, alpha, psi, turn, t, slide, fl, nt, rest;
-  int32_t sa, ca, A16, B16, cx, cy, invA, waist, dirty;
+  int32_t sa, ca, A16, B16, cx, cy, invA, waist, dirty, hz;
   int32_t invB[65];
   int32_t ta[TETH], tx[TETH], ty[TETH], ts[TETH], tp[TETH];
 };
@@ -197,6 +201,7 @@ static void layout(int n) {
       cells[c].x0 = x0; cells[c].y0 = y0; cells[c].w = x1 - x0; cells[c].h = y1 - y0;
       cells[c].A16 = -1;
       cells[c].dirty = 1;
+      cells[c].hz = -1;
       c++;
     }
   for (int i = 0; i < n; i++) newCell(i);
@@ -378,6 +383,9 @@ void setup() {
   if (!fresh) fresh = (uint8_t*)PFMem::alloc(MAXC * MS);
   if (!gu) gu = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
   if (!gv) gv = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
+  if (!gr) gr = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
+  if (!gz) gz = (uint8_t*)PFMem::alloc(W * H);
+  lkey = -1;
   if (!wa) wa = (uint8_t*)PFMem::alloc(W * H);
   if (!wsh) wsh = (uint8_t*)PFMem::alloc(W * H);
   if (!teth) teth = (uint8_t*)PFMem::alloc(W * H);
@@ -388,7 +396,7 @@ void setup() {
   oC = 0x1234abcdu;
 }
 
-static bool ready() { return FIB && dens && fresh && gu && gv && wa && wsh && teth; }
+static bool ready() { return FIB && dens && fresh && gu && gv && gr && gz && wa && wsh && teth; }
 
 static int32_t knob256(float v) { return v < -1.0f ? -256 : v > 1.0f ? 256 : PFMath::ifloor(v * 256.0f); }
 
@@ -415,8 +423,11 @@ void update(float dt, const InputFrame& input) {
   oC += (uint32_t)us * 157u;
   for (int c = 0; c < ncell; c++) shape(cells[c]);
   for (int c = 0; c < ncell; c++) stepCell(c, us);
-  for (int i = 0; i < ncell * MS; i++)
-    if (fresh[i]) fresh[i] = (uint8_t)(fresh[i] > 9 ? fresh[i] - 9 : 0);
+  const uint32_t* f32 = (const uint32_t*)fresh;
+  for (int i = 0; i < (ncell * MS) >> 2; i++)
+    if (f32[i])
+      for (int k = i << 2; k < (i << 2) + 4; k++)
+        if (fresh[k]) fresh[k] = (uint8_t)(fresh[k] > 9 ? fresh[k] - 9 : 0);
   first = false;
 }
 
@@ -438,8 +449,11 @@ static void stampWorm(const Cell& C) {
   const int32_t cu = hu > 0 ? -1900 : 1900;
   const int32_t shrink = 256 - (C.strokes * 70) / C.target;
   const int32_t R = (C.B16 * 84 * shrink) >> 16;
-  for (int32_t i = 0; i <= 32; i++) {
-    const int32_t f = i * 8, g = 256 - f;
+  uint8_t* const A8 = wa;
+  uint8_t* const S8 = wsh;
+  const int32_t cx0 = C.x0, cy0 = C.y0, cx1 = C.x0 + C.w - 1, cy1 = C.y0 + C.h - 1;
+  for (int32_t i = 0; i <= 16; i++) {
+    const int32_t f = i * 16, g = 256 - f;
     const int32_t u = (2 * f * g * cu + f * f * hu) >> 16;
     const int32_t v = (g * g * tv + f * f * hv) >> 16;
     toScreen(C, u, v);
@@ -447,53 +461,62 @@ static void stampWorm(const Cell& C) {
     const int32_t r = (R * GIRTH[i]) >> 8;
     const int32_t rl = (r >> 4) + 1;
     const int32_t X0 = sx >> 4, Y0 = sy >> 4;
-    const bool head = i >= 30;
+    const bool head = i >= 15;
     const int32_t r2 = r * r;
-    for (int32_t y = Y0 - rl; y <= Y0 + rl; y++) {
-      if (y < C.y0 || y >= C.y0 + C.h) continue;
-      for (int32_t x = X0 - rl; x <= X0 + rl; x++) {
-        if (x < C.x0 || x >= C.x0 + C.w) continue;
-        const int32_t dx = x * 16 + 8 - sx, dy = y * 16 + 8 - sy;
+    if (!r2) continue;
+    const int32_t inv = 16711680 / r2;
+    const int32_t ya = Y0 - rl < cy0 ? cy0 : Y0 - rl, yb = Y0 + rl > cy1 ? cy1 : Y0 + rl;
+    const int32_t xa = X0 - rl < cx0 ? cx0 : X0 - rl, xb = X0 + rl > cx1 ? cx1 : X0 + rl;
+    const int32_t ring = RING[i];
+    for (int32_t y = ya; y <= yb; y++) {
+      const int32_t dy = y * 16 + 8 - sy;
+      for (int32_t x = xa; x <= xb; x++) {
+        const int32_t dx = x * 16 + 8 - sx;
         const int32_t d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
-        const int32_t p = 255 - (d2 * 255) / r2;
+        const int32_t p = 255 - ((d2 * inv) >> 16);
         const int j = y * W + x;
         const int32_t a = p * 3 > 255 ? 255 : p * 3;
-        if (a > wa[j]) wa[j] = (uint8_t)a;
-        const int32_t sh = head ? 40 + (p >> 3) : 70 + ((p * RING[i]) >> 9) + (p >> 3);
-        if (head || sh > wsh[j]) wsh[j] = (uint8_t)sh;
+        if (a > A8[j]) A8[j] = (uint8_t)a;
+        const int32_t sh = head ? 40 + (p >> 3) : 70 + ((p * ring) >> 9) + (p >> 3);
+        if (head || sh > S8[j]) S8[j] = (uint8_t)sh;
       }
     }
   }
 }
 
 static void stampTethers(const Cell& C) {
+  uint8_t* const T8 = teth;
+  const int32_t cx0 = C.x0, cy0 = C.y0, cx1 = C.x0 + C.w - 1, cy1 = C.y0 + C.h - 1;
   for (int i = 0; i < C.nt; i++) {
     const int32_t a = C.ta[i];
     toScreen(C, cosq(a) >> 2, sinq(a) >> 2);
     const int32_t sx = SPX, sy = SPY;
     const int32_t ex = C.x0 * 16 + C.tx[i], ey = C.y0 * 16 + C.ty[i];
     const int32_t dx = ex - sx, dy = ey - sy;
-    const int32_t len = (iabs(dx) > iabs(dy) ? iabs(dx) : iabs(dy)) >> 3;
+    const int32_t len = (iabs(dx) > iabs(dy) ? iabs(dx) : iabs(dy)) >> 4;
+    if (len < 2) continue;
+    const int32_t fs = 16777216 / len;
     const int32_t sag = C.ts[i] + ((sinq((int32_t)(oC >> 22) + C.tp[i]) * 24) >> 14);
     for (int32_t k = 1; k < len; k++) {
-      const int32_t f = (k * 256) / len;
+      const int32_t f = (k * fs) >> 16;
       const int32_t x = sx + ((dx * f) >> 8), y = sy + ((dy * f) >> 8) + ((sag * f * (256 - f)) >> 14);
       const int32_t X = (x - 8) >> 4, Y = (y - 8) >> 4;
-      if (X < C.x0 || X >= C.x0 + C.w - 1 || Y < C.y0 || Y >= C.y0 + C.h - 1) continue;
+      if (X < cx0 || X >= cx1 || Y < cy0 || Y >= cy1) continue;
       const int32_t fx = (x - 8) & 15, fy = (y - 8) & 15;
       const int j = Y * W + X;
       int32_t v;
-      v = teth[j] + (((16 - fx) * (16 - fy) * 3) >> 3); teth[j] = (uint8_t)(v > 255 ? 255 : v);
-      v = teth[j + 1] + ((fx * (16 - fy) * 3) >> 3); teth[j + 1] = (uint8_t)(v > 255 ? 255 : v);
-      v = teth[j + W] + (((16 - fx) * fy * 3) >> 3); teth[j + W] = (uint8_t)(v > 255 ? 255 : v);
-      v = teth[j + W + 1] + ((fx * fy * 3) >> 3); teth[j + W + 1] = (uint8_t)(v > 255 ? 255 : v);
+      v = T8[j] + (((16 - fx) * (16 - fy) * 3) >> 2); T8[j] = (uint8_t)(v > 255 ? 255 : v);
+      v = T8[j + 1] + ((fx * (16 - fy) * 3) >> 2); T8[j + 1] = (uint8_t)(v > 255 ? 255 : v);
+      v = T8[j + W] + (((16 - fx) * fy * 3) >> 2); T8[j + W] = (uint8_t)(v > 255 ? 255 : v);
+      v = T8[j + W + 1] + ((fx * fy * 3) >> 2); T8[j + W + 1] = (uint8_t)(v > 255 ? 255 : v);
     }
   }
 }
 
 static void mapCell(Cell& C) {
   C.dirty = 0;
+  C.hz = -1;
   for (int32_t y = C.y0; y < C.y0 + C.h; y++)
     for (int32_t x = C.x0; x < C.x0 + C.w; x++) {
       const int32_t dx = x * 16 + 8 - C.cx, dy = y * 16 + 8 - C.cy;
@@ -502,8 +525,29 @@ static void mapCell(Cell& C) {
       int32_t vi = (v + 4096) >> 7;
       vi = vi < 0 ? 0 : vi > 64 ? 64 : vi;
       const int32_t u = (across * C.invB[vi]) >> 8;
-      gu[y * W + x] = (int16_t)(u < -16384 ? -16384 : u > 16384 ? 16384 : u);
-      gv[y * W + x] = (int16_t)(v < -16384 ? -16384 : v > 16384 ? 16384 : v);
+      const int32_t uc = u < -16384 ? -16384 : u > 16384 ? 16384 : u;
+      const int32_t vc = v < -16384 ? -16384 : v > 16384 ? 16384 : v;
+      gu[y * W + x] = (int16_t)uc;
+      gv[y * W + x] = (int16_t)vc;
+      const int32_t r2 = ((uc >> 2) * (uc >> 2) + (vc >> 2) * (vc >> 2)) >> 8;
+      gr[y * W + x] = (uint16_t)(r2 > 65535 ? 65535 : r2);
+    }
+}
+
+static void haloCell(Cell& C, int32_t hk) {
+  C.hz = hk;
+  for (int32_t y = C.y0; y < C.y0 + C.h; y++)
+    for (int32_t x = C.x0; x < C.x0 + C.w; x++) {
+      const int j = y * W + x;
+      const int32_t r2 = gr[j];
+      int32_t z = 0;
+      if (r2 < 4096 * 3) {
+        const int32_t hq = r2 < 4096 ? 4096 : r2;
+        int32_t h = 8192 - (((hq - 4096) * hk) >> 8);
+        h = h < 0 ? 0 : h > 8192 ? 8192 : h;
+        z = (FIB[j] * (h >> 5)) >> 8;
+      }
+      gz[j] = (uint8_t)z;
     }
 }
 
@@ -536,8 +580,41 @@ void draw() {
 
   const int32_t wallLit = 26 + ((front * 90) >> 8) + ((iabs(lat) * 40) >> 8) - ((back * 22) >> 8);
   const uint8_t WR = (uint8_t)((wallLit * 132) >> 8), WG = (uint8_t)((wallLit * 104) >> 8), WB = (uint8_t)((wallLit * 74) >> 8);
-  for (int c = 0; c < ncell; c++)
-    if (cells[c].dirty) mapCell(cells[c]);
+  for (int c = 0; c < ncell; c++) {
+    Cell& C = cells[c];
+    if (C.dirty) mapCell(C);
+    if (C.hz != hk) haloCell(C, hk);
+  }
+  if (key != lkey) {
+    lkey = key;
+    for (int32_t n = 0; n <= 512; n++) {
+      const int32_t wrap = n >> 1;
+      LA[n] = 30 + ((((wrap * wrap) >> 8) * 210 * key) >> 16);
+    }
+    for (int32_t z = 0; z < 256; z++) {
+      const int32_t rim = 255 - z;
+      LB[z] = (((rim * rim) >> 8) * 70 * key) >> 16;
+    }
+    for (int32_t n = 0; n <= 256; n++) SK[n] = SPEC[n] * key;
+  }
+  if (back)
+    for (int32_t q = 0; q < 256; q++) {
+      const int32_t fall = 255 - q;
+      GLR[q] = 6 + ((back * (70 + ((fall * 170) >> 8))) >> 8);
+      GLG[q] = 5 + ((back * (46 + ((fall * 118) >> 8))) >> 8);
+      GLB[q] = 4 + ((back * (22 + ((fall * 56) >> 8))) >> 8);
+    }
+  // locals, so the compiler keeps them in registers across the pixel writes
+  const uint8_t* const T8 = teth;
+  const uint8_t* const Z8 = gz;
+  const uint16_t* const R16 = gr;
+  const int16_t* const U16 = gu;
+  const int16_t* const V16 = gv;
+  const uint8_t* const DN = dens;
+  const uint8_t* const FR = fresh;
+  const uint8_t* const WA8 = wa;
+  const uint8_t* const WS8 = wsh;
+  const int32_t fvk = 30 + ((key * 110) >> 8) + ((back * 150) >> 8);
   for (int32_t y = 0; y < H; y++) {
     int32_t x = 0;
     for (int c = 0; c < ncell; c++) {
@@ -545,73 +622,72 @@ void draw() {
       if (y < C.y0 || y >= C.y0 + C.h) continue;
       for (; x < C.x0; x++) PFCanvas::setPixel(x, y, WR, WG, WB);
       const int32_t* silk = SILK[C.silk];
+      const int32_t s0 = silk[0], s1 = silk[1], s2 = silk[2], cfl = C.fl, xe = C.x0 + C.w;
+      const int cb = c * MS;
       const int32_t lu = (lx * C.ca - ly * C.sa) >> 14, lv = (lx * C.sa + ly * C.ca) >> 14;
-      for (; x < C.x0 + C.w; x++) {
+      for (; x < xe; x++) {
         const int j = y * W + x;
         int32_t r = 6, g = 5, b = 4;
         if (back) {
           const int32_t ddx = x - gx, ddy = y - gy;
           int32_t q = (ddx * ddx + ddy * ddy) >> 4;
           q = q > 255 ? 255 : q;
-          const int32_t fall = 255 - q;
-          r += (back * (70 + ((fall * 170) >> 8))) >> 8;
-          g += (back * (46 + ((fall * 118) >> 8))) >> 8;
-          b += (back * (22 + ((fall * 56) >> 8))) >> 8;
+          r = GLR[q];
+          g = GLG[q];
+          b = GLB[q];
         }
-        const int32_t u = gu[j], v = gv[j];
-        const int32_t r2 = ((u >> 2) * (u >> 2) + (v >> 2) * (v >> 2)) >> 8;
-        int32_t fl = (teth[j] * C.fl) >> 8;
-        if (r2 < 4096 * 3 && C.fl) {
-          const int32_t hq = r2 < 4096 ? 4096 : r2;
-          int32_t h = 8192 - (((hq - 4096) * hk) >> 8);
-          h = h < 0 ? 0 : h > 8192 ? 8192 : h;
-          fl += (((FIB[j] * (h >> 5)) >> 8) * C.fl) >> 8;
+        const int32_t t = T8[j], z = Z8[j], r2 = R16[j];
+        if (!(t | z) && r2 >= 4096) {
+          PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+          continue;
         }
+        int32_t fl = (t * cfl) >> 8;
+        if (z) fl += (z * cfl) >> 8;
         fl = (fl * fk) >> 8;
         if (fl) {
           fl = fl > 255 ? 255 : fl;
-          const int32_t fv = (fl * (30 + ((key * 110) >> 8) + ((back * 150) >> 8))) >> 8;
-          r += (silk[0] * fv) >> 8;
-          g += (silk[1] * fv) >> 8;
-          b += (silk[2] * fv) >> 8;
+          const int32_t fv = (fl * fvk) >> 8;
+          r += (s0 * fv) >> 8;
+          g += (s1 * fv) >> 8;
+          b += (s2 * fv) >> 8;
         }
         if (r2 < 4096) {
+          const int32_t u = U16[j], v = V16[j];
           const int32_t iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
-          const int base = c * MS + iv * MW;
-          const int32_t d = dens[base + iu];
-          const int32_t dl = dens[base + (iu > 0 ? iu - 1 : 0)], dr = dens[base + (iu < 31 ? iu + 1 : 31)];
-          const int32_t du = dens[base - (iv > 0 ? MW : 0) + iu], dd = dens[base + (iv < 63 ? MW : 0) + iu];
+          const int base = cb + iv * MW;
+          const int32_t d = DN[base + iu];
+          const int32_t dl = DN[base + (iu > 0 ? iu - 1 : 0)], dr = DN[base + (iu < 31 ? iu + 1 : 31)];
+          const int32_t du = DN[base - (iv > 0 ? MW : 0) + iu], dd = DN[base + (iv < 63 ? MW : 0) + iu];
           const int32_t nz = NZ[r2 >> 2];
           int32_t ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
           ndl += (((dl - dr) * lu + (du - dd) * lv) * 3) >> 11;
           ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
-          const int32_t wrap = (ndl + 256) >> 1;
           const int32_t rim = 255 - nz;
-          const int32_t lit = 30 + ((((wrap * wrap) >> 8) * 210 * key) >> 16) + ((((rim * rim) >> 8) * 70 * key) >> 16);
+          const int32_t lit = LA[ndl + 256] + LB[nz];
           const int32_t al = OPAC[d];
           int32_t ur = (r * 150) >> 8, ug = (g * 150) >> 8, ub = (b * 150) >> 8;
-          const int32_t w8 = wa[j];
+          const int32_t w8 = WA8[j];
           if (w8) {
-            const int32_t ws = wsh[j];
+            const int32_t ws = WS8[j];
             const int32_t wl = (ws * (40 + ((key * 170) >> 8))) >> 8;
             const int32_t wr = (wl * 236) >> 8, wg = (wl * 228) >> 8, wb = (wl * 210) >> 8;
             ur += ((wr - ur) * w8) >> 8;
             ug += ((wg - ug) * w8) >> 8;
             ub += ((wb - ub) * w8) >> 8;
           }
-          const int32_t sr = (silk[0] * lit) >> 8, sg = (silk[1] * lit) >> 8, sb = (silk[2] * lit) >> 8;
+          const int32_t sr = (s0 * lit) >> 8, sg = (s1 * lit) >> 8, sb = (s2 * lit) >> 8;
           r = ur + (((sr - ur) * al) >> 8);
           g = ug + (((sg - ug) * al) >> 8);
           b = ub + (((sb - ub) * al) >> 8);
           if (back) {
             const int32_t tr = (TRANS[d] * (255 - w8)) >> 8;
             const int32_t gl = GLOW[d] + ((GLOW[d] * rim) >> 9);
-            r += (back * ((250 * tr + silk[0] * gl) >> 8)) >> 8;
-            g += (back * ((196 * tr + silk[1] * gl) >> 8)) >> 8;
-            b += (back * ((130 * tr + silk[2] * gl) >> 8)) >> 8;
+            r += (back * ((250 * tr + s0 * gl) >> 8)) >> 8;
+            g += (back * ((196 * tr + s1 * gl) >> 8)) >> 8;
+            b += (back * ((130 * tr + s2 * gl) >> 8)) >> 8;
           }
-          const int32_t sp = (SPEC[ndl > 0 ? ndl : 0] * key * al) >> 16;
-          const int32_t fr = fresh[base + iu];
+          const int32_t sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
+          const int32_t fr = FR[base + iu];
           const int32_t gv8 = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
           if (gv8) {
             r += gv8;
