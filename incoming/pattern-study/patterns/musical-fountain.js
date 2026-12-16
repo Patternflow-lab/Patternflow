@@ -115,7 +115,7 @@ function newState() {
     init: 0, acc: 0, t: 0,
     sq: 1, se: 1, // two shift registers: the score's own and the spray's
     k1: 0, k2: 512, k3: 0, k4: 15, n: 7, ai: 8, A3: 3604, wb: 573, wind: 0,
-    pt: SWAY, ptk: 0, plen: 240, pv: 0, pdir: 0, pp: 100, hs: 256, pl: 0, pcp: 0, fin: 7000, gust: 0, gamp: 0,
+    pt: SWAY, ptk: 0, plen: 240, pv: 0, pdir: 0, pp: 100, hs: 340, pl: 0, pcp: 0, fin: 7000, gust: 0, gamp: 0,
     h1: 0, h2: 0, P: new Int32Array(9), // this phrase's two hues and its three lamp colours
     // nozzles
     NX: new Int32Array(NJ), NHT: new Int32Array(NJ), NA: new Int32Array(NJ), NF: new Int32Array(NJ),
@@ -201,7 +201,7 @@ function newPhrase(s) {
   s.pv = rq(s, 4);
   s.pdir = rq(s, 2);
   s.pp = 80 + rq(s, 70);
-  s.hs = 184 + rq(s, 144);
+  s.hs = 250 + rq(s, 144);
   s.pl = rq(s, 1025) - 512;
   s.h1 = (s.h1 + 256 + rq(s, 1024)) % 1536; // at least sixty degrees on from the last phrase
   const side = rq(s, 2), apart = 256 + rq(s, 512);

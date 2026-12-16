@@ -96,7 +96,7 @@ static int init = 0;
 static int32_t acc = 0, tk = 0;
 static uint32_t sq = 1, se = 1;  // two shift registers: the score's own and the spray's
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, n = 7, ai = 8, A3 = 3604, wb = 573, wind = 0;
-static int32_t pt = SWAY, ptk = 0, plen = 240, pv = 0, pdir = 0, pp = 100, hs = 256, pl = 0, pcp = 0, fin = 7000, gust = 0, gamp = 0;
+static int32_t pt = SWAY, ptk = 0, plen = 240, pv = 0, pdir = 0, pp = 100, hs = 340, pl = 0, pcp = 0, fin = 7000, gust = 0, gamp = 0;
 static int32_t h1 = 0, h2 = 0;
 static int32_t PAL3[9];  // this phrase's three lamp colours
 static int32_t NX[NJ], NHT[NJ], NA[NJ], NF[NJ], HT[NJ], AT[NJ], FT[NJ], SPT[NJ];
@@ -205,7 +205,7 @@ static void reset() {
   sq = se = 1;
   k1 = 0; k2 = 512; k3 = 0; k4 = 15;
   n = 7; ai = 8; A3 = 3604; wb = 573; wind = 0;
-  pt = SWAY; ptk = 0; plen = 240; pv = 0; pdir = 0; pp = 100; hs = 256; pl = 0; pcp = 0; fin = 7000; gust = 0; gamp = 0;
+  pt = SWAY; ptk = 0; plen = 240; pv = 0; pdir = 0; pp = 100; hs = 340; pl = 0; pcp = 0; fin = 7000; gust = 0; gamp = 0;
   h1 = h2 = 0;
   for (int i = 0; i < 9; i++) PAL3[i] = 0;
   for (int j = 0; j < NJ; j++) {
@@ -322,7 +322,7 @@ static void newPhrase() {
   pv = rq(4);
   pdir = rq(2);
   pp = 80 + rq(70);
-  hs = 184 + rq(144);
+  hs = 250 + rq(144);
   pl = rq(1025) - 512;
   h1 = (h1 + 256 + rq(1024)) % 1536;  // at least sixty degrees on from the last phrase
   const int32_t side = rq(2);
