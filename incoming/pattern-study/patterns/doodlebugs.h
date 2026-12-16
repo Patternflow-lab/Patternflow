@@ -688,9 +688,9 @@ void draw() {
         CG[gy * 17 + gx_] = m <= -24 ? 256 : m >= 24 ? 150 : 256 - ((m + 24) * 106) / 48;
       }
   }
-  const int32_t kAx = (46 * cosq(rdA)) >> 14, kAy = (46 * sinq(rdA)) >> 14;
-  const int32_t kBx = (46 * cosq(rdB)) >> 14, kBy = (46 * sinq(rdB)) >> 14;
-  const int32_t aA = (11 * raA) >> 8, aB = (11 * raB) >> 8;
+  const int32_t kAx = (20 * cosq(rdA)) >> 14, kAy = (20 * sinq(rdA)) >> 14;
+  const int32_t kBx = (20 * cosq(rdB)) >> 14, kBy = (20 * sinq(rdB)) >> 14;
+  const int32_t aA = (22 * raA) >> 8, aB = (22 * raB) >> 8;
   const int32_t rp = rph >> 8;
   if (rk[0] != aA || rk[1] != aB || rk[2] != rp || rk[3] != kAx || rk[4] != kAy || rk[5] != kBx || rk[6] != kBy ||
       rk[7] != Lx || rk[8] != Ly || rk[9] != Lz) {
@@ -728,12 +728,12 @@ void draw() {
       int32_t gxs = (rt - lf_) * 2, gys = (dn - up) * 2;
       const int32_t rm = RM[i];
       if (aA && rm) {
-        const int32_t ia = (x * kAx + y * kAy + (WARP[i] >> 1) + rp) & 255;
+        const int32_t ia = (x * kAx + y * kAy + (WARP[i] >> 2) + rp) & 255;
         const int32_t d = (aA * DPROF[ia] * rm) >> 8;
         gxs += (d * kAx) >> 9; gys += (d * kAy) >> 9;
       }
       if (aB && rm) {
-        const int32_t ib = (x * kBx + y * kBy + (WARP[i] >> 1) + rp) & 255;
+        const int32_t ib = (x * kBx + y * kBy + (WARP[i] >> 2) + rp) & 255;
         const int32_t d = (aB * DPROF[ib] * rm) >> 8;
         gxs += (d * kBx) >> 9; gys += (d * kBy) >> 9;
       }

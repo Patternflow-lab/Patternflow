@@ -611,10 +611,10 @@ export function draw(display, params) {
     CG[gy * 17 + gx] = m <= -24 ? 256 : m >= 24 ? 150 : 256 - (((m + 24) * 106) / 48 | 0);
   }
   }
-  // ripples, two sets
-  const kAx = (46 * cosq(s.rdA)) >> 14, kAy = (46 * sinq(s.rdA)) >> 14;
-  const kBx = (46 * cosq(s.rdB)) >> 14, kBy = (46 * sinq(s.rdB)) >> 14;
-  const aA = (11 * s.raA) >> 8, aB = (11 * s.raB) >> 8;
+  // ripples, two sets, a crest every 13 LEDs
+  const kAx = (20 * cosq(s.rdA)) >> 14, kAy = (20 * sinq(s.rdA)) >> 14;
+  const kBx = (20 * cosq(s.rdB)) >> 14, kBy = (20 * sinq(s.rdB)) >> 14;
+  const aA = (22 * s.raA) >> 8, aB = (22 * s.raB) >> 8;
   const rp = s.rph >> 8;
   const rk = s.rk;
   if (rk[0] !== aA || rk[1] !== aB || rk[2] !== rp || rk[3] !== kAx || rk[4] !== kAy || rk[5] !== kBx || rk[6] !== kBy ||
@@ -660,12 +660,12 @@ export function draw(display, params) {
       let gxs = (rt - lf) * 2, gys = (dn - up) * 2; // Q8 slope
       const rm = RM[i];
       if (aA && rm) {
-        const ia = (x * kAx + y * kAy + (WARP[i] >> 1) + rp) & 255;
+        const ia = (x * kAx + y * kAy + (WARP[i] >> 2) + rp) & 255;
         const d = (aA * DPROF[ia] * rm) >> 8;
         gxs += (d * kAx) >> 9; gys += (d * kAy) >> 9;
       }
       if (aB && rm) {
-        const ib = (x * kBx + y * kBy + (WARP[i] >> 1) + rp) & 255;
+        const ib = (x * kBx + y * kBy + (WARP[i] >> 2) + rp) & 255;
         const d = (aB * DPROF[ib] * rm) >> 8;
         gxs += (d * kBx) >> 9; gys += (d * kBy) >> 9;
       }
