@@ -246,8 +246,11 @@ function newBlock(s, b) {
     // a bird: a tall leaning taper with a small head
     const rx = (w16 * (52 + j())) >> 8, ry = (fh * 120) >> 8;
     const lean = 40 + rndi(50);
-    set(0, (w16 >> 1) - ((lean * ry) >> 10), (fh * 134) >> 8, rx, ry, lean, (rx * 150) >> 8, 2);
-    set(1, (w16 >> 1) + ((lean * ry * 3) >> 12), (fh * 40) >> 8, (w16 * 40) >> 8, (w16 * 30) >> 8, 0, 0, 4);
+    const mx0 = (w16 >> 1) - ((lean * ry) >> 10), my0 = (fh * 134) >> 8;
+    set(0, mx0, my0, rx, ry, lean, (rx * 150) >> 8, 2);
+    // the head sits on the top of the body, a little forward along the lean
+    const hdy = -((ry * 220) >> 8);
+    set(1, mx0 + ((lean * hdy) >> 8) - ((w16 * 14) >> 8), my0 + hdy, (w16 * 40) >> 8, (w16 * 28) >> 8, 0, 0, 4);
     s.nm[b] = 2;
     s.hx[b] = s.mx[m] + ((s.lean[m] * (ry >> 1)) >> 8); s.hy[b] = s.my[m] + (ry >> 1); s.hrx[b] = (rx * 110) >> 8; s.hry[b] = (ry * 50) >> 8;
   } else if (kind === 2) {

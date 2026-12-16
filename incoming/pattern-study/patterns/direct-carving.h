@@ -315,8 +315,11 @@ static void newBlock(int b) {
     // a bird: a tall leaning taper with a small head
     const int32_t rxx = (w16 * (52 + jit())) >> 8, ryy = (fh * 120) >> 8;
     const int32_t ln = 40 + rndi(50);
-    setMass(0, (w16 >> 1) - ((ln * ryy) >> 10), (fh * 134) >> 8, rxx, ryy, ln, (rxx * 150) >> 8, 2);
-    setMass(1, (w16 >> 1) + ((ln * ryy * 3) >> 12), (fh * 40) >> 8, (w16 * 40) >> 8, (w16 * 30) >> 8, 0, 0, 4);
+    const int32_t mx0 = (w16 >> 1) - ((ln * ryy) >> 10), my0 = (fh * 134) >> 8;
+    setMass(0, mx0, my0, rxx, ryy, ln, (rxx * 150) >> 8, 2);
+    // the head sits on the top of the body, a little forward along the lean
+    const int32_t hdy = -((ryy * 220) >> 8);
+    setMass(1, mx0 + ((ln * hdy) >> 8) - ((w16 * 14) >> 8), my0 + hdy, (w16 * 40) >> 8, (w16 * 28) >> 8, 0, 0, 4);
     nm[b] = 2;
     hx[b] = mx[m] + ((lean[m] * (ryy >> 1)) >> 8);
     hy[b] = my[m] + (ryy >> 1);
