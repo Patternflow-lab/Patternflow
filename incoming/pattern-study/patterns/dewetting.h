@@ -108,8 +108,8 @@ static int32_t coatT[NR];
 static int32_t rowK[NR];
 static int32_t BT[H];
 static int32_t RF[H];
-static int32_t R1[W], R2[W], RN[W], rc[11];
-static int32_t na = 0, pa = -1, pb = -1, kq = 0, hab = 0, fc = 0, lastNow = 0, drawn = 0;
+static int32_t R1[W], R2[W], RN[W], rc[11], FR[W], CVR[W / 2], SPR[W / 2 + 1];
+static int32_t fsa = 0, na = 0, pa = -1, pb = -1, kq = 0, hab = 0, fc = 0, lastNow = 0, drawn = 0;
 static int32_t init = 0, acc = 0, now = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t pl = 0, v = 34, nextRow = H, stall = 256, stT = 0, stOn = 0;
@@ -261,12 +261,14 @@ static void reset() {
   for (int d = 0; d < ND; d++) { DX[d] = 0; DY[d] = 0; DR[d] = 0; DH[d] = 0; }
   for (int r = 0; r < NR; r++) { coatT[r] = 0; rowK[r] = 0; }
   for (int y = 0; y < H; y++) { BT[y] = 0; RF[y] = 0; }
-  for (int x = 0; x < W; x++) { R1[x] = 0; R2[x] = 0; RN[x] = 0; }
+  for (int x = 0; x < W; x++) { R1[x] = 0; R2[x] = 0; RN[x] = 0; FR[x] = 0; }
+  for (int j = 0; j < W / 2; j++) CVR[j] = 0;
+  for (int j = 0; j <= W / 2; j++) SPR[j] = 0;
   for (int j = 0; j < 11; j++) rc[j] = 0;
   init = 0; acc = 0; now = 0;
   pl = 0; v = 34; nextRow = H; stall = 256; stT = 0; stOn = 0;
   grT = 0; suT = 0; suOn = 0; suK = 256; suG = 256; hn = 0;
-  na = 0; pa = -1; pb = -1; kq = 0; hab = 0; fc = 0; lastNow = 0; drawn = 0;
+  fsa = 0; na = 0; pa = -1; pb = -1; kq = 0; hab = 0; fc = 0; lastNow = 0; drawn = 0;
 }
 
 static void* grab(size_t bytes) { return PFMem::alloc(bytes); }
@@ -346,15 +348,22 @@ static void rowCtx(int32_t y, int32_t h0, int32_t sp1) {
   rc[10] = (rw * 160 + ((160 * fr) >> 8)) & 1023;
 }
 
-// the film as laid at x: the coater's band, two slow streaks and, on old film, its own breakup
+// the film's breakup waves at an even x, Q8, about -256..256
+static inline int32_t spinAt(int32_t x) {
+  int32_t n = 0;
+  for (int j = 0; j < 5; j++) n += SIN[(SKX[j] * x + rc[4 + j]) & 1023];
+  return (n * 51) >> 14;
+}
+
+// the film as laid at x: the coater's band, two slow streaks and, on old film, its own breakup;
+// all of them so broad that they are worked out at even x, the odd x between them halfway
 static inline int32_t filmAt(int32_t x) {
-  const int32_t cv = (SIN[(x * 7 + rc[0]) & 1023] * 20 + SIN[(x * 19 - rc[1] + 200) & 1023] * 12) >> 14;
+  const int32_t xe = x & ~1;
+  const int32_t cv = (SIN[(xe * 7 + rc[0]) & 1023] * 20 + SIN[(xe * 19 - rc[1] + 200) & 1023] * 12) >> 14;
   int32_t f = (rc[3] * (256 + cv)) >> 8;
   const int32_t A = rc[2];
   if (A > 0) {
-    int32_t n = 0;
-    for (int j = 0; j < 5; j++) n += SIN[(SKX[j] * x + rc[4 + j]) & 1023];
-    n = (n * 51) >> 14;
+    const int32_t n = x == xe ? spinAt(x) : (spinAt(x - 1) + spinAt(x + 1)) >> 1;
     f = (f * (256 + ((A * n) >> 8))) >> 8;
     if (f < 0) f = 0;
   }
@@ -401,7 +410,7 @@ static inline int32_t liquid(int32_t e1, int32_t e2, int32_t f) {
 // the liquid at one LED of a drained row, where only the drops need it: its thickness times its cover
 static int32_t pointAt(int32_t x, int32_t y, int32_t h0, int32_t sp1) {
   rowCtx(y, h0, sp1);
-  const int32_t nz = noiseAt(x);
+  const int32_t nz = fsa > 0 ? noiseAt(x) : 0;
   int32_t e1 = INF, e2 = INF;
   for (int j = 0; j < na; j++) {
     const int k = act[j];
@@ -435,7 +444,7 @@ void draw() {
   const int32_t dk = (k2 + 128) >> 8;
   const int32_t dthr = DTHR[dk], capb = CAPB[dk];
   const int32_t wk = 120 + ((k1 * 30) >> 8) - ((slip * 50) >> 8);
-  const int32_t sa = slip > 0 ? (slip * 130) >> 8 : 0;
+  const int32_t sa = slip > 26 ? ((slip - 26) * 150) >> 8 : 0;
   const int32_t hk = 256 - ((slip * 90) >> 8);
   const int32_t plq = pl >> 4;
   const int32_t hmax = (h0 * 230) >> 8;
@@ -453,7 +462,8 @@ void draw() {
     const int32_t sq = SQR[r > 1023 ? 1023 : r];
     const int32_t w = 14 + ((sq * wk) >> 8);
     const int32_t rh = (((h0 * (64 + ((sq * 80) >> 6))) >> 8) * hk) >> 8;
-    const int32_t ro = r + 4 * w;
+    const int32_t lim = 4 * (2 * r + w) * w;
+    const int32_t ro = isqrt(lim + r * r) + 1;
     int32_t y0 = (cy - ro) >> 4, y1 = (cy + ro) >> 4, x0 = (cx - ro) >> 4, x1 = (cx + ro) >> 4;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
@@ -463,11 +473,12 @@ void draw() {
     hcx[k] = cx; hcy[k] = cy; rr[k] = r; ww[k] = w; hh[k] = rh > hmax ? hmax : rh;
     qk[k] = (int32_t)(4294967296LL / ((2 * r + w) * w));
     hr2[k] = r * r;
-    lm[k] = ro * ro - r * r;
+    lm[k] = lim;
     fkk[k] = (r * r * sa) >> 8;
     bx0[k] = x0; bx1[k] = x1; by0[k] = y0; by1[k] = y1;
     act[na++] = (uint8_t)k;
   }
+  fsa = sa;
   pa = -1;
   pb = -1;
   // how far each row has drained into drops
@@ -489,27 +500,59 @@ void draw() {
     if (!full && ((y + fc) & 1) != 0 && RF[y] + 2 >= fc) continue;
     RF[y] = fc;
     rowCtx(y, h0, sp1);
-    for (int x = 0; x < W; x++) { R1[x] = INF; R2[x] = INF; RN[x] = noiseAt(x); }
+    for (int x = 0; x < W; x++) { R1[x] = INF; R2[x] = INF; }
+    if (sa > 0) for (int x = 0; x < W; x++) RN[x] = noiseAt(x);
+    // the film along the row, as filmAt gives it, its broad parts once for each even x
+    const int32_t A = rc[2];
+    for (int j = 0; j < W / 2; j++) {
+      const int32_t xe = j * 2;
+      CVR[j] = (SIN[(xe * 7 + rc[0]) & 1023] * 20 + SIN[(xe * 19 - rc[1] + 200) & 1023] * 12) >> 14;
+    }
+    if (A > 0) for (int j = 0; j <= W / 2; j++) SPR[j] = spinAt(j * 2);
+    for (int x = 0; x < W; x++) {
+      int32_t f = (rc[3] * (256 + CVR[x >> 1])) >> 8;
+      if (A > 0) {
+        const int32_t n = (x & 1) ? (SPR[x >> 1] + SPR[(x >> 1) + 1]) >> 1 : SPR[x >> 1];
+        f = (f * (256 + ((A * n) >> 8))) >> 8;
+        if (f < 0) f = 0;
+      }
+      FR[x] = f;
+    }
     const int32_t yc = y * 16 + 8;
     for (int j = 0; j < na; j++) {
       const int k = act[j];
       if (y < by0[k] || y > by1[k]) continue;
       const int32_t cx = hcx[k], dy = yc - hcy[k];
       const int32_t dyr = dy * dy - hr2[k], lim = lm[k], fk = fkk[k];
-      for (int x = bx0[k], e = bx1[k]; x <= e; x++) {
-        const int32_t dx = x * 16 + 8 - cx;
-        const int32_t p = dx * dx + dyr;
-        if (p > lim) continue;
-        const int32_t key = (p + ((fk * RN[x]) >> 6)) * 256 + k;
-        const int32_t b1 = R1[x], b2 = R2[x];
-        const int32_t lo = key < b1 ? key : b1, hi = key < b1 ? b1 : key;
-        R1[x] = lo;
-        R2[x] = hi < b2 ? hi : b2;
+      const int x0 = bx0[k];
+      int32_t dx = x0 * 16 + 8 - cx;
+      int32_t p = dx * dx + dyr, st = 32 * dx + 256;
+      if (fk == 0) {
+        for (int x = x0, e = bx1[k]; x <= e; x++) {
+          const int32_t key = p > lim ? INF : p * 256 + k;
+          p += st;
+          st += 512;
+          const int32_t b1 = R1[x], b2 = R2[x];
+          const int32_t lo = key < b1 ? key : b1, hi = key < b1 ? b1 : key;
+          R1[x] = lo;
+          R2[x] = hi < b2 ? hi : b2;
+        }
+      } else {
+        for (int x = x0, e = bx1[k]; x <= e; x++) {
+          const int32_t kp = (p + ((fk * RN[x]) >> 6)) * 256 + k;
+          const int32_t key = p > lim ? INF : kp;
+          p += st;
+          st += 512;
+          const int32_t b1 = R1[x], b2 = R2[x];
+          const int32_t lo = key < b1 ? key : b1, hi = key < b1 ? b1 : key;
+          R1[x] = lo;
+          R2[x] = hi < b2 ? hi : b2;
+        }
       }
     }
     const int32_t men = H - 1 - y < 7 ? MEN[H - 1 - y] : 0;
     for (int x = 0, i = y * W; x < W; x++, i++) {
-      const int32_t lv = liquid(R1[x], R2[x], filmAt(x));
+      const int32_t lv = liquid(R1[x], R2[x], FR[x]);
       const int32_t h = (lv >> 9) + men;
       T[i] = (uint16_t)(h > 1023 ? 1023 : h);
       L[i] = (uint16_t)(lv & 511);
@@ -570,7 +613,7 @@ void draw() {
       int32_t l = ((int32_t)L[i] * m) >> 8, h = T[i];
       const int32_t dm = DM[i];
       if (dm > l) { l = dm; h = DT[i]; }
-      if (h < 24 || l < 8) { PFCanvas::setPixel(x, y, 2, 3, 6); continue; }
+      if (h < 24 || l < 8) continue;
       const int c = h * 3;
       PFCanvas::setPixel(x, y, (uint8_t)((COL[c] * l) >> 8), (uint8_t)((COL[c + 1] * l) >> 8), (uint8_t)((COL[c + 2] * l) >> 8));
     }

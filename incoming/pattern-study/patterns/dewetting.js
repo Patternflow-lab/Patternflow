@@ -126,7 +126,8 @@ function newState() {
     x0: new Int32Array(NH), x1: new Int32Array(NH), y0: new Int32Array(NH), y1: new Int32Array(NH), act: new Uint8Array(NH), na: 0,
     // one row: the nearest two holes at each LED, power distance times 256 plus the hole's slot, and the rims' noise
     R1: new Int32Array(W), R2: new Int32Array(W), RN: new Int32Array(W), rc: new Int32Array(11),
-    pa: -1, pb: -1, kq: 0, hab: 0,
+    FR: new Int32Array(W), CVR: new Int32Array(W / 2), SPR: new Int32Array(W / 2 + 1),
+    pa: -1, pb: -1, kq: 0, hab: 0, sa: 0,
     // the liquid, thickness and cover, kept between frames: a frame works out half the rows
     T: new Uint16Array(NPX), L: new Uint16Array(NPX), RF: new Int32Array(H), BT: new Int32Array(H),
     fc: 0, lastNow: 0, drawn: 0,
@@ -253,15 +254,22 @@ function rowCtx(s, y, h0, sp1) {
   rc[10] = (rw * 160 + ((160 * fr) >> 8)) & 1023;
 }
 
-// the film as laid at x: the coater's band, two slow streaks and, on old film, its own breakup
+// the film's breakup waves at an even x, Q8, about -256..256
+function spinAt(x, rc) {
+  let n = 0;
+  for (let j = 0; j < 5; j++) n += SIN[(SKX[j] * x + rc[4 + j]) & 1023];
+  return (n * 51) >> 14;
+}
+
+// the film as laid at x: the coater's band, two slow streaks and, on old film, its own breakup;
+// all of them so broad that they are worked out at even x, the odd x between them halfway
 function filmAt(x, rc) {
-  const cv = (SIN[(x * 7 + rc[0]) & 1023] * 20 + SIN[(x * 19 - rc[1] + 200) & 1023] * 12) >> 14;
+  const xe = x & ~1;
+  const cv = (SIN[(xe * 7 + rc[0]) & 1023] * 20 + SIN[(xe * 19 - rc[1] + 200) & 1023] * 12) >> 14;
   let f = (rc[3] * (256 + cv)) >> 8;
   const A = rc[2];
   if (A > 0) {
-    let n = 0;
-    for (let j = 0; j < 5; j++) n += SIN[(SKX[j] * x + rc[4 + j]) & 1023];
-    n = (n * 51) >> 14; // Q8, about -256..256
+    const n = x === xe ? spinAt(x, rc) : (spinAt(x - 1, rc) + spinAt(x + 1, rc)) >> 1;
     f = (f * (256 + ((A * n) >> 8))) >> 8;
     if (f < 0) f = 0;
   }
@@ -310,7 +318,7 @@ function liquid(s, e1, e2, f) {
 // the liquid at one LED of a drained row, where only the drops need it: its thickness times its cover
 function pointAt(s, x, y, h0, sp1) {
   rowCtx(s, y, h0, sp1);
-  const rc = s.rc, nz = noiseAt(x, rc);
+  const rc = s.rc, nz = s.sa > 0 ? noiseAt(x, rc) : 0;
   let e1 = INF, e2 = INF;
   for (let j = 0; j < s.na; j++) {
     const k = s.act[j];
@@ -340,7 +348,7 @@ export function draw(display, params) {
   const dk = (s.k2 + 128) >> 8;
   const dthr = DTHR[dk], capb = CAPB[dk];
   const wk = 120 + ((k1 * 30) >> 8) - ((slip * 50) >> 8);
-  const sa = slip > 0 ? (slip * 130) >> 8 : 0;
+  const sa = slip > 26 ? ((slip - 26) * 150) >> 8 : 0; // fingering, once the oil slips freely
   const hk = 256 - ((slip * 90) >> 8); // rims stand taller the less the oil slips
   const plq = pl >> 4;
   const hmax = (h0 * 230) >> 8;
@@ -358,7 +366,9 @@ export function draw(display, params) {
     const sq = SQR[r > 1023 ? 1023 : r];
     const w = 14 + ((sq * wk) >> 8);
     const hr = (((h0 * (64 + ((sq * 80) >> 6))) >> 8) * hk) >> 8;
-    const ro = r + 4 * w;
+    // the rim falls to the film by four rim widths past the edge, q 1024: p = 4 (2r + w) w
+    const lim = 4 * (2 * r + w) * w;
+    const ro = isqrt(lim + r * r) + 1;
     let y0 = (cy - ro) >> 4, y1 = (cy + ro) >> 4, x0 = (cx - ro) >> 4, x1 = (cx + ro) >> 4;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
@@ -369,12 +379,13 @@ export function draw(display, params) {
     // 2^32 over (2r + w) w, so the distance past the edge in 256ths of the rim width is a multiply
     s.qk[k] = Math.floor(4294967296 / ((2 * r + w) * w));
     s.r2[k] = r * r;
-    s.lm[k] = ro * ro - r * r;
+    s.lm[k] = lim;
     s.fk[k] = (r * r * sa) >> 8;
     s.x0[k] = x0; s.x1[k] = x1; s.y0[k] = y0; s.y1[k] = y1;
     s.act[na++] = k;
   }
   s.na = na;
+  s.sa = sa;
   s.pa = -1;
   s.pb = -1;
   // how far each row has drained into drops
@@ -393,24 +404,46 @@ export function draw(display, params) {
   const full = !s.drawn || now - s.lastNow > 4;
   s.drawn = 1;
   s.lastNow = now;
-  const R1 = s.R1, R2 = s.R2, RN = s.RN, rc = s.rc, act = s.act;
+  const R1 = s.R1, R2 = s.R2, RN = s.RN, rc = s.rc, act = s.act, FR = s.FR, CVR = s.CVR, SPR = s.SPR;
   for (let y = 0; y < H; y++) {
     if (BT[y] >= 256) continue;
     if (!full && ((y + fc) & 1) !== 0 && RF[y] + 2 >= fc) continue;
     RF[y] = fc;
     rowCtx(s, y, h0, sp1);
-    for (let x = 0; x < W; x++) { R1[x] = INF; R2[x] = INF; RN[x] = noiseAt(x, rc); }
+    R1.fill(INF);
+    R2.fill(INF);
+    if (sa > 0) for (let x = 0; x < W; x++) RN[x] = noiseAt(x, rc);
+    // the film along the row, as filmAt gives it, its broad parts once for each even x
+    const A = rc[2];
+    for (let j = 0; j < W / 2; j++) {
+      const xe = j * 2;
+      CVR[j] = (SIN[(xe * 7 + rc[0]) & 1023] * 20 + SIN[(xe * 19 - rc[1] + 200) & 1023] * 12) >> 14;
+    }
+    if (A > 0) for (let j = 0; j <= W / 2; j++) SPR[j] = spinAt(j * 2, rc);
+    for (let x = 0; x < W; x++) {
+      let f = (rc[3] * (256 + CVR[x >> 1])) >> 8;
+      if (A > 0) {
+        const n = x & 1 ? (SPR[x >> 1] + SPR[(x >> 1) + 1]) >> 1 : SPR[x >> 1];
+        f = (f * (256 + ((A * n) >> 8))) >> 8;
+        if (f < 0) f = 0;
+      }
+      FR[x] = f;
+    }
     const yc = y * 16 + 8;
     for (let j = 0; j < na; j++) {
       const k = act[j];
       if (y < s.y0[k] || y > s.y1[k]) continue;
       const cx = s.cx[k], dy = yc - s.cy[k];
       const dyr = dy * dy - s.r2[k], lim = s.lm[k], fk = s.fk[k];
-      for (let x = s.x0[k], e = s.x1[k]; x <= e; x++) {
-        const dx = x * 16 + 8 - cx;
-        const p = dx * dx + dyr;
-        if (p > lim) continue;
-        const key = (p + ((fk * RN[x]) >> 6)) * 256 + k;
+      // the power distance steps from LED to LED: (dx + 16)^2 is dx^2 + 32 dx + 256
+      const x0 = s.x0[k];
+      let dx = x0 * 16 + 8 - cx;
+      let p = dx * dx + dyr, st = 32 * dx + 256;
+      for (let x = x0, e = s.x1[k]; x <= e; x++) {
+        const kp = (fk === 0 ? p : p + ((fk * RN[x]) >> 6)) * 256 + k;
+        const key = p > lim ? INF : kp;
+        p += st;
+        st += 512;
         const b1 = R1[x];
         if (key < b1) { R1[x] = key; R2[x] = b1; }
         else if (key < R2[x]) R2[x] = key;
@@ -418,7 +451,7 @@ export function draw(display, params) {
     }
     const men = H - 1 - y < 7 ? MEN[H - 1 - y] : 0;
     for (let x = 0, i = y * W; x < W; x++, i++) {
-      const v = liquid(s, R1[x], R2[x], filmAt(x, rc));
+      const v = liquid(s, R1[x], R2[x], FR[x]);
       const h = (v >> 9) + men;
       T[i] = h > 1023 ? 1023 : h;
       L[i] = v & 511;
@@ -481,7 +514,7 @@ export function draw(display, params) {
       let l = (L[i] * m) >> 8, h = T[i];
       const dm = DM[i];
       if (dm > l) { l = dm; h = DT[i]; }
-      if (h < 24 || l < 8) { display.setPixel(x, y, 2, 3, 6); continue; }
+      if (h < 24 || l < 8) continue; // bare glass
       const c = h * 3;
       display.setPixel(x, y, (COL[c] * l) >> 8, (COL[c + 1] * l) >> 8, (COL[c + 2] * l) >> 8);
     }
