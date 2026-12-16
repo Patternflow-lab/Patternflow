@@ -145,7 +145,7 @@ function newState() {
     LIT: new Uint16Array(NPX), DX0: new Int16Array(H), DX1: new Int16Array(H), // each row's changed span, x0 > x1 when clean
     // each LED's pit wall: its light, its shade from the depth, and how much of the LED the pit covers (0 none)
     PL: new Uint16Array(NPX), PA: new Uint16Array(NPX), PC: new Uint16Array(NPX),
-    dk: new Int32Array(MAXP * 4), // each pit as the kept light has it: radius, floor, centre
+    dk: new Int32Array(MAXP * 5), // each pit as the kept light has it: radius, floor, centre, wall slope
     rk: new Int32Array(10), // the ripple settings and the sun the kept light was made with
     cgT: -9, // the tick the cloud grid was made at
     LUT: new Int32Array(288 * 3), PLUT: new Int32Array(257 * 3), KLUT: new Int32Array(257 * 3), CC: new Int32Array(17),
@@ -635,22 +635,30 @@ export function draw(display, params) {
     s.DX0.fill(0); s.DX1.fill(W - 1);
   }
   // the pits as they will be drawn: the radius in eighths of an LED and the floor in eighths of a height step,
-  // so a pit is drawn again only when it has changed by that much
+  // so a pit is drawn again only when it has changed by that much. A kept pit has walls at the angle of repose
+  // and a floor where the sand has run in; a left one slumps, its walls easing flatter as it fills, down to a cone
   const dk = s.dk;
   for (let p = 0; p < MAXP; p++) {
-    let R = 0, zq = 0, X = 0, Y = 0;
+    let R = 0, zq = 0, X = 0, Y = 0, sl = 0;
     if (s.pa[p]) {
       const Rr = s.pr[p] & ~31;
       if (Rr >= 256) {
-        const zf = (((s.pf[p] >> 4) - ((Rr * SLOPE) >> 10)) >> 3) << 3;
-        if (zf < -1) { R = Rr; zq = zf; X = s.px[p]; Y = s.py[p]; }
+        const D = (Rr * SLOPE) >> 10;
+        let zf, sp = SLOPE;
+        if (s.po[p] >= 0) zf = (((s.pf[p] >> 4) - D) >> 3) << 3;
+        else {
+          const rem = D - (s.pf[p] >> 4);
+          sp = rem > 0 ? (idiv(SLOPE * rem, D) >> 3) << 3 : 0;
+          zf = -((Rr * sp) >> 10);
+        }
+        if (zf < -1) { R = Rr; zq = zf; X = s.px[p]; Y = s.py[p]; sl = sp; }
       }
     }
-    const k = p * 4;
-    if (R !== dk[k] || zq !== dk[k + 1] || X !== dk[k + 2] || Y !== dk[k + 3]) {
+    const k = p * 5;
+    if (R !== dk[k] || zq !== dk[k + 1] || X !== dk[k + 2] || Y !== dk[k + 3] || sl !== dk[k + 4]) {
       if (dk[k]) dirty(s, (dk[k + 2] - dk[k]) >> 8, (dk[k + 2] + dk[k]) >> 8, (dk[k + 3] - dk[k]) >> 8, (dk[k + 3] + dk[k]) >> 8);
       if (R) dirty(s, (X - R) >> 8, (X + R) >> 8, (Y - R) >> 8, (Y + R) >> 8);
-      dk[k] = R; dk[k + 1] = zq; dk[k + 2] = X; dk[k + 3] = Y;
+      dk[k] = R; dk[k + 1] = zq; dk[k + 2] = X; dk[k + 3] = Y; dk[k + 4] = sl;
     }
   }
 
@@ -690,11 +698,11 @@ export function draw(display, params) {
       ZB[i] = 32767; PC[i] = 0;
     }
     for (let p = 0; p < MAXP; p++) {
-      const k = p * 4, R = dk[k];
+      const k = p * 5, R = dk[k];
       if (!R) continue;
       const py = dk[k + 3], dy = (y << 8) + 128 - py;
       if (dy >= R || dy <= -R) continue;
-      const zf = dk[k + 1], px = dk[k + 2];
+      const zf = dk[k + 1], px = dk[k + 2], sl = dk[k + 4], inv = INVN[(sl * sl) >> 8];
       const R2 = R * R, dy2 = dy * dy;
       let x0 = (px - R) >> 8, x1 = (px + R) >> 8;
       if (x0 < sa) x0 = sa; if (x1 > sb) x1 = sb;
@@ -708,7 +716,7 @@ export function draw(display, params) {
         const d2 = dx * dx + dy2;
         if (d2 >= R2) continue;
         const j = d2 >> 12;
-        let z = -(((R - SQT[j]) * SLOPE) >> 10);
+        let z = -(((R - SQT[j]) * sl) >> 10);
         let flat = 0;
         if (z <= zf) { z = zf; flat = 1; }
         const i = y * W + x;
@@ -720,7 +728,7 @@ export function draw(display, params) {
           const rc = RC[j];
           const nx = (dx * rc) >> 10, ny = (dy * rc) >> 10;
           const rd = (nx * Lx + ny * Ly) >> 12;
-          lq = ((Lz - ((SLOPE * rd) >> 8)) * INVS) >> 12;
+          lq = ((Lz - ((sl * rd) >> 8)) * inv) >> 12;
         }
         let lit = lq >> 4;
         if (lit < 0) lit = 0;

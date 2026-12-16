@@ -79,7 +79,7 @@ static uint16_t* LIT = nullptr;
 static uint16_t* PL = nullptr;
 static uint16_t* PA = nullptr;
 static uint16_t* PC = nullptr;
-static int32_t dk[MAXP * 4];
+static int32_t dk[MAXP * 5];
 static int16_t DX0[H], DX1[H];
 static int32_t rk[10];
 static int32_t cgT = -9;
@@ -188,7 +188,7 @@ static void reset() {
   cdir = 0; cxw = 0; cyw = 0; az0 = 0; ph1 = ph2 = ph3 = 0;
   row = 0;
   for (int i = 0; i < NPX; i++) { BH[i] = 0; ZB[i] = 0; WARP[i] = 0; ALB[i] = 0; RM[i] = 0; LIT[i] = 0; PL[i] = 0; PA[i] = 0; PC[i] = 0; }
-  for (int k = 0; k < MAXP * 4; k++) dk[k] = 0;
+  for (int k = 0; k < MAXP * 5; k++) dk[k] = 0;
   for (int y = 0; y < H; y++) { DX0[y] = 0; DX1[y] = 0; }
   for (int k = 0; k < 10; k++) rk[k] = 0;
   cgT = -9;
@@ -708,19 +708,26 @@ void draw() {
   }
   const int32_t L8 = Lz << 8;
   for (int p = 0; p < MAXP; p++) {
-    int32_t R = 0, zq = 0, X = 0, Y = 0;
+    int32_t R = 0, zq = 0, X = 0, Y = 0, sl = 0;
     if (pa[p]) {
       const int32_t Rr = pr[p] & ~31;
       if (Rr >= 256) {
-        const int32_t zf = (((pf[p] >> 4) - ((Rr * SLOPE) >> 10)) >> 3) << 3;
-        if (zf < -1) { R = Rr; zq = zf; X = px[p]; Y = py[p]; }
+        const int32_t D = (Rr * SLOPE) >> 10;
+        int32_t zf, sp = SLOPE;
+        if (po[p] >= 0) zf = (((pf[p] >> 4) - D) >> 3) << 3;
+        else {
+          const int32_t rem = D - (pf[p] >> 4);
+          sp = rem > 0 ? (((SLOPE * rem) / D) >> 3) << 3 : 0;
+          zf = -((Rr * sp) >> 10);
+        }
+        if (zf < -1) { R = Rr; zq = zf; X = px[p]; Y = py[p]; sl = sp; }
       }
     }
-    const int k = p * 4;
-    if (R != dk[k] || zq != dk[k + 1] || X != dk[k + 2] || Y != dk[k + 3]) {
+    const int k = p * 5;
+    if (R != dk[k] || zq != dk[k + 1] || X != dk[k + 2] || Y != dk[k + 3] || sl != dk[k + 4]) {
       if (dk[k]) dirty((dk[k + 2] - dk[k]) >> 8, (dk[k + 2] + dk[k]) >> 8, (dk[k + 3] - dk[k]) >> 8, (dk[k + 3] + dk[k]) >> 8);
       if (R) dirty((X - R) >> 8, (X + R) >> 8, (Y - R) >> 8, (Y + R) >> 8);
-      dk[k] = R; dk[k + 1] = zq; dk[k + 2] = X; dk[k + 3] = Y;
+      dk[k] = R; dk[k + 1] = zq; dk[k + 2] = X; dk[k + 3] = Y; dk[k + 4] = sl;
     }
   }
 
@@ -754,12 +761,12 @@ void draw() {
       ZB[i] = 32767; PC[i] = 0;
     }
     for (int p = 0; p < MAXP; p++) {
-      const int k = p * 4;
+      const int k = p * 5;
       const int32_t R = dk[k];
       if (!R) continue;
       const int32_t pcy = dk[k + 3], dy = (y << 8) + 128 - pcy;
       if (dy >= R || dy <= -R) continue;
-      const int32_t zf = dk[k + 1], pcx = dk[k + 2];
+      const int32_t zf = dk[k + 1], pcx = dk[k + 2], sl = dk[k + 4], inv = INVN[(sl * sl) >> 8];
       const int32_t R2 = R * R, dy2 = dy * dy;
       int32_t x0 = (pcx - R) >> 8, x1 = (pcx + R) >> 8;
       if (x0 < sa) x0 = sa;
@@ -773,7 +780,7 @@ void draw() {
         const int32_t d2 = dx * dx + dy2;
         if (d2 >= R2) continue;
         const int32_t j = d2 >> 12;
-        int32_t z = -(((R - SQT[j]) * SLOPE) >> 10);
+        int32_t z = -(((R - SQT[j]) * sl) >> 10);
         int flat = 0;
         if (z <= zf) { z = zf; flat = 1; }
         const int i = y * W + x;
@@ -785,7 +792,7 @@ void draw() {
           const int32_t rc = RC[j];
           const int32_t nx = (dx * rc) >> 10, ny = (dy * rc) >> 10;
           const int32_t rd = (nx * Lx + ny * Ly) >> 12;
-          lq_ = ((Lz - ((SLOPE * rd) >> 8)) * INVS) >> 12;
+          lq_ = ((Lz - ((sl * rd) >> 8)) * inv) >> 12;
         }
         int32_t lit = lq_ >> 4;
         if (lit < 0) lit = 0;
