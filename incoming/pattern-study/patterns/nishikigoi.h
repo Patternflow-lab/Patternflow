@@ -45,7 +45,7 @@ constexpr int CW = 32;
 constexpr int CH = 64;
 constexpr int NC = CW * CH;
 constexpr int32_t TICK = 33333;
-constexpr int WARM = 150;
+constexpr int WARM = 300;
 constexpr int NF = 10;
 constexpr int SEG = 16;
 constexpr int NP = 40;
@@ -64,6 +64,12 @@ static const int32_t PALS[7][4][3] = {
   {{246, 92, 26}, {252, 120, 40}, {246, 92, 26}, {250, 120, 56}},
   {{250, 246, 238}, {232, 42, 22}, {26, 24, 28}, {236, 234, 226}},
 };
+// the clouds' shade is a lattice of 8 x 12 values, 12 cells apart, that wraps and drifts over the pond
+constexpr int LW = 8;
+constexpr int LH = 12;
+constexpr int LS = 12;
+constexpr int32_t CXW = LW * LS * 256;
+constexpr int32_t CYW = LH * LS * 256;
 static const int32_t PEB[6][3] = {{118, 112, 104}, {140, 126, 98}, {92, 96, 102}, {150, 140, 128}, {124, 98, 78}, {104, 108, 96}};
 
 float followK = 0.0f;
@@ -71,9 +77,10 @@ float koiK = 2.0f;
 float feedK = 0.0f;
 float murkK = 0.06f;
 
-static int32_t SIN[1024];
-static int32_t AT[257];
-static int32_t GLR[256], GLG[256], GLB[256];
+static int16_t SIN[1024];
+static int16_t AT[257];
+static int16_t GLR[256], GLG[256], GLB[256];
+static int16_t SS[257];
 static bool tabled = false;
 
 // the bed and the view under the surface
@@ -108,8 +115,12 @@ static uint8_t TEX[NF * SEG * 8];
 static int32_t QX[NP], QY[NP], QA[NP], QL[NP];
 static int32_t nq = 0;
 static int32_t feedT = 120, startT = 0, rainT = 0, rainL = 0, rainN = 0, windX = 0, windY = 0, windT = 0;
+// clouds: the lattice now and where each point is heading, where it lies, how it drifts, and the light each cell gets
+static int32_t CV[LW * LH], CT[LW * LH];
+static int32_t cox = 0, coy = 0, cvx = 0, cvy = 0, cwT = 0;
+static uint16_t* SN = nullptr;
 // tables that Murk sets
-static int32_t TB[256], WVR[257], WVG[257], WVB[257];
+static int16_t TB[256], WVR[257], WVG[257], WVB[257];
 static int32_t clar = 0;
 static int32_t ORD[NF];
 static int32_t PAL[32 * 3];
@@ -160,16 +171,18 @@ static void tables() {
   for (int i = 0; i < 512; i++) {
     const int32_t v = i * (512 - i);
     const int32_t q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
-    SIN[i] = q;
-    SIN[i + 512] = -q;
+    SIN[i] = (int16_t)q;
+    SIN[i + 512] = (int16_t)-q;
   }
-  for (int r = 0; r <= 256; r++) AT[r] = (512 * r + ((178 * r * (256 - r)) >> 8)) >> 8;
+  for (int r = 0; r <= 256; r++) AT[r] = (int16_t)((512 * r + ((178 * r * (256 - r)) >> 8)) >> 8);
+  // smoothstep in 256ths
+  for (int f = 0; f <= 256; f++) SS[f] = (int16_t)((f * f * (768 - 2 * f)) >> 16);
   // what a tilt toward the sky adds to each channel, by its brightness
   for (int sp = 0; sp < 256; sp++) {
     const int32_t gl = (sp * sp) >> 8;
-    GLR[sp] = 4 + ((gl * 220) >> 8);
-    GLG[sp] = 7 + ((gl * 236) >> 8);
-    GLB[sp] = 9 + ((gl * 240) >> 8);
+    GLR[sp] = (int16_t)(4 + ((gl * 220) >> 8));
+    GLG[sp] = (int16_t)(7 + ((gl * 236) >> 8));
+    GLB[sp] = (int16_t)(9 + ((gl * 240) >> 8));
   }
   tabled = true;
 }
@@ -314,12 +327,12 @@ static void murk() {
   const int32_t m = k4 + 256;
   const int32_t kk = 14 + (m * m * 236) / 262144;
   int32_t t = 16384;
-  for (int d = 0; d < 256; d++) { TB[d] = t >> 6; t = (t * (16384 - kk)) >> 14; }
+  for (int d = 0; d < 256; d++) { TB[d] = (int16_t)(t >> 6); t = (t * (16384 - kk)) >> 14; }
   const int32_t wr = 8 + ((m * 22) >> 9), wg = 22 + ((m * 34) >> 9), wb = 28 + ((m * 2) >> 9);
   for (int T = 0; T <= 256; T++) {
-    WVR[T] = (wr * (256 - T)) >> 8;
-    WVG[T] = (wg * (256 - T)) >> 8;
-    WVB[T] = (wb * (256 - T)) >> 8;
+    WVR[T] = (int16_t)((wr * (256 - T)) >> 8);
+    WVG[T] = (int16_t)((wg * (256 - T)) >> 8);
+    WVB[T] = (int16_t)((wb * (256 - T)) >> 8);
   }
   clar = TB[220];
 }
@@ -367,16 +380,36 @@ static void bed() {
     }
 }
 
-// the bed as the water shows it, at this Murk
-static void see() {
-  for (int p = 0; p < NPX; p++) {
-    const int32_t T = TB[DEP[p]];
-    const uint8_t* b = BD + p * 3;
-    uint8_t* v = VW + p * 3;
-    v[0] = (uint8_t)(((b[0] * T) >> 8) + WVR[T]);
-    v[1] = (uint8_t)(((b[1] * T) >> 8) + WVG[T]);
-    v[2] = (uint8_t)(((b[2] * T) >> 8) + WVB[T]);
+// the light on one row of cells: 280 in sun, down to 150 under a thick cloud
+static void sky(int cy) {
+  const int32_t lv = ((cy * 256 + coy) * 21846) >> 18;
+  const int32_t j0 = (lv >> 8) % LH, j1 = (j0 + 1) % LH, fv = SS[lv & 255];
+  for (int cx = 0; cx < CW; cx++) {
+    const int32_t lu = ((cx * 256 + cox) * 21846) >> 18;
+    const int32_t i0 = (lu >> 8) % LW, i1 = (i0 + 1) % LW, fu = SS[lu & 255];
+    const int32_t a0 = CV[j0 * LW + i0], b0 = CV[j1 * LW + i0];
+    const int32_t a = a0 + (((CV[j0 * LW + i1] - a0) * fu) >> 8), b = b0 + (((CV[j1 * LW + i1] - b0) * fu) >> 8);
+    const int32_t c = a + (((b - a) * fv) >> 8);
+    int32_t cover = (c - 120) * 2;
+    cover = cover < 0 ? 0 : cover > 256 ? 256 : cover;
+    SN[cy * CW + cx] = (uint16_t)(280 - ((cover * 130) >> 8));
   }
+}
+
+// the bed as the water and the sky show it, one row of cells
+static void see(int cy) {
+  sky(cy);
+  for (int y = 2 * cy; y < 2 * cy + 2; y++)
+    for (int x = 0; x < W; x++) {
+      const int p = y * W + x;
+      const int32_t T = TB[DEP[p]], S = SN[cy * CW + (x >> 1)];
+      const int32_t l = (T * S) >> 8;
+      const uint8_t* b = BD + p * 3;
+      uint8_t* v = VW + p * 3;
+      v[0] = (uint8_t)(((b[0] * l) >> 8) + ((WVR[T] * S) >> 8));
+      v[1] = (uint8_t)(((b[1] * l) >> 8) + ((WVG[T] * S) >> 8));
+      v[2] = (uint8_t)(((b[2] * l) >> 8) + ((WVB[T] * S) >> 8));
+    }
 }
 
 static void scatterFood() {
@@ -414,6 +447,27 @@ static void tick() {
     windX = (cosq(a) * m) >> 14;
     windY = (sinq(a) * m) >> 14;
   }
+  // clouds drift on their own wind and slowly change shape; a sixteenth of the rows takes up the new light each tick
+  if (--cwT <= 0) {
+    cwT = 1800 + rndi(3600);
+    const int32_t a = rndi(1024);
+    const int32_t m = 3 + rndi(6);
+    cvx = (cosq(a) * m) >> 14;
+    cvy = (sinq(a) * m) >> 14;
+  }
+  cox += cvx;
+  coy += cvy;
+  if (cox < 0) cox += CXW; else if (cox >= CXW) cox -= CXW;
+  if (coy < 0) coy += CYW; else if (coy >= CYW) coy -= CYW;
+  if (now % 45 == 0) {
+    const int32_t j = rndi(LW * LH);
+    CT[j] = rndi(256);
+  }
+  for (int j = 0; j < LW * LH; j++) {
+    if (CV[j] < CT[j]) CV[j]++;
+    else if (CV[j] > CT[j]) CV[j]--;
+  }
+  for (int cy = now & 15; cy < CH; cy += 16) see(cy);
   // food
   if (k3 > -240) {
     if (--feedT <= 0) {
@@ -487,6 +541,7 @@ static void tick() {
   }
   const int32_t fw = (k1 + 256) >> 1;
   const int32_t reach = 12 + ((fw * 40) >> 8);
+  const int32_t sep = 80 + (((256 - fw) * 96) >> 8);
   for (int i = 0; i < NF; i++) {
     if (ACT[i] == 0) continue;
     const int32_t x = FX[i], y = FY[i];
@@ -540,13 +595,13 @@ static void tick() {
       const int32_t d2 = (ox * ox + oy * oy) >> 8;
       // off its head, its middle and its tail, unless one of us swims well above the other
       const int32_t dz = FZ[j] - FZ[i];
-      if (d2 < 900 && dz < 70 << 8 && dz > -(70 << 8)) {
+      if (d2 < 1296 && dz < 70 << 8 && dz > -(70 << 8)) {
         for (int k = 0; k < SEG; k += 5) {
           const int32_t px = (PX[j * SEG + k] - x) >> 4, py = (PY[j * SEG + k] - y) >> 4;
           const int32_t e2 = px * px + py * py;
-          if (e2 < 112 * 112) {
+          if (e2 < sep * sep) {
             const int32_t d = isqrt(e2 + 1);
-            const int32_t push = ((112 - d) * (300 - fw)) >> 5;
+            const int32_t push = ((sep - d) * (300 - fw)) >> 5;
             dx -= (px * push) / (d + 1);
             dy -= (py * push) / (d + 1);
           }
@@ -569,7 +624,7 @@ static void tick() {
       const int t = best * SEG + SEG - 1;
       const int32_t tx = PX[t] - UX[t] * 3 - x, ty = PY[t] - UY[t] * 3 - y;
       const int32_t td = isqrt(((tx >> 4) * (tx >> 4) + (ty >> 4) * (ty >> 4)) + 1);
-      const int32_t pull = 512 + fw * 3;
+      const int32_t pull = 512 + fw * 6;
       dx += ((tx >> 4) * pull) / (td + 1);
       dy += ((ty >> 4) * pull) / (td + 1);
       if (td < 48) target = FC[i] - 6; else target = FC[i] + 10;
@@ -692,7 +747,7 @@ static void tick() {
   WB = A;
 }
 
-static bool ready() { return BD && DEP && VW && UV && SH && PO && WA && WB && HX && HY; }
+static bool ready() { return BD && DEP && VW && UV && SH && PO && WA && WB && HX && HY && SN; }
 
 static void reset() {
   for (int i = 0; i < NPX; i++) {
@@ -714,6 +769,9 @@ static void reset() {
   init = 0; acc = 0; now = 0; nq = 0;
   k1 = 0; k2 = 512; k3 = 0; k4 = 15; lm = -999;
   feedT = 120; startT = 0; rainT = 0; rainL = 0; rainN = 0; windX = 0; windY = 0; windT = 0;
+  for (int j = 0; j < LW * LH; j++) { CV[j] = 0; CT[j] = 0; }
+  cox = 0; coy = 0; cvx = 0; cvy = 0; cwT = 0;
+  for (int c = 0; c < NC; c++) SN[c] = 0;
 }
 
 void setup() {
@@ -727,6 +785,7 @@ void setup() {
   if (!WB) WB = (int16_t*)PFMem::alloc(NC * sizeof(int16_t));
   if (!HX) HX = (int16_t*)PFMem::alloc(CH * W * sizeof(int16_t));
   if (!HY) HY = (int16_t*)PFMem::alloc(CH * W * sizeof(int16_t));
+  if (!SN) SN = (uint16_t*)PFMem::alloc(NC * sizeof(uint16_t));
   if (!ready()) return;
   if (!tabled) tables();
   reset();
@@ -750,12 +809,19 @@ void update(float dt, const InputFrame& input) {
   if (k4 != lm) {
     murk();
     lm = k4;
-    if (init) see();
+    if (init)
+      for (int cy = 0; cy < CH; cy++) see(cy);
   }
   if (!init) {
     init = 1;
     bed();
-    see();
+    for (int j = 0; j < LW * LH; j++) {
+      CV[j] = rndi(256);
+      CT[j] = CV[j];
+    }
+    cox = rndi(CXW);
+    coy = rndi(CYW);
+    for (int cy = 0; cy < CH; cy++) see(cy);
     const int32_t n = KOI[(k2 + 128) >> 8];
     for (int i = 0; i < n; i++) spawn(i, 1, n);
     feedT = 9999;
@@ -824,13 +890,16 @@ static void fish(int i) {
   const int32_t L = FL[i];
   const int32_t z = FZ[i] >> 8;
   const int32_t T = TB[z];
-  const int32_t wr = WVR[T], wg = WVG[T], wb = WVB[T];
+  // the light where its head is
+  const int32_t hx = FX[i] >> 9, hy = FY[i] >> 9;
+  const int32_t S = SN[(hy < 0 ? 0 : hy > CH - 1 ? CH - 1 : hy) * CW + (hx < 0 ? 0 : hx > CW - 1 ? CW - 1 : hx)];
+  const int32_t wr = (WVR[T] * S) >> 8, wg = (WVG[T] * S) >> 8, wb = (WVB[T] * S) >> 8;
   // the fish's colours, lit and sunk
   const int32_t (*pal)[3] = PALS[FV[i]];
   for (int c = 0; c < 4; c++)
     for (int b = 0; b < 8; b++) {
       const int e = (c * 8 + b) * 3;
-      const int32_t l = (SHD[b] * T) >> 8;
+      const int32_t l = (SHD[b] * T * S) >> 16;
       const int32_t r = ((pal[c][0] * l) >> 8) + wr, g = ((pal[c][1] * l) >> 8) + wg, bb = ((pal[c][2] * l) >> 8) + wb;
       PAL[e] = r > 255 ? 255 : r;
       PAL[e + 1] = g > 255 ? 255 : g;
@@ -978,13 +1047,13 @@ void draw() {
         const int32_t sh = SH[p];
         if (sh == 0) continue;
         SH[p] = 0;
-        const int32_t T = TB[DEP[p]];
-        const int32_t l = (T * (256 - sh)) >> 8;
+        const int32_t T = TB[DEP[p]], S = SN[(y >> 1) * CW + (x >> 1)];
+        const int32_t l = (((T * (256 - sh)) >> 8) * S) >> 8;
         const uint8_t* bd = BD + p * 3;
         uint8_t* u = UV + p * 3;
-        u[0] = (uint8_t)(((bd[0] * l) >> 8) + WVR[T]);
-        u[1] = (uint8_t)(((bd[1] * l) >> 8) + WVG[T]);
-        u[2] = (uint8_t)(((bd[2] * l) >> 8) + WVB[T]);
+        u[0] = (uint8_t)(((bd[0] * l) >> 8) + ((WVR[T] * S) >> 8));
+        u[1] = (uint8_t)(((bd[1] * l) >> 8) + ((WVG[T] * S) >> 8));
+        u[2] = (uint8_t)(((bd[2] * l) >> 8) + ((WVB[T] * S) >> 8));
       }
   }
   // fish from the deepest up

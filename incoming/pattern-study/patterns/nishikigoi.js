@@ -25,7 +25,7 @@
 const W = 64, H = 128, NPX = W * H;
 const CW = 32, CH = 64, NC = CW * CH; // the surface is 32 x 64 cells of 2 x 2 LEDs
 const TICK = 33333; // 30 ticks a second
-const WARM = 150; // ticks run before the first frame
+const WARM = 300; // ticks run before the first frame
 const NF = 10; // fish slots
 const SEG = 16; // discs down a fish
 const NP = 40; // food pellet slots
@@ -49,6 +49,12 @@ const PALS = [
   [[246, 92, 26], [252, 120, 40], [246, 92, 26], [250, 120, 56]], // benigoi
   [[250, 246, 238], [232, 42, 22], [26, 24, 28], [236, 234, 226]], // sanke
 ];
+// the clouds' shade is a lattice of 8 x 12 values, 12 cells apart, that wraps and drifts over the pond
+const LW = 8, LH = 12, LS = 12;
+const CXW = LW * LS * 256, CYW = LH * LS * 256; // one wrap, in 256ths of a cell
+// smoothstep in 256ths
+const SS = new Int32Array(257);
+for (let f = 0; f <= 256; f++) SS[f] = (f * f * (768 - 2 * f)) >> 16;
 // pebble colours
 const PEB = [[118, 112, 104], [140, 126, 98], [92, 96, 102], [150, 140, 128], [124, 98, 78], [104, 108, 96]];
 
@@ -124,6 +130,8 @@ function newState() {
     // food
     QX: new Int32Array(NP), QY: new Int32Array(NP), QA: new Int32Array(NP), QL: new Int32Array(NP), nq: 0,
     feedT: 120, startT: 0, rainT: 0, rainL: 0, rainN: 0, windX: 0, windY: 0, windT: 0,
+    // clouds: the lattice now and where each point is heading, where it lies, how it drifts, and the light each cell gets
+    CV: new Int32Array(LW * LH), CT: new Int32Array(LW * LH), cox: 0, coy: 0, cvx: 0, cvy: 0, cwT: 0, SN: new Uint16Array(NC),
     // the surface: this tick, last tick, slopes
     WA: new Int16Array(NC), WB: new Int16Array(NC),
     // the slopes, each row of cells spread across the 64 LED columns
@@ -292,15 +300,36 @@ function bed(s) {
     }
 }
 
-// the bed as the water shows it, at this Murk
-function see(s) {
-  const TB = s.TB, DEP = s.DEP;
-  for (let p = 0; p < NPX; p++) {
-    const T = TB[DEP[p]];
-    s.VR[p] = ((s.BR[p] * T) >> 8) + s.WVR[T];
-    s.VG[p] = ((s.BG[p] * T) >> 8) + s.WVG[T];
-    s.VB[p] = ((s.BB[p] * T) >> 8) + s.WVB[T];
+// the light on one row of cells: 280 in sun, down to 150 under a thick cloud
+function sky(s, cy) {
+  const CV = s.CV;
+  const lv = ((cy * 256 + s.coy) * 21846) >> 18; // in lattice steps, Q8
+  const j0 = (lv >> 8) % LH, j1 = (j0 + 1) % LH, fv = SS[lv & 255];
+  for (let cx = 0; cx < CW; cx++) {
+    const lu = ((cx * 256 + s.cox) * 21846) >> 18;
+    const i0 = (lu >> 8) % LW, i1 = (i0 + 1) % LW, fu = SS[lu & 255];
+    const a0 = CV[j0 * LW + i0], b0 = CV[j1 * LW + i0];
+    const a = a0 + (((CV[j0 * LW + i1] - a0) * fu) >> 8), b = b0 + (((CV[j1 * LW + i1] - b0) * fu) >> 8);
+    const c = a + (((b - a) * fv) >> 8);
+    let cover = (c - 120) * 2;
+    cover = cover < 0 ? 0 : cover > 256 ? 256 : cover;
+    s.SN[cy * CW + cx] = 280 - ((cover * 130) >> 8);
   }
+}
+
+// the bed as the water and the sky show it, one row of cells
+function see(s, cy) {
+  const TB = s.TB, DEP = s.DEP, SN = s.SN;
+  sky(s, cy);
+  for (let y = 2 * cy; y < 2 * cy + 2; y++)
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      const T = TB[DEP[p]], S = SN[cy * CW + (x >> 1)];
+      const l = (T * S) >> 8;
+      s.VR[p] = ((s.BR[p] * l) >> 8) + ((s.WVR[T] * S) >> 8);
+      s.VG[p] = ((s.BG[p] * l) >> 8) + ((s.WVG[T] * S) >> 8);
+      s.VB[p] = ((s.BB[p] * l) >> 8) + ((s.WVB[T] * S) >> 8);
+    }
 }
 
 function scatterFood(s) {
@@ -333,6 +362,26 @@ function tick(s) {
     s.windX = (cosq(a) * m) >> 14;
     s.windY = (sinq(a) * m) >> 14;
   }
+  // clouds drift on their own wind and slowly change shape; a sixteenth of the rows takes up the new light each tick
+  if (--s.cwT <= 0) {
+    s.cwT = 1800 + rndi(3600);
+    const a = rndi(1024), m = 3 + rndi(6);
+    s.cvx = (cosq(a) * m) >> 14;
+    s.cvy = (sinq(a) * m) >> 14;
+  }
+  s.cox += s.cvx;
+  s.coy += s.cvy;
+  if (s.cox < 0) s.cox += CXW; else if (s.cox >= CXW) s.cox -= CXW;
+  if (s.coy < 0) s.coy += CYW; else if (s.coy >= CYW) s.coy -= CYW;
+  if (now % 45 === 0) {
+    const j = rndi(LW * LH);
+    s.CT[j] = rndi(256);
+  }
+  for (let j = 0; j < LW * LH; j++) {
+    if (s.CV[j] < s.CT[j]) s.CV[j]++;
+    else if (s.CV[j] > s.CT[j]) s.CV[j]--;
+  }
+  for (let cy = now & 15; cy < CH; cy += 16) see(s, cy);
   // food
   if (s.k3 > -240) {
     if (--s.feedT <= 0) {
@@ -395,6 +444,7 @@ function tick(s) {
   }
   const fw = (s.k1 + 256) >> 1; // follow 0..256
   const reach = 12 + ((fw * 40) >> 8); // how far a fish looks for one to follow, LEDs
+  const sep = 80 + (((256 - fw) * 96) >> 8); // how close it lets another come, sixteenths of a LED
   for (let i = 0; i < NF; i++) {
     if (s.ACT[i] === 0) continue;
     const x = s.FX[i], y = s.FY[i];
@@ -448,13 +498,13 @@ function tick(s) {
       const d2 = (ox * ox + oy * oy) >> 8; // LEDs squared
       // off its head, its middle and its tail, unless one of us swims well above the other
       const dz = s.FZ[j] - s.FZ[i];
-      if (d2 < 900 && dz < 70 << 8 && dz > -(70 << 8)) {
+      if (d2 < 1296 && dz < 70 << 8 && dz > -(70 << 8)) {
         for (let k = 0; k < SEG; k += 5) {
           const px = (s.PX[j * SEG + k] - x) >> 4, py = (s.PY[j * SEG + k] - y) >> 4;
           const e2 = px * px + py * py;
-          if (e2 < 112 * 112) {
+          if (e2 < sep * sep) {
             const d = isqrt(e2 + 1);
-            const push = ((112 - d) * (300 - fw)) >> 5;
+            const push = ((sep - d) * (300 - fw)) >> 5;
             dx -= idiv(px * push, d + 1);
             dy -= idiv(py * push, d + 1);
           }
@@ -477,7 +527,7 @@ function tick(s) {
       const t = best * SEG + SEG - 1;
       const tx = s.PX[t] - ((s.UX[t] * 3) << 0) - x, ty = s.PY[t] - ((s.UY[t] * 3) << 0) - y;
       const td = isqrt(((tx >> 4) * (tx >> 4) + (ty >> 4) * (ty >> 4)) + 1);
-      const pull = 512 + fw * 3;
+      const pull = 512 + fw * 6;
       dx += idiv((tx >> 4) * pull, td + 1);
       dy += idiv((ty >> 4) * pull, td + 1);
       if (td < 48) target = s.FC[i] - 6; else target = s.FC[i] + 10;
@@ -608,11 +658,18 @@ export function update(dt, input, params) {
   s.k2 = cl(kv[1], 0, 1024);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
-  if (s.k4 !== s.lm) { murk(s); s.lm = s.k4; if (s.init) see(s); }
+  if (s.k4 !== s.lm) {
+    murk(s);
+    s.lm = s.k4;
+    if (s.init) for (let cy = 0; cy < CH; cy++) see(s, cy);
+  }
   if (!s.init) {
     s.init = 1;
     bed(s);
-    see(s);
+    for (let j = 0; j < LW * LH; j++) { s.CV[j] = rndi(256); s.CT[j] = s.CV[j]; }
+    s.cox = rndi(CXW);
+    s.coy = rndi(CYW);
+    for (let cy = 0; cy < CH; cy++) see(s, cy);
     const n = KOI[(s.k2 + 128) >> 8];
     for (let i = 0; i < n; i++) spawn(s, i, 1, n);
     s.feedT = 9999;
@@ -635,13 +692,16 @@ function fish(s, i) {
   const L = s.FL[i];
   const z = s.FZ[i] >> 8;
   const T = s.TB[z];
-  const wr = s.WVR[T], wg = s.WVG[T], wb = s.WVB[T];
+  // the light where its head is
+  const hx = s.FX[i] >> 9, hy = s.FY[i] >> 9;
+  const S = s.SN[(hy < 0 ? 0 : hy > CH - 1 ? CH - 1 : hy) * CW + (hx < 0 ? 0 : hx > CW - 1 ? CW - 1 : hx)];
+  const wr = (s.WVR[T] * S) >> 8, wg = (s.WVG[T] * S) >> 8, wb = (s.WVB[T] * S) >> 8;
   // the fish's colours, lit and sunk
   const pal = PALS[s.FV[i]], P = s.PAL;
   for (let c = 0; c < 4; c++)
     for (let b = 0; b < 8; b++) {
       const e = (c * 8 + b) * 3;
-      const l = (SHD[b] * T) >> 8;
+      const l = (SHD[b] * T * S) >> 16;
       const r = ((pal[c][0] * l) >> 8) + wr, g = ((pal[c][1] * l) >> 8) + wg, bb = ((pal[c][2] * l) >> 8) + wb;
       P[e] = r > 255 ? 255 : r;
       P[e + 1] = g > 255 ? 255 : g;
@@ -797,11 +857,11 @@ export function draw(display, params) {
         const p = y * W + x, sh = SH[p];
         if (sh === 0) continue;
         SH[p] = 0;
-        const T = TB[DEP[p]];
-        const l = (T * (256 - sh)) >> 8;
-        UR[p] = ((BR[p] * l) >> 8) + WVR[T];
-        UG[p] = ((BG[p] * l) >> 8) + WVG[T];
-        UB[p] = ((BB[p] * l) >> 8) + WVB[T];
+        const T = TB[DEP[p]], S = s.SN[(y >> 1) * CW + (x >> 1)];
+        const l = (((T * (256 - sh)) >> 8) * S) >> 8;
+        UR[p] = ((BR[p] * l) >> 8) + ((WVR[T] * S) >> 8);
+        UG[p] = ((BG[p] * l) >> 8) + ((WVG[T] * S) >> 8);
+        UB[p] = ((BB[p] * l) >> 8) + ((WVB[T] * S) >> 8);
       }
   }
   // fish from the deepest up
