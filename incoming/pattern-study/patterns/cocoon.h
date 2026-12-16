@@ -581,9 +581,9 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t ang = ((k3 * 300) >> 8) + 70 + ((sinq((int32_t)(oA >> 22)) * 18) >> 14);
+  const int32_t ang = ((k3 * 300) >> 8) + 70 + ((sinq((int32_t)(oA >> 22)) * 30) >> 14);
   const int32_t lz = sinq(ang) >> 6, lat = cosq(ang) >> 6;
-  const int32_t az = 600 + ((sinq((int32_t)(oB >> 22)) * 60) >> 14);
+  const int32_t az = 600 + ((sinq((int32_t)(oB >> 22)) * 170) >> 14);
   const int32_t lx = (lat * cosq(az)) >> 14, ly = (lat * sinq(az)) >> 14;
   const int32_t front = lz > 0 ? lz : 0, back = lz < 0 ? -lz : 0;
   const int32_t key = 256 - ((back * 200) >> 8);

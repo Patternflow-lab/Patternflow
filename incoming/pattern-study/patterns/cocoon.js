@@ -458,9 +458,9 @@ export function draw(display, params) {
   if (!params.st || !params.st.n) update(0, null, params);
   const s = params.st;
   // the lamp: behind the frame at -1, high in front and to the left at 0, low on the right at 1
-  const ang = ((s.k3 * 300) >> 8) + 70 + ((sinq(s.oA >>> 22) * 18) >> 14);
+  const ang = ((s.k3 * 300) >> 8) + 70 + ((sinq(s.oA >>> 22) * 30) >> 14);
   const lz = sinq(ang) >> 6, lat = cosq(ang) >> 6; // Q8
-  const az = 600 + ((sinq(s.oB >>> 22) * 60) >> 14);
+  const az = 600 + ((sinq(s.oB >>> 22) * 170) >> 14);
   const lx = (lat * cosq(az)) >> 14, ly = (lat * sinq(az)) >> 14;
   const front = lz > 0 ? lz : 0, back = lz < 0 ? -lz : 0;
   const key = 256 - ((back * 200) >> 8);
