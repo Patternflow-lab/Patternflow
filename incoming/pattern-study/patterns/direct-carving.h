@@ -73,7 +73,8 @@ float polishK = 0.06f;
 static int32_t SIN[1024];
 static int32_t SQ1[1025];
 static int32_t VT[2][256];
-static int32_t SHADE[256], SPEC[256];
+static int32_t SHADE[256], SPEC[256], BEAM[64];
+constexpr int32_t SUNT = 5100;
 static bool tabled = false;
 
 static uint8_t *RM = nullptr, *TM = nullptr, *HM = nullptr, *PM = nullptr, *FM = nullptr, *GM = nullptr, *TB = nullptr;
@@ -82,7 +83,7 @@ static int16_t* SR = nullptr;
 static int8_t* CELL = nullptr;
 
 static int init = 0;
-static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, lay = -1, nb = 0;
+static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, lay = -1, nb = 0, sunt = 1500, clk = 0, dust = 0;
 // the yard, one entry a block
 static int32_t cx[MAXB], cy[MAXB], cw[MAXB], ch[MAXB], bx[MAXB], by[MAXB], bw[MAXB], bh[MAXB];
 static int32_t fy[MAXB], sy[MAXB], kx0[MAXB], kx1[MAXB];
@@ -159,6 +160,7 @@ static void tables() {
     if (d < 0) d = -d;
     SPEC[i] = d < 40 ? ((40 - d) * (40 - d) * 150) / 1600 : 0;
   }
+  for (int k = 0; k < 64; k++) BEAM[k] = SIN[k * 8] >> 6;
   tabled = true;
 }
 
@@ -502,6 +504,8 @@ static void flake(int b, int32_t x, int32_t y, int32_t mode) {
   ty[b] = y0 + y;
   tage[b] = 0;
   if (cut) {
+    dust += 10;
+    if (dust > 400) dust = 400;
     const int32_t* st = STONE[stone[b]];
     const int32_t wr = (st[0] + 236) >> 1, wg = (st[1] + 232) >> 1, wb = (st[2] + 224) >> 1;
     const int32_t n = 1 + rndi(2 + ((k3 + 256) >> 7));
@@ -754,6 +758,9 @@ static void partTick() {
 static void tick() {
   for (int b = 0; b < nb; b++) blockTick(b);
   partTick();
+  dust -= dust >> 6;
+  sunt = (sunt + 1) % SUNT;
+  clk = (clk + 1) & 1048575;
 }
 
 static void reset() {
@@ -766,6 +773,9 @@ static void reset() {
   lay = -1;
   nb = 0;
   pn = 0;
+  sunt = 1500;
+  clk = 0;
+  dust = 0;
   for (int b = 0; b < MAXB; b++) {
     cx[b] = cy[b] = cw[b] = ch[b] = bx[b] = by[b] = bw[b] = bh[b] = 0;
     fy[b] = sy[b] = kx0[b] = kx1[b] = 0;
@@ -981,6 +991,32 @@ void draw() {
         FB[k + 1] = clamp8(((cg * lt) >> 8) + sp);
         FB[k + 2] = clamp8(((cb * lt) >> 8) + sp);
       }
+  }
+  // the sun's beams from two high windows, brighter for the stone dust in the air
+  {
+    int32_t cloud = 200 + (SIN[((clk * 3) >> 2) & 1023] >> 8) + (SIN[((clk * 5) >> 3) & 1023] >> 9);
+    if (cloud > 256) cloud = 256;
+    const int32_t A = (cloud * (64 + dust)) >> 8;
+    const int32_t o0 = -364 + (sunt * 584) / SUNT;
+    for (int j = 0; j < 2; j++) {
+      int32_t o4 = o0 - j * 292;
+      if (o4 < -364) o4 += 584;
+      for (int32_t y = 0; y < H; y++) {
+        int32_t xa = (((o4 << 6) + 147 * y) / 210) - 1, xb = ((((o4 + 64) << 6) + 147 * y) / 210) + 1;
+        if (xa < 0) xa = 0;
+        if (xb > W - 1) xb = W - 1;
+        for (int32_t x = xa; x <= xb; x++) {
+          const int32_t k = ((210 * x - 147 * y) >> 6) - o4;
+          if (k < 0 || k >= 64) continue;
+          const int32_t add = (A * BEAM[k]) >> 10;
+          const int q = (y * W + x) * 3;
+          const int32_t r = FB[q] + add, g = FB[q + 1] + ((add * 200) >> 8), bl = FB[q + 2] + ((add * 110) >> 8);
+          FB[q] = (uint8_t)(r > 255 ? 255 : r);
+          FB[q + 1] = (uint8_t)(g > 255 ? 255 : g);
+          FB[q + 2] = (uint8_t)(bl > 255 ? 255 : bl);
+        }
+      }
+    }
   }
   // chips lying, chips flying, dust
   for (int i = 0; i < MAXP; i++) {

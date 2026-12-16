@@ -98,7 +98,9 @@ for (let i = 0; i < 256; i++) {
   VT[1][i] = ((sv * sv) >> 8) + (v >> 2) > 256 ? 256 : ((sv * sv) >> 8) + (v >> 2);
 }
 // light by the slope towards the window, Q8, and the window's sheen on a polished face
-const SHADE = new Int32Array(256), SPEC = new Int32Array(256);
+const SHADE = new Int32Array(256), SPEC = new Int32Array(256), BEAM = new Int32Array(64);
+for (let k = 0; k < 64; k++) BEAM[k] = SIN[k * 8] >> 6;
+const SUNT = 5100; // the sun's beam crosses the yard in 170 seconds
 for (let i = 0; i < 256; i++) {
   let l = 196 + (((i - 128) * 300) >> 8);
   if (l < 60) l = 60 + ((l - 60) >> 2);
@@ -110,7 +112,7 @@ for (let i = 0; i < 256; i++) {
 
 function newState() {
   return {
-    init: 0, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15, lay: -1, nb: 0,
+    init: 0, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15, lay: -1, nb: 0, sunt: 1500, clk: 0, dust: 0,
     // the yard, one entry a block
     cx: new Int32Array(MAXB), cy: new Int32Array(MAXB), cw: new Int32Array(MAXB), ch: new Int32Array(MAXB),
     bx: new Int32Array(MAXB), by: new Int32Array(MAXB), bw: new Int32Array(MAXB), bh: new Int32Array(MAXB),
@@ -395,6 +397,8 @@ function flake(s, b, x, y, mode) {
   }
   s.tx[b] = bx + x; s.ty[b] = by + y; s.tage[b] = 0;
   if (cut) {
+    s.dust += 10;
+    if (s.dust > 400) s.dust = 400;
     const st = STONE[s.stone[b]];
     const wr = (st[0] + 236) >> 1, wg = (st[1] + 232) >> 1, wb = (st[2] + 224) >> 1;
     const n = 1 + rndi(2 + ((s.k3 + 256) >> 7));
@@ -566,6 +570,9 @@ function partTick(s) {
 function tick(s) {
   for (let b = 0; b < s.nb; b++) blockTick(s, b);
   partTick(s);
+  s.dust -= s.dust >> 6;
+  s.sunt = (s.sunt + 1) % SUNT;
+  s.clk = (s.clk + 1) & 1048575;
 }
 
 export function setup(params) {
@@ -700,6 +707,30 @@ export function draw(display, params) {
       const R = ((cr * lt) >> 8) + sp, G = ((cg * lt) >> 8) + sp, B = ((cb * lt) >> 8) + sp;
       const k = q * 3;
       FB[k] = R < 0 ? 0 : R > 255 ? 255 : R; FB[k + 1] = G < 0 ? 0 : G > 255 ? 255 : G; FB[k + 2] = B < 0 ? 0 : B > 255 ? 255 : B;
+    }
+  }
+  // the sun's beams from two high windows, brighter for the stone dust in the air
+  {
+    let cloud = 200 + (SIN[((s.clk * 3) >> 2) & 1023] >> 8) + (SIN[((s.clk * 5) >> 3) & 1023] >> 9);
+    if (cloud > 256) cloud = 256;
+    const A = (cloud * (64 + s.dust)) >> 8;
+    const o0 = -364 + ((s.sunt * 584) / SUNT | 0);
+    for (let j = 0; j < 2; j++) {
+      let o4 = o0 - j * 292;
+      if (o4 < -364) o4 += 584;
+      for (let y = 0; y < H; y++) {
+        let xa = (((o4 << 6) + 147 * y) / 210 | 0) - 1, xb = ((((o4 + 64) << 6) + 147 * y) / 210 | 0) + 1;
+        if (xa < 0) xa = 0;
+        if (xb > W - 1) xb = W - 1;
+        for (let x = xa; x <= xb; x++) {
+          const k = ((210 * x - 147 * y) >> 6) - o4;
+          if (k < 0 || k >= 64) continue;
+          const add = (A * BEAM[k]) >> 10;
+          const q = (y * W + x) * 3;
+          const r = FB[q] + add, g = FB[q + 1] + ((add * 200) >> 8), bl = FB[q + 2] + ((add * 110) >> 8);
+          FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = bl > 255 ? 255 : bl;
+        }
+      }
     }
   }
   // chips lying, chips flying, dust
