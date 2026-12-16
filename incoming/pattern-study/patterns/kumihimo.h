@@ -41,7 +41,7 @@ constexpr int32_t Y0 = 18;
 constexpr int32_t CX0 = 32 * 256;
 constexpr int NKEY = 32;
 constexpr int32_t KEYLEN = 6144;
-constexpr int NBEAD = 10;
+constexpr int NBEAD = 24;
 constexpr int32_t LWRAP = 262143;
 
 // knobs, opening where the Lab opens them
@@ -55,7 +55,7 @@ static const int32_t SILK[16][3] = {
     {242, 124, 156}, {104, 156, 246}, {228, 62, 34},  {32, 168, 192}, {126, 160, 34},  {156, 124, 226},
     {70, 68, 88},    {28, 36, 96},    {78, 26, 70},   {22, 70, 58},
 };
-static const int32_t BEADW[9] = {150, 210, 120, 210, 256, 170, 110, 160, 90};
+static const int32_t BEADW[25] = {-1, 0, 0, 0, -1, 0, 300, 250, 180, 0, 0, 250, 220, 150, 0, 0, 180, 150, 100, 0, -1, 0, 0, 0, -1};
 static const int32_t MS[5] = {4, 6, 8, 12, 16};
 
 static int16_t SIN[1024];
@@ -202,6 +202,7 @@ static int32_t nkey = 0;
 static int32_t dfrom[4], dto[4], dprog[4], drate[4], dhold[4];
 static int32_t cur[12];
 static int32_t btime = 0;
+static int32_t brun = 0, bcord = 0, bz = 0, bspace = 0, bkind = 0;
 static int32_t bead[NBEAD * 4];
 static int32_t cs[MMAX * 3], cz[MMAX * 3];
 static int32_t acr[256], acx[256];
@@ -255,6 +256,7 @@ void setup() {
   for (int i = 0; i < NKEY * 13; i++) key[i] = 0;
   for (int i = 0; i < 4; i++) dfrom[i] = dto[i] = dprog[i] = drate[i] = dhold[i] = 0;
   for (int i = 0; i < NBEAD * 4; i++) bead[i] = 0;
+  brun = bcord = bz = bspace = bkind = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   len = rin(1 << 20, 1 << 24);
@@ -284,6 +286,18 @@ void setup() {
   built = true;
 }
 
+static void thread(int32_t angle, int32_t kind) {
+  for (int b = 0; b < NBEAD; b++) {
+    if (!bead[4 * b]) {
+      bead[4 * b] = 1;
+      bead[4 * b + 1] = angle & 0xffff;
+      bead[4 * b + 2] = len;
+      bead[4 * b + 3] = kind;
+      return;
+    }
+  }
+}
+
 static void step() {
   if (mv >= 0) {
     mv++;
@@ -294,6 +308,13 @@ static void step() {
       mv = -1;
       len = (int32_t)((uint32_t)len0 + 512u);
       dye();
+      if (brun > 0 && --bspace <= 0) {
+        const int32_t m = MS[(k2s + 512) >> 10];
+        const int32_t lw = len & 65535;
+        thread((((bcord % m) << 16) + 32768) / m + (bz ? -lw : lw), bkind);
+        brun--;
+        bspace = 5;
+      }
       gap = rin(12, 30);
       if (--moves <= 0) {
         moves = rin(40, 120);
@@ -318,17 +339,18 @@ static void step() {
   sv += -(sx >> 10) - (sv >> 8);
   sx += sv;
   for (int b = 0; b < NBEAD; b++)
-    if (bead[4 * b] && (int32_t)((uint32_t)len - (uint32_t)bead[4 * b + 2]) > 160000) bead[4 * b] = 0;
+    if (bead[4 * b] && (int32_t)((uint32_t)len - (uint32_t)bead[4 * b + 2]) > 110000) bead[4 * b] = 0;
   if (--btime <= 0) {
     btime = rin(3500, 8000);
-    for (int b = 0; b < NBEAD; b++) {
-      if (!bead[4 * b]) {
-        bead[4 * b] = 1;
-        bead[4 * b + 1] = (int32_t)(rnd() & 0xffffu);
-        bead[4 * b + 2] = len;
-        bead[4 * b + 3] = (int32_t)(rnd() & 1u);
-        break;
-      }
+    if (rnd() & 1u) {
+      const int32_t angle = (int32_t)rnd();
+      thread(angle, (int32_t)(rnd() & 1u));
+    } else {
+      brun = rin(6, 14);
+      bcord = (int32_t)(rnd() & 15u);
+      bz = (int32_t)(rnd() & 1u);
+      bspace = 1;
+      bkind = (int32_t)(rnd() & 1u);
     }
   }
 }
@@ -653,17 +675,22 @@ void draw() {
     const int32_t bx = (CX0 + ((sway * dy) >> 7) + ((sinT(th) * r) >> 14)) >> 8;
     const int32_t by = Y0 + dy;
     const bool gold = bead[4 * k + 3] != 0;
-    const int32_t br = 140 + ((c * 116) >> 14);
-    for (int j = 0; j < 9; j++) {
-      const int x = bx - 1 + (j % 3);
-      const int y = by - 1 + j / 3;
+    const int32_t br = ((60 + ((c - 7400) * 196) / 8984) * (256 - (dy * 70) / 110)) >> 8;
+    for (int j = 0; j < 25; j++) {
+      const int32_t w = BEADW[j];
+      if (w < 0) continue;
+      const int x = bx - 2 + (j % 5);
+      const int y = by - 2 + j / 5;
       if (x < 0 || x >= W || y >= H) continue;
-      const int32_t v = (br * BEADW[j]) >> 8;
-      const int32_t hi = j == 0 ? 90 : 0;
+      if (w == 0) {
+        put(x, y, 8, 6, 10);
+        continue;
+      }
+      const int32_t v = (br * w) >> 8;
       if (gold)
-        put(x, y, v + hi, ((v * 190) >> 8) + hi, ((v * 60) >> 8) + hi);
+        put(x, y, v, (v * 200) >> 8, (v * 90) >> 8);
       else
-        put(x, y, ((v * 170) >> 8) + hi, ((v * 220) >> 8) + hi, ((v * 230) >> 8) + hi);
+        put(x, y, (v * 215) >> 8, (v * 230) >> 8, v);
     }
   }
   PFCanvas::present();

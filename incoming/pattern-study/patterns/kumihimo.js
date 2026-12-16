@@ -27,7 +27,7 @@ const Y0 = 18; // the braiding point's row
 const CX0 = 32 * 256; // the braid's axis, Q8 LED
 const NKEY = 32; // colours along the braid, kept every KEYLEN of length
 const KEYLEN = 6144;
-const NBEAD = 10; // beads on the braid at most
+const NBEAD = 24; // beads on the braid at most
 const LWRAP = 262143; // the lattice repeats every four rows; length is kept modulo that, Q16
 
 // sine in Q14, 1024 steps a turn (Bhaskara's rational approximation in integers)
@@ -118,8 +118,8 @@ for (let y = 0; y < H; y++) {
   LY[y] = l < 0 ? 0 : l;
 }
 
-// a bead, three by three, lit from the upper left
-const BEADW = [150, 210, 120, 210, 256, 170, 110, 160, 90];
+// a bead, five by five: a dark rim where it sits in the silk round a core lit from the upper left
+const BEADW = [-1, 0, 0, 0, -1, 0, 300, 250, 180, 0, 0, 250, 220, 150, 0, 0, 180, 150, 100, 0, -1, 0, 0, 0, -1];
 
 // silk colours, four for each of the four places a colour can be laid: deep, light, vivid and ground
 const SILK = [
@@ -219,6 +219,11 @@ function newState() {
     hold: new Int32Array(4),
     cur: new Int32Array(12), // the colours at the point
     btime: 0,
+    brun: 0, // beads still to come in a run on one cord, the cord, its set, the moves to the next, their kind
+    bcord: 0,
+    bz: 0,
+    bspace: 0,
+    bkind: 0,
     bead: new Int32Array(NBEAD * 4), // on, angle Q16 of a turn, length, kind
     cs: new Int32Array(MMAX * 3), // this row's colours of the cords of each set
     cz: new Int32Array(MMAX * 3),
@@ -300,6 +305,19 @@ export function setup(params) {
   st.built = true;
 }
 
+// a bead threaded on at the braiding point, at an angle round the braid
+function thread(st, angle, kind) {
+  for (let b = 0; b < NBEAD; b++) {
+    if (!st.bead[4 * b]) {
+      st.bead[4 * b] = 1;
+      st.bead[4 * b + 1] = angle & 0xffff;
+      st.bead[4 * b + 2] = st.len;
+      st.bead[4 * b + 3] = kind;
+      return;
+    }
+  }
+}
+
 function step(st) {
   // the hands: a move takes 22 steps and makes 512 of length, eased
   if (st.mv >= 0) {
@@ -311,6 +329,14 @@ function step(st) {
       st.mv = -1;
       st.len = (st.len0 + 512) | 0;
       dye(st);
+      // in a run, a bead on the same cord every fourth move: they wind down the braid along it
+      if (st.brun > 0 && --st.bspace <= 0) {
+        const m = MS[(st.k2s + 512) >> 10];
+        const lw = st.len & 65535;
+        thread(st, Math.floor(((st.bcord % m << 16) + 32768) / m) + (st.bz ? -lw : lw), st.bkind);
+        st.brun--;
+        st.bspace = 5;
+      }
       st.gap = rin(12, 30);
       if (--st.moves <= 0) {
         st.moves = rin(40, 120);
@@ -336,17 +362,16 @@ function step(st) {
   st.sv += -(st.sx >> 10) - (st.sv >> 8);
   st.sx += st.sv;
   // now and then a bead is threaded on and braided in; one far down the braid is gone
-  for (let b = 0; b < NBEAD; b++) if (st.bead[4 * b] && ((st.len - st.bead[4 * b + 2]) | 0) > 160000) st.bead[4 * b] = 0;
+  for (let b = 0; b < NBEAD; b++) if (st.bead[4 * b] && ((st.len - st.bead[4 * b + 2]) | 0) > 110000) st.bead[4 * b] = 0;
   if (--st.btime <= 0) {
     st.btime = rin(3500, 8000);
-    for (let b = 0; b < NBEAD; b++) {
-      if (!st.bead[4 * b]) {
-        st.bead[4 * b] = 1;
-        st.bead[4 * b + 1] = rnd() & 0xffff;
-        st.bead[4 * b + 2] = st.len;
-        st.bead[4 * b + 3] = rnd() & 1;
-        break;
-      }
+    if (rnd() & 1) thread(st, rnd(), rnd() & 1);
+    else {
+      st.brun = rin(6, 14);
+      st.bcord = rnd() & 15;
+      st.bz = rnd() & 1;
+      st.bspace = 1;
+      st.bkind = rnd() & 1;
     }
   }
 }
@@ -676,15 +701,21 @@ export function draw(display, params) {
     const bx = (CX0 + ((sway * dy) >> 7) + ((sinT(th) * r) >> 14)) >> 8;
     const by = Y0 + dy;
     const gold = st.bead[4 * k + 3];
-    const br = 140 + ((c * 116) >> 14);
-    for (let j = 0; j < 9; j++) {
-      const x = bx - 1 + (j % 3);
-      const y = by - 1 + Math.floor(j / 3);
+    // brighter as it turns to the front, and dimmer further from the lamp
+    const br = ((60 + Math.floor(((c - 7400) * 196) / 8984)) * (256 - Math.floor((dy * 70) / 110))) >> 8;
+    for (let j = 0; j < 25; j++) {
+      const w = BEADW[j];
+      if (w < 0) continue;
+      const x = bx - 2 + (j % 5);
+      const y = by - 2 + Math.floor(j / 5);
       if (x < 0 || x >= W || y >= H) continue;
-      const v = (br * BEADW[j]) >> 8;
-      const hi = j === 0 ? 90 : 0;
-      if (gold) display.setPixel(x, y, v + hi > 255 ? 255 : v + hi, ((v * 190) >> 8) + hi, ((v * 60) >> 8) + hi);
-      else display.setPixel(x, y, ((v * 170) >> 8) + hi, ((v * 220) >> 8) + hi, ((v * 230) >> 8) + hi);
+      if (w === 0) {
+        display.setPixel(x, y, 8, 6, 10);
+        continue;
+      }
+      const v = (br * w) >> 8;
+      if (gold) display.setPixel(x, y, v > 255 ? 255 : v, (v * 200) >> 8, (v * 90) >> 8);
+      else display.setPixel(x, y, (v * 215) >> 8, (v * 230) >> 8, v > 255 ? 255 : v);
     }
   }
 }
