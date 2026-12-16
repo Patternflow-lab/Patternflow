@@ -220,7 +220,7 @@ static void layout(int n) {
 
 static void shape(Cell& C) {
   const int32_t asp = 474 - ((k1 * 108) >> 8);
-  const int32_t waist = k1 < 0 ? (36 * (256 + k1)) >> 8 : 36 - ((k1 * 26) >> 8);
+  const int32_t waist = k1 < 0 ? 110 + ((k1 * 60) >> 8) : 110 - ((k1 * 90) >> 8);
   int32_t th = C.w * 10 > C.h * 12 ? 256 : 0;
   th = (th + C.tilt + 1024) & 1023;
   const int32_t sa = sinq(th), ca = cosq(th);

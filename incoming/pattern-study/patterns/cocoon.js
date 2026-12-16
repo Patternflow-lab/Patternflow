@@ -151,7 +151,8 @@ function layout(s, n) {
 function shape(s, C) {
   const k1 = s.k1;
   const asp = 474 - ((k1 * 108) >> 8); // A/B in Q8: 2.27 slim at -1, 1.85 at 0, 1.43 round at 1
-  const waist = k1 < 0 ? (36 * (256 + k1)) >> 8 : 36 - ((k1 * 26) >> 8); // Q8
+  // the pinch at the middle, Q8: past 51 the middle is narrower than the two ends' bulges, a peanut
+  const waist = k1 < 0 ? 110 + ((k1 * 60) >> 8) : 110 - ((k1 * 90) >> 8);
   let th = C.w * 10 > C.h * 12 ? 256 : 0;
   th = (th + C.tilt + 1024) & 1023;
   const sa = sinq(th), ca = cosq(th);
