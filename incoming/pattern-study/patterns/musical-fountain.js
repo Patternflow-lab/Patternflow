@@ -114,7 +114,7 @@ function newState() {
   return {
     init: 0, acc: 0, t: 0,
     sq: 1, se: 1, // two shift registers: the score's own and the spray's
-    k1: 0, k2: 512, k3: 0, k4: 15, n: 7, ai: 8, A3: 3604, wb: 580, wind: 0,
+    k1: 0, k2: 512, k3: 0, k4: 15, n: 7, ai: 8, A3: 3604, wb: 573, wind: 0,
     pt: SWAY, ptk: 0, plen: 240, pv: 0, pdir: 0, pp: 100, hs: 256, pl: 0, pcp: 0, fin: 7000, gust: 0, gamp: 0,
     h1: 0, h2: 0, P: new Int32Array(9), // this phrase's two hues and its three lamp colours
     // nozzles
@@ -148,7 +148,7 @@ function knobs(s) {
   s.ai = (s.k1 + 256) >> 5; // 0..16
   s.n = 3 + 2 * ((s.k2 + 128) >> 8);
   s.A3 = ((s.k3 + 256) * 7209) >> 9; // the swing, up to 0.11 of a turn
-  s.wb = ((s.k4 + 256) * 1600) >> 9; // the wind, up to 0.39 LEDs a tick
+  s.wb = ((s.k4 + 256) * (s.k4 + 256)) >> 7; // the wind, rising with the square of the knob, up to half an LED a tick
   const sp = SPN[(s.n - 3) >> 1];
   for (let j = 0; j < NJ; j++) s.NX[j] = 32 * 4096 + (((2 * j - s.n + 1) * sp) >> 1);
 }
@@ -367,7 +367,7 @@ function tick(s) {
     const j = (i / NH) | 0;
     if (age < PB[i]) {
       VY[i] += GQ;
-      VX[i] += (wind - VX[i]) >> (VY[i] > 0 ? 6 : 8);
+      VX[i] += (wind - VX[i]) >> (VY[i] > 0 ? 5 : 8);
     } else {
       if (age === PB[i]) {
         VX[i] += re(s, 2 * kick + 1) - kick;

@@ -94,7 +94,7 @@ static int32_t *MI = nullptr, *MT = nullptr, *CB = nullptr;
 static int init = 0;
 static int32_t acc = 0, tk = 0;
 static uint32_t sq = 1, se = 1;  // two shift registers: the score's own and the spray's
-static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, n = 7, ai = 8, A3 = 3604, wb = 580, wind = 0;
+static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, n = 7, ai = 8, A3 = 3604, wb = 573, wind = 0;
 static int32_t pt = SWAY, ptk = 0, plen = 240, pv = 0, pdir = 0, pp = 100, hs = 256, pl = 0, pcp = 0, fin = 7000, gust = 0, gamp = 0;
 static int32_t h1 = 0, h2 = 0;
 static int32_t PAL3[9];  // this phrase's three lamp colours
@@ -203,7 +203,7 @@ static void reset() {
   tk = 0;
   sq = se = 1;
   k1 = 0; k2 = 512; k3 = 0; k4 = 15;
-  n = 7; ai = 8; A3 = 3604; wb = 580; wind = 0;
+  n = 7; ai = 8; A3 = 3604; wb = 573; wind = 0;
   pt = SWAY; ptk = 0; plen = 240; pv = 0; pdir = 0; pp = 100; hs = 256; pl = 0; pcp = 0; fin = 7000; gust = 0; gamp = 0;
   h1 = h2 = 0;
   for (int i = 0; i < 9; i++) PAL3[i] = 0;
@@ -260,7 +260,7 @@ static void knobs() {
   ai = (k1 + 256) >> 5;  // 0..16
   n = 3 + 2 * ((k2 + 128) >> 8);
   A3 = ((k3 + 256) * 7209) >> 9;  // the swing, up to 0.11 of a turn
-  wb = ((k4 + 256) * 1600) >> 9;  // the wind, up to 0.39 LEDs a tick
+  wb = ((k4 + 256) * (k4 + 256)) >> 7;  // the wind, rising with the square of the knob, up to half an LED a tick
   const int32_t sp = SPN[(n - 3) >> 1];
   for (int j = 0; j < NJ; j++) NX[j] = 32 * 4096 + (((2 * j - n + 1) * sp) >> 1);
 }
@@ -522,7 +522,7 @@ static void tick() {
     const int32_t brk = pb[i];
     if (age < brk) {
       vy[i] += GQ;
-      vx[i] += (wd - vx[i]) >> (vy[i] > 0 ? 6 : 8);
+      vx[i] += (wd - vx[i]) >> (vy[i] > 0 ? 5 : 8);
     } else {
       if (age == brk) {
         vx[i] += re(2 * kick + 1) - kick;
