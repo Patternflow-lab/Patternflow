@@ -14,12 +14,18 @@
 // steers from a dozen sums over the other fish and the food, its sixteen
 // body points follow the head with an integer square root each, and the
 // surface is a 32 x 64 damped wave, one pass of adds and a multiply per cell.
-// A frame lights the pebble bed through the water with two table reads per
-// LED, stamps each fish as twenty discs into a 48 x 48 scratch box keeping
-// the strongest cover, and then reads each LED's view a little off where the
-// surface tilts, with two bilinear slope reads. No libm call runs after
-// setup(), nothing is allocated after it, and the per-LED and per-cell arrays
-// come from PFMem.
+// The bed seen through the water and the clouds' shade is kept as one RGB
+// buffer, and each tick refreshes a sixteenth of its rows as the clouds move.
+// A frame copies that buffer, darkens it under the shadows (a disc on every
+// third body point), and draws each fish in two passes inside its own box:
+// the first keeps the strongest cover of its twenty discs per LED, the second
+// shades only the covered LEDs once. The slopes are spread across each row of
+// cells once per frame, so an LED reads its view a little off with two
+// lerps, and a row whose waves and neighbours stay under 64 is still: no
+// slope there reaches one LED or lights the glint table, so it reads straight
+// through. The heaviest setting is ten fish. No libm call runs after setup(),
+// nothing is allocated after it, and the per-LED and per-cell arrays come
+// from PFMem.
 
 #pragma once
 #include <Arduino.h>
