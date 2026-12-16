@@ -17,8 +17,8 @@
 // two density maps column by column, the threads into a third, and blends
 // them over the painted stall in the 35 rows they can reach; the other rows
 // are the stall as setup() painted it. The rail and its bags are drawn again
-// only on a frame where a bag has moved, and copied back the rest of the
-// time. Then each cloud is filled LED by LED inside its box: four tile reads,
+// only on a frame where a bag has been hung or bought, and copied back the
+// rest of the time. Then each cloud is filled LED by LED inside its box: four tile reads,
 // a dozen multiplies and a blend. No libm call runs after setup(), nothing is
 // allocated after it, and the frame and the maps come from PFMem.
 
@@ -34,7 +34,7 @@
 
 namespace CottonCandy {
 const char* NAME = "Cotton Candy";
-const char* const KNOB_LABELS[4] = {"Floss", "Crowd", "Cone", "Damp"};
+const char* const KNOB_LABELS[4] = {"Floss", "Bags", "Cone", "Damp"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -61,7 +61,7 @@ static const int32_t SR[6] = {255, 95, 255, 186, 250, 104}, SG[6] = {112, 166, 1
 
 // knobs, opening where the Lab opens them
 float flossK = 0.0f;
-float crowdK = 2.0f;
+float bagsK = 2.0f;
 float coneK = 0.0f;
 float dampK = 0.06f;
 
@@ -81,9 +81,9 @@ static uint8_t* DFr = nullptr;  // and in front of it
 static uint8_t* CFr = nullptr;
 static uint8_t* TI = nullptr;   // the threads
 static uint8_t* FB = nullptr;   // the frame
-constexpr int RY0 = 14, RY1 = 47;  // the rows the rail and its bags cover
+constexpr int RY0 = 14, RY1 = 45;  // the rows the rail and its bags cover
 static uint8_t* RAILC = nullptr;   // those rows as last drawn: they change only when a bag does
-static int32_t rackVer = 1, railVer = 0, railAt = -1;
+static int32_t rackVer = 1, railVer = 0;
 // the rows the wall's floss and the threads can reach
 constexpr int ZY0 = 72, ZY1 = 107;
 
@@ -103,7 +103,7 @@ static int32_t nh = 0;
 static int32_t pon = 0, pgo = 0, pt2 = 0, px = 0, py = 0, pR = 0, pspin = 0, pnh = 1, psx = 0, psy = 0;
 static uint8_t phist[NL];
 static uint8_t rk[NR * NL];
-static int32_t rn[NR], rs[NR], rail = 0;
+static int32_t rn[NR], rs[NR], pslot = 0, pbag = 0, qw = 0;
 static int32_t qn = 0, qx[NQ + 1], qr[NQ + 1], qh[NQ + 1], qc[NQ + 1], qk[NQ + 1], lv = 0;
 static int32_t wx[NFW], wy[NFW], wv[NFW], wl[NFW];
 static uint8_t wc[NFW];
@@ -327,26 +327,36 @@ static void newCloud() {
   newPalette();
 }
 
-// the bags on the rail slide along to make room at the front, the oldest off the end
-static void shiftBags() {
-  for (int r = NR - 1; r > 0; r--) {
-    rn[r] = rn[r - 1];
-    rs[r] = rs[r - 1];
-    for (int i = 0; i < NL; i++) rk[r * NL + i] = rk[(r - 1) * NL + i];
-  }
-  rn[0] = 0;
-  rail = 21 << 8;
-  rackVer++;
-}
-// the cloud just made goes into the empty bag at the front
+// the cloud just made goes into its bag in the gap on the rail
 static void fillBag() {
-  if (pgo != 1) shiftBags();
-  rn[0] = pnh;
-  rs[0] = (psx << 6) | psy;
-  for (int i = 0; i < NL; i++) rk[i] = phist[i];
+  const int r = pslot;
+  rn[r] = pnh;
+  rs[r] = (psx << 6) | psy;
+  for (int i = 0; i < NL; i++) rk[r * NL + i] = phist[i];
   pon = 0;
   rackVer++;
 }
+// the one at the front takes what is held out and walks off; the rest move up
+static void handOver() {
+  const int L = NQ;
+  qx[L] = qx[0];
+  qr[L] = qr[0];
+  qh[L] = qh[0];
+  qc[L] = qc[0];
+  qk[L] = qk[0];
+  lv = qx[0] < (BX << 8) ? -1 : 1;
+  for (int i = 0; i < NQ - 1; i++) {
+    qx[i] = qx[i + 1];
+    qr[i] = qr[i + 1];
+    qh[i] = qh[i + 1];
+    qc[i] = qc[i + 1];
+    qk[i] = qk[i + 1];
+  }
+  qn--;
+  pgo = 2;
+  pt2 = 0;
+}
+static inline int32_t bagX(int32_t r) { return 8 + r * 16; }
 
 static inline int32_t rimY(int32_t a) { return (BY << 8) + ((RY * sinq(a >> 8)) >> 6); }
 
@@ -415,12 +425,13 @@ static void tick() {
     if (m >= tgt || pt > 2400) {
       // done: it is held up to be seen, and the next cone goes down
       if (pon) {
-        if (pgo == 2) pon = 0;
-        else fillBag();
+        if (pgo == 1) fillBag();
+        else pon = 0;
       }
       pon = 1;
       pt2 = 0;
       pgo = 0;
+      pbag = 0;
       px = cx;
       py = cy;
       pR = R;
@@ -437,43 +448,42 @@ static void tick() {
       cy = -4096;
     }
   }
+  // bags on the rail, and the most the seller keeps there
+  int32_t bags = 0, gap = -1;
+  for (int r = NR - 1; r >= 0; r--) {
+    if (rn[r]) bags++;
+    else gap = r;
+  }
+  const int32_t keep = k2 >> 8;
   // the cloud just made: turned in the light over the bowl until the next is
-  // well begun, then bagged and hung on the rail, or handed over and carried off
+  // more than half made, then handed over and carried off, bagged and hung in
+  // a gap on the rail, or put down behind the counter
   if (pon) {
     pt2++;
     if (pgo == 0) {
       px += ((phx << 8) - px) >> 4;
       py += ((phy << 8) - py) >> 4;
       pspin += 6;
-      if (pt2 > 150 && m * 20 > tgt * 9) {
-        pgo = qn > 0 && xri(4) > 0 ? 2 : 1;
-        pt2 = 0;
-        if (pgo == 1) {
-          shiftBags();
+      if (pt2 > 150 && m * 20 > tgt * 12) {
+        if (qn > 0 && (bags >= keep || xri(2) > 0)) {
+          handOver();
+        } else if (bags < keep) {
+          pgo = 1;
+          pt2 = 0;
+          pslot = gap;
         } else {
-          // the one at the front takes it and walks off; the rest move up
-          const int L = NQ;
-          qx[L] = qx[0];
-          qr[L] = qr[0];
-          qh[L] = qh[0];
-          qc[L] = qc[0];
-          qk[L] = qk[0];
-          lv = qx[0] < (BX << 8) ? -1 : 1;
-          for (int i = 0; i < NQ - 1; i++) {
-            qx[i] = qx[i + 1];
-            qr[i] = qr[i + 1];
-            qh[i] = qh[i + 1];
-            qc[i] = qc[i + 1];
-            qk[i] = qk[i + 1];
-          }
-          qn--;
+          pgo = 3;
+          pt2 = 0;
         }
       }
     } else if (pgo == 1) {
-      px += ((11 << 8) - px) >> 3;
-      py += ((32 << 8) - py) >> 3;
-      pR += (2400 - pR) >> 3;
+      px += ((bagX(pslot) << 8) - px) >> 3;
+      py += ((31 << 8) - py) >> 3;
+      pR += (1984 - pR) >> 3;
       if (pt2 >= 70) fillBag();
+    } else if (pgo == 3) {
+      py += 40 + pt2 * 4;
+      if (py > (CLIP + 40) << 8) pon = 0;
     } else {
       // carried off over the head of the one who bought it
       qx[NQ] += lv * (90 + pt2 * 2);
@@ -486,7 +496,7 @@ static void tick() {
     }
   }
   // people come up to the cart now and then and wait their turn
-  if (qn < NQ && xri(10000) < ((k2 * k2 * 3) >> 16)) {
+  if (qn < NQ && xri(10000) < 12) {
     const int i = qn++;
     qx[i] = xri(2) ? -(12 << 8) : (W + 12) << 8;
     qr[i] = 5 + xri(4);
@@ -495,8 +505,29 @@ static void tick() {
     qk[i] = xri(5);
   }
   for (int i = 0; i < qn; i++) qx[i] += ((SLOT[i] << 8) - qx[i]) >> 5;
-  if (rail > 0) rail -= 40 + (rail >> 4);
-  if (rail < 0) rail = 0;
+  // one who has waited a while with nothing held out buys a bag off the rail
+  if (!pon && qn > 0 && bags > 0 && qx[0] > ((SLOT[0] - 2) << 8) && qx[0] < ((SLOT[0] + 2) << 8)) {
+    if (++qw > 360) {
+      int r = xri(NR);
+      while (!rn[r]) r = (r + 1) & (NR - 1);
+      pon = 1;
+      pbag = 1;
+      pspin = 0;
+      pR = 1984;
+      px = bagX(r) << 8;
+      py = 31 << 8;
+      pnh = rn[r];
+      psx = rs[r] >> 6;
+      psy = rs[r] & 63;
+      for (int i = 0; i < NL; i++) phist[i] = rk[r * NL + i];
+      rn[r] = 0;
+      rackVer++;
+      qw = 0;
+      handOver();
+    }
+  } else {
+    qw = 0;
+  }
   // flyaways: dry floss lifts off the rim and floats up
   const int32_t dry = 40 - ((k4 * 40) >> 8);
   if (xri(1000) < dry) {
@@ -542,12 +573,12 @@ static int32_t knob256(float v, int32_t lo, int32_t hi) {
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &flossK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &crowdK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 1, &bagsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &coneK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &dampK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready()) return;
   k1 = knob256(flossK, -256, 256);
-  k2 = knob256(crowdK, 0, 1024);
+  k2 = knob256(bagsK, 0, 1024);
   k3 = knob256(coneK, -256, 256);
   k4 = knob256(dampK, -256, 256);
   if (!init) {
@@ -557,13 +588,13 @@ void update(float dt, const InputFrame& input) {
     head = xri(0x3ffff);
     for (int r = 0; r < NR; r++) {
       newPalette();
-      rn[r] = NL;
+      rn[r] = r < (k2 >> 8) ? NL : 0;
       rs[r] = xri(4096);
       for (int i = 0; i < NL; i++) rk[r * NL + i] = (uint8_t)pal[(i * np) / NL];
     }
     newCloud();
-    qn = k2 >> 8;
-    for (int i = 0; i < qn; i++) {
+    qn = 2;
+    for (int i = 0; i < 2; i++) {
       qx[i] = SLOT[i] << 8;
       qr[i] = 5 + xri(4);
       qh[i] = 104 + xri(12);
@@ -711,32 +742,26 @@ static inline void plot(int32_t x, int32_t y, uint8_t r, uint8_t g, uint8_t b) {
 static void drawRail() {
   for (int x = 0; x < W; x++) plot(x, 14, 90, 84, 80);
   for (int r = 0; r < NR; r++) {
-    const int32_t bx = 11 + r * 21 - (rail >> 8), bcx = bx << 8, bcy = 32 << 8;
-    if (bx - 10 >= W || bx + 10 < 0 || rn[r] == 0) continue;
-    cloud(bcx, bcy, 2176, 2944, rk + r * NL, rn[r], rs[r] >> 6, rs[r] & 63, 900, 400, 0, 0);
+    if (rn[r] == 0) continue;
+    const int32_t bx = bagX(r);
+    cloud(bx << 8, 31 << 8, 1792, 3072, rk + r * NL, rn[r], rs[r] >> 6, rs[r] & 63, 900, 400, 0, 0);
     // the bag: a clear sleeve with a shine down one side, a printed card and a tie
-    for (int32_t y = 19; y <= 45; y++)
-      for (int32_t x = bx - 10; x <= bx + 10; x++) {
-        if (x < 0 || x >= W) continue;
-        const bool edge = x == bx - 10 || x == bx + 10 || y == 45;
-        const bool shine = x == bx - 7 && y > 22 && y < 40;
-        if (!edge && !shine) continue;
+    for (int32_t y = 19; y <= 44; y++)
+      for (int32_t x = bx - 7; x <= bx + 7; x++) {
+        const bool edge = x == bx - 7 || x == bx + 7 || y == 44;
+        const bool shine = x == bx - 5 && y > 22 && y < 38;
         uint8_t* o = FB + (y * W + x) * 3;
-        const int32_t a = edge ? 70 : 60;
+        const int32_t a = edge ? 70 : shine ? 60 : 20;
         o[0] = (uint8_t)(o[0] + (((205 - o[0]) * a) >> 8));
         o[1] = (uint8_t)(o[1] + (((215 - o[1]) * a) >> 8));
         o[2] = (uint8_t)(o[2] + (((235 - o[2]) * a) >> 8));
       }
     for (int32_t y = 15; y <= 18; y++)
-      for (int32_t x = bx - 5; x <= bx + 5; x++) {
-        if (x < 0 || x >= W) continue;
+      for (int32_t x = bx - 4; x <= bx + 4; x++) {
         const bool st = y == 16;
         plot(x, y, st ? 236 : 196, st ? 226 : 40, st ? 200 : 54);
       }
-    for (int32_t x = bx - 2; x <= bx + 2; x++) {
-      if (x < 0 || x >= W) continue;
-      plot(x, 19, 222, 180, 60);
-    }
+    for (int32_t x = bx - 1; x <= bx + 1; x++) plot(x, 19, 222, 180, 60);
   }
 }
 
@@ -841,10 +866,9 @@ void draw() {
       const int32_t glow = slot == 0 ? 255 : 120;
       plot(x, y, (uint8_t)glow, (uint8_t)((glow * 90) >> 8), (uint8_t)((glow * 20) >> 8));
     }
-  // the bags on the rail, drawn again only when one has moved
-  if (rackVer != railVer || (rail >> 8) != railAt) {
+  // the bags on the rail, drawn again only when one has been hung or bought
+  if (rackVer != railVer) {
     railVer = rackVer;
-    railAt = rail >> 8;
     drawRail();
     memcpy(RAILC, FB + RY0 * W * 3, (RY1 - RY0) * W * 3);
   } else {
@@ -869,17 +893,18 @@ void draw() {
     }
     const int32_t lump = 700 - (((k3 < 0 ? k3 : 0) * 500) >> 8) - ((k4 * 300) >> 8);
     cloud(cx, cy, rx, ry, hist, nh < 1 ? 1 : nh, seedX, seedY, lump, 900 + k3 * 4, 0, k4 > 0 ? k4 : 0);
-    // the cloud just made, held the right way up on its cone
+    // the cloud just made, held the right way up on its cone, or a bag
     if (pon) {
-      const bool bagging = pgo == 1;
-      const int32_t prx = bagging ? (pR * 232) >> 8 : (pR * pwide) >> 8, pry = bagging ? (pR * 314) >> 8 : (pR * ptall) >> 8;
+      const bool bagged = pgo == 1 || pbag;
+      const int32_t prx = bagged ? (pR * 232) >> 8 : (pR * pwide) >> 8, pry = bagged ? (pR * 396) >> 8 : (pR * ptall) >> 8;
       const int32_t pxi = px >> 8, y0 = (py + ((pry * 3) >> 2)) >> 8;
-      for (int32_t y = y0; y < y0 + 14 && y < CLIP; y++)
-        for (int32_t dx = 0; dx < 2; dx++) {
-          const int32_t x = pxi + dx;
-          if (x < 0 || x >= W || y < 0) continue;
-          plot(x, y, 232, 226, 210);
-        }
+      if (!bagged)
+        for (int32_t y = y0; y < y0 + 14 && y < CLIP; y++)
+          for (int32_t dx = 0; dx < 2; dx++) {
+            const int32_t x = pxi + dx;
+            if (x < 0 || x >= W || y < 0) continue;
+            plot(x, y, 232, 226, 210);
+          }
       cloud(px, py, prx, pry, phist, pnh, psx, psy, lump, 900 + k3 * 4, pspin, k4 > 0 ? k4 : 0);
     }
   }

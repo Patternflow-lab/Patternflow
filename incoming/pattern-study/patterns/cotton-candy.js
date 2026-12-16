@@ -9,10 +9,10 @@
 // Round:   548
 // ===============================
 // @matrix 64x128
-// @knobs Floss=-1..1, Crowd=0..4, Cone=-1..1, Damp=-1..1
+// @knobs Floss=-1..1, Bags=0..4, Cone=-1..1, Damp=-1..1
 //
 // Knob 1: Floss. How fine the threads come off the head. At -1 three thick strands fly, bright all the way to the wall, the web on the wall stays low and the cloud comes out small and dense; at the opening six threads spiral out; at 1 nine threads so fine they go to mist before they reach the wall, the web stands high and the cloud swells to fill the panel's width.
-// Knob 2: Crowd. How busy the fair is. At 0 nobody comes, and every cloud is bagged and hung on the rail; at the opening two people wait and someone walks up every quarter of a minute or so; at 4 the queue stands four long and nearly every cloud is handed straight over.
+// Knob 2: Bags. How many bags the seller keeps hung on the rail, none to four. At 0 the rail stays bare: every cloud goes to whoever is waiting, or behind the counter when nobody is. At the opening two hang. At 4 the rail is full, people buy bags off it while the next cloud is spun, and each gap is filled again from the cone.
 // Knob 3: Cone. How the cone is worked. At -1 it is swept slowly round the rim and held low, and the cloud comes out a wide flat cushion with big lumps; at the opening it goes round about every four seconds and comes out round; at 1 it is swept fast and lifted as it fills, and the cloud stands up as a tall twisted tower.
 // Knob 4: Damp. The night air. At -1 it is dry: the web stands lofty on the wall and loose wisps lift off the rim and float away. At 1 it is damp: the floss sags, the clouds come out smaller and glossy, and nothing floats off.
 //
@@ -32,12 +32,13 @@
 // top, twisted round in soft patches.
 //
 // The motion. A cloud is finished in about twenty seconds. It is held up over
-// the bowl and turned in the light while the next cone goes down, then bagged
-// and hung at the front of the rail, the other bags sliding along and the
-// oldest off the end, or handed to the person at the front of the queue, who
-// carries it off over their head while the rest move up. People walk up to
-// the cart now and then and wait their turn. Each cloud is a little different
-// in size, shape and place, and each takes its own sugars in its own order.
+// the bowl and turned in the light while the next cone goes down, then handed
+// to the person at the front of the queue, who carries it off over their head
+// while the rest move up, or bagged and hung in a gap on the rail. People walk
+// up to the cart now and then and wait their turn, and one who has waited a
+// little while with no cloud coming buys a bag off the rail instead. Each
+// cloud is a little different in size, shape and place, and each takes its
+// own sugars in its own order.
 //
 // The device twin, cotton-candy.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds, the stall's own randomness comes from one xorshift generator seeded by one 32-bit draw, and every draw is taken in the same order on both sides.
 
@@ -45,7 +46,7 @@ const W = 64, H = 128, NPX = W * H;
 const TICK = 16667; // the machine runs 60 ticks a second
 const NB = 64; // bins of floss round the bowl
 const NL = 12; // layers a cloud keeps the colour of
-const NR = 4; // bagged clouds on the rail: three hang, a fourth is sliding off
+const NR = 4; // places for a bag on the rail
 const NFW = 12; // flyaways
 const NQ = 4; // people waiting
 const SLOT = [31, 12, 51, 22]; // where they stand, the next served in the middle
@@ -123,7 +124,7 @@ function newState() {
     ph: 0, pt: 0, al: 0, m: 0, tgt: TARGET, ox: 0, or: 8, sh: 0, sw: 1000, hx: 32, hy: 56, psh: 0, phx: 32, phy: 56, cx: 0, cy: 0, lift: 0, seedX: 0, seedY: 0,
     hist: new Uint8Array(NL), nh: 0,
     pon: 0, pgo: 0, pt2: 0, px: 0, py: 0, pR: 0, pspin: 0, pnh: 1, psx: 0, psy: 0, phist: new Uint8Array(NL),
-    rk: new Uint8Array(NR * NL), rn: new Int32Array(NR), rs: new Int32Array(NR), rail: 0,
+    rk: new Uint8Array(NR * NL), rn: new Int32Array(NR), rs: new Int32Array(NR), pslot: 0, pbag: 0, qw: 0,
     qn: 0, qx: new Int32Array(NQ + 1), qr: new Int32Array(NQ + 1), qh: new Int32Array(NQ + 1), qc: new Int32Array(NQ + 1), qk: new Int32Array(NQ + 1), lv: 0,
     wx: new Int32Array(NFW), wy: new Int32Array(NFW), wv: new Int32Array(NFW), wl: new Int32Array(NFW), wc: new Uint8Array(NFW),
     BG: null, FMA: null, FMC: null, DB: null, CB: null, DF: null, CF: null, I: null, FB: null,
@@ -218,23 +219,24 @@ function newCloud(s) {
   newPalette(s);
 }
 
-// the bags on the rail slide along to make room at the front, the oldest off the end
-function shift(s) {
-  for (let r = NR - 1; r > 0; r--) {
-    s.rn[r] = s.rn[r - 1]; s.rs[r] = s.rs[r - 1];
-    for (let i = 0; i < NL; i++) s.rk[r * NL + i] = s.rk[(r - 1) * NL + i];
-  }
-  s.rn[0] = 0;
-  s.rail = 21 << 8;
-}
-// the cloud just made goes into the empty bag at the front
+// the cloud just made goes into its bag in the gap on the rail
 function fill(s) {
-  if (s.pgo !== 1) shift(s);
-  s.rn[0] = s.pnh;
-  s.rs[0] = (s.psx << 6) | s.psy;
-  for (let i = 0; i < NL; i++) s.rk[i] = s.phist[i];
+  const r = s.pslot;
+  s.rn[r] = s.pnh;
+  s.rs[r] = (s.psx << 6) | s.psy;
+  for (let i = 0; i < NL; i++) s.rk[r * NL + i] = s.phist[i];
   s.pon = 0;
 }
+// the one at the front takes what is held out and walks off; the rest move up
+function handOver(s) {
+  const L = NQ;
+  s.qx[L] = s.qx[0]; s.qr[L] = s.qr[0]; s.qh[L] = s.qh[0]; s.qc[L] = s.qc[0]; s.qk[L] = s.qk[0];
+  s.lv = s.qx[0] < (BX << 8) ? -1 : 1;
+  for (let i = 0; i < NQ - 1; i++) { s.qx[i] = s.qx[i + 1]; s.qr[i] = s.qr[i + 1]; s.qh[i] = s.qh[i + 1]; s.qc[i] = s.qc[i + 1]; s.qk[i] = s.qk[i + 1]; }
+  s.qn--;
+  s.pgo = 2; s.pt2 = 0;
+}
+const bagX = (r) => 8 + r * 16;
 
 function tick(s) {
   s.tick++;
@@ -285,37 +287,37 @@ function tick(s) {
     s.cx += (tx - s.cx) >> 3; s.cy += (ty - s.cy) >> 3;
     if (s.m >= s.tgt || s.pt > 2400) {
       // done: it is held up to be seen, and the next cone goes down
-      if (s.pon) { if (s.pgo === 2) s.pon = 0; else fill(s); }
-      s.pon = 1; s.pt2 = 0; s.pgo = 0; s.px = s.cx; s.py = s.cy; s.pR = R; s.pspin = 0; s.pnh = s.nh < 1 ? 1 : s.nh;
+      if (s.pon) { if (s.pgo === 1) fill(s); else s.pon = 0; }
+      s.pon = 1; s.pt2 = 0; s.pgo = 0; s.pbag = 0; s.px = s.cx; s.py = s.cy; s.pR = R; s.pspin = 0; s.pnh = s.nh < 1 ? 1 : s.nh;
       s.psx = s.seedX; s.psy = s.seedY; s.psh = s.sh; s.phx = s.hx; s.phy = s.hy;
       for (let i = 0; i < NL; i++) s.phist[i] = s.hist[i];
       newCloud(s);
       s.cx = ((BX + s.ox) << 8) + ((s.or * cosq(s.al >> 8)) >> 6); s.cy = -4096;
     }
   }
+  // bags on the rail, and the most the seller keeps there
+  let bags = 0, gap = -1;
+  for (let r = NR - 1; r >= 0; r--) { if (s.rn[r]) bags++; else gap = r; }
+  const keep = s.k2 >> 8;
   // the cloud just made: turned in the light over the bowl until the next is
-  // well begun, then bagged and hung on the rail, or handed over and carried off
+  // more than half made, then handed over and carried off, bagged and hung in
+  // a gap on the rail, or put down behind the counter
   if (s.pon) {
     s.pt2++;
     if (s.pgo === 0) {
       s.px += ((s.phx << 8) - s.px) >> 4; s.py += ((s.phy << 8) - s.py) >> 4;
       s.pspin += 6;
-      if (s.pt2 > 150 && s.m * 20 > s.tgt * 9) {
-        s.pgo = s.qn > 0 && xri(s, 4) > 0 ? 2 : 1;
-        s.pt2 = 0;
-        if (s.pgo === 1) shift(s);
-        else {
-          // the one at the front takes it and walks off; the rest move up
-          const L = NQ;
-          s.qx[L] = s.qx[0]; s.qr[L] = s.qr[0]; s.qh[L] = s.qh[0]; s.qc[L] = s.qc[0]; s.qk[L] = s.qk[0];
-          s.lv = s.qx[0] < (BX << 8) ? -1 : 1;
-          for (let i = 0; i < NQ - 1; i++) { s.qx[i] = s.qx[i + 1]; s.qr[i] = s.qr[i + 1]; s.qh[i] = s.qh[i + 1]; s.qc[i] = s.qc[i + 1]; s.qk[i] = s.qk[i + 1]; }
-          s.qn--;
-        }
+      if (s.pt2 > 150 && s.m * 20 > s.tgt * 12) {
+        if (s.qn > 0 && (bags >= keep || xri(s, 2) > 0)) handOver(s);
+        else if (bags < keep) { s.pgo = 1; s.pt2 = 0; s.pslot = gap; }
+        else { s.pgo = 3; s.pt2 = 0; }
       }
     } else if (s.pgo === 1) {
-      s.px += ((11 << 8) - s.px) >> 3; s.py += ((32 << 8) - s.py) >> 3; s.pR += (2400 - s.pR) >> 3;
+      s.px += ((bagX(s.pslot) << 8) - s.px) >> 3; s.py += ((31 << 8) - s.py) >> 3; s.pR += (1984 - s.pR) >> 3;
       if (s.pt2 >= 70) fill(s);
+    } else if (s.pgo === 3) {
+      s.py += 40 + s.pt2 * 4;
+      if (s.py > (CLIP + 40) << 8) s.pon = 0;
     } else {
       // carried off over the head of the one who bought it
       s.qx[NQ] += s.lv * (90 + s.pt2 * 2);
@@ -324,14 +326,26 @@ function tick(s) {
     }
   }
   // people come up to the cart now and then and wait their turn
-  if (s.qn < NQ && xri(s, 10000) < ((s.k2 * s.k2 * 3) >> 16)) {
+  if (s.qn < NQ && xri(s, 10000) < 12) {
     const i = s.qn++;
     s.qx[i] = xri(s, 2) ? -(12 << 8) : (W + 12) << 8;
     s.qr[i] = 5 + xri(s, 4); s.qh[i] = 104 + xri(s, 12); s.qc[i] = xri(s, 6); s.qk[i] = xri(s, 5);
   }
   for (let i = 0; i < s.qn; i++) s.qx[i] += ((SLOT[i] << 8) - s.qx[i]) >> 5;
-  if (s.rail > 0) s.rail -= 40 + (s.rail >> 4);
-  if (s.rail < 0) s.rail = 0;
+  // one who has waited a while with nothing held out buys a bag off the rail
+  if (!s.pon && s.qn > 0 && bags > 0 && s.qx[0] > ((SLOT[0] - 2) << 8) && s.qx[0] < ((SLOT[0] + 2) << 8)) {
+    if (++s.qw > 360) {
+      let r = xri(s, NR);
+      while (!s.rn[r]) r = (r + 1) & (NR - 1);
+      s.pon = 1; s.pbag = 1; s.pspin = 0; s.pR = 1984;
+      s.px = bagX(r) << 8; s.py = 31 << 8;
+      s.pnh = s.rn[r]; s.psx = s.rs[r] >> 6; s.psy = s.rs[r] & 63;
+      for (let i = 0; i < NL; i++) s.phist[i] = s.rk[r * NL + i];
+      s.rn[r] = 0;
+      s.qw = 0;
+      handOver(s);
+    }
+  } else s.qw = 0;
   // flyaways: dry floss lifts off the rim and floats up
   const dry = 40 - ((s.k4 * 40) >> 8);
   if (xri(s, 1000) < dry) {
@@ -381,13 +395,13 @@ export function update(dt, input, params) {
     s.head = xri(s, 0x3ffff);
     for (let r = 0; r < NR; r++) {
       newPalette(s);
-      s.rn[r] = NL;
+      s.rn[r] = r < s.k2 >> 8 ? NL : 0;
       s.rs[r] = xri(s, 4096);
       for (let i = 0; i < NL; i++) s.rk[r * NL + i] = s.pal[(i * s.np) / NL | 0];
     }
     newCloud(s);
-    s.qn = s.k2 >> 8;
-    for (let i = 0; i < s.qn; i++) { s.qx[i] = SLOT[i] << 8; s.qr[i] = 5 + xri(s, 4); s.qh[i] = 104 + xri(s, 12); s.qc[i] = xri(s, 6); s.qk[i] = xri(s, 5); }
+    s.qn = 2;
+    for (let i = 0; i < 2; i++) { s.qx[i] = SLOT[i] << 8; s.qr[i] = 5 + xri(s, 4); s.qh[i] = 104 + xri(s, 12); s.qc[i] = xri(s, 6); s.qk[i] = xri(s, 5); }
     for (let b = 0; b < NB; b++) { s.f[b] = 600 + xri(s, 1400); s.fc[b] = s.pal[xri(s, s.np)]; }
     // a cloud half made when the panel opens
     s.ph = 1;
@@ -528,24 +542,21 @@ export function draw(display, params) {
   // the bags on the rail
   for (let x = 0; x < W; x++) { const q = (14 * W + x) * 3; FB[q] = 90; FB[q + 1] = 84; FB[q + 2] = 80; }
   for (let r = 0; r < NR; r++) {
-    const bx = 11 + r * 21 - (s.rail >> 8), cx = bx << 8, cy = 32 << 8;
-    if (bx - 10 >= W || bx + 10 < 0 || s.rn[r] === 0) continue;
-    cloud(s, cx, cy, 2176, 2944, s.rk.subarray(r * NL, r * NL + NL), s.rn[r], s.rs[r] >> 6, s.rs[r] & 63, 900, 400, 0, 0);
+    if (s.rn[r] === 0) continue;
+    const bx = bagX(r);
+    cloud(s, bx << 8, 31 << 8, 1792, 3072, s.rk.subarray(r * NL, r * NL + NL), s.rn[r], s.rs[r] >> 6, s.rs[r] & 63, 900, 400, 0, 0);
     // the bag: a clear sleeve with a shine down one side, a printed card and a tie
-    for (let y = 19; y <= 45; y++) for (let x = bx - 10; x <= bx + 10; x++) {
-      if (x < 0 || x >= W) continue;
-      const edge = x === bx - 10 || x === bx + 10 || y === 45;
-      const shine = x === bx - 7 && y > 22 && y < 40;
-      if (!edge && !shine) continue;
-      const q = (y * W + x) * 3, a = edge ? 70 : 60;
+    for (let y = 19; y <= 44; y++) for (let x = bx - 7; x <= bx + 7; x++) {
+      const edge = x === bx - 7 || x === bx + 7 || y === 44;
+      const shine = x === bx - 5 && y > 22 && y < 38;
+      const q = (y * W + x) * 3, a = edge ? 70 : shine ? 60 : 20;
       FB[q] += ((205 - FB[q]) * a) >> 8; FB[q + 1] += ((215 - FB[q + 1]) * a) >> 8; FB[q + 2] += ((235 - FB[q + 2]) * a) >> 8;
     }
-    for (let y = 15; y <= 18; y++) for (let x = bx - 5; x <= bx + 5; x++) {
-      if (x < 0 || x >= W) continue;
+    for (let y = 15; y <= 18; y++) for (let x = bx - 4; x <= bx + 4; x++) {
       const q = (y * W + x) * 3, st = y === 16;
       FB[q] = st ? 236 : 196; FB[q + 1] = st ? 226 : 40; FB[q + 2] = st ? 200 : 54;
     }
-    for (let x = bx - 2; x <= bx + 2; x++) { if (x < 0 || x >= W) continue; const q = (19 * W + x) * 3; FB[q] = 222; FB[q + 1] = 180; FB[q + 2] = 60; }
+    for (let x = bx - 1; x <= bx + 1; x++) { const q = (19 * W + x) * 3; FB[q] = 222; FB[q + 1] = 180; FB[q + 2] = 60; }
   }
   // the cone, then its cloud over it
   {
@@ -562,12 +573,12 @@ export function draw(display, params) {
     }
     const lump = 700 - ((s.k3 < 0 ? s.k3 : 0) * 500 >> 8) - ((s.k4 * 300) >> 8);
     cloud(s, s.cx, s.cy, rx, ry, s.hist, s.nh < 1 ? 1 : s.nh, s.seedX, s.seedY, lump, 900 + s.k3 * 4, 0, s.k4 > 0 ? s.k4 : 0);
-    // the cloud just made, held the right way up on its cone
+    // the cloud just made, held the right way up on its cone, or a bag
     if (s.pon) {
-      const bagging = s.pgo === 1;
-      const prx = bagging ? (s.pR * 232) >> 8 : (s.pR * pwide) >> 8, pry = bagging ? (s.pR * 314) >> 8 : (s.pR * ptall) >> 8;
+      const bagged = s.pgo === 1 || s.pbag;
+      const prx = bagged ? (s.pR * 232) >> 8 : (s.pR * pwide) >> 8, pry = bagged ? (s.pR * 396) >> 8 : (s.pR * ptall) >> 8;
       const px = s.px >> 8, y0 = (s.py + ((pry * 3) >> 2)) >> 8;
-      for (let y = y0; y < y0 + 14 && y < CLIP; y++) for (let dx = 0; dx < 2; dx++) {
+      if (!bagged) for (let y = y0; y < y0 + 14 && y < CLIP; y++) for (let dx = 0; dx < 2; dx++) {
         const x = px + dx;
         if (x < 0 || x >= W || y < 0) continue;
         const q = (y * W + x) * 3; FB[q] = 232; FB[q + 1] = 226; FB[q + 2] = 210;
