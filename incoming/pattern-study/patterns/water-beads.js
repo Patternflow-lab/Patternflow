@@ -12,7 +12,7 @@
 // @knobs Soak=-1..1, Beads=0..4, Clear=-1..1, Stir=-1..1
 //
 // Knob 1: Soak. How much water the gel can take up, so how far each bead swells. At -1 the beads stay small and lie apart on the white dish like scattered sweets; at the opening, 0, they swell until they touch and pack into a raft; at 1 they swell past the room the dish has and press each other flat into a foam of many-sided cells.
-// Knob 2: Beads. How many beads are in the dish: ten at 0, eighteen, thirty at the opening, forty-eight, seventy-six at 4. Turning it tips the dish out and fills it again at once.
+// Knob 2: Beads. How many beads are in the dish: ten at 0, eighteen, thirty at the opening, forty-six, sixty-four at 4. Turning it tips the dish out and fills it again at once.
 // Knob 3: Clear. How far the gel's index stands from the water's. At -1 every bead is a deep-dyed glass marble with a dark rim, a bright glint and a hot coloured focus in its shadow; at the opening a swollen bead is a pale lens; at 1 the gel matches the water and the beads all but vanish, seen only by faint rims and the bend they put in the dish.
 // Knob 4: Stir. A slow eddy that a spoon has left in the water. At -1 the water is still and the raft only shifts where beads swell or are lifted out; at the opening a faint eddy creeps it round; at 1 the eddy wheels the raft so the beads grind past each other.
 //
@@ -25,7 +25,7 @@
 const W = 64, H = 128, NPX = W * H;
 const MAXB = 160;
 const SEED = 333; // a dry seed's radius, Q8 LED
-const COUNTS = [10, 18, 30, 48, 76];
+const COUNTS = [10, 18, 30, 46, 64];
 const LIFT_US = 900000, DROP_US = 1100000, SINK_US = 900000, CRACK_US = 1400000;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
@@ -83,7 +83,7 @@ const BASE = new Uint8Array(NPX * 3);
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const dx = x - 12, dy = y - 20;
-    let l = 40 + ((112 * 5200) / (5200 + dx * dx + dy * dy) | 0);
+    let l = 118 + ((120 * 9000) / (9000 + dx * dx + dy * dy) | 0);
     if (x < 3) l = (l * (150 + x * 35)) >> 8;
     if (y < 3) l = (l * (150 + y * 35)) >> 8;
     if (x > W - 3) l += (x - (W - 3)) * 22;
@@ -133,6 +133,7 @@ function spawn(s, x, y, f) {
   const i = s.n++;
   s.x[i] = x; s.y[i] = y; s.f[i] = f;
   s.u[i] = 200 + rndi(112);
+  s.r[i] = SEED + (((((s.R * s.u[i]) >> 8) - SEED) * (f >> 4)) >> 12);
   s.c[i] = rndi(8);
   s.st[i] = 1; s.t[i] = 0;
   s.ph[i] = rndi(1024);
@@ -206,6 +207,7 @@ function relax(s) {
 function refill(s, nt) {
   s.nt = nt;
   s.n = 0;
+  s.R = baseRadius(s);
   for (let k = 0; k < nt; k++) {
     const g = 256 - rndi(256);
     spawn(s, (2 + rndi(60)) << 12, (2 + rndi(124)) << 12, 65536 - (((g * g) >> 8) << 8));
@@ -244,7 +246,9 @@ function step(s, us, events) {
   sizes(s);
   // a slow wander of each bead and the eddy the spoon left
   const kst = s.k4 + 256;
-  const gam = (((kst * kst) >> 10) * 16000) >> 8;
+  const gam = (((kst * kst) >> 10) * 24000) >> 8;
+  // the pull in toward the middle grows only past the opening, or loose beads would all heap up there
+  const cin = ((s.k4 > 0 ? s.k4 : 0) * 40000) >> 8;
   const cx = (32 << 4) + ((sinq(s.oS1 >>> 22) * 224) >> 14);
   const cy = (64 << 4) + ((sinq(s.oS2 >>> 22) * 640) >> 14);
   const u4 = us >> 4;
@@ -258,7 +262,7 @@ function step(s, us, events) {
       const dx = (s.x[i] >> 8) - cx, dy = (s.y[i] >> 8) - cy;
       const den = dx * dx + dy * dy + 25600;
       // round the eddy, and in toward its middle the way tea leaves gather on a stirred cup's floor
-      const tx = ((-dy * 65536 - dx * 24576) / den) | 0, ty = ((dx * 65536 - dy * 24576) / den) | 0;
+      const tx = ((-dy * 65536 - dx * cin) / den) | 0, ty = ((dx * 65536 - dy * cin) / den) | 0;
       vx += (((tx * gam) >> 8) * u4) >> 16;
       vy += (((ty * gam) >> 8) * u4) >> 16;
     }
@@ -273,15 +277,16 @@ function step(s, us, events) {
     s.scoop = 7000000 + rndi(6000) * 1000;
     const sx = (10 + rndi(44)) << 12, sy = (12 + rndi(104)) << 12;
     const rad = (s.R * 2) << 4;
-    let live = 0, lifted = 0;
+    // one seed for each full bead's worth of room the dish now has, so pieces of cracked beads count by size
+    let area = 0;
     for (let i = 0; i < s.n; i++) {
       if (s.st[i] === 2) continue;
-      live++;
       const dx = (s.x[i] - sx) >> 8, dy = (s.y[i] - sy) >> 8, rr = rad >> 8;
-      if (dx * dx + dy * dy < rr * rr && s.st[i] !== 4) { s.st[i] = 2; s.t[i] = 0; lifted++; }
+      if (dx * dx + dy * dy < rr * rr && s.st[i] !== 4) { s.st[i] = 2; s.t[i] = 0; }
+      else area += s.u[i] * s.u[i];
     }
     s.sx = sx; s.sy = sy; s.srad = rad;
-    let want = s.nt - (live - lifted);
+    const want = ((s.nt << 16) - area + 65535) >> 16;
     s.drop = want > 0 ? (want > 8 ? 8 : want) : 0;
     s.dropT = DROP_US;
   }
@@ -439,6 +444,31 @@ export function draw(display, params) {
         }
       }
     }
+  }
+  // the dimple the eddy pulls in the water's surface: a dark eye on the dish with a bright ring round it
+  {
+    const kst = s.k4 + 256, q4 = (kst * kst) >> 10;
+    const amp = (q4 * 150) >> 8, rd = 48 + ((q4 * 112) >> 8), rd2 = rd * rd;
+    const cx = (32 << 4) + ((sinq(s.oS1 >>> 22) * 224) >> 14);
+    const cy = (64 << 4) + ((sinq(s.oS2 >>> 22) * 640) >> 14);
+    const x0 = Math.max(0, (cx - rd) >> 4), x1 = Math.min(W - 1, (cx + rd) >> 4);
+    const y0 = Math.max(0, (cy - rd) >> 4), y1 = Math.min(H - 1, (cy + rd) >> 4);
+    if (amp > 0)
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) {
+          const dx = (x << 4) + 8 - cx, dy = (y << 4) + 8 - cy;
+          const t = ((dx * dx + dy * dy) << 8) / rd2 | 0;
+          if (t >= 256) continue;
+          const kb = (y * W + x) * 3;
+          if (t < 192) {
+            const mul = 256 - ((amp * (192 - t)) / 192 | 0);
+            B[kb] = (B[kb] * mul) >> 8; B[kb + 1] = (B[kb + 1] * mul) >> 8; B[kb + 2] = (B[kb + 2] * mul) >> 8;
+          } else {
+            const e = t - 224, a = (amp * (32 - (e < 0 ? -e : e))) >> 6;
+            const r = B[kb] + a, g = B[kb + 1] + a, b = B[kb + 2] + a;
+            B[kb] = r > 255 ? 255 : r; B[kb + 1] = g > 255 ? 255 : g; B[kb + 2] = b > 255 ? 255 : b;
+          }
+        }
   }
   // the ripple a seed sends out as it lands, on the water over the dish
   for (let i = 0; i < n; i++) {

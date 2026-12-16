@@ -45,7 +45,7 @@ constexpr int32_t LIFT_US = 900000;
 constexpr int32_t DROP_US = 1100000;
 constexpr int32_t SINK_US = 900000;
 constexpr int32_t CRACK_US = 1400000;
-static const int COUNTS[5] = {10, 18, 30, 48, 76};
+static const int COUNTS[5] = {10, 18, 30, 46, 64};
 
 // knobs, opening where the Lab opens them
 float soakK = 0.0f;
@@ -123,7 +123,7 @@ static void dish() {
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       const int32_t dx = x - 12, dy = y - 20;
-      int32_t l = 40 + (112 * 5200) / (5200 + dx * dx + dy * dy);
+      int32_t l = 118 + (120 * 9000) / (9000 + dx * dx + dy * dy);
       if (x < 3) l = (l * (150 + x * 35)) >> 8;
       if (y < 3) l = (l * (150 + y * 35)) >> 8;
       if (x > W - 3) l += (x - (W - 3)) * 22;
@@ -170,6 +170,7 @@ static int spawn(int32_t x, int32_t y, int32_t f) {
   by[i] = y;
   bf[i] = f;
   bu[i] = 200 + rndi(112);
+  br[i] = SEED + (((((Rb * bu[i]) >> 8) - SEED) * (f >> 4)) >> 12);
   bc[i] = (uint8_t)rndi(8);
   bst[i] = 1;
   bt[i] = 0;
@@ -299,7 +300,8 @@ static void step(int32_t us, bool events) {
   }
   sizes();
   const int32_t kst = k4 + 256;
-  const int32_t gam = (((kst * kst) >> 10) * 16000) >> 8;
+  const int32_t gam = (((kst * kst) >> 10) * 24000) >> 8;
+  const int32_t cin = ((k4 > 0 ? k4 : 0) * 40000) >> 8;
   const int32_t cx = (32 << 4) + ((sinq((int32_t)(oS1 >> 22)) * 224) >> 14);
   const int32_t cy = (64 << 4) + ((sinq((int32_t)(oS2 >> 22)) * 640) >> 14);
   const int32_t u4 = us >> 4;
@@ -312,7 +314,7 @@ static void step(int32_t us, bool events) {
     if (gam) {
       const int32_t dx = (bx[i] >> 8) - cx, dy = (by[i] >> 8) - cy;
       const int32_t den = dx * dx + dy * dy + 25600;
-      const int32_t tx = (-dy * 65536 - dx * 24576) / den, ty = (dx * 65536 - dy * 24576) / den;
+      const int32_t tx = (-dy * 65536 - dx * cin) / den, ty = (dx * 65536 - dy * cin) / den;
       vx += (((tx * gam) >> 8) * u4) >> 16;
       vy += (((ty * gam) >> 8) * u4) >> 16;
     }
@@ -327,21 +329,21 @@ static void step(int32_t us, bool events) {
     scoopT = 7000000 + rndi(6000) * 1000;
     const int32_t sx = (10 + rndi(44)) << 12, sy = (12 + rndi(104)) << 12;
     const int32_t rad = (Rb * 2) << 4;
-    int live = 0, lifted = 0;
+    int32_t area = 0;
     for (int i = 0; i < nb; i++) {
       if (bst[i] == 2) continue;
-      live++;
       const int32_t dx = (bx[i] - sx) >> 8, dy = (by[i] - sy) >> 8, rr = rad >> 8;
       if (dx * dx + dy * dy < rr * rr && bst[i] != 4) {
         bst[i] = 2;
         bt[i] = 0;
-        lifted++;
+      } else {
+        area += bu[i] * bu[i];
       }
     }
     scx = sx;
     scy = sy;
     srad = rad;
-    const int32_t want = nt - (live - lifted);
+    const int32_t want = ((nt << 16) - area + 65535) >> 16;
     dropN = want > 0 ? (want > 8 ? 8 : want) : 0;
     dropT = DROP_US;
   }
@@ -387,6 +389,7 @@ static void step(int32_t us, bool events) {
 static void refill(int count) {
   nt = count;
   nb = 0;
+  Rb = baseRadius();
   for (int k = 0; k < count; k++) {
     const int32_t g = 256 - rndi(256);
     const int32_t x = (2 + rndi(60)) << 12;
@@ -555,6 +558,37 @@ void draw() {
         }
       }
     }
+  }
+  // the dimple the eddy pulls in the water's surface: a dark eye on the dish with a bright ring round it
+  {
+    const int32_t kst = k4 + 256, q4 = (kst * kst) >> 10;
+    const int32_t amp = (q4 * 150) >> 8, rd = 48 + ((q4 * 112) >> 8), rd2 = rd * rd;
+    const int32_t cx = (32 << 4) + ((sinq((int32_t)(oS1 >> 22)) * 224) >> 14);
+    const int32_t cy = (64 << 4) + ((sinq((int32_t)(oS2 >> 22)) * 640) >> 14);
+    int32_t x0 = (cx - rd) >> 4, x1 = (cx + rd) >> 4, y0 = (cy - rd) >> 4, y1 = (cy + rd) >> 4;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    if (amp > 0)
+      for (int32_t y = y0; y <= y1; y++)
+        for (int32_t x = x0; x <= x1; x++) {
+          const int32_t dx = (x << 4) + 8 - cx, dy = (y << 4) + 8 - cy;
+          const int32_t t = ((dx * dx + dy * dy) << 8) / rd2;
+          if (t >= 256) continue;
+          const int kb = (y * W + x) * 3;
+          if (t < 192) {
+            const int32_t mul = 256 - (amp * (192 - t)) / 192;
+            Bd[kb] = (uint8_t)((Bd[kb] * mul) >> 8);
+            Bd[kb + 1] = (uint8_t)((Bd[kb + 1] * mul) >> 8);
+            Bd[kb + 2] = (uint8_t)((Bd[kb + 2] * mul) >> 8);
+          } else {
+            const int32_t e = t - 224, a = (amp * (32 - (e < 0 ? -e : e))) >> 6;
+            Bd[kb] = c8(Bd[kb] + a);
+            Bd[kb + 1] = c8(Bd[kb + 1] + a);
+            Bd[kb + 2] = c8(Bd[kb + 2] + a);
+          }
+        }
   }
   // the ripple a seed sends out as it lands, on the water over the dish
   for (int i = 0; i < n; i++) {
