@@ -147,11 +147,11 @@ static void background() {
         r = 50; g = 33; b = 20;
       } else if (y < 122) {
         const int32_t t = y - SHELF;
-        r = 28 + (t >> 2); g = 19 + (t >> 3); b = 12 + (t >> 3);
+        r = 34 + t; g = 23 + ((t * 5) >> 3); b = 15 + (t >> 1);
       } else if (y == 122) {
-        r = 76; g = 50; b = 30;
+        r = 104; g = 70; b = 42;
       } else {
-        r = 44; g = 29; b = 17;
+        r = 46; g = 30; b = 18;
       }
       bgpx(x, y, r < 0 ? 0 : r, g < 0 ? 0 : g, b < 0 ? 0 : b);
     }
@@ -162,10 +162,7 @@ static void background() {
       bgpx(x, y - 2, 40, 26, 12); bgpx(x + 1, y - 2, 34, 22, 10); bgpx(x, y - 1, 32, 20, 9); bgpx(x + 1, y - 1, 28, 18, 8);
     }
   for (int p = 0; p < NP; p++) {
-    const int kx = 3 + p * 5;
-    for (int k = 0; k < 2; k++) {
-      bgpx(kx + k * 2, 114, 108, 108, 112); bgpx(kx + k * 2, 115, 76, 76, 80); bgpx(kx + k * 2, 116, 52, 52, 56);
-    }
+    bgpx(3 + p * 5, 117, 14, 10, 7); bgpx(4 + p * 5, 117, 10, 7, 5);
   }
 }
 
@@ -532,11 +529,21 @@ void draw() {
   for (int i = 0; i < NP * 2; i++) {
     const int x = hx(i >> 1, i & 1);
     if (sup[i]) {
-      glow(x, 108, 170, 40, 20);
-      put(x, 108, 255, 150, 120); put(x + 1, 108, 255, 96, 70);
+      glow(x, 107, 170, 40, 20);
+      put(x, 107, 255, 178, 150); put(x + 1, 107, 255, 120, 92);
+      put(x, 108, 255, 108, 80); put(x + 1, 108, 214, 72, 50);
     } else {
-      put(x, 108, 44, 14, 10); put(x + 1, 108, 34, 11, 8);
+      put(x, 107, 92, 40, 30); put(x + 1, 107, 70, 30, 22);
+      put(x, 108, 58, 24, 18); put(x + 1, 108, 44, 18, 13);
     }
+  }
+  for (int p = 0; p < NP; p++) {
+    const int32_t sp = st[p];
+    const int ty = sp == 1 || sp == 2 ? 111 : sp == 3 ? 115 : 113;
+    const int kx = 3 + p * 5;
+    for (int y = ty + 1; y < 117; y++) { put(kx, y, 96, 96, 102); put(kx + 1, y, 62, 62, 68); }
+    if (ty == 113) { put(kx, ty, 150, 150, 156); put(kx + 1, ty, 104, 104, 110); }
+    else { put(kx, ty, 236, 236, 240); put(kx + 1, ty, 170, 170, 178); }
   }
   for (int pass = 0; pass < 2; pass++) {
     for (int i = 0; i < NP * 2; i++) {

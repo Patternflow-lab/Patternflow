@@ -16,9 +16,9 @@
 // Knob 3: Tidy. How the operators pick a pair for a call. At -1 they take any free pair and the cords cross the board diagonally into a tangle; at the opening the nearest free pair; at 1 only the pair under the lamp's own column, so the cords rise straight and calls wait their turn.
 // Knob 4: Sag. How much slack the cord weights leave. At -1 every cord runs taut and straight from its hole to its plug like a string drawn tight; at the opening a gentle belly; at 1 the cords hang straight down from their plugs and sweep along the shelf to their holes, and swing wide when they are plugged.
 //
-// The picture. A dark walnut board fills the panel above a leather keyshelf. On the board twelve columns and sixteen rows of nickel jacks each sit under a small amber line lamp. On the shelf's back edge twelve pairs of plugs stand in their holes, each pair in its own cloth colour, with a red supervisory lamp under every cord and a pair of key levers. A cord in use runs from its hole up to its plug in a jack, lit from the left with a cloth weave along it and a soft shadow on the board behind.
+// The picture. A dark walnut board fills the panel above a leather keyshelf. On the board twelve columns and sixteen rows of nickel jacks each sit under a small amber line lamp. On the shelf's back edge twelve pairs of plugs stand in their holes, each pair in its own cloth colour, with a red supervisory lamp under every cord and one key between them that the operator throws back to listen and forward to ring. A cord in use runs from its hole up to its plug in a jack, lit from the left with a cloth weave along it and a soft shadow on the board behind.
 //
-// The calls. A line that calls lights its lamp. An operator picks a free pair, lifts the front plug up and over into the calling jack, and the lamp goes out; after asking the number she lifts the back plug into the called line. The call lasts five to twenty seconds. When it ends both supervisory lamps light, and a moment later both plugs come down into their holes. A cord swings when its plug goes in and when it comes out. A lamp that waits more than three seconds starts to flash. The calls come at a rate that swells and slackens on 173- and 61-second swells, and every one to three minutes a flurry of calls comes in at once. The first update runs forty seconds of calls so the board opens busy.
+// The calls. A line that calls lights its lamp. An operator picks a free pair, lifts the front plug up and over into the calling jack, and the lamp goes out; after asking the number the operator lifts the back plug into the called line. The call lasts five to twenty seconds. When it ends both supervisory lamps light, and a moment later both plugs come down into their holes. A cord swings when its plug goes in and when it comes out. A lamp that waits more than three seconds starts to flash. The calls come at a rate that swells and slackens on 173- and 61-second swells, and every one to three minutes a flurry of calls comes in at once. The first update runs forty seconds of calls so the board opens busy.
 //
 // The device twin, cord-board.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -109,10 +109,11 @@ function background(s) {
     } else if (y === SHELF) { r = 84; g = 56; b = 32; }
     else if (y === SHELF + 1) { r = 50; g = 33; b = 20; }
     else if (y < 122) {
+      // leather, lighter toward its front edge
       const t = y - SHELF;
-      r = 28 + (t >> 2); g = 19 + (t >> 3); b = 12 + (t >> 3);
-    } else if (y === 122) { r = 76; g = 50; b = 30; }
-    else { r = 44; g = 29; b = 17; }
+      r = 34 + t; g = 23 + ((t * 5) >> 3); b = 15 + (t >> 1);
+    } else if (y === 122) { r = 104; g = 70; b = 42; }
+    else { r = 46; g = 30; b = 18; }
     BG[q] = r < 0 ? 0 : r; BG[q + 1] = g < 0 ? 0 : g; BG[q + 2] = b < 0 ? 0 : b;
   }
   const px = (x, y, r, g, b) => { const q = (y * W + x) * 3; BG[q] = r; BG[q + 1] = g; BG[q + 2] = b; };
@@ -121,12 +122,8 @@ function background(s) {
     px(x, y, 70, 68, 64); px(x + 1, y, 48, 47, 44); px(x, y + 1, 44, 43, 40); px(x + 1, y + 1, 8, 8, 9);
     px(x, y - 2, 40, 26, 12); px(x + 1, y - 2, 34, 22, 10); px(x, y - 1, 32, 20, 9); px(x + 1, y - 1, 28, 18, 8);
   }
-  for (let p = 0; p < NP; p++) {
-    const kx = 3 + p * 5;
-    for (let k = 0; k < 2; k++) {
-      px(kx + k * 2, 114, 108, 108, 112); px(kx + k * 2, 115, 76, 76, 80); px(kx + k * 2, 116, 52, 52, 56);
-    }
-  }
+  // the slot each pair's key stands in
+  for (let p = 0; p < NP; p++) { px(3 + p * 5, 117, 14, 10, 7); px(4 + p * 5, 117, 10, 7, 5); }
 }
 
 function enqueue(s, j) {
@@ -424,11 +421,22 @@ export function draw(display, params) {
   for (let i = 0; i < NP * 2; i++) {
     const x = hx(i >> 1, i & 1);
     if (s.sup[i]) {
-      glow(FB, x, 108, 170, 40, 20);
-      put(FB, x, 108, 255, 150, 120); put(FB, x + 1, 108, 255, 96, 70);
+      glow(FB, x, 107, 170, 40, 20);
+      put(FB, x, 107, 255, 178, 150); put(FB, x + 1, 107, 255, 120, 92);
+      put(FB, x, 108, 255, 108, 80); put(FB, x + 1, 108, 214, 72, 50);
     } else {
-      put(FB, x, 108, 44, 14, 10); put(FB, x + 1, 108, 34, 11, 8);
+      put(FB, x, 107, 92, 40, 30); put(FB, x + 1, 107, 70, 30, 22);
+      put(FB, x, 108, 58, 24, 18); put(FB, x + 1, 108, 44, 18, 13);
     }
+  }
+  // each pair's key: back while the operator listens for the number, forward while the called line rings
+  for (let p = 0; p < NP; p++) {
+    const st = s.st[p];
+    const ty = st === 1 || st === 2 ? 111 : st === 3 ? 115 : 113;
+    const kx = 3 + p * 5;
+    for (let y = ty + 1; y < 117; y++) { put(FB, kx, y, 96, 96, 102); put(FB, kx + 1, y, 62, 62, 68); }
+    if (ty === 113) { put(FB, kx, ty, 150, 150, 156); put(FB, kx + 1, ty, 104, 104, 110); }
+    else { put(FB, kx, ty, 236, 236, 240); put(FB, kx + 1, ty, 170, 170, 178); }
   }
   // the cords' shadows, then the cords, each pair in its own cloth
   for (let pass = 0; pass < 2; pass++) {
