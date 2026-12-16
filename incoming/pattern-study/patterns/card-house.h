@@ -187,7 +187,7 @@ static void background() {
 static void daylight() {
   const int32_t f16 = sun / 4578;
   const int32_t py = 16 * 256 + ((sinq(f16 >> 6) * 10 * 256) >> 14);
-  int32_t cl = 200 + ((sinq(cq1 >> 16) * 30 + sinq(cq2 >> 16) * 22 + sinq(cq3 >> 16) * 16) >> 14);
+  int32_t cl = 224 + ((sinq(cq1 >> 16) * 30 + sinq(cq2 >> 16) * 22 + sinq(cq3 >> 16) * 16) >> 14);
   cl = cl < 80 ? 80 : cl > 256 ? 256 : cl;
   for (int w = 0; w < 2; w++) {
     const int32_t fw = (f16 + w * 32768) & 65535;
@@ -204,14 +204,20 @@ static void daylight() {
         const int32_t u = x * 256 + 128 - px - sk;
         if (u < 0 || u >= ww) continue;
         const int32_t du = u - (ww >> 1), dv = v - (hh >> 1);
-        if ((du < 0 ? -du : du) < 160 || (dv < 0 ? -dv : dv) < 160) continue;
+        int32_t m = du < 0 ? -du : du;
+        const int32_t mv = dv < 0 ? -dv : dv;
+        if (mv < m) m = mv;
+        if (m < 96) continue;
         int32_t e = u;
         if (ww - u < e) e = ww - u;
         if (v < e) e = v;
         if (hh - v < e) e = hh - v;
-        const int32_t cov = ((e > 256 ? 256 : e) * cl) >> 8;
+        if (e > 256) e = 256;
+        if (m < 224) e = (e * (m - 96)) >> 7;
+        const int32_t fade = 256 - ((v >> 8) * 80 * 256) / hh;
+        const int32_t cov = (((e * cl) >> 8) * fade) >> 8;
         const int q = (y * W + x) * 3;
-        const int32_t r = FB[q] + ((190 * cov) >> 8), g = FB[q + 1] + ((142 * cov) >> 8), b = FB[q + 2] + ((84 * cov) >> 8);
+        const int32_t r = FB[q] + ((156 * cov) >> 8), g = FB[q + 1] + ((142 * cov) >> 8), b = FB[q + 2] + ((116 * cov) >> 8);
         FB[q] = (uint8_t)(r > 255 ? 255 : r);
         FB[q + 1] = (uint8_t)(g > 255 ? 255 : g);
         FB[q + 2] = (uint8_t)(b > 255 ? 255 : b);

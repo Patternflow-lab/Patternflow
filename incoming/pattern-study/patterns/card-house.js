@@ -142,7 +142,7 @@ function daylight(s) {
   const FB = s.FB;
   const f16 = (s.sun / 4578) | 0;
   const py = 16 * 256 + ((sinq(f16 >> 6) * 10 * 256) >> 14);
-  let cl = 200 + ((sinq(s.cq1 >> 16) * 30 + sinq(s.cq2 >> 16) * 22 + sinq(s.cq3 >> 16) * 16) >> 14);
+  let cl = 224 + ((sinq(s.cq1 >> 16) * 30 + sinq(s.cq2 >> 16) * 22 + sinq(s.cq3 >> 16) * 16) >> 14);
   cl = cl < 80 ? 80 : cl > 256 ? 256 : cl;
   for (let w = 0; w < 2; w++) {
     const fw = (f16 + w * 32768) & 65535;
@@ -158,16 +158,23 @@ function daylight(s) {
       for (let x = 0; x < W; x++) {
         const u = x * 256 + 128 - px - sk;
         if (u < 0 || u >= ww) continue;
+        // the cross of the frame, its edges soft
         const du = u - (ww >> 1), dv = v - (hh >> 1);
-        if ((du < 0 ? -du : du) < 160 || (dv < 0 ? -dv : dv) < 160) continue;
-        // a soft edge one LED wide
+        let m = du < 0 ? -du : du;
+        const mv = dv < 0 ? -dv : dv;
+        if (mv < m) m = mv;
+        if (m < 96) continue;
+        // a soft edge one LED wide, and the light fading towards the bottom of the pane
         let e = u;
         if (ww - u < e) e = ww - u;
         if (v < e) e = v;
         if (hh - v < e) e = hh - v;
-        const cov = ((e > 256 ? 256 : e) * cl) >> 8;
+        if (e > 256) e = 256;
+        if (m < 224) e = (e * (m - 96)) >> 7;
+        const fade = 256 - (((v >> 8) * 80 * 256) / hh | 0);
+        const cov = (((e * cl) >> 8) * fade) >> 8;
         const q = (y * W + x) * 3;
-        const r = FB[q] + ((190 * cov) >> 8), g = FB[q + 1] + ((142 * cov) >> 8), b = FB[q + 2] + ((84 * cov) >> 8);
+        const r = FB[q] + ((156 * cov) >> 8), g = FB[q + 1] + ((142 * cov) >> 8), b = FB[q + 2] + ((116 * cov) >> 8);
         FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = b > 255 ? 255 : b;
       }
     }
