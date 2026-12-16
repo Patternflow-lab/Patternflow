@@ -45,7 +45,7 @@ const W = 64, H = 128, NPX = W * H;
 const TICK = 16667; // the thread runs 60 ticks a second
 const WARM = 3600; // a minute run before the first frame
 const NC = 5, NS = 40; // crystals, facets each
-const SUN = [74, 60, 40]; // the stripe of sun added to the wall
+const SUN = [104, 90, 62]; // the stripe of sun added to the wall
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
 const SIN = new Int32Array(1024);

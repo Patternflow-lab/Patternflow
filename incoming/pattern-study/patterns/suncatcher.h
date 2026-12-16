@@ -48,7 +48,7 @@ constexpr int WARM = 3600;
 constexpr int NC = 5, NS = 40;
 constexpr int LGW = 16, LGH = 32, LCELL = 1280;
 constexpr int32_t LPX = LGW * LCELL * 256, LPY = LGH * LCELL * 256;
-static const int32_t SUN[3] = {74, 60, 40};
+static const int32_t SUN[3] = {104, 90, 62};
 
 // knobs, opening where the Lab opens them
 float cutK = 0.0f;
