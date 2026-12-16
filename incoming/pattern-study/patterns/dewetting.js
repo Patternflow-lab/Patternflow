@@ -84,6 +84,9 @@ for (let h = 0; h < 1024; h++) {
   COL[h * 3 + 1] = g > 255 ? 255 : g;
   COL[h * 3 + 2] = b > 255 ? 255 : b;
 }
+// each thickness's brightest channel, to leave out LEDs too dim for the panel to light
+const CMX = new Uint8Array(1024);
+for (let h = 0; h < 1024; h++) CMX[h] = Math.max(COL[h * 3], COL[h * 3 + 1], COL[h * 3 + 2]);
 // a rim seen across it, by distance from the hole's edge in 256ths of the rim width:
 // a steep wall up to its crest by q 80, flat to q 256, then falling away to the film by q 1024
 const RUP = new Int32Array(257);
@@ -99,7 +102,7 @@ for (let q = 0; q <= 256; q++) { const e = q < 150 ? 0 : q - 150; RX[q] = 256 - 
 // the waves the film's own breakup is made of, in plate coordinates (a turn is 1024)
 const SKX = [61, -44, 13, -70, 37];
 const SKY = [38, 57, -72, -9, -64];
-const DTHR = [0, 32, 64, 128, 256];
+const DTHR = [0, 32, 64, 128, 192];
 // the square root of a share in 256ths, in 256ths
 const SQB = new Int32Array(257);
 for (let b = 0; b <= 256; b++) SQB[b] = isqrt(b * 256);
@@ -127,10 +130,11 @@ function newState() {
     // one row: the nearest two holes at each LED, power distance times 256 plus the hole's slot, and the rims' noise
     R1: new Int32Array(W), R2: new Int32Array(W), RN: new Int32Array(W), rc: new Int32Array(11),
     FR: new Int32Array(W), CVR: new Int32Array(W / 2), SPR: new Int32Array(W / 2 + 1),
-    pa: -1, pb: -1, kq: 0, hab: 0, sa: 0,
-    // the liquid, thickness and cover, kept between frames: a frame works out half the rows
+    // the ridges met this frame: each pair of holes once, whichever is nearer, in 64 slots
+    PK: new Int32Array(64), PQ: new Int32Array(64), PH: new Int32Array(64), sa: 0,
+    // the liquid, thickness and cover, kept between frames: a frame works out a third of the rows
     T: new Uint16Array(NPX), L: new Uint16Array(NPX), RF: new Int32Array(H), BT: new Int32Array(H),
-    fc: 0, lastNow: 0, drawn: 0,
+    fc: 0, lastNow: 0, drawn: 0, nd: 0,
     DM: new Uint16Array(NPX), DT: new Uint16Array(NPX),
     DX: new Int32Array(ND), DY: new Int32Array(ND), DR: new Int32Array(ND), DH: new Int32Array(ND),
   };
@@ -299,17 +303,18 @@ function liquid(s, e1, e2, f) {
   } else if (e2 !== INF && e2 < 0) {
     // inside two holes: the ridge they left where they met, its width over the distance between them
     const b = e2 & 255;
-    if (a !== s.pa || b !== s.pb) {
-      s.pa = a;
-      s.pb = b;
+    const lo = a < b ? a : b, hi = a < b ? b : a;
+    const pk = lo * 256 + hi, slot = (lo * 31 + hi) & 63;
+    if (s.PK[slot] !== pk) {
+      s.PK[slot] = pk;
       const dcx = s.cx[b] - s.cx[a], dcy = s.cy[b] - s.cy[a];
       const d12 = isqrt(dcx * dcx + dcy * dcy) + 1;
       const wr = ((s.ww[a] + s.ww[b]) * 120) >> 8;
-      s.kq = Math.floor(4294967296 / (2 * d12 * (wr + 1)));
-      s.hab = s.hh[a] + s.hh[b];
+      s.PQ[slot] = Math.floor(4294967296 / (2 * d12 * (wr + 1)));
+      s.PH[slot] = s.hh[a] + s.hh[b];
     }
-    const qq = Math.floor((((e2 >> 8) - p1) * s.kq) / 16777216);
-    h = ((s.hab + f) * 180) >> 8;
+    const qq = Math.floor((((e2 >> 8) - p1) * s.PQ[slot]) / 16777216);
+    h = ((s.PH[slot] + f) * 180) >> 8;
     l = qq < 256 ? RX[qq] : 0;
   } else return 0;
   return h * 512 + l;
@@ -386,8 +391,7 @@ export function draw(display, params) {
   }
   s.na = na;
   s.sa = sa;
-  s.pa = -1;
-  s.pb = -1;
+  s.PK.fill(-1);
   // how far each row has drained into drops
   const sp0 = s.k2 < 128 ? 240 : 660; // when the film starts to break up by itself, in ticks of age
   const sp1 = (sp0 * fs) >> 8;
@@ -398,7 +402,9 @@ export function draw(display, params) {
     let bt = age > bt0 ? idiv((age - bt0) * 256, bt1) : 0;
     BT[y] = bt > 256 ? 256 : bt;
   }
-  // the liquid, every other row each frame; all of it after a jump, and any row left older than that
+  // the liquid, a row in three each frame, or in two while the plate runs fast enough that a row
+  // two frames old would show it; all of it after a jump, and any row left older than its turn
+  const nph = s.v > 48 ? 2 : 3;
   s.fc++;
   const fc = s.fc;
   const full = !s.drawn || now - s.lastNow > 4;
@@ -407,7 +413,7 @@ export function draw(display, params) {
   const R1 = s.R1, R2 = s.R2, RN = s.RN, rc = s.rc, act = s.act, FR = s.FR, CVR = s.CVR, SPR = s.SPR;
   for (let y = 0; y < H; y++) {
     if (BT[y] >= 256) continue;
-    if (!full && ((y + fc) & 1) !== 0 && RF[y] + 2 >= fc) continue;
+    if (!full && (y + fc) % nph !== 0 && fc - RF[y] < nph) continue;
     RF[y] = fc;
     rowCtx(s, y, h0, sp1);
     R1.fill(INF);
@@ -457,6 +463,17 @@ export function draw(display, params) {
       L[i] = v & 511;
     }
   }
+  // last frame's drops leave the drop layer, which is clear outside them
+  const DM = s.DM, DT = s.DT;
+  for (let d = 0; d < s.nd; d++) {
+    const cx = s.DX[d], cy = s.DY[d], rd = s.DR[d];
+    let y0 = (cy - rd) >> 4, y1 = (cy + rd) >> 4, x0 = (cx - rd) >> 4, x1 = (cx + rd) >> 4;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) DM[y * W + x] = 0;
+  }
   // the drops: on old film every 6 x 6 LED cell of the plate gathers what liquid lies at the
   // thicker of two points in it into one round drop, and the film around it drains away
   let nd = 0;
@@ -485,11 +502,10 @@ export function draw(display, params) {
       nd++;
     }
   }
-  const DM = s.DM, DT = s.DT;
-  DM.fill(0);
+  s.nd = nd;
   for (let d = 0; d < nd; d++) {
     const cx = DX[d], cy = DY[d], rd = DR[d], hd = DH[d];
-    const r2 = rd * rd;
+    const r2 = rd * rd, inv = idiv(16777216, r2); // 2^24 over r^2, so d^2 / r^2 in 256ths is a multiply
     let y0 = (cy - rd) >> 4, y1 = (cy + rd) >> 4, x0 = (cx - rd) >> 4, x1 = (cx + rd) >> 4;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
@@ -501,7 +517,7 @@ export function draw(display, params) {
         const dx = x * 16 + 8 - cx;
         const d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
-        const t = RX[idiv(d2 * 256, r2)];
+        const t = RX[(d2 * inv) >> 16];
         const i = y * W + x;
         if (t > DM[i]) { DM[i] = t; DT[i] = hd; }
       }
@@ -510,13 +526,22 @@ export function draw(display, params) {
   // the film drains from old rows, and a drop stands where it covers more than the film left
   for (let y = 0; y < H; y++) {
     const m = 256 - BT[y];
+    if (m === 0) {
+      // drained: only the drops
+      for (let x = 0, i = y * W; x < W; x++, i++) if (DM[i] !== 0) put(display, x, y, DT[i], DM[i]);
+      continue;
+    }
     for (let x = 0, i = y * W; x < W; x++, i++) {
-      let l = (L[i] * m) >> 8, h = T[i];
-      const dm = DM[i];
-      if (dm > l) { l = dm; h = DT[i]; }
-      if (h < 24 || l < 8) continue; // bare glass
-      const c = h * 3;
-      display.setPixel(x, y, (COL[c] * l) >> 8, (COL[c + 1] * l) >> 8, (COL[c + 2] * l) >> 8);
+      const l = (L[i] * m) >> 8, dm = DM[i];
+      if (dm > l) put(display, x, y, DT[i], dm);
+      else put(display, x, y, T[i], l);
     }
   }
+}
+
+// an LED of liquid h thick covering l of it; bare glass, and liquid too dim to light, stay dark
+function put(display, x, y, h, l) {
+  if (h < 24 || (CMX[h] * l) >> 8 < 10) return;
+  const c = h * 3;
+  display.setPixel(x, y, (COL[c] * l) >> 8, (COL[c + 1] * l) >> 8, (COL[c + 2] * l) >> 8);
 }

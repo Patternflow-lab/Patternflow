@@ -55,7 +55,7 @@ static const int32_t CB[11] = {60, 100, 90, 40, 10, 0, 0, 0, 0, 0, 0};
 static const int32_t MEN[7] = {300, 210, 140, 85, 45, 18, 5};
 static const int32_t SKX[5] = {61, -44, 13, -70, 37};
 static const int32_t SKY[5] = {38, 57, -72, -9, -64};
-static const int32_t DTHR[5] = {0, 32, 64, 128, 256};
+static const int32_t DTHR[5] = {0, 32, 64, 128, 192};
 static const int32_t CAPB[5] = {304, 304, 224, 160, 112};
 
 float filmK = 0.0f;
@@ -66,6 +66,7 @@ float slipK = 0.06f;
 static int32_t SIN[1024];
 static int16_t SQR[1024];
 static uint8_t COL[1024 * 3];
+static uint8_t CMX[1024];
 static int16_t RUP[257];
 static int16_t RDN[769];
 static int16_t RX[257];
@@ -109,7 +110,8 @@ static int32_t rowK[NR];
 static int32_t BT[H];
 static int32_t RF[H];
 static int32_t R1[W], R2[W], RN[W], rc[11], FR[W], CVR[W / 2], SPR[W / 2 + 1];
-static int32_t fsa = 0, na = 0, pa = -1, pb = -1, kq = 0, hab = 0, fc = 0, lastNow = 0, drawn = 0;
+static int32_t PK[64], PQ[64], PH[64];
+static int32_t fsa = 0, na = 0, fc = 0, lastNow = 0, drawn = 0, ndp = 0;
 static int32_t init = 0, acc = 0, now = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t pl = 0, v = 34, nextRow = H, stall = 256, stT = 0, stOn = 0;
@@ -118,11 +120,15 @@ static uint32_t hn = 0;
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd32() >> 16) * (uint32_t)m) >> 16); }
+// the same digits as the JavaScript's isqrt, taken without a branch on each
 static inline int32_t isqrt(int32_t n) {
   int32_t r = 0, b = 1 << 30;
   while (b > n) b >>= 2;
   while (b != 0) {
-    if (n >= r + b) { n -= r + b; r = (r >> 1) + b; } else r >>= 1;
+    const int32_t t = r + b;
+    const int32_t ge = -(int32_t)(n >= t);
+    n -= t & ge;
+    r = (r >> 1) + (b & ge);
     b >>= 2;
   }
   return r;
@@ -166,6 +172,10 @@ static void tables() {
     COL[h * 3] = (uint8_t)(r > 255 ? 255 : r);
     COL[h * 3 + 1] = (uint8_t)(g > 255 ? 255 : g);
     COL[h * 3 + 2] = (uint8_t)(b > 255 ? 255 : b);
+  }
+  for (int h = 0; h < 1024; h++) {
+    const uint8_t r = COL[h * 3], g = COL[h * 3 + 1], b = COL[h * 3 + 2];
+    CMX[h] = r > g ? (r > b ? r : b) : (g > b ? g : b);
   }
   for (int q = 0; q <= 256; q++) RUP[q] = (int16_t)(q >= 80 ? 256 : isqrt((q * 65536) / 80));
   for (int z = 0; z <= 768; z++) RDN[z] = (int16_t)((z * z * z) / 1769472);
@@ -268,7 +278,8 @@ static void reset() {
   init = 0; acc = 0; now = 0;
   pl = 0; v = 34; nextRow = H; stall = 256; stT = 0; stOn = 0;
   grT = 0; suT = 0; suOn = 0; suK = 256; suG = 256; hn = 0;
-  fsa = 0; na = 0; pa = -1; pb = -1; kq = 0; hab = 0; fc = 0; lastNow = 0; drawn = 0;
+  for (int j = 0; j < 64; j++) { PK[j] = -1; PQ[j] = 0; PH[j] = 0; }
+  fsa = 0; na = 0; fc = 0; lastNow = 0; drawn = 0; ndp = 0;
 }
 
 static void* grab(size_t bytes) { return PFMem::alloc(bytes); }
@@ -374,7 +385,7 @@ static inline int32_t filmAt(int32_t x) {
 static inline int32_t noiseAt(int32_t x) { return (SIN[(x * 170 + rc[9]) & 1023] + SIN[(rc[10] - x * 120 + 300) & 1023]) >> 9; }
 
 // the liquid at an LED from its nearest two holes and the film: thickness times 512 plus cover
-static inline int32_t liquid(int32_t e1, int32_t e2, int32_t f) {
+static inline __attribute__((always_inline)) int32_t liquid(int32_t e1, int32_t e2, int32_t f) {
   if (e1 == INF) return f * 512 + 256;
   const int32_t a = e1 & 255, p1 = e1 >> 8;
   int32_t h, l = 256;
@@ -391,17 +402,18 @@ static inline int32_t liquid(int32_t e1, int32_t e2, int32_t f) {
   } else if (e2 != INF && e2 < 0) {
     // inside two holes: the ridge they left where they met, its width over the distance between them
     const int32_t b = e2 & 255;
-    if (a != pa || b != pb) {
-      pa = a;
-      pb = b;
+    const int32_t lo = a < b ? a : b, hi = a < b ? b : a;
+    const int32_t pk = lo * 256 + hi, slot = (lo * 31 + hi) & 63;
+    if (PK[slot] != pk) {
+      PK[slot] = pk;
       const int32_t dcx = hcx[b] - hcx[a], dcy = hcy[b] - hcy[a];
       const int32_t d12 = isqrt(dcx * dcx + dcy * dcy) + 1;
       const int32_t wr = ((ww[a] + ww[b]) * 120) >> 8;
-      kq = (int32_t)(4294967296LL / (2 * d12 * (wr + 1)));
-      hab = hh[a] + hh[b];
+      PQ[slot] = (int32_t)(4294967296LL / (2 * d12 * (wr + 1)));
+      PH[slot] = hh[a] + hh[b];
     }
-    const int32_t qq = (int32_t)(((int64_t)((e2 >> 8) - p1) * kq) >> 24);
-    h = ((hab + f) * 180) >> 8;
+    const int32_t qq = (int32_t)(((int64_t)((e2 >> 8) - p1) * PQ[slot]) >> 24);
+    h = ((PH[slot] + f) * 180) >> 8;
     l = qq < 256 ? RX[qq] : 0;
   } else return 0;
   return h * 512 + l;
@@ -414,7 +426,7 @@ static int32_t pointAt(int32_t x, int32_t y, int32_t h0, int32_t sp1) {
   int32_t e1 = INF, e2 = INF;
   for (int j = 0; j < na; j++) {
     const int k = act[j];
-    if (y < by0[k] || y > by1[k] || x < bx0[k] || x > bx1[k]) continue;
+    if (((uint32_t)(y - by0[k]) > (uint32_t)(by1[k] - by0[k])) | ((uint32_t)(x - bx0[k]) > (uint32_t)(bx1[k] - bx0[k]))) continue;
     const int32_t dx = x * 16 + 8 - hcx[k], dy = y * 16 + 8 - hcy[k];
     const int32_t p = dx * dx + dy * dy - hr2[k];
     if (p > lm[k]) continue;
@@ -425,6 +437,13 @@ static int32_t pointAt(int32_t x, int32_t y, int32_t h0, int32_t sp1) {
   int32_t h = (lv >> 9) + (H - 1 - y < 7 ? MEN[H - 1 - y] : 0);
   if (h > 1023) h = 1023;
   return (h * (lv & 511)) >> 8;
+}
+
+// an LED of liquid h thick covering l of it; bare glass, and liquid too dim to light, stay dark
+static inline void put(int x, int y, int32_t h, int32_t l) {
+  if (h < 24 || ((CMX[h] * l) >> 8) < 10) return;
+  const int c = h * 3;
+  PFCanvas::setPixel(x, y, (uint8_t)((COL[c] * l) >> 8), (uint8_t)((COL[c + 1] * l) >> 8), (uint8_t)((COL[c + 2] * l) >> 8));
 }
 
 void draw() {
@@ -479,8 +498,7 @@ void draw() {
     act[na++] = (uint8_t)k;
   }
   fsa = sa;
-  pa = -1;
-  pb = -1;
+  for (int j = 0; j < 64; j++) PK[j] = -1;
   // how far each row has drained into drops
   const int32_t sp0 = k2 < 128 ? 240 : 660;
   const int32_t sp1 = (sp0 * fs) >> 8;
@@ -490,14 +508,15 @@ void draw() {
     const int32_t bt = age > bt0 ? ((age - bt0) * 256) / bt1 : 0;
     BT[y] = bt > 256 ? 256 : bt;
   }
-  // the liquid, every other row each frame; all of it after a jump, and any row left older than that
+  // the liquid, a row in three each frame, or in two while the plate runs fast; all of it after a jump
+  const int32_t nph = v > 48 ? 2 : 3;
   fc++;
   const bool full = !drawn || now - lastNow > 4;
   drawn = 1;
   lastNow = now;
   for (int y = 0; y < H; y++) {
     if (BT[y] >= 256) continue;
-    if (!full && ((y + fc) & 1) != 0 && RF[y] + 2 >= fc) continue;
+    if (!full && (y + fc) % nph != 0 && fc - RF[y] < nph) continue;
     RF[y] = fc;
     rowCtx(y, h0, sp1);
     for (int x = 0; x < W; x++) { R1[x] = INF; R2[x] = INF; }
@@ -558,6 +577,16 @@ void draw() {
       L[i] = (uint16_t)(lv & 511);
     }
   }
+  // last frame's drops leave the drop layer, which is clear outside them
+  for (int d = 0; d < ndp; d++) {
+    const int32_t cx = DX[d], cy = DY[d], rd = DR[d];
+    int y0 = (cy - rd) >> 4, y1 = (cy + rd) >> 4, x0 = (cx - rd) >> 4, x1 = (cx + rd) >> 4;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) DM[y * W + x] = 0;
+  }
   // the drops: on old film every 6 x 6 LED cell of the plate gathers what liquid lies at the
   // thicker of two points in it into one round drop, and the film around it drains away
   int nd = 0;
@@ -585,10 +614,10 @@ void draw() {
       nd++;
     }
   }
-  for (int i = 0; i < NPX; i++) DM[i] = 0;
+  ndp = nd;
   for (int d = 0; d < nd; d++) {
     const int32_t cx = DX[d], cy = DY[d], rd = DR[d], hdr = DH[d];
-    const int32_t r2 = rd * rd;
+    const int32_t r2 = rd * rd, inv = 16777216 / r2;
     int y0 = (cy - rd) >> 4, y1 = (cy + rd) >> 4, x0 = (cx - rd) >> 4, x1 = (cx + rd) >> 4;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
@@ -600,7 +629,7 @@ void draw() {
         const int32_t dx = x * 16 + 8 - cx;
         const int32_t d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
-        const int32_t t = RX[(d2 * 256) / r2];
+        const int32_t t = RX[(d2 * inv) >> 16];
         const int i = y * W + x;
         if (t > DM[i]) { DM[i] = (uint16_t)t; DT[i] = (uint16_t)hdr; }
       }
@@ -609,13 +638,14 @@ void draw() {
   // the film drains from old rows, and a drop stands where it covers more than the film left
   for (int y = 0; y < H; y++) {
     const int32_t m = 256 - BT[y];
+    if (m == 0) {
+      for (int x = 0, i = y * W; x < W; x++, i++) if (DM[i] != 0) put(x, y, DT[i], DM[i]);
+      continue;
+    }
     for (int x = 0, i = y * W; x < W; x++, i++) {
-      int32_t l = ((int32_t)L[i] * m) >> 8, h = T[i];
-      const int32_t dm = DM[i];
-      if (dm > l) { l = dm; h = DT[i]; }
-      if (h < 24 || l < 8) continue;
-      const int c = h * 3;
-      PFCanvas::setPixel(x, y, (uint8_t)((COL[c] * l) >> 8), (uint8_t)((COL[c + 1] * l) >> 8), (uint8_t)((COL[c + 2] * l) >> 8));
+      const int32_t l = ((int32_t)L[i] * m) >> 8, dm = DM[i];
+      if (dm > l) put(x, y, DT[i], dm);
+      else put(x, y, T[i], l);
     }
   }
   PFCanvas::present();
