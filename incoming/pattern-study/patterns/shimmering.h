@@ -10,12 +10,14 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer and nothing is allocated after setup(). setup()
-// lays out the bees, finds each one's nearest twelve, and builds four
-// per-LED tables (which bee covers the LED, where on its body, what lies
-// under it, and the light), about 34 KB taken once with PFMem. Each LED then
-// costs four table reads, a blend of two colours by the bee's lift, two sine
-// reads for the leaf light and a multiply. A 10 ms step walks the bees once
-// to count on the risen ones, and a risen bee pushes its neighbours once.
+// lays out the bees, finds each one's nearest twelve, and builds six per-LED
+// tables (which bee covers the LED, where on its body, what lies under it,
+// the light, the light on the bee, and what shows where no bee does), about
+// 72 KB of the 111 KB it takes once with PFMem. Each LED then costs three or
+// four table reads, its colour read from a table by the bee's step of the
+// lift, and four multiplies. The leaf light and the five sunflecks are worked
+// out once for each pair of rows at every fourth LED. A 10 ms step walks the
+// bees three times, and a risen bee pushes its neighbours once.
 
 #pragma once
 #include <Arduino.h>
@@ -46,7 +48,7 @@ constexpr int GX = 8;
 constexpr int GY = 16;
 constexpr int32_t PH_ACT = 40;
 constexpr int32_t PH_END = 112;
-constexpr int32_t FIRE = 5;
+constexpr int32_t FIRE = 4;
 constexpr int NHMAX = 4;
 
 // knobs, opening where the Lab opens them
