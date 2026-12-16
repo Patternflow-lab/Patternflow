@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Parastichy
 // Family:  phyllotaxis
-// Idea:    New buds appear one at a time on the rim of a growing tip, each in the gap where the buds already there crowd it least, and the stem carries them down as it grows, so spirals assemble themselves from that one rule; whenever the budding quickens or slows the spirals change their count between neighbouring Fibonacci numbers, and far down the stem the old scales open into glowing cups.
+// Idea:    New buds appear on the rim of a growing tip, each in the gap where the buds already there crowd it least, and the stem carries them down as it grows, so spirals assemble themselves from that one rule and re-form with a new count whenever the budding quickens or slows; far down the stem the old scales lift apart and glow inside.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Budding=-1..1, Whorl=0..4, Bloom=-1..1, Stray=-1..1
 //
-// Knob 1: Budding. How much stem grows between one bud and the next, so how big the scales are and how many spirals wind round. At -1 the buds come thick and small and the column is wound with many fine spirals; at the opening, 0, eight and thirteen spirals cross; at 1 the buds come seldom, the scales are wide and only two or three spirals are left.
-// Knob 2: Whorl. How many buds the tip makes at once, spaced evenly round it: one at 0, so a single spiral of buds, two, three at the opening, four, five at 4. More at once winds the column in that many interleaved spirals or stacks the buds in rings.
-// Knob 3: Bloom. How far down the stem the old scales ripen and open. At -1 no scale opens on the panel; at the opening the lower third turns gold and opens into cups that glow from inside; at 1 they open soon after they bud.
-// Knob 4: Stray. How far each bud lands from the gap the rule found. At -1 the lattice is perfect; at the opening it is a living lattice with a slip now and then; at 1 the buds land loosely, spirals break and mend in patches.
+// Knob 1: Budding. How much stem grows between one budding and the next, so how big the scales are and how many spirals wind round. At -1 the scales come at two thirds the size and twelve to twenty-seven spirals cross; at the opening, 0, between nine and eighteen; at 1 the scales are twice the size and three to nine spirals are left.
+// Knob 2: Whorl. How many buds the tip makes at once, spaced evenly round it: one at 0, two, three at the opening, four, five at 4. Every spiral count is a multiple of it, so three at once winds the column in sets of three and five at once in sets of five.
+// Knob 3: Bloom. How far down the stem the old scales ripen and open. At -1 only the foot of the stem turns gold and no scale opens; at the opening the lower third goes bronze and each scale there lifts off the one below and glows inside; at 1 they open from a third of the way down.
+// Knob 4: Stray. How far each bud lands from the gap the rule found. At -1 the lattice is perfect; at the opening a bud lands up to a quarter of a spacing off and the spirals slip now and then; at 1 up to half a spacing, so the spirals break and mend in patches.
 //
-// The column. A stem 64 LEDs across stands the height of the panel, lit from the upper left, its tip above the top edge. Every scale is the patch of stem nearer its bud than any other, drawn as a dome with a dark seam round it.
+// The column. A stem 56 LEDs across stands the height of the panel with 4 dark LEDs either side, lit from the upper left, its tip above the top edge. Each scale is a dome two thirds of the spacing it budded at, and every older scale lies over the base of the younger ones above it, so only their rounded tops show, as on an artichoke.
 //
-// Time. The stem grows 4 LEDs a second, so a bud takes about 40 s to cross the panel. The budding wanders on its own, about one part in four, on two slow cycles of 98 s and 268 s, so the spiral count changes every minute or two and the change rides down the stem. Turning Budding or Whorl makes the stem surge for a few seconds so the new spirals reach the bottom sooner.
+// Time. The stem grows 4 LEDs a second, so a bud takes about 35 s to cross the panel. The budding wanders on its own, about a third either way, on two slow cycles of 65 s and 179 s. A scale keeps the size it budded at, so zones of big and small scales ride down the stem and the spirals re-form where one zone meets the next. Turning Budding or Whorl makes the stem surge for a few seconds so the new spirals reach the bottom sooner.
 //
-// The device twin, parastichy.h, draws the same frames: everything below is integer arithmetic on tables built from integers at load, the clocks count microseconds, and every random number is one 32-bit draw.
+// The device twin, parastichy.h, draws the same frames: everything below is integer arithmetic on tables built from integers at load, the clocks count microseconds, every random number is one 32-bit draw, and each frame redraws every other row.
 
 const W = 64, H = 128, NPX = W * H;
 const MAXB = 2048, MASK = MAXB - 1;
@@ -125,7 +125,7 @@ const CSH = new Int32Array(W);
 for (let x = 0; x < W; x++) {
   const e = 2 * x - 63;
   if (e > 2 * SR || e < -2 * SR) continue;
-  const t = Math.floor((e * 8192) / SR);
+  const t = ((e * 8192) / SR) | 0; // toward zero, as C divides
   const c14 = isqrt(268435456 - t * t);
   const v = (LX * (t >> 6) + LZ * (c14 >> 6)) >> 8;
   CSH[x] = 56 + Math.floor(((v < 0 ? 0 : v) * 200) / 213); // 213 is the light's length
