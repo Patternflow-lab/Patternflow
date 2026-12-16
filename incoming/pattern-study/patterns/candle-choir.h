@@ -67,7 +67,7 @@ static const int32_t SIDE[3] = {256, 214, 140};
 static const int32_t WAX[4][3] = {
     {232, 212, 172},  // ivory
     {226, 158, 66},   // honey
-    {214, 210, 202},  // white
+    {200, 196, 188},  // white
     {150, 38, 30},    // oxblood
 };
 static const int32_t KEYS[7][4] = {
@@ -619,7 +619,7 @@ void draw() {
           for (int side = 0; side < 3; side++) {
             const int32_t x = x0 + 3 * c + side;
             if (x < 0 || x >= W) continue;
-            int32_t l = ((gsr[x] * 3) >> 5) + tg;
+            int32_t l = ((gsr[x] * 3) >> 5) + tg + 30;
             if (y == ct) l += lit >> 1;
             if (l > 300) l = 300;
             l = (l * SIDE[side]) >> 8;

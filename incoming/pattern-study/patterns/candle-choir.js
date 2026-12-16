@@ -135,7 +135,7 @@ const SIDE = [256, 214, 140];
 const WAX = [
   [232, 212, 172],
   [226, 158, 66],
-  [214, 210, 202],
+  [200, 196, 188],
   [150, 38, 30],
 ];
 
@@ -534,7 +534,7 @@ export function draw(display, params) {
           for (let side = 0; side < 3; side++) {
             const x = x0 + 3 * c + side;
             if (x < 0 || x >= W) continue;
-            let l = ((gsr[x] * 3) >> 5) + tg;
+            let l = ((gsr[x] * 3) >> 5) + tg + 30;
             if (y === ct) l += lit >> 1;
             if (l > 300) l = 300;
             l = (l * SIDE[side]) >> 8;
