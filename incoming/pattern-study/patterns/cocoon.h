@@ -390,9 +390,10 @@ static void stepCell(int c, int32_t us) {
     }
   } else {
     C.timer += us;
-    C.slide = (C.timer * 256) / 2400000;
-    if (C.slide > 256) C.slide = 256;
-    C.fl = 256 - C.slide;
+    int32_t sl = (C.timer * 256) / 2400000;
+    if (sl > 256) sl = 256;
+    C.slide = (sl * sl) >> 8;  // slow off the floss, then away
+    C.fl = 256 - sl;
     if (C.timer >= 2400000) newCell(c);
   }
 }
