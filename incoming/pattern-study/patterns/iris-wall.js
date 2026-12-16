@@ -91,19 +91,23 @@ for (let t = 0; t < 256; t++) {
   BRASS[t * 3 + 2] = (((t * t) >> 8) * 60) >> 8;
 }
 
-// per-LED offsets inside an iris's box: distance in Q4 LEDs and angle in 1024ths
-function offsets(B) {
-  const R = new Int32Array(B * B), A = new Int32Array(B * B);
+// per-LED offsets inside an iris's box: distance in Q4 LEDs, angle in 1024ths, and how dark a blade is there
+function offsets(B, RH) {
+  const R = new Int32Array(B * B), A = new Int32Array(B * B), S = new Int32Array(B * B);
   for (let by = 0; by < B; by++) for (let bx = 0; bx < B; bx++) {
     const dx = 2 * bx + 1 - B, dy = 2 * by + 1 - B; // half LEDs
     R[by * B + bx] = isqrt((dx * dx + dy * dy) * 64);
     let best = 0, bv = -2147483647;
     for (let a = 0; a < 1024; a++) { const d = dx * cosq(a) + dy * sinq(a); if (d > bv) { bv = d; best = a; } }
     A[by * B + bx] = best;
+    S[by * B + bx] = 300 - idiv(R[by * B + bx] * 100, RH);
   }
-  return { R, A };
+  return { R, A, S };
 }
-const OB = offsets(16), OS = offsets(8);
+const OB = offsets(16, BIG.RH), OS = offsets(8, SML.RH);
+// the hole's edge in each blade's span, by angle across the span, for the blade count drawn last
+const RCN = new Int32Array(1024);
+let rcn = 0;
 // the rim's light from the upper left by angle
 const RIM = new Int32Array(1024);
 for (let a = 0; a < 1024; a++) RIM[a] = 120 + ((-sinq(a + 128) * 100) >> 14);
@@ -122,7 +126,7 @@ function newState() {
     aW: 0, aC1: 0, aC2: 0, aX: 0, aY: 0, aG: 0,
     // this frame's sky
     thr: 150, cg: 700, cdark: 150, gold: 0, sx: 0, sy: 0, sv: 0,
-    GR: new Int32Array(33 * 65), GG: new Int32Array(33 * 65), GB: new Int32Array(33 * 65),
+    GR: new Int32Array(17 * 33), GG: new Int32Array(17 * 33), GB: new Int32Array(17 * 33),
     BG: new Uint8Array(NPX * 3), FB: new Int32Array(NPX * 3),
   };
   let k = 0;
@@ -132,12 +136,22 @@ function newState() {
   return s;
 }
 
-// the graphite plate, lit a little from the room below and to the left
+// the graphite plate, lit a little from the room below and to the left, and the brass rings on it
 function background(s) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const q = (y * W + x) * 3;
     const l = 12 + ((y * 8) >> 7) + (((64 - x) * 4) >> 6);
     s.BG[q] = l; s.BG[q + 1] = l + 2; s.BG[q + 2] = l + 7;
+  }
+  for (let i = 0; i < NI; i++) {
+    const T = s.big[i] ? BIG : SML, O = s.big[i] ? OB : OS;
+    const B = T.B, x0 = s.cx[i] - (B >> 1), y0 = s.cy[i] - (B >> 1);
+    for (let by = 0; by < B; by++) for (let bx = 0; bx < B; bx++) {
+      const x = x0 + bx, y = y0 + by, e = by * B + bx;
+      if (x < 0 || y < 0 || x >= W || y >= H || O.R[e] < T.RH || O.R[e] >= T.RO) continue;
+      const q = (y * W + x) * 3, t = RIM[O.A[e]];
+      s.BG[q] = BRASS[t * 3]; s.BG[q + 1] = BRASS[t * 3 + 1]; s.BG[q + 2] = BRASS[t * 3 + 2];
+    }
   }
 }
 
@@ -301,11 +315,11 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
 
-// the sky on a grid two LEDs apart, from the latest tick
+// the sky on a grid four LEDs apart, from the latest tick
 function skyGrid(s) {
   let g = 0;
-  for (let gy = 0; gy < 65; gy++) for (let gx = 0; gx < 33; gx++) {
-    sky(s, gx * 2, gy * 2);
+  for (let gy = 0; gy < 33; gy++) for (let gx = 0; gx < 17; gx++) {
+    sky(s, gx * 4, gy * 4);
     s.GR[g] = SR; s.GG[g] = SG; s.GB[g] = SB; g++;
   }
 }
@@ -318,6 +332,7 @@ export function draw(display, params) {
   skyGrid(s);
   const n = s.nb;
   const tw = idiv(512, n);
+  if (rcn !== n) { rcn = n; for (let u = 0; u < 1024; u++) RCN[u] = cosq(idiv(u - 512, n)); }
   // the sun, when it sits behind a hole
   let sunI = -1, sunTh = 0;
   const sxl = s.sx >> 8, syl = s.sy >> 8;
@@ -330,31 +345,23 @@ export function draw(display, params) {
     for (let by = 0; by < B; by++) {
       const y = y0 + by;
       if (y < 0 || y >= H) continue;
-      const fy = (2 * y + 1) & 3, gy = (2 * y + 1) >> 2;
+      const fyq = ((2 * y + 1) & 7) * 32, gy = (2 * y + 1) >> 3;
       for (let bx = 0; bx < B; bx++) {
         const x = x0 + bx;
         if (x < 0 || x >= W) continue;
         const e = by * B + bx;
         const rq = O.R[e];
-        if (rq >= T.RO) continue;
+        if (rq >= T.RH) continue; // the ring and the plate, drawn at load
         const q = (y * W + x) * 3;
         const a = O.A[e];
-        if (rq >= T.RH) {
-          // the brass ring
-          const t = RIM[a];
-          FB[q] = BRASS[t * 3]; FB[q + 1] = BRASS[t * 3 + 1]; FB[q + 2] = BRASS[t * 3 + 2];
-          continue;
-        }
-        const u = ((a - th) * n) & 1023;
-        const rc = (rq * cosq(idiv(u - 512, n))) >> 14;
+        const an = (a - th) * n;
+        const rc = (rq * RCN[an & 1023]) >> 14;
         // how much of the LED the hole covers, over one LED of edge
         const cov = clamp((ri - rc + 8) << 4, 0, 256);
         let r = 0, g = 0, b = 0;
         if (cov < 256) {
           // a blade: its shade across its width, darker toward the housing, lit along the hole's edge
-          const v = (a - th) * n + (rq - ri) * CURL;
-          let t = BLADE[v & 1023];
-          t = (t * (300 - idiv(rq * 100, T.RH))) >> 8;
+          const t = (BLADE[(an + (rq - ri) * CURL) & 1023] * O.S[e]) >> 8;
           r = STEEL[t * 3]; g = STEEL[t * 3 + 1]; b = STEEL[t * 3 + 2];
           const ed = rc - ri;
           if (ed < 24) {
@@ -364,8 +371,8 @@ export function draw(display, params) {
         }
         if (cov > 0) {
           // the sky through the hole
-          const fx = ((2 * x + 1) & 3) * 64, gx = (2 * x + 1) >> 2;
-          const g0 = gy * 33 + gx, g1 = g0 + 33, fyq = fy * 64;
+          const fx = ((2 * x + 1) & 7) * 32, gx = (2 * x + 1) >> 3;
+          const g0 = gy * 17 + gx, g1 = g0 + 17;
           const r0 = GR[g0] + (((GR[g0 + 1] - GR[g0]) * fx) >> 8), r1 = GR[g1] + (((GR[g1 + 1] - GR[g1]) * fx) >> 8);
           const c0 = GG[g0] + (((GG[g0 + 1] - GG[g0]) * fx) >> 8), c1 = GG[g1] + (((GG[g1 + 1] - GG[g1]) * fx) >> 8);
           const b0 = GB[g0] + (((GB[g0 + 1] - GB[g0]) * fx) >> 8), b1 = GB[g1] + (((GB[g1 + 1] - GB[g1]) * fx) >> 8);
