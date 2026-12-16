@@ -244,8 +244,8 @@ static void spawn(int j, int b) {
 static void tick() {
   now++;
   for (int k = 0; k < 3; k++) ph[k] = (ph[k] + LSP[k]) & 65535;
-  ph[3] = (ph[3] + 97) & 65535;
-  ph[4] = (ph[4] + 233) & 65535;
+  ph[3] = (ph[3] + 139) & 65535;
+  ph[4] = (ph[4] + 311) & 65535;
   ph[5] = (ph[5] + 37) & 65535;
   const int32_t env = 96 + ((160 * (16384 + sn(ph[5] >> 6))) >> 15);
   const int32_t sway = (((380 * sn(ph[3] >> 6) + 170 * sn(ph[4] >> 6)) >> 14) * env) >> 8;
@@ -431,6 +431,7 @@ void draw() {
   const int32_t TL = 24 + ((f3 * 376) >> 9);
   const int32_t tmin = TL / 5 + 1;
   const int32_t dw = DW[k2 >> 8];
+  const bool sharp = fr < 128;
   for (int j = 0; j < NS; j++) {
     const int32_t oy = yy[j];
     if (oy < -(80 << 8) || oy > (H + 80) << 8) continue;
@@ -448,7 +449,8 @@ void draw() {
         const int32_t step = ST[i] > tmin ? ST[i] : tmin;
         const int32_t ns = TL / step;
         g = (g * 24) / (20 + 11 * ns);
-        splat(i, a, g, k, oy);
+        if (sharp) dot(i, a, g << 1, k, oy);
+        else splat(i, a, g, k, oy);
         for (int32_t d = step; d <= TL; d += step) {
           const int32_t gt = (g * (TL - d + 16)) / (TL + 16);
           const int32_t p = a + d, q = a - d;

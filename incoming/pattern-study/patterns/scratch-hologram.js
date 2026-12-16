@@ -225,8 +225,8 @@ function tick(s) {
   s.now++;
   // the lamps sway together, now near the middle and now wide, and each wanders a little on its own
   for (let k = 0; k < 3; k++) s.ph[k] = (s.ph[k] + LSP[k]) & 65535;
-  s.ph[3] = (s.ph[3] + 97) & 65535;
-  s.ph[4] = (s.ph[4] + 233) & 65535;
+  s.ph[3] = (s.ph[3] + 139) & 65535;
+  s.ph[4] = (s.ph[4] + 311) & 65535;
   s.ph[5] = (s.ph[5] + 37) & 65535;
   const env = 96 + ((160 * (16384 + sn(s.ph[5] >> 6))) >> 15);
   const sway = (((380 * sn(s.ph[3] >> 6) + 170 * sn(s.ph[4] >> 6)) >> 14) * env) >> 8;
@@ -379,6 +379,8 @@ export function draw(display, params) {
   const TL = 24 + ((f3 * 376) >> 9);
   const tmin = idiv(TL, 5) + 1;
   const dw = DW[s.k2 >> 8];
+  // clear bulbs below the middle of the lower half make each glint a sharp point
+  const sharp = fr < 128;
   // the glints, each drawn out along its arc by the size of the lamp
   for (let j = 0; j < NS; j++) {
     const oy = s.y[j];
@@ -398,7 +400,8 @@ export function draw(display, params) {
         const step = s.st[i] > tmin ? s.st[i] : tmin;
         const ns = idiv(TL, step);
         g = idiv(g * 24, 20 + 11 * ns);
-        splat(s, i, a, g, k, oy, a3);
+        if (sharp) dot(s, i, a, g << 1, k, oy, a3);
+        else splat(s, i, a, g, k, oy, a3);
         for (let d = step; d <= TL; d += step) {
           const gt = idiv(g * (TL - d + 16), TL + 16);
           const p = a + d, q = a - d;
