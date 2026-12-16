@@ -74,16 +74,18 @@ static int32_t CN[W];
 static uint8_t LS[NID], LB[NID], LM[NID];
 static uint32_t PA[NSP], PB[NSP];
 static int32_t FA[NSP], FB[NSP], SX[NSP], SD[NSP];
+static int32_t SJ[NSP], SO[NSP], SN[NSP], SY0[NSP], SY1[NSP];
 static int32_t VA[128], INV[128];
 
 static int init = 0;
 static int32_t acc = 0;
 static uint32_t T = 0;
 static int32_t fp = 0;
-static int32_t nid = 0, nsp = 2, rr = 0, bag = 0, avn = 0;
-static int32_t av = 0, aj = 0, adir = 1, apx = 0, afoot = 0, af = 0, ak = 0, anext = 0, aida = 0, aidb = 0;
-static int32_t atv = 1792, asg = 0, avk = 64, at = 0;
-static int32_t dr = 0, dx0 = 32, dtk = 0, dc = 0, dopen = 0;
+static int32_t nid = 0, nsp = 2, bag = 0, avn = 0;
+// each spout's avalanche: 0 none, 1 the sheet runs down, 2 the step climbs back, 3 a pause
+static int32_t AV[NSP], AD[NSP], AX[NSP], AFT[NSP], AF[NSP], AK[NSP], AN[NSP], AIA[NSP], AIB[NSP];
+static int32_t ATV[NSP], ASG[NSP], AVK[NSP], AT[NSP];
+static int32_t dr = 0, dx0 = 32, dtk = 0, dc = 0, dopen = 0, dh = 0, hv = 0;
 static int32_t gk = -9999;
 static int32_t k1 = 0, k3 = 0, k4 = 15;
 
@@ -161,12 +163,13 @@ static int32_t newId(int32_t sp) {
   return id;
 }
 
-// where the spouts stand: spread along the top, each wandering in a third of its share
+// where the spouts stand: spread along the top, each set off its share's middle by up to a third
+// of the share for as long as one bag lasts, and wandering in nearly a third of it
 static void spouts() {
   const int32_t n = nsp;
   for (int j = 0; j < n; j++) {
-    const int32_t c = (2 * j + 1) * 32 * 256 / n;
-    const int32_t amp = 64 * 82 / n;
+    const int32_t c = (2 * j + 1) * 32 * 256 / n + 64 * SJ[j] / n;
+    const int32_t amp = 64 * 77 / n;
     const int32_t w = 3 * sin16((int32_t)((PA[j] >> 16) & 65535)) + 2 * sin16((int32_t)((PB[j] >> 16) & 65535));
     int32_t x = c + amp * w / (5 * 16384);
     x = x < 512 ? 512 : x > 15872 ? 15872 : x;
@@ -212,41 +215,42 @@ static void drain() {
 }
 
 // lay an avalanche's pair at one column
-static void deposit(int x) {
-  const int32_t px = apx;
+static void deposit(int j, int x) {
+  const int32_t px = AX[j], atv = ATV[j];
   const int32_t dx = x < px ? px - x : x - px;
   const int32_t ap = top(px);
   int32_t lb = ap + (atv >> 1) - SLQ * dx;
   if (lb > HMAX) lb = HMAX;
   const int32_t S = top(x);
   if (lb <= S + 8) return;
-  const int32_t span = afoot > px ? afoot - px : px - afoot;
+  const int32_t span = AFT[j] > px ? AFT[j] - px : px - AFT[j];
   const int32_t u = span ? dx * 256 / span : 0;
-  int32_t fa = 128 + ((asg * (128 - u)) >> 8);
+  int32_t fa = 112 + ((ASG[j] * (128 - u)) >> 8);
   fa = fa < 0 ? 0 : fa > 256 ? 256 : fa;
   // an avalanche carries only so much: a hollow fills over several
   if (lb - S > atv + (atv >> 1)) lb = S + atv + (atv >> 1);
   const int32_t d = lb - S;
   const int32_t la = S + ((d * fa) >> 8);
-  if (la > S + 8) push(x, la, aida);
-  if (lb > (la > S + 8 ? la : S) + 8) push(x, lb, aidb);
+  if (la > S + 8) push(x, la, AIA[j]);
+  if (lb > (la > S + 8 ? la : S) + 8) push(x, lb, AIB[j]);
 }
 
-static void newBag() { bag = (bag + 1 + rndi(NB - 1)) % NB; }
+static void newBag() {
+  bag = (bag + 1 + rndi(NB - 1)) % NB;
+  for (int j = 0; j < NSP; j++) SJ[j] = rndi(180) - 90;
+}
 
-// start an avalanche from the next spout, down the flank it did not take last time
-static void start() {
-  const int32_t j = rr % nsp;
-  rr = (rr + 1) % nsp;
+// start an avalanche under spout j, down the flank it did not take last time
+static void start(int j) {
   int32_t dir = SD[j];
   SD[j] = -dir;
   const int32_t px = SX[j] >> 8;
   if (px + dir < 0 || px + dir >= W) dir = -dir;
-  aj = j;
-  adir = dir;
-  apx = px;
-  asg = k1 < 0 ? -k1 : 0;
-  atv = k3 <= 0 ? 1792 + ((k3 * 1024) >> 8) : 1792 + ((k3 * 1280) >> 8);
+  const int32_t atv = k3 <= 0 ? 1792 + ((k3 * 1024) >> 8) : 1792 + ((k3 * 1280) >> 8);
+  AD[j] = dir;
+  AX[j] = px;
+  ASG[j] = k1 < 0 ? -k1 : 0;
+  ATV[j] = atv;
   const int32_t ap = top(px);
   int32_t foot = px;
   for (int32_t x = px + dir; x >= 0 && x < W; x += dir) {
@@ -254,17 +258,50 @@ static void start() {
     if (ap + (atv >> 1) - SLQ * dx <= top(x) + 8) break;
     foot = x;
   }
-  afoot = foot;
-  aida = newId(0);
-  aidb = newId(1);
-  af = px << 8;
-  anext = foot;
-  avk = 40 + rndi(28);
-  av = 1;
+  AFT[j] = foot;
+  AIA[j] = newId(0);
+  AIB[j] = newId(1);
+  AF[j] = px << 8;
+  AN[j] = foot;
+  AVK[j] = 64 + rndi(48);
+  AV[j] = 1;
   avn++;
-  if (avn >= 48) {
+  if (avn >= 80) {
     avn = 0;
     newBag();
+  }
+}
+
+// one tick of spout j's avalanche
+static void avalanche(int j) {
+  const int32_t a = AV[j];
+  if (a == 0) {
+    if (SO[j]) start(j);
+  } else if (a == 1) {
+    const int32_t dir = AD[j], ft = AFT[j] << 8;
+    AF[j] += dir * VF;
+    if ((dir > 0 && AF[j] >= ft) || (dir < 0 && AF[j] <= ft)) {
+      AF[j] = ft;
+      AK[j] = ft;
+      AV[j] = 2;
+    }
+  } else if (a == 2) {
+    const int32_t dir = AD[j];
+    AK[j] -= dir * AVK[j];
+    for (;;) {
+      const int32_t nx = AN[j];
+      const bool reached = dir > 0 ? (nx << 8) >= AK[j] : (nx << 8) <= AK[j];
+      if (!reached) break;
+      deposit(j, nx);
+      if (nx == AX[j]) {
+        AV[j] = 3;
+        AT[j] = 10 + rndi(24);
+        break;
+      }
+      AN[j] = nx - dir;
+    }
+  } else {
+    if (--AT[j] <= 0) AV[j] = 0;
   }
 }
 
@@ -284,23 +321,62 @@ static void tick() {
     PB[j] += (uint32_t)FB[j];
   }
   spouts();
+  // a spout now and then runs dry for a while, as long as another still pours
+  int on = 0;
+  for (int j = 0; j < nsp; j++) on += SO[j];
+  if (on == 0) {
+    SO[0] = 1;
+    SY0[0] = 0;
+    SY1[0] = 0;
+  }
+  for (int j = 0; j < nsp; j++) {
+    if (--SN[j] <= 0) {
+      if (SO[j]) {
+        int others = 0;
+        for (int k = 0; k < nsp; k++)
+          if (k != j && SO[k]) others++;
+        if (others > 0) {
+          SO[j] = 0;
+          SN[j] = 360 + rndi(900);
+        } else {
+          SN[j] = 600 + rndi(1800);
+        }
+      } else {
+        SO[j] = 1;
+        SN[j] = 1200 + rndi(2400);
+        SY0[j] = 0;
+        SY1[j] = 0;
+      }
+    }
+    // the stream's head falls from the spout, and its tail follows when the spout stops
+    if (SO[j]) {
+      SY1[j] += 384;
+      if (SY1[j] > 32768) SY1[j] = 32768;
+    } else {
+      SY0[j] += 384;
+      if (SY0[j] > 32768) SY0[j] = 32768;
+    }
+  }
   fp = (int32_t)((uint32_t)fp + (uint32_t)VF);
   // the gate
   const int32_t q = k4;
-  const int32_t hon = q > 0 ? 27648 - ((q * 9216) >> 8) : 27648 - ((q * 2048) >> 8);
-  const int32_t hoff = hon - (q > 0 ? 17920 - ((q * 17408) >> 8) : 17920);
+  const int32_t hon = (q > 0 ? 29696 - ((q * 9216) >> 8) : 29696 - ((q * 1024) >> 8)) - hv;
+  const int32_t hoff = hon - (q > 0 ? 15360 - ((q * 14848) >> 8) : 15360) - dh;
   const int32_t mh = maxTop();
   if (!dr && mh >= hon) {
     dr = 1;
     if (dc > 300 || dopen == 0) dx0 = 10 + rndi(44);
+    dh = q > 0 ? (rndi(36 * 256) * (256 - q)) >> 8 : rndi(36 * 256);
     dopen = 1;
     dtk = 0;
-  } else if (dr && mh <= hoff) {
+  } else if (dr && top(dx0) <= hoff) {
     dr = 0;
     if (dtk > 240) {
       newBag();
       avn = 0;
     }
+    // the next fill stops at a height of its own
+    hv = q > 0 ? (rndi(20 * 256) * (256 - q)) >> 8 : rndi(20 * 256);
     dc = 0;
   }
   if (dr) {
@@ -309,33 +385,8 @@ static void tick() {
   } else {
     dc++;
   }
-  // the avalanche
-  if (av == 0) {
-    start();
-  } else if (av == 1) {
-    af += adir * VF;
-    if ((adir > 0 && af >= afoot << 8) || (adir < 0 && af <= afoot << 8)) {
-      af = afoot << 8;
-      ak = afoot << 8;
-      av = 2;
-    }
-  } else if (av == 2) {
-    ak -= adir * avk;
-    for (;;) {
-      const int32_t nx = anext;
-      const bool reached = adir > 0 ? (nx << 8) >= ak : (nx << 8) <= ak;
-      if (!reached) break;
-      deposit(nx);
-      if (nx == apx) {
-        av = 3;
-        at = 18 + rndi(36);
-        break;
-      }
-      anext = nx - adir;
-    }
-  } else {
-    if (--at <= 0) av = 0;
-  }
+  // the avalanches, one under each spout
+  for (int j = 0; j < nsp; j++) avalanche(j);
 }
 
 // the first bag, poured and drained at once
@@ -343,20 +394,26 @@ static void first() {
   for (int j = 0; j < NSP; j++) {
     PA[j] = rnd32();
     PB[j] = rnd32();
-    FA[j] = 500000 + rndi(400000);
-    FB[j] = 1300000 + rndi(700000);
+    FA[j] = 800000 + rndi(600000);
+    FB[j] = 1600000 + rndi(1000000);
     SD[j] = (rnd32() & 1) ? 1 : -1;
+    SO[j] = 1;
+    SN[j] = 600 + rndi(2400);
+    SY0[j] = 0;
+    SY1[j] = 32768;
   }
   bag = rndi(NB);
+  for (int j = 0; j < NSP; j++) SJ[j] = rndi(180) - 90;
   spouts();
   const int32_t goal = 22528 + rndi(4096);
   for (int i = 0; i < 400 && maxTop() < goal; i++) {
-    start();
-    for (int32_t x = afoot;; x -= adir) {
-      deposit(x);
-      if (x == apx) break;
+    const int j = i % nsp;
+    start(j);
+    for (int32_t x = AFT[j];; x -= AD[j]) {
+      deposit(j, (int)x);
+      if (x == AX[j]) break;
     }
-    av = 0;
+    AV[j] = 0;
   }
   dx0 = 14 + rndi(36);
   for (int t = 0; t < 420; t++) drain();
@@ -371,28 +428,16 @@ static void reset() {
   T = 0;
   fp = 0;
   nid = 0;
-  rr = 0;
+  nsp = 2;
   bag = 0;
   avn = 0;
-  av = 0;
-  aj = 0;
-  adir = 1;
-  apx = 0;
-  afoot = 0;
-  af = 0;
-  ak = 0;
-  anext = 0;
-  aida = 0;
-  aidb = 0;
-  atv = 1792;
-  asg = 0;
-  avk = 64;
-  at = 0;
   dr = 0;
   dx0 = 32;
   dtk = 0;
   dc = 0;
   dopen = 0;
+  dh = 0;
+  hv = 0;
   for (int j = 0; j < NSP; j++) {
     PA[j] = 0;
     PB[j] = 0;
@@ -400,6 +445,13 @@ static void reset() {
     FB[j] = 0;
     SX[j] = 0;
     SD[j] = 0;
+    SJ[j] = 0;
+    SO[j] = 0;
+    SN[j] = 0;
+    SY0[j] = 0;
+    SY1[j] = 0;
+    AV[j] = AD[j] = AX[j] = AFT[j] = AF[j] = AK[j] = AN[j] = AIA[j] = AIB[j] = 0;
+    ATV[j] = ASG[j] = AVK[j] = AT[j] = 0;
   }
 }
 
@@ -430,9 +482,12 @@ void update(float dt, const InputFrame& input) {
   const int32_t k2 = knob256(spoutsK, 256, 1280);
   k3 = knob256(gapK, -256, 256);
   k4 = knob256(gateK, -256, 256);
-  nsp = (k2 + 128) >> 8;
+  const int32_t n = (k2 + 128) >> 8;
+  if (n != nsp) {
+    for (int j = n; j < NSP; j++) AV[j] = 0;
+    nsp = n;
+  }
   if (k4 != gk) gateTables();
-  if (rr >= nsp) rr = 0;
   if (!init) {
     init = 1;
     first();
@@ -464,20 +519,30 @@ void draw() {
     const int b = x * NS, n = CN[x];
     const int32_t st = n ? CT[b + n - 1] : 0;
     // the flowing sheet over this column, if an avalanche runs here
-    bool fl = false;
-    if (av == 1 || av == 2) {
-      const int32_t e = av == 1 ? af >> 8 : ak >> 8;
-      if (adir > 0 ? x >= apx && x <= e : x <= apx && x >= e) fl = true;
+    int32_t fl = 0;
+    for (int k = 0; k < nsp && !fl; k++) {
+      const int32_t a = AV[k];
+      if (a != 1 && a != 2) continue;
+      const int32_t e = a == 1 ? AF[k] >> 8 : AK[k] >> 8, px = AX[k];
+      if (AD[k] > 0 ? x >= px && x <= e : x <= px && x >= e) fl = AD[k];
     }
     // the stream from a spout over this column
     int sw = 0;
+    int32_t sy0 = 0, sy1 = 0;
     for (int j = 0; j < nsp; j++) {
+      if (SY0[j] >= SY1[j]) continue;
       const int32_t c = SX[j] >> 8;
-      if (x == c) sw = 2;
-      else if (sw == 0 && x == c + 1 && (SX[j] & 255) >= 128) sw = 1;
-      else if (sw == 0 && x == c - 1 && (SX[j] & 255) < 128) sw = 1;
+      int k = 0;
+      if (x == c) k = 2;
+      else if (x == c + 1 && (SX[j] & 255) >= 128) k = 1;
+      else if (x == c - 1 && (SX[j] & 255) < 128) k = 1;
+      if (k > sw) {
+        sw = k;
+        sy0 = SY0[j];
+        sy1 = SY1[j];
+      }
     }
-    const int32_t sh = (int32_t)((uint32_t)(x << 8) - (uint32_t)adir * (uint32_t)fp) >> 8;
+    const int32_t sh = (int32_t)((uint32_t)(x << 8) - (uint32_t)fl * (uint32_t)fp) >> 8;
     int j = 0;
     for (int y = H - 1; y >= 0; y--) {
       const int32_t hc = ((H - 1 - y) << 8) + 128;
@@ -499,7 +564,7 @@ void draw() {
         const uint32_t hv = hash((uint32_t)sh * 0x85ebca77u ^ (uint32_t)(y + 7) * 0xc2b2ae3du);
         const int32_t lum = 150 + (int32_t)(hv & 127);
         tone(((hv >> 12) & 1) ? 0 : 1, bag, lum, r, g, bl);
-      } else if (sw) {
+      } else if (sw && (y << 8) >= sy0 && (y << 8) < sy1) {
         // the falling stream
         const uint32_t hv = hash((uint32_t)(x + 3) * 0x85ebca77u ^ (uint32_t)(y - ((int32_t)(T * 3u) >> 1)) * 0xc2b2ae3du);
         const bool on = sw == 2 ? (hv & 3) != 0 : (hv & 3) == 0;

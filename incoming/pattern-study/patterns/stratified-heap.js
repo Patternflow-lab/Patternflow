@@ -93,9 +93,13 @@ function newState() {
     LS: new Uint8Array(NID), LB: new Uint8Array(NID), LM: new Uint8Array(NID), nid: 0,
     PA: new Uint32Array(NSP), PB: new Uint32Array(NSP), FA: new Int32Array(NSP), FB: new Int32Array(NSP),
     SX: new Int32Array(NSP), SD: new Int32Array(NSP),
-    nsp: 2, rr: 0, bag: 0, avn: 0,
-    av: 0, aj: 0, adir: 1, apx: 0, afoot: 0, af: 0, ak: 0, anext: 0, aida: 0, aidb: 0, atv: 1792, asg: 0, avk: 64, at: 0, fp: 0,
-    dr: 0, dx0: 32, dt: 0, dc: 0, dopen: 0,
+    SJ: new Int32Array(NSP), SO: new Int32Array(NSP), SN: new Int32Array(NSP), SY0: new Int32Array(NSP), SY1: new Int32Array(NSP),
+    nsp: 2, bag: 0, avn: 0, fp: 0,
+    // each spout's avalanche: 0 none, 1 the sheet runs down, 2 the step climbs back, 3 a pause
+    AV: new Int32Array(NSP), AD: new Int32Array(NSP), AX: new Int32Array(NSP), AFT: new Int32Array(NSP),
+    AF: new Int32Array(NSP), AK: new Int32Array(NSP), AN: new Int32Array(NSP), AIA: new Int32Array(NSP), AIB: new Int32Array(NSP),
+    ATV: new Int32Array(NSP), ASG: new Int32Array(NSP), AVK: new Int32Array(NSP), AT: new Int32Array(NSP),
+    dr: 0, dx0: 32, dt: 0, dc: 0, dopen: 0, dh: 0, hv: 0,
     VA: new Int32Array(128), INV: new Int32Array(128), gk: -9999,
     k1: 0, k3: 0, k4: 15,
   };
@@ -125,12 +129,13 @@ function newId(s, sp) {
   return id;
 }
 
-// where the spouts stand: spread along the top, each wandering in a third of its share
+// where the spouts stand: spread along the top, each set off its share's middle by up to a third
+// of the share for as long as one bag lasts, and wandering in nearly a third of it
 function spouts(s) {
   const n = s.nsp;
   for (let j = 0; j < n; j++) {
-    const c = idiv((2 * j + 1) * 32 * 256, n);
-    const amp = idiv(64 * 82, n); // a third of the share, Q8 LEDs
+    const c = idiv((2 * j + 1) * 32 * 256, n) + idiv(64 * s.SJ[j], n);
+    const amp = idiv(64 * 77, n); // Q8 LEDs
     const w = 3 * sin16((s.PA[j] >>> 16) & 65535) + 2 * sin16((s.PB[j] >>> 16) & 65535);
     let x = c + idiv(amp * w, 5 * 16384);
     x = x < 512 ? 512 : x > 15872 ? 15872 : x;
@@ -177,59 +182,87 @@ function drain(s) {
 
 // lay an avalanche's pair at one column: the new surface is the slope through the apex, half a pair up,
 // and the deposit splits into the pale layer below and the coloured one above
-function deposit(s, x) {
-  const px = s.apx;
+function deposit(s, j, x) {
+  const px = s.AX[j], atv = s.ATV[j];
   const dx = x < px ? px - x : x - px;
   const ap = top(s, px);
-  let lb = ap + (s.atv >> 1) - SLQ * dx;
+  let lb = ap + (atv >> 1) - SLQ * dx;
   if (lb > HMAX) lb = HMAX;
   const S = top(s, x);
   if (lb <= S + 8) return;
-  const span = s.afoot > px ? s.afoot - px : px - s.afoot;
+  const span = s.AFT[j] > px ? s.AFT[j] - px : px - s.AFT[j];
   const u = span ? idiv(dx * 256, span) : 0;
-  let fa = 128 + ((s.asg * (128 - u)) >> 8);
+  let fa = 112 + ((s.ASG[j] * (128 - u)) >> 8);
   fa = fa < 0 ? 0 : fa > 256 ? 256 : fa;
   // an avalanche carries only so much: a hollow fills over several
-  if (lb - S > s.atv + (s.atv >> 1)) lb = S + s.atv + (s.atv >> 1);
+  if (lb - S > atv + (atv >> 1)) lb = S + atv + (atv >> 1);
   const d = lb - S;
   const la = S + ((d * fa) >> 8);
-  if (la > S + 8) push(s, x, la, s.aida);
-  if (lb > (la > S + 8 ? la : S) + 8) push(s, x, lb, s.aidb);
+  if (la > S + 8) push(s, x, la, s.AIA[j]);
+  if (lb > (la > S + 8 ? la : S) + 8) push(s, x, lb, s.AIB[j]);
 }
 
-// start an avalanche from the next spout, down the flank it did not take last time
-function start(s) {
-  const j = s.rr % s.nsp;
-  s.rr = (s.rr + 1) % s.nsp;
+// start an avalanche under spout j, down the flank it did not take last time
+function start(s, j) {
   let dir = s.SD[j];
   s.SD[j] = -dir;
   const px = s.SX[j] >> 8;
   if (px + dir < 0 || px + dir >= W) dir = -dir;
-  s.aj = j;
-  s.adir = dir;
-  s.apx = px;
-  s.asg = s.k1 < 0 ? -s.k1 : 0;
-  s.atv = s.k3 <= 0 ? 1792 + ((s.k3 * 1024) >> 8) : 1792 + ((s.k3 * 1280) >> 8);
+  const atv = s.k3 <= 0 ? 1792 + ((s.k3 * 1024) >> 8) : 1792 + ((s.k3 * 1280) >> 8);
+  s.AD[j] = dir;
+  s.AX[j] = px;
+  s.ASG[j] = s.k1 < 0 ? -s.k1 : 0;
+  s.ATV[j] = atv;
   const ap = top(s, px);
   let foot = px;
   for (let x = px + dir; x >= 0 && x < W; x += dir) {
     const dx = x < px ? px - x : x - px;
-    if (ap + (s.atv >> 1) - SLQ * dx <= top(s, x) + 8) break;
+    if (ap + (atv >> 1) - SLQ * dx <= top(s, x) + 8) break;
     foot = x;
   }
-  s.afoot = foot;
-  s.aida = newId(s, 0);
-  s.aidb = newId(s, 1);
-  s.af = px << 8;
-  s.anext = foot;
-  s.avk = 40 + rndi(28);
-  s.av = 1;
+  s.AFT[j] = foot;
+  s.AIA[j] = newId(s, 0);
+  s.AIB[j] = newId(s, 1);
+  s.AF[j] = px << 8;
+  s.AN[j] = foot;
+  s.AVK[j] = 64 + rndi(48);
+  s.AV[j] = 1;
   s.avn++;
-  if (s.avn >= 48) { s.avn = 0; newBag(s); }
+  if (s.avn >= 80) { s.avn = 0; newBag(s); }
+}
+
+// one tick of spout j's avalanche
+function avalanche(s, j) {
+  const a = s.AV[j];
+  if (a === 0) {
+    if (s.SO[j]) start(s, j);
+  } else if (a === 1) {
+    const dir = s.AD[j], ft = s.AFT[j] << 8;
+    s.AF[j] += dir * VF;
+    if ((dir > 0 && s.AF[j] >= ft) || (dir < 0 && s.AF[j] <= ft)) {
+      s.AF[j] = ft;
+      s.AK[j] = ft;
+      s.AV[j] = 2;
+    }
+  } else if (a === 2) {
+    const dir = s.AD[j];
+    s.AK[j] -= dir * s.AVK[j];
+    for (;;) {
+      const nx = s.AN[j];
+      const reached = dir > 0 ? (nx << 8) >= s.AK[j] : (nx << 8) <= s.AK[j];
+      if (!reached) break;
+      deposit(s, j, nx);
+      if (nx === s.AX[j]) { s.AV[j] = 3; s.AT[j] = 10 + rndi(24); break; }
+      s.AN[j] = nx - dir;
+    }
+  } else {
+    if (--s.AT[j] <= 0) s.AV[j] = 0;
+  }
 }
 
 function newBag(s) {
   s.bag = (s.bag + 1 + rndi(NB - 1)) % NB;
+  for (let j = 0; j < NSP; j++) s.SJ[j] = rndi(180) - 90;
 }
 
 function maxTop(s) {
@@ -242,46 +275,50 @@ function tick(s) {
   s.T = (s.T + 1) >>> 0;
   for (let j = 0; j < NSP; j++) { s.PA[j] = (s.PA[j] + s.FA[j]) >>> 0; s.PB[j] = (s.PB[j] + s.FB[j]) >>> 0; }
   spouts(s);
+  // a spout now and then runs dry for a while, as long as another still pours
+  let on = 0;
+  for (let j = 0; j < s.nsp; j++) on += s.SO[j];
+  if (on === 0) { s.SO[0] = 1; s.SY0[0] = 0; s.SY1[0] = 0; }
+  for (let j = 0; j < s.nsp; j++) {
+    if (--s.SN[j] <= 0) {
+      if (s.SO[j]) {
+        let others = 0;
+        for (let k = 0; k < s.nsp; k++) if (k !== j && s.SO[k]) others++;
+        if (others > 0) { s.SO[j] = 0; s.SN[j] = 360 + rndi(900); }
+        else s.SN[j] = 600 + rndi(1800);
+      } else {
+        s.SO[j] = 1;
+        s.SN[j] = 1200 + rndi(2400);
+        s.SY0[j] = 0;
+        s.SY1[j] = 0;
+      }
+    }
+    // the stream's head falls from the spout, and its tail follows when the spout stops
+    if (s.SO[j]) { s.SY1[j] += 384; if (s.SY1[j] > 32768) s.SY1[j] = 32768; }
+    else { s.SY0[j] += 384; if (s.SY0[j] > 32768) s.SY0[j] = 32768; }
+  }
   s.fp = (s.fp + VF) | 0;
   // the gate
   const q = s.k4;
-  const hon = q > 0 ? 27648 - ((q * 9216) >> 8) : 27648 - ((q * 2048) >> 8);
-  const hoff = hon - (q > 0 ? 17920 - ((q * 17408) >> 8) : 17920);
+  const hon = (q > 0 ? 29696 - ((q * 9216) >> 8) : 29696 - ((q * 1024) >> 8)) - s.hv;
+  const hoff = hon - (q > 0 ? 15360 - ((q * 14848) >> 8) : 15360) - s.dh;
   const mh = maxTop(s);
   if (!s.dr && mh >= hon) {
     s.dr = 1;
     if (s.dc > 300 || s.dopen === 0) s.dx0 = 10 + rndi(44);
+    s.dh = q > 0 ? (rndi(36 * 256) * (256 - q)) >> 8 : rndi(36 * 256);
     s.dopen = 1;
     s.dt = 0;
-  } else if (s.dr && mh <= hoff) {
+  } else if (s.dr && top(s, s.dx0) <= hoff) {
     s.dr = 0;
     if (s.dt > 240) { newBag(s); s.avn = 0; }
+    // the next fill stops at a height of its own
+    s.hv = q > 0 ? (rndi(20 * 256) * (256 - q)) >> 8 : rndi(20 * 256);
     s.dc = 0;
   }
   if (s.dr) { s.dt++; drain(s); } else s.dc++;
-  // the avalanche
-  if (s.av === 0) {
-    start(s);
-  } else if (s.av === 1) {
-    s.af += s.adir * VF;
-    if ((s.adir > 0 && s.af >= s.afoot << 8) || (s.adir < 0 && s.af <= s.afoot << 8)) {
-      s.af = s.afoot << 8;
-      s.ak = s.afoot << 8;
-      s.av = 2;
-    }
-  } else if (s.av === 2) {
-    s.ak -= s.adir * s.avk;
-    for (;;) {
-      const nx = s.anext;
-      const reached = s.adir > 0 ? (nx << 8) >= s.ak : (nx << 8) <= s.ak;
-      if (!reached) break;
-      deposit(s, nx);
-      if (nx === s.apx) { s.av = 3; s.at = 18 + rndi(36); break; }
-      s.anext = nx - s.adir;
-    }
-  } else {
-    if (--s.at <= 0) s.av = 0;
-  }
+  // the avalanches, one under each spout
+  for (let j = 0; j < s.nsp; j++) avalanche(s, j);
 }
 
 // the first bag, poured and drained at once
@@ -289,17 +326,23 @@ function first(s) {
   for (let j = 0; j < NSP; j++) {
     s.PA[j] = rnd32() >>> 0;
     s.PB[j] = rnd32() >>> 0;
-    s.FA[j] = 500000 + rndi(400000);
-    s.FB[j] = 1300000 + rndi(700000);
+    s.FA[j] = 800000 + rndi(600000);
+    s.FB[j] = 1600000 + rndi(1000000);
     s.SD[j] = (rnd32() & 1) ? 1 : -1;
+    s.SO[j] = 1;
+    s.SN[j] = 600 + rndi(2400);
+    s.SY0[j] = 0;
+    s.SY1[j] = 32768;
   }
   s.bag = rndi(NB);
+  for (let j = 0; j < NSP; j++) s.SJ[j] = rndi(180) - 90;
   spouts(s);
   const goal = 22528 + rndi(4096);
   for (let i = 0; i < 400 && maxTop(s) < goal; i++) {
-    start(s);
-    for (let x = s.afoot; ; x -= s.adir) { deposit(s, x); if (x === s.apx) break; }
-    s.av = 0;
+    const j = i % s.nsp;
+    start(s, j);
+    for (let x = s.AFT[j]; ; x -= s.AD[j]) { deposit(s, j, x); if (x === s.AX[j]) break; }
+    s.AV[j] = 0;
   }
   s.dx0 = 14 + rndi(36);
   for (let t = 0; t < 420; t++) drain(s);
@@ -322,9 +365,12 @@ export function update(dt, input, params) {
   const k2 = cl(kv[1], 256, 1280);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
-  s.nsp = (k2 + 128) >> 8;
+  const n = (k2 + 128) >> 8;
+  if (n !== s.nsp) {
+    for (let j = n; j < NSP; j++) s.AV[j] = 0;
+    s.nsp = n;
+  }
   if (s.k4 !== s.gk) gateTables(s);
-  if (s.rr >= s.nsp) s.rr = 0;
   if (!s.init) {
     s.init = 1;
     first(s);
@@ -347,17 +393,22 @@ export function draw(display, params) {
     const st = n ? CT[b + n - 1] : 0;
     // the flowing sheet over this column, if an avalanche runs here
     let fl = 0;
-    if (s.av === 1 || s.av === 2) {
-      const e = s.av === 1 ? s.af >> 8 : s.ak >> 8;
-      if (s.adir > 0 ? x >= s.apx && x <= e : x <= s.apx && x >= e) fl = 1;
+    for (let k = 0; k < s.nsp && !fl; k++) {
+      const a = s.AV[k];
+      if (a !== 1 && a !== 2) continue;
+      const e = a === 1 ? s.AF[k] >> 8 : s.AK[k] >> 8, px = s.AX[k];
+      if (s.AD[k] > 0 ? x >= px && x <= e : x <= px && x >= e) fl = s.AD[k];
     }
     // the stream from a spout over this column
-    let sw = 0;
+    let sw = 0, sy0 = 0, sy1 = 0;
     for (let j = 0; j < s.nsp; j++) {
+      if (s.SY0[j] >= s.SY1[j]) continue;
       const c = s.SX[j] >> 8;
-      if (x === c) sw = 2;
-      else if (sw === 0 && x === c + 1 && (s.SX[j] & 255) >= 128) sw = 1;
-      else if (sw === 0 && x === c - 1 && (s.SX[j] & 255) < 128) sw = 1;
+      let k = 0;
+      if (x === c) k = 2;
+      else if (x === c + 1 && (s.SX[j] & 255) >= 128) k = 1;
+      else if (x === c - 1 && (s.SX[j] & 255) < 128) k = 1;
+      if (k > sw) { sw = k; sy0 = s.SY0[j]; sy1 = s.SY1[j]; }
     }
     let j = 0;
     for (let y = H - 1; y >= 0; y--) {
@@ -383,11 +434,11 @@ export function draw(display, params) {
         r = (cr * lum) >> 8; g = (cg * lum) >> 8; bl = (cb * lum) >> 8;
       } else if (fl && hc < st + FT) {
         // grains sliding down the flank
-        const hv = hash(Math.imul(((x << 8) - s.adir * fpos) >> 8, 0x85ebca77) ^ Math.imul(y + 7, 0xc2b2ae3d));
+        const hv = hash(Math.imul(((x << 8) - fl * fpos) >> 8, 0x85ebca77) ^ Math.imul(y + 7, 0xc2b2ae3d));
         const lum = 150 + (hv & 127);
         if ((hv >>> 12) & 1) { r = (PALE[0] * lum) >> 8; g = (PALE[1] * lum) >> 8; bl = (PALE[2] * lum) >> 8; }
         else { const c = BAG[s.bag]; r = (c[0] * lum) >> 8; g = (c[1] * lum) >> 8; bl = (c[2] * lum) >> 8; }
-      } else if (sw) {
+      } else if (sw && (y << 8) >= sy0 && (y << 8) < sy1) {
         // the falling stream
         const hv = hash(Math.imul(x + 3, 0x85ebca77) ^ Math.imul(y - ((T * 3) >> 1), 0xc2b2ae3d));
         const on = sw === 2 ? (hv & 3) !== 0 : (hv & 3) === 0;
