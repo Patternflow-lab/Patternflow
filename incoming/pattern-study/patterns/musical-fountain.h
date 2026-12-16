@@ -572,7 +572,7 @@ static void tick() {
   }
   // the splash fades fast
   for (int q = 0; q < CW * 3; q++) SPX[q] -= (SPX[q] + 3) >> 2;
-  // the mist: it spreads a little, thins, and drifts with the wind
+  // the mist spreads a little and thins, then drifts with the wind
   if (mist) {
     int32_t* const mt = MT;
     for (int y = 0; y < CHH; y++)

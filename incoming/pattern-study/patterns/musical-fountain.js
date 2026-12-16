@@ -412,7 +412,7 @@ function tick(s) {
   }
   // the splash fades fast
   for (let q = 0; q < CW * 3; q++) SPX[q] -= (SPX[q] + 3) >> 2;
-  // the mist: it spreads a little, thins, and drifts with the wind
+  // the mist spreads a little and thins, then drifts with the wind
   if (mist) {
     const MT = s.MT;
     for (let y = 0; y < CHH; y++) for (let x = 0; x < CW; x++) {
