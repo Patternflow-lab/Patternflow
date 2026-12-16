@@ -88,7 +88,7 @@ const RIM = new Int32Array(16 * RW);
 for (let bl = 0; bl < 16; bl++) {
   const s16 = 9 + 4 * bl; // the spread, sixteenths of an LED
   const wq = (s16 * 9) >> 2;
-  const peak = idiv(150 * 17, s16 + 8);
+  const peak = idiv(200 * 17, s16 + 8);
   for (let i = 0; i < RW; i++) {
     const x = idiv((i - 64 + 5) << 12, wq);
     if (x <= -4096 || x >= 4096) continue;
@@ -203,9 +203,9 @@ function reset(s) {
       s.AJ[k * NM + j] = 200 + rndi(57);
       s.EJ[k * NM + j] = rndi(33) - 16;
     }
-    s.CL[k * 3] = 232 + rndi(17);
-    s.CL[k * 3 + 1] = 146 + rndi(21);
-    s.CL[k * 3 + 2] = 34 + rndi(17);
+    s.CL[k * 3] = 228 + rndi(17);
+    s.CL[k * 3 + 1] = 126 + rndi(21);
+    s.CL[k * 3 + 2] = 22 + rndi(15);
     s.HP[k * 2] = rnd32() >>> 0;
     s.HP[k * 2 + 1] = rnd32() >>> 0;
     s.HF[k * 2] = 358000 + rndi(835000);
@@ -240,9 +240,9 @@ function tick(s) {
     for (let q = 0; q < NC; q++) {
       if (q === k) continue;
       const dx = (s.CX[k] - s.CX[q]) >> 12, dy = (s.CY[k] - s.CY[q]) >> 12;
-      if (dx * dx + dy * dy < 480 * 480) {
-        s.VX[k] += dx >> 4;
-        s.VY[k] += dy >> 4;
+      if (dx * dx + dy * dy < 720 * 720) {
+        s.VX[k] += dx >> 3;
+        s.VY[k] += dy >> 3;
       }
     }
     s.CX[k] += s.VX[k];
@@ -431,19 +431,24 @@ function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
       if (i < 0) i = 0;
       const rim = RIM[rb + i];
       const p = row + x;
+      // where cells cross, the brighter one shows: light through one glass shell is not doubled by another
+      let vr, vg, vb;
       if (d < R8) {
         let an = (at * 6241) >> 16, un = (au * 43690) >> 16;
         if (an > 256) an = 256;
         if (un > 256) un = 256;
         const cc = (((CHA[an] * CHU[un]) >> 8) * chf) >> 8;
-        PR[p] += (rim * tr + cc * gr + br) >> 8;
-        PG[p] += (rim * tg + cc * gg + bg) >> 8;
-        PB[p] += (rim * tb + cc * gb + bb) >> 8;
+        vr = (rim * tr + cc * gr + br) >> 8;
+        vg = (rim * tg + cc * gg + bg) >> 8;
+        vb = (rim * tb + cc * gb + bb) >> 8;
       } else {
-        PR[p] += (rim * tr) >> 8;
-        PG[p] += (rim * tg) >> 8;
-        PB[p] += (rim * tb) >> 8;
+        vr = (rim * tr) >> 8;
+        vg = (rim * tg) >> 8;
+        vb = (rim * tb) >> 8;
       }
+      if (vr > PR[p]) PR[p] = vr;
+      if (vg > PG[p]) PG[p] = vg;
+      if (vb > PB[p]) PB[p] = vb;
       GL[grow + (sh ? x : x >> 1)] += (rim * gain) >> gs;
     }
   }
@@ -472,7 +477,7 @@ export function draw(display, params) {
       const ti = (t0 + i * 9) & 511;
       if (i === n - 1 && s.DV[k] > 0) {
         // the dividing cell: two daughters that part across the stack
-        const h = ((s.DV[k] - 256) * P8) >> 9, g = 128 + ((s.DV[k] - 256) >> 1);
+        const h = ((s.DV[k] - 256) * P8) >> 9, g = 256;
         for (let q = -1; q <= 1; q += 2) {
           const pp = op + q * h;
           cell(s, cx + ((oa * ca - pp * sa) >> 14), cy + ((oa * sa + pp * ca) >> 14), ca, sa, bl, g, ti, cr, cg, cb);

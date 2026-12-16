@@ -144,7 +144,7 @@ static void consts() {
   for (int bl = 0; bl < 16; bl++) {
     const int32_t s16 = 9 + 4 * bl;
     const int32_t wq = (s16 * 9) >> 2;
-    const int32_t peak = 150 * 17 / (s16 + 8);
+    const int32_t peak = 200 * 17 / (s16 + 8);
     for (int i = 0; i < RW; i++) {
       RIM[bl * RW + i] = 0;
       const int32_t x = ((i - 64 + 5) * 4096) / wq;
@@ -229,9 +229,9 @@ static void reset() {
       AJ[k * NM + j] = 200 + rndi(57);
       EJ[k * NM + j] = rndi(33) - 16;
     }
-    CL[k * 3] = 232 + rndi(17);
-    CL[k * 3 + 1] = 146 + rndi(21);
-    CL[k * 3 + 2] = 34 + rndi(17);
+    CL[k * 3] = 228 + rndi(17);
+    CL[k * 3 + 1] = 126 + rndi(21);
+    CL[k * 3 + 2] = 22 + rndi(15);
     HP[k * 2] = rnd32();
     HP[k * 2 + 1] = rnd32();
     HF[k * 2] = 358000 + rndi(835000);
@@ -264,9 +264,9 @@ static void tick() {
     for (int q = 0; q < NC; q++) {
       if (q == k) continue;
       const int32_t dx = (CX[k] - CX[q]) >> 12, dy = (CY[k] - CY[q]) >> 12;
-      if (dx * dx + dy * dy < 480 * 480) {
-        VX[k] += dx >> 4;
-        VY[k] += dy >> 4;
+      if (dx * dx + dy * dy < 720 * 720) {
+        VX[k] += dx >> 3;
+        VY[k] += dy >> 3;
       }
     }
     CX[k] += VX[k];
@@ -496,19 +496,23 @@ static void cellT(int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t bl, in
       if (i < 0) i = 0;
       const int32_t rim = rimrow[i];
       const int32_t p = row + x;
+      int32_t vr, vg, vb;
       if (d < R8) {
         int32_t an = (at * 6241) >> 16, un = (au * 43690) >> 16;
         if (an > 256) an = 256;
         if (un > 256) un = 256;
         const int32_t cc = (((CHA[an] * CHU[un]) >> 8) * chf) >> 8;
-        PR[p] += (uint16_t)((rim * tr + cc * gr + br) >> 8);
-        PG[p] += (uint16_t)((rim * tg + cc * gg + bg) >> 8);
-        PB[p] += (uint16_t)((rim * tb + cc * gb + bb) >> 8);
+        vr = (rim * tr + cc * gr + br) >> 8;
+        vg = (rim * tg + cc * gg + bg) >> 8;
+        vb = (rim * tb + cc * gb + bb) >> 8;
       } else {
-        PR[p] += (uint16_t)((rim * tr) >> 8);
-        PG[p] += (uint16_t)((rim * tg) >> 8);
-        PB[p] += (uint16_t)((rim * tb) >> 8);
+        vr = (rim * tr) >> 8;
+        vg = (rim * tg) >> 8;
+        vb = (rim * tb) >> 8;
       }
+      if (vr > PR[p]) PR[p] = (uint16_t)vr;
+      if (vg > PG[p]) PG[p] = (uint16_t)vg;
+      if (vb > PB[p]) PB[p] = (uint16_t)vb;
       GL[grow + (SH ? x : x >> 1)] += (rim * gain) >> gs;
     }
   }
@@ -541,7 +545,7 @@ void draw() {
       const int32_t oa = OA[i], op = OP[i];
       const int32_t ti = (t0 + i * 9) & 511;
       if (i == n - 1 && DV[k] > 0) {
-        const int32_t h = ((DV[k] - 256) * P8) >> 9, g = 128 + ((DV[k] - 256) >> 1);
+        const int32_t h = ((DV[k] - 256) * P8) >> 9, g = 256;
         for (int q = -1; q <= 1; q += 2) {
           const int32_t pp = op + q * h;
           cell(cx + ((oa * ca - pp * sa) >> 14), cy + ((oa * sa + pp * ca) >> 14), ca, sa, bl, g, ti, cr, cg, cb);
