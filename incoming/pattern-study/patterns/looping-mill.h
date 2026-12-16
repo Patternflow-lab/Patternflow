@@ -12,12 +12,14 @@
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. A tick of the mill finds which stands each
 // billet is in, sets every stand's speed and moves every loop's slack: a few
-// dozen adds and multiplies. A frame walks the bar a dot every 0.6 LED, about
-// 900 dots with five stands, each a disc of up to 30 LEDs from a 512-step
-// profile with one divide; every fourth dot adds its light to a 32 x 64 floor
-// grid. Then one pass over the panel mixes the floor light and the steel. No
-// libm call runs after setup(), nothing is allocated after it, and the five
-// frame buffers come from PFMem.
+// dozen adds and multiplies. A frame walks the bar a dot every 0.6 LED or
+// more, about 520 dots with five stands and 1050 with seven at the heaviest
+// draft, each lighting nine LEDs on average from a 512-step profile with one
+// divide; a dot on the broad face of a strip lights only its top row, and one
+// dot in four adds its light to a 32 x 64 floor grid. A dot more than eight
+// LEDs off the panel is skipped. Then one pass over the panel mixes the floor
+// light and the steel. No libm call runs after setup(), nothing is allocated
+// after it, and the five frame buffers come from PFMem.
 
 #pragma once
 
