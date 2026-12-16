@@ -635,7 +635,8 @@ void draw() {
   const int32_t key = 256 - ((back * 200) >> 8);
   const int32_t gx = 32 + ((sinq((int32_t)(oB >> 22)) * 14) >> 14), gy = 52 + ((sinq((int32_t)(oA >> 22) + 300) * 24) >> 14);
   const int32_t fk = k4 + 256;
-  const int32_t hk = (8192 * 256) / (1024 + fk * 6);
+  const int32_t fo = fk > 256 ? ((fk - 256) * (fk - 256)) >> 4 : 0;  // past the middle the halo spreads out fast
+  const int32_t hk = (8192 * 256) / (1024 + fk * 6 + fo);
 
   memset(wa, 0, W * H);
   memset(wsh, 0, W * H);

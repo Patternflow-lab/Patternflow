@@ -504,7 +504,8 @@ export function draw(display, params) {
   const key = 256 - ((back * 200) >> 8);
   const gx = 32 + ((sinq(s.oB >>> 22) * 14) >> 14), gy = 52 + ((sinq((s.oA >>> 22) + 300) * 24) >> 14);
   const fk = s.k4 + 256; // floss, 0..512
-  const hk = ((8192 * 256) / (1024 + fk * 6)) | 0; // how fast the halo thins
+  const fo = fk > 256 ? ((fk - 256) * (fk - 256)) >> 4 : 0; // past the middle the halo spreads out fast
+  const hk = ((8192 * 256) / (1024 + fk * 6 + fo)) | 0; // how fast the halo thins
 
   s.wa.fill(0);
   s.ws.fill(0);
