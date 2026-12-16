@@ -685,6 +685,7 @@ void draw() {
   const int32_t SR = ((TR - KR) * 256) / litF, SG = ((TG - KG) * 256) / litF, SB = ((TB - KB) * 256) / litF;
   const int32_t over = 256 - litF < 32 ? 32 : 256 - litF;
   const int32_t HR = ((255 - TR) * 256) / over, HG = ((236 - TG) * 256) / over, HB = ((192 - TB) * 256) / over;
+  const int32_t QG = ((224 - TG) * 256) / over, QB = ((160 - TB) * 256) / over;
   const int32_t cov = 70 + ((sinq(ph3 >> 6) * 24) >> 14);
   const int32_t thr = 255 - cov;
   if (tk - cgT >= 4 || tk < cgT) {
@@ -830,8 +831,8 @@ void draw() {
     if (v > litF) {
       const int32_t e = v - litF;
       PLUT[q] = (int16_t)(TR - KR + ((HR * e) >> 8));
-      PLUT[q + 1] = (int16_t)(TG - KG + ((HG * e) >> 8));
-      PLUT[q + 2] = (int16_t)(TB - KB + ((HB * e) >> 8));
+      PLUT[q + 1] = (int16_t)(TG - KG + ((QG * e) >> 8));
+      PLUT[q + 2] = (int16_t)(TB - KB + ((QB * e) >> 8));
     } else {
       PLUT[q] = (int16_t)((SR * v) >> 8);
       PLUT[q + 1] = (int16_t)((SG * v) >> 8);

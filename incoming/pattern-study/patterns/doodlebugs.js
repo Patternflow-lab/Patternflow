@@ -611,6 +611,8 @@ export function draw(display, params) {
   // light past the flat's share goes toward the sun's own warm white
   const over = 256 - litF < 32 ? 32 : 256 - litF;
   const HR = idiv((255 - TR) * 256, over), HG = idiv((236 - TG) * 256, over), HB = idiv((192 - TB) * 256, over);
+  // a pit's sunlit wall, banked toward the sun, goes a little more golden
+  const QG = idiv((224 - TG) * 256, over), QB = idiv((160 - TB) * 256, over);
   // cloud shadows: value noise over a grid of 4-LED steps, two octaves, made every fourth tick
   const cov = 70 + ((sinq(s.ph3 >> 6) * 24) >> 14);
   const thr = 255 - cov;
@@ -766,7 +768,7 @@ export function draw(display, params) {
     if (v > litF) {
       // light past the flat's share goes toward the warm white
       const e = v - litF;
-      PLUT[q] = TR - KR + ((HR * e) >> 8); PLUT[q + 1] = TG - KG + ((HG * e) >> 8); PLUT[q + 2] = TB - KB + ((HB * e) >> 8);
+      PLUT[q] = TR - KR + ((HR * e) >> 8); PLUT[q + 1] = TG - KG + ((QG * e) >> 8); PLUT[q + 2] = TB - KB + ((QB * e) >> 8);
     } else {
       PLUT[q] = (SR * v) >> 8; PLUT[q + 1] = (SG * v) >> 8; PLUT[q + 2] = (SB * v) >> 8;
     }
