@@ -212,8 +212,8 @@ function squeeze(s, cy0, cy1, g4) {
         const hi = HC[i], hj = HC[j];
         const ei = hi > g4 ? hi - g4 : 0, ej = hj > g4 ? hj - g4 : 0;
         const d = ei - ej;
-        if (d === 0) continue;
         const ad = d < 0 ? -d : d;
+        if (ad < 8) continue; // a little slack, so paint at rest under the sheet stays put
         let f = (ad * kp) >> 8;
         const dh = hi > hj ? hi - hj : hj - hi;
         if (f > dh >> 2) f = dh >> 2;

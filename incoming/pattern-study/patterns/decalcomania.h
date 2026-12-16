@@ -270,8 +270,8 @@ static void squeeze(int cy0, int cy1, int32_t g4) {
         const int32_t hi = HC[i], hj = HC[j];
         const int32_t ei = hi > g4 ? hi - g4 : 0, ej = hj > g4 ? hj - g4 : 0;
         const int32_t d = ei - ej;
-        if (d == 0) continue;
         const int32_t ad = d < 0 ? -d : d;
+        if (ad < 8) continue;
         int32_t f = (ad * kp) >> 8;
         const int32_t dh = hi > hj ? hi - hj : hj - hi;
         if (f > (dh >> 2)) f = dh >> 2;
