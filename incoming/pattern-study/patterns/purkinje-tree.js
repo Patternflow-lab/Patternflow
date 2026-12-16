@@ -25,6 +25,7 @@
 // The device twin, purkinje-tree.h, draws the same frames: every number is an integer, every table is built from integers at load, the clock counts microseconds and the only random number is one 32-bit draw that seeds a shift register.
 
 const W = 64, H = 128, NPX = W * H;
+const BW = W >> 1, BH = H >> 1, NBK = BW * BH; // the light is worked out on blocks of 2 by 2 LEDs
 const M = 34; // margin of the vessel map round the panel, LEDs, so the tree can follow the eye and its shadow shift
 const GXR = 12, GYR = 22; // how far the eye looks from straight ahead, LEDs
 const SLIM = 10 << 8; // the most the shadow shifts, Q8 LEDs
@@ -132,11 +133,13 @@ function newState() {
     A: new Uint16Array(NPX), // what each LED remembers of its shadow, Q8
     OUT: new Uint8Array(NPX * 3),
     RAMP: new Int32Array(NR * 3), RL: new Int32Array(NR), rk4: -9999,
-    B: new Uint16Array(NPX), // what each LED remembers of the light on it, Q8
+    B: new Uint16Array(NBK), // what each block remembers of the light on it, Q8
+    GK: new Int32Array(NBK * 3), // each block's light, red, green and blue gains, Q8
+    btx: 0, bty: 0,
     fresh: 1,
     G1: new Int8Array(G1W * G1H), G2: new Int8Array(G2W * G2H), // the tear film's lumps
     t1x: 0, t1y: 0, t2x: 0, t2y: 0, tsb: 0, // how far the film has run, and the time since the last blink
-    C1X: new Int32Array(W * 2), C2X: new Int32Array(W * 2),
+    C1X: new Int32Array(BW * 3), C2X: new Int32Array(BW * 3),
     STK: new Int32Array(NSTK * 8),
     PX: new Int32Array(NP * PL), PY: new Int32Array(NP * PL),
     SU: new Int32Array(NS), // where each white cell is along its path, Q8 points
@@ -451,14 +454,14 @@ function follow(k3, n, mul) {
 }
 
 // move a memory with the retina by (dx, dy) LEDs; what comes in at the edge has nothing in it yet
-function scroll(Q, dx, dy) {
-  const y0 = dy > 0 ? H - 1 : 0, y1 = dy > 0 ? -1 : H, ys = dy > 0 ? -1 : 1;
-  const x0 = dx > 0 ? W - 1 : 0, x1 = dx > 0 ? -1 : W, xs = dx > 0 ? -1 : 1;
+function scroll(Q, w, h, dx, dy) {
+  const y0 = dy > 0 ? h - 1 : 0, y1 = dy > 0 ? -1 : h, ys = dy > 0 ? -1 : 1;
+  const x0 = dx > 0 ? w - 1 : 0, x1 = dx > 0 ? -1 : w, xs = dx > 0 ? -1 : 1;
   for (let y = y0; y !== y1; y += ys) {
     const sy = y - dy;
     for (let x = x0; x !== x1; x += xs) {
       const sx = x - dx;
-      Q[y * W + x] = sx >= 0 && sx < W && sy >= 0 && sy < H ? Q[sy * W + sx] : FREE;
+      Q[y * w + x] = sx >= 0 && sx < w && sy >= 0 && sy < h ? Q[sy * w + sx] : FREE;
     }
   }
 }
@@ -473,7 +476,9 @@ function paint(s) {
   s.sy = clamp(-(((s.ey - CY) * SHIFT) >> 8), -SLIM, SLIM);
   // the tree is on the retina, so it goes where the eye goes, in whole LEDs, and the retina's memory with it
   const tx = (s.gx + 128) >> 8, ty = (s.gy + 128) >> 8;
-  if (tx !== s.tx || ty !== s.ty) { scroll(s.A, tx - s.tx, ty - s.ty); scroll(s.B, tx - s.tx, ty - s.ty); s.tx = tx; s.ty = ty; }
+  if (tx !== s.tx || ty !== s.ty) { scroll(s.A, W, H, tx - s.tx, ty - s.ty); s.tx = tx; s.ty = ty; }
+  const btx = tx >> 1, bty = ty >> 1; // the light's memory goes with it in whole blocks
+  if (btx !== s.btx || bty !== s.bty) { scroll(s.B, BW, BH, btx - s.btx, bty - s.bty); s.btx = btx; s.bty = bty; }
   ramp(s);
   const k4 = s.k4;
   const blue = k4 > 0 ? k4 : 0;
@@ -491,18 +496,50 @@ function paint(s) {
   }
   const ex4 = s.hx >> 4, ey4 = s.hy >> 4; // the light itself stays where the hand holds it
   const V = s.V, A = s.A, B = s.B, OUT = s.OUT, RAMP = s.RAMP, RL = s.RL;
-  // the first frame starts from an eye that has already got used to the light
-  const fb0 = s.fresh ? 4096 : 0;
-  // the film: which cells and how far across, for each column, in both grids
-  for (let x = 0; x < W; x++) {
-    const X1 = ((x << 8) + s.t1x) % ((G1W * C1) << 8), X2 = ((x << 8) + s.t2x) % ((G2W * C2) << 8);
-    s.C1X[x * 2] = (X1 / (C1 << 8)) | 0; s.C1X[x * 2 + 1] = SM[(((X1 % (C1 << 8)) / C1) | 0)];
-    s.C2X[x * 2] = (X2 / (C2 << 8)) | 0; s.C2X[x * 2 + 1] = SM[(((X2 % (C2 << 8)) / C2) | 0)];
+  // the film: which cells and how far across, for each column of blocks, in both grids
+  for (let bx = 0; bx < BW; bx++) {
+    const X1 = ((bx << 9) + s.t1x) % ((G1W * C1) << 8), X2 = ((bx << 9) + s.t2x) % ((G2W * C2) << 8);
+    const c1 = (X1 / (C1 << 8)) | 0, c2 = (X2 / (C2 << 8)) | 0;
+    s.C1X[bx * 3] = c1; s.C1X[bx * 3 + 1] = SM[(((X1 % (C1 << 8)) / C1) | 0)]; s.C1X[bx * 3 + 2] = (c1 + 1) % G1W;
+    s.C2X[bx * 3] = c2; s.C2X[bx * 3 + 1] = SM[(((X2 % (C2 << 8)) / C2) | 0)]; s.C2X[bx * 3 + 2] = (c2 + 1) % G2W;
   }
-  const G1 = s.G1, G2 = s.G2, C1X = s.C1X, C2X = s.C2X;
+  const G1 = s.G1, G2 = s.G2, C1X = s.C1X, C2X = s.C2X, GK = s.GK;
   // a new film is smooth; it gets lumpier for fifteen seconds
   const tc = 150 + Math.min(106, ((s.tsb * 106) / 900) | 0);
+  const fbl = s.fresh ? 4096 : fl;
   s.fresh = 0;
+  // the light on each block: how bright it comes in there, how tired the eye is of it, the film over it
+  for (let by = 0; by < BH; by++) {
+    const y = by << 1;
+    const lr = clamp(((lidY - (y << 8)) * 43) >> 8, 0, 256);
+    const open = 256 - lr;
+    const fy2 = ((y << 4) + 8 - ey4) * ((y << 4) + 8 - ey4);
+    const Y1 = ((y << 8) - s.t1y + ((G1H * C1) << 8)) % ((G1H * C1) << 8), Y2 = ((y << 8) - s.t2y + ((G2H * C2) << 8)) % ((G2H * C2) << 8);
+    const r1 = (Y1 / (C1 << 8)) | 0, f1 = SM[(((Y1 % (C1 << 8)) / C1) | 0)], r2 = (Y2 / (C2 << 8)) | 0, f2 = SM[(((Y2 % (C2 << 8)) / C2) | 0)];
+    const a1 = r1 * G1W, b1 = ((r1 + 1) % G1H) * G1W, a2 = r2 * G2W, b2 = ((r2 + 1) % G2H) * G2W;
+    for (let bx = 0; bx < BW; bx++) {
+      const j = by * BW + bx;
+      const dx = (bx << 5) + 8 - ex4;
+      const d2 = (dx * dx + fy2) >> 8;
+      const kb = (d2 >> 4) > NR - 1 ? NR - 1 : d2 >> 4;
+      const L = RL[kb];
+      // the eye tires of the light too, more slowly: brighter where it has just come, dim and cool where it has been
+      let b = B[j];
+      if (b === FREE) b = L << 8;
+      const g = clamp(256 + (((L - (b >> 8)) * KA) >> 8), 40, 420);
+      B[j] = b + (((((L * open) >> 8) << 8) - b) * fbl >> 12);
+      let gr = g, gg = g, gb = g;
+      if (g < 256) { const t = 256 - g; gr = Math.max(0, 256 - ((t * 300) >> 8)); gb = 256 - ((t * 140) >> 8); }
+      // the film's lumps, two grids, the finer at a quarter weight
+      const c1 = C1X[bx * 3], e1 = C1X[bx * 3 + 1], n1 = C1X[bx * 3 + 2];
+      const c2 = C2X[bx * 3], e2 = C2X[bx * 3 + 1], n2 = C2X[bx * 3 + 2];
+      const u1 = (G1[a1 + c1] << 8) + (G1[a1 + n1] - G1[a1 + c1]) * e1, v1 = (G1[b1 + c1] << 8) + (G1[b1 + n1] - G1[b1 + c1]) * e1;
+      const u2 = (G2[a2 + c2] << 8) + (G2[a2 + n2] - G2[a2 + c2]) * e2, v2 = (G2[b2 + c2] << 8) + (G2[b2 + n2] - G2[b2 + c2]) * e2;
+      const T = (((u1 << 8) + (v1 - u1) * f1) >> 16) + ((((u2 << 8) + (v2 - u2) * f2) >> 16) >> 2);
+      const tf = 256 + ((((T * tc) >> 8) * TAMP) >> 8);
+      GK[j * 3] = (RAMP[kb * 3] * ((gr * tf) >> 8)) >> 8; GK[j * 3 + 1] = (RAMP[kb * 3 + 1] * ((gg * tf) >> 8)) >> 8; GK[j * 3 + 2] = (RAMP[kb * 3 + 2] * ((gb * tf) >> 8)) >> 8;
+    }
+  }
   for (let y = 0; y < H; y++) {
     // the lid covers rows above its edge, with a soft edge six rows deep
     const lr = clamp(((lidY - (y << 8)) * 43) >> 8, 0, 256);
@@ -510,9 +547,7 @@ function paint(s) {
     const fy2 = ((y << 4) - ey4) * ((y << 4) - ey4);
     const fo = lr > 128 ? 900 : f; // in the dark the eye forgets fast
     const vrow = (y - ty + M + oy) * VW + M - tx + ox;
-    const Y1 = ((y << 8) - s.t1y + ((G1H * C1) << 8)) % ((G1H * C1) << 8), Y2 = ((y << 8) - s.t2y + ((G2H * C2) << 8)) % ((G2H * C2) << 8);
-    const r1 = (Y1 / (C1 << 8)) | 0, f1 = SM[(((Y1 % (C1 << 8)) / C1) | 0)], r2 = (Y2 / (C2 << 8)) | 0, f2 = SM[(((Y2 % (C2 << 8)) / C2) | 0)];
-    const a1 = r1 * G1W, b1 = ((r1 + 1) % G1H) * G1W, a2 = r2 * G2W, b2 = ((r2 + 1) % G2H) * G2W;
+    const grow = (y >> 1) * BW;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const o = vrow + x;
@@ -529,29 +564,13 @@ function paint(s) {
       A[i] = clamp(a + (((tgt - a) * fo) >> 12), 0, 65535);
       const dx = (x << 4) - ex4;
       const d2 = (dx * dx + fy2) >> 8;
-      const k = (d2 >> 4) > NR - 1 ? NR - 1 : d2 >> 4;
-      const ri = k * 3;
-      // the eye tires of the light too, more slowly: brighter where it has just come, dim and cool where it has been
-      const L = RL[k];
-      let b = B[i];
-      if (b === FREE) b = L << 8;
-      const g = clamp(256 + (((L - (b >> 8)) * KA) >> 8), 40, 420);
-      B[i] = b + (((((L * open) >> 8) << 8) - b) * (fb0 || fl) >> 12);
-      let gr = g, gg = g, gb = g;
-      if (g < 256) { const t = 256 - g; gr = Math.max(0, 256 - ((t * 300) >> 8)); gb = 256 - ((t * 140) >> 8); }
-      // the film's lumps, two grids, the finer at half weight
-      const c1 = C1X[x * 2], e1 = C1X[x * 2 + 1], n1 = (c1 + 1) % G1W;
-      const c2 = C2X[x * 2], e2 = C2X[x * 2 + 1], n2 = (c2 + 1) % G2W;
-      const u1 = (G1[a1 + c1] << 8) + (G1[a1 + n1] - G1[a1 + c1]) * e1, v1 = (G1[b1 + c1] << 8) + (G1[b1 + n1] - G1[b1 + c1]) * e1;
-      const u2 = (G2[a2 + c2] << 8) + (G2[a2 + n2] - G2[a2 + c2]) * e2, v2 = (G2[b2 + c2] << 8) + (G2[b2 + n2] - G2[b2 + c2]) * e2;
-      const T = (((u1 << 8) + (v1 - u1) * f1) >> 16) + ((((u2 << 8) + (v2 - u2) * f2) >> 16) >> 2);
-      const tf = 256 + ((((T * tc) >> 8) * TAMP) >> 8);
-      gr = (gr * tf) >> 8; gg = (gg * tf) >> 8; gb = (gb * tf) >> 8;
+      const ri = ((d2 >> 4) > NR - 1 ? NR - 1 : d2 >> 4) * 3;
+      const gk = (grow + (x >> 1)) * 3;
       const q = i * 3;
       // under the lid the light still comes through it, red
-      OUT[q] = Math.min(255, ((((RAMP[ri] * m) >> 8) * gr) >> 8) + ((RAMP[ri] * lr * 115) >> 16));
-      OUT[q + 1] = Math.min(255, ((((RAMP[ri + 1] * m) >> 8) * gg) >> 8) + ((RAMP[ri + 1] * lr * 20) >> 16));
-      OUT[q + 2] = Math.min(255, ((((RAMP[ri + 2] * m) >> 8) * gb) >> 8) + ((RAMP[ri + 2] * lr * 8) >> 16));
+      OUT[q] = Math.min(255, ((GK[gk] * m) >> 8) + ((RAMP[ri] * lr * 115) >> 16));
+      OUT[q + 1] = Math.min(255, ((GK[gk + 1] * m) >> 8) + ((RAMP[ri + 1] * lr * 20) >> 16));
+      OUT[q + 2] = Math.min(255, ((GK[gk + 2] * m) >> 8) + ((RAMP[ri + 2] * lr * 8) >> 16));
     }
   }
   // in blue light the macula's yellow shows as a dim spot, and the white cells come out
