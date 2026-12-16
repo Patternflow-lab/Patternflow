@@ -208,7 +208,7 @@ static void kick(int i, int32_t lo, int32_t span) {
 static int32_t pickPair(int32_t c) {
   const int32_t tq = k3 + 256;
   const int32_t wd = tq >> 1, rr = 528 - tq;
-  const int32_t maxd = tq > 384 ? 1 + ((512 - tq) >> 6) : 99;
+  const int32_t maxd = 1 + (((512 - tq) * (512 - tq)) >> 15);
   int32_t best = -1, bc = 0x7fffffff;
   for (int32_t p = 0; p < NP; p++) {
     const int32_t n = rndi(rr);

@@ -13,7 +13,7 @@
 //
 // Knob 1: Rush. How many calls come in. At -1 a quiet night with a cord or two standing and long dark gaps; at the opening, 0, a working afternoon with most of the pairs up and a call or two waiting; at 1 the rush, every pair up, lamps queuing on the board and flashing while they wait.
 // Knob 2: Towns. How many towns the board serves, one to five, side by side across it. Ninety-two calls in a hundred stay in the caller's own town, so with one town the V's open across the whole board and with five they close into narrow fans over their own strip.
-// Knob 3: Tidy. How the operators pick a pair for a call. At -1 they take any free pair and the cords cross the board diagonally into a tangle; at the opening the nearest free pair; at 1 only the pair under the lamp's own column, so the cords rise straight and calls wait their turn.
+// Knob 3: Tidy. How the operators pick a pair for a call. At -1 they take any free pair and the cords cross the board diagonally into a tangle; at the opening the nearest free pair no more than three pairs from the lamp's column, so a call waits rather than send a cord across the board; at 1 only the pair under that column or the one beside it, so the cords rise straight and calls wait their turn.
 // Knob 4: Sag. How much slack the cord weights leave. At -1 every cord runs taut and straight from its hole to its plug like a string drawn tight; at the opening a gentle belly; at 1 they belly out to their own sides, front cords to the left and back cords to the right, so a pair stands as a loose loop, and they swing wide when they are plugged.
 //
 // The picture. A dark walnut board fills the panel above a leather keyshelf. On the board twelve columns and sixteen rows of nickel jacks each sit under a small amber line lamp. On the shelf's back edge twelve pairs of plugs stand in their holes, each pair in its own cloth colour, with a red supervisory lamp under every cord and one key between them that the operator throws back to listen and forward to ring. A cord in use runs from its hole up to its plug in a jack, lit from the left with a cloth weave along it and a soft shadow on the board behind.
@@ -142,7 +142,7 @@ function kick(s, i, lo, span) {
 function pickPair(s, c) {
   const tq = s.k3 + 256; // 0..512
   const wd = tq >> 1, rr = 528 - tq;
-  const maxd = tq > 384 ? 1 + ((512 - tq) >> 6) : 99;
+  const maxd = 1 + (((512 - tq) * (512 - tq)) >> 15); // how many pairs away the operator reaches: 9, 3 at the opening, 1
   let best = -1, bc = 0x7fffffff;
   for (let p = 0; p < NP; p++) {
     const n = rndi(rr);
