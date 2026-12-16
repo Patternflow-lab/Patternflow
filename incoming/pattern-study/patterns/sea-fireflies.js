@@ -49,11 +49,12 @@ for (let i = 0; i < 1024; i++) {
 const INVR2 = new Int32Array(160);
 for (let r = 1; r < 160; r++) INVR2[r] = Math.floor(1048576 / (r * r));
 // a drop's brightness over its life in 32.8 ms steps: flare in two steps, then fade.
-// Class 0 the slow pulses, 1 the trill, 2 the cloud a bitten male bursts into
-const ENVN = 128;
-const ENV = new Uint8Array(3 * ENVN);
-const FADE = [63904, 62534, 64205];
-for (let c = 0; c < 3; c++) {
+// Classes 0 to 4 the slow pulses, each longer than the last for a slower code; 5 the trill;
+// 6 the cloud a bitten male bursts into
+const ENVN = 256;
+const ENV = new Uint8Array(7 * ENVN);
+const FADE = [63904, 64078, 64252, 64426, 64600, 62534, 64205];
+for (let c = 0; c < 7; c++) {
   let e = 255 * 65536;
   ENV[c * ENVN] = 150;
   for (let i = 1; i < ENVN; i++) {
@@ -244,7 +245,9 @@ function pulse(s, i) {
   const r = ((slow ? 60 : 42) * DEPR[d]) >> 8;
   let am = ((slow ? 255 : 196) * DEPA[d]) >> 8;
   if (s.ro[i]) am = (am * 218) >> 8;
-  drop(s, x, y, 0, 0, r, slow ? 9 : 6, am, slow ? 0 : 1);
+  // the slower the code, the longer a slow pulse hangs in the water
+  const ec = slow ? (s.k3 >= 0 ? 0 : (-s.k3 * 4 + 128) >> 8) : 5;
+  drop(s, x, y, 0, 0, r, slow ? 9 : 6, am, ec);
   s.ph[i] = (s.ph[i] + s.ps[i]) & 1023;
 }
 
@@ -261,14 +264,14 @@ function strike(s) {
     if (dx * dx + dy * dy < 484) stop(s, i);
   }
   s.qx = bx; s.qy = by; s.qt = 7000000;
-  drop(s, bx << 16, by << 16, 0, 0, 64, 40, 255, 2);
+  drop(s, bx << 16, by << 16, 0, 0, 64, 40, 255, 6);
   const n = 22 + rndi(16);
   for (let j = 0; j < n; j++) {
     const a = rndi(1024);
     const v = 131072 + rndi(448) * 1024;
     const r0 = 20 + rndi(22);
     const am = 150 + rndi(106);
-    drop(s, bx << 16, by << 16, ((v >> 7) * cosq(a)) >> 7, ((v >> 7) * sinq(a)) >> 7, r0, 24, am, 2);
+    drop(s, bx << 16, by << 16, ((v >> 7) * cosq(a)) >> 7, ((v >> 7) * sinq(a)) >> 7, r0, 24, am, 6);
   }
 }
 
@@ -294,7 +297,7 @@ function step(s, us) {
       s.ag[i] = s.ag[l]; s.r0[i] = s.r0[l]; s.gr[i] = s.gr[l]; s.am[i] = s.am[l]; s.ec[i] = s.ec[l];
       continue;
     }
-    if (s.ec[i] === 2) {
+    if (s.ec[i] === 6) {
       s.vx[i] -= (s.vx[i] * ub) >> 14;
       s.vy[i] -= (s.vy[i] * ub) >> 14;
     }

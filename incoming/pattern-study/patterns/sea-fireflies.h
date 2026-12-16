@@ -39,12 +39,12 @@ constexpr int H = 128;
 constexpr int NPX = W * H;
 constexpr int MAXP = 768;
 constexpr int MAXD = 96;
-constexpr int ENVN = 128;
+constexpr int ENVN = 256;
 static const int32_t TARGET[5] = {3, 5, 8, 12, 18};
 static const int32_t DEPR[3] = {154, 218, 320};
 static const int32_t DEPA[3] = {107, 179, 255};
 static const int32_t DEPV[3] = {154, 218, 307};
-static const int32_t FADE[3] = {63904, 62534, 64205};
+static const int32_t FADE[7] = {63904, 64078, 64252, 64426, 64600, 62534, 64205};
 constexpr int32_t PB = 537;
 
 // knobs, opening where the Lab opens them
@@ -56,7 +56,7 @@ float moonK = 0.06f;
 static int16_t SIN[1024];
 static uint16_t PROF[1025];
 static int32_t INVR2[160];
-static uint8_t ENV[3 * ENVN];
+static uint8_t ENV[7 * ENVN];
 static uint8_t PAL[1024 * 3];
 static int16_t MROW[H], SROW[H];
 static bool tabled = false;
@@ -85,7 +85,7 @@ static void tables() {
   PROF[1024] = 0;
   INVR2[0] = 0;
   for (int r = 1; r < 160; r++) INVR2[r] = 1048576 / (r * r);
-  for (int c = 0; c < 3; c++) {
+  for (int c = 0; c < 7; c++) {
     int64_t e = (int64_t)255 * 65536;
     ENV[c * ENVN] = 150;
     for (int i = 1; i < ENVN; i++) {
@@ -348,7 +348,9 @@ static void pulse(int i) {
   const int32_t r = ((slow ? 60 : 42) * DEPR[d]) >> 8;
   int32_t am = ((slow ? 255 : 196) * DEPA[d]) >> 8;
   if (ro[i]) am = (am * 218) >> 8;
-  drop(x, y, 0, 0, r, slow ? 9 : 6, am, slow ? 0 : 1);
+  // the slower the code, the longer a slow pulse hangs in the water
+  const int ec = slow ? (k3 >= 0 ? 0 : (-k3 * 4 + 128) >> 8) : 5;
+  drop(x, y, 0, 0, r, slow ? 9 : 6, am, ec);
   ph[i] = (ph[i] + ps[i]) & 1023;
 }
 
@@ -376,14 +378,14 @@ static void strike() {
   qx = bx;
   qy = by;
   qt = 7000000;
-  drop(bx << 16, by << 16, 0, 0, 64, 40, 255, 2);
+  drop(bx << 16, by << 16, 0, 0, 64, 40, 255, 6);
   const int32_t n = 22 + rndi(16);
   for (int j = 0; j < n; j++) {
     const int32_t a = rndi(1024);
     const int32_t v = 131072 + rndi(448) * 1024;
     const int32_t r0 = 20 + rndi(22);
     const int32_t am = 150 + rndi(106);
-    drop(bx << 16, by << 16, ((v >> 7) * cosq(a)) >> 7, ((v >> 7) * sinq(a)) >> 7, r0, 24, am, 2);
+    drop(bx << 16, by << 16, ((v >> 7) * cosq(a)) >> 7, ((v >> 7) * sinq(a)) >> 7, r0, 24, am, 6);
   }
 }
 
@@ -419,7 +421,7 @@ static void step(int32_t us) {
       D->ec[i] = D->ec[l];
       continue;
     }
-    if (D->ec[i] == 2) {
+    if (D->ec[i] == 6) {
       D->vx[i] -= (D->vx[i] * ub) >> 14;
       D->vy[i] -= (D->vy[i] * ub) >> 14;
     }
