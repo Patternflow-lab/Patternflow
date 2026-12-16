@@ -171,6 +171,9 @@ static void objects() {
     }
 }
 
+// ticks between the pulses of a burst, by Pitch: six at -1, three at the opening, two at 1
+static inline int32_t gapFor(int32_t k) { return 2 + (((256 - k) * 4) >> 9); }
+
 static inline int32_t sparksFor(int32_t k) { return 1 + (((k + 256) * (k + 256) * 11) >> 18); }
 
 static inline void rimPoint(int j, int32_t& rx, int32_t& ry) {
@@ -313,7 +316,7 @@ static void segment(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t a, i
 static void pulse() {
   const int32_t l = (FN[n] * (256 - ((k4 * 112) >> 8))) >> 8;
   const int32_t jag = 70 + (((256 - k4) * 60) >> 9);
-  const int32_t ap = AP[1 + (((256 - k4) * 5) >> 9)];
+  const int32_t ap = AP[gapFor(k4)];
   const int32_t pb = 3000 + (((k4 + 256) * 7000) >> 9);
   const int32_t bx = 32 << 8, by = (-12 + (((k3 + 256) * 74) >> 9)) * 256;
   for (int j = 0; j < n; j++) {
@@ -469,7 +472,7 @@ static void tick() {
     if (--pi <= 0) {
       pulse();
       pulses--;
-      pi = 1 + (((256 - k4) * 5) >> 9);
+      pi = gapFor(k4);
       if (pulses == 0) {
         wait = 8 + rndi(10);
       }

@@ -14,7 +14,7 @@
 // Knob 1: Breakout. Where the sparks leave the toroid. At -1 a single bolt on top throws one thick spark that reaches the farthest and forks the most; at the opening three points share the coil's power among three sparks; toward 1 the toroid is smooth and breaks out all round its rim as a crown of a dozen short, fine streamers.
 // Knob 2: Pulses. How many pulses a burst fires, three to eighteen. A short burst throws a stubby brush that barely leaves the rim; a long one walks each spark out across the panel, and its channel stays hot enough for the next burst to carry on from it.
 // Knob 3: Rod. How low the grounded ball hangs over the coil on its rod. At -1 it is out of sight above the panel and only the longest sparks find it; at the opening it hangs a third of the way down and a spark strikes it every so often; at 1 it hangs close over the toroid and the bursts weld one white arc to it that wanders from burst to burst.
-// Knob 4: Pitch. How fast the pulses come in a burst. At -1 ten a second, each a long jagged jump that crackles; at the opening twenty; at 1 sixty, each a short step, so the sparks grow smooth and fizz into many fine branches.
+// Knob 4: Pitch. How fast the pulses come in a burst. At -1 ten a second, each a long jagged jump that crackles; at the opening twenty; at 1 thirty, each a short step, so the sparks grow smooth and fizz into many fine branches.
 //
 // The picture. A dark room. At the foot of the panel stands the secondary coil, a short drum of copper winding, with an aluminium toroid on top, seen a little from above. Over it, from the top of the panel, a thin grounded rod hangs down to a steel ball. The sparks are violet: a hot white core inside a violet halo, thickest on the trunk, thinner on each branch. The toroid, the coil, the rod and the ball show only by the light the sparks throw on them, and a strike flashes the whole room.
 //
@@ -37,7 +37,7 @@ const HWAN = 24; // how far a heading wanders a step, 1024 a turn
 const PUL = [4, 6, 8, 12, 18]; // pulses a burst, by Pulses
 const FN = [0, 400, 360, 330, 304, 286, 272, 260, 250, 242, 236, 230, 226]; // step length by sparks, Q8
 const FA = [0, 256, 236, 218, 204, 194, 186, 178, 172, 166, 160, 156, 152]; // brightness by sparks, Q8
-const AP = [0, 90, 160, 256, 300, 330, 350]; // brightness by pulse interval, Q8
+const AP = [0, 90, 160, 256, 300, 330, 350]; // brightness by ticks between pulses, Q8
 const AW = [70, 120, 180, 255]; // brightness by width
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -134,6 +134,9 @@ function newState() {
     rac: 0, ray: 0, rax: 0, rnext: 0, acc: 0, init: 0,
   };
 }
+
+// ticks between the pulses of a burst, by Pitch: six at -1, three at the opening, two at 1
+function gapFor(k4) { return 2 + (((256 - k4) * 4) >> 9); }
 
 function sparksFor(k1) { return 1 + (((k1 + 256) * (k1 + 256) * 11) >> 18); }
 
@@ -266,7 +269,7 @@ function pulse(s) {
   const n = s.n, k4 = s.k4;
   const l = (FN[n] * (256 - ((k4 * 112) >> 8))) >> 8; // step length, Q8 LEDs
   const jag = 70 + (((256 - k4) * 60) >> 9);
-  const ap = AP[1 + (((256 - k4) * 5) >> 9)];
+  const ap = AP[gapFor(k4)];
   const pb = 3000 + (((k4 + 256) * 7000) >> 9);
   const bx = 32 << 8, by = (-12 + (((s.k3 + 256) * 74) >> 9)) << 8;
   for (let j = 0; j < n; j++) {
@@ -396,7 +399,7 @@ function tick(s) {
     if (--s.pi <= 0) {
       pulse(s);
       s.pulses--;
-      s.pi = 1 + (((256 - s.k4) * 5) >> 9);
+      s.pi = gapFor(s.k4);
       if (s.pulses === 0) s.wait = 8 + rndi(10);
     }
   } else if (--s.wait <= 0) burst(s);
