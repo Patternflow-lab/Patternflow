@@ -1,0 +1,745 @@
+// ===== Patternflow pattern =====
+// Title:   Shimmering
+// Family:  shimmering
+// Idea:    A curtain of giant honeybees hangs from a branch over its open comb, and wherever a hornet comes close the bees nearest it flip their abdomens up and their neighbours follow, so a ring of gold races out across the curtain from under the hornet, and the hornet that meets a ring backs away while one that comes down between rings can snatch a bee.
+// Author:  patternflow-lab
+// Date:    2026-12-16
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: the defensive shimmering of the giant honeybee Apis dorsata against hornets, described by Kastberger and others (2008); each bee is a cell of an excitable medium that rises when its neighbours rise and then rests; original, pattern round 534
+// Round:   534
+// ===============================
+// @matrix 64x128
+// @knobs Nerve=-1..1, Hornets=0..4, Reach=-1..1, Cover=-1..1
+//
+// Knob 1: Nerve. How readily a bee rises when its neighbours rise. At -1 only the bees right under a hornet flinch and the flinch dies within a bee or two; at the opening a ring runs out from under each hornet and fades as it goes; at 1 one bee is enough to raise the next, every ring crosses the whole curtain and broken rings curl round on themselves.
+// Knob 2: Hornets. How many hornets hunt in front of the comb, from none (the curtain only twitches where a bee startles) to four.
+// Knob 3: Reach. How far along the curtain a bee watches. At -1 only the bees touching it, so a ring is a thin ragged line that creeps; at 1 bees a few bodies off, so the rings are broad bright bands that race.
+// Knob 4: Cover. How many bees cover the comb. At -1 the curtain is thin and torn, the pale wax cells show through it and rings break on the holes; at 1 the curtain is thick and hangs below the comb in a beard.
+//
+// What the picture is. A thick branch crosses the top of the panel in the shade of the forest, and from it hangs a giant honeybee nest: one comb, wider at the top, covered by a curtain of some seven hundred bees, every bee head up, a dark head and thorax over a gold abdomen whose folded wings catch the light. Leaf light drifts over the curtain. Hornets hover in front of it, each with its shadow on the bees, and now and then one darts in. The bees under it flip their abdomens up toward it, each a flash of gold underside and spread wings over the shadow it leaves, and every bee rises a moment after its neighbours rise, so a ring runs out across the curtain and dies away while the bees it has passed rest for most of a second. A hornet that meets a raised patch backs off. One that comes down where the bees are still resting from the last ring takes a bee and carries it off, and the hole fills again a few seconds later. Each bee tires a little every time it rises, so a hornet that keeps worrying one spot gets smaller rings there. When no hornet hunts, a bee startles now and then and raises a small ring of its own, and every minute or two the shadow of a bird crosses the nest and the whole curtain rises along its edge.
+// The model. Everything is integers. The bees sit on a jittered hexagonal lattice three LEDs apart, and each knows its nearest twelve neighbours. Every 10 ms each bee that is rising counts on through a lift table, and on its fifth step pushes a stimulus to as many neighbours as Reach lets it watch; a resting bee whose stimulus, decaying by a quarter each step, passes its threshold rises. The threshold is Nerve's level plus the bee's own share plus its tiredness. Every LED knows in advance which bee covers it and which of eleven places on that bee's body it is, so drawing is a table read, a blend between the resting and the raised colour of that place by the bee's lift, and the light.
+
+const W = 64;
+const H = 128;
+const STEP = 10; // ms a step
+const NBMAX = 1100; // bees at most
+const NN = 12; // neighbours each bee knows
+const CY = 12; // the comb's top row, under the branch
+const CH = 112; // the comb's height
+const CW = 31; // the comb's half width at the top
+const GX = 8; // the bucket grid, cells of 8 LEDs
+const GY = 16;
+const PH_ACT = 32; // steps a bee is up
+const PH_END = 106; // and then resting until this step
+const FIRE = 5; // the step a rising bee pushes its neighbours
+const NHMAX = 4; // hornets at most
+
+// sine in Q14, 1024 steps a turn (Bhaskara's rational approximation in integers)
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 512; i++) {
+  const v = i * (512 - i);
+  const q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+
+// integer square root
+const isqrt = (n) => {
+  let x = 0;
+  let b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b) {
+    if (n >= x + b) {
+      n -= x + b;
+      x = (x >> 1) + b;
+    } else x >>= 1;
+    b >>= 2;
+  }
+  return x;
+};
+
+// a bee's lift over the steps it is up, Q8: quick up, a short hold, a slow settle
+const LIFT = new Int32Array(PH_END + 1);
+for (let p = 1; p <= PH_ACT; p++) {
+  if (p <= 5) LIFT[p] = (p * 256) / 5;
+  else if (p <= 12) LIFT[p] = 256;
+  else {
+    const u = PH_ACT + 1 - p; // 20 down to 1
+    LIFT[p] = (u * u * 164) >> 8;
+  }
+}
+
+// the eleven places on a bee: head, thorax, abdomen and wings, folded and raised
+const CDX = [0, -1, 0, 1, -1, 0, 1, -1, 0, 1, 0];
+const CDY = [-2, -1, -1, -1, 0, 0, 0, 1, 1, 1, 2];
+const REST = [
+  [50, 32, 14],
+  [92, 60, 24],
+  [106, 70, 28],
+  [92, 60, 24],
+  [134, 92, 32],
+  [124, 94, 50],
+  [134, 92, 32],
+  [98, 64, 22],
+  [106, 70, 24],
+  [98, 64, 22],
+  [120, 82, 28],
+];
+const RAISE = [
+  [236, 184, 92],
+  [250, 204, 108],
+  [255, 228, 148],
+  [250, 204, 108],
+  [255, 226, 150],
+  [255, 222, 136],
+  [255, 226, 150],
+  [64, 42, 16],
+  [58, 38, 14],
+  [64, 42, 16],
+  [58, 38, 14],
+];
+
+// the hornet's body, big and small: dx, dy, colour (0 head, 1 thorax, 2 orange, 3 dark, 4 wing)
+const HBIG = [
+  -2, -2, 4, -1, -2, 4, 0, -2, 4, -3, -1, 4, -2, -1, 4, -1, -1, 4,
+  -3, 0, 3, -2, 0, 2, -1, 0, 3, 0, 0, 2, 1, 0, 1, 2, 0, 0, 3, 0, 0,
+  -2, 1, 2, -1, 1, 3, 0, 1, 2, 1, 1, 1, 2, 1, 0,
+];
+const HSMALL = [-1, -1, 4, 0, -1, 4, -2, 0, 2, -1, 0, 3, 0, 0, 1, 1, 0, 0];
+const HCOL = [
+  [240, 172, 40],
+  [72, 40, 16],
+  [232, 124, 22],
+  [44, 22, 8],
+  [200, 204, 214],
+];
+
+// the branch's middle row at each column: it sags a little and rises to the right
+const BR = new Int8Array(W);
+for (let x = 0; x < W; x++) BR[x] = 9 - ((x * 3) >> 6) + (((x - 20) * (x - 20)) >> 9);
+
+// the wax under the bees: cells three wide and two high in brick courses
+const WAX = new Uint8Array(24);
+{
+  const rows = ["#...", "#...", "####", "..#.", "..#.", "####"];
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 4; x++) WAX[y * 4 + x] = rows[y][x] === "#" ? 1 : 0;
+}
+
+let rs = 1;
+const rnd = () => {
+  let x = rs;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  rs = x >>> 0;
+  return rs;
+};
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+const rin = (a, b) => a + (rnd() % (b - a + 1));
+
+// the comb's half width at a row, Q8 LED, 0 outside
+const halfWidth = (y) => {
+  const u = y - CY;
+  if (u < 0 || u >= CH) return 0;
+  return Math.floor((isqrt((CH * CH - u * u) << 16) * CW) / CH);
+};
+
+function newState() {
+  return {
+    built: false,
+    first: true,
+    tr: 0,
+    acc: 0,
+    k1s: 0,
+    k2s: 0,
+    k3s: 0,
+    k4s: 0,
+    nb: 0,
+    bx: new Int16Array(NBMAX),
+    by: new Int16Array(NBMAX),
+    rank: new Uint8Array(NBMAX),
+    tj: new Int16Array(NBMAX),
+    vb: new Int16Array(NBMAX),
+    ph: new Int16Array(NBMAX),
+    fat: new Int32Array(NBMAX),
+    stim: new Int32Array(NBMAX),
+    gone: new Int32Array(NBMAX),
+    vis: new Int16Array(NBMAX),
+    nbr: new Int16Array(NBMAX * NN),
+    nnb: new Uint8Array(NBMAX),
+    cstart: new Int16Array(GX * GY + 1),
+    clist: new Int16Array(NBMAX),
+    own: new Int16Array(W * H),
+    cel: new Uint8Array(W * H),
+    kind: new Uint8Array(W * H), // 0 shade, 1 wax, 2 branch
+    lt: new Uint8Array(W * H), // light on the curtain, Q8
+    bgr: new Int32Array(H * 3), // the shade behind, a row at a time
+    // hornets: state, timer, x, y (Q8 LED), z (0 at the curtain to 255 far), velocity, aim
+    hs: new Int32Array(NHMAX),
+    ht: new Int32Array(NHMAX),
+    hx: new Int32Array(NHMAX),
+    hy: new Int32Array(NHMAX),
+    hz: new Int32Array(NHMAX),
+    hvx: new Int32Array(NHMAX),
+    hvy: new Int32Array(NHMAX),
+    hax: new Int32Array(NHMAX),
+    hay: new Int32Array(NHMAX),
+    hzt: new Int32Array(NHMAX),
+    hph: new Int32Array(NHMAX),
+    hcar: new Int32Array(NHMAX),
+    p1: 0, // the leaf light's two drifts, Q16 of a turn
+    p2: 0,
+    bird: 0, // steps to the next bird, and the bird's shadow when it crosses
+    bon: 0,
+    bxq: 0,
+    byq: 0,
+    bvx: 0,
+    bvy: 0,
+  };
+}
+
+function build(st) {
+  // the bees, row by row from the top, on a jittered lattice; those past the comb's edge are its beard
+  let n = 0;
+  for (let j = 0; j < 38; j++) {
+    const y0 = CY + 1 + 3 * j;
+    for (let i = 0; i < 22; i++) {
+      let x = 1 + 3 * i + (j & 1 ? 2 : 0);
+      let y = y0;
+      const r = rnd();
+      if ((r & 3) === 0) x += 1;
+      else if ((r & 3) === 1) x -= 1;
+      if (((r >> 2) & 7) === 0) y += 1;
+      if (x < 0 || x >= W || y >= H) continue;
+      const hw = halfWidth(y);
+      const off = Math.abs((x << 8) + 128 - 32 * 256) - hw; // Q8 LED past the comb's edge
+      if (off > 5 * 256 || (hw === 0 && y < CY + CH)) continue;
+      if (y >= CY + CH + 3) continue;
+      let rk;
+      if (off <= 0 && y < CY + CH) rk = rnd() % 150;
+      else {
+        const o = off > 0 ? off : 0;
+        rk = 150 + ((o * 80) >> 10) + (rnd() % 24);
+        if (rk > 255) rk = 255;
+        if (rk < 150) rk = 150;
+      }
+      st.bx[n] = x;
+      st.by[n] = y;
+      st.rank[n] = rk;
+      st.tj[n] = rnd() % 112;
+      st.vb[n] = 212 + (rnd() % 45);
+      n++;
+      if (n >= NBMAX) break;
+    }
+    if (n >= NBMAX) break;
+  }
+  st.nb = n;
+  // buckets
+  const cnt = new Int16Array(GX * GY);
+  for (let b = 0; b < n; b++) cnt[(st.by[b] >> 3) * GX + (st.bx[b] >> 3)]++;
+  st.cstart[0] = 0;
+  for (let c = 0; c < GX * GY; c++) st.cstart[c + 1] = st.cstart[c] + cnt[c];
+  const fill = new Int16Array(GX * GY);
+  for (let b = 0; b < n; b++) {
+    const c = (st.by[b] >> 3) * GX + (st.bx[b] >> 3);
+    st.clist[st.cstart[c] + fill[c]] = b;
+    fill[c]++;
+  }
+  // each bee's nearest twelve within seven LEDs, nearest first
+  const dd = new Int32Array(NN);
+  for (let b = 0; b < n; b++) {
+    let k = 0;
+    const cx = st.bx[b] >> 3;
+    const cy = st.by[b] >> 3;
+    for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      if (gy < 0 || gy >= GY) continue;
+      for (let gx = cx - 1; gx <= cx + 1; gx++) {
+        if (gx < 0 || gx >= GX) continue;
+        const c = gy * GX + gx;
+        for (let q = st.cstart[c]; q < st.cstart[c + 1]; q++) {
+          const o = st.clist[q];
+          if (o === b) continue;
+          const dx = st.bx[o] - st.bx[b];
+          const dy = st.by[o] - st.by[b];
+          const d = dx * dx + dy * dy;
+          if (d > 49) continue;
+          if (k === NN && d >= dd[NN - 1]) continue;
+          let at = k < NN ? k : NN - 1;
+          while (at > 0 && dd[at - 1] > d) {
+            dd[at] = dd[at - 1];
+            st.nbr[b * NN + at] = st.nbr[b * NN + at - 1];
+            at--;
+          }
+          dd[at] = d;
+          st.nbr[b * NN + at] = o;
+          if (k < NN) k++;
+        }
+      }
+    }
+    st.nnb[b] = k;
+  }
+  // which bee covers each LED, and where on it; lower bees lie over the ones above
+  st.own.fill(-1);
+  for (let b = 0; b < n; b++) {
+    for (let c = 0; c < 11; c++) {
+      const x = st.bx[b] + CDX[c];
+      const y = st.by[b] + CDY[c];
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      st.own[y * W + x] = b;
+      st.cel[y * W + x] = c;
+    }
+  }
+  // the ground: shade, wax, the branch, and the light on the curtain
+  for (let y = 0; y < H; y++) {
+    const hw = halfWidth(y);
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const xq = (x << 8) + 128 - 32 * 256;
+      const by = BR[x];
+      let k = 0;
+      if (y >= by - 2 && y <= by + 2) k = 2;
+      else if (hw > 0 && Math.abs(xq) < hw) k = 1;
+      st.kind[i] = k;
+      // light from the upper left, falling off toward the comb's rim and its foot
+      let rim = 0;
+      if (hw > 256) {
+        const r = Math.floor((Math.abs(xq) << 8) / hw);
+        rim = r > 256 ? 256 : r;
+      } else rim = 256;
+      let l = 250 - ((x * 40) >> 6) - (((y - CY) * 50) >> 7) - ((rim * rim * 70) >> 16);
+      if (l < 90) l = 90;
+      if (l > 255) l = 255;
+      st.lt[i] = l;
+    }
+    // the shade behind: deep teal, a little lighter toward the top
+    const t = (y * 256) / H;
+    st.bgr[3 * y] = 22 - ((t * 10) >> 8);
+    st.bgr[3 * y + 1] = 60 - ((t * 22) >> 8);
+    st.bgr[3 * y + 2] = 62 - ((t * 18) >> 8);
+  }
+}
+
+function hornetPatrol(st, h) {
+  st.hs[h] = 1;
+  st.ht[h] = rin(60, 220);
+  st.hax[h] = rin(6, 58) << 8;
+  st.hay[h] = rin(22, 104) << 8;
+  st.hzt[h] = rin(140, 220);
+}
+
+function hornetEnter(st, h) {
+  const left = rnd() & 1;
+  st.hx[h] = left ? -6 << 8 : (W + 6) << 8;
+  st.hy[h] = rin(24, 100) << 8;
+  st.hz[h] = 200;
+  st.hvx[h] = 0;
+  st.hvy[h] = 0;
+  st.hcar[h] = 0;
+  hornetPatrol(st, h);
+}
+
+export function setup(params) {
+  const st = newState();
+  params.st = st;
+  rs = (rnd32() | 1) >>> 0;
+  for (let i = 0; i < 8; i++) rnd();
+  build(st);
+  for (let h = 0; h < NHMAX; h++) {
+    hornetEnter(st, h);
+    st.hph[h] = rnd() & 1023;
+  }
+  // the first hornet is already darting in at the middle of the curtain
+  st.hx[0] = 40 << 8;
+  st.hy[0] = 54 << 8;
+  st.hz[0] = 76;
+  st.hs[0] = 2;
+  st.hax[0] = 34 << 8;
+  st.hay[0] = 58 << 8;
+  // and the second will dart in at the lower left a second later
+  st.hx[1] = 14 << 8;
+  st.hy[1] = 92 << 8;
+  st.hz[1] = 150;
+  st.ht[1] = 100;
+  st.bird = rin(3000, 7000);
+  st.p1 = rnd() & 0xffff;
+  st.p2 = rnd() & 0xffff;
+  st.built = true;
+}
+
+// the bee nearest a point (Q8 LED) within r LEDs, or -1
+function nearestBee(st, px, py, r, cthr) {
+  const x = px >> 8;
+  const y = py >> 8;
+  let best = -1;
+  let bd = r * r + 1;
+  for (let gy = (y >> 3) - 1; gy <= (y >> 3) + 1; gy++) {
+    if (gy < 0 || gy >= GY) continue;
+    for (let gx = (x >> 3) - 1; gx <= (x >> 3) + 1; gx++) {
+      if (gx < 0 || gx >= GX) continue;
+      const c = gy * GX + gx;
+      for (let q = st.cstart[c]; q < st.cstart[c + 1]; q++) {
+        const o = st.clist[q];
+        if (st.gone[o] || st.rank[o] >= cthr) continue;
+        const dx = st.bx[o] - x;
+        const dy = st.by[o] - y;
+        const d = dx * dx + dy * dy;
+        if (d < bd) {
+          bd = d;
+          best = o;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function hornetStep(st, h, nh, cthr) {
+  const s = st.hs[h];
+  if (s === 0) {
+    if (h < nh && --st.ht[h] <= 0) hornetEnter(st, h);
+    return;
+  }
+  if (h >= nh && s !== 4) {
+    // sent away by the knob: it flies off the nearer side
+    st.hs[h] = 4;
+    st.hcar[h] = 0;
+  }
+  st.hph[h] = (st.hph[h] + 37) & 1023;
+  let ax = 0;
+  let ay = 0;
+  if (s === 1) {
+    // hovering in front of the comb, drifting toward a spot, now and then a jink
+    ax = (st.hax[h] - st.hx[h]) >> 9;
+    ay = (st.hay[h] - st.hy[h]) >> 9;
+    st.hz[h] += (st.hzt[h] - st.hz[h]) >> 4;
+    if ((rnd() & 63) === 0) {
+      st.hvx[h] += (rnd() % 161) - 80;
+      st.hvy[h] += (rnd() % 121) - 60;
+    }
+    if (--st.ht[h] <= 0) {
+      // dart in at a bee
+      const b = nearestBee(st, st.hx[h], st.hy[h], 14, cthr);
+      if (b >= 0) {
+        st.hs[h] = 2;
+        st.hax[h] = (st.bx[b] << 8) + 128;
+        st.hay[h] = (st.by[b] << 8) + 128;
+      } else hornetPatrol(st, h);
+    }
+  } else if (s === 2) {
+    ax = (st.hax[h] - st.hx[h]) >> 7;
+    ay = (st.hay[h] - st.hy[h]) >> 7;
+    st.hz[h] -= 2;
+    const b = nearestBee(st, st.hx[h], st.hy[h], 3, cthr);
+    if (b >= 0 && st.ph[b] > 0 && LIFT[st.ph[b]] > 120 && st.hz[h] < 90) {
+      // it meets raised bees: back off
+      st.hs[h] = 3;
+      st.hvx[h] += (rnd() % 241) - 120;
+      st.hvy[h] -= rnd() % 60;
+    } else if (st.hz[h] <= 10) {
+      if (b >= 0 && (st.ph[b] > PH_ACT || (st.ph[b] === 0 && (rnd() & 3) === 0))) {
+        // between rings, where the bees are still resting from the last one, or a bee too slow: it takes one
+        st.gone[b] = rin(500, 1400);
+        st.ph[b] = 0;
+        st.hcar[h] = 1;
+        st.hs[h] = 4;
+      } else st.hs[h] = 3;
+    }
+  } else if (s === 3) {
+    st.hz[h] += 5;
+    if (st.hz[h] >= 190) hornetPatrol(st, h);
+  } else {
+    // flying off the nearer side
+    st.hz[h] += st.hz[h] < 230 ? 4 : 0;
+    ax = st.hx[h] < 32 << 8 ? -24 : 24;
+    ay = -6;
+    if (st.hx[h] < -10 << 8 || st.hx[h] > (W + 10) << 8) {
+      st.hs[h] = 0;
+      st.ht[h] = rin(300, 1000);
+      st.hcar[h] = 0;
+    }
+  }
+  st.hvx[h] = st.hvx[h] + ax - (st.hvx[h] >> 3);
+  st.hvy[h] = st.hvy[h] + ay - (st.hvy[h] >> 3);
+  st.hx[h] += st.hvx[h] >> 2;
+  st.hy[h] += st.hvy[h] >> 2;
+  if (st.hy[h] < 18 << 8) st.hy[h] = 18 << 8;
+  if (st.hy[h] > 124 << 8) st.hy[h] = 124 << 8;
+  if (st.hz[h] < 0) st.hz[h] = 0;
+  if (st.hz[h] > 255) st.hz[h] = 255;
+  // close in, it makes the bees under it flinch
+  if (st.hz[h] < 80 && s !== 4) {
+    const amt = (80 - st.hz[h]) * 12;
+    const rr = 4 + ((80 - st.hz[h]) >> 3);
+    const x = st.hx[h] >> 8;
+    const y = st.hy[h] >> 8;
+    for (let gy = (y >> 3) - 1; gy <= (y >> 3) + 1; gy++) {
+      if (gy < 0 || gy >= GY) continue;
+      for (let gx = (x >> 3) - 1; gx <= (x >> 3) + 1; gx++) {
+        if (gx < 0 || gx >= GX) continue;
+        const c = gy * GX + gx;
+        for (let q = st.cstart[c]; q < st.cstart[c + 1]; q++) {
+          const o = st.clist[q];
+          const dx = st.bx[o] - x;
+          const dy = st.by[o] - y;
+          if (dx * dx + dy * dy <= rr * rr) st.stim[o] += amt;
+        }
+      }
+    }
+  }
+}
+
+function step(st) {
+  const nb = st.nb;
+  const cthr = 56 + ((((st.k4s + 4096) * 200) >> 13) | 0);
+  const thr0 = 200 - ((st.k1s * 180) >> 12);
+  const nuse = 4 + (((st.k3s + 4096) * 8) >> 13);
+  const nh = (st.k2s + 512) >> 10;
+  // hornets
+  for (let h = 0; h < NHMAX; h++) hornetStep(st, h, nh, cthr);
+  // a bee startles now and then, more often the more nervous the colony
+  if ((rnd() & 4095) < 2 + (((st.k1s + 4096) * 30) >> 13)) {
+    const b = rnd() % nb;
+    st.stim[b] += 900;
+  }
+  // a bird's shadow crosses every minute or two
+  if (st.bon) {
+    st.bxq += st.bvx;
+    st.byq += st.bvy;
+    if (st.bxq < -24 << 8 || st.bxq > (W + 24) << 8) {
+      st.bon = 0;
+      st.bird = rin(4500, 11000);
+    }
+  } else if (--st.bird <= 0) {
+    st.bon = 1;
+    const left = rnd() & 1;
+    st.bxq = left ? -20 << 8 : (W + 20) << 8;
+    st.byq = rin(10, 60) << 8;
+    st.bvx = left ? 300 : -300;
+    st.bvy = 40 + (rnd() % 80);
+  }
+  // bees that are up count on and push their neighbours; tiredness wears off
+  for (let b = 0; b < nb; b++) {
+    if (st.gone[b]) {
+      st.gone[b]--;
+      st.stim[b] = 0;
+      continue;
+    }
+    const p = st.ph[b];
+    if (p > 0) {
+      if (p === FIRE && st.rank[b] < cthr) {
+        const base = b * NN;
+        const m = st.nnb[b] < nuse ? st.nnb[b] : nuse;
+        for (let k = 0; k < m; k++) st.stim[st.nbr[base + k]] += k < 6 ? 256 : 176;
+      }
+      st.ph[b] = p + 1 >= PH_END ? 0 : p + 1;
+    }
+    st.fat[b] -= st.fat[b] >> 8;
+  }
+  if (st.bon) {
+    const bx = st.bxq >> 8;
+    const by = st.byq >> 8;
+    for (let b = 0; b < nb; b++) {
+      const dx = st.bx[b] - bx;
+      const dy = (st.by[b] - by) * 2;
+      if (dx * dx + dy * dy < 196) st.stim[b] += 700;
+    }
+  }
+  // resting bees whose stimulus passes their threshold rise
+  for (let b = 0; b < nb; b++) {
+    if (st.ph[b] === 0 && !st.gone[b] && st.rank[b] < cthr && st.stim[b] > thr0 + st.tj[b] + st.fat[b]) {
+      st.ph[b] = 1;
+      st.fat[b] += 60;
+    }
+    st.stim[b] = (st.stim[b] * 3) >> 2;
+  }
+  // the leaf light drifts
+  st.p1 = (st.p1 + 7) & 0xffff;
+  st.p2 = (st.p2 + 5) & 0xffff;
+}
+
+export function update(dt, input, params) {
+  if (!params.st || !params.st.built) setup(params);
+  const st = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
+  const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
+  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const k4 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
+  st.tr += Math.round(dt * 1e6);
+  let ms = Math.floor(st.tr / 1000);
+  st.tr -= ms * 1000;
+  if (ms > 250) ms = 250;
+  const t1 = Math.floor(k1 * 4096);
+  const t2 = Math.floor(k2 * 1024);
+  const t3 = Math.floor(k3 * 4096);
+  const t4 = Math.floor(k4 * 4096);
+  if (st.first) {
+    st.first = false;
+    st.k1s = t1;
+    st.k3s = t3;
+    st.k4s = t4;
+  } else {
+    st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
+    st.k3s += (((t3 - st.k3s) * ms) / 300) | 0;
+    st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
+  }
+  st.k2s = t2;
+  st.acc += ms;
+  while (st.acc >= STEP) {
+    st.acc -= STEP;
+    step(st);
+  }
+}
+
+// ---- drawing ----------------------------------------------------------------
+
+// per frame: the hornets' shadows on the curtain and the bird's
+const shx = new Int32Array(NHMAX);
+const shy = new Int32Array(NHMAX);
+const shr = new Int32Array(NHMAX);
+const shk = new Int32Array(NHMAX);
+const shi = new Int32Array(NHMAX);
+let fr = 0;
+let fg = 0;
+let fb = 0;
+
+// the colour of one LED, without the hornets themselves
+function shade(st, x, y) {
+  const i = y * W + x;
+  const k = st.kind[i];
+  let r;
+  let g;
+  let b;
+  let l = 256;
+  if (k === 2) {
+    // the branch: bark, lit along its top
+    const by = BR[x];
+    const d = y - by; // -2..2
+    const t = ((x * 5 + y * 3) % 7) === 0 ? 20 : 0;
+    const v = (d === -2 ? 118 : 84 - d * 14) - t;
+    r = (v * 92) >> 7;
+    g = (v * 64) >> 7;
+    b = (v * 42) >> 7;
+  } else {
+    const o = st.own[i];
+    if (o >= 0 && st.vis[o] >= 0) {
+      const c = st.cel[i];
+      const L = st.vis[o];
+      const a = REST[c];
+      const z = RAISE[c];
+      r = a[0] + (((z[0] - a[0]) * L) >> 8);
+      g = a[1] + (((z[1] - a[1]) * L) >> 8);
+      b = a[2] + (((z[2] - a[2]) * L) >> 8);
+      l = (st.lt[i] * st.vb[o]) >> 8;
+    } else if (k === 1) {
+      // bare wax
+      const w = WAX[(y % 6) * 4 + (x & 3)];
+      const cap = ((x >> 2) * 7 + Math.floor(y / 3) * 13) % 5 === 0;
+      if (w) {
+        r = 150;
+        g = 116;
+        b = 50;
+      } else if (cap) {
+        r = 178;
+        g = 140;
+        b = 64;
+      } else {
+        r = 70;
+        g = 46;
+        b = 18;
+      }
+      l = st.lt[i];
+    } else {
+      r = st.bgr[3 * y];
+      g = st.bgr[3 * y + 1];
+      b = st.bgr[3 * y + 2];
+    }
+    // the leaf light
+    const d = 224 + ((SIN[(x * 24 + y * 16 + (st.p1 >> 6)) & 1023] + SIN[(y * 30 - x * 20 + (st.p2 >> 6)) & 1023]) >> 10);
+    l = (l * d) >> 8;
+  }
+  // shadows
+  for (let h = 0; h < NHMAX; h++) {
+    if (!shk[h]) continue;
+    const dx = (x << 4) + 8 - shx[h];
+    if (dx >= shr[h] || dx <= -shr[h]) continue;
+    const dy = (y << 4) + 8 - shy[h];
+    if (dy >= shr[h] || dy <= -shr[h]) continue;
+    const r2 = shr[h] * shr[h];
+    const d2 = dx * dx + dy * dy;
+    if (d2 < r2) l = (l * (256 - (((((r2 - d2) * shi[h]) >> 12) * shk[h]) >> 12))) >> 8;
+  }
+  r = (r * l) >> 8;
+  g = (g * l) >> 8;
+  b = (b * l) >> 8;
+  fr = r > 255 ? 255 : r;
+  fg = g > 255 ? 255 : g;
+  fb = b > 255 ? 255 : b;
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.built) setup(params);
+  const st = params.st;
+  const cthr = 56 + ((((st.k4s + 4096) * 200) >> 13) | 0);
+  // each bee's lift this frame, or -1 where it is away or not part of this curtain
+  for (let b = 0; b < st.nb; b++) st.vis[b] = st.gone[b] || st.rank[b] >= cthr ? -1 : LIFT[st.ph[b]];
+  // shadows: each hornet's falls down and right of it, wider and fainter the farther out it hovers
+  for (let h = 0; h < NHMAX; h++) {
+    shk[h] = 0;
+    if (st.hs[h] === 0) continue;
+    const z = st.hz[h];
+    shx[h] = (st.hx[h] >> 4) + ((z * 160) >> 8);
+    shy[h] = (st.hy[h] >> 4) + ((z * 220) >> 8);
+    shr[h] = 40 + (z >> 2);
+    shk[h] = 150 - (z >> 1);
+    shi[h] = Math.floor(16777216 / (shr[h] * shr[h]));
+  }
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      shade(st, x, y);
+      display.setPixel(x, y, fr, fg, fb);
+    }
+  }
+  // the bird's shadow
+  if (st.bon) {
+    const cx = st.bxq >> 8;
+    const cy = st.byq >> 8;
+    for (let y = cy - 8; y <= cy + 8; y++) {
+      if (y < 0 || y >= H) continue;
+      for (let x = cx - 16; x <= cx + 16; x++) {
+        if (x < 0 || x >= W) continue;
+        const dx = x - cx;
+        const dy = (y - cy) * 2;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= 256) continue;
+        shade(st, x, y);
+        const k = 256 - (((256 - d2) * 120) >> 8);
+        display.setPixel(x, y, (fr * k) >> 8, (fg * k) >> 8, (fb * k) >> 8);
+      }
+    }
+  }
+  // the hornets
+  for (let h = 0; h < NHMAX; h++) {
+    if (st.hs[h] === 0) continue;
+    const big = st.hz[h] < 160;
+    const tab = big ? HBIG : HSMALL;
+    const face = st.hvx[h] < 0 ? -1 : 1;
+    const cx = st.hx[h] >> 8;
+    const cy = (st.hy[h] + (SIN[st.hph[h]] >> 6)) >> 8;
+    for (let q = 0; q < tab.length; q += 3) {
+      const x = cx + tab[q] * face;
+      const y = cy + tab[q + 1];
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      const col = HCOL[tab[q + 2]];
+      if (tab[q + 2] === 4) {
+        shade(st, x, y);
+        display.setPixel(x, y, (fr + col[0]) >> 1, (fg + col[1]) >> 1, (fb + col[2]) >> 1);
+      } else display.setPixel(x, y, col[0], col[1], col[2]);
+    }
+    if (st.hcar[h]) {
+      const x = cx;
+      const y = cy + 1;
+      if (x >= 0 && x < W && y < H) display.setPixel(x, y, 190, 128, 36);
+    }
+  }
+}
