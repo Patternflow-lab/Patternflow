@@ -551,6 +551,9 @@ export function draw(display, params) {
       const t = Math.floor((gap0 * 256) / span);
       for (let k = 0; k < 12; k++) pal[k] = key[at + 1 + k] + (((key[nx + 1 + k] - key[at + 1 + k]) * t) >> 8);
     }
+    // the lamp is up by the braiding point: the braid takes less of it further down
+    const rowk = 256 - Math.floor((dy * 70) / 110);
+    for (let k = 0; k < 12; k++) pal[k] = (pal[k] * rowk) >> 8;
     cordColours(st, pal, ci, m, la, lb, lt);
     const vm = m * (lrow & LWRAP);
     const shx = cx + 8 * 256;
@@ -623,7 +626,7 @@ export function draw(display, params) {
             const sh = (((LAM[idx] * (96 + ((bump * 160) >> 8))) >> 8) * DIVE[along]) >> 8;
             const sg = SHN[idx + dir * 70 + ((ax * 40) >> 8) + 300];
             if (sg) {
-              const gl = (sg * bump * DIVE[along]) >> 16;
+              const gl = (((sg * bump * DIVE[along]) >> 16) * rowk) >> 8;
               rr = ((rr * sh) >> 8) + ((gl * (170 + (rr >> 2))) >> 8);
               gg = ((gg * sh) >> 8) + ((gl * (160 + (gg >> 2))) >> 8);
               bb = ((bb * sh) >> 8) + ((gl * (140 + (bb >> 2))) >> 8);

@@ -533,6 +533,8 @@ void draw() {
       const int32_t t = (int32_t)(((int64_t)gap0 * 256) / span);
       for (int k = 0; k < 12; k++) pal[k] = key[at + 1 + k] + (((key[nx + 1 + k] - key[at + 1 + k]) * t) >> 8);
     }
+    const int32_t rowk = 256 - (dy * 70) / 110;
+    for (int k = 0; k < 12; k++) pal[k] = (pal[k] * rowk) >> 8;
     cordColours(ci, m, la, lb, lt);
     const int32_t vm = m * (lrow & LWRAP);
     const int32_t shx = cx + 8 * 256;
@@ -601,7 +603,7 @@ void draw() {
             const int32_t sh = (((LAM[idx] * (96 + ((bump * 160) >> 8))) >> 8) * DIVE[along]) >> 8;
             const int32_t sg = SHN[idx + dir * 70 + ((ax * 40) >> 8) + 300];
             if (sg) {
-              const int32_t gl = (sg * bump * DIVE[along]) >> 16;
+              const int32_t gl = (((sg * bump * DIVE[along]) >> 16) * rowk) >> 8;
               rr = ((rr * sh) >> 8) + ((gl * (170 + (rr >> 2))) >> 8);
               gg = ((gg * sh) >> 8) + ((gl * (160 + (gg >> 2))) >> 8);
               bb = ((bb * sh) >> 8) + ((gl * (140 + (bb >> 2))) >> 8);
