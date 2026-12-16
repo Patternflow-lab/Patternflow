@@ -60,7 +60,8 @@ constexpr int NS = 56;
 constexpr int NR = 1024;
 constexpr int32_t C1 = 12, G1W = 8, G1H = 16, C2 = 5, G2W = 16, G2H = 40;
 constexpr int32_t TAMP = 260;
-constexpr int32_t SHIFT = 100;
+constexpr int32_t SHIFT = 200;
+constexpr int32_t SHC = 40;
 constexpr int32_t PEAK = 205;
 constexpr int32_t RES = 72;
 constexpr int32_t KA = 300;
@@ -113,7 +114,7 @@ static int32_t hold = 0, sdir = 0, sgn = 1, htx = CX, hty = CY, bx = CX, by = CY
 static int32_t q1 = 0, q2 = 0, q3 = 0, hx = CX, hy = CY;
 static int32_t gx = 0, gy = 0, gtx = 0, gty = 0, gjump = 0, sacN = 200, micN = 60, lid = -1, blinkN = 1800;
 static int32_t beat = 0, beatLen = 56, pul = 0, pvel = 0;
-static int32_t ex = CX, ey = CY, sx = 0, sy = 0, tx = 0, ty = 0, btx = 0, bty = 0;
+static int32_t sx = 0, sy = 0, tx = 0, ty = 0, btx = 0, bty = 0;
 
 static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -366,7 +367,7 @@ static void tick() {
     if (rr(65536) < (((512 - move) * (512 - move)) >> 4)) hold += 90 + rr(60 + ((512 - move) >> 1));
     sdir = (sdir + rr(161) - 80) & 1023;
     sgn = -sgn;
-    const int32_t amp = (6 << 8) + rr(8 << 8) + ((move * (6 << 8)) >> 9);
+    const int32_t amp = (((6 << 8) + rr(8 << 8) + ((move * (6 << 8)) >> 9)) * 128) >> 8;
     htx = hcx + ((sgn * COS(sdir) * (amp >> 4)) >> 10);
     hty = hcy + ((sgn * SIN[sdir] * (amp >> 4)) >> 10);
   }
@@ -392,8 +393,8 @@ static void tick() {
     gjump = 3;
   } else if (--micN <= 0) {
     micN = 30 + rr(60);
-    gtx += rr(257) - 128;
-    gty += rr(257) - 128;
+    gtx = clampi(gtx + rr(257) - 128, -(GXR << 8), GXR << 8);
+    gty = clampi(gty + rr(257) - 128, -(GYR << 8), GYR << 8);
     gjump = 2;
   }
   if (gjump > 0) {
@@ -476,8 +477,6 @@ static void reset() {
   beat = 0;
   beatLen = 56;
   pul = pvel = 0;
-  ex = CX;
-  ey = CY;
   sx = sy = tx = ty = btx = bty = 0;
   memset(A, 0, NPX * sizeof(uint16_t));
   memset(B, 0, NBK * sizeof(uint16_t));
@@ -548,10 +547,8 @@ static void paint() {
   const int32_t n = imin(pend, 8);
   pend = 0;
   const int32_t f = follow(n, 1), fl = follow(n, 5);
-  ex = hx - gx;
-  ey = hy - gy;
-  sx = clampi(-(((ex - CX) * SHIFT) >> 8), -SLIM, SLIM);
-  sy = clampi(-(((ey - CY) * SHIFT) >> 8), -SLIM, SLIM);
+  sx = clampi(-(((hx - hcx) * SHIFT + (hcx - CX - gx) * SHC) >> 8), -SLIM, SLIM);
+  sy = clampi(-(((hy - hcy) * SHIFT + (hcy - CY - gy) * SHC) >> 8), -SLIM, SLIM);
   const int32_t ntx = (gx + 128) >> 8, nty = (gy + 128) >> 8;
   if (ntx != tx || nty != ty) {
     scroll(A, W, H, ntx - tx, nty - ty);

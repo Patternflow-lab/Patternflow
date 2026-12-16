@@ -45,7 +45,8 @@ const NR = 1024; // steps of the light's fall-off
 // the tear film over the eye: two grids of lumps, 12 and 5 LEDs a cell, that wrap round
 const C1 = 12, G1W = 8, G1H = 16, C2 = 5, G2W = 16, G2H = 40;
 const TAMP = 260; // how much the film's lumps bend the light, Q8
-const SHIFT = 100; // the shadow moves 100/256 of the way the light moves, the other way
+const SHIFT = 200; // the shadow moves 200/256 of the way the hand's strokes move the light, the other way
+const SHC = 40; // and 40/256 of where the strokes centre and where the eye looks, which the eye has long since stopped seeing
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -152,7 +153,7 @@ function newState() {
     // the eye: where it looks, where it is jumping to, the next jump and twitch, the lid
     gx: 0, gy: 0, gtx: 0, gty: 0, gjump: 0, sacN: 200, micN: 60, lid: -1, blinkN: 1800,
     beat: 0, beatLen: 56, pul: 0, pvel: 0,
-    ex: CX, ey: CY, sx: 0, sy: 0, tx: 0, ty: 0,
+    sx: 0, sy: 0, tx: 0, ty: 0,
   };
 }
 
@@ -335,7 +336,7 @@ function tick(s) {
     if (rr(s, 65536) < ((512 - move) * (512 - move)) >> 4) s.hold += 90 + rr(s, 60 + ((512 - move) >> 1)); // now and then it holds still, often when it hardly moves
     s.sdir = (s.sdir + rr(s, 161) - 80) & 1023; // the stroke turns a little each time
     s.sgn = -s.sgn; // and comes back the other way
-    const amp = (6 << 8) + rr(s, 8 << 8) + ((move * (6 << 8)) >> 9);
+    const amp = (((6 << 8) + rr(s, 8 << 8) + ((move * (6 << 8)) >> 9)) * 128) >> 8;
     s.htx = s.hcx + ((s.sgn * COS(s.sdir) * (amp >> 4)) >> 10);
     s.hty = s.hcy + ((s.sgn * SIN[s.sdir] * (amp >> 4)) >> 10);
   }
@@ -359,7 +360,7 @@ function tick(s) {
     s.gjump = 3;
   } else if (--s.micN <= 0) {
     s.micN = 30 + rr(s, 60);
-    s.gtx += rr(s, 257) - 128; s.gty += rr(s, 257) - 128;
+    s.gtx = clamp(s.gtx + rr(s, 257) - 128, -(GXR << 8), GXR << 8); s.gty = clamp(s.gty + rr(s, 257) - 128, -(GYR << 8), GYR << 8);
     s.gjump = 2;
   }
   if (s.gjump > 0) {
@@ -476,9 +477,8 @@ function paint(s) {
   s.pend = 0;
   const f = follow(s.k3, n, 1), fl = follow(s.k3, n, 5);
   // where the light comes into the eye, and the shadow's shift the other way
-  s.ex = s.hx - s.gx; s.ey = s.hy - s.gy;
-  s.sx = clamp(-(((s.ex - CX) * SHIFT) >> 8), -SLIM, SLIM);
-  s.sy = clamp(-(((s.ey - CY) * SHIFT) >> 8), -SLIM, SLIM);
+  s.sx = clamp(-(((s.hx - s.hcx) * SHIFT + (s.hcx - CX - s.gx) * SHC) >> 8), -SLIM, SLIM);
+  s.sy = clamp(-(((s.hy - s.hcy) * SHIFT + (s.hcy - CY - s.gy) * SHC) >> 8), -SLIM, SLIM);
   // the tree is on the retina, so it goes where the eye goes, in whole LEDs, and the retina's memory with it
   const tx = (s.gx + 128) >> 8, ty = (s.gy + 128) >> 8;
   if (tx !== s.tx || ty !== s.ty) { scroll(s.A, W, H, tx - s.tx, ty - s.ty); s.tx = tx; s.ty = ty; }
