@@ -186,9 +186,9 @@ static void skyTable() {
   for (int y = 0; y < H; y++) {
     const int32_t t = (y * 256) / (H - 1);
     const int32_t t2 = (t * t) >> 8;
-    GRAD[y * 3] = (int16_t)(10 + ((t2 * 130) >> 8));
-    GRAD[y * 3 + 1] = (int16_t)(26 + ((t2 * 70) >> 8));
-    GRAD[y * 3 + 2] = (int16_t)(84 - ((t * 24) >> 8));
+    GRAD[y * 3] = (int16_t)(10 + ((t2 * 36) >> 8));
+    GRAD[y * 3 + 1] = (int16_t)(26 + ((t2 * 52) >> 8));
+    GRAD[y * 3 + 2] = (int16_t)(84 + ((t2 * 30) >> 8));
   }
   uint8_t* const TW = TWA;
   memset(TW, 0, NPX);
@@ -221,7 +221,7 @@ static void skyRows(int32_t y0, int32_t y1) {
   sunAt(SUN);
   const int32_t sx = SUN[0], sy = SUN[1];
   const int32_t hz = c01 < 128 ? (128 - c01) : 0, dp = c01 > 128 ? ((c01 - 128) * 3) >> 2 : 0;
-  const int32_t rad2 = 2304 + (128 - c01) * 12;
+  const int32_t rad2 = 1600 + (128 - c01) * 10;
   for (int32_t y = y0; y < y1; y++) {
     int32_t r = GRAD[y * 3], g = GRAD[y * 3 + 1], b = GRAD[y * 3 + 2];
     r += ((92 - r) * hz) >> 8;
@@ -236,7 +236,7 @@ static void skyRows(int32_t y0, int32_t y1) {
       const int32_t u = (dx * dx + dy * dy) / rad2;
       const int32_t f = u < 256 ? FALL[u] : 0;
       const int32_t pp = y * W + x, q = pp * 3;
-      int32_t c0 = r + ((f * 130) >> 8), c1 = g + ((f * 100) >> 8), c2 = b + ((f * 40) >> 8);
+      int32_t c0 = r + ((f * 210) >> 8), c1 = g + ((f * 150) >> 8), c2 = b + ((f * 40) >> 8);
       const int32_t a = TWA[pp];
       if (a) {
         c0 += ((34 - c0) * a) >> 8;

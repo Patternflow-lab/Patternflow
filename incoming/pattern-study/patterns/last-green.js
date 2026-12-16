@@ -116,7 +116,7 @@ const TWIGS = [
   [36, 62, 52, 74, 66, 108, 260, 120],
 ];
 
-// the sky's colour by row, deep blue overhead to warm low down; how much of each LED the branch covers,
+// the sky's colour by row, deep blue overhead to pale low down; how much of each LED the branch covers,
 // and which LEDs it covers outright, so a leaf in front of it or behind it never takes the sun there
 const GRAD = new Int32Array(H * 3);
 const TW = new Uint8Array(NPX);
@@ -125,9 +125,9 @@ const TWC = new Uint8Array(NPX);
   for (let y = 0; y < H; y++) {
     const t = (y * 256) / (H - 1) | 0;
     const t2 = (t * t) >> 8;
-    GRAD[y * 3] = 10 + ((t2 * 130) >> 8);
-    GRAD[y * 3 + 1] = 26 + ((t2 * 70) >> 8);
-    GRAD[y * 3 + 2] = 84 - ((t * 24) >> 8);
+    GRAD[y * 3] = 10 + ((t2 * 36) >> 8);
+    GRAD[y * 3 + 1] = 26 + ((t2 * 52) >> 8);
+    GRAD[y * 3 + 2] = 84 + ((t2 * 30) >> 8);
   }
   const pt = [0, 0];
   for (let w = 0; w < 2; w++) {
@@ -162,7 +162,7 @@ function skyRows(s, y0, y1) {
   // a mild autumn's air is hazy, pale and spreads the sun wide; a cold one's is clear and deep, the sun small and sharp
   const c01 = s.c01;
   const hz = c01 < 128 ? (128 - c01) : 0, dp = c01 > 128 ? ((c01 - 128) * 3) >> 2 : 0;
-  const rad2 = 2304 + (128 - c01) * 12;
+  const rad2 = 1600 + (128 - c01) * 10;
   for (let y = y0; y < y1; y++) {
     let r = GRAD[y * 3], g = GRAD[y * 3 + 1], b = GRAD[y * 3 + 2];
     r += ((92 - r) * hz) >> 8; g += ((96 - g) * hz) >> 8; b += ((104 - b) * hz) >> 8;
@@ -173,7 +173,7 @@ function skyRows(s, y0, y1) {
       const u = (dx * dx + dy * dy) / rad2 | 0;
       const f = u < 256 ? FALL[u] : 0;
       const p = y * W + x, q = p * 3;
-      let c0 = r + ((f * 130) >> 8), c1 = g + ((f * 100) >> 8), c2 = b + ((f * 40) >> 8);
+      let c0 = r + ((f * 210) >> 8), c1 = g + ((f * 150) >> 8), c2 = b + ((f * 40) >> 8);
       const a = TW[p];
       if (a) { c0 += ((34 - c0) * a) >> 8; c1 += ((22 - c1) * a) >> 8; c2 += ((16 - c2) * a) >> 8; }
       SKY[q] = c0; SKY[q + 1] = c1; SKY[q + 2] = c2;
