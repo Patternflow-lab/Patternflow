@@ -366,7 +366,7 @@ static void bed() {
       const int32_t lx = x * 16 + 8 - BCX[g], ly = y * 16 + 8 - BCY[g];
       int32_t lit = 200 - ((lx + ly) >> 1);
       lit = lit < 120 ? 120 : lit > 280 ? 280 : lit;
-      const int32_t f = (lit * (96 + ((edge * 104) >> 8))) >> 9;
+      const int32_t f = (lit * (20 + ((edge * 180) >> 8))) >> 8;
       const int32_t* p = PEB[BCC[g]];
       const int i = y * W + x;
       int32_t v;

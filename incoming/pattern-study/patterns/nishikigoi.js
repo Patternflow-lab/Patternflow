@@ -287,7 +287,7 @@ function bed(s) {
       const lx = x * 16 + 8 - cx[g], ly = y * 16 + 8 - cy[g];
       let lit = 200 - ((lx + ly) >> 1);
       lit = lit < 120 ? 120 : lit > 280 ? 280 : lit;
-      const f = (lit * (96 + ((edge * 104) >> 8))) >> 9;
+      const f = (lit * (20 + ((edge * 180) >> 8))) >> 8;
       const p = PEB[cc[g]];
       const i = y * W + x;
       s.BR[i] = Math.min(255, (p[0] * f) >> 8);
