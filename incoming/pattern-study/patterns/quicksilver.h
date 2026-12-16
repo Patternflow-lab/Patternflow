@@ -317,6 +317,8 @@ static void tick() {
     bp[i] = (bp[i] + 64) & 1023;
   }
 
+  for (int again = 1; again;) {
+  again = 0;
   for (int i = 0; i < MAXB; i++) {
     if (!ba[i] || bc[i]) continue;
     for (int j = i + 1; j < MAXB; j++) {
@@ -333,7 +335,9 @@ static void tick() {
       bA[i] = A; bR[i] = radiusOf(A);
       bw[i] = imin(56, bw[i] + 44); bp[i] = 0;
       ba[j] = 0;
+      again = 1;
     }
+  }
   }
 
   if (--jolT <= 0) {

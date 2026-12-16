@@ -248,7 +248,9 @@ function tick(s) {
     s.bp[i] = (s.bp[i] + 64) & 1023;
   }
 
-  // bodies that touch become one
+  // bodies that touch become one, and the pass runs again until none touch, so a chain joins in one tick
+  for (let again = 1; again;) {
+  again = 0;
   for (let i = 0; i < MAXB; i++) {
     if (!s.ba[i] || s.bc[i]) continue;
     for (let j = i + 1; j < MAXB; j++) {
@@ -265,7 +267,9 @@ function tick(s) {
       s.bA[i] = A; s.bR[i] = radiusOf(A);
       s.bw[i] = Math.min(56, s.bw[i] + 44); s.bp[i] = 0;
       s.ba[j] = 0;
+      again = 1;
     }
+  }
   }
 
   // raps: Tap sets how often and how hard; a hard set-down now and then whatever Tap says
