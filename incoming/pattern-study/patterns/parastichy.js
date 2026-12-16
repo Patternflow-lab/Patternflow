@@ -382,7 +382,7 @@ export function draw(display, params) {
         const Tm = TAB[mrow - tx];
         let r = 0, g = 0, b = 0;
         if (Tm >= 0) {
-          const c = lut[lr + (Tm & 31)], e = ((Tm >> 5) & 511) >> 1;
+          const lv = Tm & 31, c = lut[lr + (lv > 11 ? 11 : lv)], e = ((Tm >> 5) & 511) >> 1; // a hollow has no gloss
           r = ((c & 255) * e) >> 8; g = (((c >> 8) & 255) * e) >> 8; b = ((c >> 16) * e) >> 8;
         }
         const gl = 256 - ((qn * icup) >> 8);

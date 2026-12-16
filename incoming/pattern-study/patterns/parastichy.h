@@ -503,7 +503,7 @@ void draw() {
         const int32_t Tm = mrow[-tx];
         int32_t r = 0, g = 0, b = 0;
         if (Tm >= 0) {
-          const int32_t c = lr[Tm & 31], e = ((Tm >> 5) & 511) >> 1;
+          const int32_t lv = Tm & 31, c = lr[lv > 11 ? 11 : lv], e = ((Tm >> 5) & 511) >> 1;
           r = ((c & 255) * e) >> 8;
           g = (((c >> 8) & 255) * e) >> 8;
           b = ((c >> 16) * e) >> 8;
