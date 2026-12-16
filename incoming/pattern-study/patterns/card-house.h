@@ -382,13 +382,30 @@ static void tick() {
   else if (phase == 1) {
     phase = 2;
     waitT = 36 + rndi(30);
-    deck = (deck + 1 + rndi(ND - 1)) % ND;
+    int32_t cnt[7] = {0, 0, 0, 0, 0, 0, 0};
+    for (int i = 0; i < ns; i++)
+      if (st[i] == 1) cnt[col[i]]++;
+    cnt[deck] += 1000;
+    const int32_t r0 = rndi(ND);
+    int32_t best = 0, bc = 0x7fffffff;
+    for (int32_t q = 0; q < ND; q++) {
+      const int32_t d = (r0 + q) % ND;
+      if (cnt[d] < bc) {
+        best = d;
+        bc = cnt[d];
+      }
+    }
+    deck = best;
   }
   if (waitT > 0)
     waitT--;
   else if (!pending && busy < 0) {
+    int32_t nset = 0;
+    for (int i = 0; i < ns; i++)
+      if (st[i] == 0 && canSet(i)) nset++;
+    int32_t pickN = nset > 0 ? rndi(nset) : -1;
     for (int i = 0; i < ns; i++) {
-      if (st[i] == 0 && canSet(i)) {
+      if (st[i] == 0 && canSet(i) && pickN-- == 0) {
         st[i] = 2;
         tm[i] = 14;
         busy = i;
@@ -420,14 +437,18 @@ static void tick() {
   const bool first = slipT > 0 && --slipT == 0;
   if (slip || first) {
     const int32_t span = first ? 2 * nst : ns;
-    const int32_t c0 = rndi(span);
-    for (int32_t q = 0; q < span; q++) {
-      const int32_t c = (c0 + q) % span;
-      if (st[c] == 1 && kind[c] < 2) {
-        doom(c, 1);
-        break;
+    int32_t pick = -1;
+    for (int t = 0; t < 2; t++) {
+      const int32_t c0 = rndi(span);
+      for (int32_t q = 0; q < span; q++) {
+        const int32_t c = (c0 + q) % span;
+        if (st[c] == 1 && kind[c] < 2) {
+          if (pick < 0 || sk[c] < sk[pick]) pick = c;
+          break;
+        }
       }
     }
+    if (pick >= 0) doom(pick, 1);
   }
   for (int f = 0; f < MAXF; f++) {
     if (fs[f] == 1) {

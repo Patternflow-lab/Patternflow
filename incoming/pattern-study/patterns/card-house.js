@@ -295,14 +295,24 @@ function tick(s) {
   } else s.busy = -1;
   if (pending) s.phase = 1;
   else if (s.phase === 1) {
-    // the fall is over: wait, then build again with another deck
+    // the fall is over: wait, then build again with the deck least seen in what still stands, never the one just used
     s.phase = 2; s.wait = 36 + rndi(30);
-    s.deck = (s.deck + 1 + rndi(ND - 1)) % ND;
+    const cnt = [0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < s.ns; i++) if (s.st[i] === 1) cnt[s.col[i]]++;
+    cnt[s.deck] += 1000;
+    const r0 = rndi(ND);
+    let best = 0, bc = 0x7fffffff;
+    for (let q = 0; q < ND; q++) { const d = (r0 + q) % ND; if (cnt[d] < bc) { best = d; bc = cnt[d]; } }
+    s.deck = best;
   }
   if (s.wait > 0) s.wait--;
   else if (!pending && s.busy < 0) {
+    // the hands take any place a card can go now, not always the leftmost
+    let nset = 0;
+    for (let i = 0; i < s.ns; i++) if (s.st[i] === 0 && canSet(s, i)) nset++;
+    let pickN = nset > 0 ? rndi(nset) : -1;
     for (let i = 0; i < s.ns; i++) {
-      if (s.st[i] === 0 && canSet(s, i)) {
+      if (s.st[i] === 0 && canSet(s, i) && pickN-- === 0) {
         s.st[i] = 2; s.tm[i] = 14; s.busy = i; s.pair[i] = 0;
         s.col[i] = s.deck; s.face[i] = rndi(6); if (s.face[i] > 2) s.face[i] = 0;
         const sh = 256 - hand;
@@ -328,12 +338,20 @@ function tick(s) {
   // the first slip, when the picture opens, is a foot on the felt
   const first = s.slipT > 0 && --s.slipT === 0;
   if (slip || first) {
+    // the lower of two standing feet: the lower a foot, the more cards press on it
     const span = first ? 2 * s.n : s.ns;
-    const c0 = rndi(span);
-    for (let q = 0; q < span; q++) {
-      const c = (c0 + q) % span;
-      if (s.st[c] === 1 && s.kind[c] < 2) { doom(s, c, 1); break; }
+    let pick = -1;
+    for (let t = 0; t < 2; t++) {
+      const c0 = rndi(span);
+      for (let q = 0; q < span; q++) {
+        const c = (c0 + q) % span;
+        if (s.st[c] === 1 && s.kind[c] < 2) {
+          if (pick < 0 || s.sk[c] < s.sk[pick]) pick = c;
+          break;
+        }
+      }
     }
+    if (pick >= 0) doom(s, pick, 1);
   }
   // loose cards
   for (let f = 0; f < MAXF; f++) {
