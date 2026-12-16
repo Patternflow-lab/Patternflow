@@ -18,7 +18,7 @@
 //
 // The board. Every gear is tinted acrylic lit from below, brightest along its cut edges: its teeth, the round holes cut through it to lighten it and the rim of its peg. The two motors are frosted white with a lamp in the hub, amber while they turn and blinking red while they strain. A gear that no motor reaches stands still. Where two running gears mesh a small glint pulses as each tooth goes through.
 //
-// Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every two and a half to four seconds the hand lifts the oldest gear and a moment later sets a new one down, so no gear stays on the board much more than a minute. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second, glows hot along the ring and shudders; one to two and a half seconds later the hand lifts the oldest gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
+// Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every two and a half to four seconds the hand lifts the oldest gear and a moment later sets a new one down, so no gear stays on the board much more than a minute. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second and shudders, and the gears of the ring glow hot; one to two and a half seconds later the hand lifts the oldest gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
 //
 // The device twin, odd-loop.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -516,12 +516,12 @@ function drawGear(s, i, FB, over) {
   const c = s.col[i];
   if (mot) { cr = MOTC[0]; cg = MOTC[1]; cb = MOTC[2]; lvF = 118; }
   else { cr = COL[c][0]; cg = COL[c][1]; cb = COL[c][2]; lvF = 128; }
-  // standing gears: a little dimmer; a locked cluster: hotter, most of all along the ring
+  // standing gears: a little dimmer; the gears of a locked ring: hot
   const comp = s.comp[i];
   let hot = 0;
   if (comp >= 0 && s.jam[comp] && s.st[i] === 0) {
     const pulse = (sinq((s.ph3 / 976563) | 0) + 16384) >> 7; // 0..256
-    hot = s.ring[i] ? 110 + ((pulse * 120) >> 8) : 40 + ((pulse * 40) >> 8);
+    hot = s.ring[i] && !mot ? 170 + ((pulse * 80) >> 8) : 0;
   }
   if (comp < 0 && s.st[i] === 0 && !mot) lvF = (lvF * 200) >> 8;
   if (hot) {

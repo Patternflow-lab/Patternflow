@@ -746,12 +746,12 @@ static void drawGear(int i) {
     cb = COL[c][2];
     lvF = 128;
   }
-  // standing gears: a little dimmer; a locked cluster: hotter, most of all along the ring
+  // standing gears: a little dimmer; the gears of a locked ring: hot
   const int cp = comp[i];
   int32_t hot = 0;
   if (cp >= 0 && jam[cp] && st[i] == 0) {
     const int32_t pulse = (sinq(ph3 / 976563) + 16384) >> 7;
-    hot = ring[i] ? 110 + ((pulse * 120) >> 8) : 40 + ((pulse * 40) >> 8);
+    hot = ring[i] && !isMot ? 170 + ((pulse * 80) >> 8) : 0;
   }
   if (cp < 0 && st[i] == 0 && !isMot) lvF = (lvF * 200) >> 8;
   if (hot) {
