@@ -12,9 +12,9 @@
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. The heap is kept as a stack of layer tops
 // in each of the 64 columns, up to 112 a column, two 14 KB arrays from
-// PFMem. A tick moves the spouts, runs the avalanche's front or its climbing
-// step and lays a pair of layers at the columns the step passes: a few
-// dozen adds. While the gate is open a tick also lowers every layer top by
+// PFMem. A tick moves the spouts, runs each spout's avalanche, its front or
+// its climbing step, and lays a pair of layers at the columns a step
+// passes: a few dozen adds a spout. While the gate is open a tick also lowers every layer top by
 // a bell read from a table, one multiply and two table reads a top, about
 // four thousand tops. A frame walks each column from the floor up, one
 // layer index for 128 LEDs, and a sand LED costs one hash of three
@@ -159,7 +159,7 @@ static int32_t newId(int32_t sp) {
   const int32_t r = id & (NID - 1);
   LS[r] = (uint8_t)sp;
   LB[r] = (uint8_t)bag;
-  LM[r] = (uint8_t)(k1 > 0 ? k1 : 0);
+  LM[r] = (uint8_t)(k1 > 255 ? 255 : k1 > 0 ? k1 : 0);  // a byte: 1 would wrap to 0
   return id;
 }
 

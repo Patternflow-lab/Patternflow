@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Stratified Heap
 // Family:  selfstrata
-// Idea:    Fine pale sand and coarse coloured sand poured together into a narrow upright cell sort themselves into stripes, because each avalanche down the heap stops at the foot and its stopping point climbs back up the slope as a small step that lays a pale layer under a coloured one, and when the cell is full a gate in the floor drains it so the old stripes sag into a funnel under the new ones.
+// Idea:    Fine pale sand and coarse coloured sand poured together into a narrow upright cell sort themselves into stripes, because each avalanche down the heap stops at the foot and its stopping point climbs back up the slope as a small step that lays a pale layer under a coloured one, and whenever the cell is full a gate in the floor drains its top so the old stripes sag into a funnel under the new ones, a new colour of sand every time.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,13 +14,13 @@
 // Knob 1: Grit. Which grains are rougher. At the opening the coarse grains are rougher, so each avalanche sorts itself into a pale layer under a coloured one and the heap is all stripes; toward -1 the fine grains are rougher and stop near the spout while the coarse ones roll to the foot, so stripes give way to a pale core and coloured flanks; toward 1 both are alike and nothing sorts, so the heap is a speckled salt and pepper.
 // Knob 2: Spouts. How many spouts pour into the cell, one to five, each wandering slowly along the top. One builds a single slope; two, at the opening, build two heaps whose stripes meet in a valley; five build a row of small peaks with V-shaped stripes between them.
 // Knob 3: Gap. How wide the cell is, and so how thick an avalanche lays its pair of layers: hairline pairs at -1, three LEDs a layer at the opening, five at 1.
-// Knob 4: Gate. How the floor drains. At -1 a narrow slot opens only when the cell is nearly full and drains it slowly into a deep, narrow funnel; at the opening a wider slot drains the full cell into a broad V; at 1 the gate stays open, so the heap never fills and the stripes laid on top keep sinking into the funnel as they are laid.
+// Knob 4: Gate. How the floor drains. At -1 a narrow slot opens for twenty seconds at a time, every forty, and digs a deep, narrow funnel into a cell that stays nearly full; at the opening a wider slot opens about every half minute and drains the top quarter of the cell into a broad V; at 1 the gate stays open, so the heap never fills and the stripes laid on top keep sinking into the funnel as they are laid.
 //
 // The picture. A narrow upright cell between two glass plates, dark behind, lit from the front. Spouts at the top pour a mixed stream of fine pale quartz and coarse coloured sand. The heap under each spout grows by avalanches: a sheet of grains slides down one flank to the foot, then a small step climbs back up the slope and leaves behind a pale layer and a coloured one, so the flanks are ruled with stripes parallel to the slope, chevrons under a peak and V's in a valley.
 //
-// The record. When the heap is nearly up to the spouts, a gate opens in the floor and the sand above it runs out: the grains over the slot fall fastest and those at the sides barely move, so every old stripe bends down into a funnel and the corners stand still. The gate closes, the next bag of coloured sand is poured, and the new stripes drape over the bent old ones. Every bag is a different colour: garnet, slate, olivine, ochre, coral.
+// The record. When the heap is nearly up to the spouts, a gate opens in the floor and the sand above it runs out: the grains over the slot fall fastest and those at the sides barely move, so every old stripe bends down into a funnel and the corners stand still. The gate closes, the next bag of coloured sand is poured, and the new stripes drape over the bent old ones, so the cell keeps a record of the last few bags, each a V inside the one before. A bag is never the colour of the one before it: brick, slate, olive, ochre, teal.
 //
-// Time. The cell runs 60 ticks a second. An avalanche runs down in half a second and its step climbs back in two to three, and a flank takes a new pair every eight to fifteen seconds. A cell fills in about three minutes and drains in fifteen to forty seconds. The first update pours and drains a whole bag at once, then runs twenty seconds, so the panel opens on stripes over a bent record of the bag before.
+// Time. The cell runs 60 ticks a second. Under each spout an avalanche runs down in under a second, its step climbs back in one to two, and after a short pause the next one takes the other flank, so a flank takes a new pair every four to six seconds. A spout now and then runs dry for six to twenty seconds while another pours. At the opening the gate opens about every half minute and drains for about ten seconds, never more than twenty. The first update pours and drains a whole bag at once, then runs forty seconds, so the panel opens on stripes over a bent record of the bags before.
 //
 // The device twin, stratified-heap.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -125,7 +125,7 @@ function newId(s, sp) {
   const r = id & (NID - 1);
   s.LS[r] = sp;
   s.LB[r] = s.bag;
-  s.LM[r] = s.k1 > 0 ? s.k1 : 0;
+  s.LM[r] = s.k1 > 255 ? 255 : s.k1 > 0 ? s.k1 : 0; // a byte: 1 would wrap to 0
   return id;
 }
 
