@@ -556,7 +556,8 @@ void draw() {
           row = CHV[((((v * 205 - au * 170) >> 8) * 85) >> 8) & 255];
           if (d2 < FRT) row = row < 8 ? 8 : 9;
         }
-        const int32_t hh = (int32_t)((((uint32_t)p ^ sm) * 2246822507u) >> 27);
+        const uint32_t g0 = ((uint32_t)p ^ sm) * 2246822507u;
+        const int32_t hh = (int32_t)(((g0 ^ (g0 >> 15)) * 739982445u) >> 27);
         lv = gl + BJT[e] + ((sinq((BPH[e] - (v >> 5)) & 1023) * ampS) >> 18) + (((hh - 16) * spk) >> 8);
       }
     }
@@ -566,12 +567,12 @@ void draw() {
   const int32_t SH2 = hs <= 512 ? 2 : 0;
   const int32_t S = 1 << SH2, NN = 64 >> SH2;
   const bool full = fr == 0;
-  const int32_t par = (int32_t)(fr & 1);
+  const int32_t third = (int32_t)(fr % 3);
   fr++;
 
   for (int32_t y = 0; y < H; y++) {
     uint16_t* const ix = IDX + y * W;
-    const int32_t x0 = full ? 0 : (y + par) & 1, dx = full ? 1 : 2;
+    const int32_t x0 = full ? 0 : (third + y) % 3, dx = full ? 1 : 3;
     const int32_t Ys = ((PY0 + lift - y * 256 - 128) * vz) >> 8;
     const int32_t iY = 16777216 / Ys;
     for (int32_t n = 0; n <= NN; n++) {
@@ -597,7 +598,9 @@ void draw() {
       ix[x] = (uint16_t)shade(NR[n] + (((NR[n + 1] - NR[n]) * k) >> SH2), NP[n] + (((NP[n + 1] - NP[n]) * k) >> SH2), y * W + x);
     }
     for (int32_t x = 0; x < W; x++) {
-      const uint32_t c = PAL[ix[x]];
+      const uint32_t q = ix[x];
+      if (q == (uint32_t)DARK) continue;  // setFrame left the panel black
+      const uint32_t c = PAL[q];
       PFCanvas::setPixel(x, y, (uint8_t)(c & 255), (uint8_t)((c >> 8) & 255), (uint8_t)((c >> 16) & 255));
     }
   }

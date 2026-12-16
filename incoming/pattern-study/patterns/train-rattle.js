@@ -581,7 +581,8 @@ export function draw(display, params) {
           if (d2 < FRT) row = row < 8 ? 8 : 9; // the haze of loose barbs
         }
         // the shake: light rippling out along the feather, and glitter
-        const hh = Math.imul(p ^ sm, -2048144789) >>> 27;
+        const g0 = Math.imul(p ^ sm, -2048144789);
+        const hh = Math.imul(g0 ^ (g0 >>> 15), 739982445) >>> 27;
         lv = gl + BJT[e] + ((sinq((BPH[e] - (v >> 5)) & 1023) * ampS) >> 18) + (((hh - 16) * spk) >> 8);
       }
     }
@@ -592,16 +593,17 @@ export function draw(display, params) {
   // fourth LED and stepped between; nearer edge on, at every LED
   const SH2 = hs <= 512 ? 2 : 0;
   const S = 1 << SH2, NN = 64 >> SH2;
-  // half the LEDs each frame, a checkerboard that swaps every frame; the
-  // other half keep the colour they got a frame ago. The first frame draws all.
+  // a third of the LEDs each frame, on a lattice where an LED's four
+  // neighbours belong to the other two thirds; the rest keep the colour they
+  // got one or two frames ago. The first frame draws all.
   const IDX = s.idx;
   const full = s.fr === 0;
-  const par = s.fr & 1;
+  const third = s.fr % 3;
   s.fr++;
 
   for (let y = 0; y < H; y++) {
     const row0 = y * W;
-    const x0 = full ? 0 : (y + par) & 1, dx = full ? 1 : 2;
+    const x0 = full ? 0 : (third + y) % 3, dx = full ? 1 : 3;
     const Ys = ((PY0 + s.lift - y * 256 - 128) * vz) >> 8;
     const iY = (16777216 / Ys) | 0;
     for (let n = 0; n <= NN; n++) {
