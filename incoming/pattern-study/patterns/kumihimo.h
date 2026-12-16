@@ -194,7 +194,7 @@ static bool first = true;
 static uint32_t tr = 0;
 static int32_t acc = 0;
 static int32_t k1s = 0, k2s = 0, k3s = 0, k4s = 0;
-static int32_t len = 0, mv = -1, len0 = 0, gap = 0, moves = 0, mcount = 0, kick = 1;
+static int32_t len = 0, mv = -1, len0 = 0, gap = 0, moves = 0, mcount = 0, push = 0;
 static int32_t phi = 0, om = 0, rest = 0, rrate = 0, rtime = 0;
 static int32_t sx = 0, sv = 0;
 static int32_t key[NKEY * 13];
@@ -249,7 +249,6 @@ void setup() {
   mv = -1;
   len0 = 0;
   mcount = 0;
-  kick = 1;
   om = 0;
   sx = sv = 0;
   nkey = 0;
@@ -277,6 +276,7 @@ void setup() {
   gap = rin(10, 30);
   moves = rin(40, 120);
   btime = rin(1500, 5000);
+  push = rin(500, 3000);
   for (int b = 0; b < 2; b++) {
     bead[4 * b] = 1;
     bead[4 * b + 1] = (int32_t)(rnd() & 0xffffu);
@@ -325,9 +325,11 @@ static void step() {
     mv = 0;
     len0 = len;
     mcount++;
-    kick = -kick;
-    om += kick * rin(1500, 4000);
-    sv += kick * rin(600, 1800);
+  }
+  if (--push <= 0) {
+    push = rin(2000, 6000);
+    const int32_t sg = (rnd() & 1u) ? 1 : -1;
+    sv += sg * rin(300, 900);
   }
   om += ((int32_t)((uint32_t)rest - (uint32_t)phi) >> 16) - (om >> 9);
   phi = (int32_t)((uint32_t)phi + (uint32_t)om);

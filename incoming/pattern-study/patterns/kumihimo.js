@@ -202,7 +202,7 @@ function newState() {
     gap: 0, // steps to the next move
     moves: 0, // moves to the next rest
     mcount: 0,
-    kick: 1,
+    push: 0, // steps to the next time a hand brushes the braid and sets it swinging
     phi: 0, // the braid's turn, Q24 of a turn
     om: 0,
     rest: 0,
@@ -295,6 +295,7 @@ export function setup(params) {
   st.gap = rin(10, 30);
   st.moves = rin(40, 120);
   st.btime = rin(1500, 5000);
+  st.push = rin(500, 3000);
   // a bead or two already braided in
   for (let b = 0; b < 2; b++) {
     st.bead[4 * b] = 1;
@@ -347,9 +348,10 @@ function step(st) {
     st.mv = 0;
     st.len0 = st.len;
     st.mcount++;
-    st.kick = -st.kick;
-    st.om += st.kick * rin(1500, 4000);
-    st.sv += st.kick * rin(600, 1800);
+  }
+  if (--st.push <= 0) {
+    st.push = rin(2000, 6000);
+    st.sv += (rnd() & 1 ? 1 : -1) * rin(300, 900);
   }
   // the braid turns on its cord, toward a resting angle that wanders, and swings
   st.om += (((st.rest - st.phi) | 0) >> 16) - (st.om >> 9);
