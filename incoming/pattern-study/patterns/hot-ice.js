@@ -481,14 +481,15 @@ export function draw(display, params) {
         const i = y * W + x;
         const f = FF[i];
         const sv = ST[SV[i]];
-        const lum = (((sv * TE[f]) >> 8) * cf) >> 8;
+        const ln = (sv * TE[f]) >> 8;
+        const lum = (ln * cf) >> 8;
         // a broad blade is a ridge: one face turned toward the lamp, the other toward the window
         const ld = bw > 0 ? (P[i] + (((f < 128 ? -560 : 560) * bw) >> 8)) & 4095 : P[i];
         const q = ld >> 4;
         let r = (lum * CR[q]) >> 16, gg = (lum * CG[q]) >> 16, b = (lum * CB[q]) >> 16;
         if (fl > 0) {
           // fresh frost: the needles go white for a moment as the front passes
-          const wl = 60 + ((sv * 3) >> 2);
+          const wl = 40 + ln;
           r += ((wl - r) * fl) >> 8;
           gg += ((wl + 8 - gg) * fl) >> 8;
           b += ((wl + 20 - b) * fl) >> 8;
