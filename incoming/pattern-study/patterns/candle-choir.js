@@ -127,6 +127,8 @@ for (let g = 0; g < 64; g++) {
   CC[g] = g <= 2 ? 320 : g <= 7 ? 320 - (g - 2) * 30 : g <= 12 ? 170 - (g - 7) * 30 : g < 22 ? 20 - (g - 12) * 2 : 0;
   CA[g] = g <= 2 ? 0 : g < 5 ? (g - 2) * 10923 : 32768;
 }
+// how strongly each table row below the edge gives back the flames, Q8
+const RF = [0, 256, 190, 140, 100, 70, 48];
 // a candle's three columns, lit side to shadow side, Q8
 const SIDE = [256, 214, 140];
 // waxes: ivory, honey, white, oxblood
@@ -531,7 +533,7 @@ export function draw(display, params) {
           for (let side = 0; side < 3; side++) {
             const x = x0 + 3 * c + side;
             if (x < 0 || x >= W) continue;
-            let l = (gsr[x] >> 4) + tg;
+            let l = ((gsr[x] * 3) >> 5) + tg;
             if (y === ct) l += lit >> 1;
             if (l > 300) l = 300;
             l = (l * SIDE[side]) >> 8;
@@ -540,6 +542,29 @@ export function draw(display, params) {
             row[x * 3 + 1] = (wc[1] * l) >> 8;
             row[x * 3 + 2] = (wc[2] * l) >> 8;
           }
+        }
+      }
+    }
+    // the varnished table gives each flame back as a short streak under its bundle
+    if (y > TY) {
+      const rf = RF[y - TY];
+      for (let i = 0; i < n; i++) {
+        const v0 = (FI[i] * rf) >> 13;
+        if (v0 <= 0) continue;
+        const cx = s.BX[i] + ((FLE[i] * 64) >> 8);
+        const hw = (FHW[i] >> 1) + 256;
+        const rc = RCP[hw >> 3 > 1024 ? 1024 : hw >> 3];
+        let xa = (cx - hw) >> 8, xb = (cx + hw) >> 8;
+        if (xa < 0) xa = 0;
+        if (xb > W - 1) xb = W - 1;
+        for (let x = xa; x <= xb; x++) {
+          const dx = (x << 8) + 128 - cx;
+          const bi = ((dx < 0 ? -dx : dx) * rc) >> 15;
+          if (bi >= 64) continue;
+          const v = (v0 * BUMP[bi]) >> 8;
+          row[x * 3] += v;
+          row[x * 3 + 1] += (v * 150) >> 8;
+          row[x * 3 + 2] += (v * 50) >> 8;
         }
       }
     }

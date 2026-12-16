@@ -62,6 +62,7 @@ static int16_t TG[128];
 static int32_t RCP[1025];
 static int16_t CC[64];
 static int32_t CA[64];
+static const int32_t RF[7] = {0, 256, 190, 140, 100, 70, 48};
 static const int32_t SIDE[3] = {256, 214, 140};
 static const int32_t WAX[4][3] = {
     {232, 212, 172},  // ivory
@@ -618,7 +619,7 @@ void draw() {
           for (int side = 0; side < 3; side++) {
             const int32_t x = x0 + 3 * c + side;
             if (x < 0 || x >= W) continue;
-            int32_t l = (gsr[x] >> 4) + tg;
+            int32_t l = ((gsr[x] * 3) >> 5) + tg;
             if (y == ct) l += lit >> 1;
             if (l > 300) l = 300;
             l = (l * SIDE[side]) >> 8;
@@ -627,6 +628,29 @@ void draw() {
             row[x * 3 + 1] = (wc[1] * l) >> 8;
             row[x * 3 + 2] = (wc[2] * l) >> 8;
           }
+        }
+      }
+    }
+    // the varnished table gives each flame back as a short streak under its bundle
+    if (y > TY) {
+      const int32_t rf = RF[y - TY];
+      for (int i = 0; i < n; i++) {
+        const int32_t v0 = (FI[i] * rf) >> 13;
+        if (v0 <= 0) continue;
+        const int32_t cx = BX[i] + ((FLE[i] * 64) >> 8);
+        const int32_t hw = (FHW[i] >> 1) + 256;
+        const int32_t rc = RCP[(hw >> 3) > 1024 ? 1024 : (hw >> 3)];
+        int32_t xa = (cx - hw) >> 8, xb = (cx + hw) >> 8;
+        if (xa < 0) xa = 0;
+        if (xb > W - 1) xb = W - 1;
+        for (int32_t x = xa; x <= xb; x++) {
+          const int32_t dx = (x << 8) + 128 - cx;
+          const int32_t bi = ((dx < 0 ? -dx : dx) * rc) >> 15;
+          if (bi >= 64) continue;
+          const int32_t v = (v0 * BUMP[bi]) >> 8;
+          row[x * 3] += v;
+          row[x * 3 + 1] += (v * 150) >> 8;
+          row[x * 3 + 2] += (v * 50) >> 8;
         }
       }
     }
