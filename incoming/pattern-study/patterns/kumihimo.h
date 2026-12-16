@@ -39,7 +39,8 @@ constexpr int32_t STEP = 10;
 constexpr int MMAX = 16;
 constexpr int32_t Y0 = 18;
 constexpr int32_t CX0 = 32 * 256;
-constexpr int NSEG = 16;
+constexpr int NKEY = 32;
+constexpr int32_t KEYLEN = 6144;
 constexpr int NBEAD = 10;
 constexpr int32_t LWRAP = 262143;
 
@@ -49,15 +50,12 @@ float cordsK = 2.0f;
 float weightK = 0.0f;
 float slackK = 0.06f;
 
-static const int32_t SILK[12][3] = {
-    {36, 62, 178},  {228, 62, 34},  {240, 178, 40}, {238, 228, 204}, {26, 160, 104}, {134, 40, 150},
-    {242, 124, 156}, {32, 168, 192}, {196, 22, 62},  {126, 160, 34},  {104, 156, 246}, {84, 82, 104},
+static const int32_t SILK[16][3] = {
+    {36, 62, 178},   {196, 22, 62},  {134, 40, 150}, {26, 160, 104}, {238, 228, 204}, {240, 178, 40},
+    {242, 124, 156}, {104, 156, 246}, {228, 62, 34},  {32, 168, 192}, {126, 160, 34},  {156, 124, 226},
+    {70, 68, 88},    {28, 36, 96},    {78, 26, 70},   {22, 70, 58},
 };
-constexpr uint32_t NSILK = 12;
-static const uint8_t SETS[8][4] = {
-    {0, 1, 2, 3}, {5, 6, 3, 4}, {7, 8, 2, 11}, {4, 2, 0, 3}, {1, 3, 11, 7}, {10, 0, 3, 6}, {8, 9, 2, 0}, {5, 2, 7, 3},
-};
-constexpr uint32_t NSETS = 8;
+static const int32_t BEADW[9] = {150, 210, 120, 210, 256, 170, 110, 160, 90};
 static const int32_t MS[5] = {4, 6, 8, 12, 16};
 
 static int16_t SIN[1024];
@@ -68,6 +66,8 @@ static int16_t SHN[2049];
 static int16_t TAPER[16];
 static int16_t DIVE[512];
 static uint8_t LAY[5 * 5 * 2 * MMAX];
+static int32_t LX[W];
+static int32_t LY[H];
 static bool tabled = false;
 
 // division rounding down, as Math.floor does
@@ -134,6 +134,16 @@ static void tables() {
     if (v > 256) v = 256;
     DIVE[t] = (int16_t)v;
   }
+  for (int x = 0; x < W; x++) {
+    const int32_t d = x - 6;
+    const int32_t l = 256 - (d * d * 256) / 1600;
+    LX[x] = l < 0 ? 0 : l;
+  }
+  for (int y = 0; y < H; y++) {
+    const int32_t d = y - 30;
+    const int32_t l = 256 - (d * d * 256) / 6400;
+    LY[y] = l < 0 ? 0 : l;
+  }
   for (int c = 0; c < 5; c++) {
     const int32_t m = MS[c];
     for (int l = 0; l < 5; l++) {
@@ -185,34 +195,45 @@ static int32_t k1s = 0, k2s = 0, k3s = 0, k4s = 0;
 static int32_t len = 0, mv = -1, len0 = 0, gap = 0, moves = 0, mcount = 0, kick = 1;
 static int32_t phi = 0, om = 0, rest = 0, rrate = 0, rtime = 0;
 static int32_t sx = 0, sv = 0;
-static int32_t seg[NSEG * 13];
-static int32_t nseg = 0;
-static int32_t chg = -1, chgSlot = 0, chgAll = 0;
-static int32_t chgTo[12];
-static int32_t ctime = 0, ptime = 0, btime = 0;
+static int32_t key[NKEY * 13];
+static int32_t nkey = 0;
+static int32_t dfrom[4], dto[4], dprog[4], drate[4], dhold[4];
+static int32_t cur[12];
+static int32_t btime = 0;
 static int32_t bead[NBEAD * 4];
 static int32_t cs[MMAX * 3], cz[MMAX * 3];
 static int32_t acr[256], acx[256];
 static int32_t bg[W * 3];
 static int32_t pal[12];
+static int32_t mod3[8 * MMAX];
 static int32_t cxs[2 * MMAX], cyt[2 * MMAX], cdep[2 * MMAX], cdx[2 * MMAX], ccol[2 * MMAX], cord[2 * MMAX];
 
-static void setPal(int at, uint32_t set) {
+// the dye along each cord: it holds a colour, then shades into another of its four
+static void dye() {
   for (int s = 0; s < 4; s++) {
-    const int32_t* c = SILK[SETS[set][s]];
-    seg[at + 1 + 3 * s] = c[0];
-    seg[at + 2 + 3 * s] = c[1];
-    seg[at + 3 + 3 * s] = c[2];
+    if (drate[s]) {
+      dprog[s] += drate[s];
+      if (dprog[s] >= 4096) {
+        dfrom[s] = dto[s];
+        dprog[s] = 0;
+        drate[s] = 0;
+        dhold[s] = rin(50, 160);
+      }
+    } else if (--dhold[s] <= 0) {
+      dto[s] = 4 * s + ((dfrom[s] - 4 * s + rin(1, 3)) & 3);
+      drate[s] = rin(140, 520);
+    }
+    const int32_t* a = SILK[dfrom[s]];
+    const int32_t* b = SILK[dto[s]];
+    for (int c = 0; c < 3; c++) cur[3 * s + c] = a[c] + (((b[c] - a[c]) * dprog[s]) >> 12);
   }
-}
-
-static int pushSeg() {
-  const int last = ((nseg + NSEG - 1) % NSEG) * 13;
-  const int at = (nseg % NSEG) * 13;
-  for (int k = 1; k < 13; k++) seg[at + k] = seg[last + k];
-  seg[at] = len;
-  nseg++;
-  return at;
+  const int last = ((nkey + NKEY - 1) % NKEY) * 13;
+  if (nkey == 0 || (int32_t)((uint32_t)len - (uint32_t)key[last]) >= KEYLEN) {
+    const int at = (nkey % NKEY) * 13;
+    key[at] = len;
+    for (int k = 0; k < 12; k++) key[at + 1 + k] = cur[k];
+    nkey++;
+  }
 }
 
 void setup() {
@@ -228,33 +249,29 @@ void setup() {
   kick = 1;
   om = 0;
   sx = sv = 0;
-  chg = -1;
-  chgSlot = 0;
-  chgAll = 0;
-  for (int i = 0; i < NSEG * 13; i++) seg[i] = 0;
-  for (int i = 0; i < 12; i++) chgTo[i] = 0;
+  nkey = 0;
+  for (int i = 0; i < NKEY * 13; i++) key[i] = 0;
+  for (int i = 0; i < 4; i++) dfrom[i] = dto[i] = dprog[i] = drate[i] = dhold[i] = 0;
   for (int i = 0; i < NBEAD * 4; i++) bead[i] = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   len = rin(1 << 20, 1 << 24);
-  seg[0] = (int32_t)((uint32_t)len - (40u << 16));
-  setPal(0, rnd() % NSETS);
-  nseg = 1;
-  const int at = pushSeg();
-  seg[at] = (int32_t)((uint32_t)len - (uint32_t)rin(9000, 20000));
-  const uint32_t slot = rnd() & 3u;
-  const int32_t* c = SILK[rnd() % NSILK];
-  seg[at + 1 + 3 * slot] = c[0];
-  seg[at + 2 + 3 * slot] = c[1];
-  seg[at + 3 + 3 * slot] = c[2];
+  for (int k = 0; k < 4; k++) {
+    dfrom[k] = 4 * k + (int32_t)(rnd() & 3u);
+    dto[k] = dfrom[k];
+    dhold[k] = rin(1, 60);
+  }
+  len = (int32_t)((uint32_t)len - 120u * 1024u);
+  for (int k = 0; k < 240; k++) {
+    len = (int32_t)((uint32_t)len + 512u);
+    dye();
+  }
   phi = (int32_t)(rnd() & 0xffffffu);
   rest = phi;
   rrate = rin(0, 1600) - 800;
   rtime = rin(1500, 4000);
   gap = rin(10, 30);
   moves = rin(40, 120);
-  ctime = rin(2000, 4500);
-  ptime = rin(18000, 30000);
   btime = rin(1500, 5000);
   for (int b = 0; b < 2; b++) {
     bead[4 * b] = 1;
@@ -274,13 +291,14 @@ static void step() {
     if (mv >= 22) {
       mv = -1;
       len = (int32_t)((uint32_t)len0 + 512u);
+      dye();
       gap = rin(12, 30);
       if (--moves <= 0) {
         moves = rin(40, 120);
         gap = rin(300, 800);
       }
     }
-  } else if (chg < 0 && --gap <= 0) {
+  } else if (--gap <= 0) {
     mv = 0;
     len0 = len;
     mcount++;
@@ -297,42 +315,6 @@ static void step() {
   }
   sv += -(sx >> 10) - (sv >> 8);
   sx += sv;
-  if (chg >= 0) {
-    if (++chg >= 160) {
-      const int at = pushSeg();
-      for (int s = 0; s < 4; s++) {
-        if (chgAll || s == chgSlot)
-          for (int c = 0; c < 3; c++) seg[at + 1 + 3 * s + c] = chgTo[3 * s + c];
-      }
-      chg = -1;
-      gap = rin(20, 60);
-    }
-  } else if (mv < 0) {
-    if (--ptime <= 0) {
-      ptime = rin(24000, 42000);
-      ctime = rin(2500, 5500);
-      chg = 0;
-      chgAll = 1;
-      const uint8_t* set = SETS[rnd() % NSETS];
-      for (int s = 0; s < 4; s++)
-        for (int c = 0; c < 3; c++) chgTo[3 * s + c] = SILK[set[s]][c];
-    } else if (--ctime <= 0) {
-      ctime = rin(2500, 5500);
-      chg = 0;
-      chgAll = 0;
-      chgSlot = (int32_t)(rnd() & 3u);
-      const int cur = ((nseg + NSEG - 1) % NSEG) * 13;
-      const int32_t* c = SILK[0];
-      for (int tries = 0; tries < 8; tries++) {
-        c = SILK[rnd() % NSILK];
-        bool used = false;
-        for (int s = 0; s < 4; s++)
-          if (seg[cur + 1 + 3 * s] == c[0] && seg[cur + 2 + 3 * s] == c[1] && seg[cur + 3 + 3 * s] == c[2]) used = true;
-        if (!used) break;
-      }
-      for (int k = 0; k < 3; k++) chgTo[3 * chgSlot + k] = c[k];
-    }
-  }
   for (int b = 0; b < NBEAD; b++)
     if (bead[4 * b] && (int32_t)((uint32_t)len - (uint32_t)bead[4 * b + 2]) > 160000) bead[4 * b] = 0;
   if (--btime <= 0) {
@@ -396,15 +378,15 @@ static inline int32_t lerp3(int32_t k, int32_t a, int32_t b, int32_t c) {
   return k < 0 ? b + (((b - a) * k) >> 12) : b + (((c - b) * k) >> 12);
 }
 
-static void bandColours(int at, int ci, int32_t m, int la, int lb, int32_t lt) {
+static void cordColours(int ci, int32_t m, int la, int lb, int32_t lt) {
   for (int f = 0; f < 2; f++) {
     int32_t* out = f ? cz : cs;
     const int A = ((ci * 5 + la) * 2 + f) * MMAX;
     const int B = ((ci * 5 + lb) * 2 + f) * MMAX;
     for (int i = 0; i < m; i++) {
-      const int a = at + 1 + 3 * LAY[A + i];
-      const int b = at + 1 + 3 * LAY[B + i];
-      for (int c = 0; c < 3; c++) out[3 * i + c] = seg[a + c] + (((seg[b + c] - seg[a + c]) * lt) >> 8);
+      const int a = 3 * LAY[A + i];
+      const int b = 3 * LAY[B + i];
+      for (int c = 0; c < 3; c++) out[3 * i + c] = pal[a + c] + (((pal[b + c] - pal[a + c]) * lt) >> 8);
     }
   }
 }
@@ -458,16 +440,7 @@ void draw() {
   const int32_t OFFB = m << 16;
   const int32_t sway = sx >> 8;
 
-  const int newest = ((nseg + NSEG - 1) % NSEG) * 13;
-  const int32_t tq = chg < 40 ? 0 : chg >= 120 ? 256 : (chg - 40) * 3 + 16;
-  for (int s = 0; s < 4; s++) {
-    for (int c = 0; c < 3; c++) {
-      const int32_t a = seg[newest + 1 + 3 * s + c];
-      int32_t b = a;
-      if (chg >= 0 && (chgAll || s == chgSlot)) b = chgTo[3 * s + c];
-      pal[3 * s + c] = a + (((b - a) * tq) >> 8);
-    }
-  }
+  for (int i = 0; i < 8 * m; i++) mod3[i] = 3 * (i % m);
 
   const int n = 2 * m;
   const int32_t lift = mv >= 0 ? SIN[(mv * 512) / 22] : 0;
@@ -499,17 +472,11 @@ void draw() {
     cord[k] = c;
   }
 
-  int32_t segp = nseg - 1;
-  int segAt = -1;
+  int32_t kp = nkey - 1;
   for (int y = 0; y < H; y++) {
-    const int32_t dyl = y - 30;
-    int32_t ly = 256 - (dyl * dyl * 256) / 6400;
-    if (ly < 0) ly = 0;
+    const int32_t ly = LY[y];
     for (int x = 0; x < W; x++) {
-      const int32_t dxl = x - 6;
-      int32_t lx = 256 - (dxl * dxl * 256) / 1600;
-      if (lx < 0) lx = 0;
-      const int32_t l = (lx * ly) >> 8;
+      const int32_t l = (LX[x] * ly) >> 8;
       bg[3 * x] = 4 + ((l * 44) >> 8);
       bg[3 * x + 1] = 4 + ((l * 32) >> 8);
       bg[3 * x + 2] = 8 + ((l * 20) >> 8);
@@ -530,7 +497,7 @@ void draw() {
           if (cov <= 0) continue;
           if (cov > 256) cov = 256;
           for (int k = 0; k < 3; k++) {
-            const int32_t v = (pal[col + k] * shade) >> 8;
+            const int32_t v = (cur[col + k] * shade) >> 8;
             bg[3 * x + k] += ((v - bg[3 * x + k]) * cov) >> 8;
           }
         }
@@ -542,15 +509,39 @@ void draw() {
     const int32_t r = (R * TAPER[dy < 15 ? dy : 15]) >> 8;
     const int32_t cx = CX0 + ((sway * dy) >> 7);
     const int32_t lrow = (int32_t)((uint32_t)len - (uint32_t)((dy * dl) >> 4));
-    while (segp > 0 && nseg - segp < NSEG && (int32_t)((uint32_t)lrow - (uint32_t)seg[(segp % NSEG) * 13]) < 0) segp--;
-    const int at = (segp % NSEG) * 13;
-    if (at != segAt) {
-      segAt = at;
-      bandColours(at, ci, m, la, lb, lt);
+    while (kp > 0 && nkey - kp < NKEY && (int32_t)((uint32_t)lrow - (uint32_t)key[(kp % NKEY) * 13]) < 0) kp--;
+    const int at = (kp % NKEY) * 13;
+    const int32_t gap0 = (int32_t)((uint32_t)lrow - (uint32_t)key[at]);
+    if (kp == nkey - 1 || gap0 < 0) {
+      const int32_t span = (int32_t)((uint32_t)len - (uint32_t)key[at]);
+      const int32_t t = gap0 <= 0 || span <= 0 ? 0 : (int32_t)(((int64_t)gap0 * 256) / span);
+      for (int k = 0; k < 12; k++) pal[k] = key[at + 1 + k] + (((cur[k] - key[at + 1 + k]) * t) >> 8);
+    } else {
+      const int nx = ((kp + 1) % NKEY) * 13;
+      const int32_t span = (int32_t)((uint32_t)key[nx] - (uint32_t)key[at]);
+      const int32_t t = (int32_t)(((int64_t)gap0 * 256) / span);
+      for (int k = 0; k < 12; k++) pal[k] = key[at + 1 + k] + (((key[nx + 1 + k] - key[at + 1 + k]) * t) >> 8);
     }
+    cordColours(ci, m, la, lb, lt);
     const int32_t vm = m * (lrow & LWRAP);
     const int32_t shx = cx + 8 * 256;
     const int32_t shw = (r * 220) >> 8;
+    if (dy > 4) {
+      int x0 = (shx - shw - 512) >> 8;
+      int x1 = (shx + shw + 512) >> 8;
+      if (x0 < 0) x0 = 0;
+      if (x1 > W - 1) x1 = W - 1;
+      for (int x = x0; x <= x1; x++) {
+        int32_t d = (x << 8) + 128 - shx;
+        if (d < 0) d = -d;
+        if (d < shw + 512) {
+          const int32_t k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
+          bg[3 * x] = (bg[3 * x] * k) >> 8;
+          bg[3 * x + 1] = (bg[3 * x + 1] * k) >> 8;
+          bg[3 * x + 2] = (bg[3 * x + 2] * k) >> 8;
+        }
+      }
+    }
     const int32_t RI = 67108864 / r;
     int32_t sacc = (128 - cx) * RI;
     const int32_t sstep = 256 * RI;
@@ -558,16 +549,6 @@ void draw() {
       int32_t rr = bg[3 * x];
       int32_t gg = bg[3 * x + 1];
       int32_t bb = bg[3 * x + 2];
-      if (dy > 4) {
-        int32_t d = (x << 8) + 128 - shx;
-        if (d < 0) d = -d;
-        if (d < shw + 512) {
-          const int32_t k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
-          rr = (rr * k) >> 8;
-          gg = (gg * k) >> 8;
-          bb = (bb * k) >> 8;
-        }
-      }
       const int32_t idx = 1024 + (sacc >> 16);
       if (idx > 0 && idx < 2048) {
         const int32_t th = ASIN[idx];
@@ -596,7 +577,7 @@ void draw() {
           const bool topS = par < 2;
           int32_t bump, along, dir, ax;
           if (ws && (topS || !wz)) {
-            const int col = 3 * (ia % m);
+            const int col = mod3[ia];
             bump = topS ? ws : (ws * 150) >> 8;
             along = topS ? (par << 8) + fb : 256;
             dir = -1;
@@ -605,7 +586,7 @@ void draw() {
             gg = cs[col + 1];
             bb = cs[col + 2];
           } else {
-            const int col = 3 * (ib % m);
+            const int col = mod3[ib];
             bump = topS ? (wz * 150) >> 8 : wz;
             along = topS ? 256 : ((par - 2) << 8) + fa;
             dir = 1;
@@ -645,22 +626,22 @@ void draw() {
     if (dy < 2 || dy >= H - Y0) continue;
     const int32_t th = (bead[4 * k + 1] - phiT) & 0xffff;
     const int32_t c = cosT(th);
-    if (c < 3000) continue;
+    if (c < 7400) continue;
     const int32_t r = (R * TAPER[dy < 15 ? dy : 15]) >> 8;
     const int32_t bx = (CX0 + ((sway * dy) >> 7) + ((sinT(th) * r) >> 14)) >> 8;
     const int32_t by = Y0 + dy;
     const bool gold = bead[4 * k + 3] != 0;
-    const int32_t br = 120 + ((c * 136) >> 14);
-    for (int j = 0; j < 4; j++) {
-      const int x = bx + (j & 1);
-      const int y = by + (j >> 1);
+    const int32_t br = 140 + ((c * 116) >> 14);
+    for (int j = 0; j < 9; j++) {
+      const int x = bx - 1 + (j % 3);
+      const int y = by - 1 + j / 3;
       if (x < 0 || x >= W || y >= H) continue;
-      const int32_t hi = j == 0 ? 256 : 150;
-      const int32_t v = (br * hi) >> 8;
+      const int32_t v = (br * BEADW[j]) >> 8;
+      const int32_t hi = j == 0 ? 90 : 0;
       if (gold)
-        put(x, y, v, (v * 190) >> 8, (v * 60) >> 8);
+        put(x, y, v + hi, ((v * 190) >> 8) + hi, ((v * 60) >> 8) + hi);
       else
-        put(x, y, (v * 200) >> 8, (v * 230) >> 8, v);
+        put(x, y, ((v * 170) >> 8) + hi, ((v * 220) >> 8) + hi, ((v * 230) >> 8) + hi);
     }
   }
   PFCanvas::present();

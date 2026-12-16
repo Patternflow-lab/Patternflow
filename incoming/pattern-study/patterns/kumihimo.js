@@ -25,7 +25,8 @@ const STEP = 10; // ms a step
 const MMAX = 16; // cords of one set at most
 const Y0 = 18; // the braiding point's row
 const CX0 = 32 * 256; // the braid's axis, Q8 LED
-const NSEG = 16; // bands of colour kept
+const NKEY = 32; // colours along the braid, kept every KEYLEN of length
+const KEYLEN = 6144;
 const NBEAD = 10; // beads on the braid at most
 const LWRAP = 262143; // the lattice repeats every four rows; length is kept modulo that, Q16
 
@@ -104,34 +105,42 @@ for (let t = 0; t < 512; t++) {
   DIVE[t] = v;
 }
 
-// silk colours
+// the lamp's pool on the wall, Q8, by column and by row
+const LX = new Int32Array(W);
+const LY = new Int32Array(H);
+for (let x = 0; x < W; x++) {
+  const d = x - 6;
+  const l = 256 - Math.floor((d * d * 256) / 1600);
+  LX[x] = l < 0 ? 0 : l;
+}
+for (let y = 0; y < H; y++) {
+  const d = y - 30;
+  const l = 256 - Math.floor((d * d * 256) / 6400);
+  LY[y] = l < 0 ? 0 : l;
+}
+
+// a bead, three by three, lit from the upper left
+const BEADW = [150, 210, 120, 210, 256, 170, 110, 160, 90];
+
+// silk colours, four for each of the four places a colour can be laid: deep, light, vivid and ground
 const SILK = [
   [36, 62, 178], // indigo
-  [228, 62, 34], // vermilion
-  [240, 178, 40], // gold
-  [238, 228, 204], // ivory
-  [26, 160, 104], // jade
-  [134, 40, 150], // plum
-  [242, 124, 156], // sakura
-  [32, 168, 192], // asagi
   [196, 22, 62], // crimson
-  [126, 160, 34], // moss
+  [134, 40, 150], // plum
+  [26, 160, 104], // jade
+  [238, 228, 204], // ivory
+  [240, 178, 40], // gold
+  [242, 124, 156], // sakura
   [104, 156, 246], // sky
-  [84, 82, 104], // charcoal
+  [228, 62, 34], // vermilion
+  [32, 168, 192], // asagi
+  [126, 160, 34], // moss
+  [156, 124, 226], // wisteria
+  [70, 68, 88], // charcoal
+  [28, 36, 96], // navy
+  [78, 26, 70], // aubergine
+  [22, 70, 58], // bottle green
 ];
-const NSILK = 12;
-// sets of four laid together
-const SETS = [
-  [0, 1, 2, 3],
-  [5, 6, 3, 4],
-  [7, 8, 2, 11],
-  [4, 2, 0, 3],
-  [1, 3, 11, 7],
-  [10, 0, 3, 6],
-  [8, 9, 2, 0],
-  [5, 2, 7, 3],
-];
-const NSETS = 8;
 
 let rs = 1;
 const rnd = () => {
@@ -202,14 +211,14 @@ function newState() {
     rtime: 0,
     sx: 0, // the braid's swing at the bottom, Q16 LED
     sv: 0,
-    seg: new Int32Array(NSEG * 13), // bands: where each starts, then four colours
-    nseg: 0,
-    chg: -1, // steps into a colour change
-    chgSlot: 0,
-    chgAll: 0,
-    chgTo: new Int32Array(12),
-    ctime: 0,
-    ptime: 0,
+    key: new Int32Array(NKEY * 13), // colours along the braid: the length, then four colours
+    nkey: 0,
+    from: new Int32Array(4), // each place's dye: the colour it is, the one it shades to,
+    to: new Int32Array(4), // how far, Q12, how fast a move, and how many moves it holds
+    prog: new Int32Array(4),
+    rate: new Int32Array(4),
+    hold: new Int32Array(4),
+    cur: new Int32Array(12), // the colours at the point
     btime: 0,
     bead: new Int32Array(NBEAD * 4), // on, angle Q16 of a turn, length, kind
     cs: new Int32Array(MMAX * 3), // this row's colours of the cords of each set
@@ -217,7 +226,8 @@ function newState() {
     acr: new Int32Array(256), // roundness across a stitch for this slack, Q8
     acx: new Int32Array(256), // where across, -256..256
     bg: new Int32Array(W * 3), // a row of the wall
-    pal: new Int32Array(12), // the colours above the point
+    pal: new Int32Array(12), // a row's four colours
+    mod3: new Int32Array(8 * MMAX), // a cord's number, three times, by its lattice number
     cxs: new Int32Array(2 * MMAX),
     cyt: new Int32Array(2 * MMAX),
     cdep: new Int32Array(2 * MMAX),
@@ -228,23 +238,33 @@ function newState() {
   return st;
 }
 
-function setPal(st, at, set) {
+// the dye along each cord: it holds a colour, then shades into another of its four
+function dye(st) {
   for (let s = 0; s < 4; s++) {
-    const c = SILK[SETS[set][s]];
-    st.seg[at + 1 + 3 * s] = c[0];
-    st.seg[at + 2 + 3 * s] = c[1];
-    st.seg[at + 3 + 3 * s] = c[2];
+    if (st.rate[s]) {
+      st.prog[s] += st.rate[s];
+      if (st.prog[s] >= 4096) {
+        st.from[s] = st.to[s];
+        st.prog[s] = 0;
+        st.rate[s] = 0;
+        st.hold[s] = rin(50, 160);
+      }
+    } else if (--st.hold[s] <= 0) {
+      st.to[s] = 4 * s + ((st.from[s] - 4 * s + rin(1, 3)) & 3);
+      st.rate[s] = rin(140, 520);
+    }
+    const a = SILK[st.from[s]];
+    const b = SILK[st.to[s]];
+    for (let c = 0; c < 3; c++) st.cur[3 * s + c] = a[c] + (((b[c] - a[c]) * st.prog[s]) >> 12);
   }
-}
-
-// a new band starts at the braiding point, a copy of the newest one; returns where it is kept
-function pushSeg(st) {
-  const last = ((st.nseg + NSEG - 1) % NSEG) * 13;
-  const at = (st.nseg % NSEG) * 13;
-  for (let k = 1; k < 13; k++) st.seg[at + k] = st.seg[last + k];
-  st.seg[at] = st.len;
-  st.nseg++;
-  return at;
+  // keep the colours at the point every KEYLEN of length
+  const last = ((st.nkey + NKEY - 1) % NKEY) * 13;
+  if (st.nkey === 0 || ((st.len - st.key[last]) | 0) >= KEYLEN) {
+    const at = (st.nkey % NKEY) * 13;
+    st.key[at] = st.len;
+    for (let k = 0; k < 12; k++) st.key[at + 1 + k] = st.cur[k];
+    st.nkey++;
+  }
 }
 
 export function setup(params) {
@@ -253,25 +273,23 @@ export function setup(params) {
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
   st.len = rin(1 << 20, 1 << 24);
-  // the braid already hanging: an older band below and the current one above it
-  st.seg[0] = (st.len - (40 << 16)) | 0;
-  setPal(st, 0, rnd() % NSETS);
-  st.nseg = 1;
-  const at = pushSeg(st);
-  st.seg[at] = (st.len - rin(9000, 20000)) | 0;
-  const slot = rnd() & 3;
-  const c = SILK[rnd() % NSILK];
-  st.seg[at + 1 + 3 * slot] = c[0];
-  st.seg[at + 2 + 3 * slot] = c[1];
-  st.seg[at + 3 + 3 * slot] = c[2];
+  // the braid already hanging: its dyes run back through the length that hangs below the point
+  for (let k = 0; k < 4; k++) {
+    st.from[k] = 4 * k + (rnd() & 3);
+    st.to[k] = st.from[k];
+    st.hold[k] = rin(1, 60);
+  }
+  st.len = (st.len - 120 * 1024) | 0;
+  for (let k = 0; k < 240; k++) {
+    st.len = (st.len + 512) | 0;
+    dye(st);
+  }
   st.phi = rnd() & 0xffffff;
   st.rest = st.phi;
   st.rrate = rin(0, 1600) - 800;
   st.rtime = rin(1500, 4000);
   st.gap = rin(10, 30);
   st.moves = rin(40, 120);
-  st.ctime = rin(2000, 4500);
-  st.ptime = rin(18000, 30000);
   st.btime = rin(1500, 5000);
   // a bead or two already braided in
   for (let b = 0; b < 2; b++) {
@@ -293,13 +311,14 @@ function step(st) {
     if (st.mv >= 22) {
       st.mv = -1;
       st.len = (st.len0 + 512) | 0;
+      dye(st);
       st.gap = rin(12, 30);
       if (--st.moves <= 0) {
         st.moves = rin(40, 120);
         st.gap = rin(300, 800); // the hands rest
       }
     }
-  } else if (st.chg < 0 && --st.gap <= 0) {
+  } else if (--st.gap <= 0) {
     st.mv = 0;
     st.len0 = st.len;
     st.mcount++;
@@ -317,40 +336,6 @@ function step(st) {
   }
   st.sv += -(st.sx >> 10) - (st.sv >> 8);
   st.sx += st.sv;
-  // a colour is cut and a new one knotted on, or the whole set is changed
-  if (st.chg >= 0) {
-    if (++st.chg >= 160) {
-      const at = pushSeg(st);
-      for (let s = 0; s < 4; s++) {
-        if (st.chgAll || s === st.chgSlot) for (let c = 0; c < 3; c++) st.seg[at + 1 + 3 * s + c] = st.chgTo[3 * s + c];
-      }
-      st.chg = -1;
-      st.gap = rin(20, 60);
-    }
-  } else if (st.mv < 0) {
-    if (--st.ptime <= 0) {
-      st.ptime = rin(24000, 42000);
-      st.ctime = rin(2500, 5500);
-      st.chg = 0;
-      st.chgAll = 1;
-      const set = SETS[rnd() % NSETS];
-      for (let s = 0; s < 4; s++) for (let c = 0; c < 3; c++) st.chgTo[3 * s + c] = SILK[set[s]][c];
-    } else if (--st.ctime <= 0) {
-      st.ctime = rin(2500, 5500);
-      st.chg = 0;
-      st.chgAll = 0;
-      st.chgSlot = rnd() & 3;
-      const cur = ((st.nseg + NSEG - 1) % NSEG) * 13;
-      let c = SILK[0];
-      for (let tries = 0; tries < 8; tries++) {
-        c = SILK[rnd() % NSILK];
-        let used = false;
-        for (let s = 0; s < 4; s++) if (st.seg[cur + 1 + 3 * s] === c[0] && st.seg[cur + 2 + 3 * s] === c[1] && st.seg[cur + 3 + 3 * s] === c[2]) used = true;
-        if (!used) break;
-      }
-      for (let k = 0; k < 3; k++) st.chgTo[3 * st.chgSlot + k] = c[k];
-    }
-  }
   // now and then a bead is threaded on and braided in; one far down the braid is gone
   for (let b = 0; b < NBEAD; b++) if (st.bead[4 * b] && ((st.len - st.bead[4 * b + 2]) | 0) > 160000) st.bead[4 * b] = 0;
   if (--st.btime <= 0) {
@@ -405,16 +390,16 @@ export function update(dt, input, params) {
 
 const lerp3 = (k, a, b, c) => (k < 0 ? b + (((b - a) * k) >> 12) : b + (((c - b) * k) >> 12));
 
-// one band's colours for the cords of each set, under the laying knob
-function bandColours(st, at, ci, m, la, lb, lt) {
+// the colours of the cords of each set from four colours, under the laying knob
+function cordColours(st, pal, ci, m, la, lb, lt) {
   for (let f = 0; f < 2; f++) {
     const out = f ? st.cz : st.cs;
     const A = ((ci * 5 + la) * 2 + f) * MMAX;
     const B = ((ci * 5 + lb) * 2 + f) * MMAX;
     for (let i = 0; i < m; i++) {
-      const a = at + 1 + 3 * LAY[A + i];
-      const b = at + 1 + 3 * LAY[B + i];
-      for (let c = 0; c < 3; c++) out[3 * i + c] = st.seg[a + c] + (((st.seg[b + c] - st.seg[a + c]) * lt) >> 8);
+      const a = 3 * LAY[A + i];
+      const b = 3 * LAY[B + i];
+      for (let c = 0; c < 3; c++) out[3 * i + c] = pal[a + c] + (((pal[b + c] - pal[a + c]) * lt) >> 8);
     }
   }
 }
@@ -467,20 +452,11 @@ export function draw(display, params) {
   const bg = st.bg;
   const cs = st.cs;
   const cz = st.cz;
-  const seg = st.seg;
-
-  // the colours above the point, with a change under way
-  const newest = ((st.nseg + NSEG - 1) % NSEG) * 13;
+  const key = st.key;
   const pal = st.pal;
-  const tq = st.chg < 40 ? 0 : st.chg >= 120 ? 256 : (st.chg - 40) * 3 + 16;
-  for (let s = 0; s < 4; s++) {
-    for (let c = 0; c < 3; c++) {
-      const a = seg[newest + 1 + 3 * s + c];
-      let b = a;
-      if (st.chg >= 0 && (st.chgAll || s === st.chgSlot)) b = st.chgTo[3 * s + c];
-      pal[3 * s + c] = a + (((b - a) * tq) >> 8);
-    }
-  }
+  const cur = st.cur;
+  const mod3 = st.mod3;
+  for (let i = 0; i < 8 * m; i++) mod3[i] = 3 * (i % m);
 
   // the cords above the point: each runs from its bobbin out of sight above to the point
   const n = 2 * m;
@@ -514,18 +490,12 @@ export function draw(display, params) {
     st.cord[k] = c;
   }
 
-  let segp = st.nseg - 1; // walk the bands from the newest down
-  let segAt = -1;
+  let kp = st.nkey - 1; // walk the kept colours from the newest down
   for (let y = 0; y < H; y++) {
     // the wall: a pool of lamp light at the upper left
-    const dyl = y - 30;
-    let ly = 256 - Math.floor((dyl * dyl * 256) / 6400);
-    if (ly < 0) ly = 0;
+    const ly = LY[y];
     for (let x = 0; x < W; x++) {
-      const dxl = x - 6;
-      let lx = 256 - Math.floor((dxl * dxl * 256) / 1600);
-      if (lx < 0) lx = 0;
-      const l = (lx * ly) >> 8;
+      const l = (LX[x] * ly) >> 8;
       bg[3 * x] = 4 + ((l * 44) >> 8);
       bg[3 * x + 1] = 4 + ((l * 32) >> 8);
       bg[3 * x + 2] = 8 + ((l * 20) >> 8);
@@ -546,7 +516,7 @@ export function draw(display, params) {
           if (cov <= 0) continue;
           if (cov > 256) cov = 256;
           for (let k = 0; k < 3; k++) {
-            const v = (pal[col + k] * shade) >> 8;
+            const v = (cur[col + k] * shade) >> 8;
             bg[3 * x + k] += ((v - bg[3 * x + k]) * cov) >> 8;
           }
         }
@@ -557,18 +527,43 @@ export function draw(display, params) {
     const dy = y - Y0;
     const r = (R * TAPER[dy < 15 ? dy : 15]) >> 8; // Q8
     const cx = CX0 + ((sway * dy) >> 7);
-    // the band of colour on this row
+    // the colours on this row, between the two kept colours either side of it
     const lrow = (st.len - ((dy * dl) >> 4)) | 0;
-    while (segp > 0 && st.nseg - segp < NSEG && ((lrow - seg[(segp % NSEG) * 13]) | 0) < 0) segp--;
-    const at = (segp % NSEG) * 13;
-    if (at !== segAt) {
-      segAt = at;
-      bandColours(st, at, ci, m, la, lb, lt);
+    while (kp > 0 && st.nkey - kp < NKEY && ((lrow - key[(kp % NKEY) * 13]) | 0) < 0) kp--;
+    const at = (kp % NKEY) * 13;
+    const gap0 = (lrow - key[at]) | 0;
+    if (kp === st.nkey - 1 || gap0 < 0) {
+      // above the newest kept colours, or below the oldest
+      const span = (st.len - key[at]) | 0;
+      const t = gap0 <= 0 || span <= 0 ? 0 : Math.floor((gap0 * 256) / span);
+      for (let k = 0; k < 12; k++) pal[k] = key[at + 1 + k] + (((cur[k] - key[at + 1 + k]) * t) >> 8);
+    } else {
+      const nx = ((kp + 1) % NKEY) * 13;
+      const span = (key[nx] - key[at]) | 0;
+      const t = Math.floor((gap0 * 256) / span);
+      for (let k = 0; k < 12; k++) pal[k] = key[at + 1 + k] + (((key[nx + 1 + k] - key[at + 1 + k]) * t) >> 8);
     }
+    cordColours(st, pal, ci, m, la, lb, lt);
     const vm = m * (lrow & LWRAP);
     // the braid's shadow on the wall, off to the right
     const shx = cx + 8 * 256;
     const shw = (r * 220) >> 8;
+    if (dy > 4) {
+      let x0 = (shx - shw - 512) >> 8;
+      let x1 = (shx + shw + 512) >> 8;
+      if (x0 < 0) x0 = 0;
+      if (x1 > W - 1) x1 = W - 1;
+      for (let x = x0; x <= x1; x++) {
+        let d = (x << 8) + 128 - shx;
+        if (d < 0) d = -d;
+        if (d < shw + 512) {
+          const k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
+          bg[3 * x] = (bg[3 * x] * k) >> 8;
+          bg[3 * x + 1] = (bg[3 * x + 1] * k) >> 8;
+          bg[3 * x + 2] = (bg[3 * x + 2] * k) >> 8;
+        }
+      }
+    }
     const RI = Math.floor(67108864 / r);
     let sacc = (128 - cx) * RI;
     const sstep = 256 * RI;
@@ -576,16 +571,6 @@ export function draw(display, params) {
       let rr = bg[3 * x];
       let gg = bg[3 * x + 1];
       let bb = bg[3 * x + 2];
-      if (dy > 4) {
-        let d = (x << 8) + 128 - shx;
-        if (d < 0) d = -d;
-        if (d < shw + 512) {
-          const k = d < shw ? 120 : 120 + (((d - shw) * 136) >> 9);
-          rr = (rr * k) >> 8;
-          gg = (gg * k) >> 8;
-          bb = (bb * k) >> 8;
-        }
-      }
       const idx = 1024 + (sacc >> 16);
       if (idx > 0 && idx < 2048) {
         const th = ASIN[idx];
@@ -618,7 +603,7 @@ export function draw(display, params) {
           let dir;
           let ax;
           if (ws && (topS || !wz)) {
-            const col = 3 * (ia % m);
+            const col = mod3[ia];
             bump = topS ? ws : (ws * 150) >> 8;
             along = topS ? (par << 8) + fb : 256;
             dir = -1;
@@ -627,7 +612,7 @@ export function draw(display, params) {
             gg = cs[col + 1];
             bb = cs[col + 2];
           } else {
-            const col = 3 * (ib % m);
+            const col = mod3[ib];
             bump = topS ? (wz * 150) >> 8 : wz;
             along = topS ? 256 : ((par - 2) << 8) + fa;
             dir = 1;
@@ -668,20 +653,20 @@ export function draw(display, params) {
     if (dy < 2 || dy >= H - Y0) continue;
     const th = (st.bead[4 * k + 1] - phiT) & 0xffff;
     const c = cosT(th);
-    if (c < 3000) continue;
+    if (c < 7400) continue; // round the side or behind
     const r = (R * TAPER[dy < 15 ? dy : 15]) >> 8;
     const bx = (CX0 + ((sway * dy) >> 7) + ((sinT(th) * r) >> 14)) >> 8;
     const by = Y0 + dy;
     const gold = st.bead[4 * k + 3];
-    const br = 120 + ((c * 136) >> 14);
-    for (let j = 0; j < 4; j++) {
-      const x = bx + (j & 1);
-      const y = by + (j >> 1);
+    const br = 140 + ((c * 116) >> 14);
+    for (let j = 0; j < 9; j++) {
+      const x = bx - 1 + (j % 3);
+      const y = by - 1 + Math.floor(j / 3);
       if (x < 0 || x >= W || y >= H) continue;
-      const hi = j === 0 ? 256 : 150;
-      const v = (br * hi) >> 8;
-      if (gold) display.setPixel(x, y, v, (v * 190) >> 8, (v * 60) >> 8);
-      else display.setPixel(x, y, (v * 200) >> 8, (v * 230) >> 8, v);
+      const v = (br * BEADW[j]) >> 8;
+      const hi = j === 0 ? 90 : 0;
+      if (gold) display.setPixel(x, y, v + hi > 255 ? 255 : v + hi, ((v * 190) >> 8) + hi, ((v * 60) >> 8) + hi);
+      else display.setPixel(x, y, ((v * 170) >> 8) + hi, ((v * 220) >> 8) + hi, ((v * 230) >> 8) + hi);
     }
   }
 }
