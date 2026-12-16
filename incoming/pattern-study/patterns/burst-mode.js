@@ -34,9 +34,9 @@ const TXQ = 32 << 8, TYQ = 102 << 8; // the toroid's middle, Q8 LEDs
 const TRX = 20, TRY = 5; // its half width and half height, LEDs
 const SUB = 2; // steps a tip takes each pulse
 const HWAN = 24; // how far a heading wanders a step, 1024 a turn
-const PUL = [3, 5, 8, 12, 18]; // pulses a burst, by Pulses
-const FN = [0, 400, 360, 330, 296, 268, 244, 226, 210, 196, 184, 172, 162]; // step length by sparks, Q8
-const FA = [0, 256, 236, 218, 200, 184, 170, 158, 146, 136, 128, 120, 112]; // brightness by sparks, Q8
+const PUL = [4, 6, 8, 12, 18]; // pulses a burst, by Pulses
+const FN = [0, 400, 360, 330, 304, 286, 272, 260, 250, 242, 236, 230, 226]; // step length by sparks, Q8
+const FA = [0, 256, 236, 218, 204, 194, 186, 178, 172, 166, 160, 156, 152]; // brightness by sparks, Q8
 const AP = [0, 90, 160, 256, 300, 330, 350]; // brightness by pulse interval, Q8
 const AW = [70, 120, 180, 255]; // brightness by width
 
@@ -147,7 +147,7 @@ function reset(s, n) {
   s.cap = idiv(NNODE, n);
   for (let j = 0; j < NSPK; j++) {
     s.NN[j] = 0; s.HT[j] = 0; s.AR[j] = 0; s.TN[j] = 0;
-    s.PH[j] = n === 1 ? 256 : 90 + idiv((2 * j + 1) * 332, 2 * n);
+    s.PH[j] = n === 1 ? 256 : n < 6 ? 90 + idiv((2 * j + 1) * 332, 2 * n) : 40 + idiv((2 * j + 1) * 432, 2 * n);
   }
 }
 
@@ -172,7 +172,7 @@ function burst(s) {
   s.pulses = np < 2 ? 2 : np;
   s.pi = 0;
   const w0 = n === 1 ? 3 : n <= 4 ? 2 : 1;
-  const lo = n === 1 ? 236 : 90, hi = n === 1 ? 276 : 422;
+  const lo = n === 1 ? 236 : n < 6 ? 90 : 40, hi = n === 1 ? 276 : n < 6 ? 422 : 472;
   for (let j = 0; j < n; j++) {
     if (n > 1 && rndi(16) === 0) {
       // now and then a spark lets go of its channel and breaks out somewhere else on the rim

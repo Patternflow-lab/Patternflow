@@ -58,9 +58,9 @@ float pulsesK = 2.0f;
 float rodK = 0.0f;
 float pitchK = 0.06f;
 
-static const int32_t PUL[5] = {3, 5, 8, 12, 18};
-static const int32_t FN[13] = {0, 400, 360, 330, 296, 268, 244, 226, 210, 196, 184, 172, 162};
-static const int32_t FA[13] = {0, 256, 236, 218, 200, 184, 170, 158, 146, 136, 128, 120, 112};
+static const int32_t PUL[5] = {4, 6, 8, 12, 18};
+static const int32_t FN[13] = {0, 400, 360, 330, 304, 286, 272, 260, 250, 242, 236, 230, 226};
+static const int32_t FA[13] = {0, 256, 236, 218, 204, 194, 186, 178, 172, 166, 160, 156, 152};
 static const int32_t AP[7] = {0, 90, 160, 256, 300, 330, 350};
 static const int32_t AW[4] = {70, 120, 180, 255};
 
@@ -187,7 +187,7 @@ static void reset(int32_t nn) {
     HT[j] = 0;
     AR[j] = 0;
     TN[j] = 0;
-    PH[j] = nn == 1 ? 256 : 90 + ((2 * j + 1) * 332) / (2 * nn);
+    PH[j] = nn == 1 ? 256 : nn < 6 ? 90 + ((2 * j + 1) * 332) / (2 * nn) : 40 + ((2 * j + 1) * 432) / (2 * nn);
   }
 }
 
@@ -215,7 +215,7 @@ static void burst() {
   pulses = np < 2 ? 2 : np;
   pi = 0;
   const int32_t w0 = n == 1 ? 3 : n <= 4 ? 2 : 1;
-  const int32_t lo = n == 1 ? 236 : 90, hi = n == 1 ? 276 : 422;
+  const int32_t lo = n == 1 ? 236 : n < 6 ? 90 : 40, hi = n == 1 ? 276 : n < 6 ? 422 : 472;
   for (int j = 0; j < n; j++) {
     if (n > 1 && rndi(16) == 0) {
       // now and then a spark lets go of its channel and breaks out somewhere else on the rim
