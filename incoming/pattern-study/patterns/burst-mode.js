@@ -132,6 +132,7 @@ function newState() {
     k1: 0, k2: 512, k3: 0, k4: 15,
     pulses: 0, pi: 0, wait: 0, env: 256, tg: 256, wx: 0, fl: 0,
     rac: 0, ray: 0, rax: 0, rnext: 0, acc: 0, init: 0,
+    RXA: new Int32Array(48), RYA: new Int32Array(48), rn: 0, // the racing arc's path
   };
 }
 
@@ -365,13 +366,14 @@ function pulse(s) {
 }
 
 function racing(s) {
-  // a white spark crawling down the outside of the winding
-  const x0 = (s.rax + 26) << 8, y0 = s.ray;
-  s.rax += rndi(3) - 1;
+  // a white spark races down the outside of the winding, and all of its path flashes each tick
+  if (s.rn < 48) { s.RXA[s.rn] = (s.rax + 26) << 8; s.RYA[s.rn] = s.ray; s.rn++; }
+  s.rax += rndi(5) - 2;
   s.rax = s.rax < 0 ? 0 : s.rax > 12 ? 12 : s.rax;
-  s.ray += 40 + rndi(60);
-  segment(s, x0, y0, (s.rax + 26) << 8, s.ray, 255, 255);
-  s.fl = s.fl > 160 ? s.fl : 160;
+  s.ray += 70 + rndi(60);
+  for (let k = 1; k < s.rn; k++) segment(s, s.RXA[k - 1], s.RYA[k - 1], s.RXA[k], s.RYA[k], 160, 160);
+  segment(s, s.RXA[s.rn - 1], s.RYA[s.rn - 1], (s.rax + 26) << 8, s.ray, 255, 255);
+  s.fl = s.fl > 230 ? s.fl : 230;
 }
 
 function tick(s) {
@@ -392,6 +394,7 @@ function tick(s) {
     s.rac = 40;
     s.ray = 107 << 8;
     s.rax = 6;
+    s.rn = 0;
     s.rnext = 7200 + rndi(10800);
     return;
   }

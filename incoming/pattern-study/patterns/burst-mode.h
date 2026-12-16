@@ -87,6 +87,7 @@ static int32_t n = 0, cap = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t pulses = 0, pi = 0, wait = 0, env = 256, tg = 256, wx = 0, fl = 0;
 static int32_t rac = 0, ray = 0, rax = 0, rnext = 0;
+static int32_t RXA[48], RYA[48], rn = 0;  // the racing arc's path
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd32() >> 16) * (uint32_t)m) >> 16); }
@@ -436,13 +437,18 @@ static void pulse() {
 }
 
 static void racing() {
-  // a white spark crawling down the outside of the winding
-  const int32_t x0 = (rax + 26) << 8, y0 = ray;
-  rax += rndi(3) - 1;
+  // a white spark races down the outside of the winding, and all of its path flashes each tick
+  if (rn < 48) {
+    RXA[rn] = (rax + 26) << 8;
+    RYA[rn] = ray;
+    rn++;
+  }
+  rax += rndi(5) - 2;
   rax = rax < 0 ? 0 : rax > 12 ? 12 : rax;
-  ray += 40 + rndi(60);
-  segment(x0, y0, (rax + 26) << 8, ray, 255, 255);
-  fl = fl > 160 ? fl : 160;
+  ray += 70 + rndi(60);
+  for (int k = 1; k < rn; k++) segment(RXA[k - 1], RYA[k - 1], RXA[k], RYA[k], 160, 160);
+  segment(RXA[rn - 1], RYA[rn - 1], (rax + 26) << 8, ray, 255, 255);
+  fl = fl > 230 ? fl : 230;
 }
 
 static void tick() {
@@ -465,6 +471,7 @@ static void tick() {
     rac = 40;
     ray = 107 << 8;
     rax = 6;
+    rn = 0;
     rnext = 7200 + rndi(10800);
     return;
   }
@@ -497,7 +504,7 @@ static void clearState() {
   env = 256;
   tg = 256;
   wx = 0;
-  rac = ray = rax = rnext = 0;
+  rac = ray = rax = rnext = rn = 0;
 }
 
 void setup() {
