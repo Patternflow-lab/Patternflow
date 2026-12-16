@@ -314,7 +314,7 @@ static void buildVariant(int v) {
   LL[1] = ((222 + jit(h0, 4, 12)) * a1) >> 8;
   LL[2] = ((170 + jit(h0, 6, 12)) * a2) >> 8;
   LL[3] = ((112 + jit(h0, 8, 10)) * a3) >> 8;
-  LWq[0] = 100 - ((p * 40) >> 8) + jit(h0, 1, 4);
+  LWq[0] = 72 + ((p * 28) >> 8) - ((p * p * 40) >> 16) + jit(h0, 1, 4);
   LWq[1] = 62;
   LWq[2] = 66;
   LWq[3] = 74;
@@ -762,6 +762,7 @@ void draw() {
   memcpy(CV, TWC, NPX);
   sunAt(SUN);
   const int32_t t = tk, br = breeze;
+  const int32_t lp = 288 - ((p * 48) >> 8);
   for (int k = 0; k < n; k++)
     if (ST[k] != BARE) palette(k);
   for (int k = 0; k < n; k++) {
@@ -780,7 +781,7 @@ void draw() {
     face = (face * (256 - roll - ((curl * 120) >> 8))) >> 8;
     const int32_t open = 60 + ((grow * 196) >> 8);
     face = imax(40, (face * open) >> 8);
-    const int32_t lenq = (LEN[k] * (50 + ((grow * 206) >> 8))) >> 8;
+    const int32_t lenq = (((LEN[k] * (50 + ((grow * 206) >> 8))) >> 8) * lp) >> 8;
     const int32_t pl = (lenq * 56) >> 8;
     const int32_t bx = NXq[k] + ((pl * COS(ang)) >> 14), by = NYq[k] + ((pl * SIN[ang]) >> 14);
     drawLeaf(k, bx, by, ang, lenq, face);
@@ -809,7 +810,7 @@ void draw() {
     const int32_t sw = SIN[FT[k] & 1023], cc = COS(FT[k]);
     const int32_t ang = (A0[k] + FA[k] + ((sw * 70) >> 14)) & 1023;
     const int32_t face = imax(40, (256 * iabs(cc)) >> 14);
-    drawLeaf(k, NXq[k] + FX[k] + ((sw * 1280) >> 14), NYq[k] + FY[k], ang, LEN[k], face);
+    drawLeaf(k, NXq[k] + FX[k] + ((sw * 1280) >> 14), NYq[k] + FY[k], ang, (LEN[k] * lp) >> 8, face);
   }
   const uint16_t* q = L;
   for (int y = 0; y < FRAME_H; y++)

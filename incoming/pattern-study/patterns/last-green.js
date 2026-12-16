@@ -227,7 +227,7 @@ function buildVariant(s, v) {
   const a3 = clamp(((p - 176) * 256) / 80 | 0, 0, 256);
   const LA = [0, 104 + ((p * 40) >> 8) + jit(3, 5), 236 + ((p * 24) >> 8) + jit(5, 6), 352 + jit(7, 6)];
   const LL = [256 + jit(2, 10), ((222 + jit(4, 12)) * a1) >> 8, ((170 + jit(6, 12)) * a2) >> 8, ((112 + jit(8, 10)) * a3) >> 8];
-  const LWq = [100 - ((p * 40) >> 8) + jit(1, 4), 62, 66, 74];
+  const LWq = [72 + ((p * 28) >> 8) - ((p * p * 40) >> 16) + jit(1, 4), 62, 66, 74];
   const NLB = 1 + (LL[1] > 0 ? 2 : 0) + (LL[2] > 0 ? 2 : 0) + (LL[3] > 0 ? 2 : 0);
   const lc = LC7, ls = LS7, lk = LK7, lsd = LSD7;
   {
@@ -612,6 +612,7 @@ export function draw(display, params) {
   sunAt(s, SUN);
   C.set(TWC);
   const n = s.n, t = s.t, br = s.breeze;
+  const lp = 288 - ((s.p * 48) >> 8); // an oval leaf is a little longer than a maple's
   for (let k = 0; k < n; k++) if (s.ST[k] !== BARE) palette(s, k);
   // the leaves on the branch, from the first node down
   for (let k = 0; k < n; k++) {
@@ -633,7 +634,7 @@ export function draw(display, params) {
     face = (face * (256 - roll - ((curl * 120) >> 8))) >> 8;
     const open = 60 + ((grow * 196) >> 8); // an opening leaf is still folded
     face = Math.max(40, (face * open) >> 8);
-    const lenq = (s.LEN[k] * (50 + ((grow * 206) >> 8))) >> 8;
+    const lenq = (((s.LEN[k] * (50 + ((grow * 206) >> 8))) >> 8) * lp) >> 8;
     const pl = (lenq * 56) >> 8; // the stalk
     const bx = s.NXq[k] + ((pl * COS(ang)) >> 14), by = s.NYq[k] + ((pl * SIN[ang]) >> 14);
     drawLeaf(s, k, bx, by, ang, lenq, face);
@@ -660,7 +661,7 @@ export function draw(display, params) {
     const sw = SIN[s.FT[k] & 1023], cc = COS(s.FT[k]);
     const ang = (s.A0[k] + s.FA[k] + ((sw * 70) >> 14)) & 1023;
     const face = Math.max(40, (256 * (cc < 0 ? -cc : cc)) >> 14);
-    drawLeaf(s, k, s.NXq[k] + s.FX[k] + ((sw * 1280) >> 14), s.NYq[k] + s.FY[k], ang, s.LEN[k], face);
+    drawLeaf(s, k, s.NXq[k] + s.FX[k] + ((sw * 1280) >> 14), s.NYq[k] + s.FY[k], ang, (s.LEN[k] * lp) >> 8, face);
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const q = (y * W + x) * 3;
