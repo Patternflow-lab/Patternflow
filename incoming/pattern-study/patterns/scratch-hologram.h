@@ -45,6 +45,7 @@ constexpr int NS = 6;
 constexpr int NA = 440;
 constexpr int32_t SPD = 13;
 static const int32_t DENS[5] = {36, 60, 92, 112, 132};
+static const int32_t DW[5] = {290, 274, 256, 236, 220};
 static const int32_t FLEN[NFIG] = {330, 220, 230, 175, 520, 288, 210, 340};
 constexpr int32_t DQ = 51200;
 constexpr int32_t KR = 180;
@@ -429,6 +430,7 @@ void draw() {
   const int32_t f3 = (((fr * fr) >> 9) * fr) >> 9;
   const int32_t TL = 24 + ((f3 * 376) >> 9);
   const int32_t tmin = TL / 5 + 1;
+  const int32_t dw = DW[k2 >> 8];
   for (int j = 0; j < NS; j++) {
     const int32_t oy = yy[j];
     if (oy < -(80 << 8) || oy > (H + 80) << 8) continue;
@@ -441,11 +443,11 @@ void draw() {
         const int32_t a = t - (((AX[i] - 8192) * 480) >> 16);
         const int32_t aa = a < 0 ? -a : a;
         if (aa >= SPAN) continue;
-        int32_t g = (I * Q[i]) >> 8;
+        int32_t g = (((I * Q[i]) >> 8) * dw) >> 8;
         if (aa > SPAN - FADE) g = (g * (SPAN - aa)) / FADE;
         const int32_t step = ST[i] > tmin ? ST[i] : tmin;
         const int32_t ns = TL / step;
-        g = (g * 6) / (5 + ns);
+        g = (g * 24) / (20 + 11 * ns);
         splat(i, a, g, k, oy);
         for (int32_t d = step; d <= TL; d += step) {
           const int32_t gt = (g * (TL - d + 16)) / (TL + 16);

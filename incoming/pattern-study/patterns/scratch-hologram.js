@@ -30,6 +30,7 @@ const NS = 6; // figures on the strip at once
 const NA = 440; // arcs for one figure at most
 const SPD = 13; // the strip creeps up this many 256ths of an LED a tick, an LED and a half a second
 const DENS = [36, 60, 92, 112, 132]; // arcs for each LED of a figure's lines, in 256ths
+const DW = [290, 274, 256, 236, 220]; // and each glint's weight, so close-set arcs do not pile up to white
 const FLEN = [330, 220, 230, 175, 520, 288, 210, 340]; // how long each figure's lines are, in LEDs
 const DQ = 51200; // the eye's distance, 200 LEDs in Q8
 const KR = 180; // an arc's radius for each LED of depth, in 256ths
@@ -377,6 +378,7 @@ export function draw(display, params) {
   const f3 = (((fr * fr) >> 9) * fr) >> 9;
   const TL = 24 + ((f3 * 376) >> 9);
   const tmin = idiv(TL, 5) + 1;
+  const dw = DW[s.k2 >> 8];
   // the glints, each drawn out along its arc by the size of the lamp
   for (let j = 0; j < NS; j++) {
     const oy = s.y[j];
@@ -391,11 +393,11 @@ export function draw(display, params) {
         const a = th - (((s.ax[i] - 8192) * 480) >> 16);
         const aa = a < 0 ? -a : a;
         if (aa >= SPAN) continue;
-        let g = (I * s.q[i]) >> 8;
+        let g = (((I * s.q[i]) >> 8) * dw) >> 8;
         if (aa > SPAN - FADE) g = idiv(g * (SPAN - aa), FADE);
         const step = s.st[i] > tmin ? s.st[i] : tmin;
         const ns = idiv(TL, step);
-        g = idiv(g * 6, 5 + ns);
+        g = idiv(g * 24, 20 + 11 * ns);
         splat(s, i, a, g, k, oy, a3);
         for (let d = step; d <= TL; d += step) {
           const gt = idiv(g * (TL - d + 16), TL + 16);
