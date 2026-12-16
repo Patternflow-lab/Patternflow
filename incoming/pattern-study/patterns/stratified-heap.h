@@ -65,7 +65,7 @@ static const int32_t BAG[NB][3] = {
     {86, 98, 120},   // slate
     {110, 130, 70},  // olive
     {190, 132, 64},  // ochre
-    {62, 60, 66},    // charcoal
+    {44, 100, 104},  // teal
 };
 
 static uint16_t* CT = nullptr;  // layer tops, Q8 LEDs, NS a column

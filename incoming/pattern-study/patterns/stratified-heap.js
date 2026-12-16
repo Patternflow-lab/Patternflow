@@ -83,7 +83,7 @@ const BAG = [
   [86, 98, 120], // slate
   [110, 130, 70], // olive
   [190, 132, 64], // ochre
-  [62, 60, 66], // charcoal
+  [44, 100, 104], // teal
 ];
 
 function newState() {
