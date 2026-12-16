@@ -14,11 +14,13 @@
 // cells and twelve specks of silt: a few hundred adds. A frame places every
 // cell from the stroke table, then fills each one row by row, only over the
 // part of the row its box covers, found with four divides; a pixel costs a
-// handful of multiplies and two table reads. A sharp cell lights about 90
-// LEDs and the softest about 900. Every lit pixel also adds to a 32 x 64 grid
-// of scattered light, spread twice by three-wide boxes and laid back over the
-// panel in one pass. No libm call runs after setup(), nothing is allocated
-// after it, and the five frame buffers come from PFMem.
+// handful of multiplies and two table reads. A sharp cell lights about 120
+// LEDs; a cell well out of focus is sampled once for every four LEDs on a
+// 32 x 64 layer, about 240 samples at the softest, and that layer is laid
+// over the panel in the last pass, which also clears the frame buffers as it
+// reads them. Twelve specks of silt light about 50 LEDs each. No libm call
+// runs after setup(), nothing is allocated after it, and the six frame
+// buffers come from PFMem.
 
 #pragma once
 
@@ -69,12 +71,11 @@ static uint8_t RIM[16 * RW];
 static int32_t CHF[16];
 static int16_t CHA[257], CHU[257];
 static int16_t TINT[512 * 3];
+static int32_t SPOT[256];
 
 static uint16_t* AR = nullptr;
 static uint16_t* AG = nullptr;
 static uint16_t* AB = nullptr;
-static int32_t* GL = nullptr;
-static int32_t* GT = nullptr;
 static uint16_t* SR = nullptr;
 static uint16_t* SG = nullptr;
 static uint16_t* SB = nullptr;
@@ -154,6 +155,7 @@ static void consts() {
     }
   }
   for (int bl = 0; bl < 16; bl++) CHF[bl] = 256 - bl * 14;
+  for (int i = 0; i < 256; i++) SPOT[i] = ((256 - i) * (256 - i)) >> 8;
   for (int a = 0; a <= 256; a++) {
     CHA[a] = (int16_t)((sstep(a, 28, 46) * (256 - sstep(a, 198, 218))) >> 8);
     CHU[a] = (int16_t)(256 - sstep(a, 150, 210));
@@ -244,7 +246,7 @@ static void reset() {
     SY[i] = rndi(128) << 16;
     SVX[i] = 0;
     SVY[i] = 0;
-    SK[i] = 1800 + rndi(2200);
+    SK[i] = 22 + rndi(19);
   }
 }
 
@@ -356,8 +358,6 @@ void setup() {
   if (!AR) AR = (uint16_t*)PFMem::alloc(NPX * 2);
   if (!AG) AG = (uint16_t*)PFMem::alloc(NPX * 2);
   if (!AB) AB = (uint16_t*)PFMem::alloc(NPX * 2);
-  if (!GL) GL = (int32_t*)PFMem::alloc(GW * GH * 4);
-  if (!GT) GT = (int32_t*)PFMem::alloc(GW * GH * 4);
   if (!SR) SR = (uint16_t*)PFMem::alloc(GW * GH * 2);
   if (!SG) SG = (uint16_t*)PFMem::alloc(GW * GH * 2);
   if (!SB) SB = (uint16_t*)PFMem::alloc(GW * GH * 2);
@@ -372,7 +372,7 @@ void setup() {
   acc = 0;
 }
 
-static bool ready() { return AR && AG && AB && GL && GT && SR && SG && SB; }
+static bool ready() { return AR && AG && AB && SR && SG && SB; }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t q = PFMath::ifloor(v * 256.0f);
@@ -418,7 +418,8 @@ static inline int32_t blur(int32_t z) {
 }
 
 // one cell: a capsule whose silica edge glows, gold plates inside. A soft cell (SH 1) has nothing
-// finer than two LEDs in it, so it is sampled once for every four LEDs, on the half-size layer.
+// finer than two LEDs in it, so it is sampled once for every four LEDs, on a layer of half the
+// panel's size.
 template <int SH>
 static void cellT(int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t bl, int32_t gain, int32_t ti, int32_t cr, int32_t cg, int32_t cb) {
   constexpr int32_t q = 8 + SH, off = SH ? 128 : 0, one = (1 << q) - 1;
@@ -445,30 +446,31 @@ static void cellT(int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t bl, in
   const int32_t dx0 = (x0 << q) + off - cx, dx1 = (x1 << q) + off - cx;
   const int32_t st = ca << q, su = sa << q;
   const int32_t lq = lim << 14;
-  constexpr int gs = SH ? 6 : 8;
-  for (int32_t y = y0; y <= y1; y++) {
+  const int32_t dyf = (y0 << q) + off - cy;
+  int32_t mu = 0, mt = 0, su16 = 0, st16 = 0, wu = 0, wt = 0;
+  if (asa >= 256) {
+    mu = (dyf * ca / sa) << 8;
+    su16 = (ca << (q + 8)) / sa;
+    wu = rq / asa;
+  }
+  if (aca >= 256) {
+    mt = -(dyf * sa / ca) << 8;
+    st16 = -((sa << (q + 8)) / ca);
+    wt = lq / aca;
+  }
+  for (int32_t y = y0; y <= y1; y++, mu += su16, mt += st16) {
     const int32_t dy = (y << q) + off - cy;
     int32_t lo = dx0, hi = dx1;
     const int32_t uc = dy * ca, tc = dy * sa;
     if (asa >= 256) {
-      int32_t a = (uc - rq) / sa, b = (uc + rq) / sa;
-      if (a > b) {
-        const int32_t t = a;
-        a = b;
-        b = t;
-      }
-      if (a > lo) lo = a;
-      if (b < hi) hi = b;
+      const int32_t m = mu >> 8;
+      if (m - wu > lo) lo = m - wu;
+      if (m + wu < hi) hi = m + wu;
     }
     if (aca >= 256) {
-      int32_t a = (-lq - tc) / ca, b = (lq - tc) / ca;
-      if (a > b) {
-        const int32_t t = a;
-        a = b;
-        b = t;
-      }
-      if (a > lo) lo = a;
-      if (b < hi) hi = b;
+      const int32_t m = mt >> 8;
+      if (m - wt > lo) lo = m - wt;
+      if (m + wt < hi) hi = m + wt;
     }
     int32_t xa = ((cx + lo - off) >> q) - 1, xb = ((cx + hi - off) >> q) + 1;
     if (xa < x0) xa = x0;
@@ -476,7 +478,7 @@ static void cellT(int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t bl, in
     if (xa > xb) continue;
     const int32_t ex0 = (xa << q) + off - cx;
     int32_t tq = ex0 * ca + tc, uq = uc - ex0 * sa;
-    const int32_t row = y * gw, grow = SH ? y * GW : (y >> 1) * GW;
+    const int32_t row = y * gw;
     for (int32_t x = xa; x <= xb; x++, tq += st, uq -= su) {
       if (uq > rq || uq < -rq) continue;
       const int32_t t = tq >> 14;
@@ -513,7 +515,6 @@ static void cellT(int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t bl, in
       if (vr > PR[p]) PR[p] = (uint16_t)vr;
       if (vg > PG[p]) PG[p] = (uint16_t)vg;
       if (vb > PB[p]) PB[p] = (uint16_t)vb;
-      GL[grow + (SH ? x : x >> 1)] += (rim * gain) >> gs;
     }
   }
 }
@@ -533,7 +534,25 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(GL, 0, GW * GH * 4);
+  for (int i = 0; i < NS; i++) {
+    const int32_t sx = (SX[i] >> 8) - 1024, sy = (SY[i] >> 8) - 1024, pk = SK[i];
+    int32_t x0 = (sx - 1024 + 255) >> 8, x1 = (sx + 1024) >> 8, y0 = (sy - 1024 + 255) >> 8, y1 = (sy + 1024) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    for (int32_t y = y0; y <= y1; y++) {
+      const int32_t dy = (y << 8) - sy, dy2 = dy * dy;
+      for (int32_t x = x0; x <= x1; x++) {
+        const int32_t dx = (x << 8) - sx, dd = dx * dx + dy2;
+        if (dd >= 1048576) continue;
+        const int32_t v = (SPOT[dd >> 12] * pk) >> 8, p = y * W + x;
+        AR[p] += (uint16_t)v;
+        AG[p] += (uint16_t)((v * 15) >> 4);
+        AB[p] += (uint16_t)((v * 13) >> 4);
+      }
+    }
+  }
   const int32_t F = 3 * k4;
   for (int k = 0; k < NC; k++) {
     offsets(k);
@@ -545,10 +564,10 @@ void draw() {
       const int32_t oa = OA[i], op = OP[i];
       const int32_t ti = (t0 + i * 9) & 511;
       if (i == n - 1 && DV[k] > 0) {
-        const int32_t h = ((DV[k] - 256) * P8) >> 9, g = 256;
+        const int32_t h = ((DV[k] - 256) * P8) >> 9;
         for (int q = -1; q <= 1; q += 2) {
           const int32_t pp = op + q * h;
-          cell(cx + ((oa * ca - pp * sa) >> 14), cy + ((oa * sa + pp * ca) >> 14), ca, sa, bl, g, ti, cr, cg, cb);
+          cell(cx + ((oa * ca - pp * sa) >> 14), cy + ((oa * sa + pp * ca) >> 14), ca, sa, bl, 256, ti, cr, cg, cb);
         }
       } else {
         cell(cx + ((oa * ca - op * sa) >> 14), cy + ((oa * sa + op * ca) >> 14), ca, sa, bl, 256, ti, cr, cg, cb);
@@ -562,43 +581,15 @@ void draw() {
     const int32_t k = LK[i];
     cell(LX[i] >> 8, LY[i] >> 8, ca, sa, bl, LF[i] >> 1, (LA[i] >> 14) & 511, CL[k * 3], CL[k * 3 + 1], CL[k * 3 + 2]);
   }
-  for (int i = 0; i < NS; i++) {
-    const int32_t gx = (SX[i] >> 17) - 4, gy = (SY[i] >> 17) - 4;
-    if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) continue;
-    GL[gy * GW + gx] += SK[i];
-  }
-  for (int pass = 0; pass < 2; pass++) {
-    for (int gy = 0; gy < GH; gy++) {
-      const int32_t* g = GL + gy * GW;
-      int32_t* t = GT + gy * GW;
-      t[0] = ((2 * g[0] + g[1]) * 85) >> 8;
-      for (int gx = 1; gx < GW - 1; gx++) t[gx] = ((g[gx - 1] + g[gx] + g[gx + 1]) * 85) >> 8;
-      t[GW - 1] = ((g[GW - 2] + 2 * g[GW - 1]) * 85) >> 8;
-    }
-    for (int gy = 0; gy < GH; gy++) {
-      const int r = gy * GW, ru = gy > 0 ? r - GW : r, rd = gy < GH - 1 ? r + GW : r;
-      const int32_t *a = GT + ru, *c = GT + r, *d = GT + rd;
-      int32_t* g = GL + r;
-      for (int gx = 0; gx < GW; gx++) g[gx] = ((a[gx] + c[gx] + d[gx]) * 85) >> 8;
-    }
-  }
-  // the scattered light and the soft cells, each LED between its four nearest grid cells; the
-  // frame buffers are cleared here as they are read, ready for the next frame
-  static int32_t V[GW], VR[GW], VG[GW], VB[GW];
+  // the soft cells, each LED between its four nearest samples; the frame buffers are cleared here
+  // as they are read, ready for the next frame
+  static int32_t VR[GW], VG[GW], VB[GW];
   static int32_t HR[W], HG[W], HB[W];
   for (int y = 0; y < H; y++) {
-    const int gy = y >> 1;
-    const int gy2 = (y & 1) ? (gy < GH - 1 ? gy + 1 : gy) : (gy > 0 ? gy - 1 : gy);
-    const int32_t *ga = GL + gy * GW, *gb = GL + gy2 * GW;
-    for (int gx = 0; gx < GW; gx++) V[gx] = 3 * ga[gx] + gb[gx];
-    HR[0] = (((4 * V[0]) >> 4) * 21) >> 8;
-    for (int gx = 1; gx < GW; gx++) {
-      HR[2 * gx - 1] = (((3 * V[gx - 1] + V[gx]) >> 4) * 21) >> 8;
-      HR[2 * gx] = (((3 * V[gx] + V[gx - 1]) >> 4) * 21) >> 8;
-    }
-    HR[W - 1] = (((4 * V[GW - 1]) >> 4) * 21) >> 8;
     uint16_t *pr = AR + y * W, *pg = AG + y * W, *pb = AB + y * W;
     if (soft) {
+      const int gy = y >> 1;
+      const int gy2 = (y & 1) ? (gy < GH - 1 ? gy + 1 : gy) : (gy > 0 ? gy - 1 : gy);
       const uint16_t *ra = SR + gy * GW, *rb = SR + gy2 * GW;
       const uint16_t *ia = SG + gy * GW, *ib = SG + gy2 * GW;
       const uint16_t *la = SB + gy * GW, *lb = SB + gy2 * GW;
@@ -607,22 +598,20 @@ void draw() {
         VG[gx] = 3 * ia[gx] + ib[gx];
         VB[gx] = 3 * la[gx] + lb[gx];
       }
-      HG[0] = HR[0] + ((4 * VG[0]) >> 4);
-      HB[0] = HR[0] + ((4 * VB[0]) >> 4);
-      const int32_t h0 = HR[0], hl = HR[W - 1];
-      HR[0] = h0 + ((4 * VR[0]) >> 4);
+      HR[0] = (4 * VR[0]) >> 4;
+      HG[0] = (4 * VG[0]) >> 4;
+      HB[0] = (4 * VB[0]) >> 4;
       for (int gx = 1; gx < GW; gx++) {
-        const int32_t ho = HR[2 * gx - 1], he = HR[2 * gx];
-        HR[2 * gx - 1] = ho + ((3 * VR[gx - 1] + VR[gx]) >> 4);
-        HG[2 * gx - 1] = ho + ((3 * VG[gx - 1] + VG[gx]) >> 4);
-        HB[2 * gx - 1] = ho + ((3 * VB[gx - 1] + VB[gx]) >> 4);
-        HR[2 * gx] = he + ((3 * VR[gx] + VR[gx - 1]) >> 4);
-        HG[2 * gx] = he + ((3 * VG[gx] + VG[gx - 1]) >> 4);
-        HB[2 * gx] = he + ((3 * VB[gx] + VB[gx - 1]) >> 4);
+        HR[2 * gx - 1] = (3 * VR[gx - 1] + VR[gx]) >> 4;
+        HG[2 * gx - 1] = (3 * VG[gx - 1] + VG[gx]) >> 4;
+        HB[2 * gx - 1] = (3 * VB[gx - 1] + VB[gx]) >> 4;
+        HR[2 * gx] = (3 * VR[gx] + VR[gx - 1]) >> 4;
+        HG[2 * gx] = (3 * VG[gx] + VG[gx - 1]) >> 4;
+        HB[2 * gx] = (3 * VB[gx] + VB[gx - 1]) >> 4;
       }
-      HR[W - 1] = hl + ((4 * VR[GW - 1]) >> 4);
-      HG[W - 1] = hl + ((4 * VG[GW - 1]) >> 4);
-      HB[W - 1] = hl + ((4 * VB[GW - 1]) >> 4);
+      HR[W - 1] = (4 * VR[GW - 1]) >> 4;
+      HG[W - 1] = (4 * VG[GW - 1]) >> 4;
+      HB[W - 1] = (4 * VB[GW - 1]) >> 4;
       for (int x = 0; x < W; x++) {
         const int32_t r = pr[x] + HR[x], g = pg[x] + HG[x], b = pb[x] + HB[x];
         pr[x] = 0;
@@ -632,8 +621,7 @@ void draw() {
       }
     } else {
       for (int x = 0; x < W; x++) {
-        const int32_t h = HR[x];
-        const int32_t r = pr[x] + h, g = pg[x] + h, b = pb[x] + h;
+        const int32_t r = pr[x], g = pg[x], b = pb[x];
         pr[x] = 0;
         pg[x] = 0;
         pb[x] = 0;

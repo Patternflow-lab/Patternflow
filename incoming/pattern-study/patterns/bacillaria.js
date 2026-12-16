@@ -16,7 +16,7 @@
 // Knob 3: Reach. How far one cell slides along the next at the end of a stroke. At -1 a seventh of its length, so the colony only shuffles as a block; at the opening half, a staircase; at 1 nine tenths, nearly end to end, a thin ribbon that crosses the whole field.
 // Knob 4: Focus. Where the microscope is focused. At the opening the focal plane sits among the colonies, so most are sharp and one or two lie soft above or below it; turned either way the plane leaves them, the silica edges spread into glowing halos, the gold inside dims, and at either end the colonies are soft ghosts of light gliding through the dark.
 //
-// The picture. A dark-field microscope looks into a drop of brackish water, so the field is black and every edge that scatters light glows. Three colonies of Bacillaria glide there, each a stack of cells 24 LEDs long and 3 wide: a silica shell whose edges shine pale silver, tinted faintly by the fine ribs of the shell as the colony turns, around two plates of golden chloroplast with the nucleus between them. Specks of silt float out of focus as soft grey blurs, and light scattered in the drop gives every colony a faint halo.
+// The picture. A dark-field microscope looks into a drop of brackish water, so the field is black and every edge that scatters light glows. Three colonies of Bacillaria glide there, each a stack of cells 24 LEDs long and 3 wide: a silica shell whose edges shine pale silver, tinted faintly by the fine ribs of the shell as the colony turns, around two plates of golden chloroplast with the nucleus between them. Specks of silt float out of focus as soft grey blurs.
 //
 // The glide. Each pair of neighbours slides along each other on a stroke shaped like a sine pushed into a soft limit, so it glides, slows, holds at full reach and starts back. The colony is drawn round its middle, so it fans out on both sides and folds back on itself. Every pair keeps a few percent of its own reach and timing, so even in step the staircase is never ruled straight. A colony now and then stops gliding for one to three seconds and starts again. It drifts, turns a full circle in a few minutes and rises and sinks through the focal plane.
 //
@@ -37,7 +37,7 @@ const L8 = 6144; // a cell's length, Q8 LEDs (24)
 const HL8 = 2688; // half its straight part, Q8 (10.5)
 const R8 = 384; // half its width, Q8 (1.5)
 const P8 = 832; // from one cell's axis to the next, Q8 (3.25)
-const GW = 32, GH = 64; // the scattered light, two LEDs a cell
+const GW = 32, GH = 64; // the layer soft cells are drawn on, two LEDs a cell
 const RW = 224; // a rim profile row: edge distance -64..159 in sixteenths of an LED
 const SOFT = 5; // from this step of blur on a cell is drawn on the half-size layer
 const NCELLS = [4, 6, 8, 11, 14];
@@ -99,6 +99,9 @@ for (let bl = 0; bl < 16; bl++) {
 // how the gold dims as it leaves the focal plane
 const CHF = new Int32Array(16);
 for (let bl = 0; bl < 16; bl++) CHF[bl] = 256 - bl * 14;
+// a speck of silt by its squared distance from its middle over its squared radius, 0..255
+const SPOT = new Int32Array(256);
+for (let i = 0; i < 256; i++) SPOT[i] = ((256 - i) * (256 - i)) >> 8;
 // smoothstep on 0..256
 const sstep = (a, lo, hi) => {
   if (a <= lo) return 0;
@@ -135,7 +138,6 @@ function newState() {
     SX: new Int32Array(NS), SY: new Int32Array(NS), SVX: new Int32Array(NS), SVY: new Int32Array(NS), SK: new Int32Array(NS),
     OA: new Int32Array(NM), OP: new Int32Array(NM),
     AR: new Uint16Array(NPX), AG: new Uint16Array(NPX), AB: new Uint16Array(NPX),
-    GL: new Int32Array(GW * GH), GT: new Int32Array(GW * GH), V: new Int32Array(GW),
     SR: new Uint16Array(GW * GH), SG: new Uint16Array(GW * GH), SB: new Uint16Array(GW * GH),
     VR: new Int32Array(GW), VG: new Int32Array(GW), VB: new Int32Array(GW),
   };
@@ -218,7 +220,7 @@ function reset(s) {
     s.SY[i] = rndi(128) << 16;
     s.SVX[i] = 0;
     s.SVY[i] = 0;
-    s.SK[i] = 1800 + rndi(2200);
+    s.SK[i] = 22 + rndi(19);
   }
 }
 
@@ -361,10 +363,10 @@ function blur(z) {
   return b > 15 ? 15 : b;
 }
 
-// one cell: a capsule whose silica edge glows, gold plates inside, added to the frame and its light to the scatter grid
+// one cell: a capsule whose silica edge glows, gold plates inside
 function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
   // a soft cell has nothing finer than two LEDs in it, so it is sampled once for every four LEDs,
-  // in the middle of each, on a layer the size of the scatter grid
+  // in the middle of each, on a layer of half the panel's size
   const sh = bl >= SOFT ? 1 : 0;
   const q = 8 + sh, off = sh ? 128 : 0, one = (1 << q) - 1;
   const gw = W >> sh, gh = H >> sh;
@@ -378,7 +380,7 @@ function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
   if (y0 < 0) y0 = 0;
   if (y1 > gh - 1) y1 = gh - 1;
   if (x0 > x1 || y0 > y1) return;
-  const PR = sh ? s.SR : s.AR, PG = sh ? s.SG : s.AG, PB = sh ? s.SB : s.AB, GL = s.GL;
+  const PR = sh ? s.SR : s.AR, PG = sh ? s.SG : s.AG, PB = sh ? s.SB : s.AB;
   const rb = bl * RW, chf = CHF[bl];
   // the colours scaled by the cell's light once, so a pixel needs no more multiplies than it must
   const tr = (TINT[ti * 3] * gain) >> 8, tg = (TINT[ti * 3 + 1] * gain) >> 8, tb = (TINT[ti * 3 + 2] * gain) >> 8;
@@ -388,23 +390,34 @@ function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
   const dx0 = (x0 << q) + off - cx, dx1 = (x1 << q) + off - cx;
   const st = ca << q, su = sa << q;
   const lq = lim << 14;
-  const gs = sh ? 6 : 8; // a soft sample stands for four LEDs of scattered light
-  for (let y = y0; y <= y1; y++) {
+  // the capsule's box is two bands, across the cell and along it; each crosses a row in a stretch
+  // whose middle moves the same step every row, so a row needs adds where it needed divides
+  const dyf = (y0 << q) + off - cy;
+  let mu = 0, mt = 0, su16 = 0, st16 = 0, wu = 0, wt = 0;
+  if (asa >= 256) {
+    mu = idiv(dyf * ca, sa) << 8;
+    su16 = idiv(ca << (q + 8), sa);
+    wu = idiv(rq, asa);
+  }
+  if (aca >= 256) {
+    mt = -idiv(dyf * sa, ca) << 8;
+    st16 = -idiv(sa << (q + 8), ca);
+    wt = idiv(lq, aca);
+  }
+  for (let y = y0; y <= y1; y++, mu += su16, mt += st16) {
     const dy = (y << q) + off - cy;
-    // the stretch of this row that both bands of the capsule's box cover
+    // the stretch of this row that both bands cover
     let lo = dx0, hi = dx1;
     const uc = dy * ca, tc = dy * sa;
     if (asa >= 256) {
-      let a = idiv(uc - rq, sa), b = idiv(uc + rq, sa);
-      if (a > b) { const t = a; a = b; b = t; }
-      if (a > lo) lo = a;
-      if (b < hi) hi = b;
+      const m = mu >> 8;
+      if (m - wu > lo) lo = m - wu;
+      if (m + wu < hi) hi = m + wu;
     }
     if (aca >= 256) {
-      let a = idiv(-lq - tc, ca), b = idiv(lq - tc, ca);
-      if (a > b) { const t = a; a = b; b = t; }
-      if (a > lo) lo = a;
-      if (b < hi) hi = b;
+      const m = mt >> 8;
+      if (m - wt > lo) lo = m - wt;
+      if (m + wt < hi) hi = m + wt;
     }
     let xa = ((cx + lo - off) >> q) - 1, xb = ((cx + hi - off) >> q) + 1;
     if (xa < x0) xa = x0;
@@ -412,7 +425,7 @@ function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
     if (xa > xb) continue;
     const ex0 = (xa << q) + off - cx;
     let tq = ex0 * ca + tc, uq = uc - ex0 * sa;
-    const row = y * gw, grow = sh ? y * GW : (y >> 1) * GW;
+    const row = y * gw;
     for (let x = xa; x <= xb; x++, tq += st, uq -= su) {
       if (uq > rq || uq < -rq) continue;
       const t = tq >> 14;
@@ -449,7 +462,6 @@ function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
       if (vr > PR[p]) PR[p] = vr;
       if (vg > PG[p]) PG[p] = vg;
       if (vb > PB[p]) PB[p] = vb;
-      GL[grow + (sh ? x : x >> 1)] += (rim * gain) >> gs;
     }
   }
 }
@@ -457,14 +469,33 @@ function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const s = params.st;
-  const AR = s.AR, AG = s.AG, AB = s.AB, GL = s.GL, GT = s.GT, OA = s.OA, OP = s.OP;
+  const AR = s.AR, AG = s.AG, AB = s.AB, OA = s.OA, OP = s.OP;
   AR.fill(0);
   AG.fill(0);
   AB.fill(0);
-  GL.fill(0);
   s.SR.fill(0);
   s.SG.fill(0);
   s.SB.fill(0);
+  // silt first, four LEDs wide and never in focus; the cells lie over it
+  for (let i = 0; i < NS; i++) {
+    const sx = (s.SX[i] >> 8) - 1024, sy = (s.SY[i] >> 8) - 1024, pk = s.SK[i];
+    let x0 = (sx - 1024 + 255) >> 8, x1 = (sx + 1024) >> 8, y0 = (sy - 1024 + 255) >> 8, y1 = (sy + 1024) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y << 8) - sy, dy2 = dy * dy;
+      for (let x = x0; x <= x1; x++) {
+        const dx = (x << 8) - sx, dd = dx * dx + dy2;
+        if (dd >= 1048576) continue;
+        const v = (SPOT[dd >> 12] * pk) >> 8, p = y * W + x;
+        AR[p] += v;
+        AG[p] += (v * 15) >> 4;
+        AB[p] += (v * 13) >> 4;
+      }
+    }
+  }
   const F = 3 * s.k4; // the focal plane, Q8 LEDs
   for (let k = 0; k < NC; k++) {
     offsets(s, k);
@@ -477,10 +508,10 @@ export function draw(display, params) {
       const ti = (t0 + i * 9) & 511;
       if (i === n - 1 && s.DV[k] > 0) {
         // the dividing cell: two daughters that part across the stack
-        const h = ((s.DV[k] - 256) * P8) >> 9, g = 256;
+        const h = ((s.DV[k] - 256) * P8) >> 9;
         for (let q = -1; q <= 1; q += 2) {
           const pp = op + q * h;
-          cell(s, cx + ((oa * ca - pp * sa) >> 14), cy + ((oa * sa + pp * ca) >> 14), ca, sa, bl, g, ti, cr, cg, cb);
+          cell(s, cx + ((oa * ca - pp * sa) >> 14), cy + ((oa * sa + pp * ca) >> 14), ca, sa, bl, 256, ti, cr, cg, cb);
         }
       } else cell(s, cx + ((oa * ca - op * sa) >> 14), cy + ((oa * sa + op * ca) >> 14), ca, sa, bl, 256, ti, cr, cg, cb);
     }
@@ -492,34 +523,13 @@ export function draw(display, params) {
     const k = s.LK[i];
     cell(s, s.LX[i] >> 8, s.LY[i] >> 8, ca, sa, bl, s.LF[i] >> 1, (s.LA[i] >> 14) & 511, s.CL[k * 3], s.CL[k * 3 + 1], s.CL[k * 3 + 2]);
   }
-  // silt, straight into the scatter grid: it is never in focus
-  for (let i = 0; i < NS; i++) {
-    const gx = (s.SX[i] >> 17) - 4, gy = (s.SY[i] >> 17) - 4;
-    if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) continue;
-    GL[gy * GW + gx] += s.SK[i];
-  }
-  // spread the scattered light: three-wide boxes, twice across and twice down
-  for (let pass = 0; pass < 2; pass++) {
-    for (let gy = 0; gy < GH; gy++) {
-      const r = gy * GW;
-      for (let gx = 0; gx < GW; gx++) {
-        const l = gx > 0 ? GL[r + gx - 1] : GL[r + gx], c = GL[r + gx], rr = gx < GW - 1 ? GL[r + gx + 1] : c;
-        GT[r + gx] = ((l + c + rr) * 85) >> 8;
-      }
-    }
-    for (let gy = 0; gy < GH; gy++) {
-      const r = gy * GW, ru = gy > 0 ? r - GW : r, rd = gy < GH - 1 ? r + GW : r;
-      for (let gx = 0; gx < GW; gx++) GL[r + gx] = ((GT[ru + gx] + GT[r + gx] + GT[rd + gx]) * 85) >> 8;
-    }
-  }
-  // lay the scattered light and the soft cells back over the panel, each LED between its four nearest grid cells
-  const V = s.V, VR = s.VR, VG = s.VG, VB = s.VB, SR = s.SR, SG = s.SG, SB = s.SB;
+  // lay the soft cells over the panel, each LED between its four nearest samples
+  const VR = s.VR, VG = s.VG, VB = s.VB, SR = s.SR, SG = s.SG, SB = s.SB;
   for (let y = 0; y < H; y++) {
     const gy = y >> 1;
     const gy2 = (y & 1) ? (gy < GH - 1 ? gy + 1 : gy) : (gy > 0 ? gy - 1 : gy);
     const ra = gy * GW, rb = gy2 * GW, row = y * W;
     for (let gx = 0; gx < GW; gx++) {
-      V[gx] = 3 * GL[ra + gx] + GL[rb + gx];
       VR[gx] = 3 * SR[ra + gx] + SR[rb + gx];
       VG[gx] = 3 * SG[ra + gx] + SG[rb + gx];
       VB[gx] = 3 * SB[ra + gx] + SB[rb + gx];
@@ -527,9 +537,8 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const gx = x >> 1;
       const gx2 = (x & 1) ? (gx < GW - 1 ? gx + 1 : gx) : (gx > 0 ? gx - 1 : gx);
-      const h = (((3 * V[gx] + V[gx2]) >> 4) * 21) >> 8;
       const p = row + x;
-      const r = AR[p] + h + ((3 * VR[gx] + VR[gx2]) >> 4), g = AG[p] + h + ((3 * VG[gx] + VG[gx2]) >> 4), b = AB[p] + h + ((3 * VB[gx] + VB[gx2]) >> 4);
+      const r = AR[p] + ((3 * VR[gx] + VR[gx2]) >> 4), g = AG[p] + ((3 * VG[gx] + VG[gx2]) >> 4), b = AB[p] + ((3 * VB[gx] + VB[gx2]) >> 4);
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
