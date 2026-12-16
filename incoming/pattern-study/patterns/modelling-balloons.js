@@ -100,6 +100,11 @@ const SPEC = new Int32Array(257);
   let v = 65536;
   for (let i = 0; i <= 256; i++) { SPEC[i] = v; v = Math.floor((v * 56322) / 65536); }
 }
+const SP2 = new Int32Array(257);
+for (let i = 0; i <= 256; i++) SP2[i] = ((SPEC[i] >> 8) * 236) >> 8;
+// the key light on the face toward the eye, by u^2
+const QN = new Int32Array(1025);
+for (let i = 0; i <= 1024; i++) QN[i] = i < 256 ? (NZ[i] * 205) >> 8 : 0;
 // light kept through p path units of each dye, Q8: TT[(c * 3 + ch) * 512 + p]
 const TT = new Int32Array(NCOL * 3 * 512);
 for (let c = 0; c < NCOL; c++) for (let ch = 0; ch < 3; ch++) {
@@ -108,6 +113,12 @@ for (let c = 0; c < NCOL; c++) for (let ch = 0; ch < 3; ch++) {
   for (let p = 0; p < 512; p++) { TT[(c * 3 + ch) * 512 + p] = v >> 16; v = Math.floor((v * m) / 65536); }
 }
 
+// how much light a wall stretched lam (Q8) lets through for each unit of its unstretched thickness, Q12
+const TFL = new Int32Array(1536);
+for (let lam = 0; lam < 1536; lam++) TFL[lam] = idiv(272 << 12, Math.max(64, (lam * (256 + (((lam - 256) * 18) >> 8))) >> 8));
+// one over the radius a wall stretched lam (Q8) stands at, Q20
+const IRL = new Int32Array(1536);
+for (let lam = 0; lam < 1536; lam++) IRL[lam] = Math.min(32767, idiv(1 << 20, Math.max(1, (R0 * lam) >> 8)));
 // the lamp's glow by the square of the distance from its middle (a quarter LED squared a step), Q8
 const LAMP = new Int32Array(2048);
 for (let i = 0; i < 2048; i++) LAMP[i] = idiv(256 * 324, 324 + 4 * i);
@@ -123,10 +134,10 @@ function newState() {
     tw: new Int32Array(NB), wd: new Int32Array(NB), lk: new Int32Array(NB),
     rdir: new Int32Array(NB), fy: new Int32Array(NB), fv: new Int32Array(NB), spin: new Int32Array(NB),
     sw: new Int32Array(NB), sw2: new Int32Array(NB), wv: new Int32Array(NB), curl: new Int32Array(NB),
-    kb: new Int32Array(NB), pq: new Int32Array(NB), age: new Int32Array(NB),
+    kb: new Int32Array(NB), pq: new Int32Array(NB), age: new Int32Array(NB), dirty: new Int32Array(NB), pk: -1,
     popT: new Int32Array(NB * (NWS + 1)),
     // what a frame and a burst read: the rubber every half LED, and the spine every two
-    LR: new Int32Array(NB * NFM), RF: new Int32Array(NB * NFM), TF: new Int32Array(NB * NFM), GF: new Int32Array(NB * NFM),
+    LR: new Int32Array(NB * NFM), RF: new Int32Array(NB * NFM), TF: new Int32Array(NB * NFM), GF: new Int32Array(NB * NFM), IRF: new Int32Array(NB * NFM),
     SX: new Int32Array(NB * NSM), SY: new Int32Array(NB * NSM), NSJ: new Int32Array(NB),
     // the pieces a burst throws, and its flashes
     shx: new Int32Array(NSH), shy: new Int32Array(NSH), shvx: new Int32Array(NSH), shvy: new Int32Array(NSH),
@@ -134,11 +145,9 @@ function newState() {
     flx: new Int32Array(NFL), fly: new Int32Array(NFL), flt: new Int32Array(NFL), flr: new Int32Array(NFL), fln: 0,
     lpa: 0, lpb: 0, lpc: 0,
     // a frame
-    FB: new Int32Array(NPX * 3), STAMP: new Int32Array(NPX), BD: new Int32Array(NPX), BR: new Int32Array(NPX),
-    BU: new Int32Array(NPX), BS: new Int32Array(NPX), BJ: new Int32Array(NPX), LIST: new Int32Array(NPX), stamp: 0,
-    LM: new Int32Array(NPX), ORD: new Int32Array(NB),
-    SGX: new Int32Array(NSM), SGY: new Int32Array(NSM), SL2: new Int32Array(NSM), SIL2: new Int32Array(NSM),
-    SLN: new Int32Array(NSM), SIL: new Int32Array(NSM), SUH: new Int32Array(NSM), SLN2: new Int32Array(NSM),
+    FB: new Int32Array(NPX * 3),
+    LG: new Int32Array(NPX), BG: new Int32Array(NPX * 3), lkey: -1, lglow: -1, ORD: new Int32Array(NB),
+    SGX: new Int32Array(NSM), STX: new Int32Array(NSM), STY: new Int32Array(NSM), SLEN: new Int32Array(NSM), SIL: new Int32Array(NSM),
   };
 }
 
@@ -151,7 +160,7 @@ function knobs(s) {
   s.lockP = s.k1 > -77 ? 40 + idiv((s.k1 + 77) * 216, 333) : 0;
   s.sper = 54 - ((u3 * 30) >> 9); // ticks a stroke
   s.nst = 20 - ((u3 * 10) >> 9); // strokes to fill
-  s.lb = ((832 + ((u3 * 256) >> 9)) * (256 + ((k4 * 44) >> 8))) >> 8; // full hoop stretch, Q8: soft rubber blows fatter
+  s.lb = ((700 + ((u3 * 220) >> 9)) * (256 + ((k4 * 44) >> 8))) >> 8; // full hoop stretch, Q8: soft rubber blows fatter
   s.fill = 200 + ((u3 * 51) >> 9); // how much of the balloon is filled, Q8
   s.bulge = k4 >= 0 ? 243 + ((k4 * 13) >> 8) : 243 + ((k4 * 243) >> 8); // 0 swells evenly, 256 by a shoulder
   s.tau0 = k4 >= 0 ? 256 - ((k4 * 150) >> 8) : 256 + ((-k4 * 240) >> 8); // wall thickness, Q8
@@ -161,7 +170,7 @@ function knobs(s) {
 function spawn(s, b) {
   const nb = s.nb;
   const slot = idiv(64 * 256, nb);
-  s.ax[b] = b * slot + 1536 + rndi(slot - 3072);
+  s.ax[b] = clamp(b * slot + rndi(slot + 2048) - 1024, 1024, 63 * 256 - 1024); // neighbours can hang over each other
   s.ay[b] = -256;
   s.a0[b] = DOWN + rndi(5001) - 2500;
   let c = rndi(NCOL);
@@ -213,6 +222,7 @@ function rubber(s, b) {
   const B = s.B, tw = s.tw[b], wd = s.wd[b];
   const nw = s.ph[b] === 4 ? tw + 1 : tw;
   const tau0 = s.tau0;
+  const invG = idiv(196 << 16, Math.max(1, lb - LMIN)), invB = idiv(1 << 24, B), invRho = idiv(256 << 16, rho);
   for (let i = 0; i < nf; i++) {
     const S8 = i * 128;
     let lam;
@@ -223,26 +233,26 @@ function rubber(s, b) {
     }
     // the tip of a tube blown to its end rounds off
     const tipD = Math.max(0, L0 * 256 - S8);
-    if (tipD < rho && lam > ls) lam = ls + (((lam - ls) * PIN[idiv(tipD * 256, rho)]) >> 8);
+    if (tipD < rho && lam > ls) lam = ls + (((lam - ls) * PIN[(tipD * invRho) >> 16]) >> 8);
     s.LR[o + i] = lam;
-    let g = clamp(60 + idiv((lam - LMIN) * 196, Math.max(1, lb - LMIN)), 40, 256);
+    let g = clamp(60 + (((lam - LMIN) * invG) >> 16), 40, 256);
     // the twists
     let bub = 0;
     if (nw > 0 && S8 >= 512) {
-      const q = idiv(S8 - 512 + (B >> 1), B); // the nearest twist is twist q - 1
-      bub = Math.min(idiv(S8 - 512, B), nw);
+      const q = ((S8 - 512 + (B >> 1)) * invB) >> 24; // the nearest twist is twist q - 1
+      bub = Math.min(((S8 - 512) * invB) >> 24, nw);
       for (let j = q - 2; j <= q; j++) {
         if (j < 0 || j >= nw) continue;
         const pos = 512 + (j + 1) * B;
         const d = S8 > pos ? S8 - pos : pos - S8;
         if (d >= rho || lam <= LWAIST) continue;
         const dp = j < tw ? 256 : wd;
-        const f = 256 - ((dp * (256 - PIN[idiv(d * 256, rho)])) >> 8);
+        const f = 256 - ((dp * (256 - PIN[(d * invRho) >> 16])) >> 8);
         lam = LWAIST + (((lam - LWAIST) * f) >> 8);
         g = (g * (128 + (f >> 1))) >> 8;
       }
     }
-    let tf = idiv(tau0 * 272, Math.max(64, (lam * (256 + (((lam - 256) * 18) >> 8))) >> 8));
+    let tf = (tau0 * TFL[lam]) >> 12;
     // a burst bubble hangs limp
     const pt = s.popT[b * (NWS + 1) + bub];
     if (pt > 0) {
@@ -252,7 +262,9 @@ function rubber(s, b) {
       tf = (tf * 330) >> 8;
       if (tf < 300) tf = 300;
     }
-    s.RF[o + i] = (R0 * lam) >> 8;
+    const rf = (R0 * lam) >> 8;
+    s.RF[o + i] = rf;
+    s.IRF[o + i] = IRL[lam];
     s.TF[o + i] = tf;
     s.GF[o + i] = g;
   }
@@ -271,7 +283,7 @@ function spine(s, b) {
   const B = s.B, tw = s.tw[b], wd = s.wd[b];
   const nw = s.ph[b] === 4 ? tw + 1 : tw;
   let len = 0;
-  const SGX = s.SGX, SGY = s.SGY; // arc length, for the ring
+  const SGX = s.SGX; // arc length, for the ring
   for (let j = 0; j <= nsj; j++) {
     s.SX[so + j] = x; s.SY[so + j] = y; SGX[j] = len;
     const lam = s.LR[o + 4 * j];
@@ -353,7 +365,7 @@ function tick(s) {
     s.sw[b] = (s.sw[b] + 99) & 65535; // 11 s
     s.sw2[b] = (s.sw2[b] + 64) & 65535; // 17 s
     s.wv[b] = (s.wv[b] + 405) & 65535; // 2.7 s
-    let ph = s.ph[b];
+    const ph = s.ph[b];
     if (b >= s.nb) { // its clip is gone
       if (ph !== 0) { s.ph[b] = 0; s.tm[b] = 30; }
       continue;
@@ -429,8 +441,12 @@ function tick(s) {
       s.spin[b] += s.rdir[b] * (s.fv[b] >> 3);
       if (s.ay[b] + s.fy[b] > 140 * 256) { s.ph[b] = 0; s.tm[b] = 40 + rndi(90); }
     }
-    // the bursts age
-    for (let m = 0; m <= NWS; m++) { const k = b * (NWS + 1) + m; if (s.popT[k] && s.popT[k] < 255) s.popT[k]++; }
+    // the bursts age; the rubber has to be worked out again unless the balloon only hung there
+    if (ph !== 6 || s.ph[b] !== 6) s.dirty[b] = 1;
+    for (let m = 0; m <= NWS; m++) {
+      const k = b * (NWS + 1) + m;
+      if (s.popT[k] && s.popT[k] < 255 && ++s.popT[k] <= 4) s.dirty[b] = 1;
+    }
     // where the shoulder is
     s.F[b] = inflation(s, b);
   }
@@ -460,6 +476,8 @@ export function update(dt, input, params) {
   s.k3 = knob256(kv[2], -256, 256);
   s.k4 = knob256(kv[3], -256, 256);
   knobs(s);
+  const pk = ((s.k1 + 256) << 21) | (s.k3 + 256) << 11 | ((s.k4 + 256) << 1);
+  if (pk !== s.pk) { s.pk = pk; for (let b = 0; b < NB; b++) s.dirty[b] = 1; }
   if (!s.init) {
     s.init = 1;
     for (let b = 0; b < NB; b++) { s.ph[b] = 0; s.tm[b] = Math.max(1, WARM - 400 - b * 380) + rndi(120); }
@@ -472,84 +490,114 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
 
-// one balloon into the frame: find for every LED near it the nearest point of its spine, then light it
+// one balloon into the frame. Each four-LED piece of spine owns the LEDs between the bisectors of its two
+// joints, so every LED of the tube is lit once and straight away; where a balloon crosses itself, as a
+// ring does at its knot, the two layers of rubber both filter the light
 function drawBalloon(s, b) {
-  const FB = s.FB, STAMP = s.STAMP, BD = s.BD, BR = s.BR, BU = s.BU, BS = s.BS, BJ = s.BJ, LIST = s.LIST;
-  const o = b * NFM, so = b * NSM, nsj = s.NSJ[b];
-  const RF = s.RF;
-  s.stamp++;
-  const stamp = s.stamp;
-  let n = 0;
-  for (let j = 0; j < nsj; j++) {
-    const Ax = s.SX[so + j], Ay = s.SY[so + j];
-    const ABx = s.SX[so + j + 1] - Ax, ABy = s.SY[so + j + 1] - Ay;
-    let l2 = ABx * ABx + ABy * ABy;
-    if (l2 < 4096) l2 = 4096;
-    const len = isqrt(l2);
-    const iL2 = Math.floor(4294967296 / l2), iL = Math.floor(16777216 / len);
-    s.SLN[j] = len; s.SIL[j] = iL; s.SIL2[j] = iL2;
+  const FB = s.FB, LG = s.LG, RF = s.RF, IRF = s.IRF, TF = s.TF, GF = s.GF;
+  const STX = s.STX, STY = s.STY, SLEN = s.SLEN, SX = s.SX, SY = s.SY;
+  const o = b * NFM, so = b * NSM, nsj = s.NSJ[b], SGX = s.SGX, SIL = s.SIL, ring = s.lk[b] > 0;
+  // a piece spans two spine steps (the last one may span one); its length is the spine's, unless the ring has pulled the pieces about
+  const np = (nsj + 1) >> 1;
+  for (let j = 0; j < np; j++) {
+    const ja = 2 * j, je = Math.min(ja + 2, nsj);
+    const ABx = SX[so + je] - SX[so + ja], ABy = SY[so + je] - SY[so + ja];
+    let len;
+    if (ring) {
+      let l2 = ABx * ABx + ABy * ABy;
+      if (l2 < 4096) l2 = 4096;
+      len = isqrt(l2);
+    } else len = SGX[je] - SGX[ja];
+    const iL = idiv(16777216, len);
+    SLEN[j] = len; SIL[j] = iL;
+    STX[j] = (ABx * iL) >> 10;
+    STY[j] = (ABy * iL) >> 10;
+  }
+  const tb = s.col[b] * 1536;
+  const al0 = TT[tb + 96], al1 = TT[tb + 512 + 96], al2 = TT[tb + 1024 + 96];
+  for (let j = 0; j < np; j++) {
+    const ja = 2 * j, je = Math.min(ja + 2, nsj);
+    const Ax = SX[so + ja], Ay = SY[so + ja], Bx = SX[so + je], By = SY[so + je];
+    const ABx = Bx - Ax, ABy = By - Ay;
+    const len = SLEN[j], iL = SIL[j], iL2 = mulsh(iL, iL, 16);
+    const tx = STX[j], ty = STY[j];
     // the highlight's place across the tube: half the key light's slant on the tube's side
-    const tx = idiv(ABx * 16384, len), ty = idiv(ABy * 16384, len);
-    s.SUH[j] = (ty * 77 - tx * 102) >> 14;
+    const uh = (ty * 77 - tx * 102) >> 14;
+    // the rubber is read every half LED along the piece
+    const f0 = 8 * j, sh = je - ja === 2 ? 5 : 6, rnd = 1 << (sh - 1);
     let rmax = 0;
-    for (let i = 4 * j; i <= 4 * j + 4; i++) if (RF[o + i] > rmax) rmax = RF[o + i];
+    for (let i = f0; i <= f0 + 4 * (je - ja); i++) if (RF[o + i] > rmax) rmax = RF[o + i];
     const rm = rmax + 128;
-    const x0 = Math.max(0, (Math.min(Ax, Ax + ABx) - rm) >> 8), x1 = Math.min(W - 1, (Math.max(Ax, Ax + ABx) + rm) >> 8);
-    const y0 = Math.max(0, (Math.min(Ay, Ay + ABy) - rm) >> 8), y1 = Math.min(H - 1, (Math.max(Ay, Ay + ABy) + rm) >> 8);
+    const first = j === 0, last = j === np - 1;
+    const nAx = first ? 0 : STX[j - 1] + tx, nAy = first ? 0 : STY[j - 1] + ty;
+    const nBx = last ? 0 : tx + STX[j + 1], nBy = last ? 0 : ty + STY[j + 1];
+    const tlo = first ? -idiv(rm * 256, len) : -65536, thi = last ? 256 + idiv(rm * 256, len) : 65536;
+    // the box: round the whole cap at an end, else the four corners where the bisectors meet the tube's sides
+    let xl, xh, yl, yh;
+    if (first || last) {
+      xl = Math.min(Ax, Bx) - rm; xh = Math.max(Ax, Bx) + rm; yl = Math.min(Ay, By) - rm; yh = Math.max(Ay, By) + rm;
+    } else {
+      const rp = rm + (rm >> 2) + 128;
+      const ax = (nAy * rp) >> 15, ay = (nAx * rp) >> 15, bx = (nBy * rp) >> 15, by = (nBx * rp) >> 15;
+      const aX = ax < 0 ? -ax : ax, aY = ay < 0 ? -ay : ay, bX = bx < 0 ? -bx : bx, bY = by < 0 ? -by : by;
+      xl = Math.min(Ax - aX, Bx - bX); xh = Math.max(Ax + aX, Bx + bX);
+      yl = Math.min(Ay - aY, By - bY); yh = Math.max(Ay + aY, By + bY);
+    }
+    const x0 = Math.max(0, (xl + 127) >> 8), x1 = Math.min(W - 1, (xh - 128) >> 8);
+    const y0 = Math.max(0, (yl + 127) >> 8), y1 = Math.min(H - 1, (yh - 128) >> 8);
+    if (x0 > x1) continue;
+    // along a row everything below changes by the same step each LED
+    const dT = 256 * ABx * iL2, dU = -256 * ABy * iL, dA = 256 * nAx, dB = last ? 0 : 256 * nBx;
+    const nx = x1 - x0;
     for (let y = y0; y <= y1; y++) {
-      const APy = y * 256 + 128 - Ay;
-      for (let x = x0; x <= x1; x++) {
-        const APx = x * 256 + 128 - Ax;
-        const dot = APx * ABx + APy * ABy;
-        const t = mulsh(dot, iL2, 24);
+      const APy = y * 256 + 128 - Ay, APx0 = x0 * 256 + 128 - Ax;
+      let sA = APx0 * nAx + APy * nAy;
+      let sB = last ? -1 : (x0 * 256 + 128 - Bx) * nBx + (y * 256 + 128 - By) * nBy;
+      if (sA < 0 && sA + nx * dA < 0) continue;
+      if (sB >= 0 && sB + nx * dB >= 0) continue;
+      let tQ = (APx0 * ABx + APy * ABy) * iL2, uQ = (APy * ABx - APx0 * ABy) * iL;
+      let p = y * W + x0;
+      for (let x = x0; x <= x1; x++, tQ += dT, uQ += dU, sA += dA, sB += dB, p++) {
+        if (sA < 0) { if (dA <= 0) break; continue; }
+        if (sB >= 0) { if (dB >= 0) break; continue; }
+        const up = Math.floor(uQ / 16777216);
+        if (up >= rm) { if (dU > 0) break; continue; }
+        if (up <= -rm) { if (dU < 0) break; continue; }
+        const t = Math.floor(tQ / 16777216);
+        if (t < tlo || t > thi) continue;
         const tc = t < 0 ? 0 : t > 256 ? 256 : t;
-        const up = mulsh(APy * ABx - APx * ABy, iL, 24);
         const ua = t < 0 ? (-t * len) >> 8 : t > 256 ? ((t - 256) * len) >> 8 : 0;
-        const S8 = j * 512 + tc * 2;
-        const fi = S8 >> 7, fr = S8 & 127;
-        const R = RF[o + fi] + (((RF[o + fi + 1] - RF[o + fi]) * fr) >> 7);
+        const fi = f0 + ((tc + rnd) >> sh);
+        const R = RF[o + fi];
         const d2 = up * up + ua * ua;
         const re = R + 128;
         if (d2 >= re * re) continue;
-        const r2 = R * R;
-        const p = y * W + x;
-        if (STAMP[p] === stamp) {
-          if (d2 * BR[p] * BR[p] >= BD[p] * r2) continue;
-        } else { STAMP[p] = stamp; LIST[n++] = p; }
-        BD[p] = d2; BR[p] = R; BU[p] = up; BS[p] = S8; BJ[p] = j;
+        // how far across the tube, and how much rubber the eye looks through there
+        const IR = IRF[o + fi];
+        const q = Math.min(1024, Math.floor((d2 * (IR * IR)) / 4294967296));
+        const dn = SQ[q];
+        const a = clamp((((256 - dn) * R) >> 8) + 128, 0, 256);
+        if (a <= 0) continue;
+        const pth = Math.min(511, (TF[o + fi] * INZ[q]) >> 8);
+        const un = up < 0 ? -dn : dn;
+        const du = clamp(un - uh, -256, 256);
+        const sp = (SP2[(du * du) >> 8] * GF[o + fi]) >> 8;
+        const fl = Math.max(0, QN[q] + ((un * uh * 308) >> 16));
+        // the lamp and whatever is behind both come through the rubber; the key light lies on it
+        const Lg = LG[p];
+        const f40 = fl * 40;
+        const q3 = p * 3;
+        const p0 = FB[q3], p1 = FB[q3 + 1], p2 = FB[q3 + 2];
+        let v0 = ((TT[tb + pth] * (Lg + p0)) >> 8) + ((al0 * f40) >> 16) + sp;
+        let v1 = ((TT[tb + 512 + pth] * (Lg + p1)) >> 8) + ((al1 * f40) >> 16) + ((sp * 246) >> 8);
+        let v2 = ((TT[tb + 1024 + pth] * (Lg + p2)) >> 8) + ((al2 * f40) >> 16) + ((sp * 230) >> 8);
+        if (v0 > 255) v0 = 255;
+        if (v1 > 255) v1 = 255;
+        if (v2 > 255) v2 = 255;
+        FB[q3] = p0 + (((v0 - p0) * a) >> 8);
+        FB[q3 + 1] = p1 + (((v1 - p1) * a) >> 8);
+        FB[q3 + 2] = p2 + (((v2 - p2) * a) >> 8);
       }
-    }
-  }
-  // light it
-  const c = s.col[b], tb = c * 1536;
-  const glow = s.glow;
-  for (let i = 0; i < n; i++) {
-    const p = LIST[i];
-    const d2 = BD[p], R = BR[p], r2 = R * R;
-    const q = Math.min(1024, idiv(d2 * 256, Math.max(1, r2)));
-    const dn = SQ[q];
-    const a = clamp((((256 - dn) * R) >> 8) + 128, 0, 256);
-    if (a <= 0) continue;
-    const S8 = BS[p], fi = S8 >> 7, fr = S8 & 127;
-    const tf = s.TF[o + fi] + (((s.TF[o + fi + 1] - s.TF[o + fi]) * fr) >> 7);
-    const g = s.GF[o + fi] + (((s.GF[o + fi + 1] - s.GF[o + fi]) * fr) >> 7);
-    const pth = Math.min(511, (tf * INZ[q]) >> 8);
-    const nz = q < 256 ? NZ[q] : 0;
-    const un = BU[p] < 0 ? -dn : dn; // across the tube, Q8 of the radius
-    const uh = s.SUH[BJ[p]];
-    const du = clamp(un - uh, -256, 256);
-    const sp = (((((SPEC[Math.min(256, (du * du) >> 8)] >> 8) * g) >> 8) * 236) >> 8);
-    const ln = uh * 2; // the key light's slant on this side, Q8
-    const fl = Math.max(0, ((nz * 205) >> 8) + ((((un * ln) >> 8) * 154) >> 8));
-    const L = 70 + ((s.LM[p] * 250) >> 8);
-    const q3 = p * 3;
-    for (let ch = 0; ch < 3; ch++) {
-      const T = TT[tb + ch * 512 + pth];
-      const alb = TT[tb + ch * 512 + 96];
-      const prev = FB[q3 + ch];
-      let v = ((((L * T) >> 8) * glow) >> 8) + ((alb * fl * 40) >> 16) + ((T * prev) >> 8) + (ch === 0 ? sp : ch === 1 ? (sp * 246) >> 8 : (sp * 230) >> 8);
-      if (v > 255) v = 255;
-      FB[q3 + ch] = prev + (((v - prev) * a) >> 8);
     }
   }
 }
@@ -558,21 +606,28 @@ export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const s = params.st;
   const FB = s.FB;
-  // the lamp behind the stage
-  const lcx = 32 * 256 + ((SIN[(s.lpa >> 14) & 1023] * 14 * 256) >> 14);
-  const lcy = 74 * 256 + ((SIN[(s.lpb >> 14) & 1023] * 26 * 256) >> 14);
-  const lg = 216 + ((SIN[(s.lpc >> 14) & 1023] * 40) >> 14);
-  const LM = s.LM;
-  for (let y = 0; y < H; y++) {
-    const dy = (y * 256 + 128 - lcy) >> 4;
-    for (let x = 0; x < W; x++) {
-      const dx = (x * 256 + 128 - lcx) >> 4;
-      const L = (LAMP[Math.min(2047, (dx * dx + dy * dy) >> 10)] * lg) >> 8;
-      const p = y * W + x, q = p * 3;
-      LM[p] = L;
-      FB[q] = 3 + ((L * 40) >> 8); FB[q + 1] = 2 + ((L * 27) >> 8); FB[q + 2] = 4 + ((L * 14) >> 8);
+  // the lamp behind the stage, worked out again every sixteen ticks (it moves two thirds of an LED at most)
+  const key = s.tk >> 4;
+  const BG = s.BG;
+  if (key !== s.lkey || s.glow !== s.lglow) {
+    s.lkey = key; s.lglow = s.glow;
+    const glow = s.glow;
+    const lcx = 32 * 256 + ((SIN[(s.lpa >> 14) & 1023] * 14 * 256) >> 14);
+    const lcy = 74 * 256 + ((SIN[(s.lpb >> 14) & 1023] * 26 * 256) >> 14);
+    const lg = 196 + ((SIN[(s.lpc >> 14) & 1023] * 76) >> 14); // the lamp swells and fades
+    const LG = s.LG;
+    for (let y = 0; y < H; y++) {
+      const dy = (y * 256 + 128 - lcy) >> 4;
+      for (let x = 0; x < W; x++) {
+        const dx = (x * 256 + 128 - lcx) >> 4;
+        const L = (LAMP[Math.min(2047, (dx * dx + dy * dy) >> 10)] * lg) >> 8;
+        const p = y * W + x, q = p * 3;
+        LG[p] = ((70 + ((L * 250) >> 8)) * glow) >> 8;
+        BG[q] = 3 + ((L * 60) >> 8); BG[q + 1] = 2 + ((L * 40) >> 8); BG[q + 2] = 4 + ((L * 21) >> 8);
+      }
     }
   }
+  FB.set(BG);
   // back to front
   const ord = s.ORD;
   for (let i = 0; i < NB; i++) ord[i] = i;
@@ -580,8 +635,7 @@ export function draw(display, params) {
   for (let k = 0; k < NB; k++) {
     const b = ord[k];
     if (s.ph[b] === 0) continue;
-    inflation(s, b);
-    rubber(s, b);
+    if (s.dirty[b]) { inflation(s, b); rubber(s, b); s.dirty[b] = 0; }
     spine(s, b);
     drawBalloon(s, b);
   }
