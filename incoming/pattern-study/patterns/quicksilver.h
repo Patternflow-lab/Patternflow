@@ -168,8 +168,11 @@ static int freeBody() {
   return -1;
 }
 static void setBody(int i, int32_t x, int32_t y, int32_t u, int32_t v, int32_t a) {
+  const int32_t R = radiusOf(a);
+  x = x < X0 + R ? X0 + R : x > X1 - R ? X1 - R : x;
+  y = y < Y0 + R ? Y0 + R : y > Y1 - R ? Y1 - R : y;
   ba[i] = 1; bx[i] = x; by[i] = y; bu[i] = u; bv[i] = v;
-  bA[i] = a; bR[i] = radiusOf(a); bw[i] = 0; bp[i] = 0; bc[i] = 0;
+  bA[i] = a; bR[i] = R; bw[i] = 0; bp[i] = 0; bc[i] = 0;
 }
 
 static void buildSlate(int32_t n) {

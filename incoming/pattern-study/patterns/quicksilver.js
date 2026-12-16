@@ -150,9 +150,13 @@ function freeBody(s) {
   for (let i = 0; i < MAXB; i++) if (!s.ba[i]) return i;
   return -1;
 }
+// a new body is set down inside the lip, so a piece thrown past it does not jump back a frame later
 function setBody(s, i, x, y, u, v, a) {
+  const R = radiusOf(a);
+  x = x < X0 + R ? X0 + R : x > X1 - R ? X1 - R : x;
+  y = y < Y0 + R ? Y0 + R : y > Y1 - R ? Y1 - R : y;
   s.ba[i] = 1; s.bx[i] = x; s.by[i] = y; s.bu[i] = u; s.bv[i] = v;
-  s.bA[i] = a; s.bR[i] = radiusOf(a); s.bw[i] = 0; s.bp[i] = 0; s.bc[i] = 0;
+  s.bA[i] = a; s.bR[i] = R; s.bw[i] = 0; s.bp[i] = 0; s.bc[i] = 0;
 }
 
 // the slate, its lip and the grooves of this count
