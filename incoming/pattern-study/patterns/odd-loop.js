@@ -99,6 +99,8 @@ const COL = [
   [255, 156, 32], [242, 52, 58], [70, 214, 92], [64, 122, 255],
   [176, 84, 250], [44, 210, 222], [250, 226, 48], [250, 92, 172],
 ];
+// each acrylic's place on the hue wheel: red, orange, yellow, green, teal, blue, purple, pink
+const HUEP = [1, 0, 3, 5, 6, 4, 2, 7];
 const MOTC = [226, 228, 236];
 // the board: dark, a little warmer where the light box sits under its middle
 const BG = new Uint8Array(NPX * 3);
@@ -337,8 +339,30 @@ function place(s) {
   // set it down
   s.live[slot] = 1; s.mot[slot] = 0; s.st[slot] = 1; s.t[slot] = 0;
   s.cx[slot] = bx0; s.cy[slot] = by0; s.R[slot] = bR; s.N[slot] = teethOf(s, bR);
-  let c = rndi(8);
-  if (c === s.col[bA]) c = (c + 1 + rndi(7)) & 7;
+  // its colour: one no gear it touches has, nor next to one on the hue wheel while the box has such a colour, each free one as likely
+  let c = -1;
+  for (let pass = 0; pass < 2 && c < 0; pass++) {
+    let mask = 0, nf = 0;
+    for (let cc = 0; cc < 8; cc++) {
+      let free = 1;
+      for (let j = 0; j < MAXG && free; j++) {
+        if (j === slot || !s.live[j] || s.mot[j] || s.st[j] === 2) continue;
+        const reach = bR + s.R[j] + s.depth + 72;
+        const dx = (bx0 - s.cx[j]) * 8, dy = (by0 - s.cy[j]) * 8;
+        if (dx * dx + dy * dy >= reach * reach) continue;
+        let dh = HUEP[cc] - HUEP[s.col[j]];
+        if (dh < 0) dh = -dh;
+        if (dh > 4) dh = 8 - dh;
+        if (dh <= 1 - pass) free = 0;
+      }
+      if (free) { mask |= 1 << cc; nf++; }
+    }
+    if (nf) {
+      let k = rndi(nf);
+      for (let cc = 0; cc < 8; cc++) if (mask & (1 << cc) && k-- === 0) { c = cc; break; }
+    }
+  }
+  if (c < 0) c = rndi(8);
   s.col[slot] = c;
   s.born[slot] = ++s.nb;
   alignTo(s, slot, bA);

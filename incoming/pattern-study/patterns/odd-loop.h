@@ -70,6 +70,8 @@ static const int32_t COL[8][3] = {
     {255, 156, 32}, {242, 52, 58}, {70, 214, 92}, {64, 122, 255},
     {176, 84, 250}, {44, 210, 222}, {250, 226, 48}, {250, 92, 172},
 };
+// each acrylic's place on the hue wheel: red, orange, yellow, green, teal, blue, purple, pink
+static const int32_t HUEP[8] = {1, 0, 3, 5, 6, 4, 2, 7};
 static const int32_t MOTC[3] = {226, 228, 236};
 static bool tabled = false;
 
@@ -492,8 +494,37 @@ static int place() {
   cy[slot] = by0;
   R[slot] = bR;
   N[slot] = teethOf(bR);
-  int32_t c = rndi(8);
-  if (c == col[bA]) c = (c + 1 + rndi(7)) & 7;
+  // its colour: one no gear it touches has, nor next to one on the hue wheel while the box has such a colour, each free one as likely
+  int32_t c = -1;
+  for (int pass = 0; pass < 2 && c < 0; pass++) {
+    int mask = 0, nf = 0;
+    for (int cc = 0; cc < 8; cc++) {
+      bool free = true;
+      for (int j = 0; j < MAXG && free; j++) {
+        if (j == slot || !live[j] || mot[j] || st[j] == 2) continue;
+        const int32_t reach = bR + R[j] + depth + 72;
+        const int32_t dx = (bx0 - cx[j]) * 8, dy = (by0 - cy[j]) * 8;
+        if (dx * dx + dy * dy >= reach * reach) continue;
+        int32_t dh = HUEP[cc] - HUEP[col[j]];
+        if (dh < 0) dh = -dh;
+        if (dh > 4) dh = 8 - dh;
+        if (dh <= 1 - pass) free = false;
+      }
+      if (free) {
+        mask |= 1 << cc;
+        nf++;
+      }
+    }
+    if (nf) {
+      int k = rndi(nf);
+      for (int cc = 0; cc < 8; cc++)
+        if ((mask & (1 << cc)) && k-- == 0) {
+          c = cc;
+          break;
+        }
+    }
+  }
+  if (c < 0) c = rndi(8);
   col[slot] = (uint8_t)c;
   born[slot] = ++nb;
   alignTo(slot, bA);
