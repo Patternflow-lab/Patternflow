@@ -83,7 +83,7 @@ for (let nr = 0; nr <= 256; nr++) {
   const rz = ((2 * nz * nz) >> 8) - 256; // the reflected ray's height, Q8
   const rh = (2 * nz * nr) >> 8; // its reach, Q8
   FT[nr] = rz > 16 ? Math.min(FMAX, idiv(HC * 16 * rh, rz)) : FMAX;
-  FW[nr] = idiv(FT[nr] * 256, FMAX);
+  FW[nr] = Math.min(256, idiv(FT[nr] * 256, 24 * 16));
   if (rz >= 64) { WC[nr] = 256; WW[nr] = 0; }
   else if (rz >= 0) { WC[nr] = rz * 4; WW[nr] = 256 - rz * 4; }
   else if (rz >= -128) { WC[nr] = 0; WW[nr] = 256 + rz * 2; }

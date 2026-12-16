@@ -128,7 +128,7 @@ static void tables() {
     const int32_t rz = ((2 * nz * nz) >> 8) - 256;
     const int32_t rh = (2 * nz * nr) >> 8;
     FT[nr] = rz > 16 ? imin(FMAX, (HC * 16 * rh) / rz) : FMAX;
-    FW[nr] = (FT[nr] * 256) / FMAX;
+    FW[nr] = imin(256, (FT[nr] * 256) / (24 * 16));
     if (rz >= 64) { WC[nr] = 256; WW[nr] = 0; }
     else if (rz >= 0) { WC[nr] = rz * 4; WW[nr] = 256 - rz * 4; }
     else if (rz >= -128) { WC[nr] = 0; WW[nr] = 256 + rz * 2; }
