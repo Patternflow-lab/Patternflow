@@ -76,9 +76,14 @@ static int32_t* D3 = nullptr;
 static int32_t* LG = nullptr;
 
 static int32_t R1[GW], R2[GW], R3[GW], RL[GW];
+static int32_t E1[GW], E2[GW], E3[GW], EL[GW];
+static int32_t GSX[GW], GSY[GH];
 static int32_t HEMQ[W], HG[GW], SH[H + 4];
 static uint8_t PAL[256 * 3];
 static int16_t AF1[1024], AF2[1024], AF3[1024], LUT[257];
+// the first two families together, 64 steps of each thread (T12), and the light through them (L12)
+static uint8_t* T12 = nullptr;
+static uint8_t* L12 = nullptr;
 static int32_t FT1[256], FT2[256], FT3[256];
 static int16_t SHD[256], HD[256];
 
@@ -194,6 +199,14 @@ static void knobs() {
     AF3[i] = (int16_t)(256 - ((WT[2] * c) >> 8));
   }
   for (int32_t t = 0; t <= 256; t++) LUT[t] = (int16_t)(FLOOR + (((256 - FLOOR) * (((t - tmin) * nrm) >> 8)) >> 8));
+  for (int i = 0; i < 64; i++) {
+    for (int j = 0; j < 64; j++) {
+      const int32_t t = (AF1[i * 16 + 8] * AF2[j * 16 + 8]) >> 8, l = LUT[t];
+      const int k = (i << 6) | j;
+      T12[k] = (uint8_t)(t > 255 ? 255 : t);
+      L12[k] = (uint8_t)(l > 255 ? 255 : l);
+    }
+  }
   const int32_t ls = 256 - ((k3 * 96) >> 8), fs = 256 + ((k3 * 100) >> 8);
   for (int i = 0; i < 3; i++) {
     WKX[i] = ((262144 / WLX[i]) * 256) / ls;
@@ -256,10 +269,12 @@ void setup() {
   if (!D2) D2 = (int32_t*)PFMem::alloc(GN * 4);
   if (!D3) D3 = (int32_t*)PFMem::alloc(GN * 4);
   if (!LG) LG = (int32_t*)PFMem::alloc(GN * 4);
+  if (!T12) T12 = (uint8_t*)PFMem::alloc(4096);
+  if (!L12) L12 = (uint8_t*)PFMem::alloc(4096);
   reset();
 }
 
-static bool ready() { return BAR && D1 && D2 && D3 && LG; }
+static bool ready() { return BAR && D1 && D2 && D3 && LG && T12 && L12; }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t q = PFMath::ifloor(v * 256.0f);
@@ -303,25 +318,36 @@ void update(float dt, const InputFrame& input) {
 }
 
 // the front net's swing at an LED, Q8 LEDs across and down, before the hang
-static void swing(int32_t x, int32_t y) {
-  int32_t dx = 0, dy = 0;
-  const int32_t gain[3] = {176 + gl, 200 + (gl >> 1), 220 + (gl >> 2)};
+static int32_t AXG[3], AYG[3], PHI[3];
+// this frame's swing of each wave, with the gust in it, and where each wave stands
+static void waves() {
   for (int i = 0; i < 3; i++) {
-    const int32_t a = (((x * WKX[i] + y * WKY[i]) >> 8) + (int32_t)(PH[i] >> 22)) & 1023;
-    const int32_t ax = (((WAX[i] * AF) >> 8) * gain[i]) >> 8, ay = (((WAY[i] * AF) >> 8) * gain[i]) >> 8;
-    dx += (SIN[a] * ax) >> 14;
-    dy += (SIN[(a + 300) & 1023] * ay) >> 14;
+    const int32_t gain = i == 0 ? 176 + gl : i == 1 ? 200 + (gl >> 1) : 220 + (gl >> 2);
+    AXG[i] = (((WAX[i] * AF) >> 8) * gain) >> 8;
+    AYG[i] = (((WAY[i] * AF) >> 8) * gain) >> 8;
+    PHI[i] = (int32_t)(PH[i] >> 22);
   }
-  FX = dx;
-  FY = dy;
 }
+// the sum of the waves at a place, from each wave's position there, Q8 table steps
+static inline void sum3(int32_t a0, int32_t a1, int32_t a2) {
+  const int32_t b0 = ((a0 >> 8) + PHI[0]) & 1023, b1 = ((a1 >> 8) + PHI[1]) & 1023, b2 = ((a2 >> 8) + PHI[2]) & 1023;
+  FX = ((SIN[b0] * AXG[0]) >> 14) + ((SIN[b1] * AXG[1]) >> 14) + ((SIN[b2] * AXG[2]) >> 14);
+  FY = ((SIN[(b0 + 300) & 1023] * AYG[0]) >> 14) + ((SIN[(b1 + 300) & 1023] * AYG[1]) >> 14) +
+       ((SIN[(b2 + 300) & 1023] * AYG[2]) >> 14);
+}
+static void swing(int32_t x, int32_t y) { sum3(x * WKX[0] + y * WKY[0], x * WKX[1] + y * WKY[1], x * WKX[2] + y * WKY[2]); }
 
 // the belly a gust blows into the front net, as a scale, Q16, at a place given in Q8 LEDs
 static void belly(int32_t px, int32_t py) {
+  const int32_t amp = (gl * 2600) >> 8;
+  if (amp == 0) {
+    BF = 0;
+    return;
+  }
   const int32_t dx = (px - bx) >> 4, dy = (py - by) >> 4;
   const int32_t r2 = dx * dx + dy * dy;
   const int32_t gi = (r2 * 49) >> 16;
-  BF = gi > 1023 ? 0 : (((gl * 2600) >> 8) * GAUSS[gi]) >> 8;
+  BF = gi > 1023 ? 0 : (amp * GAUSS[gi]) >> 8;
 }
 
 // the slip between the nets on the grid, as each thread family's phase, Q16 threads, and the light behind
@@ -332,30 +358,43 @@ static void grid() {
   const int32_t sunx = (32 << 4) + ((sinq((int32_t)(ps1 >> 22)) * 288) >> 14);
   const int32_t suny = (62 << 4) + ((sinq((int32_t)(ps2 >> 22)) * 640) >> 14);
   const int32_t swell = ((sinq((int32_t)(pw1 >> 22)) * 14) >> 14) + ((sinq((int32_t)(pw2 >> 22)) * 10) >> 14);
+  // the front net's turn with its larger mesh in it, Q14
+  const int32_t CM = CS + ((CS * MU) >> 16), SM2 = SN + ((SN * MU) >> 16);
+  // each family's normal with the thread pitch in it: Q8 LEDs of slip to Q16 threads
+  const int32_t N1x = (NX[0] * KB) >> 10, N1y = (NY[0] * KB) >> 10, N2x = (NX[1] * KB) >> 10, N2y = (NY[1] * KB) >> 10;
+  const int32_t N3x = (NX[2] * KB) >> 10, N3y = (NY[2] * KB) >> 10;
+  const int32_t K0 = WKX[0] * 4, K1 = WKX[1] * 4, K2 = WKX[2] * 4;
+  waves();
+  for (int gx = 0; gx < GW; gx++) {
+    const int32_t ex = gx * 64 - sunx, sg = (((ex * ex) >> 8) * 113) >> 10;
+    GSX[gx] = sg > 1023 ? 0 : GAUSS[sg];
+  }
+  for (int gy = 0; gy < GH; gy++) {
+    const int32_t ey = gy * 64 - suny, sg = (((ey * ey) >> 8) * 113) >> 10;
+    GSY[gy] = sg > 1023 ? 0 : (GAUSS[sg] * 38) >> 8;
+  }
   int g = 0;
   for (int gy = 0; gy < GH; gy++) {
     const int32_t y = gy * 4, h = HANG[y < H ? y : H - 1], hb = h >> 1;
-    for (int gx = 0; gx < GW; gx++, g++) {
+    const int32_t hb77 = hb * 77, hb40 = hb * 40, lg0 = 214 + ((128 - y) >> 3) + swell, gsy = GSY[gy];
+    const int32_t py = y << 8;
+    int32_t a0 = y * WKY[0], a1 = y * WKY[1], a2 = y * WKY[2];
+    for (int gx = 0; gx < GW; gx++, g++, a0 += K0, a1 += K1, a2 += K2) {
       const int32_t x = gx * 4;
-      const int32_t px = x << 8, py = y << 8;
-      swing(x, y);
+      const int32_t px = x << 8;
+      sum3(a0, a1, a2);
       belly(px, py);
-      const int32_t fx = ((FX * h) >> 8) + (((((px - bx) * BF) >> 16) * h) >> 8);
-      const int32_t fy = ((FY * h) >> 8) + (((((py - by) * BF) >> 16) * h) >> 8);
+      const int32_t fx = ((FX + (((px - bx) * BF) >> 16)) * h) >> 8;
+      const int32_t fy = ((FY + (((py - by) * BF) >> 16)) * h) >> 8;
       const int32_t ab = (((x * 1311 + y * 1092) >> 8) + pbi) & 1023;
-      const int32_t bxd = creepX + ((((SIN[ab] * 77) >> 14) * hb) >> 8);
-      const int32_t byd = creepY + ((((SIN[(ab + 200) & 1023] * 40) >> 14) * hb) >> 8);
       const int32_t qx = px - fx, qy = py - fy;
-      int32_t rx = (qx * CS - qy * SN) >> 14, ry = (qx * SN + qy * CS) >> 14;
-      rx += (rx * MU) >> 16;
-      ry += (ry * MU) >> 16;
-      const int32_t sx = rx - px + bxd, sy = ry - py + byd;
-      D1[g] = (((NX[0] * sx + NY[0] * sy) >> 14) * KB) >> 4;
-      D2[g] = (((NX[1] * sx + NY[1] * sy) >> 14) * KB) >> 4;
-      D3[g] = (((NX[2] * sx + NY[2] * sy) >> 14) * KB) >> 4;
-      const int32_t ex = x * 16 - sunx, ey = y * 16 - suny;
-      const int32_t sg = (((ex * ex + ey * ey) >> 8) * 113) >> 10;
-      LG[g] = clampi(214 + ((128 - y) >> 3) + swell + (sg > 1023 ? 0 : (GAUSS[sg] * 38) >> 8), 0, 255);
+      const int32_t sx = ((qx * CM - qy * SM2) >> 14) - px + creepX + ((SIN[ab] * hb77) >> 22);
+      const int32_t sy = ((qx * SM2 + qy * CM) >> 14) - py + creepY + ((SIN[(ab + 200) & 1023] * hb40) >> 22);
+      D1[g] = (N1x * sx + N1y * sy) >> 8;
+      D2[g] = (N2x * sx + N2y * sy) >> 8;
+      D3[g] = (N3x * sx + N3y * sy) >> 8;
+      const int32_t l = lg0 + ((GSX[gx] * gsy) >> 8);
+      LG[g] = l > 255 ? 255 : l < 0 ? 0 : l;
     }
   }
   for (int gx = 0; gx < GW; gx++) {
@@ -407,12 +446,26 @@ void draw() {
   for (int y = ROD + 1; y < H; y++) {
     const int g0 = (y >> 2) * GW, g1 = g0 + GW;
     const int32_t fy = y & 3;
-    for (int gx = 0; gx < GW; gx++) {
-      const int a = g0 + gx, b = g1 + gx;
-      R1[gx] = D1[a] + (((D1[b] - D1[a]) * fy) >> 2);
-      R2[gx] = D2[a] + (((D2[b] - D2[a]) * fy) >> 2);
-      R3[gx] = D3[a] + (((D3[b] - D3[a]) * fy) >> 2);
-      RL[gx] = LG[a] + (((LG[b] - LG[a]) * fy) >> 2);
+    // down a cell a quarter at a time, the steps taken afresh at each grid row
+    if (fy == 0 || y == ROD + 1) {
+      for (int gx = 0; gx < GW; gx++) {
+        const int a = g0 + gx, b = g1 + gx;
+        E1[gx] = (D1[b] - D1[a]) >> 2;
+        E2[gx] = (D2[b] - D2[a]) >> 2;
+        E3[gx] = (D3[b] - D3[a]) >> 2;
+        EL[gx] = (LG[b] - LG[a]) >> 2;
+        R1[gx] = D1[a] + E1[gx] * fy;
+        R2[gx] = D2[a] + E2[gx] * fy;
+        R3[gx] = D3[a] + E3[gx] * fy;
+        RL[gx] = LG[a] + EL[gx] * fy;
+      }
+    } else {
+      for (int gx = 0; gx < GW; gx++) {
+        R1[gx] += E1[gx];
+        R2[gx] += E2[gx];
+        R3[gx] += E3[gx];
+        RL[gx] += EL[gx];
+      }
     }
     const int32_t sh = SH[y >> 2] + (((SH[(y >> 2) + 1] - SH[y >> 2]) * fy) >> 2);
     const int32_t dph = (dph0 * (256 - ((HANG[y] * 40) >> 8))) >> 8;
@@ -434,9 +487,9 @@ void draw() {
         } else if (nearHem && yq > HEMQ[x]) {
           lum = (L * 204) >> 8;
         } else {
-          int32_t t = (AF1[((v1 - FT1[fi]) >> 6) & 1023] * AF2[((v2 - FT2[fi]) >> 6) & 1023]) >> 8;
-          if (w3) t = (t * AF3[((v3 - FT3[fi]) >> 6) & 1023]) >> 8;
-          lum = (((L * LUT[t]) >> 8) * SHD[fi]) >> 8;
+          const int k = (((v1 - FT1[fi]) >> 4) & 4032) | (((v2 - FT2[fi]) >> 10) & 63);
+          const int32_t m = w3 ? LUT[(T12[k] * AF3[((v3 - FT3[fi]) >> 6) & 1023]) >> 8] : L12[k];
+          lum = (((L * m) >> 8) * SHD[fi]) >> 8;
           if (nearHem && yq > HEMQ[x] - HEMW) lum = (lum * 150) >> 8;
         }
         const int q = (lum > 255 ? 255 : lum) * 3;

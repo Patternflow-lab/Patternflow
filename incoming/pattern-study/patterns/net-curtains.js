@@ -118,10 +118,13 @@ function newState() {
     // this frame
     D1: new Int32Array(GN), D2: new Int32Array(GN), D3: new Int32Array(GN), LG: new Int32Array(GN),
     R1: new Int32Array(GW), R2: new Int32Array(GW), R3: new Int32Array(GW), RL: new Int32Array(GW),
+    E1: new Int32Array(GW), E2: new Int32Array(GW), E3: new Int32Array(GW), EL: new Int32Array(GW),
+    GSX: new Int32Array(GW), GSY: new Int32Array(GH),
     HEMQ: new Int32Array(W), HG: new Int32Array(GW), SH: new Int32Array(H + 4),
     PAL: new Int32Array(256 * 3),
     // the beats with the knobs' weights, the light each product leaves, and this frame's fold tables
     AF1: new Int32Array(1024), AF2: new Int32Array(1024), AF3: new Int32Array(1024), LUT: new Int32Array(257),
+    T12: new Uint8Array(4096), L12: new Uint8Array(4096),
     FT1: new Int32Array(256), FT2: new Int32Array(256), FT3: new Int32Array(256), SHD: new Int32Array(256), HD: new Int32Array(256),
   };
 }
@@ -150,6 +153,14 @@ function knobs(s) {
     s.AF3[i] = 256 - ((s.WT[2] * c) >> 8);
   }
   for (let t = 0; t <= 256; t++) s.LUT[t] = FLOOR + (((256 - FLOOR) * (((t - tmin) * nrm) >> 8)) >> 8);
+  // the first two families together, 64 steps of each thread, and the light through them
+  for (let i = 0; i < 64; i++) {
+    for (let j = 0; j < 64; j++) {
+      const t = (s.AF1[i * 16 + 8] * s.AF2[j * 16 + 8]) >> 8, k = (i << 6) | j, l = s.LUT[t];
+      s.T12[k] = t > 255 ? 255 : t;
+      s.L12[k] = l > 255 ? 255 : l;
+    }
+  }
   // Drape: longer and slower waves for a stiff cloth, shorter and quicker for a soft one
   const ls = 256 - ((s.k3 * 96) >> 8), fs = 256 + ((s.k3 * 100) >> 8);
   for (let i = 0; i < 3; i++) {
@@ -221,25 +232,36 @@ export function update(dt, input, params) {
 
 // the front net's swing at an LED, Q8 LEDs across and down, before the hang
 let FX = 0, FY = 0;
-function swing(s, x, y) {
-  let dx = 0, dy = 0;
+const AXG = new Int32Array(3), AYG = new Int32Array(3), PHI = new Int32Array(3);
+// this frame's swing of each wave, with the gust in it, and where each wave stands
+function waves(s) {
   const gl = s.gl;
-  const gain = [176 + gl, 200 + (gl >> 1), 220 + (gl >> 2)];
   for (let i = 0; i < 3; i++) {
-    const a = (((x * s.WKX[i] + y * s.WKY[i]) >> 8) + (s.PH[i] >>> 22)) & 1023;
-    const ax = (((WAX[i] * s.AF) >> 8) * gain[i]) >> 8, ay = (((WAY[i] * s.AF) >> 8) * gain[i]) >> 8;
-    dx += (SIN[a] * ax) >> 14;
-    dy += (SIN[(a + 300) & 1023] * ay) >> 14;
+    const gain = i === 0 ? 176 + gl : i === 1 ? 200 + (gl >> 1) : 220 + (gl >> 2);
+    AXG[i] = (((WAX[i] * s.AF) >> 8) * gain) >> 8;
+    AYG[i] = (((WAY[i] * s.AF) >> 8) * gain) >> 8;
+    PHI[i] = s.PH[i] >>> 22;
   }
-  FX = dx; FY = dy;
+}
+// the sum of the waves at a place, from each wave's position there, Q8 table steps
+function sum3(a0, a1, a2) {
+  const b0 = ((a0 >> 8) + PHI[0]) & 1023, b1 = ((a1 >> 8) + PHI[1]) & 1023, b2 = ((a2 >> 8) + PHI[2]) & 1023;
+  FX = ((SIN[b0] * AXG[0]) >> 14) + ((SIN[b1] * AXG[1]) >> 14) + ((SIN[b2] * AXG[2]) >> 14);
+  FY = ((SIN[(b0 + 300) & 1023] * AYG[0]) >> 14) + ((SIN[(b1 + 300) & 1023] * AYG[1]) >> 14) + ((SIN[(b2 + 300) & 1023] * AYG[2]) >> 14);
+}
+function swing(s, x, y) {
+  const K = s.WKX, L = s.WKY;
+  sum3(x * K[0] + y * L[0], x * K[1] + y * L[1], x * K[2] + y * L[2]);
 }
 // the belly a gust blows into the front net, as a scale, Q16, at a place given in Q8 LEDs
 let BF = 0;
 function belly(s, px, py) {
+  const amp = (s.gl * 2600) >> 8;
+  if (amp === 0) { BF = 0; return; }
   const dx = (px - s.bx) >> 4, dy = (py - s.by) >> 4; // Q4 LEDs
   const r2 = dx * dx + dy * dy; // Q8 LEDs squared
   const gi = (r2 * 49) >> 16; // 128 steps per 26 LEDs squared
-  BF = gi > 1023 ? 0 : (((s.gl * 2600) >> 8) * GAUSS[gi]) >> 8;
+  BF = gi > 1023 ? 0 : (amp * GAUSS[gi]) >> 8;
 }
 
 // the slip between the nets on the grid, as each thread family's phase, Q16 threads, and the light behind
@@ -250,32 +272,48 @@ function grid(s) {
   const creepY = sinq(s.pc3 >>> 22) * 102 >> 14;
   const sunx = (32 << 4) + ((sinq(s.ps1 >>> 22) * 288) >> 14), suny = (62 << 4) + ((sinq(s.ps2 >>> 22) * 640) >> 14); // Q4
   const swell = ((sinq(s.pw1 >>> 22) * 14) >> 14) + ((sinq(s.pw2 >>> 22) * 10) >> 14);
-  const NX = s.NX, NY = s.NY, CS = s.CS, SN = s.SN;
+  const NX = s.NX, NY = s.NY;
+  // the front net's turn with its larger mesh in it, Q14
+  const CM = s.CS + ((s.CS * MU) >> 16), SM2 = s.SN + ((s.SN * MU) >> 16);
+  // each family's normal with the thread pitch in it: Q8 LEDs of slip to Q16 threads
+  const N1x = (NX[0] * KB) >> 10, N1y = (NY[0] * KB) >> 10, N2x = (NX[1] * KB) >> 10, N2y = (NY[1] * KB) >> 10;
+  const N3x = (NX[2] * KB) >> 10, N3y = (NY[2] * KB) >> 10;
+  const K0 = s.WKX[0] * 4, K1 = s.WKX[1] * 4, K2 = s.WKX[2] * 4;
+  waves(s);
+  // the sun's patch, across and down, 0..256
+  const GSX = s.GSX, GSY = s.GSY;
+  for (let gx = 0; gx < GW; gx++) {
+    const ex = gx * 64 - sunx, sg = (((ex * ex) >> 8) * 113) >> 10;
+    GSX[gx] = sg > 1023 ? 0 : GAUSS[sg];
+  }
+  for (let gy = 0; gy < GH; gy++) {
+    const ey = gy * 64 - suny, sg = (((ey * ey) >> 8) * 113) >> 10;
+    GSY[gy] = sg > 1023 ? 0 : (GAUSS[sg] * 38) >> 8;
+  }
+  const bx = s.bx, by = s.by;
   let g = 0;
   for (let gy = 0; gy < GH; gy++) {
     const y = gy * 4, h = HANG[y < H ? y : H - 1], hb = h >> 1;
-    for (let gx = 0; gx < GW; gx++, g++) {
+    const hb77 = hb * 77, hb40 = hb * 40, lg0 = 214 + ((128 - y) >> 3) + swell, gsy = GSY[gy];
+    const py = y << 8;
+    let a0 = y * s.WKY[0], a1 = y * s.WKY[1], a2 = y * s.WKY[2];
+    for (let gx = 0; gx < GW; gx++, g++, a0 += K0, a1 += K1, a2 += K2) {
       const x = gx * 4;
-      const px = x << 8, py = y << 8;
-      swing(s, x, y);
+      const px = x << 8;
+      sum3(a0, a1, a2);
       belly(s, px, py);
-      const fx = ((FX * h) >> 8) + ((((px - s.bx) * BF) >> 16) * h >> 8);
-      const fy = ((FY * h) >> 8) + ((((py - s.by) * BF) >> 16) * h >> 8);
+      const fx = ((FX + (((px - bx) * BF) >> 16)) * h) >> 8;
+      const fy = ((FY + (((py - by) * BF) >> 16)) * h) >> 8;
       const ab = (((x * 1311 + y * 1092) >> 8) + pbi) & 1023;
-      const bxd = creepX + ((((SIN[ab] * 77) >> 14) * hb) >> 8);
-      const byd = creepY + ((((SIN[(ab + 200) & 1023] * 40) >> 14) * hb) >> 8);
       const qx = px - fx, qy = py - fy;
-      let rx = (qx * CS - qy * SN) >> 14, ry = (qx * SN + qy * CS) >> 14;
-      rx += (rx * MU) >> 16;
-      ry += (ry * MU) >> 16;
-      const sx = rx - px + bxd, sy = ry - py + byd; // Q8 LEDs
-      D1[g] = (((NX[0] * sx + NY[0] * sy) >> 14) * KB) >> 4;
-      D2[g] = (((NX[1] * sx + NY[1] * sy) >> 14) * KB) >> 4;
-      D3[g] = (((NX[2] * sx + NY[2] * sy) >> 14) * KB) >> 4;
+      const sx = ((qx * CM - qy * SM2) >> 14) - px + creepX + ((SIN[ab] * hb77) >> 22);
+      const sy = ((qx * SM2 + qy * CM) >> 14) - py + creepY + ((SIN[(ab + 200) & 1023] * hb40) >> 22); // Q8 LEDs
+      D1[g] = (N1x * sx + N1y * sy) >> 8;
+      D2[g] = (N2x * sx + N2y * sy) >> 8;
+      D3[g] = (N3x * sx + N3y * sy) >> 8;
       // the light: a little brighter at the top, the swell, and the sun's patch
-      const ex = x * 16 - sunx, ey = y * 16 - suny; // Q4
-      const sg = (((ex * ex + ey * ey) >> 8) * 113) >> 10;
-      LG[g] = clamp(214 + ((128 - y) >> 3) + swell + (sg > 1023 ? 0 : (GAUSS[sg] * 38) >> 8), 0, 255);
+      const l = lg0 + ((GSX[gx] * gsy) >> 8);
+      LG[g] = l > 255 ? 255 : l < 0 ? 0 : l;
     }
   }
   // the hem: where the front net's swing and its belly carry it, per column, Q8 rows
@@ -306,7 +344,7 @@ export function draw(display, params) {
   const s = params.st;
   grid(s);
   const LG = s.LG, R1 = s.R1, R2 = s.R2, R3 = s.R3, RL = s.RL, PAL = s.PAL, HEMQ = s.HEMQ;
-  const AF1 = s.AF1, AF2 = s.AF2, AF3 = s.AF3, LUT = s.LUT, FT1 = s.FT1, FT2 = s.FT2, FT3 = s.FT3, SHD = s.SHD, HD = s.HD;
+  const T12 = s.T12, L12 = s.L12, AF3 = s.AF3, LUT = s.LUT, FT1 = s.FT1, FT2 = s.FT2, FT3 = s.FT3, SHD = s.SHD, HD = s.HD;
   const w3 = s.WT[2];
   const nf = s.nf;
   // the folds: one fold is 65536 across, and the cloth along one pushed sideways by the same steepness at every count,
@@ -328,15 +366,18 @@ export function draw(display, params) {
     const v = y === 1 ? 64 : 22;
     for (let x = 0; x < W; x++) display.setPixel(x, y, v, (v * 228) >> 8, (v * 214) >> 8);
   }
+  const D1 = s.D1, D2 = s.D2, D3 = s.D3, E1 = s.E1, E2 = s.E2, E3 = s.E3, EL = s.EL;
   for (let y = ROD + 1; y < H; y++) {
     const g0 = (y >> 2) * GW, g1 = g0 + GW, fy = y & 3;
-    const D1 = s.D1, D2 = s.D2, D3 = s.D3;
-    for (let gx = 0; gx < GW; gx++) {
-      const a = g0 + gx, b = g1 + gx;
-      R1[gx] = D1[a] + (((D1[b] - D1[a]) * fy) >> 2);
-      R2[gx] = D2[a] + (((D2[b] - D2[a]) * fy) >> 2);
-      R3[gx] = D3[a] + (((D3[b] - D3[a]) * fy) >> 2);
-      RL[gx] = LG[a] + (((LG[b] - LG[a]) * fy) >> 2);
+    // down a cell a quarter at a time, the steps taken afresh at each grid row
+    if (fy === 0 || y === ROD + 1) {
+      for (let gx = 0; gx < GW; gx++) {
+        const a = g0 + gx, b = g1 + gx;
+        E1[gx] = (D1[b] - D1[a]) >> 2; E2[gx] = (D2[b] - D2[a]) >> 2; E3[gx] = (D3[b] - D3[a]) >> 2; EL[gx] = (LG[b] - LG[a]) >> 2;
+        R1[gx] = D1[a] + E1[gx] * fy; R2[gx] = D2[a] + E2[gx] * fy; R3[gx] = D3[a] + E3[gx] * fy; RL[gx] = LG[a] + EL[gx] * fy;
+      }
+    } else {
+      for (let gx = 0; gx < GW; gx++) { R1[gx] += E1[gx]; R2[gx] += E2[gx]; R3[gx] += E3[gx]; RL[gx] += EL[gx]; }
     }
     const sh = s.SH[y >> 2] + (((s.SH[(y >> 2) + 1] - s.SH[y >> 2]) * fy) >> 2);
     // folds fan out a little toward the hem
@@ -358,9 +399,9 @@ export function draw(display, params) {
         } else if (nearHem && yq > HEMQ[x]) {
           lum = (L * 204) >> 8;
         } else {
-          let t = (AF1[((v1 - FT1[fi]) >> 6) & 1023] * AF2[((v2 - FT2[fi]) >> 6) & 1023]) >> 8;
-          if (w3) t = (t * AF3[((v3 - FT3[fi]) >> 6) & 1023]) >> 8;
-          lum = (((L * LUT[t]) >> 8) * SHD[fi]) >> 8;
+          const k = (((v1 - FT1[fi]) >> 4) & 4032) | (((v2 - FT2[fi]) >> 10) & 63);
+          const m = w3 ? LUT[(T12[k] * AF3[((v3 - FT3[fi]) >> 6) & 1023]) >> 8] : L12[k];
+          lum = (((L * m) >> 8) * SHD[fi]) >> 8;
           if (nearHem && yq > HEMQ[x] - HEMW) lum = (lum * 150) >> 8;
         }
         const q = (lum > 255 ? 255 : lum) * 3;
