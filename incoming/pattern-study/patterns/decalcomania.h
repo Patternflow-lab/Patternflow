@@ -447,10 +447,10 @@ static void peelStep(int32_t sd) {
       const int32_t hw = FW[f] >> 1;
       FC[f + 1] = FC[f] + hw;
       FW[f + 1] = (hw * 3) >> 2;
-      FV[f + 1] = FV[f] + 24;
+      FV[f + 1] = FV[f] + 192;
       FC[f] -= hw;
       FW[f] = (hw * 3) >> 2;
-      FV[f] -= 24;
+      FV[f] -= 192;
       n++;
     }
   }

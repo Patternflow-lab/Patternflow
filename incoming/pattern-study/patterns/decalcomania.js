@@ -355,15 +355,15 @@ function peelStep(s, sd) {
     FC[m] = FC[f]; FW[m] = FW[f]; FV[m] = FV[f]; m++;
   }
   n = m;
-  // split the wide ones, from the end so the order holds
+  // split the wide ones, from the end so the order holds; the two halves lean apart
   for (let f = n - 1; f >= 0; f--) {
     const u = clamp(FC[f] >> 8, 0, NU - 1);
     const target = ((lane * (64 + HU[u])) >> 8) >> 2;
     if (FW[f] > target * 2 && n < NFG) {
       for (let g = n; g > f + 1; g--) { FC[g] = FC[g - 1]; FW[g] = FW[g - 1]; FV[g] = FV[g - 1]; }
       const hw = FW[f] >> 1;
-      FC[f + 1] = FC[f] + hw; FW[f + 1] = (hw * 3) >> 2; FV[f + 1] = FV[f] + 24;
-      FC[f] -= hw; FW[f] = (hw * 3) >> 2; FV[f] -= 24;
+      FC[f + 1] = FC[f] + hw; FW[f + 1] = (hw * 3) >> 2; FV[f + 1] = FV[f] + 192;
+      FC[f] -= hw; FW[f] = (hw * 3) >> 2; FV[f] -= 192;
       n++;
     }
   }
