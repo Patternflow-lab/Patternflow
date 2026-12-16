@@ -354,14 +354,15 @@ static void tick() {
     const int32_t S = (k1 + 256) >> 1;
     const int32_t vb = 1000 + ((t3 * 6000) >> 9);
     if (flood > 0) {
-      flood--;
+      // the flood is four spills, once a candle
+      flood = flood > 1 ? flood - 1 : -1;
       const int32_t v = vb * 2 + rndi(vb);
       drop(v);
       spillT = 8 + rndi(10);
     } else {
       const int32_t v = vb + rndi(vb);
       drop(v);
-      const int32_t gb = 12 + ((t3 * 64) >> 9);
+      const int32_t gb = 3 + ((t3 * 14) >> 9);
       spillT = ((gb + rndi(gb)) * (576 - ((S * 7) >> 2))) >> 8;
     }
   }

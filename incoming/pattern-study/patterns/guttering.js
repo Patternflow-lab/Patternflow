@@ -290,12 +290,13 @@ function tick(s) {
     const S = (s.k1 + 256) >> 1;
     const vb = 1000 + ((t3 * 6000) >> 9);
     if (s.flood > 0) {
-      s.flood--;
+      // the flood is four spills, once a candle
+      s.flood = s.flood > 1 ? s.flood - 1 : -1;
       drop(s, vb * 2 + rndi(vb));
       s.spillT = 8 + rndi(10);
     } else {
       drop(s, vb + rndi(vb));
-      const gb = 12 + ((t3 * 64) >> 9);
+      const gb = 3 + ((t3 * 14) >> 9);
       s.spillT = ((gb + rndi(gb)) * (576 - ((S * 7) >> 2))) >> 8;
     }
   }
