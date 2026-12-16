@@ -165,17 +165,21 @@ function creep(s) {
   return (sinq(s.sa >> 14) * 4 + sinq(s.sb >> 14) * 3 + sinq(s.sc >> 14) * 4) >> 6;
 }
 
-// the leaves' shade at a point (Q8 LEDs), 0 in full sun .. 224 deep in the leaves: smoothstep
-// between the four cells of the lattice round it
-function leaf(s, x, y) {
-  const u = x + (s.lx >> 8) + s.lsx, v = y + (s.ly >> 8);
+// the leaves' lattice at a point: smoothstep between the four cells round it
+function leaf1(s, u, v) {
   const cx = idiv(u, LCELL) - (u < 0 && u % LCELL ? 1 : 0), cy = idiv(v, LCELL) - (v < 0 && v % LCELL ? 1 : 0);
   const fx = SMOOTH[idiv((u - cx * LCELL) * 256, LCELL)], fy = SMOOTH[idiv((v - cy * LCELL) * 256, LCELL)];
   const i0 = cx & (LGW - 1), i1 = (cx + 1) & (LGW - 1), j0 = (cy & (LGH - 1)) * LGW, j1 = ((cy + 1) & (LGH - 1)) * LGW;
   const a = s.LV[j0 + i0] + (((s.LV[j0 + i1] - s.LV[j0 + i0]) * fx) >> 8);
   const b = s.LV[j1 + i0] + (((s.LV[j1 + i1] - s.LV[j1 + i0]) * fx) >> 8);
-  const val = a + (((b - a) * fy) >> 8);
-  return clamp((val - 118) * 3, 0, 224);
+  return a + (((b - a) * fy) >> 8);
+}
+// the leaves' shade at a point (Q8 LEDs), 0 in full sun .. 224 deep in the leaves: two samples
+// of the lattice half a cell apart, so the gaps come out round rather than square
+function leaf(s, x, y) {
+  const u = x + (s.lx >> 8) + s.lsx, v = y + (s.ly >> 8);
+  const val = (leaf1(s, u, v) + leaf1(s, u + 640, v + 640 + 9 * LCELL)) >> 1;
+  return clamp((val - 130) * 4, 0, 224);
 }
 
 // the stripe of sun: the wall plus the sun, and LM, how much sun falls on each LED

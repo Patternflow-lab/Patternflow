@@ -172,17 +172,22 @@ static inline int32_t creep() {
   return (sinq(sa >> 14) * 4 + sinq(sb >> 14) * 3 + sinq(sc >> 14) * 4) >> 6;
 }
 
-// the leaves' shade at a point (Q8 LEDs), 0 in full sun .. 224 deep in the leaves: smoothstep
-// between the four cells of the lattice round it
-static int32_t leaf(int32_t x, int32_t y) {
-  const int32_t u = x + (lx >> 8) + lsx, v = y + (ly >> 8);
+// the leaves' lattice at a point: smoothstep between the four cells round it
+static int32_t leaf1(int32_t u, int32_t v) {
   const int32_t cx = u / LCELL - ((u < 0 && u % LCELL) ? 1 : 0), cy = v / LCELL - ((v < 0 && v % LCELL) ? 1 : 0);
   const int32_t fx = SMOOTH[((u - cx * LCELL) * 256) / LCELL], fy = SMOOTH[((v - cy * LCELL) * 256) / LCELL];
   const int32_t i0 = cx & (LGW - 1), i1 = (cx + 1) & (LGW - 1), j0 = (cy & (LGH - 1)) * LGW, j1 = ((cy + 1) & (LGH - 1)) * LGW;
   const int32_t a = LV[j0 + i0] + (((LV[j0 + i1] - LV[j0 + i0]) * fx) >> 8);
   const int32_t b = LV[j1 + i0] + (((LV[j1 + i1] - LV[j1 + i0]) * fx) >> 8);
-  const int32_t val = a + (((b - a) * fy) >> 8);
-  return clampi((val - 118) * 3, 0, 224);
+  return a + (((b - a) * fy) >> 8);
+}
+
+// the leaves' shade at a point (Q8 LEDs), 0 in full sun .. 224 deep in the leaves: two samples
+// of the lattice half a cell apart, so the gaps come out round rather than square
+static int32_t leaf(int32_t x, int32_t y) {
+  const int32_t u = x + (lx >> 8) + lsx, v = y + (ly >> 8);
+  const int32_t val = (leaf1(u, v) + leaf1(u + 640, v + 640 + 9 * LCELL)) >> 1;
+  return clampi((val - 130) * 4, 0, 224);
 }
 
 // the stripe of sun: the wall plus the sun, and LM, how much sun falls on each LED
