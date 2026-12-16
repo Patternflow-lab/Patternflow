@@ -447,11 +447,13 @@ export function draw(display, params) {
       const g = G[c];
       const ht = HT[c];
       if (g === 0) {
-        const warm = ht > 96 ? (ht - 96) >> 5 : 0;
+        // liquid still warm from the plate glows a dull amber and cannot freeze; cooled, it is black
+        const warm = ht > 96 ? ht - 96 : 0;
+        const wr = 2 + ((warm * 72) >> 8), wg = 4 + ((warm * 22) >> 8), wb = 10 - ((warm * 8) >> 8);
         for (let j = 0; j < 4; j++) {
           const x = cx * 2 + (j & 1), y = cy * 2 + (j >> 1);
           const sheen = (x + ((127 - y) >> 1)) >> 4;
-          display.setPixel(x, y, 2 + warm, 4 + (sheen >> 1), 10 + sheen - warm);
+          display.setPixel(x, y, wr, wg + (sheen >> 1), wb + sheen);
         }
         continue;
       }

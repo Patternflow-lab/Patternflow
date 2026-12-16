@@ -531,11 +531,13 @@ void draw() {
       const int g = G[c];
       const int32_t ht = HT[c];
       if (g == 0) {
-        const int32_t warm = ht > 96 ? (ht - 96) >> 5 : 0;
+        // liquid still warm from the plate glows a dull amber and cannot freeze; cooled, it is black
+        const int32_t warm = ht > 96 ? ht - 96 : 0;
+        const int32_t wr = 2 + ((warm * 72) >> 8), wg = 4 + ((warm * 22) >> 8), wb = 10 - ((warm * 8) >> 8);
         for (int j = 0; j < 4; j++) {
           const int x = cx * 2 + (j & 1), y = cy * 2 + (j >> 1);
           const int32_t sheen = (x + ((127 - y) >> 1)) >> 4;
-          PFCanvas::setPixel(x, y, (uint8_t)(2 + warm), (uint8_t)(4 + (sheen >> 1)), (uint8_t)(10 + sheen - warm));
+          PFCanvas::setPixel(x, y, (uint8_t)wr, (uint8_t)(wg + (sheen >> 1)), (uint8_t)(wb + sheen));
         }
         continue;
       }
