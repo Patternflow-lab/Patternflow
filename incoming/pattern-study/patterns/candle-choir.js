@@ -144,7 +144,7 @@ function newState() {
     BX: new Int32Array(NB), BK: new Int32Array(NB), BTOP: new Int32Array(NB), BRATE: new Int32Array(NB),
     BCOL: new Int32Array(NB), BPH: new Int32Array(NB), BOM: new Int32Array(NB), BAMP: new Int32Array(NB),
     BLV: new Int32Array(NB), BST: new Int32Array(NB), BTM: new Int32Array(NB), BDR: new Int32Array(NB), BDT: new Int32Array(NB),
-    BSA: new Int32Array(NB), BSB: new Int32Array(NB), BSF: new Int32Array(NB), BSG: new Int32Array(NB),
+    BWK: new Int32Array(NB), BSA: new Int32Array(NB), BSB: new Int32Array(NB), BSF: new Int32Array(NB), BSG: new Int32Array(NB),
     CO: new Int32Array(NB * 5),
     FX: new Int32Array(NF), FY: new Int32Array(NF), FV: new Int32Array(NF), FW: new Int32Array(NF), FH: new Int32Array(NF),
     FL: new Int32Array(NF), FD: new Int32Array(NF), FT: new Int32Array(NF),
@@ -209,7 +209,7 @@ function freshBundle(s, i) {
   if (c >= old) c++;
   s.BCOL[i] = c;
   s.BTOP[i] = (46 + rndi(s, 26)) << 12;
-  s.BRATE[i] = 12 + rndi(s, 10);
+  s.BRATE[i] = 22 + rndi(s, 16);
   s.BPH[i] = rnd(s) & 65535;
   s.BOM[i] = (4 - s.BK[i]) * 35 + rndi(s, 141) - 70;
   s.BAMP[i] = 0;
@@ -218,6 +218,7 @@ function freshBundle(s, i) {
   s.BTM[i] = 0;
   s.BDR[i] = -1;
   s.BDT[i] = 0;
+  s.BWK[i] = 176 + rndi(s, 96);
   s.BSA[i] = rnd(s) & 65535;
   s.BSB[i] = rnd(s) & 65535;
   s.BSF[i] = 120 + rndi(s, 60);
@@ -258,7 +259,7 @@ function spawn(s, x, y, v, w, h, d, t) {
 function power(s, i) {
   const k = s.BK[i] - (s.BDR[i] >= 0 ? 1 : 0);
   const ws = 192 + ((s.k3 * 112) >> 8);
-  return k * ws;
+  return (k * ws * s.BWK[i]) >> 8;
 }
 const meanLen = (s, p) => ((5120 + p * 5) * (218 + ((((s.k4 + 256) >> 1) * 80) >> 8))) >> 8;
 const baseHw = (s, i, p) => (s.BK[i] - (s.BDR[i] >= 0 ? 1 : 0)) * 400 + 128 + (p >> 3);
@@ -278,7 +279,7 @@ function tick(s) {
     if (--s.GN <= 0) { s.GT = 0; s.GD = (rnd(s) & 1) ? 1 : -1; }
   } else {
     s.GT++;
-    if (s.GT >= 240) { s.GT = -1; s.GN = 3600 + rndi(s, 4800); }
+    if (s.GT >= 240) { s.GT = -1; s.GN = 1500 + rndi(s, 3000); }
   }
   const env = s.GT < 0 ? 0 : s.GT < 30 ? (s.GT * 256) / 30 | 0 : s.GT < 120 ? 256 : (((240 - s.GT) * 256) / 120) | 0;
   s.gl = (s.GD * env * 1400) >> 8;
@@ -300,6 +301,13 @@ function tick(s) {
         }
       } else if (--s.BDT[i] <= 0) s.BDR[i] = -1;
       s.BLV[i] += (256 - s.BLV[i]) >> 4;
+      // the wick grows a cap of carbon and the flame with it, till the cap drops off
+      if ((s.T & 15) === (i << 1)) s.BWK[i]++;
+      if (s.BWK[i] > 224 && rndi(s, 65536) < (s.BWK[i] - 224) * 4) {
+        const cx = s.BX[i] + ((lean(s, i) * 40) >> 8);
+        spawn(s, cx, (s.BTOP[i] >> 4) - 384, -40, 110, 110, s.gl >> 3, 2);
+        s.BWK[i] = 150 + rndi(s, 40);
+      }
     } else if (st === 1) {
       s.BLV[i] -= (s.BLV[i] >> 4) + 1;
       if (s.BLV[i] < 0) s.BLV[i] = 0;
@@ -369,7 +377,11 @@ function tick(s) {
     if (s.FL[k] <= 0) continue;
     s.FY[k] -= s.FV[k];
     s.FX[k] += s.FD[k] >> 4;
-    if (s.FT[k] === 0) {
+    if (s.FT[k] === 2) {
+      s.FL[k] -= 10;
+      s.FV[k] -= 3;
+      if (s.FY[k] >= TY << 8) s.FL[k] = 0;
+    } else if (s.FT[k] === 0) {
       s.FL[k] -= 7;
       s.FW[k] -= s.FW[k] >> 5;
       s.FH[k] -= s.FH[k] >> 6;
@@ -576,7 +588,7 @@ export function draw(display, params) {
         const q = qy2 + ((qx * qx) >> 8);
         if (q >= 256) continue;
         const dens = ((256 - q) * life) >> 8;
-        if (s.FT[k] === 0) {
+        if (s.FT[k] !== 1) {
           const q2 = ((256 - q) * (256 - q)) >> 8;
           let h = (((q2 * (120 + (life >> 1))) >> 8) * life) >> 8;
           if (h > 256) h = 256;

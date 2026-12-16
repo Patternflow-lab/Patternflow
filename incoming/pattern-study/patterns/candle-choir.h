@@ -85,7 +85,7 @@ static uint32_t T = 0;
 static uint32_t rs = 1;
 static int32_t nb = 3, kq = -9999;
 static int32_t BX[NB], BK[NB], BTOP[NB], BRATE[NB], BCOL[NB], BPH[NB], BOM[NB], BAMP[NB];
-static int32_t BLV[NB], BST[NB], BTM[NB], BDR[NB], BDT[NB], BSA[NB], BSB[NB], BSF[NB], BSG[NB];
+static int32_t BLV[NB], BST[NB], BTM[NB], BDR[NB], BDT[NB], BWK[NB], BSA[NB], BSB[NB], BSF[NB], BSG[NB];
 static int32_t CO[NB * 5];
 static int32_t FX[NF], FY[NF], FV[NF], FW[NF], FH[NF], FL[NF], FD[NF], FT[NF];
 static int32_t GN = 0, GT = -1, GD = 1, gl = 0;
@@ -228,7 +228,7 @@ static void freshBundle(int i) {
   if (c >= old) c++;
   BCOL[i] = c;
   BTOP[i] = (46 + rndi(26)) << 12;
-  BRATE[i] = 12 + rndi(10);
+  BRATE[i] = 22 + rndi(16);
   BPH[i] = (int32_t)(rnd() & 65535);
   BOM[i] = (4 - BK[i]) * 35 + rndi(141) - 70;
   BAMP[i] = 0;
@@ -237,6 +237,7 @@ static void freshBundle(int i) {
   BTM[i] = 0;
   BDR[i] = -1;
   BDT[i] = 0;
+  BWK[i] = 176 + rndi(96);
   BSA[i] = (int32_t)(rnd() & 65535);
   BSB[i] = (int32_t)(rnd() & 65535);
   BSF[i] = 120 + rndi(60);
@@ -290,7 +291,7 @@ static void spawn(int32_t x, int32_t y, int32_t v, int32_t w, int32_t h, int32_t
 static inline int32_t power(int i) {
   const int32_t k = BK[i] - (BDR[i] >= 0 ? 1 : 0);
   const int32_t ws = 192 + ((k3 * 112) >> 8);
-  return k * ws;
+  return (k * ws * BWK[i]) >> 8;
 }
 static inline int32_t meanLen(int32_t p) { return ((5120 + p * 5) * (218 + ((((k4 + 256) >> 1) * 80) >> 8))) >> 8; }
 static inline int32_t baseHw(int i, int32_t p) { return (BK[i] - (BDR[i] >= 0 ? 1 : 0)) * 400 + 128 + (p >> 3); }
@@ -316,7 +317,7 @@ static void tick() {
     GT++;
     if (GT >= 240) {
       GT = -1;
-      GN = 3600 + rndi(4800);
+      GN = 1500 + rndi(3000);
     }
   }
   const int32_t env = GT < 0 ? 0 : GT < 30 ? (GT * 256) / 30 : GT < 120 ? 256 : ((240 - GT) * 256) / 120;
@@ -343,6 +344,13 @@ static void tick() {
       } else if (--BDT[i] <= 0)
         BDR[i] = -1;
       BLV[i] += (256 - BLV[i]) >> 4;
+      // the wick grows a cap of carbon and the flame with it, till the cap drops off
+      if ((int32_t)(T & 15) == (i << 1)) BWK[i]++;
+      if (BWK[i] > 224 && rndi(65536) < (BWK[i] - 224) * 4) {
+        const int32_t cx = BX[i] + ((lean(i) * 40) >> 8);
+        spawn(cx, (BTOP[i] >> 4) - 384, -40, 110, 110, gl >> 3, 2);
+        BWK[i] = 150 + rndi(40);
+      }
     } else if (st == 1) {
       BLV[i] -= (BLV[i] >> 4) + 1;
       if (BLV[i] < 0) BLV[i] = 0;
@@ -420,7 +428,11 @@ static void tick() {
     if (FL[k] <= 0) continue;
     FY[k] -= FV[k];
     FX[k] += FD[k] >> 4;
-    if (FT[k] == 0) {
+    if (FT[k] == 2) {
+      FL[k] -= 10;
+      FV[k] -= 3;
+      if (FY[k] >= (TY << 8)) FL[k] = 0;
+    } else if (FT[k] == 0) {
       FL[k] -= 7;
       FW[k] -= FW[k] >> 5;
       FH[k] -= FH[k] >> 6;
@@ -463,7 +475,7 @@ static void reset() {
   gl = 0;
   for (int i = 0; i < NB; i++) {
     BX[i] = BK[i] = BTOP[i] = BRATE[i] = BCOL[i] = BPH[i] = BOM[i] = BAMP[i] = 0;
-    BLV[i] = BST[i] = BTM[i] = BDR[i] = BDT[i] = BSA[i] = BSB[i] = BSF[i] = BSG[i] = 0;
+    BLV[i] = BST[i] = BTM[i] = BDR[i] = BDT[i] = BWK[i] = BSA[i] = BSB[i] = BSF[i] = BSG[i] = 0;
   }
   for (int i = 0; i < NB * 5; i++) CO[i] = 0;
   for (int k = 0; k < NF; k++) FX[k] = FY[k] = FV[k] = FW[k] = FH[k] = FL[k] = FD[k] = FT[k] = 0;
@@ -661,7 +673,7 @@ void draw() {
         const int32_t q = qy2 + ((qx * qx) >> 8);
         if (q >= 256) continue;
         const int32_t dens = ((256 - q) * life) >> 8;
-        if (FT[k] == 0) {
+        if (FT[k] != 1) {
           const int32_t q2 = ((256 - q) * (256 - q)) >> 8;
           int32_t h = (((q2 * (120 + (life >> 1))) >> 8) * life) >> 8;
           if (h > 256) h = 256;
