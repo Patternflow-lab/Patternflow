@@ -15,7 +15,7 @@
 // PFMem. A step lays only the LEDs the mower passed since the last one (a box
 // a stripe wide and a few LEDs long), and four times a second lets every blade
 // stand up a little, two multiplies an LED. A frame reads the lean, adds a
-// blade's own lean from a 64 x 64 table (two multiplies), the cat's paw and
+// tuft's own lean from a 64 x 64 table (two multiplies), the cat's paw and
 // the squall where they are, takes the dot product with the light (two
 // multiplies), dims it by the clouds on the rows a cloud reaches (three
 // multiplies from per-column and per-row tables, once for each two LEDs), and
@@ -67,6 +67,13 @@ static uint32_t FT[64];  // the fresh-cut tint, packed like PAL; no channel carr
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
 
+// blades in tufts: a hash for each LED, summed over the 3 x 3 around it
+static uint32_t tuft(int x, int y) {
+  uint32_t h = (uint32_t)(x & 63) * 374761393u + (uint32_t)(y & 63) * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return h ^ (h >> 16);
+}
+
 static void tables() {
   for (int i = 0; i < 512; i++) {
     const int32_t v = i * (512 - i);
@@ -77,11 +84,17 @@ static void tables() {
   for (int u = 0; u <= 256; u++) BUMP[u] = (int16_t)(((256 - u) * (256 - u)) >> 8);
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
-      uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-      h = (h ^ (h >> 13)) * 1274126177u;
-      h ^= h >> 16;
-      JX[y * 64 + x] = (int8_t)((int32_t)(h & 255) - 128);
-      JY[y * 64 + x] = (int8_t)((int32_t)((h >> 8) & 255) - 128);
+      int32_t sx = 0, sy = 0;
+      for (int v = -1; v <= 1; v++)
+        for (int u = -1; u <= 1; u++) {
+          const uint32_t h = tuft(x + u, y + v);
+          sx += (int32_t)(h & 255) - 128;
+          sy += (int32_t)((h >> 8) & 255) - 128;
+        }
+      sx = (sx * 5) >> 4;
+      sy = (sy * 5) >> 4;
+      JX[y * 64 + x] = (int8_t)(sx < -128 ? -128 : sx > 127 ? 127 : sx);
+      JY[y * 64 + x] = (int8_t)(sy < -128 ? -128 : sy > 127 ? 127 : sy);
     }
   static const int32_t KI[5] = {0, 40, 64, 96, 127};
   static const int32_t K[5][3] = {
@@ -453,7 +466,7 @@ void draw() {
   const int32_t phi = 832 + ((sinq((c1 * 1024) / 293000) * 96 + sinq((c2 * 1024) / 431000 + 300) * 64) >> 14);
   const int32_t Lx = cosq(phi), Ly = sinq(phi);
   const int32_t gclip = 330 + (((k4 + 256) * 270) >> 9);
-  const int32_t jit = 2 + (((k4 + 256) * 4) >> 9);
+  const int32_t jit = 1 + (((k4 + 256) * 6) >> 9);
   const int32_t gk = 128 + ((k4 + 256) >> 1);
   const int32_t ts = 96 + (((256 - k4) * 160) >> 9);
   for (int32_t k = 0; k < 64; k++) FT[k] = (uint32_t)((k * 40 * ts) >> 14) | (uint32_t)((k * 42 * ts) >> 14) << 8 | (uint32_t)((k * 10 * ts) >> 14) << 16;

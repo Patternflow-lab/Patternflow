@@ -14,7 +14,7 @@
 // Knob 1: Plan. How each mowing crosses the last. At -1 it goes along the same line the other way round, half a stripe over, so the stripes swap light for dark; on the way to the opening the angle opens through a diagonal that cuts diamonds; at the opening, 0, it crosses at right angles and weaves checks; toward 1 the mower snakes, so the stripes come out as waves crossing waves.
 // Knob 2: Stripes. How many stripes span the lawn's width: four, six, eight at the opening, eleven, sixteen.
 // Knob 3: Roller. How hard the roller lays the grass. At -1 a light roller tips the blades only a little, so stripes are faint and the last few mowings show through each other as a plaid; at the opening the newest mowing leads and the last one still shows as checks; at 1 a heavy roller lays every strip flat and the newest stripes cover everything before them.
-// Knob 4: Clip. How long the grass is left. At -1 it is cut short: the stripes are faint and crisp, the fresh cut shows straw-pale stems and the gusts hardly ruffle it; at 1 it is left long, so the stripes are bold with soft edges, every blade leans its own way and the gusts roll big silver waves across.
+// Knob 4: Clip. How long the grass is left. At -1 it is cut short: the stripes are faint and crisp, the fresh cut shows straw-pale stems and the gusts hardly ruffle it; at 1 it is left long, so the stripes are bold with soft edges, it grows in tufts that each lean their own way and the gusts roll big silver waves across.
 //
 // The lawn. Each LED keeps the way its grass leans, a vector that is zero when the blades stand up. The light comes from the far side, so a blade leaning away shows its glossy face and one leaning toward you shows the dark side of its neighbours; the shade is the lean dotted with that direction, and the direction wanders slowly over minutes, so a stripe that was bold can fade while the cross stripes come up. The mower lays its strip toward the way it drives as it passes, without being seen; the grass it has just cut is paler and yellower for about a minute, the cut tips and the clippings, so the strips it has done this mowing stand out from the rest. It takes a minute or so to do the lawn, waits, and starts the next mowing at the angle the plan gives. The blades stand back up over five or six minutes. Cat's paws, little gusts with ripples running through them, cross every few seconds; now and then a squall runs a broad silver wave over the whole lawn. Three clouds drift over at a time and dull the sheen where their shadows lie, so some part of the lawn is nearly always in shade.
 //
@@ -39,14 +39,27 @@ const BUMP = new Int32Array(257);
 for (let u = 0; u <= 256; u++) BUMP[u] = ((256 - u) * (256 - u)) >> 8;
 
 // each blade's own lean, a 64 x 64 tile of hashed pairs, -128..127
+// blades in tufts: a hash for each LED, summed over the 3 x 3 around it, so
+// long grass leans in clumps a few LEDs across instead of grain by grain
 const JX = new Int8Array(64 * 64), JY = new Int8Array(64 * 64);
+const tuft = (x, y) => {
+  let h = (Math.imul(x & 63, 374761393) + Math.imul(y & 63, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return h ^ (h >>> 16);
+};
 for (let y = 0; y < 64; y++)
   for (let x = 0; x < 64; x++) {
-    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    h ^= h >>> 16;
-    JX[y * 64 + x] = (h & 255) - 128;
-    JY[y * 64 + x] = ((h >> 8) & 255) - 128;
+    let sx = 0, sy = 0;
+    for (let v = -1; v <= 1; v++)
+      for (let u = -1; u <= 1; u++) {
+        const h = tuft(x + u, y + v);
+        sx += (h & 255) - 128;
+        sy += ((h >> 8) & 255) - 128;
+      }
+    sx = (sx * 5) >> 4;
+    sy = (sy * 5) >> 4;
+    JX[y * 64 + x] = sx < -128 ? -128 : sx > 127 ? 127 : sx;
+    JY[y * 64 + x] = sy < -128 ? -128 : sy > 127 ? 127 : sy;
   }
 
 // colour by sheen (128 steps, dark side to glossy face, 64 for grass standing up) and by sunlight
@@ -408,7 +421,7 @@ export function draw(display, params) {
   const phi = 832 + ((sinq(((s.c1 * 1024) / 293000) | 0) * 96 + sinq((((s.c2 * 1024) / 431000) | 0) + 300) * 64) >> 14);
   const Lx = cosq(phi), Ly = sinq(phi);
   const gclip = 330 + (((k4 + 256) * 270) >> 9); // long grass shows its lean more
-  const jit = 2 + (((k4 + 256) * 4) >> 9); // and every blade leans its own way more
+  const jit = 1 + (((k4 + 256) * 6) >> 9); // and every tuft leans its own way more
   const gk = 128 + ((k4 + 256) >> 1); // and the gusts move it more
   const ts = 96 + (((256 - k4) * 160) >> 9); // a short cut shows its stems
   for (let k = 0; k < 64; k++) {
