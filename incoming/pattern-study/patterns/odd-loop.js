@@ -83,6 +83,11 @@ for (let i = 0; i < 256; i++) {
     TP[i] = 256 - ((x * x * (768 - 2 * x)) >> 16);
   }
 }
+// floor square roots for the row spans: isqrt(n) >> 3 is SQT[n >> 6]
+const SQN = 2600;
+const SQT = new Uint8Array(SQN);
+for (let i = 0; i < SQN; i++) SQT[i] = isqrt(i);
+const sqt = (n) => SQT[n < SQN * 64 ? n >> 6 : SQN - 1];
 // the light in a cut edge: brightest at the cut, gone 1.25 LEDs in (Q4 distance in)
 const RIML = new Uint16Array(21);
 for (let i = 0; i <= 20; i++) RIML[i] = ((20 - i) * (20 - i) * 256) / 400 | 0;
@@ -123,7 +128,7 @@ function newState() {
     ph1: 0, ph2: 0, ph3: 0,
     FB: new Uint8Array(NPX * 3),
     ex: new Int32Array(MAXG * 4), ey: new Int32Array(MAXG * 4), ea: new Uint8Array(MAXG * 4), eb: new Uint8Array(MAXG * 4), ne: 0,
-    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG),
+    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG), HL: new Int32Array(99),
   };
 }
 
@@ -508,7 +513,7 @@ function drawGear(s, i, FB, over) {
   let x0 = ((cx2 >> 1) - box), x1 = ((cx2 >> 1) + box), y0 = ((cy2 >> 1) - box), y1 = ((cy2 >> 1) + box);
   x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0; x1 = x1 > W - 1 ? W - 1 : x1; y1 = y1 > H - 1 ? H - 1 : y1;
   const tau12 = s.TA[i], th12 = s.TH[i];
-  const S = s.WS[i];
+  const S = s.WS[i], WK = S ? (201 * 256 / S) | 0 : 0;
   const hub = mot ? MHUB : HUB;
   const w1 = hub + 26, w2 = root - 26;
   const win = S > 0 && w2 - w1 > 24;
@@ -527,20 +532,33 @@ function drawGear(s, i, FB, over) {
   if (hot) {
     cr = cr + (((255 - cr) * hot) >> 8); cg = cg + (((70 - cg) * hot) >> 8); cb = cb + (((40 - cb) * hot) >> 8);
   }
+  const om = root + dep + 1;
   for (let y = y0; y <= y1; y++) {
     const oy = 2 * y + 1 - cy2;
     if (oy < -O || oy > O) continue;
     const row = (oy + O) * TW + O;
-    for (let x = x0; x <= x1; x++) {
+    let xa = x0, xb = x1;
+    if (sc === 256) {
+      // a landed gear: only the LEDs nearer its peg than its tooth tips
+      const rem = om * om - oy * oy * 64;
+      if (rem <= 0) continue;
+      const hw = sqt(rem);
+      const lo = (cx2 - hw) >> 1, hi = (cx2 - 1 + hw) >> 1;
+      if (lo > xa) xa = lo;
+      if (hi < xb) xb = hi;
+    }
+    for (let x = xa; x <= xb; x++) {
       const ox = 2 * x + 1 - cx2;
       if (ox < -O || ox > O) continue;
       const k = row + ox;
       const d = (DIST[k] * inv) >> 8;
       const a = ANG[k];
-      const u = (a * N - tau12) & 4095;
-      const ro = root + ((dep * TP[u >> 4]) >> 8);
-      const e = ro - d;
-      if (e < 0) continue;
+      let e = 20; // deep inside the teeth the rim light is gone whatever the tooth
+      if (d + 20 > root) {
+        const u = (a * N - tau12) & 4095;
+        e = root + ((dep * TP[u >> 4]) >> 8) - d;
+        if (e < 0) continue;
+      }
       let lv = lvF, cut = e;
       let dark = 0;
       if (d < hub) {
@@ -567,7 +585,7 @@ function drawGear(s, i, FB, over) {
         if (wp > 720 && wp < 4096 - 720) {
           // a window: the board through it, its cut edges lit
           const ed = (wp < 2048 ? wp - 720 : 4096 - 720 - wp);
-          const ang = ((((ed * d) / S) | 0) * 201) >> 17; // Q4 LEDs to the spoke
+          const ang = (((ed * d) >> 4) * WK) >> 21; // Q4 LEDs to the spoke
           let rd = d - w1;
           if (w2 - d < rd) rd = w2 - d;
           const m = ang < rd ? ang : rd;
@@ -609,18 +627,30 @@ function haloGear(s, i, FB) {
   x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0; x1 = x1 > W - 1 ? W - 1 : x1; y1 = y1 > H - 1 ? H - 1 : y1;
   const c = s.col[i];
   const cr = s.mot[i] ? MOTC[0] : COL[c][0], cg = s.mot[i] ? MOTC[1] : COL[c][1], cb = s.mot[i] ? MOTC[2] : COL[c][2];
+  const HL = s.HL;
+  for (let e = 0; e <= 32; e++) { HL[e * 3] = (cr * HALO[e]) >> 9; HL[e * 3 + 1] = (cg * HALO[e]) >> 9; HL[e * 3 + 2] = (cb * HALO[e]) >> 9; }
+  const oe = (ro + 33) * (ro + 33);
   for (let y = y0; y <= y1; y++) {
     const oy = 2 * y + 1 - cy2;
     if (oy < -O || oy > O) continue;
     const row = (oy + O) * TW + O;
-    for (let x = x0; x <= x1; x++) {
+    // only the ring the halo reaches: past it on the outside, and across the inside
+    const ro2 = oe - oy * oy * 64;
+    if (ro2 <= 0) continue;
+    const hwo = sqt(ro2);
+    let xa = (cx2 - hwo) >> 1, xb = (cx2 - 1 + hwo) >> 1;
+    if (xa < x0) xa = x0;
+    if (xb > x1) xb = x1;
+    const rem = (ro - 8) * (ro - 8) - oy * oy * 64;
+    const hw = rem > 0 ? sqt(rem) - 1 : -1;
+    for (let x = xa; x <= xb; x++) {
       const ox = 2 * x + 1 - cx2;
+      if (ox >= -hw && ox <= hw) { x = (cx2 - 1 + hw) >> 1; continue; }
       if (ox < -O || ox > O) continue;
       const e = DIST[row + ox] - ro;
       if (e < 0 || e > 32) continue;
-      const h = HALO[e];
       const p = (y * W + x) * 3;
-      const r = FB[p] + ((cr * h) >> 9), g = FB[p + 1] + ((cg * h) >> 9), b = FB[p + 2] + ((cb * h) >> 9);
+      const r = FB[p] + HL[e * 3], g = FB[p + 1] + HL[e * 3 + 1], b = FB[p + 2] + HL[e * 3 + 2];
       FB[p] = r > 255 ? 255 : r; FB[p + 1] = g > 255 ? 255 : g; FB[p + 2] = b > 255 ? 255 : b;
     }
   }
