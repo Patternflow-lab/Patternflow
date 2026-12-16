@@ -99,7 +99,7 @@ function newState() {
     AV: new Int32Array(NSP), AD: new Int32Array(NSP), AX: new Int32Array(NSP), AFT: new Int32Array(NSP),
     AF: new Int32Array(NSP), AK: new Int32Array(NSP), AN: new Int32Array(NSP), AIA: new Int32Array(NSP), AIB: new Int32Array(NSP),
     ATV: new Int32Array(NSP), ASG: new Int32Array(NSP), AVK: new Int32Array(NSP), AT: new Int32Array(NSP),
-    dr: 0, dx0: 32, dt: 0, dc: 0, dopen: 0, dh: 0, hv: 0,
+    dr: 0, dx0: 32, dc: 0, dopen: 0, dh: 0, hv: 0,
     VA: new Int32Array(128), INV: new Int32Array(128), gk: -9999,
     k1: 0, k3: 0, k4: 15,
   };
@@ -308,15 +308,15 @@ function tick(s) {
     if (s.dc > 300 || s.dopen === 0) s.dx0 = 10 + rndi(44);
     s.dh = q > 0 ? (rndi(36 * 256) * (256 - q)) >> 8 : rndi(36 * 256);
     s.dopen = 1;
-    s.dt = 0;
   } else if (s.dr && top(s, s.dx0) <= hoff) {
     s.dr = 0;
-    if (s.dt > 240) { newBag(s); s.avn = 0; }
+    { newBag(s); s.avn = 0; }
     // the next fill stops at a height of its own
     s.hv = q > 0 ? (rndi(20 * 256) * (256 - q)) >> 8 : rndi(20 * 256);
     s.dc = 0;
   }
-  if (s.dr) { s.dt++; drain(s); } else s.dc++;
+  if (s.dr) drain(s);
+  else s.dc++;
   // the avalanches, one under each spout
   for (let j = 0; j < s.nsp; j++) avalanche(s, j);
 }

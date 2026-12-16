@@ -85,7 +85,7 @@ static int32_t nid = 0, nsp = 2, bag = 0, avn = 0;
 // each spout's avalanche: 0 none, 1 the sheet runs down, 2 the step climbs back, 3 a pause
 static int32_t AV[NSP], AD[NSP], AX[NSP], AFT[NSP], AF[NSP], AK[NSP], AN[NSP], AIA[NSP], AIB[NSP];
 static int32_t ATV[NSP], ASG[NSP], AVK[NSP], AT[NSP];
-static int32_t dr = 0, dx0 = 32, dtk = 0, dc = 0, dopen = 0, dh = 0, hv = 0;
+static int32_t dr = 0, dx0 = 32, dc = 0, dopen = 0, dh = 0, hv = 0;
 static int32_t gk = -9999;
 static int32_t k1 = 0, k3 = 0, k4 = 15;
 
@@ -368,23 +368,18 @@ static void tick() {
     if (dc > 300 || dopen == 0) dx0 = 10 + rndi(44);
     dh = q > 0 ? (rndi(36 * 256) * (256 - q)) >> 8 : rndi(36 * 256);
     dopen = 1;
-    dtk = 0;
   } else if (dr && top(dx0) <= hoff) {
     dr = 0;
-    if (dtk > 240) {
-      newBag();
-      avn = 0;
-    }
+    newBag();
+    avn = 0;
     // the next fill stops at a height of its own
     hv = q > 0 ? (rndi(20 * 256) * (256 - q)) >> 8 : rndi(20 * 256);
     dc = 0;
   }
-  if (dr) {
-    dtk++;
+  if (dr)
     drain();
-  } else {
+  else
     dc++;
-  }
   // the avalanches, one under each spout
   for (int j = 0; j < nsp; j++) avalanche(j);
 }
@@ -433,7 +428,6 @@ static void reset() {
   avn = 0;
   dr = 0;
   dx0 = 32;
-  dtk = 0;
   dc = 0;
   dopen = 0;
   dh = 0;
