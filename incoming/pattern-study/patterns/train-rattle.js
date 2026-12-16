@@ -402,12 +402,17 @@ export function draw(display, params) {
       const ha = fhash(j + 16 * s.sp, i), hb = fhash(j + 16 * s.sc, i);
       const ox = ((((ha & 255) - 128) * (256 - s.sw)) + (((hb & 255) - 128) * s.sw)) >> 8;
       const oy = ((((ha >>> 8) & 255) - 128) * (256 - s.sw) + (((hb >>> 8) & 255) - 128) * s.sw) >> 8;
-      PE[e] = OJ[j] + i * DJ[j] + ((ox * DJ[j]) >> 10);
-      VC[e] = RJ[j] + ((oy * E) >> 12);
+      // and sways on its feather, once in one to three seconds, as far as he
+      // is restless, farther while he rattles
+      const qp = ((((t & 1048575) * (400 + ((h >>> 10) & 511))) >>> 10) + (h >>> 2)) & 1023;
+      const qa = shv + ((rat * shv) >> 9);
+      const qx = (sinq(qp) * qa) >> 14, qy = (sinq((qp + 256 + ((h >>> 3) & 255)) & 1023) * qa) >> 14;
+      PE[e] = OJ[j] + i * DJ[j] + ((ox * DJ[j]) >> 10) + ((qx * DJ[j]) >> 12);
+      VC[e] = RJ[j] + ((oy * E) >> 12) + ((qy * E) >> 12);
       TIN[e] = (h >>> 24) > 6 ? 65536 : 0; // an eye now and then is broken off
       // each feather flexes slowly its own way and its eye catches the sun in
       // turn, once in seven to sixteen seconds
-      const fl = (sinq(((Math.imul(t, 64 + ((h >>> 20) & 63)) >>> 10) + (h >>> 4)) & 1023) * 40) >> 14;
+      const fl = (sinq(((((t & 1048575) * (64 + ((h >>> 20) & 63))) >>> 10) + (h >>> 4)) & 1023) * 40) >> 14;
       const jit = ((h >>> 16) & 31) - 16;
       EYL[e] = (((jit >> 1) + fl + ((sinq((ph + (h & 1023)) & 1023) * amp) >> 20)) * sun) >> 8;
       BJT[e] = (jit * sun) >> 8;

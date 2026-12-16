@@ -404,10 +404,13 @@ void draw() {
       const uint32_t ha = fhash(j + 16 * sp, i), hb = fhash(j + 16 * sc, i);
       const int32_t ox = (((int32_t)(ha & 255) - 128) * (256 - sw) + ((int32_t)(hb & 255) - 128) * sw) >> 8;
       const int32_t oy = (((int32_t)((ha >> 8) & 255) - 128) * (256 - sw) + ((int32_t)((hb >> 8) & 255) - 128) * sw) >> 8;
-      PE[e] = OJ[j] + i * DJ[j] + ((ox * DJ[j]) >> 10);
-      VC[e] = RJ[j] + ((oy * E) >> 12);
+      const int32_t qp = (int32_t)(((((t & 1048575u) * (400 + ((h >> 10) & 511))) >> 10) + (h >> 2)) & 1023);
+      const int32_t qa = shv + ((rat * shv) >> 9);
+      const int32_t qx = (sinq(qp) * qa) >> 14, qy = (sinq((qp + 256 + (int32_t)((h >> 3) & 255)) & 1023) * qa) >> 14;
+      PE[e] = OJ[j] + i * DJ[j] + ((ox * DJ[j]) >> 10) + ((qx * DJ[j]) >> 12);
+      VC[e] = RJ[j] + ((oy * E) >> 12) + ((qy * E) >> 12);
       TIN[e] = (h >> 24) > 6 ? 65536 : 0;
-      const int32_t fl = (sinq((int32_t)((((t * (64 + ((h >> 20) & 63))) >> 10) + (h >> 4)) & 1023)) * 40) >> 14;
+      const int32_t fl = (sinq((int32_t)(((((t & 1048575u) * (64 + ((h >> 20) & 63))) >> 10) + (h >> 4)) & 1023)) * 40) >> 14;
       const int32_t jit = (int32_t)((h >> 16) & 31) - 16;
       EYL[e] = (((jit >> 1) + fl + ((sinq((phs + (int32_t)(h & 1023)) & 1023) * amp) >> 20)) * sun) >> 8;
       BJT[e] = (jit * sun) >> 8;
