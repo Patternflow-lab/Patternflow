@@ -244,8 +244,8 @@ function tick(s) {
     else if (y > Y1 - R) { y = Y1 - R; if (v > 0) v = 0; }
     s.bx[i] = x; s.by[i] = y; s.bu[i] = u; s.bv[i] = v;
     if (s.bc[i] > 0) s.bc[i]--;
-    s.bw[i] = s.bw[i] < 6 ? 0 : (s.bw[i] * 238) >> 8;
-    s.bp[i] = (s.bp[i] + 64) & 1023;
+    s.bw[i] = s.bw[i] < 6 ? 0 : (s.bw[i] * 246) >> 8;
+    s.bp[i] = (s.bp[i] + 32) & 1023;
   }
 
   // bodies that touch become one, and the pass runs again until none touch, so a chain joins in one tick
@@ -265,7 +265,7 @@ function tick(s) {
       s.bu[i] = idiv(s.bu[i] * s.bA[i] + s.bu[j] * s.bA[j], A);
       s.bv[i] = idiv(s.bv[i] * s.bA[i] + s.bv[j] * s.bA[j], A);
       s.bA[i] = A; s.bR[i] = radiusOf(A);
-      s.bw[i] = Math.min(56, s.bw[i] + 44); s.bp[i] = 0;
+      s.bw[i] = Math.min(40, s.bw[i] + 32); s.bp[i] = 0;
       s.ba[j] = 0;
       again = 1;
     }
@@ -330,7 +330,7 @@ function burst(s, i, si) {
     setBody(s, j, cx + ((cosq(ang) * off) >> 14), cy + ((sinq(ang) * off) >> 14),
       cu + ((cosq(ang) * speed) >> 14), cv + ((sinq(ang) * speed) >> 14), a);
     s.bc[j] = 18;
-    s.bw[j] = 36;
+    s.bw[j] = 28;
   }
 }
 

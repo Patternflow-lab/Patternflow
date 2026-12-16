@@ -222,7 +222,7 @@ static void burst(int i, int32_t si) {
     setBody(j, cx + ((cosq(ang) * off) >> 14), cy + ((sinq(ang) * off) >> 14),
             cu + ((cosq(ang) * speed) >> 14), cv + ((sinq(ang) * speed) >> 14), a);
     bc[j] = 18;
-    bw[j] = 36;
+    bw[j] = 28;
   }
 }
 
@@ -313,8 +313,8 @@ static void tick() {
     else if (y > Y1 - R) { y = Y1 - R; if (v > 0) v = 0; }
     bx[i] = x; by[i] = y; bu[i] = u; bv[i] = v;
     if (bc[i] > 0) bc[i]--;
-    bw[i] = bw[i] < 6 ? 0 : (bw[i] * 238) >> 8;
-    bp[i] = (bp[i] + 64) & 1023;
+    bw[i] = bw[i] < 6 ? 0 : (bw[i] * 246) >> 8;
+    bp[i] = (bp[i] + 32) & 1023;
   }
 
   for (int again = 1; again;) {
@@ -333,7 +333,7 @@ static void tick() {
       bu[i] = (bu[i] * bA[i] + bu[j] * bA[j]) / A;
       bv[i] = (bv[i] * bA[i] + bv[j] * bA[j]) / A;
       bA[i] = A; bR[i] = radiusOf(A);
-      bw[i] = imin(56, bw[i] + 44); bp[i] = 0;
+      bw[i] = imin(40, bw[i] + 32); bp[i] = 0;
       ba[j] = 0;
       again = 1;
     }
