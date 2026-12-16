@@ -99,8 +99,9 @@ const PW = new Int32Array(256 * 3), PC = new Int32Array(256 * 3);
   const lerp = (a, b, t) => a + (((b - a) * t) >> 8);
   for (let i = 0; i < 256; i++) {
     const t = (SM[i] + i) >> 1;
-    PW[i * 3] = lerp(40, 255, t); PW[i * 3 + 1] = lerp(30, 228, t); PW[i * 3 + 2] = lerp(52, 178, t);
-    PC[i * 3] = lerp(30, 232, t); PC[i * 3 + 1] = lerp(38, 236, t); PC[i * 3 + 2] = lerp(66, 232, t);
+    const u = SM[i];
+    PW[i * 3] = lerp(lerp(58, 188, t), 255, u); PW[i * 3 + 1] = lerp(lerp(50, 156, t), 240, u); PW[i * 3 + 2] = lerp(lerp(66, 146, t), 212, u);
+    PC[i * 3] = lerp(lerp(44, 150, t), 228, u); PC[i * 3 + 1] = lerp(lerp(50, 166, t), 236, u); PC[i * 3 + 2] = lerp(lerp(66, 186, t), 244, u);
   }
 }
 
@@ -208,7 +209,7 @@ export function update(dt, input, params) {
     s.init = 1;
     for (let i = 0; i < 3; i++) s.PH[i] = rnd32() >>> 0;
     s.pb = rnd32() >>> 0; s.pc1 = rnd32() >>> 0; s.pc2 = rnd32() >>> 0; s.pc3 = rnd32() >>> 0;
-    s.ps1 = rnd32() >>> 0; s.ps2 = rnd32() >>> 0; s.pw1 = rnd32() >>> 0; s.pw2 = rnd32() >>> 0; s.pt = rnd32() >>> 0;
+    s.ps1 = rnd32() >>> 0; s.ps2 = rnd32() >>> 0; s.pw1 = rnd32() >>> 0; s.pw2 = rnd32() >>> 0; s.pt = (768 << 22) >>> 0;
     s.gT = 30 + rndi(150);
     for (let t = 0; t < WARM; t++) tick(s);
   }

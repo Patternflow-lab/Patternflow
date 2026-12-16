@@ -97,6 +97,8 @@ static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
 
+static inline int32_t lerp(int32_t a, int32_t b, int32_t t) { return a + (((b - a) * t) >> 8); }
+
 static inline uint32_t rnd32() { return esp_random(); }
 static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd32() >> 16) * (uint32_t)m) >> 16); }
 
@@ -129,12 +131,13 @@ static void tables() {
   }
   for (int i = 0; i < 256; i++) {
     const int32_t t = (SM[i] + i) >> 1;
-    PW[i * 3] = (uint8_t)(40 + (((255 - 40) * t) >> 8));
-    PW[i * 3 + 1] = (uint8_t)(30 + (((228 - 30) * t) >> 8));
-    PW[i * 3 + 2] = (uint8_t)(52 + (((178 - 52) * t) >> 8));
-    PC[i * 3] = (uint8_t)(30 + (((232 - 30) * t) >> 8));
-    PC[i * 3 + 1] = (uint8_t)(38 + (((236 - 38) * t) >> 8));
-    PC[i * 3 + 2] = (uint8_t)(66 + (((232 - 66) * t) >> 8));
+    const int32_t u = SM[i];
+    PW[i * 3] = (uint8_t)lerp(lerp(58, 188, t), 255, u);
+    PW[i * 3 + 1] = (uint8_t)lerp(lerp(50, 156, t), 240, u);
+    PW[i * 3 + 2] = (uint8_t)lerp(lerp(66, 146, t), 212, u);
+    PC[i * 3] = (uint8_t)lerp(lerp(44, 150, t), 228, u);
+    PC[i * 3 + 1] = (uint8_t)lerp(lerp(50, 166, t), 236, u);
+    PC[i * 3 + 2] = (uint8_t)lerp(lerp(66, 186, t), 244, u);
   }
   tabled = true;
 }
@@ -286,7 +289,7 @@ void update(float dt, const InputFrame& input) {
     ps2 = rnd32();
     pw1 = rnd32();
     pw2 = rnd32();
-    pt = rnd32();
+    pt = 768u << 22;
     gT = 30 + rndi(150);
     for (int t = 0; t < WARM; t++) tick();
   }
