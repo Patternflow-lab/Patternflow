@@ -394,7 +394,7 @@ static void tick() {
   now++;
   heat();
   front();
-  if (nLiq >= 600 && touchT > 24) touchT = 24;
+  if (nLiq >= 600 && touchT > 50) touchT = 50;
   if (--touchT <= 0) {
     if (nLiq >= 320) {
       touch(SEEDN[(k2 + 128) >> 8], 256);
@@ -484,12 +484,12 @@ void update(float dt, const InputFrame& input) {
     // the opening: the plate melts about half the pool, then cools it, and a touch lands a second in
     thOn = 1;
     thT = 9999;
-    for (int t = 0; t < 600 && nFr > 1300; t++) { touchT = 99; tick(); }
+    for (int t = 0; t < 600 && nFr > 1100; t++) { touchT = 99; tick(); }
     thOn = 0;
     thT = 9999;
     for (int t = 0; t < 240 && nLiq < 700; t++) { touchT = 99; tick(); }
     thT = 90 + rndi(60);
-    touchT = 30;
+    touchT = 50;
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;

@@ -358,7 +358,7 @@ function tick(s) {
   s.now++;
   heat(s);
   front(s);
-  if (s.nLiq >= 600 && s.touchT > 24) s.touchT = 24;
+  if (s.nLiq >= 600 && s.touchT > 50) s.touchT = 50;
   if (--s.touchT <= 0) {
     if (s.nLiq >= 320) {
       touch(s, SEEDN[(s.k2 + 128) >> 8], 256);
@@ -407,12 +407,12 @@ export function update(dt, input, params) {
     // the opening: the plate melts about half the pool, then cools it, and a touch lands a second in
     s.thOn = 1;
     s.thT = 9999;
-    for (let t = 0; t < 600 && s.nFr > 1300; t++) { s.touchT = 99; tick(s); }
+    for (let t = 0; t < 600 && s.nFr > 1100; t++) { s.touchT = 99; tick(s); }
     s.thOn = 0;
     s.thT = 9999;
     for (let t = 0; t < 240 && s.nLiq < 700; t++) { s.touchT = 99; tick(s); }
     s.thT = 90 + rndi(60);
-    s.touchT = 30;
+    s.touchT = 50;
   }
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
