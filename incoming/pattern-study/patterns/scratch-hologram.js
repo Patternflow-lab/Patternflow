@@ -29,7 +29,7 @@ const NFIG = 8;
 const NS = 6; // figures on the strip at once
 const NA = 440; // arcs for one figure at most
 const SPD = 13; // the strip creeps up this many 256ths of an LED a tick, an LED and a half a second
-const DENS = [40, 64, 92, 120, 150]; // arcs for each LED of a figure's lines, in 256ths
+const DENS = [36, 60, 92, 112, 132]; // arcs for each LED of a figure's lines, in 256ths
 const FLEN = [330, 220, 230, 175, 520, 288, 210, 340]; // how long each figure's lines are, in LEDs
 const DQ = 51200; // the eye's distance, 200 LEDs in Q8
 const KR = 180; // an arc's radius for each LED of depth, in 256ths
@@ -100,6 +100,13 @@ for (let i = 0; i < 256; i++) {
   const up = f, dn = 255 - f;
   const r = [255, dn, 0, 0, up, 255][seg], g = [up, 255, 255, dn, 0, 0][seg], b = [0, 0, up, 255, 255, dn][seg];
   RB[i] = 40 + ((r * 215) >> 8); GB[i] = 40 + ((g * 215) >> 8); BB[i] = 40 + ((b * 215) >> 8);
+}
+// each lamp's colour with the spectrum mixed in, for each step of the spectrum
+const CR = new Uint8Array(1024), CG = new Uint8Array(1024), CB = new Uint8Array(1024);
+for (let k = 0; k < 4; k++) for (let i = 0; i < 256; i++) {
+  CR[k * 256 + i] = (LR[k] * (256 - MIX) + RB[i] * MIX) >> 8;
+  CG[k * 256 + i] = (LG[k] * (256 - MIX) + GB[i] * MIX) >> 8;
+  CB[k * 256 + i] = (LB[k] * (256 - MIX) + BB[i] * MIX) >> 8;
 }
 // light piled up on an LED to the LED's value
 const TMN = 4096;
@@ -294,11 +301,19 @@ function splat(s, i, a, g, k, oy, a3) {
   const gy = s.ay[i] - ((zr * (16384 - cs(a >> 2))) >> 14) + oy;
   const px = gx >> 8, py = gy >> 8;
   if (px < -2 || px > W || py < -2 || py > H) return;
-  const hu = (((a * HS) >> 10) + s.hp[i] + LHUE[k]) & 255;
-  const cr = (LR[k] * (256 - MIX) + RB[hu] * MIX) >> 8;
-  const cg = (LG[k] * (256 - MIX) + GB[hu] * MIX) >> 8;
-  const cb = (LB[k] * (256 - MIX) + BB[hu] * MIX) >> 8;
+  const ci = (k << 8) + ((((a * HS) >> 10) + s.hp[i] + LHUE[k]) & 255);
+  const cr = CR[ci], cg = CG[ci], cb = CB[ci];
   const kb = (((gy >> 6) & 3) * 4 + ((gx >> 6) & 3)) * 16;
+  if (px >= 1 && px <= W - 3 && py >= 1 && py <= H - 3) {
+    let j = ((py - 1) * W + px - 1) * 3;
+    for (let v = 0; v < 4; v++, j += (W - 4) * 3) {
+      for (let u = 0; u < 4; u++, j += 3) {
+        const w = KER[kb + v * 4 + u] * g;
+        a3[j] += (w * cr) >> 13; a3[j + 1] += (w * cg) >> 13; a3[j + 2] += (w * cb) >> 13;
+      }
+    }
+    return;
+  }
   for (let v = 0; v < 4; v++) {
     const y = py - 1 + v;
     if (y < 0 || y >= H) continue;
@@ -321,11 +336,22 @@ function dot(s, i, a, g, k, oy, a3) {
   const gy = s.ay[i] - ((zr * (16384 - cs(a >> 2))) >> 14) + oy;
   const px = gx >> 8, py = gy >> 8;
   if (px < -1 || px >= W || py < -1 || py >= H) return;
-  const hu = (((a * HS) >> 10) + s.hp[i] + LHUE[k]) & 255;
-  const cr = (LR[k] * (256 - MIX) + RB[hu] * MIX) >> 8;
-  const cg = (LG[k] * (256 - MIX) + GB[hu] * MIX) >> 8;
-  const cb = (LB[k] * (256 - MIX) + BB[hu] * MIX) >> 8;
+  const ci = (k << 8) + ((((a * HS) >> 10) + s.hp[i] + LHUE[k]) & 255);
+  const cr = CR[ci], cg = CG[ci], cb = CB[ci];
   const fx = (gx >> 4) & 15, fy = (gy >> 4) & 15;
+  if (px >= 0 && px < W - 1 && py >= 0 && py < H - 1) {
+    const j = (py * W + px) * 3, gl = (16 - fy) * g, gh = fy * g;
+    let w = (16 - fx) * gl;
+    a3[j] += (w * cr) >> 14; a3[j + 1] += (w * cg) >> 14; a3[j + 2] += (w * cb) >> 14;
+    w = fx * gl;
+    a3[j + 3] += (w * cr) >> 14; a3[j + 4] += (w * cg) >> 14; a3[j + 5] += (w * cb) >> 14;
+    const j2 = j + W * 3;
+    w = (16 - fx) * gh;
+    a3[j2] += (w * cr) >> 14; a3[j2 + 1] += (w * cg) >> 14; a3[j2 + 2] += (w * cb) >> 14;
+    w = fx * gh;
+    a3[j2 + 3] += (w * cr) >> 14; a3[j2 + 4] += (w * cg) >> 14; a3[j2 + 5] += (w * cb) >> 14;
+    return;
+  }
   for (let v = 0; v < 2; v++) {
     const y = py + v;
     if (y < 0 || y >= H) continue;
@@ -349,8 +375,8 @@ export function draw(display, params) {
   const fr = s.k4 + 256;
   // how far a glint is drawn out along its arc either way, in 4096ths of a turn, and its steps
   const f3 = (((fr * fr) >> 9) * fr) >> 9;
-  const TL = 24 + ((f3 * 420) >> 9);
-  const tmin = idiv(TL, 6) + 1;
+  const TL = 24 + ((f3 * 376) >> 9);
+  const tmin = idiv(TL, 5) + 1;
   // the glints, each drawn out along its arc by the size of the lamp
   for (let j = 0; j < NS; j++) {
     const oy = s.y[j];

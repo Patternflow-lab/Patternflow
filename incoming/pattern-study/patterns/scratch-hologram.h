@@ -44,7 +44,7 @@ constexpr int NFIG = 8;
 constexpr int NS = 6;
 constexpr int NA = 440;
 constexpr int32_t SPD = 13;
-static const int32_t DENS[5] = {40, 64, 92, 120, 150};
+static const int32_t DENS[5] = {36, 60, 92, 112, 132};
 static const int32_t FLEN[NFIG] = {330, 220, 230, 175, 520, 288, 210, 340};
 constexpr int32_t DQ = 51200;
 constexpr int32_t KR = 180;
@@ -70,6 +70,7 @@ static int32_t AT[257];
 static int32_t KER[256];
 static int32_t RB[256], GB[256], BB[256];
 static uint8_t TM[TMN];
+static uint8_t CR[1024], CG[1024], CB[1024];
 static bool tabled = false;
 
 static int32_t* AX = nullptr;
@@ -135,6 +136,12 @@ static void tables() {
     }
     RB[i] = 40 + ((r * 215) >> 8); GB[i] = 40 + ((g * 215) >> 8); BB[i] = 40 + ((b * 215) >> 8);
   }
+  for (int k = 0; k < 4; k++)
+    for (int i = 0; i < 256; i++) {
+      CR[k * 256 + i] = (uint8_t)((LR[k] * (256 - MIX) + RB[i] * MIX) >> 8);
+      CG[k * 256 + i] = (uint8_t)((LG[k] * (256 - MIX) + GB[i] * MIX) >> 8);
+      CB[k * 256 + i] = (uint8_t)((LB[k] * (256 - MIX) + BB[i] * MIX) >> 8);
+    }
   for (int v = 0; v < TMN; v++) { const int32_t o = (300 * v) / (v + 300); TM[v] = (uint8_t)(o > 255 ? 255 : o); }
   tabled = true;
 }
@@ -340,11 +347,20 @@ static inline void splat(int i, int32_t a, int32_t g, int k, int32_t oy) {
   const int32_t gy = AY[i] - ((zr * (16384 - cs(a >> 2))) >> 14) + oy;
   const int32_t px = gx >> 8, py = gy >> 8;
   if (px < -2 || px > W || py < -2 || py > H) return;
-  const int32_t hu = (((a * HS) >> 10) + HP[i] + LHUE[k]) & 255;
-  const int32_t cr = (LR[k] * (256 - MIX) + RB[hu] * MIX) >> 8;
-  const int32_t cg = (LG[k] * (256 - MIX) + GB[hu] * MIX) >> 8;
-  const int32_t cb = (LB[k] * (256 - MIX) + BB[hu] * MIX) >> 8;
+  const int ci = (k << 8) + ((((a * HS) >> 10) + HP[i] + LHUE[k]) & 255);
+  const int32_t cr = CR[ci], cg = CG[ci], cb = CB[ci];
   const int kb = (((gy >> 6) & 3) * 4 + ((gx >> 6) & 3)) * 16;
+  if (px >= 1 && px <= W - 3 && py >= 1 && py <= H - 3) {
+    int32_t* p = ACC + ((py - 1) * W + px - 1) * 3;
+    const int32_t* kr = KER + kb;
+    for (int v = 0; v < 4; v++, p += (W - 4) * 3) {
+      for (int u = 0; u < 4; u++, p += 3) {
+        const int32_t w = kr[v * 4 + u] * g;
+        p[0] += (w * cr) >> 13; p[1] += (w * cg) >> 13; p[2] += (w * cb) >> 13;
+      }
+    }
+    return;
+  }
   for (int v = 0; v < 4; v++) {
     const int32_t y = py - 1 + v;
     if (y < 0 || y >= H) continue;
@@ -367,11 +383,23 @@ static inline void dot(int i, int32_t a, int32_t g, int k, int32_t oy) {
   const int32_t gy = AY[i] - ((zr * (16384 - cs(a >> 2))) >> 14) + oy;
   const int32_t px = gx >> 8, py = gy >> 8;
   if (px < -1 || px >= W || py < -1 || py >= H) return;
-  const int32_t hu = (((a * HS) >> 10) + HP[i] + LHUE[k]) & 255;
-  const int32_t cr = (LR[k] * (256 - MIX) + RB[hu] * MIX) >> 8;
-  const int32_t cg = (LG[k] * (256 - MIX) + GB[hu] * MIX) >> 8;
-  const int32_t cb = (LB[k] * (256 - MIX) + BB[hu] * MIX) >> 8;
+  const int ci = (k << 8) + ((((a * HS) >> 10) + HP[i] + LHUE[k]) & 255);
+  const int32_t cr = CR[ci], cg = CG[ci], cb = CB[ci];
   const int32_t fx = (gx >> 4) & 15, fy = (gy >> 4) & 15;
+  if (px >= 0 && px < W - 1 && py >= 0 && py < H - 1) {
+    int32_t* p = ACC + (py * W + px) * 3;
+    const int32_t gl = (16 - fy) * g, gh = fy * g;
+    int32_t w = (16 - fx) * gl;
+    p[0] += (w * cr) >> 14; p[1] += (w * cg) >> 14; p[2] += (w * cb) >> 14;
+    w = fx * gl;
+    p[3] += (w * cr) >> 14; p[4] += (w * cg) >> 14; p[5] += (w * cb) >> 14;
+    p += W * 3;
+    w = (16 - fx) * gh;
+    p[0] += (w * cr) >> 14; p[1] += (w * cg) >> 14; p[2] += (w * cb) >> 14;
+    w = fx * gh;
+    p[3] += (w * cr) >> 14; p[4] += (w * cg) >> 14; p[5] += (w * cb) >> 14;
+    return;
+  }
   for (int v = 0; v < 2; v++) {
     const int32_t y = py + v;
     if (y < 0 || y >= H) continue;
@@ -399,8 +427,8 @@ void draw() {
   const int nl = tAge >= 0 ? 4 : 3;
   const int32_t fr = k4 + 256;
   const int32_t f3 = (((fr * fr) >> 9) * fr) >> 9;
-  const int32_t TL = 24 + ((f3 * 420) >> 9);
-  const int32_t tmin = TL / 6 + 1;
+  const int32_t TL = 24 + ((f3 * 376) >> 9);
+  const int32_t tmin = TL / 5 + 1;
   for (int j = 0; j < NS; j++) {
     const int32_t oy = yy[j];
     if (oy < -(80 << 8) || oy > (H + 80) << 8) continue;
