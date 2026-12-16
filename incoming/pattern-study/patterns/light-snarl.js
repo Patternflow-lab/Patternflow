@@ -290,7 +290,7 @@ function tick(s) {
       if ((x >= -2048 || x > ox) && (x <= 18432 || x < ox)) s.DX[i] = dx;
       if ((y >= -2048 || y > oy) && (y <= 34816 || y < oy)) s.DY[i] = dy;
     }
-    if (s.tugN === 0 && rndi(512) < 12 + (r >> 3)) loosen(s, ((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT | 0);
+    if (s.tugN === 0 && rndi(512) < 6 + (r >> 4)) loosen(s, ((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT | 0);
   } else if (r >= 16 && s.dropN === 0 && --s.tugT <= 0) {
     s.tugT = tugGap(r);
     const j = rndi(NN);
@@ -334,7 +334,7 @@ function tick(s) {
   }
 
   // a bulb works loose now and then; a section that was dark comes back flickering
-  if (--s.looseT <= 0) { s.looseT = 900 + rndi(1800); loosen(s, rndi(NS)); }
+  if (--s.looseT <= 0) { s.looseT = 1800 + rndi(2700); loosen(s, rndi(NS)); }
   for (let q = 0; q < NS; q++) {
     if (s.sst[q] === 1 && --s.stt[q] <= 0) { s.sst[q] = 2; s.stt[q] = 24; }
     else if (s.sst[q] === 2 && --s.stt[q] <= 0) s.sst[q] = 0;

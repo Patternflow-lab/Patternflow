@@ -336,7 +336,7 @@ static void tick() {
       if ((x >= -2048 || x > ox) && (x <= 18432 || x < ox)) DX[i] = dx;
       if ((y >= -2048 || y > oy) && (y <= 34816 || y < oy)) DY[i] = dy;
     }
-    if (tugN == 0 && rndi(512) < 12 + (r >> 3)) loosen(((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT);
+    if (tugN == 0 && rndi(512) < 6 + (r >> 4)) loosen(((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT);
   } else if (r >= 16 && dropN == 0 && --tugT <= 0) {
     tugT = tugGap(r);
     const int32_t j = rndi(NN);
@@ -378,7 +378,7 @@ static void tick() {
   }
 
   if (--looseT <= 0) {
-    looseT = 900 + rndi(1800);
+    looseT = 1800 + rndi(2700);
     loosen(rndi(NS));
   }
   for (int q = 0; q < NS; q++) {
