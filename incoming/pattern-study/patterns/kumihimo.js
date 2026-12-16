@@ -140,6 +140,14 @@ const SILK = [
   [78, 26, 70], // aubergine
   [22, 70, 58], // bottle green
 ];
+// each colour's family: blue, red, purple, green, plain, yellow. Two places never wear one family
+// at once, plain apart, so cords side by side always part
+const HUE = [0, 1, 2, 3, 4, 5, 1, 0, 1, 0, 3, 2, 4, 0, 2, 3];
+const clash = (st, s, c) => {
+  if (HUE[c] === 4) return false;
+  for (let k = 0; k < 4; k++) if (k !== s && (HUE[st.from[k]] === HUE[c] || HUE[st.to[k]] === HUE[c])) return true;
+  return false;
+};
 
 let rs = 1;
 const rnd = () => {
@@ -254,8 +262,12 @@ function dye(st) {
         st.hold[s] = rin(50, 160);
       }
     } else if (--st.hold[s] <= 0) {
-      st.to[s] = 4 * s + ((st.from[s] - 4 * s + rin(1, 3)) & 3);
-      st.rate[s] = rin(140, 520);
+      const c = 4 * s + ((st.from[s] - 4 * s + rin(1, 3)) & 3);
+      if (clash(st, s, c)) st.hold[s] = rin(5, 20); // that silk would sit beside its own kind: wait
+      else {
+        st.to[s] = c;
+        st.rate[s] = rin(140, 520);
+      }
     }
     const a = SILK[st.from[s]];
     const b = SILK[st.to[s]];
@@ -278,9 +290,10 @@ export function setup(params) {
   for (let i = 0; i < 8; i++) rnd();
   st.len = rin(1 << 20, 1 << 24);
   // the braid already hanging: its dyes run back through the length that hangs below the point
+  for (let k = 0; k < 4; k++) st.from[k] = st.to[k] = 4; // plain until laid
   for (let k = 0; k < 4; k++) {
-    st.from[k] = 4 * k + (rnd() & 3);
-    st.to[k] = st.from[k];
+    st.from[k] = st.to[k] = 4 * k + (rnd() & 3);
+    for (let t = 0; t < 8 && clash(st, k, st.from[k]); t++) st.from[k] = st.to[k] = 4 * k + (rnd() & 3);
     st.hold[k] = rin(1, 60);
   }
   st.len = (st.len - 120 * 1024) | 0;

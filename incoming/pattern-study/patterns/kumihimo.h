@@ -55,6 +55,7 @@ static const int32_t SILK[16][3] = {
     {242, 124, 156}, {104, 156, 246}, {228, 62, 34},  {32, 168, 192}, {126, 160, 34},  {156, 124, 226},
     {70, 68, 88},    {28, 36, 96},    {78, 26, 70},   {22, 70, 58},
 };
+static const int32_t HUE[16] = {0, 1, 2, 3, 4, 5, 1, 0, 1, 0, 3, 2, 4, 0, 2, 3};
 static const int32_t BEADW[25] = {-1, 0, 0, 0, -1, 0, 300, 250, 180, 0, 0, 250, 220, 150, 0, 0, 180, 150, 100, 0, -1, 0, 0, 0, -1};
 static const int32_t MS[5] = {4, 6, 8, 12, 16};
 
@@ -211,6 +212,13 @@ static int32_t pal[12];
 static int32_t mod3[8 * MMAX];
 static int32_t cxs[2 * MMAX], cyt[2 * MMAX], cdep[2 * MMAX], cdx[2 * MMAX], ccol[2 * MMAX], cord[2 * MMAX];
 
+static bool clash(int s, int32_t c) {
+  if (HUE[c] == 4) return false;
+  for (int k = 0; k < 4; k++)
+    if (k != s && (HUE[dfrom[k]] == HUE[c] || HUE[dto[k]] == HUE[c])) return true;
+  return false;
+}
+
 // the dye along each cord: it holds a colour, then shades into another of its four
 static void dye() {
   for (int s = 0; s < 4; s++) {
@@ -223,8 +231,13 @@ static void dye() {
         dhold[s] = rin(50, 160);
       }
     } else if (--dhold[s] <= 0) {
-      dto[s] = 4 * s + ((dfrom[s] - 4 * s + rin(1, 3)) & 3);
-      drate[s] = rin(140, 520);
+      const int32_t c = 4 * s + ((dfrom[s] - 4 * s + rin(1, 3)) & 3);
+      if (clash(s, c)) {
+        dhold[s] = rin(5, 20);
+      } else {
+        dto[s] = c;
+        drate[s] = rin(140, 520);
+      }
     }
     const int32_t* a = SILK[dfrom[s]];
     const int32_t* b = SILK[dto[s]];
@@ -259,9 +272,10 @@ void setup() {
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   len = rin(1 << 20, 1 << 24);
+  for (int k = 0; k < 4; k++) dfrom[k] = dto[k] = 4;
   for (int k = 0; k < 4; k++) {
-    dfrom[k] = 4 * k + (int32_t)(rnd() & 3u);
-    dto[k] = dfrom[k];
+    dfrom[k] = dto[k] = 4 * k + (int32_t)(rnd() & 3u);
+    for (int t = 0; t < 8 && clash(k, dfrom[k]); t++) dfrom[k] = dto[k] = 4 * k + (int32_t)(rnd() & 3u);
     dhold[k] = rin(1, 60);
   }
   len = (int32_t)((uint32_t)len - 120u * 1024u);
