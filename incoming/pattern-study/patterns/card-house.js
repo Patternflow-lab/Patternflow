@@ -238,14 +238,13 @@ function release(s, i) {
   s.wrho[f] = rndi(1600) - 800;
   s.fph[f] = rndi(1024);
   s.st[i] = 0; s.pair[i] = 0;
-  if (s.kind[i] < 2) s.pair[slot(s, 1 - s.kind[i], s.sk[i], s.sj[i])] = 0;
   // a falling card can knock its neighbours' feet out, the more so the worse the grip
   const g = (s.k3 + 256) >> 1;
   if (s.kind[i] < 2) {
     for (let d = -1; d <= 1; d += 2) {
       const j = s.sj[i] + d;
       if (j < 0 || j >= s.n - s.sk[i]) continue;
-      if (rndi(256) < ((256 - g) * 240) >> 8) {
+      if (rndi(256) < ((256 - g) * (256 - g) * 240) >> 16) {
         const side = rnd32() & 1;
         const t = 2 + rndi(6);
         doom(s, slot(s, side, s.sk[i], j), t);
@@ -283,7 +282,8 @@ function tick(s) {
     if (--s.tm[s.busy] <= 0) {
       const i = s.busy;
       s.st[i] = 1;
-      if (s.kind[i] === 1) { s.pair[i] = 1; s.pair[slot(s, 0, s.sk[i], s.sj[i])] = 1; }
+      const mate = slot(s, 0, s.sk[i], s.sj[i]);
+      if (s.kind[i] === 1 && s.st[mate] === 1) { s.pair[i] = 1; s.pair[mate] = 1; }
       s.busy = -1;
       s.wait = 4 + (s.kind[i] === 2 ? 6 : 0);
       // a shaking hand now and then knocks the house
@@ -303,7 +303,7 @@ function tick(s) {
   else if (!pending && s.busy < 0) {
     for (let i = 0; i < s.ns; i++) {
       if (s.st[i] === 0 && canSet(s, i)) {
-        s.st[i] = 2; s.tm[i] = 14; s.busy = i;
+        s.st[i] = 2; s.tm[i] = 14; s.busy = i; s.pair[i] = 0;
         s.col[i] = s.deck; s.face[i] = rndi(6); if (s.face[i] > 2) s.face[i] = 0;
         const sh = 256 - hand;
         s.jg[i] = ((rndi(2 * 1280 + 1) - 1280) * sh) >> 8;

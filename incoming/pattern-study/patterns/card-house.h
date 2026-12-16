@@ -318,13 +318,12 @@ static void release(int32_t i) {
   fph[f] = rndi(1024);
   st[i] = 0;
   paired[i] = 0;
-  if (kind[i] < 2) paired[slot(1 - kind[i], sk[i], sj[i])] = 0;
   const int32_t g = (k3 + 256) >> 1;
   if (kind[i] < 2) {
     for (int d = -1; d <= 1; d += 2) {
       const int32_t j = sj[i] + d;
       if (j < 0 || j >= nst - sk[i]) continue;
-      if (rndi(256) < (((256 - g) * 240) >> 8)) {
+      if (rndi(256) < (((256 - g) * (256 - g) * 240) >> 16)) {
         const int32_t side = (int32_t)(rnd32() & 1);
         const int32_t t = 2 + rndi(6);
         doom(slot(side, sk[i], j), t);
@@ -364,9 +363,10 @@ static void tick() {
     if (--tm[busy] <= 0) {
       const int32_t i = busy;
       st[i] = 1;
-      if (kind[i] == 1) {
+      const int32_t mate = slot(0, sk[i], sj[i]);
+      if (kind[i] == 1 && st[mate] == 1) {
         paired[i] = 1;
-        paired[slot(0, sk[i], sj[i])] = 1;
+        paired[mate] = 1;
       }
       busy = -1;
       waitT = 4 + (kind[i] == 2 ? 6 : 0);
@@ -392,6 +392,7 @@ static void tick() {
         st[i] = 2;
         tm[i] = 14;
         busy = i;
+        paired[i] = 0;
         col[i] = (int8_t)deck;
         face[i] = (int8_t)rndi(6);
         if (face[i] > 2) face[i] = 0;
