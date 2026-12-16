@@ -80,6 +80,9 @@ static int32_t isqrt(int32_t n) {
 static uint8_t* FIB = nullptr;   // loose floss fibres, W x H
 static uint8_t* dens = nullptr;  // thread laid, MAXC maps
 static uint8_t* fresh = nullptr; // thread still wet
+static int16_t* gxm = nullptr;   // the slope of the thread, across
+static int16_t* gym = nullptr;   // and along
+static bool bulk = false;
 static int16_t* gu = nullptr;   // where each LED sits on its cocoon
 static int16_t* gv = nullptr;
 static uint16_t* gr = nullptr;  // and how far from its middle
@@ -188,6 +191,14 @@ static void newCell(int c) {
   }
   memset(dens + c * MS, 0, MS);
   memset(fresh + c * MS, 0, MS);
+  memset(gxm + c * MS, 0, MS * sizeof(int16_t));
+  memset(gym + c * MS, 0, MS * sizeof(int16_t));
+}
+
+static void grad(int c, int32_t iu, int32_t iv) {
+  const int b = c * MS + iv * MW;
+  gxm[b + iu] = (int16_t)(dens[b + (iu > 0 ? iu - 1 : 0)] - dens[b + (iu < MW - 1 ? iu + 1 : MW - 1)]);
+  gym[b + iu] = (int16_t)(dens[b - (iv > 0 ? MW : 0) + iu] - dens[b + (iv < MH - 1 ? MW : 0) + iu]);
 }
 
 static void layout(int n) {
@@ -247,6 +258,11 @@ static void deposit(int c, int32_t px, int32_t py, int32_t pz, int32_t amt, bool
   d = dens[i + 1] + ((amt * w10) >> 8); dens[i + 1] = (uint8_t)(d > 255 ? 255 : d);
   d = dens[i + MW] + ((amt * w01) >> 8); dens[i + MW] = (uint8_t)(d > 255 ? 255 : d);
   d = dens[i + MW + 1] + ((amt * w11) >> 8); dens[i + MW + 1] = (uint8_t)(d > 255 ? 255 : d);
+  if (!bulk) {
+    const int32_t v1 = iv + 2 < MH ? iv + 2 : MH - 1, u1 = iu + 2 < MW ? iu + 2 : MW - 1;
+    for (int32_t v = iv > 0 ? iv - 1 : 0; v <= v1; v++)
+      for (int32_t u = iu > 0 ? iu - 1 : 0; u <= u1; u++) grad(c, u, v);
+  }
   if (fr) {
     const int32_t g = pz > 0 ? 255 : 110;
     int32_t f;
@@ -362,10 +378,14 @@ static void skipAhead(int c, int32_t p) {
   C.nt = TETH;
   int32_t n = p - 20;
   if (n > C.target) n = C.target;
+  bulk = true;
   for (int32_t i = 0; i < n; i++) {
     runStroke(c, C, 0, 1024, false);
     nextStroke(c, C);
   }
+  bulk = false;
+  for (int32_t v = 0; v < MH; v++)
+    for (int32_t u = 0; u < MW; u++) grad(c, u, v);
   if (C.strokes >= C.target) {
     C.stage = 2;
     C.rest = 14000000 + rndi(22) * 1000000;
@@ -381,6 +401,8 @@ void setup() {
   }
   if (!dens) dens = (uint8_t*)PFMem::alloc(MAXC * MS);
   if (!fresh) fresh = (uint8_t*)PFMem::alloc(MAXC * MS);
+  if (!gxm) gxm = (int16_t*)PFMem::alloc(MAXC * MS * sizeof(int16_t));
+  if (!gym) gym = (int16_t*)PFMem::alloc(MAXC * MS * sizeof(int16_t));
   if (!gu) gu = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
   if (!gv) gv = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
   if (!gr) gr = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
@@ -396,7 +418,7 @@ void setup() {
   oC = 0x1234abcdu;
 }
 
-static bool ready() { return FIB && dens && fresh && gu && gv && gr && gz && wa && wsh && teth; }
+static bool ready() { return FIB && dens && fresh && gxm && gym && gu && gv && gr && gz && wa && wsh && teth; }
 
 static int32_t knob256(float v) { return v < -1.0f ? -256 : v > 1.0f ? 256 : PFMath::ifloor(v * 256.0f); }
 
@@ -612,6 +634,8 @@ void draw() {
   const int16_t* const V16 = gv;
   const uint8_t* const DN = dens;
   const uint8_t* const FR = fresh;
+  const int16_t* const GXM = gxm;
+  const int16_t* const GYM = gym;
   const uint8_t* const WA8 = wa;
   const uint8_t* const WS8 = wsh;
   const int32_t fvk = 30 + ((key * 110) >> 8) + ((back * 150) >> 8);
@@ -627,7 +651,7 @@ void draw() {
       const int32_t lu = (lx * C.ca - ly * C.sa) >> 14, lv = (lx * C.sa + ly * C.ca) >> 14;
       for (; x < xe; x++) {
         const int j = y * W + x;
-        int32_t r = 6, g = 5, b = 4;
+        int32_t r = 0, g = 0, b = 0;
         if (back) {
           const int32_t ddx = x - gx, ddy = y - gy;
           int32_t q = (ddx * ddx + ddy * ddy) >> 4;
@@ -638,7 +662,7 @@ void draw() {
         }
         const int32_t t = T8[j], z = Z8[j], r2 = R16[j];
         if (!(t | z) && r2 >= 4096) {
-          PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+          if (back) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
           continue;
         }
         int32_t fl = (t * cfl) >> 8;
@@ -654,13 +678,11 @@ void draw() {
         if (r2 < 4096) {
           const int32_t u = U16[j], v = V16[j];
           const int32_t iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
-          const int base = cb + iv * MW;
-          const int32_t d = DN[base + iu];
-          const int32_t dl = DN[base + (iu > 0 ? iu - 1 : 0)], dr = DN[base + (iu < 31 ? iu + 1 : 31)];
-          const int32_t du = DN[base - (iv > 0 ? MW : 0) + iu], dd = DN[base + (iv < 63 ? MW : 0) + iu];
+          const int k = cb + iv * MW + iu;
+          const int32_t d = DN[k];
           const int32_t nz = NZ[r2 >> 2];
           int32_t ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
-          ndl += (((dl - dr) * lu + (du - dd) * lv) * 3) >> 11;
+          ndl += ((GXM[k] * lu + GYM[k] * lv) * 3) >> 11;
           ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
           const int32_t rim = 255 - nz;
           const int32_t lit = LA[ndl + 256] + LB[nz];
@@ -687,7 +709,7 @@ void draw() {
             b += (back * ((130 * tr + s2 * gl) >> 8)) >> 8;
           }
           const int32_t sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
-          const int32_t fr = FR[base + iu];
+          const int32_t fr = FR[k];
           const int32_t gv8 = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
           if (gv8) {
             r += gv8;

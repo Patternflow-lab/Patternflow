@@ -96,6 +96,7 @@ const CYCLE = 380; // strokes of a cell's life, for spreading the cells out at t
 function newState() {
   const s = {
     n: 0, cells: [], dens: new Uint8Array(MAXC * MS), fresh: new Uint8Array(MAXC * MS),
+    gx: new Int16Array(MAXC * MS), gy: new Int16Array(MAXC * MS), bulk: false,
     gu: new Int16Array(W * H), gv: new Int16Array(W * H), gr: new Uint16Array(W * H), gz: new Uint8Array(W * H), lkey: -1,
     wa: new Uint8Array(W * H), ws: new Uint8Array(W * H), teth: new Uint8Array(W * H),
     oA: 0x2f1a3c00, oB: 0x71b3e000, oC: 0x1234abcd, first: true,
@@ -122,6 +123,15 @@ function newCell(s, c) {
   }
   s.dens.fill(0, c * MS, (c + 1) * MS);
   s.fresh.fill(0, c * MS, (c + 1) * MS);
+  s.gx.fill(0, c * MS, (c + 1) * MS);
+  s.gy.fill(0, c * MS, (c + 1) * MS);
+}
+
+// the slope of the thread across the map at one cell, for the bump on the shell
+function grad(s, c, iu, iv) {
+  const D = s.dens, b = c * MS + iv * MW;
+  s.gx[b + iu] = D[b + (iu > 0 ? iu - 1 : 0)] - D[b + (iu < MW - 1 ? iu + 1 : MW - 1)];
+  s.gy[b + iu] = D[b - (iv > 0 ? MW : 0) + iu] - D[b + (iv < MH - 1 ? MW : 0) + iu];
 }
 
 function layout(s, n) {
@@ -181,6 +191,10 @@ function deposit(s, c, px, py, pz, amt, fr) {
   d = D[i + 1] + ((amt * w10) >> 8); D[i + 1] = d > 255 ? 255 : d;
   d = D[i + MW] + ((amt * w01) >> 8); D[i + MW] = d > 255 ? 255 : d;
   d = D[i + MW + 1] + ((amt * w11) >> 8); D[i + MW + 1] = d > 255 ? 255 : d;
+  if (!s.bulk) {
+    const v1 = iv + 2 < MH ? iv + 2 : MH - 1, u1 = iu + 2 < MW ? iu + 2 : MW - 1;
+    for (let v = iv > 0 ? iv - 1 : 0; v <= v1; v++) for (let u = iu > 0 ? iu - 1 : 0; u <= u1; u++) grad(s, c, u, v);
+  }
   if (fr) {
     const F = s.fresh, g = pz > 0 ? 255 : 110;
     if (F[i] < ((g * w00) >> 8)) F[i] = (g * w00) >> 8;
@@ -274,7 +288,10 @@ function skipAhead(s, c, p) {
   C.stage = 1; C.fl = 256; C.nt = TETH;
   let n = p - 20;
   if (n > C.target) n = C.target;
+  s.bulk = true;
   for (let i = 0; i < n; i++) { runStroke(s, c, C, 0, 1024, false); nextStroke(s, c, C); }
+  s.bulk = false;
+  for (let v = 0; v < MH; v++) for (let u = 0; u < MW; u++) grad(s, c, u, v);
   if (C.strokes >= C.target) { C.stage = 2; C.rest = 14000000 + rndi(22) * 1000000; C.timer = rndi(C.rest >> 12) << 12; }
 }
 
@@ -497,8 +514,8 @@ export function draw(display, params) {
       const lu = (lx * C.ca - ly * C.sa) >> 14, lv = (lx * C.sa + ly * C.ca) >> 14;
       for (; x < C.x0 + C.w; x++) {
         const j = y * W + x;
-        // behind the cells: a dark room, or the lamp's glow when it stands behind the frame
-        let r = 6, g = 5, b = 4;
+        // behind the cells: a dark room, left unwritten, or the lamp's glow when it stands behind the frame
+        let r = 0, g = 0, b = 0;
         if (back) {
           const ddx = x - gx, ddy = y - gy;
           let q = (ddx * ddx + ddy * ddy) >> 4;
@@ -506,7 +523,10 @@ export function draw(display, params) {
           r = GLR[q]; g = GLG[q]; b = GLB[q];
         }
         const t = T[j], z = GZ[j], r2 = GR[j];
-        if (!(t | z) && r2 >= 4096) { display.setPixel(x, y, r, g, b); continue; }
+        if (!(t | z) && r2 >= 4096) {
+          if (back) display.setPixel(x, y, r, g, b);
+          continue;
+        }
         // floss: tethers and the halo of loose fibres round the shell
         let fl = (t * C.fl) >> 8;
         if (z) fl += (z * C.fl) >> 8;
@@ -519,13 +539,11 @@ export function draw(display, params) {
         if (r2 < 4096) {
           const u = GU[j], v = GV[j];
           const iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
-          const base = c * MS + iv * MW;
-          const d = D[base + iu];
-          const dl = D[base + (iu > 0 ? iu - 1 : 0)], dr = D[base + (iu < 31 ? iu + 1 : 31)];
-          const du = D[base - (iv > 0 ? MW : 0) + iu], dd = D[base + (iv < 63 ? MW : 0) + iu];
+          const k = c * MS + iv * MW + iu;
+          const d = D[k];
           const nz = NZ[r2 >> 2];
           let ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
-          ndl += (((dl - dr) * lu + (du - dd) * lv) * 3) >> 11;
+          ndl += ((s.gx[k] * lu + s.gy[k] * lv) * 3) >> 11;
           ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
           const rim = 255 - nz;
           const lit = LA[ndl + 256] + LB[nz];
@@ -551,7 +569,7 @@ export function draw(display, params) {
             b += (back * ((130 * tr + silk[2] * gl) >> 8)) >> 8;
           }
           const sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
-          const fr = s.fresh[base + iu];
+          const fr = s.fresh[k];
           const gv = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
           if (gv) { r += gv; g += gv; b += (gv * 225) >> 8; }
         }
