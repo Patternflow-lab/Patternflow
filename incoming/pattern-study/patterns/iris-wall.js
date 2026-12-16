@@ -91,9 +91,11 @@ for (let t = 0; t < 256; t++) {
   BRASS[t * 3 + 2] = (((t * t) >> 8) * 60) >> 8;
 }
 
-// per-LED offsets inside an iris's box: distance in Q4 LEDs, angle in 1024ths, and how dark a blade is there
+// per-LED offsets inside an iris's box: distance in Q4 LEDs, angle in 1024ths, how dark a blade is there,
+// and on each row of the box the run of LEDs inside the ring
 function offsets(B, RH) {
   const R = new Int32Array(B * B), A = new Int32Array(B * B), S = new Int32Array(B * B);
+  const X0 = new Int32Array(B), X1 = new Int32Array(B);
   for (let by = 0; by < B; by++) for (let bx = 0; bx < B; bx++) {
     const dx = 2 * bx + 1 - B, dy = 2 * by + 1 - B; // half LEDs
     R[by * B + bx] = isqrt((dx * dx + dy * dy) * 64);
@@ -102,7 +104,12 @@ function offsets(B, RH) {
     A[by * B + bx] = best;
     S[by * B + bx] = 300 - idiv(R[by * B + bx] * 100, RH);
   }
-  return { R, A, S };
+  for (let by = 0; by < B; by++) {
+    let a = B, b = 0;
+    for (let bx = 0; bx < B; bx++) if (R[by * B + bx] < RH) { if (bx < a) a = bx; b = bx + 1; }
+    X0[by] = a; X1[by] = a < b ? b : a;
+  }
+  return { R, A, S, X0, X1 };
 }
 const OB = offsets(16, BIG.RH), OS = offsets(8, SML.RH);
 // the hole's edge in each blade's span, by angle across the span, for the blade count drawn last
@@ -127,7 +134,8 @@ function newState() {
     // this frame's sky
     thr: 150, cg: 700, cdark: 150, gold: 0, sx: 0, sy: 0, sv: 0,
     GR: new Int32Array(17 * 33), GG: new Int32Array(17 * 33), GB: new Int32Array(17 * 33),
-    BG: new Uint8Array(NPX * 3), FB: new Int32Array(NPX * 3),
+    VR: new Int32Array(H * 17), VG: new Int32Array(H * 17), VB: new Int32Array(H * 17),
+    BG: new Uint8Array(NPX * 3), FB: new Uint8Array(NPX * 3),
   };
   let k = 0;
   for (let j = 0; j < 8; j++) for (let i = 0; i < 4; i++) { s.cx[k] = 8 + 16 * i; s.cy[k] = 8 + 16 * j; s.big[k] = 1; k++; }
@@ -315,19 +323,30 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
 
-// the sky on a grid four LEDs apart, from the latest tick
+// the sky on a grid four LEDs apart, from the latest tick, and down each of its columns to every LED row
 function skyGrid(s) {
+  const GR = s.GR, GG = s.GG, GB = s.GB;
   let g = 0;
   for (let gy = 0; gy < 33; gy++) for (let gx = 0; gx < 17; gx++) {
     sky(s, gx * 4, gy * 4);
-    s.GR[g] = SR; s.GG[g] = SG; s.GB[g] = SB; g++;
+    GR[g] = SR; GG[g] = SG; GB[g] = SB; g++;
+  }
+  let v = 0;
+  for (let y = 0; y < H; y++) {
+    const f = ((2 * y + 1) & 7) * 32, g0 = ((2 * y + 1) >> 3) * 17;
+    for (let gx = 0; gx < 17; gx++, v++) {
+      const a = g0 + gx, b = a + 17;
+      s.VR[v] = GR[a] + (((GR[b] - GR[a]) * f) >> 8);
+      s.VG[v] = GG[a] + (((GG[b] - GG[a]) * f) >> 8);
+      s.VB[v] = GB[a] + (((GB[b] - GB[a]) * f) >> 8);
+    }
   }
 }
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const s = params.st;
-  const FB = s.FB, BG = s.BG, GR = s.GR, GG = s.GG, GB = s.GB;
+  const FB = s.FB, BG = s.BG, VR = s.VR, VG = s.VG, VB = s.VB;
   for (let i = 0; i < NPX * 3; i++) FB[i] = BG[i];
   skyGrid(s);
   const n = s.nb;
@@ -342,16 +361,14 @@ export function draw(display, params) {
     const ri = T.RMIN + (((T.RMAX - T.RMIN) * s.o[i]) >> 12);
     const th = s.rot[i] + ((s.o[i] * tw) >> 12);
     const x0 = s.cx[i] - hb, y0 = s.cy[i] - hb;
+    // every box lies inside the panel; the ring and the plate round it were drawn at load
     for (let by = 0; by < B; by++) {
       const y = y0 + by;
-      if (y < 0 || y >= H) continue;
-      const fyq = ((2 * y + 1) & 7) * 32, gy = (2 * y + 1) >> 3;
-      for (let bx = 0; bx < B; bx++) {
+      const vy = y * 17;
+      for (let bx = O.X0[by], bx1 = O.X1[by]; bx < bx1; bx++) {
         const x = x0 + bx;
-        if (x < 0 || x >= W) continue;
         const e = by * B + bx;
         const rq = O.R[e];
-        if (rq >= T.RH) continue; // the ring and the plate, drawn at load
         const q = (y * W + x) * 3;
         const a = O.A[e];
         const an = (a - th) * n;
@@ -371,16 +388,15 @@ export function draw(display, params) {
         }
         if (cov > 0) {
           // the sky through the hole
-          const fx = ((2 * x + 1) & 7) * 32, gx = (2 * x + 1) >> 3;
-          const g0 = gy * 17 + gx, g1 = g0 + 17;
-          const r0 = GR[g0] + (((GR[g0 + 1] - GR[g0]) * fx) >> 8), r1 = GR[g1] + (((GR[g1 + 1] - GR[g1]) * fx) >> 8);
-          const c0 = GG[g0] + (((GG[g0 + 1] - GG[g0]) * fx) >> 8), c1 = GG[g1] + (((GG[g1 + 1] - GG[g1]) * fx) >> 8);
-          const b0 = GB[g0] + (((GB[g0 + 1] - GB[g0]) * fx) >> 8), b1 = GB[g1] + (((GB[g1 + 1] - GB[g1]) * fx) >> 8);
-          const kr = r0 + (((r1 - r0) * fyq) >> 8), kg = c0 + (((c1 - c0) * fyq) >> 8), kb = b0 + (((b1 - b0) * fyq) >> 8);
+          const fx = ((2 * x + 1) & 7) * 32, v0 = vy + ((2 * x + 1) >> 3);
+          const kr = VR[v0] + (((VR[v0 + 1] - VR[v0]) * fx) >> 8);
+          const kg = VG[v0] + (((VG[v0 + 1] - VG[v0]) * fx) >> 8);
+          const kb = VB[v0] + (((VB[v0 + 1] - VB[v0]) * fx) >> 8);
           r += ((kr - r) * cov) >> 8; g += ((kg - g) * cov) >> 8; b += ((kb - b) * cov) >> 8;
           if (cov === 256 && x === sxl && y === syl) { sunI = i; sunTh = th; }
         }
-        FB[q] = r; FB[q + 1] = g; FB[q + 2] = b;
+        // every later add is light, so the frame saturates at 255 as it goes
+        FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = b > 255 ? 255 : b;
       }
     }
   }
@@ -415,12 +431,13 @@ export function draw(display, params) {
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const q = (y * W + x) * 3;
-    display.setPixel(x, y, clamp(FB[q], 0, 255), clamp(FB[q + 1], 0, 255), clamp(FB[q + 2], 0, 255));
+    display.setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
   }
 }
 
 function splat(FB, x, y, v) {
   if (x < 0 || y < 0 || x >= W || y >= H || v <= 0) return;
   const q = (y * W + x) * 3;
-  FB[q] += v; FB[q + 1] += (v * 244) >> 8; FB[q + 2] += (v * 214) >> 8;
+  const r = FB[q] + v, g = FB[q + 1] + ((v * 244) >> 8), b = FB[q + 2] + ((v * 214) >> 8);
+  FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = b > 255 ? 255 : b;
 }

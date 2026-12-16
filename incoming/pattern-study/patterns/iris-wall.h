@@ -68,16 +68,20 @@ static int16_t ALPHA[513];
 static uint8_t BLADE[1024];
 static uint8_t STEEL[256 * 3], BRASS[256 * 3];
 static int16_t OBR[256], OBA[256], OBS[256], OSR[64], OSA[64], OSS[64];
+static int8_t OBX0[16], OBX1[16], OSX0[8], OSX1[8];
 static int32_t RCN[1024];
 static int32_t rcn = 0;
 static uint8_t RIM[1024];
 static bool tabled = false;
 
 static uint8_t* BG = nullptr;
-static int16_t* FB = nullptr;
+static uint8_t* FB = nullptr;
 static int16_t* GR = nullptr;
 static int16_t* GG = nullptr;
 static int16_t* GB = nullptr;
+static int16_t* VR = nullptr;
+static int16_t* VG = nullptr;
+static int16_t* VB = nullptr;
 
 static uint8_t PERM[256];
 static int32_t cx[NI], cy[NI];
@@ -114,7 +118,7 @@ static int32_t isqrt(int32_t v) {
 static inline uint32_t rnd32() { return esp_random(); }
 static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd32() >> 16) * (uint32_t)m) >> 16); }
 
-static void offsets(int B, int32_t RH, int16_t* R, int16_t* A, int16_t* S) {
+static void offsets(int B, int32_t RH, int16_t* R, int16_t* A, int16_t* S, int8_t* X0, int8_t* X1) {
   for (int by = 0; by < B; by++)
     for (int bx = 0; bx < B; bx++) {
       const int32_t dx = 2 * bx + 1 - B, dy = 2 * by + 1 - B;
@@ -130,6 +134,16 @@ static void offsets(int B, int32_t RH, int16_t* R, int16_t* A, int16_t* S) {
       A[by * B + bx] = (int16_t)best;
       S[by * B + bx] = (int16_t)(300 - (R[by * B + bx] * 100) / RH);
     }
+  for (int by = 0; by < B; by++) {
+    int a = B, b = 0;
+    for (int bx = 0; bx < B; bx++)
+      if (R[by * B + bx] < RH) {
+        if (bx < a) a = bx;
+        b = bx + 1;
+      }
+    X0[by] = (int8_t)a;
+    X1[by] = (int8_t)(a < b ? b : a);
+  }
 }
 
 static void tables() {
@@ -165,8 +179,8 @@ static void tables() {
     BRASS[t * 3 + 1] = (uint8_t)((t * 176) >> 8);
     BRASS[t * 3 + 2] = (uint8_t)((((t * t) >> 8) * 60) >> 8);
   }
-  offsets(16, TRH[1], OBR, OBA, OBS);
-  offsets(8, TRH[0], OSR, OSA, OSS);
+  offsets(16, TRH[1], OBR, OBA, OBS, OBX0, OBX1);
+  offsets(8, TRH[0], OSR, OSA, OSS, OSX0, OSX1);
   for (int a = 0; a < 1024; a++) RIM[a] = (uint8_t)(120 + ((-sinq(a + 128) * 100) >> 14));
   tabled = true;
 }
@@ -371,14 +385,17 @@ static void reset() {
 void setup() {
   if (!tabled) tables();
   if (!BG) BG = (uint8_t*)PFMem::alloc(NPX * 3);
-  if (!FB) FB = (int16_t*)PFMem::alloc(NPX * 3 * 2);
+  if (!FB) FB = (uint8_t*)PFMem::alloc(NPX * 3);
   if (!GR) GR = (int16_t*)PFMem::alloc(GN * 2);
   if (!GG) GG = (int16_t*)PFMem::alloc(GN * 2);
   if (!GB) GB = (int16_t*)PFMem::alloc(GN * 2);
-  if (BG && FB && GR && GG && GB) reset();
+  if (!VR) VR = (int16_t*)PFMem::alloc(H * GW * 2);
+  if (!VG) VG = (int16_t*)PFMem::alloc(H * GW * 2);
+  if (!VB) VB = (int16_t*)PFMem::alloc(H * GW * 2);
+  if (BG && FB && GR && GG && GB && VR && VG && VB) reset();
 }
 
-static bool ready() { return BG && FB && GR && GG && GB; }
+static bool ready() { return BG && FB && GR && GG && GB && VR && VG && VB; }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t q = PFMath::ifloor(v * 256.0f);
@@ -430,7 +447,7 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// the sky on a grid four LEDs apart, from the latest tick
+// the sky on a grid four LEDs apart, from the latest tick, and down each of its columns to every LED row
 static void skyGrid() {
   int g = 0;
   for (int gy = 0; gy < GH; gy++)
@@ -441,14 +458,27 @@ static void skyGrid() {
       GB[g] = (int16_t)SB;
       g++;
     }
+  int v = 0;
+  for (int y = 0; y < H; y++) {
+    const int32_t f = ((2 * y + 1) & 7) * 32;
+    const int g0 = ((2 * y + 1) >> 3) * GW;
+    for (int gx = 0; gx < GW; gx++, v++) {
+      const int a = g0 + gx, b = a + GW;
+      VR[v] = (int16_t)(GR[a] + (((GR[b] - GR[a]) * f) >> 8));
+      VG[v] = (int16_t)(GG[a] + (((GG[b] - GG[a]) * f) >> 8));
+      VB[v] = (int16_t)(GB[a] + (((GB[b] - GB[a]) * f) >> 8));
+    }
+  }
 }
+
+static inline uint8_t sat(int32_t v) { return (uint8_t)(v > 255 ? 255 : v); }
 
 static inline void splat(int32_t x, int32_t y, int32_t v) {
   if (x < 0 || y < 0 || x >= W || y >= H || v <= 0) return;
   const int q = (y * W + x) * 3;
-  FB[q] += v;
-  FB[q + 1] += (v * 244) >> 8;
-  FB[q + 2] += (v * 214) >> 8;
+  FB[q] = sat(FB[q] + v);
+  FB[q + 1] = sat(FB[q + 1] + ((v * 244) >> 8));
+  FB[q + 2] = sat(FB[q + 2] + ((v * 214) >> 8));
 }
 
 void draw() {
@@ -457,7 +487,12 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int i = 0; i < NPX * 3; i++) FB[i] = BG[i];
+  {
+    // a word at a time: both buffers come from PFMem, which hands out aligned blocks
+    const uint32_t* src = (const uint32_t*)BG;
+    uint32_t* dst = (uint32_t*)FB;
+    for (int i = 0; i < NPX * 3 / 4; i++) dst[i] = src[i];
+  }
   skyGrid();
   const int32_t n = nb;
   const int32_t tw = 512 / n;
@@ -473,20 +508,20 @@ void draw() {
     const int16_t* OR = bi ? OBR : OSR;
     const int16_t* OA = bi ? OBA : OSA;
     const int16_t* OS = bi ? OBS : OSS;
-    const int32_t B = TB[bi], hb = B >> 1, RH = TRH[bi];
+    const int8_t* X0 = bi ? OBX0 : OSX0;
+    const int8_t* X1 = bi ? OBX1 : OSX1;
+    const int32_t B = TB[bi], hb = B >> 1;
     const int32_t ri = TRMIN[bi] + (((TRMAX[bi] - TRMIN[bi]) * o[i]) >> 12);
     const int32_t th = rot[i] + ((o[i] * tw) >> 12);
     const int32_t x0 = cx[i] - hb, y0 = cy[i] - hb;
+    // every box lies inside the panel; the ring and the plate round it were drawn at load
     for (int32_t by = 0; by < B; by++) {
       const int32_t y = y0 + by;
-      if (y < 0 || y >= H) continue;
-      const int32_t fyq = ((2 * y + 1) & 7) * 32, gy = (2 * y + 1) >> 3;
-      for (int32_t bx = 0; bx < B; bx++) {
+      const int vy = y * GW;
+      for (int32_t bx = X0[by], bx1 = X1[by]; bx < bx1; bx++) {
         const int32_t x = x0 + bx;
-        if (x < 0 || x >= W) continue;
         const int e = by * B + bx;
         const int32_t rq = OR[e];
-        if (rq >= RH) continue;  // the ring and the plate, drawn at load
         const int q = (y * W + x) * 3;
         const int32_t a = OA[e];
         const int32_t an = (a - th) * n;
@@ -510,12 +545,11 @@ void draw() {
         }
         if (cov > 0) {
           // the sky through the hole
-          const int32_t fx = ((2 * x + 1) & 7) * 32, gx = (2 * x + 1) >> 3;
-          const int g0 = gy * GW + gx, g1 = g0 + GW;
-          const int32_t r0 = GR[g0] + (((GR[g0 + 1] - GR[g0]) * fx) >> 8), r1 = GR[g1] + (((GR[g1 + 1] - GR[g1]) * fx) >> 8);
-          const int32_t c0 = GG[g0] + (((GG[g0 + 1] - GG[g0]) * fx) >> 8), c1 = GG[g1] + (((GG[g1 + 1] - GG[g1]) * fx) >> 8);
-          const int32_t b0 = GB[g0] + (((GB[g0 + 1] - GB[g0]) * fx) >> 8), b1 = GB[g1] + (((GB[g1 + 1] - GB[g1]) * fx) >> 8);
-          const int32_t kr = r0 + (((r1 - r0) * fyq) >> 8), kg = c0 + (((c1 - c0) * fyq) >> 8), kb = b0 + (((b1 - b0) * fyq) >> 8);
+          const int32_t fx = ((2 * x + 1) & 7) * 32;
+          const int v0 = vy + ((2 * x + 1) >> 3);
+          const int32_t kr = VR[v0] + (((VR[v0 + 1] - VR[v0]) * fx) >> 8);
+          const int32_t kg = VG[v0] + (((VG[v0 + 1] - VG[v0]) * fx) >> 8);
+          const int32_t kb = VB[v0] + (((VB[v0 + 1] - VB[v0]) * fx) >> 8);
           r += ((kr - r) * cov) >> 8;
           gg += ((kg - gg) * cov) >> 8;
           b += ((kb - b) * cov) >> 8;
@@ -524,9 +558,10 @@ void draw() {
             sunTh = th;
           }
         }
-        FB[q] = (int16_t)r;
-        FB[q + 1] = (int16_t)gg;
-        FB[q + 2] = (int16_t)b;
+        // every later add is light, so the frame saturates at 255 as it goes
+        FB[q] = sat(r);
+        FB[q + 1] = sat(gg);
+        FB[q + 2] = sat(b);
       }
     }
   }
@@ -563,7 +598,7 @@ void draw() {
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       const int q = (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, (uint8_t)clampi(FB[q], 0, 255), (uint8_t)clampi(FB[q + 1], 0, 255), (uint8_t)clampi(FB[q + 2], 0, 255));
+      PFCanvas::setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
     }
   PFCanvas::present();
 }
