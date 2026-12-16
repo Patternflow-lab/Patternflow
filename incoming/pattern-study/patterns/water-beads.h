@@ -10,14 +10,19 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer, and every table is built from integers so the
-// JavaScript builds the same ones. A frame moves at most 160 beads, pushes
-// every pressed pair apart twice (a square root and two divisions a pair),
-// and then draws in three passes over each bead's own box: its coloured
-// shadow and focus onto a copy of the dish, its depth r^2 - d^2 into a
-// buffer that keeps the deepest bead and the runner-up at each LED, and then
-// one shade per LED: the dish seen through that bead's lens, tinted, its
-// rim, seam and glint. No libm call runs after setup(), nothing is allocated
-// after it, and the statics stay under 20 KB.
+// JavaScript builds the same ones. A frame moves at most 160 beads, kept
+// sorted by height, and pushes every pressed pair apart twice by
+// 1 - d^2/(r1+r2)^2, with no square root and one division a pair. It draws
+// in three passes. Each bead stamps its coloured shadow and focus onto a
+// copy of the dish, from 16 rings of r^2. Each bead writes its depth
+// r^2 - d^2 into a buffer that keeps the deepest bead and the runner-up at
+// each LED, and nothing clears that buffer: the first bead to reach an LED
+// sets it. Then one shade per LED: the dish seen through that bead's lens,
+// the light at that place on a bead from a 64 x 64 table, the bead's tint
+// and rim from its own 16 rings, the seam. Along a row the shade adds to
+// dx * iv and dx * lens while the bead stays the same; the JavaScript works
+// each LED out whole and gets the same values. No libm call runs after
+// setup(), nothing is allocated after it, and the statics are 25.8 KB.
 
 #pragma once
 #include <Arduino.h>
