@@ -13,7 +13,7 @@
 //
 // Knob 1: Sweep. How the hand moves the lamp. At -1 it holds the lamp still for six seconds at a time and moves it a short way, so the tree shows mostly when the eye jumps or blinks; at the opening it strokes the lamp back and forth about once a second, a few LEDs each way, and now and then rests; at 1 it shakes the lamp in quick wide strokes with a tremor, so the tree stands sharp nearly all the time, doubled into a dark line and its pale ghost.
 // Knob 2: Vessels. How much of the tree there is. At 0 only the four arcades bending round the centre of gaze and the four trunks up and down the side; each step adds a generation of branches off them, and at 4 the twigs reach in to the rim of the clear centre and out to the edges.
-// Knob 3: Linger. How long the eye takes to forget. At -1 a fifth of a second, so only the edges that are moving flash up thin; at the opening most of a second; at 1 four seconds, so the tree drags long ghosts and several copies stand at once. The eye's afterimage of the light itself lasts five times as long: where the lamp has shone a while the field dims and cools, and where it has just arrived it flares.
+// Knob 3: Linger. How long the eye takes to forget, and how much of a still tree it never forgets. At -1 a fifth of a second and nearly all of it, so only the edges that are moving flash up thin; at the opening most of a second, with a faint trace of the tree left; at 1 four seconds and half the tree left, so the tree drags long ghosts and several copies stand at once. The eye's afterimage of the light itself lasts five times as long: where the lamp has shone a while the field dims and cools, and where it has just arrived it flares.
 // Knob 4: Lamp. What the light is. At -1 a candle, the field a deep red and only the thick vessels show; at the opening a white torch, warm white where it comes in and rose farther off, with the white cells just showing; at 1 a blue lamp, where blood swallows the light, the shadows go darkest, the yellow of the macula shows as a dim spot at the centre and the white cells run round it as bright specks with dark tails, faster on every beat of the heart.
 //
 // The picture. The panel is the eye's own view of its retina. The centre of gaze sits a little above the middle and right of it, a clear oval with no vessels in it. The vessels come in from the optic disc at the left edge. Two arcades over the top and two under the bottom bend round the centre and stop short of a seam on the right that the branches from above and below never cross, trunks run up and down the left side, and branches off them reach in toward the centre and out to the edges. None of it is seen directly. The lamp lights the retina brightest where its light comes in and falls off across the field, white there and redder farther away as blood takes the blue and the green out of it, and the vessels throw their shadows on the cells behind them.
@@ -117,7 +117,7 @@ for (let f = 0; f <= 256; f++) SM[f] = (f * f * (768 - 2 * f)) >> 16;
 const CANDLE = [255, 120, 40], TORCH = [255, 240, 222], BLUE = [64, 120, 255];
 // the most the panel shows
 const PEAK = 205;
-// the part of a still shadow the eye never quite forgets, Q8
+// the part of a still shadow the eye never quite forgets, Q8, at the opening; Linger takes it from 16 to 128
 const RES = 72;
 // how hard the eye's tiredness of the light shows, Q8
 const KA = 300;
@@ -489,6 +489,7 @@ function paint(s) {
   if (btx !== s.btx || bty !== s.bty) { scroll(s.B, BW, BH, btx - s.btx, bty - s.bty); s.btx = btx; s.bty = bty; }
   ramp(s);
   const k4 = s.k4;
+  const tgtk = 256 - (RES + ((s.k3 * 56) >> 8)); // the longer the eye lingers, the more of a still tree it keeps
   const blue = k4 > 0 ? k4 : 0;
   const gD = 330 + ((blue * 80) >> 8) - (k4 < 0 ? (-k4 * 90) >> 8 : 0), gB = 150;
   // the vessels swell on the beat
@@ -562,13 +563,13 @@ function paint(s) {
       let S = (V[o] * w00 + V[o + 1] * w01 + V[o + VW] * w10 + V[o + VW + 1] * w11) >> 16;
       S = (S * sw) >> 8;
       let a = A[i];
-      if (a === FREE) a = S * (256 - RES); // retina just come into view: used to its shadow already
+      if (a === FREE) a = S * tgtk; // retina just come into view: used to its shadow already
       const c = S - (a >> 8);
       let m = c > 0 ? 256 - ((c * gD) >> 8) : 256 + ((-c * gB) >> 8);
       m = clamp(m, 24, 400);
       m = (m * open) >> 8;
       // remember: toward this shadow, or toward none in the dark
-      const tgt = lr > 128 ? 0 : S * (256 - RES);
+      const tgt = lr > 128 ? 0 : S * tgtk;
       A[i] = clamp(a + (((tgt - a) * fo) >> 12), 0, 65535);
       const dx = (x << 4) - ex4;
       const d2 = (dx * dx + fy2) >> 8;

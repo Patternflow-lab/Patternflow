@@ -632,7 +632,7 @@ static void paint() {
       const int32_t dxl = (x << 4) - ex4;
       DX2[x] = dxl * dxl;
     }
-  const int32_t tgtk = 256 - RES;
+  const int32_t tgtk = 256 - (RES + ((k3 * 56) >> 8)); // the longer the eye lingers, the more of a still tree it keeps
   for (int y = 0; y < H; y++) {
     const int32_t lr = clampi(((lidY - (y << 8)) * 43) >> 8, 0, 256);
     const int32_t fy2 = ((y << 4) - ey4) * ((y << 4) - ey4);
