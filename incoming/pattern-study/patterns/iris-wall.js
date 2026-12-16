@@ -16,11 +16,11 @@
 // Knob 3: Lag. How slowly an iris feels the light and how slowly its motor turns. At -1 the holes follow the clouds edge for edge; at the opening they trail them by a moment; at 1 they lag far behind and swing past where they should stop, so the wall carries a wake of the clouds that have already gone.
 // Knob 4: Sky. The weather behind the wall. At -1 a clear deep blue with a few small bright clouds and a hard sun, so most holes are small; at the opening, 0.06, broken cumulus; at 1 a low grey overcast with darker rolls in it, the holes wide open, and only now and then a bright gap.
 //
-// The picture. The wall is seen square on from inside, a dark graphite plate with thirty-two large irises in a grid and twenty-one small ones between them, each in a brass ring. Through every hole the sky behind shows: a blue that pales toward the bottom, clouds that drift across it lit white on their thin edges and grey in their cores, and the sun on a long slow path that takes it across the wall and off it again. The blades are brushed brass, each shaded from its trailing edge to its leading one so an iris reads as a pinwheel, and the hole turns a little as it opens. Light from the sky catches the inner edge of the blades.
+// The picture. The wall is seen square on from inside, a dark graphite plate with thirty-two large irises in a grid and twenty-one small ones between them, each in a brass ring. Through every hole the sky behind shows: a blue that pales toward the bottom, clouds that drift across it lit white on their thin edges and grey in their cores, and the sun on a slow looping path that keeps it on the wall. The blades are brushed brass, each shaded from its trailing edge to its leading one so an iris reads as a pinwheel, and the hole turns a little as it opens. Light from the sky catches the inner edge of the blades.
 //
 // The loop. Each iris measures the light it passes, the sky's brightness at its centre times its open area, through two smoothing stages, and turns its motor by the gap between that and its set point, which differs a little from iris to iris. With Squint below the middle it also turns toward the outside brightness itself. The motor has a top speed. Now and then one iris sticks for a few seconds and then snaps to where it should be.
 //
-// Time. Three layers of cloud drift at 2.2, 3.0 and 4.1 LEDs a second in directions a few degrees apart, so the clouds change shape as they go, and the wind slowly veers. The cloud cover breathes on 98- and 153-second swells, the sun crosses on 358- and 268-second paths, and the light goes golden for part of a 537-second swing. The first update runs fifteen seconds of the loop so the wall opens settled.
+// Time. Three layers of cloud drift at 2.2, 3.0 and 4.1 LEDs a second in directions a few degrees apart, so the clouds change shape as they go, and the wind slowly veers. The cloud cover breathes on 98- and 153-second swells, the sun loops over the wall on 215- and 134-second paths, and the light goes golden for part of a 537-second swing. The first update runs fifteen seconds of the loop so the wall opens settled.
 //
 // The device twin, iris-wall.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -220,8 +220,8 @@ function weather(s) {
   s.cdark = 150 + ((k4 * 70) >> 8);
   const gs = sinq(s.aG >> 20);
   s.gold = gs > 0 ? (gs * gs) >> 20 : 0;
-  s.sx = (32 << 8) + ((sinq(s.aX >> 20) * 56) >> 6);
-  s.sy = (50 << 8) + ((sinq(s.aY >> 20) * 96) >> 6);
+  s.sx = (32 << 8) + ((sinq(s.aX >> 20) * 24) >> 6);
+  s.sy = (64 << 8) + ((sinq(s.aY >> 20) * 54) >> 6);
   const sc = clamp((cover(s, s.sx >> 8, s.sy >> 8) * s.cg) >> 8, 0, 255);
   s.sv = 255 - ((sc * 235) >> 8);
 }
@@ -241,8 +241,8 @@ function drift(s, us) {
   s.aW = (s.aW + us) & 1073741823;
   s.aC1 = (s.aC1 + us * 11) & 1073741823;
   s.aC2 = (s.aC2 + us * 7) & 1073741823;
-  s.aX = (s.aX + us * 3) & 1073741823;
-  s.aY = (s.aY + us * 4) & 1073741823;
+  s.aX = (s.aX + us * 5) & 1073741823;
+  s.aY = (s.aY + us * 8) & 1073741823;
   s.aG = (s.aG + us * 2) & 1073741823;
 }
 
@@ -314,7 +314,7 @@ export function update(dt, input, params) {
     }
     s.jamT = 120 + rndi(300);
     // the sun starts high on the wall and to the right, coming out from behind a cloud
-    s.aX = 10 << 20; s.aY = 933 << 20; s.aG = 700 << 20; s.aW = 100 << 20;
+    s.aX = 66 << 20; s.aY = 799 << 20; s.aG = 700 << 20; s.aW = 100 << 20;
     for (let t = 0; t < WARM; t++) tick(s);
   }
   let us = Math.round(dt * 1e6);
@@ -352,9 +352,6 @@ export function draw(display, params) {
   const n = s.nb;
   const tw = idiv(512, n);
   if (rcn !== n) { rcn = n; for (let u = 0; u < 1024; u++) RCN[u] = cosq(idiv(u - 512, n)); }
-  // the sun, when it sits behind a hole
-  let sunI = -1, sunTh = 0;
-  const sxl = s.sx >> 8, syl = s.sy >> 8;
   for (let i = 0; i < NI; i++) {
     const T = s.big[i] ? BIG : SML, O = s.big[i] ? OB : OS;
     const B = T.B, hb = B >> 1;
@@ -393,27 +390,38 @@ export function draw(display, params) {
           const kg = VG[v0] + (((VG[v0 + 1] - VG[v0]) * fx) >> 8);
           const kb = VB[v0] + (((VB[v0 + 1] - VB[v0]) * fx) >> 8);
           r += ((kr - r) * cov) >> 8; g += ((kg - g) * cov) >> 8; b += ((kb - b) * cov) >> 8;
-          if (cov === 256 && x === sxl && y === syl) { sunI = i; sunTh = th; }
         }
         // every later add is light, so the frame saturates at 255 as it goes
         FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = b > 255 ? 255 : b;
       }
     }
   }
-  // the sun's disc and its star, when a hole shows it
-  if (sunI >= 0) {
+  // the iris the sun sits behind: the nearest whose housing it is inside
+  let sunI = -1, sd2 = 0;
+  for (let i = 0; i < NI; i++) {
+    const T = s.big[i] ? BIG : SML;
+    const dx = (s.cx[i] << 4) - (s.sx >> 4), dy = (s.cy[i] << 4) - (s.sy >> 4);
+    const d2 = dx * dx + dy * dy; // Q4 LEDs squared
+    if (d2 < T.RH * T.RH && (sunI < 0 || d2 < sd2)) { sunI = i; sd2 = d2; }
+  }
+  // its disc and star in the hole, full while the sun is inside the hole and fading toward the ring
+  if (sunI >= 0 && s.sv > 0) {
     const T = s.big[sunI] ? BIG : SML;
     const ri = T.RMIN + (((T.RMAX - T.RMIN) * s.o[sunI]) >> 12);
-    const I0 = (s.sv * 230) >> 8;
+    const th = s.rot[sunI] + ((s.o[sunI] * tw) >> 12);
+    const rh2 = T.RH * T.RH, r2 = ri * ri;
+    const wv = sd2 <= r2 ? 256 : idiv((rh2 - sd2) * 256, rh2 - r2);
+    const I0 = (((s.sv * 230) >> 8) * wv) >> 8;
     const spikes = n & 1 ? n * 2 : n;
-    const len = 6 + ((s.sv * 14) >> 8) + (((T.RMAX - ri) * 6) >> 6);
+    const len = 2 + (((4 + ((s.sv * 14) >> 8) + (((T.RMAX - ri) * 6) >> 6)) * wv) >> 8);
     const step = idiv(1024, spikes);
+    const ox = s.cx[sunI] << 8, oy = s.cy[sunI] << 8; // the hole's centre, Q8
     for (let k = 0; k < spikes; k++) {
       // perpendicular to the sides of the hole
-      const ang = sunTh + idiv(512, n) + k * step;
+      const ang = th + idiv(512, n) + k * step;
       const cx = cosq(ang), sy = sinq(ang);
       for (let t = 1; t < len; t++) {
-        const px = s.sx + ((cx * t) >> 6), py = s.sy + ((sy * t) >> 6); // Q8
+        const px = ox + ((cx * t) >> 6), py = oy + ((sy * t) >> 6); // Q8
         const ix = px >> 8, iy = py >> 8, fx = px & 255, fy = py & 255;
         const amp = (I0 * (len - t)) / len | 0;
         splat(FB, ix, iy, (amp * (256 - fx) * (256 - fy)) >> 16);
@@ -422,10 +430,10 @@ export function draw(display, params) {
         splat(FB, ix + 1, iy + 1, (amp * fx * fy) >> 16);
       }
     }
-    for (let y = syl - 2; y <= syl + 2; y++) for (let x = sxl - 2; x <= sxl + 2; x++) {
-      if (x < 0 || y < 0 || x >= W || y >= H) continue;
-      const dx = (x << 4) + 8 - (s.sx >> 4), dy = (y << 4) + 8 - (s.sy >> 4);
-      const d2 = dx * dx + dy * dy; // Q8 LEDs squared
+    const cxi = s.cx[sunI], cyi = s.cy[sunI];
+    for (let y = cyi - 2; y < cyi + 2; y++) for (let x = cxi - 2; x < cxi + 2; x++) {
+      const dx = (x << 4) + 8 - (cxi << 4), dy = (y << 4) + 8 - (cyi << 4);
+      const d2 = dx * dx + dy * dy; // Q4 LEDs squared
       if (d2 < 900) splat(FB, x, y, (I0 * (900 - d2)) / 900 | 0);
     }
   }

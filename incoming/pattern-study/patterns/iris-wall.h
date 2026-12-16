@@ -274,8 +274,8 @@ static void weather() {
   cdark = 150 + ((k4 * 70) >> 8);
   const int32_t gs = sinq(aG >> 20);
   gold = gs > 0 ? (gs * gs) >> 20 : 0;
-  sx = (32 << 8) + ((sinq(aX >> 20) * 56) >> 6);
-  sy = (50 << 8) + ((sinq(aY >> 20) * 96) >> 6);
+  sx = (32 << 8) + ((sinq(aX >> 20) * 24) >> 6);
+  sy = (64 << 8) + ((sinq(aY >> 20) * 54) >> 6);
   const int32_t sc = clampi((cover(sx >> 8, sy >> 8) * cg) >> 8, 0, 255);
   sv = 255 - ((sc * 235) >> 8);
 }
@@ -294,8 +294,8 @@ static void drift(int32_t us) {
   aW = (aW + us) & 1073741823;
   aC1 = (aC1 + us * 11) & 1073741823;
   aC2 = (aC2 + us * 7) & 1073741823;
-  aX = (aX + us * 3) & 1073741823;
-  aY = (aY + us * 4) & 1073741823;
+  aX = (aX + us * 5) & 1073741823;
+  aY = (aY + us * 8) & 1073741823;
   aG = (aG + us * 2) & 1073741823;
 }
 
@@ -432,8 +432,8 @@ void update(float dt, const InputFrame& input) {
     }
     jamT = 120 + rndi(300);
     // the sun starts high on the wall and to the right, coming out from behind a cloud
-    aX = 10 << 20;
-    aY = 933 << 20;
+    aX = 66 << 20;
+    aY = 799 << 20;
     aG = 700 << 20;
     aW = 100 << 20;
     for (int t = 0; t < WARM; t++) tick();
@@ -500,9 +500,6 @@ void draw() {
     rcn = n;
     for (int32_t u = 0; u < 1024; u++) RCN[u] = cosq((u - 512) / n);
   }
-  int sunI = -1;
-  int32_t sunTh = 0;
-  const int32_t sxl = sx >> 8, syl = sy >> 8;
   for (int i = 0; i < NI; i++) {
     const int bi = big[i];
     const int16_t* OR = bi ? OBR : OSR;
@@ -553,10 +550,6 @@ void draw() {
           r += ((kr - r) * cov) >> 8;
           gg += ((kg - gg) * cov) >> 8;
           b += ((kb - b) * cov) >> 8;
-          if (cov == 256 && x == sxl && y == syl) {
-            sunI = i;
-            sunTh = th;
-          }
         }
         // every later add is light, so the frame saturates at 255 as it goes
         FB[q] = sat(r);
@@ -565,20 +558,36 @@ void draw() {
       }
     }
   }
-  // the sun's disc and its star, when a hole shows it
-  if (sunI >= 0) {
+  // the iris the sun sits behind: the nearest whose housing it is inside
+  int sunI = -1;
+  int32_t sd2 = 0;
+  for (int i = 0; i < NI; i++) {
+    const int32_t rh = TRH[big[i]];
+    const int32_t dx = (cx[i] << 4) - (sx >> 4), dy = (cy[i] << 4) - (sy >> 4);
+    const int32_t d2 = dx * dx + dy * dy;
+    if (d2 < rh * rh && (sunI < 0 || d2 < sd2)) {
+      sunI = i;
+      sd2 = d2;
+    }
+  }
+  // its disc and star in the hole, full while the sun is inside the hole and fading toward the ring
+  if (sunI >= 0 && sv > 0) {
     const int bi = big[sunI];
     const int32_t ri = TRMIN[bi] + (((TRMAX[bi] - TRMIN[bi]) * o[sunI]) >> 12);
-    const int32_t I0 = (sv * 230) >> 8;
+    const int32_t th = rot[sunI] + ((o[sunI] * tw) >> 12);
+    const int32_t rh2 = TRH[bi] * TRH[bi], r2 = ri * ri;
+    const int32_t wv = sd2 <= r2 ? 256 : ((rh2 - sd2) * 256) / (rh2 - r2);
+    const int32_t I0 = (((sv * 230) >> 8) * wv) >> 8;
     const int32_t spikes = (n & 1) ? n * 2 : n;
-    const int32_t len = 6 + ((sv * 14) >> 8) + (((TRMAX[bi] - ri) * 6) >> 6);
+    const int32_t len = 2 + (((4 + ((sv * 14) >> 8) + (((TRMAX[bi] - ri) * 6) >> 6)) * wv) >> 8);
     const int32_t step = 1024 / spikes;
+    const int32_t ox = cx[sunI] << 8, oy = cy[sunI] << 8;
     for (int32_t k = 0; k < spikes; k++) {
       // perpendicular to the sides of the hole
-      const int32_t ang = sunTh + 512 / n + k * step;
+      const int32_t ang = th + 512 / n + k * step;
       const int32_t ca = cosq(ang), sa = sinq(ang);
       for (int32_t t = 1; t < len; t++) {
-        const int32_t px = sx + ((ca * t) >> 6), py = sy + ((sa * t) >> 6);
+        const int32_t px = ox + ((ca * t) >> 6), py = oy + ((sa * t) >> 6);
         const int32_t ix = px >> 8, iy = py >> 8, fx = px & 255, fy = py & 255;
         const int32_t amp = (I0 * (len - t)) / len;
         splat(ix, iy, (amp * (256 - fx) * (256 - fy)) >> 16);
@@ -587,10 +596,10 @@ void draw() {
         splat(ix + 1, iy + 1, (amp * fx * fy) >> 16);
       }
     }
-    for (int32_t y = syl - 2; y <= syl + 2; y++)
-      for (int32_t x = sxl - 2; x <= sxl + 2; x++) {
-        if (x < 0 || y < 0 || x >= W || y >= H) continue;
-        const int32_t dx = (x << 4) + 8 - (sx >> 4), dy = (y << 4) + 8 - (sy >> 4);
+    const int32_t cxi = cx[sunI], cyi = cy[sunI];
+    for (int32_t y = cyi - 2; y < cyi + 2; y++)
+      for (int32_t x = cxi - 2; x < cxi + 2; x++) {
+        const int32_t dx = (x << 4) + 8 - (cxi << 4), dy = (y << 4) + 8 - (cyi << 4);
         const int32_t d2 = dx * dx + dy * dy;
         if (d2 < 900) splat(x, y, (I0 * (900 - d2)) / 900);
       }
