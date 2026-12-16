@@ -1019,5 +1019,6 @@
   "quicksilver": { "label": "수은 방울", "color": "#b9c4d6" },
   "glidestack": { "label": "규조·서로 미끄러지는 세포", "color": "#d8c27a" },
   "chaser": { "label": "꼬마전구·체이서", "color": "#f0c75e" },
-  "selfstrata": { "label": "모래·저절로 갈라 쌓이는 켜", "color": "#b98a5e" }
+  "selfstrata": { "label": "모래·저절로 갈라 쌓이는 켜", "color": "#b98a5e" },
+  "flamesync": { "label": "촛불 다발·박자를 맞추는 불꽃", "color": "#f0a030" }
 }
