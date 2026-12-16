@@ -335,7 +335,7 @@ function tick(s) {
   // the wires cool
   for (let q = 0; q < s.n * H; q++) {
     const h = s.heat[q];
-    s.heat[q] = h > 2000 ? 2000 : (h * 247) >> 8;
+    s.heat[q] = h > 2000 ? 2000 : (h * 252) >> 8;
   }
 }
 
@@ -425,6 +425,11 @@ export function draw(display, params) {
       const j = i + 2 < M ? i + 2 : M - 1;
       seg(s, s.ax[o + i], s.ay[o + i], s.ax[o + j], s.ay[o + j], a, sc, rw);
     }
+    // where it stands on the metal, a white-hot spot
+    for (let e = 0; e < 2; e++) {
+      const p = o + (e === 0 ? 0 : M - 1);
+      seg(s, s.ax[p], s.ay[p], s.ax[p], s.ay[p], (a * 3) >> 1, 1100, 2);
+    }
     SX[ns] = s.ax[o + (M >> 1)] >> 8; SY[ns] = s.ay[o + (M >> 1)] >> 8; SU[ns] = plume;
     SP[ns++] = (a * (s.len[g] < 16384 ? s.len[g] : 16384)) >> 14;
   }
@@ -481,7 +486,7 @@ export function draw(display, params) {
       const c = s.RC[p];
       if (c > 0) {
         const wi = s.RWI[p];
-        const h = s.heat[wi * H + y] >> 3;
+        const h = s.heat[wi * H + y] >> 2;
         const hh = h > 255 ? 255 : h;
         const lit = amb > 300 ? 300 : amb;
         const wr = 62 + ((lit * 180) >> 8) + HR[hh], wg = 36 + ((lit * 130) >> 8) + HG[hh], wb = 26 + ((lit * 200) >> 8) + HB[hh];

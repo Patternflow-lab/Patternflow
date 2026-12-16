@@ -431,7 +431,7 @@ static void tick() {
   // the wires cool
   for (int q = 0; q < nw * H; q++) {
     const int32_t h = heat[q];
-    heat[q] = (int16_t)(h > 2000 ? 2000 : (h * 247) >> 8);
+    heat[q] = (int16_t)(h > 2000 ? 2000 : (h * 252) >> 8);
   }
 }
 
@@ -544,6 +544,11 @@ void draw() {
       const int j = i + 2 < M ? i + 2 : M - 1;
       seg(ax[o + i], ay[o + i], ax[o + j], ay[o + j], a, sc, rw);
     }
+    // where it stands on the metal, a white-hot spot
+    for (int e = 0; e < 2; e++) {
+      const int32_t p = o + (e == 0 ? 0 : M - 1);
+      seg(ax[p], ay[p], ax[p], ay[p], (a * 3) >> 1, 1100, 2);
+    }
     SX[ns] = ax[o + (M >> 1)] >> 8;
     SY[ns] = ay[o + (M >> 1)] >> 8;
     SU[ns] = plume;
@@ -630,7 +635,7 @@ void draw() {
         b = WBC[ci];
       }
       if (c > 0) {
-        const int32_t hv = heat[rwi[x] * H + y] >> 3;
+        const int32_t hv = heat[rwi[x] * H + y] >> 2;
         const int32_t hh = hv > 255 ? 255 : hv;
         const int32_t lit = amb > 300 ? 300 : amb;
         const int32_t wr = 62 + ((lit * 180) >> 8) + HR[hh], wg = 36 + ((lit * 130) >> 8) + HG[hh], wbv = 26 + ((lit * 200) >> 8) + HB[hh];
