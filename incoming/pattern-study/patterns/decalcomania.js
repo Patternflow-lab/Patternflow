@@ -367,7 +367,7 @@ function peelStep(s, sd) {
       n++;
     }
   }
-  // close the fingers their neighbours squeeze, and open new ones in broad ridges
+  // close the fingers their neighbours squeeze, and open new ones, half as wide as their neighbours, in broad ridges
   for (let f = 0; f + 1 < n; f++) {
     const gap = (FC[f + 1] - FW[f + 1]) - (FC[f] + FW[f]);
     if (gap < 64 || FW[f] <= 48 || FW[f + 1] <= 48) {
@@ -384,7 +384,7 @@ function peelStep(s, sd) {
     const gap = (FC[f + 1] - FW[f + 1]) - (FC[f] + FW[f]);
     if (gap > lane) {
       for (let g = n; g > f + 1; g--) { FC[g] = FC[g - 1]; FW[g] = FW[g - 1]; FV[g] = FV[g - 1]; }
-      FC[f + 1] = FC[f] + FW[f] + (gap >> 1); FW[f + 1] = lane >> 4; FV[f + 1] = rndi(33) - 16;
+      FC[f + 1] = FC[f] + FW[f] + (gap >> 1); FW[f + 1] = (FW[f] + FW[f + 2]) >> 2; FV[f + 1] = rndi(33) - 16;
       n++;
       f++;
     }
@@ -392,10 +392,10 @@ function peelStep(s, sd) {
   // at the two ends of the edge
   if (n < NFG && n > 0 && FC[0] - FW[0] > lane) {
     for (let g = n; g > 0; g--) { FC[g] = FC[g - 1]; FW[g] = FW[g - 1]; FV[g] = FV[g - 1]; }
-    FC[0] = FC[1] - FW[1] - (lane >> 1); FW[0] = lane >> 4; FV[0] = 0; n++;
+    FC[0] = FC[1] - FW[1] - (lane >> 1); FW[0] = FW[1] >> 1; FV[0] = 0; n++;
   }
   if (n < NFG && n > 0 && (NU << 8) - (FC[n - 1] + FW[n - 1]) > lane) {
-    FC[n] = FC[n - 1] + FW[n - 1] + (lane >> 1); FW[n] = lane >> 4; FV[n] = 0; n++;
+    FC[n] = FC[n - 1] + FW[n - 1] + (lane >> 1); FW[n] = FW[n - 1] >> 1; FV[n] = 0; n++;
   }
   s.nf = n;
   // what the paint is left with along the edge: a veil in each finger, a ridge between, and the sheet takes some

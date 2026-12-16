@@ -474,7 +474,7 @@ static void peelStep(int32_t sd) {
     if (gp > lane) {
       shiftUp(f + 1, n);
       FC[f + 1] = FC[f] + FW[f] + (gp >> 1);
-      FW[f + 1] = lane >> 4;
+      FW[f + 1] = (FW[f] + FW[f + 2]) >> 2;
       FV[f + 1] = rndi(33) - 16;
       n++;
       f++;
@@ -483,13 +483,13 @@ static void peelStep(int32_t sd) {
   if (n < NFG && n > 0 && FC[0] - FW[0] > lane) {
     shiftUp(0, n);
     FC[0] = FC[1] - FW[1] - (lane >> 1);
-    FW[0] = lane >> 4;
+    FW[0] = FW[1] >> 1;
     FV[0] = 0;
     n++;
   }
   if (n < NFG && n > 0 && (NU << 8) - (FC[n - 1] + FW[n - 1]) > lane) {
     FC[n] = FC[n - 1] + FW[n - 1] + (lane >> 1);
-    FW[n] = lane >> 4;
+    FW[n] = FW[n - 1] >> 1;
     FV[n] = 0;
     n++;
   }
