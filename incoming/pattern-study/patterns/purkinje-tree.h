@@ -590,6 +590,7 @@ static void paint() {
   const int32_t tc = 150 + imin(106, (tsb * 106) / 900);
   const int32_t fbl = fresh ? 4096 : fl;
   fresh = 0;
+  const int32_t kz = 256 + ((k4 * (k4 < 0 ? 140 : 50)) >> 8);
   for (int by = 0; by < BH; by++) {
     const int32_t y = by << 1;
     const int32_t lr = clampi(((lidY - (y << 8)) * 43) >> 8, 0, 256);
@@ -606,7 +607,7 @@ static void paint() {
     for (int bx = 0; bx < BW; bx++) {
       const int j = by * BW + bx;
       const int32_t dxl = (bx << 5) + 8 - ex4;
-      const int32_t d2 = (dxl * dxl + fy2) >> 8;
+      const int32_t d2 = (((dxl * dxl + fy2) >> 8) * kz) >> 8;
       const int32_t kb = (d2 >> 4) > NR - 1 ? NR - 1 : d2 >> 4;
       const int32_t L = RL[kb];
       int32_t bm = B[j];

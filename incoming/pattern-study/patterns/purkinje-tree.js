@@ -14,7 +14,7 @@
 // Knob 1: Sweep. How the hand moves the lamp. At -1 it holds the lamp still for six seconds at a time and moves it a short way, so the tree shows mostly when the eye jumps or blinks; at the opening it strokes the lamp back and forth about once a second, a few LEDs each way, and now and then rests; at 1 it shakes the lamp in quick wide strokes with a tremor, so the tree stands sharp nearly all the time, doubled into a dark line and its pale ghost.
 // Knob 2: Vessels. How much of the tree there is. At 0 only the four arcades bending round the centre of gaze and the four trunks up and down the side; each step adds a generation of branches off them, and at 4 the twigs reach in to the rim of the clear centre and out to the edges.
 // Knob 3: Linger. How long the eye takes to forget, and how much of a still tree it never forgets. At -1 a fifth of a second and nearly all of it, so only the edges that are moving flash up thin; at the opening most of a second, with a faint trace of the tree left; at 1 four seconds and half the tree left, so the tree drags long ghosts and several copies stand at once. The eye's afterimage of the light itself lasts five times as long: where the lamp has shone a while the field dims and cools, and where it has just arrived it flares.
-// Knob 4: Lamp. What the light is. At -1 a candle, the field a deep red and only the thick vessels show; at the opening a white torch, warm white where it comes in and rose farther off, with the white cells just showing; at 1 a blue lamp, where blood swallows the light, the shadows go darkest, the yellow of the macula shows as a dim spot at the centre and the white cells run round it as bright specks with dark tails, faster on every beat of the heart.
+// Knob 4: Lamp. What the light is. At -1 a candle, whose red light spreads far through the wall of the eye, so the whole field glows a deep red and only the thick vessels show; at the opening a white torch, warm white where it comes in and rose farther off, with the white cells just showing; at 1 a blue lamp, whose glow stays a little tighter, where blood swallows the light, the shadows go darkest, the yellow of the macula shows as a dim spot at the centre and the white cells run round it as bright specks with dark tails, faster on every beat of the heart.
 //
 // The picture. The panel is the eye's own view of its retina. The centre of gaze sits a little above the middle and right of it, a clear oval with no vessels in it. The vessels come in from the optic disc at the left edge. Two arcades over the top and two under the bottom bend round the centre and stop short of a seam on the right that the branches from above and below never cross, trunks run up and down the left side, and branches off them reach in toward the centre and out to the edges. None of it is seen directly. The lamp lights the retina brightest where its light comes in and falls off across the field, white there and redder farther away as blood takes the blue and the green out of it, and the vessels throw their shadows on the cells behind them.
 //
@@ -516,6 +516,8 @@ function paint(s) {
   // a new film is smooth; it gets lumpier for fifteen seconds
   const tc = 150 + Math.min(106, ((s.tsb * 106) / 900) | 0);
   const fbl = s.fresh ? 4096 : fl;
+  // red light spreads far through the eye's wall, blue hardly at all: the glow is wider by candle and tighter in blue
+  const kz = 256 + ((s.k4 * (s.k4 < 0 ? 140 : 50)) >> 8);
   s.fresh = 0;
   // the light on each block: how bright it comes in there, how tired the eye is of it, the film over it
   for (let by = 0; by < BH; by++) {
@@ -529,7 +531,7 @@ function paint(s) {
     for (let bx = 0; bx < BW; bx++) {
       const j = by * BW + bx;
       const dx = (bx << 5) + 8 - ex4;
-      const d2 = (dx * dx + fy2) >> 8;
+      const d2 = (((dx * dx + fy2) >> 8) * kz) >> 8;
       const kb = (d2 >> 4) > NR - 1 ? NR - 1 : d2 >> 4;
       const L = RL[kb];
       // the eye tires of the light too, more slowly: brighter where it has just come, dim and cool where it has been
