@@ -280,7 +280,7 @@ function tick(s) {
       }
     } else if (s.CN[k] <= tgt && s.CN[k] < NM - 1 && rndi(3600) === 0) {
       s.DV[k] = 257;
-    } else if (s.CN[k] > 2 && rndi(s.CN[k] > tgt ? 900 : 7200) === 0) {
+    } else if (s.CN[k] > 2 && rndi(s.CN[k] > tgt ? 900 : s.CN[k] === tgt ? 7200 : 30000) === 0) {
       let f = -1;
       for (let i = 0; i < NL; i++) if (s.LF[i] === 0) { f = i; break; }
       if (f >= 0) {

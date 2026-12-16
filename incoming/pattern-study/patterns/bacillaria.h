@@ -303,7 +303,7 @@ static void tick() {
       }
     } else if (CN[k] <= tgt && CN[k] < NM - 1 && rndi(3600) == 0) {
       DV[k] = 257;
-    } else if (CN[k] > 2 && rndi(CN[k] > tgt ? 900 : 7200) == 0) {
+    } else if (CN[k] > 2 && rndi(CN[k] > tgt ? 900 : CN[k] == tgt ? 7200 : 30000) == 0) {
       int f = -1;
       for (int i = 0; i < NL; i++)
         if (LF[i] == 0) {
