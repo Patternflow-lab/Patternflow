@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Pack=-1..1, Gears=0..4, Ratio=-1..1, Teeth=-1..1
 //
-// Knob 1: Pack. Where the hand sets each new gear. At -1 a gear only ever meshes with one other, so the gears grow into long branching trains that never close a ring and never jam; at the opening some gears drop into a gap between two, closing a ring now and then; at 1 most of them do, the gears pack into tight clumps full of rings and odd ones lock the board often.
+// Knob 1: Pack. Where the hand sets each new gear. At -1 a gear only ever meshes with one other, so the gears grow into long branching trains that never close a ring and never jam; at the opening about one gear in three drops into a gap between two, closing a ring, and an odd ring locks the board every fifteen seconds or so; at 1 most of them do, the gears pack into tight clumps full of rings and odd ones lock the board often.
 // Knob 2: Gears. How many gears the hand keeps on the board besides the two motors: six at 0, eleven, eighteen at the opening, twenty-six, thirty-six at 4, smaller as there are more. Turning it clears the board and sets it again at once.
 // Knob 3: Ratio. How far the gears' sizes spread. At -1 every gear is the same size, so a packed board is all triangles and locks at once; at 1 big wheels mesh with small pinions that spin many times faster.
 // Knob 4: Teeth. The size of the teeth. At -1 they are a fine knurl and the gears read as discs turned only by their spokes; at the opening they are ordinary cogs; at 1 a few deep teeth make every gear a star.
@@ -260,7 +260,7 @@ function wire(s) {
 // A place for a new gear that meshes with one or two on the board, or -1.
 function place(s) {
   const k1 = s.k1;
-  const packP = k1 < 0 ? ((k1 + 256) * 24) >> 8 : 24 + ((k1 * 176) >> 8);
+  const packP = k1 < 0 ? ((k1 + 256) * 96) >> 8 : 96 + ((k1 * 104) >> 8);
   const rej = k1 < 0 ? 256 : 128 - (k1 >> 1);
   const sp = (s.k3 + 256) >> 1;
   const rb = RBASE[s.li];

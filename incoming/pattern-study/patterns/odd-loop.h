@@ -393,7 +393,7 @@ static bool wire() {
 
 // A place for a new gear that meshes with one or two on the board, or -1.
 static int place() {
-  const int32_t packP = k1 < 0 ? ((k1 + 256) * 24) >> 8 : 24 + ((k1 * 176) >> 8);
+  const int32_t packP = k1 < 0 ? ((k1 + 256) * 96) >> 8 : 96 + ((k1 * 104) >> 8);
   const int32_t rej = k1 < 0 ? 256 : 128 - (k1 >> 1);
   const int32_t sp = (k3 + 256) >> 1;
   const int32_t rb = RBASE[li];
