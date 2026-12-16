@@ -485,7 +485,7 @@ void draw() {
         if (head) {
           lum = (L * HD[fi]) >> 8;
         } else if (nearHem && yq > HEMQ[x]) {
-          lum = (L * 204) >> 8;
+          lum = (L * 132) >> 8; // below the front hem only the back net, one mesh's even grey
         } else {
           const int k = (((v1 - FT1[fi]) >> 4) & 4032) | (((v2 - FT2[fi]) >> 10) & 63);
           const int32_t m = w3 ? LUT[(T12[k] * AF3[((v3 - FT3[fi]) >> 6) & 1023]) >> 8] : L12[k];
