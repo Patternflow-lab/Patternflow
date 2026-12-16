@@ -108,6 +108,10 @@ for (let c = 0; c < NCOL; c++) for (let ch = 0; ch < 3; ch++) {
   for (let p = 0; p < 512; p++) { TT[(c * 3 + ch) * 512 + p] = v >> 16; v = Math.floor((v * m) / 65536); }
 }
 
+// the lamp's glow by the square of the distance from its middle (a quarter LED squared a step), Q8
+const LAMP = new Int32Array(2048);
+for (let i = 0; i < 2048; i++) LAMP[i] = idiv(256 * 324, 324 + 4 * i);
+
 function newState() {
   return {
     init: 0, acc: 0, tk: 0,
@@ -119,7 +123,7 @@ function newState() {
     tw: new Int32Array(NB), wd: new Int32Array(NB), lk: new Int32Array(NB),
     rdir: new Int32Array(NB), fy: new Int32Array(NB), fv: new Int32Array(NB), spin: new Int32Array(NB),
     sw: new Int32Array(NB), sw2: new Int32Array(NB), wv: new Int32Array(NB), curl: new Int32Array(NB),
-    kb: new Int32Array(NB), pq: new Int32Array(NB),
+    kb: new Int32Array(NB), pq: new Int32Array(NB), age: new Int32Array(NB),
     popT: new Int32Array(NB * (NWS + 1)),
     // what a frame and a burst read: the rubber every half LED, and the spine every two
     LR: new Int32Array(NB * NFM), RF: new Int32Array(NB * NFM), TF: new Int32Array(NB * NFM), GF: new Int32Array(NB * NFM),
@@ -132,7 +136,7 @@ function newState() {
     // a frame
     FB: new Int32Array(NPX * 3), STAMP: new Int32Array(NPX), BD: new Int32Array(NPX), BR: new Int32Array(NPX),
     BU: new Int32Array(NPX), BS: new Int32Array(NPX), BJ: new Int32Array(NPX), LIST: new Int32Array(NPX), stamp: 0,
-    LX: new Int32Array(W), LY: new Int32Array(H), ORD: new Int32Array(NB),
+    LM: new Int32Array(NPX), ORD: new Int32Array(NB),
     SGX: new Int32Array(NSM), SGY: new Int32Array(NSM), SL2: new Int32Array(NSM), SIL2: new Int32Array(NSM),
     SLN: new Int32Array(NSM), SIL: new Int32Array(NSM), SUH: new Int32Array(NSM), SLN2: new Int32Array(NSM),
   };
@@ -144,7 +148,7 @@ function knobs(s) {
   s.nb = 1 + ((s.k2 + 128) >> 8);
   s.twistOn = s.k1 > -154 ? 1 : 0;
   s.B = s.k1 <= 0 ? 3072 + idiv(-s.k1 * 2560, 154) : 3072 - ((s.k1 * 1024) >> 8); // a bubble, Q8 LEDs of rubber
-  s.lockP = s.k1 > 77 ? idiv((s.k1 - 77) * 256, 179) : 0;
+  s.lockP = s.k1 > -77 ? 40 + idiv((s.k1 + 77) * 216, 333) : 0;
   s.sper = 54 - ((u3 * 30) >> 9); // ticks a stroke
   s.nst = 20 - ((u3 * 10) >> 9); // strokes to fill
   s.lb = ((832 + ((u3 * 256) >> 9)) * (256 + ((k4 * 44) >> 8))) >> 8; // full hoop stretch, Q8: soft rubber blows fatter
@@ -156,9 +160,10 @@ function knobs(s) {
 
 function spawn(s, b) {
   const nb = s.nb;
-  s.ax[b] = idiv((b * 2 + 1) * 64 * 256, nb * 2) + (rndi(1537) - 768);
+  const slot = idiv(64 * 256, nb);
+  s.ax[b] = b * slot + 1536 + rndi(slot - 3072);
   s.ay[b] = -256;
-  s.a0[b] = DOWN + rndi(3001) - 1500;
+  s.a0[b] = DOWN + rndi(5001) - 2500;
   let c = rndi(NCOL);
   for (let i = 0; i < NB; i++) if (i !== b && s.ph[i] && s.col[i] === c) { c = (c + 1 + rndi(NCOL - 1)) % NCOL; break; }
   s.col[b] = c;
@@ -169,9 +174,9 @@ function spawn(s, b) {
   s.rdir[b] = rndi(2) ? 1 : -1;
   s.fy[b] = -s.L0[b] * 128; s.fv[b] = 0; s.spin[b] = 0;
   s.sw[b] = rndi(65536); s.sw2[b] = rndi(65536); s.wv[b] = rndi(65536);
-  s.curl[b] = rndi(121) - 60;
+  s.curl[b] = rndi(201) - 100;
   s.kb[b] = rnd32() & 65535;
-  s.pq[b] = 0;
+  s.pq[b] = 0; s.age[b] = 0;
   for (let m = 0; m <= NWS; m++) s.popT[b * (NWS + 1) + m] = 0;
   s.ph[b] = 1; s.tm[b] = 40;
 }
@@ -341,8 +346,8 @@ function burst(s, b, m) {
 
 function tick(s) {
   s.tk++;
-  s.lpa = (s.lpa + 2883) & 16777215; // 97 s
-  s.lpb = (s.lpb + 1852) & 16777215; // 151 s
+  s.lpa = (s.lpa + 7557) & 16777215; // 37 s
+  s.lpb = (s.lpb + 4740) & 16777215; // 59 s
   s.lpc = (s.lpc + 1200) & 16777215; // 233 s
   for (let b = 0; b < NB; b++) {
     s.sw[b] = (s.sw[b] + 99) & 65535; // 11 s
@@ -373,7 +378,7 @@ function tick(s) {
     } else if (ph === 3) { // tied
       if (s.tm[b] <= 0) {
         if (s.twistOn) { s.ph[b] = 4; s.tm[b] = 36; s.wd[b] = 0; }
-        else { s.ph[b] = 6; s.tm[b] = 420 + rndi(480); }
+        else { s.ph[b] = 6; s.tm[b] = 240 + rndi(360); }
       }
     } else if (ph === 4) { // twisted from the nozzle down
       const B = s.B;
@@ -384,17 +389,25 @@ function tick(s) {
         // the twist pushes air into the tail
         s.push[b] += (R0 * s.lb) >> 9;
         const room = s.L0[b] * 256 - 768;
-        if (s.F[b] + ((R0 * s.lb) >> 9) > room) { burst(s, b, tw + (rndi(2) ? 0 : 1)); s.ph[b] = 6; s.tm[b] = 420 + rndi(480); }
+        if (s.F[b] + ((R0 * s.lb) >> 9) > room) { burst(s, b, tw + (rndi(2) ? 0 : 1)); s.ph[b] = 6; s.tm[b] = 240 + rndi(360); }
         else if (512 + (tw + 2) * B >= s.F[b] - ((R0 * s.lb) >> 8) || tw + 1 >= NWS) {
           if (rndi(256) < s.lockP) { s.ph[b] = 5; s.tm[b] = 80; }
-          else { s.ph[b] = 6; s.tm[b] = 420 + rndi(480); }
+          else { s.ph[b] = 6; s.tm[b] = 240 + rndi(360); }
         } else s.tm[b] = 36;
       }
     } else if (ph === 5) { // shut into a ring
       s.lk[b] = Math.min(256, s.lk[b] + 4);
-      if (s.tm[b] <= 0) { s.lk[b] = 256; s.ph[b] = 6; s.tm[b] = 420 + rndi(480); }
-    } else if (ph === 6) { // held
-      if (s.tm[b] <= 0) {
+      if (s.tm[b] <= 0) { s.lk[b] = 256; s.ph[b] = 6; s.tm[b] = 240 + rndi(360); }
+    } else if (ph === 6) { // held, and kept while too many others are still new
+      s.age[b]++;
+      let young = 0, older = 0;
+      for (let i = 0; i < s.nb; i++) {
+        if (i === b) continue;
+        if (s.ph[i] <= 1 || s.ph[i] >= 7 || (s.ph[i] === 2 && s.P[i] < 32768)) young++;
+        else if (s.ph[i] === 6 && s.tm[i] <= 0 && s.age[i] > s.age[b]) older++;
+      }
+      if (s.tm[b] <= 0 && (young >= Math.max(1, s.nb >> 1) || older)) s.tm[b] = 0;
+      else if (s.tm[b] <= 0) {
         const popP = 80 + ((s.k3 + 256) >> 2);
         if (rndi(256) < popP) { s.ph[b] = 7; s.tm[b] = 0; s.pq[b] = rndi(NWS + 1); }
         else { s.ph[b] = 8; s.fv[b] = 0; }
@@ -449,7 +462,7 @@ export function update(dt, input, params) {
   knobs(s);
   if (!s.init) {
     s.init = 1;
-    for (let b = 0; b < NB; b++) { s.ph[b] = 0; s.tm[b] = 1 + b * 420 + rndi(200); }
+    for (let b = 0; b < NB; b++) { s.ph[b] = 0; s.tm[b] = Math.max(1, WARM - 400 - b * 380) + rndi(120); }
     s.lpa = rndi(65536) << 8; s.lpb = rndi(65536) << 8; s.lpc = rndi(65536) << 8;
     for (let t = 0; t < WARM; t++) tick(s);
   }
@@ -528,8 +541,7 @@ function drawBalloon(s, b) {
     const sp = (((((SPEC[Math.min(256, (du * du) >> 8)] >> 8) * g) >> 8) * 236) >> 8);
     const ln = uh * 2; // the key light's slant on this side, Q8
     const fl = Math.max(0, ((nz * 205) >> 8) + ((((un * ln) >> 8) * 154) >> 8));
-    const x = p & 63, y = p >> 6;
-    const L = (s.LX[x] * s.LY[y]) >> 8;
+    const L = 70 + ((s.LM[p] * 250) >> 8);
     const q3 = p * 3;
     for (let ch = 0; ch < 3; ch++) {
       const T = TT[tb + ch * 512 + pth];
@@ -550,20 +562,15 @@ export function draw(display, params) {
   const lcx = 32 * 256 + ((SIN[(s.lpa >> 14) & 1023] * 14 * 256) >> 14);
   const lcy = 74 * 256 + ((SIN[(s.lpb >> 14) & 1023] * 26 * 256) >> 14);
   const lg = 216 + ((SIN[(s.lpc >> 14) & 1023] * 40) >> 14);
-  for (let x = 0; x < W; x++) {
-    const d = (x * 256 + 128 - lcx) >> 8;
-    s.LX[x] = idiv(256 * 900, 900 + d * d);
-  }
+  const LM = s.LM;
   for (let y = 0; y < H; y++) {
-    const d = (y * 256 + 128 - lcy) >> 8;
-    s.LY[y] = 70 + ((idiv(256 * 2025, 2025 + d * d) * lg) >> 8);
-  }
-  for (let y = 0; y < H; y++) {
-    const ly = s.LY[y];
+    const dy = (y * 256 + 128 - lcy) >> 4;
     for (let x = 0; x < W; x++) {
-      const L = (s.LX[x] * ly) >> 8;
-      const q = (y * W + x) * 3;
-      FB[q] = 3 + ((L * 9) >> 8); FB[q + 1] = 2 + ((L * 7) >> 8); FB[q + 2] = 4 + ((L * 12) >> 8);
+      const dx = (x * 256 + 128 - lcx) >> 4;
+      const L = (LAMP[Math.min(2047, (dx * dx + dy * dy) >> 10)] * lg) >> 8;
+      const p = y * W + x, q = p * 3;
+      LM[p] = L;
+      FB[q] = 3 + ((L * 40) >> 8); FB[q + 1] = 2 + ((L * 27) >> 8); FB[q + 2] = 4 + ((L * 14) >> 8);
     }
   }
   // back to front
