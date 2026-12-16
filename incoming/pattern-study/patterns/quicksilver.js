@@ -365,7 +365,7 @@ export function update(dt, input, params) {
     s.init = 1;
     s.seed = rndi(65536);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const n = tnoise(x, y, 4, s.seed + 7) + ((tnoise(x, y, 3, s.seed + 8) - 128) >> 1);
+      const n = tnoise(x, y, 3, s.seed + 7) + ((tnoise(x, y, 2, s.seed + 8) - 128) >> 1);
       s.CN[y * W + x] = n < 0 ? 0 : n > 255 ? 255 : n;
       // the sheen: the skylight seen dimly in the honed stone, softened at its sides
       const ex = x < SKX0 ? SKX0 - x : x >= SKX1 ? x - SKX1 + 1 : 0;
@@ -397,7 +397,7 @@ function ceiling(s, u, v, skyK) {
     }
     const i = v - SKY0;
     const c = s.CN[(((v + (s.cyo >> 8)) & 127) << 6) + ((u + (s.cxo >> 8)) & 63)];
-    const k = c > 120 ? (c - 120) * 2 : 0;
+    const k = c > 112 ? (c - 112) * 3 : 0;
     const kk = k > 255 ? 255 : k;
     cr = (SKR[i] + (((250 - SKR[i]) * kk) >> 8)) * skyK >> 8;
     cg = (SKG[i] + (((250 - SKG[i]) * kk) >> 8)) * skyK >> 8;

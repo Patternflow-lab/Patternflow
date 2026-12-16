@@ -408,7 +408,7 @@ void update(float dt, const InputFrame& input) {
     seed = rndi(65536);
     for (int y = 0; y < H; y++)
       for (int x = 0; x < W; x++) {
-        const int32_t n = tnoise(x, y, 4, seed + 7) + ((tnoise(x, y, 3, seed + 8) - 128) >> 1);
+        const int32_t n = tnoise(x, y, 3, seed + 7) + ((tnoise(x, y, 2, seed + 8) - 128) >> 1);
         CN[y * W + x] = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
         const int32_t ex = x < SKX0 ? SKX0 - x : x >= SKX1 ? x - SKX1 + 1 : 0;
         const int32_t ey = y < SKY0 ? SKY0 - y : y >= SKY1 ? y - SKY1 + 1 : 0;
@@ -441,7 +441,7 @@ static void ceiling(int32_t u, int32_t v, int32_t skyK) {
     }
     const int32_t i = v - SKY0;
     const int32_t c = CN[(((v + (cyo >> 8)) & 127) << 6) + ((u + (cxo >> 8)) & 63)];
-    const int32_t k = c > 120 ? (c - 120) * 2 : 0;
+    const int32_t k = c > 112 ? (c - 112) * 3 : 0;
     const int32_t kk = k > 255 ? 255 : k;
     cr = ((SKR[i] + (((250 - SKR[i]) * kk) >> 8)) * skyK) >> 8;
     cg = ((SKG[i] + (((250 - SKG[i]) * kk) >> 8)) * skyK) >> 8;
