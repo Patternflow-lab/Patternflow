@@ -58,8 +58,8 @@ const HY = 96; // the head's middle
 const FY0 = 88, FY1 = 108; // the rows the bowl's front can cover
 const TARGET = 400000; // a full cloud, Q8
 const CLIP = 106; // nothing drawn above the bowl reaches below this row
-// the sugars: pink, blue, peach, lavender, lemon, mint
-const SR = [255, 95, 255, 186, 250, 104], SG = [112, 166, 150, 126, 222, 230], SB = [186, 255, 96, 255, 86, 170];
+// the sugars: pink, blue, vanilla, lavender, lemon, mint
+const SR = [255, 95, 246, 186, 250, 104], SG = [112, 166, 240, 126, 222, 230], SB = [186, 255, 232, 255, 86, 170];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
 const SIN = new Int32Array(1024);
@@ -449,6 +449,8 @@ function cloud(s, cx, cy, rx, ry, hist, nh, ox, oy, lump, tw, spin, gloss) {
       const gx = NX[ty * 64 + ((tx + 3) & 63)] - NX[ty * 64 + ((tx - 3) & 63)];
       const gy = NX[((ty + 3) & 63) * 64 + tx] - NX[((ty - 3) & 63) * 64 + tx];
       let lit = 190 - ((u * 36) >> 12) - ((v * 50) >> 12) + ((nf * 30) >> 7) + ((nc * 16) >> 7) + ((nx * 30) >> 7) - ((gx + gy) >> 1);
+      // fibres wound round by the cone: long sideways, thin up and down
+      lit += ((NF[((ty * 3) & 63) * 64 + (((tx >> 2) + (spin >> 5)) & 63)] - 128) * 70) >> 7;
       if (gloss > 0) { const gu = u + 1400, gv = v + 1800, g2 = ((gu * gu) >> 12) + ((gv * gv) >> 12); if (g2 < 160) lit += ((160 - g2) * gloss) >> 9; }
       lit = lit < 40 ? 40 : lit > 300 ? 300 : lit;
       const AR = s.AR, AG = s.AG, AB = s.AB;

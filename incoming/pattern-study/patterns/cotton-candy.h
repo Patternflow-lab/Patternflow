@@ -57,7 +57,8 @@ constexpr int CLIP = 106;
 static const int32_t SLOT[4] = {31, 12, 51, 22};
 static const int32_t HRc[6] = {40, 14, 128, 150, 30, 172}, HGc[6] = {26, 12, 96, 30, 50, 164}, HBc[6] = {18, 14, 44, 30, 120, 156};
 static const int32_t CRc[5] = {26, 24, 52, 36, 60}, CGc[5] = {30, 40, 22, 36, 46}, CBc[5] = {48, 30, 28, 40, 24};
-static const int32_t SR[6] = {255, 95, 255, 186, 250, 104}, SG[6] = {112, 166, 150, 126, 222, 230}, SB[6] = {186, 255, 96, 255, 86, 170};
+// the sugars: pink, blue, vanilla, lavender, lemon, mint
+static const int32_t SR[6] = {255, 95, 246, 186, 250, 104}, SG[6] = {112, 166, 240, 126, 222, 230}, SB[6] = {186, 255, 232, 255, 86, 170};
 
 // knobs, opening where the Lab opens them
 float flossK = 0.0f;
@@ -665,6 +666,8 @@ static void cloud(int32_t ccx, int32_t ccy, int32_t rx, int32_t ry, const uint8_
       const int32_t q1 = w1 ? LQ[(li + 65) & 255] : q0;
       // each lump lit from the upper left, darker in the folds between
       int32_t lit = 190 - ((u * 36) >> 12) - ((v * 50) >> 12) + ((nf * 30) >> 7) + LN[ty * 64 + tx];
+      // fibres wound round by the cone: long sideways, thin up and down
+      lit += ((NFt[((ty * 3) & 63) * 64 + (((tx >> 2) + (spin >> 5)) & 63)] - 128) * 70) >> 7;
       if (gloss > 0) {
         const int32_t gu = u + 1400, gv = v + 1800, g2 = ((gu * gu) >> 12) + ((gv * gv) >> 12);
         if (g2 < 160) lit += ((160 - g2) * gloss) >> 9;
