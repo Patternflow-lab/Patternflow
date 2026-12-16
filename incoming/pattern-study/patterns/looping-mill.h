@@ -569,14 +569,20 @@ static void dot(int32_t x, int32_t y, int32_t r, int32_t br, int32_t ht, bool gl
 }
 
 static void section(int32_t kk1, int32_t j, int32_t m) {
+  if (j == 0) {
+    SF = 256 + ((kk1 * 90) >> 8);
+    SG = 256;
+    return;
+  }
   const int32_t ov = j == 0 ? 256 : (j & 1) ? 350 : 200, og = j == 0 ? 256 : (j & 1) ? 205 : 256;
-  const int32_t c = cosq((m >> 13) & 1023);
-  const int32_t ac = c < 0 ? -c : c;
-  const int32_t ff = 70 + ((ac * 330) >> 14), fg = 255 - ((ac * 80) >> 14);
+  const int32_t c = cosq((m >> 14) & 1023);
+  int32_t ac = c < 0 ? -c : c;
+  ac = ac > 10923 ? 16384 : (ac * 3) >> 1;
+  const int32_t ff = 50 + ((ac * 540) >> 14), fg = 255 - ((ac * 80) >> 14);
   if (kk1 <= 0) {
     const int32_t t = kk1 + 256;
-    SF = 256 + (((ov - 256) * t) >> 8);
-    SG = 256 + (((og - 256) * t) >> 8);
+    SF = 210 + (((ov - 210) * t) >> 8);
+    SG = 340 + (((og - 340) * t) >> 8);
   } else {
     SF = ov + (((ff - ov) * kk1) >> 8);
     SG = og + (((fg - og) * kk1) >> 8);
@@ -606,6 +612,7 @@ void draw() {
   shapes();
   memset(CORE, 0, NPX);
   memset(GL, 0, GW * GH * 4);
+  const int32_t CR = k1 <= 0 ? 1792 + ((k1 * 1024) >> 8) : 1792 + ((k1 * 3328) >> 8);
   for (int b = 0; b < NB; b++) {
     if (!BON[b]) continue;
     const int32_t R = BR[b], V = BV[b];
@@ -620,7 +627,7 @@ void draw() {
       const int32_t j = i == 0 ? -1 : (i - 1) / 3 + ((i - 1) % 3 == 0 ? -1 : 0);
       const int32_t pass = j + 1;
       const int32_t rad = (RAD[A >> 4] * BS[b]) >> 8;
-      const int32_t cool = pass * 7 + ((4096 - A) >> 8);
+      const int32_t cool = ((pass * CR) >> 8) + ((4096 - A) >> 8);
       const int32_t step = clampi((rad * 230) >> 8, 154, 256);
       int32_t u = ((ua + step - 1) / step) * step;
       for (; u <= ub; u += step) {

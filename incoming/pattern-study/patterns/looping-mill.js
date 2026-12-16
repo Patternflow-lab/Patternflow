@@ -509,15 +509,18 @@ function dot(s, x, y, r, br, ht, glow) {
 // the bar's look at a sample: its radius factor and brightness factor for the section, Q8
 let SF = 256, SG = 256;
 function section(k1, j, m) {
-  // round: even; oval and square: wide and soft after an odd stand, narrow and bright after an even one; flat: a twisting strip
+  // before the first stand: a round billet for rod, a square one at the opening, a broad slab for strip
+  if (j === 0) { SF = 256 + ((k1 * 90) >> 8); SG = 256; return; }
+  // round: a thin bright rod; oval and square: wide and soft after an odd stand, narrow and bright after an even one; flat: a strip that twists edge-on and back
   const ov = j === 0 ? 256 : (j & 1) ? 350 : 200, og = j === 0 ? 256 : (j & 1) ? 205 : 256;
-  const c = cosq((m >> 13) & 1023);
-  const ac = c < 0 ? -c : c; // Q14
-  const ff = 70 + ((ac * 330) >> 14), fg = 255 - ((ac * 80) >> 14);
+  const c = cosq((m >> 14) & 1023);
+  let ac = c < 0 ? -c : c; // Q14
+  ac = ac > 10923 ? 16384 : (ac * 3) >> 1; // the face stays broad most of the turn and flips edge-on quickly
+  const ff = 50 + ((ac * 540) >> 14), fg = 255 - ((ac * 80) >> 14);
   if (k1 <= 0) {
     const t = k1 + 256;
-    SF = 256 + (((ov - 256) * t) >> 8);
-    SG = 256 + (((og - 256) * t) >> 8);
+    SF = 210 + (((ov - 210) * t) >> 8);
+    SG = 340 + (((og - 340) * t) >> 8);
   } else {
     SF = ov + (((ff - ov) * k1) >> 8);
     SG = og + (((fg - og) * k1) >> 8);
@@ -533,6 +536,8 @@ export function draw(display, params) {
   CORE.fill(0);
   GL.fill(0);
   const n = s.n;
+  // a strip has more face to lose heat from than a rod: 4 to 20 heat steps a stand
+  const CR = s.k1 <= 0 ? 1792 + ((s.k1 * 1024) >> 8) : 1792 + ((s.k1 * 3328) >> 8);
   for (let b = 0; b < NB; b++) {
     if (!s.BON[b]) continue;
     const R = s.BR[b], V = s.BV[b];
@@ -549,7 +554,7 @@ export function draw(display, params) {
       const j = i === 0 ? -1 : idiv(i - 1, 3) + ((i - 1) % 3 === 0 ? -1 : 0);
       const pass = j + 1; // stands passed
       const rad = (RAD[A >> 4] * s.BS[b]) >> 8;
-      const cool = pass * 7 + ((4096 - A) >> 8);
+      const cool = ((pass * CR) >> 8) + ((4096 - A) >> 8);
       // a dot every 0.6 to 1 LED, closer on thin bar, and floor light every 4 LEDs of path
       const step = clamp((rad * 230) >> 8, 154, 256);
       let u = idiv(ua + step - 1, step) * step;
