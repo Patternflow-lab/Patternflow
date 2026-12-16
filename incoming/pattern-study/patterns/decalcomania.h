@@ -10,9 +10,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer, and every table is built from integers so the
-// JavaScript builds the same ones. A frame reads each LED's thickness and its
-// four neighbours, three absorbances through a 512-step table, and adds the
-// sheet's sheen or the gloss: about forty adds and multiplies an LED. The
+// JavaScript builds the same ones. A frame reads each LED's thickness and the
+// thickness two LEDs to each side, three absorbances through a 512-step table
+// of the lamp, and adds the sheet's streak or the gloss: about forty adds and
+// multiplies an LED, and bare paper skips all but the sheet. The
 // loops run 30 times a second and are light except at two moments: while the
 // sheet presses, 2048 cells are squeezed twice a tick and the touched ones
 // read back onto the LEDs, and when the peel starts, every LED takes one
