@@ -17,11 +17,12 @@
 // half-resolution mist grid, and the grid is blurred once and shifted with
 // the wind. A frame copies the mist, spreads each parcel of spray over four
 // cells of it and lays in eight clouds, then spreads that grid to the LEDs
-// three to one, two reads a channel. Each parcel of the jets' cores is a 3 by
-// 3 or 5 by 5 splat read from a table made for the Air knob, and the 26 rows
-// below the water line mirror the ones above it. No libm call runs after
-// setup(), nothing is allocated after it, and the parcels, the grids, the
-// splat table and the frame come from PFMem.
+// three to one; along a row the column sums slide, so each cell is read once
+// a row. Each parcel of the jets' cores is a 3 by 3 or 5 by 5 splat read from
+// a table made for the Air knob, and the 26 rows below the water line mirror
+// the ones above it, with the water's own colour written in the same pass.
+// No libm call runs after setup(), nothing is allocated after it, and the
+// parcels, the grids, the splat table and the frame come from PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -102,7 +103,7 @@ static int32_t NX[NJ], NHT[NJ], NA[NJ], NF[NJ], HT[NJ], AT[NJ], FT[NJ], SPT[NJ];
 static int32_t LC[NJ * 3], LT[NJ * 3], LV[NJ], LVT[NJ], head[NJ];
 static int32_t SV[W], SS[W], SPX[CW * 3];
 static int32_t mwx = 0;
-static int32_t SC[NJ * 3], DC[NJ * 3], VR[CW * 3];  // spray and splash colours, a row of cells
+static int32_t SC[NJ * 3], DC[NJ * 3];  // spray and splash colours
 static int32_t JC[NJ * 3];                         // the cores' colours this frame
 static int32_t CX[NCL], CYY[NCL], CR[NCL], CY2[NCL], CV[NCL], CBR[NCL];
 static int32_t kai = -1;
@@ -725,30 +726,32 @@ void draw() {
     const int cy = y >> 1, oy = clampi((y & 1) ? cy + 1 : cy - 1, 0, CHH - 1);
     const int32_t* __restrict const ca = cb + cy * CW * 3;
     const int32_t* __restrict const cc = cb + oy * CW * 3;
-    int32_t* __restrict const vrow = VR;
-    for (int q = 0; q < CW * 3; q++) vrow[q] = 3 * ca[q] + cc[q];
     const int32_t r = SKY[y * 3], g = SKY[y * 3 + 1], bl = SKY[y * 3 + 2];
     int32_t* __restrict row = L + y * W * 3;
-    // the even LED of a cell leans on the cell to its left, the odd one on the cell to its right
+    // the even LED of a cell leans on the cell to its left, the odd one on the cell to its right;
+    // the column sums slide along the row, so each cell is read once
+    int32_t c0 = 3 * ca[0] + cc[0], c1 = 3 * ca[1] + cc[1], c2 = 3 * ca[2] + cc[2];
+    int32_t l0 = c0, l1 = c1, l2 = c2;
     for (int cx = 0; cx < CW; cx++, row += 6) {
-      const int32_t* const vc = VR + cx * 3;
-      const int32_t* const vl = VR + (cx > 0 ? cx - 1 : 0) * 3;
-      const int32_t* const vr = VR + (cx < CW - 1 ? cx + 1 : CW - 1) * 3;
-      const int32_t c0 = 3 * vc[0], c1 = 3 * vc[1], c2 = 3 * vc[2];
-      row[0] = r + ((c0 + vl[0]) >> 8);
-      row[1] = g + ((c1 + vl[1]) >> 8);
-      row[2] = bl + ((c2 + vl[2]) >> 8);
-      row[3] = r + ((c0 + vr[0]) >> 8);
-      row[4] = g + ((c1 + vr[1]) >> 8);
-      row[5] = bl + ((c2 + vr[2]) >> 8);
+      int32_t n0 = c0, n1 = c1, n2 = c2;
+      if (cx < CW - 1) {
+        const int k = (cx + 1) * 3;
+        n0 = 3 * ca[k] + cc[k];
+        n1 = 3 * ca[k + 1] + cc[k + 1];
+        n2 = 3 * ca[k + 2] + cc[k + 2];
+      }
+      const int32_t t0 = 3 * c0, t1 = 3 * c1, t2 = 3 * c2;
+      row[0] = r + ((t0 + l0) >> 8);
+      row[1] = g + ((t1 + l1) >> 8);
+      row[2] = bl + ((t2 + l2) >> 8);
+      row[3] = r + ((t0 + n0) >> 8);
+      row[4] = g + ((t1 + n1) >> 8);
+      row[5] = bl + ((t2 + n2) >> 8);
+      l0 = c0; l1 = c1; l2 = c2;
+      c0 = n0; c1 = n1; c2 = n2;
     }
   }
-  // the water's own colour
-  for (int q = WL * W * 3; q < NPX * 3; q += 3) {
-    L[q] = 3;
-    L[q + 1] = 6;
-    L[q + 2] = 20;
-  }
+  // the water's own colour goes in with the reflection below: nothing else draws under the line before it
   // the jets' cores
   const int32_t wid = 14 + ((ai * 3) >> 2);  // the core's radius, sixteenths of an LED
   int16_t* const kt = KT;
@@ -849,9 +852,9 @@ void draw() {
       const int32_t sx = clampi(x + sl + sway, 0, W - 1);
       const int32_t sy = clampi(WL - 1 - dy + wv + (iabs(sl) >> 1), 0, WL - 1);
       const int p = (sy * W + sx) * 3, q = (y * W + x) * 3;
-      L[q] += (L[p] * rf) >> 8;
-      L[q + 1] += (L[p + 1] * rf) >> 8;
-      L[q + 2] += (L[p + 2] * (rf + 16)) >> 8;
+      L[q] = 3 + ((L[p] * rf) >> 8);
+      L[q + 1] = 6 + ((L[p + 1] * rf) >> 8);
+      L[q + 2] = 20 + ((L[p + 2] * (rf + 16)) >> 8);
     }
   }
   for (int j = 0; j < n; j++) {
