@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Depth=-1..1, Arcs=0..4, Spread=-1..1, Frost=-1..1
 //
-// Knob 1: Depth. Where the figure floats. At -1 it stands out in front of the plate, larger, and swings against the lamps; at the opening it straddles the plate, so its near half and its far half swing opposite ways; at 1 it sinks deep behind the plate, smaller, and swings far with the lamps.
-// Knob 2: Arcs. How closely the engraver set the arcs along each figure's lines, from one every five LEDs to one every LED and a quarter, so the figure is a dotted constellation or a solid wire.
-// Knob 3: Spread. How far apart the three lamps hang. At -1 they hang together and give one warm white figure; turned up they part, and each throws its own copy in amber, teal or rose, turned its own way.
-// Knob 4: Frost. How large the lamps are. At -1 they are clear bulbs, each almost a point, and every glint is a sharp bead; turned up the bulbs are frosted and large, so each glint is drawn out along its own arc, the deep points furthest, until the figure melts into the fan of arcs it is cut from.
+// Knob 1: Depth. Where the figures float. At -1 they all stand out in front of the plate, larger, and swing against the lamps; at the opening one figure sits behind the plate and the next in front, so neighbours lean opposite ways; at 1 they sink deep behind it, smaller, and swing far with the lamps.
+// Knob 2: Arcs. How closely the engraver set the arcs along each figure's lines, from one every seven LEDs of line to one every two, so a figure is a scatter of sparks or a solid wire.
+// Knob 3: Spread. How far apart the three lamps hang. At -1 they hang together and give one pale figure; turned up they part, and each throws its own copy in amber, teal or rose, the deep parts of the copies furthest apart.
+// Knob 4: Frost. How large the lamps are. At -1 they are clear bulbs, each almost a point, and every glint is one sharp point of light; turned up the bulbs are frosted and large, so each glint is drawn out along its arc in a dotted tail, longest on the deep points, until the figure comes apart into the fans of arcs it is cut from.
 //
-// The picture. A plate of black acrylic fills the panel. Its arcs are invisible until a lamp catches them, and each catches it at one point only, which shines with the lamp's colour broken into a little spectrum by the groove. The points draw a figure: rings in a tunnel, a coil, a twisted ladder, a knotted loop, a wire globe, a cube, a torus knot or a saddle of crossed lines, turned at random on its plate.
+// The picture. A strip of black acrylic fills the panel, cut with one figure after another. Its arcs are invisible until a lamp catches them, and each catches it at one point only, which shines with the lamp's colour and a little of the spectrum the groove breaks it into, the colour running along the figure's wire. The points draw the figures: a tunnel of rings, a coil, a twisted ladder, a trefoil knot, a wire globe, a cube, a tetrahedron or two rings at right angles, each turned at random.
 //
-// The motion. Three lamps wander slowly and on their own clocks, and every glint slides along its arc as they go: points cut near the plate barely move, points cut deep move far, points in front move the other way, so the figure leans and shows its depth without anything turning. A point whose glint runs off the end of its arc goes dark, so the figure frays when a lamp swings wide. Now and then a visitor's torch sweeps across in two seconds and a white copy of the figure swings through, and every minute or two the plate slides up out of its frame and the next plate slides in with another figure.
+// The motion. The three lamps sway together, slowly and wider and narrower by turns, each with a small wander of its own, and every glint slides along its arc as they go: points cut near the plate barely move, points cut deep move far, points in front move the other way, so each figure leans and shows its depth without anything turning. A point whose glint runs past the end of its arc goes dark, so a figure frays when the lamps swing wide. Now and then a visitor's torch sweeps across in two seconds and a white copy of every figure swings through. The strip creeps up an LED and a half a second, and a figure that leaves at the top is cut anew below the last.
 //
 // The device twin, scratch-hologram.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -185,7 +185,7 @@ function cut(s, j) {
   let n = (ls * DENS[s.k2 >> 8]) >> 8;
   if (n > NA) n = NA;
   s.n[j] = n;
-  s.room[j] = 40 + idiv(ls, 12);
+  s.room[j] = 34 + idiv(ls, 14);
   const pt = s.pt;
   const cy = cs(s.yaw[j]), sy = sn(s.yaw[j]), cp = cs(s.pit[j]), sp = sn(s.pit[j]), cr = cs(s.rol[j]), sr = sn(s.rol[j]);
   const zo = s.zo[j] + s.k1 * 32;
@@ -384,7 +384,7 @@ export function draw(display, params) {
   // how far a glint is drawn out along its arc either way, in 4096ths of a turn, and its steps
   const f3 = (((fr * fr) >> 9) * fr) >> 9;
   const TL = 24 + ((f3 * 376) >> 9);
-  const tmin = idiv(TL, 5) + 1;
+  const tmin = idiv(TL, 4) + 1;
   const dw = DW[s.k2 >> 8];
   // clear bulbs below the middle of the lower half make each glint a sharp point
   const sharp = fr < 128;

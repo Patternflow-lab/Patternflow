@@ -206,7 +206,7 @@ static void cut(int j) {
   int32_t n = (ls * DENS[k2 >> 8]) >> 8;
   if (n > NA) n = NA;
   nn[j] = n;
-  room[j] = 40 + ls / 12;
+  room[j] = 34 + ls / 14;
   const int32_t cy = cs(yaw[j]), sy = sn(yaw[j]), cp = cs(pit[j]), sp = sn(pit[j]), cr = cs(rol[j]), sr = sn(rol[j]);
   const int32_t z0 = zo[j] + k1 * 32;
   for (int32_t m = 0; m < n; m++) {
@@ -435,7 +435,7 @@ void draw() {
   const int32_t fr = k4 + 256;
   const int32_t f3 = (((fr * fr) >> 9) * fr) >> 9;
   const int32_t TL = 24 + ((f3 * 376) >> 9);
-  const int32_t tmin = TL / 5 + 1;
+  const int32_t tmin = TL / 4 + 1;
   const int32_t dw = DW[k2 >> 8];
   const bool sharp = fr < 128;
   for (int j = 0; j < NS; j++) {
