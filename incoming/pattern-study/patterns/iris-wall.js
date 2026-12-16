@@ -187,17 +187,17 @@ let SR = 0, SG = 0, SB = 0;
 function sky(s, x, y) {
   const g = s.gold;
   const yy = clamp(y, 0, 127);
-  // blue that pales toward the bottom, and the golden hour's rose over amber
+  // blue that pales toward the bottom, and the golden hour's violet over orange
   let br = 22 + ((yy * 60) >> 7), bg = 66 + ((yy * 70) >> 7), bb = 190 + ((yy * 36) >> 7);
-  br += ((130 + ((yy * 110) >> 7) - br) * g) >> 8;
-  bg += ((70 + ((yy * 70) >> 7) - bg) * g) >> 8;
-  bb += ((130 - ((yy * 50) >> 7) - bb) * g) >> 8;
+  br += ((110 + ((yy * 140) >> 7) - br) * g) >> 8;
+  bg += ((56 + ((yy * 96) >> 7) - bg) * g) >> 8;
+  bb += ((150 - ((yy * 96) >> 7) - bb) * g) >> 8;
   const e = cover(s, x, y);
   if (e > 0) {
     const c = clamp((e * s.cg) >> 8, 0, 255);
     const t = (clamp((e - 22) * 5, 0, 255) * s.cdark) >> 8;
-    const lr = 236 + ((255 - 236) * g >> 8), lg = 238 - ((238 - 186) * g >> 8), lb = 244 - ((244 - 140) * g >> 8);
-    const cr = 104 - (t >> 2), cgg = 112 - (t >> 2), cb = 134 - (t >> 3);
+    const lr = 236 + ((255 - 236) * g >> 8), lg = 238 - ((238 - 196) * g >> 8), lb = 244 - ((244 - 112) * g >> 8);
+    const cr = 104 - (t >> 2) + ((g * 36) >> 8), cgg = 112 - (t >> 2) - ((g * 16) >> 8), cb = 134 - (t >> 3) - ((g * 44) >> 8);
     const kr = lr + (((cr - lr) * t) >> 8), kg = lg + (((cgg - lg) * t) >> 8), kb = lb + (((cb - lb) * t) >> 8);
     const a = c < 128 ? c * 2 : 255;
     br += ((kr - br) * a) >> 8; bg += ((kg - bg) * a) >> 8; bb += ((kb - bb) * a) >> 8;

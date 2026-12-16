@@ -238,15 +238,15 @@ static void sky(int32_t x, int32_t y) {
   const int32_t g = gold;
   const int32_t yy = clampi(y, 0, 127);
   int32_t br = 22 + ((yy * 60) >> 7), bg = 66 + ((yy * 70) >> 7), bb = 190 + ((yy * 36) >> 7);
-  br += ((130 + ((yy * 110) >> 7) - br) * g) >> 8;
-  bg += ((70 + ((yy * 70) >> 7) - bg) * g) >> 8;
-  bb += ((130 - ((yy * 50) >> 7) - bb) * g) >> 8;
+  br += ((110 + ((yy * 140) >> 7) - br) * g) >> 8;
+  bg += ((56 + ((yy * 96) >> 7) - bg) * g) >> 8;
+  bb += ((150 - ((yy * 96) >> 7) - bb) * g) >> 8;
   const int32_t e = cover(x, y);
   if (e > 0) {
     const int32_t c = clampi((e * cg) >> 8, 0, 255);
     const int32_t t = (clampi((e - 22) * 5, 0, 255) * cdark) >> 8;
-    const int32_t lr = 236 + (((255 - 236) * g) >> 8), lg = 238 - (((238 - 186) * g) >> 8), lb = 244 - (((244 - 140) * g) >> 8);
-    const int32_t cr = 104 - (t >> 2), cgg = 112 - (t >> 2), cb = 134 - (t >> 3);
+    const int32_t lr = 236 + (((255 - 236) * g) >> 8), lg = 238 - (((238 - 196) * g) >> 8), lb = 244 - (((244 - 112) * g) >> 8);
+    const int32_t cr = 104 - (t >> 2) + ((g * 36) >> 8), cgg = 112 - (t >> 2) - ((g * 16) >> 8), cb = 134 - (t >> 3) - ((g * 44) >> 8);
     const int32_t kr = lr + (((cr - lr) * t) >> 8), kg = lg + (((cgg - lg) * t) >> 8), kb = lb + (((cb - lb) * t) >> 8);
     const int32_t a = c < 128 ? c * 2 : 255;
     br += ((kr - br) * a) >> 8;
