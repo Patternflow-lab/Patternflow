@@ -20,7 +20,7 @@
 //
 // The loop. Each iris measures the light it passes, the sky's brightness at its centre times its open area, through two smoothing stages, and turns its motor by the gap between that and its set point, which differs a little from iris to iris. With Squint below the middle it also turns toward the outside brightness itself. The motor has a top speed. Now and then one iris sticks for a few seconds and then snaps to where it should be.
 //
-// Time. Three layers of cloud drift at 2.2, 3.0 and 4.1 LEDs a second in directions a few degrees apart, so the clouds change shape as they go, and the wind slowly veers. The cloud cover breathes on 98- and 153-second swells, the sun loops over the wall on 215- and 134-second paths, and the light goes golden for part of a 537-second swing. The first update runs fifteen seconds of the loop so the wall opens settled.
+// Time. Three layers of cloud, 64, 32 and 16 LEDs across, drift at 1.6, 4.5 and 7.8 LEDs a second in directions a few degrees apart, the small low ones fastest, so the clouds change shape as they go, and the wind slowly veers. The cloud cover breathes on 98- and 153-second swells, the sun loops over the wall on 215- and 134-second paths, and the light goes golden for part of a 537-second swing. The first update runs fifteen seconds of the loop so the wall opens settled.
 //
 // The device twin, iris-wall.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -179,7 +179,7 @@ function cover(s, x, y) {
   const n1 = layer(s, (x << 8) + (s.ox1 >> 8), (y << 8) + (s.oy1 >> 8), 6);
   const n2 = layer(s, (x << 8) + (s.ox2 >> 8), (y << 8) + (s.oy2 >> 8), 5);
   const n3 = layer(s, (x << 8) + (s.ox3 >> 8), (y << 8) + (s.oy3 >> 8), 4);
-  return ((n1 * 140 + n2 * 76 + n3 * 40) >> 8) - s.thr;
+  return ((n1 * 96 + n2 * 112 + n3 * 48) >> 8) - s.thr;
 }
 
 let SR = 0, SG = 0, SB = 0;
@@ -231,7 +231,7 @@ function drift(s, us) {
   const k4 = s.k4;
   const wa = 300 + ((sinq(s.aW >> 20) * 70) >> 14);
   const sp = 256 + (k4 > 0 ? k4 : 0); // stormier, faster
-  const v1 = (148 * sp) >> 8, v2 = (201 * sp) >> 8, v3 = (275 * sp) >> 8; // LEDs a second x 67
+  const v1 = (110 * sp) >> 8, v2 = (300 * sp) >> 8, v3 = (520 * sp) >> 8; // LEDs a second x 67
   s.ox1 = (s.ox1 + ((us * ((v1 * cosq(wa)) >> 14)) >> 10)) & 1073741823;
   s.oy1 = (s.oy1 + ((us * ((v1 * sinq(wa)) >> 14)) >> 10)) & 1073741823;
   s.ox2 = (s.ox2 + ((us * ((v2 * cosq(wa + 18)) >> 14)) >> 10)) & 536870911;

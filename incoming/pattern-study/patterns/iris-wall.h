@@ -230,7 +230,7 @@ static int32_t cover(int32_t x, int32_t y) {
   const int32_t n1 = layer((x << 8) + (ox1 >> 8), (y << 8) + (oy1 >> 8), 6);
   const int32_t n2 = layer((x << 8) + (ox2 >> 8), (y << 8) + (oy2 >> 8), 5);
   const int32_t n3 = layer((x << 8) + (ox3 >> 8), (y << 8) + (oy3 >> 8), 4);
-  return ((n1 * 140 + n2 * 76 + n3 * 40) >> 8) - thr;
+  return ((n1 * 96 + n2 * 112 + n3 * 48) >> 8) - thr;
 }
 
 // the sky at a point in LEDs, into SR, SG, SB
@@ -284,7 +284,7 @@ static void weather() {
 static void drift(int32_t us) {
   const int32_t wa = 300 + ((sinq(aW >> 20) * 70) >> 14);
   const int32_t spd = 256 + (k4 > 0 ? k4 : 0);
-  const int32_t v1 = (148 * spd) >> 8, v2 = (201 * spd) >> 8, v3 = (275 * spd) >> 8;
+  const int32_t v1 = (110 * spd) >> 8, v2 = (300 * spd) >> 8, v3 = (520 * spd) >> 8;
   ox1 = (ox1 + ((us * ((v1 * cosq(wa)) >> 14)) >> 10)) & 1073741823;
   oy1 = (oy1 + ((us * ((v1 * sinq(wa)) >> 14)) >> 10)) & 1073741823;
   ox2 = (ox2 + ((us * ((v2 * cosq(wa + 18)) >> 14)) >> 10)) & 536870911;
