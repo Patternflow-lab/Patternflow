@@ -92,11 +92,12 @@ for (let h = 0; h < 1024; h++) {
   LT[h] = h < 24 || m === 0 ? 512 : idiv(2559, m) + 1;
 }
 // a rim seen across it, by distance from the hole's edge in 256ths of the rim width:
-// a steep wall up to its crest by q 80, flat to q 256, then falling away to the film by q 768
+// a steep wall up to its crest by q 80, flat to q 256, then an even slope down to the film by q 768,
+// gentle enough that its colours step from LED to LED instead of flickering
 const RUP = new Int32Array(257);
 for (let q = 0; q <= 256; q++) RUP[q] = q >= 80 ? 256 : isqrt(idiv(q * 65536, 80));
 const RDN = new Int32Array(513);
-for (let z = 0; z <= 512; z++) RDN[z] = idiv(z * z * z, 524288);
+for (let z = 0; z <= 512; z++) RDN[z] = z >> 1;
 // the thick lip of the meniscus where the plate leaves the oil, by rows above the bottom
 const MEN = [300, 210, 140, 85, 45, 18, 5];
 // a ridge seen across it, by distance from its middle in 256ths of its half width: flat, then a steep side;

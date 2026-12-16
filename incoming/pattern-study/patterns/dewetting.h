@@ -184,7 +184,7 @@ static void tables() {
     LT[h] = (int16_t)(h < 24 || m == 0 ? 512 : 2559 / m + 1);
   }
   for (int q = 0; q <= 256; q++) RUP[q] = (int16_t)(q >= 80 ? 256 : isqrt((q * 65536) / 80));
-  for (int z = 0; z <= 512; z++) RDN[z] = (int16_t)((z * z * z) / 524288);
+  for (int z = 0; z <= 512; z++) RDN[z] = (int16_t)(z >> 1);
   for (int q = 0; q <= 256; q++) {
     const int32_t e = q < 150 ? 0 : q - 150;
     RX[q] = (int16_t)(256 - (e * e * 256) / (106 * 106));
