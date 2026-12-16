@@ -99,7 +99,7 @@ function newState() {
     AV: new Int32Array(NSP), AD: new Int32Array(NSP), AX: new Int32Array(NSP), AFT: new Int32Array(NSP),
     AF: new Int32Array(NSP), AK: new Int32Array(NSP), AN: new Int32Array(NSP), AIA: new Int32Array(NSP), AIB: new Int32Array(NSP),
     ATV: new Int32Array(NSP), ASG: new Int32Array(NSP), AVK: new Int32Array(NSP), AT: new Int32Array(NSP),
-    dr: 0, dx0: 32, dc: 0, dopen: 0, dh: 0, hv: 0,
+    dr: 0, dx0: 32, dt: 0, dc: 0, dopen: 0, dh: 0, hv: 0,
     VA: new Int32Array(128), INV: new Int32Array(128), gk: -9999,
     k1: 0, k3: 0, k4: 15,
   };
@@ -302,21 +302,24 @@ function tick(s) {
   const q = s.k4;
   const hon = (q > 0 ? 29696 - ((q * 9216) >> 8) : 29696 - ((q * 1024) >> 8)) - s.hv;
   const hoff = hon - (q > 0 ? 7168 - ((q * 6656) >> 8) : 7168 - ((q * 8192) >> 8)) - s.dh;
+  // and stays shut a while before it opens again: long at -1, not at all at 1
+  const cmin = q < 0 ? 300 + ((-q * 900) >> 8) : ((256 - q) * 300) >> 8;
   const mh = maxTop(s);
-  if (!s.dr && mh >= hon) {
+  if (!s.dr && mh >= hon && s.dc >= cmin) {
     s.dr = 1;
     if (s.dc > 300 || s.dopen === 0) s.dx0 = 10 + rndi(44);
     s.dh = q > 0 ? (rndi(36 * 256) * (256 - q)) >> 8 : rndi(36 * 256);
     s.dopen = 1;
-  } else if (s.dr && top(s, s.dx0) <= hoff) {
+    s.dt = 0;
+  } else if (s.dr && (top(s, s.dx0) <= hoff || s.dt >= 1200)) {
+    // shut when the sand over the slot is down, or after twenty seconds at most
     s.dr = 0;
-    { newBag(s); s.avn = 0; }
+    if (s.dt > 60) { newBag(s); s.avn = 0; }
     // the next fill stops at a height of its own
     s.hv = q > 0 ? (rndi(20 * 256) * (256 - q)) >> 8 : rndi(20 * 256);
     s.dc = 0;
   }
-  if (s.dr) drain(s);
-  else s.dc++;
+  if (s.dr) { s.dt++; drain(s); } else s.dc++;
   // the avalanches, one under each spout
   for (let j = 0; j < s.nsp; j++) avalanche(s, j);
 }
