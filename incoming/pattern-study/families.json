@@ -1017,5 +1017,6 @@
   "leaffall": { "label": "해를 등진 가지의 잎마다 제 한 해를 살아, 초록이 잎맥을 따라 잎자루 쪽으로 물러나고 볕 든 잎은 붉게 물들고 가장자리부터 갈색이 되어 떨어지면 빈 마디에 새 눈이 트는 것", "color": "#e8862e" },
   "loopmill": { "label": "압연·달군 쇠", "color": "#e8742a" },
   "quicksilver": { "label": "수은 방울", "color": "#b9c4d6" },
-  "glidestack": { "label": "규조·서로 미끄러지는 세포", "color": "#d8c27a" }
+  "glidestack": { "label": "규조·서로 미끄러지는 세포", "color": "#d8c27a" },
+  "selfstrata": { "label": "모래·저절로 갈라 쌓이는 켜", "color": "#b98a5e" }
 }
