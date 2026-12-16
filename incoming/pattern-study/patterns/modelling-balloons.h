@@ -334,6 +334,7 @@ static void rubber(int b) {
     if (pt > 0) {
       const int32_t k = pt >= 4 ? 256 : pt * 64;
       lam = lam + (((LIMP - lam) * k) >> 8);
+      LR[o + i] = (int16_t)lam;  // and the spine lets it hang like slack rubber
       g = 24;
       tf = (tf * 330) >> 8;
       if (tf < 300) tf = 300;

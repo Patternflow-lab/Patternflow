@@ -259,6 +259,7 @@ function rubber(s, b) {
     if (pt > 0) {
       const k = pt >= 4 ? 256 : pt * 64;
       lam = lam + (((LIMP - lam) * k) >> 8);
+      s.LR[o + i] = lam; // and the spine lets it hang like slack rubber
       g = 24;
       tf = (tf * 330) >> 8;
       if (tf < 300) tf = 300;
