@@ -158,7 +158,7 @@ function rows(s) {
   if (s.nr > NR) s.nr = NR;
   s.yc = (H - idiv(H, r) * r) >> 1;
   const sd = (r * 115) >> 8; // the reach of a stitch's pull up and down, about 0.45 of a row
-  const sp = (r * 56) >> 8; // the reach of its pinch
+  const sp = (r * 77) >> 8; // the reach of the bundle it makes, 0.3 of a row
   for (let y = 0; y < H; y++) {
     const j = idiv(y + r - s.yc, r);
     const ya = j * r - r + s.yc;
@@ -324,7 +324,7 @@ export function draw(display, params) {
   const fb = 24 << 4; // and the slow wave under it
   const pull = 160 + ((cin * 96) >> 9); // how strongly a stitch draws its pleats in, Q8
   const Aq = (q * (56 + ((cin * 51) >> 9))) >> 4; // a pleat's half depth, Q4 LED
-  const Bq = (Aq * 180) >> 8; // a pinch's depth
+  const Bq = (Aq * 3) >> 1; // how high the two crests drawn together stand at the stitch
   const invq = idiv(65536, q);
   const invp = idiv(1 << 24, (q8 * 77) >> 8); // 256 over a pinch's half width, Q16
   for (let j = 0; j < s.nr; j++) {
@@ -352,6 +352,7 @@ export function draw(display, params) {
       // pull the neighbouring pleats' crests in to the stitch
       const sh = (((GA[t > 256 ? 256 : t] - t) * q * pull) >> 8) * g >> 8;
       s.D[b + x] = dx > 0 ? -sh : sh;
+      // the two crests the stitch draws together meet in one bundle, the valley between them filled
       s.P[b + x] = (((bump((adx * invp) >> 16) * g) >> 8) * Bq) >> 8;
       s.M[b + x] = adx < 256 && g > 120 ? 1 : 0;
       m += 256;
@@ -385,7 +386,7 @@ export function draw(display, params) {
       const u = (x << 8) + D - (q << 7) - sxy;
       const ph = ((u * invq) >> 16) & 255;
       const dr = DA[(x * 22 + pa) & 1023] + DB[(x * 9 + pb) & 1023];
-      Hf[y * W + x] = ((PL[ph] * g) >> 8) - P + dr;
+      Hf[y * W + x] = ((PL[ph] * g) >> 8) + P + dr;
     }
   }
   // the lamp: a point over the silk that drifts round it. A flat stretch of silk

@@ -159,7 +159,7 @@ static void rows() {
   if (nr > NR) nr = NR;
   yc = (H - (H / r) * r) >> 1;
   const int32_t sd = (r * 115) >> 8;
-  const int32_t sp = (r * 56) >> 8;
+  const int32_t sp = (r * 77) >> 8;
   for (int y = 0; y < H; y++) {
     const int32_t j = (y + r - yc) / r;
     const int32_t ya = j * r - r + yc;
@@ -351,7 +351,7 @@ void draw() {
   const int32_t fb = 24 << 4;
   const int32_t pull = 160 + ((cin * 96) >> 9);
   const int32_t Aq = (q * (56 + ((cin * 51) >> 9))) >> 4;
-  const int32_t Bq = (Aq * 180) >> 8;
+  const int32_t Bq = (Aq * 3) >> 1;
   const int32_t invq = 65536 / q;
   const int32_t invp = (1 << 24) / ((q8 * 77) >> 8);
   for (int j = 0; j < nr; j++) {
@@ -406,7 +406,7 @@ void draw() {
       const int32_t u = (x << 8) + Dv - (q << 7) - sxy;
       const int32_t phs = ((u * invq) >> 16) & 255;
       const int32_t dr = DA[(x * 22 + pa) & 1023] + DB[(x * 9 + pb) & 1023];
-      Hf[y * W + x] = (int16_t)(((PL[phs] * g) >> 8) - Pv + dr);
+      Hf[y * W + x] = (int16_t)(((PL[phs] * g) >> 8) + Pv + dr);
     }
   }
   const int32_t lx = (32 << 4) + ((sinq(lph1 >> 6) * (24 << 4)) >> 14);
