@@ -21,9 +21,11 @@ const TICK = 33333; // 30 ticks a second
 const WARM = 1200; // ticks run before the first frame
 const NH = 256; // hole slots, a ring
 const NR = 512; // plate rows remembered, a ring
-const INF = 0x3fffffff;
-const NONE = 0xffff;
+const INF = 0x7fffffff; // no hole reaches this LED
 const ND = 320; // drops drawn in a frame at most
+// rows the plate is moved back by once it has run far, so its position stays in range; a whole
+// number of the noise's 1024-row turns, of the 512-row ring and of 65536 drop cells of 6 rows
+const RB = 393216;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
 const SIN = new Int32Array(1024);
@@ -90,18 +92,14 @@ const RDN = new Int32Array(769);
 for (let z = 0; z <= 768; z++) RDN[z] = idiv(z * z * z, 1769472);
 // the thick lip of the meniscus where the plate leaves the oil, by rows above the bottom
 const MEN = [300, 210, 140, 85, 45, 18, 5];
-// a ridge seen across it, by distance from its middle in 256ths of its half width: flat, then a steep side
+// a ridge seen across it, by distance from its middle in 256ths of its half width: flat, then a steep side;
+// a drop is the same shape seen by squared distance over squared radius
 const RX = new Int32Array(257);
 for (let q = 0; q <= 256; q++) { const e = q < 150 ? 0 : q - 150; RX[q] = 256 - idiv(e * e * 256, 106 * 106); }
 // the waves the film's own breakup is made of, in plate coordinates (a turn is 1024)
 const SKX = [61, -44, 13, -70, 37];
 const SKY = [38, 57, -72, -9, -64];
-const BKX = [131, -71, 52, -149];
-const BKY = [83, 139, -160, -36];
 const DTHR = [0, 32, 64, 128, 256];
-// a drop seen across it, by squared distance over squared radius in 256ths: a flat top and a steep edge
-const DOME = new Int32Array(257);
-for (let q = 0; q <= 256; q++) { const e = q < 150 ? 0 : q - 150; DOME[q] = 256 - idiv(e * e * 256, 106 * 106); }
 // the square root of a share in 256ths, in 256ths
 const SQB = new Int32Array(257);
 for (let b = 0; b <= 256; b++) SQB[b] = isqrt(b * 256);
@@ -118,14 +116,21 @@ function newState() {
     init: 0, acc: 0, now: 0,
     k1: 0, k2: 512, k3: 0, k4: 15,
     pl: 0, v: 34, nextRow: H, stall: 256, stT: 0, stOn: 0,
-    grT: 0, suT: 0, suOn: 0, suK: 256, suG: 256, nid: 1, hn: 0,
+    grT: 0, suT: 0, suOn: 0, suK: 256, suG: 256, hn: 0,
     coatT: new Int32Array(NR), rowK: new Int32Array(NR),
     hx: new Int32Array(NH), hp: new Int32Array(NH), hc: new Int32Array(NH), hd: new Int32Array(NH),
-    hg: new Int32Array(NH), hr: new Int32Array(NH), hcf: new Int32Array(NH), hid: new Int32Array(NH), alive: new Uint8Array(NH),
-    B1: new Int32Array(NPX), B2: new Int32Array(NPX), I1: new Uint16Array(NPX), I2: new Uint16Array(NPX), NF: new Int8Array(NPX),
-    // per hole each frame
+    hg: new Int32Array(NH), hr: new Int32Array(NH), hcf: new Int32Array(NH), alive: new Uint8Array(NH),
+    // per hole each frame: centre on the panel, radius, rim width and height, and its box
     cx: new Int32Array(NH), cy: new Int32Array(NH), rr: new Int32Array(NH), ww: new Int32Array(NH), hh: new Int32Array(NH),
-    T: new Uint16Array(NPX), L: new Uint16Array(NPX), BT: new Int32Array(H),
+    qk: new Int32Array(NH), r2: new Int32Array(NH), lm: new Int32Array(NH), fk: new Int32Array(NH),
+    x0: new Int32Array(NH), x1: new Int32Array(NH), y0: new Int32Array(NH), y1: new Int32Array(NH), act: new Uint8Array(NH), na: 0,
+    // one row: the nearest two holes at each LED, power distance times 256 plus the hole's slot, and the rims' noise
+    R1: new Int32Array(W), R2: new Int32Array(W), RN: new Int32Array(W), rc: new Int32Array(11),
+    pa: -1, pb: -1, kq: 0, hab: 0,
+    // the liquid, thickness and cover, kept between frames: a frame works out half the rows
+    T: new Uint16Array(NPX), L: new Uint16Array(NPX), RF: new Int32Array(H), BT: new Int32Array(H),
+    fc: 0, lastNow: 0, drawn: 0,
+    DM: new Uint16Array(NPX), DT: new Uint16Array(NPX),
     DX: new Int32Array(ND), DY: new Int32Array(ND), DR: new Int32Array(ND), DH: new Int32Array(ND),
   };
 }
@@ -140,7 +145,6 @@ function addHole(s, x16, p16, delay, cap, rank) {
   s.hg[k] = 200 + rndi(112);
   s.hr[k] = rank;
   s.hcf[k] = cap;
-  s.hid[k] = s.nid++;
   s.alive[k] = 1;
 }
 
@@ -184,6 +188,11 @@ function tick(s) {
     s.grT = 750 + rndi(750);
     addHole(s, 96 + rndi(832), s.nextRow * 16 - 8, 0, 460, -1);
   }
+  if (s.pl >= 0x40000000) {
+    s.pl -= RB * 256;
+    s.nextRow -= RB;
+    for (let k = 0; k < NH; k++) s.hp[k] -= RB * 16;
+  }
   // holes carried off the top are forgotten
   const top = (s.pl >> 4) - 60 * 16;
   for (let k = 0; k < NH; k++) if (s.alive[k] && s.hp[k] < top) s.alive[k] = 0;
@@ -225,11 +234,103 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
 
+// what the film at panel row y needs, into s.rc: the streaks' phases, how far its breakup has
+// gone, its thickness as laid, the breakup waves' phases and the rims' noise phases
+function rowCtx(s, y, h0, sp1) {
+  const pq = (y << 8) + s.pl;
+  const row = pq >> 8;
+  const rw = row & 1023, fr = pq & 255;
+  const age = s.now - s.coatT[row & (NR - 1)];
+  let A = age > sp1 ? idiv((age - sp1) * 256, 360) : 0;
+  if (A > 600) A = 600;
+  const rc = s.rc;
+  rc[0] = (rw * 23 + ((23 * fr) >> 8)) & 1023;
+  rc[1] = (rw * 9 + ((9 * fr) >> 8)) & 1023;
+  rc[2] = A;
+  rc[3] = (h0 * s.rowK[row & (NR - 1)]) >> 8;
+  for (let j = 0; j < 5; j++) rc[4 + j] = SKY[j] * rw + ((SKY[j] * fr) >> 8) + j * 211;
+  rc[9] = (rw * 95 + ((95 * fr) >> 8)) & 1023;
+  rc[10] = (rw * 160 + ((160 * fr) >> 8)) & 1023;
+}
+
+// the film as laid at x: the coater's band, two slow streaks and, on old film, its own breakup
+function filmAt(x, rc) {
+  const cv = (SIN[(x * 7 + rc[0]) & 1023] * 20 + SIN[(x * 19 - rc[1] + 200) & 1023] * 12) >> 14;
+  let f = (rc[3] * (256 + cv)) >> 8;
+  const A = rc[2];
+  if (A > 0) {
+    let n = 0;
+    for (let j = 0; j < 5; j++) n += SIN[(SKX[j] * x + rc[4 + j]) & 1023];
+    n = (n * 51) >> 14; // Q8, about -256..256
+    f = (f * (256 + ((A * n) >> 8))) >> 8;
+    if (f < 0) f = 0;
+  }
+  return f;
+}
+
+// fingering noise for the rims' edges, -64..64
+const noiseAt = (x, rc) => (SIN[(x * 170 + rc[9]) & 1023] + SIN[(rc[10] - x * 120 + 300) & 1023]) >> 9;
+
+// the liquid at an LED from its nearest two holes and the film: thickness times 512 plus cover.
+// h is the thickness, which sets the colour; l is how much of the LED the liquid covers,
+// so a wall too steep to show its colours goes dark instead
+function liquid(s, e1, e2, f) {
+  if (e1 === INF) return f * 512 + 256;
+  const a = e1 & 255, p1 = e1 >> 8;
+  let h, l = 256;
+  if (p1 >= 0) {
+    // outside the nearest hole: the film rises over its rim, and over the next one's
+    const q = Math.floor((p1 * s.qk[a]) / 16777216);
+    if (q < 256) { h = f + s.hh[a]; l = RUP[q]; }
+    else h = f + ((s.hh[a] * RDN[q > 1024 ? 0 : 1024 - q]) >> 8);
+    if (e2 !== INF) {
+      const q2 = Math.floor(((e2 >> 8) * s.qk[e2 & 255]) / 16777216);
+      if (q2 < 256) l = (l * RUP[q2]) >> 8;
+      else if (q2 < 1024) h += (s.hh[e2 & 255] * RDN[1024 - q2]) >> 8;
+    }
+  } else if (e2 !== INF && e2 < 0) {
+    // inside two holes: the ridge they left where they met, its width over the distance between them
+    const b = e2 & 255;
+    if (a !== s.pa || b !== s.pb) {
+      s.pa = a;
+      s.pb = b;
+      const dcx = s.cx[b] - s.cx[a], dcy = s.cy[b] - s.cy[a];
+      const d12 = isqrt(dcx * dcx + dcy * dcy) + 1;
+      const wr = ((s.ww[a] + s.ww[b]) * 120) >> 8;
+      s.kq = Math.floor(4294967296 / (2 * d12 * (wr + 1)));
+      s.hab = s.hh[a] + s.hh[b];
+    }
+    const qq = Math.floor((((e2 >> 8) - p1) * s.kq) / 16777216);
+    h = ((s.hab + f) * 180) >> 8;
+    l = qq < 256 ? RX[qq] : 0;
+  } else return 0;
+  return h * 512 + l;
+}
+
+// the liquid at one LED of a drained row, where only the drops need it: its thickness times its cover
+function pointAt(s, x, y, h0, sp1) {
+  rowCtx(s, y, h0, sp1);
+  const rc = s.rc, nz = noiseAt(x, rc);
+  let e1 = INF, e2 = INF;
+  for (let j = 0; j < s.na; j++) {
+    const k = s.act[j];
+    if (y < s.y0[k] || y > s.y1[k] || x < s.x0[k] || x > s.x1[k]) continue;
+    const dx = x * 16 + 8 - s.cx[k], dy = y * 16 + 8 - s.cy[k];
+    const p = dx * dx + dy * dy - s.r2[k];
+    if (p > s.lm[k]) continue;
+    const key = (p + ((s.fk[k] * nz) >> 6)) * 256 + k;
+    if (key < e1) { e2 = e1; e1 = key; } else if (key < e2) e2 = key;
+  }
+  const v = liquid(s, e1, e2, filmAt(x, rc));
+  let h = (v >> 9) + (H - 1 - y < 7 ? MEN[H - 1 - y] : 0);
+  if (h > 1023) h = 1023;
+  return (h * (v & 511)) >> 8;
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const now = s.now, pl = s.pl, k1 = s.k1, k4 = s.k4;
-  const B1 = s.B1, B2 = s.B2, I1 = s.I1, I2 = s.I2, NF = s.NF;
   // Film: thickness in nanometres, and how soon and how fast holes open and how wide their rims are
   const h0 = k1 < 0 ? 230 + ((k1 * 25) >> 8) : 230 + ((k1 * 190) >> 8);
   const fs = pow2((k1 * 180) >> 8); // later and slower as the film thickens
@@ -243,129 +344,94 @@ export function draw(display, params) {
   const hk = 256 - ((slip * 90) >> 8); // rims stand taller the less the oil slips
   const plq = pl >> 4;
   const hmax = (h0 * 230) >> 8;
-  const prow = pl >> 8, pfr = pl & 255;
-  // fingering noise for the rims' edges, in plate coordinates
-  for (let y = 0; y < H; y++) {
-    const row = (prow + y) & 1023;
-    const pa = (row * 95 + ((95 * pfr) >> 8)) & 1023, pb = (row * 160 + ((160 * pfr) >> 8)) & 1023;
-    for (let x = 0; x < W; x++) {
-      const n = SIN[(x * 170 + pa) & 1023] + SIN[(pb - x * 120 + 300) & 1023];
-      NF[y * W + x] = n >> 8;
-    }
-  }
-  B1.fill(INF);
-  B2.fill(INF);
-  I1.fill(NONE);
-  I2.fill(NONE);
-  // each open hole: its centre on the panel, radius, rim width and rim height, stamped into the
-  // two nearest by power distance (squared distance less squared radius) at every LED it reaches
+  // each open hole: its centre on the panel, radius, rim width and rim height, and the box its rim reaches
+  let na = 0;
   for (let k = 0; k < NH; k++) {
-    if (!s.alive[k] || (s.hr[k] >= 0 && s.hr[k] >= dthr)) { s.rr[k] = -1; continue; }
+    if (!s.alive[k] || (s.hr[k] >= 0 && s.hr[k] >= dthr)) continue;
     const tn = s.hc[k] + db + ((s.hd[k] * ds) >> 8);
-    if (now <= tn) { s.rr[k] = -1; continue; }
+    if (now <= tn) continue;
     let r = (((now - tn) * gq) >> 8) * s.hg[k] >> 8;
     const cap = (capb * s.hcf[k]) >> 8;
     if (r > cap) r = cap;
-    if (r < 4) { s.rr[k] = -1; continue; }
+    if (r < 4) continue;
     const cx = s.hx[k], cy = s.hp[k] - plq;
-    const w = 14 + ((SQR[r > 1023 ? 1023 : r] * wk) >> 8);
-    const hr = (((h0 * (64 + ((SQR[r > 1023 ? 1023 : r] * 80) >> 6))) >> 8) * hk) >> 8;
-    s.cx[k] = cx; s.cy[k] = cy; s.rr[k] = r; s.ww[k] = w; s.hh[k] = hr > hmax ? hmax : hr;
+    const sq = SQR[r > 1023 ? 1023 : r];
+    const w = 14 + ((sq * wk) >> 8);
+    const hr = (((h0 * (64 + ((sq * 80) >> 6))) >> 8) * hk) >> 8;
     const ro = r + 4 * w;
-    const lim = ro * ro - r * r;
     let y0 = (cy - ro) >> 4, y1 = (cy + ro) >> 4, x0 = (cx - ro) >> 4, x1 = (cx + ro) >> 4;
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
+    if (y0 > y1) continue;
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
-    const r2 = r * r;
-    const fk = (r2 * sa) >> 8;
-    for (let y = y0; y <= y1; y++) {
-      const dy = y * 16 + 8 - cy;
-      const dy2 = dy * dy;
-      let i = y * W + x0;
-      for (let x = x0; x <= x1; x++, i++) {
-        const dx = x * 16 + 8 - cx;
-        let p = dx * dx + dy2 - r2;
-        if (p > lim) continue;
-        p += (fk * NF[i]) >> 7;
-        if (p < B1[i]) { B2[i] = B1[i]; I2[i] = I1[i]; B1[i] = p; I1[i] = k; }
-        else if (p < B2[i]) { B2[i] = p; I2[i] = k; }
-      }
-    }
+    s.cx[k] = cx; s.cy[k] = cy; s.rr[k] = r; s.ww[k] = w; s.hh[k] = hr > hmax ? hmax : hr;
+    // 2^32 over (2r + w) w, so the distance past the edge in 256ths of the rim width is a multiply
+    s.qk[k] = Math.floor(4294967296 / ((2 * r + w) * w));
+    s.r2[k] = r * r;
+    s.lm[k] = ro * ro - r * r;
+    s.fk[k] = (r * r * sa) >> 8;
+    s.x0[k] = x0; s.x1[k] = x1; s.y0[k] = y0; s.y1[k] = y1;
+    s.act[na++] = k;
   }
-  // the liquid at every LED: film, rims and ridges, before the drops gather
-  const T = s.T, L = s.L, BT = s.BT;
+  s.na = na;
+  s.pa = -1;
+  s.pb = -1;
+  // how far each row has drained into drops
   const sp0 = s.k2 < 128 ? 240 : 660; // when the film starts to break up by itself, in ticks of age
   const sp1 = (sp0 * fs) >> 8;
   const bt0 = (600 * fs) >> 8, bt1 = 240;
+  const BT = s.BT, T = s.T, L = s.L, RF = s.RF;
   for (let y = 0; y < H; y++) {
-    const pq = (y << 8) + pl;
-    const row = pq >> 8;
-    const rw = row & 1023, fr = pq & 255;
-    const age = now - s.coatT[row & (NR - 1)];
-    // the film as laid: the coater's band, and two slow streaks
-    const ca = (rw * 23 + ((23 * fr) >> 8)) & 1023, cb = (rw * 9 + ((9 * fr) >> 8)) & 1023;
-    let A = age > sp1 ? idiv((age - sp1) * 256, 360) : 0;
-    if (A > 600) A = 600;
+    const age = now - s.coatT[((y << 8) + pl) >> 8 & (NR - 1)];
     let bt = age > bt0 ? idiv((age - bt0) * 256, bt1) : 0;
-    if (bt > 256) bt = 256;
-    BT[y] = bt;
-    const rk = s.rowK[row & (NR - 1)];
-    const men = H - 1 - y < 7 ? MEN[H - 1 - y] : 0;
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const cv = (SIN[(x * 7 + ca) & 1023] * 20 + SIN[(x * 19 - cb + 200) & 1023] * 12) >> 14;
-      let f = (((h0 * rk) >> 8) * (256 + cv)) >> 8;
-      if (A > 0) {
-        let n = 0;
-        for (let j = 0; j < 5; j++) n += SIN[(SKX[j] * x + SKY[j] * rw + ((SKY[j] * fr) >> 8) + j * 211) & 1023];
-        n = (n * 51) >> 14; // Q8, about -256..256
-        f = (f * (256 + ((A * n) >> 8))) >> 8;
-        if (f < 0) f = 0;
+    BT[y] = bt > 256 ? 256 : bt;
+  }
+  // the liquid, every other row each frame; all of it after a jump, and any row left older than that
+  s.fc++;
+  const fc = s.fc;
+  const full = !s.drawn || now - s.lastNow > 4;
+  s.drawn = 1;
+  s.lastNow = now;
+  const R1 = s.R1, R2 = s.R2, RN = s.RN, rc = s.rc, act = s.act;
+  for (let y = 0; y < H; y++) {
+    if (BT[y] >= 256) continue;
+    if (!full && ((y + fc) & 1) !== 0 && RF[y] + 2 >= fc) continue;
+    RF[y] = fc;
+    rowCtx(s, y, h0, sp1);
+    for (let x = 0; x < W; x++) { R1[x] = INF; R2[x] = INF; RN[x] = noiseAt(x, rc); }
+    const yc = y * 16 + 8;
+    for (let j = 0; j < na; j++) {
+      const k = act[j];
+      if (y < s.y0[k] || y > s.y1[k]) continue;
+      const cx = s.cx[k], dy = yc - s.cy[k];
+      const dyr = dy * dy - s.r2[k], lim = s.lm[k], fk = s.fk[k];
+      for (let x = s.x0[k], e = s.x1[k]; x <= e; x++) {
+        const dx = x * 16 + 8 - cx;
+        const p = dx * dx + dyr;
+        if (p > lim) continue;
+        const key = (p + ((fk * RN[x]) >> 6)) * 256 + k;
+        const b1 = R1[x];
+        if (key < b1) { R1[x] = key; R2[x] = b1; }
+        else if (key < R2[x]) R2[x] = key;
       }
-      // h is the thickness, which sets the colour; l is how much of the LED the liquid covers,
-      // so a wall too steep to show its colours goes dark instead
-      let h, l = 256;
-      const a = I1[i];
-      if (a === NONE) h = f;
-      else if (B1[i] >= 0) {
-        // outside the nearest hole: the film rises over its rim, and over the next one's
-        const r1 = s.rr[a], w1 = s.ww[a];
-        const q = idiv(idiv(B1[i], 2 * r1 + w1) * 256, w1);
-        if (q < 256) { h = f + s.hh[a]; l = RUP[q]; }
-        else h = f + ((s.hh[a] * RDN[q > 1024 ? 0 : 1024 - q]) >> 8);
-        const b = I2[i];
-        if (b !== NONE && B2[i] >= 0) {
-          const r2 = s.rr[b], w2 = s.ww[b];
-          const q2 = idiv(idiv(B2[i], 2 * r2 + w2) * 256, w2);
-          if (q2 < 256) l = (l * RUP[q2]) >> 8;
-          else if (q2 < 1024) h += (s.hh[b] * RDN[1024 - q2]) >> 8;
-        }
-      } else if (I2[i] !== NONE && B2[i] < 0) {
-        // inside two holes: the ridge they left where they met
-        const b = I2[i];
-        const dcx = s.cx[b] - s.cx[a], dcy = s.cy[b] - s.cy[a];
-        const d12 = isqrt(dcx * dcx + dcy * dcy) + 1;
-        const e = idiv(B2[i] - B1[i], 2 * d12);
-        const wr = ((s.ww[a] + s.ww[b]) * 120) >> 8;
-        const qq = idiv(e * 256, wr + 1);
-        h = ((s.hh[a] + s.hh[b] + f) * 180) >> 8;
-        l = qq < 256 ? RX[qq] : 0;
-      } else { h = 0; l = 0; }
-      h += men;
+    }
+    const men = H - 1 - y < 7 ? MEN[H - 1 - y] : 0;
+    for (let x = 0, i = y * W; x < W; x++, i++) {
+      const v = liquid(s, R1[x], R2[x], filmAt(x, rc));
+      const h = (v >> 9) + men;
       T[i] = h > 1023 ? 1023 : h;
-      L[i] = l;
+      L[i] = v & 511;
     }
   }
   // the drops: on old film every 6 x 6 LED cell of the plate gathers what liquid lies at the
   // thicker of two points in it into one round drop, and the film around it drains away
   let nd = 0;
   const DX = s.DX, DY = s.DY, DR = s.DR, DH = s.DH;
-  const c0 = idiv(plq - 96 * 8, 96), c1 = idiv(plq + H * 16, 96);
+  const c0 = idiv(plq - 96, 96), c1 = idiv(plq + H * 16, 96);
   for (let cr = c0 > 0 ? c0 : 0; cr <= c1; cr++) {
-    for (let cc = 0; cc < 11; cc++) {
-      const hv = hsh(cc, cr);
+    for (let cc = 0; cc < 11 && nd < ND; cc++) {
+      const hv = hsh(cc, cr & 65535);
       let best = -1, bx = 0, by = 0;
       for (let j = 0; j < 2; j++) {
         const sh = j * 16;
@@ -373,7 +439,7 @@ export function draw(display, params) {
         const y16 = cr * 96 + ((((hv >>> (sh + 8)) & 255) * 96) >> 8) - plq;
         const x = x16 >> 4, y = y16 >> 4;
         if (x < 0 || x >= W || y < 0 || y >= H) continue;
-        const t = (T[y * W + x] * L[y * W + x]) >> 8;
+        const t = BT[y] >= 256 ? pointAt(s, x, y, h0, sp1) : (T[y * W + x] * L[y * W + x]) >> 8;
         if (t > best) { best = t; bx = x16; by = y16; }
       }
       if (best < 140) continue;
@@ -381,16 +447,13 @@ export function draw(display, params) {
       if (bt === 0) continue;
       const rd = ((16 + ((best * 5) >> 6)) * SQB[bt]) >> 8; // sixteenths of an LED
       if (rd < 12) continue;
-      DX[nd] = bx; DY[nd] = by; DR[nd] = rd; DH[nd] = 210 + ((best * 3) >> 2) + ((hv >>> 24) & 127) - 64;
+      const dh = 210 + ((best * 3) >> 2) + ((hv >>> 24) & 127) - 64;
+      DX[nd] = bx; DY[nd] = by; DR[nd] = rd; DH[nd] = dh > 1023 ? 1023 : dh;
       nd++;
     }
   }
-  for (let y = 0; y < H; y++) {
-    const bt = BT[y];
-    if (bt === 0) continue;
-    const m = 256 - bt;
-    for (let i = y * W, e = i + W; i < e; i++) L[i] = (L[i] * m) >> 8;
-  }
+  const DM = s.DM, DT = s.DT;
+  DM.fill(0);
   for (let d = 0; d < nd; d++) {
     const cx = DX[d], cy = DY[d], rd = DR[d], hd = DH[d];
     const r2 = rd * rd;
@@ -405,17 +468,19 @@ export function draw(display, params) {
         const dx = x * 16 + 8 - cx;
         const d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
-        const q = idiv(d2 * 256, r2);
-        const t = DOME[q];
+        const t = RX[idiv(d2 * 256, r2)];
         const i = y * W + x;
-        if (t > L[i]) { L[i] = t; T[i] = hd; }
+        if (t > DM[i]) { DM[i] = t; DT[i] = hd; }
       }
     }
   }
+  // the film drains from old rows, and a drop stands where it covers more than the film left
   for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const h = T[i], l = L[i];
+    const m = 256 - BT[y];
+    for (let x = 0, i = y * W; x < W; x++, i++) {
+      let l = (L[i] * m) >> 8, h = T[i];
+      const dm = DM[i];
+      if (dm > l) { l = dm; h = DT[i]; }
       if (h < 24 || l < 8) { display.setPixel(x, y, 2, 3, 6); continue; }
       const c = h * 3;
       display.setPixel(x, y, (COL[c] * l) >> 8, (COL[c + 1] * l) >> 8, (COL[c + 2] * l) >> 8);
