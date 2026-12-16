@@ -113,10 +113,14 @@ const STIFF = new Int32Array(513);
   let v = 34800 * 4096;
   for (let i = 0; i <= 512; i++) { STIFF[i] = v >> 12; v = Math.floor((v * 64882) / 65536); }
 }
-// smoothstep over a leaf cell, 0..256 in, Q8 out
-const SMOOTH = new Int32Array(257);
-for (let i = 0; i <= 256; i++) SMOOTH[i] = (i * i * (768 - 2 * i)) >> 16;
 const LGW = 16, LGH = 32, LCELL = 1280; // the leaves' lattice, wrapping, and its cell, Q8 LEDs
+// smoothstep across a leaf cell, by the distance into it (Q8 LEDs), Q8 out
+const SMOOTHC = new Int32Array(LCELL);
+for (let r = 0; r < LCELL; r++) {
+  const i = idiv(r * 256, LCELL);
+  SMOOTHC[r] = (i * i * (768 - 2 * i)) >> 16;
+}
+const fdiv = (u) => idiv(u, LCELL) - (u < 0 && u % LCELL ? 1 : 0); // the cell a point is in
 const LPX = LGW * LCELL * 256, LPY = LGH * LCELL * 256; // the lattice's period, Q16 LEDs
 // sqrt(1 - u^2) for u 0..256, Q8, by integer square root
 const ROUND = new Int32Array(257);
@@ -145,6 +149,7 @@ function newState() {
     lx: 0, ly: 0, lvx: 0, lvy: 0, // where the leaves have drifted, Q16 LEDs, and how fast
     lp: 0, la: 0, // the branches' sway, Q24 turns, and how far, Q8 LEDs
     WALL: new Uint8Array(NPX * 3), LM: new Uint8Array(NPX), FB: new Uint8Array(NPX * 3),
+    SH: new Int32Array(W), // the leaves' shade along one row
   };
 }
 
@@ -167,8 +172,8 @@ function creep(s) {
 
 // the leaves' lattice at a point: smoothstep between the four cells round it
 function leaf1(s, u, v) {
-  const cx = idiv(u, LCELL) - (u < 0 && u % LCELL ? 1 : 0), cy = idiv(v, LCELL) - (v < 0 && v % LCELL ? 1 : 0);
-  const fx = SMOOTH[idiv((u - cx * LCELL) * 256, LCELL)], fy = SMOOTH[idiv((v - cy * LCELL) * 256, LCELL)];
+  const cx = fdiv(u), cy = fdiv(v);
+  const fx = SMOOTHC[u - cx * LCELL], fy = SMOOTHC[v - cy * LCELL];
   const i0 = cx & (LGW - 1), i1 = (cx + 1) & (LGW - 1), j0 = (cy & (LGH - 1)) * LGW, j1 = ((cy + 1) & (LGH - 1)) * LGW;
   const a = s.LV[j0 + i0] + (((s.LV[j0 + i1] - s.LV[j0 + i0]) * fx) >> 8);
   const b = s.LV[j1 + i0] + (((s.LV[j1 + i1] - s.LV[j1 + i0]) * fx) >> 8);
@@ -182,6 +187,29 @@ function leaf(s, x, y) {
   return clamp((val - 130) * 4, 0, 224);
 }
 
+// the same shade along row y from xa to xb, into SH: each sample steps a cell at a time
+// instead of dividing at every LED
+function leafRow(s, y, xa, xb) {
+  const SH = s.SH, LV = s.LV;
+  for (let x = xa; x < xb; x++) SH[x] = 0;
+  for (let k = 0; k < 2; k++) {
+    const v = y * 256 + 128 + (s.ly >> 8) + (k ? 640 + 9 * LCELL : 0);
+    const cy = fdiv(v), fy = SMOOTHC[v - cy * LCELL];
+    const j0 = (cy & (LGH - 1)) * LGW, j1 = ((cy + 1) & (LGH - 1)) * LGW;
+    const u = xa * 256 + 128 + (s.lx >> 8) + s.lsx + (k ? 640 : 0);
+    let cx = fdiv(u), r = u - cx * LCELL;
+    for (let x = xa; x < xb; x++) {
+      const fx = SMOOTHC[r], i0 = cx & (LGW - 1), i1 = (cx + 1) & (LGW - 1);
+      const a = LV[j0 + i0] + (((LV[j0 + i1] - LV[j0 + i0]) * fx) >> 8);
+      const b = LV[j1 + i0] + (((LV[j1 + i1] - LV[j1 + i0]) * fx) >> 8);
+      SH[x] += a + (((b - a) * fy) >> 8);
+      r += 256;
+      if (r >= LCELL) { r -= LCELL; cx++; }
+    }
+  }
+  for (let x = xa; x < xb; x++) SH[x] = clamp(((SH[x] >> 1) - 130) * 4, 0, 224);
+}
+
 // the stripe of sun: the wall plus the sun, and LM, how much sun falls on each LED
 function sunlight(s, FB, xs) {
   FB.set(s.WALL);
@@ -190,11 +218,13 @@ function sunlight(s, FB, xs) {
   for (let y = 0; y < H; y++) {
     const xc = xs + y * 24;
     const xa = clamp((xc - 12 * 256) >> 8, 0, W), xb = clamp(((xc + 12 * 256) >> 8) + 1, 0, W);
+    if (xa >= xb) continue;
+    leafRow(s, y, xa, xb);
     for (let x = xa; x < xb; x++) {
       const q = y * W + x;
       const d = Math.abs(x * 256 + 128 - xc);
       let L = clamp(idiv((12 * 256 - d) * 256, 3 * 256), 0, 255);
-      L = (L * (256 - leaf(s, x * 256 + 128, y * 256 + 128))) >> 8;
+      L = (L * (256 - s.SH[x])) >> 8;
       s.LM[q] = L;
       FB[q * 3] += (SUN[0] * L) >> 8;
       FB[q * 3 + 1] += (SUN[1] * L) >> 8;

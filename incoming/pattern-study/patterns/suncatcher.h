@@ -61,7 +61,8 @@ static int32_t TANQ[258], SECQ[258];
 static int32_t CR[257], CG[257], CB[257];
 static int32_t DIST[513], STIFF[513];
 static int32_t ROUND[257];
-static int32_t SMOOTH[257];
+static int16_t SMOOTHC[LCELL];
+static int32_t SH[W];
 static bool tabled = false;
 
 static uint8_t* WALL = nullptr;
@@ -137,7 +138,10 @@ static void tables() {
       v = (int32_t)(((int64_t)v * 64882) >> 16);
     }
   }
-  for (int i = 0; i <= 256; i++) SMOOTH[i] = (i * i * (768 - 2 * i)) >> 16;
+  for (int r = 0; r < LCELL; r++) {
+    const int32_t i = (r * 256) / LCELL;
+    SMOOTHC[r] = (int16_t)((i * i * (768 - 2 * i)) >> 16);
+  }
   for (int u = 0; u <= 256; u++) {
     const int32_t n = 65536 - u * u;
     int32_t r = 0;
@@ -172,10 +176,13 @@ static inline int32_t creep() {
   return (sinq(sa >> 14) * 4 + sinq(sb >> 14) * 3 + sinq(sc >> 14) * 4) >> 6;
 }
 
+// the cell a point is in
+static inline int32_t fdiv(int32_t u) { return u / LCELL - ((u < 0 && u % LCELL) ? 1 : 0); }
+
 // the leaves' lattice at a point: smoothstep between the four cells round it
 static int32_t leaf1(int32_t u, int32_t v) {
-  const int32_t cx = u / LCELL - ((u < 0 && u % LCELL) ? 1 : 0), cy = v / LCELL - ((v < 0 && v % LCELL) ? 1 : 0);
-  const int32_t fx = SMOOTH[((u - cx * LCELL) * 256) / LCELL], fy = SMOOTH[((v - cy * LCELL) * 256) / LCELL];
+  const int32_t cx = fdiv(u), cy = fdiv(v);
+  const int32_t fx = SMOOTHC[u - cx * LCELL], fy = SMOOTHC[v - cy * LCELL];
   const int32_t i0 = cx & (LGW - 1), i1 = (cx + 1) & (LGW - 1), j0 = (cy & (LGH - 1)) * LGW, j1 = ((cy + 1) & (LGH - 1)) * LGW;
   const int32_t a = LV[j0 + i0] + (((LV[j0 + i1] - LV[j0 + i0]) * fx) >> 8);
   const int32_t b = LV[j1 + i0] + (((LV[j1 + i1] - LV[j1 + i0]) * fx) >> 8);
@@ -188,6 +195,31 @@ static int32_t leaf(int32_t x, int32_t y) {
   const int32_t u = x + (lx >> 8) + lsx, v = y + (ly >> 8);
   const int32_t val = (leaf1(u, v) + leaf1(u + 640, v + 640 + 9 * LCELL)) >> 1;
   return clampi((val - 130) * 4, 0, 224);
+}
+
+// the same shade along row y from xa to xb, into SH: each sample steps a cell at a time
+// instead of dividing at every LED
+static void leafRow(int y, int xa, int xb) {
+  for (int x = xa; x < xb; x++) SH[x] = 0;
+  for (int k = 0; k < 2; k++) {
+    const int32_t v = y * 256 + 128 + (ly >> 8) + (k ? 640 + 9 * LCELL : 0);
+    const int32_t cy = fdiv(v), fy = SMOOTHC[v - cy * LCELL];
+    const int32_t j0 = (cy & (LGH - 1)) * LGW, j1 = ((cy + 1) & (LGH - 1)) * LGW;
+    const int32_t u = xa * 256 + 128 + (lx >> 8) + lsx + (k ? 640 : 0);
+    int32_t cx = fdiv(u), r = u - cx * LCELL;
+    for (int x = xa; x < xb; x++) {
+      const int32_t fx = SMOOTHC[r], i0 = cx & (LGW - 1), i1 = (cx + 1) & (LGW - 1);
+      const int32_t a = LV[j0 + i0] + (((LV[j0 + i1] - LV[j0 + i0]) * fx) >> 8);
+      const int32_t b = LV[j1 + i0] + (((LV[j1 + i1] - LV[j1 + i0]) * fx) >> 8);
+      SH[x] += a + (((b - a) * fy) >> 8);
+      r += 256;
+      if (r >= LCELL) {
+        r -= LCELL;
+        cx++;
+      }
+    }
+  }
+  for (int x = xa; x < xb; x++) SH[x] = clampi(((SH[x] >> 1) - 130) * 4, 0, 224);
 }
 
 // the stripe of sun: the wall plus the sun, and LM, how much sun falls on each LED
@@ -204,11 +236,13 @@ static void sunlight(int32_t xs) {
   for (int y = 0; y < H; y++) {
     const int32_t xc = xs + y * 24;
     const int xa = clampi((xc - 12 * 256) >> 8, 0, W), xb = clampi(((xc + 12 * 256) >> 8) + 1, 0, W);
+    if (xa >= xb) continue;
+    leafRow(y, xa, xb);
     for (int x = xa; x < xb; x++) {
       const int q = y * W + x;
       const int32_t d = iabs(x * 256 + 128 - xc);
       int32_t L = clampi(((12 * 256 - d) * 256) / (3 * 256), 0, 255);
-      L = (L * (256 - leaf(x * 256 + 128, y * 256 + 128))) >> 8;
+      L = (L * (256 - SH[x])) >> 8;
       LM[q] = (uint8_t)L;
       FB[q * 3] = (uint8_t)(FB[q * 3] + ((SUN[0] * L) >> 8));
       FB[q * 3 + 1] = (uint8_t)(FB[q * 3 + 1] + ((SUN[1] * L) >> 8));
