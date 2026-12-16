@@ -1,0 +1,407 @@
+// ===== Patternflow pattern =====
+// Title:   Suncatcher
+// Family:  suncatcher
+// Idea:    Cut-glass crystals turning on one thread in a stripe of sun throw small rainbows round their shadows, and as the thread twists and untwists each rainbow slides in toward its crystal, slows, stops where its facets bend the light least and slides back out the way it came, while the crystal keeps turning, until the facet turns past the sun and the rainbow is eaten from its violet end.
+// Author:  patternflow-lab
+// Date:    2026-12-16
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 547; a prism's deviation, which falls to a minimum and rises again as the prism turns (Newton, Opticks, 1704), and total internal reflection at the exit face, which takes the short wavelengths first
+// Round:   547
+// ===============================
+// @matrix 64x128
+// @knobs Cut=-1..1, Crystals=0..4, Twist=-1..1, Throw=-1..1
+//
+// Knob 1: Cut. How the crystals are cut. At -1 they are faceted balls whose many small facets throw a ring of small spots that flick on and off as the crystals turn, white in the middle with a red and a blue edge; at the opening an octagon pendant throws a dozen and a half short rainbows all round its shadow; at 1 a long prism throws half a dozen long rainbows out to its two sides, and each lives a long time.
+// Knob 2: Crystals. How many crystals hang on the thread: one, two, three at the opening, four, five.
+// Knob 3: Twist. How the thread turns them. At -1 a short stiff thread holds them nearly still and the rainbows tremble in place; at the opening the thread twists them a third of a turn or so one way and back over half a minute; at 1 a long loose thread lets them spin round and round for minutes before it winds up and turns them back.
+// Knob 4: Throw. How far the wall is from the crystals. At -1 the wall is close and the spots sit tight round each shadow, too short to split into colours; at 1 it is twice as far as at the opening and the rainbows reach across the wall, long and pale.
+//
+// The picture. A dim plaster wall with a stripe of low sun down it. A thread
+// hangs in the stripe with one to five crystals on it, each a shadow with a
+// moving glint of light focused through it. Round each shadow lie the
+// rainbows its facets throw: a facet is a small prism, and a prism bends
+// light least when the light crosses it symmetrically, more on either side of
+// that. So as a crystal turns, a rainbow comes in from far out, long and
+// faint, slides toward the shadow, stops and goes back out, though the crystal
+// never changed its way of turning. Red bends least and lies nearest the
+// shadow. On one side of a facet's turn the light at last meets the exit face
+// too steeply to leave, violet first, so the rainbow is eaten from its violet
+// end; on the other side the light grazes the entry face and the rainbow fades.
+// A rainbow is the facet's own patch of light smeared by the colours, so a
+// short one is white in the middle with a red and a violet edge and a long one
+// is all colour.
+//
+// The motion. The crystals hang one below another on the thread, each joined
+// to the next by a length of it, so they twist as a chain: now together, now
+// against each other, the lowest the most. Small drafts keep them turning, the
+// thread's rest twist creeps, and every minute or two a gust spins them all
+// and swings the thread so the shadows sway.
+//
+// The device twin, suncatcher.h, draws the same frames: every number below is
+// an integer, every table is built from integers at load, the clock counts
+// microseconds and every random number is one 32-bit draw.
+
+const W = 64, H = 128, NPX = W * H;
+const TICK = 16667; // the thread runs 60 ticks a second
+const WARM = 3600; // a minute run before the first frame
+const NC = 5, NS = 32; // crystals, facets each
+const SUN = [74, 60, 40]; // the stripe of sun added to the wall
+
+// sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 512; i++) {
+  const v = i * (512 - i);
+  const q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+const sinq = (a) => SIN[a & 1023];
+const cosq = (a) => SIN[(a + 256) & 1023];
+const idiv = (a, b) => (a / b) | 0;
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+const rndi = (n) => ((rnd32() >>> 16) * n) >>> 16;
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+// tan and sec of 0..256 (a quarter turn) in Q8, capped
+const TANQ = new Int32Array(258), SECQ = new Int32Array(258);
+for (let i = 0; i < 258; i++) {
+  const c = i >= 256 ? 64 : Math.max(64, cosq(i));
+  TANQ[i] = Math.min(1 << 20, idiv(sinq(Math.min(i, 256)) * 256, c));
+  SECQ[i] = Math.min(1 << 20, idiv(16384 * 256, c));
+}
+// a Q8 angle (262144 a turn) to tan and sec, Q8, between table steps
+function tanA(d) {
+  const i = d >> 8, f = d & 255;
+  return TANQ[i] + (((TANQ[i + 1] - TANQ[i]) * f) >> 8);
+}
+function secA(d) {
+  const i = d >> 8, f = d & 255;
+  return SECQ[i] + (((SECQ[i + 1] - SECQ[i]) * f) >> 8);
+}
+
+// the spectrum, red (0) to violet (256): each channel's density, then its running sum in Q12
+const CR = new Int32Array(257), CG = new Int32Array(257), CB = new Int32Array(257);
+{
+  const dr = [], dg = [], db = [];
+  let sr = 0, sg = 0, sb = 0;
+  for (let l = 0; l < 256; l++) {
+    let r = l < 80 ? 255 : l < 120 ? idiv((120 - l) * 255, 40) : l < 200 ? 0 : idiv((l - 200) * 90, 56);
+    let g = l < 30 ? 0 : l < 90 ? idiv((l - 30) * 255, 60) : l < 150 ? 255 : l < 190 ? idiv((190 - l) * 255, 40) : 0;
+    let b = l < 130 ? 0 : l < 170 ? idiv((l - 130) * 255, 40) : l < 230 ? 255 : 255 - idiv((l - 230) * 85, 26);
+    const e = l < 30 ? 128 + idiv(l * 128, 30) : l < 200 ? 256 : 256 - idiv((l - 200) * 140, 56);
+    r = (r * e) >> 8; g = (g * e) >> 8; b = (b * e) >> 8;
+    dr.push(r); dg.push(g); db.push(b);
+    sr += r; sg += g; sb += b;
+  }
+  let ar = 0, ag = 0, ab = 0;
+  for (let l = 0; l <= 256; l++) {
+    CR[l] = idiv(ar * 4096, sr); CG[l] = idiv(ag * 3850, sg); CB[l] = idiv(ab * 3520, sb);
+    if (l < 256) { ar += dr[l]; ag += dg[l]; ab += db[l]; }
+  }
+}
+
+// the wall's distance by Throw, Q8 LEDs: 16 at -1, 32 at 0, 64 at 1
+const DIST = new Int32Array(513);
+{
+  let v = 4096 * 256;
+  for (let i = 0; i <= 512; i++) { DIST[i] = v >> 8; v = Math.floor((v * 65714) / 65536); }
+}
+// the stiffness of each length of thread by Twist, Q24 turns a tick squared a turn: the chain's
+// slowest twist takes 8 s at -1, 28 s at the opening and 70 s at 1
+const STIFF = new Int32Array(513);
+{
+  let v = 34800 * 4096;
+  for (let i = 0; i <= 512; i++) { STIFF[i] = v >> 12; v = Math.floor((v * 64882) / 65536); }
+}
+// sqrt(1 - u^2) for u 0..256, Q8, by integer square root
+const ROUND = new Int32Array(257);
+for (let u = 0; u <= 256; u++) {
+  const n = 65536 - u * u;
+  let r = 0;
+  while ((r + 1) * (r + 1) <= n) r++;
+  ROUND[u] = r;
+}
+
+function newState() {
+  return {
+    init: 0, acc: 0, tick: 0,
+    k1: 0, k2: 512, k3: 0, k4: 15,
+    th: new Int32Array(NC), om: new Int32Array(NC), // each crystal's turn, Q24 turns, and its speed a tick
+    fd: new Int32Array(NC), // the eddies on each
+    anchor: 0, anchorV: 0, // the thread's rest twist at the top, Q24
+    sw: 0, sv: 0, // the thread's swing at its foot and its speed a tick, Q16 LEDs
+    puffT: 0, gustT: 0,
+    // each facet: where in the turn it bends least, its direction on the wall, its cut
+    fTh: new Int32Array(NC * NS), fPsi: new Int32Array(NC * NS), fSide: new Int32Array(NC * NS),
+    fJit: new Int32Array(NC * NS), fTau: new Int32Array(NC * NS), fD: new Int32Array(NC * NS),
+    fW: new Int32Array(NC * NS), fL: new Int32Array(NC * NS), fB: new Int32Array(NC * NS),
+    BG: new Uint8Array(NPX * 3), LM: new Uint8Array(NPX), FB: new Uint8Array(NPX * 3),
+  };
+}
+
+// the stripe's middle at row y, Q8
+const stripe = (y) => 22 * 256 + y * 24;
+
+// the wall and the stripe of sun, drawn once; LM keeps how much sun falls on each LED
+function background(s) {
+  for (let y = 0; y < H; y++) {
+    const xc = stripe(y);
+    for (let x = 0; x < W; x++) {
+      const q = y * W + x;
+      // plaster: warm, a shade lighter toward the top, a slow unevenness
+      const un = (sinq(x * 9 + y * 4) >> 12) + (sinq(y * 7 - x * 3 + 300) >> 12);
+      const r = 30 + un - (y >> 5), g = 25 + un - (y >> 5), b = 20 + (un >> 1) - (y >> 6);
+      const d = Math.abs(x * 256 + 128 - xc);
+      const L = clamp(idiv((12 * 256 - d) * 256, 3 * 256), 0, 255);
+      s.LM[q] = L;
+      s.BG[q * 3] = clamp(r + ((SUN[0] * L) >> 8), 0, 255);
+      s.BG[q * 3 + 1] = clamp(g + ((SUN[1] * L) >> 8), 0, 255);
+      s.BG[q * 3 + 2] = clamp(b + ((SUN[2] * L) >> 8), 0, 255);
+    }
+  }
+}
+
+// a puff of air turns every crystal the same way, the lower ones more
+function puff(s, m) {
+  const dir = rndi(2) ? 1 : -1;
+  for (let c = 0; c < NC; c++) s.om[c] += dir * ((m * (6 + c)) >> 3);
+}
+
+function tick(s) {
+  s.tick++;
+  const u = s.k3 + 256;
+  const kq = STIFF[u];
+  if (s.tick >= s.puffT) {
+    const P = 5000 + ((u * u) >> 3);
+    puff(s, P + rndi(P));
+    s.puffT = s.tick + 180 + rndi(360);
+  }
+  // a gust: a hard puff that also swings the thread
+  if (s.tick >= s.gustT) {
+    const P = 15000 + ((u * u) >> 2);
+    puff(s, P + rndi(P));
+    s.sv += (rndi(2) ? 1 : -1) * (2000 + rndi(4000));
+    s.gustT = s.tick + 3600 + rndi(5400);
+  }
+  for (let c = 0; c < NC; c++) {
+    s.fd[c] += rndi(13) - 6;
+    s.fd[c] -= s.fd[c] >> 7;
+  }
+  // the rest twist creeps
+  s.anchorV += rndi(9) - 4;
+  s.anchorV -= s.anchorV >> 8;
+  s.anchor += s.anchorV;
+  s.anchor -= s.anchor >> 14;
+  // the chain: each crystal pulled by the thread above and below it
+  for (let c = 0; c < NC; c++) {
+    const up = c === 0 ? s.anchor : s.th[c - 1];
+    let d = clamp((s.th[c] - up) >> 8, -300000, 300000);
+    let f = -(((d >> 4) * kq) >> 12);
+    if (c < NC - 1) {
+      d = clamp((s.th[c] - s.th[c + 1]) >> 8, -300000, 300000);
+      f -= ((d >> 4) * kq) >> 12;
+    }
+    s.om[c] += f + s.fd[c];
+    s.om[c] -= s.om[c] >> 11;
+  }
+  // the thread's own stiffness damps the crystals turning against each other
+  for (let c = 1; c < NC; c++) {
+    const r = (s.om[c] - s.om[c - 1]) >> 5;
+    s.om[c] -= r;
+    s.om[c - 1] += r;
+  }
+  for (let c = 0; c < NC; c++) s.th[c] += s.om[c];
+  // the swing of the thread's foot: a 3.3 s pendulum
+  s.sv -= (s.sw * 65) >> 16;
+  s.sv -= s.sv >> 9;
+  s.sw += s.sv;
+}
+
+export function setup(params) {
+  params.st = newState();
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const s = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const cl = (v, lo, hi) => { const q = Math.floor(v * 256); return q < lo ? lo : q > hi ? hi : q; };
+  s.k1 = cl(kv[0], -256, 256);
+  s.k2 = cl(kv[1], 0, 1024);
+  s.k3 = cl(kv[2], -256, 256);
+  s.k4 = cl(kv[3], -256, 256);
+  if (!s.init) {
+    s.init = 1;
+    background(s);
+    for (let i = 0; i < NC * NS; i++) {
+      s.fTh[i] = rndi(65536);
+      s.fPsi[i] = rndi(1024);
+      s.fSide[i] = rndi(2);
+      s.fJit[i] = rndi(256) - 128;
+      s.fTau[i] = rndi(256) - 128;
+      s.fD[i] = rndi(256);
+      s.fW[i] = rndi(256);
+      s.fL[i] = rndi(256);
+      s.fB[i] = rndi(256);
+    }
+    for (let c = 0; c < NC; c++) s.th[c] = (rndi(65536) - 32768) << 4;
+    s.puffT = rndi(360);
+    s.gustT = 1800 + rndi(3600);
+    for (let t = 0; t < WARM; t++) tick(s);
+  }
+  let us = Math.round(dt * 1e6);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  s.acc += us;
+  while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
+}
+
+// one rainbow: a facet's patch of light, Lf long and Wf wide (Q8 LEDs), smeared over Ls along
+// the direction (ux, uy) (Q14) from its red end at (px, py), I at full overlap, colours up to lmax
+function rainbow(FB, px, py, ux, uy, Lf, Wf, Ls, I, lmax) {
+  const hl = Lf >> 1, hw = Wf >> 1;
+  const a0 = -hl - 256, a1 = Ls + hl + 256, b0 = hw + 256;
+  // the corners, for the box to scan
+  let xmin = 1 << 30, xmax = -(1 << 30), ymin = 1 << 30, ymax = -(1 << 30);
+  for (let k = 0; k < 4; k++) {
+    const a = k & 1 ? a1 : a0, b = k & 2 ? b0 : -b0;
+    const cx = px + ((a * ux - b * uy) >> 14), cy = py + ((a * uy + b * ux) >> 14);
+    if (cx < xmin) xmin = cx; if (cx > xmax) xmax = cx;
+    if (cy < ymin) ymin = cy; if (cy > ymax) ymax = cy;
+  }
+  const x0 = clamp(xmin >> 8, 0, W), x1 = clamp((xmax >> 8) + 1, 0, W);
+  const y0 = clamp(ymin >> 8, 0, H), y1 = clamp((ymax >> 8) + 1, 0, H);
+  if (x0 >= x1 || y0 >= y1) return;
+  const inv = idiv(1 << 20, Ls + 256);
+  const sa = ux << 8, sb = -(uy << 8); // a and b, Q22, a step right
+  for (let y = y0; y < y1; y++) {
+    const dy = (y << 8) + 128 - py;
+    const dx0 = (x0 << 8) + 128 - px;
+    let a = dx0 * ux + dy * uy, b = -dx0 * uy + dy * ux;
+    let q = (y * W + x0) * 3;
+    for (let x = x0; x < x1; x++, a += sa, b += sb, q += 3) {
+      const bb = b >> 14;
+      const cb = hw + 128 - (bb < 0 ? -bb : bb);
+      if (cb <= 0) continue;
+      const aa = a >> 14;
+      let l0 = ((aa - hl) * inv) >> 12, l1 = ((aa + hl) * inv) >> 12;
+      l0 = l0 < 0 ? 0 : l0 > lmax ? lmax : l0;
+      l1 = l1 < 0 ? 0 : l1 > lmax ? lmax : l1;
+      if (l1 <= l0) continue;
+      const ie = (I * (cb > 256 ? 256 : cb)) >> 8;
+      let v = FB[q] + ((ie * (CR[l1] - CR[l0])) >> 12); FB[q] = v > 255 ? 255 : v;
+      v = FB[q + 1] + ((ie * (CG[l1] - CG[l0])) >> 12); FB[q + 1] = v > 255 ? 255 : v;
+      v = FB[q + 2] + ((ie * (CB[l1] - CB[l0])) >> 12); FB[q + 2] = v > 255 ? 255 : v;
+    }
+  }
+}
+
+// take a share (Q8) of the sun off one LED: a shadow
+function shade(s, FB, x, y, k) {
+  if (x < 0 || x >= W || y < 0 || y >= H || k <= 0) return;
+  const q = y * W + x, L = (s.LM[q] * k) >> 8;
+  for (let i = 0; i < 3; i++) {
+    const v = FB[q * 3 + i] - ((SUN[i] * L) >> 8);
+    FB[q * 3 + i] = v < 0 ? 0 : v;
+  }
+}
+function add(FB, x, y, r, g, b) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  const q = (y * W + x) * 3;
+  let v = FB[q] + r; FB[q] = v > 255 ? 255 : v;
+  v = FB[q + 1] + g; FB[q + 1] = v > 255 ? 255 : v;
+  v = FB[q + 2] + b; FB[q + 2] = v > 255 ? 255 : v;
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.init) update(0, null, params);
+  const s = params.st;
+  const FB = s.FB;
+  FB.set(s.BG);
+  const n = 1 + ((s.k2 + 128) >> 8); // crystals on the thread
+  const c8 = (s.k1 + 256) >> 1; // the cut, 0 a ball .. 256 a prism
+  const D = DIST[s.k4 + 256];
+  const foot = 8 + idiv(112 * n, n + 1); // the lowest crystal's row
+  // where the thread's shadow is at row y, Q8: the stripe's middle, swung at the foot
+  const tx = (y) => stripe(y) - 512 + idiv((s.sw >> 8) * (y + 8), foot + 8);
+  // the thread
+  for (let y = 0; y <= foot; y++) {
+    const x = tx(y) - 128, xi = x >> 8, f = x & 255;
+    shade(s, FB, xi, y, (150 * (256 - f)) >> 8);
+    shade(s, FB, xi + 1, y, (150 * f) >> 8);
+  }
+  const hh = 896 + c8 * 4; // a crystal's half height, Q8: 3.5 LEDs as a ball, 7.5 as a prism
+  const wmax = 896 - c8; // its half width
+  const nact = 32 * 256 - 24 * c8; // facets lit, Q8: 32 on a ball, 20 at the opening, 8 on a prism
+  for (let c = 0; c < n; c++) {
+    const cy = 8 + idiv(112 * (c + 1), n + 1);
+    const cxq = tx(cy), cyq = cy * 256 + 128;
+    const t16 = s.th[c] >> 8; // the crystal's turn, Q16
+    // its shadow: an outline that narrows and widens as the facets come round
+    const turn = (t16 >> 6) & 1023;
+    const mod = 256 - ((((c8 * 100) >> 8) * (256 - Math.abs(cosq(turn * 3) >> 6))) >> 8) - (((256 - c8) * (Math.abs(sinq(turn * 8)) >> 6)) >> 11);
+    const hwm = (wmax * mod) >> 8;
+    for (let y = (cyq - hh) >> 8; y <= (cyq + hh) >> 8; y++) {
+      const u = clamp(idiv(Math.abs((y << 8) + 128 - cyq) * 256, hh), 0, 256);
+      const hwr = (hwm * ROUND[u]) >> 8;
+      if (hwr <= 0) continue;
+      for (let x = (cxq - hwr - 256) >> 8; x <= (cxq + hwr + 256) >> 8; x++) {
+        const d = Math.abs((x << 8) + 128 - cxq);
+        const cv = clamp(hwr + 128 - d, 0, 256);
+        shade(s, FB, x, y, (cv * 190) >> 8);
+      }
+    }
+    // the glint: light focused through the crystal, wandering inside its shadow
+    {
+      const gx = cxq + ((hwm * sinq(turn * 2 + c * 200)) >> 15);
+      const gy = cyq + ((hh * sinq(turn * 3 + 100)) >> 15);
+      const gb = 120 + (Math.abs(cosq(turn * 5)) >> 7);
+      const xi = (gx - 128) >> 8, yi = (gy - 128) >> 8;
+      add(FB, xi, yi, gb, (gb * 236) >> 8, (gb * 200) >> 8);
+      add(FB, xi + 1, yi, (gb * 3) >> 2, (gb * 170) >> 8, (gb * 140) >> 8);
+      add(FB, xi, yi + 1, (gb * 3) >> 2, (gb * 170) >> 8, (gb * 140) >> 8);
+      add(FB, xi + 1, yi + 1, gb >> 1, (gb * 110) >> 8, (gb * 90) >> 8);
+    }
+    // the rainbows
+    for (let k = 0; k < NS; k++) {
+      const wk = clamp(nact - k * 256, 0, 256);
+      if (wk <= 0) continue;
+      const i = c * NS + k;
+      const wB = 6554 + s.fW[i] * 10, wP = 11796 + s.fW[i] * 15;
+      const win = wB + (((wP - wB) * c8) >> 8);
+      let ph = ((t16 - s.fTh[i] + 32768) & 65535) - 32768;
+      if (ph <= -win || ph >= win) continue;
+      const t = idiv(ph * 256, win); // -256 .. 256 across the facet's time in the sun
+      const side = s.fSide[i] ? 1 : -1;
+      const dmin = 14563 + s.fD[i] * 28 + (((13107 + s.fD[i] * 6) * c8) >> 8);
+      const rise = 14563 + ((7282 * c8) >> 8);
+      const disp = 874 + s.fL[i] * 2 + (((2039 + s.fL[i] * 4) * c8) >> 8);
+      const t2 = (t * t) >> 8;
+      const dl = dmin + ((rise * t2) >> 8);
+      const dd = (disp * (256 + t2)) >> 8;
+      if (dl + dd >= 59000) continue; // past 81 degrees: off across the room
+      const psiB = s.fPsi[i];
+      const psiP = (s.fSide[i] ? 512 : 0) + ((s.fJit[i] * 60) >> 7);
+      const dpsi = ((psiP - psiB + 512) & 1023) - 512;
+      const psi = (psiB + ((dpsi * c8) >> 8) + ((((s.fTau[i] * (256 - c8)) >> 8) * t) >> 9)) & 1023;
+      const ux = cosq(psi), uy = sinq(psi);
+      const rr = (D * tanA(dl)) >> 8;
+      if (rr > 160 * 256) continue;
+      const Ls = ((D * tanA(dl + dd)) >> 8) - rr;
+      const sec = secA(dl);
+      const Lf = ((563 + ((307 * c8) >> 8)) * sec) >> 8;
+      const Wf = 614 + ((410 * c8) >> 8);
+      let I = idiv((230 + (s.fB[i] >> 2) + ((60 * c8) >> 8)) * 256, sec);
+      // grazing on one side of the turn, cut off by internal reflection on the other
+      let lmax = 256;
+      if (t * side < 0) I = (I * (256 - t2)) >> 8;
+      else lmax = clamp((256 - Math.abs(t)) * 5, 0, 256);
+      I = (I * wk) >> 8;
+      if (I <= 0 || lmax <= 0) continue;
+      rainbow(FB, cxq + ((rr * ux) >> 14), cyq + ((rr * uy) >> 14), ux, uy, Lf, Wf, Ls, I, lmax);
+    }
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const q = (y * W + x) * 3;
+    display.setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
+  }
+}
