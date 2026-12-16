@@ -174,6 +174,9 @@ function spawn(s, b) {
   s.ax[b] = s.tk <= WARM ? b * slot + 1536 + rndi(slot - 3072) : clamp(b * slot + rndi(slot + 2048) - 1024, 1024, 63 * 256 - 1024);
   s.ay[b] = -256;
   s.a0[b] = DOWN + rndi(5001) - 2500;
+  // near an edge a balloon starts and curls away from it (a larger angle turns it to the left)
+  const edge = s.ax[b] < 12 * 256 ? -1 : s.ax[b] > 52 * 256 ? 1 : 0;
+  if (edge * (s.a0[b] - DOWN) < 0) s.a0[b] = 2 * DOWN - s.a0[b];
   let c = rndi(NCOL);
   for (let i = 0; i < NB; i++) if (i !== b && s.ph[i] && s.col[i] === c) { c = (c + 1 + rndi(NCOL - 1)) % NCOL; break; }
   s.col[b] = c;
@@ -185,6 +188,7 @@ function spawn(s, b) {
   s.fy[b] = -s.L0[b] * 128; s.fv[b] = 0; s.spin[b] = 0;
   s.sw[b] = rndi(65536); s.sw2[b] = rndi(65536); s.wv[b] = rndi(65536);
   s.curl[b] = rndi(201) - 100;
+  if (edge * s.curl[b] < 0) s.curl[b] = -s.curl[b];
   s.kb[b] = rnd32() & 65535;
   s.pq[b] = 0; s.age[b] = 0;
   for (let m = 0; m <= NWS; m++) s.popT[b * (NWS + 1) + m] = 0;

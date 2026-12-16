@@ -250,6 +250,9 @@ static void spawn(int b) {
   ax[b] = tk <= WARM ? b * slot + 1536 + rndi(slot - 3072) : clampi(b * slot + rndi(slot + 2048) - 1024, 1024, 63 * 256 - 1024);
   ay[b] = -256;
   a0[b] = DOWN + rndi(5001) - 2500;
+  // near an edge a balloon starts and curls away from it (a larger angle turns it to the left)
+  const int32_t edge = ax[b] < 12 * 256 ? -1 : ax[b] > 52 * 256 ? 1 : 0;
+  if (edge * (a0[b] - DOWN) < 0) a0[b] = 2 * DOWN - a0[b];
   int32_t c = rndi(NCOL);
   for (int i = 0; i < NB; i++)
     if (i != b && ph[i] && col[i] == c) {
@@ -267,6 +270,7 @@ static void spawn(int b) {
   sw2[b] = rndi(65536);
   wv[b] = rndi(65536);
   curl[b] = rndi(201) - 100;
+  if (edge * curl[b] < 0) curl[b] = -curl[b];
   kb[b] = (int32_t)(rnd32() & 65535);
   pq[b] = 0; age[b] = 0;
   for (int m = 0; m <= NWS; m++) popT[b * (NWS + 1) + m] = 0;
