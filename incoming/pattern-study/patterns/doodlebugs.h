@@ -767,6 +767,8 @@ void draw() {
       const int32_t pcy = dk[k + 3], dy = (y << 8) + 128 - pcy;
       if (dy >= R || dy <= -R) continue;
       const int32_t zf = dk[k + 1], pcx = dk[k + 2], sl = dk[k + 4], inv = INVN[(sl * sl) >> 8];
+      int32_t oq = (sl * 384) / SLOPE;
+      if (oq > 256) oq = 256;
       const int32_t R2 = R * R, dy2 = dy * dy;
       int32_t x0 = (pcx - R) >> 8, x1 = (pcx + R) >> 8;
       if (x0 < sa) x0 = sa;
@@ -809,7 +811,7 @@ void draw() {
         const int32_t cv = R - SQT[j];
         PL[i] = (uint16_t)(lit > 256 ? 256 : lit);
         PA[i] = (uint16_t)amb;
-        PC[i] = (uint16_t)(cv < 256 ? cv : 256);
+        PC[i] = (uint16_t)(((cv < 256 ? cv : 256) * oq) >> 8);
       }
     }
   }

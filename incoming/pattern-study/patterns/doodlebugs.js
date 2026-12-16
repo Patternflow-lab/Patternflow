@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hunger=-1..1, Larvae=0..4, Room=-1..1, Sun=-1..1
 //
-// Knob 1: Hunger. How hungry the larvae are. At -1 they are fed and keep small shallow pits, flicking now and then; at the opening, 0, pits a hand's width across and a steady patter of flung sand; at 1 they are starving, dig wide deep funnels and throw sand hard and far, so it rains into the neighbours' pits.
-// Knob 2: Larvae. How many larvae live in the patch, two to sixteen. A new one surfaces where the ground is emptiest and digs at once; one that leaves lets its pit slump in.
+// Knob 1: Hunger. How hungry the larvae are. At -1 they are fed and keep pits three LEDs in radius, flicking now and then; at the opening, 0, pits eight LEDs in radius and a steady patter of flung sand; at 1 they are starving, dig funnels fourteen LEDs in radius and throw sand hard and far, so it rains into the neighbours' pits.
+// Knob 2: Larvae. How many larvae live in the patch: none, five, twelve at the opening, twenty-four, thirty-six. A new one surfaces where the ground is emptiest and digs at once; one that leaves lets its pit slump in.
 // Knob 3: Room. How close a larva lets a neighbour dig. At -1 they put up with anyone, and the pits widen until their rims meet in sharp ridges; at the opening a pit stays a little smaller than the gap to its nearest neighbour allows; at 1 every larva wants the ground to itself, pits shrink away from each other and the crowded ones move off.
-// Knob 4: Sun. How high the sun stands. At -1 it is low over the sand and each pit is half filled with a blue shadow while the far wall burns orange; at the opening the shadows reach a third of the way across; at 1 it is nearly overhead and the pits are pale dishes ringed with light.
+// Knob 4: Sun. How high the sun stands. At -1 it is six degrees over the sand, each pit is nearly all blue shadow with a thin lit rim, and the ripples stand out in long bars; at the opening, 22 degrees, the shadow fills more than half of each pit and the far wall shines warm white; at 1, 58 degrees, the sand turns pale and the pits are shallow-looking dishes lit on one side.
 //
 // The picture. Seen from straight above, a patch of fine dry sand under the sun. Each pit is a cone cut at the angle of repose, 35 degrees, lit on the wall that faces the sun and shadowed on the wall below it, with a halo of flung sand round its rim. The larva sits out of sight at the bottom; when it throws, its jaws show for a moment and a few grains fly out on arcs, their shadows racing under them. A larva that moves on ploughs a winding furrow under the surface, the doodle the larvae are named for, and starts a new pit where it finds room. Ants cross the sand; one that steps over a rim slides, the larva pelts it with sand, and most are pulled under. Later the larva throws the husk out.
 //
@@ -703,6 +703,9 @@ export function draw(display, params) {
       const py = dk[k + 3], dy = (y << 8) + 128 - py;
       if (dy >= R || dy <= -R) continue;
       const zf = dk[k + 1], px = dk[k + 2], sl = dk[k + 4], inv = INVN[(sl * sl) >> 8];
+      // a left pit fades into the sand round it as its walls lie down, ripples and grain showing through
+      let oq = idiv(sl * 384, SLOPE);
+      if (oq > 256) oq = 256;
       const R2 = R * R, dy2 = dy * dy;
       let x0 = (px - R) >> 8, x1 = (px + R) >> 8;
       if (x0 < sa) x0 = sa; if (x1 > sb) x1 = sb;
@@ -744,7 +747,7 @@ export function draw(display, params) {
         let amb = 256 - (dep >> 3);
         if (amb < 120) amb = 120;
         const cov = R - SQT[j];
-        PL[i] = lit > 256 ? 256 : lit; PA[i] = amb; PC[i] = cov < 256 ? cov : 256;
+        PL[i] = lit > 256 ? 256 : lit; PA[i] = amb; PC[i] = ((cov < 256 ? cov : 256) * oq) >> 8;
       }
     }
   }
