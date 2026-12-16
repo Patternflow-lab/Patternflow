@@ -355,7 +355,7 @@ function step(s, us) {
     T = (T * (256 - ((s.k4 * 160) >> 8))) >> 8;
     if (T < 1) T = 1;
     if (countLeaders(s) < T) spawn(s);
-    s.spawnT = 180000 + rndi(700) * 1000;
+    s.spawnT = 100000 + rndi((9000 / (T + 4)) | 0) * 1000;
   }
   s.predT -= us;
   if (s.predT <= 0) {

@@ -489,7 +489,7 @@ static void step(int32_t us) {
     T = (T * (256 - ((k4 * 160) >> 8))) >> 8;
     if (T < 1) T = 1;
     if (countLeaders() < T) spawn();
-    spawnT = 180000 + rndi(700) * 1000;
+    spawnT = 100000 + rndi(9000 / (T + 4)) * 1000;
   }
   predT -= us;
   if (predT <= 0) {
