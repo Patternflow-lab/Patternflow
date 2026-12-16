@@ -280,7 +280,7 @@ export function update(dt, input, params) {
   step(s, us);
 }
 
-// the stem's colour down its length: young jade at the tip, deep green, gold, and below the bloom line dark bronze round open cups;
+// the stem's colour down its length runs from young jade at the tip through deep green to gold. Below the bloom line it is dark bronze round open cups;
 // each row keeps its colour at the 29 light levels, packed r | g << 8 | b << 16, and the size of its cups
 function paint(s) {
   const yb = 140 - (((s.k3 + 256) * 100) >> 9);
