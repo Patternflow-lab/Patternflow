@@ -363,7 +363,8 @@ static void tick() {
       const int32_t e = patch(nX[k] - gX[g], nD[k] - gd[g], gix[g], gid[g], gxw[g], gdw[g]);
       if (e) u += (ga[g] * e) >> 8;
     }
-    nU[k] = u;
+    const int32_t rp = (base * (sinq((nD[k] * 2 + (now & 1023) * 9) & 1023) + sinq((nX[k] + nD[k] + (now & 1023) * 5) & 1023))) >> 13;
+    nU[k] = u + (rp > 0 ? rp : 0);
     int32_t lt = 256;
     for (int c = 0; c < NCL; c++) {
       const int32_t e = patch(nX[k] - cX[c], nD[k] - cd[c], cix[c], cid[c], cxw[c], cdw[c]);

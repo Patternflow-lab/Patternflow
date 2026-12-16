@@ -343,7 +343,9 @@ function tick(s) {
       const e = patch(s.nX[k] - s.gX[g], s.nD[k] - s.gd[g], s.gix[g], s.gid[g], s.gxw[g], s.gdw[g]);
       if (e) u += (s.ga[g] * e) >> 8;
     }
-    s.nU[k] = u;
+    // the breeze runs over the grass in waves down the slope, even when no gust is near
+    const rp = (s.base * (sinq((s.nD[k] * 2 + (s.now & 1023) * 9) & 1023) + sinq((s.nX[k] + s.nD[k] + (s.now & 1023) * 5) & 1023))) >> 13;
+    s.nU[k] = u + (rp > 0 ? rp : 0);
     let lt = 256;
     for (let c = 0; c < NCL; c++) {
       const e = patch(s.nX[k] - s.cX[c], s.nD[k] - s.cd[c], s.cix[c], s.cid[c], s.cxw[c], s.cdw[c]);
