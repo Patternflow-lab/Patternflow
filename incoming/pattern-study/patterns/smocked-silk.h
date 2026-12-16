@@ -380,7 +380,7 @@ void draw() {
       const int32_t sh = (((((GA[t > 256 ? 256 : t] - t) * q * pull) >> 8) * g) >> 8);
       D[b + x] = dx > 0 ? -sh : sh;
       P[b + x] = (((bump((adx * invp) >> 16) * g) >> 8) * Bq) >> 8;
-      M[b + x] = adx < 256 && g > 120 ? 1 : 0;
+      M[b + x] = adx < 400 && g > 120 ? 1 : 0;
       m += 256;
       if (m >= p2) m -= p2;
     }

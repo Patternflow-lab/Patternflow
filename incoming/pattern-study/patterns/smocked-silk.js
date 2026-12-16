@@ -358,7 +358,7 @@ export function draw(display, params) {
       s.D[b + x] = dx > 0 ? -sh : sh;
       // the two crests the stitch draws together meet in one bundle, the valley between them filled
       s.P[b + x] = (((bump((adx * invp) >> 16) * g) >> 8) * Bq) >> 8;
-      s.M[b + x] = adx < 256 && g > 120 ? 1 : 0;
+      s.M[b + x] = adx < 400 && g > 120 ? 1 : 0;
       m += 256;
       if (m >= p2) m -= p2;
     }
