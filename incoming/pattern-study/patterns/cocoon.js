@@ -577,7 +577,7 @@ export function draw(display, params) {
           fl = (fl * fk) >> 8;
           if (fl) {
             fl = fl > 255 ? 255 : fl;
-            const fv = (fl * (30 + ((key * 110) >> 8) + ((back * 150) >> 8))) >> 8;
+            const fv = (fl * (60 + ((key * 110) >> 8) + ((back * 150) >> 8))) >> 8;
             r += (silk[0] * fv) >> 8; g += (silk[1] * fv) >> 8; b += (silk[2] * fv) >> 8;
           }
           if (r2 < 4096) {

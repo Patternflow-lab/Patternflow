@@ -686,7 +686,7 @@ void draw() {
   const int8_t* const CRY = crk + MS;
   const uint8_t* const WA8 = wa;
   const uint8_t* const WS8 = wsh;
-  const int32_t fvk = 30 + ((key * 110) >> 8) + ((back * 150) >> 8);
+  const int32_t fvk = 60 + ((key * 110) >> 8) + ((back * 150) >> 8);
   for (int32_t y = 0; y < H; y++) {
     int32_t x = 0;
     for (int c = 0; c < ncell; c++) {
