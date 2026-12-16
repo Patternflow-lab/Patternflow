@@ -13,15 +13,16 @@
 // JavaScript builds the same ones. The tray runs 30 ticks a second: up to 120
 // bodies of mercury rolled by the hand's tilt, pulled into the grooves, and
 // tested pair by pair for touching. A frame copies the slate with its sheen,
-// darkens a ring round each body, then lights each LED a body covers as a
+// rebuilt only when the tilt's step, the sky's brightness or the grooves
+// change, darkens a ring round each body, then lights each LED a body covers as a
 // mirror: its distance from the middle over the radius from a square-root
 // table, the surface's slope from where that falls on the flat or the rim,
 // and the reflected ray's reach across the ceiling, its share of ceiling,
 // wall and slab, from four tables by slope. The ceiling is drawn where the
 // ray lands: skylight with clouds from a tiling noise buffer, plaster,
 // beams and the lamp's glow from a table. No libm call runs after setup(),
-// nothing is allocated after it, and the frame, the slate, the sheen, the
-// clouds and the square-root table come from PFMem.
+// nothing is allocated after it, and the frame, the slate and its copy with
+// the sheen, the sheen, the clouds and the square-root table come from PFMem.
 
 #pragma once
 #include <Arduino.h>
