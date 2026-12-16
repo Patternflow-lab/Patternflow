@@ -247,7 +247,7 @@ function release(s, i) {
       if (j < 0 || j >= s.n - s.sk[i]) continue;
       if (rndi(256) < ((256 - g) * 240) >> 8) {
         const side = rnd32() & 1;
-        const t = 4 + rndi(10);
+        const t = 2 + rndi(6);
         doom(s, slot(s, side, s.sk[i], j), t);
       }
     }
@@ -306,9 +306,9 @@ function tick(s) {
         s.st[i] = 2; s.tm[i] = 14; s.busy = i;
         s.col[i] = s.deck; s.face[i] = rndi(6); if (s.face[i] > 2) s.face[i] = 0;
         const sh = 256 - hand;
-        s.jg[i] = ((rndi(2 * 640 + 1) - 640) * sh) >> 8;
-        s.jp[i] = ((rndi(2 * 960 + 1) - 960) * sh) >> 8;
-        s.jx[i] = ((rndi(2 * 140 + 1) - 140) * sh) >> 8;
+        s.jg[i] = ((rndi(2 * 1280 + 1) - 1280) * sh) >> 8;
+        s.jp[i] = ((rndi(2 * 1920 + 1) - 1920) * sh) >> 8;
+        s.jx[i] = ((rndi(2 * 280 + 1) - 280) * sh) >> 8;
         s.phase = 0;
         pose(s);
         break;
@@ -324,12 +324,14 @@ function tick(s) {
   const rate = ((s.alpha - 13) * (384 - g)) >> 8;
   const fill = ((upc << 8) / s.ns) | 0;
   const thr = s.standT > 0 ? s.standT * rate * 27 : (fill * fill * rate) >> 7;
-  let slip = rnd32() >>> 8 < thr;
-  if (s.slipT > 0 && --s.slipT === 0) slip = true;
-  if (slip) {
-    const c0 = rndi(s.ns);
-    for (let q = 0; q < s.ns; q++) {
-      const c = (c0 + q) % s.ns;
+  const slip = rnd32() >>> 8 < thr;
+  // the first slip, when the picture opens, is a foot on the felt
+  const first = s.slipT > 0 && --s.slipT === 0;
+  if (slip || first) {
+    const span = first ? 2 * s.n : s.ns;
+    const c0 = rndi(span);
+    for (let q = 0; q < span; q++) {
+      const c = (c0 + q) % span;
       if (s.st[c] === 1 && s.kind[c] < 2) { doom(s, c, 1); break; }
     }
   }
@@ -376,9 +378,9 @@ function startHouse(s, full) {
     const hand = (s.k4 + 256) >> 1, sh = 256 - hand;
     for (let i = 0; i < s.ns; i++) {
       s.st[i] = 1; s.col[i] = s.deck; s.face[i] = rndi(6); if (s.face[i] > 2) s.face[i] = 0;
-      s.jg[i] = ((rndi(2 * 640 + 1) - 640) * sh) >> 8;
-      s.jp[i] = ((rndi(2 * 960 + 1) - 960) * sh) >> 8;
-      s.jx[i] = ((rndi(2 * 140 + 1) - 140) * sh) >> 8;
+      s.jg[i] = ((rndi(2 * 1280 + 1) - 1280) * sh) >> 8;
+      s.jp[i] = ((rndi(2 * 1920 + 1) - 1920) * sh) >> 8;
+      s.jx[i] = ((rndi(2 * 280 + 1) - 280) * sh) >> 8;
       if (s.kind[i] < 2) s.pair[i] = 1;
     }
     pose(s);
@@ -499,17 +501,9 @@ export function update(dt, input, params) {
       s.fpsi[f] = rndi(1024) * 64; s.fgam[f] = 256 * 64; s.frho[f] = (rndi(2) * 512) * 64;
       s.fL[f] = s.L; s.fS[f] = s.S; s.fcol[f] = rndi(ND); s.fface[f] = rndi(6); if (s.fface[f] > 2) s.fface[f] = 0; s.fseq[f] = s.seq++;
     }
-    // a foot slips at once, and the picture opens with the hands halfway through building the notch back
-    s.slipT = 1;
+    // the picture opens on a finished house, and a second and a half later a foot slips
+    s.slipT = 45;
     s.sweepT = 90;
-    let most = 0;
-    for (let t = 0; t < 1200; t++) {
-      tick(s);
-      let gone = 0;
-      for (let i = 0; i < s.ns; i++) if (s.st[i] !== 1) gone++;
-      if (gone > most) most = gone;
-      if (s.phase === 0 && most > 0 && gone * 2 <= most + 1 && gone > 0) break;
-    }
   }
   if (n !== s.n) {
     // a new size: the whole house comes down and the hands start again

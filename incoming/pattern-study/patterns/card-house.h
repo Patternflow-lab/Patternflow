@@ -326,7 +326,7 @@ static void release(int32_t i) {
       if (j < 0 || j >= nst - sk[i]) continue;
       if (rndi(256) < (((256 - g) * 240) >> 8)) {
         const int32_t side = (int32_t)(rnd32() & 1);
-        const int32_t t = 4 + rndi(10);
+        const int32_t t = 2 + rndi(6);
         doom(slot(side, sk[i], j), t);
       }
     }
@@ -396,9 +396,9 @@ static void tick() {
         face[i] = (int8_t)rndi(6);
         if (face[i] > 2) face[i] = 0;
         const int32_t sh = 256 - hand;
-        jg[i] = (int16_t)(((rndi(2 * 640 + 1) - 640) * sh) >> 8);
-        jp[i] = (int16_t)(((rndi(2 * 960 + 1) - 960) * sh) >> 8);
-        jx[i] = (int16_t)(((rndi(2 * 140 + 1) - 140) * sh) >> 8);
+        jg[i] = (int16_t)(((rndi(2 * 1280 + 1) - 1280) * sh) >> 8);
+        jp[i] = (int16_t)(((rndi(2 * 1920 + 1) - 1920) * sh) >> 8);
+        jx[i] = (int16_t)(((rndi(2 * 280 + 1) - 280) * sh) >> 8);
         phase = 0;
         pose();
         break;
@@ -415,12 +415,13 @@ static void tick() {
   const int32_t rate = ((alpha - 13) * (384 - g)) >> 8;
   const int32_t fill = (upc << 8) / ns;
   const int32_t thr = standT > 0 ? standT * rate * 27 : (fill * fill * rate) >> 7;
-  bool slip = (int32_t)(rnd32() >> 8) < thr;
-  if (slipT > 0 && --slipT == 0) slip = true;
-  if (slip) {
-    const int32_t c0 = rndi(ns);
-    for (int32_t q = 0; q < ns; q++) {
-      const int32_t c = (c0 + q) % ns;
+  const bool slip = (int32_t)(rnd32() >> 8) < thr;
+  const bool first = slipT > 0 && --slipT == 0;
+  if (slip || first) {
+    const int32_t span = first ? 2 * nst : ns;
+    const int32_t c0 = rndi(span);
+    for (int32_t q = 0; q < span; q++) {
+      const int32_t c = (c0 + q) % span;
       if (st[c] == 1 && kind[c] < 2) {
         doom(c, 1);
         break;
@@ -487,9 +488,9 @@ static void startHouse(bool full) {
       col[i] = (int8_t)deck;
       face[i] = (int8_t)rndi(6);
       if (face[i] > 2) face[i] = 0;
-      jg[i] = (int16_t)(((rndi(2 * 640 + 1) - 640) * sh) >> 8);
-      jp[i] = (int16_t)(((rndi(2 * 960 + 1) - 960) * sh) >> 8);
-      jx[i] = (int16_t)(((rndi(2 * 140 + 1) - 140) * sh) >> 8);
+      jg[i] = (int16_t)(((rndi(2 * 1280 + 1) - 1280) * sh) >> 8);
+      jp[i] = (int16_t)(((rndi(2 * 1920 + 1) - 1920) * sh) >> 8);
+      jx[i] = (int16_t)(((rndi(2 * 280 + 1) - 280) * sh) >> 8);
       if (kind[i] < 2) paired[i] = 1;
     }
     pose();
@@ -691,18 +692,9 @@ void update(float dt, const InputFrame& input) {
       if (fface[f] > 2) fface[f] = 0;
       fseq[f] = seq++;
     }
-    // a foot slips at once, and the picture opens with the hands halfway through building the notch back
-    slipT = 1;
+    // the picture opens on a finished house, and a second and a half later a foot slips
+    slipT = 45;
     sweepT = 90;
-    int32_t most = 0;
-    for (int t = 0; t < 1200; t++) {
-      tick();
-      int32_t gone = 0;
-      for (int i = 0; i < ns; i++)
-        if (st[i] != 1) gone++;
-      if (gone > most) most = gone;
-      if (phase == 0 && most > 0 && gone * 2 <= most + 1 && gone > 0) break;
-    }
   }
   if (nn != nst) {
     // a new size: the whole house comes down and the hands start again
