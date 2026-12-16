@@ -35,7 +35,7 @@ const XL = 8, XR = 56; // the first and the last pass
 const YIN = -14, YOUT = 142; // where the bar comes from and goes off
 const A0 = 4096; // a billet's area, Q12
 const QB = 218453; // the volume the first stand takes in a tick, Q20 (12.5 LEDs a second of billet)
-const VB = 300 << 20; // a billet, Q20
+const VB = 360 << 20; // a billet, Q20
 const GW = 32, GH = 64; // the light the steel throws on the floor, two LEDs a cell
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -104,7 +104,7 @@ function newState() {
   return {
     init: 0, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15, n: 0, akey: -1,
     // the stands: area after each, Q12 (AR[0] is the billet), speeds' swing phases, the looper's push, Q16
-    AR: new Int32Array(NSM + 1), PH1: new Uint32Array(NSM), PH2: new Uint32Array(NSM), CF: new Int32Array(NSM), QS: new Int32Array(NSM),
+    AR: new Int32Array(NSM + 1), PH1: new Uint32Array(NSM), PH2: new Uint32Array(NSM), CF: new Int32Array(NSM), QS: new Int32Array(NSM + 1),
     // the loops: slack, Q16 LEDs, the most it may be, Q8, and the sway phase
     LS: new Int32Array(NSM), LMAX: new Int32Array(NSM), LSW: new Uint32Array(NSM),
     // the path: kind (0 straight, 1 loop), x, start y, direction, length (Q8), area (Q12), volume at its start (Q20), loop index
@@ -112,10 +112,10 @@ function newState() {
     PA: new Int32Array(NPC), PS: new Int32Array(NPC + 1), PJ: new Int32Array(NPC), np: 0,
     SST: new Int32Array(NSM), // the volume at each stand
     // the billets: on, reference, size, heat, the two cold bands, the stand in control
-    BON: new Int32Array(NB), BR: new Int32Array(NB), BV: new Int32Array(NB), BT: new Int32Array(NB), BC1: new Int32Array(NB), BC2: new Int32Array(NB), BK: new Int32Array(NB), BM: new Int32Array(NB), IMP: new Int32Array(NSM),
+    BON: new Int32Array(NB), BR: new Int32Array(NB), BV: new Int32Array(NB), BT: new Int32Array(NB), BS: new Int32Array(NB), BC1: new Int32Array(NB), BC2: new Int32Array(NB), BK: new Int32Array(NB), BM: new Int32Array(NB), IMP: new Int32Array(NSM), LF: new Int32Array(NSM), LL: new Int32Array(NSM), LOWN: new Int32Array(NSM), LPH: new Uint32Array(NSM), BID: new Int32Array(NB), ser: 0,
     gap: 0, door: 0, R0: 0, A1: 0,
     // a loop's shape this frame
-    LE: new Int32Array(NSM), LA: new Int32Array(NSM), LB: new Int32Array(NSM), LW: new Int32Array(NSM), LC: new Int32Array(NSM), LIE: new Int32Array(NSM), LIC: new Int32Array(NSM),
+    LE: new Int32Array(NSM), LA: new Int32Array(NSM), LB: new Int32Array(NSM), LW: new Int32Array(NSM), LK: new Int32Array(NSM), LC: new Int32Array(NSM), LIE: new Int32Array(NSM), LIC: new Int32Array(NSM),
     // the frame
     CORE: new Uint8Array(NPX), HEAT: new Uint8Array(NPX), GL: new Int32Array(GW * GH), REFL: new Uint16Array(NPX), HU: new Int32Array(3 * W),
   };
@@ -149,6 +149,7 @@ function layout(s) {
     // the most slack a loop may hold: enough to hang 37 LEDs deep
     s.LMAX[j] = (((37 << 8) - r0 + ((201 * s.A1) >> 8)) * 462) >> 8;
     s.LS[j] = 0;
+    s.LOWN[j] = 0;
   }
   // how much of the steel's light each LED of floor gives back: iron plates with dark seams and the raised diamonds of tread plate
   const REFL = s.REFL;
@@ -209,10 +210,12 @@ function spawn(s) {
   for (let b = 0; b < NB; b++) {
     if (s.BON[b]) continue;
     s.BON[b] = 1;
+    s.BID[b] = ++s.ser;
     s.BM[b] = 0;
-    s.BV[b] = VB - (rnd32() >>> 7); // up to 32 units shorter
+    s.BV[b] = VB - rndi(180) * 1048576; // 180 to 360 LEDs
     s.BR[b] = s.BV[b];
-    s.BT[b] = 178 + rndi(56); // 1137 to 1290 degrees
+    s.BT[b] = 185 + rndi(60); // 1160 to 1320 degrees
+    s.BS[b] = 192 + rndi(115); // each billet rolled to its own size, 0.75 to 1.2 of the knob's
     s.BC1[b] = idiv(s.BV[b], 3) + (rnd32() >>> 10);
     s.BC2[b] = idiv(s.BV[b] * 2, 3) + (rnd32() >>> 10);
     s.door = 150;
@@ -240,7 +243,7 @@ function tick(s) {
     const old = new Int32Array(NSM);
     for (let j = 0; j < n; j++) old[j] = s.SST[j];
     path(s);
-    for (let b = 0; b < NB; b++) if (s.BON[b]) s.BR[b] += old[s.BK[b]] - s.SST[s.BK[b]];
+    for (let b = 0; b < NB; b++) if (s.BON[b]) { const k = s.BK[b] < n ? s.BK[b] : n - 1; s.BR[b] += old[k] - s.SST[k]; }
   }
   path(s);
   const SST = s.SST;
@@ -254,7 +257,7 @@ function tick(s) {
     const lo = -s.BR[b], hi = s.BV[b] - s.BR[b];
     let m = 0, k = -1;
     for (let j = 0; j < n; j++) if (SST[j] >= lo && SST[j] <= hi) { m |= 1 << j; if (k < 0) k = j; }
-    if (k < 0) k = hi < SST[0] ? 0 : n - 1;
+    if (k < 0) k = hi < SST[0] ? 0 : n; // before the first stand the pusher feeds it at the first stand's pace; past the last, the run-out rollers carry it
     // a head entering a stand knocks its speed down for a moment
     const fresh = m & ~s.BM[b];
     for (let j = 0; j < n; j++) if ((fresh >> j) & 1) s.IMP[j] = -6500;
@@ -276,15 +279,45 @@ function tick(s) {
     }
     s.QS[j] = QB + (((QB >> 4) * (d + s.CF[j])) >> 12);
   }
+  s.QS[n] = (QB * 3) >> 1;
+  // the interlock: when a bar's head comes within 8 LEDs of billet of the tail ahead, the stand pushing that head slows until the gap holds
+  for (let b = 0; b < NB; b++) {
+    if (!s.BON[b]) continue;
+    const head = s.BV[b] - s.BR[b];
+    let gv = 1 << 30;
+    for (let a = 0; a < NB; a++) if (a !== b && s.BON[a] && s.BR[a] < s.BR[b] && -s.BR[a] - head < gv) gv = -s.BR[a] - head;
+    if (gv < 8 << 20) {
+      const f = s.BM[b] ? 31 - Math.clz32(s.BM[b]) : s.BK[b];
+      const q = s.QS[f] - (((8 << 20) - gv) >> 4);
+      s.QS[f] = q < QB >> 1 ? QB >> 1 : q;
+    }
+  }
+  // a full loop cannot take more: the stand feeding it waits for the one after, and that wait runs back up the bar
+  for (let j = n - 2; j >= 0; j--) {
+    let own = 0;
+    for (let b = 0; b < NB; b++) if (s.BON[b] && ((eng[b] >> j) & 3) === 3) own = 1;
+    if (!own) continue;
+    const dq = (((s.LMAX[j] << 8) - s.LS[j]) >> 8) * s.AR[j + 1];
+    if (s.QS[j] - s.QS[j + 1] > dq) s.QS[j] = s.QS[j + 1] + dq;
+  }
   // the loops
   for (let j = 0; j < n - 1; j++) {
     let owner = -1;
     for (let b = 0; b < NB; b++) if (s.BON[b] && ((eng[b] >> j) & 3) === 3) owner = b;
     let target = 0;
     if (owner >= 0) {
+      // a new bar in the loop: how much slack the crew lets this one hang, 0.4 to 1.6 of the knob's, and which way it falls, up to eight LEDs either side
+      if (s.LOWN[j] !== s.BID[owner]) { s.LOWN[j] = s.BID[owner]; s.LF[j] = 100 + rndi(300); s.LL[j] = rndi(4097) - 2048; }
+      const l0 = s.LS[j] >> 8;
       s.LS[j] += idiv((s.QS[j] - s.QS[j + 1]) * 256, s.AR[j + 1]);
       s.LS[j] = clamp(s.LS[j], 0, s.LMAX[j] << 8);
-      const want = 512 + ((sl * ((s.LMAX[j] * 218) >> 8)) >> 9); // Q8
+      // a bar held by a stand past this loop keeps its place when the loop takes up or lets out slack
+      const dv = s.AR[j + 1] * ((s.LS[j] >> 8) - l0);
+      if (dv) for (let b = 0; b < NB; b++) if (s.BON[b] && s.BK[b] > j) s.BR[b] -= dv;
+      // and the crew lets it out and takes it in again over half a minute or so
+      const lf = (s.LF[j] * (256 + ((sinq(s.LPH[j] >>> 22) * 154) >> 14))) >> 8;
+      let want = 512 + ((((sl * ((s.LMAX[j] * 218) >> 8)) >> 9) * lf) >> 8); // Q8
+      if (want > s.LMAX[j] - 256) want = s.LMAX[j] - 256;
       // the looper pushes in proportion, and much harder when the loop is far off, so a new loop forms in a few seconds
       const err = (s.LS[j] >> 8) - want;
       target = ((kp * err) >> 8) + ((err * (err < 0 ? -err : err)) >> 12);
@@ -303,6 +336,7 @@ function tick(s) {
     }
     s.CF[j + 1] += (target - s.CF[j + 1]) >> 6;
     s.LSW[j] = (s.LSW[j] + 10226000 + j * 1700000) >>> 0;
+    s.LPH[j] = (s.LPH[j] + 2050000 + j * 250000) >>> 0;
   }
   // the billets move with the stand that holds them
   for (let b = 0; b < NB; b++) {
@@ -313,11 +347,8 @@ function tick(s) {
   // the next billet leaves the furnace a few seconds after the last one's tail
   let last = -1;
   for (let b = 0; b < NB; b++) if (s.BON[b] && (last < 0 || s.BR[b] > s.BR[last])) last = b;
-  // the furnace keeps the next billet back until the last tail is a full loop of bar ahead, so no head runs into a loop that is still running out
-  const sp = idiv((XR - XL) << 8, n - 1);
-  const room = s.AR[1] * (((sp >> 1) * 804 >> 8) + s.LMAX[0]);
-  if (last < 0 || -s.BR[last] > room) {
-    if (s.gap === 0) s.gap = 1 + rndi(150);
+  if (last < 0 || -s.BR[last] > 0) {
+    if (s.gap === 0) s.gap = 60 + rndi(150);
     else if (--s.gap === 0) spawn(s);
   }
   if (s.door > 0) s.door--;
@@ -340,7 +371,7 @@ export function update(dt, input, params) {
   if (!s.init) {
     s.init = 1;
     tables();
-    for (let j = 0; j < NSM; j++) { s.PH1[j] = rnd32() >>> 0; s.PH2[j] = rnd32() >>> 0; s.LSW[j] = rnd32() >>> 0; }
+    for (let j = 0; j < NSM; j++) { s.PH1[j] = rnd32() >>> 0; s.PH2[j] = rnd32() >>> 0; s.LSW[j] = rnd32() >>> 0; s.LPH[j] = rnd32() >>> 0; }
     s.n = n;
     reset(s);
     for (let t = 0; t < WARM; t++) tick(s);
@@ -374,8 +405,19 @@ function shapes(s) {
     s.LC[j] = arc;
     s.LE[j] = (C + l - arc) >> 1;
     if (s.LE[j] < 0) s.LE[j] = 0;
+    // the loop's lean at its far end, full once it holds 16 LEDs, and a slow sway of up to two LEDs
     const sw = idiv(l, 10);
-    s.LW[j] = (sinq(s.LSW[j] >>> 22) * (sw < 768 ? sw : 768)) >> 14;
+    let w = (sinq(s.LSW[j] >>> 22) * (sw < 512 ? sw : 512)) >> 14;
+    w += (s.LL[j] * (l < 4096 ? l : 4096)) >> 12;
+    // kept on the panel, clear of the loop two back on the same side, and off the bar coming down from the furnace or going out to the run-out
+    const xc = (XL << 8) + j * sp + r0;
+    let wlo = (2 << 8) - (xc - a), whi = (61 << 8) - (xc + a);
+    if (j >= 2) { const e2 = (XL << 8) + (j - 2) * sp + r0 + s.LW[j - 2] + s.LA[j - 2] + 256 - (xc - a); if (e2 > wlo) wlo = e2; }
+    if (j === 1) { const e2 = (XL << 8) + 512 - (xc - a); if (e2 > wlo) wlo = e2; }
+    if (j === n - 3) { const e2 = (XL << 8) + (n - 1) * sp - 512 - (xc + a); if (e2 < whi) whi = e2; }
+    s.LW[j] = wlo > whi ? (wlo + whi) >> 1 : w < wlo ? wlo : w > whi ? whi : w;
+    // the lean grows with the depth, so the legs run straight and slanted
+    s.LK[j] = idiv(s.LW[j] << 8, s.LE[j] + b);
     s.LIE[j] = s.LE[j] > 0 ? idiv(65536, s.LE[j]) : 0;
     s.LIC[j] = idiv(512 << 14, arc);
   }
@@ -387,24 +429,25 @@ function point(s, i, u) {
   if (s.PK[i] === 0) { PXo = s.PX[i]; PYo = s.PY[i] + s.PD[i] * u; return; }
   const j = s.PJ[i], sg = s.PD[i];
   const x0 = s.PX[i], y0 = s.PY[i];
-  const e = s.LE[j], a = s.LA[j], b = s.LB[j], w = s.LW[j], C = s.LC[j];
+  const e = s.LE[j], a = s.LA[j], b = s.LB[j], k = s.LK[j], C = s.LC[j];
   const r0 = s.R0;
   const xc = x0 + r0;
   if (u < e) {
     // the legs leave the guide straight and meet the turn straight, an S between
     const f = (u * s.LIE[j]) >> 8; // Q8
     const g = (f * f * (768 - 2 * f)) >> 16;
-    PXo = x0 + (((w - a + r0) * g) >> 8);
+    PXo = x0 + (((r0 - a) * g) >> 8) + ((k * u) >> 8);
     PYo = y0 + sg * u;
   } else if (u < e + C) {
     const t = ((u - e) * s.LIC[j]) >> 14; // 0..512
-    PXo = xc + w - ((a * cosq(t)) >> 14);
-    PYo = y0 + sg * (e + ((b * sinq(t)) >> 14));
+    const dep = e + ((b * sinq(t)) >> 14);
+    PXo = xc - ((a * cosq(t)) >> 14) + ((k * dep) >> 8);
+    PYo = y0 + sg * dep;
   } else {
     const v = clamp(u - e - C, 0, e);
     const f = 256 - ((v * s.LIE[j]) >> 8);
     const g = (f * f * (768 - 2 * f)) >> 16;
-    PXo = x0 + 2 * r0 + (((w + a - r0) * g) >> 8);
+    PXo = x0 + 2 * r0 + (((a - r0) * g) >> 8) + ((k * (e - v)) >> 8);
     PYo = y0 + sg * (e - v);
   }
 }
@@ -486,6 +529,8 @@ export function draw(display, params) {
   for (let b = 0; b < NB; b++) {
     if (!s.BON[b]) continue;
     const R = s.BR[b], V = s.BV[b];
+    // the tail waits in the air while the head is rolled, so a bar is 55 degrees colder at its tail than at its head
+    const rdk = idiv(20 << 16, V >> 12);
     const lo = -R, hi = V - R;
     for (let i = 0; i < s.np; i++) {
       const S0 = s.PS[i], S1 = s.PS[i + 1];
@@ -496,7 +541,7 @@ export function draw(display, params) {
       // the stand this piece comes after, for heat and section
       const j = i === 0 ? -1 : idiv(i - 1, 3) + ((i - 1) % 3 === 0 ? -1 : 0);
       const pass = j + 1; // stands passed
-      const rad = RAD[A >> 4];
+      const rad = (RAD[A >> 4] * s.BS[b]) >> 8;
       const cool = pass * 7 + ((4096 - A) >> 8);
       // a dot every 0.6 to 1 LED, closer on thin bar, and floor light every 4 LEDs of path
       const step = clamp((rad * 230) >> 8, 154, 256);
@@ -508,7 +553,7 @@ export function draw(display, params) {
         const nz = m >> 21;
         const sc = NOISE[nz & 1023] + (((NOISE[(nz + 1) & 1023] - NOISE[nz & 1023]) * ((m >> 13) & 255)) >> 8);
         let br = 120 + ((sc * 135) >> 8);
-        let ht = s.BT[b] - cool;
+        let ht = s.BT[b] - cool - ((((V - m) >> 12) * rdk) >> 16);
         if (sc < 80) { br -= ((80 - sc) * 5) >> 2; ht -= (80 - sc) >> 2; }
         // the cold bands, and the cooler crop at the head and the tail
         const c1 = m - s.BC1[b], c2 = m - s.BC2[b];

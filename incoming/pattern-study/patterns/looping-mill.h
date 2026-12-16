@@ -50,7 +50,7 @@ constexpr int32_t XL = 8, XR = 56;
 constexpr int32_t YIN = -14, YOUT = 142;
 constexpr int32_t A0 = 4096;
 constexpr int32_t QB = 218453;
-constexpr int32_t VB = 300 << 20;
+constexpr int32_t VB = 360 << 20;
 constexpr int GW = 32, GH = 64;
 
 // knobs, opening where the Lab opens them
@@ -79,14 +79,14 @@ static int32_t HU[3 * W];
 
 static int init = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, n = 0, akey = -1;
-static int32_t AR[NSM + 1], CF[NSM], QS[NSM];
-static uint32_t PH1[NSM], PH2[NSM], LSW[NSM];
+static int32_t AR[NSM + 1], CF[NSM], QS[NSM + 1];
+static uint32_t PH1[NSM], PH2[NSM], LSW[NSM], LPH[NSM];
 static int32_t LS[NSM], LMAX[NSM];
 static int32_t PK[NPC], PX[NPC], PY[NPC], PD[NPC], PL[NPC], PA[NPC], PS[NPC + 1], PJ[NPC], np = 0;
 static int32_t SST[NSM];
-static int32_t BON[NB], BR[NB], BV[NB], BT[NB], BC1[NB], BC2[NB], BK[NB], BM[NB], IMP[NSM];
+static int32_t BON[NB], BR[NB], BV[NB], BT[NB], BS[NB], BC1[NB], BC2[NB], BK[NB], BM[NB], IMP[NSM], LF[NSM], LL[NSM], LOWN[NSM], BID[NB], ser = 0;
 static int32_t gap = 0, door = 0, R0 = 0, A1 = 0;
-static int32_t LE[NSM], LA[NSM], LB[NSM], LW[NSM], LC[NSM], LIE[NSM], LIC[NSM];
+static int32_t LE[NSM], LA[NSM], LB[NSM], LW[NSM], LK[NSM], LC[NSM], LIE[NSM], LIC[NSM];
 static int32_t ENG[NB], OLD[NSM];
 static int32_t PXo = 0, PYo = 0, SF = 256, SG = 256;
 
@@ -173,6 +173,7 @@ static void layout() {
   for (int j = 0; j < n - 1; j++) {
     LMAX[j] = (((37 << 8) - r0 + ((201 * A1) >> 8)) * 462) >> 8;
     LS[j] = 0;
+    LOWN[j] = 0;
   }
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
@@ -241,10 +242,12 @@ static void spawn() {
   for (int b = 0; b < NB; b++) {
     if (BON[b]) continue;
     BON[b] = 1;
+    BID[b] = ++ser;
     BM[b] = 0;
-    BV[b] = VB - (int32_t)(rnd32() >> 7);
+    BV[b] = VB - rndi(180) * 1048576;
     BR[b] = BV[b];
-    BT[b] = 178 + rndi(56);
+    BT[b] = 185 + rndi(60);
+    BS[b] = 192 + rndi(115);
     BC1[b] = BV[b] / 3 + (int32_t)(rnd32() >> 10);
     BC2[b] = (BV[b] * 2) / 3 + (int32_t)(rnd32() >> 10);
     door = 150;
@@ -273,7 +276,10 @@ static void tick() {
     for (int j = 0; j < n; j++) OLD[j] = SST[j];
     path();
     for (int b = 0; b < NB; b++)
-      if (BON[b]) BR[b] += OLD[BK[b]] - SST[BK[b]];
+      if (BON[b]) {
+        const int k = BK[b] < n ? BK[b] : n - 1;
+        BR[b] += OLD[k] - SST[k];
+      }
   }
   path();
   const int32_t sl = k4 + 256;
@@ -288,7 +294,7 @@ static void tick() {
         m |= 1 << j;
         if (k < 0) k = j;
       }
-    if (k < 0) k = hi < SST[0] ? 0 : n - 1;
+    if (k < 0) k = hi < SST[0] ? 0 : n;
     const int32_t fresh = m & ~BM[b];
     for (int j = 0; j < n; j++)
       if ((fresh >> j) & 1) IMP[j] = -6500;
@@ -309,15 +315,48 @@ static void tick() {
     }
     QS[j] = QB + (((QB >> 4) * (d + CF[j])) >> 12);
   }
+  QS[n] = (QB * 3) >> 1;
+  for (int b = 0; b < NB; b++) {
+    if (!BON[b]) continue;
+    const int32_t head = BV[b] - BR[b];
+    int32_t gv = 1 << 30;
+    for (int a = 0; a < NB; a++)
+      if (a != b && BON[a] && BR[a] < BR[b] && -BR[a] - head < gv) gv = -BR[a] - head;
+    if (gv < (8 << 20)) {
+      const int f = BM[b] ? 31 - __builtin_clz((uint32_t)BM[b]) : BK[b];
+      const int32_t q = QS[f] - (((8 << 20) - gv) >> 4);
+      QS[f] = q < (QB >> 1) ? (QB >> 1) : q;
+    }
+  }
+  for (int j = n - 2; j >= 0; j--) {
+    int own = 0;
+    for (int b = 0; b < NB; b++)
+      if (BON[b] && ((ENG[b] >> j) & 3) == 3) own = 1;
+    if (!own) continue;
+    const int32_t dq = (((LMAX[j] << 8) - LS[j]) >> 8) * AR[j + 1];
+    if (QS[j] - QS[j + 1] > dq) QS[j] = QS[j + 1] + dq;
+  }
   for (int j = 0; j < n - 1; j++) {
     int owner = -1;
     for (int b = 0; b < NB; b++)
       if (BON[b] && ((ENG[b] >> j) & 3) == 3) owner = b;
     int32_t target = 0;
     if (owner >= 0) {
+      if (LOWN[j] != BID[owner]) {
+        LOWN[j] = BID[owner];
+        LF[j] = 100 + rndi(300);
+        LL[j] = rndi(4097) - 2048;
+      }
+      const int32_t l0 = LS[j] >> 8;
       LS[j] += ((QS[j] - QS[j + 1]) * 256) / AR[j + 1];
       LS[j] = clampi(LS[j], 0, LMAX[j] << 8);
-      const int32_t want = 512 + ((sl * ((LMAX[j] * 218) >> 8)) >> 9);
+      const int32_t dv = AR[j + 1] * ((LS[j] >> 8) - l0);
+      if (dv)
+        for (int b = 0; b < NB; b++)
+          if (BON[b] && BK[b] > j) BR[b] -= dv;
+      const int32_t lf = (LF[j] * (256 + ((sinq((int32_t)(LPH[j] >> 22)) * 154) >> 14))) >> 8;
+      int32_t want = 512 + ((((sl * ((LMAX[j] * 218) >> 8)) >> 9) * lf) >> 8);
+      if (want > LMAX[j] - 256) want = LMAX[j] - 256;
       const int32_t err = (LS[j] >> 8) - want;
       target = ((kp * err) >> 8) + ((err * (err < 0 ? -err : err)) >> 12);
       target = clampi(target, -30000, 30000);
@@ -336,6 +375,7 @@ static void tick() {
     }
     CF[j + 1] += (target - CF[j + 1]) >> 6;
     LSW[j] += 10226000u + (uint32_t)j * 1700000u;
+    LPH[j] += 2050000u + (uint32_t)j * 250000u;
   }
   for (int b = 0; b < NB; b++) {
     if (!BON[b]) continue;
@@ -345,10 +385,8 @@ static void tick() {
   int last = -1;
   for (int b = 0; b < NB; b++)
     if (BON[b] && (last < 0 || BR[b] > BR[last])) last = b;
-  const int32_t sp = ((XR - XL) << 8) / (n - 1);
-  const int32_t room = AR[1] * ((((sp >> 1) * 804) >> 8) + LMAX[0]);
-  if (last < 0 || -BR[last] > room) {
-    if (gap == 0) gap = 1 + rndi(150);
+  if (last < 0 || -BR[last] > 0) {
+    if (gap == 0) gap = 60 + rndi(150);
     else if (--gap == 0) spawn();
   }
   if (door > 0) door--;
@@ -390,6 +428,7 @@ void update(float dt, const InputFrame& input) {
       PH1[j] = rnd32();
       PH2[j] = rnd32();
       LSW[j] = rnd32();
+      LPH[j] = rnd32();
     }
     n = nn;
     reset();
@@ -425,7 +464,24 @@ static void shapes() {
     LE[j] = (C + l - arc) >> 1;
     if (LE[j] < 0) LE[j] = 0;
     const int32_t sw = l / 10;
-    LW[j] = (sinq((int32_t)(LSW[j] >> 22)) * (sw < 768 ? sw : 768)) >> 14;
+    int32_t w = (sinq((int32_t)(LSW[j] >> 22)) * (sw < 512 ? sw : 512)) >> 14;
+    w += (LL[j] * (l < 4096 ? l : 4096)) >> 12;
+    const int32_t xc = (XL << 8) + j * sp + r0;
+    int32_t wlo = (2 << 8) - (xc - a), whi = (61 << 8) - (xc + a);
+    if (j >= 2) {
+      const int32_t e2 = (XL << 8) + (j - 2) * sp + r0 + LW[j - 2] + LA[j - 2] + 256 - (xc - a);
+      if (e2 > wlo) wlo = e2;
+    }
+    if (j == 1) {
+      const int32_t e2 = (XL << 8) + 512 - (xc - a);
+      if (e2 > wlo) wlo = e2;
+    }
+    if (j == n - 3) {
+      const int32_t e2 = (XL << 8) + (n - 1) * sp - 512 - (xc + a);
+      if (e2 < whi) whi = e2;
+    }
+    LW[j] = wlo > whi ? (wlo + whi) >> 1 : w < wlo ? wlo : w > whi ? whi : w;
+    LK[j] = (LW[j] * 256) / (LE[j] + b);
     LIE[j] = LE[j] > 0 ? 65536 / LE[j] : 0;
     LIC[j] = (512 << 14) / arc;
   }
@@ -440,23 +496,24 @@ static void point(int i, int32_t u) {
   const int j = PJ[i];
   const int32_t sg = PD[i];
   const int32_t x0 = PX[i], y0 = PY[i];
-  const int32_t e = LE[j], a = LA[j], b = LB[j], w = LW[j], C = LC[j];
+  const int32_t e = LE[j], a = LA[j], b = LB[j], k = LK[j], C = LC[j];
   const int32_t r0 = R0;
   const int32_t xc = x0 + r0;
   if (u < e) {
     const int32_t f = (u * LIE[j]) >> 8;
     const int32_t g = (f * f * (768 - 2 * f)) >> 16;
-    PXo = x0 + (((w - a + r0) * g) >> 8);
+    PXo = x0 + (((r0 - a) * g) >> 8) + ((k * u) >> 8);
     PYo = y0 + sg * u;
   } else if (u < e + C) {
     const int32_t t = ((u - e) * LIC[j]) >> 14;
-    PXo = xc + w - ((a * cosq(t)) >> 14);
-    PYo = y0 + sg * (e + ((b * sinq(t)) >> 14));
+    const int32_t dep = e + ((b * sinq(t)) >> 14);
+    PXo = xc - ((a * cosq(t)) >> 14) + ((k * dep) >> 8);
+    PYo = y0 + sg * dep;
   } else {
     const int32_t v = clampi(u - e - C, 0, e);
     const int32_t f = 256 - ((v * LIE[j]) >> 8);
     const int32_t g = (f * f * (768 - 2 * f)) >> 16;
-    PXo = x0 + 2 * r0 + (((w + a - r0) * g) >> 8);
+    PXo = x0 + 2 * r0 + (((a - r0) * g) >> 8) + ((k * (e - v)) >> 8);
     PYo = y0 + sg * (e - v);
   }
 }
@@ -549,6 +606,7 @@ void draw() {
   for (int b = 0; b < NB; b++) {
     if (!BON[b]) continue;
     const int32_t R = BR[b], V = BV[b];
+    const int32_t rdk = (20 << 16) / (V >> 12);
     const int32_t lo = -R, hi = V - R;
     for (int i = 0; i < np; i++) {
       const int32_t S0 = PS[i], S1 = PS[i + 1];
@@ -558,7 +616,7 @@ void draw() {
       const int32_t ub = hi < S1 ? (hi - S0) / A : PL[i];
       const int32_t j = i == 0 ? -1 : (i - 1) / 3 + ((i - 1) % 3 == 0 ? -1 : 0);
       const int32_t pass = j + 1;
-      const int32_t rad = RAD[A >> 4];
+      const int32_t rad = (RAD[A >> 4] * BS[b]) >> 8;
       const int32_t cool = pass * 7 + ((4096 - A) >> 8);
       const int32_t step = clampi((rad * 230) >> 8, 154, 256);
       int32_t u = ((ua + step - 1) / step) * step;
@@ -568,7 +626,7 @@ void draw() {
         const int32_t nz = m >> 21;
         const int32_t sc = NOISE[nz & 1023] + (((NOISE[(nz + 1) & 1023] - NOISE[nz & 1023]) * ((m >> 13) & 255)) >> 8);
         int32_t br = 120 + ((sc * 135) >> 8);
-        int32_t ht = BT[b] - cool;
+        int32_t ht = BT[b] - cool - ((((V - m) >> 12) * rdk) >> 16);
         if (sc < 80) {
           br -= ((80 - sc) * 5) >> 2;
           ht -= (80 - sc) >> 2;
