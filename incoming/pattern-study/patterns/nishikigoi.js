@@ -12,13 +12,13 @@
 // @knobs Follow=-1..1, Koi=0..4, Feed=-1..1, Murk=-1..1
 //
 // Knob 1: Follow. How much each fish follows another. At -1 every fish keeps to itself and they spread over the pond; at the opening a fish falls in behind the one ahead for a while and peels off again; at 1 they swim nose to tail in one long procession that winds round the pond.
-// Knob 2: Koi. How many fish: one, three, five, eight or twelve. New fish swim in from the edge and fish that are no longer wanted swim out of it.
+// Knob 2: Koi. How many fish: one, three, five, seven or ten. New fish swim in from the edge and fish that are no longer wanted swim out of it.
 // Knob 3: Feed. How often a hand scatters food from the bank. At -1 never, and the fish keep low and the surface stays still but for a sip now and then; at the opening a handful lands every twenty seconds or so and the fish nearby rise to it; at 1 handfuls land every few seconds and the fish crowd and boil at the surface in rings.
 // Knob 4: Murk. How clear the water is. At -1 it is clear down to the pebble bed and every fish throws a soft shadow on the stones; at the opening it is green and a fish sinking past halfway fades into it; at 1 it is thick jade and a fish is only there at all when it comes up close under the surface.
 //
 // The picture. A garden pond seen from straight above, lit from the upper left. A fish is a chain of sixteen discs that follows its head, wider at the shoulder and narrow at the tail, with its two pectoral fins and a tail fan, beating its tail in a wave that runs back along the body. Each fish carries its own pattern of patches on the back and flanks, its back is lit and its flanks fall away into shade, and it takes the water's colour and loses its edge by how deep it swims. The bottom is a bed of pebbles that the water hides by its depth. The surface is a sheet of ripples that bends what is under it and flashes where it tilts toward the sky. Food pellets float on top until they are eaten or soak through.
 //
-// The motion. Each fish cruises at its own pace, wanders on two slow swings of its own, keeps off the bank and off other fish, and rises and sinks between depths it picks every few seconds. When a handful of food lands the fish near it turn and rise to it and every pellet they take leaves a ring. Now and then a fish comes up to sip at the surface. Every minute or two something startles the pond and every fish bolts away and dives, slapping the surface with its tail if it was near it. Every few minutes a shower of rain pocks the surface for half a minute. It opens with the fish spread at mixed depths and the first handful lands at 1.2 seconds.
+// The motion. Each fish cruises at its own pace, wanders on two slow swings of its own, keeps off the bank and off other fish, and rises and sinks between depths it picks every few seconds. When a handful of food lands the fish near it turn and rise to it and every pellet they take leaves a ring. Now and then a fish comes up to sip at the surface. Every minute or two something startles the pond and every fish bolts away and dives, slapping the surface with its tail if it was near it. Every few minutes a shower of rain pocks the surface for half a minute. It opens with the fish spread at mixed depths and the first handful lands at four seconds.
 //
 // The device twin, nishikigoi.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -26,13 +26,13 @@ const W = 64, H = 128, NPX = W * H;
 const CW = 32, CH = 64, NC = CW * CH; // the surface is 32 x 64 cells of 2 x 2 LEDs
 const TICK = 33333; // 30 ticks a second
 const WARM = 150; // ticks run before the first frame
-const NF = 12; // fish slots
+const NF = 10; // fish slots
 const SEG = 16; // discs down a fish
 const NP = 40; // food pellet slots
 const SCR = 48; // the scratch box a fish is drawn into
-const KOI = [1, 3, 5, 8, 12];
+const KOI = [1, 3, 5, 7, 10];
 // the variety in each slot: kohaku, ogon, showa, tancho, asagi, sanke, benigoi, ...
-const VORD = [0, 3, 2, 1, 4, 6, 5, 0, 3, 6, 2, 0];
+const VORD = [0, 3, 2, 1, 4, 6, 5, 0, 3, 2];
 // half-width down the body in 256ths of the length, head to tail
 const PROF = [20, 26, 29, 31, 31, 30, 29, 27, 24, 21, 18, 15, 13, 11, 10, 9];
 // how far each disc swings with the tail beat, in 256ths
@@ -78,6 +78,14 @@ function ang(dx, dy) {
   if (dy < 0) a = 4096 - a;
   return a & 4095;
 }
+// what a tilt toward the sky adds to each channel, by its brightness
+const GLR = new Int32Array(256), GLG = new Int32Array(256), GLB = new Int32Array(256);
+for (let sp = 0; sp < 256; sp++) {
+  const gl = (sp * sp) >> 8;
+  GLR[sp] = 4 + ((gl * 220) >> 8);
+  GLG[sp] = 7 + ((gl * 236) >> 8);
+  GLB[sp] = 9 + ((gl * 240) >> 8);
+}
 function isqrt(n) {
   let r = 0, b = 1 << 30;
   while (b > n) b >>= 2;
@@ -117,10 +125,16 @@ function newState() {
     QX: new Int32Array(NP), QY: new Int32Array(NP), QA: new Int32Array(NP), QL: new Int32Array(NP), nq: 0,
     feedT: 120, startT: 0, rainT: 0, rainL: 0, rainN: 0, windX: 0, windY: 0, windT: 0,
     // the surface: this tick, last tick, slopes
-    WA: new Int16Array(NC), WB: new Int16Array(NC), GX: new Int32Array(NC), GY: new Int32Array(NC),
+    WA: new Int16Array(NC), WB: new Int16Array(NC),
+    // the slopes, each row of cells spread across the 64 LED columns
+    HX: new Int16Array(CH * W), HY: new Int16Array(CH * W), RX: new Int32Array(CW), RY: new Int32Array(CW),
+    // the highest a row of cells stands, and the rows too low for any slope to show
+    AM: new Int32Array(CH), Q: new Uint8Array(CH),
     // the bed and the view under the surface
     BR: new Uint8Array(NPX), BG: new Uint8Array(NPX), BB: new Uint8Array(NPX), DEP: new Uint8Array(NPX),
+    VR: new Uint8Array(NPX), VG: new Uint8Array(NPX), VB: new Uint8Array(NPX),
     UR: new Uint8Array(NPX), UG: new Uint8Array(NPX), UB: new Uint8Array(NPX), SH: new Uint8Array(NPX), PO: new Uint8Array(NPX),
+    SX0: new Int32Array(H), SX1: new Int32Array(H),
     SCOV: new Uint8Array(SCR * SCR), SCI: new Uint8Array(SCR * SCR),
     // tables that Murk sets
     TB: new Int32Array(256), WVR: new Int32Array(257), WVG: new Int32Array(257), WVB: new Int32Array(257), clar: 0,
@@ -163,10 +177,15 @@ function texture(s, i) {
   }
 }
 
+// the depths a fish keeps to, and how often it comes up to sip: near the top when it is fed often, low when it never is
+const dlo = (k3) => 10 + (((256 - k3) * 100) >> 9);
+const dsp = (k3) => 50 + (((256 - k3) * 80) >> 9);
+const sipT = (k3) => 300 + (((256 - k3) * 1200) >> 9);
+
 // a new fish in slot i; at the edge when it swims in, anywhere when the pond opens
 function spawn(s, i, inside, n) {
   s.FV[i] = VORD[i];
-  s.FL[i] = 18 + rndi(10);
+  s.FL[i] = 16 + rndi(9);
   s.FC[i] = 40 + rndi(24);
   s.FS[i] = s.FC[i];
   s.F1[i] = 3 + rndi(5);
@@ -174,7 +193,7 @@ function spawn(s, i, inside, n) {
   s.W1[i] = rndi(65536);
   s.W2[i] = rndi(65536);
   s.FP[i] = rndi(65536);
-  s.SIP[i] = 300 + rndi(900);
+  s.SIP[i] = 150 + rndi(sipT(s.k3));
   s.DTM[i] = 60 + rndi(300);
   s.STT[i] = 0;
   s.EAT[i] = 0;
@@ -192,7 +211,7 @@ function spawn(s, i, inside, n) {
     s.GXX[i] = (10 + rndi(44)) << 8;
     s.GYY[i] = s.FY[i];
     s.FH[i] = rndi(65536);
-    s.FZ[i] = (20 + rndi(170)) << 8;
+    s.FZ[i] = (dlo(s.k3) + rndi(dsp(s.k3))) << 8;
   } else {
     const side = rndi(4);
     s.FX[i] = side === 0 ? -10 << 8 : side === 1 ? 74 << 8 : (8 + rndi(48)) << 8;
@@ -273,6 +292,17 @@ function bed(s) {
     }
 }
 
+// the bed as the water shows it, at this Murk
+function see(s) {
+  const TB = s.TB, DEP = s.DEP;
+  for (let p = 0; p < NPX; p++) {
+    const T = TB[DEP[p]];
+    s.VR[p] = ((s.BR[p] * T) >> 8) + s.WVR[T];
+    s.VG[p] = ((s.BG[p] * T) >> 8) + s.WVG[T];
+    s.VB[p] = ((s.BB[p] * T) >> 8) + s.WVB[T];
+  }
+}
+
 function scatterFood(s) {
   // a hand on the bank throws a handful a little way out
   const k3 = s.k3;
@@ -288,7 +318,7 @@ function scatterFood(s) {
     const r = 1 + rndi(6), a = rndi(1024);
     s.QX[q] = (fx << 8) + ((cosq(a) * r) >> 6);
     s.QY[q] = (fy << 8) + ((sinq(a) * r) >> 6);
-    s.QA[q] = -rndi(10); // lands a few ticks apart
+    s.QA[q] = -1 - rndi(10); // lands a few ticks apart
     s.QL[q] = 1;
   }
 }
@@ -505,11 +535,10 @@ function tick(s) {
     // depth
     if (!eating && s.STT[i] === 0 && --s.DTM[i] <= 0) {
       s.DTM[i] = 120 + rndi(330);
-      const lo = 40 + ((256 - s.k3) * 50 >> 9), sp = 110 + ((256 - s.k3) * 40 >> 9);
-      s.FT[i] = (lo + rndi(sp)) << 8;
+      s.FT[i] = (dlo(s.k3) + rndi(dsp(s.k3))) << 8;
     }
     if (!eating && s.STT[i] === 0 && --s.SIP[i] <= 0) {
-      s.SIP[i] = 450 + rndi(900);
+      s.SIP[i] = 150 + rndi(sipT(s.k3));
       s.FT[i] = 0;
       s.DTM[i] = 70 + rndi(40);
     }
@@ -548,14 +577,19 @@ function tick(s) {
   const A = s.WA, B = s.WB;
   for (let cy = 0; cy < CH; cy++) {
     const r = cy * CW;
+    let am = 0;
     for (let cx = 0; cx < CW; cx++) {
       const c = r + cx, a = A[c];
       const e = cx > 0 ? A[c - 1] : a, w = cx < CW - 1 ? A[c + 1] : a;
       const n = cy > 0 ? A[c - CW] : a, so = cy < CH - 1 ? A[c + CW] : a;
       let v = 2 * a - B[c] + (((e + w + n + so - 4 * a) * 34) >> 8);
       v -= v >> 6;
-      B[c] = clampW(v);
+      v = clampW(v);
+      B[c] = v;
+      if (v > am) am = v;
+      else if (-v > am) am = -v;
     }
+    s.AM[cy] = am;
   }
   s.WA = B;
   s.WB = A;
@@ -574,10 +608,11 @@ export function update(dt, input, params) {
   s.k2 = cl(kv[1], 0, 1024);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
-  if (s.k4 !== s.lm) { murk(s); s.lm = s.k4; }
+  if (s.k4 !== s.lm) { murk(s); s.lm = s.k4; if (s.init) see(s); }
   if (!s.init) {
     s.init = 1;
     bed(s);
+    see(s);
     const n = KOI[(s.k2 + 128) >> 8];
     for (let i = 0; i < n; i++) spawn(s, i, 1, n);
     s.feedT = 9999;
@@ -585,7 +620,8 @@ export function update(dt, input, params) {
     s.rainT = 3600 + rndi(3600);
     s.windT = 0;
     for (let t = 0; t < WARM; t++) tick(s);
-    s.feedT = 120;
+    // the first handful: at four seconds at the opening, at one when Feed is all the way up
+    s.feedT = 30 + (((256 - s.k3) * 90) >> 8);
   }
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
@@ -624,7 +660,6 @@ function fish(s, i) {
   if (by1 - by0 > SCR) by1 = by0 + SCR;
   if (bx0 < 0) bx0 = 0; if (by0 < 0) by0 = 0; if (bx1 > W) bx1 = W; if (by1 > H) by1 = H;
   if (bx0 >= bx1 || by0 >= by1) return;
-  const bw = bx1 - bx0;
   const SC = s.SCOV, SI = s.SCI;
   for (let y = by0; y < by1; y++) for (let x = bx0; x < bx1; x++) SC[(y - by0) * SCR + (x - bx0)] = 0;
   // how sharp the edge is: a LED's ramp near the surface, four deep down
@@ -636,20 +671,21 @@ function fish(s, i) {
     const r2 = r * r;
     const inv = idiv(65536, 2 * r);
     const invr = idiv(65536, r);
-    const ramp = idiv(256 * 256, sharp);
-    const ro = r + ramp;
+    // the cover reaches nothing a little past r + 128 / sharp LEDs
+    const ro = r + idiv(40000, sharp);
     let qx0 = (cx - ro) >> 8, qx1 = (cx + ro) >> 8, qy0 = (cy - ro) >> 8, qy1 = (cy + ro) >> 8;
     if (qx0 < bx0) qx0 = bx0; if (qy0 < by0) qy0 = by0; if (qx1 >= bx1) qx1 = bx1 - 1; if (qy1 >= by1) qy1 = by1 - 1;
     for (let y = qy0; y <= qy1; y++) {
       const ddy = y * 256 + 128 - cy;
       for (let x = qx0; x <= qx1; x++) {
+        const si = (y - by0) * SCR + (x - bx0);
+        if (SC[si] === 255) continue;
         const ddx = x * 256 + 128 - cx;
         const d2 = ddx * ddx + ddy * ddy;
         const e = ((r2 - d2) >> 4) * inv >> 12;
         let a = 128 + ((e * sharp) >> 8);
         if (a <= 0) continue;
         if (a > cap) a = cap;
-        const si = (y - by0) * SCR + (x - bx0);
         if (a <= SC[si]) continue;
         SC[si] = a;
         const lat = ((ddx * nx + ddy * ny) >> 8) * invr >> 8;
@@ -714,15 +750,17 @@ function shadow(s, i, str) {
   const h = 230 - (s.FZ[i] >> 8);
   const ox = (h * 3) << 0, oy = (h * 5) << 0;
   const SH = s.SH;
-  for (let k = 0; k < SEG; k += 2) {
+  for (let k = 0; k < SEG; k += 3) {
     const q = o + k;
     const r = L * PROF[k] + 200;
     const cx = s.PX[q] + ox, cy = s.PY[q] + oy;
-    const ro = r + 512;
+    const ro = r + 300;
     let qx0 = (cx - ro) >> 8, qx1 = (cx + ro) >> 8, qy0 = (cy - ro) >> 8, qy1 = (cy + ro) >> 8;
     if (qx0 < 0) qx0 = 0; if (qy0 < 0) qy0 = 0; if (qx1 > W - 1) qx1 = W - 1; if (qy1 > H - 1) qy1 = H - 1;
     const r2 = r * r, inv = idiv(65536, 2 * r);
     for (let y = qy0; y <= qy1; y++) {
+      if (qx0 < s.SX0[y]) s.SX0[y] = qx0;
+      if (qx1 > s.SX1[y]) s.SX1[y] = qx1;
       const ddy = y * 256 + 128 - cy;
       for (let x = qx0; x <= qx1; x++) {
         const ddx = x * 256 + 128 - cx;
@@ -742,19 +780,29 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const SH = s.SH, TB = s.TB, DEP = s.DEP;
-  // shadows on the bed only where it can be seen
-  SH.fill(0);
-  const str = (s.clar * 150) >> 8;
-  if (str > 6) for (let i = 0; i < NF; i++) if (s.ACT[i] !== 0) shadow(s, i, str);
   // the bed through the water
   const BR = s.BR, BG = s.BG, BB = s.BB, UR = s.UR, UG = s.UG, UB = s.UB;
   const WVR = s.WVR, WVG = s.WVG, WVB = s.WVB;
-  for (let p = 0; p < NPX; p++) {
-    const T = TB[DEP[p]];
-    const l = (T * (256 - SH[p])) >> 8;
-    UR[p] = ((BR[p] * l) >> 8) + WVR[T];
-    UG[p] = ((BG[p] * l) >> 8) + WVG[T];
-    UB[p] = ((BB[p] * l) >> 8) + WVB[T];
+  UR.set(s.VR);
+  UG.set(s.VG);
+  UB.set(s.VB);
+  // shadows on the bed only where it can be seen, darkening it only where they fall
+  const str = (s.clar * 150) >> 8;
+  if (str > 6) {
+    s.SX0.fill(W);
+    s.SX1.fill(-1);
+    for (let i = 0; i < NF; i++) if (s.ACT[i] !== 0) shadow(s, i, str);
+    for (let y = 0; y < H; y++)
+      for (let x = s.SX0[y]; x <= s.SX1[y]; x++) {
+        const p = y * W + x, sh = SH[p];
+        if (sh === 0) continue;
+        SH[p] = 0;
+        const T = TB[DEP[p]];
+        const l = (T * (256 - sh)) >> 8;
+        UR[p] = ((BR[p] * l) >> 8) + WVR[T];
+        UG[p] = ((BG[p] * l) >> 8) + WVG[T];
+        UB[p] = ((BB[p] * l) >> 8) + WVB[T];
+      }
   }
   // fish from the deepest up
   const ORD = s.ORD;
@@ -766,14 +814,32 @@ export function draw(display, params) {
     ORD[j] = i;
   }
   for (let j = 0; j < n; j++) fish(s, ORD[j]);
-  // the surface's slopes
-  const A = s.WA, GX = s.GX, GY = s.GY;
-  for (let cy = 0; cy < CH; cy++)
+  // the surface's slopes, each row of cells spread across the LED columns
+  // LED 2m + 1 sits a quarter of the way from cell m to cell m + 1, LED 2m + 2 three quarters.
+  // A row of cells is quiet when every height in it and beside it is under 64, so no slope reaches 128
+  const A = s.WA, RX = s.RX, RY = s.RY, HX = s.HX, HY = s.HY, AM = s.AM, Q = s.Q;
+  for (let cy = 0; cy < CH; cy++) Q[cy] = AM[cy] < 64 && (cy === 0 || AM[cy - 1] < 64) && (cy === CH - 1 || AM[cy + 1] < 64) ? 1 : 0;
+  for (let cy = 0; cy < CH; cy++) {
+    // only a row an LED row that is not quiet reads
+    if (Q[cy] && (cy === 0 || Q[cy - 1]) && (cy === CH - 1 || Q[cy + 1])) continue;
     for (let cx = 0; cx < CW; cx++) {
       const c = cy * CW + cx;
-      GX[c] = (cx < CW - 1 ? A[c + 1] : A[c]) - (cx > 0 ? A[c - 1] : A[c]);
-      GY[c] = (cy < CH - 1 ? A[c + CW] : A[c]) - (cy > 0 ? A[c - CW] : A[c]);
+      RX[cx] = (cx < CW - 1 ? A[c + 1] : A[c]) - (cx > 0 ? A[c - 1] : A[c]);
+      RY[cx] = (cy < CH - 1 ? A[c + CW] : A[c]) - (cy > 0 ? A[c - CW] : A[c]);
     }
+    const o = cy * W;
+    HX[o] = RX[0];
+    HY[o] = RY[0];
+    for (let m = 0; m < CW - 1; m++) {
+      const dx = RX[m + 1] - RX[m], dy = RY[m + 1] - RY[m];
+      HX[o + 2 * m + 1] = RX[m] + ((dx * 64) >> 8);
+      HX[o + 2 * m + 2] = RX[m] + ((dx * 192) >> 8);
+      HY[o + 2 * m + 1] = RY[m] + ((dy * 64) >> 8);
+      HY[o + 2 * m + 2] = RY[m] + ((dy * 192) >> 8);
+    }
+    HX[o + W - 1] = RX[CW - 1];
+    HY[o + W - 1] = RY[CW - 1];
+  }
   // the food floats on top: how much of each LED a pellet covers
   const PO = s.PO;
   PO.fill(0);
@@ -797,23 +863,22 @@ export function draw(display, params) {
     const fy = (2 * y - 1) * 64;
     const cy0 = fy < 0 ? 0 : fy >> 8, ty = fy < 0 ? 0 : fy & 255;
     const cy1 = cy0 < CH - 1 ? cy0 + 1 : cy0;
+    const o0 = cy0 * W, o1 = cy1 * W;
+    // where the water is still the view is not bent and nothing shines
+    const still = Q[cy0] && Q[cy1];
     for (let x = 0; x < W; x++) {
-      const fx = (2 * x - 1) * 64;
-      const cx0 = fx < 0 ? 0 : fx >> 8, tx = fx < 0 ? 0 : fx & 255;
-      const cx1 = cx0 < CW - 1 ? cx0 + 1 : cx0;
-      const c00 = cy0 * CW + cx0, c10 = cy0 * CW + cx1, c01 = cy1 * CW + cx0, c11 = cy1 * CW + cx1;
-      const ga = GX[c00] + (((GX[c10] - GX[c00]) * tx) >> 8), gb = GX[c01] + (((GX[c11] - GX[c01]) * tx) >> 8);
-      const gx = ga + (((gb - ga) * ty) >> 8);
-      const ha = GY[c00] + (((GY[c10] - GY[c00]) * tx) >> 8), hb = GY[c01] + (((GY[c11] - GY[c01]) * tx) >> 8);
-      const gy = ha + (((hb - ha) * ty) >> 8);
-      let sx = x + (gx >> 10), sy = y + (gy >> 10);
-      sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
-      sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
-      const p = sy * W + sx;
-      let sp = (-(gx + gy)) >> 4;
-      sp = sp < 0 ? 0 : sp > 255 ? 255 : sp;
-      const gl = (sp * sp) >> 8;
-      let r = UR[p] + 4 + ((gl * 220) >> 8), g = UG[p] + 7 + ((gl * 236) >> 8), b = UB[p] + 9 + ((gl * 240) >> 8);
+      let p = y * W + x, sp = 0;
+      if (!still) {
+        const ga = HX[o0 + x], gx = ga + (((HX[o1 + x] - ga) * ty) >> 8);
+        const ha = HY[o0 + x], gy = ha + (((HY[o1 + x] - ha) * ty) >> 8);
+        let sx = x + ((gx + 512) >> 10), sy = y + ((gy + 512) >> 10);
+        sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
+        sy = sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy;
+        p = sy * W + sx;
+        sp = (-(gx + gy)) >> 4;
+        sp = sp < 0 ? 0 : sp > 255 ? 255 : sp;
+      }
+      let r = UR[p] + GLR[sp], g = UG[p] + GLG[sp], b = UB[p] + GLB[sp];
       const po = PO[y * W + x];
       if (po > 0) {
         r += ((206 - r) * po) >> 8;

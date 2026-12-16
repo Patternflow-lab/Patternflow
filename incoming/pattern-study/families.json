@@ -1021,5 +1021,6 @@
   "chaser": { "label": "꼬마전구·체이서", "color": "#f0c75e" },
   "selfstrata": { "label": "모래·저절로 갈라 쌓이는 켜", "color": "#b98a5e" },
   "teslacoil": { "label": "테슬라 코일·뜨거운 길을 잇는 불꽃", "color": "#c08cff" },
-  "flamesync": { "label": "촛불 다발·박자를 맞추는 불꽃", "color": "#f0a030" }
+  "flamesync": { "label": "촛불 다발·박자를 맞추는 불꽃", "color": "#f0a030" },
+  "koipond": { "label": "비단잉어·떠오를 때만 또렷한 무늬", "color": "#e8603c" }
 }
