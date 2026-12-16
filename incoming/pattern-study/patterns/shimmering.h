@@ -330,6 +330,7 @@ static void build() {
       bas[3 * i + 1] = (uint8_t)g;
       bas[3 * i + 2] = (uint8_t)b;
       lv[i] = (uint8_t)(own[i] >= 0 ? (lt[i] * vb[own[i]]) >> 8 : lt[i]);
+      if (k == 2) own[i] = -1;
     }
   }
 }
@@ -695,33 +696,37 @@ static void rowPrep(int32_t y) {
     if (!fy[f]) continue;
     const int32_t x0 = fcx[f] - FR[f] + 1 < 0 ? 0 : fcx[f] - FR[f] + 1;
     const int32_t x1 = fcx[f] + FR[f] > W ? W : fcx[f] + FR[f];
-    for (int32_t x = x0 + (x0 & 1); x < x1; x += 2) sun[x] += (fx[f][x] * fy[f] * 3) >> 10;
+    for (int32_t x = (x0 + 3) & ~3; x < x1; x += 4) sun[x] += (fx[f][x] * fy[f] * 3) >> 10;
   }
   const int32_t qa = yy * 16 + (p1 >> 6);
   const int32_t qb = yy * 30 + (p2 >> 6);
-  for (int x = 0; x < W; x += 2) {
+  for (int x = 0; x < W; x += 4) {
     const int32_t leaf = 224 + ((SIN[(x * 24 + qa) & 1023] + SIN[(qb - x * 20) & 1023]) >> 10);
     const int32_t s = 256 + sun[x];
-    lw[x] = lw[x + 1] = (leaf * s) >> 8;
-    lb[x] = lb[x + 1] = s;
-    ls[x] = ls[x + 1] = leaf;
+    const int32_t v = (leaf * s) >> 8;
+    for (int d = 0; d < 4; d++) {
+      lw[x + d] = v;
+      lb[x + d] = s;
+      ls[x + d] = leaf;
+    }
   }
 }
 
-static inline void shade(int32_t x, int32_t y) {
+static inline __attribute__((always_inline)) void shade(int32_t x, int32_t y) {
   const int i = y * W + x;
-  const uint8_t k = kind[i];
   const int o = own[i];
   int32_t r, g, b, l;
-  if (k != 2 && o >= 0 && vis[o] >= 0) {
+  if (o >= 0 && vis[o] >= 0) {
     const int32_t p = vis[o];
     const int j = (p * 11 + cel[i]) * 3;
     r = COL[j];
     g = COL[j + 1];
     b = COL[j + 2];
     const int32_t v = lv[i];
-    l = ((v + (((256 - v) * LIFT[p]) >> 8)) * lw[x]) >> 8;
+    const int32_t L = LIFT[p];
+    l = ((L ? v + (((256 - v) * L) >> 8) : v) * lw[x]) >> 8;
   } else {
+    const uint8_t k = kind[i];
     r = bas[3 * i];
     g = bas[3 * i + 1];
     b = bas[3 * i + 2];
@@ -739,9 +744,17 @@ static inline void shade(int32_t x, int32_t y) {
   r = (r * l) >> 8;
   g = (g * l) >> 8;
   b = (b * l) >> 8;
-  fr = r > 255 ? 255 : r;
-  fg = g > 255 ? 255 : g;
-  fb = b > 255 ? 255 : b;
+  if (l > 256) {
+    const int32_t m = r > g ? (r > b ? r : b) : g > b ? g : b;
+    if (m > 255) {
+      r = (r * 255) / m;
+      g = (g * 255) / m;
+      b = (b * 255) / m;
+    }
+  }
+  fr = r;
+  fg = g;
+  fb = b;
 }
 
 static inline void put(int x, int y, int32_t r, int32_t g, int32_t b) {

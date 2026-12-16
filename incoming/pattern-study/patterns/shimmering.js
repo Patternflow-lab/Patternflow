@@ -357,6 +357,8 @@ function build(st) {
       st.bas[3 * i + 1] = g;
       st.bas[3 * i + 2] = b;
       st.lv[i] = st.own[i] >= 0 ? (st.lt[i] * st.vb[st.own[i]]) >> 8 : st.lt[i];
+      // no bee shows over the branch
+      if (k === 2) st.own[i] = -1;
     }
   }
 }
@@ -690,7 +692,7 @@ const fx = [sxa, sxb, sxc, sxd, sxe];
 const fcx = new Int32Array(5);
 const FR = [22, 17, 13, 15, 11];
 const sun = new Int32Array(W);
-// the light for a pair of rows, worked out at every other LED: the leaf light times the sunflecks on
+// the light for a pair of rows, worked out at every fourth LED: the leaf light times the sunflecks on
 // the bees and the wax, the sunflecks alone on the branch, the leaf light alone on the shade behind
 const lw = new Int32Array(W);
 const lb = new Int32Array(W);
@@ -725,29 +727,31 @@ function rowPrep(st, y) {
     if (!fy[f]) continue;
     const x0 = Math.max(0, fcx[f] - FR[f] + 1);
     const x1 = Math.min(W, fcx[f] + FR[f]);
-    for (let x = x0 + (x0 & 1); x < x1; x += 2) sun[x] += (fx[f][x] * fy[f] * 3) >> 10;
+    for (let x = (x0 + 3) & ~3; x < x1; x += 4) sun[x] += (fx[f][x] * fy[f] * 3) >> 10;
   }
   const qa = yy * 16 + (st.p1 >> 6);
   const qb = yy * 30 + (st.p2 >> 6);
-  for (let x = 0; x < W; x += 2) {
+  for (let x = 0; x < W; x += 4) {
     const leaf = 224 + ((SIN[(x * 24 + qa) & 1023] + SIN[(qb - x * 20) & 1023]) >> 10);
     const s = 256 + sun[x];
-    lw[x] = lw[x + 1] = (leaf * s) >> 8;
-    lb[x] = lb[x + 1] = s;
-    ls[x] = ls[x + 1] = leaf;
+    const v = (leaf * s) >> 8;
+    for (let d = 0; d < 4; d++) {
+      lw[x + d] = v;
+      lb[x + d] = s;
+      ls[x + d] = leaf;
+    }
   }
 }
 
 // the colour of one LED, without the hornets themselves, after rowPrep for its row
 function shade(st, x, y) {
   const i = y * W + x;
-  const k = st.kind[i];
   const o = st.own[i];
   let r;
   let g;
   let b;
   let l;
-  if (k !== 2 && o >= 0 && st.vis[o] >= 0) {
+  if (o >= 0 && st.vis[o] >= 0) {
     const p = st.vis[o];
     const j = (p * 11 + st.cel[i]) * 3;
     r = COL[j];
@@ -755,8 +759,10 @@ function shade(st, x, y) {
     b = COL[j + 2];
     // a raised bee tilts into the light, out of the comb's shade
     const v = st.lv[i];
-    l = ((v + (((256 - v) * LIFT[p]) >> 8)) * lw[x]) >> 8;
+    const L = LIFT[p];
+    l = ((L ? v + (((256 - v) * L) >> 8) : v) * lw[x]) >> 8;
   } else {
+    const k = st.kind[i];
     r = st.bas[3 * i];
     g = st.bas[3 * i + 1];
     b = st.bas[3 * i + 2];
@@ -775,9 +781,18 @@ function shade(st, x, y) {
   r = (r * l) >> 8;
   g = (g * l) >> 8;
   b = (b * l) >> 8;
-  fr = r > 255 ? 255 : r;
-  fg = g > 255 ? 255 : g;
-  fb = b > 255 ? 255 : b;
+  // too bright for the LED: scale all three down by the brightest so gold stays gold
+  if (l > 256) {
+    const m = r > g ? (r > b ? r : b) : g > b ? g : b;
+    if (m > 255) {
+      r = Math.floor((r * 255) / m);
+      g = Math.floor((g * 255) / m);
+      b = Math.floor((b * 255) / m);
+    }
+  }
+  fr = r;
+  fg = g;
+  fb = b;
 }
 
 export function draw(display, params) {
