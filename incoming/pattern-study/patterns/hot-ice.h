@@ -14,10 +14,12 @@
 // and runs 30 ticks a second: the plate warms or cools every cell from the
 // three warm spots, and the front freezes only the cells whose tick has come,
 // each taken off a ring of 256 tick buckets and putting its eight neighbours
-// on it with an integer square root and an angle table. A frame builds two
-// 256-entry light tables, then gives each LED one hash, a few table reads and
-// three multiplies. No libm call runs after setup(), nothing is allocated
-// after it, and the per-cell and per-LED arrays come from PFMem.
+// on it with an integer square root and an angle table; a fast front can take
+// several cells in one tick, timed in sixteenths of a tick. Each LED's needle
+// shade is hashed once, when it freezes or when Habit turns. A frame builds
+// five 256-entry tables for the light and the shade, then gives each LED a few
+// table reads and three multiplies. No libm call runs after setup(), nothing
+// is allocated after it, and the per-cell and per-LED arrays come from PFMem.
 
 #pragma once
 #include <Arduino.h>
