@@ -143,15 +143,15 @@ function code(s, i) {
     IA = 800000 + ((u * 300000) >> 8);
     nT = 10 - ((u * 10 + 128) >> 8);
     IT = 360000;
-    gA = 2048 + ((u * 512) >> 8);
-    gT = 900;
+    gA = 3072 + ((u * 768) >> 8);
+    gT = 1280;
   } else {
     nA = 3 - ((t * 2 + 128) >> 8);
     IA = 800000 - ((t * 300000) >> 8);
     nT = 10 + ((t * 16 + 128) >> 8);
     IT = 360000 - ((t * 200000) >> 8);
-    gA = 2048;
-    gT = 900 - ((t * 420) >> 8);
+    gA = 3072;
+    gT = 1280 - ((t * 600) >> 8);
   }
   // each male a little off the shared code, less so in a chorus
   const jit = s.k1 > 0 ? 40 - ((s.k1 * 32) >> 8) : 40;
@@ -176,9 +176,9 @@ function spawn(s) {
   s.dep[i] = dr < 90 ? 0 : dr < 205 ? 1 : 2;
   let x = 6 + rndi(53), y, a, sw, ps;
   if (sid === 0) { // rises
-    y = 64 + rndi(60); a = 768 + rndi(41) - 20; sw = 105000; ps = 205;
+    y = 40 + rndi(84); a = 768 + rndi(41) - 20; sw = 105000; ps = 205;
   } else if (sid === 1) { // rises on a slant
-    y = 70 + rndi(54);
+    y = 46 + rndi(78);
     const sg = rndi(2) ? 1 : -1;
     a = 768 + sg * (64 + rndi(44)); sw = 52000; ps = 256;
     if (a > 768 && x > 40) x -= 24; else if (a < 768 && x < 24) x += 24;
@@ -186,7 +186,7 @@ function spawn(s) {
     y = 98 + rndi(24); const left = rndi(2); a = (left ? 512 : 0) + rndi(25) - 12; sw = 65000; ps = 171;
     x = left ? 40 + rndi(20) : 4 + rndi(20);
   } else { // dives
-    y = ceil + 4 + rndi(36); a = 256 + rndi(61) - 30; sw = 85000; ps = 205;
+    y = ceil + 2 + rndi(30); a = 256 + rndi(61) - 30; sw = 85000; ps = 205;
   }
   if (y < ceil + 4) y = ceil + 4;
   if (y > 124) y = 124;
