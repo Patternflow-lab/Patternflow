@@ -675,7 +675,7 @@ void draw() {
   if (litF < 16) litF = 16;
   const int32_t SR = ((TR - KR) * 256) / litF, SG = ((TG - KG) * 256) / litF, SB = ((TB - KB) * 256) / litF;
   const int32_t over = 256 - litF < 32 ? 32 : 256 - litF;
-  const int32_t HR = ((248 - TR) * 256) / over, HG = ((244 - TG) * 256) / over, HB = ((234 - TB) * 256) / over;
+  const int32_t HR = ((255 - TR) * 256) / over, HG = ((236 - TG) * 256) / over, HB = ((192 - TB) * 256) / over;
   const int32_t cov = 70 + ((sinq(ph3 >> 6) * 24) >> 14);
   const int32_t thr = 255 - cov;
   if (tk - cgT >= 4 || tk < cgT) {

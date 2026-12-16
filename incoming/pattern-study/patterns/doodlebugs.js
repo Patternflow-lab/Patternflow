@@ -596,9 +596,9 @@ export function draw(display, params) {
   let litF = (Lz * INVN[0]) >> 16;
   if (litF < 16) litF = 16;
   const SR = idiv((TR - KR) * 256, litF), SG = idiv((TG - KG) * 256, litF), SB = idiv((TB - KB) * 256, litF);
-  // light past the flat's share goes toward white, not toward a deeper yellow
+  // light past the flat's share goes toward the sun's own warm white
   const over = 256 - litF < 32 ? 32 : 256 - litF;
-  const HR = idiv((248 - TR) * 256, over), HG = idiv((244 - TG) * 256, over), HB = idiv((234 - TB) * 256, over);
+  const HR = idiv((255 - TR) * 256, over), HG = idiv((236 - TG) * 256, over), HB = idiv((192 - TB) * 256, over);
   // cloud shadows: value noise over a grid of 4-LED steps, two octaves, made every fourth tick
   const cov = 70 + ((sinq(s.ph3 >> 6) * 24) >> 14);
   const thr = 255 - cov;
@@ -736,7 +736,7 @@ export function draw(display, params) {
   for (let v = 0; v <= 256; v++) {
     const q = v * 3;
     if (v > litF) {
-      // light past the flat's share goes toward white
+      // light past the flat's share goes toward the warm white
       const e = v - litF;
       PLUT[q] = TR - KR + ((HR * e) >> 8); PLUT[q + 1] = TG - KG + ((HG * e) >> 8); PLUT[q + 2] = TB - KB + ((HB * e) >> 8);
     } else {
