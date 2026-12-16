@@ -44,8 +44,8 @@ constexpr int NR = 14;
 static const int32_t QS[5] = {20, 17, 14, 12, 10};
 constexpr int32_t FW = 10;
 constexpr int NPAIR = 6;
-static const int32_t PA[NPAIR][3] = {{20, 206, 180}, {248, 184, 30}, {236, 44, 176}, {150, 224, 34}, {156, 66, 246}, {36, 150, 250}};
-static const int32_t PB[NPAIR][3] = {{100, 78, 248}, {240, 52, 122}, {252, 124, 24}, {24, 196, 170}, {234, 36, 76}, {40, 220, 120}};
+static const int32_t PA[NPAIR][3] = {{20, 206, 180}, {250, 190, 30}, {236, 44, 176}, {170, 230, 30}, {156, 66, 246}, {30, 200, 120}};
+static const int32_t PB[NPAIR][3] = {{110, 60, 250}, {220, 30, 90}, {252, 140, 20}, {30, 110, 250}, {234, 36, 76}, {210, 60, 200}};
 constexpr int32_t GMAX = 96;
 constexpr int NS = 31;
 constexpr int NG = 2 * NS + 1;
@@ -79,9 +79,11 @@ static int32_t* P = nullptr;
 static int32_t init = 0, acc = 0, now = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t q = 14, r = 21, nr = 0, yc = 0;
-static int32_t ph[NR], om[NR], dep[NR], vel[NR], tgt[NR], hold[NR], off[NR];
+static int32_t ph[NR], om[NR], ph2[NR], om2[NR], dep[NR], vel[NR], tgt[NR], hold[NR], off[NR];
 static int32_t side = 1, snapT = 0, shakeT = 0, shake = 0, shakeRow = 0;
 static int32_t lph1 = 0, lph2 = 0, dph1 = 0, dph2 = 0, dph3 = 0;
+static int32_t sw1 = 0, sw2 = 0;
+static int32_t SX[H];
 static int32_t pair = 0, next = 1, cf = 256, cfT = 0;
 static uint8_t M[NR * W];
 static int32_t JA[H], FY[H], WDA[H], WDB[H], WPA[H], WPB[H], MK[H];
@@ -194,6 +196,7 @@ static void tick() {
   const int32_t full = 150 + ((cin * 106) >> 9);
   for (int j = 0; j < nr; j++) {
     ph[j] = (ph[j] + om[j]) & 65535;
+    ph2[j] = (ph2[j] + om2[j]) & 65535;
     if (hold[j] > 0) {
       hold[j]--;
       if (hold[j] == 0) tgt[j] = full;
@@ -228,22 +231,25 @@ static void tick() {
     cf += 2;
     if (cf >= 256) { cf = 256; cfT = 0; pair = next; }
   }
-  lph1 = (lph1 + 11) & 65535;
-  lph2 = (lph2 + 7) & 65535;
+  lph1 = (lph1 + 19) & 65535;
+  lph2 = (lph2 + 13) & 65535;
   const int32_t hang = k4 + 256;
   dph1 = (dph1 + 40 + ((hang * 60) >> 9)) & 65535;
   dph2 = (dph2 + 23 + ((hang * 37) >> 9)) & 65535;
   dph3 = (dph3 + 13) & 65535;
+  sw1 = (sw1 + 197) & 65535;
+  sw2 = (sw2 + 127) & 65535;
 }
 
 static bool ready() { return DIF && MIX && SPC && COL && Hf && G && D && P; }
 
 static void reset() {
-  for (int j = 0; j < NR; j++) { ph[j] = 0; om[j] = 0; dep[j] = 0; vel[j] = 0; tgt[j] = 0; hold[j] = 0; off[j] = 0; }
+  for (int j = 0; j < NR; j++) { ph[j] = 0; om[j] = 0; ph2[j] = 0; om2[j] = 0; dep[j] = 0; vel[j] = 0; tgt[j] = 0; hold[j] = 0; off[j] = 0; }
   init = 0; acc = 0; now = 0;
   q = 14; r = 21; nr = 0; yc = 0;
   side = 1; snapT = 0; shakeT = 0; shake = 0; shakeRow = 0;
   lph1 = 0; lph2 = 0; dph1 = 0; dph2 = 0; dph3 = 0;
+  sw1 = 0; sw2 = 0;
   pair = 0; next = 1; cf = 256; cfT = 0;
   lq = -1; ck = -1; lh = -1;
 }
@@ -283,8 +289,10 @@ void update(float dt, const InputFrame& input) {
     lq = k2 >> 8;
     const int32_t base = (int32_t)(rnd32() & 65535);
     for (int j = 0; j < NR; j++) {
-      om[j] = 52 + rndi(26);
+      om[j] = 34 + rndi(60);
       ph[j] = (base + j * 3100 + rndi(1400)) & 65535;
+      om2[j] = 7 + rndi(14);
+      ph2[j] = (int32_t)(rnd32() & 65535);
       dep[j] = 0;
       tgt[j] = 0;
     }
@@ -296,6 +304,8 @@ void update(float dt, const InputFrame& input) {
     dph1 = (int32_t)(rnd32() & 65535);
     dph2 = (int32_t)(rnd32() & 65535);
     dph3 = (int32_t)(rnd32() & 65535);
+    sw1 = (int32_t)(rnd32() & 65535);
+    sw2 = (int32_t)(rnd32() & 65535);
     snapT = 400 + rndi(900);
     shakeT = 4800 + rndi(3600);
     const int32_t cin = k3 + 256;
@@ -323,6 +333,11 @@ void draw() {
   }
   const int32_t q8 = q << 8, p2 = q << 9;
   const int32_t cin = k3 + 256, hang = k4 + 256;
+  const int32_t swa = (hang * 64) >> 8;
+  for (int y = 0; y < H; y++) {
+    const int32_t sv = (sinq((sw1 >> 6) - y * 3) * 170 + sinq((sw2 >> 6) - y * 2) * 86) >> 8;
+    SX[y] = (((swa * y) >> 7) * sv) >> 10;
+  }
   for (int j = 0; j < nr; j++) {
     const int32_t alt = (j & 1) << 8;
     const int32_t step = (j * 128) & 511;
@@ -331,23 +346,28 @@ void draw() {
     else o = (alt * (256 - k1) + step * k1) >> 8;
     off[j] = o * q;
   }
-  const int32_t fc = (32 << 4) + ((k3 * 40) >> 4);
-  const int32_t fa = 56 << 4;
+  const int32_t fc = (38 << 4) + ((k3 * 40) >> 4);
+  const int32_t fa = 34 << 4;
+  const int32_t fb = 24 << 4;
   const int32_t pull = 160 + ((cin * 96) >> 9);
   const int32_t Aq = (q * (56 + ((cin * 51) >> 9))) >> 4;
   const int32_t Bq = (Aq * 180) >> 8;
   const int32_t invq = 65536 / q;
   const int32_t invp = (1 << 24) / ((q8 * 77) >> 8);
   for (int j = 0; j < nr; j++) {
-    const int32_t f = fc + ((fa * sinq(ph[j] >> 6)) >> 14);
+    const int32_t f = fc + ((fa * sinq(ph[j] >> 6)) >> 14) + ((fb * sinq(ph2[j] >> 6)) >> 14);
     const int32_t dp = dep[j];
-    const int32_t o = off[j];
+    int32_t yj = j * r - r + yc;
+    yj = yj < 0 ? 0 : yj > H - 1 ? H - 1 : yj;
+    const int32_t sx = SX[yj];
+    const int32_t o = off[j] + sx;
+    const int32_t fs = f + (sx >> 4);
     const int b = j * W;
     int32_t m = (-o) % p2;
     if (m < 0) m += p2;
     for (int x = 0; x < W; x++) {
       const int32_t xx = side > 0 ? x : W - 1 - x;
-      int32_t u = ((f - (xx << 4)) * 16) / FW + 128;
+      int32_t u = ((fs - (xx << 4)) * 16) / FW + 128;
       u = u < 0 ? 0 : u > 256 ? 256 : u;
       const int32_t g = (dp * SM[u]) >> 8;
       G[b + x] = (g * Aq) >> 8;
@@ -376,14 +396,16 @@ void draw() {
     const int32_t wda = WDA[y], wdb = WDB[y], wpa = WPA[y], wpb = WPB[y];
     const int ba = ja * W, bb = jb * W;
     const int32_t dyb = sinq(y * 5 + p3) >> 6;
+    const int32_t sxy = SX[y];
+    const int32_t pa = y * dk + p1 + (dyb >> 2) - ((sxy * 22) >> 8), pb = p2d - y * 4 - ((sxy * 9) >> 8);
     for (int x = 0; x < W; x++) {
       const int32_t ga = G[ba + x], gb = G[bb + x];
       const int32_t g = ga + (((gb - ga) * fy) >> 8);
       const int32_t Dv = (D[ba + x] * wda + D[bb + x] * wdb) >> 8;
       const int32_t Pv = (P[ba + x] * wpa + P[bb + x] * wpb) >> 8;
-      const int32_t u = (x << 8) + Dv - (q << 7);
+      const int32_t u = (x << 8) + Dv - (q << 7) - sxy;
       const int32_t phs = ((u * invq) >> 16) & 255;
-      const int32_t dr = DA[(x * 22 + y * dk + p1 + (dyb >> 2)) & 1023] + DB[(x * 9 - y * 4 + p2d) & 1023];
+      const int32_t dr = DA[(x * 22 + pa) & 1023] + DB[(x * 9 + pb) & 1023];
       Hf[y * W + x] = (int16_t)(((PL[phs] * g) >> 8) - Pv + dr);
     }
   }

@@ -31,10 +31,10 @@ const FW = 10; // half width of the edge between gathered and smooth silk, LEDs
 const NPAIR = 6;
 // shot silk pairs: the warp colour, then the weft colour
 const PA = [
-  [20, 206, 180], [248, 184, 30], [236, 44, 176], [150, 224, 34], [156, 66, 246], [36, 150, 250],
+  [20, 206, 180], [250, 190, 30], [236, 44, 176], [170, 230, 30], [156, 66, 246], [30, 200, 120],
 ];
 const PB = [
-  [100, 78, 248], [240, 52, 122], [252, 124, 24], [24, 196, 170], [234, 36, 76], [40, 220, 120],
+  [110, 60, 250], [220, 30, 90], [252, 140, 20], [30, 110, 250], [234, 36, 76], [210, 60, 200],
 ];
 
 const idiv = (a, b) => (a / b) | 0;
@@ -129,11 +129,13 @@ function newState() {
     k1: 0, k2: 512, k3: 0, k4: 15,
     q: 14, r: 21, nr: 0, yc: 0,
     ph: new Int32Array(NR), om: new Int32Array(NR), // each row's front clock and its rate, 65536 to a turn
+    ph2: new Int32Array(NR), om2: new Int32Array(NR), // and a slower one under it
     dep: new Int32Array(NR), vel: new Int32Array(NR), tgt: new Int32Array(NR), // the thread's take-up, Q8, as a spring
     hold: new Int32Array(NR), // ticks a snapped row waits before it is threaded again
     side: 1, // 1: threads drawn from the left, -1: from the right
     snapT: 0, shakeT: 0, shake: 0, shakeRow: 0,
     lph1: 0, lph2: 0, dph1: 0, dph2: 0, dph3: 0,
+    sw1: 0, sw2: 0, SX: new Int32Array(H), // the silk's swing on its rod, and each LED row's sideways shift, Q8 LED
     pair: 0, next: 1, cf: 256, cfT: 0,
     off: new Int32Array(NR), // each row's stitch offset, Q8 LED
     G: new Int32Array(NR * W), D: new Int32Array(NR * W), P: new Int32Array(NR * W), M: new Uint8Array(NR * W),
@@ -194,6 +196,7 @@ function tick(s) {
   const full = 150 + ((cin * 106) >> 9); // how far a drawn thread takes up, Q8
   for (let j = 0; j < s.nr; j++) {
     s.ph[j] = (s.ph[j] + s.om[j]) & 65535;
+    s.ph2[j] = (s.ph2[j] + s.om2[j]) & 65535;
     if (s.hold[j] > 0) {
       s.hold[j]--;
       if (s.hold[j] === 0) s.tgt[j] = full;
@@ -233,12 +236,14 @@ function tick(s) {
     if (s.cf >= 256) { s.cf = 256; s.cfT = 0; s.pair = s.next; }
   }
   // the lamp and the drape
-  s.lph1 = (s.lph1 + 11) & 65535;
-  s.lph2 = (s.lph2 + 7) & 65535;
+  s.lph1 = (s.lph1 + 19) & 65535;
+  s.lph2 = (s.lph2 + 13) & 65535;
   const hang = s.k4 + 256;
   s.dph1 = (s.dph1 + 40 + ((hang * 60) >> 9)) & 65535;
   s.dph2 = (s.dph2 + 23 + ((hang * 37) >> 9)) & 65535;
   s.dph3 = (s.dph3 + 13) & 65535;
+  s.sw1 = (s.sw1 + 197) & 65535;
+  s.sw2 = (s.sw2 + 127) & 65535;
 }
 
 export function setup(params) {
@@ -260,8 +265,10 @@ export function update(dt, input, params) {
     s.lq = s.k2 >> 8;
     const base = rnd32() & 65535;
     for (let j = 0; j < NR; j++) {
-      s.om[j] = 52 + rndi(26);
+      s.om[j] = 34 + rndi(60);
       s.ph[j] = (base + j * 3100 + rndi(1400)) & 65535;
+      s.om2[j] = 7 + rndi(14);
+      s.ph2[j] = rnd32() & 65535;
       s.dep[j] = 0;
       s.tgt[j] = 0;
     }
@@ -273,6 +280,8 @@ export function update(dt, input, params) {
     s.dph1 = rnd32() & 65535;
     s.dph2 = rnd32() & 65535;
     s.dph3 = rnd32() & 65535;
+    s.sw1 = rnd32() & 65535;
+    s.sw2 = rnd32() & 65535;
     s.snapT = 400 + rndi(900);
     s.shakeT = 4800 + rndi(3600);
     // the opening: the rows already gathered, the edge across the middle
@@ -293,6 +302,13 @@ export function draw(display, params) {
   if (!s || !s.init) return;
   const q = s.q, r = s.r, q8 = q << 8, p2 = q << 9;
   const cin = s.k3 + 256, hang = s.k4 + 256;
+  // the swing: hung from the rod at the top, the silk sways more the further down,
+  // the sway running down it a little late; on the table it lies still
+  const swa = (hang * 64) >> 8; // at the bottom edge, Q4 LED
+  for (let y = 0; y < H; y++) {
+    const sv = (sinq((s.sw1 >> 6) - y * 3) * 170 + sinq((s.sw2 >> 6) - y * 2) * 86) >> 8;
+    s.SX[y] = (((swa * y) >> 7) * sv) >> 10;
+  }
   // each row's stitch offset from Stagger: -1 aligned, 0 alternate, 1 stepping half a pleat a row
   for (let j = 0; j < s.nr; j++) {
     const alt = (j & 1) << 8; // in 256ths of a pleat
@@ -303,24 +319,29 @@ export function draw(display, params) {
     s.off[j] = (o * q) | 0; // Q8 LED
   }
   // each row's take-up across the panel: drawn up from one side as far as its front
-  const fc = (32 << 4) + ((s.k3 * 40) >> 4); // the fronts' middle, Q4 LED
-  const fa = 56 << 4; // how far they swing
+  const fc = (38 << 4) + ((s.k3 * 40) >> 4); // the fronts' middle, Q4 LED
+  const fa = 34 << 4; // how far they swing
+  const fb = 24 << 4; // and the slow wave under it
   const pull = 160 + ((cin * 96) >> 9); // how strongly a stitch draws its pleats in, Q8
   const Aq = (q * (56 + ((cin * 51) >> 9))) >> 4; // a pleat's half depth, Q4 LED
   const Bq = (Aq * 180) >> 8; // a pinch's depth
   const invq = idiv(65536, q);
   const invp = idiv(1 << 24, (q8 * 77) >> 8); // 256 over a pinch's half width, Q16
   for (let j = 0; j < s.nr; j++) {
-    const f = fc + ((fa * sinq(s.ph[j] >> 6)) >> 14);
+    const f = fc + ((fa * sinq(s.ph[j] >> 6)) >> 14) + ((fb * sinq(s.ph2[j] >> 6)) >> 14);
     const dep = s.dep[j];
-    const o = s.off[j];
+    let yj = j * r - r + s.yc;
+    yj = yj < 0 ? 0 : yj > H - 1 ? H - 1 : yj;
+    const sx = s.SX[yj];
+    const o = s.off[j] + sx;
+    const fs = f + (sx >> 4);
     const b = j * W;
     // where the first LED sits in its stitch's period of two pleats
     let m = (-o) % p2;
     if (m < 0) m += p2;
     for (let x = 0; x < W; x++) {
       const xx = s.side > 0 ? x : W - 1 - x;
-      let u = (((f - (xx << 4)) << 4) / FW | 0) + 128;
+      let u = (((fs - (xx << 4)) << 4) / FW | 0) + 128;
       u = u < 0 ? 0 : u > 256 ? 256 : u;
       const g = (dep * SM[u]) >> 8;
       // the pleat's depth here, scaled
@@ -354,14 +375,16 @@ export function draw(display, params) {
     const wda = s.WDA[y], wdb = s.WDB[y], wpa = s.WPA[y], wpb = s.WPB[y];
     const ba = ja * W, bb = jb * W;
     const dyb = sinq(y * 5 + p3) >> 6; // the drape's slow sway down the cloth
+    const sxy = s.SX[y];
+    const pa = y * dk + p1 + (dyb >> 2) - ((sxy * 22) >> 8), pb = p2d - y * 4 - ((sxy * 9) >> 8);
     for (let x = 0; x < W; x++) {
       const ga = s.G[ba + x], gb = s.G[bb + x];
       const g = ga + (((gb - ga) * fy) >> 8);
       const D = (s.D[ba + x] * wda + s.D[bb + x] * wdb) >> 8;
       const P = (s.P[ba + x] * wpa + s.P[bb + x] * wpb) >> 8;
-      const u = (x << 8) + D - (q << 7);
+      const u = (x << 8) + D - (q << 7) - sxy;
       const ph = ((u * invq) >> 16) & 255;
-      const dr = DA[(x * 22 + y * dk + p1 + (dyb >> 2)) & 1023] + DB[(x * 9 - y * 4 + p2d) & 1023];
+      const dr = DA[(x * 22 + pa) & 1023] + DB[(x * 9 + pb) & 1023];
       Hf[y * W + x] = ((PL[ph] * g) >> 8) - P + dr;
     }
   }
