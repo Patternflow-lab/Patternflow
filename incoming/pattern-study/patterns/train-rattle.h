@@ -10,17 +10,22 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer, and every table is built from integers so the
-// JavaScript builds the same ones. An LED off the fan costs a multiply and a
-// compare. On the fan it costs one multiply for the ratio across over up, two
-// table reads for its angle and secant, one multiply for its distance, a read
-// of the cup's remap and of the frame's sheen table, then, for each of the two
-// eye rows either side, a hash and about six multiplies to find the nearest
-// eye and how far inside it the LED lies; the ring or the barbs' chevron is a
-// compare or two and one multiply, and the colour one read of an 18 x 64
-// palette packed a word a colour. Each frame builds the eye rows, a 1600-step
-// remap of distance for the cup, a 52 x 40 sheen table (about a dozen
-// multiplies each) and a 160-step edge table. No libm call runs after setup(),
-// nothing is allocated, and the statics come to about 19 KB.
+// JavaScript builds the same ones. A third of the LEDs are shaded a frame, on
+// a lattice where an LED's four neighbours belong to the other two thirds,
+// into a 16 KB index buffer taken from PFMem in setup(); then every LED is read
+// out of it through the palette, and one left black is skipped because
+// setFrame() has cleared the panel. Facing within 60 degrees of out, the angle
+// and distance are read every fourth LED across and stepped between: a
+// multiply for the ratio across over up, an arctangent and a secant read and a
+// read of the cup's remap. A shaded LED on the fan then costs a read of the
+// frame's sheen table, two multiplies to find its row and eye and about five
+// more for how far inside the eye it lies; in the barbs, two multiplies of a
+// hash for the glitter and a sine read for the ripple. The colour is one read
+// of a 19 x 64 palette packed a word a colour. Each frame builds the eye rows
+// (up to 7 x 24 eyes, a few hashes and sines each), a 52 x 40 sheen table and
+// a 160-step edge table; the 1600-step remap for the cup is rebuilt only when
+// the cup moves. No libm call runs after setup(), nothing is allocated after
+// it, and the statics come to about 28 KB.
 
 #pragma once
 #include <Arduino.h>

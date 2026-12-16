@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Train Rattle
 // Family:  trainrattle
-// Idea:    A peacock holds his train up as a fan of eyes and shakes it in bouts so fast that the barbs between the eyes blur into a shimmering haze while every eye hangs still, and as he turns on the spot the sunlight slides across the fan, each feather flashing its own way and every colour sliding toward blue where the light comes in low, until now and then he swings right round and shows the plain grey back of the fan.
+// Idea:    A peacock seen close from in front holds his train up as a wall of eyes and shakes it in bouts so fast that the barbs between the eyes glitter into a haze while every eye hangs nearly still, and as he turns on the spot and steps about the sunlight slides across the train, each feather flashing its own way and every colour sliding toward blue where the light comes in low, until now and then he swings right round and shows the plain grey back of the fan.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Fan=-1..1, Eyes=0..4, Shiver=-1..1, Cup=-1..1
 //
-// Knob 1: Fan. How far the train is spread. At -1 the same feathers stand bunched in a narrow wedge with the eyes stacked over one another; at the opening, 0, they spread into a full fan with the eyes just touching; at 1 they are spread flat past a half circle and lacy gaps of barbs open between the eyes.
-// Knob 2: Eyes. How many rows of eyes the train carries, from three rows of big eyes at 0, five at the opening, to seven rows of small ones at 4.
-// Knob 3: Shiver. How hard and how often he rattles. At -1 never, and the train only sways; at the opening in bouts of a second or three every few seconds; at 1 he rattles without stopping, the barbs a blur and ripples running out along every feather while the eyes stay put.
-// Knob 4: Cup. How the train is held. At -1 it leans back, so the fan is seen foreshortened, low and wide, and the light catches it from above; at the opening it stands upright; at 1 it is cupped forward round him like a dish, so the outer eyes loom large and the sheen gathers in a ring.
+// Knob 1: Fan. How far the train is spread: 20 degrees each side of upright at -1, 72 at the opening, 92 at 1, and it breathes a few degrees either way. The same eyes ride the train however far it spreads, so at -1 they crowd into a narrow wedge, seen edge on and narrowed to 0.4 of their width, with black either side; at 1 lacy barbs open between them.
+// Knob 2: Eyes. How many rows of eyes lie between his back and the rim: three rows of big eyes at 0, five at the opening, seven rows of small ones at 4.
+// Knob 3: Shiver. How restless he is. At -1 he never rattles and the eyes hang still on their feathers; at the opening he rattles for two to four seconds every few seconds, and in between each eye sways a little on its feather; at 1 he rattles without stopping and the eyes sway further. In a rattle the barbs glitter LED by LED, light ripples out along every feather, the haze of loose barbs round each eye spreads and the chevrons smear, while the eyes stay nearly put; after each bout the feathers settle a little differently.
+// Knob 4: Cup. How the train is held. At -1 it leans back and away, so the fan is seen smaller and foreshortened with the dark above it, and the light catches it from above; at the opening it stands upright; at 1 it is cupped forward round him like a dish, so the outer eyes loom large and the sheen gathers in a ring.
 //
-// The train. Each LED is turned into the fan's own polar coordinates: the angle across the fan from a table of arctangents read by the ratio across over up, and the distance out from the root from a secant table, both read once per LED. Cupping and leaning remap the distance through a table built once a frame. The eyes sit in rows at fixed distances, evenly spaced along each row and staggered row to row, and each LED asks the two rows either side of it which eye is nearest; inner rows lie over outer ones. Inside an eye the distance from its centre picks the ring: a heart-shaped core of deep violet-blue, cobalt, turquoise, copper, gold-green and a thin bronze rim. Outside every eye are the barbs, drawn as chevrons sloping out from the feather's shaft, with a brighter fringe of loose barbs round each eye and fishtail feathers without eyes along the rim.
+// The train. The panel stands close in front of him: his back is the brown dome at the bottom, and the train rises from its root six LEDs below the bottom edge to the rim near the top. Each LED is turned into the fan's own polar coordinates, the angle across from a table of arctangents read by the ratio across over up and the distance out from a secant table, read every fourth LED across and stepped between. Cupping and leaning remap the distance through a table built when the cup moves. The eyes sit in rows at fixed distances, evenly spaced along each row and staggered row to row; an LED asks the nearest row which of its eyes is nearest, and the next row out for the shaft running down between. Inside an eye the distance from its centre picks the ring: a heart-shaped core of deep violet-blue, cobalt, turquoise, copper, gold-green and a thin bronze rim. Outside the eyes are the barbs, chevrons sloping out from the shaft, with a fringe of loose barbs round each eye, small coverts at the root and fishtail feathers without eyes along the rim. About one eye in forty is broken off and shows only barbs.
 //
-// The colour is structural. A table built each frame gives, for each part of the fan, how near its surface stands to the mirror angle between the sun and the eye, from the fan's cup, its lean and the bird's turn; the nearer, the brighter and the truer the colour, and the further off, the dimmer and the bluer, until the copper reads gold-green and the turquoise blue. Every feather is twisted a little its own way, so the fan glitters feather by feather. A rattle makes every barb's light ripple out along its feather and smears the chevrons, while the eyes keep almost still. He turns slowly on the spot every few seconds, now toward the sun and now away; once in a few minutes he turns right round and shows the back of the fan, grey-brown quills on stiff dark tail feathers, and turns back. Clouds pass now and then and the sheen dies to the pigment's dull bronze until the sun comes back.
+// The colour is structural. A table built each frame gives, for each part of the fan, how near its surface stands to the mirror angle between the sun and the eye, from the fan's cup, its lean and the bird's turn; the nearer, the brighter and the truer the colour, and the further off, the dimmer and the bluer, until the copper reads gold-green and the turquoise blue. Each feather flexes slowly its own way, so its eye catches the sun in turn once in eight to sixteen seconds. He turns a little on the spot every 6 to 18 seconds, now toward the sun and now away, and every 4 to 10 seconds he takes a step, so the train slides across, comes nearer or goes back, rises or sinks; once in a few minutes he turns right round and shows the back of the fan, grey-brown quills on stiff dark tail feathers, and turns back. The sun wanders across the sky in front of him every 15 to 35 seconds, and now and then a cloud dims the sheen to between three and four fifths for 9 to 25 seconds.
 //
 // The device twin, train-rattle.h, draws the same frames: every number below is an integer, the tables are built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -368,7 +368,7 @@ export function draw(display, params) {
   const blur = ((rat * (120 + ((shv * 136) >> 8))) >> 8); // how far the chevrons smear
   const ph = s.ph >> 8;
   const tips = (sinq((ph * 3) & 1023) * rat) >> 14; // the fishtails flutter, Q8 LED
-  // the barbs glitter as he rattles, each LED its own way each frame
+  // the barbs glitter as he rattles, each LED its own way each time it is shaded
   const spk = (((rat * (64 + shv)) >> 8) * sun) >> 8;
   const sm = Math.imul(s.fr, -1640531535);
   // the haze of loose barbs round each eye spreads as he rattles, from 1.35
@@ -411,7 +411,7 @@ export function draw(display, params) {
       VC[e] = RJ[j] + ((oy * E) >> 12) + ((qy * E) >> 12);
       TIN[e] = (h >>> 24) > 6 ? 65536 : 0; // an eye now and then is broken off
       // each feather flexes slowly its own way and its eye catches the sun in
-      // turn, once in seven to sixteen seconds
+      // turn, once in eight to sixteen seconds
       const fl = (sinq(((((t & 1048575) * (64 + ((h >>> 20) & 63))) >>> 10) + (h >>> 4)) & 1023) * 40) >> 14;
       const jit = ((h >>> 16) & 31) - 16;
       EYL[e] = (((jit >> 1) + fl + ((sinq((ph + (h & 1023)) & 1023) * amp) >> 20)) * sun) >> 8;
