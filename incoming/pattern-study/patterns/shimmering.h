@@ -449,7 +449,7 @@ static int nearestBee(int32_t px, int32_t py, int32_t r, int32_t cthr) {
   return best;
 }
 
-static void hornetStep(int h, int32_t nh, int32_t cthr) {
+static void hornetStep(int h, int32_t nh, int32_t cthr, int32_t sight) {
   const int32_t s = hs[h];
   if (s == 0) {
     if (h < nh && --ht[h] <= 0) hornetEnter(h);
@@ -518,8 +518,8 @@ static void hornetStep(int h, int32_t nh, int32_t cthr) {
   if (hy[h] > (124 << 8)) hy[h] = 124 << 8;
   if (hz[h] < 0) hz[h] = 0;
   if (hz[h] > 255) hz[h] = 255;
-  if (hz[h] < 130 && s != 4) {
-    const int32_t u = 130 - hz[h];
+  if (hz[h] < sight && s != 4) {
+    const int32_t u = sight - hz[h];
     const int32_t amt = (u * u) >> 5;
     const int32_t rr = 3 + (u >> 4);
     const int32_t x = hx[h] >> 8;
@@ -547,8 +547,9 @@ static void step() {
   const int32_t push = 110 + (((k3s + 4096) * 230) >> 13);
   const int32_t pfar = (push * 3) >> 2;
   const int32_t nh = (k2s + 512) >> 10;
-  for (int h = 0; h < NHMAX; h++) hornetStep(h, nh, cthr);
-  if ((int32_t)(rnd() & 16383u) < 1 + (((k1s + 4096) * 12) >> 13)) {
+  const int32_t sight = 130 + ((k1s * 40) >> 12);
+  for (int h = 0; h < NHMAX; h++) hornetStep(h, nh, cthr, sight);
+  if ((int32_t)(rnd() & 16383u) < 1 + (((k1s + 4096) * 12) >> 13) + ((k1s > 0 ? k1s * 30 : 0) >> 12)) {
     const int32_t b = (int32_t)(rnd() % (uint32_t)nb);
     stim[b] += 900;
   }

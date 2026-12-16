@@ -11,13 +11,13 @@
 // @matrix 64x128
 // @knobs Nerve=-1..1, Hornets=0..4, Reach=-1..1, Cover=-1..1
 //
-// Knob 1: Nerve. How readily a bee rises when its neighbours rise. At -1 only the bees right under a hornet flinch and the flinch dies within a bee or two; at the opening a ring runs out from under each hornet and fades as it goes; at 1 one bee is enough to raise the next, every ring crosses the whole curtain and broken rings curl round on themselves.
+// Knob 1: Nerve. How readily a bee rises when its neighbours rise, how far out the bees see a hornet coming, and above the middle how often a bee startles on its own. At -1 only the bees right under a hornet flinch and the flinch dies within a bee or two; at the opening a ring runs out from under each hornet and fades as it goes; at 1 one bee is enough to raise the next, every ring crosses the whole curtain and broken rings curl round on themselves.
 // Knob 2: Hornets. How many hornets hunt in front of the comb, from none (the curtain only twitches where a bee startles) to four, when three of them start out hovering low and their rings run into each other.
 // Knob 3: Reach. How far and how hard a rising bee stirs the bees around it. At -1 only the bees touching it, and gently, so a flinch stays a patch under the hornet; at 1 bees a few bodies off, and hard, so every ring crosses the curtain as a broad band.
 // Knob 4: Cover. How many bees cover the comb. At -1 the curtain is thin and torn, the pale wax cells show through it and rings break on the holes; at 1 the curtain is thick and hangs below the comb in a beard.
 //
 // What the picture is. A thick branch crosses the top of the panel in the shade of the forest, and from it hangs a giant honeybee nest: one comb, wider at the top, covered by a curtain of some seven hundred bees, every bee head up, a dark head and thorax over a gold abdomen whose folded wings catch the light. Leaf light drifts over the curtain, and five sunflecks wander across it on paths that never line up. Hornets hover in front of it, each with its shadow on the bees. One that hovers low keeps the bees under it flinching, so a ring runs out from it every second or so, and every few seconds one darts in. The bees under it flip their abdomens up toward it, each a flash of gold underside and spread wings over the shadow it leaves, and every bee rises a moment after its neighbours rise, so a ring runs out across the curtain and dies away while the bees it has passed rest for most of a second. A hornet that meets a raised patch backs off. One that comes down where the bees are still resting from the last ring takes a bee and carries it off, and the hole fills again a few seconds later. Each bee tires a little every time it rises and recovers over a few seconds, so a hornet that keeps worrying one spot gets smaller rings there. When no hornet hunts, a bee startles now and then and raises a small ring of its own, and every minute or two the shadow of a bird crosses the nest and the whole curtain rises along its edge.
-// The model. Everything is integers. The bees sit on a jittered hexagonal lattice three LEDs apart, and each knows its nearest twelve neighbours. Every 10 ms each bee that is rising counts on through a lift table, and on its fourth step pushes a stimulus to as many neighbours as Reach lets it watch; a resting bee whose stimulus, decaying by a quarter each step, passes its threshold rises. A hornet less than 130 out from the comb adds to the stimulus of the bees under it every step, by the square of how much closer it is. The threshold is Nerve's level plus the bee's own share plus its tiredness, kept in sixteenths so it wears off to nothing. Every LED knows in advance which bee covers it and which of eleven places on that bee's body it is, so drawing is a table read: that place's colour at the bee's step of the lift, its light, raised toward full as the bee tilts up, and the leaf light and sunflecks, worked out for each pair of rows at every fourth LED.
+// The model. Everything is integers. The bees sit on a jittered hexagonal lattice three LEDs apart, and each knows its nearest twelve neighbours. Every 10 ms each bee that is rising counts on through a lift table, and on its fourth step pushes a stimulus to as many neighbours as Reach lets it watch; a resting bee whose stimulus, decaying by a quarter each step, passes its threshold rises. A hornet nearer the comb than the bees can see (130 out at the opening, 90 to 170 by Nerve) adds to the stimulus of the bees under it every step, by the square of how much nearer it is. The threshold is Nerve's level plus the bee's own share plus its tiredness, kept in sixteenths so it wears off to nothing. Every LED knows in advance which bee covers it and which of eleven places on that bee's body it is, so drawing is a table read: that place's colour at the bee's step of the lift, its light, raised toward full as the bee tilts up, and the leaf light and sunflecks, worked out for each pair of rows at every fourth LED.
 
 const W = 64;
 const H = 128;
@@ -451,7 +451,7 @@ function nearestBee(st, px, py, r, cthr) {
   return best;
 }
 
-function hornetStep(st, h, nh, cthr) {
+function hornetStep(st, h, nh, cthr, sight) {
   const s = st.hs[h];
   if (s === 0) {
     if (h < nh && --st.ht[h] <= 0) hornetEnter(st, h);
@@ -525,8 +525,8 @@ function hornetStep(st, h, nh, cthr) {
   if (st.hz[h] < 0) st.hz[h] = 0;
   if (st.hz[h] > 255) st.hz[h] = 255;
   // the bees under it see it, and flinch harder the closer it comes
-  if (st.hz[h] < 130 && s !== 4) {
-    const u = 130 - st.hz[h];
+  if (st.hz[h] < sight && s !== 4) {
+    const u = sight - st.hz[h];
     const amt = (u * u) >> 5;
     const rr = 3 + (u >> 4);
     const x = st.hx[h] >> 8;
@@ -556,9 +556,11 @@ function step(st) {
   const pfar = (push * 3) >> 2;
   const nh = (st.k2s + 512) >> 10;
   // hornets
-  for (let h = 0; h < NHMAX; h++) hornetStep(st, h, nh, cthr);
+  // how far out the bees see a hornet coming
+  const sight = 130 + ((st.k1s * 40) >> 12);
+  for (let h = 0; h < NHMAX; h++) hornetStep(st, h, nh, cthr, sight);
   // a bee startles now and then, more often the more nervous the colony
-  if ((rnd() & 16383) < 1 + (((st.k1s + 4096) * 12) >> 13)) {
+  if ((rnd() & 16383) < 1 + (((st.k1s + 4096) * 12) >> 13) + ((st.k1s > 0 ? st.k1s * 30 : 0) >> 12)) {
     const b = rnd() % nb;
     st.stim[b] += 900;
   }
