@@ -11,15 +11,18 @@
 //
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. The rail runs 60 ticks a second: up to
-// five balloons, each a state of a dozen numbers. A frame lays the lamp over
-// the stage (8192 LEDs, one table read each), then for each balloon works out
-// its rubber every half LED (about 270 samples, a few multiplies each) and
-// its spine every two LEDs, and goes over the box around each two-LED piece
-// of spine: a dot and a cross product per LED, kept where it is the nearest
-// piece. The LEDs a balloon covers, about 600 of them, are then lit with
-// three table reads of how much light the rubber lets through and a blend
-// over what is behind. No libm call runs after setup(), nothing is allocated
-// after it, and the frame and its per-LED scratch come from PFMem.
+// five balloons, each a state of a dozen numbers. A frame copies the stage,
+// whose lamp is worked out again every sixteen ticks. For each balloon whose
+// state has changed it works out the rubber every half LED (about 270
+// samples, a few multiplies and table reads each), then the spine every two
+// LEDs, and goes over the box around each four-LED piece of spine. A piece
+// owns the LEDs between the bisectors at its two joints, so each LED of a
+// tube is lit once, and along a row every quantity moves by a step that is
+// added, not worked out again. The LEDs a balloon covers, about 800 of them,
+// are lit with three table reads of how much light the rubber lets through,
+// and the rim is blended over what is behind. No libm call runs after
+// setup(), nothing is allocated after it, and the frame, the lamp and the
+// rubber come from PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -569,7 +572,7 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// one balloon into the frame. Each two-LED piece of spine owns the LEDs between the bisectors of its two
+// one balloon into the frame. Each four-LED piece of spine owns the LEDs between the bisectors of its two
 // joints, so every LED of the tube is lit once and straight away; where a balloon crosses itself, as a
 // ring does at its knot, the two layers of rubber both filter the light
 static void drawBalloon(int b) {
