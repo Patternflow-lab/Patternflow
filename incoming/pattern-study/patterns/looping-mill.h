@@ -16,7 +16,7 @@
 // more, about 520 dots with five stands and 1050 with seven at the heaviest
 // draft, each lighting nine LEDs on average from a 512-step profile with one
 // divide; a dot on the broad face of a strip lights only its top row, and one
-// dot in four adds its light to a 32 x 64 floor grid. A dot more than eight
+// dot in four adds its light to a 32 x 64 floor grid. A dot more than four
 // LEDs off the panel is skipped. Then one pass over the panel mixes the floor
 // light and the steel. No libm call runs after setup(), nothing is allocated
 // after it, and the five frame buffers come from PFMem.
@@ -34,7 +34,7 @@
 
 namespace LoopingMill {
 const char* NAME = "Looping Mill";
-const char* const KNOB_LABELS[4] = {"Section", "Stands", "Draft", "Slack"};
+const char* const KNOB_LABELS[4] = {"Section", "Stands", "Draft", "Surge"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -59,7 +59,7 @@ constexpr int GW = 32, GH = 64;
 float sectionK = 0.0f;
 float standsK = 2.0f;
 float draftK = 0.0f;
-float slackK = 0.06f;
+float surgeK = 0.06f;
 
 static int32_t SIN[1024];
 static int32_t PROF[512];
@@ -80,7 +80,7 @@ static int32_t* GL = nullptr;
 static int32_t HU[3 * W];
 
 static int init = 0;
-static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, n = 0, akey = -1;
+static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, ga = 256, n = 0, akey = -1;
 static int32_t AR[NSM + 1], CF[NSM], QS[NSM + 1];
 static uint32_t PH1[NSM], PH2[NSM], LSW[NSM], LPH[NSM];
 static int32_t LS[NSM], LMAX[NSM];
@@ -284,8 +284,7 @@ static void tick() {
       }
   }
   path();
-  const int32_t sl = k4 + 256;
-  const int32_t kp = 900 - ((sl * 650) >> 9) + (sl < 128 ? (128 - sl) * 4 : 0);
+  const int32_t sl = 271, kp = 556;
   for (int b = 0; b < NB; b++) {
     ENG[b] = 0;
     if (!BON[b]) continue;
@@ -299,7 +298,7 @@ static void tick() {
     if (k < 0) k = hi < SST[0] ? 0 : n;
     const int32_t fresh = m & ~BM[b];
     for (int j = 0; j < n; j++)
-      if ((fresh >> j) & 1) IMP[j] = -6500;
+      if ((fresh >> j) & 1) IMP[j] = -((6500 * ga) >> 8);
     BM[b] = m;
     ENG[b] = m;
     BK[b] = k;
@@ -308,12 +307,12 @@ static void tick() {
     PH1[j] += 3600000u + (uint32_t)j * 397000u;
     PH2[j] += 1430000u + (uint32_t)j * 151000u;
     IMP[j] -= IMP[j] >> 7;
-    int32_t d = ((sinq((int32_t)(PH1[j] >> 22)) * 2600 + sinq((int32_t)(PH2[j] >> 22)) * 2200) >> 14) + IMP[j];
+    int32_t d = ((((sinq((int32_t)(PH1[j] >> 22)) * 2600 + sinq((int32_t)(PH2[j] >> 22)) * 2200) >> 14) * ga) >> 8) + IMP[j];
     for (int b = 0; b < NB; b++) {
       if (!((ENG[b] >> j) & 1)) continue;
       const int32_t m = BR[b] + SST[j];
       const int32_t c1 = m - BC1[b], c2 = m - BC2[b];
-      if ((c1 > -(3 << 20) && c1 < (3 << 20)) || (c2 > -(3 << 20) && c2 < (3 << 20))) d -= 5000;
+      if ((c1 > -(3 << 20) && c1 < (3 << 20)) || (c2 > -(3 << 20) && c2 < (3 << 20))) d -= (5000 * ga) >> 8;
     }
     QS[j] = QB + (((QB >> 4) * (d + CF[j])) >> 12);
   }
@@ -346,7 +345,7 @@ static void tick() {
     if (owner >= 0) {
       if (LOWN[j] != BID[owner]) {
         LOWN[j] = BID[owner];
-        LF[j] = 100 + rndi(300);
+        LF[j] = 250 + (((rndi(300) - 150) * (ga < 256 ? ga : 256)) >> 8);
         LL[j] = rndi(4097) - 2048;
       }
       const int32_t l0 = LS[j] >> 8;
@@ -356,7 +355,8 @@ static void tick() {
       if (dv)
         for (int b = 0; b < NB; b++)
           if (BON[b] && BK[b] > j) BR[b] -= dv;
-      const int32_t lf = (LF[j] * (256 + ((sinq((int32_t)(LPH[j] >> 22)) * 154) >> 14))) >> 8;
+      const int32_t lb = (154 * ga) >> 8;
+      const int32_t lf = (LF[j] * (256 + ((sinq((int32_t)(LPH[j] >> 22)) * (lb < 230 ? lb : 230)) >> 14))) >> 8;
       int32_t want = 512 + ((((sl * ((LMAX[j] * 218) >> 8)) >> 9) * lf) >> 8);
       if (want > LMAX[j] - 256) want = LMAX[j] - 256;
       const int32_t err = (LS[j] >> 8) - want;
@@ -416,12 +416,13 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &sectionK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &standsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &draftK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &slackK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &surgeK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready()) return;
   k1 = knob256(sectionK, -256, 256);
   k2 = knob256(standsK, 0, 1024);
   k3 = knob256(draftK, -256, 256);
-  k4 = knob256(slackK, -256, 256);
+  k4 = knob256(surgeK, -256, 256);
+  ga = k4 <= 15 ? 26 + (k4 + 256) * 230 / 271 : 256 + (k4 - 15) * 384 / 241;
   const int32_t nn = 3 + ((k2 + 128) >> 8);
   if (!init) {
     init = 1;
@@ -465,9 +466,9 @@ static void shapes() {
     LC[j] = arc;
     LE[j] = (C + l - arc) >> 1;
     if (LE[j] < 0) LE[j] = 0;
-    const int32_t sw = l / 10;
+    const int32_t sw = (l / 10 * ga) >> 8;
     int32_t w = (sinq((int32_t)(LSW[j] >> 22)) * (sw < 512 ? sw : 512)) >> 14;
-    w += (LL[j] * (l < 4096 ? l : 4096)) >> 12;
+    w += (((LL[j] * ga) >> 8) * (l < 4096 ? l : 4096)) >> 12;
     const int32_t xc = (XL << 8) + j * sp + r0;
     int32_t wlo = (2 << 8) - (xc - a), whi = (61 << 8) - (xc + a);
     const int32_t D = LE[j] + b;

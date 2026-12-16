@@ -9,12 +9,12 @@
 // Round:   554
 // ===============================
 // @matrix 64x128
-// @knobs Section=-1..1, Stands=0..4, Draft=-1..1, Slack=-1..1
+// @knobs Section=-1..1, Stands=0..4, Draft=-1..1, Surge=-1..1
 //
 // Knob 1: Section. The shape of the bar. At -1 a round rod out of a round billet, a thin bright cord that keeps its heat; at the opening, 0, the square and oval passes of a rod mill, so the bar is wide and soft after one stand and narrow and bright after the next; at 1 a strip out of a slab, a broad face that flips edge-on and back as it runs, and with that much face to lose heat from it cools four times as fast as the rod and comes out of the last stand cherry red.
 // Knob 2: Stands. How many stands the bar passes: three, four, five at the opening, six, seven. Each stand is one more pass across the floor and one more loop.
 // Knob 3: Draft. How much each stand takes off. At -1 light drafts, under a tenth of the area at each stand, a heavy bar that leaves the last stand barely faster than it came; at the opening a quarter; at 1 two fifths, the bar thins to wire, grows long and the last passes race.
-// Knob 4: Slack. How much bar the loopers let lie between stands. At -1 the loopers grip hard and the loops are short hairpins just past the guides; at 1 the stands are left loose, and the loops balloon across the floor, lean and run off the panel's edge.
+// Knob 4: Surge. How unevenly the mill runs. At -1 a mill in tune: the stands hold their speeds, a head biting barely checks them, and every loop hangs at the same size and nearly straight; at the opening the speeds wander a few percent and each bar's loops hang their own depth and lean; at 1 a mill out of tune, the speeds lurch, the loops balloon and collapse, fling sideways and run full, so the stand feeding a full loop waits.
 //
 // The picture. The floor of a mill seen from above, dark iron plates lit only by the steel. Passes run up and down the panel, a roll stand across the middle of each, and the bar turns between them through loops that lie at the top and the bottom of the floor. A billet comes out of the furnace at the top left, threads the passes one after another, the loops opening as each new stand bites, and its tail whips round the loops as it runs out at the far end. Then the next billet comes. No two come out at the same heat, size or length, and the crew lets each loop hang its own depth and fall its own way, up to eight LEDs to one side, so the line looks different with every bar.
 //
@@ -102,7 +102,7 @@ const PLATE = new Int32Array(32); // the iron plates' shades, drawn with the fir
 
 function newState() {
   return {
-    init: 0, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15, n: 0, akey: -1,
+    init: 0, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15, ga: 256, n: 0, akey: -1,
     // the stands: area after each, Q12 (AR[0] is the billet), speeds' swing phases, the looper's push, Q16
     AR: new Int32Array(NSM + 1), PH1: new Uint32Array(NSM), PH2: new Uint32Array(NSM), CF: new Int32Array(NSM), QS: new Int32Array(NSM + 1),
     // the loops: slack, Q16 LEDs, the most it may be, Q8, and the sway phase
@@ -247,9 +247,8 @@ function tick(s) {
   }
   path(s);
   const SST = s.SST;
-  // the looper's target and its grip from the slack knob
-  const sl = s.k4 + 256; // 0..512
-  const kp = 900 - ((sl * 650) >> 9) + (sl < 128 ? (128 - sl) * 4 : 0);
+  // the looper's target and its grip, and how unevenly the mill runs
+  const sl = 271, kp = 556, ga = s.ga;
   // which stands each billet is in
   const eng = new Int32Array(NB);
   for (let b = 0; b < NB; b++) {
@@ -260,7 +259,7 @@ function tick(s) {
     if (k < 0) k = hi < SST[0] ? 0 : n; // before the first stand the pusher feeds it at the first stand's pace; past the last, the run-out rollers carry it
     // a head entering a stand knocks its speed down for a moment
     const fresh = m & ~s.BM[b];
-    for (let j = 0; j < n; j++) if ((fresh >> j) & 1) s.IMP[j] = -6500;
+    for (let j = 0; j < n; j++) if ((fresh >> j) & 1) s.IMP[j] = -((6500 * ga) >> 8);
     s.BM[b] = m;
     eng[b] = m;
     s.BK[b] = k;
@@ -270,12 +269,12 @@ function tick(s) {
     s.PH1[j] = (s.PH1[j] + 3600000 + j * 397000) >>> 0;
     s.PH2[j] = (s.PH2[j] + 1430000 + j * 151000) >>> 0;
     s.IMP[j] -= s.IMP[j] >> 7;
-    let d = ((sinq(s.PH1[j] >>> 22) * 2600 + sinq(s.PH2[j] >>> 22) * 2200) >> 14) + s.IMP[j];
+    let d = ((((sinq(s.PH1[j] >>> 22) * 2600 + sinq(s.PH2[j] >>> 22) * 2200) >> 14) * ga) >> 8) + s.IMP[j];
     for (let b = 0; b < NB; b++) {
       if (!((eng[b] >> j) & 1)) continue;
       const m = s.BR[b] + SST[j];
       const c1 = m - s.BC1[b], c2 = m - s.BC2[b];
-      if ((c1 > -(3 << 20) && c1 < (3 << 20)) || (c2 > -(3 << 20) && c2 < (3 << 20))) d -= 5000;
+      if ((c1 > -(3 << 20) && c1 < (3 << 20)) || (c2 > -(3 << 20) && c2 < (3 << 20))) d -= (5000 * ga) >> 8;
     }
     s.QS[j] = QB + (((QB >> 4) * (d + s.CF[j])) >> 12);
   }
@@ -306,8 +305,8 @@ function tick(s) {
     for (let b = 0; b < NB; b++) if (s.BON[b] && ((eng[b] >> j) & 3) === 3) owner = b;
     let target = 0;
     if (owner >= 0) {
-      // a new bar in the loop: how much slack the crew lets this one hang, 0.4 to 1.6 of the knob's, and which way it falls, up to eight LEDs either side
-      if (s.LOWN[j] !== s.BID[owner]) { s.LOWN[j] = s.BID[owner]; s.LF[j] = 100 + rndi(300); s.LL[j] = rndi(4097) - 2048; }
+      // a new bar in the loop: how much slack the crew lets this one hang, 0.4 to 1.6 of the mill's at the opening and all alike in a mill in tune, and which way it falls, up to eight LEDs either side at the opening
+      if (s.LOWN[j] !== s.BID[owner]) { s.LOWN[j] = s.BID[owner]; s.LF[j] = 250 + (((rndi(300) - 150) * (ga < 256 ? ga : 256)) >> 8); s.LL[j] = rndi(4097) - 2048; }
       const l0 = s.LS[j] >> 8;
       s.LS[j] += idiv((s.QS[j] - s.QS[j + 1]) * 256, s.AR[j + 1]);
       s.LS[j] = clamp(s.LS[j], 0, s.LMAX[j] << 8);
@@ -315,7 +314,7 @@ function tick(s) {
       const dv = s.AR[j + 1] * ((s.LS[j] >> 8) - l0);
       if (dv) for (let b = 0; b < NB; b++) if (s.BON[b] && s.BK[b] > j) s.BR[b] -= dv;
       // and the crew lets it out and takes it in again over half a minute or so
-      const lf = (s.LF[j] * (256 + ((sinq(s.LPH[j] >>> 22) * 154) >> 14))) >> 8;
+      const lb = (154 * ga) >> 8, lf = (s.LF[j] * (256 + ((sinq(s.LPH[j] >>> 22) * (lb < 230 ? lb : 230)) >> 14))) >> 8;
       let want = 512 + ((((sl * ((s.LMAX[j] * 218) >> 8)) >> 9) * lf) >> 8); // Q8
       if (want > s.LMAX[j] - 256) want = s.LMAX[j] - 256;
       // the looper pushes in proportion, and much harder when the loop is far off, so a new loop forms in a few seconds
@@ -367,6 +366,8 @@ export function update(dt, input, params) {
   s.k2 = cl(kv[1], 0, 1024);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
+  // how unevenly the mill runs, Q8: a tenth of the opening's swings at -1, two and a half times at 1
+  s.ga = s.k4 <= 15 ? 26 + idiv((s.k4 + 256) * 230, 271) : 256 + idiv((s.k4 - 15) * 384, 241);
   const n = 3 + ((s.k2 + 128) >> 8);
   if (!s.init) {
     s.init = 1;
@@ -406,9 +407,9 @@ function shapes(s) {
     s.LE[j] = (C + l - arc) >> 1;
     if (s.LE[j] < 0) s.LE[j] = 0;
     // the loop's lean at its far end, full once it holds 16 LEDs, and a slow sway of up to two LEDs
-    const sw = idiv(l, 10);
+    const sw = (idiv(l, 10) * s.ga) >> 8;
     let w = (sinq(s.LSW[j] >>> 22) * (sw < 512 ? sw : 512)) >> 14;
-    w += (s.LL[j] * (l < 4096 ? l : 4096)) >> 12;
+    w += (((s.LL[j] * s.ga) >> 8) * (l < 4096 ? l : 4096)) >> 12;
     // kept on the panel, clear of the loop two back on the same side, and off the bar coming down from the furnace or going out to the run-out
     const xc = (XL << 8) + j * sp + r0;
     let wlo = (2 << 8) - (xc - a), whi = (61 << 8) - (xc + a);
