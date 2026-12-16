@@ -183,6 +183,16 @@ static void tour() {
           const int32_t nx = cx + dx, ny = cy + dy;
           if ((dx || dy) && nx >= 0 && nx < 4 && ny >= 0 && ny < 8 && !seen[ny * 4 + nx]) nb[nn++] = ny * 4 + nx;
         }
+      if (nn > 1 && m > 0) {
+        const int32_t pc = TC[j - 2], sx = cx - (pc & 3), sy = cy - (pc >> 2);
+        const int32_t want = (cy + sy) * 4 + cx + sx;
+        for (int k = 0; k < nn; k++)
+          if (nb[k] == want) {
+            for (int q = k; q < nn - 1; q++) nb[q] = nb[q + 1];
+            nn--;
+            break;
+          }
+      }
       if (nn) c = nb[rndi(nn)];
       else {
         int32_t best = 99, bc = 0;

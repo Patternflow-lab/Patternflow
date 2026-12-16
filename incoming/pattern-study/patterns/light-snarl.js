@@ -143,7 +143,8 @@ function lay(s, k) {
   }
 }
 
-// the tour: two laps over the 32 cells, each a walk to a random unvisited neighbour, or the nearest unvisited
+// the tour: two laps over the 32 cells, each a walk to a random unvisited neighbour that does not carry straight on
+// when another is free, or the nearest unvisited
 function tour(s) {
   const seen = new Uint8Array(32);
   let c = rndi(32), j = 0;
@@ -158,6 +159,12 @@ function tour(s) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = cx + dx, ny = cy + dy;
         if ((dx || dy) && nx >= 0 && nx < 4 && ny >= 0 && ny < 8 && !seen[ny * 4 + nx]) nb.push(ny * 4 + nx);
+      }
+      // a neighbour straight on is passed over when another is free, so the wire does not run along a row of cells
+      if (nb.length > 1 && m > 0) {
+        const pc = s.TC[j - 2], sx = cx - (pc & 3), sy = cy - (pc >> 2);
+        const k = nb.indexOf((cy + sy) * 4 + cx + sx);
+        if (k >= 0) nb.splice(k, 1);
       }
       if (nb.length) c = nb[rndi(nb.length)];
       else {
