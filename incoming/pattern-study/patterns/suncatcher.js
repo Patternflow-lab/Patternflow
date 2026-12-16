@@ -11,14 +11,15 @@
 // @matrix 64x128
 // @knobs Cut=-1..1, Crystals=0..4, Twist=-1..1, Throw=-1..1
 //
-// Knob 1: Cut. How the crystals are cut. At -1 they are faceted balls whose many small facets throw a ring of small spots that flick on and off as the crystals turn, white in the middle with a red and a blue edge; at the opening an octagon pendant throws a dozen and a half short rainbows all round its shadow; at 1 a long prism throws half a dozen long rainbows out to its two sides, and each lives a long time.
+// Knob 1: Cut. How the crystals are cut. At -1 they are faceted balls whose many small facets throw a ring of small spots that flick on and off as the crystals turn, white in the middle with a red and a blue edge; at the opening an octagon pendant throws a dozen and a half short rainbows all round its shadow; at 1 a squat prism throws ten or so longer rainbows out to its two sides, and each lives a long time.
 // Knob 2: Crystals. How many crystals hang on the thread: one, two, three at the opening, four, five.
-// Knob 3: Twist. How the thread turns them. At -1 a short stiff thread holds them nearly still and the rainbows tremble in place; at the opening the thread twists them a third of a turn or so one way and back over half a minute; at 1 a long loose thread lets them spin round and round for minutes before it winds up and turns them back.
+// Knob 3: Twist. How the thread turns them. At -1 a short stiff thread holds them high and nearly still and the rainbows tremble in place; at the opening the thread twists them a third of a turn or so one way and back over half a minute; at 1 a long loose thread lets them hang low and spin round and round for minutes before it winds up and turns them back.
 // Knob 4: Throw. How far the wall is from the crystals. At -1 the wall is close and the spots sit tight round each shadow, too short to split into colours; at 1 it is three times as far and the rainbows reach across the wall, long and pale.
 //
-// The picture. A dim plaster wall with a stripe of low sun down it. A thread
-// hangs in the stripe with one to five crystals on it, each a shadow with a
-// moving glint of light focused through it. Round each shadow lie the
+// The picture. A dim plaster wall with a stripe of low sun down it, dappled by
+// the leaves of a tree outside the window. A thread hangs in the stripe with
+// one to five crystals on it, each a shadow with a moving glint of light
+// focused through it. Round each shadow lie the
 // rainbows its facets throw: a facet is a small prism, and a prism bends
 // light least when the light crosses it symmetrically, more on either side of
 // that. So as a crystal turns, a rainbow comes in from far out, long and
@@ -35,7 +36,10 @@
 // to the next by a length of it, so they twist as a chain: now together, now
 // against each other, the lowest the most. Small drafts keep them turning, the
 // thread's rest twist creeps, and every minute or two a gust spins them all
-// and swings the thread so the shadows sway.
+// and swings the thread so the shadows sway. Outside, twigs turn in the wind
+// twenty times a second somewhere in the tree, so the dapple on the wall keeps
+// opening and closing, and when a crystal passes into leaf shade its rainbows
+// dim. The stripe itself creeps a few LEDs either way over minutes.
 //
 // The device twin, suncatcher.h, draws the same frames: every number below is
 // an integer, every table is built from integers at load, the clock counts
@@ -421,7 +425,7 @@ export function draw(display, params) {
   const xs = 22 * 256 + creep(s); // the stripe's middle on the top row, Q8
   sunlight(s, FB, xs);
   const n = 1 + ((s.k2 + 128) >> 8); // crystals on the thread
-  const c8 = (s.k1 + 256) >> 1; // the cut, 0 a ball .. 256 a prism
+  const c8 = s.k1 <= 0 ? (s.k1 + 256) >> 1 : 128 + ((s.k1 * 48) >> 8); // the cut, 0 a ball .. 176 a squat prism
   const D = DIST[s.k4 + 256];
   const span = 76 + (((s.k3 + 256) * 36) >> 9); // the thread's length below its top row: 76 short, 112 long
   const foot = 8 + idiv(span * n, n + 1); // the lowest crystal's row

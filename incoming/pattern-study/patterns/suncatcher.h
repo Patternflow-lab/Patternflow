@@ -481,7 +481,7 @@ void draw() {
   const int32_t xs = 22 * 256 + creep();
   sunlight(xs);
   const int32_t n = 1 + ((k2 + 128) >> 8);
-  const int32_t c8 = (k1 + 256) >> 1;
+  const int32_t c8 = k1 <= 0 ? (k1 + 256) >> 1 : 128 + ((k1 * 48) >> 8);
   const int32_t D = DIST[k4 + 256];
   const int32_t span = 76 + (((k3 + 256) * 36) >> 9);
   const int32_t foot = 8 + (span * n) / (n + 1);
