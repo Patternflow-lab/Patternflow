@@ -91,6 +91,7 @@ static int init = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, nst = 0, alpha = 57;
 static int32_t L = 0, S = 0, P = 0, HS = 0;
 static int32_t deck = 0, phase = 0, waitT = 0, slipT = 0, standT = 0, sweepT = 0, busy = 0;
+static int32_t sun = 70318080, cq1 = 0, cq2 = 0, cq3 = 0, felt0 = H;
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
@@ -165,6 +166,7 @@ static void background() {
           g = 20;
           b = 12;
         }
+        if (y < felt0) felt0 = y;
         BG[q] = (uint8_t)(r < 0 ? 0 : r);
         BG[q + 1] = (uint8_t)g;
         BG[q + 2] = (uint8_t)(b < 0 ? 0 : b);
@@ -175,6 +177,43 @@ static void background() {
         BG[q] = (uint8_t)(4 + ((glow * 46) >> 8));
         BG[q + 1] = (uint8_t)(3 + ((glow * 30) >> 8));
         BG[q + 2] = (uint8_t)(2 + ((glow * 16) >> 8));
+      }
+    }
+  }
+}
+
+// the daylight from two windows on the wall behind, crossing it in 300 seconds half a crossing apart, dimmed by passing clouds
+static void daylight() {
+  const int32_t f16 = sun / 4578;
+  const int32_t py = 16 * 256 + ((sinq(f16 >> 6) * 10 * 256) >> 14);
+  int32_t cl = 200 + ((sinq(cq1 >> 16) * 30 + sinq(cq2 >> 16) * 22 + sinq(cq3 >> 16) * 16) >> 14);
+  cl = cl < 80 ? 80 : cl > 256 ? 256 : cl;
+  for (int w = 0; w < 2; w++) {
+    const int32_t fw = (f16 + w * 32768) & 65535;
+    const int32_t px = 70 * 256 - (fw >> 1);
+    const int32_t ww = (w == 0 ? 24 : 18) * 256, hh = (w == 0 ? 40 : 34) * 256;
+    int32_t y0 = py >> 8, y1 = (py + hh) >> 8;
+    if (y0 < 0) y0 = 0;
+    if (y1 > felt0 - 1) y1 = felt0 - 1;
+    for (int32_t y = y0; y <= y1; y++) {
+      const int32_t v = y * 256 + 128 - py;
+      if (v < 0 || v >= hh) continue;
+      const int32_t sk = (v * 102) >> 8;
+      for (int32_t x = 0; x < W; x++) {
+        const int32_t u = x * 256 + 128 - px - sk;
+        if (u < 0 || u >= ww) continue;
+        const int32_t du = u - (ww >> 1), dv = v - (hh >> 1);
+        if ((du < 0 ? -du : du) < 160 || (dv < 0 ? -dv : dv) < 160) continue;
+        int32_t e = u;
+        if (ww - u < e) e = ww - u;
+        if (v < e) e = v;
+        if (hh - v < e) e = hh - v;
+        const int32_t cov = ((e > 256 ? 256 : e) * cl) >> 8;
+        const int q = (y * W + x) * 3;
+        const int32_t r = FB[q] + ((190 * cov) >> 8), g = FB[q + 1] + ((142 * cov) >> 8), b = FB[q + 2] + ((84 * cov) >> 8);
+        FB[q] = (uint8_t)(r > 255 ? 255 : r);
+        FB[q + 1] = (uint8_t)(g > 255 ? 255 : g);
+        FB[q + 2] = (uint8_t)(b > 255 ? 255 : b);
       }
     }
   }
@@ -650,6 +689,9 @@ static void reset() {
   ns = 0;
   seq = 0;
   deck = phase = waitT = slipT = standT = sweepT = busy = 0;
+  sun = 70318080;
+  cq1 = cq2 = cq3 = 0;
+  felt0 = H;
   for (int i = 0; i < MAXSLOT; i++) {
     kind[i] = sk[i] = sj[i] = st[i] = col[i] = face[i] = paired[i] = 0;
     tm[i] = jg[i] = jp[i] = jx[i] = 0;
@@ -737,6 +779,11 @@ void update(float dt, const InputFrame& input) {
     acc -= TICK;
     tick();
   }
+  // the daylight crosses in 300 seconds; clouds pass at 13.4, 9.6 and 6.1 seconds
+  sun = (sun + us) % 300000000;
+  cq1 = (cq1 + us * 5) & 67108863;
+  cq2 = (cq2 + us * 7) & 67108863;
+  cq3 = (cq3 + us * 11) & 67108863;
 }
 
 void draw() {
@@ -746,6 +793,7 @@ void draw() {
     return;
   }
   for (int i = 0; i < NPX * 3; i++) FB[i] = BG[i];
+  daylight();
   for (int i = 0; i < NPX; i++) ZB[i] = 32767;
   // the cards lying on the felt, oldest first so the newer lie on top
   int32_t last = -1;

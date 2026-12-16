@@ -97,6 +97,7 @@ function newState() {
     fseq: new Int32Array(MAXF), fph: new Int32Array(MAXF),
     seq: 0,
     deck: 0, phase: 0, wait: 0, slipT: 0, standT: 0, sweepT: 0, busy: 0,
+    sun: 70318080, cq1: 0, cq2: 0, cq3: 0, felt0: H,
     BG: new Uint8Array(NPX * 3), FB: new Uint8Array(NPX * 3), ZB: new Int16Array(NPX),
   };
   background(s);
@@ -122,6 +123,7 @@ function background(s) {
         let r = 10 + ((pool * 30) >> 8) + n, g = 52 + ((pool * 96) >> 8) + n * 2, b = 30 + ((pool * 44) >> 8) + n;
         // the far edge of the table: a dark wooden rim
         if (zt > 58 * 256) { r = 34; g = 20; b = 12; }
+        if (y < s.felt0) s.felt0 = y;
         s.BG[q] = r < 0 ? 0 : r; s.BG[q + 1] = g; s.BG[q + 2] = b < 0 ? 0 : b;
       } else {
         // the wall, with the lamp's glow from above left
@@ -129,6 +131,44 @@ function background(s) {
         const d2 = dx * dx + dy * dy;
         const glow = ((256 * 900) / (900 + d2)) | 0;
         s.BG[q] = 4 + ((glow * 46) >> 8); s.BG[q + 1] = 3 + ((glow * 30) >> 8); s.BG[q + 2] = 2 + ((glow * 16) >> 8);
+      }
+    }
+  }
+}
+
+// the daylight from two windows on the wall behind: slanted patches, each with the cross of its frame, that cross the wall in
+// 300 seconds half a crossing apart, so one is always on it, sinking and rising a little, dimmed by passing clouds
+function daylight(s) {
+  const FB = s.FB;
+  const f16 = (s.sun / 4578) | 0;
+  const py = 16 * 256 + ((sinq(f16 >> 6) * 10 * 256) >> 14);
+  let cl = 200 + ((sinq(s.cq1 >> 16) * 30 + sinq(s.cq2 >> 16) * 22 + sinq(s.cq3 >> 16) * 16) >> 14);
+  cl = cl < 80 ? 80 : cl > 256 ? 256 : cl;
+  for (let w = 0; w < 2; w++) {
+    const fw = (f16 + w * 32768) & 65535;
+    const px = 70 * 256 - (fw >> 1);
+    const ww = (w === 0 ? 24 : 18) * 256, hh = (w === 0 ? 40 : 34) * 256;
+    let y0 = py >> 8, y1 = (py + hh) >> 8;
+    if (y0 < 0) y0 = 0;
+    if (y1 > s.felt0 - 1) y1 = s.felt0 - 1;
+    for (let y = y0; y <= y1; y++) {
+      const v = y * 256 + 128 - py;
+      if (v < 0 || v >= hh) continue;
+      const sk = (v * 102) >> 8;
+      for (let x = 0; x < W; x++) {
+        const u = x * 256 + 128 - px - sk;
+        if (u < 0 || u >= ww) continue;
+        const du = u - (ww >> 1), dv = v - (hh >> 1);
+        if ((du < 0 ? -du : du) < 160 || (dv < 0 ? -dv : dv) < 160) continue;
+        // a soft edge one LED wide
+        let e = u;
+        if (ww - u < e) e = ww - u;
+        if (v < e) e = v;
+        if (hh - v < e) e = hh - v;
+        const cov = ((e > 256 ? 256 : e) * cl) >> 8;
+        const q = (y * W + x) * 3;
+        const r = FB[q] + ((190 * cov) >> 8), g = FB[q + 1] + ((142 * cov) >> 8), b = FB[q + 2] + ((84 * cov) >> 8);
+        FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = b > 255 ? 255 : b;
       }
     }
   }
@@ -535,6 +575,11 @@ export function update(dt, input, params) {
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   s.acc += us;
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
+  // the daylight crosses in 300 seconds; clouds pass at 13.4, 9.6 and 6.1 seconds
+  s.sun = (s.sun + us) % 300000000;
+  s.cq1 = (s.cq1 + us * 5) & 67108863;
+  s.cq2 = (s.cq2 + us * 7) & 67108863;
+  s.cq3 = (s.cq3 + us * 11) & 67108863;
 }
 
 export function draw(display, params) {
@@ -542,6 +587,7 @@ export function draw(display, params) {
   const s = params.st;
   const FB = s.FB, ZB = s.ZB, BG = s.BG;
   for (let i = 0; i < NPX * 3; i++) FB[i] = BG[i];
+  daylight(s);
   ZB.fill(32767);
   // the cards lying on the felt, oldest first so the newer lie on top
   let last = -1;
