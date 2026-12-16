@@ -236,7 +236,7 @@ static void skyRows(int32_t y0, int32_t y1) {
   sunAt(SUN);
   const int32_t sx = SUN[0], sy = SUN[1];
   const int32_t hz = c01 < 128 ? (128 - c01) : 0, dp = c01 > 128 ? ((c01 - 128) * 3) >> 2 : 0;
-  const int32_t rad2 = 1600 + (128 - c01) * 10;
+  const int32_t rad2 = 1600 + (128 - c01) * 10, lim = rad2 << 8;
   for (int32_t y = y0; y < y1; y++) {
     int32_t r = GRAD[y * 3], g = GRAD[y * 3 + 1], b = GRAD[y * 3 + 2];
     r += ((92 - r) * hz) >> 8;
@@ -248,8 +248,8 @@ static void skyRows(int32_t y0, int32_t y1) {
     const int32_t dy = ((y << 8) + 128 - sy) >> 4;
     for (int32_t x = 0; x < W; x++) {
       const int32_t dx = ((x << 8) + 128 - sx) >> 4;
-      const int32_t u = (dx * dx + dy * dy) / rad2;
-      const int32_t f = u < 256 ? FALL[u] : 0;
+      const int32_t d2 = dx * dx + dy * dy;
+      const int32_t f = d2 < lim ? FALL[d2 / rad2] : 0;
       const int32_t pp = y * W + x, q = pp * 3;
       int32_t c0 = r + ((f * 210) >> 8), c1 = g + ((f * 150) >> 8), c2 = b + ((f * 40) >> 8);
       const int32_t a = TWA[pp];
@@ -662,19 +662,17 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-static inline void span(int32_t v0, int32_t dv, int32_t lo, int32_t hi, int32_t& a, int32_t& b) {
-  if (dv > 0) {
-    a = (lo - v0) / dv - 1;
-    b = (hi - v0) / dv + 1;
-  } else if (dv < 0) {
-    a = (v0 - hi) / -dv - 1;
-    b = (v0 - lo) / -dv + 1;
-  } else if (v0 < lo || v0 > hi) {
-    a = 1;
-    b = 0;
+static inline void band(int32_t* B, int32_t v0, int32_t dv, int32_t dvy, int32_t lo, int32_t hi) {
+  if (dv >= 16 || dv <= -16) {
+    B[0] = ((dv > 0 ? lo - v0 : hi - v0) * 256) / dv;
+    B[1] = ((dv > 0 ? hi - v0 : lo - v0) * 256) / dv;
+    B[2] = (dvy * 256) / dv;
+    B[3] = 1;
   } else {
-    a = -256;
-    b = 256;
+    B[0] = v0;
+    B[1] = 0;
+    B[2] = dvy;
+    B[3] = 0;
   }
 }
 
@@ -710,22 +708,37 @@ static void drawLeaf(int k, int32_t bx, int32_t by, int32_t ang, int32_t lenq, i
   const int32_t VC0 = VC[k * 3], VC1 = VC[k * 3 + 1], VC2 = VC[k * 3 + 2];
   const int32_t D0 = (250 * dk) >> 8, D1 = (216 * dk) >> 8, D2 = (130 * dk) >> 8;
   const int32_t Ulo = e0 << 12, Uhi = e1 << 12, Wlo = -((e2 + 1) << 12), Whi = (e2 + 1) << 12;
-  for (int32_t y = y0; y <= y1; y++) {
-    const int32_t ox = (x0 << 8) + 128 - bx, oy = (y << 8) + 128 - by;
-    int32_t u = (ox * dudx + oy * dudy) >> 8, w = (ox * dvdx + oy * dvdy) >> 8;
-    int32_t a, b, a2, b2;
-    span(u, dudx, Ulo, Uhi, a, b);
-    span(w, dvdx, Wlo, Whi, a2, b2);
-    if (a2 > a) a = a2;
-    if (b2 < b) b = b2;
+  const int32_t ox = (x0 << 8) + 128 - bx, oy0 = (y0 << 8) + 128 - by;
+  int32_t ur = (ox * dudx + oy0 * dudy) >> 8, wr = (ox * dvdx + oy0 * dvdy) >> 8;
+  int32_t BAND[8];
+  band(BAND, ur, dudx, dudy, Ulo, Uhi);
+  band(BAND + 4, wr, dvdx, dvdy, Wlo, Whi);
+  const int32_t jb = mir ? 31 : 32, js = mir ? -1 : 1;
+  for (int32_t y = y0; y <= y1; y++, ur += dudy, wr += dvdy) {
+    int32_t a = -256, b = 256;
+    bool out = false;
+    for (int i = 0; i < 2; i++) {
+      int32_t* const B = BAND + i * 4;
+      if (B[3]) {
+        const int32_t la = (B[0] >> 8) - 2, lb = (B[1] >> 8) + 2;
+        if (la > a) a = la;
+        if (lb < b) b = lb;
+        B[0] -= B[2];
+        B[1] -= B[2];
+      } else {
+        const int32_t vr = B[0];
+        if (vr + 1024 < (i ? Wlo : Ulo) || vr - 1024 > (i ? Whi : Uhi)) out = true;
+        B[0] += B[2];
+      }
+    }
+    if (out) continue;
     const int32_t xa = x0 + a > x0 ? x0 + a : x0, xb = x0 + b < x1 ? x0 + b : x1;
     if (xa > xb) continue;
-    u += dudx * (xa - x0);
-    w += dvdx * (xa - x0);
+    int32_t u = ur + dudx * (xa - x0), w = wr + dvdx * (xa - x0);
     for (int32_t x = xa; x <= xb; x++, u += dudx, w += dvdx) {
-      const int32_t ii = (u >> 12) + I0, jj = (w >> 12) + J0;
-      if ((ii | jj) & ~63) continue;
-      const int32_t tx = T[(ii << 6) + (mir ? 63 - jj : jj)];
+      const int32_t ii = (u >> 12) + I0, jm = jb + js * (w >> 12);
+      if ((ii | jm) & ~63) continue;
+      const int32_t tx = T[(ii << 6) + jm];
       const int32_t cov = tx & 31;
       if (cov == 0) continue;
       const int32_t ri = (tx >> 10) * 3, vein = (tx >> 5) & 7;
