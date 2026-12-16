@@ -141,7 +141,7 @@ function knobs(s) {
   for (let h = 0; h < 256; h++) s.TH[h] = h >= hs ? 256 : 150 + idiv(h * 106, hs);
   // a finger and its ridge, in LEDs Q8: 14 for a paste, 10 for gouache, 6 for a wash
   s.lam = 2560 - ((t * 1024) >> 8);
-  s.film = 18 + ((t + 256) * 50 >> 9);
+  s.film = 8 + ((t + 256) * 32 >> 9);
   s.gloss = 200 + ((t + 256) * 120 >> 9);
   // the press: the gap the sheet is pressed down to, and how fast paint above it flows
   s.gap = 150 - ((s.k4 + 256) * 110 >> 9); // 150 lightly .. 40 hard
