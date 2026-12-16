@@ -188,6 +188,7 @@ static uint8_t ea[MAXE], eb[MAXE];
 static int ne = 0;
 static int32_t TA[MAXG], TH[MAXG], WS[MAXG], WR[MAXG], WH[MAXG];
 static int32_t HL[99];
+static int32_t CT[126];
 
 static void reset() {
   init = 0;
@@ -804,12 +805,24 @@ static void drawGear(int i, bool land) {
     cg = cg + (((36 - cg) * hot) >> 8);
     cb = cb + (((28 - cb) * hot) >> 8);
   }
+  // the body's colour by distance to the nearest cut edge, up to 20; the second half for the rim round the peg
+  for (int t = 0; t < 42; t++) {
+    const int ct = t < 21 ? t : t - 21;
+    const int32_t rim = ct < 20 ? RIML[ct] : 0;
+    const int32_t l = (t < 21 ? lvF : 70) + ((rim * 150) >> 8), wv = (rim * 40) >> 8;
+    CT[t * 3] = c8(((cr * l) >> 8) + wv);
+    CT[t * 3 + 1] = c8(((cg * l) >> 8) + wv);
+    CT[t * 3 + 2] = c8(((cb * l) >> 8) + wv);
+  }
   const int32_t om = land ? root + dep + 25 : root + dep + 1;
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t oy = 2 * y + 1 - cy2;
     if (oy < -O || oy > O) continue;
     const int32_t row = (oy + O) * TW + O;
-    int32_t xa = x0, xb = x1;
+    // only the columns the offset tables reach
+    int32_t xa = (cx2 - O) >> 1, xb = (cx2 - 1 + O) >> 1;
+    if (xa < x0) xa = x0;
+    if (xb > x1) xb = x1;
     if (sc == 256) {
       // a landed gear: only the LEDs its tooth tips and their glow reach
       const int32_t rem = om * om - oy * oy * 64;
@@ -821,13 +834,12 @@ static void drawGear(int i, bool land) {
     }
     for (int32_t x = xa; x <= xb; x++) {
       const int32_t ox = 2 * x + 1 - cx2;
-      if (ox < -O || ox > O) continue;
       const int32_t k = row + ox;
       const int32_t d = (DIST[k] * inv) >> 8;
       const int32_t a = ANG[k];
       int32_t e = 20;  // deep inside the teeth the rim light is gone whatever the tooth
       if (d + 20 > root) {
-        if (land && d > root + dep && MK[y * W + x]) continue;  // past the tips, over another gear: no glow to add
+        if (land && d > root + dep + 15 && MK[y * W + x]) continue;  // past the tips and the seam, over another gear: nothing to add
         const int32_t u = (a * n - tau12) & 4095;
         e = root + ((dep * TP[u >> 4]) >> 8) - d;
         if (e < 0) {
@@ -839,12 +851,19 @@ static void drawGear(int i, bool land) {
               FB[p] = c8(FB[p] + HL[h3]);
               FB[p + 1] = c8(FB[p + 1] + HL[h3 + 1]);
               FB[p + 2] = c8(FB[p + 2] + HL[h3 + 2]);
+            } else if (e > -16) {
+              // over a gear set down earlier: a dark seam along the outline, so two meshing gears stay two
+              const int p = q * 3;
+              const int32_t f = 24 + e * e;
+              FB[p] = (uint8_t)((FB[p] * f) >> 8);
+              FB[p + 1] = (uint8_t)((FB[p + 1] * f) >> 8);
+              FB[p + 2] = (uint8_t)((FB[p + 2] * f) >> 8);
             }
           }
           continue;
         }
       }
-      int32_t lv = lvF, cut = e;
+      int32_t lt = 0, cut = e;
       bool dark = false;
       if (d < hub) {
         // the peg in its hole
@@ -883,7 +902,7 @@ static void drawGear(int i, bool land) {
           dark = true;
         } else {
           cut = ed < cut ? ed : cut;
-          lv = 70;
+          lt = 63;
         }
       } else if (S && d > hb0 && d < hb1) {
         // a round hole on the ring rw: the distance to its edge from d^2 + rw^2 - 2 d rw cos, the board through it
@@ -911,20 +930,15 @@ static void drawGear(int i, bool land) {
         r = FB[p] + ((cr * hl) >> 9);
         g = FB[p + 1] + ((cg * hl) >> 9);
         b = FB[p + 2] + ((cb * hl) >> 9);
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
       } else {
-        const int32_t rim = cut < 20 ? RIML[cut] : 0;
-        const int32_t l = lv + ((rim * 150) >> 8);
-        r = (cr * l) >> 8;
-        g = (cg * l) >> 8;
-        b = (cb * l) >> 8;
-        const int32_t wv = (rim * 40) >> 8;
-        r += wv;
-        g += wv;
-        b += wv;
+        const int t = lt + (cut < 20 ? cut : 20) * 3;
+        r = CT[t];
+        g = CT[t + 1];
+        b = CT[t + 2];
       }
-      r = r > 255 ? 255 : r;
-      g = g > 255 ? 255 : g;
-      b = b > 255 ? 255 : b;
       if (al >= 256) {
         FB[p] = (uint8_t)r;
         FB[p + 1] = (uint8_t)g;

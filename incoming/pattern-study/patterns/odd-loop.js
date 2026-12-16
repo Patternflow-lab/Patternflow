@@ -16,7 +16,7 @@
 // Knob 3: Ratio. How far the gears' sizes spread. At -1 every gear is the same size, so a packed board is all triangles and locks at once; at 1 big wheels mesh with small pinions that spin many times faster.
 // Knob 4: Teeth. The size of the teeth. At -1 they are a fine knurl and the gears read as discs turned only by their spokes; at the opening they are ordinary cogs; at 1 a few deep teeth make every gear a star.
 //
-// The board. Every gear is tinted acrylic lit from below, brightest along its cut edges: its teeth, the round holes cut through it to lighten it and the rim of its peg. The two motors are frosted white with a lamp in the hub, amber while they turn and blinking red while they strain. A gear that no motor reaches stands still. Where two running gears mesh a small glint pulses as each tooth goes through.
+// The board. Every gear is tinted acrylic lit from below, brightest along its cut edges: its teeth, the round holes cut through it to lighten it and the rim of its peg. Where one gear's teeth lie over a gear set down before it, a thin dark seam follows the outline, so two meshing gears read as two. The two motors are frosted white with a lamp in the hub, amber while they turn and blinking red while they strain. A gear that no motor reaches stands still. Where two running gears mesh a small glint pulses as each tooth goes through.
 //
 // Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every two and a half to four seconds the hand lifts the oldest gear and a moment later sets a new one down, so no gear stays on the board much more than a minute. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second and shudders, and the gears of the ring glow red, a colour no acrylic on the board has; one to two and a half seconds later the hand lifts the oldest gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
 //
@@ -131,7 +131,7 @@ function newState() {
     ph1: 0, ph2: 0, ph3: 0,
     FB: new Uint8Array(NPX * 3),
     ex: new Int32Array(MAXG * 4), ey: new Int32Array(MAXG * 4), ea: new Uint8Array(MAXG * 4), eb: new Uint8Array(MAXG * 4), ne: 0,
-    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG), WR: new Int32Array(MAXG), WH: new Int32Array(MAXG), HL: new Int32Array(99), MK: new Uint8Array(NPX),
+    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG), WR: new Int32Array(MAXG), WH: new Int32Array(MAXG), HL: new Int32Array(99), CT: new Int32Array(126), MK: new Uint8Array(NPX),
   };
 }
 
@@ -557,12 +557,22 @@ function drawGear(s, i, FB, land) {
   if (hot) {
     cr = cr + (((255 - cr) * hot) >> 8); cg = cg + (((36 - cg) * hot) >> 8); cb = cb + (((28 - cb) * hot) >> 8);
   }
+  // the body's colour by distance to the nearest cut edge, up to 20; the second half for the rim round the peg
+  const CT = s.CT;
+  for (let t = 0; t < 42; t++) {
+    const ct = t < 21 ? t : t - 21, rim = ct < 20 ? RIML[ct] : 0, l = (t < 21 ? lvF : 70) + ((rim * 150) >> 8), wv = (rim * 40) >> 8;
+    const r = ((cr * l) >> 8) + wv, g = ((cg * l) >> 8) + wv, b = ((cb * l) >> 8) + wv;
+    CT[t * 3] = r > 255 ? 255 : r; CT[t * 3 + 1] = g > 255 ? 255 : g; CT[t * 3 + 2] = b > 255 ? 255 : b;
+  }
   const om = land ? root + dep + 25 : root + dep + 1;
   for (let y = y0; y <= y1; y++) {
     const oy = 2 * y + 1 - cy2;
     if (oy < -O || oy > O) continue;
     const row = (oy + O) * TW + O;
-    let xa = x0, xb = x1;
+    // only the columns the offset tables reach
+    let xa = (cx2 - O) >> 1, xb = (cx2 - 1 + O) >> 1;
+    if (xa < x0) xa = x0;
+    if (xb > x1) xb = x1;
     if (sc === 256) {
       // a landed gear: only the LEDs its tooth tips and their glow reach
       const rem = om * om - oy * oy * 64;
@@ -574,13 +584,12 @@ function drawGear(s, i, FB, land) {
     }
     for (let x = xa; x <= xb; x++) {
       const ox = 2 * x + 1 - cx2;
-      if (ox < -O || ox > O) continue;
       const k = row + ox;
       const d = (DIST[k] * inv) >> 8;
       const a = ANG[k];
       let e = 20; // deep inside the teeth the rim light is gone whatever the tooth
       if (d + 20 > root) {
-        if (land && d > root + dep && MK[y * W + x]) continue; // past the tips, over another gear: no glow to add
+        if (land && d > root + dep + 15 && MK[y * W + x]) continue; // past the tips and the seam, over another gear: nothing to add
         const u = (a * N - tau12) & 4095;
         e = root + ((dep * TP[u >> 4]) >> 8) - d;
         if (e < 0) {
@@ -591,12 +600,16 @@ function drawGear(s, i, FB, land) {
               const p = q * 3, h3 = -e * 3;
               const r = FB[p] + HL[h3], g = FB[p + 1] + HL[h3 + 1], b = FB[p + 2] + HL[h3 + 2];
               FB[p] = r > 255 ? 255 : r; FB[p + 1] = g > 255 ? 255 : g; FB[p + 2] = b > 255 ? 255 : b;
+            } else if (e > -16) {
+              // over a gear set down earlier: a dark seam along the outline, so two meshing gears stay two
+              const p = q * 3, f = 24 + e * e;
+              FB[p] = (FB[p] * f) >> 8; FB[p + 1] = (FB[p + 1] * f) >> 8; FB[p + 2] = (FB[p + 2] * f) >> 8;
             }
           }
           continue;
         }
       }
-      let lv = lvF, cut = e;
+      let lt = 0, cut = e;
       let dark = 0;
       if (d < hub) {
         // the peg in its hole
@@ -616,7 +629,7 @@ function drawGear(s, i, FB, land) {
           continue;
         }
         if (d < 14) dark = 1;
-        else { cut = ed < cut ? ed : cut; lv = 70; }
+        else { cut = ed < cut ? ed : cut; lt = 63; }
       } else if (S && d > hb0 && d < hb1) {
         // a round hole on the ring rw: the distance to its edge from d^2 + rw^2 - 2 d rw cos, the board through it
         const dl = ((a * S - th12 * S + 2048) & 4095) - 2048;
@@ -637,14 +650,11 @@ function drawGear(s, i, FB, land) {
         const m = -cut - 1;
         const hl = HALO[m * 2 > 32 ? 32 : m * 2];
         r = FB[p] + ((cr * hl) >> 9); g = FB[p + 1] + ((cg * hl) >> 9); b = FB[p + 2] + ((cb * hl) >> 9);
+        r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
       } else {
-        const rim = cut < 20 ? RIML[cut] : 0;
-        const l = lv + ((rim * 150) >> 8);
-        r = (cr * l) >> 8; g = (cg * l) >> 8; b = (cb * l) >> 8;
-        const wv = (rim * 40) >> 8;
-        r += wv; g += wv; b += wv;
+        const t = lt + (cut < 20 ? cut : 20) * 3;
+        r = CT[t]; g = CT[t + 1]; b = CT[t + 2];
       }
-      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
       if (al >= 256) { FB[p] = r; FB[p + 1] = g; FB[p + 2] = b; if (cut >= 0) MK[y * W + x] = 1; }
       else { FB[p] += ((r - FB[p]) * al) >> 8; FB[p + 1] += ((g - FB[p + 1]) * al) >> 8; FB[p + 2] += ((b - FB[p + 2]) * al) >> 8; }
     }
