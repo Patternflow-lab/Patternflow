@@ -68,11 +68,12 @@ constexpr int SQN = 2600;
 static uint8_t SQT[SQN];
 static uint16_t HALO[33];
 static const int32_t COL[8][3] = {
-    {255, 156, 32}, {242, 52, 58}, {70, 214, 92}, {64, 122, 255},
+    {255, 156, 32}, {160, 240, 24}, {70, 214, 92}, {64, 122, 255},
     {176, 84, 250}, {44, 210, 222}, {250, 226, 48}, {250, 92, 172},
 };
-// each acrylic's place on the hue wheel: red, orange, yellow, green, teal, blue, purple, pink
-static const int32_t HUEP[8] = {1, 0, 3, 5, 6, 4, 2, 7};
+// each acrylic's place on the hue wheel: orange, yellow, lime, green, teal, blue, purple, pink.
+// No acrylic is red, so red on the board means a locked ring.
+static const int32_t HUEP[8] = {0, 2, 3, 5, 6, 4, 1, 7};
 static const int32_t MOTC[3] = {226, 228, 236};
 static bool tabled = false;
 
@@ -795,13 +796,13 @@ static void drawGear(int i, bool land) {
   int32_t hot = 0;
   if (cp >= 0 && jam[cp] && st[i] == 0) {
     const int32_t pulse = (sinq(ph3 / 976563) + 16384) >> 7;
-    hot = ring[i] && !isMot ? 170 + ((pulse * 80) >> 8) : 0;
+    hot = ring[i] && !isMot ? 200 + ((pulse * 56) >> 8) : 0;
   }
   if (cp < 0 && st[i] == 0 && !isMot) lvF = (lvF * 200) >> 8;
   if (hot) {
     cr = cr + (((255 - cr) * hot) >> 8);
-    cg = cg + (((70 - cg) * hot) >> 8);
-    cb = cb + (((40 - cb) * hot) >> 8);
+    cg = cg + (((36 - cg) * hot) >> 8);
+    cb = cb + (((28 - cb) * hot) >> 8);
   }
   const int32_t om = land ? root + dep + 25 : root + dep + 1;
   for (int32_t y = y0; y <= y1; y++) {

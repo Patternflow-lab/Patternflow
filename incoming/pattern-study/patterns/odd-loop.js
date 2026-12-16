@@ -18,7 +18,7 @@
 //
 // The board. Every gear is tinted acrylic lit from below, brightest along its cut edges: its teeth, the round holes cut through it to lighten it and the rim of its peg. The two motors are frosted white with a lamp in the hub, amber while they turn and blinking red while they strain. A gear that no motor reaches stands still. Where two running gears mesh a small glint pulses as each tooth goes through.
 //
-// Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every two and a half to four seconds the hand lifts the oldest gear and a moment later sets a new one down, so no gear stays on the board much more than a minute. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second and shudders, and the gears of the ring glow hot; one to two and a half seconds later the hand lifts the oldest gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
+// Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every two and a half to four seconds the hand lifts the oldest gear and a moment later sets a new one down, so no gear stays on the board much more than a minute. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second and shudders, and the gears of the ring glow red, a colour no acrylic on the board has; one to two and a half seconds later the hand lifts the oldest gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
 //
 // The device twin, odd-loop.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -96,11 +96,12 @@ const HALO = new Uint16Array(33);
 for (let i = 0; i <= 32; i++) HALO[i] = ((32 - i) * (32 - i)) >> 3;
 // the acrylics
 const COL = [
-  [255, 156, 32], [242, 52, 58], [70, 214, 92], [64, 122, 255],
+  [255, 156, 32], [160, 240, 24], [70, 214, 92], [64, 122, 255],
   [176, 84, 250], [44, 210, 222], [250, 226, 48], [250, 92, 172],
 ];
-// each acrylic's place on the hue wheel: red, orange, yellow, green, teal, blue, purple, pink
-const HUEP = [1, 0, 3, 5, 6, 4, 2, 7];
+// each acrylic's place on the hue wheel: orange, yellow, lime, green, teal, blue, purple, pink.
+// No acrylic is red, so red on the board means a locked ring.
+const HUEP = [0, 2, 3, 5, 6, 4, 1, 7];
 const MOTC = [226, 228, 236];
 // the board: dark, a little warmer where the light box sits under its middle
 const BG = new Uint8Array(NPX * 3);
@@ -550,11 +551,11 @@ function drawGear(s, i, FB, land) {
   let hot = 0;
   if (comp >= 0 && s.jam[comp] && s.st[i] === 0) {
     const pulse = (sinq((s.ph3 / 976563) | 0) + 16384) >> 7; // 0..256
-    hot = s.ring[i] && !mot ? 170 + ((pulse * 80) >> 8) : 0;
+    hot = s.ring[i] && !mot ? 200 + ((pulse * 56) >> 8) : 0;
   }
   if (comp < 0 && s.st[i] === 0 && !mot) lvF = (lvF * 200) >> 8;
   if (hot) {
-    cr = cr + (((255 - cr) * hot) >> 8); cg = cg + (((70 - cg) * hot) >> 8); cb = cb + (((40 - cb) * hot) >> 8);
+    cr = cr + (((255 - cr) * hot) >> 8); cg = cg + (((36 - cg) * hot) >> 8); cb = cb + (((28 - cb) * hot) >> 8);
   }
   const om = land ? root + dep + 25 : root + dep + 1;
   for (let y = y0; y <= y1; y++) {
