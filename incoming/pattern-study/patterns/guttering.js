@@ -90,18 +90,20 @@ for (let c = 0; c <= NP; c++)
 const GLASS = [16, 60, 34];
 
 function newState() {
-  return {
+  const s = {
     H8: new Uint8Array(NPX), CL: new Uint8Array(NPX), FR: new Uint8Array(NPX),
     HB: new Int32Array(H), HW: new Int32Array(H), RHW: new Int32Array(H), SPD: new Int32Array(H), CT: new Int32Array(H), NY: new Int32Array(H),
     du: new Int32Array(MAXD), dy: new Int32Array(MAXD), dv: new Int32Array(MAXD), dt: new Int32Array(MAXD), dw: new Int32Array(MAXD),
     dc: new Uint8Array(MAXD), dl: new Uint8Array(MAXD),
     sx: new Int8Array(MAXS), sy: new Int16Array(MAXS), sc: new Uint8Array(MAXS), sh: new Uint8Array(MAXS),
-    FB: new Uint8Array(NPX * 3),
+    FB: new Uint8Array(NPX * 3), BG: new Uint8Array(2 * 1024 * 3),
     init: 0, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
     L: 0, top: LIP, ptop: 0, col: 1, last: 0, out: 0, ins: 0, flood: 0, wander: 0, spillT: 0, row: 0,
     ns: 0, sox: 0, soy: 0, svy: 0, slabT: 0, smoke: 0,
-    ph1: 0, ph2: 0, ph3: 0, q1: 0, q2: 0, q3: 0, chw: 0,
+    ph1: 0, ph2: 0, ph3: 0, q1: 0, q2: 0, q3: 0, chw: 0, tk: 0,
   };
+  s.FR.fill(128); // every LED starts dry
+  return s;
 }
 
 // The bottle's half-width on every row, Q8: a straight wine bottle at Belly -1, a round flask at 1, in between a blend.
@@ -146,7 +148,7 @@ function candleRows(s) {
     s.RHW[y] = hw ? (16777216 / hw) | 0 : 0;
   }
   // wax left on candle that has burned away goes with it
-  if (top > s.ptop) for (let p = s.ptop * W; p < top * W; p++) { s.H8[p] = 0; s.CL[p] = 0; s.FR[p] = 0; }
+  if (top > s.ptop) for (let p = s.ptop * W; p < top * W; p++) { s.H8[p] = 0; s.CL[p] = 0; s.FR[p] = (s.tk - 128) & 255; }
   s.ptop = top;
   s.top = top;
 }
@@ -160,7 +162,7 @@ function newCandle(s) {
   s.out = 0;
   s.flood = 0;
   s.ptop = 0;
-  for (let p = 0; p < LIP * W; p++) { s.H8[p] = 0; s.CL[p] = 0; s.FR[p] = 0; }
+  for (let p = 0; p < LIP * W; p++) { s.H8[p] = 0; s.CL[p] = 0; s.FR[p] = (s.tk - 128) & 255; }
   for (let i = 0; i < MAXD; i++) if (s.dl[i] && s.dy[i] < LIP * 256) s.dl[i] = 0;
 }
 
@@ -178,7 +180,7 @@ function lay(s, row, x, w, c, amt) {
     const v = s.H8[p] + a;
     s.H8[p] = v > 255 ? 255 : v;
     s.CL[p] = c;
-    s.FR[p] = 255;
+    s.FR[p] = s.tk & 255;
     used += a;
   }
   return used;
@@ -200,7 +202,7 @@ function blob(s, x, y, rx, ry, c, amt) {
       const v = s.H8[p] + ((amt * (e >> 8)) >> 8);
       s.H8[p] = v > 255 ? 255 : v;
       s.CL[p] = c;
-      s.FR[p] = 255;
+      s.FR[p] = s.tk & 255;
     }
   }
 }
@@ -257,7 +259,7 @@ function crack(s) {
         const q = yy * W + xx;
         if (!s.CL[q]) continue;
         s.sx[n] = xx - x; s.sy[n] = yy - y; s.sc[n] = s.CL[q]; s.sh[n] = s.H8[q];
-        s.H8[q] = 0; s.CL[q] = 0; s.FR[q] = 0;
+        s.H8[q] = 0; s.CL[q] = 0; s.FR[q] = (s.tk - 128) & 255;
         n++;
       }
     }
@@ -311,7 +313,8 @@ function tick(s) {
     const x = CX + ((s.du[i] * hw) >> 12);
     const xi = x >> 8, pp = (row + 1 < H ? row + 1 : row) * W;
     // a channel still warm from the drip before keeps this one liquid longer
-    s.dt[i] -= cool - ((cool * s.FR[pp + xi]) >> 9);
+    const ag = (s.tk - s.FR[pp + xi]) & 255;
+    s.dt[i] -= cool - ((cool * (ag < 128 ? 255 - 2 * ag : 0)) >> 9);
     if (s.dt[i] <= 0 || s.dv[i] < 150) { freeze(s, i); continue; }
     let v = (200 * s.dt[i]) >> 16;
     v = (v * s.SPD[row]) >> 8;
@@ -352,7 +355,7 @@ function tick(s) {
     crack(s);
     s.slabT = 900 + rndi(900);
   }
-  // old wax settles flatter, a row a tick; fresh wax loses its wet gloss
+  // old wax settles flatter, a row a tick
   const r0 = s.row;
   s.row = (r0 + 1) & 127;
   for (let p = r0 * W, e = p + W; p < e; p++) {
@@ -360,7 +363,10 @@ function tick(s) {
     if (r0 > BASE) { if (h) { const n = h - ((h + 15) >> 4); s.H8[p] = n; if (!n) s.CL[p] = 0; } }
     else if (h > FLOOR) s.H8[p] = h - ((h - FLOOR + 23) >> 4);
   }
-  for (let p = 0; p < NPX; p++) { const f = s.FR[p]; if (f) s.FR[p] = f > 2 ? f - 2 : 0; }
+  // each LED's wetness is the tick it was laid, and wet wax dries in 128 ticks; two rows a tick mark the dry ones dry again so no stamp comes round
+  const tk = s.tk;
+  for (let p = ((tk * 2) & 127) * W, e = p + 2 * W; p < e; p++) if (((tk - s.FR[p]) & 255) >= 128) s.FR[p] = (tk - 128) & 255;
+  s.tk = (tk + 1) & 1073741823;
 }
 
 export function setup(params) {
@@ -416,34 +422,40 @@ export function draw(display, params) {
   const fy = s.top * 256 - 760;
   const flick = 230 + ((sinq((s.ph2 / 976563) | 0) * 26) >> 14) + ((sinq((s.ph3 / 976563) | 0) * 20) >> 14) + (gv >> 1);
   const glow = (lit * flick) >> 8;
+  // the room's and the table's light by distance from the flame, this frame
+  const BG = s.BG;
+  for (let i = 0; i < 1024; i++) {
+    const halo = (HALO[i] * glow) >> 8, q = i * 3, t = q + 3072;
+    BG[q] = (halo * 50) >> 8; BG[q + 1] = (halo * 28) >> 8; BG[q + 2] = (halo * 12) >> 8;
+    BG[t] = 26 + ((halo * 36) >> 8); BG[t + 1] = 14 + ((halo * 20) >> 8); BG[t + 2] = 7 + ((halo * 7) >> 8);
+  }
   for (let y = 0; y < H; y++) {
     const hw = s.HW[y], rhw = s.RHW[y];
     const cand = y < LIP;
     const ct = s.CT[y], nyb = cand ? 0 : s.NY[y];
     const dyf = ((y * 256 + 128 - fy) >> 8);
+    const bgo = y > BASE ? 3072 : 0;
     for (let x = 0; x < W; x++) {
       const p = y * W + x, q = p * 3;
       const off = x * 256 + 128 - CX;
       const ddx = (x * 256 + 128 - fx) >> 8;
       let d2 = (ddx * ddx + dyf * dyf) >> 2;
       if (d2 > 1023) d2 = 1023;
-      const halo = (HALO[d2] * glow) >> 8;
-      // the room behind, or the table
-      let br, bg, bb;
-      if (y > BASE) { br = 26 + ((halo * 36) >> 8); bg = 14 + ((halo * 20) >> 8); bb = 7 + ((halo * 7) >> 8); }
-      else { br = (halo * 50) >> 8; bg = (halo * 28) >> 8; bb = (halo * 12) >> 8; }
-      let r = br, gg = bg, b = bb;
       const ao = off < 0 ? -off : off;
       if (hw && ao < hw + 128) {
+        const halo = (HALO[d2] * glow) >> 8;
         let nx = (off * rhw) >> 16;
         if (nx > 256) nx = 256; if (nx < -256) nx = -256;
         nx = (nx * ct) >> 8;
         let ny = nyb;
         const h0 = s.H8[p];
+        let wv = 0;
         if (h0) {
           const hl = x > 0 ? s.H8[p - 1] : h0, hr = x < W - 1 ? s.H8[p + 1] : h0;
           const hu = y > 0 ? s.H8[p - W] : h0, hd = y < H - 1 ? s.H8[p + W] : h0;
           nx += (hr - hl) * 2; ny += (hd - hu) * 2;
+          const ag = (s.tk - s.FR[p]) & 255;
+          wv = ag < 128 ? 255 - 2 * ag : 0;
         }
         if (nx > 240) nx = 240; if (nx < -240) nx = -240;
         if (ny > 240) ny = 240; if (ny < -240) ny = -240;
@@ -466,10 +478,10 @@ export function draw(display, params) {
           sr = RAMP[k] + sp; sg = RAMP[k + 1] + sp; sb = RAMP[k + 2] + sp;
           if (h0) {
             // wet wax is darker and glassy until it sets
-            let sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (s.FR[p] >> 5);
+            let sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (wv >> 5);
             sh2 = sh2 < 0 ? 0 : sh2 > 63 ? 63 : sh2;
             const k2 = (s.CL[p] * 64 + sh2) * 3;
-            const sp2 = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * s.FR[p]) >> 7);
+            const sp2 = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * wv) >> 7);
             sr = RAMP[k2] + sp2; sg = RAMP[k2 + 1] + sp2; sb = RAMP[k2 + 2] + sp2;
           }
         } else {
@@ -478,11 +490,11 @@ export function draw(display, params) {
           const spg = SPG[hv];
           gr += spg + ((fl * 40) >> 8); ggr += spg + ((fl * 34) >> 8); gb += spg + ((fl * 14) >> 8);
           if (h0) {
-            let sh = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (s.FR[p] >> 5);
+            let sh = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (wv >> 5);
             sh = sh < 0 ? 0 : sh > 63 ? 63 : sh;
             const k = (s.CL[p] * 64 + sh) * 3;
             const al = h0 >= 48 ? 256 : (h0 * 16) / 3 | 0;
-            const sp = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * s.FR[p]) >> 7);
+            const sp = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * wv) >> 7);
             sr = ((RAMP[k] * al + gr * (256 - al)) >> 8) + sp;
             sg = ((RAMP[k + 1] * al + ggr * (256 - al)) >> 8) + sp;
             sb = ((RAMP[k + 2] * al + gb * (256 - al)) >> 8) + sp;
@@ -490,22 +502,36 @@ export function draw(display, params) {
         }
         // the edge LEDs are partly bottle, partly room
         const cov = ao <= hw - 128 ? 256 : hw + 128 - ao;
-        r = (sr * cov + r * (256 - cov)) >> 8;
-        gg = (sg * cov + gg * (256 - cov)) >> 8;
-        b = (sb * cov + b * (256 - cov)) >> 8;
-      } else if (y > BASE && s.H8[p]) {
+        if (cov < 256) {
+          const bq = bgo + d2 * 3, ic = 256 - cov;
+          sr = (sr * cov + BG[bq] * ic) >> 8;
+          sg = (sg * cov + BG[bq + 1] * ic) >> 8;
+          sb = (sb * cov + BG[bq + 2] * ic) >> 8;
+        }
+        FB[q] = sr > 255 ? 255 : sr; FB[q + 1] = sg > 255 ? 255 : sg; FB[q + 2] = sb > 255 ? 255 : sb;
+        display.setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
+        continue;
+      }
+      // the room behind, or the table
+      const bq = bgo + d2 * 3;
+      let r = BG[bq], gg = BG[bq + 1], b = BG[bq + 2];
+      if (y > BASE && s.H8[p]) {
         // a puddle on the table
         const h0 = s.H8[p];
-        const sh = 12 + ((halo * 30) >> 8) - (s.FR[p] >> 5);
+        const halo = (HALO[d2] * glow) >> 8;
+        const ag = (s.tk - s.FR[p]) & 255;
+        const sh = 12 + ((halo * 30) >> 8) - ((ag < 128 ? 255 - 2 * ag : 0) >> 5);
         const k = (s.CL[p] * 64 + (sh < 0 ? 0 : sh > 63 ? 63 : sh)) * 3;
         const al = h0 >= 40 ? 256 : h0 * 6;
         r = (RAMP[k] * al + r * (256 - al)) >> 8;
         gg = (RAMP[k + 1] * al + gg * (256 - al)) >> 8;
         b = (RAMP[k + 2] * al + b * (256 - al)) >> 8;
       }
-      FB[q] = r > 255 ? 255 : r; FB[q + 1] = gg > 255 ? 255 : gg; FB[q + 2] = b > 255 ? 255 : b;
+      FB[q] = r; FB[q + 1] = gg; FB[q + 2] = b;
+      display.setPixel(x, y, r, gg, b);
     }
   }
+  // what follows lies on top, and sends again only the LEDs it touches
   // the falling plate: its own colours, darker on its broken underside
   if (s.ns) {
     const ox = s.sox >> 8, oy = s.soy >> 8;
@@ -516,6 +542,7 @@ export function draw(display, params) {
       const kk = (s.sc[k] * 64 + (sh > 63 ? 63 : sh)) * 3;
       const q = (y * W + x) * 3;
       FB[q] = RAMP[kk]; FB[q + 1] = RAMP[kk + 1]; FB[q + 2] = RAMP[kk + 2];
+      display.setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
     }
   }
   // the flame: a white core in a yellow teardrop with an orange skin and a blue root
@@ -553,6 +580,7 @@ export function draw(display, params) {
         const q = (y * W + x) * 3;
         const cr = FB[q] + ((v * ar) >> 8), cg = FB[q + 1] + ((v * ag) >> 8), cb = FB[q + 2] + ((v * ab) >> 8);
         FB[q] = cr > 255 ? 255 : cr; FB[q + 1] = cg > 255 ? 255 : cg; FB[q + 2] = cb > 255 ? 255 : cb;
+        display.setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
       }
     }
   }
@@ -572,12 +600,8 @@ export function draw(display, params) {
         FB[q] = FB[q] + c > 255 ? 255 : FB[q] + c;
         FB[q + 1] = FB[q + 1] + c > 255 ? 255 : FB[q + 1] + c;
         FB[q + 2] = FB[q + 2] + c > 255 ? 255 : FB[q + 2] + c;
+        display.setPixel(xx, y, FB[q], FB[q + 1], FB[q + 2]);
       }
     }
   }
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const q = (y * W + x) * 3;
-      display.setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
-    }
 }

@@ -11,15 +11,19 @@
 //
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. The crust is three bytes an LED (thickness,
-// colour, how wet it still is). The wax moves 30 times a second: at most 48
+// colour, and the tick it was laid, which says how wet it still is without a
+// pass over every LED to dry it). The wax moves 30 times a second: at most 48
 // drips, each lays one round-sectioned band on every row it crosses and reads
 // the crust two LEDs either side of it below; a drip that freezes lays a bead.
-// One row of crust settles each tick. A frame shades each LED of the bottle
-// from the bottle's own normal (a per-row reciprocal, no division per LED),
-// the crust's four neighbours and the flame's light by squared distance, with
-// three table reads for the light and one for the colour; the flame is drawn
-// in its own box. No libm call runs after setup(), nothing is allocated after
-// it, and the four big buffers come from PFMem.
+// One row of crust settles each tick and two rows have old stamps marked dry.
+// A frame first builds the room's light for the 1024 distances from the flame,
+// so an LED of room is three table reads. An LED of bottle is shaded from the
+// bottle's own normal (a per-row reciprocal, no division per LED), the crust's
+// four neighbours and the flame's light, with three table reads for the light
+// and one for the colour, and only the edge LEDs mix in the room. Each LED is
+// sent once; the flame, a falling plate and smoke send again the few they
+// touch. No libm call runs after setup(), nothing is allocated after it, and
+// the four big buffers come from PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -88,7 +92,8 @@ static int init = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t L = 0, top = LIP, ptop = 0, col = 1, last = 0, out = 0, ins = 0, flood = 0, wander = 0, spillT = 0, rowN = 0;
 static int32_t ns = 0, sox = 0, soy = 0, svy = 0, slabT = 0, smoke = 0;
-static int32_t ph1 = 0, ph2 = 0, ph3 = 0, q1 = 0, q2 = 0, q3 = 0, chw = 0;
+static int32_t ph1 = 0, ph2 = 0, ph3 = 0, q1 = 0, q2 = 0, q3 = 0, chw = 0, tk = 0;
+static uint8_t BG[2 * 1024 * 3];
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
@@ -182,7 +187,7 @@ static void candleRows() {
     for (int p = ptop * W; p < tp * W; p++) {
       H8[p] = 0;
       CL[p] = 0;
-      FR[p] = 0;
+      FR[p] = (uint8_t)((tk - 128) & 255);
     }
   ptop = tp;
   top = tp;
@@ -200,7 +205,7 @@ static void newCandle() {
   for (int p = 0; p < LIP * W; p++) {
     H8[p] = 0;
     CL[p] = 0;
-    FR[p] = 0;
+    FR[p] = (uint8_t)((tk - 128) & 255);
   }
   for (int i = 0; i < MAXD; i++)
     if (dl[i] && dyy[i] < LIP * 256) dl[i] = 0;
@@ -220,7 +225,7 @@ static int32_t lay(int row, int32_t x, int32_t w, int32_t c, int32_t amt) {
     const int32_t v = H8[p] + a;
     H8[p] = (uint8_t)(v > 255 ? 255 : v);
     CL[p] = (uint8_t)c;
-    FR[p] = 255;
+    FR[p] = (uint8_t)(tk & 255);
     used += a;
   }
   return used;
@@ -242,7 +247,7 @@ static void blob(int32_t x, int32_t y, int32_t rx, int32_t ry, int32_t c, int32_
       const int32_t v = H8[p] + ((amt * (e >> 8)) >> 8);
       H8[p] = (uint8_t)(v > 255 ? 255 : v);
       CL[p] = (uint8_t)c;
-      FR[p] = 255;
+      FR[p] = (uint8_t)(tk & 255);
     }
   }
 }
@@ -307,7 +312,7 @@ static void crack() {
         sh[n] = H8[q];
         H8[q] = 0;
         CL[q] = 0;
-        FR[q] = 0;
+        FR[q] = (uint8_t)((tk - 128) & 255);
         n++;
       }
     }
@@ -381,7 +386,8 @@ static void tick() {
     const int32_t xi = x >> 8;
     const int pp = (row + 1 < H ? row + 1 : row) * W;
     // a channel still warm from the drip before keeps this one liquid longer
-    dtt[i] -= cool - ((cool * FR[pp + xi]) >> 9);
+    const int32_t ag = (tk - FR[pp + xi]) & 255;
+    dtt[i] -= cool - ((cool * (ag < 128 ? 255 - 2 * ag : 0)) >> 9);
     if (dtt[i] <= 0 || dv[i] < 150) {
       freeze(i);
       continue;
@@ -430,7 +436,7 @@ static void tick() {
     crack();
     slabT = 900 + rndi(900);
   }
-  // old wax settles flatter, a row a tick; fresh wax loses its wet gloss
+  // old wax settles flatter, a row a tick
   const int r0 = rowN;
   rowN = (r0 + 1) & 127;
   for (int p = r0 * W, e = p + W; p < e; p++) {
@@ -445,10 +451,10 @@ static void tick() {
       H8[p] = (uint8_t)(h - ((h - FLOOR + 23) >> 4));
     }
   }
-  for (int p = 0; p < NPX; p++) {
-    const int32_t f = FR[p];
-    if (f) FR[p] = (uint8_t)(f > 2 ? f - 2 : 0);
-  }
+  // each LED's wetness is the tick it was laid, and wet wax dries in 128 ticks; two rows a tick mark the dry ones dry again so no stamp comes round
+  for (int p = ((tk * 2) & 127) * W, e = p + 2 * W; p < e; p++)
+    if (((tk - FR[p]) & 255) >= 128) FR[p] = (uint8_t)((tk - 128) & 255);
+  tk = (tk + 1) & 1073741823;
 }
 
 static void reset() {
@@ -471,6 +477,7 @@ static void reset() {
   smoke = 0;
   ph1 = ph2 = ph3 = 0;
   q1 = q2 = q3 = 0;
+  tk = 0;
   chw = 0;
   k1 = 0;
   k2 = 512;
@@ -479,7 +486,7 @@ static void reset() {
   for (int i = 0; i < MAXD; i++) dl[i] = 0;
   if (H8) memset(H8, 0, NPX);
   if (CL) memset(CL, 0, NPX);
-  if (FR) memset(FR, 0, NPX);
+  if (FR) memset(FR, 128, NPX);  // every LED starts dry
 }
 
 void setup() {
@@ -556,42 +563,46 @@ void draw() {
   const int32_t fy = top * 256 - 760;
   const int32_t flick = 230 + ((sinq(ph2 / 976563) * 26) >> 14) + ((sinq(ph3 / 976563) * 20) >> 14) + (gv >> 1);
   const int32_t glow = (lit * flick) >> 8;
+  // the room's and the table's light by distance from the flame, this frame
+  for (int i = 0; i < 1024; i++) {
+    const int32_t halo = (HALO[i] * glow) >> 8;
+    const int q = i * 3, t = q + 3072;
+    BG[q] = (uint8_t)((halo * 50) >> 8);
+    BG[q + 1] = (uint8_t)((halo * 28) >> 8);
+    BG[q + 2] = (uint8_t)((halo * 12) >> 8);
+    BG[t] = (uint8_t)(26 + ((halo * 36) >> 8));
+    BG[t + 1] = (uint8_t)(14 + ((halo * 20) >> 8));
+    BG[t + 2] = (uint8_t)(7 + ((halo * 7) >> 8));
+  }
   for (int y = 0; y < H; y++) {
     const int32_t hw = HW[y], rhw = RHW[y];
     const bool cand = y < LIP;
     const int32_t ct = CT[y], nyb = cand ? 0 : NY[y];
     const int32_t dyf = (y * 256 + 128 - fy) >> 8;
+    const int bgo = y > BASE ? 3072 : 0;
     for (int x = 0; x < W; x++) {
       const int p = y * W + x, q = p * 3;
       const int32_t off = x * 256 + 128 - CX;
       const int32_t ddx = (x * 256 + 128 - fx) >> 8;
       int32_t d2 = (ddx * ddx + dyf * dyf) >> 2;
       if (d2 > 1023) d2 = 1023;
-      const int32_t halo = (HALO[d2] * glow) >> 8;
-      // the room behind, or the table
-      int32_t r, gg, b;
-      if (y > BASE) {
-        r = 26 + ((halo * 36) >> 8);
-        gg = 14 + ((halo * 20) >> 8);
-        b = 7 + ((halo * 7) >> 8);
-      } else {
-        r = (halo * 50) >> 8;
-        gg = (halo * 28) >> 8;
-        b = (halo * 12) >> 8;
-      }
       const int32_t ao = off < 0 ? -off : off;
       if (hw && ao < hw + 128) {
+        const int32_t halo = (HALO[d2] * glow) >> 8;
         int32_t nx = (off * rhw) >> 16;
         if (nx > 256) nx = 256;
         if (nx < -256) nx = -256;
         nx = (nx * ct) >> 8;
         int32_t ny = nyb;
         const int32_t h0 = H8[p];
+        int32_t wv = 0;
         if (h0) {
           const int32_t hl = x > 0 ? H8[p - 1] : h0, hr = x < W - 1 ? H8[p + 1] : h0;
           const int32_t hu = y > 0 ? H8[p - W] : h0, hd = y < H - 1 ? H8[p + W] : h0;
           nx += (hr - hl) * 2;
           ny += (hd - hu) * 2;
+          const int32_t ag = (tk - FR[p]) & 255;
+          wv = ag < 128 ? 255 - 2 * ag : 0;
         }
         if (nx > 240) nx = 240;
         if (nx < -240) nx = -240;
@@ -618,10 +629,10 @@ void draw() {
           sb = RAMP[k + 2] + sp;
           if (h0) {
             // wet wax is darker and glassy until it sets
-            int32_t sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (FR[p] >> 5);
+            int32_t sh2 = 8 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (wv >> 5);
             sh2 = sh2 < 0 ? 0 : sh2 > 63 ? 63 : sh2;
             const int kk = (CL[p] * 64 + sh2) * 3;
-            const int32_t sp2 = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * FR[p]) >> 7);
+            const int32_t sp2 = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * wv) >> 7);
             sr = RAMP[kk] + sp2;
             sg = RAMP[kk + 1] + sp2;
             sb = RAMP[kk + 2] + sp2;
@@ -634,11 +645,11 @@ void draw() {
           ggr += spg + ((fl * 34) >> 8);
           gb += spg + ((fl * 14) >> 8);
           if (h0) {
-            int32_t shd = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (FR[p] >> 5);
+            int32_t shd = 7 + ((dif * 24) >> 8) + ((fl * 30) >> 8) - (wv >> 5);
             shd = shd < 0 ? 0 : shd > 63 ? 63 : shd;
             const int k = (CL[p] * 64 + shd) * 3;
             const int32_t al = h0 >= 48 ? 256 : (h0 * 16) / 3;
-            const int32_t sp = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * FR[p]) >> 7);
+            const int32_t sp = ((SPW[hv] * 100) >> 8) + ((SPG[hv] * wv) >> 7);
             sr = ((RAMP[k] * al + gr * (256 - al)) >> 8) + sp;
             sg = ((RAMP[k + 1] * al + ggr * (256 - al)) >> 8) + sp;
             sb = ((RAMP[k + 2] * al + gb * (256 - al)) >> 8) + sp;
@@ -650,24 +661,41 @@ void draw() {
         }
         // the edge LEDs are partly bottle, partly room
         const int32_t cov = ao <= hw - 128 ? 256 : hw + 128 - ao;
-        r = (sr * cov + r * (256 - cov)) >> 8;
-        gg = (sg * cov + gg * (256 - cov)) >> 8;
-        b = (sb * cov + b * (256 - cov)) >> 8;
-      } else if (y > BASE && H8[p]) {
+        if (cov < 256) {
+          const int bq = bgo + d2 * 3;
+          const int32_t ic = 256 - cov;
+          sr = (sr * cov + BG[bq] * ic) >> 8;
+          sg = (sg * cov + BG[bq + 1] * ic) >> 8;
+          sb = (sb * cov + BG[bq + 2] * ic) >> 8;
+        }
+        FB[q] = c8(sr);
+        FB[q + 1] = c8(sg);
+        FB[q + 2] = c8(sb);
+        PFCanvas::setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
+        continue;
+      }
+      // the room behind, or the table
+      const int bq = bgo + d2 * 3;
+      int32_t r = BG[bq], gg = BG[bq + 1], b = BG[bq + 2];
+      if (y > BASE && H8[p]) {
         // a puddle on the table
         const int32_t h0 = H8[p];
-        const int32_t shd = 12 + ((halo * 30) >> 8) - (FR[p] >> 5);
+        const int32_t halo = (HALO[d2] * glow) >> 8;
+        const int32_t ag = (tk - FR[p]) & 255;
+        const int32_t shd = 12 + ((halo * 30) >> 8) - ((ag < 128 ? 255 - 2 * ag : 0) >> 5);
         const int k = (CL[p] * 64 + (shd < 0 ? 0 : shd > 63 ? 63 : shd)) * 3;
         const int32_t al = h0 >= 40 ? 256 : h0 * 6;
         r = (RAMP[k] * al + r * (256 - al)) >> 8;
         gg = (RAMP[k + 1] * al + gg * (256 - al)) >> 8;
         b = (RAMP[k + 2] * al + b * (256 - al)) >> 8;
       }
-      FB[q] = c8(r);
-      FB[q + 1] = c8(gg);
-      FB[q + 2] = c8(b);
+      FB[q] = (uint8_t)r;
+      FB[q + 1] = (uint8_t)gg;
+      FB[q + 2] = (uint8_t)b;
+      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)gg, (uint8_t)b);
     }
   }
+  // what follows lies on top, and sends again only the LEDs it touches
   // the falling plate: its own colours, darker on its broken underside
   if (ns) {
     const int32_t ox = sox >> 8, oy = soy >> 8;
@@ -680,6 +708,7 @@ void draw() {
       FB[q] = RAMP[kk];
       FB[q + 1] = RAMP[kk + 1];
       FB[q + 2] = RAMP[kk + 2];
+      PFCanvas::setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
     }
   }
   // the flame: a white core in a yellow teardrop with an orange skin and a blue root
@@ -731,6 +760,7 @@ void draw() {
         FB[q] = c8(FB[q] + ((v * ar) >> 8));
         FB[q + 1] = c8(FB[q + 1] + ((v * ag) >> 8));
         FB[q + 2] = c8(FB[q + 2] + ((v * ab) >> 8));
+        PFCanvas::setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
       }
     }
   }
@@ -750,14 +780,10 @@ void draw() {
         FB[q] = c8(FB[q] + c);
         FB[q + 1] = c8(FB[q + 1] + c);
         FB[q + 2] = c8(FB[q + 2] + c);
+        PFCanvas::setPixel(xx, y, FB[q], FB[q + 1], FB[q + 2]);
       }
     }
   }
-  for (int y = 0; y < H; y++)
-    for (int x = 0; x < W; x++) {
-      const int p = (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, FB[p], FB[p + 1], FB[p + 2]);
-    }
   PFCanvas::present();
 }
 }  // namespace Guttering
