@@ -69,6 +69,7 @@ static int32_t GB[257];
 static bool tabled = false;
 
 static uint8_t* G = nullptr;
+static uint8_t* SK = nullptr;
 static uint8_t* HT = nullptr;
 static uint8_t* MT = nullptr;
 static int32_t* FT = nullptr;
@@ -252,7 +253,9 @@ static void freeze(int c, int g) {
     const int nx = cx + NBX[j], ny = cy + NBY[j];
     if (nx < 0 || nx >= CW || ny < 0 || ny >= CH) continue;
     const int n = ny * CW + nx;
-    if (G[n] != 0 || HT[n] >= HOT) continue;
+    if (G[n] != 0) continue;
+    // warm liquid holds the front back, and freezes from this crystal once it cools
+    if (HT[n] >= HOT) { SK[n] = (uint8_t)g; continue; }
     int32_t arr = arrival(g, n);
     if (arr < now + step) arr = now + step;
     schedule(n, g, arr);
@@ -356,6 +359,7 @@ static void heat() {
     const int g = G[c];
     if (g != 0 && h >= MT[c]) {
       G[c] = 0;
+      SK[c] = 0;
       cnt[g]--;
       h = 255;
     }
@@ -363,14 +367,11 @@ static void heat() {
     if (G[c] != 0) fr++;
     else if (h < HOT) {
       liq++;
-      // a pocket of cool liquid with frost on three sides freezes from the frost around it
-      if (SB[c] == -1) {
+      const int k = SK[c];
+      if (k != 0) {
+        SK[c] = 0;
         const int x = c & 31;
-        const int gl = x > 0 ? G[c - 1] : 0, gr = x < 31 ? G[c + 1] : 0;
-        const int gu = c >= CW ? G[c - CW] : 0, gd = c < NC - CW ? G[c + CW] : 0;
-        if ((gl != 0 ? 1 : 0) + (gr != 0 ? 1 : 0) + (gu != 0 ? 1 : 0) + (gd != 0 ? 1 : 0) >= 3) {
-          schedule(c, gl != 0 ? gl : gr != 0 ? gr : gu, now + 2);
-        }
+        if ((x > 0 && G[c - 1] == k) || (x < 31 && G[c + 1] == k) || (c >= CW && G[c - CW] == k) || (c < NC - CW && G[c + CW] == k)) schedule(c, k, now + 2);
       }
     }
   }
@@ -384,9 +385,9 @@ static void tick() {
   front();
   if (nLiq >= 600 && touchT > 24) touchT = 24;
   if (--touchT <= 0) {
-    if (nLiq >= 48) {
+    if (nLiq >= 320) {
       touch(SEEDN[(k2 + 128) >> 8], 256);
-      touchT = 60 + rndi(150);
+      touchT = 90 + rndi(180);
     } else touchT = 12;
   }
   if (--knockT <= 0) {
@@ -399,11 +400,11 @@ static void tick() {
   if (k3 > 0 && nLiq >= 24 && rndi(23040) < k3) touch(1, 256);
 }
 
-static bool ready() { return G && HT && MT && FT && SA && SG && SB && NX && PV && TMP && P && D && SV && FF; }
+static bool ready() { return G && SK && HT && MT && FT && SA && SG && SB && NX && PV && TMP && P && D && SV && FF; }
 
 static void reset() {
   for (int c = 0; c < NC; c++) {
-    G[c] = 0; HT[c] = 0; MT[c] = 0; FT[c] = 0; SA[c] = 0; SG[c] = 0;
+    G[c] = 0; SK[c] = 0; HT[c] = 0; MT[c] = 0; FT[c] = 0; SA[c] = 0; SG[c] = 0;
     SB[c] = -1; NX[c] = 0; PV[c] = 0; TMP[c] = 0;
   }
   for (int i = 0; i < NPX; i++) { P[i] = 0; D[i] = 0; SV[i] = 0; FF[i] = 0; }
@@ -416,6 +417,7 @@ static void reset() {
 
 void setup() {
   if (!G) G = (uint8_t*)PFMem::alloc(NC);
+  if (!SK) SK = (uint8_t*)PFMem::alloc(NC);
   if (!HT) HT = (uint8_t*)PFMem::alloc(NC);
   if (!MT) MT = (uint8_t*)PFMem::alloc(NC);
   if (!FT) FT = (int32_t*)PFMem::alloc(NC * sizeof(int32_t));
@@ -475,7 +477,7 @@ void update(float dt, const InputFrame& input) {
     thOn = 0;
     thT = 9999;
     for (int t = 0; t < 240 && nLiq < 700; t++) { touchT = 99; tick(); }
-    thT = 300 + rndi(150);
+    thT = 90 + rndi(60);
     touchT = 30;
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);

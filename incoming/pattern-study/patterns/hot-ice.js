@@ -111,7 +111,7 @@ function newState() {
   return {
     init: 0, acc: 0, now: 0,
     k1: 0, k2: 512, k3: 0, k4: 15,
-    G: new Uint8Array(NC), HT: new Uint8Array(NC), MT: new Uint8Array(NC), FT: new Int32Array(NC),
+    G: new Uint8Array(NC), SK: new Uint8Array(NC), HT: new Uint8Array(NC), MT: new Uint8Array(NC), FT: new Int32Array(NC),
     SA: new Int32Array(NC), SG: new Uint8Array(NC), SB: new Int16Array(NC).fill(-1),
     NX: new Int16Array(NC), PV: new Int16Array(NC), TMP: new Int16Array(NC), HD: new Int16Array(NBK).fill(-1),
     P: new Uint16Array(NPX), D: new Uint8Array(NPX), SV: new Uint8Array(NPX), FF: new Uint8Array(NPX), lk: -999,
@@ -218,7 +218,9 @@ function freeze(s, c, g) {
     const nx = cx + NBX[j], ny = cy + NBY[j];
     if (nx < 0 || nx >= CW || ny < 0 || ny >= CH) continue;
     const n = ny * CW + nx;
-    if (s.G[n] !== 0 || s.HT[n] >= HOT) continue;
+    if (s.G[n] !== 0) continue;
+    // warm liquid holds the front back, and freezes from this crystal once it cools
+    if (s.HT[n] >= HOT) { s.SK[n] = g; continue; }
     let arr = arrival(s, g, n);
     if (arr < s.now + step) arr = s.now + step;
     schedule(s, n, g, arr);
@@ -321,6 +323,7 @@ function heat(s) {
     const g = s.G[c];
     if (g !== 0 && h >= s.MT[c]) {
       s.G[c] = 0;
+      s.SK[c] = 0;
       s.cnt[g]--;
       h = 255;
     }
@@ -328,14 +331,11 @@ function heat(s) {
     if (s.G[c] !== 0) fr++;
     else if (h < HOT) {
       liq++;
-      // a pocket of cool liquid with frost on three sides freezes from the frost around it
-      if (s.SB[c] === -1) {
+      const k = s.SK[c];
+      if (k !== 0) {
+        s.SK[c] = 0;
         const x = c & 31;
-        const gl = x > 0 ? s.G[c - 1] : 0, gr = x < 31 ? s.G[c + 1] : 0;
-        const gu = c >= CW ? s.G[c - CW] : 0, gd = c < NC - CW ? s.G[c + CW] : 0;
-        if ((gl !== 0 ? 1 : 0) + (gr !== 0 ? 1 : 0) + (gu !== 0 ? 1 : 0) + (gd !== 0 ? 1 : 0) >= 3) {
-          schedule(s, c, gl !== 0 ? gl : gr !== 0 ? gr : gu, s.now + 2);
-        }
+        if ((x > 0 && s.G[c - 1] === k) || (x < 31 && s.G[c + 1] === k) || (c >= CW && s.G[c - CW] === k) || (c < NC - CW && s.G[c + CW] === k)) schedule(s, c, k, s.now + 2);
       }
     }
   }
@@ -349,9 +349,9 @@ function tick(s) {
   front(s);
   if (s.nLiq >= 600 && s.touchT > 24) s.touchT = 24;
   if (--s.touchT <= 0) {
-    if (s.nLiq >= 48) {
+    if (s.nLiq >= 320) {
       touch(s, SEEDN[(s.k2 + 128) >> 8], 256);
-      s.touchT = 60 + rndi(150);
+      s.touchT = 90 + rndi(180);
     } else s.touchT = 12;
   }
   if (--s.knockT <= 0) {
@@ -400,7 +400,7 @@ export function update(dt, input, params) {
     s.thOn = 0;
     s.thT = 9999;
     for (let t = 0; t < 240 && s.nLiq < 700; t++) { s.touchT = 99; tick(s); }
-    s.thT = 300 + rndi(150);
+    s.thT = 90 + rndi(60);
     s.touchT = 30;
   }
   let us = Math.round(dt * 1e6);
