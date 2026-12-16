@@ -142,7 +142,7 @@ function link(s, c, b) {
   s.HD[b] = c;
   s.SB[c] = b;
 }
-// put cell c on crystal g's front at tick arr, unless a front reaches it sooner;
+// put cell c on crystal g's front at time arr, in sixteenths of a tick, unless a front reaches it sooner;
 // SB is the cell's bucket, -1 when it is not waiting and -2 while this tick's list is walked
 function schedule(s, c, g, arr) {
   const sb = s.SB[c];
@@ -155,21 +155,22 @@ function schedule(s, c, g, arr) {
   s.SG[c] = g;
   s.gq[g]++;
   if (sb === -2) return;
-  const due = arr - s.now > NBK - 1 ? s.now + NBK - 1 : arr;
+  let due = arr >> 4;
+  if (due < s.now) due = s.now;
+  if (due - s.now > NBK - 1) due = s.now + NBK - 1;
   link(s, c, due & (NBK - 1));
 }
 
-// the tick crystal g's front reaches cell c in open liquid: round, with the leading needles ahead
-function arrival(s, g, c) {
-  const dx = (((c & 31) * 2 + 1) << 4) - s.gx[g], dy = (((c >> 5) * 2 + 1) << 4) - s.gy[g];
-  const d = isqrt(dx * dx + dy * dy);
+// the time crystal g's needle takes to grow a step at (dx, dy) from its start, d from it, Q8 of the round
+// front's: most needles a little faster, a few far faster
+function lead(s, g, dx, dy, d) {
   const a = (ang(dx, dy) + s.go[g]) & 4095;
   const dl = d >> 4;
-  const l = LV[dl > 255 ? 255 : dl];
+  // a needle keeps the lead of the bundle it split from, so a fast bundle shoots out as one arm
+  const lv = LV[dl > 255 ? 255 : dl];
+  const l = lv < 3 ? lv : 3;
   const k = (a * nk(l, s.k1)) >> 12;
-  const hv = hsh((s.gh[g] + l * 7919) >>> 0, k) & 255;
-  const kf = 256 - ((s.ga[g] * LEAD[hv]) >> 8);
-  return s.t0[g] + idiv(d * kf, s.gv[g] * 16);
+  return 256 - ((s.ga[g] * LEAD[hsh((s.gh[g] + l * 7919) >>> 0, k) & 255]) >> 8);
 }
 
 // a frozen LED's needle: its shade, 136 to 255, and where across the needle it lies, 0 to 255
@@ -213,7 +214,9 @@ function freeze(s, c, g) {
     const k = (a * nk(l, s.k1)) >> 12;
     s.MT[c] = 150 + ((hsh((s.gh[g] + l * 7919) >>> 0, k) & 127) * 105 >> 7);
   }
-  const step = s.gv[g] >= 512 ? 1 : idiv(512 + s.gv[g] - 1, s.gv[g]);
+  // a cell's front time is the later of the round front's and this cell's plus the hop along its needle
+  const ho = idiv(8192, s.gv[g]), hd = idiv(11584, s.gv[g]);
+  const t0 = s.t0[g] << 4, sa = s.SA[c];
   for (let j = 0; j < 8; j++) {
     const nx = cx + NBX[j], ny = cy + NBY[j];
     if (nx < 0 || nx >= CW || ny < 0 || ny >= CH) continue;
@@ -221,28 +224,36 @@ function freeze(s, c, g) {
     if (s.G[n] !== 0) continue;
     // warm liquid holds the front back, and freezes from this crystal once it cools
     if (s.HT[n] >= HOT) { s.SK[n] = g; continue; }
-    let arr = arrival(s, g, n);
-    if (arr < s.now + step) arr = s.now + step;
+    const dx = ((nx * 2 + 1) << 4) - s.gx[g], dy = ((ny * 2 + 1) << 4) - s.gy[g];
+    const d = isqrt(dx * dx + dy * dy);
+    const kf = lead(s, g, dx, dy, d);
+    let arr = t0 + idiv(d * kf, s.gv[g]);
+    const hop = sa + (((j < 4 ? ho : hd) * kf) >> 8);
+    if (arr < hop) arr = hop;
     schedule(s, n, g, arr);
   }
 }
 
-// the cells whose tick has come
+// the cells whose tick has come, and any a fast front reaches within the same tick
 function front(s) {
   const b = s.now & (NBK - 1);
-  let n = 0;
-  for (let c = s.HD[b]; c >= 0; c = s.NX[c]) { s.TMP[n++] = c; s.SB[c] = -2; }
-  s.HD[b] = -1;
-  for (let j = 0; j < n; j++) {
-    const c = s.TMP[j];
-    s.SB[c] = -1;
-    const g = s.SG[c];
-    if (s.SA[c] > s.now) {
-      const due = s.SA[c] - s.now > NBK - 1 ? s.now + NBK - 1 : s.SA[c];
-      link(s, c, due & (NBK - 1));
-    } else {
-      s.gq[g]--;
-      if (s.G[c] === 0 && s.HT[c] < HOT) freeze(s, c, g);
+  for (;;) {
+    let n = 0;
+    for (let c = s.HD[b]; c >= 0; c = s.NX[c]) { s.TMP[n++] = c; s.SB[c] = -2; }
+    if (n === 0) break;
+    s.HD[b] = -1;
+    for (let j = 0; j < n; j++) {
+      const c = s.TMP[j];
+      s.SB[c] = -1;
+      const g = s.SG[c];
+      if ((s.SA[c] >> 4) > s.now) {
+        let due = s.SA[c] >> 4;
+        if (due - s.now > NBK - 1) due = s.now + NBK - 1;
+        link(s, c, due & (NBK - 1));
+      } else {
+        s.gq[g]--;
+        if (s.G[c] === 0 && s.HT[c] < HOT) freeze(s, c, g);
+      }
     }
   }
 }
@@ -252,9 +263,9 @@ function speed(k3) {
   return k3 <= 0 ? 96 + (((k3 + 256) * 288) >> 8) : 384 + ((k3 * 768) >> 8);
 }
 function leadAmp(k1, k3) {
-  const base = 64 + (((k3 + 256) * 96) >> 9);
+  const base = 96 + (((k3 + 256) * 128) >> 9);
   const a = (base * (256 - ((k1 * 96) >> 8))) >> 8;
-  return a > 200 ? 200 : a;
+  return a > 224 ? 224 : a;
 }
 
 // a crystal starts in cell c after delay ticks, its front at vm/256 of the usual speed
@@ -273,7 +284,7 @@ function seed(s, c, delay, vm) {
   s.ga[g] = leadAmp(s.k1, s.k3);
   s.gh[g] = rnd32();
   s.go[g] = rndi(4096);
-  schedule(s, c, g, s.now + 1 + delay);
+  schedule(s, c, g, (s.now + 1 + delay) << 4);
 }
 
 // n crystals at cool liquid cells, the first now and the rest a moment later
@@ -335,7 +346,7 @@ function heat(s) {
       if (k !== 0) {
         s.SK[c] = 0;
         const x = c & 31;
-        if ((x > 0 && s.G[c - 1] === k) || (x < 31 && s.G[c + 1] === k) || (c >= CW && s.G[c - CW] === k) || (c < NC - CW && s.G[c + CW] === k)) schedule(s, c, k, s.now + 2);
+        if ((x > 0 && s.G[c - 1] === k) || (x < 31 && s.G[c + 1] === k) || (c >= CW && s.G[c - CW] === k) || (c < NC - CW && s.G[c + CW] === k)) schedule(s, c, k, (s.now + 2) << 4);
       }
     }
   }

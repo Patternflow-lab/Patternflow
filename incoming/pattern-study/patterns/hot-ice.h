@@ -177,7 +177,7 @@ static void link(int c, int b) {
   HD[b] = (int16_t)c;
   SB[c] = (int16_t)b;
 }
-// put cell c on crystal g's front at tick arr, unless a front reaches it sooner;
+// put cell c on crystal g's front at time arr, in sixteenths of a tick, unless a front reaches it sooner;
 // SB is the cell's bucket, -1 when it is not waiting and -2 while this tick's list is walked
 static void schedule(int c, int g, int32_t arr) {
   const int sb = SB[c];
@@ -190,21 +190,22 @@ static void schedule(int c, int g, int32_t arr) {
   SG[c] = (uint8_t)g;
   gq[g]++;
   if (sb == -2) return;
-  const int32_t due = arr - now > NBK - 1 ? now + NBK - 1 : arr;
+  int32_t due = arr >> 4;
+  if (due < now) due = now;
+  if (due - now > NBK - 1) due = now + NBK - 1;
   link(c, due & (NBK - 1));
 }
 
-// the tick crystal g's front reaches cell c in open liquid: round, with the leading needles ahead
-static int32_t arrival(int g, int c) {
-  const int32_t dx = (((c & 31) * 2 + 1) << 4) - gx[g], dy = (((c >> 5) * 2 + 1) << 4) - gy[g];
-  const int32_t d = isqrt(dx * dx + dy * dy);
+// the time crystal g's needle takes to grow a step at (dx, dy) from its start, d from it, Q8 of the round
+// front's: most needles a little faster, a few far faster
+static inline int32_t lead(int g, int32_t dx, int32_t dy, int32_t d) {
   const int32_t a = (ang(dx, dy) + go[g]) & 4095;
   const int32_t dl = d >> 4;
-  const int32_t l = LV[dl > 255 ? 255 : dl];
+  // a needle keeps the lead of the bundle it split from, so a fast bundle shoots out as one arm
+  const int32_t lv = LV[dl > 255 ? 255 : dl];
+  const int32_t l = lv < 3 ? lv : 3;
   const int32_t k = (a * nk(l, k1)) >> 12;
-  const int32_t hv = (int32_t)(hsh(gh[g] + (uint32_t)(l * 7919), (uint32_t)k) & 255);
-  const int32_t kf = 256 - ((ga[g] * LEAD[hv]) >> 8);
-  return t0[g] + (d * kf) / (gv[g] * 16);
+  return 256 - ((ga[g] * LEAD[hsh(gh[g] + (uint32_t)(l * 7919), (uint32_t)k) & 255]) >> 8);
 }
 
 // a frozen LED's needle: its shade, 136 to 255, and where across the needle it lies, 0 to 255
@@ -248,7 +249,9 @@ static void freeze(int c, int g) {
     const int32_t k = (a * nk(l, k1)) >> 12;
     MT[c] = (uint8_t)(150 + (((int32_t)(hsh(gh[g] + (uint32_t)(l * 7919), (uint32_t)k) & 127) * 105) >> 7));
   }
-  const int32_t step = gv[g] >= 512 ? 1 : (512 + gv[g] - 1) / gv[g];
+  // a cell's front time is the later of the round front's and this cell's plus the hop along its needle
+  const int32_t ho = 8192 / gv[g], hd = 11584 / gv[g];
+  const int32_t tz = t0[g] << 4, sa = SA[c];
   for (int j = 0; j < 8; j++) {
     const int nx = cx + NBX[j], ny = cy + NBY[j];
     if (nx < 0 || nx >= CW || ny < 0 || ny >= CH) continue;
@@ -256,28 +259,36 @@ static void freeze(int c, int g) {
     if (G[n] != 0) continue;
     // warm liquid holds the front back, and freezes from this crystal once it cools
     if (HT[n] >= HOT) { SK[n] = (uint8_t)g; continue; }
-    int32_t arr = arrival(g, n);
-    if (arr < now + step) arr = now + step;
+    const int32_t dx = ((nx * 2 + 1) << 4) - gx[g], dy = ((ny * 2 + 1) << 4) - gy[g];
+    const int32_t d = isqrt(dx * dx + dy * dy);
+    const int32_t kf = lead(g, dx, dy, d);
+    int32_t arr = tz + (d * kf) / gv[g];
+    const int32_t hop = sa + (((j < 4 ? ho : hd) * kf) >> 8);
+    if (arr < hop) arr = hop;
     schedule(n, g, arr);
   }
 }
 
-// the cells whose tick has come
+// the cells whose tick has come, and any a fast front reaches within the same tick
 static void front() {
   const int b = now & (NBK - 1);
-  int n = 0;
-  for (int c = HD[b]; c >= 0; c = NX[c]) { TMP[n++] = (int16_t)c; SB[c] = -2; }
-  HD[b] = -1;
-  for (int j = 0; j < n; j++) {
-    const int c = TMP[j];
-    SB[c] = -1;
-    const int g = SG[c];
-    if (SA[c] > now) {
-      const int32_t due = SA[c] - now > NBK - 1 ? now + NBK - 1 : SA[c];
-      link(c, due & (NBK - 1));
-    } else {
-      gq[g]--;
-      if (G[c] == 0 && HT[c] < HOT) freeze(c, g);
+  for (;;) {
+    int n = 0;
+    for (int c = HD[b]; c >= 0; c = NX[c]) { TMP[n++] = (int16_t)c; SB[c] = -2; }
+    if (n == 0) break;
+    HD[b] = -1;
+    for (int j = 0; j < n; j++) {
+      const int c = TMP[j];
+      SB[c] = -1;
+      const int g = SG[c];
+      if ((SA[c] >> 4) > now) {
+        int32_t due = SA[c] >> 4;
+        if (due - now > NBK - 1) due = now + NBK - 1;
+        link(c, due & (NBK - 1));
+      } else {
+        gq[g]--;
+        if (G[c] == 0 && HT[c] < HOT) freeze(c, g);
+      }
     }
   }
 }
@@ -287,9 +298,9 @@ static inline int32_t speed(int32_t kk) {
   return kk <= 0 ? 96 + (((kk + 256) * 288) >> 8) : 384 + ((kk * 768) >> 8);
 }
 static inline int32_t leadAmp(int32_t ka, int32_t kb) {
-  const int32_t base = 64 + (((kb + 256) * 96) >> 9);
+  const int32_t base = 96 + (((kb + 256) * 128) >> 9);
   const int32_t a = (base * (256 - ((ka * 96) >> 8))) >> 8;
-  return a > 200 ? 200 : a;
+  return a > 224 ? 224 : a;
 }
 
 // a crystal starts in cell c after delay ticks, its front at vm/256 of the usual speed
@@ -308,7 +319,7 @@ static void seed(int c, int32_t delay, int32_t vm) {
   ga[g] = leadAmp(k1, k3);
   gh[g] = rnd32();
   go[g] = rndi(4096);
-  schedule(c, g, now + 1 + delay);
+  schedule(c, g, (now + 1 + delay) << 4);
 }
 
 // n crystals at cool liquid cells, the first now and the rest a moment later
@@ -371,7 +382,7 @@ static void heat() {
       if (k != 0) {
         SK[c] = 0;
         const int x = c & 31;
-        if ((x > 0 && G[c - 1] == k) || (x < 31 && G[c + 1] == k) || (c >= CW && G[c - CW] == k) || (c < NC - CW && G[c + CW] == k)) schedule(c, k, now + 2);
+        if ((x > 0 && G[c - 1] == k) || (x < 31 && G[c + 1] == k) || (c >= CW && G[c - CW] == k) || (c < NC - CW && G[c + CW] == k)) schedule(c, k, (now + 2) << 4);
       }
     }
   }
