@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Lawn Striping
 // Family:  lawnstripe
-// Idea:    Grass looks pale where it leans away from you and dark where it leans toward you, so a mower going up and down a lawn and laying each strip over the way it drives paints stripes with nothing but the grass itself, the next mowing crossing them weaves checks or diamonds, gusts ripple silver across the nap, clouds flatten the sheen as they pass, and the blades slowly stand back up so every pattern fades under the next.
+// Idea:    Grass looks pale where it leans away from you and dark where it leans toward you, so a mower going up and down a lawn and laying each strip over the way it drives paints stripes with nothing but the grass itself, the next mowing crossing them weaves checks or diamonds, the strip just cut shows paler for a minute, gusts ripple silver across the nap, clouds flatten the sheen as they pass, and the blades slowly stand back up so every pattern fades under the next.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,9 +14,9 @@
 // Knob 1: Plan. How each mowing crosses the last. At -1 it goes along the same line the other way round, half a stripe over, so the stripes swap light for dark; on the way to the opening the angle opens through a diagonal that cuts diamonds; at the opening, 0, it crosses at right angles and weaves checks; toward 1 the mower snakes, so the stripes come out as waves crossing waves.
 // Knob 2: Stripes. How many stripes span the lawn's width: four, six, eight at the opening, eleven, sixteen.
 // Knob 3: Roller. How hard the roller lays the grass. At -1 a light roller tips the blades only a little, so stripes are faint and the last few mowings show through each other as a plaid; at the opening the newest mowing leads and the last one still shows as checks; at 1 a heavy roller lays every strip flat and the newest stripes cover everything before them.
-// Knob 4: Clip. How long the grass is left. At -1 it is cut short: the stripes are faint and crisp and the gusts hardly ruffle it; at 1 it is left long, so the stripes are bold with soft edges, every blade leans its own way and the gusts roll big silver waves across.
+// Knob 4: Clip. How long the grass is left. At -1 it is cut short: the stripes are faint and crisp, the fresh cut shows straw-pale stems and the gusts hardly ruffle it; at 1 it is left long, so the stripes are bold with soft edges, every blade leans its own way and the gusts roll big silver waves across.
 //
-// The lawn. Each LED keeps the way its grass leans, a vector that is zero when the blades stand up. The light comes from the far side, so a blade leaning away shows its glossy face and one leaning toward you shows the dark side of its neighbours; the shade is the lean dotted with that direction, and the direction wanders slowly over minutes, so a stripe that was bold can fade while the cross stripes come up. The mower lays its strip toward the way it drives as it passes, without being seen; it takes a minute or so to do the lawn, waits, and starts the next mowing at the angle the plan gives. The blades stand back up over five or six minutes. Cat's paws, little gusts with ripples running through them, cross every few seconds; now and then a squall runs a broad silver wave over the whole lawn. Clouds drift over and dull the sheen where their shadow lies.
+// The lawn. Each LED keeps the way its grass leans, a vector that is zero when the blades stand up. The light comes from the far side, so a blade leaning away shows its glossy face and one leaning toward you shows the dark side of its neighbours; the shade is the lean dotted with that direction, and the direction wanders slowly over minutes, so a stripe that was bold can fade while the cross stripes come up. The mower lays its strip toward the way it drives as it passes, without being seen; the grass it has just cut is paler and yellower for about a minute, the cut tips and the clippings, so the strips it has done this mowing stand out from the rest. It takes a minute or so to do the lawn, waits, and starts the next mowing at the angle the plan gives. The blades stand back up over five or six minutes. Cat's paws, little gusts with ripples running through them, cross every few seconds; now and then a squall runs a broad silver wave over the whole lawn. Clouds drift over and dull the sheen where their shadow lies.
 //
 // The device twin, lawn-striping.h, draws the same frames: every number below is an integer, the tables are built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -90,6 +90,7 @@ function newState() {
   return {
     LX: new Int16Array(N), // how far and which way each LED's grass leans, Q12
     LY: new Int16Array(N),
+    FR: new Uint8Array(N), // how lately each LED's grass was cut, 255 just now
     init: 0,
     urem: 0, // microseconds not yet counted as a millisecond
     c1: 0, c2: 0, // the light's two slow clocks, ms
@@ -145,7 +146,7 @@ function startMow(s, first) {
 
 // lay the grass the mower passed over between local positions h0 and h1 of pass k
 function lay(s, h0, h1) {
-  const LX = s.LX, LY = s.LY;
+  const LX = s.LX, LY = s.LY, FR = s.FR;
   const dir = (s.k & 1) ? -s.dir0 : s.dir0;
   const vsum = s.vlo + s.vhi;
   const u0 = s.u0 + s.k * s.sw, sw = s.sw;
@@ -192,13 +193,17 @@ function lay(s, h0, h1) {
       const i = y * W + x;
       LX[i] += ((tx - LX[i]) * w) >> 12;
       LY[i] += ((ty - LY[i]) * w) >> 12;
+      const f = (tap * 255) >> 12;
+      if (f > FR[i]) FR[i] = f;
     }
   }
 }
 
 function standUp(s) {
-  const LX = s.LX, LY = s.LY;
+  const LX = s.LX, LY = s.LY, FR = s.FR;
   for (let i = 0; i < N; i++) {
+    const f = FR[i];
+    if (f) FR[i] = (f * 255) >> 8; // one step a quarter second, gone in about a minute
     let v = LX[i];
     if (v > 0) LX[i] = (v * 4093) >> 12;
     else if (v < 0) LX[i] = -((-v * 4093) >> 12);
@@ -384,12 +389,16 @@ export function update(dt, input, params) {
   step(s, us);
 }
 
+// grass cut in the last minute is paler and yellower: the cut tips, the
+// clippings and, the closer the cut, the pale stems under the leaves. Added on
+// top of the palette, by freshness in 64 steps.
+const FTR = new Uint8Array(64), FTG = new Uint8Array(64), FTB = new Uint8Array(64);
 const PX = new Int32Array(2 * W), PY = new Int32Array(2 * H), GS = new Int32Array(256);
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const s = params.st;
-  const LX = s.LX, LY = s.LY;
+  const LX = s.LX, LY = s.LY, FR = s.FR;
   const k4 = s.k4;
   // where the light comes from: the far side of the lawn, wandering over minutes
   const phi = 832 + ((sinq(((s.c1 * 1024) / 293000) | 0) * 96 + sinq((((s.c2 * 1024) / 431000) | 0) + 300) * 64) >> 14);
@@ -397,9 +406,16 @@ export function draw(display, params) {
   const gclip = 330 + (((k4 + 256) * 270) >> 9); // long grass shows its lean more
   const jit = 2 + (((k4 + 256) * 4) >> 9); // and every blade leans its own way more
   const gk = 128 + ((k4 + 256) >> 1); // and the gusts move it more
+  const ts = 96 + (((256 - k4) * 160) >> 9); // a short cut shows its stems
+  for (let k = 0; k < 64; k++) {
+    FTR[k] = (k * 40 * ts) >> 14;
+    FTG[k] = (k * 42 * ts) >> 14;
+    FTB[k] = (k * 10 * ts) >> 14;
+  }
 
   // how much of the lean shows, by how deep the cloud's shadow is
   for (let c = 0; c < 256; c++) GS[c] = (gclip * (96 + (((256 - c) * 160) >> 8))) >> 8;
+  const gs0 = GS[0];
   // clouds, as a soft blob each, separable in x and y
   for (let c = 0; c < 2; c++) {
     const irx = (65536 / (s.crx[c] * s.crx[c])) | 0, iry = (65536 / (s.cry[c] * s.cry[c])) | 0;
@@ -442,6 +458,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const Y = y * 256 + 128;
     const py0 = PY[y], py1 = PY[H + y];
+    const cloudy = (py0 | py1) !== 0;
     const inG = y >= gya && y <= gyb;
     const jr = (y & 63) * 64;
     for (let x = 0; x < W; x++) {
@@ -474,16 +491,22 @@ export function draw(display, params) {
       }
       // the sheen: the lean along the light
       let sh = (lx * Lx + ly * Ly) >> 14;
-      // sunlight left between the clouds
-      let cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
-      if (cl > 255) cl = 255;
-      sh = (sh * GS[cl]) >> 8;
+      // sunlight left between the clouds; a row no cloud reaches is in full sun
+      let g = gs0, row = 15 * 128;
+      if (cloudy) {
+        let cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
+        if (cl > 255) cl = 255;
+        g = GS[cl];
+        let l = (256 - cl) >> 4;
+        if (l > 15) l = 15;
+        row = l * 128;
+      }
+      sh = (sh * g) >> 8;
       let si = (sh + 4096) >> 6;
       si = si < 0 ? 0 : si > 127 ? 127 : si;
-      let l = (256 - cl) >> 4;
-      if (l > 15) l = 15;
-      const o = (l * 128 + si) * 3;
-      display.setPixel(x, y, PAL[o], PAL[o + 1], PAL[o + 2]);
+      const o = (row + si) * 3;
+      const fk = FR[i] >> 2;
+      display.setPixel(x, y, PAL[o] + FTR[fk], PAL[o + 1] + FTG[fk], PAL[o + 2] + FTB[fk]);
     }
   }
 }

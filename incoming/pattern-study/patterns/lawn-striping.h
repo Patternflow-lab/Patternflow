@@ -11,15 +11,17 @@
 //
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. Each LED keeps its grass's lean as two
-// 16-bit numbers in two buffers from PFMem. A step lays only the LEDs the
-// mower passed since the last one (a box a stripe wide and a few LEDs long),
-// and four times a second lets every blade stand up a little, two multiplies
-// an LED. A frame reads the lean, adds a blade's own lean from a hash (two
-// multiplies), the cat's paw and the squall where they are, takes the dot
-// product with the light (two multiplies), dims it by the clouds (two
-// multiplies from per-column and per-row tables) and reads the colour from a
-// 16 x 128 palette. No libm call runs after setup(), nothing is allocated
-// after it.
+// 16-bit numbers and how lately it was cut as a byte, in three buffers from
+// PFMem. A step lays only the LEDs the mower passed since the last one (a box
+// a stripe wide and a few LEDs long), and four times a second lets every blade
+// stand up a little, two multiplies an LED. A frame reads the lean, adds a
+// blade's own lean from a 64 x 64 table (two multiplies), the cat's paw and
+// the squall where they are, takes the dot product with the light (two
+// multiplies), dims it by the clouds on the rows a cloud reaches (two
+// multiplies from per-column and per-row tables), and reads the colour from a
+// 16 x 128 palette packed one word a colour, adding the fresh-cut tint as one
+// more word. About a million instructions a frame on the PC. No libm call
+// runs after setup(), nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -51,13 +53,15 @@ float clipK = 0.06f;
 
 static int16_t SIN[1024];
 static int16_t BUMP[257];
-static uint8_t PAL[16 * 128 * 3];
+static uint32_t PAL[16 * 128];  // r | g << 8 | b << 16
 static int32_t PX[2 * W], PY[2 * H], GS[256];
 static int8_t JX[64 * 64], JY[64 * 64];
 static bool tabled = false;
 
 static int16_t* LX = nullptr;
 static int16_t* LY = nullptr;
+static uint8_t* FR = nullptr;
+static uint32_t FT[64];  // the fresh-cut tint, packed like PAL; no channel carries
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
@@ -94,10 +98,12 @@ static void tables() {
       c[2] += cool;
       c[0] -= cool >> 1;
       const int32_t yl = (77 * c[0] + 150 * c[1] + 29 * c[2]) >> 8;
+      uint32_t p = 0;
       for (int j = 0; j < 3; j++) {
         const int32_t v = yl + (((c[j] - yl) * 170) >> 8);
-        PAL[(l * 128 + i) * 3 + j] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+        p |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << (8 * j);
       }
+      PAL[l * 128 + i] = p;
     }
   }
   tabled = true;
@@ -137,6 +143,7 @@ static void reset() {
   }
   if (LX) memset(LX, 0, N * sizeof(int16_t));
   if (LY) memset(LY, 0, N * sizeof(int16_t));
+  if (FR) memset(FR, 0, N);
 }
 
 // the spread of the panel along a direction (Q14 unit vector), Q8 LED
@@ -228,12 +235,16 @@ static void lay(int32_t h0, int32_t h1) {
       const int i = y * W + x;
       LX[i] = (int16_t)(LX[i] + (((tx - LX[i]) * w) >> 12));
       LY[i] = (int16_t)(LY[i] + (((ty - LY[i]) * w) >> 12));
+      const int32_t f = (tap * 255) >> 12;
+      if (f > FR[i]) FR[i] = (uint8_t)f;
     }
   }
 }
 
 static void standUp() {
   for (int i = 0; i < N; i++) {
+    const int32_t f = FR[i];
+    if (f) FR[i] = (uint8_t)((f * 255) >> 8);
     int32_t v = LX[i];
     if (v > 0) LX[i] = (int16_t)((v * 4093) >> 12);
     else if (v < 0) LX[i] = (int16_t)(-((-v * 4093) >> 12));
@@ -400,10 +411,11 @@ void setup() {
   if (!tabled) tables();
   if (!LX) LX = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
   if (!LY) LY = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
+  if (!FR) FR = (uint8_t*)PFMem::alloc(N);
   reset();
 }
 
-static bool ready() { return LX && LY; }
+static bool ready() { return LX && LY && FR; }
 
 static int32_t knob256(float v) { return v < -1.0f ? -256 : v > 1.0f ? 256 : PFMath::ifloor(v * 256.0f); }
 
@@ -440,8 +452,11 @@ void draw() {
   const int32_t gclip = 330 + (((k4 + 256) * 270) >> 9);
   const int32_t jit = 2 + (((k4 + 256) * 4) >> 9);
   const int32_t gk = 128 + ((k4 + 256) >> 1);
+  const int32_t ts = 96 + (((256 - k4) * 160) >> 9);
+  for (int32_t k = 0; k < 64; k++) FT[k] = (uint32_t)((k * 40 * ts) >> 14) | (uint32_t)((k * 42 * ts) >> 14) << 8 | (uint32_t)((k * 10 * ts) >> 14) << 16;
 
   for (int c = 0; c < 256; c++) GS[c] = (gclip * (96 + (((256 - c) * 160) >> 8))) >> 8;
+  const int32_t gs0 = GS[0];
   for (int c = 0; c < 2; c++) {
     const int32_t irx = 65536 / (crx[c] * crx[c]), iry = 65536 / (cry[c] * cry[c]);
     const int32_t rx16 = crx[c] * 16, ry16 = cry[c] * 16;
@@ -485,6 +500,7 @@ void draw() {
   for (int32_t y = 0; y < H; y++) {
     const int32_t Y = y * 256 + 128;
     const int32_t py0 = PY[y], py1 = PY[H + y];
+    const bool cloudy = (py0 | py1) != 0;
     const bool inG = y >= gya && y <= gyb;
     const int jr = (y & 63) * 64;
     for (int32_t x = 0; x < W; x++) {
@@ -515,15 +531,20 @@ void draw() {
         }
       }
       int32_t sh = (lx * Lx + ly * Ly) >> 14;
-      int32_t cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
-      if (cl > 255) cl = 255;
-      sh = (sh * GS[cl]) >> 8;
+      int32_t g = gs0, row = 15 * 128;
+      if (cloudy) {
+        int32_t cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
+        if (cl > 255) cl = 255;
+        g = GS[cl];
+        int32_t l = (256 - cl) >> 4;
+        if (l > 15) l = 15;
+        row = l * 128;
+      }
+      sh = (sh * g) >> 8;
       int32_t si = (sh + 4096) >> 6;
       si = si < 0 ? 0 : si > 127 ? 127 : si;
-      int32_t l = (256 - cl) >> 4;
-      if (l > 15) l = 15;
-      const int o = (l * 128 + si) * 3;
-      PFCanvas::setPixel(x, y, PAL[o], PAL[o + 1], PAL[o + 2]);
+      const uint32_t c = PAL[row + si] + FT[FR[i] >> 2];
+      PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
     }
   }
   PFCanvas::present();
