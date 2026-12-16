@@ -90,7 +90,7 @@ static int32_t seq = 0;
 static int init = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, nst = 0, alpha = 57;
 static int32_t L = 0, S = 0, P = 0, HS = 0;
-static int32_t deck = 0, phase = 0, waitT = 0, slipT = 0, sweepT = 0, busy = 0;
+static int32_t deck = 0, phase = 0, waitT = 0, slipT = 0, standT = 0, sweepT = 0, busy = 0;
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
@@ -324,7 +324,7 @@ static void release(int32_t i) {
     for (int d = -1; d <= 1; d += 2) {
       const int32_t j = sj[i] + d;
       if (j < 0 || j >= nst - sk[i]) continue;
-      if (rndi(256) < (((256 - g) * 150) >> 8)) {
+      if (rndi(256) < (((256 - g) * 240) >> 8)) {
         const int32_t side = (int32_t)(rnd32() & 1);
         const int32_t t = 4 + rndi(10);
         doom(slot(side, sk[i], j), t);
@@ -405,10 +405,27 @@ static void tick() {
       }
     }
   }
-  if (--slipT <= 0) {
-    const int32_t c = rndi(ns);
-    if (st[c] == 1 && kind[c] < 2) doom(c, 1);
-    slipT = ((300 + g * 4) * (110 - alpha)) / 53 + rndi(300);
+  int32_t upc = 0;
+  for (int i = 0; i < ns; i++)
+    if (st[i] == 1) upc++;
+  if (upc == ns)
+    standT++;
+  else
+    standT = 0;
+  const int32_t rate = ((alpha - 13) * (384 - g)) >> 8;
+  const int32_t fill = (upc << 8) / ns;
+  const int32_t thr = standT > 0 ? standT * rate * 27 : (fill * fill * rate) >> 7;
+  bool slip = (int32_t)(rnd32() >> 8) < thr;
+  if (slipT > 0 && --slipT == 0) slip = true;
+  if (slip) {
+    const int32_t c0 = rndi(ns);
+    for (int32_t q = 0; q < ns; q++) {
+      const int32_t c = (c0 + q) % ns;
+      if (st[c] == 1 && kind[c] < 2) {
+        doom(c, 1);
+        break;
+      }
+    }
   }
   for (int f = 0; f < MAXF; f++) {
     if (fs[f] == 1) {
@@ -609,7 +626,7 @@ static void reset() {
   L = S = P = HS = 0;
   ns = 0;
   seq = 0;
-  deck = phase = waitT = slipT = sweepT = busy = 0;
+  deck = phase = waitT = slipT = standT = sweepT = busy = 0;
   for (int i = 0; i < MAXSLOT; i++) {
     kind[i] = sk[i] = sj[i] = st[i] = col[i] = face[i] = paired[i] = 0;
     tm[i] = jg[i] = jp[i] = jx[i] = 0;

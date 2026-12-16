@@ -96,7 +96,7 @@ function newState() {
     fL: new Int32Array(MAXF), fS: new Int32Array(MAXF), fcol: new Int8Array(MAXF), fface: new Int8Array(MAXF),
     fseq: new Int32Array(MAXF), fph: new Int32Array(MAXF),
     seq: 0,
-    deck: 0, phase: 0, wait: 0, slipT: 0, sweepT: 0, busy: 0,
+    deck: 0, phase: 0, wait: 0, slipT: 0, standT: 0, sweepT: 0, busy: 0,
     BG: new Uint8Array(NPX * 3), FB: new Uint8Array(NPX * 3), ZB: new Int16Array(NPX),
   };
   background(s);
@@ -245,7 +245,7 @@ function release(s, i) {
     for (let d = -1; d <= 1; d += 2) {
       const j = s.sj[i] + d;
       if (j < 0 || j >= s.n - s.sk[i]) continue;
-      if (rndi(256) < ((256 - g) * 150) >> 8) {
+      if (rndi(256) < ((256 - g) * 240) >> 8) {
         const side = rnd32() & 1;
         const t = 4 + rndi(10);
         doom(s, slot(s, side, s.sk[i], j), t);
@@ -315,11 +315,23 @@ function tick(s) {
       }
     }
   }
-  // a foot slips now and then: the worse the grip and the wider the lean, the sooner
-  if (--s.slipT <= 0) {
-    const c = rndi(s.ns);
-    if (s.st[c] === 1 && s.kind[c] < 2) doom(s, c, 1);
-    s.slipT = (((300 + g * 4) * (110 - s.alpha)) / 53 | 0) + rndi(300);
+  // a foot slips now and then. While the hands are building, seldom, and the more of the house stands the likelier;
+  // once it is finished and the hands are off it, the longer it stands the likelier. The wider the lean and the worse the grip, the sooner.
+  let upc = 0;
+  for (let i = 0; i < s.ns; i++) if (s.st[i] === 1) upc++;
+  if (upc === s.ns) s.standT++;
+  else s.standT = 0;
+  const rate = ((s.alpha - 13) * (384 - g)) >> 8;
+  const fill = ((upc << 8) / s.ns) | 0;
+  const thr = s.standT > 0 ? s.standT * rate * 27 : (fill * fill * rate) >> 7;
+  let slip = rnd32() >>> 8 < thr;
+  if (s.slipT > 0 && --s.slipT === 0) slip = true;
+  if (slip) {
+    const c0 = rndi(s.ns);
+    for (let q = 0; q < s.ns; q++) {
+      const c = (c0 + q) % s.ns;
+      if (s.st[c] === 1 && s.kind[c] < 2) { doom(s, c, 1); break; }
+    }
   }
   // loose cards
   for (let f = 0; f < MAXF; f++) {
