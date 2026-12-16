@@ -44,8 +44,8 @@ constexpr int32_t CH = 112;
 constexpr int32_t CW = 31;
 constexpr int GX = 8;
 constexpr int GY = 16;
-constexpr int32_t PH_ACT = 32;
-constexpr int32_t PH_END = 106;
+constexpr int32_t PH_ACT = 40;
+constexpr int32_t PH_END = 112;
 constexpr int32_t FIRE = 5;
 constexpr int NHMAX = 4;
 
@@ -57,6 +57,7 @@ float coverK = 0.06f;
 
 static int16_t SIN[1024];
 static int32_t LIFT[PH_END + 1];
+static int16_t COL[(PH_ACT + 1) * 11 * 3];
 static int8_t BR[W];
 static uint8_t WAX[24];
 static bool tabled = false;
@@ -107,13 +108,17 @@ static void tables() {
   for (int32_t p = 1; p <= PH_ACT; p++) {
     if (p <= 5)
       LIFT[p] = (p * 256) / 5;
-    else if (p <= 12)
+    else if (p <= 16)
       LIFT[p] = 256;
     else {
       const int32_t u = PH_ACT + 1 - p;
-      LIFT[p] = (u * u * 164) >> 8;
+      LIFT[p] = (u * u * 111) >> 8;
     }
   }
+  for (int p = 0; p <= PH_ACT; p++)
+    for (int c = 0; c < 11; c++)
+      for (int ch = 0; ch < 3; ch++)
+        COL[(p * 11 + c) * 3 + ch] = (int16_t)(REST[c][ch] + (((RAISE[c][ch] - REST[c][ch]) * LIFT[p]) >> 8));
   for (int x = 0; x < W; x++) BR[x] = (int8_t)(9 - ((x * 3) >> 6) + (((x - 20) * (x - 20)) >> 9));
   static const char* rows[6] = {"#...", "#...", "####", "..#.", "..#.", "####"};
   for (int y = 0; y < 6; y++)
@@ -161,10 +166,13 @@ static int16_t* own = nullptr;
 static uint8_t* cel = nullptr;
 static uint8_t* kind = nullptr;
 static uint8_t* lt = nullptr;
+static uint8_t* bas = nullptr;
+static uint8_t* lv = nullptr;
 // hornets
 static int32_t hs[NHMAX], ht[NHMAX], hx[NHMAX], hy[NHMAX], hz[NHMAX], hvx[NHMAX], hvy[NHMAX];
 static int32_t hax[NHMAX], hay[NHMAX], hzt[NHMAX], hph[NHMAX], hcar[NHMAX];
 static int32_t p1 = 0, p2 = 0;
+static int32_t q[6];
 static int32_t bird = 0, bon = 0, bxq = 0, byq = 0, bvx = 0, bvy = 0;
 
 static void build() {
@@ -295,14 +303,43 @@ static void build() {
     bgr[3 * y + 1] = 60 - ((t * 22) >> 8);
     bgr[3 * y + 2] = 62 - ((t * 18) >> 8);
   }
+  for (int32_t y = 0; y < H; y++) {
+    for (int32_t x = 0; x < W; x++) {
+      const int i = y * W + x;
+      const uint8_t k = kind[i];
+      int32_t r, g, b;
+      if (k == 2) {
+        const int32_t d = y - BR[x];
+        const int32_t t = ((x * 5 + y * 3) % 7) == 0 ? 20 : 0;
+        const int32_t v = (d == -2 ? 118 : 84 - d * 14) - t;
+        r = (v * 92) >> 7;
+        g = (v * 64) >> 7;
+        b = (v * 42) >> 7;
+      } else if (k == 1) {
+        const uint8_t w = WAX[(y % 6) * 4 + (x & 3)];
+        const bool cap = (((x >> 2) * 7 + (y / 3) * 13) % 5) == 0;
+        r = w ? 150 : cap ? 178 : 70;
+        g = w ? 116 : cap ? 140 : 46;
+        b = w ? 50 : cap ? 64 : 18;
+      } else {
+        r = bgr[3 * y];
+        g = bgr[3 * y + 1];
+        b = bgr[3 * y + 2];
+      }
+      bas[3 * i] = (uint8_t)r;
+      bas[3 * i + 1] = (uint8_t)g;
+      bas[3 * i + 2] = (uint8_t)b;
+      lv[i] = (uint8_t)(own[i] >= 0 ? (lt[i] * vb[own[i]]) >> 8 : lt[i]);
+    }
+  }
 }
 
 static void hornetPatrol(int h) {
   hs[h] = 1;
-  ht[h] = rin(60, 220);
+  ht[h] = rin(400, 1200);
   hax[h] = rin(6, 58) << 8;
   hay[h] = rin(22, 104) << 8;
-  hzt[h] = rin(140, 220);
+  hzt[h] = rin(100, 200);
 }
 
 static void hornetEnter(int h) {
@@ -331,6 +368,8 @@ void setup() {
   if (!cel) cel = (uint8_t*)PFMem::alloc(W * H);
   if (!kind) kind = (uint8_t*)PFMem::alloc(W * H);
   if (!lt) lt = (uint8_t*)PFMem::alloc(W * H);
+  if (!bas) bas = (uint8_t*)PFMem::alloc(W * H * 3);
+  if (!lv) lv = (uint8_t*)PFMem::alloc(W * H);
   if (!fat || !stim || !gone || !nbr || !own || !cel || !kind || !lt) return;
   for (int b = 0; b < NBMAX; b++) {
     bx[b] = by[b] = 0;
@@ -361,10 +400,14 @@ void setup() {
   hx[1] = 14 << 8;
   hy[1] = 92 << 8;
   hz[1] = 150;
-  ht[1] = 100;
+  hzt[1] = 64;
+  hax[1] = 20 << 8;
+  hay[1] = 94 << 8;
+  ht[1] = 320;
   bird = rin(3000, 7000);
   p1 = (int32_t)(rnd() & 0xffffu);
   p2 = (int32_t)(rnd() & 0xffffu);
+  for (int k = 0; k < 6; k++) q[k] = (int32_t)(rnd() & 0xffffu);
   built = true;
 }
 
@@ -463,9 +506,10 @@ static void hornetStep(int h, int32_t nh, int32_t cthr) {
   if (hy[h] > (124 << 8)) hy[h] = 124 << 8;
   if (hz[h] < 0) hz[h] = 0;
   if (hz[h] > 255) hz[h] = 255;
-  if (hz[h] < 80 && s != 4) {
-    const int32_t amt = (80 - hz[h]) * 12;
-    const int32_t rr = 4 + ((80 - hz[h]) >> 3);
+  if (hz[h] < 130 && s != 4) {
+    const int32_t u = 130 - hz[h];
+    const int32_t amt = (u * u) >> 5;
+    const int32_t rr = 3 + (u >> 4);
     const int32_t x = hx[h] >> 8;
     const int32_t y = hy[h] >> 8;
     for (int32_t gy = (y >> 3) - 1; gy <= (y >> 3) + 1; gy++) {
@@ -487,10 +531,12 @@ static void hornetStep(int h, int32_t nh, int32_t cthr) {
 static void step() {
   const int32_t cthr = 56 + (((k4s + 4096) * 200) >> 13);
   const int32_t thr0 = 200 - ((k1s * 180) >> 12);
-  const int32_t nuse = 4 + (((k3s + 4096) * 8) >> 13);
+  const int32_t nuse = 6 + (((k3s + 4096) * 6) >> 13);
+  const int32_t push = 110 + (((k3s + 4096) * 230) >> 13);
+  const int32_t pfar = (push * 3) >> 2;
   const int32_t nh = (k2s + 512) >> 10;
   for (int h = 0; h < NHMAX; h++) hornetStep(h, nh, cthr);
-  if ((int32_t)(rnd() & 4095u) < 2 + (((k1s + 4096) * 30) >> 13)) {
+  if ((int32_t)(rnd() & 16383u) < 1 + (((k1s + 4096) * 12) >> 13)) {
     const int32_t b = (int32_t)(rnd() % (uint32_t)nb);
     stim[b] += 900;
   }
@@ -520,7 +566,7 @@ static void step() {
       if (p == FIRE && rank[b] < cthr) {
         const int base = b * NN;
         const int32_t m = nnb[b] < nuse ? nnb[b] : nuse;
-        for (int32_t k = 0; k < m; k++) stim[nbr[base + k]] += k < 6 ? 256 : 176;
+        for (int32_t k = 0; k < m; k++) stim[nbr[base + k]] += k < 6 ? push : pfar;
       }
       ph[b] = (int16_t)(p + 1 >= PH_END ? 0 : p + 1);
     }
@@ -536,14 +582,20 @@ static void step() {
     }
   }
   for (int32_t b = 0; b < nb; b++) {
-    if (ph[b] == 0 && !gone[b] && rank[b] < cthr && stim[b] > thr0 + tj[b] + fat[b]) {
+    if (ph[b] == 0 && !gone[b] && rank[b] < cthr && stim[b] > thr0 + tj[b] + (fat[b] >> 4)) {
       ph[b] = 1;
-      fat[b] += 60;
+      fat[b] += 960;
     }
     stim[b] = (stim[b] * 3) >> 2;
   }
   p1 = (p1 + 7) & 0xffff;
   p2 = (p2 + 5) & 0xffff;
+  q[0] = (q[0] + 14) & 0xffff;
+  q[1] = (q[1] + 10) & 0xffff;
+  q[2] = (q[2] + 22) & 0xffff;
+  q[3] = (q[3] + 6) & 0xffff;
+  q[4] = (q[4] + 18) & 0xffff;
+  q[5] = (q[5] + 34) & 0xffff;
 }
 
 static void advance(float dt) {
@@ -592,61 +644,81 @@ void update(float dt, const InputFrame& input) {
 static int32_t shx[NHMAX], shy[NHMAX], shr[NHMAX], shk[NHMAX], shi[NHMAX];
 static int32_t fr = 0, fg = 0, fb = 0;
 
-static void shade(int32_t x, int32_t y) {
-  const int i = y * W + x;
-  const uint8_t k = kind[i];
-  int32_t r, g, b;
-  int32_t l = 256;
-  if (k == 2) {
-    const int32_t bry = BR[x];
-    const int32_t d = y - bry;
-    const int32_t t = ((x * 5 + y * 3) % 7) == 0 ? 20 : 0;
-    const int32_t v = (d == -2 ? 118 : 84 - d * 14) - t;
-    r = (v * 92) >> 7;
-    g = (v * 64) >> 7;
-    b = (v * 42) >> 7;
-  } else {
-    const int o = own[i];
-    if (o >= 0 && vis[o] >= 0) {
-      const int c = cel[i];
-      const int32_t L = vis[o];
-      const int16_t* a = REST[c];
-      const int16_t* z = RAISE[c];
-      r = a[0] + (((z[0] - a[0]) * L) >> 8);
-      g = a[1] + (((z[1] - a[1]) * L) >> 8);
-      b = a[2] + (((z[2] - a[2]) * L) >> 8);
-      l = (lt[i] * vb[o]) >> 8;
-    } else if (k == 1) {
-      const uint8_t w = WAX[(y % 6) * 4 + (x & 3)];
-      const bool cap = (((x >> 2) * 7 + (y / 3) * 13) % 5) == 0;
-      if (w) {
-        r = 150;
-        g = 116;
-        b = 50;
-      } else if (cap) {
-        r = 178;
-        g = 140;
-        b = 64;
-      } else {
-        r = 70;
-        g = 46;
-        b = 18;
-      }
-      l = lt[i];
-    } else {
-      r = bgr[3 * y];
-      g = bgr[3 * y + 1];
-      b = bgr[3 * y + 2];
-    }
-    const int32_t d = 224 + ((SIN[(x * 24 + y * 16 + (p1 >> 6)) & 1023] + SIN[(y * 30 - x * 20 + (p2 >> 6)) & 1023]) >> 10);
-    l = (l * d) >> 8;
+static int act[NHMAX];
+static int na = 0;
+static int16_t sxa[W], sya[H], sxb[W], syb[H], sxc[W], syc[H];
+static int32_t fcx[3];
+static const int32_t FR[3] = {22, 17, 13};
+static int32_t sun[W];
+static int32_t lw[W], lb[W], ls[W];
+static int32_t ly = -1;
+
+static inline int32_t tri(int32_t v) {
+  const int32_t t = (v >> 6) - 512;
+  return (t < 0 ? -t : t) - 256;
+}
+
+static void bump(int16_t* tab, int n, int32_t c, int32_t r) {
+  for (int i = 0; i < n; i++) {
+    const int32_t t = ((i - c) * (i - c) * 256) / (r * r);
+    tab[i] = (int16_t)(t >= 256 ? 0 : ((256 - t) * (256 - t)) >> 8);
   }
+}
+
+static void rowPrep(int32_t y) {
+  na = 0;
   for (int h = 0; h < NHMAX; h++) {
     if (!shk[h]) continue;
+    const int32_t dy = (y << 4) + 8 - shy[h];
+    if (dy < shr[h] && dy > -shr[h]) act[na++] = h;
+  }
+  const int32_t yy = y & ~1;
+  if (yy == ly) return;
+  ly = yy;
+  for (int x = 0; x < W; x++) sun[x] = 0;
+  const int16_t* fx[3] = {sxa, sxb, sxc};
+  const int32_t fy[3] = {sya[yy], syb[yy], syc[yy]};
+  for (int f = 0; f < 3; f++) {
+    if (!fy[f]) continue;
+    const int32_t x0 = fcx[f] - FR[f] + 1 < 0 ? 0 : fcx[f] - FR[f] + 1;
+    const int32_t x1 = fcx[f] + FR[f] > W ? W : fcx[f] + FR[f];
+    for (int32_t x = x0 + (x0 & 1); x < x1; x += 2) sun[x] += (fx[f][x] * fy[f] * 3) >> 10;
+  }
+  const int32_t qa = yy * 16 + (p1 >> 6);
+  const int32_t qb = yy * 30 + (p2 >> 6);
+  for (int x = 0; x < W; x += 2) {
+    const int32_t leaf = 224 + ((SIN[(x * 24 + qa) & 1023] + SIN[(qb - x * 20) & 1023]) >> 10);
+    const int32_t s = 256 + sun[x];
+    lw[x] = lw[x + 1] = (leaf * s) >> 8;
+    lb[x] = lb[x + 1] = s;
+    ls[x] = ls[x + 1] = leaf;
+  }
+}
+
+static inline void shade(int32_t x, int32_t y) {
+  const int i = y * W + x;
+  const uint8_t k = kind[i];
+  const int o = own[i];
+  int32_t r, g, b, l;
+  if (k != 2 && o >= 0 && vis[o] >= 0) {
+    const int32_t p = vis[o];
+    const int j = (p * 11 + cel[i]) * 3;
+    r = COL[j];
+    g = COL[j + 1];
+    b = COL[j + 2];
+    const int32_t v = lv[i];
+    l = ((v + (((256 - v) * LIFT[p]) >> 8)) * lw[x]) >> 8;
+  } else {
+    r = bas[3 * i];
+    g = bas[3 * i + 1];
+    b = bas[3 * i + 2];
+    l = k == 1 ? (lt[i] * lw[x]) >> 8 : k == 2 ? lb[x] : ls[x];
+  }
+  for (int n = 0; n < na; n++) {
+    const int h = act[n];
     const int32_t dx = (x << 4) + 8 - shx[h];
     if (dx >= shr[h] || dx <= -shr[h]) continue;
     const int32_t dy = (y << 4) + 8 - shy[h];
-    if (dy >= shr[h] || dy <= -shr[h]) continue;
     const int32_t r2 = shr[h] * shr[h];
     const int32_t d2 = dx * dx + dy * dy;
     if (d2 < r2) l = (l * (256 - (((((r2 - d2) * shi[h]) >> 12) * shk[h]) >> 12))) >> 8;
@@ -671,7 +743,7 @@ void draw() {
     return;
   }
   const int32_t cthr = 56 + (((k4s + 4096) * 200) >> 13);
-  for (int32_t b = 0; b < nb; b++) vis[b] = (int16_t)((gone[b] || rank[b] >= cthr) ? -1 : LIFT[ph[b]]);
+  for (int32_t b = 0; b < nb; b++) vis[b] = (int16_t)((gone[b] || rank[b] >= cthr) ? -1 : ph[b] <= PH_ACT ? ph[b] : 0);
   for (int h = 0; h < NHMAX; h++) {
     shk[h] = 0;
     if (hs[h] == 0) continue;
@@ -682,7 +754,18 @@ void draw() {
     shk[h] = 150 - (z >> 1);
     shi[h] = 16777216 / (shr[h] * shr[h]);
   }
+  fcx[0] = 32 + ((tri(q[0]) * 26) >> 8);
+  fcx[1] = 32 + ((tri(q[2]) * 24) >> 8);
+  fcx[2] = 32 + ((tri(q[4]) * 22) >> 8);
+  bump(sxa, W, fcx[0], FR[0]);
+  bump(sya, H, 64 + ((tri(q[1]) * 46) >> 8), FR[0]);
+  bump(sxb, W, fcx[1], FR[1]);
+  bump(syb, H, 64 + ((tri(q[3]) * 50) >> 8), FR[1]);
+  bump(sxc, W, fcx[2], FR[2]);
+  bump(syc, H, 64 + ((tri(q[5]) * 48) >> 8), FR[2]);
+  ly = -1;
   for (int y = 0; y < FRAME_H; y++) {
+    rowPrep(y);
     for (int x = 0; x < FRAME_W; x++) {
       shade(x, y);
       put(x, y, fr, fg, fb);
@@ -693,6 +776,7 @@ void draw() {
     const int32_t cy = byq >> 8;
     for (int32_t y = cy - 8; y <= cy + 8; y++) {
       if (y < 0 || y >= H) continue;
+      rowPrep(y);
       for (int32_t x = cx - 16; x <= cx + 16; x++) {
         if (x < 0 || x >= W) continue;
         const int32_t dx = x - cx;
@@ -719,6 +803,7 @@ void draw() {
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
       const int16_t* col = HCOL[tab[q + 2]];
       if (tab[q + 2] == 4) {
+        rowPrep(y);
         shade(x, y);
         put(x, y, (fr + col[0]) >> 1, (fg + col[1]) >> 1, (fb + col[2]) >> 1);
       } else
