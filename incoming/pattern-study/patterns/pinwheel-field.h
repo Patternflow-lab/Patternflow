@@ -284,7 +284,8 @@ static void plant() {
       fr[m] = 200 + rndi(112);
       hz[m] = ((d - 256) * 140) / (df - 256);
       stk[m] = (R * 30) >> 8;
-      m++;
+      const int32_t edge = ((R >> 4) * 2) / 5;
+      if (px[m] >= -edge && px[m] <= W - 1 + edge) m++;
     }
   }
   n = m;

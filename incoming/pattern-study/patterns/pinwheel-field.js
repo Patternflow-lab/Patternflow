@@ -262,7 +262,9 @@ function plant(s) {
       s.fr[n] = 200 + rndi(112); // each one's own stiffness, 0.8 to 1.2 of the field's
       s.hz[n] = idiv((d - 256) * 140, dfar - 256); // haze toward the ridge
       s.stk[n] = (R * 30) >> 8; // stick length, LEDs
-      n++;
+      // one whose pin is more than two fifths of its radius off the panel would show only petal tips, so it is not kept
+      const edge = idiv((R >> 4) * 2, 5);
+      if (s.px[n] >= -edge && s.px[n] <= W - 1 + edge) n++;
     }
   }
   s.n = n;
