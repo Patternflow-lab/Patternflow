@@ -100,7 +100,7 @@ for (let i = 0; i < 256; i++) {
 // light by the slope towards the window, Q8, and the window's sheen on a polished face
 const SHADE = new Int32Array(256), SPEC = new Int32Array(256), BEAM = new Int32Array(64);
 for (let k = 0; k < 64; k++) BEAM[k] = SIN[k * 8] >> 6;
-const SUNT = 5100; // the sun's beam crosses the yard in 170 seconds
+const SUNT = 9000; // the sun's beams cross the yard in 300 seconds
 for (let i = 0; i < 256; i++) {
   let l = 196 + (((i - 128) * 300) >> 8);
   if (l < 60) l = 60 + ((l - 60) >> 2);
@@ -721,17 +721,19 @@ export function draw(display, params) {
     if (cloud > 256) cloud = 256;
     const A = (cloud * (64 + s.dust)) >> 8;
     const o0 = -364 + ((s.sunt * 584) / SUNT | 0);
+    // the second window is narrower and further along, so the two beams never trade places
     for (let j = 0; j < 2; j++) {
-      let o4 = o0 - j * 292;
+      let o4 = o0 - j * 250;
       if (o4 < -364) o4 += 584;
+      const wb = j ? 40 : 64, Aj = j ? (A * 180) >> 8 : A;
       for (let y = 0; y < H; y++) {
-        let xa = (((o4 << 6) + 147 * y) / 210 | 0) - 1, xb = ((((o4 + 64) << 6) + 147 * y) / 210 | 0) + 1;
+        let xa = (((o4 << 6) + 147 * y) / 210 | 0) - 1, xb = ((((o4 + wb) << 6) + 147 * y) / 210 | 0) + 1;
         if (xa < 0) xa = 0;
         if (xb > W - 1) xb = W - 1;
         for (let x = xa; x <= xb; x++) {
           const k = ((210 * x - 147 * y) >> 6) - o4;
-          if (k < 0 || k >= 64) continue;
-          const add = (A * BEAM[k]) >> 10;
+          if (k < 0 || k >= wb) continue;
+          const add = (Aj * BEAM[j ? (k * 205) >> 7 : k]) >> 10;
           const q = (y * W + x) * 3;
           const r = FB[q] + add, g = FB[q + 1] + ((add * 200) >> 8), bl = FB[q + 2] + ((add * 110) >> 8);
           FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = bl > 255 ? 255 : bl;

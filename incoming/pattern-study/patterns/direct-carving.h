@@ -74,7 +74,7 @@ static int32_t SIN[1024];
 static int32_t SQ1[1025];
 static int32_t VT[2][256];
 static int32_t SHADE[256], SPEC[256], BEAM[64];
-constexpr int32_t SUNT = 5100;
+constexpr int32_t SUNT = 9000;
 static bool tabled = false;
 
 static uint8_t *RM = nullptr, *TM = nullptr, *HM = nullptr, *PM = nullptr, *FM = nullptr, *GM = nullptr, *TB = nullptr;
@@ -1005,17 +1005,19 @@ void draw() {
     if (cloud > 256) cloud = 256;
     const int32_t A = (cloud * (64 + dust)) >> 8;
     const int32_t o0 = -364 + (sunt * 584) / SUNT;
+    // the second window is narrower and further along, so the two beams never trade places
     for (int j = 0; j < 2; j++) {
-      int32_t o4 = o0 - j * 292;
+      int32_t o4 = o0 - j * 250;
       if (o4 < -364) o4 += 584;
+      const int32_t wb = j ? 40 : 64, Aj = j ? (A * 180) >> 8 : A;
       for (int32_t y = 0; y < H; y++) {
-        int32_t xa = (((o4 << 6) + 147 * y) / 210) - 1, xb = ((((o4 + 64) << 6) + 147 * y) / 210) + 1;
+        int32_t xa = (((o4 << 6) + 147 * y) / 210) - 1, xb = ((((o4 + wb) << 6) + 147 * y) / 210) + 1;
         if (xa < 0) xa = 0;
         if (xb > W - 1) xb = W - 1;
         for (int32_t x = xa; x <= xb; x++) {
           const int32_t k = ((210 * x - 147 * y) >> 6) - o4;
-          if (k < 0 || k >= 64) continue;
-          const int32_t add = (A * BEAM[k]) >> 10;
+          if (k < 0 || k >= wb) continue;
+          const int32_t add = (Aj * BEAM[j ? (k * 205) >> 7 : k]) >> 10;
           const int q = (y * W + x) * 3;
           const int32_t r = FB[q] + add, g = FB[q + 1] + ((add * 200) >> 8), bl = FB[q + 2] + ((add * 110) >> 8);
           FB[q] = (uint8_t)(r > 255 ? 255 : r);
