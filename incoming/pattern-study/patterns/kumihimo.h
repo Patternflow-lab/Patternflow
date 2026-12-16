@@ -13,8 +13,11 @@
 // braid's outline takes its angle round the cylinder from a 2049-entry
 // arcsine table, walked across the row with one add, and its place along the
 // braid from its row; two lattice coordinates, a few table reads and a
-// colour blend give its light. The cords above the point are at most 32
-// short lines.
+// colour blend give its light, and the sheen is added only where its table
+// is not zero. The four colours are blended once a row, and the wall is
+// worked out only where it shows. The cords above the point are at most 32
+// short lines. The PC estimate is 6.9 ms on the board at the opening and
+// 7.7 ms with the braid at its fattest.
 
 #pragma once
 #include <Arduino.h>
