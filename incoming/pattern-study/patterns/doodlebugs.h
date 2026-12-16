@@ -814,7 +814,11 @@ void draw() {
     }
   }
   for (int le = 0; le < 288; le++) {
-    const int32_t r = ((SR * le) >> 8) + KR, g = ((SG * le) >> 8) + KG, b = ((SB * le) >> 8) + KB;
+    int32_t r, g, b;
+    if (le > litF) {
+      const int32_t e = le - litF;
+      r = TR + ((HR * e) >> 8); g = TG + ((HG * e) >> 8); b = TB + ((HB * e) >> 8);
+    } else { r = ((SR * le) >> 8) + KR; g = ((SG * le) >> 8) + KG; b = ((SB * le) >> 8) + KB; }
     LUT[le * 3] = (int16_t)(r > 255 ? 255 : r);
     LUT[le * 3 + 1] = (int16_t)(g > 255 ? 255 : g);
     LUT[le * 3 + 2] = (int16_t)(b > 255 ? 255 : b);

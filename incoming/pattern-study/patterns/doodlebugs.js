@@ -748,9 +748,14 @@ export function draw(display, params) {
       }
     }
   }
-  // the sand's colour for each amount of light, Q8; in a pit, the sun's part and the sky's part, which the depth dims
+  // the sand's colour for each amount of light, Q8; in a pit, the sun's part and the sky's part, which the depth dims.
+  // A slope that faces the sun past the flat's share goes toward the same warm white as a pit wall, no further
   for (let le = 0; le < 288; le++) {
-    const r = ((SR * le) >> 8) + KR, g = ((SG * le) >> 8) + KG, b = ((SB * le) >> 8) + KB;
+    let r, g, b;
+    if (le > litF) {
+      const e = le - litF;
+      r = TR + ((HR * e) >> 8); g = TG + ((HG * e) >> 8); b = TB + ((HB * e) >> 8);
+    } else { r = ((SR * le) >> 8) + KR; g = ((SG * le) >> 8) + KG; b = ((SB * le) >> 8) + KB; }
     LUT[le * 3] = r > 255 ? 255 : r; LUT[le * 3 + 1] = g > 255 ? 255 : g; LUT[le * 3 + 2] = b > 255 ? 255 : b;
   }
   for (let v = 0; v <= 256; v++) {
