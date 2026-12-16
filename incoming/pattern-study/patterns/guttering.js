@@ -18,7 +18,7 @@
 //
 // The picture. A dark green bottle stands on a table in a dark room, one candle in its neck. Each candle is one colour and the next one is another, so the crust holds every colour burned, the newest on top. Hot wax runs dark and glassy and turns pale and satin over about four seconds as it sets. The flame lights the top of the crust warm and the room's lamp lights it from the upper left, so every run reads as a rounded ridge with a bead at its foot.
 //
-// Time. A candle burns about a minute, faster when thin. Its last pool floods over the rim, the flame goes out in a curl of smoke and a hand sets a new candle in. A drip runs fast while it is hot and slows as it cools, so it thickens towards its foot; on the shoulder it slows and heaps. Old runs slowly settle flatter, and about once every half minute to a minute a heavy plate of crust lets go, slides and drops to the table, leaving bare glass for the next runs.
+// Time. A candle burns about three quarters of a minute, faster when thin. Its last pool floods over the rim, the flame goes out in a curl of smoke and a hand sets a new candle in. A drip runs fast while it is hot and slows as it cools, so it thickens towards its foot; on the shoulder it slows and heaps. Old runs slowly settle flatter, and about once every half minute to a minute a heavy plate of crust lets go, slides and drops to the table, leaving bare glass for the next runs.
 //
 // The device twin, guttering.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -277,7 +277,7 @@ function tick(s) {
   if (s.out) {
     if (--s.ins <= 0) newCandle(s);
   } else {
-    const life = 40 + ((t3 * 44) >> 9);
+    const life = 28 + ((t3 * 36) >> 9);
     s.L -= ((TALL * 256) / (life * 30)) | 0;
     if (s.L < 5 * 256 && !s.flood) { s.flood = 4; s.spillT = 1; }
     if (s.L < 3 * 256) { s.out = 1; s.ins = 50; s.smoke = 60; }

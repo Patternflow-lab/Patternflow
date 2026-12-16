@@ -334,7 +334,7 @@ static void tick() {
   if (out) {
     if (--ins <= 0) newCandle();
   } else {
-    const int32_t life = 40 + ((t3 * 44) >> 9);
+    const int32_t life = 28 + ((t3 * 36) >> 9);
     L -= (TALL * 256) / (life * 30);
     if (L < 5 * 256 && !flood) {
       flood = 4;
