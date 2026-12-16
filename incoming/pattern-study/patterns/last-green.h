@@ -181,8 +181,23 @@ static inline void bez(const int32_t* tw, int32_t t, int32_t* out) {
   out[1] = (py * u + qy * t) >> 8;
 }
 
+static int32_t JN[2];
+static void twigAt(int w, int32_t t, int32_t* out) {
+  bez(TWIGS[w], t, out);
+  if (w == 0) {
+    out[0] += ((SIN[(t * 5) & 1023] * 420) >> 14) + ((SIN[(t * 13 + 200) & 1023] * 170) >> 14);
+  } else {
+    out[0] += ((JN[0] * (256 - t)) >> 8) + ((SIN[(t * 7) & 1023] * 260) >> 14);
+    out[1] += (JN[1] * (256 - t)) >> 8;
+  }
+}
+
 // the sky's colour by row, and the branch: how much of each LED it covers, and which it covers outright
 static void skyTable() {
+  JN[0] = JN[1] = 0;
+  twigAt(0, 141, JN);
+  JN[0] -= 36 << 8;
+  JN[1] -= 62 << 8;
   for (int y = 0; y < H; y++) {
     const int32_t t = (y * 256) / (H - 1);
     const int32_t t2 = (t * t) >> 8;
@@ -196,7 +211,7 @@ static void skyTable() {
   for (int w = 0; w < 2; w++) {
     const int32_t* tw = TWIGS[w];
     for (int32_t t = 0; t <= 256; t += 2) {
-      bez(tw, t, pt);
+      twigAt(w, t, pt);
       const int32_t r = tw[6] + (((tw[7] - tw[6]) * t) >> 8);
       const int32_t x0 = (pt[0] - r - 256) >> 8, x1 = (pt[0] + r + 256) >> 8, y0 = (pt[1] - r - 256) >> 8, y1 = (pt[1] + r + 256) >> 8;
       for (int32_t y = imax(0, y0); y <= imin(H - 1, y1); y++)
@@ -429,14 +444,13 @@ static void layout() {
   const int32_t ns = n - nm;
   for (int k = 0; k < n; k++) {
     const bool onMain = k < nm;
-    const int32_t* tw = TWIGS[onMain ? 0 : 1];
     const int32_t kk = onMain ? k : k - nm, cnt = onMain ? nm : ns;
     const int32_t t0 = onMain ? 26 : 70, span = onMain ? 210 : 180, np = (cnt + 1) >> 1;
     const int32_t tA = t0 + ((kk * 2 + 1) * span) / (cnt * 2);
     const int32_t tO = t0 + ((((kk >> 1) * 2) + 1) * span) / (np * 2);
     const int32_t t = tA + (((tO - tA) * wo) >> 8);
-    bez(tw, t, pt);
-    bez(tw, t + 4, tan);
+    twigAt(onMain ? 0 : 1, t, pt);
+    twigAt(onMain ? 0 : 1, t + 4, tan);
     const int32_t ta = iatan2(tan[1] - pt[1], tan[0] - pt[0]);
     const int32_t side = (kk & 1) ? 1 : -1;
     const uint32_t hj = hash(seed + (uint32_t)k * 977u);

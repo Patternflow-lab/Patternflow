@@ -116,6 +116,20 @@ const TWIGS = [
   [36, 62, 52, 74, 66, 108, 260, 120],
 ];
 
+// a point on shoot w at t (0..256), Q8: the curve bent a little off true along its length, the side shoot starting exactly on the main one
+const JN = [0, 0];
+function twigAt(w, t, out) {
+  bez(TWIGS[w], t, out);
+  if (w === 0) out[0] += ((SIN[(t * 5) & 1023] * 420) >> 14) + ((SIN[(t * 13 + 200) & 1023] * 170) >> 14);
+  else {
+    out[0] += ((JN[0] * (256 - t)) >> 8) + ((SIN[(t * 7) & 1023] * 260) >> 14);
+    out[1] += (JN[1] * (256 - t)) >> 8;
+  }
+}
+twigAt(0, 141, JN);
+JN[0] -= 36 << 8;
+JN[1] -= 62 << 8;
+
 // the sky's colour by row, deep blue overhead to pale low down; how much of each LED the branch covers,
 // and which LEDs it covers outright, so a leaf in front of it or behind it never takes the sun there
 const GRAD = new Int32Array(H * 3);
@@ -133,7 +147,7 @@ const TWC = new Uint8Array(NPX);
   for (let w = 0; w < 2; w++) {
     const tw = TWIGS[w];
     for (let t = 0; t <= 256; t += 2) {
-      bez(tw, t, pt);
+      twigAt(w, t, pt);
       const r = tw[6] + (((tw[7] - tw[6]) * t) >> 8);
       const x0 = (pt[0] - r - 256) >> 8, x1 = (pt[0] + r + 256) >> 8, y0 = (pt[1] - r - 256) >> 8, y1 = (pt[1] + r + 256) >> 8;
       for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) {
@@ -325,14 +339,13 @@ function layout(s) {
   const tan = [0, 0];
   for (let k = 0; k < n; k++) {
     const main = k < nm;
-    const tw = TWIGS[main ? 0 : 1];
     const kk = main ? k : k - nm, cnt = main ? nm : ns;
     const t0 = main ? 26 : 70, span = main ? 210 : 180, np = (cnt + 1) >> 1;
     const tA = t0 + (((kk * 2 + 1) * span) / (cnt * 2) | 0);
     const tO = t0 + (((((kk >> 1) * 2) + 1) * span) / (np * 2) | 0);
     const t = tA + (((tO - tA) * wo) >> 8);
-    bez(tw, t, pt);
-    bez(tw, t + 4, tan);
+    twigAt(main ? 0 : 1, t, pt);
+    twigAt(main ? 0 : 1, t + 4, tan);
     const ta = iatan2(tan[1] - pt[1], tan[0] - pt[0]);
     const side = (kk & 1) ? 1 : -1;
     const hj = hash(s.seed + k * 977);
