@@ -13,10 +13,11 @@
 // JavaScript builds the same ones. The house is at most 100 slots and the
 // table at most 96 loose cards; they move 30 times a second, and a tick is a
 // pass over the slots to see what lost its footing and a pass over the loose
-// cards to drop them. The room is drawn once into a background at load, and a
-// frame copies it and then lays every card over it as a flat quad: three
-// corners projected, U, V and depth stepped linearly across its box, so an LED
-// of card is three adds, four compares and a depth test against a 16-bit depth
+// cards to drop them. The room is drawn once into a background at load. A
+// frame copies it, adds the two window panes of daylight inside their boxes
+// only, and then lays every card over it as a flat quad: three corners
+// projected, U, V and depth stepped linearly across its box, so an LED of card
+// is three adds, four compares and a depth test against a 16-bit depth
 // buffer. The lying cards go down oldest first, found by a pass over the 96
 // each time. No libm call runs after setup(), nothing is allocated after it,
 // and the three big buffers come from PFMem.
@@ -408,7 +409,7 @@ static void tick() {
         paired[mate] = 1;
       }
       busy = -1;
-      waitT = 4 + (kind[i] == 2 ? 6 : 0);
+      waitT = 3 + (kind[i] == 2 ? 5 : 0);
       if (rndi(4096) < (((256 - hand) * 70) >> 8)) {
         const int32_t c = rndi(ns);
         if (st[c] == 1 && kind[c] < 2) doom(c, 6);
@@ -446,7 +447,7 @@ static void tick() {
     for (int i = 0; i < ns; i++) {
       if (st[i] == 0 && canSet(i) && pickN-- == 0) {
         st[i] = 2;
-        tm[i] = 14;
+        tm[i] = 11;
         busy = i;
         paired[i] = 0;
         col[i] = (int8_t)deck;
@@ -817,7 +818,7 @@ void draw() {
     if (st[i] == 1 || st[i] == 3)
       card(hx[i], hy[i], hz[i], hpsi[i], hgam[i], 0, L, S, col[i], face[i], false);
     else if (st[i] == 2) {
-      const int32_t e = tm[i] * 18;
+      const int32_t e = tm[i] * 23;
       const int32_t e2 = (e * e) >> 8;
       card(hx[i] + e2 * 8, hy[i] + e2 * 34, hz[i] - e2 * 4, hpsi[i] + e * 8, hgam[i] - e * 20, 0, L, S, col[i], face[i], false);
     }

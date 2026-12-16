@@ -16,9 +16,9 @@
 // Knob 3: Grip. How well the feet hold on the felt. At -1 a slip runs on through the neighbours and most falls take the whole house; at 1 a card that slips takes down only what stood on it, and the house stands with notches in it.
 // Knob 4: Hand. The builder's hand. At -1 it shakes: every card goes in askew and the hand now and then knocks the house; at 1 every card is set true.
 //
-// The picture. A green baize table under a lamp in a dark room, the house of cards on it seen a little from above and to the right. The cards have coloured backs with a pale oval and white faces with one pip; each lands face or back out as it comes. The lamp is above and to the left, so the faces that lean towards it are bright and the others are in shade, and cards that turn on the way down catch it and lose it.
+// The picture. A green baize table under a lamp in a dark room, the house of cards on it seen a little from above and to the right. The cards have coloured backs with a pale oval and white faces with one pip; each goes in face or back out as it comes. The lamp hangs above the table, to the right and in front, so the cards that lean towards it are bright and the others are in shade, and cards that turn on the way down catch it and lose it. On the wall behind, daylight from two windows falls as two slanted panes with the cross of the frame in each; they cross the wall in five minutes, half a crossing apart, and passing clouds dim them.
 //
-// Time. The hands set a card about every half second, the two of a pair and then the roof over two pairs, from the bottom up. A finished house stands until a foot slips, some tens of seconds. The card that slipped falls, and every card that stood on it or leaned on it follows a few frames later, fluttering down onto the felt. The hands wait a moment and build again with the next deck, so the house turns into a patchwork of decks, and the oldest fallen cards are swept off the front of the table.
+// Time. The hands set a card about every 0.4 seconds wherever one can go: the two of a pair, then the roof over two pairs. While they build a foot seldom slips, the likelier the more of the house stands; once the house is finished it stands some seconds, and the longer it stands the likelier it goes. The foot that slips is the lower of two, since the lower a foot the more cards press on it. The card that slipped falls, its partner falls with it, and every card that stood on them follows a few frames later, fluttering down onto the felt. The picture opens on a finished house, and a second and a half later a foot on the felt slips. After a fall the hands wait a moment and build again with the deck least seen in what still stands, so the house turns into a patchwork of decks, and the oldest fallen cards are swept off the front of the table.
 //
 // The device twin, card-house.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -325,7 +325,7 @@ function tick(s) {
       const mate = slot(s, 0, s.sk[i], s.sj[i]);
       if (s.kind[i] === 1 && s.st[mate] === 1) { s.pair[i] = 1; s.pair[mate] = 1; }
       s.busy = -1;
-      s.wait = 4 + (s.kind[i] === 2 ? 6 : 0);
+      s.wait = 3 + (s.kind[i] === 2 ? 5 : 0);
       // a shaking hand now and then knocks the house
       if (rndi(4096) < ((256 - hand) * 70) >> 8) {
         const c = rndi(s.ns);
@@ -353,7 +353,7 @@ function tick(s) {
     let pickN = nset > 0 ? rndi(nset) : -1;
     for (let i = 0; i < s.ns; i++) {
       if (s.st[i] === 0 && canSet(s, i) && pickN-- === 0) {
-        s.st[i] = 2; s.tm[i] = 14; s.busy = i; s.pair[i] = 0;
+        s.st[i] = 2; s.tm[i] = 11; s.busy = i; s.pair[i] = 0;
         s.col[i] = s.deck; s.face[i] = rndi(6); if (s.face[i] > 2) s.face[i] = 0;
         const sh = 256 - hand;
         s.jg[i] = ((rndi(2 * 1280 + 1) - 1280) * sh) >> 8;
@@ -607,7 +607,7 @@ export function draw(display, params) {
     if (s.st[i] === 1 || s.st[i] === 3) card(s, s.hx[i], s.hy[i], s.hz[i], s.hpsi[i], s.hgam[i], 0, s.L, s.S, s.col[i], s.face[i], 0);
     else if (s.st[i] === 2) {
       // it comes down from above and to the right, turning into place
-      const e = s.tm[i] * 18; // 0 placed .. 252 far
+      const e = s.tm[i] * 23; // 0 placed .. 252 far
       const e2 = (e * e) >> 8;
       card(s, s.hx[i] + e2 * 8, s.hy[i] + e2 * 34, s.hz[i] - e2 * 4, s.hpsi[i] + e * 8, s.hgam[i] - e * 20, 0, s.L, s.S, s.col[i], s.face[i], 0);
     }
