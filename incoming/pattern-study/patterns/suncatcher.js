@@ -14,7 +14,7 @@
 // Knob 1: Cut. How the crystals are cut. At -1 they are faceted balls whose many small facets throw a ring of small spots that flick on and off as the crystals turn, white in the middle with a red and a blue edge; at the opening an octagon pendant throws a dozen and a half short rainbows all round its shadow; at 1 a long prism throws half a dozen long rainbows out to its two sides, and each lives a long time.
 // Knob 2: Crystals. How many crystals hang on the thread: one, two, three at the opening, four, five.
 // Knob 3: Twist. How the thread turns them. At -1 a short stiff thread holds them nearly still and the rainbows tremble in place; at the opening the thread twists them a third of a turn or so one way and back over half a minute; at 1 a long loose thread lets them spin round and round for minutes before it winds up and turns them back.
-// Knob 4: Throw. How far the wall is from the crystals. At -1 the wall is close and the spots sit tight round each shadow, too short to split into colours; at 1 it is twice as far as at the opening and the rainbows reach across the wall, long and pale.
+// Knob 4: Throw. How far the wall is from the crystals. At -1 the wall is close and the spots sit tight round each shadow, too short to split into colours; at 1 it is three times as far and the rainbows reach across the wall, long and pale.
 //
 // The picture. A dim plaster wall with a stripe of low sun down it. A thread
 // hangs in the stripe with one to five crystals on it, each a shadow with a
@@ -100,11 +100,11 @@ const CR = new Int32Array(257), CG = new Int32Array(257), CB = new Int32Array(25
   }
 }
 
-// the wall's distance by Throw, Q8 LEDs: 16 at -1, 32 at 0, 64 at 1
+// the wall's distance by Throw, Q8 LEDs: 16 at -1, 28 at 0, 48 at 1
 const DIST = new Int32Array(513);
 {
   let v = 4096 * 256;
-  for (let i = 0; i <= 512; i++) { DIST[i] = v >> 8; v = Math.floor((v * 65714) / 65536); }
+  for (let i = 0; i <= 512; i++) { DIST[i] = v >> 8; v = Math.floor((v * 65677) / 65536); }
 }
 // the stiffness of each length of thread by Twist, Q24 turns a tick squared a turn: the chain's
 // slowest twist takes 8 s at -1, 28 s at the opening and 70 s at 1
@@ -180,7 +180,8 @@ function tick(s) {
   if (s.tick >= s.gustT) {
     const P = 15000 + ((u * u) >> 2);
     puff(s, P + rndi(P));
-    s.sv += (rndi(2) ? 1 : -1) * (2000 + rndi(4000));
+    const sd = rndi(2) ? 1 : -1;
+    s.sv += sd * (2000 + rndi(4000));
     s.gustT = s.tick + 3600 + rndi(5400);
   }
   for (let c = 0; c < NC; c++) {
@@ -385,7 +386,7 @@ export function draw(display, params) {
       const psi = (psiB + ((dpsi * c8) >> 8) + ((((s.fTau[i] * (256 - c8)) >> 8) * t) >> 9)) & 1023;
       const ux = cosq(psi), uy = sinq(psi);
       const rr = (D * tanA(dl)) >> 8;
-      if (rr > 160 * 256) continue;
+      if (rr > 120 * 256) continue; // its red end is off the wall
       const Ls = ((D * tanA(dl + dd)) >> 8) - rr;
       const sec = secA(dl);
       const Lf = ((563 + ((307 * c8) >> 8)) * sec) >> 8;
