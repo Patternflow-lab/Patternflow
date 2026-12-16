@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Chorus=-1..1, Males=0..4, Trill=-1..1, Moon=0..1
 //
-// Knob 1: Chorus. How readily other males join a display. At -1 every male displays alone; at the opening one in four or so draws a male or two who swim beside him and pulse a moment after him, closing the lag pulse by pulse; at 1 nearly every display becomes a ladder of four to six parallel trains and every male times his slow pulses to one beat, so the whole sea pulses together.
-// Knob 2: Males. How many males display at once: two, four, seven at the opening, eleven, sixteen.
-// Knob 3: Trill. The code the males pulse. At -1 five big slow pulses a long way apart and no trill; at the opening three slow pulses and then ten quick small ones that crowd closer as they go; at 1 one pulse and then a run of twenty-six so quick and close the train reads as a dotted thread.
-// Knob 4: Moon. At 0 the night is black; as the moon comes up the surface at the top shimmers, the water under it pales, and the males display less often and only below where its light reaches.
+// Knob 1: Chorus. How readily other males join a display. At -1 every male displays alone; at the opening about half the displays draw a male or two who swim beside him and pulse a moment after him, closing the lag pulse by pulse; at 1 nearly every display becomes a ladder of four to six parallel trains and every male times his slow pulses to one beat, so the whole sea pulses together.
+// Knob 2: Males. How many males display at once: two, four, seven at the opening, eleven, seventeen.
+// Knob 3: Trill. The code the males pulse. At -1 five big slow pulses a long way apart that hang in the water half again as long, and no trill; at the opening three slow pulses and then ten quick small ones that crowd closer as they go; at 1 one pulse and then a run of twenty-six so quick and close the train reads as a dotted thread.
+// Knob 4: Moon. At 0 the night is black; as the moon comes up the crests of the swell glint along the top, the water under them pales, and the males display less often, keep low and skim the bottom, and stop when they swim up into its light.
 //
 // The sea. Each pulse is a drop of glowing mucus: it flares in a twentieth of a second, swells a little as it spreads and fades over one to two seconds, blue at the edge and white-blue at the heart while it is bright. Males swim at three distances, the far ones smaller, dimmer and slower. A slow current that turns over every minute or two carries every drop sideways, so standing trains lean and bow. About once a minute a fish takes a male: a cloud of light bursts out of the spot and spreads for three seconds, and every male near it goes dark for a while.
 //
