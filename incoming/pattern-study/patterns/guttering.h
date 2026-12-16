@@ -88,7 +88,7 @@ static int init = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t L = 0, top = LIP, ptop = 0, col = 1, last = 0, out = 0, ins = 0, flood = 0, wander = 0, spillT = 0, rowN = 0;
 static int32_t ns = 0, sox = 0, soy = 0, svy = 0, slabT = 0, smoke = 0;
-static int32_t ph1 = 0, ph2 = 0, ph3 = 0, chw = 0;
+static int32_t ph1 = 0, ph2 = 0, ph3 = 0, q1 = 0, q2 = 0, q3 = 0, chw = 0;
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
@@ -470,6 +470,7 @@ static void reset() {
   slabT = 0;
   smoke = 0;
   ph1 = ph2 = ph3 = 0;
+  q1 = q2 = q3 = 0;
   chw = 0;
   k1 = 0;
   k2 = 512;
@@ -531,6 +532,10 @@ void update(float dt, const InputFrame& input) {
   ph1 = (ph1 + us * 7) % 1000000000;
   ph2 = (ph2 + us * 17) % 1000000000;
   ph3 = (ph3 + us * 3) % 1000000000;
+  // the draft's gusts: three quicker rates, 2.3, 3.7 and 6.1 seconds
+  q1 = (q1 + us * 29) & 67108863;
+  q2 = (q2 + us * 18) & 67108863;
+  q3 = (q3 + us * 11) & 67108863;
 }
 
 void draw() {
@@ -542,12 +547,14 @@ void draw() {
   const int32_t S = (k1 + 256) >> 1;
   const int32_t d = ((150 - wander + 512) & 1023) - 512;
   const int32_t g = wander + ((d * S) >> 8);
-  // the flame leans away from the draft and flickers
-  const int32_t lean = ((sinq(g) * S) >> 14) * 3 + ((sinq(ph1 / 976563) * 50) >> 14);
+  // the flame leans with the draft, and the stronger the draft the harder it gusts: the flame swells and ducks, its light with it
+  const int32_t gust = (sinq(q1 >> 16) * 5 + sinq(q2 >> 16) * 4 + sinq(q3 >> 16) * 3) >> 10;
+  const int32_t gv = (gust * (40 + ((S * 216) >> 8))) >> 8;
+  const int32_t lean = ((sinq(g) * S) >> 14) * 3 + ((sinq(ph1 / 976563) * 50) >> 14) + ((gv * (sinq(g) >> 6)) >> 8);
   const int32_t lit = out ? 0 : L > (TALL - 1) * 256 ? 256 - (((L - (TALL - 1) * 256) * 256) >> 8) : 256;
   const int32_t fx = CX + lean;
   const int32_t fy = top * 256 - 760;
-  const int32_t flick = 230 + ((sinq(ph2 / 976563) * 26) >> 14) + ((sinq(ph3 / 976563) * 20) >> 14);
+  const int32_t flick = 230 + ((sinq(ph2 / 976563) * 26) >> 14) + ((sinq(ph3 / 976563) * 20) >> 14) + (gv >> 1);
   const int32_t glow = (lit * flick) >> 8;
   for (int y = 0; y < H; y++) {
     const int32_t hw = HW[y], rhw = RHW[y];
@@ -678,7 +685,7 @@ void draw() {
   // the flame: a white core in a yellow teardrop with an orange skin and a blue root
   if (lit) {
     const int32_t ht = 2300 + (flick - 230) * 12;
-    for (int32_t y = (fy >> 8) - 11; y <= (fy >> 8) + 3; y++) {
+    for (int32_t y = (fy >> 8) - 16; y <= (fy >> 8) + 3; y++) {
       if (y < 0 || y >= H) continue;
       const int32_t dy = y * 256 + 128 - fy;
       int32_t t, hwf, tilt = 0;

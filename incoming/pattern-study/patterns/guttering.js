@@ -100,7 +100,7 @@ function newState() {
     init: 0, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
     L: 0, top: LIP, ptop: 0, col: 1, last: 0, out: 0, ins: 0, flood: 0, wander: 0, spillT: 0, row: 0,
     ns: 0, sox: 0, soy: 0, svy: 0, slabT: 0, smoke: 0,
-    ph1: 0, ph2: 0, ph3: 0, chw: 0,
+    ph1: 0, ph2: 0, ph3: 0, q1: 0, q2: 0, q3: 0, chw: 0,
   };
 }
 
@@ -394,6 +394,10 @@ export function update(dt, input, params) {
   s.ph1 = (s.ph1 + us * 7) % 1000000000;
   s.ph2 = (s.ph2 + us * 17) % 1000000000;
   s.ph3 = (s.ph3 + us * 3) % 1000000000;
+  // the draft's gusts: three quicker rates, 2.3, 3.7 and 6.1 seconds
+  s.q1 = (s.q1 + us * 29) & 67108863;
+  s.q2 = (s.q2 + us * 18) & 67108863;
+  s.q3 = (s.q3 + us * 11) & 67108863;
 }
 
 export function draw(display, params) {
@@ -403,12 +407,14 @@ export function draw(display, params) {
   const S = (s.k1 + 256) >> 1;
   const d = ((150 - s.wander + 512) & 1023) - 512;
   const g = s.wander + ((d * S) >> 8);
-  // the flame leans away from the draft and flickers
-  const lean = ((sinq(g) * S) >> 14) * 3 + ((sinq((s.ph1 / 976563) | 0) * 50) >> 14);
+  // the flame leans with the draft, and the stronger the draft the harder it gusts: the flame swells and ducks, its light with it
+  const gust = (sinq(s.q1 >> 16) * 5 + sinq(s.q2 >> 16) * 4 + sinq(s.q3 >> 16) * 3) >> 10;
+  const gv = (gust * (40 + ((S * 216) >> 8))) >> 8;
+  const lean = ((sinq(g) * S) >> 14) * 3 + ((sinq((s.ph1 / 976563) | 0) * 50) >> 14) + ((gv * (sinq(g) >> 6)) >> 8);
   const lit = s.out ? 0 : s.L > (TALL - 1) * 256 ? 256 - (((s.L - (TALL - 1) * 256) * 256) >> 8) : 256;
   const fx = CX + lean;
   const fy = s.top * 256 - 760;
-  const flick = 230 + ((sinq((s.ph2 / 976563) | 0) * 26) >> 14) + ((sinq((s.ph3 / 976563) | 0) * 20) >> 14);
+  const flick = 230 + ((sinq((s.ph2 / 976563) | 0) * 26) >> 14) + ((sinq((s.ph3 / 976563) | 0) * 20) >> 14) + (gv >> 1);
   const glow = (lit * flick) >> 8;
   for (let y = 0; y < H; y++) {
     const hw = s.HW[y], rhw = s.RHW[y];
@@ -515,7 +521,7 @@ export function draw(display, params) {
   // the flame: a white core in a yellow teardrop with an orange skin and a blue root
   if (lit) {
     const ht = 2300 + (flick - 230) * 12;
-    for (let y = (fy >> 8) - 11; y <= (fy >> 8) + 3; y++) {
+    for (let y = (fy >> 8) - 16; y <= (fy >> 8) + 3; y++) {
       if (y < 0 || y >= H) continue;
       const dy = y * 256 + 128 - fy;
       let t, hwf, tilt = 0;
