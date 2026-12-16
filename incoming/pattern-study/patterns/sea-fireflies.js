@@ -453,9 +453,9 @@ export function draw(display, params) {
       let r = PAL[l * 3], g = PAL[l * 3 + 1], b = PAL[l * 3 + 2];
       let w = mg;
       if (sr > 0) {
-        const rp = (sinq(x * 101 + y * 37 + t1) + sinq(y * 83 - x * 67 + t2)) >> 8; // -128..128
-        // only the crests catch the moon: thin glints that slide as the two swells cross
-        if (rp > 48) w += ((rp - 48) * sr) >> 4;
+        const rp = (sinq(x * 101 + y * 37 + t1) + sinq(y * 83 - x * 67 + t2) + sinq(x * 43 - y * 61 - t1 - t2)) >> 8; // -192..192
+        // only the crests catch the moon: glints that slide and scatter as three swells cross
+        if (rp > 88) w += ((rp - 88) * sr) >> 4;
       }
       r += (w * 120) >> 8; g += (w * 165) >> 8; b += (w * 220) >> 8;
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);

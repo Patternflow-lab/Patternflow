@@ -598,9 +598,9 @@ void draw() {
       int32_t r = PAL[l * 3], g = PAL[l * 3 + 1], b = PAL[l * 3 + 2];
       int32_t w = mg;
       if (sr > 0) {
-        const int32_t rp = (sinq(x * 101 + y * 37 + t1) + sinq(y * 83 - x * 67 + t2)) >> 8;
-        // only the crests catch the moon: thin glints that slide as the two swells cross
-        if (rp > 48) w += ((rp - 48) * sr) >> 4;
+        const int32_t rp = (sinq(x * 101 + y * 37 + t1) + sinq(y * 83 - x * 67 + t2) + sinq(x * 43 - y * 61 - t1 - t2)) >> 8;
+        // only the crests catch the moon: glints that slide and scatter as three swells cross
+        if (rp > 88) w += ((rp - 88) * sr) >> 4;
       }
       r += (w * 120) >> 8;
       g += (w * 165) >> 8;
