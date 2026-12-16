@@ -391,7 +391,7 @@ static void tick() {
     const int pp = (row + 1 < H ? row + 1 : row) * W;
     const int32_t a = (xi > 0 ? H8[pp + xi - 1] : 0) + (xi > 1 ? H8[pp + xi - 2] : 0);
     const int32_t b = (xi < W - 1 ? H8[pp + xi + 1] : 0) + (xi < W - 2 ? H8[pp + xi + 2] : 0);
-    const int32_t push = ((a - b) * (v + 24)) >> 7;
+    const int32_t push = ((a - b) * (v + 24)) >> 9;
     du[i] += (push * 4096) / hw;
     if (du[i] > 3800) du[i] = 3800;
     if (du[i] < -3800) du[i] = -3800;

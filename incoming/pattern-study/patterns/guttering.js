@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Draft=-1..1, Heat=0..4, Taper=-1..1, Belly=-1..1
 //
-// Knob 1: Draft. The air round the flame. At -1 the air is still, the flame stands straight and the pool only now and then breaks over the rim, anywhere round it, so the wax builds a short collar of beads round the neck; at the opening a wandering draft leans the flame and the wax gutters down whichever side it leans away from; at 1 a steady draft from the left lays the flame over and the wax pours down the front right in a thick river.
+// Knob 1: Draft. The air round the flame. At -1 the air is still, the flame stands straight and the pool only now and then breaks over the rim, anywhere round it, so the wax builds a short collar of beads round the neck; at the opening a wandering draft leans the flame, that side of the rim melts first and the wax gutters down it; at 1 a steady draft from the left lays the flame over and the wax pours down the front right in a thick river.
 // Knob 2: Heat. How hot the wax leaves the pool, so how far a drip runs before it freezes. At 0 it sets within a few LEDs as a knobbly ruff at the lip; at the opening the drips reach the shoulder and run part way down the body; at 4 they run the whole height and pool on the table.
 // Knob 3: Taper. How thick the candle is. At -1 a thin taper spills a small drip every second or so, threading the bottle with fine runs; at 1 a fat candle fills the neck, keeps a deep pool and floods over the rim every few seconds in broad runs.
 // Knob 4: Belly. The bottle. At -1 a tall wine bottle with a straight side, at 1 a round-bellied flask with a long neck that the wax has to cross the swell of.
@@ -318,7 +318,7 @@ function tick(s) {
     const xi = x >> 8, pp = (row + 1 < H ? row + 1 : row) * W;
     const a = (xi > 0 ? s.H8[pp + xi - 1] : 0) + (xi > 1 ? s.H8[pp + xi - 2] : 0);
     const b = (xi < W - 1 ? s.H8[pp + xi + 1] : 0) + (xi < W - 2 ? s.H8[pp + xi + 2] : 0);
-    const push = ((a - b) * (v + 24)) >> 7;
+    const push = ((a - b) * (v + 24)) >> 9;
     s.du[i] += ((push * 4096) / hw) | 0;
     if (s.du[i] > 3800) s.du[i] = 3800;
     if (s.du[i] < -3800) s.du[i] = -3800;
