@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Smocked Silk
 // Family:  smocking
-// Idea:    A length of two-colour shot silk is gathered by hidden threads stitched through it in rows, so wherever a thread is drawn up the flat cloth bunches into a honeycomb of tubes pinched together at the stitches, every slope flashing the warp colour where it faces the lamp and the weft colour where it turns away, and then the thread is let out and the silk lies smooth again.
+// Idea:    A length of two-colour shot silk is gathered by threads stitched through it in rows, so wherever a thread is drawn up the flat cloth stands up in a honeycomb of cells, two pleats drawn together into a bundle at every stitch, the slopes across the pleats showing the warp colour and the slopes along them the weft, and then the thread is let out and the silk lies smooth again.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Stagger=-1..1, Tucks=0..4, Cinch=-1..1, Hang=-1..1
 //
-// Knob 1: Stagger. How each row of stitches sits against the row above. At -1 every row joins the same pairs of pleats, so the tubes are bound into straight columns of bundles; at the opening the rows take turns, the honeycomb, and the tubes zigzag into diamonds; at 1 each row steps half a pleat further across, so the cells lean into slanted chains.
-// Knob 2: Tucks. How finely the silk is pleated before it is stitched: tubes 20, 17, 14, 12 or 10 LEDs apart, with the rows of stitches half as far again.
-// Knob 3: Cinch. How hard the threads are drawn. At -1 they are only taken up, the pleats are shallow ripples and most of the silk lies flat; at the opening the tubes stand deep and about half the silk is gathered at a time; at 1 the threads are drawn tight, the pinches sink deep and the silk is gathered nearly everywhere.
-// Knob 4: Hang. How the silk hangs. At -1 it lies flat on a table under the lamp; at the opening it hangs from a rod in soft folds; at 1 it hangs loose in deep diagonal folds that sway.
+// Knob 1: Stagger. How each row of stitches sits against the row above. At -1 every row joins the same pairs of pleats, so the cells stack in straight chains like links; at the opening the rows take turns, the honeycomb, and the pleats zigzag into diamonds; at 1 each row steps half a pleat further across, so the cells lean into slanted chains.
+// Knob 2: Tucks. How finely the silk is pleated before it is stitched: pleats 20, 17, 14, 12 or 10 LEDs apart, with the rows of stitches half as far again.
+// Knob 3: Cinch. How hard the threads are drawn. At -1 they are only taken up, the pleats are shallow ripples and most of the silk lies flat; at the opening the pleats stand deep and rather more than half the silk is gathered at a time; at 1 the threads are drawn tight, the bundles close hard and the silk is gathered nearly everywhere.
+// Knob 4: Hang. How the silk hangs. At -1 it lies still on a table under the lamp; at the opening it hangs from a rod in soft folds and sways a little, most at its free bottom edge; at 1 it hangs loose in deep diagonal folds and swings.
 //
-// The picture. The panel is the silk. A tube is a pleat of the gathered cloth, lit from one side, and its two flanks show the silk's two colours, because shot silk is woven from a warp of one colour and a weft of another and shows one or the other by the angle the light meets it. At every stitch two neighbouring tubes are pulled together into a pinch, and a short bar of gold thread sits on it. Where a thread is slack the silk lies flat and shows a broad changing sheen.
+// The picture. The panel is the silk, the pleats running down it. Where a stitch catches two neighbouring pleats it draws them together into one bundle with a short bar of gold thread across it, and between two rows of stitches the pleats open out again, so the gathered cloth stands in cells. Shot silk is woven from a warp of one colour and a weft of another and shows one or the other by the way the light meets it: here a slope across the pleats shows the warp and a slope along them the weft. A lamp hangs over the silk. Where a thread is slack the silk lies flat and its sheen turns from one colour to the other across the panel, by the angle the lamp makes with it.
 //
-// The motion. Each row's thread is drawn up from one side and let out again on a clock of its own, so a slanting edge between gathered and smooth silk wanders over the panel, and the tubes swell and sink as it passes. The lamp drifts round the silk and the colours trade flanks as it goes. Now and then a thread snaps: its row springs flat with a shiver and is threaded again a few seconds later. Every few minutes the whole length is let out at once and gathered again row by row from the other side, and the silk changes for another pair of colours.
+// The motion. Each row's thread is drawn up from one side and let out again on two clocks of its own, so a ragged edge between gathered and smooth silk wanders over the panel and the cells rise and sink as it passes. The lamp drifts over the silk, and the silk sways on its rod. Now and then a thread snaps: its row springs flat, the rows either side jump half open and settle, and the thread is drawn up again a few seconds later. Every few minutes the whole length is let out at once and gathered again row by row from the top, the threads now drawn from the other side, and the silk changes for another pair of colours.
 //
 // The device twin, smocked-silk.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -99,7 +99,7 @@ const GI = new Int32Array(2 * GO);
 for (let g = -GO; g < GO; g++) GI[g + GO] = g < 0 ? NS - QI[g < -255 ? 255 : -g] : NS + QI[g > 255 ? 255 : g];
 // the light, the shot colour and the sheen for each slope pair, the lamp overhead:
 // how much light it takes, which of the two colours it shows (0 the warp, 256
-// the weft) and how bright its highlight is. A slope across the tubes shows the
+// the weft) and how bright its highlight is. A slope across the pleats shows the
 // warp, a slope along them the weft. A table row is 64 wide, the last one unused
 const NT = NG * 64;
 const DIF = new Int32Array(NT), MIX = new Int32Array(NT), SPC = new Int32Array(NT);
