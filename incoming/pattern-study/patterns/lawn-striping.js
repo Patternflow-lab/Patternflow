@@ -38,6 +38,17 @@ const cosq = (a) => SIN[(a + 256) & 1023];
 const BUMP = new Int32Array(257);
 for (let u = 0; u <= 256; u++) BUMP[u] = ((256 - u) * (256 - u)) >> 8;
 
+// each blade's own lean, a 64 x 64 tile of hashed pairs, -128..127
+const JX = new Int8Array(64 * 64), JY = new Int8Array(64 * 64);
+for (let y = 0; y < 64; y++)
+  for (let x = 0; x < 64; x++) {
+    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    JX[y * 64 + x] = (h & 255) - 128;
+    JY[y * 64 + x] = ((h >> 8) & 255) - 128;
+  }
+
 // colour by sheen (128 steps, dark side to glossy face, 64 for grass standing up) and by sunlight
 // (16 steps, under cloud to full sun). The panel raises saturation by 1.62, so the greens are
 // mixed toward their own grey first.
@@ -397,7 +408,7 @@ export function update(dt, input, params) {
   step(s, us);
 }
 
-const PX = new Int32Array(2 * W), PY = new Int32Array(2 * H);
+const PX = new Int32Array(2 * W), PY = new Int32Array(2 * H), GS = new Int32Array(256);
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
@@ -411,6 +422,8 @@ export function draw(display, params) {
   const jit = 2 + (((k4 + 256) * 4) >> 9); // and every blade leans its own way more
   const gk = 128 + ((k4 + 256) >> 1); // and the gusts move it more
 
+  // how much of the lean shows, by how deep the cloud's shadow is
+  for (let c = 0; c < 256; c++) GS[c] = (gclip * (96 + (((256 - c) * 160) >> 8))) >> 8;
   // clouds, as a soft blob each, separable in x and y
   for (let c = 0; c < 2; c++) {
     const irx = (65536 / (s.crx[c] * s.crx[c])) | 0, iry = (65536 / (s.cry[c] * s.cry[c])) | 0;
@@ -454,16 +467,11 @@ export function draw(display, params) {
     const Y = y * 256 + 128;
     const py0 = PY[y], py1 = PY[H + y];
     const inG = y >= gya && y <= gyb;
-    let h = Math.imul(y, 668265263);
+    const jr = (y & 63) * 64;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      let lx = LX[i], ly = LY[i];
-      // a blade's own lean
-      let hh = (Math.imul(x, 374761393) + h) | 0;
-      hh = Math.imul(hh ^ (hh >>> 13), 1274126177);
-      hh ^= hh >>> 16;
-      lx += (((hh & 255) - 128) * jit);
-      ly += ((((hh >> 8) & 255) - 128) * jit);
+      // the lean, and a blade's own
+      let lx = LX[i] + JX[jr + x] * jit, ly = LY[i] + JY[jr + x] * jit;
       if (inG && x >= gxa && x <= gxb) {
         const ddx = (x * 256 + 128 - gx) >> 4, ddy = (Y - gy) >> 4;
         const d2 = ddx * ddx + ddy * ddy;
@@ -493,11 +501,10 @@ export function draw(display, params) {
       // sunlight left between the clouds
       let cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
       if (cl > 255) cl = 255;
-      const sun = 256 - cl;
-      sh = (sh * ((gclip * (96 + ((sun * 160) >> 8))) >> 8)) >> 8;
+      sh = (sh * GS[cl]) >> 8;
       let si = (sh + 4096) >> 6;
       si = si < 0 ? 0 : si > 127 ? 127 : si;
-      let l = sun >> 4;
+      let l = (256 - cl) >> 4;
       if (l > 15) l = 15;
       const o = (l * 128 + si) * 3;
       display.setPixel(x, y, PAL[o], PAL[o + 1], PAL[o + 2]);

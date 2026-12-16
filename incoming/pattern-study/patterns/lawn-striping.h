@@ -52,7 +52,8 @@ float clipK = 0.06f;
 static int16_t SIN[1024];
 static int16_t BUMP[257];
 static uint8_t PAL[16 * 128 * 3];
-static int32_t PX[2 * W], PY[2 * H];
+static int32_t PX[2 * W], PY[2 * H], GS[256];
+static int8_t JX[64 * 64], JY[64 * 64];
 static bool tabled = false;
 
 static int16_t* LX = nullptr;
@@ -69,6 +70,14 @@ static void tables() {
     SIN[i + 512] = (int16_t)-q;
   }
   for (int u = 0; u <= 256; u++) BUMP[u] = (int16_t)(((256 - u) * (256 - u)) >> 8);
+  for (int y = 0; y < 64; y++)
+    for (int x = 0; x < 64; x++) {
+      uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
+      h = (h ^ (h >> 13)) * 1274126177u;
+      h ^= h >> 16;
+      JX[y * 64 + x] = (int8_t)((int32_t)(h & 255) - 128);
+      JY[y * 64 + x] = (int8_t)((int32_t)((h >> 8) & 255) - 128);
+    }
   static const int32_t KI[5] = {0, 40, 64, 96, 127};
   static const int32_t K[5][3] = {
       {8, 30, 14}, {26, 70, 28}, {50, 102, 36}, {100, 148, 56}, {178, 206, 120},
@@ -454,6 +463,7 @@ void draw() {
   const int32_t jit = 2 + (((k4 + 256) * 4) >> 9);
   const int32_t gk = 128 + ((k4 + 256) >> 1);
 
+  for (int c = 0; c < 256; c++) GS[c] = (gclip * (96 + (((256 - c) * 160) >> 8))) >> 8;
   for (int c = 0; c < 2; c++) {
     const int32_t irx = 65536 / (crx[c] * crx[c]), iry = 65536 / (cry[c] * cry[c]);
     const int32_t rx16 = crx[c] * 16, ry16 = cry[c] * 16;
@@ -498,15 +508,10 @@ void draw() {
     const int32_t Y = y * 256 + 128;
     const int32_t py0 = PY[y], py1 = PY[H + y];
     const bool inG = y >= gya && y <= gyb;
-    const uint32_t hy = (uint32_t)y * 668265263u;
+    const int jr = (y & 63) * 64;
     for (int32_t x = 0; x < W; x++) {
       const int i = y * W + x;
-      int32_t lx = LX[i], ly = LY[i];
-      uint32_t hh = (uint32_t)x * 374761393u + hy;
-      hh = (hh ^ (hh >> 13)) * 1274126177u;
-      hh ^= hh >> 16;
-      lx += ((int32_t)(hh & 255) - 128) * jit;
-      ly += ((int32_t)((hh >> 8) & 255) - 128) * jit;
+      int32_t lx = LX[i] + JX[jr + x] * jit, ly = LY[i] + JY[jr + x] * jit;
       if (inG && x >= gxa && x <= gxb) {
         const int32_t ddx = (x * 256 + 128 - gx) >> 4, ddy = (Y - gy) >> 4;
         const int32_t d2 = ddx * ddx + ddy * ddy;
@@ -534,11 +539,10 @@ void draw() {
       int32_t sh = (lx * Lx + ly * Ly) >> 14;
       int32_t cl = (PX[x] * py0 + PX[W + x] * py1) >> 8;
       if (cl > 255) cl = 255;
-      const int32_t sun = 256 - cl;
-      sh = (sh * ((gclip * (96 + ((sun * 160) >> 8))) >> 8)) >> 8;
+      sh = (sh * GS[cl]) >> 8;
       int32_t si = (sh + 4096) >> 6;
       si = si < 0 ? 0 : si > 127 ? 127 : si;
-      int32_t l = sun >> 4;
+      int32_t l = (256 - cl) >> 4;
       if (l > 15) l = 15;
       const int o = (l * 128 + si) * 3;
       PFCanvas::setPixel(x, y, PAL[o], PAL[o + 1], PAL[o + 2]);
