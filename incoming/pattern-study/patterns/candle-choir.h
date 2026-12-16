@@ -12,12 +12,14 @@
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. A tick moves at most five bundles' beats,
 // each pulled by the others through a sine table read, and at most 32
-// flamelets and smoke puffs. A frame works a row at a time into a 64-LED line:
-// the wall's light is a sum over the bundles of two Lorentzian table reads and
-// a multiply, a candle LED is a table read and three multiplies, a flame LED
-// inside its row's span is a reciprocal multiply and one read of a 32 x 40
-// colour table that is rebuilt only when Soot turns, and a flamelet LED is
-// four multiplies. No libm call runs after setup() and nothing is allocated.
+// flamelets and smoke puffs. A frame first lays each bundle's light across a
+// 64-LED row as a table, then works a row at a time into a 64-LED line: the
+// wall's light is one multiply-add a bundle, a candle LED is a table read and
+// three multiplies, a flame LED inside its row's span is a reciprocal multiply
+// and one read of a 32 x 40 colour table that is rebuilt only when Soot turns,
+// a smoke plume LED and a table streak LED are a reciprocal multiply and a
+// table read, and a flamelet LED is four multiplies over the flamelets alight.
+// No libm call runs after setup() and nothing is allocated.
 
 #pragma once
 #include <Arduino.h>
