@@ -450,7 +450,7 @@ void draw() {
   }
   const int32_t phi = 832 + ((sinq((c1 * 1024) / 293000) * 96 + sinq((c2 * 1024) / 431000 + 300) * 64) >> 14);
   const int32_t Lx = cosq(phi), Ly = sinq(phi);
-  const int32_t gclip = 230 + (((k4 + 256) * 180) >> 9);
+  const int32_t gclip = 330 + (((k4 + 256) * 270) >> 9);
   const int32_t jit = 2 + (((k4 + 256) * 4) >> 9);
   const int32_t gk = 128 + ((k4 + 256) >> 1);
 

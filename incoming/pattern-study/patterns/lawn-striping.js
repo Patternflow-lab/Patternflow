@@ -407,7 +407,7 @@ export function draw(display, params) {
   // where the light comes from: the far side of the lawn, wandering over minutes
   const phi = 832 + ((sinq(((s.c1 * 1024) / 293000) | 0) * 96 + sinq((((s.c2 * 1024) / 431000) | 0) + 300) * 64) >> 14);
   const Lx = cosq(phi), Ly = sinq(phi);
-  const gclip = 230 + (((k4 + 256) * 180) >> 9); // long grass shows its lean more
+  const gclip = 330 + (((k4 + 256) * 270) >> 9); // long grass shows its lean more
   const jit = 2 + (((k4 + 256) * 4) >> 9); // and every blade leans its own way more
   const gk = 128 + ((k4 + 256) >> 1); // and the gusts move it more
 
