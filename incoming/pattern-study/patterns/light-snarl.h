@@ -10,12 +10,12 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer, and every table is built from integers so the
-// JavaScript builds the same ones. The string runs 30 ticks a second: the
-// controller sets up to six channel levels, a pull moves the wire nodes in
-// its reach, all 402 nodes ease toward where the lay and the pulls put them,
-// and each of the 200 filaments steps toward its drive. The lay of the wire is
-// walked again only when Knot turns, and the sprites are built again only
-// when Glass turns. A frame clears an int32 frame, marks the wire three
+// JavaScript builds the same ones. The strings run 30 ticks a second: each
+// box sets up to six channel levels, a pull moves the wire nodes in its reach,
+// a scoop moves all of them, all 402 nodes ease toward where the lay and the
+// hands put them, and each of the 200 filaments steps toward its drive. The
+// lay of the wire is walked again when Knot turns and when a scoop drops the
+// string, and the sprites are built again only when Glass turns. A frame clears an int32 frame, marks the wire three
 // points a node, then for each lit bulb adds an 11 x 11 pool and a 7 x 7 core
 // from tables, so the cost is about 170 table reads per lit bulb whatever the
 // knobs. No libm call runs after setup(), nothing is allocated after it, and
@@ -48,7 +48,9 @@ constexpr int NN = NB * 2 + 2;
 constexpr int32_t STEP = 640;
 constexpr int SECT = 50;
 constexpr int NS = NB / SECT;
+constexpr int NB2 = NB / 2;
 constexpr int NT = 64;
+constexpr int32_t LIFT = 40;
 static const int32_t CHN[5] = {1, 2, 3, 4, 6};
 static const int32_t GLASS[5][3] = {{255, 22, 14}, {255, 132, 8}, {26, 236, 52}, {34, 84, 255}, {236, 36, 186}};
 static const int32_t CLEAR[3] = {255, 200, 128};
@@ -82,13 +84,13 @@ static int32_t lv[NB];
 static uint8_t dead[NB], pop[NB];
 static uint8_t sst[NS];
 static int32_t stt[NS], ndead[NS];
-static int32_t CL[6], tw[6];
-static uint8_t ts[6];
-static uint8_t order[7];
-static int32_t oi = 7;
-static int32_t prog = 2, progT = 300, ph = 0, step = 0;
+static int32_t CL[12], tw[12];
+static uint8_t ts[12];
+static uint8_t order[14];
+static int32_t oi[2], prog[2], progT[2], ph[2], step[2];
 static int32_t tugT = 120, tugN = 0, tugJ = 0, tugX = 0, tugY = 0, tugW = 1;
 static int32_t looseT = 0, burnT = 0;
+static int32_t dropT = 0, dropN = 0, gx = 0, gy = 0;
 static int32_t CORE[4 * 49], POOL[121];
 static int32_t gr[5], gg[5], gb[5];
 static int32_t white = 0, pool = 0;
@@ -157,10 +159,8 @@ static void lay(int32_t k) {
     a = (a + w + cross * 24) & 65535;
     x += (cosq(a >> 6) * STEP) >> 14;
     y += (sinq(a >> 6) * STEP) >> 14;
-    if (x < 512) x = 512;
-    if (x > 15872) x = 15872;
-    if (y < 512) y = 512;
-    if (y > 32256) y = 32256;
+    if (x < 512 || x > 15872) { x = x < 512 ? 512 : 15872; a = (32768 - a) & 65535; w = 0; }
+    if (y < 512 || y > 32256) { y = y < 512 ? 512 : 32256; a = (65536 - a) & 65535; w = 0; }
   }
 }
 
@@ -231,67 +231,86 @@ static void sprites(int32_t g) {
     }
 }
 
-static void shuffle() {
-  for (int i = 0; i < 7; i++) order[i] = (uint8_t)i;
+static void shuffle(int z) {
+  const int o = z * 7;
+  for (int i = 0; i < 7; i++) order[o + i] = (uint8_t)i;
   for (int i = 6; i > 0; i--) {
     const int32_t j = rndi(i + 1);
-    const uint8_t t = order[i];
-    order[i] = order[j];
-    order[j] = t;
+    const uint8_t t = order[o + i];
+    order[o + i] = order[o + j];
+    order[o + j] = t;
   }
-  oi = 0;
+  oi[z] = 0;
 }
 
-static void nextProgram() {
-  if (oi >= 7) shuffle();
-  prog = order[oi++];
-  progT = 240 + rndi(180);
-  ph = 0;
-  step = 0;
+static void nextProgram(int z) {
+  if (oi[z] >= 7) shuffle(z);
+  prog[z] = order[z * 7 + oi[z]++];
+  progT[z] = 240 + rndi(180);
+  ph[z] = 0;
+  step[z] = 0;
 }
 
-static void controller(int32_t n) {
-  if (--progT <= 0) nextProgram();
-  const int32_t p = prog;
-  ph++;
+static void controller(int z, int32_t n) {
+  const int o = z * 6;
+  if (--progT[z] <= 0) nextProgram(z);
+  const int32_t p = prog[z];
+  const int32_t phz = ++ph[z];
   if (p == 0) {
-    for (int c = 0; c < n; c++) CL[c] = 256;
+    for (int c = 0; c < n; c++) CL[o + c] = 256;
   } else if (p == 1) {
-    for (int c = 0; c < n; c++) CL[c] = 24 + ((232 * (16384 + sinq(ph * 9 - (c * 1024) / n))) >> 15);
+    for (int c = 0; c < n; c++) CL[o + c] = 24 + ((232 * (16384 + sinq(phz * 9 - (c * 1024) / n))) >> 15);
   } else if (p == 2) {
-    if (ph % 8 == 0) step++;
-    for (int c = 0; c < n; c++) CL[c] = n == 1 ? ((step & 1) ? 256 : 40) : (step % n == c ? 256 : 0);
+    if (phz % 8 == 0) step[z]++;
+    const int32_t st = step[z];
+    for (int c = 0; c < n; c++) CL[o + c] = n == 1 ? ((st & 1) ? 256 : 40) : (st % n == c ? 256 : 0);
   } else if (p == 3) {
-    const int32_t v = 40 + ((216 * (16384 - cosq(ph * 6))) >> 15);
-    for (int c = 0; c < n; c++) CL[c] = v;
+    const int32_t v = 72 + ((184 * (16384 - cosq(phz * 6))) >> 15);
+    for (int c = 0; c < n; c++) CL[o + c] = v;
   } else if (p == 4) {
-    const int32_t m = ph % 120;
+    const int32_t m = phz % 120;
     if (m < 90) {
-      if (m % 3 == 0) step++;
-      for (int c = 0; c < n; c++) CL[c] = n == 1 ? ((step & 1) ? 256 : 60) : (step % n == c ? 256 : 20);
+      if (m % 3 == 0) step[z]++;
+      const int32_t st = step[z];
+      for (int c = 0; c < n; c++) CL[o + c] = n == 1 ? ((st & 1) ? 256 : 60) : (st % n == c ? 256 : 20);
     } else {
       const int32_t on = (((m - 90) >> 2) & 1) ? 60 : 256;
-      for (int c = 0; c < n; c++) CL[c] = on;
+      for (int c = 0; c < n; c++) CL[o + c] = on;
     }
   } else if (p == 5) {
     for (int c = 0; c < n; c++) {
-      const int32_t v = cosq(ph * 3 - (c * 1024) / n);
-      CL[c] = 30 + (v > 0 ? (226 * v) >> 14 : 0);
+      const int32_t v = cosq(phz * 3 - (c * 1024) / n);
+      CL[o + c] = 56 + (v > 0 ? (200 * v) >> 14 : 0);
     }
   } else {
     for (int c = 0; c < n; c++) {
-      if (--tw[c] <= 0) {
-        ts[c] ^= 1;
-        tw[c] = 3 + rndi(18);
+      if (--tw[o + c] <= 0) {
+        int32_t on = 0;
+        for (int d = 0; d < n; d++) on += ts[o + d];
+        if (!(ts[o + c] && on == 1 && n > 1)) ts[o + c] ^= 1;
+        tw[o + c] = 3 + rndi(18);
       }
-      CL[c] = ts[c] ? 256 : 36;
+      CL[o + c] = ts[o + c] ? 256 : 36;
     }
   }
 }
 
-static int32_t tugGap(int32_t r) { return ((20 + 40960 / r) * (128 + rndi(256))) / 256; }
+static void reseed() {
+  for (int i = 0; i < NN; i++) TN[i] = (int8_t)((int32_t)(rnd32() >> 24) - 128);
+  for (int i = 0; i < NT; i++) {
+    TX[i] = (uint8_t)(rnd32() >> 24);
+    TY[i] = (uint8_t)(rnd32() >> 24);
+  }
+  tour();
+  A0 = rndi(65536);
+}
+
+static int32_t dropGap(int32_t r) { return ((200 + 307200 / r) * (128 + rndi(256))) / 256; }
+static int32_t tugGap(int32_t r) { return ((10 + 10240 / r) * (128 + rndi(256))) / 256; }
 
 static void loosen(int32_t q) {
+  for (int k = 0; k < NS; k++)
+    if (sst[k] == 1) return;
   if (sst[q] != 0) return;
   sst[q] = 1;
   stt[q] = 90 + rndi(150);
@@ -299,7 +318,8 @@ static void loosen(int32_t q) {
 
 static void tick() {
   const int32_t n = CHN[(k2 + 128) >> 8];
-  controller(n);
+  controller(0, n);
+  controller(1, n);
 
   const int32_t r = k3 + 256;
   if (tugN > 0) {
@@ -310,25 +330,47 @@ static void tick() {
       const int32_t u = ((i < j ? j - i : i - j) * iw) >> 8;
       if (u > 256) continue;
       const int32_t f = FALL[u];
-      int32_t dx = DX[i] + ((tugX * f) >> 8), dy = DY[i] + ((tugY * f) >> 8);
-      const int32_t x = LX[i] + dx, y = LY[i] + dy;
-      if (x < 768) dx += 768 - x;
-      if (x > 15616) dx -= x - 15616;
-      if (y < 768) dy += 768 - y;
-      if (y > 32000) dy -= y - 32000;
-      DX[i] = dx;
-      DY[i] = dy;
+      const int32_t dx = DX[i] + ((tugX * f) >> 8), dy = DY[i] + ((tugY * f) >> 8);
+      const int32_t x = LX[i] + dx, y = LY[i] + dy, ox = LX[i] + DX[i], oy = LY[i] + DY[i];
+      if ((x >= -2048 || x > ox) && (x <= 18432 || x < ox)) DX[i] = dx;
+      if ((y >= -2048 || y > oy) && (y <= 34816 || y < oy)) DY[i] = dy;
     }
-    if (tugN == 0 && rndi(512) < 40 + (r >> 2)) loosen(((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT);
-  } else if (r >= 16 && --tugT <= 0) {
+    if (tugN == 0 && rndi(512) < 12 + (r >> 3)) loosen(((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT);
+  } else if (r >= 16 && dropN == 0 && --tugT <= 0) {
     tugT = tugGap(r);
-    tugJ = rndi(NN);
-    const int32_t a = rndi(1024);
-    const int32_t amp = (((10 + rndi(14)) * (64 + r)) / 320) << 8;
+    const int32_t j = rndi(NN);
+    tugJ = j;
+    const int32_t amp = (((16 + rndi(24)) * (64 + r)) / 320) << 8;
     tugN = 30 + rndi(40);
-    tugX = ((cosq(a) * (amp >> 6)) / 256) / tugN;
-    tugY = ((sinq(a) * (amp >> 6)) / 256) / tugN;
-    tugW = 12 + rndi(28);
+    const int32_t a = rndi(1024);
+    int32_t tx = PX[j] + ((cosq(a) * (amp >> 6)) >> 8), ty = PY[j] + ((sinq(a) * (amp >> 6)) >> 8);
+    if (tx < 1024) tx = 2048 - tx;
+    if (tx > 15360) tx = 30720 - tx;
+    if (ty < 1024) ty = 2048 - ty;
+    if (ty > 31744) ty = 63488 - ty;
+    tx = tx < 1024 ? 1024 : tx > 15360 ? 15360 : tx;
+    ty = ty < 1024 ? 1024 : ty > 31744 ? 31744 : ty;
+    tugX = (tx - PX[j]) / tugN;
+    tugY = (ty - PY[j]) / tugN;
+    tugW = 30 + rndi(50);
+  }
+  if (dropN > 0) {
+    const int32_t g = LIFT - dropN;
+    for (int i = 0; i < NN; i++) {
+      DX[i] = ((gx - LX[i]) * g) / LIFT + (DX[i] * (LIFT - g)) / LIFT;
+      DY[i] = ((gy - LY[i]) * g) / LIFT + (DY[i] * (LIFT - g)) / LIFT;
+    }
+    if (--dropN == 0) {
+      reseed();
+      lay(k1);
+      for (int i = 0; i < NN; i++) { DX[i] = 0; DY[i] = 0; }
+    }
+  } else if (r >= 16 && tugN == 0 && --dropT <= 0) {
+    dropT = dropGap(r);
+    const int32_t j = rndi(NN);
+    gx = PX[j];
+    gy = PY[j];
+    dropN = LIFT;
   }
   for (int i = 0; i < NN; i++) {
     PX[i] += (LX[i] + DX[i] - PX[i]) >> 3;
@@ -336,7 +378,7 @@ static void tick() {
   }
 
   if (--looseT <= 0) {
-    looseT = 2400 + rndi(3600);
+    looseT = 900 + rndi(1800);
     loosen(rndi(NS));
   }
   for (int q = 0; q < NS; q++) {
@@ -365,7 +407,7 @@ static void tick() {
     } else if (dead[b] || sst[q] == 1 || (sst[q] == 2 && !((FLICK >> stt[q]) & 1))) {
       d = 0;
     } else {
-      d = CL[b % n];
+      d = CL[(b < NB2 ? 0 : 6) + (b % NB2) % n];
       d = (d * SECT) / (SECT - ndead[q]);
       if (d > 300) d = 300;
     }
@@ -382,12 +424,12 @@ static void reset() {
   for (int i = 0; i < NT; i++) { TX[i] = TY[i] = TC[i] = 0; }
   for (int b = 0; b < NB; b++) { lv[b] = 0; dead[b] = 0; pop[b] = 0; }
   for (int q = 0; q < NS; q++) { sst[q] = 0; stt[q] = 0; ndead[q] = 0; }
-  for (int c = 0; c < 6; c++) { CL[c] = 0; tw[c] = 0; ts[c] = 0; }
-  for (int i = 0; i < 7; i++) order[i] = 0;
-  oi = 7;
-  prog = 2; progT = 300; ph = 0; step = 0;
+  for (int c = 0; c < 12; c++) { CL[c] = 0; tw[c] = 0; ts[c] = 0; }
+  for (int i = 0; i < 14; i++) order[i] = 0;
+  for (int z = 0; z < 2; z++) { oi[z] = 7; prog[z] = 0; progT[z] = 0; ph[z] = 0; step[z] = 0; }
   tugT = 120; tugN = 0; tugJ = 0; tugX = 0; tugY = 0; tugW = 1;
   looseT = 0; burnT = 0;
+  dropT = 0; dropN = 0; gx = 0; gy = 0;
   for (int i = 0; i < NPX * 3; i++) FB[i] = 0;
 }
 
@@ -423,22 +465,21 @@ void update(float dt, const InputFrame& input) {
   k4 = knob256(glassK, -256, 256);
   if (!init) {
     init = 1;
-    for (int i = 0; i < NN; i++) TN[i] = (int8_t)((int32_t)(rnd32() >> 24) - 128);
-    for (int i = 0; i < NT; i++) {
-      TX[i] = (uint8_t)(rnd32() >> 24);
-      TY[i] = (uint8_t)(rnd32() >> 24);
-    }
-    tour();
-    A0 = rndi(65536);
-    for (int c = 0; c < 6; c++) tw[c] = 1 + rndi(12);
+    reseed();
+    for (int c = 0; c < 12; c++) tw[c] = 1 + rndi(12);
+    oi[0] = 7;
+    oi[1] = 7;
     tugT = k3 + 256 >= 16 ? tugGap(k3 + 256) >> 1 : 1;
     looseT = 1200 + rndi(3600);
     burnT = 600 + rndi(2400);
+    dropT = k3 + 256 >= 16 ? 900 + (dropGap(k3 + 256) >> 1) : 1;
     lay(k1);
     lk = k1;
     for (int i = 0; i < NN; i++) { PX[i] = LX[i]; PY[i] = LY[i]; }
     for (int t = 0; t < WARM; t++) tick();
-    prog = 2; progT = 300; ph = 0; step = 0;
+    prog[0] = 2; progT[0] = 300; ph[0] = 0; step[0] = 0;
+    nextProgram(1);
+    progT[1] = 60 + rndi(240);
   }
   if (k1 != lk) { lay(k1); lk = k1; }
   if (k4 != gk) { sprites(k4); gk = k4; }

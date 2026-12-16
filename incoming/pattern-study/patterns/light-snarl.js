@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Light Snarl
 // Family:  chaser
-// Idea:    A string of fairy lights pulled out of its box in a snarl lies in a heap where no eye can follow the wire, but its controller lights the bulbs channel by channel along the wire, so the hidden path shows only while the light runs along it; a bulb that works loose blacks out its whole series section, and each filament that burns out makes the rest of its section glow brighter.
+// Idea:    Fairy lights pulled out of their box in a snarl lie in a heap where no eye can follow the wire, but the controller lights the bulbs channel by channel along the wire, so the hidden path shows only while the light runs along it; a bulb that works loose blacks out its whole series section, and each filament that burns out makes the rest of its section glow brighter.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,12 +13,12 @@
 //
 // Knob 1: Knot. How the string lies. At -1 it is laid out in long loose loops the eye can follow; at the opening it is dropped in a heap that crosses itself everywhere; at 1 it is balled up tight in the middle, a knot of bulbs.
 // Knob 2: Channels. How many channels the controller feeds in turn along the wire: one, where the whole string pulses together and the wire never shows, two, where every other bulb alternates, and three, four or six, where the light runs along the wire in comets with longer gaps.
-// Knob 3: Tug. How often hands pull at the heap. At -1 nobody touches it and it lies still; at the opening a hand pulls a loop out of it every eight seconds or so; at 1 the heap is fussed at almost without pause, loops slide all the time and bulbs work loose more often.
+// Knob 3: Tug. How busy the hands at the heap are. At -1 nobody touches it and it lies still; at the opening a hand drags a loop somewhere every three seconds or so and about every minute and a half scoops the whole string up and lets it fall in a new heap; at 1 the pulls come faster and reach farther, bulbs work loose more often and the heap is scooped up about once a minute.
 // Knob 4: Glass. The bulbs. At -1 clear rice bulbs in warm white; at the opening coloured glass, red, amber, green, blue and pink, with the filament showing white in each; at 1 big painted bulbs, softer, rounder and deeper in colour.
 //
-// The picture. Seen from above, a string of 200 mini bulbs on dark green wire lies on a dark floor. A lit bulb is a small hot core with the filament's white in it, a halo of its glass colour, and a wide faint pool of that colour on the floor; it also lights the wire for a bulb's length either side, so where the light runs the wire shows. The bulbs follow the wire's direction, so each core is drawn long along it. A filament takes a tenth of a second to heat and a little longer to cool, and a dim filament glows orange, so a blue bulb lights last and fades first.
+// The picture. Seen from above, two strings of 100 mini bulbs, plugged end to end, lie on a dark floor on their dark green wire. A lit bulb is a small hot core with the filament's white in it, a halo of its glass colour, and a wide faint pool of that colour on the floor; it also lights the wire for a bulb's length either side, so where the light runs the wire shows. The bulbs follow the wire's direction, so each core is drawn long along it. A filament takes a tenth of a second to heat and a little longer to cool, and a dim filament glows orange, so a blue bulb lights last and fades first.
 //
-// The motion. The controller runs its programs in turn, the way a string's eight-function box does on "combination": waves, steps in sequence, a slow glow, a chase with flashes, a slow crossfade, a twinkle and steady on, each for eight to fourteen seconds in a shuffled order. Hands pull a loop out of the heap now and then and the loop slides where it is pulled and stays there. Now and then a bulb works loose in its socket and its whole section of fifty goes dark until a hand finds it and it flickers back. Now and then a filament burns out with a flash; the bulb's shunt keeps the section lit, and the other bulbs in it glow brighter for the voltage it leaves them, until after five burn-outs a hand changes a bulb. The first update runs ten seconds, so the heap opens already pulled about.
+// The motion. Each string has its own box, and each box runs its programs in turn, the way an eight-function box does on "combination": waves, steps in sequence, a slow glow, a chase with flashes, a slow crossfade, a twinkle and steady on, each for eight to fourteen seconds in a shuffled order, so the two halves of the wire are seldom on the same program. A hand drags a loop across the floor every few seconds and the loop stays where it is left; the floor runs on past the panel's edges, so wire dragged out of sight lies there until another pull brings it back. About every minute and a half a hand scoops the whole string up, it bunches under the hand, and it falls in a new heap. Now and then a bulb works loose in its socket and its whole section of fifty goes dark until a hand finds it and it flickers back. Now and then a filament burns out with a flash; the bulb's shunt keeps the section lit, and the other bulbs in it glow brighter for the voltage it leaves them, until after five burn-outs a hand changes a bulb. The first update runs ten seconds, so the heap opens already pulled about.
 //
 // The device twin, light-snarl.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -30,7 +30,9 @@ const NN = NB * 2 + 2; // wire nodes; bulb b sits on node 2b + 1
 const STEP = 640; // wire between nodes, Q8 LEDs (2.5)
 const SECT = 50; // bulbs on one series loop
 const NS = NB / SECT;
+const NB2 = NB / 2; // bulbs on one string
 const NT = 64; // wander targets the wire is laid toward
+const LIFT = 40; // ticks a scoop takes to gather the string
 const CHN = [1, 2, 3, 4, 6]; // channels by the Channels knob
 // glass colours along the string, Q8 transmission: red, amber, green, blue, pink
 const GLASS = [[255, 22, 14], [255, 132, 8], [26, 236, 52], [34, 84, 255], [236, 36, 186]];
@@ -83,11 +85,13 @@ function newState() {
     lv: new Int32Array(NB), // filament level, Q4
     dead: new Uint8Array(NB), pop: new Uint8Array(NB),
     sst: new Uint8Array(NS), stt: new Int32Array(NS), ndead: new Int32Array(NS),
-    CL: new Int32Array(6), tw: new Int32Array(6), ts: new Uint8Array(6),
-    order: new Uint8Array(7), oi: 7,
-    prog: 2, progT: 300, ph: 0, step: 0, sub: 0,
+    // two strings plugged end to end, each with its own controller box: channel levels, twinkle timers, program order
+    CL: new Int32Array(12), tw: new Int32Array(12), ts: new Uint8Array(12),
+    order: new Uint8Array(14), oi: new Int32Array(2),
+    prog: new Int32Array(2), progT: new Int32Array(2), ph: new Int32Array(2), step: new Int32Array(2),
     tugT: 120, tugN: 0, tugJ: 0, tugX: 0, tugY: 0, tugW: 1,
     looseT: 0, burnT: 0,
+    dropT: 0, dropN: 0, gx: 0, gy: 0, // a scoop: ticks to the next, ticks of lifting left, where the hand holds it
     // sprites, rebuilt when Glass turns: four core directions 7x7 and the floor pool 11x11, Q8
     CORE: new Int32Array(4 * 49), POOL: new Int32Array(121),
     gr: new Int32Array(5), gg: new Int32Array(5), gb: new Int32Array(5), white: 0, pool: 0,
@@ -131,10 +135,9 @@ function lay(s, k) {
     a = (a + w + cross * 24) & 65535;
     x += (cosq(a >> 6) * STEP) >> 14;
     y += (sinq(a >> 6) * STEP) >> 14;
-    if (x < 512) x = 512;
-    if (x > 15872) x = 15872;
-    if (y < 512) y = 512;
-    if (y > 32256) y = 32256;
+    // at the panel's edge the wire turns back in, the way it would off a wall, instead of running along it
+    if (x < 512 || x > 15872) { x = x < 512 ? 512 : 15872; a = (32768 - a) & 65535; w = 0; }
+    if (y < 512 || y > 32256) { y = y < 512 ? 512 : 32256; a = (65536 - a) & 65535; w = 0; }
   }
 }
 
@@ -203,62 +206,71 @@ function sprites(s, g) {
   }
 }
 
-function shuffle(s) {
-  for (let i = 0; i < 7; i++) s.order[i] = i;
+function shuffle(s, z) {
+  const o = z * 7;
+  for (let i = 0; i < 7; i++) s.order[o + i] = i;
   for (let i = 6; i > 0; i--) {
     const j = rndi(i + 1);
-    const t = s.order[i]; s.order[i] = s.order[j]; s.order[j] = t;
+    const t = s.order[o + i]; s.order[o + i] = s.order[o + j]; s.order[o + j] = t;
   }
-  s.oi = 0;
+  s.oi[z] = 0;
 }
 
-function nextProgram(s) {
-  if (s.oi >= 7) shuffle(s);
-  s.prog = s.order[s.oi++];
-  s.progT = 240 + rndi(180);
-  s.ph = 0; s.step = 0; s.sub = 0;
+function nextProgram(s, z) {
+  if (s.oi[z] >= 7) shuffle(s, z);
+  s.prog[z] = s.order[z * 7 + s.oi[z]++];
+  s.progT[z] = 240 + rndi(180);
+  s.ph[z] = 0; s.step[z] = 0;
 }
 
-// the controller: each channel's drive this tick, 0..256
-function controller(s, n) {
-  const CL = s.CL;
-  if (--s.progT <= 0) nextProgram(s);
-  const p = s.prog;
-  s.ph++;
-  if (p === 0) { for (let c = 0; c < n; c++) CL[c] = 256; }
+// string z's controller: each channel's drive this tick, 0..256, into CL[z * 6 ..]
+function controller(s, z, n) {
+  const CL = s.CL, o = z * 6;
+  if (--s.progT[z] <= 0) nextProgram(s, z);
+  const p = s.prog[z];
+  const ph = ++s.ph[z];
+  if (p === 0) { for (let c = 0; c < n; c++) CL[o + c] = 256; }
   else if (p === 1) { // waves run along the channels
-    for (let c = 0; c < n; c++) CL[c] = 24 + ((232 * (16384 + sinq(s.ph * 9 - idiv(c * 1024, n)))) >> 15);
+    for (let c = 0; c < n; c++) CL[o + c] = 24 + ((232 * (16384 + sinq(ph * 9 - idiv(c * 1024, n)))) >> 15);
   } else if (p === 2) { // in sequence, one channel at a time
-    if (s.ph % 8 === 0) s.step++;
-    for (let c = 0; c < n; c++) CL[c] = n === 1 ? ((s.step & 1) ? 256 : 40) : (s.step % n === c ? 256 : 0);
+    if (ph % 8 === 0) s.step[z]++;
+    const st = s.step[z];
+    for (let c = 0; c < n; c++) CL[o + c] = n === 1 ? ((st & 1) ? 256 : 40) : (st % n === c ? 256 : 0);
   } else if (p === 3) { // all glow up and down slowly together
-    const v = 40 + ((216 * (16384 - cosq(s.ph * 6))) >> 15);
-    for (let c = 0; c < n; c++) CL[c] = v;
+    const v = 72 + ((184 * (16384 - cosq(ph * 6))) >> 15);
+    for (let c = 0; c < n; c++) CL[o + c] = v;
   } else if (p === 4) { // a fast chase, then flashes
-    const m = s.ph % 120;
+    const m = ph % 120;
     if (m < 90) {
-      if (m % 3 === 0) s.step++;
-      for (let c = 0; c < n; c++) CL[c] = n === 1 ? ((s.step & 1) ? 256 : 60) : (s.step % n === c ? 256 : 20);
+      if (m % 3 === 0) s.step[z]++;
+      const st = s.step[z];
+      for (let c = 0; c < n; c++) CL[o + c] = n === 1 ? ((st & 1) ? 256 : 60) : (st % n === c ? 256 : 20);
     } else {
       const on = ((m - 90) >> 2) & 1 ? 60 : 256;
-      for (let c = 0; c < n; c++) CL[c] = on;
+      for (let c = 0; c < n; c++) CL[o + c] = on;
     }
   } else if (p === 5) { // a slow crossfade round the channels
     for (let c = 0; c < n; c++) {
-      const v = cosq(s.ph * 3 - idiv(c * 1024, n));
-      CL[c] = 30 + (v > 0 ? (226 * v) >> 14 : 0);
+      const v = cosq(ph * 3 - idiv(c * 1024, n));
+      CL[o + c] = 56 + (v > 0 ? (200 * v) >> 14 : 0);
     }
-  } else { // twinkle: each channel flips at its own random times
+  } else { // twinkle: each channel flips at its own random times, though the last one lit waits for another
     for (let c = 0; c < n; c++) {
-      if (--s.tw[c] <= 0) { s.ts[c] ^= 1; s.tw[c] = 3 + rndi(18); }
-      CL[c] = s.ts[c] ? 256 : 36;
+      if (--s.tw[o + c] <= 0) {
+        let on = 0;
+        for (let d = 0; d < n; d++) on += s.ts[o + d];
+        if (!(s.ts[o + c] && on === 1 && n > 1)) s.ts[o + c] ^= 1;
+        s.tw[o + c] = 3 + rndi(18);
+      }
+      CL[o + c] = s.ts[o + c] ? 256 : 36;
     }
   }
 }
 
 function tick(s) {
   const n = CHN[(s.k2 + 128) >> 8];
-  controller(s, n);
+  controller(s, 0, n);
+  controller(s, 1, n);
 
   // hands at the heap
   const r = s.k3 + 256;
@@ -270,24 +282,49 @@ function tick(s) {
       const u = ((i < j ? j - i : i - j) * iw) >> 8;
       if (u > 256) continue;
       const f = FALL[u];
-      let dx = s.DX[i] + ((s.tugX * f) >> 8), dy = s.DY[i] + ((s.tugY * f) >> 8);
-      const x = s.LX[i] + dx, y = s.LY[i] + dy;
-      if (x < 768) dx += 768 - x;
-      if (x > 15616) dx -= x - 15616;
-      if (y < 768) dy += 768 - y;
-      if (y > 32000) dy -= y - 32000;
-      s.DX[i] = dx; s.DY[i] = dy;
+      const dx = s.DX[i] + ((s.tugX * f) >> 8), dy = s.DY[i] + ((s.tugY * f) >> 8);
+      const x = s.LX[i] + dx, y = s.LY[i] + dy, ox = s.LX[i] + s.DX[i], oy = s.LY[i] + s.DY[i];
+      // the floor runs on past the panel's edge, eight LEDs out of sight, and wire dragged further stays where it lies
+      if ((x >= -2048 || x > ox) && (x <= 18432 || x < ox)) s.DX[i] = dx;
+      if ((y >= -2048 || y > oy) && (y <= 34816 || y < oy)) s.DY[i] = dy;
     }
-    if (s.tugN === 0 && rndi(512) < 40 + (r >> 2)) loosen(s, ((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT | 0);
-  } else if (r >= 16 && --s.tugT <= 0) {
+    if (s.tugN === 0 && rndi(512) < 12 + (r >> 3)) loosen(s, ((j >> 1) >= NB ? NB - 1 : j >> 1) / SECT | 0);
+  } else if (r >= 16 && s.dropN === 0 && --s.tugT <= 0) {
     s.tugT = tugGap(r);
-    s.tugJ = rndi(NN);
-    const a = rndi(1024);
-    const amp = idiv((10 + rndi(14)) * (64 + r), 320) << 8; // how far the loop goes, Q8
+    const j = rndi(NN);
+    s.tugJ = j;
+    const amp = idiv((16 + rndi(24)) * (64 + r), 320) << 8; // how far the loop goes, Q8
     s.tugN = 30 + rndi(40);
-    s.tugX = idiv(idiv(cosq(a) * (amp >> 6), 256), s.tugN);
-    s.tugY = idiv(idiv(sinq(a) * (amp >> 6), 256), s.tugN);
-    s.tugW = 12 + rndi(28);
+    // the hand drags the loop amp in a random direction; a pull that would carry it off the panel goes back in
+    const a = rndi(1024);
+    let tx = s.PX[j] + ((cosq(a) * (amp >> 6)) >> 8), ty = s.PY[j] + ((sinq(a) * (amp >> 6)) >> 8);
+    if (tx < 1024) tx = 2048 - tx;
+    if (tx > 15360) tx = 30720 - tx;
+    if (ty < 1024) ty = 2048 - ty;
+    if (ty > 31744) ty = 63488 - ty;
+    tx = tx < 1024 ? 1024 : tx > 15360 ? 15360 : tx;
+    ty = ty < 1024 ? 1024 : ty > 31744 ? 31744 : ty;
+    s.tugX = idiv(tx - s.PX[j], s.tugN);
+    s.tugY = idiv(ty - s.PY[j], s.tugN);
+    s.tugW = 30 + rndi(50);
+  }
+  // now and then a hand scoops the whole string up, so it bunches under the hand, and drops it in a new heap
+  if (s.dropN > 0) {
+    const g = LIFT - s.dropN; // ticks lifted so far
+    for (let i = 0; i < NN; i++) {
+      s.DX[i] = idiv((s.gx - s.LX[i]) * g, LIFT) + idiv(s.DX[i] * (LIFT - g), LIFT);
+      s.DY[i] = idiv((s.gy - s.LY[i]) * g, LIFT) + idiv(s.DY[i] * (LIFT - g), LIFT);
+    }
+    if (--s.dropN === 0) {
+      reseed(s);
+      lay(s, s.k1);
+      s.DX.fill(0); s.DY.fill(0);
+    }
+  } else if (r >= 16 && s.tugN === 0 && --s.dropT <= 0) {
+    s.dropT = dropGap(r);
+    const j = rndi(NN);
+    s.gx = s.PX[j]; s.gy = s.PY[j];
+    s.dropN = LIFT;
   }
   for (let i = 0; i < NN; i++) {
     s.PX[i] += (s.LX[i] + s.DX[i] - s.PX[i]) >> 3;
@@ -295,7 +332,7 @@ function tick(s) {
   }
 
   // a bulb works loose now and then; a section that was dark comes back flickering
-  if (--s.looseT <= 0) { s.looseT = 2400 + rndi(3600); loosen(s, rndi(NS)); }
+  if (--s.looseT <= 0) { s.looseT = 900 + rndi(1800); loosen(s, rndi(NS)); }
   for (let q = 0; q < NS; q++) {
     if (s.sst[q] === 1 && --s.stt[q] <= 0) { s.sst[q] = 2; s.stt[q] = 24; }
     else if (s.sst[q] === 2 && --s.stt[q] <= 0) s.sst[q] = 0;
@@ -321,7 +358,7 @@ function tick(s) {
       if (--s.pop[b] === 0) { s.dead[b] = 1; s.ndead[q]++; }
     } else if (s.dead[b] || s.sst[q] === 1 || (s.sst[q] === 2 && !((FLICK >> s.stt[q]) & 1))) d = 0;
     else {
-      d = s.CL[b % n];
+      d = s.CL[(b < NB / 2 ? 0 : 6) + (b % NB2) % n];
       d = idiv(d * SECT, SECT - s.ndead[q]);
       if (d > 300) d = 300;
     }
@@ -330,12 +367,27 @@ function tick(s) {
   }
 }
 
-// ticks to the next pull, for r = Tug + 256
-function tugGap(r) {
-  return idiv((20 + idiv(40960, r)) * (128 + rndi(256)), 256);
+// a new heap: the turns, the targets, the tour and the first heading drawn again
+function reseed(s) {
+  for (let i = 0; i < NN; i++) s.TN[i] = (rnd32() >>> 24) - 128;
+  for (let i = 0; i < NT; i++) { s.TX[i] = rnd32() >>> 24; s.TY[i] = rnd32() >>> 24; }
+  tour(s);
+  s.A0 = rndi(65536);
 }
 
+// ticks to the next scoop, for r = Tug + 256
+function dropGap(r) {
+  return idiv((200 + idiv(307200, r)) * (128 + rndi(256)), 256);
+}
+
+// ticks to the next pull, for r = Tug + 256
+function tugGap(r) {
+  return idiv((10 + idiv(10240, r)) * (128 + rndi(256)), 256);
+}
+
+// a bulb works loose in section q, unless a section is dark already: a hand is looking for that one
 function loosen(s, q) {
+  for (let k = 0; k < NS; k++) if (s.sst[k] === 1) return;
   if (s.sst[q] !== 0) return;
   s.sst[q] = 1;
   s.stt[q] = 90 + rndi(150);
@@ -356,19 +408,21 @@ export function update(dt, input, params) {
   s.k4 = cl(kv[3], -256, 256);
   if (!s.init) {
     s.init = 1;
-    for (let i = 0; i < NN; i++) s.TN[i] = (rnd32() >>> 24) - 128;
-    for (let i = 0; i < NT; i++) { s.TX[i] = rnd32() >>> 24; s.TY[i] = rnd32() >>> 24; }
-    tour(s);
-    s.A0 = rndi(65536);
-    for (let c = 0; c < 6; c++) s.tw[c] = 1 + rndi(12);
+    reseed(s);
+    for (let c = 0; c < 12; c++) s.tw[c] = 1 + rndi(12);
+    s.oi[0] = 7; s.oi[1] = 7;
     s.tugT = s.k3 + 256 >= 16 ? tugGap(s.k3 + 256) >> 1 : 1;
     s.looseT = 1200 + rndi(3600);
     s.burnT = 600 + rndi(2400);
+    s.dropT = s.k3 + 256 >= 16 ? 900 + (dropGap(s.k3 + 256) >> 1) : 1;
     lay(s, s.k1);
     s.lk = s.k1;
     for (let i = 0; i < NN; i++) { s.PX[i] = s.LX[i]; s.PY[i] = s.LY[i]; }
     for (let t = 0; t < WARM; t++) tick(s);
-    s.prog = 2; s.progT = 300; s.ph = 0; s.step = 0;
+    // string A opens on its sequence, string B somewhere in its own cycle
+    s.prog[0] = 2; s.progT[0] = 300; s.ph[0] = 0; s.step[0] = 0;
+    nextProgram(s, 1);
+    s.progT[1] = 60 + rndi(240);
   }
   if (s.k1 !== s.lk) { lay(s, s.k1); s.lk = s.k1; }
   if (s.k4 !== s.gk) { sprites(s, s.k4); s.gk = s.k4; }
