@@ -238,7 +238,7 @@ function buildTree(s) {
         swept += wrapA(ae - angp);
         angp = ae;
         const pull = clamp(((re - R) * 12) >> 8, -170, 170);
-        if ((swept < 0 ? -swept : swept) < 330) {
+        if ((swept < 0 ? -swept : swept) < 290) {
           const t = (ae + side * 256 + side * pull) & 1023;
           want = iatan2(((SIN[t] * 256) / EYS) | 0, COS(t));
         } else want = a; // past it, the arcade runs straight on
@@ -258,7 +258,10 @@ function buildTree(s) {
       x += (COS(a) * 128) >> 14;
       y += (SIN[a] * 128) >> 14;
       // a twig thins to a point as it nears the clear centre
-      stamp(s, x, y, kind === INB ? (w * clamp((r - FAZ) >> 4, 64, 256)) >> 8 : w);
+      let sw = kind === INB ? (w * clamp((r - FAZ) >> 4, 64, 256)) >> 8 : w;
+      // and every vessel thins to a point over the last eight LEDs before the line to the right of the centre
+      if (x > FX + (2 << 8)) sw = (sw * clamp((side > 0 ? FY - (4 << 8) - y : y - FY - (4 << 8)) >> 3, 64, 256)) >> 8;
+      stamp(s, x, y, sw);
       // where a vessel stops: off the map, into the clear centre, or thinned out
       if (x < -(M - 2) << 8 || x > (W + M - 2) << 8 || y < -(M - 2) << 8 || y > (H + M - 2) << 8) break;
       if (r < FAZ + (kind === INB ? 256 : 768)) break;

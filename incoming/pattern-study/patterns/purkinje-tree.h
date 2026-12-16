@@ -267,7 +267,7 @@ static void buildTree() {
         swept += wrapA(ae - angp);
         angp = ae;
         const int32_t pull = clampi(((re - R) * 12) >> 8, -170, 170);
-        if ((swept < 0 ? -swept : swept) < 330) {
+        if ((swept < 0 ? -swept : swept) < 290) {
           const int32_t t = (ae + side * 256 + side * pull) & 1023;
           want = iatan2((SIN[t] * 256) / EYS, COS(t));
         } else {
@@ -286,7 +286,10 @@ static void buildTree() {
       a = (a + turn + (kap >> 1)) & 1023;
       x += (COS(a) * 128) >> 14;
       y += (SIN[a] * 128) >> 14;
-      stamp(x, y, kind == INB ? (w * clampi((r - FAZ) >> 4, 64, 256)) >> 8 : w);
+      int32_t sw = kind == INB ? (w * clampi((r - FAZ) >> 4, 64, 256)) >> 8 : w;
+      // and every vessel thins to a point over the last eight LEDs before the line to the right of the centre
+      if (x > FX + (2 << 8)) sw = (sw * clampi((side > 0 ? FY - (4 << 8) - y : y - FY - (4 << 8)) >> 3, 64, 256)) >> 8;
+      stamp(x, y, sw);
       if (x < -((M - 2) << 8) || x > ((W + M - 2) << 8) || y < -((M - 2) << 8) || y > ((H + M - 2) << 8)) break;
       if (r < FAZ + (kind == INB ? 256 : 768)) break;
       if (x > FX + (2 << 8) && (side > 0 ? y > FY - (4 << 8) : y < FY + (4 << 8))) break;
