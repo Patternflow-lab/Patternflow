@@ -188,6 +188,8 @@ static void snapRow() {
   tgt[best] = 0;
   vel[best] = -40;
   hold[best] = 100 + rndi(90);
+  if (best > 0) vel[best - 1] -= 30;
+  if (best + 1 < nr) vel[best + 1] -= 30;
 }
 
 static void tick() {
@@ -205,6 +207,7 @@ static void tick() {
     const int32_t ks = snapping ? 22 : 3, kd = snapping ? 34 : 26;
     vel[j] += (((tgt[j] - dep[j]) * ks) >> 8) - ((vel[j] * kd) >> 8);
     dep[j] += vel[j];
+    if (dep[j] < 0) { dep[j] = 0; vel[j] = 0; }
   }
   if (--snapT <= 0) {
     snapRow();

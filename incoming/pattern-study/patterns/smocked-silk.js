@@ -188,6 +188,9 @@ function snapRow(s) {
   s.tgt[best] = 0;
   s.vel[best] = -40;
   s.hold[best] = 100 + rndi(90);
+  // the cloth it held jumps: the rows either side are jolted half open and settle back
+  if (best > 0) s.vel[best - 1] -= 30;
+  if (best + 1 < s.nr) s.vel[best + 1] -= 30;
 }
 
 function tick(s) {
@@ -206,6 +209,7 @@ function tick(s) {
     const ks = snapping ? 22 : 3, kd = snapping ? 34 : 26;
     s.vel[j] += ((s.tgt[j] - s.dep[j]) * ks >> 8) - ((s.vel[j] * kd) >> 8);
     s.dep[j] += s.vel[j];
+    if (s.dep[j] < 0) { s.dep[j] = 0; s.vel[j] = 0; } // a slack thread lets the silk lie flat, no further
   }
   // a snapped thread now and then
   if (--s.snapT <= 0) {
