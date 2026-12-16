@@ -86,11 +86,11 @@ for (let k = 0; k < 17; k++) {
   let f = 16384;
   for (let a = 0; a < 256; a++) { LA[k * 256 + a] = f >> 6; f = (f * m) >> 14; }
 }
-// the spray's glow by ticks since it broke, Q8
+// the spray's glow by ticks since it broke, Q8: it dies away and is gone 64 ticks after the break
 const SPL = new Int32Array(64);
 {
   let f = 16384;
-  for (let i = 0; i < 64; i++) { SPL[i] = f >> 6; f = (f * 16000) >> 14; }
+  for (let i = 0; i < 64; i++) { SPL[i] = ((f >> 6) * (64 - i)) >> 6; f = (f * 16000) >> 14; }
 }
 // the reflection's strength by depth below the line, Q8
 const RF = new Int32Array(H - WL);

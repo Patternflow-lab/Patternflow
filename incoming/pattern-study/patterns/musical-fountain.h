@@ -179,7 +179,7 @@ static void tables() {
   {
     int32_t f = 16384;
     for (int i = 0; i < 64; i++) {
-      SPL[i] = (int16_t)(f >> 6);
+      SPL[i] = (int16_t)(((f >> 6) * (64 - i)) >> 6);  // dies away, gone 64 ticks after the break
       f = (f * 16000) >> 14;
     }
   }
