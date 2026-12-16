@@ -468,20 +468,23 @@ static void shapes() {
     w += (LL[j] * (l < 4096 ? l : 4096)) >> 12;
     const int32_t xc = (XL << 8) + j * sp + r0;
     int32_t wlo = (2 << 8) - (xc - a), whi = (61 << 8) - (xc + a);
+    const int32_t D = LE[j] + b;
     if (j >= 2) {
-      const int32_t e2 = (XL << 8) + (j - 2) * sp + r0 + LW[j - 2] + LA[j - 2] + 256 - (xc - a);
+      const int32_t D2 = LE[j - 2] + LB[j - 2], dm = D < D2 ? D : D2;
+      const int32_t X = (XL << 8) + (j - 2) * sp + r0 + LA[j - 2] + ((LK[j - 2] * dm) >> 8) + 768 - (xc - a);
+      const int32_t e2 = (X * D) / dm;
       if (e2 > wlo) wlo = e2;
     }
     if (j == 1) {
-      const int32_t e2 = (XL << 8) + 512 - (xc - a);
+      const int32_t e2 = (XL << 8) + 768 - (xc - a);
       if (e2 > wlo) wlo = e2;
     }
     if (j == n - 3) {
-      const int32_t e2 = (XL << 8) + (n - 1) * sp - 512 - (xc + a);
+      const int32_t e2 = (XL << 8) + (n - 1) * sp - 640 - (xc + a);
       if (e2 < whi) whi = e2;
     }
     LW[j] = wlo > whi ? (wlo + whi) >> 1 : w < wlo ? wlo : w > whi ? whi : w;
-    LK[j] = (LW[j] * 256) / (LE[j] + b);
+    LK[j] = (LW[j] * 256) / D;
     LIE[j] = LE[j] > 0 ? 65536 / LE[j] : 0;
     LIC[j] = (512 << 14) / arc;
   }

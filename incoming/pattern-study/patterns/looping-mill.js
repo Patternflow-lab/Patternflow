@@ -412,12 +412,19 @@ function shapes(s) {
     // kept on the panel, clear of the loop two back on the same side, and off the bar coming down from the furnace or going out to the run-out
     const xc = (XL << 8) + j * sp + r0;
     let wlo = (2 << 8) - (xc - a), whi = (61 << 8) - (xc + a);
-    if (j >= 2) { const e2 = (XL << 8) + (j - 2) * sp + r0 + s.LW[j - 2] + s.LA[j - 2] + 256 - (xc - a); if (e2 > wlo) wlo = e2; }
-    if (j === 1) { const e2 = (XL << 8) + 512 - (xc - a); if (e2 > wlo) wlo = e2; }
-    if (j === n - 3) { const e2 = (XL << 8) + (n - 1) * sp - 512 - (xc + a); if (e2 < whi) whi = e2; }
+    const D = s.LE[j] + b;
+    if (j >= 2) {
+      // both sides lean in straight lines, so the two loops clear each other, three LEDs centre to centre, if they clear at the shorter one's depth
+      const D2 = s.LE[j - 2] + s.LB[j - 2], dm = D < D2 ? D : D2;
+      const X = (XL << 8) + (j - 2) * sp + r0 + s.LA[j - 2] + ((s.LK[j - 2] * dm) >> 8) + 768 - (xc - a);
+      const e2 = idiv(X * D, dm);
+      if (e2 > wlo) wlo = e2;
+    }
+    if (j === 1) { const e2 = (XL << 8) + 768 - (xc - a); if (e2 > wlo) wlo = e2; }
+    if (j === n - 3) { const e2 = (XL << 8) + (n - 1) * sp - 640 - (xc + a); if (e2 < whi) whi = e2; }
     s.LW[j] = wlo > whi ? (wlo + whi) >> 1 : w < wlo ? wlo : w > whi ? whi : w;
     // the lean grows with the depth, so the legs run straight and slanted
-    s.LK[j] = idiv(s.LW[j] << 8, s.LE[j] + b);
+    s.LK[j] = idiv(s.LW[j] << 8, D);
     s.LIE[j] = s.LE[j] > 0 ? idiv(65536, s.LE[j]) : 0;
     s.LIC[j] = idiv(512 << 14, arc);
   }
