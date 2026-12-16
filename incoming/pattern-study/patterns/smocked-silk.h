@@ -60,6 +60,7 @@ float hangK = 0.06f;
 static int32_t SIN[1024];
 static int32_t PL[256];
 static int32_t SM[257];
+static int32_t GA[257];
 static int32_t POW[257];
 static int32_t QI[256];
 static int32_t SL[NG];
@@ -117,6 +118,7 @@ static void tables() {
     SIN[i + 512] = -qq;
   }
   for (int p = 0; p < 256; p++) PL[p] = cosq(p * 4) >> 6;
+  for (int t = 0; t <= 256; t++) { const int32_t v = 256 - t; GA[t] = 256 - ((v * v * v) >> 16); }
   for (int u = 0; u <= 256; u++) SM[u] = (u * u * (768 - 2 * u)) >> 16;
   for (int s = 0; s <= 256; s++) {
     int32_t v = s;
@@ -331,7 +333,7 @@ void draw() {
   }
   const int32_t fc = (32 << 4) + ((k3 * 40) >> 4);
   const int32_t fa = 56 << 4;
-  const int32_t pull = 150 + ((cin * 60) >> 9);
+  const int32_t pull = 160 + ((cin * 96) >> 9);
   const int32_t Aq = (q * (56 + ((cin * 51) >> 9))) >> 4;
   const int32_t Bq = (Aq * 180) >> 8;
   const int32_t invq = 65536 / q;
@@ -351,8 +353,9 @@ void draw() {
       G[b + x] = (g * Aq) >> 8;
       const int32_t dx = q8 - m;
       const int32_t adx = dx < 0 ? -dx : dx;
-      const int32_t w = 256 - ((adx * invq) >> 16);
-      D[b + x] = (((((-dx * w) >> 8) * pull) >> 8) * g) >> 8;
+      const int32_t t = (adx * invq) >> 16;
+      const int32_t sh = (((((GA[t > 256 ? 256 : t] - t) * q * pull) >> 8) * g) >> 8);
+      D[b + x] = dx > 0 ? -sh : sh;
       P[b + x] = (((bump((adx * invp) >> 16) * g) >> 8) * Bq) >> 8;
       M[b + x] = adx < 256 && g > 120 ? 1 : 0;
       m += 256;

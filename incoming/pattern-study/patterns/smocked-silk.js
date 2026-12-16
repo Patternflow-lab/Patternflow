@@ -64,6 +64,11 @@ const cosq = (a) => SIN[(a + 256) & 1023];
 // a pleat's cross section over 256 steps of its pitch, Q8: the crest at 0
 const PL = new Int32Array(256);
 for (let p = 0; p < 256; p++) PL[p] = cosq(p * 4) >> 6;
+// how a stitch gathers the cloth beside it: an LED a fraction t of a pleat from
+// the stitch shows the cloth from 1 - (1 - t)^3 of a pleat away, so the two
+// crests beside it are drawn in to a fifth of a pleat, Q8
+const GA = new Int32Array(257);
+for (let t = 0; t <= 256; t++) { const v = 256 - t; GA[t] = 256 - ((v * v * v) >> 16); }
 // smoothstep in Q8
 const SM = new Int32Array(257);
 for (let u = 0; u <= 256; u++) SM[u] = (u * u * (768 - 2 * u)) >> 16;
@@ -300,7 +305,7 @@ export function draw(display, params) {
   // each row's take-up across the panel: drawn up from one side as far as its front
   const fc = (32 << 4) + ((s.k3 * 40) >> 4); // the fronts' middle, Q4 LED
   const fa = 56 << 4; // how far they swing
-  const pull = 150 + ((cin * 60) >> 9); // how strongly a stitch draws its pleats in, Q8
+  const pull = 160 + ((cin * 96) >> 9); // how strongly a stitch draws its pleats in, Q8
   const Aq = (q * (56 + ((cin * 51) >> 9))) >> 4; // a pleat's half depth, Q4 LED
   const Bq = (Aq * 180) >> 8; // a pinch's depth
   const invq = idiv(65536, q);
@@ -322,9 +327,10 @@ export function draw(display, params) {
       s.G[b + x] = (g * Aq) >> 8;
       const dx = q8 - m; // toward the stitch, Q8 LED
       const adx = dx < 0 ? -dx : dx;
-      const w = 256 - ((adx * invq) >> 16);
+      const t = (adx * invq) >> 16; // the fraction of a pleat to the stitch, Q8
       // pull the neighbouring pleats' crests in to the stitch
-      s.D[b + x] = (((-dx * w) >> 8) * pull >> 8) * g >> 8;
+      const sh = (((GA[t > 256 ? 256 : t] - t) * q * pull) >> 8) * g >> 8;
+      s.D[b + x] = dx > 0 ? -sh : sh;
       s.P[b + x] = (((bump((adx * invp) >> 16) * g) >> 8) * Bq) >> 8;
       s.M[b + x] = adx < 256 && g > 120 ? 1 : 0;
       m += 256;
