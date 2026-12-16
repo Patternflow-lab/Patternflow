@@ -87,7 +87,7 @@ for (let i = 0; i <= 1024; i++) SQ1[i] = isqrt((1024 - i) * 64);
 const VT = [new Int32Array(256), new Int32Array(256)];
 for (let i = 0; i < 256; i++) {
   let v = 0;
-  const pk = [[30, 7], [118, 14], [176, 4], [214, 9]];
+  const pk = [[30, 9], [118, 16], [176, 6], [214, 11]];
   for (const [c, w] of pk) {
     let d = i - c; if (d < 0) d = -d;
     const e = 256 - ((d * 256) / w | 0);
@@ -220,7 +220,7 @@ function newBlock(s, b) {
   const a = banded ? 256 + rndi(60) - 30 : rndi(1024);
   const f = banded ? 6 : 2 + rndi(3);
   s.vx[b] = (SIN[(a + 256) & 1023] * f) >> 12; s.vy[b] = (SIN[a & 1023] * f) >> 12;
-  s.vamp[b] = banded ? 40 + rndi(40) : 120 + rndi(140);
+  s.vamp[b] = banded ? 20 + rndi(24) : 40 + rndi(50);
   // the form: a plinth and up to three masses
   let ph = (bh / 7) | 0;
   if (ph < 3) ph = 3;
@@ -298,7 +298,7 @@ function genRow(s, b, y) {
       h = n2 >= 65025 ? 255 : isqrt(n2);
     }
     s.HM[p] = h;
-    const turb = vnoise(x, y, 3, sd) + (vnoise(x, y, 2, sd + 1) >> 1);
+    const turb = vnoise(x, y, 4, sd) + (vnoise(x, y, 3, sd + 1) >> 1);
     s.PM[p] = (((x * s.vx[b] + y * s.vy[b]) >> 2) + ((turb * s.vamp[b]) >> 8)) & 255;
     s.GM[p] = hsh(x, y, sd + 3) & 31;
     s.RM[p] = 0;

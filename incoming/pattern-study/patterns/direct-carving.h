@@ -136,7 +136,7 @@ static void tables() {
     SIN[i + 512] = -q;
   }
   for (int i = 0; i <= 1024; i++) SQ1[i] = isqrt((1024 - i) * 64);
-  static const int32_t PK[4][2] = {{30, 7}, {118, 14}, {176, 4}, {214, 9}};
+  static const int32_t PK[4][2] = {{30, 9}, {118, 16}, {176, 6}, {214, 11}};
   for (int i = 0; i < 256; i++) {
     int32_t v = 0;
     for (int k = 0; k < 4; k++) {
@@ -286,7 +286,7 @@ static void newBlock(int b) {
   const int32_t f = banded ? 6 : 2 + rndi(3);
   vx[b] = (SIN[(a + 256) & 1023] * f) >> 12;
   vy[b] = (SIN[a & 1023] * f) >> 12;
-  vamp[b] = banded ? 40 + rndi(40) : 120 + rndi(140);
+  vamp[b] = banded ? 20 + rndi(24) : 40 + rndi(50);
   // the form: a plinth and up to three masses
   int32_t p7 = h / 7;
   if (p7 < 3) p7 = 3;
@@ -382,7 +382,7 @@ static void genRow(int b, int32_t y) {
       hv = n2 >= 65025 ? 255 : isqrt(n2);
     }
     HM[p] = (uint8_t)hv;
-    const int32_t turb = vnoise(x, y, 3, sd) + (vnoise(x, y, 2, sd + 1) >> 1);
+    const int32_t turb = vnoise(x, y, 4, sd) + (vnoise(x, y, 3, sd + 1) >> 1);
     PM[p] = (uint8_t)((((x * vx[b] + y * vy[b]) >> 2) + ((turb * vamp[b]) >> 8)) & 255);
     GM[p] = (uint8_t)(hsh(x, y, sd + 3) & 31);
     RM[p] = 0;
