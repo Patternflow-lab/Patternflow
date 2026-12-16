@@ -26,7 +26,7 @@ const W = 64, H = 128, NPX = W * H;
 const TICK = 33333; // the carvers move 30 times a second
 const BD = 255; // the depth where the stone is gone, a quarter LED a step
 const MAXB = 6, MAXP = 160;
-const TQ = 10; // the height of a step when the forms are cut in steps
+const TQ = 16; // the height of a step when the forms are cut in steps
 // the yards: one cell per block, x, y, w, h
 const LAYS = [
   [[0, 0, 64, 128]],
@@ -260,7 +260,7 @@ function newBlock(s, b) {
     const hdy = -((ry * 220) >> 8);
     set(1, mx0 + ((lean * hdy) >> 8) - ((w16 * 14) >> 8), my0 + hdy, (w16 * 40) >> 8, (w16 * 28) >> 8, 0, 0, 4);
     s.nm[b] = 2;
-    s.hx[b] = s.mx[m] + ((s.lean[m] * (ry >> 1)) >> 8); s.hy[b] = s.my[m] + (ry >> 1); s.hrx[b] = (rx * 110) >> 8; s.hry[b] = (ry * 50) >> 8;
+    s.hx[b] = s.mx[m] + ((s.lean[m] * ((ry * 96) >> 8)) >> 8); s.hy[b] = s.my[m] + ((ry * 96) >> 8); s.hrx[b] = (rx * 110) >> 8; s.hry[b] = (ry * 90) >> 8;
   } else if (kind === 2) {
     // two masses, the small one leaning on the big one
     set(0, (w16 >> 1) + ((w16 * j()) >> 9), (fh * 178) >> 8, (w16 * (106 + j())) >> 8, (fh * (78 + j())) >> 8, 0, (w16 * 16) >> 8, 6);

@@ -44,7 +44,7 @@ constexpr int32_t TICK = 33333;
 constexpr int32_t BD = 255;
 constexpr int MAXB = 6;
 constexpr int MAXP = 160;
-constexpr int32_t TQ = 10;
+constexpr int32_t TQ = 16;
 static const int8_t LAYN[5] = {1, 2, 3, 4, 6};
 static const int16_t LAYS[5][6][4] = {
     {{0, 0, 64, 128}},
@@ -330,10 +330,10 @@ static void newBlock(int b) {
     const int32_t hdy = -((ryy * 220) >> 8);
     setMass(1, mx0 + ((ln * hdy) >> 8) - ((w16 * 14) >> 8), my0 + hdy, (w16 * 40) >> 8, (w16 * 28) >> 8, 0, 0, 4);
     nm[b] = 2;
-    hx[b] = mx[m] + ((lean[m] * (ryy >> 1)) >> 8);
-    hy[b] = my[m] + (ryy >> 1);
+    hx[b] = mx[m] + ((lean[m] * ((ryy * 96) >> 8)) >> 8);
+    hy[b] = my[m] + ((ryy * 96) >> 8);
     hrx[b] = (rxx * 110) >> 8;
-    hry[b] = (ryy * 50) >> 8;
+    hry[b] = (ryy * 90) >> 8;
   } else if (kd == 2) {
     // two masses, the small one leaning on the big one
     const int32_t j1 = jit(), j2 = jit(), j3 = jit();
