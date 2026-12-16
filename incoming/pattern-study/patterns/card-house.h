@@ -81,7 +81,9 @@ static int8_t paired[MAXSLOT];
 static int32_t ns = 0;
 static int32_t hx[MAXSLOT], hy[MAXSLOT], hz[MAXSLOT], hpsi[MAXSLOT], hgam[MAXSLOT];
 // loose cards
-static int8_t fs[MAXF];  // 0 free, 1 falling, 2 lying, 3 swept
+static int8_t fs[MAXF];  // 0 free, 1 falling, 2 lying, 3 swept, 4 settling
+static int8_t fst[MAXF];
+static int32_t ftg[MAXF], ftr[MAXF];
 static int32_t fx[MAXF], fy[MAXF], fz[MAXF], vx[MAXF], vy[MAXF], vz[MAXF];
 static int32_t fpsi[MAXF], fgam[MAXF], frho[MAXF], wpsi[MAXF], wgam[MAXF], wrho[MAXF];
 static int32_t fL[MAXF], fS[MAXF], fseq[MAXF], fph[MAXF];
@@ -508,15 +510,33 @@ static void tick() {
       fgam[f] += wgam[f];
       frho[f] += wrho[f];
       if (lowest(f) <= 0) {
-        fs[f] = 2;
+        // it touches the felt and settles flat over six ticks, sliding a little
+        fs[f] = 4;
+        fst[f] = 6;
         const int32_t gm = ((fgam[f] >> 6) + 4096) & 1023;
-        fgam[f] = (gm < 512 ? 256 : 768) * 64;
+        int32_t d = ((gm < 512 ? 256 : 768) * 64 - fgam[f]) & 65535;
+        if (d >= 32768) d -= 65536;
+        ftg[f] = fgam[f] + d;
         const int32_t rh = ((frho[f] >> 6) + 4096) & 1023;
-        frho[f] = (rh < 256 || rh >= 768 ? 0 : 512) * 64;
+        int32_t e = ((rh < 256 || rh >= 768 ? 0 : 512) * 64 - frho[f]) & 65535;
+        if (e >= 32768) e -= 65536;
+        ftr[f] = frho[f] + e;
+        vx[f] >>= 1;
+        vy[f] = 0;
+        vz[f] >>= 1;
+      }
+    } else if (fs[f] == 4) {
+      const int32_t n = fst[f];
+      fgam[f] += (ftg[f] - fgam[f]) / n;
+      frho[f] += (ftr[f] - frho[f]) / n;
+      fx[f] += vx[f];
+      fz[f] += vz[f];
+      fy[f] -= lowest(f);
+      if (--fst[f] <= 0) {
+        fs[f] = 2;
         fy[f] = 0;
         fseq[f] = seq++;
         vx[f] = 0;
-        vy[f] = 0;
         vz[f] = 0;
       }
     } else if (fs[f] == 3) {
@@ -582,7 +602,7 @@ static inline uint8_t lit(int32_t v, int32_t br, int32_t spec) {
 }
 
 // one card: foot corner (x, y, z) Q8, angles Q6 of 1024ths, size Q8; colour and face; which pass
-static void card(int32_t x, int32_t y, int32_t z, int32_t psi, int32_t gam, int32_t rho, int32_t cl, int32_t cs, int32_t colI, int32_t fc, bool lying) {
+static void card(int32_t x, int32_t y, int32_t z, int32_t psi, int32_t gam, int32_t rho, int32_t cl, int32_t cs, int32_t colI, int32_t fc, bool lying, int32_t dim) {
   const int32_t ps = psi >> 6, gm = gam >> 6, rh = rho >> 6;
   const int32_t sp = sinq(ps), cp = cosq(ps), sg = sinq(gm), cg = cosq(gm), sr = sinq(rh), cr = cosq(rh);
   const int32_t ax = -((sg * cp) >> 14), ay = cg, az = (sg * sp) >> 14;
@@ -625,9 +645,8 @@ static void card(int32_t x, int32_t y, int32_t z, int32_t psi, int32_t gam, int3
   const int32_t sd = vd >= 0 ? 1 : -1;
   const int32_t ld = sd * (((nx * LD[0]) >> 14) + ((ny * LD[1]) >> 14) + ((nz * LD[2]) >> 14));
   const int32_t hd = sd * (((nx * HD[0]) >> 14) + ((ny * HD[1]) >> 14) + ((nz * HD[2]) >> 14));
-  const int32_t br0 = 110 + (ld > 0 ? (ld * 190) >> 14 : 0);
-  const int32_t br = lying ? (br0 * 160) >> 8 : br0;
-  const int32_t spec = lying ? 0 : SPEC[hd > 0 ? hd >> 6 : 0];
+  const int32_t br = ((110 + (ld > 0 ? (ld * 190) >> 14 : 0)) * dim) >> 8;
+  const int32_t spec = (SPEC[hd > 0 ? hd >> 6 : 0] * (dim - 160)) / 96;
   const bool showFace = (sd > 0) == (fc > 0);
   int32_t fr, fg, fb, orr, og, ob;
   if (showFace) {
@@ -706,7 +725,8 @@ static void reset() {
     hx[i] = hy[i] = hz[i] = hpsi[i] = hgam[i] = 0;
   }
   for (int f = 0; f < MAXF; f++) {
-    fs[f] = fcol[f] = fface[f] = 0;
+    fs[f] = fcol[f] = fface[f] = fst[f] = 0;
+    ftg[f] = ftr[f] = 0;
     fx[f] = fy[f] = fz[f] = vx[f] = vy[f] = vz[f] = 0;
     fpsi[f] = fgam[f] = frho[f] = wpsi[f] = wgam[f] = wrho[f] = 0;
     fL[f] = fS[f] = fseq[f] = fph[f] = 0;
@@ -818,20 +838,24 @@ void draw() {
     }
     if (best < 0) break;
     last = bs;
-    card(fx[best], 0, fz[best], fpsi[best], fgam[best], frho[best], fL[best], fS[best], fcol[best], fface[best], true);
+    card(fx[best], 0, fz[best], fpsi[best], fgam[best], frho[best], fL[best], fS[best], fcol[best], fface[best], true, 160);
   }
   // the house, and the card in the hand
   for (int i = 0; i < ns; i++) {
     if (st[i] == 1 || st[i] == 3)
-      card(hx[i], hy[i], hz[i], hpsi[i], hgam[i], 0, L, S, col[i], face[i], false);
+      card(hx[i], hy[i], hz[i], hpsi[i], hgam[i], 0, L, S, col[i], face[i], false, 256);
     else if (st[i] == 2) {
       const int32_t e = tm[i] * 23;
       const int32_t e2 = (e * e) >> 8;
-      card(hx[i] + e2 * 8, hy[i] + e2 * 34, hz[i] - e2 * 4, hpsi[i] + e * 8, hgam[i] - e * 20, 0, L, S, col[i], face[i], false);
+      card(hx[i] + e2 * 8, hy[i] + e2 * 34, hz[i] - e2 * 4, hpsi[i] + e * 8, hgam[i] - e * 20, 0, L, S, col[i], face[i], false, 256);
     }
   }
-  for (int f = 0; f < MAXF; f++)
-    if (fs[f] == 1) card(fx[f], fy[f], fz[f], fpsi[f], fgam[f], frho[f], fL[f], fS[f], fcol[f], fface[f], false);
+  for (int f = 0; f < MAXF; f++) {
+    if (fs[f] == 1 || fs[f] == 4) {
+      const int32_t dim = fs[f] == 4 ? 256 - (6 - fst[f]) * 16 : 256;
+      card(fx[f], fy[f], fz[f], fpsi[f], fgam[f], frho[f], fL[f], fS[f], fcol[f], fface[f], false, dim);
+    }
+  }
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       const int q = (y * W + x) * 3;

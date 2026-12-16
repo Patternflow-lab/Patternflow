@@ -88,7 +88,8 @@ function newState() {
     hx: new Int32Array(MAXSLOT), hy: new Int32Array(MAXSLOT), hz: new Int32Array(MAXSLOT),
     hpsi: new Int32Array(MAXSLOT), hgam: new Int32Array(MAXSLOT),
     // loose cards
-    fs: new Int8Array(MAXF), // 0 free, 1 falling, 2 lying, 3 swept
+    fs: new Int8Array(MAXF), // 0 free, 1 falling, 2 lying, 3 swept, 4 settling
+    fst: new Int8Array(MAXF), ftg: new Int32Array(MAXF), ftr: new Int32Array(MAXF),
     fx: new Int32Array(MAXF), fy: new Int32Array(MAXF), fz: new Int32Array(MAXF),
     vx: new Int32Array(MAXF), vy: new Int32Array(MAXF), vz: new Int32Array(MAXF),
     fpsi: new Int32Array(MAXF), fgam: new Int32Array(MAXF), frho: new Int32Array(MAXF),
@@ -412,15 +413,27 @@ function tick(s) {
       s.fz[f] += s.vz[f];
       s.fpsi[f] += s.wpsi[f]; s.fgam[f] += s.wgam[f]; s.frho[f] += s.wrho[f];
       if (lowest(s, f) <= 0) {
-        // it lands flat, whichever way up it was turning
-        s.fs[f] = 2;
+        // it touches the felt and settles flat over six ticks, whichever way up it was turning, sliding a little
+        s.fs[f] = 4; s.fst[f] = 6;
         const gm = ((s.fgam[f] >> 6) + 4096) & 1023;
-        s.fgam[f] = (gm < 512 ? 256 : 768) * 64;
+        let d = ((gm < 512 ? 256 : 768) * 64 - s.fgam[f]) & 65535;
+        if (d >= 32768) d -= 65536;
+        s.ftg[f] = s.fgam[f] + d;
         const rh = ((s.frho[f] >> 6) + 4096) & 1023;
-        s.frho[f] = (rh < 256 || rh >= 768 ? 0 : 512) * 64;
-        s.fy[f] = 0;
-        s.fseq[f] = s.seq++;
-        s.vx[f] = 0; s.vy[f] = 0; s.vz[f] = 0;
+        let e = ((rh < 256 || rh >= 768 ? 0 : 512) * 64 - s.frho[f]) & 65535;
+        if (e >= 32768) e -= 65536;
+        s.ftr[f] = s.frho[f] + e;
+        s.vx[f] >>= 1; s.vy[f] = 0; s.vz[f] >>= 1;
+      }
+    } else if (s.fs[f] === 4) {
+      const n = s.fst[f];
+      s.fgam[f] += ((s.ftg[f] - s.fgam[f]) / n) | 0;
+      s.frho[f] += ((s.ftr[f] - s.frho[f]) / n) | 0;
+      s.fx[f] += s.vx[f]; s.fz[f] += s.vz[f];
+      s.fy[f] -= lowest(s, f);
+      if (--s.fst[f] <= 0) {
+        s.fs[f] = 2; s.fy[f] = 0; s.fseq[f] = s.seq++;
+        s.vx[f] = 0; s.vz[f] = 0;
       }
     } else if (s.fs[f] === 3) {
       s.fz[f] -= 120;
@@ -456,7 +469,7 @@ function startHouse(s, full) {
 // ---- drawing ----
 
 // one card: foot corner (x, y, z) Q8, angles Q6 of 1024ths, size Q8; colour and face; which pass
-function card(s, x, y, z, psi, gam, rho, L, S, colI, face, lying) {
+function card(s, x, y, z, psi, gam, rho, L, S, colI, face, lying, dim) {
   const ps = psi >> 6, gm = gam >> 6, rh = rho >> 6;
   const sp = sinq(ps), cp = cosq(ps), sg = sinq(gm), cg = cosq(gm), sr = sinq(rh), cr = cosq(rh);
   // unit long axis a and short axis b, Q14
@@ -499,10 +512,9 @@ function card(s, x, y, z, psi, gam, rho, L, S, colI, face, lying) {
   const sd = vd >= 0 ? 1 : -1;
   const ld = sd * (((nx * LD[0]) >> 14) + ((ny * LD[1]) >> 14) + ((nz * LD[2]) >> 14));
   const hd = sd * (((nx * HD[0]) >> 14) + ((ny * HD[1]) >> 14) + ((nz * HD[2]) >> 14));
-  // the fallen cards lie low in the house's shade
-  const br0 = 110 + (ld > 0 ? (ld * 190) >> 14 : 0);
-  const br = lying ? (br0 * 160) >> 8 : br0;
-  const spec = lying ? 0 : SPEC[hd > 0 ? hd >> 6 : 0];
+  // the fallen cards lie low in the house's shade, dim 160, and settle into it from 256
+  const br = ((110 + (ld > 0 ? (ld * 190) >> 14 : 0)) * dim) >> 8;
+  const spec = ((SPEC[hd > 0 ? hd >> 6 : 0] * (dim - 160)) / 96) | 0;
   // which side shows: the face is the card's front when face is 1
   const showFace = (sd > 0) === (face > 0);
   // the colours of the regions: rim, field, oval or pip
@@ -609,19 +621,24 @@ export function draw(display, params) {
     }
     if (best < 0) break;
     last = bs;
-    card(s, s.fx[best], 0, s.fz[best], s.fpsi[best], s.fgam[best], s.frho[best], s.fL[best], s.fS[best], s.fcol[best], s.fface[best], 1);
+    card(s, s.fx[best], 0, s.fz[best], s.fpsi[best], s.fgam[best], s.frho[best], s.fL[best], s.fS[best], s.fcol[best], s.fface[best], 1, 160);
   }
   // the house, and the card in the hand
   for (let i = 0; i < s.ns; i++) {
-    if (s.st[i] === 1 || s.st[i] === 3) card(s, s.hx[i], s.hy[i], s.hz[i], s.hpsi[i], s.hgam[i], 0, s.L, s.S, s.col[i], s.face[i], 0);
+    if (s.st[i] === 1 || s.st[i] === 3) card(s, s.hx[i], s.hy[i], s.hz[i], s.hpsi[i], s.hgam[i], 0, s.L, s.S, s.col[i], s.face[i], 0, 256);
     else if (s.st[i] === 2) {
       // it comes down from above and to the right, turning into place
       const e = s.tm[i] * 23; // 0 placed .. 252 far
       const e2 = (e * e) >> 8;
-      card(s, s.hx[i] + e2 * 8, s.hy[i] + e2 * 34, s.hz[i] - e2 * 4, s.hpsi[i] + e * 8, s.hgam[i] - e * 20, 0, s.L, s.S, s.col[i], s.face[i], 0);
+      card(s, s.hx[i] + e2 * 8, s.hy[i] + e2 * 34, s.hz[i] - e2 * 4, s.hpsi[i] + e * 8, s.hgam[i] - e * 20, 0, s.L, s.S, s.col[i], s.face[i], 0, 256);
     }
   }
-  for (let f = 0; f < MAXF; f++) if (s.fs[f] === 1) card(s, s.fx[f], s.fy[f], s.fz[f], s.fpsi[f], s.fgam[f], s.frho[f], s.fL[f], s.fS[f], s.fcol[f], s.fface[f], 0);
+  for (let f = 0; f < MAXF; f++) {
+    if (s.fs[f] === 1 || s.fs[f] === 4) {
+      const dim = s.fs[f] === 4 ? 256 - (6 - s.fst[f]) * 16 : 256;
+      card(s, s.fx[f], s.fy[f], s.fz[f], s.fpsi[f], s.fgam[f], s.frho[f], s.fL[f], s.fS[f], s.fcol[f], s.fface[f], 0, dim);
+    }
+  }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const q = (y * W + x) * 3;
     display.setPixel(x, y, FB[q], FB[q + 1], FB[q + 2]);
