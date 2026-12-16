@@ -246,7 +246,8 @@ static void knobs() {
 
 static void spawn(int b) {
   const int32_t slot = (64 * 256) / nb;
-  ax[b] = clampi(b * slot + rndi(slot + 2048) - 1024, 1024, 63 * 256 - 1024);  // neighbours can hang over each other
+  // the balloons hung before the stage opens keep to the middle of their stretches of rail; later ones can hang over a neighbour
+  ax[b] = tk <= WARM ? b * slot + 1536 + rndi(slot - 3072) : clampi(b * slot + rndi(slot + 2048) - 1024, 1024, 63 * 256 - 1024);
   ay[b] = -256;
   a0[b] = DOWN + rndi(5001) - 2500;
   int32_t c = rndi(NCOL);

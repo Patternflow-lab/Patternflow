@@ -170,7 +170,8 @@ function knobs(s) {
 function spawn(s, b) {
   const nb = s.nb;
   const slot = idiv(64 * 256, nb);
-  s.ax[b] = clamp(b * slot + rndi(slot + 2048) - 1024, 1024, 63 * 256 - 1024); // neighbours can hang over each other
+  // the balloons hung before the stage opens keep to the middle of their stretches of rail; later ones can hang over a neighbour
+  s.ax[b] = s.tk <= WARM ? b * slot + 1536 + rndi(slot - 3072) : clamp(b * slot + rndi(slot + 2048) - 1024, 1024, 63 * 256 - 1024);
   s.ay[b] = -256;
   s.a0[b] = DOWN + rndi(5001) - 2500;
   let c = rndi(NCOL);
