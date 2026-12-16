@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Rush=-1..1, Towns=0..4, Tidy=-1..1, Sag=-1..1
 //
-// Knob 1: Rush. How many calls come in. At -1 a quiet night with a cord or two standing and long dark gaps; at the opening, 0, a working afternoon with half the pairs up; at 1 the rush, every pair up, lamps queuing on the board and flashing while they wait.
-// Knob 2: Towns. How many towns the board serves, one to five, side by side across it. People mostly call their own town, so with one town the V's open across the whole board and with five they close into narrow fans over their own strip.
+// Knob 1: Rush. How many calls come in. At -1 a quiet night with a cord or two standing and long dark gaps; at the opening, 0, a working afternoon with most of the pairs up and a call or two waiting; at 1 the rush, every pair up, lamps queuing on the board and flashing while they wait.
+// Knob 2: Towns. How many towns the board serves, one to five, side by side across it. Ninety-two calls in a hundred stay in the caller's own town, so with one town the V's open across the whole board and with five they close into narrow fans over their own strip.
 // Knob 3: Tidy. How the operators pick a pair for a call. At -1 they take any free pair and the cords cross the board diagonally into a tangle; at the opening the nearest free pair; at 1 only the pair under the lamp's own column, so the cords rise straight and calls wait their turn.
 // Knob 4: Sag. How much slack the cord weights leave. At -1 every cord runs taut and straight from its hole to its plug like a string drawn tight; at the opening a gentle belly; at 1 they belly out to their own sides, front cords to the left and back cords to the right, so a pair stands as a loose loop, and they swing wide when they are plugged.
 //
@@ -155,14 +155,18 @@ function pickPair(s, c) {
   return best;
 }
 
-// the line a caller asks for: mostly in its own town
+// the line a caller asks for: 8 calls in 100 go to another town, the rest stay in the
+// caller's own columns
 function pickCalled(s, a) {
   const towns = 1 + ((s.k2 + 128) >> 8);
   const ta = idiv((a % JC) * towns, JC);
+  const c0 = idiv(ta * JC + towns - 1, towns), c1 = idiv((ta + 1) * JC + towns - 1, towns);
+  const local = towns === 1 || rndi(100) >= 8;
   for (let k = 0; k < 16; k++) {
-    const b = rndi(NJ);
+    let b;
+    if (local) { const c = c0 + rndi(c1 - c0); const r = rndi(JR); b = r * JC + c; }
+    else b = rndi(NJ);
     if (b === a || s.busy[b]) continue;
-    if (towns > 1 && idiv((b % JC) * towns, JC) !== ta && rndi(100) >= 12) continue;
     return b;
   }
   return -1;
@@ -357,9 +361,9 @@ function cordPoints(s, i, j) {
   const slack = (s.k4 + 256) >> 1; // 0..256
   const mx = (tx + bx) >> 1, my = (ty + by) >> 1;
   // the cord's belly falls toward a point on the shelf under its plug and out to the
-  // cord's own side, front cords to the left and back cords to the right, an eighth
-  // of the cord's height
-  const lean = by > ty ? (by - ty) >> 3 : 0;
+  // cord's own side, front cords to the left and back cords to the right, up to a
+  // quarter of the cord's height and growing with the square of the slack
+  const lean = by > ty ? (((by - ty) >> 2) * slack) >> 8 : 0;
   const px = k ? tx + lean : tx - lean;
   let cx = mx + (((px - mx) * slack) >> 8), cy = my + (((by - my) * slack) >> 8);
   cx += (s.sw[i] * (48 + slack)) >> 8;

@@ -228,10 +228,13 @@ static int32_t pickPair(int32_t c) {
 static int32_t pickCalled(int32_t a) {
   const int32_t towns = 1 + ((k2 + 128) >> 8);
   const int32_t ta = ((a % JC) * towns) / JC;
+  const int32_t c0 = (ta * JC + towns - 1) / towns, c1 = ((ta + 1) * JC + towns - 1) / towns;
+  const bool local = towns == 1 || rndi(100) >= 8;
   for (int k = 0; k < 16; k++) {
-    const int32_t b = rndi(NJ);
+    int32_t b;
+    if (local) { const int32_t c = c0 + rndi(c1 - c0); const int32_t r = rndi(JR); b = r * JC + c; }
+    else b = rndi(NJ);
     if (b == a || busy[b]) continue;
-    if (towns > 1 && ((b % JC) * towns) / JC != ta && rndi(100) >= 12) continue;
     return b;
   }
   return -1;
@@ -455,7 +458,7 @@ static int cordPoints(int i, int32_t j) {
   const int32_t bx = (hx(p, k) + 1) << 8, by = (SHELF - 1) << 8;
   const int32_t slack = (k4 + 256) >> 1;
   const int32_t mx = (tx + bx) >> 1, my = (ty + by) >> 1;
-  const int32_t lean = by > ty ? (by - ty) >> 3 : 0;
+  const int32_t lean = by > ty ? (((by - ty) >> 2) * slack) >> 8 : 0;
   const int32_t px = k ? tx + lean : tx - lean;
   int32_t cx = mx + (((px - mx) * slack) >> 8), cy = my + (((by - my) * slack) >> 8);
   cx += (sw[i] * (48 + slack)) >> 8;
