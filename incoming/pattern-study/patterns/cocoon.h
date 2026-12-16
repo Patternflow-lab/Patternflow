@@ -89,6 +89,7 @@ static uint16_t* gr = nullptr;  // and how far from its middle
 static uint8_t* gz = nullptr;   // the halo of loose fibres there
 static int32_t lkey = -1;
 static int32_t LA[513], LB[256], SK[257], GLR[256], GLG[256], GLB[256];
+static uint8_t SPA[MAXC * H], SPB[MAXC * H];  // per cell row, the LEDs where shell or halo can show
 static uint8_t* wa = nullptr;    // the worms this frame: cover
 static uint8_t* wsh = nullptr;   // and shade
 static uint8_t* teth = nullptr;  // floss lines this frame
@@ -556,9 +557,10 @@ static void mapCell(Cell& C) {
     }
 }
 
-static void haloCell(Cell& C, int32_t hk) {
+static void haloCell(int c, Cell& C, int32_t hk) {
   C.hz = hk;
-  for (int32_t y = C.y0; y < C.y0 + C.h; y++)
+  for (int32_t y = C.y0; y < C.y0 + C.h; y++) {
+    int32_t a = C.x0 + C.w, b = C.x0 + C.w;
     for (int32_t x = C.x0; x < C.x0 + C.w; x++) {
       const int j = y * W + x;
       const int32_t r2 = gr[j];
@@ -570,7 +572,14 @@ static void haloCell(Cell& C, int32_t hk) {
         z = (FIB[j] * (h >> 5)) >> 8;
       }
       gz[j] = (uint8_t)z;
+      if (z || r2 < 4096) {
+        if (a == C.x0 + C.w) a = x;
+        b = x + 1;
+      }
     }
+    SPA[c * H + y] = (uint8_t)a;
+    SPB[c * H + y] = (uint8_t)b;
+  }
 }
 
 static inline uint8_t c8(int32_t v) { return (uint8_t)(v > 255 ? 255 : v); }
@@ -605,7 +614,7 @@ void draw() {
   for (int c = 0; c < ncell; c++) {
     Cell& C = cells[c];
     if (C.dirty) mapCell(C);
-    if (C.hz != hk) haloCell(C, hk);
+    if (C.hz != hk) haloCell(c, C, hk);
   }
   if (key != lkey) {
     lkey = key;
@@ -651,75 +660,87 @@ void draw() {
       const int32_t late = C.strokes * 3 - C.target * 2;
       const int32_t inner = late > 0 ? (late * (64 + ((k1 * 64) >> 8))) / C.target : 0;
       const int32_t lu = (lx * C.ca - ly * C.sa) >> 14, lv = (lx * C.sa + ly * C.ca) >> 14;
-      for (; x < xe; x++) {
-        const int j = y * W + x;
-        int32_t r = 0, g = 0, b = 0;
-        if (back) {
-          const int32_t ddx = x - gx, ddy = y - gy;
-          int32_t q = (ddx * ddx + ddy * ddy) >> 4;
-          q = q > 255 ? 255 : q;
-          r = GLR[q];
-          g = GLG[q];
-          b = GLB[q];
-        }
-        const int32_t t = T8[j], z = Z8[j], r2 = R16[j];
-        if (!(t | z) && r2 >= 4096) {
-          if (back) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
-          continue;
-        }
-        int32_t fl = (t * cfl) >> 8;
-        if (z) fl += (z * cfl) >> 8;
-        fl = (fl * fk) >> 8;
-        if (fl) {
-          fl = fl > 255 ? 255 : fl;
-          const int32_t fv = (fl * fvk) >> 8;
-          r += (s0 * fv) >> 8;
-          g += (s1 * fv) >> 8;
-          b += (s2 * fv) >> 8;
-        }
-        if (r2 < 4096) {
-          const int32_t u = U16[j], v = V16[j];
-          const int32_t iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
-          const int k = cb + iv * MW + iu;
-          const int32_t d0 = DN[k] + inner, d = d0 > 255 ? 255 : d0;
-          const int32_t nz = NZ[r2 >> 2];
-          int32_t ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
-          ndl += ((GXM[k] * lu + GYM[k] * lv) * 3) >> 11;
-          ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
-          const int32_t rim = 255 - nz;
-          const int32_t lit = LA[ndl + 256] + LB[nz];
-          const int32_t al = OPAC[d];
-          int32_t ur = (r * 150) >> 8, ug = (g * 150) >> 8, ub = (b * 150) >> 8;
-          const int32_t w8 = WA8[j];
-          if (w8) {
-            const int32_t ws = WS8[j];
-            const int32_t wl = (ws * (40 + ((key * 170) >> 8))) >> 8;
-            const int32_t wr = (wl * 236) >> 8, wg = (wl * 228) >> 8, wb = (wl * 210) >> 8;
-            ur += ((wr - ur) * w8) >> 8;
-            ug += ((wg - ug) * w8) >> 8;
-            ub += ((wb - ub) * w8) >> 8;
-          }
-          const int32_t sr = (s0 * lit) >> 8, sg = (s1 * lit) >> 8, sb = (s2 * lit) >> 8;
-          r = ur + (((sr - ur) * al) >> 8);
-          g = ug + (((sg - ug) * al) >> 8);
-          b = ub + (((sb - ub) * al) >> 8);
+      auto shade = [&](int32_t x) __attribute__((always_inline)) {
+          const int j = y * W + x;
+          int32_t r = 0, g = 0, b = 0;
           if (back) {
-            const int32_t tr = (TRANS[d] * (255 - w8)) >> 8;
-            const int32_t gl = GLOW[d] + ((GLOW[d] * rim) >> 9);
-            r += (back * ((250 * tr + s0 * gl) >> 8)) >> 8;
-            g += (back * ((196 * tr + s1 * gl) >> 8)) >> 8;
-            b += (back * ((130 * tr + s2 * gl) >> 8)) >> 8;
+            const int32_t ddx = x - gx, ddy = y - gy;
+            int32_t q = (ddx * ddx + ddy * ddy) >> 4;
+            q = q > 255 ? 255 : q;
+            r = GLR[q];
+            g = GLG[q];
+            b = GLB[q];
           }
-          const int32_t sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
-          const int32_t fr = FR[k];
-          const int32_t gv8 = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
-          if (gv8) {
-            r += gv8;
-            g += gv8;
-            b += (gv8 * 225) >> 8;
+          const int32_t t = T8[j], z = Z8[j], r2 = R16[j];
+          if (!(t | z) && r2 >= 4096) {
+            if (back) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+            return;
           }
-        }
-        PFCanvas::setPixel(x, y, c8(r), c8(g), c8(b));
+          int32_t fl = (t * cfl) >> 8;
+          if (z) fl += (z * cfl) >> 8;
+          fl = (fl * fk) >> 8;
+          if (fl) {
+            fl = fl > 255 ? 255 : fl;
+            const int32_t fv = (fl * fvk) >> 8;
+            r += (s0 * fv) >> 8;
+            g += (s1 * fv) >> 8;
+            b += (s2 * fv) >> 8;
+          }
+          if (r2 < 4096) {
+            const int32_t u = U16[j], v = V16[j];
+            const int32_t iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
+            const int k = cb + iv * MW + iu;
+            const int32_t d0 = DN[k] + inner, d = d0 > 255 ? 255 : d0;
+            const int32_t nz = NZ[r2 >> 2];
+            int32_t ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
+            ndl += ((GXM[k] * lu + GYM[k] * lv) * 3) >> 11;
+            ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
+            const int32_t rim = 255 - nz;
+            const int32_t lit = LA[ndl + 256] + LB[nz];
+            const int32_t al = OPAC[d];
+            int32_t ur = (r * 150) >> 8, ug = (g * 150) >> 8, ub = (b * 150) >> 8;
+            const int32_t w8 = WA8[j];
+            if (w8) {
+              const int32_t ws = WS8[j];
+              const int32_t wl = (ws * (40 + ((key * 170) >> 8))) >> 8;
+              const int32_t wr = (wl * 236) >> 8, wg = (wl * 228) >> 8, wb = (wl * 210) >> 8;
+              ur += ((wr - ur) * w8) >> 8;
+              ug += ((wg - ug) * w8) >> 8;
+              ub += ((wb - ub) * w8) >> 8;
+            }
+            const int32_t sr = (s0 * lit) >> 8, sg = (s1 * lit) >> 8, sb = (s2 * lit) >> 8;
+            r = ur + (((sr - ur) * al) >> 8);
+            g = ug + (((sg - ug) * al) >> 8);
+            b = ub + (((sb - ub) * al) >> 8);
+            if (back) {
+              const int32_t tr = (TRANS[d] * (255 - w8)) >> 8;
+              const int32_t gl = GLOW[d] + ((GLOW[d] * rim) >> 9);
+              r += (back * ((250 * tr + s0 * gl) >> 8)) >> 8;
+              g += (back * ((196 * tr + s1 * gl) >> 8)) >> 8;
+              b += (back * ((130 * tr + s2 * gl) >> 8)) >> 8;
+            }
+            const int32_t sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
+            const int32_t fr = FR[k];
+            const int32_t gv8 = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
+            if (gv8) {
+              r += gv8;
+              g += gv8;
+              b += (gv8 * 225) >> 8;
+            }
+          }
+          PFCanvas::setPixel(x, y, c8(r), c8(g), c8(b));
+      };
+      if (back) {
+        for (; x < xe; x++) shade(x);
+      } else {
+        // the lamp in front: outside the span only a floss line can light an LED
+        const int32_t sa = SPA[c * H + y], sb = SPB[c * H + y];
+        const int rj = y * W;
+        for (; x < sa; x++)
+          if (T8[rj + x]) shade(x);
+        for (; x < sb; x++) shade(x);
+        for (; x < xe; x++)
+          if (T8[rj + x]) shade(x);
       }
     }
     for (; x < W; x++) PFCanvas::setPixel(x, y, WR, WG, WB);

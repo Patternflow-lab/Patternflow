@@ -434,9 +434,12 @@ function mapCell(s, C) {
 }
 
 // the halo of loose fibres round the shell, kept until the outline or the floss changes
-function haloCell(s, C, hk) {
+// with, per row, the span of LEDs where the shell or the halo can show
+const SPA = new Uint8Array(MAXC * H), SPB = new Uint8Array(MAXC * H);
+function haloCell(s, c, C, hk) {
   C.hz = hk;
-  for (let y = C.y0; y < C.y0 + C.h; y++)
+  for (let y = C.y0; y < C.y0 + C.h; y++) {
+    let a = C.x0 + C.w, b = C.x0 + C.w;
     for (let x = C.x0; x < C.x0 + C.w; x++) {
       const j = y * W + x, r2 = s.gr[j];
       let z = 0;
@@ -447,7 +450,14 @@ function haloCell(s, C, hk) {
         z = (FIB[j] * (h >> 5)) >> 8;
       }
       s.gz[j] = z;
+      if (z || r2 < 4096) {
+        if (a === C.x0 + C.w) a = x;
+        b = x + 1;
+      }
     }
+    SPA[c * H + y] = a;
+    SPB[c * H + y] = b;
+  }
 }
 
 // light that depends only on the lamp, by n.l and by the sphere's z
@@ -482,7 +492,7 @@ export function draw(display, params) {
   for (let c = 0; c < s.n; c++) {
     const C = s.cells[c];
     if (C.dirty) mapCell(s, C);
-    if (C.hz !== hk) haloCell(s, C, hk);
+    if (C.hz !== hk) haloCell(s, c, C, hk);
   }
   if (key !== s.lkey) {
     s.lkey = key;
@@ -516,68 +526,78 @@ export function draw(display, params) {
       // the fine, even inner layers the worm spins in its last third, none for the lacy zigzag
       const late = C.strokes * 3 - C.target * 2;
       const inner = late > 0 ? ((late * (64 + ((s.k1 * 64) >> 8))) / C.target) | 0 : 0;
-      for (; x < C.x0 + C.w; x++) {
-        const j = y * W + x;
-        // behind the cells: a dark room, left unwritten, or the lamp's glow when it stands behind the frame
-        let r = 0, g = 0, b = 0;
-        if (back) {
-          const ddx = x - gx, ddy = y - gy;
-          let q = (ddx * ddx + ddy * ddy) >> 4;
-          q = q > 255 ? 255 : q;
-          r = GLR[q]; g = GLG[q]; b = GLB[q];
-        }
-        const t = T[j], z = GZ[j], r2 = GR[j];
-        if (!(t | z) && r2 >= 4096) {
-          if (back) display.setPixel(x, y, r, g, b);
-          continue;
-        }
-        // floss: tethers and the halo of loose fibres round the shell
-        let fl = (t * C.fl) >> 8;
-        if (z) fl += (z * C.fl) >> 8;
-        fl = (fl * fk) >> 8;
-        if (fl) {
-          fl = fl > 255 ? 255 : fl;
-          const fv = (fl * (30 + ((key * 110) >> 8) + ((back * 150) >> 8))) >> 8;
-          r += (silk[0] * fv) >> 8; g += (silk[1] * fv) >> 8; b += (silk[2] * fv) >> 8;
-        }
-        if (r2 < 4096) {
-          const u = GU[j], v = GV[j];
-          const iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
-          const k = c * MS + iv * MW + iu;
-          const d0 = D[k] + inner, d = d0 > 255 ? 255 : d0;
-          const nz = NZ[r2 >> 2];
-          let ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
-          ndl += ((s.gx[k] * lu + s.gy[k] * lv) * 3) >> 11;
-          ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
-          const rim = 255 - nz;
-          const lit = LA[ndl + 256] + LB[nz];
-          const al = OPAC[d];
-          // under the shell: the worm, or the hollow
-          let ur = (r * 150) >> 8, ug = (g * 150) >> 8, ub = (b * 150) >> 8;
-          const wa = s.wa[j];
-          if (wa) {
-            const ws = s.ws[j];
-            const wl = (ws * (40 + ((key * 170) >> 8))) >> 8;
-            const wr2 = (wl * 236) >> 8, wg2 = (wl * 228) >> 8, wb2 = (wl * 210) >> 8;
-            ur += ((wr2 - ur) * wa) >> 8; ug += ((wg2 - ug) * wa) >> 8; ub += ((wb2 - ub) * wa) >> 8;
-          }
-          const sr = (silk[0] * lit) >> 8, sg = (silk[1] * lit) >> 8, sb = (silk[2] * lit) >> 8;
-          r = ur + (((sr - ur) * al) >> 8);
-          g = ug + (((sg - ug) * al) >> 8);
-          b = ub + (((sb - ub) * al) >> 8);
+      const xe = C.x0 + C.w;
+      const shade = (x) => {
+          const j = y * W + x;
+          // behind the cells: a dark room, left unwritten, or the lamp's glow when it stands behind the frame
+          let r = 0, g = 0, b = 0;
           if (back) {
-            const tr = (TRANS[d] * (255 - wa)) >> 8;
-            const gl = GLOW[d] + ((GLOW[d] * rim) >> 9);
-            r += (back * ((250 * tr + silk[0] * gl) >> 8)) >> 8;
-            g += (back * ((196 * tr + silk[1] * gl) >> 8)) >> 8;
-            b += (back * ((130 * tr + silk[2] * gl) >> 8)) >> 8;
+            const ddx = x - gx, ddy = y - gy;
+            let q = (ddx * ddx + ddy * ddy) >> 4;
+            q = q > 255 ? 255 : q;
+            r = GLR[q]; g = GLG[q]; b = GLB[q];
           }
-          const sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
-          const fr = s.fresh[k];
-          const gv = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
-          if (gv) { r += gv; g += gv; b += (gv * 225) >> 8; }
-        }
-        display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+          const t = T[j], z = GZ[j], r2 = GR[j];
+          if (!(t | z) && r2 >= 4096) {
+            if (back) display.setPixel(x, y, r, g, b);
+            return;
+          }
+          // floss: tethers and the halo of loose fibres round the shell
+          let fl = (t * C.fl) >> 8;
+          if (z) fl += (z * C.fl) >> 8;
+          fl = (fl * fk) >> 8;
+          if (fl) {
+            fl = fl > 255 ? 255 : fl;
+            const fv = (fl * (30 + ((key * 110) >> 8) + ((back * 150) >> 8))) >> 8;
+            r += (silk[0] * fv) >> 8; g += (silk[1] * fv) >> 8; b += (silk[2] * fv) >> 8;
+          }
+          if (r2 < 4096) {
+            const u = GU[j], v = GV[j];
+            const iu = (u + 4096) >> 8, iv = (v + 4096) >> 7;
+            const k = c * MS + iv * MW + iu;
+            const d0 = D[k] + inner, d = d0 > 255 ? 255 : d0;
+            const nz = NZ[r2 >> 2];
+            let ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
+            ndl += ((s.gx[k] * lu + s.gy[k] * lv) * 3) >> 11;
+            ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
+            const rim = 255 - nz;
+            const lit = LA[ndl + 256] + LB[nz];
+            const al = OPAC[d];
+            // under the shell: the worm, or the hollow
+            let ur = (r * 150) >> 8, ug = (g * 150) >> 8, ub = (b * 150) >> 8;
+            const wa = s.wa[j];
+            if (wa) {
+              const ws = s.ws[j];
+              const wl = (ws * (40 + ((key * 170) >> 8))) >> 8;
+              const wr2 = (wl * 236) >> 8, wg2 = (wl * 228) >> 8, wb2 = (wl * 210) >> 8;
+              ur += ((wr2 - ur) * wa) >> 8; ug += ((wg2 - ug) * wa) >> 8; ub += ((wb2 - ub) * wa) >> 8;
+            }
+            const sr = (silk[0] * lit) >> 8, sg = (silk[1] * lit) >> 8, sb = (silk[2] * lit) >> 8;
+            r = ur + (((sr - ur) * al) >> 8);
+            g = ug + (((sg - ug) * al) >> 8);
+            b = ub + (((sb - ub) * al) >> 8);
+            if (back) {
+              const tr = (TRANS[d] * (255 - wa)) >> 8;
+              const gl = GLOW[d] + ((GLOW[d] * rim) >> 9);
+              r += (back * ((250 * tr + silk[0] * gl) >> 8)) >> 8;
+              g += (back * ((196 * tr + silk[1] * gl) >> 8)) >> 8;
+              b += (back * ((130 * tr + silk[2] * gl) >> 8)) >> 8;
+            }
+            const sp = (SK[ndl > 0 ? ndl : 0] * al) >> 16;
+            const fr = s.fresh[k];
+            const gv = ((fr * (70 + (ndl > 0 ? ndl >> 1 : 0))) >> 8) + (sp >> 2);
+            if (gv) { r += gv; g += gv; b += (gv * 225) >> 8; }
+          }
+          display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      };
+      if (back) {
+        for (; x < xe; x++) shade(x);
+      } else {
+        // the lamp in front: outside the span only a floss line can light an LED
+        const sa = SPA[c * H + y], sb = SPB[c * H + y];
+        for (; x < sa; x++) if (T[y * W + x]) shade(x);
+        for (; x < sb; x++) shade(x);
+        for (; x < xe; x++) if (T[y * W + x]) shade(x);
       }
     }
     for (; x < W; x++) display.setPixel(x, y, wr, wg, wb);
