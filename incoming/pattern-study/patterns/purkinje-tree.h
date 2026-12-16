@@ -18,8 +18,9 @@
 // Vessels turns. A frame samples that map shifted under each LED and keeps
 // the shadow each LED has had. The light, its afterimage and the tear film's
 // two grids of lumps are worked out once for each block of 2 by 2 LEDs, and
-// rows the lid does not cross take a shorter path. Then the white cells are
-// splatted. Buffers: the shadow map, the two memories, the block light, the
+// rows the lid does not cross take a shorter path, and an LED with no vessel
+// under it and almost none remembered a shorter one still. Then the white
+// cells are splatted. Buffers: the shadow map, the two memories, the block light, the
 // frame and the stack the tree grows from, 113 KB from PFMem.
 #pragma once
 #include <Arduino.h>
@@ -647,6 +648,20 @@ static void paint() {
       for (int x = 0; x < W; x++) {
         const int32_t colL = colR;
         colR = vr[x + 1] * (256 - fy) + vr[x + 1 + VW] * fy;
+        if (!(colL | colR)) {
+          int32_t a = ar[x];
+          if (a == FREE) a = 0;
+          if (a < 256) {
+            // no vessel over this LED and less than one step of one remembered: the light as it comes
+            ar[x] = (uint16_t)(a + ((-a * f) >> 12));
+            const int16_t* g = gkr + (x >> 1) * 3;
+            uint8_t* q = orow + x * 3;
+            q[0] = (uint8_t)(g[0] > 255 ? 255 : g[0]);
+            q[1] = (uint8_t)(g[1] > 255 ? 255 : g[1]);
+            q[2] = (uint8_t)(g[2] > 255 ? 255 : g[2]);
+            continue;
+          }
+        }
         int32_t S = (colL * (256 - fx) + colR * fx) >> 16;
         S = (S * sw) >> 8;
         const int32_t tgt = S * tgtk;
