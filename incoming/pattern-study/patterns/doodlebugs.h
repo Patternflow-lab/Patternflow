@@ -63,6 +63,7 @@ static int32_t CIRC[257];
 static int32_t INVN[256];
 static int32_t INVS = 0;
 static int32_t SMO[257];
+static int32_t GROOVE[56];
 static int32_t PROF[256], DPROF[256];
 static int32_t* SQT = nullptr;
 static int32_t* RC = nullptr;
@@ -140,6 +141,12 @@ static void tables() {
   for (int i = 0; i < 256; i++) INVN[i] = 16777216 / isqrt((256 + i) << 16);
   INVS = INVN[(SLOPE * SLOPE) >> 8];
   for (int i = 0; i <= 256; i++) SMO[i] = (i * i * (768 - 2 * i)) >> 16;
+  for (int k = 0; k < 56; k++) {
+    const int32_t dq = isqrt(k * 32);
+    GROOVE[k] = 0;
+    if (dq < 22) GROOVE[k] = -((22 * (484 - dq * dq)) / 484);
+    else if (dq < 42) { const int32_t t = dq - 22; GROOVE[k] = (8 * t * (20 - t)) / 100; }
+  }
   {
     int32_t raw[256];
     for (int i = 0; i < 256; i++) raw[i] = i < 192 ? -128 + (i * 256) / 192 : 128 - (i - 192) * 4;
@@ -337,16 +344,18 @@ static void landGrain(int g) {
 static void plough(int l) {
   const int32_t x = lx[l], y = ly[l];
   const int32_t cx = x >> 8, cy = y >> 8;
-  dirty(cx - 3, cx + 3, cy - 3, cy + 3);
-  for (int oy = -2; oy <= 2; oy++)
-    for (int ox = -2; ox <= 2; ox++) {
+  dirty(cx - 4, cx + 4, cy - 4, cy + 4);
+  for (int oy = -3; oy <= 3; oy++)
+    for (int ox = -3; ox <= 3; ox++) {
       const int32_t xx = cx + ox, yy = cy + oy;
       if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
       const int32_t dx = ((xx << 8) + 128 - x) >> 4, dy = ((yy << 8) + 128 - y) >> 4;
       const int32_t d2 = dx * dx + dy * dy;
+      if (d2 >= 1764) continue;
       const int i = yy * W + xx;
-      if (d2 < 310) { if (BH[i] > -32) BH[i] = -32; RM[i] = 0; }
-      else if (d2 < 1240) { const int32_t v = BH[i]; if (v > -8 && v < 28) BH[i] = (int16_t)(v + 1); RM[i] = RM[i] >> 1; }
+      const int32_t g = GROOVE[d2 >> 5];
+      if (g < 0) { if (BH[i] > g) BH[i] = (int16_t)g; RM[i] = 0; }
+      else if (g > 0) { if (BH[i] < g) BH[i]++; RM[i] = RM[i] >> 1; }
     }
 }
 static int32_t angleOf(int32_t dx, int32_t dy) {

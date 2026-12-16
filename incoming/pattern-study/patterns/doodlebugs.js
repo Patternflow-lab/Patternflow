@@ -70,6 +70,14 @@ for (let i = 0; i <= 256; i++) CIRC[i] = isqrt(65536 - i * i);
 const INVN = new Int32Array(256);
 for (let i = 0; i < 256; i++) INVN[i] = idiv(16777216, isqrt((256 + i) << 16));
 const INVS = INVN[(SLOPE * SLOPE) >> 8];
+// the furrow's cross-section by squared distance from the larva in steps of 1/8 LED^2: 22 height steps deep
+// at the middle, level at 1.4 LEDs, a ridge 8 high at 2 LEDs, level again at 2.6
+const GROOVE = new Int32Array(56);
+for (let k = 0; k < 56; k++) {
+  const dq = isqrt(k * 32); // LEDs x 16
+  if (dq < 22) GROOVE[k] = -idiv(22 * (484 - dq * dq), 484);
+  else if (dq < 42) { const t = dq - 22; GROOVE[k] = idiv(8 * t * (20 - t), 100); }
+}
 // the mound a landed grain leaves, in height steps: (1 2 2 1) across times (1 2 2 1) down
 const MOUND = [1, 2, 2, 1, 2, 4, 4, 2, 2, 4, 4, 2, 1, 2, 2, 1];
 // smoothstep, Q8
@@ -275,19 +283,22 @@ function landGrain(s, g) {
   }
 }
 
-// the furrow a wandering larva ploughs: a groove a little over two LEDs wide with soft shoulders
+// the furrow a wandering larva ploughs: a rounded groove under three LEDs wide with the sand it pushes aside
+// piled in a low ridge along each side
 function plough(s, l) {
   const x = s.lx[l], y = s.ly[l];
   const cx = x >> 8, cy = y >> 8;
-  dirty(s, cx - 3, cx + 3, cy - 3, cy + 3);
-  for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
+  dirty(s, cx - 4, cx + 4, cy - 4, cy + 4);
+  for (let oy = -3; oy <= 3; oy++) for (let ox = -3; ox <= 3; ox++) {
     const xx = cx + ox, yy = cy + oy;
     if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
     const dx = ((xx << 8) + 128 - x) >> 4, dy = ((yy << 8) + 128 - y) >> 4;
     const d2 = dx * dx + dy * dy; // LED^2 x 256
+    if (d2 >= 1764) continue;
     const i = yy * W + xx;
-    if (d2 < 310) { if (s.BH[i] > -32) s.BH[i] = -32; s.RM[i] = 0; }
-    else if (d2 < 1240) { const v = s.BH[i]; if (v > -8 && v < 28) s.BH[i] = v + 1; s.RM[i] = s.RM[i] >> 1; }
+    const g = GROOVE[d2 >> 5];
+    if (g < 0) { if (s.BH[i] > g) s.BH[i] = g; s.RM[i] = 0; }
+    else if (g > 0) { if (s.BH[i] < g) s.BH[i]++; s.RM[i] = s.RM[i] >> 1; }
   }
 }
 
