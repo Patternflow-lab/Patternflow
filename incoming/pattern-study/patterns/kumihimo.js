@@ -505,9 +505,9 @@ export function draw(display, params) {
     if (y < Y0) {
       for (let x = 0; x < W; x++) {
         const l = (LX[x] * ly) >> 8;
-        bg[3 * x] = 4 + ((l * 44) >> 8);
+        bg[3 * x] = 4 + ((l * 32) >> 8);
         bg[3 * x + 1] = 4 + ((l * 32) >> 8);
-        bg[3 * x + 2] = 8 + ((l * 20) >> 8);
+        bg[3 * x + 2] = 8 + ((l * 42) >> 8);
       }
       for (let j = 0; j < n; j++) {
         const c = st.cord[j];
@@ -641,9 +641,9 @@ export function draw(display, params) {
       if (wall) {
         // the wall: the lamp's pool and the braid's shadow off to the right
         const l = (LX[x] * ly) >> 8;
-        rr = 4 + ((l * 44) >> 8);
+        rr = 4 + ((l * 32) >> 8);
         gg = 4 + ((l * 32) >> 8);
-        bb = 8 + ((l * 20) >> 8);
+        bb = 8 + ((l * 42) >> 8);
         if (dy > 4) {
           let d = (x << 8) + 128 - shx;
           if (d < 0) d = -d;

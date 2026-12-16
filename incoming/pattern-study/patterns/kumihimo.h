@@ -489,9 +489,9 @@ void draw() {
     if (y < Y0) {
       for (int x = 0; x < W; x++) {
         const int32_t l = (LX[x] * ly) >> 8;
-        bg[3 * x] = 4 + ((l * 44) >> 8);
+        bg[3 * x] = 4 + ((l * 32) >> 8);
         bg[3 * x + 1] = 4 + ((l * 32) >> 8);
-        bg[3 * x + 2] = 8 + ((l * 20) >> 8);
+        bg[3 * x + 2] = 8 + ((l * 42) >> 8);
       }
       for (int j = 0; j < n; j++) {
         const int c = cord[j];
@@ -619,9 +619,9 @@ void draw() {
       }
       if (wall) {
         const int32_t l = (LX[x] * ly) >> 8;
-        rr = 4 + ((l * 44) >> 8);
+        rr = 4 + ((l * 32) >> 8);
         gg = 4 + ((l * 32) >> 8);
-        bb = 8 + ((l * 20) >> 8);
+        bb = 8 + ((l * 42) >> 8);
         if (dy > 4) {
           int32_t d = (x << 8) + 128 - shx;
           if (d < 0) d = -d;
