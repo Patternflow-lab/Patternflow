@@ -45,7 +45,7 @@ constexpr int32_t LIFT_US = 900000;
 constexpr int32_t DROP_US = 1100000;
 constexpr int32_t SINK_US = 900000;
 constexpr int32_t CRACK_US = 1400000;
-static const int COUNTS[5] = {10, 18, 30, 46, 64};
+static const int COUNTS[5] = {10, 18, 30, 44, 56};
 
 // knobs, opening where the Lab opens them
 float soakK = 0.0f;
@@ -107,7 +107,7 @@ static void tables() {
     RIM[i] = (uint8_t)((e4 * 230) >> 8);
     const int32_t b = i < 196 ? 0 : i > 244 ? (256 - i) * 21 : ((i - 196) * 255) / 48;
     RIMH[i] = (uint8_t)(b > 255 ? 255 : b);
-    SHP[i] = (uint8_t)(120 + ((i * 136) >> 8));
+    SHP[i] = (uint8_t)(i < 128 ? 230 : ((256 - i) * 230) >> 7);
     const int32_t c = i < 64 ? 255 - ((i * i) >> 4) : 0;
     CAP[i] = (uint8_t)(c < 0 ? 0 : c);
   }
@@ -300,7 +300,7 @@ static void step(int32_t us, bool events) {
   }
   sizes();
   const int32_t kst = k4 + 256;
-  const int32_t gam = (((kst * kst) >> 10) * 24000) >> 8;
+  const int32_t gam = (((((kst * kst) >> 10) * kst) >> 9) * 36000) >> 8;
   const int32_t cin = ((k4 > 0 ? k4 : 0) * 40000) >> 8;
   const int32_t cx = (32 << 4) + ((sinq((int32_t)(oS1 >> 22)) * 224) >> 14);
   const int32_t cy = (64 << 4) + ((sinq((int32_t)(oS2 >> 22)) * 640) >> 14);
@@ -562,7 +562,7 @@ void draw() {
   // the dimple the eddy pulls in the water's surface: a dark eye on the dish with a bright ring round it
   {
     const int32_t kst = k4 + 256, q4 = (kst * kst) >> 10;
-    const int32_t amp = (q4 * 150) >> 8, rd = 48 + ((q4 * 112) >> 8), rd2 = rd * rd;
+    const int32_t amp = (q4 * 200) >> 8, rd = 48 + ((q4 * 144) >> 8), rd2 = rd * rd;
     const int32_t cx = (32 << 4) + ((sinq((int32_t)(oS1 >> 22)) * 224) >> 14);
     const int32_t cy = (64 << 4) + ((sinq((int32_t)(oS2 >> 22)) * 640) >> 14);
     int32_t x0 = (cx - rd) >> 4, x1 = (cx + rd) >> 4, y0 = (cy - rd) >> 4, y1 = (cy + rd) >> 4;

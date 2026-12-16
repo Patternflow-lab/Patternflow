@@ -12,7 +12,7 @@
 // @knobs Soak=-1..1, Beads=0..4, Clear=-1..1, Stir=-1..1
 //
 // Knob 1: Soak. How much water the gel can take up, so how far each bead swells. At -1 the beads stay small and lie apart on the white dish like scattered sweets; at the opening, 0, they swell until they touch and pack into a raft; at 1 they swell past the room the dish has and press each other flat into a foam of many-sided cells.
-// Knob 2: Beads. How many beads are in the dish: ten at 0, eighteen, thirty at the opening, forty-six, sixty-four at 4. Turning it tips the dish out and fills it again at once.
+// Knob 2: Beads. How many beads are in the dish: ten at 0, eighteen, thirty at the opening, forty-four, fifty-six at 4. Turning it tips the dish out and fills it again at once.
 // Knob 3: Clear. How far the gel's index stands from the water's. At -1 every bead is a deep-dyed glass marble with a dark rim, a bright glint and a hot coloured focus in its shadow; at the opening a swollen bead is a pale lens; at 1 the gel matches the water and the beads all but vanish, seen only by faint rims and the bend they put in the dish.
 // Knob 4: Stir. A slow eddy that a spoon has left in the water. At -1 the water is still and the raft only shifts where beads swell or are lifted out; at the opening a faint eddy creeps it round; at 1 the eddy wheels the raft so the beads grind past each other.
 //
@@ -25,7 +25,7 @@
 const W = 64, H = 128, NPX = W * H;
 const MAXB = 160;
 const SEED = 333; // a dry seed's radius, Q8 LED
-const COUNTS = [10, 18, 30, 46, 64];
+const COUNTS = [10, 18, 30, 44, 56];
 const LIFT_US = 900000, DROP_US = 1100000, SINK_US = 900000, CRACK_US = 1400000;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
@@ -54,7 +54,7 @@ for (let i = 0; i <= 256; i++) {
   const z = isqrt((256 - i) * 256);
   NZ[i] = z > 255 ? 255 : z;
 }
-// by r^2 (Q8): the rim's Fresnel darkening, the lamp-side rim light, the shadow's dark ring and its focus
+// by r^2 (Q8): the rim's Fresnel darkening, the lamp-side rim light, the shadow, soft at its edge, and its focus
 const RIM = new Uint8Array(257), RIMH = new Uint8Array(257), SHP = new Uint8Array(257), CAP = new Uint8Array(257);
 for (let i = 0; i <= 256; i++) {
   const e = 255 - NZ[i]; // 0 at the middle, 255 at the edge
@@ -62,7 +62,7 @@ for (let i = 0; i <= 256; i++) {
   RIM[i] = (e4 * 230) >> 8;
   const b = i < 196 ? 0 : i > 244 ? (256 - i) * 21 : ((i - 196) * 255) / 48 | 0;
   RIMH[i] = b > 255 ? 255 : b;
-  SHP[i] = 120 + ((i * 136) >> 8);
+  SHP[i] = i < 128 ? 230 : ((256 - i) * 230) >> 7; // dark through the middle, fading out to the edge
   const c = i < 64 ? 255 - ((i * i) >> 4) : 0;
   CAP[i] = c < 0 ? 0 : c;
 }
@@ -246,7 +246,7 @@ function step(s, us, events) {
   sizes(s);
   // a slow wander of each bead and the eddy the spoon left
   const kst = s.k4 + 256;
-  const gam = (((kst * kst) >> 10) * 24000) >> 8;
+  const gam = (((((kst * kst) >> 10) * kst) >> 9) * 36000) >> 8;
   // the pull in toward the middle grows only past the opening, or loose beads would all heap up there
   const cin = ((s.k4 > 0 ? s.k4 : 0) * 40000) >> 8;
   const cx = (32 << 4) + ((sinq(s.oS1 >>> 22) * 224) >> 14);
@@ -448,7 +448,7 @@ export function draw(display, params) {
   // the dimple the eddy pulls in the water's surface: a dark eye on the dish with a bright ring round it
   {
     const kst = s.k4 + 256, q4 = (kst * kst) >> 10;
-    const amp = (q4 * 150) >> 8, rd = 48 + ((q4 * 112) >> 8), rd2 = rd * rd;
+    const amp = (q4 * 200) >> 8, rd = 48 + ((q4 * 144) >> 8), rd2 = rd * rd;
     const cx = (32 << 4) + ((sinq(s.oS1 >>> 22) * 224) >> 14);
     const cy = (64 << 4) + ((sinq(s.oS2 >>> 22) * 640) >> 14);
     const x0 = Math.max(0, (cx - rd) >> 4), x1 = Math.min(W - 1, (cx + rd) >> 4);
