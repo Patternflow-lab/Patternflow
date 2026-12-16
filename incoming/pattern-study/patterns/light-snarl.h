@@ -264,7 +264,7 @@ static void controller(int z, int32_t n) {
   } else if (p == 2) {
     if (phz % 8 == 0) step[z]++;
     const int32_t st = step[z];
-    for (int c = 0; c < n; c++) CL[o + c] = n == 1 ? ((st & 1) ? 256 : 40) : (st % n == c ? 256 : 0);
+    for (int c = 0; c < n; c++) CL[o + c] = n == 1 ? ((st & 3) ? 256 : 40) : (st % n == c ? 256 : 0);
   } else if (p == 3) {
     const int32_t v = 72 + ((184 * (16384 - cosq(phz * 6))) >> 15);
     for (int c = 0; c < n; c++) CL[o + c] = v;

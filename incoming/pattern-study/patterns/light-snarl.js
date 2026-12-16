@@ -234,10 +234,10 @@ function controller(s, z, n) {
   if (p === 0) { for (let c = 0; c < n; c++) CL[o + c] = 256; }
   else if (p === 1) { // waves run along the channels
     for (let c = 0; c < n; c++) CL[o + c] = 24 + ((232 * (16384 + sinq(ph * 9 - idiv(c * 1024, n)))) >> 15);
-  } else if (p === 2) { // in sequence, one channel at a time
+  } else if (p === 2) { // in sequence, one channel at a time; a string on one channel blinks, three steps on and one off
     if (ph % 8 === 0) s.step[z]++;
     const st = s.step[z];
-    for (let c = 0; c < n; c++) CL[o + c] = n === 1 ? ((st & 1) ? 256 : 40) : (st % n === c ? 256 : 0);
+    for (let c = 0; c < n; c++) CL[o + c] = n === 1 ? ((st & 3) ? 256 : 40) : (st % n === c ? 256 : 0);
   } else if (p === 3) { // all glow up and down slowly together
     const v = 72 + ((184 * (16384 - cosq(ph * 6))) >> 15);
     for (let c = 0; c < n; c++) CL[o + c] = v;
