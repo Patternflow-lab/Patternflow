@@ -181,7 +181,7 @@ static int32_t ph1 = 0, ph2 = 0, ph3 = 0;
 static int32_t ex[MAXE], ey[MAXE];
 static uint8_t ea[MAXE], eb[MAXE];
 static int ne = 0;
-static int32_t TA[MAXG], TH[MAXG], WS[MAXG];
+static int32_t TA[MAXG], TH[MAXG], WS[MAXG], WR[MAXG], WH[MAXG];
 static int32_t HL[99];
 
 static void reset() {
@@ -731,10 +731,10 @@ static void drawGear(int i) {
   x1 = x1 > W - 1 ? W - 1 : x1;
   y1 = y1 > H - 1 ? H - 1 : y1;
   const int32_t tau12 = TA[i], th12 = TH[i];
-  const int32_t S = WS[i], WK = S ? (201 * 256) / S : 0;
+  const int32_t S = WS[i], rw = WR[i], rh = WH[i];
+  const int32_t RS = S ? 16384 / S : 0, IRH = S ? 65536 / (2 * rh) : 0;
+  const int32_t hb0 = rw - rh - 20, hb1 = rw + rh + 20, rh2 = rh * rh;
   const int32_t hub = isMot ? MHUB : HUB;
-  const int32_t w1 = hub + 26, w2 = root - 26;
-  const bool win = S > 0 && w2 - w1 > 24;
   int32_t cr, cg, cb, lvF;
   const int c = col[i];
   if (isMot) {
@@ -828,30 +828,27 @@ static void drawGear(int i) {
           cut = ed < cut ? ed : cut;
           lv = 70;
         }
-      } else if (win && d > w1 && d < w2) {
-        const int32_t wp = (a * S - th12 * S) & 4095;
-        if (wp > 720 && wp < 4096 - 720) {
-          // a window: the board through it, its cut edges lit
-          const int32_t ed = wp < 2048 ? wp - 720 : 4096 - 720 - wp;
-          const int32_t ang = (((ed * d) >> 4) * WK) >> 21;
-          int32_t rd = d - w1;
-          if (w2 - d < rd) rd = w2 - d;
-          const int32_t m = ang < rd ? ang : rd;
+      } else if (S && d > hb0 && d < hb1) {
+        // a round hole on the ring rw: the distance to its edge from d^2 + rw^2 - 2 d rw cos, the board through it
+        const int32_t dl = ((a * S - th12 * S + 2048) & 4095) - 2048;
+        const int32_t cq = cosq((dl * RS) >> 16);
+        const int32_t q2 = d * d + rw * rw - ((((d * rw) >> 5) * cq) >> 8);
+        const int32_t eh = ((q2 - rh2) * IRH) >> 16;
+        if (eh < 0) {
+          const int32_t m = -eh - 1;
           if (m >= 16)
             dark = true;
           else
             cut = -(m + 1);
-        } else {
-          const int32_t ed1 = d - w1, ed2 = w2 - d;
-          const int32_t ce = ed1 < ed2 ? ed1 : ed2;
-          if (ce < cut) cut = ce;
+        } else if (eh < cut) {
+          cut = eh;
         }
       }
       if (dark) continue;
       const int p = (y * W + x) * 3;
       int32_t r, g, b;
       if (cut < 0) {
-        // inside a window, near its edge: the edge's glow falls on the board
+        // inside a hole, near its edge: the edge's glow falls on the board
         const int32_t m = -cut - 1;
         const int32_t hl = HALO[m * 2 > 32 ? 32 : m * 2];
         r = FB[p] + ((cr * hl) >> 9);
@@ -952,7 +949,20 @@ void draw() {
     }
     TA[i] = (tv >> 4) & 4095;
     TH[i] = (tau[i] / N[i]) >> 4;
-    WS[i] = R[i] >= 136 ? (R[i] >= 216 ? 6 : 5) : 0;
+    // the lightening holes: three to five on a ring halfway out, none on a gear too small to hold one 3 LEDs across
+    int32_t S = 0, rw = 0, rh = 0;
+    const int32_t r = R[i];
+    if (r >= 136 && !mot[i]) {
+      S = r < 180 ? 3 : r < 240 ? 4 : 5;
+      const int32_t root = r - (depth >> 1);
+      rw = (HUB + root) >> 1;
+      const int32_t a1 = ((root - HUB) >> 1) - 14, a2 = (rw * 3217) / (S * 1024) - 12;
+      rh = a1 < a2 ? a1 : a2;
+      if (rh < 22) S = 0;
+    }
+    WS[i] = S;
+    WR[i] = rw;
+    WH[i] = rh;
   }
   for (int i = 0; i < MAXG; i++)
     if (live[i] && st[i] == 0) haloGear(i);

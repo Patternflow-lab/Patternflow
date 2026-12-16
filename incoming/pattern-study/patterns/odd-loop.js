@@ -16,7 +16,7 @@
 // Knob 3: Ratio. How far the gears' sizes spread. At -1 every gear is the same size, so a packed board is all triangles and locks at once; at 1 big wheels mesh with small pinions that spin many times faster.
 // Knob 4: Teeth. The size of the teeth. At -1 they are a fine knurl and the gears read as discs turned only by their spokes; at the opening they are ordinary cogs; at 1 a few deep teeth make every gear a star.
 //
-// The board. Every gear is tinted acrylic lit from below, brightest along its cut edges: its teeth, its window cut-outs and the rim of its peg. The two motors are frosted white with a lamp in the hub, amber while they turn and blinking red while they strain. A gear that no motor reaches stands still. Where two running gears mesh a small glint pulses as each tooth goes through.
+// The board. Every gear is tinted acrylic lit from below, brightest along its cut edges: its teeth, the round holes cut through it to lighten it and the rim of its peg. The two motors are frosted white with a lamp in the hub, amber while they turn and blinking red while they strain. A gear that no motor reaches stands still. Where two running gears mesh a small glint pulses as each tooth goes through.
 //
 // Time. The motors turn at about 1.6 teeth a second and drift faster and slower over a minute and a half. Every three to five seconds the hand lifts the oldest gear, or a gear at the end of a train, and a moment later sets a new one down. A gear lifted from the middle of a train leaves the far side standing until the hand clears it. When a ring locks, the cluster seizes in a tenth of a second, glows hot along the ring and shudders; one to two and a half seconds later the hand lifts a gear on the ring and the cluster spins up again. Moving Pack or Ratio makes the hand rebuild the board quickly at the new setting.
 //
@@ -128,7 +128,7 @@ function newState() {
     ph1: 0, ph2: 0, ph3: 0,
     FB: new Uint8Array(NPX * 3),
     ex: new Int32Array(MAXG * 4), ey: new Int32Array(MAXG * 4), ea: new Uint8Array(MAXG * 4), eb: new Uint8Array(MAXG * 4), ne: 0,
-    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG), HL: new Int32Array(99),
+    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG), WR: new Int32Array(MAXG), WH: new Int32Array(MAXG), HL: new Int32Array(99),
   };
 }
 
@@ -513,10 +513,10 @@ function drawGear(s, i, FB, over) {
   let x0 = ((cx2 >> 1) - box), x1 = ((cx2 >> 1) + box), y0 = ((cy2 >> 1) - box), y1 = ((cy2 >> 1) + box);
   x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0; x1 = x1 > W - 1 ? W - 1 : x1; y1 = y1 > H - 1 ? H - 1 : y1;
   const tau12 = s.TA[i], th12 = s.TH[i];
-  const S = s.WS[i], WK = S ? (201 * 256 / S) | 0 : 0;
+  const S = s.WS[i], rw = s.WR[i], rh = s.WH[i];
+  const RS = S ? (16384 / S) | 0 : 0, IRH = S ? (65536 / (2 * rh)) | 0 : 0;
+  const hb0 = rw - rh - 20, hb1 = rw + rh + 20, rh2 = rh * rh;
   const hub = mot ? MHUB : HUB;
-  const w1 = hub + 26, w2 = root - 26;
-  const win = S > 0 && w2 - w1 > 24;
   let cr, cg, cb, lvF;
   const c = s.col[i];
   if (mot) { cr = MOTC[0]; cg = MOTC[1]; cb = MOTC[2]; lvF = 118; }
@@ -580,28 +580,23 @@ function drawGear(s, i, FB, over) {
         }
         if (d < 14) dark = 1;
         else { cut = ed < cut ? ed : cut; lv = 70; }
-      } else if (win && d > w1 && d < w2) {
-        const wp = (a * S - th12 * S) & 4095;
-        if (wp > 720 && wp < 4096 - 720) {
-          // a window: the board through it, its cut edges lit
-          const ed = (wp < 2048 ? wp - 720 : 4096 - 720 - wp);
-          const ang = (((ed * d) >> 4) * WK) >> 21; // Q4 LEDs to the spoke
-          let rd = d - w1;
-          if (w2 - d < rd) rd = w2 - d;
-          const m = ang < rd ? ang : rd;
+      } else if (S && d > hb0 && d < hb1) {
+        // a round hole on the ring rw: the distance to its edge from d^2 + rw^2 - 2 d rw cos, the board through it
+        const dl = ((a * S - th12 * S + 2048) & 4095) - 2048;
+        const cq = cosq((dl * RS) >> 16);
+        const q2 = d * d + rw * rw - ((((d * rw) >> 5) * cq) >> 8);
+        const eh = ((q2 - rh2) * IRH) >> 16;
+        if (eh < 0) {
+          const m = -eh - 1;
           if (m >= 16) dark = 1;
           else cut = -(m + 1);
-        } else {
-          const ed1 = d - w1, ed2 = w2 - d;
-          let ce = ed1 < ed2 ? ed1 : ed2;
-          if (ce < cut) cut = ce;
-        }
+        } else if (eh < cut) cut = eh;
       }
       const p = (y * W + x) * 3;
       let r, g, b;
       if (dark) continue;
       if (cut < 0) {
-        // inside a window, near its edge: the edge's glow falls on the board
+        // inside a hole, near its edge: the edge's glow falls on the board
         const m = -cut - 1;
         const hl = HALO[m * 2 > 32 ? 32 : m * 2];
         r = FB[p] + ((cr * hl) >> 9); g = FB[p + 1] + ((cg * hl) >> 9); b = FB[p + 2] + ((cb * hl) >> 9);
@@ -677,7 +672,18 @@ export function draw(display, params) {
     let th = s.tau[i];
     th = ((th / s.N[i]) | 0) >> 4; // its turn, Q12
     s.TH[i] = th;
-    s.WS[i] = s.R[i] >= 136 ? (s.R[i] >= 216 ? 6 : 5) : 0;
+    // the lightening holes: three to five on a ring halfway out, none on a gear too small to hold one 3 LEDs across
+    let S = 0, rw = 0, rh = 0;
+    const R = s.R[i];
+    if (R >= 136 && !s.mot[i]) {
+      S = R < 180 ? 3 : R < 240 ? 4 : 5;
+      const root = R - (s.depth >> 1);
+      rw = (HUB + root) >> 1;
+      const a1 = ((root - HUB) >> 1) - 14, a2 = (((rw * 3217) / (S * 1024)) | 0) - 12;
+      rh = a1 < a2 ? a1 : a2;
+      if (rh < 22) S = 0;
+    }
+    s.WS[i] = S; s.WR[i] = rw; s.WH[i] = rh;
   }
   for (let i = 0; i < MAXG; i++) if (s.live[i] && s.st[i] === 0) haloGear(s, i, FB);
   for (let i = 0; i < MAXG; i++) if (s.live[i] && s.st[i] === 0) drawGear(s, i, FB, 0);
