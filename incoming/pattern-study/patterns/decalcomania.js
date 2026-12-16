@@ -525,7 +525,7 @@ export function draw(display, params) {
   const sheet = ph === PRESS ? 1 : ph === LAY ? 2 : ph === PEELING ? 3 : 0;
   // where the sheet's edge is, Q8 LEDs: rows while it is laid, distance from the hinge while it is peeled
   const layQ = s.layRow << 8, fq = s.front, layDir = s.layDir;
-  // the sheen of the sheet, a broad soft band that drifts
+  // the gloss on the sheet, a narrow streak that drifts
   const sx = (sinq(s.ps >>> 22) * 40) >> 14;
   for (let y = 0; y < H; y++) {
     const row = y * W, up = y > 0 ? row - W : row, dn = y < H - 1 ? row + W : row;
@@ -554,10 +554,10 @@ export function draw(display, params) {
         // how far behind the sheet's edge this LED is, Q8; positive is still under it
         const d = sheet === 1 ? 1 << 20 : sheet === 2 ? (layDir ? layQ - (y << 8) - 128 : (y << 8) + 128 - layQ) : (SS[i] << 8) + 128 - fq;
         if (d > 0) {
+          // the sheet is clear: only a narrow streak of the lamp lies on it
           const v = (x - 32 - sx) * 2 + (y - 64);
-          const band = 24 - ((v * v) >> 10);
-          const add = 6 + (band > 0 ? band : 0);
-          r += add; g += add; b += add + 2;
+          const band = 32 - ((v * v) >> 1);
+          if (band > 0) { r += band; g += band; b += band + 2; }
         }
         // the lifting edge throws a soft line of light about three LEDs wide
         const e = d < 0 ? -d : d;

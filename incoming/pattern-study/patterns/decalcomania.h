@@ -731,11 +731,12 @@ void draw() {
         const int32_t d = sheet == 1 ? (1 << 20) : sheet == 2 ? (layDir ? layQ - (y << 8) - 128 : (y << 8) + 128 - layQ) : (SS[i] << 8) + 128 - fq;
         if (d > 0) {
           const int32_t v = (x - 32 - sx) * 2 + (y - 64);
-          const int32_t band = 24 - ((v * v) >> 10);
-          const int32_t add = 6 + (band > 0 ? band : 0);
-          r += add;
-          g += add;
-          b += add + 2;
+          const int32_t band = 32 - ((v * v) >> 1);
+          if (band > 0) {
+            r += band;
+            g += band;
+            b += band + 2;
+          }
         }
         const int32_t e = d < 0 ? -d : d;
         if (e < 768) {
