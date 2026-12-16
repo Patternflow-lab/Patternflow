@@ -14,7 +14,7 @@
 // Knob 1: Floss. How fine the threads come off the head. At -1 three thick strands fly, bright all the way to the wall, the web on the wall stays low and the cloud comes out small and dense; at the opening six threads spiral out; at 1 nine threads so fine they go to mist before they reach the wall, the web stands high and the cloud swells to fill the panel's width.
 // Knob 2: Bags. How many bags the seller keeps hung on the rail, none to four. At 0 the rail stays bare: every cloud goes to whoever is waiting, or behind the counter when nobody is. At the opening two hang. At 4 the rail is full, people buy bags off it while the next cloud is spun, and each gap is filled again from the cone.
 // Knob 3: Cone. How the cone is worked. At -1 it is swept slowly round the rim and held low, and the cloud comes out a wide flat cushion with big lumps; at the opening it goes round about every four seconds and comes out round; at 1 it is swept fast and lifted as it fills, and the cloud stands up as a tall twisted tower.
-// Knob 4: Damp. The night air. At -1 it is dry: the web stands lofty on the wall and loose wisps lift off the rim and float away. At 1 it is damp: the floss sags, the clouds come out smaller and glossy, and nothing floats off.
+// Knob 4: Damp. The night air. At -1 it is dry: the floss stays fine and scatters the light, so every cloud comes out pale, nearly white, the web stands lofty on the wall and loose wisps lift off the rim and float away. At 1 it is damp: the floss takes up water and collapses, the clouds come out smaller, deeper in colour and glossy with the light showing through them, and nothing floats off.
 //
 // The picture. A stall at a night fair under a striped awning, with bagged
 // clouds hanging from a rail and dim fair lights behind. On a red and white
@@ -127,6 +127,7 @@ function newState() {
     rk: new Uint8Array(NR * NL), rn: new Int32Array(NR), rs: new Int32Array(NR), pslot: 0, pbag: 0, qw: 0,
     qn: 0, qx: new Int32Array(NQ + 1), qr: new Int32Array(NQ + 1), qh: new Int32Array(NQ + 1), qc: new Int32Array(NQ + 1), qk: new Int32Array(NQ + 1), lv: 0,
     wx: new Int32Array(NFW), wy: new Int32Array(NFW), wv: new Int32Array(NFW), wl: new Int32Array(NFW), wc: new Uint8Array(NFW),
+    AR: new Int32Array(6), AG: new Int32Array(6), AB: new Int32Array(6), opq: 256, // the sugars as the air leaves them
     BG: null, FMA: null, FMC: null, DB: null, CB: null, DF: null, CF: null, I: null, FB: null,
   };
 }
@@ -437,7 +438,7 @@ function cloud(s, cx, cy, rx, ry, hist, nh, ox, oy, lump, tw, spin, gloss) {
       const e = ((u * u) >> 12) + vv - ((nx * lump) >> 7) - nc * 2 - nf * 4;
       if (e >= 4096) continue;
       let a = idiv((4096 - e) * 256, soft);
-      a = a > 255 ? 255 : a;
+      a = ((a > 255 ? 255 : a) * s.opq) >> 8;
       // which layer shows here: the oldest at the bottom, twisted round, in soft patches
       const pq = (((v + 4096) * nh) >> 5) + ((u * tw) >> 12) + nc * 4 + nf + spin;
       const li = pq >> 8, fr = pq & 255;
@@ -450,7 +451,8 @@ function cloud(s, cx, cy, rx, ry, hist, nh, ox, oy, lump, tw, spin, gloss) {
       let lit = 190 - ((u * 36) >> 12) - ((v * 50) >> 12) + ((nf * 30) >> 7) + ((nc * 16) >> 7) + ((nx * 30) >> 7) - ((gx + gy) >> 1);
       if (gloss > 0) { const gu = u + 1400, gv = v + 1800, g2 = ((gu * gu) >> 12) + ((gv * gv) >> 12); if (g2 < 160) lit += ((160 - g2) * gloss) >> 9; }
       lit = lit < 40 ? 40 : lit > 300 ? 300 : lit;
-      const cr = SR[k0] + (((SR[k1] - SR[k0]) * w1) >> 8), cg = SG[k0] + (((SG[k1] - SG[k0]) * w1) >> 8), cb = SB[k0] + (((SB[k1] - SB[k0]) * w1) >> 8);
+      const AR = s.AR, AG = s.AG, AB = s.AB;
+      const cr = AR[k0] + (((AR[k1] - AR[k0]) * w1) >> 8), cg = AG[k0] + (((AG[k1] - AG[k0]) * w1) >> 8), cb = AB[k0] + (((AB[k1] - AB[k0]) * w1) >> 8);
       // where it is lit hardest the floss goes white
       const wt = lit > 236 ? (lit - 236) * 2 : 0;
       let r = ((cr * lit) >> 8) + (((255 - cr) * wt) >> 8), g = ((cg * lit) >> 8) + (((255 - cg) * wt) >> 8), b = ((cb * lit) >> 8) + (((255 - cb) * wt) >> 8);
@@ -466,6 +468,17 @@ export function draw(display, params) {
   const s = params.st;
   const FB = s.FB, BG = s.BG, DB = s.DB, CB = s.CB, DF = s.DF, CF = s.CF, I = s.I;
   DB.fill(0); DF.fill(0); I.fill(0);
+  // the air: dry floss stays fine and scatters the light pale; damp floss
+  // takes up water, collapses into deeper colour and lets the light through
+  {
+    const pale = s.k4 < 0 ? (-s.k4 * 150) >> 8 : 0, deep = s.k4 > 0 ? (s.k4 * 140) >> 8 : 0;
+    s.opq = 256 - (s.k4 > 0 ? (s.k4 * 90) >> 8 : 0);
+    for (let c = 0; c < 6; c++) {
+      const r = SR[c], g = SG[c], b = SB[c], grey = ((r + g + b) * 85) >> 8;
+      const r2 = r + (((255 - r) * pale) >> 8) + (((r - grey) * deep) >> 8), g2 = g + (((255 - g) * pale) >> 8) + (((g - grey) * deep) >> 8), b2 = b + (((255 - b) * pale) >> 8) + (((b - grey) * deep) >> 8);
+      s.AR[c] = r2 < 0 ? 0 : r2 > 255 ? 255 : r2; s.AG[c] = g2 < 0 ? 0 : g2 > 255 ? 255 : g2; s.AB[c] = b2 < 0 ? 0 : b2 > 255 ? 255 : b2;
+    }
+  }
   // the floss on the wall: a soft bank along the back rim and another along
   // the front, as high as the floss on the ring there, kept where it is densest
   const loft = 256 + ((s.k1 * 90) >> 8) - ((s.k4 * 70) >> 8);
@@ -515,7 +528,7 @@ export function draw(display, params) {
         const k = CB[p], n = NC[((y + (s.tick >> 2)) & 63) * 64 + (x & 63)] + (NF[(y & 63) * 64 + ((x + (s.tick >> 3)) & 63)] >> 2);
         let a = (d * (n * 2 - 140)) >> 9;
         a = a < 0 ? 0 : a > 220 ? 220 : a;
-        r += (((SR[k] * 220 >> 8) - r) * a) >> 8; g += (((SG[k] * 220 >> 8) - g) * a) >> 8; b += (((SB[k] * 220 >> 8) - b) * a) >> 8;
+        r += (((s.AR[k] * 220 >> 8) - r) * a) >> 8; g += (((s.AG[k] * 220 >> 8) - g) * a) >> 8; b += (((s.AB[k] * 220 >> 8) - b) * a) >> 8;
       }
       const t = I[p];
       if (t) {
@@ -526,7 +539,7 @@ export function draw(display, params) {
         const k = CF[p], n = NC[((y + (s.tick >> 2)) & 63) * 64 + ((x + 21) & 63)] + (NF[(y & 63) * 64 + ((x + 7 + (s.tick >> 3)) & 63)] >> 2);
         let a = (d * (n * 2 - 160)) >> 9;
         a = a < 0 ? 0 : a > 200 ? 200 : a;
-        r += (((SR[k] * 240 >> 8) - r) * a) >> 8; g += (((SG[k] * 240 >> 8) - g) * a) >> 8; b += (((SB[k] * 240 >> 8) - b) * a) >> 8;
+        r += (((s.AR[k] * 240 >> 8) - r) * a) >> 8; g += (((s.AG[k] * 240 >> 8) - g) * a) >> 8; b += (((s.AB[k] * 240 >> 8) - b) * a) >> 8;
       }
       FB[q] = r > 255 ? 255 : r; FB[q + 1] = g > 255 ? 255 : g; FB[q + 2] = b > 255 ? 255 : b;
     }
@@ -594,7 +607,7 @@ export function draw(display, params) {
       const yy = y + dy, xx = x + (dy === 1 ? 1 : 0);
       if (xx < 0 || xx >= W || yy < 0 || yy >= CLIP) continue;
       const q = (yy * W + xx) * 3, aa = dy === 0 ? a : a >> 1;
-      FB[q] += ((SR[c] - FB[q]) * aa) >> 8; FB[q + 1] += ((SG[c] - FB[q + 1]) * aa) >> 8; FB[q + 2] += ((SB[c] - FB[q + 2]) * aa) >> 8;
+      FB[q] += ((s.AR[c] - FB[q]) * aa) >> 8; FB[q + 1] += ((s.AG[c] - FB[q + 1]) * aa) >> 8; FB[q + 2] += ((s.AB[c] - FB[q + 2]) * aa) >> 8;
     }
   }
   // the bowl's front over everything

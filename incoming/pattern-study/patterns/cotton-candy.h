@@ -83,7 +83,7 @@ static uint8_t* TI = nullptr;   // the threads
 static uint8_t* FB = nullptr;   // the frame
 constexpr int RY0 = 14, RY1 = 45;  // the rows the rail and its bags cover
 static uint8_t* RAILC = nullptr;   // those rows as last drawn: they change only when a bag does
-static int32_t rackVer = 1, railVer = 0;
+static int32_t rackVer = 1, railVer = 0, railK4 = -1000;
 // the rows the wall's floss and the threads can reach
 constexpr int ZY0 = 72, ZY1 = 107;
 
@@ -107,6 +107,7 @@ static int32_t rn[NR], rs[NR], pslot = 0, pbag = 0, qw = 0;
 static int32_t qn = 0, qx[NQ + 1], qr[NQ + 1], qh[NQ + 1], qc[NQ + 1], qk[NQ + 1], lv = 0;
 static int32_t wx[NFW], wy[NFW], wv[NFW], wl[NFW];
 static uint8_t wc[NFW];
+static int32_t AR[6], AG[6], AB[6], opq = 256;  // the sugars as the air leaves them
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
@@ -655,7 +656,7 @@ static void cloud(int32_t ccx, int32_t ccy, int32_t rx, int32_t ry, const uint8_
       const int32_t e = ((u * u) >> 12) + vv - ((nx * lump) >> 7) - nc * 2 - nf * 4;
       if (e >= 4096) continue;
       int32_t a = (4096 - e) * 256 / soft;
-      a = a > 255 ? 255 : a;
+      a = ((a > 255 ? 255 : a) * opq) >> 8;
       // which layer shows here: the oldest at the bottom, twisted round, in soft patches
       const int32_t pq = (((v + 4096) * n) >> 5) + ((u * tw) >> 12) + nc * 4 + nf + spin;
       const int32_t li = pq >> 8, fr = pq & 255;
@@ -669,11 +670,11 @@ static void cloud(int32_t ccx, int32_t ccy, int32_t rx, int32_t ry, const uint8_
         if (g2 < 160) lit += ((160 - g2) * gloss) >> 9;
       }
       lit = lit < 40 ? 40 : lit > 300 ? 300 : lit;
-      int32_t cr = SR[q0], cg = SG[q0], cb = SB[q0];
+      int32_t cr = AR[q0], cg = AG[q0], cb = AB[q0];
       if (w1) {
-        cr += ((SR[q1] - cr) * w1) >> 8;
-        cg += ((SG[q1] - cg) * w1) >> 8;
-        cb += ((SB[q1] - cb) * w1) >> 8;
+        cr += ((AR[q1] - cr) * w1) >> 8;
+        cg += ((AG[q1] - cg) * w1) >> 8;
+        cb += ((AB[q1] - cb) * w1) >> 8;
       }
       // where it is lit hardest the floss goes white
       const int32_t wt = lit > 236 ? (lit - 236) * 2 : 0;
@@ -774,6 +775,21 @@ void draw() {
   memset(DBk + ZY0 * W, 0, (ZY1 - ZY0) * W);
   memset(DFr + ZY0 * W, 0, (ZY1 - ZY0) * W);
   memset(TI + ZY0 * W, 0, (ZY1 - ZY0) * W);
+  // the air: dry floss stays fine and scatters the light pale; damp floss
+  // takes up water, collapses into deeper colour and lets the light through
+  {
+    const int32_t pale = k4 < 0 ? (-k4 * 150) >> 8 : 0, deep = k4 > 0 ? (k4 * 140) >> 8 : 0;
+    opq = 256 - (k4 > 0 ? (k4 * 90) >> 8 : 0);
+    for (int c = 0; c < 6; c++) {
+      const int32_t r = SR[c], g = SG[c], b = SB[c], grey = ((r + g + b) * 85) >> 8;
+      const int32_t r2 = r + (((255 - r) * pale) >> 8) + (((r - grey) * deep) >> 8);
+      const int32_t g2 = g + (((255 - g) * pale) >> 8) + (((g - grey) * deep) >> 8);
+      const int32_t b2 = b + (((255 - b) * pale) >> 8) + (((b - grey) * deep) >> 8);
+      AR[c] = r2 < 0 ? 0 : r2 > 255 ? 255 : r2;
+      AG[c] = g2 < 0 ? 0 : g2 > 255 ? 255 : g2;
+      AB[c] = b2 < 0 ? 0 : b2 > 255 ? 255 : b2;
+    }
+  }
   // the floss on the wall: a soft bank along the back rim and another along
   // the front, as high as the floss on the ring there, kept where it is densest
   const int32_t loft = 256 + ((k1 * 90) >> 8) - ((k4 * 70) >> 8);
@@ -831,9 +847,9 @@ void draw() {
         const int32_t k = CBk[p], n = NCt[((y + t2) & 63) * 64 + (x & 63)] + (NFt[(y & 63) * 64 + ((x + t3) & 63)] >> 2);
         int32_t a = (d * (n * 2 - 140)) >> 9;
         a = a < 0 ? 0 : a > 220 ? 220 : a;
-        r += ((((SR[k] * 220) >> 8) - r) * a) >> 8;
-        g += ((((SG[k] * 220) >> 8) - g) * a) >> 8;
-        b += ((((SB[k] * 220) >> 8) - b) * a) >> 8;
+        r += ((((AR[k] * 220) >> 8) - r) * a) >> 8;
+        g += ((((AG[k] * 220) >> 8) - g) * a) >> 8;
+        b += ((((AB[k] * 220) >> 8) - b) * a) >> 8;
       }
       const int32_t t = TI[p];
       if (t) {
@@ -846,9 +862,9 @@ void draw() {
         const int32_t k = CFr[p], n = NCt[((y + t2) & 63) * 64 + ((x + 21) & 63)] + (NFt[(y & 63) * 64 + ((x + 7 + t3) & 63)] >> 2);
         int32_t a = (d * (n * 2 - 160)) >> 9;
         a = a < 0 ? 0 : a > 200 ? 200 : a;
-        r += ((((SR[k] * 240) >> 8) - r) * a) >> 8;
-        g += ((((SG[k] * 240) >> 8) - g) * a) >> 8;
-        b += ((((SB[k] * 240) >> 8) - b) * a) >> 8;
+        r += ((((AR[k] * 240) >> 8) - r) * a) >> 8;
+        g += ((((AG[k] * 240) >> 8) - g) * a) >> 8;
+        b += ((((AB[k] * 240) >> 8) - b) * a) >> 8;
       }
       FB[q] = (uint8_t)(r > 255 ? 255 : r);
       FB[q + 1] = (uint8_t)(g > 255 ? 255 : g);
@@ -866,9 +882,10 @@ void draw() {
       const int32_t glow = slot == 0 ? 255 : 120;
       plot(x, y, (uint8_t)glow, (uint8_t)((glow * 90) >> 8), (uint8_t)((glow * 20) >> 8));
     }
-  // the bags on the rail, drawn again only when one has been hung or bought
-  if (rackVer != railVer) {
+  // the bags on the rail, drawn again only when one has been hung or bought or the air has changed
+  if (rackVer != railVer || k4 != railK4) {
     railVer = rackVer;
+    railK4 = k4;
     drawRail();
     memcpy(RAILC, FB + RY0 * W * 3, (RY1 - RY0) * W * 3);
   } else {
@@ -918,9 +935,9 @@ void draw() {
         if (xx < 0 || xx >= W || yy < 0 || yy >= CLIP) continue;
         uint8_t* o = FB + (yy * W + xx) * 3;
         const int32_t aa = dy == 0 ? a : a >> 1;
-        o[0] = (uint8_t)(o[0] + (((SR[c] - o[0]) * aa) >> 8));
-        o[1] = (uint8_t)(o[1] + (((SG[c] - o[1]) * aa) >> 8));
-        o[2] = (uint8_t)(o[2] + (((SB[c] - o[2]) * aa) >> 8));
+        o[0] = (uint8_t)(o[0] + (((AR[c] - o[0]) * aa) >> 8));
+        o[1] = (uint8_t)(o[1] + (((AG[c] - o[1]) * aa) >> 8));
+        o[2] = (uint8_t)(o[2] + (((AB[c] - o[2]) * aa) >> 8));
       }
     }
   // the bowl's front over everything
