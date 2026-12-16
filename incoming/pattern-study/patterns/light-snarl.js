@@ -18,7 +18,7 @@
 //
 // The picture. Seen from above, two strings of 100 mini bulbs, plugged end to end, lie on a dark floor on their dark green wire. A lit bulb is a small hot core with the filament's white in it, a halo of its glass colour, and a wide faint pool of that colour on the floor; it also lights the wire for a bulb's length either side, so where the light runs the wire shows. The bulbs follow the wire's direction, so each core is drawn long along it. A filament takes a tenth of a second to heat and a little longer to cool, and a dim filament glows orange, so a blue bulb lights last and fades first.
 //
-// The motion. Each string has its own box, and each box runs its programs in turn, the way an eight-function box does on "combination": waves, steps in sequence, a slow glow, a chase with flashes, a slow crossfade, a twinkle and steady on, each for eight to fourteen seconds in a shuffled order, so the two halves of the wire are seldom on the same program. A hand drags a loop across the floor every few seconds and the loop stays where it is left; the floor runs on past the panel's edges, so wire dragged out of sight lies there until another pull brings it back. About every minute and a half a hand scoops the whole string up, it bunches under the hand, and it falls in a new heap. Now and then a bulb works loose in its socket and its whole section of fifty goes dark until a hand finds it and it flickers back. Now and then a filament burns out with a flash; the bulb's shunt keeps the section lit, and the other bulbs in it glow brighter for the voltage it leaves them, until after five burn-outs a hand changes a bulb. The first update runs ten seconds, so the heap opens already pulled about.
+// The motion. Each string has its own box, and each box runs its programs in turn, the way an eight-function box does on "combination": waves, steps in sequence, a slow glow, a chase with flashes, a slow crossfade, a twinkle and steady on, each for eight to fourteen seconds in a shuffled order, so the two halves of the wire are seldom on the same program. A hand drags a loop across the floor every few seconds and the loop stays where it is left; the floor runs on past the panel's edges, so wire dragged out of sight lies there until another pull brings it back. About every minute and a half a hand scoops the whole string up, it gathers in toward the hand, and it falls in a new heap. Now and then a bulb works loose in its socket and its whole section of fifty goes dark until a hand finds it and it flickers back. Now and then a filament burns out with a flash; the bulb's shunt keeps the section lit, and the other bulbs in it glow brighter for the voltage it leaves them, until after five burn-outs a hand changes a bulb. The first update runs ten seconds, so the heap opens already pulled about.
 //
 // The device twin, light-snarl.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -117,14 +117,16 @@ function lay(s, k) {
     const y = 8 + ((c >> 2) << 4) + (((s.TY[j] - 128) * jit) >> 7);
     return (64 << 8) + ((y - 64) * sp);
   };
-  let x = tgx(0), y = tgy(0), a = s.A0, w = 0;
+  let x = tgx(0), y = tgy(0), a = s.A0, w = 0, spent = 0;
   t = 1;
   for (let i = 0; i < NN; i++) {
     s.LX[i] = x; s.LY[i] = y;
     let tx = tgx(t), ty = tgy(t);
-    if (Math.abs(tx - x) + Math.abs(ty - y) < reach << 8) {
+    // a target counts as reached when the wire comes near it, or after 24 steps, so the wire never circles one
+    if (Math.abs(tx - x) + Math.abs(ty - y) < reach << 8 || ++spent > 24) {
       t = (t + 1) & (NT - 1);
       tx = tgx(t); ty = tgy(t);
+      spent = 0;
     }
     const c = cosq(a >> 6), sn = sinq(a >> 6);
     // the target's side of the heading, scaled down to a turn
@@ -308,12 +310,12 @@ function tick(s) {
     s.tugY = idiv(ty - s.PY[j], s.tugN);
     s.tugW = 30 + rndi(50);
   }
-  // now and then a hand scoops the whole string up, so it bunches under the hand, and drops it in a new heap
+  // now and then a hand scoops the whole string up, so it gathers in toward the hand, two thirds of the way, and
+  // drops it in a new heap
   if (s.dropN > 0) {
-    const g = LIFT - s.dropN; // ticks lifted so far
     for (let i = 0; i < NN; i++) {
-      s.DX[i] = idiv((s.gx - s.LX[i]) * g, LIFT) + idiv(s.DX[i] * (LIFT - g), LIFT);
-      s.DY[i] = idiv((s.gy - s.LY[i]) * g, LIFT) + idiv(s.DY[i] * (LIFT - g), LIFT);
+      s.DX[i] += ((s.gx - s.LX[i] - s.DX[i]) * 7) >> 8;
+      s.DY[i] += ((s.gy - s.LY[i] - s.DY[i]) * 7) >> 8;
     }
     if (--s.dropN === 0) {
       reseed(s);

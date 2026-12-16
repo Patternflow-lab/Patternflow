@@ -140,16 +140,17 @@ static void lay(int32_t k) {
   const int32_t jit = 6 - ((kn * 5) >> 8);
   const int32_t gain = 8 + ((kp * 12) >> 8) - ((kn * 6) >> 8);
   const int32_t reach = 5 + ((kn * 6) >> 8);
-  int32_t x = tgx(0, jit, sp), y = tgy(0, jit, sp), a = A0, w = 0;
+  int32_t x = tgx(0, jit, sp), y = tgy(0, jit, sp), a = A0, w = 0, spent = 0;
   int t = 1;
   for (int i = 0; i < NN; i++) {
     LX[i] = x;
     LY[i] = y;
     int32_t tx = tgx(t, jit, sp), ty = tgy(t, jit, sp);
-    if (iabs(tx - x) + iabs(ty - y) < (reach << 8)) {
+    if (iabs(tx - x) + iabs(ty - y) < (reach << 8) || ++spent > 24) {
       t = (t + 1) & (NT - 1);
       tx = tgx(t, jit, sp);
       ty = tgy(t, jit, sp);
+      spent = 0;
     }
     const int32_t c = cosq(a >> 6), sn = sinq(a >> 6);
     int32_t cross = ((c * ((ty - y) >> 4)) - (sn * ((tx - x) >> 4))) >> 14;
@@ -355,10 +356,9 @@ static void tick() {
     tugW = 30 + rndi(50);
   }
   if (dropN > 0) {
-    const int32_t g = LIFT - dropN;
     for (int i = 0; i < NN; i++) {
-      DX[i] = ((gx - LX[i]) * g) / LIFT + (DX[i] * (LIFT - g)) / LIFT;
-      DY[i] = ((gy - LY[i]) * g) / LIFT + (DY[i] * (LIFT - g)) / LIFT;
+      DX[i] += ((gx - LX[i] - DX[i]) * 7) >> 8;
+      DY[i] += ((gy - LY[i] - DY[i]) * 7) >> 8;
     }
     if (--dropN == 0) {
       reseed();
