@@ -121,7 +121,7 @@ function tnoise(x, y, sh, sd) {
 
 function newState() {
   return {
-    init: 0, acc: 0, tk: 0, seed: 0,
+    init: 0, acc: 0, seed: 0,
     k1: 0, k2: 512, k3: 0, k4: 15, ng: -1,
     // bodies: alive, place (Q8), speed (Q12 a tick), area (Q4), radius (Q8), wobble (Q8) and its phase, cool-down
     ba: new Uint8Array(MAXB), bx: new Int32Array(MAXB), by: new Int32Array(MAXB),
@@ -180,7 +180,6 @@ function buildSlate(s, n) {
 }
 
 function tick(s) {
-  s.tk++;
   // the hand: a slow wander on four incommensurate phases, and a swirl that Rock adds
   s.ph1 = (s.ph1 + 61) & 65535; s.ph2 = (s.ph2 + 37) & 65535; s.ph3 = (s.ph3 + 47) & 65535; s.ph4 = (s.ph4 + 26) & 65535;
   s.phs = (s.phs + 310) & 65535;
@@ -276,7 +275,7 @@ function tick(s) {
   }
 
   // clouds cross the skylight
-  s.cxo += 3; s.cyo += 7; s.ph5 = (s.ph5 + 11) & 65535;
+  s.cxo = (s.cxo + 3) & 16383; s.cyo = (s.cyo + 7) & 32767; s.ph5 = (s.ph5 + 11) & 65535;
 }
 
 // a rap at (px, py), strength S of 256: bodies near it burst, the rest jump; wide spreads it over the whole tray
@@ -306,12 +305,12 @@ function burst(s, i, si) {
   for (let k = 0; k < n; k++) { wts[k] = 64 + rndi(192); sum += wts[k]; }
   const a0 = rndi(1024);
   const cx = s.bx[i], cy = s.by[i], cu = s.bu[i], cv = s.bv[i];
+  // every piece gets the smallest bead's worth and a weighted share of the rest
   let left = A;
+  const spare = A - n * AMIN;
   const speed = 300 + ((si * 900) >> 8);
   for (let k = 0; k < n; k++) {
-    let a = k === n - 1 ? left : idiv(A * wts[k], sum);
-    if (a < AMIN) a = AMIN;
-    if (a > left) a = left;
+    const a = k === n - 1 ? left : AMIN + idiv(spare * wts[k], sum);
     left -= a;
     const j = k === 0 ? i : freeBody(s);
     if (j < 0) { s.bA[i] += a; s.bR[i] = radiusOf(s.bA[i]); continue; }
