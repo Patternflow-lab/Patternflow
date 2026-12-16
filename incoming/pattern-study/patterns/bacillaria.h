@@ -84,10 +84,12 @@ static bool soft = false;
 static int init = 0;
 static int32_t acc = 0;
 static int32_t k1 = 0, k3 = 0, k4 = 15, ni = 2, reach = 128;
-static int32_t CX[NC], CY[NC], VX[NC], VY[NC], CA[NC], AV[NC], CZ[NC], ZV[NC];
+static int32_t CX[NC], CY[NC], VX[NC], VY[NC], CA[NC], AV[NC], CZ[NC];
+static uint32_t ZP[NC];
+static int32_t ZF[NC];
 static uint32_t PH[NC];
-static uint32_t HP[NC * 2];
-static int32_t HF[NC * 2];
+static uint32_t HP[2];
+static int32_t HF[2];
 static int32_t FR[NC], ST[NC], CN[NC], DV[NC];
 static int32_t AJ[NC * NM], AC[NC * NM], EJ[NC * NM], CL[NC * 3];
 static int32_t LX[NL], LY[NL], LA[NL], LVX[NL], LVY[NL], LAV[NL], LZ[NL], LF[NL], LK[NL];
@@ -215,13 +217,25 @@ static void build(int k) {
 }
 
 static void reset() {
+  HP[0] = rnd32();
+  HP[1] = rnd32();
+  HF[0] = 358000 + rndi(835000);
+  HF[1] = 358000 + rndi(835000);
   for (int k = 0; k < NC; k++) {
     CX[k] = (14 + rndi(36)) << 16;
     CY[k] = (22 + k * 40 + rndi(14)) << 16;
     CA[k] = (int32_t)(rnd32() & 0xffffff);
     AV[k] = rndi(2001) - 1000;
-    CZ[k] = rndi(401) - 200;
-    ZV[k] = 0;
+    ZF[k] = 596523 + rndi(835000);
+    uint32_t zt;
+    if (k < 2) {
+      const uint32_t za = rnd32() & 0x1fffffff;
+      const uint32_t zb = rnd32() & 0x80000000u;
+      zt = za - 0x10000000u + zb;
+    } else {
+      zt = rnd32();
+    }
+    ZP[k] = zt - (uint32_t)ZF[k] * (uint32_t)WARM;
     VX[k] = 0;
     VY[k] = 0;
     FR[k] = 5900000 + rndi(6000000);
@@ -234,10 +248,6 @@ static void reset() {
     CL[k * 3] = 228 + rndi(17);
     CL[k * 3 + 1] = 126 + rndi(21);
     CL[k * 3 + 2] = 22 + rndi(15);
-    HP[k * 2] = rnd32();
-    HP[k * 2 + 1] = rnd32();
-    HF[k * 2] = 358000 + rndi(835000);
-    HF[k * 2 + 1] = 358000 + rndi(835000);
     build(k);
   }
   for (int i = 0; i < NL; i++) LF[i] = 0;
@@ -252,15 +262,15 @@ static void reset() {
 
 static void tick() {
   const int32_t tgt = NCELLS[ni];
+  HP[0] += (uint32_t)HF[0];
+  HP[1] += (uint32_t)HF[1];
   for (int k = 0; k < NC; k++) {
     VX[k] += rndi(193) - 96;
     VY[k] += rndi(193) - 96;
     VX[k] -= VX[k] >> 7;
     VY[k] -= VY[k] >> 7;
-    HP[k * 2] += (uint32_t)HF[k * 2];
-    HP[k * 2 + 1] += (uint32_t)HF[k * 2 + 1];
-    const int32_t hx = (32 << 16) + ((20 * sin16((int32_t)(HP[k * 2] >> 16))) << 2);
-    const int32_t hy = (64 << 16) + ((44 * sin16((int32_t)(HP[k * 2 + 1] >> 16))) << 2);
+    const int32_t hx = (32 << 16) + ((18 * sin16(((int32_t)(HP[0] >> 16) + k * 21845) & 65535)) << 2);
+    const int32_t hy = (64 << 16) + ((40 * sin16(((int32_t)(HP[1] >> 16) + k * 21845) & 65535)) << 2);
     VX[k] += (hx - CX[k]) >> 16;
     VY[k] += (hy - CY[k]) >> 16;
     for (int q = 0; q < NC; q++) {
@@ -273,14 +283,12 @@ static void tick() {
     }
     CX[k] += VX[k];
     CY[k] += VY[k];
-    AV[k] += rndi(241) - 120;
+    AV[k] += rndi(401) - 200;
     AV[k] -= AV[k] >> 9;
     CA[k] = (CA[k] + AV[k]) & 0xffffff;
-    ZV[k] += rndi(5) - 2;
-    ZV[k] -= ZV[k] >> 6;
-    if (CZ[k] > 200) ZV[k] -= 2;
-    if (CZ[k] < -200) ZV[k] += 2;
-    CZ[k] += ZV[k] >> 5;
+    ZP[k] += (uint32_t)ZF[k];
+    const int32_t zs = sin16((int32_t)(ZP[k] >> 16));
+    CZ[k] = (220 * ((zs * (zs < 0 ? -zs : zs)) >> 14)) >> 14;
     if (ST[k] > 0) {
       ST[k]--;
     } else {
@@ -512,9 +520,11 @@ static void cellT(int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t bl, in
         vg = (rim * tg) >> 8;
         vb = (rim * tb) >> 8;
       }
-      if (vr > PR[p]) PR[p] = (uint16_t)vr;
-      if (vg > PG[p]) PG[p] = (uint16_t)vg;
-      if (vb > PB[p]) PB[p] = (uint16_t)vb;
+      if (vr + vg + vb > PR[p] + PG[p] + PB[p]) {
+        PR[p] = (uint16_t)vr;
+        PG[p] = (uint16_t)vg;
+        PB[p] = (uint16_t)vb;
+      }
     }
   }
 }

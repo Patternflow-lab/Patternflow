@@ -129,8 +129,8 @@ function newState() {
   return {
     init: 0, acc: 0, k1: 0, k3: 0, k4: 15, ni: 2, reach: 128,
     CX: new Int32Array(NC), CY: new Int32Array(NC), VX: new Int32Array(NC), VY: new Int32Array(NC),
-    CA: new Int32Array(NC), AV: new Int32Array(NC), CZ: new Int32Array(NC), ZV: new Int32Array(NC),
-    HP: new Uint32Array(NC * 2), HF: new Int32Array(NC * 2),
+    CA: new Int32Array(NC), AV: new Int32Array(NC), CZ: new Int32Array(NC), ZP: new Uint32Array(NC), ZF: new Int32Array(NC),
+    HP: new Uint32Array(2), HF: new Int32Array(2),
     PH: new Uint32Array(NC), FR: new Int32Array(NC), ST: new Int32Array(NC), CN: new Int32Array(NC), DV: new Int32Array(NC),
     AJ: new Int32Array(NC * NM), AC: new Int32Array(NC * NM), EJ: new Int32Array(NC * NM), CL: new Int32Array(NC * 3),
     LX: new Int32Array(NL), LY: new Int32Array(NL), LA: new Int32Array(NL), LVX: new Int32Array(NL), LVY: new Int32Array(NL),
@@ -189,13 +189,19 @@ function build(s, k) {
 }
 
 function reset(s) {
+  s.HP[0] = rnd32() >>> 0;
+  s.HP[1] = rnd32() >>> 0;
+  s.HF[0] = 358000 + rndi(835000);
+  s.HF[1] = 358000 + rndi(835000);
   for (let k = 0; k < NC; k++) {
     s.CX[k] = (14 + rndi(36)) << 16;
     s.CY[k] = (22 + k * 40 + rndi(14)) << 16;
     s.CA[k] = rnd32() & 0xffffff;
     s.AV[k] = rndi(2001) - 1000;
-    s.CZ[k] = rndi(401) - 200;
-    s.ZV[k] = 0;
+    // two colonies end the warm-up near the focal plane, the third anywhere in its swing
+    s.ZF[k] = 596523 + rndi(835000);
+    const zt = k < 2 ? (rnd32() & 0x1fffffff) - 0x10000000 + (rnd32() & 0x80000000) : rnd32();
+    s.ZP[k] = (zt - s.ZF[k] * WARM) >>> 0;
     s.VX[k] = 0;
     s.VY[k] = 0;
     s.FR[k] = 5900000 + rndi(6000000);
@@ -208,10 +214,6 @@ function reset(s) {
     s.CL[k * 3] = 228 + rndi(17);
     s.CL[k * 3 + 1] = 126 + rndi(21);
     s.CL[k * 3 + 2] = 22 + rndi(15);
-    s.HP[k * 2] = rnd32() >>> 0;
-    s.HP[k * 2 + 1] = rnd32() >>> 0;
-    s.HF[k * 2] = 358000 + rndi(835000);
-    s.HF[k * 2 + 1] = 358000 + rndi(835000);
     build(s, k);
   }
   for (let i = 0; i < NL; i++) s.LF[i] = 0;
@@ -226,17 +228,18 @@ function reset(s) {
 
 function tick(s) {
   const tgt = NCELLS[s.ni];
+  s.HP[0] = (s.HP[0] + s.HF[0]) >>> 0;
+  s.HP[1] = (s.HP[1] + s.HF[1]) >>> 0;
   for (let k = 0; k < NC; k++) {
     // drift, held inside the field and away from the other colonies
     s.VX[k] += rndi(193) - 96;
     s.VY[k] += rndi(193) - 96;
     s.VX[k] -= s.VX[k] >> 7;
     s.VY[k] -= s.VY[k] >> 7;
-    // each colony is drawn toward a home that wanders the whole field over one to three minutes
-    s.HP[k * 2] = (s.HP[k * 2] + s.HF[k * 2]) >>> 0;
-    s.HP[k * 2 + 1] = (s.HP[k * 2 + 1] + s.HF[k * 2 + 1]) >>> 0;
-    const hx = (32 << 16) + ((20 * sin16(s.HP[k * 2] >>> 16)) << 2);
-    const hy = (64 << 16) + ((44 * sin16(s.HP[k * 2 + 1] >>> 16)) << 2);
+    // each colony is drawn toward a home; the three homes sit a third of a turn apart on one path
+    // that wanders the whole field over one to three minutes, so they keep apart as it changes
+    const hx = (32 << 16) + ((18 * sin16(((s.HP[0] >>> 16) + k * 21845) & 65535)) << 2);
+    const hy = (64 << 16) + ((40 * sin16(((s.HP[1] >>> 16) + k * 21845) & 65535)) << 2);
     s.VX[k] += (hx - s.CX[k]) >> 16;
     s.VY[k] += (hy - s.CY[k]) >> 16;
     for (let q = 0; q < NC; q++) {
@@ -250,15 +253,13 @@ function tick(s) {
     s.CX[k] += s.VX[k];
     s.CY[k] += s.VY[k];
     // turning
-    s.AV[k] += rndi(241) - 120;
+    s.AV[k] += rndi(401) - 200;
     s.AV[k] -= s.AV[k] >> 9;
     s.CA[k] = (s.CA[k] + s.AV[k]) & 0xffffff;
-    // rising and sinking through the focal plane
-    s.ZV[k] += rndi(5) - 2;
-    s.ZV[k] -= s.ZV[k] >> 6;
-    if (s.CZ[k] > 200) s.ZV[k] -= 2;
-    if (s.CZ[k] < -200) s.ZV[k] += 2;
-    s.CZ[k] += s.ZV[k] >> 5;
+    // rising and sinking through the focal plane once in 50 to 120 seconds, lingering near the middle
+    s.ZP[k] = (s.ZP[k] + s.ZF[k]) >>> 0;
+    const zs = sin16(s.ZP[k] >>> 16);
+    s.CZ[k] = (220 * ((zs * (zs < 0 ? -zs : zs)) >> 14)) >> 14;
     // the stroke, and now and then a stall
     if (s.ST[k] > 0) s.ST[k]--;
     else {
@@ -459,9 +460,11 @@ function cell(s, cx, cy, ca, sa, bl, gain, ti, cr, cg, cb) {
         vg = (rim * tg) >> 8;
         vb = (rim * tb) >> 8;
       }
-      if (vr > PR[p]) PR[p] = vr;
-      if (vg > PG[p]) PG[p] = vg;
-      if (vb > PB[p]) PB[p] = vb;
+      if (vr + vg + vb > PR[p] + PG[p] + PB[p]) {
+        PR[p] = vr;
+        PG[p] = vg;
+        PB[p] = vb;
+      }
     }
   }
 }
