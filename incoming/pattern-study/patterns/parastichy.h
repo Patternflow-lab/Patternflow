@@ -72,7 +72,7 @@ static int32_t SPEC[257];
 static int32_t UX8[W];
 static int32_t RO[H];
 static int32_t RC[H];
-static int32_t RL[H];
+static int32_t RQ[H];
 static int32_t HW[65];
 static int32_t XU[105];
 static int32_t ED[257];
@@ -416,7 +416,7 @@ static void paint() {
     const int32_t cup = o == 0 ? 0 : 20 + ((o * 44) >> 8);
     RO[y] = cup;
     RC[y] = 65536 / (cup + 1);
-    RL[y] = cup;
+    RQ[y] = 256 - ((o * 72) >> 8);
   }
 }
 
@@ -469,46 +469,50 @@ void draw() {
       uint8_t* cr = cov + y * W;
       uint32_t* co = col + y * W;
       const int32_t* lr = LUT + y * 32;
-      const int32_t cup = RO[y], icup = RC[y], lip = RL[y];
+      const int32_t cup = RO[y];
+      if (cup == 0) {
+        for (; x < W && UX8[x] <= uh; x++) {
+          if (cr[x]) continue;
+          const int tx = (UXS[x] - pus) >> 14;
+          const int32_t T = trow[tx];
+          if (T < 0) continue;
+          cr[x] = 1;
+          const uint32_t m = (uint32_t)((((T >> 5) & 511) * kt[x]) >> 8);
+          const uint32_t c = (uint32_t)lr[T & 31];
+          co[x] = ((((c & 0xff00ffu) * m) >> 8) & 0xff00ffu) | (((((c >> 8) & 255u) * m) >> 8) << 8);
+        }
+        continue;
+      }
+      const int32_t icup = RC[y], gap = RQ[y];
       for (; x < W && UX8[x] <= uh; x++) {
         if (cr[x]) continue;
         const int tx = (UXS[x] - pus) >> 14;
         const int32_t T = trow[tx];
         if (T < 0) continue;
         cr[x] = 1;
+        if ((T >> 14) >= gap) continue;
         const int32_t k = kt[x];
         const int32_t qn = (tx * tx + qy) >> 2;
-        if (qn >= lip) {
+        if (qn >= cup) {
           const uint32_t m = (uint32_t)((((T >> 5) & 511) * k) >> 8);
           const uint32_t c = (uint32_t)lr[T & 31];
           co[x] = ((((c & 0xff00ffu) * m) >> 8) & 0xff00ffu) | (((((c >> 8) & 255u) * m) >> 8) << 8);
           continue;
         }
-        int32_t r, g, b;
-        if (qn < cup) {
-          // an open scale: a cup whose far wall takes the light and whose floor glows
-          const int32_t Tm = mrow[-tx];
-          r = 0;
-          g = 0;
-          b = 0;
-          if (Tm >= 0) {
-            const int32_t c = lr[Tm & 31], e = (Tm >> 5) & 511;
-            r = ((c & 255) * e) >> 8;
-            g = (((c >> 8) & 255) * e) >> 8;
-            b = ((c >> 16) * e) >> 8;
-          }
-          const int32_t gl = 256 - ((qn * icup) >> 8);
-          const int32_t g2 = (gl * gl) >> 8, g3 = (g2 * gl) >> 8;
-          r += g2;
-          g += (60 * g2 + 130 * g3) >> 8;
-          b += (20 * g2 + 30 * g3) >> 8;
-        } else {
-          // the lip round the cup
-          const int32_t c = lr[T & 31], e = (T >> 5) & 511;
-          r = (((c & 255) * e) >> 8) + 28;
-          g = ((((c >> 8) & 255) * e) >> 8) + 20;
-          b = (((c >> 16) * e) >> 8) + 10;
+        // an open scale: a cup whose far wall takes a little light and whose floor glows
+        const int32_t Tm = mrow[-tx];
+        int32_t r = 0, g = 0, b = 0;
+        if (Tm >= 0) {
+          const int32_t c = lr[Tm & 31], e = ((Tm >> 5) & 511) >> 1;
+          r = ((c & 255) * e) >> 8;
+          g = (((c >> 8) & 255) * e) >> 8;
+          b = ((c >> 16) * e) >> 8;
         }
+        const int32_t gl = 256 - ((qn * icup) >> 8);
+        const int32_t g2 = (gl * gl) >> 8, g3 = (g2 * gl) >> 8;
+        r += g2;
+        g += (60 * g2 + 130 * g3) >> 8;
+        b += (20 * g2 + 30 * g3) >> 8;
         r = r > 255 ? 255 : r;
         g = g > 255 ? 255 : g;
         b = b > 255 ? 255 : b;

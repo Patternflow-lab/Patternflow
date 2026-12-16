@@ -147,7 +147,7 @@ function newState() {
     ph1: rnd32(), ph2: rnd32(), sg: 0,
     k1: 0, k3: 0, k4: 0, nw: 0, started: false,
     cov: new Uint8Array(NPX), col: new Int32Array(NPX), fr: 0, nbu: new Int32Array(NB), nby: new Int32Array(NB), uxs: new Int32Array(W),
-    yb: -1, lut: new Int32Array(H * 32), ro: new Int32Array(H), rc: new Int32Array(H), rl: new Int32Array(H),
+    yb: -1, lut: new Int32Array(H * 32), ro: new Int32Array(H), rc: new Int32Array(H), rq: new Int32Array(H),
   };
 }
 
@@ -299,7 +299,7 @@ function paint(s) {
     const cup = o === 0 ? 0 : 20 + ((o * 44) >> 8); // the cup's r^2, Q8 of the dome's
     s.ro[y] = cup;
     s.rc[y] = Math.floor(65536 / (cup + 1));
-    s.rl[y] = cup;
+    s.rq[y] = 256 - ((o * 72) >> 8); // an open scale's edge lifts off the one below, and the gap is dark
   }
 }
 
@@ -349,38 +349,46 @@ export function draw(display, params) {
       // the cup sits a little above the bud, in the part of the scale the older one below leaves showing
       const tyo = ty - TO + CUPUP, qy = tyo * tyo;
       const trow = ty * TN + TO, mrow = (TO - tyo - CUPUP) * TN + TO;
-      const row = y * W, lr = y * 32, cup = s.ro[y], icup = s.rc[y], lip = s.rl[y];
+      const row = y * W, lr = y * 32, cup = s.ro[y];
+      if (cup === 0) {
+        for (; x < W && UX8[x] <= uh; x++) {
+          if (cov[row + x]) continue;
+          const tx = (uxs[x] - pus) >> 14;
+          const T = TAB[trow + tx];
+          if (T < 0) continue;
+          cov[row + x] = 1;
+          const m = (((T >> 5) & 511) * KT[kt + x]) >> 8;
+          const c = lut[lr + (T & 31)];
+          col[row + x] = ((((c & 0xff00ff) * m) >>> 8) & 0xff00ff) | (((((c >> 8) & 255) * m) >> 8) << 8);
+        }
+        continue;
+      }
+      const icup = s.rc[y], gap = s.rq[y];
       for (; x < W && UX8[x] <= uh; x++) {
         if (cov[row + x]) continue;
         const tx = (uxs[x] - pus) >> 14;
         const T = TAB[trow + tx];
         if (T < 0) continue;
         cov[row + x] = 1;
+        if (T >> 14 >= gap) continue;
         const k = KT[kt + x];
         const qn = (tx * tx + qy) >> 2;
-        if (qn >= lip) {
+        if (qn >= cup) {
           const m = (((T >> 5) & 511) * k) >> 8;
           const c = lut[lr + (T & 31)];
           col[row + x] = ((((c & 0xff00ff) * m) >>> 8) & 0xff00ff) | (((((c >> 8) & 255) * m) >> 8) << 8);
           continue;
         }
-        let r, g, b;
-        if (qn < cup) {
-          // an open scale: a cup whose far wall takes the light and whose floor glows
-          const Tm = TAB[mrow - tx];
-          r = 0; g = 0; b = 0;
-          if (Tm >= 0) {
-            const c = lut[lr + (Tm & 31)], e = (Tm >> 5) & 511;
-            r = ((c & 255) * e) >> 8; g = (((c >> 8) & 255) * e) >> 8; b = ((c >> 16) * e) >> 8;
-          }
-          const gl = 256 - ((qn * icup) >> 8);
-          const g2 = (gl * gl) >> 8, g3 = (g2 * gl) >> 8;
-          r += g2; g += (60 * g2 + 130 * g3) >> 8; b += (20 * g2 + 30 * g3) >> 8;
-        } else {
-          // the lip round the cup
-          const c = lut[lr + (T & 31)], e = (T >> 5) & 511;
-          r = (((c & 255) * e) >> 8) + 28; g = ((((c >> 8) & 255) * e) >> 8) + 20; b = (((c >> 16) * e) >> 8) + 10;
+        // an open scale: a cup whose far wall takes a little light and whose floor glows
+        const Tm = TAB[mrow - tx];
+        let r = 0, g = 0, b = 0;
+        if (Tm >= 0) {
+          const c = lut[lr + (Tm & 31)], e = ((Tm >> 5) & 511) >> 1;
+          r = ((c & 255) * e) >> 8; g = (((c >> 8) & 255) * e) >> 8; b = ((c >> 16) * e) >> 8;
         }
+        const gl = 256 - ((qn * icup) >> 8);
+        const g2 = (gl * gl) >> 8, g3 = (g2 * gl) >> 8;
+        r += g2; g += (60 * g2 + 130 * g3) >> 8; b += (20 * g2 + 30 * g3) >> 8;
         r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
         col[row + x] = ((r * k) >> 8) | (((g * k) >> 8) << 8) | (((b * k) >> 8) << 16);
       }
