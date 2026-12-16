@@ -129,7 +129,7 @@ function newState() {
     TW: new Int32Array(NSPK * NTIP),
     n: 0, cap: 0, // sparks in use, steps each may hold
     k1: 0, k2: 512, k3: 0, k4: 15,
-    pulses: 0, pi: 0, wait: 0, env: 256, fl: 0,
+    pulses: 0, pi: 0, wait: 0, env: 256, tg: 256, wx: 0, fl: 0,
     rac: 0, ray: 0, rax: 0, rnext: 0, acc: 0, init: 0,
   };
 }
@@ -146,7 +146,7 @@ function reset(s, n) {
   s.cap = idiv(NNODE, n);
   for (let j = 0; j < NSPK; j++) {
     s.NN[j] = 0; s.HT[j] = 0; s.AR[j] = 0; s.TN[j] = 0;
-    s.PH[j] = n === 1 ? 256 : 24 + idiv((2 * j + 1) * 464, 2 * n);
+    s.PH[j] = n === 1 ? 256 : 90 + idiv((2 * j + 1) * 332, 2 * n);
   }
 }
 
@@ -160,26 +160,39 @@ function addTip(s, j, i, dx, dy, w) {
 function burst(s) {
   const n = sparksFor(s.k1);
   if (n !== s.n) reset(s, n);
-  s.env += rndi(41) - 20 + ((256 - s.env) >> 4);
-  s.env = s.env < 128 ? 128 : s.env > 400 ? 400 : s.env;
+  // the player leans into the coil and eases off, a new aim every dozen seconds or so
+  if (rndi(20) === 0) s.tg = 224 + rndi(177);
+  s.env += ((s.tg - s.env) >> 3) + rndi(33) - 16;
+  s.env = s.env < 224 ? 224 : s.env > 400 ? 400 : s.env;
+  // a draught crosses the room one way and the other, and the hot channels lean with it
+  s.wx += rndi(23) - 11 - (s.wx >> 5);
+  s.wx = s.wx < -48 ? -48 : s.wx > 48 ? 48 : s.wx;
   const np = (PUL[(s.k2 + 128) >> 8] * s.env) >> 8;
   s.pulses = np < 2 ? 2 : np;
   s.pi = 0;
   const w0 = n === 1 ? 3 : n <= 4 ? 2 : 1;
-  const lo = n === 1 ? 236 : 24, hi = n === 1 ? 276 : 488;
+  const lo = n === 1 ? 236 : 90, hi = n === 1 ? 276 : 422;
   for (let j = 0; j < n; j++) {
-    const ph = s.PH[j] + rndi(9) - 4;
-    s.PH[j] = ph < lo ? lo : ph > hi ? hi : ph;
+    if (n > 1 && rndi(16) === 0) {
+      // now and then a spark lets go of its channel and breaks out somewhere else on the rim
+      s.NN[j] = 0;
+      s.PH[j] = lo + rndi(hi - lo + 1);
+    } else {
+      const ph = s.PH[j] + rndi(21) - 10;
+      s.PH[j] = ph < lo ? lo : ph > hi ? hi : ph;
+    }
     const b = j * s.cap;
     const [rx, ry] = rimPoint(s, j);
     s.AR[j] = 0;
     s.TN[j] = 0;
-    const keep = s.NN[j] ? (s.NN[j] * ((s.HT[j] >> 8) > 236 ? 236 : s.HT[j] >> 8)) >> 8 : 0;
+    // how far along its old channel this burst runs before it strikes out fresh
+    const hh = (s.HT[j] >> 8) > 236 ? 236 : s.HT[j] >> 8;
+    const keep = s.NN[j] ? (s.NN[j] * hh * (128 + rndi(129))) >> 16 : 0;
     if (keep >= 2) {
       s.NX[b] = rx; s.NY[b] = ry;
       for (let i = 1; i < keep; i++) {
         // the air jostles the old channel and lifts it a little, inside the panel's margin
-        const x = s.NX[b + i] + rndi(65) - 32;
+        const x = s.NX[b + i] + rndi(65) - 32 + (s.wx >> 1);
         const y = s.NY[b + i] + rndi(65) - 32 - 4;
         s.NX[b + i] = x < -2048 ? -2048 : x > 18431 ? 18431 : x;
         s.NY[b + i] = y < -2048 ? -2048 : y > 32255 ? 32255 : y;
@@ -219,7 +232,7 @@ function stamp(s, px, py, a, core) {
       const x = ix + dx;
       if (x < 0 || x >= W) continue;
       const i = y * W + x;
-      const v = HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 4);
+      const v = HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 5);
       HL[i] = v > 65535 ? 65535 : v;
     }
   }
@@ -252,7 +265,7 @@ function pulse(s) {
   const bx = 32 << 8, by = (-12 + (((s.k3 + 256) * 74) >> 9)) << 8;
   for (let j = 0; j < n; j++) {
     const b = j * s.cap;
-    s.HT[j] = s.HT[j] + 7000 > 65535 ? 65535 : s.HT[j] + 7000;
+    s.HT[j] = s.HT[j] + 3600 > 65535 ? 65535 : s.HT[j] + 3600;
     if (!s.AR[j]) {
       const tn = s.TN[j];
       for (let k = 0; k < tn && !s.AR[j]; k++) {
@@ -268,11 +281,13 @@ function pulse(s) {
           let ndx = (dx * c - dy * sn) >> 14;
           let ndy = (dx * sn + dy * c) >> 14;
           const x = s.NX[p], y = s.NY[p];
-          // the hot air lifts, the field pushes out from the toroid
+          // the hot air lifts and drifts, the field pushes out from the toroid
           ndy -= 900;
-          const ox = (x - TXQ) >> 4, oy = ((y - TYQ) * 4) >> 4;
+          ndx += s.wx * 10;
+          const ox = (x - TXQ) >> 5, oy = ((y - TYQ) * 4) >> 4;
           const ol = isqrt(ox * ox + oy * oy) + 1;
-          ndx += idiv(ox * 1600, ol); ndy += idiv(oy * 1600, ol);
+          const fo = idiv(2000 * 384, 384 + ol); // weaker away from the toroid
+          ndx += idiv(ox * fo, ol); ndy += idiv(oy * fo, ol);
           // the grounded ball draws a near tip
           const vx = bx - x, vy = by - y;
           const d = isqrt(vx * vx + vy * vy) + 1;
@@ -353,7 +368,7 @@ function racing(s) {
 function tick(s) {
   const HL = s.HL, CR = s.CR;
   for (let i = 0; i < NPX; i++) {
-    HL[i] = (HL[i] * 236) >> 8;
+    HL[i] = (HL[i] * 246) >> 8;
     CR[i] = (CR[i] * 200) >> 8;
   }
   s.fl = (s.fl * 225) >> 8;
@@ -361,7 +376,7 @@ function tick(s) {
   s.rnext--;
   if (s.rac > 0) {
     racing(s);
-    if (--s.rac === 0 || s.ray >= 124 << 8) { s.rac = 0; s.wait = 120; }
+    if (--s.rac === 0 || s.ray >= 124 << 8) { s.rac = 0; s.wait = 24; }
     return;
   }
   if (s.rnext <= 0 && s.pulses === 0) {
@@ -376,7 +391,7 @@ function tick(s) {
       pulse(s);
       s.pulses--;
       s.pi = 1 + (((256 - s.k4) * 5) >> 9);
-      if (s.pulses === 0) s.wait = 8 + rndi(10) + (rndi(48) === 0 ? 120 + rndi(150) : 0);
+      if (s.pulses === 0) s.wait = 8 + rndi(10);
     }
   } else if (--s.wait <= 0) burst(s);
 }

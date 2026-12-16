@@ -84,7 +84,7 @@ static int init = 0;
 static int32_t acc = 0;
 static int32_t n = 0, cap = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
-static int32_t pulses = 0, pi = 0, wait = 0, env = 256, fl = 0;
+static int32_t pulses = 0, pi = 0, wait = 0, env = 256, tg = 256, wx = 0, fl = 0;
 static int32_t rac = 0, ray = 0, rax = 0, rnext = 0;
 
 static inline uint32_t rnd32() { return esp_random(); }
@@ -186,7 +186,7 @@ static void reset(int32_t nn) {
     HT[j] = 0;
     AR[j] = 0;
     TN[j] = 0;
-    PH[j] = nn == 1 ? 256 : 24 + ((2 * j + 1) * 464) / (2 * nn);
+    PH[j] = nn == 1 ? 256 : 90 + ((2 * j + 1) * 332) / (2 * nn);
   }
 }
 
@@ -203,28 +203,40 @@ static void addTip(int j, int32_t i, int32_t dx, int32_t dy, int32_t w) {
 static void burst() {
   const int32_t nn = sparksFor(k1);
   if (nn != n) reset(nn);
-  env += rndi(41) - 20 + ((256 - env) >> 4);
-  env = env < 128 ? 128 : env > 400 ? 400 : env;
+  // the player leans into the coil and eases off, a new aim every dozen seconds or so
+  if (rndi(20) == 0) tg = 224 + rndi(177);
+  env += ((tg - env) >> 3) + rndi(33) - 16;
+  env = env < 224 ? 224 : env > 400 ? 400 : env;
+  // a draught crosses the room one way and the other, and the hot channels lean with it
+  wx += rndi(23) - 11 - (wx >> 5);
+  wx = wx < -48 ? -48 : wx > 48 ? 48 : wx;
   const int32_t np = (PUL[(k2 + 128) >> 8] * env) >> 8;
   pulses = np < 2 ? 2 : np;
   pi = 0;
   const int32_t w0 = n == 1 ? 3 : n <= 4 ? 2 : 1;
-  const int32_t lo = n == 1 ? 236 : 24, hi = n == 1 ? 276 : 488;
+  const int32_t lo = n == 1 ? 236 : 90, hi = n == 1 ? 276 : 422;
   for (int j = 0; j < n; j++) {
-    const int32_t ph = PH[j] + rndi(9) - 4;
-    PH[j] = ph < lo ? lo : ph > hi ? hi : ph;
+    if (n > 1 && rndi(16) == 0) {
+      // now and then a spark lets go of its channel and breaks out somewhere else on the rim
+      NN[j] = 0;
+      PH[j] = lo + rndi(hi - lo + 1);
+    } else {
+      const int32_t ph = PH[j] + rndi(21) - 10;
+      PH[j] = ph < lo ? lo : ph > hi ? hi : ph;
+    }
     const int b = j * cap;
     int32_t rx, ry;
     rimPoint(j, rx, ry);
     AR[j] = 0;
     TN[j] = 0;
+    // how far along its old channel this burst runs before it strikes out fresh
     const int32_t hh = (HT[j] >> 8) > 236 ? 236 : HT[j] >> 8;
-    const int32_t keep = NN[j] ? (NN[j] * hh) >> 8 : 0;
+    const int32_t keep = NN[j] ? (NN[j] * hh * (128 + rndi(129))) >> 16 : 0;
     if (keep >= 2) {
       NX[b] = rx;
       NY[b] = ry;
       for (int i = 1; i < keep; i++) {
-        int32_t x = NX[b + i] + rndi(65) - 32;
+        int32_t x = NX[b + i] + rndi(65) - 32 + (wx >> 1);
         int32_t y = NY[b + i] + rndi(65) - 32 - 4;
         NX[b + i] = x < -2048 ? -2048 : x > 18431 ? 18431 : x;
         NY[b + i] = y < -2048 ? -2048 : y > 32255 ? 32255 : y;
@@ -267,7 +279,7 @@ static void stamp(int32_t px, int32_t py, int32_t a, int32_t core) {
       const int32_t x = ix + dx;
       if (x < 0 || x >= W) continue;
       const int i = y * W + x;
-      HL[i] = (uint16_t)cap16(HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 4));
+      HL[i] = (uint16_t)cap16(HL[i] + ((a * KH[k + (dy + 2) * 5 + dx + 2]) >> 5));
     }
   }
   if (core && ix >= 0 && ix < W - 1 && iy >= 0 && iy < H - 1) {
@@ -298,7 +310,7 @@ static void pulse() {
   const int32_t bx = 32 << 8, by = (-12 + (((k3 + 256) * 74) >> 9)) * 256;
   for (int j = 0; j < n; j++) {
     const int b = j * cap;
-    HT[j] = HT[j] + 7000 > 65535 ? 65535 : HT[j] + 7000;
+    HT[j] = HT[j] + 3600 > 65535 ? 65535 : HT[j] + 3600;
     if (!AR[j]) {
       const int32_t tn = TN[j];
       for (int k = 0; k < tn && !AR[j]; k++) {
@@ -317,12 +329,14 @@ static void pulse() {
           int32_t ndx = (dx * c - dy * sn) >> 14;
           int32_t ndy = (dx * sn + dy * c) >> 14;
           const int32_t x = NX[p], y = NY[p];
-          // the hot air lifts, the field pushes out from the toroid
+          // the hot air lifts and drifts, the field pushes out from the toroid
           ndy -= 900;
-          const int32_t ox = (x - TXQ) >> 4, oy = ((y - TYQ) * 4) >> 4;
+          ndx += wx * 10;
+          const int32_t ox = (x - TXQ) >> 5, oy = ((y - TYQ) * 4) >> 4;
           const int32_t ol = isqrt(ox * ox + oy * oy) + 1;
-          ndx += (ox * 1600) / ol;
-          ndy += (oy * 1600) / ol;
+          const int32_t fo = (2000 * 384) / (384 + ol);  // weaker away from the toroid
+          ndx += (ox * fo) / ol;
+          ndy += (oy * fo) / ol;
           // the grounded ball draws a near tip
           const int32_t vx = bx - x, vy = by - y;
           const int32_t d = isqrt(vx * vx + vy * vy) + 1;
@@ -422,7 +436,7 @@ static void racing() {
 
 static void tick() {
   for (int i = 0; i < NPX; i++) {
-    HL[i] = (uint16_t)((HL[i] * 236) >> 8);
+    HL[i] = (uint16_t)((HL[i] * 246) >> 8);
     CR[i] = (uint16_t)((CR[i] * 200) >> 8);
   }
   fl = (fl * 225) >> 8;
@@ -432,7 +446,7 @@ static void tick() {
     racing();
     if (--rac == 0 || ray >= (124 << 8)) {
       rac = 0;
-      wait = 120;
+      wait = 24;
     }
     return;
   }
@@ -449,9 +463,7 @@ static void tick() {
       pulses--;
       pi = 1 + (((256 - k4) * 5) >> 9);
       if (pulses == 0) {
-        int32_t w = 8 + rndi(10);
-        if (rndi(48) == 0) w += 120 + rndi(150);
-        wait = w;
+        wait = 8 + rndi(10);
       }
     }
   } else if (--wait <= 0) {
@@ -471,6 +483,8 @@ static void clearState() {
   n = cap = 0;
   pulses = pi = wait = fl = 0;
   env = 256;
+  tg = 256;
+  wx = 0;
   rac = ray = rax = rnext = 0;
 }
 
