@@ -130,7 +130,7 @@ function newState() {
     ph1: 0, ph2: 0, ph3: 0,
     FB: new Uint8Array(NPX * 3),
     ex: new Int32Array(MAXG * 4), ey: new Int32Array(MAXG * 4), ea: new Uint8Array(MAXG * 4), eb: new Uint8Array(MAXG * 4), ne: 0,
-    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG), WR: new Int32Array(MAXG), WH: new Int32Array(MAXG), HL: new Int32Array(99),
+    TA: new Int32Array(MAXG), TH: new Int32Array(MAXG), WS: new Int32Array(MAXG), WR: new Int32Array(MAXG), WH: new Int32Array(MAXG), HL: new Int32Array(99), MK: new Uint8Array(NPX),
   };
 }
 
@@ -519,7 +519,9 @@ export function update(dt, input, params) {
   step(s, us);
 }
 
-function drawGear(s, i, FB, over) {
+// A gear's body, and when it is landed the glow its cut edge throws on the board round it, in one pass:
+// the glow goes only where no gear's body is yet, and a body drawn later covers it, as if every glow came first.
+function drawGear(s, i, FB, land) {
   const R = s.R[i], N = s.N[i], dep = s.depth;
   const root = R - (dep >> 1);
   const mot = s.mot[i];
@@ -527,7 +529,7 @@ function drawGear(s, i, FB, over) {
   if (s.st[i] === 1) { const u = ((s.t[i] >> 8) * 256 / (DROP_US >> 8)) | 0; sc = 256 + (((256 - u) * 52) >> 8); al = u; }
   else if (s.st[i] === 2) { const u = ((s.t[i] >> 8) * 256 / (LIFT_US >> 8)) | 0; sc = 256 + ((u * 52) >> 8); al = 256 - u; }
   const inv = (65536 / sc) | 0;
-  const box = ((((R + (dep >> 1)) * sc) >> 8) >> 4) + 1;
+  const box = land ? ((root + dep + 25) >> 4) + 1 : ((((R + (dep >> 1)) * sc) >> 8) >> 4) + 1;
   const cx2 = s.cx[i], cy2 = s.cy[i];
   let x0 = ((cx2 >> 1) - box), x1 = ((cx2 >> 1) + box), y0 = ((cy2 >> 1) - box), y1 = ((cy2 >> 1) + box);
   x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0; x1 = x1 > W - 1 ? W - 1 : x1; y1 = y1 > H - 1 ? H - 1 : y1;
@@ -540,6 +542,9 @@ function drawGear(s, i, FB, over) {
   const c = s.col[i];
   if (mot) { cr = MOTC[0]; cg = MOTC[1]; cb = MOTC[2]; lvF = 118; }
   else { cr = COL[c][0]; cg = COL[c][1]; cb = COL[c][2]; lvF = 128; }
+  const HL = s.HL, MK = s.MK;
+  // the glow reaches 1.5 LEDs past the outline
+  if (land) for (let e = 0; e <= 24; e++) { const h = HALO[((e * 4) / 3) | 0]; HL[e * 3] = (cr * h) >> 9; HL[e * 3 + 1] = (cg * h) >> 9; HL[e * 3 + 2] = (cb * h) >> 9; }
   // standing gears: a little dimmer; the gears of a locked ring: hot
   const comp = s.comp[i];
   let hot = 0;
@@ -551,14 +556,14 @@ function drawGear(s, i, FB, over) {
   if (hot) {
     cr = cr + (((255 - cr) * hot) >> 8); cg = cg + (((70 - cg) * hot) >> 8); cb = cb + (((40 - cb) * hot) >> 8);
   }
-  const om = root + dep + 1;
+  const om = land ? root + dep + 25 : root + dep + 1;
   for (let y = y0; y <= y1; y++) {
     const oy = 2 * y + 1 - cy2;
     if (oy < -O || oy > O) continue;
     const row = (oy + O) * TW + O;
     let xa = x0, xb = x1;
     if (sc === 256) {
-      // a landed gear: only the LEDs nearer its peg than its tooth tips
+      // a landed gear: only the LEDs its tooth tips and their glow reach
       const rem = om * om - oy * oy * 64;
       if (rem <= 0) continue;
       const hw = sqt(rem);
@@ -574,9 +579,21 @@ function drawGear(s, i, FB, over) {
       const a = ANG[k];
       let e = 20; // deep inside the teeth the rim light is gone whatever the tooth
       if (d + 20 > root) {
+        if (land && d > root + dep && MK[y * W + x]) continue; // past the tips, over another gear: no glow to add
         const u = (a * N - tau12) & 4095;
         e = root + ((dep * TP[u >> 4]) >> 8) - d;
-        if (e < 0) continue;
+        if (e < 0) {
+          // past the outline: the glow hugs the teeth, on the board where no gear lies
+          if (land && e >= -24) {
+            const q = y * W + x;
+            if (!MK[q]) {
+              const p = q * 3, h3 = -e * 3;
+              const r = FB[p] + HL[h3], g = FB[p + 1] + HL[h3 + 1], b = FB[p + 2] + HL[h3 + 2];
+              FB[p] = r > 255 ? 255 : r; FB[p + 1] = g > 255 ? 255 : g; FB[p + 2] = b > 255 ? 255 : b;
+            }
+          }
+          continue;
+        }
       }
       let lv = lvF, cut = e;
       let dark = 0;
@@ -593,7 +610,7 @@ function drawGear(s, i, FB, over) {
           const v = ed < 12 ? 70 + ed * 10 : 190;
           const rr = (lr * g) >> 8, gg = (lg * g) >> 8, bb = (lb * g) >> 8;
           const fr = rr > v ? rr : (v * 200) >> 8, fg = gg > v ? gg : (v * 160) >> 8, fbb = bb > v ? bb : (v * 90) >> 8;
-          if (al >= 256) { FB[p] = fr > 255 ? 255 : fr; FB[p + 1] = fg > 255 ? 255 : fg; FB[p + 2] = fbb > 255 ? 255 : fbb; }
+          if (al >= 256) { FB[p] = fr > 255 ? 255 : fr; FB[p + 1] = fg > 255 ? 255 : fg; FB[p + 2] = fbb > 255 ? 255 : fbb; MK[y * W + x] = 1; }
           else { FB[p] += ((fr - FB[p]) * al) >> 8; FB[p + 1] += ((fg - FB[p + 1]) * al) >> 8; FB[p + 2] += ((fbb - FB[p + 2]) * al) >> 8; }
           continue;
         }
@@ -627,45 +644,8 @@ function drawGear(s, i, FB, over) {
         r += wv; g += wv; b += wv;
       }
       r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
-      if (al >= 256) { FB[p] = r; FB[p + 1] = g; FB[p + 2] = b; }
+      if (al >= 256) { FB[p] = r; FB[p + 1] = g; FB[p + 2] = b; if (cut >= 0) MK[y * W + x] = 1; }
       else { FB[p] += ((r - FB[p]) * al) >> 8; FB[p + 1] += ((g - FB[p + 1]) * al) >> 8; FB[p + 2] += ((b - FB[p + 2]) * al) >> 8; }
-    }
-  }
-}
-
-function haloGear(s, i, FB) {
-  const ro = s.R[i] + (s.depth >> 1);
-  const box = ((ro + 32) >> 4) + 1;
-  const cx2 = s.cx[i], cy2 = s.cy[i];
-  let x0 = ((cx2 >> 1) - box), x1 = ((cx2 >> 1) + box), y0 = ((cy2 >> 1) - box), y1 = ((cy2 >> 1) + box);
-  x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0; x1 = x1 > W - 1 ? W - 1 : x1; y1 = y1 > H - 1 ? H - 1 : y1;
-  const c = s.col[i];
-  const cr = s.mot[i] ? MOTC[0] : COL[c][0], cg = s.mot[i] ? MOTC[1] : COL[c][1], cb = s.mot[i] ? MOTC[2] : COL[c][2];
-  const HL = s.HL;
-  for (let e = 0; e <= 32; e++) { HL[e * 3] = (cr * HALO[e]) >> 9; HL[e * 3 + 1] = (cg * HALO[e]) >> 9; HL[e * 3 + 2] = (cb * HALO[e]) >> 9; }
-  const oe = (ro + 33) * (ro + 33);
-  for (let y = y0; y <= y1; y++) {
-    const oy = 2 * y + 1 - cy2;
-    if (oy < -O || oy > O) continue;
-    const row = (oy + O) * TW + O;
-    // only the ring the halo reaches: past it on the outside, and across the inside
-    const ro2 = oe - oy * oy * 64;
-    if (ro2 <= 0) continue;
-    const hwo = sqt(ro2);
-    let xa = (cx2 - hwo) >> 1, xb = (cx2 - 1 + hwo) >> 1;
-    if (xa < x0) xa = x0;
-    if (xb > x1) xb = x1;
-    const rem = (ro - 8) * (ro - 8) - oy * oy * 64;
-    const hw = rem > 0 ? sqt(rem) - 1 : -1;
-    for (let x = xa; x <= xb; x++) {
-      const ox = 2 * x + 1 - cx2;
-      if (ox >= -hw && ox <= hw) { x = (cx2 - 1 + hw) >> 1; continue; }
-      if (ox < -O || ox > O) continue;
-      const e = DIST[row + ox] - ro;
-      if (e < 0 || e > 32) continue;
-      const p = (y * W + x) * 3;
-      const r = FB[p] + HL[e * 3], g = FB[p + 1] + HL[e * 3 + 1], b = FB[p + 2] + HL[e * 3 + 2];
-      FB[p] = r > 255 ? 255 : r; FB[p + 1] = g > 255 ? 255 : g; FB[p + 2] = b > 255 ? 255 : b;
     }
   }
 }
@@ -704,8 +684,8 @@ export function draw(display, params) {
     }
     s.WS[i] = S; s.WR[i] = rw; s.WH[i] = rh;
   }
-  for (let i = 0; i < MAXG; i++) if (s.live[i] && s.st[i] === 0) haloGear(s, i, FB);
-  for (let i = 0; i < MAXG; i++) if (s.live[i] && s.st[i] === 0) drawGear(s, i, FB, 0);
+  s.MK.fill(0);
+  for (let i = 0; i < MAXG; i++) if (s.live[i] && s.st[i] === 0) drawGear(s, i, FB, 1);
   // glints where running gears mesh, one pulse a tooth
   for (let k = 0; k < s.ne; k++) {
     const a = s.ea[k], b = s.eb[k];
@@ -729,7 +709,7 @@ export function draw(display, params) {
       }
   }
   // gears in the hand, above the board
-  for (let i = 0; i < MAXG; i++) if (s.live[i] && s.st[i] !== 0) drawGear(s, i, FB, 1);
+  for (let i = 0; i < MAXG; i++) if (s.live[i] && s.st[i] !== 0) drawGear(s, i, FB, 0);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;

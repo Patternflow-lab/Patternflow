@@ -18,8 +18,9 @@
 // angle and distance from a gear's peg come from two tables over every
 // half-LED offset within 29 LEDs, built once in setup(), so a gear's outline
 // is one table read for the tooth and one compare. No libm call runs after
-// setup(), nothing is allocated after it, and the four big buffers (the two
-// offset tables, the board and the frame) come from PFMem.
+// setup(), nothing is allocated after it, and the five big buffers (the two
+// offset tables, the board, the frame and the mask of LEDs a landed gear
+// covers) come from PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -79,6 +80,7 @@ static uint16_t* ANG = nullptr;
 static uint16_t* DIST = nullptr;
 static uint8_t* BG = nullptr;
 static uint8_t* FB = nullptr;
+static uint8_t* MK = nullptr;
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
 static inline int32_t cosq(int32_t a) { return SIN[(a + 256) & 1023]; }
@@ -693,10 +695,11 @@ void setup() {
     if (BG) board();
   }
   if (!FB) FB = (uint8_t*)PFMem::alloc(NPX * 3);
+  if (!MK) MK = (uint8_t*)PFMem::alloc(NPX);
   reset();
 }
 
-static bool ready() { return ANG && DIST && BG && FB; }
+static bool ready() { return ANG && DIST && BG && FB && MK; }
 
 static int32_t knob256(float v) { return v < -1.0f ? -256 : v > 1.0f ? 256 : PFMath::ifloor(v * 256.0f); }
 
@@ -737,7 +740,9 @@ void update(float dt, const InputFrame& input) {
 
 static inline uint8_t c8(int32_t v) { return (uint8_t)(v > 255 ? 255 : v); }
 
-static void drawGear(int i) {
+// A gear's body, and when it is landed the glow its cut edge throws on the board round it, in one pass:
+// the glow goes only where no gear's body is yet, and a body drawn later covers it, as if every glow came first.
+static void drawGear(int i, bool land) {
   const int32_t r0 = R[i], n = N[i], dep = depth;
   const int32_t root = r0 - (dep >> 1);
   const bool isMot = mot[i] != 0;
@@ -752,7 +757,7 @@ static void drawGear(int i) {
     al = 256 - u;
   }
   const int32_t inv = 65536 / sc;
-  const int32_t box = ((((r0 + (dep >> 1)) * sc) >> 8) >> 4) + 1;
+  const int32_t box = land ? ((root + dep + 25) >> 4) + 1 : ((((r0 + (dep >> 1)) * sc) >> 8) >> 4) + 1;
   const int32_t cx2 = cx[i], cy2 = cy[i];
   int32_t x0 = (cx2 >> 1) - box, x1 = (cx2 >> 1) + box, y0 = (cy2 >> 1) - box, y1 = (cy2 >> 1) + box;
   x0 = x0 < 0 ? 0 : x0;
@@ -777,6 +782,14 @@ static void drawGear(int i) {
     cb = COL[c][2];
     lvF = 128;
   }
+  // the glow reaches 1.5 LEDs past the outline
+  if (land)
+    for (int e = 0; e <= 24; e++) {
+      const int32_t h = HALO[(e * 4) / 3];
+      HL[e * 3] = (cr * h) >> 9;
+      HL[e * 3 + 1] = (cg * h) >> 9;
+      HL[e * 3 + 2] = (cb * h) >> 9;
+    }
   // standing gears: a little dimmer; the gears of a locked ring: hot
   const int cp = comp[i];
   int32_t hot = 0;
@@ -790,14 +803,14 @@ static void drawGear(int i) {
     cg = cg + (((70 - cg) * hot) >> 8);
     cb = cb + (((40 - cb) * hot) >> 8);
   }
-  const int32_t om = root + dep + 1;
+  const int32_t om = land ? root + dep + 25 : root + dep + 1;
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t oy = 2 * y + 1 - cy2;
     if (oy < -O || oy > O) continue;
     const int32_t row = (oy + O) * TW + O;
     int32_t xa = x0, xb = x1;
     if (sc == 256) {
-      // a landed gear: only the LEDs nearer its peg than its tooth tips
+      // a landed gear: only the LEDs its tooth tips and their glow reach
       const int32_t rem = om * om - oy * oy * 64;
       if (rem <= 0) continue;
       const int32_t hw = sqt(rem);
@@ -813,9 +826,22 @@ static void drawGear(int i) {
       const int32_t a = ANG[k];
       int32_t e = 20;  // deep inside the teeth the rim light is gone whatever the tooth
       if (d + 20 > root) {
+        if (land && d > root + dep && MK[y * W + x]) continue;  // past the tips, over another gear: no glow to add
         const int32_t u = (a * n - tau12) & 4095;
         e = root + ((dep * TP[u >> 4]) >> 8) - d;
-        if (e < 0) continue;
+        if (e < 0) {
+          // past the outline: the glow hugs the teeth, on the board where no gear lies
+          if (land && e >= -24) {
+            const int q = y * W + x;
+            if (!MK[q]) {
+              const int p = q * 3, h3 = -e * 3;
+              FB[p] = c8(FB[p] + HL[h3]);
+              FB[p + 1] = c8(FB[p + 1] + HL[h3 + 1]);
+              FB[p + 2] = c8(FB[p + 2] + HL[h3 + 2]);
+            }
+          }
+          continue;
+        }
       }
       int32_t lv = lvF, cut = e;
       bool dark = false;
@@ -844,6 +870,7 @@ static void drawGear(int i) {
             FB[p] = c8(fr);
             FB[p + 1] = c8(fg);
             FB[p + 2] = c8(fbb);
+            MK[y * W + x] = 1;
           } else {
             FB[p] = (uint8_t)(FB[p] + (((fr - (int32_t)FB[p]) * al) >> 8));
             FB[p + 1] = (uint8_t)(FB[p + 1] + (((fg - (int32_t)FB[p + 1]) * al) >> 8));
@@ -901,58 +928,12 @@ static void drawGear(int i) {
         FB[p] = (uint8_t)r;
         FB[p + 1] = (uint8_t)g;
         FB[p + 2] = (uint8_t)b;
+        if (cut >= 0) MK[y * W + x] = 1;
       } else {
         FB[p] = (uint8_t)(FB[p] + (((r - (int32_t)FB[p]) * al) >> 8));
         FB[p + 1] = (uint8_t)(FB[p + 1] + (((g - (int32_t)FB[p + 1]) * al) >> 8));
         FB[p + 2] = (uint8_t)(FB[p + 2] + (((b - (int32_t)FB[p + 2]) * al) >> 8));
       }
-    }
-  }
-}
-
-static void haloGear(int i) {
-  const int32_t ro = R[i] + (depth >> 1);
-  const int32_t box = ((ro + 32) >> 4) + 1;
-  const int32_t cx2 = cx[i], cy2 = cy[i];
-  int32_t x0 = (cx2 >> 1) - box, x1 = (cx2 >> 1) + box, y0 = (cy2 >> 1) - box, y1 = (cy2 >> 1) + box;
-  x0 = x0 < 0 ? 0 : x0;
-  y0 = y0 < 0 ? 0 : y0;
-  x1 = x1 > W - 1 ? W - 1 : x1;
-  y1 = y1 > H - 1 ? H - 1 : y1;
-  const int c = col[i];
-  const int32_t cr = mot[i] ? MOTC[0] : COL[c][0], cg = mot[i] ? MOTC[1] : COL[c][1], cb = mot[i] ? MOTC[2] : COL[c][2];
-  for (int e = 0; e <= 32; e++) {
-    HL[e * 3] = (cr * HALO[e]) >> 9;
-    HL[e * 3 + 1] = (cg * HALO[e]) >> 9;
-    HL[e * 3 + 2] = (cb * HALO[e]) >> 9;
-  }
-  const int32_t oe = (ro + 33) * (ro + 33);
-  for (int32_t y = y0; y <= y1; y++) {
-    const int32_t oy = 2 * y + 1 - cy2;
-    if (oy < -O || oy > O) continue;
-    const int32_t row = (oy + O) * TW + O;
-    // only the ring the halo reaches: past it on the outside, and across the inside
-    const int32_t ro2 = oe - oy * oy * 64;
-    if (ro2 <= 0) continue;
-    const int32_t hwo = sqt(ro2);
-    int32_t xa = (cx2 - hwo) >> 1, xb = (cx2 - 1 + hwo) >> 1;
-    if (xa < x0) xa = x0;
-    if (xb > x1) xb = x1;
-    const int32_t rem = (ro - 8) * (ro - 8) - oy * oy * 64;
-    const int32_t hw = rem > 0 ? sqt(rem) - 1 : -1;
-    for (int32_t x = xa; x <= xb; x++) {
-      const int32_t ox = 2 * x + 1 - cx2;
-      if (ox >= -hw && ox <= hw) {
-        x = (cx2 - 1 + hw) >> 1;
-        continue;
-      }
-      if (ox < -O || ox > O) continue;
-      const int32_t e = DIST[row + ox] - ro;
-      if (e < 0 || e > 32) continue;
-      const int p = (y * W + x) * 3;
-      FB[p] = c8(FB[p] + HL[e * 3]);
-      FB[p + 1] = c8(FB[p + 1] + HL[e * 3 + 1]);
-      FB[p + 2] = c8(FB[p + 2] + HL[e * 3 + 2]);
     }
   }
 }
@@ -993,10 +974,9 @@ void draw() {
     WR[i] = rw;
     WH[i] = rh;
   }
+  memset(MK, 0, NPX);
   for (int i = 0; i < MAXG; i++)
-    if (live[i] && st[i] == 0) haloGear(i);
-  for (int i = 0; i < MAXG; i++)
-    if (live[i] && st[i] == 0) drawGear(i);
+    if (live[i] && st[i] == 0) drawGear(i, true);
   // glints where running gears mesh, one pulse a tooth
   for (int k = 0; k < ne; k++) {
     const int a = ea[k], b = eb[k];
@@ -1022,7 +1002,7 @@ void draw() {
   }
   // gears in the hand, above the board
   for (int i = 0; i < MAXG; i++)
-    if (live[i] && st[i] != 0) drawGear(i);
+    if (live[i] && st[i] != 0) drawGear(i, false);
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       const int p = (y * W + x) * 3;
