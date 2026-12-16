@@ -16,7 +16,7 @@
 // Knob 3: Roller. How hard the roller lays the grass. At -1 a light roller tips the blades only a little, so stripes are faint and the last few mowings show through each other as a plaid; at the opening the newest mowing leads and the last one still shows as checks; at 1 a heavy roller lays every strip flat and the newest stripes cover everything before them.
 // Knob 4: Clip. How long the grass is left. At -1 it is cut short: the stripes are faint and crisp and the gusts hardly ruffle it; at 1 it is left long, so the stripes are bold with soft edges, every blade leans its own way and the gusts roll big silver waves across.
 //
-// The lawn. Each LED keeps the way its grass leans, a vector that is zero when the blades stand up. The light comes from the far side, so a blade leaning away shows its glossy face and one leaning toward you shows the dark side of its neighbours; the shade is the lean dotted with that direction, and the direction wanders slowly over minutes, so a stripe that was bold can fade while the cross stripes come up. The mower lays its strip toward the way it drives as it passes, without being seen; it takes a minute or so to do the lawn, waits, and starts the next mowing at the angle the plan gives. The blades stand back up over five or six minutes. Cat's paws, little gusts with ripples running through them, cross every few seconds; now and then a squall sweeps the whole lawn and leaves it combed in streaks. Clouds drift over and dull the sheen where their shadow lies.
+// The lawn. Each LED keeps the way its grass leans, a vector that is zero when the blades stand up. The light comes from the far side, so a blade leaning away shows its glossy face and one leaning toward you shows the dark side of its neighbours; the shade is the lean dotted with that direction, and the direction wanders slowly over minutes, so a stripe that was bold can fade while the cross stripes come up. The mower lays its strip toward the way it drives as it passes, without being seen; it takes a minute or so to do the lawn, waits, and starts the next mowing at the angle the plan gives. The blades stand back up over five or six minutes. Cat's paws, little gusts with ripples running through them, cross every few seconds; now and then a squall runs a broad silver wave over the whole lawn. Clouds drift over and dull the sheen where their shadow lies.
 //
 // The device twin, lawn-striping.h, draws the same frames: every number below is an integer, the tables are built from integers at load, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -101,7 +101,7 @@ function newState() {
     // the wind, the gust and the squall
     wa: 0,
     gOn: 0, gNext: 2000, gx0: 0, gy0: 0, gdx: 0, gdy: 0, gsp: 0, gp: 0, grem: 0, gr: 10, glife: 0, gage: 0, gamp: 0, gcp: 0,
-    sOn: 0, sNext: 60000, sdx: 0, sdy: 0, sp: 0, srem: 0, s0: 0, s1: 0, sph: 0,
+    sOn: 0, sNext: 60000, sdx: 0, sdy: 0, sp: 0, srem: 0, s0: 0, s1: 0,
     // clouds: two, each a soft blob drifting downwind
     cx: [0, 0], cy: [0, 0], cdx: [0, 0], cdy: [0, 0], cp: [0, 0], crem: [0, 0], crx: [30, 30], cry: [40, 40], cd: [0, 0], cx0: [0, 0], cy0: [0, 0], clen: [0, 0],
     // knobs
@@ -196,26 +196,6 @@ function lay(s, h0, h1) {
   }
 }
 
-// a squall's front combs the lawn in streaks as it passes between s0 and s1 along the wind
-function comb(s, p0, p1) {
-  const LX = s.LX, LY = s.LY;
-  const tx = s.sdx >> 2, ty = s.sdy >> 2;
-  for (let y = 0; y < H; y++) {
-    const Y = y * 256 + 128;
-    for (let x = 0; x < W; x++) {
-      const X = x * 256 + 128;
-      const p = (X * s.sdx + Y * s.sdy) >> 14;
-      if (p < p0 || p >= p1) continue;
-      const q = (X * -s.sdy + Y * s.sdx) >> 14; // across the wind
-      const st = (sinq((q >> 2) + s.sph) + sinq((q * 3 >> 3) - s.sph) + 32768) >> 8; // 0..256, streaks along the wind
-      const w = (st * st) >> 6; // up to 1024
-      const i = y * W + x;
-      LX[i] += ((tx - LX[i]) * w) >> 12;
-      LY[i] += ((ty - LY[i]) * w) >> 12;
-    }
-  }
-}
-
 function standUp(s) {
   const LX = s.LX, LY = s.LY;
   for (let i = 0; i < N; i++) {
@@ -250,7 +230,6 @@ function spawnSquall(s) {
   const [lo, hi] = spread(s.sdx, s.sdy);
   s.s0 = lo - 24 * 256; s.s1 = hi + 24 * 256;
   s.sp = s.s0; s.srem = 0;
-  s.sph = rndi(1024);
   s.sOn = 1;
 }
 
@@ -339,10 +318,7 @@ function step(s, us) {
     const acc = s.srem + 34 * 256 * ms;
     const d = (acc / 1000) | 0;
     s.srem = acc - d * 1000;
-    const p0 = s.sp;
     s.sp += d;
-    // the front combs the grass a little behind its leading edge
-    comb(s, p0 - 2048, s.sp - 2048);
     if (s.sp > s.s1) s.sOn = 0;
   } else {
     s.sNext -= ms;

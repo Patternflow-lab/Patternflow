@@ -117,7 +117,7 @@ static int32_t amp = 0, wph = 0, plan0 = 0, li0 = 2;
 // the wind, the gust and the squall
 static int32_t wa = 0;
 static int32_t gOn = 0, gNext = 2000, gx0 = 0, gy0 = 0, gdx = 0, gdy = 0, gsp = 0, gp = 0, grem = 0, gr = 10, glife = 0, gage = 0, gamp = 0, gcp = 0;
-static int32_t sOn = 0, sNext = 60000, sdx = 0, sdy = 0, sp = 0, srem = 0, s0 = 0, s1 = 0, sph = 0;
+static int32_t sOn = 0, sNext = 60000, sdx = 0, sdy = 0, sp = 0, srem = 0, s0 = 0, s1 = 0;
 // clouds
 static int32_t cx[2], cy[2], cdx[2], cdy[2], cp[2], crem[2], crx[2], cry[2], cd[2], cx0[2], cy0[2], clen[2];
 
@@ -130,7 +130,7 @@ static void reset() {
   amp = wph = plan0 = 0; li0 = 2;
   wa = 0;
   gOn = 0; gNext = 2000; gx0 = gy0 = gdx = gdy = gsp = gp = grem = 0; gr = 10; glife = gage = gamp = gcp = 0;
-  sOn = 0; sNext = 60000; sdx = sdy = sp = srem = s0 = s1 = sph = 0;
+  sOn = 0; sNext = 60000; sdx = sdy = sp = srem = s0 = s1 = 0;
   for (int c = 0; c < 2; c++) {
     cx[c] = cy[c] = cdx[c] = cdy[c] = cp[c] = crem[c] = 0;
     crx[c] = 30; cry[c] = 40; cd[c] = cx0[c] = cy0[c] = clen[c] = 0;
@@ -232,25 +232,6 @@ static void lay(int32_t h0, int32_t h1) {
   }
 }
 
-// a squall's front combs the lawn in streaks as it passes between p0 and p1 along the wind
-static void comb(int32_t p0, int32_t p1) {
-  const int32_t tx = sdx >> 2, ty = sdy >> 2;
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t Y = y * 256 + 128;
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t X = x * 256 + 128;
-      const int32_t p = (X * sdx + Y * sdy) >> 14;
-      if (p < p0 || p >= p1) continue;
-      const int32_t q = (X * -sdy + Y * sdx) >> 14;
-      const int32_t st = (sinq((q >> 2) + sph) + sinq(((q * 3) >> 3) - sph) + 32768) >> 8;
-      const int32_t w = (st * st) >> 6;
-      const int i = y * W + x;
-      LX[i] = (int16_t)(LX[i] + (((tx - LX[i]) * w) >> 12));
-      LY[i] = (int16_t)(LY[i] + (((ty - LY[i]) * w) >> 12));
-    }
-  }
-}
-
 static void standUp() {
   for (int i = 0; i < N; i++) {
     int32_t v = LX[i];
@@ -292,7 +273,6 @@ static void spawnSquall() {
   s1 = hi + 24 * 256;
   sp = s0;
   srem = 0;
-  sph = rndi(1024);
   sOn = 1;
 }
 
@@ -378,9 +358,7 @@ static void step(int32_t us) {
     const int32_t acc = srem + 34 * 256 * ms;
     const int32_t d = acc / 1000;
     srem = acc - d * 1000;
-    const int32_t p0 = sp;
     sp += d;
-    comb(p0 - 2048, sp - 2048);
     if (sp > s1) sOn = 0;
   } else {
     sNext -= ms;
