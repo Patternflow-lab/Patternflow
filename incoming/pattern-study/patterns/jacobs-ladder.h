@@ -340,7 +340,7 @@ static void tick() {
       // the supply feeds one fresh strike at a time
       if (--waitT[g] <= 0 && rf <= 0) {
         strike(g);
-        rf = 200 / (nw - 1);
+        rf = nw > 6 ? 200 / (nw - 1) : 40;
       }
       continue;
     }

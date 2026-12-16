@@ -257,7 +257,7 @@ function tick(s) {
     if (g >= n - 1) { s.st[g] = 0; continue; }
     if (s.st[g] === 0) {
       // the supply feeds one fresh strike at a time
-      if (--s.wait[g] <= 0 && s.rf <= 0) { strike(s, g); s.rf = idiv(200, n - 1); }
+      if (--s.wait[g] <= 0 && s.rf <= 0) { strike(s, g); s.rf = n > 6 ? idiv(200, n - 1) : 40; }
       continue;
     }
     const o = g * M;
