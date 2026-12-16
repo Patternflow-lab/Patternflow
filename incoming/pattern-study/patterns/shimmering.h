@@ -72,14 +72,14 @@ static const int16_t RAISE[11][3] = {
     {236, 184, 92}, {250, 204, 108}, {255, 228, 148}, {250, 204, 108}, {255, 226, 150}, {255, 222, 136},
     {255, 226, 150}, {64, 42, 16},   {58, 38, 14},    {64, 42, 16},    {58, 38, 14},
 };
-static const int8_t HBIG[] = {
-    -2, -2, 4, -1, -2, 4, 0, -2, 4, -3, -1, 4, -2, -1, 4, -1, -1, 4,
-    -3, 0, 3, -2, 0, 2, -1, 0, 3, 0, 0, 2, 1, 0, 1, 2, 0, 0, 3, 0, 0,
-    -2, 1, 2, -1, 1, 3, 0, 1, 2, 1, 1, 1, 2, 1, 0,
+static const int8_t HBODY[] = {
+    -4, 0, 3, -3, 0, 2, -2, 0, 3, -1, 0, 2, 0, 0, 1, 1, 0, 1, 2, 0, 0, 3, 0, 0,
+    -3, 1, 2, -2, 1, 3, -1, 1, 2, 0, 1, 1, 1, 1, 1, 2, 1, 0,
 };
-static const int8_t HSMALL[] = {-1, -1, 4, 0, -1, 4, -2, 0, 2, -1, 0, 3, 0, 0, 1, 1, 0, 0};
-static const int16_t HCOL[5][3] = {
-    {240, 172, 40}, {72, 40, 16}, {232, 124, 22}, {44, 22, 8}, {200, 204, 214},
+static const int8_t HWA[] = {-3, -1, -2, -1, -1, -1, 0, -1, -2, -2, -1, -2, -3, 2, -2, 2, -1, 2, 0, 2, -2, 3, -1, 3};
+static const int8_t HWB[] = {-2, -1, -1, -1, 0, -1, -2, 2, -1, 2, 0, 2};
+static const int16_t HCOL[4][3] = {
+    {255, 196, 52}, {16, 9, 3}, {255, 138, 24}, {12, 6, 2},
 };
 
 static int32_t isqrt(int32_t n) {
@@ -172,7 +172,7 @@ static uint8_t* lv = nullptr;
 static int32_t hs[NHMAX], ht[NHMAX], hx[NHMAX], hy[NHMAX], hz[NHMAX], hvx[NHMAX], hvy[NHMAX];
 static int32_t hax[NHMAX], hay[NHMAX], hzt[NHMAX], hph[NHMAX], hcar[NHMAX];
 static int32_t p1 = 0, p2 = 0;
-static int32_t q[6];
+static int32_t q[10];
 static int32_t bird = 0, bon = 0, bxq = 0, byq = 0, bvx = 0, bvy = 0;
 
 static void build() {
@@ -404,10 +404,19 @@ void setup() {
   hax[1] = 20 << 8;
   hay[1] = 94 << 8;
   ht[1] = 320;
+  for (int h = 2; h < 4; h++) {
+    hx[h] = (h == 2 ? 50 : 12) << 8;
+    hy[h] = (h == 2 ? 30 : 60) << 8;
+    hax[h] = hx[h];
+    hay[h] = hy[h];
+    hz[h] = 90;
+    hzt[h] = 70;
+    ht[h] = 300;
+  }
   bird = rin(3000, 7000);
   p1 = (int32_t)(rnd() & 0xffffu);
   p2 = (int32_t)(rnd() & 0xffffu);
-  for (int k = 0; k < 6; k++) q[k] = (int32_t)(rnd() & 0xffffu);
+  for (int k = 0; k < 10; k++) q[k] = (int32_t)(rnd() & 0xffffu);
   built = true;
 }
 
@@ -596,6 +605,10 @@ static void step() {
   q[3] = (q[3] + 6) & 0xffff;
   q[4] = (q[4] + 18) & 0xffff;
   q[5] = (q[5] + 34) & 0xffff;
+  q[6] = (q[6] + 9) & 0xffff;
+  q[7] = (q[7] + 27) & 0xffff;
+  q[8] = (q[8] + 25) & 0xffff;
+  q[9] = (q[9] + 8) & 0xffff;
 }
 
 static void advance(float dt) {
@@ -646,9 +659,9 @@ static int32_t fr = 0, fg = 0, fb = 0;
 
 static int act[NHMAX];
 static int na = 0;
-static int16_t sxa[W], sya[H], sxb[W], syb[H], sxc[W], syc[H];
-static int32_t fcx[3];
-static const int32_t FR[3] = {22, 17, 13};
+static int16_t sxa[W], sya[H], sxb[W], syb[H], sxc[W], syc[H], sxd[W], syd[H], sxe[W], sye[H];
+static int32_t fcx[5];
+static const int32_t FR[5] = {22, 17, 13, 15, 11};
 static int32_t sun[W];
 static int32_t lw[W], lb[W], ls[W];
 static int32_t ly = -1;
@@ -676,9 +689,9 @@ static void rowPrep(int32_t y) {
   if (yy == ly) return;
   ly = yy;
   for (int x = 0; x < W; x++) sun[x] = 0;
-  const int16_t* fx[3] = {sxa, sxb, sxc};
-  const int32_t fy[3] = {sya[yy], syb[yy], syc[yy]};
-  for (int f = 0; f < 3; f++) {
+  const int16_t* fx[5] = {sxa, sxb, sxc, sxd, sxe};
+  const int32_t fy[5] = {sya[yy], syb[yy], syc[yy], syd[yy], sye[yy]};
+  for (int f = 0; f < 5; f++) {
     if (!fy[f]) continue;
     const int32_t x0 = fcx[f] - FR[f] + 1 < 0 ? 0 : fcx[f] - FR[f] + 1;
     const int32_t x1 = fcx[f] + FR[f] > W ? W : fcx[f] + FR[f];
@@ -750,7 +763,7 @@ void draw() {
     const int32_t z = hz[h];
     shx[h] = (hx[h] >> 4) + ((z * 160) >> 8);
     shy[h] = (hy[h] >> 4) + ((z * 220) >> 8);
-    shr[h] = 40 + (z >> 2);
+    shr[h] = 56 + (z >> 2);
     shk[h] = 150 - (z >> 1);
     shi[h] = 16777216 / (shr[h] * shr[h]);
   }
@@ -763,6 +776,12 @@ void draw() {
   bump(syb, H, 64 + ((tri(q[3]) * 50) >> 8), FR[1]);
   bump(sxc, W, fcx[2], FR[2]);
   bump(syc, H, 64 + ((tri(q[5]) * 48) >> 8), FR[2]);
+  fcx[3] = 32 + ((tri(q[6]) * 24) >> 8);
+  fcx[4] = 32 + ((tri(q[8]) * 24) >> 8);
+  bump(sxd, W, fcx[3], FR[3]);
+  bump(syd, H, 64 + ((tri(q[7]) * 50) >> 8), FR[3]);
+  bump(sxe, W, fcx[4], FR[4]);
+  bump(sye, H, 64 + ((tri(q[9]) * 52) >> 8), FR[4]);
   ly = -1;
   for (int y = 0; y < FRAME_H; y++) {
     rowPrep(y);
@@ -791,28 +810,33 @@ void draw() {
   }
   for (int h = 0; h < NHMAX; h++) {
     if (hs[h] == 0) continue;
-    const bool big = hz[h] < 160;
-    const int8_t* tab = big ? HBIG : HSMALL;
-    const int len = big ? (int)sizeof(HBIG) : (int)sizeof(HSMALL);
     const int32_t face = hvx[h] < 0 ? -1 : 1;
     const int32_t cx = hx[h] >> 8;
     const int32_t cy = (hy[h] + (SIN[hph[h]] >> 6)) >> 8;
-    for (int q = 0; q < len; q += 3) {
-      const int32_t x = cx + tab[q] * face;
-      const int32_t y = cy + tab[q + 1];
+    const bool beat = (hph[h] >> 8) & 1;
+    const int8_t* wing = beat ? HWB : HWA;
+    const int wlen = beat ? (int)sizeof(HWB) : (int)sizeof(HWA);
+    for (int q = 0; q < wlen; q += 2) {
+      const int32_t x = cx + wing[q] * face;
+      const int32_t y = cy + wing[q + 1];
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      const int16_t* col = HCOL[tab[q + 2]];
-      if (tab[q + 2] == 4) {
-        rowPrep(y);
-        shade(x, y);
-        put(x, y, (fr + col[0]) >> 1, (fg + col[1]) >> 1, (fb + col[2]) >> 1);
-      } else
-        put(x, y, col[0], col[1], col[2]);
+      rowPrep(y);
+      shade(x, y);
+      put(x, y, (fr + 200) >> 1, (fg + 204) >> 1, (fb + 214) >> 1);
+    }
+    for (int q = 0; q < (int)sizeof(HBODY); q += 3) {
+      const int32_t x = cx + HBODY[q] * face;
+      const int32_t y = cy + HBODY[q + 1];
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      const int16_t* col = HCOL[HBODY[q + 2]];
+      put(x, y, col[0], col[1], col[2]);
     }
     if (hcar[h]) {
-      const int32_t x = cx;
-      const int32_t y = cy + 1;
-      if (x >= 0 && x < W && y < H) put(x, y, 190, 128, 36);
+      for (int32_t d = 0; d < 2; d++) {
+        const int32_t x = cx + d * face;
+        const int32_t y = cy + 2;
+        if (x >= 0 && x < W && y < H) put(x, y, 190, 128, 36);
+      }
     }
   }
   PFCanvas::present();

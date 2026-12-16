@@ -104,19 +104,19 @@ for (let p = 0; p <= PH_ACT; p++)
   for (let c = 0; c < 11; c++)
     for (let ch = 0; ch < 3; ch++) COL[(p * 11 + c) * 3 + ch] = REST[c][ch] + (((RAISE[c][ch] - REST[c][ch]) * LIFT[p]) >> 8);
 
-// the hornet's body, big and small: dx, dy, colour (0 head, 1 thorax, 2 orange, 3 dark, 4 wing)
-const HBIG = [
-  -2, -2, 4, -1, -2, 4, 0, -2, 4, -3, -1, 4, -2, -1, 4, -1, -1, 4,
-  -3, 0, 3, -2, 0, 2, -1, 0, 3, 0, 0, 2, 1, 0, 1, 2, 0, 0, 3, 0, 0,
-  -2, 1, 2, -1, 1, 3, 0, 1, 2, 1, 1, 1, 2, 1, 0,
+// the hornet seen from above, heading right, eight LEDs long against the bee's five: dx, dy, colour
+// (0 head, 1 thorax, 2 orange band, 3 dark band); the wings, spread and mid-beat, are dx, dy pairs
+const HBODY = [
+  -4, 0, 3, -3, 0, 2, -2, 0, 3, -1, 0, 2, 0, 0, 1, 1, 0, 1, 2, 0, 0, 3, 0, 0,
+  -3, 1, 2, -2, 1, 3, -1, 1, 2, 0, 1, 1, 1, 1, 1, 2, 1, 0,
 ];
-const HSMALL = [-1, -1, 4, 0, -1, 4, -2, 0, 2, -1, 0, 3, 0, 0, 1, 1, 0, 0];
+const HWA = [-3, -1, -2, -1, -1, -1, 0, -1, -2, -2, -1, -2, -3, 2, -2, 2, -1, 2, 0, 2, -2, 3, -1, 3];
+const HWB = [-2, -1, -1, -1, 0, -1, -2, 2, -1, 2, 0, 2];
 const HCOL = [
-  [240, 172, 40],
-  [72, 40, 16],
-  [232, 124, 22],
-  [44, 22, 8],
-  [200, 204, 214],
+  [255, 196, 52],
+  [16, 9, 3],
+  [255, 138, 24],
+  [12, 6, 2],
 ];
 
 // the branch's middle row at each column: it sags a little and rises to the right
@@ -196,7 +196,7 @@ function newState() {
     hcar: new Int32Array(NHMAX),
     p1: 0, // the leaf light's two drifts, Q16 of a turn
     p2: 0,
-    q: new Int32Array(6), // the three sunflecks' drifts across and down, Q16 of a turn
+    q: new Int32Array(10), // the five sunflecks' drifts across and down, Q16 of a turn
     bird: 0, // steps to the next bird, and the bird's shadow when it crosses
     bon: 0,
     bxq: 0,
@@ -405,10 +405,20 @@ export function setup(params) {
   st.hax[1] = 20 << 8;
   st.hay[1] = 94 << 8;
   st.ht[1] = 320;
+  // the third and fourth hover low as well, and leave at once unless Hornets keeps them
+  for (let h = 2; h < 4; h++) {
+    st.hx[h] = (h === 2 ? 50 : 12) << 8;
+    st.hy[h] = (h === 2 ? 30 : 60) << 8;
+    st.hax[h] = st.hx[h];
+    st.hay[h] = st.hy[h];
+    st.hz[h] = 90;
+    st.hzt[h] = 70;
+    st.ht[h] = 300;
+  }
   st.bird = rin(3000, 7000);
   st.p1 = rnd() & 0xffff;
   st.p2 = rnd() & 0xffff;
-  for (let k = 0; k < 6; k++) st.q[k] = rnd() & 0xffff;
+  for (let k = 0; k < 10; k++) st.q[k] = rnd() & 0xffff;
   st.built = true;
 }
 
@@ -604,13 +614,17 @@ function step(st) {
   // the leaf light drifts
   st.p1 = (st.p1 + 7) & 0xffff;
   st.p2 = (st.p2 + 5) & 0xffff;
-  // the sunflecks wander back and forth on six periods that never line up, 19 to 109 seconds
+  // the sunflecks wander back and forth on ten periods that never line up, 19 to 109 seconds
   st.q[0] = (st.q[0] + 14) & 0xffff;
   st.q[1] = (st.q[1] + 10) & 0xffff;
   st.q[2] = (st.q[2] + 22) & 0xffff;
   st.q[3] = (st.q[3] + 6) & 0xffff;
   st.q[4] = (st.q[4] + 18) & 0xffff;
   st.q[5] = (st.q[5] + 34) & 0xffff;
+  st.q[6] = (st.q[6] + 9) & 0xffff;
+  st.q[7] = (st.q[7] + 27) & 0xffff;
+  st.q[8] = (st.q[8] + 25) & 0xffff;
+  st.q[9] = (st.q[9] + 8) & 0xffff;
 }
 
 export function update(dt, input, params) {
@@ -661,16 +675,20 @@ let fb = 0;
 
 const act = new Int32Array(NHMAX);
 let na = 0;
-// the three sunflecks, each a soft bump across times a soft bump down, Q8
+// the five sunflecks, each a soft bump across times a soft bump down, Q8
 const sxa = new Int32Array(W);
 const sya = new Int32Array(H);
 const sxb = new Int32Array(W);
 const syb = new Int32Array(H);
 const sxc = new Int32Array(W);
 const syc = new Int32Array(H);
-const fx = [sxa, sxb, sxc];
-const fcx = new Int32Array(3);
-const FR = [22, 17, 13];
+const sxd = new Int32Array(W);
+const syd = new Int32Array(H);
+const sxe = new Int32Array(W);
+const sye = new Int32Array(H);
+const fx = [sxa, sxb, sxc, sxd, sxe];
+const fcx = new Int32Array(5);
+const FR = [22, 17, 13, 15, 11];
 const sun = new Int32Array(W);
 // the light for a pair of rows, worked out at every other LED: the leaf light times the sunflecks on
 // the bees and the wax, the sunflecks alone on the branch, the leaf light alone on the shade behind
@@ -702,8 +720,8 @@ function rowPrep(st, y) {
   if (yy === ly) return;
   ly = yy;
   sun.fill(0);
-  const fy = [sya[yy], syb[yy], syc[yy]];
-  for (let f = 0; f < 3; f++) {
+  const fy = [sya[yy], syb[yy], syc[yy], syd[yy], sye[yy]];
+  for (let f = 0; f < 5; f++) {
     if (!fy[f]) continue;
     const x0 = Math.max(0, fcx[f] - FR[f] + 1);
     const x1 = Math.min(W, fcx[f] + FR[f]);
@@ -775,11 +793,11 @@ export function draw(display, params) {
     const z = st.hz[h];
     shx[h] = (st.hx[h] >> 4) + ((z * 160) >> 8);
     shy[h] = (st.hy[h] >> 4) + ((z * 220) >> 8);
-    shr[h] = 40 + (z >> 2);
+    shr[h] = 56 + (z >> 2);
     shk[h] = 150 - (z >> 1);
     shi[h] = Math.floor(16777216 / (shr[h] * shr[h]));
   }
-  // three sunflecks through the leaves
+  // five sunflecks through the leaves
   fcx[0] = 32 + ((tri(st.q[0]) * 26) >> 8);
   fcx[1] = 32 + ((tri(st.q[2]) * 24) >> 8);
   fcx[2] = 32 + ((tri(st.q[4]) * 22) >> 8);
@@ -789,6 +807,12 @@ export function draw(display, params) {
   bump(syb, H, 64 + ((tri(st.q[3]) * 50) >> 8), FR[1]);
   bump(sxc, W, fcx[2], FR[2]);
   bump(syc, H, 64 + ((tri(st.q[5]) * 48) >> 8), FR[2]);
+  fcx[3] = 32 + ((tri(st.q[6]) * 24) >> 8);
+  fcx[4] = 32 + ((tri(st.q[8]) * 24) >> 8);
+  bump(sxd, W, fcx[3], FR[3]);
+  bump(syd, H, 64 + ((tri(st.q[7]) * 50) >> 8), FR[3]);
+  bump(sxe, W, fcx[4], FR[4]);
+  bump(sye, H, 64 + ((tri(st.q[9]) * 52) >> 8), FR[4]);
   ly = -1;
   for (let y = 0; y < H; y++) {
     rowPrep(st, y);
@@ -816,29 +840,34 @@ export function draw(display, params) {
       }
     }
   }
-  // the hornets
+  // the hornets: wings over whatever is under them, then the body, then a bee if one is carried
   for (let h = 0; h < NHMAX; h++) {
     if (st.hs[h] === 0) continue;
-    const big = st.hz[h] < 160;
-    const tab = big ? HBIG : HSMALL;
     const face = st.hvx[h] < 0 ? -1 : 1;
     const cx = st.hx[h] >> 8;
     const cy = (st.hy[h] + (SIN[st.hph[h]] >> 6)) >> 8;
-    for (let q = 0; q < tab.length; q += 3) {
-      const x = cx + tab[q] * face;
-      const y = cy + tab[q + 1];
+    const wing = (st.hph[h] >> 8) & 1 ? HWB : HWA;
+    for (let q = 0; q < wing.length; q += 2) {
+      const x = cx + wing[q] * face;
+      const y = cy + wing[q + 1];
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      const col = HCOL[tab[q + 2]];
-      if (tab[q + 2] === 4) {
-        rowPrep(st, y);
-        shade(st, x, y);
-        display.setPixel(x, y, (fr + col[0]) >> 1, (fg + col[1]) >> 1, (fb + col[2]) >> 1);
-      } else display.setPixel(x, y, col[0], col[1], col[2]);
+      rowPrep(st, y);
+      shade(st, x, y);
+      display.setPixel(x, y, (fr + 200) >> 1, (fg + 204) >> 1, (fb + 214) >> 1);
+    }
+    for (let q = 0; q < HBODY.length; q += 3) {
+      const x = cx + HBODY[q] * face;
+      const y = cy + HBODY[q + 1];
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      const col = HCOL[HBODY[q + 2]];
+      display.setPixel(x, y, col[0], col[1], col[2]);
     }
     if (st.hcar[h]) {
-      const x = cx;
-      const y = cy + 1;
-      if (x >= 0 && x < W && y < H) display.setPixel(x, y, 190, 128, 36);
+      for (let d = 0; d < 2; d++) {
+        const x = cx + d * face;
+        const y = cy + 2;
+        if (x >= 0 && x < W && y < H) display.setPixel(x, y, 190, 128, 36);
+      }
     }
   }
 }
