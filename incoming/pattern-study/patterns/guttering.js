@@ -307,15 +307,16 @@ function tick(s) {
     if (!s.dl[i]) continue;
     let row = s.dy[i] >> 8;
     if (row < s.top) { s.dl[i] = 0; continue; }
-    s.dt[i] -= cool;
-    if (s.dt[i] <= 0 || s.dv[i] < 150) { freeze(s, i); continue; }
     const hw = s.HW[row] || s.chw;
+    const x = CX + ((s.du[i] * hw) >> 12);
+    const xi = x >> 8, pp = (row + 1 < H ? row + 1 : row) * W;
+    // a channel still warm from the drip before keeps this one liquid longer
+    s.dt[i] -= cool - ((cool * s.FR[pp + xi]) >> 9);
+    if (s.dt[i] <= 0 || s.dv[i] < 150) { freeze(s, i); continue; }
     let v = (200 * s.dt[i]) >> 16;
     v = (v * s.SPD[row]) >> 8;
     v = (v * (110 + (s.dv[i] > 9216 ? 146 : s.dv[i] >> 6))) >> 8;
     // the crust just below pushes it towards the lower side
-    const x = CX + ((s.du[i] * hw) >> 12);
-    const xi = x >> 8, pp = (row + 1 < H ? row + 1 : row) * W;
     const a = (xi > 0 ? s.H8[pp + xi - 1] : 0) + (xi > 1 ? s.H8[pp + xi - 2] : 0);
     const b = (xi < W - 1 ? s.H8[pp + xi + 1] : 0) + (xi < W - 2 ? s.H8[pp + xi + 2] : 0);
     const push = ((a - b) * (v + 24)) >> 9;

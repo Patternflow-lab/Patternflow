@@ -376,19 +376,20 @@ static void tick() {
       dl[i] = 0;
       continue;
     }
-    dtt[i] -= cool;
+    const int32_t hw = HW[row] ? HW[row] : chw;
+    const int32_t x = CX + ((du[i] * hw) >> 12);
+    const int32_t xi = x >> 8;
+    const int pp = (row + 1 < H ? row + 1 : row) * W;
+    // a channel still warm from the drip before keeps this one liquid longer
+    dtt[i] -= cool - ((cool * FR[pp + xi]) >> 9);
     if (dtt[i] <= 0 || dv[i] < 150) {
       freeze(i);
       continue;
     }
-    const int32_t hw = HW[row] ? HW[row] : chw;
     int32_t v = (200 * dtt[i]) >> 16;
     v = (v * SPD[row]) >> 8;
     v = (v * (110 + (dv[i] > 9216 ? 146 : dv[i] >> 6))) >> 8;
     // the crust just below pushes it towards the lower side
-    const int32_t x = CX + ((du[i] * hw) >> 12);
-    const int32_t xi = x >> 8;
-    const int pp = (row + 1 < H ? row + 1 : row) * W;
     const int32_t a = (xi > 0 ? H8[pp + xi - 1] : 0) + (xi > 1 ? H8[pp + xi - 2] : 0);
     const int32_t b = (xi < W - 1 ? H8[pp + xi + 1] : 0) + (xi < W - 2 ? H8[pp + xi + 2] : 0);
     const int32_t push = ((a - b) * (v + 24)) >> 9;
