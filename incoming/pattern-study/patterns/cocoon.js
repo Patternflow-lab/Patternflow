@@ -82,6 +82,33 @@ for (let n = 0; n < 1400; n++) {
     FIB[Y * W + X] = v > 255 ? 255 : v;
   }
 }
+// the crinkle of a thick shell: smoothed noise on the map, kept as its slope across and down
+const CRX = new Int8Array(MS), CRY = new Int8Array(MS);
+{
+  const A = new Int32Array(MS), B = new Int32Array(MS);
+  let h = 0x2545f491;
+  for (let i = 0; i < MS; i++) {
+    h ^= h << 13; h >>>= 0; h ^= h >>> 17; h ^= h << 5; h >>>= 0;
+    A[i] = h >>> 24;
+  }
+  for (let p = 0; p < 2; p++) {
+    for (let v = 0; v < MH; v++)
+      for (let u = 0; u < MW; u++) {
+        let sum = 0;
+        for (let dv = -1; dv <= 1; dv++)
+          for (let du = -1; du <= 1; du++) sum += A[((v + dv) & (MH - 1)) * MW + ((u + du) & (MW - 1))];
+        B[v * MW + u] = (sum * 57) >> 9;
+      }
+    A.set(B);
+  }
+  for (let v = 0; v < MH; v++)
+    for (let u = 0; u < MW; u++) {
+      const ex = (A[v * MW + ((u - 1) & (MW - 1))] - A[v * MW + ((u + 1) & (MW - 1))]) * 4;
+      const ey = (A[((v - 1) & (MH - 1)) * MW + u] - A[((v + 1) & (MH - 1)) * MW + u]) * 4;
+      CRX[v * MW + u] = ex < -127 ? -127 : ex > 127 ? 127 : ex;
+      CRY[v * MW + u] = ey < -127 ? -127 : ey > 127 ? 127 : ey;
+    }
+}
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rndi = (n) => ((rnd32() >>> 16) * n) >>> 16;
@@ -527,6 +554,7 @@ export function draw(display, params) {
       const late = C.strokes * 3 - C.target * 2;
       const inner = late > 0 ? ((late * (64 + ((s.k1 * 64) >> 8))) / C.target) | 0 : 0;
       const xe = C.x0 + C.w;
+      const cu = (C.target + c * 11) & (MW - 1), cv = (C.target * 5 + c * 23) & (MH - 1);
       const shade = (x) => {
           const j = y * W + x;
           // behind the cells: a dark room, left unwritten, or the lamp's glow when it stands behind the frame
@@ -558,7 +586,9 @@ export function draw(display, params) {
             const d0 = D[k] + inner, d = d0 > 255 ? 255 : d0;
             const nz = NZ[r2 >> 2];
             let ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
-            ndl += ((s.gx[k] * lu + s.gy[k] * lv) * 3) >> 11;
+            // the thread's own ridges, and the crinkle that grows as the shell thickens
+            const kc = (((iv + cv) & (MH - 1)) << 5) | ((iu + cu) & (MW - 1));
+            ndl += (((s.gx[k] + ((CRX[kc] * d) >> 8)) * lu + (s.gy[k] + ((CRY[kc] * d) >> 8)) * lv) * 3) >> 11;
             ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
             const rim = 255 - nz;
             const lit = LA[ndl + 256] + LB[nz];

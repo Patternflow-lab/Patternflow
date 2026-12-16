@@ -13,12 +13,14 @@
 // the JavaScript builds the same ones. Each cocoon keeps its shell as a
 // 32 x 64 byte map of thread laid on the unit sphere, seen straight on, and
 // a second map of thread still wet. A step of the head's swing adds thread
-// to four cells of the map, a few dozen a frame. A frame stamps each worm
-// as 33 discs and each floss line as a row of four-LED splats, then gives
-// every LED one cell lookup, a rotation into its cocoon's frame and, on the
-// cocoon, five map reads, a lit normal from a sphere table and the shell
-// laid over the worm. No libm call runs after setup(), nothing is allocated
-// after it, and the statics stay under 6 KB.
+// to four cells of the map, a few dozen a frame. Where each LED falls on its
+// cocoon is kept per LED and redone only when the cocoon slides or turns.
+// A frame stamps each worm as 17 discs and each floss line as one four-LED
+// splat per LED of its length, then gives every LED of a cocoon six map
+// reads, a lit normal from a sphere table and the shell laid over the worm.
+// With the lamp in front, each row skips the LEDs no shell or halo reaches.
+// No libm call runs after setup(), nothing is allocated after it, and the
+// statics stay under 19 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -82,6 +84,7 @@ static uint8_t* dens = nullptr;  // thread laid, MAXC maps
 static uint8_t* fresh = nullptr; // thread still wet
 static int16_t* gxm = nullptr;   // the slope of the thread, across
 static int16_t* gym = nullptr;   // and along
+static int8_t* crk = nullptr;    // the crinkle of a thick shell: its slope across, then down
 static bool bulk = false;
 static int16_t* gu = nullptr;   // where each LED sits on its cocoon
 static int16_t* gv = nullptr;
@@ -148,6 +151,35 @@ static void fibres() {
       FIB[Y * W + X] = (uint8_t)(v > 255 ? 255 : v);
     }
   }
+}
+
+// smoothed noise on the map, kept as its slope; dens lends its first two maps as scratch
+static void crinkle() {
+  uint8_t* A = dens;
+  uint8_t* B = dens + MS;
+  uint32_t h = 0x2545f491u;
+  for (int i = 0; i < MS; i++) {
+    h ^= h << 13; h ^= h >> 17; h ^= h << 5;
+    A[i] = (uint8_t)(h >> 24);
+  }
+  for (int p = 0; p < 2; p++) {
+    for (int v = 0; v < MH; v++)
+      for (int u = 0; u < MW; u++) {
+        int32_t sum = 0;
+        for (int dv = -1; dv <= 1; dv++)
+          for (int du = -1; du <= 1; du++) sum += A[((v + dv) & (MH - 1)) * MW + ((u + du) & (MW - 1))];
+        B[v * MW + u] = (uint8_t)((sum * 57) >> 9);
+      }
+    memcpy(A, B, MS);
+  }
+  for (int v = 0; v < MH; v++)
+    for (int u = 0; u < MW; u++) {
+      const int32_t ex = ((int32_t)A[v * MW + ((u - 1) & (MW - 1))] - A[v * MW + ((u + 1) & (MW - 1))]) * 4;
+      const int32_t ey = ((int32_t)A[((v - 1) & (MH - 1)) * MW + u] - A[((v + 1) & (MH - 1)) * MW + u]) * 4;
+      crk[v * MW + u] = (int8_t)(ex < -127 ? -127 : ex > 127 ? 127 : ex);
+      crk[MS + v * MW + u] = (int8_t)(ey < -127 ? -127 : ey > 127 ? 127 : ey);
+    }
+  memset(dens, 0, MAXC * MS);
 }
 
 static inline uint32_t rnd32() { return esp_random(); }
@@ -404,6 +436,10 @@ void setup() {
   if (!fresh) fresh = (uint8_t*)PFMem::alloc(MAXC * MS);
   if (!gxm) gxm = (int16_t*)PFMem::alloc(MAXC * MS * sizeof(int16_t));
   if (!gym) gym = (int16_t*)PFMem::alloc(MAXC * MS * sizeof(int16_t));
+  if (!crk) {
+    crk = (int8_t*)PFMem::alloc(2 * MS);
+    if (crk && dens) crinkle();
+  }
   if (!gu) gu = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
   if (!gv) gv = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
   if (!gr) gr = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
@@ -419,7 +455,7 @@ void setup() {
   oC = 0x1234abcdu;
 }
 
-static bool ready() { return FIB && dens && fresh && gxm && gym && gu && gv && gr && gz && wa && wsh && teth; }
+static bool ready() { return FIB && dens && fresh && gxm && gym && crk && gu && gv && gr && gz && wa && wsh && teth; }
 
 static int32_t knob256(float v) { return v < -1.0f ? -256 : v > 1.0f ? 256 : PFMath::ifloor(v * 256.0f); }
 
@@ -645,6 +681,8 @@ void draw() {
   const uint8_t* const FR = fresh;
   const int16_t* const GXM = gxm;
   const int16_t* const GYM = gym;
+  const int8_t* const CRX = crk;
+  const int8_t* const CRY = crk + MS;
   const uint8_t* const WA8 = wa;
   const uint8_t* const WS8 = wsh;
   const int32_t fvk = 30 + ((key * 110) >> 8) + ((back * 150) >> 8);
@@ -660,6 +698,7 @@ void draw() {
       const int32_t late = C.strokes * 3 - C.target * 2;
       const int32_t inner = late > 0 ? (late * (64 + ((k1 * 64) >> 8))) / C.target : 0;
       const int32_t lu = (lx * C.ca - ly * C.sa) >> 14, lv = (lx * C.sa + ly * C.ca) >> 14;
+      const int32_t cu = (C.target + c * 11) & (MW - 1), cv = (C.target * 5 + c * 23) & (MH - 1);
       auto shade = [&](int32_t x) __attribute__((always_inline)) {
           const int j = y * W + x;
           int32_t r = 0, g = 0, b = 0;
@@ -693,7 +732,9 @@ void draw() {
             const int32_t d0 = DN[k] + inner, d = d0 > 255 ? 255 : d0;
             const int32_t nz = NZ[r2 >> 2];
             int32_t ndl = ((u >> 4) * lu + (v >> 4) * lv + nz * lz) >> 8;
-            ndl += ((GXM[k] * lu + GYM[k] * lv) * 3) >> 11;
+            // the thread's own ridges, and the crinkle that grows as the shell thickens
+            const int kc = (((iv + cv) & (MH - 1)) << 5) | ((iu + cu) & (MW - 1));
+            ndl += (((GXM[k] + ((CRX[kc] * d) >> 8)) * lu + (GYM[k] + ((CRY[kc] * d) >> 8)) * lv) * 3) >> 11;
             ndl = ndl < -256 ? -256 : ndl > 256 ? 256 : ndl;
             const int32_t rim = 255 - nz;
             const int32_t lit = LA[ndl + 256] + LB[nz];
