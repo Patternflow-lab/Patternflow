@@ -293,7 +293,7 @@ static inline int32_t power(int i) {
   const int32_t ws = 192 + ((k3 * 112) >> 8);
   return (k * ws * BWK[i]) >> 8;
 }
-static inline int32_t meanLen(int32_t p) { return ((5120 + p * 5) * (218 + ((((k4 + 256) >> 1) * 80) >> 8))) >> 8; }
+static inline int32_t meanLen(int32_t p) { return ((5120 + p * 5) * (186 + ((((k4 + 256) >> 1) * 140) >> 8))) >> 8; }
 static inline int32_t baseHw(int i, int32_t p) { return (BK[i] - (BDR[i] >= 0 ? 1 : 0)) * 400 + 128 + (p >> 3); }
 static inline int32_t lenAt(int32_t L0, int32_t a, int32_t ph) {
   return (L0 * (256 + ((a * (((GROW[ph >> 8] * 240) >> 8) - 90)) >> 8))) >> 8;

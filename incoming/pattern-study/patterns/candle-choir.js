@@ -261,7 +261,7 @@ function power(s, i) {
   const ws = 192 + ((s.k3 * 112) >> 8);
   return (k * ws * s.BWK[i]) >> 8;
 }
-const meanLen = (s, p) => ((5120 + p * 5) * (218 + ((((s.k4 + 256) >> 1) * 80) >> 8))) >> 8;
+const meanLen = (s, p) => ((5120 + p * 5) * (186 + ((((s.k4 + 256) >> 1) * 140) >> 8))) >> 8;
 const baseHw = (s, i, p) => (s.BK[i] - (s.BDR[i] >= 0 ? 1 : 0)) * 400 + 128 + (p >> 3);
 const lenAt = (L0, a, ph) => (L0 * (256 + ((a * (((GROW[ph >> 8] * 240) >> 8) - 90)) >> 8))) >> 8;
 
