@@ -339,7 +339,8 @@ static void pulse(int i) {
   const bool slow = kk[i] < nA[i];
   const int d = dep[i];
   const int32_t nx = -sinq(ma[i]), ny = cosq(ma[i]);
-  const int32_t so = (sw[i] * sinq(ph[i])) >> 14;
+  // the trill comes too fast to sway: a quarter of it
+  const int32_t so = ((sw[i] * sinq(ph[i])) >> 14) >> (slow ? 0 : 2);
   const int32_t x = mx[i] + (((so >> 8) * nx) >> 6);
   const int32_t y = my[i] + (((so >> 8) * ny) >> 6);
   const int32_t r = ((slow ? 60 : 42) * DEPR[d]) >> 8;

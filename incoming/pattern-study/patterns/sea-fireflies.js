@@ -235,7 +235,8 @@ function pulse(s, i) {
   const slow = s.k[i] < s.nA[i];
   const d = s.dep[i];
   const nx = -sinq(s.a[i]), ny = cosq(s.a[i]);
-  const so = (s.sw[i] * sinq(s.ph[i])) >> 14;
+  // the trill comes too fast to sway: a quarter of it
+  const so = ((s.sw[i] * sinq(s.ph[i])) >> 14) >> (slow ? 0 : 2);
   const x = s.x[i] + (((so >> 8) * nx) >> 6);
   const y = s.y[i] + (((so >> 8) * ny) >> 6);
   const r = ((slow ? 60 : 42) * DEPR[d]) >> 8;
