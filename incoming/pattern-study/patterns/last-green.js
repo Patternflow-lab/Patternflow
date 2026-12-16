@@ -159,12 +159,18 @@ const SUN = [0, 0];
 function skyRows(s, y0, y1) {
   sunAt(s, SUN);
   const sx = SUN[0], sy = SUN[1], SKY = s.SKY;
+  // a mild autumn's air is hazy, pale and spreads the sun wide; a cold one's is clear and deep, the sun small and sharp
+  const c01 = s.c01;
+  const hz = c01 < 128 ? (128 - c01) : 0, dp = c01 > 128 ? ((c01 - 128) * 3) >> 2 : 0;
+  const rad2 = 2304 + (128 - c01) * 12;
   for (let y = y0; y < y1; y++) {
-    const r = GRAD[y * 3], g = GRAD[y * 3 + 1], b = GRAD[y * 3 + 2];
+    let r = GRAD[y * 3], g = GRAD[y * 3 + 1], b = GRAD[y * 3 + 2];
+    r += ((92 - r) * hz) >> 8; g += ((96 - g) * hz) >> 8; b += ((104 - b) * hz) >> 8;
+    r -= (r * dp) >> 8; g -= (g * dp) >> 8; b -= (b * dp) >> 8;
     const dy = ((y << 8) + 128 - sy) >> 4;
     for (let x = 0; x < W; x++) {
       const dx = ((x << 8) + 128 - sx) >> 4;
-      const u = (dx * dx + dy * dy) / 2304 | 0;
+      const u = (dx * dx + dy * dy) / rad2 | 0;
       const f = u < 256 ? FALL[u] : 0;
       const p = y * W + x, q = p * 3;
       let c0 = r + ((f * 130) >> 8), c1 = g + ((f * 100) >> 8), c2 = b + ((f * 40) >> 8);
@@ -520,7 +526,8 @@ function drawLeaf(s, k, bx, by, ang, lenq, face) {
   // the sun straight through it, more the nearer the leaf stands to the sun
   const sdx = (bx - SUN[0]) >> 4, sdy = (by - SUN[1]) >> 4;
   const su2 = (sdx * sdx + sdy * sdy) / 3136 | 0;
-  const dk = (s.cf * (150 + ((106 * (su2 < 256 ? FALL[su2] : 0)) >> 8))) >> 8;
+  const hz = s.c01 < 128 ? 128 - s.c01 : 0; // haze takes some of the sun
+  const dk = (((s.cf * (150 + ((106 * (su2 < 256 ? FALL[su2] : 0)) >> 8))) >> 8) * (256 - hz)) >> 8;
   const v = s.VAR[k], mir = s.MIR[k];
   const o = v * TS2, T = s.TEX, L = s.L, C = s.C, PAL = s.PAL, po = k * 192;
   const S = s.S;

@@ -220,12 +220,20 @@ static void sunAt(int32_t* out) {
 static void skyRows(int32_t y0, int32_t y1) {
   sunAt(SUN);
   const int32_t sx = SUN[0], sy = SUN[1];
+  const int32_t hz = c01 < 128 ? (128 - c01) : 0, dp = c01 > 128 ? ((c01 - 128) * 3) >> 2 : 0;
+  const int32_t rad2 = 2304 + (128 - c01) * 12;
   for (int32_t y = y0; y < y1; y++) {
-    const int32_t r = GRAD[y * 3], g = GRAD[y * 3 + 1], b = GRAD[y * 3 + 2];
+    int32_t r = GRAD[y * 3], g = GRAD[y * 3 + 1], b = GRAD[y * 3 + 2];
+    r += ((92 - r) * hz) >> 8;
+    g += ((96 - g) * hz) >> 8;
+    b += ((104 - b) * hz) >> 8;
+    r -= (r * dp) >> 8;
+    g -= (g * dp) >> 8;
+    b -= (b * dp) >> 8;
     const int32_t dy = ((y << 8) + 128 - sy) >> 4;
     for (int32_t x = 0; x < W; x++) {
       const int32_t dx = ((x << 8) + 128 - sx) >> 4;
-      const int32_t u = (dx * dx + dy * dy) / 2304;
+      const int32_t u = (dx * dx + dy * dy) / rad2;
       const int32_t f = u < 256 ? FALL[u] : 0;
       const int32_t pp = y * W + x, q = pp * 3;
       int32_t c0 = r + ((f * 130) >> 8), c1 = g + ((f * 100) >> 8), c2 = b + ((f * 40) >> 8);
@@ -650,7 +658,8 @@ static inline void span(int32_t v0, int32_t dv, int32_t lo, int32_t hi, int32_t&
 static void drawLeaf(int k, int32_t bx, int32_t by, int32_t ang, int32_t lenq, int32_t face) {
   const int32_t sdx = (bx - SUN[0]) >> 4, sdy = (by - SUN[1]) >> 4;
   const int32_t su2 = (sdx * sdx + sdy * sdy) / 3136;
-  const int32_t dk = (cf * (150 + ((106 * (su2 < 256 ? FALL[su2] : 0)) >> 8))) >> 8;
+  const int32_t hz = c01 < 128 ? 128 - c01 : 0;
+  const int32_t dk = (((cf * (150 + ((106 * (su2 < 256 ? FALL[su2] : 0)) >> 8))) >> 8) * (256 - hz)) >> 8;
   const int v = VAR[k];
   const bool mir = MIR[k] != 0;
   const uint16_t* const T = TEX + v * TS2;
