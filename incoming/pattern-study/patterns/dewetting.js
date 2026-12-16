@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Dewetting
 // Family:  dewet
-// Idea:    A film of oil too thin to hold itself together is drawn up a dark glass plate and pulls itself apart as it rises: holes open where dust sits and grow, each pushing the oil it clears into a rim, the rims meet in a net of ridges and the ridges break into rows of drops, every part painted in the interference colour of its own thickness, so fresh film climbs in smooth bands at the bottom while the top is a scatter of ringed beads on black.
+// Idea:    A film of oil too thin to hold itself together is drawn up a dark glass plate and pulls itself apart as it rises: holes open where dust sits and grow, each pushing the oil it clears into a rim, the rims meet in a net of ridges and the ridges break into rows of drops, every part painted in the interference colour of its own thickness, so fresh film climbs in smooth bands at the bottom while the top is a scatter of coloured beads on black.
 // Author:  patternflow-lab
 // Date:    2026-12-16
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,16 @@
 // @matrix 64x128
 // @knobs Film=-1..1, Dust=0..4, Draw=-1..1, Slip=-1..1
 //
-// Knob 1: Film. How thick the film is laid.
-// Knob 2: Dust. How many specks of dust sit on the plate.
-// Knob 3: Draw. How fast the plate is drawn up.
-// Knob 4: Slip. How freely the oil slides on the glass.
+// Knob 1: Film. How thick the coater lays the oil, from 205 nanometres at -1 through 230 at the opening to 420 at 1. Thin film is straw and dark violet and tears early, near the coater, into a net of thin gold ridges; the opening's film is blue; thick film runs in bands of magenta, gold and green, holds together longer and opens fewer holes, each ringed by the colours of the rim it pushes up.
+// Knob 2: Dust. How much dust sits on the plate, from none to a hole for every row and a half. At 0 only the odd large grain opens a hole, and the film tears by itself instead, into a lattice of small cells that ring in colour before they break; at 2 a hole opens every four or five rows; at 4 the holes crowd, stay small and leave a fine net of short ridges.
+// Knob 3: Draw. How fast the plate is drawn up, from under two LEDs a second at -1 through four at the opening to nine at 1. Drawn slowly, the film breaks just above the coater and most of the plate is drops on black; drawn fast, fresh film fills the plate and its holes have only begun to open as they leave at the top.
+// Knob 4: Slip. How freely the oil slides on the glass. At -1 it clings: holes open slowly and push up tall wide rims with broad fringes of colour. Turned up, holes race open, their rims thin and low, and past a tenth of the way their edges finger into jagged teeth and the ridges they leave are straight thin bars.
+//
+// The picture. A tall plate of dark glass rises out of a bath of oil. At the bottom the bath's meniscus is a bright lip, and above it fresh film climbs in smooth soft bands of one interference colour. Holes open in it, black, each with a bright rim of the oil it has cleared; the rims grow until they meet in a polygon net of ridges, every ridge coloured by its own thickness, and higher up the ridges thin and break into rows of beads, each bead the colour of its height, scattered on black.
+//
+// The motion. The plate climbs four LEDs a second, so everything rises and the film's whole life passes upward: laid at the bottom, torn by its holes within five to twelve seconds, a ridge net by fifteen, drops by thirty. The holes widen visibly as they rise and the net closes as they meet. Every minute or two the drive stalls for six to twelve seconds and the plate stands while its holes keep growing, so a band of the net comes out coarser. Every half minute or so the coater surges and lays a thicker band in a new colour, and now and then a grain of dust opens one hole early that grows wide before its neighbours start.
+//
+// The device twin, dewetting.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
 const W = 64, H = 128, NPX = W * H;
 const TICK = 33333; // 30 ticks a second

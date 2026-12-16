@@ -12,10 +12,14 @@
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. The plate runs 30 ticks a second and keeps
 // only a ring of 256 holes and a ring of 512 rows, each row remembering when it
-// was laid and how thick. A frame stamps every open hole into the two nearest
-// by power distance at the LEDs its rim reaches, then gives each LED its
-// thickness from those two, gathers the old film into at most 320 drops and
-// looks the colour up in a 1024-entry interference table. No libm call runs
+// was laid and how thick. A frame works out a quarter of the rows, a third or
+// a half when the plate runs fast, and keeps the rest from the frames before.
+// In each row it works out, every open hole is stamped into the two nearest by
+// power distance along the chord its rim reaches, and each LED takes its
+// thickness from those two. The old film at the top is gathered into at most
+// 320 drops, and every colour is looked up in a 1024-entry interference table.
+// Opening frame 7.5 ms on the board by study.ts, 9.4 ms at the dearest of the
+// knob extremes, Dust at 4. No libm call runs
 // after setup(), nothing is allocated after it, and the per-LED and per-hole
 // arrays come from PFMem.
 
