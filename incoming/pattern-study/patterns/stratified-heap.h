@@ -361,7 +361,7 @@ static void tick() {
   // the gate
   const int32_t q = k4;
   const int32_t hon = (q > 0 ? 29696 - ((q * 9216) >> 8) : 29696 - ((q * 1024) >> 8)) - hv;
-  const int32_t hoff = hon - (q > 0 ? 15360 - ((q * 14848) >> 8) : 15360) - dh;
+  const int32_t hoff = hon - (q > 0 ? 7168 - ((q * 6656) >> 8) : 7168 - ((q * 8192) >> 8)) - dh;
   const int32_t mh = maxTop();
   if (!dr && mh >= hon) {
     dr = 1;

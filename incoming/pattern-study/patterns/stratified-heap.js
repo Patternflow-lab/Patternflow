@@ -301,7 +301,7 @@ function tick(s) {
   // the gate
   const q = s.k4;
   const hon = (q > 0 ? 29696 - ((q * 9216) >> 8) : 29696 - ((q * 1024) >> 8)) - s.hv;
-  const hoff = hon - (q > 0 ? 15360 - ((q * 14848) >> 8) : 15360) - s.dh;
+  const hoff = hon - (q > 0 ? 7168 - ((q * 6656) >> 8) : 7168 - ((q * 8192) >> 8)) - s.dh;
   const mh = maxTop(s);
   if (!s.dr && mh >= hon) {
     s.dr = 1;
