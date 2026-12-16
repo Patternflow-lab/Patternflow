@@ -13,7 +13,7 @@
 // JavaScript builds the same ones. The fountain runs 60 ticks a second. A
 // tick reads the score for eleven nozzles, launches one parcel from each open
 // one, and moves every parcel in flight, up to 2816 of them, with two adds
-// and a shift each. Every fourth tick the spray leaves some of itself in a
+// and a shift each. Every eighth tick the spray leaves some of itself in a
 // half-resolution mist grid, and the grid is blurred once and shifted with
 // the wind. A frame copies the mist, spreads each parcel of spray over four
 // cells of it and lays in eight clouds, then spreads that grid to the LEDs
@@ -558,7 +558,7 @@ static void tick() {
     const int q0 = (iy * CW + ix) * 3, q1 = q0 + CW * 3;
     const int32_t* const sc = SC + j * 3;
     for (int ch = 0; ch < 3; ch++) {
-      const int32_t v = (sc[ch] * A) >> 8;
+      const int32_t v = (sc[ch] * A) >> 9;
       if (r0) {
         if (c0) mi[q0 + ch] += (v * w00) >> 8;
         if (c1) mi[q0 + 3 + ch] += (v * w10) >> 8;
@@ -684,7 +684,7 @@ void draw() {
     const int q0 = (iy * CW + ix) * 3, q1 = q0 + CW * 3;
     const int32_t* const sc = SC + j * 3;
     for (int ch = 0; ch < 3; ch++) {
-      const int32_t v = (sc[ch] * A) >> 6;
+      const int32_t v = (sc[ch] * A) >> 8;
       if (r0) {
         if (c0) cb[q0 + ch] += (v * w00) >> 8;
         if (c1) cb[q0 + 3 + ch] += (v * w10) >> 8;

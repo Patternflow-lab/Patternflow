@@ -399,7 +399,7 @@ function tick(s) {
     const c0 = ix >= 0 && ix < CW, c1 = ix + 1 >= 0 && ix + 1 < CW;
     const q0 = (iy * CW + ix) * 3, q1 = q0 + CW * 3;
     for (let ch = 0; ch < 3; ch++) {
-      const v = (SC[j * 3 + ch] * A) >> 8;
+      const v = (SC[j * 3 + ch] * A) >> 9;
       if (r0) {
         if (c0) MI[q0 + ch] += (v * w00) >> 8;
         if (c1) MI[q0 + 3 + ch] += (v * w10) >> 8;
@@ -502,7 +502,7 @@ export function draw(display, params) {
     const c0 = ix >= 0 && ix < CW, c1 = ix + 1 >= 0 && ix + 1 < CW;
     const q0 = (iy * CW + ix) * 3, q1 = q0 + CW * 3;
     for (let ch = 0; ch < 3; ch++) {
-      const v = (SC[j * 3 + ch] * A) >> 6;
+      const v = (SC[j * 3 + ch] * A) >> 8;
       if (r0) {
         if (c0) CB[q0 + ch] += (v * w00) >> 8;
         if (c1) CB[q0 + 3 + ch] += (v * w10) >> 8;
