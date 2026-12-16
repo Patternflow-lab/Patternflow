@@ -206,7 +206,13 @@ function flameTable(s) {
 // a fresh bundle in slot i, about to be lit
 function freshBundle(s, i) {
   const old = s.BCOL[i];
-  s.BK[i] = s.nb <= 3 ? 3 + rndi(s, 3) : s.nb === 4 ? 3 + rndi(s, 2) : 2 + rndi(s, 2);
+  // the table keeps about the same number of candles alight: a fresh bundle makes up what the others lack
+  const lo = s.nb <= 4 ? 3 : 2, hi = s.nb <= 3 ? 5 : s.nb === 4 ? 4 : 3;
+  const per = s.nb <= 3 ? 8 : s.nb === 4 ? 7 : 5; // candles a bundle, in halves
+  let others = 0, m = 0;
+  for (let j = 0; j < s.nb; j++) if (j !== i && s.BK[j] > 0) { others += s.BK[j]; m++; }
+  let k = (per * (m + 1) - 2 * others + 2 * rndi(s, 3) - 1) >> 1;
+  s.BK[i] = k < lo ? lo : k > hi ? hi : k;
   let c = rndi(s, 3);
   if (c >= old) c++;
   s.BCOL[i] = c;

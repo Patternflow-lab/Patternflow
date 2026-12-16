@@ -225,7 +225,17 @@ static void flameTable() {
 // a fresh bundle in slot i, about to be lit
 static void freshBundle(int i) {
   const int32_t old = BCOL[i];
-  BK[i] = nb <= 3 ? 3 + rndi(3) : nb == 4 ? 3 + rndi(2) : 2 + rndi(2);
+  // the table keeps about the same number of candles alight: a fresh bundle makes up what the others lack
+  const int32_t lo = nb <= 4 ? 3 : 2, hi = nb <= 3 ? 5 : nb == 4 ? 4 : 3;
+  const int32_t per = nb <= 3 ? 8 : nb == 4 ? 7 : 5;  // candles a bundle, in halves
+  int32_t others = 0, m = 0;
+  for (int j = 0; j < nb; j++)
+    if (j != i && BK[j] > 0) {
+      others += BK[j];
+      m++;
+    }
+  const int32_t k = (per * (m + 1) - 2 * others + 2 * rndi(3) - 1) >> 1;
+  BK[i] = k < lo ? lo : k > hi ? hi : k;
   int32_t c = rndi(3);
   if (c >= old) c++;
   BCOL[i] = c;
