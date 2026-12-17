@@ -71,8 +71,8 @@ static int16_t DK[257], TG[257];
 static int16_t HALO[411];
 static int16_t SKT4[H], SKB[H * 3];
 
-static int16_t* buf = nullptr;  // the light, 64 x 128 x 3, from PFMem
-static int16_t* sky = nullptr;  // the sky as it stands at phase skyP, the same size, from PFMem
+static uint8_t* buf = nullptr;  // the light, 64 x 128 x 3, from PFMem
+static uint8_t* sky = nullptr;  // the sky as it stands at phase skyP, the same size, from PFMem
 static int32_t skyP = -1;
 
 static int init = 0;
@@ -90,7 +90,9 @@ static int32_t NV[NS * NN], NSD[NS * NN], NR[NS * NN], NZ[NS * NN], NTH[NS * NN]
 static int32_t MX[NM], MY[NM], MVX[NM], MVY[NM], MST[NM], MTG[NM], MTM[NM], MVS[NM], MW[NM];
 static int32_t FX[NS * NN], FY[NS * NN];
 static int32_t EDR[128], IRE[128], R2E[128];
-static int32_t EA[17], RA[17], IA[17];
+static int32_t EA[17], RA[17], IA[17], FB[17];
+// (1 << 24) / max(i * i, 16), the division the outline makes 128 times a wilting flower
+static int32_t RQ[257];
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -155,6 +157,7 @@ static void consts() {
   RCP[0] = 65536;
   for (int i = 1; i <= 640; i++) RCP[i] = 65536 / i;
   for (int i = 0; i < 1024; i++) SQT[i] = (int16_t)isqrt(i * 1024);
+  for (int i = 0; i <= 256; i++) RQ[i] = (1 << 24) / (i * i > 16 ? i * i : 16);
   for (int t = 0; t <= 256; t++) {
     const int32_t lf = t < 85 ? (t * 256) / 85 : ((256 - t) * 256) / 171;
     PRF[t] = (int16_t)isqrt(lf * 256);
@@ -477,6 +480,7 @@ static void tick() {
       GA = (GA * 247) >> 8;
   }
   const int32_t life = lifeOf(), wt = wiltOf();
+  const int32_t cap = n <= 2 ? 4 : n <= 4 ? 3 : 2;
   for (int i = 0; i < n; i++) {
     if (SX[i] != SXT[i]) {
       const int32_t d = SXT[i] - SX[i];
@@ -493,15 +497,22 @@ static void tick() {
       if (SQ[i] <= 0) freshSpike(i, 0);
       continue;
     }
+    // a spike carries only a few flowers at a time; a bud past that waits for one to wilt, or aborts
+    int32_t held = 0;
+    for (int k = 0; k < NN; k++) {
+      const int32_t st = NST[i * NN + k];
+      if (st == OPENING || st == OPEN || st == WILTING) held++;
+    }
     for (int k = 0; k < NN; k++) {
       const int j = i * NN + k;
       const int32_t st = NST[j];
       if (NNOD[j] > 0) NNOD[j] -= 8;
       if (st == BUD) {
-        if (SST[i] == 1 && k >= SF[i] && k < SF[i] + SR[i] && D > 0 && G >= thresh(NR[j])) {
+        if (SST[i] == 1 && k >= SF[i] && k < SF[i] + SR[i] && D > 0 && held < cap && G >= thresh(NR[j])) {
           NST[j] = OPENING;
           NQ[j] = 0;
           NON[j] = NC;
+          held++;
         }
       } else if (st == OPENING) {
         if (++NQ[j] >= OPN) {
@@ -575,8 +586,8 @@ static void reset() {
 
 void setup() {
   consts();
-  if (!buf) buf = (int16_t*)PFMem::alloc((size_t)W * H * 3 * sizeof(int16_t));
-  if (!sky) sky = (int16_t*)PFMem::alloc((size_t)W * H * 3 * sizeof(int16_t));
+  if (!buf) buf = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (!sky) sky = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   skyP = -1;
   init = 0;
   acc = 0;
@@ -677,26 +688,30 @@ static void blade(int32_t bx, int32_t by, int32_t ux, int32_t uy, int32_t L, int
       if (ea > xa) xa = ea;
       if (eb < xb) xb = eb;
     }
-    for (int32_t x = xa; x <= xb; x++) {
-      const int32_t rx = (x << 8) + 128 - bx;
-      const int32_t t = (rx * ux + ry * uy) >> 8;
-      if (t < 0 || t > L) continue;
-      int32_t d = (rx * uy - ry * ux) >> 8;
+    if (xa > xb) continue;
+    // along the row the two products step by a constant, the same sums the JavaScript multiplies out
+    const int32_t rx0 = (xa << 8) + 128 - bx;
+    int32_t T = rx0 * ux + ry * uy, Dn = rx0 * uy - ry * ux;
+    const int32_t sT = ux << 8, sD = uy << 8;
+    uint8_t* o = buf + (y * W + xa) * 3;
+    for (int32_t x = xa; x <= xb; x++, T += sT, Dn += sD, o += 3) {
+      const int32_t t = T >> 8;
+      if ((uint32_t)t > (uint32_t)L) continue;
+      int32_t d = Dn >> 8;
       if (d < 0) d = -d;
       const int32_t hw = (wm * PRF[pb + ((t * iL) >> 16)]) >> 8;
       int32_t c = hw - d + 128;
       if (c <= 0) continue;
       if (c > 256) c = 256;
       c = (c * a) >> 8;
-      int16_t* o = buf + (y * W + x) * 3;
       if (t < tt) {
-        o[0] = (int16_t)(o[0] + (((r - o[0]) * c) >> 8));
-        o[1] = (int16_t)(o[1] + (((g - o[1]) * c) >> 8));
-        o[2] = (int16_t)(o[2] + (((b - o[2]) * c) >> 8));
+        o[0] = (uint8_t)(o[0] + (((r - o[0]) * c) >> 8));
+        o[1] = (uint8_t)(o[1] + (((g - o[1]) * c) >> 8));
+        o[2] = (uint8_t)(o[2] + (((b - o[2]) * c) >> 8));
       } else {
-        o[0] = (int16_t)(o[0] + (((r2 - o[0]) * c) >> 8));
-        o[1] = (int16_t)(o[1] + (((g2 - o[1]) * c) >> 8));
-        o[2] = (int16_t)(o[2] + (((b2 - o[2]) * c) >> 8));
+        o[0] = (uint8_t)(o[0] + (((r2 - o[0]) * c) >> 8));
+        o[1] = (uint8_t)(o[1] + (((g2 - o[1]) * c) >> 8));
+        o[2] = (uint8_t)(o[2] + (((b2 - o[2]) * c) >> 8));
       }
     }
   }
@@ -711,8 +726,10 @@ static void corolla(int32_t cx, int32_t cy, int32_t R, int32_t ix, int32_t is, i
   bd = 100 + (((bd - 100) * o) >> 8);
   bd = bd + (((128 - bd) * w) >> 8);
   int32_t rmax = 0;
-  const int n17 = w > 0 ? 0 : 17;
-  for (int ap = 0; ap < n17; ap++) {
+  const bool n17 = w <= 0;
+  // the outline repeats every 32 directions, so its 17 distinct values are worked once; a wilting flower adds
+  // a hash per direction on top of them
+  for (int ap = 0; ap < 17; ap++) {
     int32_t f = 256;
     if (ap < 3)
       f -= (nd * (3 - ap) * (3 - ap)) / 9;
@@ -720,39 +737,33 @@ static void corolla(int32_t cx, int32_t cy, int32_t R, int32_t ix, int32_t is, i
       const int32_t e = ap - 8;
       f -= ((256 - bd) * e * e) >> 6;
     }
+    FB[ap] = f;
+    if (!n17) continue;
     const int32_t re = (R * f) >> 8;
     EA[ap] = re;
     const int32_t re4 = re >> 4;
     const int32_t r2 = re4 * re4;
     RA[ap] = r2 > 16 ? r2 : 16;
-    IA[ap] = (1 << 24) / RA[ap];
+    const int32_t a4 = re4 < 0 ? -re4 : re4;
+    IA[ap] = a4 <= 256 ? RQ[a4] : (1 << 24) / RA[ap];
     if (re > rmax) rmax = re;
   }
-  for (int32_t a = 0; a < 128; a++) {
-    const int32_t ps = ((a - th) & 31) - 16;
-    const int32_t ap = ps < 0 ? -ps : ps;
-    if (n17) {
-      EDR[a] = EA[ap];
-      R2E[a] = RA[ap];
-      IRE[a] = IA[ap];
-      continue;
+  // an open flower reads the 17 values by its petal angle; a wilting one gets its own 128
+  if (!n17)
+    for (int32_t a = 0; a < 128; a++) {
+      const int32_t ps = ((a - th) & 31) - 16;
+      const int32_t ap = ps < 0 ? -ps : ps;
+      const int32_t f = FB[ap] - ((w * hash8(a * 7 + seed)) >> 9);
+      const int32_t re = (R * f) >> 8;
+      EDR[a] = re;
+      const int32_t re4 = re >> 4;
+      const int32_t r2 = re4 * re4;
+      R2E[a] = r2 > 16 ? r2 : 16;
+      const int32_t a4 = re4 < 0 ? -re4 : re4;
+      IRE[a] = a4 <= 256 ? RQ[a4] : (1 << 24) / R2E[a];
+      if (re > rmax) rmax = re;
     }
-    int32_t f = 256;
-    if (ap < 3)
-      f -= (nd * (3 - ap) * (3 - ap)) / 9;
-    else if (ap > 8) {
-      const int32_t e = ap - 8;
-      f -= ((256 - bd) * e * e) >> 6;
-    }
-    f -= (w * hash8(a * 7 + seed)) >> 9;
-    const int32_t re = (R * f) >> 8;
-    EDR[a] = re;
-    const int32_t re4 = re >> 4;
-    const int32_t r2 = re4 * re4;
-    R2E[a] = r2 > 16 ? r2 : 16;
-    IRE[a] = (1 << 24) / R2E[a];
-    if (re > rmax) rmax = re;
-  }
+  const int32_t *pE = n17 ? EA : EDR, *pR = n17 ? RA : R2E, *pI = n17 ? IA : IRE;
   const int32_t isu = (is * (256 + ((cup * 300) >> 8))) >> 8, isd = (is * (256 - ((cup * 100) >> 8))) >> 8;
   const int32_t RB = (rmax + 256) >> 4, RB2 = RB * RB;
   const int32_t R4 = R >> 4, IR = (1 << 24) / (R4 * R4 > 16 ? R4 * R4 : 16);
@@ -776,6 +787,20 @@ static void corolla(int32_t cx, int32_t cy, int32_t R, int32_t ix, int32_t is, i
     }
   }
   const int32_t shade = 256 - ((cup * 120) >> 8);
+  // the halo alone, for a pixel the petals cannot reach
+  auto halo = [&](uint8_t* o3, int32_t dx, int32_t dyr) {
+    const int32_t r2g = (dx >> 4) * (dx >> 4) + dyr * dyr;
+    const int32_t qg = (r2g * IR) >> 16;
+    if (qg >= 1024) return;
+    const int32_t ug = SQT[qg >> 2];
+    if (ug >= 410) return;
+    const int32_t hv = (HALO[ug] * glow) >> 8;
+    // the light adds up but saturates here, so every value stays a byte
+    const int32_t hr = o3[0] + ((hv * 220) >> 8), hg = o3[1] + ((hv * 190) >> 8), hb = o3[2] + ((hv * 70) >> 8);
+    o3[0] = (uint8_t)(hr > 255 ? 255 : hr);
+    o3[1] = (uint8_t)(hg > 255 ? 255 : hg);
+    o3[2] = (uint8_t)(hb > 255 ? 255 : hb);
+  };
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = (y << 8) + 128 - cy;
     const int32_t ly = (dy * (dy < 0 ? isu : isd)) >> 12;
@@ -783,6 +808,12 @@ static void corolla(int32_t cx, int32_t cy, int32_t R, int32_t ix, int32_t is, i
     int32_t hx = -1;
     const int32_t pl = RB2 - ly * ly;
     if (pl >= 0) hx = ((isqrt(pl) + 2) << 12) / ix + 16;
+    // the petals reach no further than hx; past it only the halo is left to draw
+    int32_t px0 = 1, px1 = 0;
+    if (hx >= 0) {
+      px0 = (cx - hx - 256) >> 8;
+      px1 = (cx + hx + 256) >> 8;
+    }
     const int32_t hl = HQ2 - dyr * dyr;
     if (hl > 0) {
       const int32_t hh = (isqrt(hl) + 2) << 4;
@@ -792,65 +823,70 @@ static void corolla(int32_t cx, int32_t cy, int32_t R, int32_t ix, int32_t is, i
     int32_t x0 = (cx - hx - 256) >> 8, x1 = (cx + hx + 256) >> 8;
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
-    for (int32_t x = x0; x <= x1; x++) {
+    uint8_t* row = buf + y * W * 3;
+    if (px0 < x0) px0 = x0;
+    if (px1 > x1) px1 = x1;
+    if (px0 > px1) {
+      px0 = x1 + 1;
+      px1 = x1;
+    }
+    if (glow > 0)
+      for (int32_t x = x0; x < px0; x++) halo(row + x * 3, (x << 8) + 128 - cx, dyr);
+    for (int32_t x = px0; x <= px1; x++) {
       const int32_t dx = (x << 8) + 128 - cx;
       const int32_t lx = (dx * ix) >> 12;
       const int32_t r2 = lx * lx + ly * ly;
-      int16_t* o3 = buf + (y * W + x) * 3;
-      const int32_t a = r2 <= RB2 ? bin128(lx, ly) : 0;
-      const int32_t q = r2 <= RB2 && r2 < R2E[a] * 4 ? (r2 * IRE[a]) >> 16 : 1024;
-      if (q < 1024) {
-        const int32_t u = SQT[q >> 2];
-        int32_t c = (((256 - u) * EDR[a]) >> 8) + 128;
-        if (c > 0) {
-          if (c > 256) c = 256;
-          c = (c * al) >> 8;
-          const int32_t ps = ((a - th) & 31) - 16;
-          const int32_t ap = ps < 0 ? -ps : ps;
-          int32_t lr = pr, lg = pg, lb = pb;
-          if (u < 100) {
-            const int32_t t = 100 - u;
-            lr -= (t * 70) / 100;
-            lg -= (t * 24) / 100;
-            lb -= (t * 60) / 100;
-          } else if (u > 150) {
-            const int32_t t = u - 150;
-            lg += (t * 18) >> 7;
-            lb += (t * 70) >> 7;
+      uint8_t* o3 = row + x * 3;
+      if (r2 <= RB2) {
+        const int32_t a = bin128(lx, ly);
+        const int32_t ps = ((a - th) & 31) - 16;
+        const int32_t ap = ps < 0 ? -ps : ps;
+        const int32_t id = n17 ? ap : a;
+        const int32_t q = r2 < pR[id] * 4 ? (r2 * pI[id]) >> 16 : 1024;
+        if (q < 1024) {
+          const int32_t u = SQT[q >> 2];
+          int32_t c = (((256 - u) * pE[id]) >> 8) + 128;
+          if (c > 0) {
+            if (c > 256) c = 256;
+            c = (c * al) >> 8;
+            int32_t lr = pr, lg = pg, lb = pb;
+            if (u < 100) {
+              const int32_t t = 100 - u;
+              lr -= (t * 70) / 100;
+              lg -= (t * 24) / 100;
+              lb -= (t * 60) / 100;
+            } else if (u > 150) {
+              const int32_t t = u - 150;
+              lg += (t * 18) >> 7;
+              lb += (t * 70) >> 7;
+            }
+            int32_t k = 256;
+            if (ap > 10) k -= (ap - 10) * 16;
+            if (u > 215) k -= (u - 215) * 2;
+            if (o < 256 && ps < 0) k -= ((256 - o) * 60) >> 8;
+            if (cup > 0 && ly > 0) {
+              k = (k * shade) >> 8;
+              if (u > 210) k += ((u - 210) * cup) >> 6;
+            }
+            if (refl > 0) k -= (refl * (u > 128 ? 0 : 128 - u)) >> 9;
+            lr = (lr * k) >> 8;
+            lg = (lg * k) >> 8;
+            lb = (lb * k) >> 8;
+            // past the edge k goes below zero, and the fringe darkens to black, no further
+            lr = lr > 255 ? 255 : lr < 0 ? 0 : lr;
+            lg = lg > 255 ? 255 : lg < 0 ? 0 : lg;
+            lb = lb > 255 ? 255 : lb < 0 ? 0 : lb;
+            o3[0] = (uint8_t)(o3[0] + (((lr - o3[0]) * c) >> 8));
+            o3[1] = (uint8_t)(o3[1] + (((lg - o3[1]) * c) >> 8));
+            o3[2] = (uint8_t)(o3[2] + (((lb - o3[2]) * c) >> 8));
+            if (c >= 250) continue;
           }
-          int32_t k = 256;
-          if (ap > 10) k -= (ap - 10) * 16;
-          if (u > 215) k -= (u - 215) * 2;
-          if (o < 256 && ps < 0) k -= ((256 - o) * 60) >> 8;
-          if (cup > 0 && ly > 0) {
-            k = (k * shade) >> 8;
-            if (u > 210) k += ((u - 210) * cup) >> 6;
-          }
-          if (refl > 0) k -= (refl * (u > 128 ? 0 : 128 - u)) >> 9;
-          lr = (lr * k) >> 8;
-          lg = (lg * k) >> 8;
-          lb = (lb * k) >> 8;
-          if (lr > 255) lr = 255;
-          if (lg > 255) lg = 255;
-          if (lb > 255) lb = 255;
-          o3[0] = (int16_t)(o3[0] + (((lr - o3[0]) * c) >> 8));
-          o3[1] = (int16_t)(o3[1] + (((lg - o3[1]) * c) >> 8));
-          o3[2] = (int16_t)(o3[2] + (((lb - o3[2]) * c) >> 8));
-          if (c >= 250) continue;
         }
       }
-      if (glow > 0) {
-        const int32_t r2g = (dx >> 4) * (dx >> 4) + dyr * dyr;
-        const int32_t qg = (r2g * IR) >> 16;
-        if (qg >= 1024) continue;
-        const int32_t ug = SQT[qg >> 2];
-        if (ug >= 410) continue;
-        const int32_t hv = (HALO[ug] * glow) >> 8;
-        o3[0] = (int16_t)(o3[0] + ((hv * 220) >> 8));
-        o3[1] = (int16_t)(o3[1] + ((hv * 190) >> 8));
-        o3[2] = (int16_t)(o3[2] + ((hv * 70) >> 8));
-      }
+      if (glow > 0) halo(o3, dx, dyr);
     }
+    if (glow > 0)
+      for (int32_t x = px1 + 1; x <= x1; x++) halo(row + x * 3, (x << 8) + 128 - cx, dyr);
   }
 }
 
@@ -942,14 +978,14 @@ void draw() {
       const int32_t gl = ((L * (40 + ((wx * 216) >> 8))) >> 8) + ((nres * wx) >> 8);
       for (int32_t y = 0; y < H; y++) {
         const int32_t g4 = (gl * SKT4[y]) >> 8;
-        int16_t* o = sky + (y * W + x) * 3;
-        o[0] = (int16_t)(SKB[y * 3] + ((L * 8) >> 8) + ((g4 * (hr - 8)) >> 8));
-        o[1] = (int16_t)(SKB[y * 3 + 1] + ((L * 14) >> 8) + ((g4 * (hg - 14)) >> 8));
-        o[2] = (int16_t)(SKB[y * 3 + 2] + ((L * 34) >> 8) + ((g4 * (hb - 34)) >> 8));
+        uint8_t* o = sky + (y * W + x) * 3;
+        o[0] = (uint8_t)(SKB[y * 3] + ((L * 8) >> 8) + ((g4 * (hr - 8)) >> 8));
+        o[1] = (uint8_t)(SKB[y * 3 + 1] + ((L * 14) >> 8) + ((g4 * (hg - 14)) >> 8));
+        o[2] = (uint8_t)(SKB[y * 3 + 2] + ((L * 34) >> 8) + ((g4 * (hb - 34)) >> 8));
       }
     }
   }
-  memcpy(buf, sky, (size_t)W * H * 3 * sizeof(int16_t));
+  memcpy(buf, sky, (size_t)W * H * 3);
   int order[8] = {0, 0, 0, 0, 0, 0, 0, 0};
   for (int i = 0; i < n; i++) order[i] = i;
   for (int a = 1; a < n; a++) {
@@ -984,14 +1020,16 @@ void draw() {
         if (c <= 0) continue;
         if (c > 256) c = 256;
         c = (c * al) >> 8;
-        int16_t* o = buf + (y * W + x) * 3;
-        o[0] = (int16_t)(o[0] + (((sr - o[0]) * c) >> 8));
-        o[1] = (int16_t)(o[1] + (((sg - o[1]) * c) >> 8));
-        o[2] = (int16_t)(o[2] + (((sb - o[2]) * c) >> 8));
+        uint8_t* o = buf + (y * W + x) * 3;
+        o[0] = (uint8_t)(o[0] + (((sr - o[0]) * c) >> 8));
+        o[1] = (uint8_t)(o[1] + (((sg - o[1]) * c) >> 8));
+        o[2] = (uint8_t)(o[2] + (((sb - o[2]) * c) >> 8));
       }
     }
     const int32_t grow = SST[i] == 0 ? SQ[i] : 256;
-    for (int l = 0; l < NL; l++) {
+    // in a crowd the upper leaves are lost among the other stalks, and left out
+    const int nl = n > 4 ? NL - 3 : NL;
+    for (int l = 0; l < nl; l++) {
       const int j = i * NL + l;
       const int32_t v = LV[j];
       if (v > grow) continue;
@@ -1053,15 +1091,15 @@ void draw() {
       const int32_t y = GY + 1 - d;
       const int32_t xx = x + ((lean * d) >> 2);
       if (xx < 0 || xx >= W) continue;
-      int16_t* o = buf + (y * W + xx) * 3;
-      o[0] = (int16_t)((o[0] * 40) >> 8);
-      o[1] = (int16_t)((o[1] * 48) >> 8);
-      o[2] = (int16_t)((o[2] * 52) >> 8);
+      uint8_t* o = buf + (y * W + xx) * 3;
+      o[0] = (uint8_t)((o[0] * 40) >> 8);
+      o[1] = (uint8_t)((o[1] * 48) >> 8);
+      o[2] = (uint8_t)((o[2] * 52) >> 8);
     }
   }
   for (int32_t y = GY + 2; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
-      int16_t* o = buf + (y * W + x) * 3;
+      uint8_t* o = buf + (y * W + x) * 3;
       o[0] = 3;
       o[1] = 4;
       o[2] = 6;
@@ -1081,20 +1119,18 @@ void draw() {
         const int32_t e = (((dx * dx) >> 8) * 256) / 5166 + (((dy * dy) >> 8) * 256) / 425;
         if (e >= 256) continue;
         const int32_t c = ((256 - e) * wa) >> 8;
-        int16_t* o = buf + (y * W + x) * 3;
-        o[0] = (int16_t)(o[0] + (((92 - o[0]) * c) >> 8));
-        o[1] = (int16_t)(o[1] + (((82 - o[1]) * c) >> 8));
-        o[2] = (int16_t)(o[2] + (((70 - o[2]) * c) >> 8));
+        uint8_t* o = buf + (y * W + x) * 3;
+        o[0] = (uint8_t)(o[0] + (((92 - o[0]) * c) >> 8));
+        o[1] = (uint8_t)(o[1] + (((82 - o[1]) * c) >> 8));
+        o[2] = (uint8_t)(o[2] + (((70 - o[2]) * c) >> 8));
       }
     }
     blade(mx - dir * 400, my + (hov ? 200 : 0), dir * 236, hov ? -100 : -40, 900, 170, 2, 64, 52, 42, 256);
   }
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
-      const int16_t* o = buf + (y * W + x) * 3;
-      const int32_t r = o[0], g = o[1], b = o[2];
-      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r < 0 ? 0 : r), (uint8_t)(g > 255 ? 255 : g < 0 ? 0 : g),
-                         (uint8_t)(b > 255 ? 255 : b < 0 ? 0 : b));
+      const uint8_t* o = buf + (y * W + x) * 3;
+      PFCanvas::setPixel(x, y, o[0], o[1], o[2]);
     }
   PFCanvas::present();
 }

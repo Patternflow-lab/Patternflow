@@ -413,6 +413,7 @@ function tick(s) {
     else if (s.GS > 700) s.GA = (s.GA * 247) >> 8;
   }
   const life = lifeOf(s), wt = wiltOf(s);
+  const cap = s.n <= 2 ? 4 : s.n <= 4 ? 3 : 2;
   for (let i = 0; i < s.n; i++) {
     // glide to its slot
     if (s.SX[i] !== s.SXT[i]) {
@@ -421,28 +422,30 @@ function tick(s) {
     }
     if (s.SST[i] === 0) { s.SQ[i] += ((256 / GRT) | 0) + 1; if (s.SQ[i] >= 256) { s.SQ[i] = 256; s.SST[i] = 1; } }
     else if (s.SST[i] === 2) { s.SQ[i] -= ((256 / FDT) | 0) + 1; if (s.SQ[i] <= 0) freshSpike(s, i); continue; }
-    let busy = 0;
+    // a spike carries only a few flowers at a time; a bud past that waits for one to wilt, or aborts
+    let held = 0;
+    for (let k = 0; k < NN; k++) {
+      const st = s.NST[i * NN + k];
+      if (st === OPENING || st === OPEN || st === WILTING) held++;
+    }
     for (let k = 0; k < NN; k++) {
       const j = i * NN + k;
       const st = s.NST[j];
       if (s.NNOD[j] > 0) s.NNOD[j] -= 8;
       if (st === BUD) {
-        if (s.SST[i] === 1 && k >= s.SF[i] && k < s.SF[i] + s.SR[i] && D > 0 && G >= thresh(s, s.NR[j])) {
+        if (s.SST[i] === 1 && k >= s.SF[i] && k < s.SF[i] + s.SR[i] && D > 0 && held < cap && G >= thresh(s, s.NR[j])) {
           s.NST[j] = OPENING;
           s.NQ[j] = 0;
           s.NON[j] = s.NC;
+          held++;
         }
       } else if (st === OPENING) {
-        busy = 1;
         if (++s.NQ[j] >= OPN) { s.NST[j] = OPEN; s.NA[j] = 0; }
       } else if (st === OPEN) {
-        busy = 1;
         if (++s.NA[j] >= life) { s.NST[j] = WILTING; s.NQ[j] = 0; }
       } else if (st === WILTING) {
-        busy = 1;
         if (++s.NQ[j] >= wt) { s.NST[j] = FALLING; s.NQ[j] = 0; }
       } else if (st === FALLING) {
-        busy = 1;
         if (++s.NQ[j] >= FTK) s.NST[j] = POD;
       }
     }
@@ -687,9 +690,10 @@ function corolla(s, buf, cx, cy, R, ix, is, th, o, w, glow, al, seed) {
           }
           if (refl > 0) k -= ((refl * (u > 128 ? 0 : 128 - u)) >> 9);
           lr = (lr * k) >> 8; lg = (lg * k) >> 8; lb = (lb * k) >> 8;
-          if (lr > 255) lr = 255;
-          if (lg > 255) lg = 255;
-          if (lb > 255) lb = 255;
+          // past the edge k goes below zero, and the fringe darkens to black, no further
+          lr = lr > 255 ? 255 : lr < 0 ? 0 : lr;
+          lg = lg > 255 ? 255 : lg < 0 ? 0 : lg;
+          lb = lb > 255 ? 255 : lb < 0 ? 0 : lb;
           buf[o3] += ((lr - buf[o3]) * c) >> 8;
           buf[o3 + 1] += ((lg - buf[o3 + 1]) * c) >> 8;
           buf[o3 + 2] += ((lb - buf[o3 + 2]) * c) >> 8;
@@ -703,9 +707,11 @@ function corolla(s, buf, cx, cy, R, ix, is, th, o, w, glow, al, seed) {
         const ug = SQT[qg >> 2];
         if (ug >= 410) continue;
         const hv = (HALO[ug] * glow) >> 8;
-        buf[o3] += (hv * 220) >> 8;
-        buf[o3 + 1] += (hv * 190) >> 8;
-        buf[o3 + 2] += (hv * 70) >> 8;
+        // the light adds up but saturates here, so every value stays a byte
+        const hr = buf[o3] + ((hv * 220) >> 8), hg = buf[o3 + 1] + ((hv * 190) >> 8), hb = buf[o3 + 2] + ((hv * 70) >> 8);
+        buf[o3] = hr > 255 ? 255 : hr;
+        buf[o3 + 1] = hg > 255 ? 255 : hg;
+        buf[o3 + 2] = hb > 255 ? 255 : hb;
       }
     }
   }
@@ -841,7 +847,9 @@ export function draw(display, params) {
     }
     // the leaves below the flowers
     const grow = s.SST[i] === 0 ? s.SQ[i] : 256;
-    for (let l = 0; l < NL; l++) {
+    // in a crowd the upper leaves are lost among the other stalks, and left out
+    const nl = s.n > 4 ? NL - 3 : NL;
+    for (let l = 0; l < nl; l++) {
       const j = i * NL + l;
       const v = s.LV[j];
       if (v > grow) continue;
@@ -939,7 +947,6 @@ export function draw(display, params) {
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const o = (y * W + x) * 3;
-    const r = buf[o], g = buf[o + 1], b = buf[o + 2];
-    display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, g > 255 ? 255 : g < 0 ? 0 : g, b > 255 ? 255 : b < 0 ? 0 : b);
+    display.setPixel(x, y, buf[o], buf[o + 1], buf[o + 2]);
   }
 }
