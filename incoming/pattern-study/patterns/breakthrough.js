@@ -51,7 +51,7 @@ const PREWARM = 2250;        // 75 s of ticks before the first frame
 const BANDH = [64, 44, 32, 25, 20];
 const QMAX = 2048;
 const H0 = 853;              // hue of the founders, of 1536: ice blue
-const HSTEP = 230;           // hue step per level of resistance
+const HSTEP = 120;           // hue step per level of resistance
 const THB = 22000;           // the plain colonisation threshold
 const VIEW_FRONT = 34;       // the highest colony sits this far down the panel
 
@@ -86,7 +86,7 @@ const BRT = new Int32Array(256);
   const w0 = [210, 140, 86, 48, 22, 8];
   for (let a = 0; a < 256; a++) {
     WB[a] = a < 6 ? w0[a] : 0;
-    BRT[a] = a <= 4 ? 240 : 240 - Math.floor(((a - 4) * 144) / 251);
+    BRT[a] = a <= 4 ? 240 : a <= 60 ? 240 - Math.floor(((a - 4) * 100) / 56) : 140 - Math.floor(((a - 60) * 44) / 195);
   }
 }
 
@@ -180,8 +180,8 @@ function newLin(s, parent, dres) {
   if (!id) return parent;
   s.next = id;
   s.RES[id] = s.RES[parent] + dres;
-  let off = s.OFF[parent] + ((((rnd(s) >>> 24) - 128) * (dres ? 60 : 30)) >> 7);
-  off = off < -150 ? -150 : off > 150 ? 150 : off;
+  let off = s.OFF[parent] + ((((rnd(s) >>> 24) - 128) * (dres ? 150 : 60)) >> 7);
+  off = off < -200 ? -200 : off > 200 ? 200 : off;
   s.OFF[id] = off;
   s.HUE[id] = H0 - s.RES[id] * HSTEP + off;
   s.SAT[id] = 150 + ((rnd(s) >>> 24) & 31);
@@ -336,7 +336,7 @@ function setKnobs(s, kv) {
   s.bh = BANDH[nb];
   s.leak1 = dz < 256 ? ((256 - dz) * 170) >> 8 : 0;
   s.leak2 = dz < 128 ? ((128 - dz) * 140) >> 7 : 0;
-  s.pm = (pow2q(((mz - dz) * 3) >> 1) * 1094) >> 8;
+  s.pm = (pow2q(((mz - dz) * 3) >> 1) * 3282) >> 8;
   s.pn = mz * mz * 131;
   s.spd = 110 + ((sz * 300) >> 9);
   s.jit = 40 + (((512 - sz) * 200) >> 9);
