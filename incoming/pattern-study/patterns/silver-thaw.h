@@ -109,6 +109,7 @@ static int32_t np = 0;
 static int32_t px[MAXP], py[MAXP], pvx[MAXP], pvy[MAXP], pl[MAXP], pg[MAXP];
 static int32_t gl[W];
 static int32_t HZ[W];
+static int32_t HF[W];
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -665,6 +666,15 @@ static void first() {
     h = h < -3 ? -3 : h > 3 ? 3 : h;
     HZ[x] = GY - 6 + h - (int32_t)(hash(seed, (uint32_t)x) & 1);
   }
+  // a farther ridge, slow hills drawn from the seed alone
+  int32_t f = 0, fv = 0;
+  for (int32_t x = 0; x < W; x++) {
+    fv += (int32_t)(hash(seed, 4096u + (uint32_t)x) % 3u) - 1;
+    fv = fv < -1 ? -1 : fv > 1 ? 1 : fv;
+    f += fv;
+    f = f < -5 ? -5 : f > 5 ? 5 : f;
+    HF[x] = GY - 14 + f;
+  }
   dk = rn(97);
   cth = 80 + rn(91);
   dh = 190 + rn(67);
@@ -1002,6 +1012,11 @@ static void background(int32_t y) {
         r = r - ((r * a) >> 8) + ((14 * a) >> 8);
         gc = gc - ((gc * a) >> 8) + ((14 * a) >> 8);
         b = b - ((b * a) >> 8) + ((24 * a) >> 8);
+      } else if (y >= HF[x]) {
+        const int32_t a = 44 + ((sun * 28) >> 8);
+        r = r - ((r * a) >> 8) + ((8 * a) >> 8);
+        gc = gc - ((gc * a) >> 8) + ((10 * a) >> 8);
+        b = b - ((b * a) >> 8) + ((20 * a) >> 8);
       }
     } else {
       r = (hr * lit) >> 8;

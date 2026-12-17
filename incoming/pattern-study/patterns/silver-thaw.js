@@ -158,8 +158,8 @@ function newState() {
     pl: new Int32Array(MAXP), pg: new Int32Array(MAXP),
     // glitter on the ground, by column
     gl: new Int32Array(W),
-    // the far woods' outline
-    HZ: new Int32Array(W),
+    // the far woods' outline, and a farther ridge in the haze behind them
+    HZ: new Int32Array(W), HF: new Int32Array(W),
     // the frame's layers
     L0: new Uint16Array(W * H), L1: new Uint16Array(W * H), LB: new Uint16Array(W * H), both: true,
     CT: new Uint16Array(128),
@@ -688,6 +688,15 @@ function first(s) {
     h = h < -3 ? -3 : h > 3 ? 3 : h;
     s.HZ[x] = GY - 6 + h - (hash(s.seed, x) & 1);
   }
+  // a farther ridge, slow hills drawn from the seed alone
+  let f = 0, fv = 0;
+  for (let x = 0; x < W; x++) {
+    fv += (hash(s.seed, 4096 + x) % 3) - 1;
+    fv = fv < -1 ? -1 : fv > 1 ? 1 : fv;
+    f += fv;
+    f = f < -5 ? -5 : f > 5 ? 5 : f;
+    s.HF[x] = GY - 14 + f;
+  }
   s.dk = rn(s, 97);
   s.cth = 80 + rn(s, 91);
   s.dh = 190 + rn(s, 67);
@@ -975,6 +984,11 @@ function background(s, y) {
         r = r - ((r * a) >> 8) + ((14 * a) >> 8);
         g = g - ((g * a) >> 8) + ((14 * a) >> 8);
         b = b - ((b * a) >> 8) + ((24 * a) >> 8);
+      } else if (y >= s.HF[x]) {
+        const a = 44 + ((sun * 28) >> 8);
+        r = r - ((r * a) >> 8) + ((8 * a) >> 8);
+        g = g - ((g * a) >> 8) + ((10 * a) >> 8);
+        b = b - ((b * a) >> 8) + ((20 * a) >> 8);
       }
     } else {
       // glazed snow: the sky's light, and the sun's path across the ice
