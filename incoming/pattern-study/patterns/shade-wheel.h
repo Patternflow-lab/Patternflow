@@ -373,10 +373,18 @@ static void newCloud(int k) {
   KX[k] = xl - ext - 256;
 }
 
+static int32_t cloudGap(int32_t c) {
+  const int32_t g = 880000 / c - 1120;
+  return g < 300 ? 300 : g > 20000 ? 20000 : g;
+}
+
+static int32_t cloudDark(int k) { return cv >= 128 ? KD[k] : (KD[k] * cv) >> 7; }
+
 static int32_t cloudAt(int32_t x8, int32_t y8) {
   int32_t best = 0;
   for (int k = 0; k < NK; k++) {
     if (!KON[k]) continue;
+    const int32_t kd = cloudDark(k);
     for (int p = 0; p < NPF; p++) {
       const int q = k * NPF + p;
       const int32_t dx = (x8 - KX[k] - PFX[q]) >> 4, dy = (y8 - KY[k] - PFY[q]) >> 4;
@@ -386,7 +394,7 @@ static int32_t cloudAt(int32_t x8, int32_t y8) {
       if (e >= 4096) continue;
       int32_t c = ((4096 - e) * 5) >> 1;
       if (c > 4096) c = 4096;
-      c = (c * KD[k]) >> 12;
+      c = (c * kd) >> 12;
       if (c > best) best = c;
     }
   }
@@ -456,16 +464,21 @@ static void tick() {
     }
     if (gone) KON[k] = 0;
   }
-  if (knext > 0) {
+  if (cv > 0) {
+    const int32_t gap = cloudGap(cv);
+    if (knext >= 2 * gap) knext = 2 * gap - 1;
+    if (knext > 0) {
+      knext--;
+    } else {
+      for (int k = 0; k < NK; k++)
+        if (!KON[k]) {
+          newCloud(k);
+          break;
+        }
+      knext = gap + rndi(gap);
+    }
+  } else if (knext > 0) {
     knext--;
-  } else if (cv > 0) {
-    for (int k = 0; k < NK; k++)
-      if (!KON[k]) {
-        newCloud(k);
-        break;
-      }
-    const int32_t gap = 6000 - ((cv * 5400) >> 9);
-    knext = gap + rndi(gap);
   }
   const int32_t want = hv >> 1;
   for (int i = 0; i < n; i++) {
@@ -639,6 +652,21 @@ static void grass() {
         g += (212 - g) >> 1;
         b2 += (168 - b2) >> 1;
       }
+      // a hot day scorches the field in patches, bleached on the rises and burnt brown in the hollows
+      if (hv > 256) {
+        const int32_t d = lo - 128 + ((mid - 128) >> 1);
+        int32_t k = ((d < 0 ? -d : d) * (hv - 256)) >> 7;
+        k = k > 200 ? 200 : k;
+        if (d > 0) {
+          r += ((236 - r) * k) >> 8;
+          g += ((214 - g) * k) >> 8;
+          b2 += ((150 - b2) * k) >> 8;
+        } else {
+          r += ((112 - r) * k) >> 8;
+          g += ((84 - g) * k) >> 8;
+          b2 += ((52 - b2) * k) >> 8;
+        }
+      }
       // grazed short: dark rank tussocks where old dung lay, and earth trodden bare
       const uint32_t ht = hash2(gx >> 11, gy >> 11, sd + 5);
       if ((int32_t)(ht & 255) < dens) {
@@ -743,7 +771,7 @@ void update(float dt, const InputFrame& input) {
     gusts();
     n = nn;
     for (int i = 0; i < NC; i++) cowAt(i, 0);
-    knext = 600 + rndi(1800);
+    knext = rndi(cloudGap(cv > 0 ? cv : 1));
     for (int i = 0; i < WARM; i++) tick();
     fresh = 1;
   }
@@ -771,9 +799,9 @@ void update(float dt, const InputFrame& input) {
 // ---- the picture ----
 
 static void lights() {
-  const int32_t f = 120 + ((hv * 136) >> 9);
+  const int32_t f = 90 + ((hv * 166) >> 9);
   const int32_t sr = ((236 + ((hgt * 14) >> 8)) * f) >> 8, sg = ((168 + ((hgt * 66) >> 8)) * f) >> 8, sb = ((96 + ((hgt * 100) >> 8)) * f) >> 8;
-  const int32_t ar = 100 - ((hv * 52) >> 9), ag = 108 - ((hv * 46) >> 9), ab = 104 - ((hv * 6) >> 9);
+  const int32_t ar = 112 - ((hv * 64) >> 9), ag = 122 - ((hv * 62) >> 9), ab = 116 - ((hv * 20) >> 9);
   for (int32_t k = 0; k < 32; k++) {
     L[k] = ar + (sr * k) / 31;
     L[32 + k] = ag + (sg * k) / 31;
@@ -914,10 +942,11 @@ void draw() {
   memset(LIT, 255, (size_t)W * H);
   for (int k = 0; k < NK; k++) {
     if (!KON[k]) continue;
+    const int32_t kd = cloudDark(k);
     for (int32_t i = 0; i < 256; i++) {
       int32_t c = ((4096 - (i << 4)) * 5) >> 1;
       if (c > 4096) c = 4096;
-      CT[i] = (uint8_t)(255 - ((c * KD[k]) >> 12));
+      CT[i] = (uint8_t)(255 - ((c * kd) >> 12));
     }
     for (int p = 0; p < NPF; p++) {
       const int q = k * NPF + p;

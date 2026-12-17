@@ -13,8 +13,8 @@
 //
 // Knob 1: Sward. How long the grass has grown. At -1 the field is grazed down to a short turf, with dark rank tussocks where old dung lay and the earth trodden bare between them. At the opening the grass is knee high and the cows leave paths through it. At 1 it has gone to seed, pale heads over dark patches, and every path and every bed where a cow lay stays pressed into it for two minutes.
 // Knob 2: Herd. How many cows, and how near we stand: 3 seen close under a big tree, 5, 8 at the opening, 13, or 21 seen from farther back. A small herd fits in any shadow; a big one spills out of it at noon.
-// Knob 3: Heat. How hot the day is. At -1 a cool green day under a hazy sky: the shadows are soft and the cows graze over the whole field. At the opening a warm day on dry grass: they keep to the shade and go out to graze one at a time when they get hungry. At 1 the grass is straw, the light is hard and none of them leaves the shade.
-// Knob 4: Clouds. How much cloud crosses the sun. At -1 none. At the opening a cloud now and then, and while its shadow lies on the herd the cows wander out to graze. At 1 a broken sky, cloud shadows sweeping the field one after another and the herd scattering and gathering under them.
+// Knob 3: Heat. How hot the day is. At -1 a cool green day under a hazy sky: the shadows are soft and the cows graze over the whole field. At the opening a warm day on dry grass: they keep to the shade and go out to graze one at a time when they get hungry. At 1 the field is scorched in patches, bleached straw on the rises and burnt brown in the hollows, the light is hard and none of them leaves the shade.
+// Knob 4: Clouds. How much cloud crosses the sun. At -1 none. At the opening a cloud now and then, and while its shadow lies on the herd the cows wander out to graze. At 1 a broken sky, cloud shadows sweeping the field one after another and the herd scattering and gathering under them. Turned down, the clouds already up thin away.
 //
 // The sun. It goes round the sky once in six minutes and never sets, lowest at the bottom
 // of the panel and highest at the top, so the tree's shadow wheels round the trunk: long and
@@ -448,11 +448,24 @@ function newCloud(s, k) {
   s.KX[k] = s.xl - ext - 256;
 }
 
+// ticks between one cloud and the next, gap to twice that: rare near -1, one after another at 1,
+// and never past 20000 so the draw stays inside 16 bits by 16
+function cloudGap(cv) {
+  const g = ((880000 / cv) | 0) - 1120;
+  return g < 300 ? 300 : g > 20000 ? 20000 : g;
+}
+
+// how dark a cloud is now: turning the knob down thins the clouds already up
+function cloudDark(s, k) {
+  return s.cv >= 128 ? s.KD[k] : (s.KD[k] * s.cv) >> 7;
+}
+
 // how much of the sun a cloud takes at a point, 0..255
 function cloudAt(s, x8, y8) {
   let best = 0;
   for (let k = 0; k < NK; k++) {
     if (!s.KON[k]) continue;
+    const kd = cloudDark(s, k);
     for (let p = 0; p < NPF; p++) {
       const q = k * NPF + p;
       const dx = (x8 - s.KX[k] - s.PFX[q]) >> 4,
@@ -466,7 +479,7 @@ function cloudAt(s, x8, y8) {
       if (e >= 4096) continue;
       let c = ((4096 - e) * 5) >> 1;
       if (c > 4096) c = 4096;
-      c = (c * s.KD[k]) >> 12;
+      c = (c * kd) >> 12;
       if (c > best) best = c;
     }
   }
@@ -547,16 +560,19 @@ function tick(s) {
     }
     if (gone) s.KON[k] = 0;
   }
-  if (s.knext > 0) s.knext--;
-  else if (s.cv > 0) {
-    for (let k = 0; k < NK; k++)
-      if (!s.KON[k]) {
-        newCloud(s, k);
-        break;
-      }
-    const gap = 6000 - ((s.cv * 5400) >> 9);
-    s.knext = gap + rndi(s, gap);
-  }
+  if (s.cv > 0) {
+    const gap = cloudGap(s.cv);
+    if (s.knext >= 2 * gap) s.knext = 2 * gap - 1; // the knob went up: no long wait for the next
+    if (s.knext > 0) s.knext--;
+    else {
+      for (let k = 0; k < NK; k++)
+        if (!s.KON[k]) {
+          newCloud(s, k);
+          break;
+        }
+      s.knext = gap + rndi(s, gap);
+    }
+  } else if (s.knext > 0) s.knext--;
   const want = s.hv >> 1; // 0..256: how much a cow wants shade
   const n = s.n;
   for (let i = 0; i < n; i++) {
@@ -767,6 +783,21 @@ function grass(s) {
         g += (212 - g) >> 1;
         b2 += (168 - b2) >> 1;
       }
+      // a hot day scorches the field in patches, bleached on the rises and burnt brown in the hollows
+      if (hv > 256) {
+        const d = lo - 128 + ((mid - 128) >> 1);
+        let k = ((d < 0 ? -d : d) * (hv - 256)) >> 7;
+        k = k > 200 ? 200 : k;
+        if (d > 0) {
+          r += ((236 - r) * k) >> 8;
+          g += ((214 - g) * k) >> 8;
+          b2 += ((150 - b2) * k) >> 8;
+        } else {
+          r += ((112 - r) * k) >> 8;
+          g += ((84 - g) * k) >> 8;
+          b2 += ((52 - b2) * k) >> 8;
+        }
+      }
       // grazed short, the turf keeps dark rank tussocks where old dung lay, and earth trodden bare
       const ht = hash2(gx >> 11, gy >> 11, s.sd + 5);
       if ((ht & 255) < dens) {
@@ -836,7 +867,7 @@ export function update(dt, input, params) {
     gusts(s);
     s.n = n;
     for (let i = 0; i < NC; i++) cowAt(s, i, 0);
-    s.knext = 600 + rndi(s, 1800);
+    s.knext = rndi(s, cloudGap(s.cv > 0 ? s.cv : 1));
     for (let i = 0; i < WARM; i++) tick(s);
     fresh = 1;
   }
@@ -867,13 +898,13 @@ export function update(dt, input, params) {
 function lights(s, L) {
   const h = s.hgt,
     hv = s.hv;
-  const f = 120 + ((hv * 136) >> 9); // a hazy cool day takes the edge off the sun
+  const f = 90 + ((hv * 166) >> 9); // a hazy cool day takes the edge off the sun
   const sr = ((236 + ((h * 14) >> 8)) * f) >> 8,
     sg = ((168 + ((h * 66) >> 8)) * f) >> 8,
     sb = ((96 + ((h * 100) >> 8)) * f) >> 8;
-  const ar = 100 - ((hv * 52) >> 9),
-    ag = 108 - ((hv * 46) >> 9),
-    ab = 104 - ((hv * 6) >> 9);
+  const ar = 112 - ((hv * 64) >> 9),
+    ag = 122 - ((hv * 62) >> 9),
+    ab = 116 - ((hv * 20) >> 9);
   for (let k = 0; k < 32; k++) {
     L[k] = ar + (((sr * k) / 31) | 0);
     L[32 + k] = ag + (((sg * k) / 31) | 0);
@@ -1061,10 +1092,11 @@ export function draw(display, params) {
     EX = s.CU;
   for (let k = 0; k < NK; k++) {
     if (!s.KON[k]) continue;
+    const kd = cloudDark(s, k);
     for (let i = 0; i < 256; i++) {
       let c = ((4096 - (i << 4)) * 5) >> 1;
       if (c > 4096) c = 4096;
-      CT[i] = 255 - ((c * s.KD[k]) >> 12);
+      CT[i] = 255 - ((c * kd) >> 12);
     }
     for (let p = 0; p < NPF; p++) {
       const q = k * NPF + p;
