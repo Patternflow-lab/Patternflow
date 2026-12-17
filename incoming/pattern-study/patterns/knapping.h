@@ -1436,6 +1436,8 @@ static inline void shade(int i, int32_t scl) {
     gg = (bg * lv) >> 8;
     b = (bb * lv) >> 8;
     spe = (spe * SGL) >> 9;
+    // a wide glint on a whole facet is dimmer than a sharp one on a ridge
+    if (spe > 72) spe = 72 + ((spe - 72) >> 2);
     // the light from behind where the stone is thin
     const int32_t ti = Tk >> 4;
     int32_t tr = TRT[ti > 63 ? 63 : ti];
