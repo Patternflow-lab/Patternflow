@@ -15,18 +15,20 @@
 // rows and columns, a circle's half widths and the soft knee to the panel, all
 // from integers so the JavaScript builds the same ones. A tick moves at most 6
 // lamps and 128 bubbles. Each bubble reads the lamps' light at its middle (one
-// multiply and a table read a lamp it is near), and when its clock runs, the air
-// from three eddies (four sine reads each) and a few shifts. A frame clears the
-// lamps' light and adds each pool inside its own square as its row's light times
-// its column's, one multiply an LED. It lays the wall from a row less a column
-// with the pools in one pass. Each bubble is drawn a row at a time over only the
-// columns its rim reaches, found from the half-width table, and a bubble in the
-// dark skips the middle of each row, where its rim has faded. An LED of a rim
-// costs a distance, two multiplies for the distance to the rim and the face, two
-// table reads for the film's swirls, whose angles step along the row, and two
-// multiplies a channel. The two reflections are drawn inside squares of 3 by 3
-// LEDs. The pools are 16 KB and the frame 48 KB from PFMem in setup(). No libm
-// call runs after setup() and nothing is allocated after it.
+// multiply and a table read a lamp it is near), and when its clock runs, the
+// air from three eddies (four sine reads each), a few shifts, and a look at
+// each bubble that stood still last tick, which costs a square root only when
+// the two touch. A frame clears the lamps' light and adds each pool inside its
+// own square as its row's light times its column's, one multiply an LED. It
+// lays the wall from a row less a column with the pools in one pass. Each
+// bubble is drawn a row at a time over only the columns its rim reaches, found
+// from the half-width table, and a bubble in the dark skips the middle of each
+// row, where its rim has faded. An LED of a rim costs a distance, two
+// multiplies for the distance to the rim and the face, two table reads for the
+// film's swirls, whose angles step along the row, and two multiplies a channel.
+// The two reflections are drawn inside squares of 3 by 3 LEDs. The pools are
+// 16 KB and the frame 48 KB from PFMem in setup(). No libm call runs after
+// setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -81,8 +83,8 @@ constexpr int32_t TMIN[3] = {110, 150, 186};
 constexpr int32_t TMAX[3] = {160, 210, 250};
 constexpr int32_t PK0[3] = {9, 3, 2};
 constexpr int32_t PK1[3] = {9, 5, 3};
-constexpr int32_t PI0[3] = {20, 54, 90};
-constexpr int32_t PI1[3] = {36, 90, 120};
+constexpr int32_t PI0[3] = {20, 64, 90};
+constexpr int32_t PI1[3] = {36, 106, 120};
 constexpr uint8_t FILM[65 * 3] = {
     0, 0, 0, 60, 63, 76, 116, 120, 140, 164, 167, 190, 204, 204, 225, 235, 230, 243, 255, 246, 243, 255, 250, 227,
     255, 242, 193, 255, 223, 143, 255, 192, 74, 238, 154, 0, 202, 95, 53, 158, 7, 129, 103, 0, 185, 0, 92, 225,
@@ -139,6 +141,8 @@ static int32_t EPX[3], EPY[3];
 static uint8_t BA[NB];
 static int32_t BX[NB], BY[NB], BVX[NB], BVY[NB], BRU[NB], BLU[NB], BTU[NB], BS[NB], BAGE[NB], BPOP[NB];
 static int32_t BPH[NB], BSW[NB], BD[NB], BHT[NB], BL[NB], BLI[NB];
+static uint8_t BH[NB];
+static int32_t HL[NB], hn = 0;
 static int32_t pt = 30, gt = 2400, gk = -1, gd = 0, gdir = 1, gen = 0, ot = 6000, okk = -1, od = 0, gl = 256,
                bt = 3000;
 static int32_t lb = 0, airx = 0, airy = 0;
@@ -292,6 +296,7 @@ static int32_t blow(int32_t x, int32_t y, int32_t vx, int32_t vy, int big) {
   const int32_t i = freeSlot();
   if (i < 0) return -1;
   BA[i] = 1;
+  BH[i] = 0;
   BX[i] = x;
   BY[i] = y;
   BVX[i] = vx;
@@ -351,6 +356,35 @@ static void air(int32_t x, int32_t y) {
   vx += (gdir * GUST * gen) >> 8;
   airx = vx;
   airy = vy;
+}
+
+// a moving bubble that meets a stopped one stops against it
+static void touch(int32_t i) {
+  const int32_t r0 = soap(RMIN), rd = soap(RMAX) - r0;
+  const int32_t ri = ((r0 + ((rd * BRU[i]) >> 8)) * BS[i]) >> 8;
+  for (int32_t k = 0; k < hn; k++) {
+    const int32_t j = HL[k];
+    if (j == i || !BA[j]) continue;
+    const int32_t rc = ((ri + (((r0 + ((rd * BRU[j]) >> 8)) * BS[j]) >> 8)) * 232) >> 8;
+    const int32_t dx = (BX[i] - BX[j]) >> 4, dy = (BY[i] - BY[j]) >> 4;
+    if (dx >= rc || dx <= -rc || dy >= rc || dy <= -rc) continue;
+    const int32_t d2 = dx * dx + dy * dy;
+    if (d2 >= rc * rc) continue;
+    int32_t d = isqrt(d2), nx = dx, ny = dy, push = rc - d;
+    if (d < 16) {
+      nx = 0;
+      ny = -256;
+      d = 256;
+      push = rc;
+    }
+    BX[i] += ((nx * push) / d) << 4;
+    BY[i] += ((ny * push) / d) << 4;
+    const int32_t vn = (BVX[i] * nx + BVY[i] * ny) / d;
+    if (vn < 0) {
+      BVX[i] -= (vn * nx) / d;
+      BVY[i] -= (vn * ny) / d;
+    }
+  }
 }
 
 static void tick() {
@@ -439,12 +473,14 @@ static void tick() {
       }
     }
     if (rate == 0) {
+      BH[i] = 1;
       if (L >= BL[i]) {
         BL[i] = L;
         BLI[i] = li;
       }
       continue;
     }
+    BH[i] = 0;
     BL[i] = L;
     BLI[i] = li;
     if (BPOP[i] >= 0) {
@@ -457,6 +493,7 @@ static void tick() {
     BVY[i] += ((((airy - BVY[i]) * DRAG) >> 8) * rate) >> 8;
     BX[i] += (BVX[i] * rate) >> 8;
     BY[i] += (BVY[i] * rate) >> 8;
+    if (hn > 0) touch(i);
     BAGE[i] += rate;
     BPH[i] = (BPH[i] + ((BSW[i] * rate) >> 8)) & 65535;
     if (BAGE[i] >= lifeOf(i) << 8) BPOP[i] = 0;
@@ -464,6 +501,9 @@ static void tick() {
     const int32_t bx = BX[i] >> 12, by = BY[i] >> 12;
     if (by < -r || bx < -r - 8 || bx > W + r + 8 || by > H + 40) BA[i] = 0;
   }
+  hn = 0;
+  for (int32_t i = 0; i < NB; i++)
+    if (BA[i] && BH[i] && BPOP[i] < 0) HL[hn++] = i;
 }
 
 static void scatter() {

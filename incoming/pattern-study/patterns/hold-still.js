@@ -13,7 +13,7 @@
 //
 // Knob 1: Hold. What the light does to a bubble's time, and the colour of the light. At -1 it hurries it: the lamps burn cold white, and a lit bubble races through the pool, drains through its colours and bursts, so every lamp is an empty pool ringed with pops. At the opening the lamps are lamplight, which stops a bubble dead in a lamp's core and slows it in the rim. Towards 1 the lamps warm, the core that stops a bubble widens, and a bubble stays stopped for up to eighteen seconds after the light has left it, keeping the brightest light it had, so each lamp leaves a wake of hanging bubbles that come back to life in the order it lit them.
 // Knob 2: Lamps. How many lamps: 1, 2, 3 at the opening, 4 or 6, each smaller the more there are.
-// Knob 3: Soap. The mix in the bubble pot. At -1 thin soap: a spray of small bubbles, puffed in twice as often and twice as many, that drain from colour to gold to black in a few seconds and pop low in the room, so only the ones a lamp catches climb higher. At 1 rich glycerine: big bubbles with thick films in deep magenta and green bands that last most of a minute.
+// Knob 3: Soap. The mix in the bubble pot. At -1 thin soap: a spray of small bubbles in bigger and more frequent puffs that drain from colour to gold to black in a few seconds and pop low in the room, so only the ones a lamp catches climb higher. At 1 rich glycerine: big bubbles with thick films in deep magenta and green bands that last most of a minute.
 // Knob 4: Roam. How the lamps move. At -1 they stand still and the bubbles pile up on them. At the opening they drift and dwell a few seconds at a time. At 1 they dart about like searching torches, catching bubbles and dropping them again.
 //
 // The room. Moonlight from above lights the wall faintly and every bubble a little, so a bubble in
@@ -29,8 +29,10 @@
 // rides the air, its film turns, and the film drains from thick to thin, the top first, so its
 // colours run down the interference sequence from washed pastel through magenta, blue, green and
 // gold to silver, then the thinnest film goes black and the bubble pops in a ring of spray. A pop
-// that starts in a lamp's rim runs slowly, so the spray opens out over a second or more. Now and
-// then a giant bubble is blown, twice the size.
+// that starts in a lamp's rim runs slowly, so the spray opens out over a second or more. A moving
+// bubble that meets a stopped one rests against it, films touching, or slides round it, so the
+// bubbles a lamp holds build into a raft rather than a heap. Now and then a giant bubble is blown,
+// twice the size.
 //
 // The device twin, hold-still.h, draws the same frames: every number is an integer, the sine table
 // is Bhaskara's approximation built from integers, the film colours are 65 constants, and the
@@ -75,8 +77,8 @@ const TMIN = [110, 150, 186]; // the film's first thickness, an index into the c
 const TMAX = [160, 210, 250];
 const PK0 = [9, 3, 2]; // a puff is PK0 + a draw under PK1 bubbles
 const PK1 = [9, 5, 3];
-const PI0 = [20, 54, 90]; // and comes PI0 + a draw under PI1 ticks after the last
-const PI1 = [36, 90, 120];
+const PI0 = [20, 64, 90]; // and comes PI0 + a draw under PI1 ticks after the last
+const PI1 = [36, 106, 120];
 // the colour a soap film reflects in white light, every 15 nm of thickness from 0 to 960 nm
 const FILM = [
   0, 0, 0, 60, 63, 76, 116, 120, 140, 164, 167, 190, 204, 204, 225, 235, 230, 243, 255, 246, 243, 255, 250, 227,
@@ -209,7 +211,7 @@ function newState() {
     BVY: new Int32Array(NB), BRU: new Int32Array(NB), BLU: new Int32Array(NB), BTU: new Int32Array(NB),
     BS: new Int32Array(NB), BAGE: new Int32Array(NB), BPOP: new Int32Array(NB), BPH: new Int32Array(NB),
     BSW: new Int32Array(NB), BD: new Int32Array(NB), BHT: new Int32Array(NB), BL: new Int32Array(NB),
-    BLI: new Int32Array(NB),
+    BLI: new Int32Array(NB), BH: new Uint8Array(NB), HL: new Int32Array(NB), hn: 0,
     pt: 30, gt: 2400, gk: -1, gd: 0, gdir: 1, gen: 0, ot: 6000, ok: -1, od: 0, gl: 256, bt: 3000,
     lb: 0,
     LB: new Uint16Array(W * H), FB: new Uint16Array(W * H * 3),
@@ -288,6 +290,7 @@ function blow(s, x, y, vx, vy, big) {
   const i = free(s);
   if (i < 0) return -1;
   s.BA[i] = 1;
+  s.BH[i] = 0;
   s.BX[i] = x;
   s.BY[i] = y;
   s.BVX[i] = vx;
@@ -438,12 +441,14 @@ function tick(s) {
     }
     // a stopped bubble keeps the brightest light it has had since its clock stopped
     if (rate === 0) {
+      s.BH[i] = 1;
       if (L >= s.BL[i]) {
         s.BL[i] = L;
         s.BLI[i] = li;
       }
       continue;
     }
+    s.BH[i] = 0;
     s.BL[i] = L;
     s.BLI[i] = li;
     if (s.BPOP[i] >= 0) {
@@ -456,12 +461,47 @@ function tick(s) {
     s.BVY[i] += (((s.ay - s.BVY[i]) * DRAG) >> 8) * rate >> 8;
     s.BX[i] += (s.BVX[i] * rate) >> 8;
     s.BY[i] += (s.BVY[i] * rate) >> 8;
+    if (s.hn > 0) touch(s, i);
     s.BAGE[i] += rate;
     s.BPH[i] = (s.BPH[i] + ((s.BSW[i] * rate) >> 8)) & 65535;
     if (s.BAGE[i] >= lifeOf(s, i) << 8) s.BPOP[i] = 0;
     const r = (radiusOf(s, i) >> 8) + 3;
     const bx = s.BX[i] >> 12, by = s.BY[i] >> 12;
     if (by < -r || bx < -r - 8 || bx > W + r + 8 || by > H + 40) s.BA[i] = 0;
+  }
+  // the stopped bubbles the moving ones will meet next tick
+  s.hn = 0;
+  for (let i = 0; i < NB; i++) if (s.BA[i] && s.BH[i] && s.BPOP[i] < 0) s.HL[s.hn++] = i;
+}
+
+// a moving bubble that meets a stopped one stops against it: it is set back to where their films touch,
+// a little shared, and loses the part of its speed that runs into it, so it slides round it or rests there
+function touch(s, i) {
+  const r0 = soap(s, RMIN), rd = soap(s, RMAX) - r0;
+  const ri = ((r0 + ((rd * s.BRU[i]) >> 8)) * s.BS[i]) >> 8;
+  for (let k = 0; k < s.hn; k++) {
+    const j = s.HL[k];
+    if (j === i || !s.BA[j]) continue;
+    const rc = ((ri + (((r0 + ((rd * s.BRU[j]) >> 8)) * s.BS[j]) >> 8)) * 232) >> 8;
+    const dx = (s.BX[i] - s.BX[j]) >> 4, dy = (s.BY[i] - s.BY[j]) >> 4;
+    if (dx >= rc || dx <= -rc || dy >= rc || dy <= -rc) continue;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= rc * rc) continue;
+    let d = isqrt(d2), nx = dx, ny = dy, push = rc - d;
+    if (d < 16) {
+      // right on top of it: out upward
+      nx = 0;
+      ny = -256;
+      d = 256;
+      push = rc;
+    }
+    s.BX[i] += (((nx * push) / d) | 0) << 4;
+    s.BY[i] += (((ny * push) / d) | 0) << 4;
+    const vn = ((s.BVX[i] * nx + s.BVY[i] * ny) / d) | 0;
+    if (vn < 0) {
+      s.BVX[i] -= ((vn * nx) / d) | 0;
+      s.BVY[i] -= ((vn * ny) / d) | 0;
+    }
   }
 }
 
