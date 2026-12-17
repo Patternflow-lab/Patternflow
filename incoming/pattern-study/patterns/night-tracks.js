@@ -571,14 +571,16 @@ export function draw(display, params) {
           const e2 = HB[i + OFF[k]] - h - RISE[k];
           if (e2 > ex) ex = e2;
         }
-        sh = ex * 4;
+        sh = ex * 2;
         if (sh > 256) sh = 256;
         sh = (sh * (256 - df)) >> 8;
       }
       // a wall turned full to the moon would burn white: ease it in over a soft knee
+      // and the moon is a disc, not a point, so a shadow keeps a quarter of it: enough that the far
+      // wall of a print still shows inside its own shadow
       let mo = (lam * expo) >> 8;
       if (mo > 176) mo = 176 + ((mo - 176) >> 2);
-      mo = (mo * (256 - sh)) >> 8;
+      mo = (mo * (256 - ((sh * 3) >> 2))) >> 8;
       // the sky fills what the moon does not reach, less of it deep in a print, and in a shadow the
       // moonlit snow round about throws some back, which is why the shadows on snow are blue
       const sky = 256 - (dd > 0 ? (dd > 480 ? 96 : idiv(dd, 5)) : 0);

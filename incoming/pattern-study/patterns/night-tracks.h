@@ -12,12 +12,20 @@
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. The field runs 30 ticks a second. A print
 // is pressed into a per-LED depth field once, when it lands, so a frame never
-// walks the prints: it subtracts the depth from the relief, lights each LED
-// from its slope and a six-step march toward the moon for the cast shadow,
-// and adds at most 48 flakes. The snow fills every print fifteen times a
-// second in one pass over the field and rounds them off twice a second.
-// Frame cost: see the PR. No libm call runs after setup(), nothing is
-// allocated after it, and the field-sized arrays come from PFMem.
+// walks the prints. The snow fills every print seven or eight times a second
+// in one pass over the field and rounds them off twice a second. Lighting an
+// LED takes its slope and a march of up to twelve steps toward the moon for
+// the cast shadow, too much for 8192 LEDs every frame, so the lit colours are
+// kept by 8 by 8 tile and a frame lights again only the tiles a print or the
+// snow touched since the last one, with their neighbours as far as a shadow
+// reaches. The whole field is lit again when the moon steps across the sky,
+// about every two seconds, when Flurry or Moon turns, and when a new set of
+// crystals comes in. The haze and up to 160 flakes go on as each LED goes
+// out. On the board estimate a frame costs 3.4 ms at the opening and 4.5 ms
+// with every knob at the top, as the median of a run; a frame that lights the
+// whole field again costs about 9 ms, what every frame cost before the cache.
+// No libm call runs after setup(), nothing is allocated after it, and the
+// field-sized arrays come from PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -624,14 +632,16 @@ static void lightTile(int tx, int ty, const int32_t* OFF, const int32_t* RISE, i
           const int32_t e2 = HB[i + OFF[k]] - h - RISE[k];
           if (e2 > ex) ex = e2;
         }
-        sh = ex * 4;
+        sh = ex * 2;
         if (sh > 256) sh = 256;
         sh = (sh * (256 - df)) >> 8;
       }
       // a wall turned full to the moon would burn white: ease it in over a soft knee
+      // and the moon is a disc, not a point, so a shadow keeps a quarter of it: enough that the far
+      // wall of a print still shows inside its own shadow
       int32_t mo = (lam * expo) >> 8;
       if (mo > 176) mo = 176 + ((mo - 176) >> 2);
-      mo = (mo * (256 - sh)) >> 8;
+      mo = (mo * (256 - ((sh * 3) >> 2))) >> 8;
       // the sky fills what the moon does not reach, less of it deep in a print, and in a shadow the
       // moonlit snow round about throws some back, which is why the shadows on snow are blue
       const int32_t sky = 256 - (dd > 0 ? (dd > 480 ? 96 : dd / 5) : 0);
