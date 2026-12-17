@@ -95,6 +95,11 @@ const BRT = new Int32Array(256);
   }
 }
 
+// growth zones: a colony is a little brighter where it grew at the start of each 2 s pulse,
+// so a fan keeps the outline of every front it had, like the rings of a colony on a dish
+const ZN = new Int32Array(16);
+for (let z = 0; z < 16; z++) ZN[z] = 256 - Math.floor((z * z * 52) / 225);
+
 function hash8(a, b) {
   let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) >>> 0;
   h = (h ^ (h >>> 15)) >>> 0;
@@ -136,7 +141,7 @@ function paint(s, id) {
 function newState() {
   return {
     ready: false, rs: 1, acc: 0, T: 0,
-    OWN: new Uint8Array(W * RW), AGE: new Uint8Array(W * RW), NZ: new Uint8Array(W * RW),
+    OWN: new Uint8Array(W * RW), AGE: new Uint8Array(W * RW), NZ: new Uint8Array(W * RW), BT: new Uint8Array(W * RW),
     CAND: new Uint8Array(W * RW), PR: new Uint16Array(W * RW), EMP: new Int32Array(RW),
     RES: new Int32Array(256), OFF: new Int32Array(256), HUE: new Int32Array(256),
     SAT: new Int32Array(256), VAL: new Int32Array(256), CNT: new Int32Array(256),
@@ -169,6 +174,7 @@ function newRow(s, wy) {
     if (o) s.CNT[o]--;
     s.OWN[i] = 0;
     s.AGE[i] = 0;
+    s.BT[i] = 0;
     s.PR[i] = 0;
     s.CAND[i] = 0;
     s.NZ[i] = soft(x, wy);
@@ -306,6 +312,7 @@ function step(s) {
     }
     OWN[i] = L;
     AGE[i] = 0;
+    s.BT[i] = (s.T >> 2) & 255;
     PR[i] = 0;
     s.CNT[L]++;
     s.EMP[wy & 255]--;
@@ -385,7 +392,7 @@ function rowColours(s, wy, out) {
     if (L) {
       const a = AGE[i];
       const gr = 216 + (hash8(x, wy) >> 3);
-      const br = (BRT[a] * gr) >> 8;
+      const br = (((BRT[a] * gr) >> 8) * ZN[s.BT[i] & 15]) >> 8;
       r = (s.LR[L] * br) >> 8;
       g = (s.LG[L] * br) >> 8;
       b = (s.LB[L] * br) >> 8;
