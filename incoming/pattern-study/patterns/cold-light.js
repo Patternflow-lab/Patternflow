@@ -72,15 +72,6 @@ const rndi = (m) => (((rnd32() >>> 16) * m) >>> 16);
 const NC = 64;              // each stick's colour is worked out in 64 bins, read nearest
 const MAXK = 36;            // steps along a stick, at most
 
-// where each column of LEDs reads the floor's light grid: the two cells and the weight, Q8
-const UX0 = new Int32Array(W), UX1 = new Int32Array(W), UXW = new Int32Array(W);
-for (let x = 0; x < W; x++) {
-  const pos = x * 64 - 96;
-  let c0 = pos >> 8, c1 = c0 + 1;
-  UXW[x] = pos & 255;
-  UX0[x] = c0 < 0 ? 0 : c0 > HW - 1 ? HW - 1 : c0;
-  UX1[x] = c1 < 0 ? 0 : c1 > HW - 1 ? HW - 1 : c1;
-}
 // how bright a round tube looks across its width, from the depth of liquid the eye looks through
 const PMQ = new Int32Array(257);
 for (let q = 0; q <= 256; q++) PMQ[q] = 72 + ((PROF[q] * 184) >> 8);
@@ -104,6 +95,11 @@ function newState() {
     ID: new Int8Array(W * H), ID2: new Int8Array(W * H),
     DD: new Uint16Array(W * H), DD2: new Uint16Array(W * H),
     SB: new Uint16Array(W * H), SB2: new Uint16Array(W * H),
+    // and, worked out from those once per stamping, how much of the LED each of the two covers,
+    // how bright the tube is there across its width, and which colour bin it reads
+    AT: new Uint8Array(W * H), AU: new Uint8Array(W * H),
+    PM: new Uint16Array(W * H), PU: new Uint16Array(W * H),
+    BI: new Uint16Array(W * H), BU: new Uint16Array(W * H),
     // each stick's steps, where they lie and where along the stick, for its light on the floor
     spx: new Int32Array(MAXS * MAXK), spy: new Int32Array(MAXS * MAXK), spb: new Int32Array(MAXS * MAXK),
     ns: I(), wf: I(), sr2: I(), sir: I(), si2: I(),
@@ -113,6 +109,7 @@ function newState() {
     // the light on the floor, on a grid of 4 LED cells, and one row of it between two grid rows
     HR: new Int32Array(HW * HH), HG: new Int32Array(HW * HH), HB: new Int32Array(HW * HH), HT: new Int32Array(HW * HH),
     LR: new Int32Array(HW), LG: new Int32Array(HW), LB: new Int32Array(HW),
+    XR: new Int32Array(W), XG: new Int32Array(W), XB: new Int32Array(W),
   };
 }
 
@@ -164,7 +161,7 @@ function toss(st) {
   st.x[i] = st.fx[i]; st.y[i] = st.fy[i]; st.a[i] = st.fa[i];
   st.mv[i] = 1;
   st.mt[i] = 0;
-  st.md[i] = 1200000 + rndi(400) * 1000;
+  st.md[i] = 800000 + rndi(300) * 1000;
   st.ord[st.nOrd++] = i;
   st.dirty = 1;
 }
@@ -180,7 +177,7 @@ function pull(st, i) {
   else st.ty[i] = y + db + 70 * 256;
   st.mv[i] = 2;
   st.mt[i] = 0;
-  st.md[i] = 1000000;
+  st.md[i] = 600000;
 }
 
 function crack(st, i) {
@@ -236,7 +233,10 @@ function heap(st) {
       if (st.mv[i] || st.ph[i] !== 2 || st.sp[i] < st.hold[i]) continue;
       if (st.sp[i] > bv) { bv = st.sp[i]; best = i; }
     }
-    if (best >= 0) pull(st, best);
+    if (best >= 0) {
+      pull(st, best);
+      toss(st);
+    }
   }
 }
 
@@ -279,7 +279,7 @@ function step(st) {
     } else if (st.ph[i] === 2) {
       if (st.sp[i] < 1000000000) st.sp[i] += STEP_US;
     }
-    if (st.mv[i] || (st.ph[i] === 1 && st.age[i] < 900000)) st.dirty = 1;
+    if (st.mv[i] || (st.ph[i] === 1 && st.age[i] < 650000)) st.dirty = 1;
     st.nzo[i] = (st.nzo[i] + st.nzd[i]) & 4095;
   }
   st.nextCrack -= STEP_US;
@@ -359,9 +359,9 @@ function bendOf(st, i) {
   if (st.ph[i] === 0) return 0;
   if (st.ph[i] === 2) return 38;
   const a = st.age[i];
-  if (a < 200000) return Math.floor((a * 256) / 200000);
-  if (a < 350000) return 256;
-  if (a < 850000) return 256 - Math.floor(((a - 350000) * 218) / 500000);
+  if (a < 120000) return Math.floor((a * 256) / 120000);
+  if (a < 220000) return 256;
+  if (a < 600000) return 256 - Math.floor(((a - 220000) * 218) / 380000);
   return 38;
 }
 
@@ -378,16 +378,22 @@ function stampSlab(st, i, cx, cy, c, s, end, ro, ro2, hh, sbk, bpl) {
   let x0 = (cx - ex + 127) >> 8, x1 = (cx + ex - 128) >> 8;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
+  const ac256 = c * 256, as256 = s * 256;
   for (let y = y0; y <= y1; y++) {
-    const dy = y * 256 + 128 - cy;
-    for (let x = x0, p = y * W + x0; x <= x1; x++, p++) {
-      const dx = x * 256 + 128 - cx;
-      const al = (dx * c + dy * s) >> 14;
-      const pe = (dy * c - dx * s) >> 14;
+    const dy = y * 256 + 128 - cy, dx0 = x0 * 256 + 128 - cx;
+    // along and across the step, Q14 sums stepped one LED at a time
+    let sa = dx0 * c + dy * s, se = dy * c - dx0 * s;
+    for (let x = x0, p = y * W + x0; x <= x1; x++, p++, sa += ac256, se -= as256) {
+      const al = sa >> 14;
       let d2;
-      if (end !== 0 && al * end > 0) d2 = pe * pe + al * al;
-      else if (al > hh || al < -hh) continue;
-      else d2 = pe * pe;
+      if (end !== 0 && al * end > 0) {
+        const pe = se >> 14;
+        d2 = pe * pe + al * al;
+      } else if (al > hh || al < -hh) continue;
+      else {
+        const pe = se >> 14;
+        d2 = pe * pe;
+      }
       if (d2 >= ro2) continue;
       const ds = d2 >> 4;
       if (ID[p] !== i) {
@@ -542,7 +548,7 @@ function boxV(src, dst, rb) {
   }
 }
 function blur(g, t, rb) {
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 2; k++) {
     boxH(g, t, rb);
     boxV(t, g, rb);
   }
@@ -553,13 +559,14 @@ export function draw(display, params) {
   const st = params.st;
   const ch = st.chill;
   const peak = 170 + (((ch + 256) * 85) >> 8);
-  const rb = 1 + ((ch + 256 + 128) >> 8);
+  const rb = 1 + (((ch + 256) * 3 + 128) >> 9);
   const fg = 110 + (((ch + 256) * 60) >> 9);
   const af = Math.floor(35840 / fg);
   const ag = ((256 - st.shake) * 110) >> 8;
   const ID = st.ID, ID2 = st.ID2, DD = st.DD, DD2 = st.DD2, SB = st.SB, SB2 = st.SB2;
   const CR = st.CR, CG = st.CG, CB = st.CB, LIT = st.lit, SR2 = st.sr2, SIR = st.sir, SI2 = st.si2;
   const HR = st.HR, HG = st.HG, HB = st.HB, LR = st.LR, LG = st.LG, LB = st.LB;
+  const XR = st.XR, XG = st.XG, XB = st.XB;
 
   for (let j = 0; j < st.nOrd; j++) glowStick(st, st.ord[j], peak, ag);
   if (st.dirty || st.curl !== st.lastCurl) {
@@ -568,7 +575,24 @@ export function draw(display, params) {
     for (let j = 0; j < st.nOrd; j++) stampStick(st, st.ord[j]);
     st.dirty = 0;
     st.lastCurl = st.curl;
+    for (let p = 0; p < W * H; p++) {
+      const i = ID[p];
+      if (i < 0) continue;
+      let a = 128 + (((SR2[i] - DD[p] * 16) * SI2[i]) >> 8);
+      st.AT[p] = a < 0 ? 0 : a > 255 ? 255 : a;
+      let q = (DD[p] * SIR[i]) >> 12;
+      st.PM[p] = PMQ[q > 256 ? 256 : q];
+      st.BI[p] = i * (NC + 1) + ((SB[p] + 64) >> 7);
+      const j = ID2[p];
+      if (j < 0) continue;
+      a = 128 + (((SR2[j] - DD2[p] * 16) * SI2[j]) >> 8);
+      st.AU[p] = a < 0 ? 0 : a > 255 ? 255 : a;
+      q = (DD2[p] * SIR[j]) >> 12;
+      st.PU[p] = PMQ[q > 256 ? 256 : q];
+      st.BU[p] = j * (NC + 1) + ((SB2[p] + 64) >> 7);
+    }
   }
+  const AT = st.AT, AU = st.AU, PM = st.PM, PU = st.PU, BI = st.BI, BU = st.BU;
   HR.fill(0);
   HG.fill(0);
   HB.fill(0);
@@ -589,11 +613,27 @@ export function draw(display, params) {
       LG[c] = ((HG[r0 + c] + (((HG[r1 + c] - HG[r0 + c]) * wy) >> 8)) * fg) >> 8;
       LB[c] = ((HB[r0 + c] + (((HB[r1 + c] - HB[r0 + c]) * wy) >> 8)) * fg) >> 8;
     }
+    // and across the row, LED by LED: two LEDs on the first and last cell, four between each two
+    XR[0] = XR[1] = LR[0];
+    XG[0] = XG[1] = LG[0];
+    XB[0] = XB[1] = LB[0];
+    XR[62] = XR[63] = LR[HW - 1];
+    XG[62] = XG[63] = LG[HW - 1];
+    XB[62] = XB[63] = LB[HW - 1];
+    for (let c = 0; c < HW - 1; c++) {
+      const dr = LR[c + 1] - LR[c], dg = LG[c + 1] - LG[c], db = LB[c + 1] - LB[c];
+      let vr = LR[c] * 256 + dr * 32, vg = LG[c] * 256 + dg * 32, vb = LB[c] * 256 + db * 32;
+      for (let t = 4 * c + 2; t < 4 * c + 6; t++) {
+        XR[t] = vr >> 8;
+        XG[t] = vg >> 8;
+        XB[t] = vb >> 8;
+        vr += dr * 64;
+        vg += dg * 64;
+        vb += db * 64;
+      }
+    }
     for (let x = 0; x < W; x++, p++) {
-      const c0 = UX0[x], c1 = UX1[x], wx = UXW[x];
-      const hr = LR[c0] + (((LR[c1] - LR[c0]) * wx) >> 8);
-      const hg = LG[c0] + (((LG[c1] - LG[c0]) * wx) >> 8);
-      const hb = LB[c0] + (((LB[c1] - LB[c0]) * wx) >> 8);
+      const hr = XR[x], hg = XG[x], hb = XB[x];
       let fr = 2 + hr, fgg = 2 + hg, fb = 3 + hb;
       fr = fr > 255 ? 255 : fr;
       fgg = fgg > 255 ? 255 : fgg;
@@ -603,22 +643,16 @@ export function draw(display, params) {
         // the light that falls on the tubes from the sticks around them, tinted by their own dye
         const ar = (hr * af) >> 8, ag2 = (hg * af) >> 8, ab = (hb * af) >> 8;
         const lum = (ar + 2 * ag2 + ab) >> 2;
-        const dd = DD[p];
-        let at = 128 + (((SR2[i] - dd * 16) * SI2[i]) >> 8);
-        at = at < 0 ? 0 : at > 255 ? 255 : at;
+        const at = AT[p];
         // the stick underneath: over the floor where the top one does not cover the LED, and its
         // light through the top one, which lets about half of it through
         let ur = 0, ug = 0, ub = 0;
         const j = ID2[p];
-        if (j >= 0) {
-          const d2 = DD2[p];
-          let au = 128 + (((SR2[j] - d2 * 16) * SI2[j]) >> 8);
-          au = au < 0 ? 0 : au > 255 ? 255 : au;
+        if (j >= 0 && (at < 255 || LIT[j])) {
+          const au = AU[p];
           let er = 0, eg = 0, eb = 0;
           if (LIT[j]) {
-            let q = (d2 * SIR[j]) >> 12;
-            if (q > 256) q = 256;
-            const pm = PMQ[q], b = j * (NC + 1) + ((SB2[p] + 64) >> 7);
+            const pm = PU[p], b = BU[p];
             er = (CR[b] * pm) >> 8;
             eg = (CG[b] * pm) >> 8;
             eb = (CB[b] * pm) >> 8;
@@ -644,9 +678,7 @@ export function draw(display, params) {
         }
         let er = 0, eg = 0, eb = 0;
         if (LIT[i]) {
-          let q = (dd * SIR[i]) >> 12;
-          if (q > 256) q = 256;
-          const pm = PMQ[q], b = i * (NC + 1) + ((SB[p] + 64) >> 7);
+          const pm = PM[p], b = BI[p];
           er = (CR[b] * pm) >> 8;
           eg = (CG[b] * pm) >> 8;
           eb = (CB[b] * pm) >> 8;

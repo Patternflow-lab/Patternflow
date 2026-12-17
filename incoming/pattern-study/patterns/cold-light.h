@@ -66,6 +66,12 @@ static uint16_t* DD = nullptr;
 static uint16_t* DD2 = nullptr;
 static uint16_t* SB = nullptr;
 static uint16_t* SB2 = nullptr;
+static uint8_t* AT = nullptr;
+static uint8_t* AU = nullptr;
+static uint16_t* PM = nullptr;
+static uint16_t* PU = nullptr;
+static uint16_t* BI = nullptr;
+static uint16_t* BU = nullptr;
 static int32_t* HR = nullptr;
 static int32_t* HG = nullptr;
 static int32_t* HB = nullptr;
@@ -78,7 +84,7 @@ static int32_t* SPY = nullptr;
 static int32_t* SPB = nullptr;
 static int32_t LR[HW], LG[HW], LB[HW];
 static int32_t LIT[MAXS], NS[MAXS], WF[MAXS], SR2[MAXS], SIR[MAXS], SI2[MAXS];
-static int32_t UX0[W], UX1[W], UXW[W];
+static int32_t XR[W], XG[W], XB[W];
 static int32_t dirty = 1, lastCurl = 999;
 
 // the sticks
@@ -119,13 +125,6 @@ static void tables() {
   for (int q = 0; q <= 256; q++) PMQ[q] = 72 + ((PROF[q] * 184) >> 8);
   RCP[0] = 0;
   for (int n = 1; n < 16; n++) RCP[n] = 65536 / n;
-  for (int x = 0; x < W; x++) {
-    const int32_t pos = x * 64 - 96;
-    const int32_t c0 = pos >> 8, c1 = c0 + 1;
-    UXW[x] = pos & 255;
-    UX0[x] = c0 < 0 ? 0 : c0 > HW - 1 ? HW - 1 : c0;
-    UX1[x] = c1 < 0 ? 0 : c1 > HW - 1 ? HW - 1 : c1;
-  }
   tabled = true;
 }
 
@@ -181,7 +180,7 @@ static void toss() {
   sx[i] = fx[i]; sy[i] = fy[i]; sa[i] = fa[i];
   mv[i] = 1;
   mt[i] = 0;
-  md[i] = 1200000 + rndi(400) * 1000;
+  md[i] = 800000 + rndi(300) * 1000;
   ord[nOrd++] = i;
   dirty = 1;
 }
@@ -197,7 +196,7 @@ static void pull(int i) {
   else ty[i] = y + db + 70 * 256;
   mv[i] = 2;
   mt[i] = 0;
-  md[i] = 1000000;
+  md[i] = 600000;
 }
 
 static void crack(int i) {
@@ -254,7 +253,10 @@ static void heap() {
       if (mv[i] || ph[i] != 2 || sp[i] < hold[i]) continue;
       if (sp[i] > bv) { bv = sp[i]; best = i; }
     }
-    if (best >= 0) pull(best);
+    if (best >= 0) {
+      pull(best);
+      toss();
+    }
   }
 }
 
@@ -297,7 +299,7 @@ static void step() {
     } else if (ph[i] == 2) {
       if (sp[i] < 1000000000) sp[i] += STEP_US;
     }
-    if (mv[i] || (ph[i] == 1 && age[i] < 900000)) dirty = 1;
+    if (mv[i] || (ph[i] == 1 && age[i] < 650000)) dirty = 1;
     nzo[i] = (nzo[i] + nzd[i]) & 4095;
   }
   nextCrack -= STEP_US;
@@ -321,7 +323,7 @@ static void step() {
   }
 }
 
-static bool ready() { return ID && ID2 && DD && DD2 && SB && SB2 && HR && HG && HB && HT && CR && CG && CB && SPX && SPY && SPB; }
+static bool ready() { return ID && ID2 && DD && DD2 && SB && SB2 && AT && AU && PM && PU && BI && BU && HR && HG && HB && HT && CR && CG && CB && SPX && SPY && SPB; }
 
 void setup() {
   if (!ID) ID = (int8_t*)PFMem::alloc(W * H);
@@ -330,6 +332,12 @@ void setup() {
   if (!DD2) DD2 = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!SB) SB = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!SB2) SB2 = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!AT) AT = (uint8_t*)PFMem::alloc(W * H);
+  if (!AU) AU = (uint8_t*)PFMem::alloc(W * H);
+  if (!PM) PM = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!PU) PU = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!BI) BI = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!BU) BU = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!HR) HR = (int32_t*)PFMem::alloc(HW * HH * 4);
   if (!HG) HG = (int32_t*)PFMem::alloc(HW * HH * 4);
   if (!HB) HB = (int32_t*)PFMem::alloc(HW * HH * 4);
@@ -404,9 +412,9 @@ static int32_t bendOf(int i) {
   if (ph[i] == 0) return 0;
   if (ph[i] == 2) return 38;
   const int32_t a = age[i];
-  if (a < 200000) return (a * 256) / 200000;
-  if (a < 350000) return 256;
-  if (a < 850000) return 256 - ((a - 350000) * 218) / 500000;
+  if (a < 120000) return (a * 256) / 120000;
+  if (a < 220000) return 256;
+  if (a < 600000) return 256 - ((a - 220000) * 218) / 380000;
   return 38;
 }
 
@@ -422,17 +430,22 @@ static void stampSlab(int i, int32_t cx, int32_t cy, int32_t c, int32_t s, int32
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
   const int8_t me = (int8_t)i;
+  const int32_t ac256 = c * 256, as256 = s * 256;
   for (int32_t y = y0; y <= y1; y++) {
-    const int32_t dy = y * 256 + 128 - cy;
+    const int32_t dy = y * 256 + 128 - cy, dx0 = x0 * 256 + 128 - cx;
+    int32_t sa_ = dx0 * c + dy * s, se = dy * c - dx0 * s;
     int32_t p = y * W + x0;
-    for (int32_t x = x0; x <= x1; x++, p++) {
-      const int32_t dx = x * 256 + 128 - cx;
-      const int32_t al = (dx * c + dy * s) >> 14;
-      const int32_t pe = (dy * c - dx * s) >> 14;
+    for (int32_t x = x0; x <= x1; x++, p++, sa_ += ac256, se -= as256) {
+      const int32_t al = sa_ >> 14;
       int32_t d2;
-      if (end != 0 && al * end > 0) d2 = pe * pe + al * al;
-      else if (al > hh || al < -hh) continue;
-      else d2 = pe * pe;
+      if (end != 0 && al * end > 0) {
+        const int32_t pe = se >> 14;
+        d2 = pe * pe + al * al;
+      } else if (al > hh || al < -hh) continue;
+      else {
+        const int32_t pe = se >> 14;
+        d2 = pe * pe;
+      }
       if (d2 >= ro2) continue;
       const int32_t ds = d2 >> 4;
       if (ID[p] != me) {
@@ -582,7 +595,7 @@ static void boxV(const int32_t* src, int32_t* dst, int32_t rb) {
   }
 }
 static void blur(int32_t* g, int32_t rb) {
-  for (int k = 0; k < 3; k++) {
+  for (int k = 0; k < 2; k++) {
     boxH(g, HT, rb);
     boxV(HT, g, rb);
   }
@@ -598,7 +611,7 @@ void draw() {
   }
   const int32_t ch = chill;
   const int32_t peak = 170 + (((ch + 256) * 85) >> 8);
-  const int32_t rb = 1 + ((ch + 256 + 128) >> 8);
+  const int32_t rb = 1 + (((ch + 256) * 3 + 128) >> 9);
   const int32_t fg = 110 + (((ch + 256) * 60) >> 9);
   const int32_t af = 35840 / fg;
   const int32_t ag = ((256 - shake) * 110) >> 8;
@@ -610,6 +623,22 @@ void draw() {
     for (int j = 0; j < nOrd; j++) stampStick(ord[j]);
     dirty = 0;
     lastCurl = curl;
+    for (int p = 0; p < W * H; p++) {
+      const int i = ID[p];
+      if (i < 0) continue;
+      int32_t a = 128 + (((SR2[i] - DD[p] * 16) * SI2[i]) >> 8);
+      AT[p] = (uint8_t)(a < 0 ? 0 : a > 255 ? 255 : a);
+      int32_t q = (DD[p] * SIR[i]) >> 12;
+      PM[p] = (uint16_t)PMQ[q > 256 ? 256 : q];
+      BI[p] = (uint16_t)(i * (NC + 1) + ((SB[p] + 64) >> 7));
+      const int j = ID2[p];
+      if (j < 0) continue;
+      a = 128 + (((SR2[j] - DD2[p] * 16) * SI2[j]) >> 8);
+      AU[p] = (uint8_t)(a < 0 ? 0 : a > 255 ? 255 : a);
+      q = (DD2[p] * SIR[j]) >> 12;
+      PU[p] = (uint16_t)PMQ[q > 256 ? 256 : q];
+      BU[p] = (uint16_t)(j * (NC + 1) + ((SB2[p] + 64) >> 7));
+    }
   }
   memset(HR, 0, HW * HH * 4);
   memset(HG, 0, HW * HH * 4);
@@ -630,11 +659,26 @@ void draw() {
       LG[c] = ((HG[r0 + c] + (((HG[r1 + c] - HG[r0 + c]) * wy) >> 8)) * fg) >> 8;
       LB[c] = ((HB[r0 + c] + (((HB[r1 + c] - HB[r0 + c]) * wy) >> 8)) * fg) >> 8;
     }
+    XR[0] = XR[1] = LR[0];
+    XG[0] = XG[1] = LG[0];
+    XB[0] = XB[1] = LB[0];
+    XR[62] = XR[63] = LR[HW - 1];
+    XG[62] = XG[63] = LG[HW - 1];
+    XB[62] = XB[63] = LB[HW - 1];
+    for (int c = 0; c < HW - 1; c++) {
+      const int32_t dr = LR[c + 1] - LR[c], dg = LG[c + 1] - LG[c], db = LB[c + 1] - LB[c];
+      int32_t vr = LR[c] * 256 + dr * 32, vg = LG[c] * 256 + dg * 32, vb = LB[c] * 256 + db * 32;
+      for (int t = 4 * c + 2; t < 4 * c + 6; t++) {
+        XR[t] = vr >> 8;
+        XG[t] = vg >> 8;
+        XB[t] = vb >> 8;
+        vr += dr * 64;
+        vg += dg * 64;
+        vb += db * 64;
+      }
+    }
     for (int x = 0; x < W; x++, p++) {
-      const int32_t c0 = UX0[x], c1 = UX1[x], wx = UXW[x];
-      const int32_t hr = LR[c0] + (((LR[c1] - LR[c0]) * wx) >> 8);
-      const int32_t hg = LG[c0] + (((LG[c1] - LG[c0]) * wx) >> 8);
-      const int32_t hb = LB[c0] + (((LB[c1] - LB[c0]) * wx) >> 8);
+      const int32_t hr = XR[x], hg = XG[x], hb = XB[x];
       int32_t fr = 2 + hr, fgg = 2 + hg, fb = 3 + hb;
       fr = fr > 255 ? 255 : fr;
       fgg = fgg > 255 ? 255 : fgg;
@@ -643,21 +687,15 @@ void draw() {
       if (i >= 0) {
         const int32_t ar = (hr * af) >> 8, ag2 = (hg * af) >> 8, ab = (hb * af) >> 8;
         const int32_t lum = (ar + 2 * ag2 + ab) >> 2;
-        const int32_t dd = DD[p];
-        int32_t at = 128 + (((SR2[i] - dd * 16) * SI2[i]) >> 8);
-        at = at < 0 ? 0 : at > 255 ? 255 : at;
+        const int32_t at = AT[p];
         int32_t ur = 0, ug = 0, ub = 0;
         const int j = ID2[p];
-        if (j >= 0) {
-          const int32_t d2 = DD2[p];
-          int32_t au = 128 + (((SR2[j] - d2 * 16) * SI2[j]) >> 8);
-          au = au < 0 ? 0 : au > 255 ? 255 : au;
+        if (j >= 0 && (at < 255 || LIT[j])) {
+          const int32_t au = AU[p];
           int32_t er = 0, eg = 0, eb = 0;
           if (LIT[j]) {
-            int32_t q = (d2 * SIR[j]) >> 12;
-            if (q > 256) q = 256;
-            const int32_t pm = PMQ[q];
-            const int b = j * (NC + 1) + ((SB2[p] + 64) >> 7);
+            const int32_t pm = PU[p];
+            const int b = BU[p];
             er = (CR[b] * pm) >> 8;
             eg = (CG[b] * pm) >> 8;
             eb = (CB[b] * pm) >> 8;
@@ -683,10 +721,8 @@ void draw() {
         }
         int32_t er = 0, eg = 0, eb = 0;
         if (LIT[i]) {
-          int32_t q = (dd * SIR[i]) >> 12;
-          if (q > 256) q = 256;
-          const int32_t pm = PMQ[q];
-          const int b = i * (NC + 1) + ((SB[p] + 64) >> 7);
+          const int32_t pm = PM[p];
+          const int b = BI[p];
           er = (CR[b] * pm) >> 8;
           eg = (CG[b] * pm) >> 8;
           eb = (CB[b] * pm) >> 8;
