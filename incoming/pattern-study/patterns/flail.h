@@ -22,9 +22,10 @@
 // a few divisions a segment and stepped down the rows. Along them the place
 // along and across the band are running sums, then one compare against the
 // stamp and distance already drawn there and two table reads for the shading
-// and the panel. The frame,
-// the lot and the stamped distances are 64 KB from PFMem in setup(). No libm
-// call runs after setup() and nothing is allocated after it.
+// and the panel. While the floods are out or coming back up, each LED is
+// scaled once more on its way to the panel. The frame, the lot and the
+// stamped distances are 64 KB from PFMem in setup(). No libm call runs after
+// setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
