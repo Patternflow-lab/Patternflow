@@ -1,0 +1,514 @@
+// ===== Patternflow pattern =====
+// Title:   Flail
+// Family:  airbeam
+// Idea:    Fabric tubes stand on the air a blower drives up through them, and wherever one bends past what the air can get round, the kink chokes it, so the tube above goes limp and falls over until the bend opens again and the air throws it back up, which is all the dance there is.
+// Author:  patternflow-lab
+// Date:    2026-12-17
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 581
+// Round:   581
+// ===============================
+// @matrix 64x128
+// @knobs Choke=-1..1, Tubes=0..4, Slack=-1..1, Taper=-1..1
+//
+// Knob 1: Choke. How sharp a bend has to be before it shuts the air off. At -1 a tube can bend 70 degrees and still pass air, so the tubes sway and whip like reeds and hardly ever fall. At the opening a bend of 30 degrees chokes, and a tube that leans too far folds at the kink and drops. At 1 any crease of 15 degrees chokes it: the tubes fold, fall and climb back all the time.
+// Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 3 at the opening, 5 or 7, the extra ones on a second row behind.
+// Knob 3: Slack. How long the tubes are. At -1 short ones, 60 LEDs, that bob and hardly bend. At 1 long ones, 156 LEDs, taller than the panel, that stand with their heads out of the frame and come down in long folds.
+// Knob 4: Taper. The cut of the tube. At -1 a cone, wide at the blower and thin at the top, that stands easily and flicks its tip. At 1 thin at the blower and wide at the top, so the top-heavy head topples and the tube doubles over.
+//
+// The tube. Each tube is a chain of 23 segments on a blower. A joint is a spring whose stiffness
+// is the air pressure in the segment below it, squared: full of air the tube is a stiff beam, empty
+// it is cloth. Gravity pulls every joint over by the weight it carries, so a tube buckles low. The
+// air fills the tube from the blower up, one segment after the next, and a joint bent past the
+// choke angle stops it: the segments above drain in a fraction of a second and fall. Cloth that
+// reaches the ground lies along it and folds back on itself in a heap. When the blower's air
+// reaches a choked joint again it straightens it, the kink opens and the air climbs on, so a tube
+// stands up from the bottom in one long unfolding. The open top lets the air out in a jet that
+// whips the head about.
+//
+// The blowers. Each blower breathes in its own slow rhythm, the sum of two slow waves, with a
+// little noise and now and then a dip that lasts a third of a second to a second. Every one to two
+// and a half minutes the power to the lot cuts out for a few seconds: every tube falls in a heap
+// at its blower, and when the power comes back they all climb up together.
+//
+// The light. Night, a dark lot, floodlights at the foot of each blower. The fabric is nylon in one
+// strong colour a tube; a full tube is round, lit from the front left with a gloss line down it,
+// an empty one is flat and dull. A seam rings the tube every third segment. The floods fall off
+// with height, and the tubes on the back row stand in a little haze.
+//
+// The device twin, flail.h, draws the same frames: every number is an integer, the sine table and
+// the shading tables are built from integers, the clock counts 60 ticks a second and the one
+// random generator is a xorshift seeded from two 32-bit draws.
+
+const W = 64, H = 128;
+const TICK = 16667; // 60 ticks a second
+const N = 24; // nodes on a tube: 0 at the blower, 23 at the open top
+const NT = 7; // tubes at most
+const COUNTS = [1, 2, 3, 5, 7];
+const WARM = 300; // ticks run before the first frame
+const HALF = 32768; // half a turn in the fine angle, 65536 a turn
+const QUART = 16384;
+const AMAX = 31858; // a joint folds at most 175 degrees
+const KMAX = 90; // a joint's spring at full pressure, 1/256 per tick squared
+const DAMP = 26; // 1/256 per tick
+const GT = 270; // gravity's pull on the base joint of a level tube, fine units per tick squared
+const NZG = 80; // the air's buffeting
+const FAN0 = 2800; // the blower's mean pressure, of 4096
+const HEAP = 9 << 8; // cloth on the ground folds back this far from its blower
+// for each count, the tubes, back row first: x in LEDs and the row, 0 the front and 1 the back
+const LAY = [
+  [[32, 0]],
+  [[42, 1], [22, 0]],
+  [[32, 1], [14, 0], [50, 0]],
+  [[21, 1], [43, 1], [10, 0], [32, 0], [54, 0]],
+  [[16, 1], [32, 1], [48, 1], [8, 0], [24, 0], [40, 0], [56, 0]],
+];
+const GY = [123 << 8, 116 << 8]; // the ground under each row
+const RAD = [1075, 870]; // a tube's radius on each row, 1/256 LED
+const COL = [
+  [255, 34, 26],
+  [255, 200, 0],
+  [24, 104, 255],
+  [36, 220, 64],
+  [240, 36, 196],
+  [255, 112, 8],
+  [0, 206, 226],
+];
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+// sine in Q14, 4096 steps a turn, from Bhaskara's rational approximation
+const SN = new Int32Array(4096);
+for (let i = 0; i < 2048; i++) {
+  const v = i * (2048 - i);
+  const q = Math.floor((v * 65536) / (5242880 - v));
+  SN[i] = q;
+  SN[i + 2048] = -q;
+}
+const sinF = (a) => SN[(a >> 4) & 4095];
+const cosF = (a) => SN[((a >> 4) + 1024) & 4095];
+
+function isqrt(n) {
+  let r = 0, b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b !== 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+
+// the cloth's shading across a tube, for 17 pressures and 33 places from one edge to the other:
+// the light in the low byte, the gloss in the next
+const SH = new Int32Array(17 * 33);
+{
+  const lx = -2048, lz = 3547; // the light from the front left
+  const hx = -1060, hz = 3956; // half way between it and the eye
+  for (let si = 0; si <= 32; si++) {
+    const u = (si - 16) * 256;
+    const nz = isqrt(16777216 - u * u);
+    let d = (u * lx + nz * lz) >> 12;
+    if (d < 0) d = 0;
+    let h = (u * hx + nz * hz) >> 12;
+    if (h < 0) h = 0;
+    const h2 = (h * h) >> 12, h4 = (h2 * h2) >> 12, h8 = (h4 * h4) >> 12, h16 = (h8 * h8) >> 12;
+    const h24 = (h16 * h8) >> 12;
+    const full = 60 + ((d * 196) >> 12);
+    const gloss = (h24 * 180) >> 12;
+    const au = u < 0 ? -u : u;
+    const flat = 108 - ((((au * au) >> 12) * 40) >> 12);
+    for (let pq = 0; pq <= 16; pq++) {
+      const l = (flat * (16 - pq) + full * pq) >> 4;
+      const g = (gloss * pq * pq) >> 8;
+      SH[pq * 33 + si] = l | (g << 8);
+    }
+  }
+}
+// the floods fall off with height
+const HL = new Int32Array(H);
+for (let y = 0; y < H; y++) HL[y] = 176 + ((y * 80) >> 7);
+
+function rnd(s) {
+  let x = s.rs;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  s.rs = x >>> 0;
+  return s.rs;
+}
+const rndi = (s, n) => (((rnd(s) >>> 16) * n) >>> 16);
+
+function newState() {
+  return {
+    init: 0, acc: 0, T: 0, rs: 1,
+    n: 3, row: new Int32Array(NT), bx: new Int32Array(NT), col: new Int32Array(NT),
+    seg: [0, 0], thc: 5461, tp: 0,
+    A: new Int32Array(NT * N), V: new Int32Array(NT * N), P: new Int32Array(NT * N),
+    K: new Uint8Array(NT * N), TH: new Int32Array(NT * N),
+    X: new Int32Array(NT * N), Y: new Int32Array(NT * N),
+    FL: new Int32Array(NT), DT: new Int32Array(NT), DD: new Int32Array(NT),
+    FX: new Int32Array(NT), FT: new Int32Array(NT), PH: new Int32Array(NT),
+    bo: 0, nbo: 0,
+    RS: new Int32Array(N), LOAD: new Int32Array(N), RF: new Int32Array(N),
+    BG: new Uint8Array(W * H * 3), FB: new Uint8Array(W * H * 3), DB: new Uint8Array(W * H),
+  };
+}
+
+// the cut of the tube: each segment's radius against the row's, its share of the weight above
+// and its stiffness, all in 1/256
+function cut(s) {
+  let sum = 0;
+  for (let i = 1; i < N; i++) {
+    const f = ((2 * i - 1) * 128) / (N - 1) | 0; // the segment's middle, 0 to 256 up the tube
+    let m = 256 + ((s.tp * (f - 128) * 5) >> 10);
+    if (m < 80) m = 80;
+    s.RS[i] = m;
+    sum += m;
+  }
+  let above = sum;
+  for (let i = 1; i < N; i++) {
+    s.LOAD[i] = ((above * 256) / sum) | 0;
+    above -= s.RS[i];
+    let r = (s.RS[i] * s.RS[i]) >> 8;
+    if (r < 40) r = 40;
+    if (r > 600) r = 600;
+    s.RF[i] = r;
+  }
+}
+
+// a tube upright and full, and the lot behind the tubes
+function lay(s) {
+  const L = LAY[COUNTS.indexOf(s.n)];
+  for (let t = 0; t < s.n; t++) {
+    s.bx[t] = L[t][0] << 8;
+    s.row[t] = L[t][1];
+    s.FL[t] = FAN0;
+    s.DT[t] = 0;
+    s.FX[t] = 0;
+    s.FT[t] = 0;
+    for (let i = 0; i < N; i++) {
+      const j = t * N + i;
+      s.A[j] = i === 0 ? 0 : rndi(s, 801) - 400;
+      s.V[j] = 0;
+      s.P[j] = FAN0;
+      s.K[j] = 0;
+    }
+  }
+  ground(s);
+}
+
+function ground(s) {
+  const BG = s.BG;
+  for (let y = 0; y < H; y++) {
+    let r = 0, g = 0, b = 0;
+    if (y >= 112) {
+      const v = 14 + (((y - 112) * 22) >> 4);
+      r = v;
+      g = v;
+      b = v + 4;
+    } else if (y >= 96) {
+      const v = ((y - 96) * 6) >> 4;
+      r = v;
+      g = v;
+      b = v + 2;
+    }
+    for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 3;
+      BG[o] = r;
+      BG[o + 1] = g;
+      BG[o + 2] = b;
+    }
+  }
+  // a pool of flood light on the ground in front of each blower, and the blower
+  for (let t = 0; t < s.n; t++) {
+    const cx = s.bx[t] >> 8, gy = GY[s.row[t]] >> 8;
+    const back = s.row[t];
+    for (let y = gy - 2; y < H; y++) {
+      for (let x = cx - 16; x <= cx + 16; x++) {
+        if (x < 0 || x >= W || y < 0) continue;
+        const dx = x - cx, dy = (y - gy - 2) * 3;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= 256) continue;
+        const a = ((256 - d2) * (back ? 22 : 34)) >> 8;
+        const o = (y * W + x) * 3;
+        BG[o] = Math.min(255, BG[o] + a);
+        BG[o + 1] = Math.min(255, BG[o + 1] + ((a * 15) >> 4));
+        BG[o + 2] = Math.min(255, BG[o + 2] + ((a * 12) >> 4));
+      }
+    }
+    const bw = back ? 3 : 4;
+    for (let y = gy; y <= gy + (back ? 2 : 3); y++) {
+      for (let x = cx - bw; x <= cx + bw; x++) {
+        if (x < 0 || x >= W || y >= H) continue;
+        const o = (y * W + x) * 3;
+        const v = y === gy ? (back ? 70 : 96) : back ? 40 : 54;
+        BG[o] = v;
+        BG[o + 1] = v;
+        BG[o + 2] = v + 6;
+      }
+    }
+  }
+}
+
+function tube(s, t) {
+  const b = t * N;
+  const A = s.A, V = s.V, P = s.P, K = s.K;
+  // the blower
+  let f;
+  if (s.bo > 0) f = 0;
+  else {
+    const w1 = SN[(Math.imul(s.T, 17 + t * 3) + s.PH[t]) & 4095];
+    const w2 = SN[(Math.imul(s.T, 7 + t) + (s.PH[t] >> 1)) & 4095];
+    f = FAN0 + ((((w1 * w2) >> 14) * 1067) >> 14) + rndi(s, 1229) - 614;
+    if (s.DT[t] > 0) {
+      s.DT[t]--;
+      f = (f * s.DD[t]) >> 8;
+    } else if (rndi(s, 200) === 0) {
+      s.DT[t] = 20 + rndi(s, 40);
+      s.DD[t] = 40 + rndi(s, 160);
+    }
+  }
+  s.FL[t] += ((f - s.FL[t]) * 38) >> 8;
+  P[b] = s.FL[t] < 0 ? 0 : s.FL[t];
+  // the air climbs the tube to the first choked joint
+  for (let i = 1; i < N; i++) {
+    const tgt = K[b + i] ? 0 : (P[b + i - 1] * 254) >> 8;
+    let p = P[b + i] + (((tgt - P[b + i]) * 77) >> 8) - 8;
+    P[b + i] = p < 0 ? 0 : p;
+  }
+  // the head's flutter in the jet
+  if (rndi(s, 10) === 0) s.FT[t] = rndi(s, 1201) - 600;
+  s.FX[t] += ((s.FT[t] - s.FX[t]) * 24) >> 8;
+  const top = P[b + N - 1];
+  // the joints
+  let th = 0;
+  for (let i = 1; i < N; i++) {
+    const j = b + i;
+    th += A[j];
+    const pq = P[j - 1];
+    let k = 1 + ((((KMAX * ((pq * pq) >> 12)) >> 12) * s.RF[i]) >> 8);
+    if (i === 1) k += 40;
+    const grav = (((GT * s.LOAD[i]) >> 8) * sinF(th)) >> 14;
+    const nz = (rnd(s) >>> 22) - 512;
+    let push = (((((nz * pq) >> 12) * i) / (N - 1) | 0) * NZG) >> 8;
+    if (i > N - 5) push += (((s.FX[t] * top) >> 12) * (i - N + 5)) >> 2;
+    let v = V[j] - ((k * A[j]) >> 8) - ((DAMP * V[j]) >> 8) + grav + push;
+    if (v > 3000) v = 3000;
+    if (v < -3000) v = -3000;
+    V[j] = v;
+    let a = A[j] + v;
+    if (a > AMAX) {
+      a = AMAX;
+      V[j] = 0;
+    } else if (a < -AMAX) {
+      a = -AMAX;
+      V[j] = 0;
+    }
+    A[j] = a;
+  }
+  // where it lies: cloth that reaches the ground lies along it and folds back into a heap
+  const seg = s.seg[s.row[t]];
+  const gy = GY[s.row[t]];
+  let x = s.bx[t], y = gy;
+  th = 0;
+  s.X[b] = x;
+  s.Y[b] = y;
+  for (let i = 1; i < N; i++) {
+    const j = b + i;
+    th += A[j];
+    let nx = x + ((sinF(th) * seg) >> 14);
+    let ny = y - ((cosF(th) * seg) >> 14);
+    if (ny > gy) {
+      let to = sinF(th) >= 0 ? QUART : -QUART;
+      if (to > 0 && x - s.bx[t] > HEAP) to = -QUART;
+      else if (to < 0 && s.bx[t] - x > HEAP) to = QUART;
+      // the fine angle wraps: bring the new heading to the same turn as the old
+      let d = (to - th) & 65535;
+      if (d >= HALF) d -= 65536;
+      let a = A[j] + d;
+      if (a > AMAX) a = AMAX;
+      if (a < -AMAX) a = -AMAX;
+      th += a - A[j];
+      A[j] = a;
+      V[j] >>= 2;
+      nx = x + ((sinF(th) * seg) >> 14);
+      ny = gy;
+    }
+    if (nx < -8192) nx = -8192;
+    if (nx > 24576) nx = 24576;
+    s.TH[j] = th;
+    s.X[j] = nx;
+    s.Y[j] = ny;
+    x = nx;
+    y = ny;
+    // the kink: shut when the bend passes the choke angle, open again at three quarters of it
+    const ab = A[j] < 0 ? -A[j] : A[j];
+    if (K[j]) {
+      if (ab < (s.thc * 3) >> 2) K[j] = 0;
+    } else if (ab > s.thc) K[j] = 1;
+  }
+}
+
+function tick(s) {
+  s.T++;
+  if (s.bo > 0) s.bo--;
+  else if (--s.nbo <= 0) {
+    s.bo = 150 + rndi(s, 150);
+    s.nbo = 3600 + rndi(s, 5400);
+  }
+  for (let t = 0; t < s.n; t++) tube(s, t);
+}
+
+// ---- the knobs ----
+
+export function setup(params) {
+  params.st = newState();
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const s = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const cl = (v, lo, hi) => {
+    const q = Math.floor(v * 256);
+    return q < lo ? lo : q > hi ? hi : q;
+  };
+  const cv = cl(kv[0], -256, 256);
+  s.thc = cv < 0 ? 5461 - ((cv * 7282) >> 8) : 5461 - ((cv * 2731) >> 8);
+  let ni = (cl(kv[1], 0, 1024) + 128) >> 8;
+  if (ni > 4) ni = 4;
+  const n = COUNTS[ni];
+  const lv = cl(kv[2], -256, 256) + 256;
+  const L = 60 + ((lv * 96) >> 9); // LEDs
+  s.seg[0] = ((L << 8) / (N - 1)) | 0;
+  s.seg[1] = ((((L * 220) >> 8) << 8) / (N - 1)) | 0;
+  const tp = cl(kv[3], -256, 256);
+  if (tp !== s.tp || !s.init) {
+    s.tp = tp;
+    cut(s);
+  }
+  if (!s.init) {
+    s.init = 1;
+    s.rs = (rnd32() | 1) >>> 0;
+    s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
+    if (s.rs === 0) s.rs = 1;
+    for (let t = 0; t < NT; t++) {
+      s.PH[t] = rndi(s, 4096);
+      s.col[t] = t;
+    }
+    for (let t = NT - 1; t > 0; t--) {
+      const u = rndi(s, t + 1);
+      const c = s.col[t];
+      s.col[t] = s.col[u];
+      s.col[u] = c;
+    }
+    s.nbo = 2400 + rndi(s, 3600);
+    s.n = n;
+    lay(s);
+    for (let t = 0; t < WARM; t++) tick(s);
+  }
+  if (n !== s.n) {
+    s.n = n;
+    lay(s);
+  }
+  let us = Math.round(dt * 1e6);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  s.acc += us;
+  while (s.acc >= TICK) {
+    s.acc -= TICK;
+    tick(s);
+  }
+}
+
+// ---- the picture ----
+
+// one segment of a tube into the frame, where it is nearer its own middle line than the
+// segments already drawn of the same tube
+function segment(s, t, i, R) {
+  const j = t * N + i;
+  const x0 = s.X[j - 1], y0 = s.Y[j - 1], x1 = s.X[j], y1 = s.Y[j];
+  const th = s.TH[j];
+  const ux = sinF(th) >> 2, uy = -cosF(th) >> 2; // Q12
+  const seg = s.seg[s.row[t]];
+  const p = s.P[j];
+  // a full tube is round, an empty one a flat band a little narrower
+  const r = (R * (180 + ((p * 76) >> 12))) >> 8;
+  if (r < 160) return;
+  const inv = ((1 << 16) / r) | 0;
+  const r2 = r * r;
+  let bx0 = ((x0 < x1 ? x0 : x1) - r) >> 8, bx1 = ((x0 > x1 ? x0 : x1) + r) >> 8;
+  let by0 = ((y0 < y1 ? y0 : y1) - r) >> 8, by1 = ((y0 > y1 ? y0 : y1) + r) >> 8;
+  if (bx0 < 0) bx0 = 0;
+  if (by0 < 0) by0 = 0;
+  if (bx1 > W - 1) bx1 = W - 1;
+  if (by1 > H - 1) by1 = H - 1;
+  if (bx0 > bx1 || by0 > by1) return;
+  const pq = p >> 8;
+  const c = COL[s.col[t]];
+  const back = s.row[t];
+  const seam = i % 3 === 0;
+  const FB = s.FB, DB = s.DB;
+  for (let y = by0; y <= by1; y++) {
+    const qy = (y << 8) + 128 - y0;
+    const hl = back ? (HL[y] * 184) >> 8 : HL[y];
+    for (let x = bx0; x <= bx1; x++) {
+      const qx = (x << 8) + 128 - x0;
+      const along = (qx * ux + qy * uy) >> 12;
+      const side = (qy * ux - qx * uy) >> 12;
+      if (along < 0) {
+        if (qx * qx + qy * qy >= r2) continue;
+      } else if (along > seg) {
+        const ex = qx - (x1 - x0), ey = qy - (y1 - y0);
+        if (ex * ex + ey * ey >= r2) continue;
+      } else if (side >= r || side <= -r) continue;
+      const as = side < 0 ? -side : side;
+      let dn = (as * inv) >> 8;
+      if (dn > 255) dn = 255;
+      const pix = y * W + x;
+      if (dn >= DB[pix]) continue;
+      DB[pix] = dn;
+      let si = 16 + ((side * inv) >> 12);
+      if (si < 0) si = 0;
+      if (si > 32) si = 32;
+      const sh = SH[pq * 33 + si];
+      let l = sh & 255;
+      let g = sh >> 8;
+      if (seam && along < 180 && along > -180) {
+        l = (l * 150) >> 8;
+        g = 0;
+      }
+      l = (l * hl) >> 8;
+      g = (g * hl) >> 8;
+      const o = pix * 3;
+      let rr = ((c[0] * l) >> 8) + g, gg = ((c[1] * l) >> 8) + g, bb = ((c[2] * l) >> 8) + g;
+      if (back) {
+        rr = ((rr * 200) >> 8) + 6;
+        gg = ((gg * 200) >> 8) + 8;
+        bb = ((bb * 200) >> 8) + 14;
+      }
+      FB[o] = rr > 255 ? 255 : rr;
+      FB[o + 1] = gg > 255 ? 255 : gg;
+      FB[o + 2] = bb > 255 ? 255 : bb;
+    }
+  }
+}
+
+export function draw(display, params) {
+  const s = params.st;
+  if (!s || !s.init) return;
+  const FB = s.FB, DB = s.DB;
+  FB.set(s.BG);
+  for (let t = 0; t < s.n; t++) {
+    DB.fill(255);
+    const R0 = RAD[s.row[t]];
+    for (let i = 1; i < N; i++) segment(s, t, i, (R0 * s.RS[i]) >> 8);
+  }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 3;
+      display.setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
+    }
+}
