@@ -78,11 +78,12 @@ RCP[0] = 65536;
 for (let i = 1; i <= 640; i++) RCP[i] = (65536 / i) | 0;
 // atan2 of a Q4 offset in 128 bins of a turn
 const bin128 = (x, y) => {
-  const ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+  let ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
   if (ax === 0 && ay === 0) return 0;
+  while (ax > 640 || ay > 640) { ax >>= 1; ay >>= 1; }
   let a;
-  if (ax >= ay) a = ATN[(ay * RCP[ax > 640 ? 640 : ax]) >> 8];
-  else a = 256 - ATN[(ax * RCP[ay > 640 ? 640 : ay]) >> 8];
+  if (ax >= ay) a = ATN[(ay * RCP[ax]) >> 8];
+  else a = 256 - ATN[(ax * RCP[ay]) >> 8];
   // a is 0..256 in the first quadrant, Q10 of a turn
   if (x < 0) a = 512 - a;
   if (y < 0) a = 1024 - a;
@@ -95,13 +96,12 @@ for (let i = 0; i < 1024; i++) SQT[i] = isqrt(i * 1024);
 const PRF = new Int32Array(5 * 257);
 for (let t = 0; t <= 256; t++) {
   // 0 leaf: lanceolate, widest a third of the way out
-  const lf = t < 85 ? (t * 256) / 85 : ((256 - t) * 256) / 171;
-  PRF[t] = isqrt((lf | 0) * 256);
+  const lf = t < 85 ? ((t * 256) / 85) | 0 : (((256 - t) * 256) / 171) | 0;
+  PRF[t] = isqrt(lf * 256);
   // 1 bud: fat a third of the way up, tapering to a point
-  const bd = t < 80 ? 150 + ((106 * t) / 80) : ((256 - t) * 256) / 176;
-  PRF[257 + t] = bd | 0;
+  PRF[257 + t] = t < 80 ? 150 + (((106 * t) / 80) | 0) : (((256 - t) * 256) / 176) | 0;
   // 2 pod: a slim even capsule
-  PRF[514 + t] = t < 24 ? 120 + t * 5 : t > 220 ? ((256 - t) * 240) / 36 | 0 : 240;
+  PRF[514 + t] = t < 24 ? 120 + t * 5 : t > 220 ? (((256 - t) * 240) / 36) | 0 : 240;
   // 3 thread: even
   PRF[771 + t] = 256;
   // 4 sepal: tapering strip
@@ -131,12 +131,22 @@ for (let p = 0; p <= 256; p++) {
   DK[p] = p < 90 ? ss8((p * 256) / 90 | 0) : p < 150 ? 256 : p < 220 ? 256 - ss8(((p - 150) * 256) / 70 | 0) : 0;
   TG[p] = p < 220 ? ((p * 656) / 220) | 0 : 656;
 }
-// a flower's halo by its distance over its radius (Q8, 0..2.5), Q8
-const HALO = new Int32Array(641);
-for (let u = 0; u <= 640; u++) {
+// the sky's rows: how near the horizon (t to the fourth, Q8) and the night colour
+const SKT4 = new Int32Array(H), SKB = new Int32Array(H * 3);
+for (let y = 0; y < H; y++) {
+  const t = y <= HZ ? ((y * 256) / HZ) | 0 : (((H - 1 - y) * 256) / (H - 1 - HZ)) | 0;
+  const t2 = (t * t) >> 8;
+  SKT4[y] = (t2 * t2) >> 8;
+  SKB[y * 3] = 2 + ((t2 * 6) >> 8);
+  SKB[y * 3 + 1] = 3 + ((t2 * 5) >> 8);
+  SKB[y * 3 + 2] = 9 + ((t2 * 8) >> 8);
+}
+// a flower's halo by its distance over its radius (Q8, out to 1.6), Q8
+const HALO = new Int32Array(411);
+for (let u = 0; u <= 410; u++) {
   const d = u < 180 ? 0 : u - 180; // starts at 0.7 of the radius
   HALO[u] = ((256 * 900) / (900 + ((d * d) >> 4))) | 0;
-  if (u > 448) HALO[u] = u >= 512 ? 0 : (HALO[u] * (512 - u)) >> 6;
+  if (u > 346) HALO[u] = (HALO[u] * (410 - u)) >> 6;
 }
 
 function newState() {
@@ -155,7 +165,8 @@ function newState() {
     MTG: new Int32Array(NM), MTM: new Int32Array(NM), MVS: new Int32Array(NM), MW: new Int32Array(NM),
     FX: new Int32Array(NS * NN), FY: new Int32Array(NS * NN),
     buf: new Int32Array(W * H * 3),
-    EDR: new Int32Array(128), IRE: new Int32Array(128),
+    EDR: new Int32Array(128), IRE: new Int32Array(128), R2E: new Int32Array(128),
+    EA: new Int32Array(17), RA: new Int32Array(17), IA: new Int32Array(17),
   };
 }
 
@@ -340,7 +351,7 @@ function moths(s, D) {
         t = best;
       }
       const sd = s.NSD[t];
-      tx = s.FX[t] + sd * (900);
+      tx = s.FX[t] + sd * 900;
       ty = s.FY[t] - 300;
       if (s.MST[m] === 2) {
         s.MTM[m]--;
@@ -503,8 +514,9 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
 
-// one blade (a leaf, a bud, a pod, a thread, a sepal) from (bx, by) along the Q8 unit (ux, uy), L long and wm at its widest, Q8
-function blade(buf, bx, by, ux, uy, L, wm, prof, r, g, b, a) {
+// one blade (a leaf, a bud, a pod, a thread, a sepal) from (bx, by) along the Q8 unit (ux, uy), L long and wm at its widest, Q8;
+// from tt along it on, the colour is (r2, g2, b2)
+function blade(buf, bx, by, ux, uy, L, wm, prof, r, g, b, a, tt = 1 << 30, r2 = 0, g2 = 0, b2 = 0) {
   if (L < 64 || a <= 0) return;
   const tx = bx + ((ux * L) >> 8), ty = by + ((uy * L) >> 8);
   let x0 = ((bx < tx ? bx : tx) - wm - 256) >> 8, x1 = ((bx > tx ? bx : tx) + wm + 256) >> 8;
@@ -515,9 +527,29 @@ function blade(buf, bx, by, ux, uy, L, wm, prof, r, g, b, a) {
   if (y1 > H - 1) y1 = H - 1;
   const iL = ((1 << 24) / L) | 0;
   const pb = prof * 257;
+  // on each row only the LEDs within the widest half-width and a half LED of the line can be touched
+  const K = (wm + 128) << 8;
+  const auy = uy < 0 ? -uy : uy, aux = ux < 0 ? -ux : ux;
   for (let y = y0; y <= y1; y++) {
     const ry = (y << 8) + 128 - by;
-    for (let x = x0; x <= x1; x++) {
+    let xa = x0, xb = x1;
+    if (auy >= 32) {
+      // |rx uy - ry ux| <= K, so rx lies between (ry ux - K) / uy and (ry ux + K) / uy, two 256ths either side to spare
+      let ra = ((ry * ux - K) / uy) | 0, rb = ((ry * ux + K) / uy) | 0;
+      if (ra > rb) { const sw = ra; ra = rb; rb = sw; }
+      const ea = (bx + ra - 130) >> 8, eb = (bx + rb - 126) >> 8;
+      if (ea > xa) xa = ea;
+      if (eb < xb) xb = eb;
+    }
+    if (aux >= 32) {
+      // and 0 <= rx ux + ry uy <= L << 8 keeps it within the blade's length
+      let ra = ((-ry * uy - 256) / ux) | 0, rb = (((L << 8) - ry * uy + 256) / ux) | 0;
+      if (ra > rb) { const sw = ra; ra = rb; rb = sw; }
+      const ea = (bx + ra - 130) >> 8, eb = (bx + rb - 126) >> 8;
+      if (ea > xa) xa = ea;
+      if (eb < xb) xb = eb;
+    }
+    for (let x = xa; x <= xb; x++) {
       const rx = (x << 8) + 128 - bx;
       const t = (rx * ux + ry * uy) >> 8;
       if (t < 0 || t > L) continue;
@@ -529,9 +561,15 @@ function blade(buf, bx, by, ux, uy, L, wm, prof, r, g, b, a) {
       if (c > 256) c = 256;
       c = (c * a) >> 8;
       const o = (y * W + x) * 3;
-      buf[o] += ((r - buf[o]) * c) >> 8;
-      buf[o + 1] += ((g - buf[o + 1]) * c) >> 8;
-      buf[o + 2] += ((b - buf[o + 2]) * c) >> 8;
+      if (t < tt) {
+        buf[o] += ((r - buf[o]) * c) >> 8;
+        buf[o + 1] += ((g - buf[o + 1]) * c) >> 8;
+        buf[o + 2] += ((b - buf[o + 2]) * c) >> 8;
+      } else {
+        buf[o] += ((r2 - buf[o]) * c) >> 8;
+        buf[o + 1] += ((g2 - buf[o + 1]) * c) >> 8;
+        buf[o + 2] += ((b2 - buf[o + 2]) * c) >> 8;
+      }
     }
   }
 }
@@ -546,32 +584,50 @@ function corolla(s, buf, cx, cy, R, ix, is, th, o, w, glow, al, seed) {
   let bd = 150 - ((refl * 60) >> 8) + ((cup * 70) >> 8);
   bd = 100 + (((bd - 100) * o) >> 8);
   bd = bd + (((128 - bd) * w) >> 8);
-  const EDR = s.EDR, IRE = s.IRE;
+  const EDR = s.EDR, IRE = s.IRE, R2E = s.R2E;
   let rmax = 0;
-  for (let a = 0; a < 128; a++) {
-    const ps = ((a - th) & 31) - 16;
-    const ap = ps < 0 ? -ps : ps;
+  // the outline in 128 directions; while nothing has wilted it depends only on the angle from the petal's middle, 17 of them
+  const EA = s.EA, RA = s.RA, IA = s.IA;
+  const n17 = w > 0 ? 0 : 17;
+  for (let ap = 0; ap < n17; ap++) {
     let f = 256;
     if (ap < 3) f -= (nd * (3 - ap) * (3 - ap)) / 9 | 0;
     else if (ap > 8) { const e = ap - 8; f -= ((256 - bd) * e * e) >> 6; }
-    if (w > 0) f -= (w * hash(a * 7 + seed)) >> 9;
+    const re = (R * f) >> 8;
+    EA[ap] = re;
+    const re4 = re >> 4;
+    const r2 = re4 * re4;
+    RA[ap] = r2 > 16 ? r2 : 16;
+    IA[ap] = ((1 << 24) / RA[ap]) | 0;
+    if (re > rmax) rmax = re;
+  }
+  for (let a = 0; a < 128; a++) {
+    const ps = ((a - th) & 31) - 16;
+    const ap = ps < 0 ? -ps : ps;
+    if (n17) { EDR[a] = EA[ap]; R2E[a] = RA[ap]; IRE[a] = IA[ap]; continue; }
+    let f = 256;
+    if (ap < 3) f -= (nd * (3 - ap) * (3 - ap)) / 9 | 0;
+    else if (ap > 8) { const e = ap - 8; f -= ((256 - bd) * e * e) >> 6; }
+    f -= (w * hash(a * 7 + seed)) >> 9;
     const re = (R * f) >> 8;
     EDR[a] = re;
     const re4 = re >> 4;
     const r2 = re4 * re4;
-    IRE[a] = r2 > 0 ? ((1 << 24) / (r2 > 16 ? r2 : 16)) | 0 : 1 << 20;
+    R2E[a] = r2 > 16 ? r2 : 16;
+    IRE[a] = ((1 << 24) / R2E[a]) | 0;
     if (re > rmax) rmax = re;
   }
-  const ext = glow > 0 ? rmax * 2 : rmax + 256;
   // the goblet: the rim above seen edge-on and squashed, the bowl below drawn out
   const isu = (is * (256 + ((cup * 300) >> 8))) >> 8, isd = (is * (256 - ((cup * 100) >> 8))) >> 8;
-  const yext = glow > 0 ? ext : ((ext << 8) / (isd < is ? isd : is)) | 0;
-  let x0 = (cx - ext) >> 8, x1 = (cx + ext) >> 8, y0 = (cy - yext) >> 8, y1 = (cy + yext) >> 8;
-  if (x0 < 0) x0 = 0;
-  if (x1 > W - 1) x1 = W - 1;
+  // beyond the longest petal and a LED more no petal colour lands (Q4, warped), and the halo ends at 1.6 radii (Q4)
+  const RB = (rmax + 256) >> 4, RB2 = RB * RB;
+  const R4 = R >> 4, IR = ((1 << 24) / (R4 * R4 > 16 ? R4 * R4 : 16)) | 0;
+  const HQ = glow > 0 ? ((R4 * 410) >> 8) + 2 : 0, HQ2 = HQ * HQ;
+  const pyr = (((RB + 1) << 12) / (isu < isd ? isu : isd)) | 0;
+  const yr = (HQ << 4) > pyr ? HQ << 4 : pyr;
+  let y0 = (cy - yr - 256) >> 8, y1 = (cy + yr + 256) >> 8;
   if (y0 < 0) y0 = 0;
   if (y1 > H - 1) y1 = H - 1;
-  const R4 = R >> 4, IR = ((1 << 24) / (R4 * R4 > 16 ? R4 * R4 : 16)) | 0;
   // colours: the petal lemon, the throat green-gold, the wilt to apricot and rose
   let pr = 252, pg = 226, pb = 92;
   if (w > 0) {
@@ -583,13 +639,24 @@ function corolla(s, buf, cx, cy, R, ix, is, th, o, w, glow, al, seed) {
     const dy = (y << 8) + 128 - cy;
     const ly = (dy * (dy < 0 ? isu : isd)) >> 12; // Q4
     const dyr = dy >> 4;
+    // this row's reach: the petals' chord, widened by the narrowing, and the halo's
+    let hx = -1;
+    const pl = RB2 - ly * ly;
+    if (pl >= 0) hx = ((((isqrt(pl) + 2) << 12) / ix) | 0) + 16;
+    const hl = HQ2 - dyr * dyr;
+    if (hl > 0) { const hh = (isqrt(hl) + 2) << 4; if (hh > hx) hx = hh; }
+    if (hx < 0) continue;
+    let x0 = (cx - hx - 256) >> 8, x1 = (cx + hx + 256) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
     for (let x = x0; x <= x1; x++) {
       const dx = (x << 8) + 128 - cx;
       const lx = (dx * ix) >> 12;
       const r2 = lx * lx + ly * ly;
-      const a = bin128(lx, ly);
-      let q = (r2 * IRE[a]) >> 16; // the distance over the edge, squared, Q8
       const o3 = (y * W + x) * 3;
+      // the distance over the edge, squared, Q8: only within twice the edge, so the product stays in 32 bits
+      const a = r2 <= RB2 ? bin128(lx, ly) : 0;
+      const q = r2 <= RB2 && r2 < R2E[a] * 4 ? (r2 * IRE[a]) >> 16 : 1024;
       if (q < 1024) {
         const u = SQT[q >> 2]; // Q8 of the edge
         let c = (((256 - u) * EDR[a]) >> 8) + 128;
@@ -634,7 +701,7 @@ function corolla(s, buf, cx, cy, R, ix, is, th, o, w, glow, al, seed) {
         let qg = (r2g * IR) >> 16;
         if (qg >= 1024) continue;
         const ug = SQT[qg >> 2];
-        if (ug >= 512) continue;
+        if (ug >= 410) continue;
         const hv = (HALO[ug] * glow) >> 8;
         buf[o3] += (hv * 220) >> 8;
         buf[o3 + 1] += (hv * 190) >> 8;
@@ -726,14 +793,11 @@ export function draw(display, params) {
     const wx = dx >= 40 ? 0 : 256 - ((dx * 256) / 40 | 0);
     const gl = ((L * (40 + ((wx * 216) >> 8))) >> 8) + ((nres * wx) >> 8);
     for (let y = 0; y < H; y++) {
-      let t;
-      if (y <= HZ) t = ((y * 256) / HZ) | 0;
-      else t = (((H - 1 - y) * 256) / (H - 1 - HZ)) | 0;
-      const t2 = (t * t) >> 8, t4 = (t2 * t2) >> 8;
+      const t4 = SKT4[y], g4 = (gl * t4) >> 8;
       const o = (y * W + x) * 3;
-      buf[o] = 2 + ((t2 * 6) >> 8) + ((L * 8) >> 8) + ((((gl * t4) >> 8) * (hr - 8)) >> 8);
-      buf[o + 1] = 3 + ((t2 * 5) >> 8) + ((L * 14) >> 8) + ((((gl * t4) >> 8) * (hg - 14)) >> 8);
-      buf[o + 2] = 9 + ((t2 * 8) >> 8) + ((L * 34) >> 8) + ((((gl * t4) >> 8) * (hb - 34)) >> 8);
+      buf[o] = SKB[y * 3] + ((L * 8) >> 8) + ((g4 * (hr - 8)) >> 8);
+      buf[o + 1] = SKB[y * 3 + 1] + ((L * 14) >> 8) + ((g4 * (hg - 14)) >> 8);
+      buf[o + 2] = SKB[y * 3 + 2] + ((L * 34) >> 8) + ((g4 * (hb - 34)) >> 8);
     }
   }
   // the stalks, far ones first
@@ -797,8 +861,8 @@ export function draw(display, params) {
       const by = (GY << 8) - ((span * v) >> 8);
       const bx = stemX(s, i, v, sw);
       const sd = s.NSD[j];
-      // the bract under every node
-      blade(buf, bx, by + 128, sd * 200, -160, (800 * sc) >> 8, (150 * sc) >> 8, 0, 18, 30, 14, al);
+      // the bract under every node that still holds a bud
+      if (k >= s.SF[i] - 1) blade(buf, bx, by + 128, sd * 200, -160, (800 * sc) >> 8, (150 * sc) >> 8, 0, 18, 30, 14, al);
       const st = s.NST[j];
       if (st === POD || st === FALLING || st === WILTING) {
         const age = s.NC - s.NON[j];
@@ -821,9 +885,8 @@ export function draw(display, params) {
         const ux = (s.NOX[j] * 70) >> 8, uy = -246, ox = bx + ((s.NOX[j] * 120) >> 8);
         const fade = st === OPENING ? (q < 64 ? 256 : 256 - (q - 64) * 7) : 256;
         if (fade > 0) {
-          blade(buf, ox, by - 64, ux, uy, L, wm, 1, 52, 60, 22, (fade * al) >> 8);
-          // the red of the sepal tips
-          blade(buf, ox + ((ux * L * 5) >> 11), by - 64 + ((uy * L * 5) >> 11), ux, uy, (L * 3) >> 3, (wm * 3) >> 2, 1, 64, 40, 24, (fade * al) >> 8);
+          // green, the sepal tips red
+          blade(buf, ox, by - 64, ux, uy, L, wm, 1, 52, 60, 22, (fade * al) >> 8, (L * 5) >> 3, 64, 40, 24);
           // the lemon seam as the bud swells
           const sm = st === OPENING ? SEAM[q] : (dk >= 0 && dk < s.SR[i] ? ((D * 40) >> 8) : 0);
           if (sm > 0) blade(buf, ox + ((ux * L) >> 10), by - 64 + ((uy * L) >> 10), ux, uy, (L * 5) >> 3, 80, 3, 240, 220, 110, (((sm * fade) >> 8) * al) >> 8);
@@ -855,14 +918,15 @@ export function draw(display, params) {
     const dir = s.MVX[m] >= 0 ? 1 : -1;
     const hov = s.MST[m] === 2;
     const wa = 150 + ((SIN[(s.MW[m] * 4) & 1023] * 40) >> 14);
-    // the wings: a soft ellipse 9 LEDs across
+    // the wings: a soft ellipse 9 LEDs across and under 3 high
     for (let y = (my >> 8) - 3; y <= (my >> 8) + 2; y++) {
       if (y < 0 || y >= H) continue;
       const dy = (y << 8) + 128 - (my - 200);
       for (let x = (mx >> 8) - 5; x <= (mx >> 8) + 5; x++) {
         if (x < 0 || x >= W) continue;
         const dx = (x << 8) + 128 - mx;
-        const e = ((dx * dx) >> 8) * 256 / (1150 * 1150 >> 8) + ((dy * dy) >> 8) * 256 / (330 * 330 >> 8) | 0;
+        // 5166 and 425 are 4.5 and 1.3 LEDs (1150 and 330 in Q8) squared and taken down 8 bits
+        const e = ((((dx * dx) >> 8) * 256) / 5166 | 0) + ((((dy * dy) >> 8) * 256) / 425 | 0);
         if (e >= 256) continue;
         const c = (((256 - e) * wa) >> 8);
         const o = (y * W + x) * 3;
@@ -871,7 +935,7 @@ export function draw(display, params) {
         buf[o + 2] += ((70 - buf[o + 2]) * c) >> 8;
       }
     }
-    blade(buf, mx - dir * 400 + (hov ? 0 : 0), my + (hov ? 200 : 0), dir * 236, hov ? -100 : -40, 900, 170, 2, 64, 52, 42, 256);
+    blade(buf, mx - dir * 400, my + (hov ? 200 : 0), dir * 236, hov ? -100 : -40, 900, 170, 2, 64, 52, 42, 256);
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const o = (y * W + x) * 3;
