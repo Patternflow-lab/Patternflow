@@ -93,7 +93,7 @@ static const int32_t BLOW[9][9] = {
   {232, 70, 80, 110, 40, 10, 60, 300, 215},
   {120, 18, 150, 140, 70, 11, 80, 380, 170},
   {205, 74, 0, 80, 60, 6, 40, 200, 235},
-  {0, 0, 0, 44, 36, 4, 26, 130, 220},
+  {0, 0, 0, 110, 20, 4, 26, 130, 220},
 };
 
 static const int32_t GOAL[5] = {4, 18, 9, 6, 12};
@@ -812,20 +812,30 @@ static void plan() {
       bk = 7;
     }
   } else {
-    if (stage == 0 && (mT < done + 90 || sc > 14)) {
+    if (stage == 0 && (cf < 60 || sc > 10)) {
       stage = 1;
+      sc = 0;
+    }
+    if (stage == 1 && (mT < done + 90 || sc > 12)) {
+      stage = 2;
       sc = 0;
       rowp = 0;
       side = 0;
       run = 99;
     }
-    if (stage == 0) {
+    if (stage < 2) {
       if (run <= 0) {
         if (run == 0) face = 1;
         run = 2 + rn(2);
       }
-      a = pickExcess(5);
-      bk = 2;
+      if (stage == 0) {
+        ang = (ang + 6000 + rn(3000)) & 65535;
+        a = ang;
+        bk = 1;
+      } else {
+        a = pickExcess(5);
+        bk = 2;
+      }
     } else {
       if (side >= 4) {
         pp = 3;
@@ -878,7 +888,7 @@ static void plan() {
     w = 300 + rn(100);
   } else if (useRow == 2) {
     const int32_t span = sy1 - sy0;
-    const int32_t y = sy0 + 4 + rowp * 5;
+    const int32_t y = sy0 + 4 + rowp * 3;
     if (y > sy1 - 4) {
       side++;
       rowp = 0;
@@ -902,7 +912,7 @@ static void plan() {
     dy = (dy << 14) / nn;
     const int32_t half = (xr << 8) + 128 - mx;
     L = (half < 0 ? -half : half) + 300;
-    w = 190 + ((hb + 256) >> 5);
+    w = 300 + ((hb + 256) >> 3);
     prs = 1;
   } else {
     const int32_t r = rimAt(a);

@@ -562,7 +562,7 @@ const BLOW = [
   [232, 70, 80, 110, 40, 10, 60, 300, 215],     // 5 the preferential flake
   [120, 18, 150, 140, 70, 11, 80, 380, 170],    // 6 shaping a blade core
   [205, 74, 0, 80, 60, 6, 40, 200, 235],        // 7 a blade
-  [0, 0, 0, 44, 36, 4, 26, 130, 220],           // 8 a pressure flake
+  [0, 0, 0, 110, 20, 4, 26, 130, 220],           // 8 a pressure flake
 ];
 
 // Pick the next blow. Sets pp: 1 a blow, 2 turn over first, 3 done.
@@ -618,12 +618,14 @@ function plan(s) {
       useRow = 1; bk = 7;
     }
   } else {
-    // a leaf point: thin it with billet blows, then pressure-flake it edge to middle
-    if (s.stage === 0 && (s.mT < done + 90 || s.sc > 14)) { s.stage = 1; s.sc = 0; s.py = 0; s.side = 0; s.run = 99; }
-    if (s.stage === 0) {
+    // a leaf point: take the cortex off, thin it with billet blows, then pressure-flake it edge
+    // to middle
+    if (s.stage === 0 && (s.cf < 60 || s.sc > 10)) { s.stage = 1; s.sc = 0; }
+    if (s.stage === 1 && (s.mT < done + 90 || s.sc > 12)) { s.stage = 2; s.sc = 0; s.py = 0; s.side = 0; s.run = 99; }
+    if (s.stage < 2) {
       if (s.run <= 0) { if (s.run === 0) face = 1; s.run = 2 + rn(s, 2); }
-      a = pickExcess(s, 5);
-      bk = 2;
+      if (s.stage === 0) { s.ang = (s.ang + 6000 + rn(s, 3000)) & 65535; a = s.ang; bk = 1; }
+      else { a = pickExcess(s, 5); bk = 2; }
     } else {
       if (s.side >= 4) { s.pp = 3; return; }
       if (s.side === 2 && s.py === 0 && !s.pflip) { s.pp = 2; s.pflip = 1; return; }
@@ -656,7 +658,7 @@ function plan(s) {
   } else if (useRow === 2) {
     // a pressure flake: a row on one edge, top to bottom
     const span = s.y1 - s.y0;
-    const y = s.y0 + 4 + s.py * 5;
+    const y = s.y0 + 4 + s.py * 3;
     if (y > s.y1 - 4) { s.side++; s.py = 0; s.pp = 0; return; }
     s.py++;
     const sd = s.side & 1;
@@ -671,7 +673,7 @@ function plan(s) {
     dx = ((dx << 14) / nn) | 0; dy = ((dy << 14) / nn) | 0;
     const half = (xr << 8) + 128 - s.mx;
     L = (half < 0 ? -half : half) + 300;
-    w = 190 + ((s.hb + 256) >> 5);
+    w = 300 + ((s.hb + 256) >> 3);
     s.prs = 1;
   } else {
     const r = rimAt(s, a, RIM);
