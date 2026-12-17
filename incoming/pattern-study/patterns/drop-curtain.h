@@ -68,6 +68,7 @@ static uint8_t openV[W];
 static int32_t F[NA];
 static int32_t DR[NA + 1];
 static int32_t wh[W], wv[W], foam[W], mist[W];
+static int32_t whS[W], foamS[W], mistS[W];
 static int32_t CX[W * 3];
 static int32_t lampL[3], lampR[3];
 
@@ -275,6 +276,8 @@ static void newSweep() {
   itemJ = 45 + rn(75);
 }
 
+static void lamps();
+
 static void valves() {
   memset(openV, 0, sizeof(openV));
   const int32_t sp = SP[nv], jw = JW[nv], off = sp >> 1;
@@ -354,10 +357,10 @@ static void step() {
   const int32_t wkk = wk3 - 256;
   const int32_t aw = wkk < 0 ? -wkk : wkk;
   gustV += ((rn(513) - 256) * aw) >> 9;
-  gustV = (gustV * 248) >> 8;
+  gustV = (gustV * 248) / 256;
   gust += gustV;
-  gust = (gust * 250) >> 8;
-  wind += ((wkk * 5) - wind) >> 5;
+  gust = (gust * 250) / 256;
+  wind += ((wkk * 7) - wind) >> 5;
   F[slot] = (wind >> 2) + ((gust * aw) >> 15);
   int32_t dL = 0;
   for (int32_t a = 1; a <= FALL; a++) dL += a * F[(T - a + 1 + NA * 4) % NA];
@@ -390,6 +393,14 @@ static void step() {
     foam[x] = (f * 232) >> 8;
     mist[x] = (m * 250) >> 8;
   }
+  for (int x = 0; x < W; x++) {
+    int32_t d = wh[x] - whS[x];
+    if (d > 24 || d < -24) whS[x] += d / 2;
+    d = foam[x] - foamS[x];
+    if (d > 3 || d < -3) foamS[x] += d / 2;
+    d = mist[x] - mistS[x];
+    if (d > 3 || d < -3) mistS[x] += d / 2;
+  }
   hue = (hue + HUE_RATE) % (1536 << 8);
   pA = (pA + 120) & 262143;
   pB = (pB + 98) & 262143;
@@ -397,6 +408,7 @@ static void step() {
   pD = (pD + 67) & 262143;
   pE = (pE + 44) & 262143;
   fog = 280 + (((int32_t)SIN[pE >> 8] * 200) >> 14);
+  if ((T & 3) == 0) lamps();
 }
 
 static void lamps() {
@@ -451,7 +463,7 @@ static void reset() {
   memset(openV, 0, sizeof(openV));
   for (int i = 0; i < NA; i++) F[i] = 0;
   for (int i = 0; i <= NA; i++) DR[i] = 0;
-  for (int x = 0; x < W; x++) wh[x] = wv[x] = foam[x] = mist[x] = 0;
+  for (int x = 0; x < W; x++) wh[x] = wv[x] = foam[x] = mist[x] = whS[x] = foamS[x] = mistS[x] = 0;
   if (hist) memset(hist, 0, (size_t)W * NA);
 }
 
@@ -499,7 +511,6 @@ void draw() {
     return;
   }
   memset(acc16, 0, (size_t)W * H * 3 * 2);
-  lamps();
   const int32_t fr = (acc * 256) / TICK_US;
   DR[0] = 0;
   for (int32_t a = 1; a <= NA; a++) DR[a] = DR[a - 1] + a * F[(T - a + 1 + NA * 4) % NA];
@@ -511,7 +522,7 @@ void draw() {
   for (int32_t x = 0; x < W; x++) {
     const int32_t hb = x * NA;
     const int32_t cr = CX[x * 3], cg = CX[x * 3 + 1], cb = CX[x * 3 + 2];
-    int32_t yUp = -1;
+    int32_t yUp = -1, qUp = 0, dUp = 0;
     for (int32_t a = 0; a < NA; a++) {
       const int32_t slot = (T - a + NA * 4) % NA;
       const int32_t k = hist[hb + slot];
@@ -526,17 +537,35 @@ void draw() {
         const int32_t y = yq >> 8;
         const bool down = !strobe && a + 1 < NA && hist[hb + ((T - a - 1 + NA * 4) % NA)] != 0;
         const uint32_t hj = hash((uint32_t)x, (uint32_t)t0);
+        const int32_t a1 = a > 0 ? a - 1 : 0;
         int32_t dx = DR[a] + (((DR[a + 1] - DR[a]) * ph) >> 8);
-        dx += (((int32_t)(hj & 255) - 128) * aw * a * a) >> 9;
+        int32_t dx1 = DR[a1] + (((DR[a1 + 1] - DR[a1]) * ph) >> 8);
+        if (aw) {
+          const uint32_t q = (uint32_t)(t0 >> 3);
+          const int32_t r = t0 & 7;
+          const int32_t n = ((int32_t)(hash((uint32_t)x, q) & 255) * (8 - r) + (int32_t)(hash((uint32_t)x, q + 1) & 255) * r) >> 3;
+          dx += ((n - 128) * aw * a * a) >> 9;
+          dx1 += ((n - 128) * aw * a1 * a1) >> 9;
+        }
         const int32_t xi = x + ((dx + 32768) >> 16);
-        const int32_t up = strobe ? -1 : yUp;
+        const int32_t up = strobe ? -1 : yUp, qu = qUp, du = dUp;
         yUp = y;
+        qUp = yq;
+        dUp = dx;
         if (xi < 0 || xi >= W) continue;
         const int32_t kf = k == 2 ? 200 : 256;
         int32_t from, f0, df;
         if (up >= 0) {
-          from = up + 1;
-          f0 = 200;
+          const int32_t dq = yq - qu;
+          for (int32_t yy = up + 1; yy <= y && yy < YB; yy++) {
+            if (yy < 0) continue;
+            const int32_t xx = x + ((du + ((dx - du) * ((yy << 8) - qu)) / dq + 32768) >> 16);
+            if (xx < 0 || xx >= W) continue;
+            const int32_t l = (((LR[yy] * kf) >> 8) * 200) >> 8;
+            add((yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+          }
+          from = y + 1;
+          f0 = 0;
           df = 0;
         } else {
           from = (yq - ((vq * E) >> 8)) >> 8;
@@ -545,8 +574,10 @@ void draw() {
         }
         for (int32_t yy = from < 0 ? 0 : from; yy <= y && yy < YB; yy++) {
           const int32_t f = df ? f0 + (150 * (df - (y - yy))) / df : f0;
+          const int32_t xx = x + ((dx + ((dx1 - dx) * (yq - (yy << 8))) / vq + 32768) >> 16);
+          if (xx < 0 || xx >= W) continue;
           const int32_t l = (((LR[yy] * kf) >> 8) * f) >> 8;
-          add((yy * W + xi) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+          add((yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
         }
         if (!down && y < YB) {
           const int32_t g2 = k == 3 ? 70 : 22 + (int32_t)((hj >> 8) & 31);
@@ -558,13 +589,18 @@ void draw() {
         if ((hj & 3) != 0) continue;
         const int32_t t = a - FALL;
         const int32_t v0 = 40 + (int32_t)((hj >> 4) & 127);
-        const int32_t up = (v0 * t - 3 * t * t) >> 8;
-        if (up < 0) continue;
-        const int32_t xi = x + ((DR[FALL] + 32768) >> 16) + ((((int32_t)((hj >> 12) & 15) - 7) * t) >> 4);
-        const int32_t y = YB - 1 - up;
-        if (xi < 0 || xi >= W || y < 0) continue;
+        const int32_t sx = x + ((DR[FALL] + 32768) >> 16), vx = (int32_t)((hj >> 12) & 15) - 7;
         const int32_t l = 150 - t * 10;
-        add((y * W + xi) * 3, ((cr * l) >> 8) + 30, ((cg * l) >> 8) + 30, ((cb * l) >> 8) + 30);
+        for (int32_t b = 0; b < 2 && b <= t; b++) {
+          const int32_t tb = t - b;
+          const int32_t up = (v0 * tb - 3 * tb * tb) >> 8;
+          if (up < 0) continue;
+          const int32_t xi = sx + ((vx * tb) >> 4);
+          const int32_t y = YB - 1 - up;
+          if (xi < 0 || xi >= W || y < 0) continue;
+          const int32_t lb = b ? l >> 1 : l, wb = b ? 12 : 30;
+          add((y * W + xi) * 3, ((cr * lb) >> 8) + wb, ((cg * lb) >> 8) + wb, ((cb * lb) >> 8) + wb);
+        }
       }
     }
   }
@@ -574,7 +610,7 @@ void draw() {
     for (int32_t x = 0; x < W; x++) {
       int32_t l = g;
       if (i < MIST_TOP) {
-        int32_t m = (((mist[x] * MF[i]) >> 9) * fog) >> 8;
+        int32_t m = (((mistS[x] * MF[i]) >> 9) * fog) >> 8;
         m = m > 48 ? 48 + ((m - 48) >> 2) : m;
         l += m;
       }
@@ -582,8 +618,8 @@ void draw() {
     }
   }
   for (int32_t x = 0; x < W; x++) {
-    const int32_t tilt = wh[x < W - 1 ? x + 1 : x] - wh[x > 0 ? x - 1 : x];
-    const int32_t fo = foam[x] > 255 ? 255 : foam[x];
+    const int32_t tilt = whS[x < W - 1 ? x + 1 : x] - whS[x > 0 ? x - 1 : x];
+    const int32_t fo = foamS[x] > 255 ? 255 : foamS[x];
     for (int32_t y = YB; y < H; y++) {
       const int32_t dep = y - YB;
       int32_t l;

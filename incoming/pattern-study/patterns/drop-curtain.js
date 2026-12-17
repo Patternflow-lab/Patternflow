@@ -13,7 +13,7 @@
 //
 // Knob 1: Aim. The height at which a printed picture reads true. At -1 just under the valves, so every picture leaves the bar at its own shape and is pulled ever longer all the way down; in the middle, the opening, halfway down; at 1 just over the basin, so a picture leaves the bar as a thin squeezed band that opens out as it falls and comes right only as it lands.
 // Knob 2: Valves. How many valves the bar holds: 8 heavy jets at 0, 16 at 1, 21 at 2 (the opening), 32 fine threads at 3 and 64 at 4, where the water falls as one sheet and the pictures are smooth.
-// Knob 3: Wind. Still air in the middle. Toward either end a wind from that side grows and gusts, so the curtain bows, pictures lean and the lowest drops scatter into spray.
+// Knob 3: Wind. Still air in the middle. Toward either end a wind from that side grows and gusts, so the curtain bows out by up to 18 LED at the basin, pictures lean and each jet sways on its own.
 // Knob 4: Shutter. How long the light is held on the falling water. At -1 the lamps are a strobe that flashes as each row of valves opens, so the falling water stands still as beads, a held valve's jet a column of beads drawing apart as they speed up; toward the middle each flash grows a tail, and from the middle on the light is steady, jets run unbroken and single drops draw streaks that grow with their speed, a quarter of the curtain long at 1.
 //
 // The curtain. The valves are a bar along the top of the panel. Every 1/30 s each valve is
@@ -140,6 +140,9 @@ function newState() {
     wh: new Int32Array(W), wv: new Int32Array(W), // the basin surface, Q8
     foam: new Int32Array(W),
     mist: new Int32Array(W),
+    // what the frame shows of the water: each follows its field only past a small step, so a
+    // field hovering on a rounding edge does not make its LEDs tremble
+    whS: new Int32Array(W), foamS: new Int32Array(W), mistS: new Int32Array(W),
     // the program
     mode: 0, modeLeft: 0, lastMode: -1,
     item: 0, itemT: 0, itemJ: 0, gap: 0,
@@ -363,10 +366,10 @@ function step(s) {
   const wk = s.wk3 - 256;                  // -256..256
   const aw = wk < 0 ? -wk : wk;
   s.gustV += ((rn(s, 513) - 256) * aw) >> 9;
-  s.gustV = (s.gustV * 248) >> 8;
+  s.gustV = ((s.gustV * 248) / 256) | 0;
   s.gust += s.gustV;
-  s.gust = (s.gust * 250) >> 8;
-  s.wind += ((wk * 5) - s.wind) >> 5;
+  s.gust = ((s.gust * 250) / 256) | 0;
+  s.wind += ((wk * 7) - s.wind) >> 5;
   s.F[slot] = (s.wind >> 2) + ((s.gust * aw) >> 15);
   // drops landing this tick ring the basin and feed the mist, where the wind has carried them
   let dL = 0;
@@ -403,6 +406,14 @@ function step(s) {
     foam[x] = (f * 232) >> 8;
     mist[x] = (m * 250) >> 8;
   }
+  for (let x = 0; x < W; x++) {
+    let d = wh[x] - s.whS[x];
+    if (d > 24 || d < -24) s.whS[x] += (d / 2) | 0;
+    d = foam[x] - s.foamS[x];
+    if (d > 3 || d < -3) s.foamS[x] += (d / 2) | 0;
+    d = mist[x] - s.mistS[x];
+    if (d > 3 || d < -3) s.mistS[x] += (d / 2) | 0;
+  }
   // the lamps' hue turns, and they drift on their own slow periods: places 73 s and 89 s,
   // the gap between their hues 97 s, saturation 131 s, the fog 200 s
   s.hue = (s.hue + HUE_RATE) % (1536 << 8);
@@ -412,6 +423,9 @@ function step(s) {
   s.pD = (s.pD + 67) & 262143;
   s.pE = (s.pE + 44) & 262143;
   s.fog = 280 + ((SIN[s.pE >> 8] * 200) >> 14);
+  // the lamps' colours are worked out every fourth tick, so the slow drifts move them in steps
+  // instead of rounding back and forth by one
+  if ((s.T & 3) === 0) lamps(s);
 }
 
 function lamps(s) {
@@ -487,7 +501,6 @@ export function draw(display, params) {
   }
   const A = s.acc16;
   A.fill(0);
-  lamps(s);
   const CX = s.CX;
   const fr = Math.floor((s.acc * 256) / TICK_US);      // the fraction of a tick, Q8
   // drift by age: X(a) = X(a-1) + a F[T-a], from the push each tick slot held
@@ -505,7 +518,7 @@ export function draw(display, params) {
   for (let x = 0; x < W; x++) {
     const hb = x * NA;
     const cr = CX[x * 3], cg = CX[x * 3 + 1], cb = CX[x * 3 + 2];
-    let yUp = -1;                                      // the LED row of the drop let go one tick later, -1 if none
+    let yUp = -1, qUp = 0, dUp = 0;                    // the drop let go one tick later: LED row (-1 if none), Q8 row, Q16 drift
     for (let a = 0; a < NA; a++) {
       const slot = (s.T - a + NA * 4) % NA;
       const k = hist[hb + slot];
@@ -516,20 +529,39 @@ export function draw(display, params) {
         const vq = YT[a + 1] - YT[a];
         const y = yq >> 8;
         const down = !strobe && a + 1 < NA && hist[hb + ((s.T - a - 1 + NA * 4) % NA)] !== 0;
-        // sideways: the wind's drift and, in wind, a scatter that grows with the fall
+        // sideways: the wind's drift and, in wind, a scatter that grows with the fall and wanders
+        // slowly along each jet, so a jet sways as one rope instead of breaking up drop by drop
         const hj = hash(x, t0);
+        const a1 = a > 0 ? a - 1 : 0;                  // a tick earlier, where its streak starts
         let dx = DR[a] + (((DR[a + 1] - DR[a]) * ph) >> 8);
-        dx += (((hj & 255) - 128) * aw * a * a) >> 9;
+        let dx1 = DR[a1] + (((DR[a1 + 1] - DR[a1]) * ph) >> 8);
+        if (aw) {
+          const q = t0 >> 3, r = t0 & 7;
+          const n = ((hash(x, q) & 255) * (8 - r) + (hash(x, q + 1) & 255) * r) >> 3;
+          dx += ((n - 128) * aw * a * a) >> 9;
+          dx1 += ((n - 128) * aw * a1 * a1) >> 9;
+        }
         const xi = x + ((dx + 32768) >> 16);
-        const up = strobe ? -1 : yUp;
+        const up = strobe ? -1 : yUp, qu = qUp, du = dUp;
         yUp = y;
+        qUp = yq;
+        dUp = dx;
         if (xi < 0 || xi >= W) continue;
         const kf = k === 2 ? 200 : 256;
         let from, f0, df;
         if (up >= 0) {
-          // a valve held open lets down a jet: fill up to the drop above, evenly lit
-          from = up + 1;
-          f0 = 200;
+          // a valve held open lets down a jet: a line up to the drop above, evenly lit, placed
+          // row by row from the two drops' exact places so a still jet stays still
+          const dq = yq - qu;
+          for (let yy = up + 1; yy <= y && yy < YB; yy++) {
+            if (yy < 0) continue;
+            const xx = x + ((du + (((dx - du) * ((yy << 8) - qu)) / dq | 0) + 32768) >> 16);
+            if (xx < 0 || xx >= W) continue;
+            const l = (((LR[yy] * kf) >> 8) * 200) >> 8;
+            add(A, (yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+          }
+          from = y + 1;
+          f0 = 0;
           df = 0;
         } else {
           // a single drop, or any drop under the strobe, draws a streak that grows with its speed
@@ -538,10 +570,13 @@ export function draw(display, params) {
           df = y - from;
           f0 = df ? 70 : 220;
         }
+        // the streak leans from where the drop was a tick before, when the wind carries it
         for (let yy = from < 0 ? 0 : from; yy <= y && yy < YB; yy++) {
           const f = df ? f0 + ((150 * (df - (y - yy))) / df | 0) : f0;
+          const xx = x + ((dx + (((dx1 - dx) * (yq - (yy << 8))) / vq | 0) + 32768) >> 16);
+          if (xx < 0 || xx >= W) continue;
           const l = (((LR[yy] * kf) >> 8) * f) >> 8;
-          add(A, (yy * W + xi) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+          add(A, (yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
         }
         // the leading drop of a jet, or a single drop, carries a white glint
         if (!down && y < YB) {
@@ -555,13 +590,19 @@ export function draw(display, params) {
         if ((hj & 3) !== 0) continue;
         const t = a - FALL;
         const v0 = 40 + ((hj >>> 4) & 127);           // Q8 LED per tick
-        const up = (v0 * t - 3 * t * t) >> 8;
-        if (up < 0) continue;
-        const xi = x + ((DR[FALL] + 32768) >> 16) + ((((hj >>> 12) & 15) - 7) * t >> 4);
-        const y = YB - 1 - up;
-        if (xi < 0 || xi >= W || y < 0) continue;
+        const sx = x + ((DR[FALL] + 32768) >> 16), vx = ((hj >>> 12) & 15) - 7;
         const l = 150 - t * 10;
-        add(A, (y * W + xi) * 3, ((cr * l) >> 8) + 30, ((cg * l) >> 8) + 30, ((cb * l) >> 8) + 30);
+        // the bead now, and dimmer where it was a tick before
+        for (let b = 0; b < 2 && b <= t; b++) {
+          const tb = t - b;
+          const up = (v0 * tb - 3 * tb * tb) >> 8;
+          if (up < 0) continue;
+          const xi = sx + ((vx * tb) >> 4);
+          const y = YB - 1 - up;
+          if (xi < 0 || xi >= W || y < 0) continue;
+          const lb = b ? l >> 1 : l, wb = b ? 12 : 30;
+          add(A, (y * W + xi) * 3, ((cr * lb) >> 8) + wb, ((cg * lb) >> 8) + wb, ((cb * lb) >> 8) + wb);
+        }
       }
     }
   }
@@ -572,7 +613,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       let l = g;
       if (i < MIST_TOP) {
-        let m = (((s.mist[x] * MF[i]) >> 9) * s.fog) >> 8;
+        let m = (((s.mistS[x] * MF[i]) >> 9) * s.fog) >> 8;
         m = m > 48 ? 48 + ((m - 48) >> 2) : m;
         l += m;
       }
@@ -581,8 +622,8 @@ export function draw(display, params) {
   }
   // the basin: foam on the surface, the lamps under the water shaken by the ripples
   for (let x = 0; x < W; x++) {
-    const tilt = s.wh[x < W - 1 ? x + 1 : x] - s.wh[x > 0 ? x - 1 : x];
-    const fo = s.foam[x] > 255 ? 255 : s.foam[x];
+    const tilt = s.whS[x < W - 1 ? x + 1 : x] - s.whS[x > 0 ? x - 1 : x];
+    const fo = s.foamS[x] > 255 ? 255 : s.foamS[x];
     for (let y = YB; y < H; y++) {
       const dep = y - YB;
       let l;
