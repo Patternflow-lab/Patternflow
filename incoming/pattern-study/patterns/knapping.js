@@ -14,7 +14,7 @@
 // Knob 1: Hammer. What strikes. At -1 a quartzite hammerstone: short, wide, deep flakes with a big bulb and strong ripples, and the platform crushes white. At 1 an antler billet: long, thin flakes that run far across the face and leave flat scars with faint ripples. Between, the knapper roughs out with stone and thins with antler.
 // Knob 2: Method. What is being made, in the order the old industries came: 0 a chopper, a few big blows off one end of a cobble; 1 a hand axe worked all round on both faces; 2 a Levallois core, prepared all round until one big flake takes off the whole face (the opening); 3 a blade core, long narrow blades struck down from the top one beside the next; 4 a leaf point, the cortex taken off, thinned with the billet, then pressure-flaked edge to middle in rows of fine parallel scars.
 // Knob 3: Flaw. The stone. At -1 fine glassy flint: every flake runs out to a feather edge and nothing breaks. At 1 a coarse chert full of flaws: dull, mottled, with chalk pockets in it, flakes that hinge or step off short, and now and then a blow that snaps the piece.
-// Knob 4: Thin. How far the knapper goes. At -1 they stop early and the piece stays thick, with cortex left on it. At 1 they thin it until the edges glow through, and a thin piece breaks more often.
+// Knob 4: Thin. How far the knapper goes. At -1 they stop early and the piece stays thick, with cortex left on it. At 1 they thin it until the edges glow through, and a Levallois core gives one more face.
 //
 // The stone. The nodule is two height fields, its front face and its back face, in 1/64 LED. Under
 // the outer rind of white cortex the flint has bands that follow the rind, so every scar shows
