@@ -1028,6 +1028,5 @@
   "dewet": { "label": "얇은 막·스스로 찢어져 방울로 맺히는 것", "color": "#d08a2e" },
   "smocking": { "label": "스모킹·실로 당겨 모은 주름", "color": "#b0487a" },
   "snowtracks": { "label": "밤 눈밭 발자국·걸음새로 읽는 보이지 않는 짐승", "color": "#8fa6d8" },
-  "reduction": { "label": "리덕션 판화·판을 깎아 가며 겹쳐 찍는 색", "color": "#3f8fb0" },
-  "chemlight": { "label": "화학 발광 막대·꺾은 금에서부터 번지는 찬 빛", "color": "#6ae05c" }
+  "reduction": { "label": "리덕션 판화·판을 깎아 가며 겹쳐 찍는 색", "color": "#3f8fb0" }
 }

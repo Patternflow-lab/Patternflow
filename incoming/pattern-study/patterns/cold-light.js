@@ -1,6 +1,6 @@
 // ===== Patternflow pattern =====
 // Title:   Cold Light
-// Family:  chemlight
+// Family:  lightsticks
 // Idea:    A heap of chemical light sticks on a dark floor, seen from above: every few seconds an unseen hand bends one until the glass vial inside cracks, the light starts at the crack and creeps along the tube in streaks, pools on the floor around it in its own colour and lights the unlit sticks beside it from outside, and over the next minute it fades to a dim husk that is pulled out of the heap while a fresh stick is tossed in.
 // Author:  patternflow-lab
 // Date:    2026-12-17
@@ -11,10 +11,16 @@
 // @matrix 64x128
 // @knobs Curl=-1..1, Sticks=0..4, Shake=-1..1, Chill=-1..1
 //
-// Knob 1: Curl.
-// Knob 2: Sticks.
-// Knob 3: Shake.
-// Knob 4: Chill.
+// Knob 1: Curl. What kind of sticks lie in the heap: at -1 every one is a fat straight stick, 5 LED across and 48 long; in the middle, the opening, about half are thin, 2 LED across and 66 long, and each thin one is curved by its own amount, from straight to a closed ring; at 1 every stick is a thin bracelet closed into a ring about 21 LED wide.
+// Knob 2: Sticks. How many lie on the floor: 6 at 0, 10 at 1, 16 at 2 (the opening), 22 at 3 and 30 at 4. A stick lasts longer the more there are, so about the same share of the heap is lit.
+// Knob 3: Shake. How well the hand shakes a stick after cracking it. At -1 hardly at all: the light creeps 1.5 LED a second and stops an eighth to half of the way to each end, in deep streaks. In the middle, the opening, it creeps 6 LED a second and reaches most of the way. At 1 it runs the whole stick in about two seconds and the streaks mix out in about two more.
+// Knob 4: Chill. How warm the room is. Cold at -1, the light is two thirds as bright, lasts twice as long and pools tight around the stick, about 8 LED out. Warm at 1, it is a third brighter, lasts half as long and the pool reaches about 32 LED out; the opening sits a little warm of the middle, at 16.
+//
+// The heap. The panel is the floor seen from above, dark but for the sticks. Each stick is a centre line walked out from its middle in steps of about 2 LED, every step stamped as a short slab with a round cap at either end, and each LED keeps the two sticks at the top of the heap over it, the top one and the one just under it, with how far it is from each centre line and where along each it is. A lit stick's own light comes through its round wall, brightest along the middle; a lit stick under another shows through at about half. Unlit sticks are clear plastic: most of the light around them passes through, a little lights their dye, and their curved sides catch it as a pale rim. Each lit stick sheds its light from its centre line onto a floor grid of 4 LED cells, which is blurred twice and bent down at the faint end so stray spill goes dark, and both the floor and the tubes read it.
+//
+// The crack. Every 2.5 to 5.5 s the hand picks up a fresh stick, bends it until the vial cracks at some point along it, and lays it back on top of the heap up to 4 LED off where it was. The crack flashes white for half a second, the bend shows for a moment and relaxes to a slight kink, and the light starts there and creeps toward both ends, each front with a bright head while it is on its way and ragged streaks behind it where the activator has not mixed. At the opening the light falls by e about every 17 s, and when it is down to 7 % the stick is spent, a dim husk that goes dark over 5 s. 4 to 9 s after that the hand pulls it out over the others toward the nearest edge and tosses a fresh one in from 110 LED away, turning as it lands. The dyes are dealt from a shuffled deck of ten: three green, two pink, two blue and one each of yellow, orange and violet. The heap runs for 75 s before the first frame and the first crack comes at 1.2 s.
+//
+// The device twin, cold-light.h, draws the same frames: positions are Q8 LED, angles 65536 to a turn, the sine is an integer Bhaskara table, every random draw is one 32-bit number, and nothing in the frame loop calls libm.
 
 const W = 64;
 const H = 128;

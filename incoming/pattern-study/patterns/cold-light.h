@@ -9,7 +9,20 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer.
+// Cost. Everything is integer, and every table is built from integers so the
+// JavaScript builds the same ones: the sine, smoothstep, the fade (exp(-i/128)
+// by repeated multiplication), the depth of liquid across a round tube, the
+// reciprocals for the box sums and the floor light's knee. A frame works out
+// each lit stick's colour in 65 bins along it, sheds those onto a 16x32 floor
+// grid, blurs the grid twice with box sums and reads each LED row from two
+// grid rows, stepping across the row. The heap is stamped again only on a
+// frame where a stick moves or is still being bent, and then only from the
+// lowest such stick up: the still sticks under it are copied back from a
+// stamped copy, row by row over the rows the moving sticks covered, and each
+// LED's coverage, tube depth and colour bin are worked out again only over
+// the rows that changed. A stamped slab runs over its rotated box with the
+// distances stepped one LED at a time. PFMem holds 288 KB in 28 buffers;
+// statics are 18 KB.
 
 #pragma once
 #include <Arduino.h>
