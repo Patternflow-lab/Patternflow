@@ -1014,9 +1014,11 @@ function background(s, y) {
       lg = (lg * wet + cg * sun) >> 8;
       lb = (lb * wet + cb * sun) >> 8;
     }
-    lr = (lr * lit) >> 8;
-    lg = (lg * lit) >> 8;
-    lb = (lb * lit) >> 8;
+    // under the thick of a deck the glaze still shows against it
+    const il = lit < 170 ? 170 : lit;
+    lr = (lr * il) >> 8;
+    lg = (lg * il) >> 8;
+    lb = (lb * il) >> 8;
     lr = ((r * 455) >> 8) + (((lr > 255 ? 255 : lr) * 255) >> 8);
     lg = ((g * 455) >> 8) + (((lg > 255 ? 255 : lg) * 255) >> 8);
     lb = ((b * 455) >> 8) + (((lb > 255 ? 255 : lb) * 255) >> 8);

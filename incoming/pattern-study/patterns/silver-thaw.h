@@ -1041,9 +1041,10 @@ static void background(int32_t y) {
         lb = (lb * wet + cb * sun) >> 8;
       }
     }
-    lr = (lr * lit) >> 8;
-    lg = (lg * lit) >> 8;
-    lb = (lb * lit) >> 8;
+    const int32_t il = lit < 170 ? 170 : lit;
+    lr = (lr * il) >> 8;
+    lg = (lg * il) >> 8;
+    lb = (lb * il) >> 8;
     lr = ((r * 455) >> 8) + (((lr > 255 ? 255 : lr) * 255) >> 8);
     lg = ((gc * 455) >> 8) + (((lg > 255 ? 255 : lg) * 255) >> 8);
     lb = ((b * 455) >> 8) + (((lb > 255 ? 255 : lb) * 255) >> 8);
