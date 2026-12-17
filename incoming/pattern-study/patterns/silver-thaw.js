@@ -867,8 +867,8 @@ function background(s, y) {
   const sy4 = s.sy >> 4;
   const yy = y < GY ? y : GY - 1;
   // the clear sky's row, between the low sun's dusk and the high sun's pale day
-  // tinted by the day: some warm, some cool
-  // and by the hour: a pale cool morning, a warm afternoon
+  // tinted by the day, some warm and some cool, and by the hour: a pale cool morning, a warm
+  // afternoon
   const wm = s.wm;
   const am = s.am;
   const mo = am > 0 ? am : 0;
@@ -876,9 +876,11 @@ function background(s, y) {
   let kr = (((SKC[yy * 3] * eh + SKD[yy * 3] * el) >> 8) * (208 + ((wm * 96) >> 8))) >> 8;
   let kg = (SKC[yy * 3 + 1] * eh + SKD[yy * 3 + 1] * el) >> 8;
   let kb = (((SKC[yy * 3 + 2] * eh + SKD[yy * 3 + 2] * el) >> 8) * (304 - ((wm * 96) >> 8))) >> 8;
-  kr += (pm * 28 - mo * 6) >> 8;
-  kg += (pm * 14 + mo * 10) >> 8;
-  kb += (mo * 30 - pm * 24) >> 8;
+  // the hour's tint lies along the woods; overhead the sky keeps its own blue
+  const ht = Math.floor((yy * 256) / (GY - 1));
+  kr += ((pm * 28 - mo * 6) * ht) >> 16;
+  kg += ((pm * 14 + mo * 10) * ht) >> 16;
+  kb += ((mo * 30 - pm * 24) * ht) >> 16;
   kb = kb < 0 ? 0 : kb;
   // the storm's grey, darker when the sun is low
   // and at dusk the low deck takes the town's lights from below, amber toward the woods

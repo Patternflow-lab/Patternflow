@@ -889,9 +889,10 @@ static void background(int32_t y) {
   int32_t kr = (((SKC[yy * 3] * eh + SKD[yy * 3] * el) >> 8) * (208 + ((wm * 96) >> 8))) >> 8;
   int32_t kg = (SKC[yy * 3 + 1] * eh + SKD[yy * 3 + 1] * el) >> 8;
   int32_t kb = (((SKC[yy * 3 + 2] * eh + SKD[yy * 3 + 2] * el) >> 8) * (304 - ((wm * 96) >> 8))) >> 8;
-  kr += (pm * 28 - mo * 6) >> 8;
-  kg += (pm * 14 + mo * 10) >> 8;
-  kb += (mo * 30 - pm * 24) >> 8;
+  const int32_t ht = (yy * 256) / (GY - 1);
+  kr += ((pm * 28 - mo * 6) * ht) >> 16;
+  kg += ((pm * 14 + mo * 10) * ht) >> 16;
+  kb += ((mo * 30 - pm * 24) * ht) >> 16;
   kb = kb < 0 ? 0 : kb;
   const int32_t sl = 240 + ((el * 300) >> 8);
   const int32_t tq = (yy * yy) >> 6;
