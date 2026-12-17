@@ -66,6 +66,9 @@ const BHL = [80, 80, 46, 78, 100, 80];
 const BHW = [40, 40, 26, 56, 100, 80];
 const CAP = [26, 30, 0, 0, 0, 0];
 const NJ = [2, 2, 3, 8, 2, 4];
+// how far body and leads reach along and across the part, 1/16 LED
+const RU = [80, 80, 46, 78, 120, 92];
+const RV = [40, 40, 50, 84, 100, 80];
 const KJ = [30, 28, 26, 18, 12, 16];
 // pads: centre along and across the part, half sizes; and the lead each one takes
 const PAD = [
@@ -92,6 +95,8 @@ const MASK = [
 ];
 const MASKW = [9, 5, 3, 2, 2];
 const FW = 16, FH = 32; // the fumes, kept in cells of four by four LEDs
+const FCAP = 1 << 22; // a cell's fumes, as thick as they need to be
+const FTH = 4 << 13; // and as thin as they show
 const SCORCH = 240 * 16; // above this the board slowly browns
 const NROD = 13, ROD0 = 4; // heater rods across the oven's roof, every ten rows from row 4
 const RW = [256, 200, 96, 30, 8, 0]; // a rod's reflection, by rows from it
@@ -139,7 +144,7 @@ function newState() {
     ring: new Uint8Array(RING * W), rb: new Uint8Array(RING),
     OV: new Int32Array(H), LR: new Int32Array(H), LG: new Int32Array(H), LB: new Int32Array(H),
     RG: new Int32Array(NROD), AR: new Int32Array(H), AG: new Int32Array(H), AB: new Int32Array(H),
-    dz: new Int32Array(RING), FM: new Int32Array(FW * FH),
+    dz: new Int32Array(RING), FM: new Int32Array(FW * FH), LIVE: new Uint8Array(FW * FH), LROW: new Uint8Array(FH), rm: new Uint16Array(RING), PAL: new Uint8Array(14 * 3),
     on: new Uint8Array(MAXP), ty: new Uint8Array(MAXP), st: new Uint8Array(MAXP),
     x: new Int32Array(MAXP), y: new Int32Array(MAXP), a: new Int32Array(MAXP),
     vx: new Int32Array(MAXP), vy: new Int32Array(MAXP), va: new Int32Array(MAXP),
@@ -208,9 +213,11 @@ function pickMask(s) {
   return 0;
 }
 
+// the codes a row holds are kept as bits, so a row's palette mixes only the colours it needs
 function put(s, x, R, code) {
   if (x < 0 || x >= W) return;
   s.ring[(R & (RING - 1)) * W + x] = code;
+  s.rm[R & (RING - 1)] |= 1 << code;
 }
 
 // a filled box of board in rows and columns, only over the codes below `over`
@@ -220,6 +227,7 @@ function box(s, x0, x1, r0, r1, code, over) {
   for (let r = r0; r <= r1; r++) {
     const o = (r & (RING - 1)) * W;
     for (let x = x0; x <= x1; x++) if (s.ring[o + x] < over) s.ring[o + x] = code;
+    s.rm[r & (RING - 1)] |= 1 << code;
   }
 }
 
@@ -245,6 +253,7 @@ function genBoard(s) {
     const board = r >= R + gap;
     s.rb[rr] = board ? style : 0;
     s.dz[rr] = 0;
+    s.rm[rr] = board ? 0x142 : 0x101;
     const o = rr * W;
     for (let x = 0; x < W; x++) {
       let c = 0;
@@ -440,7 +449,7 @@ function tick(s) {
   if (tsb < 4) tsb = 4;
   // the flux boils off the pads between soak and peak, more of it with the Flux knob
   const ff = ((s.fv + 256) * (s.fv + 256)) >> 9;
-  const em = (ff * ff) >> 1;
+  const em = (ff * ff * ff) >> 9;
   for (let p = 0; p < MAXP; p++) {
     if (!s.on[p]) continue;
     const ys = (s.y[p] >> 8) - so;
@@ -463,7 +472,10 @@ function tick(s) {
       s.jT[q] += ((air - s.jT[q]) * s.jk[q]) >> 12;
       if (em && s.jT[q] > 185 * 16 && s.jT[q] < TL + 12 * 16) {
         const fx = (s.tx[p] + (o ? -pv : pu)) >> 10, fy = ((pcy >> 8) - so) >> 2;
-        if (fx >= 0 && fx < FW && fy >= 0 && fy < FH) s.FM[fy * FW + fx] += em;
+        if (fx >= 0 && fx < FW && fy >= 0 && fy < FH) {
+          const i = fy * FW + fx;
+          s.FM[i] = s.FM[i] + em > FCAP ? FCAP : s.FM[i] + em;
+        }
       }
       const m = s.jm[q];
       if (s.jT[q] >= TL) {
@@ -525,17 +537,18 @@ function tick(s) {
     }
   }
   // the fumes rise faster than the belt, swing in the oven's draught and thin out, fastest at the fans
+  // every other tick, at twice the rates
   const FM = s.FM;
-  for (let cy = 0; cy < FH; cy++) {
-    const wd = sinF(s.T * 13 + cy * 3000) >> 9;
-    const dk = cy < 5 ? 20 : 3;
+  for (let cy = 0; cy < FH && (s.T & 1) === 0; cy++) {
+    const wd = sinF(s.T * 13 + cy * 3000) >> 8;
+    const dk = cy < 5 ? 40 : 6;
     for (let cx = 0; cx < FW; cx++) {
       const i = cy * FW + cx;
       let v = FM[i];
       const dn = cy < FH - 1 ? FM[i + FW] : 0;
       const lf = cx > 0 ? FM[i - 1] : v, rt = cx < FW - 1 ? FM[i + 1] : v;
-      v += ((dn - v) * 6) >> 8;
-      v += ((lf + rt - 2 * v) * 10) >> 8;
+      v += ((dn - v) * 12) >> 8;
+      v += ((lf + rt - 2 * v) * 20) >> 8;
       v += (((wd > 0 ? lf : rt) - v) * (wd > 0 ? wd : -wd)) >> 8;
       v -= (v * dk) >> 10;
       FM[i] = v;
@@ -563,6 +576,7 @@ function start(s) {
   s.FM.fill(0);
   for (let r = 0; r < RING; r++)
     for (let x = 0; x < W; x++) s.ring[r * W + x] = x < X0 || x > X1 ? 8 : 0;
+  s.rm.fill(0x101);
   s.sc = 0;
   s.genR = H;
   while (s.sc < WARM) tick(s);
@@ -779,18 +793,24 @@ function body(s, p, so, shadow) {
     up = (sinF(ph) * 256) >> 14;
   }
   const lead = ty >= 2;
-  let ext = (bhl > bhw ? bhl : bhw) + 64;
-  if (lead) ext += (40 * sc) >> 4;
-  ext = (ext * 362) >> 8; // the diagonal
+  // the box the part can cover, turned as it is
+  const eu = (lead && up === 0 ? (RU[ty] * sc) >> 4 : bhl) + 128, ev = (lead && up === 0 ? (RV[ty] * sc) >> 4 : bhw) + 128;
+  const ac = c < 0 ? -c : c, as = sn < 0 ? -sn : sn;
+  const ex = ((ac * eu + as * ev) >> 14) + 256, ey = ((as * eu + ac * ev) >> 14) + 256;
   const shx = shadow ? 200 + ((up * 3) << 1) : 0, shy = shadow ? 200 + ((up * 3) << 1) : 0;
-  const x0 = (cx + shx - ext) >> 8, x1 = (cx + shx + ext) >> 8, y0 = (cy + shy - ext) >> 8, y1 = (cy + shy + ext) >> 8;
+  const x0 = (cx + shx - ex) >> 8, x1 = (cx + shx + ex) >> 8, y0 = (cy + shy - ey) >> 8, y1 = (cy + shy + ey) >> 8;
   for (let y = y0 < 0 ? 0 : y0; y <= y1 && y < H; y++) {
     const dy = (y << 8) + 128 - cy - shy;
     const l = s.LR[y], lg = s.LG[y], lb = s.LB[y];
-    for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
-      const dx = (x << 8) + 128 - cx - shx;
-      const u = (dx * c + dy * sn) >> 14, v = (dy * c - dx * sn) >> 14;
+    // the place along and across the part, stepped along the row
+    const xs = x0 < 0 ? 0 : x0;
+    const dx0 = (xs << 8) + 128 - cx - shx;
+    let U = dx0 * c + dy * sn, V = dy * c - dx0 * sn;
+    const cU = c << 8, sV = sn << 8;
+    for (let x = xs; x <= x1 && x < W; x++, U += cU, V -= sV) {
+      const u = U >> 14, v = V >> 14;
       const au = u < 0 ? -u : u, av = v < 0 ? -v : v;
+      if (au >= eu || av >= ev) continue;
       let cov = 0, r = 0, g = 0, b = 0;
       // the body
       let e = bhl - au < bhw - av ? bhl - au : bhw - av;
@@ -810,7 +830,7 @@ function body(s, p, so, shadow) {
           b = v2 + 8;
         } else if (ty <= 1 && au > bhl - cap) {
           // the end caps of a chip, tinned
-          const v2 = 150 + ((bhl - au) * 40) / (cap + 1) | 0;
+          const v2 = ((150 * (cap + 1) + (bhl - au) * 40) / (cap + 1)) | 0;
           r = v2;
           g = v2;
           b = v2 + 8;
@@ -825,7 +845,7 @@ function body(s, p, so, shadow) {
             // the top of the can: brushed aluminium, a dark band for the minus side and a scored cross
             const lx = u + (bhl >> 1), ly = v + (bhl >> 1);
             const ll = (lx * lx + ly * ly) >> 8;
-            let v2 = 150 + ((R - rr) * 60) / (R + 1) | 0;
+            let v2 = 150 + ((((R - rr) * 60) / (R + 1)) | 0);
             if (ll < R >> 3) v2 += 60;
             if (u < -((bhl * 5) >> 3)) {
               r = 40;
@@ -848,7 +868,7 @@ function body(s, p, so, shadow) {
           const rr = (u * u + v * v) >> 8;
           const R = ((56 * sc) >> 4) * ((56 * sc) >> 4) >> 8;
           if (rr < R) {
-            const v2 = 200 + ((R - rr) * 40) / (R + 1) | 0;
+            const v2 = 200 + ((((R - rr) * 40) / (R + 1)) | 0);
             r = v2 + 20;
             g = v2 - 10;
             b = 60;
@@ -881,8 +901,8 @@ function body(s, p, so, shadow) {
             b = (b * 160) >> 8;
           }
         }
-      } else if (lead && up === 0) {
-        // the leads, outside the body
+      } else if (lead && up === 0 && !shadow) {
+        // the leads, outside the body; too thin to cast a shadow worth drawing
         const pads = PAD[ty];
         for (let j = 0; j < NJ[ty]; j++) {
           const pd = pads[j];
@@ -925,69 +945,9 @@ function body(s, p, so, shadow) {
 // how much of the heaters' reflection each surface gives back: glossy mask most, bare glass-fibre little
 const GLOSS = [0, 256, 256, 200, 230, 120, 60, 60, 150, 60, 200, 0];
 
-function base(s, code, style, x, R, l, lg, lb, o, y, sk) {
-  const FB = s.FB;
-  let r, g, b;
-  const m = MASK[style ? (style - 1) & 7 : 0];
-  const f = FIN[style >> 3 ? 1 : 0];
-  switch (code) {
-    case 0: {
-      const mesh = ((x + R) & 3) === 0 || ((x - R) & 3) === 0;
-      r = mesh ? 30 : 16;
-      g = mesh ? 27 : 14;
-      b = mesh ? 25 : 13;
-      break;
-    }
-    case 1:
-      r = m[0];
-      g = m[1];
-      b = m[2];
-      break;
-    case 2:
-      r = m[3];
-      g = m[4];
-      b = m[5];
-      break;
-    case 3:
-    case 10:
-      r = f[0];
-      g = f[1];
-      b = f[2];
-      break;
-    case 4:
-      // a via under the mask: a ring of copper
-      r = (m[3] * 300) >> 8;
-      g = (m[4] * 300) >> 8;
-      b = (m[5] * 300) >> 8;
-      break;
-    case 5:
-      r = (m[0] * 100) >> 8;
-      g = (m[1] * 100) >> 8;
-      b = (m[2] * 100) >> 8;
-      break;
-    case 11:
-      r = 8;
-      g = 8;
-      b = 10;
-      break;
-    case 6:
-      r = 120;
-      g = 106;
-      b = 74;
-      break;
-    case 8: {
-      const pin = (R & 3) === 0 && (x === 1 || x === 62);
-      const link = (R & 3) === 2;
-      r = pin ? 128 : link ? 36 : 58;
-      g = pin ? 130 : link ? 38 : 60;
-      b = pin ? 136 : link ? 42 : 66;
-      break;
-    }
-    default:
-      r = 150;
-      g = 132;
-      b = 92;
-  }
+// one colour of the board's row palette: browned, lit, and the rods' reflection laid on the gloss
+function shade(s, k, code, r, g, b, l, lg, lb, y, sk) {
+  const P = s.PAL;
   if (sk && code !== 0 && code !== 8 && code !== 11 && code !== 3 && code !== 10) {
     r += ((58 - r) * sk) >> 8;
     g += ((38 - g) * sk) >> 8;
@@ -995,17 +955,43 @@ function base(s, code, style, x, R, l, lg, lb, o, y, sk) {
   }
   const gl = GLOSS[code];
   if (gl && s.AR[y]) {
-    r = r * l + ((s.AR[y] * gl) << 0);
-    g = g * lg + ((s.AG[y] * gl) << 0);
-    b = b * lb + ((s.AB[y] * gl) << 0);
-    FB[o] = r >= 65280 ? 255 : r >> 8;
-    FB[o + 1] = g >= 65280 ? 255 : g >> 8;
-    FB[o + 2] = b >= 65280 ? 255 : b >> 8;
+    r = r * l + s.AR[y] * gl;
+    g = g * lg + s.AG[y] * gl;
+    b = b * lb + s.AB[y] * gl;
+    P[k * 3] = r >= 65280 ? 255 : r >> 8;
+    P[k * 3 + 1] = g >= 65280 ? 255 : g >> 8;
+    P[k * 3 + 2] = b >= 65280 ? 255 : b >> 8;
     return;
   }
-  FB[o] = lit(r, l);
-  FB[o + 1] = lit(g, lg);
-  FB[o + 2] = lit(b, lb);
+  P[k * 3] = lit(r, l);
+  P[k * 3 + 1] = lit(g, lg);
+  P[k * 3 + 2] = lit(b, lb);
+}
+
+// the colours a row of board can take: one for each code, and the gap's mesh and the chain's pins
+function palette(s, style, R, l, lg, lb, y, sk, mk) {
+  const m = MASK[style ? (style - 1) & 7 : 0];
+  const f = FIN[style >> 3 ? 1 : 0];
+  if (mk & 1) {
+    shade(s, 0, 0, 16, 14, 13, l, lg, lb, y, sk);
+    shade(s, 12, 0, 30, 27, 25, l, lg, lb, y, sk);
+  }
+  if (mk & 2) shade(s, 1, 1, m[0], m[1], m[2], l, lg, lb, y, sk);
+  if (mk & 4) shade(s, 2, 2, m[3], m[4], m[5], l, lg, lb, y, sk);
+  if (mk & 8) shade(s, 3, 3, f[0], f[1], f[2], l, lg, lb, y, sk);
+  if (mk & 1024) shade(s, 10, 10, f[0], f[1], f[2], l, lg, lb, y, sk);
+  // a via under the mask: a ring of copper round a hole the mask fills
+  if (mk & 16) shade(s, 4, 4, (m[3] * 300) >> 8, (m[4] * 300) >> 8, (m[5] * 300) >> 8, l, lg, lb, y, sk);
+  if (mk & 32) shade(s, 5, 5, (m[0] * 100) >> 8, (m[1] * 100) >> 8, (m[2] * 100) >> 8, l, lg, lb, y, sk);
+  if (mk & 64) shade(s, 6, 6, 120, 106, 74, l, lg, lb, y, sk);
+  if (mk & 128) shade(s, 7, 7, 150, 132, 92, l, lg, lb, y, sk);
+  if (mk & 512) shade(s, 9, 9, 150, 132, 92, l, lg, lb, y, sk);
+  if (mk & 2048) shade(s, 11, 11, 8, 8, 10, l, lg, lb, y, sk);
+  if (mk & 256) {
+    const link = (R & 3) === 2;
+    shade(s, 8, 8, link ? 36 : 58, link ? 38 : 60, link ? 42 : 66, l, lg, lb, y, sk);
+    shade(s, 13, 8, 128, 130, 136, l, lg, lb, y, sk);
+  }
 }
 
 export function draw(display, params) {
@@ -1043,7 +1029,20 @@ export function draw(display, params) {
     const o0 = rr * W;
     let sk = s.dz[rr] >> 10;
     if (sk > 170) sk = 170;
-    for (let x = 0; x < W; x++) base(s, s.ring[o0 + x], style, x, R, l, lg, lb, (y * W + x) * 3, y, sk);
+    palette(s, style, R, l, lg, lb, y, sk, s.rm[rr]);
+    const P = s.PAL;
+    const pins = (R & 3) === 0;
+    for (let x = 0; x < W; x++) {
+      const c = s.ring[o0 + x];
+      let k = c;
+      if (c === 0) {
+        if (((x + R) & 3) === 0 || ((x - R) & 3) === 0) k = 12;
+      } else if (c === 8 && pins && (x === 1 || x === 62)) k = 13;
+      const o = (y * W + x) * 3;
+      FB[o] = P[k * 3];
+      FB[o + 1] = P[k * 3 + 1];
+      FB[o + 2] = P[k * 3 + 2];
+    }
   }
   for (let p = 0; p < MAXP; p++) {
     if (!s.on[p]) continue;
@@ -1063,29 +1062,51 @@ export function draw(display, params) {
     if (ys < -20 || ys > H + 20) continue;
     body(s, p, so, 0);
   }
-  // the fumes over it all, lit by the heaters
-  const FM = s.FM;
-  for (let y = 0; y < H; y++) {
-    let v = (y << 6) - 96;
+  // the fumes over it all, lit by the heaters, worked out for each square of four LEDs; a square of
+  // four cells too thin to show is passed over
+  const FM = s.FM, LIVE = s.LIVE;
+  for (let cy = 0; cy < FH - 1; cy++) {
+    let any = 0;
+    for (let cx = 0; cx < FW - 1; cx++) {
+      const i = cy * FW + cx;
+      LIVE[i] = FM[i] >= FTH || FM[i + 1] >= FTH || FM[i + FW] >= FTH || FM[i + FW + 1] >= FTH ? 1 : 0;
+      any |= LIVE[i];
+    }
+    s.LROW[cy] = any;
+  }
+  for (let y = 0; y < H; y += 2) {
+    let v = (y << 6) - 64;
     if (v < 0) v = 0;
-    let c0 = v >> 8;
-    const fv = v & 255;
-    if (c0 > FH - 2) c0 = FH - 2;
-    const fr = lit(128, s.LR[y]) + (s.AR[y] >> 1), fg = lit(126, s.LG[y]) + (s.AG[y] >> 1), fb = lit(122, s.LB[y]) + (s.AB[y] >> 1);
-    for (let x = 0; x < W; x++) {
-      let u = (x << 6) - 96;
+    let c0 = v >> 8, fv = v & 255;
+    if (c0 > FH - 2) {
+      c0 = FH - 2;
+      fv = 256;
+    }
+    if (!s.LROW[c0]) continue;
+    let fr = lit(128, s.LR[y]) + (s.AR[y] >> 1), fg = lit(126, s.LG[y]) + (s.AG[y] >> 1), fb = lit(122, s.LB[y]) + (s.AB[y] >> 1);
+    if (fr > 255) fr = 255;
+    if (fg > 255) fg = 255;
+    if (fb > 255) fb = 255;
+    for (let x = 0; x < W; x += 2) {
+      let u = (x << 6) - 64;
       if (u < 0) u = 0;
-      let c1 = u >> 8;
-      const fu = u & 255;
-      if (c1 > FW - 2) c1 = FW - 2;
+      let c1 = u >> 8, fu = u & 255;
+      if (c1 > FW - 2) {
+        c1 = FW - 2;
+        fu = 256;
+      }
       const i = c0 * FW + c1;
+      if (!LIVE[i]) continue;
       const a = FM[i] + (((FM[i + 1] - FM[i]) * fu) >> 8);
       const b = FM[i + FW] + (((FM[i + FW + 1] - FM[i + FW]) * fu) >> 8);
       let d = (a + (((b - a) * fv) >> 8)) >> 13;
-      if (d <= 0) continue;
+      if (d < 4) continue;
       if (d > 220) d = 220;
       const o = (y * W + x) * 3;
-      blend(FB, o, fr > 255 ? 255 : fr, fg > 255 ? 255 : fg, fb > 255 ? 255 : fb, d);
+      blend(FB, o, fr, fg, fb, d);
+      blend(FB, o + 3, fr, fg, fb, d);
+      blend(FB, o + W * 3, fr, fg, fb, d);
+      blend(FB, o + W * 3 + 3, fr, fg, fb, d);
     }
   }
   for (let y = 0; y < H; y++)
