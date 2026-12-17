@@ -75,7 +75,9 @@ for (let i = 0; i < 2048; i++) {
 const sinF = (a) => SN[(a >> 4) & 4095];
 
 // a streamer's section, falling from 252 at its middle to 0 at u = 255
-const PROF = new Int32Array(256);
+// zero past 255, so the edge of a streamer needs no test: a streak is at least 26 sixteenths
+// wide, so no LED it reaches lies past 438
+const PROF = new Int32Array(512);
 for (let u = 0; u < 256; u++) PROF[u] = ((255 - u) * (255 - u) * (255 - u)) >> 16;
 // 65536 * 64 over a half width squared, the half width in sixteenths of an LED
 const INVW = new Int32Array(160);
@@ -99,8 +101,10 @@ function rnd(s) {
   return s.rs;
 }
 const rndi = (s, n) => (((rnd(s) >>> 16) * n) >>> 16);
-// a glint's brightness at a grain cell, 0..255
-const glint = (x, g) => Math.imul(Math.imul(x, 73856093) ^ Math.imul(g, 19349663), 0x27d4eb2d) >>> 24;
+// a glint's brightness at a grain cell is an integer hash of its column and its row, 0..255,
+// and a grain's light comes from it: most catch a little, one in eleven flashes
+const GT = new Int32Array(256);
+for (let g = 0; g < 256; g++) GT[g] = 176 + (g > 232 ? 300 : g >> 2);
 
 // a value at a knob from its three settings, at -1, 0 and 1
 const at3 = (A, v) => (v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] + (((A[2] - A[1]) * v) >> 8));
@@ -122,7 +126,7 @@ function newState() {
     // the sand each stone holds in its lee
     SL: new Int32Array(NS),
     // the gust that left the dune each of the last 256 ticks
-    GB: new Int32Array(256), GY: new Int32Array(H),
+    GB: new Int32Array(256), GY: new Int32Array(H), GI: new Int32Array(H),
     gp: 0, gt: 60, ang: 0, ws: 0,
     // the sky's sheen on the damp floor drifts at speeds that wander, so it never lines up the same way twice
     sp1: 0, sp2: 0, sv1: 23, sv2: 17,
@@ -133,7 +137,14 @@ function newState() {
     FOOT: new Int32Array(W),
     // the stones' shelter, the stone whose lee each LED is in, and the tails drawn from their sand
     LEE: new Uint8Array(W * H), LID: new Uint8Array(W * H), TL: new Uint8Array(W * H),
-    FB: new Uint16Array(W * H * 3), FX: new Int32Array(W),
+    // the stones as drawn, which only change when the knob does: a face's weight and half its light,
+    // or a shadow's darkening with no weight
+    SK: new Uint8Array(W * H), SV: new Uint8Array(W * H),
+    // the dust devil's light along a row, and its grains this frame
+    R0: new Int32Array(W), R1: new Int32Array(W), R2: new Int32Array(W), DPX: new Int32Array(ND), DPY: new Int32Array(ND),
+    FX: new Int32Array(W),
+    // the sheen's part that changes along a row, the same down every row of a frame
+    RX: new Int32Array(W), GX: new Int32Array(W), BX: new Int32Array(W), fm: 0,
   };
 }
 
@@ -180,9 +191,17 @@ function placeStones(s, n) {
 // the stones' shelter, 255 in the open, less over a stone and least at the end of its lee,
 // and each stone's tail: as long as its lee, brightest at the stone and down its middle
 function shelter(s) {
-  const LEE = s.LEE, LID = s.LID, TL = s.TL;
+  const LEE = s.LEE, LID = s.LID, TL = s.TL, FOOT = s.FOOT;
+  // how dry the sand lies at each LED: a dry floor when Wet is turned down, the dune foot, the tails
+  const dry0 = s.wv < 0 ? (s.wv < -255 ? 255 : -s.wv) : 0;
   LEE.fill(255);
-  TL.fill(0);
+  TL.fill(dry0);
+  for (let y = 0; y < s.fm + 2; y++) {
+    for (let x = 0, p = y * W; x < W; x++, p++) {
+      const fo = y < FOOT[x] ? 255 : y < FOOT[x] + 2 ? 140 : 0;
+      if (fo > TL[p]) TL[p] = fo;
+    }
+  }
   for (let i = 0; i < s.ns; i++) {
     const cx = s.SX[i], cy = s.SY[i], r = s.SR[i];
     let load = s.SL[i] >> 6;
@@ -211,6 +230,7 @@ function shelter(s) {
       }
       const x0 = (mx - hw) >> 8, x1 = (mx + hw) >> 8;
       const along = dy < 0 ? 0 : (load * (256 - ((256 * dy) / (len * 256) | 0))) >> 8;
+      const invh = (16777216 / (hw * hw)) | 0;
       for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const p = y * W + x;
         if (v < LEE[p]) {
@@ -219,10 +239,53 @@ function shelter(s) {
         }
         if (along > 0) {
           const ax = x * 256 + 128 - mx;
-          const e = 256 - (((ax * ax) / hw | 0) * 256 / hw | 0);
+          const e = ax >= hw || ax <= -hw ? 0 : 256 - ((((ax * ax) >> 8) * invh) >> 8);
           if (e > 0) {
             const t = (along * e) >> 8;
             if (t > TL[p]) TL[p] = t;
+          }
+        }
+      }
+    }
+  }
+}
+
+// the stones, lit by the low sun from the upper left, each throwing a long shadow to the lower right
+function stoneMap(s) {
+  const SK = s.SK, SV = s.SV;
+  SK.fill(0);
+  SV.fill(0);
+  for (let i = 0; i < s.ns; i++) {
+    const cx = s.SX[i], cy = s.SY[i], r = s.SR[i];
+    const rr = (r * r) >> 8;
+    const sl = (r * 5) >> 1; // the shadow runs two and a half radii past the stone's middle
+    const reach = (sl * 181) >> 8; // which is this far across and down
+    for (let y = (cy - r) >> 8; y <= (cy + r + reach + 256) >> 8; y++) {
+      if (y < 0 || y >= H) continue;
+      const dy = y * 256 + 128 - cy;
+      for (let x = (cx - r) >> 8; x <= (cx + r + reach + 256) >> 8; x++) {
+        if (x < 0 || x >= W) continue;
+        const p = y * W + x;
+        const dx = x * 256 + 128 - cx;
+        const d2 = (dx * dx + dy * dy) >> 8;
+        if (d2 < rr + 96) {
+          // the face: lighter toward the sun, its edge blended into the floor
+          const lit = 256 - (((dx + dy) * 128) / r | 0);
+          let k = rr + 96 - d2;
+          k = k > 192 ? 255 : (k * 4) / 3 | 0;
+          if (k < 1) k = 1;
+          SK[p] = k;
+          SV[p] = lit >> 1;
+        } else if (SK[p] === 0) {
+          // the shadow: within a radius of the line from the stone's middle to the lower right,
+          // darkest at the stone and paler toward its end; two shadows darken each other
+          const t = ((dx + dy) * 181) >> 8;
+          if (t <= 0) continue;
+          const q = ((dx - dy) * 181) >> 8;
+          const e = t > sl ? t - sl : 0;
+          if (((q * q + e * e) >> 8) < rr) {
+            const sh = 96 + ((128 * t) / (sl + r) | 0);
+            SV[p] = SV[p] ? (SV[p] * sh) >> 8 : sh;
           }
         }
       }
@@ -292,8 +355,8 @@ function devilTick(s) {
 
 // one streak's flux, row by row from the dune down
 function lane(s, i) {
-  const FL = s.FL, XC = s.XC, LEE = s.LEE, LID = s.LID, SL = s.SL, GY = s.GY, FOOT = s.FOOT, LH = s.LH;
-  const o = i * H, hb = i * 256, T = s.T;
+  const FL = s.FL, XC = s.XC, LEE = s.LEE, LID = s.LID, SL = s.SL, GY = s.GY, GI = s.GI, FOOT = s.FOOT, LH = s.LH;
+  const o = i * H, hb = i * 256;
   if (s.LA[i] <= 0 && s.LQ[i] > DIE) {
     for (let y = 0; y < H; y++) FL[o + y] = 0;
     return;
@@ -319,7 +382,7 @@ function lane(s, i) {
       continue;
     }
     const p = y * W + xi;
-    const la = LH[hb + ((T - ((y * CQ) >> 8)) & 255)];
+    const la = LH[hb + GI[y]];
     const cap = (((GY[y] * la) >> 8) * LEE[p]) >> 8;
     const dry = y < FOOT[xi] ? 256 : dry0;
     // a grain that lands knocks up more
@@ -333,7 +396,7 @@ function lane(s, i) {
       // in a stone's lee it settles into the stone's tail; on the open floor the next gust takes it on
       if (LEE[p] < 255) {
         const j = LID[p];
-        SL[j] += ex;
+        SL[j] += ex << 1;
         if (SL[j] > 65535) SL[j] = 65535;
       }
     }
@@ -356,7 +419,10 @@ function tick(s) {
   gustTick(s);
   windTick(s);
   // the gust at each row left the dune y * CQ / 256 ticks ago
-  for (let y = 0; y < H; y++) s.GY[y] = s.GB[(s.T - ((y * CQ) >> 8)) & 255];
+  for (let y = 0; y < H; y++) {
+    s.GI[y] = (s.T - ((y * CQ) >> 8)) & 255;
+    s.GY[y] = s.GB[s.GI[y]];
+  }
   if ((s.T & 7) === 0) shelter(s);
   const act = at3(ACT, s.gv);
   for (let i = 0; i < NL; i++) {
@@ -376,7 +442,8 @@ function tick(s) {
     if ((s.T & 255) === (i << 4)) s.LV[i] = rndi(s, 9) - 4;
     s.LP1[i] -= s.LW1[i];
     s.LP2[i] -= s.LW2[i];
-    lane(s, i);
+    // the sand is walked down the floor every other tick, thirty times a second
+    if ((s.T & 1) === 0) lane(s, i);
   }
   devilTick(s);
   // the thin sand that moves between the streamers feeds every tail a little, and a tail the wind
@@ -427,6 +494,7 @@ export function update(dt, input, params) {
         fv = -fv;
       }
       s.FOOT[x] = f >> 8;
+      if (s.FOOT[x] > s.fm) s.fm = s.FOOT[x];
     }
     for (let i = 0; i < NL; i++) {
       spawnLane(s, i);
@@ -440,6 +508,7 @@ export function update(dt, input, params) {
     s.dt = 3600 + rndi(s, 5400);
     windTick(s);
     shelter(s);
+    stoneMap(s);
     for (let t = 0; t < WARM; t++) tick(s);
   }
   if (ni !== s.ni) {
@@ -447,6 +516,7 @@ export function update(dt, input, params) {
     s.ni = ni;
     s.ns = STONES[ni];
     shelter(s);
+    stoneMap(s);
   }
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
@@ -468,20 +538,42 @@ const AIR = [300, 236, 150]; // sand in flight, per 256 of flux
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const FB = s.FB, FX = s.FX, TL = s.TL, FOOT = s.FOOT, FL = s.FL, XC = s.XC;
+  const FX = s.FX, TL = s.TL, FL = s.FL, XC = s.XC, RX = s.RX, GX = s.GX, BX = s.BX;
+  const R0 = s.R0, R1 = s.R1, R2 = s.R2, DPX = s.DPX, DPY = s.DPY, SK = s.SK, SV = s.SV;
   const wv = s.wv;
   const fr = at3(FLR, wv), fg = at3(FLG, wv), fb = at3(FLB, wv);
   const hr = at3(SHR, wv), hg = at3(SHG, wv), hb = at3(SHB, wv);
   const wet = wv > 0 ? wv : 0;
   const dr = DSR + (((WSR - DSR) * wet) >> 8), dg = DSG + (((WSG - DSG) * wet) >> 8), db = DSB + (((WSB - DSB) * wet) >> 8);
-  const dry0 = wv < 0 ? -wv : 0;
   const sheet = wv < 0 ? (-wv * at3([20, 34, 60], s.gv)) >> 8 : 0;
   // the ripples run across the wind and creep downwind
   const kry = (14000 * sinF(s.ang + 16384)) >> 14, krx = (14000 * sinF(s.ang)) >> 14;
   const T = s.T;
+  // where the dust devil's grains are this frame, round its middle
+  let dfade = 0, dy0 = H, dy1 = -1;
+  if (s.da) {
+    const age = s.dage, life = s.dlife;
+    dfade = age < 60 ? age * 4 : life - age < 60 ? (life - age) * 4 : 240;
+    const rad = 900 + ((age * 1100) / life | 0);
+    for (let i = 0; i < ND; i++) {
+      const rr = (rad * s.DRR[i]) >> 8;
+      DPX[i] = s.dx + ((rr * sinF(s.DA[i] + 16384)) >> 14);
+      DPY[i] = s.dy + ((rr * sinF(s.DA[i])) >> 14);
+      const y = DPY[i] >> 8;
+      if (y < dy0) dy0 = y;
+      if (y + 1 > dy1) dy1 = y + 1;
+    }
+  }
+  // the sky's sheen: bands down the floor, and bands across it that drift at their own pace
+  for (let x = 0; x < W; x++) {
+    const sx = sinF(x * 1500 + s.sp2) >> 9;
+    RX[x] = (hr * sx) >> 6;
+    GX[x] = (hg * sx) >> 6;
+    BX[x] = (hb * sx) >> 6;
+  }
   for (let y = 0; y < H; y++) {
-    // the sand in flight along this row
-    FX.fill(0);
+    // the sand in flight along this row, over the sheet a dry floor sends up
+    FX.fill((s.GY[y] * sheet) >> 8);
     for (let i = 0; i < NL; i++) {
       const f = FL[i * H + y];
       if (f < 6) continue;
@@ -494,109 +586,75 @@ export function draw(display, params) {
       for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const dx = (x * 256 + 128 - xc) >> 4;
         const u = (dx * dx * inv) >> 16;
-        if (u < 256) FX[x] += (PROF[u] * a) >> 8;
+        FX[x] += (PROF[u] * a) >> 8;
       }
     }
-    const gs = (s.GY[y] * sheet) >> 8;
-    const sy = sinF(y * 1100 + s.sp1) >> 9; // the sheen's bands, -32..32
+    const sh = 32 + (sinF(y * 1100 + s.sp1) >> 9); // the sheen across this row, 0..64
+    const rb = fr + ((hr * sh) >> 6), gb = fg + ((hg * sh) >> 6), bb = fb + ((hb * sh) >> 6);
     const ry = y * kry - Math.imul(T, 40);
     const gy = ((y << 8) - Math.imul(T, VG)) >> 8; // the grain cell along this row
-    for (let x = 0, p = y * W; x < W; x++, p++) {
-      // the damp floor with the sky's sheen on it
-      const sh = 32 + sy + (sinF(x * 1500 - y * 300 + s.sp2) >> 9);
-      let r = fr + ((hr * sh) >> 6), g = fg + ((hg * sh) >> 6), b = fb + ((hb * sh) >> 6);
-      // dry sand: the dune foot, the stones' tails and a dry floor
-      let dv = TL[p];
-      const fo = y < FOOT[x] ? 256 : y < FOOT[x] + 2 ? 140 : 0;
-      if (dv < fo) dv = fo;
-      if (dv < dry0) dv = dry0;
-      if (dv > 0) {
-        const ph = ry + x * krx;
-        const rip = 224 + (sinF(ph) >> 9);
-        const k = dv > 255 ? 256 : dv;
-        r += ((((dr * rip) >> 8) - r) * k) >> 8;
-        g += ((((dg * rip) >> 8) - g) * k) >> 8;
-        b += ((((db * rip) >> 8) - b) * k) >> 8;
-      }
-      // the sand in flight, with glints running down it
-      const fx = FX[x] + gs;
-      if (fx > 0) {
-        const gl = glint(x, gy);
-        const k = (fx * (176 + (gl > 232 ? 300 : gl >> 2))) >> 8;
-        r += (AIR[0] * k) >> 8;
-        g += (AIR[1] * k) >> 8;
-        b += (AIR[2] * k) >> 8;
-      }
-      const o = p * 3;
-      FB[o] = r;
-      FB[o + 1] = g;
-      FB[o + 2] = b;
-    }
-  }
-  // the stones, lit by the low sun from the upper left, each throwing a long shadow to the lower right
-  for (let i = 0; i < s.ns; i++) {
-    const cx = s.SX[i], cy = s.SY[i], r = s.SR[i];
-    const rr = (r * r) >> 8;
-    const sl = (r * 5) >> 1; // the shadow runs two and a half radii past the stone's middle
-    const reach = (sl * 181) >> 8; // which is this far across and down
-    for (let y = (cy - r) >> 8; y <= (cy + r + reach + 256) >> 8; y++) {
-      if (y < 0 || y >= H) continue;
-      for (let x = (cx - r) >> 8; x <= (cx + r + reach + 256) >> 8; x++) {
-        if (x < 0 || x >= W) continue;
-        const dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
-        const d2 = (dx * dx + dy * dy) >> 8;
-        const o = (y * W + x) * 3;
-        if (d2 < rr + 96) {
-          // the face: lighter toward the sun, its edge blended into the floor
-          const lit = 256 - (((dx + dy) * 128) / r | 0);
-          let k = rr + 96 - d2;
-          k = k > 192 ? 256 : (k * 4) / 3 | 0;
-          FB[o] += ((((96 * lit) >> 8) - FB[o]) * k) >> 8;
-          FB[o + 1] += ((((90 * lit) >> 8) - FB[o + 1]) * k) >> 8;
-          FB[o + 2] += ((((84 * lit) >> 8) - FB[o + 2]) * k) >> 8;
-        } else {
-          // the shadow: within a radius of the line from the stone's middle to the lower right,
-          // darkest at the stone and paler toward its end
-          const t = ((dx + dy) * 181) >> 8;
-          if (t <= 0) continue;
-          const q = ((dx - dy) * 181) >> 8;
-          const e = t > sl ? t - sl : 0;
-          if (((q * q + e * e) >> 8) < rr) {
-            const sh = 96 + ((128 * t) / (sl + r) | 0);
-            FB[o] = (FB[o] * sh) >> 8;
-            FB[o + 1] = (FB[o + 1] * sh) >> 8;
-            FB[o + 2] = (FB[o + 2] * sh) >> 8;
-          }
+    const gh = Math.imul(gy, 19349663);
+    // the dust devil's grains on this row, each spread over the two LEDs of the row round it
+    const devil = s.da !== 0 && y >= dy0 && y <= dy1;
+    if (devil) {
+      R0.fill(0);
+      R1.fill(0);
+      R2.fill(0);
+      for (let i = 0; i < ND; i++) {
+        const py = DPY[i], y0 = py >> 8;
+        if (y !== y0 && y !== y0 + 1) continue;
+        const px = DPX[i], x0 = px >> 8;
+        const fx = px & 255, fy = py & 255;
+        const wy = y === y0 ? 256 - fy : fy;
+        for (let kx = 0; kx < 2; kx++) {
+          const x = x0 + kx;
+          if (x < 0 || x >= W) continue;
+          const v = ((((kx ? fx : 256 - fx) * wy) >> 8) * dfade) >> 8;
+          R0[x] += (AIR[0] * v) >> 8;
+          R1[x] += (AIR[1] * v) >> 8;
+          R2[x] += (AIR[2] * v) >> 8;
         }
       }
     }
-  }
-  // the dust devil's grains, round its middle
-  if (s.da) {
-    const age = s.dage, life = s.dlife;
-    const fade = age < 60 ? age * 4 : life - age < 60 ? (life - age) * 4 : 240;
-    const rad = 900 + ((age * 1100) / life | 0);
-    for (let i = 0; i < ND; i++) {
-      const rr = (rad * s.DRR[i]) >> 8;
-      const px = s.dx + ((rr * sinF(s.DA[i] + 16384)) >> 14);
-      const py = s.dy + ((rr * sinF(s.DA[i])) >> 14);
-      const x0 = px >> 8, y0 = py >> 8;
-      const fx = px & 255, fy = py & 255;
-      for (let k = 0; k < 4; k++) {
-        const x = x0 + (k & 1), y = y0 + (k >> 1);
-        if (x < 0 || x >= W || y < 0 || y >= H) continue;
-        const w = ((k & 1 ? fx : 256 - fx) * (k >> 1 ? fy : 256 - fy)) >> 8;
-        const v = (w * fade) >> 8;
-        const o = (y * W + x) * 3;
-        FB[o] += (AIR[0] * v) >> 8;
-        FB[o + 1] += (AIR[1] * v) >> 8;
-        FB[o + 2] += (AIR[2] * v) >> 8;
+    let xa = 0; // the column's half of the hash
+    for (let x = 0, p = y * W; x < W; x++, p++) {
+      // the damp floor with the sky's sheen on it
+      let r = rb + RX[x], g = gb + GX[x], b = bb + BX[x];
+      // dry sand over it: the dune foot, the stones' tails or a dry floor
+      const dv = TL[p];
+      if (dv > 0) {
+        const rip = 224 + (sinF(ry + x * krx) >> 9);
+        r += ((((dr * rip) >> 8) - r) * dv) >> 8;
+        g += ((((dg * rip) >> 8) - g) * dv) >> 8;
+        b += ((((db * rip) >> 8) - b) * dv) >> 8;
       }
-    }
-  }
-  for (let y = 0, o = 0; y < H; y++)
-    for (let x = 0; x < W; x++, o += 3) {
-      const r = FB[o], g = FB[o + 1], b = FB[o + 2];
+      // the sand in flight, with glints running down it
+      const k = (FX[x] * GT[Math.imul(xa ^ gh, 0x27d4eb2d) >>> 24]) >> 8;
+      xa = (xa + 73856093) | 0;
+      r += (AIR[0] * k) >> 8;
+      g += (AIR[1] * k) >> 8;
+      b += (AIR[2] * k) >> 8;
+      // a stone's face or shadow
+      const sv = SV[p];
+      if (sv) {
+        const sk = SK[p];
+        if (sk) {
+          const w = sk === 255 ? 256 : sk, lv = sv << 1;
+          r += ((((96 * lv) >> 8) - r) * w) >> 8;
+          g += ((((90 * lv) >> 8) - g) * w) >> 8;
+          b += ((((84 * lv) >> 8) - b) * w) >> 8;
+        } else {
+          r = (r * sv) >> 8;
+          g = (g * sv) >> 8;
+          b = (b * sv) >> 8;
+        }
+      }
+      if (devil) {
+        r += R0[x];
+        g += R1[x];
+        b += R2[x];
+      }
       display.setPixel(x, y, TM[r > 1023 ? 1023 : r], TM[g > 1023 ? 1023 : g], TM[b > 1023 ? 1023 : b]);
     }
+  }
 }

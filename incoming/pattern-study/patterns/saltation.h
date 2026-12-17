@@ -10,21 +10,26 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, a
-// streamer's section, the inverse squares of its half widths and the soft knee
-// to the panel. A tick writes the gust that leaves the dune into a ring of 256
-// and reads each row's gust from it, rebuilds the stones' shelter and tails
-// every eighth tick inside each stone's own box, and walks each of at most 16
-// streaks down the 128 rows: two sine reads for where it is, three multiplies
-// for its growth, a shelter read, and an add to a stone's sand where it drops
-// some in a lee. It then turns the dust devil's 40 grains and lets the 48
-// stones' sand blow away. A frame lays one row at a time: each streak lays its
-// section over only the columns it reaches, one multiply and a table read an
-// LED, and then every LED of the row takes the floor and its sheen from two
-// sine reads, the dry sand's ripple from one more, and the sand in flight with
-// a glint from an integer hash. The stones are drawn inside their own boxes
-// and the devil's grains as 2 by 2 LEDs. The shelter, the stone each LED is in
-// the lee of and the tails are 8 KB each and the frame 48 KB from PFMem in
-// setup(). No libm call runs after setup() and nothing is allocated after it.
+// streamer's section padded with zeros to 512, the inverse squares of its half
+// widths, the square roots of the flux, the glints and the soft knee to the
+// panel. A tick writes the gust that leaves the dune into a ring of 256 and
+// reads each row's gust from it. Every eighth tick it rebuilds the stones'
+// shelter and the dry map, where the dry floor Wet asks for, the dune foot and
+// the tails all go, inside each stone's own box. Every second tick it walks
+// each of at most 16 streaks down the 128 rows: two sine reads for where it
+// is, three multiplies for its growth, a shelter read, and an add to a stone's
+// sand where it drops some in a lee. It then turns the dust devil's 40 grains
+// and lets the 48 stones' sand blow away. A frame goes to the panel one row at
+// a time with no frame buffer: each streak lays its section over only the
+// columns it reaches, one multiply and a table read an LED, and then every LED
+// of the row adds its sheen and the sand in flight with a glint from an
+// integer hash. Only an LED the dry map reaches reads a sine for its ripple,
+// and only one a stone's face or shadow reaches is changed by it, from two
+// maps built when Stones moves. The devil's grains are 2 by 2 LEDs. The
+// shelter, the stone each LED is in the lee of, the dry map and the two stone
+// maps are 8 KB each and the streaks' strength over 256 ticks 4 KB, 44 KB from
+// PFMem in setup(). No libm call runs after setup() and nothing is allocated
+// after it.
 
 #pragma once
 #include <Arduino.h>
@@ -82,16 +87,18 @@ float gustK = 0.0f;
 float veerK = 0.06f;
 
 static int16_t SN[4096];
-static int16_t PROF[256];
+static int16_t PROF[512];
 static int32_t INVW[160];
 static uint8_t TM[1024];
+static uint16_t GT[256];
 static uint16_t FQ[2048];
 
 static uint8_t* LEE = nullptr;  // the stones' shelter, from PFMem
 static uint8_t* LID = nullptr;  // the stone whose lee each LED is in, from PFMem
 static uint8_t* TL = nullptr;   // the stones' tails, from PFMem
 static uint8_t* LH = nullptr;   // each streak's strength over the last 256 ticks, from PFMem
-static uint16_t* FB = nullptr;  // the frame before the knee, from PFMem
+static uint8_t* SK = nullptr;   // a stone face's weight at each LED, from PFMem
+static uint8_t* SV = nullptr;   // half a stone face's light, or a shadow's darkening, from PFMem
 
 static int init = 0;
 static int32_t accu = 0;
@@ -102,13 +109,14 @@ static int32_t LA[NL], LT[NL], LX[NL], LV[NL], LP1[NL], LP2[NL], LK1[NL], LK2[NL
 static int32_t LW1[NL], LW2[NL], LA1[NL], LA2[NL], LWD[NL], LL[NL], LQ[NL];
 static int16_t FL[NL * H], XC[NL * H];
 static int32_t SX[NS], SY[NS], SR[NS], SL[NS], ns = 0;
-static int32_t GB[256], GY[H];
-static int32_t gp = 0, gt = 60, ang = 0, ws = 0;
+static int32_t GB[256], GY[H], GI[H];
+static int32_t gp = 0, gt = 60, ang = 0, ws = 0, fm = 0;
 static int32_t sp1 = 0, sp2 = 0, sv1 = 23, sv2 = 17;
 static int32_t dtm = 5400, da = 0, dx = 0, dy = 0, dvx = 0, dvy = 0, dage = 0, dlife = 0;
 static int32_t DA[ND], DRR[ND], DW[ND];
 static int32_t FOOT[W];
-static int32_t FX[W];
+static int32_t CO[W * 4];  // per column: the sheen's red, green and blue, then the sand in flight
+static int32_t R0[W], R1[W], R2[W], DPX[ND], DPY[ND];
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -125,9 +133,6 @@ static inline int32_t sinF(int32_t a) { return SN[(a >> 4) & 4095]; }
 // a product or a sum that may pass 32 bits wraps the way the JavaScript's does
 static inline int32_t mulw(int32_t a, int32_t b) { return (int32_t)((uint32_t)a * (uint32_t)b); }
 static inline int32_t addw(int32_t a, int32_t b) { return (int32_t)((uint32_t)a + (uint32_t)b); }
-static inline int32_t glint(int32_t x, int32_t g) {
-  return (int32_t)((((uint32_t)x * 73856093u) ^ ((uint32_t)g * 19349663u)) * 0x27d4eb2du >> 24);
-}
 
 static void tables() {
   for (int32_t i = 0; i < 2048; i++) {
@@ -136,10 +141,11 @@ static void tables() {
     SN[i] = (int16_t)q;
     SN[i + 2048] = (int16_t)-q;
   }
-  for (int32_t u = 0; u < 256; u++) PROF[u] = (int16_t)(((255 - u) * (255 - u) * (255 - u)) >> 16);
+  for (int32_t u = 0; u < 512; u++) PROF[u] = (int16_t)(u < 256 ? ((255 - u) * (255 - u) * (255 - u)) >> 16 : 0);
   INVW[0] = 0;
   for (int32_t i = 1; i < 160; i++) INVW[i] = 16777216 / (i * i);
   for (int32_t v = 0; v < 1024; v++) TM[v] = (uint8_t)(v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79)));
+  for (int32_t g = 0; g < 256; g++) GT[g] = (uint16_t)(176 + (g > 232 ? 300 : g >> 2));
   for (int32_t i = 0, r = 0; i < 2048; i++) {
     while ((r + 1) * (r + 1) <= i * 256) r++;
     FQ[i] = (uint16_t)r;
@@ -190,8 +196,16 @@ static void placeStones(int32_t n) {
 }
 
 static void shelter() {
+  // how dry the sand lies at each LED: a dry floor when Wet is turned down, the dune foot, the tails
+  const int32_t dry0 = wv < 0 ? (wv < -255 ? 255 : -wv) : 0;
   memset(LEE, 255, (size_t)W * H);
-  memset(TL, 0, (size_t)W * H);
+  memset(TL, dry0, (size_t)W * H);
+  for (int32_t y = 0; y < fm + 2; y++) {
+    for (int32_t x = 0, p = y * W; x < W; x++, p++) {
+      const int32_t fo = y < FOOT[x] ? 255 : y < FOOT[x] + 2 ? 140 : 0;
+      if (fo > TL[p]) TL[p] = (uint8_t)fo;
+    }
+  }
   for (int32_t i = 0; i < ns; i++) {
     const int32_t cx = SX[i], cy = SY[i], r = SR[i];
     int32_t load = SL[i] >> 6;
@@ -216,6 +230,7 @@ static void shelter() {
       }
       const int32_t x0 = (mx - hw) >> 8, x1 = (mx + hw) >> 8;
       const int32_t along = ddy < 0 ? 0 : (load * (256 - (256 * ddy) / (len * 256))) >> 8;
+      const int32_t invh = 16777216 / (hw * hw);
       for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const int32_t p = y * W + x;
         if (v < LEE[p]) {
@@ -224,10 +239,48 @@ static void shelter() {
         }
         if (along > 0) {
           const int32_t ax = x * 256 + 128 - mx;
-          const int32_t e = 256 - ((ax * ax) / hw) * 256 / hw;
+          const int32_t e = ax >= hw || ax <= -hw ? 0 : 256 - ((((ax * ax) >> 8) * invh) >> 8);
           if (e > 0) {
             const int32_t t = (along * e) >> 8;
             if (t > TL[p]) TL[p] = (uint8_t)t;
+          }
+        }
+      }
+    }
+  }
+}
+
+static void stoneMap() {
+  memset(SK, 0, (size_t)W * H);
+  memset(SV, 0, (size_t)W * H);
+  for (int32_t i = 0; i < ns; i++) {
+    const int32_t cx = SX[i], cy = SY[i], r = SR[i];
+    const int32_t rr = (r * r) >> 8;
+    const int32_t sl = (r * 5) >> 1;
+    const int32_t reach = (sl * 181) >> 8;
+    for (int32_t y = (cy - r) >> 8; y <= (cy + r + reach + 256) >> 8; y++) {
+      if (y < 0 || y >= H) continue;
+      const int32_t ddy = y * 256 + 128 - cy;
+      for (int32_t x = (cx - r) >> 8; x <= (cx + r + reach + 256) >> 8; x++) {
+        if (x < 0 || x >= W) continue;
+        const int32_t p = y * W + x;
+        const int32_t ddx = x * 256 + 128 - cx;
+        const int32_t d2 = (ddx * ddx + ddy * ddy) >> 8;
+        if (d2 < rr + 96) {
+          const int32_t lit = 256 - ((ddx + ddy) * 128) / r;
+          int32_t k = rr + 96 - d2;
+          k = k > 192 ? 255 : (k * 4) / 3;
+          if (k < 1) k = 1;
+          SK[p] = (uint8_t)k;
+          SV[p] = (uint8_t)(lit >> 1);
+        } else if (SK[p] == 0) {
+          const int32_t t = ((ddx + ddy) * 181) >> 8;
+          if (t <= 0) continue;
+          const int32_t q = ((ddx - ddy) * 181) >> 8;
+          const int32_t e = t > sl ? t - sl : 0;
+          if (((q * q + e * e) >> 8) < rr) {
+            const int32_t sh = 96 + (128 * t) / (sl + r);
+            SV[p] = (uint8_t)(SV[p] ? (SV[p] * sh) >> 8 : sh);
           }
         }
       }
@@ -316,7 +369,7 @@ static void lane(int32_t i) {
       continue;
     }
     const int32_t p = y * W + xi;
-    const int32_t la = LH[hb + ((T - ((y * CQ) >> 8)) & 255)];
+    const int32_t la = LH[hb + GI[y]];
     const int32_t cap = (((GY[y] * la) >> 8) * LEE[p]) >> 8;
     const int32_t dry = y < FOOT[xi] ? 256 : dry0;
     f += (((agr * f) >> 8) * (cap - f)) >> 8;
@@ -327,7 +380,7 @@ static void lane(int32_t i) {
       f -= ex;
       if (LEE[p] < 255) {
         const int32_t j = LID[p];
-        SL[j] += ex;
+        SL[j] += ex << 1;
         if (SL[j] > 65535) SL[j] = 65535;
       }
     }
@@ -349,7 +402,10 @@ static void tick() {
   }
   gustTick();
   windTick();
-  for (int32_t y = 0; y < H; y++) GY[y] = GB[(T - ((y * CQ) >> 8)) & 255];
+  for (int32_t y = 0; y < H; y++) {
+    GI[y] = (T - ((y * CQ) >> 8)) & 255;
+    GY[y] = GB[GI[y]];
+  }
   if ((T & 7) == 0) shelter();
   const int32_t act = at3(ACT, gv);
   for (int32_t i = 0; i < NL; i++) {
@@ -372,7 +428,7 @@ static void tick() {
     if ((T & 255) == (i << 4)) LV[i] = rndi(9) - 4;
     LP1[i] = (int32_t)((uint32_t)LP1[i] - (uint32_t)LW1[i]);
     LP2[i] = (int32_t)((uint32_t)LP2[i] - (uint32_t)LW2[i]);
-    lane(i);
+    if ((T & 1) == 0) lane(i);
   }
   devilTick();
   const int32_t feed = at3(FEED, wv);
@@ -391,7 +447,8 @@ void setup() {
   if (!LID) LID = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!TL) TL = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!LH) LH = (uint8_t*)PFMem::alloc((size_t)NL * 256);
-  if (!FB) FB = (uint16_t*)PFMem::alloc((size_t)W * H * 3 * 2);
+  if (!SK) SK = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!SV) SV = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (LID) memset(LID, 0, (size_t)W * H);
   if (LH) memset(LH, 0, (size_t)NL * 256);
 }
@@ -406,7 +463,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &stonesK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &gustK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &veerK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!LEE || !LID || !TL || !LH || !FB) return;
+  if (!LEE || !LID || !TL || !LH || !SK || !SV) return;
   wv = knob256(wetK, -256, 256);
   int32_t nk = (knob256(stonesK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
@@ -434,6 +491,7 @@ void update(float dt, const InputFrame& input) {
         fv = -fv;
       }
       FOOT[x] = f >> 8;
+      if (FOOT[x] > fm) fm = FOOT[x];
     }
     for (int32_t i = 0; i < NL; i++) {
       spawnLane(i);
@@ -447,12 +505,14 @@ void update(float dt, const InputFrame& input) {
     dtm = 3600 + rndi(5400);
     windTick();
     shelter();
+    stoneMap();
     for (int t = 0; t < WARM; t++) tick();
   }
   if (nk != ni) {
     ni = nk;
     ns = STONES[nk];
     shelter();
+    stoneMap();
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
@@ -465,7 +525,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!init || !FB || !TL) {
+  if (!init || !TL || !SK || !SV) {
     for (int y = 0; y < FRAME_H; y++)
       for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
     PFCanvas::present();
@@ -476,11 +536,31 @@ void draw() {
   const int32_t wet = wv > 0 ? wv : 0;
   const int32_t dr = DSR + (((WSR - DSR) * wet) >> 8), dg = DSG + (((WSG - DSG) * wet) >> 8),
                 db = DSB + (((WSB - DSB) * wet) >> 8);
-  const int32_t dry0 = wv < 0 ? -wv : 0;
   const int32_t sheet = wv < 0 ? (-wv * at3(SHEET, gv)) >> 8 : 0;
   const int32_t kry = (14000 * sinF(ang + 16384)) >> 14, krx = (14000 * sinF(ang)) >> 14;
+  int32_t dfade = 0, dy0 = H, dy1 = -1;
+  if (da) {
+    const int32_t age = dage, life = dlife;
+    dfade = age < 60 ? age * 4 : life - age < 60 ? (life - age) * 4 : 240;
+    const int32_t rad = 900 + (age * 1100) / life;
+    for (int32_t i = 0; i < ND; i++) {
+      const int32_t rr = (rad * DRR[i]) >> 8;
+      DPX[i] = dx + ((rr * sinF(DA[i] + 16384)) >> 14);
+      DPY[i] = dy + ((rr * sinF(DA[i])) >> 14);
+      const int32_t y = DPY[i] >> 8;
+      if (y < dy0) dy0 = y;
+      if (y + 1 > dy1) dy1 = y + 1;
+    }
+  }
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t sx = sinF(x * 1500 + sp2) >> 9;
+    CO[x * 4] = (hr * sx) >> 6;
+    CO[x * 4 + 1] = (hg * sx) >> 6;
+    CO[x * 4 + 2] = (hb * sx) >> 6;
+  }
   for (int32_t y = 0; y < FRAME_H; y++) {
-    for (int32_t x = 0; x < W; x++) FX[x] = 0;
+    const int32_t gs = (GY[y] * sheet) >> 8;
+    for (int32_t x = 0; x < W; x++) CO[x * 4 + 3] = gs;
     for (int32_t i = 0; i < NL; i++) {
       const int32_t f = FL[i * H + y];
       if (f < 6) continue;
@@ -493,104 +573,74 @@ void draw() {
       for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const int32_t ddx = (x * 256 + 128 - xc) >> 4;
         const int32_t u = (ddx * ddx * inv) >> 16;
-        if (u < 256) FX[x] += (PROF[u] * a) >> 8;
+        CO[x * 4 + 3] += (PROF[u] * a) >> 8;
       }
     }
-    const int32_t gs = (GY[y] * sheet) >> 8;
-    const int32_t sy = sinF(y * 1100 + sp1) >> 9;
+    const int32_t sh = 32 + (sinF(y * 1100 + sp1) >> 9);
+    const int32_t rb = fr + ((hr * sh) >> 6), gb = fg + ((hg * sh) >> 6), bb = fb + ((hb * sh) >> 6);
     const int32_t ry = (int32_t)((uint32_t)(y * kry) - (uint32_t)T * 40u);
     const int32_t gyc = (int32_t)((uint32_t)(y << 8) - (uint32_t)T * (uint32_t)VG) >> 8;
-    for (int32_t x = 0, p = y * W; x < W; x++, p++) {
-      const int32_t sh = 32 + sy + (sinF(x * 1500 - y * 300 + sp2) >> 9);
-      int32_t r = fr + ((hr * sh) >> 6), g = fg + ((hg * sh) >> 6), b = fb + ((hb * sh) >> 6);
-      int32_t dv = TL[p];
-      const int32_t fo = y < FOOT[x] ? 256 : y < FOOT[x] + 2 ? 140 : 0;
-      if (dv < fo) dv = fo;
-      if (dv < dry0) dv = dry0;
-      if (dv > 0) {
-        const int32_t ph = addw(ry, x * krx);
-        const int32_t rip = 224 + (sinF(ph) >> 9);
-        const int32_t k = dv > 255 ? 256 : dv;
-        r += ((((dr * rip) >> 8) - r) * k) >> 8;
-        g += ((((dg * rip) >> 8) - g) * k) >> 8;
-        b += ((((db * rip) >> 8) - b) * k) >> 8;
-      }
-      const int32_t fx = FX[x] + gs;
-      if (fx > 0) {
-        const int32_t gl = glint(x, gyc);
-        const int32_t k = (fx * (176 + (gl > 232 ? 300 : gl >> 2))) >> 8;
-        r += (AIR[0] * k) >> 8;
-        g += (AIR[1] * k) >> 8;
-        b += (AIR[2] * k) >> 8;
-      }
-      const int32_t o = p * 3;
-      FB[o] = (uint16_t)r;
-      FB[o + 1] = (uint16_t)g;
-      FB[o + 2] = (uint16_t)b;
-    }
-  }
-  for (int32_t i = 0; i < ns; i++) {
-    const int32_t cx = SX[i], cy = SY[i], r = SR[i];
-    const int32_t rr = (r * r) >> 8;
-    const int32_t sl = (r * 5) >> 1;
-    const int32_t reach = (sl * 181) >> 8;
-    for (int32_t y = (cy - r) >> 8; y <= (cy + r + reach + 256) >> 8; y++) {
-      if (y < 0 || y >= H) continue;
-      for (int32_t x = (cx - r) >> 8; x <= (cx + r + reach + 256) >> 8; x++) {
-        if (x < 0 || x >= W) continue;
-        const int32_t ddx = x * 256 + 128 - cx, ddy = y * 256 + 128 - cy;
-        const int32_t d2 = (ddx * ddx + ddy * ddy) >> 8;
-        const int32_t o = (y * W + x) * 3;
-        if (d2 < rr + 96) {
-          const int32_t lit = 256 - ((ddx + ddy) * 128) / r;
-          int32_t k = rr + 96 - d2;
-          k = k > 192 ? 256 : (k * 4) / 3;
-          const int32_t t0 = FB[o], t1 = FB[o + 1], t2 = FB[o + 2];
-          FB[o] = (uint16_t)(t0 + (((((96 * lit) >> 8) - t0) * k) >> 8));
-          FB[o + 1] = (uint16_t)(t1 + (((((90 * lit) >> 8) - t1) * k) >> 8));
-          FB[o + 2] = (uint16_t)(t2 + (((((84 * lit) >> 8) - t2) * k) >> 8));
-        } else {
-          const int32_t t = ((ddx + ddy) * 181) >> 8;
-          if (t <= 0) continue;
-          const int32_t q = ((ddx - ddy) * 181) >> 8;
-          const int32_t e = t > sl ? t - sl : 0;
-          if (((q * q + e * e) >> 8) < rr) {
-            const int32_t sh = 96 + (128 * t) / (sl + r);
-            FB[o] = (uint16_t)((FB[o] * sh) >> 8);
-            FB[o + 1] = (uint16_t)((FB[o + 1] * sh) >> 8);
-            FB[o + 2] = (uint16_t)((FB[o + 2] * sh) >> 8);
-          }
+    const uint32_t gh = (uint32_t)gyc * 19349663u;
+    const bool devil = da != 0 && y >= dy0 && y <= dy1;
+    if (devil) {
+      for (int32_t x = 0; x < W; x++) R0[x] = R1[x] = R2[x] = 0;
+      for (int32_t i = 0; i < ND; i++) {
+        const int32_t py = DPY[i], y0 = py >> 8;
+        if (y != y0 && y != y0 + 1) continue;
+        const int32_t px = DPX[i], x0 = px >> 8;
+        const int32_t fx = px & 255, fy = py & 255;
+        const int32_t wy = y == y0 ? 256 - fy : fy;
+        for (int32_t kx = 0; kx < 2; kx++) {
+          const int32_t x = x0 + kx;
+          if (x < 0 || x >= W) continue;
+          const int32_t v = ((((kx ? fx : 256 - fx) * wy) >> 8) * dfade) >> 8;
+          R0[x] += (AIR[0] * v) >> 8;
+          R1[x] += (AIR[1] * v) >> 8;
+          R2[x] += (AIR[2] * v) >> 8;
         }
       }
     }
-  }
-  if (da) {
-    const int32_t age = dage, life = dlife;
-    const int32_t fade = age < 60 ? age * 4 : life - age < 60 ? (life - age) * 4 : 240;
-    const int32_t rad = 900 + (age * 1100) / life;
-    for (int32_t i = 0; i < ND; i++) {
-      const int32_t rr = (rad * DRR[i]) >> 8;
-      const int32_t px = dx + ((rr * sinF(DA[i] + 16384)) >> 14);
-      const int32_t py = dy + ((rr * sinF(DA[i])) >> 14);
-      const int32_t x0 = px >> 8, y0 = py >> 8;
-      const int32_t fx = px & 255, fy = py & 255;
-      for (int32_t k = 0; k < 4; k++) {
-        const int32_t x = x0 + (k & 1), y = y0 + (k >> 1);
-        if (x < 0 || x >= W || y < 0 || y >= H) continue;
-        const int32_t w = (((k & 1) ? fx : 256 - fx) * ((k >> 1) ? fy : 256 - fy)) >> 8;
-        const int32_t v = (w * fade) >> 8;
-        const int32_t o = (y * W + x) * 3;
-        FB[o] = (uint16_t)(FB[o] + ((AIR[0] * v) >> 8));
-        FB[o + 1] = (uint16_t)(FB[o + 1] + ((AIR[1] * v) >> 8));
-        FB[o + 2] = (uint16_t)(FB[o + 2] + ((AIR[2] * v) >> 8));
+    const uint8_t* const tlr = TL + y * W;
+    const uint8_t* const svr = SV + y * W;
+    const uint8_t* const skr = SK + y * W;
+    uint32_t xa = 0;
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t* const c = CO + x * 4;
+      int32_t r = rb + c[0], g = gb + c[1], b = bb + c[2];
+      const int32_t dv = tlr[x];
+      if (dv > 0) {
+        const int32_t rip = 224 + (sinF(addw(ry, x * krx)) >> 9);
+        r += ((((dr * rip) >> 8) - r) * dv) >> 8;
+        g += ((((dg * rip) >> 8) - g) * dv) >> 8;
+        b += ((((db * rip) >> 8) - b) * dv) >> 8;
       }
-    }
-  }
-  for (int32_t y = 0, o = 0; y < FRAME_H; y++)
-    for (int32_t x = 0; x < FRAME_W; x++, o += 3) {
-      const int32_t r = FB[o], g = FB[o + 1], b = FB[o + 2];
+      const int32_t k = (c[3] * GT[((xa ^ gh) * 0x27d4eb2du) >> 24]) >> 8;
+      xa += 73856093u;
+      r += (AIR[0] * k) >> 8;
+      g += (AIR[1] * k) >> 8;
+      b += (AIR[2] * k) >> 8;
+      const int32_t sv = svr[x];
+      if (sv) {
+        const int32_t sk = skr[x];
+        if (sk) {
+          const int32_t w = sk == 255 ? 256 : sk, lv = sv << 1;
+          r += ((((96 * lv) >> 8) - r) * w) >> 8;
+          g += ((((90 * lv) >> 8) - g) * w) >> 8;
+          b += ((((84 * lv) >> 8) - b) * w) >> 8;
+        } else {
+          r = (r * sv) >> 8;
+          g = (g * sv) >> 8;
+          b = (b * sv) >> 8;
+        }
+      }
+      if (devil) {
+        r += R0[x];
+        g += R1[x];
+        b += R2[x];
+      }
       PFCanvas::setPixel(x, y, TM[r > 1023 ? 1023 : r], TM[g > 1023 ? 1023 : g], TM[b > 1023 ? 1023 : b]);
     }
+  }
   PFCanvas::present();
 }
 }  // namespace Saltation
