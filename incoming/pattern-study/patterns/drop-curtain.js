@@ -381,7 +381,7 @@ function step(s) {
     if (base[x * NA + land]) {
       const xx = x + ((dL + 32768) >> 16);
       if (xx >= 0 && xx < W) {
-        wv[xx] -= 300;
+        wv[xx] -= 140;
         foam[xx] += 60;
         mist[xx] += 26;
       }
@@ -623,7 +623,10 @@ export function draw(display, params) {
   }
   // the basin: foam on the surface, the lamps under the water shaken by the ripples
   for (let x = 0; x < W; x++) {
-    const tilt = s.whS[x < W - 1 ? x + 1 : x] - s.whS[x > 0 ? x - 1 : x];
+    // where the surface curves up the lamps' light gathers into a bright line, where it curves
+    // down it spreads a little thinner
+    let caus = (s.whS[x < W - 1 ? x + 1 : x] + s.whS[x > 0 ? x - 1 : x] - 2 * s.whS[x]) >> 2;
+    caus = caus < -24 ? -24 : caus > 70 ? 70 : caus;
     const fo = s.foamS[x] > 255 ? 255 : s.foamS[x];
     for (let y = YB; y < H; y++) {
       const dep = y - YB;
@@ -639,7 +642,7 @@ export function draw(display, params) {
         l = (gl > gr ? gl : gr);
         l = l < 18 ? 18 : l;
         l = (l * (16 + dep)) >> 5;
-        l += ((tilt * (14 - (dep >> 1))) / 256) | 0;
+        l += (caus * (16 - dep)) >> 4;
         l = l < 20 ? 20 : l > 255 ? 255 : l;
       }
       const w = dep <= 1 ? fo >> 2 : 0;

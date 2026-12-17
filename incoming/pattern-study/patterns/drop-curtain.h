@@ -370,7 +370,7 @@ static void step() {
     if (hist[x * NA + land]) {
       const int32_t xx = x + ((dL + 32768) >> 16);
       if (xx >= 0 && xx < W) {
-        wv[xx] -= 300;
+        wv[xx] -= 140;
         foam[xx] += 60;
         mist[xx] += 26;
       }
@@ -619,7 +619,8 @@ void draw() {
     }
   }
   for (int32_t x = 0; x < W; x++) {
-    const int32_t tilt = whS[x < W - 1 ? x + 1 : x] - whS[x > 0 ? x - 1 : x];
+    int32_t caus = (whS[x < W - 1 ? x + 1 : x] + whS[x > 0 ? x - 1 : x] - 2 * whS[x]) >> 2;
+    caus = caus < -24 ? -24 : caus > 70 ? 70 : caus;
     const int32_t fo = foamS[x] > 255 ? 255 : foamS[x];
     for (int32_t y = YB; y < H; y++) {
       const int32_t dep = y - YB;
@@ -634,7 +635,7 @@ void draw() {
         l = gl > gr ? gl : gr;
         l = l < 18 ? 18 : l;
         l = (l * (16 + dep)) >> 5;
-        l += (tilt * (14 - (dep >> 1))) / 256;
+        l += (caus * (16 - dep)) >> 4;
         l = l < 20 ? 20 : l > 255 ? 255 : l;
       }
       const int32_t w = dep <= 1 ? fo >> 2 : 0;
