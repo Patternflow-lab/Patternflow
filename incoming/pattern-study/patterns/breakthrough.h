@@ -246,7 +246,7 @@ static void first() {
 }
 
 static inline void look(int j, int32_t w, int32_t k, int32_t& ac, int32_t& best, int32_t& bcap, int32_t& bres,
-                        int32_t& par) {
+                        int32_t& par, int32_t& pa) {
   const int L = own[j];
   if (!L) return;
   const int32_t d = k - lres[L];
@@ -259,7 +259,10 @@ static inline void look(int j, int32_t w, int32_t k, int32_t& ac, int32_t& best,
       bres = lres[L];
     }
   }
-  if (d == 1 && !par) par = L;
+  if (d == 1 && !par) {
+    par = L;
+    pa = age[j];
+  }
 }
 
 static void step() {
@@ -286,22 +289,27 @@ static void step() {
     for (int x = 0; x < W; x++) {
       const int i = r0 + x;
       if (own[i]) continue;
-      int32_t ac = 0, best = 0, bcap = 0, bres = -1, par = 0;
-      look(rp + x, 5, k, ac, best, bcap, bres, par);
-      if (x > 0) look(r0 + x - 1, 5, k, ac, best, bcap, bres, par);
-      if (x < W - 1) look(r0 + x + 1, 5, k, ac, best, bcap, bres, par);
-      look(rm + x, 5, k, ac, best, bcap, bres, par);
-      if (x > 0) look(rp + x - 1, 3, k, ac, best, bcap, bres, par);
-      if (x < W - 1) look(rp + x + 1, 3, k, ac, best, bcap, bres, par);
-      if (x > 0) look(rm + x - 1, 3, k, ac, best, bcap, bres, par);
-      if (x < W - 1) look(rm + x + 1, 3, k, ac, best, bcap, bres, par);
-      if (par && nq < QMAX && rnd() < (uint32_t)pm) {
-        qi[nq] = i;
-        qy[nq] = wy;
-        ql[nq] = (uint8_t)par;
-        qm[nq] = 1;
-        nq++;
-        continue;
+      int32_t ac = 0, best = 0, bcap = 0, bres = -1, par = 0, pa = 0;
+      look(rp + x, 5, k, ac, best, bcap, bres, par, pa);
+      if (x > 0) look(r0 + x - 1, 5, k, ac, best, bcap, bres, par, pa);
+      if (x < W - 1) look(r0 + x + 1, 5, k, ac, best, bcap, bres, par, pa);
+      look(rm + x, 5, k, ac, best, bcap, bres, par, pa);
+      if (x > 0) look(rp + x - 1, 3, k, ac, best, bcap, bres, par, pa);
+      if (x < W - 1) look(rp + x + 1, 3, k, ac, best, bcap, bres, par, pa);
+      if (x > 0) look(rm + x - 1, 3, k, ac, best, bcap, bres, par, pa);
+      if (x < W - 1) look(rm + x + 1, 3, k, ac, best, bcap, bres, par, pa);
+      if (par && nq < QMAX) {
+        // the longer the parent has sat at the edge, the more cells have piled up there to
+        // mutate: the chance grows with the square of its age, up to 48 age steps
+        const int32_t aa = pa < 48 ? pa * pa : 2304;
+        if (rnd() < (uint32_t)(((pm >> 4) * aa) >> 4)) {
+          qi[nq] = i;
+          qy[nq] = wy;
+          ql[nq] = (uint8_t)par;
+          qm[nq] = 1;
+          nq++;
+          continue;
+        }
       }
       if (ac) {
         const int32_t p = pres[i] + ((ac * spd) >> 8);

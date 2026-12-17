@@ -264,7 +264,7 @@ function step(s) {
     for (let x = 0; x < W; x++) {
       const i = r0 + x;
       if (OWN[i]) continue;
-      let acc = 0, best = 0, bcap = 0, bres = -1, par = 0;
+      let acc = 0, best = 0, bcap = 0, bres = -1, par = 0, pa = 0;
       for (let n = 0; n < 8; n++) {
         let j, w;
         if (n === 0) { j = rp + x; w = 5; }
@@ -283,11 +283,19 @@ function step(s) {
           acc += w * cap;
           if (cap > bcap || (cap === bcap && RES[L] > bres)) { bcap = cap; best = L; bres = RES[L]; }
         }
-        if (d === 1 && !par) par = L;
+        if (d === 1 && !par) {
+          par = L;
+          pa = AGE[j];
+        }
       }
-      if (par && nq < QMAX && rnd(s) < pm) {
-        s.QI[nq] = i; s.QY[nq] = wy; s.QL[nq] = par; s.QM[nq] = 1; nq++;
-        continue;
+      if (par && nq < QMAX) {
+        // the longer the parent has sat at the edge, the more cells have piled up there to
+        // mutate: the chance grows with the square of its age, up to 48 age steps
+        const aa = pa < 48 ? pa * pa : 2304;
+        if (rnd(s) < (((pm >> 4) * aa) >> 4)) {
+          s.QI[nq] = i; s.QY[nq] = wy; s.QL[nq] = par; s.QM[nq] = 1; nq++;
+          continue;
+        }
       }
       if (acc) {
         let p = PR[i] + ((acc * spd) >> 8);
