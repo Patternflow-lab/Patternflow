@@ -44,7 +44,7 @@ constexpr int BX0 = 3, BX1 = 61, BY0 = 4, BY1 = 124;
 constexpr int BW = BX1 - BX0, BH = BY1 - BY0;
 constexpr int CXB = 32, CYB = 64;
 constexpr int NLMAX = 7;
-constexpr int32_t RUB = 84, PULL = 48, REST = 120, HOLD = 330, LIFT = 54;
+constexpr int32_t RUB = 84, PULL = 48, REST = 48, HOLD = 210, LIFT = 54;
 constexpr int RH = 12, NRW = 10;
 constexpr int32_t GH = 108;
 constexpr int32_t ALPHA = 218;

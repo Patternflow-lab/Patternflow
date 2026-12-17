@@ -28,7 +28,7 @@ const BX0 = 3, BX1 = 61, BY0 = 4, BY1 = 124; // the block on the sheet, [BX0, BX
 const BW = BX1 - BX0, BH = BY1 - BY0;
 const CXB = 32, CYB = 64;
 const NLMAX = 7; // most colours after the ground
-const RUB = 84, PULL = 48, REST = 120, HOLD = 330, LIFT = 54; // ticks
+const RUB = 84, PULL = 48, REST = 48, HOLD = 210, LIFT = 54; // ticks
 const RH = 12, NRW = 10; // the baren's rows
 const GH = 108; // how much of a rubbed colour shows through the paper, /256
 const ALPHA = 218; // how opaque an ink is, /256
