@@ -53,6 +53,7 @@ constexpr int32_t WMX[5] = {1280, 2048, 2816, 3840, 5120};
 constexpr int32_t WMN[5] = {192, 256, 320, 384, 448};
 constexpr int32_t LK[5] = {2100, 2900, 4096, 6200, 9000};
 constexpr int32_t PK[5] = {96, 160, 256, 360, 480};
+constexpr int32_t GS[5] = {168, 208, 256, 320, 400};
 constexpr int32_t KB = 0, KA = 1, KL = 2;
 constexpr int32_t E_TAPER = 0, E_SWELL = 1, E_NEEDLE = 2, E_BLUNT = 3, E_BAR = 4, E_DOT = 5, E_LINE = 6;
 constexpr int32_t P_WAIT = 0, P_PULL = 1, P_STROKE = 2, P_SEAL = 3;
@@ -571,10 +572,14 @@ static void partBody(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
 }
 
 static int32_t planGlyph() {
-  const int32_t hg = 44 + rndi(22);
-  int32_t hw = 15 + rndi(12);
+  const int32_t gs = GS[ni];
+  int32_t hg = ((44 + rndi(22)) * gs) >> 8;
+  if (hg > 112) hg = 112;
+  int32_t hw = ((15 + rndi(12)) * gs) >> 8;
   const bool split = rndi(100) < 45;
-  if (split && hw < 21) hw = 21;
+  const int32_t wide = (21 * gs) >> 8;
+  if (split && hw < wide) hw = wide;
+  if (hw > 29) hw = 29;
   int32_t cx = 18 + rndi(29);
   if (cx - hw < 3) cx = hw + 3;
   if (cx + hw > 61) cx = 61 - hw;

@@ -12,7 +12,7 @@
 // @knobs Reach=-1..1, Hairs=0..4, Load=-1..1, Press=-1..1
 //
 // Knob 1: Reach. How far the brush travels before it lifts. At -1 it lifts all the time: short heavy bars set down like stones, a dip for every two or three. At the opening it writes characters that belong to no script, three to seven strokes each on one dip, and now and then a circle that does not quite close or a single sweep. At 1 it never lifts: one line looping down the paper on a single dip until the last hairs scratch.
-// Knob 2: Hairs. The brush: 5 clumps of hair about 4 LEDs across when pressed, 7, 10 at the opening, 14, or 19 clumps nearly 20 LEDs across.
+// Knob 2: Hairs. The brush, and the size of the characters it writes: 5 clumps of hair 5 LEDs across when pressed, writing small characters three to a panel, 7, 10 at the opening, 14, or 19 clumps 20 LEDs across, writing characters as tall as the panel's width.
 // Knob 3: Load. How much ink a dip takes up. At -1 a nearly dry brush that streaks from the first touch. At 1 a brush so full that strokes go on solid and soak into the paper where the hand stops.
 // Knob 4: Press. How hard the hand bears down. At -1 the tip alone, a thin line. At 1 the brush splays to its full width and the clumps part.
 //
@@ -55,6 +55,7 @@ const WMX = [1280, 2048, 2816, 3840, 5120]; // the brush's width pressed down, 1
 const WMN = [192, 256, 320, 384, 448]; // and at the tip
 const LK = [2100, 2900, 4096, 6200, 9000]; // a dip's ink at each quarter of Load
 const PK = [96, 160, 256, 360, 480]; // how far pressure goes at each quarter of Press, 1/256
+const GS = [168, 208, 256, 320, 400]; // the size characters are written at, by Hairs, 1/256
 // the stroke kinds
 const KB = 0, KA = 1, KL = 2;
 // the pressure and speed along a stroke
@@ -595,10 +596,15 @@ function partBody(s, x0, y0, x1, y1) {
 // a character that belongs to no script: a dot on top now and then, and one part, or a narrow
 // part on the left and a body beside it, written top to bottom and left to right
 function planGlyph(s) {
-  const hg = 44 + rndi(s, 22);
-  let hw = 15 + rndi(s, 12);
+  // a bigger brush writes bigger characters
+  const gs = GS[s.ni];
+  let hg = ((44 + rndi(s, 22)) * gs) >> 8;
+  if (hg > 112) hg = 112;
+  let hw = ((15 + rndi(s, 12)) * gs) >> 8;
   const split = rndi(s, 100) < 45;
-  if (split && hw < 21) hw = 21;
+  const wide = (21 * gs) >> 8;
+  if (split && hw < wide) hw = wide;
+  if (hw > 29) hw = 29;
   let cx = 18 + rndi(s, 29);
   if (cx - hw < 3) cx = hw + 3;
   if (cx + hw > 61) cx = 61 - hw;
