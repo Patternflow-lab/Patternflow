@@ -9,10 +9,12 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. setup() takes 112 KB from PFMem in one piece: the stone's two faces
+// Cost. setup() takes 184 KB from PFMem in one piece: the stone's two faces
 // and the two depths where its cortex ends, 16 bits an LED each, five 8-bit
 // layers (the flint's banding, the grain, the flash of a fresh scar, the
-// bruises a hard hammer leaves, the pockets of chalk), and the frame. A blow
+// bruises a hard hammer leaves, the pockets of chalk), the frame, the last
+// finished piece in colour while it shrinks away, and the row of five
+// small pictures of finished pieces. A blow
 // walks the box round its flake once, with one square root an LED, and is
 // struck once a second or less. A frame shades each LED of the stone from a
 // 32 by 32 table of light by slope, rebuilt each tick as the light moves.
@@ -44,7 +46,10 @@ constexpr int MAXF = 28;
 constexpr int MAXD = 40;
 constexpr int MAXP = 44;
 constexpr int32_t TMIN = 16;
-constexpr int32_t FLIPN = 20;
+constexpr int32_t FLIPN = 14;
+constexpr int TW = 14;
+constexpr int THH = 28;
+constexpr int TN = TW * THH * 4;
 
 // knobs, opening where the Lab opens them
 float hammerK = 0.0f;
@@ -54,6 +59,8 @@ float thinK = 0.06f;
 
 static int16_t SIN[1024];
 static int32_t SQ1[257];
+static int32_t NL[1024];
+static int32_t H32[257];
 static int32_t TRT[64];
 static int32_t BUL[64];
 static int32_t ENV[128];
@@ -66,12 +73,15 @@ static uint8_t LS[1024];
 
 // stone kinds: body, band, light through it, cortex, gloss
 static const int32_t KIND[5][13] = {
-  {70, 70, 78, 104, 104, 116, 190, 130, 70, 226, 216, 192, 256},
-  {84, 96, 112, 120, 134, 150, 196, 170, 120, 232, 228, 212, 240},
-  {138, 92, 46, 176, 120, 64, 250, 168, 70, 222, 202, 160, 230},
-  {124, 98, 104, 168, 136, 126, 230, 150, 110, 214, 198, 170, 180},
-  {140, 48, 36, 178, 74, 54, 240, 100, 60, 206, 168, 136, 200},
+  {56, 60, 74, 98, 104, 124, 190, 130, 70, 240, 236, 222, 256},
+  {150, 160, 178, 192, 200, 214, 226, 236, 255, 232, 178, 68, 230},
+  {138, 92, 46, 176, 120, 64, 250, 168, 70, 158, 170, 190, 230},
+  {92, 110, 82, 136, 150, 116, 196, 220, 150, 198, 104, 50, 170},
+  {140, 48, 36, 178, 74, 54, 240, 100, 60, 80, 72, 68, 200},
 };
+
+// what stains the rind: iron, manganese, chalk
+static const int32_t STAIN[3][3] = {{170, 82, 36}, {92, 80, 68}, {236, 232, 214}};
 
 static const int32_t BLOW[9][9] = {
   {150, 26, 150, 200, 100, 18, 140, 560, 150},
@@ -85,14 +95,20 @@ static const int32_t BLOW[9][9] = {
   {0, 0, 0, 44, 36, 4, 26, 130, 220},
 };
 
-static const int32_t GOAL[5] = {5, 30, 16, 11, 28};
+static const int32_t GOAL[5] = {4, 18, 9, 6, 12};
 
 // everything the size of the frame, from PFMem
 struct Big {
   int16_t front[N], back[N], fcor[N], bcor[N];
   int8_t band[N];
+  // the slope of the face at each LED, kept from one blow to the next
+  int8_t gxs[N], gys[N];
   uint8_t nz[N], flash[N], brz[N], incl[N];
   int16_t out[N * 3];
+  // the finished piece as it last looked, shrinking into its place while the next comes in
+  uint8_t snap[N * 3];
+  // the row of finished pieces along the bottom: four in view and one on its way
+  uint8_t thumb[5 * TN];
 };
 static Big* g = nullptr;
 
@@ -102,7 +118,7 @@ static int32_t T = 0, acc = 0;
 // knobs
 static int32_t hb = 0, mth = 2, fl = 0, th = 0;
 // the stone
-static int32_t kind = 0, scx = 32 << 8, scy = 52 << 8, srx = 20 << 8, sry = 40 << 8, area0 = 1, nod = 0;
+static int32_t kind = 0, ct = 0, scx = 32 << 8, scy = 52 << 8, srx = 20 << 8, sry = 40 << 8, area0 = 1, nod = 0;
 // the work
 static int32_t mode = 0, cnt = 0, stage = 0, run = 0, ang = 0, xb = 0, side = 0, rowp = 0, cyc = 0, flips = 0, ns = 0;
 // the plan for the next blow
@@ -113,7 +129,11 @@ static int32_t sc = 0, pm = -1, sn = 0, mx = 0, my = 0, mT = 0, cf = 0, sy0 = 0,
 // the hand
 static int32_t ph = 0, pt0 = 0, tx = 0, ty = 0, tx0 = 0, ty0 = 0, gap = 0, abr = 0;
 // turning over, entering, leaving, resting
-static int32_t flip = 0, ox = 0, oy = 0, oxT = 0, oyT = 0, rest = 0;
+static int32_t flip = 0, ox = 0, oy = 0, oxT = 0, oyT = 0, rest = 0, hx0 = 0, hy0 = 0, lxb = -50, lyb = -140;
+// the stains on the rind
+static int32_t sp1 = 0, sp2 = 0, sbi = 0, stk = 0;
+// the row, and the last piece on its way into it; how near the eye the piece is held, Q8
+static int32_t shN = 0, shS = 0, shk = 0, sox = 0, soy = 0, smx = 0, smy = 0, szm = 256, zm = 256;
 // flashes
 static int32_t hit = 0, hx = 0, hy = 0, crack = 0, cy0 = 0, csl = 0;
 // the light
@@ -129,6 +149,17 @@ static int32_t PH[W];
 static int32_t sweep = 0, npl = 0;
 static int32_t plx[MAXP], ply[MAXP], pla[MAXP], plb[MAXP], pln[MAXP], plc[MAXP], plf[MAXP], plg[MAXP];
 static int32_t RIM[2];
+static int32_t COL[W], ROW[H];
+// rows ld0 to ld1 of the slopes are stale
+static int32_t ld0 = 0, ld1 = H - 1;
+// the box the nodule started in, and how many ticks a fresh scar may still be fading
+static int32_t bx0 = 0, bx1 = W - 1, by0 = 0, by1 = H - 1, frc = 0;
+// rows a to b of the stone have changed
+static inline void dirty(int32_t a, int32_t b) {
+  if (a < ld0) ld0 = a;
+  if (b > ld1) ld1 = b;
+}
+static void retire();
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -156,6 +187,14 @@ static void consts() {
     SIN[i + 512] = (int16_t)-q;
   }
   for (int i = 0; i <= 256; i++) SQ1[i] = isqrt((256 - i) * 256);
+  // h to the 32nd, Q8, for the glint
+  for (int32_t h = 0; h <= 256; h++) {
+    int32_t v = h;
+    for (int p = 0; p < 5; p++) v = (v * v) >> 8;
+    H32[h] = v;
+  }
+  for (int j = 0; j < 32; j++)
+    for (int k = 0; k < 32; k++) NL[j * 32 + k] = isqrt((k - 16) * (k - 16) + (j - 16) * (j - 16) + 64);
   for (int i = 0; i < 64; i++) {
     const int32_t f = i < 14 ? 14 - i : 0;
     TRT[i] = (f * f * 255) / 196;
@@ -223,11 +262,22 @@ static void setKnobs() {
 
 static void makeNodule() {
   nod++;
-  kind = rn(5);
-  const int32_t cx = (32 << 8) + rn(257) - 128;
-  const int32_t cy = (52 << 8) + ((rn(7) - 3) << 8);
-  const int32_t rx = (17 + rn(4)) << 8;
-  const int32_t ry = (34 + rn(7)) << 8;
+  kind = nod == 1 ? rn(5) : (kind + 1 + rn(4)) % 5;
+  ct = rn(100);
+  // and patches on the rind: rust, or dark, or chalk, as much or as little as the ground left
+  sp1 = rn(1024);
+  sp2 = rn(1024);
+  sbi = rn(161) - 110;
+  stk = rn(3);
+  hx0 = (rn(19) - 9) << 8;
+  hy0 = (rn(13) - 6) << 8;
+  lxb = -50 + rn(161) - 80;
+  lyb = -140 + rn(81) - 40;
+  const int32_t cx = (32 << 8) + rn(769) - 384;
+  const int32_t cy = (52 << 8) + ((rn(9) - 4) << 8);
+  // the first is a big one, so the work on it fills the panel
+  const int32_t rx = (nod == 1 ? 21 + rn(3) : 14 + rn(10)) << 8;
+  const int32_t ry = (nod == 1 ? 40 + rn(4) : 28 + rn(16)) << 8;
   const int32_t hf = 520 + rn(200);
   const int32_t hk = 460 + rn(160);
   const int32_t a1 = 14 + rn(18);
@@ -242,17 +292,27 @@ static void makeNodule() {
   const int32_t f2 = 7 + rn(9);
   const int32_t f3 = 21 + rn(14);
   const int32_t cd = 40 + rn(20);
+  const int32_t tl = rn(7283) - 3641;
+  const int32_t eg = rn(81) - 40;
+  const int32_t ca = cosA(tl), sa = sinA(tl);
   const uint32_t sd = rnd();
   scx = cx;
   scy = cy;
   srx = rx;
   sry = ry;
   int32_t area = 0;
+  bx0 = W;
+  bx1 = -1;
+  by0 = H;
+  by1 = -1;
   for (int y = 0; y < H; y++) {
-    const int32_t dy = ((((int32_t)y << 8) + 128 - cy) * 256) / ry;
+    const int32_t uy = ((int32_t)y << 8) + 128 - cy;
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
-      const int32_t dx = ((((int32_t)x << 8) + 128 - cx) * 256) / rx;
+      const int32_t ux = ((int32_t)x << 8) + 128 - cx;
+      const int32_t dx = (((ux * ca + uy * sa) >> 14) * 256) / rx;
+      int32_t dy = (((uy * ca - ux * sa) >> 14) * 256) / ry;
+      dy = (dy * (256 + (dy > 0 ? eg : -eg))) >> 8;
       int32_t r2 = (dx * dx + dy * dy) >> 8;
       r2 += (a1 * SIN[(x * f1 + y * 5 + p1) & 1023]) >> 14;
       r2 += (a2 * SIN[(y * f2 - x * 3 + p2) & 1023]) >> 14;
@@ -274,6 +334,10 @@ static void makeNodule() {
         g->fcor[i] = (int16_t)(g->front[i] - c);
         g->bcor[i] = (int16_t)(g->back[i] + c);
         area++;
+        if (x < bx0) bx0 = x;
+        if (x > bx1) bx1 = x;
+        if (y < by0) by0 = y;
+        if (y > by1) by1 = y;
       } else {
         g->front[i] = 0;
         g->back[i] = 0;
@@ -283,6 +347,7 @@ static void makeNodule() {
     }
   }
   area0 = area;
+  dirty(0, H - 1);
   // pockets of chalk in the flint, which only a poor stone shows
   const int32_t ni = 10 + rn(8);
   for (int k = 0; k < ni; k++) {
@@ -415,6 +480,8 @@ static int32_t flake(int32_t px, int32_t py, int32_t dx, int32_t dy, int32_t L, 
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
   if (y1 > H - 1) y1 = H - 1;
+  dirty(y0, y1);
+  frc = 44;
   const int32_t invL = (64 << 16) / L;
   const int32_t pb = term * 65;
   const int32_t wc = (w * 110) >> 8;
@@ -517,6 +584,10 @@ static int32_t across(int32_t px, int32_t py, int32_t dx, int32_t dy) {
 
 // turn the piece over: the back becomes the front, mirrored left to right
 static void turnOver() {
+  dirty(0, H - 1);
+  const int32_t b0 = bx0;
+  bx0 = W - 1 - bx1;
+  bx1 = W - 1 - b0;
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < 32; x++) {
       const int i = y * W + x, j = y * W + 63 - x;
@@ -643,7 +714,7 @@ static void plan() {
     cyc = 0;
   }
   if (m == 0) {
-    if (sc >= 9 + ((th * 3) >> 8)) {
+    if (sc >= 7 + ((th * 3) >> 8)) {
       pp = 3;
       return;
     }
@@ -654,22 +725,22 @@ static void plan() {
     a = 16384 - 9000 + ((sc * 3300) % 18000) + rn(1200);
     bk = 0;
   } else if (m == 1) {
-    if (stage == 0 && (cf < 60 || sc > 18)) {
+    if (stage == 0 && (cf < 60 || sc > 11)) {
       stage = 1;
       sc = 0;
     }
-    if (stage == 1 && (mT < done || sc > 30)) {
+    if (stage == 1 && (mT < done || sc > 15)) {
       stage = 2;
       sc = 0;
       run = 0;
     }
-    if (stage == 2 && sc >= 20) {
+    if (stage == 2 && sc >= 12) {
       pp = 3;
       return;
     }
     if (run <= 0) {
       if (run == 0) face = 1;
-      run = stage == 2 ? 10 : 2 + rn(3);
+      run = stage == 2 ? 6 : 2 + rn(3);
     }
     if (stage == 0) {
       ang = (ang + 6000 + rn(3000)) & 65535;
@@ -684,26 +755,30 @@ static void plan() {
       bk = 3;
     }
   } else if (m == 2) {
-    if (run < 0) run = 5 + rn(3);
+    if (run < 0) run = 6 + rn(3);
     if (stage == 0 && run == 0) {
       stage = 1;
-      run = 9 + rn(4);
-      face = 1;
+      run = 2 + rn(2);
+    } else if (stage == 1 && run == 0) {
+      stage = 2;
+      run = 1;
     }
-    if (stage == 1 && run == 0) stage = 2;
     if (stage == 3) {
       cyc++;
-      if (cyc >= 2 + ((th + 256) >> 8)) {
+      if (cyc >= 1 + ((th + 256) >> 8)) {
         pp = 3;
         return;
       }
-      stage = 1;
-      run = 6 + rn(3);
+      stage = 0;
+      run = 4 + rn(2);
     }
-    if (stage < 2) {
+    if (stage == 0) {
       ang = (ang + 7282 + rn(2000)) & 65535;
       a = ang;
       bk = 4;
+    } else if (stage == 1) {
+      a = 16384 + rn(9000) - 4500;
+      bk = 3;
     } else {
       a = 16384 + rn(1600) - 800;
       bk = 5;
@@ -711,13 +786,13 @@ static void plan() {
       run = 1;
     }
   } else if (m == 3) {
-    if (stage == 0 && sc >= 6) {
+    if (stage == 0 && sc >= 4) {
       stage = 1;
       sc = 0;
       xb = 0;
       run = 8;
     }
-    if (stage == 1 && sc >= 24) {
+    if (stage == 1 && sc >= 16) {
       pp = 3;
       return;
     }
@@ -735,7 +810,7 @@ static void plan() {
       bk = 7;
     }
   } else {
-    if (stage == 0 && (mT < done + 90 || sc > 24)) {
+    if (stage == 0 && (mT < done + 90 || sc > 14)) {
       stage = 1;
       sc = 0;
       rowp = 0;
@@ -801,7 +876,7 @@ static void plan() {
     w = 300 + rn(100);
   } else if (useRow == 2) {
     const int32_t span = sy1 - sy0;
-    const int32_t y = sy0 + 4 + ((rowp * 5) >> 1);
+    const int32_t y = sy0 + 4 + rowp * 5;
     if (y > sy1 - 4) {
       side++;
       rowp = 0;
@@ -931,6 +1006,8 @@ static void snap() {
   const int32_t yb = sy0 + ((span * (90 + rn(76))) >> 8);
   const int32_t sl = rn(120) - 60;
   const bool top = yb - sy0 < sy1 - yb;
+  dirty(0, H - 1);
+  frc = 44;
   int32_t n = 0;
   for (int32_t y = 0; y < H; y++) {
     for (int32_t x = 0; x < W; x++) {
@@ -956,8 +1033,8 @@ static void snap() {
   cy0 = yb;
   csl = sl;
   survey();
-  if (sn < (area0 >> 2)) {
-    mode = 3;
+  if (sn < (area0 >> 1)) {
+    retire();
     return;
   }
   // the hand brings what is left back to the middle
@@ -997,31 +1074,39 @@ static void strike(bool quiet) {
 // ---------------------------------------------------------------- the light
 
 static void light() {
-  const int32_t lx0 = -120 + ((SIN[(T * 3) & 1023] * 50) >> 14) + ((SIN[(T * 7 + 300) & 1023] * 22) >> 14);
-  const int32_t ly0 = -150 + ((SIN[(T * 2 + 600) & 1023] * 40) >> 14) + ((SIN[(T * 5 + 100) & 1023] * 18) >> 14);
+  // the hand tilts the piece a little all the time, each piece is turned to the light its own
+  // way, and the light swings from left to right and back over four and a half minutes
+  int32_t lx0 = lxb + ((SIN[(T * 3) & 1023] * 40) >> 14) + ((SIN[(T * 7 + 300) & 1023] * 18) >> 14) +
+                ((SIN[((T >> 3) + 600) & 1023] * 120) >> 14);
+  int32_t ly0 = lyb + ((SIN[(T * 2 + 600) & 1023] * 30) >> 14) + ((SIN[(T * 5 + 100) & 1023] * 14) >> 14) +
+                ((SIN[(((T * 5) >> 6) + 300) & 1023] * 50) >> 14);
+  // a finished piece is turned in the light, so the glint runs across its scars
+  if (mode == 2) lx0 += (((96 - rest) * 320) >> 7) - 120;
+  lx0 = lx0 < -180 ? -180 : lx0 > 180 ? 180 : lx0;
+  ly0 = ly0 < -180 ? -180 : ly0 > 40 ? 40 : ly0;
   int32_t lz0 = 65536 - lx0 * lx0 - ly0 * ly0;
   lz0 = isqrt(lz0 < 0 ? 0 : lz0);
   lx = lx0;
   ly = ly0;
   lz = lz0;
   // the half vector between the light and the eye
-  int32_t hx0 = lx0, hy0 = ly0, hz0 = lz0 + 256;
-  const int32_t hn = isqrt(hx0 * hx0 + hy0 * hy0 + hz0 * hz0);
-  hx0 = (hx0 << 8) / hn;
-  hy0 = (hy0 << 8) / hn;
-  hz0 = (hz0 << 8) / hn;
+  int32_t qx = lx0, qy = ly0, qz = lz0 + 256;
+  const int32_t hn = isqrt(qx * qx + qy * qy + qz * qz);
+  qx = (qx * 256) / hn;
+  qy = (qy * 256) / hn;
+  qz = (qz * 256) / hn;
   for (int32_t j = 0; j < 32; j++) {
     const int32_t sy = j - 16;
     for (int32_t k = 0; k < 32; k++) {
       const int32_t sx = k - 16;
-      const int32_t nl = isqrt(sx * sx + sy * sy + 64);
+      const int32_t nl = NL[j * 32 + k];
       int32_t d = (-sx * lx0 - sy * ly0 + 8 * lz0) / nl;
       if (d < 0) d = 0;
       if (d > 255) d = 255;
-      int32_t h = (-sx * hx0 - sy * hy0 + 8 * hz0) / nl;
+      int32_t h = (-sx * qx - sy * qy + 8 * qz) / nl;
       if (h < 0) h = 0;
       if (h > 256) h = 256;
-      for (int p = 0; p < 5; p++) h = (h * h) >> 8;
+      h = H32[h];
       LD[j * 32 + k] = (uint8_t)d;
       LS[j * 32 + k] = (uint8_t)(h > 255 ? 255 : h);
     }
@@ -1062,7 +1147,9 @@ static void work() {
     plan();
     if (pp == 3) {
       mode = 2;
-      rest = 120;
+      rest = 96;
+      oyT -= 10 << 8;
+      oxT -= hx0;
       return;
     }
     if (pp == 2) {
@@ -1077,7 +1164,7 @@ static void work() {
     }
     restPoint();
     ph = 1;
-    pt0 = prs ? 5 : 9;
+    pt0 = prs ? 4 : 7;
     abr = 0;
     if (!prs && ns == 0 && rn(3) == 0) abr = 12;
   }
@@ -1112,7 +1199,7 @@ static void work() {
       strike(false);
       ns++;
       ph = 4;
-      pt0 = prs ? 3 : 6;
+      pt0 = prs ? 3 : 5;
     }
   } else if (ph == 4) {
     toolTo(tx0, ty0, 60);
@@ -1121,10 +1208,10 @@ static void work() {
       if (prs)
         gap = 3 + rn(3);
       else if (ns >= 2 + rn(4)) {
-        gap = 22 + rn(30);
+        gap = 16 + rn(20);
         ns = 0;
       } else
-        gap = 5 + rn(9);
+        gap = 4 + rn(8);
     }
   } else if (ph == 5) {
     if (--gap <= 0) ph = 0;
@@ -1242,11 +1329,233 @@ static void pileStep() {
   }
 }
 
+// a / b rounded down, for b > 0
+static inline int32_t fdiv(int32_t a, int32_t b) { return a >= 0 ? a / b : -(((-a) + b - 1) / b); }
+
+// where the holding hand has wandered to, Q8 LED: each piece is held a little differently, and
+// the hand drifts seven LEDs either way over 33 s, eight up and down over 50 s
+static inline int32_t hold(int axis) {
+  if (axis == 0) return hx0 + ((SIN[((T * 33) >> 5) & 1023] * 7) >> 6);
+  return hy0 + ((SIN[((T * 11) >> 4) & 1023] * 8) >> 6);
+}
+
+// the colour of the stone at LED i, lit, into SR, SG, SB; scl squeezes the slope across while it turns
+static int32_t SR = 0, SG = 0, SB = 0, SGL = 0, SMO = 0;
+// the slopes of the rows that changed, and the rows either side of them
+static void slopes() {
+  if (ld1 < ld0) return;
+  const int16_t* F = g->front;
+  const int16_t* B = g->back;
+  const int32_t a = ld0 - 1 < 1 ? 1 : ld0 - 1, b = ld1 + 1 > H - 2 ? H - 2 : ld1 + 1;
+  for (int32_t y = a; y <= b; y++) {
+    for (int32_t x = 1; x < W - 1; x++) {
+      const int i = y * W + x;
+      int32_t gx = (F[i + 1] - F[i - 1]) >> 4;
+      int32_t gy = (F[i + W] - F[i - W]) >> 4;
+      // the rim falls away steeply
+      if (F[i + 1] - B[i + 1] <= TMIN || F[i - 1] - B[i - 1] <= TMIN) gx = gx * 2;
+      if (F[i + W] - B[i + W] <= TMIN || F[i - W] - B[i - W] <= TMIN) gy = gy * 2;
+      g->gxs[i] = (int8_t)(gx < -128 ? -128 : gx > 127 ? 127 : gx);
+      g->gys[i] = (int8_t)(gy < -128 ? -128 : gy > 127 ? 127 : gy);
+    }
+  }
+  ld0 = H;
+  ld1 = -1;
+}
+static void shadeSet() {
+  slopes();
+  const int32_t* K = KIND[kind];
+  // coarse chert is dull, fine flint is glassy
+  SGL = (K[12] * (fl < 0 ? 256 - fl : 256 - ((fl * 200) >> 8))) >> 8;
+  SMO = fl > 0 ? fl : 0;
+}
+static inline void shade(int i, int32_t scl) {
+  const int16_t* F = g->front;
+  const int16_t* B = g->back;
+  const int32_t* K = KIND[kind];
+  const int32_t mott = SMO;
+  const int32_t f = F[i];
+  const int32_t Tk = f - B[i];
+  int32_t gx = g->gxs[i], gy = g->gys[i];
+  if (scl != 256) gx = (gx * 256) / scl;
+  gx = gx < -16 ? -16 : gx > 15 ? 15 : gx;
+  gy = gy < -16 ? -16 : gy > 15 ? 15 : gy;
+  const int32_t li = (gy + 16) * 32 + gx + 16;
+  const int32_t dif = LD[li];
+  int32_t spe = LS[li];
+  int32_t r, gg, b;
+  const int32_t nz = g->nz[i];
+  if (f > g->fcor[i]) {
+    // cortex: chalky and rough, stained a little differently on every nodule
+    const int32_t sp = 200 + ((((nz & 63) - 32) * (288 + fl)) >> 8);
+    const int32_t lv = 70 + ((dif * 186) >> 8);
+    int32_t c0 = K[9] + (((172 - K[9]) * ct) >> 8), c1 = K[10] + (((140 - K[10]) * ct) >> 8),
+            c2 = K[11] + (((104 - K[11]) * ct) >> 8);
+    const int32_t x = i & (W - 1), y = i >> 6;
+    int32_t st = (((int32_t)SIN[(x * 37 + y * 21 + sp1) & 1023] + SIN[(y * 29 - x * 17 + sp2) & 1023]) >> 8) + sbi;
+    st = st < 0 ? 0 : st > 100 ? 200 : st * 2;
+    if (st) {
+      const int32_t* P = STAIN[stk];
+      c0 += ((P[0] - c0) * st) >> 8;
+      c1 += ((P[1] - c1) * st) >> 8;
+      c2 += ((P[2] - c2) * st) >> 8;
+    }
+    r = (c0 * lv * sp) >> 16;
+    gg = (c1 * lv * sp) >> 16;
+    b = (c2 * lv * sp) >> 16;
+    spe = spe >> 3;
+  } else {
+    // flint: the band it was cut to, mottled where the stone is poor
+    const int32_t depth = g->fcor[i] - f;
+    const int32_t bi = ((depth >> 3) + g->band[i]) & 63;
+    const int32_t bw = bi < 32 ? bi * 8 : (63 - bi) * 8;
+    int32_t br = K[0] + (((K[3] - K[0]) * bw) >> 8);
+    int32_t bg = K[1] + (((K[4] - K[1]) * bw) >> 8);
+    int32_t bb = K[2] + (((K[5] - K[2]) * bw) >> 8);
+    if (mott) {
+      // a poor stone: pale and grainy, with pockets of chalk in it
+      const int32_t c0 = 164 + (((196 - 164) * bw) >> 8), c1 = 156 + (((186 - 156) * bw) >> 8),
+                    c2 = 140 + (((168 - 140) * bw) >> 8);
+      br += ((c0 - br) * mott) >> 8;
+      bg += ((c1 - bg) * mott) >> 8;
+      bb += ((c2 - bb) * mott) >> 8;
+      const int32_t m = ((nz >> 3) - 16) * mott;
+      br += m >> 8;
+      bg += m >> 8;
+      bb += m >> 8;
+      const int32_t inc = (g->incl[i] * mott) >> 8;
+      if (inc) {
+        br += ((K[9] - br) * inc) >> 8;
+        bg += ((K[10] - bg) * inc) >> 8;
+        bb += ((K[11] - bb) * inc) >> 8;
+      }
+    }
+    const int32_t lv = 96 + ((dif * 160) >> 8);
+    r = (br * lv) >> 8;
+    gg = (bg * lv) >> 8;
+    b = (bb * lv) >> 8;
+    spe = (spe * SGL) >> 9;
+    // the light from behind where the stone is thin
+    const int32_t ti = Tk >> 4;
+    int32_t tr = TRT[ti > 63 ? 63 : ti];
+    if (fl < 0)
+      tr = (tr * (256 - fl)) >> 8;
+    else
+      tr = (tr * (256 - (fl >> 1))) >> 8;
+    r += (K[6] * tr) >> 8;
+    gg += (K[7] * tr) >> 8;
+    b += (K[8] * tr) >> 8;
+  }
+  const int32_t bz = g->brz[i];
+  if (bz) {
+    r += (bz * 150) >> 8;
+    gg += (bz * 146) >> 8;
+    b += (bz * 136) >> 8;
+  }
+  r += spe;
+  gg += (spe * 250) >> 8;
+  b += (spe * 236) >> 8;
+  const int32_t fr = g->flash[i];
+  if (fr) {
+    r += fr >> 1;
+    gg += fr >> 1;
+    b += (fr * 115) >> 8;
+  }
+  if (scl != 256) {
+    r = (r * (100 + (scl >> 1))) >> 8;
+    gg = (gg * (100 + (scl >> 1))) >> 8;
+    b = (b * (100 + (scl >> 1))) >> 8;
+  }
+  SR = r;
+  SG = gg;
+  SB = b;
+}
+
+// The finished piece a third the size, for the row along the bottom: each LED of the picture is
+// the mean of three by three LEDs of the stone, and how many of them were stone.
+static void bake(int slot) {
+  shadeSet();
+  const int32_t cx = mx >> 8, cy = my >> 8;
+  uint8_t* TH = g->thumb + slot * TN;
+  for (int32_t v = 0; v < THH; v++) {
+    for (int32_t u = 0; u < TW; u++) {
+      int32_t r = 0, gg = 0, b = 0, n = 0;
+      for (int32_t j = 0; j < 3; j++) {
+        for (int32_t k = 0; k < 3; k++) {
+          const int32_t y = cy + (v - 14) * 3 + j - 1, x = cx + (u - 7) * 3 + k - 1;
+          if (x < 1 || x > W - 2 || y < 1 || y > H - 2) continue;
+          const int i = y * W + x;
+          if (g->front[i] - g->back[i] <= TMIN) continue;
+          shade(i, 256);
+          r += SR;
+          gg += SG;
+          b += SB;
+          n++;
+        }
+      }
+      const int32_t q = (v * TW + u) * 4;
+      r = r / 9;
+      gg = gg / 9;
+      b = b / 9;
+      TH[q] = (uint8_t)(r > 255 ? 255 : r);
+      TH[q + 1] = (uint8_t)(gg > 255 ? 255 : gg);
+      TH[q + 2] = (uint8_t)(b > 255 ? 255 : b);
+      TH[q + 3] = (uint8_t)n;
+    }
+  }
+}
+
+// The piece is done: its picture is taken for the row along the bottom, and when the row is
+// full the oldest goes off to the left and the others move along.
+static void retire() {
+  survey();
+  bake(4);
+  if (shN == 4) {
+    for (int q = 0; q < 3 * TN; q++) g->thumb[q] = g->thumb[TN + q];
+    shN = 3;
+    shS = 16;
+  }
+  // its picture at full size, which shrinks down into the row
+  uint8_t* SN = g->snap;
+  for (int i = 0; i < N * 3; i++) SN[i] = 0;
+  for (int y = 1; y < H - 1; y++) {
+    for (int x = 1; x < W - 1; x++) {
+      const int i = y * W + x;
+      if (g->front[i] - g->back[i] <= TMIN) continue;
+      shade(i, 256);
+      SN[i * 3] = (uint8_t)(SR > 255 ? 255 : SR);
+      SN[i * 3 + 1] = (uint8_t)(SG > 255 ? 255 : SG);
+      SN[i * 3 + 2] = (uint8_t)(SB > 255 ? 255 : SB);
+      if (!SN[i * 3]) SN[i * 3] = 1;
+    }
+  }
+  smx = mx >> 8;
+  smy = my >> 8;
+  sox = 32 + ((ox + hold(0)) >> 8) + (((smx - 32) * zm) >> 8);
+  soy = 64 + ((oy + hold(1)) >> 8) + (((smy - 64) * zm) >> 8);
+  szm = zm;
+  zm = 256;
+  shk = 1;
+  // and the next nodule comes in from the right
+  makeNodule();
+  ox = 72 << 8;
+  oy = 0;
+  oxT = 0;
+  oyT = 0;
+  mode = 0;
+}
+static void shelve() {
+  const int dst = shN * TN;
+  for (int q = 0; q < TN; q++) g->thumb[dst + q] = g->thumb[4 * TN + q];
+  shN++;
+}
+
 static void step() {
   T++;
   light();
-  // fresh scars fade
-  if ((T & 1) == 0) {
+  // fresh scars fade, and are gone in 44 ticks
+  if (frc > 0) frc--;
+  if (frc > 0 && (T & 1) == 0) {
     uint8_t* FR = g->flash;
     for (int i = 0; i < N; i++)
       if (FR[i]) FR[i] = (uint8_t)((FR[i] * 200) >> 8);
@@ -1268,7 +1577,7 @@ static void step() {
   }
   if (mode == 0) {
     // a new nodule comes in from the right
-    ox -= ((ox * 40) >> 8) + 24;
+    ox -= ((ox * 50) >> 8) + 40;
     if (ox <= 0) {
       ox = 0;
       mode = 1;
@@ -1279,24 +1588,21 @@ static void step() {
   } else if (mode == 1) {
     work();
   } else if (mode == 2) {
-    // held to the light, turned over once, then laid aside
+    // lifted up to the eye and turned in the light, then put away
     rest--;
-    if (rest == 60) flip = 1;
-    if (flip) turning();
+    zm += (304 - zm) >> 3;
     toolTo(72 << 8, 118 << 8, 20);
-    if (rest <= 0) mode = 3;
-  } else if (mode == 3) {
-    ox -= 40 + ((-ox * 30) >> 8);
-    toolTo(72 << 8, 118 << 8, 20);
-    if (ox < -(72 << 8)) {
-      makeNodule();
-      ox = 80 << 8;
-      oy = 0;
-      oxT = 0;
-      oyT = 0;
-      mode = 0;
+    if (rest <= 0) retire();
+  }
+  // the last piece shrinks down into its place in the row
+  if (shk > 0) {
+    shk++;
+    if (shk > 16) {
+      shelve();
+      shk = 0;
     }
   }
+  if (shS > 0) shS -= 1;
   flakesStep();
   dustStep();
   pileStep();
@@ -1354,7 +1660,7 @@ void setup() {
   T = acc = 0;
   hb = fl = th = 0;
   mth = 2;
-  kind = 0;
+  kind = ct = 0;
   scx = 32 << 8;
   scy = 52 << 8;
   srx = 20 << 8;
@@ -1367,7 +1673,17 @@ void setup() {
   sc = sn = mx = my = mT = cf = sy0 = sy1 = fn = fnc = fsx = fsy = 0;
   pm = -1;
   ph = pt0 = tx = ty = tx0 = ty0 = gap = abr = 0;
-  flip = ox = oy = oxT = oyT = rest = 0;
+  flip = ox = oy = oxT = oyT = rest = hx0 = hy0 = 0;
+  lxb = -50;
+  lyb = -140;
+  sp1 = sp2 = sbi = stk = 0;
+  shN = shS = shk = sox = soy = smx = smy = 0;
+  szm = zm = 256;
+  ld0 = 0;
+  ld1 = H - 1;
+  bx0 = by0 = frc = 0;
+  bx1 = W - 1;
+  by1 = H - 1;
   hit = hx = hy = crack = cy0 = csl = 0;
   lx = ly = 0;
   lz = 256;
@@ -1519,123 +1835,39 @@ void draw() {
   memset(out, 0, sizeof(g->out));
   const int16_t* F = g->front;
   const int16_t* B = g->back;
-  const int32_t* K = KIND[kind];
-  // coarse chert is dull, fine flint is glassy
-  const int32_t gloss = (K[12] * (fl < 0 ? 256 - fl : 256 - ((fl * 200) >> 8))) >> 8;
-  const int32_t mott = fl > 0 ? fl : 0;
+  shadeSet();
   // turning over squeezes the piece across
   int32_t scl = 256;
   if (flip) {
     const int32_t an = (flip * 512) / FLIPN;
     scl = SIN[(an + 256) & 1023] >> 6;
     if (scl < 0) scl = -scl;
+    // never quite edge on: a turned piece still shows its thickness
+    if (scl < 160) scl = 160;
   }
-  const int32_t oxl = ox >> 8, oyl = oy >> 8;
-  const int32_t mid = 32 + oxl;
-  for (int32_t x = 0; x < W; x++) {
-    int32_t sx;
-    if (scl == 256)
-      sx = x - oxl;
-    else {
-      if (scl < 12) continue;
-      sx = 32 + ((((x - mid) << 8) + 128) / scl);
-      if ((x - mid) < 0 && (((x - mid) << 8) + 128) < 0) sx = 32 + ((((x - mid) << 8) + 128 - scl + 1) / scl);
-    }
-    if (sx < 1 || sx > W - 2) continue;
-    for (int32_t y = 0; y < H; y++) {
-      const int32_t yy = y - oyl;
-      if (yy < 1 || yy > H - 2) continue;
-      const int i = yy * W + sx;
-      const int32_t f = F[i];
-      const int32_t Tk = f - B[i];
-      if (Tk <= TMIN) continue;
-      int32_t gx = (F[i + 1] - F[i - 1]) >> 4;
-      int32_t gy = (F[i + W] - F[i - W]) >> 4;
-      // the rim falls away steeply
-      if (F[i + 1] - B[i + 1] <= TMIN || F[i - 1] - B[i - 1] <= TMIN) gx = gx * 2;
-      if (F[i + W] - B[i + W] <= TMIN || F[i - W] - B[i - W] <= TMIN) gy = gy * 2;
-      if (scl != 256) gx = (gx * 256) / scl;
-      gx = gx < -16 ? -16 : gx > 15 ? 15 : gx;
-      gy = gy < -16 ? -16 : gy > 15 ? 15 : gy;
-      const int li = (gy + 16) * 32 + gx + 16;
-      const int32_t dif = LD[li];
-      int32_t spe = LS[li];
-      int32_t r, gg, b;
-      const int32_t nzv = g->nz[i];
-      if (f > g->fcor[i]) {
-        // cortex: chalky and rough
-        const int32_t sp = 200 + ((nzv & 63) - 32);
-        const int32_t lv = 70 + ((dif * 186) >> 8);
-        r = (K[9] * lv * sp) >> 16;
-        gg = (K[10] * lv * sp) >> 16;
-        b = (K[11] * lv * sp) >> 16;
-        spe = spe >> 3;
-      } else {
-        // flint: the band it was cut to, mottled where the stone is poor
-        const int32_t depth = g->fcor[i] - f;
-        const int32_t bi = ((depth >> 3) + g->band[i]) & 63;
-        const int32_t bw = bi < 32 ? bi * 8 : (63 - bi) * 8;
-        int32_t br = K[0] + (((K[3] - K[0]) * bw) >> 8);
-        int32_t bg = K[1] + (((K[4] - K[1]) * bw) >> 8);
-        int32_t bb = K[2] + (((K[5] - K[2]) * bw) >> 8);
-        if (mott) {
-          // a poor stone: grey-brown and grainy, with pockets of chalk in it
-          const int32_t c0 = 118 + (((150 - 118) * bw) >> 8), c1 = 108 + (((138 - 108) * bw) >> 8),
-                        c2 = 96 + (((120 - 96) * bw) >> 8);
-          br += ((c0 - br) * mott) >> 8;
-          bg += ((c1 - bg) * mott) >> 8;
-          bb += ((c2 - bb) * mott) >> 8;
-          const int32_t m = ((nzv >> 3) - 16) * mott;
-          br += m >> 8;
-          bg += m >> 8;
-          bb += m >> 8;
-          const int32_t inc = (g->incl[i] * mott) >> 8;
-          if (inc) {
-            br += ((K[9] - br) * inc) >> 8;
-            bg += ((K[10] - bg) * inc) >> 8;
-            bb += ((K[11] - bb) * inc) >> 8;
-          }
-        }
-        const int32_t lv = 96 + ((dif * 160) >> 8);
-        r = (br * lv) >> 8;
-        gg = (bg * lv) >> 8;
-        b = (bb * lv) >> 8;
-        spe = (spe * gloss) >> 9;
-        // the light from behind where the stone is thin
-        const int32_t ti = Tk >> 4;
-        int32_t tr = TRT[ti > 63 ? 63 : ti];
-        if (fl < 0)
-          tr = (tr * (256 - fl)) >> 8;
-        else
-          tr = (tr * (256 - (fl >> 1))) >> 8;
-        r += (K[6] * tr) >> 8;
-        gg += (K[7] * tr) >> 8;
-        b += (K[8] * tr) >> 8;
-      }
-      const int32_t bz = g->brz[i];
-      if (bz) {
-        r += (bz * 150) >> 8;
-        gg += (bz * 146) >> 8;
-        b += (bz * 136) >> 8;
-      }
-      r += spe;
-      gg += (spe * 250) >> 8;
-      b += (spe * 236) >> 8;
-      const int32_t fr = g->flash[i];
-      if (fr) {
-        r += fr >> 1;
-        gg += fr >> 1;
-        b += (fr * 115) >> 8;
-      }
-      if (scl != 256) {
-        r = (r * (100 + (scl >> 1))) >> 8;
-        gg = (gg * (100 + (scl >> 1))) >> 8;
-        b = (b * (100 + (scl >> 1))) >> 8;
-      }
+  // the hand that holds the piece drifts about while it works
+  const int32_t oxl = (ox + hold(0)) >> 8, oyl = (oy + hold(1)) >> 8;
+  // which column and row of the stone each LED shows
+  const int32_t pcx = 32 + oxl, pcy = 64 + oyl;
+  for (int32_t x = 0; x < W; x++) COL[x] = 32 + fdiv((x - pcx) * 256 + 128, (scl * zm) >> 8);
+  for (int32_t y = 0; y < H; y++) ROW[y] = 64 + fdiv((y - pcy) * 256 + 128, zm);
+  // only the columns and rows that show the box the nodule started in
+  const int32_t cx0 = bx0 < 1 ? 1 : bx0, cx1 = bx1 > W - 2 ? W - 2 : bx1;
+  const int32_t cy0b = by0 < 1 ? 1 : by0, cy1b = by1 > H - 2 ? H - 2 : by1;
+  int32_t xa = 0, xb = W - 1;
+  while (xa < W && COL[xa] < cx0) xa++;
+  while (xb >= 0 && COL[xb] > cx1) xb--;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t yy = ROW[y];
+    if (yy < cy0b || yy > cy1b) continue;
+    for (int32_t x = xa; x <= xb; x++) {
+      const int i = yy * W + COL[x];
+      if (F[i] - B[i] <= TMIN) continue;
+      shade(i, scl);
       int16_t* o = out + (y * W + x) * 3;
-      o[0] = (int16_t)r;
-      o[1] = (int16_t)gg;
-      o[2] = (int16_t)b;
+      o[0] = (int16_t)SR;
+      o[1] = (int16_t)SG;
+      o[2] = (int16_t)SB;
     }
   }
   // the crack of a snap
@@ -1670,14 +1902,59 @@ void draw() {
         b = kk[5];
       }
     } else {
-      r = kk[6];
-      gg = kk[7];
-      b = kk[8];
+      r = (kk[0] + kk[6]) >> 1;
+      gg = (kk[1] + kk[7]) >> 1;
+      b = (kk[2] + kk[8]) >> 1;
     }
     int32_t lv = 120 + ((plg[k] & 63) >> 1);
     const int32_t da = (plg[k] - lph) & 255;
     if (da < 8 || da > 248) lv += 110;
     shard(plx[k] - sw, ply[k], pla[k], plb[k], pln[k], (r * lv) >> 8, (gg * lv) >> 8, (b * lv) >> 8);
+  }
+  // the row of finished pieces, standing on the pile
+  for (int k = 0; k < shN; k++) {
+    const int32_t x0 = 1 + k * 16 + shS;
+    const uint8_t* TH = g->thumb + k * TN;
+    for (int32_t v = 0; v < THH; v++) {
+      const int32_t y = H - THH + v;
+      for (int32_t u = 0; u < TW; u++) {
+        const int32_t x = x0 + u;
+        if (x >= W) continue;
+        const uint8_t* q = TH + (v * TW + u) * 4;
+        const int32_t n = q[3];
+        if (!n) continue;
+        const int32_t a = (n * 256) / 9;
+        int16_t* o = out + (y * W + x) * 3;
+        o[0] = (int16_t)(((o[0] * (256 - a)) >> 8) + q[0]);
+        o[1] = (int16_t)(((o[1] * (256 - a)) >> 8) + q[1]);
+        o[2] = (int16_t)(((o[2] * (256 - a)) >> 8) + q[2]);
+      }
+    }
+  }
+  // the last piece on its way down into the row: the screen point (px, py) shows the point
+  // (smx, smy) of its picture, at z screen LEDs to the picture's LED (Q8)
+  if (shk > 0) {
+    const int32_t k = shk - 1;
+    const int32_t z = szm - (((szm - 85) * k) >> 4);
+    const int32_t tx1 = 1 + shN * 16 + shS + 7, ty1 = H - THH + 14;
+    const int32_t px = sox + (((tx1 - sox) * k) >> 4), py = soy + (((ty1 - soy) * k) >> 4);
+    for (int32_t x = 0; x < W; x++) COL[x] = smx + fdiv((x - px) * 256 + 128, z);
+    for (int32_t y = 0; y < H; y++) ROW[y] = smy + fdiv((y - py) * 256 + 128, z);
+    const uint8_t* SN = g->snap;
+    for (int32_t y = 0; y < H; y++) {
+      const int32_t yy = ROW[y];
+      if (yy < 1 || yy > H - 2) continue;
+      for (int32_t x = 0; x < W; x++) {
+        const int32_t sx = COL[x];
+        if (sx < 1 || sx > W - 2) continue;
+        const uint8_t* q = SN + (yy * W + sx) * 3;
+        if (!q[0]) continue;
+        int16_t* o = out + (y * W + x) * 3;
+        o[0] = q[0];
+        o[1] = q[1];
+        o[2] = q[2];
+      }
+    }
   }
   // flakes and fragments in the air, tumbling
   for (int k = 0; k < nf; k++) {
@@ -1696,9 +1973,9 @@ void draw() {
         b = kk[5];
       }
     } else {
-      r = kk[6];
-      gg = kk[7];
-      b = kk[8];
+      r = (kk[0] + kk[6]) >> 1;
+      gg = (kk[1] + kk[7]) >> 1;
+      b = (kk[2] + kk[8]) >> 1;
     }
     const int32_t ac = c < 0 ? -c : c;
     const int32_t lv = 110 + ((ac * 146) >> 14);

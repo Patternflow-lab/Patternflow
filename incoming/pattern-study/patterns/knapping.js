@@ -38,7 +38,7 @@ const MAXF = 28;            // flakes and fragments in the air
 const MAXD = 40;            // motes of dust
 const MAXP = 44;            // flakes lying on the pile
 const TMIN = 16;            // thinner than a quarter LED is no stone
-const FLIPN = 20;           // ticks to turn the piece over
+const FLIPN = 14;           // ticks to turn the piece over
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -71,6 +71,16 @@ function isqrt(n) {
 // the dome of a nodule: sqrt(1 - r2/256), Q8
 const SQ1 = new Int32Array(257);
 for (let i = 0; i <= 256; i++) SQ1[i] = isqrt((256 - i) * 256);
+// h to the 32nd, Q8, for the glint
+const H32 = new Int32Array(257);
+for (let h = 0; h <= 256; h++) {
+  let v = h;
+  for (let p = 0; p < 5; p++) v = (v * v) >> 8;
+  H32[h] = v;
+}
+// the length of the normal (-sx/8, -sy/8, 1) times 8, for each slope in the light tables
+const NL = new Int32Array(1024);
+for (let j = 0; j < 32; j++) for (let k = 0; k < 32; k++) NL[j * 32 + k] = isqrt((k - 16) * (k - 16) + (j - 16) * (j - 16) + 64);
 // light that comes through, by thickness in quarter LEDs
 const TRT = new Int32Array(64);
 for (let i = 0; i < 64; i++) {
@@ -112,12 +122,15 @@ for (let t = 0; t <= 64; t++) {
 
 // stone kinds: body, band, light through it, cortex, gloss
 const KIND = [
-  [70, 70, 78, 104, 104, 116, 190, 130, 70, 226, 216, 192, 256],     // black flint
-  [84, 96, 112, 120, 134, 150, 196, 170, 120, 232, 228, 212, 240],   // grey-blue flint
-  [138, 92, 46, 176, 120, 64, 250, 168, 70, 222, 202, 160, 230],     // honey flint
-  [124, 98, 104, 168, 136, 126, 230, 150, 110, 214, 198, 170, 180],  // banded chert
-  [140, 48, 36, 178, 74, 54, 240, 100, 60, 206, 168, 136, 200],      // jasper
+  [56, 60, 74, 98, 104, 124, 190, 130, 70, 240, 236, 222, 256],      // black flint under white chalk
+  [150, 160, 178, 192, 200, 214, 226, 236, 255, 232, 178, 68, 230],  // milky chalcedony in an ochre crust
+  [138, 92, 46, 176, 120, 64, 250, 168, 70, 158, 170, 190, 230],     // honey flint in a grey rind
+  [92, 110, 82, 136, 150, 116, 196, 220, 150, 198, 104, 50, 170],    // green chert, rusted outside
+  [140, 48, 36, 178, 74, 54, 240, 100, 60, 80, 72, 68, 200],       // red jasper in a dark skin
 ];
+
+// what stains the rind: iron, manganese, chalk
+const STAIN = [[170, 82, 36], [92, 80, 68], [236, 232, 214]];
 
 function hash(a, b) {
   let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) >>> 0;
@@ -145,7 +158,11 @@ function newState() {
     // the stone
     F: new Int16Array(N), B: new Int16Array(N), FC: new Int16Array(N), BC: new Int16Array(N),
     BN: new Int8Array(N), NZ: new Uint8Array(N), FR: new Uint8Array(N), BR: new Uint8Array(N), IN: new Uint8Array(N),
-    kind: 0, cx: 32 << 8, cy: 52 << 8, rx: 20 << 8, ry: 40 << 8, area0: 1, nod: 0,
+    // the slope of the face at each LED, kept from one blow to the next; rows ld0 to ld1 are stale
+    GX: new Int8Array(N), GY: new Int8Array(N), ld0: 0, ld1: H - 1,
+    // the box the nodule started in, and how many ticks a fresh scar may still be fading
+    bx0: 0, bx1: W - 1, by0: 0, by1: H - 1, frc: 0,
+    kind: 0, ct: 0, cx: 32 << 8, cy: 52 << 8, rx: 20 << 8, ry: 40 << 8, area0: 1, nod: 0,
     // the work
     mode: 0, cnt: 0, stage: 0, run: 0, ang: 0, xb: 0, side: 0, py: 0, cyc: 0, flips: 0, ns: 0,
     // the plan for the next blow
@@ -155,7 +172,7 @@ function newState() {
     // the hand
     ph: 0, pt0: 0, tx: 0, ty: 0, tx0: 0, ty0: 0, gap: 0, abr: 0,
     // turning over, entering, leaving, resting
-    flip: 0, ox: 0, oy: 0, oxT: 0, oyT: 0, rest: 0,
+    flip: 0, ox: 0, oy: 0, oxT: 0, oyT: 0, rest: 0, hx0: 0, hy0: 0, lxb: -50, lyb: -140, sp1: 0, sp2: 0, sbi: 0, stk: 0,
     // flashes
     hit: 0, hx: 0, hy: 0, crack: 0, cy0: 0, csl: 0,
     // the light and its table
@@ -168,6 +185,12 @@ function newState() {
     nd: 0, dx: new Int32Array(MAXD), dy: new Int32Array(MAXD), dvx: new Int32Array(MAXD), dl: new Int32Array(MAXD),
     // the pile
     PH: new Int32Array(W), sweep: 0, npl: 0,
+    // the row of finished pieces along the bottom: four in view and one on its way
+    TH: new Uint8Array(5 * 14 * 28 * 4), shN: 0, shS: 0,
+    // the finished piece as it last looked, shrinking into its place while the next comes in
+    SN: new Uint8Array(N * 3), shk: 0, sox: 0, soy: 0, smx: 0, smy: 0, szm: 256,
+    // how near the eye the piece is held, Q8
+    zm: 256,
     plx: new Int32Array(MAXP), ply: new Int32Array(MAXP), pla: new Int32Array(MAXP), plb: new Int32Array(MAXP),
     pln: new Int32Array(MAXP), plc: new Int32Array(MAXP), plf: new Int32Array(MAXP), plg: new Int32Array(MAXP),
   };
@@ -190,25 +213,40 @@ function setKnobs(s, kv) {
 
 function makeNodule(s) {
   s.nod++;
-  s.kind = rn(s, 5);
-  const cx = (32 << 8) + rn(s, 257) - 128;
-  const cy = (52 << 8) + ((rn(s, 7) - 3) << 8);
-  const rx = (17 + rn(s, 4)) << 8;
-  const ry = (34 + rn(s, 7)) << 8;
+  s.kind = s.nod === 1 ? rn(s, 5) : (s.kind + 1 + rn(s, 4)) % 5;
+  s.ct = rn(s, 100);
+  // and patches on the rind: rust, or dark, or chalk, as much or as little as the ground left
+  s.sp1 = rn(s, 1024); s.sp2 = rn(s, 1024); s.sbi = rn(s, 161) - 110; s.stk = rn(s, 3);
+  s.hx0 = (rn(s, 19) - 9) << 8;
+  s.hy0 = (rn(s, 13) - 6) << 8;
+  s.lxb = -50 + rn(s, 161) - 80;
+  s.lyb = -140 + rn(s, 81) - 40;
+  const cx = (32 << 8) + rn(s, 769) - 384;
+  const cy = (52 << 8) + ((rn(s, 9) - 4) << 8);
+  // the first is a big one, so the work on it fills the panel
+  const rx = (s.nod === 1 ? 21 + rn(s, 3) : 14 + rn(s, 10)) << 8;
+  const ry = (s.nod === 1 ? 40 + rn(s, 4) : 28 + rn(s, 16)) << 8;
   const hf = 520 + rn(s, 200);                         // dome heights, Q6
   const hk = 460 + rn(s, 160);
   const a1 = 14 + rn(s, 18), a2 = 8 + rn(s, 12), a3 = 6 + rn(s, 10);
   const p1 = rn(s, 1024), p2 = rn(s, 1024), p3 = rn(s, 1024), p4 = rn(s, 1024), p5 = rn(s, 1024);
   const f1 = 9 + rn(s, 8), f2 = 7 + rn(s, 9), f3 = 21 + rn(s, 14);
   const cd = 40 + rn(s, 20);                           // cortex depth, Q6
+  const tl = rn(s, 7283) - 3641;                       // leaning up to 20 degrees either way
+  const eg = rn(s, 81) - 40;                           // one end fuller than the other
+  const ca = cosA(tl), sa = sinA(tl);
   const sd = rnd(s);
   s.cx = cx; s.cy = cy; s.rx = rx; s.ry = ry;
   let area = 0;
+  s.bx0 = W; s.bx1 = -1; s.by0 = H; s.by1 = -1;
   for (let y = 0; y < H; y++) {
-    const dy = (((y << 8) + 128 - cy) * 256) / ry | 0;
+    const uy = (y << 8) + 128 - cy;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const dx = (((x << 8) + 128 - cx) * 256) / rx | 0;
+      const ux = (x << 8) + 128 - cx;
+      const dx = (((ux * ca + uy * sa) >> 14) * 256) / rx | 0;
+      let dy = (((uy * ca - ux * sa) >> 14) * 256) / ry | 0;
+      dy = (dy * (256 + (dy > 0 ? eg : -eg))) >> 8;
       let r2 = (dx * dx + dy * dy) >> 8;
       // a lumpy outline: three low waves across the cobble
       r2 += (a1 * SIN[(x * f1 + y * 5 + p1) & 1023]) >> 14;
@@ -231,12 +269,17 @@ function makeNodule(s) {
         s.FC[i] = s.F[i] - c;
         s.BC[i] = s.B[i] + c;
         area++;
+        if (x < s.bx0) s.bx0 = x;
+        if (x > s.bx1) s.bx1 = x;
+        if (y < s.by0) s.by0 = y;
+        if (y > s.by1) s.by1 = y;
       } else {
         s.F[i] = 0; s.B[i] = 0; s.FC[i] = 0; s.BC[i] = 0;
       }
     }
   }
   s.area0 = area;
+  dirty(s, 0, H - 1);
   // pockets of chalk in the flint, which only a poor stone shows
   const ni = 10 + rn(s, 8);
   for (let k = 0; k < ni; k++) {
@@ -354,6 +397,8 @@ function flake(s, px, py, dx, dy, L, w, D, C, term, ra, bu, cr, rph, fo) {
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
   if (y1 > H - 1) y1 = H - 1;
+  dirty(s, y0, y1);
+  s.frc = 44;
   const invL = ((64 << 16) / L) | 0;
   const pb = term * 65;
   const wc = (w * 110) >> 8;
@@ -438,6 +483,9 @@ function across(s, px, py, dx, dy) {
 // turn the piece over: the back becomes the front, mirrored left to right
 function turnOver(s) {
   const F = s.F, B = s.B, FC = s.FC, BC = s.BC, BN = s.BN, NZ = s.NZ, FR = s.FR;
+  dirty(s, 0, H - 1);
+  const b0 = s.bx0;
+  s.bx0 = W - 1 - s.bx1; s.bx1 = W - 1 - b0;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < 32; x++) {
       const i = y * W + x, j = y * W + 63 - x;
@@ -530,36 +578,37 @@ function plan(s) {
   if (s.pm !== m) { s.pm = m; s.stage = 0; s.sc = 0; s.run = -1; s.cyc = 0; }
   if (m === 0) {
     // a chopper: big blows along the lower end, turning it over after one or two
-    if (s.sc >= 9 + ((s.th * 3) >> 8)) { s.pp = 3; return; }
+    if (s.sc >= 7 + ((s.th * 3) >> 8)) { s.pp = 3; return; }
     if (s.run <= 0) { if (s.run === 0) face = 1; s.run = 1 + rn(s, 2); }
     a = 16384 - 9000 + ((s.sc * 3300) % 18000) + rn(s, 1200);
     bk = 0;
   } else if (m === 1) {
     // a hand axe: take the cortex off, thin both faces, then trim the edge all round
-    if (s.stage === 0 && (s.cf < 60 || s.sc > 18)) { s.stage = 1; s.sc = 0; }
-    if (s.stage === 1 && (s.mT < done || s.sc > 30)) { s.stage = 2; s.sc = 0; s.run = 0; }
-    if (s.stage === 2 && s.sc >= 20) { s.pp = 3; return; }
-    if (s.run <= 0) { if (s.run === 0) face = 1; s.run = s.stage === 2 ? 10 : 2 + rn(s, 3); }
+    if (s.stage === 0 && (s.cf < 60 || s.sc > 11)) { s.stage = 1; s.sc = 0; }
+    if (s.stage === 1 && (s.mT < done || s.sc > 15)) { s.stage = 2; s.sc = 0; s.run = 0; }
+    if (s.stage === 2 && s.sc >= 12) { s.pp = 3; return; }
+    if (s.run <= 0) { if (s.run === 0) face = 1; s.run = s.stage === 2 ? 6 : 2 + rn(s, 3); }
     if (s.stage === 0) { s.ang = (s.ang + 6000 + rn(s, 3000)) & 65535; a = s.ang; bk = 1; }
     else if (s.stage === 1) { a = pickExcess(s, 6); bk = 2; }
     else { s.ang = (s.ang + 6000 + rn(s, 900)) & 65535; a = s.ang; bk = 3; }
   } else if (m === 2) {
-    // Levallois: trim the underside, turn it over, flake the top in from all round, then the
-    // one big flake off it from the lower end, then prepare it again for the next
-    if (s.run < 0) s.run = 5 + rn(s, 3);
-    if (s.stage === 0 && s.run === 0) { s.stage = 1; s.run = 9 + rn(s, 4); face = 1; }
-    if (s.stage === 1 && s.run === 0) s.stage = 2;
+    // Levallois: flake the top in from all round, nibble a platform at the lower end, then the
+    // one big flake off the top from there, then prepare the top again for the next
+    if (s.run < 0) s.run = 6 + rn(s, 3);
+    if (s.stage === 0 && s.run === 0) { s.stage = 1; s.run = 2 + rn(s, 2); }
+    else if (s.stage === 1 && s.run === 0) { s.stage = 2; s.run = 1; }
     if (s.stage === 3) {
       s.cyc++;
-      if (s.cyc >= 2 + ((s.th + 256) >> 8)) { s.pp = 3; return; }
-      s.stage = 1; s.run = 6 + rn(s, 3);
+      if (s.cyc >= 1 + ((s.th + 256) >> 8)) { s.pp = 3; return; }
+      s.stage = 0; s.run = 4 + rn(s, 2);
     }
-    if (s.stage < 2) { s.ang = (s.ang + 7282 + rn(s, 2000)) & 65535; a = s.ang; bk = 4; }
+    if (s.stage === 0) { s.ang = (s.ang + 7282 + rn(s, 2000)) & 65535; a = s.ang; bk = 4; }
+    else if (s.stage === 1) { a = 16384 + rn(s, 9000) - 4500; bk = 3; }
     else { a = 16384 + rn(s, 1600) - 800; bk = 5; s.stage = 3; s.run = 1; }
   } else if (m === 3) {
     // a blade core: a crest down the face, then long narrow blades struck down from the top
-    if (s.stage === 0 && s.sc >= 6) { s.stage = 1; s.sc = 0; s.xb = 0; s.run = 8; }
-    if (s.stage === 1 && s.sc >= 24) { s.pp = 3; return; }
+    if (s.stage === 0 && s.sc >= 4) { s.stage = 1; s.sc = 0; s.xb = 0; s.run = 8; }
+    if (s.stage === 1 && s.sc >= 16) { s.pp = 3; return; }
     if (s.stage === 0) {
       if (s.run < 0) s.run = 6;
       a = ((s.sc & 1) ? 0 : 32768) + (((s.sc >> 1) * 5000) - 5000) * ((s.sc & 1) ? 1 : -1);
@@ -570,7 +619,7 @@ function plan(s) {
     }
   } else {
     // a leaf point: thin it with billet blows, then pressure-flake it edge to middle
-    if (s.stage === 0 && (s.mT < done + 90 || s.sc > 24)) { s.stage = 1; s.sc = 0; s.py = 0; s.side = 0; s.run = 99; }
+    if (s.stage === 0 && (s.mT < done + 90 || s.sc > 14)) { s.stage = 1; s.sc = 0; s.py = 0; s.side = 0; s.run = 99; }
     if (s.stage === 0) {
       if (s.run <= 0) { if (s.run === 0) face = 1; s.run = 2 + rn(s, 2); }
       a = pickExcess(s, 5);
@@ -607,7 +656,7 @@ function plan(s) {
   } else if (useRow === 2) {
     // a pressure flake: a row on one edge, top to bottom
     const span = s.y1 - s.y0;
-    const y = s.y0 + 4 + ((s.py * 5) >> 1);
+    const y = s.y0 + 4 + s.py * 5;
     if (y > s.y1 - 4) { s.side++; s.py = 0; s.pp = 0; return; }
     s.py++;
     const sd = s.side & 1;
@@ -746,6 +795,8 @@ function snap(s) {
   const sl = rn(s, 120) - 60;                          // Q8 rows per column
   const top = yb - s.y0 < s.y1 - yb;                   // the smaller part goes
   const F = s.F, B = s.B;
+  dirty(s, 0, H - 1);
+  s.frc = 44;
   let n = 0;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -761,7 +812,7 @@ function snap(s) {
   }
   s.crack = 8; s.cy0 = yb; s.csl = sl;
   survey(s);
-  if (s.sn < (s.area0 >> 2)) { s.mode = 3; return; }
+  if (s.sn < (s.area0 >> 1)) { retire(s); return; }
   // the hand brings what is left back to the middle
   s.oyT = (60 << 8) - s.my;
   s.oxT = (32 << 8) - s.mx;
@@ -771,8 +822,14 @@ function snap(s) {
 
 function light(s) {
   const T = s.T;
-  const lx = -120 + ((SIN[(T * 3) & 1023] * 50) >> 14) + ((SIN[(T * 7 + 300) & 1023] * 22) >> 14);
-  const ly = -150 + ((SIN[(T * 2 + 600) & 1023] * 40) >> 14) + ((SIN[(T * 5 + 100) & 1023] * 18) >> 14);
+  // the hand tilts the piece a little all the time, each piece is turned to the light its own
+  // way, and the light swings from left to right and back over four and a half minutes
+  let lx = s.lxb + ((SIN[(T * 3) & 1023] * 40) >> 14) + ((SIN[(T * 7 + 300) & 1023] * 18) >> 14) + ((SIN[((T >> 3) + 600) & 1023] * 120) >> 14);
+  let ly = s.lyb + ((SIN[(T * 2 + 600) & 1023] * 30) >> 14) + ((SIN[(T * 5 + 100) & 1023] * 14) >> 14) + ((SIN[(((T * 5) >> 6) + 300) & 1023] * 50) >> 14);
+  // a finished piece is turned in the light, so the glint runs across its scars
+  if (s.mode === 2) lx += (((96 - s.rest) * 320) >> 7) - 120;
+  lx = lx < -180 ? -180 : lx > 180 ? 180 : lx;
+  ly = ly < -180 ? -180 : ly > 40 ? 40 : ly;
   let lz = 65536 - lx * lx - ly * ly;
   lz = isqrt(lz < 0 ? 0 : lz);
   s.lx = lx; s.ly = ly; s.lz = lz;
@@ -786,14 +843,14 @@ function light(s) {
     for (let k = 0; k < 32; k++) {
       const sx = k - 16;
       // the normal (-sx/8, -sy/8, 1)
-      const nl = isqrt(sx * sx + sy * sy + 64);
+      const nl = NL[j * 32 + k];
       let d = ((-sx * lx - sy * ly + 8 * lz) / nl) | 0;
       if (d < 0) d = 0;
       if (d > 255) d = 255;
       let h = ((-sx * hx - sy * hy + 8 * hz) / nl) | 0;
       if (h < 0) h = 0;
       if (h > 256) h = 256;
-      for (let p = 0; p < 5; p++) h = (h * h) >> 8;
+      h = H32[h];
       LD[j * 32 + k] = d;
       LS[j * 32 + k] = h > 255 ? 255 : h;
     }
@@ -814,11 +871,52 @@ function toolTo(s, x, y, k) {
   s.ty += ((y - s.ty) * k) >> 8;
 }
 
+// The piece is done: its picture is taken for the row along the bottom, and when the row is
+// full the oldest goes off to the left and the others move along.
+const TW = 14, THH = 28, TN = TW * THH * 4;
+function retire(s) {
+  survey(s);
+  bake(s, 4);
+  if (s.shN === 4) {
+    for (let q = 0; q < 3 * TN; q++) s.TH[q] = s.TH[TN + q];
+    s.shN = 3;
+    s.shS = 16;
+  }
+  // its picture at full size, which shrinks down into the row
+  const SN = s.SN;
+  for (let i = 0; i < N * 3; i++) SN[i] = 0;
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      if (s.F[i] - s.B[i] <= TMIN) continue;
+      shade(s, i, 256);
+      SN[i * 3] = SR > 255 ? 255 : SR; SN[i * 3 + 1] = SG > 255 ? 255 : SG; SN[i * 3 + 2] = SB > 255 ? 255 : SB;
+      if (!SN[i * 3]) SN[i * 3] = 1;
+    }
+  }
+  s.smx = s.mx >> 8; s.smy = s.my >> 8;
+  s.sox = 32 + ((s.ox + hold(s, 0)) >> 8) + (((s.smx - 32) * s.zm) >> 8);
+  s.soy = 64 + ((s.oy + hold(s, 1)) >> 8) + (((s.smy - 64) * s.zm) >> 8);
+  s.szm = s.zm;
+  s.zm = 256;
+  s.shk = 1;
+  // and the next nodule comes in from the right
+  makeNodule(s);
+  s.ox = 72 << 8; s.oy = 0; s.oxT = 0; s.oyT = 0;
+  s.mode = 0;
+}
+function shelve(s) {
+  const dst = s.shN * TN;
+  for (let q = 0; q < TN; q++) s.TH[dst + q] = s.TH[4 * TN + q];
+  s.shN++;
+}
+
 function step(s) {
   s.T++;
   light(s);
-  // fresh scars fade
-  if ((s.T & 1) === 0) {
+  // fresh scars fade, and are gone in 44 ticks
+  if (s.frc > 0) s.frc--;
+  if (s.frc > 0 && (s.T & 1) === 0) {
     const FR = s.FR;
     for (let i = 0; i < N; i++) if (FR[i]) FR[i] = (FR[i] * 200) >> 8;
   }
@@ -833,27 +931,24 @@ function step(s) {
   }
   if (s.mode === 0) {
     // a new nodule comes in from the right
-    s.ox -= ((s.ox * 40) >> 8) + 24;
+    s.ox -= ((s.ox * 50) >> 8) + 40;
     if (s.ox <= 0) { s.ox = 0; s.mode = 1; s.ph = 0; s.gap = 10; }
     toolTo(s, (70 << 8), (110 << 8), 40);
   } else if (s.mode === 1) {
     work(s);
   } else if (s.mode === 2) {
-    // held to the light, turned over once, then laid aside
+    // lifted up to the eye and turned in the light, then put away
     s.rest--;
-    if (s.rest === 60) s.flip = 1;
-    if (s.flip) turning(s);
+    s.zm += (304 - s.zm) >> 3;
     toolTo(s, (72 << 8), (118 << 8), 20);
-    if (s.rest <= 0) s.mode = 3;
-  } else if (s.mode === 3) {
-    s.ox -= 40 + ((-s.ox * 30) >> 8);
-    toolTo(s, (72 << 8), (118 << 8), 20);
-    if (s.ox < -(72 << 8)) {
-      makeNodule(s);
-      s.ox = 80 << 8; s.oy = 0; s.oxT = 0; s.oyT = 0;
-      s.mode = 0;
-    }
+    if (s.rest <= 0) retire(s);
   }
+  // the last piece shrinks down into its place in the row
+  if (s.shk > 0) {
+    s.shk++;
+    if (s.shk > 16) { shelve(s); s.shk = 0; }
+  }
+  if (s.shS > 0) s.shS -= 1;
   flakesStep(s);
   dustStep(s);
   pileStep(s);
@@ -873,11 +968,11 @@ function work(s) {
   // ph: 0 plan, 1 to the rest point, 2 abrade, 3 swing, 4 recoil, 5 wait
   if (s.ph === 0) {
     plan(s);
-    if (s.pp === 3) { s.mode = 2; s.rest = 120; return; }
+    if (s.pp === 3) { s.mode = 2; s.rest = 96; s.oyT -= 10 << 8; s.oxT -= s.hx0; return; }
     if (s.pp === 2) { s.flip = 1; s.ns = 0; return; }
     if (s.pp === 0) { s.gap = 2; s.ph = 5; return; }
     restPoint(s);
-    s.ph = 1; s.pt0 = s.prs ? 5 : 9;
+    s.ph = 1; s.pt0 = s.prs ? 4 : 7;
     s.abr = (!s.prs && s.ns === 0 && rn(s, 3) === 0) ? 12 : 0;
   }
   if (s.ph === 1) {
@@ -903,15 +998,15 @@ function work(s) {
       s.tx = cx; s.ty = cy;
       strike(s, false);
       s.ns++;
-      s.ph = 4; s.pt0 = s.prs ? 3 : 6;
+      s.ph = 4; s.pt0 = s.prs ? 3 : 5;
     }
   } else if (s.ph === 4) {
     toolTo(s, s.tx0, s.ty0, 60);
     if (--s.pt0 <= 0) {
       s.ph = 5;
       if (s.prs) s.gap = 3 + rn(s, 3);
-      else if (s.ns >= 2 + rn(s, 4)) { s.gap = 22 + rn(s, 30); s.ns = 0; }
-      else s.gap = 5 + rn(s, 9);
+      else if (s.ns >= 2 + rn(s, 4)) { s.gap = 16 + rn(s, 20); s.ns = 0; }
+      else s.gap = 4 + rn(s, 8);
     }
   } else if (s.ph === 5) {
     if (--s.gap <= 0) s.ph = 0;
@@ -1010,7 +1105,7 @@ function first(s) {
   makeNodule(s);
   light(s);
   // the opening: the piece is already part worked, and a few flakes lie below
-  const goal = ([5, 30, 16, 11, 28][s.mth] * (256 + ((s.th * 100) >> 8))) >> 8;
+  const goal = ([4, 18, 9, 6, 12][s.mth] * (256 + ((s.th * 100) >> 8))) >> 8;
   let guard = 0;
   while (s.cnt < goal && guard < 200) {
     guard++;
@@ -1054,6 +1149,143 @@ function put(out, x, y, r, g, b) {
   if (x < 0 || x >= W || y < 0 || y >= H) return;
   const q = (y * W + x) * 3;
   out[q] += r; out[q + 1] += g; out[q + 2] += b;
+}
+
+const COL = new Int32Array(W), ROW = new Int32Array(H);
+// a / b rounded down, for b > 0
+function fdiv(a, b) {
+  return a >= 0 ? (a / b) | 0 : -((((-a) + b - 1) / b) | 0);
+}
+
+// where the holding hand has wandered to, Q8 LED: each piece is held a little differently, and
+// the hand drifts seven LEDs either way over 33 s, eight up and down over 50 s
+function hold(s, axis) {
+  if (axis === 0) return s.hx0 + ((SIN[((s.T * 33) >> 5) & 1023] * 7) >> 6);
+  return s.hy0 + ((SIN[((s.T * 11) >> 4) & 1023] * 8) >> 6);
+}
+
+// the colour of the stone at LED i, lit, into SR, SG, SB; sc squeezes the slope across while it turns
+let SR = 0, SG = 0, SB = 0, SK = KIND[0], SGL = 0, SMO = 0, SFL = 0;
+// rows a to b of the stone have changed
+function dirty(s, a, b) {
+  if (a < s.ld0) s.ld0 = a;
+  if (b > s.ld1) s.ld1 = b;
+}
+// the slopes of the rows that changed, and the rows either side of them
+function slopes(s) {
+  if (s.ld1 < s.ld0) return;
+  const F = s.F, B = s.B, GX = s.GX, GY = s.GY;
+  const a = s.ld0 - 1 < 1 ? 1 : s.ld0 - 1, b = s.ld1 + 1 > H - 2 ? H - 2 : s.ld1 + 1;
+  for (let y = a; y <= b; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      let gx = (F[i + 1] - F[i - 1]) >> 4;
+      let gy = (F[i + W] - F[i - W]) >> 4;
+      // the rim falls away steeply
+      if (F[i + 1] - B[i + 1] <= TMIN || F[i - 1] - B[i - 1] <= TMIN) gx = gx * 2;
+      if (F[i + W] - B[i + W] <= TMIN || F[i - W] - B[i - W] <= TMIN) gy = gy * 2;
+      GX[i] = gx < -128 ? -128 : gx > 127 ? 127 : gx;
+      GY[i] = gy < -128 ? -128 : gy > 127 ? 127 : gy;
+    }
+  }
+  s.ld0 = H; s.ld1 = -1;
+}
+function shadeSet(s) {
+  slopes(s);
+  SK = KIND[s.kind];
+  SFL = s.fl;
+  // coarse chert is dull, fine flint is glassy
+  SGL = (SK[12] * (SFL < 0 ? 256 - SFL : 256 - ((SFL * 200) >> 8))) >> 8;
+  SMO = SFL > 0 ? SFL : 0;
+}
+function shade(s, i, sc) {
+  const F = s.F, B = s.B, K = SK, fl = SFL, mott = SMO;
+  const f = F[i];
+  const T = f - B[i];
+  let gx = s.GX[i], gy = s.GY[i];
+  if (sc !== 256) gx = (gx * 256) / sc | 0;
+  gx = gx < -16 ? -16 : gx > 15 ? 15 : gx;
+  gy = gy < -16 ? -16 : gy > 15 ? 15 : gy;
+  const li = (gy + 16) * 32 + gx + 16;
+  const dif = s.LD[li];
+  let spe = s.LS[li];
+  let r, g, b;
+  const nz = s.NZ[i];
+  if (f > s.FC[i]) {
+    // cortex: chalky and rough, stained a little differently on every nodule
+    const sp = 200 + ((((nz & 63) - 32) * (288 + fl)) >> 8);
+    const lv = 70 + ((dif * 186) >> 8);
+    const ct = s.ct;
+    let c0 = K[9] + (((172 - K[9]) * ct) >> 8), c1 = K[10] + (((140 - K[10]) * ct) >> 8), c2 = K[11] + (((104 - K[11]) * ct) >> 8);
+    const x = i & (W - 1), y = i >> 6;
+    let st = ((SIN[(x * 37 + y * 21 + s.sp1) & 1023] + SIN[(y * 29 - x * 17 + s.sp2) & 1023]) >> 8) + s.sbi;
+    st = st < 0 ? 0 : st > 100 ? 200 : st * 2;
+    if (st) {
+      const P = STAIN[s.stk];
+      c0 += ((P[0] - c0) * st) >> 8; c1 += ((P[1] - c1) * st) >> 8; c2 += ((P[2] - c2) * st) >> 8;
+    }
+    r = (c0 * lv * sp) >> 16; g = (c1 * lv * sp) >> 16; b = (c2 * lv * sp) >> 16;
+    spe = spe >> 3;
+  } else {
+    // flint: the band it was cut to, mottled where the stone is poor
+    const depth = s.FC[i] - f;
+    const bi = ((depth >> 3) + s.BN[i]) & 63;
+    const bw = bi < 32 ? bi * 8 : (63 - bi) * 8;     // 0..248
+    let br = K[0] + (((K[3] - K[0]) * bw) >> 8);
+    let bg = K[1] + (((K[4] - K[1]) * bw) >> 8);
+    let bb = K[2] + (((K[5] - K[2]) * bw) >> 8);
+    if (mott) {
+      // a poor stone: grey-brown and grainy, with pockets of chalk in it
+      const c0 = 164 + (((196 - 164) * bw) >> 8), c1 = 156 + (((186 - 156) * bw) >> 8), c2 = 140 + (((168 - 140) * bw) >> 8);
+      br += ((c0 - br) * mott) >> 8; bg += ((c1 - bg) * mott) >> 8; bb += ((c2 - bb) * mott) >> 8;
+      const m = ((nz >> 3) - 16) * mott;
+      br += m >> 8; bg += m >> 8; bb += m >> 8;
+      const inc = (s.IN[i] * mott) >> 8;
+      if (inc) { br += ((K[9] - br) * inc) >> 8; bg += ((K[10] - bg) * inc) >> 8; bb += ((K[11] - bb) * inc) >> 8; }
+    }
+    const lv = 96 + ((dif * 160) >> 8);
+    r = (br * lv) >> 8; g = (bg * lv) >> 8; b = (bb * lv) >> 8;
+    spe = (spe * SGL) >> 9;
+    // the light from behind where the stone is thin
+    const ti = T >> 4;
+    let tr = TRT[ti > 63 ? 63 : ti];
+    if (fl < 0) tr = (tr * (256 - fl)) >> 8;
+    else tr = (tr * (256 - (fl >> 1))) >> 8;
+    r += (K[6] * tr) >> 8; g += (K[7] * tr) >> 8; b += (K[8] * tr) >> 8;
+  }
+  const bz = s.BR[i];
+  if (bz) { r += (bz * 150) >> 8; g += (bz * 146) >> 8; b += (bz * 136) >> 8; }
+  r += spe; g += (spe * 250) >> 8; b += (spe * 236) >> 8;
+  const fr = s.FR[i];
+  if (fr) { r += fr >> 1; g += fr >> 1; b += (fr * 115) >> 8; }
+  if (sc !== 256) { r = (r * (100 + (sc >> 1))) >> 8; g = (g * (100 + (sc >> 1))) >> 8; b = (b * (100 + (sc >> 1))) >> 8; }
+  SR = r; SG = g; SB = b;
+}
+
+// The finished piece a third the size, for the row along the bottom: each LED of the picture is
+// the mean of three by three LEDs of the stone, and how many of them were stone.
+function bake(s, slot) {
+  shadeSet(s);
+  const cx = s.mx >> 8, cy = s.my >> 8;
+  const base = slot * TN;
+  for (let v = 0; v < THH; v++) {
+    for (let u = 0; u < TW; u++) {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let j = 0; j < 3; j++) {
+        for (let k = 0; k < 3; k++) {
+          const y = cy + (v - 14) * 3 + j - 1, x = cx + (u - 7) * 3 + k - 1;
+          if (x < 1 || x > W - 2 || y < 1 || y > H - 2) continue;
+          const i = y * W + x;
+          if (s.F[i] - s.B[i] <= TMIN) continue;
+          shade(s, i, 256);
+          r += SR; g += SG; b += SB; n++;
+        }
+      }
+      const q = base + (v * TW + u) * 4;
+      r = (r / 9) | 0; g = (g / 9) | 0; b = (b / 9) | 0;
+      s.TH[q] = r > 255 ? 255 : r; s.TH[q + 1] = g > 255 ? 255 : g; s.TH[q + 2] = b > 255 ? 255 : b; s.TH[q + 3] = n;
+    }
+  }
 }
 
 // a soft round thing, radius rd Q8, at (x, y) Q8
@@ -1105,91 +1337,40 @@ export function draw(display, params) {
   if (!s.out) s.out = new Int32Array(N * 3);
   const out = s.out;
   out.fill(0);
-  const F = s.F, B = s.B, FC = s.FC, BN = s.BN, NZ = s.NZ, FR = s.FR, LD = s.LD, LS = s.LS;
-  const K = KIND[s.kind];
-  const fl = s.fl;
-  // coarse chert is dull, fine flint is glassy
-  const gloss = (K[12] * (fl < 0 ? 256 - fl : 256 - ((fl * 200) >> 8))) >> 8;
-  const mott = fl > 0 ? fl : 0;
+  const F = s.F, B = s.B;
+  shadeSet(s);
   // turning over squeezes the piece across
   let sc = 256;
   if (s.flip) {
     const ang = (s.flip * 512) / FLIPN | 0;
     sc = SIN[(ang + 256) & 1023] >> 6;
     if (sc < 0) sc = -sc;
+    // never quite edge on: a turned piece still shows its thickness
+    if (sc < 160) sc = 160;
   }
-  const ox = s.ox >> 8, oy = s.oy >> 8;
-  const mid = 32 + ox;
-  for (let x = 0; x < W; x++) {
-    let sx;
-    if (sc === 256) sx = x - ox;
-    else {
-      if (sc < 12) continue;
-      sx = 32 + ((((x - mid) << 8) + 128) / sc | 0);
-      if ((x - mid) < 0 && (((x - mid) << 8) + 128) < 0) sx = 32 + ((((x - mid) << 8) + 128 - sc + 1) / sc | 0);
-    }
-    if (sx < 1 || sx > W - 2) continue;
-    for (let y = 0; y < H; y++) {
-      const yy = y - oy;
-      if (yy < 1 || yy > H - 2) continue;
-      const i = yy * W + sx;
-      const f = F[i];
-      const T = f - B[i];
-      if (T <= TMIN) continue;
-      let gx = (F[i + 1] - F[i - 1]) >> 4;
-      let gy = (F[i + W] - F[i - W]) >> 4;
-      // the rim falls away steeply
-      if (F[i + 1] - B[i + 1] <= TMIN || F[i - 1] - B[i - 1] <= TMIN) gx = gx * 2;
-      if (F[i + W] - B[i + W] <= TMIN || F[i - W] - B[i - W] <= TMIN) gy = gy * 2;
-      if (sc !== 256) gx = (gx * 256) / sc | 0;
-      gx = gx < -16 ? -16 : gx > 15 ? 15 : gx;
-      gy = gy < -16 ? -16 : gy > 15 ? 15 : gy;
-      const li = (gy + 16) * 32 + gx + 16;
-      const dif = LD[li];
-      let spe = LS[li];
-      let r, g, b;
-      const nz = NZ[i];
-      if (f > FC[i]) {
-        // cortex: chalky and rough
-        const sp = 200 + ((nz & 63) - 32);
-        const lv = 70 + ((dif * 186) >> 8);
-        r = (K[9] * lv * sp) >> 16; g = (K[10] * lv * sp) >> 16; b = (K[11] * lv * sp) >> 16;
-        spe = spe >> 3;
-      } else {
-        // flint: the band it was cut to, mottled where the stone is poor
-        const depth = FC[i] - f;
-        const bi = ((depth >> 3) + BN[i]) & 63;
-        const bw = bi < 32 ? bi * 8 : (63 - bi) * 8;     // 0..248
-        let br = K[0] + (((K[3] - K[0]) * bw) >> 8);
-        let bg = K[1] + (((K[4] - K[1]) * bw) >> 8);
-        let bb = K[2] + (((K[5] - K[2]) * bw) >> 8);
-        if (mott) {
-          // a poor stone: grey-brown and grainy, with pockets of chalk in it
-          const c0 = 118 + (((150 - 118) * bw) >> 8), c1 = 108 + (((138 - 108) * bw) >> 8), c2 = 96 + (((120 - 96) * bw) >> 8);
-          br += ((c0 - br) * mott) >> 8; bg += ((c1 - bg) * mott) >> 8; bb += ((c2 - bb) * mott) >> 8;
-          const m = ((nz >> 3) - 16) * mott;
-          br += m >> 8; bg += m >> 8; bb += m >> 8;
-          const inc = (s.IN[i] * mott) >> 8;
-          if (inc) { br += ((K[9] - br) * inc) >> 8; bg += ((K[10] - bg) * inc) >> 8; bb += ((K[11] - bb) * inc) >> 8; }
-        }
-        const lv = 96 + ((dif * 160) >> 8);
-        r = (br * lv) >> 8; g = (bg * lv) >> 8; b = (bb * lv) >> 8;
-        spe = (spe * gloss) >> 9;
-        // the light from behind where the stone is thin
-        const ti = T >> 4;
-        let tr = TRT[ti > 63 ? 63 : ti];
-        if (fl < 0) tr = (tr * (256 - fl)) >> 8;
-        else tr = (tr * (256 - (fl >> 1))) >> 8;
-        r += (K[6] * tr) >> 8; g += (K[7] * tr) >> 8; b += (K[8] * tr) >> 8;
-      }
-      const bz = s.BR[i];
-      if (bz) { r += (bz * 150) >> 8; g += (bz * 146) >> 8; b += (bz * 136) >> 8; }
-      r += spe; g += (spe * 250) >> 8; b += (spe * 236) >> 8;
-      const fr = FR[i];
-      if (fr) { r += fr >> 1; g += fr >> 1; b += (fr * 115) >> 8; }
-      if (sc !== 256) { r = (r * (100 + (sc >> 1))) >> 8; g = (g * (100 + (sc >> 1))) >> 8; b = (b * (100 + (sc >> 1))) >> 8; }
+  // the hand that holds the piece drifts about while it works
+  const ox = (s.ox + hold(s, 0)) >> 8, oy = (s.oy + hold(s, 1)) >> 8;
+  // which column and row of the stone each LED shows: the screen point (pcx, pcy) shows the
+  // stone point (mcx, mcy), at zx and zy screen LEDs to the stone LED (Q8)
+  const pcx = 32 + ox, pcy = 64 + oy;
+  const zm = s.zm;
+  for (let x = 0; x < W; x++) COL[x] = 32 + fdiv(((x - pcx) << 8) + 128, (sc * zm) >> 8);
+  for (let y = 0; y < H; y++) ROW[y] = 64 + fdiv(((y - pcy) << 8) + 128, zm);
+  // only the columns and rows that show the box the nodule started in
+  const bx0 = s.bx0 < 1 ? 1 : s.bx0, bx1 = s.bx1 > W - 2 ? W - 2 : s.bx1;
+  const by0 = s.by0 < 1 ? 1 : s.by0, by1 = s.by1 > H - 2 ? H - 2 : s.by1;
+  let xa = 0, xb = W - 1;
+  while (xa < W && COL[xa] < bx0) xa++;
+  while (xb >= 0 && COL[xb] > bx1) xb--;
+  for (let y = 0; y < H; y++) {
+    const yy = ROW[y];
+    if (yy < by0 || yy > by1) continue;
+    for (let x = xa; x <= xb; x++) {
+      const i = yy * W + COL[x];
+      if (F[i] - B[i] <= TMIN) continue;
+      shade(s, i, sc);
       const q = (y * W + x) * 3;
-      out[q] = r; out[q + 1] = g; out[q + 2] = b;
+      out[q] = SR; out[q + 1] = SG; out[q + 2] = SB;
     }
   }
   // the crack of a snap
@@ -1214,11 +1395,55 @@ export function draw(display, params) {
     if (s.plf[k] === 0) {
       if (s.plc[k] === 6) { r = kk[9]; g = kk[10]; b = kk[11]; }
       else { r = kk[3]; g = kk[4]; b = kk[5]; }
-    } else { r = kk[6]; g = kk[7]; b = kk[8]; }
+    } else { r = (kk[0] + kk[6]) >> 1; g = (kk[1] + kk[7]) >> 1; b = (kk[2] + kk[8]) >> 1; }
     let lv = 120 + ((s.plg[k] & 63) >> 1);
     const da = (s.plg[k] - lph) & 255;
     if (da < 8 || da > 248) lv += 110;
     shard(out, s.plx[k] - sw, s.ply[k], s.pla[k], s.plb[k], s.pln[k], (r * lv) >> 8, (g * lv) >> 8, (b * lv) >> 8);
+  }
+  // the row of finished pieces, standing on the pile
+  for (let k = 0; k < s.shN; k++) {
+    const x0 = 1 + k * 16 + s.shS;
+    const base = k * TN;
+    for (let v = 0; v < THH; v++) {
+      const y = H - THH + v;
+      for (let u = 0; u < TW; u++) {
+        const x = x0 + u;
+        if (x >= W) continue;
+        const q = base + (v * TW + u) * 4;
+        const n = s.TH[q + 3];
+        if (!n) continue;
+        const a = (n * 256) / 9 | 0;
+        const o = (y * W + x) * 3;
+        out[o] = ((out[o] * (256 - a)) >> 8) + s.TH[q];
+        out[o + 1] = ((out[o + 1] * (256 - a)) >> 8) + s.TH[q + 1];
+        out[o + 2] = ((out[o + 2] * (256 - a)) >> 8) + s.TH[q + 2];
+      }
+    }
+  }
+  // the last piece on its way down into the row: the screen point (pcx, pcy) shows the point
+  // (smx, smy) of its picture, at z screen LEDs to the picture's LED (Q8)
+  if (s.shk > 0) {
+    const k = s.shk - 1;
+    const z = s.szm - (((s.szm - 85) * k) >> 4);
+    const tx = 1 + s.shN * 16 + s.shS + 7, ty = H - THH + 14;
+    const x0 = s.sox, y0 = s.soy;
+    const px = x0 + (((tx - x0) * k) >> 4), py = y0 + (((ty - y0) * k) >> 4);
+    for (let x = 0; x < W; x++) COL[x] = s.smx + fdiv(((x - px) << 8) + 128, z);
+    for (let y = 0; y < H; y++) ROW[y] = s.smy + fdiv(((y - py) << 8) + 128, z);
+    const SN = s.SN;
+    for (let y = 0; y < H; y++) {
+      const yy = ROW[y];
+      if (yy < 1 || yy > H - 2) continue;
+      for (let x = 0; x < W; x++) {
+        const sx = COL[x];
+        if (sx < 1 || sx > W - 2) continue;
+        const i = (yy * W + sx) * 3;
+        if (!SN[i]) continue;
+        const q = (y * W + x) * 3;
+        out[q] = SN[i]; out[q + 1] = SN[i + 1]; out[q + 2] = SN[i + 2];
+      }
+    }
   }
   // flakes and fragments in the air, tumbling: the outer face with its cortex or old scars, then
   // the inner face, glassy, with the light through it
@@ -1230,7 +1455,7 @@ export function draw(display, params) {
     if (c >= 0) {
       if (cl === 6) { r = kk[9]; g = kk[10]; b = kk[11]; }
       else { r = kk[3]; g = kk[4]; b = kk[5]; }
-    } else { r = kk[6]; g = kk[7]; b = kk[8]; }
+    } else { r = (kk[0] + kk[6]) >> 1; g = (kk[1] + kk[7]) >> 1; b = (kk[2] + kk[8]) >> 1; }
     const ac = c < 0 ? -c : c;
     const lv = 110 + ((ac * 146) >> 14);
     const a = s.frd[k];
