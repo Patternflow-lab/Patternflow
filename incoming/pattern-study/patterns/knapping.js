@@ -561,7 +561,7 @@ const BLOW = [
   [150, 24, 140, 110, 70, 13, 90, 360, 190],    // 4 preparing a Levallois face
   [232, 70, 80, 110, 40, 10, 60, 300, 215],     // 5 the preferential flake
   [120, 18, 150, 140, 70, 11, 80, 380, 170],    // 6 shaping a blade core
-  [205, 74, 0, 80, 60, 6, 40, 200, 235],        // 7 a blade
+  [205, 74, 0, 100, 60, 6, 40, 200, 235],       // 7 a blade
   [0, 0, 0, 110, 20, 4, 26, 130, 220],           // 8 a pressure flake
 ];
 
@@ -641,7 +641,7 @@ function plan(s) {
   s.prs = 0;
   if (useRow === 1) {
     // the next blade: find the top of the stone above column xb
-    let x = (s.mx >> 8) - 12 + ((s.xb * 33) >> 3) + rn(s, 2);
+    let x = (s.mx >> 8) - 11 + ((s.xb * 26) >> 3) + rn(s, 2);
     s.xb++;
     if (x < 1) x = 1;
     if (x > W - 2) x = W - 2;
@@ -654,7 +654,7 @@ function plan(s) {
     const nn = isqrt(dx * dx + dy * dy);
     dx = ((dx << 14) / nn) | 0; dy = ((dy << 14) / nn) | 0;
     L = (across(s, px, py, dx, dy) * P[0]) >> 8;
-    w = 300 + rn(s, 100);
+    w = 640 + rn(s, 160);
   } else if (useRow === 2) {
     // a pressure flake: a row on one edge, top to bottom
     const span = s.y1 - s.y0;
