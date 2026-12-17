@@ -48,7 +48,7 @@ const NN = 10; // nodes on a stalk
 const NP = NS * NN;
 const NL = 6; // leaves on a stalk
 const MS = 192; // seeds in the air at most
-const NC = 3; // clouds
+const NC = 5; // clouds
 const COUNTS = [1, 2, 3, 5, 7];
 const SLOT = [2, 1, 0, 1, 0, 2, 0]; // the row of each stalk, 2 the nearest
 const LS = [176, 256, 352]; // each row's scale, 1/256
@@ -551,6 +551,9 @@ function sky(s) {
       }
     }
   }
+  // the far banks of earth stand in front of the sky and behind every stalk but the far row's
+  ground(s, FB, 0);
+  ground(s, FB, 1);
   s.FB.set(FB);
   s.BL.set(BL);
 }
@@ -619,6 +622,8 @@ function capsule(s, row, x0, y0, dx, dy, len, r0, r1, mode, ripe) {
   const hz = HZ[row];
   const kr = len > 0 ? (((r1 - r0) << 8) / len) | 0 : 0;
   const iv = (65536 / (rm > 64 ? rm : 64)) | 0;
+  // the round ends' coverage scale, as a multiply
+  const q0 = (8388608 / (r0 > 64 ? r0 : 64)) | 0, q1 = (8388608 / (r1 > 64 ? r1 : 64)) | 0;
   // each row only between the places the capsule can reach on it
   // (where along the axis a row starts and ends, in 1/16384 of it, stepped from row to row)
   const R = rm + 256, ex0 = x1 - x0, ey0 = y1 - y0;
@@ -626,9 +631,20 @@ function capsule(s, row, x0, y0, dx, dy, len, r0, r1, mode, ripe) {
   const py0 = (by0 << 8) + 128 - y0;
   let t1 = slant ? (((py0 - R) * 16384) / ey0) | 0 : 0, t2 = slant ? (((py0 + R) * 16384) / ey0) | 0 : 0;
   const kt = slant ? (4194304 / ey0) | 0 : 0;
-  for (let y = by0; y <= by1; y++, t1 += kt, t2 += kt) {
+  // and between the two lines its sides can reach, in 1/65536 LED, stepped from row to row
+  const steep = dy >= 2048 || dy <= -2048, KS = (rm + 192) * 16384;
+  let u1 = steep ? (((py0 * dx - KS) / dy) | 0) * 256 : 0, u2 = steep ? (((py0 * dx + KS) / dy) | 0) * 256 : 0;
+  const ku = steep ? ((dx * 65536) / dy) | 0 : 0;
+  for (let y = by0; y <= by1; y++, t1 += kt, t2 += kt, u1 += ku, u2 += ku) {
     const py = (y << 8) + 128 - y0;
     let xa = bx0, xb = bx1;
+    if (steep) {
+      const ua = u1 < u2 ? u1 : u2, ub = u1 < u2 ? u2 : u1;
+      const lo = ((ua >> 8) + x0 - 128) >> 8, hi = ((ub >> 8) + x0 - 128 + 256) >> 8;
+      if (lo > xa) xa = lo;
+      if (hi < xb) xb = hi;
+      if (xa > xb) continue;
+    }
     if (slant) {
       let ta = t1 < t2 ? t1 : t2, tb = t1 < t2 ? t2 : t1;
       if (ta < 0) ta = 0;
@@ -654,8 +670,7 @@ function capsule(s, row, x0, y0, dx, dy, len, r0, r1, mode, ripe) {
         const d2 = (ex * ex + ey * ey) >> 8;
         const r2 = (rr * rr) >> 8;
         if (d2 >= r2 + rr) continue;
-        cov = r2 + rr - d2;
-        cov = (cov * 128) / (rr > 64 ? rr : 64) | 0;
+        cov = ((r2 + rr - d2) * (a < 0 ? q0 : q1)) >> 16;
         u = c;
       } else {
         const r = r0 + ((kr * a) >> 8);
@@ -720,7 +735,16 @@ function capsule(s, row, x0, y0, dx, dy, len, r0, r1, mode, ripe) {
         g += ((s.FB[o + 1] - g) * hz) >> 8;
         b += ((s.FB[o + 2] - b) * hz) >> 8;
       }
-      put(s, x, y, r, g, b, cov);
+      const o = (y * W + x) * 3, FB = s.FB;
+      if (cov >= 256) {
+        FB[o] = r;
+        FB[o + 1] = g;
+        FB[o + 2] = b;
+      } else {
+        FB[o] += ((r - FB[o]) * cov) >> 8;
+        FB[o + 1] += ((g - FB[o + 1]) * cov) >> 8;
+        FB[o + 2] += ((b - FB[o + 2]) * cov) >> 8;
+      }
     }
   }
 }
@@ -825,7 +849,7 @@ function seeds(s) {
 }
 
 // the ground of a row: a dark band from its foot down, in the haze of its distance
-function ground(s, row) {
+function ground(s, FB, row) {
   const hz = HZ[row];
   for (let y = GY[row]; y < H; y++)
     for (let x = 0; x < W; x++) {
@@ -834,13 +858,13 @@ function ground(s, row) {
       const top = y === GY[row];
       let r = top ? 70 : 38, g = top ? 40 : 22, b = top ? 34 : 20;
       if (hz) {
-        r += ((s.FB[o] - r) * hz) >> 8;
-        g += ((s.FB[o + 1] - g) * hz) >> 8;
-        b += ((s.FB[o + 2] - b) * hz) >> 8;
+        r += ((FB[o] - r) * hz) >> 8;
+        g += ((FB[o + 1] - g) * hz) >> 8;
+        b += ((FB[o + 2] - b) * hz) >> 8;
       }
-      s.FB[o] = r;
-      s.FB[o + 1] = g;
-      s.FB[o + 2] = b;
+      FB[o] = r;
+      FB[o + 1] = g;
+      FB[o + 2] = b;
     }
 }
 
@@ -850,7 +874,6 @@ export function draw(display, params) {
   sky(s);
   let m = 0;
   for (let row = 0; row < 3; row++) {
-    ground(s, row);
     while (m < s.n && s.SR[s.ORD[m]] === row) {
       const t = s.ORD[m++];
       stalk(s, t);

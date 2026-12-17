@@ -45,7 +45,7 @@ constexpr int NN = 10;
 constexpr int NP = NS * NN;
 constexpr int NL = 6;
 constexpr int MS = 192;
-constexpr int NC = 3;
+constexpr int NC = 5;
 constexpr int32_t COUNTS[5] = {1, 2, 3, 5, 7};
 constexpr int32_t SLOT[7] = {2, 1, 0, 1, 0, 2, 0};
 constexpr int32_t LS[3] = {176, 256, 352};
@@ -448,6 +448,8 @@ void update(float dt, const InputFrame& input) {
 
 static inline int32_t clamp255(int32_t v) { return v > 255 ? 255 : v; }
 
+static void ground(uint8_t* F, int32_t row);
+
 static void sky() {
   const int32_t sx = 32 + ((sinF((int32_t)w3) * 18) >> 14);
   const int32_t sy = 44 + ((s4 * 56) >> 9) + ((sinF((int32_t)w4) * 6) >> 14);
@@ -537,6 +539,8 @@ static void sky() {
       }
     }
   }
+  ground(SKY, 0);
+  ground(SKY, 1);
   memcpy(FB, SKY, (size_t)W * H * 3);
   memcpy(BL, SBL, (size_t)W * H);
 }
@@ -602,14 +606,26 @@ static void capsule(int32_t row, int32_t x0, int32_t y0, int32_t dx, int32_t dy,
   const int32_t hz = HZ[row];
   const int32_t kr = len > 0 ? ((r1 - r0) * 256) / len : 0;
   const int32_t iv = 65536 / (rm > 64 ? rm : 64);
+  const int32_t q0 = 8388608 / (r0 > 64 ? r0 : 64), q1 = 8388608 / (r1 > 64 ? r1 : 64);
   const int32_t R = rm + 256, ex0 = x1 - x0, ey0 = y1 - y0;
   const bool slant = ey0 > 64 || ey0 < -64;
   const int32_t py0 = (by0 << 8) + 128 - y0;
   int32_t t1 = slant ? ((py0 - R) * 16384) / ey0 : 0, t2 = slant ? ((py0 + R) * 16384) / ey0 : 0;
   const int32_t kt = slant ? 4194304 / ey0 : 0;
-  for (int32_t y = by0; y <= by1; y++, t1 += kt, t2 += kt) {
+  const bool steep = dy >= 2048 || dy <= -2048;
+  const int32_t KS = (rm + 192) * 16384;
+  int32_t u1 = steep ? ((py0 * dx - KS) / dy) * 256 : 0, u2 = steep ? ((py0 * dx + KS) / dy) * 256 : 0;
+  const int32_t ku = steep ? (dx * 65536) / dy : 0;
+  for (int32_t y = by0; y <= by1; y++, t1 += kt, t2 += kt, u1 += ku, u2 += ku) {
     const int32_t py = (y << 8) + 128 - y0;
     int32_t xa = bx0, xb = bx1;
+    if (steep) {
+      const int32_t ua = u1 < u2 ? u1 : u2, ub = u1 < u2 ? u2 : u1;
+      const int32_t lo = ((ua >> 8) + x0 - 128) >> 8, hi = ((ub >> 8) + x0 - 128 + 256) >> 8;
+      if (lo > xa) xa = lo;
+      if (hi < xb) xb = hi;
+      if (xa > xb) continue;
+    }
     if (slant) {
       int32_t ta = t1 < t2 ? t1 : t2, tb = t1 < t2 ? t2 : t1;
       if (ta < 0) ta = 0;
@@ -634,8 +650,7 @@ static void capsule(int32_t row, int32_t x0, int32_t y0, int32_t dx, int32_t dy,
         const int32_t d2 = (ex * ex + ey * ey) >> 8;
         const int32_t r2 = (rr * rr) >> 8;
         if (d2 >= r2 + rr) continue;
-        cov = r2 + rr - d2;
-        cov = (cov * 128) / (rr > 64 ? rr : 64);
+        cov = ((r2 + rr - d2) * (a < 0 ? q0 : q1)) >> 16;
         u = c;
       } else {
         const int32_t r = r0 + ((kr * a) >> 8);
@@ -696,7 +711,16 @@ static void capsule(int32_t row, int32_t x0, int32_t y0, int32_t dx, int32_t dy,
         g += ((FB[o + 1] - g) * hz) >> 8;
         b += ((FB[o + 2] - b) * hz) >> 8;
       }
-      put(x, y, r, g, b, cov);
+      const int32_t o = (y * W + x) * 3;
+      if (cov >= 256) {
+        FB[o] = (uint8_t)r;
+        FB[o + 1] = (uint8_t)g;
+        FB[o + 2] = (uint8_t)b;
+      } else {
+        FB[o] = (uint8_t)(FB[o] + (((r - FB[o]) * cov) >> 8));
+        FB[o + 1] = (uint8_t)(FB[o + 1] + (((g - FB[o + 1]) * cov) >> 8));
+        FB[o + 2] = (uint8_t)(FB[o + 2] + (((b - FB[o + 2]) * cov) >> 8));
+      }
     }
   }
 }
@@ -792,7 +816,7 @@ static void seeds() {
   }
 }
 
-static void ground(int32_t row) {
+static void ground(uint8_t* F, int32_t row) {
   const int32_t hz = HZ[row];
   for (int32_t y = GY[row]; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
@@ -800,13 +824,13 @@ static void ground(int32_t row) {
       const bool top = y == GY[row];
       int32_t r = top ? 70 : 38, g = top ? 40 : 22, b = top ? 34 : 20;
       if (hz) {
-        r += ((FB[o] - r) * hz) >> 8;
-        g += ((FB[o + 1] - g) * hz) >> 8;
-        b += ((FB[o + 2] - b) * hz) >> 8;
+        r += ((F[o] - r) * hz) >> 8;
+        g += ((F[o + 1] - g) * hz) >> 8;
+        b += ((F[o + 2] - b) * hz) >> 8;
       }
-      FB[o] = (uint8_t)r;
-      FB[o + 1] = (uint8_t)g;
-      FB[o + 2] = (uint8_t)b;
+      F[o] = (uint8_t)r;
+      F[o + 1] = (uint8_t)g;
+      F[o + 2] = (uint8_t)b;
     }
 }
 
@@ -821,7 +845,6 @@ void draw() {
   sky();
   int32_t m = 0;
   for (int32_t row = 0; row < 3; row++) {
-    ground(row);
     while (m < n && SR[ORD[m]] == row) {
       const int32_t t = ORD[m++];
       stalk(t);
