@@ -39,7 +39,7 @@ constexpr int32_t STEP_US = 16667;
 constexpr int PREWARM = 4500;
 constexpr int32_t KMAX = 7282;
 constexpr int32_t SPENT = 87040;
-constexpr int32_t FLASH_US = 350000;
+constexpr int32_t FLASH_US = 500000;
 static const int32_t DYE[6][3] = {
     {60, 255, 70}, {200, 255, 40}, {255, 110, 10}, {255, 40, 140}, {30, 150, 255}, {140, 60, 255}};
 static const int8_t PICK[10] = {0, 0, 0, 1, 2, 3, 3, 4, 4, 5};
@@ -208,6 +208,20 @@ static void crack(int i) {
   eLs[i] = 256;
   eRs[i] = 256;
   ks[i] = rndi(2) ? 1 : -1;
+  fx[i] = sx[i]; fy[i] = sy[i]; fa[i] = sa[i];
+  const int32_t ox = rndi(9);
+  tx[i] = sx[i] + (ox - 4) * 256;
+  const int32_t oy = rndi(9);
+  ty[i] = sy[i] + (oy - 4) * 256;
+  ta[i] = sa[i] + rndi(3641) - 1820;
+  mv[i] = 3;
+  mt[i] = 0;
+  md[i] = 600000;
+  int k = 0;
+  for (int j = 0; j < nOrd; j++)
+    if (ord[j] != i) ord[k++] = ord[j];
+  ord[k] = i;
+  dirty = 1;
 }
 
 static int32_t lifeMs(int i) {
@@ -279,7 +293,8 @@ static void step() {
         if (mv[i] == 1) {
           const int32_t om = 256 - t;
           e = 256 - ((om * om * om) >> 16);
-        } else e = (t * t) >> 8;
+        } else if (mv[i] == 3) e = SM[t];
+        else e = (t * t) >> 8;
         sx[i] = fx[i] + (((tx[i] - fx[i]) * e) >> 8);
         sy[i] = fy[i] + (((ty[i] - fy[i]) * e) >> 8);
         sa[i] = fa[i] + (((ta[i] - fa[i]) * e) >> 8);
@@ -542,7 +557,7 @@ static void glowStick(int i, int32_t peak, int32_t ag) {
   int32_t fa_ = 0;
   if (p_ == 1 && age[i] < FLASH_US) {
     const int32_t q = 256 - (age[i] * 256) / FLASH_US;
-    fa_ = (((q * q) >> 8) * 300) >> 8;
+    fa_ = (((q * q) >> 8) * 420) >> 8;
   }
   LIT[i] = g0 > 0 || fa_ > 0 ? 1 : 0;
   if (!LIT[i]) return;
@@ -561,8 +576,8 @@ static void glowStick(int i, int32_t peak, int32_t ag) {
     fr = fr < 0 ? 0 : fr > 384 ? 256 : (fr * 171) >> 8;
     const int32_t sv_ = 256 - ((A * nzv) >> 8);
     const int32_t g = (((g0 * fr) >> 8) * sv_) >> 8;
-    const int32_t wd = 640 - dist;
-    const int32_t w = (wd > 0 ? (fa_ * wd) / 640 : 0) + (g > 220 ? g - 220 : 0);
+    const int32_t wd = 896 - dist;
+    const int32_t w = (wd > 0 ? (fa_ * wd) / 896 : 0) + (g > 220 ? g - 220 : 0);
     CR[base + b] = ((dy[0] * g) >> 8) + w;
     CG[base + b] = ((dy[1] * g) >> 8) + w;
     CB[base + b] = ((dy[2] * g) >> 8) + w;

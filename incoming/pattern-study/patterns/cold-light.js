@@ -27,7 +27,7 @@ const STEP_US = 16667;      // the heap is stepped at 60 Hz
 const PREWARM = 4500;       // 75 s of steps before the first frame
 const KMAX = 7282;          // a bend at the crack, 40 degrees
 const SPENT = 87040;        // a stick is spent when its glow is down to 7 %, Q8 index of the fade table
-const FLASH_US = 350000;
+const FLASH_US = 500000;
 const DYE = [
   [60, 255, 70],   // green
   [200, 255, 40],  // yellow
@@ -189,6 +189,18 @@ function crack(st, i) {
   st.eL[i] = 256;
   st.eR[i] = 256;
   st.ks[i] = rndi(2) ? 1 : -1;
+  // the hand picks it up to bend it and lays it back on top of the heap, a little off where it was
+  st.fx[i] = st.x[i]; st.fy[i] = st.y[i]; st.fa[i] = st.a[i];
+  st.tx[i] = st.x[i] + (rndi(9) - 4) * 256;
+  st.ty[i] = st.y[i] + (rndi(9) - 4) * 256;
+  st.ta[i] = st.a[i] + rndi(3641) - 1820;
+  st.mv[i] = 3;
+  st.mt[i] = 0;
+  st.md[i] = 600000;
+  let k = 0;
+  for (let j = 0; j < st.nOrd; j++) if (st.ord[j] !== i) st.ord[k++] = st.ord[j];
+  st.ord[k] = i;
+  st.dirty = 1;
 }
 
 // how long a stick's light lasts, ms to fall by e: longer with more sticks so about the same share
@@ -259,7 +271,8 @@ function step(st) {
         if (st.mv[i] === 1) {
           const om = 256 - t;
           e = 256 - ((om * om * om) >> 16);
-        } else e = (t * t) >> 8;
+        } else if (st.mv[i] === 3) e = SM[t];
+        else e = (t * t) >> 8;
         st.x[i] = st.fx[i] + (((st.tx[i] - st.fx[i]) * e) >> 8);
         st.y[i] = st.fy[i] + (((st.ty[i] - st.fy[i]) * e) >> 8);
         st.a[i] = st.fa[i] + (((st.ta[i] - st.fa[i]) * e) >> 8);
@@ -495,7 +508,7 @@ function glowStick(st, i, peak, ag) {
   let fa = 0;
   if (ph === 1 && st.age[i] < FLASH_US) {
     const q = 256 - Math.floor((st.age[i] * 256) / FLASH_US);
-    fa = (((q * q) >> 8) * 300) >> 8;
+    fa = (((q * q) >> 8) * 420) >> 8;
   }
   st.lit[i] = g0 > 0 || fa > 0 ? 1 : 0;
   if (!st.lit[i]) return;
@@ -514,8 +527,8 @@ function glowStick(st, i, peak, ag) {
     fr = fr < 0 ? 0 : fr > 384 ? 256 : (fr * 171) >> 8;
     const sv = 256 - ((A * nzv) >> 8);
     const g = (((g0 * fr) >> 8) * sv) >> 8;
-    const wd = 640 - dist;
-    const w = (wd > 0 ? (fa * wd) / 640 | 0 : 0) + (g > 220 ? g - 220 : 0);
+    const wd = 896 - dist;
+    const w = (wd > 0 ? (fa * wd) / 896 | 0 : 0) + (g > 220 ? g - 220 : 0);
     st.CR[base + b] = ((dy[0] * g) >> 8) + w;
     st.CG[base + b] = ((dy[1] * g) >> 8) + w;
     st.CB[base + b] = ((dy[2] * g) >> 8) + w;
