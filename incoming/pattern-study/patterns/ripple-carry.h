@@ -67,7 +67,8 @@ constexpr int32_t TOPV = 256, LOWV = 256, RAILV = 358;
 constexpr int32_t LIFTT = 40;
 constexpr int32_t GATE = 10;
 constexpr int32_t AACC = 900;
-constexpr int32_t AMIN = 400;
+constexpr int32_t AMIN = 1800;
+constexpr int32_t BMAX = 6;
 constexpr int32_t GD = 3;
 constexpr int32_t HW = 192;
 constexpr int32_t PNB[5] = {5, 6, 8, 10, 12};
@@ -95,8 +96,8 @@ static uint32_t rs = 1;
 static int32_t T = 0, GT = 0;
 static int32_t np = 10, wa = 256, ps = 2, nb = 8, A = 61, E = 92, p16 = 1664, thr = 16384;
 
-static int32_t TB[NT], TA[NT], TV[NT], TT[NT], TM[NT], TC[NT], TD[NT], TDB[NT], TDR[NT], TR[NT], TF[NT], TPX[NT],
-    TPY[NT], THL[NT];
+static int32_t TB[NT], TA[NT], TV[NT], TT[NT], TM[NT], TC[NT], TD[NT], TDB[NT], TDR[NT], TR[NT], TF[NT], TK[NT],
+    TPX[NT], TPY[NT], THL[NT];
 static int32_t LK[NLK], LA[NLK];
 static int32_t MM[NM], MX[NM], MY[NM], MV[NM], MS[NM], ML[NM], MUX[NM], MUY[NM], MX0[NM], MY0[NM], MX1[NM], MY1[NM],
     MK[NM], MT[NM], MSD[NM], MRR[NM], MRV[NM], MTM[NM];
@@ -221,15 +222,16 @@ static void first() {
 }
 
 static inline bool idle(int t) { return !TM[t] && !TC[t] && !TD[t] && !TR[t]; }
+static inline bool free_(int t) { return !TC[t] && !TD[t] && !TR[t]; }
 
 static bool busy(int t) {
-  if (t < 3) return !idle(t);
+  if (t < 3) return !free_(t);
   const int c = (t - 3) / NBM, i = (t - 3) % NBM;
   int lo = c, hi = c;
   while (lo > 0 && LA[i * 3 + lo - 1]) lo--;
   while (hi < 3 && LA[i * 3 + hi]) hi++;
   for (int k = lo; k <= hi; k++)
-    if (!idle(tg(k, i))) return true;
+    if (!free_(tg(k, i))) return true;
   return false;
 }
 
@@ -240,6 +242,7 @@ static void tip(int t, int32_t nbit, int32_t mis) {
     TB[t] = nbit;
   TT[t] = lean(nbit);
   TM[t] = 1;
+  TK[t] = 0;
 }
 
 static void fall(int m, int32_t x1, int32_t y1, int32_t kind, int32_t tgt) {
@@ -332,7 +335,8 @@ static void toggles() {
         if ((TA[t] - TT[t]) * sg > 0) {
           TA[t] = TT[t];
           TV[t] = -((TV[t] * E) >> 8);
-          if (TV[t] < AMIN && TV[t] > -AMIN) {
+          TK[t]++;
+          if ((TV[t] < AMIN && TV[t] > -AMIN) || TK[t] >= BMAX) {
             TV[t] = 0;
             TM[t] = 0;
           }
@@ -345,6 +349,7 @@ static void toggles() {
         TR[t] = 0;
         TT[t] = lean(TB[t]);
         TM[t] = 1;
+        TK[t] = 0;
       } else {
         TA[t] = TT[t] = lean(TB[t]);
       }
@@ -471,7 +476,7 @@ static void gate() {
   for (int m = 0; m < NM; m++)
     if (MM[m] == LOW && (f < 0 || MX[m] < MX[f])) f = m;
   if (f < 0 || MX[f] > GATEX + 64) return;
-  if (!idle(0)) return;
+  if (!free_(0)) return;
   for (int m = 0; m < NM; m++) {
     const int32_t md = MM[m];
     if (MT[m] == 0 && (md == WAIT || md == RIDE || (md == FALL && MK[m] == FT_TOG))) return;
@@ -515,8 +520,8 @@ static void reset() {
   GT = 0;
   rs = 1;
   for (int t = 0; t < NT; t++)
-    TB[t] = TA[t] = TV[t] = TT[t] = TM[t] = TC[t] = TD[t] = TDB[t] = TDR[t] = TR[t] = TF[t] = TPX[t] = TPY[t] =
-        THL[t] = 0;
+    TB[t] = TA[t] = TV[t] = TT[t] = TM[t] = TC[t] = TD[t] = TDB[t] = TDR[t] = TR[t] = TF[t] = TK[t] = TPX[t] =
+        TPY[t] = THL[t] = 0;
   for (int l = 0; l < NLK; l++) LK[l] = LA[l] = 0;
   for (int m = 0; m < NM; m++)
     MM[m] = MX[m] = MY[m] = MV[m] = MS[m] = ML[m] = MUX[m] = MUY[m] = MX0[m] = MY0[m] = MX1[m] = MY1[m] = MK[m] =

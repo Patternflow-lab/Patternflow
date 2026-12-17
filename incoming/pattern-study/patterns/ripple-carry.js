@@ -49,7 +49,8 @@ const TOPV = 256, LOWV = 256, RAILV = 358;
 const LIFTT = 40; // ticks a marble spends out of sight going back up
 const GATE = 10; // ticks the gate stays shut after it lets a marble go
 const AACC = 900; // a tipping toggle's angular push, Q8 of a 1024th of a turn per tick
-const AMIN = 400;
+const AMIN = 1800; // a bounce slower than two pushes ends: the toggle lies on its stop
+const BMAX = 6; // and so does the sixth bounce, whatever its speed
 const GD = 3; // ticks a turn takes to pass along a rod
 const HW = 192; // half the width of a toggle's bar, 0.75 px
 const PNB = [5, 6, 8, 10, 12];
@@ -96,7 +97,7 @@ function newState() {
     init: 0, acc: 0, rs: 1, T: 0, GT: 0,
     np: 10, wa: 256, ps: 2, nb: 8, A: 61, E: 92, p16: 1664, thr: 16384,
     TB: I(NT), TA: I(NT), TV: I(NT), TT: I(NT), TM: I(NT), TC: I(NT), TD: I(NT), TDB: I(NT), TDR: I(NT),
-    TR: I(NT), TF: I(NT), TPX: I(NT), TPY: I(NT), THL: I(NT),
+    TR: I(NT), TF: I(NT), TK: I(NT), TPX: I(NT), TPY: I(NT), THL: I(NT),
     LK: I(NLK), LA: I(NLK),
     MM: I(NM), MX: I(NM), MY: I(NM), MV: I(NM), MS: I(NM), ML: I(NM), MUX: I(NM), MUY: I(NM),
     MX0: I(NM), MY0: I(NM), MX1: I(NM), MY1: I(NM), MK: I(NM), MT: I(NM), MSD: I(NM), MRR: I(NM), MRV: I(NM), MTM: I(NM),
@@ -174,15 +175,19 @@ function first(s) {
 function idle(s, t) {
   return !s.TM[t] && !s.TC[t] && !s.TD[t] && !s.TR[t];
 }
+// a marble can land on a toggle that still rocks, not on one that carries or is about to turn
+function free(s, t) {
+  return !s.TC[t] && !s.TD[t] && !s.TR[t];
+}
 
-// is the toggle, or anything joined to it by a rod, still moving
+// is the toggle, or anything joined to it by a rod, carrying or about to turn
 function busy(s, t) {
-  if (t < 3) return !idle(s, t);
+  if (t < 3) return !free(s, t);
   const c = ((t - 3) / NBM) | 0, i = (t - 3) % NBM;
   let lo = c, hi = c;
   while (lo > 0 && s.LA[i * 3 + lo - 1]) lo--;
   while (hi < 3 && s.LA[i * 3 + hi]) hi++;
-  for (let k = lo; k <= hi; k++) if (!idle(s, tg(k, i))) return true;
+  for (let k = lo; k <= hi; k++) if (!free(s, tg(k, i))) return true;
   return false;
 }
 
@@ -191,6 +196,7 @@ function tip(s, t, nb, mis) {
   else s.TB[t] = nb;
   s.TT[t] = lean(s, nb);
   s.TM[t] = 1;
+  s.TK[t] = 0;
 }
 
 function fall(s, m, x1, y1, kind, tgt) {
@@ -270,7 +276,8 @@ function toggles(s) {
         if ((s.TA[t] - s.TT[t]) * sg > 0) {
           s.TA[t] = s.TT[t];
           s.TV[t] = -((s.TV[t] * s.E) >> 8);
-          if (s.TV[t] < AMIN && s.TV[t] > -AMIN) { s.TV[t] = 0; s.TM[t] = 0; }
+          s.TK[t]++;
+          if ((s.TV[t] < AMIN && s.TV[t] > -AMIN) || s.TK[t] >= BMAX) { s.TV[t] = 0; s.TM[t] = 0; }
         }
       }
     }
@@ -281,6 +288,7 @@ function toggles(s) {
         s.TR[t] = 0;
         s.TT[t] = lean(s, s.TB[t]);
         s.TM[t] = 1;
+        s.TK[t] = 0;
       } else {
         s.TA[t] = s.TT[t] = lean(s, s.TB[t]);
       }
@@ -373,7 +381,7 @@ function gate(s) {
   let f = -1;
   for (let m = 0; m < NM; m++) if (s.MM[m] === LOW && (f < 0 || s.MX[m] < s.MX[f])) f = m;
   if (f < 0 || s.MX[f] > GATEX + 64) return;
-  if (!idle(s, 0)) return;
+  if (!free(s, 0)) return;
   for (let m = 0; m < NM; m++) {
     const md = s.MM[m];
     if (s.MT[m] === 0 && (md === WAIT || md === RIDE || (md === FALL && s.MK[m] === FT_TOG))) return;
