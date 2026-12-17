@@ -12,15 +12,18 @@
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. A tick walks at most eight stalks of
 // fourteen buds each through their states and places each flower, and steers
-// three moths. A frame lays the sky a column at a time, then each stalk far
-// to near: the stem a row at a time, and each leaf, bract, pod, bud, tube and
-// sepal as a blade, which is two multiplies for the place along it and one
-// table read for its width an LED. A flower first works out its outline in
-// 128 directions, then each LED inside its box is an atan from a table, one
-// multiply against the outline and a square root from a table, and its halo
-// another multiply and two reads. The light is summed in a 64 x 128 x 3 int16
-// buffer that setup() takes from PFMem, 48 KB. No libm call runs after setup()
-// and nothing is allocated after it.
+// three moths. A frame copies the sky, which is laid again only when the phase
+// of the night moves on, then draws each stalk far to near: the stem a row at
+// a time, and each leaf, bract, pod, bud, tube and sepal as a blade, which
+// steps two sums along each row and reads one table for its width an LED. A
+// flower's outline is 17 values, or 128 directions while it wilts; each LED
+// inside the petals' reach is an atan from a table, one multiply against the
+// outline and a square root from a table, and each LED of the halo another
+// multiply and two reads. A spike holds two to four flowers at a time, so the
+// panel holds sixteen open at most. The halo's added light saturates at 255,
+// so the light is summed in a 64 x 128 x 3 byte buffer, and the sky is kept in
+// a second; setup() takes both from PFMem, 24 KB each. No libm call runs after
+// setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
