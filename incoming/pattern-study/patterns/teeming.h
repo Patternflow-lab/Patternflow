@@ -730,54 +730,75 @@ static void flash(const uint16_t* sp, int32_t y, int32_t clock) {
   }
 }
 
-static void ladle(int32_t px, int32_t py, int32_t tk, bool pouring, int mir) {
+static void ladle(int32_t px, int32_t py, int32_t tk, bool full, bool pouring, int mir) {
   const int32_t c = LCOS[tk], sn = LSIN[tk];
-  for (int32_t y = py - 14; y <= py + 14; y++) {
+  for (int32_t y = py - 15; y <= py + 14; y++) {
     if (y < 0 || y >= OA) continue;
     for (int32_t x = mir ? px - 3 : px - 30; x <= (mir ? px + 30 : px + 3); x++) {
       if (x < 0 || x >= W) continue;
       const int32_t dx = mir ? px - x : x - px, dy = y - py;
       const int32_t u = dx * c + dy * sn, v = dy * c - dx * sn;
+      const int32_t uc = u + 2048;
+      const int32_t au = uc < 0 ? -uc : uc;
+      int32_t hw = 2048 - (v * 2) / 12;
+      if (v > 2304) {
+        const int32_t e = v - 2304;
+        hw -= (e * e) >> 10;
+      }
       int32_t r = -1, g = 0, b = 0;
-      if (v >= 0 && v <= 3072) {
-        const int32_t t = (v * 2) / 12, uL = -4096 + t, uR = -t;
-        if (u >= uL && u <= uR) {
-          r = 40;
-          g = 40;
-          b = 46;
-          if (u - uL < 384) {
-            r = 72;
-            g = 72;
-            b = 80;
-          } else if (uR - u < 300 || v > 2800) {
-            r = 24;
-            g = 24;
-            b = 28;
-          }
-          if (v < 384) {
-            r = 92;
-            g = 92;
-            b = 100;
-          }
-          if (pouring && v < 640 && u > -1536) {
-            const int32_t f = tri(x * 40 + T * 5) >> 2;
+      if (v >= 0 && v <= 3072 && au <= hw) {
+        r = 44;
+        g = 44;
+        b = 50;
+        if (uc < -hw + 640) {
+          r = 76;
+          g = 76;
+          b = 84;
+        } else if (uc > hw - 384) {
+          r = 26;
+          g = 26;
+          b = 30;
+        }
+        if (v < 320) {
+          if (full && au < hw - 300) {
+            const int32_t f = tri(x * 37 + T * 5) >> 2;
             r = 255;
-            g = 170 + f;
-            b = 60 + f;
+            g = 180 + f;
+            b = 70 + f;
+          } else {
+            r = 104;
+            g = 100;
+            b = 104;
           }
+        } else if (v < 640 && full && au < hw - 300) {
+          r = 170;
+          g = 60;
+          b = 14;
         }
       }
-      if (r < 0 && u >= -8192 && u < -4096 && v >= 1024 && v <= 1408) {
-        r = 62;
-        g = 50;
-        b = 40;
+      if (r < 0 && u >= -8192 && u < -3840 && v >= 896 && v <= 1536) {
+        r = 66;
+        g = 54;
+        b = 44;
+        if (v < 1100) {
+          r = 92;
+          g = 80;
+          b = 66;
+        }
       }
-      if (r < 0 && u >= 0 && u <= 512 && v >= -256 && v <= 128) {
-        r = 92;
-        g = 92;
-        b = 100;
+      if (r < 0 && u >= -128 && u <= 512 && v >= -256 && v <= 192) {
+        r = pouring ? 255 : 104;
+        g = pouring ? 200 : 100;
+        b = pouring ? 110 : 104;
       }
-      if (r >= 0) put(x, y, r, g, b);
+      if (r >= 0) {
+        put(x, y, r, g, b);
+        continue;
+      }
+      if (full && v < 0 && v >= -1024 && au <= hw) {
+        const int32_t a = 1024 + v;
+        add(x, y, (a * 70) >> 10, (a * 26) >> 10, (a * 6) >> 10);
+      }
     }
   }
 }
@@ -893,10 +914,10 @@ void draw() {
   const bool pouring = (ph == POUR && pt >= TDOWN) || (ph == HOLD && pt < LAG);
   if (ly > -16) {
     const int mir = tc < 32 ? 1 : 0;
-    ladle(mir ? tc + 1 : tc - 2, 5 + ly, tk, pouring, mir);
+    ladle(mir ? tc + 1 : tc - 2, 6 + ly, tk, ph == POUR || pouring, pouring, mir);
     if (pouring) {
       const int32_t wide = rate < 150 ? 1 : rate < 450 ? 2 : 3;
-      for (int y = 6; y <= OA; y++) {
+      for (int y = 7; y <= OA; y++) {
         const int32_t x0 = (mir ? tc : tc - 1) - (wide >> 1);
         for (int32_t x = x0; x < x0 + wide; x++) hot(x, y, y * 13 - T * 9 + x * 50);
       }
