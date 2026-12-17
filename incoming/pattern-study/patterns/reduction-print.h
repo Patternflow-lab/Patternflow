@@ -11,13 +11,16 @@
 //
 // Cost. Everything is integer, and every table is built from integers so the
 // JavaScript builds the same ones. The print is kept as one byte per LED, a
-// bit for each colour that LED took, read through a 256-entry colour table
-// built for the run of inks. A frame reads that byte and its four neighbours
-// for the relief, one lamp table and, while a colour is rubbed or pulled, a
-// second table entry. The block's plan and the bytes are worked out again
-// only when a new print starts or a knob moves.
+// bit for each colour that LED took, read through two 256-entry colour
+// tables, one for each end of the blend roll. The print as it lies, with its
+// relief and the paper's grain, is kept as three bytes per LED and built
+// again only when a colour lands, a knob moves or the lamp crosses a step.
+// A frame reads those bytes, one lamp table and, while a colour is rubbed or
+// pulled, two more table entries. The block's plan and the bit bytes are
+// worked out again only when a new print starts or a knob moves.
 // No libm call runs after setup(), nothing is allocated after it, and the
-// plan, the bytes, the gouge noise and the lifted print come from PFMem.
+// plan, the bytes, the kept print, the gouge noise and the lifted print come
+// from PFMem, 72 KB in all.
 
 #pragma once
 #include <Arduino.h>
