@@ -537,6 +537,7 @@ static void segment(int32_t t, int32_t i, int32_t R) {
   const int32_t tw = (TW[t] + i * TG[t]) & 65535;
   const int32_t back = row[t];
   const bool seam = i % 3 == 0;
+  const int32_t sb = ds << 8;
   const int32_t sega = (seg + ext + 1) << 12, rs = r << 12;
   const int32_t dxe = x1 - x0, dye = y1 - y0;
   const int32_t ax = ux << 8, sx = -uy << 8;
@@ -599,12 +600,9 @@ static void segment(int32_t t, int32_t i, int32_t R) {
       int32_t dn = (as * inv) >> 8;
       if (dn > 255) dn = 255;
       const int32_t pix = y * W + x;
-      const int32_t dv = DB[pix];
-      if (dn >= ((dv >> 8) == ds ? (dv & 255) : 255)) continue;
-      DB[pix] = (uint16_t)((ds << 8) | dn);
-      int32_t si = 16 + ((side * inv) >> 12);
-      if (si < 0) si = 0;
-      if (si > 32) si = 32;
+      if ((uint32_t)((int32_t)DB[pix] - sb) <= (uint32_t)dn) continue;
+      DB[pix] = (uint16_t)(sb | dn);
+      const int32_t si = side < 0 ? 16 - (dn >> 4) : 16 + (dn >> 4);
       const int32_t sh = SH[pq * 33 + si];
       int32_t l = sh & 255;
       int32_t g = sh >> 8;
@@ -638,7 +636,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int32_t i = 0; i < W * H * 3; i++) FB[i] = BG[i];
+  memcpy(FB, BG, (size_t)W * H * 3);
   for (int32_t t = 0; t < n; t++) {
     if (++ds > 255) {
       for (int32_t i = 0; i < W * H; i++) DB[i] = 0;

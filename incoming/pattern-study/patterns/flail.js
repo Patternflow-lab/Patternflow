@@ -523,7 +523,7 @@ function segment(s, t, i, R) {
   const tw = (s.TW[t] + i * s.TG[t]) & 65535;
   const back = s.row[t];
   const seam = i % 3 === 0;
-  const FB = s.FB, DB = s.DB, st = s.ds;
+  const FB = s.FB, DB = s.DB, sb = s.ds << 8;
   const sega = (seg + ext + 1) << 12, rs = r << 12; // the tests on the sums before the shift
   const dxe = x1 - x0, dye = y1 - y0;
   const ax = ux << 8, sx = -uy << 8; // what the sums gain an LED to the right
@@ -581,12 +581,10 @@ function segment(s, t, i, R) {
       let dn = (as * inv) >> 8;
       if (dn > 255) dn = 255;
       const pix = y * W + x;
-      const dv = DB[pix];
-      if (dn >= (dv >> 8 === st ? dv & 255 : 255)) continue;
-      DB[pix] = (st << 8) | dn;
-      let si = 16 + ((side * inv) >> 12);
-      if (si < 0) si = 0;
-      if (si > 32) si = 32;
+      // a mark of another tube is below the stamp and reads huge as unsigned
+      if ((DB[pix] - sb) >>> 0 <= dn) continue;
+      DB[pix] = sb | dn;
+      const si = side < 0 ? 16 - (dn >> 4) : 16 + (dn >> 4);
       const sh = SH[pq * 33 + si];
       let l = sh & 255;
       let g = sh >> 8;
