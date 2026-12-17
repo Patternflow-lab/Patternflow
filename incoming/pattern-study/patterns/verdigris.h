@@ -69,6 +69,7 @@ constexpr int32_t SFR[5] = {180, 220, 256, 310, 370};
 constexpr int32_t CLW[5] = {1400, 700, 380, 220, 140};
 constexpr int32_t NCL = 3;
 constexpr int32_t CLD = 72;
+constexpr int32_t DSAT = 56;
 constexpr int32_t KP[11] = {0, 10, 24, 44, 70, 104, 136, 164, 190, 220, 255};
 constexpr int32_t KN[33] = {240, 132, 88, 226, 112, 72, 196, 88, 54, 150, 66, 42, 100, 50, 36, 62, 40, 34, 50, 46, 38, 50, 70, 54, 56, 108, 86, 70, 142, 116, 98, 172, 146};
 constexpr int32_t KC[33] = {236, 128, 84, 214, 102, 66, 170, 76, 48, 118, 54, 36, 72, 40, 30, 44, 30, 26, 38, 32, 28, 42, 48, 36, 58, 76, 54, 76, 104, 76, 102, 128, 98};
@@ -179,6 +180,12 @@ static void buildRamp() {
   const int32_t* K = sv < 0 ? KC : KS;
   int32_t kr[33];
   for (int32_t j = 0; j < 33; j++) kr[j] = KN[j] + (((K[j] - KN[j]) * a) >> 8);
+  for (int32_t j = 0; j < 33; j += 3) {
+    const int32_t l = (kr[j] * 77 + kr[j + 1] * 150 + kr[j + 2] * 29) >> 8;
+    kr[j] += ((l - kr[j]) * DSAT) >> 8;
+    kr[j + 1] += ((l - kr[j + 1]) * DSAT) >> 8;
+    kr[j + 2] += ((l - kr[j + 2]) * DSAT) >> 8;
+  }
   for (int32_t j = 0; j < 10; j++) {
     const int32_t p0 = KP[j], p1 = KP[j + 1];
     for (int32_t p = p0; p <= p1; p++) {
