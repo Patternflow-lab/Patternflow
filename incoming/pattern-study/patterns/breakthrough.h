@@ -265,6 +265,47 @@ static inline void look(int j, int32_t w, int32_t k, int32_t& ac, int32_t& best,
   }
 }
 
+static inline int32_t capOf(int32_t k, int L) {
+  const int32_t d = k - lres[L];
+  return d <= 0 ? 256 : d == 1 ? leak1 : d == 2 ? leak2 : 0;
+}
+
+// the neighbour of empty LED i that takes it: of those pushing hardest, one drawn by weight
+// with a hash of the LED and the tick, so the boundary between two lineages that grow side by
+// side wanders the way the sector boundaries of a real colony do
+static int pick(int i, int x, int r0, int rm, int rp, int32_t k, int32_t bcap) {
+  int js[8];
+  int32_t ws[8];
+  int n = 0;
+  js[n] = rp + x; ws[n++] = 5;
+  if (x > 0) { js[n] = r0 + x - 1; ws[n++] = 5; }
+  if (x < W - 1) { js[n] = r0 + x + 1; ws[n++] = 5; }
+  js[n] = rm + x; ws[n++] = 5;
+  if (x > 0) { js[n] = rp + x - 1; ws[n++] = 3; }
+  if (x < W - 1) { js[n] = rp + x + 1; ws[n++] = 3; }
+  if (x > 0) { js[n] = rm + x - 1; ws[n++] = 3; }
+  if (x < W - 1) { js[n] = rm + x + 1; ws[n++] = 3; }
+  int32_t tw = 0;
+  int L = 0;
+  for (int q = 0; q < n; q++) {
+    const int N = own[js[q]];
+    if (N && capOf(k, N) == bcap) {
+      tw += ws[q];
+      L = N;
+    }
+  }
+  int32_t r = (hash8(i, T) * tw) >> 8;
+  for (int q = 0; q < n; q++) {
+    const int N = own[js[q]];
+    if (N && capOf(k, N) == bcap) {
+      r -= ws[q];
+      if (r < 0) return N;
+      L = N;
+    }
+  }
+  return L;
+}
+
 static void step() {
   T++;
   // age one row in eight each tick
@@ -317,7 +358,7 @@ static void step() {
         if (p >= th && nq < QMAX) {
           qi[nq] = i;
           qy[nq] = wy;
-          ql[nq] = (uint8_t)best;
+          ql[nq] = (uint8_t)pick(i, x, r0, rm, rp, k, bcap);
           qm[nq] = 0;
           nq++;
         } else {

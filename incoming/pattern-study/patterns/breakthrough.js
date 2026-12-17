@@ -238,6 +238,40 @@ function first(s) {
 
 const rndi = (s, n) => (((rnd(s) >>> 16) * n) >>> 16);
 
+// the neighbour of empty LED i that takes it: of those pushing hardest, one drawn by weight
+// with a hash of the LED and the tick, so the boundary between two lineages that grow side by
+// side wanders the way the sector boundaries of a real colony do
+function pick(s, i, x, r0, rm, rp, k, bcap) {
+  const OWN = s.OWN, RES = s.RES;
+  let tw = 0, r = -1, L = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let n = 0; n < 8; n++) {
+      let j, w;
+      if (n === 0) { j = rp + x; w = 5; }
+      else if (n === 1) { if (x === 0) continue; j = r0 + x - 1; w = 5; }
+      else if (n === 2) { if (x === W - 1) continue; j = r0 + x + 1; w = 5; }
+      else if (n === 3) { j = rm + x; w = 5; }
+      else if (n === 4) { if (x === 0) continue; j = rp + x - 1; w = 3; }
+      else if (n === 5) { if (x === W - 1) continue; j = rp + x + 1; w = 3; }
+      else if (n === 6) { if (x === 0) continue; j = rm + x - 1; w = 3; }
+      else { if (x === W - 1) continue; j = rm + x + 1; w = 3; }
+      const N = OWN[j];
+      if (!N) continue;
+      const d = k - RES[N];
+      const cap = d <= 0 ? 256 : d === 1 ? s.leak1 : d === 2 ? s.leak2 : 0;
+      if (cap !== bcap) continue;
+      if (pass === 0) tw += w;
+      else {
+        r -= w;
+        if (r < 0) return N;
+      }
+      L = N;
+    }
+    r = (hash8(i, s.T) * tw) >> 8;
+  }
+  return L;
+}
+
 function step(s) {
   s.T++;
   const OWN = s.OWN, AGE = s.AGE, PR = s.PR, NZ = s.NZ, CAND = s.CAND, RES = s.RES;
@@ -301,7 +335,7 @@ function step(s) {
         let p = PR[i] + ((acc * spd) >> 8);
         const th = (THB * (256 + (((NZ[i] - 128) * jit) >> 7))) >> 8;
         if (p >= th && nq < QMAX) {
-          s.QI[nq] = i; s.QY[nq] = wy; s.QL[nq] = best; s.QM[nq] = 0; nq++;
+          s.QI[nq] = i; s.QY[nq] = wy; s.QL[nq] = pick(s, i, x, r0, rm, rp, k, bcap); s.QM[nq] = 0; nq++;
         } else {
           PR[i] = p > 65535 ? 65535 : p;
           CAND[i] = best;
