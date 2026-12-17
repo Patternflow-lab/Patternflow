@@ -97,6 +97,7 @@ static int32_t ord[MAXS];
 static int32_t nOrd = 0;
 static int32_t nSticks = 16, curl = 0, shake = 0, chill = 0;
 static int32_t nextCrack = 0, nextHeap = 0, acc = 0;
+static int32_t deck[10], dk = 10;
 static int32_t init = 0;
 
 
@@ -132,7 +133,16 @@ static void makeStick(int i) {
   on_[i] = 1;
   ph[i] = 0;
   mv[i] = 0;
-  col[i] = PICK[rndi(10)];
+  if (dk >= 10) {
+    for (int k = 0; k < 10; k++) deck[k] = PICK[k];
+    for (int k = 9; k > 0; k--) {
+      const int32_t j = rndi(k + 1), t = deck[k];
+      deck[k] = deck[j];
+      deck[j] = t;
+    }
+    dk = 0;
+  }
+  col[i] = deck[dk++];
   su[i] = rndi(256);
   sv[i] = rndi(256);
   lv[i] = rndi(256);
@@ -370,6 +380,7 @@ void setup() {
   nOrd = 0;
   nSticks = 16; curl = 0; shake = 0; chill = 0;
   nextCrack = 0; nextHeap = 0; acc = 0;
+  dk = 10;
   dirty = 1; lastCurl = 999;
   for (int i = 0; i < MAXS; i++) { LIT[i] = 0; NS[i] = 0; }
 }
@@ -754,9 +765,9 @@ void draw() {
         int32_t tr = er + (ar >> 1) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
         int32_t tg = eg + (ag2 >> 1) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
         int32_t tb = eb + (ab >> 1) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
-        tr = tr > 255 ? 255 : tr;
-        tg = tg > 255 ? 255 : tg;
-        tb = tb > 255 ? 255 : tb;
+        tr = tr > 253 ? 255 : tr + 2;
+        tg = tg > 253 ? 255 : tg + 2;
+        tb = tb > 252 ? 255 : tb + 3;
         if (at == 255) {
           fr = tr;
           fgg = tg;

@@ -88,6 +88,8 @@ function newState() {
     ord: new Int32Array(MAXS), nOrd: 0,
     n: 16, curl: 0, shake: 0, chill: 0,
     nextCrack: 0, nextHeap: 0, acc: 0,
+    // the dyes come from a shuffled deck of the ten, so no colour runs on for long
+    deck: new Int32Array(10), dk: 10,
     // the picture of the heap: each LED keeps the stick on top and the one just under it, with how
     // far it is from each centre line (squared, Q8 LED squared over 16) and where along each it is
     // (Q8 of 32 bins). It is stamped again only when a stick moves or changes shape
@@ -118,7 +120,16 @@ function makeStick(st, i) {
   st.on[i] = 1;
   st.ph[i] = 0;
   st.mv[i] = 0;
-  st.col[i] = PICK[rndi(10)];
+  if (st.dk >= 10) {
+    for (let k = 0; k < 10; k++) st.deck[k] = PICK[k];
+    for (let k = 9; k > 0; k--) {
+      const j = rndi(k + 1), t = st.deck[k];
+      st.deck[k] = st.deck[j];
+      st.deck[j] = t;
+    }
+    st.dk = 0;
+  }
+  st.col[i] = st.deck[st.dk++];
   st.u[i] = rndi(256);
   st.v[i] = rndi(256);
   st.lv[i] = rndi(256);
@@ -711,9 +722,9 @@ export function draw(display, params) {
         let tr = er + (ar >> 1) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
         let tg = eg + (ag2 >> 1) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
         let tb = eb + (ab >> 1) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
-        tr = tr > 255 ? 255 : tr;
-        tg = tg > 255 ? 255 : tg;
-        tb = tb > 255 ? 255 : tb;
+        tr = tr > 253 ? 255 : tr + 2;
+        tg = tg > 253 ? 255 : tg + 2;
+        tb = tb > 252 ? 255 : tb + 3;
         if (at === 255) {
           fr = tr;
           fgg = tg;
