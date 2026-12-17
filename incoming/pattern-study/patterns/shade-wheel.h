@@ -591,8 +591,9 @@ static void tick() {
     PY[i] += VY[i];
     const int32_t vx = VX[i], vy = VY[i];
     const int32_t v2 = vx * vx + vy * vy;
-    if (v2 > 900) HT[i] = iatan2(vy, vx);
-    else if (st == 0) {
+    if (st != 0) {
+      if (v2 > 900) HT[i] = iatan2(vy, vx);
+    } else {
       // lying in the shade it turns to lie along the shadow, each a little its own way
       int32_t t = (axh + SL[i] * 4) & 65535;
       const int32_t dt = ((t - HD[i] + 32768) & 65535) - 32768;

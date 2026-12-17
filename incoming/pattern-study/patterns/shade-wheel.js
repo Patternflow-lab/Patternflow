@@ -702,8 +702,9 @@ function tick(s) {
     const vx = s.VX[i],
       vy = s.VY[i];
     const v2 = vx * vx + vy * vy;
-    if (v2 > 900) s.HT[i] = iatan2(vy, vx);
-    else if (st === 0) {
+    if (st !== 0) {
+      if (v2 > 900) s.HT[i] = iatan2(vy, vx);
+    } else {
       // lying in the shade it turns to lie along the shadow, each a little its own way
       let t = (s.axh + s.SL[i] * 4) & 65535;
       const dt = ((t - s.HD[i] + 32768) & 65535) - 32768;
