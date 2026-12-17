@@ -797,7 +797,8 @@ static void ground(int32_t row) {
   for (int32_t y = GY[row]; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       const int32_t o = (y * W + x) * 3;
-      int32_t r = 16, g = 10, b = 12;
+      const bool top = y == GY[row];
+      int32_t r = top ? 70 : 38, g = top ? 40 : 22, b = top ? 34 : 20;
       if (hz) {
         r += ((FB[o] - r) * hz) >> 8;
         g += ((FB[o + 1] - g) * hz) >> 8;

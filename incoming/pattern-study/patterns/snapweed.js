@@ -830,7 +830,9 @@ function ground(s, row) {
   for (let y = GY[row]; y < H; y++)
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 3;
-      let r = 16, g = 10, b = 12;
+      // dark earth, the top LED of each bank catching the sky
+      const top = y === GY[row];
+      let r = top ? 70 : 38, g = top ? 40 : 22, b = top ? 34 : 20;
       if (hz) {
         r += ((s.FB[o] - r) * hz) >> 8;
         g += ((s.FB[o + 1] - g) * hz) >> 8;
