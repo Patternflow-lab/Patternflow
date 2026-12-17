@@ -115,6 +115,11 @@ static inline uint32_t rnd() {
 }
 static inline int32_t rndi(int32_t n) { return (int32_t)(((rnd() >> 16) * (uint32_t)n) >> 16); }
 
+// an LED's fixed shade once taken: its grain times the zone it grew in
+static inline int32_t shade(int32_t x, int32_t wy, int32_t t) {
+  return ((216 + (hash8(x, wy) >> 3)) * ZN[(t >> 2) & 15]) >> 8;
+}
+
 static void consts() {
   P2[0] = 65536;
   for (int i = 1; i < 256; i++) P2[i] = (int32_t)(((int64_t)P2[i - 1] * 65714) / 65536);
@@ -238,6 +243,7 @@ static void first() {
       const int i = r0 + x;
       own[i] = (uint8_t)fid[f];
       age[i] = 255;
+      btm[i] = (uint8_t)shade(x, wy, 0);
       lcnt[fid[f]]++;
       emp[wy & 255]--;
     }
@@ -378,7 +384,7 @@ static void step() {
     }
     own[i] = (uint8_t)L;
     age[i] = 0;
-    btm[i] = (uint8_t)((T >> 2) & 255);
+    btm[i] = (uint8_t)shade(i & 63, wy, T);
     pres[i] = 0;
     lcnt[L]++;
     emp[wy & 255]--;
@@ -488,8 +494,7 @@ static void rowColours(int32_t wy, int32_t* out) {
     int32_t r, g, b;
     if (L) {
       const int32_t a = age[i];
-      const int32_t gr = 216 + (hash8(x, wy) >> 3);
-      const int32_t br = (((BRT[a] * gr) >> 8) * ZN[btm[i] & 15]) >> 8;
+      const int32_t br = (BRT[a] * btm[i]) >> 8;
       r = (lr[L] * br) >> 8;
       g = (lg[L] * br) >> 8;
       b = (lb[L] * br) >> 8;
@@ -503,9 +508,11 @@ static void rowColours(int32_t wy, int32_t* out) {
         g = (g * 300) >> 8;
         b = (b * 300) >> 8;
       }
-      r += ((255 - (r > 255 ? 255 : r)) * wb) >> 8;
-      g += ((255 - (g > 255 ? 255 : g)) * wb) >> 8;
-      b += ((255 - (b > 255 ? 255 : b)) * wb) >> 8;
+      if (wb) {
+        r += ((255 - (r > 255 ? 255 : r)) * wb) >> 8;
+        g += ((255 - (g > 255 ? 255 : g)) * wb) >> 8;
+        b += ((255 - (b > 255 ? 255 : b)) * wb) >> 8;
+      }
     } else {
       r = 3;
       g = 4;

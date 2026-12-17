@@ -96,6 +96,8 @@ const BRT = new Int32Array(256);
 // so a fan keeps the outline of every front it had, like the rings of a colony on a dish
 const ZN = new Int32Array(16);
 for (let z = 0; z < 16; z++) ZN[z] = 256 - Math.floor((z * z * 52) / 225);
+// an LED's fixed shade once taken: its grain times the zone it grew in
+const shade = (x, wy, T) => ((216 + (hash8(x, wy) >> 3)) * ZN[(T >> 2) & 15]) >> 8;
 
 function hash8(a, b) {
   let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) >>> 0;
@@ -229,6 +231,7 @@ function first(s) {
       const i = r0 + x;
       s.OWN[i] = fid[f];
       s.AGE[i] = 255;
+      s.BT[i] = shade(x, wy, 0);
       s.CNT[fid[f]]++;
       s.EMP[wy & 255]--;
     }
@@ -352,7 +355,7 @@ function step(s) {
     }
     OWN[i] = L;
     AGE[i] = 0;
-    s.BT[i] = (s.T >> 2) & 255;
+    s.BT[i] = shade(i & 63, wy, s.T);
     PR[i] = 0;
     s.CNT[L]++;
     s.EMP[wy & 255]--;
@@ -430,8 +433,7 @@ function rowColours(s, wy, out) {
     let r, g, b;
     if (L) {
       const a = AGE[i];
-      const gr = 216 + (hash8(x, wy) >> 3);
-      const br = (((BRT[a] * gr) >> 8) * ZN[s.BT[i] & 15]) >> 8;
+      const br = (BRT[a] * s.BT[i]) >> 8;
       r = (s.LR[L] * br) >> 8;
       g = (s.LG[L] * br) >> 8;
       b = (s.LB[L] * br) >> 8;
@@ -445,9 +447,11 @@ function rowColours(s, wy, out) {
         g = (g * 300) >> 8;
         b = (b * 300) >> 8;
       }
-      r += ((255 - (r > 255 ? 255 : r)) * wb) >> 8;
-      g += ((255 - (g > 255 ? 255 : g)) * wb) >> 8;
-      b += ((255 - (b > 255 ? 255 : b)) * wb) >> 8;
+      if (wb) {
+        r += ((255 - (r > 255 ? 255 : r)) * wb) >> 8;
+        g += ((255 - (g > 255 ? 255 : g)) * wb) >> 8;
+        b += ((255 - (b > 255 ? 255 : b)) * wb) >> 8;
+      }
     } else {
       r = 3;
       g = 4;
