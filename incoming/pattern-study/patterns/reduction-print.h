@@ -180,6 +180,19 @@ static void computeF() {
   }
 }
 
+// how much of the block is still standing under colour k of n, out of 1024: the
+// first cuts take wide areas and the last colours keep a few islands, (k/(n+1))^0.6
+static const int16_t QS[64] = {
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 676, 0, 0, 0, 0, 0, 0,
+  0, 530, 803, 0, 0, 0, 0, 0,
+  0, 446, 676, 862, 0, 0, 0, 0,
+  0, 390, 591, 754, 896, 0, 0, 0,
+  0, 349, 530, 676, 803, 918, 0, 0,
+  0, 319, 483, 616, 732, 837, 934, 0,
+  0, 294, 446, 568, 676, 772, 862, 945,
+};
+
 static void computeThr() {
   for (int v = 0; v < 1024; v++) HIST[v] = 0;
   for (int y = BY0; y < BY1; y++)
@@ -188,7 +201,7 @@ static void computeThr() {
   int32_t k = 1, cum = 0;
   for (int v = 0; v < 1024 && k <= nInk; v++) {
     cum += HIST[v];
-    while (k <= nInk && cum * (nInk + 1) >= total * k) { thr[k] = v; k++; }
+    while (k <= nInk && cum * 1024 >= total * QS[nInk * 8 + k]) { thr[k] = v; k++; }
   }
   while (k <= nInk) { thr[k] = 1023; k++; }
 }
@@ -198,10 +211,10 @@ static void computeMask() {
   const int32_t amp = 8 + ((g * 120) >> 9);
   const int32_t sc = 448 - ((g * 320) >> 9);
   const int32_t cw = 30 + ((g * 150) >> 9);
-  const int32_t fleck = 220 - ((g * 50) >> 9);
+  const int32_t fleck = 300 - ((g * 100) >> 9);
   const int32_t e1 = c >> 1, e2 = (c - 128) >> 1, e3 = (c - 256) >> 1;
   const int32_t reg = k4 + 256;
-  const int32_t ra = (reg * reg * 3) >> 13;
+  const int32_t ra = (((reg * reg) >> 9) * reg * 3) >> 13;
   int32_t OX[8] = {0}, OY[8] = {0}, RT[8] = {0};
   for (int k = 0; k <= nInk; k++) {
     OX[k] = (odx[k] * ra) >> 8;
@@ -258,7 +271,7 @@ static void buildT() {
 static void buildNT() {
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
-      const int32_t v = tnoise(x, y, 2, ns) * 3 + tnoise(x, y, 1, ns + 7);
+      const int32_t v = tnoise(x, y, 3, ns) * 3 + tnoise(x, y, 2, ns + 7);
       NT[y * W + x] = (uint8_t)(v >> 6);
     }
 }
@@ -379,7 +392,7 @@ void update(float dt, const InputFrame& input) {
     lp1 = (int32_t)(rnd32() & 65535);
     lp2 = (int32_t)(rnd32() & 65535);
     newEdition();
-    Lp = n > 3 ? 3 : n - 1;
+    Lp = n - 1;
     wet = 140;
     phase = PH_REST;
     tt = 0;

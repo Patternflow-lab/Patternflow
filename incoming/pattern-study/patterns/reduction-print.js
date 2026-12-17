@@ -170,6 +170,19 @@ function computeF(s) {
 }
 
 // the level each colour is cut back to: colour k keeps the top (n + 1 - k) / (n + 1) of the block
+// how much of the block is still standing under colour k of n, out of 1024: the
+// first cuts take wide areas and the last colours keep a few islands, (k/(n+1))^0.6
+const QS = [
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 676, 0, 0, 0, 0, 0, 0,
+  0, 530, 803, 0, 0, 0, 0, 0,
+  0, 446, 676, 862, 0, 0, 0, 0,
+  0, 390, 591, 754, 896, 0, 0, 0,
+  0, 349, 530, 676, 803, 918, 0, 0,
+  0, 319, 483, 616, 732, 837, 934, 0,
+  0, 294, 446, 568, 676, 772, 862, 945,
+];
+
 function computeThr(s) {
   const Hh = s.HIST;
   Hh.fill(0);
@@ -178,7 +191,7 @@ function computeThr(s) {
   let k = 1, cum = 0;
   for (let v = 0; v < 1024 && k <= s.n; v++) {
     cum += Hh[v];
-    while (k <= s.n && cum * (s.n + 1) >= total * k) { s.thr[k] = v; k++; }
+    while (k <= s.n && cum * 1024 >= total * QS[s.n * 8 + k]) { s.thr[k] = v; k++; }
   }
   while (k <= s.n) { s.thr[k] = 1023; k++; }
 }
@@ -189,11 +202,11 @@ function computeMask(s) {
   const amp = 8 + ((g * 120) >> 9);
   const sc = 448 - ((g * 320) >> 9);
   const cw = 30 + ((g * 150) >> 9);
-  const fleck = 220 - ((g * 50) >> 9);
+  const fleck = 300 - ((g * 100) >> 9);
   // a fine tool leaves ridges of uncut lino echoing each edge, the first nearly whole
   const e1 = c >> 1, e2 = (c - 128) >> 1, e3 = (c - 256) >> 1;
   const reg = s.k4 + 256;
-  const ra = (reg * reg * 3) >> 13; // Q4
+  const ra = (((reg * reg) >> 9) * reg * 3) >> 13; // Q4
   const OX = [0, 0, 0, 0, 0, 0, 0, 0], OY = [0, 0, 0, 0, 0, 0, 0, 0], RT = [0, 0, 0, 0, 0, 0, 0, 0];
   for (let k = 0; k <= s.n; k++) {
     OX[k] = (s.odx[k] * ra) >> 8;
@@ -253,7 +266,7 @@ function buildT(s) {
 function buildNT(s) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const v = tnoise(x, y, 2, s.ns) * 3 + tnoise(x, y, 1, s.ns + 7);
+      const v = tnoise(x, y, 3, s.ns) * 3 + tnoise(x, y, 2, s.ns + 7);
       s.NT[y * W + x] = v >> 6;
     }
   }
@@ -358,8 +371,8 @@ export function update(dt, input, params) {
     s.lp1 = rnd32() & 65535;
     s.lp2 = rnd32() & 65535;
     newEdition(s);
-    // the opening: three colours down, the third still wet, the fourth about to be rubbed
-    s.L = n > 3 ? 3 : n - 1;
+    // the opening: all but the last colour down, the last but one still wet
+    s.L = n - 1;
     s.wet = 140;
     s.phase = PH_REST;
     s.t = 0;
