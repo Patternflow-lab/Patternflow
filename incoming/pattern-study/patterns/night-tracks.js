@@ -124,6 +124,9 @@ function newState() {
     B: new Int32Array(PW * PH), HB: new Int32Array(PW * PH), D: new Int32Array(NPX),
     UP: new Int32Array(W), CU: new Int32Array(W),
     FR: new Uint8Array(NPX), FG: new Uint8Array(NPX), FB: new Uint8Array(NPX),
+    // the crystals that catch the moon, one in about 170 LEDs, each facing its own way; they move
+    // whenever a good fall of new snow has covered the last ones
+    SPK: new Uint16Array(NPX), sgen: -1,
   };
 }
 
@@ -451,12 +454,12 @@ function tick(s, warm) {
     s.spawnT = 4 + rndi(30);
   }
   for (let k = 0; k < NA; k++) if (s.al[k]) step(s, k);
-  // the snow fills the prints fifteen times a second and rounds them off twice a second; while the
+  // the snow fills the prints seven times a second and rounds them off twice a second; while the
   // field warms up it does both at the slower pace
   if ((s.now & 15) === 0) {
     const kd = 1 + (((s.rate * s.squal) >> 8) >> 6);
     settle(s, kd > 32 ? 32 : kd);
-  } else if (!warm && (s.now & 1) === 0) settle(s, 0);
+  } else if (!warm && (s.now & 3) === 0) settle(s, 0);
   // flakes fall past the eye toward the snow
   for (let f = 0; f < NF; f++) {
     if (s.fl[f] <= 0) {
@@ -501,10 +504,10 @@ export function draw(display, params) {
     const r = (y + PAD) * PW + PAD;
     for (let x = 0; x < W; x++) HB[r + x] = B[r + x] - D[y * W + x];
   }
-  // the moon: Moon sets how high, and it wanders slowly round in azimuth
+  // the moon: Moon sets how high, and it wanders slowly round in azimuth, a step every two seconds
   const k4 = s.k4;
   const el = k4 <= 0 ? 63 + ((k4 * 43) >> 8) : 63 + ((k4 * 113) >> 8);
-  const t = s.now;
+  const t = s.now & ~63;
   const az = (640 + ((sinq((t * 3) >> 6) * 56) >> 14) + ((sinq((t * 7) >> 7) * 22) >> 14)) & 1023;
   const ce = cosq(el), se = sinq(el);
   const Lx = (((ce * cosq(az)) >> 14) * 256) >> 14, Ly = (((ce * sinq(az)) >> 14) * 256) >> 14, Lz = (se * 256) >> 14;
@@ -522,6 +525,19 @@ export function draw(display, params) {
     RISE[k] = (k + 1) * tanE;
   }
   const gen = s.S >> 20;
+  const SPK = s.SPK;
+  if (gen !== s.sgen) {
+    s.sgen = gen;
+    const gm = Math.imul(gen, 0x9e3779b1);
+    for (let y = 0, p = 0; y < H; y++)
+      for (let x = 0; x < W; x++, p++) {
+        const hv = hash((x * 131 + y * 7919) ^ gm);
+        SPK[p] = (hv & 511) < 3 ? 1 + ((hv >>> 9) & 1023) : 0;
+      }
+  }
+  // with the moon high, the snow's own swells are too gentle to throw a shadow: only the prints and
+  // the rims round them can, and no print is so wide that its shadow runs more than four LEDs
+  const deepOnly = tanE > 96 ? 1 : 0, steps = deepOnly ? 4 : 6;
   const FR = s.FR, FG = s.FG, FB = s.FB;
   for (let y = 0; y < H; y++) {
     const r = (y + PAD) * PW + PAD;
@@ -534,27 +550,28 @@ export function draw(display, params) {
       let lam = ((((-sx * Lx - sy * Ly) >> 9) + Lz) * INVN[m]) >> 8;
       if (lam < 0) lam = 0;
       // cast shadow: anything toward the moon standing higher than the moon's line
-      let ex = 0;
-      for (let k = 0; k < 6; k++) {
-        const e2 = HB[i + OFF[k]] - h - RISE[k];
-        if (e2 > ex) ex = e2;
+      const dd = D[y * W + x];
+      let sh = 0;
+      if (dd !== 0 || !deepOnly) {
+        let ex = 0;
+        for (let k = 0; k < steps && ex < 64; k++) {
+          const e2 = HB[i + OFF[k]] - h - RISE[k];
+          if (e2 > ex) ex = e2;
+        }
+        sh = ex * 4;
+        if (sh > 256) sh = 256;
       }
-      let sh = ex * 4;
-      if (sh > 256) sh = 256;
       // a wall turned full to the moon would burn white: ease it in over a soft knee
       let mo = (lam * expo) >> 8;
       if (mo > 176) mo = 176 + ((mo - 176) >> 2);
       mo = (mo * (256 - sh)) >> 8;
       // sky fills what the moon does not reach, less of it deep in a print
-      const dd = D[y * W + x];
       const sky = 256 - (dd > 0 ? (dd > 480 ? 96 : idiv(dd, 5)) : 0);
       let R = (20 * sky + mr * mo) >> 8, G = (40 * sky + mg * mo) >> 8, Bc = (96 * sky + mb * mo) >> 8;
       // a crystal now and then catches the moon
-      if (sh < 64 && dd < 40) {
-        const hv = hash((x * 131 + y * 7919) ^ Math.imul(gen, 0x9e3779b1));
-        if ((hv & 511) < 3 && ((((hv >>> 9) & 1023) - az) & 1023) < 80) { R += 70; G += 70; Bc += 60; }
-      }
       const p = y * W + x;
+      const sk = SPK[p];
+      if (sk !== 0 && sh < 64 && dd < 40 && ((sk - 1 - az) & 1023) < 80) { R += 70; G += 70; Bc += 60; }
       FR[p] = R > 255 ? 255 : R; FG[p] = G > 255 ? 255 : G; FB[p] = Bc > 255 ? 255 : Bc;
     }
   }
