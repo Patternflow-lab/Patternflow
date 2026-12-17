@@ -47,15 +47,15 @@ constexpr int NM = 24;
 constexpr int NLK = 3 * NBM;
 constexpr int WARM = 3600;
 
-constexpr int32_t CX[4] = {8 << 8, 24 << 8, 40 << 8, 56 << 8};
-constexpr int32_t TRX[3] = {32 << 8, 16 << 8, 48 << 8};
+constexpr int32_t CX[4] = {2432, 6272, 10112, 13952};
+constexpr int32_t TRX[3] = {32 << 8, 17 << 8, 47 << 8};
 constexpr int32_t TRY[3] = {17 << 8, 27 << 8, 27 << 8};
 constexpr int32_t TRHL = 1152;
 constexpr int32_t Y0 = 38 << 8, Y1 = 112 << 8;
 constexpr int32_t RN = 730;
 constexpr int32_t TOPY = 640;
 constexpr int32_t LOWY = 2432;
-constexpr int32_t ENTX = -768;
+constexpr int32_t LX = 0;
 constexpr int32_t UEND = 15744;
 constexpr int32_t GATEX = 37 << 8;
 constexpr int32_t RAILY = 30848;
@@ -64,7 +64,7 @@ constexpr int32_t SP = 1178;
 constexpr int32_t G = 20, VMAX = 704, V0 = 96;
 constexpr int32_t RACC = 10;
 constexpr int32_t TOPV = 256, LOWV = 256, RAILV = 358;
-constexpr int32_t LIFTT = 40;
+constexpr int32_t LV = 192;
 constexpr int32_t GATE = 10;
 constexpr int32_t AACC = 900;
 constexpr int32_t AMIN = 1800;
@@ -100,7 +100,7 @@ static int32_t TB[NT], TA[NT], TV[NT], TT[NT], TM[NT], TC[NT], TD[NT], TDB[NT], 
     TPX[NT], TPY[NT], THL[NT];
 static int32_t LK[NLK], LA[NLK];
 static int32_t MM[NM], MX[NM], MY[NM], MV[NM], MS[NM], ML[NM], MUX[NM], MUY[NM], MX0[NM], MY0[NM], MX1[NM], MY1[NM],
-    MK[NM], MT[NM], MSD[NM], MRR[NM], MRV[NM], MTM[NM];
+    MK[NM], MT[NM], MSD[NM], MRR[NM], MRV[NM];
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -215,10 +215,7 @@ static void first() {
   board();
   lay();
   for (int t = 0; t < NT; t++) TA[t] = TT[t] = lean(TB[t]);
-  for (int m = 0; m < NM; m++) {
-    MM[m] = m < np ? LIFT : OFF;
-    MTM[m] = m * 7;
-  }
+  for (int m = 0; m < NM; m++) MM[m] = OFF;
 }
 
 static inline bool idle(int t) { return !TM[t] && !TC[t] && !TD[t] && !TR[t]; }
@@ -370,31 +367,35 @@ static void sync() {
   }
 }
 
+static bool liftIn() {
+  for (int j = 0; j < NM; j++)
+    if (MM[j] == LIFT && MY[j] > RAILY - SP) return false;
+  return true;
+}
+
 static void marbles() {
   for (int m = 0; m < NM; m++) {
     const int32_t md = MM[m];
     if (md == OFF) {
-      if (m < np) {
+      if (m < np && liftIn()) {
         MM[m] = LIFT;
-        MTM[m] = 0;
+        MX[m] = LX;
+        MY[m] = RAILY;
+        MV[m] = 0;
       }
     } else if (md == LIFT) {
-      if (m >= np) {
-        MM[m] = OFF;
-        continue;
+      int32_t lim = TOPY;
+      for (int j = 0; j < NM; j++) {
+        if (j != m && MM[j] == LIFT && MY[j] < MY[m] && MY[j] + SP > lim) lim = MY[j] + SP;
       }
-      if (MTM[m] > 0) {
-        MTM[m]--;
-        continue;
-      }
-      bool room = true;
-      for (int j = 0; j < NM; j++)
-        if (MM[j] == TOP && MX[j] < ENTX + SP) room = false;
-      if (room) {
-        MM[m] = TOP;
-        MX[m] = ENTX;
-        MY[m] = TOPY;
-        MV[m] = 0;
+      int32_t y = MY[m] - LV;
+      if (y < lim) y = lim;
+      if (y < MY[m]) MY[m] = y;
+      if (MY[m] == TOPY) {
+        bool room = true;
+        for (int j = 0; j < NM; j++)
+          if (MM[j] == TOP && MX[j] < LX + SP) room = false;
+        if (room) MM[m] = TOP;
       }
     } else if (md == TOP) {
       int32_t lim = UEND;
@@ -454,14 +455,18 @@ static void marbles() {
       MY[m] = TPY[t] + ((r * sn) >> 14) - ((RN * c) >> 14);
       if (MRR[m] >= THL[t]) leave(m, t);
     } else if (md == RAIL) {
-      MX[m] -= RAILV;
-      if (MX[m] < ENTX) {
+      int32_t lim = LX;
+      for (int j = 0; j < NM; j++) {
+        if (j != m && MM[j] == RAIL && MX[j] < MX[m] && MX[j] + SP > lim) lim = MX[j] + SP;
+      }
+      int32_t x = MX[m] - RAILV;
+      if (x < lim) x = lim;
+      if (x < MX[m]) MX[m] = x;
+      if (MX[m] == LX) {
         if (m >= np)
           MM[m] = OFF;
-        else {
+        else if (liftIn())
           MM[m] = LIFT;
-          MTM[m] = LIFTT;
-        }
       }
     }
   }
@@ -525,7 +530,7 @@ static void reset() {
   for (int l = 0; l < NLK; l++) LK[l] = LA[l] = 0;
   for (int m = 0; m < NM; m++)
     MM[m] = MX[m] = MY[m] = MV[m] = MS[m] = ML[m] = MUX[m] = MUY[m] = MX0[m] = MY0[m] = MX1[m] = MY1[m] = MK[m] =
-        MT[m] = MSD[m] = MRR[m] = MRV[m] = MTM[m] = 0;
+        MT[m] = MSD[m] = MRR[m] = MRV[m] = 0;
 }
 
 void setup() {
@@ -727,7 +732,7 @@ void draw() {
   }
   for (int m = 0; m < NM; m++) {
     const int32_t md = MM[m];
-    if (md == OFF || md == LIFT) continue;
+    if (md == OFF) continue;
     if (MX[m] < -768 || MX[m] > (W << 8) + 768) continue;
     ball(MX[m], MY[m]);
   }

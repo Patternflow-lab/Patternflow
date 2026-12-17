@@ -29,15 +29,15 @@ const NLK = 3 * NBM; // links between neighbouring columns
 const WARM = 3600; // ticks run before the first frame: a minute
 
 // geometry, Q8 of a pixel
-const CX = [8 << 8, 24 << 8, 40 << 8, 56 << 8];
-const TRX = [32 << 8, 16 << 8, 48 << 8];
+const CX = [2432, 6272, 10112, 13952]; // 9.5, 24.5, 39.5 and 54.5 px
+const TRX = [32 << 8, 17 << 8, 47 << 8];
 const TRY = [17 << 8, 27 << 8, 27 << 8];
 const TRHL = 1152; // half length of a tree toggle, 4.5 px
 const Y0 = 38 << 8, Y1 = 112 << 8; // the first and last toggle of a column
 const RN = 730; // a marble rides 2.85 px above the bar's axis
 const TOPY = 640; // marbles on the upper rail, 2.5 px, rolling right
 const LOWY = 2432; // and on the lower rail under it, 9.5 px, rolling left to the gate
-const ENTX = -768; // where a marble comes back onto the upper rail
+const LX = 0; // the lift up the left edge, half behind the frame
 const UEND = 15744; // the end of the upper rail, 61.5 px, where marbles drop to the lower
 const GATEX = 37 << 8;
 const RAILY = 30848; // marbles on the bottom rail, 120.5 px
@@ -46,7 +46,7 @@ const SP = 1178; // queue spacing, 4.6 px
 const G = 20, VMAX = 704, V0 = 96; // falling, Q8 px a tick
 const RACC = 10; // rolling along a toggle's arm
 const TOPV = 256, LOWV = 256, RAILV = 358;
-const LIFTT = 40; // ticks a marble spends out of sight going back up
+const LV = 192; // the lift climbs 0.75 px a tick
 const GATE = 10; // ticks the gate stays shut after it lets a marble go
 const AACC = 900; // a tipping toggle's angular push, Q8 of a 1024th of a turn per tick
 const AMIN = 1800; // a bounce slower than two pushes ends: the toggle lies on its stop
@@ -100,7 +100,7 @@ function newState() {
     TR: I(NT), TF: I(NT), TK: I(NT), TPX: I(NT), TPY: I(NT), THL: I(NT),
     LK: I(NLK), LA: I(NLK),
     MM: I(NM), MX: I(NM), MY: I(NM), MV: I(NM), MS: I(NM), ML: I(NM), MUX: I(NM), MUY: I(NM),
-    MX0: I(NM), MY0: I(NM), MX1: I(NM), MY1: I(NM), MK: I(NM), MT: I(NM), MSD: I(NM), MRR: I(NM), MRV: I(NM), MTM: I(NM),
+    MX0: I(NM), MY0: I(NM), MX1: I(NM), MY1: I(NM), MK: I(NM), MT: I(NM), MSD: I(NM), MRR: I(NM), MRV: I(NM),
     bg: new Uint8Array(W * H * 3), buf: new Uint8Array(W * H * 3),
   };
 }
@@ -169,7 +169,7 @@ function first(s) {
   board(s);
   lay(s);
   for (let t = 0; t < NT; t++) { s.TA[t] = s.TT[t] = lean(s, s.TB[t]); }
-  for (let m = 0; m < NM; m++) { s.MM[m] = m < s.np ? LIFT : OFF; s.MTM[m] = m * 7; }
+  for (let m = 0; m < NM; m++) s.MM[m] = OFF;
 }
 
 function idle(s, t) {
@@ -310,17 +310,30 @@ function sync(s) {
   }
 }
 
+// is the foot of the lift clear for another marble
+function liftIn(s) {
+  for (let j = 0; j < NM; j++) if (s.MM[j] === LIFT && s.MY[j] > RAILY - SP) return 0;
+  return 1;
+}
+
 function marbles(s) {
   for (let m = 0; m < NM; m++) {
     const md = s.MM[m];
     if (md === OFF) {
-      if (m < s.np) { s.MM[m] = LIFT; s.MTM[m] = 0; }
+      if (m < s.np && liftIn(s)) { s.MM[m] = LIFT; s.MX[m] = LX; s.MY[m] = RAILY; s.MV[m] = 0; }
     } else if (md === LIFT) {
-      if (m >= s.np) { s.MM[m] = OFF; continue; }
-      if (s.MTM[m] > 0) { s.MTM[m]--; continue; }
-      let room = 1;
-      for (let j = 0; j < NM; j++) if (s.MM[j] === TOP && s.MX[j] < ENTX + SP) room = 0;
-      if (room) { s.MM[m] = TOP; s.MX[m] = ENTX; s.MY[m] = TOPY; s.MV[m] = 0; }
+      let lim = TOPY;
+      for (let j = 0; j < NM; j++) {
+        if (j !== m && s.MM[j] === LIFT && s.MY[j] < s.MY[m] && s.MY[j] + SP > lim) lim = s.MY[j] + SP;
+      }
+      let y = s.MY[m] - LV;
+      if (y < lim) y = lim;
+      if (y < s.MY[m]) s.MY[m] = y;
+      if (s.MY[m] === TOPY) {
+        let room = 1;
+        for (let j = 0; j < NM; j++) if (s.MM[j] === TOP && s.MX[j] < LX + SP) room = 0;
+        if (room) s.MM[m] = TOP;
+      }
     } else if (md === TOP) {
       let lim = UEND, low = 1;
       for (let j = 0; j < NM; j++) {
@@ -367,10 +380,16 @@ function marbles(s) {
       s.MY[m] = s.TPY[t] + ((r * sn) >> 14) - ((RN * c) >> 14);
       if (s.MRR[m] >= s.THL[t]) leave(s, m, t);
     } else if (md === RAIL) {
-      s.MX[m] -= RAILV;
-      if (s.MX[m] < ENTX) {
+      let lim = LX;
+      for (let j = 0; j < NM; j++) {
+        if (j !== m && s.MM[j] === RAIL && s.MX[j] < s.MX[m] && s.MX[j] + SP > lim) lim = s.MX[j] + SP;
+      }
+      let x = s.MX[m] - RAILV;
+      if (x < lim) x = lim;
+      if (x < s.MX[m]) s.MX[m] = x;
+      if (s.MX[m] === LX) {
         if (m >= s.np) s.MM[m] = OFF;
-        else { s.MM[m] = LIFT; s.MTM[m] = LIFTT; }
+        else if (liftIn(s)) s.MM[m] = LIFT;
       }
     }
   }
@@ -600,7 +619,7 @@ export function draw(display, params) {
   }
   for (let m = 0; m < NM; m++) {
     const md = s.MM[m];
-    if (md === OFF || md === LIFT) continue;
+    if (md === OFF) continue;
     if (s.MX[m] < -768 || s.MX[m] > (W << 8) + 768) continue;
     ball(buf, s.MX[m], s.MY[m]);
   }
