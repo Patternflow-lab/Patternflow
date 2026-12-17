@@ -30,12 +30,12 @@ const NL = 9; // leaves on a stalk below its flowers
 const NM = 3; // hawk moths at most
 const GY = 123; // the row the stalks stand on
 const HZ = 117; // the horizon's brightest row
-const NLB = 2250; // ticks in a night, on average (75 s)
+const NLB = 1800; // ticks in a night, on average (60 s)
 const OPN = 120; // ticks a bud takes to open
 const FTK = 27; // ticks a spent flower takes to drop
-const GRT = 240; // ticks a young stalk takes to grow
-const FDT = 150; // ticks a spent stalk takes to fade
-const WARM = 2250 + 405; // ticks run before the first frame: a night and a little dusk
+const GRT = 150; // ticks a young stalk takes to grow
+const FDT = 90; // ticks a spent stalk takes to fade
+const WARM = 1800 + 420; // ticks run before the first frame: a night and a little dusk
 
 // node states
 const BUD = 0, OPENING = 1, OPEN = 2, WILTING = 3, FALLING = 4, POD = 5;
@@ -128,15 +128,15 @@ for (let q = 0; q <= 256; q++) {
 // darkness (0 day .. 256 night) and how far the night has gone for a waiting bud (Q8), by the night's phase in 256ths
 const DK = new Int32Array(257), TG = new Int32Array(257);
 for (let p = 0; p <= 256; p++) {
-  DK[p] = p < 77 ? ss8((p * 256) / 77 | 0) : p < 200 ? 256 : p < 236 ? 256 - ss8(((p - 200) * 256) / 36 | 0) : 0;
-  TG[p] = p < 77 ? ((p * 256) / 77) | 0 : p < 200 ? 256 + (((p - 77) * 400) / 123 | 0) : 656;
+  DK[p] = p < 90 ? ss8((p * 256) / 90 | 0) : p < 150 ? 256 : p < 220 ? 256 - ss8(((p - 150) * 256) / 70 | 0) : 0;
+  TG[p] = p < 220 ? ((p * 656) / 220) | 0 : 656;
 }
 // a flower's halo by its distance over its radius (Q8, 0..2.5), Q8
 const HALO = new Int32Array(641);
 for (let u = 0; u <= 640; u++) {
-  const d = u < 200 ? 0 : u - 200; // starts at 0.78 of the radius
-  HALO[u] = ((256 * 1600) / (1600 + ((d * d) >> 4))) | 0;
-  if (u > 560) HALO[u] = (HALO[u] * (640 - u)) >> 6;
+  const d = u < 180 ? 0 : u - 180; // starts at 0.7 of the radius
+  HALO[u] = ((256 * 900) / (900 + ((d * d) >> 4))) | 0;
+  if (u > 448) HALO[u] = u >= 512 ? 0 : (HALO[u] * (512 - u)) >> 6;
 }
 
 function newState() {
@@ -146,11 +146,11 @@ function newState() {
     k1: 0, k3: 0, k4: 15,
     SX: new Int32Array(NS), SXT: new Int32Array(NS), STP: new Int32Array(NS), SLE: new Int32Array(NS), SSC: new Int32Array(NS),
     SST: new Int32Array(NS), SQ: new Int32Array(NS), SF: new Int32Array(NS), SR: new Int32Array(NS), SW1: new Int32Array(NS),
-    SW2: new Int32Array(NS), SV1: new Int32Array(NS), SV2: new Int32Array(NS), SOR: new Int32Array(NS),
+    SW2: new Int32Array(NS), SV1: new Int32Array(NS), SV2: new Int32Array(NS), SOR: new Int32Array(NS), SPH: new Int32Array(NS),
     LV: new Int32Array(NS * NL), LA: new Int32Array(NS * NL), LL: new Int32Array(NS * NL),
     NV: new Int32Array(NS * NN), NSD: new Int32Array(NS * NN), NR: new Int32Array(NS * NN), NZ: new Int32Array(NS * NN),
     NTH: new Int32Array(NS * NN), NST: new Int32Array(NS * NN), NQ: new Int32Array(NS * NN), NA: new Int32Array(NS * NN),
-    NON: new Int32Array(NS * NN), NNOD: new Int32Array(NS * NN),
+    NON: new Int32Array(NS * NN), NNOD: new Int32Array(NS * NN), NOX: new Int32Array(NS * NN), NDZ: new Int32Array(NS * NN),
     MX: new Int32Array(NM), MY: new Int32Array(NM), MVX: new Int32Array(NM), MVY: new Int32Array(NM), MST: new Int32Array(NM),
     MTG: new Int32Array(NM), MTM: new Int32Array(NM), MVS: new Int32Array(NM), MW: new Int32Array(NM),
     FX: new Int32Array(NS * NN), FY: new Int32Array(NS * NN),
@@ -195,6 +195,7 @@ function freshSpike(s, i, grown) {
   s.SV1[i] = 150 + rndi(s, 60);
   s.SV2[i] = 337 + rndi(s, 90);
   s.SOR[i] = rndi(s, 2) ? 1 : -1;
+  s.SPH[i] = rndi(s, 1024);
   for (let l = 0; l < NL; l++) {
     const j = i * NL + l;
     s.LV[j] = 10 + ((l * 120) / NL | 0) + rndi(s, 8);
@@ -205,8 +206,12 @@ function freshSpike(s, i, grown) {
   }
   for (let k = 0; k < NN; k++) {
     const j = i * NN + k;
-    s.NV[j] = 132 + ((k * 120) / NN | 0);
-    s.NSD[j] = ((k * 3 + i) % 2) ? 1 : -1;
+    s.NV[j] = 100 + ((k * 150) / NN | 0);
+    // round the stalk by the golden angle: how far out to the side, and whether in front of it
+    const ang = (k * 391 + s.SPH[i]) & 1023;
+    s.NOX[j] = sin10(ang) >> 6;
+    s.NDZ[j] = cos10(ang) >> 6;
+    s.NSD[j] = s.NOX[j] < 0 ? -1 : 1;
     s.NR[j] = rndi(s, 256);
     s.NZ[j] = 226 + rndi(s, 60);
     s.NTH[j] = rndi(s, 32);
@@ -217,7 +222,7 @@ function freshSpike(s, i, grown) {
     s.NNOD[j] = 0;
   }
   s.SF[i] = 0;
-  s.SR[i] = 1 + rndi(s, 3);
+  s.SR[i] = 3 + rndi(s, 3);
   s.SST[i] = grown ? 1 : 0;
   s.SQ[i] = grown ? 256 : 0;
 }
@@ -245,11 +250,10 @@ function stemX(s, i, v, sw) {
   return s.SX[i] + ((s.SLE[i] * v) >> 8) + ((sw * v2) >> 8);
 }
 
-// how long a flower lives, in ticks
+// how long a flower lives, in ticks: a fifth of a night, half of one, a night and a half
 function lifeOf(s) {
   const k4 = s.k4;
-  const lq = k4 <= 0 ? 154 + ((k4 * 103) >> 8) : 154 + k4;
-  return (NLB * lq) >> 8;
+  return (NLB * (k4 <= 0 ? 128 + ((k4 * 80) >> 8) : 128 + k4)) >> 8;
 }
 function wiltOf(s) {
   return 120 + (((s.k4 + 256) * 360) >> 9);
@@ -257,8 +261,10 @@ function wiltOf(s) {
 // the darkness a bud waits for, on the TG scale
 function thresh(s, r) {
   const k1 = s.k1;
-  const sp = k1 <= 0 ? 12 + (((k1 + 256) * 84) >> 8) : 96 + ((k1 * 400) >> 8);
-  let th = 150 + (((r - 128) * sp) >> 7);
+  // -1: all near the middle of the dusk; 0: from early dusk to late night; 1: wider than the night
+  const c = k1 <= 0 ? 150 + (((k1 + 256) * 180) >> 8) : 330;
+  const sp = k1 <= 0 ? 12 + (((k1 + 256) * 308) >> 8) : 320 + ((k1 * 200) >> 8);
+  let th = c + (((r - 128) * sp) >> 7);
   return th < 4 ? 4 : th > 620 ? 620 : th;
 }
 
@@ -273,7 +279,7 @@ function newNight(s) {
       if (s.NST[j] === BUD) { s.NST[j] = POD; s.NON[j] = s.NC; }
     }
     s.SF[i] += s.SR[i];
-    s.SR[i] = 1 + rndi(s, 3);
+    s.SR[i] = 3 + rndi(s, 3);
   }
 }
 
@@ -283,9 +289,9 @@ function place(s, i, k, sw, top) {
   const v = s.NV[j];
   const y = (GY << 8) - ((((GY << 8) - top) * v) >> 8);
   const x = stemX(s, i, v, sw);
-  const sc = s.SSC[i], sd = s.NSD[j];
-  const r = (1600 * sc * s.NZ[j]) >> 16; // Q8 radius
-  s.FX[j] = x + sd * (((r * 180) >> 8) + ((300 * sc) >> 8));
+  const sc = s.SSC[i];
+  const r = (1400 * sc * s.NZ[j]) >> 16; // Q8 radius
+  s.FX[j] = x + ((s.NOX[j] * (((r * 190) >> 8) + ((300 * sc) >> 8))) >> 8);
   s.FY[j] = y - ((r * 150) >> 8) - ((400 * sc) >> 8);
 }
 
@@ -294,7 +300,7 @@ function moths(s, D) {
   let open = 0;
   for (let i = 0; i < s.n; i++) for (let k = 0; k < NN; k++) if (s.NST[i * NN + k] === OPEN) open++;
   if (s.MT > 0) s.MT--;
-  if (s.MT === 0 && D >= 200 && open > 0) {
+  if (s.MT === 0 && D >= 140 && open > 0) {
     for (let m = 0; m < NM; m++) {
       if (s.MST[m]) continue;
       const left = rndi(s, 2);
@@ -304,11 +310,11 @@ function moths(s, D) {
       s.MVY[m] = 0;
       s.MST[m] = 1;
       s.MTG[m] = -1;
-      s.MVS[m] = 2 + rndi(s, 4);
+      s.MVS[m] = 3 + rndi(s, 6);
       s.MTM[m] = 0;
       break;
     }
-    s.MT = 300 + rndi(s, 600);
+    s.MT = 60 + rndi(s, 150);
   }
   for (let m = 0; m < NM; m++) {
     if (!s.MST[m]) continue;
@@ -429,7 +435,7 @@ function tick(s) {
         if (++s.NQ[j] >= FTK) s.NST[j] = POD;
       }
     }
-    if (s.SST[i] === 1 && s.SF[i] >= NN && !busy) { s.SST[i] = 2; s.SQ[i] = 256; }
+    if (s.SST[i] === 1 && s.SF[i] >= NN) { s.SST[i] = 2; s.SQ[i] = 256; }
   }
   // the flowers' places, which the moths steer by
   for (let i = 0; i < s.n; i++) {
@@ -469,7 +475,7 @@ export function update(dt, input, params) {
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
   const ni = (k2 + 128) >> 8;
-  const n = ni === 0 ? 1 : ni === 1 ? 2 : ni === 2 ? 3 : ni === 3 ? 5 : 8;
+  const n = ni === 0 ? 1 : ni === 1 ? 2 : ni === 2 ? 4 : ni === 3 ? 6 : 8;
   if (!s.init) {
     s.init = 1;
     s.n = n;
@@ -530,14 +536,14 @@ function blade(buf, bx, by, ux, uy, L, wm, prof, r, g, b, a) {
   }
 }
 
-// a corolla at (cx, cy), radius R (Q8), squashed by is (Q8, 256 round), turned by th (128ths), open o and wilted w (Q8)
-function corolla(s, buf, cx, cy, R, is, th, o, w, glow, al, seed) {
+// a corolla at (cx, cy), radius R (Q8), narrowed by ix and squashed by is (Q8, 256 round), turned by th (128ths), open o and wilted w (Q8)
+function corolla(s, buf, cx, cy, R, ix, is, th, o, w, glow, al, seed) {
   if (R < 200 || al <= 0) return;
   const k3 = s.k3;
   const cup = k3 > 0 ? k3 : 0, refl = k3 < 0 ? -k3 : 0;
   // the outline of a petal by its angle from its middle: a notch at the tip, a crease where it meets the next
-  const nd = ((26 + ((refl * 16) >> 8) - ((cup * 18) >> 8)) * o) >> 8;
-  let bd = 205 - ((refl * 70) >> 8) + ((cup * 34) >> 8);
+  const nd = ((40 + ((refl * 24) >> 8) - ((cup * 30) >> 8)) * o) >> 8;
+  let bd = 150 - ((refl * 60) >> 8) + ((cup * 70) >> 8);
   bd = 100 + (((bd - 100) * o) >> 8);
   bd = bd + (((128 - bd) * w) >> 8);
   const EDR = s.EDR, IRE = s.IRE;
@@ -556,8 +562,10 @@ function corolla(s, buf, cx, cy, R, is, th, o, w, glow, al, seed) {
     IRE[a] = r2 > 0 ? ((1 << 24) / (r2 > 16 ? r2 : 16)) | 0 : 1 << 20;
     if (re > rmax) rmax = re;
   }
-  const ext = glow > 0 ? (rmax * 5) >> 1 : rmax + 256;
-  const yext = glow > 0 ? ext : ((ext << 8) / is) | 0;
+  const ext = glow > 0 ? rmax * 2 : rmax + 256;
+  // the goblet: the rim above seen edge-on and squashed, the bowl below drawn out
+  const isu = (is * (256 + ((cup * 300) >> 8))) >> 8, isd = (is * (256 - ((cup * 100) >> 8))) >> 8;
+  const yext = glow > 0 ? ext : ((ext << 8) / (isd < is ? isd : is)) | 0;
   let x0 = (cx - ext) >> 8, x1 = (cx + ext) >> 8, y0 = (cy - yext) >> 8, y1 = (cy + yext) >> 8;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
@@ -573,11 +581,11 @@ function corolla(s, buf, cx, cy, R, is, th, o, w, glow, al, seed) {
   const shade = 256 - ((cup * 120) >> 8);
   for (let y = y0; y <= y1; y++) {
     const dy = (y << 8) + 128 - cy;
-    const ly = (dy * is) >> 12; // Q4
+    const ly = (dy * (dy < 0 ? isu : isd)) >> 12; // Q4
     const dyr = dy >> 4;
     for (let x = x0; x <= x1; x++) {
       const dx = (x << 8) + 128 - cx;
-      const lx = dx >> 4;
+      const lx = (dx * ix) >> 12;
       const r2 = lx * lx + ly * ly;
       const a = bin128(lx, ly);
       let q = (r2 * IRE[a]) >> 16; // the distance over the edge, squared, Q8
@@ -592,12 +600,18 @@ function corolla(s, buf, cx, cy, R, is, th, o, w, glow, al, seed) {
           const ps = ((a - th) & 31) - 16;
           const ap = ps < 0 ? -ps : ps;
           let lr = pr, lg = pg, lb = pb;
-          if (u < 70) {
-            const t = 70 - u;
-            lr -= (t * 50) / 70 | 0; lg -= (t * 10) / 70 | 0; lb -= (t * 40) / 70 | 0;
+          if (u < 100) {
+            // the throat, green-gold
+            const t = 100 - u;
+            lr -= (t * 70) / 100 | 0; lg -= (t * 24) / 100 | 0; lb -= (t * 60) / 100 | 0;
+          } else if (u > 150) {
+            // the rim, paler
+            const t = u - 150;
+            lg += (t * 18) >> 7; lb += (t * 70) >> 7;
           }
           let k = 256;
-          if (ap > 12) k -= (ap - 12) * 14;
+          if (ap > 10) k -= (ap - 10) * 16;
+          if (u > 215) k -= (u - 215) * 2;
           // the trailing half of each petal lies under the next while the twist lasts
           if (o < 256 && ps < 0) k -= ((256 - o) * 60) >> 8;
           if (cup > 0 && ly > 0) {
@@ -618,9 +632,9 @@ function corolla(s, buf, cx, cy, R, is, th, o, w, glow, al, seed) {
       if (glow > 0) {
         const r2g = (dx >> 4) * (dx >> 4) + dyr * dyr;
         let qg = (r2g * IR) >> 16;
-        if (qg >= 1600) continue;
+        if (qg >= 1024) continue;
         const ug = SQT[qg >> 2];
-        if (ug > 640) continue;
+        if (ug >= 512) continue;
         const hv = (HALO[ug] * glow) >> 8;
         buf[o3] += (hv * 220) >> 8;
         buf[o3 + 1] += (hv * 190) >> 8;
@@ -630,28 +644,97 @@ function corolla(s, buf, cx, cy, R, is, th, o, w, glow, al, seed) {
   }
 }
 
+// the flower at node k of stalk i, from the bud's tip as it opens to its own place, and wilting and dropping
+function flower(s, buf, i, k, sc, al, sw, span, D) {
+  const j = i * NN + k;
+  const st = s.NST[j];
+  if (st !== OPENING && st !== OPEN && st !== WILTING && st !== FALLING) return;
+  const v = s.NV[j];
+  const by = (GY << 8) - ((span * v) >> 8);
+  const bx = stemX(s, i, v, sw);
+  const sd = s.NSD[j];
+  let o = 256, w = 0, q = 0;
+  if (st === OPENING) { q = ((s.NQ[j] * 256) / OPN) | 0; o = OPF[q]; }
+  else if (st === WILTING) w = ((s.NQ[j] * 256) / wiltOf(s)) | 0;
+  else if (st === FALLING) w = 256;
+  if (w > 256) w = 256;
+  // the bud's tip, where the corolla comes out of, and the flower's own place
+  const L = (1800 * sc) >> 8;
+  const nx = s.NOX[j];
+  const tipx = bx + ((nx * 120) >> 8) + ((((nx * 70) >> 8) * L) >> 8), tipy = by - 64 - ((246 * L) >> 8);
+  let fx = s.FX[j], fy = s.FY[j];
+  if (s.NNOD[j] > 0) fx += (sd * s.NNOD[j] * 140) >> 8, fy += (s.NNOD[j] * 60) >> 8;
+  fy += (w * 700) >> 8;
+  fx -= (sd * w * 300) >> 8;
+  let cx = tipx + (((fx - tipx) * o) >> 8), cy = tipy + (((fy - tipy) * o) >> 8);
+  let fal = s.NDZ[j] < 0 ? (al * 210) >> 8 : al;
+  if (st === FALLING) {
+    const t = s.NQ[j];
+    cy += (t * t * 9) >> 1;
+    cx += sd * t * 12;
+    fal = (al * (FTK - t) * 9) >> 8;
+  }
+  const cup = s.k3 > 0 ? s.k3 : 0, refl = s.k3 < 0 ? -s.k3 : 0;
+  let R = (1400 * sc * s.NZ[j]) >> 16;
+  R = (R * (256 + ((refl * 90) >> 8) - ((cup * 80) >> 8))) >> 8;
+  R = (R * (64 + ((192 * o) >> 8))) >> 8;
+  R = (R * (256 - ((w * 120) >> 8))) >> 8;
+  // squash: a tall swirl as it comes out, a face-on saucer, a goblet from the side
+  const isF = 280 + ((refl * 16) >> 8);
+  const is = 170 + (((isF - 170) * o) >> 8) + ((w * 60) >> 8);
+  const tw = ((256 - o) * 24 + w * 10) >> 8;
+  // the floral tube from the node up to the flower
+  if (st !== FALLING) {
+    const dx = cx - bx, dy = cy - by;
+    const len = isqrt(dx * dx + dy * dy);
+    if (len > 256) blade(buf, bx, by, ((dx << 8) / len) | 0, ((dy << 8) / len) | 0, len, 64, 3, 40, 54, 22, al);
+  }
+  // the sepals, from hugging the bud to thrown back and hanging under the flower
+  const sep = st === OPENING ? SEPF[q] : 256;
+  if (sep > 0 && st !== FALLING) {
+    const an = 24 + ((sep * 380) >> 8);
+    const sx = cx, sy = cy + ((R * 3) >> 3);
+    for (let e = -1; e <= 1; e += 2) {
+      const a2 = 256 + e * an;
+      blade(buf, sx, sy, cos10(a2) >> 6, -(sin10(a2) >> 6), (R * 7) >> 3, (90 * sc) >> 8, 4, 84, 40, 28, (al * 220) >> 8);
+    }
+  }
+  // a flat star throws its light wide, a goblet keeps it inside
+  let glow = st === FALLING ? 0 : (((o * (256 - w)) >> 8) * (22 + ((D * 22) >> 8))) >> 8;
+  glow = (glow * (256 + ((refl * 160) >> 8) - ((cup * 220) >> 8))) >> 8;
+  // one turned aside is seen narrower
+  const ix = 256 + (((nx < 0 ? -nx : nx) * 110) >> 8);
+  corolla(s, buf, cx, cy, R, ix, is, (s.NTH[j] + tw) & 127, o, w, glow, fal, j * 37);
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const buf = s.buf;
   const p = ((s.PT * 256) / s.NLc) | 0;
   const D = DK[p];
-  // the sky: dusk to night by the darkness, a glow along the horizon
-  const nd = 256 - D;
-  for (let y = 0; y < H; y++) {
-    let r, g, b;
-    if (y <= HZ) {
-      const t = ((y * 256) / HZ) | 0, t2 = (t * t) >> 8, t4 = (t2 * t2) >> 8;
-      r = 2 + ((((12 + ((t2 * 50) >> 8) + ((t4 * 80) >> 8)) * nd) >> 8) + ((t4 * 14 * D) >> 16));
-      g = 3 + ((((20 + ((t2 * 30) >> 8) + ((t4 * 40) >> 8)) * nd) >> 8) + ((t4 * 14 * D) >> 16));
-      b = 9 + ((((50 + ((t2 * 46) >> 8) + ((t4 * 6) >> 8)) * nd) >> 8) + ((t4 * 26 * D) >> 16));
-    } else {
-      const t = ((H - 1 - y) * 256) / (H - 1 - HZ) | 0;
-      r = 2 + (((136 * nd) >> 8) * t >> 8) + ((14 * D * t) >> 16);
-      g = 3 + (((90 * nd) >> 8) * t >> 8) + ((14 * D * t) >> 16);
-      b = 9 + (((56 * nd) >> 8) * t >> 8) + ((26 * D * t) >> 16);
+  // the sky: dusk to night by the darkness, a glow along the horizon, warm after sunset and cool before sunrise;
+  // the twilight that stays low all night walks along the horizon from the sunset side to the sunrise side
+  const L = 256 - D;
+  const wm = p < 110 ? 256 : p < 170 ? 256 - (((p - 110) * 256) / 60 | 0) : p < 220 ? 0 : (((p - 220) * 256) / 36) | 0;
+  const hr = 50 + ((wm * 74) >> 8), hg = 80 - ((wm * 24) >> 8), hb = 86 - ((wm * 44) >> 8);
+  const gx = -16 + ((p * 96) >> 8);
+  const nres = (D * 90) >> 8;
+  for (let x = 0; x < W; x++) {
+    let dx = x - gx;
+    if (dx < 0) dx = -dx;
+    const wx = dx >= 40 ? 0 : 256 - ((dx * 256) / 40 | 0);
+    const gl = ((L * (40 + ((wx * 216) >> 8))) >> 8) + ((nres * wx) >> 8);
+    for (let y = 0; y < H; y++) {
+      let t;
+      if (y <= HZ) t = ((y * 256) / HZ) | 0;
+      else t = (((H - 1 - y) * 256) / (H - 1 - HZ)) | 0;
+      const t2 = (t * t) >> 8, t4 = (t2 * t2) >> 8;
+      const o = (y * W + x) * 3;
+      buf[o] = 2 + ((t2 * 6) >> 8) + ((L * 8) >> 8) + ((((gl * t4) >> 8) * (hr - 8)) >> 8);
+      buf[o + 1] = 3 + ((t2 * 5) >> 8) + ((L * 14) >> 8) + ((((gl * t4) >> 8) * (hg - 14)) >> 8);
+      buf[o + 2] = 9 + ((t2 * 8) >> 8) + ((L * 34) >> 8) + ((((gl * t4) >> 8) * (hb - 34)) >> 8);
     }
-    for (let x = 0; x < W; x++) { const o = (y * W + x) * 3; buf[o] = r; buf[o + 1] = g; buf[o + 2] = b; }
   }
   // the stalks, far ones first
   const order = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -668,6 +751,8 @@ export function draw(display, params) {
     const al = s.SST[i] === 2 ? s.SQ[i] : 256;
     const sw = sway(s, i), top = topOf(s, i);
     const span = (GY << 8) - top;
+    // the flowers on the far side of the stalk
+    for (let k = 0; k < NN; k++) if (s.NDZ[i * NN + k] < 0) flower(s, buf, i, k, sc, al, sw, span, D);
     // the stem
     const sr = 30, sg = 30, sb = 22;
     const ty = top >> 8;
@@ -713,13 +798,13 @@ export function draw(display, params) {
       const bx = stemX(s, i, v, sw);
       const sd = s.NSD[j];
       // the bract under every node
-      blade(buf, bx, by + 128, sd * 220, -130, (900 * sc) >> 8, (170 * sc) >> 8, 0, 18, 28, 14, al);
+      blade(buf, bx, by + 128, sd * 200, -160, (800 * sc) >> 8, (150 * sc) >> 8, 0, 18, 30, 14, al);
       const st = s.NST[j];
       if (st === POD || st === FALLING || st === WILTING) {
         const age = s.NC - s.NON[j];
         const br = age > 3 ? 256 : age * 85;
-        blade(buf, bx + sd * 64, by, sd * 60, -249, (1100 * sc) >> 8, (110 * sc) >> 8, 2,
-          34 + ((br * 22) >> 8), 44 - ((br * 10) >> 8), 18, al);
+        blade(buf, bx + ((s.NOX[j] * 64) >> 8), by, (s.NOX[j] * 40) >> 8, -253, (1100 * sc) >> 8, (150 * sc) >> 8, 2,
+          30 + ((br * 12) >> 8), 46 - ((br * 10) >> 8), 20, al);
       }
       if (st === BUD || (st === OPENING && s.NQ[j] < 100)) {
         // buds: the ripe ones long, those above them shorter toward the tip
@@ -733,71 +818,19 @@ export function draw(display, params) {
         let wm = (230 * sc) >> 8;
         const q = st === OPENING ? ((s.NQ[j] * 256) / OPN) | 0 : 0;
         wm = (wm * (256 + SWL[q])) >> 8;
-        const ux = sd * 100, uy = -236;
+        const ux = (s.NOX[j] * 70) >> 8, uy = -246, ox = bx + ((s.NOX[j] * 120) >> 8);
         const fade = st === OPENING ? (q < 64 ? 256 : 256 - (q - 64) * 7) : 256;
         if (fade > 0) {
-          blade(buf, bx + sd * 120, by - 64, ux, uy, L, wm, 1, 52, 60, 22, (fade * al) >> 8);
+          blade(buf, ox, by - 64, ux, uy, L, wm, 1, 52, 60, 22, (fade * al) >> 8);
           // the red of the sepal tips
-          blade(buf, bx + sd * 120 + ((ux * L * 5) >> 11), by - 64 + ((uy * L * 5) >> 11), ux, uy, (L * 3) >> 3, (wm * 3) >> 2, 1, 80, 34, 26, (fade * al) >> 8);
+          blade(buf, ox + ((ux * L * 5) >> 11), by - 64 + ((uy * L * 5) >> 11), ux, uy, (L * 3) >> 3, (wm * 3) >> 2, 1, 64, 40, 24, (fade * al) >> 8);
           // the lemon seam as the bud swells
           const sm = st === OPENING ? SEAM[q] : (dk >= 0 && dk < s.SR[i] ? ((D * 40) >> 8) : 0);
-          if (sm > 0) blade(buf, bx + sd * 120 + ((ux * L) >> 10), by - 64 + ((uy * L) >> 10), ux, uy, (L * 5) >> 3, 80, 3, 240, 220, 110, (((sm * fade) >> 8) * al) >> 8);
+          if (sm > 0) blade(buf, ox + ((ux * L) >> 10), by - 64 + ((uy * L) >> 10), ux, uy, (L * 5) >> 3, 80, 3, 240, 220, 110, (((sm * fade) >> 8) * al) >> 8);
         }
       }
     }
-    for (let k = 0; k < NN; k++) {
-      const j = i * NN + k;
-      const st = s.NST[j];
-      if (st !== OPENING && st !== OPEN && st !== WILTING && st !== FALLING) continue;
-      const v = s.NV[j];
-      const by = (GY << 8) - ((span * v) >> 8);
-      const bx = stemX(s, i, v, sw);
-      const sd = s.NSD[j];
-      let o = 256, w = 0, q = 0;
-      if (st === OPENING) { q = ((s.NQ[j] * 256) / OPN) | 0; o = OPF[q]; }
-      else if (st === WILTING) w = ((s.NQ[j] * 256) / wiltOf(s)) | 0;
-      else if (st === FALLING) w = 256;
-      if (w > 256) w = 256;
-      // the bud's tip, where the corolla comes out of, and the flower's own place
-      const L = (1800 * sc) >> 8;
-      const tipx = bx + sd * 120 + ((sd * 100 * L) >> 8), tipy = by - 64 - ((236 * L) >> 8);
-      let fx = s.FX[j], fy = s.FY[j];
-      if (s.NNOD[j] > 0) fx += (sd * s.NNOD[j] * 140) >> 8, fy += (s.NNOD[j] * 60) >> 8;
-      fy += (w * 700) >> 8;
-      fx -= (sd * w * 300) >> 8;
-      let cx = tipx + (((fx - tipx) * o) >> 8), cy = tipy + (((fy - tipy) * o) >> 8);
-      let fal = al;
-      if (st === FALLING) {
-        const t = s.NQ[j];
-        cy += (t * t * 9) >> 1;
-        cx += sd * t * 12;
-        fal = (al * (FTK - t) * 9) >> 8;
-      }
-      const cup = s.k3 > 0 ? s.k3 : 0, refl = s.k3 < 0 ? -s.k3 : 0;
-      let R = (1600 * sc * s.NZ[j]) >> 16;
-      R = (R * (256 + ((refl * 30) >> 8) - ((cup * 60) >> 8))) >> 8;
-      R = (R * (64 + ((192 * o) >> 8))) >> 8;
-      R = (R * (256 - ((w * 120) >> 8))) >> 8;
-      // squash: a tall swirl as it comes out, a face-on saucer, a goblet from the side
-      const isF = 280 + ((refl * 16) >> 8) + ((cup * 230) >> 8);
-      const is = 170 + (((isF - 170) * o) >> 8) + ((w * 60) >> 8);
-      const tw = ((256 - o) * 24 + w * 10) >> 8;
-      // the reflexed sepals hang under the open flower
-      const sep = st === OPENING ? SEPF[q] : 256;
-      if (sep > 0 && st !== FALLING) {
-        const base = by - 64 - ((236 * ((L * 3) >> 2)) >> 8);
-        const an = 192 - ((sep * 400) >> 8); // from up and out to hanging down
-        for (let e = -1; e <= 1; e += 2) {
-          const a2 = 256 + e * an;
-          blade(buf, tipx - ((sd * 100 * L) >> 10), base, (cos10(a2 + (e > 0 ? 0 : 0)) * sd) >> 6, -(sin10(a2) >> 6),
-            (700 * sc) >> 8, (90 * sc) >> 8, 4, 84, 40, 28, (al * 220) >> 8);
-        }
-      }
-      // the floral tube from the node to the flower
-      if (o > 128 && st !== FALLING) blade(buf, bx, by, sd * 140, -215, ((cy - by) < 0 ? (by - cy) : 0) + 64, 70, 3, 40, 52, 22, al);
-      const glow = st === FALLING ? 0 : (((o * (256 - w)) >> 8) * (40 + ((D * 26) >> 8))) >> 8;
-      corolla(s, buf, cx, cy, R, is, (s.NTH[j] + tw) & 127, o, w, glow, fal, j * 37);
-    }
+    for (let k = 0; k < NN; k++) if (s.NDZ[i * NN + k] >= 0) flower(s, buf, i, k, sc, al, sw, span, D);
   }
   // the grass along the horizon, in front of the stalks' feet
   for (let x = 0; x < W; x++) {
@@ -833,9 +866,9 @@ export function draw(display, params) {
         if (e >= 256) continue;
         const c = (((256 - e) * wa) >> 8);
         const o = (y * W + x) * 3;
-        buf[o] += ((50 - buf[o]) * c) >> 8;
-        buf[o + 1] += ((46 - buf[o + 1]) * c) >> 8;
-        buf[o + 2] += ((42 - buf[o + 2]) * c) >> 8;
+        buf[o] += ((92 - buf[o]) * c) >> 8;
+        buf[o + 1] += ((82 - buf[o + 1]) * c) >> 8;
+        buf[o + 2] += ((70 - buf[o + 2]) * c) >> 8;
       }
     }
     blade(buf, mx - dir * 400 + (hov ? 0 : 0), my + (hov ? 200 : 0), dir * 236, hov ? -100 : -40, 900, 170, 2, 64, 52, 42, 256);
