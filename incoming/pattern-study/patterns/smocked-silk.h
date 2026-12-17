@@ -82,7 +82,7 @@ static int32_t q = 14, r = 21, nr = 0, yc = 0;
 static int32_t ph[NR], om[NR], ph2[NR], om2[NR], dep[NR], vel[NR], tgt[NR], hold[NR], off[NR];
 static int32_t side = 1, snapT = 0, shakeT = 0, shake = 0, shakeRow = 0;
 static int32_t lph1 = 0, lph2 = 0, dph1 = 0, dph2 = 0, dph3 = 0;
-static int32_t sw1 = 0, sw2 = 0;
+static int32_t sw1 = 0, sw2 = 0, sl = 0;
 static int32_t SX[H];
 static int32_t pair = 0, next = 1, cf = 256, cfT = 0;
 static uint8_t M[NR * W];
@@ -242,6 +242,7 @@ static void tick() {
   dph3 = (dph3 + 13) & 65535;
   sw1 = (sw1 + 197) & 65535;
   sw2 = (sw2 + 127) & 65535;
+  sl = (sl + 31) & 65535;
 }
 
 static bool ready() { return DIF && MIX && SPC && COL && Hf && G && D && P; }
@@ -252,7 +253,7 @@ static void reset() {
   q = 14; r = 21; nr = 0; yc = 0;
   side = 1; snapT = 0; shakeT = 0; shake = 0; shakeRow = 0;
   lph1 = 0; lph2 = 0; dph1 = 0; dph2 = 0; dph3 = 0;
-  sw1 = 0; sw2 = 0;
+  sw1 = 0; sw2 = 0; sl = 0;
   pair = 0; next = 1; cf = 256; cfT = 0;
   lq = -1; ck = -1; lh = -1;
 }
@@ -309,6 +310,7 @@ void update(float dt, const InputFrame& input) {
     dph3 = (int32_t)(rnd32() & 65535);
     sw1 = (int32_t)(rnd32() & 65535);
     sw2 = (int32_t)(rnd32() & 65535);
+    sl = (int32_t)(rnd32() & 65535);
     snapT = 400 + rndi(900);
     shakeT = 4800 + rndi(3600);
     const int32_t cin = k3 + 256;
@@ -337,9 +339,10 @@ void draw() {
   const int32_t q8 = q << 8, p2 = q << 9;
   const int32_t cin = k3 + 256, hang = k4 + 256;
   const int32_t swa = (hang * 64) >> 8;
+  const int32_t slide = (sinq(sl >> 6) * q) >> 6;
   for (int y = 0; y < H; y++) {
     const int32_t sv = (sinq((sw1 >> 6) - y * 3) * 170 + sinq((sw2 >> 6) - y * 2) * 86) >> 8;
-    SX[y] = (((swa * y) >> 7) * sv) >> 10;
+    SX[y] = ((((swa * y) >> 7) * sv) >> 10) + slide;
   }
   for (int j = 0; j < nr; j++) {
     const int32_t alt = (j & 1) << 8;

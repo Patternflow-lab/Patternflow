@@ -135,7 +135,7 @@ function newState() {
     side: 1, // 1: threads drawn from the left, -1: from the right
     snapT: 0, shakeT: 0, shake: 0, shakeRow: 0,
     lph1: 0, lph2: 0, dph1: 0, dph2: 0, dph3: 0,
-    sw1: 0, sw2: 0, SX: new Int32Array(H), // the silk's swing on its rod, and each LED row's sideways shift, Q8 LED
+    sw1: 0, sw2: 0, sl: 0, SX: new Int32Array(H), // the silk's swing on its rod, and each LED row's sideways shift, Q8 LED
     pair: 0, next: 1, cf: 256, cfT: 0,
     off: new Int32Array(NR), // each row's stitch offset, Q8 LED
     G: new Int32Array(NR * W), D: new Int32Array(NR * W), P: new Int32Array(NR * W), M: new Uint8Array(NR * W),
@@ -248,6 +248,7 @@ function tick(s) {
   s.dph3 = (s.dph3 + 13) & 65535;
   s.sw1 = (s.sw1 + 197) & 65535;
   s.sw2 = (s.sw2 + 127) & 65535;
+  s.sl = (s.sl + 31) & 65535;
 }
 
 export function setup(params) {
@@ -286,6 +287,7 @@ export function update(dt, input, params) {
     s.dph3 = rnd32() & 65535;
     s.sw1 = rnd32() & 65535;
     s.sw2 = rnd32() & 65535;
+    s.sl = rnd32() & 65535;
     s.snapT = 400 + rndi(900);
     s.shakeT = 4800 + rndi(3600);
     // the opening: the rows already gathered, the edge across the middle
@@ -309,9 +311,11 @@ export function draw(display, params) {
   // the swing: hung from the rod at the top, the silk sways more the further down,
   // the sway running down it a little late; on the table it lies still
   const swa = (hang * 64) >> 8; // at the bottom edge, Q4 LED
+  // and the rings it hangs by slide to and fro along the rod, a pleat each way
+  const slide = (sinq(s.sl >> 6) * q) >> 6;
   for (let y = 0; y < H; y++) {
     const sv = (sinq((s.sw1 >> 6) - y * 3) * 170 + sinq((s.sw2 >> 6) - y * 2) * 86) >> 8;
-    s.SX[y] = (((swa * y) >> 7) * sv) >> 10;
+    s.SX[y] = ((((swa * y) >> 7) * sv) >> 10) + slide;
   }
   // each row's stitch offset from Stagger: -1 aligned, 0 alternate, 1 stepping half a pleat a row
   for (let j = 0; j < s.nr; j++) {
