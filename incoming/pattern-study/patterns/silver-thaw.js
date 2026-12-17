@@ -917,7 +917,7 @@ function background(s, y) {
   // the storm's grey, darker when the sun is low
   // and at dusk the low deck takes the town's lights from below, amber toward the woods
   const sl = 240 + ((el * 300) >> 8);
-  const tq = (yy * yy) >> 6;
+  const tq = (yy * yy * yy) >> 13;   // close over the woods, faint above
   const ng = (eh * eh * 3) >> 10;
   const tr = ((SKS[yy * 3] * sl) >> 8) + ((ng * (24 + tq)) >> 8);
   const tg = ((SKS[yy * 3 + 1] * sl) >> 8) + ((ng * (10 + (tq >> 1))) >> 8);
@@ -980,12 +980,12 @@ function background(s, y) {
       g = (cg * sun + sg * wet) >> 8;
       b = (cb * sun + sb * wet) >> 8;
       if (y >= s.HZ[x]) {
-        const a = 120 + ((sun * 70) >> 8);
+        const a = 120 + ((sun * 70) >> 8) + ((wet * ng) >> 9);
         r = r - ((r * a) >> 8) + ((14 * a) >> 8);
         g = g - ((g * a) >> 8) + ((14 * a) >> 8);
         b = b - ((b * a) >> 8) + ((24 * a) >> 8);
       } else if (y >= s.HF[x]) {
-        const a = 44 + ((sun * 28) >> 8);
+        const a = 44 + ((sun * 28) >> 8) + ((wet * ng) >> 10);
         r = r - ((r * a) >> 8) + ((8 * a) >> 8);
         g = g - ((g * a) >> 8) + ((10 * a) >> 8);
         b = b - ((b * a) >> 8) + ((20 * a) >> 8);

@@ -915,7 +915,7 @@ static void background(int32_t y) {
   kb += ((mo * 30 - pm * 24) * ht) >> 16;
   kb = kb < 0 ? 0 : kb;
   const int32_t sl = 240 + ((el * 300) >> 8);
-  const int32_t tq = (yy * yy) >> 6;
+  const int32_t tq = (yy * yy * yy) >> 13;   // close over the woods, faint above
   const int32_t ng = (eh * eh * 3) >> 10;
   const int32_t tr = ((SKS[yy * 3] * sl) >> 8) + ((ng * (24 + tq)) >> 8);
   const int32_t tg = ((SKS[yy * 3 + 1] * sl) >> 8) + ((ng * (10 + (tq >> 1))) >> 8);
@@ -1008,12 +1008,12 @@ static void background(int32_t y) {
         b = (cb * sun + sb * wet) >> 8;
       }
       if (y >= HZ[x]) {
-        const int32_t a = 120 + ((sun * 70) >> 8);
+        const int32_t a = 120 + ((sun * 70) >> 8) + ((wet * ng) >> 9);
         r = r - ((r * a) >> 8) + ((14 * a) >> 8);
         gc = gc - ((gc * a) >> 8) + ((14 * a) >> 8);
         b = b - ((b * a) >> 8) + ((24 * a) >> 8);
       } else if (y >= HF[x]) {
-        const int32_t a = 44 + ((sun * 28) >> 8);
+        const int32_t a = 44 + ((sun * 28) >> 8) + ((wet * ng) >> 10);
         r = r - ((r * a) >> 8) + ((8 * a) >> 8);
         gc = gc - ((gc * a) >> 8) + ((10 * a) >> 8);
         b = b - ((b * a) >> 8) + ((20 * a) >> 8);
