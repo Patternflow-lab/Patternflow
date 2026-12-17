@@ -9,9 +9,19 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. draft
-//
-// No libm call runs after setup() and nothing is allocated after it.
+// Cost. setup() takes 213 KB from PFMem in one piece: the stand's 320 limb
+// segments, a square-root table, the sky and the colour of full ice for
+// every LED, and three 16-bit layers that hold each LED's ice and wood
+// cover. The standing limbs go into two layers by odd and even index, one
+// layer redrawn each frame, and the limbs falling or lying go into the third
+// every frame; a limb is a capsule tested two additions an LED along its
+// length. Four rows of the sky are drawn a frame, so all of it in about a
+// second. Each row keeps a mask of the 4-LED columns any limb reached, and
+// the composite copies the sky straight through outside them. A frame at the
+// opening is about 7.2 ms on the board by the twin's estimate and 10.7 ms at
+// all knobs high. Every number is an integer and the tables are built from
+// integers, so the JavaScript builds the same ones and the two agree LED for
+// LED. No libm call runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -212,7 +222,7 @@ static void temper(int32_t first, int32_t b01) {
     const int64_t k = tc / bend;
     g->kk[i] = k < 1 ? 1 : k;
     const int32_t safe = ((345 + ((b01 * 138) >> 8) + ((b01 * b01 * 345) >> 18)) * (d == 1 ? 333 : d < 4 ? 256 : 256 + 96 * (d - 3))) >> 8;
-    const int32_t jit = 180 + rnB(153);
+    const int32_t jit = 150 + rnB(153);
     g->SS[i] = ((tc * safe) / 256) * jit / 256;
   }
 }

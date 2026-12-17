@@ -1,20 +1,43 @@
 // ===== Patternflow pattern =====
 // Title:   Silver Thaw
 // Family:  icestorm
-// Idea:    draft
+// Idea:    Freezing rain glazes a stand of bare trees, every limb a spring that bows under the ice it carries until the worst-loaded one snaps and falls, and between storms the sun thaws the glaze off in sheets while it crosses a day that never comes round the same.
 // Author:  patternflow-lab
 // Date:    2026-12-17
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 578
+// Lineage: glaze ice, the clear ice freezing rain leaves on trees and wires, and the broken crowns an ice storm leaves behind, from memory; original code, pattern round 578
 // Round:   578
 // ===============================
 // @matrix 64x128
 // @knobs Habit=-1..1, Trees=0..4, Glaze=-1..1, Twigs=-1..1
 //
-// Knob 1: Habit. draft
-// Knob 2: Trees. draft
-// Knob 3: Glaze. draft
-// Knob 4: Twigs. draft
+// Knob 1: Habit. How the trees grow. At -1 birches: a leading shoot runs up the middle, side limbs come off it short and steep, the wood is slender and bends far before it breaks. At 1 spreading hardwoods: every fork splits wide, the limbs are thick and stiff and the crown is a broad dome. Each tree is a little to one side of the knob, so a stand is never four of one tree. The opening is between the two.
+// Knob 2: Trees. How many stand in the frame: 1 tree at 0, 2 at 1, 3 at 2 (the opening), 4 at 3 and 6 at 4, each shorter the more there are.
+// Knob 3: Glaze. How thick the ice grows at full glaze. At -1 a skin of an eighth of an LED that hardly weighs on the wood and never hangs icicles; at 0 (the opening) two thirds of an LED, the load the trees are built for, so about every other storm breaks a limb or two; at 1 over an LED, so limbs bow low, icicles hang from every level limb and a dozen limbs or more come down in every storm.
+// Knob 4: Twigs. How finely the trees divide. At -1 two forks deep and the twigs short: tall bare poles with a few limbs at the top. At 1 five forks deep, more three-way forks and longer twigs, so the crowns fill down low and the glaze on them is a mass of light.
+//
+// The stand. Each tree is a chain of limb segments built from the knobs and its own seed. A
+// segment is a spring: the ice on it and on everything it carries pulls it down by its moment
+// about its root, the wind pushes it sideways, and it bows and swings back with a little
+// damping. A tree is built to carry the opening's glaze, so every limb has a stiffness and a
+// strength for that load. When the load on a limb passes its strength it snaps: it and all it
+// carries come off as one piece, turn as they fall, shatter their ice on the ground and lie
+// there for about ten seconds. The stub then grows a new limb from nothing, a little at a time,
+// and a tree that lost a big limb stands lopsided for a minute or more.
+//
+// The weather. Storms of 50 to 90 s come between clear spells of 40 to 70 s. In a storm rain
+// falls across the frame, slanting with the wind, and freezes where it lands, faster on level
+// limbs than on upright ones. Each storm has its own deck, darker or paler than the last,
+// drifting with the wind. In a clear spell the sun thaws the glaze, fast at noon and hardly at
+// all when it is low, and now and then a limb sheds its ice in a sheet that breaks into bits.
+// Each clear spell has its own amount of broken cloud.
+//
+// The day. A day is 245 to 300 s: the sun rises at the left, crosses and sets at the right,
+// and spends about 35 s of it under the far woods in a blue hour. Each day has its own noon height,
+// breadth of arc, warmth and length. Mornings are pale and cool with a wide haze round the sun,
+// afternoons warmer and cloudier. At dusk a storm's low deck takes an amber light from the town
+// beyond the woods. The glaze takes its colour from what lies behind it: gold toward a low sun,
+// white toward a high one, silver away from it, and the shade of each cloud passes over it.
 
 const W = 64;
 const H = 128;
@@ -199,7 +222,7 @@ function temper(s, first, b01) {
     let k = Math.trunc(tc / bend);
     s.kk[i] = k < 1 ? 1 : k;
     const safe = ((345 + ((b01 * 138) >> 8) + ((b01 * b01 * 345) >> 18)) * (d === 1 ? 333 : d < 4 ? 256 : 256 + 96 * (d - 3))) >> 8;
-    s.SS[i] = Math.trunc((Math.trunc((tc * safe) / 256) * (180 + rnB(s, 153))) / 256);
+    s.SS[i] = Math.trunc((Math.trunc((tc * safe) / 256) * (150 + rnB(s, 153))) / 256);
   }
 }
 
