@@ -24,7 +24,7 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const NBM = 12; // toggles a column holds at most
 const NT = 3 + 4 * NBM; // the three toggles of the tree, then the columns
-const NM = 24; // marbles at most
+const NM = 32; // marbles at most
 const NLK = 3 * NBM; // links between neighbouring columns
 const WARM = 3600; // ticks run before the first frame: a minute
 
@@ -46,7 +46,7 @@ const SP = 1178; // queue spacing, 4.6 px
 const G = 20, VMAX = 704, V0 = 96; // falling, Q8 px a tick
 const RACC = 10; // rolling along a toggle's arm
 const TOPV = 256, LOWV = 256, RAILV = 358;
-const LV = 192; // the lift climbs 0.75 px a tick
+const LV = 128; // the lift climbs half a pixel a tick
 const GATE = 10; // ticks the gate stays shut after it lets a marble go
 const AACC = 900; // a tipping toggle's angular push, Q8 of a 1024th of a turn per tick
 const AMIN = 1800; // a bounce slower than two pushes ends: the toggle lies on its stop
@@ -55,7 +55,7 @@ const GD = 3; // ticks a turn takes to pass along a rod
 const HW = 224; // half the width of a toggle's bar, 0.875 px
 const PNB = [5, 6, 8, 10, 12];
 const PHL = [1408, 1280, 1152, 1024, 896];
-const POOL = [3, 6, 10, 16, 24];
+const POOL = [2, 5, 10, 18, 32];
 
 // marble modes and where a fall ends
 const OFF = 0, LIFT = 1, TOP = 2, FALL = 3, WAIT = 4, RIDE = 5, RAIL = 6, LOW = 7;
@@ -281,7 +281,7 @@ function toggles(s) {
         }
       }
     }
-    if (s.TF[t]) s.TF[t] = (s.TF[t] * 225) >> 8;
+    if (s.TF[t]) s.TF[t] = (s.TF[t] * 242) >> 8; // a tip glows for about a fifth of a second
     if (!s.TM[t] && !s.TC[t] && !s.TD[t]) {
       if (s.TR[t]) {
         // a slipped toggle springs back to where it was

@@ -43,7 +43,7 @@ constexpr int H = 128;
 constexpr int32_t TICK = 16667;
 constexpr int NBM = 12;
 constexpr int NT = 3 + 4 * NBM;
-constexpr int NM = 24;
+constexpr int NM = 32;
 constexpr int NLK = 3 * NBM;
 constexpr int WARM = 3600;
 
@@ -64,7 +64,7 @@ constexpr int32_t SP = 1178;
 constexpr int32_t G = 20, VMAX = 704, V0 = 96;
 constexpr int32_t RACC = 10;
 constexpr int32_t TOPV = 256, LOWV = 256, RAILV = 358;
-constexpr int32_t LV = 192;
+constexpr int32_t LV = 128;
 constexpr int32_t GATE = 10;
 constexpr int32_t AACC = 900;
 constexpr int32_t AMIN = 1800;
@@ -73,7 +73,7 @@ constexpr int32_t GD = 3;
 constexpr int32_t HW = 224;
 constexpr int32_t PNB[5] = {5, 6, 8, 10, 12};
 constexpr int32_t PHL[5] = {1408, 1280, 1152, 1024, 896};
-constexpr int32_t POOL[5] = {3, 6, 10, 16, 24};
+constexpr int32_t POOL[5] = {2, 5, 10, 18, 32};
 
 constexpr int32_t OFF = 0, LIFT = 1, TOP = 2, FALL = 3, WAIT = 4, RIDE = 5, RAIL = 6, LOW = 7;
 constexpr int32_t FT_TOG = 0, FT_GUT = 1, FT_RAIL = 2, FT_LOW = 3;
@@ -340,7 +340,7 @@ static void toggles() {
         }
       }
     }
-    if (TF[t]) TF[t] = (TF[t] * 225) >> 8;
+    if (TF[t]) TF[t] = (TF[t] * 242) >> 8;
     if (!TM[t] && !TC[t] && !TD[t]) {
       if (TR[t]) {
         TR[t] = 0;
