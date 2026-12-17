@@ -55,6 +55,7 @@ constexpr int32_t QUART = 16384;
 constexpr int32_t AMAX = 31858;
 constexpr int32_t KMAX = 180;
 constexpr int32_t DAMP = 26;
+constexpr int32_t KCLOTH = 3;
 constexpr int32_t GT = 270;
 constexpr int32_t NZG = 600;
 constexpr int32_t FAN0 = 2800;
@@ -338,7 +339,7 @@ static void tube(int32_t t) {
     const int32_t j = b + i;
     th += A[j];
     const int32_t pq = P[j - 1];
-    int32_t k = 1 + ((((KMAX * ((pq * pq) >> 12)) >> 12) * RF[i]) >> 8);
+    int32_t k = KCLOTH + ((((KMAX * ((pq * pq) >> 12)) >> 12) * RF[i]) >> 8);
     if (i == 1) k += 40;
     const int32_t grav = (((GT * LOAD[i]) >> 8) * sinF(th)) >> 14;
     const int32_t nz = (int32_t)(rnd() >> 22) - 512;

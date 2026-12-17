@@ -18,7 +18,8 @@
 //
 // The tube. Each tube is a chain of 23 segments on a blower. A joint is a spring whose stiffness
 // is the air pressure in the segment below it, squared: full of air the tube is a stiff beam, empty
-// it is cloth. Gravity pulls every joint over by the weight it carries, and the air coming through
+// it is cloth, with just enough stiffness of its own that a drained head hangs or folds instead of
+// winding into a ring. Gravity pulls every joint over by the weight it carries, and the air coming through
 // buffets it, so a full tube stands and writhes. The air fills the tube from the blower up, one
 // segment after the next. A bent joint pinches it, the more the nearer the bend comes to the choke
 // angle, and a joint bent past that angle stops it: the segments above drain in a fraction of a
@@ -61,6 +62,7 @@ const QUART = 16384;
 const AMAX = 31858; // a joint folds at most 175 degrees
 const KMAX = 180; // a joint's spring at full pressure, 1/256 per tick squared
 const DAMP = 26; // 1/256 per tick
+const KCLOTH = 3; // a joint's spring with no air in it, the nylon's own: a drained head hangs instead of winding up
 const GT = 270; // gravity's pull on the base joint of a level tube, fine units per tick squared
 const NZG = 600; // the air's buffeting
 const FAN0 = 2800; // the blower's mean pressure, of 4096
@@ -333,7 +335,7 @@ function tube(s, t) {
     const j = b + i;
     th += A[j];
     const pq = P[j - 1];
-    let k = 1 + ((((KMAX * ((pq * pq) >> 12)) >> 12) * s.RF[i]) >> 8);
+    let k = KCLOTH + ((((KMAX * ((pq * pq) >> 12)) >> 12) * s.RF[i]) >> 8);
     if (i === 1) k += 40;
     const grav = (((GT * s.LOAD[i]) >> 8) * sinF(th)) >> 14;
     const nz = (rnd(s) >>> 22) - 512;
