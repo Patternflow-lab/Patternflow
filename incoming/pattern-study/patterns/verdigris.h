@@ -636,7 +636,7 @@ void update(float dt, const InputFrame& input) {
 
 // ---- the picture ----
 
-static int32_t AG[MAXSH], PA[MAXSH], SHN[MAXSH], DLK[MAXSH];
+static int32_t AG[MAXSH], PA[MAXSH], SHN[MAXSH], DLK[MAXSH], PK[MAXSH];
 static int32_t fcs = 0, fsn = 0, dryk = 256, wt2 = -256;
 
 static void frameConsts() {
@@ -652,6 +652,7 @@ static void frameConsts() {
     PA[k] = (age * SC[k]) >> 8;
     SHN[k] = age < SHINE ? 256 - ((age << 8) / SHINE) : 0;
     DLK[k] = (SHN[k] * 176) >> 8;
+    PK[k] = (SR[k] * 13) & 31;
   }
   for (int32_t c = 0; c < NCL; c++) {
     if (CT[c] <= 0) {
@@ -729,7 +730,7 @@ static inline uint32_t shade(int32_t i, int32_t x, int32_t y, int32_t cd) {
   if (moving && GAP[k] > 0 && v + GAP[k] >= lim) return (22u << 16) | (17u << 8) | 14u;
   const int32_t er = ER[i];
   int32_t p = (PA[k] * (112 + er)) >> 12;
-  const int32_t c = PCT[er];
+  const int32_t c = PCT[er] - PK[k];
   if (p > c) p = c;
   const int32_t rp = RP[p];
   r = rp >> 16;

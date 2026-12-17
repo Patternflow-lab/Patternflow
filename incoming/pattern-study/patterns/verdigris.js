@@ -153,7 +153,7 @@ function newState() {
     BI: new Int32Array(MAXSH), SR: new Int32Array(MAXSH), SC: new Int32Array(MAXSH), SS: new Uint8Array(MAXSH),
     LIM: new Int32Array(MAXSH), GAP: new Int32Array(MAXSH), FLP: new Int32Array(MAXSH),
     TB: new Int32Array(MAXSH), TR: new Int32Array(MAXSH),
-    AG: new Int32Array(MAXSH), PA: new Int32Array(MAXSH), SHN: new Int32Array(MAXSH), DLK: new Int32Array(MAXSH), cs: 0, sn: 0, dryk: 256, wt2: -256,
+    AG: new Int32Array(MAXSH), PA: new Int32Array(MAXSH), SHN: new Int32Array(MAXSH), DLK: new Int32Array(MAXSH), PK: new Int32Array(MAXSH), cs: 0, sn: 0, dryk: 256, wt2: -256,
     // the storm and the repair
     ph: P_CALM, wait: 0, pt: 0, aim: 0, CK: new Int32Array(MAXK), cn: 0, li: 0,
     // the weather
@@ -616,6 +616,8 @@ function frameConsts(s) {
     s.PA[k] = (age * s.SC[k]) >> 8;
     s.SHN[k] = age < SHINE ? 256 - (((age << 8) / SHINE) | 0) : 0;
     s.DLK[k] = (s.SHN[k] * 176) >> 8;
+    // each sheet's metal stops greening at its own point, so old sheets stay a quilt
+    s.PK[k] = (s.SR[k] * 13) & 31;
   }
   for (let c = 0; c < NCL; c++) {
     if (s.CT[c] <= 0) {
@@ -694,7 +696,7 @@ function shade(s, i, x, y, cd) {
   if (moving && s.GAP[k] > 0 && v + s.GAP[k] >= lim) return (22 << 16) | (17 << 8) | 14; // under a lifting sheet
   const er = s.ER[i];
   let p = (s.PA[k] * (112 + er)) >> 12;
-  const pc = s.PCT[er];
+  const pc = s.PCT[er] - s.PK[k];
   if (p > pc) p = pc;
   const rp = s.RP[p];
   r = rp >> 16;
