@@ -85,7 +85,7 @@ static int32_t ph = P_WAIT, waitT = 0, p0 = 0, pd = 0, pt = 0, pdur = 1;
 static int32_t gn = 0, gi = 0, gy = 0, gh = 0, gk = 0;
 static int32_t spc[MAXS * SPW];
 static int32_t pX[MAXP], pY[MAXP], pP[MAXP], pV[MAXP], sL[MAXP], tX[MAXP], tY[MAXP], gX[MAXP], gY[MAXP];
-static int32_t pn = 0, pidx = 0, pf = 0, arc = 0;
+static int32_t pn = 0, pidx = 0, pf = 0, arc = 0, dry = 0, eco = 0;
 static int32_t cOff[MAXC], cInk[MAXC], cRate[MAXC], cSeed[MAXC];
 static int32_t conc = 256, dips = 0;
 
@@ -209,7 +209,7 @@ static void splat(int32_t x, int32_t y, int32_t a) {
   }
 }
 
-static void lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int32_t v, int32_t fr) {
+static int32_t lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int32_t v, int32_t fr) {
   const int32_t pe = (p * pk) >> 8;
   const int32_t pw = pe > 256 ? 256 : pe;
   int32_t wh = (wmn + (((wmx - wmn) * pw) >> 8)) >> 1;
@@ -218,6 +218,7 @@ static void lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int32_t
   const int32_t lead = (wh * (2 * fr - 256)) >> 8;
   const int32_t sp = (v * 3) >> 1;
   const int32_t touch = 128 + (pw >> 1);
+  int32_t laid = 0;
   for (int32_t j = 0; j < nc; j++) {
     const int32_t L = cInk[j];
     if (L <= 0) continue;
@@ -241,6 +242,7 @@ static void lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int32_t
     a = (a * touch) >> 8;
     const int32_t ink = (a * conc) >> 8;
     splat(cx, cy, ink);
+    laid++;
     if (L > 3400) {
       int32_t spr = ((L - 3400) * 40) >> 10;
       if (spr > 150) spr = 150;
@@ -248,8 +250,9 @@ static void lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int32_t
       splat(cx + ox, cy + oy, ink >> 1);
       splat(cx - ox, cy - oy, ink >> 1);
     }
-    cInk[j] = L - ((((a * 3) >> 4) * cRate[j]) >> 8) - 1;
+    cInk[j] = L - (((((a * 3) >> 4) * cRate[j]) >> 8) >> eco) - 1;
   }
+  return laid;
 }
 
 // ---- the strokes ----
@@ -287,7 +290,7 @@ static int32_t envV(int32_t e, int32_t f) {
     case E_DOT:
       return 50;
     default:
-      return 300;
+      return 180;
   }
 }
 
@@ -341,16 +344,16 @@ static void build(int32_t k) {
     const int32_t phs = spc[o + 8], sway = spc[o + 9];
     int32_t turns256 = ((hh * 16 - 2 * r0) * 256) / pitch;
     if (turns256 < 256) turns256 = 256;
-    int32_t m = (turns256 * 20) >> 8;
+    int32_t m = (turns256 * 32) >> 8;
     if (m > MAXP - 1) m = MAXP - 1;
     for (int32_t i = 0; i <= m; i++) {
       const int32_t t = (i * 256) / m;
       const int32_t th = (turns256 * 256 * i) / m;
-      const int32_t r = r0 + ((sinF(((th >> 3) * 3) + phs) * (r0 >> 1)) >> 14);
+      const int32_t r = r0 + ((sinF(((th >> 3) * 3) + phs) * (r0 >> 2)) >> 14);
       const int32_t cxx = x0 * 16 + ((sinF((th >> 4) + phs * 3) * sway) >> 10);
       const int32_t x = cxx + ((sinF(th + phs) * r) >> 14);
       const int32_t y = y0 * 16 + r0 + (((th >> 8) * pitch) >> 8) - ((cosF(th + phs) * r) >> 14);
-      put(x << 4, y << 4, t, 150 + ((sinF(th + phs) * 96) >> 14), true);
+      put(x << 4, y << 4, t, 120 + ((sinF(th + phs) * 80) >> 14), true);
     }
   }
   const int32_t n = bn;
@@ -376,6 +379,8 @@ static void build(int32_t k) {
   pidx = 0;
   pf = 0;
   arc = 0;
+  dry = 0;
+  eco = kind == KL ? 1 : 0;
 }
 
 static bool stroke() {
@@ -407,7 +412,8 @@ static bool stroke() {
     const int32_t tx = tX[q] + ((tX[q + 1] - tX[q]) * qf) / sl;
     const int32_t ty = tY[q] + ((tY[q + 1] - tY[q]) * qf) / sl;
     by = y >> 8;
-    lay(x, y, tx, ty, p, v, (q * 256 + (qf * 256) / sl) / (pn - 1));
+    if (lay(x, y, tx, ty, p, v, (q * 256 + (qf * 256) / sl) / (pn - 1))) dry = 0;
+    else if (++dry > 24) return true;
   }
   return false;
 }
@@ -635,12 +641,14 @@ static int32_t planMixed() {
 }
 
 static int32_t planLine() {
-  const int32_t hg = 70 + rndi(46);
-  const int32_t r0 = 72 + rndi(90);
-  const int32_t pitch = 150 + rndi(150);
-  const int32_t x0 = 22 + rndi(20);
+  const int32_t hg = 80 + rndi(36);
+  const int32_t r0 = 112 + rndi(112);
+  const int32_t pitch = 380 + rndi(320);
+  const int32_t sway = 3 + rndi(6);
+  int32_t room = 27 - ((r0 * 5) >> 6) - sway;
+  if (room < 0) room = 0;
+  const int32_t x0 = 32 + rndi(2 * room + 1) - room;
   const int32_t phs = rndi(65536);
-  const int32_t sway = 6 + rndi(9);
   spec(0, KL, E_LINE, 256, x0, 2, hg - 4, r0, pitch, phs, sway, 0);
   gn = 1;
   gk = 5;
@@ -756,7 +764,7 @@ void setup() {
   p0 = pd = pt = 0;
   pdur = 1;
   gn = gi = gy = gh = gk = 0;
-  pn = pidx = pf = arc = 0;
+  pn = pidx = pf = arc = dry = eco = 0;
   for (int32_t j = 0; j < MAXC; j++) cOff[j] = cInk[j] = cRate[j] = cSeed[j] = 0;
   conc = 256;
   dips = 0;

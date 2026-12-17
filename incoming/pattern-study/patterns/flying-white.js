@@ -134,7 +134,7 @@ function newState() {
     PX: new Int32Array(MAXP), PY: new Int32Array(MAXP), PP: new Int32Array(MAXP), PV: new Int32Array(MAXP),
     SL: new Int32Array(MAXP), TX: new Int32Array(MAXP), TY: new Int32Array(MAXP),
     GX: new Int32Array(MAXP), GY: new Int32Array(MAXP),
-    pn: 0, pi: 0, pf: 0, arc: 0,
+    pn: 0, pi: 0, pf: 0, arc: 0, dry: 0, eco: 0,
     // the brush
     CO: new Int32Array(MAXC), CL: new Int32Array(MAXC), CR: new Int32Array(MAXC), CS: new Int32Array(MAXC),
     conc: 256, dips: 0,
@@ -224,6 +224,7 @@ function lay(s, x, y, tx, ty, p, v, fr) {
   const lead = (wh * (2 * fr - 256)) >> 8;
   const sp = (v * 3) >> 1;
   const touch = 128 + (pw >> 1);
+  let laid = 0;
   for (let j = 0; j < s.nc; j++) {
     const L = s.CL[j];
     if (L <= 0) continue;
@@ -251,6 +252,7 @@ function lay(s, x, y, tx, ty, p, v, fr) {
     a = (a * touch) >> 8;
     const ink = (a * s.conc) >> 8;
     splat(s, cx, cy, ink);
+    laid++;
     // a full clump lays a band wider than its own hairs
     if (L > 3400) {
       let spr = ((L - 3400) * 40) >> 10;
@@ -259,8 +261,9 @@ function lay(s, x, y, tx, ty, p, v, fr) {
       splat(s, cx + ox, cy + oy, ink >> 1);
       splat(s, cx - ox, cy - oy, ink >> 1);
     }
-    s.CL[j] = L - ((((a * 3) >> 4) * s.CR[j]) >> 8) - 1;
+    s.CL[j] = L - (((((a * 3) >> 4) * s.CR[j]) >> 8) >> s.eco) - 1;
   }
+  return laid;
 }
 
 // ---- the strokes ----
@@ -299,7 +302,7 @@ function envV(e, f) {
     case E_DOT:
       return 50;
     default:
-      return 300;
+      return 180;
   }
 }
 
@@ -357,17 +360,17 @@ function build(s, k) {
     // a turn is 65536; it goes down pitch a turn, so it takes (hh*16 - 2r)/pitch turns
     let turns256 = (((hh * 16 - 2 * r0) * 256) / pitch) | 0;
     if (turns256 < 256) turns256 = 256;
-    let m = (turns256 * 20) >> 8;
+    let m = (turns256 * 32) >> 8;
     if (m > MAXP - 1) m = MAXP - 1;
     for (let i = 0; i <= m; i++) {
       const t = ((i * 256) / m) | 0;
       const th = ((turns256 * 256 * i) / m) | 0; // the angle, 65536 a turn
-      const r = r0 + ((sinF(((th >> 3) * 3) + ph) * (r0 >> 1)) >> 14);
+      const r = r0 + ((sinF(((th >> 3) * 3) + ph) * (r0 >> 2)) >> 14);
       const cxx = x0 * 16 + ((sinF((th >> 4) + ph * 3) * sway) >> 10);
       const x = cxx + ((sinF(th + ph) * r) >> 14);
       const y = y0 * 16 + r0 + (((th >> 8) * pitch) >> 8) - ((cosF(th + ph) * r) >> 14);
-      // heavier on the way down, as a hand writes
-      put(x << 4, y << 4, t, 150 + ((sinF(th + ph) * 96) >> 14));
+      // a light hand, heavier on the way down
+      put(x << 4, y << 4, t, 120 + ((sinF(th + ph) * 80) >> 14));
     }
   }
   // the lengths of the pieces between points, and the heading at each point, the mean of the
@@ -395,6 +398,10 @@ function build(s, k) {
   s.pi = 0;
   s.pf = 0;
   s.arc = 0;
+  s.dry = 0;
+  // the looping line is written with the brush barely down, and it gives its ink up at half
+  // the rate
+  s.eco = kind === KL ? 1 : 0;
 }
 
 function stroke(s) {
@@ -426,7 +433,9 @@ function stroke(s) {
     const tx = s.TX[pi] + (((s.TX[pi + 1] - s.TX[pi]) * pf) / sl | 0);
     const ty = s.TY[pi] + (((s.TY[pi + 1] - s.TY[pi]) * pf) / sl | 0);
     s.by = y >> 8;
-    lay(s, x, y, tx, ty, p, v, ((pi * 256 + ((pf * 256) / sl | 0)) / (s.pn - 1)) | 0);
+    // the hand lifts once the brush has left nothing for 12 LEDs
+    if (lay(s, x, y, tx, ty, p, v, ((pi * 256 + ((pf * 256) / sl | 0)) / (s.pn - 1)) | 0)) s.dry = 0;
+    else if (++s.dry > 24) return true;
   }
   return false;
 }
@@ -651,11 +660,16 @@ function planMixed(s) {
   return planGlyph(s);
 }
 
+// a line looping down the sheet in loops wider than the brush, open more often than closed
 function planLine(s) {
-  const hg = 70 + rndi(s, 46);
-  const r0 = 72 + rndi(s, 90); // the loops' radius, 1/16 LED
-  const pitch = 150 + rndi(s, 150); // how far it goes down a turn, 1/16 LED
-  const x0 = 22 + rndi(s, 20), ph = rndi(s, 65536), sway = 6 + rndi(s, 9);
+  const hg = 80 + rndi(s, 36);
+  const r0 = 112 + rndi(s, 112); // the loops' radius, 1/16 LED
+  const pitch = 380 + rndi(s, 320); // how far it goes down a turn, 1/16 LED
+  const sway = 3 + rndi(s, 6); // in LEDs
+  let room = 27 - ((r0 * 5) >> 6) - sway;
+  if (room < 0) room = 0;
+  const x0 = 32 + rndi(s, 2 * room + 1) - room;
+  const ph = rndi(s, 65536);
   spec(s, 0, KL, E_LINE, 256, x0, 2, hg - 4, r0, pitch, ph, sway, 0);
   s.gn = 1;
   s.gk = 5;
