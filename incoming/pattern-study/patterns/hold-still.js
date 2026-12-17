@@ -30,9 +30,9 @@
 // colours run down the interference sequence from washed pastel through magenta, blue, green and
 // gold to silver, then the thinnest film goes black and the bubble pops in a ring of spray. A pop
 // that starts in a lamp's rim runs slowly, so the spray opens out over a second or more. A moving
-// bubble that meets a stopped one rests against it, films touching, or slides round it, so the
-// bubbles a lamp holds build into a raft rather than a heap. Now and then a giant bubble is blown,
-// twice the size.
+// bubble that meets a stopped one comes to rest against it with the films touching, or slides
+// round it, so the bubbles a lamp holds build into a raft rather than a heap. Now and then a giant
+// bubble is blown, twice the size.
 //
 // The device twin, hold-still.h, draws the same frames: every number is an integer, the sine table
 // is Bhaskara's approximation built from integers, the film colours are 65 constants, and the
