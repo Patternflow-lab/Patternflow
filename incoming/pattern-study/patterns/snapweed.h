@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Snapweed
 // Author:  patternflow-lab
-// Lineage: original, pattern round 583
+// Lineage: original, pattern round 583; after Himalayan balsam (Impatiens glandulifera), whose
+//          ripe capsules split at a touch, and the bumblebees that work its flowers
 // Twin:    incoming/pattern-study/patterns/snapweed.js (the JavaScript is the source of truth)
 //
 // The device's copy of Snapweed, in the form Pattern Lab's C++ export writes:
@@ -12,10 +13,10 @@
 // Cost. Everything is integer. setup() builds a sine of 4096 steps and the
 // sun's glow by squared distance from integers, so the JavaScript builds the
 // same ones. A tick springs at most 7 stalks, steps 70 nodes through their
-// lives and moves at most 192 seeds, each tested against the stalks and ripe
-// pods of its own row. A frame paints the sky a row at a time with one table
+// lives, flies 3 bees, the nearest open flower found by one pass over the nodes,
+// and moves at most 192 seeds, each tested against the stalks of its own row. A frame paints the sky a row at a time with one table
 // read for the glow, then the stalks a row of LEDs at a time, and every leaf,
-// pedicel, flower, pod and valve as a tapered capsule: inside its box each LED
+// pedicel, flower, pod, valve and bee as a tapered capsule: inside its box each LED
 // costs two multiplies for its place along and across, and a few for the
 // shading. The frame and the sky's lightness are 32 KB from PFMem in setup().
 // No libm call runs after setup() and nothing is allocated after it.
@@ -46,6 +47,8 @@ constexpr int NP = NS * NN;
 constexpr int NL = 6;
 constexpr int MS = 192;
 constexpr int NC = 5;
+constexpr int NB = 3;
+constexpr int32_t BVM = 100;
 constexpr int32_t COUNTS[5] = {1, 2, 3, 5, 7};
 constexpr int32_t SLOT[7] = {2, 1, 0, 1, 0, 2, 0};
 constexpr int32_t LS[3] = {176, 256, 352};
@@ -89,6 +92,10 @@ static int32_t AX[NP], AY[NP], DX[NP], DY[NP], PX[NP], PY[NP], PL[NP], EX[NP], E
 // seeds
 static int32_t QX[MS], QY[MS], QU[MS], QV[MS], QA[MS], QR[MS], QL[MS], QOX[MS], QOY[MS];
 static int32_t nq = 0;
+// bees, and when each flower was last worked
+static int32_t BX[NB], BY[NB], BU[NB], BV[NB], BM[NB], BT[NB], BH[NB], BR[NB], BTX[NB], BTY[NB];
+static int32_t NV[NP];
+static int32_t nb = 2;
 // weather
 static uint32_t w1 = 0, w2 = 0, w3 = 0, w4 = 0;
 static int32_t gt = 0, gnext = 0, gamp = 0, gx = 0, gd = 0, gs = 0, wd = 1;
@@ -177,6 +184,15 @@ static void lay() {
       PL[j] = 0;
     }
   }
+  for (int32_t j = 0; j < NP; j++) NV[j] = -100000;
+  for (int32_t b = 0; b < NB; b++) {
+    BT[b] = -1;
+    if (BM[b] < 2) {
+      BM[b] = 2;
+      BTX[b] = BX[b];
+      BTY[b] = BY[b];
+    }
+  }
   int32_t m = 0;
   for (int32_t row = 0; row < 3; row++)
     for (int32_t t = 0; t < n; t++)
@@ -205,8 +221,124 @@ static void burst(int32_t t, int32_t k) {
     QR[q] = row;
     QL[q] = -1;
   }
-  SK[t] += 50;
   SV[t] += (ND[j] * -180 * sc) >> 8;
+}
+
+static inline int32_t lipX(int32_t j) {
+  const int32_t sc = LV[SR[j / NN]];
+  return PX[j] + ((sinF(32768 - ND[j] * 6000) * ((520 * sc) >> 8)) >> 14);
+}
+static inline int32_t lipY(int32_t j) {
+  const int32_t sc = LV[SR[j / NN]];
+  return PY[j] + ((-cosF(32768 - ND[j] * 6000) * ((520 * sc) >> 8)) >> 14);
+}
+
+static int32_t pick(int32_t b) {
+  const int32_t x = BX[b] >> 8, y = BY[b] >> 8;
+  int32_t best = -1, bs = 1 << 30;
+  for (int32_t t = 0; t < n; t++) {
+    const int32_t near = SR[t] == BR[b] ? 0 : 10;
+    for (int32_t k = 0; k < NN; k++) {
+      const int32_t j = t * NN + k;
+      if (ST[j] != 1 || AG[j] > DU[j] - 90 || T - NV[j] < 1800) continue;
+      bool taken = false;
+      for (int32_t c = 0; c < NB; c++)
+        if (c != b && BT[c] == j) taken = true;
+      if (taken) continue;
+      int32_t dx = (PX[j] >> 8) - x, dy = (PY[j] >> 8) - y;
+      if (dx < 0) dx = -dx;
+      if (dy < 0) dy = -dy;
+      const int32_t sc = dx + dy + near + rndi(24);
+      if (sc < bs) {
+        bs = sc;
+        best = j;
+      }
+    }
+  }
+  return best;
+}
+
+static void bee(int32_t b) {
+  int32_t m = BM[b];
+  if (m == 3) {
+    if (b < nb && rndi(256) < 2) {
+      BX[b] = rndi(2) ? (W + 6) << 8 : -(6 << 8);
+      BY[b] = (24 + rndi(60)) << 8;
+      BU[b] = 0;
+      BV[b] = 0;
+      BM[b] = 2;
+      BT[b] = -1;
+      BTX[b] = BX[b];
+      BTY[b] = BY[b];
+    }
+    return;
+  }
+  if (b >= nb && m != 4) {
+    BM[b] = m = 4;
+    BT[b] = -1;
+    BTX[b] = BX[b] < W << 7 ? -(10 << 8) : (W + 10) << 8;
+    BTY[b] = BY[b] - (20 << 8);
+  }
+  if (m == 1) {
+    const int32_t j = BT[b], t = j / NN;
+    if (ST[j] == 1 && --BH[b] > 0) {
+      BX[b] = lipX(j);
+      BY[b] = lipY(j);
+      if ((BH[b] & 15) == 0) SK[t] += 14;
+      return;
+    }
+    SK[t] += 30;
+    BV[b] = -60;
+    BM[b] = m = 2;
+    BT[b] = -1;
+    BTX[b] = BX[b];
+    BTY[b] = BY[b];
+  }
+  if (m == 0 && ST[BT[b]] != 1) {
+    BM[b] = m = 2;
+    BT[b] = -1;
+    BTX[b] = BX[b];
+    BTY[b] = BY[b];
+  }
+  if (m == 2) {
+    const int32_t ex = BTX[b] - BX[b], ey = BTY[b] - BY[b];
+    const bool there = ex < 512 && ex > -512 && ey < 512 && ey > -512;
+    if (there || (T & 31) == b * 8) {
+      const int32_t j = pick(b);
+      if (j >= 0) {
+        BM[b] = m = 0;
+        BT[b] = j;
+        BR[b] = SR[j / NN];
+      } else if (there) {
+        BTX[b] = (6 + rndi(52)) << 8;
+        BTY[b] = (16 + rndi(70)) << 8;
+      }
+    }
+  }
+  int32_t tx = BTX[b], ty = BTY[b];
+  if (m == 0) {
+    tx = lipX(BT[b]);
+    ty = lipY(BT[b]);
+  }
+  const int32_t dx = tx - BX[b], dy = ty - BY[b];
+  int32_t u = BU[b] + (dx >> 6) - (BU[b] >> 3), v = BV[b] + (dy >> 6) - (BV[b] >> 3);
+  u = u > BVM ? BVM : u < -BVM ? -BVM : u;
+  v = v > BVM ? BVM : v < -BVM ? -BVM : v;
+  BU[b] = u;
+  BV[b] = v;
+  BX[b] += u;
+  BY[b] += v;
+  if (m == 0 && dx < 160 && dx > -160 && dy < 160 && dy > -160) {
+    const int32_t j = BT[b];
+    BM[b] = 1;
+    BH[b] = 50 + rndi(100);
+    NV[j] = T;
+    SK[j / NN] += 70;
+    BU[b] = 0;
+    BV[b] = 0;
+  } else if (m == 4 && (BX[b] < -(8 << 8) || BX[b] > (W + 8) << 8)) {
+    BM[b] = 3;
+  }
 }
 
 static void tick() {
@@ -244,7 +376,6 @@ static void tick() {
       if (d < 20) {
         const int32_t e = (((gs * (400 - d * d)) / 400) * wa) >> 8;
         wt += (gd > 0 ? 9 : -9) * e;
-        SK[t] += (e * 5) >> 8;
       }
     }
     const int32_t target = (wt * SF[t] * LV[SR[t]]) >> 16;
@@ -252,6 +383,7 @@ static void tick() {
     SW[t] += SV[t] >> 2;
     SK[t] = (SK[t] * 220) >> 8;
   }
+  for (int32_t b = 0; b < NB; b++) bee(b);
   for (int32_t t = 0; t < n; t++) {
     const int32_t sc = LV[SR[t]];
     const int32_t lean = SL[t] + SW[t];
@@ -291,7 +423,7 @@ static void tick() {
         const int32_t ri = RI[j];
         const int32_t grow = ri >= RP >> 1 ? 256 : 96 + (((ri >> 12) * 160) >> 7);
         PL[j] = (((plen * sc) >> 8) * grow) >> 8;
-        if (ri >= RP && rndi(65536) < 90) {
+        if (ri >= RP && rndi(65536) < 24) {
           burst(t, k);
         } else if (ri >= thr && SK[t] > 24) {
           const int32_t span = (RP + (RP >> 2) - thr) >> 10;
@@ -316,7 +448,7 @@ static void tick() {
     QY[q] += QV[q];
     QA[q]++;
     const int32_t row = QR[q];
-    bool dead = QX[q] < -512 || QX[q] > (W << 8) + 512 || QY[q] >= GY[row] << 8 || QY[q] < -(64 << 8);
+    const bool dead = QX[q] < -512 || QX[q] > (W << 8) + 512 || QY[q] >= GY[row] << 8 || QY[q] < -(64 << 8);
     if (!dead && QA[q] > 4) {
       const int32_t x = QX[q], y = QY[q];
       for (int32_t t = 0; t < n; t++) {
@@ -328,24 +460,10 @@ static void tick() {
           const int32_t sxp = SX[t] + (((SL[t] + SW[t]) * f * f) >> 16);
           const int32_t dxs = x - sxp;
           if (dxs > -(sc << 1) && dxs < sc << 1) {
-            SK[t] += 50;
             QL[q] = t;
             QU[q] = -(QU[q] >> 1);
           }
         }
-        for (int32_t k = 0; k < NN; k++) {
-          const int32_t j = t * NN + k;
-          if (ST[j] != 2 || RI[j] < thr) continue;
-          const int32_t cx = PX[j] + ((EX[j] * PL[j]) >> 15), cy = PY[j] + ((EY[j] * PL[j]) >> 15);
-          const int32_t ex = (x - cx) >> 4, ey = (y - cy) >> 4;
-          const int32_t rr = ((PL[j] >> 1) + 256) >> 4;
-          if (ex * ex + ey * ey < rr * rr) {
-            burst(t, k);
-            dead = true;
-            break;
-          }
-        }
-        if (dead) break;
       }
     }
     if (dead) {
@@ -415,6 +533,7 @@ void update(float dt, const InputFrame& input) {
   }
   s4 = knob256(seasonK, -256, 256) + 256;
   rate = RP / (1700 - ((s4 * 900) >> 9));
+  nb = s4 < 171 ? 3 : s4 < 342 ? 2 : 1;
   if (!init) {
     init = 1;
     rs = rnd32() | 1u;
@@ -427,6 +546,15 @@ void update(float dt, const InputFrame& input) {
     wd = rndi(2) ? 1 : -1;
     for (int32_t c = 0; c < NC; c++) cloud(c, 1);
     gnext = 1800 + rndi(3601);
+    for (int32_t b = 0; b < NB; b++) {
+      BX[b] = (8 + rndi(48)) << 8;
+      BY[b] = (20 + rndi(60)) << 8;
+      BM[b] = b < nb ? 2 : 3;
+      BT[b] = -1;
+      BR[b] = 2;
+      BTX[b] = BX[b];
+      BTY[b] = BY[b];
+    }
     n = nn;
     lay();
     for (int i = 0; i < WARM; i++) tick();
@@ -695,6 +823,17 @@ static void capsule(int32_t row, int32_t x0, int32_t y0, int32_t dx, int32_t dy,
         r = 16 + ((l * 110 * k) >> 16);
         g = 24 + ((l * 200 * k) >> 16);
         b = 8 + ((l * 40 * k) >> 16);
+      } else if (mode == 5) {
+        const int32_t k = 110 + ((au * 146) >> 8);
+        if (a > (len * 3) >> 3 && a < (len * 5) >> 3) {
+          r = 50 + ((l * 210 * k) >> 16);
+          g = 34 + ((l * 150 * k) >> 16);
+          b = 6 + ((l * 30 * k) >> 16);
+        } else {
+          r = 16 + ((l * 64 * k) >> 16);
+          g = 11 + ((l * 42 * k) >> 16);
+          b = 8 + ((l * 26 * k) >> 16);
+        }
       } else {
         const int32_t k = au < 50 ? 120 : 200 + ((au * 56) >> 8);
         const int32_t yl = ripe;
@@ -771,6 +910,26 @@ static void nodes(int32_t t) {
         }
       }
     }
+  }
+}
+
+static void bees(int32_t row) {
+  const int32_t sc = LV[row];
+  for (int32_t b = 0; b < NB; b++) {
+    if (BM[b] == 3 || BR[b] != row) continue;
+    const bool on = BM[b] == 1;
+    const int32_t x = BX[b];
+    const int32_t y = BY[b] + (on ? 0 : (sinF((int32_t)(((uint32_t)T * 2900u + (uint32_t)(b * 21000)) & 65535u)) * 90) >> 14);
+    const int32_t dir = on ? -ND[BT[b]] : BU[b] >= 0 ? 1 : -1;
+    const int32_t bs = 128 + (sc >> 1);
+    const int32_t len = (420 * bs) >> 8, rad = (150 * bs) >> 8;
+    const int32_t hx = dir * 15900, hy = on ? 4000 : -2500;
+    capsule(row, x - ((hx * (len >> 1)) >> 14), y - ((hy * (len >> 1)) >> 14), hx, hy, len, rad, (rad * 3) >> 2, 5, 0);
+    const int32_t wc = (T & 1) ? 170 : 100;
+    const int32_t wx = x >> 8, wy = (y - rad - 64) >> 8;
+    put(wx, wy, 225, 228, 240, wc);
+    put(wx - dir, wy, 225, 228, 240, wc >> 1);
+    if (bs > 280) put(wx - dir, wy - 1, 225, 228, 240, wc >> 1);
   }
 }
 
@@ -851,6 +1010,7 @@ void draw() {
       leaves(t);
       nodes(t);
     }
+    bees(row);
   }
   seeds();
   for (int32_t y = 0; y < FRAME_H; y++)

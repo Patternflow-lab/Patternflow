@@ -1,40 +1,47 @@
 // ===== Patternflow pattern =====
 // Title:   Snapweed
 // Family:  seedburst
-// Idea:    Ripe seed pods on a stand of balsam burst when anything touches them and fling their seeds, and a seed that strikes another ripe pod or shakes its stalk sets that one off too, so one touch dies after a single pod or runs through the whole stand, depending on how many pods happen to be ripe.
+// Idea:    A bumblebee works a stand of balsam flower by flower, and its weight on each flower shakes the stalk, so the ripe seed pods on that stalk burst and fling their seeds behind it: the stand is sown along the bee's round, and a pod on a stalk it never visits waits until it splits on its own.
 // Author:  patternflow-lab
 // Date:    2026-12-17
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 583
+// Lineage: original, pattern round 583; after Himalayan balsam (Impatiens glandulifera), whose ripe capsules split at a touch, and the bumblebees that work its flowers
 // Round:   583
 // ===============================
 // @matrix 64x128
 // @knobs Season=-1..1, Stalks=0..4, Fling=-1..1, Touch=-1..1
 //
-// Knob 1: Season. Where the summer is. At -1 early, the sun still high behind the bed and pods that ripen slowly. At the opening midsummer, the sun a third of the way down. At 1 late, the sun low and red behind the stalks, the leaves yellowing and pods that ripen twice as fast, so they go off in runs.
-// Knob 2: Stalks. How many stalks stand in the bed: 1, 2, 3 at the opening, 5 or 7, on three rows from near to far. The more there are, the more of a burst's seeds strike another ripe pod.
-// Knob 3: Fling. Which balsam it is, and so how hard the valves throw. At -1 a short bushy plant with small round pods that drop their seeds within a few LEDs. At 1 a tall one with long stiff pods that shoot them across the panel, so a burst on one stalk reaches the next.
-// Knob 4: Touch. How easily the stand is set off. At -1 still air, and nothing sets a pod off: each one splits on its own when it is overripe, one at a time. At the opening a breeze from one side, and a pod three quarters ripe goes off when a seed hits it or its stalk shakes, so most bursts set off one or two more. At 1 a gusty wind bends the stalks over and a pod half ripe goes at a touch, so a gust runs through the stand.
+// Knob 1: Season. Where the summer is. At -1 early, the sun still high behind the bed, three bees, and pods that ripen slowly, so the stalks hang full of green pods waiting for a bee. At the opening midsummer, the sun a third of the way down and two bees. At 1 late, the sun low and red behind the stalks, the leaves yellowing, one bee, and pods that ripen twice as fast, so a quarter of them split on their own before it comes.
+// Knob 2: Stalks. How many stalks stand in the bed: 1, 2, 3 at the opening, 5 or 7, on three rows from near to far. With one stalk every landing shakes the same stalk; with seven the bees spread over the bed and come back to a stalk only now and then.
+// Knob 3: Fling. Which balsam it is, and so how hard the valves throw. At -1 a short bushy plant with small round pods that drop their seeds within a few LEDs. At 1 a tall one with long stiff pods that shoot them across the panel.
+// Knob 4: Touch. How ripe a pod must be before a bee's weight sets it off, and how the air moves. At -1 still air, and no bee sets a pod off: each one splits on its own when it is overripe, one at a time. At the opening a breeze from one side, and a pod three quarters ripe goes off when a bee lands on its stalk. At 1 a gusty wind bends the stalks over and a pod half ripe goes as soon as a bee touches down, so a stalk empties the moment it is visited.
 //
 // The pods. A stalk carries ten nodes. Each node opens a flower, the flower drops and a
 // pod grows in its place and ripens over half a minute or so. A ripe pod is a spring: its five
-// valves are held straight by the pressure inside, and a knock above the Touch threshold, or no
-// knock at all once it is overripe, lets them go. They curl back from the tip in a third of a
-// second and throw the five to ten seeds out in every direction. A seed flies until it reaches the
-// ground of its row or leaves the panel. On the way it may strike another pod of its row, which
-// bursts if it is ripe enough, or a stalk, which it shakes. A stalk also shakes when one of its own
-// pods bursts, and a shaken stalk sets off its ripe pods. So whether a burst stays alone or runs
-// through the bed depends on how many pods are ripe when it comes. After a burst the empty valves
-// hang for a few seconds and fall, and later the node flowers again.
+// valves are held straight by the pressure inside, and a shake of its stalk above the Touch
+// threshold, or no shake at all once it is overripe, lets them go. They curl back from the tip in
+// a third of a second and throw the five to ten seeds out in every direction. A seed flies until
+// it reaches the ground of its row or leaves the panel, glancing off any stalk in its way. A seed
+// does not set off the pods it hits, and neither does a burst set off its neighbours: only the bees
+// do. After a burst the empty valves hang for a few seconds and fall, and later the node flowers
+// again.
+//
+// The bees. A bumblebee flies to the nearest open flower that no bee has worked in the last half
+// minute, give or take a few LEDs, clings to its lip for one to two and a half seconds and lets go.
+// It lands with a jolt, shifts its weight as it works and pushes off as it leaves, and each of
+// those shakes the stalk. The shaken stalk sets off its ripe pods, the riper the likelier. With no
+// flower open a bee drifts about the bed and looks. Season decides how many bees there are; one
+// that the season no longer has room for leaves by the nearer side.
 //
 // The weather. A breeze sways the stalks, the sum of two waves of 6.8 and 2.8 seconds. Every half
 // minute to a minute and a half a gust crosses the bed from one side in two to five seconds and
-// shakes each stalk as it passes, some gusts hard, some barely.
+// bends each stalk as it passes, some gusts hard, some barely. The wind does not set pods off.
 //
 // The light. Evening, the sun low behind the bed, so everything is lit from behind: the stalks
 // are dark red and glow where the sky is bright, the pods are translucent green and their seeds
-// show through them as they ripen, the flowers glow magenta and the seeds are dark specks on the
-// sky. The sun wanders slowly behind the stalks. Far rows sit in the haze of the sky behind them.
+// show through them as they ripen, the flowers glow magenta, the bees are dark with a band of fur
+// the sun shines through, and the seeds are dark specks on the sky. The sun wanders slowly behind
+// the stalks. Far rows sit in the haze of the sky behind them.
 //
 // The device twin, snapweed.h, draws the same frames: every number is an integer, the sine and
 // glow tables are built from integers, the clock counts 60 ticks a second and the one random
@@ -49,6 +56,8 @@ const NP = NS * NN;
 const NL = 6; // leaves on a stalk
 const MS = 192; // seeds in the air at most
 const NC = 5; // clouds
+const NB = 3; // bumblebees at most
+const BVM = 100; // a bee's top speed on each axis, 1/256 LED a tick
 const COUNTS = [1, 2, 3, 5, 7];
 const SLOT = [2, 1, 0, 1, 0, 2, 0]; // the row of each stalk, 2 the nearest
 const LS = [176, 256, 352]; // each row's scale, 1/256
@@ -119,6 +128,10 @@ function newState() {
     QX: new Int32Array(MS), QY: new Int32Array(MS), QU: new Int32Array(MS), QV: new Int32Array(MS),
     QA: new Int32Array(MS), QR: new Int32Array(MS), QL: new Int32Array(MS), QOX: new Int32Array(MS), QOY: new Int32Array(MS),
     nq: 0,
+    // bees, and when each flower was last worked
+    BX: new Int32Array(NB), BY: new Int32Array(NB), BU: new Int32Array(NB), BV: new Int32Array(NB),
+    BM: new Int32Array(NB), BT: new Int32Array(NB), BH: new Int32Array(NB), BR: new Int32Array(NB),
+    BTX: new Int32Array(NB), BTY: new Int32Array(NB), NV: new Int32Array(NP), nb: 2,
     // weather
     w1: 0, w2: 0, w3: 0, w4: 0, wd: 1, gt: 0, gnext: 0, gamp: 0, gx: 0, gd: 0, gs: 0,
     CX: new Int32Array(NC), CY: new Int32Array(NC), CL: new Int32Array(NC), CT: new Int32Array(NC), CV: new Int32Array(NC),
@@ -174,6 +187,16 @@ function lay(s) {
       s.PL[j] = 0;
     }
   }
+  // the bees lose the flowers they were making for
+  for (let j = 0; j < NP; j++) s.NV[j] = -100000;
+  for (let b = 0; b < NB; b++) {
+    s.BT[b] = -1;
+    if (s.BM[b] < 2) {
+      s.BM[b] = 2;
+      s.BTX[b] = s.BX[b];
+      s.BTY[b] = s.BY[b];
+    }
+  }
   // draw far rows first
   let m = 0;
   for (let row = 0; row < 3; row++) for (let t = 0; t < n; t++) if (s.SR[t] === row) s.ORD[m++] = t;
@@ -202,9 +225,130 @@ function burst(s, t, k) {
     s.QR[q] = row;
     s.QL[q] = -1;
   }
-  // the stalk kicks
-  s.SK[t] += 50;
+  // the stalk swings back
   s.SV[t] += (s.ND[j] * -180 * sc) >> 8;
+}
+
+// where a bee holds on to a flower: the lip at its open end
+function lipX(s, j) {
+  const sc = s.LV[s.SR[(j / NN) | 0]];
+  return s.PX[j] + ((sinF(32768 - s.ND[j] * 6000) * ((520 * sc) >> 8)) >> 14);
+}
+function lipY(s, j) {
+  const sc = s.LV[s.SR[(j / NN) | 0]];
+  return s.PY[j] + ((-cosF(32768 - s.ND[j] * 6000) * ((520 * sc) >> 8)) >> 14);
+}
+
+// the next flower for a bee: the nearest open one nobody has worked lately, give or take
+function pick(s, b) {
+  const x = s.BX[b] >> 8, y = s.BY[b] >> 8;
+  let best = -1, bs = 1 << 30;
+  for (let t = 0; t < s.n; t++) {
+    const near = s.SR[t] === s.BR[b] ? 0 : 10;
+    for (let k = 0; k < NN; k++) {
+      const j = t * NN + k;
+      if (s.ST[j] !== 1 || s.AG[j] > s.DU[j] - 90 || s.T - s.NV[j] < 1800) continue;
+      let taken = 0;
+      for (let c = 0; c < NB; c++) if (c !== b && s.BT[c] === j) taken = 1;
+      if (taken) continue;
+      let dx = (s.PX[j] >> 8) - x, dy = (s.PY[j] >> 8) - y;
+      if (dx < 0) dx = -dx;
+      if (dy < 0) dy = -dy;
+      const sc = dx + dy + near + rndi(s, 24);
+      if (sc < bs) {
+        bs = sc;
+        best = j;
+      }
+    }
+  }
+  return best;
+}
+
+// one tick of a bumblebee: it flies to a flower, clings to it a second or two while its weight
+// works the stalk, lets go and makes for the next; with no flower open it drifts and looks
+function bee(s, b) {
+  let m = s.BM[b];
+  if (m === 3) {
+    // away; it comes back in from one side now and then if the season has room for it
+    if (b < s.nb && rndi(s, 256) < 2) {
+      s.BX[b] = rndi(s, 2) ? (W + 6) << 8 : -(6 << 8);
+      s.BY[b] = (24 + rndi(s, 60)) << 8;
+      s.BU[b] = 0;
+      s.BV[b] = 0;
+      s.BM[b] = 2;
+      s.BT[b] = -1;
+      s.BTX[b] = s.BX[b];
+      s.BTY[b] = s.BY[b];
+    }
+    return;
+  }
+  if (b >= s.nb && m !== 4) {
+    // too late in the summer for this one: it leaves by the nearer side
+    s.BM[b] = m = 4;
+    s.BT[b] = -1;
+    s.BTX[b] = s.BX[b] < W << 7 ? -(10 << 8) : (W + 10) << 8;
+    s.BTY[b] = s.BY[b] - (20 << 8);
+  }
+  if (m === 1) {
+    const j = s.BT[b], t = (j / NN) | 0;
+    if (s.ST[j] === 1 && --s.BH[b] > 0) {
+      s.BX[b] = lipX(s, j);
+      s.BY[b] = lipY(s, j);
+      if ((s.BH[b] & 15) === 0) s.SK[t] += 14;
+      return;
+    }
+    // off again, with a push as it lets go
+    s.SK[t] += 30;
+    s.BV[b] = -60;
+    s.BM[b] = m = 2;
+    s.BT[b] = -1;
+    s.BTX[b] = s.BX[b];
+    s.BTY[b] = s.BY[b];
+  }
+  if (m === 0 && s.ST[s.BT[b]] !== 1) {
+    s.BM[b] = m = 2;
+    s.BT[b] = -1;
+    s.BTX[b] = s.BX[b];
+    s.BTY[b] = s.BY[b];
+  }
+  if (m === 2) {
+    const ex = s.BTX[b] - s.BX[b], ey = s.BTY[b] - s.BY[b];
+    const there = ex < 512 && ex > -512 && ey < 512 && ey > -512;
+    if (there || (s.T & 31) === b * 8) {
+      const j = pick(s, b);
+      if (j >= 0) {
+        s.BM[b] = m = 0;
+        s.BT[b] = j;
+        s.BR[b] = s.SR[(j / NN) | 0];
+      } else if (there) {
+        s.BTX[b] = (6 + rndi(s, 52)) << 8;
+        s.BTY[b] = (16 + rndi(s, 70)) << 8;
+      }
+    }
+  }
+  let tx = s.BTX[b], ty = s.BTY[b];
+  if (m === 0) {
+    tx = lipX(s, s.BT[b]);
+    ty = lipY(s, s.BT[b]);
+  }
+  const dx = tx - s.BX[b], dy = ty - s.BY[b];
+  let u = s.BU[b] + (dx >> 6) - (s.BU[b] >> 3), v = s.BV[b] + (dy >> 6) - (s.BV[b] >> 3);
+  u = u > BVM ? BVM : u < -BVM ? -BVM : u;
+  v = v > BVM ? BVM : v < -BVM ? -BVM : v;
+  s.BU[b] = u;
+  s.BV[b] = v;
+  s.BX[b] += u;
+  s.BY[b] += v;
+  if (m === 0 && dx < 160 && dx > -160 && dy < 160 && dy > -160) {
+    // it lands, and the stalk takes its weight
+    const j = s.BT[b];
+    s.BM[b] = 1;
+    s.BH[b] = 50 + rndi(s, 100);
+    s.NV[j] = s.T;
+    s.SK[(j / NN) | 0] += 70;
+    s.BU[b] = 0;
+    s.BV[b] = 0;
+  } else if (m === 4 && (s.BX[b] < -(8 << 8) || s.BX[b] > (W + 8) << 8)) s.BM[b] = 3;
 }
 
 // one tick of the bed
@@ -247,7 +391,6 @@ function tick(s) {
       if (d < 20) {
         const e = ((((s.gs * (400 - d * d)) / 400) | 0) * s.wa) >> 8; // up to 256 at the opening
         wt += (s.gd > 0 ? 9 : -9) * e;
-        s.SK[t] += (e * 5) >> 8;
       }
     }
     const target = (wt * s.SF[t] * s.LV[s.SR[t]]) >> 16;
@@ -255,6 +398,7 @@ function tick(s) {
     s.SW[t] += s.SV[t] >> 2;
     s.SK[t] = (s.SK[t] * 220) >> 8;
   }
+  for (let b = 0; b < NB; b++) bee(s, b);
   // the nodes: flower, pod, ripening, bursting, regrowing
   for (let t = 0; t < s.n; t++) {
     const sc = s.LV[s.SR[t]];
@@ -295,9 +439,9 @@ function tick(s) {
         const ri = s.RI[j];
         const grow = ri >= RP >> 1 ? 256 : 96 + ((ri >> 12) * 160 >> 7);
         s.PL[j] = (((s.plen * sc) >> 8) * grow) >> 8;
-        if (ri >= RP && rndi(s, 65536) < 90) burst(s, t, k);
+        if (ri >= RP && rndi(s, 65536) < 24) burst(s, t, k);
         else if (ri >= s.thr && s.SK[t] > 24) {
-          // a shaken stalk sets off its ripe pods, the riper the likelier
+          // a stalk shaken by a bee sets off its ripe pods, the riper the likelier
           const span = (RP + (RP >> 2) - s.thr) >> 10;
           let w = (((ri - s.thr) >> 10) << 8) / (span > 0 ? span : 1) | 0;
           if (w > 256) w = 256;
@@ -321,7 +465,7 @@ function tick(s) {
     s.QY[q] += s.QV[q];
     s.QA[q]++;
     const row = s.QR[q];
-    let dead = s.QX[q] < -512 || s.QX[q] > (W << 8) + 512 || s.QY[q] >= GY[row] << 8 || s.QY[q] < -(64 << 8);
+    const dead = s.QX[q] < -512 || s.QX[q] > (W << 8) + 512 || s.QY[q] >= GY[row] << 8 || s.QY[q] < -(64 << 8);
     if (!dead && s.QA[q] > 4) {
       const x = s.QX[q], y = s.QY[q];
       for (let t = 0; t < s.n; t++) {
@@ -334,25 +478,10 @@ function tick(s) {
           const sxp = s.SX[t] + (((s.SL[t] + s.SW[t]) * f * f) >> 16);
           const dxs = x - sxp;
           if (dxs > -(sc << 1) && dxs < sc << 1) {
-            s.SK[t] += 50;
             s.QL[q] = t;
             s.QU[q] = -(s.QU[q] >> 1);
           }
         }
-        // the pods
-        for (let k = 0; k < NN; k++) {
-          const j = t * NN + k;
-          if (s.ST[j] !== 2 || s.RI[j] < s.thr) continue;
-          const cx = s.PX[j] + ((s.EX[j] * s.PL[j]) >> 15), cy = s.PY[j] + ((s.EY[j] * s.PL[j]) >> 15);
-          const ex = (x - cx) >> 4, ey = (y - cy) >> 4;
-          const rr = (((s.PL[j] >> 1) + 256) >> 4);
-          if (ex * ex + ey * ey < rr * rr) {
-            burst(s, t, k);
-            dead = true;
-            break;
-          }
-        }
-        if (dead) break;
       }
     }
     if (dead) {
@@ -414,6 +543,8 @@ export function update(dt, input, params) {
   // Season: where the sun stands and how fast the pods ripen
   s.s4 = cl(kv[0], -256, 256) + 256;
   s.rate = (RP / (1700 - ((s.s4 * 900) >> 9))) | 0;
+  // and how many bumblebees there are: three while the stand is all flowers, one at the end
+  s.nb = s.s4 < 171 ? 3 : s.s4 < 342 ? 2 : 1;
   if (!s.init) {
     s.init = 1;
     s.rs = (rnd32() | 1) >>> 0;
@@ -426,6 +557,15 @@ export function update(dt, input, params) {
     s.wd = rndi(s, 2) ? 1 : -1;
     for (let c = 0; c < NC; c++) cloud(s, c, 1);
     s.gnext = 1800 + rndi(s, 3601);
+    for (let b = 0; b < NB; b++) {
+      s.BX[b] = (8 + rndi(s, 48)) << 8;
+      s.BY[b] = (20 + rndi(s, 60)) << 8;
+      s.BM[b] = b < s.nb ? 2 : 3;
+      s.BT[b] = -1;
+      s.BR[b] = 2;
+      s.BTX[b] = s.BX[b];
+      s.BTY[b] = s.BY[b];
+    }
     s.n = n;
     lay(s);
     for (let i = 0; i < WARM; i++) tick(s);
@@ -718,6 +858,18 @@ function capsule(s, row, x0, y0, dx, dy, len, r0, r1, mode, ripe) {
         r = 16 + ((l * 110 * k) >> 16);
         g = 24 + ((l * 200 * k) >> 16);
         b = 8 + ((l * 40 * k) >> 16);
+      } else if (mode === 5) {
+        // a bumblebee: dark, with a band of yellow fur that the sun shines through at its rim
+        const k = 110 + ((au * 146) >> 8);
+        if (a > (len * 3) >> 3 && a < (len * 5) >> 3) {
+          r = 50 + ((l * 210 * k) >> 16);
+          g = 34 + ((l * 150 * k) >> 16);
+          b = 6 + ((l * 30 * k) >> 16);
+        } else {
+          r = 16 + ((l * 64 * k) >> 16);
+          g = 11 + ((l * 42 * k) >> 16);
+          b = 8 + ((l * 26 * k) >> 16);
+        }
       } else {
         // a leaf: dark translucent green with a darker midrib, yellowing late in the season
         const k = au < 50 ? 120 : 200 + ((au * 56) >> 8);
@@ -801,6 +953,28 @@ function nodes(s, t) {
   }
 }
 
+// the bees of a row: a dark body with its band, and the blur of the wings above it
+function bees(s, row) {
+  const sc = s.LV[row];
+  for (let b = 0; b < NB; b++) {
+    if (s.BM[b] === 3 || s.BR[b] !== row) continue;
+    const on = s.BM[b] === 1;
+    const x = s.BX[b], y = s.BY[b] + (on ? 0 : (sinF((s.T * 2900 + b * 21000) & 65535) * 90) >> 14);
+    // it faces into the flower it holds, or the way it flies
+    const dir = on ? -s.ND[s.BT[b]] : s.BU[b] >= 0 ? 1 : -1;
+    // a bee is drawn nearer its true size than the row's scale, or the far ones would vanish
+    const bs = 128 + (sc >> 1);
+    const len = (420 * bs) >> 8, rad = (150 * bs) >> 8;
+    const hx = dir * 15900, hy = on ? 4000 : -2500;
+    capsule(s, row, x - ((hx * (len >> 1)) >> 14), y - ((hy * (len >> 1)) >> 14), hx, hy, len, rad, (rad * 3) >> 2, 5, 0);
+    const wc = s.T & 1 ? 170 : 100;
+    const wx = x >> 8, wy = (y - rad - 64) >> 8;
+    put(s, wx, wy, 225, 228, 240, wc);
+    put(s, wx - dir, wy, 225, 228, 240, wc >> 1);
+    if (bs > 280) put(s, wx - dir, wy - 1, 225, 228, 240, wc >> 1);
+  }
+}
+
 // the leaves of a stalk, drooping from its lower half
 function leaves(s, t) {
   const row = s.SR[t], sc = s.LV[row];
@@ -880,6 +1054,7 @@ export function draw(display, params) {
       leaves(s, t);
       nodes(s, t);
     }
+    bees(s, row);
   }
   seeds(s);
   const FB = s.FB;
