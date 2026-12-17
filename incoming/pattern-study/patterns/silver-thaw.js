@@ -208,7 +208,7 @@ function buildStand(s) {
   s.nt = nt;
   const budget = Math.floor(MAXS / nt);
   const tw01 = s.tw + 256;
-  const D = 3 + ((tw01 * 2 + 256) >> 9);
+  const D = 2 + ((tw01 * 3 + 256) >> 9);
   const p3 = 40 + ((tw01 * 100) >> 9);
   s.n = 0;
   const span = Math.floor((W << 8) / nt);
@@ -224,7 +224,8 @@ function buildStand(s) {
     hbT = hbT < -256 ? -256 : hbT > 256 ? 256 : hbT;
     const b01 = 256 - hbT;                     // 0..512, how much of a birch
     const ht = (HT[s.ntI] * (184 + rnB(s, 96))) >> 8;   // LED
-    const lr = 184 + ((b01 * 10) >> 9);        // a fork's limbs, against the one they grow from
+    // a fork's limbs, against the one they grow from: longer where the twigs are many
+    const lr = 184 + ((b01 * 10) >> 9) + ((s.tw * 32) >> 8);
     const lead = 208 + ((b01 * 16) >> 9);      // a leading shoot
     const leadP = 64 + ((b01 * 384) >> 9);     // how often a limb carries on as a leading shoot
     // the trunk's length, so the line of leading shoots reaches the tree's height

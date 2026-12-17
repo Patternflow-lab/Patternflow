@@ -221,7 +221,7 @@ static void buildStand() {
   nt = NTS[ntI];
   const int32_t budget = MAXS / nt;
   const int32_t tw01 = tw + 256;
-  const int32_t D = 3 + ((tw01 * 2 + 256) >> 9);
+  const int32_t D = 2 + ((tw01 * 3 + 256) >> 9);
   const int32_t p3 = 40 + ((tw01 * 100) >> 9);
   n = 0;
   const int32_t span = (W << 8) / nt;
@@ -237,7 +237,7 @@ static void buildStand() {
     hbT = hbT < -256 ? -256 : hbT > 256 ? 256 : hbT;
     const int32_t b01 = 256 - hbT;
     const int32_t ht = (HT[ntI] * (184 + rnB(96))) >> 8;
-    const int32_t lr = 184 + ((b01 * 10) >> 9);
+    const int32_t lr = 184 + ((b01 * 10) >> 9) + ((tw * 32) >> 8);
     const int32_t lead = 208 + ((b01 * 16) >> 9);
     const int32_t leadP = 64 + ((b01 * 384) >> 9);
     int32_t sum = 0;
