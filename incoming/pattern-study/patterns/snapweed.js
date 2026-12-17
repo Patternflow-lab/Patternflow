@@ -213,7 +213,7 @@ function tick(s) {
   // the breeze: two slow waves, and a gust now and then
   s.w1 = (s.w1 + 160) >>> 0; // 6.8 s a sway
   s.w2 = (s.w2 + 389) >>> 0; // 2.8 s
-  s.w3 = (s.w3 + 2) >>> 0; // the sun wanders: nine minutes across and back
+  s.w3 = (s.w3 + 3) >>> 0; // the sun wanders: six minutes across and back
   s.w4 = (s.w4 + 3) >>> 0;
   for (let c = 0; c < NC; c++) {
     s.CX[c] += s.CV[c];

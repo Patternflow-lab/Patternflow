@@ -213,7 +213,7 @@ static void tick() {
   T++;
   w1 += 160;
   w2 += 389;
-  w3 += 2;
+  w3 += 3;
   w4 += 3;
   for (int32_t c = 0; c < NC; c++) {
     CX[c] += CV[c];
