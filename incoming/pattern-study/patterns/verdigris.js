@@ -154,7 +154,7 @@ function newState() {
     TB: new Int32Array(MAXSH), TR: new Int32Array(MAXSH),
     AG: new Int32Array(MAXSH), PA: new Int32Array(MAXSH), SHN: new Int32Array(MAXSH), DLK: new Int32Array(MAXSH), cs: 0, sn: 0, dryk: 256, wt2: -256,
     // the storm and the repair
-    ph: P_CALM, wait: 0, pt: 0, CK: new Int32Array(MAXK), cn: 0, li: 0,
+    ph: P_CALM, wait: 0, pt: 0, aim: 0, CK: new Int32Array(MAXK), cn: 0, li: 0,
     // the weather
     rainT: 0, rainLen: 0, nextRain: 0, WT: 0, sc: 0, wind: 0, nextCloud: 0,
     CX: new Int32Array(NCL), CY: new Int32Array(NCL), CVX: new Int32Array(NCL), CVY: new Int32Array(NCL), CR: new Int32Array(NCL), CT: new Int32Array(NCL),
@@ -321,7 +321,13 @@ function addSheet(s, k) {
 function storm(s) {
   const hh = tab(RHT, s.mends), ww = tab(RWT, s.mends);
   const h2 = (hh >> 1) + rndi(s, hh), w2 = (ww >> 1) + rndi(s, ww);
-  const x0 = rndi(s, W) - (w2 >> 1), y0 = rndi(s, H) - (h2 >> 1);
+  let x0 = rndi(s, W) - (w2 >> 1), y0 = rndi(s, H) - (h2 >> 1);
+  // the first storm, the one the pattern opens on, tears the middle of the roof
+  if (s.aim) {
+    x0 = (W >> 2) + (x0 >> 1);
+    y0 = (H >> 2) + (y0 >> 1);
+    s.aim = 0;
+  }
   s.cn = 0;
   for (let r = 0; r < s.n; r++) {
     const yc = ((2 * r + 1) * 64 / s.n) | 0;
@@ -556,6 +562,7 @@ export function update(dt, input, params) {
     s.nextCloud = rndi(s, tab(CLW, s.rv));
     s.ph = P_CALM;
     s.wait = 20 + rndi(s, 40);
+    s.aim = 1;
     // run until the wind is under a patch of 600 LEDs or more, so the first seconds show it torn off and the roofer starting
     for (let t = 0; t < WARM; t++) {
       tick(s);

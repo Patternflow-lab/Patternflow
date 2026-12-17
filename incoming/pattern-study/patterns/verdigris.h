@@ -102,7 +102,7 @@ static uint8_t* ST = nullptr;
 static int32_t BI[MAXSH], SR[MAXSH], SC[MAXSH], LIM[MAXSH], GAP[MAXSH], FLP[MAXSH], TB[MAXSH], TR[MAXSH];
 static uint8_t SS[MAXSH];
 // the storm and the repair
-static int32_t ph = P_CALM, waitT = 0, pt = 0, cn = 0, li = 0;
+static int32_t ph = P_CALM, waitT = 0, pt = 0, cn = 0, li = 0, aim = 0;
 static int32_t CK[MAXK];
 // the weather
 static int32_t rainT = 0, rainLen = 0, nextRain = 0, WT = 0, scol = 0;
@@ -327,7 +327,12 @@ static void addSheet(int32_t k) {
 static void storm() {
   const int32_t hh = tab(RHT, mends), ww = tab(RWT, mends);
   const int32_t h2 = (hh >> 1) + rndi(hh), w2 = (ww >> 1) + rndi(ww);
-  const int32_t x0 = rndi(W) - (w2 >> 1), y0 = rndi(H) - (h2 >> 1);
+  int32_t x0 = rndi(W) - (w2 >> 1), y0 = rndi(H) - (h2 >> 1);
+  if (aim) {
+    x0 = (W >> 2) + (x0 >> 1);
+    y0 = (H >> 2) + (y0 >> 1);
+    aim = 0;
+  }
   cn = 0;
   for (int32_t r = 0; r < nco; r++) {
     const int32_t yc = (2 * r + 1) * 64 / nco;
@@ -537,7 +542,7 @@ void setup() {
   nco = 9;
   sw = 24;
   ph = P_CALM;
-  waitT = pt = cn = li = 0;
+  waitT = pt = cn = li = aim = 0;
   rainT = rainLen = nextRain = WT = scol = 0;
   wind = nextCloud = 0;
   for (int32_t c = 0; c < NCL; c++) CX[c] = CY[c] = CVX[c] = CVY[c] = CR[c] = CT[c] = FCX[c] = FCY[c] = FR2[c] = FK[c] = 0;
@@ -604,6 +609,7 @@ void update(float dt, const InputFrame& input) {
     nextCloud = rndi(tab(CLW, rv));
     ph = P_CALM;
     waitT = 20 + rndi(40);
+    aim = 1;
     for (int32_t t = 0; t < WARM; t++) {
       tick();
       if (ph == P_LIFT && pt == 60 && countState(S_LIFT) >= 600) break;
