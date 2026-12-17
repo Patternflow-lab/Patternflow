@@ -79,8 +79,14 @@ static int16_t* F = nullptr;
 static uint8_t* NT = nullptr;
 static uint8_t* MASK = nullptr;
 static uint8_t* OLD = nullptr;
+static uint8_t* BR = nullptr;
+static uint8_t* BG = nullptr;
+static uint8_t* BB = nullptr;
+static uint8_t* GB = nullptr;
+static int32_t ck = -1;
 
 static int16_t TR[256], TG[256], TB[256], OR_[256], OG_[256], OB_[256];
+static int16_t TR2[256], TG2[256], TB2[256], OR2[256], OG2[256], OB2[256];
 static uint16_t HIST[1024];
 static int32_t thr[NLMAX + 1];
 static int32_t rcx[3], rcy[3], rph[3];
@@ -90,6 +96,7 @@ static int32_t init = 0, acc = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nInk = 5;
 static int32_t pal = 0, hs1 = 0, hs2 = 0, ns = 0, rk = 0, gc = 0, gsn = 0, gk = 0, gw = 0;
 static int32_t slipK = 0, slipX = 0, slipY = 0;
+static int32_t bpal = 0, bdx = 0, bdy = 0, bsc = 0, obdx = 0, obdy = 0, obsc = 0;
 static int32_t Lp = 0, phase = 0, tt = 0, len = 0, corner = 0, wet = 0, lp1 = 0, lp2 = 0, bph = 0;
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
@@ -251,21 +258,29 @@ static void computeMask() {
       MASK[y * W + x] = (uint8_t)m;
     }
   }
+  ck = -1;
 }
 
 static void buildT() {
-  for (int m = 0; m < 256; m++) {
-    int32_t r = PAL[pal][0][0], g = PAL[pal][0][1], b = PAL[pal][0][2];
-    for (int k = 0; k <= nInk; k++) {
-      if (!(m & (1 << k))) continue;
-      const uint8_t* c = k == 0 ? PAL[pal][1] : PAL[pal][1 + inkOf(k, nInk)];
-      const int32_t a = k == 0 ? ALPHA0 : ALPHA;
-      r += ((c[0] - r) * a) >> 8;
-      g += ((c[1] - g) * a) >> 8;
-      b += ((c[2] - b) * a) >> 8;
+  for (int v = 0; v < 2; v++) {
+    const uint8_t* c1 = PAL[v ? bpal : pal][1 + inkOf(1, nInk) + (v ? 2 : 0)];
+    int16_t* tr = v ? TR2 : TR;
+    int16_t* tg = v ? TG2 : TG;
+    int16_t* tb = v ? TB2 : TB;
+    for (int m = 0; m < 256; m++) {
+      int32_t r = PAL[pal][0][0], g = PAL[pal][0][1], b = PAL[pal][0][2];
+      for (int k = 0; k <= nInk; k++) {
+        if (!(m & (1 << k))) continue;
+        const uint8_t* c = k == 0 ? PAL[pal][1] : k == 1 ? c1 : PAL[pal][1 + inkOf(k, nInk)];
+        const int32_t a = k == 0 ? ALPHA0 : ALPHA;
+        r += ((c[0] - r) * a) >> 8;
+        g += ((c[1] - g) * a) >> 8;
+        b += ((c[2] - b) * a) >> 8;
+      }
+      tr[m] = (int16_t)r; tg[m] = (int16_t)g; tb[m] = (int16_t)b;
     }
-    TR[m] = (int16_t)r; TG[m] = (int16_t)g; TB[m] = (int16_t)b;
   }
+  ck = -1;
 }
 
 static void buildNT() {
@@ -305,6 +320,12 @@ static void newEdition() {
   slipX = sx * (80 + rndi(48));
   const int32_t sy = rndi(2) ? 1 : -1;
   slipY = sy * (32 + rndi(48));
+  bpal = (pal + 1 + rndi(NPAL - 1)) % NPAL;
+  const int32_t ba = rndi(1024);
+  bdx = cosq(ba) >> 6;
+  bdy = sinq(ba) >> 6;
+  const int32_t hl = (((bdx < 0 ? -bdx : bdx) * (BW >> 1) + (bdy < 0 ? -bdy : bdy) * (BH >> 1)) >> 8) + 1;
+  bsc = (160 << 8) / hl;
   buildNT();
   computeF();
   computeThr();
@@ -339,6 +360,8 @@ static void tick() {
       const int32_t vis = (2 << Lp) - 1;
       for (int i = 0; i < NPX; i++) OLD[i] = (uint8_t)(MASK[i] & vis);
       for (int m = 0; m < 256; m++) { OR_[m] = TR[m]; OG_[m] = TG[m]; OB_[m] = TB[m]; }
+      for (int m = 0; m < 256; m++) { OR2[m] = TR2[m]; OG2[m] = TG2[m]; OB2[m] = TB2[m]; }
+      obdx = bdx; obdy = bdy; obsc = bsc;
       newEdition();
       Lp = 1;
       wet = 0;
@@ -351,10 +374,10 @@ static void tick() {
   }
 }
 
-static bool ready() { return F && NT && MASK && OLD; }
+static bool ready() { return F && NT && MASK && OLD && BR && BG && BB && GB; }
 
 static void reset() {
-  init = 0; acc = 0; Lp = 0; phase = 0; tt = 0; len = 0; wet = 0;
+  init = 0; acc = 0; Lp = 0; phase = 0; tt = 0; len = 0; wet = 0; ck = -1;
 }
 
 void setup() {
@@ -362,6 +385,10 @@ void setup() {
   if (!NT) NT = (uint8_t*)PFMem::alloc(NPX);
   if (!MASK) MASK = (uint8_t*)PFMem::alloc(NPX);
   if (!OLD) OLD = (uint8_t*)PFMem::alloc(NPX);
+  if (!BR) BR = (uint8_t*)PFMem::alloc(NPX);
+  if (!BG) BG = (uint8_t*)PFMem::alloc(NPX);
+  if (!BB) BB = (uint8_t*)PFMem::alloc(NPX);
+  if (!GB) GB = (uint8_t*)PFMem::alloc(NPX);
   if (!ready()) return;
   if (!tabled) tables();
   reset();
@@ -419,6 +446,35 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+static void buildBase(int32_t vis, int32_t ex, int32_t ey) {
+  for (int y = 0; y < H; y++) {
+    const int row = y * W;
+    const int yu = y > 0 ? row - W : row, yd = y < H - 1 ? row + W : row;
+    const int32_t uy = (y - 64) * bdy;
+    for (int x = 0; x < W; x++) {
+      const int i = row + x;
+      const int32_t m = MASK[i], mv = m & vis;
+      int32_t r = TR[mv], g = TG[mv], b = TB[mv];
+      int32_t gb = 0;
+      if (m & 2) {
+        gb = 128 + ((((x - 32) * bdx + uy) * bsc) >> 16);
+        gb = gb < 0 ? 0 : gb > 255 ? 255 : gb;
+        r += ((TR2[mv] - r) * gb) >> 8;
+        g += ((TG2[mv] - g) * gb) >> 8;
+        b += ((TB2[mv] - b) * gb) >> 8;
+      }
+      GB[i] = (uint8_t)gb;
+      const int32_t ml = x > 0 ? MASK[i - 1] : m, mr = x < W - 1 ? MASK[i + 1] : m;
+      const int32_t gx = PC[mr & vis] - PC[ml & vis], gy = PC[MASK[yd + x] & vis] - PC[MASK[yu + x] & vis];
+      const int32_t t = (gx * ex + gy * ey) * 3 + (((int32_t)NT[i] - 128) >> 5);
+      r += t; g += t; b += t;
+      BR[i] = (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r);
+      BG[i] = (uint8_t)(g < 0 ? 0 : g > 255 ? 255 : g);
+      BB[i] = (uint8_t)(b < 0 ? 0 : b > 255 ? 255 : b);
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!ready() || !init) {
@@ -432,6 +488,8 @@ void draw() {
   for (int y = 0; y < H; y++) { const int32_t d = y - ly; DY2[y] = d * d; }
   const int32_t ex = -2 + ((lx - 32) >> 4), ey = -2 + ((ly - 64) >> 4);
   const int32_t L = Lp, vis = (2 << L) - 1, kb = 2 << L, top = 1 << L;
+  const int32_t key = vis | ((ex + 16) << 9) | ((ey + 16) << 14);
+  if (key != ck) { buildBase(vis, ex, ey); ck = key; }
   const int32_t wt = wet > 256 ? 256 : wet;
   const int32_t ph = phase;
   int32_t bj = -1, bxq = 0, byq = 0, bdir = 1;
@@ -455,15 +513,15 @@ void draw() {
     const int32_t smin = (ax > 0 ? 0 : -(W - 1)) + (ay > 0 ? 0 : -(H - 1));
     p16 = (smin - 14) * 16 + (e * (W + H + 26) * 16) / 256;
   }
+  const uint8_t* P = PAL[pal][0];
   for (int y = 0; y < H; y++) {
     const int row = y * W;
     const int32_t dy2 = DY2[y], jy = ROWJ[y];
-    const int yu = y > 0 ? row - W : row, yd = y < H - 1 ? row + W : row;
+    const int32_t ouy = (y - 64) * obdy;
     for (int x = 0; x < W; x++) {
       const int i = row + x;
       const int32_t m = MASK[i];
-      const int32_t mv = m & vis;
-      int32_t r = TR[mv], g = TG[mv], b = TB[mv];
+      int32_t r = BR[i], g = BG[i], b = BB[i];
       int32_t shadow = 256;
       bool flat = false;
       if (ph == PH_RUB) {
@@ -480,48 +538,52 @@ void draw() {
         if (dd < 9216) a = 170;
         else if (dd < 13456) shadow = 226;
         if (a > 0 && (m & kb)) {
-          const int32_t mn = mv | kb;
-          r += ((TR[mn] - r) * a) >> 8;
-          g += ((TG[mn] - g) * a) >> 8;
-          b += ((TB[mn] - b) * a) >> 8;
+          const int32_t mn = (m & vis) | kb, gb = GB[i];
+          const int32_t nr = TR[mn] + (((TR2[mn] - TR[mn]) * gb) >> 8);
+          const int32_t ng = TG[mn] + (((TG2[mn] - TG[mn]) * gb) >> 8);
+          const int32_t nb = TB[mn] + (((TB2[mn] - TB[mn]) * gb) >> 8);
+          r += ((nr - r) * a) >> 8;
+          g += ((ng - g) * a) >> 8;
+          b += ((nb - b) * a) >> 8;
         }
       } else if (ph == PH_PULL || ph == PH_LIFT) {
         const int32_t e = (ax * x + ay * y) * 16 - p16;
-        if (e >= 0) {
-          if (ph == PH_PULL) {
-            if (m & kb) {
-              const int32_t mn = mv | kb;
-              r += ((TR[mn] - r) * GH) >> 8;
-              g += ((TG[mn] - g) * GH) >> 8;
-              b += ((TB[mn] - b) * GH) >> 8;
-            }
+        if (ph == PH_PULL && (m & kb)) {
+          const int32_t mn = (m & vis) | kb, gb = GB[i];
+          const int32_t nr = TR[mn] + (((TR2[mn] - TR[mn]) * gb) >> 8);
+          const int32_t ng = TG[mn] + (((TG2[mn] - TG[mn]) * gb) >> 8);
+          const int32_t nb = TB[mn] + (((TB2[mn] - TB[mn]) * gb) >> 8);
+          if (e >= 0) {
+            r += ((nr - r) * GH) >> 8;
+            g += ((ng - g) * GH) >> 8;
+            b += ((nb - b) * GH) >> 8;
           } else {
-            const int32_t mo = OLD[i];
-            r = OR_[mo]; g = OG_[mo]; b = OB_[mo];
+            const int32_t pt = ((int32_t)NT[i] - 128) >> 5;
+            r = nr + pt; g = ng + pt; b = nb + pt;
           }
-        } else {
-          if (ph == PH_PULL && (m & kb)) {
-            const int32_t mn = mv | kb;
-            r = TR[mn]; g = TG[mn]; b = TB[mn];
-          }
-          if (e > -112) {
-            const int32_t c = CS[(-e * 37) >> 8];
-            r = (PAL[pal][0][0] * c) >> 8; g = (PAL[pal][0][1] * c) >> 8; b = (PAL[pal][0][2] * c) >> 8;
-            flat = true;
-          } else if (e > -208) shadow = 170 + (((-112 - e) * 229) >> 8);
         }
-      }
-      if (!flat) {
-        const int32_t ml = x > 0 ? MASK[i - 1] : m, mr = x < W - 1 ? MASK[i + 1] : m;
-        const int32_t gx = PC[mr & vis] - PC[ml & vis], gy = PC[MASK[yd + x] & vis] - PC[MASK[yu + x] & vis];
-        const int32_t rel = (gx * ex + gy * ey) * 3;
-        const int32_t pt = ((int32_t)NT[i] - 128) >> 5;
-        r += rel + pt; g += rel + pt; b += rel + pt;
+        if (ph == PH_LIFT && e >= 0) {
+          const int32_t mo = OLD[i];
+          r = OR_[mo]; g = OG_[mo]; b = OB_[mo];
+          if (mo & 2) {
+            int32_t go = 128 + ((((x - 32) * obdx + ouy) * obsc) >> 16);
+            go = go < 0 ? 0 : go > 256 ? 256 : go;
+            r += ((OR2[mo] - r) * go) >> 8;
+            g += ((OG2[mo] - g) * go) >> 8;
+            b += ((OB2[mo] - b) * go) >> 8;
+          }
+          const int32_t pt = ((int32_t)NT[i] - 128) >> 5;
+          r += pt; g += pt; b += pt;
+        } else if (e < 0 && e > -112) {
+          const int32_t c = CS[(-e * 37) >> 8];
+          r = (P[0] * c) >> 8; g = (P[1] * c) >> 8; b = (P[2] * c) >> 8;
+          flat = true;
+        } else if (e <= -112 && e > -208) shadow = 170 + (((-112 - e) * 229) >> 8);
       }
       const int32_t dq = DX2[x] + dy2;
       const int32_t v = (VG[(dq >> 6) > 1023 ? 1023 : (dq >> 6)] * shadow) >> 8;
       r = (r * v) >> 8; g = (g * v) >> 8; b = (b * v) >> 8;
-      if (wt && L > 0 && (mv & top) && !flat) {
+      if (wt && (m & top) && !flat) {
         const int32_t sp = (SP[(dq >> 4) > 1023 ? 1023 : (dq >> 4)] * wt) >> 8;
         r += sp; g += sp; b += (sp * 230) >> 8;
       }
