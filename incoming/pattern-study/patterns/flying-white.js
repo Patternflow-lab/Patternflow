@@ -228,19 +228,23 @@ function lay(s, x, y, tx, ty, p, v, fr) {
     const off = (s.CO[j] * wh) >> 8;
     const bk = (lead * (256 - ((s.CO[j] * s.CO[j]) >> 8))) >> 8;
     const cx = x + ((nx * off + tx * bk) >> 12), cy = y + ((ny * off + ty * bk) >> 12);
-    // what the clump's own hairs and the paper's tooth catch here
-    const id = (s.arc / 640) | 0, f = s.arc - id * 640;
+    // what the clump's own hairs and the paper's tooth catch here. The hairs' share changes over
+    // six LEDs along the stroke, so a clump that runs dry leaves a line with breaks in it, a
+    // streak, rather than a speckle
+    const id = (s.arc / 1536) | 0, f = s.arc - id * 1536;
     const h0 = hash32((s.CS[j] + id) >>> 0) & 255, h1 = hash32((s.CS[j] + id + 1) >>> 0) & 255;
-    const n1 = h0 + (((h1 - h0) * f) / 640 | 0);
+    const n1 = h0 + (((h1 - h0) * f) / 1536 | 0);
     const px = cx >> 8, py = cy >> 8;
     const m = px >= 0 && px < W && py >= s.gen - RW && py < s.gen ? s.TO[(py & (RW - 1)) * W + px] : 128;
-    const g = (n1 * 5 + m * 3) >> 3;
+    const g = (n1 * 6 + m * 2) >> 3;
     const thr = 500 + ((g * 2400) >> 8) + sp;
     if (L <= thr) {
       s.CL[j] = L - 2;
       continue;
     }
-    let a = ((L - thr) * 1000) >> 12;
+    // a hair that touches with ink on it leaves nearly all of its mark, so as the brush dries the
+    // streaks thin out in number more than they pale
+    let a = ((L - thr) * 4000) >> 12;
     if (a > 70) a = 70;
     a = (a * touch) >> 8;
     const ink = (a * s.conc) >> 8;

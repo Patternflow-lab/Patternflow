@@ -223,19 +223,19 @@ static void lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int32_t
     const int32_t off = (cOff[j] * wh) >> 8;
     const int32_t bk = (lead * (256 - ((cOff[j] * cOff[j]) >> 8))) >> 8;
     const int32_t cx = x + ((nx * off + tx * bk) >> 12), cy = y + ((ny * off + ty * bk) >> 12);
-    const int32_t id = arc / 640, f = arc - id * 640;
+    const int32_t id = arc / 1536, f = arc - id * 1536;
     const int32_t h0 = (int32_t)(hash32((uint32_t)(cSeed[j] + id)) & 255u);
     const int32_t h1 = (int32_t)(hash32((uint32_t)(cSeed[j] + id + 1)) & 255u);
-    const int32_t n1 = h0 + ((h1 - h0) * f) / 640;
+    const int32_t n1 = h0 + ((h1 - h0) * f) / 1536;
     const int32_t px = cx >> 8, py = cy >> 8;
     const int32_t m = (px >= 0 && px < W && py >= gen - RW && py < gen) ? tooth[(py & (RW - 1)) * W + px] : 128;
-    const int32_t g = (n1 * 5 + m * 3) >> 3;
+    const int32_t g = (n1 * 6 + m * 2) >> 3;
     const int32_t thr = 500 + ((g * 2400) >> 8) + sp;
     if (L <= thr) {
       cInk[j] = L - 2;
       continue;
     }
-    int32_t a = ((L - thr) * 1000) >> 12;
+    int32_t a = ((L - thr) * 4000) >> 12;
     if (a > 70) a = 70;
     a = (a * touch) >> 8;
     const int32_t ink = (a * conc) >> 8;
