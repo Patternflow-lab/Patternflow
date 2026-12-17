@@ -12,7 +12,7 @@
 // @knobs Choke=-1..1, Tubes=0..4, Slack=-1..1, Taper=-1..1
 //
 // Knob 1: Choke. How sharp a bend has to be before it shuts the air off. At -1 no bend shuts it, so the tubes sway and whip like reeds and only fall when a blower stops. At the opening a bend of 30 degrees chokes the top of a tube and one of about 110 degrees its foot: heads fold over and hang, and now and then a whole tube folds at the foot and drops. At 1 a crease of 8 degrees chokes it: the tubes droop, fold and climb back all the time.
-// Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 4 at the opening, 5 or 7, the extra ones on a second row behind. With 4 we stand back a little and every tube is 0.93 of its size, with 5 at 0.85, with 7 farther, at 0.72.
+// Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 4 at the opening, 5 or 7, the extra ones on a second row behind. With 4 we stand back a little and every tube is 0.93 of its size, with 5 at 0.85, with 7 farther, at 0.67.
 // Knob 3: Slack. How long the tubes are. At -1 short ones, 60 LEDs, that bob and hardly bend. At 1 long ones, 144 LEDs, taller than the panel, that stand with their heads out of the frame and come down in long folds.
 // Knob 4: Taper. The cut of the tube. At -1 a cone, wide at the blower and thin at the top, that stands easily and flicks its tip. At 1 thin at the blower and wide at the top, so the top-heavy head topples and the tube doubles over.
 //
@@ -54,7 +54,7 @@ const TICK = 16667; // 60 ticks a second
 const N = 24; // nodes on a tube: 0 at the blower, 23 at the open top
 const NT = 7; // tubes at most
 const COUNTS = [1, 2, 4, 5, 7];
-const SCL = [256, 256, 238, 218, 184]; // and how near we stand: the more tubes, the smaller each, 1/256
+const SCL = [256, 256, 238, 218, 172]; // and how near we stand: the more tubes, the smaller each, 1/256
 const WARM = 300; // ticks run before the first frame
 const HALF = 32768; // half a turn in the fine angle, 65536 a turn
 const QUART = 16384;
