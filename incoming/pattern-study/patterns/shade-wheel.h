@@ -587,9 +587,11 @@ static void tick() {
 // ---- the knobs ----
 
 static void grass() {
-  const int32_t amp = 2 + ((sw * 30) >> 9);
+  const int32_t amp = 6 + ((sw * 26) >> 9);
   const int32_t seed = (sw * 60) >> 9;
   const int32_t patch = 4 + ((sw * 72) >> 9);
+  const int32_t tus = 512 - sw;
+  const int32_t dens = (tus * tus * 115) >> 18;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       const int32_t gx = WX[x] + 65536, gy = WY[y] + 65536;
@@ -621,6 +623,30 @@ static void grass() {
         r += (226 - r) >> 1;
         g += (212 - g) >> 1;
         b2 += (168 - b2) >> 1;
+      }
+      // grazed short: dark rank tussocks where old dung lay, and earth trodden bare
+      const uint32_t ht = hash2(gx >> 11, gy >> 11, sd + 5);
+      if ((int32_t)(ht & 255) < dens) {
+        const int32_t ox = 660 + ((((int32_t)((ht >> 8) & 255)) * 728) >> 8);
+        const int32_t oy = 660 + ((((int32_t)((ht >> 16) & 255)) * 728) >> 8);
+        const int32_t dx = (gx & 2047) - ox, dy = (gy & 2047) - oy;
+        const int32_t d2 = ((dx * dx + dy * dy) >> 8) + ((int32_t)((hf >> 4) & 255) << 1) - 256;
+        const int32_t rr = 700 + (int32_t)((ht >> 24) & 255) * 3;
+        if (d2 < rr) {
+          int32_t k = ((rr - d2) << 9) / rr;
+          k = k > 230 ? 230 : k;
+          r += ((46 - r) * k) >> 8;
+          g += ((84 - g) * k) >> 8;
+          b2 += ((28 - b2) * k) >> 8;
+        }
+      }
+      int32_t bare = ((lo - 176) * 6 * tus) >> 9;
+      bare = bare < 0 ? 0 : bare > 200 ? 200 : bare;
+      if (bare) {
+        bare = (bare * (192 + (int32_t)((hf >> 24) & 63))) >> 8;
+        r += ((128 - r) * bare) >> 8;
+        g += ((100 - g) * bare) >> 8;
+        b2 += ((70 - b2) * bare) >> 8;
       }
       const int32_t wx = WX[x], wy = WY[y];
       const int32_t dd = isqrt(wx * wx + wy * wy) >> 8;

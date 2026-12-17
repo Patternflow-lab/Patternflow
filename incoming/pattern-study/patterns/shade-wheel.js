@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Sward=-1..1, Herd=0..4, Heat=-1..1, Clouds=-1..1
 //
-// Knob 1: Sward. How long the grass has grown. At -1 the field is grazed short and even, and only a worn track shows where the herd walks. At the opening the grass is knee high and the cows leave paths through it. At 1 it has gone to seed, pale heads over dark patches, and every path and every bed where a cow lay stays pressed into it for two minutes.
+// Knob 1: Sward. How long the grass has grown. At -1 the field is grazed down to a short turf, with dark rank tussocks where old dung lay and the earth trodden bare between them. At the opening the grass is knee high and the cows leave paths through it. At 1 it has gone to seed, pale heads over dark patches, and every path and every bed where a cow lay stays pressed into it for two minutes.
 // Knob 2: Herd. How many cows, and how near we stand: 3 seen close under a big tree, 5, 8 at the opening, 13, or 21 seen from farther back. A small herd fits in any shadow; a big one spills out of it at noon.
 // Knob 3: Heat. How hot the day is. At -1 a cool green day under a hazy sky: the shadows are soft and the cows graze over the whole field. At the opening a warm day on dry grass: they keep to the shade and go out to graze one at a time when they get hungry. At 1 the grass is straw, the light is hard and none of them leaves the shade.
 // Knob 4: Clouds. How much cloud crosses the sun. At -1 none. At the opening a cloud now and then, and while its shadow lies on the herd the cows wander out to graze. At 1 a broken sky, cloud shadows sweeping the field one after another and the herd scattering and gathering under them.
@@ -705,9 +705,11 @@ function grass(s) {
   const hv = s.hv,
     sw = s.sw;
   const ALB = s.ALB;
-  const amp = 2 + ((sw * 30) >> 9); // the blades
+  const amp = 6 + ((sw * 26) >> 9); // the blades
   const seed = (sw * 60) >> 9; // seed heads, of 256
   const patch = 4 + ((sw * 72) >> 9); // the tall grass's patches
+  const tus = 512 - sw; // how hard the field is grazed
+  const dens = (tus * tus * 115) >> 18; // tussocks, of 256 cells
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const gx = s.WX[x] + 65536,
@@ -748,6 +750,31 @@ function grass(s) {
         r += (226 - r) >> 1;
         g += (212 - g) >> 1;
         b2 += (168 - b2) >> 1;
+      }
+      // grazed short, the turf keeps dark rank tussocks where old dung lay, and earth trodden bare
+      const ht = hash2(gx >> 11, gy >> 11, s.sd + 5);
+      if ((ht & 255) < dens) {
+        const ox = 660 + ((((ht >>> 8) & 255) * 728) >> 8),
+          oy = 660 + ((((ht >>> 16) & 255) * 728) >> 8);
+        const dx = (gx & 2047) - ox,
+          dy = (gy & 2047) - oy;
+        const d2 = ((dx * dx + dy * dy) >> 8) + (((hf >>> 4) & 255) << 1) - 256,
+          rr = 700 + ((ht >>> 24) & 255) * 3;
+        if (d2 < rr) {
+          let k = (((rr - d2) << 9) / rr) | 0;
+          k = k > 230 ? 230 : k;
+          r += ((46 - r) * k) >> 8;
+          g += ((84 - g) * k) >> 8;
+          b2 += ((28 - b2) * k) >> 8;
+        }
+      }
+      let bare = ((lo - 176) * 6 * tus) >> 9;
+      bare = bare < 0 ? 0 : bare > 200 ? 200 : bare;
+      if (bare) {
+        bare = (bare * (192 + ((hf >>> 24) & 63))) >> 8;
+        r += ((128 - r) * bare) >> 8;
+        g += ((100 - g) * bare) >> 8;
+        b2 += ((70 - b2) * bare) >> 8;
       }
       // the worn ground round the trunk
       const wx = s.WX[x],
