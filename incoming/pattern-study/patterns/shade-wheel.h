@@ -356,15 +356,15 @@ static inline int32_t shadeAt(int32_t x8, int32_t y8) { return shadeUV((x8 * ax 
 
 static void newCloud(int k) {
   KON[k] = 1;
-  KD[k] = 120 + rndi(60) + ((cv * 50) >> 9);
-  const int32_t big = 10 + ((cv * 10) >> 9);
-  KV[k] = 14 + rndi(10);
+  KD[k] = 96 + rndi(48) + ((cv * 48) >> 9);
+  const int32_t big = 16 + ((cv * 12) >> 9);
+  KV[k] = 20 + rndi(14);
   KY[k] = yt + rndi((yb - yt) >> 8) * 256;
   int32_t ext = 0;
   for (int p = 0; p < NPF; p++) {
     const int q = k * NPF + p;
     PRX[q] = (big + rndi(big)) * 256;
-    PRY[q] = (8 + rndi(big)) * 256;
+    PRY[q] = (12 + rndi(big)) * 256;
     PFX[q] = (rndi(3 * big) - big) * 256;
     PFY[q] = (rndi(2 * big) - big) * 256;
     const int32_t e = PFX[q] + PRX[q];
@@ -392,7 +392,7 @@ static int32_t cloudAt(int32_t x8, int32_t y8) {
       if (dx >= rx || dx <= -rx || dy >= ry || dy <= -ry) continue;
       const int32_t e = ((dx * dx) << 6) / ((rx * rx) >> 6) + ((dy * dy) << 6) / ((ry * ry) >> 6);
       if (e >= 4096) continue;
-      int32_t c = ((4096 - e) * 5) >> 1;
+      int32_t c = ((4096 - e) * 3) >> 1;
       if (c > 4096) c = 4096;
       c = (c * kd) >> 12;
       if (c > best) best = c;
@@ -945,7 +945,7 @@ void draw() {
     if (!KON[k]) continue;
     const int32_t kd = cloudDark(k);
     for (int32_t i = 0; i < 256; i++) {
-      int32_t c = ((4096 - (i << 4)) * 5) >> 1;
+      int32_t c = ((4096 - (i << 4)) * 3) >> 1;
       if (c > 4096) c = 4096;
       CT[i] = (uint8_t)(255 - ((c * kd) >> 12));
     }

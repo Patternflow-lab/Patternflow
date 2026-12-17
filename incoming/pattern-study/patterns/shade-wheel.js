@@ -431,15 +431,15 @@ function shadeAt(s, x8, y8) {
 function newCloud(s, k) {
   const cv = s.cv;
   s.KON[k] = 1;
-  s.KD[k] = 120 + rndi(s, 60) + ((cv * 50) >> 9);
-  const big = 10 + ((cv * 10) >> 9);
-  s.KV[k] = 14 + rndi(s, 10); // Q8 world a tick
+  s.KD[k] = 96 + rndi(s, 48) + ((cv * 48) >> 9); // never as dark as the tree's shade
+  const big = 16 + ((cv * 12) >> 9); // every cloud's shadow dwarfs the tree's
+  s.KV[k] = 20 + rndi(s, 14); // Q8 world a tick
   s.KY[k] = s.yt + (rndi(s, (s.yb - s.yt) >> 8) << 8);
   let ext = 0;
   for (let p = 0; p < NPF; p++) {
     const q = k * NPF + p;
     s.PRX[q] = (big + rndi(s, big)) << 8;
-    s.PRY[q] = (8 + rndi(s, big)) << 8;
+    s.PRY[q] = (12 + rndi(s, big)) << 8;
     s.PFX[q] = (rndi(s, 3 * big) - big) << 8;
     s.PFY[q] = (rndi(s, 2 * big) - big) << 8;
     const e = s.PFX[q] + s.PRX[q];
@@ -477,7 +477,7 @@ function cloudAt(s, x8, y8) {
         ((((dx * dx) << 6) / ((rx * rx) >> 6)) | 0) +
         ((((dy * dy) << 6) / ((ry * ry) >> 6)) | 0); // Q12
       if (e >= 4096) continue;
-      let c = ((4096 - e) * 5) >> 1;
+      let c = ((4096 - e) * 3) >> 1;
       if (c > 4096) c = 4096;
       c = (c * kd) >> 12;
       if (c > best) best = c;
@@ -1095,7 +1095,7 @@ export function draw(display, params) {
     if (!s.KON[k]) continue;
     const kd = cloudDark(s, k);
     for (let i = 0; i < 256; i++) {
-      let c = ((4096 - (i << 4)) * 5) >> 1;
+      let c = ((4096 - (i << 4)) * 3) >> 1;
       if (c > 4096) c = 4096;
       CT[i] = 255 - ((c * kd) >> 12);
     }
