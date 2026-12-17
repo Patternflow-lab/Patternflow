@@ -210,13 +210,14 @@ static void splat(int32_t x, int32_t y, int32_t a) {
 }
 
 static void lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int32_t v, int32_t fr) {
-  int32_t pe = (p * pk) >> 8;
-  if (pe > 256) pe = 256;
-  const int32_t wh = (wmn + (((wmx - wmn) * pe) >> 8)) >> 1;
+  const int32_t pe = (p * pk) >> 8;
+  const int32_t pw = pe > 256 ? 256 : pe;
+  int32_t wh = (wmn + (((wmx - wmn) * pw) >> 8)) >> 1;
+  if (pe > 256) wh = (wh * (256 + (((pe - 256) * 3) >> 2))) >> 8;
   const int32_t nx = -ty, ny = tx;
   const int32_t lead = (wh * (2 * fr - 256)) >> 8;
   const int32_t sp = (v * 3) >> 1;
-  const int32_t touch = 128 + (pe >> 1);
+  const int32_t touch = 128 + (pw >> 1);
   for (int32_t j = 0; j < nc; j++) {
     const int32_t L = cInk[j];
     if (L <= 0) continue;

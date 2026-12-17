@@ -213,15 +213,17 @@ function splat(s, x, y, a) {
 // one step of the brush, at (x, y) heading (tx, ty) in 1/4096, pressing p, moving v a tick, at
 // fr, 0-256 along the stroke
 function lay(s, x, y, tx, ty, p, v, fr) {
-  let pe = (p * s.pk) >> 8;
-  if (pe > 256) pe = 256;
-  const wh = (s.wmn + (((s.wmx - s.wmn) * pe) >> 8)) >> 1;
+  const pe = (p * s.pk) >> 8;
+  const pw = pe > 256 ? 256 : pe;
+  let wh = (s.wmn + (((s.wmx - s.wmn) * pw) >> 8)) >> 1;
+  // pressed past its full width the brush splays: the clumps part and the hairs fan out
+  if (pe > 256) wh = (wh * (256 + (((pe - 256) * 3) >> 2))) >> 8;
   const nx = -ty, ny = tx;
   // the brush's foot is round: where it is set down the middle clumps lie behind the outer
   // ones, and where it is lifted they lie ahead, so a stroke starts and ends on a curve
   const lead = (wh * (2 * fr - 256)) >> 8;
   const sp = (v * 3) >> 1;
-  const touch = 128 + (pe >> 1);
+  const touch = 128 + (pw >> 1);
   for (let j = 0; j < s.nc; j++) {
     const L = s.CL[j];
     if (L <= 0) continue;
