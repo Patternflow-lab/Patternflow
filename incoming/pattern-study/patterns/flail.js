@@ -66,13 +66,13 @@ const LAY = [
 const GY = [123 << 8, 116 << 8]; // the ground under each row
 const RAD = [1075, 870]; // a tube's radius on each row, 1/256 LED
 const COL = [
-  [255, 34, 26],
-  [255, 200, 0],
-  [24, 104, 255],
-  [36, 220, 64],
-  [240, 36, 196],
-  [255, 112, 8],
-  [0, 206, 226],
+  [255, 52, 40],
+  [255, 206, 20],
+  [40, 120, 255],
+  [52, 226, 84],
+  [246, 60, 206],
+  [255, 128, 24],
+  [20, 214, 236],
 ];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -116,8 +116,8 @@ const SH = new Int32Array(17 * 33);
     if (h < 0) h = 0;
     const h2 = (h * h) >> 12, h4 = (h2 * h2) >> 12, h8 = (h4 * h4) >> 12, h16 = (h8 * h8) >> 12;
     const h24 = (h16 * h8) >> 12;
-    const full = 60 + ((d * 196) >> 12);
-    const gloss = (h24 * 180) >> 12;
+    const full = 72 + ((d * 184) >> 12);
+    const gloss = (h24 * 220) >> 12;
     const au = u < 0 ? -u : u;
     const flat = 108 - ((((au * au) >> 12) * 40) >> 12);
     for (let pq = 0; pq <= 16; pq++) {
@@ -129,7 +129,7 @@ const SH = new Int32Array(17 * 33);
 }
 // the floods fall off with height
 const HL = new Int32Array(H);
-for (let y = 0; y < H; y++) HL[y] = 176 + ((y * 80) >> 7);
+for (let y = 0; y < H; y++) HL[y] = 196 + ((y * 60) >> 7);
 
 function rnd(s) {
   let x = s.rs;
@@ -485,9 +485,9 @@ function segment(s, t, i, R) {
       const o = pix * 3;
       let rr = ((c[0] * l) >> 8) + g, gg = ((c[1] * l) >> 8) + g, bb = ((c[2] * l) >> 8) + g;
       if (back) {
-        rr = ((rr * 200) >> 8) + 6;
-        gg = ((gg * 200) >> 8) + 8;
-        bb = ((bb * 200) >> 8) + 14;
+        rr = ((rr * 210) >> 8) + 6;
+        gg = ((gg * 210) >> 8) + 8;
+        bb = ((bb * 210) >> 8) + 14;
       }
       FB[o] = rr > 255 ? 255 : rr;
       FB[o + 1] = gg > 255 ? 255 : gg;

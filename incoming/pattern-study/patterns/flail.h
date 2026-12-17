@@ -71,13 +71,13 @@ constexpr int32_t LAYR[5][7] = {
 constexpr int32_t GY[2] = {123 << 8, 116 << 8};
 constexpr int32_t RAD[2] = {1075, 870};
 constexpr int32_t COL[7][3] = {
-    {255, 34, 26},
-    {255, 200, 0},
-    {24, 104, 255},
-    {36, 220, 64},
-    {240, 36, 196},
-    {255, 112, 8},
-    {0, 206, 226},
+    {255, 52, 40},
+    {255, 206, 20},
+    {40, 120, 255},
+    {52, 226, 84},
+    {246, 60, 206},
+    {255, 128, 24},
+    {20, 214, 236},
 };
 
 // knobs, opening where the Lab opens them
@@ -155,8 +155,8 @@ static void consts() {
     if (h < 0) h = 0;
     const int32_t h2 = (h * h) >> 12, h4 = (h2 * h2) >> 12, h8 = (h4 * h4) >> 12, h16 = (h8 * h8) >> 12;
     const int32_t h24 = (h16 * h8) >> 12;
-    const int32_t full = 60 + ((d * 196) >> 12);
-    const int32_t gloss = (h24 * 180) >> 12;
+    const int32_t full = 72 + ((d * 184) >> 12);
+    const int32_t gloss = (h24 * 220) >> 12;
     const int32_t au = u < 0 ? -u : u;
     const int32_t flat = 108 - ((((au * au) >> 12) * 40) >> 12);
     for (int32_t pq = 0; pq <= 16; pq++) {
@@ -165,7 +165,7 @@ static void consts() {
       SH[pq * 33 + si] = l | (g << 8);
     }
   }
-  for (int32_t y = 0; y < H; y++) HL[y] = 176 + ((y * 80) >> 7);
+  for (int32_t y = 0; y < H; y++) HL[y] = 196 + ((y * 60) >> 7);
 }
 
 static int countIndex(int32_t c) {
@@ -498,9 +498,9 @@ static void segment(int32_t t, int32_t i, int32_t R) {
       const int32_t o = pix * 3;
       int32_t rr = ((c[0] * l) >> 8) + g, gg = ((c[1] * l) >> 8) + g, bb = ((c[2] * l) >> 8) + g;
       if (back) {
-        rr = ((rr * 200) >> 8) + 6;
-        gg = ((gg * 200) >> 8) + 8;
-        bb = ((bb * 200) >> 8) + 14;
+        rr = ((rr * 210) >> 8) + 6;
+        gg = ((gg * 210) >> 8) + 8;
+        bb = ((bb * 210) >> 8) + 14;
       }
       FB[o] = sat8(rr);
       FB[o + 1] = sat8(gg);
