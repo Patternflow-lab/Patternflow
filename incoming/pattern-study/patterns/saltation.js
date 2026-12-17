@@ -25,12 +25,12 @@
 // lands knocks up more than one: from a few grains at the dune the flux grows along the streak until
 // it carries what the streak can hold, and it holds less where the gust has passed or a stone shelters
 // it. What it cannot carry it drops. On the open floor the next gust takes it on; behind a stone it
-// settles into the stone's tail, and a tail no streamer feeds shrinks back to a stub over a quarter of a minute.
-// Each streamer snakes as the streak does, two waves running down it. Every streak has its own
-// strength, drifts across the floor and gives out after a quarter to three quarters of a minute:
+// settles into the stone's tail, and a tail no streamer feeds shrinks back to a stub over a quarter of
+// a minute. Each streamer snakes as the streak does, two waves running down it. Every streak has its
+// own strength, drifts across the floor and gives out after a quarter to three quarters of a minute:
 // its streamer dies back from the dune down, the last of its sand running on off the floor, and
-// another comes up where the gap between the others is widest and grows down from the dune. The
-// grains in flight catch the low sun, so a streamer is a gold ribbon with glints running down it.
+// another comes up where the gap between the others is widest and grows down from the dune. The grains
+// in flight catch the low sun, so a streamer is a gold ribbon with glints running down it.
 //
 // Now and then a dust devil crosses: a small whirl that sucks up the tails of the stones it passes and
 // spins the sand round before it wanders off the floor.
@@ -457,8 +457,8 @@ function tick(s) {
     if ((s.T & 1) === 0) lane(s, i);
   }
   devilTick(s);
-  // the thin sand that moves between the streamers feeds every tail a little, and a tail the wind
-  // no longer feeds blows away in a quarter of a minute
+  // the thin sand that moves between the streamers keeps every tail a stub, and what a streamer
+  // left blows away over a quarter of a minute
   const feed = at3(FEED, s.wv);
   for (let i = 0; i < NS; i++) {
     if (i < s.ns) {
