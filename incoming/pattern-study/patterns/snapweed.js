@@ -213,15 +213,15 @@ function tick(s) {
   // the breeze: two slow waves, and a gust now and then
   s.w1 = (s.w1 + 160) >>> 0; // 6.8 s a sway
   s.w2 = (s.w2 + 389) >>> 0; // 2.8 s
-  s.w3 = (s.w3 + 6) >>> 0; // the sun drifts across in three minutes
-  s.w4 = (s.w4 + 9) >>> 0;
+  s.w3 = (s.w3 + 2) >>> 0; // the sun wanders: nine minutes across and back
+  s.w4 = (s.w4 + 3) >>> 0;
   for (let c = 0; c < NC; c++) {
     s.CX[c] += s.CV[c];
     const off = (s.CL[c] + 2) << 8;
     if (s.CX[c] > (W << 8) + off || s.CX[c] < -off) cloud(s, c, 0);
   }
   // a steady push from one side and the sway on top of it, both as strong as Touch says
-  const wind = (((sinF(s.w1) * 3 + sinF(s.w2) * 2) >> 6) * s.wa >> 8) + s.wd * (s.wa - 48) * 4;
+  const wind = (((sinF(s.w1) * 3 + sinF(s.w2) * 2) >> 6) * s.wa >> 8) + s.wd * (s.wa - 48) * 6;
   // a gust is a front that crosses the bed from one side in two to five seconds
   if (s.gt > 0) {
     s.gt--;
@@ -786,7 +786,7 @@ function leaves(s, t) {
     const f = s.LF[j];
     const ax = s.SX[t] + ((lean * f * f) >> 16), ay = s.SB[t] - ((s.SH[t] * f) >> 8);
     // a leaf streams downwind and flutters by how hard the air is moving
-    const an = s.LA[j] + s.SW[t] + s.wd * (s.wa - 48) * 5 + ((sinF(s.w2 * 3 + j * 9000) * s.wa) >> 11);
+    const an = s.LA[j] + s.SW[t] + s.wd * (s.wa - 48) * 16 + ((sinF(s.w2 * 3 + j * 9000) * s.wa) >> 11);
     const dx = sinF(an), dy = -cosF(an);
     const L = (s.LL[j] * s.hs) >> 8;
     const l1 = (L * 110) >> 8;

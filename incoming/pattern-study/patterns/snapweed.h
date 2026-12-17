@@ -213,14 +213,14 @@ static void tick() {
   T++;
   w1 += 160;
   w2 += 389;
-  w3 += 6;
-  w4 += 9;
+  w3 += 2;
+  w4 += 3;
   for (int32_t c = 0; c < NC; c++) {
     CX[c] += CV[c];
     const int32_t off = (CL[c] + 2) << 8;
     if (CX[c] > (W << 8) + off || CX[c] < -off) cloud(c, 0);
   }
-  const int32_t wind = ((((sinF((int32_t)w1) * 3 + sinF((int32_t)w2) * 2) >> 6) * wa) >> 8) + wd * (wa - 48) * 4;
+  const int32_t wind = ((((sinF((int32_t)w1) * 3 + sinF((int32_t)w2) * 2) >> 6) * wa) >> 8) + wd * (wa - 48) * 6;
   if (gt > 0) {
     gt--;
     gx += gd;
@@ -757,7 +757,7 @@ static void leaves(int32_t t) {
     const int32_t j = t * NL + k;
     const int32_t f = LF[j];
     const int32_t ax = SX[t] + ((lean * f * f) >> 16), ay = SB[t] - ((SHt[t] * f) >> 8);
-    const int32_t an = LA[j] + SW[t] + wd * (wa - 48) * 5 + ((sinF((int32_t)(w2 * 3u + (uint32_t)(j * 9000))) * wa) >> 11);
+    const int32_t an = LA[j] + SW[t] + wd * (wa - 48) * 16 + ((sinF((int32_t)(w2 * 3u + (uint32_t)(j * 9000))) * wa) >> 11);
     const int32_t dx = sinF(an), dy = -cosF(an);
     const int32_t L = (LL[j] * hs) >> 8;
     const int32_t l1 = (L * 110) >> 8;
