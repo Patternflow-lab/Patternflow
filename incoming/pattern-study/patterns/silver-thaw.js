@@ -741,7 +741,7 @@ export function update(dt, input, params) {
   }
 }
 
-// A limb into the frame's layers: wood, ice, and how bright the ice is. Each LED is measured
+// A limb into the frame's layers: the wood, and the ice with how bright it is. Each LED is measured
 // along the limb and across it, both stepping by a constant from one column to the next, so
 // beside the limb a test is two additions; only past the ends is a square root looked up.
 function capsule(s, LA, x0, y0, x1, y1, len4, rw, ro, fade, ia) {
