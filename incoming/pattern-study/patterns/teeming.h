@@ -48,7 +48,7 @@ constexpr int32_t POUR = 0, HOLD = 1, DROP = 2, STEP = 3;
 constexpr int32_t THOLD = 100, TKNOCK = 150, TDROP = 50, TSTEP = 100, LAG = 30, TDOWN = 32;
 constexpr int32_t POOL[5] = {1, 2, 3, 4, 6};
 constexpr int32_t CUPHW[5] = {5, 4, 4, 3, 3};
-constexpr int32_t SANDS[12] = {52, 40, 30, 45, 43, 37, 58, 37, 29, 55, 47, 31};
+constexpr int32_t SANDS[12] = {56, 44, 33, 48, 46, 40, 62, 40, 31, 60, 51, 34};
 constexpr int32_t RATE[10] = {80, 105, 139, 182, 240, 316, 416, 547, 720, 720};
 constexpr int32_t RK[8] = {0, 6554, 14418, 24904, 36045, 47186, 57672, 65536};
 constexpr int32_t RC[8][3] = {
@@ -221,6 +221,19 @@ static void build(int32_t o, uint32_t seed) {
       if (y == g) gm[j] = x;
       for (int xx = sd ? tc + 2 : tc - 3; xx != x; xx += sd ? 1 : -1) own[y * W + xx] = 1;
     }
+  }
+  for (int j = 0; j < cnt; j++) {
+    const int32_t x = pcx[j];
+    int32_t y = pcy[j] - pry[j];
+    while (y < pcy[j] && own[y * W + x] != 10 + j) y++;
+    int clear = 1;
+    for (int32_t yy = y - 1; yy > o; yy--)
+      if (own[yy * W + x]) {
+        clear = 0;
+        break;
+      }
+    if (clear)
+      for (int32_t yy = y - 1; yy > o; yy--) hole[yy * W + x] = 255;
   }
   uint8_t* d = scr;
   for (int i = y0 * W; i < y1 * W; i++) d[i] = own[i] ? 255 : 0;
@@ -406,7 +419,7 @@ static void tick() {
     sl[k]--;
     if (sx[k] < 0 || sx[k] >= W << 8 || sy[k] > OA << 8) sl[k] = 0;
   }
-  if (kB > 0 && kB < TKNOCK + 40) kB++;
+  if (kB > 0 && kB < 2 * TKNOCK + 40) kB++;
   const bool pouring = (phase == POUR && pt >= TDOWN) || (phase == HOLD && pt < LAG);
   if (pouring) {
     spa += (rate * (96 + w)) >> 10;
@@ -436,7 +449,7 @@ static void tick() {
       if (l > 0) spT[l] = (uint16_t)mt;
       if (r < W - 1) spT[r] = (uint16_t)mt;
     }
-    if (pt >= THOLD && kB >= TKNOCK) {
+    if (pt >= THOLD && kB >= ((TKNOCK * (256 + w)) >> 8)) {
       phase = DROP;
       pt = 0;
     }
@@ -580,10 +593,15 @@ static inline int32_t cool(int i, int32_t clock) {
   return k < 0 ? 0 : k > 256 ? 256 : k;
 }
 
+static inline int32_t kth(int32_t x, int32_t ly, int32_t gr, int32_t salt) {
+  const int32_t clump = hash8((uint32_t)(((ly >> 2) << 4) + (x >> 2) + salt)) >> 4;
+  const int32_t j = (((gr >> 4) * (256 - w) + clump * w) >> 8) << 1;
+  return (((ly << 1) + j) * (256 + w)) >> 8;
+}
+
 static void flask(int32_t o, int32_t yo, int32_t clock, int32_t kb, int32_t mf, int32_t* heat, int f) {
-  const int32_t t3 = (tint[f] >> 9) * 3, fb = tint[f] & 511, dk = w * 107;
-  const int32_t r0 = (SANDS[t3] * fb) >> 8, g0 = (SANDS[t3 + 1] * fb) >> 8, b0 = (SANDS[t3 + 2] * fb) >> 8;
-  const int32_t sr = r0 - ((r0 * dk) >> 16), sg = g0 - ((g0 * dk) >> 16), sb = b0 - ((b0 * dk) >> 16);
+  const int32_t salt = tint[f], t3 = (salt >> 9) * 3, fb = ((salt & 511) * (300 - ((w * 170) >> 8))) >> 8;
+  const int32_t sr = (SANDS[t3] * fb) >> 8, sg = (SANDS[t3 + 1] * fb) >> 8, sb = (SANDS[t3 + 2] * fb) >> 8;
   const int32_t holeT = (w * w) >> 8;
   for (int ly = 0; ly < SH - 1; ly++) {
     const int32_t y = o + ly, syy = y + yo;
@@ -608,10 +626,14 @@ static void flask(int32_t o, int32_t yo, int32_t clock, int32_t kb, int32_t mf, 
         continue;
       }
       const int32_t gr = grain[i];
-      const bool sand = !kb || kb < (ly << 1) + ((gr >> 4) << 1);
+      const bool sand = !kb || kb < kth(x, ly, gr, salt);
       const int c = own[i];
       if (!c) {
-        if (sand) {
+        if (sand && hole[i] == 255) {
+          q[0] = (uint8_t)((sr * 3) >> 3);
+          q[1] = (uint8_t)((sg * 3) >> 3);
+          q[2] = (uint8_t)((sb * 3) >> 3);
+        } else if (sand) {
           const int32_t g = (gr & 15) - 8;
           q[0] = (uint8_t)(sr + g);
           q[1] = (uint8_t)(sg + g);
@@ -646,7 +668,7 @@ static void flask(int32_t o, int32_t yo, int32_t clock, int32_t kb, int32_t mf, 
         const int i = (o + ly) * W + x;
         if (own[i]) continue;
         const int32_t gr = grain[i];
-        const int32_t a = kb - ((ly << 1) + ((gr >> 4) << 1));
+        const int32_t a = kb - kth(x, ly, gr, salt);
         if (a < 0) continue;
         const int32_t dy = (a * a * 3) >> 4;
         if (dy > 14 || ly + dy > SH - 3) continue;
@@ -659,17 +681,42 @@ static void flask(int32_t o, int32_t yo, int32_t clock, int32_t kb, int32_t mf, 
   }
 }
 
-static void flames(const int32_t* heat, int32_t y, int32_t hmax) {
+static void flames(const int32_t* heat, int32_t o, int32_t y, int32_t hmax) {
   for (int x = 1; x < W - 1; x++) {
-    int32_t h = (heat[x] * w) >> 16;
+    if (hole[(o + 1) * W + x] != 255) continue;
+    int32_t h = (heat[x] * w) >> 15;
     if (h <= 0) continue;
-    const int32_t fl = 96 + tri(x * 53 + T * 6) + (tri(x * 97 - T * 11) >> 1);
+    const int32_t fl = 128 + tri(x * 53 + T * 7) + (tri(x * 97 - T * 13) >> 1);
     h = (h * fl) >> 8;
     if (h > hmax) h = hmax;
+    const int32_t sway = tri(x * 29 + T * 4) - 64;
     for (int k = 0; k < h; k++) {
-      const int32_t a = 256 - (k * 256) / (h + 1);
-      if (k == 0) add(x, y - k, (40 * a) >> 8, (60 * a) >> 8, (170 * a) >> 8);
-      else add(x, y - k, (235 * a) >> 8, ((90 + k * 14) * a) >> 8, (20 * a) >> 8);
+      const int32_t xs = x + (sway * k) / (h * 24);
+      const int32_t f = (k * 256) / h;
+      int32_t r, g, b;
+      if (k == 0) {
+        r = 50;
+        g = 80;
+        b = 220;
+      } else if (f < 96) {
+        r = 255;
+        g = 214;
+        b = 110;
+      } else if (f < 176) {
+        r = 255;
+        g = 150;
+        b = 36;
+      } else {
+        r = 200;
+        g = 64;
+        b = 14;
+      }
+      const int32_t a = 160 + (w >> 2) - (f >> 2);
+      add(xs, y - k, (r * a) >> 8, (g * a) >> 8, (b * a) >> 8);
+      if (f < 96 && k > 0) {
+        add(xs - 1, y - k, (r * a) >> 10, (g * a) >> 10, (b * a) >> 10);
+        add(xs + 1, y - k, (r * a) >> 10, (g * a) >> 10, (b * a) >> 10);
+      }
     }
   }
 }
@@ -830,8 +877,8 @@ void draw() {
     }
   }
   if ((ph == POUR || ph == HOLD) && w > 0) {
-    flames(heatA, OA, 9);
-    if (!kB) flames(heatB, OB, 2);
+    flames(heatA, OA, OA, 13);
+    if (!kB) flames(heatB, OB, OB, 2);
   }
   int32_t ly = -30, tk = 0;
   if (ph == POUR) {

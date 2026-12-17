@@ -31,7 +31,7 @@ const POUR = 0, HOLD = 1, DROP = 2, STEP = 3;
 const THOLD = 100, TKNOCK = 150, TDROP = 50, TSTEP = 100, LAG = 30, TDOWN = 32;
 const POOL = [1, 2, 3, 4, 6];
 const CUPHW = [5, 4, 4, 3, 3];
-const SANDS = [52, 40, 30, 45, 43, 37, 58, 37, 29, 55, 47, 31]; // four sands a flask may be rammed with
+const SANDS = [56, 44, 33, 48, 46, 40, 62, 40, 31, 60, 51, 34]; // four sands a flask may be rammed with
 const RATE = [80, 105, 139, 182, 240, 316, 416, 547, 720, 720]; // Q8 pixels a tick, 3 to the power -1..1 by eighths of the knob
 // the colour of metal as it cools, by Q16 temperature
 const RK = [0, 6554, 14418, 24904, 36045, 47186, 57672, 65536];
@@ -185,6 +185,15 @@ function build(s, o, seed) {
       if (y === gb) s.gm[j] = x;
       for (let xx = sd ? tc + 2 : tc - 3; xx !== x; xx += sd ? 1 : -1) own[y * W + xx] = 1;
     }
+  }
+  // a vent pricked down through the sand to the top of each part, where nothing else is in the way
+  for (let j = 0; j < n; j++) {
+    const x = s.pcx[j];
+    let y = s.pcy[j] - s.pry[j];
+    while (y < s.pcy[j] && own[y * W + x] !== 10 + j) y++;
+    let clear = 1;
+    for (let yy = y - 1; yy > o; yy--) if (own[yy * W + x]) { clear = 0; break; }
+    if (clear) for (let yy = y - 1; yy > o; yy--) s.hole[yy * W + x] = 255;
   }
   // distance to the sand, a 3-4 chamfer over the flask's rows
   const d = s.scr;
@@ -344,7 +353,7 @@ function tick(s) {
     s.sx[k] += s.svx[k]; s.sy[k] += s.svy[k]; s.svy[k] += 11; s.sl[k]--;
     if (s.sx[k] < 0 || s.sx[k] >= W << 8 || s.sy[k] > OA << 8) s.sl[k] = 0;
   }
-  if (s.kB > 0 && s.kB < TKNOCK + 40) s.kB++;
+  if (s.kB > 0 && s.kB < 2 * TKNOCK + 40) s.kB++;
   const pouring = (s.phase === POUR && s.pt >= TDOWN) || (s.phase === HOLD && s.pt < LAG);
   if (pouring) {
     s.spa += (s.rate * (96 + s.w)) >> 10;
@@ -366,7 +375,7 @@ function tick(s) {
       if (l > 0) s.spT[l] = s.mt;
       if (r < W - 1) s.spT[r] = s.mt;
     }
-    if (s.pt >= THOLD && s.kB >= TKNOCK) { s.phase = DROP; s.pt = 0; }
+    if (s.pt >= THOLD && s.kB >= ((TKNOCK * (256 + s.w)) >> 8)) { s.phase = DROP; s.pt = 0; }
   } else if (s.phase === DROP) {
     if (s.pt >= TDROP) {
       // the stack steps down: the upper flask's rows become the lower's, a new flask goes on top
@@ -455,14 +464,21 @@ function cool(s, i, clock) {
   return k < 0 ? 0 : k > 256 ? 256 : k;
 }
 
+// The tick of the knock-out the sand at (x, ly) lets go: the top first, dry sand grain by grain and
+// quickly, wet sand later and in clumps that hold together as they fall.
+function kth(x, ly, gr, w, salt) {
+  const clump = hash(((ly >> 2) << 4) + (x >> 2) + salt) >> 4;
+  const j = (((gr >> 4) * (256 - w) + clump * w) >> 8) << 1;
+  return (((ly << 1) + j) * (256 + w)) >> 8;
+}
+
 // One flask: its data rows o.., drawn yo rows lower, by its clock; kb how far its knock-out has got,
 // mf how far its bare tree has fallen.
 function flask(s, o, yo, clock, kb, mf, heat, f) {
   const buf = s.buf, own = s.own, tf = s.tf;
   // the sand: its batch's colour, darker the wetter it is
-  const t3 = (s.tint[f] >> 9) * 3, fb = s.tint[f] & 511, dk = s.w * 107;
-  const r0 = (SANDS[t3] * fb) >> 8, g0 = (SANDS[t3 + 1] * fb) >> 8, b0 = (SANDS[t3 + 2] * fb) >> 8;
-  const sr = r0 - ((r0 * dk) >> 16), sg = g0 - ((g0 * dk) >> 16), sb = b0 - ((b0 * dk) >> 16);
+  const w = s.w, salt = s.tint[f], t3 = (salt >> 9) * 3, fb = ((salt & 511) * (300 - ((w * 170) >> 8))) >> 8;
+  const sr = (SANDS[t3] * fb) >> 8, sg = (SANDS[t3 + 1] * fb) >> 8, sb = (SANDS[t3 + 2] * fb) >> 8;
   const holeT = (s.w * s.w) >> 8;
   for (let ly = 0; ly < SH - 1; ly++) {
     const y = o + ly, sy = y + yo;
@@ -479,10 +495,11 @@ function flask(s, o, yo, clock, kb, mf, heat, f) {
         continue;
       }
       const gr = s.grain[i];
-      const sand = !kb || kb < (ly << 1) + ((gr >> 4) << 1);
+      const sand = !kb || kb < kth(x, ly, gr, w, salt);
       const c = own[i];
       if (!c) {
-        if (sand) { const g = (gr & 15) - 8; buf[q] = sr + g; buf[q + 1] = sg + g; buf[q + 2] = sb + (g >> 1); }
+        if (sand && s.hole[i] === 255) { buf[q] = (sr * 3) >> 3; buf[q + 1] = (sg * 3) >> 3; buf[q + 2] = (sb * 3) >> 3; }
+        else if (sand) { const g = (gr & 15) - 8; buf[q] = sr + g; buf[q + 1] = sg + g; buf[q + 2] = sb + (g >> 1); }
       } else if (tf[i] !== EMPTY) {
         const k = cool(s, i, clock);
         let r = COL[k * 3], g = COL[k * 3 + 1], b = COL[k * 3 + 2];
@@ -503,7 +520,7 @@ function flask(s, o, yo, clock, kb, mf, heat, f) {
         const i = (o + ly) * W + x;
         if (own[i]) continue;
         const gr = s.grain[i];
-        const a = kb - ((ly << 1) + ((gr >> 4) << 1));
+        const a = kb - kth(x, ly, gr, w, salt);
         if (a < 0) continue;
         const dy = (a * a * 3) >> 4;
         if (dy > 14 || ly + dy > SH - 3) continue;
@@ -516,19 +533,28 @@ function flask(s, o, yo, clock, kb, mf, heat, f) {
   }
 }
 
-// gas burning off the wet sand over hot metal, up from row y, at most hmax tall
-function flames(s, heat, y, hmax) {
-  const buf = s.buf, T = s.T;
+// the gas a hot part drives out of wet sand, burning where its vent comes out at row y, at most hmax tall
+function flames(s, heat, o, y, hmax) {
+  const buf = s.buf, T = s.T, w = s.w;
   for (let x = 1; x < W - 1; x++) {
-    let h = (heat[x] * s.w) >> 16;
+    if (s.hole[(o + 1) * W + x] !== 255) continue;
+    let h = (heat[x] * w) >> 15;
     if (h <= 0) continue;
-    const fl = 96 + tri(x * 53 + T * 6) + (tri(x * 97 - T * 11) >> 1);
+    const fl = 128 + tri(x * 53 + T * 7) + (tri(x * 97 - T * 13) >> 1);
     h = (h * fl) >> 8;
     if (h > hmax) h = hmax;
+    const sway = tri(x * 29 + T * 4) - 64; // -64..63
     for (let k = 0; k < h; k++) {
-      const a = 256 - (((k * 256) / (h + 1)) | 0);
-      if (k === 0) add(buf, x, y - k, (40 * a) >> 8, (60 * a) >> 8, (170 * a) >> 8);
-      else add(buf, x, y - k, (235 * a) >> 8, ((90 + k * 14) * a) >> 8, (20 * a) >> 8);
+      const xs = x + (((sway * k) / (h * 24)) | 0);
+      const f = ((k * 256) / h) | 0; // 0 at the vent, 256 at the tip
+      let r, g, b;
+      if (k === 0) { r = 50; g = 80; b = 220; }
+      else if (f < 96) { r = 255; g = 214; b = 110; }
+      else if (f < 176) { r = 255; g = 150; b = 36; }
+      else { r = 200; g = 64; b = 14; }
+      const a = 160 + (w >> 2) - (f >> 2);
+      add(buf, xs, y - k, (r * a) >> 8, (g * a) >> 8, (b * a) >> 8);
+      if (f < 96 && k > 0) { add(buf, xs - 1, y - k, (r * a) >> 10, (g * a) >> 10, (b * a) >> 10); add(buf, xs + 1, y - k, (r * a) >> 10, (g * a) >> 10, (b * a) >> 10); }
     }
   }
 }
@@ -654,8 +680,8 @@ export function draw(display, params) {
   }
   // gas burning off the wet sand: over the upper flask into the air, between the flasks a little
   if ((ph === POUR || ph === HOLD) && w > 0) {
-    flames(s, heatA, OA, 9);
-    if (!s.kB) flames(s, heatB, OB, 2);
+    flames(s, heatA, OA, OA, 13);
+    if (!s.kB) flames(s, heatB, OB, OB, 2);
   }
   // the ladle: down at the start of the pour, tilting as it empties, back and up after
   let ly = -30, tk = 0;
