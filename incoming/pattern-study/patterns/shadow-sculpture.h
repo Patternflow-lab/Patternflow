@@ -61,6 +61,9 @@ constexpr int32_t HOOKY = -40;
 constexpr int32_t KICK = 7000;
 constexpr int32_t RKICK = 1900;
 constexpr int32_t GLIDE_US = 3500000;
+constexpr int32_t MOVE_US = 524288;
+constexpr int32_t PIECE_US = 16000000;
+constexpr int32_t DRAUGHT_US = 6000000;
 constexpr int NFIG = 15;
 
 float pairK = 0.0f;
@@ -96,7 +99,8 @@ static uint8_t rows[SH];
 static int32_t init = 0;
 static int32_t n = 0, rb = 560, mode = -1, logB = -1;
 static int32_t pivX = 32 * 256, pivZ = 40 * 256, fromPX = 32 * 256, fromPZ = 40 * 256, toPX = 32 * 256, toPZ = 40 * 256;
-static int32_t glide = GLIDE_US, piece = 0, figA = 0, figB = 1;
+static int32_t glide = GLIDE_US, piece = 0, figA = 0, figB = 1, dealt = NFIG + 1;
+static int8_t deck[NFIG];
 static int32_t ang = 0, vel = 0, rk = 0, rv = 0, rest = 0, sway = 0, acc = 0, draught = 0, lamp = 400, pool = 1300;
 
 static inline uint32_t rnd32() { return esp_random(); }
@@ -179,7 +183,24 @@ static bool deepB(int k, int32_t u, int32_t v, int32_t e, int32_t d) {
 }
 
 static void pickFigures() {
-  figB = rndi(NFIG);
+  if (dealt >= NFIG) {
+    const int32_t last = dealt == NFIG + 1 ? -1 : figB;
+    for (int i = 0; i < NFIG; i++) deck[i] = (int8_t)i;
+    for (int i = NFIG - 1; i > 0; i--) {
+      const int32_t j = rndi(i + 1);
+      const int8_t t = deck[i];
+      deck[i] = deck[j];
+      deck[j] = t;
+    }
+    if (deck[0] == last) {
+      const int32_t j = 1 + rndi(NFIG - 1);
+      const int8_t t = deck[0];
+      deck[0] = deck[j];
+      deck[j] = t;
+    }
+    dealt = 0;
+  }
+  figB = deck[dealt++];
   if (mode == 0) figA = figB;
   else if (mode == 1) {
     const int32_t a = rndi(NFIG - 1);
@@ -202,6 +223,9 @@ static void hang() {
     total += na > 0 && nb > 0 ? (na > nb ? na : nb) : 0;
     cum[c] = total;
   }
+  const int32_t ox = rndi(13) - 6;
+  const int32_t oa = rndi(11) - 5;
+  const int32_t ob = rndi(11) - 5;
   int32_t sx = 0, szs = 0;
   for (int i = 0; i < n; i++) {
     const int32_t pick = rndi(total);
@@ -213,9 +237,9 @@ static void hang() {
     const int32_t ja = rndi(256) - 128;
     const int32_t jb = rndi(256) - 128;
     sz[i] = (rb * (192 + rndi(128))) >> 8;
-    const int32_t x = 32 * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
-    const int32_t ya = BOTY * 256 + (((va * 256 + ja) * FS) >> 8);
-    const int32_t yb = TOPY * 256 + (((vb * 256 + jb) * FS) >> 8);
+    const int32_t x = (32 + ox) * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
+    const int32_t ya = (BOTY + oa) * 256 + (((va * 256 + ja) * FS) >> 8);
+    const int32_t yb = (TOPY + ob) * 256 + (((vb * 256 + jb) * FS) >> 8);
     const int32_t t14 = (S * 256 * 16384) / (ya - yb + S * 256);
     const int32_t bx = 32 * 256 + (((x - 32 * 256) * t14) >> 14);
     const int32_t by = LAY * 256 + (((ya - LAY * 256) * t14) >> 14);
@@ -278,7 +302,7 @@ void setup() {
   n = 0; rb = 560; mode = -1; logB = -1;
   pivX = fromPX = toPX = 32 * 256;
   pivZ = fromPZ = toPZ = 40 * 256;
-  glide = GLIDE_US; piece = 0; figA = 0; figB = 1;
+  glide = GLIDE_US; piece = 0; figA = 0; figB = 1; dealt = NFIG + 1;
   ang = 0; vel = 0; rk = 0; rv = 0; rest = 0; sway = 0; acc = 0; draught = 0; lamp = 400; pool = 1300;
   litPool = -1;
 }
@@ -307,8 +331,8 @@ void update(float dt, const InputFrame& input) {
     logB = lb;
     pickFigures();
     begin(COUNTS[lb], RADII[lb]);
-    piece = 30000000 + rndi(1200) * 10000;
-    draught = 2600000 + rndi(1500) * 1000;
+    piece = PIECE_US + rndi(400) * 10000;
+    draught = DRAUGHT_US + rndi(400) * 10000;
     ang = rest - KICK;
     rv = RKICK;
     init = 1;
@@ -319,6 +343,8 @@ void update(float dt, const InputFrame& input) {
     mode = md;
     pickFigures();
     rehang();
+    piece = PIECE_US + rndi(400) * 10000;
+    draught = DRAUGHT_US + rndi(400) * 10000;
   }
 
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -341,13 +367,14 @@ void update(float dt, const InputFrame& input) {
     const int32_t sign2 = ((r >> 30) & 1) ? 1 : -1;
     vel += sign * ((KICK * (180 + rndi(152))) >> 8);
     rv += sign2 * ((RKICK * (180 + rndi(152))) >> 8);
-    draught = 12000000 + rndi(1000) * 10000;
+    draught = 1 << 30;
   }
   piece -= us;
   if (piece <= 0) {
     pickFigures();
     rehang();
-    piece = 30000000 + rndi(1200) * 10000;
+    piece = PIECE_US + rndi(400) * 10000;
+    draught = DRAUGHT_US + rndi(400) * 10000;
   }
 
   int32_t e = 256;
@@ -356,10 +383,14 @@ void update(float dt, const InputFrame& input) {
     if (glide > GLIDE_US) glide = GLIDE_US;
     e = SM[(glide * 256) / GLIDE_US];
   }
+  const int32_t step = (GLIDE_US - MOVE_US) / n;
   for (int i = 0; i < n; i++) {
-    px[i] = fx[i] + (((tx[i] - fx[i]) * e) >> 8);
-    py[i] = fy[i] + (((ty[i] - fy[i]) * e) >> 8);
-    pz[i] = fz[i] + (((tz[i] - fz[i]) * e) >> 8);
+    int32_t k = (glide - i * step) >> 11;
+    k = k < 0 ? 0 : k > 256 ? 256 : k;
+    const int32_t ek = SM[k];
+    px[i] = fx[i] + (((tx[i] - fx[i]) * ek) >> 8);
+    py[i] = fy[i] + (((ty[i] - fy[i]) * ek) >> 8);
+    pz[i] = fz[i] + (((tz[i] - fz[i]) * ek) >> 8);
   }
   pivX = fromPX + (((toPX - fromPX) * e) >> 8);
   pivZ = fromPZ + (((toPZ - fromPZ) * e) >> 8);

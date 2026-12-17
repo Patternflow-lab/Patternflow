@@ -45,6 +45,9 @@ const HOOKY = -40;          // the thread's hook, above the panel: the heap rock
 const KICK = 7000;          // a draught's twist, turns a second Q16: a swing of about an eighth of a turn
 const RKICK = 1900;         // and its rock toward the wall, a swing of about 5 degrees
 const GLIDE_US = 3500000;
+const MOVE_US = 524288;     // one bit's move, 2^19 us
+const PIECE_US = 16000000;   // a piece lasts 16 to 20 s, and its one draught comes 6 to 10 s in
+const DRAUGHT_US = 6000000;
 
 // sine, 1024 steps a turn, Q14, Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -132,7 +135,7 @@ function newState() {
     px: new Int32Array(MAXB), py: new Int32Array(MAXB), pz: new Int32Array(MAXB),
     qx: new Int32Array(MAXB), qy: new Int32Array(MAXB), qz: new Int32Array(MAXB),
     pivX: 32 * 256, pivZ: 40 * 256, fromPX: 32 * 256, fromPZ: 40 * 256, toPX: 32 * 256, toPZ: 40 * 256,
-    glide: GLIDE_US, piece: 0, figA: 0, figB: 1,
+    glide: GLIDE_US, piece: 0, figA: 0, figB: 1, deck: new Int8Array(NFIG), dealt: NFIG + 1,
     ang: 0, vel: 0, rk: 0, rv: 0, rest: 0, sway: 0, acc: 0, draught: 0, lamp: 400, pool: 1300,
     // the shadows at half the panel's resolution, and widened to its width; the two lamps' light on the bare wall
     sa: new Uint8Array(SW * SH), sb: new Uint8Array(SW * SH), ea: new Uint8Array(W * SH), eb: new Uint8Array(W * SH), rows: new Uint8Array(SH),
@@ -142,9 +145,26 @@ function newState() {
   };
 }
 
-// the two figures of a piece: the warm lamp's (lower wall) and the cold lamp's (upper wall)
+// the two figures of a piece: the warm lamp's (lower wall) and the cold lamp's (upper wall).
+// The cold lamp's is dealt from a shuffled deck of the fifteen, so none comes back until all have been
 function pickFigures(st) {
-  st.figB = rndi(NFIG);
+  const deck = st.deck;
+  if (st.dealt >= NFIG) {
+    const last = st.dealt === NFIG + 1 ? -1 : st.figB;
+    for (let i = 0; i < NFIG; i++) deck[i] = i;
+    for (let i = NFIG - 1; i > 0; i--) {
+      const j = rndi(i + 1), t = deck[i];
+      deck[i] = deck[j];
+      deck[j] = t;
+    }
+    if (deck[0] === last) {
+      const j = 1 + rndi(NFIG - 1), t = deck[0];
+      deck[0] = deck[j];
+      deck[j] = t;
+    }
+    st.dealt = 0;
+  }
+  st.figB = deck[st.dealt++];
   if (st.mode === 0) st.figA = st.figB;
   else if (st.mode === 1) {
     const a = rndi(NFIG - 1);
@@ -186,6 +206,9 @@ function hang(st) {
     total += na > 0 && nb > 0 ? (na > nb ? na : nb) : 0;
     st.cum[c] = total;
   }
+  // each hanging puts the two figures somewhere a little different on the wall: both the same way
+  // sideways, since a bit's two shadows share a column, and each its own way up or down
+  const ox = rndi(13) - 6, oa = rndi(11) - 5, ob = rndi(11) - 5;
   let sx = 0, sz = 0;
   for (let i = 0; i < st.n; i++) {
     const pick = rndi(total);
@@ -195,9 +218,9 @@ function hang(st) {
     const vb = st.rowsB[c * 41 + rndi(st.nB[c])];
     const ju = rndi(256) - 128, ja = rndi(256) - 128, jb = rndi(256) - 128;
     st.sz[i] = (st.rb * (192 + rndi(128))) >> 8;
-    const x = 32 * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
-    const ya = BOTY * 256 + (((va * 256 + ja) * FS) >> 8);
-    const yb = TOPY * 256 + (((vb * 256 + jb) * FS) >> 8);
+    const x = (32 + ox) * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
+    const ya = (BOTY + oa) * 256 + (((va * 256 + ja) * FS) >> 8);
+    const yb = (TOPY + ob) * 256 + (((vb * 256 + jb) * FS) >> 8);
     // the rays from the two lamps through ya and yb cross at t of the way from the lamps to the wall
     const t14 = Math.floor((S * 256 * 16384) / (ya - yb + S * 256));
     const px = 32 * 256 + (((x - 32 * 256) * t14) >> 14);
@@ -269,8 +292,8 @@ export function update(dt, input, params) {
     st.logB = logB;
     pickFigures(st);
     begin(st, COUNTS[logB], RADII[logB]);
-    st.piece = 30000000 + rndi(1200) * 10000;
-    st.draught = 2600000 + rndi(1500) * 1000;
+    st.piece = PIECE_US + rndi(400) * 10000;
+    st.draught = DRAUGHT_US + rndi(400) * 10000;
     // the heap starts wound by about the swing a draught gives, and is let go
     st.ang = st.rest - KICK;
     st.rv = RKICK;
@@ -282,6 +305,8 @@ export function update(dt, input, params) {
     st.mode = mode;
     pickFigures(st);
     rehang(st);
+    st.piece = PIECE_US + rndi(400) * 10000;
+    st.draught = DRAUGHT_US + rndi(400) * 10000;
   }
 
   let us = Math.round(dt * 1e6);
@@ -306,26 +331,32 @@ export function update(dt, input, params) {
     const sign = r >>> 31 ? 1 : -1, sign2 = (r >>> 30) & 1 ? 1 : -1;
     st.vel += sign * ((KICK * (180 + rndi(152))) >> 8);
     st.rv += sign2 * ((RKICK * (180 + rndi(152))) >> 8);
-    st.draught = 12000000 + rndi(1000) * 10000;
+    st.draught = 1 << 30;
   }
   st.piece -= us;
   if (st.piece <= 0) {
     pickFigures(st);
     rehang(st);
-    st.piece = 30000000 + rndi(1200) * 10000;
+    st.piece = PIECE_US + rndi(400) * 10000;
+    st.draught = DRAUGHT_US + rndi(400) * 10000;
   }
 
-  // where the bits hang now
+  // where the bits hang now: re-hung one at a time, each moving for half a second, the last setting
+  // off 3 s after the first, so halfway the wall holds half of each pair of figures
   let e = 256;
   if (st.glide < GLIDE_US) {
     st.glide += us;
     if (st.glide > GLIDE_US) st.glide = GLIDE_US;
     e = SM[Math.floor((st.glide * 256) / GLIDE_US)];
   }
+  const step = Math.floor((GLIDE_US - MOVE_US) / st.n);
   for (let i = 0; i < st.n; i++) {
-    st.px[i] = st.fx[i] + (((st.tx[i] - st.fx[i]) * e) >> 8);
-    st.py[i] = st.fy[i] + (((st.ty[i] - st.fy[i]) * e) >> 8);
-    st.pz[i] = st.fz[i] + (((st.tz[i] - st.fz[i]) * e) >> 8);
+    let k = (st.glide - i * step) >> 11;
+    k = k < 0 ? 0 : k > 256 ? 256 : k;
+    const ek = SM[k];
+    st.px[i] = st.fx[i] + (((st.tx[i] - st.fx[i]) * ek) >> 8);
+    st.py[i] = st.fy[i] + (((st.ty[i] - st.fy[i]) * ek) >> 8);
+    st.pz[i] = st.fz[i] + (((st.tz[i] - st.fz[i]) * ek) >> 8);
   }
   st.pivX = st.fromPX + (((st.toPX - st.fromPX) * e) >> 8);
   st.pivZ = st.fromPZ + (((st.toPZ - st.fromPZ) * e) >> 8);
