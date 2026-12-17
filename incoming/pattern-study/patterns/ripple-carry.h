@@ -9,15 +9,17 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer, and the one table, a sine of 1024 steps, is
-// built from integers so the JavaScript builds the same one. A tick moves at
-// most 51 toggles, each an add or two against its stop, and 24 marbles, each a
-// step along a straight fall or along a toggle's arm; a waiting marble looks
-// along its row's rods at four toggles at most. A frame copies the board, which
-// is laid once, draws the rods as rows of pixels, then each toggle twice, its
+// Cost. Everything is integer, and the two tables, a sine of 1024 steps and
+// the square roots of i << 12 for 2048 steps, are built from integers so the
+// JavaScript builds the same ones. A tick moves at most 51 toggles, each an add
+// or two against its stop, and 32 marbles, each a step along a straight fall, a
+// rail, the lift or a toggle's arm; a marble on a rail or in the lift looks
+// over the other 31 for the one ahead of it, and a waiting marble looks along
+// its row's rods at four toggles at most. A frame copies the board, which is
+// laid once, draws the rods as rows of pixels, then each toggle twice, its
 // glow and its bar: for each LED near the bar two multiplies give the distance
-// along and across it, and a square root only past the bar's ends. A marble is
-// two square roots an LED over about 25 LEDs. The glow's added light saturates
+// along and across it, and a table read only past the bar's ends. A marble is
+// two table reads an LED over about 25 LEDs. The glow's added light saturates
 // at 255, so the light is summed in a 64 x 128 x 3 byte buffer and the board
 // is kept in a second; setup() takes both from PFMem, 24 KB each. No libm call
 // runs after setup() and nothing is allocated after it.
