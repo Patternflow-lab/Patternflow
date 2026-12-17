@@ -54,6 +54,7 @@ const SP = [8, 4, 3, 2, 1];  // valve spacing for each Valves stop
 const JW = [3, 2, 2, 1, 1];  // jet width
 const MIST_TOP = 18;         // the mist rises this far over the basin
 const GLOW_TOP = 50;         // the lamps' glow in the air fades out by this row
+const BAR = [38, 58, 40, 18]; // the valve bar's rows, top to the nozzles
 const HUE_RATE = 50;         // the lamps' hue turns once in 262 s, Q8 of 1536 a tick
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -645,18 +646,20 @@ export function draw(display, params) {
       add(A, (y * W + x) * 3, ((CX[x * 3] * l) >> 8) + w, ((CX[x * 3 + 1] * l) >> 8) + w, ((CX[x * 3 + 2] * l) >> 8) + w);
     }
   }
-  // the valve bar
+  // the valve bar: a metal bar with a bright edge, its underside tinted by the lamps below, and
+  // a row of nozzles that flash white as their valves open
   const sp = SP[s.nv], off = sp >> 1;
   for (let y = 0; y < Y0; y++) {
-    for (let x = 0; x < W; x++) {
-      const v = y === 0 ? 30 : y === Y0 - 1 ? 12 : 20;
-      add(A, (y * W + x) * 3, v, v, v + 3);
-    }
+    const v = BAR[y], u = y >= 2 ? 26 : 0;
+    for (let x = 0; x < W; x++) add(A, (y * W + x) * 3, v + ((CX[x * 3] * u) >> 8), v + ((CX[x * 3 + 1] * u) >> 8), v + 4 + ((CX[x * 3 + 2] * u) >> 8));
   }
+  const jw = JW[s.nv];
   for (let x = off; x < W; x += sp) {
-    const o = s.open[x];
-    const i = ((Y0 - 1) * W + x) * 3;
-    add(A, i, o ? 70 : 26, o ? 74 : 26, o ? 82 : 30);
+    for (let j = 0; j < jw && x + j < W; j++) {
+      const i = ((Y0 - 1) * W + x + j) * 3;
+      if (s.open[x + j]) add(A, i, 120 + (CX[(x + j) * 3] >> 2), 120 + (CX[(x + j) * 3 + 1] >> 2), 120 + (CX[(x + j) * 3 + 2] >> 2));
+      else add(A, i, 30, 30, 34);
+    }
   }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {

@@ -47,6 +47,7 @@ constexpr int32_t JW[5] = {3, 2, 2, 1, 1};
 constexpr int MIST_TOP = 18;
 constexpr int GLOW_TOP = 50;
 constexpr int32_t HUE_RATE = 50;
+constexpr int32_t BAR[4] = {38, 58, 40, 18};
 
 // knobs, opening where the Lab opens them
 float aimK = 0.0f;
@@ -642,12 +643,16 @@ void draw() {
   }
   const int32_t sp = SP[nv], off = sp >> 1;
   for (int32_t y = 0; y < Y0; y++) {
-    const int32_t v = y == 0 ? 30 : y == Y0 - 1 ? 12 : 20;
-    for (int32_t x = 0; x < W; x++) add((y * W + x) * 3, v, v, v + 3);
+    const int32_t v = BAR[y], u = y >= 2 ? 26 : 0;
+    for (int32_t x = 0; x < W; x++) add((y * W + x) * 3, v + ((CX[x * 3] * u) >> 8), v + ((CX[x * 3 + 1] * u) >> 8), v + 4 + ((CX[x * 3 + 2] * u) >> 8));
   }
+  const int32_t jw = JW[nv];
   for (int32_t x = off; x < W; x += sp) {
-    const int32_t o = openV[x];
-    add(((Y0 - 1) * W + x) * 3, o ? 70 : 26, o ? 74 : 26, o ? 82 : 30);
+    for (int32_t j = 0; j < jw && x + j < W; j++) {
+      const int32_t i = ((Y0 - 1) * W + x + j) * 3;
+      if (openV[x + j]) add(i, 120 + (CX[(x + j) * 3] >> 2), 120 + (CX[(x + j) * 3 + 1] >> 2), 120 + (CX[(x + j) * 3 + 2] >> 2));
+      else add(i, 30, 30, 34);
+    }
   }
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
