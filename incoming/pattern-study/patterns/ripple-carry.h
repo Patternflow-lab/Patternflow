@@ -593,13 +593,13 @@ static inline void blend(uint8_t* o, int32_t r, int32_t g, int32_t b, int32_t co
 }
 
 static void rod(int32_t x0, int32_t x1, int32_t y, int32_t fl) {
-  const int32_t r = 120 + (((255 - 120) * fl) >> 9), g = 86 + (((236 - 86) * fl) >> 9), b = 36 + (((190 - 36) * fl) >> 9);
-  const int32_t ya = (y - 256) >> 8, yb = (y + 256) >> 8;
+  const int32_t r = 150 + (((255 - 150) * fl) >> 9), g = 108 + (((236 - 108) * fl) >> 9), b = 46 + (((190 - 46) * fl) >> 9);
+  const int32_t ya = (y - 320) >> 8, yb = (y + 320) >> 8;
   for (int32_t yy = ya; yy <= yb; yy++) {
     if (yy < 0 || yy >= H) continue;
     int32_t dy = yy * 256 + 128 - y;
     if (dy < 0) dy = -dy;
-    int32_t cov = 96 + 128 - dy;
+    int32_t cov = 176 + 128 - dy;
     if (cov <= 0) continue;
     if (cov > 256) cov = 256;
     for (int32_t x = x0 >> 8; x < (x1 >> 8); x++) blend(buf + (yy * W + x) * 3, r, g, b, cov);
@@ -645,6 +645,11 @@ static void bar(int t, bool glow, int32_t cr, int32_t cg, int32_t cb, int32_t am
       }
     }
   }
+}
+
+static void pin(int32_t x, int32_t y, int32_t cov) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  blend(buf + (y * W + x) * 3, 190, 142, 66, cov);
 }
 
 static int32_t amber(int t) {
@@ -728,7 +733,19 @@ void draw() {
     g += ((236 - g) * f) >> 8;
     b += ((190 - b) * f) >> 8;
     bar(t, false, r, g, b, 0);
-    blend(buf + ((TPY[t] >> 8) * W + (TPX[t] >> 8)) * 3, 176, 132, 64, 160);
+    bool joined = false;
+    if (t >= 3) {
+      const int c = (q - 3) / nb, i = (q - 3) % nb;
+      joined = (c > 0 && LA[i * 3 + c - 1]) || (c < 3 && LA[i * 3 + c]);
+    }
+    const int32_t hx = TPX[t] >> 8, hy = TPY[t] >> 8;
+    pin(hx, hy, joined ? 220 : 160);
+    if (joined) {
+      pin(hx - 1, hy, 120);
+      pin(hx + 1, hy, 120);
+      pin(hx, hy - 1, 120);
+      pin(hx, hy + 1, 120);
+    }
   }
   for (int m = 0; m < NM; m++) {
     const int32_t md = MM[m];

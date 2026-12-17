@@ -475,13 +475,13 @@ export function update(dt, input, params) {
 // ---- drawing ----
 
 function rod(buf, x0, x1, y, fl) {
-  const r = 120 + (((255 - 120) * fl) >> 9), g = 86 + (((236 - 86) * fl) >> 9), b = 36 + (((190 - 36) * fl) >> 9);
-  const ya = (y - 256) >> 8, yb = (y + 256) >> 8;
+  const r = 150 + (((255 - 150) * fl) >> 9), g = 108 + (((236 - 108) * fl) >> 9), b = 46 + (((190 - 46) * fl) >> 9);
+  const ya = (y - 320) >> 8, yb = (y + 320) >> 8;
   for (let yy = ya; yy <= yb; yy++) {
     if (yy < 0 || yy >= H) continue;
     let dy = yy * 256 + 128 - y;
     if (dy < 0) dy = -dy;
-    let cov = 96 + 128 - dy;
+    let cov = 176 + 128 - dy;
     if (cov <= 0) continue;
     if (cov > 256) cov = 256;
     for (let x = x0 >> 8; x < x1 >> 8; x++) {
@@ -532,6 +532,14 @@ function bar(s, buf, t, glow, cr, cg, cb, am) {
       }
     }
   }
+}
+
+function pin(buf, x, y, cov) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  const o = (y * W + x) * 3;
+  buf[o] += ((190 - buf[o]) * cov) >> 8;
+  buf[o + 1] += ((142 - buf[o + 1]) * cov) >> 8;
+  buf[o + 2] += ((66 - buf[o + 2]) * cov) >> 8;
 }
 
 function amber(s, t) {
@@ -612,10 +620,20 @@ export function draw(display, params) {
     g += ((236 - g) * f) >> 8;
     b += ((190 - b) * f) >> 8;
     bar(s, buf, t, 0, r, g, b, 0);
-    const o = ((s.TPY[t] >> 8) * W + (s.TPX[t] >> 8)) * 3;
-    buf[o] += ((176 - buf[o]) * 160) >> 8;
-    buf[o + 1] += ((132 - buf[o + 1]) * 160) >> 8;
-    buf[o + 2] += ((64 - buf[o + 2]) * 160) >> 8;
+    // the pivot: a pin, or the boss a rod is fixed to
+    let joined = 0;
+    if (t >= 3) {
+      const c = ((q - 3) / nb) | 0, i = (q - 3) % nb;
+      joined = (c > 0 && s.LA[i * 3 + c - 1]) || (c < 3 && s.LA[i * 3 + c]) ? 1 : 0;
+    }
+    const hx = s.TPX[t] >> 8, hy = s.TPY[t] >> 8;
+    pin(buf, hx, hy, joined ? 220 : 160);
+    if (joined) {
+      pin(buf, hx - 1, hy, 120);
+      pin(buf, hx + 1, hy, 120);
+      pin(buf, hx, hy - 1, 120);
+      pin(buf, hx, hy + 1, 120);
+    }
   }
   for (let m = 0; m < NM; m++) {
     const md = s.MM[m];
