@@ -26,6 +26,7 @@ const SH = 55; // a flask's rows: the open top, 52 of sand, the board, a gap und
 const OA = 15, OB = OA + SH; // the upper flask, poured; the lower one, cooling
 const NP = 8; // parts at most
 const NSP = 48; // sparks at most
+const NST = 48; // wisps of steam at most
 const EMPTY = 65535;
 const POUR = 0, HOLD = 1, DROP = 2, STEP = 3;
 const THOLD = 100, TKNOCK = 150, TDROP = 50, TSTEP = 100, LAG = 30, TDOWN = 32;
@@ -91,6 +92,11 @@ function newState() {
     capS: new Int32Array(NP), capB: new Int32Array(NP), VB: new Int32Array(NP), LB: new Int32Array(NP),
     spT: new Uint16Array(W), spTB: new Uint16Array(W), // the tick the flash on top reached a column
     sx: new Int32Array(NSP), sy: new Int32Array(NSP), svx: new Int32Array(NSP), svy: new Int32Array(NSP), sl: new Int32Array(NSP),
+    wx: new Int32Array(NST), wy: new Int32Array(NST), wvx: new Int32Array(NST), wvy: new Int32Array(NST),
+    wa: new Int32Array(NST), wl: new Int32Array(NST), // steam: where, how fast, how old, how long it lasts,
+    wf: new Int32Array(NST), // and whether it is off the knock-out, free to rise over the flasks
+    vent: new Int32Array(NP), // the upper flask's vent over each part, -1 none
+    ws: 0, wsB: 0, rq: 0x2545f491, // steam to come, and its own generator so the flasks' draws stay as they are
     heatA: new Int32Array(W), heatB: new Int32Array(W),
     buf: new Uint8Array(W * H * 3),
     pile: new Uint8Array(W * SH * 3), // the last tree as it lay on the board, while the stack comes down over it
@@ -238,7 +244,9 @@ function build(s, o, seed) {
     let clear = 1;
     for (let yy = y - 1; yy > o; yy--) if (own[yy * W + x]) { clear = 0; break; }
     if (clear) for (let yy = y - 1; yy > o; yy--) s.hole[yy * W + x] = 255;
+    if (o === OA) s.vent[j] = clear ? x : -1;
   }
+  if (o === OA) for (let j = n; j < NP; j++) s.vent[j] = -1;
   // the rind: sand two pixels or less from a cavity remembers the nearest, to burn and glow from it
   for (let y = y0 + 1; y < y1 - 2; y++)
     for (let x = 1; x < W - 1; x++) {
@@ -398,6 +406,33 @@ function spark(s, n) {
   }
 }
 
+// a wisp of steam off the wet sand: from the upper flask's cup or the vent of a part the metal has reached,
+// or, b, off the lower flask where its sand has just been knocked from the hot castings
+function steam(s, b) {
+  let k = 0;
+  while (k < NST && s.wl[k] > 0) k++;
+  if (k === NST) return;
+  let r = s.rq;
+  r ^= r << 13; r ^= r >>> 17; r ^= r << 5; r >>>= 0;
+  s.rq = r;
+  let x, y = OA;
+  if (b) {
+    let f = ((s.kB << 8) / (256 + s.w)) >> 1; // the row the knock has got down to
+    if (f > SH - 3) f = SH - 3;
+    if (f < 2) return;
+    x = 2 + (((r >>> 16) * 60) >>> 16);
+    y = OB + 1 + (((r & 65535) * f) >>> 16);
+  } else {
+    const j = ((r >>> 16) * (s.n + 1)) >>> 16;
+    if (j === s.n) x = s.tc[0] - 3 + (r & 7);
+    else if (s.vent[j] >= 0 && ((s.recv >> j) & 1 || s.VS >= s.capS[j])) x = s.vent[j] + ((r >>> 3) & 1) - ((r >>> 4) & 1);
+    else return;
+  }
+  s.wx[k] = (x << 8) + 128; s.wy[k] = y << 8;
+  s.wvx[k] = ((r >>> 5) & 63) - 32; s.wvy[k] = -(48 + ((r >>> 11) & 63));
+  s.wa[k] = 0; s.wl[k] = 40 + ((r >>> 20) & 63); s.wf[k] = b;
+}
+
 function tick(s) {
   s.T++;
   if (s.mt < 65000) s.mt++;
@@ -407,6 +442,19 @@ function tick(s) {
     if (s.sl[k] <= 0) continue;
     s.sx[k] += s.svx[k]; s.sy[k] += s.svy[k]; s.svy[k] += 11; s.sl[k]--;
     if (s.sx[k] < 0 || s.sx[k] >= W << 8 || s.sy[k] > OA << 8) s.sl[k] = 0;
+  }
+  for (let k = 0; k < NST; k++) {
+    if (s.wl[k] <= 0) continue;
+    s.wx[k] += s.wvx[k]; s.wy[k] += s.wvy[k]; s.wa[k]++;
+    if (s.wa[k] >= s.wl[k] || s.wy[k] < -(4 << 8)) s.wl[k] = 0;
+  }
+  if ((s.phase === POUR && s.pt >= TDOWN) || s.phase === HOLD) {
+    s.ws += (s.w * s.w) >> 9;
+    while (s.ws >= 256) { s.ws -= 256; steam(s, 0); }
+    if (s.kB > 0 && s.kB < 2 * TKNOCK + 40) {
+      s.wsB += (s.w * s.w) >> 8;
+      while (s.wsB >= 256) { s.wsB -= 256; steam(s, 1); }
+    }
   }
   if (s.kB > 0 && s.kB < 2 * TKNOCK + 40) s.kB++;
   const pouring = (s.phase === POUR && s.pt >= TDOWN) || (s.phase === HOLD && s.pt < LAG);
@@ -806,6 +854,24 @@ export function draw(display, params) {
       for (let y = 7; y <= OA; y++) {
         const x0 = (mir ? tc : tc - 1) - (wide >> 1);
         for (let x = x0; x < x0 + wide; x++) hot(buf, x, y, y * 13 - T * 9 + x * 50, m);
+      }
+    }
+  }
+  // steam, a veil that spreads and fades as it rises
+  for (let k = 0; k < NST; k++) {
+    if (s.wl[k] <= 0) continue;
+    const a = s.wa[k], l = s.wl[k];
+    const rr = 1 + ((a * 3) / l | 0), r2 = rr * rr + 1;
+    const v = a < 8 ? a * 10 : (((l - a) * 80) / (l - 8)) | 0;
+    const cx = s.wx[k] >> 8, cy = s.wy[k] >> 8;
+    for (let dy = -rr; dy <= rr; dy++) {
+      const y = cy + dy;
+      if (y >= OA && !s.wf[k]) continue;
+      for (let dx = -rr; dx <= rr; dx++) {
+        const d = dx * dx + dy * dy;
+        if (d >= r2) continue;
+        const c = ((v * (r2 - d)) / r2) | 0;
+        add(buf, cx + dx, y, c, c, c + (c >> 3));
       }
     }
   }

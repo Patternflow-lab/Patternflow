@@ -43,6 +43,7 @@ constexpr int32_t SH = 55;
 constexpr int32_t OA = 15, OB = OA + SH;
 constexpr int NP = 8;
 constexpr int NSP = 48;
+constexpr int NST = 48;  // wisps of steam at most
 constexpr uint16_t EMPTY = 65535;
 constexpr int32_t POUR = 0, HOLD = 1, DROP = 2, STEP = 3;
 constexpr int32_t THOLD = 100, TKNOCK = 150, TDROP = 50, TSTEP = 100, LAG = 30, TDOWN = 32;
@@ -94,6 +95,10 @@ static int32_t gbv[NP], gm[NP], gsv[NP];
 static int32_t capS[NP], capB[NP], VB[NP], LB[NP];
 static uint16_t spT[W], spTB[W];
 static int32_t sx[NSP], sy[NSP], svx[NSP], svy[NSP], sl[NSP];
+static int32_t wx[NST], wy[NST], wvx[NST], wvy[NST], wa[NST], wl[NST], wf[NST];
+static int32_t vent[NP];
+static int32_t ws = 0, wsB = 0;
+static uint32_t rq = 0x2545f491u;  // steam's own generator, so the flasks' draws stay as they are
 static int32_t heatA[W], heatB[W];
 static int32_t tcs[2], tint[2], mtl[2];
 
@@ -286,7 +291,10 @@ static void build(int32_t o, uint32_t seed) {
       }
     if (clear)
       for (int32_t yy = y - 1; yy > o; yy--) hole[yy * W + x] = 255;
+    if (o == OA) vent[j] = clear ? x : -1;
   }
+  if (o == OA)
+    for (int j = cnt; j < NP; j++) vent[j] = -1;
   for (int32_t y = y0 + 1; y < y1 - 2; y++)
     for (int32_t x = 1; x < W - 1; x++) {
       const int i = y * W + x;
@@ -477,6 +485,39 @@ static void spark(int32_t cnt) {
   }
 }
 
+// a wisp of steam off the wet sand: over the upper flask from its cup or a vent, or, b, off the
+// lower flask where its sand has just been knocked from the hot castings
+static void steam(int32_t b) {
+  int k = 0;
+  while (k < NST && wl[k] > 0) k++;
+  if (k == NST) return;
+  uint32_t r = rq;
+  r ^= r << 13;
+  r ^= r >> 17;
+  r ^= r << 5;
+  rq = r;
+  int32_t x, y = OA;
+  if (b) {
+    int32_t f = ((kB << 8) / (256 + w)) >> 1;
+    if (f > SH - 3) f = SH - 3;
+    if (f < 2) return;
+    x = 2 + (int32_t)(((r >> 16) * 60u) >> 16);
+    y = OB + 1 + (int32_t)(((r & 65535u) * (uint32_t)f) >> 16);
+  } else {
+    const int32_t j = (int32_t)(((r >> 16) * (uint32_t)(n + 1)) >> 16);
+    if (j == n) x = tcs[0] - 3 + (int32_t)(r & 7);
+    else if (vent[j] >= 0 && (((recv >> j) & 1) || VS >= capS[j])) x = vent[j] + (int32_t)((r >> 3) & 1) - (int32_t)((r >> 4) & 1);
+    else return;
+  }
+  wx[k] = (x << 8) + 128;
+  wy[k] = y << 8;
+  wvx[k] = (int32_t)((r >> 5) & 63) - 32;
+  wvy[k] = -(48 + (int32_t)((r >> 11) & 63));
+  wa[k] = 0;
+  wl[k] = 40 + (int32_t)((r >> 20) & 63);
+  wf[k] = b;
+}
+
 static void tick() {
   T++;
   if (mt < 65000) mt++;
@@ -489,6 +530,27 @@ static void tick() {
     svy[k] += 11;
     sl[k]--;
     if (sx[k] < 0 || sx[k] >= W << 8 || sy[k] > OA << 8) sl[k] = 0;
+  }
+  for (int k = 0; k < NST; k++) {
+    if (wl[k] <= 0) continue;
+    wx[k] += wvx[k];
+    wy[k] += wvy[k];
+    wa[k]++;
+    if (wa[k] >= wl[k] || wy[k] < -(4 << 8)) wl[k] = 0;
+  }
+  if ((phase == POUR && pt >= TDOWN) || phase == HOLD) {
+    ws += (w * w) >> 9;
+    while (ws >= 256) {
+      ws -= 256;
+      steam(0);
+    }
+    if (kB > 0 && kB < 2 * TKNOCK + 40) {
+      wsB += (w * w) >> 8;
+      while (wsB >= 256) {
+        wsB -= 256;
+        steam(1);
+      }
+    }
   }
   if (kB > 0 && kB < 2 * TKNOCK + 40) kB++;
   const bool pouring = (phase == POUR && pt >= TDOWN) || (phase == HOLD && pt < LAG);
@@ -591,6 +653,10 @@ static void reset() {
   spe = 0;
   kB = 0;
   for (int k = 0; k < NSP; k++) sx[k] = sy[k] = svx[k] = svy[k] = sl[k] = 0;
+  for (int k = 0; k < NST; k++) wx[k] = wy[k] = wvx[k] = wvy[k] = wa[k] = wl[k] = wf[k] = 0;
+  ws = 0;
+  wsB = 0;
+  rq = 0x2545f491u;
 }
 
 void setup() {
@@ -1052,6 +1118,23 @@ void draw() {
       for (int y = 7; y <= OA; y++) {
         const int32_t x0 = (mir ? tc : tc - 1) - (wide >> 1);
         for (int32_t x = x0; x < x0 + wide; x++) hot(x, y, y * 13 - T * 9 + x * 50, m);
+      }
+    }
+  }
+  for (int k = 0; k < NST; k++) {
+    if (wl[k] <= 0) continue;
+    const int32_t a = wa[k], l = wl[k];
+    const int32_t rr = 1 + (a * 3) / l, r2 = rr * rr + 1;
+    const int32_t v = a < 8 ? a * 10 : ((l - a) * 80) / (l - 8);
+    const int32_t cx = wx[k] >> 8, cy = wy[k] >> 8;
+    for (int32_t dy = -rr; dy <= rr; dy++) {
+      const int32_t y = cy + dy;
+      if (y >= OA && !wf[k]) continue;
+      for (int32_t dx = -rr; dx <= rr; dx++) {
+        const int32_t d = dx * dx + dy * dy;
+        if (d >= r2) continue;
+        const int32_t c = (v * (r2 - d)) / r2;
+        add(cx + dx, y, c, c, c + (c >> 3));
       }
     }
   }
