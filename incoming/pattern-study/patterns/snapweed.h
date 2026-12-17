@@ -49,6 +49,7 @@ constexpr int NC = 3;
 constexpr int32_t COUNTS[5] = {1, 2, 3, 5, 7};
 constexpr int32_t SLOT[7] = {2, 1, 0, 1, 0, 2, 0};
 constexpr int32_t LS[3] = {176, 256, 352};
+constexpr int32_t VS[5] = {256, 256, 256, 216, 184};
 constexpr int32_t GY[3] = {110, 119, 131};
 constexpr int32_t HZ[3] = {150, 70, 0};
 constexpr int32_t G = 9;
@@ -79,6 +80,7 @@ static int32_t T = 0;
 static int32_t n = 3;
 static int32_t thr = THR[2], s4 = 256, vmin = 0, vspan = 0, rate = 1, plen = 256, pw = 300, wa = 256, hs = 256;
 // stalks
+static int32_t LV[3] = {176, 256, 352};
 static int32_t SX[NS], SB[NS], SHt[NS], SH0[NS], SL[NS], SF[NS], SW[NS], SV[NS], SK[NS], SR[NS], ORD[NS];
 static int32_t LF[NS * NL], LA[NS * NL], LL[NS * NL];
 // nodes
@@ -142,7 +144,7 @@ static void lay() {
   }
   for (int32_t t = 0; t < n; t++) {
     const int32_t row = SR[t];
-    const int32_t sc = LS[row];
+    const int32_t sc = LV[row];
     const int32_t span = (W << 8) / n;
     SX[t] = ((span * (2 * t + 1)) >> 1) + rndi((span >> 1) + 1) - (span >> 2);
     SB[t] = GY[row] << 8;
@@ -186,7 +188,7 @@ static void burst(int32_t t, int32_t k) {
   const int32_t j = t * NN + k;
   ST[j] = 3;
   AG[j] = 0;
-  const int32_t row = SR[t], sc = LS[row];
+  const int32_t row = SR[t], sc = LV[row];
   const int32_t cx = PX[j] + ((EX[j] * PL[j]) >> 15), cy = PY[j] + ((EY[j] * PL[j]) >> 15);
   const int32_t k2 = 5 + rndi(6);
   for (int32_t i = 0; i < k2 && nq < MS; i++) {
@@ -245,13 +247,13 @@ static void tick() {
         SK[t] += (e * 5) >> 8;
       }
     }
-    const int32_t target = (wt * SF[t] * LS[SR[t]]) >> 16;
+    const int32_t target = (wt * SF[t] * LV[SR[t]]) >> 16;
     SV[t] += (((target - SW[t]) * 12) >> 8) - ((SV[t] * 20) >> 8);
     SW[t] += SV[t] >> 2;
     SK[t] = (SK[t] * 220) >> 8;
   }
   for (int32_t t = 0; t < n; t++) {
-    const int32_t sc = LS[SR[t]];
+    const int32_t sc = LV[SR[t]];
     const int32_t lean = SL[t] + SW[t];
     for (int32_t k = 0; k < NN; k++) {
       const int32_t j = t * NN + k;
@@ -319,7 +321,7 @@ static void tick() {
       const int32_t x = QX[q], y = QY[q];
       for (int32_t t = 0; t < n; t++) {
         if (SR[t] != row) continue;
-        const int32_t sc = LS[row];
+        const int32_t sc = LV[row];
         const int32_t top = SB[t] - SHt[t];
         if (QL[q] != t && y > top && y < SB[t]) {
           const int32_t f = (((SB[t] - y) >> 4) << 8) / (SHt[t] >> 4);
@@ -395,6 +397,7 @@ void update(float dt, const InputFrame& input) {
   int32_t ni = (knob256(stalksK, 0, 1024) + 128) >> 8;
   if (ni > 4) ni = 4;
   const int32_t nn = COUNTS[ni];
+  for (int32_t row = 0; row < 3; row++) LV[row] = (LS[row] * VS[ni]) >> 8;
   const int32_t fv = knob256(flingK, -256, 256);
   if (fv < 0) {
     vmin = VMIN[1] + (((VMIN[1] - VMIN[0]) * fv) >> 8);
@@ -553,7 +556,7 @@ static inline void put(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, in
 }
 
 static void stalk(int32_t t) {
-  const int32_t row = SR[t], sc = LS[row], hz = HZ[row];
+  const int32_t row = SR[t], sc = LV[row], hz = HZ[row];
   const int32_t sb = SB[t], sh = SHt[t], lean = SL[t] + SW[t];
   const int32_t y0 = (sb - sh) >> 8, y1 = sb >> 8;
   const int32_t wb = (340 * sc) >> 8, wt = (190 * sc) >> 8;
@@ -699,7 +702,7 @@ static void capsule(int32_t row, int32_t x0, int32_t y0, int32_t dx, int32_t dy,
 }
 
 static void nodes(int32_t t) {
-  const int32_t row = SR[t], sc = LS[row];
+  const int32_t row = SR[t], sc = LV[row];
   for (int32_t k = 0; k < NN; k++) {
     const int32_t j = t * NN + k;
     const int32_t st = ST[j];
@@ -748,7 +751,7 @@ static void nodes(int32_t t) {
 }
 
 static void leaves(int32_t t) {
-  const int32_t row = SR[t], sc = LS[row];
+  const int32_t row = SR[t], sc = LV[row];
   const int32_t lean = SL[t] + SW[t];
   for (int32_t k = 0; k < NL; k++) {
     const int32_t j = t * NL + k;

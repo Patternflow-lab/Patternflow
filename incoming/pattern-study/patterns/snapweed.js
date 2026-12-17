@@ -52,6 +52,7 @@ const NC = 3; // clouds
 const COUNTS = [1, 2, 3, 5, 7];
 const SLOT = [2, 1, 0, 1, 0, 2, 0]; // the row of each stalk, 2 the nearest
 const LS = [176, 256, 352]; // each row's scale, 1/256
+const VS = [256, 256, 256, 216, 184]; // a bigger stand is seen from further back
 const GY = [110, 119, 131]; // each row's ground; the near row stands below the panel's edge
 const HZ = [150, 70, 0]; // how much of the sky shows through a far row, 1/256
 const G = 9; // gravity, 1/256 LED a tick squared
@@ -107,7 +108,7 @@ function newState() {
     // stalks
     SX: new Int32Array(NS), SB: new Int32Array(NS), SH: new Int32Array(NS), SL: new Int32Array(NS),
     SF: new Int32Array(NS), SW: new Int32Array(NS), SV: new Int32Array(NS), SK: new Int32Array(NS), SH0: new Int32Array(NS),
-    SR: new Int32Array(NS), ORD: new Int32Array(NS),
+    SR: new Int32Array(NS), ORD: new Int32Array(NS), LV: new Int32Array(3),
     LF: new Int32Array(NS * NL), LA: new Int32Array(NS * NL), LL: new Int32Array(NS * NL),
     // nodes
     NF: new Int32Array(NP), ND: new Int32Array(NP), NA: new Int32Array(NP), ST: new Int32Array(NP),
@@ -138,7 +139,7 @@ function lay(s) {
   }
   for (let t = 0; t < n; t++) {
     const row = s.SR[t];
-    const sc = LS[row];
+    const sc = s.LV[row];
     const span = (W << 8) / n | 0;
     s.SX[t] = ((span * (2 * t + 1)) >> 1) + rndi(s, (span >> 1) + 1) - (span >> 2);
     s.SB[t] = GY[row] << 8;
@@ -183,7 +184,7 @@ function burst(s, t, k) {
   const j = t * NN + k;
   s.ST[j] = 3;
   s.AG[j] = 0;
-  const row = s.SR[t], sc = LS[row];
+  const row = s.SR[t], sc = s.LV[row];
   // the seeds leave from the middle of the pod
   const cx = s.PX[j] + ((s.EX[j] * s.PL[j]) >> 15), cy = s.PY[j] + ((s.EY[j] * s.PL[j]) >> 15);
   const k2 = 5 + rndi(s, 6);
@@ -249,14 +250,14 @@ function tick(s) {
         s.SK[t] += (e * 5) >> 8;
       }
     }
-    const target = (wt * s.SF[t] * LS[s.SR[t]]) >> 16;
+    const target = (wt * s.SF[t] * s.LV[s.SR[t]]) >> 16;
     s.SV[t] += (((target - s.SW[t]) * 12) >> 8) - ((s.SV[t] * 20) >> 8);
     s.SW[t] += s.SV[t] >> 2;
     s.SK[t] = (s.SK[t] * 220) >> 8;
   }
   // the nodes: flower, pod, ripening, bursting, regrowing
   for (let t = 0; t < s.n; t++) {
-    const sc = LS[s.SR[t]];
+    const sc = s.LV[s.SR[t]];
     const lean = s.SL[t] + s.SW[t];
     for (let k = 0; k < NN; k++) {
       const j = t * NN + k;
@@ -325,7 +326,7 @@ function tick(s) {
       const x = s.QX[q], y = s.QY[q];
       for (let t = 0; t < s.n; t++) {
         if (s.SR[t] !== row) continue;
-        const sc = LS[row];
+        const sc = s.LV[row];
         // the stalk
         const top = s.SB[t] - s.SH[t];
         if (s.QL[q] !== t && y > top && y < s.SB[t]) {
@@ -392,6 +393,7 @@ export function update(dt, input, params) {
   let ni = (cl(kv[1], 0, 1024) + 128) >> 8;
   if (ni > 4) ni = 4;
   const n = COUNTS[ni];
+  for (let row = 0; row < 3; row++) s.LV[row] = (LS[row] * VS[ni]) >> 8;
   // Fling: the seed speeds and the pods' length
   const fv = cl(kv[2], -256, 256);
   if (fv < 0) {
@@ -570,7 +572,7 @@ function put(s, x, y, r, g, b, c) {
 
 // a stalk, row by row from its foot to its tip, dark red and glowing where the sky behind is bright
 function stalk(s, t) {
-  const row = s.SR[t], sc = LS[row], hz = HZ[row];
+  const row = s.SR[t], sc = s.LV[row], hz = HZ[row];
   const sb = s.SB[t], sh = s.SH[t], lean = s.SL[t] + s.SW[t];
   const y0 = (sb - sh) >> 8, y1 = sb >> 8;
   const wb = (340 * sc) >> 8, wt = (190 * sc) >> 8; // half widths at the foot and the tip, 1/256 LED
@@ -724,7 +726,7 @@ function capsule(s, row, x0, y0, dx, dy, len, r0, r1, mode, ripe) {
 }
 
 function nodes(s, t) {
-  const row = s.SR[t], sc = LS[row];
+  const row = s.SR[t], sc = s.LV[row];
   for (let k = 0; k < NN; k++) {
     const j = t * NN + k;
     const st = s.ST[j];
@@ -777,7 +779,7 @@ function nodes(s, t) {
 
 // the leaves of a stalk, drooping from its lower half
 function leaves(s, t) {
-  const row = s.SR[t], sc = LS[row];
+  const row = s.SR[t], sc = s.LV[row];
   const lean = s.SL[t] + s.SW[t];
   for (let k = 0; k < NL; k++) {
     const j = t * NL + k;
