@@ -12,7 +12,7 @@
 // @knobs Choke=-1..1, Tubes=0..4, Slack=-1..1, Taper=-1..1
 //
 // Knob 1: Choke. How sharp a bend has to be before it shuts the air off. At -1 no bend shuts it, so the tubes sway and whip like reeds and only fall when a blower stops. At the opening a bend of 30 degrees chokes the top of a tube and one of about 110 degrees its foot: heads fold over and hang, and now and then a whole tube folds at the foot and drops. At 1 a crease of 8 degrees chokes it: the tubes droop, fold and climb back all the time.
-// Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 3 at the opening, 5 or 7, the extra ones on a second row behind. With 5 we stand back a little and every tube is 0.85 of its size, with 7 farther, at 0.72.
+// Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 4 at the opening, 5 or 7, the extra ones on a second row behind. With 4 we stand back a little and every tube is 0.93 of its size, with 5 at 0.85, with 7 farther, at 0.72.
 // Knob 3: Slack. How long the tubes are. At -1 short ones, 60 LEDs, that bob and hardly bend. At 1 long ones, 144 LEDs, taller than the panel, that stand with their heads out of the frame and come down in long folds.
 // Knob 4: Taper. The cut of the tube. At -1 a cone, wide at the blower and thin at the top, that stands easily and flicks its tip. At 1 thin at the blower and wide at the top, so the top-heavy head topples and the tube doubles over.
 //
@@ -31,10 +31,11 @@
 //
 // The blowers. Each blower breathes in its own slow rhythm, the sum of two slow waves, with a
 // little noise and now and then a dip that lasts a third of a second to a second. Its sleeve leans
-// a few degrees one way and the other over half a minute. Every one to three minutes a
+// a few degrees, and every eight seconds or so it starts over to a new lean. Every one to three minutes a
 // blower's timer stops it for six to fourteen seconds, and its tube falls in a heap of its own
-// size. Every three to six minutes the power to the lot cuts out for a few seconds: every tube
-// falls at its blower, and when the power comes back they all climb up together.
+// size. Every three to six minutes the power to the lot cuts out for a few seconds: the floods go
+// out, every tube falls at its blower in the dark, and when the power comes back they all climb up
+// together while the floods take three or four seconds to come up to full.
 //
 // The light. Night, a dark lot, floodlights at the foot of each blower. A tube is sewn from two
 // lengths of nylon, each a strong colour, with a seam down either side between them. It spins
@@ -52,8 +53,8 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const N = 24; // nodes on a tube: 0 at the blower, 23 at the open top
 const NT = 7; // tubes at most
-const COUNTS = [1, 2, 3, 5, 7];
-const SCL = [256, 256, 256, 218, 184]; // and how near we stand: the more tubes, the smaller each, 1/256
+const COUNTS = [1, 2, 4, 5, 7];
+const SCL = [256, 256, 238, 218, 184]; // and how near we stand: the more tubes, the smaller each, 1/256
 const WARM = 300; // ticks run before the first frame
 const HALF = 32768; // half a turn in the fine angle, 65536 a turn
 const QUART = 16384;
@@ -65,7 +66,7 @@ const NZG = 600; // the air's buffeting
 const FAN0 = 2800; // the blower's mean pressure, of 4096
 const HEAP = 9 << 8; // cloth on the ground folds back this far from its blower
 const LEAN = 1300; // how far a blower's sleeve leans either way, fine units
-const LW = [37, 29, 43, 33, 47, 31, 41]; // and how fast, sixteenths of a sine step a tick
+const GLOW = 40; // what is left of the light while the power is out, 1/256
 const PINCH = 160; // how much of the air a bend just short of choking holds back, 1/256
 const TCA = [31858, 18660, 5461, 3276, 1456];
 const GRADE = 32;
@@ -74,7 +75,7 @@ const CAPA = 3640; // a joint bent more than 20 degrees is drawn round // the ch
 const LAY = [
   [[32, 0]],
   [[42, 1], [22, 0]],
-  [[32, 1], [14, 0], [50, 0]],
+  [[22, 1], [42, 1], [12, 0], [52, 0]],
   [[21, 1], [43, 1], [10, 0], [32, 0], [54, 0]],
   [[16, 1], [32, 1], [48, 1], [8, 0], [24, 0], [40, 0], [56, 0]],
 ];
@@ -174,10 +175,10 @@ function newState() {
     X: new Int32Array(NT * N), Y: new Int32Array(NT * N),
     FL: new Int32Array(NT), DT: new Int32Array(NT), DD: new Int32Array(NT),
     FX: new Int32Array(NT), FT: new Int32Array(NT), PH: new Int32Array(NT),
-    LN: new Int32Array(NT), RT: new Int32Array(NT), RO: new Uint8Array(NT), HP: new Int32Array(NT),
+    LN: new Int32Array(NT), LT: new Int32Array(NT), RT: new Int32Array(NT), RO: new Uint8Array(NT), HP: new Int32Array(NT),
     c2: new Int32Array(NT), TW: new Int32Array(NT), TV: new Int32Array(NT), TT: new Int32Array(NT),
     TG: new Int32Array(NT), TGT: new Int32Array(NT),
-    bo: 0, nbo: 0,
+    bo: 0, nbo: 0, gl: 256,
     RS: new Int32Array(N), LOAD: new Int32Array(N), RF: new Int32Array(N),
     BG: new Uint8Array(W * H * 3), FB: new Uint8Array(W * H * 3), DB: new Uint16Array(W * H), ds: 0,
   };
@@ -291,8 +292,9 @@ function tube(s, t) {
     s.RO[t] ^= 1;
     s.RT[t] = s.RO[t] ? 360 + rndi(s, 480) : 3600 + rndi(s, 6000);
   }
-  const lean = (SN[((Math.imul(s.T, LW[t]) >> 4) + s.PH[t] * 3) & 4095] * LEAN) >> 14;
-  s.LN[t] = lean;
+  if (rndi(s, 480) === 0) s.LT[t] = rndi(s, 2 * LEAN + 1) - LEAN;
+  s.LN[t] += (s.LT[t] - s.LN[t]) >> 8;
+  const lean = s.LN[t];
   let f;
   if (s.bo > 0 || s.RO[t]) f = 0;
   else {
@@ -408,11 +410,14 @@ function tube(s, t) {
 
 function tick(s) {
   s.T++;
-  if (s.bo > 0) s.bo--;
-  else if (--s.nbo <= 0) {
+  // the lot's floods are on the same supply: out with the blowers, and back slower than the air
+  if (s.bo > 0) {
+    s.bo--;
+    s.gl = GLOW;
+  } else if (--s.nbo <= 0) {
     s.bo = 150 + rndi(s, 150);
     s.nbo = 10800 + rndi(s, 10800);
-  }
+  } else if (s.gl < 256) s.gl++;
   for (let t = 0; t < s.n; t++) tube(s, t);
 }
 
@@ -632,9 +637,10 @@ export function draw(display, params) {
     const R0 = (RAD[s.row[t]] * s.sc) >> 8;
     for (let i = 1; i < N; i++) segment(s, t, i, (R0 * s.RS[i]) >> 8);
   }
+  const gl = s.gl;
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 3;
-      display.setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
+      display.setPixel(x, y, (FB[o] * gl) >> 8, (FB[o + 1] * gl) >> 8, (FB[o + 2] * gl) >> 8);
     }
 }

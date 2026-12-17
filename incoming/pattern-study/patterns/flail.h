@@ -47,8 +47,8 @@ constexpr int H = 128;
 constexpr int32_t TICK = 16667;
 constexpr int N = 24;
 constexpr int NT = 7;
-constexpr int32_t COUNTS[5] = {1, 2, 3, 5, 7};
-constexpr int32_t SCL[5] = {256, 256, 256, 218, 184};
+constexpr int32_t COUNTS[5] = {1, 2, 4, 5, 7};
+constexpr int32_t SCL[5] = {256, 256, 238, 218, 184};
 constexpr int WARM = 300;
 constexpr int32_t HALF = 32768;
 constexpr int32_t QUART = 16384;
@@ -60,23 +60,23 @@ constexpr int32_t NZG = 600;
 constexpr int32_t FAN0 = 2800;
 constexpr int32_t HEAP = 9 << 8;
 constexpr int32_t LEAN = 1300;
+constexpr int32_t GLOW = 40;
 constexpr int32_t PINCH = 160;
 constexpr int32_t TCA[5] = {31858, 18660, 5461, 3276, 1456};
 constexpr int32_t GRADE = 32;
 constexpr int32_t CAPA = 3640;
-constexpr int32_t LW[NT] = {37, 29, 43, 33, 47, 31, 41};
-constexpr int32_t LAYC[5] = {1, 2, 3, 5, 7};
+constexpr int32_t LAYC[5] = {1, 2, 4, 5, 7};
 constexpr int32_t LAYX[5][7] = {
     {32, 0, 0, 0, 0, 0, 0},
     {42, 22, 0, 0, 0, 0, 0},
-    {32, 14, 50, 0, 0, 0, 0},
+    {22, 42, 12, 52, 0, 0, 0},
     {21, 43, 10, 32, 54, 0, 0},
     {16, 32, 48, 8, 24, 40, 56},
 };
 constexpr int32_t LAYR[5][7] = {
     {0, 0, 0, 0, 0, 0, 0},
     {1, 0, 0, 0, 0, 0, 0},
-    {1, 0, 0, 0, 0, 0, 0},
+    {1, 1, 0, 0, 0, 0, 0},
     {1, 1, 0, 0, 0, 0, 0},
     {1, 1, 1, 0, 0, 0, 0},
 };
@@ -119,9 +119,9 @@ static int32_t TW[NT], TV[NT], TT[NT], TG[NT], TGT[NT];
 static int32_t A[NT * N], V[NT * N], P[NT * N], TH[NT * N], X[NT * N], Y[NT * N];
 static uint8_t K[NT * N];
 static int32_t PF[NT * N];
-static int32_t FL[NT], DTm[NT], DD[NT], FX[NT], FT[NT], PH[NT], LN[NT], RT[NT], HP[NT];
+static int32_t FL[NT], DTm[NT], DD[NT], FX[NT], FT[NT], PH[NT], LN[NT], LT[NT], RT[NT], HP[NT];
 static uint8_t RO[NT];
-static int32_t bo = 0, nbo = 0;
+static int32_t bo = 0, nbo = 0, gl = 256;
 static int32_t RS[N], LOAD[N], RF[N];
 
 static inline uint32_t rnd32() { return esp_random(); }
@@ -300,8 +300,9 @@ static void tube(int32_t t) {
     RO[t] ^= 1;
     RT[t] = RO[t] ? 360 + rndi(480) : 3600 + rndi(6000);
   }
-  const int32_t lean = (SN[(((int32_t)((uint32_t)T * (uint32_t)LW[t]) >> 4) + PH[t] * 3) & 4095] * LEAN) >> 14;
-  LN[t] = lean;
+  if (rndi(480) == 0) LT[t] = rndi(2 * LEAN + 1) - LEAN;
+  LN[t] += (LT[t] - LN[t]) >> 8;
+  const int32_t lean = LN[t];
   int32_t f;
   if (bo > 0 || RO[t]) {
     f = 0;
@@ -413,9 +414,12 @@ static void tick() {
   T++;
   if (bo > 0) {
     bo--;
+    gl = GLOW;
   } else if (--nbo <= 0) {
     bo = 150 + rndi(150);
     nbo = 10800 + rndi(10800);
+  } else if (gl < 256) {
+    gl++;
   }
   for (int32_t t = 0; t < n; t++) tube(t);
 }
@@ -432,7 +436,10 @@ void setup() {
   accu = 0;
   T = 0;
   bo = 0;
+  gl = 256;
   for (int32_t t = 0; t < NT; t++) {
+    LN[t] = 0;
+    LT[t] = 0;
     TW[t] = 0;
     TV[t] = 0;
     TT[t] = 0;
@@ -649,11 +656,20 @@ void draw() {
     const int32_t R0 = (RAD[row[t]] * sc) >> 8;
     for (int32_t i = 1; i < N; i++) segment(t, i, (R0 * RS[i]) >> 8);
   }
-  for (int32_t y = 0; y < FRAME_H; y++)
-    for (int32_t x = 0; x < FRAME_W; x++) {
-      const int32_t o = (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
-    }
+  if (gl >= 256) {
+    for (int32_t y = 0; y < FRAME_H; y++)
+      for (int32_t x = 0; x < FRAME_W; x++) {
+        const int32_t o = (y * W + x) * 3;
+        PFCanvas::setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
+      }
+  } else {
+    // the floods out or coming back up
+    for (int32_t y = 0; y < FRAME_H; y++)
+      for (int32_t x = 0; x < FRAME_W; x++) {
+        const int32_t o = (y * W + x) * 3;
+        PFCanvas::setPixel(x, y, (FB[o] * gl) >> 8, (FB[o + 1] * gl) >> 8, (FB[o + 2] * gl) >> 8);
+      }
+  }
   PFCanvas::present();
 }
 }  // namespace Flail
