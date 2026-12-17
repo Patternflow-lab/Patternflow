@@ -54,7 +54,7 @@ const NPF = 3; // puffs in a cloud
 const NCL = 60; // leaf clumps in the crown
 const CN = 64; // crown table side, texels
 const CH = 32; // the trunk's place in it
-const TPL = 341; // texels a world LED, Q8: a texel is 3/4 of a world LED
+const TPL = 426; // texels a world LED, Q8: a texel is 0.6 of a world LED
 const CAMY = -3584; // the world y at the panel's middle, Q8: the trunk sits 14 world LEDs below it
 const STRICT = 320; // the herd's pecking order, 256 loose to 512 strict
 
@@ -211,6 +211,7 @@ function newState() {
     shk: -1, // the sun's step the tree's shadow was drawn for
     CS: new Uint8Array(W * H), // the tree's shadow with the cows' laid on it, this frame
     CU: new Int32Array(W),
+    CT: new Uint8Array(256), // a cloud's shade at each depth into a puff
     CV: new Int32Array(W),
     TR: new Uint8Array(W * H),
     trow: 0,
@@ -376,7 +377,7 @@ function sunSet(s) {
     sn = sinF(a);
   s.ax = sn; // the way the shadow points, Q14: up the panel when the sun is lowest
   s.ay = -c;
-  s.d8 = 4787 + ((2893 * c) >> 14) + ((922 * ((c * c) >> 14)) >> 14); // crown shadow's offset, Q8 world: 34 LEDs at the lowest sun, 19 to the side, 11 at the highest
+  s.d8 = 3830 + ((2314 * c) >> 14) + ((738 * ((c * c) >> 14)) >> 14); // crown shadow's offset, Q8 world: 27 LEDs at the lowest sun, 15 to the side, 9 at the highest
   s.h8 = ((s.d8 * 5) / 28) | 0; // half its drawn-out length
   s.hgt = (16384 - c) >> 7; // 0 at the lowest sun, 256 at the highest
   s.sinE = 75 + ((s.hgt * 130) >> 8);
@@ -498,7 +499,7 @@ function cowAt(s, i, edge) {
   s.TL[i] = rndi(s, 600);
   s.GZ[i] = rnd(s) & 65535;
   s.MV[i] = 0;
-  s.SL[i] = rndi(s, 2048) - 1024;
+  s.SL[i] = rndi(s, 1640) - 820;
 }
 
 // press the grass flat in a disc round a point of the panel, Q8
@@ -596,10 +597,10 @@ function tick(s) {
     if (st === 1) {
       // to the nearest point of the shadow's long axis
       let u = (x8 * s.ax + y8 * s.ay) >> 14;
-      const lo = s.d8 - s.h8 - 1536,
-        hi = s.d8 + s.h8 + 1536;
+      const lo = s.d8 - s.h8 - 1229,
+        hi = s.d8 + s.h8 + 1229;
       u = u < lo ? lo : u > hi ? hi : u;
-      const v = s.SL[i] + 1280; // a little ahead, the way the shadow turns
+      const v = s.SL[i] + 1024; // a little ahead, the way the shadow turns
       const tx = (u * s.ax - v * s.ay) >> 14,
         ty = (u * s.ay + v * s.ax) >> 14;
       const dx = (tx - x8) >> 2,
@@ -629,7 +630,7 @@ function tick(s) {
       dvy = s.VY[i];
     }
     // keep a body's length apart, further from the cows above it
-    const r0 = 1664 + ((STRICT * 256) >> 9); // Q8 world: 8 LEDs
+    const r0 = 2048 + ((STRICT * 256) >> 9); // Q8 world: 8.6 LEDs, nose to flank
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
       const dx = x8 - (s.PX[j] >> 4),
@@ -638,13 +639,21 @@ function tick(s) {
       let rr = r0;
       const dr = s.RK[j] - s.RK[i];
       if (dr > 0) rr += (r0 * ((dr * STRICT) >> 10)) >> 8;
-      if (dx * dx + dy * dy >= rr * rr) continue;
-      const d = isqrt(dx * dx + dy * dy) || 1;
-      const push = (((rr - d) * 160) / rr) | 0;
-      dvx += ((dx * push) / d) | 0;
-      dvy += ((dy * push) / d) | 0;
+      const d2 = dx * dx + dy * dy,
+        r2 = rr * rr;
+      if (d2 >= r2) continue;
+      // pushed off, hardest a third of the way in and nothing at the edge: no square root
+      const t = ((((r2 - d2) >> 8) << 10) / (((r2 >> 8) * rr) >> 10)) | 0;
+      dvx += (dx * t * 830) >> 20;
+      dvy += (dy * t * 830) >> 20;
       // a boss butts a low cow out now and then
-      if (dr > 90 && st !== 3 && d < rr - 384 && rndi(s, 4096) === 0) {
+      if (
+        dr > 90 &&
+        st !== 3 &&
+        d2 < (rr - 384) * (rr - 384) &&
+        rndi(s, 4096) === 0
+      ) {
+        const d = isqrt(d2) || 1;
         st = 3;
         s.TM[i] = 50 + rndi(s, 60);
         s.VX[i] = ((dx * 320) / d) | 0;
@@ -780,7 +789,7 @@ function grass(s) {
       const wx = s.WX[x],
         wy = s.WY[y];
       const dd = isqrt(wx * wx + wy * wy) >> 8;
-      let worn = (19 - dd) * 30 + ((lo - 128) >> 1) + (((hf >>> 16) & 63) - 32);
+      let worn = (15 - dd) * 30 + ((lo - 128) >> 1) + (((hf >>> 16) & 63) - 32);
       worn = worn < 0 ? 0 : worn > 220 ? 220 : worn;
       r += ((150 - r) * worn) >> 8;
       g += ((122 - g) * worn) >> 8;
@@ -857,7 +866,7 @@ function lights(s, L) {
     sb = ((96 + ((h * 100) >> 8)) * f) >> 8;
   const ar = 100 - ((hv * 52) >> 9),
     ag = 108 - ((hv * 46) >> 9),
-    ab = 126 - ((hv * 10) >> 9);
+    ab = 104 - ((hv * 6) >> 9);
   for (let k = 0; k < 32; k++) {
     L[k] = ar + (((sr * k) / 31) | 0);
     L[32 + k] = ag + (((sg * k) / 31) | 0);
@@ -868,6 +877,7 @@ function lights(s, L) {
 // a coat's colour at a place on the back, u along and v across, Q8 world
 function coat(s, i, u, v, part) {
   const c = s.CC[i];
+  if (part === 2) return c === 3 || c === 4 ? 3 : 4; // a dark muzzle, pink-grey on the pale ones
   if (c === 0) return 0; // cream
   if (c === 3) return 3; // black
   if (c === 5) return part ? 6 : 5; // fawn, darker on the face
@@ -883,8 +893,8 @@ function coat(s, i, u, v, part) {
 }
 // cream, white, red, black, (unused), fawn, dark fawn
 const PAL = [
-  232, 218, 186, 242, 238, 230, 168, 74, 42, 44, 40, 40, 0, 0, 0, 200, 152, 96,
-  120, 86, 56,
+  232, 218, 186, 242, 238, 230, 168, 74, 42, 44, 40, 40, 104, 80, 76, 200, 152,
+  96, 120, 86, 56,
 ];
 // the palette again for the body, the head, the ears and the tail, each a little darker
 const PALF = new Int32Array(84);
@@ -903,10 +913,10 @@ function drawCow(s, i, L) {
   // the box round the cow as it stands: tail to nose and ear to ear
   const ach = ch < 0 ? -ch : ch,
     ash = sh < 0 ? -sh : sh;
-  const mx = cx + ((128 * ch) >> 14),
-    my = cy + ((128 * sh) >> 14);
-  const ex = (1920 * ach + 768 * ash) >> 14,
-    ey = (1920 * ash + 768 * ach) >> 14;
+  const mx = cx + ((256 * ch) >> 14),
+    my = cy + ((256 * sh) >> 14);
+  const ex = (2048 * ach + 640 * ash) >> 14,
+    ey = (2048 * ash + 640 * ach) >> 14;
   let x0 = sxOf(s, mx - ex) >> 8,
     x1 = (sxOf(s, mx + ex) >> 8) + 1;
   let y0 = syOf(s, my - ey) >> 8,
@@ -931,7 +941,7 @@ function drawCow(s, i, L) {
     sv = (s.ax * sh - s.ay * ch) >> 14;
   const cE = s.cosE,
     sE = s.sinE;
-  const hx = s.HL[i] ? 1664 : 1480; // head forward of the middle, Q8
+  const hx = s.HL[i] ? 1720 : 1500; // the head's middle, forward of the body's, Q8: further out when it grazes
   // tail swish
   const tl = s.TL[i];
   const tsw = tl < 40 ? (sinF(tl * 1638) * 360) >> 14 : 0;
@@ -941,9 +951,9 @@ function drawCow(s, i, L) {
       yv = dy * ch;
     for (let x = x0; x <= x1; x++) {
       const u = (CU[x] + yu) >> 14;
-      if (u >= 2048 || u <= -1792) continue;
+      if (u >= 2304 || u <= -1792) continue;
       const v = (yv - CV[x]) >> 14;
-      if (v >= 768 || v <= -768) continue;
+      if (v >= 640 || v <= -640) continue;
       // body: a rounded box, 10.4 by 5 LEDs
       const uu = (u * u) >> 8,
         vv = (v * v) >> 8;
@@ -961,37 +971,41 @@ function drawCow(s, i, L) {
         z = SQ[e >> 4];
         nu = ((u * 230) / 1331) | 0;
         nv = ((v * 230) / 640) | 0;
-      } else {
-        // head, and the ears either side of it
-        const hu = u - hx,
-          hd = ((hu * hu) >> 8) + vv;
-        if (hd < 576) {
-          k = (((576 - hd) * 255) / 240) | 0;
-          z = SQ[((hd * 256) / 576) | 0];
-          nu = ((hu * 180) / 384) | 0;
-          nv = ((v * 180) / 384) | 0;
-          part = 1;
+      } else if (u > 900) {
+        // the head, an egg narrowing to the muzzle
+        const hu = u - hx;
+        let vk = 2983 + hu * 2;
+        vk = vk < 1500 ? 1500 : vk;
+        const hq = ((((hu * hu) >> 8) * 856) >> 8) + ((vv * vk) >> 8);
+        if (hq < 4096) {
+          k = (((4096 - hq) * 255) / 1100) | 0;
+          z = SQ[hq >> 4];
+          nu = ((hu * 180) / 560) | 0;
+          nv = ((v * 180) / 300) | 0;
+          part = hu > 300 ? 2 : 1; // the muzzle
           f = 21;
         } else {
-          const eu2 = u - hx + 390,
-            ev2 = (v < 0 ? -v : v) - 560;
-          const ed = ((eu2 * eu2) >> 8) + ((ev2 * ev2) >> 8);
-          if (ed < 144) {
-            k = 210;
-            z = 160;
+          // the ears, out to each side behind it
+          const eu2 = u - hx + 300,
+            ev2 = (v < 0 ? -v : v) - 430;
+          const ed = ((eu2 * eu2) >> 8) * 53 + ((ev2 * ev2) >> 8) * 24;
+          if (ed < 4096) {
+            k = 220;
+            z = 150;
             part = 1;
             f = 42;
-          } else {
-            // the tail
-            const tu = u + 1420,
-              tv = v - tsw;
-            const td = ((tu * tu) >> 8) + ((tv * tv) >> 8);
-            if (td < 110) {
-              k = 190;
-              z = 120;
-              f = 63;
-            }
           }
+        }
+      } else if (u < -1280) {
+        // the tail, hanging straight or swishing
+        let t = -1300 - u;
+        t = t < 0 ? 0 : t;
+        const vt = (tsw * t * 146) >> 16;
+        const dv = v > vt ? v - vt : vt - v;
+        if (dv < (t > 330 ? 140 : 80)) {
+          k = 200;
+          z = 100;
+          f = 63;
         }
       }
       if (k <= 0) continue;
@@ -1036,8 +1050,15 @@ export function draw(display, params) {
     WY = s.WY;
   // the clouds' shadows: how much sky light, and sun, reaches each LED
   LIT.fill(255);
+  const CT = s.CT,
+    EX = s.CU;
   for (let k = 0; k < NK; k++) {
     if (!s.KON[k]) continue;
+    for (let i = 0; i < 256; i++) {
+      let c = ((4096 - (i << 4)) * 5) >> 1;
+      if (c > 4096) c = 4096;
+      CT[i] = 255 - ((c * s.KD[k]) >> 12);
+    }
     for (let p = 0; p < NPF; p++) {
       const q = k * NPF + p;
       const pcx = s.KX[k] + s.PFX[q],
@@ -1052,22 +1073,22 @@ export function draw(display, params) {
       if (y0 < 0) y0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       if (y1 > H - 1) y1 = H - 1;
-      const irx = (rx * rx) >> 6 || 1,
-        iry = (ry * ry) >> 6 || 1;
+      // 4096 over each radius squared, Q14, so an LED costs a multiply and not a division
+      const qx = (67108864 / (rx * rx || 1)) | 0,
+        qy = (67108864 / (ry * ry || 1)) | 0;
+      for (let x = x0; x <= x1; x++) {
+        const dx = (WX[x] - pcx) >> 4;
+        EX[x] = dx >= rx || dx <= -rx ? 4096 : (dx * dx * qx) >> 14;
+      }
       for (let y = y0; y <= y1; y++) {
         const dy = (WY[y] - pcy) >> 4;
         if (dy >= ry || dy <= -ry) continue;
-        const ey = (((dy * dy) << 6) / iry) | 0;
-        for (let x = x0; x <= x1; x++) {
-          const dx = (WX[x] - pcx) >> 4;
-          if (dx >= rx || dx <= -rx) continue;
-          const e = ((((dx * dx) << 6) / irx) | 0) + ey;
+        const ey = (dy * dy * qy) >> 14;
+        for (let x = x0, o = y * W + x0; x <= x1; x++, o++) {
+          const e = EX[x] + ey;
           if (e >= 4096) continue;
-          let c = ((4096 - e) * 5) >> 1;
-          if (c > 4096) c = 4096;
-          c = (c * s.KD[k]) >> 12;
-          const o = y * W + x;
-          if (255 - c < LIT[o]) LIT[o] = 255 - c;
+          const c = CT[e >> 4];
+          if (c < LIT[o]) LIT[o] = c;
         }
       }
     }
@@ -1081,8 +1102,8 @@ export function draw(display, params) {
     SH.fill(0);
     const ccx = (s.d8 * ax) >> 14,
       ccy = (s.d8 * ay) >> 14;
-    const ex = 5888 + ((s.h8 * (ax < 0 ? -ax : ax)) >> 14),
-      ey = 5888 + ((s.h8 * (ay < 0 ? -ay : ay)) >> 14);
+    const ex = 4710 + ((s.h8 * (ax < 0 ? -ax : ax)) >> 14),
+      ey = 4710 + ((s.h8 * (ay < 0 ? -ay : ay)) >> 14);
     let bx0 = sxOf(s, ccx - ex) >> 8,
       bx1 = sxOf(s, ccx + ex) >> 8;
     let by0 = syOf(s, ccy - ey) >> 8,
@@ -1131,7 +1152,7 @@ export function draw(display, params) {
   }
   // the cows' shadows, thrown with the tree's, each inside its own box
   CS.set(SH);
-  const so = (s.d8 * 30) >> 8; // a cow stands about a tenth as tall as the crown
+  const so = (s.d8 * 37) >> 8; // a cow stands about a seventh as tall as the crown
   const CU = s.CU,
     CV = s.CV;
   for (let i = 0; i < s.n; i++) {
@@ -1178,7 +1199,7 @@ export function draw(display, params) {
   const tr = 128 - ((s.sw * 40) >> 9),
     tg = 112 - ((s.sw * 20) >> 9),
     tb = 70 - ((s.sw * 26) >> 9);
-  const gamp = 24 + ((s.sw * 280) >> 9),
+  const gamp = 30 + ((s.sw * 330) >> 9),
     GW = s.GW,
     GS = s.GS;
   const g1x = s.g1x >> 8,
@@ -1188,7 +1209,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const r1 = (((y >> 1) + g1y) & 127) * 192 + ((128 - g1x) & 127),
       r2 = ((y + g2y + 64) & 127) * 192 + ((64 - g2x) & 127);
-    for (let x = 0; x < W; x++) GS[x] = GW[r1 + x] + GW[r2 + x] - 264;
+    for (let x = 0; x < W; x++) GS[x] = GW[r1 + x] + GW[r2 + x] - 285;
     for (let x = 0, o = y * W; x < W; x++, o++) {
       const p = o * 3;
       const lit = (LIT[o] * (255 - CS[o])) >> 8;
@@ -1203,7 +1224,7 @@ export function draw(display, params) {
         b += ((tb - b) * t) >> 8;
       }
       // a gust lays the long grass over and shows its pale side where the sun catches it
-      if (lit > 32) {
+      if (lit > 96) {
         let gu = GS[x];
         if (gu > 0) {
           gu = (((gu * gamp) >> 6) * lit) >> 8;
@@ -1255,7 +1276,7 @@ export function draw(display, params) {
       CB[o] = b > 255 ? 255 : b;
     }
   }
-  const crad = 22 << 8;
+  const crad = 18 << 8;
   let cx0 = sxOf(s, -crad) >> 8,
     cx1 = sxOf(s, crad) >> 8,
     cy0 = syOf(s, -crad) >> 8,

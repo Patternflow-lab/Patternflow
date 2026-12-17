@@ -17,16 +17,20 @@
 // leaf gaps, and the breeze's field of gusts are built once when the pattern
 // starts, the grass again when a knob changes it. A tick moves the sun, at most
 // four clouds and 21 cows, each cow testing the tree's shadow and the clouds at
-// its own place and pushing off the others within 16 world LEDs, and presses
-// the grass under each cow. A frame marks the clouds' shadows puff by puff, the
-// tree's shadow inside the box that holds it (each LED one bilinear read of the
-// crown's opacity) and the cows' shadows inside their boxes; lights the ground
-// with two reads of the gusts and one of the light table an LED; draws each cow
-// in a box of at most 27 LEDs a side; and lays the crown over it, one texel and
-// one dot product an LED. The frame, the grass, the light at each LED, the
-// shadows, the pressed grass, the gusts and the crown are 112 KB from PFMem in
-// setup(); the crown's clumps are built in the frame's memory before the first
-// frame. No libm call runs after setup() and nothing is allocated after it.
+// its own place and pushing off the others with one division a pair, and
+// presses the grass under each cow. A frame marks the clouds' shadows puff by
+// puff, an add and a table read an LED; draws the tree's shadow inside the box
+// that holds it (a bilinear read of the crown's opacity an LED) and the crown's
+// light in a clear sky only when the sun has gone two steps of the sine table,
+// the two on alternate steps; copies the tree's shadow and lays each cow's on
+// it inside its own box; lights the ground with one read of the gusts (the two
+// rows added once a row, each row 192 long so the read never wraps), and blends
+// their sheen only where the sun is strong; draws each cow inside the box round
+// it as it stands; and lays the crown over it, the colour worked out again only
+// under a cloud. The frame, the grass, the light at each LED, the two shadows,
+// the pressed grass, the gusts and the crown are 144 KB from PFMem in setup();
+// the crown's clumps are built in the frame's memory before the first frame.
+// No libm call runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -57,11 +61,11 @@ constexpr int NPF = 3;
 constexpr int NCL = 60;
 constexpr int CN = 64;
 constexpr int CH = 32;
-constexpr int32_t TPL = 341;
+constexpr int32_t TPL = 426;
 constexpr int32_t CAMY = -3584;
 constexpr int32_t STRICT = 320;
 constexpr int32_t COATS[16] = {1, 1, 1, 0, 0, 3, 3, 3, 2, 2, 4, 4, 5, 5, 0, 1};
-constexpr int32_t PAL[21] = {232, 218, 186, 242, 238, 230, 168, 74, 42, 44, 40, 40, 0, 0, 0, 200, 152, 96, 120, 86, 56};
+constexpr int32_t PAL[21] = {232, 218, 186, 242, 238, 230, 168, 74, 42, 44, 40, 40, 104, 80, 76, 200, 152, 96, 120, 86, 56};
 
 // knobs, opening where the Lab opens them
 float swardK = 0.0f;
@@ -104,6 +108,7 @@ static int32_t sw = 256, hv = 256, cv = 256, ni = -1, swOld = -1, hvOld = -1;
 static int32_t zm = 256, iz = 256, xl = 0, xr = 0, yt = 0, yb = 0;
 static int32_t WX[W], WY[H];
 static int32_t CU[W], CV[W];  // a cow's box, column by column
+static uint8_t CT[256];        // a cloud's shade at each depth into a puff
 static int32_t shk = -1;      // the sun's step the tree's shadow was drawn for
 static int32_t crk = -1;
 // the sun this tick
@@ -311,7 +316,7 @@ static void sunSet() {
   const int32_t c = cosF(a), sn = sinF(a);
   ax = sn;
   ay = -c;
-  d8 = 4787 + ((2893 * c) >> 14) + ((922 * ((c * c) >> 14)) >> 14);
+  d8 = 3830 + ((2314 * c) >> 14) + ((738 * ((c * c) >> 14)) >> 14);
   h8 = (d8 * 5) / 28;
   hgt = (16384 - c) >> 7;
   sinE = 75 + ((hgt * 130) >> 8);
@@ -410,7 +415,7 @@ static void cowAt(int i, int edge) {
   TL[i] = rndi(600);
   GZ[i] = (int32_t)(rnd() & 65535);
   MV[i] = 0;
-  SL[i] = rndi(2048) - 1024;
+  SL[i] = rndi(1640) - 820;
 }
 
 static void press(int32_t sx, int32_t sy, int32_t r, int32_t amt) {
@@ -499,9 +504,9 @@ static void tick() {
     int32_t dvx = 0, dvy = 0;
     if (st == 1) {
       int32_t u = (x8 * ax + y8 * ay) >> 14;
-      const int32_t lo = d8 - h8 - 1536, hi = d8 + h8 + 1536;
+      const int32_t lo = d8 - h8 - 1229, hi = d8 + h8 + 1229;
       u = u < lo ? lo : u > hi ? hi : u;
-      const int32_t v = SL[i] + 1280;
+      const int32_t v = SL[i] + 1024;
       const int32_t tx = (u * ax - v * ay) >> 14, ty = (u * ay + v * ax) >> 14;
       const int32_t dx = (tx - x8) >> 2, dy = (ty - y8) >> 2;
       const int32_t d = isqrt(dx * dx + dy * dy);
@@ -527,7 +532,7 @@ static void tick() {
       dvx = VX[i];
       dvy = VY[i];
     }
-    const int32_t r0 = 1664 + ((STRICT * 256) >> 9);
+    const int32_t r0 = 2048 + ((STRICT * 256) >> 9);
     for (int j = 0; j < n; j++) {
       if (j == i) continue;
       const int32_t dx = x8 - (PX[j] >> 4), dy = y8 - (PY[j] >> 4);
@@ -535,13 +540,15 @@ static void tick() {
       int32_t rr = r0;
       const int32_t dr = RK[j] - RK[i];
       if (dr > 0) rr += (r0 * ((dr * STRICT) >> 10)) >> 8;
-      if (dx * dx + dy * dy >= rr * rr) continue;
-      int32_t d = isqrt(dx * dx + dy * dy);
-      if (!d) d = 1;
-      const int32_t push = ((rr - d) * 160) / rr;
-      dvx += (dx * push) / d;
-      dvy += (dy * push) / d;
-      if (dr > 90 && st != 3 && d < rr - 384 && rndi(4096) == 0) {
+      const int32_t d2 = dx * dx + dy * dy, r2 = rr * rr;
+      if (d2 >= r2) continue;
+      // pushed off, hardest a third of the way in and nothing at the edge: no square root
+      const int32_t t = (((r2 - d2) >> 8) << 10) / (((r2 >> 8) * rr) >> 10);
+      dvx += (dx * t * 830) >> 20;
+      dvy += (dy * t * 830) >> 20;
+      if (dr > 90 && st != 3 && d2 < (rr - 384) * (rr - 384) && rndi(4096) == 0) {
+        int32_t d = isqrt(d2);
+        if (!d) d = 1;
         st = 3;
         TM[i] = 50 + rndi(60);
         VX[i] = (dx * 320) / d;
@@ -650,7 +657,7 @@ static void grass() {
       }
       const int32_t wx = WX[x], wy = WY[y];
       const int32_t dd = isqrt(wx * wx + wy * wy) >> 8;
-      int32_t worn = (19 - dd) * 30 + ((lo - 128) >> 1) + ((int32_t)((hf >> 16) & 63) - 32);
+      int32_t worn = (15 - dd) * 30 + ((lo - 128) >> 1) + ((int32_t)((hf >> 16) & 63) - 32);
       worn = worn < 0 ? 0 : worn > 220 ? 220 : worn;
       r += ((150 - r) * worn) >> 8;
       g += ((122 - g) * worn) >> 8;
@@ -758,7 +765,7 @@ void update(float dt, const InputFrame& input) {
 static void lights() {
   const int32_t f = 120 + ((hv * 136) >> 9);
   const int32_t sr = ((236 + ((hgt * 14) >> 8)) * f) >> 8, sg = ((168 + ((hgt * 66) >> 8)) * f) >> 8, sb = ((96 + ((hgt * 100) >> 8)) * f) >> 8;
-  const int32_t ar = 100 - ((hv * 52) >> 9), ag = 108 - ((hv * 46) >> 9), ab = 126 - ((hv * 10) >> 9);
+  const int32_t ar = 100 - ((hv * 52) >> 9), ag = 108 - ((hv * 46) >> 9), ab = 104 - ((hv * 6) >> 9);
   for (int32_t k = 0; k < 32; k++) {
     L[k] = ar + (sr * k) / 31;
     L[32 + k] = ag + (sg * k) / 31;
@@ -768,6 +775,7 @@ static void lights() {
 
 static inline int32_t coat(int i, int32_t u, int32_t v, int part) {
   const int32_t c = CC[i];
+  if (part == 2) return c == 3 || c == 4 ? 3 : 4;
   if (c == 0) return 0;
   if (c == 3) return 3;
   if (c == 5) return part ? 6 : 5;
@@ -785,8 +793,8 @@ static void drawCow(int i) {
   const int32_t ch = cosF(HD[i]), sh = sinF(HD[i]);
   // the box round the cow as it stands
   const int32_t ach = ch < 0 ? -ch : ch, ash = sh < 0 ? -sh : sh;
-  const int32_t mx = cx + ((128 * ch) >> 14), my = cy + ((128 * sh) >> 14);
-  const int32_t ex = (1920 * ach + 768 * ash) >> 14, ey = (1920 * ash + 768 * ach) >> 14;
+  const int32_t mx = cx + ((256 * ch) >> 14), my = cy + ((256 * sh) >> 14);
+  const int32_t ex = (2048 * ach + 640 * ash) >> 14, ey = (2048 * ash + 640 * ach) >> 14;
   int32_t x0 = sxOf(mx - ex) >> 8, x1 = (sxOf(mx + ex) >> 8) + 1;
   int32_t y0 = syOf(my - ey) >> 8, y1 = (syOf(my + ey) >> 8) + 1;
   if (x0 < 0) x0 = 0;
@@ -803,7 +811,7 @@ static void drawCow(int i) {
   const int32_t lit = 255 - (tree > cl ? tree : cl);
   const int32_t su = (-ax * ch - ay * sh) >> 14, sv = (ax * sh - ay * ch) >> 14;
   const int32_t cE = cosE, sE = sinE;
-  const int32_t hx = HL[i] ? 1664 : 1480;
+  const int32_t hx = HL[i] ? 1720 : 1500;
   const int32_t tl = TL[i];
   const int32_t tsw = tl < 40 ? (sinF(tl * 1638) * 360) >> 14 : 0;
   for (int32_t y = y0; y <= y1; y++) {
@@ -811,9 +819,9 @@ static void drawCow(int i) {
     const int32_t yu = dy * sh, yv = dy * ch;
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t u = (CU[x] + yu) >> 14;
-      if (u >= 2048 || u <= -1792) continue;
+      if (u >= 2304 || u <= -1792) continue;
       const int32_t v = (yv - CV[x]) >> 14;
-      if (v >= 768 || v <= -768) continue;
+      if (v >= 640 || v <= -640) continue;
       const int32_t uu = (u * u) >> 8, vv = (v * v) >> 8;
       const int32_t eu = (uu * 152) >> 8, ev = (vv * 655) >> 8;
       const int32_t e = ((eu * eu) >> 12) + ev;
@@ -823,32 +831,40 @@ static void drawCow(int i) {
         z = SQ[e >> 4];
         nu = (u * 230) / 1331;
         nv = (v * 230) / 640;
-      } else {
-        const int32_t hu = u - hx, hd = ((hu * hu) >> 8) + vv;
-        if (hd < 576) {
-          k = ((576 - hd) * 255) / 240;
-          z = SQ[(hd * 256) / 576];
-          nu = (hu * 180) / 384;
-          nv = (v * 180) / 384;
-          part = 1;
+      } else if (u > 900) {
+        // the head, an egg narrowing to the muzzle
+        const int32_t hu = u - hx;
+        int32_t vk = 2983 + hu * 2;
+        vk = vk < 1500 ? 1500 : vk;
+        const int32_t hq = ((((hu * hu) >> 8) * 856) >> 8) + ((vv * vk) >> 8);
+        if (hq < 4096) {
+          k = ((4096 - hq) * 255) / 1100;
+          z = SQ[hq >> 4];
+          nu = (hu * 180) / 560;
+          nv = (v * 180) / 300;
+          part = hu > 300 ? 2 : 1; // the muzzle
           f = 21;
         } else {
-          const int32_t eu2 = u - hx + 390, ev2 = (v < 0 ? -v : v) - 560;
-          const int32_t ed = ((eu2 * eu2) >> 8) + ((ev2 * ev2) >> 8);
-          if (ed < 144) {
-            k = 210;
-            z = 160;
+          // the ears, out to each side behind it
+          const int32_t eu2 = u - hx + 300, ev2 = (v < 0 ? -v : v) - 430;
+          const int32_t ed = ((eu2 * eu2) >> 8) * 53 + ((ev2 * ev2) >> 8) * 24;
+          if (ed < 4096) {
+            k = 220;
+            z = 150;
             part = 1;
             f = 42;
-          } else {
-            const int32_t tu = u + 1420, tv = v - tsw;
-            const int32_t td = ((tu * tu) >> 8) + ((tv * tv) >> 8);
-            if (td < 110) {
-              k = 190;
-              z = 120;
-              f = 63;
-            }
           }
+        }
+      } else if (u < -1280) {
+        // the tail, hanging straight or swishing
+        int32_t t = -1300 - u;
+        t = t < 0 ? 0 : t;
+        const int32_t vt = (tsw * t * 146) >> 16;
+        const int32_t dv = v > vt ? v - vt : vt - v;
+        if (dv < (t > 330 ? 140 : 80)) {
+          k = 200;
+          z = 100;
+          f = 63;
         }
       }
       if (k <= 0) continue;
@@ -890,6 +906,11 @@ void draw() {
   memset(LIT, 255, (size_t)W * H);
   for (int k = 0; k < NK; k++) {
     if (!KON[k]) continue;
+    for (int32_t i = 0; i < 256; i++) {
+      int32_t c = ((4096 - (i << 4)) * 5) >> 1;
+      if (c > 4096) c = 4096;
+      CT[i] = (uint8_t)(255 - ((c * KD[k]) >> 12));
+    }
     for (int p = 0; p < NPF; p++) {
       const int q = k * NPF + p;
       const int32_t pcx = KX[k] + PFX[q], pcy = KY[k] + PFY[q];
@@ -900,23 +921,21 @@ void draw() {
       if (y0 < 0) y0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       if (y1 > H - 1) y1 = H - 1;
-      int32_t irx = (rx * rx) >> 6, iry = (ry * ry) >> 6;
-      if (!irx) irx = 1;
-      if (!iry) iry = 1;
+      const int32_t qx = 67108864 / (rx * rx ? rx * rx : 1), qy = 67108864 / (ry * ry ? ry * ry : 1);
+      for (int32_t x = x0; x <= x1; x++) {
+        const int32_t dx = (WX[x] - pcx) >> 4;
+        CU[x] = dx >= rx || dx <= -rx ? 4096 : (dx * dx * qx) >> 14;
+      }
       for (int32_t y = y0; y <= y1; y++) {
         const int32_t dy = (WY[y] - pcy) >> 4;
         if (dy >= ry || dy <= -ry) continue;
-        const int32_t ey = ((dy * dy) << 6) / iry;
+        const int32_t ey = (dy * dy * qy) >> 14;
+        uint8_t* row = LIT + y * W;
         for (int32_t x = x0; x <= x1; x++) {
-          const int32_t dx = (WX[x] - pcx) >> 4;
-          if (dx >= rx || dx <= -rx) continue;
-          const int32_t e = ((dx * dx) << 6) / irx + ey;
+          const int32_t e = CU[x] + ey;
           if (e >= 4096) continue;
-          int32_t c = ((4096 - e) * 5) >> 1;
-          if (c > 4096) c = 4096;
-          c = (c * KD[k]) >> 12;
-          const int32_t o = y * W + x;
-          if (255 - c < LIT[o]) LIT[o] = (uint8_t)(255 - c);
+          const uint8_t c = CT[e >> 4];
+          if (c < row[x]) row[x] = c;
         }
       }
     }
@@ -927,7 +946,7 @@ void draw() {
   shk = (int32_t)(ph >> 21);
   memset(SHD, 0, (size_t)W * H);
   const int32_t ccx = (d8 * ax) >> 14, ccy = (d8 * ay) >> 14;
-  const int32_t ex = 5888 + ((h8 * (ax < 0 ? -ax : ax)) >> 14), ey = 5888 + ((h8 * (ay < 0 ? -ay : ay)) >> 14);
+  const int32_t ex = 4710 + ((h8 * (ax < 0 ? -ax : ax)) >> 14), ey = 4710 + ((h8 * (ay < 0 ? -ay : ay)) >> 14);
   int32_t bx0 = sxOf(ccx - ex) >> 8, bx1 = sxOf(ccx + ex) >> 8;
   int32_t by0 = syOf(ccy - ey) >> 8, by1 = syOf(ccy + ey) >> 8;
   if (bx0 < 0) bx0 = 0;
@@ -969,7 +988,7 @@ void draw() {
   }
   // the cows' shadows, each inside its own box
   memcpy(CSH, SHD, (size_t)W * H);
-  const int32_t so = (d8 * 30) >> 8;
+  const int32_t so = (d8 * 37) >> 8;
   for (int i = 0; i < n; i++) {
     const int32_t cx = (PX[i] >> 4) + ((so * ax) >> 14), cy = (PY[i] >> 4) + ((so * ay) >> 14);
     const int32_t ch = cosF(HD[i]), sh = sinF(HD[i]);
@@ -1004,12 +1023,12 @@ void draw() {
   lights();
   const int32_t vis = 30 + ((sw * 150) >> 9);
   const int32_t tr = 128 - ((sw * 40) >> 9), tg = 112 - ((sw * 20) >> 9), tb = 70 - ((sw * 26) >> 9);
-  const int32_t gamp = 24 + ((sw * 280) >> 9);
+  const int32_t gamp = 30 + ((sw * 330) >> 9);
   const int32_t a1x = g1x >> 8, a1y = g1y >> 8, a2x = g2x >> 8, a2y = g2y >> 8;
   for (int32_t y = 0; y < H; y++) {
    const uint8_t* r1 = GW + (((y >> 1) + a1y) & 127) * 192 + ((128 - a1x) & 127);
    const uint8_t* r2 = GW + ((y + a2y + 64) & 127) * 192 + ((64 - a2x) & 127);
-   for (int32_t x = 0; x < W; x++) GS[x] = (int16_t)(r1[x] + r2[x] - 264);
+   for (int32_t x = 0; x < W; x++) GS[x] = (int16_t)(r1[x] + r2[x] - 285);
    for (int32_t x = 0, o = y * W; x < W; x++, o++) {
     const int32_t p = o * 3;
     const int32_t lit = (LIT[o] * (255 - CSH[o])) >> 8;
@@ -1021,7 +1040,7 @@ void draw() {
       g += ((tg - g) * t) >> 8;
       b += ((tb - b) * t) >> 8;
     }
-    if (lit > 32) {
+    if (lit > 96) {
       int32_t gu = GS[x];
       if (gu > 0) {
         gu = (((gu * gamp) >> 6) * lit) >> 8;
@@ -1061,7 +1080,7 @@ void draw() {
       CB[o] = (uint8_t)(b > 255 ? 255 : b);
     }
   }
-  const int32_t crad = 22 << 8;
+  const int32_t crad = 18 << 8;
   int32_t cx0 = sxOf(-crad) >> 8, cx1 = sxOf(crad) >> 8, cy0 = syOf(-crad) >> 8, cy1 = syOf(crad) >> 8;
   if (cx0 < 0) cx0 = 0;
   if (cy0 < 0) cy0 = 0;
