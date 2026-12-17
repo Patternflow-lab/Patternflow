@@ -1029,5 +1029,6 @@
   "smocking": { "label": "스모킹·실로 당겨 모은 주름", "color": "#b0487a" },
   "snowtracks": { "label": "밤 눈밭 발자국·걸음새로 읽는 보이지 않는 짐승", "color": "#8fa6d8" },
   "reduction": { "label": "리덕션 판화·판을 깎아 가며 겹쳐 찍는 색", "color": "#3f8fb0" },
-  "nightbloom": { "label": "밤에 피는 꽃·저마다의 어둠을 기다려 터지는 봉오리", "color": "#e8e070" }
+  "nightbloom": { "label": "밤에 피는 꽃·저마다의 어둠을 기다려 터지는 봉오리", "color": "#e8e070" },
+  "marblelogic": { "label": "구슬 논리판·구슬이 넘기는 토글로 세는 수", "color": "#d8963a" }
 }
