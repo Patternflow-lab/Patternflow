@@ -11,25 +11,30 @@
 // @matrix 64x128
 // @knobs Choke=-1..1, Tubes=0..4, Slack=-1..1, Taper=-1..1
 //
-// Knob 1: Choke. How sharp a bend has to be before it shuts the air off. At -1 a tube can bend 70 degrees and still pass air, so the tubes sway and whip like reeds and hardly ever fall. At the opening a bend of 30 degrees chokes, and a tube that leans too far folds at the kink and drops. At 1 any crease of 15 degrees chokes it: the tubes fold, fall and climb back all the time.
+// Knob 1: Choke. How sharp a bend has to be before it shuts the air off. At -1 no bend shuts it, so the tubes sway and whip like reeds and only fall when a blower stops. At the opening a bend of 30 degrees chokes the top of a tube and one of about 110 degrees its foot: heads fold over and hang, and now and then a whole tube folds at the foot and drops. At 1 a crease of 6 degrees chokes it: the tubes droop, fold and climb back all the time.
 // Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 3 at the opening, 5 or 7, the extra ones on a second row behind.
 // Knob 3: Slack. How long the tubes are. At -1 short ones, 60 LEDs, that bob and hardly bend. At 1 long ones, 156 LEDs, taller than the panel, that stand with their heads out of the frame and come down in long folds.
 // Knob 4: Taper. The cut of the tube. At -1 a cone, wide at the blower and thin at the top, that stands easily and flicks its tip. At 1 thin at the blower and wide at the top, so the top-heavy head topples and the tube doubles over.
 //
 // The tube. Each tube is a chain of 23 segments on a blower. A joint is a spring whose stiffness
 // is the air pressure in the segment below it, squared: full of air the tube is a stiff beam, empty
-// it is cloth. Gravity pulls every joint over by the weight it carries, so a tube buckles low. The
-// air fills the tube from the blower up, one segment after the next, and a joint bent past the
-// choke angle stops it: the segments above drain in a fraction of a second and fall. Cloth that
+// it is cloth. Gravity pulls every joint over by the weight it carries, and the air coming through
+// buffets it, so a full tube stands and writhes. The air fills the tube from the blower up, one
+// segment after the next. A bent joint pinches it, the more the nearer the bend comes to the choke
+// angle, and a joint bent past that angle stops it: the segments above drain in a fraction of a
+// second and fall. The choke angle is widest at the foot, where the tube is held tight on the
+// blower's sleeve, so most kinks come high and fold the head over. Cloth that
 // reaches the ground lies along it and folds back on itself in a heap. When the blower's air
 // reaches a choked joint again it straightens it, the kink opens and the air climbs on, so a tube
 // stands up from the bottom in one long unfolding. The open top lets the air out in a jet that
 // whips the head about.
 //
 // The blowers. Each blower breathes in its own slow rhythm, the sum of two slow waves, with a
-// little noise and now and then a dip that lasts a third of a second to a second. Every one to two
-// and a half minutes the power to the lot cuts out for a few seconds: every tube falls in a heap
-// at its blower, and when the power comes back they all climb up together.
+// little noise and now and then a dip that lasts a third of a second to a second. Its sleeve leans
+// a few degrees one way and the other over half a minute. Every one to three minutes a
+// blower's timer stops it for six to fourteen seconds, and its tube falls in a heap of its own
+// size. Every three to six minutes the power to the lot cuts out for a few seconds: every tube
+// falls at its blower, and when the power comes back they all climb up together.
 //
 // The light. Night, a dark lot, floodlights at the foot of each blower. The fabric is nylon in one
 // strong colour a tube; a full tube is round, lit from the front left with a gloss line down it,
@@ -49,12 +54,17 @@ const WARM = 300; // ticks run before the first frame
 const HALF = 32768; // half a turn in the fine angle, 65536 a turn
 const QUART = 16384;
 const AMAX = 31858; // a joint folds at most 175 degrees
-const KMAX = 90; // a joint's spring at full pressure, 1/256 per tick squared
+const KMAX = 180; // a joint's spring at full pressure, 1/256 per tick squared
 const DAMP = 26; // 1/256 per tick
 const GT = 270; // gravity's pull on the base joint of a level tube, fine units per tick squared
-const NZG = 80; // the air's buffeting
+const NZG = 600; // the air's buffeting
 const FAN0 = 2800; // the blower's mean pressure, of 4096
 const HEAP = 9 << 8; // cloth on the ground folds back this far from its blower
+const LEAN = 1300; // how far a blower's sleeve leans either way, fine units
+const LW = [37, 29, 43, 33, 47, 31, 41]; // and how fast, sixteenths of a sine step a tick
+const PINCH = 160; // how much of the air a bend just short of choking holds back, 1/256
+const TCA = [31858, 18660, 5461, 3276, 1092];
+const GRADE = 32; // the choke angle grows toward the blower by this much of itself a joint, 1/256
 // for each count, the tubes, back row first: x in LEDs and the row, 0 the front and 1 the back
 const LAY = [
   [[32, 0]],
@@ -64,7 +74,7 @@ const LAY = [
   [[16, 1], [32, 1], [48, 1], [8, 0], [24, 0], [40, 0], [56, 0]],
 ];
 const GY = [123 << 8, 116 << 8]; // the ground under each row
-const RAD = [1075, 870]; // a tube's radius on each row, 1/256 LED
+const RAD = [1250, 1010]; // a tube's radius on each row, 1/256 LED
 const COL = [
   [255, 52, 40],
   [255, 206, 20],
@@ -147,10 +157,11 @@ function newState() {
     n: 3, row: new Int32Array(NT), bx: new Int32Array(NT), col: new Int32Array(NT),
     seg: [0, 0], thc: 5461, tp: 0,
     A: new Int32Array(NT * N), V: new Int32Array(NT * N), P: new Int32Array(NT * N),
-    K: new Uint8Array(NT * N), TH: new Int32Array(NT * N),
+    K: new Uint8Array(NT * N), PF: new Int32Array(NT * N), TH: new Int32Array(NT * N),
     X: new Int32Array(NT * N), Y: new Int32Array(NT * N),
     FL: new Int32Array(NT), DT: new Int32Array(NT), DD: new Int32Array(NT),
     FX: new Int32Array(NT), FT: new Int32Array(NT), PH: new Int32Array(NT),
+    LN: new Int32Array(NT), RT: new Int32Array(NT), RO: new Uint8Array(NT), HP: new Int32Array(NT),
     bo: 0, nbo: 0,
     RS: new Int32Array(N), LOAD: new Int32Array(N), RF: new Int32Array(N),
     BG: new Uint8Array(W * H * 3), FB: new Uint8Array(W * H * 3), DB: new Uint8Array(W * H),
@@ -189,12 +200,16 @@ function lay(s) {
     s.DT[t] = 0;
     s.FX[t] = 0;
     s.FT[t] = 0;
+    s.RO[t] = 0;
+    s.RT[t] = 1800 + rndi(s, 5400);
+    s.HP[t] = HEAP;
     for (let i = 0; i < N; i++) {
       const j = t * N + i;
       s.A[j] = i === 0 ? 0 : rndi(s, 801) - 400;
       s.V[j] = 0;
       s.P[j] = FAN0;
       s.K[j] = 0;
+      s.PF[j] = 256;
     }
   }
   ground(s);
@@ -256,9 +271,15 @@ function ground(s) {
 function tube(s, t) {
   const b = t * N;
   const A = s.A, V = s.V, P = s.P, K = s.K;
-  // the blower
+  // the blower, which rests now and then; its sleeve leans slowly one way and the other
+  if (--s.RT[t] <= 0) {
+    s.RO[t] ^= 1;
+    s.RT[t] = s.RO[t] ? 360 + rndi(s, 480) : 3600 + rndi(s, 6000);
+  }
+  const lean = (SN[((Math.imul(s.T, LW[t]) >> 4) + s.PH[t] * 3) & 4095] * LEAN) >> 14;
+  s.LN[t] = lean;
   let f;
-  if (s.bo > 0) f = 0;
+  if (s.bo > 0 || s.RO[t]) f = 0;
   else {
     const w1 = SN[(Math.imul(s.T, 17 + t * 3) + s.PH[t]) & 4095];
     const w2 = SN[(Math.imul(s.T, 7 + t) + (s.PH[t] >> 1)) & 4095];
@@ -275,7 +296,7 @@ function tube(s, t) {
   P[b] = s.FL[t] < 0 ? 0 : s.FL[t];
   // the air climbs the tube to the first choked joint
   for (let i = 1; i < N; i++) {
-    const tgt = K[b + i] ? 0 : (P[b + i - 1] * 254) >> 8;
+    const tgt = K[b + i] ? 0 : (((P[b + i - 1] * 254) >> 8) * s.PF[b + i]) >> 8;
     let p = P[b + i] + (((tgt - P[b + i]) * 77) >> 8) - 8;
     P[b + i] = p < 0 ? 0 : p;
   }
@@ -295,7 +316,8 @@ function tube(s, t) {
     const nz = (rnd(s) >>> 22) - 512;
     let push = (((((nz * pq) >> 12) * i) / (N - 1) | 0) * NZG) >> 8;
     if (i > N - 5) push += (((s.FX[t] * top) >> 12) * (i - N + 5)) >> 2;
-    let v = V[j] - ((k * A[j]) >> 8) - ((DAMP * V[j]) >> 8) + grav + push;
+    const rest = i === 1 ? lean : 0;
+    let v = V[j] - ((k * (A[j] - rest)) >> 8) - ((DAMP * V[j]) >> 8) + grav + push;
     if (v > 3000) v = 3000;
     if (v < -3000) v = -3000;
     V[j] = v;
@@ -323,8 +345,8 @@ function tube(s, t) {
     let ny = y - ((cosF(th) * seg) >> 14);
     if (ny > gy) {
       let to = sinF(th) >= 0 ? QUART : -QUART;
-      if (to > 0 && x - s.bx[t] > HEAP) to = -QUART;
-      else if (to < 0 && s.bx[t] - x > HEAP) to = QUART;
+      if (to > 0 && x - s.bx[t] > s.HP[t]) to = -QUART;
+      else if (to < 0 && s.bx[t] - x > s.HP[t]) to = QUART;
       // the fine angle wraps: bring the new heading to the same turn as the old
       let d = (to - th) & 65535;
       if (d >= HALF) d -= 65536;
@@ -345,10 +367,21 @@ function tube(s, t) {
     x = nx;
     y = ny;
     // the kink: shut when the bend passes the choke angle, open again at three quarters of it
-    const ab = A[j] < 0 ? -A[j] : A[j];
+    const bend = i === 1 ? A[j] - s.LN[t] : A[j];
+    const ab = bend < 0 ? -bend : bend;
+    const tc = (s.thc * (256 + (N - 1 - i) * GRADE)) >> 8;
+    // short of it, a bend pinches the air the more the nearer it comes
+    if (ab < tc) {
+      const r = ((ab << 8) / tc) | 0;
+      s.PF[j] = 256 - ((((r * r) >> 8) * PINCH) >> 8);
+    } else s.PF[j] = 256 - PINCH;
     if (K[j]) {
-      if (ab < (s.thc * 3) >> 2) K[j] = 0;
-    } else if (ab > s.thc) K[j] = 1;
+      if (ab < (tc * 3) >> 2) K[j] = 0;
+    } else if (ab > tc) {
+      K[j] = 1;
+      // a tube that folds low falls into a heap of its own size
+      if (i < 6) s.HP[t] = (3 + rndi(s, 16)) << 8;
+    }
   }
 }
 
@@ -357,7 +390,7 @@ function tick(s) {
   if (s.bo > 0) s.bo--;
   else if (--s.nbo <= 0) {
     s.bo = 150 + rndi(s, 150);
-    s.nbo = 3600 + rndi(s, 5400);
+    s.nbo = 10800 + rndi(s, 10800);
   }
   for (let t = 0; t < s.n; t++) tube(s, t);
 }
@@ -377,7 +410,9 @@ export function update(dt, input, params) {
     return q < lo ? lo : q > hi ? hi : q;
   };
   const cv = cl(kv[0], -256, 256);
-  s.thc = cv < 0 ? 5461 - ((cv * 7282) >> 8) : 5461 - ((cv * 2731) >> 8);
+  // the choke angle at each quarter of the knob: 175, 102, 30, 18 and 6 degrees
+  const ci = (cv + 256) >> 7, cf = (cv + 256) & 127;
+  s.thc = ci >= 4 ? TCA[4] : TCA[ci] + (((TCA[ci + 1] - TCA[ci]) * cf) >> 7);
   let ni = (cl(kv[1], 0, 1024) + 128) >> 8;
   if (ni > 4) ni = 4;
   const n = COUNTS[ni];
@@ -405,7 +440,7 @@ export function update(dt, input, params) {
       s.col[t] = s.col[u];
       s.col[u] = c;
     }
-    s.nbo = 2400 + rndi(s, 3600);
+    s.nbo = 4800 + rndi(s, 6000);
     s.n = n;
     lay(s);
     for (let t = 0; t < WARM; t++) tick(s);

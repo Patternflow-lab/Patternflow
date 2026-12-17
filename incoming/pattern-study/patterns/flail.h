@@ -47,12 +47,17 @@ constexpr int WARM = 300;
 constexpr int32_t HALF = 32768;
 constexpr int32_t QUART = 16384;
 constexpr int32_t AMAX = 31858;
-constexpr int32_t KMAX = 90;
+constexpr int32_t KMAX = 180;
 constexpr int32_t DAMP = 26;
 constexpr int32_t GT = 270;
-constexpr int32_t NZG = 80;
+constexpr int32_t NZG = 600;
 constexpr int32_t FAN0 = 2800;
 constexpr int32_t HEAP = 9 << 8;
+constexpr int32_t LEAN = 1300;
+constexpr int32_t PINCH = 160;
+constexpr int32_t TCA[5] = {31858, 18660, 5461, 3276, 1092};
+constexpr int32_t GRADE = 32;
+constexpr int32_t LW[NT] = {37, 29, 43, 33, 47, 31, 41};
 constexpr int32_t LAYC[5] = {1, 2, 3, 5, 7};
 constexpr int32_t LAYX[5][7] = {
     {32, 0, 0, 0, 0, 0, 0},
@@ -69,7 +74,7 @@ constexpr int32_t LAYR[5][7] = {
     {1, 1, 1, 0, 0, 0, 0},
 };
 constexpr int32_t GY[2] = {123 << 8, 116 << 8};
-constexpr int32_t RAD[2] = {1075, 870};
+constexpr int32_t RAD[2] = {1250, 1010};
 constexpr int32_t COL[7][3] = {
     {255, 52, 40},
     {255, 206, 20},
@@ -103,7 +108,9 @@ static int32_t segL[2] = {0, 0};
 static int32_t row[NT], bx[NT], col[NT];
 static int32_t A[NT * N], V[NT * N], P[NT * N], TH[NT * N], X[NT * N], Y[NT * N];
 static uint8_t K[NT * N];
-static int32_t FL[NT], DTm[NT], DD[NT], FX[NT], FT[NT], PH[NT];
+static int32_t PF[NT * N];
+static int32_t FL[NT], DTm[NT], DD[NT], FX[NT], FT[NT], PH[NT], LN[NT], RT[NT], HP[NT];
+static uint8_t RO[NT];
 static int32_t bo = 0, nbo = 0;
 static int32_t RS[N], LOAD[N], RF[N];
 
@@ -256,12 +263,16 @@ static void lay() {
     DTm[t] = 0;
     FX[t] = 0;
     FT[t] = 0;
+    RO[t] = 0;
+    RT[t] = 1800 + rndi(5400);
+    HP[t] = HEAP;
     for (int32_t i = 0; i < N; i++) {
       const int32_t j = t * N + i;
       A[j] = i == 0 ? 0 : rndi(801) - 400;
       V[j] = 0;
       P[j] = FAN0;
       K[j] = 0;
+      PF[j] = 256;
     }
   }
   ground();
@@ -269,8 +280,14 @@ static void lay() {
 
 static void tube(int32_t t) {
   const int32_t b = t * N;
+  if (--RT[t] <= 0) {
+    RO[t] ^= 1;
+    RT[t] = RO[t] ? 360 + rndi(480) : 3600 + rndi(6000);
+  }
+  const int32_t lean = (SN[(((int32_t)((uint32_t)T * (uint32_t)LW[t]) >> 4) + PH[t] * 3) & 4095] * LEAN) >> 14;
+  LN[t] = lean;
   int32_t f;
-  if (bo > 0) {
+  if (bo > 0 || RO[t]) {
     f = 0;
   } else {
     const int32_t w1 = SN[((uint32_t)T * (uint32_t)(17 + t * 3) + (uint32_t)PH[t]) & 4095];
@@ -287,7 +304,7 @@ static void tube(int32_t t) {
   FL[t] += ((f - FL[t]) * 38) >> 8;
   P[b] = FL[t] < 0 ? 0 : FL[t];
   for (int32_t i = 1; i < N; i++) {
-    const int32_t tgt = K[b + i] ? 0 : (P[b + i - 1] * 254) >> 8;
+    const int32_t tgt = K[b + i] ? 0 : (((P[b + i - 1] * 254) >> 8) * PF[b + i]) >> 8;
     const int32_t p = P[b + i] + (((tgt - P[b + i]) * 77) >> 8) - 8;
     P[b + i] = p < 0 ? 0 : p;
   }
@@ -305,7 +322,8 @@ static void tube(int32_t t) {
     const int32_t nz = (int32_t)(rnd() >> 22) - 512;
     int32_t push = (((((nz * pq) >> 12) * i) / (N - 1)) * NZG) >> 8;
     if (i > N - 5) push += (((FX[t] * top) >> 12) * (i - N + 5)) >> 2;
-    int32_t v = V[j] - ((k * A[j]) >> 8) - ((DAMP * V[j]) >> 8) + grav + push;
+    const int32_t rest = i == 1 ? lean : 0;
+    int32_t v = V[j] - ((k * (A[j] - rest)) >> 8) - ((DAMP * V[j]) >> 8) + grav + push;
     if (v > 3000) v = 3000;
     if (v < -3000) v = -3000;
     V[j] = v;
@@ -332,8 +350,8 @@ static void tube(int32_t t) {
     int32_t ny = y - ((cosF(th) * seg) >> 14);
     if (ny > gy) {
       int32_t to = sinF(th) >= 0 ? QUART : -QUART;
-      if (to > 0 && x - bx[t] > HEAP) to = -QUART;
-      else if (to < 0 && bx[t] - x > HEAP) to = QUART;
+      if (to > 0 && x - bx[t] > HP[t]) to = -QUART;
+      else if (to < 0 && bx[t] - x > HP[t]) to = QUART;
       int32_t d = (to - th) & 65535;
       if (d >= HALF) d -= 65536;
       int32_t a = A[j] + d;
@@ -352,11 +370,20 @@ static void tube(int32_t t) {
     Y[j] = ny;
     x = nx;
     y = ny;
-    const int32_t ab = A[j] < 0 ? -A[j] : A[j];
+    const int32_t bend = i == 1 ? A[j] - LN[t] : A[j];
+    const int32_t ab = bend < 0 ? -bend : bend;
+    const int32_t tc = (thc * (256 + (N - 1 - i) * GRADE)) >> 8;
+    if (ab < tc) {
+      const int32_t r = (ab << 8) / tc;
+      PF[j] = 256 - ((((r * r) >> 8) * PINCH) >> 8);
+    } else {
+      PF[j] = 256 - PINCH;
+    }
     if (K[j]) {
-      if (ab < (thc * 3) >> 2) K[j] = 0;
-    } else if (ab > thc) {
+      if (ab < (tc * 3) >> 2) K[j] = 0;
+    } else if (ab > tc) {
       K[j] = 1;
+      if (i < 6) HP[t] = (3 + rndi(16)) << 8;
     }
   }
 }
@@ -367,7 +394,7 @@ static void tick() {
     bo--;
   } else if (--nbo <= 0) {
     bo = 150 + rndi(150);
-    nbo = 3600 + rndi(5400);
+    nbo = 10800 + rndi(10800);
   }
   for (int32_t t = 0; t < n; t++) tube(t);
 }
@@ -394,7 +421,8 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 3, &taperK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!BG || !FB || !DB) return;
   const int32_t cv = knob256(chokeK, -256, 256);
-  thc = cv < 0 ? 5461 - ((cv * 7282) >> 8) : 5461 - ((cv * 2731) >> 8);
+  const int32_t ci = (cv + 256) >> 7, cf = (cv + 256) & 127;
+  thc = ci >= 4 ? TCA[4] : TCA[ci] + (((TCA[ci + 1] - TCA[ci]) * cf) >> 7);
   int32_t ni = (knob256(tubesK, 0, 1024) + 128) >> 8;
   if (ni > 4) ni = 4;
   const int32_t nn = COUNTS[ni];
@@ -422,7 +450,7 @@ void update(float dt, const InputFrame& input) {
       col[t] = col[u];
       col[u] = c;
     }
-    nbo = 2400 + rndi(3600);
+    nbo = 4800 + rndi(6000);
     n = nn;
     lay();
     for (int i = 0; i < WARM; i++) tick();
