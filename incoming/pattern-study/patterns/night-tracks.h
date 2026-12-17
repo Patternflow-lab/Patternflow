@@ -40,11 +40,11 @@ constexpr int W = 64;
 constexpr int H = 128;
 constexpr int NPX = W * H;
 constexpr int32_t TICK = 33333;
-constexpr int WARM = 2700;
-constexpr int NA = 16;
+constexpr int WARM = 5400;
+constexpr int NA = 32;
 constexpr int NWP = 16;
-constexpr int NF = 48;
-constexpr int PAD = 8;
+constexpr int NF = 160;
+constexpr int PAD = 14;
 constexpr int PW = W + 2 * PAD;
 constexpr int PH = H + 2 * PAD;
 constexpr int FOX = 0, HARE = 1, MOUSE = 2, DEER = 3, CROW = 4;
@@ -76,7 +76,7 @@ constexpr int TW = W / 8, TH = H / 8;
 static uint8_t* LIT = nullptr;
 static uint8_t TC[TW * TH];
 static bool lit = false;
-static int32_t litAz = 0, litEl = 0;
+static int32_t litAz = 0, litEl = 0, litDf = 0;
 static int nfl = 0;
 // the crystals that catch the moon, one in about 170 LEDs, each facing its own way; they move
 // whenever a good fall of new snow has covered the last ones
@@ -165,8 +165,8 @@ static void terrain() {
   for (int py = 0; py < PH; py++)
     for (int px = 0; px < PW; px++) {
       const int32_t x = px - PAD, y = py - PAD;
-      int32_t h = (sinq(x * 27 + y * 14) * 60) >> 14;
-      h += (sinq(y * 20 - x * 12 + 300) * 40) >> 14;
+      int32_t h = (sinq(x * 27 + y * 14) * 80) >> 14;
+      h += (sinq(y * 20 - x * 12 + 300) * 52) >> 14;
       h += (sinq(x * 55 + y * 30 + 700) * 16) >> 14;
       h += (sinq(y * 90 - x * 40) * 8) >> 14;
       h += (int32_t)(hash32((uint32_t)(x * 7919 + y * 104729)) & 7) - 4;
@@ -470,7 +470,8 @@ static void step(int k) {
 static void tick(bool warm) {
   now++;
   // snowfall: Flurry sets the rate, and now and then a squall triples it for a while
-  rate = (8 * pow2(k3) * pow2(k3)) >> 14;
+  const int32_t e = k3 * 2;
+  rate = (5 * pow2(e) * pow2(e)) >> 14;
   if (sqT > 0) sqT--;
   else if (sqOn) { sqOn = 0; sqT = 3600 + rndi(3600); }
   else { sqOn = 1; sqT = 600 + rndi(600); }
@@ -483,34 +484,41 @@ static void tick(bool warm) {
   int n = 0;
   for (int k = 0; k < NA; k++)
     if (al[k]) n++;
-  const int32_t want = (k2 * 16 + 512) >> 10;
+  const int32_t want = (k2 * (k2 * 3 + 1024) * 8) >> 20;
   if (spawnT > 0) spawnT--;
   else if (n < want) {
     int k = 0;
     while (k < NA && al[k]) k++;
     if (k < NA) {
-      // Hunt brings the fox in and sends the crows away
+      // Hunt brings the fox and the deer in and sends the crows and most of the mice away
       const int32_t hunt = k1 + 256;
-      const int32_t wf = (hunt * 40) >> 9, wc = 30 - ((hunt * 30) >> 9);
-      int32_t r = rndi(95 + wf + wc);
-      int32_t sp = MOUSE;
-      if (r >= 30) { r -= 30; sp = HARE; }
-      if (sp == HARE && r >= 25) { r -= 25; sp = DEER; }
-      if (sp == DEER && r >= 10) { r -= 10; sp = FOX; }
-      if (sp == FOX && r >= wf) sp = CROW;
+      int32_t WT[5];
+      WT[FOX] = (hunt * 45) >> 9;
+      WT[HARE] = 10 + ((hunt * 20) >> 9);
+      WT[MOUSE] = 50 - ((hunt * 35) >> 9);
+      WT[DEER] = (hunt * 25) >> 9;
+      WT[CROW] = 40 - ((hunt * 40) >> 9);
+      int32_t r = rndi(WT[0] + WT[1] + WT[2] + WT[3] + WT[4]);
+      int32_t sp = 0;
+      while (r >= WT[sp]) { r -= WT[sp]; sp++; }
       const bool edge = sp == CROW ? false : sp == MOUSE ? rndi(3) != 0 : true;
       spawn(k, sp, edge);
     }
-    spawnT = 4 + rndi(30);
+    spawnT = 2 + rndi(12);
   }
   for (int k = 0; k < NA; k++)
     if (al[k]) step(k);
   // the snow fills the prints seven times a second and rounds them off twice a second; while the
-  // field warms up it does both at the slower pace
-  if ((now & 15) == 0) {
+  // field warms up it does both once a second, rounding twice as hard
+  if (warm) {
+    if ((now & 31) == 0) {
+      const int32_t kd = 2 + (((rate * squal) >> 8) >> 5);
+      settle(kd > 32 ? 32 : kd);
+    }
+  } else if ((now & 15) == 0) {
     const int32_t kd = 1 + (((rate * squal) >> 8) >> 6);
     settle(kd > 32 ? 32 : kd);
-  } else if (!warm && (now & 3) == 0) settle(0);
+  } else if ((now & 3) == 0) settle(0);
   // flakes fall past the eye toward the snow
   for (int f = 0; f < NF; f++) {
     if (fl[f] <= 0) {
@@ -534,6 +542,7 @@ static void reset() {
   lit = false;
   litAz = 0;
   litEl = 0;
+  litDf = 0;
   for (int i = 0; i < NPX; i++) SPK[i] = 0;
   sgen = -1;
   for (int k = 0; k < NA; k++) {
@@ -592,7 +601,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 // Light the LEDs of one 8 by 8 tile from the relief and the moon, into the cache.
-static void lightTile(int tx, int ty, const int32_t* OFF, const int32_t* RISE, int steps, bool deepOnly, int32_t Lx,
+static void lightTile(int tx, int ty, const int32_t* OFF, const int32_t* RISE, int steps, bool deepOnly, int32_t df, int32_t Lx,
                       int32_t Ly, int32_t Lz, int32_t expo, int32_t mr, int32_t mg, int32_t mb, int32_t az) {
   for (int y = ty * 8; y < ty * 8 + 8; y++) {
     const int r = (y + PAD) * PW + PAD;
@@ -605,6 +614,7 @@ static void lightTile(int tx, int ty, const int32_t* OFF, const int32_t* RISE, i
       if (m > 4095) m = 4095;
       int32_t lam = ((((-sx * Lx - sy * Ly) >> 9) + Lz) * (int32_t)INVN[m]) >> 8;
       if (lam < 0) lam = 0;
+      lam += ((Lz - lam) * df) >> 8;
       // cast shadow: anything toward the moon standing higher than the moon's line
       const int32_t dd = D[p];
       int32_t sh = 0;
@@ -616,19 +626,16 @@ static void lightTile(int tx, int ty, const int32_t* OFF, const int32_t* RISE, i
         }
         sh = ex * 4;
         if (sh > 256) sh = 256;
+        sh = (sh * (256 - df)) >> 8;
       }
       // a wall turned full to the moon would burn white: ease it in over a soft knee
       int32_t mo = (lam * expo) >> 8;
       if (mo > 176) mo = 176 + ((mo - 176) >> 2);
       mo = (mo * (256 - sh)) >> 8;
-      // sky fills what the moon does not reach, less of it deep in a print
-      int32_t R, G, Bc;
-      if (dd > 0) {
-        const int32_t sky = 256 - (dd > 480 ? 96 : dd / 5);
-        R = (20 * sky + mr * mo) >> 8; G = (40 * sky + mg * mo) >> 8; Bc = (96 * sky + mb * mo) >> 8;
-      } else {
-        R = 20 + ((mr * mo) >> 8); G = 40 + ((mg * mo) >> 8); Bc = 96 + ((mb * mo) >> 8);
-      }
+      // the sky fills what the moon does not reach, less of it deep in a print, and in a shadow the
+      // moonlit snow round about throws some back, which is why the shadows on snow are blue
+      const int32_t sky = 256 - (dd > 0 ? (dd > 480 ? 96 : dd / 5) : 0);
+      int32_t R = (15 * sky + mr * mo + 13 * sh) >> 8, G = (33 * sky + mg * mo + 27 * sh) >> 8, Bc = (77 * sky + mb * mo + 50 * sh) >> 8;
       // a crystal now and then catches the moon
       const int32_t sk = SPK[p];
       if (sk != 0 && sh < 64 && dd < 40 && ((sk - 1 - az) & 1023) < 80) { R += 70; G += 70; Bc += 60; }
@@ -649,7 +656,7 @@ void draw() {
     return;
   }
   // the moon: Moon sets how high, and it wanders slowly round in azimuth, a step every two seconds
-  const int32_t el = k4 <= 0 ? 63 + ((k4 * 43) >> 8) : 63 + ((k4 * 113) >> 8);
+  const int32_t el = k4 <= 0 ? 63 + ((k4 * 51) >> 8) : 63 + ((k4 * 113) >> 8);
   const int32_t t = now & ~63;
   const int32_t az = (640 + ((sinq((t * 3) >> 6) * 56) >> 14) + ((sinq((t * 7) >> 7) * 22) >> 14)) & 1023;
   const int32_t ce = cosq(el), se = sinq(el);
@@ -657,18 +664,21 @@ void draw() {
   const int32_t tanE = (se * 256) / (ce > 64 ? ce : 64);  // rise per LED toward the moon, 256ths of an LED
   // low moon is warm and dim on the flat; high moon is silver
   const int32_t warmth = el < 120 ? 120 - el : 0;
-  const int32_t mr = 146 + (warmth * 109) / 100, mg = 196 - (warmth * 4) / 100, mb = 250 - (warmth * 110) / 100;
+  const int32_t mr = 190 + (warmth * 65) / 100, mg = 212 - (warmth * 12) / 100, mb = 226 - (warmth * 76) / 100;
   const int32_t flat = 104 + ((el * 64) >> 8);
   const int32_t expo = (flat * 256) / (Lz > 24 ? Lz : 24);
-  // shadow march toward the moon, up to six LEDs
-  int32_t OFF[6], RISE[6];
-  for (int k = 0; k < 6; k++) {
+  // shadow march toward the moon, up to twelve LEDs
+  int32_t OFF[12], RISE[12];
+  for (int k = 0; k < 12; k++) {
     const int32_t ox = ((k + 1) * cosq(az) + 8192) >> 14, oy = ((k + 1) * sinq(az) + 8192) >> 14;
     OFF[k] = oy * PW + ox;
     RISE[k] = (k + 1) * tanE;
   }
   const int32_t gen = (int32_t)S >> 20;
-  bool all = !lit || az != litAz || el != litEl;
+  // the cloud that brings the snow spreads the moon's light: the harder it snows, the softer the
+  // shadows and the flatter the relief, until on a full Flurry little but the prints is left
+  const int32_t df = k3 <= 0 ? 0 : (k3 * 200) >> 8;
+  bool all = !lit || az != litAz || el != litEl || df != litDf;
   if (gen != sgen) {
     sgen = gen;
     all = true;
@@ -682,11 +692,13 @@ void draw() {
   // with the moon high, the snow's own swells are too gentle to throw a shadow: only the prints and
   // the rims round them can, and no print is so wide that its shadow runs more than four LEDs
   const bool deepOnly = tanE > 96;
-  const int steps = deepOnly ? 4 : 6;
+  const int steps = deepOnly ? 4 : 12;
   // The frame is kept from the last one, lit, and only the tiles a change can reach are lit again:
-  // the tile where the snow moved and the eight round it, since a slope reads one LED either side
-  // and a shadow falls at most six LEDs from what throws it. A step of the moon or new crystals
-  // light the whole field. The relief is brought up to date first where the snow moved.
+  // the tiles round the one where the snow moved, since a slope reads one LED either side and a
+  // shadow falls up to four LEDs, or twelve with the moon low, down and to the right of what
+  // throws it. A step of the moon, a turn of Flurry or new crystals light the whole field. The
+  // relief is brought up to date first where the snow moved.
+  const int reach = deepOnly ? 1 : 2;
   for (int ty = 0; ty < TH; ty++)
     for (int tx = 0; tx < TW; tx++) {
       if (!all && !TC[ty * TW + tx]) continue;
@@ -698,22 +710,29 @@ void draw() {
   for (int ty = 0; ty < TH; ty++)
     for (int tx = 0; tx < TW; tx++) {
       bool go = all;
-      for (int v = ty - 1; v <= ty + 1 && !go; v++)
-        for (int u = tx - 1; u <= tx + 1 && !go; u++)
+      for (int v = ty - reach; v <= ty + 1 && !go; v++)
+        for (int u = tx - reach; u <= tx + 1 && !go; u++)
           if (v >= 0 && v < TH && u >= 0 && u < TW && TC[v * TW + u]) go = true;
-      if (go) lightTile(tx, ty, OFF, RISE, steps, deepOnly, Lx, Ly, Lz, expo, mr, mg, mb, az);
+      if (go) lightTile(tx, ty, OFF, RISE, steps, deepOnly, df, Lx, Ly, Lz, expo, mr, mg, mb, az);
     }
   for (int q = 0; q < TW * TH; q++) TC[q] = 0;
   lit = true;
   litAz = az;
   litEl = el;
-  // falling flakes, as many as Flurry and the squall make, soft two-LED specks lit by the moon,
-  // gathered first and added as each LED goes out, which comes to the JavaScript's numbers
+  litDf = df;
+  // Snow falling hard hangs between the eye and the field like a haze the colour of lit snow, and
+  // the flakes nearest the eye go past in front of it as soft two-LED specks lit by the moon. The
+  // flakes are gathered first and added as each LED goes out, which comes to the JavaScript's
+  // numbers.
+  const int32_t fall = (rate * squal) >> 8;
+  const int32_t vl = fall > 240 ? 120 : fall >> 1;
+  const int32_t m0 = (Lz * expo) >> 8;
+  const int32_t HR = ((15 + ((mr * m0) >> 8)) * 7) >> 3, HG = ((33 + ((mg * m0) >> 8)) * 7) >> 3, HBl = ((77 + ((mb * m0) >> 8)) * 7) >> 3;
   for (int q = 0; q < nfl; q++) FL[FLI[q]] = 0;
   nfl = 0;
-  int32_t nv = ((k3 + 256) * NF * squal) >> 18;
+  int32_t nv = ((((k3 + 256) * (k3 + 256)) >> 9) * NF * squal) >> 17;
   if (nv > NF) nv = NF;
-  const int32_t fm = (((Lz * expo) >> 8) * 3) >> 2;
+  const int32_t fm = m0;
   for (int f = 0; f < nv; f++) {
     const int32_t px = fx[f] % (W << 8), py = fy[f] % (H << 8);
     const int32_t life = fl[f], env = life > 16 ? 256 : life * 16;
@@ -733,11 +752,20 @@ void draw() {
   for (int y = 0, p = 0; y < H; y++)
     for (int x = 0; x < W; x++, p++) {
       const uint8_t* o = LIT + p * 3;
+      int32_t R = o[0], G = o[1], Bc = o[2];
+      if (vl > 0) {
+        R += ((HR - R) * vl) >> 8;
+        G += ((HG - G) * vl) >> 8;
+        Bc += ((HBl - Bc) * vl) >> 8;
+      }
       const int32_t fv = FL[p];
       if (fv) {
-        const int32_t R = o[0] + fv, G = o[1] + fv, Bc = o[2] + fv;
-        PFCanvas::setPixel(x, y, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(G > 255 ? 255 : G), (uint8_t)(Bc > 255 ? 255 : Bc));
-      } else PFCanvas::setPixel(x, y, o[0], o[1], o[2]);
+        R += fv; G += fv; Bc += fv;
+        if (R > 255) R = 255;
+        if (G > 255) G = 255;
+        if (Bc > 255) Bc = 255;
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)R, (uint8_t)G, (uint8_t)Bc);
     }
   PFCanvas::present();
 }

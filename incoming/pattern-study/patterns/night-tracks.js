@@ -22,11 +22,11 @@
 
 const W = 64, H = 128, NPX = W * H;
 const TICK = 33333; // 30 ticks a second
-const WARM = 2700; // ticks run before the first frame
-const NA = 16; // animal slots
+const WARM = 5400; // ticks run before the first frame, three minutes
+const NA = 32; // animal slots
 const NWP = 16; // waypoints an animal remembers
-const NF = 48; // flakes
-const PAD = 8, PW = W + 2 * PAD, PH = H + 2 * PAD;
+const NF = 160; // flakes
+const PAD = 14, PW = W + 2 * PAD, PH = H + 2 * PAD;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation
 const SIN = new Int32Array(1024);
@@ -116,7 +116,7 @@ function newState() {
     sd: new Int32Array(NA), st: new Int32Array(NA), tm: new Int32Array(NA), prey: new Int32Array(NA),
     wi: new Int32Array(NA), wn: new Int32Array(NA), wx: new Int32Array(NA * NWP), wy: new Int32Array(NA * NWP),
     wd: new Int32Array(NA), fw: new Int32Array(NA), age: new Int32Array(NA),
-    spawnT: 0,
+    spawnT: 0, WT: new Int32Array(5), OFF: new Int32Array(12), RISE: new Int32Array(12),
     // flakes
     fx: new Int32Array(NF), fy: new Int32Array(NF), fz: new Int32Array(NF), fl: new Int32Array(NF),
     // the snowfield's relief, the field with the prints in it, and how deep the snow is pressed at
@@ -135,8 +135,8 @@ function terrain(s) {
   for (let py = 0; py < PH; py++)
     for (let px = 0; px < PW; px++) {
       const x = px - PAD, y = py - PAD;
-      let h = (sinq(x * 27 + y * 14) * 60) >> 14;
-      h += (sinq(y * 20 - x * 12 + 300) * 40) >> 14;
+      let h = (sinq(x * 27 + y * 14) * 80) >> 14;
+      h += (sinq(y * 20 - x * 12 + 300) * 52) >> 14;
       h += (sinq(x * 55 + y * 30 + 700) * 16) >> 14;
       h += (sinq(y * 90 - x * 40) * 8) >> 14;
       h += (hash(x * 7919 + y * 104729) & 7) - 4;
@@ -422,7 +422,8 @@ function step(s, k) {
 function tick(s, warm) {
   s.now++;
   // snowfall: Flurry sets the rate, and now and then a squall triples it for a while
-  s.rate = (8 * pow2(s.k3) * pow2(s.k3)) >> 14;
+  const e = s.k3 * 2;
+  s.rate = (5 * pow2(e) * pow2(e)) >> 14;
   if (s.sqT > 0) s.sqT--;
   else if (s.sqOn) { s.sqOn = 0; s.sqT = 3600 + rndi(3600); }
   else { s.sqOn = 1; s.sqT = 600 + rndi(600); }
@@ -434,32 +435,39 @@ function tick(s, warm) {
   // animals
   let n = 0;
   for (let k = 0; k < NA; k++) if (s.al[k]) n++;
-  const want = (s.k2 * 16 + 512) >> 10;
+  const want = (s.k2 * (s.k2 * 3 + 1024) * 8) >> 20;
   if (s.spawnT > 0) s.spawnT--;
   else if (n < want) {
     let k = 0;
     while (k < NA && s.al[k]) k++;
     if (k < NA) {
-      // Hunt brings the fox in and sends the crows away
+      // Hunt brings the fox and the deer in and sends the crows and most of the mice away
       const hunt = s.k1 + 256;
-      const wf = (hunt * 40) >> 9, wc = 30 - ((hunt * 30) >> 9);
-      let r = rndi(95 + wf + wc);
-      let sp = MOUSE;
-      if (r >= 30) { r -= 30; sp = HARE; }
-      if (sp === HARE && r >= 25) { r -= 25; sp = DEER; }
-      if (sp === DEER && r >= 10) { r -= 10; sp = FOX; }
-      if (sp === FOX && r >= wf) sp = CROW;
+      const WT = s.WT;
+      WT[FOX] = (hunt * 45) >> 9;
+      WT[HARE] = 10 + ((hunt * 20) >> 9);
+      WT[MOUSE] = 50 - ((hunt * 35) >> 9);
+      WT[DEER] = (hunt * 25) >> 9;
+      WT[CROW] = 40 - ((hunt * 40) >> 9);
+      let r = rndi(WT[0] + WT[1] + WT[2] + WT[3] + WT[4]);
+      let sp = 0;
+      while (r >= WT[sp]) { r -= WT[sp]; sp++; }
       spawn(s, k, sp, sp === CROW ? 0 : sp === MOUSE ? rndi(3) !== 0 : 1);
     }
-    s.spawnT = 4 + rndi(30);
+    s.spawnT = 2 + rndi(12);
   }
   for (let k = 0; k < NA; k++) if (s.al[k]) step(s, k);
   // the snow fills the prints seven times a second and rounds them off twice a second; while the
-  // field warms up it does both at the slower pace
-  if ((s.now & 15) === 0) {
+  // field warms up it does both once a second, rounding twice as hard
+  if (warm) {
+    if ((s.now & 31) === 0) {
+      const kd = 2 + (((s.rate * s.squal) >> 8) >> 5);
+      settle(s, kd > 32 ? 32 : kd);
+    }
+  } else if ((s.now & 15) === 0) {
     const kd = 1 + (((s.rate * s.squal) >> 8) >> 6);
     settle(s, kd > 32 ? 32 : kd);
-  } else if (!warm && (s.now & 3) === 0) settle(s, 0);
+  } else if ((s.now & 3) === 0) settle(s, 0);
   // flakes fall past the eye toward the snow
   for (let f = 0; f < NF; f++) {
     if (s.fl[f] <= 0) {
@@ -506,7 +514,7 @@ export function draw(display, params) {
   }
   // the moon: Moon sets how high, and it wanders slowly round in azimuth, a step every two seconds
   const k4 = s.k4;
-  const el = k4 <= 0 ? 63 + ((k4 * 43) >> 8) : 63 + ((k4 * 113) >> 8);
+  const el = k4 <= 0 ? 63 + ((k4 * 51) >> 8) : 63 + ((k4 * 113) >> 8);
   const t = s.now & ~63;
   const az = (640 + ((sinq((t * 3) >> 6) * 56) >> 14) + ((sinq((t * 7) >> 7) * 22) >> 14)) & 1023;
   const ce = cosq(el), se = sinq(el);
@@ -514,12 +522,12 @@ export function draw(display, params) {
   const tanE = idiv(se * 256, ce > 64 ? ce : 64); // rise per LED toward the moon, 256ths of an LED
   // low moon is warm and dim on the flat; high moon is silver
   const warm = el < 120 ? 120 - el : 0;
-  const mr = 146 + idiv(warm * 109, 100), mg = 196 - idiv(warm * 4, 100), mb = 250 - idiv(warm * 110, 100);
+  const mr = 190 + idiv(warm * 65, 100), mg = 212 - idiv(warm * 12, 100), mb = 226 - idiv(warm * 76, 100);
   const flat = 104 + ((el * 64) >> 8);
   const expo = idiv(flat * 256, Lz > 24 ? Lz : 24);
-  // shadow march toward the moon, up to six LEDs
-  const OFF = [0, 0, 0, 0, 0, 0], RISE = [0, 0, 0, 0, 0, 0];
-  for (let k = 0; k < 6; k++) {
+  // shadow march toward the moon, up to twelve LEDs
+  const OFF = s.OFF, RISE = s.RISE;
+  for (let k = 0; k < 12; k++) {
     const ox = ((k + 1) * cosq(az) + 8192) >> 14, oy = ((k + 1) * sinq(az) + 8192) >> 14;
     OFF[k] = oy * PW + ox;
     RISE[k] = (k + 1) * tanE;
@@ -537,7 +545,11 @@ export function draw(display, params) {
   }
   // with the moon high, the snow's own swells are too gentle to throw a shadow: only the prints and
   // the rims round them can, and no print is so wide that its shadow runs more than four LEDs
-  const deepOnly = tanE > 96 ? 1 : 0, steps = deepOnly ? 4 : 6;
+  const deepOnly = tanE > 96 ? 1 : 0, steps = deepOnly ? 4 : 12;
+  // the cloud that brings the snow spreads the moon's light: the harder it snows, the softer the
+  // shadows and the flatter the relief, until on a full Flurry little but the prints is left
+  const k3 = s.k3;
+  const df = k3 <= 0 ? 0 : (k3 * 200) >> 8;
   const FR = s.FR, FG = s.FG, FB = s.FB;
   for (let y = 0; y < H; y++) {
     const r = (y + PAD) * PW + PAD;
@@ -549,6 +561,7 @@ export function draw(display, params) {
       if (m > 4095) m = 4095;
       let lam = ((((-sx * Lx - sy * Ly) >> 9) + Lz) * INVN[m]) >> 8;
       if (lam < 0) lam = 0;
+      lam += ((Lz - lam) * df) >> 8;
       // cast shadow: anything toward the moon standing higher than the moon's line
       const dd = D[y * W + x];
       let sh = 0;
@@ -560,14 +573,16 @@ export function draw(display, params) {
         }
         sh = ex * 4;
         if (sh > 256) sh = 256;
+        sh = (sh * (256 - df)) >> 8;
       }
       // a wall turned full to the moon would burn white: ease it in over a soft knee
       let mo = (lam * expo) >> 8;
       if (mo > 176) mo = 176 + ((mo - 176) >> 2);
       mo = (mo * (256 - sh)) >> 8;
-      // sky fills what the moon does not reach, less of it deep in a print
+      // the sky fills what the moon does not reach, less of it deep in a print, and in a shadow the
+      // moonlit snow round about throws some back, which is why the shadows on snow are blue
       const sky = 256 - (dd > 0 ? (dd > 480 ? 96 : idiv(dd, 5)) : 0);
-      let R = (20 * sky + mr * mo) >> 8, G = (40 * sky + mg * mo) >> 8, Bc = (96 * sky + mb * mo) >> 8;
+      let R = (15 * sky + mr * mo + 13 * sh) >> 8, G = (33 * sky + mg * mo + 27 * sh) >> 8, Bc = (77 * sky + mb * mo + 50 * sh) >> 8;
       // a crystal now and then catches the moon
       const p = y * W + x;
       const sk = SPK[p];
@@ -575,10 +590,21 @@ export function draw(display, params) {
       FR[p] = R > 255 ? 255 : R; FG[p] = G > 255 ? 255 : G; FB[p] = Bc > 255 ? 255 : Bc;
     }
   }
-  // falling flakes, as many as Flurry and the squall make, soft two-LED specks lit by the moon
-  let nv = ((s.k3 + 256) * NF * s.squal) >> 18;
+  // Snow falling hard hangs between the eye and the field like a haze the colour of lit snow, and
+  // the flakes nearest the eye go past in front of it as soft two-LED specks lit by the moon.
+  const fall = (s.rate * s.squal) >> 8;
+  const vl = fall > 240 ? 120 : fall >> 1;
+  const m0 = mo0(expo, Lz);
+  const HR = ((15 + ((mr * m0) >> 8)) * 7) >> 3, HG = ((33 + ((mg * m0) >> 8)) * 7) >> 3, HB2 = ((77 + ((mb * m0) >> 8)) * 7) >> 3;
+  if (vl > 0)
+    for (let p = 0; p < NPX; p++) {
+      FR[p] += ((HR - FR[p]) * vl) >> 8;
+      FG[p] += ((HG - FG[p]) * vl) >> 8;
+      FB[p] += ((HB2 - FB[p]) * vl) >> 8;
+    }
+  let nv = ((((s.k3 + 256) * (s.k3 + 256)) >> 9) * NF * s.squal) >> 17;
   if (nv > NF) nv = NF;
-  const fm = (mo0(expo, Lz) * 3) >> 2;
+  const fm = m0;
   for (let f = 0; f < nv; f++) {
     const fx = s.fx[f] % (W << 8), fy = s.fy[f] % (H << 8);
     const life = s.fl[f], env = life > 16 ? 256 : life * 16;
