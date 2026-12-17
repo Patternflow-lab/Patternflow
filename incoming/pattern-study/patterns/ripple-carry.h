@@ -70,7 +70,7 @@ constexpr int32_t AACC = 900;
 constexpr int32_t AMIN = 1800;
 constexpr int32_t BMAX = 6;
 constexpr int32_t GD = 3;
-constexpr int32_t HW = 192;
+constexpr int32_t HW = 224;
 constexpr int32_t PNB[5] = {5, 6, 8, 10, 12};
 constexpr int32_t PHL[5] = {1408, 1280, 1152, 1024, 896};
 constexpr int32_t POOL[5] = {3, 6, 10, 16, 24};
@@ -631,11 +631,11 @@ static void bar(int t, bool glow, int32_t cr, int32_t cg, int32_t cb, int32_t am
         int32_t gq = ((768 - d) * 85) >> 8;
         gq = (gq * gq) >> 8;
         const int32_t add = (gq * am) >> 8;
-        int32_t v = o[0] + ((62 * add) >> 8);
+        int32_t v = o[0] + ((84 * add) >> 8);
         o[0] = (uint8_t)(v > 255 ? 255 : v);
-        v = o[1] + ((30 * add) >> 8);
+        v = o[1] + ((42 * add) >> 8);
         o[1] = (uint8_t)(v > 255 ? 255 : v);
-        v = o[2] + ((6 * add) >> 8);
+        v = o[2] + ((8 * add) >> 8);
         o[2] = (uint8_t)(v > 255 ? 255 : v);
       } else {
         int32_t cov = HW + 128 - d;
@@ -719,9 +719,9 @@ void draw() {
       b = 64;
     } else {
       const int32_t am = amber(t);
-      r = 30 + (((250 - 30) * am) >> 8);
-      g = 90 + (((160 - 90) * am) >> 8);
-      b = 110 + (((50 - 110) * am) >> 8);
+      r = 36 + (((250 - 36) * am) >> 8);
+      g = 112 + (((160 - 112) * am) >> 8);
+      b = 136 + (((50 - 136) * am) >> 8);
     }
     const int32_t f = TF[t];
     r += ((255 - r) * f) >> 8;

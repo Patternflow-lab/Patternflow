@@ -52,7 +52,7 @@ const AACC = 900; // a tipping toggle's angular push, Q8 of a 1024th of a turn p
 const AMIN = 1800; // a bounce slower than two pushes ends: the toggle lies on its stop
 const BMAX = 6; // and so does the sixth bounce, whatever its speed
 const GD = 3; // ticks a turn takes to pass along a rod
-const HW = 192; // half the width of a toggle's bar, 0.75 px
+const HW = 224; // half the width of a toggle's bar, 0.875 px
 const PNB = [5, 6, 8, 10, 12];
 const PHL = [1408, 1280, 1152, 1024, 896];
 const POOL = [3, 6, 10, 16, 24];
@@ -519,9 +519,9 @@ function bar(s, buf, t, glow, cr, cg, cb, am) {
         let gq = ((768 - d) * 85) >> 8;
         gq = (gq * gq) >> 8;
         const add = (gq * am) >> 8;
-        let v = buf[o] + ((62 * add) >> 8); buf[o] = v > 255 ? 255 : v;
-        v = buf[o + 1] + ((30 * add) >> 8); buf[o + 1] = v > 255 ? 255 : v;
-        v = buf[o + 2] + ((6 * add) >> 8); buf[o + 2] = v > 255 ? 255 : v;
+        let v = buf[o] + ((84 * add) >> 8); buf[o] = v > 255 ? 255 : v;
+        v = buf[o + 1] + ((42 * add) >> 8); buf[o + 1] = v > 255 ? 255 : v;
+        v = buf[o + 2] + ((8 * add) >> 8); buf[o + 2] = v > 255 ? 255 : v;
       } else {
         let cov = HW + 128 - d;
         if (cov <= 0) continue;
@@ -603,9 +603,9 @@ export function draw(display, params) {
     if (t < 3) { r = 150; g = 116; b = 64; }
     else {
       const am = amber(s, t);
-      r = 30 + (((250 - 30) * am) >> 8);
-      g = 90 + (((160 - 90) * am) >> 8);
-      b = 110 + (((50 - 110) * am) >> 8);
+      r = 36 + (((250 - 36) * am) >> 8);
+      g = 112 + (((160 - 112) * am) >> 8);
+      b = 136 + (((50 - 136) * am) >> 8);
     }
     const f = s.TF[t];
     r += ((255 - r) * f) >> 8;
