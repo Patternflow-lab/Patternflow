@@ -47,11 +47,11 @@ constexpr int NMAX = 68;
 constexpr int NE = 4;
 constexpr int NSEG = 176;
 constexpr int NRAY = 64;
-constexpr int32_t DMAX = 16;
+constexpr int32_t DMAX = 12;
 constexpr int32_t IMIN = 256;
 constexpr int32_t ML = 800;
-constexpr int32_t GL = 1216;
-constexpr int32_t RM = 926, RG = 1333;
+constexpr int32_t GL = 1408;
+constexpr int32_t RM = 926, RG = 1522;
 constexpr int NDUST = 40;
 constexpr int32_t COUNTS[5] = {16, 26, 38, 52, 68};
 constexpr int32_t S17 = 1 << 17;
@@ -60,9 +60,9 @@ constexpr int CW = W / HC + 1, CH = H / HC + 1;
 constexpr int WARM = 240;
 
 constexpr int32_t EX[NE] = {3200, 13184, 64, PW - 64};
-constexpr int32_t EY[NE] = {PH - 64, PH - 64, 6272, 18560};
-constexpr int32_t EA[NE] = {3072, 3072, 0, 2048};
-constexpr int32_t LC[NE] = {0, 0, 1, 2};
+constexpr int32_t EY[NE] = {64, 64, 28160, 24576};
+constexpr int32_t EA[NE] = {1024, 1024, 0, 2048};
+constexpr int32_t LC[NE] = {0, 0, 0, 0};
 constexpr int32_t COL[3][3] = {
     {255, 238, 222},
     {255, 128, 18},
@@ -97,6 +97,7 @@ static int32_t EP[NE], EW[NE];
 static int32_t SX0[NSEG], SY0[NSEG], SX1[NSEG], SY1[NSEG], SA[NSEG], SI0[NSEG], SI1[NSEG], SC[NSEG], SL[NSEG],
     SH[NSEG];
 static int32_t ns = 0;
+static int32_t sT = -1, pH = -1;
 static int32_t RX[NRAY], RY[NRAY], RA[NRAY], RI[NRAY], RC[NRAY], RK[NRAY], RD[NRAY];
 static int32_t DX[NDUST], DY[NDUST], DVX[NDUST], DVY[NDUST], DG[NDUST * 4];
 static int32_t pa = -1, px = 0, py = 0, pvx = 0, pn = 0;
@@ -265,6 +266,8 @@ void setup() {
   accu = 0;
   T = 0;
   pa = -1;
+  sT = -1;
+  pH = -1;
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -472,7 +475,7 @@ static void smoke() {
 }
 
 static void profile() {
-  const int32_t core = 17, hsg = 20 + ((ht * 64) >> 9);
+  const int32_t core = 17, hsg = 20 + ((ht * ht * 64) >> 18);
   const int32_t hamp = 16 + ((ht * 144) >> 9);
   for (int32_t i = 0; i < 160; i++) PR[i] = ((gauss(i, core) * 200) >> 16) + ((gauss(i, hsg) * hamp) >> 16);
 }
@@ -579,9 +582,9 @@ static void mirror(int m) {
   const int32_t lx = ML3[m * 3], lg = ML3[m * 3 + 1], lb = ML3[m * 3 + 2];
   const int kind = MS[m] < st ? 1 + (MS[m] & 1) : 0;
   const int32_t ml = kind ? GL : ML, rl = kind ? RG : RM;
-  const int32_t br = kind == 0 ? 40 : kind == 1 ? 46 : 10;
-  const int32_t bgc = kind == 0 ? 42 : kind == 1 ? 28 : 34;
-  const int32_t bb = kind == 0 ? 50 : kind == 1 ? 12 : 46;
+  const int32_t br = kind == 0 ? 40 : kind == 1 ? 66 : 12;
+  const int32_t bgc = kind == 0 ? 42 : kind == 1 ? 36 : 48;
+  const int32_t bb = kind == 0 ? 50 : kind == 1 ? 12 : 68;
   const bool xm = (ux < 0 ? -ux : ux) >= (uy < 0 ? -uy : uy);
   const int32_t slope = xm ? (uy * 16384) / ux : (ux * 16384) / uy;
   const int32_t c0 = xm ? cx : cy, c1 = xm ? cy : cx, lim = xm ? W : H, lim1 = xm ? H : W;
@@ -618,8 +621,14 @@ void draw() {
     return;
   }
   trace();
-  smoke();
-  profile();
+  if ((T >> 2) != sT) {
+    sT = T >> 2;
+    smoke();
+  }
+  if (ht != pH) {
+    pH = ht;
+    profile();
+  }
   memset(acc3, 0, (size_t)W * H * 3 * sizeof(uint16_t));
   for (int m = 0; m < n; m++) mirror(m);
   for (int k = 0; k < ns; k++) beam(k);
@@ -664,14 +673,7 @@ void draw() {
   for (int y = 0; y < FRAME_H; y++)
     for (int x = 0; x < FRAME_W; x++) {
       const uint16_t* o = acc3 + (y * W + x) * 3;
-      int32_t cr = o[0] + 2, cg = o[1] + 2, cb = o[2] + 4;
-      const int32_t m = cr > cg ? (cr > cb ? cr : cb) : cg > cb ? cg : cb;
-      if (m > 300) {
-        const int32_t e = (m - 300) >> 2;
-        cr += e;
-        cg += e;
-        cb += e;
-      }
+      const int32_t cr = o[0] + 2, cg = o[1] + 2, cb = o[2] + 4;
       PFCanvas::setPixel(x, y, TONE[cr > 1024 ? 1024 : cr], TONE[cg > 1024 ? 1024 : cg], TONE[cb > 1024 ? 1024 : cb]);
     }
   PFCanvas::present();

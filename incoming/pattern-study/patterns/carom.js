@@ -27,11 +27,11 @@ const NMAX = 68; // mirrors at most
 const NE = 4; // lasers
 const NSEG = 176; // beam segments a frame at most
 const NRAY = 64; // rays waiting at once at most
-const DMAX = 16; // turns one beam takes at most
+const DMAX = 12; // turns one beam takes at most
 const IMIN = 256; // a beam fainter than this (of 4096) is dropped
 const ML = 800; // half the length of a mirror, 3.125 px
-const GL = 1216; // half the length of a glass pane, 4.75 px
-const RM = 926, RG = 1333; // how far from its centre a mirror or a pane lights an LED
+const GL = 1408; // half the length of a glass pane, 5.5 px
+const RM = 926, RG = 1522; // how far from its centre a mirror or a pane lights an LED
 const NDUST = 40;
 const COUNTS = [16, 26, 38, 52, 68];
 const S17 = 1 << 17; // an eighth of a turn, in 2^20 units of a turn
@@ -39,11 +39,11 @@ const HC = 4; // a haze cell is 4 x 4 LEDs
 const CW = W / HC + 1, CH = H / HC + 1; // haze corners
 const WARM = 240; // ticks run before the first frame
 
-// laser positions (Q8), aims (4096 a turn: 0 right, 1024 down, 3072 up) and colours
+// laser positions (Q8), aims (4096 a turn: 0 right, 1024 down) and colours
 const EX = [3200, 13184, 64, PW - 64];
-const EY = [PH - 64, PH - 64, 6272, 18560];
-const EA = [3072, 3072, 0, 2048];
-const LC = [0, 0, 1, 2];
+const EY = [64, 64, 28160, 24576];
+const EA = [1024, 1024, 0, 2048];
+const LC = [0, 0, 0, 0];
 // white, and the amber and the cyan a dichroic pane parts it into
 const COL = [
   [255, 238, 222],
@@ -94,7 +94,7 @@ const rndi = (s, n) => (((rnd(s) >>> 16) * n) >>> 16);
 function newState() {
   const I = (n) => new Int32Array(n);
   return {
-    init: 0, acc: 0, rs: 1, T: 0, n: 38, r: 134, hb: 120, hw: 90, ht: 0, st: 70,
+    init: 0, acc: 0, rs: 1, T: 0, n: 38, r: 134, hb: 120, hw: 90, ht: 0, st: 70, sT: -1, pH: -1,
     MX: I(NMAX), MY: I(NMAX), MF: I(NMAX), MW: I(NMAX), MS: I(NMAX), MA: I(NMAX), ML3: I(NMAX * 3),
     EP: I(NE), EW: I(NE),
     // segments of this frame
@@ -415,7 +415,7 @@ function smoke(s) {
 // the beam's profile across it, 1/32 px, for this haze
 function profile(s) {
   const h = s.ht; // 0..512
-  const core = 17, hsg = 20 + ((h * 64) >> 9); // core and halo widths, 1/32 px
+  const core = 17, hsg = 20 + ((h * h * 64) >> 18); // core and halo widths, 1/32 px
   const hamp = 16 + ((h * 144) >> 9); // halo, of 256
   for (let i = 0; i < 160; i++) {
     s.PR[i] = ((gauss(i, core) * 200) >> 16) + ((gauss(i, hsg) * hamp) >> 16);
@@ -524,9 +524,9 @@ function mirror(s, acc, m) {
   // silver, or glass tinted by the pair it turns
   const kind = s.MS[m] < s.st ? 1 + (s.MS[m] & 1) : 0;
   const ml = kind ? GL : ML, rl = kind ? RG : RM;
-  const br = kind === 0 ? 40 : kind === 1 ? 46 : 10;
-  const bgc = kind === 0 ? 42 : kind === 1 ? 28 : 34;
-  const bb = kind === 0 ? 50 : kind === 1 ? 12 : 46;
+  const br = kind === 0 ? 40 : kind === 1 ? 66 : 12;
+  const bgc = kind === 0 ? 42 : kind === 1 ? 36 : 48;
+  const bb = kind === 0 ? 50 : kind === 1 ? 12 : 68;
   // walk the stroke's long axis and look a little to each side of it
   const xm = (ux < 0 ? -ux : ux) >= (uy < 0 ? -uy : uy);
   const slope = xm ? Math.trunc((uy * 16384) / ux) : Math.trunc((ux * 16384) / uy);
@@ -559,8 +559,9 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   trace(s);
-  smoke(s);
-  profile(s);
+  // the smoke drifts a six-hundredth of a noise cell a tick: once every four ticks is plenty
+  if ((s.T >> 2) !== s.sT) { s.sT = s.T >> 2; smoke(s); }
+  if (s.ht !== s.pH) { s.pH = s.ht; profile(s); }
   const acc = s.acc3;
   acc.fill(0);
   for (let m = 0; m < s.n; m++) mirror(s, acc, m);
@@ -609,9 +610,7 @@ export function draw(display, params) {
   // the dark of the room: the smoke shows only where a beam lights it
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const o = (y * W + x) * 3;
-    let r = acc[o] + 2, g = acc[o + 1] + 2, b = acc[o + 2] + 4;
-    const m = r > g ? (r > b ? r : b) : g > b ? g : b;
-    if (m > 300) { const e = (m - 300) >> 2; r += e; g += e; b += e; }
+    const r = acc[o] + 2, g = acc[o + 1] + 2, b = acc[o + 2] + 4;
     display.setPixel(x, y, TONE[r > 1024 ? 1024 : r], TONE[g > 1024 ? 1024 : g], TONE[b > 1024 ? 1024 : b]);
   }
 }
