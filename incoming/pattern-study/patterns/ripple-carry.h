@@ -548,7 +548,7 @@ void update(float dt, const InputFrame& input) {
   if (ni > 4) ni = 4;
   np = POOL[ni];
   wa = knob256(wearK, -256, 256) + 256;
-  A = 72 - ((wa * 22) >> 9);
+  A = 90 - ((wa * 56) >> 9);
   E = 60 + ((((wa * wa) >> 9) * 130) >> 9);
   p16 = ((((wa * wa) >> 9) * wa) >> 9) * 26;
   int32_t p = ((knob256(pitchK, -256, 256) + 256) * 5) >> 9;

@@ -422,7 +422,7 @@ export function update(dt, input, params) {
   s.np = POOL[ni];
   const wa = cl(kv[2], -256, 256) + 256;
   s.wa = wa;
-  s.A = 72 - ((wa * 22) >> 9);
+  s.A = 90 - ((wa * 56) >> 9);
   s.E = 60 + ((((wa * wa) >> 9) * 130) >> 9);
   s.p16 = ((((wa * wa) >> 9) * wa) >> 9) * 26;
   let ps = ((cl(kv[3], -256, 256) + 256) * 5) >> 9;
