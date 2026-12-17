@@ -662,9 +662,10 @@ export function draw(display, params) {
           }
           if (at < 255) {
             const dj = DYE[st.col[j]];
-            let tr = er + (ar >> 1) + ((dj[0] * lum) >> 9);
-            let tg = eg + (ag2 >> 1) + ((dj[1] * lum) >> 9);
-            let tb = eb + (ab >> 1) + ((dj[2] * lum) >> 9);
+            const rim = (lum * (256 - PU[p])) >> 8;
+            let tr = er + ((ar * 3) >> 2) + ((dj[0] * lum) >> 10) + rim;
+            let tg = eg + ((ag2 * 3) >> 2) + ((dj[1] * lum) >> 10) + rim;
+            let tb = eb + ((ab * 3) >> 2) + ((dj[2] * lum) >> 10) + rim;
             tr = tr > 255 ? 255 : tr;
             tg = tg > 255 ? 255 : tg;
             tb = tb > 255 ? 255 : tb;
@@ -683,10 +684,13 @@ export function draw(display, params) {
           eg = (CG[b] * pm) >> 8;
           eb = (CB[b] * pm) >> 8;
         }
+        // clear plastic: most of the light around passes through, a little lights the dye, and
+        // the tube's curved sides catch it as a pale rim
         const dy = DYE[st.col[i]];
-        let tr = er + (ar >> 1) + ((dy[0] * lum) >> 9) + ((ur * 140) >> 8);
-        let tg = eg + (ag2 >> 1) + ((dy[1] * lum) >> 9) + ((ug * 140) >> 8);
-        let tb = eb + (ab >> 1) + ((dy[2] * lum) >> 9) + ((ub * 140) >> 8);
+        const rim = (lum * (256 - PM[p])) >> 8;
+        let tr = er + ((ar * 3) >> 2) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
+        let tg = eg + ((ag2 * 3) >> 2) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
+        let tb = eb + ((ab * 3) >> 2) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
         tr = tr > 255 ? 255 : tr;
         tg = tg > 255 ? 255 : tg;
         tb = tb > 255 ? 255 : tb;

@@ -705,9 +705,10 @@ void draw() {
           }
           if (at < 255) {
             const int32_t* dj = DYE[col[j]];
-            int32_t tr = er + (ar >> 1) + ((dj[0] * lum) >> 9);
-            int32_t tg = eg + (ag2 >> 1) + ((dj[1] * lum) >> 9);
-            int32_t tb = eb + (ab >> 1) + ((dj[2] * lum) >> 9);
+            const int32_t rim = (lum * (256 - PU[p])) >> 8;
+            int32_t tr = er + ((ar * 3) >> 2) + ((dj[0] * lum) >> 10) + rim;
+            int32_t tg = eg + ((ag2 * 3) >> 2) + ((dj[1] * lum) >> 10) + rim;
+            int32_t tb = eb + ((ab * 3) >> 2) + ((dj[2] * lum) >> 10) + rim;
             tr = tr > 255 ? 255 : tr;
             tg = tg > 255 ? 255 : tg;
             tb = tb > 255 ? 255 : tb;
@@ -728,9 +729,10 @@ void draw() {
           eb = (CB[b] * pm) >> 8;
         }
         const int32_t* dy = DYE[col[i]];
-        int32_t tr = er + (ar >> 1) + ((dy[0] * lum) >> 9) + ((ur * 140) >> 8);
-        int32_t tg = eg + (ag2 >> 1) + ((dy[1] * lum) >> 9) + ((ug * 140) >> 8);
-        int32_t tb = eb + (ab >> 1) + ((dy[2] * lum) >> 9) + ((ub * 140) >> 8);
+        const int32_t rim = (lum * (256 - PM[p])) >> 8;
+        int32_t tr = er + ((ar * 3) >> 2) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
+        int32_t tg = eg + ((ag2 * 3) >> 2) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
+        int32_t tb = eb + ((ab * 3) >> 2) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
         tr = tr > 255 ? 255 : tr;
         tg = tg > 255 ? 255 : tg;
         tb = tb > 255 ? 255 : tb;
