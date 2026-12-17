@@ -360,6 +360,7 @@ static void lane(int32_t i) {
   const int32_t a1 = (LA1[i] * sn) >> 8, a2 = (LA2[i] * sn) >> 8;
   const int32_t agr = at3(AGR, wv), loss = at3(LOSS, wv), drop = at3(DROP, wv);
   const int32_t dry0 = wv < 0 ? -wv : 0;
+  const int32_t wet = wv > 0 ? wv : 0;
   int32_t f = 0;
   int32_t p1 = LP1[i], p2 = LP2[i];
   const int32_t k1 = LK1[i], k2 = LK2[i];
@@ -381,7 +382,7 @@ static void lane(int32_t i) {
     const int32_t dry = y < FOOT[xi] ? 256 : dry0;
     f += (((agr * f) >> 8) * (cap - f)) >> 8;
     f += (cap * dry) >> 12;
-    f -= (f * loss) >> 8;
+    f -= (f * loss + wet) >> 8;
     if (f > cap) {
       const int32_t ex = ((f - cap) * drop) >> 8;
       f -= ex;

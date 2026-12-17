@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Wet=-1..1, Stones=0..4, Gust=-1..1, Veer=-1..1
 //
-// Knob 1: Wet. How damp the ground is. At -1 it is dry sand itself, so every gust lifts a sheet off the whole floor and the streamers run as brighter braids in a moving carpet over marching ripples. At the opening the floor is damp and dark: the sand comes off the dry dune foot at the top and crosses it in streamers. Towards 1 it is soaked and glossy with the sky, a landing grain sticks more often than it bounces, so the streamers thin to threads and die within a few hands of the dune, and the sand they drop behind the stones lies in dark wet tongues.
+// Knob 1: Wet. How damp the ground is. At -1 it is dry sand itself, so every gust lifts a sheet off the whole floor and the streamers run as brighter braids in a moving carpet over marching ripples. At the opening the floor is damp and dark: the sand comes off the dry dune foot at the top and crosses it in streamers. Towards 1 it is soaked and glossy with the sky and a landing grain sticks more often than it bounces, so the streamers thin to wisps that die a few hands below the dune, reach further only while a gust surges, and leave the stones below them bare.
 // Knob 2: Stones. How many stones lie on the floor: none, 6, 12 at the opening, 24 or 48. A streamer that runs over a stone loses its wind in the stone's lee and drops sand there, so a stone that streamers cross grows a pale tail that points downwind, and a streamer that has crossed one runs thin for a while below it.
 // Knob 3: Gust. The wind. At -1 a steady breeze that keeps a few thin streamers. At the opening it gusts: each gust runs down the floor as a surge that thickens every streamer in turn. At 1 a gale, sixteen streamers and a sheet between them, and the stones' tails are torn away as fast as they form.
 // Knob 4: Veer. How much the wind swings. At -1 it holds its line and the streamers run nearly straight down. At the opening it wanders a little. At 1 it swings through sixty degrees and the streamers snake hard, so the tails behind the stones fan out and cross.
@@ -376,6 +376,7 @@ function lane(s, i) {
   const a1 = (s.LA1[i] * sn) >> 8, a2 = (s.LA2[i] * sn) >> 8;
   const agr = at3(AGR, s.wv), loss = at3(LOSS, s.wv), drop = at3(DROP, s.wv);
   const dry0 = s.wv < 0 ? -s.wv : 0;
+  const wet = s.wv > 0 ? s.wv : 0; // a wet floor takes up to a grain more a row, so a thin streamer dies there
   let f = 0;
   let p1 = s.LP1[i], p2 = s.LP2[i];
   const k1 = s.LK1[i], k2 = s.LK2[i];
@@ -400,7 +401,7 @@ function lane(s, i) {
     f += (((agr * f) >> 8) * (cap - f)) >> 8;
     // dry sand under it gives grains to the wind
     f += (cap * dry) >> 12;
-    f -= (f * loss) >> 8;
+    f -= (f * loss + wet) >> 8;
     if (f > cap) {
       const ex = ((f - cap) * drop) >> 8;
       f -= ex;
