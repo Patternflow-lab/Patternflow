@@ -68,7 +68,7 @@ constexpr int32_t SGN[5] = {0, 60, 140, 220, 300};
 constexpr int32_t SFR[5] = {180, 220, 256, 310, 370};
 constexpr int32_t CLW[5] = {1400, 700, 380, 220, 140};
 constexpr int32_t NCL = 3;
-constexpr int32_t CLD = 72;
+constexpr int32_t CLD = 120;
 constexpr int32_t DSAT = 56;
 constexpr int32_t KP[11] = {0, 10, 24, 44, 70, 104, 136, 164, 190, 220, 255};
 constexpr int32_t KN[33] = {240, 132, 88, 226, 112, 72, 196, 88, 54, 150, 66, 42, 100, 50, 36, 62, 40, 34, 50, 46, 38, 50, 70, 54, 56, 108, 86, 70, 142, 116, 98, 172, 146};
@@ -780,7 +780,7 @@ static inline uint32_t shade(int32_t i, int32_t x, int32_t y, int32_t cd) {
   r = (r * m) >> 8;
   g = (g * m) >> 8;
   b = (b * m) >> 8;
-  if (shine > 0 && lob > 8) {
+  if (shine > 0 && lob > 8 && cd > 170) {
     const int32_t spk = (((((shine * (lob - 8)) >> 7) * dryk) >> 8) * (cd - (256 - cd) * 2)) >> 8;
     r += ((HIR - r) * spk) >> 9;
     g += ((HIG - g) * spk) >> 9;

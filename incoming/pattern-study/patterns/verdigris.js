@@ -83,7 +83,7 @@ const SGN = [0, 60, 140, 220, 300]; // how much green a shower carries down
 const SFR = [180, 220, 256, 310, 370]; // how fast the patina grows, by Salt
 const CLW = [1400, 700, 380, 220, 140]; // mean ticks between clouds, by Rain
 const NCL = 3; // cloud shadows at once at most
-const CLD = 72; // how much a cloud's shadow darkens the roof, 1/256
+const CLD = 120; // how much a cloud's shadow darkens the roof, 1/256
 
 // the colours of the patina at eleven points of its 256 steps: in still air, in the soot of a
 // city and in sea air
@@ -751,7 +751,7 @@ function shade(s, i, x, y, cd) {
   r = (r * m) >> 8;
   g = (g * m) >> 8;
   b = (b * m) >> 8;
-  if (shine > 0 && lob > 8) {
+  if (shine > 0 && lob > 8 && cd > 170) {
     const sp = (((((shine * (lob - 8)) >> 7) * s.dryk) >> 8) * (cd - (256 - cd) * 2)) >> 8;
     r += ((HIR - r) * sp) >> 9;
     g += ((HIG - g) * sp) >> 9;
