@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Dose=-1..1, Bands=0..4, Mutate=-1..1, Swim=-1..1
 //
-// Knob 1: Dose. How hard each band bites. At -1 the bands only slow the colony down, the old lineage creeps on across them and many small mutants rise out of it at once. From the middle, the opening, up, a band stops every cell that is not resistant enough, and the stronger the dose the rarer the mutant that gets past, so the front waits longer at each edge and the fans that cross are fewer and wider.
+// Knob 1: Dose. How hard each band bites. At -1 the bands only slow the colony down: a lineage creeps on across one or two bands it is not resistant to, and mutants rise out of the creeping edge, so the front never stops and the plate fills with ragged sectors. From the middle, the opening, up, a band stops every cell that is not resistant enough, and the stronger the dose the rarer the mutant that gets past: the front waits about 5 s at each edge at the opening and about 8 s at 1.
 // Knob 2: Bands. How tall a band is: 64 LED at 0, 44 at 1, 32 at 2 (the opening), 25 at 3 and 20 at 4, so the panel holds from two to six of them.
-// Knob 3: Mutate. How often a cell's offspring change. At -1 almost never: mutants are rare and every lineage keeps one colour, so the fans are plain. At 1 often: the front breaks through quickly in many places, and colour-only mutations split every fan into thin sectors.
+// Knob 3: Mutate. How often a held cell's offspring gain resistance. At -1 an edge holds about 8 s and one or two fans get across it; at 1 it breaks in about 4 s, in several places at once, and the band fills with narrower fans.
 // Knob 4: Swim. How freely the cells move through the agar. At -1 the front is slow and ragged and pushes forward in fingers where the agar is soft; at 1 it is fast and smooth and each fan opens as a round half disc.
 //
 // The plate. The panel is a stretch of black agar 64 LED wide, and the plate goes on upward
@@ -22,18 +22,23 @@
 // four corners 3, adds up past that LED's threshold, which smooth noise in the agar sets
 // between a sixteenth and twice the plain value as Swim roughens it. A neighbour pushes
 // fully when its resistance covers the band, partly when Dose leaves the band leaky, and
-// not at all otherwise. Where a lineage is held back by exactly one level, every tick each
-// LED it touches across the edge may grow a mutant one level more resistant, and one
-// mutant in about twenty-five is a jackpot two or three levels up that runs through the
-// next band without stopping. Colonisations are collected over a tick and applied after,
-// so the front grows the same in every direction.
+// not at all otherwise. Of the neighbours pushing hardest, one drawn by weight takes the LED,
+// so the boundary between two lineages growing side by side wanders as it does in a real
+// colony. Where a lineage is held back, every tick each LED it touches across the edge may
+// grow a mutant one level more resistant, a chance that grows with the square of how long
+// the parent cell has sat there, because cells pile up while they wait; so an edge holds,
+// then breaks in a few places close together. One mutant in about twenty-three is a jackpot
+// two or three levels up that crosses the next band or two without stopping. Colonisations
+// are collected over a tick and applied after, so the front grows the same in every direction.
 //
-// Colour. A lineage's hue is set by its resistance, stepping from ice blue through jade,
-// chartreuse, gold and rose to violet and back, with a small offset each mutant inherits
-// and moves a little, so sister fans read apart. A colony is near white where it has just
-// grown and settles into its colour within a second, then dims over about a minute. Cells
-// held at a band's edge pile up and glow brighter along it, with a slow shimmer. The band
-// edges show as thin cool lines across the empty agar ahead.
+// Colour. Each lineage has a hue of its own: a mutant's lies 37 to 98 degrees either way from
+// its parent's, folded back inside the arc from jade through azure and violet to rose, so
+// sister fans read apart and no lineage takes the yellows that go brown when dim. A colony is
+// near white where it has just grown, settles into its colour within two seconds, then dims
+// over about a minute, a little brighter where it grew at the start of each 2 s pulse, so a
+// fan keeps rings of the fronts it had. Cells held under a band's edge pile up three rows
+// deep and glow brighter the longer they wait, with a slow shimmer. The band edges show as
+// thin cool lines across the empty agar ahead.
 //
 // The view follows the highest colony so that it sits about a quarter of the way down,
 // easing up only, and the plate below scrolls away. The plate runs 75 s before the first

@@ -16,7 +16,10 @@
 // eight neighbours each, skipping every row that is already full, so it
 // costs what the front and the gaps behind it hold, not what the panel
 // holds. A frame works out 129 rows of colour from the planes with a few
-// multiplies an LED and blends each pair once. Every number is an integer;
+// multiplies an LED and blends each pair once; an LED's grain and growth zone
+// are multiplied once, when it is taken, and kept in a byte plane. A taken LED
+// is given to one of its neighbours by a hash, not a random draw, so the draws
+// stay where the JavaScript makes them. Every number is an integer;
 // the tables are built from integers in setup() so the JavaScript builds the
 // same ones. No libm call runs after setup() and nothing is allocated after it.
 
