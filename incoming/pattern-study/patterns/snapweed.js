@@ -17,7 +17,7 @@
 // Knob 4: Touch. How ripe a pod must be before a bee's weight sets it off, and how the air moves. At -1 still air, and no bee sets a pod off: each one splits on its own when it is overripe, one at a time. At the opening a breeze from one side, and a pod three quarters ripe goes off when a bee lands on its stalk. At 1 a gusty wind bends the stalks over and a pod half ripe goes as soon as a bee touches down, so a stalk empties the moment it is visited.
 //
 // The pods. A stalk carries ten nodes. Each node opens a flower, the flower drops and a
-// pod grows in its place and ripens over half a minute or so. A ripe pod is a spring: its five
+// pod grows in its place and ripens over twenty seconds or so. A ripe pod is a spring: its five
 // valves are held straight by the pressure inside, and a shake of its stalk above the Touch
 // threshold, or no shake at all once it is overripe, lets them go. They curl back from the tip in
 // a third of a second and throw the five to ten seeds out in every direction. A seed flies until
