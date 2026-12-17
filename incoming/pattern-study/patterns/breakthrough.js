@@ -50,8 +50,13 @@ const TICK_US = 33333;       // the plate is stepped at 30 Hz
 const PREWARM = 2250;        // 75 s of ticks before the first frame
 const BANDH = [64, 44, 32, 25, 20];
 const QMAX = 2048;
-const H0 = 853;              // hue of the founders, of 1536: ice blue
-const HSTEP = 120;           // hue step per level of resistance
+// a level's hue, of 1536: back and forth between jade (150 degrees) and rose (340) through
+// azure, indigo and violet, never through the yellows and oranges that go brown when dim;
+// the founders sit at azure
+const levelHue = (n) => {
+  const m = (n + 3) % 20;
+  return 640 + (m <= 10 ? m : 20 - m) * 81;
+};
 const THB = 22000;           // the plain colonisation threshold
 const VIEW_FRONT = 34;       // the highest colony sits this far down the panel
 
@@ -181,9 +186,9 @@ function newLin(s, parent, dres) {
   s.next = id;
   s.RES[id] = s.RES[parent] + dres;
   let off = s.OFF[parent] + ((((rnd(s) >>> 24) - 128) * (dres ? 150 : 60)) >> 7);
-  off = off < -200 ? -200 : off > 200 ? 200 : off;
+  off = off < -90 ? -90 : off > 90 ? 90 : off;
   s.OFF[id] = off;
-  s.HUE[id] = H0 - s.RES[id] * HSTEP + off;
+  s.HUE[id] = levelHue(s.RES[id]) + off;
   s.SAT[id] = 150 + ((rnd(s) >>> 24) & 31);
   s.VAL[id] = 226 + ((s.RES[id] * 7) & 15) + ((s.OFF[id] & 7) << 1);
   paint(s, id);
@@ -203,7 +208,7 @@ function first(s) {
     const id = f + 1;
     s.RES[id] = 0;
     s.OFF[id] = (((rnd(s) >>> 24) - 128) * 80) >> 7;
-    s.HUE[id] = H0 + s.OFF[id];
+    s.HUE[id] = levelHue(0) + s.OFF[id];
     s.SAT[id] = 140 + ((rnd(s) >>> 24) & 31);
     s.VAL[id] = 232;
     paint(s, id);
