@@ -1094,20 +1094,24 @@ export function draw(display, params) {
     if (ice < 90) continue;
     const LA = (i & 1) ? L1 : L0;
     const c = cosA(s.ax[i]);
-    if (c > -5700 && c < 5700) continue;
-    const nI = s.len[i] >> 9;
-    for (let j = 0; j < nI; j++) {
-      const h = hash(i * 31 + j, s.seed);
-      const u = (((2 * j + 1) * 256) / (2 * nI) | 0) + (h & 31) - 16;
+    if (c > -9000 && c < 9000) continue;
+    const nI = s.len[i] >> 8;
+    if (nI <= 0) continue;
+    // one to an LED along the limb, a step at a time
+    const du = (65536 / nI) | 0;
+    let uq = du >> 1;
+    for (let j = 0; j < nI; j++, uq += du) {
+      const h = (Math.imul(i * 977 + j, 0x9e3779b1) ^ s.seed) >>> 0;
+      const u = uq >> 8;
       const ix = (s.x0[i] + (((s.x1[i] - s.x0[i]) * u) >> 8)) >> 8;
       const iy = (s.y0[i] + (((s.y1[i] - s.y0[i]) * u) >> 8) + s.rwE[i] + ice) >> 8;
-      const ln = ((ice - 90) * (2 + ((h >> 5) & 3))) >> 7;
+      const ln = ((ice - 90) * (2 + ((h >>> 27) & 3))) >> 7;
       if (ix < 0 || ix >= W) continue;
       for (let k = 0; k <= ln; k++) {
         const y = iy + k;
         if (y < 0 || y >= GY) break;
         const p = y * W + ix;
-        const a = 230 - k * 40;
+        const a = 180 - k * 30;
         if (a <= 0) break;
         if (a > LA[p] >> 8) LA[p] = (a << 8) | (LA[p] & 255);
       }

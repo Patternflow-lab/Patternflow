@@ -1154,20 +1154,24 @@ void draw() {
     const int32_t ice = (iceMax * (g->frc[i] >> 4)) >> 12;
     if (ice < 90) continue;
     const int32_t c = cosA(g->ax[i]);
-    if (c > -5700 && c < 5700) continue;
-    const int32_t nI = g->len[i] >> 9;
-    for (int32_t j = 0; j < nI; j++) {
-      const uint32_t h = hash((uint32_t)(i * 31 + j), seed);
-      const int32_t u = ((2 * j + 1) * 256) / (2 * nI) + (int32_t)(h & 31) - 16;
+    if (c > -9000 && c < 9000) continue;
+    const int32_t nI = g->len[i] >> 8;
+    if (nI <= 0) continue;
+    // one to an LED along the limb, a step at a time
+    const int32_t du = 65536 / nI;
+    int32_t uq = du >> 1;
+    for (int32_t j = 0; j < nI; j++, uq += du) {
+      const uint32_t h = ((uint32_t)(i * 977 + j) * 0x9e3779b1u) ^ seed;
+      const int32_t u = uq >> 8;
       const int32_t ix = (g->x0[i] + (((g->x1[i] - g->x0[i]) * u) >> 8)) >> 8;
       const int32_t iy = (g->y0[i] + (((g->y1[i] - g->y0[i]) * u) >> 8) + g->rwE[i] + ice) >> 8;
-      const int32_t ln = ((ice - 90) * (2 + (int32_t)((h >> 5) & 3))) >> 7;
+      const int32_t ln = ((ice - 90) * (2 + (int32_t)((h >> 27) & 3))) >> 7;
       if (ix < 0 || ix >= W) continue;
       for (int32_t k = 0; k <= ln; k++) {
         const int32_t y = iy + k;
         if (y < 0 || y >= GY) break;
         const int32_t p = y * W + ix;
-        const int32_t a = 230 - k * 40;
+        const int32_t a = 180 - k * 30;
         if (a <= 0) break;
         if (a > (LA[p] >> 8)) LA[p] = (uint16_t)((a << 8) | (LA[p] & 255));
         rm[y] |= (uint16_t)(1u << (ix >> 2));
