@@ -49,7 +49,7 @@ constexpr int RH = 12, NRW = 10;
 constexpr int32_t GH = 108;
 constexpr int32_t ALPHA = 218;
 constexpr int32_t ALPHA0 = 190;
-constexpr int NPAL = 6;
+constexpr int NPAL = 7;
 static const uint8_t PAL[NPAL][9][3] = {
   {{238, 232, 218}, {220, 236, 238}, {176, 222, 230}, {112, 196, 222}, {60, 150, 210}, {36, 104, 188}, {28, 70, 156}, {34, 40, 116}, {18, 18, 56}},
   {{240, 234, 220}, {250, 232, 178}, {252, 212, 110}, {250, 170, 84}, {238, 112, 78}, {214, 56, 70}, {160, 28, 78}, {96, 18, 74}, {36, 10, 44}},
@@ -57,6 +57,7 @@ static const uint8_t PAL[NPAL][9][3] = {
   {{238, 232, 236}, {236, 220, 242}, {218, 186, 242}, {188, 146, 236}, {158, 98, 220}, {128, 58, 188}, {96, 30, 148}, {58, 20, 108}, {28, 10, 56}},
   {{240, 234, 226}, {250, 224, 218}, {250, 186, 186}, {240, 136, 156}, {208, 76, 128}, {60, 150, 160}, {28, 108, 128}, {20, 68, 98}, {14, 28, 48}},
   {{226, 228, 236}, {208, 218, 240}, {168, 188, 236}, {118, 138, 222}, {250, 198, 88}, {60, 78, 170}, {40, 48, 130}, {24, 28, 88}, {12, 12, 38}},
+  {{236, 230, 214}, {244, 228, 196}, {234, 202, 140}, {214, 162, 92}, {188, 114, 58}, {150, 76, 42}, {106, 54, 34}, {66, 38, 30}, {26, 18, 16}},
 };
 static const int32_t RW[3] = {256, 176, 120};
 constexpr int PH_REST = 0, PH_RUB = 1, PH_PULL = 2, PH_HOLD = 3, PH_LIFT = 4;
@@ -96,7 +97,7 @@ static int32_t init = 0, acc = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nInk = 5;
 static int32_t pal = 0, hs1 = 0, hs2 = 0, ns = 0, rk = 0, gc = 0, gsn = 0, gk = 0, gw = 0;
 static int32_t slipK = 0, slipX = 0, slipY = 0;
-static int32_t bpal = 0, bdx = 0, bdy = 0, bsc = 0, obdx = 0, obdy = 0, obsc = 0;
+static int32_t used = 0, bpal = 0, bdx = 0, bdy = 0, bsc = 0, obdx = 0, obdy = 0, obsc = 0;
 static int32_t Lp = 0, phase = 0, tt = 0, len = 0, corner = 0, wet = 0, lp1 = 0, lp2 = 0, bph = 0;
 
 static inline int32_t sinq(int32_t a) { return SIN[a & 1023]; }
@@ -292,7 +293,14 @@ static void buildNT() {
 }
 
 static void newEdition() {
-  pal = (pal + 1 + rndi(NPAL - 1)) % NPAL;
+  used |= 1 << pal;
+  if (used == (1 << NPAL) - 1) used = 1 << pal;
+  int32_t pick = rndi(NPAL - PC[used]);
+  for (int q = 0; q < NPAL; q++) {
+    if (used & (1 << q)) continue;
+    if (pick == 0) { pal = q; break; }
+    pick--;
+  }
   hs1 = (int32_t)rnd32();
   hs2 = (int32_t)rnd32();
   ns = (int32_t)(rnd32() & 65535);
@@ -416,6 +424,7 @@ void update(float dt, const InputFrame& input) {
     k1 = nk1; k2 = nk2; k3 = nk3; k4 = nk4; nInk = n;
     for (int y = 0; y < H; y++) ROWJ[y] = (y >= BY0 && y < BY1) ? (y - BY0) / RH : -1;
     pal = rndi(NPAL);
+    used = 0;
     lp1 = (int32_t)(rnd32() & 65535);
     lp2 = (int32_t)(rnd32() & 65535);
     newEdition();

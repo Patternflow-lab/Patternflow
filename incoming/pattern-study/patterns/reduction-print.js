@@ -41,6 +41,7 @@ const PAL = [
   [[238, 232, 236], [236, 220, 242], [218, 186, 242], [188, 146, 236], [158, 98, 220], [128, 58, 188], [96, 30, 148], [58, 20, 108], [28, 10, 56]],
   [[240, 234, 226], [250, 224, 218], [250, 186, 186], [240, 136, 156], [208, 76, 128], [60, 150, 160], [28, 108, 128], [20, 68, 98], [14, 28, 48]],
   [[226, 228, 236], [208, 218, 240], [168, 188, 236], [118, 138, 222], [250, 198, 88], [60, 78, 170], [40, 48, 130], [24, 28, 88], [12, 12, 38]],
+  [[236, 230, 214], [244, 228, 196], [234, 202, 140], [214, 162, 92], [188, 114, 58], [150, 76, 42], [106, 54, 34], [66, 38, 30], [26, 18, 16]],
 ];
 const NPAL = PAL.length;
 
@@ -126,7 +127,7 @@ function newState() {
     TR: new Int32Array(256), TG: new Int32Array(256), TB: new Int32Array(256),
     TR2: new Int32Array(256), TG2: new Int32Array(256), TB2: new Int32Array(256),
     OR2: new Int32Array(256), OG2: new Int32Array(256), OB2: new Int32Array(256),
-    bpal: 0, bdx: 0, bdy: 0, bsc: 0, obdx: 0, obdy: 0, obsc: 0,
+    used: 0, bpal: 0, bdx: 0, bdy: 0, bsc: 0, obdx: 0, obdy: 0, obsc: 0,
     OR: new Int32Array(256), OG: new Int32Array(256), OB: new Int32Array(256),
     HIST: new Int32Array(1024), thr: new Int32Array(NLMAX + 1),
     rcx: new Int32Array(3), rcy: new Int32Array(3), rph: new Int32Array(3),
@@ -284,7 +285,15 @@ function buildNT(s) {
 }
 
 function newEdition(s) {
-  s.pal = (s.pal + 1 + rndi(NPAL - 1)) % NPAL;
+  // the shop works through all its sets of inks before it takes one up again
+  s.used |= 1 << s.pal;
+  if (s.used === (1 << NPAL) - 1) s.used = 1 << s.pal;
+  let pick = rndi(NPAL - PC[s.used]);
+  for (let q = 0; q < NPAL; q++) {
+    if (s.used & (1 << q)) continue;
+    if (pick === 0) { s.pal = q; break; }
+    pick--;
+  }
   s.hs1 = rnd32() | 0;
   s.hs2 = rnd32() | 0;
   s.ns = rnd32() & 65535;
@@ -388,6 +397,7 @@ export function update(dt, input, params) {
     s.k1 = k1; s.k2 = k2; s.k3 = k3; s.k4 = k4; s.n = n;
     for (let y = 0; y < H; y++) s.ROWJ[y] = y >= BY0 && y < BY1 ? idiv(y - BY0, RH) : -1;
     s.pal = rndi(NPAL);
+    s.used = 0;
     s.lp1 = rnd32() & 65535;
     s.lp2 = rnd32() & 65535;
     newEdition(s);
