@@ -156,6 +156,33 @@ for (let i = 0; i < 80; i++) {
   const t = 256 - ((i * 4 * 256) / 316 | 0);
   HP[i] = t > 0 ? (t * t) >> 8 : 0;
 }
+// a lamp's pool on the wall along one axis, 256·exp(-5u/256) against u, the square of the distance in
+// 1/256 of the reach squared, so a pool is the product of its row's and its column's and lies round
+const GP = new Int32Array(256);
+for (let u = 0, v = 1 << 14; u < 256; u++, v = (v * 64269) >> 16) GP[u] = (v + 32) >> 6;
+// the moonlit wall, a row's colour less a column's
+const WY = new Int32Array(H * 3), WX = new Int32Array(W * 3);
+for (let y = 0; y < H; y++) {
+  const f = 256 - ((y * 150) >> 7);
+  WY[y * 3] = (10 * f) >> 8;
+  WY[y * 3 + 1] = (15 * f) >> 8;
+  WY[y * 3 + 2] = (31 * f) >> 8;
+}
+for (let x = 0; x < W; x++) {
+  const f = (x * 24) >> 6;
+  WX[x * 3] = (10 * f + 128) >> 8;
+  WX[x * 3 + 1] = (15 * f + 128) >> 8;
+  WX[x * 3 + 2] = (31 * f + 128) >> 8;
+}
+// the film's two swirls, 22 and 12 steps of its colours at most, 1024 a turn
+const S22 = new Int32Array(1024), S12 = new Int32Array(1024);
+for (let i = 0; i < 1024; i++) {
+  S22[i] = (22 * SN[i * 4]) >> 14;
+  S12[i] = (12 * SN[i * 4]) >> 14;
+}
+// the half width of a circle at 1/64 steps of its radius from the middle, 256 at the middle
+const CW = new Int32Array(65);
+for (let k = 0; k <= 64; k++) CW[k] = isqrt(65536 - 16 * k * k);
 // what goes to the panel, a soft knee from 176 up
 const TM = new Uint8Array(1024);
 for (let v = 0; v < 1024; v++) TM[v] = v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79) | 0);
@@ -188,6 +215,8 @@ function newState() {
     LB: new Uint16Array(W * H), FB: new Uint16Array(W * H * 3),
   };
 }
+// one lamp's pool along a row
+const GX = new Int32Array(W);
 
 // a value at a knob from its three settings, at -1, 0 and 1
 const at3 = (A, v) => (v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] + (((A[2] - A[1]) * v) >> 8));
@@ -504,13 +533,13 @@ function bubble(s, i) {
   const I8 = ((8 << 16) / rr4) | 0;
   const RN = ((1 << 16) / r4) | 0;
   const RIB = ((1 << 24) / (r4 * r4)) | 0;
-  let x0 = (cx4 - rr4 - 24) >> 4, x1 = (cx4 + rr4 + 24) >> 4;
-  let y0 = (cy4 - rr4 - 24) >> 4, y1 = (cy4 + rr4 + 24) >> 4;
-  if (x0 < 0) x0 = 0;
+  // the rim adds nothing from 168/256 LED outside it, and that is at most 11/16 LED out
+  const ro = rr4 + 11;
+  const QO = ((64 << 16) / ro) | 0;
+  let y0 = (cy4 - ro + 7) >> 4, y1 = (cy4 + ro - 8) >> 4;
   if (y0 < 0) y0 = 0;
-  if (x1 > W - 1) x1 = W - 1;
   if (y1 > H - 1) y1 = H - 1;
-  if (x0 > x1 || y0 > y1) return;
+  if (y0 > y1 || cx4 + ro < 0 || cx4 - ro > W * 16) return;
   let Lb = s.BL[i];
   if (Lb > 300) Lb = 300;
   const gR = (MOON * 150 + Lb * at3(LAMPR, s.hv)) >> 8, gG = (MOON * 180 + Lb * at3(LAMPG, s.hv)) >> 8;
@@ -524,71 +553,111 @@ function bubble(s, i) {
   const ph1 = s.BPH[i], ph2 = (-((s.BPH[i] * 3) >> 1)) & 65535;
   const da = (s.BD[i] + (s.BPH[i] >> 3)) & 65535;
   const c = cosF(da), sn = sinF(da);
+  // the film's two swirls and a pop's spray turn along the bubble's own axes, in angle per 1/16 LED times 16
+  const RC = (RN * c) >> 8, RS = (RN * sn) >> 8;
+  const U1 = (RC * 140) >> 10, V1 = (RS * 140) >> 10;
+  const U2 = (RS * 90) >> 10, V2 = -((RC * 90) >> 10);
+  const U3 = (RC * 900) >> 10, V3 = (RS * 900) >> 10;
+  // inside this the rim is down to a twentieth and the face is all that is left, too faint on a bubble in the dark
+  // to draw; a pop draws only outside its ring
+  const hole = pop >= 0 ? rsq - 1 : Lb < 24 ? rsq - 40 * rr4 - 64 : 0;
+  const rh = hole > 0 ? isqrt(hole) : 0;
+  const QH = rh > 0 ? (((64 << 16) + rh - 1) / rh) | 0 : 0;
+  for (let y = y0; y <= y1; y++) {
+    const dy4 = y * 16 + 8 - cy4;
+    const ady = dy4 < 0 ? -dy4 : dy4;
+    if (ady >= ro) continue;
+    const dy2 = dy4 * dy4;
+    // the row's columns: a little wider than the circle, and the hole a little narrower than its own
+    const w = (ro * (CW[(ady * QO) >> 16] + 1) + 255) >> 8;
+    let xa = (cx4 - w + 7) >> 4, xb = (cx4 + w - 8) >> 4;
+    if (xa < 0) xa = 0;
+    if (xb > W - 1) xb = W - 1;
+    // the columns of the hollow, ka to kb, which the row skips
+    let ka = W, kb = W;
+    if (ady < rh) {
+      const wh = (rh * CW[(ady * QH + 65535) >> 16]) >> 8;
+      ka = (cx4 - wh + 7) >> 4;
+      kb = (cx4 + wh - 8) >> 4;
+      if (ka > kb) ka = kb = W;
+    }
+    const dyn = (dy4 * RN) >> 8;
+    const td = Tb + ((dyn * 34) >> 8);
+    for (let part = 0; part < 2; part++) {
+      const xs = part === 0 ? xa : kb + 1 > xa ? kb + 1 : xa;
+      const xe = part === 0 ? (ka - 1 < xb ? ka - 1 : xb) : xb;
+      if (xs > xe) continue;
+      const ox = xs * 16 + 8 - cx4;
+      let o = (y * W + xs) * 3;
+      if (pop >= 0) {
+        // the spray of a pop, a ring that opens and breaks into drops
+        let b3 = ((ox * U3 + dy4 * V3) >> 4) + ph1;
+        for (let dx4 = ox, x = xs; x <= xe; x++, dx4 += 16, o += 3, b3 += U3) {
+          const e8 = ((dx4 * dx4 + dy2 - rsq) * I8) >> 16;
+          if (e8 >= 168 || e8 < 0) continue;
+          const fr = SN[(b3 >> 4) & 4095];
+          if (fr <= 0) continue;
+          const a = (((EP[(e8 + 640) >> 3] * (256 - p)) >> 8) * (fr >> 6)) >> 8;
+          FB[o] += (200 * a * gR) >> 16;
+          FB[o + 1] += (205 * a * gG) >> 16;
+          FB[o + 2] += (215 * a * gB) >> 16;
+        }
+        continue;
+      }
+      let b1 = ((ox * U1 + dy4 * V1) >> 4) + ph1;
+      let b2 = ((ox * U2 + dy4 * V2) >> 4) + ph2;
+      for (let dx4 = ox, x = xs; x <= xe; x++, dx4 += 16, o += 3, b1 += U1, b2 += U2) {
+        const d2 = dx4 * dx4 + dy2;
+        const e8 = ((d2 - rsq) * I8) >> 16;
+        if (e8 >= 168) continue;
+        let a = EP[e8 < -640 ? 0 : (e8 + 640) >> 3];
+        const u = (d2 * RIB) >> 16;
+        if (u < 256) a += FP[u];
+        if (a > 256) a = 256;
+        let t = td + S22[(b1 >> 6) & 1023] + S12[(b2 >> 6) & 1023];
+        t = (t < 0 ? 0 : t > 255 ? 255 : t) * 3;
+        FB[o] += (PAL[t] * a * gR) >> 16;
+        FB[o + 1] += (PAL[t + 1] * a * gG) >> 16;
+        FB[o + 2] += (PAL[t + 2] * a * gB) >> 16;
+      }
+    }
+  }
+  if (pop >= 0) return;
   // the lamp's reflection on the side that faces it, and the moon's at the top left
-  let hx = 0, hy = -((r4 * 150) >> 8), hi = 0;
   const li = s.BLI[i];
   if (li >= 0 && Lb > 0) {
+    let hx = 0, hy = -((r4 * 150) >> 8);
     const vx = (s.LX[li] - s.BX[i]) >> 8, vy = (s.LY[li] - s.BY[i]) >> 8;
     const len = isqrt(vx * vx + vy * vy);
     if (len > 16) {
       hx = ((vx * ((r4 * 150) >> 8)) / len) | 0;
       hy = ((vy * ((r4 * 150) >> 8)) / len) | 0;
     }
-    hi = Lb > 256 ? 256 : Lb;
+    spot(FB, cx4 + hx, cy4 + hy, (Lb > 256 ? 256 : Lb) * 200, 255, 236, 200);
   }
-  const mx = -((r4 * 108) >> 8), my = mx;
+  const m = -((r4 * 108) >> 8);
+  spot(FB, cx4 + m, cy4 + m, 60 * 256, 170, 200, 255);
+}
+
+// a reflection of strength k/65536 around (hx4, hy4) in 1/16 LED, in the colour r, g, b
+function spot(FB, hx4, hy4, k, r, g, b) {
+  let y0 = (hy4 - 17 + 7) >> 4, y1 = (hy4 + 17 - 8) >> 4;
+  let x0 = (hx4 - 17 + 7) >> 4, x1 = (hx4 + 17 - 8) >> 4;
+  if (y0 < 0) y0 = 0;
+  if (x0 < 0) x0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  if (x1 > W - 1) x1 = W - 1;
   for (let y = y0; y <= y1; y++) {
-    const dy4 = y * 16 + 8 - cy4;
+    const ey = y * 16 + 8 - hy4;
     for (let x = x0; x <= x1; x++) {
-      const dx4 = x * 16 + 8 - cx4;
-      const d2 = dx4 * dx4 + dy4 * dy4;
-      const e8 = ((d2 - rsq) * I8) >> 16;
-      if (e8 >= 230) continue;
+      const ex = x * 16 + 8 - hx4;
+      const h2 = ex * ex + ey * ey;
+      if (h2 >= 316) continue;
+      const h = (HP[h2 >> 2] * k) >> 16;
       const o = (y * W + x) * 3;
-      const dxn = (dx4 * RN) >> 8, dyn = (dy4 * RN) >> 8;
-      if (pop >= 0) {
-        // the spray of a pop, a ring that opens and breaks into drops
-        let ei = (e8 + 640) >> 3;
-        if (ei < 80) continue;
-        const a0 = EP[ei];
-        const fr = sinF((((dxn * c + dyn * sn) >> 14) * 900) + ph1);
-        if (fr <= 0) continue;
-        const a = (((a0 * (256 - p)) >> 8) * (fr >> 6)) >> 8;
-        FB[o] += (200 * a * gR) >> 16;
-        FB[o + 1] += (205 * a * gG) >> 16;
-        FB[o + 2] += (215 * a * gB) >> 16;
-        continue;
-      }
-      let ei = (e8 + 640) >> 3;
-      if (ei < 0) ei = 0;
-      let a = EP[ei];
-      const u = (d2 * RIB) >> 16;
-      if (u < 256) a += FP[u];
-      if (a > 256) a = 256;
-      let t = Tb + ((dyn * 34) >> 8) + ((22 * sinF(((dxn * c + dyn * sn) >> 14) * 140 + ph1)) >> 14) +
-        ((12 * sinF(((dxn * sn - dyn * c) >> 14) * 90 + ph2)) >> 14);
-      t = t < 0 ? 0 : t > 255 ? 255 : t;
-      FB[o] += (PAL[t * 3] * a * gR) >> 16;
-      FB[o + 1] += (PAL[t * 3 + 1] * a * gG) >> 16;
-      FB[o + 2] += (PAL[t * 3 + 2] * a * gB) >> 16;
-      if (hi > 0) {
-        const ex = dx4 - hx, ey = dy4 - hy;
-        const h2 = ex * ex + ey * ey;
-        if (h2 < 316) {
-          const h = (HP[h2 >> 2] * hi * 200) >> 16;
-          FB[o] += (h * 255) >> 8;
-          FB[o + 1] += (h * 236) >> 8;
-          FB[o + 2] += (h * 200) >> 8;
-        }
-      }
-      const fx = dx4 - mx, fy = dy4 - my;
-      const f2 = fx * fx + fy * fy;
-      if (f2 < 316) {
-        const h = (HP[f2 >> 2] * 60) >> 8;
-        FB[o] += (h * 170) >> 8;
-        FB[o + 1] += (h * 200) >> 8;
-        FB[o + 2] += (h * 255) >> 8;
-      }
+      FB[o] += (h * r) >> 8;
+      FB[o + 1] += (h * g) >> 8;
+      FB[o + 2] += (h * b) >> 8;
     }
   }
 }
@@ -597,6 +666,7 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const LB = s.LB, FB = s.FB;
+  // the lamps' light on the wall, each pool the product of its row's light and its column's
   LB.fill(0);
   const R = RADL[s.ni];
   const RI = (65536 / (R * R)) | 0;
@@ -608,31 +678,35 @@ export function draw(display, params) {
     if (x1 > W - 1) x1 = W - 1;
     if (y1 > H - 1) y1 = H - 1;
     const lv = s.LV[i];
+    for (let x = x0; x <= x1; x++) {
+      const dx = x * 16 + 8 - lx4;
+      const u = (dx * dx * RI) >> 16;
+      GX[x] = u < 256 ? GP[u] : 0;
+    }
     for (let y = y0; y <= y1; y++) {
       const dy = y * 16 + 8 - ly4;
-      for (let x = x0; x <= x1; x++) {
-        const dx = x * 16 + 8 - lx4;
-        const u = ((dx * dx + dy * dy) * RI) >> 16;
-        if (u < 256) LB[y * W + x] += (((LP[u] * LP[u]) >> 8) * lv) >> 8;
-      }
+      const u = (dy * dy * RI) >> 16;
+      if (u >= 256) continue;
+      const gy = (GP[u] * lv) >> 8;
+      const row = y * W;
+      for (let x = x0; x <= x1; x++) LB[row + x] += (GX[x] * gy) >> 8;
     }
   }
-  // the wall in the moonlight, brighter at the top, and the lamps' pools on it
+  // the wall in the moonlight, brighter at the top and a little toward the left, and the pools on it
   const gl = s.gl;
-  const pr = at3(POOLR, s.hv), pg = at3(POOLG, s.hv), pb = at3(POOLB, s.hv);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const p = y * W + x, o = p * 3;
-      const f = 256 - ((y * 150) >> 7) - ((x * 24) >> 6);
-      const L = (LB[p] * gl) >> 8;
-      FB[o] = ((10 * f) >> 8) + ((L * pr) >> 8);
-      FB[o + 1] = ((15 * f) >> 8) + ((L * pg) >> 8);
-      FB[o + 2] = ((31 * f) >> 8) + ((L * pb) >> 8);
+  const pr = (at3(POOLR, s.hv) * gl) >> 8, pg = (at3(POOLG, s.hv) * gl) >> 8, pb = (at3(POOLB, s.hv) * gl) >> 8;
+  for (let y = 0, p = 0; y < H; y++) {
+    const r = WY[y * 3], g = WY[y * 3 + 1], b = WY[y * 3 + 2];
+    for (let x = 0; x < W; x++, p++) {
+      const o = p * 3, L = LB[p];
+      FB[o] = r - WX[x * 3] + ((L * pr) >> 8);
+      FB[o + 1] = g - WX[x * 3 + 1] + ((L * pg) >> 8);
+      FB[o + 2] = b - WX[x * 3 + 2] + ((L * pb) >> 8);
     }
+  }
   for (let i = 0; i < NB; i++) if (s.BA[i]) bubble(s, i);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const o = (y * W + x) * 3;
+  for (let y = 0, o = 0; y < H; y++)
+    for (let x = 0; x < W; x++, o += 3) {
       const r = FB[o], g = FB[o + 1], b = FB[o + 2];
       display.setPixel(x, y, TM[r > 1023 ? 1023 : r], TM[g > 1023 ? 1023 : g], TM[b > 1023 ? 1023 : b]);
     }
