@@ -50,13 +50,10 @@ const TICK_US = 33333;       // the plate is stepped at 30 Hz
 const PREWARM = 2250;        // 75 s of ticks before the first frame
 const BANDH = [64, 44, 32, 25, 20];
 const QMAX = 2048;
-// a level's hue, of 1536: back and forth between jade (150 degrees) and rose (340) through
-// azure, indigo and violet, never through the yellows and oranges that go brown when dim;
-// the founders sit at azure
-const levelHue = (n) => {
-  const m = (n + 3) % 20;
-  return 640 + (m <= 10 ? m : 20 - m) * 81;
-};
+// lineage hues, of 1536, stay between jade (131 degrees) and rose (347), folded back at
+// either end, so no lineage takes the yellows and oranges that go brown when dim
+const HUE_LO = 560;
+const HUE_HI = 1480;
 const THB = 22000;           // the plain colonisation threshold
 const VIEW_FRONT = 34;       // the highest colony sits this far down the panel
 
@@ -143,7 +140,7 @@ function newState() {
     ready: false, rs: 1, acc: 0, T: 0,
     OWN: new Uint8Array(W * RW), AGE: new Uint8Array(W * RW), NZ: new Uint8Array(W * RW), BT: new Uint8Array(W * RW),
     CAND: new Uint8Array(W * RW), PR: new Uint16Array(W * RW), EMP: new Int32Array(RW),
-    RES: new Int32Array(256), OFF: new Int32Array(256), HUE: new Int32Array(256),
+    RES: new Int32Array(256), HUE: new Int32Array(256),
     SAT: new Int32Array(256), VAL: new Int32Array(256), CNT: new Int32Array(256),
     LR: new Int32Array(256), LG: new Int32Array(256), LB: new Int32Array(256),
     QI: new Int32Array(QMAX), QY: new Int32Array(QMAX), QL: new Int32Array(QMAX), QM: new Int32Array(QMAX),
@@ -191,12 +188,16 @@ function newLin(s, parent, dres) {
   if (!id) return parent;
   s.next = id;
   s.RES[id] = s.RES[parent] + dres;
-  let off = s.OFF[parent] + ((((rnd(s) >>> 24) - 128) * (dres ? 150 : 60)) >> 7);
-  off = off < -90 ? -90 : off > 90 ? 90 : off;
-  s.OFF[id] = off;
-  s.HUE[id] = levelHue(s.RES[id]) + off;
-  s.SAT[id] = 150 + ((rnd(s) >>> 24) & 31);
-  s.VAL[id] = 226 + ((s.RES[id] * 7) & 15) + ((s.OFF[id] & 7) << 1);
+  // a mutant's hue jumps 37 to 98 degrees from its parent's, either way
+  const a = rnd(s);
+  const mag = 160 + (((a >>> 24) * 260) >> 8);
+  let h = s.HUE[parent] + (a & 0x10000 ? -mag : mag);
+  if (h < HUE_LO) h = 2 * HUE_LO - h;
+  if (h > HUE_HI) h = 2 * HUE_HI - h;
+  s.HUE[id] = h;
+  const b = rnd(s);
+  s.SAT[id] = 150 + (((b >>> 24) * 80) >> 8);
+  s.VAL[id] = 222 + ((b >>> 16) & 31);
   paint(s, id);
   return id;
 }
@@ -208,13 +209,12 @@ function first(s) {
   s.VT = -100 << 8;
   s.LT = (s.VT >> 8) - 96;
   for (let wy = s.LT; wy < s.LT + RW; wy++) newRow(s, wy);
-  // four founders across the bottom of the plate, each a colour near ice blue
+  // four founders across the bottom of the plate, each a colour near azure
   const fid = [0, 0, 0, 0];
   for (let f = 0; f < 4; f++) {
     const id = f + 1;
     s.RES[id] = 0;
-    s.OFF[id] = (((rnd(s) >>> 24) - 128) * 80) >> 7;
-    s.HUE[id] = levelHue(0) + s.OFF[id];
+    s.HUE[id] = 760 + (((rnd(s) >>> 24) * 160) >> 8);
     s.SAT[id] = 140 + ((rnd(s) >>> 24) & 31);
     s.VAL[id] = 232;
     paint(s, id);
