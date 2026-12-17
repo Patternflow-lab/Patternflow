@@ -541,14 +541,14 @@ function tick(s) {
   const FM = s.FM;
   for (let cy = 0; cy < FH && (s.T & 1) === 0; cy++) {
     const wd = sinF(s.T * 13 + cy * 3000) >> 8;
-    const dk = cy < 5 ? 40 : 6;
+    const dk = cy < 9 ? 3 + (9 - cy) * 5 : 3;
     for (let cx = 0; cx < FW; cx++) {
       const i = cy * FW + cx;
       let v = FM[i];
       const dn = cy < FH - 1 ? FM[i + FW] : 0;
       const lf = cx > 0 ? FM[i - 1] : v, rt = cx < FW - 1 ? FM[i + 1] : v;
       v += ((dn - v) * 12) >> 8;
-      v += ((lf + rt - 2 * v) * 20) >> 8;
+      v += ((lf + rt - 2 * v) * 8) >> 8;
       v += (((wd > 0 ? lf : rt) - v) * (wd > 0 ? wd : -wd)) >> 8;
       v -= (v * dk) >> 10;
       FM[i] = v;
@@ -1083,7 +1083,7 @@ export function draw(display, params) {
       fv = 256;
     }
     if (!s.LROW[c0]) continue;
-    let fr = lit(128, s.LR[y]) + (s.AR[y] >> 1), fg = lit(126, s.LG[y]) + (s.AG[y] >> 1), fb = lit(122, s.LB[y]) + (s.AB[y] >> 1);
+    let fr = lit(158, s.LR[y]) + (s.AR[y] >> 1), fg = lit(154, s.LG[y]) + (s.AG[y] >> 1), fb = lit(148, s.LB[y]) + (s.AB[y] >> 1);
     if (fr > 255) fr = 255;
     if (fg > 255) fg = 255;
     if (fb > 255) fb = 255;
@@ -1101,7 +1101,7 @@ export function draw(display, params) {
       const b = FM[i + FW] + (((FM[i + FW + 1] - FM[i + FW]) * fu) >> 8);
       let d = (a + (((b - a) * fv) >> 8)) >> 13;
       if (d < 4) continue;
-      if (d > 220) d = 220;
+      if (d > 160) d = 160;
       const o = (y * W + x) * 3;
       blend(FB, o, fr, fg, fb, d);
       blend(FB, o + 3, fr, fg, fb, d);

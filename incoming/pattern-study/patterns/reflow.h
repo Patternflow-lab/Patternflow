@@ -537,7 +537,7 @@ static void tick() {
   // the fumes rise, swing in the draught and thin out
   for (int32_t cy = 0; cy < FH && (T & 1) == 0; cy++) {
     const int32_t wd = sinF(T * 13 + cy * 3000) >> 8;
-    const int32_t dk = cy < 5 ? 40 : 6;
+    const int32_t dk = cy < 9 ? 3 + (9 - cy) * 5 : 3;
     const int32_t aw = wd > 0 ? wd : -wd;
     for (int32_t cx = 0; cx < FW; cx++) {
       const int32_t i = cy * FW + cx;
@@ -545,7 +545,7 @@ static void tick() {
       const int32_t dn = cy < FH - 1 ? FM[i + FW] : 0;
       const int32_t lf = cx > 0 ? FM[i - 1] : v, rt = cx < FW - 1 ? FM[i + 1] : v;
       v += ((dn - v) * 12) >> 8;
-      v += ((lf + rt - 2 * v) * 20) >> 8;
+      v += ((lf + rt - 2 * v) * 8) >> 8;
       v += (((wd > 0 ? lf : rt) - v) * aw) >> 8;
       v -= (v * dk) >> 10;
       FM[i] = v;
@@ -1066,7 +1066,7 @@ void draw() {
       fy = 256;
     }
     if (!LROW[c0]) continue;
-    int32_t fr = lit(128, LR[y]) + (AR[y] >> 1), fg = lit(126, LG[y]) + (AG[y] >> 1), fb = lit(122, LB[y]) + (AB[y] >> 1);
+    int32_t fr = lit(158, LR[y]) + (AR[y] >> 1), fg = lit(154, LG[y]) + (AG[y] >> 1), fb = lit(148, LB[y]) + (AB[y] >> 1);
     if (fr > 255) fr = 255;
     if (fg > 255) fg = 255;
     if (fb > 255) fb = 255;
@@ -1084,7 +1084,7 @@ void draw() {
       const int32_t b = FM[i + FW] + (((FM[i + FW + 1] - FM[i + FW]) * fu) >> 8);
       int32_t d = (a + (((b - a) * fy) >> 8)) >> 13;
       if (d < 4) continue;
-      if (d > 220) d = 220;
+      if (d > 160) d = 160;
       const int32_t o = (y * W + x) * 3;
       blend(o, fr, fg, fb, d);
       blend(o + 3, fr, fg, fb, d);
