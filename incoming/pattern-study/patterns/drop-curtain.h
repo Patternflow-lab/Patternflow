@@ -71,6 +71,7 @@ static int32_t DR[NA + 1];
 static int32_t wh[W], wv[W], foam[W], mist[W];
 static int32_t whS[W], foamS[W], mistS[W];
 static int32_t CX[W * 3];
+static int32_t BM[H];
 static int32_t lampL[3], lampR[3];
 
 static int init = 0;
@@ -520,6 +521,11 @@ void draw() {
   const int32_t E = sh < 256 ? sh : 256 + (sh - 256) * 3;
   const bool strobe = E < 256;
   const int32_t ph = strobe ? 0 : fr;
+  const int32_t yA = 29 + ((61 * aim) >> 8);
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t d = y - yA, ad = d < 0 ? -d : d;
+    BM[y] = ad < 7 ? (7 - ad) * (7 - ad) * 3 : 0;
+  }
   for (int32_t x = 0; x < W; x++) {
     const int32_t hb = x * NA;
     const int32_t cr = CX[x * 3], cg = CX[x * 3 + 1], cb = CX[x * 3 + 2];
@@ -562,8 +568,8 @@ void draw() {
             if (yy < 0) continue;
             const int32_t xx = x + ((du + ((dx - du) * ((yy << 8) - qu)) / dq + 32768) >> 16);
             if (xx < 0 || xx >= W) continue;
-            const int32_t l = (((LR[yy] * kf) >> 8) * 200) >> 8;
-            add((yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+            const int32_t l = (((LR[yy] * kf) >> 8) * 200) >> 8, bm = (BM[yy] * kf) >> 8;
+            add((yy * W + xx) * 3, ((cr * l) >> 8) + bm, ((cg * l) >> 8) + bm, ((cb * l) >> 8) + bm);
           }
           from = y + 1;
           f0 = 0;
@@ -577,8 +583,8 @@ void draw() {
           const int32_t f = df ? f0 + (150 * (df - (y - yy))) / df : f0;
           const int32_t xx = x + ((dx + ((dx1 - dx) * (yq - (yy << 8))) / vq + 32768) >> 16);
           if (xx < 0 || xx >= W) continue;
-          const int32_t l = (((LR[yy] * kf) >> 8) * f) >> 8;
-          add((yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+          const int32_t l = (((LR[yy] * kf) >> 8) * f) >> 8, bm = (((BM[yy] * kf) >> 8) * f) >> 8;
+          add((yy * W + xx) * 3, ((cr * l) >> 8) + bm, ((cg * l) >> 8) + bm, ((cb * l) >> 8) + bm);
         }
         if (!down && y < YB) {
           const int32_t g2 = k == 3 ? 70 : 22 + (int32_t)((hj >> 8) & 31);

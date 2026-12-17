@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Aim=-1..1, Valves=0..4, Wind=-1..1, Shutter=-1..1
 //
-// Knob 1: Aim. The height at which a printed picture reads true. At -1 just under the valves, so every picture leaves the bar at its own shape and is pulled ever longer all the way down; in the middle, the opening, halfway down; at 1 just over the basin, so a picture leaves the bar as a thin squeezed band that opens out as it falls and comes right only as it lands.
+// Knob 1: Aim. The height at which a printed picture reads true, where a flat beam from a side lamp crosses the curtain so the picture brightens there. At -1 just under the valves, so every picture leaves the bar at its own shape and is pulled ever longer all the way down; in the middle, the opening, halfway down; at 1 just over the basin, so a picture leaves the bar as a thin squeezed band that opens out as it falls and comes right only as it lands.
 // Knob 2: Valves. How many valves the bar holds: 8 heavy jets at 0, 16 at 1, 21 at 2 (the opening), 32 fine threads at 3 and 64 at 4, where the water falls as one sheet and the pictures are smooth.
 // Knob 3: Wind. Still air in the middle. Toward either end a wind from that side grows and gusts, so the curtain bows out by up to 18 LED at the basin, pictures lean and each jet sways on its own.
 // Knob 4: Shutter. How long the light is held on the falling water. At -1 the lamps are a strobe that flashes as each row of valves opens, so the falling water stands still as beads, a held valve's jet a column of beads drawing apart as they speed up; toward the middle each flash grows a tail, and from the middle on the light is steady, jets run unbroken and single drops draw streaks that grow with their speed, a quarter of the curtain long at 1.
@@ -23,7 +23,8 @@
 // at its own shape and arrive pulled out to three times its height. The controller instead
 // lets the rows go at the pace that brings them to the Aim height evenly spaced at the same
 // moment: the bottom row first, the next ones faster and faster. So a ring is flat when it
-// leaves the bar, round as it passes the Aim height and a tall oval as it lands.
+// leaves the bar, round as it passes the Aim height and a tall oval as it lands. A side lamp
+// lights a band of the curtain at that height, and the pictures flare as they cross it.
 //
 // The program never repeats. It runs in sections: pictures of drops in clear air, pictures cut
 // as holes out of a full sheet, and sweeps where the open valve runs along the bar so the water
@@ -156,6 +157,7 @@ function newState() {
     fog: 280,
     lampL: new Int32Array(3), lampR: new Int32Array(3), lxL: 16, lxR: 47,
     CX: new Int32Array(W * 3),
+    BM: new Int32Array(H),        // the side beam's light by row
     // knobs, as the tick reads them
     aim: 128, nv: 2, wk3: 256, sh: 256,
     acc16: new Uint16Array(W * H * 3),
@@ -515,6 +517,14 @@ export function draw(display, params) {
   const E = s.sh < 256 ? s.sh : 256 + (s.sh - 256) * 3;
   const strobe = E < 256;
   const ph = strobe ? 0 : fr;
+  // a side lamp throws a flat beam across the curtain at the Aim height of a middling picture,
+  // so a picture brightens as it passes the height where it reads true
+  const yA = 29 + ((61 * s.aim) >> 8);
+  const BM = s.BM;
+  for (let y = 0; y < H; y++) {
+    const d = y - yA, ad = d < 0 ? -d : d;
+    BM[y] = ad < 7 ? (7 - ad) * (7 - ad) * 3 : 0;
+  }
   const hist = s.hist;
   for (let x = 0; x < W; x++) {
     const hb = x * NA;
@@ -558,8 +568,8 @@ export function draw(display, params) {
             if (yy < 0) continue;
             const xx = x + ((du + (((dx - du) * ((yy << 8) - qu)) / dq | 0) + 32768) >> 16);
             if (xx < 0 || xx >= W) continue;
-            const l = (((LR[yy] * kf) >> 8) * 200) >> 8;
-            add(A, (yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+            const l = (((LR[yy] * kf) >> 8) * 200) >> 8, bm = (BM[yy] * kf) >> 8;
+            add(A, (yy * W + xx) * 3, ((cr * l) >> 8) + bm, ((cg * l) >> 8) + bm, ((cb * l) >> 8) + bm);
           }
           from = y + 1;
           f0 = 0;
@@ -576,8 +586,8 @@ export function draw(display, params) {
           const f = df ? f0 + ((150 * (df - (y - yy))) / df | 0) : f0;
           const xx = x + ((dx + (((dx1 - dx) * (yq - (yy << 8))) / vq | 0) + 32768) >> 16);
           if (xx < 0 || xx >= W) continue;
-          const l = (((LR[yy] * kf) >> 8) * f) >> 8;
-          add(A, (yy * W + xx) * 3, (cr * l) >> 8, (cg * l) >> 8, (cb * l) >> 8);
+          const l = (((LR[yy] * kf) >> 8) * f) >> 8, bm = (((BM[yy] * kf) >> 8) * f) >> 8;
+          add(A, (yy * W + xx) * 3, ((cr * l) >> 8) + bm, ((cg * l) >> 8) + bm, ((cb * l) >> 8) + bm);
         }
         // the leading drop of a jet, or a single drop, carries a white glint
         if (!down && y < YB) {
