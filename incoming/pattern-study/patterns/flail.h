@@ -94,6 +94,7 @@ float taperK = 0.06f;
 static int16_t SN[4096];
 static int32_t SH[17 * 33];
 static int32_t HL[H];
+static int32_t AS[33];
 
 static uint8_t* BG = nullptr;  // the lot behind the tubes, from PFMem
 static uint8_t* FB = nullptr;  // the frame
@@ -105,7 +106,8 @@ static uint32_t rs = 1;
 static int32_t T = 0;
 static int32_t n = 3, thc = 5461, tp = 0;
 static int32_t segL[2] = {0, 0};
-static int32_t row[NT], bx[NT], col[NT];
+static int32_t row[NT], bx[NT], col[NT], c2[NT];
+static int32_t TW[NT], TV[NT], TT[NT], TG[NT], TGT[NT];
 static int32_t A[NT * N], V[NT * N], P[NT * N], TH[NT * N], X[NT * N], Y[NT * N];
 static uint8_t K[NT * N];
 static int32_t PF[NT * N];
@@ -171,6 +173,12 @@ static void consts() {
       const int32_t g = (gloss * pq * pq) >> 8;
       SH[pq * 33 + si] = l | (g << 8);
     }
+  }
+  for (int32_t si = 0; si <= 32; si++) {
+    const int32_t u = si < 16 ? 16 - si : si - 16;
+    int32_t a = 0;
+    while (a < 1024 && SN[a] * 16 < u * 16384) a++;
+    AS[si] = si < 16 ? -a * 16 : a * 16;
   }
   for (int32_t y = 0; y < H; y++) HL[y] = 196 + ((y * 60) >> 7);
 }
@@ -311,6 +319,11 @@ static void tube(int32_t t) {
   if (rndi(10) == 0) FT[t] = rndi(1201) - 600;
   FX[t] += ((FT[t] - FX[t]) * 24) >> 8;
   const int32_t top = P[b + N - 1];
+  if (rndi(180) == 0) TT[t] = rndi(545) - 272;
+  TV[t] += ((TT[t] - TV[t]) * 6) >> 8;
+  TW[t] = (TW[t] + ((TV[t] * top) >> 12)) & 65535;
+  if (rndi(240) == 0) TGT[t] = rndi(3601) - 1800;
+  TG[t] += ((TGT[t] - TG[t]) * 3) >> 8;
   int32_t th = 0;
   for (int32_t i = 1; i < N; i++) {
     const int32_t j = b + i;
@@ -407,6 +420,14 @@ void setup() {
   init = 0;
   accu = 0;
   T = 0;
+  bo = 0;
+  for (int32_t t = 0; t < NT; t++) {
+    TW[t] = 0;
+    TV[t] = 0;
+    TT[t] = 0;
+    TG[t] = 0;
+    TGT[t] = 0;
+  }
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -450,6 +471,7 @@ void update(float dt, const InputFrame& input) {
       col[t] = col[u];
       col[u] = c;
     }
+    for (int32_t t = 0; t < NT; t++) c2[t] = col[(t + 3) % NT];
     nbo = 4800 + rndi(6000);
     n = nn;
     lay();
@@ -487,7 +509,9 @@ static void segment(int32_t t, int32_t i, int32_t R) {
   if (by1 > H - 1) by1 = H - 1;
   if (bx0 > bx1 || by0 > by1) return;
   const int32_t pq = p >> 8;
-  const int32_t* c = COL[col[t]];
+  const int32_t* ca = COL[col[t]];
+  const int32_t* cb = COL[c2[t]];
+  const int32_t tw = (TW[t] + i * TG[t]) & 65535;
   const int32_t back = row[t];
   const bool seam = i % 3 == 0;
   for (int32_t y = by0; y <= by1; y++) {
@@ -517,7 +541,9 @@ static void segment(int32_t t, int32_t i, int32_t R) {
       const int32_t sh = SH[pq * 33 + si];
       int32_t l = sh & 255;
       int32_t g = sh >> 8;
-      if (seam && along < 180 && along > -180) {
+      const int32_t ph = (AS[si] + tw) & 65535;
+      const int32_t* c = ph < HALF ? ca : cb;
+      if (((ph + 1200) & 32767) < 2400 || (seam && along < 180 && along > -180)) {
         l = (l * 150) >> 8;
         g = 0;
       }

@@ -36,10 +36,13 @@
 // size. Every three to six minutes the power to the lot cuts out for a few seconds: every tube
 // falls at its blower, and when the power comes back they all climb up together.
 //
-// The light. Night, a dark lot, floodlights at the foot of each blower. The fabric is nylon in one
-// strong colour a tube; a full tube is round, lit from the front left with a gloss line down it,
-// an empty one is flat and dull. A seam rings the tube every third segment. The floods fall off
-// with height, and the tubes on the back row stand in a little haze.
+// The light. Night, a dark lot, floodlights at the foot of each blower. A tube is sewn from two
+// lengths of nylon, each a strong colour, with a seam down either side between them. It spins
+// slowly on its blower, a turn every few seconds at most, one way and then the other, and twists
+// along its length, so the seams wind up it and the colour that faces the lot keeps changing. A
+// full tube is round, lit from the front left with a gloss line down it, an empty one is flat and
+// dull. A seam rings the tube every third segment. The floods fall off with height, and the tubes
+// on the back row stand in a little haze.
 //
 // The device twin, flail.h, draws the same frames: every number is an integer, the sine table and
 // the shading tables are built from integers, the clock counts 60 ticks a second and the one
@@ -137,6 +140,14 @@ const SH = new Int32Array(17 * 33);
     }
   }
 }
+// where each of the 33 places across a tube sits round it, in the fine angle: 0 faces the eye
+const AS = new Int32Array(33);
+for (let si = 0; si <= 32; si++) {
+  const u = si < 16 ? 16 - si : si - 16;
+  let a = 0;
+  while (a < 1024 && SN[a] * 16 < u * 16384) a++;
+  AS[si] = si < 16 ? -a * 16 : a * 16;
+}
 // the floods fall off with height
 const HL = new Int32Array(H);
 for (let y = 0; y < H; y++) HL[y] = 196 + ((y * 60) >> 7);
@@ -162,6 +173,8 @@ function newState() {
     FL: new Int32Array(NT), DT: new Int32Array(NT), DD: new Int32Array(NT),
     FX: new Int32Array(NT), FT: new Int32Array(NT), PH: new Int32Array(NT),
     LN: new Int32Array(NT), RT: new Int32Array(NT), RO: new Uint8Array(NT), HP: new Int32Array(NT),
+    c2: new Int32Array(NT), TW: new Int32Array(NT), TV: new Int32Array(NT), TT: new Int32Array(NT),
+    TG: new Int32Array(NT), TGT: new Int32Array(NT),
     bo: 0, nbo: 0,
     RS: new Int32Array(N), LOAD: new Int32Array(N), RF: new Int32Array(N),
     BG: new Uint8Array(W * H * 3), FB: new Uint8Array(W * H * 3), DB: new Uint8Array(W * H),
@@ -304,6 +317,12 @@ function tube(s, t) {
   if (rndi(s, 10) === 0) s.FT[t] = rndi(s, 1201) - 600;
   s.FX[t] += ((s.FT[t] - s.FX[t]) * 24) >> 8;
   const top = P[b + N - 1];
+  // the tube spins slowly on its blower, one way and the other, and twists along its length
+  if (rndi(s, 180) === 0) s.TT[t] = rndi(s, 545) - 272;
+  s.TV[t] += ((s.TT[t] - s.TV[t]) * 6) >> 8;
+  s.TW[t] = (s.TW[t] + ((s.TV[t] * top) >> 12)) & 65535;
+  if (rndi(s, 240) === 0) s.TGT[t] = rndi(s, 3601) - 1800;
+  s.TG[t] += ((s.TGT[t] - s.TG[t]) * 3) >> 8;
   // the joints
   let th = 0;
   for (let i = 1; i < N; i++) {
@@ -440,6 +459,7 @@ export function update(dt, input, params) {
       s.col[t] = s.col[u];
       s.col[u] = c;
     }
+    for (let t = 0; t < NT; t++) s.c2[t] = s.col[(t + 3) % NT];
     s.nbo = 4800 + rndi(s, 6000);
     s.n = n;
     lay(s);
@@ -482,7 +502,8 @@ function segment(s, t, i, R) {
   if (by1 > H - 1) by1 = H - 1;
   if (bx0 > bx1 || by0 > by1) return;
   const pq = p >> 8;
-  const c = COL[s.col[t]];
+  const ca = COL[s.col[t]], cb = COL[s.c2[t]];
+  const tw = (s.TW[t] + i * s.TG[t]) & 65535;
   const back = s.row[t];
   const seam = i % 3 === 0;
   const FB = s.FB, DB = s.DB;
@@ -511,7 +532,10 @@ function segment(s, t, i, R) {
       const sh = SH[pq * 33 + si];
       let l = sh & 255;
       let g = sh >> 8;
-      if (seam && along < 180 && along > -180) {
+      // the two panels the tube is sewn from, and the seams down it between them
+      const ph = (AS[si] + tw) & 65535;
+      const c = ph < HALF ? ca : cb;
+      if (((ph + 1200) & 32767) < 2400 || (seam && along < 180 && along > -180)) {
         l = (l * 150) >> 8;
         g = 0;
       }
