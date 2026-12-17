@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Teeming
 // Family:  foundry
-// Idea:    Two sand flasks stand one above the other, cut away so the hollow casting tree inside each shows: a cup on top, a sprue down the middle and the parts hung off it on short gates. A ladle pours into the upper flask and the metal fills its tree from the bottom up. The level climbs the sprue as one bright line, and wherever it reaches a gate set high on a part it stalls while the metal spills over and falls into the hollow below, then climbs on. Meanwhile the lower flask, poured the round before, cools and has its sand knocked away until its tree stands bare. When the upper cup brims the ladle tips back, the bare tree drops out through the grate, and the stack steps down a flask.
+// Idea:    Two sand flasks stand one above the other, cut away so the hollow casting tree inside each shows: a cup on top, a sprue down the middle and the parts hung off it on short gates, or for a few parts a runner bar with the parts in a row. A ladle pours iron, bronze or aluminium into the upper flask and the metal fills its tree from the bottom up. The level climbs the sprue as one bright line, and wherever it reaches a gate set high on a part it stalls while the metal spills over and falls into the hollow below, then climbs on. Meanwhile the lower flask, poured the round before, cools and has its sand knocked away until its tree stands bare. When the upper cup brims the ladle tips back, the bare tree drops onto the board, and the stack comes down over it.
 // Author:  patternflow-lab
 // Date:    2026-12-17
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,13 +12,13 @@
 // @knobs Gate=-1..1, Cavities=0..4, Pour=-1..1, Damp=-1..1
 //
 // Knob 1: Gate. Where each part's gate meets it. At -1 the gates sit at the bottom of the parts, which fill with the sprue as one rising level. At 1 they sit at the top, so the level climbs the sprue to each gate, stops, and the metal falls into the part in a bright jet that splashes until the part is full to the gate. Both flasks are remade, and the upper one is poured again to where it was.
-// Knob 2: Cavities. How many parts hang on each tree: 1, 2, 3 at the opening, 4 or 6. Fewer parts are bigger. Both flasks are remade.
+// Knob 2: Cavities. How many parts hang on each tree: about 1, 2, 3 at the opening, 4 or 6, one more or one fewer from flask to flask. Fewer parts are bigger, and three or fewer sometimes stand in a row on a runner bar fed by risers. Both flasks are remade.
 // Knob 3: Pour. How fast the ladle pours. At -1 a thin stream takes most of a minute, and the first parts have gone dark red before the last one fills. At 1 a thick stream fills the tree in a few seconds, throws more sparks, and overruns the cup when it brims, so a glowing flash spreads over the top of the flask.
-// Knob 4: Damp. How wet the sand is. Dry sand is pale and quiet. Wet sand is darker, the gas it gives off burns in little flames along the top of each flask over the hot metal, the stream spits, and gas holes are left in the tops of the parts.
+// Knob 4: Damp. How wet the sand is. Dry sand is pale and quiet and falls away grain by grain. Wet sand is darker and steams: wisps rise from the cup and the vents while the upper flask is poured, and off the lower one as it is knocked out, in clumps. The gas it gives off burns in little flames at the vent mouths, the stream spits, the rind of sand by the metal burns black, and gas holes are left in the tops of the parts.
 //
-// The picture. Dark foundry air at the top, where a hand ladle on its shank tilts further as it empties and pours a white stream into the upper cup. Under the level the metal goes from white to yellow, orange and red as it ages, the thin gates and edges first and the thick middles of the parts last. The sand is rammed brown, darker where it is wet, and the hollows not yet reached are black. In the lower flask the steel sides lift off and the sand falls away top first in crumbs. Below the lower flask is the grate the bare trees drop through.
+// The picture. Dark foundry air at the top, where a hand ladle on its shank tilts further as it empties and pours a stream into the upper cup, white for iron, yellow for bronze, orange for aluminium. Under the level the metal goes from white to yellow, orange and red as it ages, the thin gates and edges first and the thick middles of the parts last, and goes cold grey, dull bronze or silver; aluminium cools fastest. The sand next to it glows while it is hot and is burnt dark after. Each flask is rammed with one of four sands, black green sand, pale silica, olivine or red, at its own shade, and the hollows not yet reached are black. In the lower flask the steel sides lift off and the sand falls away top first in crumbs. The bare tree lies on the board while the stack comes down over it.
 //
-// The device twin, teeming.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and the one random generator is a xorshift seeded from two 32-bit draws.
+// The device twin, teeming.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds, the flasks' random generator is a xorshift seeded from two 32-bit draws and the steam's is a second one from a fixed seed.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
@@ -41,7 +41,7 @@ const RK = [0, 6554, 14418, 24904, 36045, 47186, 57672, 65536];
 const RC = [
   [[34, 31, 30], [60, 12, 8], [128, 18, 5], [205, 44, 5], [246, 104, 12], [255, 172, 42], [255, 226, 124], [255, 250, 218]],
   [[88, 56, 28], [96, 30, 10], [150, 30, 6], [215, 62, 8], [250, 120, 16], [255, 182, 54], [255, 212, 108], [255, 230, 156]],
-  [[104, 110, 120], [104, 84, 84], [118, 46, 34], [150, 36, 18], [188, 50, 18], [214, 74, 24], [230, 102, 36], [240, 132, 56]],
+  [[76, 74, 72], [96, 66, 58], [118, 46, 34], [150, 36, 18], [188, 50, 18], [214, 74, 24], [230, 102, 36], [240, 132, 56]],
 ];
 const HOT = [255, 236, 170, 12, 255, 210, 112, 9, 246, 150, 84, 8]; // each metal's stream, and how far its blue flickers
 const SPK = [256, 96, 16]; // how much each throws sparks
@@ -491,6 +491,8 @@ function tick(s) {
           if (!s.own[i] || s.tf[i] === EMPTY) continue;
           const k = cool(s, i, s.mtB, m9), q = ((ly + FL) * W + x) * 3;
           let r = COL[cb + k * 3], g = COL[cb + k * 3 + 1], bl = COL[cb + k * 3 + 2];
+          const sh = 256 - (((80 - s.dist[i] * 10) * k) >> 8);
+          r = (r * sh) >> 8; g = (g * sh) >> 8; bl = (bl * sh) >> 8;
           if (s.hole[i] && s.hole[i] <= holeT && k > 6) { r >>= 2; g >>= 2; bl >>= 2; }
           pile[q] = r; pile[q + 1] = g; pile[q + 2] = bl;
         }
@@ -639,6 +641,9 @@ function flask(s, o, yo, clock, kb, mf, heat, f) {
       } else if (tf[i] !== EMPTY) {
         const k = cool(s, i, clock, m9);
         let r = COL[cb + k * 3], g = COL[cb + k * 3 + 1], b = COL[cb + k * 3 + 2];
+        // cold metal shaded darker at its edges than in its thick middle, so a part reads as solid
+        const sh = 256 - (((80 - s.dist[i] * 10) * k) >> 8);
+        r = (r * sh) >> 8; g = (g * sh) >> 8; b = (b * sh) >> 8;
         if (s.hole[i] && s.hole[i] <= holeT && k > 6) { r >>= 2; g >>= 2; b >>= 2; }
         if (k < 160) heat[x] += 160 - k;
         if (mf) { put(buf, x, sy + mf - 1, r, g, b); continue; }
