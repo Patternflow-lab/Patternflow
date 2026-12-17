@@ -48,17 +48,24 @@ for (let r = 0; r < 128; r++) for (let d = r * r; d < (r + 1) * (r + 1) && d < 1
 // the sun's glow by a quarter of the squared distance in LED
 const GLW = new Int32Array(1024);
 for (let k = 0; k < 1024; k++) GLW[k] = Math.floor((256 * 48) / (48 + k));
+// smoothstep, 1/256 in and out
+const SM = new Int32Array(256);
+for (let i = 0; i < 256; i++) SM[i] = (i * i * (768 - 2 * i)) >> 16;
 // the sky by row, clear and in the storm
-const SKC = new Int32Array(H * 3);
-const SKS = new Int32Array(H * 3);
+const SKC = new Int32Array(H * 3);   // clear, the sun low
+const SKD = new Int32Array(H * 3);   // clear, the sun high
+const SKS = new Int32Array(H * 3);   // the storm
 for (let y = 0; y < H; y++) {
   const yy = y < GY ? y : GY - 1;
   const t = Math.floor((yy * 256) / (GY - 1));
   const t2 = (t * t) >> 8;
   const t4 = (t2 * t2) >> 8;
-  SKC[y * 3] = 5 + ((30 * t2) >> 8) + ((96 * t4) >> 8);
-  SKC[y * 3 + 1] = 7 + ((22 * t2) >> 8) + ((44 * t4) >> 8);
-  SKC[y * 3 + 2] = 24 + ((34 * t2) >> 8) + ((4 * t4) >> 8);
+  SKC[y * 3] = 20 + ((30 * t2) >> 8) + ((96 * t4) >> 8);
+  SKC[y * 3 + 1] = 24 + ((22 * t2) >> 8) + ((44 * t4) >> 8);
+  SKC[y * 3 + 2] = 56 + ((34 * t2) >> 8) + ((4 * t4) >> 8);
+  SKD[y * 3] = 40 + ((40 * t) >> 8) + ((60 * t4) >> 8);
+  SKD[y * 3 + 1] = 58 + ((40 * t) >> 8) + ((55 * t4) >> 8);
+  SKD[y * 3 + 2] = 96 + ((30 * t) >> 8) + ((40 * t4) >> 8);
   SKS[y * 3] = 34 + ((26 * t) >> 8);
   SKS[y * 3 + 1] = 35 + ((26 * t) >> 8);
   SKS[y * 3 + 2] = 46 + ((24 * t) >> 8);
@@ -101,7 +108,8 @@ function newState() {
     hb: 0, ntI: 2, nt: 3, iceMax: 160, tw: 0,
     hbQ: 99, twQ: 99, ntQ: 99,
     // weather
-    phase: 0, left: 0, wet: 0, sun: 256, sx: 32 << 8, sy: 104 << 8, lvl: 0, calm: 0,
+    phase: 0, left: 0, wet: 0, sun: 256, am: 0, sx: 32 << 8, sy: 104 << 8, lvl: 0, calm: 0,
+    dk: 0, cth: 116, el: 0, dh: 256, dA0: 26, dA1: 26, dw0: 128, dw1: 128, wm: 128, dp: 0, dr: 256, cl1: 0, cl2: 0, NZ: new Int32Array(W),
     wbuf: new Int32Array(64),
     // the stand
     n: 0,
@@ -514,19 +522,50 @@ function weather(s) {
   if (s.left <= 0) {
     s.phase ^= 1;
     s.left = s.phase ? (50 + rn(s, 40)) * 30 : (40 + rn(s, 30)) * 30;
+    // each storm has its own deck, darker or paler than the last
+    if (s.phase) s.dk = (s.dk + 32 + rn(s, 33)) % 97;
+    // and each clear spell its own amount of broken cloud
+    else s.cth = 80 + rn(s, 91);
   }
   const tg = s.phase ? 256 : 0;
   if (s.wet < tg) s.wet++;
   else if (s.wet > tg) s.wet--;
   s.sun = 256 - s.wet;
   const T = s.T;
-  // the sun slides along the far woods, once in 97 s
-  s.sx = (32 << 8) + ((SIN[Math.floor(((T % 2910) * 1024) / 2910)] * 22) >> 6);
-  s.sy = (103 << 8) + ((SIN[Math.floor(((T % 1730) * 1024) / 1730)] * 3) >> 6);
+  // a day in 245 to 300 s: the sun rises at the left, crosses high, sets at the right, and
+  // goes back under the far woods for a blue hour of about 35 s. Each day has its own noon
+  // height, breadth of arc, colour and length, settled at sunset; the arc and the colour turn
+  // into the new day's through the blue hour.
+  const was = s.dp >> 8;
+  s.dp += s.dr;
+  if (s.dp >= 6750 << 8) s.dp -= 6750 << 8;
+  const ts = s.dp >> 8;
+  if (was < 5850 && ts >= 5850) {
+    s.dh = 190 + rn(s, 67);
+    s.dA0 = s.dA1;
+    s.dA1 = 16 + rn(s, 13);
+    s.dw0 = s.dw1;
+    s.dw1 = rn(s, 257);
+    s.dr = 192 + rn(s, 44);
+  }
+  const pn = ts < 5850 ? 256 : Math.trunc(((ts - 5850) * 256) / 900);
+  const A = s.dA0 + (((s.dA1 - s.dA0) * pn) >> 8);
+  s.wm = s.dw0 + (((s.dw1 - s.dw0) * pn) >> 8);
+  const di = ts < 5850 ? Math.floor((ts * 512) / 5850) : 512 + Math.floor(((ts - 5850) * 512) / 900);
+  const se = SIN[di];
+  s.el = se > 0 ? (se * s.dh) >> 14 : 0;
+  // morning or afternoon, +256 at sunrise to -256 at sunset
+  s.am = se > 0 ? SIN[(di + 256) & 1023] >> 6 : 0;
+  s.sx = (32 << 8) - ((SIN[(di + 256) & 1023] * A) >> 6);
+  s.sy = (108 << 8) - (se > 0 ? (se * 80 * s.dh) >> 14 : (se * 24) >> 6);
   // the wind: two slow swells and, in the storm, gusts; each tree feels it a little after the last
   let wd = (SIN[((T & 1023) * 7) & 1023] + (SIN[((T & 1023) * 3 + 300) & 1023] >> 1)) >> 6;
   wd = (wd * (48 + s.wet)) >> 8;
   s.wbuf[T & 63] = wd;
+  // the clouds go with the wind, the lower layer faster than the upper
+  const cv = 14 + ((wd < 0 ? -wd : wd) >> 4);
+  s.cl1 = (s.cl1 + cv) >>> 0;
+  s.cl2 = (s.cl2 + cv + (cv >> 1)) >>> 0;
   for (let t = 0; t < s.nt; t++) s.tE[t] = s.wbuf[(T - (s.tbx[t] >> 10)) & 63];
 }
 
@@ -541,10 +580,11 @@ function glaze(s) {
       // rain freezes on what it lands on: a level limb catches more than an upright one
       const c = cosA(s.ax[i]);
       const cf = 160 + (((c < 0 ? -c : c) * 96) >> 14);
-      f += (s.wet * cf) >> 10;
+      f += (s.wet * cf) >> 11;
     }
     if (s.sun > 0) {
-      f -= s.sun >> 5;
+      // a high sun thaws it fast, a low one hardly at all
+      f -= (s.sun * (16 + s.el)) >> 12;
       // the low sun warms the bark and the ice lets go in sheets
       if (s.grow[i] === 256 && f > 8192) {
         const pr = (s.sun * (f >> 8)) >> 11;
@@ -579,11 +619,14 @@ function glaze(s) {
     }
   }
   for (let t = 0; t < s.nt; t++) if (s.cool[t] > 0) s.cool[t]--;
-  // limbs grow back, each once the one it stands on is whole
-  for (let i = 0; i < n; i++) {
-    if (s.st[i] || s.grow[i] >= 256) continue;
-    const p = s.par[i];
-    if (p < 0 || (s.st[p] === 0 && s.grow[p] === 256)) s.grow[i] += 2 > 256 - s.grow[i] ? 256 - s.grow[i] : 2;
+  // limbs grow back slowly, each once the one it stands on is whole, so a tree that lost a
+  // big limb stands lopsided for a minute or two
+  if ((s.T & 1) === 0) {
+    for (let i = 0; i < n; i++) {
+      if (s.st[i] || s.grow[i] >= 256) continue;
+      const p = s.par[i];
+      if (p < 0 || (s.st[p] === 0 && s.grow[p] === 256)) s.grow[i]++;
+    }
   }
   for (let x = 0; x < W; x++) s.gl[x] -= (s.gl[x] + 127) >> 7;
 }
@@ -621,6 +664,17 @@ function first(s) {
     h = h < -3 ? -3 : h > 3 ? 3 : h;
     s.HZ[x] = GY - 6 + h - (hash(s.seed, x) & 1);
   }
+  s.dk = rn(s, 97);
+  s.cth = 80 + rn(s, 91);
+  s.dh = 190 + rn(s, 67);
+  s.dA1 = 16 + rn(s, 13);
+  s.dA0 = s.dA1;
+  s.dw1 = rn(s, 257);
+  s.dw0 = s.dw1;
+  s.dr = 192 + rn(s, 44);
+  s.dp = (hash(s.seed, 17) % 6750) << 8;
+  s.cl1 = (hash(s.seed, 11) & 0xfffff) << 8;
+  s.cl2 = (hash(s.seed, 13) & 0xfffff) << 8;
 }
 
 export function setup(params) {
@@ -657,7 +711,7 @@ export function update(dt, input, params) {
 // A limb into the frame's layers: wood, ice, and how bright the ice is. Each LED is measured
 // along the limb and across it, both stepping by a constant from one column to the next, so
 // beside the limb a test is two additions; only past the ends is a square root looked up.
-function capsule(s, LA, x0, y0, x1, y1, len4, rw, ro, fade) {
+function capsule(s, LA, x0, y0, x1, y1, len4, rw, ro, fade, ia) {
   const rw4 = rw >> 4;
   const ro4 = ro >> 4;
   let RR = ro4 + 8;                   // the reach of the test, 1/16 LED
@@ -676,6 +730,7 @@ function capsule(s, LA, x0, y0, x1, y1, len4, rw, ro, fade) {
   const CT = s.CT;
   const cW = rw4 * 32 > 255 ? 255 : rw4 * 32;
   const cO = ro4 * 32 > 255 ? 255 : ro4 * 32;
+  const fa = (fade * ia) >> 8;
   for (let d = 0; d <= RR; d++) {
     let cw = (rw4 + 8 - d) * 16;
     cw &= ~(cw >> 31);
@@ -685,7 +740,7 @@ function capsule(s, LA, x0, y0, x1, y1, len4, rw, ro, fade) {
     co &= ~(co >> 31);
     t = co - cO;
     co -= t & ~(t >> 31);
-    CT[d] = (((co * fade) >> 8) << 8) | ((cw * fade) >> 8);
+    CT[d] = (((co * fa) >> 8) << 8) | ((cw * fade) >> 8);
   }
   const ex = x1 - x0;
   const ey = y1 - y0;
@@ -755,40 +810,139 @@ function capsule(s, LA, x0, y0, x1, y1, len4, rw, ro, fade) {
 
 // One row of what lies behind the trees: the sky, the sun, the far woods and the ground, and
 // the light the glaze would carry at each LED of it. A frame refreshes every eighth row.
+// The cloud deck along one row, 0..255: a wide layer of cells 32 LED by 16 and a finer one
+// of 16 by 8, each a smooth blend of hashed corners, drifting at their own pace.
+function cloudRow(s, y) {
+  const NZ = s.NZ;
+  const iy = y >> 4;
+  const ty = SM[(y & 15) << 4];
+  const ky = (s.seed ^ Math.imul(iy, 0x632be5)) >>> 0;
+  const ky1 = (s.seed ^ Math.imul(iy + 1, 0x632be5)) >>> 0;
+  const iz = y >> 3;
+  const tz = SM[(y & 7) << 5];
+  const kz = (s.seed ^ Math.imul(iz, 0x2545f49) ^ 0x5bd1e995) >>> 0;
+  const kz1 = (s.seed ^ Math.imul(iz + 1, 0x2545f49) ^ 0x5bd1e995) >>> 0;
+  let ca = -1, a0 = 0, a1 = 0, b0 = 0, b1 = 0;
+  let cb = -1, c0 = 0, c1 = 0, d0 = 0, d1 = 0;
+  for (let x = 0; x < W; x++) {
+    const X = ((x << 8) + 128 + s.cl1) >>> 0;
+    const ix = X >>> 13;
+    if (ix !== ca) {
+      ca = ix;
+      a0 = hash(ix, ky) & 255;
+      a1 = hash(ix + 1, ky) & 255;
+      b0 = hash(ix, ky1) & 255;
+      b1 = hash(ix + 1, ky1) & 255;
+    }
+    const fx = SM[(X >>> 5) & 255];
+    const top = a0 + (((a1 - a0) * fx) >> 8);
+    const bot = b0 + (((b1 - b0) * fx) >> 8);
+    const n1 = top + (((bot - top) * ty) >> 8);
+    const Z = ((x << 8) + 128 + s.cl2) >>> 0;
+    const iw = Z >>> 12;
+    if (iw !== cb) {
+      cb = iw;
+      c0 = hash(iw, kz) & 255;
+      c1 = hash(iw + 1, kz) & 255;
+      d0 = hash(iw, kz1) & 255;
+      d1 = hash(iw + 1, kz1) & 255;
+    }
+    const fz = SM[(Z >>> 4) & 255];
+    const tp = c0 + (((c1 - c0) * fz) >> 8);
+    const bt = d0 + (((d1 - d0) * fz) >> 8);
+    const n2 = tp + (((bt - tp) * tz) >> 8);
+    let v = (n1 * 170 + n2 * 86) >> 8;
+    // pushed apart, so the deck comes in thick masses and thin gaps
+    v = 128 + (v - 128) * 2;
+    NZ[x] = SM[v < 0 ? 0 : v > 255 ? 255 : v];
+  }
+}
+
 function background(s, y) {
-  const sun = s.sun, wet = s.wet;
+  const sun = s.sun, wet = s.wet, el = s.el, eh = 256 - el;
   const BG = s.BG, IC = s.IC;
   const sx4 = s.sx >> 4;
   const sy4 = s.sy >> 4;
-  const br = (SKC[y * 3] * sun + SKS[y * 3] * wet) >> 8;
-  const bg = (SKC[y * 3 + 1] * sun + SKS[y * 3 + 1] * wet) >> 8;
-  const bb = (SKC[y * 3 + 2] * sun + SKS[y * 3 + 2] * wet) >> 8;
-  const gh = (SKC[(GY - 1) * 3] * sun + SKS[(GY - 1) * 3] * wet) >> 8;
-  const gg = (SKC[(GY - 1) * 3 + 1] * sun + SKS[(GY - 1) * 3 + 1] * wet) >> 8;
-  const gb = (SKC[(GY - 1) * 3 + 2] * sun + SKS[(GY - 1) * 3 + 2] * wet) >> 8;
+  const yy = y < GY ? y : GY - 1;
+  // the clear sky's row, between the low sun's dusk and the high sun's pale day
+  // tinted by the day: some warm, some cool
+  // and by the hour: a pale cool morning, a warm afternoon
+  const wm = s.wm;
+  const am = s.am;
+  const mo = am > 0 ? am : 0;
+  const pm = am < 0 ? -am : 0;
+  let kr = (((SKC[yy * 3] * eh + SKD[yy * 3] * el) >> 8) * (208 + ((wm * 96) >> 8))) >> 8;
+  let kg = (SKC[yy * 3 + 1] * eh + SKD[yy * 3 + 1] * el) >> 8;
+  let kb = (((SKC[yy * 3 + 2] * eh + SKD[yy * 3 + 2] * el) >> 8) * (304 - ((wm * 96) >> 8))) >> 8;
+  kr += (pm * 28 - mo * 6) >> 8;
+  kg += (pm * 14 + mo * 10) >> 8;
+  kb += (mo * 30 - pm * 24) >> 8;
+  kb = kb < 0 ? 0 : kb;
+  // the storm's grey, darker when the sun is low
+  // and at dusk the low deck takes the town's lights from below, amber toward the woods
+  const sl = 240 + ((el * 300) >> 8);
+  const tq = (yy * yy) >> 6;
+  const ng = (eh * eh * 3) >> 10;
+  const tr = ((SKS[yy * 3] * sl) >> 8) + ((ng * (24 + tq)) >> 8);
+  const tg = ((SKS[yy * 3 + 1] * sl) >> 8) + ((ng * (10 + (tq >> 1))) >> 8);
+  const tb = ((SKS[yy * 3 + 2] * sl) >> 8) + ((ng * (4 + (tq >> 3))) >> 8);
+  // the sun's light: gold low down, nearly white high up
+  const gR = 250 - ((el * 20) >> 8);
+  const gG = 130 + ((el * 80) >> 8) + ((wm * 40) >> 8);
+  const gB = 90 + ((el * 130) >> 8) - ((wm * 40) >> 8);
   const dy = (y << 4) + 8 - sy4;
+  // the clouds thin out toward the far woods
+  const fr = y < 72 ? 256 : y >= GY ? 96 : 96 + (((GY - y) * 160 / 48) | 0);
+  cloudRow(s, y);
+  const NZ = s.NZ;
+  const dk = 180 - s.dk;
+  const lk = 150 - (s.dk >> 1);
+  // the afternoon clouds over more than the morning
+  const ct = s.cth + ((am * 40) >> 8);
+  const gs = 256 - (mo >> 1);
   for (let x = 0; x < W; x++) {
     const q = (y * W + x) * 3;
     let r, g, b;
     const dx = (x << 4) + 8 - sx4;
     const d2 = dx * dx + dy * dy;
+    const n = NZ[x];
+    // the light that comes through the deck here, and the shade of broken cloud on a clear day
+    let mL = lk + 105 + (n - 128) * 2;
+    mL = mL < 30 ? 30 : mL;
+    let cs = (n - ct) * 3;
+    cs = cs < 0 ? 0 : cs > 255 ? 255 : cs;
+    const lit = (sun * (256 - ((cs * 200) >> 8)) + wet * mL) >> 8;
+    // the morning haze spreads the sun's glow wider
+    let k = ((d2 >> 10) * gs) >> 8;
+    if (k > 1023) k = 1023;
+    const gw = GLW[k];
     if (y < GY) {
-      r = br;
-      g = bg;
-      b = bb;
-      if (sun > 0) {
-        let k = d2 >> 10;
-        if (k > 1023) k = 1023;
-        const gw = (GLW[k] * sun) >> 8;
-        r += (gw * 250) >> 8;
-        g += (gw * 150) >> 8;
-        b += (gw * 70) >> 8;
-        if (k < 2) {
-          r += (sun * 120) >> 8;
-          g += (sun * 110) >> 8;
-          b += (sun * 70) >> 8;
-        }
+      // the storm's deck: lighter and darker drifts over its grey
+      let m = dk + ((n * 200) >> 8);
+      m = 256 + (((m - 256) * fr) >> 8);
+      const sr = (tr * m) >> 8;
+      const sg = (tg * m) >> 8;
+      const sb = (tb * m) >> 8;
+      // the clear sky, its glow round the sun, and broken cloud lit by it
+      let cr = kr + ((gw * gR) >> 8);
+      let cg = kg + ((gw * gG) >> 8);
+      let cb = kb + ((gw * gB) >> 8);
+      if (k < 2) {
+        cr += 120;
+        cg += 110;
+        cb += 90;
       }
+      const cov = (cs * fr) >> 8;
+      // grey-white by day, the afterglow's rose when the sun is low or down
+      const lr = 16 + ((el * 90) >> 8) + ((eh * 60) >> 8) + ((gw * (gR - 20)) >> 8);
+      const lg = 16 + ((el * 98) >> 8) + ((eh * 26) >> 8) + ((gw * (gG - 20)) >> 8);
+      const lb = 28 + ((el * 100) >> 8) + ((eh * 40) >> 8) + ((gw * gB) >> 8);
+      cr += ((lr - cr) * cov) >> 8;
+      cg += ((lg - cg) * cov) >> 8;
+      cb += ((lb - cb) * cov) >> 8;
+      r = (cr * sun + sr * wet) >> 8;
+      g = (cg * sun + sg * wet) >> 8;
+      b = (cb * sun + sb * wet) >> 8;
       if (y >= s.HZ[x]) {
         const a = 120 + ((sun * 70) >> 8);
         r = r - ((r * a) >> 8) + ((14 * a) >> 8);
@@ -796,10 +950,13 @@ function background(s, y) {
         b = b - ((b * a) >> 8) + ((24 * a) >> 8);
       }
     } else {
-      // glazed snow: the horizon's light, and the sun's path across the ice
-      r = ((gh * 180) >> 8) + 14;
-      g = ((gg * 180) >> 8) + 16;
-      b = ((gb * 180) >> 8) + 24;
+      // glazed snow: the sky's light, and the sun's path across the ice
+      const hr = (kr * sun + tr * wet) >> 8;
+      const hg = (kg * sun + tg * wet) >> 8;
+      const hb = (kb * sun + tb * wet) >> 8;
+      r = ((((hr * 180) >> 8) + 14) * lit) >> 8;
+      g = ((((hg * 180) >> 8) + 16) * lit) >> 8;
+      b = ((((hb * 180) >> 8) + 24) * lit) >> 8;
       if (sun > 0) {
         let ax = dx < 0 ? -dx : dx;
         ax >>= 3;
@@ -816,20 +973,23 @@ function background(s, y) {
     BG[q] = r;
     BG[q + 1] = g;
     BG[q + 2] = b;
-    // the glaze carries the light behind it, gold toward the sun and silver away
-    // from it, over the sky it sits on: the colour a pixel of full ice takes
-    let lr = 116, lg = 122, lb = 136;
+    // the glaze carries the light behind it, gold toward a low sun and white toward a high
+    // one, silver away from it, over the sky it sits on: the colour a pixel of full ice takes
+    let lr = 136, lg = 142, lb = 158;
     if (sun > 0) {
-      let k = d2 >> 13;
-      if (k > 1023) k = 1023;
-      const pr = GLW[k];
-      const cr = 72 + ((pr * 200) >> 8);
-      const cg = 84 + ((pr * 170) >> 8);
-      const cb = 112 + ((pr * 40) >> 8);
+      let kp = d2 >> 13;
+      if (kp > 1023) kp = 1023;
+      const pr = GLW[kp];
+      const cr = 72 + ((el * 80) >> 8) + ((pr * (200 - ((el * 40) >> 8))) >> 8);
+      const cg = 84 + ((el * 78) >> 8) + ((pr * (170 - ((el * 10) >> 8))) >> 8);
+      const cb = 112 + ((el * 66) >> 8) + ((pr * (40 + ((el * 90) >> 8))) >> 8);
       lr = (lr * wet + cr * sun) >> 8;
       lg = (lg * wet + cg * sun) >> 8;
       lb = (lb * wet + cb * sun) >> 8;
     }
+    lr = (lr * lit) >> 8;
+    lg = (lg * lit) >> 8;
+    lb = (lb * lit) >> 8;
     lr = ((r * 455) >> 8) + (((lr > 255 ? 255 : lr) * 255) >> 8);
     lg = ((g * 455) >> 8) + (((lg > 255 ? 255 : lg) * 255) >> 8);
     lb = ((b * 455) >> 8) + (((lb > 255 ? 255 : lb) * 255) >> 8);
@@ -879,7 +1039,9 @@ export function draw(display, params) {
     }
     const rw = st ? s.wr[i] : s.rwE[i];
     const ice = (s.iceMax * (s.frc[i] >> 4)) >> 12;
-    capsule(s, LA, s.x0[i], s.y0[i], s.x1[i], s.y1[i], ((s.len[i] * s.grow[i]) >> 8) >> 4, rw, rw + ice, fade);
+    // a thin glaze is a faint sheen, a heavy one is the brightest thing in the frame
+    const ia = 96 + (((s.frc[i] >> 8) * 160) >> 8);
+    capsule(s, LA, s.x0[i], s.y0[i], s.x1[i], s.y1[i], ((s.len[i] * s.grow[i]) >> 8) >> 4, rw, rw + ice, fade, ia);
   }
   // icicles under the level limbs of a heavy glaze
   for (let i = 0; i < s.n; i++) {
@@ -917,9 +1079,10 @@ export function draw(display, params) {
     for (let y = s.fc & 15; y < H; y += 16) background(s, y);
   }
   const BG = s.BG, IC = s.IC;
-  const woodR = (10 * sun + 26 * wet) >> 8;
-  const woodG = (8 * sun + 24 * wet) >> 8;
-  const woodB = (10 * sun + 28 * wet) >> 8;
+  const wl = (s.el * 14) >> 8;
+  const woodR = ((10 + wl) * sun + 26 * wet) >> 8;
+  const woodG = ((8 + wl) * sun + 24 * wet) >> 8;
+  const woodB = ((10 + wl) * sun + 28 * wet) >> 8;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
