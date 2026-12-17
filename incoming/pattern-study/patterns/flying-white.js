@@ -13,7 +13,7 @@
 //
 // Knob 1: Reach. How far the brush travels before it lifts. At -1 it lifts all the time: short heavy bars set down like stones, a dip for every two or three. At the opening it writes characters that belong to no script, three to seven strokes each on one dip, and now and then a circle that does not quite close or a single sweep. At 1 it never lifts: one line looping down the paper on a single dip until the last hairs scratch.
 // Knob 2: Hairs. The brush, and the size of the characters it writes: 5 clumps of hair 5 LEDs across when pressed, writing small characters three to a panel, 7, 10 at the opening, 14, or 19 clumps 20 LEDs across, writing characters as tall as the panel's width.
-// Knob 3: Load. How much ink a dip takes up. At -1 a nearly dry brush that streaks from the first touch. At 1 a brush so full that strokes go on solid and soak into the paper where the hand stops.
+// Knob 3: Load. How much ink a dip takes up. At -1 a nearly dry brush that streaks from the first touch. At 1 a brush so full that the strokes go on solid to their ends.
 // Knob 4: Press. How hard the hand bears down. At -1 the tip alone, a thin line. At 1 the brush splays to its full width and the clumps part.
 //
 // The paper. A long sheet hangs on the panel and is pulled up as the hand writes down it, so
