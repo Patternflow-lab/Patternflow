@@ -221,7 +221,7 @@ function tick(s) {
     if (s.CX[c] > (W << 8) + off || s.CX[c] < -off) cloud(s, c, 0);
   }
   // a steady push from one side and the sway on top of it, both as strong as Touch says
-  const wind = (((sinF(s.w1) * 3 + sinF(s.w2) * 2) >> 6) * s.wa >> 8) + s.wd * (s.wa - 48) * 6;
+  const wind = (((sinF(s.w1) * 3 + sinF(s.w2) * 2) >> 6) * s.wa >> 8) + s.wd * (((s.wa - 48) * (s.wa - 48)) >> 5);
   // a gust is a front that crosses the bed from one side in two to five seconds
   if (s.gt > 0) {
     s.gt--;
