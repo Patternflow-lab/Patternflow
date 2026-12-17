@@ -794,12 +794,16 @@ function body(s, p, so, shadow) {
     bhl = nl;
     up = (sinF(ph) * 256) >> 14;
   }
+  if (shadow && up > 0) {
+    standShadow(s, cx, cy, c, sn, bhl, bhw, up);
+    return;
+  }
   const lead = ty >= 2;
   // the box the part can cover, turned as it is
   const eu = (lead && up === 0 ? (RU[ty] * sc) >> 4 : bhl) + 128, ev = (lead && up === 0 ? (RV[ty] * sc) >> 4 : bhw) + 128;
   const ac = c < 0 ? -c : c, as = sn < 0 ? -sn : sn;
   const ex = ((ac * eu + as * ev) >> 14) + 256, ey = ((as * eu + ac * ev) >> 14) + 256;
-  const shx = shadow ? 200 + ((up * 3) << 1) : 0, shy = shadow ? 200 + ((up * 3) << 1) : 0;
+  const shx = shadow ? 200 : 0, shy = shx;
   const x0 = (cx + shx - ex) >> 8, x1 = (cx + shx + ex) >> 8, y0 = (cy + shy - ey) >> 8, y1 = (cy + shy + ey) >> 8;
   for (let y = y0 < 0 ? 0 : y0; y <= y1 && y < H; y++) {
     const dy = (y << 8) + 128 - cy - shy;
@@ -825,11 +829,10 @@ function body(s, p, so, shadow) {
         if (shadow) {
           r = g = b = 0;
         } else if (up > 160 && ty <= 1) {
-          // standing: the far cap is on top
-          const v2 = 170 + (up >> 2);
-          r = v2;
-          g = v2;
-          b = v2 + 8;
+          // standing: the far cap is on top, tinned
+          r = 190;
+          g = 192;
+          b = 210;
         } else if (ty <= 1 && au > bhl - cap) {
           // the end caps of a chip, tinned
           const v2 = ((150 * (cap + 1) + (bhl - au) * 40) / (cap + 1)) | 0;
@@ -934,12 +937,47 @@ function body(s, p, so, shadow) {
         FB[oo + 2] -= (FB[oo + 2] * k) >> 8;
         continue;
       }
-      if (up > 0) {
+      if (up > 0 && up <= 160) {
         r += up >> 3;
         g += up >> 3;
         b += up >> 3;
       }
       blend(FB, oo, lit(r, l), lit(g, lg), lit(b, lb), cov);
+    }
+  }
+}
+
+// the shadow of a part rising onto one end: its footprint drawn out away from the light, longer as it
+// stands taller, darkened once wherever any of it falls
+function standShadow(s, cx, cy, c, sn, bhl, bhw, up) {
+  const FB = s.FB;
+  const L = (up * 3) << 1;
+  const ac = c < 0 ? -c : c, as = sn < 0 ? -sn : sn;
+  const ex = ((ac * (bhl + 128) + as * (bhw + 128)) >> 14) + 256, ey = ((as * (bhl + 128) + ac * (bhw + 128)) >> 14) + 256;
+  const bx = cx + 200, by = cy + 200;
+  const x0 = (bx - ex) >> 8, x1 = (bx + L + ex) >> 8, y0 = (by - ey) >> 8, y1 = (by + L + ey) >> 8;
+  for (let y = y0 < 0 ? 0 : y0; y <= y1 && y < H; y++) {
+    const dy0 = (y << 8) + 128 - by;
+    for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
+      const dx0 = (x << 8) + 128 - bx;
+      let cov = 0;
+      for (let t = 0; t <= L; t += 128) {
+        const dx = dx0 - t, dy = dy0 - t;
+        const u = (dx * c + dy * sn) >> 14, v = (dy * c - dx * sn) >> 14;
+        const au = u < 0 ? -u : u, av = v < 0 ? -v : v;
+        const e = bhl - au < bhw - av ? bhl - au : bhw - av;
+        if (e > -128) {
+          const cv = e >= 128 ? 256 : e + 128;
+          if (cv > cov) cov = cv;
+          if (cov === 256) break;
+        }
+      }
+      if (cov === 0) continue;
+      const oo = (y * W + x) * 3;
+      const k = (cov * 150) >> 8;
+      FB[oo] -= (FB[oo] * k) >> 8;
+      FB[oo + 1] -= (FB[oo + 1] * k) >> 8;
+      FB[oo + 2] -= (FB[oo + 2] * k) >> 8;
     }
   }
 }

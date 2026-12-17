@@ -760,6 +760,39 @@ static void joint(int32_t p, int32_t j, int32_t so) {
   }
 }
 
+// the shadow of a part rising onto one end: its footprint drawn out away from the light
+static void standShadow(int32_t cx, int32_t cy, int32_t c, int32_t sn, int32_t bhl, int32_t bhw, int32_t up) {
+  const int32_t L = (up * 3) << 1;
+  const int32_t ac = c < 0 ? -c : c, as = sn < 0 ? -sn : sn;
+  const int32_t ex = ((ac * (bhl + 128) + as * (bhw + 128)) >> 14) + 256, ey = ((as * (bhl + 128) + ac * (bhw + 128)) >> 14) + 256;
+  const int32_t bx = cx + 200, by = cy + 200;
+  const int32_t x0 = (bx - ex) >> 8, x1 = (bx + L + ex) >> 8, y0 = (by - ey) >> 8, y1 = (by + L + ey) >> 8;
+  for (int32_t y = y0 < 0 ? 0 : y0; y <= y1 && y < H; y++) {
+    const int32_t dy0 = (y << 8) + 128 - by;
+    for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
+      const int32_t dx0 = (x << 8) + 128 - bx;
+      int32_t cov = 0;
+      for (int32_t t = 0; t <= L; t += 128) {
+        const int32_t dx = dx0 - t, dy = dy0 - t;
+        const int32_t u = (dx * c + dy * sn) >> 14, v = (dy * c - dx * sn) >> 14;
+        const int32_t au = u < 0 ? -u : u, av = v < 0 ? -v : v;
+        const int32_t e = bhl - au < bhw - av ? bhl - au : bhw - av;
+        if (e > -128) {
+          const int32_t cv = e >= 128 ? 256 : e + 128;
+          if (cv > cov) cov = cv;
+          if (cov == 256) break;
+        }
+      }
+      if (cov == 0) continue;
+      const int32_t oo = (y * W + x) * 3;
+      const int32_t k = (cov * 150) >> 8;
+      FB[oo] = (uint8_t)(FB[oo] - ((FB[oo] * k) >> 8));
+      FB[oo + 1] = (uint8_t)(FB[oo + 1] - ((FB[oo + 1] * k) >> 8));
+      FB[oo + 2] = (uint8_t)(FB[oo + 2] - ((FB[oo + 2] * k) >> 8));
+    }
+  }
+}
+
 static void body(int32_t p, int32_t so, bool shadow) {
   const int32_t ty = pTy[p], s = pPS[p];
   const int32_t a = pA[p];
@@ -782,11 +815,15 @@ static void body(int32_t p, int32_t so, bool shadow) {
     bhl = nl;
     up = (sinF(ph) * 256) >> 14;
   }
+  if (shadow && up > 0) {
+    standShadow(cx, cy, c, sn, bhl, bhw, up);
+    return;
+  }
   const bool lead = ty >= 2;
   const int32_t eu = (lead && up == 0 ? (RU[ty] * s) >> 4 : bhl) + 128, ev = (lead && up == 0 ? (RV[ty] * s) >> 4 : bhw) + 128;
   const int32_t ac = c < 0 ? -c : c, as = sn < 0 ? -sn : sn;
   const int32_t ex = ((ac * eu + as * ev) >> 14) + 256, ey = ((as * eu + ac * ev) >> 14) + 256;
-  const int32_t shx = shadow ? 200 + ((up * 3) << 1) : 0, shy = shx;
+  const int32_t shx = shadow ? 200 : 0, shy = shx;
   const int32_t x0 = (cx + shx - ex) >> 8, x1 = (cx + shx + ex) >> 8, y0 = (cy + shy - ey) >> 8, y1 = (cy + shy + ey) >> 8;
   const int32_t RC = ((92 * s) >> 4) * ((92 * s) >> 4) >> 8;
   const int32_t RL = ((56 * s) >> 4) * ((56 * s) >> 4) >> 8;
@@ -808,10 +845,9 @@ static void body(int32_t p, int32_t so, bool shadow) {
         if (shadow) {
           r = g = b = 0;
         } else if (up > 160 && ty <= 1) {
-          const int32_t v2 = 170 + (up >> 2);
-          r = v2;
-          g = v2;
-          b = v2 + 8;
+          r = 190;
+          g = 192;
+          b = 210;
         } else if (ty <= 1 && au > bhl - cap) {
           const int32_t v2 = (150 * (cap + 1) + (bhl - au) * 40) / (cap + 1);
           r = v2;
@@ -908,7 +944,7 @@ static void body(int32_t p, int32_t so, bool shadow) {
         FB[oo + 2] = (uint8_t)(FB[oo + 2] - ((FB[oo + 2] * k) >> 8));
         continue;
       }
-      if (up > 0) {
+      if (up > 0 && up <= 160) {
         r += up >> 3;
         g += up >> 3;
         b += up >> 3;
