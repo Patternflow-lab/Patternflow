@@ -12,19 +12,19 @@
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, a
 // streamer's section, the inverse squares of its half widths and the soft knee
 // to the panel. A tick writes the gust that leaves the dune into a ring of 256
-// and reads each row's gust from it, rebuilds the stones' shelter every eighth
-// tick inside each stone's own box, and walks each of at most 16 streaks down
-// the 128 rows: two sine reads for where it is, three multiplies for its
-// growth, a shelter and a floor read, and a few adds where it drops or lifts
-// sand. It then turns the dust devil's 40 grains and lets four rows of dropped
-// sand sink. A frame lays one row at a time: each streak lays its section over
-// only the columns it reaches, one multiply and a table read an LED, and then
-// every LED of the row takes the floor and its sheen from two sine reads, the
-// dry sand's ripple from one more, and the sand in flight with a glint from an
-// integer hash. The stones are drawn inside their own boxes and the devil's
-// grains as 2 by 2 LEDs. Dropped sand and the shelter are 8 KB each and the
-// frame 48 KB from PFMem in setup(). No libm call runs after setup() and
-// nothing is allocated after it.
+// and reads each row's gust from it, rebuilds the stones' shelter and tails
+// every eighth tick inside each stone's own box, and walks each of at most 16
+// streaks down the 128 rows: two sine reads for where it is, three multiplies
+// for its growth, a shelter read, and an add to a stone's sand where it drops
+// some in a lee. It then turns the dust devil's 40 grains and lets the 48
+// stones' sand blow away. A frame lays one row at a time: each streak lays its
+// section over only the columns it reaches, one multiply and a table read an
+// LED, and then every LED of the row takes the floor and its sheen from two
+// sine reads, the dry sand's ripple from one more, and the sand in flight with
+// a glint from an integer hash. The stones are drawn inside their own boxes
+// and the devil's grains as 2 by 2 LEDs. The shelter, the stone each LED is in
+// the lee of and the tails are 8 KB each and the frame 48 KB from PFMem in
+// setup(). No libm call runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -46,9 +46,9 @@ constexpr int W = 64;
 constexpr int H = 128;
 constexpr int32_t TICK = 16667;
 constexpr int NL = 16;
-constexpr int NS = 24;
+constexpr int NS = 48;
 constexpr int ND = 40;
-constexpr int32_t STONES[5] = {0, 5, 10, 16, 24};
+constexpr int32_t STONES[5] = {0, 6, 12, 24, 48};
 constexpr int WARM = 900;
 constexpr int32_t CQ = 341;
 constexpr int32_t VG = 300;
@@ -84,8 +84,9 @@ static int16_t PROF[256];
 static int32_t INVW[160];
 static uint8_t TM[1024];
 
-static uint8_t* D = nullptr;    // dropped sand, from PFMem
 static uint8_t* LEE = nullptr;  // the stones' shelter, from PFMem
+static uint8_t* LID = nullptr;  // the stone whose lee each LED is in, from PFMem
+static uint8_t* TL = nullptr;   // the stones' tails, from PFMem
 static uint16_t* FB = nullptr;  // the frame before the knee, from PFMem
 
 static int init = 0;
@@ -96,7 +97,7 @@ static int32_t wv = 0, ni = 2, gv = 0, vv = 15;
 static int32_t LA[NL], LT[NL], LX[NL], LV[NL], LP1[NL], LP2[NL], LK1[NL], LK2[NL];
 static int32_t LW1[NL], LW2[NL], LA1[NL], LA2[NL], LWD[NL], LL[NL];
 static int16_t FL[NL * H], XC[NL * H];
-static int32_t SX[NS], SY[NS], SR[NS], ns = 0;
+static int32_t SX[NS], SY[NS], SR[NS], SL[NS], ns = 0;
 static int32_t GB[256], GY[H];
 static int32_t gp = 0, gt = 60, lt = 3000, lp = 0, lk = 256, wp1 = 0, ang = 0, ws = 0;
 static int32_t dtm = 5400, da = 0, dx = 0, dy = 0, dvx = 0, dvy = 0, dage = 0, dlife = 0;
@@ -175,36 +176,51 @@ static void placeStones(int32_t n) {
   for (int32_t i = 0; i < NS; i++) {
     SX[i] = 768 + rndi(15360);
     SY[i] = 6400 + rndi(24064);
-    SR[i] = 300 + rndi(420);
+    SR[i] = 480 + rndi(560);
   }
 }
 
 static void shelter() {
   memset(LEE, 255, (size_t)W * H);
+  memset(TL, 0, (size_t)W * H);
   for (int32_t i = 0; i < ns; i++) {
     const int32_t cx = SX[i], cy = SY[i], r = SR[i];
-    const int32_t len = (r * 6) >> 8;
+    int32_t load = SL[i] >> 6;
+    if (load > 256) load = 256;
+    const int32_t len = (r * 8) >> 8;
     const int32_t y0 = (cy - r) >> 8;
-    for (int32_t k = 0; k <= len + ((2 * r) >> 8); k++) {
+    for (int32_t k = 0; k <= len + (r >> 8) + 1; k++) {
       const int32_t y = y0 + k;
       if (y < 0 || y >= H) continue;
       const int32_t ddy = y * 256 + 128 - cy;
       const int32_t mx = cx + (ddy > 0 ? (ddy * ws) >> 8 : 0);
       int32_t hw, v;
-      if (ddy < r) {
+      if (ddy < 0) {
         hw = r;
-        v = 0;
+        v = 200;
       } else {
-        const int32_t back = ddy - r;
+        const int32_t back = ddy;
         const int32_t L = len * 256;
         hw = r - (r * back) / L;
         if (hw <= 0) continue;
-        v = 40 + (215 * back) / L;
+        v = 230 - (226 * back) / L;
       }
       const int32_t x0 = (mx - hw) >> 8, x1 = (mx + hw) >> 8;
+      const int32_t along = ddy < 0 ? 0 : (load * (256 - (256 * ddy) / (len * 256))) >> 8;
       for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const int32_t p = y * W + x;
-        if (v < LEE[p]) LEE[p] = (uint8_t)v;
+        if (v < LEE[p]) {
+          LEE[p] = (uint8_t)v;
+          LID[p] = (uint8_t)i;
+        }
+        if (along > 0) {
+          const int32_t ax = x * 256 + 128 - mx;
+          const int32_t e = 256 - ((ax * ax) / hw) * 256 / hw;
+          if (e > 0) {
+            const int32_t t = (along * e) >> 8;
+            if (t > TL[p]) TL[p] = (uint8_t)t;
+          }
+        }
       }
     }
   }
@@ -265,14 +281,9 @@ static void devilTick() {
   dx += dvx;
   dy += dvy;
   for (int32_t i = 0; i < ND; i++) DA[i] = (DA[i] + DW[i] + ((DW[i] * (256 - DRR[i])) >> 8)) & 65535;
-  const int32_t cx = dx >> 8, cy = dy >> 8;
-  for (int32_t y = cy - 4; y <= cy + 4; y++) {
-    if (y < 0 || y >= H) continue;
-    for (int32_t x = cx - 4; x <= cx + 4; x++) {
-      if (x < 0 || x >= W) continue;
-      const int32_t p = y * W + x;
-      D[p] = (uint8_t)(D[p] - (D[p] >> 3));
-    }
+  for (int32_t i = 0; i < ns; i++) {
+    const int32_t ex = SX[i] - dx, ey = SY[i] - dy;
+    if (ex > -1280 && ex < 1280 && ey > -1280 && ey < 2560) SL[i] -= SL[i] >> 4;
   }
   if (dage >= dlife || dx < -2048 || dx > 18432 || dy > 34816) {
     da = 0;
@@ -308,30 +319,18 @@ static void lane(int32_t i) {
     }
     const int32_t p = y * W + xi;
     const int32_t cap = (((GY[y] * la) >> 8) * LEE[p]) >> 8;
-    const int32_t dry = y < FOOT[xi] ? 256 : (int32_t)D[p] > dry0 ? (int32_t)D[p] : dry0;
+    const int32_t dry = y < FOOT[xi] ? 256 : dry0;
     f += (((agr * f) >> 8) * (cap - f)) >> 8;
     f += (cap * dry) >> 12;
     f -= (f * loss) >> 8;
     if (f > cap) {
       const int32_t ex = ((f - cap) * drop) >> 8;
       f -= ex;
-      if (y >= FOOT[xi]) {
-        const int32_t add = ex >> 1;
-        int32_t v = D[p] + add;
-        D[p] = (uint8_t)(v > 255 ? 255 : v);
-        if (xi > 0) {
-          v = D[p - 1] + (add >> 1);
-          D[p - 1] = (uint8_t)(v > 255 ? 255 : v);
-        }
-        if (xi < W - 1) {
-          v = D[p + 1] + (add >> 1);
-          D[p + 1] = (uint8_t)(v > 255 ? 255 : v);
-        }
+      if (LEE[p] < 255) {
+        const int32_t j = LID[p];
+        SL[j] += ex;
+        if (SL[j] > 65535) SL[j] = 65535;
       }
-    } else if (D[p] > 0 && y >= FOOT[xi]) {
-      int32_t take = (cap - f) >> 5;
-      if (take > D[p]) take = D[p];
-      D[p] = (uint8_t)(D[p] - take);
     }
     if (f < 0) f = 0;
     if (f > 4000) f = 4000;
@@ -365,19 +364,16 @@ static void tick() {
     lane(i);
   }
   devilTick();
-  const int32_t r0 = (T & 31) * 4;
-  for (int32_t p = r0 * W, e = (r0 + 4) * W; p < e; p++) {
-    const int32_t d = D[p];
-    if (d) D[p] = (uint8_t)(d - 1 - (d >> 7));
-  }
+  for (int32_t i = 0; i < NS; i++) SL[i] -= (SL[i] >> 9) + (SL[i] > 0 ? 1 : 0);
 }
 
 void setup() {
   tables();
-  if (!D) D = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!LEE) LEE = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!LID) LID = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!TL) TL = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!FB) FB = (uint16_t*)PFMem::alloc((size_t)W * H * 3 * 2);
-  if (D) memset(D, 0, (size_t)W * H);
+  if (LID) memset(LID, 0, (size_t)W * H);
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -390,7 +386,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &stonesK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &gustK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &veerK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!D || !LEE || !FB) return;
+  if (!LEE || !LID || !TL || !FB) return;
   wv = knob256(wetK, -256, 256);
   int32_t nk = (knob256(stonesK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
@@ -449,7 +445,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!init || !FB) {
+  if (!init || !FB || !TL) {
     for (int y = 0; y < FRAME_H; y++)
       for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
     PFCanvas::present();
@@ -486,7 +482,7 @@ void draw() {
     for (int32_t x = 0, p = y * W; x < W; x++, p++) {
       const int32_t sh = 32 + sy + (sinF(addw(x * 1500 - y * 300, mulw(T, 17))) >> 9);
       int32_t r = fr + ((hr * sh) >> 6), g = fg + ((hg * sh) >> 6), b = fb + ((hb * sh) >> 6);
-      int32_t dv = D[p];
+      int32_t dv = TL[p];
       const int32_t fo = y < FOOT[x] ? 256 : y < FOOT[x] + 2 ? 140 : 0;
       if (dv < fo) dv = fo;
       if (dv < dry0) dv = dry0;
@@ -523,13 +519,13 @@ void draw() {
         const int32_t d2 = (ddx * ddx + ddy * ddy) >> 8;
         const int32_t o = (y * W + x) * 3;
         if (d2 < rr + 96) {
-          const int32_t lit = 256 - ((ddx + ddy) * 96) / r;
+          const int32_t lit = 256 - ((ddx + ddy) * 128) / r;
           int32_t k = rr + 96 - d2;
           k = k > 192 ? 256 : (k * 4) / 3;
           const int32_t t0 = FB[o], t1 = FB[o + 1], t2 = FB[o + 2];
-          FB[o] = (uint16_t)(t0 + (((((58 * lit) >> 8) - t0) * k) >> 8));
-          FB[o + 1] = (uint16_t)(t1 + (((((52 * lit) >> 8) - t1) * k) >> 8));
-          FB[o + 2] = (uint16_t)(t2 + (((((48 * lit) >> 8) - t2) * k) >> 8));
+          FB[o] = (uint16_t)(t0 + (((((96 * lit) >> 8) - t0) * k) >> 8));
+          FB[o + 1] = (uint16_t)(t1 + (((((90 * lit) >> 8) - t1) * k) >> 8));
+          FB[o + 2] = (uint16_t)(t2 + (((((84 * lit) >> 8) - t2) * k) >> 8));
         } else {
           const int32_t ex = ddx - 180, ey = ddy - 180;
           if (((ex * ex + ey * ey) >> 8) < rr) {
