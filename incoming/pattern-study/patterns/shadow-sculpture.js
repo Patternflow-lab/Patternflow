@@ -12,13 +12,13 @@
 // @knobs Pair=-1..1, Bits=0..4, Throw=-1..1, Turn=-1..1
 //
 // Knob 1: Pair. How the two figures answer each other: from -1 to -1/3 the top and bottom figures are the same shape; in the middle, the opening, they are two different shapes; from 1/3 to 1 the bottom figure is the other's cut-out, the box with the top shape taken away. Crossing a third re-hangs the bits over 3.5 s.
-// Knob 2: Bits. How many bits hang: 20 at 0, 70 at 1, 200 at 2, the opening, 300 and 400 above. Twenty bits throw a dotted figure that only hints at its outline; four hundred throw a solid one with a clean edge.
+// Knob 2: Bits. How many bits hang: 20 at 0, 60 at 1, 120 at 2, the opening, 170 and 210 above, each smaller as there are more. Twenty bits throw a dotted figure that only hints at its outline; two hundred and ten throw a solid one with a clean edge.
 // Knob 3: Throw. What the lamps are: at -1 two small hard spots with tight pools on a dark wall, so every bit's shadow is sharp; at 1 two wide soft floods that light the whole wall and blur the shadows of the bits nearest the lamps into a haze.
 // Knob 4: Turn. Turns the hook the thread hangs from. The figures close only where the knob opens; a quarter turn either way at the ends shows the heap from the side and its shadows as two smears. The turn follows the knob's value cubed, so near the middle a detent turns the hook less than a degree and near the ends about ten.
 //
 // The scene. The wall is the panel. A lamp 24 LED above the panel and a lamp 24 LED below it both stand 320 LED out from the wall, and a heap of bits about 34 LED wide and 90 deep hangs between them, 35 to 125 LED out. The warm lamp above throws each bit's shadow onto the lower half, the cold lamp below throws it onto the upper half, and because both lamps stand on the line x = 32 at the same distance, the two shadows of a bit always fall in one column. So any two figures that cover the same columns can be built: for each bit, take one point of the top figure and one of the bottom figure in the same column, and the two rays from the lamps through them cross at one point in the air. The points are drawn from each figure worn in by a bit's shadow radius, so the shadows fill the figure out to its edge and keep its holes. Each lamp lights its own half of the wall and spills dimly onto the other, so the upper figure, where the cold lamp is blocked, is a dark amber, and the lower one a dark blue.
 //
-// The thread. The heap twists on its thread like a torsion pendulum, 7 s a swing, settling in about 5 s, and the air never quite stops: the rest angle wanders 1.5 degrees either way. Every 12 to 22 s a draught twists it 30 to 50 degrees one way or the other and rocks it about 4 degrees toward the wall and back on its hook, a 2.6 s swing that dies sooner. At the start the heap is let go wound by a draught's swing, so the first thing to see is the two figures coming together. Every 30 to 42 s the bits are re-hung for two new figures and glide to their new places over 3.5 s.
+// The thread. The heap twists on its thread like a torsion pendulum, 7 s a swing, down to a tenth in about 6 s, and the air never quite stops: the rest angle wanders 1.5 degrees either way. The bits hang for two figures at a time, 16 to 20 s, and 6 to 10 s into that one draught twists the heap 17 to 32 degrees one way or the other and rocks it 2 to 4 degrees toward the wall and back on its hook, a 2.6 s swing that dies sooner. Then the bits are re-hung for the next two figures, one at a time, each moving for half a second, the last setting off 3 s after the first. The cold lamp's figures are dealt from a shuffled deck of fifteen, each once before the deck is shuffled again, and each pair is hung up to 6 LED to one side and up to 4 LED further from the middle of the wall, a different way each time. At the start the heap is let go wound 38 degrees, so the first thing to see is the two figures coming together.
 //
 // The device twin, shadow-sculpture.h, draws the same frames: positions are Q8 LED, angles 65536 to a turn, the sine is an integer Bhaskara table, every random draw is one 32-bit number, and nothing in the frame loop calls libm.
 
@@ -37,9 +37,9 @@ const R = 17;               // figure half size in its own cells
 const FS = 336;             // a cell is 1.3125 LED on the wall, Q8
 const BOXV = 20;            // the cut-out's box reaches 3 cells further up and down
 const NCOL = 2 * R + 1;
-const MAXB = 400;
-const COUNTS = [20, 60, 140, 220, 300];
-const RADII = [620, 590, 550, 480, 430]; // Q8 LED
+const MAXB = 210;
+const COUNTS = [20, 60, 120, 170, 210];
+const RADII = [620, 590, 570, 530, 500]; // Q8 LED
 const STEP_US = 4167;       // the thread is stepped at 240 Hz
 const HOOKY = -40;          // the thread's hook, above the panel: the heap rocks about it
 const KICK = 7000;          // a draught's twist, turns a second Q16: a swing of about an eighth of a turn
@@ -99,6 +99,12 @@ for (let qi = 0; qi < 37; qi++) {
 // and how much of the LED it covers, soft over its last few steps
 const COV = new Int32Array(300);
 for (let q = 0; q < 300; q++) COV[q] = q < 236 ? 256 : q >= 290 ? 0 : Math.floor(((290 - q) * 256) / 54);
+// a square root rounded up, for the half width of a disc's row: SQ[k] >= sqrt(e2) for e2 below (k + 1) << 14
+const SQ = new Int32Array(2048);
+for (let k = 0, r = 0; k < 2048; k++) {
+  while (r * r < (k + 1) * 16384) r++;
+  SQ[k] = r;
+}
 
 // the figures, u and v in LED from the figure's centre, inside |u|, |v| <= 17; every one covers every column
 function inFigure(k, u, v) {
@@ -138,7 +144,7 @@ function newState() {
     glide: GLIDE_US, piece: 0, figA: 0, figB: 1, deck: new Int8Array(NFIG), dealt: NFIG + 1,
     ang: 0, vel: 0, rk: 0, rv: 0, rest: 0, sway: 0, acc: 0, draught: 0, lamp: 400, pool: 1300,
     // the shadows at half the panel's resolution, and widened to its width; the two lamps' light on the bare wall
-    sa: new Uint8Array(SW * SH), sb: new Uint8Array(SW * SH), ea: new Uint8Array(W * SH), eb: new Uint8Array(W * SH), rows: new Uint8Array(SH),
+    sa: new Uint8Array(SW * SH), sb: new Uint8Array(SW * SH), ea: new Uint8Array(W * SH), eb: new Uint8Array(W * SH), lo: new Int32Array(SH), hi: new Int32Array(SH),
     pa: new Uint8Array(W * H), pb: new Uint8Array(W * H), lit: new Uint8Array(W * H * 3), litPool: -1, fr: new Uint8Array(W * H * 3),
     slot: new Int16Array(MAXB), perm: new Int16Array(MAXB), rowsA: new Int8Array(NCOL * 41), rowsB: new Int8Array(NCOL * 41), nA: new Int32Array(NCOL), nB: new Int32Array(NCOL), cum: new Int32Array(NCOL),
     ready: false,
@@ -300,10 +306,10 @@ export function update(dt, input, params) {
   const thr = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const turn = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
   const mode = pair < -1 / 3 ? 0 : pair > 1 / 3 ? 2 : 1;
-  // lamp radius, Q8 LED: 0.5 at -1, 3 at the opening, 14 at 1; and how wide its pool spreads
+  // lamp radius, Q8 LED: 0.5 at -1, 3 at the opening, 12 at 1; and how wide its pool spreads
   const s = Math.floor((thr + 1) * 2048); // 0..4096
   const s2 = (s * s) >> 12;
-  st.lamp = 128 + (s2 >> 1) + (((s2 * s) >> 14) * 11 >> 3);
+  st.lamp = 128 + (s2 >> 1) + (((s2 * s) >> 14) * 7 >> 3);
   st.pool = 200 + (s2 >> 1);
   // where the hook holds the thread at rest: a quarter turn either way at the ends, cubed so the
   // middle of the knob is a fine adjustment; the figures close at 0
@@ -386,24 +392,31 @@ export function update(dt, input, params) {
 }
 
 // a soft disc into a shadow buffer, centre and radius Q8, edge the width of the soft rim Q8
-function stamp(buf, rows, cx, cy, ro, ro2, inv) {
-  // on the half-resolution grid, SW by SH; rows marks the rows it touched
-  let x0 = (cx - ro) >> 8, x1 = (cx + ro) >> 8, y0 = (cy - ro) >> 8, y1 = (cy + ro) >> 8;
-  if (x0 < 0) x0 = 0;
+function stamp(buf, lo, hi, cx, cy, ro, ro2, inv) {
+  // on the half-resolution grid, SW by SH; lo and hi keep the first and last cell each row was
+  // touched in. Each row runs over its chord from the square-root table, a little wide, and the
+  // cells past the true edge come out zero
+  let y0 = (cy - ro + 127) >> 8, y1 = (cy + ro - 128) >> 8;
   if (y0 < 0) y0 = 0;
-  if (x1 > SW - 1) x1 = SW - 1;
   if (y1 > SH - 1) y1 = SH - 1;
   for (let y = y0; y <= y1; y++) {
     const dy = y * 256 + 128 - cy, e2 = ro2 - dy * dy;
     if (e2 <= 0) continue;
-    rows[y] = 1;
-    let i = y * SW + x0;
-    for (let x = x0; x <= x1; x++, i++) {
+    const hw = e2 < 33554432 ? SQ[e2 >> 14] : ro;
+    let x0 = (cx - hw + 127) >> 8, x1 = (cx + hw - 128) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > SW - 1) x1 = SW - 1;
+    if (x0 > x1) continue;
+    if (x0 < lo[y]) lo[y] = x0;
+    if (x1 > hi[y]) hi[y] = x1;
+    const row = y * SW;
+    // full inside the umbra, falling off across the rim
+    for (let x = x0; x <= x1; x++) {
       const dx = x * 256 + 128 - cx;
-      // full inside the umbra, falling off across the rim, nothing outside
       let c = ((e2 - dx * dx) * inv) >> 16;
       c = c < 0 ? 0 : c > 255 ? 255 : c;
-      if (c > buf[i]) buf[i] = c;
+      const o = buf[row + x];
+      buf[row + x] = c > o ? c : o;
     }
   }
 }
@@ -411,10 +424,11 @@ function stamp(buf, rows, cx, cy, ro, ro2, inv) {
 export function draw(display, params) {
   if (!params.st || !params.st.ready) update(0, null, params);
   const st = params.st;
-  const sa = st.sa, sb = st.sb, rows = st.rows;
+  const sa = st.sa, sb = st.sb, lo = st.lo, hi = st.hi;
   sa.fill(0);
   sb.fill(0);
-  rows.fill(0);
+  lo.fill(SW);
+  hi.fill(-1);
   const ca = cosA(st.ang), sn = sinA(st.ang), cr = cosA(st.rk), sr = sinA(st.rk);
   const n = st.n, lamp = st.lamp, qx = st.qx, qy = st.qy, qz = st.qz;
   // where each bit is after the twist about the thread and the rock about the hook
@@ -442,19 +456,19 @@ export function draw(display, params) {
     if (ri < 0) ri = 0;
     const ro2 = ro * ro, ri2 = ri * ri;
     const inv = Math.floor((255 * 65536) / (ro2 - ri2 + 1));
-    stamp(sa, rows, ax >> 1, ay >> 1, ro, ro2, inv);
-    stamp(sb, rows, ax >> 1, by >> 1, ro, ro2, inv);
+    stamp(sa, lo, hi, ax >> 1, ay >> 1, ro, ro2, inv);
+    stamp(sb, lo, hi, ax >> 1, by >> 1, ro, ro2, inv);
   }
   // widened to the panel's width, each LED a quarter and three quarters of its two nearest cells
   const ea = st.ea, eb = st.eb;
   for (let j = 0; j < SH; j++) {
     const row = j * SW, out = j * W;
-    if (!rows[j]) {
-      ea.fill(0, out, out + W);
-      eb.fill(0, out, out + W);
-      continue;
-    }
-    for (let k = 0; k < SW; k++) {
+    ea.fill(0, out, out + W);
+    eb.fill(0, out, out + W);
+    if (hi[j] < 0) continue;
+    // a cell reaches the LED either side of it, so one cell past each end of the row's span
+    const ks = lo[j] > 0 ? lo[j] - 1 : 0, ke = hi[j] < SW - 1 ? hi[j] + 1 : SW - 1;
+    for (let k = ks; k <= ke; k++) {
       const l = k > 0 ? k - 1 : 0, r = k < SW - 1 ? k + 1 : SW - 1;
       ea[out + 2 * k] = (sa[row + l] + sa[row + k] * 3) >> 2;
       ea[out + 2 * k + 1] = (sa[row + k] * 3 + sa[row + r]) >> 2;
@@ -488,12 +502,17 @@ export function draw(display, params) {
     let j0, j1, w0, w1;
     if (y & 1) { j0 = m; j1 = m < SH - 1 ? m + 1 : SH - 1; w0 = 3; w1 = 1; }
     else { j0 = m > 0 ? m - 1 : 0; j1 = m; w0 = 1; w1 = 3; }
-    const r0 = j0 * W, r1 = j1 * W;
-    if (!rows[j0] && !rows[j1]) {
-      fr.set(lit.subarray(y * W * 3, y * W * 3 + W * 3), y * W * 3);
+    const r0 = j0 * W, r1 = j1 * W, base = y * W * 3;
+    // only the columns the two rows' shadows reach, each half cell spreading to four LED
+    const l0 = lo[j0] < lo[j1] ? lo[j0] : lo[j1], h0 = hi[j0] > hi[j1] ? hi[j0] : hi[j1];
+    if (h0 < 0) {
+      fr.set(lit.subarray(base, base + W * 3), base);
       continue;
     }
-    for (let x = 0; x < W; x++) {
+    const xs = l0 > 0 ? 2 * l0 - 1 : 0, xe = 2 * h0 + 2 < W - 1 ? 2 * h0 + 2 : W - 1;
+    fr.set(lit.subarray(base, base + xs * 3), base);
+    fr.set(lit.subarray(base + (xe + 1) * 3, base + W * 3), base + (xe + 1) * 3);
+    for (let x = xs; x <= xe; x++) {
       const i = y * W + x;
       const ka = (ea[r0 + x] * w0 + ea[r1 + x] * w1) >> 2, kb = (eb[r0 + x] * w0 + eb[r1 + x] * w1) >> 2;
       if ((ka | kb) === 0) {
@@ -525,29 +544,27 @@ export function draw(display, params) {
     const ro = rv + 64, ro2 = ro * ro;
     const inv2 = Math.floor((65536 * 256) / (rv * rv));
     const invr = Math.floor((65536 * 255) / rv);
-    let x0 = (cx - ro) >> 8, x1 = (cx + ro) >> 8, y0 = (cy - ro) >> 8, y1 = (cy + ro) >> 8;
-    if (x0 < 0) x0 = 0;
+    let y0 = (cy - ro + 127) >> 8, y1 = (cy + ro - 128) >> 8;
     if (y0 < 0) y0 = 0;
-    if (x1 > W - 1) x1 = W - 1;
     if (y1 > H - 1) y1 = H - 1;
     for (let y = y0; y <= y1; y++) {
-      const ddy = y * 256 + 128 - cy, dy2 = ddy * ddy;
+      const ddy = y * 256 + 128 - cy, dy2 = ddy * ddy, e2 = ro2 - dy2;
+      if (e2 <= 0) continue;
       let ny = (ddy * invr) >> 16;
       ny = ny < -256 ? -256 : ny > 255 ? 255 : ny;
       const k = (ny + 256) >> 4;
-      for (let x = x0; x <= x1; x++) {
+      const hw = e2 < 33554432 ? SQ[e2 >> 14] : ro;
+      let x0 = (cx - hw + 127) >> 8, x1 = (cx + hw - 128) >> 8;
+      if (x0 < 0) x0 = 0;
+      if (x1 > W - 1) x1 = W - 1;
+      // across the row's chord; past the lump's edge the cover is zero and the wall stays as it was
+      for (let x = x0, j = (y * W + x0) * 3; x <= x1; x++, j += 3) {
         const ddx = x * 256 + 128 - cx, d2 = ddx * ddx + dy2;
-        if (d2 >= ro2) continue;
-        const q = (d2 * inv2) >> 16;
-        if (q >= 290) continue;
-        const f = (q >> 3) * 32 + k, j = (y * W + x) * 3;
-        if (q < 236) {
-          fr[j] = FR[f];
-          fr[j + 1] = FG[f];
-          fr[j + 2] = FB[f];
-          continue;
-        }
-        const cov = COV[q];
+        let q = (d2 * inv2) >> 16;
+        if (q > 295) q = 295;
+        const out = (ro2 - 1 - d2) >> 31;
+        q = (q & ~out) | (295 & out);
+        const f = (q >> 3) * 32 + k, cov = COV[q];
         fr[j] += ((FR[f] - fr[j]) * cov) >> 8;
         fr[j + 1] += ((FG[f] - fr[j + 1]) * cov) >> 8;
         fr[j + 2] += ((FB[f] - fr[j + 2]) * cov) >> 8;

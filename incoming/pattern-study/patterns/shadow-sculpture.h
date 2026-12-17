@@ -13,13 +13,16 @@
 // JavaScript builds the same ones. A frame turns each bit about the thread and
 // rocks it about the hook, stamps its two shadows as soft discs on two 32x64
 // grids, widens them and blends each LED from its two nearest rows and
-// columns, darkens the bare wall with them and draws the heap over it. The
-// bare wall's light and colour are built only when Throw moves; an LED no
-// shadow reaches copies them, and a row no shadow reaches is copied whole.
-// The heap's faces are read from a table by distance and height. The figures
-// are worked into bit places only when the bits are hung. No libm call runs
-// after setup(), nothing is allocated after it, and the bits, the shadow
-// grids, the wall and the frame come from PFMem, 96 KB in all.
+// columns, darkens the bare wall with them and draws the heap over it. Each
+// row of a disc or a bit runs over its chord, read a little wide from a
+// square-root table, with no test inside the loop, and each grid row keeps
+// the first and last cell it was touched in, so the wall is shaded only
+// between them. The bare wall's light and colour are built only when Throw
+// moves, and everywhere else the wall copies them. The heap's faces are read
+// from a table by distance and height. The figures are worked into bit places
+// only when the bits are hung. No libm call runs after setup(), nothing is
+// allocated after it, and the bits, the shadow grids, the wall and the frame
+// come from PFMem, 87 KB in all.
 
 #pragma once
 #include <Arduino.h>
@@ -53,9 +56,9 @@ constexpr int R = 17;
 constexpr int32_t FS = 336;
 constexpr int BOXV = 20;
 constexpr int NCOL = 2 * R + 1;
-constexpr int MAXB = 400;
-static const int32_t COUNTS[5] = {20, 60, 140, 220, 300};
-static const int32_t RADII[5] = {620, 590, 550, 480, 430};
+constexpr int MAXB = 210;
+static const int32_t COUNTS[5] = {20, 60, 120, 170, 210};
+static const int32_t RADII[5] = {620, 590, 570, 530, 500};
 constexpr int32_t STEP_US = 4167;
 constexpr int32_t HOOKY = -40;
 constexpr int32_t KICK = 7000;
@@ -77,6 +80,7 @@ static int32_t NZ[300];
 static int32_t GLINT[256];
 static uint8_t FR[37 * 32], FG[37 * 32], FB[37 * 32];
 static int32_t COV[300];
+static uint16_t SQ[2048];
 static bool tabled = false;
 
 // the bits: targets, the places they glide from, where they hang, and where they are after the twist and rock (Q8 LED)
@@ -94,7 +98,7 @@ static int32_t litPool = -1;
 
 static int8_t rowsA[NCOL * 41], rowsB[NCOL * 41];
 static int32_t nA[NCOL], nB[NCOL], cum[NCOL];
-static uint8_t rows[SH];
+static int32_t lo[SH], hi[SH];
 static int16_t slotI[MAXB], permI[MAXB];
 
 static int32_t init = 0;
@@ -144,6 +148,10 @@ static void tables() {
     }
   }
   for (int q = 0; q < 300; q++) COV[q] = q < 236 ? 256 : q >= 290 ? 0 : ((290 - q) * 256) / 54;
+  for (int32_t k = 0, r = 0; k < 2048; k++) {
+    while (r * r < (k + 1) * 16384) r++;
+    SQ[k] = (uint16_t)r;
+  }
   tabled = true;
 }
 
@@ -344,7 +352,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t md = pair < -1.0f / 3.0f ? 0 : pair > 1.0f / 3.0f ? 2 : 1;
   const int32_t s = PFMath::ifloor((thr + 1.0f) * 2048.0f);
   const int32_t s2 = (s * s) >> 12;
-  lamp = 128 + (s2 >> 1) + ((((s2 * s) >> 14) * 11) >> 3);
+  lamp = 128 + (s2 >> 1) + ((((s2 * s) >> 14) * 7) >> 3);
   pool = 200 + (s2 >> 1);
   const int32_t c = PFMath::ifloor((turn + 1.0f) * 2048.0f) - 2048;
   rest = ((((c * c) >> 11) * c) >> 11) * 8;
@@ -419,23 +427,30 @@ void update(float dt, const InputFrame& input) {
   pivZ = fromPZ + (((toPZ - fromPZ) * e) >> 8);
 }
 
-// a soft disc into a shadow buffer, centre and radius Q8, edge the width of the soft rim Q8
+// a soft disc into a shadow buffer, centre and radius Q8, edge the width of the soft rim Q8; lo and
+// hi keep the first and last cell each row was touched in. Each row runs over its chord from the
+// square-root table, a little wide, and the cells past the true edge come out zero
 static void stamp(uint8_t* buf, int32_t cx, int32_t cy, int32_t ro, int32_t ro2, int32_t inv) {
-  int32_t x0 = (cx - ro) >> 8, x1 = (cx + ro) >> 8, y0 = (cy - ro) >> 8, y1 = (cy + ro) >> 8;
-  if (x0 < 0) x0 = 0;
+  int32_t y0 = (cy - ro + 127) >> 8, y1 = (cy + ro - 128) >> 8;
   if (y0 < 0) y0 = 0;
-  if (x1 > SW - 1) x1 = SW - 1;
   if (y1 > SH - 1) y1 = SH - 1;
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = y * 256 + 128 - cy, e2 = ro2 - dy * dy;
     if (e2 <= 0) continue;
-    rows[y] = 1;
-    int32_t i = y * SW + x0;
-    for (int32_t x = x0; x <= x1; x++, i++) {
+    const int32_t hw = e2 < 33554432 ? SQ[e2 >> 14] : ro;
+    int32_t x0 = (cx - hw + 127) >> 8, x1 = (cx + hw - 128) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > SW - 1) x1 = SW - 1;
+    if (x0 > x1) continue;
+    if (x0 < lo[y]) lo[y] = x0;
+    if (x1 > hi[y]) hi[y] = x1;
+    uint8_t* row = buf + y * SW;
+    for (int32_t x = x0; x <= x1; x++) {
       const int32_t dx = x * 256 + 128 - cx;
       int32_t cv = ((e2 - dx * dx) * inv) >> 16;
       cv = cv < 0 ? 0 : cv > 255 ? 255 : cv;
-      if (cv > buf[i]) buf[i] = (uint8_t)cv;
+      const int32_t o = row[x];
+      row[x] = (uint8_t)(cv > o ? cv : o);
     }
   }
 }
@@ -450,7 +465,10 @@ void draw() {
   }
   memset(sa, 0, SW * SH);
   memset(sb, 0, SW * SH);
-  memset(rows, 0, SH);
+  for (int j = 0; j < SH; j++) {
+    lo[j] = SW;
+    hi[j] = -1;
+  }
   const int32_t ca = cosA(ang), sn = sinA(ang), cr = cosA(rk), sr = sinA(rk);
   for (int i = 0; i < n; i++) {
     const int32_t dx = px[i] - pivX, dz = pz[i] - pivZ;
@@ -479,12 +497,12 @@ void draw() {
   }
   for (int j = 0; j < SH; j++) {
     const int row = j * SW, out = j * W;
-    if (!rows[j]) {
-      memset(ea + out, 0, W);
-      memset(eb + out, 0, W);
-      continue;
-    }
-    for (int k = 0; k < SW; k++) {
+    memset(ea + out, 0, W);
+    memset(eb + out, 0, W);
+    if (hi[j] < 0) continue;
+    // a cell reaches the LED either side of it, so one cell past each end of the row's span
+    const int32_t ks = lo[j] > 0 ? lo[j] - 1 : 0, ke = hi[j] < SW - 1 ? hi[j] + 1 : SW - 1;
+    for (int k = ks; k <= ke; k++) {
       const int l = k > 0 ? k - 1 : 0, r = k < SW - 1 ? k + 1 : SW - 1;
       ea[out + 2 * k] = (uint8_t)((sa[row + l] + sa[row + k] * 3) >> 2);
       ea[out + 2 * k + 1] = (uint8_t)((sa[row + k] * 3 + sa[row + r]) >> 2);
@@ -523,11 +541,18 @@ void draw() {
     const uint8_t* rpb = pb + y * W;
     uint8_t* o = fr + y * W * 3;
     const uint8_t* l = lit + y * W * 3;
-    if (!rows[j0] && !rows[j1]) {
+    // only the columns the two rows' shadows reach, each half cell spreading to four LED
+    const int32_t l0 = lo[j0] < lo[j1] ? lo[j0] : lo[j1], h0 = hi[j0] > hi[j1] ? hi[j0] : hi[j1];
+    if (h0 < 0) {
       memcpy(o, l, W * 3);
       continue;
     }
-    for (int x = 0; x < W; x++, o += 3, l += 3) {
+    const int32_t xs = l0 > 0 ? 2 * l0 - 1 : 0, xe = 2 * h0 + 2 < W - 1 ? 2 * h0 + 2 : W - 1;
+    memcpy(o, l, xs * 3);
+    memcpy(o + (xe + 1) * 3, l + (xe + 1) * 3, (W - 1 - xe) * 3);
+    o += xs * 3;
+    l += xs * 3;
+    for (int x = xs; x <= xe; x++, o += 3, l += 3) {
       const int32_t ka = (e0a[x] * w0 + e1a[x] * w1) >> 2, kb = (e0b[x] * w0 + e1b[x] * w1) >> 2;
       if ((ka | kb) == 0) {
         o[0] = l[0];
@@ -557,33 +582,31 @@ void draw() {
     const int32_t ro = rvv + 64, ro2 = ro * ro;
     const int32_t inv2 = (65536 * 256) / (rvv * rvv);
     const int32_t invr = (65536 * 255) / rvv;
-    int32_t x0 = (cx - ro) >> 8, x1 = (cx + ro) >> 8, y0 = (cy - ro) >> 8, y1 = (cy + ro) >> 8;
-    if (x0 < 0) x0 = 0;
+    int32_t y0 = (cy - ro + 127) >> 8, y1 = (cy + ro - 128) >> 8;
     if (y0 < 0) y0 = 0;
-    if (x1 > W - 1) x1 = W - 1;
     if (y1 > H - 1) y1 = H - 1;
     for (int32_t y = y0; y <= y1; y++) {
-      const int32_t ddy = y * 256 + 128 - cy, dy2 = ddy * ddy;
+      const int32_t ddy = y * 256 + 128 - cy, dy2 = ddy * ddy, e2 = ro2 - dy2;
+      if (e2 <= 0) continue;
       int32_t ny = (ddy * invr) >> 16;
       ny = ny < -256 ? -256 : ny > 255 ? 255 : ny;
       const int32_t k = (ny + 256) >> 4;
-      for (int32_t x = x0; x <= x1; x++) {
+      const int32_t hw = e2 < 33554432 ? SQ[e2 >> 14] : ro;
+      int32_t x0 = (cx - hw + 127) >> 8, x1 = (cx + hw - 128) >> 8;
+      if (x0 < 0) x0 = 0;
+      if (x1 > W - 1) x1 = W - 1;
+      // across the row's chord; past the lump's edge the cover is zero and the wall stays as it was
+      uint8_t* o = fr + (y * W + x0) * 3;
+      for (int32_t x = x0; x <= x1; x++, o += 3) {
         const int32_t ddx = x * 256 + 128 - cx, d2 = ddx * ddx + dy2;
-        if (d2 >= ro2) continue;
-        const int32_t q = (d2 * inv2) >> 16;
-        if (q >= 290) continue;
-        const int32_t f = (q >> 3) * 32 + k;
-        const int j = (y * W + x) * 3;
-        if (q < 236) {
-          fr[j] = FR[f];
-          fr[j + 1] = FG[f];
-          fr[j + 2] = FB[f];
-          continue;
-        }
-        const int32_t cov = COV[q];
-        fr[j] = (uint8_t)(fr[j] + (((FR[f] - fr[j]) * cov) >> 8));
-        fr[j + 1] = (uint8_t)(fr[j + 1] + (((FG[f] - fr[j + 1]) * cov) >> 8));
-        fr[j + 2] = (uint8_t)(fr[j + 2] + (((FB[f] - fr[j + 2]) * cov) >> 8));
+        int32_t q = (d2 * inv2) >> 16;
+        if (q > 295) q = 295;
+        const int32_t out = (ro2 - 1 - d2) >> 31;
+        q = (q & ~out) | (295 & out);
+        const int32_t f = (q >> 3) * 32 + k, cov = COV[q];
+        o[0] = (uint8_t)(o[0] + (((FR[f] - o[0]) * cov) >> 8));
+        o[1] = (uint8_t)(o[1] + (((FG[f] - o[1]) * cov) >> 8));
+        o[2] = (uint8_t)(o[2] + (((FB[f] - o[2]) * cov) >> 8));
       }
     }
   }
