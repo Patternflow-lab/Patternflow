@@ -57,6 +57,7 @@ static int32_t EXP[1024];
 static int32_t PROF[257];
 static int32_t RCP[16];
 static int32_t PMQ[257];
+static uint8_t KN[381];
 static bool tabled = false;
 
 // frame buffers, from PFMem
@@ -66,6 +67,12 @@ static uint16_t* DD = nullptr;
 static uint16_t* DD2 = nullptr;
 static uint16_t* SB = nullptr;
 static uint16_t* SB2 = nullptr;
+static int8_t* bID = nullptr;
+static int8_t* bID2 = nullptr;
+static uint16_t* bDD = nullptr;
+static uint16_t* bDD2 = nullptr;
+static uint16_t* bSB = nullptr;
+static uint16_t* bSB2 = nullptr;
 static uint8_t* AT = nullptr;
 static uint8_t* AU = nullptr;
 static uint16_t* PM = nullptr;
@@ -86,6 +93,8 @@ static int32_t LR[HW], LG[HW], LB[HW];
 static int32_t LIT[MAXS], NS[MAXS], WF[MAXS], SR2[MAXS], SIR[MAXS], SI2[MAXS];
 static int32_t XR[W], XG[W], XB[W];
 static int32_t dirty = 1, lastCurl = 999;
+static int32_t bOrd[MAXS];
+static int32_t baseN = 0, baseCurl = 999, rmin = H, rmax = -1, smin = H, smax = -1;
 
 // the sticks
 static int32_t on_[MAXS], ph[MAXS], mv[MAXS];
@@ -124,6 +133,7 @@ static void tables() {
     PROF[q] = r;
   }
   for (int q = 0; q <= 256; q++) PMQ[q] = 72 + ((PROF[q] * 184) >> 8);
+  for (int v = 0; v <= 380; v++) KN[v] = (uint8_t)(400 / (v + 20));
   RCP[0] = 0;
   for (int n = 1; n < 16; n++) RCP[n] = 65536 / n;
   tabled = true;
@@ -207,6 +217,10 @@ static void pull(int i) {
   mv[i] = 2;
   mt[i] = 0;
   md[i] = 600000;
+  int k = 0;
+  for (int j = 0; j < nOrd; j++)
+    if (ord[j] != i) ord[k++] = ord[j];
+  ord[k] = i;
 }
 
 static void crack(int i) {
@@ -348,7 +362,7 @@ static void step() {
   }
 }
 
-static bool ready() { return ID && ID2 && DD && DD2 && SB && SB2 && AT && AU && PM && PU && BI && BU && HR && HG && HB && HT && CR && CG && CB && SPX && SPY && SPB; }
+static bool ready() { return ID && ID2 && DD && DD2 && SB && SB2 && bID && bID2 && bDD && bDD2 && bSB && bSB2 && AT && AU && PM && PU && BI && BU && HR && HG && HB && HT && CR && CG && CB && SPX && SPY && SPB; }
 
 void setup() {
   if (!ID) ID = (int8_t*)PFMem::alloc(W * H);
@@ -357,6 +371,12 @@ void setup() {
   if (!DD2) DD2 = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!SB) SB = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!SB2) SB2 = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!bID) bID = (int8_t*)PFMem::alloc(W * H);
+  if (!bID2) bID2 = (int8_t*)PFMem::alloc(W * H);
+  if (!bDD) bDD = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!bDD2) bDD2 = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!bSB) bSB = (uint16_t*)PFMem::alloc(W * H * 2);
+  if (!bSB2) bSB2 = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!AT) AT = (uint8_t*)PFMem::alloc(W * H);
   if (!AU) AU = (uint8_t*)PFMem::alloc(W * H);
   if (!PM) PM = (uint16_t*)PFMem::alloc(W * H * 2);
@@ -382,6 +402,7 @@ void setup() {
   nextCrack = 0; nextHeap = 0; acc = 0;
   dk = 10;
   dirty = 1; lastCurl = 999;
+  baseN = 0; baseCurl = 999; rmin = H; rmax = -1; smin = H; smax = -1;
   for (int i = 0; i < MAXS; i++) { LIT[i] = 0; NS[i] = 0; }
 }
 
@@ -455,6 +476,9 @@ static void stampSlab(int i, int32_t cx, int32_t cy, int32_t c, int32_t s, int32
   int32_t x0 = (cx - ex + 127) >> 8, x1 = (cx + ex - 128) >> 8;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
+  if (y0 > y1 || x0 > x1) return;
+  if (y0 < rmin) rmin = y0;
+  if (y1 > rmax) rmax = y1;
   const int8_t me = (int8_t)i;
   const int32_t ac256 = c * 256, as256 = s * 256;
   for (int32_t y = y0; y <= y1; y++) {
@@ -595,28 +619,113 @@ static void glowStick(int i, int32_t peak, int32_t ag) {
   }
 }
 
+static bool still(int i) { return !mv[i] && !(ph[i] == 1 && age[i] < 650000); }
+
+static void copyRows(bool toBase, int32_t y0, int32_t y1) {
+  if (y0 > y1) return;
+  const int a = y0 * W, n = (y1 + 1 - y0) * W;
+  if (toBase) {
+    memcpy(bID + a, ID + a, n);
+    memcpy(bID2 + a, ID2 + a, n);
+    memcpy(bDD + a, DD + a, n * 2);
+    memcpy(bDD2 + a, DD2 + a, n * 2);
+    memcpy(bSB + a, SB + a, n * 2);
+    memcpy(bSB2 + a, SB2 + a, n * 2);
+  } else {
+    memcpy(ID + a, bID + a, n);
+    memcpy(ID2 + a, bID2 + a, n);
+    memcpy(DD + a, bDD + a, n * 2);
+    memcpy(DD2 + a, bDD2 + a, n * 2);
+    memcpy(SB + a, bSB + a, n * 2);
+    memcpy(SB2 + a, bSB2 + a, n * 2);
+  }
+}
+
+static int32_t restamp() {
+  const int n = nOrd;
+  int keep = 0;
+  if (curl == baseCurl) {
+    while (keep < baseN && keep < n && ord[keep] == bOrd[keep] && still(ord[keep])) keep++;
+  }
+  int lo = 0;
+  while (lo < n && still(ord[lo])) lo++;
+  int32_t f0, f1;
+  const bool full = keep < baseN || curl != baseCurl;
+  if (full) {
+    memset(ID, 0xFF, W * H);
+    memset(ID2, 0xFF, W * H);
+    baseN = 0;
+    baseCurl = curl;
+    f0 = 0;
+    f1 = H - 1;
+  } else {
+    copyRows(false, smin, smax);
+    f0 = smin;
+    f1 = smax;
+  }
+  rmin = H;
+  rmax = -1;
+  for (int j = baseN; j < lo; j++) {
+    stampStick(ord[j]);
+    bOrd[j] = ord[j];
+  }
+  if (full) copyRows(true, 0, H - 1);
+  else if (lo > baseN) copyRows(true, rmin, rmax);
+  if (lo > baseN) baseN = lo;
+  if (rmin < f0) f0 = rmin;
+  if (rmax > f1) f1 = rmax;
+  rmin = H;
+  rmax = -1;
+  for (int j = lo; j < n; j++) stampStick(ord[j]);
+  smin = rmin;
+  smax = rmax;
+  if (rmin < f0) f0 = rmin;
+  if (rmax > f1) f1 = rmax;
+  return f0 > f1 ? -1 : f0 * 256 + f1;
+}
+
 static void boxH(const int32_t* src, int32_t* dst, int32_t rb) {
   const int32_t rc = RCP[2 * rb + 1];
   for (int y = 0; y < HH; y++) {
-    const int o = y * HW;
+    const int32_t* sr = src + y * HW;
+    int32_t* dr = dst + y * HW;
     int32_t s = 0;
-    for (int x = 0; x < rb; x++) s += src[o + x];
-    for (int x = 0; x < HW; x++) {
-      if (x + rb < HW) s += src[o + x + rb];
-      dst[o + x] = (s * rc) >> 16;
-      if (x - rb >= 0) s -= src[o + x - rb];
+    int x = 0;
+    for (; x < rb; x++) s += sr[x];
+    for (x = 0; x < rb; x++) {
+      s += sr[x + rb];
+      dr[x] = (s * rc) >> 16;
+    }
+    for (; x < HW - rb; x++) {
+      s += sr[x + rb];
+      dr[x] = (s * rc) >> 16;
+      s -= sr[x - rb];
+    }
+    for (; x < HW; x++) {
+      dr[x] = (s * rc) >> 16;
+      s -= sr[x - rb];
     }
   }
 }
 static void boxV(const int32_t* src, int32_t* dst, int32_t rb) {
   const int32_t rc = RCP[2 * rb + 1];
+  const int up = rb * HW;
   for (int x = 0; x < HW; x++) {
     int32_t s = 0;
-    for (int y = 0; y < rb; y++) s += src[y * HW + x];
-    for (int y = 0; y < HH; y++) {
-      if (y + rb < HH) s += src[(y + rb) * HW + x];
-      dst[y * HW + x] = (s * rc) >> 16;
-      if (y - rb >= 0) s -= src[(y - rb) * HW + x];
+    int y = 0, q = x;
+    for (; y < rb; y++) s += src[y * HW + x];
+    for (y = 0; y < rb; y++, q += HW) {
+      s += src[q + up];
+      dst[q] = (s * rc) >> 16;
+    }
+    for (; y < HH - rb; y++, q += HW) {
+      s += src[q + up];
+      dst[q] = (s * rc) >> 16;
+      s -= src[q - up];
+    }
+    for (; y < HH; y++, q += HW) {
+      dst[q] = (s * rc) >> 16;
+      s -= src[q - up];
     }
   }
 }
@@ -644,12 +753,11 @@ void draw() {
 
   for (int j = 0; j < nOrd; j++) glowStick(ord[j], peak, ag);
   if (dirty || curl != lastCurl) {
-    memset(ID, 0xFF, W * H);
-    memset(ID2, 0xFF, W * H);
-    for (int j = 0; j < nOrd; j++) stampStick(ord[j]);
+    const int32_t rows = restamp();
     dirty = 0;
     lastCurl = curl;
-    for (int p = 0; p < W * H; p++) {
+    const int pe = rows < 0 ? 0 : ((rows & 255) + 1) * W;
+    for (int p = rows < 0 ? 0 : (rows >> 8) * W; p < pe; p++) {
       const int i = ID[p];
       if (i < 0) continue;
       int32_t a = 128 + (((SR2[i] - DD[p] * 16) * SI2[i]) >> 8);
@@ -675,9 +783,9 @@ void draw() {
   blur(HB, rb);
   for (int k = 0; k < HW * HH; k++) {
     const int32_t r = HR[k] > 40000 ? 40000 : HR[k], g = HG[k] > 40000 ? 40000 : HG[k], b = HB[k] > 40000 ? 40000 : HB[k];
-    HR[k] = (r * r) / (r + 20);
-    HG[k] = (g * g) / (g + 20);
-    HB[k] = (b * b) / (b + 20);
+    HR[k] = r - 20 + (r <= 380 ? KN[r] : 0);
+    HG[k] = g - 20 + (g <= 380 ? KN[g] : 0);
+    HB[k] = b - 20 + (b <= 380 ? KN[b] : 0);
   }
 
   for (int y = 0, p = 0; y < H; y++) {

@@ -75,6 +75,9 @@ const MAXK = 36;            // steps along a stick, at most
 // how bright a round tube looks across its width, from the depth of liquid the eye looks through
 const PMQ = new Int32Array(257);
 for (let q = 0; q <= 256; q++) PMQ[q] = 72 + ((PROF[q] * 184) >> 8);
+// floor(400 / (v + 20)), the last term of v*v/(v+20) = v - 20 + 400/(v+20), zero past 380
+const KN = new Int32Array(381);
+for (let v = 0; v <= 380; v++) KN[v] = Math.floor(400 / (v + 20));
 
 function newState() {
   const I = () => new Int32Array(MAXS);
@@ -97,6 +100,14 @@ function newState() {
     ID: new Int8Array(W * H), ID2: new Int8Array(W * H),
     DD: new Uint16Array(W * H), DD2: new Uint16Array(W * H),
     SB: new Uint16Array(W * H), SB2: new Uint16Array(W * H),
+    // the same picture of the still sticks at the bottom of the heap, the first baseN of ord,
+    // so a frame where one stick moves stamps only that stick and the ones above it; and the
+    // rows the stamping touched, rmin to rmax, and those the sticks above the base covered last
+    bID: new Int8Array(W * H), bID2: new Int8Array(W * H),
+    bDD: new Uint16Array(W * H), bDD2: new Uint16Array(W * H),
+    bSB: new Uint16Array(W * H), bSB2: new Uint16Array(W * H),
+    bOrd: new Int32Array(MAXS), baseN: 0, baseCurl: 999,
+    rmin: H, rmax: -1, smin: H, smax: -1,
     // and, worked out from those once per stamping, how much of the LED each of the two covers,
     // how bright the tube is there across its width, and which colour bin it reads
     AT: new Uint8Array(W * H), AU: new Uint8Array(W * H),
@@ -189,6 +200,10 @@ function pull(st, i) {
   st.mv[i] = 2;
   st.mt[i] = 0;
   st.md[i] = 600000;
+  // lifted out over the others
+  let k = 0;
+  for (let j = 0; j < st.nOrd; j++) if (st.ord[j] !== i) st.ord[k++] = st.ord[j];
+  st.ord[k] = i;
 }
 
 function crack(st, i) {
@@ -402,6 +417,9 @@ function stampSlab(st, i, cx, cy, c, s, end, ro, ro2, hh, sbk, bpl) {
   let x0 = (cx - ex + 127) >> 8, x1 = (cx + ex - 128) >> 8;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
+  if (y0 > y1 || x0 > x1) return;
+  if (y0 < st.rmin) st.rmin = y0;
+  if (y1 > st.rmax) st.rmax = y1;
   const ac256 = c * 256, as256 = s * 256;
   for (let y = y0; y <= y1; y++) {
     const dy = y * 256 + 128 - cy, dx0 = x0 * 256 + 128 - cx;
@@ -546,28 +564,110 @@ function glowStick(st, i, peak, ag) {
   }
 }
 
+// a stick that will stamp the same next frame: not moving and not still being bent
+function still(st, i) {
+  return !st.mv[i] && !(st.ph[i] === 1 && st.age[i] < 650000);
+}
+
+function copyRows(src, dst, y0, y1) {
+  if (y0 > y1) return;
+  const a = y0 * W, b = (y1 + 1) * W;
+  dst.ID.set(src.ID.subarray(a, b), a);
+  dst.ID2.set(src.ID2.subarray(a, b), a);
+  dst.DD.set(src.DD.subarray(a, b), a);
+  dst.DD2.set(src.DD2.subarray(a, b), a);
+  dst.SB.set(src.SB.subarray(a, b), a);
+  dst.SB2.set(src.SB2.subarray(a, b), a);
+}
+
+// the heap stamped in order, bottom first: the still sticks at the bottom come from the base,
+// which grows as sticks settle and is stamped afresh when one inside it is picked up or Curl
+// moves; returns the rows whose stamping may have changed, packed as y0 * 256 + y1
+function restamp(st) {
+  const ord = st.ord, n = st.nOrd;
+  const work = { ID: st.ID, ID2: st.ID2, DD: st.DD, DD2: st.DD2, SB: st.SB, SB2: st.SB2 };
+  const base = { ID: st.bID, ID2: st.bID2, DD: st.bDD, DD2: st.bDD2, SB: st.bSB, SB2: st.bSB2 };
+  let keep = 0;
+  if (st.curl === st.baseCurl) {
+    while (keep < st.baseN && keep < n && ord[keep] === st.bOrd[keep] && still(st, ord[keep])) keep++;
+  }
+  let lo = 0;
+  while (lo < n && still(st, ord[lo])) lo++;
+  let f0, f1;
+  const full = keep < st.baseN || st.curl !== st.baseCurl;
+  if (full) {
+    st.ID.fill(-1);
+    st.ID2.fill(-1);
+    st.baseN = 0;
+    st.baseCurl = st.curl;
+    f0 = 0;
+    f1 = H - 1;
+  } else {
+    copyRows(base, work, st.smin, st.smax);
+    f0 = st.smin;
+    f1 = st.smax;
+  }
+  st.rmin = H;
+  st.rmax = -1;
+  for (let j = st.baseN; j < lo; j++) {
+    stampStick(st, ord[j]);
+    st.bOrd[j] = ord[j];
+  }
+  if (full) copyRows(work, base, 0, H - 1);
+  else if (lo > st.baseN) copyRows(work, base, st.rmin, st.rmax);
+  if (lo > st.baseN) st.baseN = lo;
+  if (st.rmin < f0) f0 = st.rmin;
+  if (st.rmax > f1) f1 = st.rmax;
+  st.rmin = H;
+  st.rmax = -1;
+  for (let j = lo; j < n; j++) stampStick(st, ord[j]);
+  st.smin = st.rmin;
+  st.smax = st.rmax;
+  if (st.rmin < f0) f0 = st.rmin;
+  if (st.rmax > f1) f1 = st.rmax;
+  return f0 > f1 ? -1 : f0 * 256 + f1;
+}
+
+// box sums along a row and down a column, the edges counted as dark; split at rb and the far
+// end less rb so the inner loop has no tests (rb is 1 to 4)
 function boxH(src, dst, rb) {
   const rc = RCP[2 * rb + 1];
   for (let y = 0; y < HH; y++) {
     const o = y * HW;
-    let s = 0;
-    for (let x = 0; x < rb; x++) s += src[o + x];
-    for (let x = 0; x < HW; x++) {
-      if (x + rb < HW) s += src[o + x + rb];
+    let s = 0, x = 0;
+    for (; x < rb; x++) s += src[o + x];
+    for (x = 0; x < rb; x++) {
+      s += src[o + x + rb];
       dst[o + x] = (s * rc) >> 16;
-      if (x - rb >= 0) s -= src[o + x - rb];
+    }
+    for (; x < HW - rb; x++) {
+      s += src[o + x + rb];
+      dst[o + x] = (s * rc) >> 16;
+      s -= src[o + x - rb];
+    }
+    for (; x < HW; x++) {
+      dst[o + x] = (s * rc) >> 16;
+      s -= src[o + x - rb];
     }
   }
 }
 function boxV(src, dst, rb) {
-  const rc = RCP[2 * rb + 1];
+  const rc = RCP[2 * rb + 1], up = rb * HW;
   for (let x = 0; x < HW; x++) {
-    let s = 0;
-    for (let y = 0; y < rb; y++) s += src[y * HW + x];
-    for (let y = 0; y < HH; y++) {
-      if (y + rb < HH) s += src[(y + rb) * HW + x];
-      dst[y * HW + x] = (s * rc) >> 16;
-      if (y - rb >= 0) s -= src[(y - rb) * HW + x];
+    let s = 0, y = 0, q = x;
+    for (; y < rb; y++) s += src[y * HW + x];
+    for (y = 0; y < rb; y++, q += HW) {
+      s += src[q + up];
+      dst[q] = (s * rc) >> 16;
+    }
+    for (; y < HH - rb; y++, q += HW) {
+      s += src[q + up];
+      dst[q] = (s * rc) >> 16;
+      s -= src[q - up];
+    }
+    for (; y < HH; y++, q += HW) {
+      dst[q] = (s * rc) >> 16;
+      s -= src[q - up];
     }
   }
 }
@@ -594,12 +694,11 @@ export function draw(display, params) {
 
   for (let j = 0; j < st.nOrd; j++) glowStick(st, st.ord[j], peak, ag);
   if (st.dirty || st.curl !== st.lastCurl) {
-    ID.fill(-1);
-    ID2.fill(-1);
-    for (let j = 0; j < st.nOrd; j++) stampStick(st, st.ord[j]);
+    const rows = restamp(st);
     st.dirty = 0;
     st.lastCurl = st.curl;
-    for (let p = 0; p < W * H; p++) {
+    const pe = rows < 0 ? 0 : ((rows & 255) + 1) * W;
+    for (let p = rows < 0 ? 0 : (rows >> 8) * W; p < pe; p++) {
       const i = ID[p];
       if (i < 0) continue;
       let a = 128 + (((SR2[i] - DD[p] * 16) * SI2[i]) >> 8);
@@ -627,9 +726,9 @@ export function draw(display, params) {
   // the floor's light falls off faster than the blur alone: faint spill far from a stick goes dark
   for (let k = 0; k < HW * HH; k++) {
     const r = HR[k] > 40000 ? 40000 : HR[k], g = HG[k] > 40000 ? 40000 : HG[k], b = HB[k] > 40000 ? 40000 : HB[k];
-    HR[k] = Math.floor((r * r) / (r + 20));
-    HG[k] = Math.floor((g * g) / (g + 20));
-    HB[k] = Math.floor((b * b) / (b + 20));
+    HR[k] = r - 20 + (r <= 380 ? KN[r] : 0);
+    HG[k] = g - 20 + (g <= 380 ? KN[g] : 0);
+    HB[k] = b - 20 + (b <= 380 ? KN[b] : 0);
   }
 
   for (let y = 0, p = 0; y < H; y++) {
