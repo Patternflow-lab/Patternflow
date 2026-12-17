@@ -159,7 +159,7 @@ function newState() {
     rainT: 0, rainLen: 0, nextRain: 0, WT: 0, sc: 0, wind: 0, nextCloud: 0,
     CX: new Int32Array(NCL), CY: new Int32Array(NCL), CVX: new Int32Array(NCL), CVY: new Int32Array(NCL), CR: new Int32Array(NCL), CT: new Int32Array(NCL),
     FCX: new Int32Array(NCL), FCY: new Int32Array(NCL), FR2: new Int32Array(NCL), FK: new Int32Array(NCL), CDR: new Int32Array(W),
-    DX: new Int32Array(NDR), DY: new Int32Array(NDR), DV: new Int32Array(NDR), DL: new Int32Array(NDR),
+    DX: new Int32Array(NDR), DY: new Int32Array(NDR), DV: new Int32Array(NDR), DL: new Int32Array(NDR), DR: new Int32Array(NDR),
     // the patina's colours, and the green the rain carries
     RR: new Int32Array(256), RG: new Int32Array(256), RB: new Int32Array(256), RP: new Int32Array(256), PCT: new Int32Array(256), STR: 80, STG: 160, STB: 132,
   };
@@ -441,10 +441,13 @@ function weather(s) {
       if (rndi(s, 256) < dk) {
         for (let d = 0; d < NDR; d++) {
           if (s.DL[d] > 0) continue;
+          // a rivulet starts under the lap at the top of a course and runs down its sheet
+          const r = rndi(s, s.n);
           s.DX[d] = rndi(s, W);
-          s.DY[d] = rndi(s, H) << 8;
-          s.DV[d] = 160 + rndi(s, 160);
-          s.DL[d] = 20 + rndi(s, 60);
+          s.DY[d] = (((r * H + s.n - 1) / s.n) | 0) << 8;
+          s.DV[d] = 40 + rndi(s, 70);
+          s.DL[d] = 1;
+          s.DR[d] = r;
           break;
         }
       }
@@ -486,8 +489,9 @@ function weather(s) {
   for (let d = 0; d < NDR; d++) {
     if (s.DL[d] <= 0) continue;
     s.DY[d] += s.DV[d];
-    s.DL[d]--;
-    if (s.DY[d] >> 8 >= H) s.DL[d] = 0;
+    // and drips off the sheet's folded edge
+    const y = s.DY[d] >> 8;
+    if (y >= H || (y * s.n) >> 7 !== s.DR[d]) s.DL[d] = 0;
   }
   if (s.WT > 160 && s.sg > 0) {
     stainCol(s, s.sc, s.sg, false);
@@ -587,7 +591,7 @@ const RIMR = 226, RIMG = 136, RIMB = 92; // a torn edge
 const SKR = 206, SKG = 212, SKB = 220; // the sky in a rivulet
 const HIR = 255, HIG = 226, HIB = 196; // the sun on new copper
 const CRR2 = 208, CRG2 = 230, CRB2 = 222; // salt crust
-const OVT = [255, 140, 70]; // a rivulet's head and tail
+const OVT = [200, 150, 110, 76, 48, 24]; // a rivulet's head and tail
 
 // what a frame shares: the sun, how wet the roof is, and each sheet's age, patina pace and shine
 function frameConsts(s) {
@@ -796,9 +800,9 @@ export function draw(display, params) {
   for (let d = 0; d < NDR; d++) {
     if (s.DL[d] <= 0) continue;
     const x = s.DX[d], y0 = s.DY[d] >> 8;
-    for (let j = 0; j < 3; j++) {
+    for (let j = 0; j < 6; j++) {
       const y = y0 - j;
-      if (y < 0 || y >= H) continue;
+      if (y < 0 || y >= H || (y * s.n) >> 7 !== s.DR[d]) continue;
       const c = shade(s, y * W + x, x, y, 256 - ((cloud(s, x, y) * CLD) >> 8)), o3 = OVT[j] * 3;
       let r = c >>> 16, g = (c >>> 8) & 255, b = c & 255;
       r += ((SKR - r) * o3) >> 10;

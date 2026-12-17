@@ -78,7 +78,7 @@ constexpr int32_t RIMR = 226, RIMG = 136, RIMB = 92;
 constexpr int32_t SKR = 206, SKG = 212, SKB = 220;
 constexpr int32_t HIR = 255, HIG = 226, HIB = 196;
 constexpr int32_t CRR2 = 208, CRG2 = 230, CRB2 = 222;
-constexpr int32_t OVT[3] = {255, 140, 70};
+constexpr int32_t OVT[6] = {200, 150, 110, 76, 48, 24};
 
 float mendsK = 0.0f;
 float coursesK = 2.0f;
@@ -106,7 +106,7 @@ static int32_t ph = P_CALM, waitT = 0, pt = 0, cn = 0, li = 0, aim = 0;
 static int32_t CK[MAXK];
 // the weather
 static int32_t rainT = 0, rainLen = 0, nextRain = 0, WT = 0, scol = 0;
-static int32_t DX[NDR], DY[NDR], DV[NDR], DL[NDR];
+static int32_t DX[NDR], DY[NDR], DV[NDR], DL[NDR], DR[NDR];
 // the clouds
 static int32_t wind = 0, nextCloud = 0;
 static int32_t CX[NCL], CY[NCL], CVX[NCL], CVY[NCL], CR[NCL], CT[NCL];
@@ -445,10 +445,12 @@ static void weather() {
       if (rndi(256) < dk) {
         for (int32_t d = 0; d < NDR; d++) {
           if (DL[d] > 0) continue;
+          const int32_t r = rndi(nco);
           DX[d] = rndi(W);
-          DY[d] = rndi(H) << 8;
-          DV[d] = 160 + rndi(160);
-          DL[d] = 20 + rndi(60);
+          DY[d] = ((r * H + nco - 1) / nco) << 8;
+          DV[d] = 40 + rndi(70);
+          DL[d] = 1;
+          DR[d] = r;
           break;
         }
       }
@@ -489,8 +491,8 @@ static void weather() {
   for (int32_t d = 0; d < NDR; d++) {
     if (DL[d] <= 0) continue;
     DY[d] += DV[d];
-    DL[d]--;
-    if ((DY[d] >> 8) >= H) DL[d] = 0;
+    const int32_t y = DY[d] >> 8;
+    if (y >= H || ((y * nco) >> 7) != DR[d]) DL[d] = 0;
   }
   if (WT > 160 && sg > 0) {
     stainCol(scol, sg, false);
@@ -551,7 +553,7 @@ void setup() {
     LIM[k] = 0;
     SS[k] = 0;
   }
-  for (int32_t d = 0; d < NDR; d++) DX[d] = DY[d] = DV[d] = DL[d] = 0;
+  for (int32_t d = 0; d < NDR; d++) DX[d] = DY[d] = DV[d] = DL[d] = DR[d] = 0;
   for (int32_t x = 0; x < W; x++) CDR[x] = 0;
   for (int32_t j = 0; j < MAXK; j++) CK[j] = 0;
   if (ST)
@@ -828,9 +830,9 @@ void draw() {
   for (int32_t d = 0; d < NDR; d++) {
     if (DL[d] <= 0) continue;
     const int32_t x = DX[d], y0 = DY[d] >> 8;
-    for (int32_t j = 0; j < 3; j++) {
+    for (int32_t j = 0; j < 6; j++) {
       const int32_t y = y0 - j;
-      if (y < 0 || y >= H) continue;
+      if (y < 0 || y >= H || ((y * nco) >> 7) != DR[d]) continue;
       const uint32_t c = shade(y * W + x, x, y, 256 - ((cloud(x, y) * CLD) >> 8));
       const int32_t o3 = OVT[j] * 3;
       int32_t r = (int32_t)(c >> 16), g = (int32_t)((c >> 8) & 255u), b = (int32_t)(c & 255u);
