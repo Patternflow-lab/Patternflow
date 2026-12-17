@@ -265,7 +265,7 @@ static inline void look(int j, int32_t w, int32_t k, int32_t& ac, int32_t& best,
       bres = lres[L];
     }
   }
-  if (d == 1 && !par) {
+  if (d >= 1 && !par) {
     par = L;
     pa = age[j];
   }

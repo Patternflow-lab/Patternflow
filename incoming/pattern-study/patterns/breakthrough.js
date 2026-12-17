@@ -320,7 +320,7 @@ function step(s) {
           acc += w * cap;
           if (cap > bcap || (cap === bcap && RES[L] > bres)) { bcap = cap; best = L; bres = RES[L]; }
         }
-        if (d === 1 && !par) {
+        if (d >= 1 && !par) {
           par = L;
           pa = AGE[j];
         }
