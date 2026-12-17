@@ -35,7 +35,8 @@
 // the air works on it, through salmon, copper, brown, black, olive and green to a pale verdigris.
 // The air works faster where water stays: the folded lower edge, the seams and the strip under
 // the lap, so the green comes first as a net along the joints. Inside a sheet the rate follows a
-// streaky mottle, and each sheet's copper is a little quicker or slower than its neighbour's.
+// streaky mottle, and each sheet's copper is a little quicker or slower than its neighbour's and
+// stops greening at a point of its own, so a stretch nobody has mended for years is still a quilt.
 //
 // The storm. Now and then the wind gets under a patch of sheets. They flap for a second and a
 // half, a dark gap opening and closing under their lower edges, then peel off upward and leave
@@ -43,8 +44,10 @@
 // the roofer lays new sheets from the lowest course up, each sliding down into its slot, bright
 // and new.
 //
-// The rain. Showers come and go. While it rains the roof darkens and rivulets run down it, and
-// when it stops the roof dries in patches, the laps and the seams last. While the roof is wet the
+// The rain. Showers come and go. While it rains the roof darkens and rivulets start under each
+// lap and run down their sheet to drip off its folded edge, and when it stops the roof dries in
+// patches, the laps and the seams last. Between showers the shadows of clouds come in from the
+// wind's side and cross the roof, darkening it by up to half. While the roof is wet the
 // water running off green copper carries some of the green with it, so streaks of green grow down
 // the young sheets below the old ones, one shower at a time, until the sheet they are on is torn
 // off in its turn.

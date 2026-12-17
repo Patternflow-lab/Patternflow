@@ -18,10 +18,12 @@
 // Courses, costs five value noises an LED once. A tick walks the sheets of one
 // storm and the 64 rivulets, and while the roof is wet two columns of 128 LEDs
 // for the green the rain carries down. A sheet laid clears its LEDs' green in
-// one pass over the roof. A frame works out each of the 128 sheets' age once,
-// then reads eight bytes an LED and does about a dozen multiplies, and draws
-// the rivulets' three LEDs each again over the roof. No libm call runs after
-// setup() and nothing is allocated after it.
+// one pass over the roof. A frame works out each of the 128 sheets' age and
+// where its green stops once, then reads eight bytes an LED and does about a
+// dozen multiplies. A row adds up the three cloud shadows over the stretch
+// each one covers, in a buffer of 64 that the row clears behind it, and the
+// rivulets' six LEDs each are drawn again over the roof. The statics are about
+// 23 KB. No libm call runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
