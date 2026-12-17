@@ -52,6 +52,7 @@ constexpr int32_t STONES[5] = {0, 6, 12, 24, 48};
 constexpr int WARM = 900;
 constexpr int32_t CQ = 341;
 constexpr int32_t VG = 300;
+constexpr int32_t DIE = 170;
 constexpr int32_t ACT[3] = {6, 10, 16};
 constexpr int32_t BASE[3] = {100, 160, 220};
 constexpr int32_t GAMP[3] = {30, 130, 160};
@@ -59,6 +60,7 @@ constexpr int32_t GGAP[3] = {240, 150, 70};
 constexpr int32_t AGR[3] = {52, 40, 22};
 constexpr int32_t LOSS[3] = {0, 2, 9};
 constexpr int32_t DROP[3] = {40, 64, 120};
+constexpr int32_t FEED[3] = {48, 32, 12};
 constexpr int32_t SNAKE[3] = {60, 256, 520};
 constexpr int32_t SWING[3] = {0, 1400, 5400};
 constexpr int32_t DEVIL[3] = {9000, 5400, 3000};
@@ -83,10 +85,12 @@ static int16_t SN[4096];
 static int16_t PROF[256];
 static int32_t INVW[160];
 static uint8_t TM[1024];
+static uint16_t FQ[2048];
 
 static uint8_t* LEE = nullptr;  // the stones' shelter, from PFMem
 static uint8_t* LID = nullptr;  // the stone whose lee each LED is in, from PFMem
 static uint8_t* TL = nullptr;   // the stones' tails, from PFMem
+static uint8_t* LH = nullptr;   // each streak's strength over the last 256 ticks, from PFMem
 static uint16_t* FB = nullptr;  // the frame before the knee, from PFMem
 
 static int init = 0;
@@ -95,11 +99,12 @@ static uint32_t rs = 1;
 static int32_t T = 0;
 static int32_t wv = 0, ni = 2, gv = 0, vv = 15;
 static int32_t LA[NL], LT[NL], LX[NL], LV[NL], LP1[NL], LP2[NL], LK1[NL], LK2[NL];
-static int32_t LW1[NL], LW2[NL], LA1[NL], LA2[NL], LWD[NL], LL[NL];
+static int32_t LW1[NL], LW2[NL], LA1[NL], LA2[NL], LWD[NL], LL[NL], LQ[NL];
 static int16_t FL[NL * H], XC[NL * H];
 static int32_t SX[NS], SY[NS], SR[NS], SL[NS], ns = 0;
 static int32_t GB[256], GY[H];
-static int32_t gp = 0, gt = 60, lt = 3000, lp = 0, lk = 256, wp1 = 0, ang = 0, ws = 0;
+static int32_t gp = 0, gt = 60, ang = 0, ws = 0;
+static int32_t sp1 = 0, sp2 = 0, sv1 = 23, sv2 = 17;
 static int32_t dtm = 5400, da = 0, dx = 0, dy = 0, dvx = 0, dvy = 0, dage = 0, dlife = 0;
 static int32_t DA[ND], DRR[ND], DW[ND];
 static int32_t FOOT[W];
@@ -135,6 +140,10 @@ static void tables() {
   INVW[0] = 0;
   for (int32_t i = 1; i < 160; i++) INVW[i] = 16777216 / (i * i);
   for (int32_t v = 0; v < 1024; v++) TM[v] = (uint8_t)(v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79)));
+  for (int32_t i = 0, r = 0; i < 2048; i++) {
+    while ((r + 1) * (r + 1) <= i * 256) r++;
+    FQ[i] = (uint16_t)r;
+  }
 }
 
 static inline int32_t at3(const int32_t* A, int32_t v) {
@@ -159,7 +168,7 @@ static void spawnLane(int32_t i) {
   LX[i] = bx;
   LV[i] = rndi(9) - 4;
   LT[i] = 110 + rndi(147);
-  LL[i] = 1200 + rndi(2400);
+  LL[i] = 900 + rndi(1800);
   LP1[i] = rndi(65536);
   LP2[i] = rndi(65536);
   LK1[i] = 700 + rndi(900);
@@ -236,19 +245,9 @@ static void gustTick() {
   }
   gp -= (gp >> 6) + 1;
   if (gp < 0) gp = 0;
-  if (--lt <= 0) {
-    lt = 1800 + rndi(3600);
-    lp = 240 + rndi(300);
-  }
-  if (lp > 0) {
-    lp--;
-    if (lk > 24) lk -= 6;
-  } else if (lk < 256)
-    lk += 3;
-  if (lk > 256) lk = 256;
   const int32_t base = at3(BASE, g);
   const int32_t sw = (sinF(mulw(T, 37)) + sinF(addw(mulw(T, 23), 20000))) >> 10;
-  int32_t v = ((base + gp + sw) * lk) >> 8;
+  int32_t v = base + gp + sw;
   if (v < 0) v = 0;
   GB[T & 255] = v;
 }
@@ -292,9 +291,8 @@ static void devilTick() {
 }
 
 static void lane(int32_t i) {
-  const int32_t la = LA[i];
-  const int32_t o = i * H;
-  if (la <= 0) {
+  const int32_t o = i * H, hb = i * 256;
+  if (LA[i] <= 0 && LQ[i] > DIE) {
     for (int32_t y = 0; y < H; y++) FL[o + y] = 0;
     return;
   }
@@ -318,6 +316,7 @@ static void lane(int32_t i) {
       continue;
     }
     const int32_t p = y * W + xi;
+    const int32_t la = LH[hb + ((T - ((y * CQ) >> 8)) & 255)];
     const int32_t cap = (((GY[y] * la) >> 8) * LEE[p]) >> 8;
     const int32_t dry = y < FOOT[xi] ? 256 : dry0;
     f += (((agr * f) >> 8) * (cap - f)) >> 8;
@@ -340,6 +339,14 @@ static void lane(int32_t i) {
 
 static void tick() {
   T++;
+  sp1 = (sp1 + sv1) & 65535;
+  sp2 = (sp2 + sv2) & 65535;
+  if ((T & 63) == 0) {
+    sv1 += rndi(7) - 3;
+    sv1 = sv1 < 8 ? 8 : sv1 > 40 ? 40 : sv1;
+    sv2 += rndi(7) - 3;
+    sv2 = sv2 < 6 ? 6 : sv2 > 32 ? 32 : sv2;
+  }
   gustTick();
   windTick();
   for (int32_t y = 0; y < H; y++) GY[y] = GB[(T - ((y * CQ) >> 8)) & 255];
@@ -351,11 +358,15 @@ static void tick() {
     else
       LL[i]--;
     if (LA[i] < LT[i])
-      LA[i] += 2;
+      LA[i] = LA[i] + 2 > LT[i] ? LT[i] : LA[i] + 2;
     else if (LA[i] > LT[i])
-      LA[i] -= 2;
-    if (LA[i] < 0) LA[i] = 0;
-    if (LA[i] == 0 && LT[i] == 0 && i < act) spawnLane(i);
+      LA[i] = LA[i] - 8 < LT[i] ? LT[i] : LA[i] - 8;
+    if (LA[i] == 0)
+      LQ[i]++;
+    else
+      LQ[i] = 0;
+    if (LA[i] == 0 && LT[i] == 0 && LQ[i] > DIE && i < act) spawnLane(i);
+    LH[i * 256 + (T & 255)] = (uint8_t)(LA[i] > 255 ? 255 : LA[i]);
     LX[i] += LV[i];
     if (LX[i] < -2048 || LX[i] > 18432) LV[i] = -LV[i];
     if ((T & 255) == (i << 4)) LV[i] = rndi(9) - 4;
@@ -364,7 +375,14 @@ static void tick() {
     lane(i);
   }
   devilTick();
-  for (int32_t i = 0; i < NS; i++) SL[i] -= (SL[i] >> 9) + (SL[i] > 0 ? 1 : 0);
+  const int32_t feed = at3(FEED, wv);
+  for (int32_t i = 0; i < NS; i++) {
+    if (i < ns) {
+      const int32_t y = SY[i] >> 8;
+      SL[i] += (GY[y < 0 ? 0 : y >= H ? H - 1 : y] * feed) >> 8;
+    }
+    SL[i] -= (SL[i] >> 9) + (SL[i] > 0 ? 1 : 0);
+  }
 }
 
 void setup() {
@@ -372,8 +390,10 @@ void setup() {
   if (!LEE) LEE = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!LID) LID = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!TL) TL = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!LH) LH = (uint8_t*)PFMem::alloc((size_t)NL * 256);
   if (!FB) FB = (uint16_t*)PFMem::alloc((size_t)W * H * 3 * 2);
   if (LID) memset(LID, 0, (size_t)W * H);
+  if (LH) memset(LH, 0, (size_t)NL * 256);
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -386,7 +406,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &stonesK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &gustK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &veerK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!LEE || !LID || !TL || !FB) return;
+  if (!LEE || !LID || !TL || !LH || !FB) return;
   wv = knob256(wetK, -256, 256);
   int32_t nk = (knob256(stonesK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
@@ -420,10 +440,10 @@ void update(float dt, const InputFrame& input) {
       LA[i] = LT[i];
       LL[i] = rndi(2400) + 300;
     }
-    wp1 = rndi(65536);
+    sp1 = rndi(65536);
+    sp2 = rndi(65536);
     T = rndi(4096) + 256;
     gt = 20;
-    lt = 1800 + rndi(3600);
     dtm = 3600 + rndi(5400);
     windTick();
     shelter();
@@ -468,19 +488,20 @@ void draw() {
       int32_t hw = LWD[i] + (f >> 3);
       if (hw > 159) hw = 159;
       const int32_t inv = INVW[hw];
+      const int32_t a = FQ[f > 2047 ? 2047 : f];
       const int32_t x0 = (xc - hw * 16) >> 8, x1 = (xc + hw * 16) >> 8;
       for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const int32_t ddx = (x * 256 + 128 - xc) >> 4;
         const int32_t u = (ddx * ddx * inv) >> 16;
-        if (u < 256) FX[x] += (PROF[u] * f) >> 8;
+        if (u < 256) FX[x] += (PROF[u] * a) >> 8;
       }
     }
     const int32_t gs = (GY[y] * sheet) >> 8;
-    const int32_t sy = sinF(addw(y * 1100, mulw(T, 23))) >> 9;
+    const int32_t sy = sinF(y * 1100 + sp1) >> 9;
     const int32_t ry = (int32_t)((uint32_t)(y * kry) - (uint32_t)T * 40u);
     const int32_t gyc = (int32_t)((uint32_t)(y << 8) - (uint32_t)T * (uint32_t)VG) >> 8;
     for (int32_t x = 0, p = y * W; x < W; x++, p++) {
-      const int32_t sh = 32 + sy + (sinF(addw(x * 1500 - y * 300, mulw(T, 17))) >> 9);
+      const int32_t sh = 32 + sy + (sinF(x * 1500 - y * 300 + sp2) >> 9);
       int32_t r = fr + ((hr * sh) >> 6), g = fg + ((hg * sh) >> 6), b = fb + ((hb * sh) >> 6);
       int32_t dv = TL[p];
       const int32_t fo = y < FOOT[x] ? 256 : y < FOOT[x] + 2 ? 140 : 0;
@@ -511,9 +532,11 @@ void draw() {
   for (int32_t i = 0; i < ns; i++) {
     const int32_t cx = SX[i], cy = SY[i], r = SR[i];
     const int32_t rr = (r * r) >> 8;
-    for (int32_t y = (cy - r) >> 8; y <= (cy + r + 256) >> 8; y++) {
+    const int32_t sl = (r * 5) >> 1;
+    const int32_t reach = (sl * 181) >> 8;
+    for (int32_t y = (cy - r) >> 8; y <= (cy + r + reach + 256) >> 8; y++) {
       if (y < 0 || y >= H) continue;
-      for (int32_t x = (cx - r) >> 8; x <= (cx + r + 256) >> 8; x++) {
+      for (int32_t x = (cx - r) >> 8; x <= (cx + r + reach + 256) >> 8; x++) {
         if (x < 0 || x >= W) continue;
         const int32_t ddx = x * 256 + 128 - cx, ddy = y * 256 + 128 - cy;
         const int32_t d2 = (ddx * ddx + ddy * ddy) >> 8;
@@ -527,11 +550,15 @@ void draw() {
           FB[o + 1] = (uint16_t)(t1 + (((((90 * lit) >> 8) - t1) * k) >> 8));
           FB[o + 2] = (uint16_t)(t2 + (((((84 * lit) >> 8) - t2) * k) >> 8));
         } else {
-          const int32_t ex = ddx - 180, ey = ddy - 180;
-          if (((ex * ex + ey * ey) >> 8) < rr) {
-            FB[o] = (uint16_t)((FB[o] * 150) >> 8);
-            FB[o + 1] = (uint16_t)((FB[o + 1] * 150) >> 8);
-            FB[o + 2] = (uint16_t)((FB[o + 2] * 150) >> 8);
+          const int32_t t = ((ddx + ddy) * 181) >> 8;
+          if (t <= 0) continue;
+          const int32_t q = ((ddx - ddy) * 181) >> 8;
+          const int32_t e = t > sl ? t - sl : 0;
+          if (((q * q + e * e) >> 8) < rr) {
+            const int32_t sh = 96 + (128 * t) / (sl + r);
+            FB[o] = (uint16_t)((FB[o] * sh) >> 8);
+            FB[o + 1] = (uint16_t)((FB[o + 1] * sh) >> 8);
+            FB[o + 2] = (uint16_t)((FB[o + 2] * sh) >> 8);
           }
         }
       }

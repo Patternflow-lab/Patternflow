@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Saltation
 // Family:  saltation
-// Idea:    Every grain the wind lifts knocks more loose where it lands, so blown sand runs over damp ground in snaking streamers that grow along the wind, surge with each gust and die back from upwind in the lulls, and whatever a streamer can no longer carry it drops in tails behind the stones.
+// Idea:    Every grain the wind lifts knocks more loose where it lands, so blown sand runs over damp ground in snaking streamers that grow along the wind, surge with each gust and die back from upwind when their streak of wind gives out, and whatever a streamer can no longer carry it drops in tails behind the stones.
 // Author:  patternflow-lab
 // Date:    2026-12-17
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,24 +13,24 @@
 //
 // Knob 1: Wet. How damp the ground is. At -1 it is dry sand itself, so every gust lifts a sheet off the whole floor and the streamers run as brighter braids in a moving carpet over marching ripples. At the opening the floor is damp and dark: the sand comes off the dry dune foot at the top and crosses it in streamers. Towards 1 it is soaked and glossy with the sky, a landing grain sticks more often than it bounces, so the streamers thin to threads and die within a few hands of the dune, and the sand they drop behind the stones lies in dark wet tongues.
 // Knob 2: Stones. How many stones lie on the floor: none, 6, 12 at the opening, 24 or 48. A streamer that runs over a stone loses its wind in the stone's lee and drops sand there, so a stone that streamers cross grows a pale tail that points downwind, and a streamer that has crossed one runs thin for a while below it.
-// Knob 3: Gust. The wind. At -1 a steady breeze that keeps a few thin streamers. At the opening it gusts: each gust runs down the floor as a surge that thickens every streamer in turn, and now and then the wind drops and the streamers die back from the top. At 1 a gale, sixteen streamers and a sheet between them, and the stones' tails are torn away as fast as they form.
+// Knob 3: Gust. The wind. At -1 a steady breeze that keeps a few thin streamers. At the opening it gusts: each gust runs down the floor as a surge that thickens every streamer in turn. At 1 a gale, sixteen streamers and a sheet between them, and the stones' tails are torn away as fast as they form.
 // Knob 4: Veer. How much the wind swings. At -1 it holds its line and the streamers run nearly straight down. At the opening it wanders a little. At 1 it swings through sixty degrees and the streamers snake hard, so the tails behind the stones fan out and cross.
 //
 // The floor. Seen from above: a ribbon of dry dune foot along the top edge, with ripples across the
-// wind, and below it damp sand that keeps a faint sheen of the sky. The wind blows down the panel.
-// It comes in gusts that run downwind at about 45 LEDs a second, so a surge reaches the bottom more
-// than two seconds after it leaves the dune, and every half minute to minute and a half it drops for
-// a few seconds, so the streamers fall away from the top and their tails run on and settle.
+// wind, and below it damp sand that keeps a faint sheen of the sky, drifting as the sky does. The
+// wind blows down the panel. It comes in gusts that run downwind at about 45 LEDs a second, so a
+// surge reaches the bottom more than two seconds after it leaves the dune.
 //
 // A streamer. Near the ground the wind runs in streaks, and a streak carries sand where a grain that
 // lands knocks up more than one: from a few grains at the dune the flux grows along the streak until
 // it carries what the streak can hold, and it holds less where the gust has passed or a stone shelters
 // it. What it cannot carry it drops. On the open floor the next gust takes it on; behind a stone it
 // settles into the stone's tail, and a tail no streamer feeds blows away in a quarter of a minute.
-// Each streamer snakes as the streak does, two waves
-// running down it, and every streak has its own strength, drifts across the floor and fades out after
-// half a minute or so, when another comes up where the gap between the others is widest. The grains
-// in flight catch the low sun, so a streamer is a gold ribbon with glints running down it.
+// Each streamer snakes as the streak does, two waves running down it. Every streak has its own
+// strength, drifts across the floor and gives out after a quarter to three quarters of a minute:
+// its streamer dies back from the dune down, the last of its sand running on off the floor, and
+// another comes up where the gap between the others is widest and grows down from the dune. The
+// grains in flight catch the low sun, so a streamer is a gold ribbon with glints running down it.
 //
 // Now and then a dust devil crosses: a small whirl that sucks up the tails of the stones it passes and
 // spins the sand round before it wanders off the floor.
@@ -48,6 +48,7 @@ const STONES = [0, 6, 12, 24, 48];
 const WARM = 900; // ticks run before the first frame
 const CQ = 341; // a gust takes CQ/256 ticks to go down a row (45 LEDs a second)
 const VG = 300; // the glints run down VG/256 rows a tick
+const DIE = 170; // ticks for the last sand of a dead streak to run off the floor, (127 * CQ) >> 8 and one
 // at each knob's -1, 0 and 1
 const ACT = [6, 10, 16]; // streaks in play, by Gust
 const BASE = [100, 160, 220]; // the wind between gusts, of 256, by Gust
@@ -56,6 +57,7 @@ const GGAP = [240, 150, 70]; // ticks between gusts, the least, by Gust
 const AGR = [52, 40, 22]; // splash growth per row, by Wet
 const LOSS = [0, 2, 9]; // what a wet floor takes from a streamer per row, of 256, by Wet
 const DROP = [40, 64, 120]; // how much of what is too much falls to the floor per row, by Wet
+const FEED = [48, 32, 12]; // what the thin sand between the streamers gives each tail a tick, of 256 of the wind, by Wet
 const SNAKE = [60, 256, 520]; // the waves' size, by Veer
 const SWING = [0, 1400, 5400]; // how far the wind swings, a 16-bit angle, by Veer
 
@@ -78,6 +80,12 @@ for (let u = 0; u < 256; u++) PROF[u] = ((255 - u) * (255 - u) * (255 - u)) >> 1
 // 65536 * 64 over a half width squared, the half width in sixteenths of an LED
 const INVW = new Int32Array(160);
 for (let i = 1; i < 160; i++) INVW[i] = Math.floor(16777216 / (i * i));
+// how bright a streamer's sand is: the square root of its flux, so a thin one still shows and a gust does not blind
+const FQ = new Int32Array(2048);
+for (let i = 0, r = 0; i < 2048; i++) {
+  while ((r + 1) * (r + 1) <= i * 256) r++;
+  FQ[i] = r;
+}
 // what goes to the panel, a soft knee from 176 up
 const TM = new Uint8Array(1024);
 for (let v = 0; v < 1024; v++) TM[v] = v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79) | 0);
@@ -105,7 +113,9 @@ function newState() {
     LA: new Int32Array(NL), LT: new Int32Array(NL), LX: new Int32Array(NL), LV: new Int32Array(NL),
     LP1: new Int32Array(NL), LP2: new Int32Array(NL), LK1: new Int32Array(NL), LK2: new Int32Array(NL),
     LW1: new Int32Array(NL), LW2: new Int32Array(NL), LA1: new Int32Array(NL), LA2: new Int32Array(NL),
-    LWD: new Int32Array(NL), LL: new Int32Array(NL),
+    LWD: new Int32Array(NL), LL: new Int32Array(NL), LQ: new Int32Array(NL),
+    // each streak's strength over the last 256 ticks: a row feels the strength it had when the sand there left the dune
+    LH: new Uint8Array(NL * 256),
     FL: new Int16Array(NL * H), XC: new Int16Array(NL * H),
     // stones
     SX: new Int32Array(NS), SY: new Int32Array(NS), SR: new Int32Array(NS), ns: 0,
@@ -113,7 +123,9 @@ function newState() {
     SL: new Int32Array(NS),
     // the gust that left the dune each of the last 256 ticks
     GB: new Int32Array(256), GY: new Int32Array(H),
-    gp: 0, gt: 60, lt: 3000, lp: 0, lk: 256, wp1: 0, wp2: 0, ang: 0, ws: 0,
+    gp: 0, gt: 60, ang: 0, ws: 0,
+    // the sky's sheen on the damp floor drifts at speeds that wander, so it never lines up the same way twice
+    sp1: 0, sp2: 0, sv1: 23, sv2: 17,
     // the dust devil
     dt: 5400, da: 0, dx: 0, dy: 0, dvx: 0, dvy: 0, dage: 0, dlife: 0,
     DA: new Int32Array(ND), DRR: new Int32Array(ND), DW: new Int32Array(ND),
@@ -144,7 +156,7 @@ function spawnLane(s, i) {
   s.LX[i] = bx;
   s.LV[i] = rndi(s, 9) - 4;
   s.LT[i] = 110 + rndi(s, 147);
-  s.LL[i] = 1200 + rndi(s, 2400);
+  s.LL[i] = 900 + rndi(s, 1800);
   s.LP1[i] = rndi(s, 65536);
   s.LP2[i] = rndi(s, 65536);
   s.LK1[i] = 700 + rndi(s, 900); // a wave 40 to 90 rows long
@@ -229,20 +241,10 @@ function gustTick(s) {
   }
   s.gp -= (s.gp >> 6) + 1;
   if (s.gp < 0) s.gp = 0;
-  // the wind drops every half minute to minute and a half
-  if (--s.lt <= 0) {
-    s.lt = 1800 + rndi(s, 3600);
-    s.lp = 240 + rndi(s, 300);
-  }
-  if (s.lp > 0) {
-    s.lp--;
-    if (s.lk > 24) s.lk -= 6;
-  } else if (s.lk < 256) s.lk += 3;
-  if (s.lk > 256) s.lk = 256;
   const base = at3(BASE, g);
   // two slow swells under the gusts
   const sw = (sinF(Math.imul(s.T, 37)) + sinF(Math.imul(s.T, 23) + 20000)) >> 10;
-  let v = ((base + s.gp + sw) * s.lk) >> 8;
+  let v = base + s.gp + sw;
   if (v < 0) v = 0;
   s.GB[s.T & 255] = v;
 }
@@ -290,10 +292,9 @@ function devilTick(s) {
 
 // one streak's flux, row by row from the dune down
 function lane(s, i) {
-  const LA = s.LA[i];
-  const FL = s.FL, XC = s.XC, LEE = s.LEE, LID = s.LID, SL = s.SL, GY = s.GY, FOOT = s.FOOT;
-  const o = i * H;
-  if (LA <= 0) {
+  const FL = s.FL, XC = s.XC, LEE = s.LEE, LID = s.LID, SL = s.SL, GY = s.GY, FOOT = s.FOOT, LH = s.LH;
+  const o = i * H, hb = i * 256, T = s.T;
+  if (s.LA[i] <= 0 && s.LQ[i] > DIE) {
     for (let y = 0; y < H; y++) FL[o + y] = 0;
     return;
   }
@@ -318,7 +319,8 @@ function lane(s, i) {
       continue;
     }
     const p = y * W + xi;
-    const cap = (((GY[y] * LA) >> 8) * LEE[p]) >> 8;
+    const la = LH[hb + ((T - ((y * CQ) >> 8)) & 255)];
+    const cap = (((GY[y] * la) >> 8) * LEE[p]) >> 8;
     const dry = y < FOOT[xi] ? 256 : dry0;
     // a grain that lands knocks up more
     f += (((agr * f) >> 8) * (cap - f)) >> 8;
@@ -343,6 +345,14 @@ function lane(s, i) {
 
 function tick(s) {
   s.T++;
+  s.sp1 = (s.sp1 + s.sv1) & 65535;
+  s.sp2 = (s.sp2 + s.sv2) & 65535;
+  if ((s.T & 63) === 0) {
+    s.sv1 += rndi(s, 7) - 3;
+    s.sv1 = s.sv1 < 8 ? 8 : s.sv1 > 40 ? 40 : s.sv1;
+    s.sv2 += rndi(s, 7) - 3;
+    s.sv2 = s.sv2 < 6 ? 6 : s.sv2 > 32 ? 32 : s.sv2;
+  }
   gustTick(s);
   windTick(s);
   // the gust at each row left the dune y * CQ / 256 ticks ago
@@ -352,10 +362,14 @@ function tick(s) {
   for (let i = 0; i < NL; i++) {
     if (i >= act || s.LL[i] <= 0) s.LT[i] = 0;
     else s.LL[i]--;
-    if (s.LA[i] < s.LT[i]) s.LA[i] += 2;
-    else if (s.LA[i] > s.LT[i]) s.LA[i] -= 2;
-    if (s.LA[i] < 0) s.LA[i] = 0;
-    if (s.LA[i] === 0 && s.LT[i] === 0 && i < act) spawnLane(s, i);
+    // a streak comes up slowly and dies in a few ticks, from the dune down
+    if (s.LA[i] < s.LT[i]) s.LA[i] = s.LA[i] + 2 > s.LT[i] ? s.LT[i] : s.LA[i] + 2;
+    else if (s.LA[i] > s.LT[i]) s.LA[i] = s.LA[i] - 8 < s.LT[i] ? s.LT[i] : s.LA[i] - 8;
+    if (s.LA[i] === 0) s.LQ[i]++;
+    else s.LQ[i] = 0;
+    // and a new one comes up once the last of the old one's sand has run off the floor
+    if (s.LA[i] === 0 && s.LT[i] === 0 && s.LQ[i] > DIE && i < act) spawnLane(s, i);
+    s.LH[i * 256 + (s.T & 255)] = s.LA[i] > 255 ? 255 : s.LA[i];
     // the streak drifts across and its waves run downwind
     s.LX[i] += s.LV[i];
     if (s.LX[i] < -2048 || s.LX[i] > 18432) s.LV[i] = -s.LV[i];
@@ -365,8 +379,16 @@ function tick(s) {
     lane(s, i);
   }
   devilTick(s);
-  // a tail the wind no longer feeds blows away in a quarter of a minute
-  for (let i = 0; i < NS; i++) s.SL[i] -= (s.SL[i] >> 9) + (s.SL[i] > 0 ? 1 : 0);
+  // the thin sand that moves between the streamers feeds every tail a little, and a tail the wind
+  // no longer feeds blows away in a quarter of a minute
+  const feed = at3(FEED, s.wv);
+  for (let i = 0; i < NS; i++) {
+    if (i < s.ns) {
+      const y = s.SY[i] >> 8;
+      s.SL[i] += (s.GY[y < 0 ? 0 : y >= H ? H - 1 : y] * feed) >> 8;
+    }
+    s.SL[i] -= (s.SL[i] >> 9) + (s.SL[i] > 0 ? 1 : 0);
+  }
 }
 
 export function update(dt, input, params) {
@@ -411,10 +433,10 @@ export function update(dt, input, params) {
       s.LA[i] = s.LT[i];
       s.LL[i] = rndi(s, 2400) + 300;
     }
-    s.wp1 = rndi(s, 65536);
+    s.sp1 = rndi(s, 65536);
+    s.sp2 = rndi(s, 65536);
     s.T = rndi(s, 4096) + 256;
     s.gt = 20;
-    s.lt = 1800 + rndi(s, 3600);
     s.dt = 3600 + rndi(s, 5400);
     windTick(s);
     shelter(s);
@@ -467,20 +489,21 @@ export function draw(display, params) {
       let hw = s.LWD[i] + (f >> 3); // sixteenths of an LED
       if (hw > 159) hw = 159;
       const inv = INVW[hw];
+      const a = FQ[f > 2047 ? 2047 : f];
       const x0 = (xc - hw * 16) >> 8, x1 = (xc + hw * 16) >> 8;
       for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const dx = (x * 256 + 128 - xc) >> 4;
         const u = (dx * dx * inv) >> 16;
-        if (u < 256) FX[x] += (PROF[u] * f) >> 8;
+        if (u < 256) FX[x] += (PROF[u] * a) >> 8;
       }
     }
     const gs = (s.GY[y] * sheet) >> 8;
-    const sy = sinF(y * 1100 + Math.imul(T, 23)) >> 9; // the sheen's bands, -32..32
+    const sy = sinF(y * 1100 + s.sp1) >> 9; // the sheen's bands, -32..32
     const ry = y * kry - Math.imul(T, 40);
     const gy = ((y << 8) - Math.imul(T, VG)) >> 8; // the grain cell along this row
     for (let x = 0, p = y * W; x < W; x++, p++) {
       // the damp floor with the sky's sheen on it
-      const sh = 32 + sy + (sinF(x * 1500 - y * 300 + Math.imul(T, 17)) >> 9);
+      const sh = 32 + sy + (sinF(x * 1500 - y * 300 + s.sp2) >> 9);
       let r = fr + ((hr * sh) >> 6), g = fg + ((hg * sh) >> 6), b = fb + ((hb * sh) >> 6);
       // dry sand: the dune foot, the stones' tails and a dry floor
       let dv = TL[p];
@@ -510,13 +533,15 @@ export function draw(display, params) {
       FB[o + 2] = b;
     }
   }
-  // the stones, lit from the upper left, each with a shadow to the lower right
+  // the stones, lit by the low sun from the upper left, each throwing a long shadow to the lower right
   for (let i = 0; i < s.ns; i++) {
     const cx = s.SX[i], cy = s.SY[i], r = s.SR[i];
     const rr = (r * r) >> 8;
-    for (let y = (cy - r) >> 8; y <= (cy + r + 256) >> 8; y++) {
+    const sl = (r * 5) >> 1; // the shadow runs two and a half radii past the stone's middle
+    const reach = (sl * 181) >> 8; // which is this far across and down
+    for (let y = (cy - r) >> 8; y <= (cy + r + reach + 256) >> 8; y++) {
       if (y < 0 || y >= H) continue;
-      for (let x = (cx - r) >> 8; x <= (cx + r + 256) >> 8; x++) {
+      for (let x = (cx - r) >> 8; x <= (cx + r + reach + 256) >> 8; x++) {
         if (x < 0 || x >= W) continue;
         const dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
         const d2 = (dx * dx + dy * dy) >> 8;
@@ -530,11 +555,17 @@ export function draw(display, params) {
           FB[o + 1] += ((((90 * lit) >> 8) - FB[o + 1]) * k) >> 8;
           FB[o + 2] += ((((84 * lit) >> 8) - FB[o + 2]) * k) >> 8;
         } else {
-          const ex = dx - 180, ey = dy - 180;
-          if (((ex * ex + ey * ey) >> 8) < rr) {
-            FB[o] = (FB[o] * 150) >> 8;
-            FB[o + 1] = (FB[o + 1] * 150) >> 8;
-            FB[o + 2] = (FB[o + 2] * 150) >> 8;
+          // the shadow: within a radius of the line from the stone's middle to the lower right,
+          // darkest at the stone and paler toward its end
+          const t = ((dx + dy) * 181) >> 8;
+          if (t <= 0) continue;
+          const q = ((dx - dy) * 181) >> 8;
+          const e = t > sl ? t - sl : 0;
+          if (((q * q + e * e) >> 8) < rr) {
+            const sh = 96 + ((128 * t) / (sl + r) | 0);
+            FB[o] = (FB[o] * sh) >> 8;
+            FB[o + 1] = (FB[o + 1] * sh) >> 8;
+            FB[o + 2] = (FB[o + 2] * sh) >> 8;
           }
         }
       }
