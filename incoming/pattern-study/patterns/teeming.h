@@ -1,0 +1,873 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Teeming
+// Author:  patternflow-lab
+// Lineage: sand casting and the gating of a casting tree, where a gate low on a part fills it calmly from below and a gate high on it lets the metal fall in, and the sprue's level stands still while a part below its gate fills, like a chain of communicating vessels; original, pattern round 574
+// Twin:    incoming/pattern-study/patterns/teeming.js (the JavaScript is the source of truth)
+//
+// The device's copy of Teeming, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integer. A flask is laid once: the parts and gates as
+// pixels, a two-pass chamfer for the distance to the sand, and the area of
+// each row from the bottom, so a tick of pouring is a few compares over at
+// most eight parts and a row stamped when the level crosses it. When the
+// stack steps down the upper flask's rows are copied to the lower's. A frame
+// is one pass over the LEDs of each flask, a table read for each filled
+// pixel's colour from its age and its distance to the sand, then the streams,
+// jets, flames, ladle and sparks on top. Six per-pixel arrays and the frame
+// buffer, 80 KB together, come from PFMem in setup(). No libm call runs after
+// setup() and nothing is allocated after it.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace Teeming {
+const char* NAME = "Teeming";
+const char* const KNOB_LABELS[4] = {"Gate", "Cavities", "Pour", "Damp"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = 64;
+constexpr int H = 128;
+constexpr int32_t TICK = 16667;
+constexpr int32_t SH = 55;
+constexpr int32_t OA = 15, OB = OA + SH;
+constexpr int NP = 8;
+constexpr int NSP = 48;
+constexpr uint16_t EMPTY = 65535;
+constexpr int32_t POUR = 0, HOLD = 1, DROP = 2, STEP = 3;
+constexpr int32_t THOLD = 100, TKNOCK = 150, TDROP = 50, TSTEP = 100, LAG = 30, TDOWN = 32;
+constexpr int32_t POOL[5] = {1, 2, 3, 4, 6};
+constexpr int32_t CUPHW[5] = {5, 4, 4, 3, 3};
+constexpr int32_t SANDS[12] = {52, 40, 30, 45, 43, 37, 58, 37, 29, 55, 47, 31};
+constexpr int32_t RATE[10] = {80, 105, 139, 182, 240, 316, 416, 547, 720, 720};
+constexpr int32_t RK[8] = {0, 6554, 14418, 24904, 36045, 47186, 57672, 65536};
+constexpr int32_t RC[8][3] = {
+    {34, 31, 30}, {60, 12, 8}, {128, 18, 5}, {205, 44, 5}, {246, 104, 12}, {255, 172, 42}, {255, 226, 124}, {255, 250, 218},
+};
+constexpr int32_t LCOS[17] = {252, 250, 247, 244, 241, 237, 232, 227, 222, 216, 210, 203, 196, 189, 181, 173, 165};
+constexpr int32_t LSIN[17] = {44, 55, 66, 77, 88, 98, 108, 118, 128, 138, 147, 156, 165, 173, 181, 189, 196};
+
+// knobs, opening where the Lab opens them
+float gateK = 0.0f;
+float cavitiesK = 2.0f;
+float pourK = 0.0f;
+float dampK = 0.06f;
+
+static int32_t EXPT[256];
+static uint8_t COL[257 * 3];
+static int32_t KQ[9];
+
+static uint8_t* own = nullptr;   // 0 sand, 1 the sprue's system, 2 + j the hollow of part j under its gate
+static uint8_t* dist = nullptr;  // distance to the sand, 1..8
+static uint16_t* tf = nullptr;   // the tick of its flask's clock a pixel filled, EMPTY before
+static uint8_t* grain = nullptr; // low four bits the sand's grain, high four when it falls at the knock
+static uint8_t* hole = nullptr;  // a gas hole's rank, 0 none
+static uint8_t* scr = nullptr;
+static uint8_t* buf = nullptr;   // the frame, 64 x 128 x 3
+
+static int32_t AS[H + 1];
+static int32_t AB[NP * (H + 1)];
+static int32_t pcx[NP], pcy[NP], prx[NP], pry[NP], pside[NP];
+static int32_t gbv[NP], gm[NP];
+static int32_t capS[NP], capB[NP], VB[NP], LB[NP];
+static uint16_t spT[W], spTB[W];
+static int32_t sx[NSP], sy[NSP], svx[NSP], svy[NSP], sl[NSP];
+static int32_t heatA[W], heatB[W];
+static int32_t tcs[2], tint[2];
+
+static int init = 0;
+static int32_t acc = 0;
+static uint32_t rs = 1;
+static int32_t so = OA, n = 0, np = 2, gq = 8, rate = 240, w = 135;
+static uint32_t seedA = 1, seedB = 1;
+static int32_t VS = 0, LS = H, capT = 0, recv = 0;
+static int32_t mt = 0, mtB = 0, aEnd = 0, bEnd = 0, kB = 0;
+static int32_t phase = POUR, pt = 0, spill = 0, spe = 0, spa = 0, T = 0;
+
+static inline uint32_t rnd32() { return esp_random(); }
+
+static inline uint32_t rnd() {
+  uint32_t x = rs;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  rs = x;
+  return x;
+}
+static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd() >> 16) * (uint32_t)m) >> 16); }
+static inline int32_t hash8(uint32_t a) { return (int32_t)((a * 2654435761u) >> 24); }
+
+static void tables() {
+  EXPT[0] = 65535;
+  for (int i = 1; i < 256; i++) EXPT[i] = (int32_t)(((uint32_t)EXPT[i - 1] * 63520u) >> 16);
+  for (int i = 0; i <= 256; i++) {
+    const int32_t Tq = i < 256 ? EXPT[i] : 0;
+    int k = 0;
+    while (k < 6 && Tq >= RK[k + 1]) k++;
+    const int32_t f = ((Tq - RK[k]) << 8) / (RK[k + 1] - RK[k]);
+    for (int c = 0; c < 3; c++) COL[i * 3 + c] = (uint8_t)(RC[k][c] + (((RC[k + 1][c] - RC[k][c]) * f) >> 8));
+  }
+  for (int d = 0; d < 9; d++) KQ[d] = 2097152 / (120 + 230 * (d < 1 ? 1 : d));
+}
+
+// ---- the mould ----
+
+static bool inside(int32_t t, int32_t dx, int32_t dy, int32_t rx, int32_t ry) {
+  const int32_t u = (dx * 256) / rx, v = (dy * 256) / ry;
+  const int32_t e = u * u + v * v;
+  if (t == 0) return e <= 65536;
+  if (t == 1) return e <= 65536 && e >= 18000;
+  if (t == 2) {
+    if (e > 65536) return false;
+    if (e >= 34000 || e <= 7000) return true;
+    return (u < 0 ? -u : u) <= 40 || (v < 0 ? -v : v) <= 40;
+  }
+  if (t == 3) {
+    if (v < -256 || v > 256) return false;
+    if (v < 0) return u * u * 2 + v * v <= 65536;
+    const int32_t hw = 181 + ((v * 75) >> 8);
+    return (u < 0 ? -u : u) <= hw;
+  }
+  const int32_t au = u < 0 ? -u : u, av = v < 0 ? -v : v;
+  return av <= 222 && 222 * au + 128 * av <= 56832 && e >= 10000;
+}
+
+static void build(int32_t o, uint32_t seed) {
+  const int32_t cnt = POOL[np], y0 = o, y1 = o + SH;
+  const uint32_t keep = rs;
+  rs = seed;
+  const int32_t tc = cnt >= 4 ? 22 + rndi(21) : 10 + rndi(45);
+  const int f = o == OA ? 0 : 1;
+  tcs[f] = tc;
+  tint[f] = (rndi(4) << 9) | (160 + rndi(176));
+  for (int i = y0 * W; i < y1 * W; i++) {
+    own[i] = 0;
+    tf[i] = EMPTY;
+    hole[i] = 0;
+    grain[i] = (uint8_t)(rnd() >> 24);
+  }
+  for (int k = 0; k < 5; k++) {
+    const int32_t hw = CUPHW[k];
+    for (int x = tc - hw; x < tc + hw; x++) own[(o + 1 + k) * W + x] = 1;
+  }
+  for (int y = o + 6; y <= o + 49; y++) {
+    const int32_t hw = y > o + 44 ? 3 : 2;
+    for (int x = tc - hw; x < tc + hw; x++) own[y * W + x] = 1;
+  }
+  const int32_t first = rndi(2);
+  const bool okL = tc >= 20, okR = tc <= 44;
+  int32_t nl = 0, nr = 0;
+  for (int j = 0; j < cnt; j++) {
+    const int32_t sd = okL && okR ? (j + first) & 1 : okR ? 1 : 0;
+    pside[j] = sd;
+    if (sd) nr++;
+    else nl++;
+  }
+  int32_t kl = 0, kr = 0;
+  const int32_t py0 = o + 9, py1 = o + 47;
+  for (int j = 0; j < cnt; j++) {
+    const int32_t sd = pside[j], m = sd ? nr : nl, k = sd ? kr++ : kl++;
+    const int32_t sh = (py1 - py0) / m;
+    int32_t ry = (sh >> 1) - 2 - rndi(3);
+    if (ry > 15) ry = 15 - rndi(3);
+    if (ry < 5) ry = 5;
+    int32_t rx = 7 + rndi(6);
+    if (cnt >= 4) rx = 6 + rndi(5);
+    if (!(okL && okR)) rx += 3;
+    const int32_t cap = sd ? (56 - tc) >> 1 : (tc - 8) >> 1;
+    if (rx > cap) rx = cap;
+    int32_t cy = py0 + k * sh + (sh >> 1);
+    const int32_t room = (sh >> 1) - ry - 1;
+    if (room > 0) cy += rndi(2 * room + 1) - room;
+    const int32_t lo = sd ? tc + 5 + rx : 2 + rx, hi = sd ? 61 - rx : tc - 6 - rx;
+    const int32_t cx = lo + rndi(hi - lo + 1);
+    int32_t t = rndi(5);
+    if ((t == 1 || t == 2 || t == 4) && (rx < 7 || ry < 7)) t = t == 2 ? 3 : 0;
+    pcx[j] = cx;
+    pcy[j] = cy;
+    prx[j] = rx;
+    pry[j] = ry;
+    for (int y = cy - ry; y <= cy + ry; y++)
+      for (int x = cx - rx; x <= cx + rx; x++)
+        if (inside(t, x - cx, y - cy, rx, ry)) own[y * W + x] = (uint8_t)(10 + j);
+  }
+  for (int j = 0; j < cnt; j++) {
+    int32_t rt = H, rb = -1;
+    for (int y = pcy[j] - pry[j]; y <= pcy[j] + pry[j]; y++)
+      for (int x = pcx[j] - prx[j]; x <= pcx[j] + prx[j]; x++)
+        if (own[y * W + x] == 10 + j) {
+          if (y < rt) rt = y;
+          if (y > rb) rb = y;
+        }
+    const int32_t gh = pry[j] >= 10 ? 3 : 2;
+    const int32_t gmax = rb, gmin = rt + gh - 1;
+    const int32_t g = gmax - ((gq * (gmax - gmin)) >> 4);
+    gbv[j] = g;
+    const int32_t sd = pside[j];
+    for (int y = g - gh + 1; y <= g; y++) {
+      int x = sd ? tc + 2 : tc - 3;
+      while (x > 0 && x < W - 1 && own[y * W + x] != 10 + j) x += sd ? 1 : -1;
+      if (own[y * W + x] != 10 + j) continue;
+      if (y == g) gm[j] = x;
+      for (int xx = sd ? tc + 2 : tc - 3; xx != x; xx += sd ? 1 : -1) own[y * W + xx] = 1;
+    }
+  }
+  uint8_t* d = scr;
+  for (int i = y0 * W; i < y1 * W; i++) d[i] = own[i] ? 255 : 0;
+  for (int y = y0; y < y1; y++)
+    for (int x = 0; x < W; x++) {
+      const int i = y * W + x;
+      if (!d[i]) continue;
+      int32_t v = d[i];
+      const int32_t l = x > 0 ? d[i - 1] + 3 : 3, u = y > y0 ? d[i - W] + 3 : 3;
+      const int32_t ul = x > 0 && y > y0 ? d[i - W - 1] + 4 : 4, ur = x < W - 1 && y > y0 ? d[i - W + 1] + 4 : 4;
+      if (l < v) v = l;
+      if (u < v) v = u;
+      if (ul < v) v = ul;
+      if (ur < v) v = ur;
+      d[i] = (uint8_t)v;
+    }
+  for (int y = y1 - 1; y >= y0; y--)
+    for (int x = W - 1; x >= 0; x--) {
+      const int i = y * W + x;
+      if (!d[i]) continue;
+      int32_t v = d[i];
+      const int32_t r = x < W - 1 ? d[i + 1] + 3 : 3, dn = y < y1 - 1 ? d[i + W] + 3 : 3;
+      const int32_t dr = x < W - 1 && y < y1 - 1 ? d[i + W + 1] + 4 : 4, dl = x > 0 && y < y1 - 1 ? d[i + W - 1] + 4 : 4;
+      if (r < v) v = r;
+      if (dn < v) v = dn;
+      if (dr < v) v = dr;
+      if (dl < v) v = dl;
+      d[i] = (uint8_t)v;
+    }
+  for (int i = y0 * W; i < y1 * W; i++) {
+    const int32_t q = (d[i] + 1) / 3;
+    dist[i] = (uint8_t)(q < 1 ? 1 : q > 8 ? 8 : q);
+  }
+  for (int j = 0; j < cnt; j++)
+    for (int a = 0; a < 10; a++) {
+      const int32_t x = pcx[j] - prx[j] + rndi(2 * prx[j] + 1);
+      const int32_t y = pcy[j] - pry[j] + rndi(pry[j]);
+      const int i = y * W + x;
+      if (own[i] == 10 + j && dist[i] >= 2) hole[i] = (uint8_t)(1 + rndi(255));
+    }
+  for (int y = y0; y < y1; y++)
+    for (int x = 0; x < W; x++) {
+      const int i = y * W + x, q = own[i];
+      if (q >= 10) own[i] = (uint8_t)(y > gbv[q - 10] ? 2 + q - 10 : 1);
+    }
+  AS[y1] = 0;
+  for (int j = 0; j < NP; j++) AB[j * (H + 1) + y1] = 0;
+  for (int y = y1 - 1; y >= y0; y--) {
+    int32_t c = 0;
+    for (int j = 0; j < NP; j++) AB[j * (H + 1) + y] = AB[j * (H + 1) + y + 1];
+    for (int x = 0; x < W; x++) {
+      const int q = own[y * W + x];
+      if (q == 1) c++;
+      else if (q >= 2) AB[(q - 2) * (H + 1) + y]++;
+    }
+    AS[y] = AS[y + 1] + c;
+  }
+  so = o;
+  n = cnt;
+  for (int j = 0; j < NP; j++) {
+    capS[j] = j < n ? AS[gbv[j] + 1] * 256 : 0;
+    capB[j] = j < n ? AB[j * (H + 1) + y0] * 256 : 0;
+    VB[j] = 0;
+    LB[j] = y1;
+  }
+  capT = AS[o + 1] * 256;
+  VS = 0;
+  LS = y1;
+  recv = 0;
+  mt = 0;
+  rs = keep;
+}
+
+static void stampRow(int32_t y, int32_t q) {
+  const int b = y * W;
+  for (int x = 0; x < W; x++)
+    if (own[b + x] == q && tf[b + x] == EMPTY) tf[b + x] = (uint16_t)mt;
+}
+
+static int32_t pourIn(int32_t f) {
+  int32_t rem = f;
+  recv = 0;
+  for (int guard = 0; guard < 24 && rem > 0; guard++) {
+    int32_t c = 0;
+    for (int j = 0; j < n; j++)
+      if (VB[j] < capB[j] && capS[j] <= VS) c++;
+    if (c) {
+      const int32_t share = (rem + c - 1) / c;
+      for (int j = 0; j < n && rem > 0; j++) {
+        if (VB[j] >= capB[j] || capS[j] > VS) continue;
+        int32_t t = capB[j] - VB[j];
+        if (t > share) t = share;
+        if (t > rem) t = rem;
+        VB[j] += t;
+        rem -= t;
+        recv |= 1 << j;
+      }
+      continue;
+    }
+    int32_t cap = capT;
+    for (int j = 0; j < n; j++)
+      if (VB[j] < capB[j] && capS[j] > VS && capS[j] < cap) cap = capS[j];
+    int32_t ad = cap - VS;
+    if (ad > rem) ad = rem;
+    VS += ad;
+    rem -= ad;
+    if (VS >= capT) break;
+  }
+  int32_t r = LS;
+  while (r > so + 1 && AS[r - 1] * 256 <= VS) {
+    r--;
+    stampRow(r, 1);
+  }
+  LS = r;
+  for (int j = 0; j < n; j++) {
+    int32_t rb = LB[j];
+    const int32_t top = gbv[j] + 1, base = j * (H + 1);
+    while (rb > top && AB[base + rb - 1] * 256 <= VB[j]) {
+      rb--;
+      stampRow(rb, 2 + j);
+    }
+    LB[j] = rb;
+  }
+  if (r < so + SH) {
+    const int b = r * W;
+    for (int x = 0; x < W; x++)
+      if (own[b + x] == 1) tf[b + x] = (uint16_t)mt;
+  }
+  return rem;
+}
+
+static void replay(int32_t goal) {
+  int guard = 0;
+  while (VS < goal && VS < capT && guard < 8000) {
+    if (mt < 65000) mt++;
+    pourIn(rate);
+    guard++;
+  }
+}
+
+static void remake() {
+  const int32_t age = mtB - bEnd;
+  build(OB, seedB);
+  replay(capT);
+  bEnd = mt;
+  mtB = mt + age;
+  if (mtB > 65000) mtB = 65000;
+  const int32_t ph = phase;
+  const int32_t to = ph == POUR ? VS / ((capT >> 10) ? (capT >> 10) : 1) : 1024;
+  build(OA, seedA);
+  replay(to >= 1024 ? capT : (capT >> 10) * to);
+  if (ph == HOLD) {
+    aEnd = mt;
+    mt += pt;
+    if (mt > 65000) mt = 65000;
+    spe = 0;
+    for (int x = 0; x < W; x++) spT[x] = EMPTY;
+  }
+}
+
+static void spark(int32_t cnt) {
+  for (int k = 0; k < NSP && cnt > 0; k++) {
+    if (sl[k] > 0) continue;
+    sx[k] = (tcs[0] << 8) - 128 + rndi(256);
+    sy[k] = OA << 8;
+    svx[k] = rndi(520) - 260;
+    svy[k] = -(70 + rndi(240));
+    sl[k] = 18 + rndi(40);
+    cnt--;
+  }
+}
+
+static void tick() {
+  T++;
+  if (mt < 65000) mt++;
+  if (mtB < 65000) mtB++;
+  pt++;
+  for (int k = 0; k < NSP; k++) {
+    if (sl[k] <= 0) continue;
+    sx[k] += svx[k];
+    sy[k] += svy[k];
+    svy[k] += 11;
+    sl[k]--;
+    if (sx[k] < 0 || sx[k] >= W << 8 || sy[k] > OA << 8) sl[k] = 0;
+  }
+  if (kB > 0 && kB < TKNOCK + 40) kB++;
+  const bool pouring = (phase == POUR && pt >= TDOWN) || (phase == HOLD && pt < LAG);
+  if (pouring) {
+    spa += (rate * (96 + w)) >> 10;
+    if (spa >= 256) {
+      spark(spa >> 8);
+      spa &= 255;
+    }
+  }
+  if (phase == POUR) {
+    if (pt < TDOWN) return;
+    const int32_t rem = pourIn(rate);
+    if (!kB && VS * 2 >= capT) kB = 1;
+    if (VS >= capT) {
+      phase = HOLD;
+      pt = 0;
+      spill = rem;
+      spe = 0;
+      aEnd = mt;
+    }
+  } else if (phase == HOLD) {
+    if (pt < LAG) spill += rate;
+    if (!kB) kB = 1;
+    const int32_t e = spill >> 9;
+    while (spe < e && spe < 26) {
+      spe++;
+      const int32_t l = tcs[0] - 6 - spe, r = tcs[0] + 5 + spe;
+      if (l > 0) spT[l] = (uint16_t)mt;
+      if (r < W - 1) spT[r] = (uint16_t)mt;
+    }
+    if (pt >= THOLD && kB >= TKNOCK) {
+      phase = DROP;
+      pt = 0;
+    }
+  } else if (phase == DROP) {
+    if (pt >= TDROP) {
+      const int a = OA * W, b = OB * W;
+      for (int i = 0; i < SH * W; i++) {
+        own[b + i] = own[a + i];
+        dist[b + i] = dist[a + i];
+        tf[b + i] = tf[a + i];
+        grain[b + i] = grain[a + i];
+        hole[b + i] = hole[a + i];
+      }
+      for (int x = 0; x < W; x++) spTB[x] = spT[x];
+      tcs[1] = tcs[0];
+      tint[1] = tint[0];
+      mtB = mt;
+      bEnd = aEnd;
+      kB = 0;
+      seedB = seedA;
+      seedA = rnd() | 1u;
+      build(OA, seedA);
+      spe = 0;
+      spill = 0;
+      for (int x = 0; x < W; x++) spT[x] = EMPTY;
+      phase = STEP;
+      pt = 0;
+    }
+  } else if (pt >= TSTEP) {
+    phase = POUR;
+    pt = 0;
+    mt = 0;
+  }
+}
+
+static void reset() {
+  T = 0;
+  rs = 1;
+  phase = POUR;
+  pt = 0;
+  spa = 0;
+  spill = 0;
+  spe = 0;
+  kB = 0;
+  for (int k = 0; k < NSP; k++) sx[k] = sy[k] = svx[k] = svy[k] = sl[k] = 0;
+}
+
+void setup() {
+  tables();
+  if (!own) own = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!dist) dist = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!tf) tf = (uint16_t*)PFMem::alloc((size_t)W * H * 2);
+  if (!grain) grain = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!hole) hole = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!scr) scr = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!buf) buf = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  init = 0;
+  acc = 0;
+  reset();
+}
+
+static int32_t knob256(float v, int32_t lo, int32_t hi) {
+  const int32_t q = PFMath::ifloor(v * 256.0f);
+  return q < lo ? lo : q > hi ? hi : q;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &gateK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &cavitiesK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &pourK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &dampK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!own || !dist || !tf || !grain || !hole || !scr || !buf) return;
+  const int32_t g = (knob256(gateK, -256, 256) + 256) >> 5;
+  int32_t p2 = (knob256(cavitiesK, 0, 1024) + 128) >> 8;
+  if (p2 > 4) p2 = 4;
+  const int32_t p = knob256(pourK, -256, 256) + 256;
+  rate = RATE[p >> 6] + (((RATE[(p >> 6) + 1] - RATE[p >> 6]) * (p & 63)) >> 6);
+  w = (knob256(dampK, -256, 256) + 256) >> 1;
+  if (!init) {
+    init = 1;
+    rs = rnd32() | 1u;
+    rs = rs ^ (rnd32() & 0xffff0000u);
+    seedB = rnd() | 1u;
+    seedA = rnd() | 1u;
+    np = p2;
+    gq = g;
+    build(OB, seedB);
+    replay(capT);
+    bEnd = mt;
+    mtB = mt + 300;
+    for (int x = 0; x < W; x++) {
+      spT[x] = EMPTY;
+      spTB[x] = EMPTY;
+    }
+    build(OA, seedA);
+    replay((capT >> 10) * 360);
+    phase = POUR;
+    pt = TDOWN;
+  }
+  if (g != gq || p2 != np) {
+    gq = g;
+    np = p2;
+    if (phase == POUR || phase == HOLD) remake();
+  }
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  acc += us;
+  while (acc >= TICK) {
+    acc -= TICK;
+    tick();
+  }
+}
+
+// ---- drawing ----
+
+static inline void put(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  uint8_t* o = buf + (y * W + x) * 3;
+  o[0] = (uint8_t)r;
+  o[1] = (uint8_t)g;
+  o[2] = (uint8_t)b;
+}
+static inline void add(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  uint8_t* o = buf + (y * W + x) * 3;
+  const int32_t R = o[0] + r, G = o[1] + g, B = o[2] + b;
+  o[0] = (uint8_t)(R > 255 ? 255 : R);
+  o[1] = (uint8_t)(G > 255 ? 255 : G);
+  o[2] = (uint8_t)(B > 255 ? 255 : B);
+}
+static inline int32_t tri(int32_t p) {
+  const int32_t q = p & 255;
+  return q < 128 ? q : 255 - q;
+}
+static inline void hot(int32_t x, int32_t y, int32_t ph) {
+  const int32_t f = tri(ph) >> 2;
+  put(x, y, 255, 236 - f, 170 - f * 3);
+}
+static inline int32_t cool(int i, int32_t clock) {
+  const int32_t k = ((clock - tf[i]) * KQ[dist[i]]) >> 16;
+  return k < 0 ? 0 : k > 256 ? 256 : k;
+}
+
+static void flask(int32_t o, int32_t yo, int32_t clock, int32_t kb, int32_t mf, int32_t* heat, int f) {
+  const int32_t t3 = (tint[f] >> 9) * 3, fb = tint[f] & 511, dk = w * 107;
+  const int32_t r0 = (SANDS[t3] * fb) >> 8, g0 = (SANDS[t3 + 1] * fb) >> 8, b0 = (SANDS[t3 + 2] * fb) >> 8;
+  const int32_t sr = r0 - ((r0 * dk) >> 16), sg = g0 - ((g0 * dk) >> 16), sb = b0 - ((b0 * dk) >> 16);
+  const int32_t holeT = (w * w) >> 8;
+  for (int ly = 0; ly < SH - 1; ly++) {
+    const int32_t y = o + ly, syy = y + yo;
+    if (syy < 0 || syy >= H) continue;
+    for (int x = 0; x < W; x++) {
+      const int i = y * W + x;
+      uint8_t* q = buf + (syy * W + x) * 3;
+      if (ly == SH - 2) {
+        q[0] = 48;
+        q[1] = 48;
+        q[2] = 54;
+        continue;
+      }
+      if (ly == 0) continue;
+      if (x == 0 || x == W - 1) {
+        if (!kb) {
+          const bool rv = (ly & 15) == 7;
+          q[0] = rv ? 90 : 58;
+          q[1] = rv ? 92 : 60;
+          q[2] = rv ? 100 : 68;
+        }
+        continue;
+      }
+      const int32_t gr = grain[i];
+      const bool sand = !kb || kb < (ly << 1) + ((gr >> 4) << 1);
+      const int c = own[i];
+      if (!c) {
+        if (sand) {
+          const int32_t g = (gr & 15) - 8;
+          q[0] = (uint8_t)(sr + g);
+          q[1] = (uint8_t)(sg + g);
+          q[2] = (uint8_t)(sb + (g >> 1));
+        }
+      } else if (tf[i] != EMPTY) {
+        const int32_t k = cool(i, clock);
+        int32_t r = COL[k * 3], g = COL[k * 3 + 1], b = COL[k * 3 + 2];
+        if (hole[i] && hole[i] <= holeT && k > 6) {
+          r >>= 2;
+          g >>= 2;
+          b >>= 2;
+        }
+        if (k < 160) heat[x] += 160 - k;
+        if (mf) {
+          put(x, syy + mf, r, g, b);
+          continue;
+        }
+        q[0] = (uint8_t)r;
+        q[1] = (uint8_t)g;
+        q[2] = (uint8_t)b;
+      } else if (sand) {
+        q[0] = (uint8_t)((sr * 5) >> 4);
+        q[1] = (uint8_t)((sg * 5) >> 4);
+        q[2] = (uint8_t)((sb * 5) >> 4);
+      }
+    }
+  }
+  if (kb) {
+    for (int ly = 1; ly < SH - 2; ly++)
+      for (int x = 1; x < W - 1; x++) {
+        const int i = (o + ly) * W + x;
+        if (own[i]) continue;
+        const int32_t gr = grain[i];
+        const int32_t a = kb - ((ly << 1) + ((gr >> 4) << 1));
+        if (a < 0) continue;
+        const int32_t dy = (a * a * 3) >> 4;
+        if (dy > 14 || ly + dy > SH - 3) continue;
+        const int32_t syy = o + ly + dy + yo;
+        if (syy < 0 || syy >= H) continue;
+        if (buf[(syy * W + x) * 3] > 90) continue;
+        const int32_t g = (gr & 15) - 8;
+        put(x, syy, (sr + g) >> 1, (sg + g) >> 1, (sb + (g >> 1)) >> 1);
+      }
+  }
+}
+
+static void flames(const int32_t* heat, int32_t y, int32_t hmax) {
+  for (int x = 1; x < W - 1; x++) {
+    int32_t h = (heat[x] * w) >> 16;
+    if (h <= 0) continue;
+    const int32_t fl = 96 + tri(x * 53 + T * 6) + (tri(x * 97 - T * 11) >> 1);
+    h = (h * fl) >> 8;
+    if (h > hmax) h = hmax;
+    for (int k = 0; k < h; k++) {
+      const int32_t a = 256 - (k * 256) / (h + 1);
+      if (k == 0) add(x, y - k, (40 * a) >> 8, (60 * a) >> 8, (170 * a) >> 8);
+      else add(x, y - k, (235 * a) >> 8, ((90 + k * 14) * a) >> 8, (20 * a) >> 8);
+    }
+  }
+}
+
+static void flash(const uint16_t* sp, int32_t y, int32_t clock) {
+  for (int x = 1; x < W - 1; x++) {
+    if (sp[x] == EMPTY) continue;
+    int32_t k = ((clock - sp[x]) * KQ[1]) >> 16;
+    k = k < 0 ? 0 : k > 256 ? 256 : k;
+    put(x, y, COL[k * 3], COL[k * 3 + 1], COL[k * 3 + 2]);
+  }
+}
+
+static void ladle(int32_t px, int32_t py, int32_t tk, bool pouring, int mir) {
+  const int32_t c = LCOS[tk], sn = LSIN[tk];
+  for (int32_t y = py - 14; y <= py + 14; y++) {
+    if (y < 0 || y >= OA) continue;
+    for (int32_t x = mir ? px - 3 : px - 30; x <= (mir ? px + 30 : px + 3); x++) {
+      if (x < 0 || x >= W) continue;
+      const int32_t dx = mir ? px - x : x - px, dy = y - py;
+      const int32_t u = dx * c + dy * sn, v = dy * c - dx * sn;
+      int32_t r = -1, g = 0, b = 0;
+      if (v >= 0 && v <= 3072) {
+        const int32_t t = (v * 2) / 12, uL = -4096 + t, uR = -t;
+        if (u >= uL && u <= uR) {
+          r = 40;
+          g = 40;
+          b = 46;
+          if (u - uL < 384) {
+            r = 72;
+            g = 72;
+            b = 80;
+          } else if (uR - u < 300 || v > 2800) {
+            r = 24;
+            g = 24;
+            b = 28;
+          }
+          if (v < 384) {
+            r = 92;
+            g = 92;
+            b = 100;
+          }
+          if (pouring && v < 640 && u > -1536) {
+            const int32_t f = tri(x * 40 + T * 5) >> 2;
+            r = 255;
+            g = 170 + f;
+            b = 60 + f;
+          }
+        }
+      }
+      if (r < 0 && u >= -8192 && u < -4096 && v >= 1024 && v <= 1408) {
+        r = 62;
+        g = 50;
+        b = 40;
+      }
+      if (r < 0 && u >= 0 && u <= 512 && v >= -256 && v <= 128) {
+        r = 92;
+        g = 92;
+        b = 100;
+      }
+      if (r >= 0) put(x, y, r, g, b);
+    }
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!init || !own || !buf) {
+    for (int y = 0; y < FRAME_H; y++)
+      for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+    PFCanvas::present();
+    return;
+  }
+  const int32_t ph = phase, tc = tcs[0];
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      uint8_t* q = buf + (y * W + x) * 3;
+      int32_t r = 5, g = 4, b = 4;
+      if (y >= OB + SH && ((x % 5) < 2 || y == H - 1)) {
+        r = 30;
+        g = 30;
+        b = 34;
+      }
+      q[0] = (uint8_t)r;
+      q[1] = (uint8_t)g;
+      q[2] = (uint8_t)b;
+    }
+  int32_t yo = 0;
+  if (ph == STEP) {
+    const int32_t u = (pt << 8) / TSTEP;
+    yo = -SH + ((SH * (((3 * u * u) >> 8) - ((2 * u * u * u) >> 16))) >> 8);
+  }
+  for (int x = 0; x < W; x++) {
+    heatA[x] = 0;
+    heatB[x] = 0;
+  }
+  const int32_t fall = ph == DROP ? (pt * pt * 60) / (TDROP * TDROP) : 0;
+  flask(OB, yo, mtB, ph == STEP ? 0 : kB, ph == DROP ? fall + 1 : 0, heatB, 1);
+  flask(OA, yo, mt, 0, 0, heatA, 0);
+  if (ph == STEP || !kB) flash(spTB, OB + yo, mtB);
+  if (ph == HOLD || ph == DROP) flash(spT, OA, mt);
+  if (ph == POUR && pt >= TDOWN) {
+    const int32_t wide = rate < 150 ? 1 : rate < 450 ? 2 : 4;
+    const int32_t x0 = tc - (wide >> 1) - (wide == 1 ? (T >> 2) & 1 : 0);
+    for (int y = OA + 1; y < LS; y++)
+      for (int32_t x = x0; x < x0 + wide; x++) {
+        const int i = y * W + x;
+        if (own[i] == 1 && tf[i] == EMPTY) hot(x, y, y * 9 - T * 7 + x * 40);
+      }
+    if (LS > OA + 1) {
+      const int32_t y = LS - 1, b = y * W;
+      for (int x = 1; x < W - 1; x++)
+        if (own[b + x] == 1 && tf[b + x] == EMPTY) hot(x, y, x * 23 + T * 5);
+    }
+    for (int j = 0; j < n; j++) {
+      if (LB[j] > gbv[j] + 1 && VB[j] > AB[j * (H + 1) + LB[j]] * 256) {
+        const int32_t y = LB[j] - 1, b = y * W;
+        for (int x = 1; x < W - 1; x++)
+          if (own[b + x] == 2 + j && tf[b + x] == EMPTY) hot(x, y, x * 23 + T * 5);
+      }
+      if (!(recv & (1 << j))) continue;
+      const int32_t sd = pside[j], g0 = gbv[j], dir = sd ? 1 : -1;
+      for (int32_t x = sd ? tc + 2 : tc - 3; x != gm[j] + dir; x += dir) hot(x, g0, x * 31 - T * 9);
+      const int32_t vx = 70 + (rate >> 1);
+      int32_t py = g0, lx = gm[j], lyy = g0;
+      for (int k = 1; k < 64; k++) {
+        const int32_t nx = gm[j] + dir * ((k * vx) >> 8), ny = g0 + ((k * k * 36) >> 8);
+        int stop = 0;
+        for (int32_t yy = py; yy <= ny; yy++) {
+          if (yy >= H || nx < 0 || nx >= W) {
+            stop = 1;
+            break;
+          }
+          const int i = yy * W + nx;
+          if (!own[i] || tf[i] != EMPTY) {
+            stop = 1;
+            break;
+          }
+          hot(nx, yy, yy * 17 - T * 11);
+          lx = nx;
+          lyy = yy;
+        }
+        if (stop) break;
+        py = ny + 1;
+      }
+      const int32_t fh = lyy - g0;
+      if (fh >= 5) {
+        int32_t nd = fh / 3;
+        if (nd > 6) nd = 6;
+        for (int k = 0; k < nd; k++) {
+          const int32_t hh = hash8((uint32_t)T * 7919u + (uint32_t)j * 104729u + (uint32_t)k * 613u);
+          const int32_t hx = lx + ((hh & 15) >> 1) - 4, hy = lyy - 1 - (hh >> 6);
+          if (hx < 1 || hx >= W - 1 || hy < 0) continue;
+          const int i = hy * W + hx;
+          if (own[i] && tf[i] == EMPTY) put(hx, hy, 255, 214, 120);
+        }
+      }
+    }
+  }
+  if ((ph == POUR || ph == HOLD) && w > 0) {
+    flames(heatA, OA, 9);
+    if (!kB) flames(heatB, OB, 2);
+  }
+  int32_t ly = -30, tk = 0;
+  if (ph == POUR) {
+    ly = pt < TDOWN ? -((TDOWN - pt) >> 1) : 0;
+    tk = capT ? (VS * 16) / capT : 0;
+  } else if (ph == HOLD) {
+    tk = pt < LAG ? 16 : 16 - ((pt - LAG) >> 2);
+    if (tk < 0) tk = 0;
+    ly = pt < LAG ? 0 : -((pt - LAG) >> 2);
+  }
+  if (tk > 16) tk = 16;
+  const bool pouring = (ph == POUR && pt >= TDOWN) || (ph == HOLD && pt < LAG);
+  if (ly > -16) {
+    const int mir = tc < 32 ? 1 : 0;
+    ladle(mir ? tc + 1 : tc - 2, 5 + ly, tk, pouring, mir);
+    if (pouring) {
+      const int32_t wide = rate < 150 ? 1 : rate < 450 ? 2 : 3;
+      for (int y = 6; y <= OA; y++) {
+        const int32_t x0 = (mir ? tc : tc - 1) - (wide >> 1);
+        for (int32_t x = x0; x < x0 + wide; x++) hot(x, y, y * 13 - T * 9 + x * 50);
+      }
+    }
+  }
+  for (int k = 0; k < NSP; k++) {
+    if (sl[k] <= 0) continue;
+    const int32_t x = sx[k] >> 8, y = sy[k] >> 8, l = sl[k];
+    if (l > 30) add(x, y, 255, 240, 170);
+    else if (l > 12) add(x, y, 255, 170, 50);
+    else add(x, y, 190, 60, 10);
+  }
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      const uint8_t* o = buf + (y * W + x) * 3;
+      PFCanvas::setPixel(x, y, o[0], o[1], o[2]);
+    }
+  PFCanvas::present();
+}
+
+}  // namespace Teeming
