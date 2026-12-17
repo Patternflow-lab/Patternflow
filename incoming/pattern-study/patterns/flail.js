@@ -460,6 +460,8 @@ export function update(dt, input, params) {
     if (s.rs === 0) s.rs = 1;
     for (let t = 0; t < NT; t++) {
       s.PH[t] = rndi(s, 4096);
+      // each blower is set down leaning its own way
+      s.LN[t] = s.LT[t] = rndi(s, 2 * LEAN + 1) - LEAN;
       s.col[t] = t;
     }
     for (let t = NT - 1; t > 0; t--) {

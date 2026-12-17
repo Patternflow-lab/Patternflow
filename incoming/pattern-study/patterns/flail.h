@@ -483,6 +483,7 @@ void update(float dt, const InputFrame& input) {
     if (rs == 0) rs = 1;
     for (int32_t t = 0; t < NT; t++) {
       PH[t] = rndi(4096);
+      LN[t] = LT[t] = rndi(2 * LEAN + 1) - LEAN;
       col[t] = t;
     }
     for (int32_t t = NT - 1; t > 0; t--) {
