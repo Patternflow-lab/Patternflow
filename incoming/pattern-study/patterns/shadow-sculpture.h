@@ -83,7 +83,8 @@ static int32_t COV[300];
 static uint16_t SQ[2048];
 static bool tabled = false;
 
-// the bits: targets, the places they glide from, where they hang, and where they are after the twist and rock (Q8 LED)
+// the bits, Q8 LED: tx..tz are their places for this pair of figures and fx..fz where they glide
+// from; px..pz is where they hang now, qx..qz after the twist and the rock
 static int32_t* BITS = nullptr;
 static int32_t *tx, *ty, *tz, *sz, *fx, *fy, *fz, *px, *py, *pz, *qx, *qy, *qz;
 static uint8_t* sa = nullptr;
