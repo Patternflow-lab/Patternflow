@@ -143,7 +143,7 @@ function newState() {
     GX: new Int32Array(MAXP), GY: new Int32Array(MAXP),
     pn: 0, pi: 0, pf: 0, arc: 0, dry: 0, eco: 0,
     // the brush
-    CO: new Int32Array(MAXC), CL: new Int32Array(MAXC), CR: new Int32Array(MAXC), CS: new Int32Array(MAXC),
+    CO: new Int32Array(MAXC), CL: new Int32Array(MAXC), CR: new Int32Array(MAXC), CS: new Int32Array(MAXC), CN: new Uint8Array(MAXC),
     conc: 256, dips: 0,
     // the gesture's reach across, and the seals on the sheet
     gx0: 0, gx1: 0, SR: new Int32Array(NSEAL), SX: new Int32Array(NSEAL), SS: new Int32Array(NSEAL), SU: new Uint8Array(NSEAL), ns: 0,
@@ -196,6 +196,7 @@ function dip(s) {
 // spent when the clumps hold on average less than the tooth of middling paper takes from a slow
 // brush, so a stroke would leave little but scratches
 const SPENT = 1700;
+const HYS = 240; // a dry clump must hold this much over the threshold to start a mark again
 function spent(s) {
   let sum = 0;
   for (let j = 0; j < s.nc; j++) sum += s.CL[j] > 0 ? s.CL[j] : 0;
@@ -250,10 +251,12 @@ function lay(s, x, y, tx, ty, p, v, fr) {
     const m = px >= 0 && px < W && py >= s.gen - RW && py < s.gen ? s.TO[(py & (RW - 1)) * W + px] : 128;
     const g = (n1 * 6 + m * 2) >> 3;
     const thr = 500 + ((g * 2400) >> 8) + sp;
-    if (L <= thr) {
+    if (L <= thr + (s.CN[j] ? 0 : HYS)) {
+      s.CN[j] = 0;
       s.CL[j] = L - 2;
       continue;
     }
+    s.CN[j] = 1;
     // a hair that touches with ink on it leaves nearly all of its mark, so as the brush dries the
     // streaks thin out in number more than they pale
     let a = ((L - thr) * 4000) >> 12;
@@ -411,6 +414,7 @@ function build(s, k) {
   s.pf = 0;
   s.arc = 0;
   s.dry = 0;
+  for (let j = 0; j < MAXC; j++) s.CN[j] = 0;
   // the looping line is written with the brush barely down, and it gives its ink up at half
   // the rate
   s.eco = kind === KL ? 1 : 0;

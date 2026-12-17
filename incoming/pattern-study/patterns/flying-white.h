@@ -64,6 +64,7 @@ constexpr int32_t VB = 210;
 constexpr int32_t YTOP = 98;
 constexpr int32_t FOLLOW = H - 22;
 constexpr int32_t SPENT = 1700;
+constexpr int32_t HYS = 240;
 constexpr int32_t REBASE = 1 << 20;
 
 float reachK = 0.0f;
@@ -91,6 +92,7 @@ static int32_t spc[MAXS * SPW];
 static int32_t pX[MAXP], pY[MAXP], pP[MAXP], pV[MAXP], sL[MAXP], tX[MAXP], tY[MAXP], gX[MAXP], gY[MAXP];
 static int32_t pn = 0, pidx = 0, pf = 0, arc = 0, dry = 0, eco = 0;
 static int32_t cOff[MAXC], cInk[MAXC], cRate[MAXC], cSeed[MAXC];
+static uint8_t cOn[MAXC];
 static int32_t conc = 256, dips = 0;
 static int32_t gx0 = 0, gx1 = 0, ns = 0;
 static int32_t SR[NSEAL], SX[NSEAL], SS[NSEAL];
@@ -240,10 +242,12 @@ static int32_t lay(int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t p, int3
     const int32_t m = (px >= 0 && px < W && py >= gen - RW && py < gen) ? tooth[(py & (RW - 1)) * W + px] : 128;
     const int32_t g = (n1 * 6 + m * 2) >> 3;
     const int32_t thr = 500 + ((g * 2400) >> 8) + sp;
-    if (L <= thr) {
+    if (L <= thr + (cOn[j] ? 0 : HYS)) {
+      cOn[j] = 0;
       cInk[j] = L - 2;
       continue;
     }
+    cOn[j] = 1;
     int32_t a = ((L - thr) * 4000) >> 12;
     if (a > 70) a = 70;
     a = (a * touch) >> 8;
@@ -390,6 +394,7 @@ static void build(int32_t k) {
   pf = 0;
   arc = 0;
   dry = 0;
+  for (int32_t j = 0; j < MAXC; j++) cOn[j] = 0;
   eco = kind == KL ? 1 : 0;
 }
 
