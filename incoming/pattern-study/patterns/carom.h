@@ -11,17 +11,19 @@
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, a gaussian
 // of 160 steps and the tone curve, all from integers so the JavaScript builds
-// the same ones. A frame first traces the beams: at most 176 straight runs, and
-// each run looks over the mirrors with one dot product to drop those behind it
-// or past its end, and two cross products and one division for the rest. A
-// reflection is an angle sum, 2 x mirror - beam, so it never drifts. Then it
-// lays the smoke on 17 x 33 corners and fills the 4 x 4 cells between them by
-// adds. A beam is drawn along its long axis: a column or row a step, with its
-// centre and its brightness carried by adds, and about nine LEDs across it, each
-// a multiply for the distance and a table read for the profile. The light is
-// summed in a 64 x 128 x 3 buffer of 16-bit counts and the smoke in a 64 x 128
-// byte map, both from PFMem in setup(). No libm call runs after setup() and
-// nothing is allocated after it.
+// the same ones. A frame first traces the beams: at most 176 straight runs. The
+// mirrors stand in rows down the panel, so a run looks at the rows in its own
+// direction and stops at the first row past its reach; in a row, two dot
+// products drop the mirrors behind it, past its end or too far to the side,
+// and the rest cost two cross products and one division. A reflection is an
+// angle sum, 2 x mirror - beam, so it never drifts. The smoke is worked out once
+// every four ticks, a value for each 2 x 2 LEDs, from 17 x 33 corners. A beam is
+// drawn along its long axis, a column or row a step, and only as far across as
+// its light still adds 8 of 4096, a reach found by halving over the profile
+// once per run; each LED is a multiply for the distance, a table read and three
+// multiply-adds. The light is summed in a 64 x 128 x 3 buffer of 16-bit counts
+// from PFMem in setup(), cleared each frame. No libm call runs after setup()
+// and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -62,7 +64,6 @@ constexpr int WARM = 240;
 constexpr int32_t EX[NE] = {3200, 13184, 64, PW - 64};
 constexpr int32_t EY[NE] = {64, 64, 28160, 24576};
 constexpr int32_t EA[NE] = {1024, 1024, 0, 2048};
-constexpr int32_t LC[NE] = {0, 0, 0, 0};
 constexpr int32_t COL[3][3] = {
     {255, 238, 222},
     {255, 128, 18},
@@ -329,7 +330,7 @@ static void trace() {
     const int32_t ph = (int32_t)((((uint32_t)EP[e] + (uint32_t)EW[e] * (uint32_t)T) >> 8) & 4095u);
     const int32_t sw = (sinA(ph) * 9216) >> 10;
     const int32_t F = ((EA[e] << 8) + sw) & 0xfffff;
-    push(sp, EX[e], EY[e], notch(F, r), 4096, LC[e], -1, 0);
+    push(sp, EX[e], EY[e], notch(F, r), 4096, 0, -1, 0);
   }
   int32_t k = 0;
   while (sp > 0 && k < NSEG) {
@@ -657,7 +658,7 @@ void draw() {
     star(DX[d], DY[d], DG[d * 4], DG[d * 4 + 1], DG[d * 4 + 2], DG[d * 4 + 3]);
   }
   for (int e = 0; e < NE; e++) {
-    const int32_t* c = COL[LC[e]];
+    const int32_t* c = COL[0];
     const int32_t qx = EX[e] >> 8, qy = EY[e] >> 8;
     for (int j = -1; j <= 1; j++)
       for (int i = -1; i <= 1; i++) {

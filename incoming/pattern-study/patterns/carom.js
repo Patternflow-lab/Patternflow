@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Carom
 // Family:  mirrorrelay
-// Idea:    Four lasers on the frame fire into a dark, hazy field of small two-sided mirrors that each turn on their own, and every beam is handed from mirror to mirror wherever they happen to face, so its zigzag swings while the mirrors turn and jumps to a new route the instant one turns past it; half-silvered mirrors split a beam in two, the haze shows each beam only as bright as the smoke it crosses, and now and then a plume of fog rolls up through the field and turns the beams inside it into blades.
+// Idea:    Four white lasers in the frame fire into a dark, hazy field of small two-sided mirrors that each turn on their own, and every beam is handed from mirror to mirror wherever they happen to face, so its zigzag swings while the mirrors turn and jumps to a new route the instant one turns past it; some of the mirrors are dichroic glass that turns amber and lets cyan through, or the reverse, so white light parts into the two colours as it is handed on, and the haze shows each beam only as bright as the smoke it crosses.
 // Author:  patternflow-lab
 // Date:    2026-12-17
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Notch=-1..1, Mirrors=0..4, Haze=-1..1, Split=-1..1
 //
-// Knob 1: Notch. How the mirrors turn. At -1 they turn freely, so every beam sweeps across the field and its route keeps bending. At the opening each mirror rests at a right angle or a diagonal for a moment and then swings on, so the beams hold still in square zigzags between swings. At 1 they click from one eighth of a turn to the next and wait there, and the field is a still lattice of right-angled light that changes one corner at a time.
+// Knob 1: Notch. How the mirrors turn. At -1 they turn freely, so every beam sweeps across the field and its route keeps bending. At the opening each mirror rests at a right angle or a diagonal for a moment and then swings on, so the beams hold still in square zigzags between swings. At 1 they click from one eighth of a turn to the next and wait there, and the field is a still lattice of right-angled light that changes one corner at a time. The lasers' aims step the same way.
 // Knob 2: Mirrors. How many mirrors stand in the field: 16, 26, 38 at the opening, 52 or 68. Few mirrors send long straight beams across the panel; many catch each beam in tight zigzags.
-// Knob 3: Haze. How much smoke hangs in the room. At -1 the air is almost clear: the beams are thin threads, the dust glitters in them and the mirrors flash where they are struck. At 1 the smoke is thick: each beam is a wide blade that dims as it goes, so the light is brightest near the lasers.
-// Knob 4: Split. How many of the mirrors are half-silvered. At -1 none, and each laser draws one zigzag. At the opening about one in four sends half of the beam on and turns the other half, and at 1 nearly all do, so every beam branches into a web of fainter beams.
+// Knob 3: Haze. How much smoke hangs in the room. At -1 the air is almost clear: the beams are thin threads that keep their strength, and the mirrors flash hard where they are struck. At 1 the smoke is thick: each beam is a wide blade that dims as it goes, so the light is brightest near the lasers.
+// Knob 4: Split. How many of the mirrors are dichroic glass. At -1 none, and the four beams stay white all the way. At the opening about one in four is glass, and a white beam that reaches one parts in two there, amber one way and cyan the other. At 1 every mirror is glass: white light lasts only to the first turn, and after it each colour is turned by half the panes and passes straight through the rest.
 //
-// The picture. The room is dark. The four lasers sit in the frame, two at the foot of the panel aiming up, one on the left aiming right and one on the right aiming left, red, green, blue and gold, and each swings its aim slowly back and forth. The mirrors are short silver strokes, the half-silvered ones a dimmer sea green, and each one flashes in the colour of the beam it turns. Where beams cross their colours add toward white. Smoke drifts up through the room in slow wisps and the beams brighten where they cross a thick wisp. Dust motes drift through the air and glint for a moment as they cross a beam. Every minute or two a plume of fog rises from a corner and lingers, and the beams inside it stand out as solid blades.
+// The picture. The room is dark. Two lasers sit in the top of the frame aiming down, one low on the left aiming right and one low on the right aiming left, and each swings its aim slowly back and forth. The mirrors are short silver strokes; the glass panes are longer and faintly tinted with the colour they turn, and each one flashes in the colour of the beam it turns. The sides and the top of the room are mirrors too, so light leaves only through the foot. Where an amber beam crosses a cyan one they add toward white. Smoke drifts up through the room in slow wisps that show only where a beam crosses them, brighter there. Dust motes drift through the air and glint for a moment as they cross a beam. Every two minutes or so a plume of fog rises from a corner of the foot and lingers, and the beams inside it brighten.
 //
 // The device twin, carom.h, draws the same frames: every number below is an integer, the sine and the profile tables are built from integers, the clock counts 60 ticks a second and the one random generator is a xorshift seeded from two 32-bit draws.
 
@@ -39,11 +39,10 @@ const HC = 4; // a haze cell is 4 x 4 LEDs
 const CW = W / HC + 1, CH = H / HC + 1; // haze corners
 const WARM = 240; // ticks run before the first frame
 
-// laser positions (Q8), aims (4096 a turn: 0 right, 1024 down) and colours
+// laser positions (Q8) and aims (4096 a turn: 0 right, 1024 down); all four are white
 const EX = [3200, 13184, 64, PW - 64];
 const EY = [64, 64, 28160, 24576];
 const EA = [1024, 1024, 0, 2048];
-const LC = [0, 0, 0, 0];
 // white, and the amber and the cyan a dichroic pane parts it into
 const COL = [
   [255, 238, 222],
@@ -276,7 +275,7 @@ function trace(s) {
     const sw = (sinA(ph) * 9216) >> 10; // a swing of 51 degrees each way, 2^20 a turn
     const F = ((EA[e] << 8) + sw) & 0xfffff;
     s.RX[sp] = EX[e]; s.RY[sp] = EY[e]; s.RA[sp] = notch(F, s.r);
-    s.RI[sp] = 4096; s.RC[sp] = LC[e]; s.RK[sp] = -1; s.RD[sp] = 0;
+    s.RI[sp] = 4096; s.RC[sp] = 0; s.RK[sp] = -1; s.RD[sp] = 0;
     sp++;
   }
   let ns = 0;
@@ -371,7 +370,7 @@ function trace(s) {
   s.ns = ns;
 }
 
-// the smoke: wisps of the noise drifting up and the plume, on 4 x 4 cells, then smoothed to LEDs
+// the smoke: wisps of the noise drifting up and the plume, on 4 x 4 cells, then spread to a value for each 2 x 2 LEDs
 function smoke(s) {
   const T = s.T;
   const o1y = (T * 3) >> 3, o1x = (T * 1) >> 4; // in 1/256 of a noise texel
@@ -559,7 +558,7 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   trace(s);
-  // the smoke drifts a six-hundredth of a noise cell a tick: once every four ticks is plenty
+  // the smoke drifts a seven-hundredth of a noise cell a tick and the plume a twelfth of an LED: once every four ticks is plenty
   if ((s.T >> 2) !== s.sT) { s.sT = s.T >> 2; smoke(s); }
   if (s.ht !== s.pH) { s.pH = s.ht; profile(s); }
   const acc = s.acc3;
@@ -595,7 +594,7 @@ export function draw(display, params) {
   }
   // the lasers in the frame
   for (let e = 0; e < NE; e++) {
-    const c = COL[LC[e]];
+    const c = COL[0];
     const px = EX[e] >> 8, py = EY[e] >> 8;
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       const X = px + i, Y = py + j;
