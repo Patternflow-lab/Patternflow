@@ -138,6 +138,7 @@ function newState() {
     sw1: 0, sw2: 0, sl: 0, SX: new Int32Array(H), // the silk's swing on its rod, and each LED row's sideways shift, Q8 LED
     pair: 0, next: 1, cf: 256, cfT: 0,
     off: new Int32Array(NR), // each row's stitch offset, Q8 LED
+    PS: new Int32Array(NR), // and how far its pleats are shifted so its stitches fall between two crests
     G: new Int32Array(NR * W), D: new Int32Array(NR * W), P: new Int32Array(NR * W), M: new Uint8Array(NR * W),
     JA: new Int32Array(H), FY: new Int32Array(H), WDA: new Int32Array(H), WDB: new Int32Array(H), WPA: new Int32Array(H), WPB: new Int32Array(H), MK: new Int32Array(H),
     Hf: new Int16Array(NPX),
@@ -325,6 +326,9 @@ export function draw(display, params) {
     if (s.k1 <= 0) o = (alt * (256 + s.k1)) >> 8;
     else o = (alt * (256 - s.k1) + step * s.k1) >> 8;
     s.off[j] = (o * q) | 0; // Q8 LED
+    let fr = s.off[j] % q8;
+    if (fr >= (q8 >> 1)) fr -= q8;
+    s.PS[j] = fr;
   }
   // each row's take-up across the panel: drawn up from one side as far as its front
   const fc = (38 << 4) + ((s.k3 * 40) >> 4); // the fronts' middle, Q4 LED
@@ -381,6 +385,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const ja = s.JA[y], jb = ja + 1;
     const fy = SM[s.FY[y]];
+    const ps = s.PS[ja] + (((s.PS[jb] - s.PS[ja]) * fy) >> 8);
     const wda = s.WDA[y], wdb = s.WDB[y], wpa = s.WPA[y], wpb = s.WPB[y];
     const ba = ja * W, bb = jb * W;
     const dyb = sinq(y * 5 + p3) >> 6; // the drape's slow sway down the cloth
@@ -391,7 +396,7 @@ export function draw(display, params) {
       const g = ga + (((gb - ga) * fy) >> 8);
       const D = (s.D[ba + x] * wda + s.D[bb + x] * wdb) >> 8;
       const P = (s.P[ba + x] * wpa + s.P[bb + x] * wpb) >> 8;
-      const u = (x << 8) + D - (q << 7) - sxy;
+      const u = (x << 8) + D - (q << 7) - sxy - ps;
       const ph = ((u * invq) >> 16) & 255;
       const dr = DA[(x * 22 + pa) & 1023] + DB[(x * 9 + pb) & 1023];
       Hf[y * W + x] = ((PL[ph] * g) >> 8) + P + dr;
