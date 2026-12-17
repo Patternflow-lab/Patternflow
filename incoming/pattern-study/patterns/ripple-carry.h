@@ -49,20 +49,22 @@ constexpr int WARM = 3600;
 
 constexpr int32_t CX[4] = {8 << 8, 24 << 8, 40 << 8, 56 << 8};
 constexpr int32_t TRX[3] = {32 << 8, 16 << 8, 48 << 8};
-constexpr int32_t TRY[3] = {13 << 8, 23 << 8, 23 << 8};
+constexpr int32_t TRY[3] = {17 << 8, 27 << 8, 27 << 8};
 constexpr int32_t TRHL = 1152;
-constexpr int32_t Y0 = 34 << 8, Y1 = 112 << 8;
+constexpr int32_t Y0 = 38 << 8, Y1 = 112 << 8;
 constexpr int32_t RN = 666;
-constexpr int32_t TOPY = 896;
+constexpr int32_t TOPY = 640;
+constexpr int32_t LOWY = 2432;
 constexpr int32_t ENTX = -768;
-constexpr int32_t GATEX = 27 << 8;
+constexpr int32_t UEND = 15744;
+constexpr int32_t GATEX = 37 << 8;
 constexpr int32_t RAILY = 30848;
 constexpr int32_t GUTX = 1664;
 constexpr int32_t SP = 1178;
 constexpr int32_t G = 20, VMAX = 704, V0 = 96;
 constexpr int32_t RACC = 10;
-constexpr int32_t TOPV = 256, RAILV = 358;
-constexpr int32_t LIFTT = 90;
+constexpr int32_t TOPV = 256, LOWV = 256, RAILV = 358;
+constexpr int32_t LIFTT = 40;
 constexpr int32_t GATE = 10;
 constexpr int32_t AACC = 900;
 constexpr int32_t AMIN = 400;
@@ -72,8 +74,8 @@ constexpr int32_t PNB[5] = {5, 6, 8, 10, 12};
 constexpr int32_t PHL[5] = {1408, 1280, 1152, 1024, 896};
 constexpr int32_t POOL[5] = {3, 6, 10, 16, 24};
 
-constexpr int32_t OFF = 0, LIFT = 1, TOP = 2, FALL = 3, WAIT = 4, RIDE = 5, RAIL = 6;
-constexpr int32_t FT_TOG = 0, FT_GUT = 1, FT_RAIL = 2;
+constexpr int32_t OFF = 0, LIFT = 1, TOP = 2, FALL = 3, WAIT = 4, RIDE = 5, RAIL = 6, LOW = 7;
+constexpr int32_t FT_TOG = 0, FT_GUT = 1, FT_RAIL = 2, FT_LOW = 3;
 
 // knobs, opening where the Lab opens them
 float linksK = 0.0f;
@@ -181,18 +183,22 @@ static void board() {
   }
   for (int c = 0; c < 4; c++) {
     const int x = (CX[c] - GUTX) >> 8;
-    for (int y = 30; y < 122; y++) {
+    for (int y = 34; y < 122; y++) {
       uint8_t* o = bg + (y * W + x) * 3;
       o[0] = (uint8_t)((o[0] * 150) >> 8);
       o[1] = (uint8_t)((o[1] * 150) >> 8);
       o[2] = (uint8_t)((o[2] * 150) >> 8);
     }
   }
-  for (int x = 0; x < 30; x++) {
-    put(x, 6, 92, 66, 28);
-    put(x, 7, 4, 3, 2);
+  for (int x = 0; x < W; x++) {
+    put(x, 5, 92, 66, 28);
+    put(x, 6, 4, 3, 2);
   }
-  for (int y = 1; y < 6; y++) put(29, y, 70, 50, 22);
+  for (int x = 34; x < W; x++) {
+    put(x, 12, 92, 66, 28);
+    put(x, 13, 4, 3, 2);
+  }
+  for (int y = 7; y < 12; y++) put(34, y, 70, 50, 22);
   for (int x = 0; x < W; x++) {
     put(x, 123, 92, 66, 28);
     put(x, 124, 4, 3, 2);
@@ -386,13 +392,31 @@ static void marbles() {
         MV[m] = 0;
       }
     } else if (md == TOP) {
-      int32_t lim = GATEX;
+      int32_t lim = UEND;
+      bool low = true;
       for (int j = 0; j < NM; j++) {
         if (j != m && MM[j] == TOP && MX[j] > MX[m] && MX[j] - SP < lim) lim = MX[j] - SP;
+        if (MM[j] == FALL && MK[j] == FT_LOW) {
+          low = false;
+          if (UEND - SP < lim) lim = UEND - SP;
+        }
+        if (MM[j] == LOW && MX[j] > UEND - SP) low = false;
       }
       int32_t x = MX[m] + TOPV;
       if (x > lim) x = lim;
       if (x > MX[m]) MX[m] = x;
+      if (MX[m] == UEND && low) {
+        MV[m] = V0;
+        fall(m, UEND, LOWY, FT_LOW, 0);
+      }
+    } else if (md == LOW) {
+      int32_t lim = GATEX;
+      for (int j = 0; j < NM; j++) {
+        if (j != m && MM[j] == LOW && MX[j] < MX[m] && MX[j] + SP > lim) lim = MX[j] + SP;
+      }
+      int32_t x = MX[m] - LOWV;
+      if (x < lim) x = lim;
+      if (x < MX[m]) MX[m] = x;
     } else if (md == FALL) {
       int32_t v = MV[m] + G;
       if (v > VMAX) v = VMAX;
@@ -406,6 +430,8 @@ static void marbles() {
           MM[m] = WAIT;
         else if (k == FT_GUT)
           fall(m, MX[m], RAILY, FT_RAIL, 0);
+        else if (k == FT_LOW)
+          MM[m] = LOW;
         else
           MM[m] = RAIL;
       } else {
@@ -443,8 +469,8 @@ static void gate() {
   }
   int f = -1;
   for (int m = 0; m < NM; m++)
-    if (MM[m] == TOP && (f < 0 || MX[m] > MX[f])) f = m;
-  if (f < 0 || MX[f] < GATEX - 64) return;
+    if (MM[m] == LOW && (f < 0 || MX[m] < MX[f])) f = m;
+  if (f < 0 || MX[f] > GATEX + 64) return;
   if (!idle(0)) return;
   for (int m = 0; m < NM; m++) {
     const int32_t md = MM[m];

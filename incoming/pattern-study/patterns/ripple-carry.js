@@ -31,20 +31,22 @@ const WARM = 3600; // ticks run before the first frame: a minute
 // geometry, Q8 of a pixel
 const CX = [8 << 8, 24 << 8, 40 << 8, 56 << 8];
 const TRX = [32 << 8, 16 << 8, 48 << 8];
-const TRY = [13 << 8, 23 << 8, 23 << 8];
+const TRY = [17 << 8, 27 << 8, 27 << 8];
 const TRHL = 1152; // half length of a tree toggle, 4.5 px
-const Y0 = 34 << 8, Y1 = 112 << 8; // the first and last toggle of a column
+const Y0 = 38 << 8, Y1 = 112 << 8; // the first and last toggle of a column
 const RN = 666; // a marble rides 2.6 px above the bar's axis
-const TOPY = 896; // marbles on the top rail, 3.5 px
-const ENTX = -768; // where a marble comes back onto the top rail
-const GATEX = 27 << 8;
+const TOPY = 640; // marbles on the upper rail, 2.5 px, rolling right
+const LOWY = 2432; // and on the lower rail under it, 9.5 px, rolling left to the gate
+const ENTX = -768; // where a marble comes back onto the upper rail
+const UEND = 15744; // the end of the upper rail, 61.5 px, where marbles drop to the lower
+const GATEX = 37 << 8;
 const RAILY = 30848; // marbles on the bottom rail, 120.5 px
 const GUTX = 1664; // a column's gutter, 6.5 px left of its toggles
 const SP = 1178; // queue spacing, 4.6 px
 const G = 20, VMAX = 704, V0 = 96; // falling, Q8 px a tick
 const RACC = 10; // rolling along a toggle's arm
-const TOPV = 256, RAILV = 358;
-const LIFTT = 90; // ticks a marble spends out of sight going back up
+const TOPV = 256, LOWV = 256, RAILV = 358;
+const LIFTT = 40; // ticks a marble spends out of sight going back up
 const GATE = 10; // ticks the gate stays shut after it lets a marble go
 const AACC = 900; // a tipping toggle's angular push, Q8 of a 1024th of a turn per tick
 const AMIN = 400;
@@ -55,8 +57,8 @@ const PHL = [1408, 1280, 1152, 1024, 896];
 const POOL = [3, 6, 10, 16, 24];
 
 // marble modes and where a fall ends
-const OFF = 0, LIFT = 1, TOP = 2, FALL = 3, WAIT = 4, RIDE = 5, RAIL = 6;
-const FT_TOG = 0, FT_GUT = 1, FT_RAIL = 2;
+const OFF = 0, LIFT = 1, TOP = 2, FALL = 3, WAIT = 4, RIDE = 5, RAIL = 6, LOW = 7;
+const FT_TOG = 0, FT_GUT = 1, FT_RAIL = 2, FT_LOW = 3;
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const isqrt = (n) => {
@@ -145,14 +147,15 @@ function board(s) {
   // the gutters: a groove down the left of each column
   for (let c = 0; c < 4; c++) {
     const x = (CX[c] - GUTX) >> 8;
-    for (let y = 30; y < 122; y++) {
+    for (let y = 34; y < 122; y++) {
       const o = (y * W + x) * 3;
       bg[o] = (bg[o] * 150) >> 8; bg[o + 1] = (bg[o + 1] * 150) >> 8; bg[o + 2] = (bg[o + 2] * 150) >> 8;
     }
   }
   const put = (x, y, r, g, b) => { const o = (y * W + x) * 3; bg[o] = r; bg[o + 1] = g; bg[o + 2] = b; };
-  for (let x = 0; x < 30; x++) { put(x, 6, 92, 66, 28); put(x, 7, 4, 3, 2); }
-  for (let y = 1; y < 6; y++) put(29, y, 70, 50, 22);
+  for (let x = 0; x < W; x++) { put(x, 5, 92, 66, 28); put(x, 6, 4, 3, 2); }
+  for (let x = 34; x < W; x++) { put(x, 12, 92, 66, 28); put(x, 13, 4, 3, 2); }
+  for (let y = 7; y < 12; y++) put(34, y, 70, 50, 22);
   for (let x = 0; x < W; x++) { put(x, 123, 92, 66, 28); put(x, 124, 4, 3, 2); }
 }
 
@@ -311,13 +314,24 @@ function marbles(s) {
       for (let j = 0; j < NM; j++) if (s.MM[j] === TOP && s.MX[j] < ENTX + SP) room = 0;
       if (room) { s.MM[m] = TOP; s.MX[m] = ENTX; s.MY[m] = TOPY; s.MV[m] = 0; }
     } else if (md === TOP) {
-      let lim = GATEX;
+      let lim = UEND, low = 1;
       for (let j = 0; j < NM; j++) {
         if (j !== m && s.MM[j] === TOP && s.MX[j] > s.MX[m] && s.MX[j] - SP < lim) lim = s.MX[j] - SP;
+        if (s.MM[j] === FALL && s.MK[j] === FT_LOW) { low = 0; if (UEND - SP < lim) lim = UEND - SP; }
+        if (s.MM[j] === LOW && s.MX[j] > UEND - SP) low = 0;
       }
       let x = s.MX[m] + TOPV;
       if (x > lim) x = lim;
       if (x > s.MX[m]) s.MX[m] = x;
+      if (s.MX[m] === UEND && low) { s.MV[m] = V0; fall(s, m, UEND, LOWY, FT_LOW, 0); }
+    } else if (md === LOW) {
+      let lim = GATEX;
+      for (let j = 0; j < NM; j++) {
+        if (j !== m && s.MM[j] === LOW && s.MX[j] < s.MX[m] && s.MX[j] + SP > lim) lim = s.MX[j] + SP;
+      }
+      let x = s.MX[m] - LOWV;
+      if (x < lim) x = lim;
+      if (x < s.MX[m]) s.MX[m] = x;
     } else if (md === FALL) {
       let v = s.MV[m] + G;
       if (v > VMAX) v = VMAX;
@@ -328,6 +342,7 @@ function marbles(s) {
         const k = s.MK[m];
         if (k === FT_TOG) s.MM[m] = WAIT;
         else if (k === FT_GUT) fall(s, m, s.MX[m], RAILY, FT_RAIL, 0);
+        else if (k === FT_LOW) s.MM[m] = LOW;
         else s.MM[m] = RAIL;
       } else {
         s.MX[m] = s.MX0[m] + ((s.MUX[m] * s.MS[m]) >> 12);
@@ -356,8 +371,8 @@ function marbles(s) {
 function gate(s) {
   if (s.GT > 0) { s.GT--; return; }
   let f = -1;
-  for (let m = 0; m < NM; m++) if (s.MM[m] === TOP && (f < 0 || s.MX[m] > s.MX[f])) f = m;
-  if (f < 0 || s.MX[f] < GATEX - 64) return;
+  for (let m = 0; m < NM; m++) if (s.MM[m] === LOW && (f < 0 || s.MX[m] < s.MX[f])) f = m;
+  if (f < 0 || s.MX[f] > GATEX + 64) return;
   if (!idle(s, 0)) return;
   for (let m = 0; m < NM; m++) {
     const md = s.MM[m];
