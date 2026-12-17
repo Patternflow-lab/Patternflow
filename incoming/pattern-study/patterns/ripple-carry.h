@@ -52,7 +52,7 @@ constexpr int32_t TRX[3] = {32 << 8, 16 << 8, 48 << 8};
 constexpr int32_t TRY[3] = {17 << 8, 27 << 8, 27 << 8};
 constexpr int32_t TRHL = 1152;
 constexpr int32_t Y0 = 38 << 8, Y1 = 112 << 8;
-constexpr int32_t RN = 666;
+constexpr int32_t RN = 730;
 constexpr int32_t TOPY = 640;
 constexpr int32_t LOWY = 2432;
 constexpr int32_t ENTX = -768;
@@ -646,7 +646,7 @@ static int32_t amber(int t) {
 }
 
 static void ball(int32_t mx, int32_t my) {
-  const int32_t xa = (mx - 640) >> 8, xb = (mx + 640) >> 8, ya = (my - 640) >> 8, yb = (my + 640) >> 8;
+  const int32_t xa = (mx - 704) >> 8, xb = (mx + 704) >> 8, ya = (my - 704) >> 8, yb = (my + 704) >> 8;
   for (int32_t y = ya; y <= yb; y++) {
     if (y < 0 || y >= H) continue;
     const int32_t dy = y * 256 + 128 - my;
@@ -654,22 +654,22 @@ static void ball(int32_t mx, int32_t my) {
       if (x < 0 || x >= W) continue;
       const int32_t dx = x * 256 + 128 - mx;
       const int32_t d2 = dx * dx + dy * dy;
-      if (d2 >= 409600) continue;
+      if (d2 >= 495616) continue;
       const int32_t d = SQT[d2 >> 12];
-      int32_t cov = 640 - d;
+      int32_t cov = 704 - d;
       if (cov <= 0) continue;
       if (cov > 256) cov = 256;
-      const int32_t nz = d2 < 262144 ? SQT[(262144 - d2) >> 12] : 0;
-      int32_t lam = (-115 * dx - 154 * dy + 169 * nz) >> 9;
+      const int32_t nz = d2 < 331776 ? SQT[(331776 - d2) >> 12] : 0;
+      int32_t lam = ((-115 * dx - 154 * dy + 169 * nz) * 455) >> 18;
       if (lam < 0) lam = 0;
       if (lam > 256) lam = 256;
       const int32_t l2 = (lam * lam) >> 8, l4 = (l2 * l2) >> 8, l8 = (l4 * l4) >> 8, l16 = (l8 * l8) >> 8;
       int32_t wb = dy - 64;
       wb = wb < 0 ? 0 : (wb * 3) >> 3;
-      const int32_t sh = 36 + ((lam * 200) >> 8);
-      int32_t r = ((80 * sh) >> 8) + ((255 * l16) >> 8) + ((110 * wb) >> 8);
-      int32_t g = ((86 * sh) >> 8) + ((245 * l16) >> 8) + ((62 * wb) >> 8);
-      int32_t b = ((98 * sh) >> 8) + ((225 * l16) >> 8) + ((18 * wb) >> 8);
+      const int32_t sh = 60 + ((lam * 196) >> 8);
+      int32_t r = ((128 * sh) >> 8) + ((255 * l16) >> 8) + ((120 * wb) >> 8);
+      int32_t g = ((134 * sh) >> 8) + ((248 * l16) >> 8) + ((70 * wb) >> 8);
+      int32_t b = ((146 * sh) >> 8) + ((230 * l16) >> 8) + ((20 * wb) >> 8);
       if (r > 255) r = 255;
       if (g > 255) g = 255;
       if (b > 255) b = 255;

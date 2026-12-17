@@ -34,7 +34,7 @@ const TRX = [32 << 8, 16 << 8, 48 << 8];
 const TRY = [17 << 8, 27 << 8, 27 << 8];
 const TRHL = 1152; // half length of a tree toggle, 4.5 px
 const Y0 = 38 << 8, Y1 = 112 << 8; // the first and last toggle of a column
-const RN = 666; // a marble rides 2.6 px above the bar's axis
+const RN = 730; // a marble rides 2.85 px above the bar's axis
 const TOPY = 640; // marbles on the upper rail, 2.5 px, rolling right
 const LOWY = 2432; // and on the lower rail under it, 9.5 px, rolling left to the gate
 const ENTX = -768; // where a marble comes back onto the upper rail
@@ -516,7 +516,7 @@ function amber(s, t) {
 }
 
 function ball(buf, mx, my) {
-  const xa = (mx - 640) >> 8, xb = (mx + 640) >> 8, ya = (my - 640) >> 8, yb = (my + 640) >> 8;
+  const xa = (mx - 704) >> 8, xb = (mx + 704) >> 8, ya = (my - 704) >> 8, yb = (my + 704) >> 8;
   for (let y = ya; y <= yb; y++) {
     if (y < 0 || y >= H) continue;
     const dy = y * 256 + 128 - my;
@@ -524,22 +524,22 @@ function ball(buf, mx, my) {
       if (x < 0 || x >= W) continue;
       const dx = x * 256 + 128 - mx;
       const d2 = dx * dx + dy * dy;
-      if (d2 >= 409600) continue;
+      if (d2 >= 495616) continue;
       const d = SQT[d2 >> 12];
-      let cov = 640 - d;
+      let cov = 704 - d;
       if (cov <= 0) continue;
       if (cov > 256) cov = 256;
-      const nz = d2 < 262144 ? SQT[(262144 - d2) >> 12] : 0;
-      let lam = (-115 * dx - 154 * dy + 169 * nz) >> 9;
+      const nz = d2 < 331776 ? SQT[(331776 - d2) >> 12] : 0;
+      let lam = ((-115 * dx - 154 * dy + 169 * nz) * 455) >> 18;
       if (lam < 0) lam = 0;
       if (lam > 256) lam = 256;
       const l2 = (lam * lam) >> 8, l4 = (l2 * l2) >> 8, l8 = (l4 * l4) >> 8, l16 = (l8 * l8) >> 8;
       let wb = dy - 64;
       wb = wb < 0 ? 0 : (wb * 3) >> 3;
-      const sh = 36 + ((lam * 200) >> 8);
-      let r = ((80 * sh) >> 8) + ((255 * l16) >> 8) + ((110 * wb) >> 8);
-      let g = ((86 * sh) >> 8) + ((245 * l16) >> 8) + ((62 * wb) >> 8);
-      let b = ((98 * sh) >> 8) + ((225 * l16) >> 8) + ((18 * wb) >> 8);
+      const sh = 60 + ((lam * 196) >> 8);
+      let r = ((128 * sh) >> 8) + ((255 * l16) >> 8) + ((120 * wb) >> 8);
+      let g = ((134 * sh) >> 8) + ((248 * l16) >> 8) + ((70 * wb) >> 8);
+      let b = ((146 * sh) >> 8) + ((230 * l16) >> 8) + ((20 * wb) >> 8);
       if (r > 255) r = 255;
       if (g > 255) g = 255;
       if (b > 255) b = 255;
