@@ -75,14 +75,14 @@ constexpr int32_t HOMEY[5][6] = {
 };
 constexpr int32_t RMIN[3] = {440, 620, 920};
 constexpr int32_t RMAX[3] = {870, 1540, 2180};
-constexpr int32_t LMIN[3] = {150, 720, 1500};
-constexpr int32_t LMAX[3] = {400, 1800, 3000};
+constexpr int32_t LMIN[3] = {220, 720, 1500};
+constexpr int32_t LMAX[3] = {520, 1800, 3000};
 constexpr int32_t TMIN[3] = {110, 150, 186};
 constexpr int32_t TMAX[3] = {160, 210, 250};
-constexpr int32_t PK0[3] = {5, 3, 2};
-constexpr int32_t PK1[3] = {6, 5, 3};
-constexpr int32_t PI0[3] = {36, 54, 90};
-constexpr int32_t PI1[3] = {54, 90, 120};
+constexpr int32_t PK0[3] = {9, 3, 2};
+constexpr int32_t PK1[3] = {9, 5, 3};
+constexpr int32_t PI0[3] = {20, 54, 90};
+constexpr int32_t PI1[3] = {36, 90, 120};
 constexpr uint8_t FILM[65 * 3] = {
     0, 0, 0, 60, 63, 76, 116, 120, 140, 164, 167, 190, 204, 204, 225, 235, 230, 243, 255, 246, 243, 255, 250, 227,
     255, 242, 193, 255, 223, 143, 255, 192, 74, 238, 154, 0, 202, 95, 53, 158, 7, 129, 103, 0, 185, 0, 92, 225,

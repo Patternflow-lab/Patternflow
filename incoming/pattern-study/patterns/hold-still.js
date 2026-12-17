@@ -13,7 +13,7 @@
 //
 // Knob 1: Hold. What the light does to a bubble's time, and the colour of the light. At -1 it hurries it: the lamps burn cold white, and a lit bubble races through the pool, drains through its colours and bursts, so every lamp is an empty pool ringed with pops. At the opening the lamps are lamplight, which stops a bubble dead in a lamp's core and slows it in the rim. Towards 1 the lamps warm, the core that stops a bubble widens, and a bubble stays stopped for up to eighteen seconds after the light has left it, keeping the brightest light it had, so each lamp leaves a wake of hanging bubbles that come back to life in the order it lit them.
 // Knob 2: Lamps. How many lamps: 1, 2, 3 at the opening, 4 or 6, each smaller the more there are.
-// Knob 3: Soap. The mix in the bubble pot. At -1 thin soap: small bubbles that drain from colour to gold to black in a few seconds and pop low in the room. At 1 rich glycerine: big bubbles with thick films in deep magenta and green bands that last most of a minute.
+// Knob 3: Soap. The mix in the bubble pot. At -1 thin soap: a spray of small bubbles, puffed in twice as often and twice as many, that drain from colour to gold to black in a few seconds and pop low in the room, so only the ones a lamp catches climb higher. At 1 rich glycerine: big bubbles with thick films in deep magenta and green bands that last most of a minute.
 // Knob 4: Roam. How the lamps move. At -1 they stand still and the bubbles pile up on them. At the opening they drift and dwell a few seconds at a time. At 1 they dart about like searching torches, catching bubbles and dropping them again.
 //
 // The room. Moonlight from above lights the wall faintly and every bubble a little, so a bubble in
@@ -69,14 +69,14 @@ const HOMEY = [
 // the soap at Soap -1, 0 and 1
 const RMIN = [440, 620, 920]; // radius, 1/256 LED
 const RMAX = [870, 1540, 2180];
-const LMIN = [150, 720, 1500]; // life, ticks
-const LMAX = [400, 1800, 3000];
+const LMIN = [220, 720, 1500]; // life, ticks
+const LMAX = [520, 1800, 3000];
 const TMIN = [110, 150, 186]; // the film's first thickness, an index into the colours
 const TMAX = [160, 210, 250];
-const PK0 = [5, 3, 2]; // a puff is PK0 + a draw under PK1 bubbles
-const PK1 = [6, 5, 3];
-const PI0 = [36, 54, 90]; // and comes PI0 + a draw under PI1 ticks after the last
-const PI1 = [54, 90, 120];
+const PK0 = [9, 3, 2]; // a puff is PK0 + a draw under PK1 bubbles
+const PK1 = [9, 5, 3];
+const PI0 = [20, 54, 90]; // and comes PI0 + a draw under PI1 ticks after the last
+const PI1 = [36, 90, 120];
 // the colour a soap film reflects in white light, every 15 nm of thickness from 0 to 960 nm
 const FILM = [
   0, 0, 0, 60, 63, 76, 116, 120, 140, 164, 167, 190, 204, 204, 225, 235, 230, 243, 255, 246, 243, 255, 250, 227,
