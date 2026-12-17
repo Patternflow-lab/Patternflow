@@ -52,7 +52,7 @@ constexpr int32_t BVM = 100;
 constexpr int32_t COUNTS[5] = {1, 2, 3, 5, 7};
 constexpr int32_t SLOT[7] = {2, 1, 0, 1, 0, 2, 0};
 constexpr int32_t LS[3] = {176, 256, 352};
-constexpr int32_t VS[5] = {256, 256, 256, 216, 184};
+constexpr int32_t VS[5] = {256, 256, 256, 216, 172};
 constexpr int32_t GY[3] = {110, 119, 131};
 constexpr int32_t HZ[3] = {150, 70, 0};
 constexpr int32_t G = 9;
@@ -81,7 +81,7 @@ static int32_t accu = 0;
 static uint32_t rs = 1;
 static int32_t T = 0;
 static int32_t n = 3;
-static int32_t thr = THR[2], s4 = 256, vmin = 0, vspan = 0, rate = 1, plen = 256, pw = 300, wa = 256, hs = 256;
+static int32_t thr = THR[2], s4 = 256, vmin = 0, vspan = 0, rate = 1, plen = 256, pw = 300, lwd = 640, wa = 256, hs = 256;
 // stalks
 static int32_t LV[3] = {176, 256, 352};
 static int32_t SX[NS], SB[NS], SHt[NS], SH0[NS], SL[NS], SF[NS], SW[NS], SV[NS], SK[NS], SR[NS], ORD[NS];
@@ -526,6 +526,7 @@ void update(float dt, const InputFrame& input) {
   }
   plen = 1408 + fv * 2;
   pw = 340 - ((fv * 60) >> 8);
+  lwd = 640 + ((fv * 140) >> 8);
   const int32_t h2 = 256 + ((fv * 128) >> 8);
   if (h2 != hs) {
     hs = h2;
@@ -945,7 +946,7 @@ static void leaves(int32_t t) {
     const int32_t L = (LL[j] * hs) >> 8;
     const int32_t l1 = (L * 110) >> 8;
     const int32_t mx = ax + ((dx * l1) >> 14), my = ay + ((dy * l1) >> 14);
-    const int32_t lw = (640 * sc) >> 8;
+    const int32_t lw = (lwd * sc) >> 8;
     capsule(row, ax, ay, dx, dy, l1, (60 * sc) >> 8, lw, 4, s4);
     const int32_t an2 = an + (LA[j] > 0 ? 1800 : -1800);
     capsule(row, mx, my, sinF(an2), -cosF(an2), L - l1, lw, (50 * sc) >> 8, 4, s4);

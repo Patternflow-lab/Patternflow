@@ -61,7 +61,7 @@ const BVM = 100; // a bee's top speed on each axis, 1/256 LED a tick
 const COUNTS = [1, 2, 3, 5, 7];
 const SLOT = [2, 1, 0, 1, 0, 2, 0]; // the row of each stalk, 2 the nearest
 const LS = [176, 256, 352]; // each row's scale, 1/256
-const VS = [256, 256, 256, 216, 184]; // a bigger stand is seen from further back
+const VS = [256, 256, 256, 216, 172]; // a bigger stand is seen from further back
 const GY = [110, 119, 131]; // each row's ground; the near row stands below the panel's edge
 const HZ = [150, 70, 0]; // how much of the sky shows through a far row, 1/256
 const G = 9; // gravity, 1/256 LED a tick squared
@@ -113,7 +113,7 @@ function cloud(s, c, anywhere) {
 function newState() {
   return {
     init: 0, acc: 0, T: 0, rs: 1, n: 3,
-    thr: THR[2], s4: 256, vmin: 0, vspan: 0, rate: 1, plen: 256, pw: 300, wa: 256, hs: 256,
+    thr: THR[2], lwd: 640, s4: 256, vmin: 0, vspan: 0, rate: 1, plen: 256, pw: 300, wa: 256, hs: 256,
     // stalks
     SX: new Int32Array(NS), SB: new Int32Array(NS), SH: new Int32Array(NS), SL: new Int32Array(NS),
     SF: new Int32Array(NS), SW: new Int32Array(NS), SV: new Int32Array(NS), SK: new Int32Array(NS), SH0: new Int32Array(NS),
@@ -534,6 +534,7 @@ export function update(dt, input, params) {
   }
   s.plen = 1408 + fv * 2; // pod length in 1/256 LED on the near row: 3.5 to 7.5 LEDs
   s.pw = 340 - ((fv * 60) >> 8); // and its half width: soft round pods to slim stiff ones
+  s.lwd = 640 + ((fv * 140) >> 8); // narrow leaves on the bushy plant, broad ones on the tall
   // and the plants: short and bushy at -1, tall at 1
   const hs = 256 + ((fv * 128) >> 8);
   if (hs !== s.hs) {
@@ -989,7 +990,7 @@ function leaves(s, t) {
     const L = (s.LL[j] * s.hs) >> 8;
     const l1 = (L * 110) >> 8;
     const mx = ax + ((dx * l1) >> 14), my = ay + ((dy * l1) >> 14);
-    const wd = (640 * sc) >> 8;
+    const wd = (s.lwd * sc) >> 8;
     capsule(s, row, ax, ay, dx, dy, l1, (60 * sc) >> 8, wd, 4, s.s4);
     // the tip half bends down a little further
     const an2 = an + (s.LA[j] > 0 ? 1800 : -1800);
