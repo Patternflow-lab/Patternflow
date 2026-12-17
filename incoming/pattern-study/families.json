@@ -1031,5 +1031,6 @@
   "reduction": { "label": "리덕션 판화·판을 깎아 가며 겹쳐 찍는 색", "color": "#3f8fb0" },
   "nightbloom": { "label": "밤에 피는 꽃·저마다의 어둠을 기다려 터지는 봉오리", "color": "#e8e070" },
   "marblelogic": { "label": "구슬 논리판·구슬이 넘기는 토글로 세는 수", "color": "#d8963a" },
-  "resistance": { "label": "항생제 띠를 뚫는 내성·띠마다 멈췄다 갈라 오르는 세균의 갈래", "color": "#6fc3a6" }
+  "resistance": { "label": "항생제 띠를 뚫는 내성·띠마다 멈췄다 갈라 오르는 세균의 갈래", "color": "#6fc3a6" },
+  "foundry": { "label": "주물 공장·모래 거푸집에 붓는 쇳물", "color": "#e0642a" }
 }
