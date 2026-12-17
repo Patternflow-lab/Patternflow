@@ -161,6 +161,7 @@ static inline void dirty(int32_t a, int32_t b) {
   if (b > ld1) ld1 = b;
 }
 static void retire();
+static inline int32_t hold(int axis);
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -1137,6 +1138,19 @@ static void turning() {
   if (flip > FLIPN) flip = 0;
 }
 
+// The piece is done: lifted ten LEDs and brought to the middle, but kept on the panel once it is
+// held near the eye and a quarter bigger.
+static void lift() {
+  const int32_t cur = (my >> 8) + (oy >> 8) + (hold(1) >> 8);
+  const int32_t zh = ((((sy1 - sy0) >> 1) + 1) * 320) >> 8;
+  int32_t c = cur - 10;
+  if (c < 2 + zh) c = 2 + zh;
+  if (c > 99 - zh) c = 99 - zh;
+  if (2 + zh > 99 - zh) c = 50;
+  oyT += (c - cur) * 256;
+  oxT -= hx0;
+}
+
 static void work() {
   if (flip) {
     turning();
@@ -1149,8 +1163,7 @@ static void work() {
     if (pp == 3) {
       mode = 2;
       rest = 96;
-      oyT -= 10 << 8;
-      oxT -= hx0;
+      lift();
       return;
     }
     if (pp == 2) {
@@ -1534,8 +1547,8 @@ static void retire() {
   }
   smx = mx >> 8;
   smy = my >> 8;
-  sox = 32 + ((ox + hold(0)) >> 8) + (((smx - 32) * zm) >> 8);
-  soy = 64 + ((oy + hold(1)) >> 8) + (((smy - 64) * zm) >> 8);
+  sox = smx + ((ox + hold(0)) >> 8);
+  soy = smy + ((oy + hold(1)) >> 8);
   szm = zm;
   zm = 256;
   shk = 1;
@@ -1850,10 +1863,11 @@ void draw() {
   }
   // the hand that holds the piece drifts about while it works
   const int32_t oxl = (ox + hold(0)) >> 8, oyl = (oy + hold(1)) >> 8;
-  // which column and row of the stone each LED shows
-  const int32_t pcx = 32 + oxl, pcy = 64 + oyl;
-  for (int32_t x = 0; x < W; x++) COL[x] = 32 + fdiv((x - pcx) * 256 + 128, (scl * zm) >> 8);
-  for (int32_t y = 0; y < H; y++) ROW[y] = 64 + fdiv((y - pcy) * 256 + 128, zm);
+  // which column and row of the stone each LED shows, turned and drawn near about the middle
+  // of the piece
+  const int32_t zcx = mx >> 8, zcy = my >> 8;
+  for (int32_t x = 0; x < W; x++) COL[x] = zcx + fdiv((x - zcx - oxl) * 256 + 128, (scl * zm) >> 8);
+  for (int32_t y = 0; y < H; y++) ROW[y] = zcy + fdiv((y - zcy - oyl) * 256 + 128, zm);
   // only the columns and rows that show the box the nodule started in
   const int32_t cx0 = bx0 < 1 ? 1 : bx0, cx1 = bx1 > W - 2 ? W - 2 : bx1;
   const int32_t cy0b = by0 < 1 ? 1 : by0, cy1b = by1 > H - 2 ? H - 2 : by1;

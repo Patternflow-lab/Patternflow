@@ -895,8 +895,8 @@ function retire(s) {
     }
   }
   s.smx = s.mx >> 8; s.smy = s.my >> 8;
-  s.sox = 32 + ((s.ox + hold(s, 0)) >> 8) + (((s.smx - 32) * s.zm) >> 8);
-  s.soy = 64 + ((s.oy + hold(s, 1)) >> 8) + (((s.smy - 64) * s.zm) >> 8);
+  s.sox = s.smx + ((s.ox + hold(s, 0)) >> 8);
+  s.soy = s.smy + ((s.oy + hold(s, 1)) >> 8);
   s.szm = s.zm;
   s.zm = 256;
   s.shk = 1;
@@ -963,12 +963,25 @@ function turning(s) {
   if (s.flip > FLIPN) s.flip = 0;
 }
 
+// The piece is done: lifted ten LEDs and brought to the middle, but kept on the panel once it is
+// held near the eye and a quarter bigger.
+function lift(s) {
+  const cur = (s.my >> 8) + (s.oy >> 8) + (hold(s, 1) >> 8);
+  const zh = ((((s.y1 - s.y0) >> 1) + 1) * 320) >> 8;
+  let c = cur - 10;
+  if (c < 2 + zh) c = 2 + zh;
+  if (c > 99 - zh) c = 99 - zh;
+  if (2 + zh > 99 - zh) c = 50;
+  s.oyT += (c - cur) << 8;
+  s.oxT -= s.hx0;
+}
+
 function work(s) {
   if (s.flip) { turning(s); toolTo(s, s.tx0, s.ty0 + (2 << 8), 30); return; }
   // ph: 0 plan, 1 to the rest point, 2 abrade, 3 swing, 4 recoil, 5 wait
   if (s.ph === 0) {
     plan(s);
-    if (s.pp === 3) { s.mode = 2; s.rest = 96; s.oyT -= 10 << 8; s.oxT -= s.hx0; return; }
+    if (s.pp === 3) { s.mode = 2; s.rest = 96; lift(s); return; }
     if (s.pp === 2) { s.flip = 1; s.ns = 0; return; }
     if (s.pp === 0) { s.gap = 2; s.ph = 5; return; }
     restPoint(s);
@@ -1352,12 +1365,11 @@ export function draw(display, params) {
   }
   // the hand that holds the piece drifts about while it works
   const ox = (s.ox + hold(s, 0)) >> 8, oy = (s.oy + hold(s, 1)) >> 8;
-  // which column and row of the stone each LED shows: the screen point (pcx, pcy) shows the
-  // stone point (mcx, mcy), at zx and zy screen LEDs to the stone LED (Q8)
-  const pcx = 32 + ox, pcy = 64 + oy;
-  const zm = s.zm;
-  for (let x = 0; x < W; x++) COL[x] = 32 + fdiv(((x - pcx) << 8) + 128, (sc * zm) >> 8);
-  for (let y = 0; y < H; y++) ROW[y] = 64 + fdiv(((y - pcy) << 8) + 128, zm);
+  // which column and row of the stone each LED shows, turned and drawn near about the middle
+  // of the piece
+  const zm = s.zm, zcx = s.mx >> 8, zcy = s.my >> 8;
+  for (let x = 0; x < W; x++) COL[x] = zcx + fdiv(((x - zcx - ox) << 8) + 128, (sc * zm) >> 8);
+  for (let y = 0; y < H; y++) ROW[y] = zcy + fdiv(((y - zcy - oy) << 8) + 128, zm);
   // only the columns and rows that show the box the nodule started in
   const bx0 = s.bx0 < 1 ? 1 : s.bx0, bx1 = s.bx1 > W - 2 ? W - 2 : s.bx1;
   const by0 = s.by0 < 1 ? 1 : s.by0, by1 = s.by1 > H - 2 ? H - 2 : s.by1;
