@@ -959,7 +959,7 @@ void draw() {
       if (y0 < 0) y0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       if (y1 > H - 1) y1 = H - 1;
-      const int32_t qx = 67108864 / (rx * rx ? rx * rx : 1), qy = 67108864 / (ry * ry ? ry * ry : 1);
+      const int32_t qx = 67108864 / (rx * rx != 0 ? rx * rx : 1), qy = 67108864 / (ry * ry != 0 ? ry * ry : 1);
       for (int32_t x = x0; x <= x1; x++) {
         const int32_t dx = (WX[x] - pcx) >> 4;
         CU[x] = dx >= rx || dx <= -rx ? 4096 : (dx * dx * qx) >> 14;
