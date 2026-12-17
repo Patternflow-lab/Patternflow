@@ -18,7 +18,7 @@
 //
 // The picture. The panel is the sheet on the press bed, a margin of bare paper round the block. The block was cut from one plan, a field over the sheet, and before each colour every place below the next level of that field was cleared away, so the first ink covers almost the whole block and the last only its highest islands. The inks go from light to dark and are nearly opaque, so each island shows its own colour with a breath of the one under it. A lamp hangs over the bed and drifts; the paper is pressed into the block where it took ink, so the edges of the islands stand in faint relief under it, and a colour just pulled is still wet and shines where the lamp is over it.
 //
-// The motion. For every colour the sheet is laid on the freshly inked block and rubbed with a baren, row by row, in small fast circles, and the ink shows faintly through the paper where it has been rubbed. Then the sheet is peeled back from one corner and the new colour comes up behind the fold. Between colours the sheet rests while the block is cut again. When the last colour is down the print rests a while and is lifted away, and the next sheet comes up from under it already carrying its ground and its first colour, with a new plan and a new run of inks. Now and then a sheet slips on the pins and one colour lands well off its mark.
+// The motion. For every colour the sheet is laid on the freshly inked block and rubbed with a baren, row by row, in small fast circles, and the ink shows faintly through the paper where it has been rubbed. Then the sheet is peeled back from one corner and the new colour comes up behind the fold. Between colours the sheet rests while the block is cut again. When the last colour is down the print rests a while and is lifted away, and the next sheet comes up from under it already carrying its ground and its first two colours, with a new plan and a new run of inks. Now and then a sheet slips on the pins and one colour lands well off its mark.
 //
 // The device twin, reduction-print.h, draws the same frames: every number below is an integer, every table is built from integers at load, the clock counts microseconds and every random number is one 32-bit draw.
 
@@ -369,7 +369,8 @@ function tick(s) {
       s.OR2.set(s.TR2); s.OG2.set(s.TG2); s.OB2.set(s.TB2);
       s.obdx = s.bdx; s.obdy = s.bdy; s.obsc = s.bsc;
       newEdition(s);
-      s.L = 1;
+      // the next sheet off the pile already holds the ground and two colours
+      s.L = 2;
       s.wet = 0;
       s.t = 0;
       s.phase = PH_LIFT;

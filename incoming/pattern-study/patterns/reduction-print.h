@@ -371,7 +371,7 @@ static void tick() {
       for (int m = 0; m < 256; m++) { OR2[m] = TR2[m]; OG2[m] = TG2[m]; OB2[m] = TB2[m]; }
       obdx = bdx; obdy = bdy; obsc = bsc;
       newEdition();
-      Lp = 1;
+      Lp = 2;
       wet = 0;
       tt = 0;
       phase = PH_LIFT;
