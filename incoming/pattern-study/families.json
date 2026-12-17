@@ -1034,5 +1034,9 @@
   "resistance": { "label": "항생제 띠를 뚫는 내성·띠마다 멈췄다 갈라 오르는 세균의 갈래", "color": "#6fc3a6" },
   "foundry": { "label": "주물 공장·모래 거푸집에 붓는 쇳물", "color": "#e0642a" },
   "watercurtain": { "label": "물 커튼·밸브가 찍은 그림이 떨어지며 늘어나 한 높이에서만 제 꼴로 읽히는 물방울 장막", "color": "#5aa8e0" },
-  "mirrorrelay": { "label": "거울 릴레이·도는 거울이 넘겨 주는 레이저 빛길", "color": "#f0a83c" }
+  "mirrorrelay": { "label": "거울 릴레이·도는 거울이 넘겨 주는 레이저 빛길", "color": "#f0a83c" },
+  "icestorm": { "label": "얼음비·가지마다 입은 유리 얼음의 무게로 휘고 부러지는 나무", "color": "#c8d2e6" },
+  "knapping": { "label": "석기 떼기·내리칠 때마다 조개껍데기 꼴로 떨어져 나가는 박편과 얇아지는 몸돌", "color": "#7c8494" },
+  "airbeam": { "label": "바람 기둥·송풍기 바람으로 섰다가 꺾인 자리에서 바람이 막혀 쓰러지는 천 기둥", "color": "#ff4f7a" },
+  "drybrush": { "label": "마른 붓·털마다 먹이 다해 흰 결로 갈라지는 붓 획", "color": "#3a3630" }
 }
