@@ -1026,5 +1026,6 @@
   "koipond": { "label": "비단잉어·떠오를 때만 또렷한 무늬", "color": "#4aa58c" },
   "scratchholo": { "label": "긁은 홀로그램·호를 따라 미끄러지는 반짝임", "color": "#9fc8e8" },
   "dewet": { "label": "얇은 막·스스로 찢어져 방울로 맺히는 것", "color": "#d08a2e" },
-  "smocking": { "label": "스모킹·실로 당겨 모은 주름", "color": "#b0487a" }
+  "smocking": { "label": "스모킹·실로 당겨 모은 주름", "color": "#b0487a" },
+  "reduction": { "label": "리덕션 판화·판을 깎아 가며 겹쳐 찍는 색", "color": "#3f8fb0" }
 }
