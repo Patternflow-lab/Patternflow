@@ -259,7 +259,7 @@ static void part(int32_t p, int32_t ty, int32_t o, int32_t cx, int32_t cy, int32
   pOX[p] = (int16_t)bx;
   pOY[p] = (int16_t)by;
   const bool big = rndi(100) < 12;
-  const int32_t sp = big ? 420 : 200, sa = big ? 2900 : 1300;
+  const int32_t sp = big ? 520 : 300, sa = big ? 4400 : 2400;
   pX[p] = cx + rndi(2 * sp + 1) - sp;
   pY[p] = cy + rndi(2 * sp + 1) - sp;
   pA[p] = pTA[p] + rndi(2 * sa + 1) - sa;

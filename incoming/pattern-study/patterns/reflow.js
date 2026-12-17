@@ -373,7 +373,7 @@ function part(s, p, ty, o, cx, cy, sc, bx, by) {
   s.ox[p] = bx;
   s.oy[p] = by;
   const big = rndi(s, 100) < 12;
-  const sp = big ? 420 : 200, sa = big ? 2900 : 1300;
+  const sp = big ? 520 : 300, sa = big ? 4400 : 2400;
   s.x[p] = cx + rndi(s, 2 * sp + 1) - sp;
   s.y[p] = cy + rndi(s, 2 * sp + 1) - sp;
   s.a[p] = s.ta[p] + rndi(s, 2 * sa + 1) - sa;
