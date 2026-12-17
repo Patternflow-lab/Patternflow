@@ -352,7 +352,8 @@ static void tick() {
     const int32_t off = (CL[c] + 2) << 8;
     if (CX[c] > (W << 8) + off || CX[c] < -off) cloud(c, 0);
   }
-  const int32_t wind = ((((sinF((int32_t)w1) * 3 + sinF((int32_t)w2) * 2) >> 6) * wa) >> 8) + wd * (((wa - 48) * (wa - 48)) >> 5);
+  const int32_t push = ((wa - 48) * (wa - 48)) >> 5;
+  const int32_t wind = ((((sinF((int32_t)w1) * 3 + sinF((int32_t)w2) * 2) >> 6) * wa) >> 8) + wd * (wa > 268 ? push + ((push * (wa - 268)) >> 9) : push);
   if (gt > 0) {
     gt--;
     gx += gd;
