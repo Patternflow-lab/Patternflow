@@ -148,7 +148,7 @@ function newState() {
     LR: new Int32Array(256), LG: new Int32Array(256), LB: new Int32Array(256),
     QI: new Int32Array(QMAX), QY: new Int32Array(QMAX), QL: new Int32Array(QMAX), QM: new Int32Array(QMAX),
     next: 1, VT: 0, LT: 0, FR: 0,
-    bh: 32, leak1: 0, leak2: 0, pm: 0, pn: 0, spd: 256, jit: 100, dz: 256,
+    bh: 32, leak1: 0, leak2: 0, pm: 0, spd: 256, jit: 100, dz: 256,
     rowA: new Int32Array(W * 3), rowB: new Int32Array(W * 3),
   };
 }
@@ -307,8 +307,6 @@ function step(s) {
     if (s.QM[q]) {
       const j = rnd(s) >>> 24;
       L = newLin(s, L, j < 4 ? 3 : j < 11 ? 2 : 1);
-    } else if (s.pn && rnd(s) < s.pn) {
-      L = newLin(s, L, 0);
     }
     OWN[i] = L;
     AGE[i] = 0;
@@ -349,7 +347,6 @@ function setKnobs(s, kv) {
   s.leak1 = dz < 256 ? ((256 - dz) * 170) >> 8 : 0;
   s.leak2 = dz < 128 ? ((128 - dz) * 140) >> 7 : 0;
   s.pm = (pow2q(((mz - dz) * 3) >> 1) * 3282) >> 8;
-  s.pn = mz * mz * 131;
   s.spd = 110 + ((sz * 300) >> 9);
   s.jit = 40 + (((512 - sz) * 200) >> 9);
 }
