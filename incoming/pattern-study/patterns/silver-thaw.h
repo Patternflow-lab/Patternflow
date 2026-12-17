@@ -18,7 +18,7 @@
 // length. Four rows of the sky are drawn a frame, so all of it in about a
 // second. Each row keeps a mask of the 4-LED columns any limb reached, and
 // the composite copies the sky straight through outside them. A frame at the
-// opening is about 7.2 ms on the board by the twin's estimate and 10.7 ms at
+// opening is about 7.5 ms on the board by the twin's estimate and 11.0 ms at
 // all knobs high. Every number is an integer and the tables are built from
 // integers, so the JavaScript builds the same ones and the two agree LED for
 // LED. No libm call runs after setup() and nothing is allocated after it.
