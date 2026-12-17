@@ -34,7 +34,9 @@
 // of a few parts, a circle or a sweep, and then it rests. Before a gesture the sheet is pulled up
 // until the gesture's top is in the lower part of the panel, and while the brush goes on down
 // the sheet follows it. The hand dips before most gestures and whenever the brush is spent, now
-// deeper and now shallower, and now and then into pale ink instead of dark.
+// deeper and now shallower, and now and then into pale ink instead of dark. One character in five
+// or so it takes up its seal and presses it beside what it wrote, or under it when there is no
+// room: cinnabar paste nine LEDs square with four small marks carved in it.
 //
 // The device twin, flying-white.h, draws the same frames: every number is an integer, the sine
 // table is built from integers, the clock counts 60 ticks a second and the one random generator
@@ -58,7 +60,7 @@ const KB = 0, KA = 1, KL = 2;
 // the pressure and speed along a stroke
 const E_TAPER = 0, E_SWELL = 1, E_NEEDLE = 2, E_BLUNT = 3, E_BAR = 4, E_DOT = 5, E_LINE = 6;
 // what the hand is doing
-const P_WAIT = 0, P_PULL = 1, P_STROKE = 2;
+const P_WAIT = 0, P_PULL = 1, P_STROKE = 2, P_SEAL = 3;
 
 // a sine of 4096 steps, 16384 for 1, from integers (Bhaskara's rational sine)
 const SN = new Int32Array(4096);
@@ -99,6 +101,10 @@ for (let t = 0; t < 16; t++) {
 const MIX = new Int32Array(256);
 for (let i = 0; i < 256; i++) MIX[i] = (i * (384 - (i >> 1))) >> 8;
 const INKR = 12, INKG = 11, INKB = 16;
+// the seal: cinnabar paste, 9 LEDs square, its four quarters each carved with one of eight marks
+// of 3 by 3, a bit for each LED from the top left along the rows, with a red line between them
+const SEALR = 196, SEALG = 44, SEALB = 34, SZ = 9, NSEAL = 4;
+const MARK = [0x038, 0x092, 0x0ba, 0x1c9, 0x127, 0x054, 0x111, 0x097];
 
 function hash32(x) {
   x = (x ^ (x >>> 16)) >>> 0;
@@ -138,6 +144,8 @@ function newState() {
     // the brush
     CO: new Int32Array(MAXC), CL: new Int32Array(MAXC), CR: new Int32Array(MAXC), CS: new Int32Array(MAXC),
     conc: 256, dips: 0,
+    // the gesture's reach across, and the seals on the sheet
+    gx0: 0, gx1: 0, SR: new Int32Array(NSEAL), SX: new Int32Array(NSEAL), SS: new Int32Array(NSEAL), SU: new Uint8Array(NSEAL), ns: 0,
   };
 }
 
@@ -389,10 +397,13 @@ function build(s, k) {
     s.TX[i] = (s.GX[a] + s.GX[b]) >> 1;
     s.TY[i] = (s.GY[a] + s.GY[b]) >> 1;
   }
-  // how far down the sheet it reaches, with the brush's half width
+  // how far down the sheet it reaches, with the brush's half width, and how far across
   for (let i = 0; i < n; i++) {
     const b = (s.PY[i] >> 8) + (s.wmx >> 9) + 2;
     if (b > s.low) s.low = b;
+    const px = s.PX[i] >> 8;
+    if (px < s.gx0) s.gx0 = px;
+    if (px > s.gx1) s.gx1 = px;
   }
   s.pn = n;
   s.pi = 0;
@@ -693,6 +704,8 @@ function gesture(s) {
   const gap = 5 + rndi(s, 8);
   s.gy = s.inkBot + gap;
   s.low = s.gy;
+  s.gx0 = W;
+  s.gx1 = -1;
   const need = s.gy - s.top - ys;
   if (rndi(s, 100) < 94 || spent(s)) dip(s);
   if (need > 0) {
@@ -722,7 +735,36 @@ function next(s) {
 // the sheet's rows are counted from its first, and every 2^20 rows the count starts again a
 // whole number of rings back, so the numbers stay small however long it runs
 const REBASE = 1 << 20;
+// the seal is pressed beside the gesture just written, on whichever side has room, level with
+// its lower part. With no room beside, it goes under one of its corners, and the next gesture
+// starts below the seal
+function stamp(s) {
+  const half = (s.wmx >> 9) + 2;
+  const right = s.gx1 + half + 2, left = s.gx0 - half - 2 - SZ;
+  const canR = right + SZ <= W - 2, canL = left >= 2;
+  let row, x;
+  if (canR || canL) {
+    const pickR = canR && (!canL || rndi(s, 2) === 1);
+    x = pickR ? right : left;
+    row = s.inkBot - SZ - 6 - rndi(s, 8);
+    if (row < s.top + 2) row = s.top + 2;
+  } else {
+    x = rndi(s, 2) ? s.gx1 - SZ + 1 : s.gx0;
+    if (x < 2) x = 2;
+    if (x > W - 2 - SZ) x = W - 2 - SZ;
+    row = s.inkBot - 3;
+    s.inkBot = row + SZ + 2;
+  }
+  const k = s.ns & (NSEAL - 1);
+  s.SR[k] = row;
+  s.SX[k] = x;
+  s.SS[k] = rnd(s) & 0xfff;
+  s.SU[k] = 1;
+  s.ns++;
+}
+
 function rebase(s) {
+  for (let k = 0; k < NSEAL; k++) s.SR[k] -= REBASE;
   s.top -= REBASE;
   s.gen -= REBASE;
   s.inkBot -= REBASE;
@@ -751,12 +793,23 @@ function tick(s) {
     }
   } else if (s.ph === P_WAIT) {
     if (--s.wait <= 0) next(s);
+  } else if (s.ph === P_SEAL) {
+    if (--s.wait <= 0) {
+      stamp(s);
+      s.ph = P_WAIT;
+      s.wait = 40 + rndi(s, 60);
+    }
   } else {
     if (stroke(s)) {
       // where the gesture's ink reaches now
       if (s.low > s.inkBot) s.inkBot = s.low;
       s.ph = P_WAIT;
       s.wait = s.gi >= s.gn ? 50 + rndi(s, 110) : 10 + rndi(s, 26);
+      // now and then, a character finished, the hand takes up the seal
+      if (s.gi >= s.gn && s.gk === 3 && rndi(s, 100) < 20) {
+        s.ph = P_SEAL;
+        s.wait = 30 + rndi(s, 30);
+      }
     } else {
       // the sheet follows a brush that comes near the panel's foot
       const ex = s.by - s.top - FOLLOW;
@@ -835,6 +888,37 @@ export function draw(display, params) {
       const t = s.TO[o + x] >> 4, m = MIX[s.INK[o + x]];
       const pr = PAPR[t], pg = PAPG[t], pb = PAPB[t];
       display.setPixel(x, y, pr + (((INKR - pr) * m) >> 8), pg + (((INKG - pg) * m) >> 8), pb + (((INKB - pb) * m) >> 8));
+    }
+  }
+  // the seals, drawn again over the paper they were pressed on: the paste is thinner where the
+  // paper's tooth stands up, and the carved marks keep the paper's own colour
+  for (let k = 0; k < NSEAL; k++) {
+    if (!s.SU[k]) continue;
+    const y0 = s.SR[k] - s.top;
+    if (y0 <= -SZ || y0 >= H) continue;
+    for (let v = 0; v < SZ; v++) {
+      const y = y0 + v;
+      if (y < 0 || y >= H) continue;
+      const o = ((s.top + y) & (RW - 1)) * W;
+      for (let u = 0; u < SZ; u++) {
+        const x = s.SX[k] + u;
+        let cut = 0;
+        if (u > 0 && v > 0 && u < SZ - 1 && v < SZ - 1 && u !== 4 && v !== 4) {
+          const iu = u < 4 ? u - 1 : u - 5, iv = v < 4 ? v - 1 : v - 5;
+          const q = (v > 4 ? 2 : 0) + (u > 4 ? 1 : 0);
+          const mk = MARK[(s.SS[k] >> (3 * q)) & 7];
+          cut = (mk >> (iv * 3 + iu)) & 1;
+        }
+        const tt = s.TO[o + x], t = tt >> 4, m = MIX[s.INK[o + x]];
+        let pr = PAPR[t], pg = PAPG[t], pb = PAPB[t];
+        if (!cut) {
+          const w = 192 + (tt >> 2);
+          pr += ((SEALR - pr) * w) >> 8;
+          pg += ((SEALG - pg) * w) >> 8;
+          pb += ((SEALB - pb) * w) >> 8;
+        }
+        display.setPixel(x, y, pr + (((INKR - pr) * m) >> 8), pg + (((INKG - pg) * m) >> 8), pb + (((INKB - pb) * m) >> 8));
+      }
     }
   }
 }

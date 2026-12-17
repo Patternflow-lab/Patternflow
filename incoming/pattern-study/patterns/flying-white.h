@@ -19,8 +19,9 @@
 // moves the brush at most three steps along its path, and at each step every
 // clump of hair that still holds ink takes two hashes, one read of the paper
 // and lays into four LEDs, or twelve while it is full. A frame reads the ring
-// once per LED with two table reads and three multiplies. No libm call runs
-// after setup() and nothing is allocated after it.
+// once per LED with two table reads and three multiplies, then draws the seals
+// on the panel again, 81 LEDs each and at most four. No libm call runs after
+// setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -54,8 +55,10 @@ constexpr int32_t LK[5] = {2100, 2900, 4096, 6200, 9000};
 constexpr int32_t PK[5] = {96, 160, 256, 360, 480};
 constexpr int32_t KB = 0, KA = 1, KL = 2;
 constexpr int32_t E_TAPER = 0, E_SWELL = 1, E_NEEDLE = 2, E_BLUNT = 3, E_BAR = 4, E_DOT = 5, E_LINE = 6;
-constexpr int32_t P_WAIT = 0, P_PULL = 1, P_STROKE = 2;
+constexpr int32_t P_WAIT = 0, P_PULL = 1, P_STROKE = 2, P_SEAL = 3;
 constexpr int32_t INKR = 12, INKG = 11, INKB = 16;
+constexpr int32_t SEALR = 196, SEALG = 44, SEALB = 34, SZ = 9, NSEAL = 4;
+constexpr int32_t MARK[8] = {0x038, 0x092, 0x0ba, 0x1c9, 0x127, 0x054, 0x111, 0x097};
 constexpr int32_t VB = 210;
 constexpr int32_t YTOP = 98;
 constexpr int32_t FOLLOW = H - 22;
@@ -88,6 +91,9 @@ static int32_t pX[MAXP], pY[MAXP], pP[MAXP], pV[MAXP], sL[MAXP], tX[MAXP], tY[MA
 static int32_t pn = 0, pidx = 0, pf = 0, arc = 0, dry = 0, eco = 0;
 static int32_t cOff[MAXC], cInk[MAXC], cRate[MAXC], cSeed[MAXC];
 static int32_t conc = 256, dips = 0;
+static int32_t gx0 = 0, gx1 = 0, ns = 0;
+static int32_t SR[NSEAL], SX[NSEAL], SS[NSEAL];
+static uint8_t SU[NSEAL];
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -374,6 +380,9 @@ static void build(int32_t k) {
   for (int32_t i = 0; i < n; i++) {
     const int32_t b = (pY[i] >> 8) + (wmx >> 9) + 2;
     if (b > low) low = b;
+    const int32_t px = pX[i] >> 8;
+    if (px < gx0) gx0 = px;
+    if (px > gx1) gx1 = px;
   }
   pn = n;
   pidx = 0;
@@ -669,6 +678,8 @@ static void gesture() {
   const int32_t gap = 5 + rndi(8);
   gy = inkBot + gap;
   low = gy;
+  gx0 = W;
+  gx1 = -1;
   const int32_t need = gy - top - ys;
   if (rndi(100) < 94 || spent()) dip();
   if (need > 0) {
@@ -694,7 +705,33 @@ static void next() {
   ph = P_STROKE;
 }
 
+static void stamp() {
+  const int32_t half = (wmx >> 9) + 2;
+  const int32_t right = gx1 + half + 2, left = gx0 - half - 2 - SZ;
+  const bool canR = right + SZ <= W - 2, canL = left >= 2;
+  int32_t row, x;
+  if (canR || canL) {
+    const bool pickR = canR && (!canL || rndi(2) == 1);
+    x = pickR ? right : left;
+    row = inkBot - SZ - 6 - rndi(8);
+    if (row < top + 2) row = top + 2;
+  } else {
+    x = rndi(2) ? gx1 - SZ + 1 : gx0;
+    if (x < 2) x = 2;
+    if (x > W - 2 - SZ) x = W - 2 - SZ;
+    row = inkBot - 3;
+    inkBot = row + SZ + 2;
+  }
+  const int32_t k = ns & (NSEAL - 1);
+  SR[k] = row;
+  SX[k] = x;
+  SS[k] = (int32_t)(rnd() & 0xfffu);
+  SU[k] = 1;
+  ns++;
+}
+
 static void rebase() {
+  for (int32_t k = 0; k < NSEAL; k++) SR[k] -= REBASE;
   top -= REBASE;
   gen -= REBASE;
   inkBot -= REBASE;
@@ -723,11 +760,21 @@ static void tick() {
     }
   } else if (ph == P_WAIT) {
     if (--waitT <= 0) next();
+  } else if (ph == P_SEAL) {
+    if (--waitT <= 0) {
+      stamp();
+      ph = P_WAIT;
+      waitT = 40 + rndi(60);
+    }
   } else {
     if (stroke()) {
       if (low > inkBot) inkBot = low;
       ph = P_WAIT;
       waitT = gi >= gn ? 50 + rndi(110) : 10 + rndi(26);
+      if (gi >= gn && gk == 3 && rndi(100) < 20) {
+        ph = P_SEAL;
+        waitT = 30 + rndi(30);
+      }
     } else {
       const int32_t ex = by - top - FOLLOW;
       if (ex > 0) {
@@ -768,6 +815,8 @@ void setup() {
   for (int32_t j = 0; j < MAXC; j++) cOff[j] = cInk[j] = cRate[j] = cSeed[j] = 0;
   conc = 256;
   dips = 0;
+  gx0 = gx1 = ns = 0;
+  for (int32_t k = 0; k < NSEAL; k++) SR[k] = SX[k] = SS[k] = SU[k] = 0;
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -838,6 +887,36 @@ void draw() {
       const int32_t t = tooth[o + x] >> 4, m = MIX[inkA[o + x]];
       const int32_t pr = PAPR[t], pg = PAPG[t], pb = PAPB[t];
       PFCanvas::setPixel(x, y, pr + (((INKR - pr) * m) >> 8), pg + (((INKG - pg) * m) >> 8), pb + (((INKB - pb) * m) >> 8));
+    }
+  }
+  // the seals, drawn again over the paper they were pressed on
+  for (int32_t k = 0; k < NSEAL; k++) {
+    if (!SU[k]) continue;
+    const int32_t y0 = SR[k] - top;
+    if (y0 <= -SZ || y0 >= H) continue;
+    for (int32_t v = 0; v < SZ; v++) {
+      const int32_t y = y0 + v;
+      if (y < 0 || y >= H) continue;
+      const int32_t o = ((top + y) & (RW - 1)) * W;
+      for (int32_t u = 0; u < SZ; u++) {
+        const int32_t x = SX[k] + u;
+        int32_t cut = 0;
+        if (u > 0 && v > 0 && u < SZ - 1 && v < SZ - 1 && u != 4 && v != 4) {
+          const int32_t iu = u < 4 ? u - 1 : u - 5, iv = v < 4 ? v - 1 : v - 5;
+          const int32_t q = (v > 4 ? 2 : 0) + (u > 4 ? 1 : 0);
+          const int32_t mk = MARK[(SS[k] >> (3 * q)) & 7];
+          cut = (mk >> (iv * 3 + iu)) & 1;
+        }
+        const int32_t tt = tooth[o + x], t = tt >> 4, m = MIX[inkA[o + x]];
+        int32_t pr = PAPR[t], pg = PAPG[t], pb = PAPB[t];
+        if (!cut) {
+          const int32_t w = 192 + (tt >> 2);
+          pr += ((SEALR - pr) * w) >> 8;
+          pg += ((SEALG - pg) * w) >> 8;
+          pb += ((SEALB - pb) * w) >> 8;
+        }
+        PFCanvas::setPixel(x, y, pr + (((INKR - pr) * m) >> 8), pg + (((INKG - pg) * m) >> 8), pb + (((INKB - pb) * m) >> 8));
+      }
     }
   }
   PFCanvas::present();
