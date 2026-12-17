@@ -16,7 +16,7 @@
 // Knob 3: Throw. What the lamps are: at -1 two small hard spots with tight pools on a dark wall, so every bit's shadow is sharp; at 1 two wide soft floods that light the whole wall and blur the shadows of the bits nearest the lamps into a haze.
 // Knob 4: Turn. Turns the hook the thread hangs from. The figures close only where the knob opens; a quarter turn either way at the ends shows the heap from the side and its shadows as two smears. The turn follows the knob's value cubed, so near the middle a detent turns the hook less than a degree and near the ends about ten.
 //
-// The scene. The wall is the panel. A lamp 24 LED above the panel and a lamp 24 LED below it both stand 320 LED out from the wall, and a heap of bits about 34 LED wide and 90 deep hangs between them, 35 to 125 LED out. The warm lamp above throws each bit's shadow onto the lower half, the cold lamp below throws it onto the upper half, and because both lamps stand on the line x = 32 at the same distance, the two shadows of a bit always fall in one column. So any two figures that cover the same columns can be built: for each bit, take one point of the top figure and one of the bottom figure in the same column, and the two rays from the lamps through them cross at one point in the air. The points are drawn from each figure worn in by a bit's shadow radius, so the shadows fill the figure out to its edge and keep its holes. Each lamp lights its own half of the wall and spills dimly onto the other, so the upper figure, where the cold lamp is blocked, is a dark amber, and the lower one a dark blue.
+// The scene. The wall is the panel. A lamp 24 LED above the panel and a lamp 24 LED below it both stand 320 LED out from the wall, and a heap of bits about 34 LED wide and 90 deep hangs between them, 35 to 125 LED out. The warm lamp above throws each bit's shadow onto the lower half, the cold lamp below throws it onto the upper half, and because both lamps stand on the line x = 32 at the same distance, the two shadows of a bit always fall in one column. So any two figures that cover the same columns can be built: for each bit, take one point of the top figure and one of the bottom figure in the same column, and the two rays from the lamps through them cross at one point in the air. The points are drawn from each figure worn in by a bit's shadow radius, so the shadows fill the figure out to its edge and keep its holes, and in each column one bit sits at the top and one at the bottom of each figure, so the edges are traced column by column. Each lamp lights its own half of the wall and spills dimly onto the other, so the upper figure, where the cold lamp is blocked, is a dark amber, and the lower one a dark blue.
 //
 // The thread. The heap twists on its thread like a torsion pendulum, 7 s a swing, down to a tenth in about 6 s, and the air never quite stops: the rest angle wanders 1.5 degrees either way. The bits hang for two figures at a time, 16 to 20 s, and 6 to 10 s into that one draught twists the heap 17 to 32 degrees one way or the other and rocks it 2 to 4 degrees toward the wall and back on its hook, a 2.6 s swing that dies sooner. Then the bits are re-hung for the next two figures, one at a time, each moving for half a second, the last setting off 3 s after the first. The cold lamp's figures are dealt from a shuffled deck of fifteen, each once before the deck is shuffled again, and each pair is hung up to 6 LED to one side and up to 4 LED further from the middle of the wall, a different way each time. At the start the heap is let go wound 38 degrees, so the first thing to see is the two figures coming together.
 //
@@ -241,8 +241,18 @@ function hang(st) {
       perm[q] = t;
     }
     for (let j = 0; j < m; j++) {
-      const va = st.rowsA[c * 41 + Math.floor((j * na + rndi(na)) / m)];
-      const vb = st.rowsB[c * 41 + Math.floor((perm[j] * nb + rndi(nb)) / m)];
+      let ia = Math.floor((j * na + rndi(na)) / m);
+      let ib = Math.floor((perm[j] * nb + rndi(nb)) / m);
+      // with two or more bits in a column, one sits at each end of each figure's rows, so the
+      // figures' edges are traced column by column
+      if (m > 1) {
+        if (j === 0) ia = 0;
+        else if (j === m - 1) ia = na - 1;
+        if (perm[j] === 0) ib = 0;
+        else if (perm[j] === m - 1) ib = nb - 1;
+      }
+      const va = st.rowsA[c * 41 + ia];
+      const vb = st.rowsB[c * 41 + ib];
       const ju = rndi(256) - 128, ja = rndi(256) - 128, jb = rndi(256) - 128;
       const i = slot[k++];
       st.sz[i] = (st.rb * (192 + rndi(128))) >> 8;

@@ -258,9 +258,16 @@ static void hang() {
       permI[q] = t;
     }
     for (int j = 0; j < m; j++) {
-      const int32_t ia = (j * na + rndi(na)) / m;
+      int32_t ia = (j * na + rndi(na)) / m;
+      int32_t ib = (permI[j] * nb + rndi(nb)) / m;
+      // with two or more bits in a column, one sits at each end of each figure's rows
+      if (m > 1) {
+        if (j == 0) ia = 0;
+        else if (j == m - 1) ia = na - 1;
+        if (permI[j] == 0) ib = 0;
+        else if (permI[j] == m - 1) ib = nb - 1;
+      }
       const int32_t va = rowsA[c * 41 + ia];
-      const int32_t ib = (permI[j] * nb + rndi(nb)) / m;
       const int32_t vb = rowsB[c * 41 + ib];
       const int32_t ju = rndi(256) - 128;
       const int32_t ja = rndi(256) - 128;
