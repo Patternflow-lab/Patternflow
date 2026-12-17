@@ -140,7 +140,7 @@ static void consts() {
     WB[a] = (int16_t)(a < 6 ? w0[a] : 0);
     BRT[a] = (int16_t)(a <= 4 ? 240 : a <= 60 ? 240 - ((a - 4) * 100) / 56 : 140 - ((a - 60) * 44) / 195);
   }
-  for (int z = 0; z < 16; z++) ZN[z] = 256 - (z * z * 52) / 225;
+  for (int z = 0; z < 16; z++) ZN[z] = 256 - (z * z * 96) / 225;
 }
 
 // hue of 1536, saturation and value of 255, to the lineage's colour

@@ -100,7 +100,7 @@ const BRT = new Int32Array(256);
 // growth zones: a colony is a little brighter where it grew at the start of each 2 s pulse,
 // so a fan keeps the outline of every front it had, like the rings of a colony on a dish
 const ZN = new Int32Array(16);
-for (let z = 0; z < 16; z++) ZN[z] = 256 - Math.floor((z * z * 52) / 225);
+for (let z = 0; z < 16; z++) ZN[z] = 256 - Math.floor((z * z * 96) / 225);
 // an LED's fixed shade once taken: its grain times the zone it grew in
 const shade = (x, wy, T) => ((216 + (hash8(x, wy) >> 3)) * ZN[(T >> 2) & 15]) >> 8;
 
