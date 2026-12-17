@@ -269,11 +269,12 @@ function layout(s, ni, carry) {
       // an old sheet's bulges, lit from the upper left and no longer moving with the sun
       d += ((la + lb) * 3) >> 5;
       s.SH[i] = d < 0 ? 0 : d > 255 ? 255 : d;
-      // where the water runs: one LED wide streaks, and a speckle for the salt
+      // where the water runs: one LED wide streaks
       const f = vn((sd + 77) >>> 0, x, y, 0, 6);
       const fl = (f - 100) * 2;
       s.FL[i] = fl < 0 ? 0 : fl > 255 ? 255 : fl;
-      s.SP[i] = sp;
+      // where salt crust gathers: soft patches four LEDs across with a finer edge
+      s.SP[i] = (vn((sd + 191) >>> 0, x, y, 2, 2) * 3 + vn((sd + 303) >>> 0, x, y, 1, 1)) >> 2;
     }
   }
 }
@@ -698,7 +699,7 @@ function shade(s, i, x, y, cd) {
   const sv = s.sv;
   // sea air: salt crust on the oldest copper
   if (sv > 24 && p > 190) {
-    const c = s.SP[i] + (p - 190) - 230;
+    const c = s.SP[i] + (p - 190) * 2 - 215;
     if (c > 0) {
       let a = (c * 6 * sv) >> 8;
       if (a > 200) a = 200;

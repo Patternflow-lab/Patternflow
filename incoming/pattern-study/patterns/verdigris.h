@@ -278,7 +278,7 @@ static void layout(int32_t nIdx, bool carry) {
       const int32_t f = vn(sd + 77u, x, y, 0, 6);
       const int32_t fl = (f - 100) * 2;
       FL[i] = (uint8_t)(fl < 0 ? 0 : fl > 255 ? 255 : fl);
-      SP[i] = (uint8_t)spk;
+      SP[i] = (uint8_t)((vn(sd + 191u, x, y, 2, 2) * 3 + vn(sd + 303u, x, y, 1, 1)) >> 2);
     }
   }
 }
@@ -734,7 +734,7 @@ static inline uint32_t shade(int32_t i, int32_t x, int32_t y, int32_t cd) {
     b += ((STB - b) * a) >> 8;
   }
   if (sv > 24 && p > 190) {
-    const int32_t cc = SP[i] + (p - 190) - 230;
+    const int32_t cc = SP[i] + (p - 190) * 2 - 215;
     if (cc > 0) {
       int32_t a = (cc * 6 * sv) >> 8;
       if (a > 200) a = 200;
