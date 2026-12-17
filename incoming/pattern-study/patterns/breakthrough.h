@@ -484,10 +484,16 @@ void update(float dt, const InputFrame& input) {
 
 // the colours of one row of plate, into out
 static void rowColours(int32_t wy, int32_t* out) {
-  const int r0 = (wy & 255) * W, rm = ((wy - 1) & 255) * W;
+  const int r0 = (wy & 255) * W;
   const int32_t k = band(wy), ku = band(wy - 1);
   const bool edge = ku != k;
   const int32_t hold = 256 - ((leak1 * 3) >> 1);
+  // the three rows under the top edge of this row's band, where cells pile up when held
+  const int32_t top = k == 0 ? 0 : -k * bh;
+  const int32_t dd = wy - top;
+  const int32_t DF = dd == 0 ? 256 : dd == 1 ? 150 : dd == 2 ? 70 : 0;
+  const int ra = ((top - 1) & 255) * W, re = (top & 255) * W;
+  const int32_t kup = band(top - 1);
   for (int x = 0; x < W; x++) {
     const int i = r0 + x;
     const int L = own[i];
@@ -499,14 +505,18 @@ static void rowColours(int32_t wy, int32_t* out) {
       g = (lg[L] * br) >> 8;
       b = (lb[L] * br) >> 8;
       int32_t wb = WB[a];
-      if (hold > 0 && own[rm + x] == 0 && ku > lres[L]) {
-        // held at the edge of a band: piled up and brighter, with a slow shimmer along it
-        const int32_t sh = 70 + (((SIN[(T * 5 + x * 40) & 1023] + 16384) * 50) >> 15);
-        const int32_t pw = (sh * hold) >> 8;
+      if (DF && hold > 0 && own[ra + x] == 0 && own[re + x] && kup > lres[L]) {
+        // held under the edge of a band: piled up and brighter, more so the longer the edge
+        // cell has waited, with a slow shimmer along it
+        const int32_t sh = 80 + (((SIN[(T * 5 + x * 40 + dd * 96) & 1023] + 16384) * 70) >> 15);
+        const int32_t ag = age[re + x];
+        const int32_t fac = 96 + (ag < 32 ? ag : 32) * 5;
+        const int32_t pw = (((((sh * hold) >> 8) * fac) >> 8) * DF) >> 8;
         if (pw > wb) wb = pw;
-        r = (r * 300) >> 8;
-        g = (g * 300) >> 8;
-        b = (b * 300) >> 8;
+        const int32_t bo = 256 + ((60 * DF) >> 8);
+        r = (r * bo) >> 8;
+        g = (g * bo) >> 8;
+        b = (b * bo) >> 8;
       }
       if (wb) {
         r += ((255 - (r > 255 ? 255 : r)) * wb) >> 8;

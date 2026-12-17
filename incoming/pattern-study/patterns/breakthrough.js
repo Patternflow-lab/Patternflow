@@ -422,10 +422,16 @@ export function update(dt, input, params) {
 // the colours of one row of plate, into out
 function rowColours(s, wy, out) {
   const OWN = s.OWN, AGE = s.AGE, PR = s.PR, NZ = s.NZ, CAND = s.CAND, RES = s.RES;
-  const r0 = (wy & 255) * W, rm = ((wy - 1) & 255) * W;
+  const r0 = (wy & 255) * W;
   const k = band(s, wy), ku = band(s, wy - 1);
   const edge = ku !== k;
   const hold = 256 - ((s.leak1 * 3) >> 1);
+  // the three rows under the top edge of this row's band, where cells pile up when held
+  const top = k === 0 ? 0 : -k * s.bh;
+  const dd = wy - top;
+  const DF = dd === 0 ? 256 : dd === 1 ? 150 : dd === 2 ? 70 : 0;
+  const ra = ((top - 1) & 255) * W, re = (top & 255) * W;
+  const kup = band(s, top - 1);
   const T = s.T;
   for (let x = 0; x < W; x++) {
     const i = r0 + x;
@@ -438,14 +444,18 @@ function rowColours(s, wy, out) {
       g = (s.LG[L] * br) >> 8;
       b = (s.LB[L] * br) >> 8;
       let wb = WB[a];
-      if (hold > 0 && OWN[rm + x] === 0 && ku > RES[L]) {
-        // held at the edge of a band: piled up and brighter, with a slow shimmer along it
-        const sh = 70 + (((SIN[(T * 5 + x * 40) & 1023] + 16384) * 50) >> 15);
-        const pw = (sh * hold) >> 8;
+      if (DF && hold > 0 && OWN[ra + x] === 0 && OWN[re + x] && kup > RES[L]) {
+        // held under the edge of a band: piled up and brighter, more so the longer the edge
+        // cell has waited, with a slow shimmer along it
+        const sh = 80 + (((SIN[(T * 5 + x * 40 + dd * 96) & 1023] + 16384) * 70) >> 15);
+        const ag = AGE[re + x];
+        const fac = 96 + (ag < 32 ? ag : 32) * 5;
+        const pw = (((((sh * hold) >> 8) * fac) >> 8) * DF) >> 8;
         if (pw > wb) wb = pw;
-        r = (r * 300) >> 8;
-        g = (g * 300) >> 8;
-        b = (b * 300) >> 8;
+        const bo = 256 + ((60 * DF) >> 8);
+        r = (r * bo) >> 8;
+        g = (g * bo) >> 8;
+        b = (b * bo) >> 8;
       }
       if (wb) {
         r += ((255 - (r > 255 ? 255 : r)) * wb) >> 8;
