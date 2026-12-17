@@ -130,7 +130,7 @@ const KIND = [
 ];
 
 // what stains the rind: iron, manganese, chalk
-const STAIN = [[170, 82, 36], [92, 80, 68], [236, 232, 214]];
+const STAIN = [[170, 82, 36], [132, 108, 80], [236, 232, 214]];
 
 function hash(a, b) {
   let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) >>> 0;
@@ -939,7 +939,7 @@ function step(s) {
   } else if (s.mode === 2) {
     // lifted up to the eye and turned in the light, then put away
     s.rest--;
-    s.zm += (304 - s.zm) >> 3;
+    s.zm += (320 - s.zm) >> 3;
     toolTo(s, (72 << 8), (118 << 8), 20);
     if (s.rest <= 0) retire(s);
   }
@@ -1219,7 +1219,7 @@ function shade(s, i, sc) {
     let c0 = K[9] + (((172 - K[9]) * ct) >> 8), c1 = K[10] + (((140 - K[10]) * ct) >> 8), c2 = K[11] + (((104 - K[11]) * ct) >> 8);
     const x = i & (W - 1), y = i >> 6;
     let st = ((SIN[(x * 37 + y * 21 + s.sp1) & 1023] + SIN[(y * 29 - x * 17 + s.sp2) & 1023]) >> 8) + s.sbi;
-    st = st < 0 ? 0 : st > 100 ? 200 : st * 2;
+    st = st < 0 ? 0 : st > 80 ? 160 : st * 2;
     if (st) {
       const P = STAIN[s.stk];
       c0 += ((P[0] - c0) * st) >> 8; c1 += ((P[1] - c1) * st) >> 8; c2 += ((P[2] - c2) * st) >> 8;

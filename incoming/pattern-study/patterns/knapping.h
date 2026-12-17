@@ -9,12 +9,13 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. setup() takes 184 KB from PFMem in one piece: the stone's two faces
-// and the two depths where its cortex ends, 16 bits an LED each, five 8-bit
-// layers (the flint's banding, the grain, the flash of a fresh scar, the
-// bruises a hard hammer leaves, the pockets of chalk), the frame, the last
-// finished piece in colour while it shrinks away, and the row of five
-// small pictures of finished pieces. A blow
+// Cost. setup() takes 200 KB from PFMem in one piece: the stone's two faces
+// and the two depths where its cortex ends, 16 bits an LED each, seven 8-bit
+// layers (the flint's banding, the slope of the face across and down, the
+// grain, the flash of a fresh scar, the bruises a hard hammer leaves, the
+// pockets of chalk), the frame, the last finished piece in colour while it
+// shrinks away, and the row of five small pictures of finished pieces. The
+// slopes are worked out again only for the rows a blow has changed. A blow
 // walks the box round its flake once, with one square root an LED, and is
 // struck once a second or less. A frame shades each LED of the stone from a
 // 32 by 32 table of light by slope, rebuilt each tick as the light moves.
@@ -81,7 +82,7 @@ static const int32_t KIND[5][13] = {
 };
 
 // what stains the rind: iron, manganese, chalk
-static const int32_t STAIN[3][3] = {{170, 82, 36}, {92, 80, 68}, {236, 232, 214}};
+static const int32_t STAIN[3][3] = {{170, 82, 36}, {132, 108, 80}, {236, 232, 214}};
 
 static const int32_t BLOW[9][9] = {
   {150, 26, 150, 200, 100, 18, 140, 560, 150},
@@ -1393,7 +1394,7 @@ static inline void shade(int i, int32_t scl) {
             c2 = K[11] + (((104 - K[11]) * ct) >> 8);
     const int32_t x = i & (W - 1), y = i >> 6;
     int32_t st = (((int32_t)SIN[(x * 37 + y * 21 + sp1) & 1023] + SIN[(y * 29 - x * 17 + sp2) & 1023]) >> 8) + sbi;
-    st = st < 0 ? 0 : st > 100 ? 200 : st * 2;
+    st = st < 0 ? 0 : st > 80 ? 160 : st * 2;
     if (st) {
       const int32_t* P = STAIN[stk];
       c0 += ((P[0] - c0) * st) >> 8;
@@ -1590,7 +1591,7 @@ static void step() {
   } else if (mode == 2) {
     // lifted up to the eye and turned in the light, then put away
     rest--;
-    zm += (304 - zm) >> 3;
+    zm += (320 - zm) >> 3;
     toolTo(72 << 8, 118 << 8, 20);
     if (rest <= 0) retire();
   }
