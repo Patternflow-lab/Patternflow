@@ -304,7 +304,7 @@ static int32_t lifeOf() { return (NLB * (k4 <= 0 ? 128 + ((k4 * 80) >> 8) : 128 
 static int32_t wiltOf() { return 120 + (((k4 + 256) * 360) >> 9); }
 static int32_t thresh(int32_t r) {
   const int32_t c = k1 <= 0 ? 150 + (((k1 + 256) * 180) >> 8) : 330;
-  const int32_t sp = k1 <= 0 ? 12 + (((k1 + 256) * 308) >> 8) : 320 + ((k1 * 200) >> 8);
+  const int32_t sp = k1 <= 0 ? 12 + (((k1 + 256) * 308) >> 8) : 320 + ((k1 * 320) >> 8);
   const int32_t th = c + (((r - 128) * sp) >> 7);
   return th < 4 ? 4 : th > 620 ? 620 : th;
 }
@@ -927,7 +927,7 @@ static void flower(int i, int k, int32_t sc, int32_t al, int32_t sw, int32_t spa
   }
   const int32_t cup = k3 > 0 ? k3 : 0, refl = k3 < 0 ? -k3 : 0;
   int32_t R = (1400 * sc * NZ[j]) >> 16;
-  R = (R * (256 + ((refl * 90) >> 8) - ((cup * 80) >> 8))) >> 8;
+  R = (R * (256 + ((refl * 104) >> 8) - ((cup * 100) >> 8))) >> 8;
   R = (R * (64 + ((192 * o) >> 8))) >> 8;
   R = (R * (256 - ((w * 120) >> 8))) >> 8;
   const int32_t isF = 280 + ((refl * 16) >> 8);
