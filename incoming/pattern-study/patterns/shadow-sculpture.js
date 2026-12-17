@@ -24,6 +24,8 @@
 
 const W = 64;
 const H = 128;
+const SW = 32;              // the shadows are stamped on a grid of 2 LED cells
+const SH = 64;
 const D = 320;              // the lamps stand this far out from the wall, LED
 const LAY = -24;            // the warm lamp, above the panel
 const LBY = 152;            // the cold lamp, below it
@@ -36,8 +38,8 @@ const FS = 352;             // a cell is 1.375 LED on the wall, Q8
 const BOXV = 20;            // the cut-out's box reaches 3 cells further up and down
 const NCOL = 2 * R + 1;
 const MAXB = 400;
-const COUNTS = [20, 70, 200, 300, 400];
-const RADII = [600, 560, 500, 440, 380]; // Q8 LED
+const COUNTS = [20, 60, 140, 220, 300];
+const RADII = [620, 590, 550, 480, 430]; // Q8 LED
 const STEP_US = 4167;       // the thread is stepped at 240 Hz
 const HOOKY = -40;          // the thread's hook, above the panel: the heap rocks about it
 const KICK = 7000;          // a draught's twist, turns a second Q16: a swing of about an eighth of a turn
@@ -73,6 +75,27 @@ for (let i = 0; i < 256; i++) {
   for (let k = 0; k < 4; k++) v = (v * v) >> 8;
   GLINT[i] = v;
 }
+
+// a bit's face, by how far out from its middle (q, in 8 steps) and how high (ny, in 32 rows): dark metal,
+// warm where it looks up at the warm lamp, cold where it looks down at the cold one, with a glint of each
+const FR = new Uint8Array(37 * 32), FG = new Uint8Array(37 * 32), FB = new Uint8Array(37 * 32);
+for (let qi = 0; qi < 37; qi++) {
+  const q = qi * 8 + 4;
+  const nz = NZ[q < 299 ? q : 299];
+  for (let k = 0; k < 32; k++) {
+    const ny = k * 16 - 248;
+    let wa = (60 * nz - 236 * ny) >> 8, wb = (60 * nz + 236 * ny) >> 8;
+    wa = wa < 0 ? 0 : wa > 255 ? 255 : wa;
+    wb = wb < 0 ? 0 : wb > 255 ? 255 : wb;
+    const ga = GLINT[wa], gb = GLINT[wb];
+    FR[qi * 32 + k] = 9 + ((wa * 92 + wb * 14 + ga * 150 + gb * 30) >> 8);
+    FG[qi * 32 + k] = 7 + ((wa * 52 + wb * 34 + ga * 110 + gb * 90) >> 8);
+    FB[qi * 32 + k] = 7 + ((wa * 18 + wb * 84 + ga * 50 + gb * 170) >> 8);
+  }
+}
+// and how much of the LED it covers, soft over its last few steps
+const COV = new Int32Array(300);
+for (let q = 0; q < 300; q++) COV[q] = q < 236 ? 256 : q >= 290 ? 0 : Math.floor(((290 - q) * 256) / 54);
 
 // the figures, u and v in LED from the figure's centre, inside |u|, |v| <= 17; every one covers every column
 function inFigure(k, u, v) {
@@ -111,7 +134,9 @@ function newState() {
     pivX: 32 * 256, pivZ: 40 * 256, fromPX: 32 * 256, fromPZ: 40 * 256, toPX: 32 * 256, toPZ: 40 * 256,
     glide: GLIDE_US, piece: 0, figA: 0, figB: 1,
     ang: 0, vel: 0, rk: 0, rv: 0, rest: 0, sway: 0, acc: 0, draught: 0, lamp: 400, pool: 1300,
-    sa: new Uint8Array(W * H), sb: new Uint8Array(W * H), fr: new Uint8Array(W * H * 3),
+    // the shadows at half the panel's resolution, and widened to its width; the two lamps' light on the bare wall
+    sa: new Uint8Array(SW * SH), sb: new Uint8Array(SW * SH), ea: new Uint8Array(W * SH), eb: new Uint8Array(W * SH), rows: new Uint8Array(SH),
+    pa: new Uint8Array(W * H), pb: new Uint8Array(W * H), lit: new Uint8Array(W * H * 3), litPool: -1, fr: new Uint8Array(W * H * 3),
     rowsA: new Int8Array(NCOL * 41), rowsB: new Int8Array(NCOL * 41), nA: new Int32Array(NCOL), nB: new Int32Array(NCOL), cum: new Int32Array(NCOL),
     ready: false,
   };
@@ -121,9 +146,10 @@ function newState() {
 function pickFigures(st) {
   st.figB = rndi(NFIG);
   if (st.mode === 0) st.figA = st.figB;
-  else if (st.mode === 1) st.figA = rndi(NFIG - 1) + (rndi(NFIG - 1) >= st.figB ? 1 : 0);
-  else st.figA = st.figB;
-  if (st.mode === 1 && st.figA === st.figB) st.figA = (st.figB + 7) % NFIG;
+  else if (st.mode === 1) {
+    const a = rndi(NFIG - 1);
+    st.figA = a >= st.figB ? a + 1 : a;
+  } else st.figA = st.figB;
 }
 
 // inside figure k, within its box
@@ -146,7 +172,7 @@ function deepB(k, u, v, e, d) {
 // hang the bits for the current figures; their places go to tx, ty, tz
 function hang(st) {
   const fb = st.figB;
-  const e = (st.rb * 4 + 512) >> 10, d = (e * 3 + 2) >> 2;
+  const e = (st.rb * 4 + 512) >> 10, d = (e * 3 + 1) >> 2;
   let total = 0;
   for (let c = 0; c < NCOL; c++) {
     const u = c - R;
@@ -243,8 +269,8 @@ export function update(dt, input, params) {
     st.logB = logB;
     pickFigures(st);
     begin(st, COUNTS[logB], RADII[logB]);
-    st.piece = 30000000 + rndi(12000000);
-    st.draught = 2600000 + rndi(1500000);
+    st.piece = 30000000 + rndi(1200) * 10000;
+    st.draught = 2600000 + rndi(1500) * 1000;
     // the heap starts wound by about the swing a draught gives, and is let go
     st.ang = st.rest - KICK;
     st.rv = RKICK;
@@ -280,13 +306,13 @@ export function update(dt, input, params) {
     const sign = r >>> 31 ? 1 : -1, sign2 = (r >>> 30) & 1 ? 1 : -1;
     st.vel += sign * ((KICK * (180 + rndi(152))) >> 8);
     st.rv += sign2 * ((RKICK * (180 + rndi(152))) >> 8);
-    st.draught = 12000000 + rndi(10000000);
+    st.draught = 12000000 + rndi(1000) * 10000;
   }
   st.piece -= us;
   if (st.piece <= 0) {
     pickFigures(st);
     rehang(st);
-    st.piece = 30000000 + rndi(12000000);
+    st.piece = 30000000 + rndi(1200) * 10000;
   }
 
   // where the bits hang now
@@ -306,26 +332,23 @@ export function update(dt, input, params) {
 }
 
 // a soft disc into a shadow buffer, centre and radius Q8, edge the width of the soft rim Q8
-function stamp(buf, cx, cy, r, edge) {
-  const ro = r + (edge >> 1);
-  let ri = r - (edge >> 1);
-  if (ri < 0) ri = 0;
-  const ro2 = ro * ro, ri2 = ri * ri;
-  const inv = Math.floor((255 * 65536) / (ro2 - ri2 + 1));
+function stamp(buf, rows, cx, cy, ro, ro2, inv) {
+  // on the half-resolution grid, SW by SH; rows marks the rows it touched
   let x0 = (cx - ro) >> 8, x1 = (cx + ro) >> 8, y0 = (cy - ro) >> 8, y1 = (cy + ro) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
-  if (x1 > W - 1) x1 = W - 1;
-  if (y1 > H - 1) y1 = H - 1;
+  if (x1 > SW - 1) x1 = SW - 1;
+  if (y1 > SH - 1) y1 = SH - 1;
   for (let y = y0; y <= y1; y++) {
-    const dy = y * 256 + 128 - cy, dy2 = dy * dy;
-    if (dy2 >= ro2) continue;
-    let i = y * W + x0;
+    const dy = y * 256 + 128 - cy, e2 = ro2 - dy * dy;
+    if (e2 <= 0) continue;
+    rows[y] = 1;
+    let i = y * SW + x0;
     for (let x = x0; x <= x1; x++, i++) {
-      const dx = x * 256 + 128 - cx, d2 = dx * dx + dy2;
-      if (d2 >= ro2) continue;
-      let c = d2 <= ri2 ? 255 : ((ro2 - d2) * inv) >> 16;
-      if (c > 255) c = 255;
+      const dx = x * 256 + 128 - cx;
+      // full inside the umbra, falling off across the rim, nothing outside
+      let c = ((e2 - dx * dx) * inv) >> 16;
+      c = c < 0 ? 0 : c > 255 ? 255 : c;
       if (c > buf[i]) buf[i] = c;
     }
   }
@@ -334,9 +357,10 @@ function stamp(buf, cx, cy, r, edge) {
 export function draw(display, params) {
   if (!params.st || !params.st.ready) update(0, null, params);
   const st = params.st;
-  const sa = st.sa, sb = st.sb;
+  const sa = st.sa, sb = st.sb, rows = st.rows;
   sa.fill(0);
   sb.fill(0);
+  rows.fill(0);
   const ca = cosA(st.ang), sn = sinA(st.ang), cr = cosA(st.rk), sr = sinA(st.rk);
   const n = st.n, lamp = st.lamp, qx = st.qx, qy = st.qy, qz = st.qz;
   // where each bit is after the twist about the thread and the rock about the hook
@@ -347,32 +371,85 @@ export function draw(display, params) {
     qy[i] = HOOKY * 256 + ((dy * cr - tz * sr) >> 14);
     let rz = st.pivZ + ((dy * sr + tz * cr) >> 14);
     if (rz < 256) rz = 256;
-    if (rz > (D - 16) * 256) rz = (D - 16) * 256;
+    if (rz > (D - 64) * 256) rz = (D - 64) * 256;
     qz[i] = rz;
   }
-  // and its two shadows
+  // and its two shadows, stamped at half resolution: positions and sizes halve
   for (let i = 0; i < n; i++) {
     const rx = qx[i], rz = qz[i], py = qy[i];
     const sc = Math.floor((D * 256 * 4096) / (D * 256 - rz)); // Q12
     const ax = 32 * 256 + (((rx - 32 * 256) * sc) >> 12);
     const ay = LAY * 256 + (((py - LAY * 256) * sc) >> 12);
     const by = LBY * 256 + (((py - LBY * 256) * sc) >> 12);
-    const rs = (st.sz[i] * sc) >> 12;
-    const pen = Math.floor((lamp * rz) / (D * 256 - rz));
-    const edge = 180 + pen;
-    stamp(sa, ax, ay, rs, edge);
-    stamp(sb, ax, by, rs, edge);
+    // the shadow's radius and its soft rim, the penumbra a lamp of radius lamp throws, in half cells
+    const r = (st.sz[i] * sc) >> 13, edge = (180 + ((lamp * (sc - 4096)) >> 12)) >> 1;
+    const ro = r + (edge >> 1);
+    let ri = r - (edge >> 1);
+    if (ri < 0) ri = 0;
+    const ro2 = ro * ro, ri2 = ri * ri;
+    const inv = Math.floor((255 * 65536) / (ro2 - ri2 + 1));
+    stamp(sa, rows, ax >> 1, ay >> 1, ro, ro2, inv);
+    stamp(sb, rows, ax >> 1, by >> 1, ro, ro2, inv);
   }
-  // the wall: the warm lamp's pool on the lower wall, the cold lamp's on the upper, each spilling over the other
-  const fr = st.fr, pool = st.pool;
+  // widened to the panel's width, each LED a quarter and three quarters of its two nearest cells
+  const ea = st.ea, eb = st.eb;
+  for (let j = 0; j < SH; j++) {
+    const row = j * SW, out = j * W;
+    if (!rows[j]) {
+      ea.fill(0, out, out + W);
+      eb.fill(0, out, out + W);
+      continue;
+    }
+    for (let k = 0; k < SW; k++) {
+      const l = k > 0 ? k - 1 : 0, r = k < SW - 1 ? k + 1 : SW - 1;
+      ea[out + 2 * k] = (sa[row + l] + sa[row + k] * 3) >> 2;
+      ea[out + 2 * k + 1] = (sa[row + k] * 3 + sa[row + r]) >> 2;
+      eb[out + 2 * k] = (sb[row + l] + sb[row + k] * 3) >> 2;
+      eb[out + 2 * k + 1] = (sb[row + k] * 3 + sb[row + r]) >> 2;
+    }
+  }
+  // the bare wall: the warm lamp's pool on the lower wall, the cold lamp's on the upper, each spilling dimly over the other
+  const pa = st.pa, pb = st.pb, lit = st.lit, pool = st.pool;
+  if (st.litPool !== pool) {
+    st.litPool = pool;
+    for (let y = 0; y < H; y++) {
+      const ya = y - BOTY, yb = y - TOPY;
+      for (let x = 0; x < W; x++) {
+        const ex = x - 32, ex2 = ex * ex, i = y * W + x;
+        const a = 8 + Math.floor((247 * pool) / (pool + ex2 * 2 + ya * ya));
+        const b = 8 + Math.floor((247 * pool) / (pool + ex2 * 2 + yb * yb));
+        pa[i] = a;
+        pb[i] = b;
+        const r = 5 + ((a * 250 + b * 60) >> 8), g = 4 + ((a * 160 + b * 132) >> 8), bl = 7 + ((a * 56 + b * 250) >> 8);
+        lit[i * 3] = r > 255 ? 255 : r;
+        lit[i * 3 + 1] = g > 255 ? 255 : g;
+        lit[i * 3 + 2] = bl > 255 ? 255 : bl;
+      }
+    }
+  }
+  // the wall, darkened where each lamp is blocked
+  const fr = st.fr;
   for (let y = 0; y < H; y++) {
-    const ea = y - BOTY, eb = y - TOPY;
+    const m = y >> 1;
+    let j0, j1, w0, w1;
+    if (y & 1) { j0 = m; j1 = m < SH - 1 ? m + 1 : SH - 1; w0 = 3; w1 = 1; }
+    else { j0 = m > 0 ? m - 1 : 0; j1 = m; w0 = 1; w1 = 3; }
+    const r0 = j0 * W, r1 = j1 * W;
+    if (!rows[j0] && !rows[j1]) {
+      fr.set(lit.subarray(y * W * 3, y * W * 3 + W * 3), y * W * 3);
+      continue;
+    }
     for (let x = 0; x < W; x++) {
-      const i = y * W + x, ex = x - 32, ex2 = ex * ex;
-      const qa = ex2 * 2 + ea * ea, qb = ex2 * 2 + eb * eb;
-      const pa = 8 + Math.floor((247 * pool) / (pool + qa)), pb = 8 + Math.floor((247 * pool) / (pool + qb));
-      const a = (pa * (255 - sa[i])) >> 8;
-      const b = (pb * (255 - sb[i])) >> 8;
+      const i = y * W + x;
+      const ka = (ea[r0 + x] * w0 + ea[r1 + x] * w1) >> 2, kb = (eb[r0 + x] * w0 + eb[r1 + x] * w1) >> 2;
+      if ((ka | kb) === 0) {
+        fr[i * 3] = lit[i * 3];
+        fr[i * 3 + 1] = lit[i * 3 + 1];
+        fr[i * 3 + 2] = lit[i * 3 + 2];
+        continue;
+      }
+      const a = (pa[i] * (255 - ka)) >> 8;
+      const b = (pb[i] * (255 - kb)) >> 8;
       let r = 5 + ((a * 250 + b * 60) >> 8);
       let g = 4 + ((a * 160 + b * 132) >> 8);
       let bl = 7 + ((a * 56 + b * 250) >> 8);
@@ -384,7 +461,7 @@ export function draw(display, params) {
       fr[i * 3 + 2] = bl;
     }
   }
-  // the heap itself, seen from the eye: dark metal, warm on the faces that look up, cold on those that look down
+  // the heap itself, seen from the eye
   for (let i = 0; i < n; i++) {
     const rx = qx[i], rz = qz[i];
     const vs = Math.floor((VD * 256 * 4096) / (VD * 256 - rz));
@@ -401,25 +478,25 @@ export function draw(display, params) {
     if (y1 > H - 1) y1 = H - 1;
     for (let y = y0; y <= y1; y++) {
       const ddy = y * 256 + 128 - cy, dy2 = ddy * ddy;
-      const ny = (ddy * invr) >> 16;
+      let ny = (ddy * invr) >> 16;
+      ny = ny < -256 ? -256 : ny > 255 ? 255 : ny;
+      const k = (ny + 256) >> 4;
       for (let x = x0; x <= x1; x++) {
         const ddx = x * 256 + 128 - cx, d2 = ddx * ddx + dy2;
         if (d2 >= ro2) continue;
-        let q = (d2 * inv2) >> 16;
-        if (q > 299) q = 299;
-        const nz = NZ[q];
-        let wa = (60 * nz - 236 * ny) >> 8, wb = (60 * nz + 236 * ny) >> 8;
-        wa = wa < 0 ? 0 : wa > 255 ? 255 : wa;
-        wb = wb < 0 ? 0 : wb > 255 ? 255 : wb;
-        const ga = GLINT[wa], gb = GLINT[wb];
-        const r = 9 + ((wa * 92 + wb * 14 + ga * 150 + gb * 30) >> 8);
-        const g = 7 + ((wa * 52 + wb * 34 + ga * 110 + gb * 90) >> 8);
-        const bl = 7 + ((wa * 18 + wb * 84 + ga * 50 + gb * 170) >> 8);
-        const cov = q < 236 ? 256 : q >= 290 ? 0 : ((290 - q) * 256) / 54 | 0;
-        const j = (y * W + x) * 3;
-        fr[j] += ((r - fr[j]) * cov) >> 8;
-        fr[j + 1] += ((g - fr[j + 1]) * cov) >> 8;
-        fr[j + 2] += ((bl - fr[j + 2]) * cov) >> 8;
+        const q = (d2 * inv2) >> 16;
+        if (q >= 290) continue;
+        const f = (q >> 3) * 32 + k, j = (y * W + x) * 3;
+        if (q < 236) {
+          fr[j] = FR[f];
+          fr[j + 1] = FG[f];
+          fr[j + 2] = FB[f];
+          continue;
+        }
+        const cov = COV[q];
+        fr[j] += ((FR[f] - fr[j]) * cov) >> 8;
+        fr[j + 1] += ((FG[f] - fr[j + 1]) * cov) >> 8;
+        fr[j + 2] += ((FB[f] - fr[j + 2]) * cov) >> 8;
       }
     }
   }
