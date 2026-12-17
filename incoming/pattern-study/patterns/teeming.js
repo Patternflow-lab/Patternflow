@@ -29,36 +29,49 @@ const NSP = 48; // sparks at most
 const EMPTY = 65535;
 const POUR = 0, HOLD = 1, DROP = 2, STEP = 3;
 const THOLD = 100, TKNOCK = 150, TDROP = 50, TSTEP = 100, LAG = 30, TDOWN = 32;
+const FL = 3; // how far a bare tree drops onto the board
 const POOL = [1, 2, 3, 4, 6];
 const CUPHW = [5, 4, 4, 3, 3];
-const SANDS = [56, 44, 33, 48, 46, 40, 62, 40, 31, 60, 51, 34]; // four sands a flask may be rammed with
+const SANDS = [40, 40, 40, 66, 58, 42, 46, 52, 36, 64, 38, 28]; // green sand black with coal dust, pale silica, olivine, red
 const RATE = [80, 105, 139, 182, 240, 316, 416, 547, 720, 720]; // Q8 pixels a tick, 3 to the power -1..1 by eighths of the knob
-// the colour of metal as it cools, by Q16 temperature
+// the colour of metal as it cools, by Q16 temperature: a heat of iron, of bronze or of aluminium, which
+// pours cooler and goes cold silver
 const RK = [0, 6554, 14418, 24904, 36045, 47186, 57672, 65536];
 const RC = [
-  [34, 31, 30], [60, 12, 8], [128, 18, 5], [205, 44, 5], [246, 104, 12], [255, 172, 42], [255, 226, 124], [255, 250, 218],
+  [[34, 31, 30], [60, 12, 8], [128, 18, 5], [205, 44, 5], [246, 104, 12], [255, 172, 42], [255, 226, 124], [255, 250, 218]],
+  [[88, 56, 28], [96, 30, 10], [150, 30, 6], [215, 62, 8], [250, 120, 16], [255, 182, 54], [255, 212, 108], [255, 230, 156]],
+  [[104, 110, 120], [104, 84, 84], [118, 46, 34], [150, 36, 18], [188, 50, 18], [214, 74, 24], [230, 102, 36], [240, 132, 56]],
 ];
+const HOT = [255, 236, 170, 12, 255, 210, 112, 9, 246, 150, 84, 8]; // each metal's stream, and how far its blue flickers
+const SPK = [256, 96, 16]; // how much each throws sparks
+const KM = [256, 320, 640]; // how fast each cools, Q8
+const MOUTH = [255, 180, 70, 255, 156, 30, 240, 100, 30]; // each in the ladle's mouth
 // the ladle's tilt, 10 to 50 degrees, Q8
 const LCOS = [252, 250, 247, 244, 241, 237, 232, 227, 222, 216, 210, 203, 196, 189, 181, 173, 165];
 const LSIN = [44, 55, 66, 77, 88, 98, 108, 118, 128, 138, 147, 156, 165, 173, 181, 189, 196];
+// where the nearest cavity is from a pixel of sand, nearest first: the eight round it, then the ring past them
+const RDX = [-1, 1, 0, 0, -1, 1, -1, 1, -2, 2, 0, 0, -2, 2, -2, 2, -1, 1, -1, 1, -2, 2, -2, 2];
+const RDY = [0, 0, -1, 1, -1, -1, 1, 1, 0, 0, -2, 2, -1, -1, 1, 1, -2, -2, 2, 2, -2, -2, 2, 2];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 // tables, built from integers so the twin builds the same ones
 const EXPT = new Int32Array(256); // e^(-i/32), Q16
-const COL = new Uint8Array(257 * 3); // the colour of metal i steps into its cooling; 256 is cold
-const KQ = new Int32Array(9); // cooling steps a tick, Q16, by distance to the sand
+const COL = new Uint8Array(3 * 257 * 3); // the colour of metal m, i steps into its cooling, at (m * 257 + i) * 3; 256 is cold
+const KQ = new Int32Array(27); // cooling steps a tick, Q16, by metal and distance to the sand, at m * 9 + d
 (function tables() {
   EXPT[0] = 65535;
   for (let i = 1; i < 256; i++) EXPT[i] = (EXPT[i - 1] * 63520) >>> 16;
-  for (let i = 0; i <= 256; i++) {
-    const T = i < 256 ? EXPT[i] : 0;
-    let k = 0;
-    while (k < 6 && T >= RK[k + 1]) k++;
-    const f = (((T - RK[k]) << 8) / (RK[k + 1] - RK[k])) | 0;
-    for (let c = 0; c < 3; c++) COL[i * 3 + c] = RC[k][c] + (((RC[k + 1][c] - RC[k][c]) * f) >> 8);
-  }
-  for (let d = 0; d < 9; d++) KQ[d] = (2097152 / (120 + 230 * (d < 1 ? 1 : d))) | 0;
+  for (let m = 0; m < 3; m++)
+    for (let i = 0; i <= 256; i++) {
+      const T = i < 256 ? EXPT[i] : 0;
+      let k = 0;
+      while (k < 6 && T >= RK[k + 1]) k++;
+      const f = (((T - RK[k]) << 8) / (RK[k + 1] - RK[k])) | 0;
+      for (let c = 0; c < 3; c++) COL[(m * 257 + i) * 3 + c] = RC[m][k][c] + (((RC[m][k + 1][c] - RC[m][k][c]) * f) >> 8);
+    }
+  for (let m = 0; m < 3; m++)
+    for (let d = 0; d < 9; d++) KQ[m * 9 + d] = (((2097152 / (120 + 230 * (d < 1 ? 1 : d))) | 0) * KM[m]) >> 8;
 })();
 
 function newState() {
@@ -68,19 +81,20 @@ function newState() {
     dist: new Uint8Array(W * H), // distance to the sand, 1..8
     tf: new Uint16Array(W * H), // the tick of its flask's clock a pixel filled, EMPTY before
     grain: new Uint8Array(W * H), // low four bits the sand's grain, high four when it falls at the knock
-    hole: new Uint8Array(W * H), // a gas hole's rank, 0 none
+    hole: new Uint8Array(W * H), // metal: a gas hole's rank, 0 none; sand: 255 a vent, 1..24 the rind, which way its cavity is
     scr: new Uint8Array(W * H),
     AS: new Int32Array(H + 1), // pixels of the sprue's system in rows >= y
     AB: new Int32Array(NP * (H + 1)),
     pcx: new Int32Array(NP), pcy: new Int32Array(NP), prx: new Int32Array(NP), pry: new Int32Array(NP),
     pside: new Int32Array(NP),
-    gb: new Int32Array(NP), gm: new Int32Array(NP),
+    gb: new Int32Array(NP), gm: new Int32Array(NP), gs: new Int32Array(NP), // a gate's floor, mouth and start
     capS: new Int32Array(NP), capB: new Int32Array(NP), VB: new Int32Array(NP), LB: new Int32Array(NP),
     spT: new Uint16Array(W), spTB: new Uint16Array(W), // the tick the flash on top reached a column
     sx: new Int32Array(NSP), sy: new Int32Array(NSP), svx: new Int32Array(NSP), svy: new Int32Array(NSP), sl: new Int32Array(NSP),
     heatA: new Int32Array(W), heatB: new Int32Array(W),
     buf: new Uint8Array(W * H * 3),
-    tc: new Int32Array(2), tint: new Int32Array(2), // each flask's sprue column and sand
+    pile: new Uint8Array(W * SH * 3), // the last tree as it lay on the board, while the stack comes down over it
+    tc: new Int32Array(2), tint: new Int32Array(2), mtl: new Int32Array(2), // each flask's sprue column, sand and metal
     o: OA, n: 0, np: 2, gq: 8, rate: 240, w: 135, seedA: 1, seedB: 1,
     VS: 0, LS: H, capT: 0, recv: 0,
     mt: 0, mtB: 0, aEnd: 0, bEnd: 0, kB: 0,
@@ -125,26 +139,48 @@ function inside(t, dx, dy, rx, ry) {
 
 // Lay a flask's tree in rows o..o+SH-1 from seed, and make it the one being poured.
 function build(s, o, seed) {
-  const own = s.own, n = POOL[s.np], y0 = o, y1 = o + SH;
+  const own = s.own, y0 = o, y1 = o + SH;
   const keep = s.rs;
   s.rs = seed;
-  // the sprue anywhere across the flask, the parts on both sides of it or, near an edge, on one
-  const tc = n >= 4 ? 22 + rndi(s, 21) : 10 + rndi(s, 45), f = o === OA ? 0 : 1;
-  s.tc[f] = tc; s.tint[f] = (rndi(s, 4) << 9) | (160 + rndi(s, 176));
+  // the knob's number of parts, give or take one from job to job
+  let n = POOL[s.np] + rndi(s, 3) - 1;
+  if (n < 1) n = 1;
+  // a tree: the sprue anywhere across the flask, the parts on both sides of it or, near an edge, on one;
+  // or for a few parts sometimes a runner bar: the sprue down one end, the parts in a row along a runner
+  const comb = n <= 3 && rndi(s, 2) === 0, lf = comb ? rndi(s, 2) : 0;
+  const tc = comb ? (lf ? 6 + rndi(s, 4) : 54 + rndi(s, 4)) : n >= 4 ? 22 + rndi(s, 21) : 10 + rndi(s, 45), f = o === OA ? 0 : 1;
+  s.tc[f] = tc; s.tint[f] = (rndi(s, 4) << 9) | (110 + rndi(s, 300)); s.mtl[f] = rndi(s, 3);
   for (let i = y0 * W; i < y1 * W; i++) { own[i] = 0; s.tf[i] = EMPTY; s.hole[i] = 0; s.grain[i] = rnd(s) >>> 24; }
   for (let k = 0; k < 5; k++) { const hw = CUPHW[k]; for (let x = tc - hw; x < tc + hw; x++) own[(o + 1 + k) * W + x] = 1; }
   for (let y = o + 6; y <= o + 49; y++) { const hw = y > o + 44 ? 3 : 2; for (let x = tc - hw; x < tc + hw; x++) own[y * W + x] = 1; }
+  if (comb) {
+    for (let y = o + 45; y <= o + 47; y++) for (let x = lf ? tc + 2 : 3; x <= (lf ? 60 : tc - 4); x++) own[y * W + x] = 1;
+    const sx0 = lf ? tc + 5 : 3, sw = (((lf ? 60 : tc - 6) - sx0 + 1) / n) | 0;
+    for (let j = 0; j < n; j++) {
+      let rx = ((sw - 6) >> 1) - rndi(s, 2);
+      if (rx > 14) rx = 14 - rndi(s, 3);
+      if (rx < 3) rx = 3;
+      const ry = 6 + rndi(s, 10);
+      const cx = sx0 + j * sw + (sw >> 1), cy = o + 42 - ry - rndi(s, 3);
+      let t = rndi(s, 5);
+      if ((t === 1 || t === 2 || t === 4) && (rx < 7 || ry < 7)) t = t === 2 ? 3 : 0;
+      s.pside[j] = lf; s.pcx[j] = cx; s.pcy[j] = cy; s.prx[j] = rx; s.pry[j] = ry;
+      for (let y = cy - ry; y <= cy + ry; y++)
+        for (let x = cx - rx; x <= cx + rx; x++)
+          if (inside(t, x - cx, y - cy, rx, ry)) own[y * W + x] = 10 + j;
+    }
+  }
   // the parts: alternate sides from a random one, each side's parts in slots down it
-  const first = rndi(s, 2), okL = tc >= 20, okR = tc <= 44;
+  const first = comb ? 0 : rndi(s, 2), okL = tc >= 20, okR = tc <= 44;
   let nl = 0, nr = 0;
-  for (let j = 0; j < n; j++) {
+  for (let j = 0; j < n && !comb; j++) {
     const sd = okL && okR ? (j + first) & 1 : okR ? 1 : 0;
     s.pside[j] = sd;
     if (sd) nr++; else nl++;
   }
   let kl = 0, kr = 0;
   const py0 = o + 9, py1 = o + 47;
-  for (let j = 0; j < n; j++) {
+  for (let j = 0; j < n && !comb; j++) {
     const sd = s.pside[j], m = sd ? nr : nl, k = sd ? kr++ : kl++;
     const sh = ((py1 - py0) / m) | 0;
     let ry = (sh >> 1) - 2 - rndi(s, 3);
@@ -178,12 +214,20 @@ function build(s, o, seed) {
     const gb = gmax - ((s.gq * (gmax - gmin)) >> 4);
     s.gb[j] = gb;
     const sd = s.pside[j];
+    let gs = sd ? tc + 2 : tc - 3;
+    if (comb) {
+      // a riser up from the runner beside the part, on the sprue's side, to the gate
+      const rx0 = sd ? s.pcx[j] - s.prx[j] - 3 : s.pcx[j] + s.prx[j] + 2;
+      for (let y = gb - gh + 1; y <= o + 44; y++) { own[y * W + rx0] = 1; own[y * W + rx0 + 1] = 1; }
+      gs = sd ? rx0 + 2 : rx0 - 1;
+    }
+    s.gs[j] = gs;
     for (let y = gb - gh + 1; y <= gb; y++) {
-      let x = sd ? tc + 2 : tc - 3;
+      let x = gs;
       while (x > 0 && x < W - 1 && own[y * W + x] !== 10 + j) x += sd ? 1 : -1;
       if (own[y * W + x] !== 10 + j) continue;
       if (y === gb) s.gm[j] = x;
-      for (let xx = sd ? tc + 2 : tc - 3; xx !== x; xx += sd ? 1 : -1) own[y * W + xx] = 1;
+      for (let xx = gs; xx !== x; xx += sd ? 1 : -1) own[y * W + xx] = 1;
     }
   }
   // a vent pricked down through the sand to the top of each part, where nothing else is in the way
@@ -195,6 +239,17 @@ function build(s, o, seed) {
     for (let yy = y - 1; yy > o; yy--) if (own[yy * W + x]) { clear = 0; break; }
     if (clear) for (let yy = y - 1; yy > o; yy--) s.hole[yy * W + x] = 255;
   }
+  // the rind: sand two pixels or less from a cavity remembers the nearest, to burn and glow from it
+  for (let y = y0 + 1; y < y1 - 2; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      if (own[i] || s.hole[i]) continue;
+      for (let c = 0; c < 24; c++) {
+        const xx = x + RDX[c], yy = y + RDY[c];
+        if (xx < 1 || xx > W - 2 || yy <= y0 || yy >= y1 - 2) continue;
+        if (own[yy * W + xx]) { s.hole[i] = c + 1; break; }
+      }
+    }
   // distance to the sand, a 3-4 chamfer over the flask's rows
   const d = s.scr;
   for (let i = y0 * W; i < y1 * W; i++) d[i] = own[i] ? 255 : 0;
@@ -356,7 +411,7 @@ function tick(s) {
   if (s.kB > 0 && s.kB < 2 * TKNOCK + 40) s.kB++;
   const pouring = (s.phase === POUR && s.pt >= TDOWN) || (s.phase === HOLD && s.pt < LAG);
   if (pouring) {
-    s.spa += (s.rate * (96 + s.w)) >> 10;
+    s.spa += (s.rate * (96 + s.w) * SPK[s.mtl[0]]) >> 18;
     if (s.spa >= 256) { spark(s, s.spa >> 8); s.spa &= 255; }
   }
   if (s.phase === POUR) {
@@ -378,6 +433,19 @@ function tick(s) {
     if (s.pt >= THOLD && s.kB >= ((TKNOCK * (256 + s.w)) >> 8)) { s.phase = DROP; s.pt = 0; }
   } else if (s.phase === DROP) {
     if (s.pt >= TDROP) {
+      // the bare tree stays on the board in the colours it had, until the stack comes down over it
+      const pile = s.pile, cb = s.mtl[1] * 771, m9 = s.mtl[1] * 9, holeT = (s.w * s.w) >> 8;
+      pile.fill(0);
+      for (let x = 0; x < W; x++) { const q = ((SH - 2) * W + x) * 3; pile[q] = 48; pile[q + 1] = 48; pile[q + 2] = 54; }
+      for (let ly = 1; ly < SH - 2 - FL; ly++)
+        for (let x = 1; x < W - 1; x++) {
+          const i = (OB + ly) * W + x;
+          if (!s.own[i] || s.tf[i] === EMPTY) continue;
+          const k = cool(s, i, s.mtB, m9), q = ((ly + FL) * W + x) * 3;
+          let r = COL[cb + k * 3], g = COL[cb + k * 3 + 1], bl = COL[cb + k * 3 + 2];
+          if (s.hole[i] && s.hole[i] <= holeT && k > 6) { r >>= 2; g >>= 2; bl >>= 2; }
+          pile[q] = r; pile[q + 1] = g; pile[q + 2] = bl;
+        }
       // the stack steps down: the upper flask's rows become the lower's, a new flask goes on top
       const a = OA * W, b = OB * W;
       for (let i = 0; i < SH * W; i++) {
@@ -385,7 +453,7 @@ function tick(s) {
         s.grain[b + i] = s.grain[a + i]; s.hole[b + i] = s.hole[a + i];
       }
       for (let x = 0; x < W; x++) s.spTB[x] = s.spT[x];
-      s.tc[1] = s.tc[0]; s.tint[1] = s.tint[0];
+      s.tc[1] = s.tc[0]; s.tint[1] = s.tint[0]; s.mtl[1] = s.mtl[0];
       s.mtB = s.mt; s.bEnd = s.aEnd; s.kB = 0;
       s.seedB = s.seedA;
       s.seedA = rnd(s) | 1;
@@ -394,7 +462,7 @@ function tick(s) {
       for (let x = 0; x < W; x++) s.spT[x] = EMPTY;
       s.phase = STEP; s.pt = 0;
     }
-  } else if (s.pt >= TSTEP) { s.phase = POUR; s.pt = 0; s.mt = 0; }
+  } else if (s.pt >= TSTEP) { s.phase = POUR; s.pt = TDOWN; s.mt = 0; } // the ladle came down as the stack did
 }
 
 export function setup(params) {
@@ -454,13 +522,13 @@ function add(buf, x, y, r, g, b) {
 const tri = (p) => { const q = p & 255; return q < 128 ? q : 255 - q; }; // 0..127
 
 // the white of the stream, flickering along it
-function hot(buf, x, y, ph) {
-  const f = tri(ph) >> 2; // 0..31
-  put(buf, x, y, 255, 236 - f, 170 - f * 3);
+function hot(buf, x, y, ph, m) {
+  const f = tri(ph) >> 2, h = m * 4; // 0..31
+  put(buf, x, y, HOT[h], HOT[h + 1] - f, HOT[h + 2] - ((f * HOT[h + 3]) >> 2));
 }
 
-function cool(s, i, clock) {
-  let k = ((clock - s.tf[i]) * KQ[s.dist[i]]) >> 16;
+function cool(s, i, clock, m9) {
+  let k = ((clock - s.tf[i]) * KQ[m9 + s.dist[i]]) >> 16;
   return k < 0 ? 0 : k > 256 ? 256 : k;
 }
 
@@ -473,12 +541,13 @@ function kth(x, ly, gr, w, salt) {
 }
 
 // One flask: its data rows o.., drawn yo rows lower, by its clock; kb how far its knock-out has got,
-// mf how far its bare tree has fallen.
+// mf one more than how far its bare tree has fallen, 0 while it stands in its sand.
 function flask(s, o, yo, clock, kb, mf, heat, f) {
   const buf = s.buf, own = s.own, tf = s.tf;
   // the sand: its batch's colour, darker the wetter it is
-  const w = s.w, salt = s.tint[f], t3 = (salt >> 9) * 3, fb = ((salt & 511) * (300 - ((w * 170) >> 8))) >> 8;
-  const sr = (SANDS[t3] * fb) >> 8, sg = (SANDS[t3 + 1] * fb) >> 8, sb = (SANDS[t3 + 2] * fb) >> 8;
+  const w = s.w, salt = s.tint[f], t3 = (salt >> 9) * 3, cb = s.mtl[f] * 771, m9 = s.mtl[f] * 9, fb = ((salt & 511) * (330 - ((w * 210) >> 8))) >> 8;
+  let sr = (SANDS[t3] * fb) >> 8, sg = (SANDS[t3 + 1] * fb) >> 8, sb = (SANDS[t3 + 2] * fb) >> 8;
+  if (sr < 8) sr = 8; if (sg < 8) sg = 8; if (sb < 8) sb = 8; // so the grain never takes it under black
   const holeT = (s.w * s.w) >> 8;
   for (let ly = 0; ly < SH - 1; ly++) {
     const y = o + ly, sy = y + yo;
@@ -494,18 +563,37 @@ function flask(s, o, yo, clock, kb, mf, heat, f) {
         if (!kb) { const rv = ((ly & 15) === 7); buf[q] = rv ? 90 : 58; buf[q + 1] = rv ? 92 : 60; buf[q + 2] = rv ? 100 : 68; }
         continue;
       }
-      const gr = s.grain[i];
-      const sand = !kb || kb < kth(x, ly, gr, w, salt);
-      const c = own[i];
+      const gr = s.grain[i], h = s.hole[i], c = own[i];
+      const sand = !kb || kb < kth(x, ly, gr, w, salt) + (c || !h || h === 255 ? 0 : h <= 8 ? 36 : 18);
       if (!c) {
-        if (sand && s.hole[i] === 255) { buf[q] = (sr * 3) >> 3; buf[q + 1] = (sg * 3) >> 3; buf[q + 2] = (sb * 3) >> 3; }
-        else if (sand) { const g = (gr & 15) - 8; buf[q] = sr + g; buf[q + 1] = sg + g; buf[q + 2] = sb + (g >> 1); }
+        if (sand && h === 255) { buf[q] = (sr * 3) >> 3; buf[q + 1] = (sg * 3) >> 3; buf[q + 2] = (sb * 3) >> 3; }
+        else if (sand) {
+          const g = (gr & 15) - 8;
+          let r = sr + g, gg = sg + g, b = sb + (g >> 1);
+          if (h) {
+            // the rind: burnt dark by the metal next to it, the wetter the darker, and glowing while that is hot
+            const j = i + RDY[h - 1] * W + RDX[h - 1];
+            if (tf[j] !== EMPTY) {
+              const k = cool(s, j, clock, m9), near = h <= 8;
+              const bu = k >= 32 ? 256 : k << 3;
+              const dk = (bu * (near ? 96 + (w >> 1) : 48 + (w >> 2))) >> 8;
+              r = (r * (256 - dk)) >> 8; gg = (gg * (256 - dk)) >> 8; b = (b * (256 - dk)) >> 8;
+              const hot = 256 - k * 3;
+              if (hot > 0) {
+                const gl = near ? hot : hot >> 1;
+                r += (gl * 180) >> 8; gg += (gl * 50) >> 8; b += (gl * 6) >> 8;
+                if (r > 255) r = 255;
+              }
+            }
+          }
+          buf[q] = r; buf[q + 1] = gg; buf[q + 2] = b;
+        }
       } else if (tf[i] !== EMPTY) {
-        const k = cool(s, i, clock);
-        let r = COL[k * 3], g = COL[k * 3 + 1], b = COL[k * 3 + 2];
+        const k = cool(s, i, clock, m9);
+        let r = COL[cb + k * 3], g = COL[cb + k * 3 + 1], b = COL[cb + k * 3 + 2];
         if (s.hole[i] && s.hole[i] <= holeT && k > 6) { r >>= 2; g >>= 2; b >>= 2; }
         if (k < 160) heat[x] += 160 - k;
-        if (mf) { put(buf, x, sy + mf, r, g, b); continue; }
+        if (mf) { put(buf, x, sy + mf - 1, r, g, b); continue; }
         buf[q] = r; buf[q + 1] = g; buf[q + 2] = b;
       } else if (sand) {
         // the hollow: shadowed sand
@@ -519,8 +607,8 @@ function flask(s, o, yo, clock, kb, mf, heat, f) {
       for (let x = 1; x < W - 1; x++) {
         const i = (o + ly) * W + x;
         if (own[i]) continue;
-        const gr = s.grain[i];
-        const a = kb - kth(x, ly, gr, w, salt);
+        const gr = s.grain[i], h = s.hole[i];
+        const a = kb - kth(x, ly, gr, w, salt) - (!h || h === 255 ? 0 : h <= 8 ? 36 : 18);
         if (a < 0) continue;
         const dy = (a * a * 3) >> 4;
         if (dy > 14 || ly + dy > SH - 3) continue;
@@ -560,18 +648,19 @@ function flames(s, heat, o, y, hmax) {
 }
 
 // the flash over the top of a flask where its cup overran
-function flash(s, spT, y, clock) {
+function flash(s, spT, y, clock, m) {
   for (let x = 1; x < W - 1; x++) {
     if (spT[x] === EMPTY) continue;
-    let k = ((clock - spT[x]) * KQ[1]) >> 16;
+    let k = ((clock - spT[x]) * KQ[m * 9 + 1]) >> 16;
     k = k < 0 ? 0 : k > 256 ? 256 : k;
-    put(s.buf, x, y, COL[k * 3], COL[k * 3 + 1], COL[k * 3 + 2]);
+    const c = (m * 257 + k) * 3;
+    put(s.buf, x, y, COL[c], COL[c + 1], COL[c + 2]);
   }
 }
 
 // the hand ladle: a round-bottomed pot on a shank, its lip at (px, py), tilted by step tk, held from the
 // right if mir; full of metal whose surface glows in the mouth and lights the air over it
-function ladle(s, px, py, tk, full, pouring, mir) {
+function ladle(s, px, py, tk, full, pouring, mir, m) {
   const buf = s.buf, c = LCOS[tk], sn = LSIN[tk], T = s.T;
   for (let y = py - 15; y <= py + 14; y++) {
     if (y < 0 || y >= OA) continue;
@@ -589,7 +678,7 @@ function ladle(s, px, py, tk, full, pouring, mir) {
         if (uc < -hw + 640) { r = 76; g = 76; b = 84; } // the side the light comes from
         else if (uc > hw - 384) { r = 26; g = 26; b = 30; }
         if (v < 320) {
-          if (full && au < hw - 300) { const f = tri(x * 37 + T * 5) >> 2; r = 255; g = 180 + f; b = 70 + f; } // the metal in the mouth
+          if (full && au < hw - 300) { const f = tri(x * 37 + T * 5) >> 2; r = MOUTH[m * 3]; g = MOUTH[m * 3 + 1] + f; b = MOUTH[m * 3 + 2] + f; } // the metal in the mouth
           else { r = 104; g = 100; b = 104; }
         } else if (v < 640 && full && au < hw - 300) { r = 170; g = 60; b = 14; } // hot lining under the surface
       }
@@ -625,15 +714,25 @@ export function draw(display, params) {
   let yo = 0;
   if (ph === STEP) {
     const u = ((pt << 8) / TSTEP) | 0; // 0..256
-    yo = -SH + ((SH * (((3 * u * u) >> 8) - ((2 * u * u * u) >> 16))) >> 8);
+    yo = -SH + ((SH * u * u) >> 16);
   }
   const heatA = s.heatA, heatB = s.heatB;
   for (let x = 0; x < W; x++) { heatA[x] = 0; heatB[x] = 0; }
-  const fall = ph === DROP ? (pt * pt * 60) / (TDROP * TDROP) | 0 : 0;
+  let fall = 0;
+  if (ph === DROP && pt > 20) { fall = ((pt - 20) * (pt - 20)) >> 6; if (fall > FL) fall = FL; }
+  if (ph === STEP) {
+    const pile = s.pile;
+    for (let ly = 1; ly < SH - 1; ly++)
+      for (let x = 0; x < W; x++) {
+        const q = (ly * W + x) * 3;
+        if (pile[q] | pile[q + 1] | pile[q + 2]) put(buf, x, OB + ly, pile[q], pile[q + 1], pile[q + 2]);
+      }
+  }
   flask(s, OB, yo, s.mtB, ph === STEP ? 0 : s.kB, ph === DROP ? fall + 1 : 0, heatB, 1);
   flask(s, OA, yo, s.mt, 0, 0, heatA, 0);
-  if (ph === STEP || !s.kB) flash(s, s.spTB, OB + yo, s.mtB);
-  if (ph === HOLD || ph === DROP) flash(s, s.spT, OA, s.mt);
+  if (ph === STEP || !s.kB) flash(s, s.spTB, OB + yo, s.mtB, s.mtl[1]);
+  if (ph === HOLD || ph === DROP) flash(s, s.spT, OA, s.mt, s.mtl[0]);
+  const m = s.mtl[0];
   // the upper flask's moving metal: the stream down the sprue, the fronts, the gates and jets
   if (ph === POUR && pt >= TDOWN) {
     const wide = s.rate < 150 ? 1 : s.rate < 450 ? 2 : 4;
@@ -641,22 +740,22 @@ export function draw(display, params) {
     for (let y = OA + 1; y < s.LS; y++)
       for (let x = x0; x < x0 + wide; x++) {
         const i = y * W + x;
-        if (own[i] === 1 && tf[i] === EMPTY) hot(buf, x, y, y * 9 - T * 7 + x * 40);
+        if (own[i] === 1 && tf[i] === EMPTY) hot(buf, x, y, y * 9 - T * 7 + x * 40, m);
       }
     // the front: the row the level is crossing
     if (s.LS > OA + 1) {
       const y = s.LS - 1, b = y * W;
-      for (let x = 1; x < W - 1; x++) if (own[b + x] === 1 && tf[b + x] === EMPTY) hot(buf, x, y, x * 23 + T * 5);
+      for (let x = 1; x < W - 1; x++) if (own[b + x] === 1 && tf[b + x] === EMPTY) hot(buf, x, y, x * 23 + T * 5, m);
     }
     for (let j = 0; j < s.n; j++) {
       if (s.LB[j] > s.gb[j] + 1 && s.VB[j] > s.AB[j * (H + 1) + s.LB[j]] * 256) {
         const y = s.LB[j] - 1, b = y * W;
-        for (let x = 1; x < W - 1; x++) if (own[b + x] === 2 + j && tf[b + x] === EMPTY) hot(buf, x, y, x * 23 + T * 5);
+        for (let x = 1; x < W - 1; x++) if (own[b + x] === 2 + j && tf[b + x] === EMPTY) hot(buf, x, y, x * 23 + T * 5, m);
       }
       if (!(s.recv & (1 << j))) continue;
       // metal running along the gate's floor and falling from its mouth
       const sd = s.pside[j], gb = s.gb[j], dir = sd ? 1 : -1;
-      for (let x = sd ? tc + 2 : tc - 3; x !== s.gm[j] + dir; x += dir) hot(buf, x, gb, x * 31 - T * 9);
+      for (let x = s.gs[j]; x !== s.gm[j] + dir; x += dir) hot(buf, x, gb, x * 31 - T * 9, m);
       const vx = 70 + (s.rate >> 1);
       let py = gb, lx = s.gm[j], lyy = gb;
       for (let k = 1; k < 64; k++) {
@@ -666,7 +765,7 @@ export function draw(display, params) {
           if (yy >= H || nx < 0 || nx >= W) { stop = 1; break; }
           const i = yy * W + nx;
           if (!own[i] || tf[i] !== EMPTY) { stop = 1; break; }
-          hot(buf, nx, yy, yy * 17 - T * 11);
+          hot(buf, nx, yy, yy * 17 - T * 11, m);
           lx = nx; lyy = yy;
         }
         if (stop) break;
@@ -682,7 +781,7 @@ export function draw(display, params) {
           const hx = lx + ((hh & 15) >> 1) - 4, hy = lyy - 1 - (hh >> 6);
           if (hx < 1 || hx >= W - 1 || hy < 0) continue;
           const i = hy * W + hx;
-          if (own[i] && tf[i] === EMPTY) put(buf, hx, hy, 255, 214, 120);
+          if (own[i] && tf[i] === EMPTY) put(buf, hx, hy, HOT[m * 4], HOT[m * 4 + 1] - 20, HOT[m * 4 + 2] - 50);
         }
       }
     }
@@ -695,17 +794,18 @@ export function draw(display, params) {
   // the ladle: down at the start of the pour, tilting as it empties, back and up after
   let ly = -30, tk = 0;
   if (ph === POUR) { ly = pt < TDOWN ? -((TDOWN - pt) >> 1) : 0; tk = s.capT ? ((s.VS * 16) / s.capT) | 0 : 0; }
+  else if (ph === STEP && pt > TSTEP - TDOWN) ly = -((TSTEP - pt) >> 1);
   else if (ph === HOLD) { tk = pt < LAG ? 16 : 16 - ((pt - LAG) >> 2); if (tk < 0) tk = 0; ly = pt < LAG ? 0 : -((pt - LAG) >> 2); }
   if (tk > 16) tk = 16;
   const pouring = (ph === POUR && pt >= TDOWN) || (ph === HOLD && pt < LAG);
   if (ly > -16) {
     const mir = tc < 32 ? 1 : 0;
-    ladle(s, mir ? tc + 1 : tc - 2, 6 + ly, tk, ph === POUR || pouring, pouring, mir);
+    ladle(s, mir ? tc + 1 : tc - 2, 6 + ly, tk, ph === POUR || pouring, pouring, mir, m);
     if (pouring) {
       const wide = s.rate < 150 ? 1 : s.rate < 450 ? 2 : 3;
       for (let y = 7; y <= OA; y++) {
         const x0 = (mir ? tc : tc - 1) - (wide >> 1);
-        for (let x = x0; x < x0 + wide; x++) hot(buf, x, y, y * 13 - T * 9 + x * 50);
+        for (let x = x0; x < x0 + wide; x++) hot(buf, x, y, y * 13 - T * 9 + x * 50, m);
       }
     }
   }
