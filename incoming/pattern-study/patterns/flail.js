@@ -12,7 +12,7 @@
 // @knobs Choke=-1..1, Tubes=0..4, Slack=-1..1, Taper=-1..1
 //
 // Knob 1: Choke. How sharp a bend has to be before it shuts the air off. At -1 no bend shuts it, so the tubes sway and whip like reeds and only fall when a blower stops. At the opening a bend of 30 degrees chokes the top of a tube and one of about 110 degrees its foot: heads fold over and hang, and now and then a whole tube folds at the foot and drops. At 1 a crease of 6 degrees chokes it: the tubes droop, fold and climb back all the time.
-// Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 3 at the opening, 5 or 7, the extra ones on a second row behind.
+// Knob 2: Tubes. How many blowers stand on the lot: 1, 2, 3 at the opening, 5 or 7, the extra ones on a second row behind. With 5 we stand back a little and every tube is 0.88 of its size, with 7 farther, at 0.78.
 // Knob 3: Slack. How long the tubes are. At -1 short ones, 60 LEDs, that bob and hardly bend. At 1 long ones, 156 LEDs, taller than the panel, that stand with their heads out of the frame and come down in long folds.
 // Knob 4: Taper. The cut of the tube. At -1 a cone, wide at the blower and thin at the top, that stands easily and flicks its tip. At 1 thin at the blower and wide at the top, so the top-heavy head topples and the tube doubles over.
 //
@@ -53,6 +53,7 @@ const TICK = 16667; // 60 ticks a second
 const N = 24; // nodes on a tube: 0 at the blower, 23 at the open top
 const NT = 7; // tubes at most
 const COUNTS = [1, 2, 3, 5, 7];
+const SCL = [256, 256, 256, 226, 200]; // and how near we stand: the more tubes, the smaller each, 1/256
 const WARM = 300; // ticks run before the first frame
 const HALF = 32768; // half a turn in the fine angle, 65536 a turn
 const QUART = 16384;
@@ -67,7 +68,8 @@ const LEAN = 1300; // how far a blower's sleeve leans either way, fine units
 const LW = [37, 29, 43, 33, 47, 31, 41]; // and how fast, sixteenths of a sine step a tick
 const PINCH = 160; // how much of the air a bend just short of choking holds back, 1/256
 const TCA = [31858, 18660, 5461, 3276, 1092];
-const GRADE = 32; // the choke angle grows toward the blower by this much of itself a joint, 1/256
+const GRADE = 32;
+const CAPA = 3640; // a joint bent more than 20 degrees is drawn round // the choke angle grows toward the blower by this much of itself a joint, 1/256
 // for each count, the tubes, back row first: x in LEDs and the row, 0 the front and 1 the back
 const LAY = [
   [[32, 0]],
@@ -166,7 +168,7 @@ function newState() {
   return {
     init: 0, acc: 0, T: 0, rs: 1,
     n: 3, row: new Int32Array(NT), bx: new Int32Array(NT), col: new Int32Array(NT),
-    seg: [0, 0], thc: 5461, tp: 0,
+    seg: [0, 0], thc: 5461, tp: 0, sc: 256,
     A: new Int32Array(NT * N), V: new Int32Array(NT * N), P: new Int32Array(NT * N),
     K: new Uint8Array(NT * N), PF: new Int32Array(NT * N), TH: new Int32Array(NT * N),
     X: new Int32Array(NT * N), Y: new Int32Array(NT * N),
@@ -177,7 +179,7 @@ function newState() {
     TG: new Int32Array(NT), TGT: new Int32Array(NT),
     bo: 0, nbo: 0,
     RS: new Int32Array(N), LOAD: new Int32Array(N), RF: new Int32Array(N),
-    BG: new Uint8Array(W * H * 3), FB: new Uint8Array(W * H * 3), DB: new Uint8Array(W * H),
+    BG: new Uint8Array(W * H * 3), FB: new Uint8Array(W * H * 3), DB: new Uint16Array(W * H), ds: 0,
   };
 }
 
@@ -435,10 +437,12 @@ export function update(dt, input, params) {
   let ni = (cl(kv[1], 0, 1024) + 128) >> 8;
   if (ni > 4) ni = 4;
   const n = COUNTS[ni];
+  s.sc = SCL[ni];
   const lv = cl(kv[2], -256, 256) + 256;
   const L = 60 + ((lv * 96) >> 9); // LEDs
-  s.seg[0] = ((L << 8) / (N - 1)) | 0;
-  s.seg[1] = ((((L * 220) >> 8) << 8) / (N - 1)) | 0;
+  const Ls = (L * s.sc) >> 8;
+  s.seg[0] = ((Ls << 8) / (N - 1)) | 0;
+  s.seg[1] = ((((Ls * 220) >> 8) << 8) / (N - 1)) | 0;
   const tp = cl(kv[3], -256, 256);
   if (tp !== s.tp || !s.init) {
     s.tp = tp;
@@ -481,7 +485,10 @@ export function update(dt, input, params) {
 // ---- the picture ----
 
 // one segment of a tube into the frame, where it is nearer its own middle line than the
-// segments already drawn of the same tube
+// segments already drawn of the same tube: the band from its first node to its second, and where
+// the next segment turns more than CAPA, a round end at the second to fill the outside of the bend.
+// A gentler turn is filled by running the band on past the node by r times the angle. The top is
+// open and ends flat.
 function segment(s, t, i, R) {
   const j = t * N + i;
   const x0 = s.X[j - 1], y0 = s.Y[j - 1], x1 = s.X[j], y1 = s.Y[j];
@@ -494,8 +501,18 @@ function segment(s, t, i, R) {
   if (r < 160) return;
   const inv = ((1 << 16) / r) | 0;
   const r2 = r * r;
-  let bx0 = ((x0 < x1 ? x0 : x1) - r) >> 8, bx1 = ((x0 > x1 ? x0 : x1) + r) >> 8;
-  let by0 = ((y0 < y1 ? y0 : y1) - r) >> 8, by1 = ((y0 > y1 ? y0 : y1) + r) >> 8;
+  let ext = 0, cap = 0;
+  if (i < N - 1) {
+    const a = s.A[j + 1] < 0 ? -s.A[j + 1] : s.A[j + 1];
+    if (a > CAPA) cap = 1;
+    else ext = (r * a) >> 13;
+  }
+  // the box round the band's corners, or its first two corners and the round end
+  const ex = (r * (uy < 0 ? -uy : uy)) >> 12, ey = (r * (ux < 0 ? -ux : ux)) >> 12;
+  const xe = x1 + ((ext * ux) >> 12), ye = y1 + ((ext * uy) >> 12);
+  const fx = cap ? r : ex, fy = cap ? r : ey;
+  let bx0 = ((x0 - ex < xe - fx ? x0 - ex : xe - fx) - 256) >> 8, bx1 = ((x0 + ex > xe + fx ? x0 + ex : xe + fx) + 256) >> 8;
+  let by0 = ((y0 - ey < ye - fy ? y0 - ey : ye - fy) - 256) >> 8, by1 = ((y0 + ey > ye + fy ? y0 + ey : ye + fy) + 256) >> 8;
   if (bx0 < 0) bx0 = 0;
   if (by0 < 0) by0 = 0;
   if (bx1 > W - 1) bx1 = W - 1;
@@ -506,26 +523,67 @@ function segment(s, t, i, R) {
   const tw = (s.TW[t] + i * s.TG[t]) & 65535;
   const back = s.row[t];
   const seam = i % 3 === 0;
-  const FB = s.FB, DB = s.DB;
+  const FB = s.FB, DB = s.DB, st = s.ds;
+  const sega = (seg + ext + 1) << 12, rs = r << 12; // the tests on the sums before the shift
+  const dxe = x1 - x0, dye = y1 - y0;
+  const ax = ux << 8, sx = -uy << 8; // what the sums gain an LED to the right
+  const kn = bx1 - bx0, slo = 4096 - rs;
+  const cx0 = cap ? ((x1 - r) >> 8) - bx0 - 1 : 1, cx1 = cap ? ((x1 + r) >> 8) - bx0 + 1 : 0;
   for (let y = by0; y <= by1; y++) {
     const qy = (y << 8) + 128 - y0;
     const hl = back ? (HL[y] * 184) >> 8 : HL[y];
-    for (let x = bx0; x <= bx1; x++) {
-      const qx = (x << 8) + 128 - x0;
-      const along = (qx * ux + qy * uy) >> 12;
-      const side = (qy * ux - qx * uy) >> 12;
-      if (along < 0) {
-        if (qx * qx + qy * qy >= r2) continue;
-      } else if (along > seg) {
-        const ex = qx - (x1 - x0), ey = qy - (y1 - y0);
-        if (ex * ex + ey * ey >= r2) continue;
-      } else if (side >= r || side <= -r) continue;
+    const qx0 = (bx0 << 8) + 128 - x0;
+    const sa0 = qx0 * ux + qy * uy, ss0 = qy * ux - qx0 * uy;
+    // the LEDs of this row the band can reach, a little wide, and the round end's
+    let k0 = 0, k1 = kn;
+    if (ax > 0) {
+      const lo = (((-sa0) / ax) | 0) - 1, hi = (((sega - sa0) / ax) | 0) + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (ax < 0) {
+      const lo = (((sega - sa0) / ax) | 0) - 1, hi = (((-sa0) / ax) | 0) + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (sa0 < 0 || sa0 >= sega) k1 = -1;
+    if (sx > 0) {
+      const lo = (((slo - ss0) / sx) | 0) - 1, hi = (((rs - ss0) / sx) | 0) + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (sx < 0) {
+      const lo = (((rs - ss0) / sx) | 0) - 1, hi = (((slo - ss0) / sx) | 0) + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (ss0 < slo || ss0 >= rs) k1 = -1;
+    const ey1 = qy - dye;
+    if (cap && ey1 * ey1 < r2) {
+      if (k1 < k0) {
+        k0 = cx0;
+        k1 = cx1;
+      } else {
+        if (cx0 < k0) k0 = cx0;
+        if (cx1 > k1) k1 = cx1;
+      }
+    }
+    if (k0 < 0) k0 = 0;
+    if (k1 > kn) k1 = kn;
+    if (k1 < k0) continue;
+    let qx = qx0 + (k0 << 8);
+    let sa = sa0 + ax * k0, ss = ss0 + sx * k0;
+    for (let x = bx0 + k0; x <= bx0 + k1; x++, qx += 256, sa += ax, ss += sx) {
+      if (sa < 0) continue;
+      if (sa >= sega) {
+        if (!cap) continue;
+        const ex2 = qx - dxe, ey2 = qy - dye;
+        if (ex2 * ex2 + ey2 * ey2 >= r2) continue;
+      } else if (ss >= rs || ss < 4096 - rs) continue;
+      const along = sa >> 12, side = ss >> 12;
       const as = side < 0 ? -side : side;
       let dn = (as * inv) >> 8;
       if (dn > 255) dn = 255;
       const pix = y * W + x;
-      if (dn >= DB[pix]) continue;
-      DB[pix] = dn;
+      const dv = DB[pix];
+      if (dn >= (dv >> 8 === st ? dv & 255 : 255)) continue;
+      DB[pix] = (st << 8) | dn;
       let si = 16 + ((side * inv) >> 12);
       if (si < 0) si = 0;
       if (si > 32) si = 32;
@@ -535,7 +593,7 @@ function segment(s, t, i, R) {
       // the two panels the tube is sewn from, and the seams down it between them
       const ph = (AS[si] + tw) & 65535;
       const c = ph < HALF ? ca : cb;
-      if (((ph + 1200) & 32767) < 2400 || (seam && along < 180 && along > -180)) {
+      if (((ph + 1200) & 32767) < 2400 || (seam && along < 180)) {
         l = (l * 150) >> 8;
         g = 0;
       }
@@ -561,8 +619,13 @@ export function draw(display, params) {
   const FB = s.FB, DB = s.DB;
   FB.set(s.BG);
   for (let t = 0; t < s.n; t++) {
-    DB.fill(255);
-    const R0 = RAD[s.row[t]];
+    // each tube marks what it draws with a stamp of its own, so the marks need clearing only
+    // when the stamps come round
+    if (++s.ds > 255) {
+      DB.fill(0);
+      s.ds = 1;
+    }
+    const R0 = (RAD[s.row[t]] * s.sc) >> 8;
     for (let i = 1; i < N; i++) segment(s, t, i, (R0 * s.RS[i]) >> 8);
   }
   for (let y = 0; y < H; y++)

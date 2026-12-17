@@ -10,16 +10,19 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the
-// cloth's shading across a tube for 17 pressures and the floods' fall-off,
-// all from integers so the JavaScript builds the same ones. A tick moves at
-// most 7 tubes of 23 joints: each joint is a spring, a gravity term from the
-// sine table and one random draw, and each node is placed from the sine table
-// in Q8. A frame copies the lot behind the tubes and draws every segment as a
-// capsule over its own box: for each LED in it, two products for the place
-// along and across the segment, a compare against the distance already drawn
-// for that tube, and one table read for the shading. The frame, the lot and
-// the per-tube distances are 56 KB from PFMem in setup(). No libm call runs
-// after setup() and nothing is allocated after it.
+// cloth's shading across a tube for 17 pressures, where each place across a
+// tube sits round it and the floods' fall-off, all from integers so the
+// JavaScript builds the same ones. A tick moves at most 7 tubes of 23 joints:
+// each joint is a spring, a gravity term from the sine table, one random draw
+// and one division for how much its bend pinches the air, and each node is
+// placed from the sine table in Q8. A frame copies the lot behind the tubes
+// and draws every segment as a band, with a round end only where the next
+// segment turns more than 20 degrees. Four divisions a row of the band's box
+// find the LEDs it can reach. Along them the place along and across the band
+// are running sums, then one compare against the stamp and distance already
+// drawn there and two table reads for the shading and the panel. The frame,
+// the lot and the stamped distances are 64 KB from PFMem in setup(). No libm
+// call runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -43,6 +46,7 @@ constexpr int32_t TICK = 16667;
 constexpr int N = 24;
 constexpr int NT = 7;
 constexpr int32_t COUNTS[5] = {1, 2, 3, 5, 7};
+constexpr int32_t SCL[5] = {256, 256, 256, 226, 200};
 constexpr int WARM = 300;
 constexpr int32_t HALF = 32768;
 constexpr int32_t QUART = 16384;
@@ -57,6 +61,7 @@ constexpr int32_t LEAN = 1300;
 constexpr int32_t PINCH = 160;
 constexpr int32_t TCA[5] = {31858, 18660, 5461, 3276, 1092};
 constexpr int32_t GRADE = 32;
+constexpr int32_t CAPA = 3640;
 constexpr int32_t LW[NT] = {37, 29, 43, 33, 47, 31, 41};
 constexpr int32_t LAYC[5] = {1, 2, 3, 5, 7};
 constexpr int32_t LAYX[5][7] = {
@@ -98,13 +103,14 @@ static int32_t AS[33];
 
 static uint8_t* BG = nullptr;  // the lot behind the tubes, from PFMem
 static uint8_t* FB = nullptr;  // the frame
-static uint8_t* DB = nullptr;  // how near each LED is to the middle line of the tube being drawn
+static uint16_t* DB = nullptr;  // the stamp of the tube that drew each LED, and how near its middle line
+static int32_t ds = 0;
 
 static int init = 0;
 static int32_t accu = 0;
 static uint32_t rs = 1;
 static int32_t T = 0;
-static int32_t n = 3, thc = 5461, tp = 0;
+static int32_t n = 3, thc = 5461, tp = 0, sc = 256;
 static int32_t segL[2] = {0, 0};
 static int32_t row[NT], bx[NT], col[NT], c2[NT];
 static int32_t TW[NT], TV[NT], TT[NT], TG[NT], TGT[NT];
@@ -416,7 +422,10 @@ void setup() {
   consts();
   if (!BG) BG = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (!FB) FB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
-  if (!DB) DB = (uint8_t*)PFMem::alloc((size_t)W * H);
+  if (!DB) DB = (uint16_t*)PFMem::alloc((size_t)W * H * 2);
+  if (DB)
+    for (int32_t i = 0; i < W * H; i++) DB[i] = 0;
+  ds = 0;
   init = 0;
   accu = 0;
   T = 0;
@@ -447,10 +456,12 @@ void update(float dt, const InputFrame& input) {
   int32_t ni = (knob256(tubesK, 0, 1024) + 128) >> 8;
   if (ni > 4) ni = 4;
   const int32_t nn = COUNTS[ni];
+  sc = SCL[ni];
   const int32_t lv = knob256(slackK, -256, 256) + 256;
   const int32_t L = 60 + ((lv * 96) >> 9);
-  segL[0] = (L << 8) / (N - 1);
-  segL[1] = (((L * 220) >> 8) << 8) / (N - 1);
+  const int32_t Ls = (L * sc) >> 8;
+  segL[0] = (Ls << 8) / (N - 1);
+  segL[1] = (((Ls * 220) >> 8) << 8) / (N - 1);
   const int32_t tq = knob256(taperK, -256, 256);
   if (tq != tp || !init) {
     tp = tq;
@@ -501,8 +512,20 @@ static void segment(int32_t t, int32_t i, int32_t R) {
   if (r < 160) return;
   const int32_t inv = (1 << 16) / r;
   const int32_t r2 = r * r;
-  int32_t bx0 = ((x0 < x1 ? x0 : x1) - r) >> 8, bx1 = ((x0 > x1 ? x0 : x1) + r) >> 8;
-  int32_t by0 = ((y0 < y1 ? y0 : y1) - r) >> 8, by1 = ((y0 > y1 ? y0 : y1) + r) >> 8;
+  int32_t ext = 0, cap = 0;
+  if (i < N - 1) {
+    const int32_t a = A[j + 1] < 0 ? -A[j + 1] : A[j + 1];
+    if (a > CAPA) {
+      cap = 1;
+    } else {
+      ext = (r * a) >> 13;
+    }
+  }
+  const int32_t ex = (r * (uy < 0 ? -uy : uy)) >> 12, ey = (r * (ux < 0 ? -ux : ux)) >> 12;
+  const int32_t xe = x1 + ((ext * ux) >> 12), ye = y1 + ((ext * uy) >> 12);
+  const int32_t fx = cap ? r : ex, fy = cap ? r : ey;
+  int32_t bx0 = ((x0 - ex < xe - fx ? x0 - ex : xe - fx) - 256) >> 8, bx1 = ((x0 + ex > xe + fx ? x0 + ex : xe + fx) + 256) >> 8;
+  int32_t by0 = ((y0 - ey < ye - fy ? y0 - ey : ye - fy) - 256) >> 8, by1 = ((y0 + ey > ye + fy ? y0 + ey : ye + fy) + 256) >> 8;
   if (bx0 < 0) bx0 = 0;
   if (by0 < 0) by0 = 0;
   if (bx1 > W - 1) bx1 = W - 1;
@@ -514,27 +537,71 @@ static void segment(int32_t t, int32_t i, int32_t R) {
   const int32_t tw = (TW[t] + i * TG[t]) & 65535;
   const int32_t back = row[t];
   const bool seam = i % 3 == 0;
+  const int32_t sega = (seg + ext + 1) << 12, rs = r << 12;
+  const int32_t dxe = x1 - x0, dye = y1 - y0;
+  const int32_t ax = ux << 8, sx = -uy << 8;
+  const int32_t kn = bx1 - bx0, slo = 4096 - rs;
+  const int32_t cx0 = cap ? ((x1 - r) >> 8) - bx0 - 1 : 1, cx1 = cap ? ((x1 + r) >> 8) - bx0 + 1 : 0;
   for (int32_t y = by0; y <= by1; y++) {
     const int32_t qy = (y << 8) + 128 - y0;
     const int32_t hl = back ? (HL[y] * 184) >> 8 : HL[y];
-    for (int32_t x = bx0; x <= bx1; x++) {
-      const int32_t qx = (x << 8) + 128 - x0;
-      const int32_t along = (qx * ux + qy * uy) >> 12;
-      const int32_t side = (qy * ux - qx * uy) >> 12;
-      if (along < 0) {
-        if (qx * qx + qy * qy >= r2) continue;
-      } else if (along > seg) {
-        const int32_t ex = qx - (x1 - x0), ey = qy - (y1 - y0);
-        if (ex * ex + ey * ey >= r2) continue;
-      } else if (side >= r || side <= -r) {
+    const int32_t qx0 = (bx0 << 8) + 128 - x0;
+    const int32_t sa0 = qx0 * ux + qy * uy, ss0 = qy * ux - qx0 * uy;
+    int32_t k0 = 0, k1 = kn;
+    if (ax > 0) {
+      const int32_t lo = (-sa0) / ax - 1, hi = (sega - sa0) / ax + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (ax < 0) {
+      const int32_t lo = (sega - sa0) / ax - 1, hi = (-sa0) / ax + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (sa0 < 0 || sa0 >= sega) {
+      k1 = -1;
+    }
+    if (sx > 0) {
+      const int32_t lo = (slo - ss0) / sx - 1, hi = (rs - ss0) / sx + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (sx < 0) {
+      const int32_t lo = (rs - ss0) / sx - 1, hi = (slo - ss0) / sx + 1;
+      if (lo > k0) k0 = lo;
+      if (hi < k1) k1 = hi;
+    } else if (ss0 < slo || ss0 >= rs) {
+      k1 = -1;
+    }
+    const int32_t ey1 = qy - dye;
+    if (cap && ey1 * ey1 < r2) {
+      if (k1 < k0) {
+        k0 = cx0;
+        k1 = cx1;
+      } else {
+        if (cx0 < k0) k0 = cx0;
+        if (cx1 > k1) k1 = cx1;
+      }
+    }
+    if (k0 < 0) k0 = 0;
+    if (k1 > kn) k1 = kn;
+    if (k1 < k0) continue;
+    int32_t qx = qx0 + (k0 << 8);
+    int32_t sa = sa0 + ax * k0, ss = ss0 + sx * k0;
+    for (int32_t x = bx0 + k0; x <= bx0 + k1; x++, qx += 256, sa += ax, ss += sx) {
+      if (sa < 0) continue;
+      if (sa >= sega) {
+        if (!cap) continue;
+        const int32_t ex2 = qx - dxe, ey2 = qy - dye;
+        if (ex2 * ex2 + ey2 * ey2 >= r2) continue;
+      } else if (ss >= rs || ss < 4096 - rs) {
         continue;
       }
+      const int32_t along = sa >> 12, side = ss >> 12;
       const int32_t as = side < 0 ? -side : side;
       int32_t dn = (as * inv) >> 8;
       if (dn > 255) dn = 255;
       const int32_t pix = y * W + x;
-      if (dn >= DB[pix]) continue;
-      DB[pix] = (uint8_t)dn;
+      const int32_t dv = DB[pix];
+      if (dn >= ((dv >> 8) == ds ? (dv & 255) : 255)) continue;
+      DB[pix] = (uint16_t)((ds << 8) | dn);
       int32_t si = 16 + ((side * inv) >> 12);
       if (si < 0) si = 0;
       if (si > 32) si = 32;
@@ -543,7 +610,7 @@ static void segment(int32_t t, int32_t i, int32_t R) {
       int32_t g = sh >> 8;
       const int32_t ph = (AS[si] + tw) & 65535;
       const int32_t* c = ph < HALF ? ca : cb;
-      if (((ph + 1200) & 32767) < 2400 || (seam && along < 180 && along > -180)) {
+      if (((ph + 1200) & 32767) < 2400 || (seam && along < 180)) {
         l = (l * 150) >> 8;
         g = 0;
       }
@@ -573,8 +640,11 @@ void draw() {
   }
   for (int32_t i = 0; i < W * H * 3; i++) FB[i] = BG[i];
   for (int32_t t = 0; t < n; t++) {
-    for (int32_t i = 0; i < W * H; i++) DB[i] = 255;
-    const int32_t R0 = RAD[row[t]];
+    if (++ds > 255) {
+      for (int32_t i = 0; i < W * H; i++) DB[i] = 0;
+      ds = 1;
+    }
+    const int32_t R0 = (RAD[row[t]] * sc) >> 8;
     for (int32_t i = 1; i < N; i++) segment(t, i, (R0 * RS[i]) >> 8);
   }
   for (int32_t y = 0; y < FRAME_H; y++)
