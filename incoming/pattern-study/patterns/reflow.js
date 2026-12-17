@@ -189,9 +189,9 @@ function oven(s) {
     let g = (s.OV[y] - 200 * 16) * 2;
     if (g < 0) g = 0;
     g >>= 4; // up to about 120
-    s.LR[y] = 128 + ((h * 130) >> 8) + g;
-    s.LG[y] = 140 + ((h * 40) >> 8) + (g >> 1);
-    s.LB[y] = 168 - ((h * 80) >> 8);
+    s.LR[y] = 150 + ((h * 108) >> 8) + g;
+    s.LG[y] = 168 + ((h * 12) >> 8) + (g >> 1);
+    s.LB[y] = 190 - ((h * 102) >> 8);
   }
   // how hot each heater rod glows: dark over the fans, orange over the peak
   for (let i = 0; i < NROD; i++) {
