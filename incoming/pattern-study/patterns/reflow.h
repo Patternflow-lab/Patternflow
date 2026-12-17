@@ -128,7 +128,7 @@ static int init = 0;
 static int32_t accu = 0;
 static uint32_t rs = 1;
 static int32_t T = 0;
-static int32_t sc = 0, genR = 0, ni = 2, rv = 0, bv = 0, belt = BELT, fv = 0;
+static int32_t sc = 0, genR = 0, b0 = 0, b1 = 0, ni = 2, rv = 0, bv = 0, belt = BELT, fv = 0;
 
 static uint8_t pOn[MAXP], pTy[MAXP], pSt[MAXP];
 static int32_t pX[MAXP], pY[MAXP], pA[MAXP], pVX[MAXP], pVY[MAXP], pVA[MAXP];
@@ -295,11 +295,11 @@ static void part(int32_t p, int32_t ty, int32_t o, int32_t cx, int32_t cy, int32
       const int32_t ex0 = pcx >> 8, ey0 = pcy >> 8;
       for (int32_t k = 0; k < len + 3; k++) {
         const int32_t tx = ax ? ex0 + sg * k : ex0, tr = ax ? ey0 : ey0 + sg * k;
-        if (tx <= X0 + 1 || tx >= X1 - 1) break;
+        if (tx <= X0 + 1 || tx >= X1 - 1 || tr <= b0 || tr >= b1 - 2) break;
         box(tx, tx + (ax ? 0 : 1), tr, tr + (ax ? 1 : 0), 2, 2);
       }
       const int32_t vx = ax ? ex0 + sg * (len + 3) : ex0, vr = ax ? ey0 : ey0 + sg * (len + 3);
-      if (vx > X0 + 2 && vx < X1 - 2 && (rnd() & 3) == 0) via(vx, vr);
+      if (vx > X0 + 2 && vx < X1 - 2 && vr >= b0 + 3 && vr <= b1 - 3 && (rnd() & 3) == 0) via(vx, vr);
     }
     for (int32_t r = r0; r <= r1; r++)
       for (int32_t x = x0; x <= x1; x++)
@@ -332,6 +332,8 @@ static void genBoard() {
     }
   }
   const int32_t B0 = R + gap, B1 = B0 + L;
+  b0 = B0;
+  b1 = B1;
   const int32_t np = rndi(3);
   for (int32_t i = 0; i < 3; i++) px0[i] = px1[i] = py0[i] = py1[i] = 0;
   for (int32_t i = 0; i < np; i++) {
