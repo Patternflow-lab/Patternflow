@@ -31,10 +31,10 @@ const LAY = -24;            // the warm lamp, above the panel
 const LBY = 152;            // the cold lamp, below it
 const S = LBY - LAY;        // 176
 const VD = 640;             // the eye, this far out from the wall, level with the panel's middle
-const TOPY = 30;            // the cold lamp's figure, upper wall
-const BOTY = 98;            // the warm lamp's figure, lower wall
+const TOPY = 26;            // the cold lamp's figure, upper wall
+const BOTY = 102;           // the warm lamp's figure, lower wall
 const R = 17;               // figure half size in its own cells
-const FS = 352;             // a cell is 1.375 LED on the wall, Q8
+const FS = 336;             // a cell is 1.3125 LED on the wall, Q8
 const BOXV = 20;            // the cut-out's box reaches 3 cells further up and down
 const NCOL = 2 * R + 1;
 const MAXB = 400;
@@ -140,7 +140,7 @@ function newState() {
     // the shadows at half the panel's resolution, and widened to its width; the two lamps' light on the bare wall
     sa: new Uint8Array(SW * SH), sb: new Uint8Array(SW * SH), ea: new Uint8Array(W * SH), eb: new Uint8Array(W * SH), rows: new Uint8Array(SH),
     pa: new Uint8Array(W * H), pb: new Uint8Array(W * H), lit: new Uint8Array(W * H * 3), litPool: -1, fr: new Uint8Array(W * H * 3),
-    rowsA: new Int8Array(NCOL * 41), rowsB: new Int8Array(NCOL * 41), nA: new Int32Array(NCOL), nB: new Int32Array(NCOL), cum: new Int32Array(NCOL),
+    slot: new Int16Array(MAXB), perm: new Int16Array(MAXB), rowsA: new Int8Array(NCOL * 41), rowsB: new Int8Array(NCOL * 41), nA: new Int32Array(NCOL), nB: new Int32Array(NCOL), cum: new Int32Array(NCOL),
     ready: false,
   };
 }
@@ -191,49 +191,72 @@ function deepB(k, u, v, e, d) {
 
 // hang the bits for the current figures; their places go to tx, ty, tz
 function hang(st) {
-  const fb = st.figB;
-  const e = (st.rb * 4 + 512) >> 10, d = (e * 3 + 1) >> 2;
-  let total = 0;
-  for (let c = 0; c < NCOL; c++) {
-    const u = c - R;
-    let na = 0, nb = 0;
-    for (let v = -BOXV; v <= BOXV; v++) {
-      if (deepB(fb, u, v, e, d)) st.rowsB[c * 41 + nb++] = v;
-      if (deepA(st, u, v, e, d)) st.rowsA[c * 41 + na++] = v;
+  const fb = st.figB, n = st.n;
+  let e = (st.rb * 4 + 512) >> 10, d = (e * 3 + 1) >> 2, total = 0;
+  for (let tries = 0; tries < 2 && total === 0; tries++) {
+    // a cut-out of a full figure can be thinner than a bit: then the figures are not worn in
+    if (tries === 1) e = d = 0;
+    for (let c = 0; c < NCOL; c++) {
+      const u = c - R;
+      let na = 0, nb = 0;
+      for (let v = -BOXV; v <= BOXV; v++) {
+        if (deepB(fb, u, v, e, d)) st.rowsB[c * 41 + nb++] = v;
+        if (deepA(st, u, v, e, d)) st.rowsA[c * 41 + na++] = v;
+      }
+      st.nA[c] = na;
+      st.nB[c] = nb;
+      total += na > 0 && nb > 0 ? (na > nb ? na : nb) : 0;
+      st.cum[c] = total;
     }
-    st.nA[c] = na;
-    st.nB[c] = nb;
-    total += na > 0 && nb > 0 ? (na > nb ? na : nb) : 0;
-    st.cum[c] = total;
   }
   // each hanging puts the two figures somewhere a little different on the wall: both the same way
-  // sideways, since a bit's two shadows share a column, and each its own way up or down
-  const ox = rndi(13) - 6, oa = rndi(11) - 5, ob = rndi(11) - 5;
-  let sx = 0, sz = 0;
-  for (let i = 0; i < st.n; i++) {
-    const pick = rndi(total);
-    let c = 0;
-    while (st.cum[c] <= pick) c++;
-    const va = st.rowsA[c * 41 + rndi(st.nA[c])];
-    const vb = st.rowsB[c * 41 + rndi(st.nB[c])];
-    const ju = rndi(256) - 128, ja = rndi(256) - 128, jb = rndi(256) - 128;
-    st.sz[i] = (st.rb * (192 + rndi(128))) >> 8;
-    const x = (32 + ox) * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
-    const ya = (BOTY + oa) * 256 + (((va * 256 + ja) * FS) >> 8);
-    const yb = (TOPY + ob) * 256 + (((vb * 256 + jb) * FS) >> 8);
-    // the rays from the two lamps through ya and yb cross at t of the way from the lamps to the wall
-    const t14 = Math.floor((S * 256 * 16384) / (ya - yb + S * 256));
-    const px = 32 * 256 + (((x - 32 * 256) * t14) >> 14);
-    const py = LAY * 256 + (((ya - LAY * 256) * t14) >> 14);
-    const pz = (D * 256 * (16384 - t14)) >> 14;
-    st.tx[i] = px;
-    st.ty[i] = py;
-    st.tz[i] = pz;
-    sx += px;
-    sz += pz;
+  // sideways, since a bit's two shadows share a column, and each a little away from the heap
+  const ox = rndi(13) - 6, oa = rndi(5), ob = -rndi(5);
+  // the bits go to shuffled slots, so a re-hang moves them across the wall in no order
+  const slot = st.slot, perm = st.perm;
+  for (let i = 0; i < n; i++) slot[i] = i;
+  for (let i = n - 1; i > 0; i--) {
+    const j = rndi(i + 1), t = slot[i];
+    slot[i] = slot[j];
+    slot[j] = t;
   }
-  st.toPX = Math.trunc(sx / st.n);
-  st.toPZ = Math.trunc(sz / st.n);
+  let sx = 0, sz = 0, k = 0, before = 0;
+  for (let c = 0; c < NCOL; c++) {
+    // each column takes its share of the bits, spread evenly down the rows of both figures there,
+    // and the two figures' rows are paired in a shuffled order so the heap has depth everywhere
+    const upto = Math.floor((st.cum[c] * n) / total), m = upto - before;
+    before = upto;
+    if (m <= 0) continue;
+    const na = st.nA[c], nb = st.nB[c];
+    for (let j = 0; j < m; j++) perm[j] = j;
+    for (let j = m - 1; j > 0; j--) {
+      const q = rndi(j + 1), t = perm[j];
+      perm[j] = perm[q];
+      perm[q] = t;
+    }
+    for (let j = 0; j < m; j++) {
+      const va = st.rowsA[c * 41 + Math.floor((j * na + rndi(na)) / m)];
+      const vb = st.rowsB[c * 41 + Math.floor((perm[j] * nb + rndi(nb)) / m)];
+      const ju = rndi(256) - 128, ja = rndi(256) - 128, jb = rndi(256) - 128;
+      const i = slot[k++];
+      st.sz[i] = (st.rb * (192 + rndi(128))) >> 8;
+      const x = (32 + ox) * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
+      const ya = (BOTY + oa) * 256 + (((va * 256 + ja) * FS) >> 8);
+      const yb = (TOPY + ob) * 256 + (((vb * 256 + jb) * FS) >> 8);
+      // the rays from the two lamps through ya and yb cross at t of the way from the lamps to the wall
+      const t14 = Math.floor((S * 256 * 16384) / (ya - yb + S * 256));
+      const px = 32 * 256 + (((x - 32 * 256) * t14) >> 14);
+      const py = LAY * 256 + (((ya - LAY * 256) * t14) >> 14);
+      const pz = (D * 256 * (16384 - t14)) >> 14;
+      st.tx[i] = px;
+      st.ty[i] = py;
+      st.tz[i] = pz;
+      sx += px;
+      sz += pz;
+    }
+  }
+  st.toPX = Math.trunc(sx / n);
+  st.toPZ = Math.trunc(sz / n);
 }
 
 // re-hang: the bits glide from where they hang now to their new places

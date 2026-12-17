@@ -47,10 +47,10 @@ constexpr int32_t LAY = -24;
 constexpr int32_t LBY = 152;
 constexpr int32_t S = LBY - LAY;
 constexpr int32_t VD = 640;
-constexpr int32_t TOPY = 30;
-constexpr int32_t BOTY = 98;
+constexpr int32_t TOPY = 26;
+constexpr int32_t BOTY = 102;
 constexpr int R = 17;
-constexpr int32_t FS = 352;
+constexpr int32_t FS = 336;
 constexpr int BOXV = 20;
 constexpr int NCOL = 2 * R + 1;
 constexpr int MAXB = 400;
@@ -95,6 +95,7 @@ static int32_t litPool = -1;
 static int8_t rowsA[NCOL * 41], rowsB[NCOL * 41];
 static int32_t nA[NCOL], nB[NCOL], cum[NCOL];
 static uint8_t rows[SH];
+static int16_t slotI[MAXB], permI[MAXB];
 
 static int32_t init = 0;
 static int32_t n = 0, rb = 560, mode = -1, logB = -1;
@@ -209,46 +210,68 @@ static void pickFigures() {
 }
 
 static void hang() {
-  const int32_t e = (rb * 4 + 512) >> 10, d = (e * 3 + 1) >> 2;
-  int32_t total = 0;
-  for (int c = 0; c < NCOL; c++) {
-    const int32_t u = c - R;
-    int32_t na = 0, nb = 0;
-    for (int32_t v = -BOXV; v <= BOXV; v++) {
-      if (deepB(figB, u, v, e, d)) rowsB[c * 41 + nb++] = (int8_t)v;
-      if (deepA(u, v, e, d)) rowsA[c * 41 + na++] = (int8_t)v;
+  int32_t e = (rb * 4 + 512) >> 10, d = (e * 3 + 1) >> 2, total = 0;
+  for (int tries = 0; tries < 2 && total == 0; tries++) {
+    if (tries == 1) e = d = 0;
+    for (int c = 0; c < NCOL; c++) {
+      const int32_t u = c - R;
+      int32_t na = 0, nb = 0;
+      for (int32_t v = -BOXV; v <= BOXV; v++) {
+        if (deepB(figB, u, v, e, d)) rowsB[c * 41 + nb++] = (int8_t)v;
+        if (deepA(u, v, e, d)) rowsA[c * 41 + na++] = (int8_t)v;
+      }
+      nA[c] = na;
+      nB[c] = nb;
+      total += na > 0 && nb > 0 ? (na > nb ? na : nb) : 0;
+      cum[c] = total;
     }
-    nA[c] = na;
-    nB[c] = nb;
-    total += na > 0 && nb > 0 ? (na > nb ? na : nb) : 0;
-    cum[c] = total;
   }
   const int32_t ox = rndi(13) - 6;
-  const int32_t oa = rndi(11) - 5;
-  const int32_t ob = rndi(11) - 5;
-  int32_t sx = 0, szs = 0;
-  for (int i = 0; i < n; i++) {
-    const int32_t pick = rndi(total);
-    int c = 0;
-    while (cum[c] <= pick) c++;
-    const int32_t va = rowsA[c * 41 + rndi(nA[c])];
-    const int32_t vb = rowsB[c * 41 + rndi(nB[c])];
-    const int32_t ju = rndi(256) - 128;
-    const int32_t ja = rndi(256) - 128;
-    const int32_t jb = rndi(256) - 128;
-    sz[i] = (rb * (192 + rndi(128))) >> 8;
-    const int32_t x = (32 + ox) * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
-    const int32_t ya = (BOTY + oa) * 256 + (((va * 256 + ja) * FS) >> 8);
-    const int32_t yb = (TOPY + ob) * 256 + (((vb * 256 + jb) * FS) >> 8);
-    const int32_t t14 = (S * 256 * 16384) / (ya - yb + S * 256);
-    const int32_t bx = 32 * 256 + (((x - 32 * 256) * t14) >> 14);
-    const int32_t by = LAY * 256 + (((ya - LAY * 256) * t14) >> 14);
-    const int32_t bz = (D * 256 * (16384 - t14)) >> 14;
-    tx[i] = bx;
-    ty[i] = by;
-    tz[i] = bz;
-    sx += bx;
-    szs += bz;
+  const int32_t oa = rndi(5);
+  const int32_t ob = -rndi(5);
+  for (int i = 0; i < n; i++) slotI[i] = (int16_t)i;
+  for (int i = n - 1; i > 0; i--) {
+    const int32_t j = rndi(i + 1);
+    const int16_t t = slotI[i];
+    slotI[i] = slotI[j];
+    slotI[j] = t;
+  }
+  int32_t sx = 0, szs = 0, k = 0, before = 0;
+  for (int c = 0; c < NCOL; c++) {
+    const int32_t upto = (cum[c] * n) / total, m = upto - before;
+    before = upto;
+    if (m <= 0) continue;
+    const int32_t na = nA[c], nb = nB[c];
+    for (int j = 0; j < m; j++) permI[j] = (int16_t)j;
+    for (int j = m - 1; j > 0; j--) {
+      const int32_t q = rndi(j + 1);
+      const int16_t t = permI[j];
+      permI[j] = permI[q];
+      permI[q] = t;
+    }
+    for (int j = 0; j < m; j++) {
+      const int32_t ia = (j * na + rndi(na)) / m;
+      const int32_t va = rowsA[c * 41 + ia];
+      const int32_t ib = (permI[j] * nb + rndi(nb)) / m;
+      const int32_t vb = rowsB[c * 41 + ib];
+      const int32_t ju = rndi(256) - 128;
+      const int32_t ja = rndi(256) - 128;
+      const int32_t jb = rndi(256) - 128;
+      const int i = slotI[k++];
+      sz[i] = (rb * (192 + rndi(128))) >> 8;
+      const int32_t x = (32 + ox) * 256 + ((((c - R) * 256 + ju) * FS) >> 8);
+      const int32_t ya = (BOTY + oa) * 256 + (((va * 256 + ja) * FS) >> 8);
+      const int32_t yb = (TOPY + ob) * 256 + (((vb * 256 + jb) * FS) >> 8);
+      const int32_t t14 = (S * 256 * 16384) / (ya - yb + S * 256);
+      const int32_t bx = 32 * 256 + (((x - 32 * 256) * t14) >> 14);
+      const int32_t by = LAY * 256 + (((ya - LAY * 256) * t14) >> 14);
+      const int32_t bz = (D * 256 * (16384 - t14)) >> 14;
+      tx[i] = bx;
+      ty[i] = by;
+      tz[i] = bz;
+      sx += bx;
+      szs += bz;
+    }
   }
   toPX = sx / n;
   toPZ = szs / n;
