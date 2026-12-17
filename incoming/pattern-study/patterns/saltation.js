@@ -25,7 +25,7 @@
 // lands knocks up more than one: from a few grains at the dune the flux grows along the streak until
 // it carries what the streak can hold, and it holds less where the gust has passed or a stone shelters
 // it. What it cannot carry it drops. On the open floor the next gust takes it on; behind a stone it
-// settles into the stone's tail, and a tail no streamer feeds blows away in a quarter of a minute.
+// settles into the stone's tail, and a tail no streamer feeds shrinks back to a stub over a quarter of a minute.
 // Each streamer snakes as the streak does, two waves running down it. Every streak has its own
 // strength, drifts across the floor and gives out after a quarter to three quarters of a minute:
 // its streamer dies back from the dune down, the last of its sand running on off the floor, and
@@ -204,9 +204,12 @@ function shelter(s) {
   }
   for (let i = 0; i < s.ns; i++) {
     const cx = s.SX[i], cy = s.SY[i], r = s.SR[i];
-    let load = s.SL[i] >> 6;
+    let load = s.SL[i] >> 7;
     if (load > 256) load = 256;
     const len = (r * 8) >> 8; // the lee runs eight radii downwind
+    // the tail, in 256ths of a row from the stone's middle: past the stone it reaches as far down the
+    // lee as the stone's sand goes, the whole lee once the stone holds its fill
+    const tlen = r + (((len * 256 - r) * load) >> 8);
     const y0 = (cy - r) >> 8;
     for (let k = 0; k <= len + (r >> 8) + 1; k++) {
       const y = y0 + k;
@@ -229,19 +232,27 @@ function shelter(s) {
         v = 230 - ((226 * back) / L | 0);
       }
       const x0 = (mx - hw) >> 8, x1 = (mx + hw) >> 8;
-      const along = dy < 0 ? 0 : (load * (256 - ((256 * dy) / (len * 256) | 0))) >> 8;
-      const invh = (16777216 / (hw * hw)) | 0;
+      // the tail: as wide as the stone where it leaves it and narrowing to a point, solid sand down its
+      // middle and fading over its last third
+      let th = 0, tv = 0, invt = 0;
+      if (dy >= 0 && dy < tlen) {
+        th = dy <= r ? r : ((r * (tlen - dy)) / (tlen - r)) | 0;
+        if (th < 1) th = 1;
+        tv = (((tlen - dy) * 768) / tlen) | 0;
+        if (tv > 256) tv = 256;
+        invt = (16777216 / (th * th)) | 0;
+      }
       for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const p = y * W + x;
         if (v < LEE[p]) {
           LEE[p] = v;
           LID[p] = i;
         }
-        if (along > 0) {
+        if (tv > 0) {
           const ax = x * 256 + 128 - mx;
-          const e = ax >= hw || ax <= -hw ? 0 : 256 - ((((ax * ax) >> 8) * invh) >> 8);
-          if (e > 0) {
-            const t = (along * e) >> 8;
+          if (ax < th && ax > -th) {
+            let t = (tv * (256 - ((((ax * ax) >> 8) * invt) >> 8))) >> 7;
+            if (t > 255) t = 255;
             if (t > TL[p]) TL[p] = t;
           }
         }

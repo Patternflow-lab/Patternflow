@@ -208,9 +208,10 @@ static void shelter() {
   }
   for (int32_t i = 0; i < ns; i++) {
     const int32_t cx = SX[i], cy = SY[i], r = SR[i];
-    int32_t load = SL[i] >> 6;
+    int32_t load = SL[i] >> 7;
     if (load > 256) load = 256;
     const int32_t len = (r * 8) >> 8;
+    const int32_t tlen = r + (((len * 256 - r) * load) >> 8);
     const int32_t y0 = (cy - r) >> 8;
     for (int32_t k = 0; k <= len + (r >> 8) + 1; k++) {
       const int32_t y = y0 + k;
@@ -229,19 +230,25 @@ static void shelter() {
         v = 230 - (226 * back) / L;
       }
       const int32_t x0 = (mx - hw) >> 8, x1 = (mx + hw) >> 8;
-      const int32_t along = ddy < 0 ? 0 : (load * (256 - (256 * ddy) / (len * 256))) >> 8;
-      const int32_t invh = 16777216 / (hw * hw);
+      int32_t th = 0, tv = 0, invt = 0;
+      if (ddy >= 0 && ddy < tlen) {
+        th = ddy <= r ? r : (r * (tlen - ddy)) / (tlen - r);
+        if (th < 1) th = 1;
+        tv = ((tlen - ddy) * 768) / tlen;
+        if (tv > 256) tv = 256;
+        invt = 16777216 / (th * th);
+      }
       for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const int32_t p = y * W + x;
         if (v < LEE[p]) {
           LEE[p] = (uint8_t)v;
           LID[p] = (uint8_t)i;
         }
-        if (along > 0) {
+        if (tv > 0) {
           const int32_t ax = x * 256 + 128 - mx;
-          const int32_t e = ax >= hw || ax <= -hw ? 0 : 256 - ((((ax * ax) >> 8) * invh) >> 8);
-          if (e > 0) {
-            const int32_t t = (along * e) >> 8;
+          if (ax < th && ax > -th) {
+            int32_t t = (tv * (256 - ((((ax * ax) >> 8) * invt) >> 8))) >> 7;
+            if (t > 255) t = 255;
             if (t > TL[p]) TL[p] = (uint8_t)t;
           }
         }
