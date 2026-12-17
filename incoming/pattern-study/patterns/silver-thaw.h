@@ -50,7 +50,9 @@ float twigsK = 0.06f;
 
 static int16_t SIN[1024];
 static int32_t GLW[1024];
+static int32_t SM[256];
 static int32_t SKC[H * 3];
+static int32_t SKD[H * 3];
 static int32_t SKS[H * 3];
 
 // everything the size of the stand or the frame, from PFMem
@@ -82,7 +84,10 @@ static int32_t woodR = 0, woodG = 0, woodB = 0;
 static int32_t hb = 0, ntI = 2, nt = 3, iceMax = 160, tw = 0;
 static int32_t hbQ = 99, twQ = 99, ntQ = 99;
 // weather
-static int32_t phase = 0, left = 0, wet = 0, sun = 256, sx = 32 << 8, sy = 104 << 8, lvl = 0, calm = 0;
+static int32_t phase = 0, left = 0, wet = 0, sun = 256, am = 0, sx = 32 << 8, sy = 104 << 8, lvl = 0, calm = 0;
+static int32_t dk = 0, cth = 116, el = 0, dh = 256, dA0 = 26, dA1 = 26, dw0 = 128, dw1 = 128, wm = 128, dp = 0, dr = 256;
+static uint32_t cl1 = 0, cl2 = 0;
+static int32_t NZ[W];
 static int32_t wbuf[64];
 // the stand
 static int32_t n = 0;
@@ -105,14 +110,18 @@ static void consts() {
     SIN[i + 512] = (int16_t)-q;
   }
   for (int k = 0; k < 1024; k++) GLW[k] = (256 * 48) / (48 + k);
+  for (int i = 0; i < 256; i++) SM[i] = (i * i * (768 - 2 * i)) >> 16;
   for (int y = 0; y < H; y++) {
     const int32_t yy = y < GY ? y : GY - 1;
     const int32_t t = (yy * 256) / (GY - 1);
     const int32_t t2 = (t * t) >> 8;
     const int32_t t4 = (t2 * t2) >> 8;
-    SKC[y * 3] = 5 + ((30 * t2) >> 8) + ((96 * t4) >> 8);
-    SKC[y * 3 + 1] = 7 + ((22 * t2) >> 8) + ((44 * t4) >> 8);
-    SKC[y * 3 + 2] = 24 + ((34 * t2) >> 8) + ((4 * t4) >> 8);
+    SKC[y * 3] = 20 + ((30 * t2) >> 8) + ((96 * t4) >> 8);
+    SKC[y * 3 + 1] = 24 + ((22 * t2) >> 8) + ((44 * t4) >> 8);
+    SKC[y * 3 + 2] = 56 + ((34 * t2) >> 8) + ((4 * t4) >> 8);
+    SKD[y * 3] = 40 + ((40 * t) >> 8) + ((60 * t4) >> 8);
+    SKD[y * 3 + 1] = 58 + ((40 * t) >> 8) + ((55 * t4) >> 8);
+    SKD[y * 3 + 2] = 96 + ((30 * t) >> 8) + ((40 * t4) >> 8);
     SKS[y * 3] = 34 + ((26 * t) >> 8);
     SKS[y * 3 + 1] = 35 + ((26 * t) >> 8);
     SKS[y * 3 + 2] = 46 + ((24 * t) >> 8);
@@ -520,16 +529,40 @@ static void weather() {
   if (left <= 0) {
     phase ^= 1;
     left = phase ? (50 + rn(40)) * 30 : (40 + rn(30)) * 30;
+    if (phase) dk = (dk + 32 + rn(33)) % 97;
+    else cth = 80 + rn(91);
   }
   const int32_t tg = phase ? 256 : 0;
   if (wet < tg) wet++;
   else if (wet > tg) wet--;
   sun = 256 - wet;
-  sx = (32 << 8) + ((SIN[((T % 2910) * 1024) / 2910] * 22) >> 6);
-  sy = (103 << 8) + ((SIN[((T % 1730) * 1024) / 1730] * 3) >> 6);
+  const int32_t was = dp >> 8;
+  dp += dr;
+  if (dp >= 6750 << 8) dp -= 6750 << 8;
+  const int32_t ts = dp >> 8;
+  if (was < 5850 && ts >= 5850) {
+    dh = 190 + rn(67);
+    dA0 = dA1;
+    dA1 = 16 + rn(13);
+    dw0 = dw1;
+    dw1 = rn(257);
+    dr = 192 + rn(44);
+  }
+  const int32_t pn = ts < 5850 ? 256 : ((ts - 5850) * 256) / 900;
+  const int32_t A = dA0 + (((dA1 - dA0) * pn) >> 8);
+  wm = dw0 + (((dw1 - dw0) * pn) >> 8);
+  const int32_t di = ts < 5850 ? (ts * 512) / 5850 : 512 + ((ts - 5850) * 512) / 900;
+  const int32_t se = SIN[di];
+  el = se > 0 ? (se * dh) >> 14 : 0;
+  am = se > 0 ? SIN[(di + 256) & 1023] >> 6 : 0;
+  sx = (32 << 8) - ((SIN[(di + 256) & 1023] * A) >> 6);
+  sy = (108 << 8) - (se > 0 ? (se * 80 * dh) >> 14 : (se * 24) >> 6);
   int32_t wd = (SIN[((T & 1023) * 7) & 1023] + (SIN[((T & 1023) * 3 + 300) & 1023] >> 1)) >> 6;
   wd = (wd * (48 + wet)) >> 8;
   wbuf[T & 63] = wd;
+  const int32_t cv = 14 + ((wd < 0 ? -wd : wd) >> 4);
+  cl1 += (uint32_t)cv;
+  cl2 += (uint32_t)(cv + (cv >> 1));
   for (int32_t t = 0; t < nt; t++) tE[t] = wbuf[(T - (tbx[t] >> 10)) & 63];
 }
 
@@ -542,10 +575,10 @@ static void glaze() {
     if (wet > 0) {
       const int32_t c = cosA(g->ax[i]);
       const int32_t cf = 160 + (((c < 0 ? -c : c) * 96) >> 14);
-      f += (wet * cf) >> 10;
+      f += (wet * cf) >> 11;
     }
     if (sun > 0) {
-      f -= sun >> 5;
+      f -= (sun * (16 + el)) >> 12;
       if (g->grow[i] == 256 && f > 8192) {
         const int32_t pr = (sun * (f >> 8)) >> 11;
         if ((int32_t)(hash((uint32_t)(i * 977 + 13), (uint32_t)T) & 65535) < pr) {
@@ -579,10 +612,12 @@ static void glaze() {
   }
   for (int32_t t = 0; t < nt; t++)
     if (cool[t] > 0) cool[t]--;
-  for (int32_t i = 0; i < n; i++) {
-    if (g->st[i] || g->grow[i] >= 256) continue;
-    const int32_t p = g->par[i];
-    if (p < 0 || (g->st[p] == 0 && g->grow[p] == 256)) g->grow[i] += 2 > 256 - g->grow[i] ? 256 - g->grow[i] : 2;
+  if ((T & 1) == 0) {
+    for (int32_t i = 0; i < n; i++) {
+      if (g->st[i] || g->grow[i] >= 256) continue;
+      const int32_t p = g->par[i];
+      if (p < 0 || (g->st[p] == 0 && g->grow[p] == 256)) g->grow[i]++;
+    }
   }
   for (int32_t x = 0; x < W; x++) gl[x] -= (gl[x] + 127) >> 7;
 }
@@ -620,6 +655,17 @@ static void first() {
     h = h < -3 ? -3 : h > 3 ? 3 : h;
     HZ[x] = GY - 6 + h - (int32_t)(hash(seed, (uint32_t)x) & 1);
   }
+  dk = rn(97);
+  cth = 80 + rn(91);
+  dh = 190 + rn(67);
+  dA1 = 16 + rn(13);
+  dA0 = dA1;
+  dw1 = rn(257);
+  dw0 = dw1;
+  dr = 192 + rn(44);
+  dp = (int32_t)(hash(seed, 17) % 6750u) << 8;
+  cl1 = (hash(seed, 11) & 0xfffffu) << 8;
+  cl2 = (hash(seed, 13) & 0xfffffu) << 8;
 }
 
 void setup() {
@@ -680,7 +726,7 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-static void capsule(uint16_t* LA, uint16_t* rm, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t len4, int32_t rw, int32_t ro, int32_t fade) {
+static void capsule(uint16_t* LA, uint16_t* rm, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t len4, int32_t rw, int32_t ro, int32_t fade, int32_t ia) {
   const int32_t rw4 = rw >> 4;
   const int32_t ro4 = ro >> 4;
   int32_t RR = ro4 + 8;
@@ -698,6 +744,7 @@ static void capsule(uint16_t* LA, uint16_t* rm, int32_t x0, int32_t y0, int32_t 
   uint16_t* CT = g->CT;
   const int32_t cW = rw4 * 32 > 255 ? 255 : rw4 * 32;
   const int32_t cO = ro4 * 32 > 255 ? 255 : ro4 * 32;
+  const int32_t fa = (fade * ia) >> 8;
   for (int32_t d = 0; d <= RR; d++) {
     int32_t cw = (rw4 + 8 - d) * 16;
     cw &= ~(cw >> 31);
@@ -707,7 +754,7 @@ static void capsule(uint16_t* LA, uint16_t* rm, int32_t x0, int32_t y0, int32_t 
     co &= ~(co >> 31);
     t = co - cO;
     co -= t & ~(t >> 31);
-    CT[d] = (uint16_t)((((co * fade) >> 8) << 8) | ((cw * fade) >> 8));
+    CT[d] = (uint16_t)((((co * fa) >> 8) << 8) | ((cw * fade) >> 8));
   }
   const int32_t ex = x1 - x0;
   const int32_t ey = y1 - y0;
@@ -783,39 +830,161 @@ static void capsule(uint16_t* LA, uint16_t* rm, int32_t x0, int32_t y0, int32_t 
   }
 }
 
+// The cloud deck along one row, 0..255: a wide layer of cells 32 LED by 16 and a finer one
+// of 16 by 8, each a smooth blend of hashed corners, drifting at their own pace.
+static void cloudRow(int32_t y) {
+  const int32_t iy = y >> 4;
+  const int32_t ty = SM[(y & 15) << 4];
+  const uint32_t ky = seed ^ ((uint32_t)iy * 0x632be5u);
+  const uint32_t ky1 = seed ^ ((uint32_t)(iy + 1) * 0x632be5u);
+  const int32_t iz = y >> 3;
+  const int32_t tz = SM[(y & 7) << 5];
+  const uint32_t kz = seed ^ ((uint32_t)iz * 0x2545f49u) ^ 0x5bd1e995u;
+  const uint32_t kz1 = seed ^ ((uint32_t)(iz + 1) * 0x2545f49u) ^ 0x5bd1e995u;
+  uint32_t ca = 0xffffffffu, cb = 0xffffffffu;
+  int32_t a0 = 0, a1 = 0, b0 = 0, b1 = 0;
+  int32_t c0 = 0, c1 = 0, d0 = 0, d1 = 0;
+  for (int32_t x = 0; x < W; x++) {
+    const uint32_t X = ((uint32_t)x << 8) + 128u + cl1;
+    const uint32_t ix = X >> 13;
+    if (ix != ca) {
+      ca = ix;
+      a0 = (int32_t)(hash(ix, ky) & 255);
+      a1 = (int32_t)(hash(ix + 1, ky) & 255);
+      b0 = (int32_t)(hash(ix, ky1) & 255);
+      b1 = (int32_t)(hash(ix + 1, ky1) & 255);
+    }
+    const int32_t fx = SM[(X >> 5) & 255];
+    const int32_t top = a0 + (((a1 - a0) * fx) >> 8);
+    const int32_t bot = b0 + (((b1 - b0) * fx) >> 8);
+    const int32_t n1 = top + (((bot - top) * ty) >> 8);
+    const uint32_t Z = ((uint32_t)x << 8) + 128u + cl2;
+    const uint32_t iw = Z >> 12;
+    if (iw != cb) {
+      cb = iw;
+      c0 = (int32_t)(hash(iw, kz) & 255);
+      c1 = (int32_t)(hash(iw + 1, kz) & 255);
+      d0 = (int32_t)(hash(iw, kz1) & 255);
+      d1 = (int32_t)(hash(iw + 1, kz1) & 255);
+    }
+    const int32_t fz = SM[(Z >> 4) & 255];
+    const int32_t tp = c0 + (((c1 - c0) * fz) >> 8);
+    const int32_t bt2 = d0 + (((d1 - d0) * fz) >> 8);
+    const int32_t n2 = tp + (((bt2 - tp) * tz) >> 8);
+    int32_t v = (n1 * 170 + n2 * 86) >> 8;
+    v = 128 + (v - 128) * 2;
+    NZ[x] = SM[v < 0 ? 0 : v > 255 ? 255 : v];
+  }
+}
+
 static void background(int32_t y) {
   uint8_t* BG = g->BG;
   uint8_t* IC = g->IC;
+  const int32_t eh = 256 - el;
   const int32_t sx4 = sx >> 4;
   const int32_t sy4 = sy >> 4;
-  const int32_t br = (SKC[y * 3] * sun + SKS[y * 3] * wet) >> 8;
-  const int32_t bgc = (SKC[y * 3 + 1] * sun + SKS[y * 3 + 1] * wet) >> 8;
-  const int32_t bb = (SKC[y * 3 + 2] * sun + SKS[y * 3 + 2] * wet) >> 8;
-  const int32_t gh = (SKC[(GY - 1) * 3] * sun + SKS[(GY - 1) * 3] * wet) >> 8;
-  const int32_t gg = (SKC[(GY - 1) * 3 + 1] * sun + SKS[(GY - 1) * 3 + 1] * wet) >> 8;
-  const int32_t gb = (SKC[(GY - 1) * 3 + 2] * sun + SKS[(GY - 1) * 3 + 2] * wet) >> 8;
+  const int32_t yy = y < GY ? y : GY - 1;
+  const int32_t mo = am > 0 ? am : 0;
+  const int32_t pm = am < 0 ? -am : 0;
+  int32_t kr = (((SKC[yy * 3] * eh + SKD[yy * 3] * el) >> 8) * (208 + ((wm * 96) >> 8))) >> 8;
+  int32_t kg = (SKC[yy * 3 + 1] * eh + SKD[yy * 3 + 1] * el) >> 8;
+  int32_t kb = (((SKC[yy * 3 + 2] * eh + SKD[yy * 3 + 2] * el) >> 8) * (304 - ((wm * 96) >> 8))) >> 8;
+  kr += (pm * 28 - mo * 6) >> 8;
+  kg += (pm * 14 + mo * 10) >> 8;
+  kb += (mo * 30 - pm * 24) >> 8;
+  kb = kb < 0 ? 0 : kb;
+  const int32_t sl = 240 + ((el * 300) >> 8);
+  const int32_t tq = (yy * yy) >> 6;
+  const int32_t ng = (eh * eh * 3) >> 10;
+  const int32_t tr = ((SKS[yy * 3] * sl) >> 8) + ((ng * (24 + tq)) >> 8);
+  const int32_t tg = ((SKS[yy * 3 + 1] * sl) >> 8) + ((ng * (10 + (tq >> 1))) >> 8);
+  const int32_t tb = ((SKS[yy * 3 + 2] * sl) >> 8) + ((ng * (4 + (tq >> 3))) >> 8);
+  const int32_t gR = 250 - ((el * 20) >> 8);
+  const int32_t gG = 130 + ((el * 80) >> 8) + ((wm * 40) >> 8);
+  const int32_t gB = 90 + ((el * 130) >> 8) - ((wm * 40) >> 8);
   const int32_t dy = (y << 4) + 8 - sy4;
+  const int32_t fr = y < 72 ? 256 : y >= GY ? 96 : 96 + ((GY - y) * 160) / 48;
+  cloudRow(y);
+  const int32_t dkk = 180 - dk;
+  const int32_t lk = 150 - (dk >> 1);
+  const int32_t ct = cth + ((am * 40) >> 8);
+  const int32_t gs = 256 - (mo >> 1);
+  // the glaze's own colour, the same along the row but for the sun's pull
+  const int32_t lr0 = 72 + ((el * 80) >> 8), lg0 = 84 + ((el * 78) >> 8), lb0 = 112 + ((el * 66) >> 8);
+  const int32_t pR = 200 - ((el * 40) >> 8), pG = 170 - ((el * 10) >> 8), pB = 40 + ((el * 90) >> 8);
+  // a cloud's colour, the same along the row but for the sun's glow
+  const int32_t lr1 = 16 + ((el * 90) >> 8) + ((eh * 60) >> 8);
+  const int32_t lg1 = 16 + ((el * 98) >> 8) + ((eh * 26) >> 8);
+  const int32_t lb1 = 28 + ((el * 100) >> 8) + ((eh * 40) >> 8);
+  // the snow's light from the sky, the same along the row
+  const int32_t hr = ((((kr * sun + tr * wet) >> 8) * 180) >> 8) + 14;
+  const int32_t hg = ((((kg * sun + tg * wet) >> 8) * 180) >> 8) + 16;
+  const int32_t hbb = ((((kb * sun + tb * wet) >> 8) * 180) >> 8) + 24;
+  // Most frames are all clear or all storm: the other half of the sky would be weighed by
+  // zero, so it is left out; where both are in, the two are mixed exactly as the JS does.
   for (int32_t x = 0; x < W; x++) {
     const int32_t q = (y * W + x) * 3;
     int32_t r, gc, b;
     const int32_t dx = (x << 4) + 8 - sx4;
     const int32_t d2 = dx * dx + dy * dy;
+    const int32_t nz = NZ[x];
+    int32_t cs = (nz - ct) * 3;
+    cs = cs < 0 ? 0 : cs > 255 ? 255 : cs;
+    int32_t lit;
+    if (wet == 0) {
+      lit = 256 - ((cs * 200) >> 8);
+    } else {
+      int32_t mL = lk + 105 + (nz - 128) * 2;
+      mL = mL < 30 ? 30 : mL;
+      lit = (sun * (256 - ((cs * 200) >> 8)) + wet * mL) >> 8;
+    }
+    int32_t gw = 0;
+    if (sun > 0) {
+      int32_t k = ((d2 >> 10) * gs) >> 8;
+      if (k > 1023) k = 1023;
+      gw = GLW[k];
+      if (k < 2) gw = -gw - 1;   // marks the sun's own disc
+    }
     if (y < GY) {
-      r = br;
-      gc = bgc;
-      b = bb;
+      int32_t cr = 0, cg = 0, cb = 0, sr = 0, sg = 0, sb = 0;
+      if (wet > 0) {
+        int32_t m = dkk + ((nz * 200) >> 8);
+        m = 256 + (((m - 256) * fr) >> 8);
+        sr = (tr * m) >> 8;
+        sg = (tg * m) >> 8;
+        sb = (tb * m) >> 8;
+      }
       if (sun > 0) {
-        int32_t k = d2 >> 10;
-        if (k > 1023) k = 1023;
-        const int32_t gw = (GLW[k] * sun) >> 8;
-        r += (gw * 250) >> 8;
-        gc += (gw * 150) >> 8;
-        b += (gw * 70) >> 8;
-        if (k < 2) {
-          r += (sun * 120) >> 8;
-          gc += (sun * 110) >> 8;
-          b += (sun * 70) >> 8;
+        const bool disc = gw < 0;
+        const int32_t gv = disc ? -gw - 1 : gw;
+        cr = kr + ((gv * gR) >> 8);
+        cg = kg + ((gv * gG) >> 8);
+        cb = kb + ((gv * gB) >> 8);
+        if (disc) {
+          cr += 120;
+          cg += 110;
+          cb += 90;
         }
+        const int32_t cov = (cs * fr) >> 8;
+        const int32_t lr = lr1 + ((gv * (gR - 20)) >> 8);
+        const int32_t lg = lg1 + ((gv * (gG - 20)) >> 8);
+        const int32_t lb = lb1 + ((gv * gB) >> 8);
+        cr += ((lr - cr) * cov) >> 8;
+        cg += ((lg - cg) * cov) >> 8;
+        cb += ((lb - cb) * cov) >> 8;
+      }
+      if (wet == 0) {
+        r = cr;
+        gc = cg;
+        b = cb;
+      } else if (sun == 0) {
+        r = sr;
+        gc = sg;
+        b = sb;
+      } else {
+        r = (cr * sun + sr * wet) >> 8;
+        gc = (cg * sun + sg * wet) >> 8;
+        b = (cb * sun + sb * wet) >> 8;
       }
       if (y >= HZ[x]) {
         const int32_t a = 120 + ((sun * 70) >> 8);
@@ -824,9 +993,9 @@ static void background(int32_t y) {
         b = b - ((b * a) >> 8) + ((24 * a) >> 8);
       }
     } else {
-      r = ((gh * 180) >> 8) + 14;
-      gc = ((gg * 180) >> 8) + 16;
-      b = ((gb * 180) >> 8) + 24;
+      r = (hr * lit) >> 8;
+      gc = (hg * lit) >> 8;
+      b = (hbb * lit) >> 8;
       if (sun > 0) {
         int32_t ax = dx < 0 ? -dx : dx;
         ax >>= 3;
@@ -843,18 +1012,27 @@ static void background(int32_t y) {
     BG[q] = (uint8_t)r;
     BG[q + 1] = (uint8_t)gc;
     BG[q + 2] = (uint8_t)b;
-    int32_t lr = 116, lg = 122, lb = 136;
+    int32_t lr = 136, lg = 142, lb = 158;
     if (sun > 0) {
-      int32_t k = d2 >> 13;
-      if (k > 1023) k = 1023;
-      const int32_t pr = GLW[k];
-      const int32_t cr = 72 + ((pr * 200) >> 8);
-      const int32_t cg = 84 + ((pr * 170) >> 8);
-      const int32_t cb = 112 + ((pr * 40) >> 8);
-      lr = (lr * wet + cr * sun) >> 8;
-      lg = (lg * wet + cg * sun) >> 8;
-      lb = (lb * wet + cb * sun) >> 8;
+      int32_t kp = d2 >> 13;
+      if (kp > 1023) kp = 1023;
+      const int32_t pr = GLW[kp];
+      const int32_t cr = lr0 + ((pr * pR) >> 8);
+      const int32_t cg = lg0 + ((pr * pG) >> 8);
+      const int32_t cb = lb0 + ((pr * pB) >> 8);
+      if (wet == 0) {
+        lr = cr;
+        lg = cg;
+        lb = cb;
+      } else {
+        lr = (lr * wet + cr * sun) >> 8;
+        lg = (lg * wet + cg * sun) >> 8;
+        lb = (lb * wet + cb * sun) >> 8;
+      }
     }
+    lr = (lr * lit) >> 8;
+    lg = (lg * lit) >> 8;
+    lb = (lb * lit) >> 8;
     lr = ((r * 455) >> 8) + (((lr > 255 ? 255 : lr) * 255) >> 8);
     lg = ((gc * 455) >> 8) + (((lg > 255 ? 255 : lg) * 255) >> 8);
     lb = ((b * 455) >> 8) + (((lb > 255 ? 255 : lb) * 255) >> 8);
@@ -938,7 +1116,8 @@ void draw() {
     }
     const int32_t rw = st ? g->wr[i] : g->rwE[i];
     const int32_t ice = (iceMax * (g->frc[i] >> 4)) >> 12;
-    capsule(LA, rm, g->x0[i], g->y0[i], g->x1[i], g->y1[i], ((g->len[i] * g->grow[i]) >> 8) >> 4, rw, rw + ice, fade);
+    const int32_t ia = 96 + (((g->frc[i] >> 8) * 160) >> 8);
+    capsule(LA, rm, g->x0[i], g->y0[i], g->x1[i], g->y1[i], ((g->len[i] * g->grow[i]) >> 8) >> 4, rw, rw + ice, fade, ia);
   }
   for (int32_t i = 0; i < n; i++) {
     if (g->st[i] || g->grow[i] != 256 || g->dep[i] == 0) continue;
@@ -973,13 +1152,14 @@ void draw() {
     for (int32_t y = 0; y < H; y++) background(y);
     bgOk = 1;
   } else {
-    for (int32_t y = fc & 15; y < H; y += 16) background(y);
+    for (int32_t y = fc & 31; y < H; y += 32) background(y);
   }
   const uint8_t* BG = g->BG;
   const uint8_t* IC = g->IC;
-  woodR = (10 * sun + 26 * wet) >> 8;
-  woodG = (8 * sun + 24 * wet) >> 8;
-  woodB = (10 * sun + 28 * wet) >> 8;
+  const int32_t wl = (el * 14) >> 8;
+  woodR = ((10 + wl) * sun + 26 * wet) >> 8;
+  woodG = ((8 + wl) * sun + 24 * wet) >> 8;
+  woodB = ((10 + wl) * sun + 28 * wet) >> 8;
   for (int32_t y = 0; y < H; y++) {
     // the row in runs: sky where no limb row reached, the blend where one did
     uint32_t m = (uint32_t)g->rm0[y] | g->rm1[y] | g->rmB[y];

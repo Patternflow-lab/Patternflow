@@ -808,8 +808,6 @@ function capsule(s, LA, x0, y0, x1, y1, len4, rw, ro, fade, ia) {
   }
 }
 
-// One row of what lies behind the trees: the sky, the sun, the far woods and the ground, and
-// the light the glaze would carry at each LED of it. A frame refreshes every eighth row.
 // The cloud deck along one row, 0..255: a wide layer of cells 32 LED by 16 and a finer one
 // of 16 by 8, each a smooth blend of hashed corners, drifting at their own pace.
 function cloudRow(s, y) {
@@ -858,6 +856,9 @@ function cloudRow(s, y) {
   }
 }
 
+// One row of what lies behind the trees: the sky, the sun, the far woods and the ground, and
+// the light the glaze would carry at each LED of it. A frame refreshes every 32nd row, so the
+// whole of it in about a second.
 function background(s, y) {
   const sun = s.sun, wet = s.wet, el = s.el, eh = 256 - el;
   const BG = s.BG, IC = s.IC;
@@ -1076,7 +1077,7 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) background(s, y);
     s.bgOk = true;
   } else {
-    for (let y = s.fc & 15; y < H; y += 16) background(s, y);
+    for (let y = s.fc & 31; y < H; y += 32) background(s, y);
   }
   const BG = s.BG, IC = s.IC;
   const wl = (s.el * 14) >> 8;
