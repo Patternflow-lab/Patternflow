@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hold=-1..1, Lamps=0..4, Soap=-1..1, Roam=-1..1
 //
-// Knob 1: Hold. What the light does to a bubble's time. At -1 it hurries it: a lit bubble races through the pool, drains through its colours and bursts, so every lamp is an empty pool ringed with pops. At the opening the light stops it dead in a lamp's core and slows it in the rim. At 1 a bubble stays stopped for up to ten seconds after the light has left it, so each lamp leaves a wake of hanging bubbles that come back to life in the order it lit them.
+// Knob 1: Hold. What the light does to a bubble's time, and the colour of the light. At -1 it hurries it: the lamps burn cold white, and a lit bubble races through the pool, drains through its colours and bursts, so every lamp is an empty pool ringed with pops. At the opening the lamps are lamplight, which stops a bubble dead in a lamp's core and slows it in the rim. Towards 1 the lamps warm, the core that stops a bubble widens, and a bubble stays stopped for up to eighteen seconds after the light has left it, keeping the brightest light it had, so each lamp leaves a wake of hanging bubbles that come back to life in the order it lit them.
 // Knob 2: Lamps. How many lamps: 1, 2, 3 at the opening, 4 or 6, each smaller the more there are.
 // Knob 3: Soap. The mix in the bubble pot. At -1 thin soap: small bubbles that drain from colour to gold to black in a few seconds and pop low in the room. At 1 rich glycerine: big bubbles with thick films in deep magenta and green bands that last most of a minute.
 // Knob 4: Roam. How the lamps move. At -1 they stand still and the bubbles pile up on them. At the opening they drift and dwell a few seconds at a time. At 1 they dart about like searching torches, catching bubbles and dropping them again.
@@ -47,7 +47,7 @@ const POPT = 20 * 256; // a pop lasts 20 ticks of the bubble's own clock
 const MOON = 56; // the moonlight on a bubble, of 256
 const RISE = 300; // the air's rise, 1/4096 LED a tick (4.4 LEDs a second)
 const DRAG = 7; // how fast a bubble takes up the air's speed, 1/256 a tick
-const HOLDT = 600; // at Hold 1 a bubble stays stopped this many ticks after the light leaves it
+const HOLDT = 1080; // at Hold 1 a bubble stays stopped this many ticks after the light leaves it
 const GUST = 1300; // a gust at its peak, 1/4096 LED a tick
 // the lamps' top speed at each quarter of Roam, 1/4096 LED a tick
 const VM = [14, 120, 300, 800, 2000];
@@ -93,7 +93,10 @@ const FILM = [
 const EKX = [1170, 2114, 728], EKY = [910, 1489, 504];
 const EAX = [220, 120, 230], EAY = [283, 170, 332];
 const EWX = [37, -23, 11], EWY = [-29, 17, 13];
-const POOL = [150, 128, 92]; // a lamp's pool on the wall at full light
+// a lamp's pool on the wall at full light, and what its light does to a bubble's colour, of 256,
+// at Hold -1, 0 and 1: cold white where it hurries time, warm where it holds it
+const POOLR = [112, 150, 160], POOLG = [126, 128, 124], POOLB = [150, 92, 80];
+const LAMPR = [190, 220, 236], LAMPG = [205, 190, 180], LAMPB = [230, 150, 110];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -186,11 +189,10 @@ function newState() {
   };
 }
 
-// the soap's value at the knob, from the three settings
-function soap(s, A) {
-  const v = s.sv;
-  return v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] + (((A[2] - A[1]) * v) >> 8);
-}
+// a value at a knob from its three settings, at -1, 0 and 1
+const at3 = (A, v) => (v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] + (((A[2] - A[1]) * v) >> 8));
+// the soap's value at the knob
+const soap = (s, A) => at3(A, s.sv);
 const radiusOf = (s, i) => ((soap(s, RMIN) + (((soap(s, RMAX) - soap(s, RMIN)) * s.BRU[i]) >> 8)) * s.BS[i]) >> 8;
 function lifeOf(s, i) {
   const l = soap(s, LMIN) + (((soap(s, LMAX) - soap(s, LMIN)) * s.BLU[i]) >> 8);
@@ -389,15 +391,14 @@ function tick(s) {
     if (!s.BA[i]) continue;
     const x = s.BX[i], y = s.BY[i];
     const L = light(s, x, y);
-    s.BL[i] = L;
-    s.BLI[i] = s.lb;
+    const li = s.lb;
     let rate;
     if (hv <= 0) {
       const coef = -512 + (((-hv) * 1280) >> 8);
       rate = 256 + ((L * coef) >> 8);
       rate = rate < 0 ? 0 : rate > 1024 ? 1024 : rate;
     } else {
-      rate = 256 - 2 * L;
+      rate = 256 - (((512 + 2 * hv) * L) >> 8);
       if (rate <= 0) {
         rate = 0;
         s.BHT[i] = (hv * HOLDT) >> 8;
@@ -406,7 +407,16 @@ function tick(s) {
         rate = 0;
       }
     }
-    if (rate === 0) continue;
+    // a stopped bubble keeps the brightest light it has had since its clock stopped
+    if (rate === 0) {
+      if (L >= s.BL[i]) {
+        s.BL[i] = L;
+        s.BLI[i] = li;
+      }
+      continue;
+    }
+    s.BL[i] = L;
+    s.BLI[i] = li;
     if (s.BPOP[i] >= 0) {
       s.BPOP[i] += rate;
       if (s.BPOP[i] >= POPT) s.BA[i] = 0;
@@ -503,7 +513,8 @@ function bubble(s, i) {
   if (x0 > x1 || y0 > y1) return;
   let Lb = s.BL[i];
   if (Lb > 300) Lb = 300;
-  const gR = (MOON * 150 + Lb * 220) >> 8, gG = (MOON * 180 + Lb * 190) >> 8, gB = (MOON * 256 + Lb * 150) >> 8;
+  const gR = (MOON * 150 + Lb * at3(LAMPR, s.hv)) >> 8, gG = (MOON * 180 + Lb * at3(LAMPG, s.hv)) >> 8;
+  const gB = (MOON * 256 + Lb * at3(LAMPB, s.hv)) >> 8;
   // the film's thickness at the middle, draining over the bubble's life
   const life = lifeOf(s, i) << 8;
   let af = ((s.BAGE[i] >> 8) * 256 / (life >> 8)) | 0;
@@ -608,14 +619,15 @@ export function draw(display, params) {
   }
   // the wall in the moonlight, brighter at the top, and the lamps' pools on it
   const gl = s.gl;
+  const pr = at3(POOLR, s.hv), pg = at3(POOLG, s.hv), pb = at3(POOLB, s.hv);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const p = y * W + x, o = p * 3;
       const f = 256 - ((y * 150) >> 7) - ((x * 24) >> 6);
       const L = (LB[p] * gl) >> 8;
-      FB[o] = ((10 * f) >> 8) + ((L * POOL[0]) >> 8);
-      FB[o + 1] = ((15 * f) >> 8) + ((L * POOL[1]) >> 8);
-      FB[o + 2] = ((31 * f) >> 8) + ((L * POOL[2]) >> 8);
+      FB[o] = ((10 * f) >> 8) + ((L * pr) >> 8);
+      FB[o + 1] = ((15 * f) >> 8) + ((L * pg) >> 8);
+      FB[o + 2] = ((31 * f) >> 8) + ((L * pb) >> 8);
     }
   for (let i = 0; i < NB; i++) if (s.BA[i]) bubble(s, i);
   for (let y = 0; y < H; y++)

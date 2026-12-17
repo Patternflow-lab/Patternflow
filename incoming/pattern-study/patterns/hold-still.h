@@ -52,7 +52,7 @@ constexpr int32_t POPT = 20 * 256;
 constexpr int32_t MOON = 56;
 constexpr int32_t RISE = 300;
 constexpr int32_t DRAG = 7;
-constexpr int32_t HOLDT = 600;
+constexpr int32_t HOLDT = 1080;
 constexpr int32_t GUST = 1300;
 constexpr int32_t VM[5] = {14, 120, 300, 800, 2000};
 constexpr int32_t HOMEX[5][6] = {
@@ -96,7 +96,12 @@ constexpr int32_t EAX[3] = {220, 120, 230};
 constexpr int32_t EAY[3] = {283, 170, 332};
 constexpr int32_t EWX[3] = {37, -23, 11};
 constexpr int32_t EWY[3] = {-29, 17, 13};
-constexpr int32_t POOL[3] = {150, 128, 92};
+constexpr int32_t POOLR[3] = {112, 150, 160};
+constexpr int32_t POOLG[3] = {126, 128, 124};
+constexpr int32_t POOLB[3] = {150, 92, 80};
+constexpr int32_t LAMPR[3] = {190, 220, 236};
+constexpr int32_t LAMPG[3] = {205, 190, 180};
+constexpr int32_t LAMPB[3] = {230, 150, 110};
 
 // knobs, opening where the Lab opens them
 float holdK = 0.0f;
@@ -190,9 +195,10 @@ static void tables() {
   for (int32_t v = 0; v < 1024; v++) TM[v] = (uint8_t)(v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79)));
 }
 
-static inline int32_t soap(const int32_t* A) {
-  return sv < 0 ? A[0] + (((A[1] - A[0]) * (sv + 256)) >> 8) : A[1] + (((A[2] - A[1]) * sv) >> 8);
+static inline int32_t at3(const int32_t* A, int32_t v) {
+  return v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] + (((A[2] - A[1]) * v) >> 8);
 }
+static inline int32_t soap(const int32_t* A) { return at3(A, sv); }
 static inline int32_t radiusOf(int32_t i) {
   return ((soap(RMIN) + (((soap(RMAX) - soap(RMIN)) * BRU[i]) >> 8)) * BS[i]) >> 8;
 }
@@ -389,15 +395,14 @@ static void tick() {
     if (!BA[i]) continue;
     const int32_t x = BX[i], y = BY[i];
     const int32_t L = light(x, y);
-    BL[i] = L;
-    BLI[i] = lb;
+    const int32_t li = lb;
     int32_t rate;
     if (hv <= 0) {
       const int32_t coef = -512 + (((-hv) * 1280) >> 8);
       rate = 256 + ((L * coef) >> 8);
       rate = rate < 0 ? 0 : rate > 1024 ? 1024 : rate;
     } else {
-      rate = 256 - 2 * L;
+      rate = 256 - (((512 + 2 * hv) * L) >> 8);
       if (rate <= 0) {
         rate = 0;
         BHT[i] = (hv * HOLDT) >> 8;
@@ -406,7 +411,15 @@ static void tick() {
         rate = 0;
       }
     }
-    if (rate == 0) continue;
+    if (rate == 0) {
+      if (L >= BL[i]) {
+        BL[i] = L;
+        BLI[i] = li;
+      }
+      continue;
+    }
+    BL[i] = L;
+    BLI[i] = li;
     if (BPOP[i] >= 0) {
       BPOP[i] += rate;
       if (BPOP[i] >= POPT) BA[i] = 0;
@@ -510,8 +523,8 @@ static void bubble(int32_t i) {
   if (x0 > x1 || y0 > y1) return;
   int32_t Lb = BL[i];
   if (Lb > 300) Lb = 300;
-  const int32_t gR = (MOON * 150 + Lb * 220) >> 8, gG = (MOON * 180 + Lb * 190) >> 8,
-                gB = (MOON * 256 + Lb * 150) >> 8;
+  const int32_t gR = (MOON * 150 + Lb * at3(LAMPR, hv)) >> 8, gG = (MOON * 180 + Lb * at3(LAMPG, hv)) >> 8;
+  const int32_t gB = (MOON * 256 + Lb * at3(LAMPB, hv)) >> 8;
   const int32_t life = lifeOf(i) << 8;
   int32_t af = ((BAGE[i] >> 8) * 256) / (life >> 8);
   if (af > 256) af = 256;
@@ -615,14 +628,15 @@ void draw() {
       }
     }
   }
+  const int32_t pr = at3(POOLR, hv), pg = at3(POOLG, hv), pb = at3(POOLB, hv);
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       const int32_t p = y * W + x, o = p * 3;
       const int32_t f = 256 - ((y * 150) >> 7) - ((x * 24) >> 6);
       const int32_t L = (LB[p] * gl) >> 8;
-      FB[o] = (uint16_t)(((10 * f) >> 8) + ((L * POOL[0]) >> 8));
-      FB[o + 1] = (uint16_t)(((15 * f) >> 8) + ((L * POOL[1]) >> 8));
-      FB[o + 2] = (uint16_t)(((31 * f) >> 8) + ((L * POOL[2]) >> 8));
+      FB[o] = (uint16_t)(((10 * f) >> 8) + ((L * pr) >> 8));
+      FB[o + 1] = (uint16_t)(((15 * f) >> 8) + ((L * pg) >> 8));
+      FB[o + 2] = (uint16_t)(((31 * f) >> 8) + ((L * pb) >> 8));
     }
   for (int32_t i = 0; i < NB; i++)
     if (BA[i]) bubble(i);
