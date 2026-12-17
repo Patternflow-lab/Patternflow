@@ -112,6 +112,7 @@ static uint8_t CT[256];        // a cloud's shade at each depth into a puff
 static int32_t shk = -1;      // the sun's step the tree's shadow was drawn for
 static int32_t crk = -1;
 // the sun this tick
+static int32_t axh = 0;
 static int32_t ax = 0, ay = 0, d8 = 0, h8 = 0, hgt = 0, sinE = 0, cosE = 0;
 static int32_t LOB[4];
 // the cows
@@ -316,6 +317,7 @@ static void sunSet() {
   const int32_t c = cosF(a), sn = sinF(a);
   ax = sn;
   ay = -c;
+  axh = iatan2(ay, ax);
   d8 = 3830 + ((2314 * c) >> 14) + ((738 * ((c * c) >> 14)) >> 14);
   h8 = (d8 * 5) / 28;
   hgt = (16384 - c) >> 7;
@@ -510,7 +512,7 @@ static void tick() {
       const int32_t tx = (u * ax - v * ay) >> 14, ty = (u * ay + v * ax) >> 14;
       const int32_t dx = (tx - x8) >> 2, dy = (ty - y8) >> 2;
       const int32_t d = isqrt(dx * dx + dy * dy);
-      if (d < 192 || (lit < 40 && d < 384)) {
+      if (d < 192 || lit < 90) {
         st = 0;
         TM[i] = 0;
       } else {
@@ -577,7 +579,13 @@ static void tick() {
     const int32_t vx = VX[i], vy = VY[i];
     const int32_t v2 = vx * vx + vy * vy;
     if (v2 > 900) HT[i] = iatan2(vy, vx);
-    else if (st == 0 && rndi(500) == 0) HT[i] = (HD[i] + rndi(24576) - 12288) & 65535;
+    else if (st == 0) {
+      // lying in the shade it turns to lie along the shadow, each a little its own way
+      int32_t t = (axh + SL[i] * 4) & 65535;
+      const int32_t dt = ((t - HD[i] + 32768) & 65535) - 32768;
+      if (dt > 16384 || dt < -16384) t = (t + 32768) & 65535;
+      HT[i] = t;
+    }
     const int32_t dh = ((HT[i] - HD[i] + 32768) & 65535) - 32768;
     HD[i] = (HD[i] + (dh >> 4)) & 65535;
     HL[i] = st == 2 ? 1 : 0;

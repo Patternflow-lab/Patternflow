@@ -153,6 +153,7 @@ function newState() {
     // the sun this tick
     ax: 0,
     ay: 0,
+    axh: 0,
     d8: 0,
     h8: 0,
     hgt: 0,
@@ -377,6 +378,7 @@ function sunSet(s) {
     sn = sinF(a);
   s.ax = sn; // the way the shadow points, Q14: up the panel when the sun is lowest
   s.ay = -c;
+  s.axh = iatan2(s.ay, s.ax); // and as a heading
   s.d8 = 3830 + ((2314 * c) >> 14) + ((738 * ((c * c) >> 14)) >> 14); // crown shadow's offset, Q8 world: 27 LEDs at the lowest sun, 15 to the side, 9 at the highest
   s.h8 = ((s.d8 * 5) / 28) | 0; // half its drawn-out length
   s.hgt = (16384 - c) >> 7; // 0 at the lowest sun, 256 at the highest
@@ -606,7 +608,7 @@ function tick(s) {
       const dx = (tx - x8) >> 2,
         dy = (ty - y8) >> 2; // Q6
       const d = isqrt(dx * dx + dy * dy);
-      if (d < 192 || (lit < 40 && d < 384)) {
+      if (d < 192 || lit < 90) {
         st = 0;
         s.TM[i] = 0;
       } else {
@@ -685,8 +687,13 @@ function tick(s) {
       vy = s.VY[i];
     const v2 = vx * vx + vy * vy;
     if (v2 > 900) s.HT[i] = iatan2(vy, vx);
-    else if (st === 0 && rndi(s, 500) === 0)
-      s.HT[i] = (s.HD[i] + rndi(s, 24576) - 12288) & 65535;
+    else if (st === 0) {
+      // lying in the shade it turns to lie along the shadow, each a little its own way
+      let t = (s.axh + s.SL[i] * 4) & 65535;
+      const dt = ((t - s.HD[i] + 32768) & 65535) - 32768;
+      if (dt > 16384 || dt < -16384) t = (t + 32768) & 65535;
+      s.HT[i] = t;
+    }
     const dh = ((s.HT[i] - s.HD[i] + 32768) & 65535) - 32768;
     s.HD[i] = (s.HD[i] + (dh >> 4)) & 65535;
     s.HL[i] = st === 2 ? 1 : 0;
