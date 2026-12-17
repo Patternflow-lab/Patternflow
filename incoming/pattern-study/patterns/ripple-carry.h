@@ -96,7 +96,7 @@ static uint32_t rs = 1;
 static int32_t T = 0, GT = 0;
 static int32_t np = 10, wa = 256, ps = 2, nb = 8, A = 61, E = 92, p16 = 1664, thr = 16384;
 
-static int32_t TB[NT], TA[NT], TV[NT], TT[NT], TM[NT], TC[NT], TD[NT], TDB[NT], TDR[NT], TR[NT], TF[NT], TK[NT],
+static int32_t TB[NT], TA[NT], TV[NT], TT[NT], TM[NT], TC[NT], TD[NT], TDB[NT], TDR[NT], TR[NT], TF[NT], TS[NT], TK[NT],
     TPX[NT], TPY[NT], THL[NT];
 static int32_t LK[NLK], LA[NLK];
 static int32_t MM[NM], MX[NM], MY[NM], MV[NM], MS[NM], ML[NM], MUX[NM], MUY[NM], MX0[NM], MY0[NM], MX1[NM], MY1[NM],
@@ -341,9 +341,11 @@ static void toggles() {
       }
     }
     if (TF[t]) TF[t] = (TF[t] * 242) >> 8;
+    if (TS[t]) TS[t] = (TS[t] * 248) >> 8;
     if (!TM[t] && !TC[t] && !TD[t]) {
       if (TR[t]) {
         TR[t] = 0;
+        TS[t] = 256;
         TT[t] = lean(TB[t]);
         TM[t] = 1;
         TK[t] = 0;
@@ -507,6 +509,7 @@ static void repitch() {
     TV[t] = 0;
     TD[t] = 0;
     TR[t] = 0;
+    TS[t] = 0;
     TA[t] = TT[t] = lean(TB[t]);
   }
   for (int m = 0; m < NM; m++) {
@@ -525,7 +528,7 @@ static void reset() {
   GT = 0;
   rs = 1;
   for (int t = 0; t < NT; t++)
-    TB[t] = TA[t] = TV[t] = TT[t] = TM[t] = TC[t] = TD[t] = TDB[t] = TDR[t] = TR[t] = TF[t] = TK[t] = TPX[t] =
+    TB[t] = TA[t] = TV[t] = TT[t] = TM[t] = TC[t] = TD[t] = TDB[t] = TDR[t] = TR[t] = TF[t] = TS[t] = TK[t] = TPX[t] =
         TPY[t] = THL[t] = 0;
   for (int l = 0; l < NLK; l++) LK[l] = LA[l] = 0;
   for (int m = 0; m < NM; m++)
@@ -732,6 +735,10 @@ void draw() {
     r += ((255 - r) * f) >> 8;
     g += ((236 - g) * f) >> 8;
     b += ((190 - b) * f) >> 8;
+    const int32_t sl = TS[t];
+    r += ((232 - r) * sl) >> 8;
+    g += ((52 - g) * sl) >> 8;
+    b += ((36 - b) * sl) >> 8;
     bar(t, false, r, g, b, 0);
     bool joined = false;
     if (t >= 3) {

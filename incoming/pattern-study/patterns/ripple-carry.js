@@ -97,7 +97,7 @@ function newState() {
     init: 0, acc: 0, rs: 1, T: 0, GT: 0,
     np: 10, wa: 256, ps: 2, nb: 8, A: 61, E: 92, p16: 1664, thr: 16384,
     TB: I(NT), TA: I(NT), TV: I(NT), TT: I(NT), TM: I(NT), TC: I(NT), TD: I(NT), TDB: I(NT), TDR: I(NT),
-    TR: I(NT), TF: I(NT), TK: I(NT), TPX: I(NT), TPY: I(NT), THL: I(NT),
+    TR: I(NT), TF: I(NT), TS: I(NT), TK: I(NT), TPX: I(NT), TPY: I(NT), THL: I(NT),
     LK: I(NLK), LA: I(NLK),
     MM: I(NM), MX: I(NM), MY: I(NM), MV: I(NM), MS: I(NM), ML: I(NM), MUX: I(NM), MUY: I(NM),
     MX0: I(NM), MY0: I(NM), MX1: I(NM), MY1: I(NM), MK: I(NM), MT: I(NM), MSD: I(NM), MRR: I(NM), MRV: I(NM),
@@ -282,10 +282,12 @@ function toggles(s) {
       }
     }
     if (s.TF[t]) s.TF[t] = (s.TF[t] * 242) >> 8; // a tip glows for about a fifth of a second
+    if (s.TS[t]) s.TS[t] = (s.TS[t] * 248) >> 8;
     if (!s.TM[t] && !s.TC[t] && !s.TD[t]) {
       if (s.TR[t]) {
-        // a slipped toggle springs back to where it was
+        // a slipped toggle springs back to where it was, and glows red: the count skipped
         s.TR[t] = 0;
+        s.TS[t] = 256;
         s.TT[t] = lean(s, s.TB[t]);
         s.TM[t] = 1;
         s.TK[t] = 0;
@@ -422,7 +424,7 @@ function tick(s) {
 function repitch(s) {
   lay(s);
   for (let t = 3; t < NT; t++) {
-    s.TC[t] = 0; s.TM[t] = 0; s.TV[t] = 0; s.TD[t] = 0; s.TR[t] = 0;
+    s.TC[t] = 0; s.TM[t] = 0; s.TV[t] = 0; s.TD[t] = 0; s.TR[t] = 0; s.TS[t] = 0;
     s.TA[t] = s.TT[t] = lean(s, s.TB[t]);
   }
   for (let m = 0; m < NM; m++) {
@@ -619,6 +621,10 @@ export function draw(display, params) {
     r += ((255 - r) * f) >> 8;
     g += ((236 - g) * f) >> 8;
     b += ((190 - b) * f) >> 8;
+    const sl = s.TS[t];
+    r += ((232 - r) * sl) >> 8;
+    g += ((52 - g) * sl) >> 8;
+    b += ((36 - b) * sl) >> 8;
     bar(s, buf, t, 0, r, g, b, 0);
     // the pivot: a pin, or the boss a rod is fixed to
     let joined = 0;
