@@ -26,15 +26,17 @@
 // leaves the bar, round as it passes the Aim height and a tall oval as it lands.
 //
 // The program never repeats. It runs in sections: pictures of drops in clear air, pictures cut
-// as holes out of a full sheet, sweeps where the open valve runs along the bar so the water
-// writes curves that bend as they fall, and rests where only a few stray drops fall. Now and
-// then the whole bar opens at once for a second and a half, and now and then a valve sticks
-// open, letting down one unbroken thread, or sticks shut for a while.
+// as holes out of a full sheet, and sweeps where the open valve runs along the bar so the water
+// writes curves that bend as they fall. Now and then the whole bar opens at once for a second
+// and a half before holes are cut into the sheet, and now and then a valve sticks open,
+// letting down one unbroken thread, or sticks shut for a while.
 //
 // The light. Two lamps under the water of the basin light the curtain from below, so the
-// drops brighten as they fall, and their colours change every minute or two with a slow
-// fade. Each drop that lands throws up a little spray, rings the water and feeds a mist that
-// glows over the basin, and the ripples it sends along the surface shake the lamps' light.
+// drops brighten as they fall. Their colours turn once in about four and a half minutes, a
+// changing distance apart on the colour wheel, and the lamps wander a little along the floor.
+// Each drop that lands throws up a little spray, rings the water and feeds a mist that glows
+// over the basin, thicker and thinner over about three minutes, and the ripples it sends
+// along the surface shake the lamps' light.
 //
 // The device twin, drop-curtain.h, draws the same frames: every number is an integer, every
 // random draw comes from one xorshift seeded by two 32-bit draws, and nothing in the frame
@@ -52,6 +54,7 @@ const SP = [8, 4, 3, 2, 1];  // valve spacing for each Valves stop
 const JW = [3, 2, 2, 1, 1];  // jet width
 const MIST_TOP = 18;         // the mist rises this far over the basin
 const GLOW_TOP = 50;         // the lamps' glow in the air fades out by this row
+const HUE_RATE = 50;         // the lamps' hue turns once in 262 s, Q8 of 1536 a tick
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -84,11 +87,6 @@ for (let y = GLOW_TOP; y < YB; y++) {
   const t = y - GLOW_TOP;
   GL[y - GLOW_TOP] = Math.floor((t * t * 40) / ((YB - GLOW_TOP) * (YB - GLOW_TOP)));
 }
-// lamp pairs: left hue, right hue (of 1536) and saturation
-const PAL = [
-  [128, 800, 230], [1300, 820, 220], [40, 1060, 225], [560, 1220, 210],
-  [200, 620, 200], [900, 1400, 215], [330, 1000, 220], [1180, 140, 220],
-];
 
 function hash(a, b) {
   let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77)) >>> 0;
@@ -149,8 +147,10 @@ function newState() {
     nd: 0, dp: new Int32Array(3), dv: new Int32Array(3), dw: 3, wk: 0, wt: 0, wth: 0,
     stuckX: -1, stuckOpen: 0, stuckLeft: 0, nextStuck: 0,
     // the lamps
-    pal: 0, palFrom: 0, palT: 256, palLeft: 0,
-    lampL: new Int32Array(3), lampR: new Int32Array(3),
+    hue: 0,                       // Q8 of 1536
+    pA: 0, pB: 0, pC: 0, pD: 0, pE: 0, // slow drifts of the lamps and the fog, Q8 of a 1024-step turn
+    fog: 280,
+    lampL: new Int32Array(3), lampR: new Int32Array(3), lxL: 16, lxR: 47,
     CX: new Int32Array(W * 3),
     // knobs, as the tick reads them
     aim: 128, nv: 2, wk3: 256, sh: 256,
@@ -213,14 +213,14 @@ function newMode(s) {
   let m;
   do {
     const r = rn(s, 100);
-    m = r < 34 ? 0 : r < 56 ? 1 : r < 78 ? 2 : r < 92 ? 3 : 4;
+    m = r < 38 ? 0 : r < 62 ? 1 : r < 86 ? 2 : 3;
   } while (m === s.lastMode);
   s.lastMode = m;
   s.mode = m;
-  s.modeLeft = m === 0 ? 750 + rn(s, 600) : m === 1 ? 480 + rn(s, 360) : m === 2 ? 390 + rn(s, 300) : m === 3 ? 180 + rn(s, 210) : 420 + rn(s, 300);
+  s.modeLeft = m === 0 ? 750 + rn(s, 600) : m === 1 ? 480 + rn(s, 360) : m === 2 ? 390 + rn(s, 300) : 420 + rn(s, 300);
   s.item = 0;
   s.gap = 8 + rn(s, 20);
-  if (m === 4) {
+  if (m === 3) {
     // the deluge: the whole bar opens, then pictures are cut out of the sheet
     s.item = 3;
     s.itemT = 0;
@@ -234,14 +234,14 @@ function newFigure(s, neg) {
   s.itemT = 0;
   s.neg = neg;
   s.kind = rn(s, 12);
-  s.fh = 22 + rn(s, 34);
+  s.fh = 28 + rn(s, 34);
   const pair = !neg && rn(s, 5) === 0;
   if (pair) {
     s.fw = 20 + rn(s, 10);
     s.cx = 2 + (s.fw >> 1) + rn(s, 4);
     s.cx2 = W - 2 - (s.fw >> 1) - rn(s, 4);
   } else {
-    s.fw = 22 + rn(s, 40);
+    s.fw = 30 + rn(s, 34);
     const room = W - 2 - s.fw;
     s.cx = 1 + (s.fw >> 1) + (room > 0 ? rn(s, room + 1) : 0);
     s.cx2 = -1;
@@ -288,11 +288,10 @@ function valves(s) {
   if (s.item === 0) {
     if (s.gap > 0) s.gap--;
     else if (s.mode === 0) newFigure(s, 0);
-    else if (s.mode === 1 || s.mode === 4) newFigure(s, 1);
     else if (s.mode === 2) newSweep(s);
-    else s.gap = 30;
+    else newFigure(s, 1);
   }
-  const stray = s.mode === 3 ? 90 : 520;
+  const stray = 520;
   for (let x = off; x < W; x += sp) {
     let on = 0;
     if (s.item === 1) {
@@ -338,7 +337,7 @@ function valves(s) {
     if (s.itemT >= s.itemJ) {
       const was = s.item;
       s.item = 0;
-      s.gap = was === 3 ? 0 : s.mode === 1 || s.mode === 4 ? 14 + rn(s, 30) : 10 + rn(s, 34);
+      s.gap = was === 3 ? 0 : s.mode === 1 || s.mode === 3 ? 6 + rn(s, 16) : 3 + rn(s, 14);
     }
   }
 }
@@ -404,39 +403,47 @@ function step(s) {
     foam[x] = (f * 232) >> 8;
     mist[x] = (m * 250) >> 8;
   }
-  // the lamps change colour every minute or two, fading over 8 s
-  if (s.palT < 256) s.palT += 1;
-  if (--s.palLeft <= 0) {
-    s.palFrom = s.pal;
-    let p;
-    do p = rn(s, PAL.length); while (p === s.pal);
-    s.pal = p;
-    s.palT = 0;
-    s.palLeft = 1500 + rn(s, 1800);
-  }
+  // the lamps' hue turns, and they drift on their own slow periods: places 73 s and 89 s,
+  // the gap between their hues 97 s, saturation 131 s, the fog 200 s
+  s.hue = (s.hue + HUE_RATE) % (1536 << 8);
+  s.pA = (s.pA + 120) & 262143;
+  s.pB = (s.pB + 98) & 262143;
+  s.pC = (s.pC + 90) & 262143;
+  s.pD = (s.pD + 67) & 262143;
+  s.pE = (s.pE + 44) & 262143;
+  s.fog = 280 + ((SIN[s.pE >> 8] * 200) >> 14);
 }
 
 function lamps(s) {
-  const A = PAL[s.palFrom], B = PAL[s.pal], t = s.palT;
-  const a = [0, 0, 0], b = [0, 0, 0];
-  hsv(A[0], A[2], 255, a, 0);
-  hsv(B[0], B[2], 255, b, 0);
-  for (let c = 0; c < 3; c++) s.lampL[c] = a[c] + (((b[c] - a[c]) * t) >> 8);
-  hsv(A[1], A[2], 255, a, 0);
-  hsv(B[1], B[2], 255, b, 0);
-  for (let c = 0; c < 3; c++) s.lampR[c] = a[c] + (((b[c] - a[c]) * t) >> 8);
+  const a = [0, 0, 0];
+  const hL = s.hue >> 8;
+  const off = 520 + ((SIN[s.pC >> 8] * 300) >> 14);
+  const sat = 200 + ((SIN[s.pD >> 8] * 30) >> 14);
+  hsv(hL, sat, 255, a, 0);
+  for (let c = 0; c < 3; c++) s.lampL[c] = a[c];
+  hsv(hL + off, sat, 255, a, 0);
+  for (let c = 0; c < 3; c++) s.lampR[c] = a[c];
+  // the two lamps wander along the basin floor; each column takes the colour of the nearer one
+  s.lxL = 16 + ((SIN[s.pA >> 8] * 10) >> 14);
+  s.lxR = 47 + ((SIN[s.pB >> 8] * 10) >> 14);
+  const span = s.lxR - s.lxL;
   for (let x = 0; x < W; x++) {
-    for (let c = 0; c < 3; c++) s.CX[x * 3 + c] = s.lampL[c] + (((s.lampR[c] - s.lampL[c]) * x) / 63 | 0);
+    let u = (((x - s.lxL) * 256) / span) | 0;
+    u = u < 0 ? 0 : u > 256 ? 256 : u;
+    for (let c = 0; c < 3; c++) s.CX[x * 3 + c] = s.lampL[c] + (((s.lampR[c] - s.lampL[c]) * u) >> 8);
   }
 }
 
 function first(s) {
   s.rs = (rnd32() | 1) >>> 0;
   s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
-  s.pal = rn(s, PAL.length);
-  s.palFrom = s.pal;
-  s.palLeft = 900 + rn(s, 900);
   s.nextStuck = 900 + rn(s, 1800);
+  s.hue = rn(s, 1536) << 8;
+  s.pA = rn(s, 1024) << 8;
+  s.pB = rn(s, 1024) << 8;
+  s.pC = rn(s, 1024) << 8;
+  s.pD = rn(s, 1024) << 8;
+  s.pE = rn(s, 1024) << 8;
   s.mode = 0;
   s.lastMode = 0;
   s.modeLeft = 600 + rn(s, 400);
@@ -560,12 +567,12 @@ export function draw(display, params) {
   }
   // the lamps' light thrown up into the air, and the mist over the basin
   for (let y = GLOW_TOP; y < YB; y++) {
-    const g = GL[y - GLOW_TOP];
+    const g = (GL[y - GLOW_TOP] * s.fog) >> 8;
     const i = YB - 1 - y;
     for (let x = 0; x < W; x++) {
       let l = g;
       if (i < MIST_TOP) {
-        let m = (s.mist[x] * MF[i]) >> 9;
+        let m = (((s.mist[x] * MF[i]) >> 9) * s.fog) >> 8;
         m = m > 48 ? 48 + ((m - 48) >> 2) : m;
         l += m;
       }
@@ -583,7 +590,7 @@ export function draw(display, params) {
       else if (dep === 1) l = 40 + (fo >> 2);
       else {
         // two lamps near the floor of the basin, at a quarter and three quarters across
-        const dl = x - 16, dr = x - 47;
+        const dl = x - s.lxL, dr = x - s.lxR;
         const sp = 4 + ((H - y) >> 1);
         const gl = 220 - (((dl * dl) << 4) / (sp * sp) | 0);
         const gr = 220 - (((dr * dr) << 4) / (sp * sp) | 0);

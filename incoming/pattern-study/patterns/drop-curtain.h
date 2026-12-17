@@ -46,11 +46,7 @@ constexpr int32_t SP[5] = {8, 4, 3, 2, 1};
 constexpr int32_t JW[5] = {3, 2, 2, 1, 1};
 constexpr int MIST_TOP = 18;
 constexpr int GLOW_TOP = 50;
-constexpr int NPAL = 8;
-constexpr int32_t PAL[NPAL][3] = {
-    {128, 800, 230}, {1300, 820, 220}, {40, 1060, 225}, {560, 1220, 210},
-    {200, 620, 200}, {900, 1400, 215}, {330, 1000, 220}, {1180, 140, 220},
-};
+constexpr int32_t HUE_RATE = 50;
 
 // knobs, opening where the Lab opens them
 float aimK = 0.0f;
@@ -87,7 +83,10 @@ static int32_t kind = 0, neg = 0, cx = 0, cx2 = -1, fw = 32, fh = 32, invW = 0, 
 static int32_t nd = 0, dp[3], dv[3], dw = 3, wk = 0, wt = 0, wth = 0;
 static int32_t stuckX = -1, stuckOpen = 0, stuckLeft = 0, nextStuck = 0;
 // the lamps
-static int32_t pal = 0, palFrom = 0, palT = 256, palLeft = 0;
+static int32_t hue = 0;
+static int32_t pA = 0, pB = 0, pC = 0, pD = 0, pE = 0;
+static int32_t fog = 280;
+static int32_t lxL = 16, lxR = 47;
 // knobs, as the tick reads them
 static int32_t aim = 128, nv = 2, wk3 = 256, sh = 256;
 
@@ -211,18 +210,17 @@ static void newMode() {
   int32_t m;
   do {
     const int32_t r = rn(100);
-    m = r < 34 ? 0 : r < 56 ? 1 : r < 78 ? 2 : r < 92 ? 3 : 4;
+    m = r < 38 ? 0 : r < 62 ? 1 : r < 86 ? 2 : 3;
   } while (m == lastMode);
   lastMode = m;
   mode = m;
   if (m == 0) modeLeft = 750 + rn(600);
   else if (m == 1) modeLeft = 480 + rn(360);
   else if (m == 2) modeLeft = 390 + rn(300);
-  else if (m == 3) modeLeft = 180 + rn(210);
   else modeLeft = 420 + rn(300);
   item = 0;
   gap = 8 + rn(20);
-  if (m == 4) {
+  if (m == 3) {
     item = 3;
     itemT = 0;
     itemJ = 36 + rn(18);
@@ -234,14 +232,14 @@ static void newFigure(int32_t ng) {
   itemT = 0;
   neg = ng;
   kind = rn(12);
-  fh = 22 + rn(34);
+  fh = 28 + rn(34);
   const bool pair = !ng && rn(5) == 0;
   if (pair) {
     fw = 20 + rn(10);
     cx = 2 + (fw >> 1) + rn(4);
     cx2 = W - 2 - (fw >> 1) - rn(4);
   } else {
-    fw = 22 + rn(40);
+    fw = 30 + rn(34);
     const int32_t room = W - 2 - fw;
     cx = 1 + (fw >> 1) + (room > 0 ? rn(room + 1) : 0);
     cx2 = -1;
@@ -285,11 +283,10 @@ static void valves() {
   if (item == 0) {
     if (gap > 0) gap--;
     else if (mode == 0) newFigure(0);
-    else if (mode == 1 || mode == 4) newFigure(1);
     else if (mode == 2) newSweep();
-    else gap = 30;
+    else newFigure(1);
   }
-  const int32_t stray = mode == 3 ? 90 : 520;
+  const int32_t stray = 520;
   for (int32_t x = off; x < W; x += sp) {
     int32_t on = 0;
     if (item == 1) {
@@ -334,7 +331,7 @@ static void valves() {
     if (itemT >= itemJ) {
       const int32_t was = item;
       item = 0;
-      gap = was == 3 ? 0 : (mode == 1 || mode == 4) ? 14 + rn(30) : 10 + rn(34);
+      gap = was == 3 ? 0 : (mode == 1 || mode == 3) ? 6 + rn(16) : 3 + rn(14);
     }
   }
 }
@@ -393,36 +390,44 @@ static void step() {
     foam[x] = (f * 232) >> 8;
     mist[x] = (m * 250) >> 8;
   }
-  if (palT < 256) palT += 1;
-  if (--palLeft <= 0) {
-    palFrom = pal;
-    int32_t p;
-    do p = rn(NPAL); while (p == pal);
-    pal = p;
-    palT = 0;
-    palLeft = 1500 + rn(1800);
-  }
+  hue = (hue + HUE_RATE) % (1536 << 8);
+  pA = (pA + 120) & 262143;
+  pB = (pB + 98) & 262143;
+  pC = (pC + 90) & 262143;
+  pD = (pD + 67) & 262143;
+  pE = (pE + 44) & 262143;
+  fog = 280 + (((int32_t)SIN[pE >> 8] * 200) >> 14);
 }
 
 static void lamps() {
-  int32_t a[3], b[3];
-  hsv(PAL[palFrom][0], PAL[palFrom][2], 255, a);
-  hsv(PAL[pal][0], PAL[pal][2], 255, b);
-  for (int c = 0; c < 3; c++) lampL[c] = a[c] + (((b[c] - a[c]) * palT) >> 8);
-  hsv(PAL[palFrom][1], PAL[palFrom][2], 255, a);
-  hsv(PAL[pal][1], PAL[pal][2], 255, b);
-  for (int c = 0; c < 3; c++) lampR[c] = a[c] + (((b[c] - a[c]) * palT) >> 8);
-  for (int x = 0; x < W; x++)
-    for (int c = 0; c < 3; c++) CX[x * 3 + c] = lampL[c] + ((lampR[c] - lampL[c]) * x) / 63;
+  int32_t a[3];
+  const int32_t hL = hue >> 8;
+  const int32_t off = 520 + (((int32_t)SIN[pC >> 8] * 300) >> 14);
+  const int32_t sat = 200 + (((int32_t)SIN[pD >> 8] * 30) >> 14);
+  hsv(hL, sat, 255, a);
+  for (int c = 0; c < 3; c++) lampL[c] = a[c];
+  hsv(hL + off, sat, 255, a);
+  for (int c = 0; c < 3; c++) lampR[c] = a[c];
+  lxL = 16 + (((int32_t)SIN[pA >> 8] * 10) >> 14);
+  lxR = 47 + (((int32_t)SIN[pB >> 8] * 10) >> 14);
+  const int32_t span = lxR - lxL;
+  for (int x = 0; x < W; x++) {
+    int32_t u = ((x - lxL) * 256) / span;
+    u = u < 0 ? 0 : u > 256 ? 256 : u;
+    for (int c = 0; c < 3; c++) CX[x * 3 + c] = lampL[c] + (((lampR[c] - lampL[c]) * u) >> 8);
+  }
 }
 
 static void first() {
   rs = rnd32() | 1u;
   rs = rs ^ (rnd32() & 0xffff0000u);
-  pal = rn(NPAL);
-  palFrom = pal;
-  palLeft = 900 + rn(900);
   nextStuck = 900 + rn(1800);
+  hue = rn(1536) << 8;
+  pA = rn(1024) << 8;
+  pB = rn(1024) << 8;
+  pC = rn(1024) << 8;
+  pD = rn(1024) << 8;
+  pE = rn(1024) << 8;
   mode = 0;
   lastMode = 0;
   modeLeft = 600 + rn(400);
@@ -439,7 +444,10 @@ static void reset() {
   nd = 0; dw = 3; wk = 0; wt = 0; wth = 0;
   for (int i = 0; i < 3; i++) dp[i] = dv[i] = 0;
   stuckX = -1; stuckOpen = 0; stuckLeft = 0; nextStuck = 0;
-  pal = 0; palFrom = 0; palT = 256; palLeft = 0;
+  hue = 0;
+  pA = pB = pC = pD = pE = 0;
+  fog = 280;
+  lxL = 16; lxR = 47;
   memset(openV, 0, sizeof(openV));
   for (int i = 0; i < NA; i++) F[i] = 0;
   for (int i = 0; i <= NA; i++) DR[i] = 0;
@@ -561,12 +569,12 @@ void draw() {
     }
   }
   for (int32_t y = GLOW_TOP; y < YB; y++) {
-    const int32_t g = GL[y - GLOW_TOP];
+    const int32_t g = (GL[y - GLOW_TOP] * fog) >> 8;
     const int32_t i = YB - 1 - y;
     for (int32_t x = 0; x < W; x++) {
       int32_t l = g;
       if (i < MIST_TOP) {
-        int32_t m = (mist[x] * MF[i]) >> 9;
+        int32_t m = (((mist[x] * MF[i]) >> 9) * fog) >> 8;
         m = m > 48 ? 48 + ((m - 48) >> 2) : m;
         l += m;
       }
@@ -582,7 +590,7 @@ void draw() {
       if (dep == 0) l = 70 + (fo >> 1);
       else if (dep == 1) l = 40 + (fo >> 2);
       else {
-        const int32_t dl = x - 16, dr = x - 47;
+        const int32_t dl = x - lxL, dr = x - lxR;
         const int32_t sp = 4 + ((H - y) >> 1);
         const int32_t gl = 220 - ((dl * dl) << 4) / (sp * sp);
         const int32_t gr = 220 - ((dr * dr) << 4) / (sp * sp);
