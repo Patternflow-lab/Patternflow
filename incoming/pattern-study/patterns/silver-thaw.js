@@ -1123,9 +1123,9 @@ export function draw(display, params) {
   }
   const BG = s.BG, IC = s.IC;
   const wl = (s.el * 14) >> 8;
-  const woodR = ((10 + wl) * sun + 26 * wet) >> 8;
-  const woodG = ((8 + wl) * sun + 24 * wet) >> 8;
-  const woodB = ((10 + wl) * sun + 28 * wet) >> 8;
+  const woodR = ((10 + wl) * sun + 10 * wet) >> 8;
+  const woodG = ((8 + wl) * sun + 9 * wet) >> 8;
+  const woodB = ((10 + wl) * sun + 12 * wet) >> 8;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x;

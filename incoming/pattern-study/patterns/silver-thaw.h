@@ -1184,9 +1184,9 @@ void draw() {
   const uint8_t* BG = g->BG;
   const uint8_t* IC = g->IC;
   const int32_t wl = (el * 14) >> 8;
-  woodR = ((10 + wl) * sun + 26 * wet) >> 8;
-  woodG = ((8 + wl) * sun + 24 * wet) >> 8;
-  woodB = ((10 + wl) * sun + 28 * wet) >> 8;
+  woodR = ((10 + wl) * sun + 10 * wet) >> 8;
+  woodG = ((8 + wl) * sun + 9 * wet) >> 8;
+  woodB = ((10 + wl) * sun + 12 * wet) >> 8;
   for (int32_t y = 0; y < H; y++) {
     // the row in runs: sky where no limb row reached, the blend where one did
     uint32_t m = (uint32_t)g->rm0[y] | g->rm1[y] | g->rmB[y];
