@@ -572,7 +572,7 @@ static void segment(int32_t t, int32_t i, int32_t R) {
   }
   for (int32_t y = by0; y <= by1; y++, aL += aS, bL += bS) {
     const int32_t qy = (y << 8) + 128 - y0;
-    const int32_t hl = back ? (HL[y] * 151) >> 8 : HL[y];
+    const int32_t hl = back ? (HL[y] * 176) >> 8 : HL[y];
     const int32_t sa0 = qa * ux + qy * uy, ss0 = qy * ux - qa * uy;
     int32_t k0 = 0, k1 = kn;
     if (ax != 0) {

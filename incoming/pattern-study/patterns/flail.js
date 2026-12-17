@@ -561,7 +561,7 @@ function segment(s, t, i, R) {
   }
   for (let y = by0; y <= by1; y++, aL += aS, bL += bS) {
     const qy = (y << 8) + 128 - y0;
-    const hl = back ? (HL[y] * 151) >> 8 : HL[y];
+    const hl = back ? (HL[y] * 176) >> 8 : HL[y];
     const sa0 = qa * ux + qy * uy, ss0 = qy * ux - qa * uy;
     let k0 = 0, k1 = kn;
     if (ax !== 0) {
