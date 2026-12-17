@@ -662,6 +662,12 @@ void draw() {
   blur(HR, rb);
   blur(HG, rb);
   blur(HB, rb);
+  for (int k = 0; k < HW * HH; k++) {
+    const int32_t r = HR[k] > 40000 ? 40000 : HR[k], g = HG[k] > 40000 ? 40000 : HG[k], b = HB[k] > 40000 ? 40000 : HB[k];
+    HR[k] = (r * r) / (r + 20);
+    HG[k] = (g * g) / (g + 20);
+    HB[k] = (b * b) / (b + 20);
+  }
 
   for (int y = 0, p = 0; y < H; y++) {
     const int32_t pos = y * 64 - 96;
@@ -721,9 +727,9 @@ void draw() {
           if (at < 255) {
             const int32_t* dj = DYE[col[j]];
             const int32_t rim = (lum * (256 - PU[p])) >> 8;
-            int32_t tr = er + ((ar * 3) >> 2) + ((dj[0] * lum) >> 10) + rim;
-            int32_t tg = eg + ((ag2 * 3) >> 2) + ((dj[1] * lum) >> 10) + rim;
-            int32_t tb = eb + ((ab * 3) >> 2) + ((dj[2] * lum) >> 10) + rim;
+            int32_t tr = er + (ar >> 1) + ((dj[0] * lum) >> 10) + rim;
+            int32_t tg = eg + (ag2 >> 1) + ((dj[1] * lum) >> 10) + rim;
+            int32_t tb = eb + (ab >> 1) + ((dj[2] * lum) >> 10) + rim;
             tr = tr > 255 ? 255 : tr;
             tg = tg > 255 ? 255 : tg;
             tb = tb > 255 ? 255 : tb;
@@ -745,9 +751,9 @@ void draw() {
         }
         const int32_t* dy = DYE[col[i]];
         const int32_t rim = (lum * (256 - PM[p])) >> 8;
-        int32_t tr = er + ((ar * 3) >> 2) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
-        int32_t tg = eg + ((ag2 * 3) >> 2) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
-        int32_t tb = eb + ((ab * 3) >> 2) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
+        int32_t tr = er + (ar >> 1) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
+        int32_t tg = eg + (ag2 >> 1) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
+        int32_t tb = eb + (ab >> 1) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
         tr = tr > 255 ? 255 : tr;
         tg = tg > 255 ? 255 : tg;
         tb = tb > 255 ? 255 : tb;

@@ -613,6 +613,13 @@ export function draw(display, params) {
   blur(HR, st.HT, rb);
   blur(HG, st.HT, rb);
   blur(HB, st.HT, rb);
+  // the floor's light falls off faster than the blur alone: faint spill far from a stick goes dark
+  for (let k = 0; k < HW * HH; k++) {
+    const r = HR[k] > 40000 ? 40000 : HR[k], g = HG[k] > 40000 ? 40000 : HG[k], b = HB[k] > 40000 ? 40000 : HB[k];
+    HR[k] = Math.floor((r * r) / (r + 20));
+    HG[k] = Math.floor((g * g) / (g + 20));
+    HB[k] = Math.floor((b * b) / (b + 20));
+  }
 
   for (let y = 0, p = 0; y < H; y++) {
     const pos = y * 64 - 96;
@@ -676,9 +683,9 @@ export function draw(display, params) {
           if (at < 255) {
             const dj = DYE[st.col[j]];
             const rim = (lum * (256 - PU[p])) >> 8;
-            let tr = er + ((ar * 3) >> 2) + ((dj[0] * lum) >> 10) + rim;
-            let tg = eg + ((ag2 * 3) >> 2) + ((dj[1] * lum) >> 10) + rim;
-            let tb = eb + ((ab * 3) >> 2) + ((dj[2] * lum) >> 10) + rim;
+            let tr = er + (ar >> 1) + ((dj[0] * lum) >> 10) + rim;
+            let tg = eg + (ag2 >> 1) + ((dj[1] * lum) >> 10) + rim;
+            let tb = eb + (ab >> 1) + ((dj[2] * lum) >> 10) + rim;
             tr = tr > 255 ? 255 : tr;
             tg = tg > 255 ? 255 : tg;
             tb = tb > 255 ? 255 : tb;
@@ -701,9 +708,9 @@ export function draw(display, params) {
         // the tube's curved sides catch it as a pale rim
         const dy = DYE[st.col[i]];
         const rim = (lum * (256 - PM[p])) >> 8;
-        let tr = er + ((ar * 3) >> 2) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
-        let tg = eg + ((ag2 * 3) >> 2) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
-        let tb = eb + ((ab * 3) >> 2) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
+        let tr = er + (ar >> 1) + ((dy[0] * lum) >> 10) + rim + ((ur * 140) >> 8);
+        let tg = eg + (ag2 >> 1) + ((dy[1] * lum) >> 10) + rim + ((ug * 140) >> 8);
+        let tb = eb + (ab >> 1) + ((dy[2] * lum) >> 10) + rim + ((ub * 140) >> 8);
         tr = tr > 255 ? 255 : tr;
         tg = tg > 255 ? 255 : tg;
         tb = tb > 255 ? 255 : tb;
