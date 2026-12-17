@@ -544,10 +544,22 @@ function glowStick(st, i, peak, ag) {
   const A = (ag * (256 - st.mx[i])) >> 8;
   const c = st.c[i], nzo = st.nzo[i], nb = i * 16;
   const dy = DYE[st.col[i]];
+  // where each front will stop, as step() works it out; a front still on its way carries a bright
+  // head, which fades over the last bin before it stops
+  let hL = 0, hR = 0;
+  if (ph === 1) {
+    const base = 32 + (((st.shake + 256) * 224) >> 9);
+    let fl = base + ((st.el[i] * 96) >> 8), fr = base + ((st.er[i] * 96) >> 8);
+    fl = (fl > 256 ? 256 : fl) * 32 - st.eL[i];
+    fr = (fr > 256 ? 256 : fr) * 32 - st.eR[i];
+    hL = fl < 0 ? 0 : fl > 256 ? 256 : fl;
+    hR = fr < 0 ? 0 : fr > 256 ? 256 : fr;
+  }
   for (let b = 0; b <= NC; b++) {
     const pos = b * 128;
     const dist = pos >= c ? pos - c : c - pos;
     const ext = pos >= c ? st.eR[i] : st.eL[i];
+    const hk = pos >= c ? hR : hL;
     const p = (b * 64 + nzo) & 4095;
     const k = p >> 8, f = p & 255;
     const n0 = st.nz[nb + k], n1 = st.nz[nb + ((k + 1) & 15)];
@@ -555,7 +567,11 @@ function glowStick(st, i, peak, ag) {
     let fr = ext - dist + (((nzv - 128) * A) >> 8);
     fr = fr < 0 ? 0 : fr > 384 ? 256 : (fr * 171) >> 8;
     const sv = 256 - ((A * nzv) >> 8);
-    const g = (((g0 * fr) >> 8) * sv) >> 8;
+    let g = (((g0 * fr) >> 8) * sv) >> 8;
+    if (hk > 0) {
+      const t = 384 - Math.abs(ext - dist - 256);
+      if (t > 0) g += (((g0 * ((t * 171) >> 8)) >> 8) * hk) >> 8;
+    }
     const wd = 896 - dist;
     const w = (wd > 0 ? (fa * wd) / 896 | 0 : 0) + (g > 220 ? g - 220 : 0);
     st.CR[base + b] = ((dy[0] * g) >> 8) + w;

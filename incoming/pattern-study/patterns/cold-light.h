@@ -599,10 +599,20 @@ static void glowStick(int i, int32_t peak, int32_t ag) {
   const int32_t A = (ag * (256 - mx[i])) >> 8;
   const int32_t c = sc[i], no = nzo[i], nb = i * 16;
   const int32_t* dy = DYE[col[i]];
+  int32_t hL = 0, hR = 0;
+  if (p_ == 1) {
+    const int32_t base = 32 + (((shake + 256) * 224) >> 9);
+    int32_t fl = base + ((el[i] * 96) >> 8), fr = base + ((er[i] * 96) >> 8);
+    fl = (fl > 256 ? 256 : fl) * 32 - eLs[i];
+    fr = (fr > 256 ? 256 : fr) * 32 - eRs[i];
+    hL = fl < 0 ? 0 : fl > 256 ? 256 : fl;
+    hR = fr < 0 ? 0 : fr > 256 ? 256 : fr;
+  }
   for (int b = 0; b <= NC; b++) {
     const int32_t pos = b * 128;
     const int32_t dist = pos >= c ? pos - c : c - pos;
     const int32_t ext = pos >= c ? eRs[i] : eLs[i];
+    const int32_t hk = pos >= c ? hR : hL;
     const int32_t p = (b * 64 + no) & 4095;
     const int32_t k = p >> 8, f = p & 255;
     const int32_t n0 = nz[nb + k], n1 = nz[nb + ((k + 1) & 15)];
@@ -610,7 +620,12 @@ static void glowStick(int i, int32_t peak, int32_t ag) {
     int32_t fr = ext - dist + (((nzv - 128) * A) >> 8);
     fr = fr < 0 ? 0 : fr > 384 ? 256 : (fr * 171) >> 8;
     const int32_t sv_ = 256 - ((A * nzv) >> 8);
-    const int32_t g = (((g0 * fr) >> 8) * sv_) >> 8;
+    int32_t g = (((g0 * fr) >> 8) * sv_) >> 8;
+    if (hk > 0) {
+      const int32_t hd = ext - dist - 256;
+      const int32_t t = 384 - (hd < 0 ? -hd : hd);
+      if (t > 0) g += (((g0 * ((t * 171) >> 8)) >> 8) * hk) >> 8;
+    }
     const int32_t wd = 896 - dist;
     const int32_t w = (wd > 0 ? (fa_ * wd) / 896 : 0) + (g > 220 ? g - 220 : 0);
     CR[base + b] = ((dy[0] * g) >> 8) + w;
