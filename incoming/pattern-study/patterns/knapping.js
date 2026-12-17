@@ -12,7 +12,7 @@
 // @knobs Hammer=-1..1, Method=0..4, Flaw=-1..1, Thin=-1..1
 //
 // Knob 1: Hammer. What strikes. At -1 a quartzite hammerstone: short, wide, deep flakes with a big bulb and strong ripples, and the platform crushes white. At 1 an antler billet: long, thin flakes that run far across the face and leave flat scars with faint ripples. Between, the knapper roughs out with stone and thins with antler.
-// Knob 2: Method. What is being made, in the order the old industries came: 0 a chopper, a few big blows off one end of a cobble; 1 a hand axe worked all round on both faces; 2 a Levallois core, prepared all round until one big flake takes off the whole face (the opening); 3 a blade core, long narrow blades struck down from the top one beside the next; 4 a leaf point, thinned and then pressure-flaked edge to middle in rows of fine parallel scars.
+// Knob 2: Method. What is being made, in the order the old industries came: 0 a chopper, a few big blows off one end of a cobble; 1 a hand axe worked all round on both faces; 2 a Levallois core, prepared all round until one big flake takes off the whole face (the opening); 3 a blade core, long narrow blades struck down from the top one beside the next; 4 a leaf point, the cortex taken off, thinned with the billet, then pressure-flaked edge to middle in rows of fine parallel scars.
 // Knob 3: Flaw. The stone. At -1 fine glassy flint: every flake runs out to a feather edge and nothing breaks. At 1 a coarse chert full of flaws: dull, mottled, with chalk pockets in it, flakes that hinge or step off short, and now and then a blow that snaps the piece.
 // Knob 4: Thin. How far the knapper goes. At -1 they stop early and the piece stays thick, with cortex left on it. At 1 they thin it until the edges glow through, and a thin piece breaks more often.
 //
@@ -27,8 +27,9 @@
 // stone above that surface comes off as one flake, so a flake follows the ridges the earlier ones
 // left. The flake flies off and lands on the pile below, the new scar flashes, and the knapper
 // works along the rim, turns the piece over to work the other face, abrades a platform now and
-// then with a few rubs of the hammer, and when the piece is done holds it in the light and lays
-// it aside for a new nodule.
+// then with a few rubs of the hammer. When the piece is done they lift it to the eye and turn the
+// glint across it, and it shrinks into the row of finished pieces along the bottom while the next
+// nodule slides in.
 
 const W = 64;
 const H = 128;
