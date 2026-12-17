@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Reach=-1..1, Hairs=0..4, Load=-1..1, Press=-1..1
 //
-// Knob 1: Reach. How far the brush travels before it lifts. At -1 it lifts all the time: short heavy bars set down like stones, a dip for every two or three. At the opening the hand makes one to three strokes, a sweep, a circle that does not quite close, a falling stroke with a dot beside it. At 1 it never lifts: one line looping down the paper on a single dip until the last hairs scratch.
+// Knob 1: Reach. How far the brush travels before it lifts. At -1 it lifts all the time: short heavy bars set down like stones, a dip for every two or three. At the opening it writes characters that belong to no script, three to seven strokes each on one dip, and now and then a circle that does not quite close or a single sweep. At 1 it never lifts: one line looping down the paper on a single dip until the last hairs scratch.
 // Knob 2: Hairs. The brush: 5 clumps of hair about 4 LEDs across when pressed, 7, 10 at the opening, 14, or 19 clumps nearly 20 LEDs across.
 // Knob 3: Load. How much ink a dip takes up. At -1 a nearly dry brush that streaks from the first touch. At 1 a brush so full that strokes go on solid and soak into the paper where the hand stops.
 // Knob 4: Press. How hard the hand bears down. At -1 the tip alone, a thin line. At 1 the brush splays to its full width and the clumps part.
 //
-// The paper. A long sheet hangs on the panel and is pulled up a little before each gesture, so
+// The paper. A long sheet hangs on the panel and is pulled up as the hand writes down it, so
 // what was written climbs away and fresh paper comes in at the bottom. Its tooth, a mottle four
 // LEDs across and a finer grain, is made from the row's own number, so every row of the sheet is
 // its own.
@@ -30,9 +30,11 @@
 // a slow pull. Pressing harder spreads the clumps across the stroke; lifting brings them to the
 // tip.
 //
-// The hand. It writes one gesture at a time at the foot of the sheet: a stroke or a few, then a
-// rest, then the sheet is pulled up and it writes the next. It dips before most gestures, and
-// before a stroke when the brush is nearly spent. Now and then it takes pale ink instead of dark.
+// The hand. It writes one gesture at a time just below the last: a character of no script made
+// of a few parts, a circle or a sweep, and then it rests. Before a gesture the sheet is pulled up
+// until the gesture's top is in the lower part of the panel, and while the brush goes on down
+// the sheet follows it. The hand dips before most gestures and whenever the brush is spent, now
+// deeper and now shallower, and now and then into pale ink instead of dark.
 //
 // The device twin, flying-white.h, draws the same frames: every number is an integer, the sine
 // table is built from integers, the clock counts 60 ticks a second and the one random generator
@@ -45,7 +47,7 @@ const MAXC = 20; // clumps of hair at most
 const MAXP = 240; // points on a stroke's path at most
 const MAXS = 8; // strokes in a gesture at most
 const SPW = 12; // numbers that describe a stroke
-const WARM = 960; // ticks run before the first frame
+const WARM = 2400; // ticks run at most before the first frame
 const NCL = [5, 7, 10, 14, 19]; // clumps, by Hairs
 const WMX = [1280, 2048, 2816, 3840, 5120]; // the brush's width pressed down, 1/256 LED
 const WMN = [192, 256, 320, 384, 448]; // and at the tip
@@ -124,7 +126,7 @@ function newState() {
     init: 0, acc: 0, T: 0, rs: 1,
     reach: 0, ni: 2, lq: 0, pq: 0, nc: 10, wmx: 2560, wmn: 320, l0: 4096, pk: 256,
     INK: new Uint8Array(RW * W), TO: new Uint8Array(RW * W),
-    top: 0, gen: 0, inkBot: 0,
+    top: 0, gen: 0, inkBot: 0, by: 0, low: 0, ng: 0,
     ph: P_WAIT, wait: 0, p0: 0, pd: 0, pt: 0, pdur: 1,
     // the gesture
     gn: 0, gi: 0, gy: 0, gh: 0, gk: 0, SP: new Int32Array(MAXS * SPW),
@@ -155,8 +157,9 @@ function genRow(s, r) {
   }
 }
 
+// rows are made a little below the panel too, for a brush that runs past its foot
 function fillRows(s) {
-  while (s.gen < s.top + H) genRow(s, s.gen++);
+  while (s.gen < s.top + H + 24) genRow(s, s.gen++);
 }
 
 // ---- the brush ----
@@ -165,9 +168,11 @@ function dip(s) {
   const nc = s.nc;
   s.dips++;
   const r = rndi(s, 100);
-  const pale = r < 13; // now and then pale ink, thinned with water so it goes further
+  const pale = r < 22; // now and then pale ink, thinned with water so it goes further
   s.conc = pale ? 104 : 256;
-  const l0 = pale ? (s.l0 * 360) >> 8 : s.l0;
+  // and the brush goes in deeper or shallower each time
+  const deep = 184 + rndi(s, 176);
+  const l0 = ((pale ? (s.l0 * 360) >> 8 : s.l0) * deep) >> 8;
   for (let j = 0; j < nc; j++) {
     // the clumps sit evenly across the brush, each a little off its place
     const base = (((2 * j + 1) * 256) / nc | 0) - 256;
@@ -179,23 +184,27 @@ function dip(s) {
   }
 }
 
+// spent when the clumps hold on average less than the tooth of middling paper takes from a slow
+// brush, so a stroke would leave little but scratches
+const SPENT = 1700;
 function spent(s) {
   let sum = 0;
   for (let j = 0; j < s.nc; j++) sum += s.CL[j] > 0 ? s.CL[j] : 0;
-  return ((sum / s.nc) | 0) < (s.l0 >> 2);
+  return ((sum / s.nc) | 0) < SPENT;
 }
 
-// ink into the four LEDs round a point in 1/256 LED
+// ink into the four LEDs round a point in 1/256 LED, y down the sheet from its first row
 function splat(s, x, y, a) {
   if (a <= 0) return;
   const ix = x >> 8, iy = y >> 8, fx = x & 255, fy = y & 255;
+  const lo = s.gen - RW;
   for (let k = 0; k < 4; k++) {
     const px = ix + (k & 1), py = iy + (k >> 1);
-    if (px < 0 || px >= W || py < 0 || py >= H) continue;
+    if (px < 0 || px >= W || py < lo || py >= s.gen) continue;
     const wx = k & 1 ? fx : 256 - fx, wy = k >> 1 ? fy : 256 - fy;
     const add = (a * ((wx * wy) >> 8)) >> 8;
     if (add <= 0) continue;
-    const o = ((s.top + py) & (RW - 1)) * W + px;
+    const o = (py & (RW - 1)) * W + px;
     const v = s.INK[o] + add;
     s.INK[o] = v > 255 ? 255 : v;
   }
@@ -224,7 +233,7 @@ function lay(s, x, y, tx, ty, p, v, fr) {
     const h0 = hash32((s.CS[j] + id) >>> 0) & 255, h1 = hash32((s.CS[j] + id + 1) >>> 0) & 255;
     const n1 = h0 + (((h1 - h0) * f) / 640 | 0);
     const px = cx >> 8, py = cy >> 8;
-    const m = px >= 0 && px < W && py >= 0 && py < H ? s.TO[((s.top + py) & (RW - 1)) * W + px] : 128;
+    const m = px >= 0 && px < W && py >= s.gen - RW && py < s.gen ? s.TO[(py & (RW - 1)) * W + px] : 128;
     const g = (n1 * 5 + m * 3) >> 3;
     const thr = 500 + ((g * 2400) >> 8) + sp;
     if (L <= thr) {
@@ -289,8 +298,10 @@ function envV(e, f) {
 }
 
 const VB = 210; // the hand's pace, 1/256 LED a tick
+const YTOP = 98; // the highest a gesture starts on the panel, so what is above stays in view
+const FOLLOW = H - 22; // below this the sheet is pulled up after the brush
 
-// the stroke's path from its description, every 2 LEDs or so, in 1/256 LED on the panel
+// the stroke's path from its description, every 2 LEDs or so, in 1/256 LED on the sheet
 function build(s, k) {
   const sp = s.SP, o = k * SPW;
   const kind = sp[o], env = sp[o + 1], pace = sp[o + 2];
@@ -340,7 +351,7 @@ function build(s, k) {
     // a turn is 65536; it goes down pitch a turn, so it takes (hh*16 - 2r)/pitch turns
     let turns256 = (((hh * 16 - 2 * r0) * 256) / pitch) | 0;
     if (turns256 < 256) turns256 = 256;
-    let m = (turns256 * 14) >> 8;
+    let m = (turns256 * 20) >> 8;
     if (m > MAXP - 1) m = MAXP - 1;
     for (let i = 0; i <= m; i++) {
       const t = ((i * 256) / m) | 0;
@@ -368,6 +379,11 @@ function build(s, k) {
     const a = i > 0 ? i - 1 : 0, b = i < n - 1 ? i : n - 2;
     s.TX[i] = (s.GX[a] + s.GX[b]) >> 1;
     s.TY[i] = (s.GY[a] + s.GY[b]) >> 1;
+  }
+  // how far down the sheet it reaches, with the brush's half width
+  for (let i = 0; i < n; i++) {
+    const b = (s.PY[i] >> 8) + (s.wmx >> 9) + 2;
+    if (b > s.low) s.low = b;
   }
   s.pn = n;
   s.pi = 0;
@@ -403,6 +419,7 @@ function stroke(s) {
     const p = s.PP[pi] + (((s.PP[pi + 1] - s.PP[pi]) * pf) / sl | 0);
     const tx = s.TX[pi] + (((s.TX[pi + 1] - s.TX[pi]) * pf) / sl | 0);
     const ty = s.TY[pi] + (((s.TY[pi + 1] - s.TY[pi]) * pf) / sl | 0);
+    s.by = y >> 8;
     lay(s, x, y, tx, ty, p, v, ((pi * 256 + ((pf * 256) / sl | 0)) / (s.pn - 1)) | 0);
   }
   return false;
@@ -442,81 +459,205 @@ function planBars(s) {
   return hg;
 }
 
+// a stroke from (ax, ay) to (bx, by) in LEDs from the gesture's top, bowed by (ox, oy) in 1/16 LED
+function seg(s, k, env, pace, ax, ay, bx, by, ox, oy) {
+  const dx = bx - ax, dy = by - ay;
+  spec(s, k, KB, env, pace, ax * 16, ay * 16, ax * 16 + ((dx * 16) / 3 | 0) + ox, ay * 16 + ((dy * 16) / 3 | 0) + oy, ax * 16 + ((dx * 32) / 3 | 0) + ox, ay * 16 + ((dy * 32) / 3 | 0) + oy, bx * 16, by * 16);
+}
+function dotAt(s, k, x, y, side) {
+  const dx = x < 6 ? 6 : x > 58 ? 58 : x;
+  spec(s, k, KB, E_DOT, 256, dx * 16, y * 16, dx * 16 + 16 * side, y * 16 + 24, dx * 16 + 24 * side, y * 16 + 48, dx * 16 + 16 * side, y * 16 + 80);
+}
+
+// strokes are added to the gesture one after another, up to MAXS
+function add(s, env, pace, ax, ay, bx, by, ox, oy) {
+  if (s.gn >= MAXS) return;
+  seg(s, s.gn, env, pace, ax, ay, bx, by, ox, oy);
+  s.gn++;
+}
+function addDot(s, x, y, side) {
+  if (s.gn >= MAXS) return;
+  dotAt(s, s.gn, x, y, side);
+  s.gn++;
+}
+// across and down in one stroke, round a corner
+function addTurn(s, ax, ay, cx, cy, bx, by) {
+  if (s.gn >= MAXS) return;
+  spec(s, s.gn, KB, E_BLUNT, 256, ax * 16, ay * 16, cx * 16, cy * 16, cx * 16, cy * 16, bx * 16, by * 16);
+  s.gn++;
+}
+
+// the parts a character is made of, each in a box in LEDs from the gesture's top
+// strokes across, one down through them, and the strokes that fall away to either side
+function partCross(s, x0, y0, x1, y1) {
+  const w = x1 - x0, h = y1 - y0;
+  const nh = 1 + rndi(s, 3);
+  const vx = x0 + (w >> 2) + rndi(s, (w >> 1) + 1);
+  const vert = rndi(s, 100) < 75;
+  const fall = rndi(s, 4); // none, to the left, to the right, both
+  const low = fall ? y0 + ((h * 3) / 5 | 0) : y1 - 6;
+  for (let i = 0; i < nh; i++) {
+    const yy = nh === 1 ? y0 + 2 + rndi(s, (h >> 2) + 1) : y0 + 2 + (((low - y0 - 2) * i) / (nh - 1) | 0);
+    const inset = rndi(s, (w >> 3) + 2);
+    const rise = 1 + rndi(s, 3);
+    const env = rndi(s, 2) ? E_BLUNT : E_TAPER;
+    const bow = 16 + rndi(s, 24);
+    add(s, env, 256, x0 + inset, yy + 1, x1 - inset, yy - rise, 0, -bow);
+    if (i === 0 && vert) {
+      const bot = fall ? y0 + ((h * 4) / 5 | 0) : y1 - 2;
+      const env2 = rndi(s, 2) ? E_NEEDLE : E_BLUNT;
+      const lean = rndi(s, 3) - 1;
+      const bw = rndi(s, 25) - 12;
+      add(s, env2, 256, vx, yy - 3, vx + lean, bot, bw, 0);
+      // now and then it kicks up at the foot
+      if (rndi(s, 100) < 30) add(s, E_NEEDLE, 300, vx + lean, bot, vx + lean - 6, bot - 5, 0, 8);
+    }
+  }
+  if (fall === 1 || fall === 3) {
+    const lb = 24 + rndi(s, 24);
+    add(s, E_TAPER, 256, vx - 1, low + 3, x0, y1 - 2, lb, -8);
+  }
+  if (fall >= 2) {
+    const rb = 16 + rndi(s, 24);
+    add(s, E_SWELL, 256, vx + 1, low + (fall === 3 ? 5 : 3), x1, y1 - 3, -rb, -16);
+  }
+}
+// a frame: the left side down, the top across and down the right, a stroke inside, the foot
+function partBox(s, x0, y0, x1, y1) {
+  const yt = y0 + 2 + rndi(s, 4);
+  const yb = y1 - 2 - rndi(s, 4);
+  const xl = x0 + 2 + rndi(s, 3);
+  const xr = x1 - 2 - rndi(s, 3);
+  const bw = rndi(s, 13) - 6;
+  add(s, E_BLUNT, 256, xl, yt, xl + 1, yb, bw, 0);
+  addTurn(s, xl, yt - 1, xr, yt - 2, xr - 1, yb);
+  if (rndi(s, 100) < 50) add(s, E_TAPER, 256, xl + 2, (yt + yb) >> 1, xr - 2, ((yt + yb) >> 1) - 1, 0, -12);
+  add(s, E_BLUNT, 256, xl + 1, yb, xr - 1, yb - 1, 0, -8);
+}
+// two strokes falling apart from the top, and now and then one across them
+function partFalls(s, x0, y0, x1, y1) {
+  const w = x1 - x0, h = y1 - y0;
+  const tx = x0 + (w >> 1) + rndi(s, 7) - 3;
+  const lb = 24 + rndi(s, 24);
+  add(s, E_TAPER, 256, tx + 2, y0 + 2, x0 + 1, y1 - 2, lb, -4);
+  const my = y0 + (h >> 2) + rndi(s, (h >> 2) + 1);
+  const rb = 16 + rndi(s, 24);
+  add(s, E_SWELL, 256, tx - 1, my, x1 - 1, y1 - 3, -rb, -16);
+  if (rndi(s, 100) < 40) {
+    const yy = y0 + ((h * 2) / 5 | 0);
+    add(s, E_TAPER, 256, x0 + (w >> 3), yy, x1 - (w >> 3), yy - 2, 0, -16);
+  }
+}
+// dots down a narrow column, the last one now and then flicked up to the right
+function partDots(s, x0, y0, x1, y1) {
+  const h = y1 - y0;
+  const n = 2 + rndi(s, 2);
+  const xc = (x0 + x1) >> 1;
+  for (let k = 0; k < n; k++) {
+    const y = y0 + 3 + ((((h - 12) * k) / (n - 1)) | 0);
+    if (k === n - 1 && rndi(s, 2)) add(s, E_NEEDLE, 300, x0 + 1, y + 6, x1 + 2, y - 2, 0, 8);
+    else addDot(s, xc + rndi(s, 5) - 2, y, 1);
+  }
+}
+function partBody(s, x0, y0, x1, y1) {
+  const r = rndi(s, 100);
+  if (r < 50) partCross(s, x0, y0, x1, y1);
+  else if (r < 75) partBox(s, x0, y0, x1, y1);
+  else partFalls(s, x0, y0, x1, y1);
+}
+
+// a character that belongs to no script: a dot on top now and then, and one part, or a narrow
+// part on the left and a body beside it, written top to bottom and left to right
+function planGlyph(s) {
+  const hg = 44 + rndi(s, 22);
+  let hw = 15 + rndi(s, 12);
+  const split = rndi(s, 100) < 45;
+  if (split && hw < 21) hw = 21;
+  let cx = 18 + rndi(s, 29);
+  if (cx - hw < 3) cx = hw + 3;
+  if (cx + hw > 61) cx = 61 - hw;
+  const x0 = cx - hw, x1 = cx + hw;
+  s.gn = 0;
+  let top = 1;
+  if (rndi(s, 100) < 30) {
+    const dx = cx + rndi(s, 9) - 4;
+    const side = rndi(s, 2) ? 1 : -1;
+    addDot(s, dx, 1, side);
+    top = 9;
+  }
+  if (split) {
+    const xm = x0 + ((hw * 2 * (28 + rndi(s, 12))) / 100 | 0);
+    if (rndi(s, 2)) partDots(s, x0, top, xm - 2, hg);
+    else partCross(s, x0, top, xm - 2, hg);
+    partBody(s, xm + 2, top, x1, hg);
+  } else partBody(s, x0, top, x1, hg);
+  s.gk = 3;
+  return hg;
+}
+
 function planMixed(s) {
   const r = rndi(s, 100);
-  if (r < 30) {
+  if (r < 20) {
     // a circle that does not quite close, and now and then a dot
-    const R = 18 + rndi(s, 11);
-    const cx = 32 + rndi(s, 7) - 3;
+    const R = 16 + rndi(s, 13);
+    const cx = R + 4 + rndi(s, 57 - 2 * R);
     const cw = rndi(s, 2) ? 1 : -1;
     const span = cw * (46000 + rndi(s, 14000));
-    spec(s, 0, KA, E_TAPER, 230, cx, R + 3, R, rndi(s, 65536), span, 0, 0, 0);
+    const a0 = rndi(s, 65536);
+    spec(s, 0, KA, E_TAPER, 230, cx, R + 3, R, a0, span, 0, 0, 0);
     s.gn = 1;
     if (rndi(s, 100) < 30) {
-      const dx = cx + (rndi(s, 2) ? R + 6 : -R - 6), dy = 4 + rndi(s, R);
-      const ddx = dx < 6 ? 6 : dx > 58 ? 58 : dx;
-      spec(s, 1, KB, E_DOT, 256, ddx * 16, dy * 16, ddx * 16 + 16, dy * 16 + 24, ddx * 16 + 24, dy * 16 + 48, ddx * 16 + 20, dy * 16 + 72);
+      const dx = cx + (rndi(s, 2) ? R + 6 : -R - 6);
+      const dy = 4 + rndi(s, R);
+      dotAt(s, 1, dx, dy, 1);
       s.gn = 2;
     }
     s.gk = 1;
     return 2 * R + 6;
   }
-  if (r < 58) {
+  if (r < 34) {
     // a sweep across, and now and then a shorter one against it
     const hg = 40 + rndi(s, 46);
     const flip = rndi(s, 2);
     const fx = (x) => (flip ? 64 * 16 - x : x);
-    const x0 = 5 + rndi(s, 10), y0 = 2 + rndi(s, hg / 3 | 0), x3 = 49 + rndi(s, 10), y3 = hg - 2 - rndi(s, hg / 3 | 0);
-    const x1 = 18 + rndi(s, 24), y1 = rndi(s, hg), x2 = 22 + rndi(s, 24), y2 = rndi(s, hg);
-    spec(s, 0, KB, rndi(s, 100) < 62 ? E_TAPER : E_SWELL, 256, fx(x0 * 16), y0 * 16, fx(x1 * 16), y1 * 16, fx(x2 * 16), y2 * 16, fx(x3 * 16), y3 * 16);
+    const x0 = 5 + rndi(s, 10);
+    const y0 = 2 + rndi(s, hg / 3 | 0);
+    const x3 = 49 + rndi(s, 10);
+    const y3 = hg - 2 - rndi(s, hg / 3 | 0);
+    const x1 = 18 + rndi(s, 24);
+    const y1 = rndi(s, hg);
+    const x2 = 22 + rndi(s, 24);
+    const y2 = rndi(s, hg);
+    const env = rndi(s, 100) < 62 ? E_TAPER : E_SWELL;
+    spec(s, 0, KB, env, 256, fx(x0 * 16), y0 * 16, fx(x1 * 16), y1 * 16, fx(x2 * 16), y2 * 16, fx(x3 * 16), y3 * 16);
     s.gn = 1;
     if (rndi(s, 100) < 35) {
-      const a0 = 30 + rndi(s, 20), b0 = 2 + rndi(s, 8), a3 = 8 + rndi(s, 20), b3 = hg - 4 - rndi(s, 10);
-      spec(s, 1, KB, E_NEEDLE, 280, fx(a0 * 16), b0 * 16, fx((a0 - 4) * 16), (b0 + hg / 3 | 0) * 16, fx((a3 + 6) * 16), (b3 - 8) * 16, fx(a3 * 16), b3 * 16);
+      const a0 = 30 + rndi(s, 20);
+      const b0 = 2 + rndi(s, 8);
+      const a3 = 8 + rndi(s, 20);
+      const b3 = hg - 4 - rndi(s, 10);
+      spec(s, 1, KB, E_NEEDLE, 280, fx(a0 * 16), b0 * 16, fx((a0 - 4) * 16), (b0 + (hg / 3 | 0)) * 16, fx((a3 + 6) * 16), (b3 - 8) * 16, fx(a3 * 16), b3 * 16);
       s.gn = 2;
     }
     s.gk = 2;
     return hg;
   }
-  if (r < 82) {
-    // a falling stroke with a dot or two beside it
-    const hg = 60 + rndi(s, 50);
-    const x = 18 + rndi(s, 28), bow = rndi(s, 13) - 6;
-    spec(s, 0, KB, rndi(s, 2) ? E_NEEDLE : E_BLUNT, 256, x * 16, 32, (x + bow) * 16, (hg / 3 | 0) * 16, (x + bow) * 16, ((2 * hg) / 3 | 0) * 16, (x + (bow >> 1)) * 16, (hg - 2) * 16);
-    s.gn = 1;
-    const dots = rndi(s, 3);
-    for (let k = 0; k < dots; k++) {
-      const side = (k + rndi(s, 2)) & 1 ? 1 : -1;
-      const dx = x + side * (8 + rndi(s, 8)), dy = 4 + rndi(s, hg >> 1);
-      const ddx = dx < 6 ? 6 : dx > 58 ? 58 : dx;
-      spec(s, 1 + k, KB, E_DOT, 256, ddx * 16, dy * 16, ddx * 16 + 16 * side, dy * 16 + 24, ddx * 16 + 24 * side, dy * 16 + 48, ddx * 16 + 16 * side, dy * 16 + 80);
-      s.gn = 2 + k;
-    }
-    s.gk = 3;
-    return hg;
-  }
-  // a stroke that runs across and turns down
-  const hg = 30 + rndi(s, 40);
-  const flip = rndi(s, 2);
-  const fx = (x) => (flip ? 64 * 16 - x : x);
-  const x0 = 8 + rndi(s, 10), y0 = 3 + rndi(s, 6), xc = 44 + rndi(s, 12), yc = y0 - 1 + rndi(s, 4), y3 = hg - 2;
-  spec(s, 0, KB, E_BLUNT, 256, fx(x0 * 16), y0 * 16, fx(xc * 16), yc * 16, fx(xc * 16), yc * 16, fx((xc - 4) * 16), y3 * 16);
-  s.gn = 1;
-  s.gk = 4;
-  return hg;
+  return planGlyph(s);
 }
 
 function planLine(s) {
   const hg = 70 + rndi(s, 46);
   const r0 = 72 + rndi(s, 90); // the loops' radius, 1/16 LED
   const pitch = 150 + rndi(s, 150); // how far it goes down a turn, 1/16 LED
-  spec(s, 0, KL, E_LINE, 256, 22 + rndi(s, 20), 2, hg - 4, r0, pitch, rndi(s, 65536), 6 + rndi(s, 9), 0);
+  const x0 = 22 + rndi(s, 20), ph = rndi(s, 65536), sway = 6 + rndi(s, 9);
+  spec(s, 0, KL, E_LINE, 256, x0, 2, hg - 4, r0, pitch, ph, sway, 0);
   s.gn = 1;
   s.gk = 5;
   return hg;
 }
 
 function gesture(s) {
+  s.ng++;
   const r = s.reach;
   const wb = r < 0 ? -r : 0, wl = r > 0 ? r : 0, wm = 300 - (r < 0 ? -r : r);
   const pick = rndi(s, wb + wl + wm);
@@ -524,10 +665,15 @@ function gesture(s) {
   if (hg > 118) hg = 118;
   s.gh = hg;
   s.gi = 0;
-  // it is written at the foot of the panel, below what is already there
-  s.gy = H - 4 - hg - rndi(s, 3);
-  const gap = 8 + rndi(s, 10);
-  const need = s.inkBot + gap - s.gy;
+  // it is written just below what is already on the sheet. The sheet is pulled up until the
+  // gesture's top is in the lower third of the panel, and the rest is written with the sheet
+  // following the brush up, so what was written before stays in view
+  let ys = H - 4 - hg - rndi(s, 3);
+  if (ys < YTOP) ys = YTOP;
+  const gap = 5 + rndi(s, 8);
+  s.gy = s.inkBot + gap;
+  s.low = s.gy;
+  const need = s.gy - s.top - ys;
   if (rndi(s, 100) < 94 || spent(s)) dip(s);
   if (need > 0) {
     s.ph = P_PULL;
@@ -535,7 +681,6 @@ function gesture(s) {
     s.pd = need;
     s.pt = 0;
     s.pdur = 40 + need;
-    s.inkBot -= need;
   } else {
     s.ph = P_WAIT;
     s.wait = 10;
@@ -548,14 +693,29 @@ function next(s) {
     return;
   }
   // bars take a dip every two or three, and any stroke one when the brush is spent
-  if (s.gi > 0 && ((s.gk === 0 && rndi(s, 100) < 40) || (spent(s) && rndi(s, 100) < 70))) dip(s);
+  if (s.gi > 0 && ((s.gk === 0 && rndi(s, 100) < 40) || spent(s))) dip(s);
   build(s, s.gi);
   s.gi++;
   s.ph = P_STROKE;
 }
 
+// the sheet's rows are counted from its first, and every 2^20 rows the count starts again a
+// whole number of rings back, so the numbers stay small however long it runs
+const REBASE = 1 << 20;
+function rebase(s) {
+  s.top -= REBASE;
+  s.gen -= REBASE;
+  s.inkBot -= REBASE;
+  s.gy -= REBASE;
+  s.low -= REBASE;
+  s.by -= REBASE;
+  s.p0 -= REBASE;
+  for (let i = 0; i < s.pn; i++) s.PY[i] -= REBASE << 8;
+}
+
 function tick(s) {
   s.T++;
+  if (s.top >= REBASE) rebase(s);
   if (s.ph === P_PULL) {
     s.pt++;
     let i = ((s.pt * 64) / s.pdur) | 0;
@@ -574,10 +734,16 @@ function tick(s) {
   } else {
     if (stroke(s)) {
       // where the gesture's ink reaches now
-      const b = s.gy + s.gh + 3;
-      if (b > s.inkBot) s.inkBot = b;
+      if (s.low > s.inkBot) s.inkBot = s.low;
       s.ph = P_WAIT;
       s.wait = s.gi >= s.gn ? 50 + rndi(s, 110) : 10 + rndi(s, 26);
+    } else {
+      // the sheet follows a brush that comes near the panel's foot
+      const ex = s.by - s.top - FOLLOW;
+      if (ex > 0) {
+        s.top += 1 + (ex >> 3);
+        fillRows(s);
+      }
     }
   }
 }
@@ -623,10 +789,10 @@ export function update(dt, input, params) {
     dip(s);
     s.ph = P_WAIT;
     s.wait = 1;
-    // run until the sheet has a gesture on it and the brush is on the paper again
+    // run until two gestures are on the sheet and the brush is on the paper in the third
     for (let t = 0; t < WARM; t++) {
       tick(s);
-      if (t > 300 && s.ph === P_STROKE && s.pi > 3 && s.inkBot > 0) break;
+      if (s.ng >= 3 && s.ph === P_STROKE && s.pi > 3) break;
     }
   }
   let us = Math.round(dt * 1e6);
