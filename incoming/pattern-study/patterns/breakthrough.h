@@ -89,7 +89,7 @@ static int32_t acc = 0;
 static uint32_t rs = 1;
 static int32_t T = 0;
 static int32_t nxt = 1, VT = 0, LT = 0, FR = 0;
-static int32_t bh = 32, leak1 = 0, leak2 = 0, pm = 0, spd = 256, jit = 100, dz = 256;
+static int32_t bh = 32, c0 = 256, leak1 = 0, leak2 = 0, pm = 0, spd = 256, jit = 100, dz = 256;
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -259,7 +259,7 @@ static inline void look(int j, int32_t w, int32_t k, int32_t& ac, int32_t& best,
   const int L = own[j];
   if (!L) return;
   const int32_t d = k - lres[L];
-  const int32_t cap = d <= 0 ? 256 : d == 1 ? leak1 : d == 2 ? leak2 : 0;
+  const int32_t cap = d < 0 || k == 0 ? 256 : d == 0 ? c0 : d == 1 ? leak1 : d == 2 ? leak2 : 0;
   if (cap) {
     ac += w * cap;
     if (cap > bcap || (cap == bcap && lres[L] > bres)) {
@@ -276,7 +276,7 @@ static inline void look(int j, int32_t w, int32_t k, int32_t& ac, int32_t& best,
 
 static inline int32_t capOf(int32_t k, int L) {
   const int32_t d = k - lres[L];
-  return d <= 0 ? 256 : d == 1 ? leak1 : d == 2 ? leak2 : 0;
+  return d < 0 || k == 0 ? 256 : d == 0 ? c0 : d == 1 ? leak1 : d == 2 ? leak2 : 0;
 }
 
 // the neighbour of empty LED i that takes it: of those pushing hardest, one drawn by weight
@@ -421,9 +421,12 @@ static void setKnobs() {
   const int32_t sz = knob256(swimK, -256, 256) + 256;
   dz = d;
   bh = BANDH[nb];
+  // above the middle the drug taxes a lineage that only just covers its band: it grows at
+  // down to 106/256 of the plain speed there, while one more resistant than it needs does not
+  c0 = d > 256 ? 256 - (((d - 256) * 150) >> 8) : 256;
   leak1 = d < 256 ? ((256 - d) * 170) >> 8 : 0;
   leak2 = d < 128 ? ((128 - d) * 140) >> 7 : 0;
-  pm = (pow2q(((mz - d) * 3) >> 1) * 3282) >> 8;
+  pm = (pow2q(((mz - 256) * 5) >> 1) * 3282) >> 8;
   spd = 110 + ((sz * 300) >> 9);
   jit = 40 + (((512 - sz) * 200) >> 9);
 }

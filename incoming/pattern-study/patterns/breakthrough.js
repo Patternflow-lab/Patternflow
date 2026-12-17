@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Dose=-1..1, Bands=0..4, Mutate=-1..1, Swim=-1..1
 //
-// Knob 1: Dose. How hard each band bites. At -1 the bands only slow the colony down: a lineage creeps on across one or two bands it is not resistant to, and mutants rise out of the creeping edge, so the front never stops and the plate fills with ragged sectors. From the middle, the opening, up, a band stops every cell that is not resistant enough, and the stronger the dose the rarer the mutant that gets past: the front waits about 5 s at each edge at the opening and about 8 s at 1.
+// Knob 1: Dose. How hard each band bites. At -1 the bands only slow the colony down: a lineage creeps on across one or two bands it is not resistant to, and mutants rise out of the creeping edge, so the front never stops and the plate fills with ragged sectors. From the middle, the opening, a band stops every cell that is not resistant enough and the front waits about 5 s at each edge. Above the middle the drug also taxes a lineage that only just covers its band: at 1 it grows there at about two fifths of the plain speed, so fresh fans open slowly and a jackpot more resistant than it needs runs past them.
 // Knob 2: Bands. How tall a band is: 64 LED at 0, 44 at 1, 32 at 2 (the opening), 25 at 3 and 20 at 4, so the panel holds from two to six of them.
-// Knob 3: Mutate. How often a held cell's offspring gain resistance. At -1 an edge holds about 8 s and one or two fans get across it; at 1 it breaks in about 4 s, in several places at once, and the band fills with narrower fans.
+// Knob 3: Mutate. How often a held cell's offspring gain resistance. At -1 an edge holds about 9 s and one or two fans get across it; at 1 it breaks in about 3 s, in several places at once, and the band fills with narrow fans.
 // Knob 4: Swim. How freely the cells move through the agar. At -1 the front is slow and ragged and pushes forward in fingers where the agar is soft; at 1 it is fast and smooth and each fan opens as a round half disc.
 //
 // The plate. The panel is a stretch of black agar 64 LED wide, and the plate goes on upward
@@ -21,8 +21,8 @@
 // takes an empty LED when the pressure from its neighbours, four of them weighed 5 and the
 // four corners 3, adds up past that LED's threshold, which smooth noise in the agar sets
 // between a sixteenth and twice the plain value as Swim roughens it. A neighbour pushes
-// fully when its resistance covers the band, partly when Dose leaves the band leaky, and
-// not at all otherwise. Of the neighbours pushing hardest, one drawn by weight takes the LED,
+// fully when its resistance covers the band, partly when Dose leaves the band leaky or taxes
+// a lineage that only just covers it, and not at all otherwise. Of the neighbours pushing hardest, one drawn by weight takes the LED,
 // so the boundary between two lineages growing side by side wanders as it does in a real
 // colony. Where a lineage is held back, every tick each LED it touches across the edge may
 // grow a mutant one level more resistant, a chance that grows with the square of how long
@@ -35,7 +35,7 @@
 // its parent's, folded back inside the arc from jade through azure and violet to rose, so
 // sister fans read apart and no lineage takes the yellows that go brown when dim. A colony is
 // near white where it has just grown, settles into its colour within two seconds, then dims
-// over about a minute, a little brighter where it grew at the start of each 2 s pulse, so a
+// over about a minute, brighter where it grew at the start of each 2 s pulse, so a
 // fan keeps rings of the fronts it had. Cells held under a band's edge pile up three rows
 // deep and glow brighter the longer they wait, with a slow shimmer. The band edges show as
 // thin cool lines across the empty agar ahead.
@@ -97,7 +97,7 @@ const BRT = new Int32Array(256);
   }
 }
 
-// growth zones: a colony is a little brighter where it grew at the start of each 2 s pulse,
+// growth zones: a colony is brighter where it grew at the start of each 2 s pulse,
 // so a fan keeps the outline of every front it had, like the rings of a colony on a dish
 const ZN = new Int32Array(16);
 for (let z = 0; z < 16; z++) ZN[z] = 256 - Math.floor((z * z * 96) / 225);
@@ -152,7 +152,7 @@ function newState() {
     LR: new Int32Array(256), LG: new Int32Array(256), LB: new Int32Array(256),
     QI: new Int32Array(QMAX), QY: new Int32Array(QMAX), QL: new Int32Array(QMAX), QM: new Int32Array(QMAX),
     next: 1, VT: 0, LT: 0, FR: 0,
-    bh: 32, leak1: 0, leak2: 0, pm: 0, spd: 256, jit: 100, dz: 256,
+    bh: 32, c0: 256, leak1: 0, leak2: 0, pm: 0, spd: 256, jit: 100, dz: 256,
     rowA: new Int32Array(W * 3), rowB: new Int32Array(W * 3),
   };
 }
@@ -266,7 +266,7 @@ function pick(s, i, x, r0, rm, rp, k, bcap) {
       const N = OWN[j];
       if (!N) continue;
       const d = k - RES[N];
-      const cap = d <= 0 ? 256 : d === 1 ? s.leak1 : d === 2 ? s.leak2 : 0;
+      const cap = d < 0 || k === 0 ? 256 : d === 0 ? s.c0 : d === 1 ? s.leak1 : d === 2 ? s.leak2 : 0;
       if (cap !== bcap) continue;
       if (pass === 0) tw += w;
       else {
@@ -296,7 +296,7 @@ function step(s) {
   if (ys < s.LT + 1) ys = s.LT + 1;
   let ye = vt + H + 8;
   if (ye > s.LT + RW - 2) ye = s.LT + RW - 2;
-  const leak1 = s.leak1, leak2 = s.leak2, spd = s.spd, jit = s.jit, pm = s.pm;
+  const c0 = s.c0, leak1 = s.leak1, leak2 = s.leak2, spd = s.spd, jit = s.jit, pm = s.pm;
   let nq = 0;
   for (let wy = ys; wy <= ye; wy++) {
     const r = wy & 255;
@@ -320,7 +320,7 @@ function step(s) {
         const L = OWN[j];
         if (!L) continue;
         const d = k - RES[L];
-        const cap = d <= 0 ? 256 : d === 1 ? leak1 : d === 2 ? leak2 : 0;
+        const cap = d < 0 || k === 0 ? 256 : d === 0 ? c0 : d === 1 ? leak1 : d === 2 ? leak2 : 0;
         if (cap) {
           acc += w * cap;
           if (cap > bcap || (cap === bcap && RES[L] > bres)) { bcap = cap; best = L; bres = RES[L]; }
@@ -394,9 +394,12 @@ function setKnobs(s, kv) {
   const sz = knob256(kv[3], -256, 256) + 256;
   s.dz = dz;
   s.bh = BANDH[nb];
+  // above the middle the drug taxes a lineage that only just covers its band: it grows at
+  // down to 106/256 of the plain speed there, while one more resistant than it needs does not
+  s.c0 = dz > 256 ? 256 - (((dz - 256) * 150) >> 8) : 256;
   s.leak1 = dz < 256 ? ((256 - dz) * 170) >> 8 : 0;
   s.leak2 = dz < 128 ? ((128 - dz) * 140) >> 7 : 0;
-  s.pm = (pow2q(((mz - dz) * 3) >> 1) * 3282) >> 8;
+  s.pm = (pow2q(((mz - 256) * 5) >> 1) * 3282) >> 8;
   s.spd = 110 + ((sz * 300) >> 9);
   s.jit = 40 + (((512 - sz) * 200) >> 9);
 }
