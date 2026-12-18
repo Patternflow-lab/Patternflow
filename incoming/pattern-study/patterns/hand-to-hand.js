@@ -486,8 +486,8 @@ function person(s, i, a) {
   const foot = (hy + ((300 * k) >> 8) - 128) >> 8; // the last row the body reaches
   const chinRow = (chin - 128) >> 8;
   flamePos(s, i, FP);
-  const fzw = FP[1];
-  const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0), fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
+  // the flame lights its holder from where it is, seen at the holder's own depth: a hand's width below the chin
+  const fx = 8192 + (((F * 256) * FP[0]) / z | 0), fy = H0 + (((F * 256) * (CAMH - 358)) / z | 0);
   const amp = s.AMP[i], lp = s.LP[i];
   // squared screen distance in sixteenths of an LED, scaled to 1/1024 m^2
   const k4 = k >> 4;
@@ -523,7 +523,7 @@ function person(s, i, a) {
     if (face) {
       const cr = chinRow < hl ? chinRow : hl;
       run(s, x, top, cr, hair, 10, a, lp, amp, dxf2, fy, ik, lb0, lb1);
-      run(s, x, cr + 1 > top ? cr + 1 : top, hl, skin, 8, a, lp, amp, dxf2, fy, ik, lb0, lb1);
+      run(s, x, cr + 1 > top ? cr + 1 : top, hl, skin, 9, a, lp, amp, dxf2, fy, ik, lb0, lb1);
     } else {
       run(s, x, top, hl, hair, 10, a, lp, amp, dxf2, fy, ik, lb0, lb1);
     }
@@ -558,10 +558,11 @@ function run(s, x, y0, y1, c, sh, a, lp, amp, dxf2, fy, ik, lb0, lb1) {
   for (; y <= a1; y++, p += W) {
     const dyf = (y * 256 + 128 - fy) >> 4;
     const q = ((dxf2 + dyf * dyf) * ik) >> 10;
-    const l = q < OQ ? lp + ((OWN[q] * amp) >> sh) : lp;
-    R[p] = (c0 * l) >> 8;
-    G[p] = (c1 * l) >> 8;
-    B[p] = (c2 * l) >> 8;
+    // a candle's light is warm: its green comes to 3/4 of its red and its blue to half
+    const o = q < OQ ? (OWN[q] * amp) >> sh : 0;
+    R[p] = (c0 * (lp + o)) >> 8;
+    G[p] = (c1 * (lp + ((o * 3) >> 2))) >> 8;
+    B[p] = (c2 * (lp + (o >> 1))) >> 8;
     OW[p] = a;
   }
   for (; y <= y1; y++, p += W) {

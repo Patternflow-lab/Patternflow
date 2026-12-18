@@ -516,10 +516,11 @@ static inline void run(int32_t y0, int32_t y1, const uint8_t* c, int32_t sh, int
     for (; y <= a1; y++, p += W) {
       const int32_t dyf = (y * 256 + 128 - fy) >> 4;
       const int32_t q = ((dxf2 + dyf * dyf) * ik) >> 10;
-      const int32_t l = q < OQ ? lp + ((OWN[q] * amp) >> sh) : lp;
-      R[p] = (uint16_t)((c0 * l) >> 8);
-      G[p] = (uint16_t)((c1 * l) >> 8);
-      B[p] = (uint16_t)((c2 * l) >> 8);
+      // a candle's light is warm: its green comes to 3/4 of its red and its blue to half
+      const int32_t o = q < OQ ? (OWN[q] * amp) >> sh : 0;
+      R[p] = (uint16_t)((c0 * (lp + o)) >> 8);
+      G[p] = (uint16_t)((c1 * (lp + ((o * 3) >> 2))) >> 8);
+      B[p] = (uint16_t)((c2 * (lp + (o >> 1))) >> 8);
       OW[p] = ow;
     }
   }
@@ -553,8 +554,8 @@ static void person(int32_t i, int32_t a) {
   const int32_t foot = (hy + ((300 * k) >> 8) - 128) >> 8;
   const int32_t chinRow = (chin - 128) >> 8;
   flamePos(i);
-  const int32_t fzw = FP1;
-  const int32_t fx = 8192 + ((F * 256) * FP0) / fzw, fy = H0 + ((F * 256) * (CAMH - 358)) / fzw;
+  // the flame lights its holder from where it is, seen at the holder's own depth: a hand's width below the chin
+  const int32_t fx = 8192 + ((F * 256) * FP0) / z, fy = H0 + ((F * 256) * (CAMH - 358)) / z;
   const int32_t amp = AMP[i], lp = LP[i];
   const int32_t k4 = k >> 4;
   const int32_t ik = (1 << 20) / (k4 * k4 + 1);
@@ -596,7 +597,7 @@ static void person(int32_t i, int32_t a) {
     if (face) {
       const int32_t cr = chinRow < hl ? chinRow : hl;
       run(top, cr, hair, 10, lb0, lb1);
-      run(cr + 1 > top ? cr + 1 : top, hl, skin, 8, lb0, lb1);
+      run(cr + 1 > top ? cr + 1 : top, hl, skin, 9, lb0, lb1);
     } else {
       run(top, hl, hair, 10, lb0, lb1);
     }
