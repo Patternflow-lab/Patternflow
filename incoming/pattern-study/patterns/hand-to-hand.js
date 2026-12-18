@@ -1,0 +1,597 @@
+// ===== Patternflow pattern =====
+// Title:   Hand to Hand
+// Family:  handlight
+// Idea:    A flame crosses a dark crowd only when someone turns to share it, so light spreads person to person as each lit taper leans to a neighbour's wick, and every draft that blows a patch dark is filled again from the flames around it.
+// Author:  patternflow-lab
+// Date:    2026-12-18
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 588
+// Round:   588
+// ===============================
+// @matrix 64x128
+// @knobs Gather=-1..1, Tapers=0..4, Draft=-1..1, Cup=-1..1
+//
+// Knob 1: Gather. How the crowd stands: in pews at -1, loose at the opening, in small rings at 1.
+// Knob 2: Tapers. How many people hold a candle, an eighth of the crowd at 0 and all of it at 4.
+// Knob 3: Draft. How often a side door lets a gust across the hall.
+// Knob 4: Cup. How many people shield their flame with a hand.
+
+const W = 64, H = 128;
+const TICK = 16667;
+const NP = 192;
+const HOLD = [24, 48, 96, 144, 192];
+const WARM = 2400;
+const NB = 6;
+const REACH2 = 500; // 1.4 m, in 1/256 m^2
+const NG = 3;
+const LEAN = 30, TOUCH = 50, BACK = 24;
+// world units are 1/256 m. The camera hangs 6 m up with a shifted lens: focal length 80 LEDs, horizon 24 rows above the panel
+const F = 80, CAMH = 1536, H0 = -6144;
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+const SN = new Int32Array(4096);
+for (let i = 0; i < 2048; i++) {
+  const v = i * (2048 - i);
+  const q = Math.floor((v * 65536) / (5242880 - v));
+  SN[i] = q;
+  SN[i + 2048] = -q;
+}
+const sinF = (a) => SN[(a >> 4) & 4095];
+const cosF = (a) => SN[((a >> 4) + 1024) & 4095];
+
+// light from a neighbour's flame, by squared distance in 1/256 m^2
+const LF = new Int32Array(REACH2 + 1);
+for (let q = 0; q <= REACH2; q++) {
+  const w = REACH2 - q;
+  LF[q] = Math.floor((260 * 30 * w) / ((30 + q) * REACH2));
+}
+// light from your own flame on your face and coat, by squared distance in 1/1024 m^2
+const OQ = 256;
+const OWN = new Int32Array(OQ + 1);
+for (let q = 0; q <= OQ; q++) {
+  const w = OQ - q;
+  OWN[q] = Math.floor((1100 * 24 * w) / ((24 + q) * OQ));
+}
+// glow around a flame, by squared distance over the squared radius, 1024 at the edge
+const HQ = 1024;
+const HALO = new Int32Array(HQ + 1);
+for (let q = 0; q <= HQ; q++) {
+  const w = HQ - q;
+  HALO[q] = Math.floor((256 * 48 * w * w) / ((48 + q) * HQ * HQ));
+}
+const TM = new Uint8Array(1024);
+for (let v = 0; v < 1024; v++) TM[v] = v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79) | 0);
+
+const COATS = [
+  [40, 22, 20], [22, 26, 40], [30, 34, 24], [56, 44, 32], [28, 28, 30], [40, 26, 38], [20, 36, 38], [70, 62, 52],
+];
+const HAIR = [[30, 22, 18], [52, 36, 26], [90, 80, 72], [104, 48, 30], [22, 22, 26]];
+const SKIN = [[236, 176, 136], [210, 148, 108], [160, 108, 76], [118, 78, 56]];
+
+function rnd(s) {
+  let x = s.rs;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  s.rs = x >>> 0;
+  return s.rs;
+}
+const rndi = (s, n) => (((rnd(s) >>> 16) * n) >>> 16);
+
+function newState() {
+  const I = () => new Int32Array(NP);
+  return {
+    init: 0, acc: 0, rs: 1, gv: 0, ni: 2, dv: 0, cv: 15, nh: 96,
+    AX: I(), AZ: I(), BX: I(), BZ: I(), BFX: I(), BFZ: I(), CX: I(), CZ: I(), CFX: I(), CFZ: I(),
+    HX: I(), HZ: I(), FX: I(), FZ: I(), PX: I(), PZ: I(),
+    RK: I(), ST: new Uint8Array(NP), FL: I(), CT: I(), TO: I(), BT: I(), RT: I(), TG: new Uint8Array(NP),
+    SP: I(), SV: I(), KP: I(), KV: I(), CU: I(), COAT: new Uint8Array(NP), HAIRC: new Uint8Array(NP), SKC: new Uint8Array(NP),
+    WB: I(), LP: I(), AMP: I(), ORD: I(),
+    NBR: new Int16Array(NP * NB), nbc: 0,
+    GX: new Int32Array(NG), GZ: new Int32Array(NG), GR: new Int32Array(NG), GS: new Int32Array(NG), gt: 300,
+    mx: 0, mt: 0, lit: 0, amb: 0,
+    R: new Uint16Array(W * H), G: new Uint16Array(W * H), B: new Uint16Array(W * H),
+  };
+}
+
+// half the floor the camera sees at depth z, in world units
+const halfw = (z) => ((z * 2) / 5) | 0;
+
+function layouts(s) {
+  // pews: rows 0.9 m apart, seats 0.55 m apart, an aisle down the middle, everyone facing the camera
+  let m = 0;
+  for (let z = 768; m < NP; z += 230) {
+    const hw = halfw(z) + 40;
+    let k = 0;
+    while (115 + k * 141 < hw) k++;
+    for (let j = k - 1; j >= 0 && m < NP; j--) {
+      s.AX[m] = -115 - j * 141;
+      s.AZ[m++] = z;
+    }
+    for (let j = 0; j < k && m < NP; j++) {
+      s.AX[m] = 115 + j * 141;
+      s.AZ[m++] = z;
+    }
+  }
+  // a loose crowd: rows 0.62 m apart, people 0.6 m apart, shuffled a little, facing the camera give or take
+  m = 0;
+  for (let r = 0; m < NP; r++) {
+    const z = 742 + r * 159;
+    const hw = halfw(z) + 40;
+    for (let x = -hw + (r & 1) * 77; x < hw && m < NP; x += 154) {
+      s.BX[m] = x + rndi(s, 77) - 38;
+      s.BZ[m] = z + rndi(s, 77) - 38;
+      const a = 49152 + rndi(s, 14000) - 7000;
+      s.BFX[m] = cosF(a) >> 6;
+      s.BFZ[m] = sinF(a) >> 6;
+      m++;
+    }
+  }
+  // rings of six to nine, facing in
+  m = 0;
+  for (let r = 0; m < NP; r++) {
+    const z = 900 + r * 410;
+    const hw = halfw(z);
+    for (let x = -hw + 200 + (r & 1) * 220; x < hw - 120 && m < NP; x += 440) {
+      const cx = x + rndi(s, 81) - 40, cz = z + rndi(s, 81) - 40;
+      const c = 6 + rndi(s, 4);
+      const rad = 30 + c * 20;
+      const a0 = rndi(s, 65536);
+      for (let j = 0; j < c && m < NP; j++) {
+        const a = a0 + ((j * 65536) / c | 0);
+        const fx = cosF(a) >> 6, fz = sinF(a) >> 6;
+        s.CX[m] = cx + ((fx * rad) >> 8);
+        s.CZ[m] = cz + ((fz * rad) >> 8);
+        s.CFX[m] = -fx;
+        s.CFZ[m] = -fz;
+        m++;
+      }
+    }
+  }
+}
+
+function homes(s) {
+  const g = s.gv;
+  for (let i = 0; i < NP; i++) {
+    let hx, hz, fx, fz;
+    if (g < 0) {
+      const t = -g;
+      hx = s.BX[i] + (((s.AX[i] - s.BX[i]) * t) >> 8);
+      hz = s.BZ[i] + (((s.AZ[i] - s.BZ[i]) * t) >> 8);
+      fx = s.BFX[i] + (((0 - s.BFX[i]) * t) >> 8);
+      fz = s.BFZ[i] + (((-256 - s.BFZ[i]) * t) >> 8);
+    } else {
+      const t = g;
+      hx = s.BX[i] + (((s.CX[i] - s.BX[i]) * t) >> 8);
+      hz = s.BZ[i] + (((s.CZ[i] - s.BZ[i]) * t) >> 8);
+      fx = s.BFX[i] + (((s.CFX[i] - s.BFX[i]) * t) >> 8);
+      fz = s.BFZ[i] + (((s.CFZ[i] - s.BFZ[i]) * t) >> 8);
+    }
+    s.HX[i] = hx;
+    s.HZ[i] = hz;
+    s.FX[i] = fx;
+    s.FZ[i] = fz;
+  }
+}
+
+// the nearest candle holders within reach, refreshed a few people a tick
+const BD = new Int32Array(NB);
+function neighbours(s, count) {
+  const HX = s.HX, HZ = s.HZ, NBR = s.NBR, RK = s.RK, nh = s.nh;
+  for (let c = 0; c < count; c++) {
+    const i = s.nbc;
+    s.nbc = s.nbc + 1 >= NP ? 0 : s.nbc + 1;
+    let m = 0;
+    const xi = HX[i], zi = HZ[i];
+    for (let j = 0; j < NP; j++) {
+      if (j === i || RK[j] >= nh) continue;
+      const dx = (HX[j] - xi) >> 4, dz = (HZ[j] - zi) >> 4;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= REACH2) continue;
+      let p;
+      if (m < NB) p = m++;
+      else if (d2 < BD[NB - 1]) p = NB - 1;
+      else continue;
+      while (p > 0 && BD[p - 1] > d2) {
+        BD[p] = BD[p - 1];
+        NBR[i * NB + p] = NBR[i * NB + p - 1];
+        p--;
+      }
+      BD[p] = d2;
+      NBR[i * NB + p] = j;
+    }
+    for (let p = m; p < NB; p++) NBR[i * NB + p] = -1;
+  }
+}
+
+function snuff(s, i) {
+  s.ST[i] = 0;
+  s.FL[i] = 0;
+  if (s.TO[i] >= 0) {
+    s.TG[s.TO[i]] = 0;
+    s.TO[i] = -1;
+  }
+}
+
+function tick(s) {
+  const nh = s.nh;
+  homes(s);
+  neighbours(s, 24);
+  for (let i = 0; i < NP; i++) {
+    s.PX[i] += (s.HX[i] - s.PX[i]) >> 5;
+    s.PZ[i] += (s.HZ[i] - s.PZ[i]) >> 5;
+    s.SP[i] = (s.SP[i] + s.SV[i]) & 65535;
+    s.KP[i] = (s.KP[i] + s.KV[i]) & 65535;
+  }
+  // a side door lets a gust in, and it crosses the hall as a widening arc
+  const dv = s.dv;
+  if (--s.gt <= 0) {
+    for (let g = 0; g < NG; g++) {
+      if (s.GS[g] <= 0) {
+        const z = 1000 + rndi(s, 2400);
+        s.GZ[g] = z;
+        s.GX[g] = rndi(s, 2) ? halfw(z) + 256 : -halfw(z) - 256;
+        s.GR[g] = 0;
+        s.GS[g] = 160 + ((dv + 256) >> 2) + rndi(s, 60);
+        break;
+      }
+    }
+    const lo = dv < 0 ? 600 + (((-dv) * 3000) >> 8) : 600 - ((dv * 480) >> 8);
+    s.gt = lo + rndi(s, lo);
+  }
+  for (let g = 0; g < NG; g++) {
+    if (s.GS[g] <= 0) continue;
+    s.GR[g] += 16; // 3.75 m a second
+    if (s.GR[g] > 5120) s.GS[g] = 0;
+  }
+  const cupLevel = ((s.cv + 256) * 3) >> 3;
+  let lit = 0;
+  for (let i = 0; i < NP; i++) {
+    let push = 0, dir = 0;
+    for (let g = 0; g < NG; g++) {
+      if (s.GS[g] <= 0) continue;
+      const dx = (s.PX[i] - s.GX[g]) >> 4, dz = (s.PZ[i] - s.GZ[g]) >> 4;
+      const d2 = dx * dx + dz * dz;
+      const r = s.GR[g] >> 4;
+      const lo = r > 12 ? (r - 12) * (r - 12) : 0, hi = (r + 12) * (r + 12);
+      if (d2 > lo && d2 < hi) {
+        const f = s.GS[g] - (s.GR[g] >> 6);
+        if (f > push) {
+          push = f;
+          dir = s.GX[g] > 0 ? -1 : 1;
+        }
+      }
+    }
+    const cupped = s.CU[i] < cupLevel;
+    s.WB[i] += ((dir * push * (cupped ? 1 : 3)) - s.WB[i]) >> 3;
+    const st = s.ST[i];
+    if (st === 2) {
+      lit++;
+      if (push > 0 && rndi(s, 4096) < (cupped ? push >> 4 : push)) {
+        snuff(s, i);
+        continue;
+      }
+      if (rndi(s, 65536) < 6) {
+        snuff(s, i);
+        continue;
+      }
+      if (s.TO[i] >= 0) {
+        const j = s.TO[i];
+        s.BT[i]++;
+        if (s.BT[i] === LEAN + 10 && s.ST[j] === 0) {
+          s.ST[j] = 1;
+          s.CT[j] = 0;
+        }
+        if (s.BT[i] >= LEAN + TOUCH + BACK) {
+          s.TG[j] = 0;
+          s.TO[i] = -1;
+          s.RT[i] = 60 + rndi(s, 240);
+        }
+      } else if (s.RT[i] > 0) {
+        s.RT[i]--;
+      } else {
+        for (let k = 0; k < NB; k++) {
+          const j = s.NBR[i * NB + k];
+          if (j < 0) break;
+          if (s.ST[j] === 0 && !s.TG[j] && s.RK[j] < nh) {
+            s.TO[i] = j;
+            s.BT[i] = 0;
+            s.TG[j] = 1;
+            break;
+          }
+        }
+        if (s.TO[i] < 0) s.RT[i] = 30 + rndi(s, 60);
+      }
+    } else if (st === 1) {
+      s.CT[i]++;
+      s.FL[i] = (s.CT[i] * 256 / 70) | 0;
+      if (s.CT[i] >= 70) {
+        s.ST[i] = 2;
+        s.FL[i] = 256;
+        s.RT[i] = 40 + rndi(s, 160);
+      }
+    }
+  }
+  s.lit = lit;
+  // when the hall is mostly dark, someone strikes a match
+  if (s.mt > 0) {
+    s.mt--;
+    if (s.mt === 0) {
+      const i = s.mx;
+      if (s.RK[i] < nh && s.ST[i] === 0) {
+        s.ST[i] = 1;
+        s.CT[i] = 0;
+      }
+    }
+  } else {
+    const dark = nh - lit;
+    const p = ((dark * dark * 300) / (nh * nh)) | 0;
+    if (rndi(s, 65536) < p) {
+      const i = rndi(s, NP);
+      if (s.RK[i] < nh && s.ST[i] === 0 && !s.TG[i]) {
+        s.mx = i;
+        s.mt = 50;
+      }
+    }
+  }
+  s.amb += ((lit << 8) - s.amb) >> 6;
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const s = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const cl = (v, lo, hi) => {
+    const q = Math.floor(v * 256);
+    return q < lo ? lo : q > hi ? hi : q;
+  };
+  s.gv = cl(kv[0], -256, 256);
+  let ni = (cl(kv[1], 0, 1024) + 128) >> 8;
+  if (ni > 4) ni = 4;
+  s.dv = cl(kv[2], -256, 256);
+  s.cv = cl(kv[3], -256, 256);
+  if (!s.init) {
+    s.init = 1;
+    s.rs = (rnd32() | 1) >>> 0;
+    s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
+    if (s.rs === 0) s.rs = 1;
+    layouts(s);
+    for (let i = 0; i < NP; i++) s.RK[i] = i;
+    for (let i = NP - 1; i > 0; i--) {
+      const j = rndi(s, i + 1);
+      const t = s.RK[i];
+      s.RK[i] = s.RK[j];
+      s.RK[j] = t;
+    }
+    for (let i = 0; i < NP; i++) {
+      s.CU[i] = rndi(s, 256);
+      s.COAT[i] = rndi(s, COATS.length);
+      s.HAIRC[i] = rndi(s, HAIR.length);
+      s.SKC[i] = rndi(s, SKIN.length);
+      s.SP[i] = rndi(s, 65536);
+      s.SV[i] = 30 + rndi(s, 40);
+      s.KP[i] = rndi(s, 65536);
+      s.KV[i] = 500 + rndi(s, 700);
+      s.TO[i] = -1;
+      s.ORD[i] = i;
+    }
+    s.ni = ni;
+    s.nh = HOLD[ni];
+    homes(s);
+    for (let i = 0; i < NP; i++) {
+      s.PX[i] = s.HX[i];
+      s.PZ[i] = s.HZ[i];
+    }
+    neighbours(s, NP);
+    for (let c = 0; c < 4; c++) {
+      let i0 = rndi(s, NP);
+      while (s.RK[i0] >= s.nh) i0 = i0 + 1 >= NP ? 0 : i0 + 1;
+      s.ST[i0] = 2;
+      s.FL[i0] = 256;
+    }
+    for (let t = 0; t < WARM; t++) tick(s);
+  }
+  if (ni !== s.ni) {
+    s.ni = ni;
+    s.nh = HOLD[ni];
+    for (let i = 0; i < NP; i++) {
+      if (s.RK[i] >= s.nh) {
+        snuff(s, i);
+        s.TG[i] = 0;
+      }
+    }
+    for (let i = 0; i < NP; i++) if (s.TO[i] >= 0 && s.RK[s.TO[i]] >= s.nh) s.TO[i] = -1;
+  }
+  let us = Math.round(dt * 1e6);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  s.acc += us;
+  while (s.acc >= TICK) {
+    s.acc -= TICK;
+    tick(s);
+  }
+}
+
+// additive glow, centre and radius in 1/256 LED
+function glow(s, cx, cy, rad, amp, cr, cg, cb) {
+  if (amp <= 0 || rad < 64) return;
+  const R = s.R, G = s.G, B = s.B;
+  const ri = (rad >> 8) + 1;
+  let x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ri, y1 = (cy >> 8) + ri;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  const rr = rad >> 4;
+  const ir = ((1 << 20) / (rr * rr)) | 0;
+  for (let y = y0; y <= y1; y++) {
+    const dy = (y * 256 + 128 - cy) >> 4, dy2 = dy * dy;
+    for (let x = x0; x <= x1; x++) {
+      const dx = (x * 256 + 128 - cx) >> 4;
+      const q = ((dx * dx + dy2) * ir) >> 10;
+      if (q >= HQ) continue;
+      const v = (HALO[q] * amp) >> 8;
+      const p = y * W + x;
+      R[p] += (cr * v) >> 8;
+      G[p] += (cg * v) >> 8;
+      B[p] += (cb * v) >> 8;
+    }
+  }
+}
+
+function flamePos(s, i, out) {
+  const sw = sinF(s.SP[i]) >> 10; // a sway of 6 cm either way
+  let fx = s.PX[i] + sw + ((s.FX[i] * 64) >> 8), fz = s.PZ[i] + ((s.FZ[i] * 64) >> 8);
+  if (s.TO[i] >= 0) {
+    const j = s.TO[i], bt = s.BT[i];
+    const tx = s.PX[j] + ((s.FX[j] * 64) >> 8), tz = s.PZ[j] + ((s.FZ[j] * 64) >> 8);
+    const kk = bt < LEAN ? ((bt * 200) / LEAN) | 0 : bt < LEAN + TOUCH ? 200 : (((LEAN + TOUCH + BACK - bt) * 200) / BACK) | 0;
+    fx += ((tx - fx) * kk) >> 8;
+    fz += ((tz - fz) * kk) >> 8;
+  }
+  out[0] = fx;
+  out[1] = fz;
+}
+
+const FP = new Int32Array(2);
+
+function person(s, i) {
+  const z = s.PZ[i];
+  const k = ((F * 65536) / z) | 0; // LEDs per metre, in 1/256 LED
+  const sw = sinF(s.SP[i]) >> 10;
+  const hx = 8192 + (((F * 256) * (s.PX[i] + sw)) / z | 0);
+  const hy = H0 + (((F * 256) * (CAMH - 410)) / z | 0);
+  const rx = (28 * k) >> 8, ry = (34 * k) >> 8;
+  const sy = hy + ((70 * k) >> 8), shw = (60 * k) >> 8, shh = (36 * k) >> 8;
+  const bot = hy + ((300 * k) >> 8);
+  let x0 = (hx - shw) >> 8, x1 = (hx + shw) >> 8, y0 = (hy - ry) >> 8, y1 = bot >> 8;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  const R = s.R, G = s.G, B = s.B;
+  const coat = COATS[s.COAT[i]], hair = HAIR[s.HAIRC[i]], skin = SKIN[s.SKC[i]];
+  const front = -s.FZ[i];
+  flamePos(s, i, FP);
+  const fzw = FP[1];
+  const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0), fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
+  const amp = s.AMP[i], lp = s.LP[i];
+  // squared screen distance in sixteenths of an LED, scaled to 1/1024 m^2
+  const k4 = k >> 4;
+  const ik = ((1 << 20) / (k4 * k4 + 1)) | 0;
+  const irx = ((1 << 20) / ((rx >> 4) * (rx >> 4) + 1)) | 0, iry = ((1 << 20) / ((ry >> 4) * (ry >> 4) + 1)) | 0;
+  const isx = ((1 << 20) / ((shw >> 4) * (shw >> 4) + 1)) | 0, isy = ((1 << 20) / ((shh >> 4) * (shh >> 4) + 1)) | 0;
+  for (let y = y0; y <= y1; y++) {
+    const py = y * 256 + 128;
+    const dyh = (py - hy) >> 4, dys = (py - sy) >> 4, dyf = (py - fy) >> 4;
+    const eh = (dyh * dyh * iry) >> 12, es = (dys * dys * isy) >> 12;
+    for (let x = x0; x <= x1; x++) {
+      const dx = (x * 256 + 128 - hx) >> 4;
+      const mh = ((dx * dx * irx) >> 12) + eh;
+      let cov, cr, cg, cb, skinp = 0;
+      if (mh < 300) {
+        cov = mh < 220 ? 256 : ((300 - mh) * 256 / 80) | 0;
+        if (front > 60 && dyh * 4 > -(ry >> 4)) {
+          cr = skin[0]; cg = skin[1]; cb = skin[2]; skinp = 1;
+        } else {
+          cr = hair[0]; cg = hair[1]; cb = hair[2];
+        }
+      } else {
+        const ex = (dx * dx * isx) >> 12;
+        if (dys > 0 ? ex < 256 : ex + es < 256) {
+          cov = 256;
+          cr = coat[0]; cg = coat[1]; cb = coat[2];
+        } else if (dys <= 0 && ex + es < 330) {
+          cov = ((330 - ex - es) * 256 / 74) | 0;
+          cr = coat[0]; cg = coat[1]; cb = coat[2];
+        } else continue;
+      }
+      const dxf = (x * 256 + 128 - fx) >> 4;
+      const q = ((dxf * dxf + dyf * dyf) * ik) >> 10;
+      const own = q < OQ ? (OWN[q] * amp) >> 8 : 0;
+      const l = (skinp ? own : own >> 2) + lp;
+      const r = (cr * l) >> 8, g = (cg * l) >> 8, b = (cb * l) >> 8;
+      const p = y * W + x;
+      if (cov === 256) {
+        R[p] = r; G[p] = g; B[p] = b;
+      } else {
+        R[p] += ((r - R[p]) * cov) >> 8;
+        G[p] += ((g - G[p]) * cov) >> 8;
+        B[p] += ((b - B[p]) * cov) >> 8;
+      }
+    }
+  }
+}
+
+function flame(s, i) {
+  const amp = s.AMP[i];
+  if (amp <= 0) return;
+  flamePos(s, i, FP);
+  const fzw = FP[1];
+  const k = ((F * 65536) / fzw) | 0;
+  const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0) + ((s.WB[i] * k) >> 15);
+  const fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
+  const cupped = s.CU[i] < (((s.cv + 256) * 3) >> 3);
+  glow(s, fx, fy, (64 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50);
+  let cr = (10 * k) >> 8;
+  if (cr < 200) cr = 200;
+  if (cupped) glow(s, fx, fy + (cr >> 1), cr * 2, amp, 255, 80, 40);
+  else glow(s, fx, fy - (cr >> 1), cr, amp * 8, 255, 220, 150);
+}
+
+export function draw(display, params) {
+  const s = params.st;
+  if (!s || !s.init) return;
+  const R = s.R, G = s.G, B = s.B, ORD = s.ORD;
+  // the hall: a dark floor and a far wall that warms as candles burn
+  const amb = s.amb >> 8;
+  for (let y = 0; y < H; y++) {
+    const t = y < 8 ? 10 + y * 3 : 42 - (y >> 2);
+    const v = (t * amb) >> 8;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      R[p] = 6 + v;
+      G[p] = 4 + ((v * 150) >> 8);
+      B[p] = 4 + ((v * 80) >> 8);
+    }
+  }
+  // flicker, and what each person gets from the flames beside them
+  for (let i = 0; i < NP; i++) s.AMP[i] = (s.FL[i] * (232 + (sinF(s.KP[i]) >> 10))) >> 8;
+  if (s.mt > 0) s.AMP[s.mx] = s.mt > 40 ? (50 - s.mt) * 40 : 140 + s.mt;
+  for (let i = 0; i < NP; i++) {
+    let l = amb >> 3;
+    for (let k = 0; k < NB; k++) {
+      const j = s.NBR[i * NB + k];
+      if (j < 0) break;
+      if (s.AMP[j] <= 0) continue;
+      const dx = (s.PX[j] - s.PX[i]) >> 4, dz = (s.PZ[j] - s.PZ[i]) >> 4;
+      const q = dx * dx + dz * dz;
+      if (q < REACH2) l += (LF[q] * s.AMP[j]) >> 8;
+    }
+    s.LP[i] = l;
+  }
+  // far to near
+  for (let a = 1; a < NP; a++) {
+    const v = ORD[a], zv = s.PZ[v];
+    let b = a - 1;
+    while (b >= 0 && s.PZ[ORD[b]] < zv) {
+      ORD[b + 1] = ORD[b];
+      b--;
+    }
+    ORD[b + 1] = v;
+  }
+  for (let a = 0; a < NP; a++) {
+    const i = ORD[a];
+    if (s.FZ[i] > 0) {
+      flame(s, i);
+      person(s, i);
+    } else {
+      person(s, i);
+      flame(s, i);
+    }
+  }
+  for (let p = 0; p < W * H; p++) {
+    const r = R[p], g = G[p], b = B[p];
+    display.setPixel(p & 63, p >> 6, TM[r > 1023 ? 1023 : r], TM[g > 1023 ? 1023 : g], TM[b > 1023 ? 1023 : b]);
+  }
+}

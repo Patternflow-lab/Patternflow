@@ -1,0 +1,642 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Hand to Hand
+// Author:  patternflow-lab
+// Lineage: original, pattern round 588
+// Twin:    incoming/pattern-study/patterns/hand-to-hand.js (the JavaScript is the source of truth)
+//
+// The device's copy of Hand to Hand, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. COST_PARAGRAPH
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace HandToHand {
+const char* NAME = "Hand to Hand";
+const char* const KNOB_LABELS[4] = {"Gather", "Tapers", "Draft", "Cup"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = 64;
+constexpr int H = 128;
+constexpr int32_t TICK = 16667;
+constexpr int NP = 192;
+constexpr int32_t HOLD[5] = {24, 48, 96, 144, 192};
+constexpr int WARM = 2400;
+constexpr int NB = 6;
+constexpr int32_t REACH2 = 500;
+constexpr int NG = 3;
+constexpr int32_t LEAN = 30, TOUCH = 50, BACK = 24;
+constexpr int32_t F = 80, CAMH = 1536, H0 = -6144;
+constexpr int32_t OQ = 256;
+constexpr int32_t HQ = 1024;
+
+constexpr uint8_t COATS[8][3] = {
+    {40, 22, 20}, {22, 26, 40}, {30, 34, 24}, {56, 44, 32}, {28, 28, 30}, {40, 26, 38}, {20, 36, 38}, {70, 62, 52},
+};
+constexpr uint8_t HAIR[5][3] = {{30, 22, 18}, {52, 36, 26}, {90, 80, 72}, {104, 48, 30}, {22, 22, 26}};
+constexpr uint8_t SKIN[4][3] = {{236, 176, 136}, {210, 148, 108}, {160, 108, 76}, {118, 78, 56}};
+
+// knobs, opening where the Lab opens them
+float gatherK = 0.0f;
+float tapersK = 2.0f;
+float draftK = 0.0f;
+float cupK = 0.06f;
+
+static int16_t SN[4096];
+static int16_t LF[REACH2 + 1];
+static int16_t OWN[OQ + 1];
+static uint16_t HALO[HQ + 1];
+static uint8_t TM[1024];
+
+static uint16_t* R = nullptr;  // the frame's red, from PFMem
+static uint16_t* G = nullptr;  // green, from PFMem
+static uint16_t* B = nullptr;  // blue, from PFMem
+
+static int init = 0;
+static int32_t accu = 0;
+static uint32_t rs = 1;
+static int32_t gv = 0, ni = 2, dv = 0, cv = 15, nh = 96;
+// where each person stands in the pews, the loose crowd and the rings, and which way they face
+static int16_t AX[NP], AZ[NP], BX[NP], BZ[NP], BFX[NP], BFZ[NP], CX[NP], CZ[NP], CFX[NP], CFZ[NP];
+static int16_t HX[NP], HZ[NP], FX[NP], FZ[NP], PX[NP], PZ[NP];
+static uint8_t RK[NP], ST[NP], TG[NP], CU[NP], COAT[NP], HAIRC[NP], SKC[NP], ORD[NP];
+static int16_t FL[NP], CT[NP], TO[NP], BT[NP], RT[NP], SV[NP], KV[NP], WB[NP], LP[NP], AMP[NP];
+static uint16_t SP[NP], KP[NP];
+static int16_t NBR[NP * NB];
+static int32_t nbc = 0;
+static int32_t GX[NG], GZ[NG], GR[NG], GS[NG], gt = 300;
+static int32_t mx = 0, mt = 0, lit = 0, amb = 0;
+static int32_t BD[NB];
+static int32_t FP0 = 0, FP1 = 0;
+
+static inline uint32_t rnd32() { return esp_random(); }
+
+static inline uint32_t rnd() {
+  uint32_t x = rs;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  rs = x;
+  return x;
+}
+static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd() >> 16) * (uint32_t)m) >> 16); }
+static inline int32_t sinF(int32_t a) { return SN[(a >> 4) & 4095]; }
+static inline int32_t cosF(int32_t a) { return SN[((a >> 4) + 1024) & 4095]; }
+static inline int32_t halfw(int32_t z) { return (z * 2) / 5; }
+
+static void tables() {
+  for (int32_t i = 0; i < 2048; i++) {
+    const int64_t v = (int64_t)i * (2048 - i);
+    const int32_t q = (int32_t)((v * 65536) / (5242880 - v));
+    SN[i] = (int16_t)q;
+    SN[i + 2048] = (int16_t)-q;
+  }
+  for (int32_t q = 0; q <= REACH2; q++) LF[q] = (int16_t)((260 * 30 * (REACH2 - q)) / ((30 + q) * REACH2));
+  for (int32_t q = 0; q <= OQ; q++) OWN[q] = (int16_t)((1100 * 24 * (OQ - q)) / ((24 + q) * OQ));
+  for (int32_t q = 0; q <= HQ; q++) {
+    const int64_t w = HQ - q;
+    HALO[q] = (uint16_t)((256LL * 48 * w * w) / ((int64_t)(48 + q) * HQ * HQ));
+  }
+  for (int32_t v = 0; v < 1024; v++) TM[v] = (uint8_t)(v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79)));
+}
+
+static void layouts() {
+  // pews: rows 0.9 m apart, seats 0.55 m apart, an aisle down the middle, everyone facing the camera
+  int32_t m = 0;
+  for (int32_t z = 768; m < NP; z += 230) {
+    const int32_t hw = halfw(z) + 40;
+    int32_t k = 0;
+    while (115 + k * 141 < hw) k++;
+    for (int32_t j = k - 1; j >= 0 && m < NP; j--) {
+      AX[m] = (int16_t)(-115 - j * 141);
+      AZ[m++] = (int16_t)z;
+    }
+    for (int32_t j = 0; j < k && m < NP; j++) {
+      AX[m] = (int16_t)(115 + j * 141);
+      AZ[m++] = (int16_t)z;
+    }
+  }
+  // a loose crowd: rows 0.62 m apart, people 0.6 m apart, shuffled a little, facing the camera give or take
+  m = 0;
+  for (int32_t r = 0; m < NP; r++) {
+    const int32_t z = 742 + r * 159;
+    const int32_t hw = halfw(z) + 40;
+    for (int32_t x = -hw + (r & 1) * 77; x < hw && m < NP; x += 154) {
+      BX[m] = (int16_t)(x + rndi(77) - 38);
+      BZ[m] = (int16_t)(z + rndi(77) - 38);
+      const int32_t a = 49152 + rndi(14000) - 7000;
+      BFX[m] = (int16_t)(cosF(a) >> 6);
+      BFZ[m] = (int16_t)(sinF(a) >> 6);
+      m++;
+    }
+  }
+  // rings of six to nine, facing in
+  m = 0;
+  for (int32_t r = 0; m < NP; r++) {
+    const int32_t z = 900 + r * 410;
+    const int32_t hw = halfw(z);
+    for (int32_t x = -hw + 200 + (r & 1) * 220; x < hw - 120 && m < NP; x += 440) {
+      const int32_t cx = x + rndi(81) - 40, cz = z + rndi(81) - 40;
+      const int32_t c = 6 + rndi(4);
+      const int32_t rad = 30 + c * 20;
+      const int32_t a0 = rndi(65536);
+      for (int32_t j = 0; j < c && m < NP; j++) {
+        const int32_t a = a0 + (j * 65536) / c;
+        const int32_t fx = cosF(a) >> 6, fz = sinF(a) >> 6;
+        CX[m] = (int16_t)(cx + ((fx * rad) >> 8));
+        CZ[m] = (int16_t)(cz + ((fz * rad) >> 8));
+        CFX[m] = (int16_t)-fx;
+        CFZ[m] = (int16_t)-fz;
+        m++;
+      }
+    }
+  }
+}
+
+static void homes() {
+  const int32_t g = gv;
+  for (int i = 0; i < NP; i++) {
+    int32_t hx, hz, fx, fz;
+    if (g < 0) {
+      const int32_t t = -g;
+      hx = BX[i] + (((AX[i] - BX[i]) * t) >> 8);
+      hz = BZ[i] + (((AZ[i] - BZ[i]) * t) >> 8);
+      fx = BFX[i] + (((0 - BFX[i]) * t) >> 8);
+      fz = BFZ[i] + (((-256 - BFZ[i]) * t) >> 8);
+    } else {
+      const int32_t t = g;
+      hx = BX[i] + (((CX[i] - BX[i]) * t) >> 8);
+      hz = BZ[i] + (((CZ[i] - BZ[i]) * t) >> 8);
+      fx = BFX[i] + (((CFX[i] - BFX[i]) * t) >> 8);
+      fz = BFZ[i] + (((CFZ[i] - BFZ[i]) * t) >> 8);
+    }
+    HX[i] = (int16_t)hx;
+    HZ[i] = (int16_t)hz;
+    FX[i] = (int16_t)fx;
+    FZ[i] = (int16_t)fz;
+  }
+}
+
+// the nearest candle holders within reach, refreshed a few people a tick
+static void neighbours(int32_t count) {
+  for (int32_t c = 0; c < count; c++) {
+    const int32_t i = nbc;
+    nbc = nbc + 1 >= NP ? 0 : nbc + 1;
+    int32_t m = 0;
+    const int32_t xi = HX[i], zi = HZ[i];
+    int16_t* nb = &NBR[i * NB];
+    for (int32_t j = 0; j < NP; j++) {
+      if (j == i || RK[j] >= nh) continue;
+      const int32_t dx = (HX[j] - xi) >> 4, dz = (HZ[j] - zi) >> 4;
+      const int32_t d2 = dx * dx + dz * dz;
+      if (d2 >= REACH2) continue;
+      int32_t p;
+      if (m < NB)
+        p = m++;
+      else if (d2 < BD[NB - 1])
+        p = NB - 1;
+      else
+        continue;
+      while (p > 0 && BD[p - 1] > d2) {
+        BD[p] = BD[p - 1];
+        nb[p] = nb[p - 1];
+        p--;
+      }
+      BD[p] = d2;
+      nb[p] = (int16_t)j;
+    }
+    for (int32_t p = m; p < NB; p++) nb[p] = -1;
+  }
+}
+
+static void snuff(int32_t i) {
+  ST[i] = 0;
+  FL[i] = 0;
+  if (TO[i] >= 0) {
+    TG[TO[i]] = 0;
+    TO[i] = -1;
+  }
+}
+
+static void tick() {
+  homes();
+  neighbours(24);
+  for (int i = 0; i < NP; i++) {
+    PX[i] = (int16_t)(PX[i] + ((HX[i] - PX[i]) >> 5));
+    PZ[i] = (int16_t)(PZ[i] + ((HZ[i] - PZ[i]) >> 5));
+    SP[i] = (uint16_t)((SP[i] + SV[i]) & 65535);
+    KP[i] = (uint16_t)((KP[i] + KV[i]) & 65535);
+  }
+  // a side door lets a gust in, and it crosses the hall as a widening arc
+  if (--gt <= 0) {
+    for (int g = 0; g < NG; g++) {
+      if (GS[g] <= 0) {
+        const int32_t z = 1000 + rndi(2400);
+        GZ[g] = z;
+        GX[g] = rndi(2) ? halfw(z) + 256 : -halfw(z) - 256;
+        GR[g] = 0;
+        GS[g] = 160 + ((dv + 256) >> 2) + rndi(60);
+        break;
+      }
+    }
+    const int32_t lo = dv < 0 ? 600 + (((-dv) * 3000) >> 8) : 600 - ((dv * 480) >> 8);
+    gt = lo + rndi(lo);
+  }
+  for (int g = 0; g < NG; g++) {
+    if (GS[g] <= 0) continue;
+    GR[g] += 16;
+    if (GR[g] > 5120) GS[g] = 0;
+  }
+  const int32_t cupLevel = ((cv + 256) * 3) >> 3;
+  int32_t n = 0;
+  for (int32_t i = 0; i < NP; i++) {
+    int32_t push = 0, dir = 0;
+    for (int g = 0; g < NG; g++) {
+      if (GS[g] <= 0) continue;
+      const int32_t dx = (PX[i] - GX[g]) >> 4, dz = (PZ[i] - GZ[g]) >> 4;
+      const int32_t d2 = dx * dx + dz * dz;
+      const int32_t r = GR[g] >> 4;
+      const int32_t lo = r > 12 ? (r - 12) * (r - 12) : 0, hi = (r + 12) * (r + 12);
+      if (d2 > lo && d2 < hi) {
+        const int32_t f = GS[g] - (GR[g] >> 6);
+        if (f > push) {
+          push = f;
+          dir = GX[g] > 0 ? -1 : 1;
+        }
+      }
+    }
+    const bool cupped = CU[i] < cupLevel;
+    WB[i] = (int16_t)(WB[i] + (((dir * push * (cupped ? 1 : 3)) - WB[i]) >> 3));
+    const int32_t st = ST[i];
+    if (st == 2) {
+      n++;
+      if (push > 0 && rndi(4096) < (cupped ? push >> 4 : push)) {
+        snuff(i);
+        continue;
+      }
+      if (rndi(65536) < 6) {
+        snuff(i);
+        continue;
+      }
+      if (TO[i] >= 0) {
+        const int32_t j = TO[i];
+        BT[i]++;
+        if (BT[i] == LEAN + 10 && ST[j] == 0) {
+          ST[j] = 1;
+          CT[j] = 0;
+        }
+        if (BT[i] >= LEAN + TOUCH + BACK) {
+          TG[j] = 0;
+          TO[i] = -1;
+          RT[i] = (int16_t)(60 + rndi(240));
+        }
+      } else if (RT[i] > 0) {
+        RT[i]--;
+      } else {
+        for (int k = 0; k < NB; k++) {
+          const int32_t j = NBR[i * NB + k];
+          if (j < 0) break;
+          if (ST[j] == 0 && !TG[j] && RK[j] < nh) {
+            TO[i] = (int16_t)j;
+            BT[i] = 0;
+            TG[j] = 1;
+            break;
+          }
+        }
+        if (TO[i] < 0) RT[i] = (int16_t)(30 + rndi(60));
+      }
+    } else if (st == 1) {
+      CT[i]++;
+      FL[i] = (int16_t)(CT[i] * 256 / 70);
+      if (CT[i] >= 70) {
+        ST[i] = 2;
+        FL[i] = 256;
+        RT[i] = (int16_t)(40 + rndi(160));
+      }
+    }
+  }
+  lit = n;
+  // when the hall is mostly dark, someone strikes a match
+  if (mt > 0) {
+    mt--;
+    if (mt == 0) {
+      const int32_t i = mx;
+      if (RK[i] < nh && ST[i] == 0) {
+        ST[i] = 1;
+        CT[i] = 0;
+      }
+    }
+  } else {
+    const int32_t dark = nh - n;
+    const int32_t p = (dark * dark * 300) / (nh * nh);
+    if (rndi(65536) < p) {
+      const int32_t i = rndi(NP);
+      if (RK[i] < nh && ST[i] == 0 && !TG[i]) {
+        mx = i;
+        mt = 50;
+      }
+    }
+  }
+  amb += ((n << 8) - amb) >> 6;
+}
+
+void setup() {
+  tables();
+  if (!R) R = (uint16_t*)PFMem::alloc((size_t)W * H * sizeof(uint16_t));
+  if (!G) G = (uint16_t*)PFMem::alloc((size_t)W * H * sizeof(uint16_t));
+  if (!B) B = (uint16_t*)PFMem::alloc((size_t)W * H * sizeof(uint16_t));
+}
+
+static int32_t knob256(float v, int32_t lo, int32_t hi) {
+  const int32_t q = PFMath::ifloor(v * 256.0f);
+  return q < lo ? lo : q > hi ? hi : q;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &gatherK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &tapersK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &draftK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &cupK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!R || !G || !B) return;
+  gv = knob256(gatherK, -256, 256);
+  int32_t nk = (knob256(tapersK, 0, 1024) + 128) >> 8;
+  if (nk > 4) nk = 4;
+  dv = knob256(draftK, -256, 256);
+  cv = knob256(cupK, -256, 256);
+  if (!init) {
+    init = 1;
+    rs = rnd32() | 1u;
+    rs ^= rnd32() & 0xffff0000u;
+    if (rs == 0) rs = 1;
+    layouts();
+    for (int i = 0; i < NP; i++) RK[i] = (uint8_t)i;
+    for (int32_t i = NP - 1; i > 0; i--) {
+      const int32_t j = rndi(i + 1);
+      const uint8_t t = RK[i];
+      RK[i] = RK[j];
+      RK[j] = t;
+    }
+    for (int i = 0; i < NP; i++) {
+      CU[i] = (uint8_t)rndi(256);
+      COAT[i] = (uint8_t)rndi(8);
+      HAIRC[i] = (uint8_t)rndi(5);
+      SKC[i] = (uint8_t)rndi(4);
+      SP[i] = (uint16_t)rndi(65536);
+      SV[i] = (int16_t)(30 + rndi(40));
+      KP[i] = (uint16_t)rndi(65536);
+      KV[i] = (int16_t)(500 + rndi(700));
+      TO[i] = -1;
+      ORD[i] = (uint8_t)i;
+    }
+    ni = nk;
+    nh = HOLD[nk];
+    homes();
+    for (int i = 0; i < NP; i++) {
+      PX[i] = HX[i];
+      PZ[i] = HZ[i];
+    }
+    neighbours(NP);
+    for (int c = 0; c < 4; c++) {
+      int32_t i0 = rndi(NP);
+      while (RK[i0] >= nh) i0 = i0 + 1 >= NP ? 0 : i0 + 1;
+      ST[i0] = 2;
+      FL[i0] = 256;
+    }
+    for (int t = 0; t < WARM; t++) tick();
+  }
+  if (nk != ni) {
+    ni = nk;
+    nh = HOLD[nk];
+    for (int32_t i = 0; i < NP; i++) {
+      if (RK[i] >= nh) {
+        snuff(i);
+        TG[i] = 0;
+      }
+    }
+    for (int i = 0; i < NP; i++)
+      if (TO[i] >= 0 && RK[TO[i]] >= nh) TO[i] = -1;
+  }
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  accu += us;
+  while (accu >= TICK) {
+    accu -= TICK;
+    tick();
+  }
+}
+
+// additive glow, centre and radius in 1/256 LED
+static void glow(int32_t cx, int32_t cy, int32_t rad, int32_t amp, int32_t cr, int32_t cg, int32_t cb) {
+  if (amp <= 0 || rad < 64) return;
+  const int32_t ri = (rad >> 8) + 1;
+  int32_t x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ri, y1 = (cy >> 8) + ri;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  const int32_t rr = rad >> 4;
+  const int32_t ir = (1 << 20) / (rr * rr);
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t dy = (y * 256 + 128 - cy) >> 4, dy2 = dy * dy;
+    for (int32_t x = x0; x <= x1; x++) {
+      const int32_t dx = (x * 256 + 128 - cx) >> 4;
+      const int32_t q = ((dx * dx + dy2) * ir) >> 10;
+      if (q >= HQ) continue;
+      const int32_t v = (HALO[q] * amp) >> 8;
+      const int32_t p = y * W + x;
+      R[p] = (uint16_t)(R[p] + ((cr * v) >> 8));
+      G[p] = (uint16_t)(G[p] + ((cg * v) >> 8));
+      B[p] = (uint16_t)(B[p] + ((cb * v) >> 8));
+    }
+  }
+}
+
+static void flamePos(int32_t i) {
+  const int32_t sw = sinF(SP[i]) >> 10;
+  int32_t fx = PX[i] + sw + ((FX[i] * 64) >> 8), fz = PZ[i] + ((FZ[i] * 64) >> 8);
+  if (TO[i] >= 0) {
+    const int32_t j = TO[i], bt = BT[i];
+    const int32_t tx = PX[j] + ((FX[j] * 64) >> 8), tz = PZ[j] + ((FZ[j] * 64) >> 8);
+    const int32_t kk = bt < LEAN ? (bt * 200) / LEAN : bt < LEAN + TOUCH ? 200 : ((LEAN + TOUCH + BACK - bt) * 200) / BACK;
+    fx += ((tx - fx) * kk) >> 8;
+    fz += ((tz - fz) * kk) >> 8;
+  }
+  FP0 = fx;
+  FP1 = fz;
+}
+
+static void person(int32_t i) {
+  const int32_t z = PZ[i];
+  const int32_t k = (F * 65536) / z;
+  const int32_t sw = sinF(SP[i]) >> 10;
+  const int32_t hx = 8192 + ((F * 256) * (PX[i] + sw)) / z;
+  const int32_t hy = H0 + ((F * 256) * (CAMH - 410)) / z;
+  const int32_t rx = (28 * k) >> 8, ry = (34 * k) >> 8;
+  const int32_t sy = hy + ((70 * k) >> 8), shw = (60 * k) >> 8, shh = (36 * k) >> 8;
+  const int32_t bot = hy + ((300 * k) >> 8);
+  int32_t x0 = (hx - shw) >> 8, x1 = (hx + shw) >> 8, y0 = (hy - ry) >> 8, y1 = bot >> 8;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  const uint8_t* coat = COATS[COAT[i]];
+  const uint8_t* hair = HAIR[HAIRC[i]];
+  const uint8_t* skin = SKIN[SKC[i]];
+  const int32_t front = -FZ[i];
+  flamePos(i);
+  const int32_t fzw = FP1;
+  const int32_t fx = 8192 + ((F * 256) * FP0) / fzw, fy = H0 + ((F * 256) * (CAMH - 358)) / fzw;
+  const int32_t amp = AMP[i], lp = LP[i];
+  const int32_t k4 = k >> 4;
+  const int32_t ik = (1 << 20) / (k4 * k4 + 1);
+  const int32_t irx = (1 << 20) / ((rx >> 4) * (rx >> 4) + 1), iry = (1 << 20) / ((ry >> 4) * (ry >> 4) + 1);
+  const int32_t isx = (1 << 20) / ((shw >> 4) * (shw >> 4) + 1), isy = (1 << 20) / ((shh >> 4) * (shh >> 4) + 1);
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t py = y * 256 + 128;
+    const int32_t dyh = (py - hy) >> 4, dys = (py - sy) >> 4, dyf = (py - fy) >> 4;
+    const int32_t eh = (dyh * dyh * iry) >> 12, es = (dys * dys * isy) >> 12;
+    for (int32_t x = x0; x <= x1; x++) {
+      const int32_t dx = (x * 256 + 128 - hx) >> 4;
+      const int32_t mh = ((dx * dx * irx) >> 12) + eh;
+      int32_t cov, cr, cg, cb, skinp = 0;
+      if (mh < 300) {
+        cov = mh < 220 ? 256 : ((300 - mh) * 256) / 80;
+        if (front > 60 && dyh * 4 > -(ry >> 4)) {
+          cr = skin[0];
+          cg = skin[1];
+          cb = skin[2];
+          skinp = 1;
+        } else {
+          cr = hair[0];
+          cg = hair[1];
+          cb = hair[2];
+        }
+      } else {
+        const int32_t ex = (dx * dx * isx) >> 12;
+        if (dys > 0 ? ex < 256 : ex + es < 256) {
+          cov = 256;
+        } else if (dys <= 0 && ex + es < 330) {
+          cov = ((330 - ex - es) * 256) / 74;
+        } else {
+          continue;
+        }
+        cr = coat[0];
+        cg = coat[1];
+        cb = coat[2];
+      }
+      const int32_t dxf = (x * 256 + 128 - fx) >> 4;
+      const int32_t q = ((dxf * dxf + dyf * dyf) * ik) >> 10;
+      const int32_t own = q < OQ ? (OWN[q] * amp) >> 8 : 0;
+      const int32_t l = (skinp ? own : own >> 2) + lp;
+      const int32_t r = (cr * l) >> 8, g = (cg * l) >> 8, b = (cb * l) >> 8;
+      const int32_t p = y * W + x;
+      if (cov == 256) {
+        R[p] = (uint16_t)r;
+        G[p] = (uint16_t)g;
+        B[p] = (uint16_t)b;
+      } else {
+        R[p] = (uint16_t)(R[p] + (((r - R[p]) * cov) >> 8));
+        G[p] = (uint16_t)(G[p] + (((g - G[p]) * cov) >> 8));
+        B[p] = (uint16_t)(B[p] + (((b - B[p]) * cov) >> 8));
+      }
+    }
+  }
+}
+
+static void flame(int32_t i) {
+  const int32_t amp = AMP[i];
+  if (amp <= 0) return;
+  flamePos(i);
+  const int32_t fzw = FP1;
+  const int32_t k = (F * 65536) / fzw;
+  const int32_t fx = 8192 + ((F * 256) * FP0) / fzw + ((WB[i] * k) >> 15);
+  const int32_t fy = H0 + ((F * 256) * (CAMH - 358)) / fzw;
+  const bool cupped = CU[i] < (((cv + 256) * 3) >> 3);
+  glow(fx, fy, (64 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50);
+  int32_t cr = (10 * k) >> 8;
+  if (cr < 200) cr = 200;
+  if (cupped)
+    glow(fx, fy + (cr >> 1), cr * 2, amp, 255, 80, 40);
+  else
+    glow(fx, fy - (cr >> 1), cr, amp * 8, 255, 220, 150);
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!init || !R || !G || !B) {
+    for (int y = 0; y < FRAME_H; y++)
+      for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+    PFCanvas::present();
+    return;
+  }
+  // the hall: a dark floor and a far wall that warms as candles burn
+  const int32_t am = amb >> 8;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t t = y < 8 ? 10 + y * 3 : 42 - (y >> 2);
+    const int32_t v = (t * am) >> 8;
+    const uint16_t r0 = (uint16_t)(6 + v), g0 = (uint16_t)(4 + ((v * 150) >> 8)), b0 = (uint16_t)(4 + ((v * 80) >> 8));
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t p = y * W + x;
+      R[p] = r0;
+      G[p] = g0;
+      B[p] = b0;
+    }
+  }
+  // flicker, and what each person gets from the flames beside them
+  for (int i = 0; i < NP; i++) AMP[i] = (int16_t)((FL[i] * (232 + (sinF(KP[i]) >> 10))) >> 8);
+  if (mt > 0) AMP[mx] = (int16_t)(mt > 40 ? (50 - mt) * 40 : 140 + mt);
+  for (int i = 0; i < NP; i++) {
+    int32_t l = am >> 3;
+    const int16_t* nb = &NBR[i * NB];
+    for (int k = 0; k < NB; k++) {
+      const int32_t j = nb[k];
+      if (j < 0) break;
+      if (AMP[j] <= 0) continue;
+      const int32_t dx = (PX[j] - PX[i]) >> 4, dz = (PZ[j] - PZ[i]) >> 4;
+      const int32_t q = dx * dx + dz * dz;
+      if (q < REACH2) l += (LF[q] * AMP[j]) >> 8;
+    }
+    LP[i] = (int16_t)l;
+  }
+  // far to near
+  for (int32_t a = 1; a < NP; a++) {
+    const uint8_t v = ORD[a];
+    const int32_t zv = PZ[v];
+    int32_t b = a - 1;
+    while (b >= 0 && PZ[ORD[b]] < zv) {
+      ORD[b + 1] = ORD[b];
+      b--;
+    }
+    ORD[b + 1] = v;
+  }
+  for (int32_t a = 0; a < NP; a++) {
+    const int32_t i = ORD[a];
+    if (FZ[i] > 0) {
+      flame(i);
+      person(i);
+    } else {
+      person(i);
+      flame(i);
+    }
+  }
+  for (int32_t y = 0; y < H; y++) {
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t p = y * W + x;
+      const int32_t r = R[p], g = G[p], b = B[p];
+      PFCanvas::setPixel(x, y, TM[r > 1023 ? 1023 : r], TM[g > 1023 ? 1023 : g], TM[b > 1023 ? 1023 : b]);
+    }
+  }
+  PFCanvas::present();
+}
+}  // namespace HandToHand
