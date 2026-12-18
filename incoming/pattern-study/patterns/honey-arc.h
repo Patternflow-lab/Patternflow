@@ -905,7 +905,7 @@ static int32_t cellKey(int32_t i) {
   if (k == EMPTY) return (a * 16) / CLEAN_T;
   if (k == NECTAR) {
     const int32_t lv = a > FULL ? FULL : a;
-    return ((lv >> 3) << 1) | (lv > 300 ? 1 : 0);
+    return ((lv >> 3) << 1) | (lv > 500 ? 1 : 0);
   }
   if (k == HONEY) return ((38 + R[i]) / 9) | ((a > 6000 ? 30 : (a * 30) / 6000) << 9);
   if (k == POLLEN) return ((a > PFULL ? PFULL : a) >> 3) | (P[i] << 7);
@@ -951,10 +951,10 @@ static void paintCell(int32_t i, int32_t L) {
           r = ((230 * t) >> 8) + rim;
           g = ((140 * t) >> 8) + rim;
           b = ((30 * t) >> 8) + (rim >> 2);
-          if (dx == -1 && dy == -1 && lv > 300) {
+          if (dy == -1 && (dx == -1 || dx == 0) && lv > 500) {
             r = 255;
-            g = 244;
-            b = 210;
+            g = 226;
+            b = 150;
           }
         } else if (k == HONEY) {
           const int32_t cap = R[i];
