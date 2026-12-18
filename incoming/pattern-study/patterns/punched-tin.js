@@ -51,7 +51,7 @@ const RCAP = [28 << 4, 28 << 4, 28 << 4, 26 << 4, 24 << 4]; // a lantern's light
 const KAP = 422; // and otherwise this many times its distance from the wall, Q8
 const TMN = 4096; // the tone curve's steps
 const KR = 2400; // the light that comes out at half brightness
-const KI = 9600; // the light at a lantern's foot, times its distance: kinder than the square, so a far lantern still shows
+const KI = 26000; // the light at a lantern's foot, times its distance: kinder than the square, so a far lantern still shows
 const ATAN = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1];
 
 const K_R1 = [30, 50, 92]; // a star's radius, Q8 of a cell
@@ -92,11 +92,11 @@ const at3 = (A, v) => (v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] 
 // the soft edge, 0 to 256 across twice the blur
 const SOFT = new Int32Array(256);
 for (let k = 0; k < 256; k++) SOFT[k] = Math.floor((k * k * (765 - 2 * k) * 256) / 16581375);
-// light against distance on the wall, u = r^2 / reach^2 in 1024ths: the cube law of a lamp
-// (1 + 2.7u)^-1.5 tapered by (1 - u)^1.5 so it is nothing at the reach, Q15
+// light against distance on the wall, u = r^2 / reach^2 in 1024ths: a lamp's law, softened,
+// ((1 - u) / (1 + 1.5u))^1.5, so it is nothing at the reach, Q15
 const B = new Int32Array(BN + 2);
 for (let j = 0; j < BN; j++) {
-  const t = Math.floor(((1024 - j) * 65536) / (1024 + ((j * 2765) >> 10)));
+  const t = Math.floor(((1024 - j) * 65536) / (1024 + ((j * 1536) >> 10)));
   B[j] = Math.floor((t * isqrt(t * 65536)) / 131072);
 }
 // and how far up and down the reach goes at that u, sqrt(1 - u) in Q15

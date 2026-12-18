@@ -48,7 +48,7 @@ constexpr int32_t RCAP[5] = {28 << 4, 28 << 4, 28 << 4, 26 << 4, 24 << 4};
 constexpr int32_t KAP = 422;
 constexpr int32_t TMN = 4096;
 constexpr int32_t KR = 2400;
-constexpr int32_t KI = 9600;
+constexpr int32_t KI = 26000;
 constexpr int32_t ATAN[14] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1};
 
 constexpr int32_t K_R1[3] = {30, 50, 92};
@@ -138,7 +138,7 @@ static void tables() {
   SN[4096] = SN[0];
   for (int32_t k = 0; k < 256; k++) SOFT[k] = (uint16_t)(((int64_t)k * k * (765 - 2 * k) * 256) / 16581375);
   for (int32_t j = 0; j < BN; j++) {
-    const int64_t t = ((int64_t)(1024 - j) * 65536) / (1024 + ((j * 2765) >> 10));
+    const int64_t t = ((int64_t)(1024 - j) * 65536) / (1024 + ((j * 1536) >> 10));
     B[j] = (uint16_t)((t * isqrt64((uint64_t)t * 65536)) >> 17);
   }
   B[BN] = B[BN + 1] = 0;
