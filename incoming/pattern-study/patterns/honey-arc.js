@@ -12,18 +12,20 @@
 // @knobs Nectar=-1..1, Bees=0..4, Queen=-1..1, Meadow=-1..1
 //
 // Knob 1: Nectar. How much is in flower outside. At -1 a dearth: foragers come home seldom, the bees eat into the honey arc until it is a thin rim under the top bar and the comb is brood and bare cells; at the opening a steady flow; at 1 a strong flow, foragers stream in from the entrance, fresh nectar glints in cells all over the comb and new white cappings spread down until the brood is pressed into a patch.
-// Knob 2: Bees. How many bees crawl over the comb, ten at 0, thirty-two at the opening and sixty-two at 4, when they hide most of it. Bees added walk in from the entrance and bees taken away walk out.
+// Knob 2: Bees. How many house bees crawl over the comb besides the queen, her six attendants and the foragers coming and going: four at 0, twelve at the opening and thirty-two at 4, when they hide much of the brood. Bees added walk in from the entrance and bees taken away walk out.
 // Knob 3: Queen. How well the queen lays. At -1 a failing queen: she wanders, lays here and there and many larvae are thrown out, so the brood is a scatter of caps among bare cells; at 1 a young queen lays cell after cell beside the brood she has, and the brood is one solid slab of caps that hatches in sweeps.
 // Knob 4: Meadow. What the foragers find. At -1 one crop: little pollen, all one yellow; at the opening four kinds; at 1 a meadow in bloom, more pollen in eight colours, so the band round the brood is a mosaic of orange, rust, olive, cream and purple-grey.
 //
-// The comb. 264 cells in 24 rows hang from the top bar of an observation hive with the window
-// behind it, so empty cells and honey glow amber with the daylight coming through the wax while
-// pollen and capped brood stand opaque in front. Each cell is empty, nectar ripening, capped honey,
-// packed pollen, an egg, a larva or capped brood. A brood cell runs three days as an egg, six as a
-// larva and twelve under its cap, a day being eight seconds, and then a young grey bee chews out,
-// an old bee leaves for the field and the cell is cleaned for the queen. Every hatching darkens the
-// wax a little, so old brood comb turns brown. Nobody plans the bands: a nurse takes food from the
-// cells round her larva, so stores near brood are eaten and stores far from it stay.
+// The comb. 264 cells in 24 rows hang from the top bar of an observation hive with a window behind
+// it, so nectar glows amber with the daylight through it and new wax lets a little light into the
+// empty cells, while pollen and the caps of honey and brood stand opaque in front. Each cell is
+// empty, nectar ripening, capped honey, packed pollen, an egg, a larva or capped brood. A brood cell
+// runs three days as an egg, six as a larva and twelve under its buff cap, a day being eight seconds,
+// and then a young grey bee chews out, an old bee leaves for the field and the cell is cleaned for
+// the queen. Every hatching darkens the wax a little, so old brood comb turns brown. Nobody plans
+// the bands: the queen keeps to an oval nest low in the middle, a nurse takes food from the cells
+// round her larva, and the colony eats its honey from the edge nearest the brood, so stores near
+// brood are eaten and stores far from it, above and down the sides, stay and are capped.
 //
 // The device twin, honey-arc.h, draws the same frames: every number is an integer, the sine is
 // Bhaskara's approximation and the random generators are xorshift.

@@ -9,14 +9,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() builds a sine of 4096 steps and lays
-// the comb out once: for each LED the cell it belongs to, where in the cell
-// it lies and how far from the wall, and a fixed speckle, 40 KB taken from
-// the heap there with the 24 KB frame and never again. A tick ages the 264
-// cells and walks up to 89 bees. A frame gives each LED its cell's colour
-// from what is in the cell, with two sines a row for the light through the
-// window, then draws each bee in a box of 17 by 17 LEDs as four ellipses.
-// No libm call runs after setup().
+// Cost. Everything is integer. setup() builds a sine of 4096 steps, a bee's
+// parts on a grid of a quarter LED for a worker and the queen, and lays the
+// comb out once: for each LED the cell it belongs to, where in the cell it
+// lies and how far from the wall, and a fixed speckle. That is 48 KB taken
+// from the heap there with two 24 KB frames, the comb alone and the frame,
+// and never again. A tick ages the 264 cells and walks up to 89 bees. A
+// frame works out each cell's light with two sines and repaints only the
+// cells whose look has changed, copies the comb into the frame, then lays
+// each bee over the part of each row she can cover, reading her parts from
+// the grid. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
