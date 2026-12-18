@@ -22,7 +22,7 @@
 // live ceiling, and the pole's shoe sparks blue where it runs along the mesh.
 //
 // A bump. The cars are rigid bodies, each felt as two circles along its length. Where two touch, the
-// push along the line between them is shared by an impulse that keeps six tenths of the speed they
+// push along the line between them is shared by an impulse that keeps eight tenths of the speed they
 // met at, and the same impulse acting off the car's centre turns it, so a car struck on its nose or
 // tail spins and one struck square goes straight back. The rail gives back half.
 //
