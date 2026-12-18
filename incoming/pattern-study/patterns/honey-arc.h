@@ -55,7 +55,7 @@ constexpr int32_t POLC[8][3] = {{236, 128, 24}, {240, 196, 36}, {168, 70, 28},  
                                 {226, 212, 160}, {118, 104, 150}, {226, 84, 30}, {204, 160, 92}};
 
 static int16_t SN[4097];
-static int16_t CX[NCELL], CY[NCELL], ROW[NCELL];
+static int16_t CX[NCELL], CY[NCELL], ROW[NCELL], SIDE[NCELL];
 static int16_t NBR[NCELL * 6];
 static int16_t* CID = nullptr;  // the cell an LED belongs to, or -1 on the bars
 static int8_t* LX = nullptr;    // where in its cell
@@ -145,6 +145,7 @@ static void tables() {
       CY[i] = (int16_t)(7 + 5 * r);
       CX[i] = (int16_t)((r & 1) ? 6 * c : 3 + 6 * c);
       ROW[i] = (int16_t)r;
+      SIDE[i] = (int16_t)((CX[i] < 32 ? 32 - CX[i] : CX[i] - 32) >> 1);
     }
   for (int32_t r = 0; r < NR; r++)
     for (int32_t c = 0; c < NCOL; c++) {
@@ -249,7 +250,7 @@ static int32_t cellUnder(int32_t x, int32_t y) {
 
 static void layout() {
   for (int32_t i = 0; i < NCELL; i++) {
-    const int32_t ex = ((CX[i] - 32) * 256) / 30, ey = ((CY[i] - 82) * 256) / 36;
+    const int32_t ex = ((CX[i] - 32) * 256) / 21, ey = ((CY[i] - 84) * 256) / 34;
     const int32_t e = ((ex * ex + ey * ey) >> 8) + ((sinQ(CX[i] * 1300 + CY[i] * 700) * 20) >> 14);
     const int32_t u = rndi(256);
     int32_t k = EMPTY, a = 0;
@@ -325,13 +326,13 @@ static void fence(int32_t b) {
 static int32_t pickNectar() {
   for (int32_t t = 0; t < 6; t++) {
     const int32_t i = rndi(NCELL);
-    if (K[i] == NECTAR && A[i] < FULL && rndi(30) + 6 >= ROW[i]) return i;
+    if (K[i] == NECTAR && A[i] < FULL && rndi(30) + 6 + SIDE[i] >= ROW[i]) return i;
   }
   for (int32_t t = 0; t < 10; t++) {
     const int32_t i = rndi(NCELL);
     const int32_t k = K[i];
     if (!((k == EMPTY && A[i] == 0) || (k == NECTAR && A[i] < FULL))) continue;
-    if (rndi(30) + 6 < ROW[i]) continue;
+    if (rndi(30) + 6 + SIDE[i] < ROW[i]) continue;
     if (broodAround(i) > 0 && rndi(4) != 0) continue;
     return i;
   }
@@ -403,8 +404,8 @@ static void tickBees() {
     const int32_t st = bst[b];
     if (st == WALK) {
       bh[b] = (bh[b] + ((rndi(256) - 128) * 3)) & 65535;
-      const int32_t dx = bx[b] - (32 << 8), dy = by[b] - (80 << 8);
-      if ((dx >> 8) * (dx >> 8) + (((dy >> 8) * (dy >> 8) * 3) >> 2) > 500) steer(b, 32 << 8, 80 << 8, 500);
+      const int32_t dx = bx[b] - (32 << 8), dy = by[b] - (84 << 8);
+      if ((dx >> 8) * (dx >> 8) * 5 + (dy >> 8) * (dy >> 8) * 2 > 1800) steer(b, 32 << 8, 84 << 8, 500);
       fence(b);
       forward(b, 18);
       if (btm[b] <= 0) {

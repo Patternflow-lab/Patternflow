@@ -76,7 +76,7 @@ function hash(i) {
 
 // ---- the comb, laid out once ----
 
-const CX = new Int32Array(NCELL), CY = new Int32Array(NCELL), ROW = new Int32Array(NCELL);
+const CX = new Int32Array(NCELL), CY = new Int32Array(NCELL), ROW = new Int32Array(NCELL), SIDE = new Int32Array(NCELL);
 const NBR = new Int32Array(NCELL * 6);
 for (let r = 0; r < NR; r++)
   for (let c = 0; c < NCOL; c++) {
@@ -84,6 +84,7 @@ for (let r = 0; r < NR; r++)
     CY[i] = 7 + 5 * r;
     CX[i] = (r & 1) ? 6 * c : 3 + 6 * c;
     ROW[i] = r;
+    SIDE[i] = (CX[i] < 32 ? 32 - CX[i] : CX[i] - 32) >> 1; // nectar is stored down the sides too
   }
 function cellAt(r, c) {
   return r < 0 || r >= NR || c < 0 || c >= NCOL ? -1 : r * NCOL + c;
@@ -207,7 +208,7 @@ function cellUnder(x, y) {
 
 function layout(s) {
   for (let i = 0; i < NCELL; i++) {
-    const ex = ((CX[i] - 32) * 256) / 30 | 0, ey = ((CY[i] - 82) * 256) / 36 | 0;
+    const ex = ((CX[i] - 32) * 256) / 21 | 0, ey = ((CY[i] - 84) * 256) / 34 | 0;
     const e = ((ex * ex + ey * ey) >> 8) + ((sinQ(CX[i] * 1300 + CY[i] * 700) * 20) >> 14);
     const u = rndi(s, 256);
     let k = EMPTY, a = 0;
@@ -281,13 +282,13 @@ function pickNectar(s) {
   // a cell already begun first, then a free one
   for (let t = 0; t < 6; t++) {
     const i = rndi(s, NCELL);
-    if (s.K[i] === NECTAR && s.A[i] < FULL && rndi(s, 30) + 6 >= ROW[i]) return i;
+    if (s.K[i] === NECTAR && s.A[i] < FULL && rndi(s, 30) + 6 + SIDE[i] >= ROW[i]) return i;
   }
   for (let t = 0; t < 10; t++) {
     const i = rndi(s, NCELL);
     const k = s.K[i];
     if (!((k === EMPTY && s.A[i] === 0) || (k === NECTAR && s.A[i] < FULL))) continue;
-    if (rndi(s, 30) + 6 < ROW[i]) continue;
+    if (rndi(s, 30) + 6 + SIDE[i] < ROW[i]) continue;
     // nectar is kept off the brood
     if (broodAround(s, i) > 0 && rndi(s, 4) !== 0) continue;
     return i;
@@ -365,8 +366,9 @@ function tickBees(s) {
     const st = s.bst[b];
     if (st === WALK) {
       s.bh[b] = (s.bh[b] + ((rndi(s, 256) - 128) * 3)) & 65535;
-      const dx = s.bx[b] - (32 << 8), dy = s.by[b] - (80 << 8);
-      if ((dx >> 8) * (dx >> 8) + (((dy >> 8) * (dy >> 8) * 3) >> 2) > 500) steer(s, b, 32 << 8, 80 << 8, 500);
+      // she keeps to the brood nest, an oval in the lower middle of the comb
+      const dx = s.bx[b] - (32 << 8), dy = s.by[b] - (84 << 8);
+      if ((dx >> 8) * (dx >> 8) * 5 + (dy >> 8) * (dy >> 8) * 2 > 1800) steer(s, b, 32 << 8, 84 << 8, 500);
       fence(s, b);
       forward(s, b, 18);
       if (s.btm[b] <= 0) {
