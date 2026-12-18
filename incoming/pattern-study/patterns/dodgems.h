@@ -97,7 +97,7 @@ static int32_t rv = 0, ni = 2, sv = 0, kv = 0, n = 14, svb = 999;
 static int32_t X[NMAX], Y[NMAX], VX[NMAX], VY[NMAX], A[NMAX], WA[NMAX];
 static int32_t COL[NMAX], HR[NMAX], CO[NMAX], U1[NMAX], U2[NMAX];
 static int32_t EMP[NMAX], TGT[NMAX], TT[NMAX], STALL[NMAX], REV[NMAX], RS[NMAX], ESC[NMAX], LN[NMAX];
-static int32_t WOB[NMAX], PAN[NMAX], PS[NMAX], SPK[NMAX], SPX[NMAX], SPY[NMAX], HIT[NMAX], THR[NMAX];
+static int32_t WX[NMAX], WY[NMAX], PAN[NMAX], PS[NMAX], SPK[NMAX], SPX[NMAX], SPY[NMAX], HIT[NMAX], THR[NMAX];
 static int32_t FXq[16], FYq[16], FT[16], fi = 0;
 static int32_t on = 1, sess = 0, go = 0, chase = 0;
 static int32_t KL[481];
@@ -184,7 +184,8 @@ static void riders() {
     REV[i] = 0;
     ESC[i] = 0;
     PAN[i] = 0;
-    WOB[i] = A[i] >> 8;
+    WX[i] = 10 + rndi(44);
+    WY[i] = 10 + rndi(108);
     RS[i] = rndi(2) ? 1 : -1;
     LN[i] = (10 + rndi(14)) * 16;
   }
@@ -215,13 +216,13 @@ static int32_t drive(int32_t i) {
   const int32_t vf = (VX[i] * c + VY[i] * sn) >> 14;
   if (REV[i] > 0) {
     THR[i] = -1;
-    if (--REV[i] == 0) ESC[i] = 40 + rndi(50);
+    if (--REV[i] == 0) ESC[i] = k == 2 ? 70 + rndi(80) : 40 + rndi(50);
     return 256 * RS[i];
   }
   if (ESC[i] > 0) {
     ESC[i]--;
     THR[i] = 1;
-    return -150 * RS[i];
+    return (k == 2 ? -40 : -150) * RS[i];
   }
   const int32_t pat = k == 3 ? 70 + (U2[i] >> 1) : at3(K_PAT, kv);
   if (vf < 160) {
@@ -245,6 +246,7 @@ static int32_t drive(int32_t i) {
         const int32_t j = rndi(n);
         if (j == i || STALL[j] > 20 || REV[j] > 0) continue;
         const int32_t dx = (X[j] >> 8) - ix, dy = (Y[j] >> 8) - iy;
+        if (dx * dx + dy * dy < 65536) continue;
         int32_t d = dx * dx + dy * dy - 200704;
         if (d < 0) d = -d;
         if (d < bd) {
@@ -299,9 +301,13 @@ static int32_t drive(int32_t i) {
       PAN[i] = 60 + rndi(150);
       PS[i] = rndi(2) ? 1 : -1;
     }
-    WOB[i] = (WOB[i] + rndi(1201) - 600) & 65535;
-    const int32_t wx = cosA(WOB[i] << 8), wy = sinA(WOB[i] << 8);
-    st = steerTo(i, wx >> 6, wy >> 6, 3000);
+    const int32_t wx = (WX[i] << 4) - ix, wy = (WY[i] << 4) - iy;
+    if (--TT[i] <= 0 || wx * wx + wy * wy < 4096) {
+      WX[i] = 10 + rndi(44);
+      WY[i] = 10 + rndi(108);
+      TT[i] = 180 + rndi(300);
+    }
+    st = steerTo(i, (WX[i] << 4) - ix, (WY[i] << 4) - iy, 3000);
     if (rndi(256) < 4) THR[i] = 0;
   }
   return st;
@@ -410,12 +416,12 @@ static void tick() {
           Y[i] -= (ny * pen) >> 12;
           X[j] += (nx * pen) >> 12;
           Y[j] += (ny * pen) >> 12;
-          if (TGT[i] == j && REV[i] == 0) {
-            TGT[i] = -1;
+          if (REV[i] == 0 && on && kind(i) == 2) {
+            if (TGT[i] == j) TGT[i] = -1;
             REV[i] = 14 + rndi(20);
           }
-          if (TGT[j] == i && REV[j] == 0) {
-            TGT[j] = -1;
+          if (REV[j] == 0 && on && kind(j) == 2) {
+            if (TGT[j] == i) TGT[j] = -1;
             REV[j] = 14 + rndi(20);
           }
           const int32_t vn = ((VX[j] - VX[i]) * nx + (VY[j] - VY[i]) * ny) >> 12;

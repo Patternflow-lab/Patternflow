@@ -115,7 +115,7 @@ function newState() {
     COL: new Int32Array(NMAX), HR: new Int32Array(NMAX), CO: new Int32Array(NMAX), U1: new Int32Array(NMAX), U2: new Int32Array(NMAX),
     EMP: new Int32Array(NMAX), TGT: new Int32Array(NMAX), TT: new Int32Array(NMAX),
     STALL: new Int32Array(NMAX), REV: new Int32Array(NMAX), RS: new Int32Array(NMAX), ESC: new Int32Array(NMAX), LN: new Int32Array(NMAX),
-    WOB: new Int32Array(NMAX), PAN: new Int32Array(NMAX), PS: new Int32Array(NMAX),
+    WX: new Int32Array(NMAX), WY: new Int32Array(NMAX), PAN: new Int32Array(NMAX), PS: new Int32Array(NMAX),
     SPK: new Int32Array(NMAX), SPX: new Int32Array(NMAX), SPY: new Int32Array(NMAX),
     HIT: new Int32Array(NMAX), THR: new Int32Array(NMAX),
     // flashes where two cars met hard
@@ -163,7 +163,8 @@ function riders(s) {
     s.REV[i] = 0;
     s.ESC[i] = 0;
     s.PAN[i] = 0;
-    s.WOB[i] = s.A[i] >> 8;
+    s.WX[i] = 10 + rndi(s, 44);
+    s.WY[i] = 10 + rndi(s, 108);
     s.RS[i] = rndi(s, 2) ? 1 : -1;
     s.LN[i] = (10 + rndi(s, 14)) * 16;
   }
@@ -198,14 +199,15 @@ function drive(s, i) {
   // held still with the pedal down: back out after a while
   if (s.REV[i] > 0) {
     s.THR[i] = -1;
-    if (--s.REV[i] === 0) s.ESC[i] = 40 + rndi(s, 50);
+    if (--s.REV[i] === 0) s.ESC[i] = k === 2 ? 70 + rndi(s, 80) : 40 + rndi(s, 50);
     return 256 * s.RS[i];
   }
-  // then out of the knot on a curve the other way before taking up the drive again
+  // then out of the knot on a curve the other way before taking up the drive again: a rammer
+  // nearly straight, for a long run at the next one
   if (s.ESC[i] > 0) {
     s.ESC[i]--;
     s.THR[i] = 1;
-    return -150 * s.RS[i];
+    return (k === 2 ? -40 : -150) * s.RS[i];
   }
   const pat = k === 3 ? 70 + (s.U2[i] >> 1) : at3([150, 50, 14], kv);
   if (vf < 160) {
@@ -229,9 +231,10 @@ function drive(s, i) {
       let best = -1, bd = 1 << 30;
       for (let q = 0; q < 3; q++) {
         const j = rndi(s, s.n);
-        // a car stuck in a knot is no fun to hit
+        // a car stuck in a knot is no fun to hit, and one too near gives no run-up
         if (j === i || s.STALL[j] > 20 || s.REV[j] > 0) continue;
         const dx = (s.X[j] >> 8) - ix, dy = (s.Y[j] >> 8) - iy;
+        if (dx * dx + dy * dy < 65536) continue;
         let d = dx * dx + dy * dy - 200704;
         if (d < 0) d = -d;
         if (d < bd) {
@@ -289,9 +292,14 @@ function drive(s, i) {
       s.PAN[i] = 60 + rndi(s, 150);
       s.PS[i] = rndi(s, 2) ? 1 : -1;
     }
-    s.WOB[i] = (s.WOB[i] + rndi(s, 1201) - 600) & 65535;
-    const wx = cosA(s.WOB[i] << 8), wy = sinA(s.WOB[i] << 8);
-    st = steerTo(s, i, wx >> 6, wy >> 6, 3000);
+    // it makes for some spot on the floor, and another once there or after a few seconds
+    const wx = (s.WX[i] << 4) - ix, wy = (s.WY[i] << 4) - iy;
+    if (--s.TT[i] <= 0 || wx * wx + wy * wy < 4096) {
+      s.WX[i] = 10 + rndi(s, 44);
+      s.WY[i] = 10 + rndi(s, 108);
+      s.TT[i] = 180 + rndi(s, 300);
+    }
+    st = steerTo(s, i, (s.WX[i] << 4) - ix, (s.WY[i] << 4) - iy, 3000);
     if (rndi(s, 256) < 4) s.THR[i] = 0;
   }
   return st;
@@ -407,13 +415,14 @@ function tick(s) {
           s.Y[i] -= (ny * pen) >> 12;
           s.X[j] += (nx * pen) >> 12;
           s.Y[j] += (ny * pen) >> 12;
-          // a rammer that got its car backs off and looks for the next
-          if (s.TGT[i] === j && s.REV[i] === 0) {
-            s.TGT[i] = -1;
+          // a rammer backs off from whatever it ran into, and looks for the next car once it has
+          // got its own
+          if (s.REV[i] === 0 && s.on && kind(s, i) === 2) {
+            if (s.TGT[i] === j) s.TGT[i] = -1;
             s.REV[i] = 14 + rndi(s, 20);
           }
-          if (s.TGT[j] === i && s.REV[j] === 0) {
-            s.TGT[j] = -1;
+          if (s.REV[j] === 0 && s.on && kind(s, j) === 2) {
+            if (s.TGT[j] === i) s.TGT[j] = -1;
             s.REV[j] = 14 + rndi(s, 20);
           }
           const vn = ((s.VX[j] - s.VX[i]) * nx + (s.VY[j] - s.VY[i]) * ny) >> 12;
