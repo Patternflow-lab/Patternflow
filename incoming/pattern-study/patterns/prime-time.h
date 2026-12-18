@@ -686,7 +686,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t cth = 128 + cv;
+  const int32_t cth = 128 + (cv >> 1);
   for (int32_t id = 0; id < NW; id++) {
     const int32_t k = WKIND[id];
     int32_t r = 0, g = 0, b = 0, sit = 0, wk = -99, tvs = 0;

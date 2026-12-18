@@ -700,7 +700,7 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
     return;
   }
-  const cth = 128 + s.cv;
+  const cth = 128 + (s.cv >> 1);
   for (let id = 0; id < NW; id++) {
     const k = WKIND[id];
     let r = 0, g = 0, b = 0, sit = 0, wk = -99, tvs = 0;
