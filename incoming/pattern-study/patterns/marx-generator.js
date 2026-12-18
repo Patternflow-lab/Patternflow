@@ -13,8 +13,8 @@
 //
 // Knob 1: Reach. Where the ground stands. At -1 two grounded balls hang beside the top electrode and the bolt is a short fat jump; at the opening they stand on poles halfway down; at 1 the bolt has to cross the whole panel to the floor's corners, long, jagged and forked.
 // Knob 2: Stages. How many stages the tower has: four tall ones with long sparks at 0, eight at the opening, twelve short ones at 4. More stages add up to a longer, brighter bolt.
-// Knob 3: Gap. How wide the spark gaps are set. Narrow at -1: the tower fires every second or so with a thin bolt. Wide at 1: it charges for seconds, the corona creeps far out of the top in violet brushes, the bolt is heavy and branched, and now and then the climb stalls halfway.
-// Knob 4: Air. What the bolt burns through. Dry at -1, a cold blue spark; violet at the opening; at 1 damp, salty air that burns pink and orange and glows longer after the bolt.
+// Knob 3: Gap. How wide the spark gaps are set. Narrow at -1: small spheres close together, the tower fires every second or so, the spark zips up the stack and the bolt is thin. Wide at 1: big spheres far apart, the tower charges for seconds while the corona creeps out of the top in violet brushes, the spark climbs slowly and every gap leaves a curl of smoke, the bolt is heavy and branched, and now and then the climb stalls halfway.
+// Knob 4: Air. What the bolt burns through. Dry at -1, a cold blue spark that leaves hardly any smoke; violet at the opening, with ash-grey smoke; at 1 damp, salty air that burns pink and orange, glows longer after the bolt and hangs thick with smoke.
 //
 // The tower. Each stage is a plate with a sphere gap at its middle, the gaps alternating left and right.
 // While it charges, corona creeps over the plates' edges and out of the top electrode in brushes that
