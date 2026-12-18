@@ -12,7 +12,7 @@
 // Cost. Everything is integer. setup() builds a sine of 4096 steps and the
 // spark falloffs, and takes 33 KB from PFMem: the 24 KB frame and the glowing
 // air (32 x 66 cells). A tick charges the stages or fires the next gap,
-// regrows the corona's five brushes and cools the air; every second tick the
+// regrows the corona's five brushes and cools the air; every fourth tick the
 // ten spent channels and sixteen puffs drift. A frame draws the glowing air
 // where it is warm, the smoke threads, the tower and the bolt. No libm call
 // runs after setup() and nothing is allocated after it.
@@ -49,11 +49,13 @@ constexpr int32_t NBB = 6, NBP = 9;
 constexpr int32_t NFL = 32;
 constexpr int32_t GW = 32, GR = 66;
 constexpr int32_t SIDEX = 9;
-constexpr int32_t OPEN = 90;
+constexpr int32_t OPEN = 104;
 constexpr int32_t NGH = 10, NGP = 34;
 constexpr int32_t GLIFE = 2400;
 constexpr int32_t NPF = 16, NPP = 6;
 constexpr int32_t PLIFE = 1200;
+constexpr int32_t FTN = 192, FTO = 32;
+constexpr int32_t TORN = 8 << 8;
 
 constexpr int32_t K_GX[3] = {16, 27, 28};
 constexpr int32_t K_GY[3] = {24, 66, 120};
@@ -68,6 +70,8 @@ constexpr int32_t C_COLD[9] = {10, 18, 120, 60, 10, 150, 170, 40, 10};
 constexpr int32_t C_SMK[9] = {60, 84, 130, 96, 70, 140, 140, 92, 80};
 constexpr int32_t K_AFT[3] = {14, 22, 40};
 constexpr int32_t K_WIG[3] = {150, 190, 240};
+constexpr int32_t K_GH[3] = {200, 384, 704};
+constexpr int32_t K_SMB[3] = {110, 256, 400};
 
 // knobs, opening where the Lab opens them
 float reachK = 0.0f;
@@ -102,6 +106,7 @@ static int32_t HX[NGH * NGP], HY[NGH * NGP], HN[NGH], HA[NGH];
 static int32_t PX[NPF * NPP], PY[NPF * NPP], PA[NPF];
 static int32_t SXA[3], SYA[3];
 static uint8_t RZ[GR];
+static int32_t FA[FTN], FC[FTN];
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t rnd() {
@@ -358,46 +363,52 @@ static void puff(int32_t k) {
   PA[slot] = 1;
 }
 
-static inline int32_t flowX(int32_t x, int32_t y) {
-  return (dr >> 1) + ((sinQ(y * 1300 + f1) * 30) >> 14) + ((sinQ(x * 2300 - y * 1500 + f2) * 20) >> 14);
+static void flowTables() {
+  for (int32_t v = 0; v < FTN; v++) {
+    FA[v] = (sinQ((v - FTO) * 1300 + f1) * 60) >> 14;
+    FC[v] = (sinQ((v - FTO) * 1500 + f3) * 36) >> 14;
+  }
 }
+static inline int32_t ftI(int32_t v) { return v + FTO < 0 ? 0 : v + FTO >= FTN ? FTN - 1 : v + FTO; }
+
+static inline int32_t flowX(int32_t x, int32_t y) { return dr + FA[ftI(y)] + ((sinQ(x * 2300 - y * 1500 + f2) * 40) >> 14); }
 static inline int32_t flowY(int32_t x, int32_t y, int32_t lift) {
-  return -lift + ((sinQ(x * 1500 + f3) * 18) >> 14) + ((sinQ(y * 2000 + x * 1100 + f4) * 12) >> 14);
+  return -lift + FC[ftI(x)] + ((sinQ(y * 2000 + x * 1100 + f4) * 24) >> 14);
+}
+
+static inline void move(int32_t* X, int32_t* Y, int32_t i, int32_t lift) {
+  const int32_t x = X[i] >> 8, y = Y[i] >> 8;
+  const uint32_t r = rnd();
+  X[i] += flowX(x, y) + ((int32_t)(((r >> 16) * 15u) >> 16) - 7);
+  Y[i] += flowY(x, y, lift) + ((int32_t)(((r & 65535u) * 15u) >> 16) - 7);
 }
 
 static void drift() {
+  flowTables();
   for (int32_t f = 0; f < NPF; f++) {
     if (PA[f] == 0) continue;
-    PA[f] += 2;
+    PA[f] += 4;
     if (PA[f] > PLIFE) {
       PA[f] = 0;
       continue;
     }
     const int32_t b = f * NPP;
-    const int32_t lift = 3 + (PA[f] < 200 ? ((200 - PA[f]) * 12) / 200 : 0);
-    for (int32_t p = 0; p < NPP; p++) {
-      const int32_t x = PX[b + p] >> 8, y = PY[b + p] >> 8;
-      PX[b + p] += flowX(x, y) + rnds(5);
-      PY[b + p] += flowY(x, y, lift) + rnds(5);
-    }
+    const int32_t lift = 6 + (PA[f] < 200 ? ((200 - PA[f]) * 24) / 200 : 0);
+    for (int32_t p = 0; p < NPP; p++) move(PX, PY, b + p, lift);
   }
   for (int32_t g = 0; g < NGH; g++) {
     if (HA[g] == 0) continue;
-    HA[g] += 2;
+    HA[g] += 4;
     if (HA[g] > GLIFE) {
       HA[g] = 0;
       continue;
     }
     const int32_t b = g * NGP;
-    const int32_t lift = 2 + (HA[g] < 300 ? ((300 - HA[g]) * 26) / 300 : 0);
-    for (int32_t p = 0; p < HN[g]; p++) {
-      const int32_t x = HX[b + p] >> 8, y = HY[b + p] >> 8;
-      HX[b + p] += flowX(x, y) + rnds(5);
-      HY[b + p] += flowY(x, y, lift) + rnds(5);
-    }
+    const int32_t lift = 4 + (HA[g] < 300 ? ((300 - HA[g]) * 52) / 300 : 0);
+    for (int32_t p = 0; p < HN[g]; p++) move(HX, HY, b + p, lift);
     for (int32_t p = 1; p < HN[g] - 1; p++) {
-      HX[b + p] += (HX[b + p - 1] + HX[b + p + 1] - 2 * HX[b + p]) >> 5;
-      HY[b + p] += (HY[b + p - 1] + HY[b + p + 1] - 2 * HY[b + p]) >> 5;
+      HX[b + p] += (HX[b + p - 1] + HX[b + p + 1] - 2 * HX[b + p]) >> 4;
+      HY[b + p] += (HY[b + p - 1] + HY[b + p + 1] - 2 * HY[b + p]) >> 4;
     }
   }
 }
@@ -496,7 +507,7 @@ static void tick() {
     for (int32_t c = GW * (GR - 1); c < GW * GR; c++) GL[c] = 0;
   }
   if ((tk & 3) == 0) airStep();
-  if ((tk & 1) == 0) drift();
+  if ((tk & 3) == 2) drift();
 }
 
 static int32_t toClimb() {
@@ -638,6 +649,8 @@ static inline int32_t rndPix(int32_t i) {
   return (int32_t)(h & 115u);
 }
 
+static inline bool torn(int32_t dx, int32_t dy) { return dx > TORN || dx < -TORN || dy > TORN || dy < -TORN; }
+
 static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r, int32_t g, int32_t b, int32_t rr) {
   const int32_t R = rr > 560 ? 2 : 1;
   const int32_t inv = (256 << 16) / rr;
@@ -696,6 +709,7 @@ void draw() {
     halo[c] = at3c(C_HALO, c, av);
     smk[c] = at3c(C_SMK, c, av);
   }
+  const int32_t smb = at3(K_SMB, av);
   int32_t bI = 0;
   if (ph == 2) {
     const int32_t t = bt;
@@ -743,10 +757,11 @@ void draw() {
     const int32_t u = a < 40 ? (a * 256) / 40 : ((GLIFE - a) * 256) / (GLIFE - 40);
     const int32_t k = (((u * u) >> 8) * (256 + flash * 2)) >> 8;
     const int32_t rr = 300 + (a * 260) / GLIFE;
-    const int32_t kk = (k * 420) / rr;
+    const int32_t kk = (((k * 420) / rr) * smb) >> 8;
     const int32_t r = (smk[0] * kk) >> 8, gg = (smk[1] * kk) >> 8, bb = (smk[2] * kk) >> 8;
     const int32_t b = g * NGP;
-    for (int32_t p = 1; p < HN[g]; p++) seg(HX[b + p - 1], HY[b + p - 1], HX[b + p], HY[b + p], r, gg, bb, rr);
+    for (int32_t p = 1; p < HN[g]; p++)
+      if (!torn(HX[b + p] - HX[b + p - 1], HY[b + p] - HY[b + p - 1])) seg(HX[b + p - 1], HY[b + p - 1], HX[b + p], HY[b + p], r, gg, bb, rr);
   }
   // the gaps' puffs
   for (int32_t f = 0; f < NPF; f++) {
@@ -754,10 +769,11 @@ void draw() {
     if (a == 0) continue;
     const int32_t u = a < 30 ? (a * 256) / 30 : ((PLIFE - a) * 256) / (PLIFE - 30);
     const int32_t rr = 300 + (a * 260) / PLIFE;
-    const int32_t k = (((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr;
+    const int32_t k = (((((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr) * smb) >> 8;
     const int32_t r = (smk[0] * k) >> 8, gg = (smk[1] * k) >> 8, bb = (smk[2] * k) >> 8;
     const int32_t b = f * NPP;
-    for (int32_t p = 1; p < NPP; p++) seg(PX[b + p - 1], PY[b + p - 1], PX[b + p], PY[b + p], r, gg, bb, rr);
+    for (int32_t p = 1; p < NPP; p++)
+      if (!torn(PX[b + p] - PX[b + p - 1], PY[b + p] - PY[b + p - 1])) seg(PX[b + p - 1], PY[b + p - 1], PX[b + p], PY[b + p], r, gg, bb, rr);
   }
   // the floor
   for (int32_t y = FLOOR; y < H; y++)
@@ -810,21 +826,23 @@ void draw() {
   for (int32_t k = 0; k < ns; k++) {
     const int32_t x = gapX(k), y = gapY(k);
     const int32_t lo = plateY(k), hi = plateY(k + 1);
-    for (int32_t yy = hi + 2; yy <= y - 3; yy++) setPx(x, yy, 50, 54, 66);
-    for (int32_t yy = y + 3; yy <= lo - 1; yy++) setPx(x, yy, 50, 54, 66);
+    const int32_t mid = (y << 8) + 256, hs = at3(K_GH, gv);
+    const int32_t top = mid - hs, bot = mid + hs;
+    for (int32_t yy = hi + 2; yy <= (top >> 8) - 2; yy++) setPx(x, yy, 50, 54, 66);
+    for (int32_t yy = (bot >> 8) + 1; yy <= lo - 1; yy++) setPx(x, yy, 50, 54, 66);
     const int32_t heat = SH[k];
     const int32_t hr = heat >> 3 > 200 ? 200 : heat >> 3, hg = heat > 900 ? (heat - 900) >> 3 : 0;
     const int32_t lit = (SP[k] >> 1) + ((flash * 80) >> 8) + ((cor * 50) >> 8);
-    ball((x << 8) + 128, (y << 8) - 256 + 128, 400, 90 + hr, 92 + hg, 108, lit);
-    ball((x << 8) + 128, (y << 8) + 512 + 128, 400, 90 + hr, 92 + hg, 108, lit);
+    ball((x << 8) + 128, top, 400, 90 + hr, 92 + hg, 108, lit);
+    ball((x << 8) + 128, bot, 400, 90 + hr, 92 + hg, 108, lit);
     if (SP[k] > 4) {
       const int32_t f = SP[k];
       SXA[0] = (x << 8) + 128 + SJ[k * 3];
-      SYA[0] = (y << 8) - 64;
+      SYA[0] = top + 200;
       SXA[1] = (x << 8) + 128 + SJ[k * 3 + 1];
-      SYA[1] = (y << 8) + 128;
+      SYA[1] = mid;
       SXA[2] = (x << 8) + 128 + SJ[k * 3 + 2];
-      SYA[2] = (y << 8) + 320;
+      SYA[2] = bot - 200;
       arc(SXA, SYA, 3, (core[0] * f) >> 8, (core[1] * f) >> 8, (core[2] * f) >> 8, (halo[0] * f) >> 8, (halo[1] * f) >> 8,
           (halo[2] * f) >> 8, 160, 560);
     }
@@ -865,8 +883,8 @@ void draw() {
   // the bolt
   if (ph == 2 && bI > 0) {
     const bool fresh = bt <= 14;
-    const int32_t cw = fresh ? 190 + ns * 10 : 120;
-    const int32_t hw = fresh ? 600 + ns * 20 : 380;
+    const int32_t cw = fresh ? 190 + ns * 10 + ((gv * 50) >> 8) : 120;
+    const int32_t hw = fresh ? 600 + ns * 20 + ((gv * 320) >> 8) : 380;
     const int32_t* c0 = fresh ? core : hot;
     const int32_t* h0 = fresh ? halo : cold;
     arc(LX, LY, bn, (c0[0] * bI) >> 8, (c0[1] * bI) >> 8, (c0[2] * bI) >> 8, (h0[0] * bI) >> 8, (h0[1] * bI) >> 8, (h0[2] * bI) >> 8, cw, hw);

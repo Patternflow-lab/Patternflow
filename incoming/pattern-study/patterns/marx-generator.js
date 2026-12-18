@@ -47,11 +47,13 @@ const NBB = 6, NBP = 9; // branches and their points
 const NFL = 32; // sparks of hot metal
 const GW = 32, GR = 66; // the glowing air, a cell every 2 LEDs
 const SIDEX = 9; // a gap's distance from the middle
-const OPEN = 90; // ticks from the opening frame to the climb
+const OPEN = 104; // ticks from the opening frame to the climb
 const NGH = 10, NGP = 34; // the spent channels hanging in the air, and their points
 const GLIFE = 2400; // ticks a channel's smoke lasts
 const NPF = 16, NPP = 6; // puffs of smoke from the gaps, and their points
 const PLIFE = 1200; // ticks a puff lasts
+const FTN = 192, FTO = 32; // the flow's tables, rows and columns from -32
+const TORN = 8 << 8; // smoke drawn out further than this between two points has torn
 
 // knob tables at -1, 0, 1
 const K_GX = [16, 27, 28]; // the ground balls' distance from the middle, LEDs
@@ -68,6 +70,8 @@ const C_COLD = [10, 18, 120, 60, 10, 150, 170, 40, 10];
 const C_SMK = [60, 84, 130, 96, 70, 140, 140, 92, 80]; // the spent channels' smoke
 const K_AFT = [14, 22, 40]; // ticks the bolt's channel glows after
 const K_WIG = [150, 190, 240]; // how far a bolt step wanders, of 256 of a step
+const K_GH = [200, 384, 704]; // half the distance between a gap's spheres, Q8 LEDs
+const K_SMB = [110, 256, 400]; // how thick the smoke hangs, of 256
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -192,6 +196,8 @@ function newState() {
     PY: new Int32Array(NPF * NPP),
     PA: new Int32Array(NPF),
     RZ: new Uint8Array(GR),
+    FA: new Int32Array(FTN),
+    FC: new Int32Array(FTN),
     SX: new Int32Array(3),
     SY: new Int32Array(3),
     FB: new Uint8Array(W * H * 3),
@@ -475,7 +481,7 @@ function tick(s) {
     G.fill(0, GW * (GR - 1));
   }
   if ((s.tk & 3) === 0) airStep(s);
-  if ((s.tk & 1) === 0) drift(s);
+  if ((s.tk & 3) === 2) drift(s);
 }
 
 // the bolt's channel, cooled, stays in the air as a thread of smoke
@@ -521,50 +527,60 @@ function puff(s, k) {
   s.PA[slot] = 1;
 }
 
-// where the air moves at (x, y), LEDs, Q8 LEDs every two ticks; lift is how much it rises
+// the eddies' parts that hang on one coordinate, worked out once a step for every row and column
+function flowTables(s) {
+  for (let v = 0; v < FTN; v++) {
+    s.FA[v] = (sinQ((v - FTO) * 1300 + s.f1) * 60) >> 14;
+    s.FC[v] = (sinQ((v - FTO) * 1500 + s.f3) * 36) >> 14;
+  }
+}
+const ftI = (v) => (v + FTO < 0 ? 0 : v + FTO >= FTN ? FTN - 1 : v + FTO);
+
+// where the air moves at (x, y), LEDs, Q8 LEDs every four ticks; lift is how much it rises
 function flowX(s, x, y) {
-  return (s.dr >> 1) + ((sinQ(y * 1300 + s.f1) * 30) >> 14) + ((sinQ(x * 2300 - y * 1500 + s.f2) * 20) >> 14);
+  return s.dr + s.FA[ftI(y)] + ((sinQ(x * 2300 - y * 1500 + s.f2) * 40) >> 14);
 }
 function flowY(s, x, y, lift) {
-  return -lift + ((sinQ(x * 1500 + s.f3) * 18) >> 14) + ((sinQ(y * 2000 + x * 1100 + s.f4) * 12) >> 14);
+  return -lift + s.FC[ftI(x)] + ((sinQ(y * 2000 + x * 1100 + s.f4) * 24) >> 14);
+}
+
+// a point of smoke moves with the air, and a little at random
+function move(s, X, Y, i, lift) {
+  const x = X[i] >> 8, y = Y[i] >> 8;
+  const r = rnd(s);
+  X[i] += flowX(s, x, y) + ((((r >>> 16) * 15) >>> 16) - 7);
+  Y[i] += flowY(s, x, y, lift) + ((((r & 65535) * 15) >>> 16) - 7);
 }
 
 // the threads drift: they rise, the draft carries them, the eddies bend them
 function drift(s) {
+  flowTables(s);
   for (let f = 0; f < NPF; f++) {
     if (s.PA[f] === 0) continue;
-    s.PA[f] += 2;
+    s.PA[f] += 4;
     if (s.PA[f] > PLIFE) {
       s.PA[f] = 0;
       continue;
     }
     const b = f * NPP;
-    const lift = 3 + (s.PA[f] < 200 ? ((200 - s.PA[f]) * 12) / 200 | 0 : 0);
-    for (let p = 0; p < NPP; p++) {
-      const x = s.PX[b + p] >> 8, y = s.PY[b + p] >> 8;
-      s.PX[b + p] += flowX(s, x, y) + rnds(s, 5);
-      s.PY[b + p] += flowY(s, x, y, lift) + rnds(s, 5);
-    }
+    const lift = 6 + (s.PA[f] < 200 ? ((200 - s.PA[f]) * 24) / 200 | 0 : 0);
+    for (let p = 0; p < NPP; p++) move(s, s.PX, s.PY, b + p, lift);
   }
   for (let g = 0; g < NGH; g++) {
     if (s.HA[g] === 0) continue;
-    s.HA[g] += 2;
+    s.HA[g] += 4;
     if (s.HA[g] > GLIFE) {
       s.HA[g] = 0;
       continue;
     }
     const b = g * NGP;
     // hot at first, it rises; cooled, it only hangs
-    const lift = 2 + (s.HA[g] < 300 ? ((300 - s.HA[g]) * 26) / 300 | 0 : 0);
-    for (let p = 0; p < s.HN[g]; p++) {
-      const x = s.HX[b + p] >> 8, y = s.HY[b + p] >> 8;
-      s.HX[b + p] += flowX(s, x, y) + rnds(s, 5);
-      s.HY[b + p] += flowY(s, x, y, lift) + rnds(s, 5);
-    }
+    const lift = 4 + (s.HA[g] < 300 ? ((300 - s.HA[g]) * 52) / 300 | 0 : 0);
+    for (let p = 0; p < s.HN[g]; p++) move(s, s.HX, s.HY, b + p, lift);
     // its kinks soften into curls
     for (let p = 1; p < s.HN[g] - 1; p++) {
-      s.HX[b + p] += (s.HX[b + p - 1] + s.HX[b + p + 1] - 2 * s.HX[b + p]) >> 5;
-      s.HY[b + p] += (s.HY[b + p - 1] + s.HY[b + p + 1] - 2 * s.HY[b + p]) >> 5;
+      s.HX[b + p] += (s.HX[b + p - 1] + s.HX[b + p + 1] - 2 * s.HX[b + p]) >> 4;
+      s.HY[b + p] += (s.HY[b + p - 1] + s.HY[b + p + 1] - 2 * s.HY[b + p]) >> 4;
     }
   }
 }
@@ -599,7 +615,7 @@ export function update(dt, input, params) {
     if (s.rs === 0) s.rs = 1;
     layout(s, nk);
     for (let t = 0; t < WARM; t++) tick(s);
-    // open on a tower charging, its climb a second and a half away, so the bolt falls at two seconds
+    // open on a tower charging, its climb under two seconds away, so two seconds in the spark is halfway up
     let guard = 0, armed = 0;
     while (guard++ < 3000) {
       if (s.ph !== 0) armed = 1;
@@ -709,6 +725,7 @@ export function draw(display, params) {
   const core = [at3c(C_CORE, 0, av), at3c(C_CORE, 1, av), at3c(C_CORE, 2, av)];
   const halo = [at3c(C_HALO, 0, av), at3c(C_HALO, 1, av), at3c(C_HALO, 2, av)];
   const smk = [at3c(C_SMK, 0, av), at3c(C_SMK, 1, av), at3c(C_SMK, 2, av)];
+  const smb = at3(K_SMB, av);
   // how bright the bolt is now: flash, a strike again, then the channel cooling
   let bI = 0;
   if (s.ph === 2) {
@@ -759,10 +776,13 @@ export function draw(display, params) {
     const k = (((u * u) >> 8) * (256 + flash * 2)) >> 8;
     // it spreads as it ages, so wider and fainter
     const rr = 300 + Math.trunc((a * 260) / GLIFE);
-    const kk = Math.trunc((k * 420) / rr);
+    const kk = (Math.trunc((k * 420) / rr) * smb) >> 8;
     const r = (smk[0] * kk) >> 8, gg = (smk[1] * kk) >> 8, bb = (smk[2] * kk) >> 8;
     const b = g * NGP;
-    for (let p = 1; p < s.HN[g]; p++) seg(FB, s.HX[b + p - 1], s.HY[b + p - 1], s.HX[b + p], s.HY[b + p], r, gg, bb, rr);
+    for (let p = 1; p < s.HN[g]; p++) {
+      if (!torn(s.HX[b + p] - s.HX[b + p - 1], s.HY[b + p] - s.HY[b + p - 1]))
+        seg(FB, s.HX[b + p - 1], s.HY[b + p - 1], s.HX[b + p], s.HY[b + p], r, gg, bb, rr);
+    }
   }
   // the gaps' puffs
   for (let f = 0; f < NPF; f++) {
@@ -770,10 +790,13 @@ export function draw(display, params) {
     if (a === 0) continue;
     const u = a < 30 ? Math.trunc((a * 256) / 30) : Math.trunc(((PLIFE - a) * 256) / (PLIFE - 30));
     const rr = 300 + Math.trunc((a * 260) / PLIFE);
-    const k = Math.trunc((((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr);
+    const k = (Math.trunc((((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr) * smb) >> 8;
     const r = (smk[0] * k) >> 8, gg = (smk[1] * k) >> 8, bb = (smk[2] * k) >> 8;
     const b = f * NPP;
-    for (let p = 1; p < NPP; p++) seg(FB, s.PX[b + p - 1], s.PY[b + p - 1], s.PX[b + p], s.PY[b + p], r, gg, bb, rr);
+    for (let p = 1; p < NPP; p++) {
+      if (!torn(s.PX[b + p] - s.PX[b + p - 1], s.PY[b + p] - s.PY[b + p - 1]))
+        seg(FB, s.PX[b + p - 1], s.PY[b + p - 1], s.PX[b + p], s.PY[b + p], r, gg, bb, rr);
+    }
   }
   // the floor, catching the flash
   for (let y = FLOOR; y < H; y++)
@@ -827,21 +850,24 @@ export function draw(display, params) {
     const x = gapX(k), y = gapY(s, k);
     const lo = plateY(s, k), hi = plateY(s, k + 1);
     // stems from the plates to the spheres
-    for (let yy = hi + 2; yy <= y - 3; yy++) setPx(FB, x, yy, 50, 54, 66);
-    for (let yy = y + 3; yy <= lo - 1; yy++) setPx(FB, x, yy, 50, 54, 66);
+    // the spheres stand as far apart as the gap is set
+    const mid = (y << 8) + 256, hs = at3(K_GH, s.gv);
+    const top = mid - hs, bot = mid + hs;
+    for (let yy = hi + 2; yy <= (top >> 8) - 2; yy++) setPx(FB, x, yy, 50, 54, 66);
+    for (let yy = (bot >> 8) + 1; yy <= lo - 1; yy++) setPx(FB, x, yy, 50, 54, 66);
     const heat = s.SH[k];
     const hr = heat >> 3 > 200 ? 200 : heat >> 3, hg = heat > 900 ? (heat - 900) >> 3 : 0;
     const lit = (s.SP[k] >> 1) + ((flash * 80) >> 8) + ((cor * 50) >> 8);
-    ball(FB, (x << 8) + 128, (y << 8) - 256 + 128, 400, 90 + hr, 92 + hg, 108, lit);
-    ball(FB, (x << 8) + 128, (y << 8) + 512 + 128, 400, 90 + hr, 92 + hg, 108, lit);
+    ball(FB, (x << 8) + 128, top, 400, 90 + hr, 92 + hg, 108, lit);
+    ball(FB, (x << 8) + 128, bot, 400, 90 + hr, 92 + hg, 108, lit);
     if (s.SP[k] > 4) {
       const f = s.SP[k];
       sx[0] = (x << 8) + 128 + s.SJ[k * 3];
-      sy[0] = (y << 8) - 64;
+      sy[0] = top + 200;
       sx[1] = (x << 8) + 128 + s.SJ[k * 3 + 1];
-      sy[1] = (y << 8) + 128;
+      sy[1] = mid;
       sx[2] = (x << 8) + 128 + s.SJ[k * 3 + 2];
-      sy[2] = (y << 8) + 320;
+      sy[2] = bot - 200;
       arc(FB, sx, sy, 0, 3, (core[0] * f) >> 8, (core[1] * f) >> 8, (core[2] * f) >> 8, (halo[0] * f) >> 8, (halo[1] * f) >> 8, (halo[2] * f) >> 8, 160, 560);
     }
   }
@@ -881,8 +907,8 @@ export function draw(display, params) {
   // the bolt
   if (s.ph === 2 && bI > 0) {
     const fresh = s.bt <= 14;
-    const cw = fresh ? 190 + (ns * 10) : 120;
-    const hw = fresh ? 600 + ns * 20 : 380;
+    const cw = fresh ? 190 + ns * 10 + ((s.gv * 50) >> 8) : 120;
+    const hw = fresh ? 600 + ns * 20 + ((s.gv * 320) >> 8) : 380;
     // cooling, its colour slides from the bolt's into the hot air's
     const c0 = fresh ? core : hot, h0 = fresh ? halo : cold;
     arc(FB, s.LX, s.LY, 0, s.bn, (c0[0] * bI) >> 8, (c0[1] * bI) >> 8, (c0[2] * bI) >> 8, (h0[0] * bI) >> 8, (h0[1] * bI) >> 8, (h0[2] * bI) >> 8, cw, hw);
@@ -911,6 +937,8 @@ function rndPix(s, i) {
   h ^= h >>> 15;
   return h & 115;
 }
+
+const torn = (dx, dy) => dx > TORN || dx < -TORN || dy > TORN || dy < -TORN;
 
 // a soft segment, rr its squared radius in 1/256 LED
 function seg(FB, x0, y0, x1, y1, r, g, b, rr) {
