@@ -19,7 +19,8 @@
 // The circle. A circle is a ring of spokes, twenty to thirty of them, round a flat middle. Each spoke
 // is a furrow whose depth is what the runs down it have dug so far, deepest a little in from the
 // middle of the ring and shallow at both ends, and the sand between two furrows stands as a ridge
-// whose height is the mean of the two. Past the rim a low bank runs round. While a fish is on a run
+// whose height is the mean of the two. No fish digs a straight line: the furrows bend a little, each circle its
+// own way, and each spoke goes to a depth of its own. Past the rim a low bank runs round. While a fish is on a run
 // the furrow behind it is already a run deeper. The middle is a maze of fine grooves the fish works
 // once the spokes are done. The shading is the sun's, from the upper left, on the slope of the sand,
 // with the caustic net laid on it.
@@ -729,6 +730,9 @@ const RR = new Int32Array(W), GG = new Int32Array(W), BB = new Int32Array(W);
 const NLI = 1056;
 const LR = new Int32Array(NLI), LG = new Int32Array(NLI), LB = new Int32Array(NLI);
 
+// how deep a spoke goes for its fish, 160..255 of what it dug
+const JT = (n, k) => 160 + (((Math.imul(n.rot + k * 977 + 1, 2654435761) >>> 24) * 96) >> 8);
+
 // the height of the sand along row y, before the shading
 function heightRow(s, y, out, rel) {
   const ry = RW[y] + y * 900 + s.rph;
@@ -746,7 +750,7 @@ function heightRow(s, y, out, rel) {
     let x0 = n.cx - n.hw[ay], x1 = n.cx + n.hw[ay];
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
-    const A = DA[j], B = DB[j], rr = n.rrun, nn = n.n, r0 = HO[j];
+    const A = DA[j], B = DB[j], rr = n.rrun, nn = n.n, r0 = HO[j], wph = (n.rot * 7) & 65535;
     const ro16 = n.ro16, ri16 = n.ri16, inv = n.inv, dm = n.dm, row = ay * QN;
     const mz = (n.mz * rel) >> 8, bk = (dm * rel) >> 8;
     for (let x = x0; x <= x1; x++) {
@@ -761,6 +765,7 @@ function heightRow(s, y, out, rel) {
         let a = AQ[qi];
         if (dx < 0) a = 32768 - a;
         if (dy < 0) a = 65536 - a;
+        a += (SN[((r16 * 300 + a * 3 + wph) >> 4) & 4095] * 700) >> 14;
         // between the middles of spoke k and spoke k + 1
         const u = ((a - r0) & 65535) * nn;
         const k = u >> 16, f = (u >> 8) & 255;
@@ -826,10 +831,10 @@ export function draw(display, params) {
     const n = s.N[j];
     if (!n.on) continue;
     const A = DA[j], B = DB[j], nn = n.n;
-    for (let k = 0; k < nn; k++) A[k] = B[k] = (n.d[k] * rel) >> 8;
+    for (let k = 0; k < nn; k++) A[k] = B[k] = (((n.d[k] * rel) >> 8) * JT(n, k)) >> 8;
     if (n.krun >= 0) {
       const d = n.d[n.krun] + n.inc;
-      B[n.krun] = ((d > 256 ? 256 : d) * rel) >> 8;
+      B[n.krun] = ((((d > 256 ? 256 : d) * rel) >> 8) * JT(n, n.krun)) >> 8;
     }
     A[nn] = A[0];
     B[nn] = B[0];

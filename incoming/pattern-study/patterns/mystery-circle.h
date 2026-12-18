@@ -759,6 +759,11 @@ static int32_t HO[NN];
 // along the row being shaded: the net, the slope's light, the shadow, the light, the colour
 static int32_t CR[W], SF[W], LI[W], RR[W], GG[W], BB[W];
 
+// how deep a spoke goes for its fish, 160..255 of what it dug
+static inline int32_t JT(const Nest& n, int32_t k) {
+  return 160 + (int32_t)(((((uint32_t)(n.rot + k * 977 + 1) * 2654435761u) >> 24) * 96) >> 8);
+}
+
 // the height of the sand along row y, before the shading
 static void heightRow(int32_t y, int32_t* out, int32_t rel) {
   const int32_t ry = RW[y] + y * 900 + rph;
@@ -778,7 +783,7 @@ static void heightRow(int32_t y, int32_t* out, int32_t rel) {
     if (x1 > W - 1) x1 = W - 1;
     const int16_t* A = DA[j];
     const int16_t* B = DB[j];
-    const int32_t rr = n.rrun, nn = n.n, r0 = HO[j];
+    const int32_t rr = n.rrun, nn = n.n, r0 = HO[j], wph = (n.rot * 7) & 65535;
     const int32_t ro16 = n.ro16, ri16 = n.ri16, inv = n.inv, dm = n.dm, row = ay * QN;
     const int32_t mz = (n.mz * rel) >> 8, bk = (dm * rel) >> 8;
     for (int32_t x = x0; x <= x1; x++) {
@@ -793,6 +798,7 @@ static void heightRow(int32_t y, int32_t* out, int32_t rel) {
         int32_t a = AQ[qi];
         if (dx < 0) a = 32768 - a;
         if (dy < 0) a = 65536 - a;
+        a += (SN[((r16 * 300 + a * 3 + wph) >> 4) & 4095] * 700) >> 14;
         // between the middles of spoke k and spoke k + 1
         const int32_t u = ((a - r0) & 65535) * nn;
         const int32_t k = u >> 16, f = (u >> 8) & 255;
@@ -865,10 +871,10 @@ void draw() {
     int16_t* A = DA[j];
     int16_t* B = DB[j];
     const int32_t nn = n.n;
-    for (int32_t k = 0; k < nn; k++) A[k] = B[k] = (int16_t)((n.d[k] * rel) >> 8);
+    for (int32_t k = 0; k < nn; k++) A[k] = B[k] = (int16_t)((((n.d[k] * rel) >> 8) * JT(n, k)) >> 8);
     if (n.krun >= 0) {
       const int32_t d = n.d[n.krun] + n.inc;
-      B[n.krun] = (int16_t)(((d > 256 ? 256 : d) * rel) >> 8);
+      B[n.krun] = (int16_t)(((((d > 256 ? 256 : d) * rel) >> 8) * JT(n, n.krun)) >> 8);
     }
     A[nn] = A[0];
     B[nn] = B[0];
