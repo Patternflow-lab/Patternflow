@@ -681,7 +681,12 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int i = 0; i < W * H * 3; i++) FB[i] = BASE[i];
+  {
+    // the fronts, four bytes at a time; both buffers come from PFMem, aligned
+    uint32_t* dst = (uint32_t*)FB;
+    const uint32_t* src = (const uint32_t*)BASE;
+    for (int i = 0; i < W * H * 3 / 4; i++) dst[i] = src[i];
+  }
   const int32_t wet = at3(K_WET, dv), fog = at3(K_FOG, dv);
   for (int d = 0; d < ND; d++) {
     const int32_t cy = CYS[d];
