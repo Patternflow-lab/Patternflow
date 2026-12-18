@@ -995,8 +995,10 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
       const int32_t dx = d < 0 ? (c << 8) + 128 - px : px - (c << 8) - 128;
       const int32_t uu = (dx * cs + dy * sn) >> 14;
       const int32_t v = (dy * cs - dx * sn) >> 14;
+      // the sides reach half an LED past the spine, so two books leaning together close up instead of showing the dark back between them
       int32_t m = uu;
       if (w - uu < m) m = w - uu;
+      m += 128;
       if (v < m) m = v;
       if (hq - v < m) m = hq - v;
       m += 128;

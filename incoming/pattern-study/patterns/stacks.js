@@ -942,8 +942,10 @@ function book(s, b, k, lift, boost, cx) {
       const dx = d < 0 ? (c << 8) + 128 - px : px - (c << 8) - 128;
       const uu = (dx * cs + dy * sn) >> 14;
       const v = (dy * cs - dx * sn) >> 14;
+      // the sides reach half an LED past the spine, so two books leaning together close up instead of showing the dark back between them
       let m = uu;
       if (w - uu < m) m = w - uu;
+      m += 128;
       if (v < m) m = v;
       if (hq - v < m) m = hq - v;
       m += 128;
