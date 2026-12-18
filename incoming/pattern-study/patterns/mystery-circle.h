@@ -49,6 +49,7 @@ constexpr int32_t NP = 40;
 constexpr int32_t RO[5] = {27, 23, 19, 16, 14};
 constexpr int32_t TMN = 4096;
 constexpr int32_t KR = 112;
+constexpr int32_t PALE = 200;
 constexpr int32_t ATAN[14] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1};
 
 constexpr int32_t K_SUN[3][3] = {{250, 236, 190}, {120, 205, 188}, {34, 118, 168}};
@@ -743,6 +744,7 @@ void update(float dt, const InputFrame& input) {
 // ---- the picture ----
 
 static int32_t HA[W + 1], HB[W + 1];  // the sand's height, this row and the next
+static int32_t PA[W], PB[W];          // how much paler it is
 static int32_t OA[H], OB[W], OC[W + H];  // the caustic net: a sine of each row, of each column, of each diagonal
 static int32_t RW[H];  // the ripples' wander along each row
 static int32_t RV[W];  // and the ripples on this row
@@ -765,13 +767,14 @@ static inline int32_t JT(const Nest& n, int32_t k) {
 }
 
 // the height of the sand along row y, before the shading
-static void heightRow(int32_t y, int32_t* out, int32_t rel) {
+static void heightRow(int32_t y, int32_t* out, int32_t* pl, int32_t rel) {
   const int32_t ry = RW[y] + y * 900 + rph;
   for (int32_t x = 0; x < W; x++) {
     const int32_t g = (int32_t)(((uint32_t)(y * W + x + 1) * 2654435761u) >> 24);
     const int32_t rv = RPS[((ry + x * 7282) >> 8) & 255];
     RV[x] = rv;
     out[x] = rv + ((g & 7) - 4);
+    pl[x] = 0;
   }
   for (int32_t j = 0; j < NN; j++) {
     const Nest& n = N[j];
@@ -794,6 +797,9 @@ static void heightRow(int32_t y, int32_t* out, int32_t rel) {
       if (r16 < ri16) {
         // the maze in the middle
         if (mz) h = -((mz * GR[MZ[((y & 31) << 5) | (x & 31)] + 128]) >> 9);
+        // fine sand, paler once a third of the digging is done
+        const int32_t e = ri16 - r16;
+        pl[x] = (((PALE * (dm > 85 ? 256 : dm * 3)) >> 8) * (e > 32 ? 32 : e)) >> 5;
       } else {
         int32_t a = AQ[qi];
         if (dx < 0) a = 32768 - a;
@@ -922,14 +928,16 @@ void draw() {
       // this row's height, and the slope of the row before it
       int32_t* cur = (y & 1) == 0 ? HA : HB;
       int32_t* prv = (y & 1) == 0 ? HB : HA;
-      if (y < H) heightRow(y, cur, rel);
+      int32_t* pc = (y & 1) == 0 ? PA : PB;
+      const int32_t* pp = (y & 1) == 0 ? PB : PA;
+      if (y < H) heightRow(y, cur, pc, rel);
       else
         for (int32_t x = 0; x <= W; x++) cur[x] = prv[x];
       if (y == y0) continue;
       uint8_t* row = SHB + (y - 1) * W;
       for (int32_t x = 0; x < W; x++) {
         const int32_t h = prv[x];
-        const int32_t sh = 256 + (((prv[x + 1] - h) + (cur[x] - h)) << 1);
+        const int32_t sh = 256 + pp[x] + (((prv[x + 1] - h) + (cur[x] - h)) << 1);
         row[x] = (uint8_t)((sh < 24 ? 24 : sh > 480 ? 480 : sh) >> 1);
       }
     }

@@ -21,7 +21,7 @@
 // middle of the ring and shallow at both ends, and the sand between two furrows stands as a ridge
 // whose height is the mean of the two. No fish digs a straight line: the furrows bend a little, each circle its
 // own way, and each spoke goes to a depth of its own. Past the rim a low bank runs round. While a fish is on a run
-// the furrow behind it is already a run deeper. The middle is a maze of fine grooves the fish works
+// the furrow behind it is already a run deeper. The middle is a maze of fine grooves in paler, finer sand, worked
 // once the spokes are done. The shading is the sun's, from the upper left, on the slope of the sand,
 // with the caustic net laid on it.
 //
@@ -44,6 +44,7 @@ const NP = 40; // clouds of lifted sand at most
 const RO = [27, 23, 19, 16, 14]; // a new circle's radius, LEDs, by how many fish there are
 const TMN = 4096; // the tone curve's steps
 const KR = 112; // the light that comes out at half brightness; the curve goes as its square, so the furrows and the net keep their contrast
+const PALE = 200; // how much more light the fine sand of a dug middle sends back, Q8
 const ATAN = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1];
 
 // by Depth: the sun through the water and the water's own light, Q8 per channel, for shallow, middle and deep
@@ -705,6 +706,7 @@ export function update(dt, input, params) {
 // ---- the picture ----
 
 const HA = new Int32Array(W + 1), HB = new Int32Array(W + 1); // the sand's height, this row and the next
+const PA = new Int32Array(W), PB = new Int32Array(W); // how much paler it is
 const OB = new Int32Array(H + 1); // the caustic net: a sine of each column, of each row, of each diagonal
 const OA = new Int32Array(H), OC = new Int32Array(W + H);
 const RW = new Int32Array(H); // the ripples' wander along each row
@@ -734,13 +736,14 @@ const LR = new Int32Array(NLI), LG = new Int32Array(NLI), LB = new Int32Array(NL
 const JT = (n, k) => 160 + (((Math.imul(n.rot + k * 977 + 1, 2654435761) >>> 24) * 96) >> 8);
 
 // the height of the sand along row y, before the shading
-function heightRow(s, y, out, rel) {
+function heightRow(s, y, out, pl, rel) {
   const ry = RW[y] + y * 900 + s.rph;
   for (let x = 0; x < W; x++) {
     const g = Math.imul(y * W + x + 1, 2654435761) >>> 24;
     const rv = RPS[((ry + x * 7282) >> 8) & 255];
     RV[x] = rv;
     out[x] = rv + ((g & 7) - 4);
+    pl[x] = 0;
   }
   for (let j = 0; j < NN; j++) {
     const n = s.N[j];
@@ -761,6 +764,9 @@ function heightRow(s, y, out, rel) {
       if (r16 < ri16) {
         // the maze in the middle
         if (mz) h = -((mz * GR[MZ[((y & 31) << 5) | (x & 31)] + 128]) >> 9);
+        // fine sand, paler once a third of the digging is done, fading out over the last two LEDs to the ring
+        const e = ri16 - r16;
+        pl[x] = (((PALE * (dm > 85 ? 256 : dm * 3)) >> 8) * (e > 32 ? 32 : e)) >> 5;
       } else {
         let a = AQ[qi];
         if (dx < 0) a = 32768 - a;
@@ -881,13 +887,14 @@ export function draw(display, params) {
     for (let y = y0; y <= y0 + 16; y++) {
       // this row's height, and the slope of the row before it
       const cur = (y & 1) === 0 ? HA : HB, prv = (y & 1) === 0 ? HB : HA;
-      if (y < H) heightRow(s, y, cur, rel);
+      const pc = (y & 1) === 0 ? PA : PB, pp = (y & 1) === 0 ? PB : PA;
+      if (y < H) heightRow(s, y, cur, pc, rel);
       else for (let x = 0; x <= W; x++) cur[x] = prv[x];
       if (y === y0) continue;
       const o = (y - 1) * W;
       for (let x = 0; x < W; x++) {
         const h = prv[x];
-        const sh = 256 + (((prv[x + 1] - h) + (cur[x] - h)) << 1);
+        const sh = 256 + pp[x] + (((prv[x + 1] - h) + (cur[x] - h)) << 1);
         shb[o + x] = (sh < 24 ? 24 : sh > 480 ? 480 : sh) >> 1;
       }
     }
