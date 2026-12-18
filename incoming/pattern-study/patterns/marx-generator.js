@@ -47,6 +47,7 @@ const NBB = 6, NBP = 9; // branches and their points
 const NFL = 32; // sparks of hot metal
 const GW = 32, GR = 66; // the glowing air, a cell every 2 LEDs
 const SIDEX = 9; // a gap's distance from the middle
+const K_SPH = [224, 320, 448]; // a gap sphere's radius, Q8 LEDs: wide gaps take big spheres
 const OPEN = 104; // ticks from the opening frame to the climb
 const NGH = 10, NGP = 34; // the spent channels hanging in the air, and their points
 const GLIFE = 2400; // ticks a channel's smoke lasts
@@ -70,7 +71,12 @@ const C_COLD = [10, 18, 120, 60, 10, 150, 170, 40, 10];
 const C_SMK = [60, 84, 130, 96, 70, 140, 140, 92, 80]; // the spent channels' smoke
 const K_AFT = [14, 22, 40]; // ticks the bolt's channel glows after
 const K_WIG = [150, 190, 240]; // how far a bolt step wanders, of 256 of a step
-const K_GH = [200, 384, 704]; // half the distance between a gap's spheres, Q8 LEDs
+const K_GH = [256, 512, 768]; // half the distance between a gap's spheres, Q8 LEDs
+const K_COR = [140, 256, 340]; // how hard the corona burns, of 256: a wide gap holds more before it breaks
+const K_BURN = [150, 256, 420]; // how much air the bolt sets glowing, of 256
+const K_PUF = [40, 128, 256]; // the chance a gap's spark leaves a puff, of 256
+const K_PST = [3, 4, 6]; // how long a puff's curl is, in eighths of an LED a point
+const K_CLB = [100, 256, 600]; // how slowly the spark climbs from gap to gap, of 256
 const K_SMB = [110, 256, 400]; // how thick the smoke hangs, of 256
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -305,7 +311,7 @@ function fireBolt(s) {
     }
   }
   s.restrike = rndi(s, 3);
-  stampLine(s, s.LX, s.LY, 0, s.bn, 900);
+  stampLine(s, s.LX, s.LY, 0, s.bn, (900 * at3(K_BURN, s.gv)) >> 8);
   for (let i = 0; i < 6; i++) {
     const p = rndi(s, 2) ? s.bn - 1 : 0;
     flame(s, s.LX[p], s.LY[p]);
@@ -419,9 +425,10 @@ function tick(s) {
         s.SH[k] += 120;
         for (let j = 0; j < 3; j++) s.SJ[k * 3 + j] = rnds(s, 200);
         stampG(s, gapX(k) << 8, (gapY(s, k) << 8) + 128, 1200);
-        if (rndi(s, 2)) puff(s, k);
+        if (rndi(s, 256) < at3(K_PUF, s.gv)) puff(s, k);
         s.fk = k + 1;
-        s.ft = 1 + (k < 2 ? 3 : k < 4 ? 2 : k < 7 ? 1 : 0) + rndi(s, 2);
+        const w = ((1 + (k < 2 ? 3 : k < 4 ? 2 : k < 7 ? 1 : 0)) * at3(K_CLB, s.gv)) >> 8;
+        s.ft = (w < 1 ? 1 : w) + rndi(s, 2);
         if (s.fk >= ns) fireBolt(s);
       }
     }
@@ -439,7 +446,7 @@ function tick(s) {
     }
   } else if (s.ph === 2) {
     s.bt++;
-    if (s.bt <= 14) stampLine(s, s.LX, s.LY, 0, s.bn, s.bt === 7 && s.restrike ? 700 : 120);
+    if (s.bt <= 14) stampLine(s, s.LX, s.LY, 0, s.bn, (s.bt === 7 && s.restrike ? 700 : 120) * at3(K_BURN, s.gv) >> 8);
     if (s.bt > 15 + at3(K_AFT, s.av)) {
       s.fork = 0;
       leaveTrail(s);
@@ -451,7 +458,9 @@ function tick(s) {
     if (s.SP[k] > 0 && !(s.ph === 1 || s.ph === 3 || (s.ph === 2 && s.bt < 15))) s.SP[k] = (s.SP[k] * 200) >> 8;
     if (s.SP[k] > 0 && (s.ph === 1 || s.ph === 3)) {
       if (rndi(s, 3) === 0) s.SJ[k * 3 + rndi(s, 3)] = rnds(s, 200);
+      // a gap flashes as it breaks, then burns steady while the stack conducts
       if (s.ph === 3) s.SP[k] = (s.SP[k] * 252) >> 8;
+      else if (s.SP[k] > 150) s.SP[k] = 150 + (((s.SP[k] - 150) * 225) >> 8);
     }
     if (s.SH[k] > 0) s.SH[k] -= (s.SH[k] >> 6) + 1;
     if (s.SH[k] > 1200) s.SH[k] = 1200;
@@ -517,12 +526,13 @@ function puff(s, k) {
   const side = k & 1 ? 1 : -1;
   let x = ((gapX(k) + side * 2) << 8) + 128, y = (gapY(s, k) << 8) + 128;
   let a = (side > 0 ? 0 : 32768) + rnds(s, 6000);
+  const st = at3(K_PST, s.gv);
   for (let p = 0; p < NPP; p++) {
     s.PX[slot * NPP + p] = x;
     s.PY[slot * NPP + p] = y;
     a += 4000 + rnds(s, 3000);
-    x += (cosQ(a) * 2) >> 6;
-    y += (sinQ(a) * 2) >> 6;
+    x += (cosQ(a) * st) >> 7;
+    y += (sinQ(a) * st) >> 7;
   }
   s.PA[slot] = 1;
 }
@@ -737,7 +747,7 @@ export function draw(display, params) {
   // the flash lights the room
   const flash = s.ph === 2 && s.bt <= 14 ? bI : 0;
   const qf = s.ph === 0 ? Math.trunc((s.q * 256) / s.vf) : s.ph === 1 || s.ph === 3 ? 256 : 0;
-  const cor = (qf * qf * qf) >> 16; // corona, 0..256
+  const cor = (((qf * qf * qf) >> 16) * at3(K_COR, s.gv)) >> 8; // corona
 
   // the glowing air, skipping its rows too cool to show
   const G = s.G, RZ = s.RZ;
@@ -851,24 +861,28 @@ export function draw(display, params) {
     const lo = plateY(s, k), hi = plateY(s, k + 1);
     // stems from the plates to the spheres
     // the spheres stand as far apart as the gap is set
-    const mid = (y << 8) + 256, hs = at3(K_GH, s.gv);
+    const mid = (y << 8) + 256;
+    let hs = at3(K_GH, s.gv);
+    const SPH = at3(K_SPH, s.gv);
+    const hm = ((lo - hi) << 7) - SPH - 64;
+    if (hs > hm) hs = hm;
     const top = mid - hs, bot = mid + hs;
     for (let yy = hi + 2; yy <= (top >> 8) - 2; yy++) setPx(FB, x, yy, 50, 54, 66);
     for (let yy = (bot >> 8) + 1; yy <= lo - 1; yy++) setPx(FB, x, yy, 50, 54, 66);
     const heat = s.SH[k];
     const hr = heat >> 3 > 200 ? 200 : heat >> 3, hg = heat > 900 ? (heat - 900) >> 3 : 0;
     const lit = (s.SP[k] >> 1) + ((flash * 80) >> 8) + ((cor * 50) >> 8);
-    ball(FB, (x << 8) + 128, top, 400, 90 + hr, 92 + hg, 108, lit);
-    ball(FB, (x << 8) + 128, bot, 400, 90 + hr, 92 + hg, 108, lit);
+    ball(FB, (x << 8) + 128, top, SPH, 90 + hr, 92 + hg, 108, lit);
+    ball(FB, (x << 8) + 128, bot, SPH, 90 + hr, 92 + hg, 108, lit);
     if (s.SP[k] > 4) {
       const f = s.SP[k];
       sx[0] = (x << 8) + 128 + s.SJ[k * 3];
-      sy[0] = top + 200;
+      sy[0] = top + SPH;
       sx[1] = (x << 8) + 128 + s.SJ[k * 3 + 1];
       sy[1] = mid;
       sx[2] = (x << 8) + 128 + s.SJ[k * 3 + 2];
-      sy[2] = bot - 200;
-      arc(FB, sx, sy, 0, 3, (core[0] * f) >> 8, (core[1] * f) >> 8, (core[2] * f) >> 8, (halo[0] * f) >> 8, (halo[1] * f) >> 8, (halo[2] * f) >> 8, 160, 560);
+      sy[2] = bot - SPH;
+      arc(FB, sx, sy, 0, 3, (core[0] * f) >> 8, (core[1] * f) >> 8, (core[2] * f) >> 8, (halo[0] * f) >> 8, (halo[1] * f) >> 8, (halo[2] * f) >> 8, 120 + (f >> 2), 300 + f * 2);
     }
   }
   // the top electrode, a ring

@@ -49,6 +49,7 @@ constexpr int32_t NBB = 6, NBP = 9;
 constexpr int32_t NFL = 32;
 constexpr int32_t GW = 32, GR = 66;
 constexpr int32_t SIDEX = 9;
+constexpr int32_t K_SPH[3] = {224, 320, 448};
 constexpr int32_t OPEN = 104;
 constexpr int32_t NGH = 10, NGP = 34;
 constexpr int32_t GLIFE = 2400;
@@ -70,7 +71,12 @@ constexpr int32_t C_COLD[9] = {10, 18, 120, 60, 10, 150, 170, 40, 10};
 constexpr int32_t C_SMK[9] = {60, 84, 130, 96, 70, 140, 140, 92, 80};
 constexpr int32_t K_AFT[3] = {14, 22, 40};
 constexpr int32_t K_WIG[3] = {150, 190, 240};
-constexpr int32_t K_GH[3] = {200, 384, 704};
+constexpr int32_t K_GH[3] = {256, 512, 768};
+constexpr int32_t K_COR[3] = {140, 256, 340};
+constexpr int32_t K_BURN[3] = {150, 256, 420};
+constexpr int32_t K_PUF[3] = {40, 128, 256};
+constexpr int32_t K_PST[3] = {3, 4, 6};
+constexpr int32_t K_CLB[3] = {100, 256, 600};
 constexpr int32_t K_SMB[3] = {110, 256, 400};
 
 // knobs, opening where the Lab opens them
@@ -284,7 +290,7 @@ static void fireBolt() {
     }
   }
   restrike = rndi(3);
-  stampLine(LX, LY, bn, 900);
+  stampLine(LX, LY, bn, (900 * at3(K_BURN, gv)) >> 8);
   for (int32_t i = 0; i < 6; i++) {
     const int32_t p = rndi(2) ? bn - 1 : 0;
     flame(LX[p], LY[p]);
@@ -353,12 +359,13 @@ static void puff(int32_t k) {
   const int32_t side = k & 1 ? 1 : -1;
   int32_t x = ((gapX(k) + side * 2) << 8) + 128, y = (gapY(k) << 8) + 128;
   int32_t a = (side > 0 ? 0 : 32768) + rnds(6000);
+  const int32_t st = at3(K_PST, gv);
   for (int32_t p = 0; p < NPP; p++) {
     PX[slot * NPP + p] = x;
     PY[slot * NPP + p] = y;
     a += 4000 + rnds(3000);
-    x += (cosQ(a) * 2) >> 6;
-    y += (sinQ(a) * 2) >> 6;
+    x += (cosQ(a) * st) >> 7;
+    y += (sinQ(a) * st) >> 7;
   }
   PA[slot] = 1;
 }
@@ -447,9 +454,10 @@ static void tick() {
         SH[k] += 120;
         for (int32_t j = 0; j < 3; j++) SJ[k * 3 + j] = rnds(200);
         stampG(gapX(k) << 8, (gapY(k) << 8) + 128, 1200);
-        if (rndi(2)) puff(k);
+        if (rndi(256) < at3(K_PUF, gv)) puff(k);
         fk = k + 1;
-        ft = 1 + (k < 2 ? 3 : k < 4 ? 2 : k < 7 ? 1 : 0) + rndi(2);
+        const int32_t w = ((1 + (k < 2 ? 3 : k < 4 ? 2 : k < 7 ? 1 : 0)) * at3(K_CLB, gv)) >> 8;
+        ft = (w < 1 ? 1 : w) + rndi(2);
         if (fk >= ns) fireBolt();
       }
     }
@@ -466,7 +474,7 @@ static void tick() {
     }
   } else if (ph == 2) {
     bt++;
-    if (bt <= 14) stampLine(LX, LY, bn, bt == 7 && restrike ? 700 : 120);
+    if (bt <= 14) stampLine(LX, LY, bn, ((bt == 7 && restrike ? 700 : 120) * at3(K_BURN, gv)) >> 8);
     if (bt > 15 + at3(K_AFT, av)) {
       fork = 0;
       leaveTrail();
@@ -480,7 +488,10 @@ static void tick() {
         const int32_t j = rndi(3);
         SJ[k * 3 + j] = rnds(200);
       }
-      if (ph == 3) SP[k] = (SP[k] * 252) >> 8;
+      if (ph == 3)
+        SP[k] = (SP[k] * 252) >> 8;
+      else if (SP[k] > 150)
+        SP[k] = 150 + (((SP[k] - 150) * 225) >> 8);
     }
     if (SH[k] > 0) SH[k] -= (SH[k] >> 6) + 1;
     if (SH[k] > 1200) SH[k] = 1200;
@@ -719,7 +730,7 @@ void draw() {
   }
   const int32_t flash = ph == 2 && bt <= 14 ? bI : 0;
   const int32_t qf = ph == 0 ? (q * 256) / vf : ph == 1 || ph == 3 ? 256 : 0;
-  const int32_t cor = (qf * qf * qf) >> 16;
+  const int32_t cor = (((qf * qf * qf) >> 16) * at3(K_COR, gv)) >> 8;
 
   // the glowing air, skipping its rows too cool to show
   for (int32_t j = 0; j < GR; j++) {
@@ -826,25 +837,29 @@ void draw() {
   for (int32_t k = 0; k < ns; k++) {
     const int32_t x = gapX(k), y = gapY(k);
     const int32_t lo = plateY(k), hi = plateY(k + 1);
-    const int32_t mid = (y << 8) + 256, hs = at3(K_GH, gv);
+    const int32_t mid = (y << 8) + 256;
+    int32_t hs = at3(K_GH, gv);
+    const int32_t SPH = at3(K_SPH, gv);
+    const int32_t hm = ((lo - hi) << 7) - SPH - 64;
+    if (hs > hm) hs = hm;
     const int32_t top = mid - hs, bot = mid + hs;
     for (int32_t yy = hi + 2; yy <= (top >> 8) - 2; yy++) setPx(x, yy, 50, 54, 66);
     for (int32_t yy = (bot >> 8) + 1; yy <= lo - 1; yy++) setPx(x, yy, 50, 54, 66);
     const int32_t heat = SH[k];
     const int32_t hr = heat >> 3 > 200 ? 200 : heat >> 3, hg = heat > 900 ? (heat - 900) >> 3 : 0;
     const int32_t lit = (SP[k] >> 1) + ((flash * 80) >> 8) + ((cor * 50) >> 8);
-    ball((x << 8) + 128, top, 400, 90 + hr, 92 + hg, 108, lit);
-    ball((x << 8) + 128, bot, 400, 90 + hr, 92 + hg, 108, lit);
+    ball((x << 8) + 128, top, SPH, 90 + hr, 92 + hg, 108, lit);
+    ball((x << 8) + 128, bot, SPH, 90 + hr, 92 + hg, 108, lit);
     if (SP[k] > 4) {
       const int32_t f = SP[k];
       SXA[0] = (x << 8) + 128 + SJ[k * 3];
-      SYA[0] = top + 200;
+      SYA[0] = top + SPH;
       SXA[1] = (x << 8) + 128 + SJ[k * 3 + 1];
       SYA[1] = mid;
       SXA[2] = (x << 8) + 128 + SJ[k * 3 + 2];
-      SYA[2] = bot - 200;
+      SYA[2] = bot - SPH;
       arc(SXA, SYA, 3, (core[0] * f) >> 8, (core[1] * f) >> 8, (core[2] * f) >> 8, (halo[0] * f) >> 8, (halo[1] * f) >> 8,
-          (halo[2] * f) >> 8, 160, 560);
+          (halo[2] * f) >> 8, 120 + (f >> 2), 300 + f * 2);
     }
   }
   // the top electrode, a ring
