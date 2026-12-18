@@ -891,9 +891,9 @@ export function draw(display, params) {
         const n = (sinQ(x * 1100 + y * 2600 + s.c1) + sinQ(x * 700 - y * 1500 + s.c2) + sinQ(x * 2300 + 900 * y - s.c1)) >> 6;
         let c = n - 200 + y * 10;
         c = c < 0 ? 0 : c;
-        r = 6 + y * 2 + ((c * 20) >> 8);
-        g = 8 + y + ((c * 11) >> 8);
-        b = 24 + y + ((c * 15) >> 8);
+        r = 8 + y * 4 + ((c * 20) >> 8);
+        g = 8 + y * 2 + (y >> 1) + ((c * 11) >> 8);
+        b = 26 + y + ((c * 15) >> 8);
       } else if (id === K_ROOF) {
         r = 2;
         g = 2;
