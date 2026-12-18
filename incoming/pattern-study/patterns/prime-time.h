@@ -531,7 +531,7 @@ static void tickFlat(int32_t i) {
 }
 
 static void startBreak(int32_t c) {
-  int32_t pk = 80 + ((bv * 90) >> 8);
+  int32_t pk = 150 + ((bv * 96) >> 8);
   pk = pk < 10 ? 10 : pk;
   for (int32_t i = 0; i < NFL; i++) {
     Flat& f = F[i];

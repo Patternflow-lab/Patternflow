@@ -13,7 +13,7 @@
 //
 // Knob 1: Ratings. How much of the block is watching. At -1 hardly anyone: the lit windows are reading lamps, kitchens and bedrooms in warm light, many flats are out and a television is rare; at the opening about half the households at home have one on; at 1 nearly every flat is in and watching, and the facade is a wall of coloured screen light pulsing in a few rhythms.
 // Knob 2: Channels. One channel on air at 0, three at the opening, five at 4: the news in studio blue, the match in green, a drama in warm and night light, cartoons in loud primaries and a music show in strobing magenta and cyan. With one channel every television in the block blinks as one; a channel taken off air sends its viewers to another.
-// Knob 3: Breaks. At -1 no advertising at all, the programmes run on and the households keep their own hours. At the opening each channel breaks every two to four minutes and a third of its viewers go to the kitchen; at 1 the breaks come every minute, the advertisements cut fast and bright, and most viewers get up, so kitchens light in waves across the block.
+// Knob 3: Breaks. At -1 no advertising at all, the programmes run on and the households keep their own hours. At the opening each channel breaks every two to four minutes and more than half of its viewers go to the kitchen; at 1 the breaks come every minute and run longer, the screens cut fast between bright advertisements, and nearly every viewer gets up, so kitchens light in waves across the block.
 // Knob 4: Blinds. At -1 every window is bare and the rooms show inside: the screen light on the back wall, the heads of the people on the sofa, the window bars, and the dark rooms give back the clouds. At the opening about half the windows have slatted blinds or curtains; at 1 all of them do, and the block becomes a quilt of coloured curtains that glow and flicker with the screens behind them, the cloth of the dark rooms showing faintly by the street lamp.
 //
 // The block. Twelve floors of two flats round a stair, each flat a living room, a kitchen and a bedroom
@@ -548,7 +548,7 @@ function tickFlat(s, i) {
 }
 
 function startBreak(s, c) {
-  let pk = 80 + ((s.bv * 90) >> 8);
+  let pk = 150 + ((s.bv * 96) >> 8);
   pk = pk < 10 ? 10 : pk;
   for (let i = 0; i < NFL; i++) {
     const F = s.F[i];
