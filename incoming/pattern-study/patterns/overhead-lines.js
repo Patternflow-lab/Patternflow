@@ -238,6 +238,13 @@ const SKY = [
   ],
 ];
 const STOP = [0, 48, 96, 127];
+// the clouds at each hour and weather: their tops' colour, then their undersides'
+const CLOUD = [
+  [[[250, 250, 252], [172, 184, 204]], [[224, 226, 232], [160, 164, 178]]],
+  [[[100, 82, 130], [255, 178, 112]], [[112, 74, 118], [250, 140, 128]]],
+  [[[30, 26, 48], [176, 72, 50]], [[34, 26, 52], [132, 56, 70]]],
+];
+const NC = 4; // clouds
 
 // ---- the knobs' settings at -1, 0 and 1 ----
 // by the hour, which is the birds' kind
@@ -251,12 +258,12 @@ const K_LEAVE = [40, 80, 190]; // of 256, the share that leaves the panel when p
 const K_GROUP = [5, 4, 2];
 // by the flock
 const F_OCC = [24, 200, 520]; // of 256, how much of the wires' room the hour wants filled
-const F_FLUSH = [4200, 2700, 1500]; // mean ticks between frights
-const DWMIN = 1500, DWR = 2400; // ticks a bird sits before it goes of itself
+const F_FLUSH = [3600, 1800, 1200]; // mean ticks between frights
+const DWMIN = 600, DWR = 1800; // ticks a bird sits before it goes of itself
 const ALL = 110; // of 256, a fright that lifts every wire
 const F_ELB = [320, 256, 190]; // of 256, the elbow room: a big flock sits closer
-const S_SAG = [600, 28000, 73728]; // Q12 LEDs of sag in the middle, empty
-const S_TENT = [16, 180, 1100]; // Q8 LEDs a bird of 256 pulls the middle down where it sits
+const S_SAG = [600, 28000, 90000]; // Q12 LEDs of sag in the middle, empty
+const S_TENT = [16, 180, 1400]; // Q8 LEDs a bird of 256 pulls the middle down where it sits
 const S_K1 = [700, 180, 40];
 const S_C1 = [240, 60, 18];
 const S_KICK = [20, 80, 200];
@@ -275,13 +282,26 @@ function newState() {
     LD: new Int32Array(NB),
     ft: 0, ht: 0, hk: 0, hx: 0, hy: 0, hv: 0, hp: 0, quiet: 0, occ: 256, ot: 0,
     fa: 0, fb: 0, fc: 0, fr: 0,
-    pv: 0, pw: 0, sa: 0,
+    pv: 0, pw: 0, sa: 0, cw: 1,
+    CX: new Int32Array(NC), CY: new Int32Array(NC), CL: new Int32Array(NC), CT: new Int32Array(NC),
+    CV: new Int32Array(NC), CP: new Int32Array(NC),
     FB: new Uint8Array(W * H * 3),
   };
 }
 
 const kindOf = (s) => ((s.hr + 256) * 12 + 256) >> 9;
 const elbOf = (s) => (at3(K_ELB, s.hr) * at3(F_ELB, s.fl)) >> 8;
+
+// a cloud: a flat-bottomed, lumpy-topped bank drifting on the wind, new at the windward edge or anywhere
+function cloud(s, c, edge) {
+  s.CL[c] = (14 + rndi(s, 22)) << 8;
+  s.CT[c] = (3 + rndi(s, 4)) << 8;
+  s.CY[c] = (8 + rndi(s, 84)) << 8;
+  s.CV[c] = 3 + rndi(s, 6);
+  s.CP[c] = rndi(s, 4096);
+  if (edge) s.CX[c] = s.cw > 0 ? -s.CL[c] : (W << 8) + s.CL[c];
+  else s.CX[c] = rndi(s, W << 8);
+}
 
 // a free spot: a wire and a place on it at least an elbow from every bird there or coming
 function spot(s, elb, i) {
@@ -607,6 +627,10 @@ function tick(s) {
   }
 
   // the weather between the hour's two skies, and the sun's glow, drifting
+  for (let c = 0; c < NC; c++) {
+    s.CX[c] += s.cw * s.CV[c];
+    if (s.CX[c] - s.CL[c] > W << 8 || s.CX[c] + s.CL[c] < 0) cloud(s, c, true);
+  }
   s.pv = (s.pv + 4441) & 0xffffff;
   s.pw = (s.pw + 1847) & 0xffffff;
   s.sa = (s.sa + 2731) & 0xffffff;
@@ -640,9 +664,11 @@ export function update(dt, input, params) {
     s.ht = 3000 + rndi(s, 6000);
     s.pv = rndi(s, 65536) << 8;
     s.pw = rndi(s, 65536) << 8;
+    s.sa = rndi(s, 65536) << 8;
+    s.cw = rnd(s) & 1 ? 1 : -1;
+    for (let c = 0; c < NC; c++) cloud(s, c, false);
     s.fa = rndi(s, 65536) << 8;
     s.fb = rndi(s, 65536) << 8;
-    s.sa = rndi(s, 65536) << 8;
     wires(s);
     // the opening: the evening's birds already sitting, and any the wires cannot hold overhead
     const elb = elbOf(s);
@@ -779,6 +805,50 @@ export function draw(display, params) {
       FB[o + 1] = gg2 > 255 ? 255 : gg2;
       FB[o + 2] = b > 255 ? 255 : b;
       o += 3;
+    }
+  }
+  // the clouds, coloured like the hour from their tops to their undersides
+  const CC = [0, 0, 0, 0, 0, 0];
+  for (let c = 0; c < 6; c++) {
+    const e = c < 3 ? 0 : 1, ch = c - e * 3;
+    for (let h = 0; h < 3; h++) {
+      const P = CLOUD[h];
+      HC[h] = P[0][e][ch] + (((P[1][e][ch] - P[0][e][ch]) * wv) >> 8);
+    }
+    CC[c] = at3(HC, s.hr);
+  }
+  for (let c = 0; c < NC; c++) {
+    const cx = s.CX[c], cl = s.CL[c], ct = s.CT[c], cy = s.CY[c], cp = s.CP[c];
+    let x0 = (cx - cl) >> 8, x1 = (cx + cl) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    for (let x = x0; x <= x1; x++) {
+      const ux = Math.trunc((((x << 8) + 128 - cx) * 256) / cl);
+      const e = 256 - ((ux * ux) >> 8);
+      if (e <= 0) continue;
+      // the top heaps up in lumps, the bottom stays nearly flat
+      let lm = 160 + ((SN[(cp + x * 170) & 4095] + (SN[(cp * 3 + x * 430) & 4095] >> 1)) >> 7);
+      if (lm < 40) lm = 40;
+      const top = cy - ((((ct * e) >> 8) * lm) >> 8);
+      const bot = cy + ((ct * e) >> 10);
+      const span = bot - top;
+      if (span < 64) continue;
+      const inv = Math.trunc(16777216 / span);
+      let y = top >> 8;
+      if (y < 0) y = 0;
+      for (; y << 8 < bot && y < H; y++) {
+        const yc = (y << 8) + 128;
+        let a = yc - top;
+        if (bot - yc < a) a = bot - yc;
+        a = a < 0 ? 0 : a > 256 ? 256 : a;
+        a = (a * 200) >> 8;
+        let t = ((yc - top) * inv) >> 16;
+        t = t > 256 ? 256 : t;
+        const o = (y * W + x) * 3;
+        FB[o] += (((CC[0] + (((CC[3] - CC[0]) * t) >> 8)) - FB[o]) * a) >> 8;
+        FB[o + 1] += (((CC[1] + (((CC[4] - CC[1]) * t) >> 8)) - FB[o + 1]) * a) >> 8;
+        FB[o + 2] += (((CC[2] + (((CC[5] - CC[2]) * t) >> 8)) - FB[o + 2]) * a) >> 8;
+      }
     }
   }
   // the wires, a dark band WT_ thick under the line, stretched in each column from halfway to the
