@@ -58,7 +58,7 @@ constexpr int ND = 8;
 constexpr int NB = 3;
 constexpr int SW = 29, SH = 50;
 constexpr int32_t SHY = 46;
-constexpr int NSL = 3;
+constexpr int NSL = 2;
 constexpr int32_t FLOW = 10, DIFF = 16;
 constexpr int32_t LX = -115, LY = -141, LZ = 179;
 constexpr int32_t HX = -62, HY = -76, HZ = 236;
@@ -121,6 +121,7 @@ static int32_t DX[ND], DY[ND], DV[ND], DS[ND], DG[ND], DC[ND];
 static int32_t BX[NB], BY[NB], BS[NB];
 static int32_t ra = 0, rph = 0;
 static int32_t tbh = 0, sho = 0;
+static int32_t ST[NSL];
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -437,7 +438,7 @@ static void level() {
   surf = FL * 16 - (vol + disp) / IW;
 }
 
-// a finished print goes up on the shelf the right way up, at half size
+// a finished print is set down on the shelf the right way up, at half size, in place of the older one
 static void shelve() {
   tbh = (tbh + 1) % NSL;
   int32_t* t = TB + tbh * SW * SH;
@@ -460,7 +461,8 @@ static void shelve() {
       }
       t[ty * SW + tx] = c >= 2 ? (1 << 24) | ((r / c) << 16) | ((g / c) << 8) | (b / c) : 0;
     }
-  sho = SW * 4;
+  sho = 40;
+  ST[tbh] = (int32_t)T;
 }
 
 // ---- a tick ----
@@ -750,6 +752,8 @@ void update(float dt, const InputFrame& input) {
       shelve();
     }
     sho = 0;
+    ST[tbh] = -400;
+    ST[1 - tbh] = -3200;
     newPrint();
     zc = ((hp * (150 + rndi(40))) >> 8) * 16;
     const int32_t rows = (zc + 15) >> 4;
@@ -822,21 +826,23 @@ void draw() {
       put(x, y, r, g, b);
     }
   }
-  // the shelf and the prints on it, newest on the right, sliding along as one comes
-  const int32_t off = sho >> 2;
+  // the shelf: a new print is lowered into its place, and a print dulls as it cures
   for (int32_t k = 0; k < NSL; k++) {
-    const int32_t x0 = SW - k * SW + off;
-    if (x0 >= 58 || x0 + SW <= 0) continue;
-    const int32_t* t = TB + ((tbh - k + NSL) % NSL) * SW * SH;
+    const int32_t x0 = k * SW;
+    const int32_t lift = k == tbh ? sho : 0;
+    const int32_t* t = TB + k * SW * SH;
+    int32_t age = (int32_t)(T - (uint32_t)ST[k]) / 48;
+    if (age > 100) age = 100;
+    const int32_t sh = 230 - age;
     for (int32_t ty = 0; ty < SH; ty++) {
-      const int32_t y = SHY - 1 - ty;
+      const int32_t y = SHY - 1 - ty - lift;
       if (y < 0) break;
       for (int32_t tx = 0; tx < SW; tx++) {
         const int32_t x = x0 + tx;
         if (x < 0 || x >= 58) continue;
         const int32_t c = t[ty * SW + tx];
         if (!c) continue;
-        put(x, y, 8 + ((((c >> 16) & 255) * 200) >> 8), 8 + ((((c >> 8) & 255) * 200) >> 8), 12 + (((c & 255) * 200) >> 8));
+        put(x, y, 8 + ((((c >> 16) & 255) * sh) >> 8), 8 + ((((c >> 8) & 255) * sh) >> 8), 12 + (((c & 255) * sh) >> 8));
       }
     }
   }

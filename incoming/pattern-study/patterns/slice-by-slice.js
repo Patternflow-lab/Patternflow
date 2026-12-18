@@ -56,7 +56,7 @@ const ND = 8; // drips
 const NB = 3; // bubbles
 const SW = 29, SH = 50; // a place on the shelf, a print at half size
 const SHY = 46; // the shelf's board
-const NSL = 3; // prints kept for the shelf
+const NSL = 2; // places on the shelf
 const FLOW = 10, DIFF = 16; // how the resin creeps from the pour across the vat, of 256 a tick
 // light, as unit vectors of 256: x right, y down, d toward the eye
 const LX = -115, LY = -141, LZ = 179; // the key, from above and to the left
@@ -176,7 +176,7 @@ function newState() {
     DX: new Int32Array(ND), DY: new Int32Array(ND), DV: new Int32Array(ND), DS: new Int32Array(ND), DG: new Int32Array(ND), DC: new Int32Array(ND),
     BX: new Int32Array(NB), BY: new Int32Array(NB), BS: new Int32Array(NB),
     ra: 0, rph: 0,
-    TB: new Int32Array(NSL * SW * SH), tbh: 0, sho: 0,
+    TB: new Int32Array(NSL * SW * SH), tbh: 0, sho: 0, ST: new Int32Array(NSL),
     FB: new Int32Array(W * H * 3),
   };
 }
@@ -431,8 +431,9 @@ function level(s) {
   s.surf = FL * 16 - (((s.vol + disp) / IW) | 0);
 }
 
-// a finished print goes up on the shelf the right way up, at half size: each place takes the
-// mean of the two by two LEDs under it when at least two of them are lit
+// a finished print is set down on the shelf the right way up, at half size, in place of the older
+// of the two there: each place takes the mean of the two by two LEDs under it when at least two
+// of them are lit
 function shelve(s) {
   s.tbh = (s.tbh + 1) % NSL;
   const o = s.tbh * SW * SH;
@@ -455,7 +456,8 @@ function shelve(s) {
       }
       s.TB[o + ty * SW + tx] = c >= 2 ? (1 << 24) | (((r / c) | 0) << 16) | (((g / c) | 0) << 8) | ((b / c) | 0) : 0;
     }
-  s.sho = SW * 4;
+  s.sho = 40;
+  s.ST[s.tbh] = s.T;
 }
 
 // ---- a tick ----
@@ -738,6 +740,8 @@ export function update(dt, input, params) {
       shelve(s);
     }
     s.sho = 0;
+    s.ST[s.tbh] = -400;
+    s.ST[1 - s.tbh] = -3200;
     newPrint(s);
     s.zc = ((s.hp * (150 + rndi(s, 40))) >> 8) * 16;
     const rows = (s.zc + 15) >> 4;
@@ -807,21 +811,24 @@ export function draw(display, params) {
       put(FB, x, y, r, g, b);
     }
   }
-  // the shelf and the prints on it, newest on the right, sliding along as one comes
-  const off = s.sho >> 2;
+  // the shelf: a new print is lowered into its place, and a print dulls from wet gloss to matte
+  // over its first eighty seconds as it cures
   for (let k = 0; k < NSL; k++) {
-    const x0 = SW - k * SW + off;
-    if (x0 >= 58 || x0 + SW <= 0) continue;
-    const o = ((s.tbh - k + NSL) % NSL) * SW * SH;
+    const x0 = k * SW;
+    const lift = k === s.tbh ? s.sho : 0;
+    const o = k * SW * SH;
+    let age = (s.T - s.ST[k]) / 48 | 0;
+    if (age > 100) age = 100;
+    const sh = 230 - age;
     for (let ty = 0; ty < SH; ty++) {
-      const y = SHY - 1 - ty;
+      const y = SHY - 1 - ty - lift;
       if (y < 0) break;
       for (let tx = 0; tx < SW; tx++) {
         const x = x0 + tx;
         if (x < 0 || x >= 58) continue;
         const c = s.TB[o + ty * SW + tx];
         if (!c) continue;
-        put(FB, x, y, 8 + ((((c >> 16) & 255) * 200) >> 8), 8 + ((((c >> 8) & 255) * 200) >> 8), 12 + (((c & 255) * 200) >> 8));
+        put(FB, x, y, 8 + ((((c >> 16) & 255) * sh) >> 8), 8 + ((((c >> 8) & 255) * sh) >> 8), 12 + (((c & 255) * sh) >> 8));
       }
     }
   }
