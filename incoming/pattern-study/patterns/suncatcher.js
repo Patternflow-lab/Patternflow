@@ -497,7 +497,7 @@ function proj(px, py, pz) {
 }
 
 // a stretch of rainbow from a to b, spectrum s0..s1, half width hw, all in 1/16 LED
-function band(FB, ax, ay, bx, by, s0, s1, hw, I, capA, capB, tr, tg, tb) {
+function band(FB, ax, ay, bx, by, s0, s1, hw, I, capA, capB, tr, tg, tb, Lm) {
   const ddx = bx - ax, ddy = by - ay;
   if (ddx > 4000 || ddx < -4000 || ddy > 4000 || ddy < -4000) return;
   let L = isqrt(ddx * ddx + ddy * ddy);
@@ -506,7 +506,7 @@ function band(FB, ax, ay, bx, by, s0, s1, hw, I, capA, capB, tr, tg, tb) {
     ux = ((ddx << 12) / L) | 0;
     uy = ((ddy << 12) / L) | 0;
   } else L = 4;
-  if (L > 320) return;
+  if (L > Lm) return;
   const x0 = ((ax < bx ? ax : bx) - hw - 16) >> 4, x1 = ((ax > bx ? ax : bx) + hw + 16) >> 4;
   const y0 = ((ay < by ? ay : by) - hw - 16) >> 4, y1 = ((ay > by ? ay : by) + hw + 16) >> 4;
   if (x1 < 0 || y1 < 0 || x0 >= W || y0 >= H) return;
@@ -546,6 +546,7 @@ function band(FB, ax, ay, bx, by, s0, s1, hw, I, capA, capB, tr, tg, tb) {
 
 // three points of one rainbow on the walls, red, middle, violet
 const RB = new Int32Array(12);
+const PL = new Int32Array(3);
 
 // Where on the picture the patch of sun can fall on the floor, the right wall
 // and the back wall: the window's corners carried along the sun's line to
@@ -658,8 +659,8 @@ export function draw(display, params) {
   // the rainbows
   if (s.ccv !== s.cv) facets(s);
   const cv = s.cv;
-  const disp = at3([1092, 1911, 3277], cv);
-  const wide = at3([256, 256, 384], cv);
+  const disp = at3([1092, 1911, 5461], cv);
+  const wide = at3([256, 256, 512], cv);
   const n = s.n;
   const GL = [0, 0, 0, 0, 0, 0];
   const GS = [0, 0, 0, 0, 0, 0];
@@ -733,13 +734,15 @@ export function draw(display, params) {
         let hw = ((F * 8 * (56 + (HIT.t >> 4))) / PRJ.z) | 0;
         hw = (hw * wide) >> 8;
         RB[q * 4 + 3] = hw < 26 ? 26 : hw > 64 ? 64 : hw;
+        PL[q] = HIT.p;
         ok++;
       }
       if (ok < 3) continue;
       const cl2 = cl;
       const tr = (SUN.r * cl2) >> 8, tg = (SUN.g * cl2) >> 8, tb = (SUN.b * cl2) >> 8;
-      band(FB, RB[0], RB[1], RB[4], RB[5], 0, 31, (RB[3] + RB[7]) >> 1, (RB[2] + RB[6]) >> 1, 1, 0, tr, tg, tb);
-      band(FB, RB[4], RB[5], RB[8], RB[9], 32, 63, (RB[7] + RB[11]) >> 1, (RB[6] + RB[10]) >> 1, 0, 1, tr, tg, tb);
+      // a band on one wall may run long; one that crosses a corner is kept short
+      band(FB, RB[0], RB[1], RB[4], RB[5], 0, 31, (RB[3] + RB[7]) >> 1, (RB[2] + RB[6]) >> 1, 1, 0, tr, tg, tb, PL[0] === PL[1] ? 640 : 320);
+      band(FB, RB[4], RB[5], RB[8], RB[9], 32, 63, (RB[7] + RB[11]) >> 1, (RB[6] + RB[10]) >> 1, 0, 1, tr, tg, tb, PL[1] === PL[2] ? 640 : 320);
     }
   }
 
