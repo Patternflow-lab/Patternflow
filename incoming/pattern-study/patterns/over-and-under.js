@@ -119,9 +119,6 @@ for (let c = 0; c < 2 * PR; c++) {
 // a ribbon's bow, 4 s (1 - s) in Q8 at each joint
 const BOW = new Int32Array(NS + 1);
 for (let i = 0; i <= NS; i++) BOW[i] = Math.floor((1024 * i * (NS - i)) / (NS * NS));
-// reciprocals for stepping along a ribbon
-const INV = new Int32Array(258);
-for (let i = 1; i < 258; i++) INV[i] = Math.floor(65536 / i);
 // the sky by row, at two warmths, and the grass
 const SKY = new Int32Array(HZ * 6);
 for (let y = 0; y < HZ; y++) {
@@ -478,10 +475,7 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
     const ax = RX[i], ay = RY[i], az = RZ[i];
     const dx = RX[i + 1] - ax, dy = RY[i + 1] - ay, dz = RZ[i + 1] - az;
     const adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
-    let n = ((adx > ady ? adx : ady) >> 7) + 1;
-    if (n > 257) n = 257;
-    const iv = INV[n];
-    const sx = (dx * iv) >> 16, sy = (dy * iv) >> 16, sz = (dz * iv) >> 16;
+    if (ady === 0 && adx === 0) continue;
     const steep = ady >= adx;
     // the satin catches the light where the ribbon turns
     const gl = sinQ(s.tw + i * 6100 + k * 23117);
@@ -489,14 +483,26 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
     const r0 = (col[0] * sh) >> 8, g0 = (col[1] * sh) >> 8, b0 = (col[2] * sh) >> 8;
     const r1 = (r0 * 196) >> 8, g1 = (g0 * 196) >> 8, b1 = (b0 * 196) >> 8;
     const r2 = (r0 * 140) >> 8, g2 = (g0 * 140) >> 8, b2 = (b0 * 140) >> 8;
-    let x = ax, y = ay, z = az;
-    for (let j = 0; j < n; j++, x += sx, y += sy, z += sz) {
-      const zz = z >> 4, px = x >> 8, py = y >> 8;
-      if (steep) {
+    // one LED for each row the piece crosses (or each column, when it runs flatter than 45
+    // degrees), read at the row's middle, so that as the ribbon moves its edges move one way
+    if (steep) {
+      const lo = dy < 0 ? ay + dy : ay;
+      const y0 = (lo + 127) >> 8, y1 = ((lo + ady + 127) >> 8) - 1;
+      const kx = ((dx * 256) / dy) | 0, kz = ((dz * 256) / dy) | 0;
+      for (let py = y0; py <= y1; py++) {
+        const t = py * 256 + 128 - ay;
+        const px = (ax + ((t * kx) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
         put(px - 1, py, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px + 1, py, zz, r2, g2, b2);
-      } else {
+      }
+    } else {
+      const lo = dx < 0 ? ax + dx : ax;
+      const x0 = (lo + 127) >> 8, x1 = ((lo + adx + 127) >> 8) - 1;
+      const ky = ((dy * 256) / dx) | 0, kz = ((dz * 256) / dx) | 0;
+      for (let px = x0; px <= x1; px++) {
+        const t = px * 256 + 128 - ax;
+        const py = (ay + ((t * ky) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
         put(px, py - 1, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px, py + 1, zz, r2, g2, b2);
@@ -506,8 +512,8 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
 }
 
 // a dancer, feet at (fx, fy), a skirt the colour of their ribbon
-function dancer(fx, fy, z, col, bob) {
-  const y0 = fy - bob;
+function dancer(fx, fy, z, col, stride) {
+  const y0 = fy;
   const sr = (col[0] * 150) >> 8, sg = (col[1] * 150) >> 8, sb = (col[2] * 150) >> 8;
   for (let dy = -12; dy <= -1; dy++) {
     const y = y0 + dy;
@@ -519,9 +525,12 @@ function dancer(fx, fy, z, col, bob) {
     } else if (dy <= -4) {
       const w = dy === -7 ? 1 : 2;
       for (let x = -w; x <= w; x++) put(fx + x, y, z, sr, sg, sb);
-    } else {
+    } else if (dy < -1) {
       put(fx - 1, y, z, 54, 44, 44);
       put(fx + 1, y, z, 54, 44, 44);
+    } else {
+      // the foot on the ground, the other one lifted, left and right in turn
+      put(stride ? fx + 1 : fx - 1, y, z, 54, 44, 44);
     }
   }
 }
@@ -584,12 +593,12 @@ export function draw(display, params) {
     const a = angleOf(s, k);
     let r = ring + ((s.off[k] * 3) >> 0);
     if (s.swT > 0 && k === s.swA) r += (sinQ((SMOOTH[s.swT] * 128) | 0) * 4 * 256) >> 14;
-    const bob = (sinQ(s.step + k * 8192) > 8000 ? 1 : 0);
-    ribbon(s, k, a, r, HANDH + (bob << 8), wx, wz, flap, sag);
+    const stride = sinQ(s.step + k * 8192) > 0 ? 1 : 0;
+    ribbon(s, k, a, r, HANDH, wx, wz, flap, sag);
     const sa = sinQ(a), ca = cosQ(a);
     const fx = CX + (((r * sa) >> 14) + 128 >> 8), fz = (r * ca) >> 14;
     const fy = GY + ((fz >> 1) + 128 >> 8);
-    dancer(fx, fy, (fz >> 4) + 2, COL[colOf(s, k)], bob);
+    dancer(fx, fy, (fz >> 4) + 2, COL[colOf(s, k)], stride);
   }
   // the sky, the clouds, the far hedge and the grass behind everything
   const wm = s.warm;

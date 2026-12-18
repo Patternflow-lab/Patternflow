@@ -74,7 +74,6 @@ constexpr int32_t COL[16][3] = {
 static int16_t SN[4097];
 static int32_t PA[2 * PR], PSH[2 * PR], PZ[2 * PR], PO[2 * PR];
 static int32_t BOW[NS + 1];
-static int32_t INV[258];
 static int16_t SKY[HZ * 6];
 static int32_t BAND[HZ];
 static int32_t YB[HZ];
@@ -166,8 +165,6 @@ static void tables() {
     PO[c] = (PR * 256 - PZ[c] + 256) >> 9;
   }
   for (int32_t i = 0; i <= NS; i++) BOW[i] = (1024 * i * (NS - i)) / (NS * NS);
-  INV[0] = 0;
-  for (int32_t i = 1; i < 258; i++) INV[i] = 65536 / i;
   for (int32_t y = 0; y < HZ; y++) {
     int32_t r, g, b, r2, g2, b2;
     if (y < 56) {
@@ -480,24 +477,31 @@ static void ribbon(int32_t k, int32_t a, int32_t r, int32_t hy, int32_t wx, int3
     const int32_t ax = RX[i], ay = RY[i], az = RZ[i];
     const int32_t dx = RX[i + 1] - ax, dy = RY[i + 1] - ay, dz = RZ[i + 1] - az;
     const int32_t adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
-    int32_t ns = ((adx > ady ? adx : ady) >> 7) + 1;
-    if (ns > 257) ns = 257;
-    const int32_t iv = INV[ns];
-    const int32_t sx = (dx * iv) >> 16, sy = (dy * iv) >> 16, sz = (dz * iv) >> 16;
+    if (ady == 0 && adx == 0) continue;
     const bool steep = ady >= adx;
     const int32_t gl = sinQ(tw + i * 6100 + k * 23117);
     const int32_t sh = ((150 + (((gl > 0 ? gl : 0) * 106) >> 14)) * back) >> 8;
     const int32_t r0 = (col[0] * sh) >> 8, g0 = (col[1] * sh) >> 8, b0 = (col[2] * sh) >> 8;
     const int32_t r1 = (r0 * 196) >> 8, g1 = (g0 * 196) >> 8, b1 = (b0 * 196) >> 8;
     const int32_t r2 = (r0 * 140) >> 8, g2 = (g0 * 140) >> 8, b2 = (b0 * 140) >> 8;
-    int32_t x = ax, y = ay, z = az;
-    for (int32_t j = 0; j < ns; j++, x += sx, y += sy, z += sz) {
-      const int32_t zz = z >> 4, px = x >> 8, py = y >> 8;
-      if (steep) {
+    if (steep) {
+      const int32_t lo = dy < 0 ? ay + dy : ay;
+      const int32_t y0 = (lo + 127) >> 8, y1 = ((lo + ady + 127) >> 8) - 1;
+      const int32_t kx = (dx * 256) / dy, kz = (dz * 256) / dy;
+      for (int32_t py = y0; py <= y1; py++) {
+        const int32_t t = py * 256 + 128 - ay;
+        const int32_t px = (ax + ((t * kx) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
         put(px - 1, py, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px + 1, py, zz, r2, g2, b2);
-      } else {
+      }
+    } else {
+      const int32_t lo = dx < 0 ? ax + dx : ax;
+      const int32_t x0 = (lo + 127) >> 8, x1 = ((lo + adx + 127) >> 8) - 1;
+      const int32_t ky = (dy * 256) / dx, kz = (dz * 256) / dx;
+      for (int32_t px = x0; px <= x1; px++) {
+        const int32_t t = px * 256 + 128 - ax;
+        const int32_t py = (ay + ((t * ky) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
         put(px, py - 1, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px, py + 1, zz, r2, g2, b2);
@@ -507,8 +511,8 @@ static void ribbon(int32_t k, int32_t a, int32_t r, int32_t hy, int32_t wx, int3
 }
 
 // a dancer, feet at (fx, fy), a skirt the colour of their ribbon
-static void dancer(int32_t fx, int32_t fy, int32_t z, const int32_t* col, int32_t bob) {
-  const int32_t y0 = fy - bob;
+static void dancer(int32_t fx, int32_t fy, int32_t z, const int32_t* col, int32_t stride) {
+  const int32_t y0 = fy;
   const int32_t sr = (col[0] * 150) >> 8, sg = (col[1] * 150) >> 8, sb = (col[2] * 150) >> 8;
   for (int32_t dy = -12; dy <= -1; dy++) {
     const int32_t y = y0 + dy;
@@ -521,9 +525,11 @@ static void dancer(int32_t fx, int32_t fy, int32_t z, const int32_t* col, int32_
     } else if (dy <= -4) {
       const int32_t w = dy == -7 ? 1 : 2;
       for (int32_t x = -w; x <= w; x++) put(fx + x, y, z, sr, sg, sb);
-    } else {
+    } else if (dy < -1) {
       put(fx - 1, y, z, 54, 44, 44);
       put(fx + 1, y, z, 54, 44, 44);
+    } else {
+      put(stride ? fx + 1 : fx - 1, y, z, 54, 44, 44);
     }
   }
 }
@@ -589,12 +595,12 @@ void draw() {
     const int32_t a = angleOf(k);
     int32_t r = ring + off[k] * 3;
     if (swT > 0 && k == swA) r += (sinQ(SMOOTH[swT] * 128) * 4 * 256) >> 14;
-    const int32_t bob = sinQ(step + k * 8192) > 8000 ? 1 : 0;
-    ribbon(k, a, r, HANDH + (bob << 8), wx, wz, flap, sag);
+    const int32_t stride = sinQ(step + k * 8192) > 0 ? 1 : 0;
+    ribbon(k, a, r, HANDH, wx, wz, flap, sag);
     const int32_t sa = sinQ(a), ca = cosQ(a);
     const int32_t fx = CX + ((((r * sa) >> 14) + 128) >> 8), fz = (r * ca) >> 14;
     const int32_t fy = GY + (((fz >> 1) + 128) >> 8);
-    dancer(fx, fy, (fz >> 4) + 2, COL[colOf(k)], bob);
+    dancer(fx, fy, (fz >> 4) + 2, COL[colOf(k)], stride);
   }
   // the sky, the clouds, the far hedge and the grass behind everything
   const int32_t wm = warm;
