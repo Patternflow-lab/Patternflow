@@ -90,9 +90,9 @@ function newState() {
   return {
     init: 0, acc: 0, rs: 1, gv: 0, hg: 9999, ni: 2, dv: 0, cv: 15, nh: 96,
     AX: I(), AZ: I(), BX: I(), BZ: I(), BFX: I(), BFZ: I(), CX: I(), CZ: I(), CFX: I(), CFZ: I(),
-    HX: I(), HZ: I(), HFX: I(), HFZ: I(), FX: I(), FZ: I(), PX: I(), PZ: I(), TH: I(),
+    HX: I(), HZ: I(), HFX: I(), HFZ: I(), FX: I(), FZ: I(), PX: I(), PZ: I(), TH: I(), OX: I(), OZ: I(),
     RK: I(), ST: new Uint8Array(NP), FL: I(), CT: I(), TO: I(), BT: I(), RT: I(), TG: new Uint8Array(NP),
-    SP: I(), SV: I(), KP: I(), KV: I(), CU: I(), COAT: new Uint8Array(NP), HAIRC: new Uint8Array(NP), SKC: new Uint8Array(NP),
+    SP: I(), SV: I(), KP: I(), KV: I(), WP: I(), WV: I(), CU: I(), COAT: new Uint8Array(NP), HAIRC: new Uint8Array(NP), SKC: new Uint8Array(NP),
     WB: I(), LP: I(), AMP: I(), ORD: I(),
     NBR: new Int16Array(NP * NB), nbc: 0,
     GX: new Int32Array(NG), GZ: new Int32Array(NG), GR: new Int32Array(NG), GS: new Int32Array(NG), gt: 300,
@@ -222,17 +222,26 @@ function snuff(s, i) {
   }
 }
 
+// ticks between gusts at the least: ten seconds at the opening, a minute in still air, two seconds with the door wide
+const gap = (dv) => (dv < 0 ? 600 + (((-dv) * 3000) >> 8) : 600 - ((dv * 480) >> 8));
 function tick(s) {
   const nh = s.nh;
   homes(s);
   neighbours(s, 6);
+  // now and then someone shuffles a step from their spot, so the crowd never stands the same way twice
+  if (rndi(s, 65536) < 3500) {
+    const i = rndi(s, NP);
+    s.OX[i] = rndi(s, 161) - 80;
+    s.OZ[i] = rndi(s, 161) - 80;
+  }
   for (let i = 0; i < NP; i++) {
-    s.PX[i] += (s.HX[i] - s.PX[i]) >> 5;
-    s.PZ[i] += (s.HZ[i] - s.PZ[i]) >> 5;
+    s.PX[i] += (s.HX[i] + s.OX[i] - s.PX[i]) >> 5;
+    s.PZ[i] += (s.HZ[i] + s.OZ[i] - s.PZ[i]) >> 5;
     s.FX[i] += (s.HFX[i] - s.FX[i]) >> 4;
     s.FZ[i] += (s.HFZ[i] - s.FZ[i]) >> 4;
     s.SP[i] = (s.SP[i] + s.SV[i]) & 65535;
     s.KP[i] = (s.KP[i] + s.KV[i]) & 65535;
+    s.WP[i] = (s.WP[i] + s.WV[i]) & 65535;
   }
   // a side door lets a gust in, and it crosses the hall as a widening arc
   const dv = s.dv;
@@ -247,7 +256,7 @@ function tick(s) {
         break;
       }
     }
-    const lo = dv < 0 ? 600 + (((-dv) * 3000) >> 8) : 600 - ((dv * 480) >> 8);
+    const lo = gap(dv);
     s.gt = lo + rndi(s, lo);
   }
   for (let g = 0; g < NG; g++) {
@@ -282,7 +291,7 @@ function tick(s) {
         snuff(s, i);
         continue;
       }
-      if (rndi(s, 65536) < 6) {
+      if (rndi(s, 65536) < 16) {
         snuff(s, i);
         continue;
       }
@@ -297,6 +306,10 @@ function tick(s) {
           s.TG[j] = 0;
           s.TO[i] = -1;
           s.RT[i] = 60 + rndi(s, 240);
+          if (rndi(s, 4) === 0) {
+            s.ST[i] = 0;
+            s.FL[i] = 0;
+          }
         }
       } else if (s.RT[i] > 0) {
         s.RT[i]--;
@@ -383,6 +396,8 @@ export function update(dt, input, params) {
       s.SV[i] = 30 + rndi(s, 40);
       s.KP[i] = rndi(s, 65536);
       s.KV[i] = 500 + rndi(s, 700);
+      s.WP[i] = rndi(s, 65536);
+      s.WV[i] = 25 + rndi(s, 45);
       s.TH[i] = 8 + rndi(s, 240);
       s.TO[i] = -1;
       s.ORD[i] = i;
@@ -403,7 +418,14 @@ export function update(dt, input, params) {
       s.ST[i0] = 2;
       s.FL[i0] = 256;
     }
-    for (let t = 0; t < WARM; t++) tick(s);
+    for (let t = 0; t < WARM; t++) {
+      // no gust in the last twenty seconds before the opening, so the piece opens on a lit hall and the first draft comes after
+      if (t === WARM - 1200) {
+        const lo = gap(s.dv) >> 1;
+        s.gt = 1200 + lo + rndi(s, lo);
+      }
+      tick(s);
+    }
   }
   if (ni !== s.ni) {
     s.ni = ni;
@@ -602,7 +624,8 @@ export function draw(display, params) {
   // a flame shrinks while the draft bends it
   for (let i = 0; i < NP; i++) {
     const wb = s.WB[i] < 0 ? -s.WB[i] : s.WB[i];
-    s.AMP[i] = (((s.FL[i] * (232 + (sinF(s.KP[i]) >> 10))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8;
+    const f = (s.FL[i] * (232 + (sinF(s.KP[i]) >> 10))) >> 8;
+    s.AMP[i] = (((f * (256 + (sinF(s.WP[i]) >> 9))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8;
   }
   if (s.mt > 0) s.AMP[s.mx] = s.mt > 40 ? (50 - s.mt) * 40 : 140 + s.mt;
   for (let i = 0; i < NP; i++) {

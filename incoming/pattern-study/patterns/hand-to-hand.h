@@ -71,10 +71,11 @@ static uint32_t rs = 1;
 static int32_t gv = 0, hg = 9999, ni = 2, dv = 0, cv = 15, nh = 96;
 // where each person stands in the pews, the loose crowd and the rings, and which way they face
 static int16_t AX[NP], AZ[NP], BX[NP], BZ[NP], BFX[NP], BFZ[NP], CX[NP], CZ[NP], CFX[NP], CFZ[NP];
-static int16_t HX[NP], HZ[NP], HFX[NP], HFZ[NP], FX[NP], FZ[NP], PX[NP], PZ[NP];
+static int16_t HX[NP], HZ[NP], HFX[NP], HFZ[NP], FX[NP], FZ[NP], PX[NP], PZ[NP], OX[NP], OZ[NP];
 static uint8_t RK[NP], ST[NP], TG[NP], CU[NP], COAT[NP], HAIRC[NP], SKC[NP], ORD[NP], TH[NP];
 static int16_t FL[NP], CT[NP], TO[NP], BT[NP], RT[NP], SV[NP], KV[NP], WB[NP], LP[NP], AMP[NP];
-static uint16_t SP[NP], KP[NP];
+static uint16_t SP[NP], KP[NP], WP[NP];
+static int16_t WV[NP];
 static int16_t NBR[NP * NB];
 static int32_t nbc = 0;
 static int32_t GX[NG], GZ[NG], GR[NG], GS[NG], gt = 300;
@@ -239,16 +240,26 @@ static void snuff(int32_t i) {
   }
 }
 
+// ticks between gusts at the least: ten seconds at the opening, a minute in still air, two seconds with the door wide
+static inline int32_t gap(int32_t d) { return d < 0 ? 600 + (((-d) * 3000) >> 8) : 600 - ((d * 480) >> 8); }
+
 static void tick() {
   homes();
   neighbours(6);
+  // now and then someone shuffles a step from their spot, so the crowd never stands the same way twice
+  if (rndi(65536) < 3500) {
+    const int32_t i = rndi(NP);
+    OX[i] = (int16_t)(rndi(161) - 80);
+    OZ[i] = (int16_t)(rndi(161) - 80);
+  }
   for (int i = 0; i < NP; i++) {
-    PX[i] = (int16_t)(PX[i] + ((HX[i] - PX[i]) >> 5));
-    PZ[i] = (int16_t)(PZ[i] + ((HZ[i] - PZ[i]) >> 5));
+    PX[i] = (int16_t)(PX[i] + ((HX[i] + OX[i] - PX[i]) >> 5));
+    PZ[i] = (int16_t)(PZ[i] + ((HZ[i] + OZ[i] - PZ[i]) >> 5));
     FX[i] = (int16_t)(FX[i] + ((HFX[i] - FX[i]) >> 4));
     FZ[i] = (int16_t)(FZ[i] + ((HFZ[i] - FZ[i]) >> 4));
     SP[i] = (uint16_t)((SP[i] + SV[i]) & 65535);
     KP[i] = (uint16_t)((KP[i] + KV[i]) & 65535);
+    WP[i] = (uint16_t)((WP[i] + WV[i]) & 65535);
   }
   // a side door lets a gust in, and it crosses the hall as a widening arc
   if (--gt <= 0) {
@@ -262,7 +273,7 @@ static void tick() {
         break;
       }
     }
-    const int32_t lo = dv < 0 ? 600 + (((-dv) * 3000) >> 8) : 600 - ((dv * 480) >> 8);
+    const int32_t lo = gap(dv);
     gt = lo + rndi(lo);
   }
   for (int g = 0; g < NG; g++) {
@@ -297,7 +308,7 @@ static void tick() {
         snuff(i);
         continue;
       }
-      if (rndi(65536) < 6) {
+      if (rndi(65536) < 16) {
         snuff(i);
         continue;
       }
@@ -312,6 +323,10 @@ static void tick() {
           TG[j] = 0;
           TO[i] = -1;
           RT[i] = (int16_t)(60 + rndi(240));
+          if (rndi(4) == 0) {
+            ST[i] = 0;
+            FL[i] = 0;
+          }
         }
       } else if (RT[i] > 0) {
         RT[i]--;
@@ -409,6 +424,8 @@ void update(float dt, const InputFrame& input) {
       SV[i] = (int16_t)(30 + rndi(40));
       KP[i] = (uint16_t)rndi(65536);
       KV[i] = (int16_t)(500 + rndi(700));
+      WP[i] = (uint16_t)rndi(65536);
+      WV[i] = (int16_t)(25 + rndi(45));
       TH[i] = (uint8_t)(8 + rndi(240));
       TO[i] = -1;
       ORD[i] = (uint8_t)i;
@@ -429,7 +446,14 @@ void update(float dt, const InputFrame& input) {
       ST[i0] = 2;
       FL[i0] = 256;
     }
-    for (int t = 0; t < WARM; t++) tick();
+    for (int t = 0; t < WARM; t++) {
+      // no gust in the last twenty seconds before the opening, so the piece opens on a lit hall and the first draft comes after
+      if (t == WARM - 1200) {
+        const int32_t lo = gap(dv) >> 1;
+        gt = 1200 + lo + rndi(lo);
+      }
+      tick();
+    }
   }
   if (nk != ni) {
     ni = nk;
@@ -646,7 +670,8 @@ void draw() {
   // a flame shrinks while the draft bends it
   for (int i = 0; i < NP; i++) {
     const int32_t wb = WB[i] < 0 ? -WB[i] : WB[i];
-    AMP[i] = (int16_t)((((FL[i] * (232 + (sinF(KP[i]) >> 10))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8);
+    const int32_t f = (FL[i] * (232 + (sinF(KP[i]) >> 10))) >> 8;
+    AMP[i] = (int16_t)((((f * (256 + (sinF(WP[i]) >> 9))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8);
   }
   if (mt > 0) AMP[mx] = (int16_t)(mt > 40 ? (50 - mt) * 40 : 140 + mt);
   for (int i = 0; i < NP; i++) {
