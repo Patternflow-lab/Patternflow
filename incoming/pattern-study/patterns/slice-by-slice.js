@@ -78,7 +78,7 @@ const K_UVW = [150, 256, 400];
 const K_UVR = [2, 3, 6];
 const K_L = [4, 16, 48]; // a slice's thickness, 1/16 LED
 const K_EF = [256, 112, 120]; // the lit part of a slice's cycle, of 256
-const K_LA = [0, 72, 104]; // the peel lift, 1/16 LED
+const K_LA = [0, 72, 176]; // the peel lift, 1/16 LED
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -319,6 +319,11 @@ function buildRow(s, z) {
     R += (R * jit * s.rough) >> 15;
     const um = uAt(s, i, z - 1), up = uAt(s, i, z + 1);
     let sy = (radius(s, i, up) - radius(s, i, um)) * 8;
+    // a thick slice flares at its foot, where it lay on the film and the light was strongest
+    if (s.L > 16) {
+      const fl = ((((z * 16) % s.L) * 2 + 16 - s.L) * 3 * (s.L - 16) / s.L) | 0;
+      R += (R * fl) >> 8;
+    }
     if (sy > 1024) sy = 1024;
     if (sy < -1024) sy = -1024;
     const ph = s.PPH[i] + ((s.PTW[i] * s.twk) >> 8) * z;

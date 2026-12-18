@@ -79,7 +79,7 @@ constexpr int32_t K_UVW[3] = {150, 256, 400};
 constexpr int32_t K_UVR[3] = {2, 3, 6};
 constexpr int32_t K_L[3] = {4, 16, 48};
 constexpr int32_t K_EF[3] = {256, 112, 120};
-constexpr int32_t K_LA[3] = {0, 72, 104};
+constexpr int32_t K_LA[3] = {0, 72, 176};
 
 // knobs, opening where the Lab opens them
 float cureK = 0.0f;
@@ -322,6 +322,11 @@ static void buildRow(int32_t z) {
     R += (R * jit * rough) >> 15;
     const int32_t um = uAt(i, z - 1), up = uAt(i, z + 1);
     int32_t sy = (radius(i, up) - radius(i, um)) * 8;
+    // a thick slice flares at its foot, where it lay on the film and the light was strongest
+    if (L > 16) {
+      const int32_t fl = ((((z * 16) % L) * 2 + 16 - L) * 3 * (L - 16)) / L;
+      R += (R * fl) >> 8;
+    }
     if (sy > 1024) sy = 1024;
     if (sy < -1024) sy = -1024;
     const int32_t phs = PPH[i] + ((PTW[i] * twk) >> 8) * z;
