@@ -44,7 +44,7 @@ constexpr int32_t R = 652;
 constexpr int32_t NA = 16;
 constexpr int32_t VLO = -6, VHI = 5;
 constexpr int32_t BN = 1024;
-constexpr int32_t RCAP[5] = {28 << 4, 28 << 4, 28 << 4, 26 << 4, 24 << 4};
+constexpr int32_t RCAP[5] = {28 << 4, 28 << 4, 26 << 4, 24 << 4, 22 << 4};
 constexpr int32_t KAP = 422;
 constexpr int32_t TMN = 4096;
 constexpr int32_t KR = 2400;
@@ -207,8 +207,8 @@ static void light(Lantern& l) {
   l.on = 1;
   l.leave = 0;
   l.swap = 0;
-  l.x12 = (6 + rndi(53)) << 12;
-  l.y12 = (16 + rndi(97)) << 12;
+  l.x12 = (18 + rndi(29)) << 12;
+  l.y12 = (26 + rndi(77)) << 12;
   l.z12 = (150 + rndi(210)) << 4;
   l.ux = (rndi(2) ? 1 : -1) * (40 + rndi(120));
   l.uy = rnds(60);
@@ -320,14 +320,14 @@ static void tick() {
     l.ux += rnds(40) - (l.ux >> 6);
     l.uz += rnds(40) - (l.uz >> 6);
     l.uy += rnds(24) - (l.uy >> 6);
-    if (l.y12 < (16 << 12))
+    if (l.y12 < (26 << 12))
       l.uy += 2;
-    else if (l.y12 > (112 << 12))
+    else if (l.y12 > (102 << 12))
       l.uy -= 2;
     l.y12 += l.uy;
-    if (l.x12 < (10 << 12))
+    if (l.x12 < (22 << 12))
       l.ux += 3;
-    else if (l.x12 > (54 << 12))
+    else if (l.x12 > (42 << 12))
       l.ux -= 3;
     if (l.z12 < (150 << 4))
       l.uz += 3;

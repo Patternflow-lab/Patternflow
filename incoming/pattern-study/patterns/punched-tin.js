@@ -25,7 +25,7 @@
 // flame's size times how far the light still has to go past the tin: sharp where a lantern is close to
 // the wall, soft where the wall is far. The light falls off with distance the way a lamp's does and is
 // gone at the lantern's reach, 1.65 times its distance from the wall and never more than 28 LEDs (26
-// with four lanterns, 24 with five). The lanterns' colours add on the wall.
+// with three lanterns about, 24 with four, 22 with five). The lanterns' colours add on the wall.
 //
 // The room. Each bearer walks about at their own pace, toward the wall and away from it, lifting the
 // lantern and lowering it, and turns before the room's walls; they keep a little apart. Every step
@@ -47,7 +47,7 @@ const R = 652; // the cylinder's radius, Q8 LEDs: sixteen cells of one LED round
 const NA = 16; // cells round the cylinder
 const VLO = -6, VHI = 5; // the rows of holes, cells from the flame's height
 const BN = 1024; // the falloff table, by distance squared over the reach squared
-const RCAP = [28 << 4, 28 << 4, 28 << 4, 26 << 4, 24 << 4]; // a lantern's light reaches this far at most, Q4 LEDs, less when more are about
+const RCAP = [28 << 4, 28 << 4, 26 << 4, 24 << 4, 22 << 4]; // a lantern's light reaches this far at most, Q4 LEDs, less when more are about
 const KAP = 422; // and otherwise this many times its distance from the wall, Q8
 const TMN = 4096; // the tone curve's steps
 const KR = 2400; // the light that comes out at half brightness
@@ -198,8 +198,8 @@ function light(s, l) {
   l.on = 1;
   l.leave = 0;
   l.swap = 0;
-  l.x12 = (6 + rndi(s, 53)) << 12;
-  l.y12 = (16 + rndi(s, 97)) << 12;
+  l.x12 = (18 + rndi(s, 29)) << 12;
+  l.y12 = (26 + rndi(s, 77)) << 12;
   l.z12 = (150 + rndi(s, 210)) << 4;
   l.ux = (rndi(s, 2) ? 1 : -1) * (40 + rndi(s, 120));
   l.uy = rnds(s, 60);
@@ -313,11 +313,11 @@ function tick(s) {
     l.ux += rnds(s, 40) - (l.ux >> 6);
     l.uz += rnds(s, 40) - (l.uz >> 6);
     l.uy += rnds(s, 24) - (l.uy >> 6);
-    if (l.y12 < 16 << 12) l.uy += 2;
-    else if (l.y12 > 112 << 12) l.uy -= 2;
+    if (l.y12 < 26 << 12) l.uy += 2;
+    else if (l.y12 > 102 << 12) l.uy -= 2;
     l.y12 += l.uy;
-    if (l.x12 < 10 << 12) l.ux += 3;
-    else if (l.x12 > 54 << 12) l.ux -= 3;
+    if (l.x12 < 22 << 12) l.ux += 3;
+    else if (l.x12 > 42 << 12) l.ux -= 3;
     if (l.z12 < 150 << 4) l.uz += 3;
     else if (l.z12 > 360 << 4) l.uz -= 3;
     l.x12 += l.ux;
