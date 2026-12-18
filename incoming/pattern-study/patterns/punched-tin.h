@@ -51,8 +51,8 @@ constexpr int32_t KR = 2400;
 constexpr int32_t KI = 26000;
 constexpr int32_t ATAN[14] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1};
 
-constexpr int32_t K_R1[3] = {30, 50, 92};
-constexpr int32_t K_R2[3] = {20, 26, 74};
+constexpr int32_t K_R1[3] = {30, 50, 76};
+constexpr int32_t K_R2[3] = {20, 26, 56};
 constexpr int32_t K_RF[3] = {12, 40, 170};
 constexpr int32_t K_FZ[3] = {12 << 8, 26 << 8, 36 << 8};
 constexpr int32_t K_FL[3] = {210, 256, 300};

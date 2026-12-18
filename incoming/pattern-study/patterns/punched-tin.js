@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Pierce=-1..1, Lanterns=0..4, Wick=-1..1, Lane=-1..1
 //
-// Knob 1: Pierce. How much of the tin is cut away. At -1 pinholes, each throwing a soft image of the flame, a field of small warm points; at the opening eight-pointed stars with a dot between each four; at 1 the holes run into each other and what is left of the tin is a lace of thin bars, so the wall is flooded and the metal is the drawing, dark lines on light.
+// Knob 1: Pierce. How much of the tin is cut away. At -1 pinholes, each throwing a soft image of the flame, a field of small warm points; at the opening eight-pointed stars with a dot between each four; at 1 the stars and dots grow until they nearly meet and what is left of the tin is a lace of thin bars, so the wall is mostly light and the metal is the drawing, dark lines between the colours.
 // Knob 2: Lanterns. One lantern at 0, three at the opening, five at 4. Each is plain tin or has glass behind its holes, ruby and amber, cobalt and teal, emerald and gold, or rose and violet, and a lantern lit later may have another. A lantern added is lit where its bearer stands; one taken away is put out.
 // Knob 3: Wick. The size of the flame. At -1 a needle of flame, and every spot is a crisp star however far it falls; at 1 a broad oil flame, the stars round off into soft glows that run together, and the flame flickers harder.
 // Knob 4: Lane. How far from the wall the bearers walk. Close at -1: each lantern throws a small, bright rosette of fine stars; at 1 they keep well out in the room and each lantern throws a few big soft stars.
@@ -54,8 +54,8 @@ const KR = 2400; // the light that comes out at half brightness
 const KI = 26000; // the light at a lantern's foot, times its distance: kinder than the square, so a far lantern still shows
 const ATAN = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1];
 
-const K_R1 = [30, 50, 92]; // a star's radius, Q8 of a cell
-const K_R2 = [20, 26, 74]; // a corner dot's
+const K_R1 = [30, 50, 76]; // a star's radius, Q8 of a cell
+const K_R2 = [20, 26, 56]; // a corner dot's
 const K_RF = [12, 40, 170]; // the flame's radius, Q8 LEDs
 const K_FZ = [12 << 8, 26 << 8, 36 << 8]; // how far from the wall the lanterns are carried, Q8 LEDs
 const K_FL = [210, 256, 300]; // how bright the flame burns
