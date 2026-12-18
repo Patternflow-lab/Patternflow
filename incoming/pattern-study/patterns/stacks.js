@@ -40,6 +40,8 @@ for (let i = 0; i < 2048; i++) {
 // and its first column is the dark crack against the book before it
 const RN = new Int32Array([256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 228, 220, 210, 198, 184, 168]);
 const SEAM = 136;
+// a leaning book shows its seam darker, or a run of one colour leaning together reads as one mass
+const SEAML = 72;
 // the light across a spine at u (1/256 LED from its left side), the crack as deep as the share of the book's first LED in this one,
 // so a book sliding by part of an LED moves its crack smoothly instead of flicking it from column to column
 // n over d rounded down, for d above zero, the same in JavaScript and C
@@ -47,12 +49,12 @@ function fq(n, d) {
   const q = (n / d) | 0;
   return n - q * d < 0 ? q - 1 : q;
 }
-function spine(u, ui) {
+function spine(u, ui, seam) {
   const r = RN[ui];
   if (u >= 384) return r;
   let sw = u < 128 ? u + 128 : 384 - u;
   if (sw < 0) sw = 0;
-  return r - (((r - SEAM) * sw) >> 8);
+  return r - (((r - seam) * sw) >> 8);
 }
 // a book every so many ticks, from a quiet desk to a busy one
 const EG = new Int32Array([560, 420, 310, 230, 170, 126, 94, 70, 52, 40, 31, 25, 20, 17, 15, 13, 12]);
@@ -885,7 +887,7 @@ function book(s, b, k, lift, boost, cx) {
     }
     let ui = (u * iw) >> 16;
     ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-    const m = (RM[vi] * ((spine(u, ui) * boost) >> 8)) >> 8;
+    const m = (RM[vi] * ((spine(u, ui, SEAML) * boost) >> 8)) >> 8;
     r = (r * m) >> 8;
     g = (g * m) >> 8;
     bl = (bl * m) >> 8;
@@ -916,7 +918,7 @@ function book(s, b, k, lift, boost, cx) {
       const inM = sty !== 0 || (wide && u >= 128 && w - u >= 128);
       let ui = (u * iw) >> 16;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-      const cm = (spine(u, ui) * boost) >> 8;
+      const cm = (spine(u, ui, SEAM) * boost) >> 8;
       let vi = 0, p = (base - 1) * W + c;
       for (; vi < h && p >= 0; vi++, p -= W) {
         const dec = DEC[vi];

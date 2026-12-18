@@ -55,6 +55,8 @@ constexpr int32_t AMAX = 600;
 // and its first column is the dark crack against the book before it
 constexpr int32_t RN[16] = {256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 228, 220, 210, 198, 184, 168};
 constexpr int32_t SEAM = 136;
+// a leaning book shows its seam darker, or a run of one colour leaning together reads as one mass
+constexpr int32_t SEAML = 72;
 // the light across a spine at u (1/256 LED from its left side), the crack as deep as the share of the book's first LED in this one,
 // so a book sliding by part of an LED moves its crack smoothly instead of flicking it from column to column
 // n over d rounded down, for d above zero, the same in JavaScript and C
@@ -62,12 +64,12 @@ static inline int32_t fq(int32_t n, int32_t d) {
   const int32_t q = n / d;
   return n - q * d < 0 ? q - 1 : q;
 }
-static inline int32_t spine(int32_t u, int32_t ui) {
+static inline int32_t spine(int32_t u, int32_t ui, int32_t seam) {
   const int32_t r = RN[ui];
   if (u >= 384) return r;
   int32_t sw = u < 128 ? u + 128 : 384 - u;
   if (sw < 0) sw = 0;
-  return r - (((r - SEAM) * sw) >> 8);
+  return r - (((r - seam) * sw) >> 8);
 }
 // a book every so many ticks, from a quiet desk to a busy one
 constexpr int32_t EG[17] = {560, 420, 310, 230, 170, 126, 94, 70, 52, 40, 31, 25, 20, 17, 15, 13, 12};
@@ -881,7 +883,7 @@ static inline void px1(int32_t p, int32_t vi, int32_t u, int32_t cov) {
   }
   int32_t ui = (u * pbIW) >> 16;
   ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-  const int32_t m = (RM[vi] * ((spine(u, ui) * pbBoost) >> 8)) >> 8;
+  const int32_t m = (RM[vi] * ((spine(u, ui, SEAML) * pbBoost) >> 8)) >> 8;
   r = (r * m) >> 8;
   g = (g * m) >> 8;
   bl = (bl * m) >> 8;
@@ -958,7 +960,7 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
       const bool inM = sty != 0 || (wide && u >= 128 && w - u >= 128);
       int32_t ui = (u * iw) >> 16;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-      const int32_t cm = (spine(u, ui) * boost) >> 8;
+      const int32_t cm = (spine(u, ui, SEAM) * boost) >> 8;
       int32_t vi = 0, p = (base - 1) * W + c;
       for (; vi < h && p >= 0; vi++, p -= W) {
         const uint8_t dec = DEC[vi];
