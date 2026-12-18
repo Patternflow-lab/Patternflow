@@ -97,6 +97,7 @@ constexpr int32_t K_KNEAD[3] = {2, 3, 5};
 constexpr int32_t KEYC[3] = {356, 244, 134};
 constexpr int32_t FILC[3] = {38, 49, 77};
 constexpr int32_t AMB[3] = {6, 5, 8};
+constexpr int32_t BOC[3] = {150, 104, 58};
 
 // knobs, opening where the Lab opens them
 float memK = 0.0f;
@@ -106,7 +107,7 @@ float rakingK = 0.06f;
 
 static int16_t SN[4096];
 static uint8_t TM[1024];
-static int16_t AO[257];
+static int16_t AO[257], BR[257], BG[257], BB[257];
 
 // from PFMem
 static int32_t* E = nullptr;
@@ -177,6 +178,11 @@ static void tables() {
   for (int32_t i = 0; i < 257; i++) {
     const int32_t ao = 256 - ((i * 32 * 90) >> 12);
     AO[i] = (int16_t)(ao < 120 ? 120 : ao);
+    int32_t bo = (i * 32 * 120) >> 12;
+    if (bo > 120) bo = 120;
+    BR[i] = (int16_t)(((bo * BOC[0]) >> 8) + AMB[0]);
+    BG[i] = (int16_t)(((bo * BOC[1]) >> 8) + AMB[1]);
+    BB[i] = (int16_t)(((bo * BOC[2]) >> 8) + AMB[2]);
   }
 }
 
@@ -711,7 +717,7 @@ void draw() {
   const uint8_t* const filt = FILT;
   const int32_t dr = drop;
   // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 31 of
-  // the table's middle and no LED comes out over 410.
+  // the table's middle and no LED comes out over 480.
   for (int y = 0; y < H; y++) {
     const int row = y * W;
     int q = (y + 1) * DW + 1;
@@ -727,10 +733,11 @@ void draw() {
       const int32_t shh = ssd[p];
       if (shh > sh) sh = shh;
       const int32_t k = (keyt[ti] * (256 - sh) * (int32_t)lf[p]) >> 16;
-      const int32_t f = (filt[ti] * AO[d >> 5]) >> 8;
-      const int32_t r = ((k * KEYC[0] + f * FILC[0]) >> 8) + AMB[0];
-      const int32_t g = ((k * KEYC[1] + f * FILC[1]) >> 8) + AMB[1];
-      const int32_t b = ((k * KEYC[2] + f * FILC[2]) >> 8) + AMB[2];
+      const int32_t di = d >> 5;
+      const int32_t f = (filt[ti] * AO[di]) >> 8;
+      const int32_t r = ((k * KEYC[0] + f * FILC[0]) >> 8) + BR[di];
+      const int32_t g = ((k * KEYC[1] + f * FILC[1]) >> 8) + BG[di];
+      const int32_t b = ((k * KEYC[2] + f * FILC[2]) >> 8) + BB[di];
       PFCanvas::setPixel(x, y, TM[r], TM[g], TM[b]);
     }
   }

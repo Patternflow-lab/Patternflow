@@ -109,6 +109,7 @@ const K_POKES = [1, 3, 5], K_KNEAD = [2, 3, 5];
 const KEYC = [356, 244, 134];
 const FILC = [38, 49, 77];
 const AMB = [6, 5, 8];
+const BOC = [150, 104, 58]; // the lamp's light thrown back off the lit wall of a dent
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -166,11 +167,17 @@ for (let y = 0; y < H; y++) {
     LF[y * W + x] = (lf * (256 + (((gr - 128) * 9) >> 7))) >> 8;
   }
 }
-// the window's light shut out of a dent, by depth in steps of 32
-const AO = new Int32Array(257);
+// by depth in steps of 32: the window's light shut out of a dent, and the lamp's light thrown
+// across it from its lit wall
+const AO = new Int32Array(257), BR = new Int32Array(257), BG = new Int32Array(257), BB = new Int32Array(257);
 for (let i = 0; i < 257; i++) {
   const ao = 256 - ((i * 32 * 90) >> 12);
   AO[i] = ao < 120 ? 120 : ao;
+  let bo = (i * 32 * 120) >> 12;
+  if (bo > 120) bo = 120;
+  BR[i] = ((bo * BOC[0]) >> 8) + AMB[0];
+  BG[i] = ((bo * BOC[1]) >> 8) + AMB[1];
+  BB[i] = ((bo * BOC[2]) >> 8) + AMB[2];
 }
 
 function newState() {
@@ -678,7 +685,7 @@ export function draw(display, params) {
   up(s);
   const DD = s.DD, SS = s.SS, KEYT = s.KEYT, FILT = s.FILT, drop = s.drop;
   // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 31 of
-  // the table's middle and no LED comes out over 410.
+  // the table's middle and no LED comes out over 480.
   for (let y = 0; y < H; y++) {
     const row = y * W;
     let q = (y + 1) * DW + 1;
@@ -695,10 +702,11 @@ export function draw(display, params) {
       const shh = SS[p];
       if (shh > sh) sh = shh;
       const k = (KEYT[ti] * (256 - sh) * LF[p]) >> 16;
-      const f = (FILT[ti] * AO[d >> 5]) >> 8;
-      const r = ((k * KEYC[0] + f * FILC[0]) >> 8) + AMB[0];
-      const g = ((k * KEYC[1] + f * FILC[1]) >> 8) + AMB[1];
-      const b = ((k * KEYC[2] + f * FILC[2]) >> 8) + AMB[2];
+      const di = d >> 5;
+      const f = (FILT[ti] * AO[di]) >> 8;
+      const r = ((k * KEYC[0] + f * FILC[0]) >> 8) + BR[di];
+      const g = ((k * KEYC[1] + f * FILC[1]) >> 8) + BG[di];
+      const b = ((k * KEYC[2] + f * FILC[2]) >> 8) + BB[di];
       display.setPixel(x, y, TM[r], TM[g], TM[b]);
     }
   }
