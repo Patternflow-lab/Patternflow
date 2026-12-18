@@ -582,7 +582,7 @@ function endBreak(s, c) {
 }
 
 function tick(s) {
-  s.tk++;
+  s.tk = s.tk === 96 ? 0 : s.tk + 1;
   for (let c = 0; c < NC; c++) tickChannel(s, c);
   for (let i = 0; i < NFL; i++) tickFlat(s, i);
   // the stair lights
@@ -602,10 +602,10 @@ function tick(s) {
     c.f += c.d;
   }
   // the clouds drift and the shop has a customer now and then
-  s.c1 += 7;
-  s.c2 += 3;
-  s.c3 += 11;
-  s.c4 -= 8;
+  s.c1 = (s.c1 + 7) & 65535;
+  s.c2 = (s.c2 + 3) & 65535;
+  s.c3 = (s.c3 + 11) & 65535;
+  s.c4 = (s.c4 - 8) & 65535;
   if (s.cx > -999) {
     s.cx += s.cv2;
     if (s.cx < -40 * 16 || s.cx > (W + 40) * 16) s.cx = -999;
@@ -765,7 +765,7 @@ export function draw(display, params) {
     LTV[id] = tvs;
   }
   // the sky over the roof
-  const avOn = s.tk % 97 < 40;
+  const avOn = s.tk < 40;
   // a passing car's headlights wash the foot of the block
   for (let x = 0; x < W; x++) {
     let w = 0;
@@ -795,8 +795,8 @@ export function draw(display, params) {
           const fb = FAB[WFAB[id]];
           const mid = k === 0 && lx === 7;
           if (!mid) {
-            // the cloth takes the room's brightness in its own colour, with a little of the light's
-            // and the street lamp shows it faintly when the room is dark
+            // the cloth glows in its own colour with the room's brightness and a little of its
+            // light, and the street lamp shows it faintly when the room is dark
             const lu = ((r * 77 + g * 150 + b * 29) >> 9) + wv + (wv >> 1) + 16;
             r = ((fb[0] * lu) >> 7) + (r >> 3);
             g = ((fb[1] * lu) >> 7) + (g >> 3);
@@ -958,10 +958,9 @@ export function draw(display, params) {
         b = 42 + (sweep[x] >> 3);
       } else {
         // the wet pavement, with the shop's light in it
-        let vv = 16;
-        r = vv;
-        g = vv;
-        b = vv + 2;
+        r = 16;
+        g = 16;
+        b = 18;
         if (x >= 2 && x <= 23) {
           r += 34;
           g += 42;
