@@ -118,7 +118,7 @@ static uint32_t rs = 1, cs = 1;
 static int32_t dv = 0, cv = 0, fv = 0;
 static int32_t tA = 0, tB = 0, tC = 0, tA2 = 0, tB2 = 0, tC2 = 0, rph = 0;
 static int32_t cl = 256, clGo = 256, clN = 1800;
-// the light of the sand's slope, kept from frame to frame: every other band of sixteen rows is worked out again each frame
+// the light of the sand's slope, kept from frame to frame: a quarter of the bands of sixteen rows is worked out again each frame
 static uint8_t* SHB = nullptr;
 static int32_t shp = -1;
 
@@ -898,11 +898,11 @@ void draw() {
     PI2[i] = p.on ? (65536 * 16) / ((p.r * p.r) >> 8) : 0;
   }
 
-  // the sand's slope against the sun, half the bands this frame, all of them the first time
+  // the sand's slope against the sun, two bands this frame, all of them the first time
   const bool full = shp < 0;
-  shp = full ? 0 : shp ^ 1;
+  shp = full ? 0 : (shp + 1) & 3;
   for (int32_t band = 0; band < (H >> 4); band++) {
-    if (!full && (band & 1) != shp) continue;
+    if (!full && (band & 3) != shp) continue;
     const int32_t y0 = band << 4;
     for (int32_t y = y0; y <= y0 + 16; y++) {
       // this row's height, and the slope of the row before it

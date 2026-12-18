@@ -237,7 +237,7 @@ function newState() {
     M, F, N, P, pn: 0,
     tA: 0, tB: 0, tC: 0, tA2: 0, tB2: 0, tC2: 0, rph: 0,
     cl: 256, clT: 0, clGo: 256, clN: 1800,
-    // the light of the sand's slope, kept from frame to frame: every other band of sixteen rows is worked out again each frame
+    // the light of the sand's slope, kept from frame to frame: a quarter of the bands of sixteen rows is worked out again each frame
     shb: new Uint8Array(W * H), shp: -1,
   };
 }
@@ -859,11 +859,11 @@ export function draw(display, params) {
     PI2[i] = p.on ? ((65536 * 16) / ((p.r * p.r) >> 8)) | 0 : 0;
   }
 
-  // the sand's slope against the sun, half the bands this frame, all of them the first time
+  // the sand's slope against the sun, two bands this frame, all of them the first time
   const shb = s.shb, full = s.shp < 0;
-  s.shp = full ? 0 : s.shp ^ 1;
+  s.shp = full ? 0 : (s.shp + 1) & 3;
   for (let band = 0; band < H >> 4; band++) {
-    if (!full && (band & 1) !== s.shp) continue;
+    if (!full && (band & 3) !== s.shp) continue;
     const y0 = band << 4;
     for (let y = y0; y <= y0 + 16; y++) {
       // this row's height, and the slope of the row before it
