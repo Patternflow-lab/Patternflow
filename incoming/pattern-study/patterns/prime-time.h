@@ -327,10 +327,10 @@ static void newShot(int32_t c, int32_t g) {
 // ticks between breaks and the length of a break, by the Breaks knob
 static int32_t breakGap() {
   const int32_t b = bv;
-  const int32_t lo = b < 0 ? 7200 + ((-b * 7200) >> 8) : 7200 - ((b * 4500) >> 8);
+  const int32_t lo = b < 0 ? 7200 + ((-b * 7200) >> 8) : 7200 - ((b * 5400) >> 8);
   return lo + rndci(lo);
 }
-static int32_t breakLen() { return 1200 + rndci(1200 + ((bv + 256) * 3)); }
+static int32_t breakLen() { return 1200 + rndci(1200 + ((bv + 256) * 4)); }
 
 static void startBreak(int32_t c);
 static void endBreak(int32_t c);
