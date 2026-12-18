@@ -9,10 +9,10 @@
 // Round:   588
 // ===============================
 // @matrix 64x128
-// @knobs Gather=-1..1, Tapers=0..4, Draft=-1..1, Cup=-1..1
+// @knobs Gather=-1..1, Candles=0..4, Draft=-1..1, Cup=-1..1
 //
 // Knob 1: Gather. How the crowd stands: in pews at -1, loose at the opening, in small rings at 1.
-// Knob 2: Tapers. How many people hold a candle, an eighth of the crowd at 0 and all of it at 4.
+// Knob 2: Candles. How many people hold a candle, an eighth of the crowd at 0 and all of it at 4.
 // Knob 3: Draft. How often a side door lets a gust across the hall.
 // Knob 4: Cup. How many people shield their flame with a hand.
 

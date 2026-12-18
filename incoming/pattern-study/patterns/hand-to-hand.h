@@ -9,7 +9,27 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST_PARAGRAPH
+// Cost. Everything is integer. setup() builds half a sine of 4096 steps, the
+// falloff of a neighbour's flame by squared distance (501 steps), the falloff
+// of your own flame on your face and coat (257), the halo (1025), square roots
+// for the shoulders and heads (257), the soft knee on light from many flames
+// and the soft knee to the panel (1024 each). It takes R, G and B as 16-bit
+// buffers and a byte per LED for who drew it from PFMem, 56 KB. The first
+// update runs 2400 ticks, forty seconds of the vigil, before the first frame.
+// A tick, 60 a second, rebuilds six people's neighbour lists from the 64
+// people either side of them in depth order, eases 192 people toward their
+// places, moves at most three gusts and two walkers, and steps each taper. A
+// frame works out each flame's flicker and the light each person gets from
+// six neighbours, sorts the people near to far (they are nearly sorted from
+// the frame before), and draws them a column at a time. Each column keeps the
+// top row taken so far, so a person behind stops where a nearer one begins
+// and each LED is written about once. Inside a column only the rows within
+// half a metre of the person's own flame read the falloff table; the rest of
+// the run is one colour. The far wall fills what nobody covers, and each lit
+// flame adds a halo and a core inside its own box, tested against who drew
+// each LED so a flame behind someone stays hidden. The board estimate is 7.3
+// ms at the opening and 10.4 ms at the heaviest of eleven settings, Candles at
+// 4, where 192 flames burn. Statics are 28.4 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -23,7 +43,7 @@
 
 namespace HandToHand {
 const char* NAME = "Hand to Hand";
-const char* const KNOB_LABELS[4] = {"Gather", "Tapers", "Draft", "Cup"};
+const char* const KNOB_LABELS[4] = {"Gather", "Candles", "Draft", "Cup"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -49,16 +69,16 @@ constexpr uint8_t SKIN[4][3] = {{236, 176, 136}, {210, 148, 108}, {160, 108, 76}
 
 // knobs, opening where the Lab opens them
 float gatherK = 0.0f;
-float tapersK = 2.0f;
+float candlesK = 2.0f;
 float draftK = 0.0f;
 float cupK = 0.06f;
 
-static int16_t SN[4096];
+static int16_t SN[2048];  // the first half of a sine of 4096 steps; the second half is the first negated
 static int16_t LF[REACH2 + 1];
 static int16_t OWN[OQ + 1];
 static uint16_t HALO[HQ + 1];
 static int16_t SQ[257];
-static int16_t LK[1024];
+static uint8_t LK[1024];
 static uint8_t TM[1024];
 
 static uint16_t* R = nullptr;  // the frame's red, from PFMem
@@ -98,8 +118,12 @@ static inline uint32_t rnd() {
   return x;
 }
 static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd() >> 16) * (uint32_t)m) >> 16); }
-static inline int32_t sinF(int32_t a) { return SN[(a >> 4) & 4095]; }
-static inline int32_t cosF(int32_t a) { return SN[((a >> 4) + 1024) & 4095]; }
+static inline int32_t sinI(int32_t i) {
+  const int32_t s = SN[i & 2047];
+  return (i & 2048) ? -s : s;
+}
+static inline int32_t sinF(int32_t a) { return sinI(a >> 4); }
+static inline int32_t cosF(int32_t a) { return sinI((a >> 4) + 1024); }
 static inline int32_t halfw(int32_t z) { return (z * 2) / 5; }
 
 static void tables() {
@@ -107,7 +131,6 @@ static void tables() {
     const int64_t v = (int64_t)i * (2048 - i);
     const int32_t q = (int32_t)((v * 65536) / (5242880 - v));
     SN[i] = (int16_t)q;
-    SN[i + 2048] = (int16_t)-q;
   }
   for (int32_t q = 0; q <= REACH2; q++) LF[q] = (int16_t)((260 * 30 * (REACH2 - q)) / ((30 + q) * REACH2));
   for (int32_t q = 0; q <= OQ; q++) OWN[q] = (int16_t)((1100 * 24 * (OQ - q)) / ((24 + q) * OQ));
@@ -120,7 +143,7 @@ static void tables() {
     SQ[v] = (int16_t)r;
   }
   // light from many flames around a person saturates, so a packed hall stays candlelit and the faces stay brightest
-  for (int32_t v = 0; v < 1024; v++) LK[v] = (int16_t)(v < 128 ? v : 128 + (((v - 128) * 128) / v));
+  for (int32_t v = 0; v < 1024; v++) LK[v] = (uint8_t)(v < 128 ? v : 128 + (((v - 128) * 128) / v));
   for (int32_t v = 0; v < 1024; v++) TM[v] = (uint8_t)(v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79)));
 }
 
@@ -427,12 +450,12 @@ static int32_t knob256(float v, int32_t lo, int32_t hi) {
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &gatherK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &tapersK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 1, &candlesK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &draftK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &cupK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!R || !G || !B || !OW) return;
   gv = knob256(gatherK, -256, 256);
-  int32_t nk = (knob256(tapersK, 0, 1024) + 128) >> 8;
+  int32_t nk = (knob256(candlesK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
   const int32_t nd = knob256(draftK, -256, 256);
   // opening the door wider brings the next gust within its new gap, not the one the old setting drew
