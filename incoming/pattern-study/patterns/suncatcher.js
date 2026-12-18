@@ -705,7 +705,7 @@ export function draw(display, params) {
         ex = ((nx + ((cs * sx) >> 14)) * is) >> 12;
         ey = ((ny + ((cs * sy2) >> 14)) * is) >> 12;
         ez = ((nz + ((cs * sz) >> 14)) * is) >> 12;
-        I = (w * 90) >> 8;
+        I = (w * 200) >> 8;
       }
       const d0 = cs > 0 ? 2913 + ((6918 * (16384 - cs)) >> 14) : 546;
       let ok = 0;
