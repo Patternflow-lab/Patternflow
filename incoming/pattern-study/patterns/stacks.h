@@ -51,8 +51,8 @@ constexpr int32_t XL = 256, XR = 63 * 256;
 constexpr int32_t PULL = 24, INS = 30;
 constexpr int32_t AMAX = 600;
 
-// how round a spine is across its width, sixteen steps
-constexpr int32_t RN[16] = {168, 204, 226, 240, 250, 256, 256, 256, 256, 256, 252, 244, 232, 214, 190, 156};
+// a spine across its width, sixteen steps: the lamps are up to the left, so the right edge falls into shadow and the next book stands apart
+constexpr int32_t RN[16] = {220, 240, 252, 256, 256, 256, 252, 244, 234, 220, 204, 186, 164, 140, 116, 96};
 // a book every so many ticks, from a quiet desk to a busy one
 constexpr int32_t EG[17] = {560, 420, 310, 230, 170, 126, 94, 70, 52, 40, 31, 25, 20, 17, 15, 13, 12};
 
