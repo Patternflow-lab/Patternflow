@@ -101,6 +101,7 @@ const K_MIN = [210, 150, 70]; // how short a link may fold, of 256
 const K_MU = [90, 140, 220]; // the grip of the wall, of 256
 const K_ADH = [0, 4, 11]; // how hard wet cloth clings to the wall, 1/256 LED a tick a tick
 const K_WET = [256, 226, 188]; // wet cloth is darker
+const K_OPEN = [110, 70, 20]; // how much wider a thing opens in the air, of 256
 const K_FOG = [0, 0, 130]; // mist on the glass, of 256
 const K_REV = [5400, 1200, 300]; // ticks between reversals
 
@@ -125,7 +126,7 @@ function newState() {
     NC: new Uint8Array(NN), NC2: new Uint8Array(NN),
     // things
     TK: new Int32Array(ND * GM), TL: new Int32Array(ND * GM), TW: new Int32Array(ND * GM),
-    TP: new Int32Array(ND * GM), TF: new Int32Array(ND * GM), TC: new Int32Array(ND * GM * 3),
+    TP: new Int32Array(ND * GM), TF: new Int32Array(ND * GM), TA: new Int32Array(ND * GM), TC: new Int32Array(ND * GM * 3),
     // drums
     A: new Int32Array(ND), OM: new Int32Array(ND), DIR: new Int32Array(ND),
     RT: new Int32Array(ND), PZ: new Int32Array(ND), SPD: new Int32Array(ND), NA: new Int32Array(ND),
@@ -252,6 +253,7 @@ function place(s, d, j, x, y, a) {
     s.OY[q] = s.Y[q];
     s.NC[q] = 0;
   }
+  s.TA[t] = 0;
 }
 
 function pick(s, d, j) {
@@ -292,9 +294,12 @@ function drum(s, d) {
   const keep = at3(K_KEEP, s.dv), flap = at3(K_FLAP, s.dv), mn = at3(K_MIN, s.dv);
   const mu = at3(K_MU, s.dv), adh = at3(K_ADH, s.dv);
   const X = s.X, Y = s.Y, OX = s.OX, OY = s.OY;
-  // through the air
+  // through the air; a thing off the wall opens, one that lands folds up
   for (let j = 0; j < n; j++) {
     const t = d * GM + j, k = s.TK[t];
+    let on = 0;
+    for (let m = 0; m < k; m++) on |= s.NC[t * KM + m];
+    s.TA[t] = on ? (s.TA[t] > 32 ? s.TA[t] - 32 : 0) : s.TA[t] < 239 ? s.TA[t] + 16 : 255;
     for (let m = 0; m < k; m++) {
       const q = t * KM + m;
       const kp = m === 0 ? keep : keep - flap;
@@ -321,7 +326,7 @@ function drum(s, d) {
   {
     // each thing holds together, and folds no shorter than it may
     for (let j = 0; j < n; j++) {
-      const t = d * GM + j, k = s.TK[t], L = s.TL[t], Lm = (L * mn) >> 8;
+      const t = d * GM + j, k = s.TK[t], L = s.TL[t], Lf = (L * mn) >> 8, Lm = Lf + (((L - Lf) * s.TA[t]) >> 8);
       for (let m = 0; m + 1 < k; m++) {
         const a = t * KM + m, b = a + 1;
         const dx = X[b] - X[a], dy = Y[b] - Y[a];
@@ -514,7 +519,7 @@ function cloth(s, d, t, wet) {
   const FB = s.FB, RR = s.RR, LIT = s.LIT;
   const cy = CYS[d];
   const k = s.TK[t], q0 = t * KM;
-  const hw = s.TW[t] >> 4, w2 = hw * hw;
+  const hw = (s.TW[t] * (256 + ((s.TA[t] * at3(K_OPEN, s.dv)) >> 8))) >> 12, w2 = hw * hw;
   const step = s.TL[t] >> 4;
   // the links in 1/16 LED on the picture, and the box round them
   let x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20);

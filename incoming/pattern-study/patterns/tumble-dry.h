@@ -71,6 +71,7 @@ constexpr int32_t K_MIN[3] = {210, 150, 70};
 constexpr int32_t K_MU[3] = {90, 140, 220};
 constexpr int32_t K_ADH[3] = {0, 4, 11};
 constexpr int32_t K_WET[3] = {256, 226, 188};
+constexpr int32_t K_OPEN[3] = {110, 70, 20};
 constexpr int32_t K_FOG[3] = {0, 0, 130};
 constexpr int32_t K_REV[3] = {5400, 1200, 300};
 
@@ -102,7 +103,7 @@ static int32_t sv = 0, ni = 2, dv = 0, rv = 15;
 
 static int32_t X[NN], Y[NN], OX[NN], OY[NN];
 static uint8_t NC[NN], NC2[NN];
-static int32_t TK[NT], TL[NT], TW[NT], TP[NT], TF[NT], TC[NT * 3];
+static int32_t TK[NT], TL[NT], TW[NT], TP[NT], TF[NT], TA[NT], TC[NT * 3];
 static int32_t A[ND], OMG[ND], DIR[ND], RT[ND], PZ[ND], SPD[ND], NA[ND];
 
 static int32_t LAX[KM], LAY[KM], LDX[KM], LDY[KM], LL2[KM], LIL[KM];
@@ -296,6 +297,7 @@ static void place(int d, int j, int32_t x, int32_t y, int32_t a) {
     OY[q] = Y[q];
     NC[q] = 0;
   }
+  TA[t] = 0;
 }
 
 static void pick(int d, int j) {
@@ -338,6 +340,9 @@ static void drum(int d) {
   for (int j = 0; j < n; j++) {
     const int t = d * GM + j;
     const int32_t k = TK[t];
+    int32_t on = 0;
+    for (int m = 0; m < k; m++) on |= NC[t * KM + m];
+    TA[t] = on ? (TA[t] > 32 ? TA[t] - 32 : 0) : TA[t] < 239 ? TA[t] + 16 : 255;
     for (int m = 0; m < k; m++) {
       const int q = t * KM + m;
       const int32_t kp = m == 0 ? keep : keep - flap;
@@ -362,7 +367,7 @@ static void drum(int d) {
   {
     for (int j = 0; j < n; j++) {
       const int t = d * GM + j;
-      const int32_t k = TK[t], L = TL[t], Lm = (L * mn) >> 8;
+      const int32_t k = TK[t], L = TL[t], Lf = (L * mn) >> 8, Lm = Lf + (((L - Lf) * TA[t]) >> 8);
       for (int m = 0; m + 1 < k; m++) {
         const int a = t * KM + m, b = a + 1;
         const int32_t dx = X[b] - X[a], dy = Y[b] - Y[a];
@@ -572,7 +577,7 @@ static void cloth(int d, int t, int32_t wet) {
   const int32_t cy = CYS[d];
   const int32_t k = TK[t];
   const int q0 = t * KM;
-  const int32_t hw = TW[t] >> 4, w2 = hw * hw;
+  const int32_t hw = (TW[t] * (256 + ((TA[t] * at3(K_OPEN, dv)) >> 8))) >> 12, w2 = hw * hw;
   const int32_t step = TL[t] >> 4;
   int32_t x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20);
   for (int m = 0; m < k; m++) {
