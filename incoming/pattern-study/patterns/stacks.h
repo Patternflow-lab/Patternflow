@@ -20,9 +20,11 @@
 // the back of the case a row at a time and draws each book: an upright one a
 // column at a time, from the light of each of its rows and the roundness of
 // each column worked out once per book, a leaning one inside its turned box,
-// with one soft LED at the edge. The board estimate is 6.6 ms at the opening
-// and 8.0 ms at the heaviest of eleven settings, Shelves at 4, where eight
-// shelves hold about 200 books. Statics are 17.3 KB.
+// with one soft LED at the edge. A leaning book divides six times, not once a
+// row: where its four sides cross each row steps down as a quotient and a
+// remainder. The board estimate is 7.0 ms at the opening and 9.8 ms at the
+// heaviest of eleven settings, Shelves at 4, where eight shelves hold about
+// 200 books. Statics are 17.3 KB.
 
 #pragma once
 #include <Arduino.h>
