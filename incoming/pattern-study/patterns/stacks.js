@@ -122,7 +122,7 @@ function books(s) {
       s.KEY[i] = 1600 + t * 16 + rndi(s, 16);
     } else {
       const h = rndi(s, 1536);
-      const sa = 110 + rndi(s, 120);
+      const sa = 70 + rndi(s, 130);
       const v = 130 + rndi(s, 116);
       const f = h & 255;
       const p = ((v * (255 - sa)) / 255) | 0;

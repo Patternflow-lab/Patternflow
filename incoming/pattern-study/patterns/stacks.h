@@ -124,7 +124,7 @@ static void books() {
       KEY[i] = (int16_t)(1600 + t * 16 + rndi(16));
     } else {
       const int32_t h = rndi(1536);
-      const int32_t sa = 110 + rndi(120);
+      const int32_t sa = 70 + rndi(130);
       const int32_t v = 130 + rndi(116);
       const int32_t f = h & 255;
       const int32_t p = (v * (255 - sa)) / 255;
