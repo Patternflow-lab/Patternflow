@@ -205,7 +205,7 @@ function gateColour(s) {
 const L0 = (l) => 70 - LANEX[l];
 const L1 = ROADB - ROADT;
 const PEND = (l) => L0(l) + L1 + 70 + TL - LANEX[l];
-// a point d LEDs along lane l's path: x, y, and 1 when it runs down
+// a point d LEDs along lane l's path
 function ptX(l, d) {
   const a = L0(l);
   if (d <= a) return 70 - d;
@@ -288,7 +288,6 @@ function truckNew(s) {
     }
   return -1;
 }
-// a box in the yard nobody is waiting for, anywhere, deeper or not
 // a gantry's bay, the gantries taking turns so none has more than its share
 function jobBay(s) {
   const g = rndi(s, s.ng);
@@ -876,9 +875,9 @@ function truckTick(s, i) {
     s.TV[i] = 26;
     s.TSTG[i] = 1;
     if (s.TJOB[i] === 2) {
-      const k = roomBay(s);
+      const k = s.TBOX[i] ? roomBay(s) : -1;
       if (k < 0) {
-        boxFree(s, s.TBOX[i] - 1);
+        if (s.TBOX[i]) boxFree(s, s.TBOX[i] - 1);
         s.TBOX[i] = 0;
         s.TLN[i] = 2;
         s.TSTOP[i] = -1;
@@ -1029,7 +1028,7 @@ function tick(s) {
 }
 
 // ---- the opening ----
-function opening(s) {
+function opening(s, ng) {
   for (let i = 0; i < MAXB; i++) s.FREE[i] = MAXB - 1 - i;
   s.nfree = MAXB;
   for (let i = 0; i < NT; i++) s.TQ[i] = -1;
@@ -1056,7 +1055,7 @@ function opening(s) {
     }
   }
   for (let p = 0; p < W * H; p++) s.G[p] = GT[p] === 5 ? 0 : (s.cap * (150 + (NOI[p] << 4))) >> 8;
-  gantriesSet(s, s.ng);
+  gantriesSet(s, ng);
   for (let g = 0; g < s.ng; g++) s.GY[g] = bayY(s.GLO[g] + rndi(s, s.GHI[g] - s.GLO[g] + 1));
   if (s.ndb > 0) {
     shipNew(s);
@@ -1110,9 +1109,9 @@ export function update(dt, input, params) {
     s.rs = (rnd32() | 1) >>> 0;
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
     if (s.rs === 0) s.rs = 1;
-    s.ng = ng;
+    s.ng = 0;
     for (let g = 0; g < NGM; g++) s.GTR[g] = -1;
-    opening(s);
+    opening(s, ng);
     for (let t = 0; t < WARM; t++) tick(s);
   }
   if (ng !== s.ng) gantriesSet(s, ng);
