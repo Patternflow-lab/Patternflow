@@ -12,7 +12,7 @@
 // @knobs Tier=-1..1, Cranes=0..4, Berth=-1..1, Snow=-1..1
 //
 // Knob 1: Tier. How high the yard stacks: one box at -1, a flat field of roofs with the asphalt showing between and every box in reach; three at the opening; five at 1, deep piles in long shadows where nearly every fetch is a dig.
-// Knob 2: Cranes. How many gantries work the two blocks: 1, 2, 3 at the opening, 4 or 5, each with its own run of bays.
+// Knob 2: Cranes. How many gantries work the two blocks, and with them how often the gate lets a truck in. One at 0, which works the block by the quay while the other rests; three at the opening; five at 4, each with a short run of bays.
 // Knob 3: Berth. The ship at the quay. At -1 none: open water and the quay cranes parked. From there up the ships grow from a short feeder with two bays of boxes to one that fills the quay with seven, worked by two quay cranes.
 // Knob 4: Snow. Dry at -1. At the opening a light snow that settles on the roofs left alone and in the yard's corners while the trucks keep the lanes black. At 1 a heavy fall: white roofs and ground, the boxes just dug out and the ones just landed bright in their own paint, and dark footprints where a pile has been lifted away.
 //
