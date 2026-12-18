@@ -42,8 +42,8 @@ constexpr int FRAME_H = 128;
 constexpr int W = 64;
 constexpr int H = 128;
 constexpr int32_t TICK = 16667;
-constexpr int NMAX = 28;
-constexpr int32_t NCARS[5] = {6, 10, 14, 20, 28};
+constexpr int NMAX = 24;
+constexpr int32_t NCARS[5] = {6, 10, 14, 19, 24};
 constexpr int WARM = 600;
 constexpr int32_t FX0 = 4, FX1 = 60, FY0 = 4, FY1 = 124;
 constexpr int32_t CD = 7963, CR = 15040;
@@ -92,7 +92,7 @@ static int32_t T = 0;
 static int32_t rv = 0, ni = 2, sv = 0, kv = 0, n = 14, svb = 999;
 static int32_t X[NMAX], Y[NMAX], VX[NMAX], VY[NMAX], A[NMAX], WA[NMAX];
 static int32_t COL[NMAX], HR[NMAX], CO[NMAX], U1[NMAX], U2[NMAX];
-static int32_t EMP[NMAX], TGT[NMAX], TT[NMAX], STALL[NMAX], REV[NMAX], RS[NMAX], ESC[NMAX];
+static int32_t EMP[NMAX], TGT[NMAX], TT[NMAX], STALL[NMAX], REV[NMAX], RS[NMAX], ESC[NMAX], LN[NMAX];
 static int32_t WOB[NMAX], PAN[NMAX], PS[NMAX], SPK[NMAX], SPX[NMAX], SPY[NMAX], HIT[NMAX], THR[NMAX];
 static int32_t FXq[16], FYq[16], FT[16], fi = 0;
 static int32_t on = 1, sess = 0, go = 0, chase = 0;
@@ -182,6 +182,7 @@ static void riders() {
     PAN[i] = 0;
     WOB[i] = A[i] >> 8;
     RS[i] = rndi(2) ? 1 : -1;
+    LN[i] = (10 + rndi(14)) * 16;
   }
 }
 
@@ -218,12 +219,14 @@ static int32_t drive(int32_t i) {
     THR[i] = 1;
     return -150 * RS[i];
   }
-  const int32_t pat = k == 3 ? 140 + U2[i] : at3(K_PAT, kv);
+  const int32_t pat = k == 3 ? 70 + (U2[i] >> 1) : at3(K_PAT, kv);
   if (vf < 160) {
     if (++STALL[i] > pat) {
       STALL[i] = 0;
       REV[i] = 30 + rndi(40);
       RS[i] = rndi(2) ? 1 : -1;
+      LN[i] = (10 + rndi(14)) * 16;
+      TGT[i] = -1;
     }
   } else if (STALL[i] > 0)
     STALL[i] -= 2;
@@ -236,7 +239,7 @@ static int32_t drive(int32_t i) {
       int32_t best = -1, bd = 1 << 30;
       for (int q = 0; q < 3; q++) {
         const int32_t j = rndi(n);
-        if (j == i) continue;
+        if (j == i || STALL[j] > 20 || REV[j] > 0) continue;
         const int32_t dx = (X[j] >> 8) - ix, dy = (Y[j] >> 8) - iy;
         int32_t d = dx * dx + dy * dy - 200704;
         if (d < 0) d = -d;
@@ -258,7 +261,7 @@ static int32_t drive(int32_t i) {
     const int32_t rx = ix - 32 * 16, ry = iy - qy;
     const int32_t rm = isqrt(rx * rx + ry * ry) + 1;
     int32_t dx = (-ry * 256) / rm, dy = (rx * 256) / rm;
-    const int32_t off = (10 + (U2[i] % 14)) * 16 - rm;
+    const int32_t off = LN[i] - rm;
     dx += (rx * off) / rm;
     dy += (ry * off) / rm;
     int brake = 0;
@@ -273,11 +276,13 @@ static int32_t drive(int32_t i) {
       if (d2 >= 50176) continue;
       const int32_t d = isqrt(d2) + 1;
       const int32_t side = (oy * c - ox * sn) >> 14;
-      const int32_t push = ((224 - d) * push0) >> 8;
+      const int32_t vj = (VX[j] < 0 ? -VX[j] : VX[j]) + (VY[j] < 0 ? -VY[j] : VY[j]);
+      const bool still = vj < 100;
+      const int32_t push = ((224 - d) * push0) >> (still ? 7 : 8);
       const int32_t sg = side > 0 ? -1 : 1;
       dx += (-sn * sg * push) >> 14;
       dy += (c * sg * push) >> 14;
-      if (d < 120 && side < 48 && side > -48) brake = 1;
+      if (!still && d < 120 && side < 48 && side > -48) brake = 1;
     }
     if (brake && U1[i] > 150) THR[i] = 0;
     st = steerTo(i, dx, dy, at3(K_DGAIN, kv));
@@ -411,7 +416,7 @@ static void tick() {
           }
           const int32_t vn = ((VX[j] - VX[i]) * nx + (VY[j] - VY[i]) * ny) >> 12;
           if (vn >= 0) continue;
-          const int32_t J = (-vn * 205) >> 8;
+          const int32_t J = (-vn * 230) >> 8;
           const int32_t jx = (J * nx) >> 12, jy = (J * ny) >> 12;
           VX[i] -= jx;
           VY[i] -= jy;
@@ -429,6 +434,16 @@ static void tick() {
             FYq[f] = py >> 8;
             FT[f] = 10 + (-vn > 700 ? 6 : 0);
             HIT[i] = HIT[j] = 8;
+            if (on && !EMP[i]) {
+              SPK[i] = 6 + rndi(5);
+              SPX[i] = rndi(3) - 1;
+              SPY[i] = rndi(3) - 1;
+            }
+            if (on && !EMP[j]) {
+              SPK[j] = 6 + rndi(5);
+              SPX[j] = rndi(3) - 1;
+              SPY[j] = rndi(3) - 1;
+            }
           }
         }
       }

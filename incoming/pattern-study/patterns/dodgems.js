@@ -12,7 +12,7 @@
 // @knobs Ram=-1..1, Cars=0..4, Slick=-1..1, Skill=-1..1
 //
 // Knob 1: Ram. What the riders want. At -1 every rider dodges: the cars run one way round the floor in a ring and swerve or brake for whoever is ahead, so they brush past and hardly touch. At the opening some chase and some dodge. At 1 every rider picks a car and goes for it, so they meet head on and pile into knots in the middle.
-// Knob 2: Cars. How many cars are on the floor: 6, 10, 14 at the opening, 20 or 28.
+// Knob 2: Cars. How many cars are on the floor: 6, 10, 14 at the opening, 19 or 24.
 // Knob 3: Slick. How the floor holds the wheels. At -1 the cars grip and go where they point, and a bump stops a car almost where it was hit. At the opening they slide a little. At 1 the steel is wet and glossy with the ceiling's lamps, a car hit on the side spins away across it, and a car that brakes coasts on.
 // Knob 4: Skill. How well the riders drive. At -1 everyone is a beginner: they turn the wheel the wrong way, spin on the spot and sit pressed into the rail with the pedal down. At the opening one in six is a beginner. At 1 everyone drives cleanly, backs out of a jam at once and lines up their hits.
 //
@@ -41,8 +41,8 @@
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
-const NMAX = 28;
-const NCARS = [6, 10, 14, 20, 28];
+const NMAX = 24;
+const NCARS = [6, 10, 14, 19, 24];
 const WARM = 600; // ticks run before the first frame
 // the floor inside the rubber rail, in LEDs: x 4..59, y 4..123
 const FX0 = 4, FX1 = 60, FY0 = 4, FY1 = 124;
@@ -55,7 +55,7 @@ const KR = 16384;
 // a turn is 1 << 24; at full lock a car turns 0.55 of a turn a second
 const MAXW = 153791;
 const TQ = 9000; // how fast the steering can change the turn, a tick
-// the dodgers' lanes: round the line x = 32, y 38..90, 10 to 23 LEDs out, by the rider
+// the dodgers' lanes: round the line x = 32, y 38..90, 10 to 23 LEDs out
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -114,7 +114,7 @@ function newState() {
     A: new Int32Array(NMAX), WA: new Int32Array(NMAX),
     COL: new Int32Array(NMAX), HR: new Int32Array(NMAX), CO: new Int32Array(NMAX), U1: new Int32Array(NMAX), U2: new Int32Array(NMAX),
     EMP: new Int32Array(NMAX), TGT: new Int32Array(NMAX), TT: new Int32Array(NMAX),
-    STALL: new Int32Array(NMAX), REV: new Int32Array(NMAX), RS: new Int32Array(NMAX), ESC: new Int32Array(NMAX),
+    STALL: new Int32Array(NMAX), REV: new Int32Array(NMAX), RS: new Int32Array(NMAX), ESC: new Int32Array(NMAX), LN: new Int32Array(NMAX),
     WOB: new Int32Array(NMAX), PAN: new Int32Array(NMAX), PS: new Int32Array(NMAX),
     SPK: new Int32Array(NMAX), SPX: new Int32Array(NMAX), SPY: new Int32Array(NMAX),
     HIT: new Int32Array(NMAX), THR: new Int32Array(NMAX),
@@ -165,6 +165,7 @@ function riders(s) {
     s.PAN[i] = 0;
     s.WOB[i] = s.A[i] >> 8;
     s.RS[i] = rndi(s, 2) ? 1 : -1;
+    s.LN[i] = (10 + rndi(s, 14)) * 16;
   }
 }
 
@@ -206,12 +207,15 @@ function drive(s, i) {
     s.THR[i] = 1;
     return -150 * s.RS[i];
   }
-  const pat = k === 3 ? 140 + s.U2[i] : at3([150, 50, 14], kv);
+  const pat = k === 3 ? 70 + (s.U2[i] >> 1) : at3([150, 50, 14], kv);
   if (vf < 160) {
     if (++s.STALL[i] > pat) {
       s.STALL[i] = 0;
       s.REV[i] = 30 + rndi(s, 40);
       s.RS[i] = rndi(s, 2) ? 1 : -1;
+      // and tries another way round: a dodger another lane, a rammer another car
+      s.LN[i] = (10 + rndi(s, 14)) * 16;
+      s.TGT[i] = -1;
     }
   } else if (s.STALL[i] > 0) s.STALL[i] -= 2;
   s.THR[i] = 1;
@@ -225,7 +229,8 @@ function drive(s, i) {
       let best = -1, bd = 1 << 30;
       for (let q = 0; q < 3; q++) {
         const j = rndi(s, s.n);
-        if (j === i) continue;
+        // a car stuck in a knot is no fun to hit
+        if (j === i || s.STALL[j] > 20 || s.REV[j] > 0) continue;
         const dx = (s.X[j] >> 8) - ix, dy = (s.Y[j] >> 8) - iy;
         let d = dx * dx + dy * dy - 200704;
         if (d < 0) d = -d;
@@ -248,7 +253,7 @@ function drive(s, i) {
     const rx = ix - 32 * 16, ry = iy - qy;
     const rm = isqrt(rx * rx + ry * ry) + 1;
     let dx = ((-ry * 256) / rm) | 0, dy = ((rx * 256) / rm) | 0;
-    const off = (10 + (s.U2[i] % 14)) * 16 - rm; // Q4, how far inside the rider's lane
+    const off = s.LN[i] - rm; // Q4, how far inside the rider's lane
     dx += ((rx * off) / rm) | 0;
     dy += ((ry * off) / rm) | 0;
     let brake = 0;
@@ -262,12 +267,15 @@ function drive(s, i) {
       if (d2 >= 50176) continue; // 14 LEDs
       const d = isqrt(d2) + 1;
       const side = (oy * c - ox * sn) >> 14;
-      const push = ((224 - d) * at3([300, 200, 140], kv)) >> 8;
+      // a car standing still is gone round wide, one moving is followed or braked for
+      const vj = (s.VX[j] < 0 ? -s.VX[j] : s.VX[j]) + (s.VY[j] < 0 ? -s.VY[j] : s.VY[j]);
+      const still = vj < 100;
+      const push = ((224 - d) * at3([300, 200, 140], kv)) >> (still ? 7 : 8);
       // swerve to the side the other car is not on
       const sg = side > 0 ? -1 : 1;
       dx += (-sn * sg * push) >> 14;
       dy += (c * sg * push) >> 14;
-      if (d < 120 && side < 48 && side > -48) brake = 1;
+      if (!still && d < 120 && side < 48 && side > -48) brake = 1;
     }
     if (brake && s.U1[i] > 150) s.THR[i] = 0;
     st = steerTo(s, i, dx, dy, at3([600, 900, 1200], kv));
@@ -410,7 +418,7 @@ function tick(s) {
           }
           const vn = ((s.VX[j] - s.VX[i]) * nx + (s.VY[j] - s.VY[i]) * ny) >> 12;
           if (vn >= 0) continue;
-          const J = (-vn * 205) >> 8; // (1 + 0.6) / 2
+          const J = (-vn * 230) >> 8; // (1 + 0.8) / 2
           const jx = (J * nx) >> 12, jy = (J * ny) >> 12;
           s.VX[i] -= jx;
           s.VY[i] -= jy;
@@ -429,6 +437,17 @@ function tick(s) {
             s.FYq[f] = py >> 8;
             s.FT[f] = 10 + (-vn > 700 ? 6 : 0);
             s.HIT[i] = s.HIT[j] = 8;
+            // the jolt lifts both poles' shoes off the mesh for a moment, and they arc
+            if (s.on && !s.EMP[i]) {
+              s.SPK[i] = 6 + rndi(s, 5);
+              s.SPX[i] = rndi(s, 3) - 1;
+              s.SPY[i] = rndi(s, 3) - 1;
+            }
+            if (s.on && !s.EMP[j]) {
+              s.SPK[j] = 6 + rndi(s, 5);
+              s.SPX[j] = rndi(s, 3) - 1;
+              s.SPY[j] = rndi(s, 3) - 1;
+            }
           }
         }
       }
