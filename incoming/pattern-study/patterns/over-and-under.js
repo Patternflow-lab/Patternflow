@@ -45,6 +45,7 @@ const HZ = 90; // the horizon
 const HANDH = 9 << 8; // the dancers' hands above the ground, Q8 LEDs
 const NA = 64; // azimuth steps round the pole in the sleeve
 const NS = 10; // segments of a free ribbon
+const LIFT = 24; // a ribbon is held a little off the pole where it leaves it, in depth units of a sixteenth of an LED
 const OMEGA = 11651; // a turn in 24 s, Q24 turns a tick
 const WIND = 26; // rows the sleeve grows for each turn of the ring, times two, as (v * WIND) >> 8 in Q16 rows
 const LOWMIN = 64, LOWSPAN = 26; // how far down a sleeve goes
@@ -491,7 +492,7 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
       const kx = ((dx * 256) / dy) | 0, kz = ((dz * 256) / dy) | 0;
       for (let py = y0; py <= y1; py++) {
         const t = py * 256 + 128 - ay;
-        const px = (ax + ((t * kx) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
+        const px = (ax + ((t * kx) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
         put(px - 1, py, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px + 1, py, zz, r2, g2, b2);
@@ -502,7 +503,7 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
       const ky = ((dy * 256) / dx) | 0, kz = ((dz * 256) / dx) | 0;
       for (let px = x0; px <= x1; px++) {
         const t = px * 256 + 128 - ax;
-        const py = (ay + ((t * ky) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
+        const py = (ay + ((t * ky) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
         put(px, py - 1, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px, py + 1, zz, r2, g2, b2);

@@ -48,6 +48,7 @@ constexpr int32_t HZ = 90;
 constexpr int32_t HANDH = 9 << 8;
 constexpr int32_t NA = 64;
 constexpr int32_t NS = 10;
+constexpr int32_t LIFT = 24;
 constexpr int32_t OMEGA = 11651;
 constexpr int32_t WIND = 26;
 constexpr int32_t LOWMIN = 64, LOWSPAN = 26;
@@ -490,7 +491,7 @@ static void ribbon(int32_t k, int32_t a, int32_t r, int32_t hy, int32_t wx, int3
       const int32_t kx = (dx * 256) / dy, kz = (dz * 256) / dy;
       for (int32_t py = y0; py <= y1; py++) {
         const int32_t t = py * 256 + 128 - ay;
-        const int32_t px = (ax + ((t * kx) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
+        const int32_t px = (ax + ((t * kx) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
         put(px - 1, py, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px + 1, py, zz, r2, g2, b2);
@@ -501,7 +502,7 @@ static void ribbon(int32_t k, int32_t a, int32_t r, int32_t hy, int32_t wx, int3
       const int32_t ky = (dy * 256) / dx, kz = (dz * 256) / dx;
       for (int32_t px = x0; px <= x1; px++) {
         const int32_t t = px * 256 + 128 - ax;
-        const int32_t py = (ay + ((t * ky) >> 8)) >> 8, zz = (az + ((t * kz) >> 8)) >> 4;
+        const int32_t py = (ay + ((t * ky) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
         put(px, py - 1, zz, r1, g1, b1);
         put(px, py, zz, r0, g0, b0);
         put(px, py + 1, zz, r2, g2, b2);
