@@ -56,6 +56,9 @@ constexpr int32_t VLOW = 21 * 16 * IW;
 constexpr int32_t PH_DESC = 0, PH_PRINT = 1, PH_RAISE = 2, PH_DRIP = 3, PH_AWAY = 4, PH_SCRAPE = 5, PH_POUR = 6;
 constexpr int ND = 8;
 constexpr int NB = 3;
+constexpr int SW = 29, SH = 50;
+constexpr int32_t SHY = 46;
+constexpr int NSL = 3;
 constexpr int32_t LX = -115, LY = -141, LZ = 179;
 constexpr int32_t HX = -62, HY = -76, HZ = 236;
 constexpr int32_t FX = 192, FY = 64, FZ = 156;
@@ -91,6 +94,7 @@ static int16_t ATT[64], RSH[64], UVY[16];
 // from PFMem
 static int32_t* RC = nullptr;
 static int16_t* FB = nullptr;
+static int32_t* TB = nullptr;
 
 static int init = 0;
 static uint32_t rs = 1;
@@ -112,6 +116,7 @@ static int32_t ZB[W], NXB[W], NDB[W], SYB[W], PIB[W], CV[W], UVB[W];
 static int32_t DX[ND], DY[ND], DV[ND], DS[ND], DG[ND], DC[ND];
 static int32_t BX[NB], BY[NB], BS[NB];
 static int32_t ra = 0, rph = 0;
+static int32_t tbh = 0, sho = 0;
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -414,6 +419,32 @@ static void level() {
   surf = FL * 16 - (vol + disp) / IW;
 }
 
+// a finished print goes up on the shelf the right way up, at half size
+static void shelve() {
+  tbh = (tbh + 1) % NSL;
+  int32_t* t = TB + tbh * SW * SH;
+  const int32_t rows = (zc + 15) >> 4;
+  for (int32_t ty = 0; ty < SH; ty++)
+    for (int32_t tx = 0; tx < SW; tx++) {
+      int32_t r = 0, g = 0, b = 0, c = 0;
+      for (int32_t dz = 0; dz < 2; dz++) {
+        const int32_t z = ty * 2 + dz;
+        if (z >= rows) continue;
+        for (int32_t dx = 0; dx < 2; dx++) {
+          const int32_t v = RC[z * W + 3 + tx * 2 + dx];
+          if (v) {
+            r += (v >> 16) & 255;
+            g += (v >> 8) & 255;
+            b += v & 255;
+            c++;
+          }
+        }
+      }
+      t[ty * SW + tx] = c >= 2 ? (1 << 24) | ((r / c) << 16) | ((g / c) << 8) | (b / c) : 0;
+    }
+  sho = SW * 4;
+}
+
 // ---- a tick ----
 
 static void startDrip(int32_t x, int32_t y, int32_t c) {
@@ -452,6 +483,7 @@ static void tick() {
   for (int k = 0; k < 12 && built < rows; k++) buildRow(built++);
   ra = (ra * 250) >> 8;
   rph = (rph + 70) & 4095;
+  if (sho > 0) sho--;
   const int32_t sr = surf >> 4;
   if (ph == PH_DESC) {
     const bool was = (yb >> 4) - 3 < sr;
@@ -561,6 +593,7 @@ static void tick() {
     if (vy < 12) vy++;
     yb -= vy;
     if ((yb + zc) >> 4 < -2) {
+      shelve();
       int slab = 0;
       for (int i = 0; i < NPM; i++)
         if (PSL[i] > 0) slab = 1;
@@ -633,14 +666,16 @@ static void tick() {
   level();
 }
 
-static inline bool ready() { return RC && FB; }
+static inline bool ready() { return RC && FB && TB; }
 
 void setup() {
   tables();
   if (!RC) RC = (int32_t*)PFMem::alloc(sizeof(int32_t) * ZMAX * W);
   if (!FB) FB = (int16_t*)PFMem::alloc(sizeof(int16_t) * W * H * 3);
+  if (!TB) TB = (int32_t*)PFMem::alloc(sizeof(int32_t) * NSL * SW * SH);
   if (ready()) {
     memset(RC, 0, sizeof(int32_t) * ZMAX * W);
+    memset(TB, 0, sizeof(int32_t) * NSL * SW * SH);
     memset(FB, 0, sizeof(int16_t) * W * H * 3);
   }
 }
@@ -676,6 +711,16 @@ void update(float dt, const InputFrame& input) {
     vg = RES[ci * 3 + 1];
     vb = RES[ci * 3 + 2];
     vol = VFULL - rndi(4) * 16 * IW;
+    for (int32_t p = 0; p < 2; p++) {
+      newPrint();
+      const int32_t q = ((ci + 4 + p) % 6) * 3;
+      const int32_t pcol = (RES[q] << 16) | (RES[q + 1] << 8) | RES[q + 2];
+      zc = hp * 16;
+      for (int32_t z = 0; z < hp; z++) ROWC[z] = pcol;
+      for (int32_t z = 0; z < hp; z++) buildRow(z);
+      shelve();
+    }
+    sho = 0;
     newPrint();
     zc = ((hp * (150 + rndi(40))) >> 8) * 16;
     const int32_t rows = (zc + 15) >> 4;
@@ -741,6 +786,32 @@ void draw() {
       }
       put(x, y, r, g, b);
     }
+  }
+  // the shelf and the prints on it, newest on the right, sliding along as one comes
+  const int32_t off = sho >> 2;
+  for (int32_t k = 0; k < NSL; k++) {
+    const int32_t x0 = SW - k * SW + off;
+    if (x0 >= 58 || x0 + SW <= 0) continue;
+    const int32_t* t = TB + ((tbh - k + NSL) % NSL) * SW * SH;
+    for (int32_t ty = 0; ty < SH; ty++) {
+      const int32_t y = SHY - 1 - ty;
+      if (y < 0) break;
+      for (int32_t tx = 0; tx < SW; tx++) {
+        const int32_t x = x0 + tx;
+        if (x < 0 || x >= 58) continue;
+        const int32_t c = t[ty * SW + tx];
+        if (!c) continue;
+        put(x, y, 8 + ((((c >> 16) & 255) * 150) >> 8), 8 + ((((c >> 8) & 255) * 150) >> 8), 12 + (((c & 255) * 150) >> 8));
+      }
+    }
+  }
+  for (int32_t x = 0; x < 58; x++) {
+    put(x, SHY, 92, 80, 66);
+    put(x, SHY + 1, 46, 40, 34);
+  }
+  for (int32_t y = SHY + 2; y < SHY + 5; y++) {
+    put(9, y, 40, 36, 32);
+    put(48, y, 40, 36, 32);
   }
   // the lamp housing and the film
   for (int32_t y = FL + 1; y < H; y++)

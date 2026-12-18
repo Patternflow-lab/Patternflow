@@ -54,6 +54,9 @@ const VLOW = 21 * 16 * IW;
 const PH_DESC = 0, PH_PRINT = 1, PH_RAISE = 2, PH_DRIP = 3, PH_AWAY = 4, PH_SCRAPE = 5, PH_POUR = 6;
 const ND = 8; // drips
 const NB = 3; // bubbles
+const SW = 29, SH = 50; // a place on the shelf, a print at half size
+const SHY = 46; // the shelf's board
+const NSL = 3; // prints kept for the shelf
 // light, as unit vectors of 256: x right, y down, d toward the eye
 const LX = -115, LY = -141, LZ = 179; // the key, from above and to the left
 const HX = -62, HY = -76, HZ = 236; // half way between the key and the eye
@@ -170,6 +173,7 @@ function newState() {
     DX: new Int32Array(ND), DY: new Int32Array(ND), DV: new Int32Array(ND), DS: new Int32Array(ND), DG: new Int32Array(ND), DC: new Int32Array(ND),
     BX: new Int32Array(NB), BY: new Int32Array(NB), BS: new Int32Array(NB),
     ra: 0, rph: 0,
+    TB: new Int32Array(NSL * SW * SH), tbh: 0, sho: 0,
     FB: new Int32Array(W * H * 3),
   };
 }
@@ -410,6 +414,33 @@ function level(s) {
   s.surf = FL * 16 - (((s.vol + disp) / IW) | 0);
 }
 
+// a finished print goes up on the shelf the right way up, at half size: each place takes the
+// mean of the two by two LEDs under it when at least two of them are lit
+function shelve(s) {
+  s.tbh = (s.tbh + 1) % NSL;
+  const o = s.tbh * SW * SH;
+  const rows = (s.zc + 15) >> 4;
+  for (let ty = 0; ty < SH; ty++)
+    for (let tx = 0; tx < SW; tx++) {
+      let r = 0, g = 0, b = 0, c = 0;
+      for (let dz = 0; dz < 2; dz++) {
+        const z = ty * 2 + dz;
+        if (z >= rows) continue;
+        for (let dx = 0; dx < 2; dx++) {
+          const v = s.RC[z * W + 3 + tx * 2 + dx];
+          if (v) {
+            r += (v >> 16) & 255;
+            g += (v >> 8) & 255;
+            b += v & 255;
+            c++;
+          }
+        }
+      }
+      s.TB[o + ty * SW + tx] = c >= 2 ? (1 << 24) | (((r / c) | 0) << 16) | (((g / c) | 0) << 8) | ((b / c) | 0) : 0;
+    }
+  s.sho = SW * 4;
+}
+
 // ---- a tick ----
 
 function startDrip(s, x, y, c) {
@@ -432,6 +463,7 @@ function tick(s) {
   for (let k = 0; k < 12 && s.built < rows; k++) buildRow(s, s.built++);
   s.ra = (s.ra * 250) >> 8;
   s.rph = (s.rph + 70) & 4095;
+  if (s.sho > 0) s.sho--;
   const sr = s.surf >> 4;
   if (s.ph === PH_DESC) {
     const was = (s.yb >> 4) - 3 < sr;
@@ -543,6 +575,7 @@ function tick(s) {
     if (s.vy < 12) s.vy++;
     s.yb -= s.vy;
     if ((s.yb + s.zc) >> 4 < -2) {
+      shelve(s);
       let slab = 0;
       for (let i = 0; i < NPM; i++) if (s.PSL[i] > 0) slab = 1;
       if (slab) {
@@ -661,6 +694,17 @@ export function update(dt, input, params) {
     s.vg = RES[s.ci * 3 + 1];
     s.vb = RES[s.ci * 3 + 2];
     s.vol = VFULL - rndi(s, 4) * 16 * IW;
+    // two earlier prints on the shelf, in the resins the vat held before
+    for (let p = 0; p < 2; p++) {
+      newPrint(s);
+      const q = ((s.ci + 4 + p) % 6) * 3;
+      const pc = (RES[q] << 16) | (RES[q + 1] << 8) | RES[q + 2];
+      s.zc = s.hp * 16;
+      for (let z = 0; z < s.hp; z++) s.ROWC[z] = pc;
+      for (let z = 0; z < s.hp; z++) buildRow(s, z);
+      shelve(s);
+    }
+    s.sho = 0;
     newPrint(s);
     s.zc = ((s.hp * (150 + rndi(s, 40))) >> 8) * 16;
     const rows = (s.zc + 15) >> 4;
@@ -723,6 +767,32 @@ export function draw(display, params) {
       }
       put(FB, x, y, r, g, b);
     }
+  }
+  // the shelf and the prints on it, newest on the right, sliding along as one comes
+  const off = s.sho >> 2;
+  for (let k = 0; k < NSL; k++) {
+    const x0 = SW - k * SW + off;
+    if (x0 >= 58 || x0 + SW <= 0) continue;
+    const o = ((s.tbh - k + NSL) % NSL) * SW * SH;
+    for (let ty = 0; ty < SH; ty++) {
+      const y = SHY - 1 - ty;
+      if (y < 0) break;
+      for (let tx = 0; tx < SW; tx++) {
+        const x = x0 + tx;
+        if (x < 0 || x >= 58) continue;
+        const c = s.TB[o + ty * SW + tx];
+        if (!c) continue;
+        put(FB, x, y, 8 + ((((c >> 16) & 255) * 150) >> 8), 8 + ((((c >> 8) & 255) * 150) >> 8), 12 + (((c & 255) * 150) >> 8));
+      }
+    }
+  }
+  for (let x = 0; x < 58; x++) {
+    put(FB, x, SHY, 92, 80, 66);
+    put(FB, x, SHY + 1, 46, 40, 34);
+  }
+  for (let y = SHY + 2; y < SHY + 5; y++) {
+    put(FB, 9, y, 40, 36, 32);
+    put(FB, 48, y, 40, 36, 32);
   }
   // the lamp housing and the film
   for (let y = FL + 1; y < H; y++)
