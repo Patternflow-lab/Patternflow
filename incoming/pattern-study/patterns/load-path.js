@@ -747,8 +747,7 @@ function physics(s, i) {
       return;
     }
     // on a heap more than two blocks above the ground either side of it, it slides down the slope
-    const tu = towerAt(s, s.BX[i] >> 8);
-    if (top < FL && (tu < 0 || top !== (FLOOR - s.NL[tu] * s.t) << 8)) {
+    if (top < FL && (tt < 0 || top !== (FLOOR - s.NL[tt] * s.t) << 8)) {
       const ul = xa > 0 ? SU[xa - 1] : -(1 << 20), ur = xb < W - 1 ? SU[xb + 1] : -(1 << 20);
       const lo = ul > ur ? ul : ur;
       if (lo - top > s.BHY[i] * 4 + 256) {
@@ -786,7 +785,9 @@ function wake(s) {
       const top = s.BTOP[i];
       if (top >= FL) continue;
       const xa = s.BX[i] - s.BHX[i], xb = s.BX[i] + s.BHX[i];
-      let ok = 0;
+      // the block it came to rest on, if that is still there
+      const sp = s.BSU[i];
+      let ok = sp >= 0 && s.BM[sp] === 2 && s.BTOP[sp] - 2 * s.BHY[sp] === top && s.BX[sp] + s.BHX[sp] > xa && s.BX[sp] - s.BHX[sp] < xb ? 1 : 0;
       for (let t = 0; t < s.n && !ok; t++) {
         if (s.NL[t] <= 0 || busy(s, t)) continue;
         if (top !== (FLOOR - s.NL[t] * s.t) << 8) continue;
