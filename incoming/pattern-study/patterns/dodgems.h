@@ -46,7 +46,7 @@ constexpr int NMAX = 28;
 constexpr int32_t NCARS[5] = {6, 10, 14, 20, 28};
 constexpr int WARM = 600;
 constexpr int32_t FX0 = 4, FX1 = 60, FY0 = 4, FY1 = 124;
-constexpr int32_t CD = 7373, CR = 13926;
+constexpr int32_t CD = 7963, CR = 15040;
 constexpr int32_t KX0 = (FX0 << 12) + CR + 16384, KX1 = (FX1 << 12) - CR - 16384;
 constexpr int32_t KY0 = (FY0 << 12) + CR + 16384, KY1 = (FY1 << 12) - CR - 16384;
 constexpr int32_t KR = 16384;
@@ -152,7 +152,7 @@ static void place(int32_t i) {
     int ok = 1;
     for (int32_t j = 0; j < i; j++) {
       const int32_t dx = (x - X[j]) >> 8, dy = (y - Y[j]) >> 8;
-      if (dx * dx + dy * dy < 160 * 160) {
+      if (dx * dx + dy * dy < 172 * 172) {
         ok = 0;
         break;
       }
@@ -578,16 +578,16 @@ void draw() {
   for (int32_t i = 0; i < n; i++) {
     const int32_t c = CC[i] = cosA(A[i]);
     const int32_t sn = SS[i] = sinA(A[i]);
-    int32_t p = (1400 * c) >> 14, q = (980 * sn) >> 14;
+    int32_t p = (1512 * c) >> 14, q = (1058 * sn) >> 14;
     BXS[i] = isqrt(p * p + q * q) + 64;
-    p = (1400 * sn) >> 14;
-    q = (980 * c) >> 14;
+    p = (1512 * sn) >> 14;
+    q = (1058 * c) >> 14;
     BYS[i] = isqrt(p * p + q * q) + 64;
-    p = (1290 * c) >> 14;
-    q = (900 * sn) >> 14;
+    p = (1393 * c) >> 14;
+    q = (972 * sn) >> 14;
     BXC[i] = isqrt(p * p + q * q) + 64;
-    p = (1290 * sn) >> 14;
-    q = (900 * c) >> 14;
+    p = (1393 * sn) >> 14;
+    q = (972 * c) >> 14;
     BYC[i] = isqrt(p * p + q * q) + 64;
     const int32_t cy = Y[i] >> 4;
     YS0[i] = (cy + 330 - BYS[i] + 127) >> 8;
@@ -660,7 +660,7 @@ void draw() {
         for (int32_t x = x0; x <= x1; x++, U += dU, V += dV) {
           const int32_t u = U >> 16;
           const int32_t v = V >> 16;
-          const int32_t e = (u * u * 41 + v * v * 84) >> 14;
+          const int32_t e = (u * u * 35 + v * v * 72) >> 14;
           if (pass == 0) {
             const int32_t es = (e * 215) >> 8;
             if (es >= 256) continue;
@@ -684,14 +684,14 @@ void draw() {
             r = (col[0] * sh) >> 8;
             g = (col[1] * sh) >> 8;
             b = (col[2] * sh) >> 8;
-            if (u < 10 && u > -190 && v < 130 && v > -130) {
-              const int32_t hu = u + 70;
+            if (u < 11 && u > -205 && v < 140 && v > -140) {
+              const int32_t hu = u + 76;
               const int32_t hd = hu * hu + v * v;
-              if (!em && hd < 60 * 60) {
+              if (!em && hd < 65 * 65) {
                 r = (hr[0] * 300) >> 8;
                 g = (hr[1] * 300) >> 8;
                 b = (hr[2] * 300) >> 8;
-              } else if (!em && hd < 118 * 118 && u > -150) {
+              } else if (!em && hd < 127 * 127 && u > -162) {
                 const int32_t* co = COAT[CO[i]];
                 r = (co[0] * 200) >> 8;
                 g = (co[1] * 200) >> 8;
@@ -702,10 +702,10 @@ void draw() {
                 b = (b * 90) >> 8;
               }
             } else {
-              const int32_t hx = dx + 300, hy = dy + 340;
+              const int32_t hx = dx + 324, hy = dy + 367;
               const int32_t hd = (hx * hx + hy * hy) >> 8;
-              if (hd < 1200) {
-                const int32_t kk = (1200 - hd) >> 3;
+              if (hd < 1400) {
+                const int32_t kk = ((1400 - hd) * 7) >> 6;
                 r += kk;
                 g += kk;
                 b += kk;

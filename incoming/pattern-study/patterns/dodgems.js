@@ -46,8 +46,8 @@ const NCARS = [6, 10, 14, 20, 28];
 const WARM = 600; // ticks run before the first frame
 // the floor inside the rubber rail, in LEDs: x 4..59, y 4..123
 const FX0 = 4, FX1 = 60, FY0 = 4, FY1 = 124;
-// a car felt as two circles, 1.8 LEDs either side of its middle, 3.4 LEDs across, in 1/4096 LED
-const CD = 7373, CR = 13926;
+// a car felt as two circles, 1.95 LEDs either side of its middle, 3.67 LEDs across, in 1/4096 LED
+const CD = 7963, CR = 15040;
 // where a circle's centre may go: the floor less a radius, with corners rounded 4 LEDs
 const KX0 = (FX0 << 12) + CR + 16384, KX1 = (FX1 << 12) - CR - 16384;
 const KY0 = (FY0 << 12) + CR + 16384, KY1 = (FY1 << 12) - CR - 16384;
@@ -134,7 +134,7 @@ function place(s, i) {
     let ok = 1;
     for (let j = 0; j < i; j++) {
       const dx = (x - s.X[j]) >> 8, dy = (y - s.Y[j]) >> 8;
-      if (dx * dx + dy * dy < 160 * 160) {
+      if (dx * dx + dy * dy < 172 * 172) {
         ok = 0;
         break;
       }
@@ -590,16 +590,16 @@ export function draw(display, params) {
   for (let i = 0; i < n; i++) {
     const c = (CC[i] = cosA(s.A[i])), sn = (SS[i] = sinA(s.A[i]));
     // a turned ellipse reaches sqrt(a²cos² + b²sin²) across and sqrt(a²sin² + b²cos²) down
-    let p = (1400 * c) >> 14, q = (980 * sn) >> 14;
+    let p = (1512 * c) >> 14, q = (1058 * sn) >> 14;
     BXS[i] = isqrt(p * p + q * q) + 64;
-    p = (1400 * sn) >> 14;
-    q = (980 * c) >> 14;
+    p = (1512 * sn) >> 14;
+    q = (1058 * c) >> 14;
     BYS[i] = isqrt(p * p + q * q) + 64;
-    p = (1290 * c) >> 14;
-    q = (900 * sn) >> 14;
+    p = (1393 * c) >> 14;
+    q = (972 * sn) >> 14;
     BXC[i] = isqrt(p * p + q * q) + 64;
-    p = (1290 * sn) >> 14;
-    q = (900 * c) >> 14;
+    p = (1393 * sn) >> 14;
+    q = (972 * c) >> 14;
     BYC[i] = isqrt(p * p + q * q) + 64;
     const cy = s.Y[i] >> 4;
     YS0[i] = (cy + 330 - BYS[i] + 127) >> 8;
@@ -675,7 +675,7 @@ export function draw(display, params) {
         for (let x = x0; x <= x1; x++, U += dU, V += dV) {
           const u = U >> 16; // Q6, along the car
           const v = V >> 16; // Q6, across it
-          const e = (u * u * 41 + v * v * 84) >> 14; // 256 at the body's edge, 5 by 3.5 LEDs
+          const e = (u * u * 35 + v * v * 72) >> 14; // 256 at the body's edge, 5.4 by 3.8 LEDs
           if (pass === 0) {
             // a soft shadow a little larger than the car
             const es = (e * 215) >> 8;
@@ -703,14 +703,14 @@ export function draw(display, params) {
             g = (col[1] * sh) >> 8;
             b = (col[2] * sh) >> 8;
             // the tub's inside and the rider in it
-            if (u < 10 && u > -190 && v < 130 && v > -130) {
-              const hu = u + 70;
+            if (u < 11 && u > -205 && v < 140 && v > -140) {
+              const hu = u + 76;
               const hd = hu * hu + v * v;
-              if (!em && hd < 60 * 60) {
+              if (!em && hd < 65 * 65) {
                 r = (hr[0] * 300) >> 8;
                 g = (hr[1] * 300) >> 8;
                 b = (hr[2] * 300) >> 8;
-              } else if (!em && hd < 118 * 118 && u > -150) {
+              } else if (!em && hd < 127 * 127 && u > -162) {
                 const co = COAT[s.CO[i]];
                 r = (co[0] * 200) >> 8;
                 g = (co[1] * 200) >> 8;
@@ -722,10 +722,10 @@ export function draw(display, params) {
               }
             } else {
               // the ceiling's light off the fibreglass, from above and to the left
-              const hx = dx + 300, hy = dy + 340;
+              const hx = dx + 324, hy = dy + 367;
               const hd = (hx * hx + hy * hy) >> 8;
-              if (hd < 1200) {
-                const k = (1200 - hd) >> 3;
+              if (hd < 1400) {
+                const k = ((1400 - hd) * 7) >> 6;
                 r += k;
                 g += k;
                 b += k;
