@@ -62,8 +62,8 @@ constexpr int32_t K_DGAIN[3] = {600, 900, 1200};
 constexpr int32_t K_G[3] = {110, 44, 7};
 constexpr int32_t K_GW[3] = {30, 12, 3};
 constexpr int32_t K_DRAG[3] = {6, 3, 1};
-constexpr int32_t K_AMP[3] = {22, 56, 150};
-constexpr int32_t K_RAD[3] = {120, 44, 14};
+constexpr int32_t K_AMP[3] = {16, 60, 255};
+constexpr int32_t K_RAD[3] = {120, 30, 9};
 
 constexpr int32_t PAINT[8][3] = {
     {214, 28, 30}, {236, 182, 18}, {16, 178, 196}, {218, 218, 208},
@@ -72,8 +72,12 @@ constexpr int32_t PAINT[8][3] = {
 constexpr int32_t HAIR[5][3] = {{46, 30, 18}, {20, 16, 14}, {150, 108, 48}, {96, 54, 26}, {120, 118, 112}};
 constexpr int32_t COAT[8][3] = {{40, 60, 150}, {150, 40, 40}, {210, 210, 200}, {30, 110, 60},
                                 {140, 90, 40}, {90, 40, 120}, {20, 20, 24}, {200, 140, 30}};
-constexpr int32_t LAMPX[3] = {14, 32, 50};
-constexpr int32_t LAMPY[6] = {12, 32, 52, 72, 92, 112};
+constexpr int32_t LAMPS[64] = {
+    11, 10, 0, 256, 30, 17, 1, 200, 51, 9, 2, 230, 18, 33, 3, 180, 44, 30, 0, 256, 8, 52, 1, 220,
+    33, 48, 2, 190, 55, 55, 0, 240, 21, 70, 0, 256, 46, 75, 3, 200, 10, 92, 2, 210, 36, 90, 1, 240,
+    56, 99, 0, 200, 24, 110, 3, 230, 47, 117, 0, 256, 6, 120, 1, 180,
+};
+constexpr int32_t LAMPC[4][3] = {{255, 214, 168}, {255, 160, 60}, {255, 110, 140}, {110, 160, 255}};
 
 // knobs, opening where the Lab opens them
 float ramK = 0.0f;
@@ -523,7 +527,7 @@ void update(float dt, const InputFrame& input) {
 static void buildFloor() {
   const int32_t amp = at3(K_AMP, sv);
   const int32_t rad = at3(K_RAD, sv);
-  for (int32_t d2 = 0; d2 <= rad * 4; d2++) KL[d2] = (amp * rad) / (rad + d2 * 2);
+  for (int32_t d2 = 0; d2 <= rad * 4; d2++) KL[d2] = (amp * rad) / (rad + d2 * 2) - amp / 9;
   for (int32_t y = 0; y < H; y++) {
     for (int32_t x = 0; x < W; x++) {
       const int32_t p = (y * W + x) * 3;
@@ -552,18 +556,16 @@ static void buildFloor() {
           g = (g * 5) >> 3;
           b = (b * 5) >> 3;
         }
-        int32_t add = 0;
-        for (int a = 0; a < 3; a++) {
-          for (int c = 0; c < 6; c++) {
-            const int32_t dx = x - LAMPX[a], dy = y - LAMPY[c];
-            const int32_t d2 = dx * dx + dy * dy;
-            if (d2 > rad * 4) continue;
-            add += KL[d2];
-          }
+        for (int l = 0; l < 64; l += 4) {
+          const int32_t dx = x - LAMPS[l], dy = y - LAMPS[l + 1];
+          const int32_t d2 = dx * dx + dy * dy;
+          if (d2 > rad * 4) continue;
+          const int32_t k = KL[d2] * LAMPS[l + 3];
+          const int32_t* lc = LAMPC[LAMPS[l + 2]];
+          r += (k * lc[0]) >> 16;
+          g += (k * lc[1]) >> 16;
+          b += (k * lc[2]) >> 16;
         }
-        r += (add * 255) >> 8;
-        g += (add * 214) >> 8;
-        b += (add * 168) >> 8;
       }
       FL[p] = (uint8_t)(r > 255 ? 255 : r);
       FL[p + 1] = (uint8_t)(g > 255 ? 255 : g);

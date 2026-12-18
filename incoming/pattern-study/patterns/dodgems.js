@@ -518,17 +518,24 @@ export function update(dt, input, params) {
 }
 
 // ---- the picture ----
-// the ceiling's lamps, seen in the steel
-const LAMPX = [14, 32, 50], LAMPY = [12, 32, 52, 72, 92, 112];
+// the canopy's lamps, seen in the steel: where each is, its colour and how bright, of 256
+const LAMPS = [
+  11, 10, 0, 256, 30, 17, 1, 200, 51, 9, 2, 230, 18, 33, 3, 180, 44, 30, 0, 256, 8, 52, 1, 220,
+  33, 48, 2, 190, 55, 55, 0, 240, 21, 70, 0, 256, 46, 75, 3, 200, 10, 92, 2, 210, 36, 90, 1, 240,
+  56, 99, 0, 200, 24, 110, 3, 230, 47, 117, 0, 256, 6, 120, 1, 180,
+];
+// warm white, amber, rose and blue
+const LAMPC = [[255, 214, 168], [255, 160, 60], [255, 110, 140], [110, 160, 255]];
 
 function buildFloor(s) {
   const FL = s.FL;
   const gl = s.sv; // gloss with Slick
-  const amp = at3([22, 56, 150], gl); // a lamp's reflection at its brightest
-  const rad = at3([120, 44, 14], gl); // its spread, in LEDs squared
-  // a lamp's light by the square of the distance, out to twice its spread
+  // matte steel spreads a lamp wide and dim, wet steel gives it back small and sharp
+  const amp = at3([16, 60, 255], gl); // a lamp's reflection at its brightest
+  const rad = at3([120, 30, 9], gl); // its spread, in LEDs squared
+  // a lamp's light by the square of the distance, out to twice its spread, where it comes to 0
   const KL = new Int32Array(481);
-  for (let d2 = 0; d2 <= rad * 4; d2++) KL[d2] = ((amp * rad) / (rad + d2 * 2)) | 0;
+  for (let d2 = 0; d2 <= rad * 4; d2++) KL[d2] = (((amp * rad) / (rad + d2 * 2)) | 0) - ((amp / 9) | 0);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;
@@ -561,18 +568,16 @@ function buildFloor(s) {
           b = (b * 5) >> 3;
         }
         // the lamps in the steel
-        let add = 0;
-        for (let a = 0; a < 3; a++) {
-          for (let c = 0; c < 6; c++) {
-            const dx = x - LAMPX[a], dy = y - LAMPY[c];
-            const d2 = dx * dx + dy * dy;
-            if (d2 > rad * 4) continue;
-            add += KL[d2];
-          }
+        for (let l = 0; l < 64; l += 4) {
+          const dx = x - LAMPS[l], dy = y - LAMPS[l + 1];
+          const d2 = dx * dx + dy * dy;
+          if (d2 > rad * 4) continue;
+          const k = KL[d2] * LAMPS[l + 3];
+          const lc = LAMPC[LAMPS[l + 2]];
+          r += (k * lc[0]) >> 16;
+          g += (k * lc[1]) >> 16;
+          b += (k * lc[2]) >> 16;
         }
-        r += (add * 255) >> 8;
-        g += (add * 214) >> 8;
-        b += (add * 168) >> 8;
       }
       FL[p] = r > 255 ? 255 : r;
       FL[p + 1] = g > 255 ? 255 : g;
