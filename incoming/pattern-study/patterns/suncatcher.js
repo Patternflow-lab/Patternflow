@@ -333,7 +333,7 @@ function tick(s) {
   const K = at3([141, 272, 460], tv);
   const D = at3([364, 55, 27], tv);
   const gA = at3([3000, 26000, 60000], tv);
-  const sA = at3([2400, 7800, 12500], tv);
+  const sA = at3([4000, 22000, 36000], tv);
   const wM = at3([6, 40, 640], tv);
   // a draught from the window
   if (--s.gust <= 0) {
