@@ -417,8 +417,8 @@ static void wires() {
     B[w] += VB[w];
     const int32_t d = sag + A[w];
     const int32_t yc = 20 + ((2 * w + 1) * 92) / (2 * n) + WO[w];
-    const int32_t ya = (yc << 8) + (WTL[w] << 8) - ((sag * 77) >> 12);
-    const int32_t yb = (yc << 8) - (WTL[w] << 8) - ((sag * 77) >> 12);
+    const int32_t ya = (yc << 8) + (WTL[w] << 8) - ((sag * 115) >> 12);
+    const int32_t yb = (yc << 8) - (WTL[w] << 8) - ((sag * 115) >> 12);
     const int32_t d8 = d >> 4, b8 = B[w] >> 4;
     for (int32_t x = 0; x < W; x++)
       YW[w * W + x] = ya + (((yb - ya) * U[x]) >> 12) + ((d8 * PW[x]) >> 12) + ((b8 * S2[x]) >> 12) + DEF[w * W + x];

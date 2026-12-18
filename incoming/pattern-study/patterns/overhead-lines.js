@@ -431,8 +431,8 @@ function wires(s) {
     s.B[w] += s.VB[w];
     const d = sag + s.A[w];
     const yc = 20 + Math.trunc(((2 * w + 1) * 92) / (2 * n)) + s.WO[w];
-    const ya = (yc << 8) + (s.WT[w] << 8) - ((sag * 77) >> 12);
-    const yb = (yc << 8) - (s.WT[w] << 8) - ((sag * 77) >> 12);
+    const ya = (yc << 8) + (s.WT[w] << 8) - ((sag * 115) >> 12);
+    const yb = (yc << 8) - (s.WT[w] << 8) - ((sag * 115) >> 12);
     const d8 = d >> 4, b8 = s.B[w] >> 4;
     for (let x = 0; x < W; x++)
       s.YW[w * W + x] = ya + (((yb - ya) * U[x]) >> 12) + ((d8 * PW[x]) >> 12) + ((b8 * S2[x]) >> 12) + DEF[w * W + x];
