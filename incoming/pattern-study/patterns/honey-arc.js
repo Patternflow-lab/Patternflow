@@ -36,7 +36,7 @@ const NR = 24, NCOL = 11, NCELL = NR * NCOL;
 const ENX0 = 6, ENX1 = 22; // the entrance slot in the bottom bar
 const EMPTY = 0, NECTAR = 1, HONEY = 2, POLLEN = 3, EGG = 4, LARVA = 5, BROOD = 6, HATCH = 7;
 const DAY = 480;
-const EGG_T = 3 * DAY, LARVA_T = 6 * DAY, BROOD_T = 12 * DAY, HATCH_T = 300, CLEAN_T = 600;
+const EGG_T = 3 * DAY, LARVA_T = 6 * DAY, BROOD_T = 12 * DAY, HATCH_T = 300, CLEAN_T = 400;
 const FULL = 1000, RIPE = 1500, PFULL = 1000;
 const NB = 89; // bees: the queen, six attendants, sixteen foragers, sixty-six house bees
 const Q0 = 0, AT0 = 1, FO0 = 7, HO0 = 23;
@@ -347,7 +347,7 @@ function queenSeek(s) {
     for (let c = -1; c < 6; c++) {
       const q = c < 0 ? j : NBR[j * 6 + c];
       if (q < 0 || s.K[q] !== EMPTY || s.A[q] !== 0) continue;
-      const sc = ((broodAround(s, q) * strong) >> 6) + rndi(s, 16);
+      const sc = ((broodAround(s, q) * strong) >> 6) + (c < 0 ? 12 : 0) + rndi(s, 16);
       if (sc > bs) {
         bs = sc;
         best = q;
@@ -382,10 +382,10 @@ function tickBees(s) {
     } else if (st === SEEK) {
       const j = s.btg[b];
       const d = steer(s, b, CX[j] << 8, CY[j] << 8, 900);
-      forward(s, b, d > 2 ? 28 : 12);
+      forward(s, b, d > 2 ? 40 : 14);
       if (d < 3) {
         s.bst[b] = LAY;
-        s.btm[b] = 24;
+        s.btm[b] = 16;
       } else if (s.btm[b] <= 0 || s.K[j] !== EMPTY) {
         s.bst[b] = WALK;
         s.btm[b] = 30;
@@ -741,7 +741,7 @@ function inside(d, w, ra, rb) {
 // The parts are worked out once on a grid of a quarter LED, along her from -164 to 96 and out
 // from her middle to 58, for a worker and for the queen: the abdomen, the thorax and the head as
 // 0, 1 for the soft edge or 2, a dark band, a pollen basket, and the wings folded or fanning.
-const BA0 = -164, BNA = 66, BNW = 15;
+const BA0 = -164, BNA = 66, BNW = 16;
 const BT = new Uint16Array(2 * BNA * BNW);
 for (let q = 0; q < 2; q++)
   for (let ai = 0; ai < BNA; ai++)
@@ -776,20 +776,45 @@ function drawBee(s, b) {
   const ld = s.bld[b];
   for (let y = y0 < TOP - 2 ? TOP - 2 : y0; y <= y1 && y < H; y++) {
     const ry = (y << 4) + 8 - (by >> 4);
-    const xs = x0 < 0 ? 0 : x0;
+    // where along this row she can be: between her tail and her head, and within her breadth
+    let xs = x0 < 0 ? 0 : x0, xe = x1 < W - 1 ? x1 : W - 1;
+    const pa = aLo * 16384 - ry * sn, pb = 97 * 16384 - ry * sn;
+    const qa = ry * c - 59 * 16384, qb = ry * c + 58 * 16384;
+    let lo = -4096, hi = 4096;
+    if (c > 0) {
+      lo = (pa / c) | 0;
+      hi = (pb / c) | 0;
+    } else if (c < 0) {
+      lo = (pb / c) | 0;
+      hi = (pa / c) | 0;
+    } else if (pa > 0 || pb <= 0) continue;
+    if (sn > 0) {
+      const l2 = (qa / sn) | 0, h2 = (qb / sn) | 0;
+      if (l2 > lo) lo = l2;
+      if (h2 < hi) hi = h2;
+    } else if (sn < 0) {
+      const l2 = (qb / sn) | 0, h2 = (qa / sn) | 0;
+      if (l2 > lo) lo = l2;
+      if (h2 < hi) hi = h2;
+    } else if (qa > 0 || qb < 0) continue;
+    const bx4 = (bx >> 4) - 8;
+    const xl = ((lo + bx4) >> 4) - 1, xh = ((hi + bx4) >> 4) + 1;
+    if (xl > xs) xs = xl;
+    if (xh < xe) xe = xh;
     const rx0 = (xs << 4) + 8 - (bx >> 4);
     // along the row her own coordinates step by a fixed amount
     let aq = rx0 * c + ry * sn, wq = ry * c - rx0 * sn;
     const da = c << 4, dw = -sn << 4;
-    for (let x = xs; x <= x1 && x < W; x++, aq += da, wq += dw) {
+    for (let x = xs; x <= xe; x++, aq += da, wq += dw) {
       const a = aq >> 14;
       const w = wq >> 14;
       if (a < aLo || a > 96 || w < -58 || w > 58) continue;
+      const aw = w < 0 ? -w : w;
+      const code = BT[((tq + ((a - BA0) >> 2)) << 4) + (aw >> 2)];
+      if (code === 0) continue;
       const p = (y * W + x) * 3;
       const r0 = FB[p], g0 = FB[p + 1], b0 = FB[p + 2];
       let r = r0, g = g0, bl = b0, cov = 0;
-      const aw = w < 0 ? -w : w;
-      const code = BT[(tq + ((a - BA0) >> 2)) * BNW + (aw >> 2)];
       // the abdomen, banded, darker along her sides
       let m = code & 3;
       if (m) {
@@ -863,15 +888,15 @@ function drawBee(s, b) {
 // handful of cells; when the sun comes out it is all of them.
 function cellKey(s, i) {
   const k = s.K[i], a = s.A[i];
-  if (k === EMPTY) return 256 - ((a * 130) / CLEAN_T | 0);
+  if (k === EMPTY) return (a * 16) / CLEAN_T | 0;
   if (k === NECTAR) {
     const lv = a > FULL ? FULL : a;
     return ((lv >> 3) << 1) | (lv > 300 ? 1 : 0);
   }
-  if (k === HONEY) return s.R[i] | ((a > 6000 ? 30 : (a * 30) / 6000 | 0) << 9);
+  if (k === HONEY) return ((38 + s.R[i]) / 9 | 0) | ((a > 6000 ? 30 : (a * 30) / 6000 | 0) << 9);
   if (k === POLLEN) return ((a > PFULL ? PFULL : a) >> 3) | (s.P[i] << 7);
   if (k === LARVA) return (a * 5) / LARVA_T | 0;
-  if (k === BROOD) return s.R[i];
+  if (k === BROOD) return (38 + s.R[i]) / 9 | 0;
   if (k === HATCH) return (a * 6) / HATCH_T | 0;
   return 0;
 }
@@ -905,7 +930,7 @@ function paintCell(s, i, L, CB) {
           b = fb;
           if (A[i] > 0) {
             // cleaning out after a hatch: a dark ring of cast silk
-            const m = 256 - ((A[i] * 130) / CLEAN_T | 0);
+            const m = 256 - (((A[i] * 16) / CLEAN_T | 0) << 3);
             r = (r * m) >> 8;
             g = (g * m) >> 8;
             b = (b * m) >> 8;
@@ -1015,7 +1040,7 @@ export function draw(display, params) {
   for (let i = 0; i < NCELL; i++) {
     const x = CX[i], y = CY[i];
     // the window's light through the wax, about 256
-    const L = s.sun + ((sinQ(x * 610 + y * 230 + s.c1) * 26) >> 14) + ((sinQ(x * 380 - y * 410 + s.c2) * 18) >> 14);
+    const L = (s.sun + ((sinQ(x * 610 + y * 230 + s.c1) * 26) >> 14) + ((sinQ(x * 380 - y * 410 + s.c2) * 18) >> 14)) & -4;
     const k1 = s.K[i] | (L << 3) | (s.D[i] << 13), k2 = cellKey(s, i);
     if (k1 !== s.k1[i] || k2 !== s.k2[i]) {
       s.k1[i] = k1;

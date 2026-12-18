@@ -43,7 +43,7 @@ constexpr int32_t NR = 24, NCOL = 11, NCELL = NR * NCOL;
 constexpr int32_t ENX0 = 6, ENX1 = 22;
 constexpr int32_t EMPTY = 0, NECTAR = 1, HONEY = 2, POLLEN = 3, EGG = 4, LARVA = 5, BROOD = 6, HATCH = 7;
 constexpr int32_t DAY = 480;
-constexpr int32_t EGG_T = 3 * DAY, LARVA_T = 6 * DAY, BROOD_T = 12 * DAY, HATCH_T = 300, CLEAN_T = 600;
+constexpr int32_t EGG_T = 3 * DAY, LARVA_T = 6 * DAY, BROOD_T = 12 * DAY, HATCH_T = 300, CLEAN_T = 400;
 constexpr int32_t FULL = 1000, RIPE = 1500, PFULL = 1000;
 constexpr int32_t NB = 89;
 constexpr int32_t Q0 = 0, AT0 = 1, FO0 = 7, HO0 = 23;
@@ -66,7 +66,7 @@ static uint8_t* FB = nullptr;  // the frame, so the bees can be laid over the co
 static uint8_t* CB = nullptr;  // the comb alone, each cell repainted only when it changes
 static uint8_t WOOD[10 * W * 3];
 // a bee's parts on a grid of a quarter LED, for a worker and for the queen
-constexpr int32_t BA0 = -164, BNA = 66, BNW = 15;
+constexpr int32_t BA0 = -164, BNA = 66, BNW = 16;
 static uint16_t BT[2 * BNA * BNW];
 static bool tablesBuilt = false;
 
@@ -385,7 +385,7 @@ static int32_t queenSeek() {
     for (int32_t c = -1; c < 6; c++) {
       const int32_t q = c < 0 ? j : NBR[j * 6 + c];
       if (q < 0 || K[q] != EMPTY || A[q] != 0) continue;
-      const int32_t sc = ((broodAround(q) * strong) >> 6) + rndi(16);
+      const int32_t sc = ((broodAround(q) * strong) >> 6) + (c < 0 ? 12 : 0) + rndi(16);
       if (sc > bs) {
         bs = sc;
         best = q;
@@ -419,10 +419,10 @@ static void tickBees() {
     } else if (st == SEEK) {
       const int32_t j = btg[b];
       const int32_t d = steer(b, CX[j] << 8, CY[j] << 8, 900);
-      forward(b, d > 2 ? 28 : 12);
+      forward(b, d > 2 ? 40 : 14);
       if (d < 3) {
         bst[b] = LAY;
-        btm[b] = 24;
+        btm[b] = 16;
       } else if (btm[b] <= 0 || K[j] != EMPTY) {
         bst[b] = WALK;
         btm[b] = 30;
@@ -796,19 +796,45 @@ static void drawBee(int32_t b) {
   const int32_t ld = bld[b];
   for (int32_t y = y0 < TOP - 2 ? TOP - 2 : y0; y <= y1 && y < H; y++) {
     const int32_t ry = (y << 4) + 8 - (y_ >> 4);
-    const int32_t xs = x0 < 0 ? 0 : x0;
+    int32_t xs = x0 < 0 ? 0 : x0, xe = x1 < W - 1 ? x1 : W - 1;
+    const int32_t pa = aLo * 16384 - ry * sn, pb = 97 * 16384 - ry * sn;
+    const int32_t qa = ry * c - 59 * 16384, qb = ry * c + 58 * 16384;
+    int32_t lo = -4096, hi = 4096;
+    if (c > 0) {
+      lo = pa / c;
+      hi = pb / c;
+    } else if (c < 0) {
+      lo = pb / c;
+      hi = pa / c;
+    } else if (pa > 0 || pb <= 0)
+      continue;
+    if (sn > 0) {
+      const int32_t l2 = qa / sn, h2 = qb / sn;
+      if (l2 > lo) lo = l2;
+      if (h2 < hi) hi = h2;
+    } else if (sn < 0) {
+      const int32_t l2 = qb / sn, h2 = qa / sn;
+      if (l2 > lo) lo = l2;
+      if (h2 < hi) hi = h2;
+    } else if (qa > 0 || qb < 0)
+      continue;
+    const int32_t bx4 = (x_ >> 4) - 8;
+    const int32_t xl = ((lo + bx4) >> 4) - 1, xh = ((hi + bx4) >> 4) + 1;
+    if (xl > xs) xs = xl;
+    if (xh < xe) xe = xh;
     const int32_t rx0 = (xs << 4) + 8 - (x_ >> 4);
     int32_t aq = rx0 * c + ry * sn, wq = ry * c - rx0 * sn;
     const int32_t da = c << 4, dw = -sn << 4;
-    for (int32_t x = xs; x <= x1 && x < W; x++, aq += da, wq += dw) {
+    for (int32_t x = xs; x <= xe; x++, aq += da, wq += dw) {
       const int32_t a = aq >> 14;
       const int32_t w = wq >> 14;
       if (a < aLo || a > 96 || w < -58 || w > 58) continue;
+      const int32_t aw = w < 0 ? -w : w;
+      const int32_t code = BT[((tq + ((a - BA0) >> 2)) << 4) + (aw >> 2)];
+      if (code == 0) continue;
       const int32_t p = (y * W + x) * 3;
       const int32_t r0 = FB[p], g0 = FB[p + 1], b0 = FB[p + 2];
       int32_t r = r0, g = g0, bl = b0, cov = 0;
-      const int32_t aw = w < 0 ? -w : w;
-      const int32_t code = BT[(tq + ((a - BA0) >> 2)) * BNW + (aw >> 2)];
       int32_t m = code & 3;
       if (m) {
         cov = m;
@@ -875,15 +901,15 @@ static void drawBee(int32_t b) {
 // changed: its kind, its light, how dark its wax is, or what it holds.
 static int32_t cellKey(int32_t i) {
   const int32_t k = K[i], a = A[i];
-  if (k == EMPTY) return 256 - ((a * 130) / CLEAN_T);
+  if (k == EMPTY) return (a * 16) / CLEAN_T;
   if (k == NECTAR) {
     const int32_t lv = a > FULL ? FULL : a;
     return ((lv >> 3) << 1) | (lv > 300 ? 1 : 0);
   }
-  if (k == HONEY) return R[i] | ((a > 6000 ? 30 : (a * 30) / 6000) << 9);
+  if (k == HONEY) return ((38 + R[i]) / 9) | ((a > 6000 ? 30 : (a * 30) / 6000) << 9);
   if (k == POLLEN) return ((a > PFULL ? PFULL : a) >> 3) | (P[i] << 7);
   if (k == LARVA) return (a * 5) / LARVA_T;
-  if (k == BROOD) return R[i];
+  if (k == BROOD) return (38 + R[i]) / 9;
   if (k == HATCH) return (a * 6) / HATCH_T;
   return 0;
 }
@@ -912,7 +938,7 @@ static void paintCell(int32_t i, int32_t L) {
           g = fg;
           b = fb;
           if (A[i] > 0) {
-            const int32_t m = 256 - ((A[i] * 130) / CLEAN_T);
+            const int32_t m = 256 - (((A[i] * 16) / CLEAN_T) << 3);
             r = (r * m) >> 8;
             g = (g * m) >> 8;
             b = (b * m) >> 8;
@@ -1017,7 +1043,7 @@ void draw() {
   }
   for (int32_t i = 0; i < NCELL; i++) {
     const int32_t x = CX[i], y = CY[i];
-    const int32_t L = sun + ((sinQ(x * 610 + y * 230 + c1) * 26) >> 14) + ((sinQ(x * 380 - y * 410 + c2) * 18) >> 14);
+    const int32_t L = (sun + ((sinQ(x * 610 + y * 230 + c1) * 26) >> 14) + ((sinQ(x * 380 - y * 410 + c2) * 18) >> 14)) & ~3;
     const int32_t k1 = K[i] | (L << 3) | (D[i] << 13), k2 = cellKey(i);
     if (k1 != KEY1[i] || k2 != KEY2[i]) {
       KEY1[i] = k1;
