@@ -71,7 +71,7 @@ constexpr int32_t COUNT[5] = {4, 6, 8, 12, 16};
 constexpr int32_t REL = 24 << 24;
 constexpr int32_t SWN = 150;
 constexpr int32_t EMPTY = -32768;
-constexpr int32_t ACROSS[4] = {256, 236, 204, 150};
+constexpr int32_t ACROSS[4] = {256, 240, 190, 80};
 
 constexpr int32_t COL[16][3] = {
     {236, 30, 46},  {255, 192, 30},  {255, 110, 20}, {255, 120, 170}, {200, 24, 100}, {255, 224, 140},
@@ -615,7 +615,7 @@ void draw() {
         const int32_t v = TEX[ty * NA + ai];
         if (v) {
           const int32_t* cc = COL[(v & 31) - 1];
-          const int32_t e = (ACROSS[(v >> 5) & 3] * ((v & 128) ? 150 : 256)) >> 8, k = (sh * e) >> 8;
+          const int32_t e = (ACROSS[(v >> 5) & 3] * ((v & 128) ? 110 : 256)) >> 8, k = (sh * e) >> 8;
           r = (cc[0] * k) >> 8;
           g = (cc[1] * k) >> 8;
           b = (cc[2] * k) >> 8;

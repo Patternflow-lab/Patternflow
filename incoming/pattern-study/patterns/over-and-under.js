@@ -447,7 +447,7 @@ export function update(dt, input, params) {
 
 const EMPTY = -32768;
 // a ribbon on the sleeve is rounded a little: bright down its middle, darker to its edges
-const ACROSS = [256, 236, 204, 150];
+const ACROSS = [256, 240, 190, 80];
 const ZB = new Int16Array(W * H);
 const FB = new Uint8Array(W * H * 3);
 const AL = new Uint8Array(W * H); // how much of an LED a ribbon's edge covers, 0 for all of it
@@ -615,7 +615,7 @@ export function draw(display, params) {
       if (ty >= TOP && ty < wr) {
         const v = s.tex[ty * NA + ai];
         if (v) {
-          const cc = COL[(v & 31) - 1], e = ACROSS[(v >> 5) & 3] * (v & 128 ? 150 : 256) >> 8, k = (sh * e) >> 8;
+          const cc = COL[(v & 31) - 1], e = ACROSS[(v >> 5) & 3] * (v & 128 ? 110 : 256) >> 8, k = (sh * e) >> 8;
           r = (cc[0] * k) >> 8;
           g = (cc[1] * k) >> 8;
           b = (cc[2] * k) >> 8;
