@@ -140,7 +140,7 @@ function newState() {
     // the facets at the present cut
     ccv: 9999, NX: new Int32Array(NS), NY: new Int32Array(NS), NZ: new Int32Array(NS), NW: new Int32Array(NS),
     // the room: each LED's colour and how much sky reaches it
-    ALB: null, AMB: null,
+    ALB: null, BASE: null, GLS: null,
     TC: new Int32Array(W), PC: new Int32Array(W), TR: new Int32Array(H), PR: new Int32Array(H),
     DX: new Int32Array(W), DZ: new Int32Array(W), DY: new Int32Array(H),
     FB: new Uint8Array(W * H * 3),
@@ -190,7 +190,7 @@ function buildRoom(s) {
     if (dy < 0) { s.TR[y] = ((YF << 12) / dy) | 0; s.PR[y] = 0; }
     else { s.TR[y] = ((YC << 12) / dy) | 0; s.PR[y] = 1; }
   }
-  const ALB = new Uint8Array(W * H * 3), AMB = new Uint8Array(W * H);
+  const ALB = new Uint8Array(W * H * 3), BASE = new Uint8Array(W * H * 3), GLS = new Uint8Array(W * H);
   const wx = XL, wy = (WY0 + WY1) >> 1, wz = (WZ0 + WZ1) >> 1;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -246,11 +246,37 @@ function buildRoom(s) {
       if (p !== 4) e = Math.min(e, ZB - pz);
       if (e < 400) a = (a * (160 + ((e * 96) / 400 | 0))) >> 8;
       if (p === 2) a += 16;
-      AMB[i] = a > 255 ? 255 : a < 0 ? 0 : a;
+      if (a > 255) a = 255;
+      if (a < 0) a = 0;
+      BASE[i * 3] = (r * a) >> 8;
+      BASE[i * 3 + 1] = (g * a) >> 8;
+      BASE[i * 3 + 2] = (b * a) >> 8;
+      if (p === 2 && pz > WZ0 && pz < WZ1 && py > WY0 && py < WY1) {
+        // the glass: sky, paler low down, and the cross of the bars, softened
+        // over the width an LED covers on the slanting wall
+        const k = ((py - WY0) << 8) / (WY1 - WY0) | 0;
+        let gr = 230 - ((k * 90) >> 8), gg = 236 - ((k * 50) >> 8), gb = 246;
+        let mz = pz - WZM, my = py - WYM;
+        if (mz < 0) mz = -mz;
+        if (my < 0) my = -my;
+        let m = mz < my ? mz : my;
+        m -= MUN - 40;
+        if (m < 80) {
+          const k2 = m <= 0 ? 186 : 186 - ((m * 186) / 80 | 0);
+          gr = (gr * (256 - k2)) >> 8;
+          gg = (gg * (256 - k2)) >> 8;
+          gb = (gb * (250 - k2)) >> 8;
+        }
+        BASE[i * 3] = gr;
+        BASE[i * 3 + 1] = gg;
+        BASE[i * 3 + 2] = gb;
+        GLS[i] = 1;
+      }
     }
   }
   s.ALB = ALB;
-  s.AMB = AMB;
+  s.BASE = BASE;
+  s.GLS = GLS;
 }
 
 // the facets at cut cv, -256..256
@@ -480,7 +506,7 @@ function band(FB, ax, ay, bx, by, s0, s1, hw, I, capA, capB, tr, tg, tb) {
     ux = ((ddx << 12) / L) | 0;
     uy = ((ddy << 12) / L) | 0;
   } else L = 4;
-  if (L > 224) return;
+  if (L > 320) return;
   const x0 = ((ax < bx ? ax : bx) - hw - 16) >> 4, x1 = ((ax > bx ? ax : bx) + hw + 16) >> 4;
   const y0 = ((ay < by ? ay : by) - hw - 16) >> 4, y1 = ((ay > by ? ay : by) + hw + 16) >> 4;
   if (x1 < 0 || y1 < 0 || x0 >= W || y0 >= H) return;
@@ -521,86 +547,118 @@ function band(FB, ax, ay, bx, by, s0, s1, hw, I, capA, capB, tr, tg, tb) {
 // three points of one rainbow on the walls, red, middle, violet
 const RB = new Int32Array(12);
 
+// Where on the picture the patch of sun can fall on the floor, the right wall
+// and the back wall: the window's corners carried along the sun's line to
+// each, and a box round them. Only the LEDs in a box are tried for sun.
+const PB = new Int32Array(12);
+function patchBox(Sx, Sy, Sz) {
+  for (let w = 0; w < 3; w++) {
+    let x0 = 9999, x1 = -9999, y0 = 9999, y1 = -9999, all = 0;
+    const d = w === 0 ? -Sy : w === 1 ? Sx : Sz;
+    if (d > 0) {
+      for (let c = 0; c < 4; c++) {
+        const cy = c & 1 ? WY1 + 32 : WY0 - 32, cz = c & 2 ? WZ1 + 32 : WZ0 - 32;
+        let px, py, pz;
+        if (w === 0) {
+          const u = YF - cy;
+          px = XL + ((u * Sx) / Sy | 0);
+          py = YF;
+          pz = cz + ((u * Sz) / Sy | 0);
+        } else if (w === 1) {
+          const u = XR - XL;
+          px = XR;
+          py = cy + ((u * Sy) / Sx | 0);
+          pz = cz + ((u * Sz) / Sx | 0);
+        } else {
+          const u = ZB - cz;
+          px = XL + ((u * Sx) / Sz | 0);
+          py = cy + ((u * Sy) / Sz | 0);
+          pz = ZB;
+        }
+        if (px > 16000 || px < -16000 || py > 16000 || py < -16000 || pz > 16000 || !proj(px, py, pz)) {
+          all = 1;
+          break;
+        }
+        const qx = PRJ.x >> 4, qy = PRJ.y >> 4;
+        if (qx < x0) x0 = qx;
+        if (qx > x1) x1 = qx;
+        if (qy < y0) y0 = qy;
+        if (qy > y1) y1 = qy;
+      }
+      if (all) { x0 = 0; x1 = W - 1; y0 = 0; y1 = H - 1; }
+      else { x0--; x1++; y0--; y1++; }
+    }
+    PB[w * 4] = x0;
+    PB[w * 4 + 1] = x1;
+    PB[w * 4 + 2] = y0;
+    PB[w * 4 + 3] = y1;
+  }
+}
+
 export function draw(display, params) {
   const s = params.st;
-  const FB = s.FB, ALB = s.ALB, AMB = s.AMB;
+  const FB = s.FB, ALB = s.ALB, BASE = s.BASE, GLS = s.GLS;
   sun(s, SUN);
   const Sx = SUN.x, Sy = SUN.y, Sz = SUN.z;
   const KY = ((-Sy << 12) / Sx) | 0, KZ = ((Sz << 12) / Sx) | 0;
   const cl = s.cl;
+  // the room in the light from the sky, and the sky in the glass
   const bounce = 256 + ((cl * 80) >> 8);
-  // the sun's colour on a surface, by how square it meets it
-  const sr = (SUN.r * cl) >> 8, sg = (SUN.g * cl) >> 8, sb = (SUN.b * cl) >> 8;
-  const incF = -Sy, incB = Sz > 0 ? Sz : 0, incR = Sx;
-  // the sky in the glass
   const sky = 120 + ((cl * 120) >> 8);
-  for (let y = 0; y < H; y++) {
-    const tr = s.TR[y], pr = s.PR[y], dy = s.DY[y];
-    for (let x = 0; x < W; x++) {
-      const tc = s.TC[x];
-      const t = tc <= tr ? tc : tr, p = tc <= tr ? s.PC[x] : pr;
-      const px = (t * s.DX[x]) >> 12, py = (t * dy) >> 12, pz = (t * s.DZ[x]) >> 12;
-      const i = y * W + x;
-      let r, g, b;
-      if (p === 2 && pz > WZ0 && pz < WZ1 && py > WY0 && py < WY1) {
-        // the glass: sky, paler low down, and the cross of the bars
-        const k = ((py - WY0) << 8) / (WY1 - WY0) | 0;
-        r = (sky * (230 - ((k * 90) >> 8))) >> 8;
-        g = (sky * (236 - ((k * 50) >> 8))) >> 8;
-        b = (sky * 246) >> 8;
-        // the bars, softened over the width an LED covers on the slanting wall
-        let mz = pz - WZM, my = py - WYM;
+  for (let i = 0; i < W * H; i++) {
+    const f = GLS[i] ? sky : bounce;
+    const r = (BASE[i * 3] * f) >> 8, g = (BASE[i * 3 + 1] * f) >> 8, b = (BASE[i * 3 + 2] * f) >> 8;
+    FB[i * 3] = r > 255 ? 255 : r;
+    FB[i * 3 + 1] = g > 255 ? 255 : g;
+    FB[i * 3 + 2] = b > 255 ? 255 : b;
+  }
+  // the patch of sun on the floor, the right wall and the back wall, by how
+  // square the sun meets each, with the cross of the bars in it
+  const sr = (SUN.r * cl) >> 8, sg = (SUN.g * cl) >> 8, sb = (SUN.b * cl) >> 8;
+  patchBox(Sx, Sy, Sz);
+  for (let w = 0; w < 3; w++) {
+    const pw = w === 0 ? 0 : w === 1 ? 3 : 4;
+    const inc = w === 0 ? -Sy : w === 1 ? Sx : Sz;
+    if (inc <= 0) continue;
+    const xa = PB[w * 4] < 0 ? 0 : PB[w * 4], xb = PB[w * 4 + 1] >= W ? W - 1 : PB[w * 4 + 1];
+    const ya = PB[w * 4 + 2] < 0 ? 0 : PB[w * 4 + 2], yb = PB[w * 4 + 3] >= H ? H - 1 : PB[w * 4 + 3];
+    for (let y = ya; y <= yb; y++) {
+      const tr = s.TR[y], pr = s.PR[y], dy = s.DY[y];
+      for (let x = xa; x <= xb; x++) {
+        const tc = s.TC[x];
+        const t = tc <= tr ? tc : tr, p = tc <= tr ? s.PC[x] : pr;
+        if (p !== pw) continue;
+        const px = (t * s.DX[x]) >> 12, py = (t * dy) >> 12, pz = (t * s.DZ[x]) >> 12;
+        const dxp = px - XL;
+        const wy = py + ((KY * dxp) >> 12), wz = pz - ((KZ * dxp) >> 12);
+        let e = wz - WZ0;
+        if (WZ1 - wz < e) e = WZ1 - wz;
+        if (wy - WY0 < e) e = wy - WY0;
+        if (WY1 - wy < e) e = WY1 - wy;
+        let mz = wz - WZM, my = wy - WYM;
         if (mz < 0) mz = -mz;
         if (my < 0) my = -my;
-        let m = mz < my ? mz : my;
-        m -= MUN - 40;
-        if (m < 80) {
-          const k2 = m <= 0 ? 186 : 186 - ((m * 186) / 80 | 0);
-          r = (r * (256 - k2)) >> 8;
-          g = (g * (256 - k2)) >> 8;
-          b = (b * (250 - k2)) >> 8;
-        }
-      } else {
-        let li = (AMB[i] * bounce) >> 8;
-        let lr = li, lg = li, lb = li;
-        if (p === 0 || p === 3 || p === 4) {
-          const inc = p === 0 ? incF : p === 3 ? incR : incB;
-          if (inc > 0) {
-            const dxp = px - XL;
-            const wy = py + ((KY * dxp) >> 12), wz = pz - ((KZ * dxp) >> 12);
-            let e = wz - WZ0;
-            if (WZ1 - wz < e) e = WZ1 - wz;
-            if (wy - WY0 < e) e = wy - WY0;
-            if (WY1 - wy < e) e = WY1 - wy;
-            let mz = wz - WZM, my = wy - WYM;
-            if (mz < 0) mz = -mz;
-            if (my < 0) my = -my;
-            const m = (mz < my ? mz : my) - MUN;
-            if (m < e) e = m;
-            e += 16;
-            if (e > 0) {
-              const lit = e >= 32 ? 256 : e << 3;
-              const k = (((lit * inc) >> 14) * 400) >> 8;
-              lr += (k * sr) >> 8;
-              lg += (k * sg) >> 8;
-              lb += (k * sb) >> 8;
-            }
-          }
-        }
-        r = (ALB[i * 3] * lr) >> 8;
-        g = (ALB[i * 3 + 1] * lg) >> 8;
-        b = (ALB[i * 3 + 2] * lb) >> 8;
+        const m = (mz < my ? mz : my) - MUN;
+        if (m < e) e = m;
+        e += 16;
+        if (e <= 0) continue;
+        const lit = e >= 32 ? 256 : e << 3;
+        const k = (((lit * inc) >> 14) * 400) >> 8;
+        const i = (y * W + x) * 3;
+        const r = FB[i] + ((ALB[i] * ((k * sr) >> 8)) >> 8);
+        const g = FB[i + 1] + ((ALB[i + 1] * ((k * sg) >> 8)) >> 8);
+        const b = FB[i + 2] + ((ALB[i + 2] * ((k * sb) >> 8)) >> 8);
+        FB[i] = r > 255 ? 255 : r;
+        FB[i + 1] = g > 255 ? 255 : g;
+        FB[i + 2] = b > 255 ? 255 : b;
       }
-      FB[i * 3] = r > 255 ? 255 : r;
-      FB[i * 3 + 1] = g > 255 ? 255 : g;
-      FB[i * 3 + 2] = b > 255 ? 255 : b;
     }
   }
 
   // the rainbows
   if (s.ccv !== s.cv) facets(s);
   const cv = s.cv;
-  const disp = at3([728, 1274, 2185], cv);
+  const disp = at3([1092, 1911, 3277], cv);
   const wide = at3([256, 256, 384], cv);
   const n = s.n;
   const GL = [0, 0, 0, 0, 0, 0];
@@ -670,11 +728,11 @@ export function draw(display, params) {
         let inc = pl < 2 ? dy : pl < 4 ? dx : dz;
         if (inc < 0) inc = -inc;
         const dm = HIT.t >> 6;
-        RB[q * 4 + 2] = (((I * inc) >> 14) * 240) / (64 + dm) | 0;
+        RB[q * 4 + 2] = (((I * inc) >> 14) * 280) / (64 + dm) | 0;
         // its width grows with the distance
-        let hw = ((F * 8 * (40 + (HIT.t >> 4))) / PRJ.z) | 0;
+        let hw = ((F * 8 * (56 + (HIT.t >> 4))) / PRJ.z) | 0;
         hw = (hw * wide) >> 8;
-        RB[q * 4 + 3] = hw < 22 ? 22 : hw > 56 ? 56 : hw;
+        RB[q * 4 + 3] = hw < 26 ? 26 : hw > 64 ? 64 : hw;
         ok++;
       }
       if (ok < 3) continue;

@@ -89,7 +89,7 @@ constexpr int32_t K_SA[3] = {2400, 7800, 12500};
 constexpr int32_t K_WM[3] = {6, 40, 640};
 constexpr int32_t K_GU0[3] = {900, 240, 120};
 constexpr int32_t K_GU1[3] = {1800, 480, 240};
-constexpr int32_t K_DISP[3] = {728, 1274, 2185};
+constexpr int32_t K_DISP[3] = {1092, 1911, 3277};
 constexpr int32_t K_WIDE[3] = {256, 256, 384};
 
 // knobs, opening where the Lab opens them
@@ -104,7 +104,8 @@ static int32_t SPR[64], SPG[64], SPB[64];
 static int32_t CYAW = 0, SYAW = 0;
 static uint8_t* FB = nullptr;   // the picture, from PFMem
 static uint8_t* ALB = nullptr;  // each LED's wall colour, from PFMem
-static uint8_t* AMB = nullptr;  // how much sky reaches it, from PFMem
+static uint8_t* BASE = nullptr; // and in the light from the sky, from PFMem
+static uint8_t GLS[W * H / 8];   // the LEDs that see the glass
 
 static int init = 0;
 static int32_t accu = 0;
@@ -304,7 +305,30 @@ static void buildRoom() {
       if (p != 4) e = imin(e, ZB - pz);
       if (e < 400) a = (a * (160 + (e * 96) / 400)) >> 8;
       if (p == 2) a += 16;
-      AMB[i] = (uint8_t)(a > 255 ? 255 : a < 0 ? 0 : a);
+      if (a > 255) a = 255;
+      if (a < 0) a = 0;
+      BASE[i * 3] = (uint8_t)((r * a) >> 8);
+      BASE[i * 3 + 1] = (uint8_t)((g * a) >> 8);
+      BASE[i * 3 + 2] = (uint8_t)((b * a) >> 8);
+      if (p == 2 && pz > WZ0 && pz < WZ1 && py > WY0 && py < WY1) {
+        const int32_t k = ((py - WY0) << 8) / (WY1 - WY0);
+        int32_t gr = 230 - ((k * 90) >> 8), gg = 236 - ((k * 50) >> 8), gb = 246;
+        int32_t mz = pz - WZM, my = py - WYM;
+        if (mz < 0) mz = -mz;
+        if (my < 0) my = -my;
+        int32_t m = mz < my ? mz : my;
+        m -= MUN - 40;
+        if (m < 80) {
+          const int32_t k2 = m <= 0 ? 186 : 186 - (m * 186) / 80;
+          gr = (gr * (256 - k2)) >> 8;
+          gg = (gg * (256 - k2)) >> 8;
+          gb = (gb * (250 - k2)) >> 8;
+        }
+        BASE[i * 3] = (uint8_t)gr;
+        BASE[i * 3 + 1] = (uint8_t)gg;
+        BASE[i * 3 + 2] = (uint8_t)gb;
+        GLS[i >> 3] |= (uint8_t)(1 << (i & 7));
+      }
     }
   }
 }
@@ -429,8 +453,8 @@ void setup() {
   tables();
   if (!FB) FB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (!ALB) ALB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
-  if (!AMB) AMB = (uint8_t*)PFMem::alloc((size_t)W * H);
-  if (FB && ALB && AMB) buildRoom();
+  if (!BASE) BASE = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (FB && ALB && BASE) buildRoom();
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -443,7 +467,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &crystalsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &twistK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &hourK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!FB || !ALB || !AMB) return;
+  if (!FB || !ALB || !BASE) return;
   cv = knob256(cutK, -256, 256);
   int32_t nk = (knob256(crystalsK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
@@ -563,7 +587,7 @@ static void band(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t s0, int
     uy = (ddy * 4096) / L;
   } else
     L = 4;
-  if (L > 224) return;
+  if (L > 320) return;
   const int32_t x0 = ((ax < bx ? ax : bx) - hw - 16) >> 4, x1 = ((ax > bx ? ax : bx) + hw + 16) >> 4;
   const int32_t y0 = ((ay < by ? ay : by) - hw - 16) >> 4, y1 = ((ay > by ? ay : by) + hw + 16) >> 4;
   if (x1 < 0 || y1 < 0 || x0 >= W || y0 >= H) return;
@@ -599,9 +623,66 @@ static void band(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t s0, int
   }
 }
 
+// Where on the picture the patch of sun can fall on the floor, the right wall
+// and the back wall: the window's corners carried along the sun's line to
+// each, and a box round them. Only the LEDs in a box are tried for sun.
+static int32_t PB[12];
+static void patchBox(int32_t Sx, int32_t Sy, int32_t Sz) {
+  for (int w = 0; w < 3; w++) {
+    int32_t x0 = 9999, x1 = -9999, y0 = 9999, y1 = -9999, all = 0;
+    const int32_t d = w == 0 ? -Sy : w == 1 ? Sx : Sz;
+    if (d > 0) {
+      for (int c = 0; c < 4; c++) {
+        const int32_t cy = (c & 1) ? WY1 + 32 : WY0 - 32, cz = (c & 2) ? WZ1 + 32 : WZ0 - 32;
+        int32_t px, py, pz;
+        if (w == 0) {
+          const int32_t u = YF - cy;
+          px = XL + (u * Sx) / Sy;
+          py = YF;
+          pz = cz + (u * Sz) / Sy;
+        } else if (w == 1) {
+          const int32_t u = XR - XL;
+          px = XR;
+          py = cy + (u * Sy) / Sx;
+          pz = cz + (u * Sz) / Sx;
+        } else {
+          const int32_t u = ZB - cz;
+          px = XL + (u * Sx) / Sz;
+          py = cy + (u * Sy) / Sz;
+          pz = ZB;
+        }
+        if (px > 16000 || px < -16000 || py > 16000 || py < -16000 || pz > 16000 || !proj(px, py, pz)) {
+          all = 1;
+          break;
+        }
+        const int32_t qx = prjX >> 4, qy = prjY >> 4;
+        if (qx < x0) x0 = qx;
+        if (qx > x1) x1 = qx;
+        if (qy < y0) y0 = qy;
+        if (qy > y1) y1 = qy;
+      }
+      if (all) {
+        x0 = 0;
+        x1 = W - 1;
+        y0 = 0;
+        y1 = H - 1;
+      } else {
+        x0--;
+        x1++;
+        y0--;
+        y1++;
+      }
+    }
+    PB[w * 4] = x0;
+    PB[w * 4 + 1] = x1;
+    PB[w * 4 + 2] = y0;
+    PB[w * 4 + 3] = y1;
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!init || !FB || !ALB || !AMB) {
+  if (!init || !FB || !ALB || !BASE) {
     for (int y = 0; y < FRAME_H; y++)
       for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
     PFCanvas::present();
@@ -611,67 +692,48 @@ void draw() {
   const int32_t Sx = sunX, Sy = sunY, Sz = sunZ;
   const int32_t KY = (-Sy * 4096) / Sx, KZ = (Sz * 4096) / Sx;
   const int32_t bounce = 256 + ((cl * 80) >> 8);
-  const int32_t sr = (sunR * cl) >> 8, sg = (sunG * cl) >> 8, sb = (sunB * cl) >> 8;
-  const int32_t incF = -Sy, incB = Sz > 0 ? Sz : 0, incR = Sx;
   const int32_t sky = 120 + ((cl * 120) >> 8);
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t tr = TR[y], pr = PR[y], dy = DY[y];
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t tc = TC[x];
-      const int32_t t = tc <= tr ? tc : tr, p = tc <= tr ? PC[x] : pr;
-      const int32_t px = (t * DX[x]) >> 12, py = (t * dy) >> 12, pz = (t * DZ[x]) >> 12;
-      const int32_t i = y * W + x;
-      int32_t r, g, b;
-      if (p == 2 && pz > WZ0 && pz < WZ1 && py > WY0 && py < WY1) {
-        const int32_t k = ((py - WY0) << 8) / (WY1 - WY0);
-        r = (sky * (230 - ((k * 90) >> 8))) >> 8;
-        g = (sky * (236 - ((k * 50) >> 8))) >> 8;
-        b = (sky * 246) >> 8;
-        int32_t mz = pz - WZM, my = py - WYM;
+  for (int32_t i = 0; i < W * H; i++) {
+    const int32_t f = (GLS[i >> 3] >> (i & 7)) & 1 ? sky : bounce;
+    FB[i * 3] = sat((BASE[i * 3] * f) >> 8);
+    FB[i * 3 + 1] = sat((BASE[i * 3 + 1] * f) >> 8);
+    FB[i * 3 + 2] = sat((BASE[i * 3 + 2] * f) >> 8);
+  }
+  const int32_t sr = (sunR * cl) >> 8, sg = (sunG * cl) >> 8, sb = (sunB * cl) >> 8;
+  patchBox(Sx, Sy, Sz);
+  for (int w = 0; w < 3; w++) {
+    const int32_t pw = w == 0 ? 0 : w == 1 ? 3 : 4;
+    const int32_t inc = w == 0 ? -Sy : w == 1 ? Sx : Sz;
+    if (inc <= 0) continue;
+    const int32_t xa = PB[w * 4] < 0 ? 0 : PB[w * 4], xb = PB[w * 4 + 1] >= W ? W - 1 : PB[w * 4 + 1];
+    const int32_t ya = PB[w * 4 + 2] < 0 ? 0 : PB[w * 4 + 2], yb = PB[w * 4 + 3] >= H ? H - 1 : PB[w * 4 + 3];
+    for (int32_t y = ya; y <= yb; y++) {
+      const int32_t tr = TR[y], pr = PR[y], dy = DY[y];
+      for (int32_t x = xa; x <= xb; x++) {
+        const int32_t tc = TC[x];
+        const int32_t t = tc <= tr ? tc : tr, p = tc <= tr ? PC[x] : pr;
+        if (p != pw) continue;
+        const int32_t px = (t * DX[x]) >> 12, py = (t * dy) >> 12, pz = (t * DZ[x]) >> 12;
+        const int32_t dxp = px - XL;
+        const int32_t wy = py + ((KY * dxp) >> 12), wz = pz - ((KZ * dxp) >> 12);
+        int32_t e = wz - WZ0;
+        if (WZ1 - wz < e) e = WZ1 - wz;
+        if (wy - WY0 < e) e = wy - WY0;
+        if (WY1 - wy < e) e = WY1 - wy;
+        int32_t mz = wz - WZM, my = wy - WYM;
         if (mz < 0) mz = -mz;
         if (my < 0) my = -my;
-        int32_t m = mz < my ? mz : my;
-        m -= MUN - 40;
-        if (m < 80) {
-          const int32_t k2 = m <= 0 ? 186 : 186 - (m * 186) / 80;
-          r = (r * (256 - k2)) >> 8;
-          g = (g * (256 - k2)) >> 8;
-          b = (b * (250 - k2)) >> 8;
-        }
-      } else {
-        const int32_t li = (AMB[i] * bounce) >> 8;
-        int32_t lr = li, lg = li, lb = li;
-        if (p == 0 || p == 3 || p == 4) {
-          const int32_t inc = p == 0 ? incF : p == 3 ? incR : incB;
-          if (inc > 0) {
-            const int32_t dxp = px - XL;
-            const int32_t wy = py + ((KY * dxp) >> 12), wz = pz - ((KZ * dxp) >> 12);
-            int32_t e = wz - WZ0;
-            if (WZ1 - wz < e) e = WZ1 - wz;
-            if (wy - WY0 < e) e = wy - WY0;
-            if (WY1 - wy < e) e = WY1 - wy;
-            int32_t mz = wz - WZM, my = wy - WYM;
-            if (mz < 0) mz = -mz;
-            if (my < 0) my = -my;
-            const int32_t m = (mz < my ? mz : my) - MUN;
-            if (m < e) e = m;
-            e += 16;
-            if (e > 0) {
-              const int32_t lit = e >= 32 ? 256 : e << 3;
-              const int32_t k = (((lit * inc) >> 14) * 400) >> 8;
-              lr += (k * sr) >> 8;
-              lg += (k * sg) >> 8;
-              lb += (k * sb) >> 8;
-            }
-          }
-        }
-        r = (ALB[i * 3] * lr) >> 8;
-        g = (ALB[i * 3 + 1] * lg) >> 8;
-        b = (ALB[i * 3 + 2] * lb) >> 8;
+        const int32_t m = (mz < my ? mz : my) - MUN;
+        if (m < e) e = m;
+        e += 16;
+        if (e <= 0) continue;
+        const int32_t lit = e >= 32 ? 256 : e << 3;
+        const int32_t k = (((lit * inc) >> 14) * 400) >> 8;
+        const int32_t i = (y * W + x) * 3;
+        FB[i] = sat(FB[i] + ((ALB[i] * ((k * sr) >> 8)) >> 8));
+        FB[i + 1] = sat(FB[i + 1] + ((ALB[i + 1] * ((k * sg) >> 8)) >> 8));
+        FB[i + 2] = sat(FB[i + 2] + ((ALB[i + 2] * ((k * sb) >> 8)) >> 8));
       }
-      FB[i * 3] = sat(r);
-      FB[i * 3 + 1] = sat(g);
-      FB[i * 3 + 2] = sat(b);
     }
   }
 
@@ -748,10 +810,10 @@ void draw() {
         int32_t inc = pl < 2 ? dy : pl < 4 ? dx : dz;
         if (inc < 0) inc = -inc;
         const int32_t dm = hitT >> 6;
-        RB[q * 4 + 2] = ((((I * inc) >> 14) * 240) / (64 + dm));
-        int32_t hw = (F * 8 * (40 + (hitT >> 4))) / prjZ;
+        RB[q * 4 + 2] = ((((I * inc) >> 14) * 280) / (64 + dm));
+        int32_t hw = (F * 8 * (56 + (hitT >> 4))) / prjZ;
         hw = (hw * wide) >> 8;
-        RB[q * 4 + 3] = hw < 22 ? 22 : hw > 56 ? 56 : hw;
+        RB[q * 4 + 3] = hw < 26 ? 26 : hw > 64 ? 64 : hw;
         ok++;
       }
       if (ok < 3) continue;
