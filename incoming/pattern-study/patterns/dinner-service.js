@@ -38,13 +38,14 @@ const TICK = 16667; // 60 ticks a second
 const WARM = 1800; // thirty seconds before the first frame
 const NPX = 11; // canes at most
 const NS = 56; // shards kept on the boards
+const NB = 4; // billows in the curtain
 const PB = 92; // the stand's top row, where the canes stand
 const HZ = 99; // the curtain's last row behind the stand
 const FL = 103; // the boards' first row in front of the stand
 const GY1 = 76, GY2 = 82; // where the gloves grip a cane
 const SY = 70; // the follow spot's middle on the curtain
 const SPINK = 3277; // rim turn a tick at full spin, Q16 of a turn: three turns a second
-const OMC = 52429; // the spin below which a plate starts to tilt
+const OMC = 62000; // the spin below which a plate starts to tilt
 const SE = 5604, CE = 15396; // sine and cosine of the 20 degrees the stage is seen from above, Q14
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -117,6 +118,10 @@ for (let i = 0; i < 256; i++) {
   SPOTT[i] = (u * u) >> 8;
 }
 
+// a glow, brightest at the middle and fading all the way to its edge
+const SOFT = new Int32Array(256);
+for (let i = 0; i < 256; i++) SOFT[i] = ((255 - i) * (255 - i)) >> 8;
+
 // the curtain's folds by column, and the swag of the valance
 const FOLD = new Int32Array(W);
 const SWAG = new Int32Array(W);
@@ -169,12 +174,16 @@ function newState() {
   for (let i = 0; i < NPX; i++) P.push(newPlate());
   const S = [];
   for (let i = 0; i < NS; i++) S.push(newShard());
+  const B = [];
+  for (let i = 0; i < NB; i++) B.push({ x: 0, y: 0, r: 16, amp: 0, L: 1, a: 0, vx: 0 });
   return {
-    init: 0, acc: 0, rs: 1, n: 7, P, S, sh: 0,
+    init: 0, acc: 0, rs: 1, n: 7, P, S, B, sh: 0,
     pv: 0, nv: 2, cv: 0, sv: 0,
     px: 32 << 8, pvx: 0, tg: -1, pm: 0, pw: 0, sp: 0, st: 0, // the performer
-    sx: 32 << 8, // the follow spot
+    sx: 32 << 8, wx: 0, wy: 0, wtx: 0, wty: 0, wn: 0, // the follow spot, and how far off the performer its operator lets it drift
+    lf: 0, rf: 0, ltf: 0, rtf: 0, fn: 0, // the floods from the two wings, Q16, and where the board is taking them
     flx: 0, fly: 0, flt: 0, // the flash where a plate broke
+    fc: 0, // frames drawn
     BX: new Int32Array(NPX), TY: new Int32Array(NPX),
   };
 }
@@ -186,9 +195,9 @@ function layout(s) {
     s.BX[i] = n === 1 ? 32 << 8 : (6 << 8) + idiv(52 * 256 * i, n - 1);
     const h = hash(i * 31 + n);
     const odd = i & 1;
-    const tidy = odd ? 62 : 48;
+    const tidy = odd ? 68 : 58;
     const mixed = odd ? 38 + (h % 11) : 15 + ((h >>> 8) % 12);
-    const wild = odd ? 30 + ((h >>> 4) % 26) : 6 + ((h >>> 12) % 18);
+    const wild = odd ? 16 + ((h >>> 4) % 24) : 3 + ((h >>> 12) % 12);
     let t;
     if (cv <= 0) t = (mixed << 8) + (((tidy - mixed) * -cv) << 0);
     else t = (mixed << 8) + ((wild - mixed) * cv);
@@ -200,8 +209,13 @@ function layout(s) {
 const flexOf = (cv) => (cv <= 0 ? 1280 + ((896 * cv) >> 8) : 1280 + ((1536 * cv) >> 8));
 const springOf = (cv) => (cv <= 0 ? 22 - ((26 * cv) >> 8) : 22 - ((15 * cv) >> 8));
 // the Peril knob: spin lost a tick and the performer's top speed
-const decOf = (pv) => (pv <= 0 ? 42 + ((30 * pv) >> 8) : 42 + ((40 * pv) >> 8));
+const decOf = (pv) => (pv <= 0 ? 44 + ((30 * pv) >> 8) : 44 + ((40 * pv) >> 8));
 const runOf = (pv) => (pv <= 0 ? 160 + ((80 * pv) >> 8) : 160 + ((64 * pv) >> 8));
+// how far a plate leans for its tilt, Q16: the lean shows early and grows slower towards the fall
+function bend(tl) {
+  const u = tl > 65535 ? 65535 : tl;
+  return ((u >> 2) * ((131072 - u) >> 2)) >> 12;
+}
 
 function startPlate(s, i) {
   const p = s.P[i];
@@ -220,7 +234,7 @@ function startFall(s, i) {
   p.fy = s.TY[i] - 256;
   p.fvx = (cosQ(p.ph) * 70) >> 14;
   p.fvy = -36 - rndi(s, 24);
-  p.fl = (p.tl * 7282) >> 16;
+  p.fl = (bend(p.tl) * 7282) >> 16;
   p.flr = 900 + rndi(s, 900);
   p.ly = (FL + 2 + rndi(s, 20)) << 8;
 }
@@ -275,9 +289,22 @@ function pick(s) {
   s.pm = 0;
 }
 
-// where the performer's body stops for a cane: arms reach ten LEDs either side
+// where the performer stops for a cane: beside it, on the side they come from, so both hands reach it
 function standAt(x) {
   return x < 10 << 8 ? 10 << 8 : x > 54 << 8 ? 54 << 8 : x;
+}
+const besideOf = (s, i) => standAt(s.BX[i] + (s.px < s.BX[i] ? -(5 << 8) : 5 << 8));
+
+// a billow of the curtain in the draught from the wings: where, how wide, which way and how long
+function newBillow(s, b, first) {
+  b.x = (rndi(s, 80) - 8) << 8;
+  b.y = (14 + rndi(s, 72)) << 8;
+  b.r = 12 + rndi(s, 13);
+  b.amp = 50 + rndi(s, 60);
+  if (rndi(s, 2)) b.amp = -b.amp;
+  b.L = 720 + rndi(s, 1440);
+  b.a = first ? rndi(s, b.L) : 0;
+  b.vx = rndi(s, 9) - 4;
 }
 
 function tick(s) {
@@ -292,10 +319,10 @@ function tick(s) {
       if (p.om < 0) p.om = 0;
       p.ang = (p.ang + ((p.om * SPINK) >> 16)) & 65535;
       p.ph = (p.ph + 655 + (((65536 - p.om) * 3900) >> 16)) & 65535;
-      if (p.om < OMC) p.tl += ((OMC - p.om) * 888) >> 16;
+      if (p.om < OMC) p.tl += ((OMC - p.om) * 420) >> 16;
       else p.tl -= (p.tl >> 6) + 40;
       if (p.tl < 0) p.tl = 0;
-      const lean = (p.tl * flex) >> 16;
+      const lean = (bend(p.tl) * flex) >> 16;
       tx = (cosQ(p.ph) * lean) >> 14;
       tz = (sinQ(p.ph) * lean) >> 14;
       if (p.tl >= 65536) startFall(s, i);
@@ -323,7 +350,7 @@ function tick(s) {
   if (s.tg >= 0) {
     const p = s.P[s.tg];
     if (s.pm === 0) {
-      const tx = standAt(s.BX[s.tg]);
+      const tx = besideOf(s, s.tg);
       const run = runOf(s.pv);
       let want = (tx - s.px) >> 3;
       if (want > run) want = run;
@@ -360,6 +387,20 @@ function tick(s) {
     }
   }
   s.sx += (s.px - s.sx) >> 5;
+  if (--s.wn <= 0) {
+    s.wtx = (rndi(s, 15) - 7) << 8;
+    s.wty = (rndi(s, 13) - 6) << 8;
+    s.wn = 60 + rndi(s, 120);
+  }
+  s.wx += (s.wtx - s.wx) >> 6;
+  s.wy += (s.wty - s.wy) >> 6;
+  if (--s.fn <= 0) {
+    s.ltf = rndi(s, 65537);
+    s.rtf = rndi(s, 65537);
+    s.fn = 240 + rndi(s, 600);
+  }
+  s.lf += (s.ltf - s.lf) >> 7;
+  s.rf += (s.rtf - s.rf) >> 7;
   // the shards
   for (let k = 0; k < NS; k++) {
     const q = s.S[k];
@@ -387,6 +428,13 @@ function tick(s) {
     }
   }
   if (s.flt > 0) s.flt--;
+  // the curtain
+  for (let j = 0; j < NB; j++) {
+    const b = s.B[j];
+    b.a++;
+    b.x += b.vx;
+    if (b.a >= b.L) newBillow(s, b, 0);
+  }
 }
 
 export function update(dt, input, params) {
@@ -416,6 +464,7 @@ export function update(dt, input, params) {
       p.om = 30000 + rndi(s, 35000);
       p.tl = 0;
     }
+    for (let j = 0; j < NB; j++) newBillow(s, s.B[j], 1);
     s.px = standAt(s.BX[n >> 1]);
     s.sx = s.px;
     for (let t = 0; t < WARM; t++) tick(s);
@@ -448,24 +497,39 @@ const FB = new Uint8Array(W * H * 3);
 const LIT = new Int32Array(3); // the light at a point, per channel, Q8
 
 // the stage light for this frame, by the Spot knob: the wash, the spot's strength and size
-let LWI = 0, LSG = 0, LINV = 0, LSX = 0;
+let LWI = 0, LSG = 0, LINV = 0, LSX = 0, LSY = SY;
+// the wash and the two floods by column, worked out a frame at a time, Q8 per channel
+const COL = new Int32Array(W * 3);
+// how a flood from the left wing falls off across the stage
+const LFALL = new Int32Array(W);
+for (let x = 0; x < W; x++) LFALL[x] = idiv((63 - x) * (63 - x) * 256, 3969);
 function lightFrame(s) {
   const sv = s.sv;
-  LWI = sv <= 0 ? 92 - ((150 * sv) >> 8) : 92 - ((76 * sv) >> 8);
-  LSG = sv <= 0 ? 220 + ((220 * sv) >> 8) : 220 + ((35 * sv) >> 8);
+  LWI = sv <= 0 ? 140 - ((70 * sv) >> 8) : 140 - ((124 * sv) >> 8);
+  LSG = sv <= 0 ? 80 + ((80 * sv) >> 8) : 80 + ((180 * sv) >> 8);
   const rs = sv <= 0 ? 26 : 26 - ((13 * sv) >> 8);
   LINV = idiv(16777216, rs * rs * 256);
-  LSX = s.sx >> 4;
+  LSX = (s.sx + s.wx) >> 4;
+  LSY = SY + (s.wy >> 8);
+  const fg = sv <= 0 ? 150 : 150 - ((130 * sv) >> 8);
+  const lf = ((s.lf >> 8) * fg) >> 8, rf = ((s.rf >> 8) * fg) >> 8;
+  for (let x = 0; x < W; x++) {
+    const l = (lf * LFALL[x]) >> 8, r = (rf * LFALL[63 - x]) >> 8;
+    COL[x * 3] = (LWI * 236 + l * 255 + r * 110) >> 8;
+    COL[x * 3 + 1] = (LWI * 230 + l * 110 + r * 150) >> 8;
+    COL[x * 3 + 2] = (LWI * 250 + l * 150 + r * 255) >> 8;
+  }
 }
 // the stage light at (x, y): the wash and the follow spot, as a colour, into LIT
 function lightAt(x, y, floor) {
   const dx = (x << 4) - LSX;
-  const dy = floor ? (y - 114) * 44 : (y - SY) * 11;
+  const dy = floor ? (y - 114) * 44 : (y - LSY) * 11;
   const i = ((dx * dx + dy * dy) * LINV) >> 16;
   const sp = i < 256 ? (SPOTT[i] * LSG) >> 8 : 0;
-  LIT[0] = (LWI * 236 + sp * 255) >> 8;
-  LIT[1] = (LWI * 230 + sp * 222) >> 8;
-  LIT[2] = (LWI * 250 + sp * 176) >> 8;
+  const c = (x < 0 ? 0 : x > 63 ? 63 : x) * 3;
+  LIT[0] = COL[c] + ((sp * 255) >> 8);
+  LIT[1] = COL[c + 1] + ((sp * 222) >> 8);
+  LIT[2] = COL[c + 2] + ((sp * 176) >> 8);
 }
 
 function blend(x, y, r, g, b, a) {
@@ -544,17 +608,102 @@ for (let y = 0; y < H; y++) {
   }
 }
 
-function background() {
+// the billows over the curtain on a grid of 8 LEDs, worked out a frame at a time
+const GW = 9, GH = 14;
+const CF = new Int32Array(GW * GH);
+const RV = new Int32Array(GW);
+const BE = new Int32Array(NB), BI = new Int32Array(NB);
+function billows(s) {
+  for (let j = 0; j < NB; j++) {
+    const b = s.B[j];
+    BE[j] = (sinQ(idiv(b.a * 32768, b.L)) * b.amp) >> 14;
+    BI[j] = idiv(16777216, b.r * b.r * 256);
+  }
+  for (let gy = 0; gy < GH; gy++)
+    for (let gx = 0; gx < GW; gx++) {
+      let v = 0;
+      for (let j = 0; j < NB; j++) {
+        const b = s.B[j];
+        const dx = gx * 128 - (b.x >> 4), dy = (gy * 128 - (b.y >> 4)) >> 2;
+        const i = ((dx * dx + dy * dy) * BI[j]) >> 16;
+        if (i < 256) v += (BE[j] * SPOTT[i]) >> 8;
+      }
+      CF[gy * GW + gx] = v;
+    }
+}
+
+// the stage's colours this frame with the billows in them, and the same lit by the wash and the
+// floods alone: a quarter of the rows are worked out again each frame, all of them on the first
+const ALBF = new Uint8Array(W * H * 3);
+const BASE = new Uint8Array(W * H * 3);
+function background(s) {
+  const all = s.fc === 0, ph = s.fc & 3;
   for (let y = 0; y < H; y++) {
+    if (!all && (y & 3) !== ph) continue;
+    const gy = y >> 3, fy = y & 7;
+    if (y < HZ)
+      for (let gx = 0; gx < GW; gx++) {
+        const a = CF[gy * GW + gx];
+        RV[gx] = a + (((CF[(gy + 1) * GW + gx] - a) * fy) >> 3);
+      }
+    const top = y < 30 ? (30 - y) << 1 : 0;
     for (let x = 0; x < W; x++) {
-      lightAt(x, y, FLR[y] && !STAND(x, y) ? 1 : 0);
       const o = (y * W + x) * 3;
-      const r = (ALB[o] * LIT[0]) >> 8, g = (ALB[o + 1] * LIT[1]) >> 8, b = (ALB[o + 2] * LIT[2]) >> 8;
-      FB[o] = r > 255 ? 255 : r;
-      FB[o + 1] = g > 255 ? 255 : g;
-      FB[o + 2] = b > 255 ? 255 : b;
+      let ar = ALB[o], ag = ALB[o + 1], ab = ALB[o + 2];
+      if (y < HZ && y > SWAG[x] && !STAND(x, y)) {
+        // the velvet: a billow forward flattens its folds and catches more light, a hollow deepens them
+        const gx = x >> 3;
+        const bv = RV[gx] + (((RV[gx + 1] - RV[gx]) * (x & 7)) >> 3);
+        const f = FOLD[x] - top;
+        let v = 150 + (((f - 150) * (256 - bv)) >> 8) + (bv > 0 ? bv >> 1 : bv >> 2);
+        if (v < 0) v = 0;
+        if (v > 255) v = 255;
+        ar = (170 * v) >> 8;
+        ag = (30 * v) >> 8;
+        ab = (46 * v) >> 8;
+      }
+      ALBF[o] = ar;
+      ALBF[o + 1] = ag;
+      ALBF[o + 2] = ab;
+      const c = x * 3;
+      const r = (ar * COL[c]) >> 8, g = (ag * COL[c + 1]) >> 8, b = (ab * COL[c + 2]) >> 8;
+      BASE[o] = r > 255 ? 255 : r;
+      BASE[o + 1] = g > 255 ? 255 : g;
+      BASE[o + 2] = b > 255 ? 255 : b;
     }
   }
+  FB.set(BASE);
+  // the follow spot, over the rows it reaches
+  for (let y = 0; y < H; y++) {
+    const dyc = (y - LSY) * 11, dyf = (y - 114) * 44;
+    const dyc2 = dyc * dyc, dyf2 = dyf * dyf;
+    const floorRow = FLR[y];
+    if (((dyc2 * LINV) >> 16) >= 256 && (!floorRow || ((dyf2 * LINV) >> 16) >= 256)) continue;
+    if (floorRow && y < FL) {
+      for (let x = 0; x < W; x++) spotAt(x, y, STAND(x, y) ? dyc2 : dyf2);
+    } else {
+      // along a row of one kind the light falls off both ways from the spot's column
+      const dy2 = floorRow ? dyf2 : dyc2;
+      let xc = LSX >> 4;
+      xc = xc < 0 ? 0 : xc > 63 ? 63 : xc;
+      for (let x = xc; x >= 0 && spotAt(x, y, dy2); x--);
+      for (let x = xc + 1; x < W && spotAt(x, y, dy2); x++);
+    }
+  }
+}
+// one LED in the follow spot, false where the spot does not reach it
+function spotAt(x, y, dy2) {
+  const dx = (x << 4) - LSX;
+  const i = ((dx * dx + dy2) * LINV) >> 16;
+  if (i >= 256) return false;
+  const sp = (SPOTT[i] * LSG) >> 8;
+  const c = x * 3, o = (y * W + x) * 3;
+  const lr = COL[c] + ((sp * 255) >> 8), lg = COL[c + 1] + ((sp * 222) >> 8), lb = COL[c + 2] + ((sp * 176) >> 8);
+  const r = (ALBF[o] * lr) >> 8, g = (ALBF[o + 1] * lg) >> 8, b = (ALBF[o + 2] * lb) >> 8;
+  FB[o] = r > 255 ? 255 : r;
+  FB[o + 1] = g > 255 ? 255 : g;
+  FB[o + 2] = b > 255 ? 255 : b;
+  return true;
 }
 
 function canes(s) {
@@ -605,7 +754,10 @@ function plate(s, cx, cy, R, th, ph, ang, om) {
   const R2 = (R * R) >> 8;
   const inv = idiv(16777216, R2);
   const ri = (R >> 8) + 1;
-  const x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ri, y1 = (cy >> 8) + ri;
+  // the disc reaches no further up or down than R times the sum of its axes' heights
+  let ey = (((R >> 4) * ((c < 0 ? -c : c) + (d < 0 ? -d : d))) >> 18) + 2;
+  if (ey > ri) ey = ri;
+  const x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ey, y1 = (cy >> 8) + ey;
   for (let y = y0; y <= y1; y++) {
     if (y < 0 || y >= H) continue;
     for (let x = x0; x <= x1; x++) {
@@ -668,6 +820,46 @@ function plate(s, cx, cy, R, th, ph, ang, om) {
 
 const RADS = [2176, 2048, 1856, 1664, 1536];
 
+// each plate's glaze throws the light that falls on it back up onto the curtain above it: a
+// level plate holds its patch still, a tilting one swings it twice as far as it tilts
+function reflections(s) {
+  const R = RADS[s.nv];
+  const rx = (R * 6) >> 10, ry = (R * 4) >> 10; // the patch's half size, LEDs
+  const ix = idiv(65536, rx * rx), iy = idiv(65536, ry * ry);
+  for (let i = 0; i < s.n; i++) {
+    const p = s.P[i];
+    if (p.m !== 0) continue;
+    const px0 = s.BX[i] + p.cx, py0 = s.TY[i] - 256;
+    lightAt(px0 >> 8, py0 >> 8, 0);
+    const lr = (LIT[0] * 700) >> 8, lg = (LIT[1] * 700) >> 8, lb = (LIT[2] * 700) >> 8;
+    const th = (bend(p.tl) * 7282) >> 16;
+    const off = (th * 400) >> 8;
+    const cx = px0 + ((cosQ(p.ph) * off) >> 14);
+    const cy = py0 - (15 << 8) - ((sinQ(p.ph) * off) >> 14);
+    const x0 = (cx >> 8) - rx, x1 = (cx >> 8) + rx, y0 = (cy >> 8) - ry, y1 = (cy >> 8) + ry;
+    for (let y = y0; y <= y1; y++) {
+      if (y < 0 || y >= HZ) continue;
+      const dy = (y << 8) + 128 - cy;
+      const qy = (((dy >> 4) * (dy >> 4)) * iy) >> 8;
+      for (let x = x0; x <= x1; x++) {
+        if (x < 0 || x >= W || y <= SWAG[x] || STAND(x, y)) continue;
+        const dx = (x << 8) + 128 - cx;
+        const k = (qy + ((((dx >> 4) * (dx >> 4)) * ix) >> 8)) >> 8;
+        if (k >= 256) continue;
+        const f = SOFT[k];
+        const o = (y * W + x) * 3;
+        // the pile takes the colour of the cloth, and its tips a little of the light's own
+        const r = FB[o] + (((((ALB[o] * lr) >> 8) + (lr >> 4)) * f) >> 8);
+        const g = FB[o + 1] + (((((ALB[o + 1] * lg) >> 8) + (lg >> 4)) * f) >> 8);
+        const b = FB[o + 2] + (((((ALB[o + 2] * lb) >> 8) + (lb >> 4)) * f) >> 8);
+        FB[o] = r > 255 ? 255 : r;
+        FB[o + 1] = g > 255 ? 255 : g;
+        FB[o + 2] = b > 255 ? 255 : b;
+      }
+    }
+  }
+}
+
 function plates(s) {
   const R = RADS[s.nv];
   for (let i = 0; i < s.n; i++) {
@@ -675,7 +867,7 @@ function plates(s) {
     if (p.m === 0) {
       const cx = s.BX[i] + p.cx;
       const cy = s.TY[i] - 256 + ((p.cz * SE) >> 14);
-      plate(s, cx, cy, R, (p.tl * 7282) >> 16, p.ph, p.ang, p.om);
+      plate(s, cx, cy, R, (bend(p.tl) * 7282) >> 16, p.ph, p.ang, p.om);
     }
   }
   for (let i = 0; i < s.n; i++) {
@@ -709,9 +901,28 @@ function shards(s) {
   }
 }
 
-// the performer seen from behind: a top hat, the back of the head, a tailcoat, two arms, white gloves
+// the performer seen from behind: a top hat, the back of the head, a tailcoat with its tails, the
+// trousers below, two arms and white gloves
 const ROW = new Int32Array(W);
 const ARM = new Int32Array(12);
+// what of the body is at a row yy below the collar and a distance adx (Q8 LEDs) from its middle:
+// 0 nothing, 1 coat, 4 collar, 6 trousers
+function bodyAt(yy, adx) {
+  if (yy < 2) return adx < (yy ? 563 : 461) ? 4 : 0;
+  let hw;
+  if (yy < 5) hw = yy === 2 ? 1024 : yy === 3 ? 1536 : 1843;
+  else if (yy < 11) hw = 1946 - (yy - 5) * 43;
+  else if (yy < 17) hw = 1638 - (yy - 11) * 34;
+  else if (yy < 20) hw = 1434 + (yy - 17) * 34;
+  else if (yy < 31) {
+    // the tails part over the legs
+    hw = 1536 + (yy - 20) * 15;
+    const gap = 128 + (yy - 20) * 46;
+    if (adx < gap) return 6;
+    return adx < hw ? 1 : 0;
+  } else return adx >= 128 && adx < 768 ? 6 : 0;
+  return adx < hw ? 1 : 0;
+}
 function performer(s) {
   const bx = s.px;
   const run = s.pm === 0 && (s.pvx > 20 || s.pvx < -20);
@@ -731,15 +942,15 @@ function performer(s) {
   } else {
     const sw = run ? (sinQ(s.st) * 640) >> 14 : 0;
     g1x = bx - (8 << 8);
-    g1y = (97 << 8) + sw;
+    g1y = (104 << 8) + sw;
     g2x = bx + (8 << 8);
-    g2y = (97 << 8) - sw;
+    g2y = (104 << 8) - sw;
   }
   // each glove hangs from the shoulder on its side
   const lft = g1x < g2x;
   const lx = lft ? g1x : g2x, ly = lft ? g1y : g2y, rx = lft ? g2x : g1x, ry = lft ? g2y : g1y;
   for (let k = 0; k < 2; k++) {
-    const ax = bx + (k ? 7 << 8 : -(7 << 8)), ay = 96 << 8;
+    const ax = bx + (k ? 6 << 8 : -(6 << 8)), ay = 94 << 8;
     const vx = ((k ? rx : lx) - ax) >> 4, vy = ((k ? ry : ly) - ay) >> 4;
     let l2 = vx * vx + vy * vy;
     if (l2 < 1) l2 = 1;
@@ -753,11 +964,13 @@ function performer(s) {
   const xa = (bx >> 8) - 13, xb = (bx >> 8) + 13;
   for (let x = 0; x < W; x++) ROW[x] = 0;
   const hatTop = (hy >> 8) - 12, brim = (hy >> 8) - 5;
-  for (let y = 66; y < H; y++) {
+  // nothing of the figure is higher than the hat or a glove
+  const gtop = ((g1y < g2y ? g1y : g2y) >> 8) - 2;
+  for (let y = hatTop < gtop ? hatTop : gtop; y < H; y++) {
     for (let x = xa; x <= xb; x++) {
       if (x < 0 || x >= W) continue;
       const px = (x << 8) + 128, py = (y << 8) + 128;
-      // 0 none, 1 coat, 2 hat, 3 hair, 4 collar, 5 glove
+      // 0 none, 1 coat, 2 hat, 3 hair, 4 collar, 5 glove, 6 trousers
       let part = 0;
       const ox = px - bx;
       {
@@ -771,11 +984,7 @@ function performer(s) {
         const hx = ox >> 4, hh = (py - hy) >> 4;
         if (hx * hx * 4489 + hh * hh * 2916 < 13089924) part = 3;
       }
-      if (!part && y >= 90) {
-        const yy = y - 90;
-        const hw = yy < 3 ? 2 << 8 : yy < 9 ? (2 << 8) + (yy - 3) * 360 : 2672 - (yy - 9) * 5;
-        if (ox > -hw && ox < hw) part = yy < 2 ? 4 : 1;
-      }
+      if (!part && y >= 90) part = bodyAt(y - 90, ox < 0 ? -ox : ox);
       if (!part) {
         for (let k = 0; k < 2; k++) {
           const wx = (px - ARM[k * 6]) >> 4, wy = (py - ARM[k * 6 + 1]) >> 4;
@@ -803,6 +1012,10 @@ function performer(s) {
         r = 220;
         g = 218;
         b = 210;
+      } else if (part === 6) {
+        r = 34;
+        g = 32;
+        b = 40;
       } else if (!ROW[x]) {
         // the top edge catches the spot
         r = part === 3 ? 70 : 96;
@@ -834,7 +1047,10 @@ export function draw(display, params) {
     return;
   }
   lightFrame(s);
-  background();
+  billows(s);
+  background(s);
+  s.fc++;
+  reflections(s);
   canes(s);
   plates(s);
   shards(s);

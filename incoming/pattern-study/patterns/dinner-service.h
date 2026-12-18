@@ -35,13 +35,14 @@ constexpr int32_t TICK = 16667;
 constexpr int32_t WARM = 1800;
 constexpr int32_t NPX = 11;
 constexpr int32_t NS = 56;
+constexpr int32_t NB = 4;
 constexpr int32_t PB = 92;
 constexpr int32_t HZ = 99;
 constexpr int32_t FL = 103;
 constexpr int32_t GY1 = 76, GY2 = 82;
 constexpr int32_t SY = 70;
 constexpr int32_t SPINK = 3277;
-constexpr int32_t OMC = 52429;
+constexpr int32_t OMC = 62000;
 constexpr int32_t SE = 5604, CE = 15396;
 constexpr int32_t RADS[5] = {2176, 2048, 1856, 1664, 1536};
 
@@ -53,28 +54,42 @@ struct Plate {
 struct Shard {
   int32_t on, x, y, vx, vy, ry, k, n, mv;
 };
+struct Billow {
+  int32_t x, y, r, amp, L, a, vx;
+};
 
 static int16_t SN[4097];
 static int32_t ATN[257];
 static uint8_t MOT[16 * 256];
 static int32_t SPOTT[256];
+static int32_t SOFT[256];
+static int32_t LFALL[W];
 static int32_t FOLD[W], SWAG[W];
 static uint8_t FLR[H];
 static uint8_t* ALB = nullptr;
 static uint8_t* FB = nullptr;
+static uint8_t* ALBF = nullptr;
+static uint8_t* BASE = nullptr;
+static int32_t fc = 0;
 static bool tablesBuilt = false;
 
 static Plate P[NPX];
 static Shard S[NS];
+static Billow B[NB];
 static int32_t BX[NPX], TY[NPX];
 static int32_t init = 0, accu = 0, n = 7, sh = 0;
 static uint32_t rs = 1;
 static int32_t pv = 0, nv = 2, cv = 0, sv = 0;
 static int32_t px = 32 << 8, pvx = 0, tg = -1, pm = 0, pw = 0, sp = 0, st = 0;
-static int32_t sx = 32 << 8;
+static int32_t sx = 32 << 8, wx = 0, wy = 0, wtx = 0, wty = 0, wn = 0;
+static int32_t lf = 0, rf = 0, ltf = 0, rtf = 0, fn = 0;
 static int32_t flx = 0, fly = 0, flt = 0;
 static int32_t LIT[3];
-static int32_t LWI = 0, LSG = 0, LINV = 0, LSX = 0;
+static int32_t LWI = 0, LSG = 0, LINV = 0, LSX = 0, LSY = SY;
+static int32_t COL[W * 3];
+static int32_t CF[9 * 14];
+static int32_t RV[9];
+static int32_t BE[NB], BI[NB];
 static int32_t ROW[W];
 static int32_t ARM[12];
 
@@ -114,7 +129,9 @@ static void tables() {
   if (tablesBuilt) return;
   if (!ALB) ALB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (!FB) FB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
-  if (!ALB || !FB) return;
+  if (!ALBF) ALBF = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (!BASE) BASE = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (!ALB || !FB || !ALBF || !BASE) return;
   tablesBuilt = true;
   for (int32_t i = 0; i < 2048; i++) {
     const int64_t v = (int64_t)i * (2048 - i);
@@ -156,6 +173,8 @@ static void tables() {
     const int32_t u = 255 - t;
     SPOTT[i] = (u * u) >> 8;
   }
+  for (int32_t i = 0; i < 256; i++) SOFT[i] = ((255 - i) * (255 - i)) >> 8;
+  for (int32_t x = 0; x < W; x++) LFALL[x] = ((63 - x) * (63 - x) * 256) / 3969;
   for (int32_t x = 0; x < W; x++) {
     const int32_t f = sinQ(x * 2900) + (sinQ(x * 1130 + 9000) >> 1) + (sinQ(x * 6100 + 3000) >> 2);
     FOLD[x] = 150 + ((f * 105) >> 15);
@@ -232,9 +251,9 @@ static void layout() {
     BX[i] = n == 1 ? 32 << 8 : (6 << 8) + (52 * 256 * i) / (n - 1);
     const uint32_t h = hash((uint32_t)(i * 31 + n));
     const int32_t odd = i & 1;
-    const int32_t tidy = odd ? 62 : 48;
+    const int32_t tidy = odd ? 68 : 58;
     const int32_t mixed = odd ? 38 + (int32_t)(h % 11) : 15 + (int32_t)((h >> 8) % 12);
-    const int32_t wild = odd ? 30 + (int32_t)((h >> 4) % 26) : 6 + (int32_t)((h >> 12) % 18);
+    const int32_t wild = odd ? 16 + (int32_t)((h >> 4) % 24) : 3 + (int32_t)((h >> 12) % 12);
     int32_t t;
     if (cv <= 0)
       t = (mixed << 8) + (tidy - mixed) * -cv;
@@ -246,8 +265,12 @@ static void layout() {
 
 static inline int32_t flexOf(int32_t c) { return c <= 0 ? 1280 + ((896 * c) >> 8) : 1280 + ((1536 * c) >> 8); }
 static inline int32_t springOf(int32_t c) { return c <= 0 ? 22 - ((26 * c) >> 8) : 22 - ((15 * c) >> 8); }
-static inline int32_t decOf(int32_t p) { return p <= 0 ? 42 + ((30 * p) >> 8) : 42 + ((40 * p) >> 8); }
+static inline int32_t decOf(int32_t p) { return p <= 0 ? 44 + ((30 * p) >> 8) : 44 + ((40 * p) >> 8); }
 static inline int32_t runOf(int32_t p) { return p <= 0 ? 160 + ((80 * p) >> 8) : 160 + ((64 * p) >> 8); }
+static inline int32_t bend(int32_t tl) {
+  const int32_t u = tl > 65535 ? 65535 : tl;
+  return ((u >> 2) * ((131072 - u) >> 2)) >> 12;
+}
 
 static void startPlate(int32_t i) {
   Plate& p = P[i];
@@ -266,7 +289,7 @@ static void startFall(int32_t i) {
   p.fy = TY[i] - 256;
   p.fvx = (cosQ(p.ph) * 70) >> 14;
   p.fvy = -36 - rndi(24);
-  p.fl = (p.tl * 7282) >> 16;
+  p.fl = (bend(p.tl) * 7282) >> 16;
   p.flr = 900 + rndi(900);
   p.ly = (FL + 2 + rndi(20)) << 8;
 }
@@ -324,6 +347,18 @@ static void pick() {
 }
 
 static inline int32_t standX(int32_t x) { return x < 10 << 8 ? 10 << 8 : x > 54 << 8 ? 54 << 8 : x; }
+static inline int32_t besideOf(int32_t i) { return standX(BX[i] + (px < BX[i] ? -(5 << 8) : 5 << 8)); }
+
+static void newBillow(Billow& b, bool first) {
+  b.x = (rndi(80) - 8) << 8;
+  b.y = (14 + rndi(72)) << 8;
+  b.r = 12 + rndi(13);
+  b.amp = 50 + rndi(60);
+  if (rndi(2)) b.amp = -b.amp;
+  b.L = 720 + rndi(1440);
+  b.a = first ? rndi(b.L) : 0;
+  b.vx = rndi(9) - 4;
+}
 
 static void tick() {
   const int32_t flex = flexOf(cv), K = springOf(cv);
@@ -337,11 +372,11 @@ static void tick() {
       p.ang = (p.ang + ((p.om * SPINK) >> 16)) & 65535;
       p.ph = (p.ph + 655 + (((65536 - p.om) * 3900) >> 16)) & 65535;
       if (p.om < OMC)
-        p.tl += ((OMC - p.om) * 888) >> 16;
+        p.tl += ((OMC - p.om) * 420) >> 16;
       else
         p.tl -= (p.tl >> 6) + 40;
       if (p.tl < 0) p.tl = 0;
-      const int32_t lean = (p.tl * flex) >> 16;
+      const int32_t lean = (bend(p.tl) * flex) >> 16;
       tx = (cosQ(p.ph) * lean) >> 14;
       tz = (sinQ(p.ph) * lean) >> 14;
       if (p.tl >= 65536) startFall(i);
@@ -370,7 +405,7 @@ static void tick() {
   if (tg >= 0) {
     Plate& p = P[tg];
     if (pm == 0) {
-      const int32_t tx = standX(BX[tg]);
+      const int32_t tx = besideOf(tg);
       const int32_t run = runOf(pv);
       int32_t want = (tx - px) >> 3;
       if (want > run) want = run;
@@ -407,6 +442,20 @@ static void tick() {
     }
   }
   sx += (px - sx) >> 5;
+  if (--wn <= 0) {
+    wtx = (rndi(15) - 7) << 8;
+    wty = (rndi(13) - 6) << 8;
+    wn = 60 + rndi(120);
+  }
+  wx += (wtx - wx) >> 6;
+  wy += (wty - wy) >> 6;
+  if (--fn <= 0) {
+    ltf = rndi(65537);
+    rtf = rndi(65537);
+    fn = 240 + rndi(600);
+  }
+  lf += (ltf - lf) >> 7;
+  rf += (rtf - rf) >> 7;
   // the shards
   for (int32_t k = 0; k < NS; k++) {
     Shard& q = S[k];
@@ -434,6 +483,12 @@ static void tick() {
     }
   }
   if (flt > 0) flt--;
+  for (int32_t j = 0; j < NB; j++) {
+    Billow& b = B[j];
+    b.a++;
+    b.x += b.vx;
+    if (b.a >= b.L) newBillow(b, false);
+  }
 }
 
 static void reset() {
@@ -447,6 +502,7 @@ static void reset() {
     TY[i] = 0;
   }
   for (int32_t k = 0; k < NS; k++) S[k] = Shard{0, 0, 0, 0, 0, 0, 0, 1, 0};
+  for (int32_t j = 0; j < NB; j++) B[j] = Billow{0, 0, 16, 0, 1, 0, 0};
   px = 32 << 8;
   pvx = 0;
   tg = -1;
@@ -455,7 +511,10 @@ static void reset() {
   sp = 0;
   st = 0;
   sx = 32 << 8;
+  wx = wy = wtx = wty = wn = 0;
+  lf = rf = ltf = rtf = fn = 0;
   flx = fly = flt = 0;
+  fc = 0;
 }
 
 void setup() {
@@ -492,6 +551,7 @@ void update(float dt, const InputFrame& input) {
       P[i].om = 30000 + rndi(35000);
       P[i].tl = 0;
     }
+    for (int32_t j = 0; j < NB; j++) newBillow(B[j], true);
     px = standX(BX[n >> 1]);
     sx = px;
     for (int32_t t = 0; t < WARM; t++) tick();
@@ -521,20 +581,30 @@ void update(float dt, const InputFrame& input) {
 // ---- the picture ----
 
 static void lightFrame() {
-  LWI = sv <= 0 ? 92 - ((150 * sv) >> 8) : 92 - ((76 * sv) >> 8);
-  LSG = sv <= 0 ? 220 + ((220 * sv) >> 8) : 220 + ((35 * sv) >> 8);
+  LWI = sv <= 0 ? 140 - ((70 * sv) >> 8) : 140 - ((124 * sv) >> 8);
+  LSG = sv <= 0 ? 80 + ((80 * sv) >> 8) : 80 + ((180 * sv) >> 8);
   const int32_t r = sv <= 0 ? 26 : 26 - ((13 * sv) >> 8);
   LINV = 16777216 / (r * r * 256);
-  LSX = sx >> 4;
+  LSX = (sx + wx) >> 4;
+  LSY = SY + (wy >> 8);
+  const int32_t fg = sv <= 0 ? 150 : 150 - ((130 * sv) >> 8);
+  const int32_t lfv = ((lf >> 8) * fg) >> 8, rfv = ((rf >> 8) * fg) >> 8;
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t l = (lfv * LFALL[x]) >> 8, rr = (rfv * LFALL[63 - x]) >> 8;
+    COL[x * 3] = (LWI * 236 + l * 255 + rr * 110) >> 8;
+    COL[x * 3 + 1] = (LWI * 230 + l * 110 + rr * 150) >> 8;
+    COL[x * 3 + 2] = (LWI * 250 + l * 150 + rr * 255) >> 8;
+  }
 }
 static inline void lightAt(int32_t x, int32_t y, int32_t floor) {
   const int32_t dx = (x << 4) - LSX;
-  const int32_t dy = floor ? (y - 114) * 44 : (y - SY) * 11;
+  const int32_t dy = floor ? (y - 114) * 44 : (y - LSY) * 11;
   const int32_t i = ((dx * dx + dy * dy) * LINV) >> 16;
   const int32_t spv = i < 256 ? (SPOTT[i] * LSG) >> 8 : 0;
-  LIT[0] = (LWI * 236 + spv * 255) >> 8;
-  LIT[1] = (LWI * 230 + spv * 222) >> 8;
-  LIT[2] = (LWI * 250 + spv * 176) >> 8;
+  const int32_t c = (x < 0 ? 0 : x > 63 ? 63 : x) * 3;
+  LIT[0] = COL[c] + ((spv * 255) >> 8);
+  LIT[1] = COL[c + 1] + ((spv * 222) >> 8);
+  LIT[2] = COL[c + 2] + ((spv * 176) >> 8);
 }
 
 static inline void blend(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, int32_t a) {
@@ -555,15 +625,93 @@ static inline void blend(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, 
   FB[o + 2] = (uint8_t)((FB[o + 2] * ia + b * a) >> 8);
 }
 
+static void billows() {
+  for (int32_t j = 0; j < NB; j++) {
+    const Billow& b = B[j];
+    BE[j] = (sinQ((b.a * 32768) / b.L) * b.amp) >> 14;
+    BI[j] = 16777216 / (b.r * b.r * 256);
+  }
+  for (int32_t gy = 0; gy < 14; gy++)
+    for (int32_t gx = 0; gx < 9; gx++) {
+      int32_t v = 0;
+      for (int32_t j = 0; j < NB; j++) {
+        const Billow& b = B[j];
+        const int32_t dx = gx * 128 - (b.x >> 4), dy = (gy * 128 - (b.y >> 4)) >> 2;
+        const int32_t i = ((dx * dx + dy * dy) * BI[j]) >> 16;
+        if (i < 256) v += (BE[j] * SPOTT[i]) >> 8;
+      }
+      CF[gy * 9 + gx] = v;
+    }
+}
+
+static inline bool spotAt(int32_t x, int32_t y, int32_t dy2) {
+  const int32_t dx = (x << 4) - LSX;
+  const int32_t i = ((dx * dx + dy2) * LINV) >> 16;
+  if (i >= 256) return false;
+  const int32_t spv = (SPOTT[i] * LSG) >> 8;
+  const int32_t c = x * 3, o = (y * W + x) * 3;
+  const int32_t lr = COL[c] + ((spv * 255) >> 8), lg = COL[c + 1] + ((spv * 222) >> 8), lb = COL[c + 2] + ((spv * 176) >> 8);
+  const int32_t r = (ALBF[o] * lr) >> 8, g = (ALBF[o + 1] * lg) >> 8, b = (ALBF[o + 2] * lb) >> 8;
+  FB[o] = (uint8_t)(r > 255 ? 255 : r);
+  FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+  FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+  return true;
+}
+
+// the stage's colours this frame with the billows in them, and the same lit by the wash and the
+// floods alone: a quarter of the rows are worked out again each frame, all of them on the first
 static void background() {
+  const bool all = fc == 0;
+  const int32_t ph = fc & 3;
   for (int32_t y = 0; y < H; y++) {
+    if (!all && (y & 3) != ph) continue;
+    const int32_t gy = y >> 3, fy = y & 7;
+    if (y < HZ)
+      for (int32_t gx = 0; gx < 9; gx++) {
+        const int32_t a = CF[gy * 9 + gx];
+        RV[gx] = a + (((CF[(gy + 1) * 9 + gx] - a) * fy) >> 3);
+      }
+    const int32_t top = y < 30 ? (30 - y) << 1 : 0;
     for (int32_t x = 0; x < W; x++) {
-      lightAt(x, y, FLR[y] && !standAt(x, y) ? 1 : 0);
       const int32_t o = (y * W + x) * 3;
-      const int32_t r = (ALB[o] * LIT[0]) >> 8, g = (ALB[o + 1] * LIT[1]) >> 8, b = (ALB[o + 2] * LIT[2]) >> 8;
-      FB[o] = (uint8_t)(r > 255 ? 255 : r);
-      FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-      FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+      int32_t ar = ALB[o], ag = ALB[o + 1], ab = ALB[o + 2];
+      if (y < HZ && y > SWAG[x] && !standAt(x, y)) {
+        const int32_t gx = x >> 3;
+        const int32_t bv = RV[gx] + (((RV[gx + 1] - RV[gx]) * (x & 7)) >> 3);
+        const int32_t f = FOLD[x] - top;
+        int32_t v = 150 + (((f - 150) * (256 - bv)) >> 8) + (bv > 0 ? bv >> 1 : bv >> 2);
+        if (v < 0) v = 0;
+        if (v > 255) v = 255;
+        ar = (170 * v) >> 8;
+        ag = (30 * v) >> 8;
+        ab = (46 * v) >> 8;
+      }
+      ALBF[o] = (uint8_t)ar;
+      ALBF[o + 1] = (uint8_t)ag;
+      ALBF[o + 2] = (uint8_t)ab;
+      const int32_t c = x * 3;
+      const int32_t r = (ar * COL[c]) >> 8, g = (ag * COL[c + 1]) >> 8, b = (ab * COL[c + 2]) >> 8;
+      BASE[o] = (uint8_t)(r > 255 ? 255 : r);
+      BASE[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+      BASE[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+    }
+  }
+  memcpy(FB, BASE, (size_t)W * H * 3);
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t dyc = (y - LSY) * 11, dyf = (y - 114) * 44;
+    const int32_t dyc2 = dyc * dyc, dyf2 = dyf * dyf;
+    const bool floorRow = FLR[y] != 0;
+    if (((dyc2 * LINV) >> 16) >= 256 && (!floorRow || ((dyf2 * LINV) >> 16) >= 256)) continue;
+    if (floorRow && y < FL) {
+      for (int32_t x = 0; x < W; x++) spotAt(x, y, standAt(x, y) ? dyc2 : dyf2);
+    } else {
+      const int32_t dy2 = floorRow ? dyf2 : dyc2;
+      int32_t xc = LSX >> 4;
+      xc = xc < 0 ? 0 : xc > 63 ? 63 : xc;
+      for (int32_t x = xc; x >= 0 && spotAt(x, y, dy2); x--) {
+      }
+      for (int32_t x = xc + 1; x < W && spotAt(x, y, dy2); x++) {
+      }
     }
   }
 }
@@ -613,7 +761,9 @@ static void plate(int32_t cx, int32_t cy, int32_t R, int32_t th, int32_t ph, int
   const int32_t R2 = (R * R) >> 8;
   const int32_t inv = 16777216 / R2;
   const int32_t ri = (R >> 8) + 1;
-  const int32_t x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ri, y1 = (cy >> 8) + ri;
+  int32_t ey = (((R >> 4) * ((c < 0 ? -c : c) + (d < 0 ? -d : d))) >> 18) + 2;
+  if (ey > ri) ey = ri;
+  const int32_t x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ey, y1 = (cy >> 8) + ey;
   for (int32_t y = y0; y <= y1; y++) {
     if (y < 0 || y >= H) continue;
     for (int32_t x = x0; x <= x1; x++) {
@@ -675,6 +825,43 @@ static void plate(int32_t cx, int32_t cy, int32_t R, int32_t th, int32_t ph, int
   }
 }
 
+static void reflections() {
+  const int32_t R = RADS[nv];
+  const int32_t rx = (R * 6) >> 10, ry = (R * 4) >> 10;
+  const int32_t ix = 65536 / (rx * rx), iy = 65536 / (ry * ry);
+  for (int32_t i = 0; i < n; i++) {
+    const Plate& p = P[i];
+    if (p.m != 0) continue;
+    const int32_t px0 = BX[i] + p.cx, py0 = TY[i] - 256;
+    lightAt(px0 >> 8, py0 >> 8, 0);
+    const int32_t lr = (LIT[0] * 700) >> 8, lg = (LIT[1] * 700) >> 8, lb = (LIT[2] * 700) >> 8;
+    const int32_t th = (bend(p.tl) * 7282) >> 16;
+    const int32_t off = (th * 400) >> 8;
+    const int32_t cx = px0 + ((cosQ(p.ph) * off) >> 14);
+    const int32_t cy = py0 - (15 << 8) - ((sinQ(p.ph) * off) >> 14);
+    const int32_t x0 = (cx >> 8) - rx, x1 = (cx >> 8) + rx, y0 = (cy >> 8) - ry, y1 = (cy >> 8) + ry;
+    for (int32_t y = y0; y <= y1; y++) {
+      if (y < 0 || y >= HZ) continue;
+      const int32_t dy = (y << 8) + 128 - cy;
+      const int32_t qy = (((dy >> 4) * (dy >> 4)) * iy) >> 8;
+      for (int32_t x = x0; x <= x1; x++) {
+        if (x < 0 || x >= W || y <= SWAG[x] || standAt(x, y)) continue;
+        const int32_t dx = (x << 8) + 128 - cx;
+        const int32_t k = (qy + ((((dx >> 4) * (dx >> 4)) * ix) >> 8)) >> 8;
+        if (k >= 256) continue;
+        const int32_t f = SOFT[k];
+        const int32_t o = (y * W + x) * 3;
+        const int32_t r = FB[o] + (((((ALB[o] * lr) >> 8) + (lr >> 4)) * f) >> 8);
+        const int32_t g = FB[o + 1] + (((((ALB[o + 1] * lg) >> 8) + (lg >> 4)) * f) >> 8);
+        const int32_t b = FB[o + 2] + (((((ALB[o + 2] * lb) >> 8) + (lb >> 4)) * f) >> 8);
+        FB[o] = (uint8_t)(r > 255 ? 255 : r);
+        FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+        FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+      }
+    }
+  }
+}
+
 static void plates() {
   const int32_t R = RADS[nv];
   for (int32_t i = 0; i < n; i++) {
@@ -682,7 +869,7 @@ static void plates() {
     if (p.m == 0) {
       const int32_t cx = BX[i] + p.cx;
       const int32_t cy = TY[i] - 256 + ((p.cz * SE) >> 14);
-      plate(cx, cy, R, (p.tl * 7282) >> 16, p.ph, p.ang, p.om);
+      plate(cx, cy, R, (bend(p.tl) * 7282) >> 16, p.ph, p.ang, p.om);
     }
   }
   for (int32_t i = 0; i < n; i++) {
@@ -717,6 +904,27 @@ static void shards() {
   }
 }
 
+static int32_t bodyAt(int32_t yy, int32_t adx) {
+  if (yy < 2) return adx < (yy ? 563 : 461) ? 4 : 0;
+  int32_t hw;
+  if (yy < 5)
+    hw = yy == 2 ? 1024 : yy == 3 ? 1536 : 1843;
+  else if (yy < 11)
+    hw = 1946 - (yy - 5) * 43;
+  else if (yy < 17)
+    hw = 1638 - (yy - 11) * 34;
+  else if (yy < 20)
+    hw = 1434 + (yy - 17) * 34;
+  else if (yy < 31) {
+    hw = 1536 + (yy - 20) * 15;
+    const int32_t gap = 128 + (yy - 20) * 46;
+    if (adx < gap) return 6;
+    return adx < hw ? 1 : 0;
+  } else
+    return adx >= 128 && adx < 768 ? 6 : 0;
+  return adx < hw ? 1 : 0;
+}
+
 static void performer() {
   const int32_t bx = px;
   const bool run = pm == 0 && (pvx > 20 || pvx < -20);
@@ -734,14 +942,14 @@ static void performer() {
   } else {
     const int32_t sw = run ? (sinQ(st) * 640) >> 14 : 0;
     g1x = bx - (8 << 8);
-    g1y = (97 << 8) + sw;
+    g1y = (104 << 8) + sw;
     g2x = bx + (8 << 8);
-    g2y = (97 << 8) - sw;
+    g2y = (104 << 8) - sw;
   }
   const bool lft = g1x < g2x;
   const int32_t lx = lft ? g1x : g2x, ly = lft ? g1y : g2y, rx = lft ? g2x : g1x, ry = lft ? g2y : g1y;
   for (int32_t k = 0; k < 2; k++) {
-    const int32_t ax = bx + (k ? 7 << 8 : -(7 << 8)), ay = 96 << 8;
+    const int32_t ax = bx + (k ? 6 << 8 : -(6 << 8)), ay = 94 << 8;
     const int32_t vx = ((k ? rx : lx) - ax) >> 4, vy = ((k ? ry : ly) - ay) >> 4;
     int32_t l2 = vx * vx + vy * vy;
     if (l2 < 1) l2 = 1;
@@ -755,7 +963,8 @@ static void performer() {
   const int32_t xa = (bx >> 8) - 13, xb = (bx >> 8) + 13;
   for (int32_t x = 0; x < W; x++) ROW[x] = 0;
   const int32_t hatTop = (hy >> 8) - 12, brim = (hy >> 8) - 5;
-  for (int32_t y = 66; y < H; y++) {
+  const int32_t gtop = ((g1y < g2y ? g1y : g2y) >> 8) - 2;
+  for (int32_t y = hatTop < gtop ? hatTop : gtop; y < H; y++) {
     for (int32_t x = xa; x <= xb; x++) {
       if (x < 0 || x >= W) continue;
       const int32_t qx0 = (x << 8) + 128, qy0 = (y << 8) + 128;
@@ -772,11 +981,7 @@ static void performer() {
         const int32_t hx = ox >> 4, hh = (qy0 - hy) >> 4;
         if (hx * hx * 4489 + hh * hh * 2916 < 13089924) part = 3;
       }
-      if (!part && y >= 90) {
-        const int32_t yy = y - 90;
-        const int32_t hw = yy < 3 ? 2 << 8 : yy < 9 ? (2 << 8) + (yy - 3) * 360 : 2672 - (yy - 9) * 5;
-        if (ox > -hw && ox < hw) part = yy < 2 ? 4 : 1;
-      }
+      if (!part && y >= 90) part = bodyAt(y - 90, ox < 0 ? -ox : ox);
       if (!part) {
         for (int32_t k = 0; k < 2; k++) {
           const int32_t wx = (qx0 - ARM[k * 6]) >> 4, wy = (qy0 - ARM[k * 6 + 1]) >> 4;
@@ -804,6 +1009,10 @@ static void performer() {
         r = 220;
         g = 218;
         b = 210;
+      } else if (part == 6) {
+        r = 34;
+        g = 32;
+        b = 40;
       } else if (!ROW[x]) {
         r = part == 3 ? 70 : 96;
         g = part == 3 ? 54 : 88;
@@ -836,7 +1045,10 @@ void draw() {
     return;
   }
   lightFrame();
+  billows();
   background();
+  fc++;
+  reflections();
   canes();
   plates();
   shards();
