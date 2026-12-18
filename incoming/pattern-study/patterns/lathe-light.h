@@ -84,7 +84,7 @@ float feelK = 0.0f;
 float spreadK = 0.06f;
 
 static int16_t SN[4097];
-static int32_t ST[256], CT[256];
+static int16_t ST[256], CT[256];
 static uint8_t EXPT[256];
 static uint8_t ANGT[51 * 51], RQT[51 * 51];
 static int8_t SPAN[NCY * 51];
@@ -97,13 +97,16 @@ static uint8_t* ANG = nullptr;
 static uint8_t* RQ = nullptr;
 static uint8_t* SM = nullptr;
 static int32_t* TAB = nullptr;  // each cymbal's tables by angle, from PFMem
+static uint16_t* IDX = nullptr; // for a cymbal's LED, where it reads them by angle and by radius, from PFMem
+static uint16_t* TI = nullptr;
+static uint16_t* QI = nullptr;
 static int32_t* DFT = nullptr;
 static int32_t* SPT = nullptr;
 
 static uint8_t BRT[NCY * RQN], SWT[NCY * RQN];
 static uint8_t HB[NDR * 64];
-static int32_t RSW[NCY * RQN];
-static int32_t RIM[256 * 3];
+static int16_t RSW[NCY * RQN];
+static int16_t RIM[256 * 3];
 
 static int init = 0;
 static int32_t accu = 0;
@@ -112,7 +115,8 @@ static int32_t fv = 0, nkS = 2, ev = 0, gv = 15, ncy = 4;
 
 static int32_t TX[NCY], TY[NCY], VX[NCY], VY[NCY], RG[NCY], P1[NCY], P2[NCY], P3[NCY], BETA[NCY], BOOST[NCY];
 static uint8_t DC[256];
-static int32_t DDX[256], DDY[256], DSX[256], DSY[256];
+static int8_t DDX[256], DDY[256];
+static int16_t DSX[256], DSY[256];
 static int32_t NDIM = 0;
 
 static int32_t ph = 0, inc = 0, stp = 0, bar = 0, secLeft = 0, secType = 0, fill = 0, first = 1, prevBreak = 0;
@@ -127,7 +131,17 @@ static int32_t LC[NL * 3], LX[NL], LY[NL], LZ[NL], HX[NL], HY[NL], HZ[NL], SX[NL
 static int32_t ETX[NCY], ETY[NCY];
 static int32_t PCX[NL], PCY[NL], PRI[NL], PRO[NL];
 static int32_t CL[NCY * NL * 3];
-static int32_t NLA[NL * 256];
+static int16_t NLA[NL * 256];
+static int32_t LUT[64 * 3];
+static uint64_t SHM[NL][H];
+
+// the bits of x0 to x1 along a row, clipped to the panel
+static inline uint64_t rangeMask(int32_t x0, int32_t x1) {
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (x1 < x0) return 0;
+  return (~0ULL >> (63 - x1)) & (~0ULL << x0);
+}
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -169,16 +183,16 @@ static void gel(int32_t h, int32_t sat, int32_t* out) {
   out[2] = 255 - (((255 - b) * sat) >> 8);
 }
 
+// the floor of the square root, without a branch the data decides inside its loop
 static int32_t isqrt(int32_t nn) {
   if (nn <= 0) return 0;
   int32_t r = 0;
   int32_t b = 1 << ((31 - __builtin_clz((uint32_t)nn)) & ~1);
   while (b != 0) {
-    if (nn >= r + b) {
-      nn -= r + b;
-      r = (r >> 1) + b;
-    } else
-      r >>= 1;
+    const int32_t t = r + b;
+    const int32_t ge = -(int32_t)(nn >= t);
+    nn -= t & ge;
+    r = (r >> 1) + (b & ge);
     b >>= 2;
   }
   return r;
@@ -193,8 +207,8 @@ static void fixedTables() {
   }
   SN[4096] = SN[0];
   for (int a = 0; a < 256; a++) {
-    ST[a] = sinQ(a * 256);
-    CT[a] = cosQ(a * 256);
+    ST[a] = (int16_t)sinQ(a * 256);
+    CT[a] = (int16_t)cosQ(a * 256);
   }
   int64_t v = 255 * 65536;
   for (int i = 0; i < 256; i++) {
@@ -248,6 +262,8 @@ static void rebuild() {
         OWN[i] = (uint8_t)top;
         ANG[i] = ANGT[k];
         RQ[i] = RQT[k];
+        TI[i] = (uint16_t)(top * 768 + ANGT[k] * 3);
+        QI[i] = (uint16_t)(top * RQN + RQT[k]);
         continue;
       }
       int32_t dr = -1;
@@ -258,10 +274,10 @@ static void rebuild() {
       const int j = i * 3;
       if (dr >= 0) {
         const int k = (y - DY[dr] + 25) * 51 + x - DX[dr] + 25;
-        OWN[i] = (uint8_t)(8 + dr);
         ANG[i] = ANGT[k];
         RQ[i] = RQT[k];
-        BASE[j] = BASE[j + 1] = BASE[j + 2] = 0;
+        OWN[i] = (uint8_t)((RQ[i] >= DRR[dr] * 4 - 5 ? 16 : 8) + dr);
+        BASE[j] = BASE[j + 1] = BASE[j + 2] = (uint8_t)((HB[dr * 64 + RQ[i]] * 2 + 1) / 3);
       } else {
         const int32_t ex = x < 63 - x ? x : 63 - x, ey = y < 127 - y ? y : 127 - y;
         const int32_t edge = ex < ey ? ex : ey;
@@ -504,6 +520,11 @@ void setup() {
   if (!BASE) BASE = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (!PIX) PIX = (uint8_t*)PFMem::alloc((size_t)W * H * 4);
   if (!TAB) TAB = (int32_t*)PFMem::alloc((size_t)NCY * 256 * 3 * 2 * sizeof(int32_t));
+  if (!IDX) IDX = (uint16_t*)PFMem::alloc((size_t)W * H * 2 * sizeof(uint16_t));
+  if (IDX) {
+    TI = IDX;
+    QI = IDX + W * H;
+  }
   if (PIX) {
     OWN = PIX;
     ANG = PIX + W * H;
@@ -526,7 +547,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &cymbalsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &feelK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &spreadK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!FB || !BASE || !PIX || !TAB) return;
+  if (!FB || !BASE || !PIX || !TAB || !IDX) return;
   fv = knob256(finishK, -256, 256);
   int32_t nk = (knob256(cymbalsK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
@@ -554,12 +575,12 @@ void update(float dt, const InputFrame& input) {
         const int32_t a = rndi(65536);
         const int32_t rr = rmin + rndi(rmax - rmin + 1);
         DC[nd] = (uint8_t)c;
-        DDX[nd] = (rr * cosQ(a) + 8192) >> 14;
-        DDY[nd] = (rr * sinQ(a) + 8192) >> 14;
-        DSX[nd] = (((rr << 14) / RCV[c]) * cosQ(a)) >> 14;
-        DSY[nd] = (((rr << 14) / RCV[c]) * sinQ(a)) >> 14;
-        DSX[nd] += rndi(6001) - 3000;
-        DSY[nd] += rndi(6001) - 3000;
+        DDX[nd] = (int8_t)((rr * cosQ(a) + 8192) >> 14);
+        DDY[nd] = (int8_t)((rr * sinQ(a) + 8192) >> 14);
+        const int32_t sx = (((rr << 14) / RCV[c]) * cosQ(a)) >> 14;
+        const int32_t sy = (((rr << 14) / RCV[c]) * sinQ(a)) >> 14;
+        DSX[nd] = (int16_t)(sx + rndi(6001) - 3000);
+        DSY[nd] = (int16_t)(sy + rndi(6001) - 3000);
         nd++;
       }
     }
@@ -612,7 +633,7 @@ static void blob(int c, int32_t x, int32_t y, int32_t r, int32_t g, int32_t b) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!init || !FB || !BASE || !PIX || !TAB) {
+  if (!init || !FB || !BASE || !PIX || !TAB || !IDX) {
     for (int y = 0; y < FRAME_H; y++)
       for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
     PFCanvas::present();
@@ -649,9 +670,27 @@ void draw() {
     PRI[l] = ri * ri;
     PRO[l] = ro * ro;
   }
+  for (int k = 0; k < 64; k++) {
+    int32_t r = 20, g = 20, b = 22;
+    for (int l = 0; l < NL; l++) {
+      if ((k >> l) & 1) {
+        r += LC[l * 3];
+        g += LC[l * 3 + 1];
+        b += LC[l * 3 + 2];
+      }
+      if ((k >> (l + 3)) & 1) {
+        r += LC[l * 3] >> 1;
+        g += LC[l * 3 + 1] >> 1;
+        b += LC[l * 3 + 2] >> 1;
+      }
+    }
+    LUT[k * 3] = r;
+    LUT[k * 3 + 1] = g;
+    LUT[k * 3 + 2] = b;
+  }
   const int32_t P = at3(K_P, f), wL = at3(K_WL, f), wB = at3(K_WB, f), wH = at3(K_WH, f), kb = at3(K_KB, f);
   for (int l = 0; l < NL; l++) {
-    for (int a = 0; a < 256; a++) NLA[l * 256 + a] = LZ[l] + ((4000 * ((CT[a] * LX[l] + ST[a] * LY[l]) >> 14)) >> 14);
+    for (int a = 0; a < 256; a++) NLA[l * 256 + a] = (int16_t)(LZ[l] + ((4000 * ((CT[a] * LX[l] + ST[a] * LY[l]) >> 14)) >> 14));
   }
   for (int c = 0; c < n; c++) {
     const int32_t rg8 = RG[c] >> 8;
@@ -674,7 +713,7 @@ void draw() {
     }
     for (int a = 0; a < 256; a++) {
       const int32_t sa = ST[a], ca = CT[a];
-      int32_t sr = 0, sg = 0, sb = 0, dr = 0, dg = 0, db = 0;
+      int32_t sr = 0, sg = 0, sb = 0;
       for (int l = 0; l < NL; l++) {
         const int32_t d = (GY[l] * ca - GX[l] * sa) >> 14;
         const int32_t idx = (((d * d) >> 14) * pe) >> 10;
@@ -684,16 +723,26 @@ void draw() {
         sr += lr * e;
         sg += lg * e;
         sb += lb * e;
-        int32_t nl = NLA[l * 256 + a] - TT[l];
-        if (nl < 0) nl = 0;
-        dr += (lr * nl) >> 14;
-        dg += (lg * nl) >> 14;
-        db += (lb * nl) >> 14;
       }
       const int o = base + a * 3;
       SPT[o] = (sr * wL) >> 16;
       SPT[o + 1] = (sg * wL) >> 16;
       SPT[o + 2] = (sb * wL) >> 16;
+      if (a & 3) {
+        DFT[o] = DFT[o - 3];
+        DFT[o + 1] = DFT[o - 2];
+        DFT[o + 2] = DFT[o - 1];
+        continue;
+      }
+      int32_t dr = 0, dg = 0, db = 0;
+      for (int l = 0; l < NL; l++) {
+        const int cl = (c * NL + l) * 3;
+        int32_t nl = NLA[l * 256 + a] - TT[l];
+        if (nl < 0) nl = 0;
+        dr += (CL[cl] * nl) >> 14;
+        dg += (CL[cl + 1] * nl) >> 14;
+        db += (CL[cl + 2] * nl) >> 14;
+      }
       DFT[o] = ((40 + ((dr * 120) >> 8)) * tr) >> 8;
       DFT[o + 1] = ((40 + ((dg * 120) >> 8)) * tg) >> 8;
       DFT[o + 2] = ((40 + ((db * 120) >> 8)) * tb) >> 8;
@@ -701,7 +750,7 @@ void draw() {
     const int sw = c * RQN;
     for (int q = 0; q < RQN; q++) {
       const int32_t wv = (rg8 * sinQ(q * 2900 - P3[c] * 4)) >> 14;
-      RSW[sw + q] = (SWT[sw + q] * (256 + ((wv * 110) >> 8))) >> 8;
+      RSW[sw + q] = (int16_t)((SWT[sw + q] * (256 + ((wv * 110) >> 8))) >> 8);
     }
   }
   for (int a = 0; a < 256; a++) {
@@ -714,106 +763,26 @@ void draw() {
       g += LC[l * 3 + 1] * e;
       b += LC[l * 3 + 2] * e;
     }
-    RIM[a * 3] = r >> 8;
-    RIM[a * 3 + 1] = g >> 8;
-    RIM[a * 3 + 2] = b >> 8;
+    RIM[a * 3] = (int16_t)(r >> 8);
+    RIM[a * 3 + 1] = (int16_t)(g >> 8);
+    RIM[a * 3 + 2] = (int16_t)(b >> 8);
   }
-  for (int i = 0; i < W * H; i++) SM[i] = 0;
+  // each light's shadows, one bit an LED along each row
+  for (int l = 0; l < NL; l++)
+    for (int y = 0; y < H; y++) SHM[l][y] = 0;
   for (int l = 0; l < NL; l++) {
     for (int c = 0; c < n; c++) {
       const int32_t r = CR[c];
-      const uint8_t bit = (uint8_t)(1 << l);
       const int32_t cx = CX[c] + (((-HGT[c] * LX[l] * 16) / LZ[l] + 8) >> 4);
       const int32_t cy = CY[c] + (((-HGT[c] * LY[l] * 16) / LZ[l] + 8) >> 4);
       for (int32_t y = cy - r; y <= cy + r; y++) {
         if (y < 0 || y >= H) continue;
         const int32_t hw = SPAN[c * 51 + y - cy + 25];
-        const int32_t x0 = cx - hw < 0 ? 0 : cx - hw, x1 = cx + hw > W - 1 ? W - 1 : cx + hw;
-        uint8_t* m = SM + y * W;
-        for (int32_t x = x0; x <= x1; x++) m[x] |= bit;
+        SHM[l][y] |= rangeMask(cx - hw, cx + hw);
       }
     }
   }
-  int32_t LRW[W], LGW[W], LBW[W];
-  for (int y = 0; y < H; y++) {
-    const int32_t qy = y * 16 + 8;
-    for (int x = 0; x < W; x++) {
-      LRW[x] = 20;
-      LGW[x] = 20;
-      LBW[x] = 22;
-    }
-    const uint8_t* smr = SM + y * W;
-    for (int l = 0; l < NL; l++) {
-      const int32_t dy = qy - PCY[l], dy2 = dy * dy;
-      const int32_t ro = PRO[l] - dy2;
-      if (ro <= 0) continue;
-      int32_t m = isqrt(ro - 1);
-      const int32_t xo0 = (PCX[l] - m - 8 + 15) >> 4, xo1 = (PCX[l] + m - 8) >> 4;
-      const int32_t ri = PRI[l] - dy2;
-      int32_t xi0 = xo1 + 1, xi1 = xo1;
-      if (ri >= 0) {
-        m = isqrt(ri);
-        xi0 = (PCX[l] - m - 8 + 15) >> 4;
-        xi1 = (PCX[l] + m - 8) >> 4;
-      }
-      const int32_t cr = LC[l * 3], cg = LC[l * 3 + 1], cb = LC[l * 3 + 2];
-      const int32_t hr = cr >> 1, hg = cg >> 1, hb = cb >> 1;
-      const uint8_t bit = (uint8_t)(1 << l);
-      const int32_t a0 = xo0 < 0 ? 0 : xo0, a1 = xo1 > W - 1 ? W - 1 : xo1;
-      const int32_t b0 = xi0 < a0 ? a0 : xi0, b1 = xi1 > a1 ? a1 : xi1;
-      for (int32_t x = a0; x <= a1; x++) {
-        if (smr[x] & bit) continue;
-        if (x >= b0 && x <= b1) {
-          LRW[x] += cr;
-          LGW[x] += cg;
-          LBW[x] += cb;
-        } else {
-          LRW[x] += hr;
-          LGW[x] += hg;
-          LBW[x] += hb;
-        }
-      }
-    }
-    for (int x = 0; x < W; x++) {
-      const int i = y * W + x, j = i * 3;
-      const int32_t o = OWN[i];
-      if (o < 8) {
-        const int32_t a = ANG[i], q = RQ[i];
-        const int t = o * 768 + a * 3;
-        const int32_t w = RSW[o * RQN + q], b = BRT[o * RQN + q];
-        const int32_t r = (b * DFT[t] + w * SPT[t]) >> 8;
-        const int32_t g = (b * DFT[t + 1] + w * SPT[t + 1]) >> 8;
-        const int32_t bl = (b * DFT[t + 2] + w * SPT[t + 2]) >> 8;
-        FB[j] = (uint8_t)(r > 255 ? 255 : r);
-        FB[j + 1] = (uint8_t)(g > 255 ? 255 : g);
-        FB[j + 2] = (uint8_t)(bl > 255 ? 255 : bl);
-        continue;
-      }
-      if (o != 255 && RQ[i] >= DRR[o - 8] * 4 - 5) {
-        const int a = ANG[i] * 3;
-        const int32_t r = 34 + RIM[a], g = 34 + RIM[a + 1], b = 40 + RIM[a + 2];
-        FB[j] = (uint8_t)(r > 255 ? 255 : r);
-        FB[j + 1] = (uint8_t)(g > 255 ? 255 : g);
-        FB[j + 2] = (uint8_t)(b > 255 ? 255 : b);
-        continue;
-      }
-      const int32_t lr = LRW[x], lg = LGW[x], lb = LBW[x];
-      int32_t r, g, b;
-      if (o == 255) {
-        r = (BASE[j] * lr * 3) >> 10;
-        g = (BASE[j + 1] * lg * 3) >> 10;
-        b = (BASE[j + 2] * lb * 3) >> 10;
-      } else {
-        const int32_t v = HB[(o - 8) * 64 + RQ[i]];
-        r = (v * lr) >> 9;
-        g = (v * lg) >> 9;
-        b = (v * lb) >> 9;
-      }
-      FB[j] = (uint8_t)(r > 255 ? 255 : r);
-      FB[j + 1] = (uint8_t)(g > 255 ? 255 : g);
-      FB[j + 2] = (uint8_t)(b > 255 ? 255 : b);
-    }
-  }
+  // the glints first, into FB, which stays zero everywhere else: each cymbal LED adds its glint and clears it below
   for (int c = 0; c < n; c++) {
     const int32_t tx = ETX[c], ty = ETY[c], cx = CX[c], cy = CY[c];
     const int32_t bq = BELQ[c];
@@ -852,19 +821,61 @@ void draw() {
       blob(c, CX[c] + DDX[k], CY[c] + DDY[k], ((r >> 8) * wH) >> 8, ((g >> 8) * wH) >> 8, ((b >> 8) * wH) >> 8);
     }
   }
-  for (int c = 0; c < n; c++) {
-    const int i = CY[c] * W + CX[c];
-    if (OWN[i] != c) continue;
-    const int j = i * 3;
-    FB[j] = 150;
-    FB[j + 1] = 150;
-    FB[j + 2] = 160;
-  }
   for (int y = 0; y < H; y++) {
-    for (int x = 0; x < W; x++) {
-      const int i = (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, FB[i], FB[i + 1], FB[i + 2]);
+    const int32_t qy = y * 16 + 8;
+    // along this row, the pools that light each LED fully and those whose rim it is on, less the shadows
+    uint64_t FL[NL], RM[NL];
+    for (int l = 0; l < NL; l++) {
+      FL[l] = RM[l] = 0;
+      const int32_t dy = qy - PCY[l], dy2 = dy * dy;
+      const int32_t ro = PRO[l] - dy2;
+      if (ro <= 0) continue;
+      int32_t m = isqrt(ro - 1);
+      const int32_t xo0 = (PCX[l] - m - 8 + 15) >> 4, xo1 = (PCX[l] + m - 8) >> 4;
+      const int32_t ri = PRI[l] - dy2;
+      int32_t xi0 = xo1 + 1, xi1 = xo1;
+      if (ri >= 0) {
+        m = isqrt(ri);
+        xi0 = (PCX[l] - m - 8 + 15) >> 4;
+        xi1 = (PCX[l] + m - 8) >> 4;
+      }
+      const uint64_t full = rangeMask(xi0, xi1);
+      FL[l] = full & ~SHM[l][y];
+      RM[l] = rangeMask(xo0, xo1) & ~full & ~SHM[l][y];
     }
+    for (int x = 0; x < W; x++) {
+      const int i = y * W + x, j = i * 3;
+      const int32_t o = OWN[i];
+      if (o < 8) {
+        const int t = TI[i], qi = QI[i];
+        const int32_t w = RSW[qi], b = BRT[qi];
+        int32_t r = (b * DFT[t] + w * SPT[t]) >> 8;
+        int32_t g = (b * DFT[t + 1] + w * SPT[t + 1]) >> 8;
+        int32_t bl = (b * DFT[t + 2] + w * SPT[t + 2]) >> 8;
+        r = (r > 255 ? 255 : r) + FB[j];
+        g = (g > 255 ? 255 : g) + FB[j + 1];
+        bl = (bl > 255 ? 255 : bl) + FB[j + 2];
+        FB[j] = FB[j + 1] = FB[j + 2] = 0;
+        PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(bl > 255 ? 255 : bl));
+        continue;
+      }
+      if (o >= 16 && o != 255) {
+        const int a = ANG[i] * 3;
+        const int32_t r = 34 + RIM[a], g = 34 + RIM[a + 1], b = 40 + RIM[a + 2];
+        PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+        continue;
+      }
+      const int k = ((int)((FL[0] >> x) & 1) | (int)((FL[1] >> x) & 1) << 1 | (int)((FL[2] >> x) & 1) << 2 | (int)((RM[0] >> x) & 1) << 3 |
+                     (int)((RM[1] >> x) & 1) << 4 | (int)((RM[2] >> x) & 1) << 5) * 3;
+      const int32_t lr = LUT[k], lg = LUT[k + 1], lb = LUT[k + 2];
+      const int32_t r = (BASE[j] * lr * 3) >> 10, g = (BASE[j + 1] * lg * 3) >> 10, b = (BASE[j + 2] * lb * 3) >> 10;
+      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+    }
+  }
+  // the nut on each stand
+  for (int c = 0; c < n; c++) {
+    if (OWN[CY[c] * W + CX[c]] != c) continue;
+    PFCanvas::setPixel(CX[c], CY[c], 150, 150, 160);
   }
   PFCanvas::present();
 }

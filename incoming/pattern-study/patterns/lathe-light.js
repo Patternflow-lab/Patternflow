@@ -169,6 +169,8 @@ function newState() {
     FB: new Uint8Array(W * H * 3),
     BASE: new Uint8Array(W * H * 3),
     OWN: new Uint8Array(W * H), ANG: new Uint8Array(W * H), RQ: new Uint8Array(W * H), SM: new Uint8Array(W * H),
+    // for a cymbal's LED, where it reads that cymbal's tables by angle and by radius
+    TI: new Uint16Array(W * H), QI: new Uint16Array(W * H),
     // each cymbal's radial profiles: the bronze, and how strongly a spoke shows
     BRT: new Uint8Array(NCY * RQN), SWT: new Uint8Array(NCY * RQN),
     HB: new Uint8Array(NDR * 64),
@@ -214,6 +216,8 @@ function rebuild(s) {
         OWN[i] = top;
         ANG[i] = ANGT[k];
         RQ[i] = RQT[k];
+        s.TI[i] = top * 768 + ANGT[k] * 3;
+        s.QI[i] = top * RQN + RQT[k];
         continue;
       }
       // a drum, or the rug under the kit
@@ -225,10 +229,10 @@ function rebuild(s) {
       const j = i * 3;
       if (dr >= 0) {
         const k = (y - DY[dr] + 25) * 51 + x - DX[dr] + 25;
-        OWN[i] = 8 + dr;
         ANG[i] = ANGT[k];
         RQ[i] = RQT[k];
-        BASE[j] = BASE[j + 1] = BASE[j + 2] = 0;
+        OWN[i] = (RQ[i] >= DRR[dr] * 4 - 5 ? 16 : 8) + dr; // its chrome hoop, or its head
+        BASE[j] = BASE[j + 1] = BASE[j + 2] = ((s.HB[dr * 64 + RQ[i]] * 2 + 1) / 3) | 0; // a head is paler than the rug
       } else {
         const ex = x < 63 - x ? x : 63 - x, ey = y < 127 - y ? y : 127 - y;
         const edge = ex < ey ? ex : ey;
@@ -546,7 +550,8 @@ const ETX = new Int32Array(NCY), ETY = new Int32Array(NCY), TT = new Int32Array(
 // each light's pool this frame: its middle, Q4, and the squared radii inside its rim and outside it
 const PCX = new Int32Array(NL), PCY = new Int32Array(NL), PRI = new Int32Array(NL), PRO = new Int32Array(NL);
 const CL = new Int32Array(NCY * NL * 3); // each cymbal's share of each light
-const LRW = new Int32Array(W), LGW = new Int32Array(W), LBW = new Int32Array(W); // the light along one row
+const FM = new Uint8Array(W), HM = new Uint8Array(W); // along one row, the pools that light each LED fully and those whose rim it is on
+const LUT = new Int32Array(64 * 3); // the light under each mix of pools and rims
 const NLA = new Int32Array(NL * 256); // how much each light falls on the bronze's slope at each angle
 
 // how much of a light's pool reaches a point, Q4, of 256: a spot with a crisp edge, half lit along its rim
@@ -581,8 +586,8 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
     return;
   }
-  const FB = s.FB, BASE = s.BASE, OWN = s.OWN, ANG = s.ANG, RQ = s.RQ, SM = s.SM;
-  const BRT = s.BRT, HB = s.HB;
+  const FB = s.FB, BASE = s.BASE, OWN = s.OWN, ANG = s.ANG, SM = s.SM, TI = s.TI, QI = s.QI;
+  const BRT = s.BRT;
   const n = s.n, f = s.fv;
   // the lights
   const gap = at3(K_GAP, s.gv);
@@ -615,6 +620,24 @@ export function draw(display, params) {
     PRI[l] = ri * ri;
     PRO[l] = ro * ro;
   }
+  for (let k = 0; k < 64; k++) {
+    let r = 20, g = 20, b = 22;
+    for (let l = 0; l < NL; l++) {
+      if ((k >> l) & 1) {
+        r += LC[l * 3];
+        g += LC[l * 3 + 1];
+        b += LC[l * 3 + 2];
+      }
+      if ((k >> (l + 3)) & 1) {
+        r += LC[l * 3] >> 1;
+        g += LC[l * 3 + 1] >> 1;
+        b += LC[l * 3 + 2] >> 1;
+      }
+    }
+    LUT[k * 3] = r;
+    LUT[k * 3 + 1] = g;
+    LUT[k * 3 + 2] = b;
+  }
   const P = at3(K_P, f), wL = at3(K_WL, f), wB = at3(K_WB, f), wH = at3(K_WH, f), kb = at3(K_KB, f);
   for (let l = 0; l < NL; l++) {
     for (let a = 0; a < 256; a++) NLA[l * 256 + a] = LZ[l] + ((4000 * ((CT[a] * LX[l] + ST[a] * LY[l]) >> 14)) >> 14);
@@ -636,7 +659,7 @@ export function draw(display, params) {
     for (let l = 0; l < NL; l++) TT[l] = (tx * LX[l] + ty * LY[l]) >> 14;
     for (let a = 0; a < 256; a++) {
       const sa = ST[a], ca = CT[a];
-      let sr = 0, sg = 0, sb = 0, dr = 0, dg = 0, db = 0;
+      let sr = 0, sg = 0, sb = 0;
       for (let l = 0; l < NL; l++) {
         const gx = HX[l] + ((tx * HZ[l]) >> 14), gy = HY[l] + ((ty * HZ[l]) >> 14);
         const d = (gy * ca - gx * sa) >> 14;
@@ -646,16 +669,27 @@ export function draw(display, params) {
         sr += lr * e;
         sg += lg * e;
         sb += lb * e;
-        let nl = NLA[l * 256 + a] - TT[l];
-        if (nl < 0) nl = 0;
-        dr += (lr * nl) >> 14;
-        dg += (lg * nl) >> 14;
-        db += (lb * nl) >> 14;
       }
       const o = base + a * 3;
       SPT[o] = (sr * wL) >> 16;
       SPT[o + 1] = (sg * wL) >> 16;
       SPT[o + 2] = (sb * wL) >> 16;
+      // the bronze's own shade turns slowly round the cymbal: found at every fourth angle
+      if (a & 3) {
+        DFT[o] = DFT[o - 3];
+        DFT[o + 1] = DFT[o - 2];
+        DFT[o + 2] = DFT[o - 1];
+        continue;
+      }
+      let dr = 0, dg = 0, db = 0;
+      for (let l = 0; l < NL; l++) {
+        const cl = (c * NL + l) * 3;
+        let nl = NLA[l * 256 + a] - TT[l];
+        if (nl < 0) nl = 0;
+        dr += (CL[cl] * nl) >> 14;
+        dg += (CL[cl + 1] * nl) >> 14;
+        db += (CL[cl + 2] * nl) >> 14;
+      }
       DFT[o] = ((40 + ((dr * 120) >> 8)) * tr) >> 8;
       DFT[o + 1] = ((40 + ((dg * 120) >> 8)) * tg) >> 8;
       DFT[o + 2] = ((40 + ((db * 120) >> 8)) * tb) >> 8;
@@ -699,12 +733,9 @@ export function draw(display, params) {
   // every LED
   for (let y = 0; y < H; y++) {
     const qy = y * 16 + 8;
-    // what reaches the rug along this row: each pool where it crosses the row and nothing shadows it,
-    // wholly lit between xi0 and xi1 and half lit out to xo0 and xo1
-    LRW.fill(20);
-    LGW.fill(20);
-    LBW.fill(22);
-    const row = y * W;
+    // where each pool crosses this row: wholly lit from xi0 to xi1, half lit on its rim out to xo0 and xo1
+    FM.fill(0);
+    HM.fill(0);
     for (let l = 0; l < NL; l++) {
       const dy = qy - PCY[l], dy2 = dy * dy;
       const ro = PRO[l] - dy2;
@@ -718,28 +749,17 @@ export function draw(display, params) {
         xi0 = (PCX[l] - m - 8 + 15) >> 4;
         xi1 = (PCX[l] + m - 8) >> 4;
       }
-      const cr = LC[l * 3], cg = LC[l * 3 + 1], cb = LC[l * 3 + 2], bit = 1 << l;
-      const hr = cr >> 1, hg = cg >> 1, hb = cb >> 1;
-      const a0 = xo0 < 0 ? 0 : xo0, a1 = xo1 > W - 1 ? W - 1 : xo1;
-      const b0 = xi0 < a0 ? a0 : xi0, b1 = xi1 > a1 ? a1 : xi1;
-      for (let x = a0; x <= a1; x++) {
-        if (SM[row + x] & bit) continue;
-        if (x >= b0 && x <= b1) {
-          LRW[x] += cr;
-          LGW[x] += cg;
-          LBW[x] += cb;
-        } else {
-          LRW[x] += hr;
-          LGW[x] += hg;
-          LBW[x] += hb;
-        }
-      }
+      const bit = 1 << l;
+      const f1 = xi1 < W - 1 ? xi1 : W - 1;
+      for (let x = xi0 < 0 ? 0 : xi0; x <= f1; x++) FM[x] |= bit;
+      const h0 = xo0 < 0 ? 0 : xo0, h1 = xo1 < W - 1 ? xo1 : W - 1;
+      for (let x = h0; x <= h1 && x < xi0; x++) HM[x] |= bit;
+      for (let x = xi1 + 1 > h0 ? xi1 + 1 : h0; x <= h1; x++) HM[x] |= bit;
     }
     for (let x = 0; x < W; x++) {
       const i = y * W + x, o = OWN[i], j = i * 3;
       if (o < 8) {
-        const a = ANG[i], q = RQ[i];
-        const t = o * 768 + a * 3, w = RSW[o * RQN + q], b = BRT[o * RQN + q];
+        const t = TI[i], w = RSW[QI[i]], b = BRT[QI[i]];
         const r = (b * DFT[t] + w * SPT[t]) >> 8;
         const g = (b * DFT[t + 1] + w * SPT[t + 1]) >> 8;
         const bl = (b * DFT[t + 2] + w * SPT[t + 2]) >> 8;
@@ -748,7 +768,7 @@ export function draw(display, params) {
         FB[j + 2] = bl > 255 ? 255 : bl;
         continue;
       }
-      if (o !== 255 && RQ[i] >= DRR[o - 8] * 4 - 5) {
+      if (o >= 16 && o !== 255) {
         // a drum's chrome hoop
         const a = ANG[i] * 3;
         const r = 34 + RIM[a], g = 34 + RIM[a + 1], b = 40 + RIM[a + 2];
@@ -757,19 +777,10 @@ export function draw(display, params) {
         FB[j + 2] = b > 255 ? 255 : b;
         continue;
       }
-      // the rug or a drum's head
-      const lr = LRW[x], lg = LGW[x], lb = LBW[x];
-      let r, g, b;
-      if (o === 255) {
-        r = (BASE[j] * lr * 3) >> 10;
-        g = (BASE[j + 1] * lg * 3) >> 10;
-        b = (BASE[j + 2] * lb * 3) >> 10;
-      } else {
-        const v = HB[(o - 8) * 64 + RQ[i]];
-        r = (v * lr) >> 9;
-        g = (v * lg) >> 9;
-        b = (v * lb) >> 9;
-      }
+      // the rug or a drum's head, under the pools that reach it and are not shadowed
+      const sm = SM[i], k = ((FM[x] & ~sm) | ((HM[x] & ~sm) << 3)) * 3;
+      const lr = LUT[k], lg = LUT[k + 1], lb = LUT[k + 2];
+      const r = (BASE[j] * lr * 3) >> 10, g = (BASE[j + 1] * lg * 3) >> 10, b = (BASE[j + 2] * lb * 3) >> 10;
       FB[j] = r > 255 ? 255 : r;
       FB[j + 1] = g > 255 ? 255 : g;
       FB[j + 2] = b > 255 ? 255 : b;
