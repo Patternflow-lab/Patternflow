@@ -11,7 +11,7 @@
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the
 // angle, light and depth of each of the pole's 16 columns, the sky by row
-// and the cloud noise, and takes 60 KB from the heap there: the sleeve's
+// and the cloud noise, and takes 71 KB from the heap there: the sleeve's
 // record (128 rows of 64 steps round the pole), the cloud noise, and a depth
 // buffer and a frame. A tick moves the two rings, and when the line where
 // the ribbons leave the pole crosses a row it lays that row of the sleeve,
@@ -57,9 +57,13 @@ constexpr int32_t RIN = (PR + 4) << 8;
 constexpr int32_t K_BOW[3] = {0, 5 << 8, 11 << 8};
 constexpr int32_t K_SAG[3] = {1600, 700, 300};
 constexpr int32_t K_FLAP[3] = {40, 400, 1500};
-constexpr int32_t K_CLOUD[3] = {168, 122, 84};
+constexpr int32_t K_CLOUD[3] = {168, 100, 76};
 constexpr int32_t K_DRIFT[3] = {1, 4, 12};
 constexpr int32_t K_FLV[3] = {500, 820, 1300};
+constexpr int32_t LIGHT = 1851;
+constexpr int32_t GLOW = 2475;
+constexpr int32_t WEATHER = 2883, WCUT = 18;
+constexpr int32_t CW = 256;
 constexpr int32_t COUNT[5] = {4, 6, 8, 12, 16};
 constexpr int32_t REL = 24 << 24;
 constexpr int32_t SWN = 150;
@@ -77,13 +81,14 @@ static int32_t PA[2 * PR], PSH[2 * PR], PZ[2 * PR], PO[2 * PR];
 static int32_t BOW[NS + 1];
 static int16_t SKY[HZ * 6];
 static int32_t BAND[HZ];
+static int32_t GLW[HZ];
 static int32_t YB[HZ];
 static int32_t HEDGE[W];
 static uint8_t GT[W * (H - HZ)];
 static int32_t SMOOTH[SWN + 1];
 static int32_t ROW[H * 3];
 static int32_t RX[NS + 1], RY[NS + 1], RZ[NS + 1];
-static uint8_t* CT = nullptr;   // 128 * HZ
+static uint8_t* CT = nullptr;   // CW * HZ
 static uint8_t* TEX = nullptr;  // H * NA
 static int16_t* ZB = nullptr;   // W * H
 static uint8_t* FB = nullptr;   // W * H * 3
@@ -97,7 +102,7 @@ static int32_t thA = 0, rel = 0, vA = 0, vB = 0, run = 1, dirA = 1;
 static int32_t off[16], flip[16], slipT = 0;
 static int32_t wrap = TOP << 16, baked = TOP, low = 80, phase = 0, rest = 0;
 static int32_t ord[16], swA = -1, swB = -1, swT = 0, swaps = 0;
-static int32_t gust = 0, gT = 0, psi = 0, dpsi = 0, flp = 0, tw = 0, cs = 0, cs2 = 0, wc = 0, wcT = 0, warm = 128, warmT = 128, step = 0;
+static int32_t gust = 0, gT = 0, psi = 0, dpsi = 0, flp = 0, tw = 0, cs = 0, cs2 = 0, wc = 0, wp = 0, warm = 128, lp = 0, gp = 0, step = 0;
 
 float figureK = 0.0f, dancersK = 2.0f, ringK = 0.0f, breezeK = 0.06f;  // where the Lab opens them
 
@@ -125,7 +130,7 @@ static inline int32_t lat(int32_t cx, int32_t cy, int32_t sx, int32_t sy) {
   return hash((cy & (sy - 1)) * 977 + (cx & (sx - 1)) * 131 + sx) & 255;
 }
 static int32_t oct(int32_t x, int32_t y, int32_t cw, int32_t ch) {
-  const int32_t sx = 128 / cw, sy = 64;
+  const int32_t sx = CW / cw, sy = 64;
   const int32_t gx = x / cw, gy = y / ch;
   const int32_t fx = ((x - gx * cw) * 256) / cw, fy = ((y - gy * ch) * 256) / ch;
   const int32_t a = lat(gx, gy, sx, sy), b = lat(gx + 1, gy, sx, sy), c = lat(gx, gy + 1, sx, sy), d = lat(gx + 1, gy + 1, sx, sy);
@@ -135,7 +140,7 @@ static int32_t oct(int32_t x, int32_t y, int32_t cw, int32_t ch) {
 
 static void tables() {
   if (tablesBuilt) return;
-  if (!CT) CT = (uint8_t*)PFMem::alloc(128 * HZ);
+  if (!CT) CT = (uint8_t*)PFMem::alloc(CW * HZ);
   if (!TEX) TEX = (uint8_t*)PFMem::alloc(H * NA);
   if (!ZB) ZB = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
   if (!FB) FB = (uint8_t*)PFMem::alloc(W * H * 3);
@@ -173,17 +178,17 @@ static void tables() {
       r = 2 + ((12 * t) >> 8);
       g = 4 + ((24 * t) >> 8);
       b = 18 + ((40 * t) >> 8);
-      r2 = 5 + ((18 * t) >> 8);
-      g2 = 3 + ((16 * t) >> 8);
-      b2 = 16 + ((36 * t) >> 8);
+      r2 = 8 + ((30 * t) >> 8);
+      g2 = 3 + ((14 * t) >> 8);
+      b2 = 16 + ((34 * t) >> 8);
     } else {
       const int32_t t = ((y - 56) * 256) / (HZ - 56), tt = (t * t) >> 8;
       r = 14 + ((130 * tt) >> 8);
       g = 28 + ((44 * tt) >> 8);
       b = 58 - ((20 * tt) >> 8);
-      r2 = 23 + ((150 * tt) >> 8);
-      g2 = 19 + ((30 * tt) >> 8);
-      b2 = 52 - ((24 * tt) >> 8);
+      r2 = 30 + ((186 * tt) >> 8);
+      g2 = 16 + ((44 * tt) >> 8);
+      b2 = 50 - ((30 * tt) >> 8);
     }
     int16_t* q = SKY + y * 6;
     q[0] = (int16_t)r;
@@ -192,13 +197,14 @@ static void tables() {
     q[3] = (int16_t)r2;
     q[4] = (int16_t)g2;
     q[5] = (int16_t)b2;
+    GLW[y] = y < 56 ? 0 : ((y - 56) * 256) / (HZ - 56);
   }
   for (int32_t y = 0; y < HZ; y++)
     BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 1024) / 14 : y > 58 ? ((74 - y) * 1024) / 16 : 1024;
-  for (int32_t y = 0; y < HZ; y++) YB[y] = (HZ - 1 - y) * 128;
+  for (int32_t y = 0; y < HZ; y++) YB[y] = (HZ - 1 - y) * CW;
   for (int32_t y = 0; y < HZ; y++)
-    for (int32_t x = 0; x < 128; x++)
-      CT[y * 128 + x] = (uint8_t)((oct(x, y, 32, 12) * 2 + oct(x + 7, y + 3, 16, 6) + oct(x + 3, y + 1, 8, 3)) >> 2);
+    for (int32_t x = 0; x < CW; x++)
+      CT[y * CW + x] = (uint8_t)((oct(x, y, 32, 12) * 2 + oct(x + 7, y + 3, 16, 6) + oct(x + 3, y + 1, 8, 3)) >> 2);
   for (int32_t x = 0; x < W; x++) {
     const int32_t a = hash(x >> 2) & 7, b = hash((x >> 2) + 1) & 7;
     HEDGE[x] = 2 + ((a * (4 - (x & 3)) + b * (x & 3)) >> 2);
@@ -371,12 +377,13 @@ static void tick() {
   flp = (flp + at3(K_FLV, bv) + ((gust * 3) >> 2)) & 65535;
   tw = (tw + 311) & 65535;
   const int32_t dr = at3(K_DRIFT, bv);
-  cs = (cs + dr + (gust >> 5)) & (128 * 256 - 1);
-  cs2 = (cs2 + ((dr * 5) >> 3) + 1) & (128 * 256 - 1);
-  if (rndi(1800) == 0) wcT = rndi(29) - 14;
-  if ((step & 8191) < 1600) wc += wc < wcT ? 1 : wc > wcT ? -1 : 0;
-  if (rndi(1200) == 0) warmT = 40 + rndi(200);
-  if ((flp & 7) == 0) warm += warm < warmT ? 1 : warm > warmT ? -1 : 0;
+  cs = (cs + dr + (gust >> 5)) & (CW * 256 - 1);
+  cs2 = (cs2 + ((dr * 5) >> 3) + 1) & (CW * 256 - 1);
+  wp = (wp + WEATHER) & 0xffffff;
+  wc = (sinQ(wp >> 8) * WCUT) >> 14;
+  gp = (gp + GLOW) & 0xffffff;
+  lp = (lp + LIGHT) & 0xffffff;
+  warm = 128 + ((sinQ(lp >> 8) * 116) >> 14);
   step = (step + 1600) & 65535;
 }
 
@@ -423,10 +430,11 @@ void update(float dt, const InputFrame& input) {
     psi = rndi(8000) - 4000;
     gT = 60 + rndi(300);
     slipT = 600 + rndi(2400);
-    cs = rndi(128) << 8;
-    cs2 = rndi(128) << 8;
-    wc = wcT = rndi(29) - 14;
-    warm = warmT = 60 + rndi(160);
+    cs = rndi(CW) << 8;
+    cs2 = rndi(CW) << 8;
+    wp = (int32_t)(rnd() & 0xffffffu);
+    gp = (int32_t)(rnd() & 0xffffffu);
+    lp = (int32_t)(rnd() & 0xffffffu);
     startDance();
     for (int32_t t = 0; t < WARM; t++) tick();
   }
@@ -604,12 +612,14 @@ void draw() {
     dancer(fx, fy, (fz >> 4) + 2, COL[colOf(k)], stride);
   }
   // the sky, the clouds, the far hedge and the grass behind everything
-  const int32_t wm = warm;
+  const int32_t wm = warm, gv = (sinQ(gp >> 8) * 72) >> 14;
   for (int32_t y = 0; y < HZ; y++) {
     const int16_t* q = SKY + y * 6;
-    ROW[y * 3] = q[0] + (((q[3] - q[0]) * wm) >> 8);
-    ROW[y * 3 + 1] = q[1] + (((q[4] - q[1]) * wm) >> 8);
-    ROW[y * 3 + 2] = q[2] + (((q[5] - q[2]) * wm) >> 8);
+    const int32_t k = 256 + ((GLW[y] * gv) >> 8);
+    for (int32_t c = 0; c < 3; c++) {
+      const int32_t v = ((q[c] + (((q[3 + c] - q[c]) * wm) >> 8)) * k) >> 8;
+      ROW[y * 3 + c] = v > 255 ? 255 : v;
+    }
   }
   const int32_t cso = cs >> 8, cso2 = cs2 >> 8;
   const int32_t cut = at3(K_CLOUD, bv) + wc;
@@ -625,7 +635,7 @@ void draw() {
         r = ROW[y * 3];
         g = ROW[y * 3 + 1];
         b = ROW[y * 3 + 2];
-        const int32_t nv = ((int32_t)CT[y * 128 + ((x + cso) & 127)] * 5 + (int32_t)CT[YB[y] + ((x + cso2) & 127)] * 3) >> 3;
+        const int32_t nv = ((int32_t)CT[y * CW + ((x + cso) & (CW - 1))] * 5 + (int32_t)CT[YB[y] + ((x + cso2) & (CW - 1))] * 3) >> 3;
         int32_t d = ((nv - cut) * BAND[y]) >> 8;
         if (d > 255) d = 255;
         if (d > 0) {

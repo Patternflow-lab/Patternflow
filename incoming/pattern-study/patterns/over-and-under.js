@@ -54,9 +54,12 @@ const RIN = (PR + 4) << 8; // the ring draws in towards this as the ribbons shor
 const K_BOW = [0, 5 << 8, 11 << 8]; // how far the breeze bows a ribbon at its middle, Q8 LEDs
 const K_SAG = [1600, 700, 300]; // and how far a ribbon droops there, Q8 LEDs
 const K_FLAP = [40, 400, 1500]; // ripples, Q8 LEDs
-const K_CLOUD = [168, 122, 84]; // where the cloud noise starts to show: a still evening is clear, a windy one overcast
+const K_CLOUD = [168, 100, 76]; // where the cloud noise starts to show: a still evening is clear, a windy one overcast
 const K_DRIFT = [1, 4, 12]; // how fast the clouds go by, Q8 columns a tick; a higher layer goes at five eighths of that
 const K_FLV = [500, 820, 1300]; // how fast the ripples run, Q16 turns a tick
+const LIGHT = 1851; // the evening light's swing from blue hour to a rose dusk and back, Q24 turns a tick: 151 s
+const GLOW = 2475; // and the afterglow's at the horizon, 113 s
+const WEATHER = 2883, WCUT = 18; // and the clouds', 97 s, and how far it moves where the cloud starts
 const COUNT = [4, 6, 8, 12, 16];
 const REL = 24 << 24; // 24 turns, Q24
 
@@ -122,6 +125,7 @@ const BOW = new Int32Array(NS + 1);
 for (let i = 0; i <= NS; i++) BOW[i] = Math.floor((1024 * i * (NS - i)) / (NS * NS));
 // the sky by row, at two warmths, and the grass
 const SKY = new Int32Array(HZ * 6);
+const GLW = new Int32Array(HZ); // how much of the afterglow each row holds
 for (let y = 0; y < HZ; y++) {
   let r, g, b, r2, g2, b2;
   if (y < 56) {
@@ -129,41 +133,44 @@ for (let y = 0; y < HZ; y++) {
     r = 2 + ((12 * t) >> 8);
     g = 4 + ((24 * t) >> 8);
     b = 18 + ((40 * t) >> 8);
-    r2 = 5 + ((18 * t) >> 8);
-    g2 = 3 + ((16 * t) >> 8);
-    b2 = 16 + ((36 * t) >> 8);
+    r2 = 8 + ((30 * t) >> 8);
+    g2 = 3 + ((14 * t) >> 8);
+    b2 = 16 + ((34 * t) >> 8);
   } else {
     const t = ((y - 56) * 256) / (HZ - 56) | 0, tt = (t * t) >> 8;
     r = 14 + ((130 * tt) >> 8);
     g = 28 + ((44 * tt) >> 8);
     b = 58 - ((20 * tt) >> 8);
-    r2 = 23 + ((150 * tt) >> 8);
-    g2 = 19 + ((30 * tt) >> 8);
-    b2 = 52 - ((24 * tt) >> 8);
+    r2 = 30 + ((186 * tt) >> 8);
+    g2 = 16 + ((44 * tt) >> 8);
+    b2 = 50 - ((30 * tt) >> 8);
   }
   SKY.set([r, g, b, r2, g2, b2], y * 6);
+  GLW[y] = y < 56 ? 0 : (((y - 56) * 256) / (HZ - 56) | 0);
 }
-// clouds: value noise, 128 wide so they can drift round, densest in a band of the upper sky
-const CT = new Uint8Array(128 * HZ);
+// clouds: value noise, CW wide so they can drift round without coming back inside four minutes,
+// densest in a band of the upper sky
+const CW = 256;
+const CT = new Uint8Array(CW * HZ);
 const BAND = new Int32Array(HZ);
 const YB = new Int32Array(HZ); // the row the higher layer is read from: the noise upside down, so that it has no seam
 {
   const lat = (cx, cy, sx, sy) => hash(((cy & (sy - 1)) * 977 + (cx & (sx - 1)) * 131 + sx) | 0) & 255;
   const oct = (x, y, cw, ch) => {
-    const sx = 128 / cw, sy = 64;
+    const sx = CW / cw, sy = 64;
     const gx = Math.floor(x / cw), gy = Math.floor(y / ch);
     const fx = Math.floor(((x - gx * cw) * 256) / cw), fy = Math.floor(((y - gy * ch) * 256) / ch);
     const a = lat(gx, gy, sx, sy), b = lat(gx + 1, gy, sx, sy), c = lat(gx, gy + 1, sx, sy), d = lat(gx + 1, gy + 1, sx, sy);
     const ab = a + (((b - a) * fx) >> 8), cd = c + (((d - c) * fx) >> 8);
     return ab + (((cd - ab) * fy) >> 8);
   };
+  // the clouds lie in a band between rows 8 and 74, thin at its edges
   for (let y = 0; y < HZ; y++) BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 1024) / 14 | 0 : y > 58 ? ((74 - y) * 1024) / 16 | 0 : 1024;
-  for (let y = 0; y < HZ; y++) YB[y] = (HZ - 1 - y) * 128;
+  for (let y = 0; y < HZ; y++) YB[y] = (HZ - 1 - y) * CW;
   for (let y = 0; y < HZ; y++)
-    for (let x = 0; x < 128; x++) {
+    for (let x = 0; x < CW; x++) {
       const n = (oct(x, y, 32, 12) * 2 + oct(x + 7, y + 3, 16, 6) + oct(x + 3, y + 1, 8, 3)) >> 2;
-      // a band between rows 14 and 82, thin at its edges
-      CT[y * 128 + x] = n;
+      CT[y * CW + x] = n;
     }
 }
 // the far hedge and the grass
@@ -183,7 +190,7 @@ function newState() {
     off: new Int32Array(16), flip: new Int32Array(16), slipT: 0,
     wrap: TOP << 16, baked: TOP, low: 80, phase: 0, rest: 0,
     ord: new Int32Array(16), swA: -1, swB: -1, swT: 0, swaps: 0,
-    gust: 0, gT: 0, psi: 0, dpsi: 0, flp: 0, tw: 0, cs: 0, cs2: 0, wc: 0, wcT: 0, warm: 128, warmT: 128, step: 0,
+    gust: 0, gT: 0, psi: 0, dpsi: 0, flp: 0, tw: 0, cs: 0, cs2: 0, wc: 0, wp: 0, warm: 128, lp: 0, gp: 0, step: 0,
     tex: new Uint8Array(H * NA),
   };
 }
@@ -365,13 +372,16 @@ function tick(s) {
   s.flp = (s.flp + at3(K_FLV, s.bv) + ((s.gust * 3) >> 2)) & 65535;
   s.tw = (s.tw + 311) & 65535;
   const dr = at3(K_DRIFT, s.bv);
-  s.cs = (s.cs + dr + (s.gust >> 5)) & (128 * 256 - 1);
-  s.cs2 = (s.cs2 + ((dr * 5) >> 3) + 1) & (128 * 256 - 1);
+  s.cs = (s.cs + dr + (s.gust >> 5)) & (CW * 256 - 1);
+  s.cs2 = (s.cs2 + ((dr * 5) >> 3) + 1) & (CW * 256 - 1);
   // the weather: the evening clears and clouds over again, slowly
-  if (rndi(s, 1800) === 0) s.wcT = rndi(s, 29) - 14;
-  if ((s.step & 8191) < 1600) s.wc += s.wc < s.wcT ? 1 : s.wc > s.wcT ? -1 : 0;
-  if (rndi(s, 1200) === 0) s.warmT = 40 + rndi(s, 200);
-  if ((s.flp & 7) === 0) s.warm += s.warm < s.warmT ? 1 : s.warm > s.warmT ? -1 : 0;
+  s.wp = (s.wp + WEATHER) & 0xffffff;
+  s.wc = (sinQ(s.wp >> 8) * WCUT) >> 14;
+  // the light goes from blue hour to a rose dusk and back every 151 seconds, out of step with the dance,
+  // and the afterglow at the horizon brightens and fades on a beat of its own
+  s.gp = (s.gp + GLOW) & 0xffffff;
+  s.lp = (s.lp + LIGHT) & 0xffffff;
+  s.warm = 128 + ((sinQ(s.lp >> 8) * 116) >> 14);
   s.step = (s.step + 1600) & 65535;
 }
 
@@ -413,10 +423,11 @@ export function update(dt, input, params) {
     s.psi = rndi(s, 8000) - 4000;
     s.gT = 60 + rndi(s, 300);
     s.slipT = 600 + rndi(s, 2400);
-    s.cs = rndi(s, 128) << 8;
-    s.cs2 = rndi(s, 128) << 8;
-    s.wc = s.wcT = rndi(s, 29) - 14;
-    s.warm = s.warmT = 60 + rndi(s, 160);
+    s.cs = rndi(s, CW) << 8;
+    s.cs2 = rndi(s, CW) << 8;
+    s.wp = rnd(s) & 0xffffff;
+    s.gp = rnd(s) & 0xffffff;
+    s.lp = rnd(s) & 0xffffff;
     startDance(s);
     for (let t = 0; t < WARM; t++) tick(s);
   }
@@ -602,12 +613,13 @@ export function draw(display, params) {
     dancer(fx, fy, (fz >> 4) + 2, COL[colOf(s, k)], stride);
   }
   // the sky, the clouds, the far hedge and the grass behind everything
-  const wm = s.warm;
+  const wm = s.warm, gv = (sinQ(s.gp >> 8) * 72) >> 14;
   for (let y = 0; y < HZ; y++) {
-    const q = y * 6;
-    ROW[y * 3] = SKY[q] + (((SKY[q + 3] - SKY[q]) * wm) >> 8);
-    ROW[y * 3 + 1] = SKY[q + 1] + (((SKY[q + 4] - SKY[q + 1]) * wm) >> 8);
-    ROW[y * 3 + 2] = SKY[q + 2] + (((SKY[q + 5] - SKY[q + 2]) * wm) >> 8);
+    const q = y * 6, k = 256 + ((GLW[y] * gv) >> 8);
+    for (let c = 0; c < 3; c++) {
+      const v = ((SKY[q + c] + (((SKY[q + 3 + c] - SKY[q + c]) * wm) >> 8)) * k) >> 8;
+      ROW[y * 3 + c] = v > 255 ? 255 : v;
+    }
   }
   const cs = s.cs >> 8, cs2 = s.cs2 >> 8;
   const cut = at3(K_CLOUD, s.bv) + s.wc;
@@ -623,7 +635,7 @@ export function draw(display, params) {
         r = ROW[y * 3];
         g = ROW[y * 3 + 1];
         b = ROW[y * 3 + 2];
-        const nv = (CT[y * 128 + ((x + cs) & 127)] * 5 + CT[YB[y] + ((x + cs2) & 127)] * 3) >> 3;
+        const nv = (CT[y * CW + ((x + cs) & (CW - 1))] * 5 + CT[YB[y] + ((x + cs2) & (CW - 1))] * 3) >> 3;
         let d = ((nv - cut) * BAND[y]) >> 8;
         if (d > 255) d = 255;
         if (d > 0) {
