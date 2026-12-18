@@ -400,7 +400,13 @@ void update(float dt, const InputFrame& input) {
   gv = knob256(gatherK, -256, 256);
   int32_t nk = (knob256(tapersK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
-  dv = knob256(draftK, -256, 256);
+  const int32_t nd = knob256(draftK, -256, 256);
+  // opening the door wider brings the next gust within its new gap, not the one the old setting drew
+  if (nd != dv && init) {
+    const int32_t lo = gap(nd);
+    if (gt > lo * 2) gt = lo + rndi(lo);
+  }
+  dv = nd;
   cv = knob256(cupK, -256, 256);
   if (!init) {
     init = 1;
@@ -669,9 +675,11 @@ void draw() {
   const int32_t am = amb >> 8;
   // flicker, and what each person gets from the flames beside them
   // a flame shrinks while the draft bends it
+  // still air holds a flame steady; with the door open every flame flutters
+  const int32_t fd = 4 + (((dv + 256) * 28) >> 9);
   for (int i = 0; i < NP; i++) {
     const int32_t wb = WB[i] < 0 ? -WB[i] : WB[i];
-    const int32_t f = (FL[i] * (232 + (sinF(KP[i]) >> 10))) >> 8;
+    const int32_t f = (FL[i] * (232 + ((sinF(KP[i]) * fd) >> 14))) >> 8;
     AMP[i] = (int16_t)((((f * (256 + (sinF(WP[i]) >> 9))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8);
   }
   if (mt > 0) AMP[mx] = (int16_t)(mt > 40 ? (50 - mt) * 40 : 140 + mt);

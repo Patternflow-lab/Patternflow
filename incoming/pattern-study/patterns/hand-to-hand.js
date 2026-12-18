@@ -372,7 +372,13 @@ export function update(dt, input, params) {
   s.gv = cl(kv[0], -256, 256);
   let ni = (cl(kv[1], 0, 1024) + 128) >> 8;
   if (ni > 4) ni = 4;
-  s.dv = cl(kv[2], -256, 256);
+  const dv = cl(kv[2], -256, 256);
+  // opening the door wider brings the next gust within its new gap, not the one the old setting drew
+  if (dv !== s.dv && s.init) {
+    const lo = gap(dv);
+    if (s.gt > lo * 2) s.gt = lo + rndi(s, lo);
+  }
+  s.dv = dv;
   s.cv = cl(kv[3], -256, 256);
   if (!s.init) {
     s.init = 1;
@@ -623,9 +629,11 @@ export function draw(display, params) {
   const amb = s.amb >> 8;
   // flicker, and what each person gets from the flames beside them
   // a flame shrinks while the draft bends it
+  // still air holds a flame steady; with the door open every flame flutters
+  const fd = 4 + (((s.dv + 256) * 28) >> 9);
   for (let i = 0; i < NP; i++) {
     const wb = s.WB[i] < 0 ? -s.WB[i] : s.WB[i];
-    const f = (s.FL[i] * (232 + (sinF(s.KP[i]) >> 10))) >> 8;
+    const f = (s.FL[i] * (232 + ((sinF(s.KP[i]) * fd) >> 14))) >> 8;
     s.AMP[i] = (((f * (256 + (sinF(s.WP[i]) >> 9))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8;
   }
   if (s.mt > 0) s.AMP[s.mx] = s.mt > 40 ? (50 - s.mt) * 40 : 140 + s.mt;
