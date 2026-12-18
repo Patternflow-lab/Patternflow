@@ -40,6 +40,14 @@ for (let i = 0; i < 2048; i++) {
 // and its first column is the dark crack against the book before it
 const RN = new Int32Array([256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 228, 220, 210, 198, 184, 168]);
 const SEAM = 136;
+// the light across a spine at u (1/256 LED from its left side), the crack as deep as the share of the book's first LED in this one,
+// so a book sliding by part of an LED moves its crack smoothly instead of flicking it from column to column
+function spine(u, ui) {
+  let sw = u < 128 ? u + 128 : 384 - u;
+  sw = sw < 0 ? 0 : sw > 256 ? 256 : sw;
+  const r = RN[ui];
+  return r - (((r - SEAM) * sw) >> 8);
+}
 // a book every so many ticks, from a quiet desk to a busy one
 const EG = new Int32Array([560, 420, 310, 230, 170, 126, 94, 70, 52, 40, 31, 25, 20, 17, 15, 13, 12]);
 
@@ -68,6 +76,8 @@ function newState() {
     q: 0,
     et: 60,
     eg: 60,
+    ct: 600,
+    cn: 0,
     tc: 0,
     tt: 600,
     ts: -1,
@@ -557,7 +567,7 @@ function tidyStep(s) {
     }
     if (s.X[b] > s.tx) {
       const d = s.X[b] - s.tx;
-      s.X[b] -= d > 192 ? 192 : d;
+      s.X[b] -= d > 128 ? 128 : d;
       return;
     }
     s.DR[b] = 0;
@@ -654,7 +664,7 @@ function lean(s, k) {
         if (s.OM[b] > -8) s.OM[b] = 0;
       }
     } else if (th > t) {
-      const d = 160 + ((th - t) >> 2);
+      const d = 48 + ((th - t) >> 4);
       th = th - d < t ? t : th - d;
       s.OM[b] = 0;
     }
@@ -701,6 +711,17 @@ function push(s, k) {
 }
 
 function tick(s) {
+  // the returns cart: every so often three to five books come back one after another
+  if (--s.ct <= 0) {
+    if (s.cn > 0) {
+      returnOne(s);
+      s.cn--;
+      s.ct = s.cn > 0 ? 18 : s.eg * 14 + rndi(s, s.eg * 7);
+    } else {
+      s.cn = 3 + rndi(s, 3);
+      s.ct = 1;
+    }
+  }
   if (--s.et <= 0) {
     event(s);
     const g = s.eg;
@@ -767,6 +788,7 @@ export function update(dt, input, params) {
     geometry(s);
     build(s, stock(s), 1);
     s.tt = 300 + rndi(s, 900);
+    s.ct = s.eg * 7 + rndi(s, s.eg * 7);
     for (let t = 0; t < WARM; t++) tick(s);
   }
   if (ns !== s.ns) {
@@ -853,7 +875,7 @@ function book(s, b, k, lift, boost, cx) {
     }
     let ui = (u * 16) / w | 0;
     ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-    const m = (RM[vi] * (((u < 256 ? SEAM : RN[ui]) * boost) >> 8)) >> 8;
+    const m = (RM[vi] * ((spine(u, ui) * boost) >> 8)) >> 8;
     r = (r * m) >> 8;
     g = (g * m) >> 8;
     bl = (bl * m) >> 8;
@@ -884,7 +906,7 @@ function book(s, b, k, lift, boost, cx) {
       const inM = sty !== 0 || (wide && u >= 128 && w - u >= 128);
       let ui = (u * 16) / w | 0;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-      const cm = ((u < 256 ? SEAM : RN[ui]) * boost) >> 8;
+      const cm = (spine(u, ui) * boost) >> 8;
       let vi = 0, p = (base - 1) * W + c;
       for (; vi < h && p >= 0; vi++, p -= W) {
         const dec = DEC[vi];
@@ -940,7 +962,24 @@ function book(s, b, k, lift, boost, cx) {
   if (r0 < 0) r0 = 0;
   for (let y = r0; y < base; y++) {
     const dy = by - (y << 8) - 128;
-    for (let c = c0; c <= c1; c++) {
+    // the columns this row can touch: where the turned box's four sides cross it, an LED wider each way
+    let lo = ((-65536 * 64 - dy * sn) / cs) | 0;
+    let hi = (((w + 256) * 16384 - dy * sn) / cs) | 0;
+    const lo2 = ((dy * cs - (hq + 128) * 16384) / sn) | 0;
+    const hi2 = ((128 * 16384 + dy * cs) / sn) | 0;
+    if (lo2 > lo) lo = lo2;
+    if (hi2 < hi) hi = hi2;
+    let a0, a1;
+    if (d < 0) {
+      a0 = ((lo + px - 128) >> 8) - 1;
+      a1 = ((hi + px - 128) >> 8) + 1;
+    } else {
+      a0 = ((px - 128 - hi) >> 8) - 1;
+      a1 = ((px - 128 - lo) >> 8) + 1;
+    }
+    if (a0 < c0) a0 = c0;
+    if (a1 > c1) a1 = c1;
+    for (let c = a0; c <= a1; c++) {
       const dx = d < 0 ? (c << 8) + 128 - px : px - (c << 8) - 128;
       const uu = (dx * cs + dy * sn) >> 14;
       const v = (dy * cs - dx * sn) >> 14;

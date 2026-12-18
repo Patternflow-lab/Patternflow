@@ -55,6 +55,14 @@ constexpr int32_t AMAX = 600;
 // and its first column is the dark crack against the book before it
 constexpr int32_t RN[16] = {256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 228, 220, 210, 198, 184, 168};
 constexpr int32_t SEAM = 136;
+// the light across a spine at u (1/256 LED from its left side), the crack as deep as the share of the book's first LED in this one,
+// so a book sliding by part of an LED moves its crack smoothly instead of flicking it from column to column
+static inline int32_t spine(int32_t u, int32_t ui) {
+  int32_t sw = u < 128 ? u + 128 : 384 - u;
+  sw = sw < 0 ? 0 : sw > 256 ? 256 : sw;
+  const int32_t r = RN[ui];
+  return r - (((r - SEAM) * sw) >> 8);
+}
 // a book every so many ticks, from a quiet desk to a busy one
 constexpr int32_t EG[17] = {560, 420, 310, 230, 170, 126, 94, 70, 52, 40, 31, 25, 20, 17, 15, 13, 12};
 
@@ -91,6 +99,7 @@ static int32_t acc = 0;
 static int32_t ns = 0, maxh = 0, beh = 0;
 static int32_t ov = 0, rv = 0, lv = 0, pm = 0, qf = 0;
 static int32_t et = 60, eg = 60;
+static int32_t ct = 600, cn = 0;
 static uint32_t tc = 0;
 static int32_t tt = 600, ts = -1, tp = 0, tx = 0, ti = 0, tk = 0;
 
@@ -576,7 +585,7 @@ static void tidyStep() {
     }
     if (X[b] > tx) {
       const int32_t d = X[b] - tx;
-      X[b] -= d > 192 ? 192 : d;
+      X[b] -= d > 128 ? 128 : d;
       return;
     }
     DR[b] = 0;
@@ -681,7 +690,7 @@ static void lean(int32_t k) {
         if (OM[b] > -8) OM[b] = 0;
       }
     } else if (th > t) {
-      const int32_t d = 160 + ((th - t) >> 2);
+      const int32_t d = 48 + ((th - t) >> 4);
       th = th - d < t ? t : th - d;
       OM[b] = 0;
     }
@@ -728,6 +737,17 @@ static void push(int32_t k) {
 }
 
 static void tick() {
+  // the returns cart: every so often three to five books come back one after another
+  if (--ct <= 0) {
+    if (cn > 0) {
+      returnOne();
+      cn--;
+      ct = cn > 0 ? 18 : eg * 14 + rndi(eg * 7);
+    } else {
+      cn = 3 + rndi(3);
+      ct = 1;
+    }
+  }
   if (--et <= 0) {
     event();
     const int32_t g = eg;
@@ -802,6 +822,7 @@ void update(float dt, const InputFrame& input) {
     geometry();
     build(stock(), true);
     tt = 300 + rndi(900);
+    ct = eg * 7 + rndi(eg * 7);
     for (int t = 0; t < WARM; t++) tick();
   }
   if (nk != ns) {
@@ -853,7 +874,7 @@ static inline void px1(int32_t p, int32_t vi, int32_t u, int32_t cov) {
   }
   int32_t ui = (u * 16) / w;
   ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-  const int32_t m = (RM[vi] * (((u < 256 ? SEAM : RN[ui]) * pbBoost) >> 8)) >> 8;
+  const int32_t m = (RM[vi] * ((spine(u, ui) * pbBoost) >> 8)) >> 8;
   r = (r * m) >> 8;
   g = (g * m) >> 8;
   bl = (bl * m) >> 8;
@@ -927,7 +948,7 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
       const bool inM = sty != 0 || (wide && u >= 128 && w - u >= 128);
       int32_t ui = (u * 16) / w;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-      const int32_t cm = ((u < 256 ? SEAM : RN[ui]) * boost) >> 8;
+      const int32_t cm = (spine(u, ui) * boost) >> 8;
       int32_t vi = 0, p = (base - 1) * W + c;
       for (; vi < h && p >= 0; vi++, p -= W) {
         const uint8_t dec = DEC[vi];
@@ -993,7 +1014,24 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
   if (r0 < 0) r0 = 0;
   for (int32_t y = r0; y < base; y++) {
     const int32_t dy = by - (y << 8) - 128;
-    for (int32_t c = c0; c <= c1; c++) {
+    // the columns this row can touch: where the turned box's four sides cross it, an LED wider each way
+    int32_t lo = (-65536 * 64 - dy * sn) / cs;
+    int32_t hi = ((w + 256) * 16384 - dy * sn) / cs;
+    const int32_t lo2 = (dy * cs - (hq + 128) * 16384) / sn;
+    const int32_t hi2 = (128 * 16384 + dy * cs) / sn;
+    if (lo2 > lo) lo = lo2;
+    if (hi2 < hi) hi = hi2;
+    int32_t a0, a1;
+    if (d < 0) {
+      a0 = ((lo + px - 128) >> 8) - 1;
+      a1 = ((hi + px - 128) >> 8) + 1;
+    } else {
+      a0 = ((px - 128 - hi) >> 8) - 1;
+      a1 = ((px - 128 - lo) >> 8) + 1;
+    }
+    if (a0 < c0) a0 = c0;
+    if (a1 > c1) a1 = c1;
+    for (int32_t c = a0; c <= a1; c++) {
       const int32_t dx = d < 0 ? (c << 8) + 128 - px : px - (c << 8) - 128;
       const int32_t uu = (dx * cs + dy * sn) >> 14;
       const int32_t v = (dy * cs - dx * sn) >> 14;
