@@ -70,6 +70,7 @@ constexpr int32_t PAINT[8][3] = {
     {34, 190, 64}, {240, 104, 16}, {40, 84, 228}, {232, 70, 150},
 };
 constexpr int32_t HAIR[5][3] = {{46, 30, 18}, {20, 16, 14}, {150, 108, 48}, {96, 54, 26}, {120, 118, 112}};
+constexpr int32_t CLASH[8] = {1, 7, -1, 2, 3, 4, 0, -1};
 constexpr int32_t COAT[8][3] = {{40, 60, 150}, {150, 40, 40}, {210, 210, 200}, {30, 110, 60},
                                 {140, 90, 40}, {90, 40, 120}, {20, 20, 24}, {200, 140, 30}};
 constexpr int32_t LAMPS[64] = {
@@ -178,6 +179,7 @@ static void riders() {
     EMP[i] = rndi(256) < 22 ? 1 : 0;
     HR[i] = rndi(5);
     CO[i] = rndi(8);
+    if (CO[i] == CLASH[COL[i]]) CO[i] = (CO[i] + 3) & 7;
     TGT[i] = -1;
     TT[i] = 0;
     STALL[i] = 0;
@@ -697,11 +699,12 @@ void draw() {
           const int32_t al = e < 224 ? 256 : (256 - e) << 3;
           const int32_t dx = (x << 8) + 128 - ccx;
           int32_t r, g, b;
-          if (e > 168) {
-            const int32_t lit = dx + dy < 0 ? 22 : 0;
-            r = 18 + lit;
-            g = 18 + lit;
-            b = 22 + lit;
+          if (e > 150) {
+            int32_t lit = -(dx + dy) >> 4;
+            lit = lit < 0 ? 0 : lit > 60 ? 60 : lit;
+            r = 20 + lit;
+            g = 20 + lit;
+            b = 24 + lit;
           } else {
             const int32_t sh = 256 - ((e * 96) >> 8);
             r = (col[0] * sh) >> 8;

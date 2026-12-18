@@ -104,6 +104,8 @@ const PAINT = [
   [34, 190, 64], [240, 104, 16], [40, 84, 228], [232, 70, 150],
 ];
 const HAIR = [[46, 30, 18], [20, 16, 14], [150, 108, 48], [96, 54, 26], [120, 118, 112]];
+// the coat that would vanish against each paint, which a rider in that car does not wear
+const CLASH = [1, 7, -1, 2, 3, 4, 0, -1];
 const COAT = [[40, 60, 150], [150, 40, 40], [210, 210, 200], [30, 110, 60], [140, 90, 40], [90, 40, 120], [20, 20, 24], [200, 140, 30]];
 
 function newState() {
@@ -157,6 +159,7 @@ function riders(s) {
     s.EMP[i] = rndi(s, 256) < 22 ? 1 : 0;
     s.HR[i] = rndi(s, 5);
     s.CO[i] = rndi(s, 8);
+    if (s.CO[i] === CLASH[s.COL[i]]) s.CO[i] = (s.CO[i] + 3) & 7;
     s.TGT[i] = -1;
     s.TT[i] = 0;
     s.STALL[i] = 0;
@@ -723,12 +726,13 @@ export function draw(display, params) {
           const al = e < 224 ? 256 : (256 - e) << 3;
           let r, g, b;
           const dx = (x << 8) + 128 - ccx;
-          if (e > 168) {
-            // the rubber ring, lit on its upper left
-            const lit = dx + dy < 0 ? 22 : 0;
-            r = 18 + lit;
-            g = 18 + lit;
-            b = 22 + lit;
+          if (e > 150) {
+            // the rubber bumper, rounded, lit toward its upper left
+            let lit = -(dx + dy) >> 4;
+            lit = lit < 0 ? 0 : lit > 60 ? 60 : lit;
+            r = 20 + lit;
+            g = 20 + lit;
+            b = 24 + lit;
           } else {
             // the paint, brighter toward the middle
             const sh = 256 - ((e * 96) >> 8);
