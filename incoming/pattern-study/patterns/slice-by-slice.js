@@ -26,7 +26,8 @@
 // A print. Each print draws its own pieces: heights, twist, the number of ribs, where they swell,
 // how many arms. When the last slice is set the plate lifts the pieces clear and holds them while
 // they drip, then carries them up and away, and the print comes down at half size onto a shelf
-// across the top of the panel. The shelf has two places and the new print takes the older one's.
+// across the top of the panel. The shelf has two places: the older print is taken off as the
+// plate goes up, and the new one is lowered into its place once the plate is out of sight.
 // A print is glossy when it arrives and dulls over the next eighty seconds as it cures. A clean
 // plate comes back down.
 //
@@ -468,7 +469,7 @@ function shelve(s) {
       }
       s.TB[o + ty * SW + tx] = c >= 2 ? (1 << 24) | (((r / c) | 0) << 16) | (((g / c) | 0) << 8) | ((b / c) | 0) : 0;
     }
-  s.sho = 40;
+  s.sho = 112;
   s.ST[s.tbh] = s.T;
 }
 

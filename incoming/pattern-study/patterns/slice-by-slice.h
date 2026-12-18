@@ -469,7 +469,7 @@ static void shelve() {
       }
       t[ty * SW + tx] = c >= 2 ? (1 << 24) | ((r / c) << 16) | ((g / c) << 8) | (b / c) : 0;
     }
-  sho = 40;
+  sho = 112;
   ST[tbh] = (int32_t)T;
 }
 
