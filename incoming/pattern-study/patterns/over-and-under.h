@@ -45,15 +45,16 @@ constexpr int32_t PR = 8;
 constexpr int32_t GY = 108;
 constexpr int32_t TOP = 12;
 constexpr int32_t HZ = 90;
-constexpr int32_t HANDH = 9 << 8;
+constexpr int32_t HANDH = 11 << 8;
 constexpr int32_t NA = 64;
 constexpr int32_t NS = 10;
 constexpr int32_t LIFT = 24;
 constexpr int32_t OMEGA = 11651;
-constexpr int32_t WIND = 26;
+constexpr int32_t K_WIND[3] = {40, 26, 18};
 constexpr int32_t LOWMIN = 64, LOWSPAN = 26;
 constexpr int32_t K_RING[3] = {12 << 8, 24 << 8, 34 << 8};
 constexpr int32_t RIN = (PR + 4) << 8;
+constexpr int32_t SLACK = 128;
 constexpr int32_t K_BOW[3] = {0, 5 << 8, 11 << 8};
 constexpr int32_t K_SAG[3] = {1600, 700, 300};
 constexpr int32_t K_FLAP[3] = {40, 400, 1500};
@@ -330,7 +331,7 @@ static void tick() {
     flip[rndi(n)] = 150;
     slipT = 1800 + rndi(3600);
   }
-  wrap += (vA * dirA * WIND) >> 8;
+  wrap += (vA * dirA * at3(K_WIND, fv)) >> 8;
   if (wrap < (TOP << 16)) wrap = TOP << 16;
   if (wrap > (100 << 16)) wrap = 100 << 16;
   const int32_t wr = wrap >> 16;
@@ -342,7 +343,7 @@ static void tick() {
     baked--;
     memset(TEX + baked * NA, 0, NA);
   }
-  if (phase == 0 && wr >= low) {
+  if (phase == 0 && wr >= low - ((at3(K_RING, rv) - RIN) >> 9)) {
     phase = 1;
   } else if (phase == 1 && wr <= TOP) {
     phase = 2;
@@ -520,27 +521,33 @@ static void ribbon(int32_t k, int32_t a, int32_t r, int32_t hy, int32_t wx, int3
 }
 
 // a dancer, feet at (fx, fy), a skirt the colour of their ribbon
+constexpr int8_t DR[15][3] = {
+    {-1, 1, 0}, {-1, 1, 1}, {-1, 1, 1}, {0, 0, 1}, {-1, 1, 2}, {-2, 2, 2}, {-2, 2, 2}, {-1, 1, 3},
+    {-1, 1, 4}, {-2, 2, 4}, {-2, 2, 4}, {-3, 3, 4}, {-3, 3, 5}, {-1, 1, 6}, {-1, 1, 6},
+};
+constexpr int32_t DCOL[7][3] = {{70, 44, 30}, {214, 168, 128}, {226, 222, 210}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {54, 44, 44}};
+constexpr int32_t DSH[7] = {0, 0, 0, 230, 160, 110, 0};
 static void dancer(int32_t fx, int32_t fy, int32_t z, const int32_t* col, int32_t stride) {
-  const int32_t y0 = fy;
-  const int32_t sr = (col[0] * 150) >> 8, sg = (col[1] * 150) >> 8, sb = (col[2] * 150) >> 8;
-  for (int32_t dy = -12; dy <= -1; dy++) {
-    const int32_t y = y0 + dy;
-    if (dy <= -11) {
-      const bool hair = dy == -12;
-      put(fx - 1, y, z, hair ? 70 : 214, hair ? 44 : 168, hair ? 30 : 128);
-      put(fx, y, z, hair ? 70 : 214, hair ? 44 : 168, hair ? 30 : 128);
-    } else if (dy <= -8) {
-      for (int32_t x = -1; x <= 1; x++) put(fx + x, y, z, 226, 222, 210);
-    } else if (dy <= -4) {
-      const int32_t w = dy == -7 ? 1 : 2;
-      for (int32_t x = -w; x <= w; x++) put(fx + x, y, z, sr, sg, sb);
-    } else if (dy < -1) {
-      put(fx - 1, y, z, 54, 44, 44);
-      put(fx + 1, y, z, 54, 44, 44);
+  for (int32_t i = 0; i < 15; i++) {
+    const int32_t y = fy - 16 + i, kind = DR[i][2];
+    int32_t r, g, b;
+    if (DSH[kind]) {
+      r = (col[0] * DSH[kind]) >> 8;
+      g = (col[1] * DSH[kind]) >> 8;
+      b = (col[2] * DSH[kind]) >> 8;
     } else {
-      put(stride ? fx + 1 : fx - 1, y, z, 54, 44, 44);
+      r = DCOL[kind][0];
+      g = DCOL[kind][1];
+      b = DCOL[kind][2];
+    }
+    if (kind == 6) {
+      put(fx + DR[i][0], y, z, r, g, b);
+      put(fx + DR[i][1], y, z, r, g, b);
+    } else {
+      for (int32_t x = DR[i][0]; x <= DR[i][1]; x++) put(fx + x, y, z, r, g, b);
     }
   }
+  put(stride ? fx + 1 : fx - 1, fy - 1, z, 54, 44, 44);
 }
 
 void draw() {
@@ -599,7 +606,7 @@ void draw() {
   const int32_t bow = (at3(K_BOW, bv) * (256 + (gust >> 1))) >> 8;
   const int32_t wx = (bow * cosQ(psi)) >> 14, wz = (bow * sinQ(psi)) >> 14;
   const int32_t flap = (at3(K_FLAP, bv) * (256 + gust)) >> 8;
-  const int32_t sag = at3(K_SAG, bv);
+  const int32_t sag = at3(K_SAG, bv) + (base < K_RING[1] ? ((K_RING[1] - base) * SLACK) >> 8 : 0);
   for (int32_t k = 0; k < n; k++) {
     const int32_t a = angleOf(k);
     int32_t r = ring + off[k] * 3;

@@ -42,15 +42,16 @@ const PR = 8; // the pole's radius, LEDs
 const GY = 108; // where the pole stands
 const TOP = 12; // the first row the ribbons wind onto, under the garland
 const HZ = 90; // the horizon
-const HANDH = 9 << 8; // the dancers' hands above the ground, Q8 LEDs
+const HANDH = 11 << 8; // the dancers' hands above the ground, Q8 LEDs
 const NA = 64; // azimuth steps round the pole in the sleeve
 const NS = 10; // segments of a free ribbon
 const LIFT = 24; // a ribbon is held a little off the pole where it leaves it, in depth units of a sixteenth of an LED
 const OMEGA = 11651; // a turn in 24 s, Q24 turns a tick
-const WIND = 26; // rows the sleeve grows for each turn of the ring, times two, as (v * WIND) >> 8 in Q16 rows
+const K_WIND = [40, 26, 18]; // rows the sleeve grows for each turn of the ring, by the figure: a spiral winds on quickest
 const LOWMIN = 64, LOWSPAN = 26; // how far down a sleeve goes
 const K_RING = [12 << 8, 24 << 8, 34 << 8]; // the ring's radius, Q8 LEDs
 const RIN = (PR + 4) << 8; // the ring draws in towards this as the ribbons shorten
+const SLACK = 128; // how much a ribbon droops for each LED the ring comes in, Q8
 const K_BOW = [0, 5 << 8, 11 << 8]; // how far the breeze bows a ribbon at its middle, Q8 LEDs
 const K_SAG = [1600, 700, 300]; // and how far a ribbon droops there, Q8 LEDs
 const K_FLAP = [40, 400, 1500]; // ripples, Q8 LEDs
@@ -328,7 +329,7 @@ function tick(s) {
     s.slipT = 1800 + rndi(s, 3600);
   }
   // the ribbons wind on and off as ring A goes round
-  s.wrap += (s.vA * s.dirA * WIND) >> 8;
+  s.wrap += (s.vA * s.dirA * at3(K_WIND, s.fv)) >> 8;
   if (s.wrap < TOP << 16) s.wrap = TOP << 16;
   if (s.wrap > 100 << 16) s.wrap = 100 << 16;
   const wr = s.wrap >> 16;
@@ -337,7 +338,8 @@ function tick(s) {
     s.baked--;
     s.tex.fill(0, s.baked * NA, s.baked * NA + NA);
   }
-  if (s.phase === 0 && wr >= s.low) s.phase = 1;
+  // a wide ring takes up more of each ribbon, so the sleeve stops higher
+  if (s.phase === 0 && wr >= s.low - ((at3(K_RING, s.rv) - RIN) >> 9)) s.phase = 1;
   else if (s.phase === 1 && wr <= TOP) {
     s.phase = 2;
     s.rest = 360 + rndi(s, 240);
@@ -524,27 +526,36 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
 }
 
 // a dancer, feet at (fx, fy), a skirt the colour of their ribbon
+// a dancer from the top of the head down: the first and last column of each row, and what is there
+// (0 hair, 1 face, 2 blouse, 3 sash, 4 skirt, 5 its hem, 6 stockings, drawn at the two columns only)
+const DR = [
+  [-1, 1, 0], [-1, 1, 1], [-1, 1, 1], [0, 0, 1], [-1, 1, 2], [-2, 2, 2], [-2, 2, 2], [-1, 1, 3],
+  [-1, 1, 4], [-2, 2, 4], [-2, 2, 4], [-3, 3, 4], [-3, 3, 5], [-1, 1, 6], [-1, 1, 6],
+];
+const DCOL = [[70, 44, 30], [214, 168, 128], [226, 222, 210], [0, 0, 0], [0, 0, 0], [0, 0, 0], [54, 44, 44]];
+const DSH = [0, 0, 0, 230, 160, 110, 0]; // the ribbon's colour, scaled, for the sash, the skirt and the hem
 function dancer(fx, fy, z, col, stride) {
-  const y0 = fy;
-  const sr = (col[0] * 150) >> 8, sg = (col[1] * 150) >> 8, sb = (col[2] * 150) >> 8;
-  for (let dy = -12; dy <= -1; dy++) {
-    const y = y0 + dy;
-    if (dy <= -11) {
-      put(fx - 1, y, z, dy === -12 ? 70 : 214, dy === -12 ? 44 : 168, dy === -12 ? 30 : 128);
-      put(fx, y, z, dy === -12 ? 70 : 214, dy === -12 ? 44 : 168, dy === -12 ? 30 : 128);
-    } else if (dy <= -8) {
-      for (let x = -1; x <= 1; x++) put(fx + x, y, z, 226, 222, 210);
-    } else if (dy <= -4) {
-      const w = dy === -7 ? 1 : 2;
-      for (let x = -w; x <= w; x++) put(fx + x, y, z, sr, sg, sb);
-    } else if (dy < -1) {
-      put(fx - 1, y, z, 54, 44, 44);
-      put(fx + 1, y, z, 54, 44, 44);
+  for (let i = 0; i < 15; i++) {
+    const y = fy - 16 + i, d = DR[i], kind = d[2];
+    let r, g, b;
+    if (DSH[kind]) {
+      r = (col[0] * DSH[kind]) >> 8;
+      g = (col[1] * DSH[kind]) >> 8;
+      b = (col[2] * DSH[kind]) >> 8;
     } else {
-      // the foot on the ground, the other one lifted, left and right in turn
-      put(stride ? fx + 1 : fx - 1, y, z, 54, 44, 44);
+      r = DCOL[kind][0];
+      g = DCOL[kind][1];
+      b = DCOL[kind][2];
+    }
+    if (kind === 6) {
+      put(fx + d[0], y, z, r, g, b);
+      put(fx + d[1], y, z, r, g, b);
+    } else {
+      for (let x = d[0]; x <= d[1]; x++) put(fx + x, y, z, r, g, b);
     }
   }
+  // the foot on the ground, the other one lifted, left and right in turn
+  put(stride ? fx + 1 : fx - 1, fy - 1, z, 54, 44, 44);
 }
 
 export function draw(display, params) {
@@ -600,7 +611,8 @@ export function draw(display, params) {
   const bow = (at3(K_BOW, s.bv) * (256 + (s.gust >> 1))) >> 8;
   const wx = (bow * cosQ(s.psi)) >> 14, wz = (bow * sinQ(s.psi)) >> 14;
   const flap = (at3(K_FLAP, s.bv) * (256 + s.gust)) >> 8;
-  const sag = at3(K_SAG, s.bv);
+  // dancers who come in closer than the opening ring have ribbon to spare, and it hangs slack
+  const sag = at3(K_SAG, s.bv) + (base < K_RING[1] ? ((K_RING[1] - base) * SLACK) >> 8 : 0);
   for (let k = 0; k < s.n; k++) {
     const a = angleOf(s, k);
     let r = ring + ((s.off[k] * 3) >> 0);
