@@ -260,7 +260,7 @@ const K_AIR = [620, 380, 150]; // ticks a flock wheels
 const K_LEAVE = [40, 80, 190]; // of 256, the share that leaves the panel when put up
 const K_GROUP = [5, 4, 2];
 // by the flock
-const F_OCC = [24, 200, 520]; // of 256, how much of the wires' room the hour wants filled
+const F_OCC = [24, 200, 440]; // of 256, how much of the wires' room the hour wants filled
 const F_FLUSH = [3600, 1800, 1200]; // mean ticks between frights
 const DWMIN = 600, DWR = 1800; // ticks a bird sits before it goes of itself
 const ALL = 110; // of 256, a fright that lifts every wire
@@ -343,8 +343,8 @@ function lift(s, i, leave) {
   } else {
     s.ST[i] = 3;
     s.TM[i] = at3(K_AIR, s.hr) + rndi(s, 200);
-    s.OX[i] = rndi(s, 44 << 8) - (22 << 8);
-    s.OY[i] = rndi(s, 24 << 8) - (12 << 8);
+    s.OX[i] = rndi(s, 52 << 8) - (26 << 8);
+    s.OY[i] = rndi(s, 44 << 8) - (22 << 8);
   }
 }
 
@@ -361,8 +361,8 @@ function arrive(s, i) {
   else {
     s.ST[i] = 3;
     s.TM[i] = 120 + rndi(s, 240);
-    s.OX[i] = rndi(s, 44 << 8) - (22 << 8);
-    s.OY[i] = rndi(s, 24 << 8) - (12 << 8);
+    s.OX[i] = rndi(s, 52 << 8) - (26 << 8);
+    s.OY[i] = rndi(s, 44 << 8) - (22 << 8);
   }
 }
 
@@ -692,8 +692,8 @@ export function update(dt, input, params) {
       } else {
         s.ST[i] = 3;
         s.TM[i] = 60 + rndi(s, 240);
-        s.OX[i] = rndi(s, 44 << 8) - (22 << 8);
-        s.OY[i] = rndi(s, 24 << 8) - (12 << 8);
+        s.OX[i] = rndi(s, 52 << 8) - (26 << 8);
+        s.OY[i] = rndi(s, 44 << 8) - (22 << 8);
         s.X[i] = (32 << 8) + s.OX[i];
         s.Y[i] = (34 << 8) + (s.OY[i] >> 1);
       }

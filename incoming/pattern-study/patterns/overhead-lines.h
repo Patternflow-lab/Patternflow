@@ -94,7 +94,7 @@ constexpr int32_t K_GLIDE[3] = {2, 1, 0};
 constexpr int32_t K_AIR[3] = {620, 380, 150};
 constexpr int32_t K_LEAVE[3] = {40, 80, 190};
 constexpr int32_t K_GROUP[3] = {5, 4, 2};
-constexpr int32_t F_OCC[3] = {24, 200, 520};
+constexpr int32_t F_OCC[3] = {24, 200, 440};
 constexpr int32_t F_FLUSH[3] = {3600, 1800, 1200};
 constexpr int32_t DWMIN = 600, DWR = 1800;
 constexpr int32_t ALL = 110;
@@ -335,8 +335,8 @@ static void lift(int32_t i, bool leave) {
   } else {
     ST[i] = 3;
     TM[i] = at3(K_AIR, hr) + rndi(200);
-    OX[i] = rndi(44 << 8) - (22 << 8);
-    OY[i] = rndi(24 << 8) - (12 << 8);
+    OX[i] = rndi(52 << 8) - (26 << 8);
+    OY[i] = rndi(44 << 8) - (22 << 8);
   }
 }
 
@@ -354,8 +354,8 @@ static void arrive(int32_t i) {
   else {
     ST[i] = 3;
     TM[i] = 120 + rndi(240);
-    OX[i] = rndi(44 << 8) - (22 << 8);
-    OY[i] = rndi(24 << 8) - (12 << 8);
+    OX[i] = rndi(52 << 8) - (26 << 8);
+    OY[i] = rndi(44 << 8) - (22 << 8);
   }
 }
 
@@ -692,8 +692,8 @@ void update(float dt, const InputFrame& input) {
       } else {
         ST[i] = 3;
         TM[i] = 60 + rndi(240);
-        OX[i] = rndi(44 << 8) - (22 << 8);
-        OY[i] = rndi(24 << 8) - (12 << 8);
+        OX[i] = rndi(52 << 8) - (26 << 8);
+        OY[i] = rndi(44 << 8) - (22 << 8);
         X[i] = (32 << 8) + OX[i];
         Y[i] = (34 << 8) + (OY[i] >> 1);
       }
