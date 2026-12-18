@@ -9,17 +9,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer and nothing is allocated: the frame goes
-// straight to the canvas. setup() builds a sine of 4096 steps, the soft
-// edge, the light's falloff (4160 steps), the tone curve and the plaster, 23 KB
-// of tables in all. A tick swings and twists the lanterns and stirs the
-// flames. A frame solves each lantern's cylinder once per column: an exact
-// 64-bit square root for where the ray meets the tin and a 14-step CORDIC for
-// the angle round it. Then each LED, for each lantern whose band of holes
-// covers its row, takes one multiply-add down the column's line on the tin,
-// a star and a dot from abs, max and min, two table reads for their edges,
-// and, only where a hole lets light through, the falloff and the glass. No
-// libm call runs after setup().
+// Cost. Everything is integer and nothing is allocated: the light for a
+// column is summed in one small buffer and goes to the canvas as it is done.
+// setup() builds a sine of 4096 steps, the soft edge, the falloff and the
+// reach's height, the tone curve, the plaster, and the angle and cosine of a
+// ray by its slope, 28 KB of tables in all. A tick walks the bearers, swings
+// and turns the lanterns and stirs the flames. A frame reads, for each
+// lantern and each column its light reaches, the angle and the line down the
+// tin from two tables, then for each LED in reach takes one step down that
+// line, a star and a dot from abs, max and min, and, only where a hole lets
+// light through, the falloff and the glass. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -32,7 +31,7 @@
 
 namespace PunchedTin {
 const char* NAME = "Punched Tin";
-const char* const KNOB_LABELS[4] = {"Pierce", "Lanterns", "Wick", "Hang"};
+const char* const KNOB_LABELS[4] = {"Pierce", "Lanterns", "Wick", "Lane"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -55,17 +54,10 @@ constexpr int32_t ATAN[14] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20,
 constexpr int32_t K_R1[3] = {30, 50, 92};
 constexpr int32_t K_R2[3] = {20, 26, 74};
 constexpr int32_t K_RF[3] = {12, 40, 170};
-constexpr int32_t K_FZ[3] = {10 << 8, 17 << 8, 30 << 8};
+constexpr int32_t K_FZ[3] = {12 << 8, 26 << 8, 36 << 8};
 constexpr int32_t K_FL[3] = {210, 256, 300};
 constexpr int32_t K_FLK[3] = {6, 14, 30};
 
-constexpr int32_t LAY[5][10] = {
-    {32, 62},
-    {20, 42, 44, 88},
-    {16, 30, 46, 60, 22, 98},
-    {15, 26, 48, 44, 18, 80, 46, 106},
-    {14, 20, 49, 32, 30, 64, 13, 100, 50, 104},
-};
 constexpr int32_t GLASS[5][9] = {
     {255, 160, 70, 255, 140, 56, 255, 176, 96},
     {255, 40, 30, 255, 150, 30, 255, 190, 120},
@@ -85,10 +77,10 @@ static uint32_t CS[1025];
 static bool tablesBuilt = false;
 
 struct Lantern {
-  int32_t hx, hy, jx, jy;
-  int32_t ox, oy, tx, ty, mv;
-  int32_t zf;
-  int32_t w2x, w2z;
+  int32_t on, leave, swap;
+  int32_t x12, y12, z12, ux, uy, uz;
+  int32_t hx, hy, zf, g;
+  int32_t st, sr;
   int32_t px, vx, pz, vz;
   int32_t th, om, rest, drift, kt;
   int32_t p1, p2, p3, r1, r2, r3, rw;
@@ -107,9 +99,8 @@ static int32_t init = 0, accu = 0, n = 0, nv = -1;
 static uint32_t rs = 1;
 static int32_t pv = 0, wv = 0, hv = 0;
 static int32_t gOn = 0, gX = 0, gDir = 1, gStr = 0, gSp = 0, gT = 0, gDoor = 0;
-static int32_t mT = 0;
 
-float pierceK = 0.0f, lanternsK = 2.0f, wickK = 0.0f, hangK = 0.06f;  // where the Lab opens them
+float pierceK = 0.0f, lanternsK = 2.0f, wickK = 0.0f, laneK = 0.06f;  // where the Lab opens them
 
 // the exact integer square root, floor
 static uint32_t isqrt64(uint64_t v) {
@@ -211,45 +202,63 @@ static inline uint32_t rnd() {
 static inline int32_t rndi(int32_t m) { return (int32_t)(((rnd() >> 16) * (uint32_t)m) >> 16); }
 static inline int32_t rnds(int32_t m) { return rndi(2 * m + 1) - m; }
 
-static void seed() {
-  for (int32_t i = 0; i < NL; i++) {
-    Lantern& l = L[i];
-    l = Lantern{};
-    l.w2x = 80;
-    l.w2z = 80;
-    l.kt = 700;
-    l.fade = 256;
-    l.jx = rnds(768);
-    l.jy = rnds(768);
-    l.zf = 214 + rndi(84);
-    l.w2x = 60 + rndi(60);
-    l.w2z = 60 + rndi(60);
-    l.kt = 500 + rndi(500);
-    l.th = (int32_t)(rnd() & 0xffffffu);
-    l.rest = l.th;
-    l.drift = rnds(3000);
-    l.p1 = rndi(65536);
-    l.p2 = rndi(65536);
-    l.p3 = rndi(65536);
-    l.r1 = 700 + rndi(500);
-    l.r2 = 1500 + rndi(900);
-    l.r3 = 2900 + rndi(1400);
-    l.vx = rnds(3000);
-    l.vz = rnds(3000);
-  }
-  gT = 120 + rndi(240);
-  mT = 2400 + rndi(2400);
+// someone lights a lantern where they stand, with whichever glass it has, and walks off
+static void light(Lantern& l) {
+  l.on = 1;
+  l.leave = 0;
+  l.swap = 0;
+  l.x12 = (6 + rndi(53)) << 12;
+  l.y12 = (16 + rndi(97)) << 12;
+  l.z12 = (150 + rndi(210)) << 4;
+  l.ux = (rndi(2) ? 1 : -1) * (40 + rndi(120));
+  l.uy = rnds(60);
+  l.uz = rnds(100);
+  l.hx = l.x12 >> 4;
+  l.hy = l.y12 >> 4;
+  l.zf = l.z12 >> 4;
+  l.g = rndi(5);
+  l.sr = 1500 + rndi(600);
+  l.st = rndi(65536);
+  l.px = 0;
+  l.pz = 0;
+  l.vx = rnds(2000);
+  l.vz = rnds(2000);
+  l.kt = 500 + rndi(500);
+  l.th = (int32_t)(rnd() & 0xffffffu);
+  l.rest = l.th;
+  l.om = 0;
+  l.drift = rnds(3000);
+  l.p1 = rndi(65536);
+  l.p2 = rndi(65536);
+  l.p3 = rndi(65536);
+  l.r1 = 700 + rndi(500);
+  l.r2 = 1500 + rndi(900);
+  l.r3 = 2900 + rndi(1400);
+  l.rw = 0;
+  l.lean = 0;
+  l.out = 0;
+  l.ot = 0;
+  l.fade = 0;
+  l.flare = 120;
 }
 
-static void layout(int32_t m) {
+// as many lanterns as the knob asks for: the new ones are lit where they are, the rest put out
+static void count(int32_t m) {
   n = m;
   nv = m;
-  const int32_t* P = LAY[m - 1];
-  for (int32_t i = 0; i < m; i++) {
+  for (int32_t i = 0; i < NL; i++) {
     Lantern& l = L[i];
-    l.hx = (P[2 * i] << 8) + l.jx;
-    l.hy = (P[2 * i + 1] << 8) + l.jy;
-    l.mv = 0;
+    if (i < m) {
+      if (!l.on) {
+        light(l);
+      } else if (l.leave) {
+        l.leave = 0;
+        l.out = 0;
+      }
+    } else if (l.on && !l.leave) {
+      l.leave = 1;
+      l.out = 1;
+    }
   }
 }
 
@@ -264,41 +273,13 @@ static void kick(Lantern& l, int32_t str, int32_t dir, int32_t door) {
   }
 }
 
-// a free hook, away from the other lanterns
-static void hook(int32_t k) {
-  int32_t bx = 0, by = 0, best = -1;
-  for (int32_t c = 0; c < 8; c++) {
-    const int32_t x = (10 + rndi(45)) << 8;
-    const int32_t y = (16 + rndi(97)) << 8;
-    int32_t dmin = 1 << 30;
-    for (int32_t i = 0; i < n; i++) {
-      if (i == k) continue;
-      const Lantern& l = L[i];
-      const int32_t ex = l.mv ? l.tx : l.hx, ey = l.mv ? l.ty : l.hy;
-      const int32_t dx = (x - ex) >> 8, dy = (y - ey) >> 8;
-      const int32_t d = dx * dx + dy * dy;
-      if (d < dmin) dmin = d;
-    }
-    if (dmin > best) {
-      best = dmin;
-      bx = x;
-      by = y;
-    }
-  }
-  Lantern& l = L[k];
-  l.ox = l.hx;
-  l.oy = l.hy;
-  l.tx = bx;
-  l.ty = by;
-  l.mv = 240;
-}
-
 static void tick() {
   if (gOn) {
     const int32_t g0 = gX;
     gX += gSp * gDir;
-    for (int32_t i = 0; i < n; i++) {
+    for (int32_t i = 0; i < NL; i++) {
       Lantern& l = L[i];
+      if (!l.on) continue;
       const bool cr = gDir > 0 ? (g0 < l.hx && gX >= l.hx) : (g0 > l.hx && gX <= l.hx);
       if (cr) kick(l, gStr, gDir, gDoor);
     }
@@ -312,26 +293,57 @@ static void tick() {
     gOn = 1;
     gT = 300 + rndi(600);
   }
-  if (--mT <= 0) {
-    hook(rndi(n));
-    mT = 2400 + rndi(3000);
-  }
-  for (int32_t i = 0; i < n; i++) {
-    Lantern& l = L[i];
-    if (l.mv > 0) {
-      l.mv--;
-      const int32_t u = ((240 - l.mv) * 256) / 240;
-      const int32_t e = (u * u * (768 - 2 * u)) >> 16;
-      l.hx = l.ox + (((l.tx - l.ox) * e) >> 8);
-      l.hy = l.oy + (((l.ty - l.oy) * e) >> 8);
-      if (l.mv == 0) {
-        l.vx += rnds(6000);
-        l.vz += rnds(6000);
-      }
+  for (int32_t i = 0; i < NL; i++) {
+    Lantern& a = L[i];
+    if (!a.on) continue;
+    for (int32_t j = i + 1; j < NL; j++) {
+      Lantern& b = L[j];
+      if (!b.on) continue;
+      const int32_t dx = (a.x12 - b.x12) >> 12, dy = (a.y12 - b.y12) >> 12, d2 = dx * dx + dy * dy;
+      if (d2 >= 1296) continue;
+      const int32_t f = (1296 - d2) >> 8;
+      const int32_t sx = dx > 0 ? f : dx < 0 ? -f : 0, sy = dy > 0 ? f : dy < 0 ? -f : 0;
+      a.ux += sx;
+      b.ux -= sx;
+      a.uy += sy;
+      b.uy -= sy;
     }
-    l.vx += -((l.w2x * l.px) >> 16) - ((l.vx * 40) >> 16) + rnds(40);
+  }
+  for (int32_t i = 0; i < NL; i++) {
+    Lantern& l = L[i];
+    if (!l.on) continue;
+    l.ux += rnds(40) - (l.ux >> 6);
+    l.uz += rnds(40) - (l.uz >> 6);
+    l.uy += rnds(24) - (l.uy >> 6);
+    if (l.y12 < (16 << 12))
+      l.uy += 2;
+    else if (l.y12 > (112 << 12))
+      l.uy -= 2;
+    l.y12 += l.uy;
+    if (l.x12 < (10 << 12))
+      l.ux += 3;
+    else if (l.x12 > (54 << 12))
+      l.ux -= 3;
+    if (l.z12 < (150 << 4))
+      l.uz += 3;
+    else if (l.z12 > (360 << 4))
+      l.uz -= 3;
+    l.x12 += l.ux;
+    l.z12 += l.uz >> 4;
+    l.hx = l.x12 >> 4;
+    l.hy = l.y12 >> 4;
+    l.zf = l.z12 >> 4;
+    const int32_t sp = (l.ux < 0 ? -l.ux : l.ux) + (l.uz < 0 ? -l.uz : l.uz);
+    const int32_t st = l.st + ((l.sr * (sp > 160 ? 160 : sp)) >> 7);
+    if (st > 65535) l.vx += (l.ux > 0 ? 1 : -1) * (200 + rndi(300));
+    l.st = st & 65535;
+    if (!l.swap && !l.leave && rndi(900) == 0) {
+      l.swap = 1;
+      l.out = 1;
+    }
+    l.vx += -((60 * l.px) >> 16) - ((l.vx * 60) >> 16) + rnds(40);
     l.px += l.vx;
-    l.vz += -((l.w2z * l.pz) >> 16) - ((l.vz * 40) >> 16) + rnds(40);
+    l.vz += -((60 * l.pz) >> 16) - ((l.vz * 60) >> 16) + rnds(40);
     l.pz += l.vz;
     if (rndi(600) == 0) l.drift = rnds(3000);
     l.rest += l.drift;
@@ -354,12 +366,19 @@ static void tick() {
       l.lean += (31 - l.lean) >> 5;
     if (l.out) {
       l.fade -= l.fade > 16 ? 16 : l.fade;
-      if (--l.ot <= 0) {
+      if (l.leave) {
+        if (l.fade == 0) {
+          l.on = 0;
+          l.leave = 0;
+        }
+      } else if (l.swap) {
+        if (l.fade == 0) light(l);
+      } else if (--l.ot <= 0) {
         l.out = 0;
         l.flare = 160;
       }
     } else if (l.fade < 256) {
-      l.fade = 256;
+      l.fade += l.fade > 240 ? 256 - l.fade : 16;
     }
     if (l.flare > 0) l.flare -= 1 + (l.flare >> 5);
   }
@@ -376,23 +395,23 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &pierceK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &lanternsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &wickK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &hangK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &laneK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!tablesBuilt) return;
   pv = knob256(pierceK, -256, 256);
   int32_t nk = (knob256(lanternsK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
   wv = knob256(wickK, -256, 256);
-  hv = knob256(hangK, -256, 256);
+  hv = knob256(laneK, -256, 256);
   if (!init) {
     init = 1;
     rs = rnd32() | 1u;
     rs ^= rnd32() & 0xffff0000u;
     if (rs == 0) rs = 1;
-    seed();
-    layout(nk + 1);
+    gT = 120 + rndi(240);
+    count(nk + 1);
     for (int32_t t = 0; t < WARM; t++) tick();
   }
-  if (nk + 1 != nv) layout(nk + 1);
+  if (nk + 1 != nv) count(nk + 1);
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   accu += us;
@@ -415,11 +434,13 @@ void draw() {
   const int32_t r1 = at3(K_R1, pv), r2 = at3(K_R2, pv);
   const int32_t rfK = at3(K_RF, wv), flK = at3(K_FL, wv), fkK = at3(K_FLK, wv);
   const int32_t fzK = at3(K_FZ, hv);
-  for (int32_t i = 0; i < n; i++) {
+  int32_t m = 0;
+  for (int32_t i = 0; i < NL; i++) {
     const Lantern& l = L[i];
-    Frame& c = LC[i];
+    if (!l.on) continue;
+    Frame& c = LC[m++];
     c.cx = l.hx + (l.px >> 8);
-    c.cy = l.hy;
+    c.cy = l.hy + ((sinQ(l.st) * 40) >> 14);
     int32_t cz = ((fzK * l.zf) >> 8) + (l.pz >> 8);
     if (cz < (6 << 8)) cz = 6 << 8;
     c.cz = cz;
@@ -446,10 +467,10 @@ void draw() {
     c.RF = (R * 65536) / cz;
     c.FX4 = fx >> 4;
     c.FY4 = c.fy >> 4;
-    c.g = i;
+    c.g = l.g;
   }
   for (int32_t x = 0; x < W; x++) {
-    for (int32_t i = 0; i < n; i++) {
+    for (int32_t i = 0; i < m; i++) {
       const Frame& c = LC[i];
       const int32_t ex = (x << 4) + 8 - c.FX4, ex2 = ex * ex;
       if (ex2 >= c.RC2) continue;

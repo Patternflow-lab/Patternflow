@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Punched Tin
 // Family:  piercedlight
-// Idea:    Tin lanterns punched with stars hang on chains in front of a plaster wall, and each flame throws every hole onto the wall as a spot magnified by how far the wall is from the flame and softened by the flame's size, so as the lanterns swing toward and away from the wall their patterns swell and blur, shrink and sharpen, and as they twist the stars sweep across it.
+// Idea:    People carry tin lanterns punched with stars about a dark room, and each flame throws every hole onto the plaster wall as a spot magnified by how far the wall is and softened by the flame's size, so as a bearer walks toward the wall the stars shrink and sharpen, as they walk away the stars swell and blur, and as the lantern swings and turns on its handle the stars slide and sweep across the wall.
 // Author:  patternflow-lab
 // Date:    2026-12-18
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,30 +9,35 @@
 // Round:   599
 // ===============================
 // @matrix 64x128
-// @knobs Pierce=-1..1, Lanterns=0..4, Wick=-1..1, Hang=-1..1
+// @knobs Pierce=-1..1, Lanterns=0..4, Wick=-1..1, Lane=-1..1
 //
 // Knob 1: Pierce. How much of the tin is cut away. At -1 pinholes, each throwing a soft image of the flame, a field of small warm points; at the opening eight-pointed stars with a dot between each four; at 1 the holes run into each other and what is left of the tin is a lace of thin bars, so the wall is flooded and the metal is the drawing, dark lines on light.
-// Knob 2: Lanterns. One lantern at 0, three at the opening, five at 4, each with its own glass: plain tin, ruby and amber, cobalt and teal, emerald and gold, rose and violet.
+// Knob 2: Lanterns. One lantern at 0, three at the opening, five at 4. Each is plain tin or has glass behind its holes, ruby and amber, cobalt and teal, emerald and gold, or rose and violet, and a lantern lit later may have another. A lantern added is lit where its bearer stands; one taken away is put out.
 // Knob 3: Wick. The size of the flame. At -1 a needle of flame, and every spot is a crisp star however far it falls; at 1 a broad oil flame, the stars round off into soft glows that run together, and the flame flickers harder.
-// Knob 4: Hang. How far from the wall the lanterns hang. Close at -1: each lantern throws a small, bright, sharp rosette that stays near it, with dark wall between; at 1 the lanterns hang far out and their patterns open into big soft stars that cross the whole wall and overlap.
+// Knob 4: Lane. How far from the wall the bearers walk. Close at -1: each lantern throws a small, bright rosette of fine stars; at 1 they keep well out in the room and each lantern throws a few big soft stars.
 //
-// The light. Each lantern is a tall tin cylinder, sixteen cells round and ten rows high, with a star
-// in each cell and a dot at each corner between four stars, and behind the holes coloured glass. For
-// every column of the wall the ray from the flame to that column meets the cylinder at one angle, and
-// all the rows of the column meet it along one line, so the cylinder is solved sixty-four times a
-// lantern and each LED only walks one step down that line. A spot's edge is softened by the flame's
-// size times how far the light still has to go past the tin, so it is sharp where a lantern is close
-// to the wall and soft where the wall is far; the light falls off as the cube of the distance, the
-// square for spreading and one more for the slant. The lanterns' colours add on the wall.
+// The light. Each lantern is a tin cylinder, sixteen cells round and twelve rows high, with a star in
+// each cell and a dot at each corner between four stars, and behind the holes coloured glass. For
+// every column of the wall the ray from the lantern's axis to that column leaves the tin at one angle,
+// read from a table by the column's slope, and all the rows of the column meet the tin along one line,
+// so each LED only walks one step down that line. A flame off the axis throws the holes the other way,
+// which looks the same as the tin turning, so it turns the pattern. A spot's edge is softened by the
+// flame's size times how far the light still has to go past the tin: sharp where a lantern is close to
+// the wall, soft where the wall is far. The light falls off with distance the way a lamp's does and is
+// gone at the lantern's reach, 1.65 times its distance from the wall and never more than 28 LEDs (26
+// with four lanterns, 24 with five). The lanterns' colours add on the wall.
 //
-// The room. The lanterns swing on their chains along the wall and toward it, and twist as the chains
-// wind and unwind. A draught crosses the room every few seconds and pushes them one after another;
-// now and then it is the door, which swings them hard, leans and dims the flames and sometimes puts
-// one out until it is lit again. Now and then a lantern is taken down and hung somewhere else.
+// The room. Each bearer walks about at their own pace, toward the wall and away from it, lifting the
+// lantern and lowering it, and turns before the room's walls; they keep a little apart. Every step
+// sets the lantern swinging on its handle, and it turns as the handle winds and unwinds. Every quarter
+// of a minute or so someone blows theirs out and another lantern is lit somewhere else. A draught
+// crosses the room every few seconds and pushes the lanterns one after another; now and then it is the
+// door, which swings them hard, leans and dims the flames and sometimes puts one out until it is lit
+// again.
 //
-// The device twin, punched-tin.h, draws the same frames: every number is an integer, the angle round
-// the cylinder comes from CORDIC, the square root is exact, and the random generator is a xorshift
-// seeded from two 32-bit draws.
+// The device twin, punched-tin.h, draws the same frames: every number is an integer, the tables are
+// built from exact integer square roots and a CORDIC, and the random generator is a xorshift seeded
+// from two 32-bit draws.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
@@ -42,7 +47,7 @@ const R = 652; // the cylinder's radius, Q8 LEDs: sixteen cells of one LED round
 const NA = 16; // cells round the cylinder
 const VLO = -6, VHI = 5; // the rows of holes, cells from the flame's height
 const BN = 1024; // the falloff table, by distance squared over the reach squared
-const RCAP = [28 << 4, 28 << 4, 28 << 4, 26 << 4, 24 << 4]; // a lantern's light reaches this far at most, Q4 LEDs, smaller when more hang
+const RCAP = [28 << 4, 28 << 4, 28 << 4, 26 << 4, 24 << 4]; // a lantern's light reaches this far at most, Q4 LEDs, less when more are about
 const KAP = 422; // and otherwise this many times its distance from the wall, Q8
 const TMN = 4096; // the tone curve's steps
 const KR = 2400; // the light that comes out at half brightness
@@ -52,18 +57,10 @@ const ATAN = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1];
 const K_R1 = [30, 50, 92]; // a star's radius, Q8 of a cell
 const K_R2 = [20, 26, 74]; // a corner dot's
 const K_RF = [12, 40, 170]; // the flame's radius, Q8 LEDs
-const K_FZ = [10 << 8, 17 << 8, 30 << 8]; // how far the lanterns hang from the wall, Q8 LEDs
+const K_FZ = [12 << 8, 26 << 8, 36 << 8]; // how far from the wall the lanterns are carried, Q8 LEDs
 const K_FL = [210, 256, 300]; // how bright the flame burns
 const K_FLK = [6, 14, 30]; // how deep it flickers
 
-// where the lanterns hang, LEDs, for one to five
-const LAY = [
-  [32, 62],
-  [20, 42, 44, 88],
-  [16, 30, 46, 60, 22, 98],
-  [15, 26, 48, 44, 18, 80, 46, 106],
-  [14, 20, 49, 32, 30, 64, 13, 100, 50, 104],
-];
 // the colour each lantern throws through its two kinds of star and its dots
 const GLASS = [
   [255, 160, 70, 255, 140, 56, 255, 176, 96], // plain tin
@@ -173,11 +170,11 @@ const rnds = (s, n) => rndi(s, 2 * n + 1) - n;
 
 function newLantern() {
   return {
-    hx: 0, hy: 0, jx: 0, jy: 0, // where it hangs, and its jitter in the layout, Q8 LEDs
-    ox: 0, oy: 0, tx: 0, ty: 0, mv: 0, // a move to a new hook: from, to, ticks left
-    zf: 256, // its own share of the distance from the wall, Q8
-    w2x: 80, w2z: 80, // the chain's stiffness along the wall and toward it
-    px: 0, vx: 0, pz: 0, vz: 0, // the swing, Q16 LEDs and Q16 LEDs a tick
+    on: 0, leave: 0, swap: 0, // carried now, being put out for good, being put out to change hands
+    x12: 0, y12: 0, z12: 0, ux: 0, uy: 0, uz: 0, // the bearer's hand along the wall, up it and out from it, Q12 LEDs, and a tick's step
+    hx: 0, hy: 0, zf: 256, g: 0, // the same in Q8 LEDs, its share of the distance from the wall, Q8, and its glass
+    st: 0, sr: 0, // the step, Q16
+    px: 0, vx: 0, pz: 0, vz: 0, // the swing on its handle, Q16 LEDs and Q16 LEDs a tick
     th: 0, om: 0, rest: 0, drift: 0, kt: 700, // the twist, Q24 turns
     p1: 0, p2: 0, p3: 0, r1: 0, r2: 0, r3: 0, rw: 0, // the flicker
     lean: 0, // a draught leaning the flame, Q8
@@ -193,44 +190,65 @@ function newState() {
     pv: 0, wv: 0, hv: 0,
     L,
     gOn: 0, gX: 0, gDir: 1, gStr: 0, gSp: 0, gT: 0, gDoor: 0, // the draught
-    mT: 0, // ticks to the next lantern moved
   };
 }
 
-function seed(s) {
-  for (let i = 0; i < NL; i++) {
-    const l = s.L[i];
-    l.jx = rnds(s, 768);
-    l.jy = rnds(s, 768);
-    l.zf = 214 + rndi(s, 84);
-    l.w2x = 60 + rndi(s, 60);
-    l.w2z = 60 + rndi(s, 60);
-    l.kt = 500 + rndi(s, 500);
-    l.th = rnd(s) & 0xffffff;
-    l.rest = l.th;
-    l.drift = rnds(s, 3000);
-    l.p1 = rndi(s, 65536);
-    l.p2 = rndi(s, 65536);
-    l.p3 = rndi(s, 65536);
-    l.r1 = 700 + rndi(s, 500);
-    l.r2 = 1500 + rndi(s, 900);
-    l.r3 = 2900 + rndi(s, 1400);
-    l.vx = rnds(s, 3000);
-    l.vz = rnds(s, 3000);
-  }
-  s.gT = 120 + rndi(s, 240);
-  s.mT = 2400 + rndi(s, 2400);
+// someone lights a lantern where they stand, with whichever glass it has, and walks off
+function light(s, l) {
+  l.on = 1;
+  l.leave = 0;
+  l.swap = 0;
+  l.x12 = (6 + rndi(s, 53)) << 12;
+  l.y12 = (16 + rndi(s, 97)) << 12;
+  l.z12 = (150 + rndi(s, 210)) << 4;
+  l.ux = (rndi(s, 2) ? 1 : -1) * (40 + rndi(s, 120));
+  l.uy = rnds(s, 60);
+  l.uz = rnds(s, 100);
+  l.hx = l.x12 >> 4;
+  l.hy = l.y12 >> 4;
+  l.zf = l.z12 >> 4;
+  l.g = rndi(s, 5);
+  l.sr = 1500 + rndi(s, 600);
+  l.st = rndi(s, 65536);
+  l.px = 0;
+  l.pz = 0;
+  l.vx = rnds(s, 2000);
+  l.vz = rnds(s, 2000);
+  l.kt = 500 + rndi(s, 500);
+  l.th = rnd(s) & 0xffffff;
+  l.rest = l.th;
+  l.om = 0;
+  l.drift = rnds(s, 3000);
+  l.p1 = rndi(s, 65536);
+  l.p2 = rndi(s, 65536);
+  l.p3 = rndi(s, 65536);
+  l.r1 = 700 + rndi(s, 500);
+  l.r2 = 1500 + rndi(s, 900);
+  l.r3 = 2900 + rndi(s, 1400);
+  l.rw = 0;
+  l.lean = 0;
+  l.out = 0;
+  l.ot = 0;
+  l.fade = 0;
+  l.flare = 120;
 }
 
-function layout(s, n) {
+// as many lanterns as the knob asks for: the new ones are lit where they are, the rest put out
+function count(s, n) {
   s.n = n;
   s.nv = n;
-  const P = LAY[n - 1];
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < NL; i++) {
     const l = s.L[i];
-    l.hx = (P[2 * i] << 8) + l.jx;
-    l.hy = (P[2 * i + 1] << 8) + l.jy;
-    l.mv = 0;
+    if (i < n) {
+      if (!l.on) light(s, l);
+      else if (l.leave) {
+        l.leave = 0;
+        l.out = 0;
+      }
+    } else if (l.on && !l.leave) {
+      l.leave = 1;
+      l.out = 1;
+    }
   }
 }
 
@@ -245,42 +263,14 @@ function kick(s, l, str, dir, door) {
   }
 }
 
-// a free hook, away from the other lanterns
-function hook(s, k) {
-  let bx = 0, by = 0, best = -1;
-  for (let c = 0; c < 8; c++) {
-    const x = (10 + rndi(s, 45)) << 8, y = (16 + rndi(s, 97)) << 8;
-    let dmin = 1 << 30;
-    for (let i = 0; i < s.n; i++) {
-      if (i === k) continue;
-      const l = s.L[i];
-      const ex = l.mv ? l.tx : l.hx, ey = l.mv ? l.ty : l.hy;
-      const dx = (x - ex) >> 8, dy = (y - ey) >> 8;
-      const d = dx * dx + dy * dy;
-      if (d < dmin) dmin = d;
-    }
-    if (dmin > best) {
-      best = dmin;
-      bx = x;
-      by = y;
-    }
-  }
-  const l = s.L[k];
-  l.ox = l.hx;
-  l.oy = l.hy;
-  l.tx = bx;
-  l.ty = by;
-  l.mv = 240;
-}
-
 function tick(s) {
-  const n = s.n;
   // a draught crossing the room
   if (s.gOn) {
     const g0 = s.gX;
     s.gX += s.gSp * s.gDir;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < NL; i++) {
       const l = s.L[i];
+      if (!l.on) continue;
       const cr = s.gDir > 0 ? g0 < l.hx && s.gX >= l.hx : g0 > l.hx && s.gX <= l.hx;
       if (cr) kick(s, l, s.gStr, s.gDir, s.gDoor);
     }
@@ -294,30 +284,58 @@ function tick(s) {
     s.gOn = 1;
     s.gT = 300 + rndi(s, 600);
   }
-  // now and then a lantern goes to another hook
-  if (--s.mT <= 0) {
-    hook(s, rndi(s, n));
-    s.mT = 2400 + rndi(s, 3000);
+  // the bearers keep a little apart
+  for (let i = 0; i < NL; i++) {
+    const a = s.L[i];
+    if (!a.on) continue;
+    for (let j = i + 1; j < NL; j++) {
+      const b = s.L[j];
+      if (!b.on) continue;
+      const dx = (a.x12 - b.x12) >> 12, dy = (a.y12 - b.y12) >> 12, d2 = dx * dx + dy * dy;
+      if (d2 >= 1296) continue;
+      const f = (1296 - d2) >> 8;
+      const sx = dx > 0 ? f : dx < 0 ? -f : 0, sy = dy > 0 ? f : dy < 0 ? -f : 0;
+      a.ux += sx;
+      b.ux -= sx;
+      a.uy += sy;
+      b.uy -= sy;
+    }
   }
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < NL; i++) {
     const l = s.L[i];
-    if (l.mv > 0) {
-      l.mv--;
-      const u = Math.trunc(((240 - l.mv) * 256) / 240);
-      const e = (u * u * (768 - 2 * u)) >> 16;
-      l.hx = l.ox + (((l.tx - l.ox) * e) >> 8);
-      l.hy = l.oy + (((l.ty - l.oy) * e) >> 8);
-      if (l.mv === 0) {
-        l.vx += rnds(s, 6000);
-        l.vz += rnds(s, 6000);
-      }
+    if (!l.on) continue;
+    // walking about the room, turning from its walls, the lantern lifted and lowered
+    l.ux += rnds(s, 40) - (l.ux >> 6);
+    l.uz += rnds(s, 40) - (l.uz >> 6);
+    l.uy += rnds(s, 24) - (l.uy >> 6);
+    if (l.y12 < 16 << 12) l.uy += 2;
+    else if (l.y12 > 112 << 12) l.uy -= 2;
+    l.y12 += l.uy;
+    if (l.x12 < 10 << 12) l.ux += 3;
+    else if (l.x12 > 54 << 12) l.ux -= 3;
+    if (l.z12 < 150 << 4) l.uz += 3;
+    else if (l.z12 > 360 << 4) l.uz -= 3;
+    l.x12 += l.ux;
+    l.z12 += l.uz >> 4;
+    l.hx = l.x12 >> 4;
+    l.hy = l.y12 >> 4;
+    l.zf = l.z12 >> 4;
+    // each step sets the lantern swinging on its handle
+    const sp = (l.ux < 0 ? -l.ux : l.ux) + (l.uz < 0 ? -l.uz : l.uz);
+    const st = l.st + ((l.sr * (sp > 160 ? 160 : sp)) >> 7);
+    if (st > 65535) l.vx += (l.ux > 0 ? 1 : -1) * (200 + rndi(s, 300));
+    l.st = st & 65535;
+    // now and then one is blown out and someone else lights one
+    if (!l.swap && !l.leave && rndi(s, 900) === 0) {
+      l.swap = 1;
+      l.out = 1;
     }
     // the swing: a pendulum each way, a little damped, a little stirred
-    l.vx += -((l.w2x * l.px) >> 16) - ((l.vx * 40) >> 16) + rnds(s, 40);
+    l.vx += -((60 * l.px) >> 16) - ((l.vx * 60) >> 16) + rnds(s, 40);
     l.px += l.vx;
-    l.vz += -((l.w2z * l.pz) >> 16) - ((l.vz * 40) >> 16) + rnds(s, 40);
+    l.vz += -((60 * l.pz) >> 16) - ((l.vz * 60) >> 16) + rnds(s, 40);
     l.pz += l.vz;
-    // the twist, round a rest that drifts as the chain winds and unwinds
+    // the twist, round a rest that drifts as the handle winds and unwinds
     if (rndi(s, 600) === 0) l.drift = rnds(s, 3000);
     l.rest += l.drift;
     l.om += -((((l.th - l.rest) >> 8) * l.kt) >> 16) - ((l.om * 20) >> 16);
@@ -338,11 +356,18 @@ function tick(s) {
     else if (l.lean < 0) l.lean += (31 - l.lean) >> 5;
     if (l.out) {
       l.fade -= l.fade > 16 ? 16 : l.fade;
-      if (--l.ot <= 0) {
+      if (l.leave) {
+        if (l.fade === 0) {
+          l.on = 0;
+          l.leave = 0;
+        }
+      } else if (l.swap) {
+        if (l.fade === 0) light(s, l);
+      } else if (--l.ot <= 0) {
         l.out = 0;
         l.flare = 160;
       }
-    } else if (l.fade < 256) l.fade = 256;
+    } else if (l.fade < 256) l.fade += l.fade > 240 ? 256 - l.fade : 16;
     if (l.flare > 0) l.flare -= 1 + (l.flare >> 5);
   }
 }
@@ -365,11 +390,11 @@ export function update(dt, input, params) {
     s.rs = (rnd32() | 1) >>> 0;
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
     if (s.rs === 0) s.rs = 1;
-    seed(s);
-    layout(s, nk + 1);
+    s.gT = 120 + rndi(s, 240);
+    count(s, nk + 1);
     for (let t = 0; t < WARM; t++) tick(s);
   }
-  if (nk + 1 !== s.nv) layout(s, nk + 1);
+  if (nk + 1 !== s.nv) count(s, nk + 1);
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   s.acc += us;
@@ -394,14 +419,16 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
     return;
   }
-  const n = s.n;
   const r1 = at3(K_R1, s.pv), r2 = at3(K_R2, s.pv);
   const rfK = at3(K_RF, s.wv), flK = at3(K_FL, s.wv), fkK = at3(K_FLK, s.wv);
   const fzK = at3(K_FZ, s.hv);
-  for (let i = 0; i < n; i++) {
-    const l = s.L[i], c = LC[i];
+  let n = 0;
+  for (let i = 0; i < NL; i++) {
+    const l = s.L[i];
+    if (!l.on) continue;
+    const c = LC[n++];
     c.cx = l.hx + (l.px >> 8);
-    c.cy = l.hy;
+    c.cy = l.hy + ((sinQ(l.st) * 40) >> 14);
     let cz = ((fzK * l.zf) >> 8) + (l.pz >> 8);
     if (cz < 6 << 8) cz = 6 << 8;
     c.cz = cz;
@@ -421,7 +448,7 @@ export function draw(display, params) {
     const S = Math.floor((phi * KI) / fz4);
     c.S = S > 65535 ? 65535 : S;
     let rc = (fz4 * KAP) >> 8;
-    if (rc > RCAP[n - 1]) rc = RCAP[n - 1];
+    if (rc > RCAP[s.n - 1]) rc = RCAP[s.n - 1];
     c.RC = rc;
     c.RC2 = rc * rc;
     c.IRC = Math.floor((BN * 65536) / c.RC2);
@@ -429,7 +456,7 @@ export function draw(display, params) {
     c.RF = Math.floor((R * 65536) / cz);
     c.FX4 = fx >> 4;
     c.FY4 = c.fy >> 4;
-    c.g = i;
+    c.g = l.g;
   }
   for (let x = 0; x < W; x++) {
     ACC.fill(0);
