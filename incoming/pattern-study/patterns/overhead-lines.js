@@ -13,18 +13,19 @@
 //
 // Knob 1: Hour. When it is, and so which birds come. At -1 a pale afternoon sky with swallows: small, fork-tailed, a body apart, and when they are put up they wheel overhead for a long while. At the opening a sunset with starlings, a bill or two apart. At 1 the last red of dusk under a dark sky with crows: big, heavy-billed, three bodies apart, and a fright sends most of them off the panel.
 // Knob 2: Wires. How many wires cross the sky: 1, 2, 3 at the opening, 4 or 5.
-// Knob 3: Flock. How many birds the hour brings. At -1 a few, sitting alone with long empty wire between. At the opening about two thirds of the room on the wires. At 1 more than the wires can hold: every wire full from end to end, a crowd wheeling overhead waiting for a gap, and frights come oftener.
-// Knob 4: Slack. How the wires hang. At -1 drawn taut and nearly straight, ringing quickly when a bird lands. At the opening a gentle sag. At 1 they droop deep, sag further under every bird, sway for seconds when a flock lifts, and the birds hop down the slope and crowd into the low middle.
+// Knob 3: Flock. How many birds the hour brings. At -1 one or two, sitting alone with long empty wire between. At the opening most of the room on the wires taken. At 1 more than the wires can hold: the birds sit closer, every wire is full from end to end, a crowd wheels overhead waiting for a gap, and frights come oftener.
+// Knob 4: Slack. How the wires hang. At -1 drawn taut and nearly straight, ringing quickly when a bird lands. At the opening a gentle sag. At 1 they droop deep, bend into a corner under every bird so a loaded wire hangs in straight pieces, bounce for seconds when a bird lands or goes, and the birds hop down the slope into the low middle and put their wings out when the wire drops under them.
 //
-// The wires. Each is held off the panel at both ends and hangs as a parabola whose depth is its own slack
-// plus the weight of the birds on it. Two of its modes, the swing and the S, are springs: a bird that
-// lands pushes the wire down where it lands, and a wire that empties is suddenly too low for its new
-// weight and springs up and rocks.
+// The wires. Each is held off the panel at both ends and hangs as a parabola as deep as its slack. A
+// bird pulls it down to a corner where it sits, the string to either side straight, as a weight on a
+// string does, and the corners add up. The wire's swing and its S are springs: a change of weight moves
+// where the wire rests and not where it is, so a bird that lands sets it bouncing and a wire that
+// empties springs up and rocks.
 //
 // A bird. Sitting, it keeps at least its elbow room from the next bird on the wire, turns round now and
-// then, looks back over its shoulder, and hops aside if a newcomer sits too close. It leaves on its own
-// after a while. Flying, it is seen from below or behind as the usual "m": the body and two wings
-// beating through four positions, and gliding between beats as its kind does.
+// then, looks back over its shoulder, and hops aside if a newcomer sits too close. Its tail hangs below
+// the wire. It leaves on its own after a while. Flying, it is seen from below or behind as the usual
+// "m": the body and two wings beating through four positions, and gliding between beats as its kind does.
 //
 // The flock. A fright starts at one spot and runs along the wire at two LEDs a tick, so the birds go up
 // in a ripple. Some leave the panel; the rest join a body that wheels on a slow path and turns as it
@@ -32,8 +33,10 @@
 // every wire goes up at once and the sky stays empty until it has gone. New birds arrive in small groups
 // from either side whenever the wires hold fewer than the evening wants, and how many it wants drifts.
 //
-// The sky. Four evening lights, gold, rose, ember and pale, blend into one another over a minute or two,
-// with the sun's glow low down drifting from side to side.
+// The sky. Each hour has two weathers, and the light drifts between them over a minute or two, with the
+// sun's glow low down drifting from side to side. Four flat-bottomed clouds go over on one wind, their
+// tops and undersides coloured as the hour colours them, and each is replaced by a new one at the
+// windward edge when it has gone.
 //
 // The device twin, overhead-lines.h, draws the same frames: every number is an integer, the sine is
 // Bhaskara's approximation, the birds' shapes are counted from sixteen points per LED in setup(), and
@@ -407,7 +410,8 @@ function wires(s) {
     LD[i] = nl;
     const w = s.WI[i];
     if (w >= n) continue;
-    let bx = s.X[i] >> 8;
+    // where it sits, or is hopping to
+    let bx = (st === 5 ? s.X[i] : s.PX[i]) >> 8;
     bx = bx < 0 ? 0 : bx > W - 1 ? W - 1 : bx;
     const v = U[bx];
     // a change of weight moves where the wire rests, not where it is
@@ -681,6 +685,7 @@ export function update(dt, input, params) {
         if (!spot(s, elb, i)) continue;
         s.ST[i] = 1;
         s.X[i] = s.PX[i];
+        s.Y[i] = s.YW[s.WI[i] * W + (s.PX[i] >> 8)];
         s.LD[i] = 256;
         s.DW[i] = rndi(s, DWMIN + DWR);
         s.PT[i] = rndi(s, 300);
