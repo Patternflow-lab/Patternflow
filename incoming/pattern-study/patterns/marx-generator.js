@@ -27,7 +27,7 @@
 //
 // The air remembers. Each cooled channel hangs on as a thread of smoke, and each gap's spark leaves a
 // curl of it; a slow draft carries them off and eddies bend their kinks into curves, and every flash
-// lights them again. A faint haze from the gaps drifts up off the tower.
+// lights them again.
 //
 // The device twin, marx-generator.h, draws the same frames: every number is an integer, the sine is
 // Bhaskara's approximation, and the random generator is a xorshift seeded from two 32-bit draws.
@@ -47,9 +47,8 @@ const NBB = 6, NBP = 9; // branches and their points
 const NFL = 32; // sparks of hot metal
 const GW = 32, GR = 66; // the glowing air, a cell every 2 LEDs
 const SIDEX = 9; // a gap's distance from the middle
-const SW = 16, SR = 32; // the ozone haze, a cell every 4 LEDs
 const OPEN = 90; // ticks from the opening frame to the climb
-const NGH = 10, NGP = 50; // the spent channels hanging in the air, and their points
+const NGH = 10, NGP = 34; // the spent channels hanging in the air, and their points
 const GLIFE = 2400; // ticks a channel's smoke lasts
 const NPF = 16, NPP = 6; // puffs of smoke from the gaps, and their points
 const PLIFE = 1200; // ticks a puff lasts
@@ -108,9 +107,6 @@ for (let i = 0; i < 1024; i++) {
 // light on the tower by distance in LEDs
 const LT = new Int32Array(128);
 for (let d = 0; d < 128; d++) LT[d] = Math.trunc((256 * 64) / (64 + d * d));
-// and a wider one, for a flash lighting the haze
-const LF = new Int32Array(192);
-for (let d = 0; d < 192; d++) LF[d] = Math.trunc((256 * 144) / (144 + d * d));
 
 function rnd(s) {
   let x = s.rs;
@@ -178,9 +174,7 @@ function newState() {
     // the glowing air
     G: new Int32Array(GW * GR),
     gp: 0,
-    // the haze, its flow's phases and the draft across the room
-    D: new Int32Array(SW * SR),
-    D2: new Int32Array(SW * SR),
+    // the air's flow: its eddies' phases and the draft across the room
     f1: 0,
     f2: 0,
     f3: 0,
@@ -188,7 +182,6 @@ function newState() {
     dr: 0,
     drN: 0,
     drT: 0,
-    CL: new Int32Array(SW * SR * 3),
     // the spent channels' smoke
     HX: new Int32Array(NGH * NGP),
     HY: new Int32Array(NGH * NGP),
@@ -198,6 +191,7 @@ function newState() {
     PX: new Int32Array(NPF * NPP),
     PY: new Int32Array(NPF * NPP),
     PA: new Int32Array(NPF),
+    RZ: new Uint8Array(GR),
     SX: new Int32Array(3),
     SY: new Int32Array(3),
     FB: new Uint8Array(W * H * 3),
@@ -348,28 +342,8 @@ function stampLine(s, X, Y, b, n, amt) {
   for (let i = 0; i < n; i++) stampG(s, X[b + i], Y[b + i], amt);
 }
 
-// smoke into the haze at (x, y), Q8 LEDs
-function stampD(s, x, y, amt) {
-  const cx = (x - 512) >> 2, cy = (y - 512) >> 2;
-  const i0 = cx >> 8, j0 = cy >> 8;
-  const fx = cx & 255, fy = cy & 255;
-  for (let dj = 0; dj < 2; dj++) {
-    const j = j0 + dj;
-    if (j < 0 || j >= SR) continue;
-    const wy = dj ? fy : 256 - fy;
-    for (let di = 0; di < 2; di++) {
-      const i = i0 + di;
-      if (i < 0 || i >= SW) continue;
-      const wx = di ? fx : 256 - fx;
-      const q = j * SW + i;
-      const v = s.D[q] + ((((amt * wx) >> 8) * wy) >> 8);
-      s.D[q] = v > 4095 ? 4095 : v;
-    }
-  }
-}
-
-// the haze drifts: it rises off the tower, a slow draft pushes it across, eddies turn it
-function hazeStep(s) {
+// the room's air: the draft wanders, the eddies turn
+function airStep(s) {
   if (--s.drT <= 0) {
     s.drT = 150 + rndi(s, 450);
     s.drN = rnds(s, 70);
@@ -379,29 +353,6 @@ function hazeStep(s) {
   s.f2 = (s.f2 + 97) & 65535;
   s.f3 = (s.f3 + 211) & 65535;
   s.f4 = (s.f4 + 61) & 65535;
-  const D = s.D, E = s.D2;
-  for (let j = 0; j < SR; j++)
-    for (let i = 0; i < SW; i++) {
-      // the flow, Q8 cells a step
-      // it rises faster off the tower
-      const lift = i >= 4 && i < 12 ? 22 : 10;
-      const vx = ((sinQ(j * 5200 + s.f1) * 40) >> 14) + ((sinQ(i * 9300 - j * 6100 + s.f2) * 30) >> 14) + s.dr;
-      const vy = -lift + ((sinQ(i * 6100 + s.f3) * 24) >> 14) + ((sinQ(j * 8100 + i * 4500 + s.f4) * 20) >> 14);
-      let px = (i << 8) - vx;
-      const py = (j << 8) - vy;
-      if (px < 0) px = 0;
-      if (px > (SW - 1) << 8) px = (SW - 1) << 8;
-      const i0 = px >> 8, fx = px & 255;
-      const i1 = i0 + 1 < SW ? i0 + 1 : i0;
-      const j0 = py >> 8, fy = py & 255;
-      let top = 0, bot = 0;
-      if (j0 >= 0 && j0 < SR) top = D[j0 * SW + i0] * (256 - fx) + D[j0 * SW + i1] * fx;
-      if (j0 + 1 >= 0 && j0 + 1 < SR) bot = D[(j0 + 1) * SW + i0] * (256 - fx) + D[(j0 + 1) * SW + i1] * fx;
-      // rounded, or the haze would leak away a unit a step
-      const v = (((top + 128) >> 8) * (256 - fy) + ((bot + 128) >> 8) * fy + 128) >> 8;
-      E[j * SW + i] = v - ((v + 511) >> 9);
-    }
-  D.set(E);
 }
 
 function layout(s, nk) {
@@ -462,7 +413,6 @@ function tick(s) {
         s.SH[k] += 120;
         for (let j = 0; j < 3; j++) s.SJ[k * 3 + j] = rnds(s, 200);
         stampG(s, gapX(k) << 8, (gapY(s, k) << 8) + 128, 1200);
-        stampD(s, gapX(k) << 8, (gapY(s, k) << 8) + 128, 7000);
         if (rndi(s, 2)) puff(s, k);
         s.fk = k + 1;
         s.ft = 1 + (k < 2 ? 3 : k < 4 ? 2 : k < 7 ? 1 : 0) + rndi(s, 2);
@@ -524,7 +474,7 @@ function tick(s) {
     G.copyWithin(0, GW, GW * GR);
     G.fill(0, GW * (GR - 1));
   }
-  if ((s.tk & 3) === 0) hazeStep(s);
+  if ((s.tk & 3) === 0) airStep(s);
   if ((s.tk & 1) === 0) drift(s);
 }
 
@@ -539,7 +489,7 @@ function leaveTrail(s) {
     }
   }
   let n = 0;
-  for (let p = 0; p < s.bn && n < NGP; p += 2) {
+  for (let p = 0; p < s.bn && n < NGP; p += 3) {
     s.HX[slot * NGP + n] = s.LX[p];
     s.HY[slot * NGP + n] = s.LY[p];
     n++;
@@ -772,13 +722,19 @@ export function draw(display, params) {
   const qf = s.ph === 0 ? Math.trunc((s.q * 256) / s.vf) : s.ph === 1 || s.ph === 3 ? 256 : 0;
   const cor = (qf * qf * qf) >> 16; // corona, 0..256
 
-  // the glowing air
-  const G = s.G;
+  // the glowing air, skipping its rows too cool to show
+  const G = s.G, RZ = s.RZ;
+  for (let j = 0; j < GR; j++) {
+    let m = 0;
+    for (let i = 0; i < GW; i++) if (G[j * GW + i] > m) m = G[j * GW + i];
+    RZ[j] = m >= 32 ? 1 : 0;
+  }
   for (let y = 0; y < FLOOR; y++) {
     let cy = ((y << 8) - 128 + s.gp) >> 1;
     if (cy < 0) cy = 0;
     const j0 = cy >> 8, fy = cy & 255;
     const j1 = j0 + 1 < GR ? j0 + 1 : j0;
+    if (!RZ[j0] && !RZ[j1]) continue;
     for (let x = 0; x < W; x++) {
       let cx = (x << 7) - 64;
       if (cx < 0) cx = 0;
@@ -795,68 +751,6 @@ export function draw(display, params) {
       addPx(FB, x, y, (r * t) >> 9, (g * t) >> 9, (b * t) >> 9);
     }
   }
-  // the haze, lit by the corona, the sparks and the flash, a colour for each cell
-  {
-    const D = s.D, CL = s.CL;
-    const fl = [(core[0] + halo[0]) >> 1, (core[1] + halo[1]) >> 1, (core[2] + halo[2]) >> 1];
-    const amb = [24 + ((cold[0] * 200) >> 8), 28 + ((cold[1] * 200) >> 8), 38 + ((cold[2] * 200) >> 8)];
-    const step = s.bn > 24 ? 3 : 2;
-    for (let j = 0; j < SR; j++)
-      for (let i = 0; i < SW; i++) {
-        const q = j * SW + i;
-        const dn = D[q];
-        if (dn < 16) {
-          CL[q * 3] = CL[q * 3 + 1] = CL[q * 3 + 2] = 0;
-          continue;
-        }
-        const x = (i << 2) + 2, y = (j << 2) + 2;
-        // the corona round the top electrode
-        let dd = vlen(x - TX, y - TY) - TR;
-        if (dd < 0) dd = 0;
-        const wc = (cor * LF[dd > 191 ? 191 : dd]) >> 8;
-        // the sparks in the gaps
-        let ws = 0;
-        for (let k = 0; k < ns; k++)
-          if (s.SP[k] > 0) {
-            dd = vlen(x - gapX(k), y - gapY(s, k));
-            ws += (s.SP[k] * LT[dd > 127 ? 127 : dd]) >> 8;
-          }
-        // the bolt, from its nearest point
-        let wf = 0;
-        if (flash > 0) {
-          let best = 999;
-          for (let p = 0; p < s.bn; p += step) {
-            const e = vlen(x - (s.LX[p] >> 8), y - (s.LY[p] >> 8));
-            if (e < best) best = e;
-          }
-          wf = (flash * LF[best > 191 ? 191 : best]) >> 8;
-        }
-        ws = ws > 256 ? 256 : ws;
-        const r = (dn * (amb[0] + ((halo[0] * wc) >> 8) + ((fl[0] * (ws + wf)) >> 8))) >> 12;
-        const g = (dn * (amb[1] + ((halo[1] * wc) >> 8) + ((fl[1] * (ws + wf)) >> 8))) >> 12;
-        const b = (dn * (amb[2] + ((halo[2] * wc) >> 8) + ((fl[2] * (ws + wf)) >> 8))) >> 12;
-        CL[q * 3] = r > 255 ? 255 : r;
-        CL[q * 3 + 1] = g > 255 ? 255 : g;
-        CL[q * 3 + 2] = b > 255 ? 255 : b;
-      }
-    for (let y = 0; y < FLOOR; y++) {
-      let cy = ((y << 8) - 384) >> 2;
-      if (cy < 0) cy = 0;
-      const j0 = cy >> 8, fy = cy & 255;
-      const j1 = j0 + 1 < SR ? j0 + 1 : j0;
-      for (let x = 0; x < W; x++) {
-        let cx = ((x << 8) - 384) >> 2;
-        if (cx < 0) cx = 0;
-        const i0 = cx >> 8, fx = cx & 255;
-        const i1 = i0 + 1 < SW ? i0 + 1 : i0;
-        const a = (j0 * SW + i0) * 3, b = (j0 * SW + i1) * 3, c = (j1 * SW + i0) * 3, d = (j1 * SW + i1) * 3;
-        const r = (((CL[a] * (256 - fx) + CL[b] * fx) >> 8) * (256 - fy) + ((CL[c] * (256 - fx) + CL[d] * fx) >> 8) * fy) >> 8;
-        const g = (((CL[a + 1] * (256 - fx) + CL[b + 1] * fx) >> 8) * (256 - fy) + ((CL[c + 1] * (256 - fx) + CL[d + 1] * fx) >> 8) * fy) >> 8;
-        const bb = (((CL[a + 2] * (256 - fx) + CL[b + 2] * fx) >> 8) * (256 - fy) + ((CL[c + 2] * (256 - fx) + CL[d + 2] * fx) >> 8) * fy) >> 8;
-        if (r + g + bb > 0) addPx(FB, x, y, r, g, bb);
-      }
-    }
-  }
   // the spent channels' smoke, lit again by each flash
   for (let g = 0; g < NGH; g++) {
     const a = s.HA[g];
@@ -864,7 +758,7 @@ export function draw(display, params) {
     const u = a < 40 ? Math.trunc((a * 256) / 40) : Math.trunc(((GLIFE - a) * 256) / (GLIFE - 40));
     const k = (((u * u) >> 8) * (256 + flash * 2)) >> 8;
     // it spreads as it ages, so wider and fainter
-    const rr = 300 + Math.trunc((a * 900) / GLIFE);
+    const rr = 300 + Math.trunc((a * 260) / GLIFE);
     const kk = Math.trunc((k * 420) / rr);
     const r = (smk[0] * kk) >> 8, gg = (smk[1] * kk) >> 8, bb = (smk[2] * kk) >> 8;
     const b = g * NGP;
@@ -875,7 +769,7 @@ export function draw(display, params) {
     const a = s.PA[f];
     if (a === 0) continue;
     const u = a < 30 ? Math.trunc((a * 256) / 30) : Math.trunc(((PLIFE - a) * 256) / (PLIFE - 30));
-    const rr = 300 + Math.trunc((a * 700) / PLIFE);
+    const rr = 300 + Math.trunc((a * 260) / PLIFE);
     const k = Math.trunc((((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr);
     const r = (smk[0] * k) >> 8, gg = (smk[1] * k) >> 8, bb = (smk[2] * k) >> 8;
     const b = f * NPP;
@@ -1021,9 +915,10 @@ function rndPix(s, i) {
 // a soft segment, rr its squared radius in 1/256 LED
 function seg(FB, x0, y0, x1, y1, r, g, b, rr) {
   const R = rr > 560 ? 2 : 1;
+  const inv = Math.trunc((256 << 16) / rr);
   const dx = x1 - x0, dy = y1 - y0;
   const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-  const ns = ((ax > ay ? ax : ay) >> 7) + 1;
+  const ns = ((ax > ay ? ax : ay) >> 8) + 1;
   for (let k = 0; k < ns; k++) {
     const px = x0 + md(dx, k, ns), py = y0 + md(dy, k, ns);
     const xi = px >> 8, yi = py >> 8;
@@ -1036,7 +931,7 @@ function seg(FB, x0, y0, x1, y1, r, g, b, rr) {
         const ddx = (xx << 8) + 128 - px;
         const d2 = dy2 + ((ddx * ddx) >> 8);
         if (d2 >= rr) continue;
-        const v = 256 - ((d2 * 256) / rr | 0);
+        const v = 256 - ((d2 * inv) >> 16);
         maxPx(FB, xx, yy, (r * v) >> 8, (g * v) >> 8, (b * v) >> 8);
       }
     }

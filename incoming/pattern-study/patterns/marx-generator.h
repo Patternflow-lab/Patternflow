@@ -10,14 +10,12 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps and the
-// spark falloffs, and takes 43 KB from PFMem: the 24 KB frame, the glowing
-// air (32 x 66 cells), the haze (16 x 32 cells, twice) and the haze's colours.
-// A tick charges the stages or fires the next gap, regrows the corona's five
-// brushes, cools the air; every fourth tick the haze moves, every second tick
-// the ten spent channels and sixteen puffs drift. A frame lights the haze cell
-// by cell from the corona, the sparks and the bolt, draws the smoke threads,
-// the tower and the bolt. No libm call runs after setup() and nothing is
-// allocated after it.
+// spark falloffs, and takes 33 KB from PFMem: the 24 KB frame and the glowing
+// air (32 x 66 cells). A tick charges the stages or fires the next gap,
+// regrows the corona's five brushes and cools the air; every second tick the
+// ten spent channels and sixteen puffs drift. A frame draws the glowing air
+// where it is warm, the smoke threads, the tower and the bolt. No libm call
+// runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -51,9 +49,8 @@ constexpr int32_t NBB = 6, NBP = 9;
 constexpr int32_t NFL = 32;
 constexpr int32_t GW = 32, GR = 66;
 constexpr int32_t SIDEX = 9;
-constexpr int32_t SW = 16, SR = 32;
 constexpr int32_t OPEN = 90;
-constexpr int32_t NGH = 10, NGP = 50;
+constexpr int32_t NGH = 10, NGP = 34;
 constexpr int32_t GLIFE = 2400;
 constexpr int32_t NPF = 16, NPP = 6;
 constexpr int32_t PLIFE = 1200;
@@ -82,10 +79,8 @@ static int16_t SN[4097];
 static int16_t PC[1024];
 static int16_t PH[1024];
 static int32_t LT[128];
-static int32_t LF[192];
 static uint8_t* FB = nullptr;
-static int32_t* AIR = nullptr;  // the glowing air, the haze twice and the haze's colours
-static int32_t *GL = nullptr, *HZ = nullptr, *HZ2 = nullptr, *CL = nullptr;
+static int32_t* GL = nullptr;  // the glowing air
 
 static int32_t init = 0, accu = 0;
 static uint32_t rs = 1;
@@ -106,6 +101,7 @@ static int32_t f1 = 0, f2 = 0, f3 = 0, f4 = 0, dr = 0, drN = 0, drT = 0;
 static int32_t HX[NGH * NGP], HY[NGH * NGP], HN[NGH], HA[NGH];
 static int32_t PX[NPF * NPP], PY[NPF * NPP], PA[NPF];
 static int32_t SXA[3], SYA[3];
+static uint8_t RZ[GR];
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t rnd() {
@@ -150,7 +146,6 @@ static void tables() {
     PH[i] = (int16_t)((256 * 16) / (16 + i) - (256 * 16) / (16 + 1023));
   }
   for (int32_t d = 0; d < 128; d++) LT[d] = (256 * 64) / (64 + d * d);
-  for (int32_t d = 0; d < 192; d++) LF[d] = (256 * 144) / (144 + d * d);
 }
 
 static inline int32_t plateY(int32_t k) { return YB - ((YB - YT) * k) / ns; }
@@ -246,25 +241,6 @@ static void stampLine(const int32_t* X, const int32_t* Y, int32_t n, int32_t amt
   for (int32_t i = 0; i < n; i++) stampG(X[i], Y[i], amt);
 }
 
-static void stampD(int32_t x, int32_t y, int32_t amt) {
-  const int32_t cx = (x - 512) >> 2, cy = (y - 512) >> 2;
-  const int32_t i0 = cx >> 8, j0 = cy >> 8;
-  const int32_t fx = cx & 255, fy = cy & 255;
-  for (int32_t dj = 0; dj < 2; dj++) {
-    const int32_t j = j0 + dj;
-    if (j < 0 || j >= SR) continue;
-    const int32_t wy = dj ? fy : 256 - fy;
-    for (int32_t di = 0; di < 2; di++) {
-      const int32_t i = i0 + di;
-      if (i < 0 || i >= SW) continue;
-      const int32_t wx = di ? fx : 256 - fx;
-      const int32_t c = j * SW + i;
-      const int32_t v = HZ[c] + ((((amt * wx) >> 8) * wy) >> 8);
-      HZ[c] = v > 4095 ? 4095 : v;
-    }
-  }
-}
-
 static void flame(int32_t x, int32_t y) {
   for (int32_t i = 0; i < NFL; i++) {
     if (MT[i] > 0) continue;
@@ -311,7 +287,7 @@ static void fireBolt() {
   for (int32_t k = 0; k < ns; k++) SH[k] += 300;
 }
 
-static void hazeStep() {
+static void airStep() {
   if (--drT <= 0) {
     drT = 150 + rndi(450);
     drN = rnds(70);
@@ -321,25 +297,6 @@ static void hazeStep() {
   f2 = (f2 + 97) & 65535;
   f3 = (f3 + 211) & 65535;
   f4 = (f4 + 61) & 65535;
-  for (int32_t j = 0; j < SR; j++)
-    for (int32_t i = 0; i < SW; i++) {
-      const int32_t lift = i >= 4 && i < 12 ? 22 : 10;
-      const int32_t vx = ((sinQ(j * 5200 + f1) * 40) >> 14) + ((sinQ(i * 9300 - j * 6100 + f2) * 30) >> 14) + dr;
-      const int32_t vy = -lift + ((sinQ(i * 6100 + f3) * 24) >> 14) + ((sinQ(j * 8100 + i * 4500 + f4) * 20) >> 14);
-      int32_t px = (i << 8) - vx;
-      const int32_t py = (j << 8) - vy;
-      if (px < 0) px = 0;
-      if (px > (SW - 1) << 8) px = (SW - 1) << 8;
-      const int32_t i0 = px >> 8, fx = px & 255;
-      const int32_t i1 = i0 + 1 < SW ? i0 + 1 : i0;
-      const int32_t j0 = py >> 8, fy = py & 255;
-      int32_t top = 0, bot = 0;
-      if (j0 >= 0 && j0 < SR) top = HZ[j0 * SW + i0] * (256 - fx) + HZ[j0 * SW + i1] * fx;
-      if (j0 + 1 >= 0 && j0 + 1 < SR) bot = HZ[(j0 + 1) * SW + i0] * (256 - fx) + HZ[(j0 + 1) * SW + i1] * fx;
-      const int32_t v = (((top + 128) >> 8) * (256 - fy) + ((bot + 128) >> 8) * fy + 128) >> 8;
-      HZ2[j * SW + i] = v - ((v + 511) >> 9);
-    }
-  for (int32_t c = 0; c < SW * SR; c++) HZ[c] = HZ2[c];
 }
 
 static void newCharge() {
@@ -370,7 +327,7 @@ static void leaveTrail() {
     }
   }
   int32_t n = 0;
-  for (int32_t p = 0; p < bn && n < NGP; p += 2) {
+  for (int32_t p = 0; p < bn && n < NGP; p += 3) {
     HX[slot * NGP + n] = LX[p];
     HY[slot * NGP + n] = LY[p];
     n++;
@@ -479,7 +436,6 @@ static void tick() {
         SH[k] += 120;
         for (int32_t j = 0; j < 3; j++) SJ[k * 3 + j] = rnds(200);
         stampG(gapX(k) << 8, (gapY(k) << 8) + 128, 1200);
-        stampD(gapX(k) << 8, (gapY(k) << 8) + 128, 7000);
         if (rndi(2)) puff(k);
         fk = k + 1;
         ft = 1 + (k < 2 ? 3 : k < 4 ? 2 : k < 7 ? 1 : 0) + rndi(2);
@@ -539,7 +495,7 @@ static void tick() {
     for (int32_t c = 0; c < GW * (GR - 1); c++) GL[c] = GL[c + GW];
     for (int32_t c = GW * (GR - 1); c < GW * GR; c++) GL[c] = 0;
   }
-  if ((tk & 3) == 0) hazeStep();
+  if ((tk & 3) == 0) airStep();
   if ((tk & 1) == 0) drift();
 }
 
@@ -555,14 +511,9 @@ static int32_t toClimb() {
 void setup() {
   tables();
   if (!FB) FB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
-  if (!AIR) AIR = (int32_t*)PFMem::alloc((size_t)(GW * GR + SW * SR * 5) * sizeof(int32_t));
-  if (AIR) {
-    GL = AIR;
-    HZ = GL + GW * GR;
-    HZ2 = HZ + SW * SR;
-    CL = HZ2 + SW * SR;
-    for (int32_t i = 0; i < GW * GR + SW * SR * 5; i++) AIR[i] = 0;
-  }
+  if (!GL) GL = (int32_t*)PFMem::alloc((size_t)GW * GR * sizeof(int32_t));
+  if (GL)
+    for (int32_t i = 0; i < GW * GR; i++) GL[i] = 0;
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -575,7 +526,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &stagesK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &gapK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &airK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!FB || !AIR) return;
+  if (!FB || !GL) return;
   rv = knob256(reachK, -256, 256);
   int32_t nk = (knob256(stagesK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
@@ -689,9 +640,10 @@ static inline int32_t rndPix(int32_t i) {
 
 static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r, int32_t g, int32_t b, int32_t rr) {
   const int32_t R = rr > 560 ? 2 : 1;
+  const int32_t inv = (256 << 16) / rr;
   const int32_t dx = x1 - x0, dy = y1 - y0;
   const int32_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-  const int32_t nsg = ((ax > ay ? ax : ay) >> 7) + 1;
+  const int32_t nsg = ((ax > ay ? ax : ay) >> 8) + 1;
   for (int32_t k = 0; k < nsg; k++) {
     const int32_t px = x0 + md(dx, k, nsg), py = y0 + md(dy, k, nsg);
     const int32_t xi = px >> 8, yi = py >> 8;
@@ -704,7 +656,7 @@ static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r, int32
         const int32_t ddx = (xx << 8) + 128 - px;
         const int32_t d2 = dy2 + ((ddx * ddx) >> 8);
         if (d2 >= rr) continue;
-        const int32_t v = 256 - (d2 * 256) / rr;
+        const int32_t v = 256 - ((d2 * inv) >> 16);
         maxPx(xx, yy, (r * v) >> 8, (g * v) >> 8, (b * v) >> 8);
       }
     }
@@ -729,7 +681,7 @@ static void splat(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!init || !FB || !AIR) {
+  if (!init || !FB || !GL) {
     for (int y = 0; y < H; y++)
       for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
     PFCanvas::present();
@@ -755,12 +707,19 @@ void draw() {
   const int32_t qf = ph == 0 ? (q * 256) / vf : ph == 1 || ph == 3 ? 256 : 0;
   const int32_t cor = (qf * qf * qf) >> 16;
 
-  // the glowing air
+  // the glowing air, skipping its rows too cool to show
+  for (int32_t j = 0; j < GR; j++) {
+    int32_t m = 0;
+    for (int32_t i = 0; i < GW; i++)
+      if (GL[j * GW + i] > m) m = GL[j * GW + i];
+    RZ[j] = m >= 32 ? 1 : 0;
+  }
   for (int32_t y = 0; y < FLOOR; y++) {
     int32_t cy = ((y << 8) - 128 + gp) >> 1;
     if (cy < 0) cy = 0;
     const int32_t j0 = cy >> 8, fy = cy & 255;
     const int32_t j1 = j0 + 1 < GR ? j0 + 1 : j0;
+    if (!RZ[j0] && !RZ[j1]) continue;
     for (int32_t x = 0; x < W; x++) {
       int32_t cx = (x << 7) - 64;
       if (cx < 0) cx = 0;
@@ -777,74 +736,13 @@ void draw() {
       addPx(x, y, (r * t) >> 9, (g * t) >> 9, (b * t) >> 9);
     }
   }
-  // the haze
-  {
-    int32_t fl[3], amb[3];
-    for (int32_t c = 0; c < 3; c++) fl[c] = (core[c] + halo[c]) >> 1;
-    amb[0] = 24 + ((cold[0] * 200) >> 8);
-    amb[1] = 28 + ((cold[1] * 200) >> 8);
-    amb[2] = 38 + ((cold[2] * 200) >> 8);
-    const int32_t stp = bn > 24 ? 3 : 2;
-    for (int32_t j = 0; j < SR; j++)
-      for (int32_t i = 0; i < SW; i++) {
-        const int32_t c = j * SW + i;
-        const int32_t dn = HZ[c];
-        if (dn < 16) {
-          CL[c * 3] = CL[c * 3 + 1] = CL[c * 3 + 2] = 0;
-          continue;
-        }
-        const int32_t x = (i << 2) + 2, y = (j << 2) + 2;
-        int32_t dd = vlen(x - TX, y - TY) - TR;
-        if (dd < 0) dd = 0;
-        const int32_t wc = (cor * LF[dd > 191 ? 191 : dd]) >> 8;
-        int32_t ws = 0;
-        for (int32_t k = 0; k < ns; k++)
-          if (SP[k] > 0) {
-            dd = vlen(x - gapX(k), y - gapY(k));
-            ws += (SP[k] * LT[dd > 127 ? 127 : dd]) >> 8;
-          }
-        int32_t wf = 0;
-        if (flash > 0) {
-          int32_t best = 999;
-          for (int32_t p = 0; p < bn; p += stp) {
-            const int32_t e = vlen(x - (LX[p] >> 8), y - (LY[p] >> 8));
-            if (e < best) best = e;
-          }
-          wf = (flash * LF[best > 191 ? 191 : best]) >> 8;
-        }
-        ws = ws > 256 ? 256 : ws;
-        for (int32_t ch = 0; ch < 3; ch++) {
-          const int32_t v = (dn * (amb[ch] + ((halo[ch] * wc) >> 8) + ((fl[ch] * (ws + wf)) >> 8))) >> 12;
-          CL[c * 3 + ch] = v > 255 ? 255 : v;
-        }
-      }
-    for (int32_t y = 0; y < FLOOR; y++) {
-      int32_t cy = ((y << 8) - 384) >> 2;
-      if (cy < 0) cy = 0;
-      const int32_t j0 = cy >> 8, fy = cy & 255;
-      const int32_t j1 = j0 + 1 < SR ? j0 + 1 : j0;
-      for (int32_t x = 0; x < W; x++) {
-        int32_t cx = ((x << 8) - 384) >> 2;
-        if (cx < 0) cx = 0;
-        const int32_t i0 = cx >> 8, fx = cx & 255;
-        const int32_t i1 = i0 + 1 < SW ? i0 + 1 : i0;
-        const int32_t a = (j0 * SW + i0) * 3, b = (j0 * SW + i1) * 3, c = (j1 * SW + i0) * 3, d = (j1 * SW + i1) * 3;
-        const int32_t r = (((CL[a] * (256 - fx) + CL[b] * fx) >> 8) * (256 - fy) + ((CL[c] * (256 - fx) + CL[d] * fx) >> 8) * fy) >> 8;
-        const int32_t g =
-            (((CL[a + 1] * (256 - fx) + CL[b + 1] * fx) >> 8) * (256 - fy) + ((CL[c + 1] * (256 - fx) + CL[d + 1] * fx) >> 8) * fy) >> 8;
-        const int32_t bb =
-            (((CL[a + 2] * (256 - fx) + CL[b + 2] * fx) >> 8) * (256 - fy) + ((CL[c + 2] * (256 - fx) + CL[d + 2] * fx) >> 8) * fy) >> 8;
-        if (r + g + bb > 0) addPx(x, y, r, g, bb);
-      }
-    }
-  }
   // the spent channels' smoke
   for (int32_t g = 0; g < NGH; g++) {
     const int32_t a = HA[g];
     if (a == 0) continue;
     const int32_t u = a < 40 ? (a * 256) / 40 : ((GLIFE - a) * 256) / (GLIFE - 40);
     const int32_t k = (((u * u) >> 8) * (256 + flash * 2)) >> 8;
-    const int32_t rr = 300 + (a * 900) / GLIFE;
+    const int32_t rr = 300 + (a * 260) / GLIFE;
     const int32_t kk = (k * 420) / rr;
     const int32_t r = (smk[0] * kk) >> 8, gg = (smk[1] * kk) >> 8, bb = (smk[2] * kk) >> 8;
     const int32_t b = g * NGP;
@@ -855,7 +753,7 @@ void draw() {
     const int32_t a = PA[f];
     if (a == 0) continue;
     const int32_t u = a < 30 ? (a * 256) / 30 : ((PLIFE - a) * 256) / (PLIFE - 30);
-    const int32_t rr = 300 + (a * 700) / PLIFE;
+    const int32_t rr = 300 + (a * 260) / PLIFE;
     const int32_t k = (((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr;
     const int32_t r = (smk[0] * k) >> 8, gg = (smk[1] * k) >> 8, bb = (smk[2] * k) >> 8;
     const int32_t b = f * NPP;
