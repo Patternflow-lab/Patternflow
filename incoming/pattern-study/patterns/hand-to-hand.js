@@ -88,16 +88,16 @@ const rndi = (s, n) => (((rnd(s) >>> 16) * n) >>> 16);
 function newState() {
   const I = () => new Int32Array(NP);
   return {
-    init: 0, acc: 0, rs: 1, gv: 0, ni: 2, dv: 0, cv: 15, nh: 96,
+    init: 0, acc: 0, rs: 1, gv: 0, hg: 9999, ni: 2, dv: 0, cv: 15, nh: 96,
     AX: I(), AZ: I(), BX: I(), BZ: I(), BFX: I(), BFZ: I(), CX: I(), CZ: I(), CFX: I(), CFZ: I(),
     HX: I(), HZ: I(), FX: I(), FZ: I(), PX: I(), PZ: I(),
     RK: I(), ST: new Uint8Array(NP), FL: I(), CT: I(), TO: I(), BT: I(), RT: I(), TG: new Uint8Array(NP),
     SP: I(), SV: I(), KP: I(), KV: I(), CU: I(), COAT: new Uint8Array(NP), HAIRC: new Uint8Array(NP), SKC: new Uint8Array(NP),
     WB: I(), LP: I(), AMP: I(), ORD: I(),
-    NBR: new Int16Array(NP * NB), nbc: 0, HL: new Int32Array(NP),
+    NBR: new Int16Array(NP * NB), nbc: 0,
     GX: new Int32Array(NG), GZ: new Int32Array(NG), GR: new Int32Array(NG), GS: new Int32Array(NG), gt: 300,
     mx: 0, mt: 0, lit: 0, amb: 0,
-    R: new Uint16Array(W * H), G: new Uint16Array(W * H), B: new Uint16Array(W * H), OW: new Uint8Array(W * H), CTOP: new Int32Array(W),
+    R: new Uint16Array(W * H), G: new Uint16Array(W * H), B: new Uint16Array(W * H), OW: new Uint8Array(W * H), CTOP: new Int32Array(W), BG: new Int32Array(H * 3),
   };
 }
 
@@ -159,6 +159,8 @@ function layouts(s) {
 
 function homes(s) {
   const g = s.gv;
+  if (g === s.hg) return;
+  s.hg = g;
   for (let i = 0; i < NP; i++) {
     let hx, hz, fx, fz;
     if (g < 0) {
@@ -181,18 +183,18 @@ function homes(s) {
   }
 }
 
-// the nearest candle holders within reach, refreshed a few people a tick
+// the nearest candle holders within reach among the 64 who stand before and after, refreshed a few people a tick
 const BD = new Int32Array(NB);
 function neighbours(s, count) {
-  const HX = s.HX, HZ = s.HZ, NBR = s.NBR, HL = s.HL, nh = s.nh;
+  const HX = s.HX, HZ = s.HZ, NBR = s.NBR, RK = s.RK, nh = s.nh;
   for (let c = 0; c < count; c++) {
     const i = s.nbc;
     s.nbc = s.nbc + 1 >= NP ? 0 : s.nbc + 1;
     let m = 0;
     const xi = HX[i], zi = HZ[i];
-    for (let h = 0; h < nh; h++) {
-      const j = HL[h];
-      if (j === i) continue;
+    const j0 = i < 64 ? 0 : i - 64, j1 = i + 64 >= NP ? NP - 1 : i + 64;
+    for (let j = j0; j <= j1; j++) {
+      if (j === i || RK[j] >= nh) continue;
       const dx = (HX[j] - xi) >> 4, dz = (HZ[j] - zi) >> 4;
       const d2 = dx * dx + dz * dz;
       if (d2 >= REACH2) continue;
@@ -212,12 +214,6 @@ function neighbours(s, count) {
   }
 }
 
-// who holds a candle, in the order they stand
-function holders(s) {
-  let m = 0;
-  for (let i = 0; i < NP; i++) if (s.RK[i] < s.nh) s.HL[m++] = i;
-}
-
 function snuff(s, i) {
   s.ST[i] = 0;
   s.FL[i] = 0;
@@ -230,7 +226,7 @@ function snuff(s, i) {
 function tick(s) {
   const nh = s.nh;
   homes(s);
-  neighbours(s, 8);
+  neighbours(s, 6);
   for (let i = 0; i < NP; i++) {
     s.PX[i] += (s.HX[i] - s.PX[i]) >> 5;
     s.PZ[i] += (s.HZ[i] - s.PZ[i]) >> 5;
@@ -391,7 +387,6 @@ export function update(dt, input, params) {
     }
     s.ni = ni;
     s.nh = HOLD[ni];
-    holders(s);
     homes(s);
     for (let i = 0; i < NP; i++) {
       s.PX[i] = s.HX[i];
@@ -409,7 +404,6 @@ export function update(dt, input, params) {
   if (ni !== s.ni) {
     s.ni = ni;
     s.nh = HOLD[ni];
-    holders(s);
     for (let i = 0; i < NP; i++) {
       if (s.RK[i] >= s.nh) {
         snuff(s, i);
@@ -490,6 +484,7 @@ function person(s, i, a) {
   const face = -s.FZ[i] > 60;
   const chin = hy - (ry >> 2); // a face shows below the hairline, a quarter of the way down from the head's middle
   const foot = (hy + ((300 * k) >> 8) - 128) >> 8; // the last row the body reaches
+  const chinRow = (chin - 128) >> 8;
   flamePos(s, i, FP);
   const fzw = FP[1];
   const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0), fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
@@ -498,6 +493,10 @@ function person(s, i, a) {
   const k4 = k >> 4;
   const ik = ((1 << 20) / (k4 * k4 + 1)) | 0;
   const irx = ((1 << 20) / ((rx >> 4) * (rx >> 4) + 1)) | 0, isx = ((1 << 20) / ((shw >> 4) * (shw >> 4) + 1)) | 0;
+  // the rows the person's own flame reaches: half a metre and an LED either side of it on the head, a quarter on the coat
+  const rl = (k >> 1) + 256, rc = (k >> 2) + 256;
+  const lb0 = (fy - rl - 128 + 255) >> 8, lb1 = (fy + rl - 128) >> 8;
+  const lc0 = (fy - rc - 128 + 255) >> 8, lc1 = (fy + rc - 128) >> 8;
   for (let x = x0; x <= x1; x++) {
     const ct = CTOP[x];
     if (ct === 0) continue;
@@ -519,49 +518,57 @@ function person(s, i, a) {
     if (top > end) continue;
     CTOP[x] = top;
     const dxf = (x * 256 + 128 - fx) >> 4, dxf2 = dxf * dxf;
-    // three runs down the column: the head, the coat, and below where the body ends, a coat in the dark
-    let y = top;
-    for (let run = 0; run < 3; run++) {
-      let last, c, own;
-      if (run === 0) {
-        last = hb;
-        c = hair;
-        own = 10;
-      } else if (run === 1) {
-        last = foot;
-        c = coat;
-        own = 10;
-      } else {
-        last = end;
-        c = null;
-        own = 0;
-      }
-      if (last > end) last = end;
-      for (; y <= last; y++) {
-        const p = y * W + x;
-        OW[p] = a;
-        if (!c) {
-          R[p] = 0;
-          G[p] = 0;
-          B[p] = 0;
-          continue;
-        }
-        let cc = c, sh = own;
-        if (run === 0 && face && y * 256 + 128 > chin) {
-          cc = skin;
-          sh = 8;
-        }
-        let l = lp;
-        if (amp > 0) {
-          const dyf = (y * 256 + 128 - fy) >> 4;
-          const q = ((dxf2 + dyf * dyf) * ik) >> 10;
-          if (q < OQ) l += (OWN[q] * amp) >> sh;
-        }
-        R[p] = (cc[0] * l) >> 8;
-        G[p] = (cc[1] * l) >> 8;
-        B[p] = (cc[2] * l) >> 8;
-      }
+    // down the column: hair, the face below the hairline, the coat, and below where the body ends, a coat in the dark
+    const hl = hb < end ? hb : end, fl = foot < end ? foot : end;
+    if (face) {
+      const cr = chinRow < hl ? chinRow : hl;
+      run(s, x, top, cr, hair, 10, a, lp, amp, dxf2, fy, ik, lb0, lb1);
+      run(s, x, cr + 1 > top ? cr + 1 : top, hl, skin, 8, a, lp, amp, dxf2, fy, ik, lb0, lb1);
+    } else {
+      run(s, x, top, hl, hair, 10, a, lp, amp, dxf2, fy, ik, lb0, lb1);
     }
+    run(s, x, hl + 1 > top ? hl + 1 : top, fl, coat, 10, a, lp, amp, dxf2, fy, ik, lc0, lc1);
+    for (let y = fl + 1 > top ? fl + 1 : top, p = y * W + x; y <= end; y++, p += W) {
+      R[p] = 0;
+      G[p] = 0;
+      B[p] = 0;
+      OW[p] = a;
+    }
+  }
+}
+
+// one run of a column in one colour: lit by the neighbours' flames, and by the person's own inside the band it reaches
+function run(s, x, y0, y1, c, sh, a, lp, amp, dxf2, fy, ik, lb0, lb1) {
+  if (y0 > y1) return;
+  const R = s.R, G = s.G, B = s.B, OW = s.OW;
+  const c0 = c[0], c1 = c[1], c2 = c[2];
+  const r0 = (c0 * lp) >> 8, g0 = (c1 * lp) >> 8, b0 = (c2 * lp) >> 8;
+  let a0 = lb0 > y0 ? lb0 : y0, a1 = lb1 < y1 ? lb1 : y1;
+  if (amp <= 0 || a0 > a1) {
+    a0 = y1 + 1;
+    a1 = y1;
+  }
+  let y = y0, p = y0 * W + x;
+  for (; y < a0; y++, p += W) {
+    R[p] = r0;
+    G[p] = g0;
+    B[p] = b0;
+    OW[p] = a;
+  }
+  for (; y <= a1; y++, p += W) {
+    const dyf = (y * 256 + 128 - fy) >> 4;
+    const q = ((dxf2 + dyf * dyf) * ik) >> 10;
+    const l = q < OQ ? lp + ((OWN[q] * amp) >> sh) : lp;
+    R[p] = (c0 * l) >> 8;
+    G[p] = (c1 * l) >> 8;
+    B[p] = (c2 * l) >> 8;
+    OW[p] = a;
+  }
+  for (; y <= y1; y++, p += W) {
+    R[p] = r0;
+    G[p] = g0;
+    B[p] = b0;
+    OW[p] = a;
   }
 }
 
@@ -574,7 +581,7 @@ function flame(s, i, a) {
   const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0) + ((s.WB[i] * k) >> 15);
   const fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
   const cupped = s.CU[i] < (((s.cv + 256) * 3) >> 3);
-  glow(s, fx, fy, (64 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50, a);
+  glow(s, fx, fy, (52 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50, a);
   let cr = (10 * k) >> 8;
   if (cr < 200) cr = 200;
   if (cupped) glow(s, fx, fy + (cr >> 1), cr * 2, amp, 255, 80, 40, a);
@@ -614,16 +621,21 @@ export function draw(display, params) {
   for (let x = 0; x < W; x++) CTOP[x] = H;
   for (let a = 0; a < NP; a++) person(s, ORD[a], a);
   // the hall above them: a dark floor and a far wall that warms as candles burn
-  for (let y = 0; y < H; y++) {
+  let lo = H;
+  for (let x = 0; x < W; x++) if (CTOP[x] < lo) lo = CTOP[x];
+  const BG = s.BG;
+  for (let y = lo; y < H; y++) {
     const t = y < 8 ? 10 + y * 3 : 42 - (y >> 2);
     const v = (t * amb) >> 8;
-    const r = 6 + v, g = 4 + ((v * 150) >> 8), b = 4 + ((v * 80) >> 8);
-    for (let x = 0; x < W; x++) {
-      if (y >= CTOP[x]) continue;
-      const p = y * W + x;
-      R[p] = r;
-      G[p] = g;
-      B[p] = b;
+    BG[y * 3] = 6 + v;
+    BG[y * 3 + 1] = 4 + ((v * 150) >> 8);
+    BG[y * 3 + 2] = 4 + ((v * 80) >> 8);
+  }
+  for (let x = 0; x < W; x++) {
+    for (let y = 0, p = x; y < CTOP[x]; y++, p += W) {
+      R[p] = BG[y * 3];
+      G[p] = BG[y * 3 + 1];
+      B[p] = BG[y * 3 + 2];
       OW[p] = 255;
     }
   }
