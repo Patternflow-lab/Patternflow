@@ -146,7 +146,7 @@ for (let y = 0; y < HZ; y++) {
 // clouds: value noise, 128 wide so they can drift round, densest in a band of the upper sky
 const CT = new Uint8Array(128 * HZ);
 const BAND = new Int32Array(HZ);
-const YB = new Int32Array(HZ); // the row the higher layer is read from
+const YB = new Int32Array(HZ); // the row the higher layer is read from: the noise upside down, so that it has no seam
 {
   const lat = (cx, cy, sx, sy) => hash(((cy & (sy - 1)) * 977 + (cx & (sx - 1)) * 131 + sx) | 0) & 255;
   const oct = (x, y, cw, ch) => {
@@ -158,7 +158,7 @@ const YB = new Int32Array(HZ); // the row the higher layer is read from
     return ab + (((cd - ab) * fy) >> 8);
   };
   for (let y = 0; y < HZ; y++) BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 1024) / 14 | 0 : y > 58 ? ((74 - y) * 1024) / 16 | 0 : 1024;
-  for (let y = 0; y < HZ; y++) YB[y] = (y + 45 < HZ ? y + 45 : y + 45 - HZ) * 128;
+  for (let y = 0; y < HZ; y++) YB[y] = (HZ - 1 - y) * 128;
   for (let y = 0; y < HZ; y++)
     for (let x = 0; x < 128; x++) {
       const n = (oct(x, y, 32, 12) * 2 + oct(x + 7, y + 3, 16, 6) + oct(x + 3, y + 1, 8, 3)) >> 2;

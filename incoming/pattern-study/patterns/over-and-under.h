@@ -195,7 +195,7 @@ static void tables() {
   }
   for (int32_t y = 0; y < HZ; y++)
     BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 1024) / 14 : y > 58 ? ((74 - y) * 1024) / 16 : 1024;
-  for (int32_t y = 0; y < HZ; y++) YB[y] = (y + 45 < HZ ? y + 45 : y + 45 - HZ) * 128;
+  for (int32_t y = 0; y < HZ; y++) YB[y] = (HZ - 1 - y) * 128;
   for (int32_t y = 0; y < HZ; y++)
     for (int32_t x = 0; x < 128; x++)
       CT[y * 128 + x] = (uint8_t)((oct(x, y, 32, 12) * 2 + oct(x + 7, y + 3, 16, 6) + oct(x + 3, y + 1, 8, 3)) >> 2);
