@@ -11,16 +11,21 @@
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, an
 // exponential of 256, and the angle and radius of every offset up to 25 LEDs,
-// each angle found once as the nearest of 256 directions; it takes 120 KB from
-// PFMem for the picture, the floor, four bytes an LED saying which cymbal or
-// drum it shows and where on it, and each cymbal's two tables by angle. A tick
-// plays the drummer's next eighth when it is due and moves six tilts and six
-// rings. A frame lights each cymbal at 256 angles for the three lights (the
-// bronze and the spoke, per channel), then reads each LED from its cymbal's
-// table by angle and radius, and adds the glints: one on each bell for each
-// light, one on the bow when it is a mirror, and the hammer dimples whose
-// slope meets a light. No libm call runs after setup() and nothing is
-// allocated after it.
+// each angle found once as the nearest of 256 directions; it takes 148 KB from
+// PFMem for the picture, the rug, four bytes an LED saying which cymbal or drum
+// it shows, each cymbal LED's place in its tables by angle and by radius, and
+// each cymbal's two tables by angle. A tick plays the drummer's next eighth
+// when it is due, moves six tilts and six rings, and glides the lights and
+// their pools toward the section's. A frame lights each cymbal at 256 angles
+// for the three lights (the bronze and the spoke, per channel), draws the
+// glints into the picture first (one on each bell for each light, one on the
+// bow when it is a mirror, and the hammer dimples whose slope meets a light),
+// then reads each cymbal LED from its tables and adds its glint. The rug is
+// done a row at a time as 64-bit masks: one for each light's pool and its rim,
+// one for each light's shadows, laid down once a frame from each cymbal's
+// span table. An LED of the rug picks one of 64 colours by the bits it sits
+// under and scales it by the rug's own weave. No libm call runs after setup()
+// and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
