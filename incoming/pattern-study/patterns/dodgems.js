@@ -54,9 +54,8 @@ const KY0 = (FY0 << 12) + CR + 16384, KY1 = (FY1 << 12) - CR - 16384;
 const KR = 16384;
 // a turn is 1 << 24; at full lock a car turns 0.55 of a turn a second
 const MAXW = 153791;
-const TQ = 4200; // how fast the steering can change the turn, a tick
-// the dodgers' ring: round the line x = 32, y 38..90, 17 LEDs out
-const RING = 17;
+const TQ = 9000; // how fast the steering can change the turn, a tick
+// the dodgers' lanes: round the line x = 32, y 38..90, 10 to 23 LEDs out, by the rider
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -105,6 +104,7 @@ const PAINT = [
   [34, 190, 64], [240, 104, 16], [40, 84, 228], [232, 70, 150],
 ];
 const HAIR = [[46, 30, 18], [20, 16, 14], [150, 108, 48], [96, 54, 26], [120, 118, 112]];
+const COAT = [[40, 60, 150], [150, 40, 40], [210, 210, 200], [30, 110, 60], [140, 90, 40], [90, 40, 120], [20, 20, 24], [200, 140, 30]];
 
 function newState() {
   const st = {
@@ -112,9 +112,9 @@ function newState() {
     rv: 0, ni: 2, sv: 0, kv: 0, n: 14, svb: 999,
     X: new Int32Array(NMAX), Y: new Int32Array(NMAX), VX: new Int32Array(NMAX), VY: new Int32Array(NMAX),
     A: new Int32Array(NMAX), WA: new Int32Array(NMAX),
-    COL: new Int32Array(NMAX), HR: new Int32Array(NMAX), U1: new Int32Array(NMAX), U2: new Int32Array(NMAX),
+    COL: new Int32Array(NMAX), HR: new Int32Array(NMAX), CO: new Int32Array(NMAX), U1: new Int32Array(NMAX), U2: new Int32Array(NMAX),
     EMP: new Int32Array(NMAX), TGT: new Int32Array(NMAX), TT: new Int32Array(NMAX),
-    STALL: new Int32Array(NMAX), REV: new Int32Array(NMAX), RS: new Int32Array(NMAX),
+    STALL: new Int32Array(NMAX), REV: new Int32Array(NMAX), RS: new Int32Array(NMAX), ESC: new Int32Array(NMAX),
     WOB: new Int32Array(NMAX), PAN: new Int32Array(NMAX), PS: new Int32Array(NMAX),
     SPK: new Int32Array(NMAX), SPX: new Int32Array(NMAX), SPY: new Int32Array(NMAX),
     HIT: new Int32Array(NMAX), THR: new Int32Array(NMAX),
@@ -156,10 +156,12 @@ function riders(s) {
     s.U2[i] = rndi(s, 256);
     s.EMP[i] = rndi(s, 256) < 22 ? 1 : 0;
     s.HR[i] = rndi(s, 5);
+    s.CO[i] = rndi(s, 8);
     s.TGT[i] = -1;
     s.TT[i] = 0;
     s.STALL[i] = 0;
     s.REV[i] = 0;
+    s.ESC[i] = 0;
     s.PAN[i] = 0;
     s.WOB[i] = s.A[i] >> 8;
     s.RS[i] = rndi(s, 2) ? 1 : -1;
@@ -194,9 +196,15 @@ function drive(s, i) {
   const vf = (s.VX[i] * c + s.VY[i] * sn) >> 14;
   // held still with the pedal down: back out after a while
   if (s.REV[i] > 0) {
-    s.REV[i]--;
     s.THR[i] = -1;
+    if (--s.REV[i] === 0) s.ESC[i] = 40 + rndi(s, 50);
     return 256 * s.RS[i];
+  }
+  // then out of the knot on a curve the other way before taking up the drive again
+  if (s.ESC[i] > 0) {
+    s.ESC[i]--;
+    s.THR[i] = 1;
+    return -150 * s.RS[i];
   }
   const pat = k === 3 ? 140 + s.U2[i] : at3([150, 50, 14], kv);
   if (vf < 160) {
@@ -213,13 +221,14 @@ function drive(s, i) {
     // a rammer: aim where the target is going
     let t = s.TGT[i];
     if (--s.TT[i] <= 0 || t < 0 || t >= s.n || t === i) {
-      // pick the nearest of three
+      // of three, the one with the best run-up: nearest to 28 LEDs away
       let best = -1, bd = 1 << 30;
       for (let q = 0; q < 3; q++) {
         const j = rndi(s, s.n);
         if (j === i) continue;
         const dx = (s.X[j] >> 8) - ix, dy = (s.Y[j] >> 8) - iy;
-        const d = dx * dx + dy * dy;
+        let d = dx * dx + dy * dy - 200704;
+        if (d < 0) d = -d;
         if (d < bd) {
           bd = d;
           best = j;
@@ -230,7 +239,7 @@ function drive(s, i) {
     }
     if (t < 0) return 0;
     const dx = ((s.X[t] + s.VX[t] * 24) >> 8) - ix, dy = ((s.Y[t] + s.VY[t] * 24) >> 8) - iy;
-    st = steerTo(s, i, dx, dy, at3([9000, 14000, 20000], kv));
+    st = steerTo(s, i, dx, dy, at3([500, 800, 1100], kv));
   } else if (k === 1) {
     // a dodger: one way round the ring, off whoever is ahead
     let qy = iy;
@@ -239,7 +248,7 @@ function drive(s, i) {
     const rx = ix - 32 * 16, ry = iy - qy;
     const rm = isqrt(rx * rx + ry * ry) + 1;
     let dx = ((-ry * 256) / rm) | 0, dy = ((rx * 256) / rm) | 0;
-    const off = RING * 16 - rm; // Q4, how far inside the ring
+    const off = (10 + (s.U2[i] % 14)) * 16 - rm; // Q4, how far inside the rider's lane
     dx += ((rx * off) / rm) | 0;
     dy += ((ry * off) / rm) | 0;
     let brake = 0;
@@ -259,8 +268,8 @@ function drive(s, i) {
       dy += (c * sg * push) >> 14;
       if (d < 120 && side < 48 && side > -48) brake = 1;
     }
-    if (brake && s.U2[i] > 60) s.THR[i] = 0;
-    st = steerTo(s, i, dx, dy, at3([9000, 15000, 20000], kv));
+    if (brake && s.U1[i] > 150) s.THR[i] = 0;
+    st = steerTo(s, i, dx, dy, at3([600, 900, 1200], kv));
   } else {
     // a beginner: wanders, steers late and too far, and now and then spins on the spot
     if (s.PAN[i] > 0) {
@@ -273,7 +282,7 @@ function drive(s, i) {
     }
     s.WOB[i] = (s.WOB[i] + rndi(s, 1201) - 600) & 65535;
     const wx = cosA(s.WOB[i] << 8), wy = sinA(s.WOB[i] << 8);
-    st = steerTo(s, i, wx >> 6, wy >> 6, 30000);
+    st = steerTo(s, i, wx >> 6, wy >> 6, 3000);
     if (rndi(s, 256) < 4) s.THR[i] = 0;
   }
   return st;
@@ -327,10 +336,10 @@ function tick(s) {
     const wheel = drive(s, i);
     const c = cosA(s.A[i]), sn = sinA(s.A[i]);
     // the pedal pushes along the car
-    const th = s.THR[i] === 1 ? 9 : s.THR[i] === -1 ? -6 : 0;
+    const th = s.THR[i] === 1 ? 16 : s.THR[i] === -1 ? -10 : 0;
     let vf = (s.VX[i] * c + s.VY[i] * sn) >> 14;
     let vs = (-s.VX[i] * sn + s.VY[i] * c) >> 14;
-    vf += th - ((vf * (DRAG + (s.THR[i] ? 7 : 0))) >> 10);
+    vf += th - ((vf * (DRAG + (s.THR[i] ? 14 : 0))) >> 10);
     vs -= (vs * G) >> 8;
     s.VX[i] = (vf * c - vs * sn) >> 14;
     s.VY[i] = (vf * sn + vs * c) >> 14;
@@ -389,6 +398,15 @@ function tick(s) {
           s.Y[i] -= (ny * pen) >> 12;
           s.X[j] += (nx * pen) >> 12;
           s.Y[j] += (ny * pen) >> 12;
+          // a rammer that got its car backs off and looks for the next
+          if (s.TGT[i] === j && s.REV[i] === 0) {
+            s.TGT[i] = -1;
+            s.REV[i] = 14 + rndi(s, 20);
+          }
+          if (s.TGT[j] === i && s.REV[j] === 0) {
+            s.TGT[j] = -1;
+            s.REV[j] = 14 + rndi(s, 20);
+          }
           const vn = ((s.VX[j] - s.VX[i]) * nx + (s.VY[j] - s.VY[i]) * ny) >> 12;
           if (vn >= 0) continue;
           const J = (-vn * 205) >> 8; // (1 + 0.6) / 2
@@ -410,8 +428,6 @@ function tick(s) {
             s.FYq[f] = py >> 8;
             s.FT[f] = 10 + (-vn > 700 ? 6 : 0);
             s.HIT[i] = s.HIT[j] = 8;
-            if (s.TGT[i] === j) s.TT[i] = 20 + rndi(s, 40);
-            if (s.TGT[j] === i) s.TT[j] = 20 + rndi(s, 40);
           }
         }
       }
@@ -448,16 +464,17 @@ export function update(dt, input, params) {
     if (s.rs === 0) s.rs = 1;
     s.ni = ni;
     s.n = NCARS[ni];
+    // the paint: every eight cars in a row carry all eight colours
+    const PERM = [0, 1, 2, 3, 4, 5, 6, 7];
+    for (let i = 7; i > 0; i--) {
+      const j = rndi(s, i + 1);
+      const t = PERM[i];
+      PERM[i] = PERM[j];
+      PERM[j] = t;
+    }
     for (let i = 0; i < NMAX; i++) {
       place(s, i);
-      s.COL[i] = i & 7;
-    }
-    // shuffle the paint so neighbours differ
-    for (let i = NMAX - 1; i > 0; i--) {
-      const j = rndi(s, i + 1);
-      const t = s.COL[i];
-      s.COL[i] = s.COL[j];
-      s.COL[j] = t;
+      s.COL[i] = PERM[(i + (i >> 3)) & 7];
     }
     riders(s);
     s.on = 1;
@@ -487,8 +504,8 @@ const LAMPX = [14, 32, 50], LAMPY = [12, 32, 52, 72, 92, 112];
 function buildFloor(s) {
   const FL = s.FL;
   const gl = s.sv; // gloss with Slick
-  const amp = at3([40, 90, 200], gl); // a lamp's reflection at its brightest
-  const rad = at3([150, 64, 22], gl); // its spread, in LEDs squared
+  const amp = at3([22, 56, 150], gl); // a lamp's reflection at its brightest
+  const rad = at3([120, 44, 14], gl); // its spread, in LEDs squared
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;
@@ -512,9 +529,9 @@ function buildFloor(s) {
         const plate = ((px / 14) | 0) + course * 5;
         const seam = (y - FY0) % 14 === 0 || px % 14 === 0;
         const tone = ((Math.imul(plate, 0x9e3779b1) >>> 28) & 7) - 3;
-        r = 26 + tone;
-        g = 32 + tone;
-        b = 42 + tone;
+        r = 13 + (tone >> 1);
+        g = 17 + (tone >> 1);
+        b = 25 + (tone >> 1);
         if (seam) {
           r = (r * 5) >> 3;
           g = (g * 5) >> 3;
@@ -545,13 +562,6 @@ function buildFloor(s) {
 const TM = new Uint8Array(1024);
 for (let v = 0; v < 1024; v++) TM[v] = v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79) | 0);
 
-// a bulb on the fascia: which bulb a fascia LED is, -1 if none; there are 31 down each side, 14 across each end
-function bulbAt(x, y) {
-  if ((x === 1 || x === 62) && y >= 3 && y <= 123 && (y - 3) % 4 === 0) return (x === 1 ? 0 : 45) + ((y - 3) >> 2);
-  if ((y === 1 || y === 126) && x >= 6 && x <= 58 && (x - 6) % 4 === 0) return (y === 1 ? 31 : 76) + ((x - 6) >> 2);
-  return -1;
-}
-
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
@@ -580,7 +590,7 @@ export function draw(display, params) {
       B[x] = FL[p + 2];
     }
     // the bulbs' light on the rail and the steel near it
-    if (y < 8 || y > 119) {
+    if (y < 5 || y > 122) {
       const yy = y < 8 ? 1 : 126;
       for (let x = 0; x < W; x++) {
         // the nearest bulb along the end
@@ -588,8 +598,8 @@ export function draw(display, params) {
         bx = bx < 0 ? 0 : bx > 52 + 2 ? 52 + 2 : bx;
         const k = bx >> 2, cx = 6 + (k << 2);
         const d = (x - cx) * (x - cx) + (y - yy) * (y - yy);
-        if (d < 26) {
-          const l = (blvl((yy === 1 ? 31 : 76) + k) * (26 - d)) >> 6;
+        if (d < 10) {
+          const l = (blvl((yy === 1 ? 31 : 76) + k) * (10 - d)) >> 4;
           R[x] += (l * 255) >> 8;
           G[x] += (l * 196) >> 8;
           B[x] += (l * 120) >> 8;
@@ -603,11 +613,11 @@ export function draw(display, params) {
       for (let side = 0; side < 2; side++) {
         const xx = side ? 62 : 1;
         const lv = blvl((side ? 45 : 0) + k);
-        for (let o = 0; o < 6; o++) {
+        for (let o = 0; o < 4; o++) {
           const x = side ? 62 - o : 1 + o;
           const d = (x - xx) * (x - xx) + (y - cy) * (y - cy);
-          if (d >= 26) continue;
-          const l = (lv * (26 - d)) >> 6;
+          if (d >= 10) continue;
+          const l = (lv * (10 - d)) >> 4;
           R[x] += (l * 255) >> 8;
           G[x] += (l * 196) >> 8;
           B[x] += (l * 120) >> 8;
@@ -661,19 +671,23 @@ export function draw(display, params) {
             r = (col[0] * sh) >> 8;
             g = (col[1] * sh) >> 8;
             b = (col[2] * sh) >> 8;
-            // the seat and the rider in it
-            if (u < 4 && u > -200 && v < 140 && v > -140) {
-              const hu = u + 96;
+            // the tub's inside and the rider in it
+            if (u < 10 && u > -190 && v < 130 && v > -130) {
+              const hu = u + 70;
               const hd = hu * hu + v * v;
-              if (!em && hd < 92 * 92) {
-                const hs = hd < 40 * 40 ? 300 : 220;
-                r = (hr[0] * hs) >> 8;
-                g = (hr[1] * hs) >> 8;
-                b = (hr[2] * hs) >> 8;
+              if (!em && hd < 60 * 60) {
+                r = (hr[0] * 300) >> 8;
+                g = (hr[1] * 300) >> 8;
+                b = (hr[2] * 300) >> 8;
+              } else if (!em && hd < 118 * 118 && u > -150) {
+                const co = COAT[s.CO[i]];
+                r = (co[0] * 200) >> 8;
+                g = (co[1] * 200) >> 8;
+                b = (co[2] * 200) >> 8;
               } else {
-                r = (r >> 3) + 8;
-                g = (g >> 3) + 8;
-                b = (b >> 3) + 10;
+                r = (r * 90) >> 8;
+                g = (g * 90) >> 8;
+                b = (b * 90) >> 8;
               }
             } else {
               // the ceiling's light off the fibreglass, from above and to the left
