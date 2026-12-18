@@ -440,11 +440,12 @@ void update(float dt, const InputFrame& input) {
       FZ[i] = HFZ[i];
     }
     neighbours(NP);
-    for (int c = 0; c < 4; c++) {
-      int32_t i0 = rndi(NP);
-      while (RK[i0] >= nh) i0 = i0 + 1 >= NP ? 0 : i0 + 1;
-      ST[i0] = 2;
-      FL[i0] = 256;
+    // the vigil is under way: every taper starts lit, and the drafts of the warm-up leave their gaps in it
+    for (int i = 0; i < NP; i++) {
+      if (RK[i] < nh) {
+        ST[i] = 2;
+        FL[i] = 256;
+      }
     }
     for (int t = 0; t < WARM; t++) {
       // no gust in the last twenty seconds before the opening, so the piece opens on a lit hall and the first draft comes after

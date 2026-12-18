@@ -412,11 +412,12 @@ export function update(dt, input, params) {
       s.FZ[i] = s.HFZ[i];
     }
     neighbours(s, NP);
-    for (let c = 0; c < 4; c++) {
-      let i0 = rndi(s, NP);
-      while (s.RK[i0] >= s.nh) i0 = i0 + 1 >= NP ? 0 : i0 + 1;
-      s.ST[i0] = 2;
-      s.FL[i0] = 256;
+    // the vigil is under way: every taper starts lit, and the drafts of the warm-up leave their gaps in it
+    for (let i = 0; i < NP; i++) {
+      if (s.RK[i] < s.nh) {
+        s.ST[i] = 2;
+        s.FL[i] = 256;
+      }
     }
     for (let t = 0; t < WARM; t++) {
       // no gust in the last twenty seconds before the opening, so the piece opens on a lit hall and the first draft comes after
