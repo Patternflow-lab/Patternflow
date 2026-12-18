@@ -1204,8 +1204,9 @@ export function draw(display, params) {
       const gt = GT[p];
       const c = GROUND[gt];
       if (gt === 5) {
-        const w = (SN[(x * 610 + y * 190 + t1) & 4095] + SN[(y * 330 - x * 470 + t2) & 4095]) >> 9; // -64..64
-        const gl = w > 44 ? (w - 44) * 5 : 0;
+        // two slow swells across each other, lit softly where they meet high
+        const w = (SN[(x * 150 + y * 64 + t1) & 4095] + SN[(y * 90 - x * 120 + t2) & 4095]) >> 9; // -64..64
+        const gl = w > 30 ? (w - 30) * 2 : 0;
         FB[o] = c[0] + (w >> 3) + gl;
         FB[o + 1] = c[1] + (w >> 3) + gl;
         FB[o + 2] = c[2] + (w >> 2) + (gl >> 1);

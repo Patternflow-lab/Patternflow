@@ -1257,8 +1257,8 @@ void draw() {
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < 12; x++) {
       uint8_t* o = FB + (y * W + x) * 3;
-      const int32_t w = (SN[(x * 610 + y * 190 + t1) & 4095] + SN[(y * 330 - x * 470 + t2) & 4095]) >> 9;
-      const int32_t gl = w > 44 ? (w - 44) * 5 : 0;
+      const int32_t w = (SN[(x * 150 + y * 64 + t1) & 4095] + SN[(y * 90 - x * 120 + t2) & 4095]) >> 9;
+      const int32_t gl = w > 30 ? (w - 30) * 2 : 0;
       o[0] = (uint8_t)(12 + (w >> 3) + gl);
       o[1] = (uint8_t)(32 + (w >> 3) + gl);
       o[2] = (uint8_t)(52 + (w >> 2) + (gl >> 1));
