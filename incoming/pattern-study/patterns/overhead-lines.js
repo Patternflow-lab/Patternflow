@@ -518,11 +518,13 @@ function tick(s) {
     if (st === 1) {
       X[i] = PX[i];
       const y = yw(i);
-      // a perch that drops or jumps under it: wings out to keep its balance
-      if (ab(y - Y[i]) > 40 && s.PO[i] !== 2) {
+      // a perch that suddenly drops or jumps under it, not one that sways: wings out to keep its balance
+      const vy = y - Y[i];
+      if (ab(vy - s.VY[i]) > 24 && s.PO[i] !== 2) {
         s.PO[i] = 2;
         s.PT[i] = 8 + rndi(s, 10);
       }
+      s.VY[i] = vy;
       Y[i] = y;
       if (--s.DW[i] <= 0) {
         lift(s, i, rndi(s, 256) < 128);

@@ -507,10 +507,12 @@ static void tick() {
     if (st == 1) {
       X[i] = PX[i];
       const int32_t y = yw(i);
-      if (ab(y - Y[i]) > 40 && PO[i] != 2) {
+      const int32_t vy = y - Y[i];
+      if (ab(vy - VY[i]) > 24 && PO[i] != 2) {
         PO[i] = 2;
         PT[i] = 8 + rndi(10);
       }
+      VY[i] = vy;
       Y[i] = y;
       if (--DW[i] <= 0) {
         lift(i, rndi(256) < 128);
