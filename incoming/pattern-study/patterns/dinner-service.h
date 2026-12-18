@@ -908,6 +908,8 @@ static void shards() {
   }
 }
 
+static int32_t PART[W + 2];
+
 static int32_t bodyAt(int32_t yy, int32_t adx) {
   if (yy < 2) return adx < (yy ? 563 : 461) ? 4 : 0;
   int32_t hw;
@@ -965,10 +967,14 @@ static void performer() {
     ARM[k * 6 + 5] = l2;
   }
   const int32_t xa = (bx >> 8) - 13, xb = (bx >> 8) + 13;
+  const int32_t sxl = LSX >> 4, bxl = bx >> 8;
+  const bool rr = sxl >= bxl - 2, rl = sxl <= bxl + 2;
   for (int32_t x = 0; x < W; x++) ROW[x] = 0;
   const int32_t hatTop = (hy >> 8) - 12, brim = (hy >> 8) - 5;
   const int32_t gtop = ((g1y < g2y ? g1y : g2y) >> 8) - 2;
   for (int32_t y = hatTop < gtop ? hatTop : gtop; y < H; y++) {
+    for (int32_t x = xa - 1; x <= xb + 1; x++)
+      if (x >= -1 && x <= W) PART[x + 1] = 0;
     for (int32_t x = xa; x <= xb; x++) {
       if (x < 0 || x >= W) continue;
       const int32_t qx0 = (x << 8) + 128, qy0 = (y << 8) + 128;
@@ -999,6 +1005,11 @@ static void performer() {
           }
         }
       }
+      PART[x + 1] = part;
+    }
+    for (int32_t x = xa; x <= xb; x++) {
+      if (x < 0 || x >= W) continue;
+      const int32_t part = PART[x + 1];
       if (!part) {
         ROW[x] = 0;
         continue;
@@ -1017,6 +1028,10 @@ static void performer() {
         r = 34;
         g = 32;
         b = 40;
+      } else if ((rr && PART[x + 2] == 0) || (rl && PART[x] == 0)) {
+        r = 190;
+        g = 140;
+        b = 128;
       } else if (!ROW[x]) {
         r = part == 3 ? 70 : 96;
         g = part == 3 ? 54 : 88;
@@ -1030,9 +1045,9 @@ static void performer() {
         g = 28;
         b = 22;
       } else {
-        r = 58;
+        r = 64;
         g = 52;
-        b = 64;
+        b = 78;
       }
       ROW[x] = 1;
       blend(x, y, (r * LIT[0]) >> 8, (g * LIT[1]) >> 8, (b * LIT[2]) >> 8, 256);

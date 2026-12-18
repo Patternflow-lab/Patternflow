@@ -914,6 +914,8 @@ function shards(s) {
 // trousers below, two arms and white gloves
 const ROW = new Int32Array(W);
 const ARM = new Int32Array(12);
+// the row's parts, one wider each side so the edge can be read
+const PART = new Int32Array(W + 2);
 // what of the body is at a row yy below the collar and a distance adx (Q8 LEDs) from its middle:
 // 0 nothing, 1 coat, 4 collar, 6 trousers
 function bodyAt(yy, adx) {
@@ -971,11 +973,16 @@ function performer(s) {
     ARM[k * 6 + 5] = l2;
   }
   const xa = (bx >> 8) - 13, xb = (bx >> 8) + 13;
+  // the edge of the figure on the side the spot stands catches it
+  const sxl = LSX >> 4, bxl = bx >> 8;
+  const rr = sxl >= bxl - 2, rl = sxl <= bxl + 2;
   for (let x = 0; x < W; x++) ROW[x] = 0;
   const hatTop = (hy >> 8) - 12, brim = (hy >> 8) - 5;
   // nothing of the figure is higher than the hat or a glove
   const gtop = ((g1y < g2y ? g1y : g2y) >> 8) - 2;
   for (let y = hatTop < gtop ? hatTop : gtop; y < H; y++) {
+    for (let x = xa - 1; x <= xb + 1; x++)
+      if (x >= -1 && x <= W) PART[x + 1] = 0;
     for (let x = xa; x <= xb; x++) {
       if (x < 0 || x >= W) continue;
       const px = (x << 8) + 128, py = (y << 8) + 128;
@@ -1007,6 +1014,11 @@ function performer(s) {
           }
         }
       }
+      PART[x + 1] = part;
+    }
+    for (let x = xa; x <= xb; x++) {
+      if (x < 0 || x >= W) continue;
+      const part = PART[x + 1];
       if (!part) {
         ROW[x] = 0;
         continue;
@@ -1025,6 +1037,11 @@ function performer(s) {
         r = 34;
         g = 32;
         b = 40;
+      } else if ((rr && PART[x + 2] === 0) || (rl && PART[x] === 0)) {
+        // a rim of warm light down the lit side
+        r = 190;
+        g = 140;
+        b = 128;
       } else if (!ROW[x]) {
         // the top edge catches the spot
         r = part === 3 ? 70 : 96;
@@ -1039,9 +1056,9 @@ function performer(s) {
         g = 28;
         b = 22;
       } else {
-        r = 58;
+        r = 64;
         g = 52;
-        b = 64;
+        b = 78;
       }
       ROW[x] = 1;
       blend(x, y, (r * LIT[0]) >> 8, (g * LIT[1]) >> 8, (b * LIT[2]) >> 8, 256);
