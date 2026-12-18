@@ -48,12 +48,13 @@ const NS = 10; // segments of a free ribbon
 const OMEGA = 11651; // a turn in 24 s, Q24 turns a tick
 const WIND = 26; // rows the sleeve grows for each turn of the ring, times two, as (v * WIND) >> 8 in Q16 rows
 const LOWMIN = 64, LOWSPAN = 26; // how far down a sleeve goes
-const K_RING = [12 << 8, 26 << 8, 32 << 8]; // the ring's radius, Q8 LEDs
+const K_RING = [12 << 8, 24 << 8, 34 << 8]; // the ring's radius, Q8 LEDs
+const RIN = (PR + 4) << 8; // the ring draws in towards this as the ribbons shorten
 const K_BOW = [0, 5 << 8, 20 << 8]; // how far the breeze bows a ribbon at its middle, Q8 LEDs
 const K_SAG = [1600, 700, 300]; // and how far a ribbon droops there, Q8 LEDs
 const K_FLAP = [40, 400, 1200]; // ripples, Q8 LEDs
 const K_CLOUD = [168, 122, 84]; // where the cloud noise starts to show: a still evening is clear, a windy one overcast
-const K_DRIFT = [1, 4, 12]; // how fast the clouds go by, Q8 columns a tick
+const K_DRIFT = [1, 4, 12]; // how fast the clouds go by, Q8 columns a tick; a higher layer goes at five eighths of that
 const K_FLV = [500, 820, 1300]; // how fast the ripples run, Q16 turns a tick
 const COUNT = [4, 6, 8, 12, 16];
 const REL = 24 << 24; // 24 turns, Q24
@@ -147,6 +148,7 @@ for (let y = 0; y < HZ; y++) {
 // clouds: value noise, 128 wide so they can drift round, densest in a band of the upper sky
 const CT = new Uint8Array(128 * HZ);
 const BAND = new Int32Array(HZ);
+const YB = new Int32Array(HZ); // the row the higher layer is read from
 {
   const lat = (cx, cy, sx, sy) => hash(((cy & (sy - 1)) * 977 + (cx & (sx - 1)) * 131 + sx) | 0) & 255;
   const oct = (x, y, cw, ch) => {
@@ -157,7 +159,8 @@ const BAND = new Int32Array(HZ);
     const ab = a + (((b - a) * fx) >> 8), cd = c + (((d - c) * fx) >> 8);
     return ab + (((cd - ab) * fy) >> 8);
   };
-  for (let y = 0; y < HZ; y++) BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 768) / 14 | 0 : y > 58 ? ((74 - y) * 768) / 16 | 0 : 768;
+  for (let y = 0; y < HZ; y++) BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 1024) / 14 | 0 : y > 58 ? ((74 - y) * 1024) / 16 | 0 : 1024;
+  for (let y = 0; y < HZ; y++) YB[y] = (y + 45 < HZ ? y + 45 : y + 45 - HZ) * 128;
   for (let y = 0; y < HZ; y++)
     for (let x = 0; x < 128; x++) {
       const n = (oct(x, y, 32, 12) * 2 + oct(x + 7, y + 3, 16, 6) + oct(x + 3, y + 1, 8, 3)) >> 2;
@@ -182,7 +185,7 @@ function newState() {
     off: new Int32Array(16), flip: new Int32Array(16), slipT: 0,
     wrap: TOP << 16, baked: TOP, low: 80, phase: 0, rest: 0,
     ord: new Int32Array(16), swA: -1, swB: -1, swT: 0, swaps: 0,
-    gust: 0, gT: 0, psi: 0, dpsi: 0, flp: 0, tw: 0, cs: 0, warm: 128, warmT: 128, step: 0,
+    gust: 0, gT: 0, psi: 0, dpsi: 0, flp: 0, tw: 0, cs: 0, cs2: 0, wc: 0, wcT: 0, warm: 128, warmT: 128, step: 0,
     tex: new Uint8Array(H * NA),
   };
 }
@@ -363,7 +366,12 @@ function tick(s) {
   if (s.psi < -9000) s.psi = -9000;
   s.flp = (s.flp + at3(K_FLV, s.bv) + ((s.gust * 3) >> 2)) & 65535;
   s.tw = (s.tw + 311) & 65535;
-  s.cs = (s.cs + at3(K_DRIFT, s.bv) + (s.gust >> 5)) & (128 * 256 - 1);
+  const dr = at3(K_DRIFT, s.bv);
+  s.cs = (s.cs + dr + (s.gust >> 5)) & (128 * 256 - 1);
+  s.cs2 = (s.cs2 + ((dr * 5) >> 3) + 1) & (128 * 256 - 1);
+  // the weather: the evening clears and clouds over again, slowly
+  if (rndi(s, 1800) === 0) s.wcT = rndi(s, 29) - 14;
+  if ((s.step & 8191) < 1600) s.wc += s.wc < s.wcT ? 1 : s.wc > s.wcT ? -1 : 0;
   if (rndi(s, 1200) === 0) s.warmT = 40 + rndi(s, 200);
   if ((s.flp & 7) === 0) s.warm += s.warm < s.warmT ? 1 : s.warm > s.warmT ? -1 : 0;
   s.step = (s.step + 1600) & 65535;
@@ -408,6 +416,8 @@ export function update(dt, input, params) {
     s.gT = 60 + rndi(s, 300);
     s.slipT = 600 + rndi(s, 2400);
     s.cs = rndi(s, 128) << 8;
+    s.cs2 = rndi(s, 128) << 8;
+    s.wc = s.wcT = rndi(s, 29) - 14;
     s.warm = s.warmT = 60 + rndi(s, 160);
     startDance(s);
     for (let t = 0; t < WARM; t++) tick(s);
@@ -565,7 +575,7 @@ export function draw(display, params) {
   // the dancers and their ribbons
   const p = s.wrap > TOP << 16 ? (((s.wrap >> 8) - (TOP << 8)) / 84) | 0 : 0;
   const base = at3(K_RING, s.rv);
-  const ring = (base * (256 - ((p * 80) >> 8))) >> 8;
+  const ring = RIN + (((base - RIN) * (256 - ((p * 80) >> 8))) >> 8);
   const bow = (at3(K_BOW, s.bv) * (256 + s.gust)) >> 8;
   const wx = (bow * cosQ(s.psi)) >> 14, wz = (bow * sinQ(s.psi)) >> 14;
   const flap = (at3(K_FLAP, s.bv) * (256 + s.gust)) >> 8;
@@ -589,8 +599,8 @@ export function draw(display, params) {
     ROW[y * 3 + 1] = SKY[q + 1] + (((SKY[q + 4] - SKY[q + 1]) * wm) >> 8);
     ROW[y * 3 + 2] = SKY[q + 2] + (((SKY[q + 5] - SKY[q + 2]) * wm) >> 8);
   }
-  const cs = s.cs >> 8;
-  const cut = at3(K_CLOUD, s.bv);
+  const cs = s.cs >> 8, cs2 = s.cs2 >> 8;
+  const cut = at3(K_CLOUD, s.bv) + s.wc;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const pi = y * W + x;
@@ -603,7 +613,8 @@ export function draw(display, params) {
         r = ROW[y * 3];
         g = ROW[y * 3 + 1];
         b = ROW[y * 3 + 2];
-        let d = ((CT[y * 128 + ((x + cs) & 127)] - cut) * BAND[y]) >> 8;
+        const nv = (CT[y * 128 + ((x + cs) & 127)] * 5 + CT[YB[y] + ((x + cs2) & 127)] * 3) >> 3;
+        let d = ((nv - cut) * BAND[y]) >> 8;
         if (d > 255) d = 255;
         if (d > 0) {
           // lit from below by the low sun: pink at the bottom of the band, grey-violet above

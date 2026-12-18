@@ -51,7 +51,8 @@ constexpr int32_t NS = 10;
 constexpr int32_t OMEGA = 11651;
 constexpr int32_t WIND = 26;
 constexpr int32_t LOWMIN = 64, LOWSPAN = 26;
-constexpr int32_t K_RING[3] = {12 << 8, 26 << 8, 32 << 8};
+constexpr int32_t K_RING[3] = {12 << 8, 24 << 8, 34 << 8};
+constexpr int32_t RIN = (PR + 4) << 8;
 constexpr int32_t K_BOW[3] = {0, 5 << 8, 20 << 8};
 constexpr int32_t K_SAG[3] = {1600, 700, 300};
 constexpr int32_t K_FLAP[3] = {40, 400, 1200};
@@ -76,6 +77,7 @@ static int32_t BOW[NS + 1];
 static int32_t INV[258];
 static int16_t SKY[HZ * 6];
 static int32_t BAND[HZ];
+static int32_t YB[HZ];
 static int32_t HEDGE[W];
 static uint8_t GT[W * (H - HZ)];
 static int32_t SMOOTH[SWN + 1];
@@ -95,7 +97,7 @@ static int32_t thA = 0, rel = 0, vA = 0, vB = 0, run = 1, dirA = 1;
 static int32_t off[16], flip[16], slipT = 0;
 static int32_t wrap = TOP << 16, baked = TOP, low = 80, phase = 0, rest = 0;
 static int32_t ord[16], swA = -1, swB = -1, swT = 0, swaps = 0;
-static int32_t gust = 0, gT = 0, psi = 0, dpsi = 0, flp = 0, tw = 0, cs = 0, warm = 128, warmT = 128, step = 0;
+static int32_t gust = 0, gT = 0, psi = 0, dpsi = 0, flp = 0, tw = 0, cs = 0, cs2 = 0, wc = 0, wcT = 0, warm = 128, warmT = 128, step = 0;
 
 float figureK = 0.0f, dancersK = 2.0f, ringK = 0.0f, breezeK = 0.06f;  // where the Lab opens them
 
@@ -194,7 +196,8 @@ static void tables() {
     q[5] = (int16_t)b2;
   }
   for (int32_t y = 0; y < HZ; y++)
-    BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 768) / 14 : y > 58 ? ((74 - y) * 768) / 16 : 768;
+    BAND[y] = y < 8 ? 0 : y > 74 ? 0 : y < 22 ? ((y - 8) * 1024) / 14 : y > 58 ? ((74 - y) * 1024) / 16 : 1024;
+  for (int32_t y = 0; y < HZ; y++) YB[y] = (y + 45 < HZ ? y + 45 : y + 45 - HZ) * 128;
   for (int32_t y = 0; y < HZ; y++)
     for (int32_t x = 0; x < 128; x++)
       CT[y * 128 + x] = (uint8_t)((oct(x, y, 32, 12) * 2 + oct(x + 7, y + 3, 16, 6) + oct(x + 3, y + 1, 8, 3)) >> 2);
@@ -369,7 +372,11 @@ static void tick() {
   if (psi < -9000) psi = -9000;
   flp = (flp + at3(K_FLV, bv) + ((gust * 3) >> 2)) & 65535;
   tw = (tw + 311) & 65535;
-  cs = (cs + at3(K_DRIFT, bv) + (gust >> 5)) & (128 * 256 - 1);
+  const int32_t dr = at3(K_DRIFT, bv);
+  cs = (cs + dr + (gust >> 5)) & (128 * 256 - 1);
+  cs2 = (cs2 + ((dr * 5) >> 3) + 1) & (128 * 256 - 1);
+  if (rndi(1800) == 0) wcT = rndi(29) - 14;
+  if ((step & 8191) < 1600) wc += wc < wcT ? 1 : wc > wcT ? -1 : 0;
   if (rndi(1200) == 0) warmT = 40 + rndi(200);
   if ((flp & 7) == 0) warm += warm < warmT ? 1 : warm > warmT ? -1 : 0;
   step = (step + 1600) & 65535;
@@ -419,6 +426,8 @@ void update(float dt, const InputFrame& input) {
     gT = 60 + rndi(300);
     slipT = 600 + rndi(2400);
     cs = rndi(128) << 8;
+    cs2 = rndi(128) << 8;
+    wc = wcT = rndi(29) - 14;
     warm = warmT = 60 + rndi(160);
     startDance();
     for (int32_t t = 0; t < WARM; t++) tick();
@@ -571,7 +580,7 @@ void draw() {
   // the dancers and their ribbons
   const int32_t p = wrap > (TOP << 16) ? ((wrap >> 8) - (TOP << 8)) / 84 : 0;
   const int32_t base = at3(K_RING, rv);
-  const int32_t ring = (base * (256 - ((p * 80) >> 8))) >> 8;
+  const int32_t ring = RIN + (((base - RIN) * (256 - ((p * 80) >> 8))) >> 8);
   const int32_t bow = (at3(K_BOW, bv) * (256 + gust)) >> 8;
   const int32_t wx = (bow * cosQ(psi)) >> 14, wz = (bow * sinQ(psi)) >> 14;
   const int32_t flap = (at3(K_FLAP, bv) * (256 + gust)) >> 8;
@@ -595,8 +604,8 @@ void draw() {
     ROW[y * 3 + 1] = q[1] + (((q[4] - q[1]) * wm) >> 8);
     ROW[y * 3 + 2] = q[2] + (((q[5] - q[2]) * wm) >> 8);
   }
-  const int32_t cso = cs >> 8;
-  const int32_t cut = at3(K_CLOUD, bv);
+  const int32_t cso = cs >> 8, cso2 = cs2 >> 8;
+  const int32_t cut = at3(K_CLOUD, bv) + wc;
   for (int32_t y = 0; y < H; y++) {
     for (int32_t x = 0; x < W; x++) {
       const int32_t pi = y * W + x;
@@ -609,7 +618,8 @@ void draw() {
         r = ROW[y * 3];
         g = ROW[y * 3 + 1];
         b = ROW[y * 3 + 2];
-        int32_t d = (((int32_t)CT[y * 128 + ((x + cso) & 127)] - cut) * BAND[y]) >> 8;
+        const int32_t nv = ((int32_t)CT[y * 128 + ((x + cso) & 127)] * 5 + (int32_t)CT[YB[y] + ((x + cso2) & 127)] * 3) >> 3;
+        int32_t d = ((nv - cut) * BAND[y]) >> 8;
         if (d > 255) d = 255;
         if (d > 0) {
           const int32_t cr = 60 + y, cg = 40 + (y >> 2), cb = 70;
