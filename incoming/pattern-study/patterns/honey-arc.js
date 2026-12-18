@@ -971,9 +971,9 @@ function paintCell(s, i, L, CB) {
           let t = ((dome * (226 + ((-dx - dy) * 8))) >> 8) + (HS[p] >> 4) - 8;
           const cap = R[i];
           if (k === BROOD && wd * 9 >= 30 + cap) t = 80;
-          r = ((226 - (dk >> 3)) * t) >> 8;
-          g = ((168 - (dk >> 3)) * t) >> 8;
-          b = ((98 - (dk >> 4)) * t) >> 8;
+          r = ((214 - (dk >> 3)) * t) >> 8;
+          g = ((188 - (dk >> 3)) * t) >> 8;
+          b = ((150 - (dk >> 3)) * t) >> 8;
           if (k === HATCH) {
             const hole = (A[i] * 6) / HATCH_T | 0;
             if (dx * dx + dy * dy <= hole) {
