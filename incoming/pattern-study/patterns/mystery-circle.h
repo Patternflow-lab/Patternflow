@@ -311,7 +311,7 @@ static int32_t place(int32_t ro) {
   n.ro16 = ro << 4;
   n.ri16 = n.ri << 4;
   n.inv = (256 << 16) / (n.ro16 - n.ri16);
-  n.n = 14 + (ro >> 1) + rndi(4);
+  n.n = 8 + ((ro * 11) >> 5) + rndi(3);
   if (n.n > NSP) n.n = NSP;
   n.rot = rndi(65536);
   for (int32_t k = 0; k < NSP; k++) n.d[k] = 0;

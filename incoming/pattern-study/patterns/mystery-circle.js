@@ -16,7 +16,7 @@
 // Knob 3: Current. Still water at -1: the circles last and the sand the fins lift hangs where it rose. At 1 a steady current: wavy ripple marks cross the whole bed, the lifted sand streams away, and an abandoned circle is worn flat in under a minute.
 // Knob 4: Fins. How hard the fish beat the sand. At -1 shallow scratches and a light dust; at 1 deep trenches between high ridges that throw shadows across the next furrow, and clouds of sand behind each run.
 //
-// The circle. A circle is a ring of spokes, twenty to thirty of them, round a flat middle. Each spoke
+// The circle. A circle is a ring of spokes, twelve to nineteen of them, round a flat middle. Each spoke
 // is a furrow whose depth is what the runs down it have dug so far, deepest a little in from the
 // middle of the ring and shallow at both ends, and the sand between two furrows stands as a ridge
 // whose height is the mean of the two. No fish digs a straight line: the furrows bend a little, each circle its
@@ -292,7 +292,7 @@ function place(s, ro) {
   n.ro16 = ro << 4;
   n.ri16 = n.ri << 4;
   n.inv = ((256 << 16) / (n.ro16 - n.ri16)) | 0;
-  n.n = 14 + (ro >> 1) + rndi(s, 4);
+  n.n = 8 + ((ro * 11) >> 5) + rndi(s, 3);
   if (n.n > NSP) n.n = NSP;
   n.rot = rndi(s, 65536);
   n.d.fill(0);
