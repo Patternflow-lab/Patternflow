@@ -56,7 +56,7 @@ constexpr int32_t NC = 3;
 constexpr int32_t SX = 256, SY = 128;
 constexpr int32_t PAINT[10][3] = {
     {176, 46, 34}, {124, 28, 44}, {34, 74, 168}, {64, 136, 196}, {18, 128, 122},
-    {40, 118, 46}, {222, 108, 22}, {212, 170, 26}, {128, 130, 134}, {118, 70, 42},
+    {40, 118, 46}, {222, 108, 22}, {112, 62, 150}, {128, 130, 134}, {118, 70, 42},
 };
 constexpr int32_t NPAINT = 10;
 constexpr int32_t CABS[6][3] = {{214, 214, 210}, {190, 40, 34}, {40, 70, 160}, {210, 170, 30}, {40, 110, 60}, {110, 112, 116}};
@@ -1171,7 +1171,7 @@ static void paintBox(int32_t x0, int32_t y0, int32_t len, int32_t id, int32_t hg
   // a box's rows come in four looks, ribbed or not by left or right column, and the door row
   const int32_t* c = PAINT[COL[id]];
   const int32_t sn = BSN[id];
-  const int32_t L = 200 + hgt * 11 + lift;
+  const int32_t L = 184 + hgt * 11 + lift;
   uint8_t K[3][2][3];  // [even, odd, door][column][channel]
   for (int32_t v = 0; v < 3; v++) {
     const int32_t odd = v == 2 ? ((len - 1) & 1) : v;

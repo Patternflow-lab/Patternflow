@@ -57,7 +57,7 @@ const SX = 256, SY = 128; // the shadow, Q8 LEDs a tier
 // colours: paint, snow, and the rest of the yard
 const PAINT = [
   [176, 46, 34], [124, 28, 44], [34, 74, 168], [64, 136, 196], [18, 128, 122],
-  [40, 118, 46], [222, 108, 22], [212, 170, 26], [128, 130, 134], [118, 70, 42],
+  [40, 118, 46], [222, 108, 22], [112, 62, 150], [128, 130, 134], [118, 70, 42],
 ];
 const NPAINT = 10;
 const CABS = [[214, 214, 210], [190, 40, 34], [40, 70, 160], [210, 170, 30], [40, 110, 60], [110, 112, 116]];
@@ -1132,7 +1132,7 @@ const SNOW = [226, 232, 242];
 function paintBox(s, FB, HM, x0, y0, len, id, hgt, lift) {
   const c = PAINT[s.COL[id]];
   const sn = s.BSN[id];
-  const L = 200 + hgt * 11 + lift;
+  const L = 184 + hgt * 11 + lift;
   for (let j = 0; j < len; j++) {
     const y = y0 + j;
     if (y < 0 || y >= H) continue;
