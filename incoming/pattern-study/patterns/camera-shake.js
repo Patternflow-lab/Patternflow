@@ -240,8 +240,8 @@ function sign(s, x, y, iz) {
 
 function scatter(s, k, vy) {
   for (let j = 0; j < k; j++) {
-    const rx = rndi(s, 60), ry = rndi(s, 42), c = rndi(s, 3), rz = rndi(s, 600), ra = rndi(s, 60);
-    let y = (vy >> 8) - 30 + ry;
+    const rx = rndi(s, 60), ry = rndi(s, 100), c = rndi(s, 3), rz = rndi(s, 600), ra = rndi(s, 60);
+    let y = (vy >> 8) - 50 + ry;
     y = y < 4 ? 4 : y > 124 ? 124 : y;
     addLight(s, (2 + rx) << 8, y << 8, 140 + rz, 120 + ra, c, c === 0 ? K_MAINS : K_STEADY);
   }
@@ -251,7 +251,7 @@ const pm = (s) => (rndi(s, 2) ? 1 : -1);
 
 // a lane of cars from near the panel's edge to the vanishing point, each a pair of lights
 function cars(s, ax, ay, vx, vy, n, col) {
-  const za = 256, zb = 3496; // nearness 4096 down to 300
+  const za = 437, zb = 3496; // nearness 2400 down to 300
   for (let k = 0; k < n; k++) {
     const l = Math.floor((k * 256) / n) + rndi(s, 20);
     const z = za + (((zb - za) * l) >> 8);
@@ -278,31 +278,31 @@ function newScene(s) {
   if (t === 0 || t === 4) {
     // an avenue, or a quiet road: rows of lamps overhead that run down to a vanishing point low on
     // the panel, cars queued below it, signals and shop signs at the crossing
-    const vx = (16 + rndi(s, 32)) * 256, vy = (70 + rndi(s, 30)) * 256;
+    const vx = (20 + rndi(s, 24)) * 256, vy = (58 + rndi(s, 20)) * 256;
     const quiet = t === 4;
     const l1 = lamps(s), l2 = rndi(s, 10) < 7 ? l1 : lamps(s);
-    const nn = quiet ? 3 + rndi(s, 3) : 7 + rndi(s, 5);
-    a = rndi(s, 26);
-    b = rndi(s, 30);
+    const nn = quiet ? 3 + rndi(s, 3) : 6 + rndi(s, 4);
+    a = rndi(s, 20);
+    b = rndi(s, 20);
     c = rndi(s, 800);
-    d = rndi(s, 3);
-    e = rndi(s, 140);
-    row(s, vx - (30 + a) * 256, vy - (44 + b) * 256, 3000 + c, vx - (2 + d) * 256, vy - 4 * 256, 260 + e, nn, 230, l1, l1 === 0 ? K_MAINS : K_STEADY);
+    d = rndi(s, 4);
+    e = rndi(s, 300);
+    row(s, vx - (34 + a) * 256, (b - 6) * 256, 3000 + c, vx - (4 + d) * 256, vy - 6 * 256, 480 + e, nn, 230, l1, l1 === 0 ? K_MAINS : K_STEADY);
     if (!quiet || rndi(s, 2)) {
-      a = rndi(s, 26);
-      b = rndi(s, 30);
+      a = rndi(s, 20);
+      b = rndi(s, 20);
       c = rndi(s, 800);
-      d = rndi(s, 3);
-      e = rndi(s, 140);
-      row(s, vx + (30 + a) * 256, vy - (40 + b) * 256, 3000 + c, vx + (2 + d) * 256, vy - 4 * 256, 260 + e, nn, 230, l2, l2 === 0 ? K_MAINS : K_STEADY);
+      d = rndi(s, 4);
+      e = rndi(s, 300);
+      row(s, vx + (34 + a) * 256, (b - 6) * 256, 3000 + c, vx + (4 + d) * 256, vy - 6 * 256, 480 + e, nn, 230, l2, l2 === 0 ? K_MAINS : K_STEADY);
     }
     a = rndi(s, 12);
     b = rndi(s, 3);
-    cars(s, vx - (14 + a) * 256, 136 * 256, vx - 256, vy + 2 * 256, quiet ? 1 + b : 3 + b, 8);
+    cars(s, vx - (16 + a) * 256, 126 * 256, vx - 256, vy + 2 * 256, quiet ? 1 + b : 3 + b, 8);
     if (!quiet) {
       a = rndi(s, 12);
       b = rndi(s, 3);
-      cars(s, vx + (14 + a) * 256, 136 * 256, vx + 256, vy + 2 * 256, 2 + b, 2);
+      cars(s, vx + (16 + a) * 256, 126 * 256, vx + 256, vy + 2 * 256, 2 + b, 2);
       const sg = 1 + rndi(s, 2);
       for (let j = 0; j < sg; j++) {
         a = pm(s);
@@ -517,7 +517,9 @@ const CAM = new Int32Array(7);
 const PX = new Int32Array(NL), PY = new Int32Array(NL);
 
 function place(s) {
-  const c = CAM[2], n = CAM[3], z = CAM[4];
+  const c = CAM[2], n = CAM[3];
+  let z = CAM[4];
+  z = z < 1600 ? 1600 : z > 12000 ? 12000 : z; // a zoom ring has its ends
   for (let i = 0; i < s.n; i++) {
     const dx = s.bx[i] - CXQ, dy = s.by[i] - CYQ;
     const rx = (((dx * c - dy * n) >> 14) * z) >> 12;
