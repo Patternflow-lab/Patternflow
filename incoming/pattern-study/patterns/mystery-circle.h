@@ -56,7 +56,7 @@ constexpr int32_t K_AMB[3][3] = {{26, 52, 58}, {10, 40, 58}, {4, 24, 54}};
 constexpr int32_t K_CAU[3] = {1000, 460, 80};
 constexpr int32_t K_SHD[3] = {170, 120, 40};
 constexpr int32_t K_CFQ[3] = {400, 256, 150};
-constexpr int32_t K_RIP[3] = {0, 18, 220};
+constexpr int32_t K_RIP[3] = {0, 18, 160};
 constexpr int32_t K_RMV[3] = {0, 6, 30};
 constexpr int32_t K_DRF[3] = {0, 4, 20};
 constexpr int32_t K_ERO[3] = {5, 16, 60};
@@ -868,7 +868,7 @@ void draw() {
   const int32_t qA2 = (1147 * fq) >> 8, qB2 = (1773 * fq) >> 8, qC2 = (939 * fq) >> 8;
   for (int32_t y = 0; y < H; y++) {
     OA[y] = (sinQ(y * qA2 + tA2) * 22946) >> 14;
-    RW[y] = (sinQ(y * 2300 + 9000) * 3000) >> 14;
+    RW[y] = (sinQ(y * 1700 + 9000) * 14000 + sinQ(y * 4100 + 2000) * 6000) >> 14;
   }
   for (int32_t x = 0; x < W; x++) OB[x] = (sinQ(x * qB2 + tB2) * 20860) >> 14;
   for (int32_t j = 0; j < W + H - 1; j++) OC[j] = (sinQ((j - (H - 1)) * qC2 + tC2) * 18774) >> 14;

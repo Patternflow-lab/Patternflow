@@ -13,7 +13,7 @@
 //
 // Knob 1: Depth. How deep the seabed lies. At -1 the shallows: warm sand, the sunlight on it a hard bright net, and every fish throws a dark shadow; at 1 deep water, blue and dim, the net gone soft and faint, so the circles show by their shading alone.
 // Knob 2: Fish. One fish at 0, three at the opening, five at 4. Each works a circle of its own, and the fewer there are the bigger each circle is; a fish added starts a new circle where there is room, a fish taken away leaves its circle half dug.
-// Knob 3: Current. Still water at -1: the circles last and the sand the fins lift hangs where it rose. At 1 a steady current: ripple marks cross the whole bed, the lifted sand streams away, and an abandoned circle is worn flat in under a minute.
+// Knob 3: Current. Still water at -1: the circles last and the sand the fins lift hangs where it rose. At 1 a steady current: wavy ripple marks cross the whole bed, the lifted sand streams away, and an abandoned circle is worn flat in under a minute.
 // Knob 4: Fins. How hard the fish beat the sand. At -1 shallow scratches and a light dust; at 1 deep trenches between high ridges that throw shadows across the next furrow, and clouds of sand behind each run.
 //
 // The circle. A circle is a ring of spokes, twenty to thirty of them, round a flat middle. Each spoke
@@ -61,7 +61,7 @@ const K_CAU = [1000, 460, 80]; // how bright the net is
 const K_SHD = [170, 120, 40]; // how dark a fish's shadow is
 const K_CFQ = [400, 256, 150]; // how fine the net is, Q8
 // by Current: ripple height, how fast the ripples creep, the drift of lifted sand Q8 LEDs a tick, wear per eight ticks Q12
-const K_RIP = [0, 18, 220];
+const K_RIP = [0, 18, 160];
 const K_RMV = [0, 6, 30];
 const K_DRF = [0, 4, 20];
 const K_ERO = [5, 16, 60];
@@ -830,7 +830,7 @@ export function draw(display, params) {
   const qA2 = (1147 * fq) >> 8, qB2 = (1773 * fq) >> 8, qC2 = (939 * fq) >> 8;
   for (let y = 0; y < H; y++) {
     OA[y] = (sinQ(y * qA2 + s.tA2) * 22946) >> 14;
-    RW[y] = (sinQ(y * 2300 + 9000) * 3000) >> 14;
+    RW[y] = (sinQ(y * 1700 + 9000) * 14000 + sinQ(y * 4100 + 2000) * 6000) >> 14;
   }
   for (let x = 0; x < W; x++) OB[x] = (sinQ(x * qB2 + s.tB2) * 20860) >> 14;
   for (let j = 0; j < W + H - 1; j++) OC[j] = (sinQ((j - (H - 1)) * qC2 + s.tC2) * 18774) >> 14;
