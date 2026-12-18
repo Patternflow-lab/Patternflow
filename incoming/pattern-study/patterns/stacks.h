@@ -57,10 +57,16 @@ constexpr int32_t RN[16] = {256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 22
 constexpr int32_t SEAM = 136;
 // the light across a spine at u (1/256 LED from its left side), the crack as deep as the share of the book's first LED in this one,
 // so a book sliding by part of an LED moves its crack smoothly instead of flicking it from column to column
+// n over d rounded down, for d above zero, the same in JavaScript and C
+static inline int32_t fq(int32_t n, int32_t d) {
+  const int32_t q = n / d;
+  return n - q * d < 0 ? q - 1 : q;
+}
 static inline int32_t spine(int32_t u, int32_t ui) {
-  int32_t sw = u < 128 ? u + 128 : 384 - u;
-  sw = sw < 0 ? 0 : sw > 256 ? 256 : sw;
   const int32_t r = RN[ui];
+  if (u >= 384) return r;
+  int32_t sw = u < 128 ? u + 128 : 384 - u;
+  if (sw < 0) sw = 0;
   return r - (((r - SEAM) * sw) >> 8);
 }
 // a book every so many ticks, from a quiet desk to a busy one
@@ -856,23 +862,24 @@ static int32_t RM[32];   // the light of each row of the book being drawn
 static uint8_t DEC[32];  // which of its rows carry the label (1) and the cover's mark (2)
 
 // one LED of a leaning book
-static int32_t pbR, pbG, pbB, pbMR, pbMG, pbMB, pbW, pbSty, pbBoost;
+static int32_t pbR, pbG, pbB, pbMR, pbMG, pbMB, pbW, pbIW, pbSty, pbBoost;
 static bool pbWide;
 static inline void px1(int32_t p, int32_t vi, int32_t u, int32_t cov) {
   const int32_t w = pbW;
-  const bool inL = u >= 96 && w - u >= 96;
   const uint8_t dec = DEC[vi];
   int32_t r = pbR, g = pbG, bl = pbB;
-  if ((dec & 1) && inL) {
-    r = 226;
-    g = 214;
-    bl = 186;
-  } else if ((dec & 2) && (pbSty != 0 || (pbWide && u >= 128 && w - u >= 128))) {
-    r = pbMR;
-    g = pbMG;
-    bl = pbMB;
+  if (dec != 0) {
+    if ((dec & 1) && u >= 96 && w - u >= 96) {
+      r = 226;
+      g = 214;
+      bl = 186;
+    } else if ((dec & 2) && (pbSty != 0 || (pbWide && u >= 128 && w - u >= 128))) {
+      r = pbMR;
+      g = pbMG;
+      bl = pbMB;
+    }
   }
-  int32_t ui = (u * 16) / w;
+  int32_t ui = (u * pbIW) >> 16;
   ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
   const int32_t m = (RM[vi] * ((spine(u, ui) * pbBoost) >> 8)) >> 8;
   r = (r * m) >> 8;
@@ -906,8 +913,9 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
   const int32_t t0 = (h * 158) >> 8, t1 = (h * 205) >> 8;
   const int32_t g1 = h - 3, g2 = (h * 52) >> 8;
   const int32_t pb = h - ((h * 42) >> 8);
+  const int32_t ih = (41 << 16) / h;
   for (int32_t vi = 0; vi < h; vi++) {
-    RM[vi] = ((215 + (vi * 41) / h) * SHR[BASE[k] - 1 - vi]) >> 8;
+    RM[vi] = ((215 + ((vi * ih) >> 16)) * SHR[BASE[k] - 1 - vi]) >> 8;
     uint8_t d = lbl && (vi == lb || vi == lb + 1) ? 1 : 0;
     if (sty == 0 ? vi >= t0 && vi < t1 : sty == 1 ? vi == g1 || vi == g2 : vi >= pb) d |= 2;
     DEC[vi] = d;
@@ -934,6 +942,8 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
     mb = 214;
   }
   const bool wide = w >= 768;
+  // sixteenths of the width by a multiply instead of a division
+  const int32_t iw = 1048576 / w;
   if (a == 0) {
     int32_t c0 = x >> 8, c1 = (x + w - 1) >> 8;
     if (c0 < 0) c0 = 0;
@@ -946,7 +956,7 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
       const int32_t u = l + 128 - x;
       const bool inL = u >= 96 && w - u >= 96;
       const bool inM = sty != 0 || (wide && u >= 128 && w - u >= 128);
-      int32_t ui = (u * 16) / w;
+      int32_t ui = (u * iw) >> 16;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
       const int32_t cm = (spine(u, ui) * boost) >> 8;
       int32_t vi = 0, p = (base - 1) * W + c;
@@ -989,6 +999,7 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
   pbMG = mg;
   pbMB = mb;
   pbW = w;
+  pbIW = iw;
   pbSty = sty;
   pbBoost = boost;
   pbWide = wide;
@@ -1012,29 +1023,61 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
   if (c1 > W - 1) c1 = W - 1;
   int32_t r0 = base - 1 - top;
   if (r0 < 0) r0 = 0;
+  // the columns a row can touch are the centres between where the turned box's four sides cross it;
+  // each crossing steps from row to row as a quotient and a remainder instead of being divided again
+  const int32_t dy0 = by - (r0 << 8) - 128;
+  const int32_t n1 = -65536 * 64 - dy0 * sn, n2 = (w + 256) * 16384 - dy0 * sn;
+  const int32_t n3 = dy0 * cs - (hq + 128) * 16384, n4 = 128 * 16384 + dy0 * cs;
+  int32_t q1 = fq(n1, cs), q2 = fq(n2, cs), q3 = fq(n3, sn), q4 = fq(n4, sn);
+  int32_t e1 = n1 - q1 * cs, e2 = n2 - q2 * cs, e3 = n3 - q3 * sn, e4 = n4 - q4 * sn;
+  const int32_t ss = 256 * sn, sc = -256 * cs;
+  const int32_t qa = fq(ss, cs), ea = ss - qa * cs, qb = fq(sc, sn), eb = sc - qb * sn;
   for (int32_t y = r0; y < base; y++) {
     const int32_t dy = by - (y << 8) - 128;
-    // the columns this row can touch: where the turned box's four sides cross it, an LED wider each way
-    int32_t lo = (-65536 * 64 - dy * sn) / cs;
-    int32_t hi = ((w + 256) * 16384 - dy * sn) / cs;
-    const int32_t lo2 = (dy * cs - (hq + 128) * 16384) / sn;
-    const int32_t hi2 = (128 * 16384 + dy * cs) / sn;
-    if (lo2 > lo) lo = lo2;
-    if (hi2 < hi) hi = hi2;
+    const int32_t lo = q1 > q3 ? q1 : q3;
+    const int32_t hi = q2 < q4 ? q2 : q4;
+    q1 += qa;
+    e1 += ea;
+    if (e1 >= cs) {
+      e1 -= cs;
+      q1++;
+    }
+    q2 += qa;
+    e2 += ea;
+    if (e2 >= cs) {
+      e2 -= cs;
+      q2++;
+    }
+    q3 += qb;
+    e3 += eb;
+    if (e3 >= sn) {
+      e3 -= sn;
+      q3++;
+    }
+    q4 += qb;
+    e4 += eb;
+    if (e4 >= sn) {
+      e4 -= sn;
+      q4++;
+    }
     int32_t a0, a1;
     if (d < 0) {
-      a0 = ((lo + px - 128) >> 8) - 1;
-      a1 = ((hi + px - 128) >> 8) + 1;
+      a0 = (lo + px - 128 + 255) >> 8;
+      a1 = (hi + px - 128) >> 8;
     } else {
-      a0 = ((px - 128 - hi) >> 8) - 1;
-      a1 = ((px - 128 - lo) >> 8) + 1;
+      a0 = (px - 128 - hi + 255) >> 8;
+      a1 = (px - 128 - lo) >> 8;
     }
     if (a0 < c0) a0 = c0;
     if (a1 > c1) a1 = c1;
-    for (int32_t c = a0; c <= a1; c++) {
-      const int32_t dx = d < 0 ? (c << 8) + 128 - px : px - (c << 8) - 128;
-      const int32_t uu = (dx * cs + dy * sn) >> 14;
-      const int32_t v = (dy * cs - dx * sn) >> 14;
+    // the turned coordinates step by a fixed amount from one column to the next
+    const int32_t dx0 = d < 0 ? (a0 << 8) + 128 - px : px - (a0 << 8) - 128;
+    const int32_t st = d < 0 ? 256 : -256;
+    int32_t au = dx0 * cs + dy * sn, av = dy * cs - dx0 * sn;
+    const int32_t su = st * cs, sv = -st * sn;
+    for (int32_t c = a0; c <= a1; c++, au += su, av += sv) {
+      const int32_t uu = au >> 14;
+      const int32_t v = av >> 14;
       // the sides reach half an LED past the spine, so two books leaning together close up instead of showing the dark back between them
       int32_t m = uu;
       if (w - uu < m) m = w - uu;

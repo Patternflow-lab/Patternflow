@@ -42,10 +42,16 @@ const RN = new Int32Array([256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 228
 const SEAM = 136;
 // the light across a spine at u (1/256 LED from its left side), the crack as deep as the share of the book's first LED in this one,
 // so a book sliding by part of an LED moves its crack smoothly instead of flicking it from column to column
+// n over d rounded down, for d above zero, the same in JavaScript and C
+function fq(n, d) {
+  const q = (n / d) | 0;
+  return n - q * d < 0 ? q - 1 : q;
+}
 function spine(u, ui) {
-  let sw = u < 128 ? u + 128 : 384 - u;
-  sw = sw < 0 ? 0 : sw > 256 ? 256 : sw;
   const r = RN[ui];
+  if (u >= 384) return r;
+  let sw = u < 128 ? u + 128 : 384 - u;
+  if (sw < 0) sw = 0;
   return r - (((r - SEAM) * sw) >> 8);
 }
 // a book every so many ticks, from a quiet desk to a busy one
@@ -832,8 +838,9 @@ function book(s, b, k, lift, boost, cx) {
   const t0 = (h * 158) >> 8, t1 = (h * 205) >> 8;
   const g1 = h - 3, g2 = (h * 52) >> 8;
   const pb = h - ((h * 42) >> 8);
+  const ih = ((41 << 16) / h) | 0;
   for (let vi = 0; vi < h; vi++) {
-    RM[vi] = ((215 + ((vi * 41) / h | 0)) * s.SHR[s.BASE[k] - 1 - vi]) >> 8;
+    RM[vi] = ((215 + ((vi * ih) >> 16)) * s.SHR[s.BASE[k] - 1 - vi]) >> 8;
     let d = lbl && (vi === lb || vi === lb + 1) ? 1 : 0;
     if (sty === 0 ? vi >= t0 && vi < t1 : sty === 1 ? vi === g1 || vi === g2 : vi >= pb) d |= 2;
     DEC[vi] = d;
@@ -860,20 +867,23 @@ function book(s, b, k, lift, boost, cx) {
     mb = 214;
   }
   const wide = w >= 768;
+  // sixteenths of the width by a multiply instead of a division
+  const iw = (1048576 / w) | 0;
   const px1 = (p, vi, u, cov) => {
-    const inL = u >= 96 && w - u >= 96;
     const dec = DEC[vi];
     let r = cr, g = cg, bl = cbl;
-    if (dec & 1 && inL) {
-      r = 226;
-      g = 214;
-      bl = 186;
-    } else if (dec & 2 && (sty !== 0 || (wide && u >= 128 && w - u >= 128))) {
-      r = mr;
-      g = mg;
-      bl = mb;
+    if (dec !== 0) {
+      if (dec & 1 && u >= 96 && w - u >= 96) {
+        r = 226;
+        g = 214;
+        bl = 186;
+      } else if (dec & 2 && (sty !== 0 || (wide && u >= 128 && w - u >= 128))) {
+        r = mr;
+        g = mg;
+        bl = mb;
+      }
     }
-    let ui = (u * 16) / w | 0;
+    let ui = (u * iw) >> 16;
     ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
     const m = (RM[vi] * ((spine(u, ui) * boost) >> 8)) >> 8;
     r = (r * m) >> 8;
@@ -904,7 +914,7 @@ function book(s, b, k, lift, boost, cx) {
       const u = l + 128 - x;
       const inL = u >= 96 && w - u >= 96;
       const inM = sty !== 0 || (wide && u >= 128 && w - u >= 128);
-      let ui = (u * 16) / w | 0;
+      let ui = (u * iw) >> 16;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
       const cm = (spine(u, ui) * boost) >> 8;
       let vi = 0, p = (base - 1) * W + c;
@@ -960,29 +970,61 @@ function book(s, b, k, lift, boost, cx) {
   if (c1 > W - 1) c1 = W - 1;
   let r0 = base - 1 - top;
   if (r0 < 0) r0 = 0;
+  // the columns a row can touch are the centres between where the turned box's four sides cross it;
+  // each crossing steps from row to row as a quotient and a remainder instead of being divided again
+  const dy0 = by - (r0 << 8) - 128;
+  const n1 = -65536 * 64 - dy0 * sn, n2 = (w + 256) * 16384 - dy0 * sn;
+  const n3 = dy0 * cs - (hq + 128) * 16384, n4 = 128 * 16384 + dy0 * cs;
+  let q1 = fq(n1, cs), q2 = fq(n2, cs), q3 = fq(n3, sn), q4 = fq(n4, sn);
+  let e1 = n1 - q1 * cs, e2 = n2 - q2 * cs, e3 = n3 - q3 * sn, e4 = n4 - q4 * sn;
+  const ss = 256 * sn, sc = -256 * cs;
+  const qa = fq(ss, cs), ea = ss - qa * cs, qb = fq(sc, sn), eb = sc - qb * sn;
   for (let y = r0; y < base; y++) {
     const dy = by - (y << 8) - 128;
-    // the columns this row can touch: where the turned box's four sides cross it, an LED wider each way
-    let lo = ((-65536 * 64 - dy * sn) / cs) | 0;
-    let hi = (((w + 256) * 16384 - dy * sn) / cs) | 0;
-    const lo2 = ((dy * cs - (hq + 128) * 16384) / sn) | 0;
-    const hi2 = ((128 * 16384 + dy * cs) / sn) | 0;
-    if (lo2 > lo) lo = lo2;
-    if (hi2 < hi) hi = hi2;
+    const lo = q1 > q3 ? q1 : q3;
+    const hi = q2 < q4 ? q2 : q4;
+    q1 += qa;
+    e1 += ea;
+    if (e1 >= cs) {
+      e1 -= cs;
+      q1++;
+    }
+    q2 += qa;
+    e2 += ea;
+    if (e2 >= cs) {
+      e2 -= cs;
+      q2++;
+    }
+    q3 += qb;
+    e3 += eb;
+    if (e3 >= sn) {
+      e3 -= sn;
+      q3++;
+    }
+    q4 += qb;
+    e4 += eb;
+    if (e4 >= sn) {
+      e4 -= sn;
+      q4++;
+    }
     let a0, a1;
     if (d < 0) {
-      a0 = ((lo + px - 128) >> 8) - 1;
-      a1 = ((hi + px - 128) >> 8) + 1;
+      a0 = (lo + px - 128 + 255) >> 8;
+      a1 = (hi + px - 128) >> 8;
     } else {
-      a0 = ((px - 128 - hi) >> 8) - 1;
-      a1 = ((px - 128 - lo) >> 8) + 1;
+      a0 = (px - 128 - hi + 255) >> 8;
+      a1 = (px - 128 - lo) >> 8;
     }
     if (a0 < c0) a0 = c0;
     if (a1 > c1) a1 = c1;
-    for (let c = a0; c <= a1; c++) {
-      const dx = d < 0 ? (c << 8) + 128 - px : px - (c << 8) - 128;
-      const uu = (dx * cs + dy * sn) >> 14;
-      const v = (dy * cs - dx * sn) >> 14;
+    // the turned coordinates step by a fixed amount from one column to the next
+    const dx0 = d < 0 ? (a0 << 8) + 128 - px : px - (a0 << 8) - 128;
+    const st = d < 0 ? 256 : -256;
+    let au = dx0 * cs + dy * sn, av = dy * cs - dx0 * sn;
+    const su = st * cs, sv = -st * sn;
+    for (let c = a0; c <= a1; c++, au += su, av += sv) {
+      const uu = au >> 14;
+      const v = av >> 14;
       // the sides reach half an LED past the spine, so two books leaning together close up instead of showing the dark back between them
       let m = uu;
       if (w - uu < m) m = w - uu;
