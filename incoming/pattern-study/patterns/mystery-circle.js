@@ -42,7 +42,7 @@ const NSH = 14; // shells on a circle at most
 const NP = 40; // clouds of lifted sand at most
 const RO = [27, 23, 19, 16, 14]; // a new circle's radius, LEDs, by how many fish there are
 const TMN = 4096; // the tone curve's steps
-const KR = 900; // the light that comes out at half brightness
+const KR = 112; // the light that comes out at half brightness; the curve goes as its square, so the furrows and the net keep their contrast
 const ATAN = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1];
 
 // by Depth: the sun through the water and the water's own light, Q8 per channel, for shallow, middle and deep
@@ -196,7 +196,7 @@ const CAT = [new Int32Array(241), new Int32Array(241), new Int32Array(241)];
 const CAW = new Int32Array(241);
 // the tone curve
 const TM = new Int32Array(TMN);
-for (let i = 0; i < TMN; i++) TM[i] = Math.floor((255 * i * 8) / (i * 8 + KR));
+for (let i = 0; i < TMN; i++) TM[i] = Math.floor((255 * i * i) / (i * i + KR * KR));
 
 function rnd(s) {
   let x = s.rs;

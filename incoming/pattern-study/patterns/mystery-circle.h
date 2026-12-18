@@ -48,7 +48,7 @@ constexpr int32_t NSH = 14;
 constexpr int32_t NP = 40;
 constexpr int32_t RO[5] = {27, 23, 19, 16, 14};
 constexpr int32_t TMN = 4096;
-constexpr int32_t KR = 900;
+constexpr int32_t KR = 112;
 constexpr int32_t ATAN[14] = {8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1};
 
 constexpr int32_t K_SUN[3][3] = {{250, 236, 190}, {120, 205, 188}, {34, 118, 168}};
@@ -239,7 +239,7 @@ static void tables() {
         CAT[k][i] = (uint16_t)(p >> 7);
       }
   }
-  for (int32_t i = 0; i < TMN; i++) TM[i] = (uint8_t)((255 * i * 8) / (i * 8 + KR));
+  for (int32_t i = 0; i < TMN; i++) TM[i] = (uint8_t)(((int64_t)255 * i * i) / ((int64_t)i * i + KR * KR));
 }
 
 static inline uint32_t rnd32() { return esp_random(); }
