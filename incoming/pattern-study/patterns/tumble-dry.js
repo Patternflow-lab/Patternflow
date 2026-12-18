@@ -94,7 +94,7 @@ const BX0 = new Int32Array(GM), BX1 = new Int32Array(GM), BY0 = new Int32Array(G
 // a value at a knob from its three settings, at -1, 0 and 1
 const at3 = (A, v) => (v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] + (((A[2] - A[1]) * v) >> 8));
 
-const K_W = [230, 520, 820]; // the drum's turn, 1/65536 of a turn a tick
+const K_W = [230, 400, 820]; // the drum's turn, 1/65536 of a turn a tick
 const K_KEEP = [249, 253, 255]; // what a node keeps of its speed through the air, of 256
 const K_FLAP = [3, 1, 0]; // and how much more the rest of a thing loses than its first node
 const K_MIN = [210, 150, 70]; // how short a link may fold, of 256

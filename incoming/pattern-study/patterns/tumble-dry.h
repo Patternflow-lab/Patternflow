@@ -64,7 +64,7 @@ constexpr uint8_t PAL[ND][27] = {
 };
 constexpr int32_t STR[ND][3] = {{44, 54, 110}, {236, 232, 220}};
 
-constexpr int32_t K_W[3] = {230, 520, 820};
+constexpr int32_t K_W[3] = {230, 400, 820};
 constexpr int32_t K_KEEP[3] = {249, 253, 255};
 constexpr int32_t K_FLAP[3] = {3, 1, 0};
 constexpr int32_t K_MIN[3] = {210, 150, 70};
