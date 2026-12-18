@@ -77,7 +77,7 @@ constexpr int32_t K_BURN[3] = {150, 256, 420};
 constexpr int32_t K_PUF[3] = {40, 128, 256};
 constexpr int32_t K_PST[3] = {3, 4, 6};
 constexpr int32_t K_CLB[3] = {100, 256, 600};
-constexpr int32_t K_SMB[3] = {110, 256, 400};
+constexpr int32_t K_SMB[3] = {40, 256, 600};
 
 // knobs, opening where the Lab opens them
 float reachK = 0.0f;
@@ -766,9 +766,9 @@ void draw() {
     const int32_t a = HA[g];
     if (a == 0) continue;
     const int32_t u = a < 40 ? (a * 256) / 40 : ((GLIFE - a) * 256) / (GLIFE - 40);
-    const int32_t k = (((u * u) >> 8) * (256 + flash * 2)) >> 8;
+    const int32_t k = (((u * u) >> 8) * (256 + flash * 3)) >> 8;
     const int32_t rr = 300 + (a * 260) / GLIFE;
-    const int32_t kk = (((k * 420) / rr) * smb) >> 8;
+    const int32_t kk = (((k * 290) / rr) * smb) >> 8;
     const int32_t r = (smk[0] * kk) >> 8, gg = (smk[1] * kk) >> 8, bb = (smk[2] * kk) >> 8;
     const int32_t b = g * NGP;
     for (int32_t p = 1; p < HN[g]; p++)
@@ -780,7 +780,7 @@ void draw() {
     if (a == 0) continue;
     const int32_t u = a < 30 ? (a * 256) / 30 : ((PLIFE - a) * 256) / (PLIFE - 30);
     const int32_t rr = 300 + (a * 260) / PLIFE;
-    const int32_t k = (((((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr) * smb) >> 8;
+    const int32_t k = (((((((u * u) >> 8) * (256 + flash * 3)) >> 8) * 210) / rr) * smb) >> 8;
     const int32_t r = (smk[0] * k) >> 8, gg = (smk[1] * k) >> 8, bb = (smk[2] * k) >> 8;
     const int32_t b = f * NPP;
     for (int32_t p = 1; p < NPP; p++)

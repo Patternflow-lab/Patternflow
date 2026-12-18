@@ -77,7 +77,7 @@ const K_BURN = [150, 256, 420]; // how much air the bolt sets glowing, of 256
 const K_PUF = [40, 128, 256]; // the chance a gap's spark leaves a puff, of 256
 const K_PST = [3, 4, 6]; // how long a puff's curl is, in eighths of an LED a point
 const K_CLB = [100, 256, 600]; // how slowly the spark climbs from gap to gap, of 256
-const K_SMB = [110, 256, 400]; // how thick the smoke hangs, of 256
+const K_SMB = [40, 256, 600]; // how thick the smoke hangs, of 256
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -783,10 +783,10 @@ export function draw(display, params) {
     const a = s.HA[g];
     if (a === 0) continue;
     const u = a < 40 ? Math.trunc((a * 256) / 40) : Math.trunc(((GLIFE - a) * 256) / (GLIFE - 40));
-    const k = (((u * u) >> 8) * (256 + flash * 2)) >> 8;
+    const k = (((u * u) >> 8) * (256 + flash * 3)) >> 8;
     // it spreads as it ages, so wider and fainter
     const rr = 300 + Math.trunc((a * 260) / GLIFE);
-    const kk = (Math.trunc((k * 420) / rr) * smb) >> 8;
+    const kk = (Math.trunc((k * 290) / rr) * smb) >> 8;
     const r = (smk[0] * kk) >> 8, gg = (smk[1] * kk) >> 8, bb = (smk[2] * kk) >> 8;
     const b = g * NGP;
     for (let p = 1; p < s.HN[g]; p++) {
@@ -800,7 +800,7 @@ export function draw(display, params) {
     if (a === 0) continue;
     const u = a < 30 ? Math.trunc((a * 256) / 30) : Math.trunc(((PLIFE - a) * 256) / (PLIFE - 30));
     const rr = 300 + Math.trunc((a * 260) / PLIFE);
-    const k = (Math.trunc((((((u * u) >> 8) * (256 + flash * 2)) >> 8) * 300) / rr) * smb) >> 8;
+    const k = (Math.trunc((((((u * u) >> 8) * (256 + flash * 3)) >> 8) * 210) / rr) * smb) >> 8;
     const r = (smk[0] * k) >> 8, gg = (smk[1] * k) >> 8, bb = (smk[2] * k) >> 8;
     const b = f * NPP;
     for (let p = 1; p < NPP; p++) {
