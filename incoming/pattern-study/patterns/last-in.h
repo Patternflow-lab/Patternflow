@@ -1379,7 +1379,7 @@ void draw() {
     const int32_t b = GB[g];
     castBox(LEG[b * 2], yc - 3, LEG[b * 2 + 1] - LEG[b * 2] + 1, 1, 7, 7);
     castBox(LEG[b * 2], yc + 3, LEG[b * 2 + 1] - LEG[b * 2] + 1, 1, 7, 7);
-    castBox((GX[g] >> 8) - 2, yc - 3, 4, 7, 7, 7);
+    castBox((GX[g] >> 8) - 1, yc - 3, 4, 7, 7, 7);
     castBox(LEG[b * 2], yc - 2, 1, 5, 1, 7);
     castBox(LEG[b * 2 + 1], yc - 2, 1, 5, 1, 7);
   }
@@ -1406,9 +1406,9 @@ void draw() {
   }
   // carried boxes, in the air
   for (int32_t g = 0; g < ng; g++)
-    if (GCAR[g]) paintBox((GX[g] - 128) >> 8, (GY[g] >> 8) - 6, BLEN, GCAR[g] - 1, GZ[g] >> 8, 14);
+    if (GCAR[g]) paintBox((GX[g] - 128) >> 8, (GY[g] >> 8) - 6, BLEN, GCAR[g] - 1, GZ[g] >> 8, 28);
   for (int32_t q = 0; q < 2; q++)
-    if (QCAR[q]) paintBox((QX[q] - 128) >> 8, (QY[q] >> 8) - 6, BLEN, QCAR[q] - 1, QZ[q] >> 8, 14);
+    if (QCAR[q]) paintBox((QX[q] - 128) >> 8, (QY[q] >> 8) - 6, BLEN, QCAR[q] - 1, QZ[q] >> 8, 28);
   // the gantries
   for (int32_t g = 0; g < ng; g++) {
     const int32_t yc = GY[g] >> 8, b = GB[g];
@@ -1423,8 +1423,11 @@ void draw() {
     fillRect(xa, yc + 3, xb - xa + 1, 1, 200, 156, 24, 7);
     fillRect(xa, yc - 2, 1, 5, 214, 168, 30, 7);
     fillRect(xb, yc - 2, 1, 5, 214, 168, 30, 7);
-    const int32_t tx = (GX[g] >> 8) - 2;
-    fillRect(tx, yc - 3, 4, 7, 74, 76, 80, 7);
+    const int32_t tx = (GX[g] >> 8) - 1;
+    fillRect(tx, yc - 3, 4, 2, 74, 76, 80, 7);
+    fillRect(tx, yc + 2, 4, 2, 74, 76, 80, 7);
+    fillRect(tx, yc - 1, 1, 3, 74, 76, 80, 7);
+    fillRect(tx + 3, yc - 1, 1, 3, 74, 76, 80, 7);
     fillRect(tx, yc - 3, 4, 1, 120, 122, 126, 7);
   }
   for (int32_t q = 0; q < 2; q++) {
@@ -1433,8 +1436,11 @@ void draw() {
     fillRect(0, yc + 3, 18, 1, 118, 148, 182, 9);
     fillRect(13, yc - 2, 1, 5, 100, 128, 160, 9);
     fillRect(17, yc - 2, 1, 5, 100, 128, 160, 9);
-    const int32_t tx = (QX[q] >> 8) - 2;
-    fillRect(tx, yc - 3, 4, 7, 70, 72, 78, 9);
+    const int32_t tx = (QX[q] >> 8) - 1;
+    fillRect(tx, yc - 3, 4, 2, 70, 72, 78, 9);
+    fillRect(tx, yc + 2, 4, 2, 70, 72, 78, 9);
+    fillRect(tx, yc - 1, 1, 3, 70, 72, 78, 9);
+    fillRect(tx + 3, yc - 1, 1, 3, 70, 72, 78, 9);
     fillRect(tx, yc - 3, 4, 1, 116, 118, 124, 9);
   }
   // cloud shadows going over

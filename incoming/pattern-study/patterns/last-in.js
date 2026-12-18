@@ -1338,7 +1338,7 @@ export function draw(display, params) {
     const b = s.GB[g];
     castBox(SH, LEG[b * 2], yc - 3, LEG[b * 2 + 1] - LEG[b * 2] + 1, 1, 7, 7);
     castBox(SH, LEG[b * 2], yc + 3, LEG[b * 2 + 1] - LEG[b * 2] + 1, 1, 7, 7);
-    castBox(SH, (s.GX[g] >> 8) - 2, yc - 3, 4, 7, 7, 7);
+    castBox(SH, (s.GX[g] >> 8) - 1, yc - 3, 4, 7, 7, 7);
     castBox(SH, LEG[b * 2], yc - 2, 1, 5, 1, 7);
     castBox(SH, LEG[b * 2 + 1], yc - 2, 1, 5, 1, 7);
   }
@@ -1366,9 +1366,9 @@ export function draw(display, params) {
   }
   // carried boxes, in the air
   for (let g = 0; g < s.ng; g++)
-    if (s.GCAR[g]) paintBox(s, FB, HM, (s.GX[g] - 128) >> 8, (s.GY[g] >> 8) - 6, BLEN, s.GCAR[g] - 1, s.GZ[g] >> 8, 14);
+    if (s.GCAR[g]) paintBox(s, FB, HM, (s.GX[g] - 128) >> 8, (s.GY[g] >> 8) - 6, BLEN, s.GCAR[g] - 1, s.GZ[g] >> 8, 28);
   for (let q = 0; q < 2; q++)
-    if (s.QCAR[q]) paintBox(s, FB, HM, (s.QX[q] - 128) >> 8, (s.QY[q] >> 8) - 6, BLEN, s.QCAR[q] - 1, s.QZ[q] >> 8, 14);
+    if (s.QCAR[q]) paintBox(s, FB, HM, (s.QX[q] - 128) >> 8, (s.QY[q] >> 8) - 6, BLEN, s.QCAR[q] - 1, s.QZ[q] >> 8, 28);
   // the gantries: two yellow girders on legs, the trolley between
   for (let g = 0; g < s.ng; g++) {
     const yc = s.GY[g] >> 8, b = s.GB[g];
@@ -1384,8 +1384,12 @@ export function draw(display, params) {
     fillRect(FB, HM, xa, yc + 3, xb - xa + 1, 1, 200, 156, 24, 7);
     fillRect(FB, HM, xa, yc - 2, 1, 5, 214, 168, 30, 7);
     fillRect(FB, HM, xb, yc - 2, 1, 5, 214, 168, 30, 7);
-    const tx = (s.GX[g] >> 8) - 2;
-    fillRect(FB, HM, tx, yc - 3, 4, 7, 74, 76, 80, 7);
+    // the trolley, a frame open over the box it holds
+    const tx = (s.GX[g] >> 8) - 1;
+    fillRect(FB, HM, tx, yc - 3, 4, 2, 74, 76, 80, 7);
+    fillRect(FB, HM, tx, yc + 2, 4, 2, 74, 76, 80, 7);
+    fillRect(FB, HM, tx, yc - 1, 1, 3, 74, 76, 80, 7);
+    fillRect(FB, HM, tx + 3, yc - 1, 1, 3, 74, 76, 80, 7);
     fillRect(FB, HM, tx, yc - 3, 4, 1, 120, 122, 126, 7);
   }
   for (let q = 0; q < 2; q++) {
@@ -1394,8 +1398,11 @@ export function draw(display, params) {
     fillRect(FB, HM, 0, yc + 3, 18, 1, 118, 148, 182, 9);
     fillRect(FB, HM, 13, yc - 2, 1, 5, 100, 128, 160, 9);
     fillRect(FB, HM, 17, yc - 2, 1, 5, 100, 128, 160, 9);
-    const tx = (s.QX[q] >> 8) - 2;
-    fillRect(FB, HM, tx, yc - 3, 4, 7, 70, 72, 78, 9);
+    const tx = (s.QX[q] >> 8) - 1;
+    fillRect(FB, HM, tx, yc - 3, 4, 2, 70, 72, 78, 9);
+    fillRect(FB, HM, tx, yc + 2, 4, 2, 70, 72, 78, 9);
+    fillRect(FB, HM, tx, yc - 1, 1, 3, 70, 72, 78, 9);
+    fillRect(FB, HM, tx + 3, yc - 1, 1, 3, 70, 72, 78, 9);
     fillRect(FB, HM, tx, yc - 3, 4, 1, 116, 118, 124, 9);
   }
   // cloud shadows going over
