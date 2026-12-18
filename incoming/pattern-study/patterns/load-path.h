@@ -59,11 +59,11 @@ constexpr int32_t NPAL = 5;
 
 constexpr int32_t K_WM[3] = {1024, 256, 20};
 constexpr int32_t K_WE[3] = {20, 256, 1024};
-constexpr int32_t K_T[3] = {250, 243, 232};
-constexpr int32_t K_RIM[3] = {256, 246, 226};
-constexpr int32_t K_IN[3] = {96, 150, 206};
-constexpr int32_t K_KNOCK[3] = {0, 1500, 330};
-constexpr int32_t K_KS[3] = {0, 60, 120};
+constexpr int32_t K_T[3] = {252, 243, 226};
+constexpr int32_t K_RIM[3] = {256, 236, 204};
+constexpr int32_t K_IN[3] = {40, 150, 232};
+constexpr int32_t K_KNOCK[3] = {0, 1500, 240};
+constexpr int32_t K_KS[3] = {0, 60, 160};
 constexpr int32_t FQN = 16;
 
 // knobs, opening where the Lab opens them
@@ -947,7 +947,7 @@ static void play(int32_t t) {
     TK[t] = ts < 0 ? NL[t] - 1 : ts >> 2;
     TJ[t] = ts < 0 ? 0 : ts & 3;
     ST[t] = 1;
-    SD[t] = 24 + rndi(30);
+    SD[t] = 20 + rndi(24);
   } else if (st == 1) {
     ST[t] = 2;
     SD[t] = 36;
@@ -974,7 +974,7 @@ static void play(int32_t t) {
     SD[t] = 14;
   } else {
     ST[t] = 0;
-    SD[t] = 40 + rndi(110);
+    SD[t] = 30 + rndi(70);
     SV[t] += rndi(2) ? 4 : -4;
   }
 }
@@ -990,7 +990,7 @@ static void tick() {
       for (int32_t t = 0; t < n; t++) {
         if (PH[t] != 0) continue;
         SV[t] += rndi(2) ? ks : -ks;
-        const int32_t p = md(risk(t), ks, 6);
+        const int32_t p = md(risk(t), ks, 5);
         if (rndi(65536) < p) collapse(t);
       }
     }
@@ -1304,6 +1304,9 @@ void draw() {
       RL[i * 3] = (r * gf) >> 8;
       RL[i * 3 + 1] = (g * gf) >> 8;
       RL[i * 3 + 2] = (b * gf) >> 8;
+      BL[i * 3] = RL[i * 3];
+      BL[i * 3 + 1] = RL[i * 3 + 1];
+      BL[i * 3 + 2] = RL[i * 3 + 2];
       RD[i] = 1;
     }
   }
@@ -1328,7 +1331,8 @@ void draw() {
   for (int32_t i = 0; i < NP; i++) {
     if (BM[i] != 3) continue;
     const int32_t* g = flightGeom(i);
-    looseBlock(g[0], g[1], g[2], g[3], 0, 0, 0, 0);
+    if (FT[i] < 0) looseBlock(g[0], g[1], g[2], g[3], 0, BL[i * 3], BL[i * 3 + 1], BL[i * 3 + 2]);
+    else looseBlock(g[0], g[1], g[2], g[3], 0, 0, 0, 0);
   }
   const uint8_t* p = FB;
   for (int y = 0; y < H; y++)

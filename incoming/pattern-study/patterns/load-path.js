@@ -94,11 +94,11 @@ const at3 = (A, v) => (v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] 
 
 const K_WM = [1024, 256, 20]; // how much the players like a middle block
 const K_WE = [20, 256, 1024]; // and an outer one
-const K_T = [250, 243, 232]; // what a face passes on, of 256
-const K_RIM = [256, 246, 226]; // the face of a block: its edges
-const K_IN = [96, 150, 206]; // and its body
-const K_KNOCK = [0, 1500, 330]; // ticks between knocks
-const K_KS = [0, 60, 120]; // how hard a knock is
+const K_T = [252, 243, 226]; // what a face passes on, of 256
+const K_RIM = [256, 236, 204]; // the face of a block: its edges
+const K_IN = [40, 150, 232]; // and its body
+const K_KNOCK = [0, 1500, 240]; // ticks between knocks
+const K_KS = [0, 60, 160]; // how hard a knock is
 const FQN = 16; // frost levels in the spreading table
 
 // the spreading table: for 16 finishes and 64 places across a cross block, how much of each third's
@@ -996,7 +996,7 @@ function play(s, t) {
     s.TK[t] = ts < 0 ? s.NL[t] - 1 : ts >> 2;
     s.TJ[t] = ts < 0 ? 0 : ts & 3;
     s.ST[t] = 1;
-    s.SD[t] = 24 + rndi(s, 30);
+    s.SD[t] = 20 + rndi(s, 24);
   } else if (st === 1) {
     s.ST[t] = 2;
     s.SD[t] = 36;
@@ -1024,7 +1024,7 @@ function play(s, t) {
     s.SD[t] = 14;
   } else {
     s.ST[t] = 0;
-    s.SD[t] = 40 + rndi(s, 110);
+    s.SD[t] = 30 + rndi(s, 70);
     s.SV[t] += rndi(s, 2) ? 4 : -4;
   }
 }
@@ -1041,7 +1041,7 @@ function tick(s) {
       for (let t = 0; t < s.n; t++) {
         if (s.PH[t] !== 0) continue;
         s.SV[t] += rndi(s, 2) ? ks : -ks;
-        const p = md(risk(s, t), ks, 6);
+        const p = md(risk(s, t), ks, 5);
         if (rndi(s, 65536) < p) collapse(s, t);
       }
     }
@@ -1348,6 +1348,10 @@ export function draw(display, params) {
       RL[i * 3] = (r * gf) >> 8;
       RL[i * 3 + 1] = (g * gf) >> 8;
       RL[i * 3 + 2] = (b * gf) >> 8;
+      // kept with the block, so it still shows when the players come to take it home
+      s.BL[i * 3] = RL[i * 3];
+      s.BL[i * 3 + 1] = RL[i * 3 + 1];
+      s.BL[i * 3 + 2] = RL[i * 3 + 2];
       RD[i] = 1;
     }
   }
@@ -1369,11 +1373,12 @@ export function draw(display, params) {
       looseBlock(s, FB, s.BX[i], s.BY[i], s.BHX[i], s.BHY[i], (s.BA[i] >> 8) & 65535, lr, lg, lb);
     }
   }
-  // blocks flying home, dark until they are laid
+  // blocks waiting for the players keep the light they lay in; flying home, dark until they are laid
   for (let i = 0; i < NP; i++) {
     if (s.BM[i] !== 3) continue;
     const g = flightGeom(s, i);
-    looseBlock(s, FB, g[0], g[1], g[2], g[3], 0, 0, 0, 0);
+    if (s.FT[i] < 0) looseBlock(s, FB, g[0], g[1], g[2], g[3], 0, s.BL[i * 3], s.BL[i * 3 + 1], s.BL[i * 3 + 2]);
+    else looseBlock(s, FB, g[0], g[1], g[2], g[3], 0, 0, 0, 0);
   }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
