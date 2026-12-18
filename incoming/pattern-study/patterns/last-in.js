@@ -266,7 +266,7 @@ function blocked(s, i, d) {
   return false;
 }
 // where a truck stops so its box lies along rows y0 .. y0 + 12 of its lane
-const stopAt = (l, y0) => (L0(l) + y0 + 15 - ROADT) << 8;
+const stopAt = (l, y0) => (L0(l) + y0 + 16 - ROADT) << 8;
 
 function truckNew(s) {
   // the gate: nothing on the first stretch of the top road
@@ -1286,18 +1286,23 @@ export function draw(display, params) {
         if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
         const p = yy * W + xx, o = p * 3;
         let r, g, bb, hm;
-        if (k < 2) {
-          const sh = k === 0 ? 220 : 256;
-          r = (cab[0] * sh) >> 8;
-          g = (cab[1] * sh) >> 8;
-          bb = (cab[2] * sh) >> 8;
+        if (k === 0) {
+          // the windscreen
+          r = 52;
+          g = 66;
+          bb = 82;
           hm = 2;
-        } else if (k === 2) {
+        } else if (k < 3) {
+          r = cab[0];
+          g = cab[1];
+          bb = cab[2];
+          hm = 2;
+        } else if (k === 3) {
           r = 24;
           g = 24;
           bb = 27;
           hm = 1;
-        } else if (bx >= 0 && k <= 15) {
+        } else if (bx >= 0) {
           const cc = PAINT[s.COL[bx]];
           const rib = (k & 1) ? 196 : 214;
           let aa = s.BSN[bx] + ((k & 1) ? 26 : -26);
@@ -1310,10 +1315,11 @@ export function draw(display, params) {
           bb += ((SNOW[2] - bb) * aa) >> 8;
           hm = 2;
         } else {
+          // an empty chassis, a ladder of steel
           const bar = (k & 3) === 0;
-          r = bar ? 78 : 50;
-          g = bar ? 78 : 50;
-          bb = bar ? 82 : 54;
+          r = bar ? 132 : 88;
+          g = bar ? 132 : 88;
+          bb = bar ? 138 : 94;
           hm = 1;
         }
         FB[o] = r;

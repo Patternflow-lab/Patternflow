@@ -291,7 +291,7 @@ static bool blocked(int32_t i, int32_t d) {
   }
   return false;
 }
-static inline int32_t stopAt(int32_t l, int32_t y0) { return (L0(l) + y0 + 15 - ROADT) << 8; }
+static inline int32_t stopAt(int32_t l, int32_t y0) { return (L0(l) + y0 + 16 - ROADT) << 8; }
 
 static int32_t truckNew() {
   for (int32_t j = 0; j < NT; j++) {
@@ -1328,18 +1328,22 @@ void draw() {
         const int32_t p = yy * W + xx;
         uint8_t* o = FB + p * 3;
         int32_t r, g, bb, hm;
-        if (k < 2) {
-          const int32_t sh = k == 0 ? 220 : 256;
-          r = (cab[0] * sh) >> 8;
-          g = (cab[1] * sh) >> 8;
-          bb = (cab[2] * sh) >> 8;
+        if (k == 0) {
+          r = 52;
+          g = 66;
+          bb = 82;
           hm = 2;
-        } else if (k == 2) {
+        } else if (k < 3) {
+          r = cab[0];
+          g = cab[1];
+          bb = cab[2];
+          hm = 2;
+        } else if (k == 3) {
           r = 24;
           g = 24;
           bb = 27;
           hm = 1;
-        } else if (bx >= 0 && k <= 15) {
+        } else if (bx >= 0) {
           const int32_t* cc = PAINT[COL[bx]];
           const int32_t rib = (k & 1) ? 196 : 214;
           int32_t aa = BSN[bx] + ((k & 1) ? 26 : -26);
@@ -1353,9 +1357,9 @@ void draw() {
           hm = 2;
         } else {
           const bool bar = (k & 3) == 0;
-          r = bar ? 78 : 50;
-          g = bar ? 78 : 50;
-          bb = bar ? 82 : 54;
+          r = bar ? 132 : 88;
+          g = bar ? 132 : 88;
+          bb = bar ? 138 : 94;
           hm = 1;
         }
         o[0] = (uint8_t)r;
