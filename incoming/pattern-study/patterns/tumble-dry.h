@@ -13,14 +13,16 @@
 // 68 KB from PFMem for the picture, the fronts of the dryers and five tables
 // over a drum's box (each LED's angle and radius, the drum lamp, the glare and
 // where mist gathers), and finds each LED's angle once by the nearest of 256
-// directions. A tick moves each drum's nodes, at most 65 of them, through the
-// air, then twice holds each thing's links together, pushes every pair of
-// nodes that touch apart and lets the paddles and the wall push what they
-// meet; an isqrt is spent on each link and on each touching pair. A frame
-// copies the fronts, reads the turning drum from a table by radius and angle,
-// and draws each thing as one piece of cloth, every LED in its box measured
-// against its links. No libm call runs after setup() and nothing is allocated
-// after it.
+// directions. A tick moves each drum's nodes, at most 50 of them, through the
+// air, then holds each thing's links together, pushes apart the nodes of
+// things whose boxes meet, and lets the paddles and the wall push what they
+// meet; an isqrt is spent on each link, on each touching pair and on each node
+// the wall turns back. A frame copies the fronts four bytes at a time, reads
+// the turning drum from a table by radius and angle, and draws the washing
+// from the front back as cloth: each LED in a thing's rows is measured against
+// its links until one covers it, and a byte per LED of the drum's box keeps
+// the things behind from measuring it again. No libm call runs after setup()
+// and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -365,122 +367,120 @@ static void drum(int d) {
     PUX[p] = cosQ(AA + p * 21845);
     PUY[p] = sinQ(AA + p * 21845);
   }
-  {
-    for (int j = 0; j < n; j++) {
-      const int t = d * GM + j;
-      const int32_t k = TK[t], L = TL[t], Lf = (L * mn) >> 8, Lm = Lf + (((L - Lf) * TA[t]) >> 8);
-      for (int m = 0; m + 1 < k; m++) {
-        const int a = t * KM + m, b = a + 1;
-        const int32_t dx = X[b] - X[a], dy = Y[b] - Y[a];
-        int32_t dd = isqrt(dx * dx + dy * dy);
-        if (dd == 0) dd = 1;
-        int32_t e = 0;
-        if (dd > L)
-          e = dd - L;
-        else if (dd < Lm)
-          e = dd - Lm;
-        else
-          continue;
-        const int32_t cx = (dx * e) / (2 * dd), cy = (dy * e) / (2 * dd);
-        X[a] += cx;
-        Y[a] += cy;
-        X[b] -= cx;
-        Y[b] -= cy;
-      }
+  for (int j = 0; j < n; j++) {
+    const int t = d * GM + j;
+    const int32_t k = TK[t], L = TL[t], Lf = (L * mn) >> 8, Lm = Lf + (((L - Lf) * TA[t]) >> 8);
+    for (int m = 0; m + 1 < k; m++) {
+      const int a = t * KM + m, b = a + 1;
+      const int32_t dx = X[b] - X[a], dy = Y[b] - Y[a];
+      int32_t dd = isqrt(dx * dx + dy * dy);
+      if (dd == 0) dd = 1;
+      int32_t e = 0;
+      if (dd > L)
+        e = dd - L;
+      else if (dd < Lm)
+        e = dd - Lm;
+      else
+        continue;
+      const int32_t cx = (dx * e) / (2 * dd), cy = (dy * e) / (2 * dd);
+      X[a] += cx;
+      Y[a] += cy;
+      X[b] -= cx;
+      Y[b] -= cy;
     }
-    for (int j = 0; j < n; j++) {
-      const int t = d * GM + j;
-      const int32_t k = TK[t], hw = TW[t];
-      int32_t x0 = X[t * KM], x1 = x0, y0 = Y[t * KM], y1 = y0;
-      for (int m = 1; m < k; m++) {
-        const int32_t x = X[t * KM + m], y = Y[t * KM + m];
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
-      }
-      BX0[j] = x0 - hw;
-      BX1[j] = x1 + hw;
-      BY0[j] = y0 - hw;
-      BY1[j] = y1 + hw;
+  }
+  for (int j = 0; j < n; j++) {
+    const int t = d * GM + j;
+    const int32_t k = TK[t], hw = TW[t];
+    int32_t x0 = X[t * KM], x1 = x0, y0 = Y[t * KM], y1 = y0;
+    for (int m = 1; m < k; m++) {
+      const int32_t x = X[t * KM + m], y = Y[t * KM + m];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
     }
-    for (int j = 0; j < n; j++) {
-      const int ta = d * GM + j;
-      const int32_t ka = TK[ta], wa = TW[ta];
-      for (int j2 = j + 1; j2 < n; j2++) {
-        if (BX0[j2] >= BX1[j] || BX0[j] >= BX1[j2] || BY0[j2] >= BY1[j] || BY0[j] >= BY1[j2]) continue;
-        const int tb = d * GM + j2;
-        const int32_t kb = TK[tb], wb = TW[tb];
-        const int32_t rr = ((wa + wb) * 7) >> 3;
-        for (int m = 0; m < ka; m++) {
-          const int a = ta * KM + m;
-          for (int m2 = 0; m2 < kb; m2++) {
-            const int b = tb * KM + m2;
-            int32_t dx = X[b] - X[a], dy = Y[b] - Y[a];
-            if (dx >= rr || dx <= -rr || dy >= rr || dy <= -rr) continue;
-            const int32_t d2 = dx * dx + dy * dy;
-            if (d2 >= rr * rr) continue;
-            int32_t dd = isqrt(d2);
-            if (dd == 0) {
-              dx = 1;
-              dd = 1;
-            }
-            const int32_t e = rr - dd;
-            const int32_t cx = (dx * e) / (2 * dd), cy = (dy * e) / (2 * dd);
-            X[a] -= cx;
-            Y[a] -= cy;
-            X[b] += cx;
-            Y[b] += cy;
+    BX0[j] = x0 - hw;
+    BX1[j] = x1 + hw;
+    BY0[j] = y0 - hw;
+    BY1[j] = y1 + hw;
+  }
+  for (int j = 0; j < n; j++) {
+    const int ta = d * GM + j;
+    const int32_t ka = TK[ta], wa = TW[ta];
+    for (int j2 = j + 1; j2 < n; j2++) {
+      if (BX0[j2] >= BX1[j] || BX0[j] >= BX1[j2] || BY0[j2] >= BY1[j] || BY0[j] >= BY1[j2]) continue;
+      const int tb = d * GM + j2;
+      const int32_t kb = TK[tb], wb = TW[tb];
+      const int32_t rr = ((wa + wb) * 7) >> 3;
+      for (int m = 0; m < ka; m++) {
+        const int a = ta * KM + m;
+        for (int m2 = 0; m2 < kb; m2++) {
+          const int b = tb * KM + m2;
+          int32_t dx = X[b] - X[a], dy = Y[b] - Y[a];
+          if (dx >= rr || dx <= -rr || dy >= rr || dy <= -rr) continue;
+          const int32_t d2 = dx * dx + dy * dy;
+          if (d2 >= rr * rr) continue;
+          int32_t dd = isqrt(d2);
+          if (dd == 0) {
+            dx = 1;
+            dd = 1;
           }
+          const int32_t e = rr - dd;
+          const int32_t cx = (dx * e) / (2 * dd), cy = (dy * e) / (2 * dd);
+          X[a] -= cx;
+          Y[a] -= cy;
+          X[b] += cx;
+          Y[b] += cy;
         }
       }
     }
-    for (int j = 0; j < n; j++) {
-      const int t = d * GM + j;
-      const int32_t k = TK[t], hw = TW[t];
-      const int32_t lim = RW - hw;
-      for (int m = 0; m < k; m++) {
-        const int q = t * KM + m;
-        for (int p = 0; p < 3; p++) {
-          const int32_t ux = PUX[p], uy = PUY[p];
-          const int32_t sr = (X[q] * ux + Y[q] * uy) >> 14;
-          if (sr <= RW - PH - hw) continue;
-          const int32_t tq = (Y[q] * ux - X[q] * uy) >> 14;
-          const int32_t reach = hw + PT;
-          if (tq >= reach || tq <= -reach) continue;
-          const int32_t side = tq > 0 ? 1 : tq < 0 ? -1 : OM >= 0 ? 1 : -1;
-          const int32_t dq = side * reach - tq;
-          X[q] += (-uy * dq) >> 14;
-          Y[q] += (ux * dq) >> 14;
-          if (side * OM > 0) {
-            const int32_t pv = (((sr * OM) >> 8) * 1608) >> 16;
-            const int32_t vx = X[q] - OX[q], vy = Y[q] - OY[q];
-            const int32_t vt = (vy * ux - vx * uy) >> 14;
-            if (side > 0 ? vt < pv : vt > pv) {
-              const int32_t dvv = pv - vt;
-              OX[q] -= (-uy * dvv) >> 14;
-              OY[q] -= (ux * dvv) >> 14;
-            }
+  }
+  for (int j = 0; j < n; j++) {
+    const int t = d * GM + j;
+    const int32_t k = TK[t], hw = TW[t];
+    const int32_t lim = RW - hw;
+    for (int m = 0; m < k; m++) {
+      const int q = t * KM + m;
+      for (int p = 0; p < 3; p++) {
+        const int32_t ux = PUX[p], uy = PUY[p];
+        const int32_t sr = (X[q] * ux + Y[q] * uy) >> 14;
+        if (sr <= RW - PH - hw) continue;
+        const int32_t tq = (Y[q] * ux - X[q] * uy) >> 14;
+        const int32_t reach = hw + PT;
+        if (tq >= reach || tq <= -reach) continue;
+        const int32_t side = tq > 0 ? 1 : tq < 0 ? -1 : OM >= 0 ? 1 : -1;
+        const int32_t dq = side * reach - tq;
+        X[q] += (-uy * dq) >> 14;
+        Y[q] += (ux * dq) >> 14;
+        if (side * OM > 0) {
+          const int32_t pv = (((sr * OM) >> 8) * 1608) >> 16;
+          const int32_t vx = X[q] - OX[q], vy = Y[q] - OY[q];
+          const int32_t vt = (vy * ux - vx * uy) >> 14;
+          if (side > 0 ? vt < pv : vt > pv) {
+            const int32_t dvv = pv - vt;
+            OX[q] -= (-uy * dvv) >> 14;
+            OY[q] -= (ux * dvv) >> 14;
           }
         }
-        const int32_t x = X[q], y = Y[q];
-        const int32_t d2 = x * x + y * y;
-        if (d2 <= lim * lim) continue;
-        int32_t dd = isqrt(d2);
-        if (dd == 0) dd = 1;
-        const int32_t nx = (x * 16384) / dd, ny = (y * 16384) / dd;
-        X[q] = (nx * lim) >> 14;
-        Y[q] = (ny * lim) >> 14;
-        const int32_t vx = X[q] - OX[q], vy = Y[q] - OY[q];
-        int32_t vr = (vx * nx + vy * ny) >> 14;
-        int32_t vt = (vy * nx - vx * ny) >> 14;
-        if (vr > 0) vr = 0;
-        const int32_t wv = (((lim * OM) >> 8) * 1608) >> 16;
-        vt += ((wv - vt) * mu) >> 8;
-        OX[q] = X[q] - ((vr * nx - vt * ny) >> 14);
-        OY[q] = Y[q] - ((vr * ny + vt * nx) >> 14);
-        NC2[q] = 1;
       }
+      const int32_t x = X[q], y = Y[q];
+      const int32_t d2 = x * x + y * y;
+      if (d2 <= lim * lim) continue;
+      int32_t dd = isqrt(d2);
+      if (dd == 0) dd = 1;
+      const int32_t nx = (x * 16384) / dd, ny = (y * 16384) / dd;
+      X[q] = (nx * lim) >> 14;
+      Y[q] = (ny * lim) >> 14;
+      const int32_t vx = X[q] - OX[q], vy = Y[q] - OY[q];
+      int32_t vr = (vx * nx + vy * ny) >> 14;
+      int32_t vt = (vy * nx - vx * ny) >> 14;
+      if (vr > 0) vr = 0;
+      const int32_t wv = (((lim * OM) >> 8) * 1608) >> 16;
+      vt += ((wv - vt) * mu) >> 8;
+      OX[q] = X[q] - ((vr * nx - vt * ny) >> 14);
+      OY[q] = Y[q] - ((vr * ny + vt * nx) >> 14);
+      NC2[q] = 1;
     }
   }
   for (int j = 0; j < n; j++) {

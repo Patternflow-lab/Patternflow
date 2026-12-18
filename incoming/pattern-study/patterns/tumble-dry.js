@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Tumble Dry
 // Family:  laundry
-// Idea:    Two dryers stacked in a laundromat, one with the whites and one with the colours, each seen through its round glass door: the turning drum carries the wet washing up its wall on three paddles and lets it go near the top, so towels, shirts and socks fall open across the glass and land in a heap that is carried up again, and every so often a drum stops, the heap slumps, and it turns back the other way.
+// Idea:    Two dryers stacked in a laundromat, one with the whites and one with the colours, each seen through its round glass door: the turning drum carries the washing up its wall on three paddles and lets it go high on the rising side, so towels, shirts and socks fall open across the glass and land in a heap that is carried up again, and every so often a drum stops, the heap slumps, and it turns back the other way.
 // Author:  patternflow-lab
 // Date:    2026-12-18
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Spin=-1..1, Load=0..4, Damp=-1..1, Reverse=-1..1
 //
-// Knob 1: Spin. How fast the drums turn. At -1 slowly, and the washing only rolls over itself at the bottom. At the opening fast enough that the paddles carry it nearly to the top before it falls. At 1 faster than it can fall, so it is pressed to the wall in a ring that goes round with the drum.
-// Knob 2: Load. How much is in each drum: 4, 6, 8 at the opening, 10 or 13 things.
-// Knob 3: Damp. At -1 the washing is dry: light, it floats down and opens as it falls. At 1 it is just out of the washer: dark with water, it clings to the wall, falls in wads and mists the glass.
+// Knob 1: Spin. How fast the drums turn. At -1 slowly, and the washing only rolls over itself at the bottom. At the opening the wall and its paddles carry it up the rising side until, more than halfway up, it peels off and falls across the drum into the heap. At 1 faster than it can fall, so it is pressed to the wall in a ring that goes round with the drum.
+// Knob 2: Load. How much is in each drum: 3, 5, 6 at the opening, 8 or 10 things, socks, shirts, towels, trousers and sheets. Things added are dropped in at the top; things taken away vanish.
+// Knob 3: Damp. At -1 the washing is dry: light, it floats down and opens wide as it falls. At the opening it is half dry. At 1 it is just out of the washer: dark with water, it clings to the wall, falls in wads that barely open, and mists the lower half of the glass.
 // Knob 4: Reverse. How often a drum stops and turns back: every minute and a half at -1, every twenty seconds or so at the opening, every five seconds at 1.
 
 const W = 64, H = 128;
@@ -323,117 +323,115 @@ function drum(s, d) {
     PUX[p] = cosQ(A + p * 21845);
     PUY[p] = sinQ(A + p * 21845);
   }
-  {
-    // each thing holds together, and folds no shorter than it may
-    for (let j = 0; j < n; j++) {
-      const t = d * GM + j, k = s.TK[t], L = s.TL[t], Lf = (L * mn) >> 8, Lm = Lf + (((L - Lf) * s.TA[t]) >> 8);
-      for (let m = 0; m + 1 < k; m++) {
-        const a = t * KM + m, b = a + 1;
-        const dx = X[b] - X[a], dy = Y[b] - Y[a];
-        let dd = isqrt(dx * dx + dy * dy);
-        if (dd === 0) dd = 1;
-        let e = 0;
-        if (dd > L) e = dd - L;
-        else if (dd < Lm) e = dd - Lm;
-        else continue;
-        const cx = ((dx * e) / (2 * dd)) | 0, cy = ((dy * e) / (2 * dd)) | 0;
-        X[a] += cx;
-        Y[a] += cy;
-        X[b] -= cx;
-        Y[b] -= cy;
-      }
+  // each thing holds together, and folds no shorter than it may
+  for (let j = 0; j < n; j++) {
+    const t = d * GM + j, k = s.TK[t], L = s.TL[t], Lf = (L * mn) >> 8, Lm = Lf + (((L - Lf) * s.TA[t]) >> 8);
+    for (let m = 0; m + 1 < k; m++) {
+      const a = t * KM + m, b = a + 1;
+      const dx = X[b] - X[a], dy = Y[b] - Y[a];
+      let dd = isqrt(dx * dx + dy * dy);
+      if (dd === 0) dd = 1;
+      let e = 0;
+      if (dd > L) e = dd - L;
+      else if (dd < Lm) e = dd - Lm;
+      else continue;
+      const cx = ((dx * e) / (2 * dd)) | 0, cy = ((dy * e) / (2 * dd)) | 0;
+      X[a] += cx;
+      Y[a] += cy;
+      X[b] -= cx;
+      Y[b] -= cy;
     }
-    // things push each other away, those whose boxes meet
-    for (let j = 0; j < n; j++) {
-      const t = d * GM + j, k = s.TK[t], hw = s.TW[t];
-      let x0 = X[t * KM], x1 = x0, y0 = Y[t * KM], y1 = y0;
-      for (let m = 1; m < k; m++) {
-        const x = X[t * KM + m], y = Y[t * KM + m];
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
-      }
-      BX0[j] = x0 - hw;
-      BX1[j] = x1 + hw;
-      BY0[j] = y0 - hw;
-      BY1[j] = y1 + hw;
+  }
+  // things push each other away, those whose boxes meet
+  for (let j = 0; j < n; j++) {
+    const t = d * GM + j, k = s.TK[t], hw = s.TW[t];
+    let x0 = X[t * KM], x1 = x0, y0 = Y[t * KM], y1 = y0;
+    for (let m = 1; m < k; m++) {
+      const x = X[t * KM + m], y = Y[t * KM + m];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
     }
-    for (let j = 0; j < n; j++) {
-      const ta = d * GM + j, ka = s.TK[ta], wa = s.TW[ta];
-      for (let j2 = j + 1; j2 < n; j2++) {
-        if (BX0[j2] >= BX1[j] || BX0[j] >= BX1[j2] || BY0[j2] >= BY1[j] || BY0[j] >= BY1[j2]) continue;
-        const tb = d * GM + j2, kb = s.TK[tb], wb = s.TW[tb];
-        const rr = ((wa + wb) * 7) >> 3;
-        for (let m = 0; m < ka; m++) {
-          const a = ta * KM + m;
-          for (let m2 = 0; m2 < kb; m2++) {
-            const b = tb * KM + m2;
-            let dx = X[b] - X[a], dy = Y[b] - Y[a];
-            if (dx >= rr || dx <= -rr || dy >= rr || dy <= -rr) continue;
-            const d2 = dx * dx + dy * dy;
-            if (d2 >= rr * rr) continue;
-            let dd = isqrt(d2);
-            if (dd === 0) {
-              dx = 1;
-              dd = 1;
-            }
-            const e = rr - dd;
-            const cx = ((dx * e) / (2 * dd)) | 0, cy = ((dy * e) / (2 * dd)) | 0;
-            X[a] -= cx;
-            Y[a] -= cy;
-            X[b] += cx;
-            Y[b] += cy;
+    BX0[j] = x0 - hw;
+    BX1[j] = x1 + hw;
+    BY0[j] = y0 - hw;
+    BY1[j] = y1 + hw;
+  }
+  for (let j = 0; j < n; j++) {
+    const ta = d * GM + j, ka = s.TK[ta], wa = s.TW[ta];
+    for (let j2 = j + 1; j2 < n; j2++) {
+      if (BX0[j2] >= BX1[j] || BX0[j] >= BX1[j2] || BY0[j2] >= BY1[j] || BY0[j] >= BY1[j2]) continue;
+      const tb = d * GM + j2, kb = s.TK[tb], wb = s.TW[tb];
+      const rr = ((wa + wb) * 7) >> 3;
+      for (let m = 0; m < ka; m++) {
+        const a = ta * KM + m;
+        for (let m2 = 0; m2 < kb; m2++) {
+          const b = tb * KM + m2;
+          let dx = X[b] - X[a], dy = Y[b] - Y[a];
+          if (dx >= rr || dx <= -rr || dy >= rr || dy <= -rr) continue;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= rr * rr) continue;
+          let dd = isqrt(d2);
+          if (dd === 0) {
+            dx = 1;
+            dd = 1;
           }
+          const e = rr - dd;
+          const cx = ((dx * e) / (2 * dd)) | 0, cy = ((dy * e) / (2 * dd)) | 0;
+          X[a] -= cx;
+          Y[a] -= cy;
+          X[b] += cx;
+          Y[b] += cy;
         }
       }
     }
-    // the paddles push what they meet round with them, and the wall holds it in
-    for (let j = 0; j < n; j++) {
-      const t = d * GM + j, k = s.TK[t], hw = s.TW[t];
-      const lim = RW - hw;
-      for (let m = 0; m < k; m++) {
-        const q = t * KM + m;
-        for (let p = 0; p < 3; p++) {
-          const ux = PUX[p], uy = PUY[p];
-          const sr = (X[q] * ux + Y[q] * uy) >> 14;
-          if (sr <= RW - PH - hw) continue;
-          const tq = (Y[q] * ux - X[q] * uy) >> 14;
-          const reach = hw + PT;
-          if (tq >= reach || tq <= -reach) continue;
-          const side = tq > 0 ? 1 : tq < 0 ? -1 : OM >= 0 ? 1 : -1;
-          const dq = side * reach - tq;
-          X[q] += (-uy * dq) >> 14;
-          Y[q] += (ux * dq) >> 14;
-          if (side * OM > 0) {
-            const pv = ((((sr * OM) >> 8) * 1608) >> 16);
-            const vx = X[q] - OX[q], vy = Y[q] - OY[q];
-            const vt = (vy * ux - vx * uy) >> 14;
-            if (side > 0 ? vt < pv : vt > pv) {
-              const dv = pv - vt;
-              OX[q] -= (-uy * dv) >> 14;
-              OY[q] -= (ux * dv) >> 14;
-            }
+  }
+  // the paddles push what they meet round with them, and the wall holds it in
+  for (let j = 0; j < n; j++) {
+    const t = d * GM + j, k = s.TK[t], hw = s.TW[t];
+    const lim = RW - hw;
+    for (let m = 0; m < k; m++) {
+      const q = t * KM + m;
+      for (let p = 0; p < 3; p++) {
+        const ux = PUX[p], uy = PUY[p];
+        const sr = (X[q] * ux + Y[q] * uy) >> 14;
+        if (sr <= RW - PH - hw) continue;
+        const tq = (Y[q] * ux - X[q] * uy) >> 14;
+        const reach = hw + PT;
+        if (tq >= reach || tq <= -reach) continue;
+        const side = tq > 0 ? 1 : tq < 0 ? -1 : OM >= 0 ? 1 : -1;
+        const dq = side * reach - tq;
+        X[q] += (-uy * dq) >> 14;
+        Y[q] += (ux * dq) >> 14;
+        if (side * OM > 0) {
+          const pv = ((((sr * OM) >> 8) * 1608) >> 16);
+          const vx = X[q] - OX[q], vy = Y[q] - OY[q];
+          const vt = (vy * ux - vx * uy) >> 14;
+          if (side > 0 ? vt < pv : vt > pv) {
+            const dv = pv - vt;
+            OX[q] -= (-uy * dv) >> 14;
+            OY[q] -= (ux * dv) >> 14;
           }
         }
-        const x = X[q], y = Y[q];
-        const d2 = x * x + y * y;
-        if (d2 <= lim * lim) continue;
-        let dd = isqrt(d2);
-        if (dd === 0) dd = 1;
-        const nx = ((x * 16384) / dd) | 0, ny = ((y * 16384) / dd) | 0;
-        X[q] = (nx * lim) >> 14;
-        Y[q] = (ny * lim) >> 14;
-        const vx = X[q] - OX[q], vy = Y[q] - OY[q];
-        let vr = (vx * nx + vy * ny) >> 14;
-        let vt = (vy * nx - vx * ny) >> 14;
-        if (vr > 0) vr = 0;
-        const wv = (((lim * OM) >> 8) * 1608) >> 16;
-        vt += ((wv - vt) * mu) >> 8;
-        OX[q] = X[q] - ((vr * nx - vt * ny) >> 14);
-        OY[q] = Y[q] - ((vr * ny + vt * nx) >> 14);
-        s.NC2[q] = 1;
       }
+      const x = X[q], y = Y[q];
+      const d2 = x * x + y * y;
+      if (d2 <= lim * lim) continue;
+      let dd = isqrt(d2);
+      if (dd === 0) dd = 1;
+      const nx = ((x * 16384) / dd) | 0, ny = ((y * 16384) / dd) | 0;
+      X[q] = (nx * lim) >> 14;
+      Y[q] = (ny * lim) >> 14;
+      const vx = X[q] - OX[q], vy = Y[q] - OY[q];
+      let vr = (vx * nx + vy * ny) >> 14;
+      let vt = (vy * nx - vx * ny) >> 14;
+      if (vr > 0) vr = 0;
+      const wv = (((lim * OM) >> 8) * 1608) >> 16;
+      vt += ((wv - vt) * mu) >> 8;
+      OX[q] = X[q] - ((vr * nx - vt * ny) >> 14);
+      OY[q] = Y[q] - ((vr * ny + vt * nx) >> 14);
+      s.NC2[q] = 1;
     }
   }
   for (let j = 0; j < n; j++) {
