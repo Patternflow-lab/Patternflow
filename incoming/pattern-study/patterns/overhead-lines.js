@@ -270,6 +270,7 @@ const S_TENT = [16, 180, 1400]; // Q8 LEDs a bird of 256 pulls the middle down w
 const S_K1 = [700, 180, 40];
 const S_C1 = [240, 60, 18];
 const S_KICK = [20, 80, 200];
+const NSAG = [256, 256, 256, 192, 154]; // of 256, the sag with 1 to 5 wires: four or five hang closer, so shallower
 
 function newState() {
   return {
@@ -394,9 +395,9 @@ function fright(s, w, x0, leaveAdd) {
 
 function wires(s) {
   const n = s.n;
-  const sag = at3(S_SAG, s.sl);
+  const sag = (at3(S_SAG, s.sl) * NSAG[n - 1]) >> 8;
   const k1 = at3(S_K1, s.sl), c1 = at3(S_C1, s.sl);
-  const am = (at3(S_TENT, s.sl) * at3(K_MASS, s.hr)) >> 8;
+  const am = (((at3(S_TENT, s.sl) * at3(K_MASS, s.hr)) >> 8) * NSAG[n - 1]) >> 8;
   // each bird pulls its wire down to a corner where it sits, its weight easing on as it lands and
   // off as it goes; the string between two weights hangs straight
   const DEF = s.DEF, LD = s.LD;

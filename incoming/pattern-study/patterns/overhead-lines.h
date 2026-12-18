@@ -104,6 +104,7 @@ constexpr int32_t S_TENT[3] = {16, 180, 1400};
 constexpr int32_t S_K1[3] = {700, 180, 40};
 constexpr int32_t S_C1[3] = {240, 60, 18};
 constexpr int32_t S_KICK[3] = {20, 80, 200};
+constexpr int32_t NSAG[5] = {256, 256, 256, 192, 154};
 
 // knobs, opening where the Lab opens them
 float hourK = 0.0f;
@@ -384,9 +385,9 @@ static void fright(int32_t w, int32_t x0, int32_t leaveAdd) {
 }
 
 static void wires() {
-  const int32_t sag = at3(S_SAG, sl);
+  const int32_t sag = (at3(S_SAG, sl) * NSAG[n - 1]) >> 8;
   const int32_t k1 = at3(S_K1, sl), c1 = at3(S_C1, sl);
-  const int32_t am = (at3(S_TENT, sl) * at3(K_MASS, hr)) >> 8;
+  const int32_t am = (((at3(S_TENT, sl) * at3(K_MASS, hr)) >> 8) * NSAG[n - 1]) >> 8;
   for (int32_t p = 0; p < n * W; p++) DEF[p] = 0;
   for (int32_t i = 0; i < NB; i++) {
     const int32_t st = ST[i];
