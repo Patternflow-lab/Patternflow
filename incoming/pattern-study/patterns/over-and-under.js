@@ -13,10 +13,10 @@
 //
 // Knob 1: Figure. The dance, and so the weave. At -1 the barber's pole: everyone goes the same way and the ribbons wind on as plain stripes; at -0.5 the spider's web: half the dancers stand and the other half weave round them, so the ribbons wind over still uprights like a basket; at the opening the plait, the two rings passing through each other one dancer at a time; at 0.5 the double plait, over two and under two, and at 1 over three and under three, the sleeve in long chevrons.
 // Knob 2: Dancers. Four dancers at 0, eight at the opening, then twelve and sixteen at 4, each with a ribbon of their own colour. More dancers make a finer weave. A new dancer takes up a ribbon where the ring stands; one who leaves lets theirs go.
-// Knob 3: Ring. How far from the pole the dancers dance. Close in at -1, the ribbons fall almost straight down the pole in a narrow sheaf; at 1 they dance wide and the ribbons spread in a broad tent across the panel.
-// Knob 4: Breeze. At -1 still air and the ribbons stretch straight; at the opening a breeze that bows them and runs ripples down them; at 1 a gusty wind that streams them off to one side in waves.
+// Knob 3: Ring. How far from the pole the dancers dance. Close in at -1, the ribbons hang slack and fall almost straight down the pole in a narrow sheaf; at 1 they dance wide and the ribbons spread in a broad tent across the panel.
+// Knob 4: Breeze. At -1 still air under a clear sky, and the ribbons stretch straight; at the opening a breeze that bows them and runs ripples down them, with clouds going by; at 1 a gusty wind under low cloud that throws them out in a bow and runs quick waves down them.
 //
-// The dance. The ribbons are tied under a garland at the top of a white pole. Every dancer holds one
+// The dance. The ribbons are tied under a garland at the top of a green pole. Every dancer holds one
 // and goes round at a walk, a turn in 24 seconds, the dancers taking turns between two rings that go
 // opposite ways. Each time the rings meet, every dancer of one ring passes outside the dancer met and
 // every dancer of the other ring inside, and at the next meeting the other way about. Where the
@@ -27,8 +27,9 @@
 // and dance it off again, the line climbing back to the garland. Then they stand a moment, a few of
 // them change places with a neighbour, and they start again, the other way round this time or not.
 // Now and then a dancer passes on the wrong side, and the sleeve keeps the slip as a ribbon that
-// floats over two crossings. The breeze gusts every several seconds and swings round slowly, and the
-// clouds of a late afternoon drift behind.
+// floats over two crossings. The breeze gusts every several seconds and swings round slowly. Behind,
+// an evening sky warms and cools, the glow on the horizon comes and goes, and the clouds drift by,
+// thinning and thickening, each on a slow cycle of its own.
 //
 // The device twin, over-and-under.h, draws the same frames: every number is an integer, the sine is
 // a table built from Bhaskara's rational approximation, the angle of each pole column is found by
