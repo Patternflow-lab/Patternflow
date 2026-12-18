@@ -12,7 +12,7 @@
 // @knobs Finish=-1..1, Cymbals=0..4, Feel=-1..1, Spread=-1..1
 //
 // Knob 1: Finish. The cymbals' surface. At -1 raw and hammered: a dull sheen with every hammer dimple glinting on its own as the light catches it. At the opening lathed: each light stands as a spoke through the bell. At 1 brilliant: a dark mirror holding one sharp reflection of each light, which slides across the bronze as the cymbal rocks.
-// Knob 2: Cymbals. How many cymbals the kit carries: 2, 3, 4 at the opening, 5 or 6 (ride, crash, hi-hat, splash, china, a second crash).
+// Knob 2: Cymbals. How many cymbals the kit carries: a ride alone, ride and crash, four at the opening with the hi-hat and a splash, then a china and a second crash. A small kit plays its hats and crashes on what it has.
 // Knob 3: Feel. How the drummer plays. At -1 brushes and a slow ballad: soft strokes and a brush stirring the ride, the spokes only sway. At the opening a steady groove with a crash at each new section. At 1 hard and busy: crashes on the downbeats, china and splash accents, the cymbals thrown about on their stands.
 // Knob 4: Spread. How far apart the three lights hang. At -1 together, so their spokes lie on one line and add up nearly white. At the opening a fan of three colours. At 1 sixty degrees apart, an even six-pointed star on every cymbal.
 
@@ -20,7 +20,7 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const WARM = 300;
 const NCY = 6, NDR = 4, NL = 3;
-const NFOR = [2, 3, 4, 5, 6];
+const NFOR = [1, 2, 4, 5, 6];
 
 // cymbals, from above, the drummer below the panel's foot: ride, crash, hi-hat, splash, china, second crash
 const CX = [44, 20, 12, 48, 44, 12];
@@ -69,10 +69,11 @@ const K_P = [600, 3600, 6000]; // how sharp a spoke is
 const K_WL = [70, 256, 90]; // how strong the spokes are, of 256
 const K_WB = [0, 40, 256]; // the mirror's reflections
 const K_WH = [256, 30, 0]; // the hammer dimples' glints
-const K_KB = [300, 256, 150]; // the bronze under the light
+const K_KB = [340, 280, 120]; // the bronze under the light
 const K_GAIN = [110, 256, 360]; // how hard the drummer hits
 const K_BPM = [72, 110, 138];
 const K_GAP = [0, 5461, 21845]; // between two lights, of 65536 a turn
+const K_SPP = [0, 256, 420]; // how far the pools stand from the middle light's, of 256
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -297,7 +298,11 @@ function aimAt(c) {
 }
 
 function hit(s, c, str) {
-  if (c >= s.n) return;
+  if (c >= s.n) {
+    // a small kit plays what it has
+    if (s.n > 2) return;
+    c %= s.n;
+  }
   const g = at3(K_GAIN, s.ev);
   const imp = (((420 * str) >> 8) * KRE[c] >> 8) * g >> 8;
   const b = s.BETA[c] + rndi(s, 4096) - 2048;
@@ -613,9 +618,11 @@ export function draw(display, params) {
     SY[l] = ((HY[l] * 16384) / HZ[l]) | 0;
   }
   // the pools, wandering a little round where they are aimed
+  const spp = at3(K_SPP, s.gv);
   for (let l = 0; l < NL; l++) {
-    PCX[l] = ((s.PXC[l] + ((sinQ(s.LP[l] * 3) * 2048) >> 14)) >> 4) + 8;
-    PCY[l] = ((s.PYC[l] + ((cosQ(s.LE[l] * 3) * 3072) >> 14)) >> 4) + 8;
+    const px = s.PXC[1] + (((s.PXC[l] - s.PXC[1]) * spp) >> 8), py = s.PYC[1] + (((s.PYC[l] - s.PYC[1]) * spp) >> 8);
+    PCX[l] = ((px + ((sinQ(s.LP[l] * 3) * 2048) >> 14)) >> 4) + 8;
+    PCY[l] = ((py + ((cosQ(s.LE[l] * 3) * 3072) >> 14)) >> 4) + 8;
     const ri = (s.PRC[l] >> 4) - 8, ro = (s.PRC[l] >> 4) + 8;
     PRI[l] = ri * ri;
     PRO[l] = ro * ro;
@@ -690,9 +697,9 @@ export function draw(display, params) {
         dg += (CL[cl + 1] * nl) >> 14;
         db += (CL[cl + 2] * nl) >> 14;
       }
-      DFT[o] = ((40 + ((dr * 120) >> 8)) * tr) >> 8;
-      DFT[o + 1] = ((40 + ((dg * 120) >> 8)) * tg) >> 8;
-      DFT[o + 2] = ((40 + ((db * 120) >> 8)) * tb) >> 8;
+      DFT[o] = ((56 + ((dr * 120) >> 8)) * tr) >> 8;
+      DFT[o + 1] = ((56 + ((dg * 120) >> 8)) * tg) >> 8;
+      DFT[o + 2] = ((56 + ((db * 120) >> 8)) * tb) >> 8;
     }
     const sw = c * RQN;
     for (let q = 0; q < RQN; q++) {

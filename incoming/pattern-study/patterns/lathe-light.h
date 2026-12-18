@@ -43,7 +43,7 @@ constexpr int H = 128;
 constexpr int32_t TICK = 16667;
 constexpr int WARM = 300;
 constexpr int NCY = 6, NDR = 4, NL = 3;
-constexpr int32_t NFOR[5] = {2, 3, 4, 5, 6};
+constexpr int32_t NFOR[5] = {1, 2, 4, 5, 6};
 
 constexpr int32_t CX[NCY] = {44, 20, 12, 48, 44, 12};
 constexpr int32_t CY[NCY] = {86, 28, 101, 52, 14, 66};
@@ -69,10 +69,11 @@ constexpr int32_t K_P[3] = {600, 3600, 6000};
 constexpr int32_t K_WL[3] = {70, 256, 90};
 constexpr int32_t K_WB[3] = {0, 40, 256};
 constexpr int32_t K_WH[3] = {256, 30, 0};
-constexpr int32_t K_KB[3] = {300, 256, 150};
+constexpr int32_t K_KB[3] = {340, 280, 120};
 constexpr int32_t K_GAIN[3] = {110, 256, 360};
 constexpr int32_t K_BPM[3] = {72, 110, 138};
 constexpr int32_t K_GAP[3] = {0, 5461, 21845};
+constexpr int32_t K_SPP[3] = {0, 256, 420};
 
 constexpr int32_t BELLK[9] = {64, 128, 64, 128, 256, 128, 64, 128, 64};
 constexpr int RQN = 80;
@@ -343,7 +344,10 @@ static int32_t aimAt(int c) {
 }
 
 static void hit(int c, int32_t str) {
-  if (c >= ncy) return;
+  if (c >= ncy) {
+    if (ncy > 2) return;
+    c %= ncy;
+  }
   const int32_t g = at3(K_GAIN, ev);
   const int32_t imp = (((((420 * str) >> 8) * KRE[c]) >> 8) * g) >> 8;
   const int32_t b = BETA[c] + rndi(4096) - 2048;
@@ -663,9 +667,11 @@ void draw() {
     SX[l] = (HX[l] * 16384) / HZ[l];
     SY[l] = (HY[l] * 16384) / HZ[l];
   }
+  const int32_t spp = at3(K_SPP, gv);
   for (int l = 0; l < NL; l++) {
-    PCX[l] = ((PXC[l] + ((sinQ(LP[l] * 3) * 2048) >> 14)) >> 4) + 8;
-    PCY[l] = ((PYC[l] + ((cosQ(LE[l] * 3) * 3072) >> 14)) >> 4) + 8;
+    const int32_t px = PXC[1] + (((PXC[l] - PXC[1]) * spp) >> 8), py = PYC[1] + (((PYC[l] - PYC[1]) * spp) >> 8);
+    PCX[l] = ((px + ((sinQ(LP[l] * 3) * 2048) >> 14)) >> 4) + 8;
+    PCY[l] = ((py + ((cosQ(LE[l] * 3) * 3072) >> 14)) >> 4) + 8;
     const int32_t ri = (PRC[l] >> 4) - 8, ro = (PRC[l] >> 4) + 8;
     PRI[l] = ri * ri;
     PRO[l] = ro * ro;
@@ -743,9 +749,9 @@ void draw() {
         dg += (CL[cl + 1] * nl) >> 14;
         db += (CL[cl + 2] * nl) >> 14;
       }
-      DFT[o] = ((40 + ((dr * 120) >> 8)) * tr) >> 8;
-      DFT[o + 1] = ((40 + ((dg * 120) >> 8)) * tg) >> 8;
-      DFT[o + 2] = ((40 + ((db * 120) >> 8)) * tb) >> 8;
+      DFT[o] = ((56 + ((dr * 120) >> 8)) * tr) >> 8;
+      DFT[o + 1] = ((56 + ((dg * 120) >> 8)) * tg) >> 8;
+      DFT[o + 2] = ((56 + ((db * 120) >> 8)) * tb) >> 8;
     }
     const int sw = c * RQN;
     for (int q = 0; q < RQN; q++) {
