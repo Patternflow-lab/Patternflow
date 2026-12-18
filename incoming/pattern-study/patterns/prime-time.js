@@ -903,9 +903,9 @@ export function draw(display, params) {
         b = avOn ? 16 : 2;
       } else if (id === K_SHOP) {
         const lx = x - 2, ly = y - 116;
-        r = 150;
-        g = 178;
-        b = 186;
+        r = 104;
+        g = 124;
+        b = 128;
         if (ly === 2 || ly === 3 || ly === 6 || ly === 7) {
           const gd = GOODS[SHELF[(ly >> 2) * 8 + ((lx + (ly >> 2)) / 3 | 0)]];
           r = (gd[0] * 104) >> 8;
@@ -962,9 +962,9 @@ export function draw(display, params) {
         g = 16;
         b = 18;
         if (x >= 2 && x <= 23) {
-          r += 34;
-          g += 42;
-          b += 46;
+          r += 24;
+          g += 30;
+          b += 32;
         } else if (x >= 28 && x <= 35) {
           r += (lobL * 40) >> 8;
           g += (lobL * 30) >> 8;
