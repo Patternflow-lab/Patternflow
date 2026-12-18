@@ -60,6 +60,12 @@ for (let q = 0; q <= HQ; q++) {
   const w = HQ - q;
   HALO[q] = Math.floor((256 * 48 * w * w) / ((48 + q) * HQ * HQ));
 }
+// sixteen times the square root of v/256, for v up to 256: an ellipse's half width at a row
+const SQ = new Int32Array(257);
+for (let v = 0, r = 0; v <= 256; v++) {
+  while ((r + 1) * (r + 1) <= v * 256) r++;
+  SQ[v] = r;
+}
 const TM = new Uint8Array(1024);
 for (let v = 0; v < 1024; v++) TM[v] = v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79) | 0);
 
@@ -88,10 +94,10 @@ function newState() {
     RK: I(), ST: new Uint8Array(NP), FL: I(), CT: I(), TO: I(), BT: I(), RT: I(), TG: new Uint8Array(NP),
     SP: I(), SV: I(), KP: I(), KV: I(), CU: I(), COAT: new Uint8Array(NP), HAIRC: new Uint8Array(NP), SKC: new Uint8Array(NP),
     WB: I(), LP: I(), AMP: I(), ORD: I(),
-    NBR: new Int16Array(NP * NB), nbc: 0,
+    NBR: new Int16Array(NP * NB), nbc: 0, HL: new Int32Array(NP),
     GX: new Int32Array(NG), GZ: new Int32Array(NG), GR: new Int32Array(NG), GS: new Int32Array(NG), gt: 300,
     mx: 0, mt: 0, lit: 0, amb: 0,
-    R: new Uint16Array(W * H), G: new Uint16Array(W * H), B: new Uint16Array(W * H),
+    R: new Uint16Array(W * H), G: new Uint16Array(W * H), B: new Uint16Array(W * H), OW: new Uint8Array(W * H), CTOP: new Int32Array(W),
   };
 }
 
@@ -178,14 +184,15 @@ function homes(s) {
 // the nearest candle holders within reach, refreshed a few people a tick
 const BD = new Int32Array(NB);
 function neighbours(s, count) {
-  const HX = s.HX, HZ = s.HZ, NBR = s.NBR, RK = s.RK, nh = s.nh;
+  const HX = s.HX, HZ = s.HZ, NBR = s.NBR, HL = s.HL, nh = s.nh;
   for (let c = 0; c < count; c++) {
     const i = s.nbc;
     s.nbc = s.nbc + 1 >= NP ? 0 : s.nbc + 1;
     let m = 0;
     const xi = HX[i], zi = HZ[i];
-    for (let j = 0; j < NP; j++) {
-      if (j === i || RK[j] >= nh) continue;
+    for (let h = 0; h < nh; h++) {
+      const j = HL[h];
+      if (j === i) continue;
       const dx = (HX[j] - xi) >> 4, dz = (HZ[j] - zi) >> 4;
       const d2 = dx * dx + dz * dz;
       if (d2 >= REACH2) continue;
@@ -205,6 +212,12 @@ function neighbours(s, count) {
   }
 }
 
+// who holds a candle, in the order they stand
+function holders(s) {
+  let m = 0;
+  for (let i = 0; i < NP; i++) if (s.RK[i] < s.nh) s.HL[m++] = i;
+}
+
 function snuff(s, i) {
   s.ST[i] = 0;
   s.FL[i] = 0;
@@ -217,7 +230,7 @@ function snuff(s, i) {
 function tick(s) {
   const nh = s.nh;
   homes(s);
-  neighbours(s, 24);
+  neighbours(s, 8);
   for (let i = 0; i < NP; i++) {
     s.PX[i] += (s.HX[i] - s.PX[i]) >> 5;
     s.PZ[i] += (s.HZ[i] - s.PZ[i]) >> 5;
@@ -378,6 +391,7 @@ export function update(dt, input, params) {
     }
     s.ni = ni;
     s.nh = HOLD[ni];
+    holders(s);
     homes(s);
     for (let i = 0; i < NP; i++) {
       s.PX[i] = s.HX[i];
@@ -395,6 +409,7 @@ export function update(dt, input, params) {
   if (ni !== s.ni) {
     s.ni = ni;
     s.nh = HOLD[ni];
+    holders(s);
     for (let i = 0; i < NP; i++) {
       if (s.RK[i] >= s.nh) {
         snuff(s, i);
@@ -412,10 +427,10 @@ export function update(dt, input, params) {
   }
 }
 
-// additive glow, centre and radius in 1/256 LED
-function glow(s, cx, cy, rad, amp, cr, cg, cb) {
+// additive glow, centre and radius in 1/256 LED, on whatever stands at depth rank a or farther
+function glow(s, cx, cy, rad, amp, cr, cg, cb, a) {
   if (amp <= 0 || rad < 64) return;
-  const R = s.R, G = s.G, B = s.B;
+  const R = s.R, G = s.G, B = s.B, OW = s.OW;
   const ri = (rad >> 8) + 1;
   let x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ri, y1 = (cy >> 8) + ri;
   if (x0 < 0) x0 = 0;
@@ -427,11 +442,12 @@ function glow(s, cx, cy, rad, amp, cr, cg, cb) {
   for (let y = y0; y <= y1; y++) {
     const dy = (y * 256 + 128 - cy) >> 4, dy2 = dy * dy;
     for (let x = x0; x <= x1; x++) {
+      const p = y * W + x;
+      if (OW[p] < a) continue;
       const dx = (x * 256 + 128 - cx) >> 4;
       const q = ((dx * dx + dy2) * ir) >> 10;
       if (q >= HQ) continue;
       const v = (HALO[q] * amp) >> 8;
-      const p = y * W + x;
       R[p] += (cr * v) >> 8;
       G[p] += (cg * v) >> 8;
       B[p] += (cb * v) >> 8;
@@ -455,7 +471,9 @@ function flamePos(s, i, out) {
 
 const FP = new Int32Array(2);
 
-function person(s, i) {
+// a person drawn nearest first, a column at a time. Each column keeps the top row taken so far, and
+// every coat runs down to the bottom of the frame, so what a farther person shows is the run above it
+function person(s, i, a) {
   const z = s.PZ[i];
   const k = ((F * 65536) / z) | 0; // LEDs per metre, in 1/256 LED
   const sw = sinF(s.SP[i]) >> 10;
@@ -463,15 +481,15 @@ function person(s, i) {
   const hy = H0 + (((F * 256) * (CAMH - 410)) / z | 0);
   const rx = (28 * k) >> 8, ry = (34 * k) >> 8;
   const sy = hy + ((70 * k) >> 8), shw = (60 * k) >> 8, shh = (36 * k) >> 8;
-  const bot = hy + ((300 * k) >> 8);
-  let x0 = (hx - shw) >> 8, x1 = (hx + shw) >> 8, y0 = (hy - ry) >> 8, y1 = bot >> 8;
+  let x0 = (hx - shw - 128 + 255) >> 8, x1 = (hx + shw - 128) >> 8;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
-  if (y0 < 0) y0 = 0;
-  if (y1 > H - 1) y1 = H - 1;
-  const R = s.R, G = s.G, B = s.B;
+  if (x0 > x1) return;
+  const R = s.R, G = s.G, B = s.B, OW = s.OW, CTOP = s.CTOP;
   const coat = COATS[s.COAT[i]], hair = HAIR[s.HAIRC[i]], skin = SKIN[s.SKC[i]];
-  const front = -s.FZ[i];
+  const face = -s.FZ[i] > 60;
+  const chin = hy - (ry >> 2); // a face shows below the hairline, a quarter of the way down from the head's middle
+  const foot = (hy + ((300 * k) >> 8) - 128) >> 8; // the last row the body reaches
   flamePos(s, i, FP);
   const fzw = FP[1];
   const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0), fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
@@ -479,51 +497,75 @@ function person(s, i) {
   // squared screen distance in sixteenths of an LED, scaled to 1/1024 m^2
   const k4 = k >> 4;
   const ik = ((1 << 20) / (k4 * k4 + 1)) | 0;
-  const irx = ((1 << 20) / ((rx >> 4) * (rx >> 4) + 1)) | 0, iry = ((1 << 20) / ((ry >> 4) * (ry >> 4) + 1)) | 0;
-  const isx = ((1 << 20) / ((shw >> 4) * (shw >> 4) + 1)) | 0, isy = ((1 << 20) / ((shh >> 4) * (shh >> 4) + 1)) | 0;
-  for (let y = y0; y <= y1; y++) {
-    const py = y * 256 + 128;
-    const dyh = (py - hy) >> 4, dys = (py - sy) >> 4, dyf = (py - fy) >> 4;
-    const eh = (dyh * dyh * iry) >> 12, es = (dys * dys * isy) >> 12;
-    for (let x = x0; x <= x1; x++) {
-      const dx = (x * 256 + 128 - hx) >> 4;
-      const mh = ((dx * dx * irx) >> 12) + eh;
-      let cov, cr, cg, cb, skinp = 0;
-      if (mh < 300) {
-        cov = mh < 220 ? 256 : ((300 - mh) * 256 / 80) | 0;
-        if (front > 60 && dyh * 4 > -(ry >> 4)) {
-          cr = skin[0]; cg = skin[1]; cb = skin[2]; skinp = 1;
-        } else {
-          cr = hair[0]; cg = hair[1]; cb = hair[2];
-        }
+  const irx = ((1 << 20) / ((rx >> 4) * (rx >> 4) + 1)) | 0, isx = ((1 << 20) / ((shw >> 4) * (shw >> 4) + 1)) | 0;
+  for (let x = x0; x <= x1; x++) {
+    const ct = CTOP[x];
+    if (ct === 0) continue;
+    const dx = (x * 256 + 128 - hx) >> 4;
+    const es = (dx * dx * isx) >> 12;
+    if (es >= 256) continue;
+    // the shoulder's top on this column, and the head's top and bottom if it reaches it
+    const st = (sy - ((shh * SQ[256 - es]) >> 8) - 128 + 255) >> 8;
+    let ht = st, hb = st - 1;
+    const eh = (dx * dx * irx) >> 12;
+    if (eh < 256) {
+      const half = (ry * SQ[256 - eh]) >> 8;
+      ht = (hy - half - 128 + 255) >> 8;
+      hb = (hy + half - 128) >> 8;
+      if (ht > st) ht = st;
+    }
+    let top = ht < 0 ? 0 : ht;
+    const end = ct - 1;
+    if (top > end) continue;
+    CTOP[x] = top;
+    const dxf = (x * 256 + 128 - fx) >> 4, dxf2 = dxf * dxf;
+    // three runs down the column: the head, the coat, and below where the body ends, a coat in the dark
+    let y = top;
+    for (let run = 0; run < 3; run++) {
+      let last, c, own;
+      if (run === 0) {
+        last = hb;
+        c = hair;
+        own = 10;
+      } else if (run === 1) {
+        last = foot;
+        c = coat;
+        own = 10;
       } else {
-        const ex = (dx * dx * isx) >> 12;
-        if (dys > 0 ? ex < 256 : ex + es < 256) {
-          cov = 256;
-          cr = coat[0]; cg = coat[1]; cb = coat[2];
-        } else if (dys <= 0 && ex + es < 330) {
-          cov = ((330 - ex - es) * 256 / 74) | 0;
-          cr = coat[0]; cg = coat[1]; cb = coat[2];
-        } else continue;
+        last = end;
+        c = null;
+        own = 0;
       }
-      const dxf = (x * 256 + 128 - fx) >> 4;
-      const q = ((dxf * dxf + dyf * dyf) * ik) >> 10;
-      const own = q < OQ ? (OWN[q] * amp) >> 8 : 0;
-      const l = (skinp ? own : own >> 2) + lp;
-      const r = (cr * l) >> 8, g = (cg * l) >> 8, b = (cb * l) >> 8;
-      const p = y * W + x;
-      if (cov === 256) {
-        R[p] = r; G[p] = g; B[p] = b;
-      } else {
-        R[p] += ((r - R[p]) * cov) >> 8;
-        G[p] += ((g - G[p]) * cov) >> 8;
-        B[p] += ((b - B[p]) * cov) >> 8;
+      if (last > end) last = end;
+      for (; y <= last; y++) {
+        const p = y * W + x;
+        OW[p] = a;
+        if (!c) {
+          R[p] = 0;
+          G[p] = 0;
+          B[p] = 0;
+          continue;
+        }
+        let cc = c, sh = own;
+        if (run === 0 && face && y * 256 + 128 > chin) {
+          cc = skin;
+          sh = 8;
+        }
+        let l = lp;
+        if (amp > 0) {
+          const dyf = (y * 256 + 128 - fy) >> 4;
+          const q = ((dxf2 + dyf * dyf) * ik) >> 10;
+          if (q < OQ) l += (OWN[q] * amp) >> sh;
+        }
+        R[p] = (cc[0] * l) >> 8;
+        G[p] = (cc[1] * l) >> 8;
+        B[p] = (cc[2] * l) >> 8;
       }
     }
   }
 }
 
-function flame(s, i) {
+function flame(s, i, a) {
   const amp = s.AMP[i];
   if (amp <= 0) return;
   flamePos(s, i, FP);
@@ -532,29 +574,18 @@ function flame(s, i) {
   const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0) + ((s.WB[i] * k) >> 15);
   const fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
   const cupped = s.CU[i] < (((s.cv + 256) * 3) >> 3);
-  glow(s, fx, fy, (64 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50);
+  glow(s, fx, fy, (64 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50, a);
   let cr = (10 * k) >> 8;
   if (cr < 200) cr = 200;
-  if (cupped) glow(s, fx, fy + (cr >> 1), cr * 2, amp, 255, 80, 40);
-  else glow(s, fx, fy - (cr >> 1), cr, amp * 8, 255, 220, 150);
+  if (cupped) glow(s, fx, fy + (cr >> 1), cr * 2, amp, 255, 80, 40, a);
+  else glow(s, fx, fy - (cr >> 1), cr, amp * 8, 255, 220, 150, a);
 }
 
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const R = s.R, G = s.G, B = s.B, ORD = s.ORD;
-  // the hall: a dark floor and a far wall that warms as candles burn
+  const R = s.R, G = s.G, B = s.B, OW = s.OW, ORD = s.ORD, CTOP = s.CTOP;
   const amb = s.amb >> 8;
-  for (let y = 0; y < H; y++) {
-    const t = y < 8 ? 10 + y * 3 : 42 - (y >> 2);
-    const v = (t * amb) >> 8;
-    for (let x = 0; x < W; x++) {
-      const p = y * W + x;
-      R[p] = 6 + v;
-      G[p] = 4 + ((v * 150) >> 8);
-      B[p] = 4 + ((v * 80) >> 8);
-    }
-  }
   // flicker, and what each person gets from the flames beside them
   for (let i = 0; i < NP; i++) s.AMP[i] = (s.FL[i] * (232 + (sinF(s.KP[i]) >> 10))) >> 8;
   if (s.mt > 0) s.AMP[s.mx] = s.mt > 40 ? (50 - s.mt) * 40 : 140 + s.mt;
@@ -570,25 +601,35 @@ export function draw(display, params) {
     }
     s.LP[i] = l;
   }
-  // far to near
+  // near to far, then each flame on what it is not hidden behind; a flame held away from the camera hides behind its own holder
   for (let a = 1; a < NP; a++) {
     const v = ORD[a], zv = s.PZ[v];
     let b = a - 1;
-    while (b >= 0 && s.PZ[ORD[b]] < zv) {
+    while (b >= 0 && s.PZ[ORD[b]] > zv) {
       ORD[b + 1] = ORD[b];
       b--;
     }
     ORD[b + 1] = v;
   }
+  for (let x = 0; x < W; x++) CTOP[x] = H;
+  for (let a = 0; a < NP; a++) person(s, ORD[a], a);
+  // the hall above them: a dark floor and a far wall that warms as candles burn
+  for (let y = 0; y < H; y++) {
+    const t = y < 8 ? 10 + y * 3 : 42 - (y >> 2);
+    const v = (t * amb) >> 8;
+    const r = 6 + v, g = 4 + ((v * 150) >> 8), b = 4 + ((v * 80) >> 8);
+    for (let x = 0; x < W; x++) {
+      if (y >= CTOP[x]) continue;
+      const p = y * W + x;
+      R[p] = r;
+      G[p] = g;
+      B[p] = b;
+      OW[p] = 255;
+    }
+  }
   for (let a = 0; a < NP; a++) {
     const i = ORD[a];
-    if (s.FZ[i] > 0) {
-      flame(s, i);
-      person(s, i);
-    } else {
-      person(s, i);
-      flame(s, i);
-    }
+    flame(s, i, s.FZ[i] > 0 ? a + 1 : a);
   }
   for (let p = 0; p < W * H; p++) {
     const r = R[p], g = G[p], b = B[p];

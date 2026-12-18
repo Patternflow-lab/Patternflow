@@ -57,11 +57,13 @@ static int16_t SN[4096];
 static int16_t LF[REACH2 + 1];
 static int16_t OWN[OQ + 1];
 static uint16_t HALO[HQ + 1];
+static int16_t SQ[257];
 static uint8_t TM[1024];
 
 static uint16_t* R = nullptr;  // the frame's red, from PFMem
 static uint16_t* G = nullptr;  // green, from PFMem
 static uint16_t* B = nullptr;  // blue, from PFMem
+static uint8_t* OW = nullptr;  // the depth rank of whoever stands at each LED, 255 for the hall, from PFMem
 
 static int init = 0;
 static int32_t accu = 0;
@@ -74,11 +76,13 @@ static uint8_t RK[NP], ST[NP], TG[NP], CU[NP], COAT[NP], HAIRC[NP], SKC[NP], ORD
 static int16_t FL[NP], CT[NP], TO[NP], BT[NP], RT[NP], SV[NP], KV[NP], WB[NP], LP[NP], AMP[NP];
 static uint16_t SP[NP], KP[NP];
 static int16_t NBR[NP * NB];
+static uint8_t HL[NP];
 static int32_t nbc = 0;
 static int32_t GX[NG], GZ[NG], GR[NG], GS[NG], gt = 300;
 static int32_t mx = 0, mt = 0, lit = 0, amb = 0;
 static int32_t BD[NB];
 static int32_t FP0 = 0, FP1 = 0;
+static int32_t CTOP[W];
 
 static inline uint32_t rnd32() { return esp_random(); }
 
@@ -107,6 +111,10 @@ static void tables() {
   for (int32_t q = 0; q <= HQ; q++) {
     const int64_t w = HQ - q;
     HALO[q] = (uint16_t)((256LL * 48 * w * w) / ((int64_t)(48 + q) * HQ * HQ));
+  }
+  for (int32_t v = 0, r = 0; v <= 256; v++) {
+    while ((r + 1) * (r + 1) <= v * 256) r++;
+    SQ[v] = (int16_t)r;
   }
   for (int32_t v = 0; v < 1024; v++) TM[v] = (uint8_t)(v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79)));
 }
@@ -196,8 +204,9 @@ static void neighbours(int32_t count) {
     int32_t m = 0;
     const int32_t xi = HX[i], zi = HZ[i];
     int16_t* nb = &NBR[i * NB];
-    for (int32_t j = 0; j < NP; j++) {
-      if (j == i || RK[j] >= nh) continue;
+    for (int32_t h = 0; h < nh; h++) {
+      const int32_t j = HL[h];
+      if (j == i) continue;
       const int32_t dx = (HX[j] - xi) >> 4, dz = (HZ[j] - zi) >> 4;
       const int32_t d2 = dx * dx + dz * dz;
       if (d2 >= REACH2) continue;
@@ -220,6 +229,13 @@ static void neighbours(int32_t count) {
   }
 }
 
+// who holds a candle, in the order they stand
+static void holders() {
+  int32_t m = 0;
+  for (int i = 0; i < NP; i++)
+    if (RK[i] < nh) HL[m++] = (uint8_t)i;
+}
+
 static void snuff(int32_t i) {
   ST[i] = 0;
   FL[i] = 0;
@@ -231,7 +247,7 @@ static void snuff(int32_t i) {
 
 static void tick() {
   homes();
-  neighbours(24);
+  neighbours(8);
   for (int i = 0; i < NP; i++) {
     PX[i] = (int16_t)(PX[i] + ((HX[i] - PX[i]) >> 5));
     PZ[i] = (int16_t)(PZ[i] + ((HZ[i] - PZ[i]) >> 5));
@@ -353,6 +369,7 @@ static void tick() {
 
 void setup() {
   tables();
+  if (!OW) OW = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!R) R = (uint16_t*)PFMem::alloc((size_t)W * H * sizeof(uint16_t));
   if (!G) G = (uint16_t*)PFMem::alloc((size_t)W * H * sizeof(uint16_t));
   if (!B) B = (uint16_t*)PFMem::alloc((size_t)W * H * sizeof(uint16_t));
@@ -368,7 +385,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &tapersK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &draftK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &cupK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!R || !G || !B) return;
+  if (!R || !G || !B || !OW) return;
   gv = knob256(gatherK, -256, 256);
   int32_t nk = (knob256(tapersK, 0, 1024) + 128) >> 8;
   if (nk > 4) nk = 4;
@@ -401,6 +418,7 @@ void update(float dt, const InputFrame& input) {
     }
     ni = nk;
     nh = HOLD[nk];
+    holders();
     homes();
     for (int i = 0; i < NP; i++) {
       PX[i] = HX[i];
@@ -418,6 +436,7 @@ void update(float dt, const InputFrame& input) {
   if (nk != ni) {
     ni = nk;
     nh = HOLD[nk];
+    holders();
     for (int32_t i = 0; i < NP; i++) {
       if (RK[i] >= nh) {
         snuff(i);
@@ -436,8 +455,8 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// additive glow, centre and radius in 1/256 LED
-static void glow(int32_t cx, int32_t cy, int32_t rad, int32_t amp, int32_t cr, int32_t cg, int32_t cb) {
+// additive glow, centre and radius in 1/256 LED, on whatever stands at depth rank a or farther
+static void glow(int32_t cx, int32_t cy, int32_t rad, int32_t amp, int32_t cr, int32_t cg, int32_t cb, int32_t a) {
   if (amp <= 0 || rad < 64) return;
   const int32_t ri = (rad >> 8) + 1;
   int32_t x0 = (cx >> 8) - ri, x1 = (cx >> 8) + ri, y0 = (cy >> 8) - ri, y1 = (cy >> 8) + ri;
@@ -450,11 +469,12 @@ static void glow(int32_t cx, int32_t cy, int32_t rad, int32_t amp, int32_t cr, i
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = (y * 256 + 128 - cy) >> 4, dy2 = dy * dy;
     for (int32_t x = x0; x <= x1; x++) {
+      const int32_t p = y * W + x;
+      if (OW[p] < a) continue;
       const int32_t dx = (x * 256 + 128 - cx) >> 4;
       const int32_t q = ((dx * dx + dy2) * ir) >> 10;
       if (q >= HQ) continue;
       const int32_t v = (HALO[q] * amp) >> 8;
-      const int32_t p = y * W + x;
       R[p] = (uint16_t)(R[p] + ((cr * v) >> 8));
       G[p] = (uint16_t)(G[p] + ((cg * v) >> 8));
       B[p] = (uint16_t)(B[p] + ((cb * v) >> 8));
@@ -476,7 +496,9 @@ static void flamePos(int32_t i) {
   FP1 = fz;
 }
 
-static void person(int32_t i) {
+// a person drawn nearest first, a column at a time. Each column keeps the top row taken so far, and
+// every coat runs down to the bottom of the frame, so what a farther person shows is the run above it
+static void person(int32_t i, int32_t a) {
   const int32_t z = PZ[i];
   const int32_t k = (F * 65536) / z;
   const int32_t sw = sinF(SP[i]) >> 10;
@@ -484,77 +506,93 @@ static void person(int32_t i) {
   const int32_t hy = H0 + ((F * 256) * (CAMH - 410)) / z;
   const int32_t rx = (28 * k) >> 8, ry = (34 * k) >> 8;
   const int32_t sy = hy + ((70 * k) >> 8), shw = (60 * k) >> 8, shh = (36 * k) >> 8;
-  const int32_t bot = hy + ((300 * k) >> 8);
-  int32_t x0 = (hx - shw) >> 8, x1 = (hx + shw) >> 8, y0 = (hy - ry) >> 8, y1 = bot >> 8;
+  int32_t x0 = (hx - shw - 128 + 255) >> 8, x1 = (hx + shw - 128) >> 8;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
-  if (y0 < 0) y0 = 0;
-  if (y1 > H - 1) y1 = H - 1;
+  if (x0 > x1) return;
   const uint8_t* coat = COATS[COAT[i]];
   const uint8_t* hair = HAIR[HAIRC[i]];
   const uint8_t* skin = SKIN[SKC[i]];
-  const int32_t front = -FZ[i];
+  const bool face = -FZ[i] > 60;
+  const int32_t chin = hy - (ry >> 2);
+  const int32_t foot = (hy + ((300 * k) >> 8) - 128) >> 8;
   flamePos(i);
   const int32_t fzw = FP1;
   const int32_t fx = 8192 + ((F * 256) * FP0) / fzw, fy = H0 + ((F * 256) * (CAMH - 358)) / fzw;
   const int32_t amp = AMP[i], lp = LP[i];
   const int32_t k4 = k >> 4;
   const int32_t ik = (1 << 20) / (k4 * k4 + 1);
-  const int32_t irx = (1 << 20) / ((rx >> 4) * (rx >> 4) + 1), iry = (1 << 20) / ((ry >> 4) * (ry >> 4) + 1);
-  const int32_t isx = (1 << 20) / ((shw >> 4) * (shw >> 4) + 1), isy = (1 << 20) / ((shh >> 4) * (shh >> 4) + 1);
-  for (int32_t y = y0; y <= y1; y++) {
-    const int32_t py = y * 256 + 128;
-    const int32_t dyh = (py - hy) >> 4, dys = (py - sy) >> 4, dyf = (py - fy) >> 4;
-    const int32_t eh = (dyh * dyh * iry) >> 12, es = (dys * dys * isy) >> 12;
-    for (int32_t x = x0; x <= x1; x++) {
-      const int32_t dx = (x * 256 + 128 - hx) >> 4;
-      const int32_t mh = ((dx * dx * irx) >> 12) + eh;
-      int32_t cov, cr, cg, cb, skinp = 0;
-      if (mh < 300) {
-        cov = mh < 220 ? 256 : ((300 - mh) * 256) / 80;
-        if (front > 60 && dyh * 4 > -(ry >> 4)) {
-          cr = skin[0];
-          cg = skin[1];
-          cb = skin[2];
-          skinp = 1;
-        } else {
-          cr = hair[0];
-          cg = hair[1];
-          cb = hair[2];
-        }
+  const int32_t irx = (1 << 20) / ((rx >> 4) * (rx >> 4) + 1), isx = (1 << 20) / ((shw >> 4) * (shw >> 4) + 1);
+  for (int32_t x = x0; x <= x1; x++) {
+    const int32_t ct = CTOP[x];
+    if (ct == 0) continue;
+    const int32_t dx = (x * 256 + 128 - hx) >> 4;
+    const int32_t es = (dx * dx * isx) >> 12;
+    if (es >= 256) continue;
+    // the shoulder's top on this column, and the head's top and bottom if it reaches it
+    const int32_t st = (sy - ((shh * SQ[256 - es]) >> 8) - 128 + 255) >> 8;
+    int32_t ht = st, hb = st - 1;
+    const int32_t eh = (dx * dx * irx) >> 12;
+    if (eh < 256) {
+      const int32_t half = (ry * SQ[256 - eh]) >> 8;
+      ht = (hy - half - 128 + 255) >> 8;
+      hb = (hy + half - 128) >> 8;
+      if (ht > st) ht = st;
+    }
+    const int32_t top = ht < 0 ? 0 : ht;
+    const int32_t end = ct - 1;
+    if (top > end) continue;
+    CTOP[x] = top;
+    const int32_t dxf = (x * 256 + 128 - fx) >> 4, dxf2 = dxf * dxf;
+    // three runs down the column: the head, the coat, and below where the body ends, a coat in the dark
+    int32_t y = top;
+    for (int run = 0; run < 3; run++) {
+      int32_t last, own;
+      const uint8_t* c;
+      if (run == 0) {
+        last = hb;
+        c = hair;
+        own = 10;
+      } else if (run == 1) {
+        last = foot;
+        c = coat;
+        own = 10;
       } else {
-        const int32_t ex = (dx * dx * isx) >> 12;
-        if (dys > 0 ? ex < 256 : ex + es < 256) {
-          cov = 256;
-        } else if (dys <= 0 && ex + es < 330) {
-          cov = ((330 - ex - es) * 256) / 74;
-        } else {
+        last = end;
+        c = nullptr;
+        own = 0;
+      }
+      if (last > end) last = end;
+      for (; y <= last; y++) {
+        const int32_t p = y * W + x;
+        OW[p] = (uint8_t)a;
+        if (!c) {
+          R[p] = 0;
+          G[p] = 0;
+          B[p] = 0;
           continue;
         }
-        cr = coat[0];
-        cg = coat[1];
-        cb = coat[2];
-      }
-      const int32_t dxf = (x * 256 + 128 - fx) >> 4;
-      const int32_t q = ((dxf * dxf + dyf * dyf) * ik) >> 10;
-      const int32_t own = q < OQ ? (OWN[q] * amp) >> 8 : 0;
-      const int32_t l = (skinp ? own : own >> 2) + lp;
-      const int32_t r = (cr * l) >> 8, g = (cg * l) >> 8, b = (cb * l) >> 8;
-      const int32_t p = y * W + x;
-      if (cov == 256) {
-        R[p] = (uint16_t)r;
-        G[p] = (uint16_t)g;
-        B[p] = (uint16_t)b;
-      } else {
-        R[p] = (uint16_t)(R[p] + (((r - R[p]) * cov) >> 8));
-        G[p] = (uint16_t)(G[p] + (((g - G[p]) * cov) >> 8));
-        B[p] = (uint16_t)(B[p] + (((b - B[p]) * cov) >> 8));
+        const uint8_t* cc = c;
+        int32_t sh = own;
+        if (run == 0 && face && y * 256 + 128 > chin) {
+          cc = skin;
+          sh = 8;
+        }
+        int32_t l = lp;
+        if (amp > 0) {
+          const int32_t dyf = (y * 256 + 128 - fy) >> 4;
+          const int32_t q = ((dxf2 + dyf * dyf) * ik) >> 10;
+          if (q < OQ) l += (OWN[q] * amp) >> sh;
+        }
+        R[p] = (uint16_t)((cc[0] * l) >> 8);
+        G[p] = (uint16_t)((cc[1] * l) >> 8);
+        B[p] = (uint16_t)((cc[2] * l) >> 8);
       }
     }
   }
 }
 
-static void flame(int32_t i) {
+static void flame(int32_t i, int32_t a) {
   const int32_t amp = AMP[i];
   if (amp <= 0) return;
   flamePos(i);
@@ -563,36 +601,24 @@ static void flame(int32_t i) {
   const int32_t fx = 8192 + ((F * 256) * FP0) / fzw + ((WB[i] * k) >> 15);
   const int32_t fy = H0 + ((F * 256) * (CAMH - 358)) / fzw;
   const bool cupped = CU[i] < (((cv + 256) * 3) >> 3);
-  glow(fx, fy, (64 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50);
+  glow(fx, fy, (64 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50, a);
   int32_t cr = (10 * k) >> 8;
   if (cr < 200) cr = 200;
   if (cupped)
-    glow(fx, fy + (cr >> 1), cr * 2, amp, 255, 80, 40);
+    glow(fx, fy + (cr >> 1), cr * 2, amp, 255, 80, 40, a);
   else
-    glow(fx, fy - (cr >> 1), cr, amp * 8, 255, 220, 150);
+    glow(fx, fy - (cr >> 1), cr, amp * 8, 255, 220, 150, a);
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!init || !R || !G || !B) {
+  if (!init || !R || !G || !B || !OW) {
     for (int y = 0; y < FRAME_H; y++)
       for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
     PFCanvas::present();
     return;
   }
-  // the hall: a dark floor and a far wall that warms as candles burn
   const int32_t am = amb >> 8;
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t t = y < 8 ? 10 + y * 3 : 42 - (y >> 2);
-    const int32_t v = (t * am) >> 8;
-    const uint16_t r0 = (uint16_t)(6 + v), g0 = (uint16_t)(4 + ((v * 150) >> 8)), b0 = (uint16_t)(4 + ((v * 80) >> 8));
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t p = y * W + x;
-      R[p] = r0;
-      G[p] = g0;
-      B[p] = b0;
-    }
-  }
   // flicker, and what each person gets from the flames beside them
   for (int i = 0; i < NP; i++) AMP[i] = (int16_t)((FL[i] * (232 + (sinF(KP[i]) >> 10))) >> 8);
   if (mt > 0) AMP[mx] = (int16_t)(mt > 40 ? (50 - mt) * 40 : 140 + mt);
@@ -609,26 +635,36 @@ void draw() {
     }
     LP[i] = (int16_t)l;
   }
-  // far to near
+  // near to far, then each flame on what it is not hidden behind; a flame held away from the camera hides behind its own holder
   for (int32_t a = 1; a < NP; a++) {
     const uint8_t v = ORD[a];
     const int32_t zv = PZ[v];
     int32_t b = a - 1;
-    while (b >= 0 && PZ[ORD[b]] < zv) {
+    while (b >= 0 && PZ[ORD[b]] > zv) {
       ORD[b + 1] = ORD[b];
       b--;
     }
     ORD[b + 1] = v;
   }
+  for (int x = 0; x < W; x++) CTOP[x] = H;
+  for (int32_t a = 0; a < NP; a++) person(ORD[a], a);
+  // the hall above them: a dark floor and a far wall that warms as candles burn
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t t = y < 8 ? 10 + y * 3 : 42 - (y >> 2);
+    const int32_t v = (t * am) >> 8;
+    const uint16_t r0 = (uint16_t)(6 + v), g0 = (uint16_t)(4 + ((v * 150) >> 8)), b0 = (uint16_t)(4 + ((v * 80) >> 8));
+    for (int32_t x = 0; x < W; x++) {
+      if (y >= CTOP[x]) continue;
+      const int32_t p = y * W + x;
+      R[p] = r0;
+      G[p] = g0;
+      B[p] = b0;
+      OW[p] = 255;
+    }
+  }
   for (int32_t a = 0; a < NP; a++) {
     const int32_t i = ORD[a];
-    if (FZ[i] > 0) {
-      flame(i);
-      person(i);
-    } else {
-      person(i);
-      flame(i);
-    }
+    flame(i, FZ[i] > 0 ? a + 1 : a);
   }
   for (int32_t y = 0; y < H; y++) {
     for (int32_t x = 0; x < W; x++) {
