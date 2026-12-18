@@ -515,6 +515,8 @@ export function update(dt, input, params) {
 const LAX = new Int32Array(KM), LAY = new Int32Array(KM), LDX = new Int32Array(KM), LDY = new Int32Array(KM);
 const LL2 = new Int32Array(KM), LIL = new Int32Array(KM);
 const LX0 = new Int32Array(KM), LX1 = new Int32Array(KM), LY0 = new Int32Array(KM), LY1 = new Int32Array(KM);
+// the LEDs of a drum's box that washing already covers this frame
+const MASK = new Uint8Array(BW * BH);
 function cloth(s, d, t, wet) {
   const FB = s.FB, RR = s.RR, LIT = s.LIT;
   const cy = CYS[d];
@@ -573,6 +575,7 @@ function cloth(s, d, t, wet) {
     if (xb > s.XE[by0]) xb = s.XE[by0];
     for (let x = xa; x <= xb; x++) {
       const bi = by0 * BW + x;
+      if (MASK[bi]) continue;
       let e2 = w2, along = 0, across = 0;
       const cx = x * 16 + 8;
       for (let m = 0; m + 1 < k; m++) {
@@ -611,6 +614,7 @@ function cloth(s, d, t, wet) {
           b = sb;
         }
       }
+      MASK[bi] = 1;
       sh = (sh * LIT[bi]) >> 8;
       const i = (y * W + x) * 3;
       const rr = (r * sh) >> 8, gg = (g * sh) >> 8, bb = (b * sh) >> 8;
@@ -647,9 +651,11 @@ export function draw(display, params) {
         FB[i + 2] = v;
       }
     }
-    // the washing: what lies on the wall first, what falls in front
-    for (let pass = 0; pass < 2; pass++) {
-      for (let j = 0; j < s.NA[d]; j++) {
+    // the washing from the front back, what falls before what lies on the
+    // wall, so each LED is shaded once
+    MASK.fill(0);
+    for (let pass = 1; pass >= 0; pass--) {
+      for (let j = s.NA[d] - 1; j >= 0; j--) {
         const t = d * GM + j, k = s.TK[t];
         let on = 0;
         for (let m = 0; m < k; m++) on |= s.NC[t * KM + m];

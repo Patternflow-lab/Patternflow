@@ -109,6 +109,7 @@ static int32_t A[ND], OMG[ND], DIR[ND], RT[ND], PZ[ND], SPD[ND], NA[ND];
 static int32_t LAX[KM], LAY[KM], LDX[KM], LDY[KM], LL2[KM], LIL[KM];
 static int32_t LX0[KM], LX1[KM], LY0[KM], LY1[KM];
 static int32_t XS[BH], XE[BH];
+static uint8_t MASK[BW * BH]; // the LEDs of a drum's box that washing already covers this frame
 static int16_t GLI[256];
 static uint8_t GLV[256];
 static int32_t GLN = 0;
@@ -628,6 +629,7 @@ static void cloth(int d, int t, int32_t wet) {
     if (xb > XE[by0]) xb = XE[by0];
     for (int32_t x = xa; x <= xb; x++) {
       const int bi = by0 * BW + x;
+      if (MASK[bi]) continue;
       int32_t e2 = w2, along = 0, across = 0;
       const int32_t cx = x * 16 + 8;
       for (int m = 0; m + 1 < k; m++) {
@@ -668,6 +670,7 @@ static void cloth(int d, int t, int32_t wet) {
           b = sb;
         }
       }
+      MASK[bi] = 1;
       sh = (sh * LIT[bi]) >> 8;
       const int i = (y * W + x) * 3;
       const int32_t rr = (r * sh) >> 8, gg = (g * sh) >> 8, bb = (b * sh) >> 8;
@@ -709,8 +712,10 @@ void draw() {
         FB[i + 2] = (uint8_t)v;
       }
     }
-    for (int pass = 0; pass < 2; pass++) {
-      for (int j = 0; j < NA[d]; j++) {
+    // the washing from the front back, so each LED is shaded once
+    for (int w = 0; w < BW * BH; w++) MASK[w] = 0;
+    for (int pass = 1; pass >= 0; pass--) {
+      for (int j = NA[d] - 1; j >= 0; j--) {
         const int t = d * GM + j;
         const int32_t k = TK[t];
         int32_t on = 0;
