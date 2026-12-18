@@ -680,7 +680,8 @@ export function draw(display, params) {
       const q = dx * dx + dz * dz;
       if (q < REACH2) l += (LF[q] * s.AMP[j]) >> 8;
     }
-    s.LP[i] = LK[l > 1023 ? 1023 : l];
+    // and your own candle fills the front of you, so a lit figure stands out from the unlit ones whole
+    s.LP[i] = LK[l > 1023 ? 1023 : l] + (s.AMP[i] > 0 ? s.AMP[i] >> 2 : 0);
   }
   // near to far, then each flame on what it is not hidden behind; a flame held away from the camera hides behind its own holder
   for (let a = 1; a < NP; a++) {

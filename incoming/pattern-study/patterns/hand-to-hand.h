@@ -728,7 +728,8 @@ void draw() {
       const int32_t q = dx * dx + dz * dz;
       if (q < REACH2) l += (LF[q] * AMP[j]) >> 8;
     }
-    LP[i] = LK[l > 1023 ? 1023 : l];
+    // and your own candle fills the front of you, so a lit figure stands out from the unlit ones whole
+    LP[i] = (int16_t)(LK[l > 1023 ? 1023 : l] + (AMP[i] > 0 ? AMP[i] >> 2 : 0));
   }
   // near to far, then each flame on what it is not hidden behind; a flame held away from the camera hides behind its own holder
   for (int32_t a = 1; a < NP; a++) {
