@@ -186,7 +186,7 @@ function layout(s) {
     s.BX[i] = n === 1 ? 32 << 8 : (6 << 8) + idiv(52 * 256 * i, n - 1);
     const h = hash(i * 31 + n);
     const odd = i & 1;
-    const tidy = odd ? 54 : 40;
+    const tidy = odd ? 62 : 48;
     const mixed = odd ? 38 + (h % 11) : 15 + ((h >>> 8) % 12);
     const wild = odd ? 30 + ((h >>> 4) % 26) : 6 + ((h >>> 12) % 18);
     let t;
@@ -232,7 +232,7 @@ function crash(s, i) {
     s.sh = (s.sh + 1) % NS;
     q.on = 1;
     q.mv = 1;
-    q.x = p.fx + ((rndi(s, 7) - 3) << 8);
+    q.x = p.fx + (rndi(s, 7) - 3) * 256;
     q.y = p.ly - (rndi(s, 3) << 8);
     q.vx = rndi(s, 420) - 210;
     q.vy = -(30 + rndi(s, 100));
@@ -586,7 +586,7 @@ function plate(s, cx, cy, R, th, ph, ang, om) {
   const d = ((-st * CE) >> 14) - ((((ct * sp) >> 14) * SE) >> 14);
   let det = (a * d - b * c) >> 14;
   if (det > -500 && det < 500) det = det < 0 ? -500 : 500;
-  const ia = idiv(d << 10, det), ib = idiv(-b << 10, det), ic = idiv(-c << 10, det), id = idiv(a << 10, det);
+  const ia = idiv(d * 1024, det), ib = idiv(-b * 1024, det), ic = idiv(-c * 1024, det), id = idiv(a * 1024, det);
   const nY = ct, nZ = (st * sp) >> 14;
   const facing = (nY * SE + nZ * CE) >> 14;
   const nL = (nY * 9830 + nZ * 13107) >> 14;
@@ -711,7 +711,7 @@ function shards(s) {
 
 // the performer seen from behind: a top hat, the back of the head, a tailcoat, two arms, white gloves
 const ROW = new Int32Array(W);
-const ARM = new Int32Array(10);
+const ARM = new Int32Array(12);
 function performer(s) {
   const bx = s.px;
   const run = s.pm === 0 && (s.pvx > 20 || s.pvx < -20);
@@ -743,11 +743,12 @@ function performer(s) {
     const vx = ((k ? rx : lx) - ax) >> 4, vy = ((k ? ry : ly) - ay) >> 4;
     let l2 = vx * vx + vy * vy;
     if (l2 < 1) l2 = 1;
-    ARM[k * 5] = ax;
-    ARM[k * 5 + 1] = ay;
-    ARM[k * 5 + 2] = vx;
-    ARM[k * 5 + 3] = vy;
-    ARM[k * 5 + 4] = idiv(1 << 24, l2);
+    ARM[k * 6] = ax;
+    ARM[k * 6 + 1] = ay;
+    ARM[k * 6 + 2] = vx;
+    ARM[k * 6 + 3] = vy;
+    ARM[k * 6 + 4] = idiv(1 << 24, l2);
+    ARM[k * 6 + 5] = l2;
   }
   const xa = (bx >> 8) - 13, xb = (bx >> 8) + 13;
   for (let x = 0; x < W; x++) ROW[x] = 0;
@@ -777,11 +778,10 @@ function performer(s) {
       }
       if (!part) {
         for (let k = 0; k < 2; k++) {
-          const wx = (px - ARM[k * 5]) >> 4, wy = (py - ARM[k * 5 + 1]) >> 4;
-          const vx = ARM[k * 5 + 2], vy = ARM[k * 5 + 3];
-          let t = ((wx * vx + wy * vy) * ARM[k * 5 + 4]) >> 16;
-          if (t < 0) t = 0;
-          if (t > 256) t = 256;
+          const wx = (px - ARM[k * 6]) >> 4, wy = (py - ARM[k * 6 + 1]) >> 4;
+          const vx = ARM[k * 6 + 2], vy = ARM[k * 6 + 3];
+          const dot = wx * vx + wy * vy;
+          const t = dot <= 0 ? 0 : dot >= ARM[k * 6 + 5] ? 256 : (dot * ARM[k * 6 + 4]) >> 16;
           const qx = wx - ((vx * t) >> 8), qy = wy - ((vy * t) >> 8);
           if (qx * qx + qy * qy < 620) {
             part = 1;
