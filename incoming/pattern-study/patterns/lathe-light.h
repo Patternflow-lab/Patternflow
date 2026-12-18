@@ -57,7 +57,7 @@ constexpr int32_t TINT[NCY][3] = {
 };
 constexpr int32_t KSP[NCY] = {460, 870, 6468, 1841, 719, 760};
 constexpr int32_t KDA[NCY] = {546, 874, 5461, 1820, 1092, 800};
-constexpr int32_t KPR[NCY] = {500, 900, 0, 1200, 700, 850};
+constexpr int32_t KPR[NCY] = {1500, 2700, 0, 3600, 2100, 2550};
 constexpr int32_t KRD[NCY] = {137, 364, 2731, 910, 546, 328};
 constexpr int32_t KRE[NCY] = {150, 256, 90, 280, 230, 240};
 
@@ -349,7 +349,7 @@ static void hit(int c, int32_t str) {
     c %= ncy;
   }
   const int32_t g = at3(K_GAIN, ev);
-  const int32_t imp = (((((420 * str) >> 8) * KRE[c]) >> 8) * g) >> 8;
+  const int32_t imp = (((((980 * str) >> 8) * KRE[c]) >> 8) * g) >> 8;
   const int32_t b = BETA[c] + rndi(4096) - 2048;
   VX[c] -= (imp * cosQ(b)) >> 14;
   VY[c] -= (imp * sinQ(b)) >> 14;
@@ -700,7 +700,7 @@ void draw() {
   }
   for (int c = 0; c < n; c++) {
     const int32_t rg8 = RG[c] >> 8;
-    const int32_t sh = (rg8 * 500) >> 8;
+    const int32_t sh = (rg8 * 1100) >> 8;
     const int32_t tx = TX[c] + ((sh * sinQ(P1[c])) >> 14), ty = TY[c] + ((sh * sinQ(P2[c])) >> 14);
     ETX[c] = tx;
     ETY[c] = ty;
@@ -815,6 +815,7 @@ void draw() {
       int32_t r = 0, g = 0, b = 0;
       for (int l = 0; l < NL; l++) {
         const int32_t ex = sx - SX[l], ey = sy - SY[l];
+        if (ex > 2731 || ex < -2731 || ey > 2731 || ey < -2731) continue;
         const int32_t idx = (((ex * ex + ey * ey) >> 14) * 9) >> 4;
         if (idx >= 256) continue;
         const int32_t e = EXPT[idx];

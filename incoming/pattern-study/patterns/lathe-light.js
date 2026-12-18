@@ -36,7 +36,7 @@ const TINT = [
 // rocking on the stand: spring, damping and the wobble's turn, of 65536 a tick; how long the ring lasts; how far a hit throws it
 const KSP = [460, 870, 6468, 1841, 719, 760];
 const KDA = [546, 874, 5461, 1820, 1092, 800];
-const KPR = [500, 900, 0, 1200, 700, 850];
+const KPR = [1500, 2700, 0, 3600, 2100, 2550];
 const KRD = [137, 364, 2731, 910, 546, 328];
 const KRE = [150, 256, 90, 280, 230, 240];
 
@@ -304,7 +304,7 @@ function hit(s, c, str) {
     c %= s.n;
   }
   const g = at3(K_GAIN, s.ev);
-  const imp = (((420 * str) >> 8) * KRE[c] >> 8) * g >> 8;
+  const imp = (((980 * str) >> 8) * KRE[c] >> 8) * g >> 8;
   const b = s.BETA[c] + rndi(s, 4096) - 2048;
   s.VX[c] -= (imp * cosQ(b)) >> 14;
   s.VY[c] -= (imp * sinQ(b)) >> 14;
@@ -652,7 +652,7 @@ export function draw(display, params) {
   // each cymbal's tables
   for (let c = 0; c < n; c++) {
     const rg8 = s.RG[c] >> 8;
-    const sh = (rg8 * 500) >> 8;
+    const sh = (rg8 * 1100) >> 8;
     const tx = s.TX[c] + ((sh * sinQ(s.P1[c])) >> 14), ty = s.TY[c] + ((sh * sinQ(s.P2[c])) >> 14);
     ETX[c] = tx;
     ETY[c] = ty;
@@ -821,6 +821,7 @@ export function draw(display, params) {
       let r = 0, g = 0, b = 0;
       for (let l = 0; l < NL; l++) {
         const ex = sx - SX[l], ey = sy - SY[l];
+        if (ex > 2731 || ex < -2731 || ey > 2731 || ey < -2731) continue; // too far off to glint
         const idx = ((ex * ex + ey * ey) >> 14) * 9 >> 4;
         if (idx >= 256) continue;
         const e = EXPT[idx];
