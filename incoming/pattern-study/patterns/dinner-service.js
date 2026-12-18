@@ -11,23 +11,30 @@
 // @matrix 64x128
 // @knobs Peril=-1..1, Plates=0..4, Canes=-1..1, Spot=-1..1
 //
-// Knob 1: Peril. How fast the plates run down against how fast the performer can run. At -1 each plate spins for most of a minute, the performer strolls along topping them up and the row stands level with its blue rims blurred into rings. At the opening a plate starts to wobble seven seconds after it was shaken and the performer runs to keep up, so two or three are always swinging and now and then one goes. At 1 they run down in a few seconds, the performer dashes and the stage fills with broken china.
+// Knob 1: Peril. How fast the plates run down against how fast the performer can run. At -1 each plate spins for most of a minute, the performer strolls along topping them up and the row stands nearly level with its blue rims blurred into rings. At the opening a plate starts to lean a second or two after it was shaken and leans further for ten more, the performer runs to keep up, three or so are always swinging and one goes about every forty seconds. At 1 they run down in a few seconds, the performer dashes and the stage fills with broken china.
 // Knob 2: Plates. How many canes stand on the stand: 3, 5, 7 at the opening, 9 or 11. Fewer canes carry bigger plates. A cane taken away goes with its plate; a new one comes up empty and waits for the performer.
 // Knob 3: Canes. What the plates stand on. At -1 short stiff rods in two tidy rows, so a plate wobbles on a tip that hardly moves. At the opening bamboo canes of mixed heights that lean a little with the wobble. At 1 tall whippy canes in a ragged skyline whose tips trace wide circles under a slow plate and whip back when it falls.
-// Knob 4: Spot. The stage light. At -1 the full stage lights: the whole curtain and every plate lit evenly. At the opening a warm follow spot rides with the performer and the plates beyond it stand in a dim wash. At 1 a tight pin spot: only the performer and the plate in hand are lit and the rest of the row shows by the glints of its rims.
+// Knob 4: Spot. The stage light. At -1 the full stage lights: the whole curtain and every plate lit evenly. At the opening a warm follow spot rides with the performer over a wash and two coloured floods from the wings. At 1 a tight pin spot with the wash and the floods taken out: only the performer and the plate in hand are lit and the rest of the row shows by the glints of its rims.
 //
 // The plates. Each plate has a spin that runs down at its own rate. While it spins fast the plate
 // holds level and its painted cobalt rim blurs into a ring; as it slows the motifs come apart and
 // can be seen going round. Below a critical spin it tilts more every moment and the tilt precesses,
 // faster the slower it spins, so a dying plate swings in a widening circle, flashing whenever its
 // face turns towards the light, and drags the tip of its cane round with it. Past the limit it slides
-// off, tumbles and breaks into shards that skitter across the boards and stay there.
+// off, tumbles and breaks into shards that skitter across the boards and stay there. The glaze throws
+// the light that falls on a plate back up onto the curtain above it: a steady plate holds a still
+// glow there, a swinging one sends its glow round in a circle twice as wide as its own swing.
 //
 // The performer. One figure seen from behind in a black tailcoat with white gloves. After each plate
 // they look along the row for the one nearest to falling, counting the run as well, and an empty cane
 // once it has waited a while, run there, grip the cane and shake it in small circles until the plate
-// is back to full spin and level. An empty cane gets a new plate put up on it first. The follow spot
-// trails the performer by half a second.
+// is back to full spin and level. An empty cane gets a new plate put up on it first.
+//
+// The house. The follow spot is worked by hand from the back of the hall: it trails the performer by
+// half a second and drifts a few LEDs off them before the operator brings it back. The board brings a
+// rose flood from the left wing and a steel-blue one from the right up and down every few seconds.
+// A draught from the wings swells the curtain in tall billows that flatten its folds and catch more
+// light, or hollows it so the folds go deep, each for twelve to thirty-six seconds.
 //
 // The device twin, dinner-service.h, draws the same frames: every number is an integer, the sine
 // and the arctangent are tables built from integers, and the random generator is an xorshift seeded

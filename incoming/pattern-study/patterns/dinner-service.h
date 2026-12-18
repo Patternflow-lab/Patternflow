@@ -5,13 +5,17 @@
 // Twin:    incoming/pattern-study/patterns/dinner-service.js (the JavaScript is the source of truth)
 //
 // Cost. The act runs on a 60 Hz integer clock: up to eleven plates, each a spin, a tilt, a
-// precession and a cane tip on a spring, one performer and 56 shards. A frame lights each LED of
-// the stage once from a colour table and the spot (three multiplies and a table read), draws the
-// canes a row at a time, then each plate over its own box: four samples a LED against the inverse
-// of the tilted disc's two screen axes, an arctangent table for the painted rim, and a sine read
-// for the rim's glint. The performer is drawn over a 27 x 62 box. setup() builds a 4097-step sine
-// (Q14), a 257-step arctangent, the rim motif smeared sixteen ways, the spot's falloff, and the
-// stage's colours, 24 KB, beside a 24 KB frame to blend into.
+// precession and a cane tip on a spring, one performer, 56 shards and four billows in the curtain.
+// A frame lights a quarter of the stage's rows again from its colours, the billows and the wash and
+// floods by column, and keeps the rest from the frames before; it copies that and lights the LEDs the
+// follow spot reaches afresh, row by row out from the spot's column. Each plate then throws a glow
+// onto the curtain over its own box, the canes are drawn a row at a time, and each plate is drawn
+// over the rows its tilted disc can reach: four samples a LED against the inverse of the disc's two
+// screen axes, an arctangent table for the painted rim, and a sine read for the rim's glint. The
+// performer is drawn from the top of the hat down over a 27-LED-wide box. setup() builds a 4097-step
+// sine (Q14), a 257-step arctangent, the rim motif smeared sixteen ways, two falloffs, and the
+// stage's colours, beside three more 24 KB frames: the frame, the stage's colours this frame, and the
+// stage lit without the spot.
 
 #pragma once
 #include <Arduino.h>
