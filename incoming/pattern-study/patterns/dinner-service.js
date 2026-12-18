@@ -29,6 +29,8 @@
 // they look along the row for the one nearest to falling, counting the run as well, and an empty cane
 // once it has waited a while, run there, grip the cane and shake it in small circles until the plate
 // is back to full spin and level. An empty cane gets a new plate put up on it first.
+// The edge of the figure on the side the spot comes from catches a thin warm rim of it, so the dark
+// coat stands off the dark boards.
 //
 // The house. The follow spot is worked by hand from the back of the hall: it trails the performer by
 // half a second and drifts a few LEDs off them before the operator brings it back. The board brings a

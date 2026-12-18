@@ -12,10 +12,11 @@
 // onto the curtain over its own box, the canes are drawn a row at a time, and each plate is drawn
 // over the rows its tilted disc can reach: four samples a LED against the inverse of the disc's two
 // screen axes, an arctangent table for the painted rim, and a sine read for the rim's glint. The
-// performer is drawn from the top of the hat down over a 27-LED-wide box. setup() builds a 4097-step
-// sine (Q14), a 257-step arctangent, the rim motif smeared sixteen ways, two falloffs, and the
-// stage's colours, beside three more 24 KB frames: the frame, the stage's colours this frame, and the
-// stage lit without the spot.
+// performer is drawn from the top of the hat down over a 27-LED-wide box, each row twice: once to
+// find what of the figure is at each LED and once to colour it, so the side facing the spot can
+// light its edge. setup() builds a 4097-step sine (Q14), a 257-step arctangent, the rim motif
+// smeared sixteen ways, two falloffs, and the stage's colours, beside three more 24 KB frames: the
+// frame, the stage's colours this frame, and the stage lit without the spot.
 
 #pragma once
 #include <Arduino.h>
