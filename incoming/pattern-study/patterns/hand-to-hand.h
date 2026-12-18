@@ -71,8 +71,8 @@ static uint32_t rs = 1;
 static int32_t gv = 0, hg = 9999, ni = 2, dv = 0, cv = 15, nh = 96;
 // where each person stands in the pews, the loose crowd and the rings, and which way they face
 static int16_t AX[NP], AZ[NP], BX[NP], BZ[NP], BFX[NP], BFZ[NP], CX[NP], CZ[NP], CFX[NP], CFZ[NP];
-static int16_t HX[NP], HZ[NP], FX[NP], FZ[NP], PX[NP], PZ[NP];
-static uint8_t RK[NP], ST[NP], TG[NP], CU[NP], COAT[NP], HAIRC[NP], SKC[NP], ORD[NP];
+static int16_t HX[NP], HZ[NP], HFX[NP], HFZ[NP], FX[NP], FZ[NP], PX[NP], PZ[NP];
+static uint8_t RK[NP], ST[NP], TG[NP], CU[NP], COAT[NP], HAIRC[NP], SKC[NP], ORD[NP], TH[NP];
 static int16_t FL[NP], CT[NP], TO[NP], BT[NP], RT[NP], SV[NP], KV[NP], WB[NP], LP[NP], AMP[NP];
 static uint16_t SP[NP], KP[NP];
 static int16_t NBR[NP * NB];
@@ -172,29 +172,28 @@ static void layouts() {
   }
 }
 
+// where each person heads for: the loose crowd until Gather passes their own threshold, then a pew or a ring
 static void homes() {
   const int32_t g = gv;
   if (g == hg) return;
   hg = g;
   for (int i = 0; i < NP; i++) {
-    int32_t hx, hz, fx, fz;
-    if (g < 0) {
-      const int32_t t = -g;
-      hx = BX[i] + (((AX[i] - BX[i]) * t) >> 8);
-      hz = BZ[i] + (((AZ[i] - BZ[i]) * t) >> 8);
-      fx = BFX[i] + (((0 - BFX[i]) * t) >> 8);
-      fz = BFZ[i] + (((-256 - BFZ[i]) * t) >> 8);
+    if (g < 0 && -g > TH[i]) {
+      HX[i] = AX[i];
+      HZ[i] = AZ[i];
+      HFX[i] = 0;
+      HFZ[i] = -256;
+    } else if (g > 0 && g > TH[i]) {
+      HX[i] = CX[i];
+      HZ[i] = CZ[i];
+      HFX[i] = CFX[i];
+      HFZ[i] = CFZ[i];
     } else {
-      const int32_t t = g;
-      hx = BX[i] + (((CX[i] - BX[i]) * t) >> 8);
-      hz = BZ[i] + (((CZ[i] - BZ[i]) * t) >> 8);
-      fx = BFX[i] + (((CFX[i] - BFX[i]) * t) >> 8);
-      fz = BFZ[i] + (((CFZ[i] - BFZ[i]) * t) >> 8);
+      HX[i] = BX[i];
+      HZ[i] = BZ[i];
+      HFX[i] = BFX[i];
+      HFZ[i] = BFZ[i];
     }
-    HX[i] = (int16_t)hx;
-    HZ[i] = (int16_t)hz;
-    FX[i] = (int16_t)fx;
-    FZ[i] = (int16_t)fz;
   }
 }
 
@@ -246,6 +245,8 @@ static void tick() {
   for (int i = 0; i < NP; i++) {
     PX[i] = (int16_t)(PX[i] + ((HX[i] - PX[i]) >> 5));
     PZ[i] = (int16_t)(PZ[i] + ((HZ[i] - PZ[i]) >> 5));
+    FX[i] = (int16_t)(FX[i] + ((HFX[i] - FX[i]) >> 4));
+    FZ[i] = (int16_t)(FZ[i] + ((HFZ[i] - FZ[i]) >> 4));
     SP[i] = (uint16_t)((SP[i] + SV[i]) & 65535);
     KP[i] = (uint16_t)((KP[i] + KV[i]) & 65535);
   }
@@ -408,6 +409,7 @@ void update(float dt, const InputFrame& input) {
       SV[i] = (int16_t)(30 + rndi(40));
       KP[i] = (uint16_t)rndi(65536);
       KV[i] = (int16_t)(500 + rndi(700));
+      TH[i] = (uint8_t)(8 + rndi(240));
       TO[i] = -1;
       ORD[i] = (uint8_t)i;
     }
@@ -417,6 +419,8 @@ void update(float dt, const InputFrame& input) {
     for (int i = 0; i < NP; i++) {
       PX[i] = HX[i];
       PZ[i] = HZ[i];
+      FX[i] = HFX[i];
+      FZ[i] = HFZ[i];
     }
     neighbours(NP);
     for (int c = 0; c < 4; c++) {

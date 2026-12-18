@@ -90,7 +90,7 @@ function newState() {
   return {
     init: 0, acc: 0, rs: 1, gv: 0, hg: 9999, ni: 2, dv: 0, cv: 15, nh: 96,
     AX: I(), AZ: I(), BX: I(), BZ: I(), BFX: I(), BFZ: I(), CX: I(), CZ: I(), CFX: I(), CFZ: I(),
-    HX: I(), HZ: I(), FX: I(), FZ: I(), PX: I(), PZ: I(),
+    HX: I(), HZ: I(), HFX: I(), HFZ: I(), FX: I(), FZ: I(), PX: I(), PZ: I(), TH: I(),
     RK: I(), ST: new Uint8Array(NP), FL: I(), CT: I(), TO: I(), BT: I(), RT: I(), TG: new Uint8Array(NP),
     SP: I(), SV: I(), KP: I(), KV: I(), CU: I(), COAT: new Uint8Array(NP), HAIRC: new Uint8Array(NP), SKC: new Uint8Array(NP),
     WB: I(), LP: I(), AMP: I(), ORD: I(),
@@ -157,29 +157,28 @@ function layouts(s) {
   }
 }
 
+// where each person heads for: the loose crowd until Gather passes their own threshold, then a pew or a ring
 function homes(s) {
   const g = s.gv;
   if (g === s.hg) return;
   s.hg = g;
   for (let i = 0; i < NP; i++) {
-    let hx, hz, fx, fz;
-    if (g < 0) {
-      const t = -g;
-      hx = s.BX[i] + (((s.AX[i] - s.BX[i]) * t) >> 8);
-      hz = s.BZ[i] + (((s.AZ[i] - s.BZ[i]) * t) >> 8);
-      fx = s.BFX[i] + (((0 - s.BFX[i]) * t) >> 8);
-      fz = s.BFZ[i] + (((-256 - s.BFZ[i]) * t) >> 8);
+    if (g < 0 && -g > s.TH[i]) {
+      s.HX[i] = s.AX[i];
+      s.HZ[i] = s.AZ[i];
+      s.HFX[i] = 0;
+      s.HFZ[i] = -256;
+    } else if (g > 0 && g > s.TH[i]) {
+      s.HX[i] = s.CX[i];
+      s.HZ[i] = s.CZ[i];
+      s.HFX[i] = s.CFX[i];
+      s.HFZ[i] = s.CFZ[i];
     } else {
-      const t = g;
-      hx = s.BX[i] + (((s.CX[i] - s.BX[i]) * t) >> 8);
-      hz = s.BZ[i] + (((s.CZ[i] - s.BZ[i]) * t) >> 8);
-      fx = s.BFX[i] + (((s.CFX[i] - s.BFX[i]) * t) >> 8);
-      fz = s.BFZ[i] + (((s.CFZ[i] - s.BFZ[i]) * t) >> 8);
+      s.HX[i] = s.BX[i];
+      s.HZ[i] = s.BZ[i];
+      s.HFX[i] = s.BFX[i];
+      s.HFZ[i] = s.BFZ[i];
     }
-    s.HX[i] = hx;
-    s.HZ[i] = hz;
-    s.FX[i] = fx;
-    s.FZ[i] = fz;
   }
 }
 
@@ -230,6 +229,8 @@ function tick(s) {
   for (let i = 0; i < NP; i++) {
     s.PX[i] += (s.HX[i] - s.PX[i]) >> 5;
     s.PZ[i] += (s.HZ[i] - s.PZ[i]) >> 5;
+    s.FX[i] += (s.HFX[i] - s.FX[i]) >> 4;
+    s.FZ[i] += (s.HFZ[i] - s.FZ[i]) >> 4;
     s.SP[i] = (s.SP[i] + s.SV[i]) & 65535;
     s.KP[i] = (s.KP[i] + s.KV[i]) & 65535;
   }
@@ -382,6 +383,7 @@ export function update(dt, input, params) {
       s.SV[i] = 30 + rndi(s, 40);
       s.KP[i] = rndi(s, 65536);
       s.KV[i] = 500 + rndi(s, 700);
+      s.TH[i] = 8 + rndi(s, 240);
       s.TO[i] = -1;
       s.ORD[i] = i;
     }
@@ -391,6 +393,8 @@ export function update(dt, input, params) {
     for (let i = 0; i < NP; i++) {
       s.PX[i] = s.HX[i];
       s.PZ[i] = s.HZ[i];
+      s.FX[i] = s.HFX[i];
+      s.FZ[i] = s.HFZ[i];
     }
     neighbours(s, NP);
     for (let c = 0; c < 4; c++) {
