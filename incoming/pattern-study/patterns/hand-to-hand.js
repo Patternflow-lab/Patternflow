@@ -579,7 +579,7 @@ function flame(s, i, a) {
   flamePos(s, i, FP);
   const fzw = FP[1];
   const k = ((F * 65536) / fzw) | 0;
-  const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0) + ((s.WB[i] * k) >> 15);
+  const fx = 8192 + (((F * 256) * FP[0]) / fzw | 0) + ((s.WB[i] * k) >> 13);
   const fy = H0 + (((F * 256) * (CAMH - 358)) / fzw | 0);
   const cupped = s.CU[i] < (((s.cv + 256) * 3) >> 3);
   glow(s, fx, fy, (52 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50, a);
@@ -595,7 +595,11 @@ export function draw(display, params) {
   const R = s.R, G = s.G, B = s.B, OW = s.OW, ORD = s.ORD, CTOP = s.CTOP;
   const amb = s.amb >> 8;
   // flicker, and what each person gets from the flames beside them
-  for (let i = 0; i < NP; i++) s.AMP[i] = (s.FL[i] * (232 + (sinF(s.KP[i]) >> 10))) >> 8;
+  // a flame shrinks while the draft bends it
+  for (let i = 0; i < NP; i++) {
+    const wb = s.WB[i] < 0 ? -s.WB[i] : s.WB[i];
+    s.AMP[i] = (((s.FL[i] * (232 + (sinF(s.KP[i]) >> 10))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8;
+  }
   if (s.mt > 0) s.AMP[s.mx] = s.mt > 40 ? (50 - s.mt) * 40 : 140 + s.mt;
   for (let i = 0; i < NP; i++) {
     let l = amb >> 3;

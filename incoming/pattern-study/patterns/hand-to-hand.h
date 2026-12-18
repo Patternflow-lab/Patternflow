@@ -617,7 +617,7 @@ static void flame(int32_t i, int32_t a) {
   flamePos(i);
   const int32_t fzw = FP1;
   const int32_t k = (F * 65536) / fzw;
-  const int32_t fx = 8192 + ((F * 256) * FP0) / fzw + ((WB[i] * k) >> 15);
+  const int32_t fx = 8192 + ((F * 256) * FP0) / fzw + ((WB[i] * k) >> 13);
   const int32_t fy = H0 + ((F * 256) * (CAMH - 358)) / fzw;
   const bool cupped = CU[i] < (((cv + 256) * 3) >> 3);
   glow(fx, fy, (52 * k) >> 8, cupped ? amp >> 2 : amp >> 1, 255, 140, 50, a);
@@ -639,7 +639,11 @@ void draw() {
   }
   const int32_t am = amb >> 8;
   // flicker, and what each person gets from the flames beside them
-  for (int i = 0; i < NP; i++) AMP[i] = (int16_t)((FL[i] * (232 + (sinF(KP[i]) >> 10))) >> 8);
+  // a flame shrinks while the draft bends it
+  for (int i = 0; i < NP; i++) {
+    const int32_t wb = WB[i] < 0 ? -WB[i] : WB[i];
+    AMP[i] = (int16_t)((((FL[i] * (232 + (sinF(KP[i]) >> 10))) >> 8) * (256 - (wb > 768 ? 192 : wb >> 2))) >> 8);
+  }
   if (mt > 0) AMP[mx] = (int16_t)(mt > 40 ? (50 - mt) * 40 : 140 + mt);
   for (int i = 0; i < NP; i++) {
     int32_t l = am >> 3;
