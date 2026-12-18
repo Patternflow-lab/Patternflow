@@ -683,7 +683,7 @@ static void tick() {
     const uint32_t c = rs;
     rs = cs;
     if (clGo == 256) {
-      clGo = 70 + rndi(80);
+      clGo = 170 + rndi(40);
       clN = 180 + rndi(240);
     } else {
       clGo = 256;

@@ -26,7 +26,7 @@
 //
 // The light. Three sines, each bent by a sine of its own across the other way, summed: where the sum
 // comes near nothing the light is focused, the bright lines of a caustic net that wander and never
-// meet the same way twice. A cloud now and then takes the net away for some seconds.
+// meet the same way twice. A thin cloud now and then dims the sun and the net for some seconds.
 //
 // The device twin, mystery-circle.h, draws the same frames: every number is an integer, the angles
 // round a circle come from a CORDIC table, the radii from an exact integer square root, and the
@@ -649,7 +649,7 @@ function tick(s) {
     const c = s.rs;
     s.rs = s.cs;
     if (s.clGo === 256) {
-      s.clGo = 70 + rndi(s, 80);
+      s.clGo = 170 + rndi(s, 40);
       s.clN = 180 + rndi(s, 240);
     } else {
       s.clGo = 256;
