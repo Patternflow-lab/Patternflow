@@ -28,12 +28,12 @@ const PH = 5 * 256, PT = 256; // a paddle stands 5 LEDs off the wall and is 2 th
 const G = 21; // gravity, 1/256 LED a tick a tick
 const ACC = 6; // how fast a drum gets up to its turn
 const GM = 13, KM = 5; // things in a drum, nodes in a thing
-const NLOAD = [4, 6, 8, 10, 13];
+const NLOAD = [3, 5, 6, 8, 10];
 
 // a thing: its nodes, the length between them and its half width, in 1/256 LED; how often it turns up
 const TYK = [2, 3, 4, 4, 5];
-const TYL = [1024, 1408, 1408, 1664, 1664];
-const TYW = [576, 1024, 1152, 896, 1280];
+const TYL = [1344, 1856, 1856, 2176, 2176];
+const TYW = [768, 1344, 1504, 1152, 1664];
 const TYP = [3, 3, 2, 2, 1]; // sock, shirt, towel, trousers, sheet
 
 // the whites and the colours

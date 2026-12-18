@@ -51,11 +51,11 @@ constexpr int32_t PH = 5 * 256, PT = 256;
 constexpr int32_t G = 21;
 constexpr int32_t ACC = 6;
 constexpr int GM = 13, KM = 5;
-constexpr int32_t NLOAD[5] = {4, 6, 8, 10, 13};
+constexpr int32_t NLOAD[5] = {3, 5, 6, 8, 10};
 
 constexpr int32_t TYK[5] = {2, 3, 4, 4, 5};
-constexpr int32_t TYL[5] = {1024, 1408, 1408, 1664, 1664};
-constexpr int32_t TYW[5] = {576, 1024, 1152, 896, 1280};
+constexpr int32_t TYL[5] = {1344, 1856, 1856, 2176, 2176};
+constexpr int32_t TYW[5] = {768, 1344, 1504, 1152, 1664};
 constexpr int32_t TYP[5] = {3, 3, 2, 2, 1};
 
 constexpr uint8_t PAL[ND][27] = {
