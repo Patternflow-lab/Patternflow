@@ -517,7 +517,8 @@ function lightFrame(s) {
   const rs = sv <= 0 ? 26 : 26 - ((13 * sv) >> 8);
   LINV = idiv(16777216, rs * rs * 256);
   LSX = (s.sx + s.wx) >> 4;
-  LSY = SY + (s.wy >> 8);
+  // a tighter spot is brought down onto the performer
+  LSY = SY + (sv > 0 ? (14 * sv) >> 8 : 0) + (s.wy >> 8);
   const fg = sv <= 0 ? 150 : 150 - ((130 * sv) >> 8);
   const lf = ((s.lf >> 8) * fg) >> 8, rf = ((s.rf >> 8) * fg) >> 8;
   for (let x = 0; x < W; x++) {

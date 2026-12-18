@@ -590,7 +590,7 @@ static void lightFrame() {
   const int32_t r = sv <= 0 ? 26 : 26 - ((13 * sv) >> 8);
   LINV = 16777216 / (r * r * 256);
   LSX = (sx + wx) >> 4;
-  LSY = SY + (wy >> 8);
+  LSY = SY + (sv > 0 ? (14 * sv) >> 8 : 0) + (wy >> 8);
   const int32_t fg = sv <= 0 ? 150 : 150 - ((130 * sv) >> 8);
   const int32_t lfv = ((lf >> 8) * fg) >> 8, rfv = ((rf >> 8) * fg) >> 8;
   for (int32_t x = 0; x < W; x++) {
