@@ -221,7 +221,7 @@ function row(s, ax, ay, aiz, bx, by, biz, n, amp, col, kind) {
     const x = Math.floor((ax * za * (256 - l) + bx * zb * l) / (z * 256));
     const y = Math.floor((ay * za * (256 - l) + by * zb * l) / (z * 256));
     const iz = Math.floor(1048576 / z);
-    addLight(s, x, y, iz, (amp * (150 + ((iz * 106) >> 12))) >> 8, col, kind);
+    addLight(s, x, y, iz, (amp * (96 + ((iz * 160) >> 12))) >> 8, col, kind);
   }
 }
 
@@ -258,7 +258,7 @@ function cars(s, ax, ay, vx, vy, n, col) {
     const x = Math.floor((ax * za * (256 - l) + vx * zb * l) / (z * 256));
     const y = Math.floor((ay * za * (256 - l) + vy * zb * l) / (z * 256));
     const iz = Math.floor(1048576 / z), w = (iz * 3) >> 3;
-    const amp = (200 * (120 + ((iz * 136) >> 12))) >> 8;
+    const amp = (200 * (96 + ((iz * 160) >> 12))) >> 8;
     addLight(s, x - w, y, iz, amp, col, K_STEADY);
     addLight(s, x + w, y, iz, amp, col, K_STEADY);
   }
@@ -281,7 +281,7 @@ function newScene(s) {
     const vx = (20 + rndi(s, 24)) * 256, vy = (58 + rndi(s, 20)) * 256;
     const quiet = t === 4;
     const l1 = lamps(s), l2 = rndi(s, 10) < 7 ? l1 : lamps(s);
-    const nn = quiet ? 4 + rndi(s, 3) : 6 + rndi(s, 4);
+    const nn = quiet ? 4 + rndi(s, 3) : 5 + rndi(s, 4);
     a = rndi(s, 20);
     b = rndi(s, 20);
     c = rndi(s, 800);

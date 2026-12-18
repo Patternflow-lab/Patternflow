@@ -240,7 +240,7 @@ static void row(int32_t ax, int32_t ay, int32_t aiz, int32_t ex, int32_t ey, int
     const int32_t x = (int32_t)fdiv((int64_t)ax * za * (256 - l) + (int64_t)ex * zb * l, (int64_t)z * 256);
     const int32_t y = (int32_t)fdiv((int64_t)ay * za * (256 - l) + (int64_t)ey * zb * l, (int64_t)z * 256);
     const int32_t zz = 1048576 / z;
-    addLight(x, y, zz, (a * (150 + ((zz * 106) >> 12))) >> 8, c, k);
+    addLight(x, y, zz, (a * (96 + ((zz * 160) >> 12))) >> 8, c, k);
   }
 }
 
@@ -279,7 +279,7 @@ static void cars(int32_t ax, int32_t ay, int32_t vx, int32_t vy, int32_t cn, int
     const int32_t x = (int32_t)fdiv((int64_t)ax * za * (256 - l) + (int64_t)vx * zb * l, (int64_t)z * 256);
     const int32_t y = (int32_t)fdiv((int64_t)ay * za * (256 - l) + (int64_t)vy * zb * l, (int64_t)z * 256);
     const int32_t zz = 1048576 / z, w = (zz * 3) >> 3;
-    const int32_t a = (200 * (120 + ((zz * 136) >> 12))) >> 8;
+    const int32_t a = (200 * (96 + ((zz * 160) >> 12))) >> 8;
     addLight(x - w, y, zz, a, c, K_STEADY);
     addLight(x + w, y, zz, a, c, K_STEADY);
   }
@@ -302,7 +302,7 @@ static void newScene() {
     const bool quiet = t == 4;
     const int32_t l1 = lamps();
     const int32_t l2 = rndi(10) < 7 ? l1 : lamps();
-    const int32_t nn = quiet ? 4 + rndi(3) : 6 + rndi(4);
+    const int32_t nn = quiet ? 4 + rndi(3) : 5 + rndi(4);
     a = rndi(20);
     b = rndi(20);
     c = rndi(800);
