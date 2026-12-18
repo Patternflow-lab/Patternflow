@@ -331,25 +331,27 @@ function newScene(s) {
   } else if (t === 3) {
     // a highway from an overpass: lamps on either side and down the middle running up to a
     // vanishing point high on the panel, lanes of red going away and white coming on
-    const vx = (18 + rndi(s, 28)) * 256, vy = (14 + rndi(s, 22)) * 256;
-    const nn = 9 + rndi(s, 5);
+    const vx = (20 + rndi(s, 24)) * 256, vy = (10 + rndi(s, 18)) * 256;
+    const nn = 7 + rndi(s, 4);
     a = rndi(s, 20);
-    b = rndi(s, 20);
+    b = rndi(s, 16);
     c = rndi(s, 600);
-    row(s, vx - (34 + a) * 256, (118 + b) * 256, 3200 + c, vx - 2 * 256, vy + 3 * 256, 300, nn, 230, 0, K_MAINS);
+    row(s, vx - (30 + a) * 256, (108 + b) * 256, 3200 + c, vx - 7 * 256, vy + 4 * 256, 420, nn, 230, 0, K_MAINS);
     a = rndi(s, 20);
-    b = rndi(s, 20);
+    b = rndi(s, 16);
     c = rndi(s, 600);
-    row(s, vx + (34 + a) * 256, (114 + b) * 256, 3200 + c, vx + 2 * 256, vy + 3 * 256, 300, nn, 230, 0, K_MAINS);
+    row(s, vx + (30 + a) * 256, (106 + b) * 256, 3200 + c, vx + 7 * 256, vy + 4 * 256, 420, nn, 230, 0, K_MAINS);
     if (rndi(s, 2)) {
       a = rndi(s, 10);
-      row(s, vx + (a - 5) * 256, 132 * 256, 3600, vx, vy + 4 * 256, 320, nn - 2, 200, 1, K_STEADY);
+      row(s, vx + (a - 5) * 256, 132 * 256, 3600, vx, vy + 6 * 256, 420, nn - 2, 200, 1, K_STEADY);
     }
-    a = rndi(s, 3);
-    cars(s, vx - 20 * 256, 140 * 256, vx - 256, vy + 6 * 256, 4 + a, 8);
-    a = rndi(s, 3);
-    cars(s, vx + 20 * 256, 140 * 256, vx + 256, vy + 6 * 256, 3 + a, 2);
-    scatter(s, 4 + rndi(s, 5), vy + 2 * 256);
+    a = rndi(s, 8);
+    b = rndi(s, 3);
+    cars(s, vx - (22 + a) * 256, 132 * 256, vx - 3 * 256, vy + 6 * 256, 3 + b, 8);
+    a = rndi(s, 8);
+    b = rndi(s, 3);
+    cars(s, vx + (22 + a) * 256, 132 * 256, vx + 3 * 256, vy + 6 * 256, 2 + b, 2);
+    scatter(s, 6 + rndi(s, 5), vy + 46 * 256);
     if (rndi(s, 2)) {
       a = rndi(s, 52);
       b = rndi(s, 10);

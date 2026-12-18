@@ -351,27 +351,29 @@ static void newScene() {
     const int32_t k = quiet ? 6 + rndi(5) : 4 + rndi(5);
     scatter(k, vy - 10 * 256);
   } else if (t == 3) {
-    const int32_t vx = (18 + rndi(28)) * 256;
-    const int32_t vy = (14 + rndi(22)) * 256;
-    const int32_t nn = 9 + rndi(5);
+    const int32_t vx = (20 + rndi(24)) * 256;
+    const int32_t vy = (10 + rndi(18)) * 256;
+    const int32_t nn = 7 + rndi(4);
     a = rndi(20);
-    b = rndi(20);
+    b = rndi(16);
     c = rndi(600);
-    row(vx - (34 + a) * 256, (118 + b) * 256, 3200 + c, vx - 2 * 256, vy + 3 * 256, 300, nn, 230, 0, K_MAINS);
+    row(vx - (30 + a) * 256, (108 + b) * 256, 3200 + c, vx - 7 * 256, vy + 4 * 256, 420, nn, 230, 0, K_MAINS);
     a = rndi(20);
-    b = rndi(20);
+    b = rndi(16);
     c = rndi(600);
-    row(vx + (34 + a) * 256, (114 + b) * 256, 3200 + c, vx + 2 * 256, vy + 3 * 256, 300, nn, 230, 0, K_MAINS);
+    row(vx + (30 + a) * 256, (106 + b) * 256, 3200 + c, vx + 7 * 256, vy + 4 * 256, 420, nn, 230, 0, K_MAINS);
     if (rndi(2)) {
       a = rndi(10);
-      row(vx + (a - 5) * 256, 132 * 256, 3600, vx, vy + 4 * 256, 320, nn - 2, 200, 1, K_STEADY);
+      row(vx + (a - 5) * 256, 132 * 256, 3600, vx, vy + 6 * 256, 420, nn - 2, 200, 1, K_STEADY);
     }
-    a = rndi(3);
-    cars(vx - 20 * 256, 140 * 256, vx - 256, vy + 6 * 256, 4 + a, 8);
-    a = rndi(3);
-    cars(vx + 20 * 256, 140 * 256, vx + 256, vy + 6 * 256, 3 + a, 2);
-    const int32_t k = 4 + rndi(5);
-    scatter(k, vy + 2 * 256);
+    a = rndi(8);
+    b = rndi(3);
+    cars(vx - (22 + a) * 256, 132 * 256, vx - 3 * 256, vy + 6 * 256, 3 + b, 8);
+    a = rndi(8);
+    b = rndi(3);
+    cars(vx + (22 + a) * 256, 132 * 256, vx + 3 * 256, vy + 6 * 256, 2 + b, 2);
+    const int32_t k = 6 + rndi(5);
+    scatter(k, vy + 46 * 256);
     if (rndi(2)) {
       a = rndi(52);
       b = rndi(10);
