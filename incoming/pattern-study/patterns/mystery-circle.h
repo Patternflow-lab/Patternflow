@@ -66,9 +66,9 @@ constexpr int32_t K_PEV[3] = {7, 4, 2};
 constexpr int32_t K_PA[3] = {70, 120, 180};
 
 constexpr int32_t ALB[3] = {236, 222, 186};
-constexpr int32_t FAL[3] = {255, 196, 112};
-constexpr int32_t FEM[3] = {236, 220, 184};
-constexpr int32_t SPT[3] = {250, 246, 230};
+constexpr int32_t FAL[3] = {240, 176, 100};
+constexpr int32_t FEM[3] = {236, 206, 160};
+constexpr int32_t SPT[3] = {255, 250, 236};
 constexpr int32_t SHL[3] = {255, 250, 240};
 
 constexpr int32_t QN = 34;
@@ -752,7 +752,7 @@ static int32_t FX[2 * NF], FY[2 * NF], FC[2 * NF], FS[2 * NF], FW[2 * NF], FO[2 
 static int32_t SXo[2 * NF], SYo[2 * NF];
 static int32_t PI2[NP];
 static int32_t LST[64];  // what crosses this row
-static int32_t SUN[3], AMB[3], HZ[3], CA[3], CS[3];
+static int32_t SUN[3], AMB[3], HZ[3], CA[3], CS[3], FA[3], FL[3];
 // each circle's spoke depths with the first again at the end, and the same with the run in progress dug in
 static int16_t DA[NN][NSP + 1], DB[NN][NSP + 1];
 static int32_t HO[NN];
@@ -835,6 +835,14 @@ void draw() {
     AMB[c] = at3(Aa, dv);
     CA[c] = ALB[c] * AMB[c];
     CS[c] = ALB[c] * SUN[c];
+  }
+  // the fish swim nearer the light and keep more of their own colour
+  {
+    const int32_t sa = ((SUN[0] + SUN[1] + SUN[2]) * 85) >> 8, aa = ((AMB[0] + AMB[1] + AMB[2]) * 85) >> 8;
+    for (int32_t c = 0; c < 3; c++) {
+      FL[c] = (SUN[c] + sa) >> 1;
+      FA[c] = (AMB[c] + aa) >> 1;
+    }
   }
   for (int32_t i = 0; i < NLI; i++) {
     const int32_t l = i << 1;
@@ -947,7 +955,7 @@ void draw() {
     int32_t nl = 0;
     for (int32_t i = 0; i < nfh; i++) {
       const int32_t sy = FY[i] + SYo[i];
-      if ((sy - yc < 1350 && yc - sy < 1350) || (FY[i] - yc < 1600 && yc - FY[i] < 1600)) LST[nl++] = i;
+      if ((sy - yc < 1560 && yc - sy < 1560) || (FY[i] - yc < 1900 && yc - FY[i] < 1900)) LST[nl++] = i;
     }
     const int32_t fe = nl;
     if (fe > 0) {
@@ -956,9 +964,9 @@ void draw() {
       for (int32_t q = 0; q < fe; q++) {
         const int32_t i = LST[q];
         const int32_t py = yc - FY[i] - SYo[i];
-        if (py > 1350 || py < -1350) continue;
+        if (py > 1560 || py < -1560) continue;
         const int32_t cx = FX[i] + SXo[i], fc = FC[i], fs = FS[i], fo = FO[i];
-        int32_t x0 = (cx - 1223) >> 8, x1 = (cx + 1222) >> 8;
+        int32_t x0 = (cx - 1433) >> 8, x1 = (cx + 1432) >> 8;
         if (x0 < 0) x0 = 0;
         if (x1 > W - 1) x1 = W - 1;
         if (x0 < s0) s0 = x0;
@@ -967,7 +975,7 @@ void draw() {
         for (int32_t x = x0; x <= x1; x++) {
           const int32_t px = (x << 8) + 128 - cx;
           const int32_t u = (px * fc + pu) >> 14, v = (pv - px * fs) >> 14;
-          const int32_t e = (((u * u) >> 8) * 2600 + ((v * v) >> 8) * 5200) >> 16;
+          const int32_t e = (((u * u) >> 8) * 1960 + ((v * v) >> 8) * 3920) >> 16;
           if (e < 256) SF[x] -= ((((256 - e) * shd) >> 8) * fo) >> 8;
         }
       }
@@ -1021,9 +1029,9 @@ void draw() {
     for (int32_t q = 0; q < fe; q++) {
       const int32_t i = LST[q];
       const int32_t py = yc - FY[i];
-      if (py > 1600 || py < -1600) continue;
+      if (py > 1900 || py < -1900) continue;
       const int32_t fx = FX[i], fc = FC[i], fs = FS[i], fw = FW[i];
-      int32_t x0 = (fx - 1473) >> 8, x1 = (fx + 1472) >> 8;
+      int32_t x0 = (fx - 1773) >> 8, x1 = (fx + 1772) >> 8;
       if (x0 < 0) x0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       const int32_t pu = py * fs, pv = py * fc;
@@ -1031,22 +1039,22 @@ void draw() {
         const int32_t px = (x << 8) + 128 - fx;
         const int32_t u = (px * fc + pu) >> 14, v = (pv - px * fs) >> 14;
         int32_t al = 0, kind = 0;
-        const int32_t e = (((u * u) >> 8) * 4000 + ((v * v) >> 8) * 9000) >> 16;
+        const int32_t e = (((u * u) >> 8) * 3000 + ((v * v) >> 8) * 6800) >> 16;
         if (e < 256) {
-          al = e < 190 ? 256 : ((256 - e) * 990) >> 8;
-          kind = 1;
+          al = 256;
+          kind = e < 200 ? 1 : 4;
           // two eyes on top, toward the front
-          const int32_t ex = u - 470, ey = (v < 0 ? -v : v) - 300;
-          if (ex * ex + ey * ey < 23700) {
+          const int32_t ex = u - 540, ey = (v < 0 ? -v : v) - 345;
+          if (ex * ex + ey * ey < 31000) {
             kind = 3;
           } else {
             const uint32_t hh = ((uint32_t)(((u + 2048) >> 8) * 37 + ((v + 2048) >> 8)) * 2654435761u) >> 28;
             if (hh < 3 && FT[i] == 0) kind = 2;
           }
-        } else if (u < -920 && u > -1560) {
+        } else if (u < -1060 && u > -1800) {
           // the tail, wagging
-          const int32_t w = v - ((fw * (-u - 920)) >> 8);
-          const int32_t half = ((-u - 780) * 160) >> 8;
+          const int32_t w = v - ((fw * (-u - 1060)) >> 8);
+          const int32_t half = ((-u - 900) * 160) >> 8;
           if (w < half && -w < half) {
             al = 220;
             kind = 1;
@@ -1054,14 +1062,19 @@ void draw() {
         }
         if (al == 0) continue;
         const int32_t* C = FT[i] == 1 ? FEM : kind == 2 ? SPT : FAL;
-        const int32_t fl = (((210 + ((CR[x] * 3) >> 2)) * SF[x]) >> 8) + ((190 - e) >> 2);
-        int32_t fr = (C[0] * (AMB[0] + ((SUN[0] * fl) >> 8))) >> 8;
-        int32_t fg = (C[1] * (AMB[1] + ((SUN[1] * fl) >> 8))) >> 8;
-        int32_t fb = (C[2] * (AMB[2] + ((SUN[2] * fl) >> 8))) >> 8;
+        const int32_t fl = (((290 + ((CR[x] * 3) >> 2)) * SF[x]) >> 8) + ((190 - e) >> 2);
+        int32_t fr = (C[0] * (FA[0] + ((FL[0] * fl) >> 8))) >> 8;
+        int32_t fg = (C[1] * (FA[1] + ((FL[1] * fl) >> 8))) >> 8;
+        int32_t fb = (C[2] * (FA[2] + ((FL[2] * fl) >> 8))) >> 8;
         if (kind == 3) {
           fr = (fr * 60) >> 8;
           fg = (fg * 60) >> 8;
           fb = (fb * 70) >> 8;
+        } else if (kind == 4) {
+          // the rim, darker, so the fish stands off the net
+          fr = (fr * 110) >> 8;
+          fg = (fg * 110) >> 8;
+          fb = (fb * 110) >> 8;
         }
         RR[x] += ((fr - RR[x]) * al) >> 8;
         GG[x] += ((fg - GG[x]) * al) >> 8;

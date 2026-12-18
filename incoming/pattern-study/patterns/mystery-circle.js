@@ -72,9 +72,9 @@ const K_PEV = [7, 4, 2];
 const K_PA = [70, 120, 180];
 
 const ALB = [236, 222, 186]; // the sand
-const FAL = [255, 196, 112]; // the male's back
-const FEM = [236, 220, 184]; // the female's
-const SPT = [250, 246, 230]; // the spots
+const FAL = [240, 176, 100]; // the male's back
+const FEM = [236, 206, 160]; // the female's
+const SPT = [255, 250, 236]; // the spots
 const SHL = [255, 250, 240]; // a shell
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -716,7 +716,7 @@ const FW = new Int32Array(2 * NF), FO = new Int32Array(2 * NF), FT = new Int32Ar
 const SXo = new Int32Array(2 * NF), SYo = new Int32Array(2 * NF);
 const PI2 = new Int32Array(NP);
 const LST = new Int32Array(64); // what crosses this row
-const SUN = [0, 0, 0], AMB = [0, 0, 0], HZ = [0, 0, 0], CA = [0, 0, 0], CS = [0, 0, 0];
+const SUN = [0, 0, 0], AMB = [0, 0, 0], HZ = [0, 0, 0], CA = [0, 0, 0], CS = [0, 0, 0], FA = [0, 0, 0], FL = [0, 0, 0];
 // each circle's spoke depths with the first again at the end, and the same with the run in progress dug in
 const DA = [], DB = [], HO = new Int32Array(NN);
 for (let i = 0; i < NN; i++) {
@@ -799,6 +799,14 @@ export function draw(display, params) {
     AMB[c] = at3([K_AMB[0][c], K_AMB[1][c], K_AMB[2][c]], dv);
     CA[c] = ALB[c] * AMB[c];
     CS[c] = ALB[c] * SUN[c];
+  }
+  // the fish swim nearer the light and keep more of their own colour
+  {
+    const sa = ((SUN[0] + SUN[1] + SUN[2]) * 85) >> 8, aa = ((AMB[0] + AMB[1] + AMB[2]) * 85) >> 8;
+    for (let c = 0; c < 3; c++) {
+      FL[c] = (SUN[c] + sa) >> 1;
+      FA[c] = (AMB[c] + aa) >> 1;
+    }
   }
   for (let i = 0; i < NLI; i++) {
     const l = i << 1;
@@ -904,7 +912,7 @@ export function draw(display, params) {
     let nl = 0;
     for (let i = 0; i < nfh; i++) {
       const sy = FY[i] + SYo[i];
-      if ((sy - yc < 1350 && yc - sy < 1350) || (FY[i] - yc < 1600 && yc - FY[i] < 1600)) LST[nl++] = i;
+      if ((sy - yc < 1560 && yc - sy < 1560) || (FY[i] - yc < 1900 && yc - FY[i] < 1900)) LST[nl++] = i;
     }
     const fe = nl;
     if (fe > 0) {
@@ -913,9 +921,9 @@ export function draw(display, params) {
       for (let q = 0; q < fe; q++) {
         const i = LST[q];
         const py = yc - FY[i] - SYo[i];
-        if (py > 1350 || py < -1350) continue;
+        if (py > 1560 || py < -1560) continue;
         const cx = FX[i] + SXo[i], fc = FC[i], fs = FS[i], fo = FO[i];
-        let x0 = (cx - 1223) >> 8, x1 = (cx + 1222) >> 8;
+        let x0 = (cx - 1433) >> 8, x1 = (cx + 1432) >> 8;
         if (x0 < 0) x0 = 0;
         if (x1 > W - 1) x1 = W - 1;
         if (x0 < s0) s0 = x0;
@@ -924,7 +932,7 @@ export function draw(display, params) {
         for (let x = x0; x <= x1; x++) {
           const px = (x << 8) + 128 - cx;
           const u = (px * fc + pu) >> 14, v = (pv - px * fs) >> 14;
-          const e = (((u * u) >> 8) * 2600 + ((v * v) >> 8) * 5200) >> 16;
+          const e = (((u * u) >> 8) * 1960 + ((v * v) >> 8) * 3920) >> 16;
           if (e < 256) SF[x] -= ((((256 - e) * shd) >> 8) * fo) >> 8;
         }
       }
@@ -978,9 +986,9 @@ export function draw(display, params) {
     for (let q = 0; q < fe; q++) {
       const i = LST[q];
       const py = yc - FY[i];
-      if (py > 1600 || py < -1600) continue;
+      if (py > 1900 || py < -1900) continue;
       const fx = FX[i], fc = FC[i], fs = FS[i], fw = FW[i];
-      let x0 = (fx - 1473) >> 8, x1 = (fx + 1472) >> 8;
+      let x0 = (fx - 1773) >> 8, x1 = (fx + 1772) >> 8;
       if (x0 < 0) x0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       const pu = py * fs, pv = py * fc;
@@ -988,21 +996,21 @@ export function draw(display, params) {
         const px = (x << 8) + 128 - fx;
         const u = (px * fc + pu) >> 14, v = (pv - px * fs) >> 14;
         let al = 0, kind = 0;
-        const e = (((u * u) >> 8) * 4000 + ((v * v) >> 8) * 9000) >> 16;
+        const e = (((u * u) >> 8) * 3000 + ((v * v) >> 8) * 6800) >> 16;
         if (e < 256) {
-          al = e < 190 ? 256 : ((256 - e) * 990) >> 8;
-          kind = 1;
+          al = 256;
+          kind = e < 200 ? 1 : 4;
           // two eyes on top, toward the front
-          const ex = u - 470, ey = (v < 0 ? -v : v) - 300;
-          if (ex * ex + ey * ey < 23700) kind = 3;
+          const ex = u - 540, ey = (v < 0 ? -v : v) - 345;
+          if (ex * ex + ey * ey < 31000) kind = 3;
           else {
             const hh = Math.imul(((u + 2048) >> 8) * 37 + ((v + 2048) >> 8), 2654435761) >>> 28;
             if (hh < 3 && FT[i] === 0) kind = 2;
           }
-        } else if (u < -920 && u > -1560) {
+        } else if (u < -1060 && u > -1800) {
           // the tail, wagging
-          const w = v - ((fw * (-u - 920)) >> 8);
-          const half = ((-u - 780) * 160) >> 8;
+          const w = v - ((fw * (-u - 1060)) >> 8);
+          const half = ((-u - 900) * 160) >> 8;
           if (w < half && -w < half) {
             al = 220;
             kind = 1;
@@ -1010,14 +1018,19 @@ export function draw(display, params) {
         }
         if (al === 0) continue;
         const C = FT[i] === 1 ? FEM : kind === 2 ? SPT : FAL;
-        const fl = (((210 + ((CR[x] * 3) >> 2)) * SF[x]) >> 8) + ((190 - e) >> 2);
-        let fr = (C[0] * (AMB[0] + ((SUN[0] * fl) >> 8))) >> 8;
-        let fg = (C[1] * (AMB[1] + ((SUN[1] * fl) >> 8))) >> 8;
-        let fb = (C[2] * (AMB[2] + ((SUN[2] * fl) >> 8))) >> 8;
+        const fl = (((290 + ((CR[x] * 3) >> 2)) * SF[x]) >> 8) + ((190 - e) >> 2);
+        let fr = (C[0] * (FA[0] + ((FL[0] * fl) >> 8))) >> 8;
+        let fg = (C[1] * (FA[1] + ((FL[1] * fl) >> 8))) >> 8;
+        let fb = (C[2] * (FA[2] + ((FL[2] * fl) >> 8))) >> 8;
         if (kind === 3) {
           fr = (fr * 60) >> 8;
           fg = (fg * 60) >> 8;
           fb = (fb * 70) >> 8;
+        } else if (kind === 4) {
+          // the rim, darker, so the fish stands off the net
+          fr = (fr * 110) >> 8;
+          fg = (fg * 110) >> 8;
+          fb = (fb * 110) >> 8;
         }
         RR[x] += ((fr - RR[x]) * al) >> 8;
         GG[x] += ((fg - GG[x]) * al) >> 8;
