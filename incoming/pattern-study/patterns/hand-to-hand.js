@@ -66,6 +66,9 @@ for (let v = 0, r = 0; v <= 256; v++) {
   while ((r + 1) * (r + 1) <= v * 256) r++;
   SQ[v] = r;
 }
+// light from many flames around a person saturates, so a packed hall stays candlelit and the faces stay brightest
+const LK = new Int32Array(1024);
+for (let v = 0; v < 1024; v++) LK[v] = v < 128 ? v : 128 + (((v - 128) * 128) / v | 0);
 const TM = new Uint8Array(1024);
 for (let v = 0; v < 1024; v++) TM[v] = v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79) | 0);
 
@@ -647,7 +650,7 @@ export function draw(display, params) {
       const q = dx * dx + dz * dz;
       if (q < REACH2) l += (LF[q] * s.AMP[j]) >> 8;
     }
-    s.LP[i] = l;
+    s.LP[i] = LK[l > 1023 ? 1023 : l];
   }
   // near to far, then each flame on what it is not hidden behind; a flame held away from the camera hides behind its own holder
   for (let a = 1; a < NP; a++) {

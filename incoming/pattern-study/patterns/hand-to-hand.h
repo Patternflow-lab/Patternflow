@@ -58,6 +58,7 @@ static int16_t LF[REACH2 + 1];
 static int16_t OWN[OQ + 1];
 static uint16_t HALO[HQ + 1];
 static int16_t SQ[257];
+static int16_t LK[1024];
 static uint8_t TM[1024];
 
 static uint16_t* R = nullptr;  // the frame's red, from PFMem
@@ -117,6 +118,8 @@ static void tables() {
     while ((r + 1) * (r + 1) <= v * 256) r++;
     SQ[v] = (int16_t)r;
   }
+  // light from many flames around a person saturates, so a packed hall stays candlelit and the faces stay brightest
+  for (int32_t v = 0; v < 1024; v++) LK[v] = (int16_t)(v < 128 ? v : 128 + (((v - 128) * 128) / v));
   for (int32_t v = 0; v < 1024; v++) TM[v] = (uint8_t)(v < 176 ? v : 176 + (((v - 176) * 79) / (v - 176 + 79)));
 }
 
@@ -694,7 +697,7 @@ void draw() {
       const int32_t q = dx * dx + dz * dz;
       if (q < REACH2) l += (LF[q] * AMP[j]) >> 8;
     }
-    LP[i] = (int16_t)l;
+    LP[i] = LK[l > 1023 ? 1023 : l];
   }
   // near to far, then each flame on what it is not hidden behind; a flame held away from the camera hides behind its own holder
   for (int32_t a = 1; a < NP; a++) {
