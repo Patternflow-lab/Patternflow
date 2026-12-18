@@ -257,9 +257,14 @@ function kick(s, l, str, dir, door) {
   l.vz += rnds(s, str * 12);
   l.om += dir * str * (16 + rndi(s, 16));
   l.lean = dir * str;
+  // the door puts a flame out, but not the last one burning
   if (door && !l.out && rndi(s, 4) === 0) {
-    l.out = 1;
-    l.ot = 180 + rndi(s, 200);
+    let lit = 0;
+    for (let i = 0; i < NL; i++) if (s.L[i].on && !s.L[i].out) lit++;
+    if (lit > 1) {
+      l.out = 1;
+      l.ot = 180 + rndi(s, 200);
+    }
   }
 }
 

@@ -268,8 +268,13 @@ static void kick(Lantern& l, int32_t str, int32_t dir, int32_t door) {
   l.om += dir * str * (16 + rndi(16));
   l.lean = dir * str;
   if (door && !l.out && rndi(4) == 0) {
-    l.out = 1;
-    l.ot = 180 + rndi(200);
+    int32_t lit = 0;
+    for (int32_t i = 0; i < NL; i++)
+      if (L[i].on && !L[i].out) lit++;
+    if (lit > 1) {
+      l.out = 1;
+      l.ot = 180 + rndi(200);
+    }
   }
 }
 
