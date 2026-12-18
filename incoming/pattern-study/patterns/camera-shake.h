@@ -49,7 +49,7 @@ constexpr int32_t MAINS_D = 29491, MAINS_LO = 30;
 constexpr int32_t BEAC_D = 19661;
 constexpr int32_t T1 = 7973, T2 = 12998, T3 = 9503, T4 = 14309;
 constexpr int32_t E0 = 1100, EBLK = 48;
-constexpr int32_t WP[5] = {40, 64, 256, 52, 90};
+constexpr int32_t WP[5] = {40, 64, 256, 16, 90};
 constexpr int32_t WR[5] = {64, 256, 0, 0, 230};
 constexpr int32_t WZ[5] = {256, 0, 0, 0, 0};
 constexpr int32_t WS[5] = {0, 0, 0, 256, 256};
@@ -503,7 +503,7 @@ static void flickD() {
   const int32_t L = at3(GL, gv);
   const int32_t Lb = (L * at5(WB, fv)) >> 8;
   const int32_t dp = (Lb * at5(WP, fv)) >> 8;
-  const int32_t ds = ((Lb * at5(WS, fv)) >> 8) * 2;
+  const int32_t ds = ((Lb * at5(WS, fv)) >> 8) * 3;
   const int32_t c = cosQ(phi), s = sinQ(phi);
   DD[0] = (dp * c) >> 14;
   DD[1] = (dp * s) >> 14;

@@ -49,7 +49,7 @@ const BEAC_D = 19661; // a beacon is lit for 0.3 of its cycle
 const T1 = 7973, T2 = 12998, T3 = 9503, T4 = 14309; // the hand's tremor, 7.3, 11.9, 8.7 and 13.1 Hz
 const E0 = 1100, EBLK = 48; // the tone curve's knee and its black level, film units
 // Throw's five anchors (-1, -0.5, 0, 0.5, 1): how much of each move the flick carries, Q8
-const WP = [40, 64, 256, 52, 90]; // pan, every light alike
+const WP = [40, 64, 256, 16, 90]; // pan, every light alike
 const WR = [64, 256, 0, 0, 230]; // twist about the middle
 const WZ = [256, 0, 0, 0, 0]; // zoom
 const WS = [0, 0, 0, 256, 256]; // slide, by nearness
@@ -444,7 +444,7 @@ function flickD(s, D) {
   const L = at3(GL, s.gv);
   const Lb = (L * at5(WB, s.fv)) >> 8;
   const dp = (Lb * at5(WP, s.fv)) >> 8;
-  const ds = ((Lb * at5(WS, s.fv)) >> 8) * 2;
+  const ds = ((Lb * at5(WS, s.fv)) >> 8) * 3;
   const c = cosQ(s.phi), n = sinQ(s.phi);
   D[0] = (dp * c) >> 14;
   D[1] = (dp * n) >> 14;
