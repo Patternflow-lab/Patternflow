@@ -10,16 +10,18 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps and takes
-// 72 KB from PFMem: the 24 KB frame, the ground's kind, its noise, its snow,
-// the yard slot under each LED, and two height maps. A tick moves fourteen
-// trucks, each looking three LEDs ahead against every other truck, five
-// gantries and two quay cranes through their steps, and once every eight ticks
-// settles the snow on the 96 roofs and the 8192 LEDs of ground. A frame is the
-// ground one LED at a time, two sine reads on the water, then the boxes, the
+// 88 KB from PFMem: the 24 KB frame, a 24 KB copy of the ground as it looks
+// with its snow, the ground's kind, its snow, the yard slot under each LED, and
+// two height maps. A tick moves fourteen trucks, each looking three LEDs ahead
+// against every other truck, five gantries and two quay cranes through their
+// steps, and settles the snow on one row in eight of the ground, repainting
+// only the LEDs whose snow changed; the 96 roofs settle every eighth tick. A
+// frame copies the ground in 32-bit words, draws the water with two sine reads
+// an LED, then the boxes, each from six colours worked out once for it, the
 // trucks and the cranes into the frame and the height map, each one's shadow
 // swept tier by tier into the shadow map, one pass that darkens where the
-// shadow stands above the surface, and three cloud shadows with one division
-// a row. No libm call runs after setup() and nothing is allocated after it.
+// shadow stands above the surface, and three cloud shadows with one division a
+// row. No libm call runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
