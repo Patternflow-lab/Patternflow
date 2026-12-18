@@ -59,6 +59,9 @@ const GT = [40, 80, 150]; // Grip: the tremor, Q8 LEDs
 const GD = [34, 28, 22]; // Grip: a flick's ticks
 const GA = [256, 256, 420]; // Grip: the light a hard throw is given, so a long stroke stays seen
 const FOC = [3800, 900, 0]; // Focus: the nearness in focus, Q12
+// the exposure the photographer gives each kind of street (avenue, bridge, market, highway, quiet road), Q8,
+// so a sparse bridge and a crowded market come out about as bright
+const SEXP = [225, 400, 191, 261, 358];
 const COLS = [
   [255, 118, 22], // sodium
   [205, 222, 255], // white LED
@@ -668,7 +671,7 @@ function tick(s) {
       if (d < 0) d = -d;
       if (d > md) md = d;
     }
-    const gl = at3(GA, s.gv);
+    const gl = (at3(GA, s.gv) * SEXP[s.stype]) >> 8;
     let n = Math.floor((md + 191) / 192);
     n = n < 1 ? 1 : n > 20 ? 20 : n;
     for (let i = 0; i < s.n; i++) {

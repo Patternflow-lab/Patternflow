@@ -59,6 +59,7 @@ constexpr int32_t GT[3] = {40, 80, 150};
 constexpr int32_t GD[3] = {34, 28, 22};
 constexpr int32_t GA[3] = {256, 256, 420};
 constexpr int32_t FOC[3] = {3800, 900, 0};
+constexpr int32_t SEXP[5] = {225, 400, 191, 261, 358};
 constexpr int32_t COLS[12][3] = {
     {255, 118, 22},  {205, 222, 255}, {255, 196, 120}, {255, 30, 46}, {255, 46, 170}, {52, 96, 255},
     {30, 226, 220},  {60, 255, 90},   {255, 22, 12},   {255, 150, 0}, {30, 255, 150}, {255, 16, 16},
@@ -679,7 +680,7 @@ static void tick() {
       if (d < 0) d = -d;
       if (d > md) md = d;
     }
-    const int32_t gl = at3(GA, gv);
+    const int32_t gl = (at3(GA, gv) * SEXP[stype]) >> 8;
     int32_t m = (md + 191) / 192;
     m = m < 1 ? 1 : m > 20 ? 20 : m;
     for (int32_t i = 0; i < n; i++) {
