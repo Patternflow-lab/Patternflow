@@ -579,7 +579,7 @@ static void tick() {
     if (!c.on) continue;
     if (c.t-- > 0) continue;
     c.t = 50;
-    if (c.f >= 0 && c.f < NF) SL[c.f] = 150;
+    if (c.f >= 0 && c.f < NF) SL[c.f] = 80;
     if (c.f == c.to) {
       c.on = 0;
       if (c.to == NF) lob = 900;
