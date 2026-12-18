@@ -839,8 +839,8 @@ export function draw(display, params) {
               v = 256;
             }
           } else if (k === 1) {
-            if (LSIT[id] && lx >= 1 && lx <= 2) v = 60;
-            else if (ly === 0) v = 170;
+            if (ly === 0) v = 170;
+            else if (LSIT[id] && lx === 1 + (WFLAT[id] & 1)) v = 50;
           } else if (k === 2) {
             v = 256 - (WFLAT[id] & 1 ? (4 - lx) * 22 : lx * 22);
           } else {
