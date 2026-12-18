@@ -50,13 +50,14 @@ const RN0 = [176, 128, 86, 66, 44]; // a piece's widest radius by count, in 1/16
 // the resins round the bottle shelf: amber, crimson, magenta, cobalt, teal, jade
 const RES = [236, 150, 40, 228, 48, 62, 214, 66, 176, 56, 112, 236, 40, 192, 186, 74, 206, 104];
 const VFULL = 30 * 16 * IW; // a full vat, in 1/16 LED rows times its width
-const VLOW = 21 * 16 * IW;
-const PH_DESC = 0, PH_PRINT = 1, PH_RAISE = 2, PH_DRIP = 3, PH_AWAY = 4, PH_SCRAPE = 5, PH_POUR = 6;
+const VLOW = 28 * 16 * IW; // two rows below full, so a print uses it up once or twice
+const PH_DESC = 0, PH_PRINT = 1, PH_RAISE = 2, PH_DRIP = 3, PH_AWAY = 4, PH_SCRAPE = 5;
 const ND = 8; // drips
 const NB = 3; // bubbles
 const SW = 29, SH = 50; // a place on the shelf, a print at half size
 const SHY = 46; // the shelf's board
 const NSL = 3; // prints kept for the shelf
+const FLOW = 10, DIFF = 16; // how the resin creeps from the pour across the vat, of 256 a tick
 // light, as unit vectors of 256: x right, y down, d toward the eye
 const LX = -115, LY = -141, LZ = 179; // the key, from above and to the left
 const HX = -62, HY = -76, HZ = 236; // half way between the key and the eye
@@ -125,8 +126,8 @@ for (let d = 0; d < 64; d++) {
 // the resin's own glow by depth, and the lamp's glow by height above the film
 const RSH = new Int32Array(64);
 for (let d = 0; d < 64; d++) {
-  const a = 120 - d * 3;
-  RSH[d] = a < 54 ? 54 : a;
+  const a = 148 - d * 3;
+  RSH[d] = a < 72 ? 72 : a;
 }
 const UVY = new Int32Array(16);
 for (let k = 0; k < 16; k++) {
@@ -165,9 +166,11 @@ function newState() {
     PTW: new Int32Array(NPM), PPH: new Int32Array(NPM), PNA: new Int32Array(NPM), PSP: new Int32Array(NPM),
     PJ: new Int32Array(NPM), PFZ: new Int32Array(NPM), PSL: new Int32Array(NPM),
     PSX0: new Int32Array(NPM), PSX1: new Int32Array(NPM), PSC: new Int32Array(NPM),
-    ci: 0, vr: 236, vg: 150, vb: 40, vol: VFULL, surf: 0, pc: 0, pr: 0, pg: 0, pb: 0,
+    ci: 0, VC: new Int32Array(W * 3), VN: new Int32Array(W * 3), vol: VFULL, surf: 0, pq: 0, pr: 0, pg: 0, pb: 0,
     blade: 0,
-    RC: new Int32Array(ZMAX * W), COV: new Int32Array(ZMAX), ROWC: new Int32Array(ZMAX), built: 0,
+    RC: new Int32Array(ZMAX * W), COV: new Int32Array(ZMAX), ROWC: new Int32Array(ZMAX * NPM), built: 0,
+    PCR: new Int32Array(NPM), PCG: new Int32Array(NPM), PCB: new Int32Array(NPM),
+    CR: new Int32Array(W), CG: new Int32Array(W), CB: new Int32Array(W),
     ZB: new Int32Array(W), NXB: new Int32Array(W), NDB: new Int32Array(W), SYB: new Int32Array(W), PIB: new Int32Array(W),
     CV: new Int32Array(W), UVB: new Int32Array(W),
     DX: new Int32Array(ND), DY: new Int32Array(ND), DV: new Int32Array(ND), DS: new Int32Array(ND), DG: new Int32Array(ND), DC: new Int32Array(ND),
@@ -199,7 +202,7 @@ function knobs(s, cv, ni, fv, lv) {
   s.uvw = at3(K_UVW, cv);
   s.uvr = at3(K_UVR, cv);
   s.L = at3(K_L, lv);
-  s.CT = 6 + ((s.L * 44) >> 4);
+  s.CT = 6 + ((s.L * 28) >> 4);
   s.ET = (s.CT * at3(K_EF, lv)) >> 8;
   s.LA = at3(K_LA, lv);
 }
@@ -230,6 +233,13 @@ function newPrint(s) {
   s.row0 = 0;
   s.RC.fill(0);
   s.COV.fill(0);
+}
+
+const pieceX = (s, i) => PX0 * 16 + 8 + (((PX1 - PX0) * 16 * (2 * i + 1)) / (2 * s.n) | 0);
+// the resin at column x, packed
+function vatAt(s, x) {
+  const q = (x < VX0 ? VX0 : x > VX1 ? VX1 : x) * 3;
+  return ((s.VC[q] >> 8) << 16) | ((s.VC[q + 1] >> 8) << 8) | (s.VC[q + 2] >> 8);
 }
 
 // a piece's radius before its ribs, 1/16 LED, at u of 256 down its height
@@ -326,19 +336,24 @@ function buildRow(s, z) {
       }
     } else ring(s, i, cx, 0, R, s.rib, nr, ph, sy);
   }
-  // shade
-  const col = s.ROWC[z];
-  let cr = (col >> 16) & 255, cg = (col >> 8) & 255, cb = col & 255;
-  if (s.cv < 0) {
-    const p = -s.cv;
-    cr += ((255 - cr) * p * 90) >> 16;
-    cg += ((255 - cg) * p * 90) >> 16;
-    cb += ((255 - cb) * p * 90) >> 16;
-  } else {
-    const d = 256 - ((s.cv * 70) >> 8);
-    cr = (cr * d) >> 8;
-    cg = (cg * d) >> 8;
-    cb = (cb * d) >> 8;
+  // shade, each piece in the resin it set from
+  for (let i = 0; i < n; i++) {
+    const col = s.ROWC[z * NPM + i];
+    let cr = (col >> 16) & 255, cg = (col >> 8) & 255, cb = col & 255;
+    if (s.cv < 0) {
+      const p = -s.cv;
+      cr += ((255 - cr) * p * 90) >> 16;
+      cg += ((255 - cg) * p * 90) >> 16;
+      cb += ((255 - cb) * p * 90) >> 16;
+    } else {
+      const d = 256 - ((s.cv * 70) >> 8);
+      cr = (cr * d) >> 8;
+      cg = (cg * d) >> 8;
+      cb = (cb * d) >> 8;
+    }
+    s.PCR[i] = cr;
+    s.PCG[i] = cg;
+    s.PCB[i] = cb;
   }
   const seam = s.L >= 24 && ((z * 16) % s.L) < 16;
   const tg = 40 + (s.cv < 0 ? -s.cv >> 2 : 0);
@@ -350,6 +365,8 @@ function buildRow(s, z) {
       continue;
     }
     cov++;
+    const pi = s.PIB[x];
+    const cr = s.PCR[pi], cg = s.PCG[pi], cb = s.PCB[pi];
     let nx = s.NXB[x], ny = s.SYB[x], nd = s.NDB[x];
     let l = isqrt(nx * nx + ny * ny + nd * nd);
     if (l < 1) l = 1;
@@ -406,7 +423,7 @@ function level(s) {
   const sr = s.surf >> 4;
   let disp = 0;
   const pb = s.yb >> 4;
-  if (s.ph !== PH_POUR && s.ph !== PH_SCRAPE) {
+  if (s.ph !== PH_SCRAPE) {
     for (let y = pb - 3; y < pb; y++) if (y >= sr) disp += (PX1 - PX0 + 1) * 8;
     const rows = (s.zc + 15) >> 4;
     for (let z = 0; z < rows; z++) if (pb + z >= sr) disp += s.COV[z] * 2;
@@ -467,7 +484,7 @@ function tick(s) {
   const sr = s.surf >> 4;
   if (s.ph === PH_DESC) {
     const was = (s.yb >> 4) - 3 < sr;
-    s.yb += (s.yb >> 4) < sr - 8 ? 8 : 2;
+    s.yb += (s.yb >> 4) < sr - 8 ? 40 : 6;
     if (was && (s.yb >> 4) - 3 >= sr) s.ra = 256;
     if (s.yb >= FL * 16) {
       s.yb = FL * 16;
@@ -481,8 +498,10 @@ function tick(s) {
       s.zc += s.L;
       if (s.zc > s.hp * 16) s.zc = s.hp * 16;
       const r1 = (s.zc + 15) >> 4;
-      const col = (s.vr << 16) | (s.vg << 8) | s.vb;
-      for (let z = r0; z < r1; z++) s.ROWC[z] = col;
+      for (let i = 0; i < s.n; i++) {
+        const c = vatAt(s, pieceX(s, i) >> 4);
+        for (let z = r0; z < r1; z++) s.ROWC[z * NPM + i] = c;
+      }
       // a slice that sticks to the film instead of the piece
       for (let i = 0; i < s.n; i++) {
         if (s.PFZ[i] < 9999 || r0 >= s.PH[i]) {
@@ -507,7 +526,7 @@ function tick(s) {
           }
           s.PSX0[i] = x0;
           s.PSX1[i] = x1;
-          s.PSC[i] = col;
+          s.PSC[i] = vatAt(s, cx);
         }
       }
       s.row0 = r0;
@@ -563,19 +582,20 @@ function tick(s) {
         for (let x = cx - 12; x <= cx + 12; x++) if (x >= 0 && x < W && s.RC[o + x]) {
           if (best < 0 || rndi(s, 3) === 0) best = x;
         }
-        if (best >= 0) startDrip(s, best, (s.yb >> 4) + z + 1, s.ROWC[z]);
+        if (best >= 0) startDrip(s, best, (s.yb >> 4) + z + 1, s.ROWC[z * NPM + i]);
       }
     }
     if (s.pt > 230) {
       s.ph = PH_AWAY;
       s.vy = 0;
+      // the shelf makes room for it as it goes
+      shelve(s);
       for (let k = 0; k < ND; k++) if (s.DS[k] === 1) s.DS[k] = 2;
     }
   } else if (s.ph === PH_AWAY) {
-    if (s.vy < 12) s.vy++;
+    if (s.vy < 24) s.vy += 2;
     s.yb -= s.vy;
     if ((s.yb + s.zc) >> 4 < -2) {
-      shelve(s);
       let slab = 0;
       for (let i = 0; i < NPM; i++) if (s.PSL[i] > 0) slab = 1;
       if (slab) {
@@ -595,23 +615,35 @@ function tick(s) {
       for (let i = 0; i < NPM; i++) s.PSL[i] = 0;
       nextPrint(s);
     }
-  } else if (s.ph === PH_POUR) {
-    s.pt++;
-    // the new resin is poured in strong, so the vat turns well over to it
-    const dv = IW;
-    const nw = s.vol + dv * 3;
-    s.vr = ((s.vr * s.vol + s.pr * dv * 3) / nw) | 0;
-    s.vg = ((s.vg * s.vol + s.pg * dv * 3) / nw) | 0;
-    s.vb = ((s.vb * s.vol + s.pb * dv * 3) / nw) | 0;
-    s.vol += dv;
+  }
+  // the vat runs low once or twice a print, whatever the plate is doing, and a bottle of a
+  // neighbouring resin tops it up; it is poured in strong, so the vat turns most of the way over to it
+  if (!s.pq && s.vol < VLOW) pour(s);
+  if (s.pq) {
+    s.pq++;
+    for (let x = VX1 - 3; x <= VX1; x++) {
+      s.VC[x * 3] += (((s.pr << 8) - s.VC[x * 3]) * 24) >> 8;
+      s.VC[x * 3 + 1] += (((s.pg << 8) - s.VC[x * 3 + 1]) * 24) >> 8;
+      s.VC[x * 3 + 2] += (((s.pb << 8) - s.VC[x * 3 + 2]) * 24) >> 8;
+    }
+    s.vol += IW;
     if (s.ra < 150) s.ra = 150;
     if (s.vol >= VFULL) {
       s.vol = VFULL;
-      newPrint(s);
-      s.ph = PH_DESC;
-      s.yb = -8 * 16;
+      if (s.pq > 48) s.pq = 0;
     }
   }
+  // the resin creeps from the pour toward the far wall and blurs as it goes, so a new colour
+  // crosses the vat as a front in about ten seconds
+  const VC = s.VC, VN = s.VN;
+  for (let x = VX0; x <= VX1; x++)
+    for (let c = 0; c < 3; c++) {
+      const m = VC[x * 3 + c];
+      const r = x < VX1 ? VC[(x + 1) * 3 + c] : m;
+      const l = x > VX0 ? VC[(x - 1) * 3 + c] : m;
+      VN[x * 3 + c] = m + (((r - m) * FLOW + (l + r - 2 * m) * DIFF) >> 8);
+    }
+  for (let k = VX0 * 3; k < (VX1 + 1) * 3; k++) VC[k] = VN[k];
   // drops: a hanging one swells, then lets go and falls into the vat
   for (let k = 0; k < ND; k++) {
     if (s.DS[k] === 1) {
@@ -648,21 +680,20 @@ function tick(s) {
   level(s);
 }
 
+function pour(s) {
+  s.pq = 1;
+  s.ci = (s.ci + [1, 2, 4, 5][rndi(s, 4)]) % 6;
+  s.pr = RES[s.ci * 3];
+  s.pg = RES[s.ci * 3 + 1];
+  s.pb = RES[s.ci * 3 + 2];
+}
+
+// a clean plate comes down, and a bottle goes into the vat before the print begins
 function nextPrint(s) {
-  if (s.vol < VLOW) {
-    s.ph = PH_POUR;
-    s.pt = 0;
-    const d = [1, 2, 4, 5][rndi(s, 4)];
-    s.pc = (s.ci + d) % 6;
-    s.ci = s.pc;
-    s.pr = RES[s.pc * 3];
-    s.pg = RES[s.pc * 3 + 1];
-    s.pb = RES[s.pc * 3 + 2];
-  } else {
-    newPrint(s);
-    s.ph = PH_DESC;
-    s.yb = -8 * 16;
-  }
+  if (!s.pq) pour(s);
+  newPrint(s);
+  s.ph = PH_DESC;
+  s.yb = -8 * 16;
 }
 
 export function update(dt, input, params) {
@@ -690,9 +721,11 @@ export function update(dt, input, params) {
     if (s.rs === 0) s.rs = 1;
     // the vat holds one resin and part of a print is already up
     s.ci = rndi(s, 6);
-    s.vr = RES[s.ci * 3];
-    s.vg = RES[s.ci * 3 + 1];
-    s.vb = RES[s.ci * 3 + 2];
+    for (let x = 0; x < W; x++) {
+      s.VC[x * 3] = RES[s.ci * 3] << 8;
+      s.VC[x * 3 + 1] = RES[s.ci * 3 + 1] << 8;
+      s.VC[x * 3 + 2] = RES[s.ci * 3 + 2] << 8;
+    }
     s.vol = VFULL - rndi(s, 4) * 16 * IW;
     // two earlier prints on the shelf, in the resins the vat held before
     for (let p = 0; p < 2; p++) {
@@ -700,7 +733,7 @@ export function update(dt, input, params) {
       const q = ((s.ci + 4 + p) % 6) * 3;
       const pc = (RES[q] << 16) | (RES[q + 1] << 8) | RES[q + 2];
       s.zc = s.hp * 16;
-      for (let z = 0; z < s.hp; z++) s.ROWC[z] = pc;
+      for (let k = 0; k < s.hp * NPM; k++) s.ROWC[k] = pc;
       for (let z = 0; z < s.hp; z++) buildRow(s, z);
       shelve(s);
     }
@@ -708,8 +741,8 @@ export function update(dt, input, params) {
     newPrint(s);
     s.zc = ((s.hp * (150 + rndi(s, 40))) >> 8) * 16;
     const rows = (s.zc + 15) >> 4;
-    const col = (s.vr << 16) | (s.vg << 8) | s.vb;
-    for (let z = 0; z < rows; z++) s.ROWC[z] = col;
+    const col = vatAt(s, VX0);
+    for (let k = 0; k < rows * NPM; k++) s.ROWC[k] = col;
     for (let z = 0; z < rows; z++) buildRow(s, z);
     s.built = rows;
     s.ph = PH_PRINT;
@@ -751,19 +784,25 @@ export function draw(display, params) {
   const FB = s.FB;
   const sr = s.surf >> 4;
   const env = (s.env * s.uvw) >> 8;
-  const vr = s.vr, vg = s.vg, vb = s.vb;
-  // the room, a little lit by the vat
+  // the resin by column, the walls and the room beside the vat taking its nearest
+  const CR = s.CR, CG = s.CG, CB = s.CB;
+  for (let x = 0; x < W; x++) {
+    const q = (x < VX0 ? VX0 : x > VX1 ? VX1 : x) * 3;
+    CR[x] = s.VC[q] >> 8;
+    CG[x] = s.VC[q + 1] >> 8;
+    CB[x] = s.VC[q + 2] >> 8;
+  }
+  // the room, the wall above the vat lit by it
   for (let y = 0; y < H; y++) {
     let gr = 6 + (y >> 5), gg = 7 + (y >> 5), gb = 11 + (y >> 4);
     let gl = 0;
-    if (y < sr && y > sr - 40) gl = 40 - (sr - y);
+    if (y < sr && y > sr - 44) gl = 44 - (sr - y);
     for (let x = 0; x < W; x++) {
       let r = gr, g = gg, b = gb;
       if (gl > 0 && x >= 2 && x <= 57) {
-        const w = y >= VTOP ? gl : gl >> 1;
-        r += (vr * w) >> 9;
-        g += (vg * w) >> 9;
-        b += (vb * w) >> 9;
+        r += (CR[x] * gl) >> 7;
+        g += (CG[x] * gl) >> 7;
+        b += (CB[x] * gl) >> 7;
       }
       put(FB, x, y, r, g, b);
     }
@@ -782,7 +821,7 @@ export function draw(display, params) {
         if (x < 0 || x >= 58) continue;
         const c = s.TB[o + ty * SW + tx];
         if (!c) continue;
-        put(FB, x, y, 8 + ((((c >> 16) & 255) * 150) >> 8), 8 + ((((c >> 8) & 255) * 150) >> 8), 12 + (((c & 255) * 150) >> 8));
+        put(FB, x, y, 8 + ((((c >> 16) & 255) * 200) >> 8), 8 + ((((c >> 8) & 255) * 200) >> 8), 12 + (((c & 255) * 200) >> 8));
       }
     }
   }
@@ -811,6 +850,7 @@ export function draw(display, params) {
     const k = RSH[d < 63 ? d : 63];
     const uy = FL - 1 - y < 16 ? UVY[FL - 1 - y] : 0;
     for (let x = VX0; x <= VX1; x++) {
+      const vr = CR[x], vg = CG[x], vb = CB[x];
       let r = (vr * k) >> 8, g = (vg * k) >> 8, b = (vb * k) >> 8;
       if (uy && env) {
         const u = (((env * s.UVB[x]) >> 8) * uy) >> 9;
@@ -832,9 +872,23 @@ export function draw(display, params) {
   // the vat's clear walls
   for (let y = VTOP; y < FL; y++) {
     const inr = y >= sr;
-    const r = inr ? 40 + (vr >> 2) : 34, g = inr ? 40 + (vg >> 2) : 36, b = inr ? 44 + (vb >> 2) : 44;
-    put(FB, 2, y, r, g, b);
-    put(FB, 57, y, r >> 1, g >> 1, b >> 1);
+    if (inr) {
+      put(FB, 2, y, 40 + (CR[VX0] >> 2), 40 + (CG[VX0] >> 2), 44 + (CB[VX0] >> 2));
+      put(FB, 57, y, (40 + (CR[VX1] >> 2)) >> 1, (40 + (CG[VX1] >> 2)) >> 1, (44 + (CB[VX1] >> 2)) >> 1);
+    } else {
+      put(FB, 2, y, 34, 36, 44);
+      put(FB, 57, y, 17, 18, 22);
+    }
+  }
+  // the pour, down the vat's far side behind the plate
+  if (s.pq) {
+    const n = s.pq < 20 ? s.pq * 6 : 999;
+    for (let y = 0; y < sr && y < n; y++) {
+      const x = 54 + (SN[(y * 90 + s.T * 40) & 4095] >> 14);
+      put(FB, x, y, (s.pr * 230) >> 8, (s.pg * 230) >> 8, (s.pb * 230) >> 8);
+      put(FB, x + 1, y, (s.pr * 130) >> 8, (s.pg * 130) >> 8, (s.pb * 130) >> 8);
+      add(FB, x, y, 50, 50, 50);
+    }
   }
   // the screw rail and its carriage
   const pb = s.yb >> 4;
@@ -846,7 +900,7 @@ export function draw(display, params) {
     put(FB, 62, y, 120, 122, 132);
     put(FB, 63, y, 52, 54, 60);
   }
-  if (s.ph !== PH_POUR && s.ph !== PH_SCRAPE) {
+  if (s.ph !== PH_SCRAPE) {
     for (let y = pb - 6; y < pb; y++) {
       if (y < 0 || y >= H) continue;
       for (let x = 58; x < 64; x++) put(FB, x, y, y === pb - 6 ? 150 : 92, y === pb - 6 ? 150 : 92, y === pb - 6 ? 162 : 104);
@@ -861,9 +915,9 @@ export function draw(display, params) {
         v += ((x - PX0) * 20) >> 6;
         let r = v, g = v, b = v + 8;
         if (sub) {
-          r = ((r * 140) >> 8) + ((vr * 60) >> 8);
-          g = ((g * 140) >> 8) + ((vg * 60) >> 8);
-          b = ((b * 140) >> 8) + ((vb * 60) >> 8);
+          r = ((r * 140) >> 8) + ((CR[x] * 60) >> 8);
+          g = ((g * 140) >> 8) + ((CG[x] * 60) >> 8);
+          b = ((b * 140) >> 8) + ((CB[x] * 60) >> 8);
         }
         put(FB, x, y, r, g, b);
       }
@@ -885,9 +939,9 @@ export function draw(display, params) {
         if (!c) continue;
         let r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         if (sub) {
-          r = ((r * att) >> 8) + ((vr * (256 - att)) >> 9);
-          g = ((g * att) >> 8) + ((vg * (256 - att)) >> 9);
-          b = ((b * att) >> 8) + ((vb * (256 - att)) >> 9);
+          r = ((r * att) >> 8) + ((CR[x] * (256 - att)) >> 9);
+          g = ((g * att) >> 8) + ((CG[x] * (256 - att)) >> 9);
+          b = ((b * att) >> 8) + ((CB[x] * (256 - att)) >> 9);
         }
         if (uy && env) {
           const u = (env * uy) >> (fresh ? 8 : 9);
@@ -927,17 +981,6 @@ export function draw(display, params) {
     for (let y = FL - 7; y < FL; y++)
       for (let x = bx; x < bx + 2; x++) if (x >= 0 && x < W) put(FB, x, y, x === bx ? 120 : 44, x === bx ? 120 : 44, x === bx ? 130 : 52);
     for (let y = 0; y < FL - 7; y++) if (bx + 1 >= 0 && bx + 1 < W && y > FL - 40) put(FB, bx + 1, y, 70, 60, 50);
-  }
-  // the pour
-  if (s.ph === PH_POUR) {
-    const n = s.pt < 20 ? s.pt * 6 : 999;
-    for (let y = 0; y < sr && y < n; y++) {
-      const w = (SN[(y * 90 + s.T * 40) & 4095] * 1) >> 14;
-      const x = 12 + w;
-      put(FB, x, y, (s.pr * 230) >> 8, (s.pg * 230) >> 8, (s.pb * 230) >> 8);
-      put(FB, x + 1, y, (s.pr * 130) >> 8, (s.pg * 130) >> 8, (s.pb * 130) >> 8);
-      add(FB, x, y, 50, 50, 50);
-    }
   }
   // drops and bubbles
   for (let k = 0; k < ND; k++) {

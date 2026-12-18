@@ -52,13 +52,14 @@ constexpr int32_t NPIECE[5] = {1, 2, 3, 4, 6};
 constexpr int32_t RN0[5] = {176, 128, 86, 66, 44};
 constexpr int32_t RES[18] = {236, 150, 40, 228, 48, 62, 214, 66, 176, 56, 112, 236, 40, 192, 186, 74, 206, 104};
 constexpr int32_t VFULL = 30 * 16 * IW;
-constexpr int32_t VLOW = 21 * 16 * IW;
-constexpr int32_t PH_DESC = 0, PH_PRINT = 1, PH_RAISE = 2, PH_DRIP = 3, PH_AWAY = 4, PH_SCRAPE = 5, PH_POUR = 6;
+constexpr int32_t VLOW = 28 * 16 * IW;
+constexpr int32_t PH_DESC = 0, PH_PRINT = 1, PH_RAISE = 2, PH_DRIP = 3, PH_AWAY = 4, PH_SCRAPE = 5;
 constexpr int ND = 8;
 constexpr int NB = 3;
 constexpr int SW = 29, SH = 50;
 constexpr int32_t SHY = 46;
 constexpr int NSL = 3;
+constexpr int32_t FLOW = 10, DIFF = 16;
 constexpr int32_t LX = -115, LY = -141, LZ = 179;
 constexpr int32_t HX = -62, HY = -76, HZ = 236;
 constexpr int32_t FX = 192, FY = 64, FZ = 156;
@@ -108,9 +109,12 @@ static int32_t ph = PH_PRINT, pt = 0, yb = FL * 16, zc = 0, lift = 0, env = 0, v
 static int32_t hp = 80;
 static int32_t PH[NPM], PB1[NPM], PB2[NPM], PNR[NPM], PTW[NPM], PPH[NPM], PNA[NPM], PSP[NPM];
 static int32_t PJ[NPM], PFZ[NPM], PSL[NPM], PSX0[NPM], PSX1[NPM], PSC[NPM];
-static int32_t ci = 0, vr = 236, vg = 150, vb = 40, vol = VFULL, surf = 0, pc = 0, pr = 0, pg = 0, pb = 0;
+static int32_t ci = 0, vol = VFULL, surf = 0, pq = 0, pr = 0, pg = 0, pb = 0;
+static int32_t VC[W * 3], VN[W * 3];
+static int32_t PCR[NPM], PCG[NPM], PCB[NPM];
+static int32_t CR[W], CG[W], CB[W];
 static int32_t blade = 0;
-static int32_t COV[ZMAX], ROWC[ZMAX];
+static int32_t COV[ZMAX], ROWC[ZMAX * NPM];
 static int32_t built = 0;
 static int32_t ZB[W], NXB[W], NDB[W], SYB[W], PIB[W], CV[W], UVB[W];
 static int32_t DX[ND], DY[ND], DV[ND], DS[ND], DG[ND], DC[ND];
@@ -175,8 +179,8 @@ static void tables() {
   for (int32_t d = 0; d < 64; d++) {
     const int32_t a = 230 - d * 6;
     ATT[d] = (int16_t)(a < 96 ? 96 : a);
-    const int32_t b = 120 - d * 3;
-    RSH[d] = (int16_t)(b < 54 ? 54 : b);
+    const int32_t b = 148 - d * 3;
+    RSH[d] = (int16_t)(b < 72 ? 72 : b);
   }
   for (int32_t k = 0; k < 16; k++) {
     const int32_t a = 256 - k * 26;
@@ -205,7 +209,7 @@ static void knobs(int32_t c, int32_t i, int32_t f, int32_t l) {
   uvw = at3(K_UVW, cv);
   uvr = at3(K_UVR, cv);
   L = at3(K_L, lv);
-  CT = 6 + ((L * 44) >> 4);
+  CT = 6 + ((L * 28) >> 4);
   ET = (CT * at3(K_EF, lv)) >> 8;
   LA = at3(K_LA, lv);
 }
@@ -241,6 +245,12 @@ static void newPrint() {
 }
 
 static inline int32_t pieceX(int32_t i) { return PX0 * 16 + 8 + ((PX1 - PX0) * 16 * (2 * i + 1)) / (2 * n); }
+
+// the resin at column x, packed
+static int32_t vatAt(int32_t x) {
+  const int32_t q = (x < VX0 ? VX0 : x > VX1 ? VX1 : x) * 3;
+  return ((VC[q] >> 8) << 16) | ((VC[q + 1] >> 8) << 8) | (VC[q + 2] >> 8);
+}
 
 static int32_t radius(int32_t i, int32_t u) {
   int32_t S = 256 - ((taper * u) >> 8);
@@ -329,18 +339,24 @@ static void buildRow(int32_t z) {
     } else
       ring(i, cx, 0, R, rib, nr, phs, sy);
   }
-  const int32_t col = ROWC[z];
-  int32_t cr = (col >> 16) & 255, cg = (col >> 8) & 255, cb = col & 255;
-  if (cv < 0) {
-    const int32_t p = -cv;
-    cr += ((255 - cr) * p * 90) >> 16;
-    cg += ((255 - cg) * p * 90) >> 16;
-    cb += ((255 - cb) * p * 90) >> 16;
-  } else {
-    const int32_t d = 256 - ((cv * 70) >> 8);
-    cr = (cr * d) >> 8;
-    cg = (cg * d) >> 8;
-    cb = (cb * d) >> 8;
+  // shade, each piece in the resin it set from
+  for (int32_t i = 0; i < n; i++) {
+    const int32_t col = ROWC[z * NPM + i];
+    int32_t cr = (col >> 16) & 255, cg = (col >> 8) & 255, cb = col & 255;
+    if (cv < 0) {
+      const int32_t p = -cv;
+      cr += ((255 - cr) * p * 90) >> 16;
+      cg += ((255 - cg) * p * 90) >> 16;
+      cb += ((255 - cb) * p * 90) >> 16;
+    } else {
+      const int32_t d = 256 - ((cv * 70) >> 8);
+      cr = (cr * d) >> 8;
+      cg = (cg * d) >> 8;
+      cb = (cb * d) >> 8;
+    }
+    PCR[i] = cr;
+    PCG[i] = cg;
+    PCB[i] = cb;
   }
   const bool seam = L >= 24 && ((z * 16) % L) < 16;
   const int32_t tg = 40 + (cv < 0 ? (-cv) >> 2 : 0);
@@ -352,6 +368,8 @@ static void buildRow(int32_t z) {
       continue;
     }
     cov++;
+    const int32_t pi = PIB[x];
+    const int32_t cr = PCR[pi], cg = PCG[pi], cb = PCB[pi];
     int32_t nx = NXB[x], ny = SYB[x], nd = NDB[x];
     int32_t l = isqrt(nx * nx + ny * ny + nd * nd);
     if (l < 1) l = 1;
@@ -409,7 +427,7 @@ static void level() {
   const int32_t sr = surf >> 4;
   int32_t disp = 0;
   const int32_t pbb = yb >> 4;
-  if (ph != PH_POUR && ph != PH_SCRAPE) {
+  if (ph != PH_SCRAPE) {
     for (int32_t y = pbb - 3; y < pbb; y++)
       if (y >= sr) disp += (PX1 - PX0 + 1) * 8;
     const int32_t rows = (zc + 15) >> 4;
@@ -460,21 +478,19 @@ static void startDrip(int32_t x, int32_t y, int32_t c) {
     }
 }
 
+static void pour() {
+  pq = 1;
+  ci = (ci + POURD[rndi(4)]) % 6;
+  pr = RES[ci * 3];
+  pg = RES[ci * 3 + 1];
+  pb = RES[ci * 3 + 2];
+}
+
 static void nextPrint() {
-  if (vol < VLOW) {
-    ph = PH_POUR;
-    pt = 0;
-    const int32_t d = POURD[rndi(4)];
-    pc = (ci + d) % 6;
-    ci = pc;
-    pr = RES[pc * 3];
-    pg = RES[pc * 3 + 1];
-    pb = RES[pc * 3 + 2];
-  } else {
-    newPrint();
-    ph = PH_DESC;
-    yb = -8 * 16;
-  }
+  if (!pq) pour();
+  newPrint();
+  ph = PH_DESC;
+  yb = -8 * 16;
 }
 
 static void tick() {
@@ -487,7 +503,7 @@ static void tick() {
   const int32_t sr = surf >> 4;
   if (ph == PH_DESC) {
     const bool was = (yb >> 4) - 3 < sr;
-    yb += (yb >> 4) < sr - 8 ? 8 : 2;
+    yb += (yb >> 4) < sr - 8 ? 40 : 6;
     if (was && (yb >> 4) - 3 >= sr) ra = 256;
     if (yb >= FL * 16) {
       yb = FL * 16;
@@ -500,8 +516,10 @@ static void tick() {
       zc += L;
       if (zc > hp * 16) zc = hp * 16;
       const int32_t r1 = (zc + 15) >> 4;
-      const int32_t col = (vr << 16) | (vg << 8) | vb;
-      for (int32_t z = r0; z < r1; z++) ROWC[z] = col;
+      for (int32_t i = 0; i < n; i++) {
+        const int32_t c = vatAt(pieceX(i) >> 4);
+        for (int32_t z = r0; z < r1; z++) ROWC[z * NPM + i] = c;
+      }
       for (int32_t i = 0; i < n; i++) {
         if (PFZ[i] < 9999 || r0 >= PH[i]) {
           if (PFZ[i] < 9999 && r0 < PH[i]) PSL[i] += L;
@@ -525,7 +543,7 @@ static void tick() {
           }
           PSX0[i] = x0;
           PSX1[i] = x1;
-          PSC[i] = col;
+          PSC[i] = vatAt(cx);
         }
       }
       row0 = r0;
@@ -580,20 +598,20 @@ static void tick() {
           if (x >= 0 && x < W && RC[o + x]) {
             if (best < 0 || rndi(3) == 0) best = x;
           }
-        if (best >= 0) startDrip(best, (yb >> 4) + z + 1, ROWC[z]);
+        if (best >= 0) startDrip(best, (yb >> 4) + z + 1, ROWC[z * NPM + i]);
       }
     }
     if (pt > 230) {
       ph = PH_AWAY;
       vy = 0;
+      shelve();
       for (int k = 0; k < ND; k++)
         if (DS[k] == 1) DS[k] = 2;
     }
   } else if (ph == PH_AWAY) {
-    if (vy < 12) vy++;
+    if (vy < 24) vy += 2;
     yb -= vy;
     if ((yb + zc) >> 4 < -2) {
-      shelve();
       int slab = 0;
       for (int i = 0; i < NPM; i++)
         if (PSL[i] > 0) slab = 1;
@@ -616,22 +634,31 @@ static void tick() {
       for (int i = 0; i < NPM; i++) PSL[i] = 0;
       nextPrint();
     }
-  } else if (ph == PH_POUR) {
-    pt++;
-    const int32_t dv = IW;
-    const int32_t nw = vol + dv * 3;
-    vr = (vr * vol + pr * dv * 3) / nw;
-    vg = (vg * vol + pg * dv * 3) / nw;
-    vb = (vb * vol + pb * dv * 3) / nw;
-    vol += dv;
+  }
+  if (!pq && vol < VLOW) pour();
+  if (pq) {
+    pq++;
+    for (int32_t x = VX1 - 3; x <= VX1; x++) {
+      VC[x * 3] += (((pr << 8) - VC[x * 3]) * 24) >> 8;
+      VC[x * 3 + 1] += (((pg << 8) - VC[x * 3 + 1]) * 24) >> 8;
+      VC[x * 3 + 2] += (((pb << 8) - VC[x * 3 + 2]) * 24) >> 8;
+    }
+    vol += IW;
     if (ra < 150) ra = 150;
     if (vol >= VFULL) {
       vol = VFULL;
-      newPrint();
-      ph = PH_DESC;
-      yb = -8 * 16;
+      if (pq > 48) pq = 0;
     }
   }
+  // the resin creeps from the pour toward the far wall and blurs as it goes
+  for (int32_t x = VX0; x <= VX1; x++)
+    for (int32_t c = 0; c < 3; c++) {
+      const int32_t m = VC[x * 3 + c];
+      const int32_t r = x < VX1 ? VC[(x + 1) * 3 + c] : m;
+      const int32_t l = x > VX0 ? VC[(x - 1) * 3 + c] : m;
+      VN[x * 3 + c] = m + (((r - m) * FLOW + (l + r - 2 * m) * DIFF) >> 8);
+    }
+  for (int32_t k = VX0 * 3; k < (VX1 + 1) * 3; k++) VC[k] = VN[k];
   for (int k = 0; k < ND; k++) {
     if (DS[k] == 1) {
       if (--DG[k] <= 0) DS[k] = 2;
@@ -707,16 +734,18 @@ void update(float dt, const InputFrame& input) {
     rs ^= rnd32() & 0xffff0000u;
     if (rs == 0) rs = 1;
     ci = rndi(6);
-    vr = RES[ci * 3];
-    vg = RES[ci * 3 + 1];
-    vb = RES[ci * 3 + 2];
+    for (int32_t x = 0; x < W; x++) {
+      VC[x * 3] = RES[ci * 3] << 8;
+      VC[x * 3 + 1] = RES[ci * 3 + 1] << 8;
+      VC[x * 3 + 2] = RES[ci * 3 + 2] << 8;
+    }
     vol = VFULL - rndi(4) * 16 * IW;
     for (int32_t p = 0; p < 2; p++) {
       newPrint();
       const int32_t q = ((ci + 4 + p) % 6) * 3;
       const int32_t pcol = (RES[q] << 16) | (RES[q + 1] << 8) | RES[q + 2];
       zc = hp * 16;
-      for (int32_t z = 0; z < hp; z++) ROWC[z] = pcol;
+      for (int32_t k = 0; k < hp * NPM; k++) ROWC[k] = pcol;
       for (int32_t z = 0; z < hp; z++) buildRow(z);
       shelve();
     }
@@ -724,8 +753,8 @@ void update(float dt, const InputFrame& input) {
     newPrint();
     zc = ((hp * (150 + rndi(40))) >> 8) * 16;
     const int32_t rows = (zc + 15) >> 4;
-    const int32_t col = (vr << 16) | (vg << 8) | vb;
-    for (int32_t z = 0; z < rows; z++) ROWC[z] = col;
+    const int32_t col = vatAt(VX0);
+    for (int32_t k = 0; k < rows * NPM; k++) ROWC[k] = col;
     for (int32_t z = 0; z < rows; z++) buildRow(z);
     built = rows;
     ph = PH_PRINT;
@@ -771,18 +800,24 @@ void draw() {
   }
   const int32_t sr = surf >> 4;
   const int32_t ev = (env * uvw) >> 8;
-  // the room, a little lit by the vat
+  // the resin by column, the walls and the room beside the vat taking its nearest
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t q = (x < VX0 ? VX0 : x > VX1 ? VX1 : x) * 3;
+    CR[x] = VC[q] >> 8;
+    CG[x] = VC[q + 1] >> 8;
+    CB[x] = VC[q + 2] >> 8;
+  }
+  // the room, the wall above the vat lit by it
   for (int32_t y = 0; y < H; y++) {
     const int32_t gr = 6 + (y >> 5), gg = 7 + (y >> 5), gb = 11 + (y >> 4);
     int32_t gl = 0;
-    if (y < sr && y > sr - 40) gl = 40 - (sr - y);
+    if (y < sr && y > sr - 44) gl = 44 - (sr - y);
     for (int32_t x = 0; x < W; x++) {
       int32_t r = gr, g = gg, b = gb;
       if (gl > 0 && x >= 2 && x <= 57) {
-        const int32_t w = y >= VTOP ? gl : gl >> 1;
-        r += (vr * w) >> 9;
-        g += (vg * w) >> 9;
-        b += (vb * w) >> 9;
+        r += (CR[x] * gl) >> 7;
+        g += (CG[x] * gl) >> 7;
+        b += (CB[x] * gl) >> 7;
       }
       put(x, y, r, g, b);
     }
@@ -801,7 +836,7 @@ void draw() {
         if (x < 0 || x >= 58) continue;
         const int32_t c = t[ty * SW + tx];
         if (!c) continue;
-        put(x, y, 8 + ((((c >> 16) & 255) * 150) >> 8), 8 + ((((c >> 8) & 255) * 150) >> 8), 12 + (((c & 255) * 150) >> 8));
+        put(x, y, 8 + ((((c >> 16) & 255) * 200) >> 8), 8 + ((((c >> 8) & 255) * 200) >> 8), 12 + (((c & 255) * 200) >> 8));
       }
     }
   }
@@ -832,6 +867,7 @@ void draw() {
     const int32_t k = RSH[d < 63 ? d : 63];
     const int32_t uy = FL - 1 - y < 16 ? UVY[FL - 1 - y] : 0;
     for (int32_t x = VX0; x <= VX1; x++) {
+      const int32_t vr = CR[x], vg = CG[x], vb = CB[x];
       int32_t r = (vr * k) >> 8, g = (vg * k) >> 8, b = (vb * k) >> 8;
       if (uy && ev) {
         const int32_t u = (((ev * UVB[x]) >> 8) * uy) >> 9;
@@ -853,9 +889,23 @@ void draw() {
   // the vat's clear walls
   for (int32_t y = VTOP; y < FL; y++) {
     const bool inr = y >= sr;
-    const int32_t r = inr ? 40 + (vr >> 2) : 34, g = inr ? 40 + (vg >> 2) : 36, b = inr ? 44 + (vb >> 2) : 44;
-    put(2, y, r, g, b);
-    put(57, y, r >> 1, g >> 1, b >> 1);
+    if (inr) {
+      put(2, y, 40 + (CR[VX0] >> 2), 40 + (CG[VX0] >> 2), 44 + (CB[VX0] >> 2));
+      put(57, y, (40 + (CR[VX1] >> 2)) >> 1, (40 + (CG[VX1] >> 2)) >> 1, (44 + (CB[VX1] >> 2)) >> 1);
+    } else {
+      put(2, y, 34, 36, 44);
+      put(57, y, 17, 18, 22);
+    }
+  }
+  // the pour, down the vat's far side behind the plate
+  if (pq) {
+    const int32_t nn = pq < 20 ? pq * 6 : 999;
+    for (int32_t y = 0; y < sr && y < nn; y++) {
+      const int32_t x = 54 + (SN[(uint32_t)(y * 90 + T * 40) & 4095] >> 14);
+      put(x, y, (pr * 230) >> 8, (pg * 230) >> 8, (pb * 230) >> 8);
+      put(x + 1, y, (pr * 130) >> 8, (pg * 130) >> 8, (pb * 130) >> 8);
+      add(x, y, 50, 50, 50);
+    }
   }
   // the screw rail and its carriage
   const int32_t pbb = yb >> 4;
@@ -867,7 +917,7 @@ void draw() {
     put(62, y, 120, 122, 132);
     put(63, y, 52, 54, 60);
   }
-  if (ph != PH_POUR && ph != PH_SCRAPE) {
+  if (ph != PH_SCRAPE) {
     for (int32_t y = pbb - 6; y < pbb; y++) {
       if (y < 0 || y >= H) continue;
       const bool tp = y == pbb - 6;
@@ -882,9 +932,9 @@ void draw() {
         v += ((x - PX0) * 20) >> 6;
         int32_t r = v, g = v, b = v + 8;
         if (sub) {
-          r = ((r * 140) >> 8) + ((vr * 60) >> 8);
-          g = ((g * 140) >> 8) + ((vg * 60) >> 8);
-          b = ((b * 140) >> 8) + ((vb * 60) >> 8);
+          r = ((r * 140) >> 8) + ((CR[x] * 60) >> 8);
+          g = ((g * 140) >> 8) + ((CG[x] * 60) >> 8);
+          b = ((b * 140) >> 8) + ((CB[x] * 60) >> 8);
         }
         put(x, y, r, g, b);
       }
@@ -905,9 +955,9 @@ void draw() {
         if (!c) continue;
         int32_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         if (sub) {
-          r = ((r * att) >> 8) + ((vr * (256 - att)) >> 9);
-          g = ((g * att) >> 8) + ((vg * (256 - att)) >> 9);
-          b = ((b * att) >> 8) + ((vb * (256 - att)) >> 9);
+          r = ((r * att) >> 8) + ((CR[x] * (256 - att)) >> 9);
+          g = ((g * att) >> 8) + ((CG[x] * (256 - att)) >> 9);
+          b = ((b * att) >> 8) + ((CB[x] * (256 - att)) >> 9);
         }
         if (uy && ev) {
           const int32_t u = (ev * uy) >> (fresh ? 8 : 9);
@@ -949,17 +999,6 @@ void draw() {
         if (x >= 0 && x < W) put(x, y, x == bx ? 120 : 44, x == bx ? 120 : 44, x == bx ? 130 : 52);
     for (int32_t y = 0; y < FL - 7; y++)
       if (bx + 1 >= 0 && bx + 1 < W && y > FL - 40) put(bx + 1, y, 70, 60, 50);
-  }
-  // the pour
-  if (ph == PH_POUR) {
-    const int32_t nn = pt < 20 ? pt * 6 : 999;
-    for (int32_t y = 0; y < sr && y < nn; y++) {
-      const int32_t w = SN[(uint32_t)(y * 90 + T * 40) & 4095] >> 14;
-      const int32_t x = 12 + w;
-      put(x, y, (pr * 230) >> 8, (pg * 230) >> 8, (pb * 230) >> 8);
-      put(x + 1, y, (pr * 130) >> 8, (pg * 130) >> 8, (pb * 130) >> 8);
-      add(x, y, 50, 50, 50);
-    }
   }
   // drops and bubbles
   for (int k = 0; k < ND; k++) {
