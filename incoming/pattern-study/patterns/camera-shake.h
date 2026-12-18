@@ -142,7 +142,7 @@ static inline int32_t prof(const int32_t* T, int32_t u) {
 }
 
 static inline int32_t discProf(int32_t r3, int32_t d) {
-  if (d < r3 - 8) return 130;
+  if (d < r3 - 8) return 64;
   if (d < r3) return 256;
   if (d < r3 + 8) return (256 * (r3 + 8 - d)) >> 3;
   return 0;

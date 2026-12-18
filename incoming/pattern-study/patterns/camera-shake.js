@@ -14,7 +14,7 @@
 // Knob 1: Throw. How the camera moves while the shutter is open. At -1 the zoom ring is turned, so every light streaks straight out from the middle; at -0.5 the camera twists, so the lights draw arcs about the middle; at the opening the hand shakes the camera, so every light draws the very same stroke; at 0.5 the camera slides sideways, so the near lights draw the stroke large and the far ones small; at 1 it is thrown, twisting and sliding at once, and the strokes curl into loops that differ by place and distance.
 // Knob 2: Flicks. How many flicks of the hand an exposure holds, one at 0 and five at 4, three at the opening. Between flicks the hand rests, and every light burns a bright knot where it rested.
 // Knob 3: Grip. How hard the hand moves. At -1 the camera is almost steady and every light is a small knot with a tremor in it; at the opening the strokes are a few times a light's spacing; at 1 they sweep across the panel and cross each other.
-// Knob 4: Focus. Where the lens is focused. At -1 on the nearest lights, so the far ones swell into soft discs; at 1 on the far ones, so the near ones are discs with bright rims, and their strokes are hollow tubes.
+// Knob 4: Focus. Where the lens is focused. At -1 on the nearest lights, so the far ones swell into rings, a bright rim round a dim middle; at 1 on the far ones, so the near ones are the rings, and their strokes are hollow tubes.
 //
 // The street. A scene is a few dozen lights at different distances: lamps in rows that run off to a
 // vanishing point, neon signs in small clusters, traffic signals that change, a blinking beacon high
@@ -138,7 +138,7 @@ const NQ = 14, ND = 80;
 const SQ = new Uint8Array(6400);
 for (let i = 0; i < 6400; i++) SQ[i] = isqrt(i);
 function discProf(r3, d) {
-  if (d < r3 - 8) return 130;
+  if (d < r3 - 8) return 64;
   if (d < r3) return 256;
   if (d < r3 + 8) return (256 * (r3 + 8 - d)) >> 3;
   return 0;
