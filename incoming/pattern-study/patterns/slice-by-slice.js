@@ -824,7 +824,7 @@ export function draw(display, params) {
     const o = k * SW * SH;
     let age = (s.T - s.ST[k]) / 48 | 0;
     if (age > 100) age = 100;
-    const sh = 230 - age;
+    const sh = 230 - ((age * 3) >> 1);
     for (let ty = 0; ty < SH; ty++) {
       const y = SHY - 1 - ty - lift;
       if (y < 0) break;

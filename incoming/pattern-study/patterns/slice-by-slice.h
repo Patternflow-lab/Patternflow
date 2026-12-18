@@ -838,7 +838,7 @@ void draw() {
     const int32_t* t = TB + k * SW * SH;
     int32_t age = (int32_t)(T - (uint32_t)ST[k]) / 48;
     if (age > 100) age = 100;
-    const int32_t sh = 230 - age;
+    const int32_t sh = 230 - ((age * 3) >> 1);
     for (int32_t ty = 0; ty < SH; ty++) {
       const int32_t y = SHY - 1 - ty - lift;
       if (y < 0) break;
