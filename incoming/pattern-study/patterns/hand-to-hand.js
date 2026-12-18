@@ -99,7 +99,7 @@ function newState() {
     WB: I(), LP: I(), AMP: I(), ORD: I(),
     NBR: new Int16Array(NP * NB), nbc: 0,
     GX: new Int32Array(NG), GZ: new Int32Array(NG), GR: new Int32Array(NG), GS: new Int32Array(NG), gt: 300,
-    mx: 0, mt: 0, lit: 0, amb: 0,
+    mx: 0, mt: 0, lit: 0, amb: 0, MV: new Int32Array([-1, -1]), MP: new Int32Array(2), MD: new Int32Array(2),
     R: new Uint16Array(W * H), G: new Uint16Array(W * H), B: new Uint16Array(W * H), OW: new Uint8Array(W * H), CTOP: new Int32Array(W), BG: new Int32Array(H * 3),
   };
 }
@@ -234,8 +234,38 @@ function tick(s) {
   // now and then someone shuffles a step from their spot, so the crowd never stands the same way twice
   if (rndi(s, 65536) < 3500) {
     const i = rndi(s, NP);
-    s.OX[i] = rndi(s, 161) - 80;
-    s.OZ[i] = rndi(s, 161) - 80;
+    const ox = rndi(s, 161) - 80, oz = rndi(s, 161) - 80;
+    if (i !== s.MV[0] && i !== s.MV[1]) {
+      s.OX[i] = ox;
+      s.OZ[i] = oz;
+    }
+  }
+  // now and then someone walks off to the side with their candle, and a newcomer with an unlit taper walks back into the spot
+  for (let k = 0; k < 2; k++) {
+    const i = s.MV[k];
+    if (i < 0) {
+      if (rndi(s, 65536) < 300) {
+        const j = rndi(s, NP);
+        if (j !== s.MV[1 - k]) {
+          s.MV[k] = j;
+          s.MP[k] = 1;
+          s.MD[k] = s.HX[j] < 0 ? -5 : 5;
+        }
+      }
+    } else if (s.MP[k] === 1) {
+      s.OX[i] += s.MD[k];
+      if (s.OX[i] > 640 || s.OX[i] < -640) {
+        snuff(s, i);
+        s.CU[i] = rndi(s, 256);
+        s.COAT[i] = rndi(s, COATS.length);
+        s.HAIRC[i] = rndi(s, HAIR.length);
+        s.SKC[i] = rndi(s, SKIN.length);
+        s.MP[k] = 2;
+      }
+    } else {
+      s.OX[i] -= s.MD[k];
+      if (s.OX[i] < 32 && s.OX[i] > -32) s.MV[k] = -1;
+    }
   }
   for (let i = 0; i < NP; i++) {
     s.PX[i] += (s.HX[i] + s.OX[i] - s.PX[i]) >> 5;

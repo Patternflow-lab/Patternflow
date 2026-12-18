@@ -81,6 +81,7 @@ static int16_t NBR[NP * NB];
 static int32_t nbc = 0;
 static int32_t GX[NG], GZ[NG], GR[NG], GS[NG], gt = 300;
 static int32_t mx = 0, mt = 0, lit = 0, amb = 0;
+static int32_t MV[2] = {-1, -1}, MP[2] = {0, 0}, MD[2] = {0, 0};
 static int32_t BD[NB];
 static int32_t FP0 = 0, FP1 = 0;
 static int32_t CTOP[W];
@@ -252,8 +253,38 @@ static void tick() {
   // now and then someone shuffles a step from their spot, so the crowd never stands the same way twice
   if (rndi(65536) < 3500) {
     const int32_t i = rndi(NP);
-    OX[i] = (int16_t)(rndi(161) - 80);
-    OZ[i] = (int16_t)(rndi(161) - 80);
+    const int32_t ox = rndi(161) - 80, oz = rndi(161) - 80;
+    if (i != MV[0] && i != MV[1]) {
+      OX[i] = (int16_t)ox;
+      OZ[i] = (int16_t)oz;
+    }
+  }
+  // now and then someone walks off to the side with their candle, and a newcomer with an unlit taper walks back into the spot
+  for (int k = 0; k < 2; k++) {
+    const int32_t i = MV[k];
+    if (i < 0) {
+      if (rndi(65536) < 300) {
+        const int32_t j = rndi(NP);
+        if (j != MV[1 - k]) {
+          MV[k] = j;
+          MP[k] = 1;
+          MD[k] = HX[j] < 0 ? -5 : 5;
+        }
+      }
+    } else if (MP[k] == 1) {
+      OX[i] = (int16_t)(OX[i] + MD[k]);
+      if (OX[i] > 640 || OX[i] < -640) {
+        snuff(i);
+        CU[i] = (uint8_t)rndi(256);
+        COAT[i] = (uint8_t)rndi(8);
+        HAIRC[i] = (uint8_t)rndi(5);
+        SKC[i] = (uint8_t)rndi(4);
+        MP[k] = 2;
+      }
+    } else {
+      OX[i] = (int16_t)(OX[i] - MD[k]);
+      if (OX[i] < 32 && OX[i] > -32) MV[k] = -1;
+    }
   }
   for (int i = 0; i < NP; i++) {
     PX[i] = (int16_t)(PX[i] + ((HX[i] + OX[i] - PX[i]) >> 5));
