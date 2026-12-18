@@ -888,15 +888,21 @@ export function draw(display, params) {
   // the top electrode, a ring
   {
     const L = ((flash * 200) >> 8) + (cor >> 2);
-    const r2o = (TR + 1) * (TR + 1) * 256, r2i = (TR - 2) * (TR - 2) * 256;
+    // its edges soft over an LED, radii in 1/16 LED, so it reads as a torus and not a cog
+    const ro = (TR + 1) * 16 + 8, ri = (TR - 2) * 16 - 8;
+    const r2o = ro * ro, r2i = ri * ri;
     for (let yy = TY - TR - 2; yy <= TY + TR + 2; yy++)
       for (let xx = TX - TR - 2; xx <= TX + TR + 2; xx++) {
-        const dx = (xx << 4) + 8 - (TX << 4) - 8, dy = (yy << 4) + 8 - (TY << 4) - 8;
+        const dx = (xx - TX) << 4, dy = (yy - TY) << 4;
         const d2 = dx * dx + dy * dy;
-        if (d2 > r2o || d2 < r2i) continue;
+        if (d2 >= r2o || d2 <= r2i) continue;
+        const co = Math.trunc(((r2o - d2) * 16) / (2 * ro)), ci = Math.trunc(((d2 - r2i) * 16) / (2 * ri));
+        let cv = co < ci ? co : ci;
+        if (cv > 256) cv = 256;
         const sh = 150 + ((-dx - dy) >> 1);
-        const k = (sh < 50 ? 50 : sh) + L;
-        setPx(FB, xx, yy, (86 * k) >> 8, (90 * k) >> 8, (108 * k) >> 8);
+        const k = (((sh < 50 ? 50 : sh) + L) * cv) >> 8;
+        if (cv === 256) setPx(FB, xx, yy, (86 * k) >> 8, (90 * k) >> 8, (108 * k) >> 8);
+        else maxPx(FB, xx, yy, (86 * k) >> 8, (90 * k) >> 8, (108 * k) >> 8);
       }
   }
   // the corona's brushes
