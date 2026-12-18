@@ -258,8 +258,9 @@ function drive(s, i) {
       if (ox > 224 || ox < -224 || oy > 224 || oy < -224) continue;
       const ahead = (ox * c + oy * sn) >> 14;
       if (ahead <= 0) continue;
-      const d = isqrt(ox * ox + oy * oy) + 1;
-      if (d > 224) continue;
+      const d2 = ox * ox + oy * oy;
+      if (d2 >= 50176) continue; // 14 LEDs
+      const d = isqrt(d2) + 1;
       const side = (oy * c - ox * sn) >> 14;
       const push = ((224 - d) * at3([300, 200, 140], kv)) >> 8;
       // swerve to the side the other car is not on
@@ -506,6 +507,9 @@ function buildFloor(s) {
   const gl = s.sv; // gloss with Slick
   const amp = at3([22, 56, 150], gl); // a lamp's reflection at its brightest
   const rad = at3([120, 44, 14], gl); // its spread, in LEDs squared
+  // a lamp's light by the square of the distance, out to twice its spread
+  const KL = new Int32Array(481);
+  for (let d2 = 0; d2 <= rad * 4; d2++) KL[d2] = ((amp * rad) / (rad + d2 * 2)) | 0;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;
@@ -544,7 +548,7 @@ function buildFloor(s) {
             const dx = x - LAMPX[a], dy = y - LAMPY[c];
             const d2 = dx * dx + dy * dy;
             if (d2 > rad * 4) continue;
-            add += ((amp * rad) / (rad + d2 * 2)) | 0;
+            add += KL[d2];
           }
         }
         r += (add * 255) >> 8;
@@ -577,11 +581,33 @@ export function draw(display, params) {
     if (!s.on) return 120;
     return (k + s.chase) % 3 === 0 ? 255 : 70;
   };
-  // each car's turn, once a frame
-  const CC = new Int32Array(n), SS = new Int32Array(n);
+  // each car's turn, and the box round its shadow and round its body, once a frame
+  const CC = new Int32Array(n), SS = new Int32Array(n), BXS = new Int32Array(n), BYS = new Int32Array(n);
+  const BXC = new Int32Array(n), BYC = new Int32Array(n);
+  // the rows each car's shadow and body reach, and where its pole stands
+  const YS0 = new Int32Array(n), YS1 = new Int32Array(n), YC0 = new Int32Array(n), YC1 = new Int32Array(n);
+  const PBX = new Int32Array(n), PBY = new Int32Array(n);
   for (let i = 0; i < n; i++) {
-    CC[i] = cosA(s.A[i]);
-    SS[i] = sinA(s.A[i]);
+    const c = (CC[i] = cosA(s.A[i])), sn = (SS[i] = sinA(s.A[i]));
+    // a turned ellipse reaches sqrt(a²cos² + b²sin²) across and sqrt(a²sin² + b²cos²) down
+    let p = (1400 * c) >> 14, q = (980 * sn) >> 14;
+    BXS[i] = isqrt(p * p + q * q) + 64;
+    p = (1400 * sn) >> 14;
+    q = (980 * c) >> 14;
+    BYS[i] = isqrt(p * p + q * q) + 64;
+    p = (1290 * c) >> 14;
+    q = (900 * sn) >> 14;
+    BXC[i] = isqrt(p * p + q * q) + 64;
+    p = (1290 * sn) >> 14;
+    q = (900 * c) >> 14;
+    BYC[i] = isqrt(p * p + q * q) + 64;
+    const cy = s.Y[i] >> 4;
+    YS0[i] = (cy + 330 - BYS[i] + 127) >> 8;
+    YS1[i] = (cy + 330 + BYS[i] - 128) >> 8;
+    YC0[i] = (cy - BYC[i] + 127) >> 8;
+    YC1[i] = (cy + BYC[i] - 128) >> 8;
+    PBX[i] = (s.X[i] >> 12) - ((c * 3) >> 14);
+    PBY[i] = (s.Y[i] >> 12) - ((sn * 3) >> 14);
   }
   for (let y = 0; y < H; y++) {
     for (let x = 0, p = y * W * 3; x < W; x++, p += 3) {
@@ -628,29 +654,33 @@ export function draw(display, params) {
     const yq = (y << 8) + 128; // the LED's middle, Q8
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < n; i++) {
+        if (pass ? y < YC0[i] || y > YC1[i] : y < YS0[i] || y > YS1[i]) continue;
         const cx = s.X[i] >> 4, cy = s.Y[i] >> 4; // Q8
         const ox = pass ? 0 : 230, oy = pass ? 0 : 330; // the shadow falls down and right
         const ccy = cy + oy;
-        if (yq < ccy - 1700 || yq > ccy + 1700) continue;
+        const bx = pass ? BXC[i] : BXS[i];
         const c = CC[i], sn = SS[i];
         const ccx = cx + ox;
-        let x0 = ((ccx - 1700) >> 8);
-        let x1 = ((ccx + 1700) >> 8);
+        let x0 = (ccx - bx) >> 8;
+        let x1 = (ccx + bx) >> 8;
         if (x0 < 0) x0 = 0;
         if (x1 > W - 1) x1 = W - 1;
         const dy = yq - ccy;
+        // where the LED is along the car and across it, stepped along the row
+        let U = ((x0 << 8) + 128 - ccx) * c + dy * sn;
+        let V = -((x0 << 8) + 128 - ccx) * sn + dy * c;
+        const dU = c << 8, dV = -(sn << 8);
         const em = s.EMP[i];
         const col = PAINT[s.COL[i]], hr = HAIR[s.HR[i]];
-        for (let x = x0; x <= x1; x++) {
-          const dx = (x << 8) + 128 - ccx;
-          const u = (dx * c + dy * sn) >> 16; // Q6, along the car
-          const v = (-dx * sn + dy * c) >> 16; // Q6, across it
+        for (let x = x0; x <= x1; x++, U += dU, V += dV) {
+          const u = U >> 16; // Q6, along the car
+          const v = V >> 16; // Q6, across it
           const e = (u * u * 41 + v * v * 84) >> 14; // 256 at the body's edge, 5 by 3.5 LEDs
           if (pass === 0) {
             // a soft shadow a little larger than the car
             const es = (e * 215) >> 8;
             if (es >= 256) continue;
-            const dk = es < 160 ? 120 : ((256 - es) * 120) / 96 | 0;
+            const dk = es < 160 ? 120 : ((256 - es) * 5) >> 2;
             R[x] -= (R[x] * dk) >> 8;
             G[x] -= (G[x] * dk) >> 8;
             B[x] -= (B[x] * dk) >> 8;
@@ -659,6 +689,7 @@ export function draw(display, params) {
           if (e >= 256) continue;
           const al = e < 224 ? 256 : (256 - e) << 3;
           let r, g, b;
+          const dx = (x << 8) + 128 - ccx;
           if (e > 168) {
             // the rubber ring, lit on its upper left
             const lit = dx + dy < 0 ? 22 : 0;
@@ -694,7 +725,7 @@ export function draw(display, params) {
               const hx = dx + 300, hy = dy + 340;
               const hd = (hx * hx + hy * hy) >> 8;
               if (hd < 1200) {
-                const k = ((1200 - hd) * 150) / 1200 | 0;
+                const k = (1200 - hd) >> 3;
                 r += k;
                 g += k;
                 b += k;
@@ -709,8 +740,10 @@ export function draw(display, params) {
     }
     // the pole's lamp and its sparks
     for (let i = 0; i < n; i++) {
+      const by = PBY[i];
+      if (y < by - 2 || y > by + 2) continue;
       if (s.EMP[i] && !s.SPK[i]) continue;
-      const bx = (s.X[i] >> 12) - ((CC[i] * 3) >> 14), by = (s.Y[i] >> 12) - ((SS[i] * 3) >> 14);
+      const bx = PBX[i];
       if (by === y && bx >= 0 && bx < W) {
         R[bx] += 120;
         G[bx] += 96;
@@ -754,9 +787,10 @@ export function draw(display, params) {
     }
     for (let x = 0; x < W; x++) {
       let r = R[x], g = G[x], b = B[x];
-      r = r < 0 ? 0 : r > 1023 ? 1023 : r;
-      g = g < 0 ? 0 : g > 1023 ? 1023 : g;
-      b = b < 0 ? 0 : b > 1023 ? 1023 : b;
+      // nothing here takes a level below 0: a shadow takes a share and a car is mixed in
+      if (r > 1023) r = 1023;
+      if (g > 1023) g = 1023;
+      if (b > 1023) b = 1023;
       display.setPixel(x, y, TM[r], TM[g], TM[b]);
     }
   }
