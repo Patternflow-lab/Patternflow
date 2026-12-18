@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Memory=-1..1, Hands=0..4, Fidget=-1..1, Raking=-1..1
 //
-// Knob 1: Memory. How slowly the foam comes back. At -1 it is a springy sponge: a print is gone a second after the hand lifts and only the hands on it now show. At the opening a print fills in over about twenty seconds. At 1 a print takes over a minute and the slab is crowded with older ones under the new.
+// Knob 1: Memory. How slowly the foam comes back. At -1 it is a springy sponge: a print is gone a second after the hand lifts and only the hands on it now show. At the opening a print fills in over about twenty seconds. At 1 a print takes over two minutes and the slab is crowded with older ones under the new.
 // Knob 2: Hands. How many hands can be on the slab at once: 1, 2, 3 at the opening, 4 or 6.
 // Knob 3: Fidget. How the hands touch. At -1 they lay a whole palm down and lean on it for seconds. At the opening they also rest on their fingertips, poke, knead with a fist, drum and drag. At 1 they hardly hold still: quick taps, pokes and drags leave rows of shallow dots and troughs.
 // Knob 4: Raking. How low the lamp stands. At -1 it grazes the foam from the left and every dent throws a long shadow across its floor. At the opening the walls facing the lamp shine and the far walls go blue. At 1 the lamp stands high and the prints are soft and shallow.
@@ -89,7 +89,7 @@ const SMASK = [0x3ff, 0x3ff, 0x11f, 0xf801f, 0x3ff, 0x3ff, 0x1003ff];
 
 // the knobs at -1, 0 and 1
 const K_KIN = [13063, 3541, 1541]; // the slow part sinking, of 65536 a tick
-const K_KOUT = [3047, 100, 31]; // and coming back
+const K_KOUT = [3047, 100, 16]; // and coming back
 const K_EF = [218, 51, 20]; // the elastic part, of 256
 const KE = 27925; // the elastic part follows, of 65536 a tick
 const K_TAN = [40, 93, 366]; // the lamp's height as a slope, of 256

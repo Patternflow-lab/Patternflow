@@ -83,7 +83,7 @@ constexpr int32_t PMASK[7] = {0x7fff, 0x7c00, 0x2000, 0xf8000, 0x3c00, 0x3800, 0
 constexpr int32_t SMASK[7] = {0x3ff, 0x3ff, 0x11f, 0xf801f, 0x3ff, 0x3ff, 0x1003ff};
 
 constexpr int32_t K_KIN[3] = {13063, 3541, 1541};
-constexpr int32_t K_KOUT[3] = {3047, 100, 31};
+constexpr int32_t K_KOUT[3] = {3047, 100, 16};
 constexpr int32_t K_EF[3] = {218, 51, 20};
 constexpr int32_t KE = 27925;
 constexpr int32_t K_TAN[3] = {40, 93, 366};
