@@ -14,7 +14,7 @@
 // Knob 1: Cure. How long each slice is lit. At -1 the slices come out thin, pale and rough, and many fail to hold, so stumps hang from the plate while slabs pile up on the floor. At the opening the pieces print whole and a slice lets go now and then. At 1 the light bleeds past the slice: the pieces swell smooth and deep, the flash spreads wide and neighbours fuse.
 // Knob 2: Pieces. How many pieces hang from the plate: 1, 2, 3 at the opening, 4 or 6.
 // Knob 3: Form. What is printed. At -1 twisted fluted spikes that taper to a point. At the opening ribbed vessels that swell and narrow. At 1 a trunk that splits into arms spreading as they go down, like roots.
-// Knob 4: Layers. How thick a slice is. At -1 the plate climbs without stopping under a steady glow and the surface is smooth. At the opening thin slices flash about once a second and the plate bobs up to peel each one off the floor. At 1 slices three LEDs thick flash slowly, the plate heaves, and the pieces come out terraced.
+// Knob 4: Layers. How thick a slice is. At -1 the plate climbs without stopping under a steady glow and the surface is smooth. At the opening thin slices flash about once a second and the plate bobs up to peel each one off the floor. At 1 slices three LEDs thick flash slowly, the plate heaves eleven LEDs to peel each one, and every slice sets wide at its foot, where it lay on the film, so the pieces come out stepped like a stack of plates.
 //
 // The machine. A vat of resin sits on a lamp housing, with a clear film for a floor. A plate on a
 // screw rail dips into the vat until it touches the film. The lamp flashes the shape of one slice
@@ -25,12 +25,19 @@
 //
 // A print. Each print draws its own pieces: heights, twist, the number of ribs, where they swell,
 // how many arms. When the last slice is set the plate lifts the pieces clear and holds them while
-// they drip, then carries them off the top of the panel. A clean plate comes back down. Every slice
-// uses up resin, and when the vat runs low a bottle tops it up with a resin of a neighbouring colour,
-// so the vat drifts round amber, crimson, magenta, cobalt, teal and jade, and a print made across a
-// pour comes out shaded from one to the next. Now and then a slice sticks to the film instead of the
-// piece: that piece stops growing, the slices go on setting on the stuck slab, and a scraper clears
-// the floor before the next print. A bubble rises through the resin now and then.
+// they drip, then carries them up and away, and the print comes down at half size onto a shelf
+// across the top of the panel. The shelf has two places and the new print takes the older one's.
+// A print is glossy when it arrives and dulls over the next eighty seconds as it cures. A clean
+// plate comes back down.
+//
+// The resin. Every slice uses some up. When a print begins, and again whenever the vat runs two
+// rows low, a bottle pours a resin of another colour in at the right end, and the new resin flows
+// leftward across the vat in about twenty seconds. Each slice sets in the resin under it, so the
+// pieces on the right turn first and a print made across a pour comes out banded. The vat drifts
+// round amber, crimson, magenta, cobalt, teal and jade, and its colour lights the wall above it.
+// Now and then a slice sticks to the film instead of the piece: that piece stops growing, the
+// slices go on setting on the stuck slab, and a scraper clears the floor before the next print.
+// A bubble rises through the resin now and then.
 //
 // The device twin, slice-by-slice.h, draws the same frames: every number is an integer, the sine
 // table is Bhaskara's approximation built from integers, the square root is a bitwise integer one,

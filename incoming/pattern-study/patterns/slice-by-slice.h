@@ -10,15 +10,18 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the soft
-// knee to the panel, a gloss table and the light by depth, and takes 74 KB from
-// PFMem: the shaded rows of a print, 100 rows of 64, and the frame in 16-bit
-// channels. A print is shaded once, row by row, as it sets: a row is the
+// knee to the panel, a gloss table and the light by depth, and takes 84 KB from
+// PFMem: the shaded rows of a print, 100 rows of 64, the two prints on the
+// shelf at half size, and the frame in 16-bit channels. The statics, the resin
+// by column among them, come to about 18 KB. A print is shaded once, row by row, as it sets: a row is the
 // cross-section of every piece at that height, each piece a ring of 32 points
 // with an integer square root and two divisions a facing segment, and each lit
 // LED three dot products and one more square root. A slice sets a row or three
 // a second, so a tick is a few hundred multiplies; when a knob moves the cached
-// rows are redrawn twelve a tick until they catch up. The first update() shades
-// the part of the print already up, at most 88 rows. A frame lays the room, the
+// rows are redrawn twelve a tick until they catch up. The resin flows one step
+// a tick across 54 columns, a few multiplies a column. The first update()
+// shades two whole prints for the shelf and the part of the third already up,
+// at most 88 rows each. A frame lays the room, the
 // resin and the rows from the cache, a few multiplies an LED. No libm call runs
 // after setup() and nothing is allocated after it.
 
