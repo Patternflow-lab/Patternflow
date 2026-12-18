@@ -57,6 +57,7 @@ constexpr int32_t WB[5] = {256, 256, 256, 256, 560};
 constexpr int32_t GL[3] = {640, 3584, 11776};
 constexpr int32_t GT[3] = {40, 80, 150};
 constexpr int32_t GD[3] = {34, 28, 22};
+constexpr int32_t GA[3] = {256, 256, 420};
 constexpr int32_t FOC[3] = {3800, 900, 0};
 constexpr int32_t COLS[12][3] = {
     {255, 118, 22},  {205, 222, 255}, {255, 196, 120}, {255, 30, 46}, {255, 46, 170}, {52, 96, 255},
@@ -678,6 +679,7 @@ static void tick() {
       if (d < 0) d = -d;
       if (d > md) md = d;
     }
+    const int32_t gl = at3(GA, gv);
     int32_t m = (md + 191) / 192;
     m = m < 1 ? 1 : m > 20 ? 20 : m;
     for (int32_t i = 0; i < n; i++) {
@@ -697,7 +699,7 @@ static void tick() {
           fl = MAINS_LO + ((256 - MAINS_LO) * onTime((ga + ph[i]) & 65535, gb - ga, MAINS_D)) / (gb - ga);
         else if (kd == K_BEACON)
           fl = (256 * onTime((ba + ph[i]) & 65535, bb - ba, BEAC_D)) / (bb - ba);
-        eacc[i] += (((amp[i] * fl) >> 8) * wk) >> 8;
+        eacc[i] += (((((amp[i] * fl) >> 8) * wk) >> 8) * gl) >> 8;
         const int32_t every = 1 + (coc[i] >> 5);
         if (++cnt[i] >= every || k == m) {
           stamp(i, PX[i], PY[i], eacc[i]);

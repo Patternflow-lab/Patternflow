@@ -57,6 +57,7 @@ const WB = [256, 256, 256, 256, 560]; // and how far a throw carries
 const GL = [640, 3584, 11776]; // Grip: a flick's length, Q8 LEDs
 const GT = [40, 80, 150]; // Grip: the tremor, Q8 LEDs
 const GD = [34, 28, 22]; // Grip: a flick's ticks
+const GA = [256, 256, 420]; // Grip: the light a hard throw is given, so a long stroke stays seen
 const FOC = [3800, 900, 0]; // Focus: the nearness in focus, Q12
 const COLS = [
   [255, 118, 22], // sodium
@@ -667,6 +668,7 @@ function tick(s) {
       if (d < 0) d = -d;
       if (d > md) md = d;
     }
+    const gl = at3(GA, s.gv);
     let n = Math.floor((md + 191) / 192);
     n = n < 1 ? 1 : n > 20 ? 20 : n;
     for (let i = 0; i < s.n; i++) {
@@ -684,7 +686,7 @@ function tick(s) {
         const kd = s.kind[i];
         if (kd === K_MAINS) fl = MAINS_LO + Math.floor(((256 - MAINS_LO) * onTime((ga + s.ph[i]) & 65535, gb - ga, MAINS_D)) / (gb - ga));
         else if (kd === K_BEACON) fl = Math.floor((256 * onTime((ba + s.ph[i]) & 65535, bb - ba, BEAC_D)) / (bb - ba));
-        s.eacc[i] += (((s.amp[i] * fl) >> 8) * wk) >> 8;
+        s.eacc[i] += (((((s.amp[i] * fl) >> 8) * wk) >> 8) * gl) >> 8;
         const m = 1 + (s.coc[i] >> 5);
         if (++s.cnt[i] >= m || k === n) {
           stamp(s, i, PX[i], PY[i], s.eacc[i]);
