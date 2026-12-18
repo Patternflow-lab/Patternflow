@@ -11,14 +11,16 @@
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the
 // angle, light and depth of each of the pole's 16 columns, the sky by row
-// and the cloud noise, and takes 71 KB from the heap there: the sleeve's
-// record (128 rows of 64 steps round the pole), the cloud noise, and a depth
-// buffer and a frame. A tick moves the two rings, and when the line where
-// the ribbons leave the pole crosses a row it lays that row of the sleeve,
-// 64 steps each finding the nearest ribbon of either ring. A frame paints
-// the pole from the sleeve, walks each ribbon in ten straight pieces three
-// LEDs wide through the depth buffer, stamps the dancers, and fills what is
-// left with the sky. No libm call runs after setup().
+// and the cloud noise, and takes 79 KB from the heap there: the sleeve's
+// record (128 rows of 64 steps round the pole), the cloud noise, a depth
+// buffer, the share of each LED a ribbon's edge covers, and a frame. A tick
+// moves the two rings, and when the line where the ribbons leave the pole
+// crosses a row it lays that row of the sleeve, 64 steps each finding the
+// nearest ribbon of either ring. A frame paints the pole from the sleeve,
+// walks each ribbon in ten straight pieces, one row or column at a time,
+// four LEDs across with the outer two weighted by how much the ribbon
+// covers them, stamps the dancers, and fills what is left with the sky,
+// mixing it under the edges. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -92,6 +94,7 @@ static int32_t RX[NS + 1], RY[NS + 1], RZ[NS + 1];
 static uint8_t* CT = nullptr;   // CW * HZ
 static uint8_t* TEX = nullptr;  // H * NA
 static int16_t* ZB = nullptr;   // W * H
+static uint8_t* AL = nullptr;   // W * H
 static uint8_t* FB = nullptr;   // W * H * 3
 static bool tablesBuilt = false;
 
@@ -144,8 +147,9 @@ static void tables() {
   if (!CT) CT = (uint8_t*)PFMem::alloc(CW * HZ);
   if (!TEX) TEX = (uint8_t*)PFMem::alloc(H * NA);
   if (!ZB) ZB = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
+  if (!AL) AL = (uint8_t*)PFMem::alloc(W * H);
   if (!FB) FB = (uint8_t*)PFMem::alloc(W * H * 3);
-  if (!CT || !TEX || !ZB || !FB) return;
+  if (!CT || !TEX || !ZB || !AL || !FB) return;
   tablesBuilt = true;
   for (int32_t i = 0; i < 2048; i++) {
     const int64_t v = (int64_t)i * (2048 - i);
@@ -456,10 +460,53 @@ static inline void put(int32_t x, int32_t y, int32_t z, int32_t r, int32_t g, in
   const int32_t p = y * W + x;
   if (z <= ZB[p]) return;
   ZB[p] = (int16_t)z;
+  AL[p] = 0;
   uint8_t* q = FB + p * 3;
   q[0] = (uint8_t)r;
   q[1] = (uint8_t)g;
   q[2] = (uint8_t)b;
+}
+
+// the edge of a ribbon, covering a of the LED in 256ths
+static inline void edge(int32_t x, int32_t y, int32_t z, int32_t r, int32_t g, int32_t b, int32_t a) {
+  if (a >= 256) {
+    put(x, y, z, r, g, b);
+    return;
+  }
+  if (a <= 0 || x < 0 || x >= W || y < 0 || y >= H) return;
+  const int32_t p = y * W + x;
+  if (z <= ZB[p]) return;
+  uint8_t* q = FB + p * 3;
+  if (ZB[p] == (int16_t)EMPTY) {
+    AL[p] = (uint8_t)a;
+    q[0] = (uint8_t)r;
+    q[1] = (uint8_t)g;
+    q[2] = (uint8_t)b;
+  } else {
+    q[0] = (uint8_t)(q[0] + (((r - q[0]) * a) >> 8));
+    q[1] = (uint8_t)(q[1] + (((g - q[1]) * a) >> 8));
+    q[2] = (uint8_t)(q[2] + (((b - q[2]) * a) >> 8));
+  }
+  ZB[p] = (int16_t)z;
+}
+
+// a ribbon three LEDs across laid at c (Q8) along a row or a column
+static inline void across(int32_t c, int32_t w, bool horiz, int32_t z, int32_t r1, int32_t g1, int32_t b1, int32_t r0, int32_t g0,
+                          int32_t b0, int32_t r2, int32_t g2, int32_t b2) {
+  const int32_t L = c - 384, l = L >> 8, f = L & 255, e = 256 - f;
+  const int32_t ra = (r1 * f + r0 * e) >> 8, ga = (g1 * f + g0 * e) >> 8, ba = (b1 * f + b0 * e) >> 8;
+  const int32_t rb = (r0 * f + r2 * e) >> 8, gb = (g0 * f + g2 * e) >> 8, bb = (b0 * f + b2 * e) >> 8;
+  if (horiz) {
+    edge(l, w, z, r1, g1, b1, e);
+    put(l + 1, w, z, ra, ga, ba);
+    put(l + 2, w, z, rb, gb, bb);
+    edge(l + 3, w, z, r2, g2, b2, f);
+  } else {
+    edge(w, l, z, r1, g1, b1, e);
+    put(w, l + 1, z, ra, ga, ba);
+    put(w, l + 2, z, rb, gb, bb);
+    edge(w, l + 3, z, r2, g2, b2, f);
+  }
 }
 
 // one ribbon from where it leaves the pole to the dancer's hand
@@ -500,10 +547,8 @@ static void ribbon(int32_t k, int32_t a, int32_t r, int32_t hy, int32_t wx, int3
       const int32_t kx = (dx * 256) / dy, kz = (dz * 256) / dy;
       for (int32_t py = y0; py <= y1; py++) {
         const int32_t t = py * 256 + 128 - ay;
-        const int32_t px = (ax + ((t * kx) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
-        put(px - 1, py, zz, r1, g1, b1);
-        put(px, py, zz, r0, g0, b0);
-        put(px + 1, py, zz, r2, g2, b2);
+        const int32_t zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
+        across(ax + ((t * kx) >> 8), py, true, zz, r1, g1, b1, r0, g0, b0, r2, g2, b2);
       }
     } else {
       const int32_t lo = dx < 0 ? ax + dx : ax;
@@ -511,10 +556,8 @@ static void ribbon(int32_t k, int32_t a, int32_t r, int32_t hy, int32_t wx, int3
       const int32_t ky = (dy * 256) / dx, kz = (dz * 256) / dx;
       for (int32_t px = x0; px <= x1; px++) {
         const int32_t t = px * 256 + 128 - ax;
-        const int32_t py = (ay + ((t * ky) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
-        put(px, py - 1, zz, r1, g1, b1);
-        put(px, py, zz, r0, g0, b0);
-        put(px, py + 1, zz, r2, g2, b2);
+        const int32_t zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
+        across(ay + ((t * ky) >> 8), px, false, zz, r1, g1, b1, r0, g0, b0, r2, g2, b2);
       }
     }
   }
@@ -559,6 +602,7 @@ void draw() {
     return;
   }
   for (int32_t i = 0; i < W * H; i++) ZB[i] = (int16_t)EMPTY;
+  memset(AL, 0, W * H);
   // the pole: the sleeve above the line where the ribbons leave it, paint below
   const int32_t wr = wrap >> 16;
   for (int32_t c = 0; c < 2 * PR; c++) {
@@ -634,11 +678,11 @@ void draw() {
     for (int32_t x = 0; x < W; x++) {
       const int32_t pi = y * W + x;
       int32_t r, g, b;
-      if (ZB[pi] != (int16_t)EMPTY) {
-        r = FB[pi * 3];
-        g = FB[pi * 3 + 1];
-        b = FB[pi * 3 + 2];
-      } else if (y < HZ - HEDGE[x]) {
+      if (ZB[pi] != (int16_t)EMPTY && AL[pi] == 0) {
+        PFCanvas::setPixel(x, y, FB[pi * 3], FB[pi * 3 + 1], FB[pi * 3 + 2]);
+        continue;
+      }
+      if (y < HZ - HEDGE[x]) {
         r = ROW[y * 3];
         g = ROW[y * 3 + 1];
         b = ROW[y * 3 + 2];
@@ -660,6 +704,12 @@ void draw() {
         r = 5 + (u >> 1) + (t >> 2);
         g = 13 + u + (t >> 1);
         b = 8 + (u >> 2);
+      }
+      if (ZB[pi] != (int16_t)EMPTY) {
+        const int32_t a = AL[pi], q = pi * 3;
+        r += ((FB[q] - r) * a) >> 8;
+        g += ((FB[q + 1] - g) * a) >> 8;
+        b += ((FB[q + 2] - b) * a) >> 8;
       }
       PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
     }

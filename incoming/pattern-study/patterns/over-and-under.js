@@ -450,6 +450,7 @@ const EMPTY = -32768;
 const ACROSS = [256, 236, 204, 150];
 const ZB = new Int16Array(W * H);
 const FB = new Uint8Array(W * H * 3);
+const AL = new Uint8Array(W * H); // how much of an LED a ribbon's edge covers, 0 for all of it
 const ROW = new Int32Array(H * 3);
 
 function put(x, y, z, r, g, b) {
@@ -457,10 +458,52 @@ function put(x, y, z, r, g, b) {
   const p = y * W + x;
   if (z <= ZB[p]) return;
   ZB[p] = z;
+  AL[p] = 0;
   const q = p * 3;
   FB[q] = r;
   FB[q + 1] = g;
   FB[q + 2] = b;
+}
+// the edge of a ribbon, covering a of the LED in 256ths: over whatever is already there it is mixed
+// in now, over nothing it waits for the sky
+function edge(x, y, z, r, g, b, a) {
+  if (a >= 256) {
+    put(x, y, z, r, g, b);
+    return;
+  }
+  if (a <= 0 || x < 0 || x >= W || y < 0 || y >= H) return;
+  const p = y * W + x;
+  if (z <= ZB[p]) return;
+  const q = p * 3;
+  if (ZB[p] === EMPTY) {
+    AL[p] = a;
+    FB[q] = r;
+    FB[q + 1] = g;
+    FB[q + 2] = b;
+  } else {
+    FB[q] += ((r - FB[q]) * a) >> 8;
+    FB[q + 1] += ((g - FB[q + 1]) * a) >> 8;
+    FB[q + 2] += ((b - FB[q + 2]) * a) >> 8;
+  }
+  ZB[p] = z;
+}
+// a ribbon three LEDs across, lit side, middle and shadow side, laid at c (Q8) along a row or a
+// column: the LEDs it half covers take their share
+function across(c, w, horiz, z, r1, g1, b1, r0, g0, b0, r2, g2, b2) {
+  const L = c - 384, l = L >> 8, f = L & 255, e = 256 - f;
+  const ra = (r1 * f + r0 * e) >> 8, ga = (g1 * f + g0 * e) >> 8, ba = (b1 * f + b0 * e) >> 8;
+  const rb = (r0 * f + r2 * e) >> 8, gb = (g0 * f + g2 * e) >> 8, bb = (b0 * f + b2 * e) >> 8;
+  if (horiz) {
+    edge(l, w, z, r1, g1, b1, e);
+    put(l + 1, w, z, ra, ga, ba);
+    put(l + 2, w, z, rb, gb, bb);
+    edge(l + 3, w, z, r2, g2, b2, f);
+  } else {
+    edge(w, l, z, r1, g1, b1, e);
+    put(w, l + 1, z, ra, ga, ba);
+    put(w, l + 2, z, rb, gb, bb);
+    edge(w, l + 3, z, r2, g2, b2, f);
+  }
 }
 
 // one ribbon from where it leaves the pole to the dancer's hand
@@ -505,10 +548,8 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
       const kx = ((dx * 256) / dy) | 0, kz = ((dz * 256) / dy) | 0;
       for (let py = y0; py <= y1; py++) {
         const t = py * 256 + 128 - ay;
-        const px = (ax + ((t * kx) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
-        put(px - 1, py, zz, r1, g1, b1);
-        put(px, py, zz, r0, g0, b0);
-        put(px + 1, py, zz, r2, g2, b2);
+        const zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
+        across(ax + ((t * kx) >> 8), py, true, zz, r1, g1, b1, r0, g0, b0, r2, g2, b2);
       }
     } else {
       const lo = dx < 0 ? ax + dx : ax;
@@ -516,16 +557,13 @@ function ribbon(s, k, a, r, hy, wx, wz, flap, sag) {
       const ky = ((dy * 256) / dx) | 0, kz = ((dz * 256) / dx) | 0;
       for (let px = x0; px <= x1; px++) {
         const t = px * 256 + 128 - ax;
-        const py = (ay + ((t * ky) >> 8)) >> 8, zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
-        put(px, py - 1, zz, r1, g1, b1);
-        put(px, py, zz, r0, g0, b0);
-        put(px, py + 1, zz, r2, g2, b2);
+        const zz = ((az + ((t * kz) >> 8)) >> 4) + LIFT;
+        across(ay + ((t * ky) >> 8), px, false, zz, r1, g1, b1, r0, g0, b0, r2, g2, b2);
       }
     }
   }
 }
 
-// a dancer, feet at (fx, fy), a skirt the colour of their ribbon
 // a dancer from the top of the head down: the first and last column of each row, and what is there
 // (0 hair, 1 face, 2 blouse, 3 sash, 4 skirt, 5 its hem, 6 stockings, drawn at the two columns only)
 const DR = [
@@ -565,6 +603,7 @@ export function draw(display, params) {
     return;
   }
   ZB.fill(EMPTY);
+  AL.fill(0);
   // the pole: the sleeve above the line where the ribbons leave it, white paint below
   const wr = s.wrap >> 16;
   for (let c = 0; c < 2 * PR; c++) {
@@ -639,11 +678,11 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const pi = y * W + x;
       let r, g, b;
-      if (ZB[pi] !== EMPTY) {
-        r = FB[pi * 3];
-        g = FB[pi * 3 + 1];
-        b = FB[pi * 3 + 2];
-      } else if (y < HZ - HEDGE[x]) {
+      if (ZB[pi] !== EMPTY && AL[pi] === 0) {
+        display.setPixel(x, y, FB[pi * 3], FB[pi * 3 + 1], FB[pi * 3 + 2]);
+        continue;
+      }
+      if (y < HZ - HEDGE[x]) {
         r = ROW[y * 3];
         g = ROW[y * 3 + 1];
         b = ROW[y * 3 + 2];
@@ -666,6 +705,13 @@ export function draw(display, params) {
         r = 5 + (u >> 1) + (t >> 2);
         g = 13 + u + (t >> 1);
         b = 8 + (u >> 2);
+      }
+      if (ZB[pi] !== EMPTY) {
+        // a ribbon's edge over the sky or the grass
+        const a = AL[pi], q = pi * 3;
+        r += ((FB[q] - r) * a) >> 8;
+        g += ((FB[q + 1] - g) * a) >> 8;
+        b += ((FB[q + 2] - b) * a) >> 8;
       }
       display.setPixel(x, y, r, g, b);
     }
