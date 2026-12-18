@@ -41,7 +41,7 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const CXQ = 8064, CYQ = 16256; // the middle of the panel, Q8 LEDs
 const NL = 56; // the most lights a scene holds
-const FADE = 100; // ticks over which the last photograph dissolves
+const FADE = 140; // ticks over which the last photograph dissolves
 const FM = 41506; // mains flicker as the panel plays it, 38 Hz, Q16 cycles a tick
 const FBK = 983; // a beacon's blink, 0.9 Hz
 const MAINS_D = 29491, MAINS_LO = 30; // the flicker's lit share of a cycle (0.45) and its floor, Q8
@@ -281,7 +281,7 @@ function newScene(s) {
     const vx = (20 + rndi(s, 24)) * 256, vy = (58 + rndi(s, 20)) * 256;
     const quiet = t === 4;
     const l1 = lamps(s), l2 = rndi(s, 10) < 7 ? l1 : lamps(s);
-    const nn = quiet ? 3 + rndi(s, 3) : 6 + rndi(s, 4);
+    const nn = quiet ? 4 + rndi(s, 3) : 6 + rndi(s, 4);
     a = rndi(s, 20);
     b = rndi(s, 20);
     c = rndi(s, 800);
@@ -298,7 +298,7 @@ function newScene(s) {
     }
     a = rndi(s, 12);
     b = rndi(s, 3);
-    cars(s, vx - (16 + a) * 256, 126 * 256, vx - 256, vy + 2 * 256, quiet ? 1 + b : 3 + b, 8);
+    cars(s, vx - (16 + a) * 256, 126 * 256, vx - 256, vy + 2 * 256, quiet ? 2 + b : 3 + b, 8);
     if (!quiet) {
       a = rndi(s, 12);
       b = rndi(s, 3);
@@ -327,7 +327,7 @@ function newScene(s) {
       c = rndi(s, 200);
       addLight(s, (6 + a) * 256, (8 + b) * 256, 220 + c, 240, 11, K_BEACON);
     }
-    scatter(s, quiet ? 2 + rndi(s, 4) : 4 + rndi(s, 5), vy - 10 * 256);
+    scatter(s, quiet ? 6 + rndi(s, 5) : 4 + rndi(s, 5), vy - 10 * 256);
   } else if (t === 3) {
     // a highway from an overpass: lamps on either side and down the middle running up to a
     // vanishing point high on the panel, lanes of red going away and white coming on
@@ -401,7 +401,7 @@ function newScene(s) {
   }
   // a fuller street lights each lamp a little less, so every photograph carries about the same light
   let g = isqrt(Math.floor((24 * 65536) / s.n));
-  if (g > 300) g = 300;
+  if (g > 420) g = 420;
   for (let i = 0; i < s.n; i++) {
     const v = (s.amp[i] * g) >> 8;
     s.amp[i] = v > 256 ? 256 : v;
@@ -422,8 +422,8 @@ function startExposure(s) {
   s.fadeT = 0;
   // the photographer frames the street a little differently each time
   const b = s.b0;
-  b[0] = (rndi(s, 10) - 5) * 256;
-  b[1] = (rndi(s, 10) - 5) * 256;
+  b[0] = (rndi(s, 20) - 10) * 256;
+  b[1] = (rndi(s, 20) - 10) * 256;
   b[2] = 0;
   b[3] = 0;
   b[4] = 0;

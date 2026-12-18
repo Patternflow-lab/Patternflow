@@ -42,7 +42,7 @@ constexpr int32_t W = 64, H = 128;
 constexpr int32_t TICK = 16667;
 constexpr int32_t CXQ = 8064, CYQ = 16256;
 constexpr int32_t NL = 56;
-constexpr int32_t FADE = 100;
+constexpr int32_t FADE = 140;
 constexpr int32_t FM = 41506;
 constexpr int32_t FBK = 983;
 constexpr int32_t MAINS_D = 29491, MAINS_LO = 30;
@@ -302,7 +302,7 @@ static void newScene() {
     const bool quiet = t == 4;
     const int32_t l1 = lamps();
     const int32_t l2 = rndi(10) < 7 ? l1 : lamps();
-    const int32_t nn = quiet ? 3 + rndi(3) : 6 + rndi(4);
+    const int32_t nn = quiet ? 4 + rndi(3) : 6 + rndi(4);
     a = rndi(20);
     b = rndi(20);
     c = rndi(800);
@@ -319,7 +319,7 @@ static void newScene() {
     }
     a = rndi(12);
     b = rndi(3);
-    cars(vx - (16 + a) * 256, 126 * 256, vx - 256, vy + 2 * 256, quiet ? 1 + b : 3 + b, 8);
+    cars(vx - (16 + a) * 256, 126 * 256, vx - 256, vy + 2 * 256, quiet ? 2 + b : 3 + b, 8);
     if (!quiet) {
       a = rndi(12);
       b = rndi(3);
@@ -348,7 +348,7 @@ static void newScene() {
       c = rndi(200);
       addLight((6 + a) * 256, (8 + b) * 256, 220 + c, 240, 11, K_BEACON);
     }
-    const int32_t k = quiet ? 2 + rndi(4) : 4 + rndi(5);
+    const int32_t k = quiet ? 6 + rndi(5) : 4 + rndi(5);
     scatter(k, vy - 10 * 256);
   } else if (t == 3) {
     const int32_t vx = (18 + rndi(28)) * 256;
@@ -421,7 +421,7 @@ static void newScene() {
   }
   // a fuller street lights each lamp a little less, so every photograph carries about the same light
   int32_t g = (int32_t)isqrt((uint64_t)((24 * 65536) / n));
-  if (g > 300) g = 300;
+  if (g > 420) g = 420;
   for (int32_t i = 0; i < n; i++) {
     const int32_t v = (amp[i] * g) >> 8;
     amp[i] = v > 256 ? 256 : v;
@@ -481,8 +481,8 @@ static void startExposure() {
   segD = 14 + rndi(10);
   done = 0;
   fadeT = 0;
-  b0[0] = (rndi(10) - 5) * 256;
-  b0[1] = (rndi(10) - 5) * 256;
+  b0[0] = (rndi(20) - 10) * 256;
+  b0[1] = (rndi(20) - 10) * 256;
   b0[2] = 0;
   b0[3] = 0;
   b0[4] = 0;
