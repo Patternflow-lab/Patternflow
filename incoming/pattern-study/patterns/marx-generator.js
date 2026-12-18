@@ -68,7 +68,7 @@ const C_CORE = [200, 214, 255, 250, 228, 255, 255, 236, 214];
 const C_HALO = [60, 90, 255, 160, 70, 255, 255, 96, 150];
 const C_HOT = [120, 140, 255, 196, 110, 255, 255, 150, 90];
 const C_COLD = [10, 18, 120, 60, 10, 150, 170, 40, 10];
-const C_SMK = [60, 84, 130, 96, 70, 140, 140, 92, 80]; // the spent channels' smoke
+const C_SMK = [60, 84, 130, 92, 88, 104, 140, 92, 80]; // the spent channels' smoke, ash beside the violet corona
 const K_AFT = [14, 22, 40]; // ticks the bolt's channel glows after
 const K_WIG = [150, 190, 240]; // how far a bolt step wanders, of 256 of a step
 const K_GH = [256, 512, 768]; // half the distance between a gap's spheres, Q8 LEDs
@@ -747,7 +747,7 @@ export function draw(display, params) {
   // the flash lights the room
   const flash = s.ph === 2 && s.bt <= 14 ? bI : 0;
   const qf = s.ph === 0 ? Math.trunc((s.q * 256) / s.vf) : s.ph === 1 || s.ph === 3 ? 256 : 0;
-  const cor = (((qf * qf * qf) >> 16) * at3(K_COR, s.gv)) >> 8; // corona
+  const cor = (((qf * qf) >> 8) * at3(K_COR, s.gv)) >> 8; // corona, from halfway up the charge
 
   // the glowing air, skipping its rows too cool to show
   const G = s.G, RZ = s.RZ;

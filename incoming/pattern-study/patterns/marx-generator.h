@@ -68,7 +68,7 @@ constexpr int32_t C_CORE[9] = {200, 214, 255, 250, 228, 255, 255, 236, 214};
 constexpr int32_t C_HALO[9] = {60, 90, 255, 160, 70, 255, 255, 96, 150};
 constexpr int32_t C_HOT[9] = {120, 140, 255, 196, 110, 255, 255, 150, 90};
 constexpr int32_t C_COLD[9] = {10, 18, 120, 60, 10, 150, 170, 40, 10};
-constexpr int32_t C_SMK[9] = {60, 84, 130, 96, 70, 140, 140, 92, 80};
+constexpr int32_t C_SMK[9] = {60, 84, 130, 92, 88, 104, 140, 92, 80};
 constexpr int32_t K_AFT[3] = {14, 22, 40};
 constexpr int32_t K_WIG[3] = {150, 190, 240};
 constexpr int32_t K_GH[3] = {256, 512, 768};
@@ -730,7 +730,7 @@ void draw() {
   }
   const int32_t flash = ph == 2 && bt <= 14 ? bI : 0;
   const int32_t qf = ph == 0 ? (q * 256) / vf : ph == 1 || ph == 3 ? 256 : 0;
-  const int32_t cor = (((qf * qf * qf) >> 16) * at3(K_COR, gv)) >> 8;
+  const int32_t cor = (((qf * qf) >> 8) * at3(K_COR, gv)) >> 8;
 
   // the glowing air, skipping its rows too cool to show
   for (int32_t j = 0; j < GR; j++) {
