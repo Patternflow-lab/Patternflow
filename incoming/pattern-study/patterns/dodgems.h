@@ -100,7 +100,7 @@ static int32_t COL[NMAX], HR[NMAX], CO[NMAX], U1[NMAX], U2[NMAX];
 static int32_t EMP[NMAX], TGT[NMAX], TT[NMAX], STALL[NMAX], REV[NMAX], RS[NMAX], ESC[NMAX], LN[NMAX];
 static int32_t WX[NMAX], WY[NMAX], PAN[NMAX], PS[NMAX], SPK[NMAX], SPX[NMAX], SPY[NMAX], HIT[NMAX], THR[NMAX];
 static int32_t FXq[16], FYq[16], FT[16], fi = 0;
-static int32_t on = 1, sess = 0, go = 0, chase = 0;
+static int32_t on = 1, sess = 0, go = 0, chase = 0, offl = 0;
 static int32_t KL[481];
 static int32_t RR[W], GG[W], BB[W], CC[NMAX], SS[NMAX], BXS[NMAX], BYS[NMAX], BXC[NMAX], BYC[NMAX];
 static int32_t YS0[NMAX], YS1[NMAX], YC0[NMAX], YC1[NMAX], PBX[NMAX], PBY[NMAX];
@@ -342,14 +342,14 @@ static void tick() {
   if (--sess <= 0) {
     if (on) {
       on = 0;
-      sess = 420 + rndi(240);
+      sess = offl = 420 + rndi(240);
     } else {
       on = 1;
       sess = 2400 + rndi(1800);
       go = 48;
-      riders();
     }
   }
+  if (!on && sess == offl >> 1) riders();
   if (go > 0) go--;
   if (on && T % 6 == 0) chase = (chase + 1) % 3;
   const int32_t G = at3(K_G, sv);
@@ -679,7 +679,12 @@ void draw() {
         int32_t U = ((x0 << 8) + 128 - ccx) * c + dy * sn;
         int32_t V = -((x0 << 8) + 128 - ccx) * sn + dy * c;
         const int32_t dU = c << 8, dV = -(sn << 8);
-        const int32_t em = EMP[i];
+        int32_t em = EMP[i];
+        if (!on && !em) {
+          const int32_t half = offl >> 1, el = offl - sess;
+          const int32_t at = 40 + ((U2[i] * (half - 80)) >> 8);
+          em = el < half ? (el > at ? 1 : 0) : el < half + at ? 1 : 0;
+        }
         const int32_t* col = PAINT[COL[i]];
         const int32_t* hr = HAIR[HR[i]];
         for (int32_t x = x0; x <= x1; x++, U += dU, V += dV) {

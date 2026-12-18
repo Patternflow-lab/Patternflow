@@ -32,8 +32,8 @@
 // still with the pedal down backs out after a while: a good driver at once, a beginner after seconds.
 //
 // The session. The power is on for 40 to 70 seconds and the fascia's bulbs chase. Then it drops: the
-// sparks stop, the cars coast to a halt where they are, the riders get out and new ones get in, a few
-// cars stay empty, and three flashes of the bulbs start the next session.
+// sparks stop, the cars coast to a halt where they are, the riders climb out one by one and new ones
+// climb in, a few cars stay empty, and three flashes of the bulbs start the next session.
 //
 // The device twin, dodgems.h, draws the same frames: every number is an integer, the sine table is
 // Bhaskara's approximation built from integers, the one square root is a bitwise integer one, and the
@@ -122,7 +122,7 @@ function newState() {
     HIT: new Int32Array(NMAX), THR: new Int32Array(NMAX),
     // flashes where two cars met hard
     FXq: new Int32Array(16), FYq: new Int32Array(16), FT: new Int32Array(16), fi: 0,
-    on: 1, sess: 0, go: 0, chase: 0,
+    on: 1, sess: 0, go: 0, chase: 0, offl: 0,
     FL: new Uint8Array(W * H * 3),
   };
   return st;
@@ -339,14 +339,15 @@ function tick(s) {
   if (--s.sess <= 0) {
     if (s.on) {
       s.on = 0;
-      s.sess = 420 + rndi(s, 240);
+      s.sess = s.offl = 420 + rndi(s, 240);
     } else {
       s.on = 1;
       s.sess = 2400 + rndi(s, 1800);
       s.go = 48;
-      riders(s);
     }
   }
+  // halfway through the break the last of the old riders is out and the new ones are at the gate
+  if (!s.on && s.sess === s.offl >> 1) riders(s);
   if (s.go > 0) s.go--;
   if (s.on && s.T % 6 === 0) s.chase = (s.chase + 1) % 3;
   const G = at3([110, 44, 7], s.sv); // grip across the car, of 256 a tick
@@ -706,7 +707,13 @@ export function draw(display, params) {
         let U = ((x0 << 8) + 128 - ccx) * c + dy * sn;
         let V = -((x0 << 8) + 128 - ccx) * sn + dy * c;
         const dU = c << 8, dV = -(sn << 8);
-        const em = s.EMP[i];
+        // in the break the riders climb out one by one, and the next ones in, in the second half
+        let em = s.EMP[i];
+        if (!s.on && !em) {
+          const half = s.offl >> 1, el = s.offl - s.sess;
+          const at = 40 + ((s.U2[i] * (half - 80)) >> 8);
+          em = el < half ? (el > at ? 1 : 0) : el < half + at ? 1 : 0;
+        }
         const col = PAINT[s.COL[i]], hr = HAIR[s.HR[i]];
         for (let x = x0; x <= x1; x++, U += dU, V += dV) {
           const u = U >> 16; // Q6, along the car
