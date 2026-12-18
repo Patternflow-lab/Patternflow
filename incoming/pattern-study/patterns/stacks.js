@@ -36,8 +36,10 @@ for (let i = 0; i < 2048; i++) {
   SN[i] = q;
   SN[i + 2048] = -q;
 }
-// a spine across its width, sixteen steps: the lamps are up to the left, so the right edge falls into shadow and the next book stands apart
-const RN = new Int32Array([220, 240, 252, 256, 256, 256, 252, 244, 234, 220, 204, 186, 164, 140, 116, 96]);
+// a spine across its width, sixteen steps: the lamps are up to the left, so it dims toward its right edge,
+// and its first column is the dark crack against the book before it
+const RN = new Int32Array([256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 228, 220, 210, 198, 184, 168]);
+const SEAM = 136;
 // a book every so many ticks, from a quiet desk to a busy one
 const EG = new Int32Array([560, 420, 310, 230, 170, 126, 94, 70, 52, 40, 31, 25, 20, 17, 15, 13, 12]);
 
@@ -851,7 +853,7 @@ function book(s, b, k, lift, boost, cx) {
     }
     let ui = (u * 16) / w | 0;
     ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-    const m = (RM[vi] * ((RN[ui] * boost) >> 8)) >> 8;
+    const m = (RM[vi] * (((u < 256 ? SEAM : RN[ui]) * boost) >> 8)) >> 8;
     r = (r * m) >> 8;
     g = (g * m) >> 8;
     bl = (bl * m) >> 8;
@@ -882,7 +884,7 @@ function book(s, b, k, lift, boost, cx) {
       const inM = sty !== 0 || (wide && u >= 128 && w - u >= 128);
       let ui = (u * 16) / w | 0;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-      const cm = (RN[ui] * boost) >> 8;
+      const cm = ((u < 256 ? SEAM : RN[ui]) * boost) >> 8;
       let vi = 0, p = (base - 1) * W + c;
       for (; vi < h && p >= 0; vi++, p -= W) {
         const dec = DEC[vi];

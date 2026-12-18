@@ -51,8 +51,10 @@ constexpr int32_t XL = 256, XR = 63 * 256;
 constexpr int32_t PULL = 24, INS = 30;
 constexpr int32_t AMAX = 600;
 
-// a spine across its width, sixteen steps: the lamps are up to the left, so the right edge falls into shadow and the next book stands apart
-constexpr int32_t RN[16] = {220, 240, 252, 256, 256, 256, 252, 244, 234, 220, 204, 186, 164, 140, 116, 96};
+// a spine across its width, sixteen steps: the lamps are up to the left, so it dims toward its right edge,
+// and its first column is the dark crack against the book before it
+constexpr int32_t RN[16] = {256, 256, 256, 256, 256, 256, 252, 248, 242, 236, 228, 220, 210, 198, 184, 168};
+constexpr int32_t SEAM = 136;
 // a book every so many ticks, from a quiet desk to a busy one
 constexpr int32_t EG[17] = {560, 420, 310, 230, 170, 126, 94, 70, 52, 40, 31, 25, 20, 17, 15, 13, 12};
 
@@ -851,7 +853,7 @@ static inline void px1(int32_t p, int32_t vi, int32_t u, int32_t cov) {
   }
   int32_t ui = (u * 16) / w;
   ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-  const int32_t m = (RM[vi] * ((RN[ui] * pbBoost) >> 8)) >> 8;
+  const int32_t m = (RM[vi] * (((u < 256 ? SEAM : RN[ui]) * pbBoost) >> 8)) >> 8;
   r = (r * m) >> 8;
   g = (g * m) >> 8;
   bl = (bl * m) >> 8;
@@ -925,7 +927,7 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
       const bool inM = sty != 0 || (wide && u >= 128 && w - u >= 128);
       int32_t ui = (u * 16) / w;
       ui = ui < 0 ? 0 : ui > 15 ? 15 : ui;
-      const int32_t cm = (RN[ui] * boost) >> 8;
+      const int32_t cm = ((u < 256 ? SEAM : RN[ui]) * boost) >> 8;
       int32_t vi = 0, p = (base - 1) * W + c;
       for (; vi < h && p >= 0; vi++, p -= W) {
         const uint8_t dec = DEC[vi];
