@@ -511,9 +511,10 @@ static void tickFlat(int32_t i) {
   if (f.kq > 0 && --f.kq == 0) {
     f.kp = 1;
     if (!f.kt) f.kf = 27;
-    // whoever gets up puts the big light on as they go
+    // whoever gets up puts the big light on and crosses the room to the kitchen
     f.lw = f.lv;
     f.lv = 1;
+    cross(f, true);
   }
   if (f.ko > 0 && --f.ko == 0) {
     f.kp = 0;

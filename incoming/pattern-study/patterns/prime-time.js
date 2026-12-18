@@ -529,9 +529,10 @@ function tickFlat(s, i) {
   if (F.kq > 0 && --F.kq === 0) {
     F.kp = 1;
     if (!F.kt) F.kf = 27;
-    // whoever gets up puts the big light on as they go
+    // whoever gets up puts the big light on and crosses the room to the kitchen
     F.lw = F.lv;
     F.lv = 1;
+    cross(s, F, 1);
   }
   if (F.ko > 0 && --F.ko === 0) {
     F.kp = 0;
