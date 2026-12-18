@@ -853,12 +853,13 @@ function reflections(s) {
         const dx = (x << 8) + 128 - cx;
         const k = (qy + ((((dx >> 4) * (dx >> 4)) * ix) >> 8)) >> 8;
         if (k >= 256) continue;
-        const f = SOFT[k];
+        const f = SOFT[k], f2 = (f * f) >> 8;
         const o = (y * W + x) * 3;
-        // the pile takes the colour of the cloth, and its tips a little of the light's own
-        const r = FB[o] + (((((ALB[o] * lr) >> 8) + (lr >> 4)) * f) >> 8);
-        const g = FB[o + 1] + (((((ALB[o + 1] * lg) >> 8) + (lg >> 4)) * f) >> 8);
-        const b = FB[o + 2] + (((((ALB[o + 2] * lb) >> 8) + (lb >> 4)) * f) >> 8);
+        // the pile takes the colour of the cloth, and where the glow is strongest its tips take the
+        // light's own, so the middle goes pale and the edge stays red
+        const r = FB[o] + ((((ALB[o] * lr) >> 8) * f) >> 8) + ((lr * f2) >> 10);
+        const g = FB[o + 1] + ((((ALB[o + 1] * lg) >> 8) * f) >> 8) + ((lg * f2) >> 10);
+        const b = FB[o + 2] + ((((ALB[o + 2] * lb) >> 8) * f) >> 8) + ((lb * f2) >> 10);
         FB[o] = r > 255 ? 255 : r;
         FB[o + 1] = g > 255 ? 255 : g;
         FB[o + 2] = b > 255 ? 255 : b;

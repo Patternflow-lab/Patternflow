@@ -853,11 +853,11 @@ static void reflections() {
         const int32_t dx = (x << 8) + 128 - cx;
         const int32_t k = (qy + ((((dx >> 4) * (dx >> 4)) * ix) >> 8)) >> 8;
         if (k >= 256) continue;
-        const int32_t f = SOFT[k];
+        const int32_t f = SOFT[k], f2 = (f * f) >> 8;
         const int32_t o = (y * W + x) * 3;
-        const int32_t r = FB[o] + (((((ALB[o] * lr) >> 8) + (lr >> 4)) * f) >> 8);
-        const int32_t g = FB[o + 1] + (((((ALB[o + 1] * lg) >> 8) + (lg >> 4)) * f) >> 8);
-        const int32_t b = FB[o + 2] + (((((ALB[o + 2] * lb) >> 8) + (lb >> 4)) * f) >> 8);
+        const int32_t r = FB[o] + ((((ALB[o] * lr) >> 8) * f) >> 8) + ((lr * f2) >> 10);
+        const int32_t g = FB[o + 1] + ((((ALB[o + 1] * lg) >> 8) * f) >> 8) + ((lg * f2) >> 10);
+        const int32_t b = FB[o + 2] + ((((ALB[o + 2] * lb) >> 8) * f) >> 8) + ((lb * f2) >> 10);
         FB[o] = (uint8_t)(r > 255 ? 255 : r);
         FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
         FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
