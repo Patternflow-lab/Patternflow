@@ -935,9 +935,17 @@ static void book(int32_t b, int32_t k, int32_t lift, int32_t boost, int32_t cx) 
       mb = (cbl * 150) >> 8;
     }
   } else if (sty == 1) {
-    mr = 214;
-    mg = 170;
-    mb = 80;
+    // gilt bands, or on a pale cloth where gold barely shows, dark leather ones
+    const bool pale = cr + cg + cbl > 560;
+    mr = pale ? 92 : 214;
+    mg = pale ? 58 : 170;
+    mb = pale ? 38 : 80;
+  } else if (cr + cg + cbl > 560) {
+    // a pale paperback carries its publisher's band in colour instead, or its top would vanish into it
+    const int32_t pc = b % 3;
+    mr = pc == 0 ? 178 : pc == 1 ? 52 : 212;
+    mg = pc == 0 ? 58 : pc == 1 ? 92 : 128;
+    mb = pc == 0 ? 46 : pc == 1 ? 150 : 40;
   } else {
     mr = 232;
     mg = 228;
