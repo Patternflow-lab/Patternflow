@@ -92,9 +92,9 @@ const PER = [
 ];
 // flying, from below: body rx ry, shoulder, elbow and tip x, radii at shoulder, elbow and tip, tail length and r, scale
 const FLY = [
-  [6, 6, 4, 20, 54, 4, 2, 2, 20, 2, 440],
-  [8, 8, 6, 20, 42, 6, 4, 2, 10, 4, 512],
-  [12, 10, 8, 32, 68, 10, 8, 6, 16, 8, 760],
+  [7, 6, 4, 20, 54, 6, 4, 2, 20, 3, 440],
+  [9, 8, 6, 20, 42, 9, 6, 3, 10, 5, 512],
+  [13, 11, 8, 32, 68, 13, 10, 6, 16, 9, 760],
 ];
 // the wing's elbow and tip heights through the beat, and gliding
 const BEAT = [[-6, -14], [-2, -3], [2, 9], [-4, 3], [-2, -1]];
