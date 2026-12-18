@@ -10,19 +10,19 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the soft
-// knee to the panel and the window's light by depth, and takes 105 KB from
-// PFMem: the foam's 2048 cells, the LED-sized copies of them, and the lamp's
-// falloff with the foam's grain in it. A tick, 30 a second, lays each hand's
-// pads into the foam as round-ended pads, one integer square root and three
-// divisions a pad and a multiply or two for each cell a pad's box covers,
-// then on the last tick before a frame its shadow the same way a little
-// wider, and moves every cell's two parts toward what presses on it with two
-// multiplies. The first update() runs a minute of ticks without the shadows,
-// about 150 frames' work, so the slab opens already marked. A frame spreads
-// the cells over the LEDs in one pass, the depth and the shadow packed in one
-// integer, and lights each LED from two tables of 4096 slopes, rebuilt only
-// when Raking moves: nine multiplies an LED. No libm call runs after setup()
-// and nothing is allocated after it.
+// knee to the panel and the light by depth, and takes 129 KB from PFMem: the
+// foam's 2048 cells, the LED-sized copies of them, the lamp's falloff with the
+// foam's grain in it, and the two light tables. A tick, 30 a second, lays each
+// hand's pads into the foam as round-ended pads, one integer square root and
+// three divisions a pad and a multiply or two for each cell a pad's box
+// covers, then on the last tick before a frame its shadow the same way a
+// little wider, and moves every cell's two parts toward what presses on it
+// with two multiplies. The first update() runs a minute of ticks without the
+// shadows, about 150 frames' work, so the slab opens already marked. A frame
+// spreads the cells over the LEDs in one pass, the depth and the shadow packed
+// in one integer, and lights each LED from two tables of 128 x 128 slopes,
+// rebuilt only when Raking moves: nine multiplies an LED. No libm call runs
+// after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -575,8 +575,8 @@ void setup() {
   if (!HU) HU = (int32_t*)PFMem::alloc(sizeof(int32_t) * W * GH);
   if (!DD) DD = (int16_t*)PFMem::alloc(sizeof(int16_t) * DW * (H + 2));
   if (!SS) SS = (int16_t*)PFMem::alloc(sizeof(int16_t) * W * H);
-  if (!KEYT) KEYT = (uint8_t*)PFMem::alloc(4096);
-  if (!FILT) FILT = (uint8_t*)PFMem::alloc(4096);
+  if (!KEYT) KEYT = (uint8_t*)PFMem::alloc(16384);
+  if (!FILT) FILT = (uint8_t*)PFMem::alloc(16384);
   if (!LF) LF = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * W * H);
   if (ready()) {
     memset(E, 0, sizeof(int32_t) * GN);
@@ -637,16 +637,16 @@ static void light() {
   const int32_t lx = (-256 * 256) / ll, ly = (-64 * 256) / ll, lz = (t * 256) / ll;
   ll = isqrt(90 * 90 + 64 * 64 + 230 * 230);
   const int32_t fx = (90 * 256) / ll, fy = (-64 * 256) / ll, fz = (230 * 256) / ll;
-  for (int32_t iy = 0; iy < 64; iy++) {
-    for (int32_t ix = 0; ix < 64; ix++) {
-      const int32_t nx = (ix - 32) * 32, ny = (iy - 32) * 32;
+  for (int32_t iy = 0; iy < 128; iy++) {
+    for (int32_t ix = 0; ix < 128; ix++) {
+      const int32_t nx = (ix - 64) * 16, ny = (iy - 64) * 16;
       const int32_t len = isqrt(nx * nx + ny * ny + 65536);
       int32_t kk = (nx * lx + ny * ly + 256 * lz) / len;
       int32_t ff = (nx * fx + ny * fy + 256 * fz) / len;
       kk = kk < 0 ? 0 : kk > 255 ? 255 : kk;
       ff = ff < 0 ? 0 : ff > 255 ? 255 : ff;
-      KEYT[iy * 64 + ix] = (uint8_t)kk;
-      FILT[iy * 64 + ix] = (uint8_t)ff;
+      KEYT[iy * 128 + ix] = (uint8_t)kk;
+      FILT[iy * 128 + ix] = (uint8_t)ff;
     }
   }
 }
@@ -716,7 +716,7 @@ void draw() {
   const uint8_t* const keyt = KEYT;
   const uint8_t* const filt = FILT;
   const int32_t dr = drop;
-  // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 31 of
+  // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 62 of
   // the table's middle and no LED comes out over 480.
   for (int y = 0; y < H; y++) {
     const int row = y * W;
@@ -725,7 +725,7 @@ void draw() {
     for (int x = 0; x < W; x++, q++) {
       const int p = row + x;
       const int32_t d = dd[q];
-      const int ti = ((((dd[q + DW] - dd[q - DW]) * 4) >> 9) + 32) * 64 + (((dd[q + 1] - dd[q - 1]) * 4) >> 9) + 32;
+      const int ti = ((((dd[q + DW] - dd[q - DW]) * 8) >> 9) + 64) * 128 + (((dd[q + 1] - dd[q - 1]) * 8) >> 9) + 64;
       hz -= dr;
       if (-d > hz) hz = -d;
       int32_t sh = hz + d;

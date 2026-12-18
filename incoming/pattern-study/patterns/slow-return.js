@@ -192,7 +192,7 @@ function newState() {
     PM: new Int32Array(HMAX), SM: new Int32Array(HMAX), Z: new Int32Array(HMAX), LV: new Int32Array(HMAX),
     GL: new Int32Array(HMAX * 6), LC: new Int32Array(HMAX * NC * 5), TMP: new Int32Array(NC * 4),
     act: 200, actT: 200, actN: 600, cd: 0,
-    KEYT: new Int32Array(4096), FILT: new Int32Array(4096), drop: 372, cot: 704,
+    KEYT: new Int32Array(16384), FILT: new Int32Array(16384), drop: 372, cot: 704,
     C: new Int32Array(GN), HU: new Int32Array(W * GH), DD: new Int32Array((W + 2) * (H + 2)), SS: new Int32Array(W * H),
   };
 }
@@ -615,16 +615,16 @@ function light(s) {
   const lx = ((-256 * 256) / ll) | 0, ly = ((-64 * 256) / ll) | 0, lz = ((t * 256) / ll) | 0;
   ll = isqrt(90 * 90 + 64 * 64 + 230 * 230);
   const fx = ((90 * 256) / ll) | 0, fy = ((-64 * 256) / ll) | 0, fz = ((230 * 256) / ll) | 0;
-  for (let iy = 0; iy < 64; iy++) {
-    for (let ix = 0; ix < 64; ix++) {
-      const nx = (ix - 32) * 32, ny = (iy - 32) * 32;
+  for (let iy = 0; iy < 128; iy++) {
+    for (let ix = 0; ix < 128; ix++) {
+      const nx = (ix - 64) * 16, ny = (iy - 64) * 16;
       const len = isqrt(nx * nx + ny * ny + 65536);
       let kk = ((nx * lx + ny * ly + 256 * lz) / len) | 0;
       let ff = ((nx * fx + ny * fy + 256 * fz) / len) | 0;
       kk = kk < 0 ? 0 : kk > 255 ? 255 : kk;
       ff = ff < 0 ? 0 : ff > 255 ? 255 : ff;
-      s.KEYT[iy * 64 + ix] = kk;
-      s.FILT[iy * 64 + ix] = ff;
+      s.KEYT[iy * 128 + ix] = kk;
+      s.FILT[iy * 128 + ix] = ff;
     }
   }
 }
@@ -684,7 +684,7 @@ export function draw(display, params) {
   for (let i = 0; i < GN; i++) C[i] = (((V[i] >> 8) + E[i]) << 12) + S[i];
   up(s);
   const DD = s.DD, SS = s.SS, KEYT = s.KEYT, FILT = s.FILT, drop = s.drop;
-  // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 31 of
+  // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 62 of
   // the table's middle and no LED comes out over 480.
   for (let y = 0; y < H; y++) {
     const row = y * W;
@@ -693,7 +693,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++, q++) {
       const p = row + x;
       const d = DD[q];
-      const ti = ((((DD[q + DW] - DD[q - DW]) * 4) >> 9) + 32) * 64 + (((DD[q + 1] - DD[q - 1]) * 4) >> 9) + 32;
+      const ti = ((((DD[q + DW] - DD[q - DW]) * 8) >> 9) + 64) * 128 + (((DD[q + 1] - DD[q - 1]) * 8) >> 9) + 64;
       // the lamp: walls before this LED that stand above the line to the lamp hide it
       hz -= drop;
       if (-d > hz) hz = -d;
