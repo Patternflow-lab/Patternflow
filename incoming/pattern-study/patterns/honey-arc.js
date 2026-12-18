@@ -40,7 +40,7 @@ const EGG_T = 3 * DAY, LARVA_T = 6 * DAY, BROOD_T = 12 * DAY, HATCH_T = 300, CLE
 const FULL = 1000, RIPE = 1500, PFULL = 1000;
 const NB = 89; // bees: the queen, six attendants, sixteen foragers, sixty-six house bees
 const Q0 = 0, AT0 = 1, FO0 = 7, HO0 = 23;
-const HOUSE = [4, 8, 14, 24, 38];
+const HOUSE = [4, 8, 12, 20, 32];
 // bee states
 const WALK = 0, PAUSE = 1, DIP = 2, ENTER = 3, LEAVE = 4, SEEK = 5, LAY = 6, REST = 7, FOLLOW = 8;
 
@@ -432,7 +432,7 @@ function tickBees(s) {
     if (st === ENTER) {
       const j = s.btg[b];
       const d = steer(s, b, CX[j] << 8, CY[j] << 8, 900);
-      forward(s, b, 40);
+      forward(s, b, 58);
       if (d < 5) {
         s.bst[b] = DIP;
         s.btm[b] = 80 + rndi(s, 60);
@@ -469,7 +469,7 @@ function tickBees(s) {
       }
     } else if (st === LEAVE) {
       const d = steer(s, b, ENTX, ENTY + (3 << 8), 900);
-      forward(s, b, 44);
+      forward(s, b, 64);
       if (d < 6) s.bon[b] = 0;
     }
   }

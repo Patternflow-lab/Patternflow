@@ -47,7 +47,7 @@ constexpr int32_t EGG_T = 3 * DAY, LARVA_T = 6 * DAY, BROOD_T = 12 * DAY, HATCH_
 constexpr int32_t FULL = 1000, RIPE = 1500, PFULL = 1000;
 constexpr int32_t NB = 89;
 constexpr int32_t Q0 = 0, AT0 = 1, FO0 = 7, HO0 = 23;
-constexpr int32_t HOUSE[5] = {4, 8, 14, 24, 38};
+constexpr int32_t HOUSE[5] = {4, 8, 12, 20, 32};
 constexpr int32_t WALK = 0, PAUSE = 1, DIP = 2, ENTER = 3, LEAVE = 4, SEEK = 5, LAY = 6, REST = 7, FOLLOW = 8;
 constexpr int32_t ENTX = 14 << 8, ENTY = 125 << 8;
 
@@ -470,7 +470,7 @@ static void tickBees() {
     if (st == ENTER) {
       const int32_t j = btg[b];
       const int32_t d = steer(b, CX[j] << 8, CY[j] << 8, 900);
-      forward(b, 40);
+      forward(b, 58);
       if (d < 5) {
         bst[b] = DIP;
         btm[b] = 80 + rndi(60);
@@ -507,7 +507,7 @@ static void tickBees() {
       }
     } else if (st == LEAVE) {
       const int32_t d = steer(b, ENTX, ENTY + (3 << 8), 900);
-      forward(b, 44);
+      forward(b, 64);
       if (d < 6) bon[b] = 0;
     }
   }
