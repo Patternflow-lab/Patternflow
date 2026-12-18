@@ -27,6 +27,7 @@ const CX = [44, 20, 12, 48, 44, 12];
 const CY = [86, 28, 101, 52, 14, 66];
 const CR = [19, 17, 11, 10, 13, 12];
 const CHT = [2, 5, 3, 6, 7, 4]; // which lies over which
+const HGT = [24, 27, 15, 29, 31, 26]; // how high over the rug, LEDs
 const BELQ = [18, 14, 10, 10, 14, 12]; // the bell's radius, quarter LEDs
 const RCV = [46, 40, 30, 26, -34, 38]; // the bow's curvature, LEDs; the china's edge turns up
 const TINT = [
@@ -44,14 +45,23 @@ const DX = [27, 25, 40, 51];
 const DY = [108, 72, 64, 114];
 const DRR = [12, 9, 10, 12];
 
-// the gels, three lights each
-const PALS = [
-  [255, 150, 40, 235, 50, 190, 50, 190, 255],
-  [255, 60, 40, 70, 90, 255, 235, 235, 220],
-  [60, 255, 110, 160, 70, 255, 255, 190, 60],
-  [255, 205, 130, 255, 160, 90, 245, 225, 190],
-  [255, 90, 160, 40, 230, 200, 255, 215, 70],
-];
+// a gel's colour from its hue, 1536 a turn, and how deep it is, of 256
+function gel(h, sat, out, o) {
+  h %= 1536;
+  const f = h & 255;
+  let r, g, b;
+  switch (h >> 8) {
+    case 0: r = 255; g = f; b = 0; break;
+    case 1: r = 255 - f; g = 255; b = 0; break;
+    case 2: r = 0; g = 255; b = f; break;
+    case 3: r = 0; g = 255 - f; b = 255; break;
+    case 4: r = f; g = 0; b = 255; break;
+    default: r = 255; g = 0; b = 255 - f;
+  }
+  out[o] = 255 - (((255 - r) * sat) >> 8);
+  out[o + 1] = 255 - (((255 - g) * sat) >> 8);
+  out[o + 2] = 255 - (((255 - b) * sat) >> 8);
+}
 
 // a value at a knob from its three settings, at -1, 0 and 1
 const at3 = (A, v) => (v < 0 ? A[0] + (((A[1] - A[0]) * (v + 256)) >> 8) : A[1] + (((A[2] - A[1]) * v) >> 8));
@@ -62,7 +72,7 @@ const K_WH = [256, 30, 0]; // the hammer dimples' glints
 const K_KB = [300, 256, 150]; // the bronze under the light
 const K_GAIN = [110, 256, 360]; // how hard the drummer hits
 const K_BPM = [72, 110, 138];
-const K_GAP = [0, 5461, 10923]; // between two lights, of 65536 a turn
+const K_GAP = [0, 5461, 21845]; // between two lights, of 65536 a turn
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -112,6 +122,7 @@ const EXPT = new Uint8Array(256); // 255 e^(-i/32)
 const ANGT = new Uint8Array(51 * 51); // the angle of each offset up to 25 LEDs, of 256 a turn
 const RQT = new Uint8Array(51 * 51); // and its length, quarter LEDs
 const BELLK = [64, 128, 64, 128, 256, 128, 64, 128, 64]; // a glint's 3 by 3
+const SPAN = new Int8Array(NCY * 51); // half the width of each cymbal's shadow, row by row
 {
   for (let a = 0; a < 256; a++) {
     ST[a] = sinQ(a * 256);
@@ -137,9 +148,18 @@ const BELLK = [64, 128, 64, 128, 256, 128, 64, 128, 64]; // a glint's 3 by 3
       RQT[k] = isqrt((dx * dx + dy * dy) * 16);
     }
   }
+  for (let c = 0; c < NCY; c++) {
+    const r = CR[c];
+    for (let dy = -25; dy <= 25; dy++) {
+      let hw = -1;
+      for (let dx = 0; dx <= r; dx++) if (dx * dx + dy * dy <= r * r + r) hw = dx;
+      SPAN[c * 51 + dy + 25] = hw;
+    }
+  }
 }
 
 const RQN = 80; // quarter-LED radii a cymbal's tables hold
+const GC = new Int32Array(3); // one gel's colour
 
 function newState() {
   return {
@@ -148,7 +168,7 @@ function newState() {
     // the picture, and what does not move between frames
     FB: new Uint8Array(W * H * 3),
     BASE: new Uint8Array(W * H * 3),
-    OWN: new Uint8Array(W * H), ANG: new Uint8Array(W * H), RQ: new Uint8Array(W * H), SHD: new Uint8Array(W * H),
+    OWN: new Uint8Array(W * H), ANG: new Uint8Array(W * H), RQ: new Uint8Array(W * H), SM: new Uint8Array(W * H),
     // each cymbal's radial profiles: the bronze, and how strongly a spoke shows
     BRT: new Uint8Array(NCY * RQN), SWT: new Uint8Array(NCY * RQN),
     HB: new Uint8Array(NDR * 64),
@@ -162,14 +182,18 @@ function newState() {
     ph: 0, inc: 0, step: 0, bar: 0, secLeft: 0, secType: 0, fill: 0, first: 1, prevBreak: 0,
     chokeT: 0, chokeC: 0, swirl: 0,
     // the lights
-    pal: 0, opal: 0, fade: 256, phiC: 0, phiT: 0,
+    HU: new Int32Array(NL), SA: new Int32Array(NL), OGEL: new Int32Array(NL * 3), fade: 256, phiC: 0, phiT: 0, walk: 0, elC: 13600, elT: 13600,
     LP: new Int32Array(NL), LE: new Int32Array(NL),
+    // each light's own strength and how far it stands off its place in the fan, this section and the last
+    LI: new Int32Array(NL), OLI: new Int32Array(NL), JT: new Int32Array(NL), JC: new Int32Array(NL),
+    // where each light's pool lands on the kit, and how wide it is, LEDs Q8: aimed, and where it is now
+    PXT: new Int32Array(NL), PYT: new Int32Array(NL), PRT: new Int32Array(NL), PXC: new Int32Array(NL), PYC: new Int32Array(NL), PRC: new Int32Array(NL),
   };
 }
 
 // which cymbal or drum each LED shows, its angle and radius from that middle, and the floor
 function rebuild(s) {
-  const OWN = s.OWN, ANG = s.ANG, RQ = s.RQ, SHD = s.SHD, BASE = s.BASE;
+  const OWN = s.OWN, ANG = s.ANG, RQ = s.RQ, BASE = s.BASE;
   const n = s.n;
   OWN.fill(255);
   for (let y = 0; y < H; y++) {
@@ -192,13 +216,7 @@ function rebuild(s) {
         RQ[i] = RQT[k];
         continue;
       }
-      // the floor, or a drum; darker where a cymbal hangs over it
-      let shade = 256;
-      for (let c = 0; c < n; c++) {
-        const dx = x - CX[c] - 2, dy = y - CY[c] - 3, r = CR[c];
-        if (dx * dx + dy * dy <= r * r) shade = 150;
-      }
-      SHD[i] = shade > 255 ? 255 : shade;
+      // a drum, or the rug under the kit
       let dr = -1;
       for (let d = 0; d < NDR; d++) {
         const dx = x - DX[d], dy = y - DY[d], r = DRR[d];
@@ -212,10 +230,15 @@ function rebuild(s) {
         RQ[i] = RQT[k];
         BASE[j] = BASE[j + 1] = BASE[j + 2] = 0;
       } else {
-        const v = 5 + ((x * 7 + y * 13) & 3);
-        BASE[j] = (v * shade) >> 8;
-        BASE[j + 1] = ((v - 1) * shade) >> 8;
-        BASE[j + 2] = ((v + 4) * shade) >> 8;
+        const ex = x < 63 - x ? x : 63 - x, ey = y < 127 - y ? y : 127 - y;
+        const edge = ex < ey ? ex : ey;
+        let v;
+        if (edge < 2) v = 22; // the stage boards
+        else if (edge < 5) v = edge === 3 ? 92 : 50; // the rug's border and its stripe
+        else v = 74 + ((x * 7 + y * 13) & 3) * 3 + (((x + y) >> 1) & 1) * 4;
+        BASE[j] = v + 4;
+        BASE[j + 1] = v;
+        BASE[j + 2] = v - 3 > 0 ? v - 3 : 0;
       }
     }
   }
@@ -291,17 +314,46 @@ function section(s) {
     s.secLeft = 1 + rndi(s, 2);
   } else {
     s.secType = r < 22 + heavy ? 3 : rndi(s, 2);
-    s.secLeft = 4 + rndi(s, 3) * 4;
+    s.secLeft = 4 + rndi(s, 2) * 4;
   }
   let bpm = at3(K_BPM, f) + rndi(s, 17) - 8;
   if (s.secType === 3) bpm -= 10;
   s.inc = ((bpm * 65536) / 1800) | 0;
   s.fill = rndi(s, 512) < f + 256 ? 1 : 0;
-  s.opal = s.pal;
-  s.pal = (s.pal + 1 + rndi(s, 4)) % 5;
+  // the colours showing now are where the fade to the new gels starts
+  for (let l = 0; l < NL; l++) {
+    gel(s.HU[l] >> 4, s.SA[l], GC, 0);
+    for (let k = 0; k < 3; k++) s.OGEL[l * 3 + k] = (s.OGEL[l * 3 + k] * (256 - s.fade) + GC[k] * s.fade) >> 8;
+  }
+  // new gels: three hues a step apart round the wheel, the middle one paler
+  const h0 = rndi(s, 1536), hs = (256 + rndi(s, 384)) * (rndi(s, 2) ? 1 : -1);
+  for (let l = 0; l < NL; l++) {
+    s.HU[l] = ((h0 + 1536 + l * hs) % 1536) << 4;
+    s.SA[l] = l === 1 ? 120 + rndi(s, 136) : 200 + rndi(s, 56);
+  }
+  // how strong each light is: in a break one spot stays up, and some sections leave a light low
+  s.OLI.set(s.LI);
+  const low = rndi(s, 4) === 0 ? rndi(s, NL) : -1;
+  for (let l = 0; l < NL; l++) {
+    s.LI[l] = s.secType === 2 ? (l === 1 ? 256 : 40) : l === low ? 70 : 190 + rndi(s, 67);
+    s.JT[l] = rndi(s, 4097) - 2048;
+    s.PXT[l] = (8 + rndi(s, 49)) << 8;
+    s.PYT[l] = (14 + rndi(s, 101)) << 8;
+    s.PRT[l] = (30 + rndi(s, 17)) << 8;
+  }
   s.fade = s.first ? 256 : 0;
   s.phiT = rndi(s, 65536);
-  if (s.first) s.phiC = s.phiT;
+  s.elT = 12000 + rndi(s, 3400); // how high the rig hangs: low lights throw long shadows
+  if (s.first) {
+    s.phiC = s.phiT;
+    s.elC = s.elT;
+    s.OLI.set(s.LI);
+    s.JC.set(s.JT);
+    s.PXC.set(s.PXT);
+    s.PYC.set(s.PYT);
+    s.PRC.set(s.PRT);
+  }
+  s.walk = (14 + rndi(s, 27)) * (rndi(s, 2) ? 1 : -1); // and the rig turns slowly through the section
   s.prevBreak = wasBreak ? 1 : 0;
   s.first = 0;
 }
@@ -396,8 +448,16 @@ function tick(s) {
     s.P3[c] = (s.P3[c] + 3011) & 65535;
   }
   // the lights glide to where the section wants them and drift there
+  s.phiT = (s.phiT + s.walk) & 65535;
   const sd = ((s.phiT - s.phiC + 32768) & 65535) - 32768;
   s.phiC = (s.phiC + (sd >> 7)) & 65535;
+  s.elC += (s.elT - s.elC) >> 7;
+  for (let l = 0; l < NL; l++) {
+    s.JC[l] += (s.JT[l] - s.JC[l]) >> 7;
+    s.PXC[l] += (s.PXT[l] - s.PXC[l]) >> 7;
+    s.PYC[l] += (s.PYT[l] - s.PYC[l]) >> 7;
+    s.PRC[l] += (s.PRT[l] - s.PRC[l]) >> 7;
+  }
   for (let l = 0; l < NL; l++) {
     s.LP[l] = (s.LP[l] + 23 + l * 9) & 65535;
     s.LE[l] = (s.LE[l] + 17 + l * 6) & 65535;
@@ -482,7 +542,19 @@ const RIM = new Int32Array(256 * 3);
 const LC = new Int32Array(NL * 3), LX = new Int32Array(NL), LY = new Int32Array(NL), LZ = new Int32Array(NL);
 const HX = new Int32Array(NL), HY = new Int32Array(NL), HZ = new Int32Array(NL), SX = new Int32Array(NL), SY = new Int32Array(NL);
 const LA = new Int32Array(NL);
-const ETX = new Int32Array(NCY), ETY = new Int32Array(NCY);
+const ETX = new Int32Array(NCY), ETY = new Int32Array(NCY), TT = new Int32Array(NL);
+// each light's pool this frame: its middle, Q4, and the squared radii inside its rim and outside it
+const PCX = new Int32Array(NL), PCY = new Int32Array(NL), PRI = new Int32Array(NL), PRO = new Int32Array(NL);
+const CL = new Int32Array(NCY * NL * 3); // each cymbal's share of each light
+const LRW = new Int32Array(W), LGW = new Int32Array(W), LBW = new Int32Array(W); // the light along one row
+const NLA = new Int32Array(NL * 256); // how much each light falls on the bronze's slope at each angle
+
+// how much of a light's pool reaches a point, Q4, of 256: a spot with a crisp edge, half lit along its rim
+function pool(l, x, y) {
+  const dx = x - PCX[l], dy = y - PCY[l];
+  const d2 = dx * dx + dy * dy;
+  return d2 >= PRO[l] ? 0 : d2 <= PRI[l] ? 256 : 128;
+}
 
 function blob(s, c, x, y, r, g, b) {
   const FB = s.FB, OWN = s.OWN;
@@ -509,18 +581,19 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
     return;
   }
-  const FB = s.FB, BASE = s.BASE, OWN = s.OWN, ANG = s.ANG, RQ = s.RQ, SHD = s.SHD;
+  const FB = s.FB, BASE = s.BASE, OWN = s.OWN, ANG = s.ANG, RQ = s.RQ, SM = s.SM;
   const BRT = s.BRT, HB = s.HB;
   const n = s.n, f = s.fv;
   // the lights
   const gap = at3(K_GAP, s.gv);
   for (let l = 0; l < NL; l++) {
-    for (let k = 0; k < 3; k++) {
-      LC[l * 3 + k] = (PALS[s.opal][l * 3 + k] * (256 - s.fade) + PALS[s.pal][l * 3 + k] * s.fade) >> 8;
-    }
-    const phi = (s.phiC + (l - 1) * gap + ((sinQ(s.LP[l]) * 2500) >> 14)) & 65535;
+    gel(s.HU[l] >> 4, s.SA[l], GC, 0);
+    for (let k = 0; k < 3; k++) LC[l * 3 + k] = (s.OGEL[l * 3 + k] * (256 - s.fade) + GC[k] * s.fade) >> 8;
+    const li = (s.OLI[l] * (256 - s.fade) + s.LI[l] * s.fade) >> 8;
+    for (let k = 0; k < 3; k++) LC[l * 3 + k] = (LC[l * 3 + k] * li) >> 8;
+    const phi = (s.phiC + (l - 1) * gap + s.JC[l] + ((sinQ(s.LP[l]) * 2500) >> 14)) & 65535;
     LA[l] = phi;
-    const se = 13600 + ((sinQ(s.LE[l]) * 900) >> 14);
+    const se = s.elC + ((sinQ(s.LE[l]) * 900) >> 14);
     const ce = isqrt(268435456 - se * se);
     const lx = (ce * cosQ(phi)) >> 14, ly = (ce * sinQ(phi)) >> 14, lz = se;
     LX[l] = lx;
@@ -534,7 +607,18 @@ export function draw(display, params) {
     SX[l] = ((HX[l] * 16384) / HZ[l]) | 0;
     SY[l] = ((HY[l] * 16384) / HZ[l]) | 0;
   }
+  // the pools, wandering a little round where they are aimed
+  for (let l = 0; l < NL; l++) {
+    PCX[l] = ((s.PXC[l] + ((sinQ(s.LP[l] * 3) * 2048) >> 14)) >> 4) + 8;
+    PCY[l] = ((s.PYC[l] + ((cosQ(s.LE[l] * 3) * 3072) >> 14)) >> 4) + 8;
+    const ri = (s.PRC[l] >> 4) - 8, ro = (s.PRC[l] >> 4) + 8;
+    PRI[l] = ri * ri;
+    PRO[l] = ro * ro;
+  }
   const P = at3(K_P, f), wL = at3(K_WL, f), wB = at3(K_WB, f), wH = at3(K_WH, f), kb = at3(K_KB, f);
+  for (let l = 0; l < NL; l++) {
+    for (let a = 0; a < 256; a++) NLA[l * 256 + a] = LZ[l] + ((4000 * ((CT[a] * LX[l] + ST[a] * LY[l]) >> 14)) >> 14);
+  }
   // each cymbal's tables
   for (let c = 0; c < n; c++) {
     const rg8 = s.RG[c] >> 8;
@@ -545,6 +629,11 @@ export function draw(display, params) {
     const pe = (P * (256 - ((rg8 * 150) >> 8))) >> 8;
     const tr = (TINT[c][0] * kb) >> 8, tg = (TINT[c][1] * kb) >> 8, tb = (TINT[c][2] * kb) >> 8;
     const base = c * 768;
+    for (let l = 0; l < NL; l++) {
+      const pf = 72 + ((pool(l, CX[c] * 16 + 8, CY[c] * 16 + 8) * 184) >> 8);
+      for (let k = 0; k < 3; k++) CL[(c * NL + l) * 3 + k] = (LC[l * 3 + k] * pf) >> 8;
+    }
+    for (let l = 0; l < NL; l++) TT[l] = (tx * LX[l] + ty * LY[l]) >> 14;
     for (let a = 0; a < 256; a++) {
       const sa = ST[a], ca = CT[a];
       let sr = 0, sg = 0, sb = 0, dr = 0, dg = 0, db = 0;
@@ -553,11 +642,11 @@ export function draw(display, params) {
         const d = (gy * ca - gx * sa) >> 14;
         const idx = (((d * d) >> 14) * pe) >> 10;
         const e = idx < 256 ? EXPT[idx] : 0;
-        const lr = LC[l * 3], lg = LC[l * 3 + 1], lb = LC[l * 3 + 2];
+        const cl = (c * NL + l) * 3, lr = CL[cl], lg = CL[cl + 1], lb = CL[cl + 2];
         sr += lr * e;
         sg += lg * e;
         sb += lb * e;
-        let nl = LZ[l] + ((4000 * ((ca * LX[l] + sa * LY[l]) >> 14)) >> 14) - ((tx * LX[l] + ty * LY[l]) >> 14);
+        let nl = NLA[l * 256 + a] - TT[l];
         if (nl < 0) nl = 0;
         dr += (lr * nl) >> 14;
         dg += (lg * nl) >> 14;
@@ -567,9 +656,9 @@ export function draw(display, params) {
       SPT[o] = (sr * wL) >> 16;
       SPT[o + 1] = (sg * wL) >> 16;
       SPT[o + 2] = (sb * wL) >> 16;
-      DFT[o] = ((40 + ((dr * 70) >> 8)) * tr) >> 8;
-      DFT[o + 1] = ((40 + ((dg * 70) >> 8)) * tg) >> 8;
-      DFT[o + 2] = ((40 + ((db * 70) >> 8)) * tb) >> 8;
+      DFT[o] = ((40 + ((dr * 120) >> 8)) * tr) >> 8;
+      DFT[o + 1] = ((40 + ((dg * 120) >> 8)) * tg) >> 8;
+      DFT[o + 2] = ((40 + ((db * 120) >> 8)) * tb) >> 8;
     }
     const sw = c * RQN;
     for (let q = 0; q < RQN; q++) {
@@ -592,48 +681,95 @@ export function draw(display, params) {
     RIM[a * 3 + 1] = g >> 8;
     RIM[a * 3 + 2] = b >> 8;
   }
-  let hr = 0, hg = 0, hb = 0;
+  // the cymbals' shadows on the rug and the heads, one for each light
+  SM.fill(0);
   for (let l = 0; l < NL; l++) {
-    hr += LC[l * 3];
-    hg += LC[l * 3 + 1];
-    hb += LC[l * 3 + 2];
-  }
-  hr = 26 + (hr >> 4);
-  hg = 26 + (hg >> 4);
-  hb = 30 + (hb >> 4);
-  // every LED
-  for (let i = 0; i < W * H; i++) {
-    const o = OWN[i], j = i * 3;
-    if (o === 255) {
-      FB[j] = BASE[j];
-      FB[j + 1] = BASE[j + 1];
-      FB[j + 2] = BASE[j + 2];
-    } else if (o < 8) {
-      const a = ANG[i], q = RQ[i];
-      const t = o * 768 + a * 3, w = RSW[o * RQN + q], b = BRT[o * RQN + q];
-      let r = (b * DFT[t] + w * SPT[t]) >> 8;
-      let g = (b * DFT[t + 1] + w * SPT[t + 1]) >> 8;
-      let bl = (b * DFT[t + 2] + w * SPT[t + 2]) >> 8;
-      FB[j] = r > 255 ? 255 : r;
-      FB[j + 1] = g > 255 ? 255 : g;
-      FB[j + 2] = bl > 255 ? 255 : bl;
-    } else {
-      const d = o - 8, q = RQ[i], sh = SHD[i];
-      let r, g, b;
-      if (q >= DRR[d] * 4 - 5) {
-        const a = ANG[i] * 3;
-        r = 34 + RIM[a];
-        g = 34 + RIM[a + 1];
-        b = 40 + RIM[a + 2];
-      } else {
-        const v = HB[d * 64 + q];
-        r = (v * hr) >> 8;
-        g = (v * hg) >> 8;
-        b = (v * hb) >> 8;
+    for (let c = 0; c < n; c++) {
+      const r = CR[c], bit = 1 << l;
+      const cx = CX[c] + ((((-HGT[c] * LX[l] * 16) / LZ[l]) | 0) + 8 >> 4);
+      const cy = CY[c] + ((((-HGT[c] * LY[l] * 16) / LZ[l]) | 0) + 8 >> 4);
+      for (let y = cy - r; y <= cy + r; y++) {
+        if (y < 0 || y >= H) continue;
+        const hw = SPAN[c * 51 + y - cy + 25];
+        const x0 = cx - hw < 0 ? 0 : cx - hw, x1 = cx + hw > W - 1 ? W - 1 : cx + hw;
+        for (let x = x0, i = y * W + x0; x <= x1; x++, i++) SM[i] |= bit;
       }
-      r = (r * sh) >> 8;
-      g = (g * sh) >> 8;
-      b = (b * sh) >> 8;
+    }
+  }
+  // every LED
+  for (let y = 0; y < H; y++) {
+    const qy = y * 16 + 8;
+    // what reaches the rug along this row: each pool where it crosses the row and nothing shadows it,
+    // wholly lit between xi0 and xi1 and half lit out to xo0 and xo1
+    LRW.fill(20);
+    LGW.fill(20);
+    LBW.fill(22);
+    const row = y * W;
+    for (let l = 0; l < NL; l++) {
+      const dy = qy - PCY[l], dy2 = dy * dy;
+      const ro = PRO[l] - dy2;
+      if (ro <= 0) continue;
+      let m = isqrt(ro - 1);
+      const xo0 = (PCX[l] - m - 8 + 15) >> 4, xo1 = (PCX[l] + m - 8) >> 4;
+      const ri = PRI[l] - dy2;
+      let xi0 = xo1 + 1, xi1 = xo1;
+      if (ri >= 0) {
+        m = isqrt(ri);
+        xi0 = (PCX[l] - m - 8 + 15) >> 4;
+        xi1 = (PCX[l] + m - 8) >> 4;
+      }
+      const cr = LC[l * 3], cg = LC[l * 3 + 1], cb = LC[l * 3 + 2], bit = 1 << l;
+      const hr = cr >> 1, hg = cg >> 1, hb = cb >> 1;
+      const a0 = xo0 < 0 ? 0 : xo0, a1 = xo1 > W - 1 ? W - 1 : xo1;
+      const b0 = xi0 < a0 ? a0 : xi0, b1 = xi1 > a1 ? a1 : xi1;
+      for (let x = a0; x <= a1; x++) {
+        if (SM[row + x] & bit) continue;
+        if (x >= b0 && x <= b1) {
+          LRW[x] += cr;
+          LGW[x] += cg;
+          LBW[x] += cb;
+        } else {
+          LRW[x] += hr;
+          LGW[x] += hg;
+          LBW[x] += hb;
+        }
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x, o = OWN[i], j = i * 3;
+      if (o < 8) {
+        const a = ANG[i], q = RQ[i];
+        const t = o * 768 + a * 3, w = RSW[o * RQN + q], b = BRT[o * RQN + q];
+        const r = (b * DFT[t] + w * SPT[t]) >> 8;
+        const g = (b * DFT[t + 1] + w * SPT[t + 1]) >> 8;
+        const bl = (b * DFT[t + 2] + w * SPT[t + 2]) >> 8;
+        FB[j] = r > 255 ? 255 : r;
+        FB[j + 1] = g > 255 ? 255 : g;
+        FB[j + 2] = bl > 255 ? 255 : bl;
+        continue;
+      }
+      if (o !== 255 && RQ[i] >= DRR[o - 8] * 4 - 5) {
+        // a drum's chrome hoop
+        const a = ANG[i] * 3;
+        const r = 34 + RIM[a], g = 34 + RIM[a + 1], b = 40 + RIM[a + 2];
+        FB[j] = r > 255 ? 255 : r;
+        FB[j + 1] = g > 255 ? 255 : g;
+        FB[j + 2] = b > 255 ? 255 : b;
+        continue;
+      }
+      // the rug or a drum's head
+      const lr = LRW[x], lg = LGW[x], lb = LBW[x];
+      let r, g, b;
+      if (o === 255) {
+        r = (BASE[j] * lr * 3) >> 10;
+        g = (BASE[j + 1] * lg * 3) >> 10;
+        b = (BASE[j + 2] * lb * 3) >> 10;
+      } else {
+        const v = HB[(o - 8) * 64 + RQ[i]];
+        r = (v * lr) >> 9;
+        g = (v * lg) >> 9;
+        b = (v * lb) >> 9;
+      }
       FB[j] = r > 255 ? 255 : r;
       FB[j + 1] = g > 255 ? 255 : g;
       FB[j + 2] = b > 255 ? 255 : b;
@@ -644,7 +780,7 @@ export function draw(display, params) {
     const tx = ETX[c], ty = ETY[c], cx = CX[c], cy = CY[c];
     const bq = BELQ[c];
     for (let l = 0; l < NL; l++) {
-      const lr = LC[l * 3], lg = LC[l * 3 + 1], lb = LC[l * 3 + 2];
+      const cl = (c * NL + l) * 3, lr = CL[cl], lg = CL[cl + 1], lb = CL[cl + 2];
       const gx = SX[l] + tx, gy = SY[l] + ty;
       // the bell, a tight dome
       const bx = (7 * 16 * gx) >> 14, by = (7 * 16 * gy) >> 14;
@@ -670,9 +806,10 @@ export function draw(display, params) {
         const idx = ((ex * ex + ey * ey) >> 14) * 9 >> 4;
         if (idx >= 256) continue;
         const e = EXPT[idx];
-        r += LC[l * 3] * e;
-        g += LC[l * 3 + 1] * e;
-        b += LC[l * 3 + 2] * e;
+        const cl = (c * NL + l) * 3;
+        r += CL[cl] * e;
+        g += CL[cl + 1] * e;
+        b += CL[cl + 2] * e;
       }
       if (r + g + b < 6000) continue;
       blob(s, c, CX[c] + s.DDX[k], CY[c] + s.DDY[k], (r >> 8) * wH >> 8, (g >> 8) * wH >> 8, (b >> 8) * wH >> 8);
