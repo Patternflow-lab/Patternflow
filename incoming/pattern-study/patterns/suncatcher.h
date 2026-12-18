@@ -122,6 +122,8 @@ static int32_t NX[NS], NY[NS], NZ[NS], NW[NS];
 static int32_t TC[W], PC[W], TR[H], PR[H], DX[W], DZ[W], DY[H];
 static int32_t RB[12];
 static int32_t PL[3];
+// the crystal on the picture, LED by LED from where its middle hangs
+constexpr int8_t DROP[16] = {0, -1, -1, 0, 0, 0, 1, 0, -1, 1, 0, 1, 1, 1, 0, 2};
 static int32_t GL[NMAX], GS[NMAX];
 
 static int32_t sunX = 0, sunY = 0, sunZ = 0, sunR = 0, sunG = 0, sunB = 0;
@@ -848,24 +850,18 @@ void draw() {
     int32_t gl = GL[c];
     if (gl > 400) gl = 400;
     const int32_t sp = GS[c] ? GS[c] - 1 : -1;
-    for (int32_t k = 0; k < 5; k++) {
-      const int32_t ox = k == 1 ? -1 : k == 2 ? 1 : 0, oy = k == 3 ? -1 : k == 4 ? 1 : 0;
-      const int32_t x = lx + ox, y = ly + oy;
+    for (int32_t k = 0; k < 8; k++) {
+      const int32_t x = lx + DROP[k * 2], y = ly + DROP[k * 2 + 1];
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
       const int32_t i = (y * W + x) * 3;
       const int32_t f = ((TH[c] >> 9) + k * 23) & 63;
-      const int32_t lv = k == 0 ? 120 : 70;
-      int32_t r = ((FB[i] * 80) >> 8) + ((SPR[f] * lv) >> 8);
-      int32_t g = ((FB[i + 1] * 80) >> 8) + ((SPG[f] * lv) >> 8);
-      int32_t b = ((FB[i + 2] * 80) >> 8) + ((SPB[f] * lv) >> 8);
-      if (k == 0) {
-        r += 70;
-        g += 70;
-        b += 70;
-      }
-      FB[i] = sat(r);
-      FB[i + 1] = sat(g);
-      FB[i + 2] = sat(b);
+      const int32_t lv = k == 2 || k == 5 ? 150 : 110;
+      int32_t fl = cosQ(TH[c] * 2 + k * 11000) - 9000;
+      fl = fl > 0 ? (fl * cl) >> 13 : 0;
+      if (k == 2 || k == 5) fl += 40;
+      FB[i] = sat(((FB[i] * 110) >> 8) + ((SPR[f] * lv) >> 8) + fl);
+      FB[i + 1] = sat(((FB[i + 1] * 110) >> 8) + ((SPG[f] * lv) >> 8) + fl);
+      FB[i + 2] = sat(((FB[i + 2] * 110) >> 8) + ((SPB[f] * lv) >> 8) + fl);
     }
     if (gl > 16) {
       const int32_t ar = gl > 200 ? 3 : gl > 80 ? 2 : 1;

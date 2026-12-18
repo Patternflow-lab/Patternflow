@@ -547,6 +547,8 @@ function band(FB, ax, ay, bx, by, s0, s1, hw, I, capA, capB, tr, tg, tb, Lm) {
 // three points of one rainbow on the walls, red, middle, violet
 const RB = new Int32Array(12);
 const PL = new Int32Array(3);
+// the crystal on the picture, LED by LED from where its middle hangs
+const DROP = [0, -1, -1, 0, 0, 0, 1, 0, -1, 1, 0, 1, 1, 1, 0, 2];
 
 // Where on the picture the patch of sun can fall on the floor, the right wall
 // and the back wall: the window's corners carried along the sun's line to
@@ -766,23 +768,20 @@ export function draw(display, params) {
     let gl = GL[c];
     if (gl > 400) gl = 400;
     const sp = GS[c] ? GS[c] - 1 : -1;
-    // the crystal: a diamond of five LEDs, dark at its rim against the sky, and in each a facet
-    // whose colour turns with the crystal
-    for (let k = 0; k < 5; k++) {
-      const ox = k === 1 ? -1 : k === 2 ? 1 : 0, oy = k === 3 ? -1 : k === 4 ? 1 : 0;
-      const x = lx + ox, y = ly + oy;
+    // the crystal: a drop of eight LEDs against the sky, the sky bent through it and in each LED a
+    // facet whose colour turns with the crystal, and now and then a facet catching the sun white
+    for (let k = 0; k < 8; k++) {
+      const x = lx + DROP[k * 2], y = ly + DROP[k * 2 + 1];
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
       const i = (y * W + x) * 3;
       const f = ((s.TH[c] >> 9) + k * 23) & 63;
-      const lv = k === 0 ? 120 : 70;
-      let r = ((FB[i] * 80) >> 8) + ((SPR[f] * lv) >> 8);
-      let g = ((FB[i + 1] * 80) >> 8) + ((SPG[f] * lv) >> 8);
-      let b = ((FB[i + 2] * 80) >> 8) + ((SPB[f] * lv) >> 8);
-      if (k === 0) {
-        r += 70;
-        g += 70;
-        b += 70;
-      }
+      const lv = k === 2 || k === 5 ? 150 : 110;
+      let fl = cosQ(s.TH[c] * 2 + k * 11000) - 9000;
+      fl = fl > 0 ? (fl * cl) >> 13 : 0;
+      if (k === 2 || k === 5) fl += 40;
+      const r = ((FB[i] * 110) >> 8) + ((SPR[f] * lv) >> 8) + fl;
+      const g = ((FB[i + 1] * 110) >> 8) + ((SPG[f] * lv) >> 8) + fl;
+      const b = ((FB[i + 2] * 110) >> 8) + ((SPB[f] * lv) >> 8) + fl;
       FB[i] = r > 255 ? 255 : r;
       FB[i + 1] = g > 255 ? 255 : g;
       FB[i + 2] = b > 255 ? 255 : b;
