@@ -51,9 +51,9 @@ const WIND = 26; // rows the sleeve grows for each turn of the ring, times two, 
 const LOWMIN = 64, LOWSPAN = 26; // how far down a sleeve goes
 const K_RING = [12 << 8, 24 << 8, 34 << 8]; // the ring's radius, Q8 LEDs
 const RIN = (PR + 4) << 8; // the ring draws in towards this as the ribbons shorten
-const K_BOW = [0, 5 << 8, 20 << 8]; // how far the breeze bows a ribbon at its middle, Q8 LEDs
+const K_BOW = [0, 5 << 8, 11 << 8]; // how far the breeze bows a ribbon at its middle, Q8 LEDs
 const K_SAG = [1600, 700, 300]; // and how far a ribbon droops there, Q8 LEDs
-const K_FLAP = [40, 400, 1200]; // ripples, Q8 LEDs
+const K_FLAP = [40, 400, 1500]; // ripples, Q8 LEDs
 const K_CLOUD = [168, 122, 84]; // where the cloud noise starts to show: a still evening is clear, a windy one overcast
 const K_DRIFT = [1, 4, 12]; // how fast the clouds go by, Q8 columns a tick; a higher layer goes at five eighths of that
 const K_FLV = [500, 820, 1300]; // how fast the ripples run, Q16 turns a tick
@@ -586,7 +586,7 @@ export function draw(display, params) {
   const p = s.wrap > TOP << 16 ? (((s.wrap >> 8) - (TOP << 8)) / 84) | 0 : 0;
   const base = at3(K_RING, s.rv);
   const ring = RIN + (((base - RIN) * (256 - ((p * 80) >> 8))) >> 8);
-  const bow = (at3(K_BOW, s.bv) * (256 + s.gust)) >> 8;
+  const bow = (at3(K_BOW, s.bv) * (256 + (s.gust >> 1))) >> 8;
   const wx = (bow * cosQ(s.psi)) >> 14, wz = (bow * sinQ(s.psi)) >> 14;
   const flap = (at3(K_FLAP, s.bv) * (256 + s.gust)) >> 8;
   const sag = at3(K_SAG, s.bv);
