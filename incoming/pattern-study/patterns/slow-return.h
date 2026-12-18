@@ -94,8 +94,8 @@ constexpr int32_t K_PH1[3] = {180, 120, 60};
 constexpr int32_t K_POKES[3] = {1, 3, 5};
 constexpr int32_t K_KNEAD[3] = {2, 3, 5};
 
-constexpr int32_t KEYC[3] = {356, 244, 134};
-constexpr int32_t FILC[3] = {38, 49, 77};
+constexpr int32_t KEYC[3] = {464, 390, 270};
+constexpr int32_t FILC[3] = {30, 44, 64};
 constexpr int32_t AMB[3] = {6, 5, 8};
 constexpr int32_t BOC[3] = {150, 104, 58};
 
@@ -717,7 +717,7 @@ void draw() {
   const uint8_t* const filt = FILT;
   const int32_t dr = drop;
   // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 62 of
-  // the table's middle and no LED comes out over 480.
+  // the table's middle and no LED comes out over 600.
   for (int y = 0; y < H; y++) {
     const int row = y * W;
     int q = (y + 1) * DW + 1;

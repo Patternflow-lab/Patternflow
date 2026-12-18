@@ -106,8 +106,8 @@ const K_PH0 = [150, 90, 45], K_PH1 = [180, 120, 60]; // a palm's hold, ticks
 const K_POKES = [1, 3, 5], K_KNEAD = [2, 3, 5];
 
 // the lamp and the window on the pale foam
-const KEYC = [356, 244, 134];
-const FILC = [38, 49, 77];
+const KEYC = [464, 390, 270];
+const FILC = [30, 44, 64];
 const AMB = [6, 5, 8];
 const BOC = [150, 104, 58]; // the lamp's light thrown back off the lit wall of a dent
 
@@ -685,7 +685,7 @@ export function draw(display, params) {
   up(s);
   const DD = s.DD, SS = s.SS, KEYT = s.KEYT, FILT = s.FILT, drop = s.drop;
   // A dent is never deeper than 16 times the hardest press, 3920, so a slope stays within 62 of
-  // the table's middle and no LED comes out over 480.
+  // the table's middle and no LED comes out over 600.
   for (let y = 0; y < H; y++) {
     const row = y * W;
     let q = (y + 1) * DW + 1;
