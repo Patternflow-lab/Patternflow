@@ -75,8 +75,8 @@ float snowK = 0.06f;
 static int16_t SN[4096];
 static int32_t CLT[257];
 static uint8_t* FB = nullptr;   // the frame
+static uint8_t* GF = nullptr;   // the ground as it looks with its snow, redrawn where the snow changes
 static uint8_t* GT = nullptr;   // the ground's kind
-static int8_t* NOI = nullptr;   // the ground's grain
 static uint8_t* SLT = nullptr;  // the yard slot an LED lies in, plus one
 static uint8_t* G = nullptr;    // snow on the ground
 static uint8_t* HM = nullptr;   // the height of what is drawn
@@ -151,9 +151,6 @@ static void ground() {
       else if (x < 18) t = (x == 13 || x == 17) ? 2 : 3;
       else if ((x == LEG[0] || x == LEG[1] || x == LEG[2] || x == LEG[3]) && y >= 6 && y < 122) t = 2;
       GT[p] = (uint8_t)t;
-      uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-      h = (h ^ (h >> 13)) * 1274126177u;
-      NOI[p] = (int8_t)((int32_t)((h >> 24) & 7) - 3);
       SLT[p] = 0;
     }
   for (int32_t b = 0; b < 2; b++)
@@ -173,6 +170,25 @@ static void ground() {
       GT[(ROADT - 2) * W + x] = 1;
       GT[(ROADB + 3) * W + x] = 1;
     }
+}
+
+// the ground's grain
+static inline int32_t noi(int32_t p) {
+  uint32_t h = (uint32_t)(p & 63) * 374761393u + (uint32_t)(p >> 6) * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return (int32_t)((h >> 24) & 7) - 3;
+}
+// one LED of ground with the snow on it
+static inline void gpaint(int32_t p) {
+  const int32_t* c = GROUND[GT[p]];
+  const int32_t n = noi(p);
+  const int32_t a = G[p];
+  uint8_t* o = GF + p * 3;
+  for (int32_t ch = 0; ch < 3; ch++) {
+    int32_t v = c[ch] + n;
+    v += ((SNOW[ch] - 14 - v) * a) >> 8;
+    o[ch] = (uint8_t)v;
+  }
 }
 
 // ---- boxes ----
@@ -938,6 +954,7 @@ static void truckTick(int32_t i) {
       if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
       const int32_t p = yy * W + xx;
       G[p] = (uint8_t)(G[p] > 40 ? G[p] - 40 : 0);
+      gpaint(p);
     }
   }
   if ((TS[i] >> 8) >= PEND(l)) {
@@ -964,6 +981,18 @@ static inline int32_t settle(int32_t v, int32_t to, int32_t rate) {
 static void snowTick() {
   const int32_t spell = 128 + (SN[wph >> 12] >> 7);
   const int32_t rate = 32 + ((cap * spell) >> 8);
+  const int32_t ph = tk & 7;
+  const int32_t gc = (cap * 230) >> 8;
+  for (int32_t y = ph; y < H; y += 8)
+    for (int32_t p = y * W + 12; p < y * W + W; p++) {
+      const int32_t si = SLT[p];
+      const int32_t to = (si && HT[si - 1]) ? 0 : gc;
+      const int32_t v = G[p];
+      if (v == to) continue;
+      G[p] = (uint8_t)settle(v, to, rate);
+      gpaint(p);
+    }
+  if (ph) return;
   for (int32_t si = 0; si < NSLOT; si++) {
     const int32_t h = HT[si];
     if (!h) continue;
@@ -977,12 +1006,6 @@ static void snowTick() {
       const int32_t id = DSTK[k * 4 + h - 1] - 1;
       BSN[id] = (uint8_t)settle(BSN[id], cap, rate);
     }
-  }
-  const int32_t gc = (cap * 230) >> 8;
-  for (int32_t p = 0; p < W * H; p++) {
-    if (GT[p] == 5) continue;
-    const int32_t si = SLT[p];
-    G[p] = (uint8_t)settle(G[p], (si && HT[si - 1]) ? 0 : gc, rate);
   }
 }
 static void tick() {
@@ -1004,7 +1027,7 @@ static void tick() {
   for (int32_t g = 0; g < ng; g++) gantryTick(g);
   shipTick();
   for (int32_t q = 0; q < 2; q++) quayTick(q);
-  if ((tk & 7) == 0) snowTick();
+  snowTick();
   for (int32_t c = 0; c < NC; c++) {
     CX[c] += 7;
     CY[c] += 11;
@@ -1054,7 +1077,10 @@ static void opening(int32_t n0) {
       if (HT[a] > 1 && HT[c] < T) push(c, pop(a));
     }
   }
-  for (int32_t p = 0; p < W * H; p++) G[p] = (uint8_t)(GT[p] == 5 ? 0 : (cap * (150 + (NOI[p] * 16))) >> 8);
+  for (int32_t p = 0; p < W * H; p++) {
+    G[p] = (uint8_t)(GT[p] == 5 ? 0 : (cap * (150 + noi(p) * 16)) >> 8);
+    if (GT[p] != 5) gpaint(p);
+  }
   gantriesSet(n0);
   for (int32_t g = 0; g < ng; g++) GY[g] = bayY(GLO[g] + rndi(GHI[g] - GLO[g] + 1));
   if (ndb > 0) {
@@ -1090,13 +1116,13 @@ static void opening(int32_t n0) {
 void setup() {
   tables();
   if (!FB) FB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (!GF) GF = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (!GT) GT = (uint8_t*)PFMem::alloc((size_t)W * H);
-  if (!NOI) NOI = (int8_t*)PFMem::alloc((size_t)W * H);
   if (!SLT) SLT = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!G) G = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!HM) HM = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!SHM) SHM = (uint8_t*)PFMem::alloc((size_t)W * H);
-  if (GT && NOI && SLT) ground();
+  if (GT && SLT) ground();
 }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -1109,7 +1135,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &cranesK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &berthK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &snowK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!FB || !GT || !NOI || !SLT || !G || !HM || !SHM) return;
+  if (!FB || !GF || !GT || !SLT || !G || !HM || !SHM) return;
   const int32_t k1 = knob256(tierK, -256, 256);
   T = 1 + (((k1 + 256) * 4 + 256) >> 9);
   int32_t nk = ((knob256(cranesK, 0, 1024) + 128) >> 8) + 1;
@@ -1142,28 +1168,43 @@ void update(float dt, const InputFrame& input) {
 
 // ---- the picture ----
 static void paintBox(int32_t x0, int32_t y0, int32_t len, int32_t id, int32_t hgt, int32_t lift) {
+  // a box's rows come in four looks, ribbed or not by left or right column, and the door row
   const int32_t* c = PAINT[COL[id]];
   const int32_t sn = BSN[id];
   const int32_t L = 200 + hgt * 11 + lift;
+  uint8_t K[3][2][3];  // [even, odd, door][column][channel]
+  for (int32_t v = 0; v < 3; v++) {
+    const int32_t odd = v == 2 ? ((len - 1) & 1) : v;
+    const int32_t rib = odd ? -14 : 0;
+    int32_t a = sn + (odd ? 26 : -26);
+    a = a < 0 ? 0 : a > 255 ? 255 : a;
+    for (int32_t i = 0; i < 2; i++) {
+      int32_t l = L + rib + (i == 0 ? 10 : -10);
+      if (v == 2) l = (l * 160) >> 8;
+      for (int32_t ch = 0; ch < 3; ch++) {
+        int32_t q = (c[ch] * l) >> 8;
+        q += ((SNOW[ch] - q) * a) >> 8;
+        K[v][i][ch] = (uint8_t)(q > 255 ? 255 : q < 0 ? 0 : q);
+      }
+    }
+  }
+  const bool x0in = x0 >= 0 && x0 < W, x1in = x0 + 1 >= 0 && x0 + 1 < W;
   for (int32_t j = 0; j < len; j++) {
     const int32_t y = y0 + j;
     if (y < 0 || y >= H) continue;
-    const bool door = j == len - 1;
-    const int32_t rib = (j & 1) ? -14 : 0;
-    int32_t a = sn + ((j & 1) ? 26 : -26);
-    a = a < 0 ? 0 : a > 255 ? 255 : a;
-    for (int32_t i = 0; i < 2; i++) {
-      const int32_t x = x0 + i;
-      if (x < 0 || x >= W) continue;
-      int32_t l = L + rib + (i == 0 ? 10 : -10);
-      if (door) l = (l * 160) >> 8;
-      uint8_t* o = FB + (y * W + x) * 3;
-      for (int32_t ch = 0; ch < 3; ch++) {
-        int32_t v = (c[ch] * l) >> 8;
-        v += ((SNOW[ch] - v) * a) >> 8;
-        o[ch] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
-      }
-      HM[y * W + x] = (uint8_t)hgt;
+    const int32_t v = j == len - 1 ? 2 : (j & 1);
+    uint8_t* o = FB + (y * W + x0) * 3;
+    if (x0in) {
+      o[0] = K[v][0][0];
+      o[1] = K[v][0][1];
+      o[2] = K[v][0][2];
+      HM[y * W + x0] = (uint8_t)hgt;
+    }
+    if (x1in) {
+      o[3] = K[v][1][0];
+      o[4] = K[v][1][1];
+      o[5] = K[v][1][2];
+      HM[y * W + x0 + 1] = (uint8_t)hgt;
     }
   }
 }
@@ -1204,31 +1245,23 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the ground, with its snow, and the water
+  // the ground as the snow left it, then the water
+  {
+    const uint32_t* src = (const uint32_t*)GF;
+    uint32_t* dst = (uint32_t*)FB;
+    for (int32_t i = 0; i < W * H * 3 / 4; i++) dst[i] = src[i];
+  }
+  memset(HM, 0, (size_t)W * H);
+  memset(SHM, 0, (size_t)W * H);
   const int32_t t1 = sph >> 12, t2 = (sph >> 11) & 4095;
   for (int32_t y = 0; y < H; y++)
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t p = y * W + x;
-      uint8_t* o = FB + p * 3;
-      const int32_t gt = GT[p];
-      const int32_t* c = GROUND[gt];
-      if (gt == 5) {
-        const int32_t w = (SN[(x * 610 + y * 190 + t1) & 4095] + SN[(y * 330 - x * 470 + t2) & 4095]) >> 9;
-        const int32_t gl = w > 44 ? (w - 44) * 5 : 0;
-        o[0] = (uint8_t)(c[0] + (w >> 3) + gl);
-        o[1] = (uint8_t)(c[1] + (w >> 3) + gl);
-        o[2] = (uint8_t)(c[2] + (w >> 2) + (gl >> 1));
-      } else {
-        const int32_t n = NOI[p];
-        const int32_t a = G[p];
-        for (int32_t ch = 0; ch < 3; ch++) {
-          int32_t v = c[ch] + n;
-          v += ((SNOW[ch] - 14 - v) * a) >> 8;
-          o[ch] = (uint8_t)v;
-        }
-      }
-      HM[p] = 0;
-      SHM[p] = 0;
+    for (int32_t x = 0; x < 12; x++) {
+      uint8_t* o = FB + (y * W + x) * 3;
+      const int32_t w = (SN[(x * 610 + y * 190 + t1) & 4095] + SN[(y * 330 - x * 470 + t2) & 4095]) >> 9;
+      const int32_t gl = w > 44 ? (w - 44) * 5 : 0;
+      o[0] = (uint8_t)(12 + (w >> 3) + gl);
+      o[1] = (uint8_t)(32 + (w >> 3) + gl);
+      o[2] = (uint8_t)(52 + (w >> 2) + (gl >> 1));
     }
   // the ship
   if (shp) {

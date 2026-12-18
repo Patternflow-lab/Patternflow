@@ -962,6 +962,17 @@ function snowTick(s) {
   const spell = 128 + (SN[s.wph >> 12] >> 7); // 0..256
   const cap = s.cap;
   const rate = 32 + ((cap * spell) >> 8);
+  const ph = s.tk & 7;
+  // the ground an eighth of its rows a tick, each row every eighth tick
+  const gc = (cap * 230) >> 8;
+  const G = s.G;
+  for (let y = ph; y < H; y += 8)
+    for (let p = y * W + 12; p < y * W + W; p++) {
+      const si = SLT[p];
+      // under a pile the ground stays dry
+      G[p] = settle(G[p], si && s.HT[si - 1] ? 0 : gc, rate);
+    }
+  if (ph) return;
   for (let si = 0; si < NSLOT; si++) {
     const h = s.HT[si];
     if (!h) continue;
@@ -975,14 +986,6 @@ function snowTick(s) {
       const id = s.DSTK[k * 4 + h - 1] - 1;
       s.BSN[id] = settle(s.BSN[id], cap, rate);
     }
-  }
-  const gc = (cap * 230) >> 8;
-  const G = s.G;
-  for (let p = 0; p < W * H; p++) {
-    if (GT[p] === 5) continue;
-    const si = SLT[p];
-    // under a pile the ground stays dry
-    G[p] = settle(G[p], si && s.HT[si - 1] ? 0 : gc, rate);
   }
 }
 function tick(s) {
@@ -1006,7 +1009,7 @@ function tick(s) {
   for (let g = 0; g < s.ng; g++) gantryTick(s, g);
   shipTick(s);
   for (let q = 0; q < 2; q++) quayTick(s, q);
-  if ((s.tk & 7) === 0) snowTick(s);
+  snowTick(s);
   // the clouds and the spells
   for (let c = 0; c < NC; c++) {
     s.CX[c] += 7;
