@@ -14,7 +14,7 @@
 // Knob 1: Finish. The cymbals' surface. At -1 raw and hammered: a dull sheen with every hammer dimple glinting on its own as the light catches it. At the opening lathed: each light stands as a spoke through the bell. At 1 brilliant: a dark mirror holding one sharp reflection of each light, which slides across the bronze as the cymbal rocks.
 // Knob 2: Cymbals. How many cymbals the kit carries: a ride alone, ride and crash, four at the opening with the hi-hat and a splash, then a china and a second crash. A small kit plays its hats and crashes on what it has.
 // Knob 3: Feel. How the drummer plays. At -1 brushes and a slow ballad: soft strokes and a brush stirring the ride, the spokes only sway. At the opening a steady groove with a crash at each new section. At 1 hard and busy: crashes on the downbeats, china and splash accents, the cymbals thrown about on their stands.
-// Knob 4: Spread. How far apart the three lights hang. At -1 together, so their spokes lie on one line and add up nearly white. At the opening a fan of three colours. At 1 sixty degrees apart, an even six-pointed star on every cymbal. Their pools on the rug follow: one pool at -1, three apart at 1.
+// Knob 4: Spread. How far apart the three lights hang. At -1 together, so their spokes lie on one line and add up nearly white. At the opening a fan of three colours. At 1 a third of a turn apart, so their spokes cross at sixty degrees in an even six-pointed star on every cymbal. Their pools on the rug follow: one pool at -1, three apart at 1.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
