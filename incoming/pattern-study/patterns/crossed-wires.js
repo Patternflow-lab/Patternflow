@@ -44,7 +44,7 @@ const NC = 24; // cart slots
 const NL = 3; // hanging bulbs
 const COUNTS = [3, 6, 10, 16, 24];
 const TN = 4096; // light table entries, by squared distance in quarter px²
-const BR = 18; // a beacon's pool reaches this far, px
+const BR = 15; // a beacon's pool reaches this far, px
 const CEIL = 64; // the ceiling's height over the floor, px
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -90,12 +90,9 @@ const BASE = [14, 84, 84, 26];
 // an inhibited wheel's slowest, at the brightest: the fond stop, the curious keep creeping
 const FLOOR = [0, 0, 22, 0];
 // their shells and their lights: shy, fond, curious, fierce
-const SHELL = [
-  [70, 150, 255],
-  [255, 86, 150],
-  [96, 232, 120],
-  [255, 140, 40],
-];
+const SHR = [70, 255, 96, 255];
+const SHG = [150, 86, 232, 140];
+const SHB = [255, 150, 120, 40];
 
 // the floor's albedo, Q8: tiles of 16 px with darker joints and a little tone of their own
 const ALB = new Int32Array(W * H);
@@ -119,8 +116,10 @@ const ALB = new Int32Array(W * H);
     }
 }
 
-// a beacon's light by squared distance: a bulb 5 px over the floor
+// a beacon's light by squared distance: a bulb 5 px over the floor, as an eye sees it (BT) and
+// as its pool is drawn, faded to nothing at BR (BW)
 const BT = new Int32Array(TN);
+const BW = new Int32Array(TN);
 // a hanging bulb's glare seen from above, by squared distance in sixteenths of px²
 const HALO = new Int32Array(577);
 // one over the distance, Q16 of 1/px, by the same squared distance as the light tables
@@ -133,6 +132,8 @@ const RS = new Int32Array(TN);
     const r = Math.floor((hb * hb * 4096) / (d2 + hb * hb));
     const q = (r * isqrt(r << 12)) >> 12;
     BT[i] = (q * 230) >> 12;
+    const u = 256 - Math.floor((d2 * 256) / (BR * BR));
+    BW[i] = u <= 0 ? 0 : (((q * 260) >> 12) * ((u * u) >> 8)) >> 8;
   }
   for (let i = 0; i <= 576; i++) HALO[i] = Math.floor((255 * 24) / (24 + i));
 }
@@ -155,7 +156,7 @@ function newState() {
   return {
     init: 0,
     rs: 1,
-    k1: 0, k2: 512, k3: 0, k4: 15,
+    k1: 0, k2: 512, k3: 0, k4: 15, bth: 88,
     n: 0,
     X: new Int32Array(NC), Y: new Int32Array(NC), A: new Int32Array(NC),
     NU: new Int32Array(NC), RK: new Int32Array(NC),
@@ -233,7 +234,7 @@ function temperOf(s, i) {
   const a = t < -170 ? -256 : t < 0 ? -85 : t < 170 ? 85 : 256;
   return a + tdiv(t - a, 4);
 }
-const beaconOn = (s, i) => s.RK[i] < at3([0, 88, 257], s.k3);
+const beaconOn = (s, i) => s.RK[i] < s.bth;
 const master = (s) => (s.k3 <= 0 ? 256 : 256 - s.k3);
 
 // the light an eye at (ex, ey) Q8 facing (fx, fy) Q14 sees, before it saturates: an eye sees
@@ -446,6 +447,7 @@ export function update(dt, input, params) {
   s.k2 = cl(kv[1], 0, 1024);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
+  s.bth = at3([0, 88, 257], s.k3);
   if (s.ltFor !== s.k4) lampTable(s, s.k4);
   let ci = (s.k2 + 128) >> 8;
   ci = ci < 0 ? 0 : ci > 4 ? 4 : ci;
@@ -468,13 +470,21 @@ export function update(dt, input, params) {
   }
 }
 
-// the frame: first the light on the floor by colour, then the floor and what stands on it
+// the frame
 const FR = new Int32Array(W * H), FG = new Int32Array(W * H), FB = new Int32Array(W * H);
-const DX2 = new Int32Array(W);
+const DXL = new Int32Array(NL * W); // each lit bulb's squared distance by column
+const DYL = new Int32Array(NL), LBP = new Int32Array(NL);
 const TC = new Int32Array(NC); // each cart's nature this frame
 const CR = new Int32Array(NC), CG = new Int32Array(NC), CB = new Int32Array(NC); // the light where it stands
 const AMB = [34, 40, 58];
 const WARM = [255, 194, 126];
+// the room's own light on the floor, by the floor's albedo
+const AR = new Int32Array(256), AG = new Int32Array(256), AB = new Int32Array(256);
+for (let a = 0; a < 256; a++) {
+  AR[a] = (AMB[0] * a) >> 8;
+  AG[a] = (AMB[1] * a) >> 8;
+  AB[a] = (AMB[2] * a) >> 8;
+}
 
 // an emissive point at Q8 (x, y), split over the four LEDs round it
 function splat(x, y, c, cr, cg, cb) {
@@ -495,32 +505,49 @@ function splat(x, y, c, cr, cg, cb) {
 export function draw(display, params) {
   const s = params.st;
   const LT = s.LTB;
-  // the room's own dim light
-  FR.fill(AMB[0]);
-  FG.fill(AMB[1]);
-  FB.fill(AMB[2]);
-  // the hanging bulbs' pools
+  // the floor under the room's own dim light and the hanging bulbs' warm pools, in one pass
+  let nl = 0;
   for (let l = 0; l < NL; l++) {
     const p = s.LP[l];
     if (p === 0) continue;
-    const bx = s.LX[l] + s.SX[l], by = s.LY[l] + s.SY[l];
+    const bx = s.LX[l] + s.SX[l];
     for (let x = 0; x < W; x++) {
       const q = ((x << 8) + 128 - bx) >> 4;
-      DX2[x] = q * q;
+      DXL[nl * W + x] = q * q;
     }
-    const cr = (WARM[0] * p) >> 8, cg = (WARM[1] * p) >> 8, cb = (WARM[2] * p) >> 8;
-    for (let y = 0; y < H; y++) {
-      const q = ((y << 8) + 128 - by) >> 4;
-      const dy2 = q * q;
-      const o0 = y * W;
-      for (let x = 0; x < W; x++) {
-        let i = (DX2[x] + dy2) >> 10;
+    LBP[nl] = p;
+    DYL[nl] = s.LY[l] + s.SY[l];
+    nl++;
+  }
+  for (let y = 0; y < H; y++) {
+    const q0 = nl > 0 ? ((y << 8) + 128 - DYL[0]) >> 4 : 0;
+    const q1 = nl > 1 ? ((y << 8) + 128 - DYL[1]) >> 4 : 0;
+    const q2 = nl > 2 ? ((y << 8) + 128 - DYL[2]) >> 4 : 0;
+    const y0 = q0 * q0, y1 = q1 * q1, y2 = q2 * q2;
+    const o0 = y * W;
+    for (let x = 0; x < W; x++) {
+      let e = 0;
+      if (nl > 0) {
+        let i = (DXL[x] + y0) >> 10;
         if (i >= TN) i = TN - 1;
-        const e = LT[i];
-        FR[o0 + x] += (e * cr) >> 8;
-        FG[o0 + x] += (e * cg) >> 8;
-        FB[o0 + x] += (e * cb) >> 8;
+        e += LT[i] * LBP[0];
+        if (nl > 1) {
+          i = (DXL[W + x] + y1) >> 10;
+          if (i >= TN) i = TN - 1;
+          e += LT[i] * LBP[1];
+          if (nl > 2) {
+            i = (DXL[2 * W + x] + y2) >> 10;
+            if (i >= TN) i = TN - 1;
+            e += LT[i] * LBP[2];
+          }
+        }
+        e >>= 8;
       }
+      const o = o0 + x;
+      const a = ALB[o], ea = (e * a) >> 8;
+      FR[o] = AR[a] + ((ea * WARM[0]) >> 8);
+      FG[o] = AG[a] + ((ea * WARM[1]) >> 8);
+      FB[o] = AB[a] + ((ea * WARM[2]) >> 8);
     }
   }
   // the beacons' pools, each in its own colour
@@ -529,9 +556,7 @@ export function draw(display, params) {
   for (let i = 0; i < n; i++) {
     if (!beaconOn(s, i)) continue;
     const t = TC[i];
-    const cr = pw4([SHELL[0][0], SHELL[1][0], SHELL[2][0], SHELL[3][0]], t);
-    const cg = pw4([SHELL[0][1], SHELL[1][1], SHELL[2][1], SHELL[3][1]], t);
-    const cb = pw4([SHELL[0][2], SHELL[1][2], SHELL[2][2], SHELL[3][2]], t);
+    const cr = pw4(SHR, t), cg = pw4(SHG, t), cb = pw4(SHB, t);
     const cx = s.X[i] >> 8, cy = s.Y[i] >> 8;
     for (let y = cy - BR; y <= cy + BR; y++) {
       if (y < 0 || y >= H) continue;
@@ -540,29 +565,45 @@ export function draw(display, params) {
       for (let x = cx - BR; x <= cx + BR; x++) {
         if (x < 0 || x >= W) continue;
         const r = ((x << 8) + 128 - s.X[i]) >> 4;
-        let k = (r * r + dy2) >> 10;
-        if (k >= TN) k = TN - 1;
-        const e = BT[k];
+        const k = (r * r + dy2) >> 10;
+        if (k >= TN) continue;
+        const e = BW[k];
+        if (e === 0) continue;
         const o = y * W + x;
-        FR[o] += (e * cr) >> 8;
-        FG[o] += (e * cg) >> 8;
-        FB[o] += (e * cb) >> 8;
+        const ea = (e * ALB[o]) >> 8;
+        FR[o] += (ea * cr) >> 8;
+        FG[o] += (ea * cg) >> 8;
+        FB[o] += (ea * cb) >> 8;
       }
     }
   }
   // the light where each cart stands, which lights its shell
   for (let i = 0; i < n; i++) {
-    const co = (s.Y[i] >> 8) * W + (s.X[i] >> 8);
-    CR[i] = FR[co] + 40;
-    CG[i] = FG[co] + 40;
-    CB[i] = FB[co] + 40;
-  }
-  // the floor: its albedo under that light
-  for (let o = 0; o < W * H; o++) {
-    const a = ALB[o];
-    FR[o] = (FR[o] * a) >> 8;
-    FG[o] = (FG[o] * a) >> 8;
-    FB[o] = (FB[o] * a) >> 8;
+    const xq = ((s.X[i] >> 8) << 8) + 128, yq = ((s.Y[i] >> 8) << 8) + 128;
+    let e = 0;
+    for (let l = 0; l < NL; l++) {
+      if (s.LP[l] === 0) continue;
+      const dx = (xq - s.LX[l] - s.SX[l]) >> 4, dy = (yq - s.LY[l] - s.SY[l]) >> 4;
+      let k = (dx * dx + dy * dy) >> 10;
+      if (k >= TN) k = TN - 1;
+      e += LT[k] * s.LP[l];
+    }
+    e >>= 8;
+    let r = AMB[0] + ((e * WARM[0]) >> 8), g = AMB[1] + ((e * WARM[1]) >> 8), b = AMB[2] + ((e * WARM[2]) >> 8);
+    for (let j = 0; j < n; j++) {
+      if (!beaconOn(s, j)) continue;
+      const dx = (xq - s.X[j]) >> 4, dy = (yq - s.Y[j]) >> 4;
+      const k = (dx * dx + dy * dy) >> 10;
+      if (k >= TN) continue;
+      const w = BW[k];
+      const t = TC[j];
+      r += (w * pw4(SHR, t)) >> 8;
+      g += (w * pw4(SHG, t)) >> 8;
+      b += (w * pw4(SHB, t)) >> 8;
+    }
+    CR[i] = r + 40;
+    CG[i] = g + 40;
+    CB[i] = b + 40;
   }
   // the carts
   for (let i = 0; i < n; i++) {
@@ -570,9 +611,7 @@ export function draw(display, params) {
     const ca = cosQ(s.A[i]), sa = sinQ(s.A[i]);
     const cx = s.X[i], cy = s.Y[i];
     const lr = CR[i], lg = CG[i], lb = CB[i];
-    const shr = pw4([SHELL[0][0], SHELL[1][0], SHELL[2][0], SHELL[3][0]], t);
-    const shg = pw4([SHELL[0][1], SHELL[1][1], SHELL[2][1], SHELL[3][1]], t);
-    const shb = pw4([SHELL[0][2], SHELL[1][2], SHELL[2][2], SHELL[3][2]], t);
+    const shr = pw4(SHR, t), shg = pw4(SHG, t), shb = pw4(SHB, t);
     // its shadow on the floor, thrown away from the brightest bulb over it
     let best = 0, sx = 0, sy = 0;
     for (let l = 0; l < NL; l++) {
@@ -596,44 +635,65 @@ export function draw(display, params) {
       sy = tdiv(sy * 1024, m);
     }
     const sk = best > 200 ? 200 : best;
-    const x0 = (cx >> 8) - 6, x1 = (cx >> 8) + 6, y0 = (cy >> 8) - 6, y1 = (cy >> 8) + 6;
-    for (let y = y0; y <= y1; y++) {
-      if (y < 0 || y >= H) continue;
-      for (let x = x0; x <= x1; x++) {
-        if (x < 0 || x >= W) continue;
-        const o = y * W + x;
-        const dx = (x << 8) + 128 - cx, dy = (y << 8) + 128 - cy;
-        // the shadow: the same footprint, shifted
-        {
-          const ux = dx - sx, uy = dy - sy;
-          const ax = tdiv(ux * ca + uy * sa, 16384), ay = tdiv(uy * ca - ux * sa, 16384);
+    // the footprint turned into the cart's own frame, a step of one LED at a time, over the box
+    // that holds it turned
+    const stc = ca * 256, sts = sa * 256;
+    const aca = ca < 0 ? -ca : ca, asa = sa < 0 ? -sa : sa;
+    const hx = ((896 * aca + 640 * asa) >> 14) + 1, hy = ((896 * asa + 640 * aca) >> 14) + 1;
+    // the shadow: the same footprint, shifted
+    {
+      const f = 256 - ((sk * 150) >> 8);
+      const ox = cx + sx, oy = cy + sy;
+      const x0 = (ox - hx) >> 8, x1 = (ox + hx) >> 8, y0 = (oy - hy) >> 8, y1 = (oy + hy) >> 8;
+      for (let y = y0; y <= y1; y++) {
+        if (y < 0 || y >= H) continue;
+        const dy = (y << 8) + 128 - oy, dx0 = (x0 << 8) + 128 - ox;
+        let p = dx0 * ca + dy * sa, q = dy * ca - dx0 * sa;
+        for (let x = x0; x <= x1; x++, p += stc, q -= sts) {
+          if (x < 0 || x >= W) continue;
+          const ax = tdiv(p, 16384), ay = tdiv(q, 16384);
           const ex = (ax < 0 ? -ax : ax) - 640, ey = (ay < 0 ? -ay : ay) - 384;
-          if (ex < 256 && ey < 256 && (ex < 0 || ey < 0 || ex * ex + ey * ey < 65536)) {
-            const f = 256 - ((sk * 150) >> 8);
-            FR[o] = (FR[o] * f) >> 8;
-            FG[o] = (FG[o] * f) >> 8;
-            FB[o] = (FB[o] * f) >> 8;
+          if (ex >= 256 || ey >= 256) continue;
+          if (ex >= 0 && ey >= 0 && ex * ex + ey * ey >= 65536) continue;
+          const o = y * W + x;
+          FR[o] = (FR[o] * f) >> 8;
+          FG[o] = (FG[o] * f) >> 8;
+          FB[o] = (FB[o] * f) >> 8;
+        }
+      }
+    }
+    // the body
+    {
+      const x0 = (cx - hx) >> 8, x1 = (cx + hx) >> 8, y0 = (cy - hy) >> 8, y1 = (cy + hy) >> 8;
+      for (let y = y0; y <= y1; y++) {
+        if (y < 0 || y >= H) continue;
+        const dy = (y << 8) + 128 - cy, dx0 = (x0 << 8) + 128 - cx;
+        let p = dx0 * ca + dy * sa, q = dy * ca - dx0 * sa;
+        for (let x = x0; x <= x1; x++, p += stc, q -= sts) {
+          if (x < 0 || x >= W) continue;
+          const ax = tdiv(p, 16384), ay = tdiv(q, 16384);
+          const bx = ax < 0 ? -ax : ax, by = ay < 0 ? -ay : ay;
+          const ex = bx - 640, ey = by - 384;
+          if (ex >= 256 || ey >= 256) continue;
+          if (ex >= 0 && ey >= 0 && ex * ex + ey * ey >= 65536) continue;
+          let r, g, b;
+          if (by > 320 && bx < 420) {
+            // a wheel
+            r = 26;
+            g = 26;
+            b = 30;
+          } else {
+            // the shell, lit by the floor's light where it stands, a little brighter toward the middle
+            const lift = 220 + ((by < 256 && bx < 420) ? 50 : 0);
+            r = (((shr * lr) >> 8) * lift) >> 8;
+            g = (((shg * lg) >> 8) * lift) >> 8;
+            b = (((shb * lb) >> 8) * lift) >> 8;
           }
+          const o = y * W + x;
+          FR[o] = r;
+          FG[o] = g;
+          FB[o] = b;
         }
-        const ax = tdiv(dx * ca + dy * sa, 16384), ay = tdiv(dy * ca - dx * sa, 16384);
-        const bx = ax < 0 ? -ax : ax, by = ay < 0 ? -ay : ay;
-        const ex = bx - 640, ey = by - 384;
-        if (ex >= 256 || ey >= 256) continue;
-        if (ex >= 0 && ey >= 0 && ex * ex + ey * ey >= 65536) continue;
-        let r, g, b;
-        if (by > 320 && bx < 420) {
-          // a wheel
-          r = 26; g = 26; b = 30;
-        } else {
-          // the shell, lit by the floor's light where it stands, a little brighter toward the middle
-          const lift = 220 + ((by < 256 && bx < 420) ? 50 : 0);
-          r = (((shr * lr) >> 8) * lift) >> 8;
-          g = (((shg * lg) >> 8) * lift) >> 8;
-          b = (((shb * lb) >> 8) * lift) >> 8;
-        }
-        FR[o] = r;
-        FG[o] = g;
-        FB[o] = b;
       }
     }
     // the eyes glow with what they see

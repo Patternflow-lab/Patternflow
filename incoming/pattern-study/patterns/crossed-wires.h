@@ -10,14 +10,15 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the
-// tiled floor and the beacons' light by distance, and takes 120 KB from the
-// heap there: the frame's three colour sums, the floor and the two light
-// tables. Turning Drop rebuilds the hanging bulbs' table with an integer
-// square root, 4096 entries. A tick reads two eyes on each of up to 24 carts
-// against three bulbs and every beacon, steers and moves the carts and presses
-// every pair that touches. A frame lights every LED once per lit bulb, then
-// each beacon's pool, each cart's 13 by 13 box and each bulb's glare. No libm
-// call runs after setup().
+// tiled floor, the beacons' light by distance and one over the distance, and
+// takes 128 KB from the heap there: the frame's three colour sums, the floor
+// and four tables. Turning Drop rebuilds the hanging bulbs' table with an
+// integer square root, 4096 entries. A tick reads two eyes on each of up to 24
+// carts against three bulbs and every beacon, steers and moves the carts and
+// presses every pair that touches. A frame lights every LED once, with all the
+// lit bulbs and the floor's own tone, then adds each beacon's pool, paints
+// each cart's 13 by 13 box and each bulb's glare. No libm call runs after
+// setup().
 
 #pragma once
 #include <Arduino.h>
@@ -42,7 +43,7 @@ constexpr int32_t NC = 24;
 constexpr int32_t NL = 3;
 constexpr int32_t COUNTS[5] = {3, 6, 10, 16, 24};
 constexpr int32_t TN = 4096;
-constexpr int32_t BR = 18;
+constexpr int32_t BR = 15;
 constexpr int32_t CEIL = 64;
 
 constexpr int32_t CROSS[4] = {0, 0, 256, 256};
@@ -60,13 +61,16 @@ constexpr int32_t WARM[3] = {255, 194, 126};
 
 static int16_t SN[4097];
 static int32_t HALO[577];
-static int32_t DX2[W];
+static int32_t DXL[NL * W];
+static int32_t DYL[NL], LBP[NL];
 static int32_t TC[NC], CR[NC], CG[NC], CB[NC];
+static int32_t AR[256], AG[256], AB[256];
 static int32_t* FR = nullptr;   // W * H
 static int32_t* FG = nullptr;   // W * H
 static int32_t* FB = nullptr;   // W * H
 static uint8_t* ALB = nullptr;  // W * H
 static int16_t* BT = nullptr;   // TN
+static int16_t* BW = nullptr;   // TN
 static int16_t* LTB = nullptr;  // TN
 static uint16_t* RS = nullptr;  // TN
 static bool tablesBuilt = false;
@@ -135,9 +139,10 @@ static void tables() {
   if (!FB) FB = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
   if (!ALB) ALB = (uint8_t*)PFMem::alloc(W * H);
   if (!BT) BT = (int16_t*)PFMem::alloc(TN * sizeof(int16_t));
+  if (!BW) BW = (int16_t*)PFMem::alloc(TN * sizeof(int16_t));
   if (!LTB) LTB = (int16_t*)PFMem::alloc(TN * sizeof(int16_t));
   if (!RS) RS = (uint16_t*)PFMem::alloc(TN * sizeof(uint16_t));
-  if (!FR || !FG || !FB || !ALB || !BT || !LTB || !RS) return;
+  if (!FR || !FG || !FB || !ALB || !BT || !BW || !LTB || !RS) return;
   tablesBuilt = true;
   for (int32_t i = 0; i < 2048; i++) {
     const int64_t v = (int64_t)i * (2048 - i);
@@ -158,7 +163,8 @@ static void tables() {
         ALB[y * W + x] = (uint8_t)a;
       }
   }
-  // a beacon's light by squared distance: a bulb 5 px over the floor
+  // a beacon's light by squared distance: a bulb 5 px over the floor, as an eye sees it (BT) and
+  // as its pool is drawn, faded to nothing at BR (BW)
   {
     const int32_t hb = 5;
     for (int32_t i = 0; i < TN; i++) {
@@ -166,8 +172,16 @@ static void tables() {
       const int32_t r = (hb * hb * 4096) / (d2 + hb * hb);
       const int32_t q = (r * isqrt((uint32_t)(r << 12))) >> 12;
       BT[i] = (int16_t)((q * 230) >> 12);
+      const int32_t u = 256 - (d2 * 256) / (BR * BR);
+      BW[i] = (int16_t)(u <= 0 ? 0 : (((q * 260) >> 12) * ((u * u) >> 8)) >> 8);
     }
     for (int32_t i = 0; i <= 576; i++) HALO[i] = (255 * 24) / (24 + i);
+  }
+  // the room's own light on the floor, by the floor's albedo
+  for (int32_t a = 0; a < 256; a++) {
+    AR[a] = (AMB[0] * a) >> 8;
+    AG[a] = (AMB[1] * a) >> 8;
+    AB[a] = (AMB[2] * a) >> 8;
   }
   // one over the distance, Q16 of 1/px, by the same squared distance as the light tables
   for (int32_t i = 0; i < TN; i++) RS[i] = (uint16_t)(16777216 / isqrt((uint32_t)((i * 4 + 2) << 16)));
@@ -251,7 +265,8 @@ static inline int32_t temperOf(int32_t i) {
   const int32_t a = t < -170 ? -256 : t < 0 ? -85 : t < 170 ? 85 : 256;
   return a + (t - a) / 4;
 }
-static inline bool beaconOn(int32_t i) { return RK[i] < at3(A_RK, k3); }
+static int32_t bth = 88;
+static inline bool beaconOn(int32_t i) { return RK[i] < bth; }
 static inline int32_t master() { return k3 <= 0 ? 256 : 256 - k3; }
 
 // the light an eye at (ex, ey) Q8 facing (fx, fy) Q14 sees, before it saturates: an eye sees
@@ -481,6 +496,7 @@ void update(float dt, const InputFrame& input) {
   k2 = knob256(cartsK, 0, 1024);
   k3 = knob256(beaconsK, -256, 256);
   k4 = knob256(dropK, -256, 256);
+  bth = at3(A_RK, k3);
   if (ltFor != k4) lampTable(k4);
   int32_t ci = (k2 + 128) >> 8;
   ci = ci < 0 ? 0 : ci > 4 ? 4 : ci;
@@ -527,34 +543,49 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the room's own dim light
-  for (int32_t o = 0; o < W * H; o++) {
-    FR[o] = AMB[0];
-    FG[o] = AMB[1];
-    FB[o] = AMB[2];
-  }
-  // the hanging bulbs' pools
+  // the floor under the room's own dim light and the hanging bulbs' warm pools, in one pass
+  int32_t nl = 0;
   for (int32_t l = 0; l < NL; l++) {
     const int32_t p = LP[l];
     if (p == 0) continue;
-    const int32_t bx = LX[l] + SX[l], by = LY[l] + SY[l];
+    const int32_t bx = LX[l] + SX[l];
     for (int32_t x = 0; x < W; x++) {
       const int32_t q = ((x << 8) + 128 - bx) >> 4;
-      DX2[x] = q * q;
+      DXL[nl * W + x] = q * q;
     }
-    const int32_t cr = (WARM[0] * p) >> 8, cg = (WARM[1] * p) >> 8, cb = (WARM[2] * p) >> 8;
-    for (int32_t y = 0; y < H; y++) {
-      const int32_t q = ((y << 8) + 128 - by) >> 4;
-      const int32_t dy2 = q * q;
-      const int32_t o0 = y * W;
-      for (int32_t x = 0; x < W; x++) {
-        int32_t i = (DX2[x] + dy2) >> 10;
+    LBP[nl] = p;
+    DYL[nl] = LY[l] + SY[l];
+    nl++;
+  }
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t q0 = nl > 0 ? ((y << 8) + 128 - DYL[0]) >> 4 : 0;
+    const int32_t q1 = nl > 1 ? ((y << 8) + 128 - DYL[1]) >> 4 : 0;
+    const int32_t q2 = nl > 2 ? ((y << 8) + 128 - DYL[2]) >> 4 : 0;
+    const int32_t y0 = q0 * q0, y1 = q1 * q1, y2 = q2 * q2;
+    const int32_t o0 = y * W;
+    for (int32_t x = 0; x < W; x++) {
+      int32_t e = 0;
+      if (nl > 0) {
+        int32_t i = (DXL[x] + y0) >> 10;
         if (i >= TN) i = TN - 1;
-        const int32_t e = LTB[i];
-        FR[o0 + x] += (e * cr) >> 8;
-        FG[o0 + x] += (e * cg) >> 8;
-        FB[o0 + x] += (e * cb) >> 8;
+        e += LTB[i] * LBP[0];
+        if (nl > 1) {
+          i = (DXL[W + x] + y1) >> 10;
+          if (i >= TN) i = TN - 1;
+          e += LTB[i] * LBP[1];
+          if (nl > 2) {
+            i = (DXL[2 * W + x] + y2) >> 10;
+            if (i >= TN) i = TN - 1;
+            e += LTB[i] * LBP[2];
+          }
+        }
+        e >>= 8;
       }
+      const int32_t o = o0 + x;
+      const int32_t a = ALB[o], ea = (e * a) >> 8;
+      FR[o] = AR[a] + ((ea * WARM[0]) >> 8);
+      FG[o] = AG[a] + ((ea * WARM[1]) >> 8);
+      FB[o] = AB[a] + ((ea * WARM[2]) >> 8);
     }
   }
   // the beacons' pools, each in its own colour
@@ -571,29 +602,45 @@ void draw() {
       for (int32_t x = cx - BR; x <= cx + BR; x++) {
         if (x < 0 || x >= W) continue;
         const int32_t r = ((x << 8) + 128 - X[i]) >> 4;
-        int32_t k = (r * r + dy2) >> 10;
-        if (k >= TN) k = TN - 1;
-        const int32_t e = BT[k];
+        const int32_t k = (r * r + dy2) >> 10;
+        if (k >= TN) continue;
+        const int32_t e = BW[k];
+        if (e == 0) continue;
         const int32_t o = y * W + x;
-        FR[o] += (e * cr) >> 8;
-        FG[o] += (e * cg) >> 8;
-        FB[o] += (e * cb) >> 8;
+        const int32_t ea = (e * ALB[o]) >> 8;
+        FR[o] += (ea * cr) >> 8;
+        FG[o] += (ea * cg) >> 8;
+        FB[o] += (ea * cb) >> 8;
       }
     }
   }
   // the light where each cart stands, which lights its shell
   for (int32_t i = 0; i < n; i++) {
-    const int32_t co = (Y[i] >> 8) * W + (X[i] >> 8);
-    CR[i] = FR[co] + 40;
-    CG[i] = FG[co] + 40;
-    CB[i] = FB[co] + 40;
-  }
-  // the floor: its albedo under that light
-  for (int32_t o = 0; o < W * H; o++) {
-    const int32_t a = ALB[o];
-    FR[o] = (FR[o] * a) >> 8;
-    FG[o] = (FG[o] * a) >> 8;
-    FB[o] = (FB[o] * a) >> 8;
+    const int32_t xq = ((X[i] >> 8) << 8) + 128, yq = ((Y[i] >> 8) << 8) + 128;
+    int32_t e = 0;
+    for (int32_t l = 0; l < NL; l++) {
+      if (LP[l] == 0) continue;
+      const int32_t dx = (xq - LX[l] - SX[l]) >> 4, dy = (yq - LY[l] - SY[l]) >> 4;
+      int32_t k = (dx * dx + dy * dy) >> 10;
+      if (k >= TN) k = TN - 1;
+      e += LTB[k] * LP[l];
+    }
+    e >>= 8;
+    int32_t r = AMB[0] + ((e * WARM[0]) >> 8), g = AMB[1] + ((e * WARM[1]) >> 8), b = AMB[2] + ((e * WARM[2]) >> 8);
+    for (int32_t j = 0; j < n; j++) {
+      if (!beaconOn(j)) continue;
+      const int32_t dx = (xq - X[j]) >> 4, dy = (yq - Y[j]) >> 4;
+      const int32_t k = (dx * dx + dy * dy) >> 10;
+      if (k >= TN) continue;
+      const int32_t w = BW[k];
+      const int32_t t = TC[j];
+      r += (w * pw4(SHR, t)) >> 8;
+      g += (w * pw4(SHG, t)) >> 8;
+      b += (w * pw4(SHB, t)) >> 8;
+    }
+    CR[i] = r + 40;
+    CG[i] = g + 40;
+    CB[i] = b + 40;
   }
   // the carts
   for (int32_t i = 0; i < n; i++) {
@@ -625,46 +672,65 @@ void draw() {
       sy = (sy * 1024) / m;
     }
     const int32_t sk = best > 200 ? 200 : best;
-    const int32_t x0 = (cx >> 8) - 6, x1 = (cx >> 8) + 6, y0 = (cy >> 8) - 6, y1 = (cy >> 8) + 6;
-    for (int32_t y = y0; y <= y1; y++) {
-      if (y < 0 || y >= H) continue;
-      for (int32_t x = x0; x <= x1; x++) {
-        if (x < 0 || x >= W) continue;
-        const int32_t o = y * W + x;
-        const int32_t dx = (x << 8) + 128 - cx, dy = (y << 8) + 128 - cy;
-        // the shadow: the same footprint, shifted
-        {
-          const int32_t ux = dx - sx, uy = dy - sy;
-          const int32_t ax = (ux * ca + uy * sa) / 16384, ay = (uy * ca - ux * sa) / 16384;
+    // the footprint turned into the cart's own frame, a step of one LED at a time, over the box
+    // that holds it turned
+    const int32_t stc = ca * 256, sts = sa * 256;
+    const int32_t aca = ca < 0 ? -ca : ca, asa = sa < 0 ? -sa : sa;
+    const int32_t hx = ((896 * aca + 640 * asa) >> 14) + 1, hy = ((896 * asa + 640 * aca) >> 14) + 1;
+    // the shadow: the same footprint, shifted
+    {
+      const int32_t f = 256 - ((sk * 150) >> 8);
+      const int32_t ox = cx + sx, oy = cy + sy;
+      const int32_t x0 = (ox - hx) >> 8, x1 = (ox + hx) >> 8, y0 = (oy - hy) >> 8, y1 = (oy + hy) >> 8;
+      for (int32_t y = y0; y <= y1; y++) {
+        if (y < 0 || y >= H) continue;
+        const int32_t dy = (y << 8) + 128 - oy, dx0 = (x0 << 8) + 128 - ox;
+        int32_t p = dx0 * ca + dy * sa, q = dy * ca - dx0 * sa;
+        for (int32_t x = x0; x <= x1; x++, p += stc, q -= sts) {
+          if (x < 0 || x >= W) continue;
+          const int32_t ax = p / 16384, ay = q / 16384;
           const int32_t ex = (ax < 0 ? -ax : ax) - 640, ey = (ay < 0 ? -ay : ay) - 384;
-          if (ex < 256 && ey < 256 && (ex < 0 || ey < 0 || ex * ex + ey * ey < 65536)) {
-            const int32_t f = 256 - ((sk * 150) >> 8);
-            FR[o] = (FR[o] * f) >> 8;
-            FG[o] = (FG[o] * f) >> 8;
-            FB[o] = (FB[o] * f) >> 8;
+          if (ex >= 256 || ey >= 256) continue;
+          if (ex >= 0 && ey >= 0 && ex * ex + ey * ey >= 65536) continue;
+          const int32_t o = y * W + x;
+          FR[o] = (FR[o] * f) >> 8;
+          FG[o] = (FG[o] * f) >> 8;
+          FB[o] = (FB[o] * f) >> 8;
+        }
+      }
+    }
+    // the body
+    {
+      const int32_t x0 = (cx - hx) >> 8, x1 = (cx + hx) >> 8, y0 = (cy - hy) >> 8, y1 = (cy + hy) >> 8;
+      for (int32_t y = y0; y <= y1; y++) {
+        if (y < 0 || y >= H) continue;
+        const int32_t dy = (y << 8) + 128 - cy, dx0 = (x0 << 8) + 128 - cx;
+        int32_t p = dx0 * ca + dy * sa, q = dy * ca - dx0 * sa;
+        for (int32_t x = x0; x <= x1; x++, p += stc, q -= sts) {
+          if (x < 0 || x >= W) continue;
+          const int32_t ax = p / 16384, ay = q / 16384;
+          const int32_t bx = ax < 0 ? -ax : ax, by = ay < 0 ? -ay : ay;
+          const int32_t ex = bx - 640, ey = by - 384;
+          if (ex >= 256 || ey >= 256) continue;
+          if (ex >= 0 && ey >= 0 && ex * ex + ey * ey >= 65536) continue;
+          int32_t r, g, b;
+          if (by > 320 && bx < 420) {
+            // a wheel
+            r = 26;
+            g = 26;
+            b = 30;
+          } else {
+            // the shell, lit by the floor's light where it stands, a little brighter toward the middle
+            const int32_t lift = 220 + ((by < 256 && bx < 420) ? 50 : 0);
+            r = (((shr * lr) >> 8) * lift) >> 8;
+            g = (((shg * lg) >> 8) * lift) >> 8;
+            b = (((shb * lb) >> 8) * lift) >> 8;
           }
+          const int32_t o = y * W + x;
+          FR[o] = r;
+          FG[o] = g;
+          FB[o] = b;
         }
-        const int32_t ax = (dx * ca + dy * sa) / 16384, ay = (dy * ca - dx * sa) / 16384;
-        const int32_t bx = ax < 0 ? -ax : ax, by = ay < 0 ? -ay : ay;
-        const int32_t ex = bx - 640, ey = by - 384;
-        if (ex >= 256 || ey >= 256) continue;
-        if (ex >= 0 && ey >= 0 && ex * ex + ey * ey >= 65536) continue;
-        int32_t r, g, b;
-        if (by > 320 && bx < 420) {
-          // a wheel
-          r = 26;
-          g = 26;
-          b = 30;
-        } else {
-          // the shell, lit by the floor's light where it stands, a little brighter toward the middle
-          const int32_t lift = 220 + ((by < 256 && bx < 420) ? 50 : 0);
-          r = (((shr * lr) >> 8) * lift) >> 8;
-          g = (((shg * lg) >> 8) * lift) >> 8;
-          b = (((shb * lb) >> 8) * lift) >> 8;
-        }
-        FR[o] = r;
-        FG[o] = g;
-        FB[o] = b;
       }
     }
     // the eyes glow with what they see
