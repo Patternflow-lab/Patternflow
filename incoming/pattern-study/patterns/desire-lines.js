@@ -277,7 +277,7 @@ function smooth(s) {
         yy = yy < 0 ? 0 : yy > GH - 1 ? GH - 1 : yy;
         a += T[yy * GW + x] * (4 - (d < 0 ? -d : d));
       }
-      V[y * GW + x] = a >> 4;
+      V[y * GW + x] = a > 8191 ? a >> 4 : 0;
     }
 }
 
@@ -312,14 +312,17 @@ function tick(s) {
     for (let o = 0; o < NG; o++) {
       const g = G[o];
       if (g > 0) {
-        const c = ((g * fall + 65535) >> 16);
-        const ng = g > c ? g - c : 0;
+        const c = (g * fall + 65535) >> 16;
+        const ng = g - c > 511 ? g - c : 0;
         G[o] = ng;
         let f = F[o] + (g - ng);
         F[o] = f > 65535 ? 65535 : f;
       }
       const f = F[o];
-      if (f > 0) F[o] = f - ((f * 160 + 65535) >> 16);
+      if (f > 0) {
+        const nf = f - ((f * 160 + 65535) >> 16);
+        F[o] = nf > 2047 ? nf : 0;
+      }
     }
   }
   if ((s.t & 7) === 0) smooth(s);
@@ -407,63 +410,93 @@ export function update(dt, input, params) {
 const FR = new Uint8Array(W * H), FG = new Uint8Array(W * H), FB = new Uint8Array(W * H);
 const c8 = (v) => (v > 255 ? 255 : v < 0 ? 0 : v);
 
-// a field on the grid at LED (x, y)
-function lerp(A, x, y) {
-  const i = IY[y] * GW + IX[x], wx = WX[x], wy = WY[y];
-  const a = A[i] + (((A[i + 1] - A[i]) * wx) >> 8);
-  const b = A[i + GW] + (((A[i + GW + 1] - A[i + GW]) * wx) >> 8);
-  return a + (((b - a) * wy) >> 8);
+// the three fields between two rows of the grid, for one row of LEDs
+const RG = new Int32Array(GW), RV = new Int32Array(GW), RF = new Int32Array(GW), RZ = new Int32Array(GW);
+
+// one LED of the hedge, unless a gate's gap is there
+function hedge(s, x, y) {
+  let u = -1;
+  if (y <= 1 && x >= 8 && x < 56) u = x - 8;
+  else if (x >= W - 2 && y >= 8 && y < 120) u = 48 + y - 8;
+  else if (y >= H - 2 && x >= 8 && x < 56) u = 160 + 55 - x;
+  else if (x <= 1 && y >= 8 && y < 120) u = 208 + 119 - y;
+  if (u >= 0) for (let d = 0; d < s.nd; d++) if (hedgeGap(u, s.U[d]) <= 3) return;
+  const o = y * W + x;
+  const t = (LR[o] * 3) >> 5;
+  FR[o] = HEDGE[0] + (t >> 1);
+  FG[o] = HEDGE[1] + t;
+  FB[o] = HEDGE[2] + (t >> 1);
 }
 
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  for (let y = 0; y < H; y++)
+  const G = s.G, V = s.V, F = s.F;
+  for (let y = 0; y < H; y++) {
+    const i0 = IY[y] * GW, wy = WY[y];
+    for (let c = 0; c < GW; c++) {
+      const a = i0 + c, b = a + GW;
+      RG[c] = G[a] + (((G[b] - G[a]) * wy) >> 8);
+      RV[c] = V[a] + (((V[b] - V[a]) * wy) >> 8);
+      RF[c] = F[a] + (((F[b] - F[a]) * wy) >> 8);
+      RZ[c] = RG[c] | RV[c] | RF[c];
+    }
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
-      const g = lerp(s.G, x, y), v = lerp(s.V, x, y), f = lerp(s.F, x, y);
+      const i = IX[x], wx = WX[x];
+      if ((RZ[i] | RZ[i + 1]) === 0) {
+        // leaves no one has walked on lately
+        FR[o] = LR[o];
+        FG[o] = LG[o];
+        FB[o] = LB[o];
+        continue;
+      }
+      const g = RG[i] + (((RG[i + 1] - RG[i]) * wx) >> 8);
+      const v = RV[i] + (((RV[i + 1] - RV[i]) * wx) >> 8);
+      const f = RF[i] + (((RF[i + 1] - RF[i]) * wx) >> 8);
       let r = LR[o], gg = LG[o], b = LB[o];
       // new leaves, yellow, over the old
       const fq = f >> 9;
-      r += ((GOLD[0] - r) * fq) >> 8;
-      gg += ((GOLD[1] - gg) * fq) >> 8;
-      b += ((GOLD[2] - b) * fq) >> 8;
+      if (fq > 0) {
+        r += ((GOLD[0] - r) * fq) >> 8;
+        gg += ((GOLD[1] - gg) * fq) >> 8;
+        b += ((GOLD[2] - b) * fq) >> 8;
+      }
       // leaves kicked aside heap up along a path's edges
       let h = v * 2 - g;
-      h = h < 0 ? 0 : h > 65535 ? 65535 : h;
-      const lift = 256 + (h >> 10);
-      r = (r * lift) >> 8;
-      gg = (gg * lift) >> 8;
-      b = (b * lift) >> 8;
+      if (h > 1023) {
+        h = h > 65535 ? 65535 : h;
+        const lift = 256 + (h >> 10);
+        r = (r * lift) >> 8;
+        gg = (gg * lift) >> 8;
+        b = (b * lift) >> 8;
+      }
       // bare earth where the leaves are gone
       let e = (g * 9) >> 10;
-      e = e > 255 ? 255 : e;
-      r += ((EARTH[0] - r) * e) >> 8;
-      gg += ((EARTH[1] - gg) * e) >> 8;
-      b += ((EARTH[2] - b) * e) >> 8;
+      if (e > 0) {
+        e = e > 255 ? 255 : e;
+        r += ((EARTH[0] - r) * e) >> 8;
+        gg += ((EARTH[1] - gg) * e) >> 8;
+        b += ((EARTH[2] - b) * e) >> 8;
+      }
       FR[o] = c8(r);
       FG[o] = c8(gg);
       FB[o] = c8(b);
     }
+  }
   // the hedge, with a gap at each gate
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      if (x > 1 && x < W - 2 && y > 1 && y < H - 2) continue;
-      let u = -1;
-      if (y <= 1 && x >= 8 && x < 56) u = x - 8;
-      else if (x >= W - 2 && y >= 8 && y < 120) u = 48 + y - 8;
-      else if (y >= H - 2 && x >= 8 && x < 56) u = 160 + 55 - x;
-      else if (x <= 1 && y >= 8 && y < 120) u = 208 + 119 - y;
-      let gap = 0;
-      if (u >= 0)
-        for (let d = 0; d < s.nd; d++) if (hedgeGap(u, s.U[d]) <= 3) gap = 1;
-      if (gap) continue;
-      const o = y * W + x;
-      const t = (LR[o] * 3) >> 5;
-      FR[o] = HEDGE[0] + (t >> 1);
-      FG[o] = HEDGE[1] + t;
-      FB[o] = HEDGE[2] + (t >> 1);
-    }
+  for (let x = 0; x < W; x++) {
+    hedge(s, x, 0);
+    hedge(s, x, 1);
+    hedge(s, x, H - 2);
+    hedge(s, x, H - 1);
+  }
+  for (let y = 2; y < H - 2; y++) {
+    hedge(s, 0, y);
+    hedge(s, 1, y);
+    hedge(s, W - 2, y);
+    hedge(s, W - 1, y);
+  }
   // the walkers, each with its shadow down and to the right
   const nw = 4 * s.nd;
   for (let i = 0; i < nw; i++) {

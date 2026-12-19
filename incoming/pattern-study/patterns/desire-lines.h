@@ -280,7 +280,7 @@ static void smooth() {
         yy = yy < 0 ? 0 : yy > GH - 1 ? GH - 1 : yy;
         a += TB[yy * GW + x] * (4 - (d < 0 ? -d : d));
       }
-      V[y * GW + x] = a >> 4;
+      V[y * GW + x] = a > 8191 ? a >> 4 : 0;
     }
 }
 
@@ -315,13 +315,16 @@ static void tick() {
       const int32_t g = G[o];
       if (g > 0) {
         const int32_t c = (g * fall + 65535) >> 16;
-        const int32_t ng = g > c ? g - c : 0;
+        const int32_t ng = g - c > 511 ? g - c : 0;
         G[o] = ng;
         const int32_t f = F[o] + (g - ng);
         F[o] = f > 65535 ? 65535 : f;
       }
       const int32_t f = F[o];
-      if (f > 0) F[o] = f - ((f * 160 + 65535) >> 16);
+      if (f > 0) {
+        const int32_t nf = f - ((f * 160 + 65535) >> 16);
+        F[o] = nf > 2047 ? nf : 0;
+      }
     }
   }
   if ((t & 7) == 0) smooth();
@@ -410,12 +413,28 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// a field on the grid at LED (x, y)
-static inline int32_t lerp(const int32_t* A, int32_t x, int32_t y) {
-  const int32_t i = IY[y] * GW + IX[x], wx = WX[x], wy = WY[y];
-  const int32_t a = A[i] + (((A[i + 1] - A[i]) * wx) >> 8);
-  const int32_t b = A[i + GW] + (((A[i + GW + 1] - A[i + GW]) * wx) >> 8);
-  return a + (((b - a) * wy) >> 8);
+// the three fields between two rows of the grid, for one row of LEDs
+static int32_t RG[GW], RV[GW], RF[GW], RZ[GW];
+
+// one LED of the hedge, unless a gate's gap is there
+static void hedge(int32_t x, int32_t y) {
+  int32_t u = -1;
+  if (y <= 1 && x >= 8 && x < 56)
+    u = x - 8;
+  else if (x >= W - 2 && y >= 8 && y < 120)
+    u = 48 + y - 8;
+  else if (y >= H - 2 && x >= 8 && x < 56)
+    u = 160 + 55 - x;
+  else if (x <= 1 && y >= 8 && y < 120)
+    u = 208 + 119 - y;
+  if (u >= 0)
+    for (int32_t d = 0; d < nd; d++)
+      if (hedgeGap(u, U[d]) <= 3) return;
+  const int32_t o = y * W + x;
+  const int32_t tt = (LR[o] * 3) >> 5;
+  FR[o] = c8(HEDGE[0] + (tt >> 1));
+  FG[o] = c8(HEDGE[1] + tt);
+  FB[o] = c8(HEDGE[2] + (tt >> 1));
 }
 
 void draw() {
@@ -426,57 +445,71 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int32_t y = 0; y < H; y++)
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t i0 = IY[y] * GW, wy = WY[y];
+    for (int32_t c = 0; c < GW; c++) {
+      const int32_t a = i0 + c, b = a + GW;
+      RG[c] = G[a] + (((G[b] - G[a]) * wy) >> 8);
+      RV[c] = V[a] + (((V[b] - V[a]) * wy) >> 8);
+      RF[c] = F[a] + (((F[b] - F[a]) * wy) >> 8);
+      RZ[c] = RG[c] | RV[c] | RF[c];
+    }
     for (int32_t x = 0; x < W; x++) {
       const int32_t o = y * W + x;
-      const int32_t g = lerp(G, x, y), v = lerp(V, x, y), f = lerp(F, x, y);
+      const int32_t i = IX[x], wx = WX[x];
+      if ((RZ[i] | RZ[i + 1]) == 0) {
+        // leaves no one has walked on lately
+        FR[o] = LR[o];
+        FG[o] = LG[o];
+        FB[o] = LB[o];
+        continue;
+      }
+      const int32_t g = RG[i] + (((RG[i + 1] - RG[i]) * wx) >> 8);
+      const int32_t v = RV[i] + (((RV[i + 1] - RV[i]) * wx) >> 8);
+      const int32_t f = RF[i] + (((RF[i + 1] - RF[i]) * wx) >> 8);
       int32_t r = LR[o], gg = LG[o], b = LB[o];
       // new leaves, yellow, over the old
       const int32_t fq = f >> 9;
-      r += ((GOLD[0] - r) * fq) >> 8;
-      gg += ((GOLD[1] - gg) * fq) >> 8;
-      b += ((GOLD[2] - b) * fq) >> 8;
+      if (fq > 0) {
+        r += ((GOLD[0] - r) * fq) >> 8;
+        gg += ((GOLD[1] - gg) * fq) >> 8;
+        b += ((GOLD[2] - b) * fq) >> 8;
+      }
       // leaves kicked aside heap up along a path's edges
       int32_t h = v * 2 - g;
-      h = h < 0 ? 0 : h > 65535 ? 65535 : h;
-      const int32_t lift = 256 + (h >> 10);
-      r = (r * lift) >> 8;
-      gg = (gg * lift) >> 8;
-      b = (b * lift) >> 8;
+      if (h > 1023) {
+        h = h > 65535 ? 65535 : h;
+        const int32_t lift = 256 + (h >> 10);
+        r = (r * lift) >> 8;
+        gg = (gg * lift) >> 8;
+        b = (b * lift) >> 8;
+      }
       // bare earth where the leaves are gone
       int32_t e = (g * 9) >> 10;
-      e = e > 255 ? 255 : e;
-      r += ((EARTH[0] - r) * e) >> 8;
-      gg += ((EARTH[1] - gg) * e) >> 8;
-      b += ((EARTH[2] - b) * e) >> 8;
+      if (e > 0) {
+        e = e > 255 ? 255 : e;
+        r += ((EARTH[0] - r) * e) >> 8;
+        gg += ((EARTH[1] - gg) * e) >> 8;
+        b += ((EARTH[2] - b) * e) >> 8;
+      }
       FR[o] = c8(r);
       FG[o] = c8(gg);
       FB[o] = c8(b);
     }
+  }
   // the hedge, with a gap at each gate
-  for (int32_t y = 0; y < H; y++)
-    for (int32_t x = 0; x < W; x++) {
-      if (x > 1 && x < W - 2 && y > 1 && y < H - 2) continue;
-      int32_t u = -1;
-      if (y <= 1 && x >= 8 && x < 56)
-        u = x - 8;
-      else if (x >= W - 2 && y >= 8 && y < 120)
-        u = 48 + y - 8;
-      else if (y >= H - 2 && x >= 8 && x < 56)
-        u = 160 + 55 - x;
-      else if (x <= 1 && y >= 8 && y < 120)
-        u = 208 + 119 - y;
-      int32_t gap = 0;
-      if (u >= 0)
-        for (int32_t d = 0; d < nd; d++)
-          if (hedgeGap(u, U[d]) <= 3) gap = 1;
-      if (gap) continue;
-      const int32_t o = y * W + x;
-      const int32_t tt = (LR[o] * 3) >> 5;
-      FR[o] = c8(HEDGE[0] + (tt >> 1));
-      FG[o] = c8(HEDGE[1] + tt);
-      FB[o] = c8(HEDGE[2] + (tt >> 1));
-    }
+  for (int32_t x = 0; x < W; x++) {
+    hedge(x, 0);
+    hedge(x, 1);
+    hedge(x, H - 2);
+    hedge(x, H - 1);
+  }
+  for (int32_t y = 2; y < H - 2; y++) {
+    hedge(0, y);
+    hedge(1, y);
+    hedge(W - 2, y);
+    hedge(W - 1, y);
+  }
   // the walkers, each with its shadow down and to the right
   const int32_t nw = 4 * nd;
   for (int32_t i = 0; i < nw; i++) {
