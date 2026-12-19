@@ -103,6 +103,11 @@ const CAP = [
   [255, 120, 104],
   [255, 236, 128],
 ];
+// the heads of each rink's brooms
+const BRM = [
+  [176, 30, 28],
+  [206, 150, 14],
+];
 
 // sine, Q14, 1024 steps a turn: Bhaskara I's approximation, in integers
 const SIN = new Int32Array(1024);
@@ -685,15 +690,15 @@ function shadow(s, i, FB, al) {
   }
 }
 
-function pad(FB, px, py, w, h) {
+function pad(FB, px, py, w, h, C) {
   for (let y = py; y < py + h; y++) {
     if (y < 0 || y >= H) continue;
     for (let x = px; x < px + w; x++) {
       if (x < 0 || x >= W) continue;
       const o = (y * W + x) * 3;
-      FB[o] = 34;
-      FB[o + 1] = 34;
-      FB[o + 2] = 40;
+      FB[o] = C[0];
+      FB[o + 1] = C[1];
+      FB[o + 2] = C[2];
     }
   }
 }
@@ -729,7 +734,7 @@ export function draw(display, params) {
   };
   for (let i = 0; i < NS; i++) if (s.ST[i] !== FREE) shadow(s, i, FB, alpha(i));
   // the skip's broom on the line the next stone is aimed along
-  if (s.mk && s.ph === GAP) pad(FB, (s.nx >> 16) - 1, HY - 10, 3, 2);
+  if (s.mk && s.ph === GAP) pad(FB, (s.nx >> 16) - 1, HY - 10, 3, 2, BRM[s.nteam]);
   for (let i = 0; i < NS; i++) if (s.ST[i] !== FREE) stone(s, i, FB, alpha(i));
   // the brooms scrubbing in front of a stone
   for (let i = 0; i < NS; i++) {
@@ -741,8 +746,9 @@ export function draw(display, params) {
     // two heads ahead of the stone along its way, each swinging across it
     const w1 = (SIN[(s.tc * 83 + i * 300) & 1023] * 3) >> 14, w2 = (SIN[(s.tc * 71 + i * 500 + 400) & 1023] * 3) >> 14;
     const cx = s.X[i] >> 8, cy = s.Y[i] >> 8;
-    pad(FB, ((cx + ex * (RS + 2) - ey * w1) >> 8) - 1, ((cy + ey * (RS + 2) + ex * w1) >> 8) - 1, 3, 2);
-    pad(FB, ((cx + ex * (RS + 6) - ey * w2) >> 8) - 1, ((cy + ey * (RS + 6) + ex * w2) >> 8) - 1, 3, 2);
+    const C = BRM[s.TM[i]];
+    pad(FB, ((cx + ex * (RS + 2) - ey * w1) >> 8) - 1, ((cy + ey * (RS + 2) + ex * w1) >> 8) - 1, 3, 2, C);
+    pad(FB, ((cx + ex * (RS + 6) - ey * w2) >> 8) - 1, ((cy + ey * (RS + 6) + ex * w2) >> 8) - 1, 3, 2, C);
   }
   // the counting stones glow in their colour
   if (s.ph === SCORE) {

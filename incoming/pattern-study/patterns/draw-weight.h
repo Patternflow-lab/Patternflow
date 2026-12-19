@@ -87,6 +87,7 @@ constexpr int32_t HOGC[3] = {150, 34, 40};
 constexpr int32_t BOARD[3] = {44, 38, 36};
 constexpr int32_t TEAM[2][3] = {{214, 40, 36}, {236, 186, 24}};
 constexpr int32_t CAP[2][3] = {{255, 120, 104}, {255, 236, 128}};
+constexpr int32_t BRM[2][3] = {{176, 30, 28}, {206, 150, 14}};  // the heads of each rink's brooms
 
 static int16_t SIN[1024];  // Q14, 1024 steps a turn
 static uint8_t NZ[N];  // where frost forms first, and when each LED's frost grows
@@ -703,15 +704,15 @@ static void shadow(int32_t i, int32_t al) {
   }
 }
 
-static void pad(int32_t px, int32_t py, int32_t w, int32_t h) {
+static void pad(int32_t px, int32_t py, int32_t w, int32_t h, const int32_t* C) {
   for (int32_t y = py; y < py + h; y++) {
     if (y < 0 || y >= H) continue;
     for (int32_t x = px; x < px + w; x++) {
       if (x < 0 || x >= W) continue;
       const int32_t o = (y * W + x) * 3;
-      FB[o] = 34;
-      FB[o + 1] = 34;
-      FB[o + 2] = 40;
+      FB[o] = (int16_t)C[0];
+      FB[o + 1] = (int16_t)C[1];
+      FB[o + 2] = (int16_t)C[2];
     }
   }
 }
@@ -746,7 +747,7 @@ void draw() {
   for (int32_t i = 0; i < NS; i++)
     if (ST[i] != FREE) shadow(i, alpha(i));
   // the skip's broom on the line the next stone is aimed along
-  if (mk && ph == GAP) pad((nx >> 16) - 1, HY - 10, 3, 2);
+  if (mk && ph == GAP) pad((nx >> 16) - 1, HY - 10, 3, 2, BRM[nteam]);
   for (int32_t i = 0; i < NS; i++)
     if (ST[i] != FREE) stone(i, alpha(i));
   // the brooms scrubbing in front of a stone
@@ -759,8 +760,9 @@ void draw() {
     // two heads ahead of the stone along its way, each swinging across it
     const int32_t w1 = (SIN[(tc * 83 + i * 300) & 1023] * 3) >> 14, w2 = (SIN[(tc * 71 + i * 500 + 400) & 1023] * 3) >> 14;
     const int32_t cx = X[i] >> 8, cy = Y[i] >> 8;
-    pad(((cx + ex * (RS + 2) - ey * w1) >> 8) - 1, ((cy + ey * (RS + 2) + ex * w1) >> 8) - 1, 3, 2);
-    pad(((cx + ex * (RS + 6) - ey * w2) >> 8) - 1, ((cy + ey * (RS + 6) + ex * w2) >> 8) - 1, 3, 2);
+    const int32_t* C = BRM[TM[i]];
+    pad(((cx + ex * (RS + 2) - ey * w1) >> 8) - 1, ((cy + ey * (RS + 2) + ex * w1) >> 8) - 1, 3, 2, C);
+    pad(((cx + ex * (RS + 6) - ey * w2) >> 8) - 1, ((cy + ey * (RS + 6) + ex * w2) >> 8) - 1, 3, 2, C);
   }
   // the counting stones glow in their colour
   if (ph == SCORE) {
