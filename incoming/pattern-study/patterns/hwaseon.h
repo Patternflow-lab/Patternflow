@@ -64,7 +64,11 @@ static const int32_t GILT_K[4][4] = {{0, 255, 234, 172}, {80, 248, 200, 100}, {1
 
 float figureK = 0.0f, fansK = 2.0f, rippleK = 0.0f, spreadK = 0.06f;  // where the Lab opens them
 
+constexpr int32_t KS = 114;  // 65536 over the follow-spot's radius squared, 24 LEDs
+static const int32_t SPC[3] = {44, 32, 36};  // the floor under the spot
+
 static int16_t SIN[4096];
+static int16_t SPT[256];
 static int32_t TANQ[513];
 static int16_t OPEN[1024];
 static uint8_t SILK[256 * 3], GILT[256 * 3];
@@ -80,6 +84,7 @@ static uint32_t tc = 0, rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nf = 9;
 static uint32_t th = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0;
 static int32_t mv = 0, mt = 0, ml = 120, mh = 0, lm = 256;
+static int32_t SX = 0, SY = 0, sj = 0, sp = 0;  // the follow-spot, Q8 LEDs, the dancer it follows and for how long yet
 static int32_t FX[NF], FY[NF], FD[NF], FH[NF], FR[NF], FC[NF], FT[NF];
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -168,6 +173,8 @@ static void tables() {
     v = v < 0 ? 0 : v > 256 ? 256 : v;
     OPEN[k] = (int16_t)ease(v);
   }
+  // the follow-spot's edge as a smoothstep of the squared distance, of 256
+  for (int32_t q = 0; q < 256; q++) SPT[q] = (int16_t)ease(256 - q);
   ramp(SILK_K, 5, SILK);
   ramp(GILT_K, 4, GILT);
   // the pool of light on the stage, of 256
@@ -298,6 +305,19 @@ static void tick() {
     }
     FC[i] = COS(fa & 4095) >> 6;
   }
+  // the follow-spot picks out one dancer and then another, easing after the middle of her fan
+  sp--;
+  if (sp <= 0) {
+    sj = rndi(n);
+    sp = 150 + rndi(270);
+  }
+  const int32_t j = sj < n ? sj : n - 1;
+  int32_t tx = FX[j] + ((COS(FD[j]) * FR[j] * 8) >> 14);
+  int32_t ty = FY[j] + ((SIN[FD[j]] * FR[j] * 8) >> 14);
+  tx = tx < 2048 ? 2048 : tx > 14336 ? 14336 : tx;
+  ty = ty < 3072 ? 3072 : ty > 29696 ? 29696 : ty;
+  SX += (tx - SX) >> 5;
+  SY += (ty - SY) >> 5;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -322,6 +342,8 @@ void update(float dt, const InputFrame& input) {
     w3 = rnd();
     w4 = rnd();
     ml = 60 + rndi(200);
+    SX = 32 << 8;
+    SY = 66 << 8;
     for (int32_t t = 0; t < PRE; t++) tick();
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -336,8 +358,10 @@ void update(float dt, const InputFrame& input) {
 static void fan(int32_t i, const int32_t* LC) {
   const int32_t px = (FX[i] + 128) >> 8, py = (FY[i] + 128) >> 8;
   const int32_t R = FR[i], dir = FD[i], fc = FC[i];
+  // a shut fan is a bundle of sticks about three LEDs wide at the tip, its feathers a plume
   int32_t he = (FH[i] * iabs(fc)) >> 8;
-  if (he < 6) he = 6;
+  if (he < 64) he = 64;
+  const int32_t hf = he < 150 ? 150 : he;
   const uint8_t* PAL = fc < 0 ? GILT : SILK;
   const int32_t reach = (R + FEA + 15) >> 4;
   const int32_t inv = 16777216 / he;
@@ -359,7 +383,7 @@ static void fan(int32_t i, const int32_t* LC) {
       const int32_t an = ANG[ro + x];
       const int32_t rel = ((an - dir + 2048) & 4095) - 2048;
       const int32_t ar = iabs(rel);
-      if (ar > he) continue;
+      if (ar > hf || (ar > he && r <= R)) continue;
       int32_t* P = FB + (y * W + x) * 3;
       if (r <= 24) {
         P[0] = (RIV[0] * LC[0]) >> 8;
@@ -376,6 +400,7 @@ static void fan(int32_t i, const int32_t* LC) {
         const int32_t sh = 150 + ((int32_t)(h & 255) * (60 + ((tr * 46) >> 8)) >> 8);
         int32_t al = (R + FEA - r) * 384 / FEA;
         if (al > 256) al = 256;
+        if (ar > he) al = al * (hf - ar) / (hf - he);
         const int32_t a = (al * sh) >> 8;
         for (int32_t c = 0; c < 3; c++) {
           const int32_t v = (FTH[c] * LC[c]) >> 8;
@@ -431,14 +456,31 @@ void draw() {
   const int32_t br = 240 + ((SIN[w1 >> 20] * 16) >> 14);
   int32_t LC[3];
   for (int32_t c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
-  for (int32_t p = 0; p < N; p++) {
-    const int32_t v = POOL[p];
-    int32_t* P = FB + p * 3;
-    P[0] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
-    P[1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
-    P[2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
+  // the stage: a dim pool round the troupe and the follow-spot's disc on the floor
+  const int32_t sx = SX >> 4, sy = SY >> 4;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t dy = y * 16 - sy, dy2 = dy * dy;
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t p = y * W + x, v = POOL[p];
+      const int32_t dx = x * 16 - sx;
+      const int32_t q = ((dx * dx + dy2) * KS) >> 16;
+      const int32_t s = q < 256 ? SPT[q] : 0;
+      int32_t* P = FB + p * 3;
+      P[0] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((s * LC[0]) >> 8) * SPC[0]) >> 8);
+      P[1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((s * LC[1]) >> 8) * SPC[1]) >> 8);
+      P[2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((s * LC[2]) >> 8) * SPC[2]) >> 8);
+    }
   }
-  for (int32_t i = 0; i < nf; i++) fan(i, LC);
+  // a fan in the spot shines, one outside it is lit by the wash alone
+  int32_t LF[3];
+  for (int32_t i = 0; i < nf; i++) {
+    const int32_t cx = (FX[i] >> 4) + ((COS(FD[i]) * FR[i]) >> 15), cy = (FY[i] >> 4) + ((SIN[FD[i]] * FR[i]) >> 15);
+    const int32_t dx = cx - sx, dy = cy - sy;
+    const int32_t q = ((dx * dx + dy * dy) * KS) >> 16;
+    const int32_t l = 184 + (((q < 256 ? SPT[q] : 0) * 72) >> 8);
+    for (int32_t c = 0; c < 3; c++) LF[c] = (LC[c] * l) >> 8;
+    fan(i, LF);
+  }
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       const int32_t* P = FB + (y * W + x) * 3;

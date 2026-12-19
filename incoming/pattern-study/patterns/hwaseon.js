@@ -145,12 +145,19 @@ for (let y = 0; y < H; y++)
     POOL[y * W + x] = d >= 256 ? 0 : tdiv((256 - d) * (255 - d), 256);
   }
 
+// the follow-spot: its edge as a smoothstep of the squared distance, of 256
+const KS = 114; // 65536 over the spot's radius squared, 24 LEDs
+const SPT = new Int32Array(256);
+for (let q = 0; q < 256; q++) SPT[q] = ease(256 - q);
+const SPC = [44, 32, 36]; // the floor under the spot
+
 function newState() {
   return {
     init: 0, acc: 0, tc: 0, rs: 1,
     k1: 0, k2: 512, k3: 0, k4: 15, n: 9,
     th: 0, w1: 0, w2: 0, w3: 0, w4: 0,
     mv: 0, mt: 0, ml: 120, mh: 0, lm: 256,
+    SX: 0, SY: 0, sj: 0, sp: 0, // the follow-spot, Q8 LEDs, the dancer it follows and for how long yet
     FX: new Int32Array(NF), FY: new Int32Array(NF), // the rivets, Q8 LEDs
     FD: new Int32Array(NF), // where a fan points, 4096 to the turn
     FH: new Int32Array(NF), // half its spread
@@ -279,6 +286,19 @@ function tick(s) {
     }
     s.FC[i] = COS(fa & 4095) >> 6;
   }
+  // the follow-spot picks out one dancer and then another, easing after the middle of her fan
+  s.sp--;
+  if (s.sp <= 0) {
+    s.sj = rndi(s, n);
+    s.sp = 150 + rndi(s, 270);
+  }
+  const j = s.sj < n ? s.sj : n - 1;
+  let tx = s.FX[j] + ((COS(s.FD[j]) * s.FR[j] * 8) >> 14);
+  let ty = s.FY[j] + ((SIN[s.FD[j]] * s.FR[j] * 8) >> 14);
+  tx = tx < 2048 ? 2048 : tx > 14336 ? 14336 : tx;
+  ty = ty < 3072 ? 3072 : ty > 29696 ? 29696 : ty;
+  s.SX += (tx - s.SX) >> 5;
+  s.SY += (ty - s.SY) >> 5;
 }
 
 export function update(dt, input, params) {
@@ -305,6 +325,8 @@ export function update(dt, input, params) {
     s.w3 = rnd(s);
     s.w4 = rnd(s);
     s.ml = 60 + rndi(s, 200);
+    s.SX = 32 << 8;
+    s.SY = 66 << 8;
     for (let t = 0; t < PRE; t++) tick(s);
   }
   let us = Math.round(dt * 1e6);
@@ -320,8 +342,10 @@ function fan(s, i, LC) {
   const FB = s.FB;
   const px = (s.FX[i] + 128) >> 8, py = (s.FY[i] + 128) >> 8;
   const R = s.FR[i], dir = s.FD[i], fc = s.FC[i];
+  // a shut fan is a bundle of sticks about three LEDs wide at the tip, its feathers a plume
   let he = (s.FH[i] * iabs(fc)) >> 8;
-  if (he < 6) he = 6;
+  if (he < 64) he = 64;
+  const hf = he < 150 ? 150 : he;
   const PAL = fc < 0 ? GILT : SILK;
   const reach = (R + FEA + 15) >> 4;
   const inv = tdiv(16777216, he);
@@ -343,7 +367,7 @@ function fan(s, i, LC) {
       const an = ANG[ro + x];
       const rel = ((an - dir + 2048) & 4095) - 2048;
       const ar = iabs(rel);
-      if (ar > he) continue;
+      if (ar > hf || (ar > he && r <= R)) continue;
       const o = (y * W + x) * 3;
       if (r <= 24) {
         FB[o] = (RIV[0] * LC[0]) >> 8;
@@ -360,6 +384,7 @@ function fan(s, i, LC) {
         const sh = 150 + ((h & 255) * (60 + ((tr * 46) >> 8)) >> 8);
         let al = tdiv((R + FEA - r) * 384, FEA);
         if (al > 256) al = 256;
+        if (ar > he) al = tdiv(al * (hf - ar), hf - he);
         const a = (al * sh) >> 8;
         for (let c = 0; c < 3; c++) {
           const v = (FTH[c] * LC[c]) >> 8;
@@ -410,13 +435,30 @@ export function draw(display, params) {
   const br = 240 + ((SIN[s.w1 >>> 20] * 16) >> 14);
   const LC = [0, 0, 0];
   for (let c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
-  for (let p = 0; p < N; p++) {
-    const v = POOL[p], o = p * 3;
-    FB[o] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
-    FB[o + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
-    FB[o + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
+  // the stage: a dim pool round the troupe and the follow-spot's disc on the floor
+  const sx = s.SX >> 4, sy = s.SY >> 4;
+  for (let y = 0; y < H; y++) {
+    const dy = y * 16 - sy, dy2 = dy * dy;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x, o = p * 3, v = POOL[p];
+      const dx = x * 16 - sx;
+      const q = ((dx * dx + dy2) * KS) >> 16;
+      const sp = q < 256 ? SPT[q] : 0;
+      FB[o] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((sp * LC[0]) >> 8) * SPC[0]) >> 8);
+      FB[o + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((sp * LC[1]) >> 8) * SPC[1]) >> 8);
+      FB[o + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((sp * LC[2]) >> 8) * SPC[2]) >> 8);
+    }
   }
-  for (let i = 0; i < s.n; i++) fan(s, i, LC);
+  // a fan in the spot shines, one outside it is lit by the wash alone
+  const LF = [0, 0, 0];
+  for (let i = 0; i < s.n; i++) {
+    const cx = (s.FX[i] >> 4) + ((COS(s.FD[i]) * s.FR[i]) >> 15), cy = (s.FY[i] >> 4) + ((SIN[s.FD[i]] * s.FR[i]) >> 15);
+    const dx = cx - sx, dy = cy - sy;
+    const q = ((dx * dx + dy * dy) * KS) >> 16;
+    const l = 184 + (((q < 256 ? SPT[q] : 0) * 72) >> 8);
+    for (let c = 0; c < 3; c++) LF[c] = (LC[c] * l) >> 8;
+    fan(s, i, LF);
+  }
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 3;
