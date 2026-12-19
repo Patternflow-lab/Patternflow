@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Damp=-1..1, Buckets=0..4, Sea=-1..1, Wind=-1..1
 //
-// Knob 1: Damp. How much water the builders mix into their sand. At -1 it is dry and every tower runs down into a soft cone at the angle of repose; in the middle it is damp enough to hold a bucket's shape, crenels and all; at 1 they dribble soaked sand from their fists into clusters of tall drip spires.
+// Knob 1: Damp. How much water the builders mix into their sand. At -1 it is dry and every tower runs down into a soft cone at the angle of repose; in the middle it is damp enough to hold a bucket's shape, crenels and all; at 1 the whole beach is soaked dark and they dribble it from their fists into tall drip spires.
 // Knob 2: Buckets. How many buckets go into one castle, from a single tower in its moat to five towers walled in a ring round a keep. Turning it makes the builders put the newest castle up again with that many.
 // Knob 3: Sea. How big the waves are and how far the tide goes in and out. At -1 the sea laps a few rows up the sand and only nibbles the moat; at 1 bores run thirty rows up the beach, pour over the walls and take a castle in a few waves, and the high tide drowns the whole castle field.
 // Knob 4: Wind. At -1 a still day under a clear sky, the sea glassy; in the middle a breeze herds cloud shadows over the beach and lays faint ripples in the dry sand; at 1 a gale drives the clouds over fast, whitecaps break all over the sea and the dry sand is ribbed.
@@ -80,7 +80,8 @@ const A_GAP = [210, 165, 130]; // ticks between waves, at least
 const A_JIT = [120, 100, 80]; // and up to this many more
 const A_ERODE = [6, 12, 24]; // how hard the sheet scours
 const A_SURF = [1280, 3584, 6656]; // how far out the waves break, Q8 rows
-const A_BEACH = [0, 36, 120]; // how damp the sand stays however long the sun has had it, of 255
+const A_BEACH = [0, 36, 190]; // how damp the sand stays however long the sun has had it, of 255
+const A_TABLE = [384, 128, 40]; // how fast the damp thins out up the beach from the waterline, Q8 of height
 const A_TIDE = [100, 400, 900]; // how far the tide swings either side of its middle, Q8 of height
 // the wind
 const A_CLT = [330, 140, 60]; // where the cloud field starts to throw shade, of 255
@@ -871,7 +872,7 @@ function slide(s) {
 // the sun dries what the water left; the water table keeps a damp band above the waterline; the
 // builders keep their castles damp
 function dry(s) {
-  const tgt = at3(A_DAMP, s.k1), bf = at3(A_BEACH, s.k1);
+  const tgt = at3(A_DAMP, s.k1), bf = at3(A_BEACH, s.k1), sl = at3(A_TABLE, s.k1);
   const E = s.E, WT = s.WT;
   // a thirty-second of the rows a tick, each row every 32nd tick by twelve steps
   for (let y = s.t & 31; y < H; y += 32) {
@@ -885,7 +886,7 @@ function dry(s) {
       if (h < s.tl || b + 44 < s.tl) w = 255;
       else if (!s.CV[o]) {
         const dh = h - s.tl;
-        let fl = 230 - (dh >> 1);
+        let fl = 230 - ((dh * sl) >> 8);
         if (fl < bf) fl = bf;
         if (E[o] > 96) {
           const g = tgt > fl ? tgt : fl;

@@ -61,7 +61,8 @@ constexpr int32_t A_GAP[3] = {210, 165, 130};        // ticks between waves, at 
 constexpr int32_t A_JIT[3] = {120, 100, 80};        // and up to this many more
 constexpr int32_t A_ERODE[3] = {6, 12, 24};           // how hard the sheet scours
 constexpr int32_t A_SURF[3] = {1280, 3584, 6656};    // how far out the waves break, Q8 rows
-constexpr int32_t A_BEACH[3] = {0, 36, 120};         // how damp the sand stays however long the sun has had it
+constexpr int32_t A_BEACH[3] = {0, 36, 190};         // how damp the sand stays however long the sun has had it
+constexpr int32_t A_TABLE[3] = {384, 128, 40};        // how fast the damp thins out up the beach from the waterline
 constexpr int32_t A_TIDE[3] = {100, 400, 900};       // how far the tide swings either side of its middle
 // the wind
 constexpr int32_t A_CLT[3] = {330, 140, 60};         // where the cloud field starts to throw shade, of 255
@@ -857,7 +858,7 @@ static void slide() {
 // the sun dries what the water left; the water table keeps a damp band above the waterline; the
 // builders keep their castles damp
 static void dry() {
-  const int32_t tgt = at3(A_DAMP, k1), bf = at3(A_BEACH, k1);
+  const int32_t tgt = at3(A_DAMP, k1), bf = at3(A_BEACH, k1), sl = at3(A_TABLE, k1);
   // a thirty-second of the rows a tick, each row every 32nd tick by twelve steps
   for (int32_t y = t & 31; y < H; y += 32) {
     const int32_t b = BASE[y];
@@ -871,7 +872,7 @@ static void dry() {
         w = 255;
       else if (!CV[o]) {
         const int32_t dh = h - tl;
-        int32_t fl = 230 - (dh >> 1);
+        int32_t fl = 230 - ((dh * sl) >> 8);
         if (fl < bf) fl = bf;
         if (E[o] > 96) {
           const int32_t g = tgt > fl ? tgt : fl;
