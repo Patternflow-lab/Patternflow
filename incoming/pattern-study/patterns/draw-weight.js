@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Draw Weight
 // Family:  curling
-// Idea:    A granite stone slid up a sheet of pebbled ice curls toward the side it turns, more as it slows, so a stone aimed at one broom comes to rest beside it; the sweepers scrub the ice in front of a light stone to carry it farther and straighter, and end by end the house fills with stones that guard, freeze to and knock out one another.
+// Idea:    Frost lies on a curling sheet, and each stone slid up it wipes a dark track through the white that bends toward the side the stone turns, more as it slows, while the sweepers scrub a wider lane ahead of a light one; the frost heals over a minute, so the last end or two stay drawn on the ice as paths that run into the house and stop where the stones stopped.
 // Author:  patternflow-lab
 // Date:    2026-12-19
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the curl of a curling stone, which turns a few times on its way down the ice and drifts toward the side it turns, most of all as it slows; original, pattern round 615
+// Lineage: the curl of a curling stone, which turns a few times on its way down the ice and drifts toward the side it turns, most of all as it slows, and the frost a damp rink lays on the sheet, through which the stones and the brooms leave dark paths; original, pattern round 615
 // Round:   615
 // ===============================
 // @matrix 64x128
@@ -17,11 +17,14 @@
 // stones crack together and fly out over the back line and into the side boards.
 // Knob 2: Stones. How many stones each rink throws in an end: two at 0, five in the middle, eight
 // at 4, as in a game.
-// Knob 3: Curl. The ice. At -1 it is straight, and a stone runs nearly where it is aimed; at 1 it
-// is swingy, and a draw starts far out to the side and bends a third of the sheet into the house.
-// Knob 4: Sweep. At -1 nobody sweeps, and a stone stops wherever its weight leaves it; in the
-// middle the sweepers scrub in front of a stone that is light; at 1 they sweep hard, and the
-// swept lanes stay polished on the ice.
+// Knob 3: Curl. The ice, and the frost on it, since frost makes ice straight. At -1 the sheet is
+// white with frost and straight, a stone runs nearly where it is aimed and leaves a sharp dark line;
+// at 1 the frost is nearly gone, the ice is keen and swingy, a draw starts far out to the side and
+// bends into the house, and the painted rings show through.
+// Knob 4: Sweep. At -1 nobody sweeps, and a stone stops wherever its weight leaves it and draws
+// only its own narrow track; in the middle the sweepers scrub in front of a stone that is light,
+// and their lane through the frost is twice as wide as the track; at 1 they sweep hard and wide,
+// and the thrower plays light, counting on them.
 //
 // The panel is the house end of one sheet seen from above: the 12, 8 and 4 foot rings round the
 // button, the tee line, the centre line and the back line, the hog line at the foot and the side
@@ -33,6 +36,12 @@
 // both rinks have thrown, the stones of the side with the stone nearest the button that lie
 // nearer than any of the other side's glow in their colour; then the house is cleared toward the
 // hack behind it and the next end begins, the side that scored throwing first.
+//
+// Frost lies over all of it. A moving stone's running band wipes a track three LEDs wide through
+// the frost, the brooms a lane ahead of it, and a stone pushed off at the end of an end a line of
+// its own. The frost grows back one LED in four every eighth tick, a sixty-fourth of the way each
+// time, so a path fades over a minute or two. Where it has formed it lies as crystals; where it is
+// still forming it is thinner, so healed ice looks grainy.
 //
 // Every number is an integer: positions are 1/65536 of an LED, the ice runs at 30 ticks a
 // second, the square root is a digit-by-digit integer one and the random generator a xorshift
@@ -52,7 +61,7 @@ const BACK = 17; // the back line's row
 const HOG = 120; // the hog line's first row
 const SL = 2, SR = 62; // the ice between the side boards
 const Y0 = 132 * Q; // where a stone comes onto the panel
-const S1 = 600; // the speed (Q12 LEDs a tick) below which a stone curls hardest
+const S1 = 2000; // the speed (Q12 LEDs a tick) below which a stone curls hardest
 const AF = 385; // the ice's friction, Q16 LEDs a tick a tick
 
 // stone states
@@ -71,13 +80,16 @@ const A_PH = [12, 90, 218]; // the chance of a hit when there is something to hi
 const A_PG = [170, 90, 30]; // the chance of a guard among an end's first four stones, of 256
 const A_BY = [60, 160, 420]; // how far past its target a hit would run, LEDs
 // Curl
-const A_CB = [18, 92, 230]; // how hard a slow stone curls, Q16 LEDs a tick a tick
+const A_CB = [30, 200, 330]; // how hard a slow stone curls, Q16 LEDs a tick a tick
 // Sweep
 const A_SW = [0, 72, 124]; // how much a brushed stone's friction drops, of 256
-const A_LB = [0, 10, 20]; // how much short the thrower plays, counting on the brooms, of 512
-const A_PI = [0, 7, 12]; // how much polish the brooms leave a tick
+const A_LB = [0, 14, 34]; // how much short the thrower plays, counting on the brooms, of 512
+const A_LR = [800, 1400, 1800]; // how wide the brooms scrub, Q8 LEDs from the lane's middle
+// Curl: frost makes the ice straight, so the straight ice is the frosty one
+const A_FT = [255, 190, 40]; // the frost the air lays on the sheet, of 256
 
-const ICE = [170, 177, 186];
+const ICE = [44, 54, 74]; // keen ice
+const FROST = [222, 230, 242];
 const BLUE = [38, 86, 184];
 const RED = [190, 36, 44];
 const LINE = [96, 102, 112];
@@ -136,6 +148,7 @@ function cover(d2, r8) {
 
 // the ice as painted: rings, lines, boards, a faint pebble and the light along the sheet
 const BASE = new Uint8Array(N * 3);
+const NZ = new Uint8Array(N); // where frost forms first, and when each LED's frost grows
 {
   trs = 0x2545f491;
   for (let y = 0; y < H; y++)
@@ -170,6 +183,7 @@ const BASE = new Uint8Array(N * 3);
         for (let c = 0; c < 3; c++) BASE[o + c] = BASE[o + c] + (((LINE[c] - BASE[o + c]) * ln) >> 8);
       if (y === HOG || y === HOG + 1) for (let c = 0; c < 3; c++) BASE[o + c] = HOGC[c];
     }
+  for (let i = 0; i < N; i++) NZ[i] = trnd() & 255;
 }
 
 function newState() {
@@ -177,10 +191,10 @@ function newState() {
     init: 0, acc: 0, tc: 0, rs: 1,
     k1: 0, k2: 512, k3: 0, k4: 15,
     ph: GAP, pt: 30, thrown: 0, npt: 5, hammer: 1, first: 0,
-    af: AF, cb: 92, sw: 72,
+    af: AF, cb: 200, sw: 72, lr: 1400,
     // the next shot: kind, line, weight, turn, target
     nk: 0, nx: 0, nv: 0, nt: 1, ntx: 0, nty: 0, mk: 0,
-    PM: new Uint8Array(N), // polish the brooms left
+    FR: new Uint8Array(N), // the frost on the sheet
     FB: new Int32Array(N * 3),
     ST: new Int32Array(NS + 1).fill(FREE),
     X: new Int32Array(NS + 1), Y: new Int32Array(NS + 1),
@@ -299,8 +313,10 @@ function plan(s) {
     tx = s.X[og] + (rndi(s, 9) - 4) * (RQ >> 2);
     ty = s.Y[og];
   } else if (s.thrown < 4 && rndi(s, 256) < pg) {
+    // a guard: in the middle, or off to a corner
     kind = 1;
-    tx = (HX - 8 + rndi(s, 17)) * Q;
+    const cn = rndi(s, 3);
+    tx = (cn === 0 ? HX - 6 + rndi(s, 13) : cn === 1 ? HX - 22 + rndi(s, 10) : HX + 12 + rndi(s, 10)) * Q;
     ty = (HY + RH + 9 + rndi(s, 30)) * Q;
   } else if (ob >= 0 && rndi(s, 256) < 70) {
     kind = 3;
@@ -312,8 +328,8 @@ function plan(s) {
     ty = (HY - 4 + rndi(s, 9)) * Q;
   } else {
     kind = 0;
-    tx = (HX - 12 + rndi(s, 13) + rndi(s, 13)) * Q;
-    ty = (HY - 12 + rndi(s, 13) + rndi(s, 13)) * Q;
+    tx = (HX - 20 + rndi(s, 21) + rndi(s, 21)) * Q;
+    ty = (HY - 14 + rndi(s, 15) + rndi(s, 15)) * Q;
   }
   let v0;
   if (kind === 2) {
@@ -379,6 +395,27 @@ function score(s) {
   return team;
 }
 
+// wipe the frost along a stone's step, in a disc of radius r8 (Q8) dy (Q16) ahead of it, keeping keep of 256
+function wipe(s, x0, y0, x1, y1, dy, r8, keep) {
+  const ax = x1 - x0 < 0 ? x0 - x1 : x1 - x0, ay = y1 - y0 < 0 ? y0 - y1 : y1 - y0;
+  const n = 1 + ((ax > ay ? ax : ay) >> 16);
+  const rr = r8 * r8, e = (r8 >> 8) + 1, FR = s.FR;
+  for (let k = 1; k <= n; k++) {
+    const cx = (x0 + tdiv((x1 - x0) * k, n)) >> 8, cy = (y0 + dy + tdiv((y1 - y0) * k, n)) >> 8;
+    const bx = cx >> 8, by = cy >> 8;
+    for (let y = by - e; y <= by + e; y++) {
+      if (y < 0 || y >= H) continue;
+      for (let x = bx - e; x <= bx + e; x++) {
+        if (x < SL || x >= SR) continue;
+        const dx = x * 256 + 128 - cx, dd = y * 256 + 128 - cy;
+        if (dx * dx + dd * dd >= rr) continue;
+        const p = y * W + x;
+        FR[p] = (FR[p] * keep) >> 8;
+      }
+    }
+  }
+}
+
 function collide(s) {
   const L2 = 2 * RS * 256;
   for (let i = 0; i < NS; i++) {
@@ -436,8 +473,17 @@ function tick(s) {
   s.af = AF;
   s.cb = at3(A_CB, s.k3);
   s.sw = at3(A_SW, s.k4);
-  const pi = at3(A_PI, s.k4);
-  if ((s.tc & 7) === 0) for (let i = 0; i < N; i++) if (s.PM[i]) s.PM[i]--;
+  s.lr = at3(A_LR, s.k4);
+  // the frost creeps back, each LED in its turn
+  if ((s.tc & 7) === 0) {
+    const ft = at3(A_FT, s.k3), tn = (s.tc >> 3) & 3, FR = s.FR;
+    for (let i = 0; i < N; i++) {
+      if ((NZ[i] & 3) !== tn) continue;
+      const f = FR[i];
+      if (f < ft) FR[i] = f + ((ft - f + 63) >> 6);
+      else if (f > ft) FR[i] = f - ((f - ft + 63) >> 6);
+    }
+  }
   if (s.ph === GAP) {
     if (--s.pt <= 0) {
       release(s);
@@ -458,23 +504,19 @@ function tick(s) {
           s.BR[i] = 9;
         }
       }
-      if (step(s, i, swp)) moving = 1;
+      const ox = s.X[i], oy = s.Y[i];
+      if (step(s, i, swp)) {
+        moving = 1;
+        // the running band wipes a track through the frost, and the brooms a lane ahead of it
+        wipe(s, ox, oy, s.X[i], s.Y[i], 0, 300, 64);
+        if (swp) wipe(s, ox, oy, s.X[i], s.Y[i], -(RS + 2) * Q, s.lr, 140);
+      }
       else if (st === MOVE) {
         s.ST[i] = REST;
         // a thrown stone that never crossed the hog line comes off
         if (s.TY[i] >= 0 && s.Y[i] + RQ > HOG * Q) s.ST[i] = FADE;
       } else s.ST[i] = FADE;
-      if (s.BR[i] > 0) {
-        s.BR[i]--;
-        // the brooms polish a lane a little ahead of the stone
-        const bx = (s.X[i] >> 16) - 2, by = (s.Y[i] >> 16) - RS - 4;
-        for (let yy = by; yy < by + 3; yy++)
-          for (let xx = bx; xx < bx + 5; xx++) {
-            if (xx < SL || xx >= SR || yy < 0 || yy >= H) continue;
-            const v = s.PM[yy * W + xx] + pi;
-            s.PM[yy * W + xx] = v > 255 ? 255 : v;
-          }
-      }
+      if (s.BR[i] > 0) s.BR[i]--;
       // out of play: on a side board, or wholly past the back line
       if (s.ST[i] === MOVE || s.ST[i] === REST) {
         if (s.X[i] - RQ < SL * Q || s.X[i] + RQ > SR * Q) {
@@ -495,7 +537,7 @@ function tick(s) {
         s.scored = score(s);
       } else {
         s.ph = GAP;
-        s.pt = 34 + rndi(s, 30);
+        s.pt = 24 + rndi(s, 24);
         plan(s);
       }
     }
@@ -517,7 +559,10 @@ function tick(s) {
     for (let i = 0; i < NS; i++) {
       if (s.ST[i] !== LIFT) continue;
       left = 1;
-      if (++s.FD[i] > 0) s.Y[i] -= 2 * Q;
+      if (++s.FD[i] > 0) {
+        s.Y[i] -= 2 * Q;
+        wipe(s, s.X[i], s.Y[i] + 2 * Q, s.X[i], s.Y[i], 0, 420, 48);
+      }
       if (s.Y[i] < -RQ - Q) s.ST[i] = FREE;
     }
     if (!left) {
@@ -549,8 +594,10 @@ export function update(dt, input, params) {
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
     if (s.rs === 0) s.rs = 1;
     s.first = rnd(s) & 1;
+    s.cb = at3(A_CB, s.k3);
     newEnd(s, -1);
     plan(s);
+    s.FR.fill(at3(A_FT, s.k3));
     for (let t = 0; t < PRE; t++) tick(s);
     // open in the middle of an end, with stones in the house
     for (let t = 0; t < 4000 && !(s.ph === GAP && s.thrown >= s.npt); t++) tick(s);
@@ -641,12 +688,23 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
     return;
   }
-  const FB = s.FB, PM = s.PM;
+  const FB = s.FB, FR = s.FR;
   for (let i = 0; i < N; i++) {
-    const o = i * 3, p = PM[i];
-    FB[o] = BASE[o] - ((p * 30) >> 8);
-    FB[o + 1] = BASE[o + 1] - ((p * 24) >> 8);
-    FB[o + 2] = BASE[o + 2] - ((p * 12) >> 8);
+    const o = i * 3, x = i & 63;
+    if (x < SL || x >= SR) {
+      FB[o] = BASE[o];
+      FB[o + 1] = BASE[o + 1];
+      FB[o + 2] = BASE[o + 2];
+      continue;
+    }
+    // frost: crystals where it has formed, a thin bloom where it is forming
+    const f = FR[i];
+    let a = f + (f >> 2);
+    a = a > 216 ? 216 : a;
+    if (f <= NZ[i]) a = (a * 3) >> 2;
+    FB[o] = BASE[o] + (((FROST[0] - BASE[o]) * a) >> 8);
+    FB[o + 1] = BASE[o + 1] + (((FROST[1] - BASE[o + 1]) * a) >> 8);
+    FB[o + 2] = BASE[o + 2] + (((FROST[2] - BASE[o + 2]) * a) >> 8);
   }
   const alpha = (i) => {
     const st = s.ST[i];
