@@ -50,7 +50,8 @@ constexpr int32_t LPM = 192;     // the longest outline, LEDs
 constexpr int32_t SMX = 1024;    // outline LEDs at most
 constexpr int32_t NP = 40;       // clinker in the air or riding a step
 constexpr int32_t NRD = 64;      // raindrops
-constexpr int32_t NPF = 40;      // steam puffs
+constexpr int32_t FW = 18, FH = 34;  // the steam's field: cells four LEDs square, one spare each side
+constexpr int32_t RISE = 70;     // how fast the steam rises, Q8 LEDs a tick
 constexpr int32_t HLS[5] = {34, 28, 25, 22, 20};  // a lobe's height for one to five lobes
 constexpr int32_t DXS[5] = {0, 14, 12, 10, 9};    // how far each nose stands back from the one below
 constexpr int32_t XN = 50;       // the lowest nose's tip
@@ -70,8 +71,8 @@ constexpr int32_t A_LF[3] = {0, 1, 3};         // how far it stands proud, at mo
 constexpr int32_t A_GP0[3] = {1, 1, 1}, A_GPR[3] = {0, 1, 2};  // the gap behind it
 constexpr int32_t A_DET[3] = {24, 150, 230};   // the chance it tips off the nose, of 256
 constexpr int32_t A_RAIN[3] = {0, 20, 64};     // raindrops falling
-constexpr int32_t A_FUME[3] = {12, 40, 110};   // the chance a tick of a puff off the rock
-constexpr int32_t A_PUFF[3] = {0, 70, 140};    // the chance a drop on lava sends one up
+constexpr int32_t A_FUME[3] = {40, 90, 200};   // the steam a nose gives off a tick
+constexpr int32_t A_HISS[3] = {0, 900, 1400};  // and a drop landing on the lava
 constexpr int32_t PALK[8][4] = {{0, 0, 0, 0},         {40, 46, 2, 0},        {80, 120, 12, 0},
                                 {120, 196, 38, 3},    {160, 250, 88, 8},     {200, 255, 152, 30},
                                 {230, 255, 206, 92},  {255, 255, 240, 186}};
@@ -86,7 +87,6 @@ static uint8_t* CID = nullptr;               // 4096, and the cell's grey
 static int16_t* SID = nullptr;               // N, the nearest outline LED
 static int8_t* D = nullptr;                  // N, and how far: inside up from 0, outside down from -1
 static uint8_t* FB = nullptr;                // N*3, the frame
-static uint8_t* SD = nullptr;                // N, the steam over it
 static bool tablesBuilt = false;
 
 float clinkerK = 0.0f, lobesK = 2.0f, fluxK = 0.0f, rainK = 0.06f;  // where the Lab opens them
@@ -121,9 +121,13 @@ static int32_t PX[NP], PY[NP], PVX[NP], PVY[NP], PR[NP], PA[NP], PW[NP], PH[NP],
     PC[NP];
 // rain
 static int32_t RX[NRD], RY[NRD], RV[NRD];
-// steam
-static int32_t QX[NPF], QY[NPF], QR[NPF], QD[NPF];
+// steam: how thick in each cell, and where the field stands, Q8 LEDs up and across within a cell;
+// how far it has risen in all
+static int32_t SF[FW * FH], SF2[FW * FH];
+static int32_t sy = 0, sx = 0, ry = 0;
 static int32_t AV[40];
+static int32_t RMX[FH];  // the thickest steam in each row of the field
+static int32_t CV[FW];   // and a row of the field eased down to an LED's row
 
 static uint32_t isqrt(uint32_t v) {
   uint32_t r = 0, b = 1u << 30;
@@ -166,8 +170,7 @@ static void tables() {
   if (!SID) SID = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
   if (!D) D = (int8_t*)PFMem::alloc(N);
   if (!FB) FB = (uint8_t*)PFMem::alloc(N * 3);
-  if (!SD) SD = (uint8_t*)PFMem::alloc(N);
-  if (!NT || !CED || !CID || !SID || !D || !FB || !SD) return;
+  if (!NT || !CED || !CID || !SID || !D || !FB) return;
   for (int32_t i = 0; i < 512; i++) {
     const int32_t p = i * (512 - i);
     const int32_t v = (int32_t)((65536LL * p) / (327680 - p));
@@ -513,14 +516,12 @@ static void gush(int32_t i) {
   }
 }
 
-static void puff(int32_t x, int32_t y, int32_t amb) {
-  int32_t q = 0;
-  while (q < NPF && QD[q]) q++;
-  if (q >= NPF) return;
-  QX[q] = x * 256 + 128;
-  QY[q] = y * 256;
-  QR[q] = 600 + rndi(600);
-  QD[q] = amb ? 90 + rndi(80) : 150 + rndi(100);
+// steam into the field at (x, y)
+static void hiss(int32_t x, int32_t y, int32_t amt) {
+  const int32_t c = (x - (sx >> 8) + 4) >> 2, r = (y + (sy >> 8)) >> 2;
+  if (c < 0 || c >= FW || r < 0 || r >= FH) return;
+  const int32_t v = SF[r * FW + c] + amt;
+  SF[r * FW + c] = v > 16383 ? 16383 : v;
 }
 
 static void tread(int32_t i, int32_t pd) {
@@ -616,7 +617,7 @@ static void clinker() {
 }
 
 static void rain() {
-  const int32_t na = at3(A_RAIN, k4), pp = at3(A_PUFF, k4);
+  const int32_t na = at3(A_RAIN, k4), pp = at3(A_HISS, k4);
   for (int32_t k = 0; k < na; k++) {
     RX[k] += wx * 3;
     RY[k] += RV[k];
@@ -628,7 +629,10 @@ static void rain() {
       hit = 1;
     if (hx < -12 || hx > W + 12) hit = 3;
     if (!hit) continue;
-    if (hit == 1 && rndi(256) < pp) puff(hx, hy - 1, 0);
+    if (hit == 1) {
+      const int32_t df = FX[hy] - hx;
+      hiss(hx, hy - 1, pp + (df < 28 ? (28 - df) * 40 : 0));
+    }
     RY[k] = -(rndi(40) + 2) * 256;
     RX[k] = (rndi(W + 24) - 12) * 256 + 128;
     RV[k] = 620 + rndi(140);
@@ -637,21 +641,41 @@ static void rain() {
 
 static void steam() {
   const int32_t amb = at3(A_FUME, k4);
-  if (rndi(256) < amb) {
-    // off the rock, mostly near the noses
-    const int32_t i = rndi(nl);
+  // off the rock, mostly near the noses
+  for (int32_t i = 0; i < nl; i++) {
     int32_t x = LX[i] - rndi(20);
     x = x < 0 ? 0 : x;
-    puff(x, SU[x] - 1, 1);
+    hiss(x, SU[x] - 1, amb);
   }
-  for (int32_t q = 0; q < NPF; q++) {
-    if (!QD[q]) continue;
-    QY[q] -= 50 + (QR[q] >> 5);
-    QX[q] += wx >> 1;
-    QR[q] += 14;
-    if (QR[q] > 3584) QR[q] = 3584;
-    QD[q] -= 1 + (QD[q] >> 7);
-    if (QD[q] <= 6 || QY[q] + QR[q] < 0) QD[q] = 0;
+  // rising: a row of cells at a time, spreading and thinning as it goes
+  ry += RISE;
+  sy += RISE;
+  if (sy >= 1024) {
+    sy -= 1024;
+    for (int32_t r = 0; r < FH; r++)
+      for (int32_t c = 0; c < FW; c++) {
+        const int32_t rr = r + 1 < FH ? r + 1 : r;
+        const int32_t v = SF[rr * FW + c] * 4 + (rr + 1 < FH ? SF[(rr + 1) * FW + c] : 0) + SF[r * FW + c] +
+                          (c > 0 ? SF[rr * FW + c - 1] : 0) + (c + 1 < FW ? SF[rr * FW + c + 1] : 0);
+        SF2[r * FW + c] = r + 1 < FH ? (v * 7) >> 6 : 0;
+      }
+    for (int32_t k = 0; k < FW * FH; k++) SF[k] = SF2[k];
+  }
+  // and blown along by the wind
+  sx += wx >> 1;
+  if (sx >= 1024 || sx < 0) {
+    const bool right = sx >= 1024;
+    sx += right ? -1024 : 1024;
+    for (int32_t r = 0; r < FH; r++) {
+      const int32_t o = r * FW;
+      if (right) {
+        for (int32_t c = FW - 1; c > 0; c--) SF[o + c] = SF[o + c - 1];
+        SF[o] = 0;
+      } else {
+        for (int32_t c = 0; c < FW - 1; c++) SF[o + c] = SF[o + c + 1];
+        SF[o + FW - 1] = 0;
+      }
+    }
   }
 }
 
@@ -769,6 +793,7 @@ void draw() {
   const int32_t wet = k4 + 256;  // 0..512
   for (int32_t y = 0; y < H; y++) {
     const int32_t L = y < GY ? LR[y] : -1;
+    const int32_t trow = ((((y + BVO[y]) * sc) >> 8) & 63) * 64, ush = BOF[y] - (RPH[y] >> 8);
     for (int32_t x = 0; x < W; x++) {
       const int32_t p = y * W + x;
       int32_t r = 0, g = 0, b = 0;
@@ -841,8 +866,7 @@ void draw() {
             T = h + 70;
           else {
             // the flank's rubble, its layer slid along
-            const int32_t u = x - (RPH[y] >> 8) + BOF[y];
-            const int32_t tq = ((((y + BVO[y]) * sc) >> 8) & 63) * 64 + (((u * sc) >> 8) & 63);
+            const int32_t tq = trow + ((((x + ush) * sc) >> 8) & 63);
             const int32_t ew = cws + (h >> 3) * sc - CED[tq] * 256;
             if (ew > 0)
               T = h + 16 + (h >> 2);
@@ -938,43 +962,36 @@ void draw() {
       }
     }
   }
-  // steam: every puff, frayed by the wisps rising through it
-  for (int32_t p = 0; p < N; p++) SD[p] = 0;
-  const int32_t noy = (tcount >> 2) & 63, nox = (wacc >> 8) & 63;
-  for (int32_t q = 0; q < NPF; q++) {
-    const int32_t qd = QD[q];
-    if (!qd) continue;
-    const int32_t qr = QR[q], R = (qr >> 8) + 1, R2 = (qr * qr) >> 8;
-    const int32_t cx = QX[q] >> 8, cy = QY[q] >> 8;
-    for (int32_t py = cy - R; py <= cy + R; py++) {
-      if (py < 0 || py >= H) continue;
-      for (int32_t px = cx - R; px <= cx + R; px++) {
-        if (px < 0 || px >= W) continue;
-        const int32_t ex = px * 256 + 128 - QX[q], ey = py * 256 + 128 - QY[q];
-        const int32_t d2 = (ex * ex + ey * ey) >> 8;
-        if (d2 >= R2) continue;
-        int32_t w = 256 - (d2 * 256) / R2;
-        w = (w * w) >> 8;
-        const int32_t n = NT[((py + noy) & 63) * 64 + ((px - nox) & 63)];
-        int32_t a = (qd * w) >> 8;
-        a = (a * (n > 60 ? n - 60 : 0)) >> 7;
-        const int32_t p = py * W + px, v = SD[p] + a;
-        SD[p] = (uint8_t)(v > 255 ? 255 : v);
-      }
-    }
+  // steam, frayed by the wisps rising through it, where there is any
+  for (int32_t r = 0; r < FH; r++) {
+    int32_t m = 0;
+    for (int32_t c = 0; c < FW; c++)
+      if (SF[r * FW + c] > m) m = SF[r * FW + c];
+    RMX[r] = m;
   }
-  for (int32_t p = 0; p < N; p++) {
-    const int32_t a0 = SD[p];
-    if (!a0) continue;
-    const int32_t a = (a0 * 7) >> 3;
-    const int32_t dist = D[p] >= 0 ? 0 : -D[p];
-    int32_t lit = 256 - dist * 6;
-    lit = lit < 0 ? 0 : lit;
-    const int32_t sr = 96 + ((lit * 159) >> 8), sg = 96 + ((lit * 64) >> 8), sb = 108 - ((lit * 8) >> 8);
-    const int32_t o = p * 3;
-    FB[o] = (uint8_t)(FB[o] + (((sr - FB[o]) * a) >> 8));
-    FB[o + 1] = (uint8_t)(FB[o + 1] + (((sg - FB[o + 1]) * a) >> 8));
-    FB[o + 2] = (uint8_t)(FB[o + 2] + (((sb - FB[o + 2]) * a) >> 8));
+  const int32_t syo = sy >> 8, sxo = sx >> 8, noy = (ry >> 8) & 63, nox = (wacc >> 9) & 63;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t fy = y + syo, r0 = fy >> 2, wy = fy & 3;
+    if (r0 + 1 >= FH || (RMX[r0] < 16 && RMX[r0 + 1] < 16)) continue;
+    for (int32_t c = 0, o = r0 * FW; c < FW; c++, o++) CV[c] = SF[o] * (4 - wy) + SF[o + FW] * wy;
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t fx = x - sxo + 4, c0 = fx >> 2, wxx = fx & 3;
+      const int32_t v = (CV[c0] * (4 - wxx) + CV[c0 + 1] * wxx) >> 4;
+      if (v < 16) continue;
+      const int32_t n = NT[((y + noy) & 63) * 64 + ((x - nox) & 63)];
+      int32_t a = (v * (n > 50 ? n - 50 : 0)) >> 10;
+      a = a > 230 ? 230 : a;
+      if (!a) continue;
+      const int32_t p = y * W + x;
+      const int32_t dist = D[p] >= 0 ? 0 : -D[p];
+      int32_t lit = 256 - dist * 6;
+      lit = lit < 0 ? 0 : lit;
+      const int32_t sr = 96 + ((lit * 159) >> 8), sg = 96 + ((lit * 64) >> 8), sb = 108 - ((lit * 8) >> 8);
+      const int32_t q = p * 3;
+      FB[q] = (uint8_t)(FB[q] + (((sr - FB[q]) * a) >> 8));
+      FB[q + 1] = (uint8_t)(FB[q + 1] + (((sg - FB[q + 1]) * a) >> 8));
+      FB[q + 2] = (uint8_t)(FB[q + 2] + (((sb - FB[q + 2]) * a) >> 8));
+    }
   }
   // rain, lit orange where it passes the lava
   const int32_t na = at3(A_RAIN, k4);

@@ -46,7 +46,8 @@ const LPM = 192; // the longest outline, LEDs
 const SMX = 1024; // outline LEDs at most
 const NP = 40; // clinker in the air or riding a step
 const NRD = 64; // raindrops
-const NPF = 40; // steam puffs
+const FW = 18, FH = 34; // the steam's field: cells four LEDs square, one spare each side
+const RISE = 70; // how fast the steam rises, Q8 LEDs a tick
 const HLS = [34, 28, 25, 22, 20]; // a lobe's height for one to five lobes
 const DXS = [0, 14, 12, 10, 9]; // how far each nose stands back from the one below
 const XN = 50; // the lowest nose's tip
@@ -87,8 +88,8 @@ const A_LF = [0, 1, 3]; // how far it stands proud, at most
 const A_GP0 = [1, 1, 1], A_GPR = [0, 1, 2]; // the gap behind it
 const A_DET = [24, 150, 230]; // the chance it tips off the nose, of 256
 const A_RAIN = [0, 20, 64]; // raindrops falling
-const A_FUME = [12, 40, 110]; // the chance a tick of a puff going up off the rock, of 256
-const A_PUFF = [0, 70, 140]; // the chance a drop landing on lava sends one up, of 256
+const A_FUME = [40, 90, 200]; // the steam a nose gives off a tick
+const A_HISS = [0, 900, 1400]; // and a drop landing on the lava
 
 // sine, Q14, 1024 steps a turn: Bhaskara I's approximation, in integers
 const SIN = new Int32Array(1024);
@@ -285,14 +286,15 @@ function newState() {
     RX: new Int32Array(NRD),
     RY: new Int32Array(NRD),
     RV: new Int32Array(NRD),
-    // steam: where, how big, how thick
-    QX: new Int32Array(NPF),
-    QY: new Int32Array(NPF),
-    QR: new Int32Array(NPF),
-    QD: new Int32Array(NPF),
+    // steam: how thick in each cell, and where the field stands, Q8 LEDs up and across within a
+    // cell; how far it has risen in all
+    SF: new Int32Array(FW * FH),
+    SF2: new Int32Array(FW * FH),
+    sy: 0,
+    sx: 0,
+    ry: 0,
     // the frame, and the steam over it
     FB: new Uint8Array(N * 3),
-    SD: new Uint8Array(N),
   };
 }
 
@@ -345,6 +347,8 @@ function consider(s, p, x, y, q, m) {
 }
 
 const AV = new Int32Array(40);
+const RMX = new Int32Array(FH); // the thickest steam in each row of the field
+const CV = new Int32Array(FW); // and a row of the field eased down to an LED's row
 
 // lay the lobes out: their noses, their outlines and the nearest outline to every LED
 function layout(s) {
@@ -565,14 +569,12 @@ function gush(s, i) {
   }
 }
 
-function puff(s, x, y, amb) {
-  let q = 0;
-  while (q < NPF && s.QD[q]) q++;
-  if (q >= NPF) return;
-  s.QX[q] = x * 256 + 128;
-  s.QY[q] = y * 256;
-  s.QR[q] = 600 + rndi(s, 600);
-  s.QD[q] = amb ? 90 + rndi(s, 80) : 150 + rndi(s, 100);
+// steam into the field at (x, y)
+function hiss(s, x, y, amt) {
+  const c = (x - (s.sx >> 8) + 4) >> 2, r = (y + (s.sy >> 8)) >> 2;
+  if (c < 0 || c >= FW || r < 0 || r >= FH) return;
+  const v = s.SF[r * FW + c] + amt;
+  s.SF[r * FW + c] = v > 16383 ? 16383 : v;
 }
 
 function tread(s, i, pd) {
@@ -666,7 +668,7 @@ function clinker(s) {
 }
 
 function rain(s) {
-  const na = at3(A_RAIN, s.k4), pp = at3(A_PUFF, s.k4);
+  const na = at3(A_RAIN, s.k4), pp = at3(A_HISS, s.k4);
   for (let k = 0; k < na; k++) {
     s.RX[k] += s.wx * 3;
     s.RY[k] += s.RV[k];
@@ -676,7 +678,10 @@ function rain(s) {
     else if (hy >= 0 && hx >= 0 && hx < W && memb(s, hx, hy) >= 0) hit = 1;
     if (hx < -12 || hx > W + 12) hit = 3;
     if (!hit) continue;
-    if (hit === 1 && rndi(s, 256) < pp) puff(s, hx, hy - 1, 0);
+    if (hit === 1) {
+      const df = s.FX[hy] - hx;
+      hiss(s, hx, hy - 1, pp + (df < 28 ? (28 - df) * 40 : 0));
+    }
     s.RY[k] = -(rndi(s, 40) + 2) * 256;
     s.RX[k] = (rndi(s, W + 24) - 12) * 256 + 128;
     s.RV[k] = 620 + rndi(s, 140);
@@ -685,21 +690,41 @@ function rain(s) {
 
 function steam(s) {
   const amb = at3(A_FUME, s.k4);
-  if (rndi(s, 256) < amb) {
-    // off the rock, mostly near the noses
-    const i = rndi(s, s.nl);
+  // off the rock, mostly near the noses
+  for (let i = 0; i < s.nl; i++) {
     let x = s.LX[i] - rndi(s, 20);
     x = x < 0 ? 0 : x;
-    puff(s, x, s.SU[x] - 1, 1);
+    hiss(s, x, s.SU[x] - 1, amb);
   }
-  for (let q = 0; q < NPF; q++) {
-    if (!s.QD[q]) continue;
-    s.QY[q] -= 50 + (s.QR[q] >> 5);
-    s.QX[q] += s.wx >> 1;
-    s.QR[q] += 14;
-    if (s.QR[q] > 3584) s.QR[q] = 3584;
-    s.QD[q] -= 1 + (s.QD[q] >> 7);
-    if (s.QD[q] <= 6 || s.QY[q] + s.QR[q] < 0) s.QD[q] = 0;
+  // rising: a row of cells at a time, spreading and thinning as it goes
+  s.ry += RISE;
+  s.sy += RISE;
+  if (s.sy >= 1024) {
+    s.sy -= 1024;
+    const F = s.SF, T = s.SF2;
+    for (let r = 0; r < FH; r++)
+      for (let c = 0; c < FW; c++) {
+        const rr = r + 1 < FH ? r + 1 : r;
+        const v = F[rr * FW + c] * 4 + (rr + 1 < FH ? F[(rr + 1) * FW + c] : 0) + F[r * FW + c] + (c > 0 ? F[rr * FW + c - 1] : 0) + (c + 1 < FW ? F[rr * FW + c + 1] : 0);
+        T[r * FW + c] = r + 1 < FH ? (v * 7) >> 6 : 0;
+      }
+    for (let k = 0; k < FW * FH; k++) F[k] = T[k];
+  }
+  // and blown along by the wind
+  s.sx += s.wx >> 1;
+  if (s.sx >= 1024 || s.sx < 0) {
+    const right = s.sx >= 1024;
+    s.sx += right ? -1024 : 1024;
+    for (let r = 0; r < FH; r++) {
+      const o = r * FW;
+      if (right) {
+        for (let c = FW - 1; c > 0; c--) s.SF[o + c] = s.SF[o + c - 1];
+        s.SF[o] = 0;
+      } else {
+        for (let c = 0; c < FW - 1; c++) s.SF[o + c] = s.SF[o + c + 1];
+        s.SF[o + FW - 1] = 0;
+      }
+    }
   }
 }
 
@@ -789,7 +814,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st;
   if (!s) return;
-  const nl = s.nl, k1 = s.k1, FB = s.FB, SD = s.SD, D = s.D, SID = s.SID;
+  const nl = s.nl, k1 = s.k1, FB = s.FB, D = s.D, SID = s.SID;
   // each outline's blocks this frame
   for (let i = 0; i < nl; i++) {
     const o = i * LPM, lp = s.LPX[i];
@@ -814,6 +839,7 @@ export function draw(display, params) {
   const wet = s.k4 + 256; // 0..512
   for (let y = 0; y < H; y++) {
     const L = y < GY ? s.LR[y] : -1;
+    const trow = ((((y + s.BVO[y]) * sc) >> 8) & 63) * 64, ush = s.BOF[y] - (s.RPH[y] >> 8);
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
       let r = 0, g = 0, b = 0;
@@ -885,8 +911,7 @@ export function draw(display, params) {
           if (bi === -1 && d < 2) T = h + 70;
           else {
             // the flank's rubble, its layer slid along
-            const u = x - (s.RPH[y] >> 8) + s.BOF[y];
-            const tq = ((((y + s.BVO[y]) * sc) >> 8) & 63) * 64 + (((u * sc) >> 8) & 63);
+            const tq = trow + ((((x + ush) * sc) >> 8) & 63);
             const ew = cws + (h >> 3) * sc - CED[tq] * 256;
             if (ew > 0) T = h + 16 + (h >> 2);
             else {
@@ -981,43 +1006,35 @@ export function draw(display, params) {
       }
     }
   }
-  // steam: every puff, frayed by the wisps rising through it
-  SD.fill(0);
-  const noy = (s.t >> 2) & 63, nox = (s.wacc >> 8) & 63;
-  for (let q = 0; q < NPF; q++) {
-    const qd = s.QD[q];
-    if (!qd) continue;
-    const QR = s.QR[q], R = (QR >> 8) + 1, R2 = (QR * QR) >> 8;
-    const cx = s.QX[q] >> 8, cy = s.QY[q] >> 8;
-    for (let py = cy - R; py <= cy + R; py++) {
-      if (py < 0 || py >= H) continue;
-      for (let px = cx - R; px <= cx + R; px++) {
-        if (px < 0 || px >= W) continue;
-        const ex = px * 256 + 128 - s.QX[q], ey = py * 256 + 128 - s.QY[q];
-        const d2 = (ex * ex + ey * ey) >> 8;
-        if (d2 >= R2) continue;
-        let w = 256 - tdiv(d2 * 256, R2);
-        w = (w * w) >> 8;
-        const n = NT[((py + noy) & 63) * 64 + ((px - nox) & 63)];
-        let a = (qd * w) >> 8;
-        a = (a * (n > 60 ? n - 60 : 0)) >> 7;
-        const p = py * W + px, v = SD[p] + a;
-        SD[p] = v > 255 ? 255 : v;
-      }
-    }
+  // steam, frayed by the wisps rising through it, where there is any
+  for (let r = 0; r < FH; r++) {
+    let m = 0;
+    for (let c = 0; c < FW; c++) if (s.SF[r * FW + c] > m) m = s.SF[r * FW + c];
+    RMX[r] = m;
   }
-  for (let p = 0; p < N; p++) {
-    const a0 = SD[p];
-    if (!a0) continue;
-    const a = (a0 * 7) >> 3;
-    const dist = D[p] >= 0 ? 0 : -D[p];
-    let lit = 256 - dist * 6;
-    lit = lit < 0 ? 0 : lit;
-    const sr = 96 + ((lit * 159) >> 8), sg = 96 + ((lit * 64) >> 8), sb = 108 - ((lit * 8) >> 8);
-    const o = p * 3;
-    FB[o] += ((sr - FB[o]) * a) >> 8;
-    FB[o + 1] += ((sg - FB[o + 1]) * a) >> 8;
-    FB[o + 2] += ((sb - FB[o + 2]) * a) >> 8;
+  const syo = s.sy >> 8, sxo = s.sx >> 8, noy = (s.ry >> 8) & 63, nox = (s.wacc >> 9) & 63;
+  for (let y = 0; y < H; y++) {
+    const fy = y + syo, r0 = fy >> 2, wy = fy & 3;
+    if (r0 + 1 >= FH || (RMX[r0] < 16 && RMX[r0 + 1] < 16)) continue;
+    for (let c = 0, o = r0 * FW; c < FW; c++, o++) CV[c] = s.SF[o] * (4 - wy) + s.SF[o + FW] * wy;
+    for (let x = 0; x < W; x++) {
+      const fx = x - sxo + 4, c0 = fx >> 2, wxx = fx & 3;
+      const v = (CV[c0] * (4 - wxx) + CV[c0 + 1] * wxx) >> 4;
+      if (v < 16) continue;
+      const n = NT[((y + noy) & 63) * 64 + ((x - nox) & 63)];
+      let a = (v * (n > 50 ? n - 50 : 0)) >> 10;
+      a = a > 230 ? 230 : a;
+      if (!a) continue;
+      const p = y * W + x;
+      const dist = D[p] >= 0 ? 0 : -D[p];
+      let lit = 256 - dist * 6;
+      lit = lit < 0 ? 0 : lit;
+      const sr = 96 + ((lit * 159) >> 8), sg = 96 + ((lit * 64) >> 8), sb = 108 - ((lit * 8) >> 8);
+      const q = p * 3;
+      FB[q] += ((sr - FB[q]) * a) >> 8;
+      FB[q + 1] += ((sg - FB[q + 1]) * a) >> 8;
+      FB[q + 2] += ((sb - FB[q + 2]) * a) >> 8;
+    }
   }
   // rain, lit orange where it passes the lava
   const na = at3(A_RAIN, s.k4);
