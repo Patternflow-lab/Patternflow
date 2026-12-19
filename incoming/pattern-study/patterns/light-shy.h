@@ -62,7 +62,8 @@ static const int32_t NGA[3] = {8 * 256, 10 * 256, 16 * 256};  // grains a cell, 
 static const int32_t GSA[3] = {27, 21, 18};     // a grain's radius, Q4
 static const int32_t FNC[5] = {1, 2, 4, 7, 12};  // flecks
 static const int32_t FRA[5] = {352, 272, 192, 144, 112};  // and their radius, Q4
-static const int32_t THA[3] = {100, 178, 290};  // the light the grains run from, of 256 for a full fleck
+static const int32_t THA[3] = {70, 178, 340};   // the light the grains run from, of 256 for a full fleck
+static const int32_t RTA[3] = {5, 10, 26};      // and how fast they come back, of 4096 two ticks
 static const int32_t STA[3] = {0, 40, 260};     // how fast the contents stream, of 65536 a turn a tick
 static const int32_t BNA[3] = {0, 40, 210};     // how much the stream piles them up, of 256
 static const int32_t LAMP[3] = {120, 135, 130};  // the microscope lamp under the leaf
@@ -466,7 +467,7 @@ static void tick() {
   }
   // the grains: each runs to the wall from light over its threshold and creeps back below it;
   // half the cells move a tick, each by two ticks' worth
-  const int32_t thr = at3(THA, k3);
+  const int32_t thr = at3(THA, k3), back = at3(RTA, k3);
   const int32_t st = at3(STA, k4), bn = at3(BNA, k4);
   for (int32_t c = (int32_t)(tc & 1); c < nc; c += 2) {
     int32_t sum = 0;
@@ -489,7 +490,7 @@ static void tick() {
         const int32_t d = (44 * GV[k]) >> 8;
         GA[k] = (int16_t)(a + (A - a < d ? A - a : d));
       } else if (A < a) {
-        const int32_t d = (10 * GV[k]) >> 8;
+        const int32_t d = (back * GV[k]) >> 8;
         GA[k] = (int16_t)(a - (a - A < d ? a - A : d));
       }
       // streaming: faster along the walls than across the face, slow where it piles up

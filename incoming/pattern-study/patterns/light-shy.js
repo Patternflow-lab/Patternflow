@@ -115,7 +115,8 @@ const NGA = [8, 10, 16]; // grains a cell
 const GSA = [27, 21, 18]; // a grain's radius, Q4
 const FNC = [1, 2, 4, 7, 12]; // flecks
 const FRA = [352, 272, 192, 144, 112]; // and their radius, Q4
-const THA = [100, 178, 290]; // the light the grains run from, of 256 for a full fleck
+const THA = [70, 178, 340]; // the light the grains run from, of 256 for a full fleck
+const RTA = [5, 10, 26]; // and how fast they come back, of 4096 two ticks
 const STA = [0, 40, 260]; // how fast the contents stream, of 65536 a turn a tick
 const BNA = [0, 40, 210]; // how much the stream piles them up, of 256
 
@@ -428,7 +429,7 @@ function tick(s) {
   }
   // the grains: each runs to the wall from light over its threshold and creeps back below it;
   // half the cells move a tick, each by two ticks' worth
-  const thr = at3(THA, s.k3);
+  const thr = at3(THA, s.k3), back = at3(RTA, s.k3);
   const st = at3(STA, s.k4), bn = at3(BNA, s.k4);
   for (let c = s.tc & 1; c < s.nc; c += 2) {
     let sum = 0;
@@ -451,7 +452,7 @@ function tick(s) {
         const d = (44 * s.GV[k]) >> 8;
         s.GA[k] = a + (A - a < d ? A - a : d);
       } else if (A < a) {
-        const d = (10 * s.GV[k]) >> 8;
+        const d = (back * s.GV[k]) >> 8;
         s.GA[k] = a - (a - A < d ? a - A : d);
       }
       // streaming: faster along the walls than across the face, slow where it piles up
