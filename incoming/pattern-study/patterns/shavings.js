@@ -461,7 +461,7 @@ export function draw(display, params) {
     s.cn = s.nk;
     s.cb = s.bn;
   }
-  // where the heart lies under the face's middle: below it, beside it, or just under the face
+  // where the heart lies under the face's middle: Sawn turns it round to the side, or lifts it to just under the face
   const phi = k3 < 0 ? (-k3 * 1024) >> 8 : 0;
   const rk = k3 > 0 ? s.br0 - (((s.br0 - 40) * k3) >> 8) : s.br0;
   const G = {

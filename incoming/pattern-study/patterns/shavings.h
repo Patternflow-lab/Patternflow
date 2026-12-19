@@ -494,7 +494,7 @@ void draw() {
     cn = nk;
     cb = bn;
   }
-  // where the heart lies under the face's middle: below it, beside it, or just under the face
+  // where the heart lies under the face's middle: Sawn turns it round to the side, or lifts it to just under the face
   Geo G;
   G.phi = k3 < 0 ? (-k3 * 1024) >> 8 : 0;
   // quarter-sawn, a knot is cut along its branch and draws out across the board
