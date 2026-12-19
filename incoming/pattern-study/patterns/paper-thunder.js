@@ -16,10 +16,11 @@
 // cracks a second; at 1 a long braid of tiny crackers that runs up in a roar of small flashes.
 // Knob 2: Strings. How many strings hang from the beam: one at 0, three in the middle, five at 4.
 // Knob 3: Wind. At -1 still air: the smoke climbs straight and pools under the beam and the paper
-// falls straight down in a heap under each string; at 1 a gusty night that swings the strings,
-// streams the smoke sideways and lifts the paper off the ground again.
+// falls straight down in a heap under each string; in the middle a breeze that turns from one way
+// down the street to the other; at 1 a gusty wind that swings the strings, streams the smoke
+// sideways and blows the paper along the street and up off it again.
 // Knob 4: Smoke. At -1 dry powder that leaves little smoke, so each flash stands on the dark; at 1
-// thick smoke that hangs for half a minute and glows orange with every crack.
+// thick smoke that hangs for a minute and glows orange with every crack.
 //
 // The panel is a shuttered shop front with a beam along the top and the street at the bottom. A
 // warm lamp off to the left lights it faintly. The strings hang from hooks on the beam. A string
@@ -49,6 +50,7 @@ const LW = 17, LH = 33; // the light, a lattice point every four LEDs
 const DG1 = 1611930, DG2 = 993651; // the gusts: a turn in 89 and in 144 seconds
 const DPA = 1034437; // the lighter's pace: a turn in 138 seconds
 const SLOPE = 110; // a cracker hangs down this much a column, of 256
+const CREEP = 70; // how fast the wind moves the paper along the street
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -59,26 +61,26 @@ const at3 = (T, v) => (v < 0 ? T[0] + tdiv((T[1] - T[0]) * (v + 256), 256) : T[1
 
 // Braid
 const A_LEN = [8, 5, 3]; // a cracker's length, LEDs
-const A_THK = [3, 2, 2]; // and its thickness
+const A_THK = [3, 3, 2]; // and its thickness
 const A_PIT = [768, 384, 256]; // rows from one cracker to the next, Q8
 const A_CNT = [16, 40, 72]; // crackers on a string, before the spread
 const A_GAP = [2304, 768, 320]; // ticks from one crack to the next, Q8
-const A_FR = [14, 9, 6]; // a flash's radius, LEDs
-const A_FI = [420, 330, 230]; // and its light
+const A_FR = [10, 6, 4]; // a flash's radius, LEDs
+const A_FI = [360, 270, 190]; // and its light
 const A_PAP = [6, 3, 1]; // shreds a crack throws
 const A_PUF = [20000, 11000, 5000]; // smoke a crack makes
 // Wind
-const A_WB = [0, 22, 70]; // the steady wind, Q8 LEDs a tick
-const A_WG = [0, 40, 120]; // the gusts on top of it
+const A_WB = [0, 0, 60]; // the steady wind, Q8 LEDs a tick, to the right
+const A_WG = [0, 44, 120]; // the breeze on top of it, either way
 const A_SWA = [0, 80, 300]; // how far a string's end swings, Q8 LEDs
 // Smoke
-const A_SK = [60, 256, 620]; // smoke a crack makes, of 256
-const A_SDC = [900, 300, 80]; // how fast it thins, of 65536 a tick
+const A_SK = [60, 400, 900]; // smoke a crack makes, of 256
+const A_SDC = [700, 80, 20]; // how fast it thins, of 65536 a tick
 
 const AMC = [255, 196, 140]; // the lamp's light, of 255 a channel
 const SKC = [70, 96, 170]; // the night sky's, from above
 const FLC = [255, 228, 186]; // a flash's
-const SMA = [150, 146, 142]; // the smoke's colour
+const SMA = [176, 168, 158]; // the smoke's colour
 // paper: red, a fold of red, gold, buff
 const PCOL = [[204, 30, 26], [140, 18, 16], [214, 172, 70], [176, 146, 104]];
 
@@ -176,7 +178,7 @@ for (let y = 0; y < H; y++)
   }
 // the light of a flash at a distance: index d squared over 16, of 256
 const LT = new Int32Array(1281);
-for (let i = 0; i <= 1280; i++) LT[i] = tdiv(256 * 420, 420 + i * 16);
+for (let i = 0; i <= 1280; i++) LT[i] = tdiv(256 * 160, 160 + i * 16);
 // a flash's own glow, by its heat of 255: white, then yellow, orange and red
 const FC = new Uint8Array(256 * 3);
 for (let e = 0; e < 256; e++) {
@@ -196,7 +198,7 @@ for (let i = 0; i <= 256; i++) {
 }
 // how much a cell of smoke hides, by its density over 8
 const OP = new Uint8Array(1025);
-for (let i = 0; i <= 1024; i++) OP[i] = tdiv(240 * i, i + 160);
+for (let i = 0; i <= 1024; i++) OP[i] = tdiv(180 * i, i + 160);
 
 function newState() {
   return {
@@ -260,6 +262,9 @@ const heap = (s, x) => {
 
 function hang(s, j) {
   const v = s.k1;
+  // a hook somewhere in its share of the beam
+  const nh = s.nh, jit = tdiv(W >> 1, nh) - 3;
+  s.HX[j] = tdiv((2 * j + 1) * W, 2 * nh) + (jit > 0 ? rndi(s, 2 * jit + 1) - jit : 0);
   s.HB[j] = v;
   s.HL[j] = at3(A_LEN, v);
   s.HK[j] = at3(A_THK, v);
@@ -351,8 +356,8 @@ function tick(s) {
   s.g1 = (s.g1 + DG1) >>> 0;
   s.g2 = (s.g2 + DG2) >>> 0;
   s.pa = (s.pa + DPA) >>> 0;
-  let g = SIN[s.g1 >>> 22] + (SIN[s.g2 >>> 22] >> 1);
-  if (g < 0) g = 0;
+  // the breeze turns: two slow waves, either way along the street
+  const g = SIN[s.g1 >>> 22] + (SIN[s.g2 >>> 22] >> 1);
   s.gust = g;
   s.wnd = at3(A_WB, s.k3) + ((at3(A_WG, s.k3) * g) >> 14);
   const pace = 256 + ((SIN[s.pa >>> 22] * 120) >> 14);
@@ -366,10 +371,12 @@ function tick(s) {
     }
     s.nh = nh;
   }
-  for (let j = 0; j < nh; j++) s.HX[j] = tdiv((2 * j + 1) * W, 2 * nh);
   // now and then everyone waiting is lit at once
   let all = 0;
   if (rndi(s, 3600) === 0) all = 1;
+  // when nothing is going off, the lighter goes to the first string that has hung a little while
+  let quiet = 1;
+  for (let j = 0; j < nh; j++) if (s.HS[j] >= 3) quiet = 0;
   for (let j = 0; j < nh; j++) {
     // the swing: the wind leans the string and it sways on top
     s.HW[j] = (s.HW[j] + 9 + j * 2) & 1023;
@@ -385,7 +392,8 @@ function tick(s) {
         s.HD[j] = ((30 + rndi(s, 90)) * pace) >> 8;
       }
     } else if (st === 2) {
-      if (s.HT[j] >= s.HD[j] || all) {
+      if (s.HT[j] >= s.HD[j] || all || (quiet && s.HT[j] >= 20)) {
+        quiet = 0;
         s.HS[j] = 3;
         s.HT[j] = 0;
         s.HD[j] = 44;
@@ -420,14 +428,14 @@ function tick(s) {
       if (s.HM[j] === 0) {
         s.HS[j] = 0;
         s.HT[j] = 0;
-        s.HD[j] = ((30 + rndi(s, 90)) * pace) >> 8;
+        s.HD[j] = 20 + rndi(s, 40);
       }
     }
   }
   // flashes die fast
   for (let f = 0; f < NF; f++)
     if (s.FI[f] > 0) {
-      s.FI[f] = (s.FI[f] * 140) >> 8;
+      s.FI[f] = (s.FI[f] * 90) >> 8;
       if (s.FI[f] < 10) s.FI[f] = 0;
     }
   // loose crackers fall, lie, and some go off where they lie
@@ -505,8 +513,23 @@ function tick(s) {
     }
   }
   for (let x = 0; x < W; x++) s.PA[x] -= s.PA[x] >> 12;
-  if (wnd > 40 && g > 9000) {
-    let n = (wnd * (g - 9000)) >> 19;
+  // the wind pushes it along the street and off the panel
+  const aw = abs(wnd);
+  if (wnd > 0)
+    for (let x = W - 1; x >= 0; x--) {
+      const m = (s.PA[x] * aw * CREEP) >> 16;
+      s.PA[x] -= m;
+      if (x + 1 < W) s.PA[x + 1] += m;
+    }
+  else if (wnd < 0)
+    for (let x = 0; x < W; x++) {
+      const m = (s.PA[x] * aw * CREEP) >> 16;
+      s.PA[x] -= m;
+      if (x > 0) s.PA[x - 1] += m;
+    }
+  // and a strong gust lifts some of it
+  if (aw > 50) {
+    let n = (aw - 50) >> 4;
     while (n-- > 0) {
       const x = rndi(s, W);
       if (s.PA[x] > 512) {
@@ -518,9 +541,10 @@ function tick(s) {
   // the smoke rises, blows with the wind, gathers under the beam and thins
   {
     const SM = s.SM, S2 = s.S2;
-    const ry = 30; // of 256 a cell a tick
+    const ry = 12; // of 256 a cell a tick
     let ux = wnd >> 1; // of 256 a cell a tick
     if (ux > 200) ux = 200;
+    if (ux < -200) ux = -200;
     const dec = at3(A_SDC, s.k4);
     for (let cy = 0; cy < SH; cy++)
       for (let cx = 0; cx < SW; cx++) {
@@ -531,8 +555,8 @@ function tick(s) {
         if (cy > 0) v -= (SM[c] * ry) >> 8;
         v += (below * ry) >> 8;
         // across
-        const left = cx > 0 ? SM[c - 1] : 0;
-        v += ((left - SM[c]) * ux) >> 8;
+        if (ux > 0) v += (((cx > 0 ? SM[c - 1] : 0) - SM[c]) * ux) >> 8;
+        else v += (((cx < SW - 1 ? SM[c + 1] : 0) - SM[c]) * -ux) >> 8;
         S2[c] = v;
       }
     // every other tick it spreads, more under the beam
@@ -707,7 +731,39 @@ export function draw(display, params) {
       FB[o + 1] = (g * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
       FB[o + 2] = (b * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
     }
-  // the hooks and the strings
+  // loose crackers, falling or lying in the street
+  for (let l = 0; l < NL; l++) {
+    if (s.LS[l] === 0) continue;
+    const x = s.LX[l] >> 8, y = s.LY[l] >> 8;
+    if (s.LS[l] === 1) cracker(s, x, y - (s.LL[l] >> 1), 2, s.LL[l] > 6 ? 3 : 2, 1, 256 * 3);
+    else cracker(s, x - (s.LL[l] >> 1), y - 1, s.LL[l], 2, 1, 0);
+  }
+  // the smoke, lit by the lamp and the flashes, over the wall and the street
+  {
+    const SM = s.SM;
+    const tx = (s.tc >> 2) & 63, ty = (s.tc >> 3) & 63;
+    for (let y = 0; y < H; y++) {
+      const cy = y >> 1, fy = y & 1, cy1 = cy + 1 < SH ? cy + 1 : cy;
+      for (let x = 0; x < W; x++) {
+        const cx = x >> 1, fx = x & 1, cx1 = cx + 1 < SW ? cx + 1 : cx;
+        const a = SM[cy * SW + cx], b = SM[cy * SW + cx1], c = SM[cy1 * SW + cx], d = SM[cy1 * SW + cx1];
+        let v = fy ? (fx ? (a + b + c + d) >> 2 : (a + c) >> 1) : fx ? (a + b) >> 1 : a;
+        if (v < 8) continue;
+        v >>= 1;
+        if (v > 1024) v = 1024;
+        const p = y * W + x, o = p * 3;
+        const op = (OP[v] * (160 + (NT[((y + ty) & 63) * 64 + ((x + tx) & 63)] >> 1) - 32)) >> 8;
+        const l = LI[p];
+        const sr = (SMA[0] * (AL[o] + ((l * FLC[0]) >> 8))) >> 8;
+        const sg = (SMA[1] * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
+        const sb = (SMA[2] * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
+        FB[o] += ((sr - FB[o]) * op) >> 8;
+        FB[o + 1] += ((sg - FB[o + 1]) * op) >> 8;
+        FB[o + 2] += ((sb - FB[o + 2]) * op) >> 8;
+      }
+    }
+  }
+  // the hooks and the strings, in front of the smoke
   for (let j = 0; j < s.nh; j++) {
     const hx = s.HX[j];
     put(s, hx, EY, 150, 140, 120);
@@ -735,38 +791,6 @@ export function draw(display, params) {
         if ((dz >= 0) !== (pass === 1)) continue;
         const rc = (len * SIN[(az + 256) & 1023]) >> 14;
         braided(s, hx + swing(s, j, y), y, rc, thk, dz);
-      }
-    }
-  }
-  // loose crackers, falling or lying in the street
-  for (let l = 0; l < NL; l++) {
-    if (s.LS[l] === 0) continue;
-    const x = s.LX[l] >> 8, y = s.LY[l] >> 8;
-    if (s.LS[l] === 1) cracker(s, x, y - (s.LL[l] >> 1), 2, s.LL[l] > 6 ? 3 : 2, 1, 256 * 3);
-    else cracker(s, x - (s.LL[l] >> 1), y - 1, s.LL[l], 2, 1, 0);
-  }
-  // the smoke, lit by the lamp and the flashes, over everything behind it
-  {
-    const SM = s.SM;
-    const tx = (s.tc >> 2) & 63, ty = (s.tc >> 3) & 63;
-    for (let y = 0; y < H; y++) {
-      const cy = y >> 1, fy = y & 1, cy1 = cy + 1 < SH ? cy + 1 : cy;
-      for (let x = 0; x < W; x++) {
-        const cx = x >> 1, fx = x & 1, cx1 = cx + 1 < SW ? cx + 1 : cx;
-        const a = SM[cy * SW + cx], b = SM[cy * SW + cx1], c = SM[cy1 * SW + cx], d = SM[cy1 * SW + cx1];
-        let v = fy ? (fx ? (a + b + c + d) >> 2 : (a + c) >> 1) : fx ? (a + b) >> 1 : a;
-        if (v < 8) continue;
-        v >>= 2;
-        if (v > 1024) v = 1024;
-        const p = y * W + x, o = p * 3;
-        const op = (OP[v] * (160 + (NT[((y + ty) & 63) * 64 + ((x + tx) & 63)] >> 1) - 32)) >> 8;
-        const l = LI[p];
-        const sr = (SMA[0] * (AL[o] + ((l * FLC[0]) >> 8))) >> 8;
-        const sg = (SMA[1] * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
-        const sb = (SMA[2] * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
-        FB[o] += ((sr - FB[o]) * op) >> 8;
-        FB[o + 1] += ((sg - FB[o + 1]) * op) >> 8;
-        FB[o + 2] += ((sb - FB[o + 2]) * op) >> 8;
       }
     }
   }
