@@ -312,7 +312,7 @@ function smooth(s) {
         yy = yy < 0 ? 0 : yy > GH - 1 ? GH - 1 : yy;
         a += T[yy * GW + x] * (4 - (d < 0 ? -d : d));
       }
-      V[y * GW + x] = a > 8191 ? a >> 4 : 0;
+      V[y * GW + x] = a > 65535 ? a >> 4 : 0;
     }
 }
 
@@ -380,7 +380,7 @@ function tick(s) {
       const g = G[o];
       if (g > 0) {
         const c = (g * fall + 65535) >> 16;
-        const ng = g - c > 511 ? g - c : 0;
+        const ng = g - c > 1535 ? g - c : 0;
         G[o] = ng;
         let f = F[o] + (g - ng);
         F[o] = f > 65535 ? 65535 : f;
@@ -388,7 +388,7 @@ function tick(s) {
       const f = F[o];
       if (f > 0) {
         const nf = f - ((f * 160 + 65535) >> 16);
-        F[o] = nf > 2047 ? nf : 0;
+        F[o] = nf > 6143 ? nf : 0;
       }
     }
   }
@@ -479,10 +479,9 @@ export function update(dt, input, params) {
 
 // the frame
 const FR = new Uint8Array(W * H), FG = new Uint8Array(W * H), FB = new Uint8Array(W * H);
-const c8 = (v) => (v > 255 ? 255 : v < 0 ? 0 : v);
 
-// the three fields between two rows of the grid, for one row of LEDs
-const RG = new Int32Array(GW), RV = new Int32Array(GW), RF = new Int32Array(GW), RZ = new Int32Array(GW);
+// the ground's bareness and yellow between two rows of the grid, for one row of LEDs
+const RE = new Int32Array(GW), RQ = new Int32Array(GW), RZ = new Int32Array(GW);
 
 // one LED of the hedge, unless a gate's gap is there
 function hedge(s, x, y) {
@@ -504,13 +503,23 @@ export function draw(display, params) {
   if (!s || !s.init) return;
   const G = s.G, V = s.V, F = s.F;
   for (let y = 0; y < H; y++) {
+    // down the row's two lines of cells first: how bare the ground is, and how much yellow is on it, new
+    // leaves and the leaves kicked aside that heap up along a path's edges
     const i0 = IY[y] * GW, wy = WY[y];
     for (let c = 0; c < GW; c++) {
       const a = i0 + c, b = a + GW;
-      RG[c] = G[a] + (((G[b] - G[a]) * wy) >> 8);
-      RV[c] = V[a] + (((V[b] - V[a]) * wy) >> 8);
-      RF[c] = F[a] + (((F[b] - F[a]) * wy) >> 8);
-      RZ[c] = RG[c] | RV[c] | RF[c];
+      const g = G[a] + (((G[b] - G[a]) * wy) >> 8);
+      const v = V[a] + (((V[b] - V[a]) * wy) >> 8);
+      const f = F[a] + (((F[b] - F[a]) * wy) >> 8);
+      let e = (g * 9) >> 10;
+      e = e > 255 ? 255 : e;
+      let q = f >> 9;
+      const h = v * 2 - g;
+      if (h > 8191) q += (h > 65535 ? 65535 : h) >> 10;
+      q = q > 3 ? q : 0;
+      RE[c] = e;
+      RQ[c] = q;
+      RZ[c] = e | q;
     }
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
@@ -522,37 +531,23 @@ export function draw(display, params) {
         FB[o] = LB[o];
         continue;
       }
-      const g = RG[i] + (((RG[i + 1] - RG[i]) * wx) >> 8);
-      const v = RV[i] + (((RV[i + 1] - RV[i]) * wx) >> 8);
-      const f = RF[i] + (((RF[i + 1] - RF[i]) * wx) >> 8);
+      const e = RE[i] + (((RE[i + 1] - RE[i]) * wx) >> 8);
+      const q = RQ[i] + (((RQ[i + 1] - RQ[i]) * wx) >> 8);
       let r = LR[o], gg = LG[o], b = LB[o];
-      // new leaves, yellow, over the old
-      const fq = f >> 9;
-      if (fq > 0) {
-        r += ((GOLD[0] - r) * fq) >> 8;
-        gg += ((GOLD[1] - gg) * fq) >> 8;
-        b += ((GOLD[2] - b) * fq) >> 8;
-      }
-      // leaves kicked aside heap up along a path's edges
-      let h = v * 2 - g;
-      if (h > 1023) {
-        h = h > 65535 ? 65535 : h;
-        const lift = 256 + (h >> 10);
-        r = (r * lift) >> 8;
-        gg = (gg * lift) >> 8;
-        b = (b * lift) >> 8;
+      if (q > 0) {
+        r += ((GOLD[0] - r) * q) >> 8;
+        gg += ((GOLD[1] - gg) * q) >> 8;
+        b += ((GOLD[2] - b) * q) >> 8;
       }
       // bare earth where the leaves are gone
-      let e = (g * 9) >> 10;
       if (e > 0) {
-        e = e > 255 ? 255 : e;
         r += ((EARTH[0] - r) * e) >> 8;
         gg += ((EARTH[1] - gg) * e) >> 8;
         b += ((EARTH[2] - b) * e) >> 8;
       }
-      FR[o] = c8(r);
-      FG[o] = c8(gg);
-      FB[o] = c8(b);
+      FR[o] = r;
+      FG[o] = gg;
+      FB[o] = b;
     }
   }
   // the hedge, with a gap at each gate

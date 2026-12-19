@@ -313,7 +313,7 @@ static void smooth() {
         yy = yy < 0 ? 0 : yy > GH - 1 ? GH - 1 : yy;
         a += TB[yy * GW + x] * (4 - (d < 0 ? -d : d));
       }
-      V[y * GW + x] = a > 8191 ? a >> 4 : 0;
+      V[y * GW + x] = a > 65535 ? a >> 4 : 0;
     }
 }
 
@@ -380,7 +380,7 @@ static void tick() {
       const int32_t g = G[o];
       if (g > 0) {
         const int32_t c = (g * fall + 65535) >> 16;
-        const int32_t ng = g - c > 511 ? g - c : 0;
+        const int32_t ng = g - c > 1535 ? g - c : 0;
         G[o] = ng;
         const int32_t f = F[o] + (g - ng);
         F[o] = f > 65535 ? 65535 : f;
@@ -388,7 +388,7 @@ static void tick() {
       const int32_t f = F[o];
       if (f > 0) {
         const int32_t nf = f - ((f * 160 + 65535) >> 16);
-        F[o] = nf > 2047 ? nf : 0;
+        F[o] = nf > 6143 ? nf : 0;
       }
     }
   }
@@ -482,8 +482,8 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// the three fields between two rows of the grid, for one row of LEDs
-static int32_t RG[GW], RV[GW], RF[GW], RZ[GW];
+// the ground's bareness and yellow between two rows of the grid, for one row of LEDs
+static int32_t RE[GW], RQ[GW], RZ[GW];
 
 // one LED of the hedge, unless a gate's gap is there
 static void hedge(int32_t x, int32_t y) {
@@ -515,13 +515,23 @@ void draw() {
     return;
   }
   for (int32_t y = 0; y < H; y++) {
+    // down the row's two lines of cells first: how bare the ground is, and how much yellow is on it, new
+    // leaves and the leaves kicked aside that heap up along a path's edges
     const int32_t i0 = IY[y] * GW, wy = WY[y];
     for (int32_t c = 0; c < GW; c++) {
       const int32_t a = i0 + c, b = a + GW;
-      RG[c] = G[a] + (((G[b] - G[a]) * wy) >> 8);
-      RV[c] = V[a] + (((V[b] - V[a]) * wy) >> 8);
-      RF[c] = F[a] + (((F[b] - F[a]) * wy) >> 8);
-      RZ[c] = RG[c] | RV[c] | RF[c];
+      const int32_t g = G[a] + (((G[b] - G[a]) * wy) >> 8);
+      const int32_t v = V[a] + (((V[b] - V[a]) * wy) >> 8);
+      const int32_t f = F[a] + (((F[b] - F[a]) * wy) >> 8);
+      int32_t e = (g * 9) >> 10;
+      e = e > 255 ? 255 : e;
+      int32_t q = f >> 9;
+      const int32_t h = v * 2 - g;
+      if (h > 8191) q += (h > 65535 ? 65535 : h) >> 10;
+      q = q > 3 ? q : 0;
+      RE[c] = e;
+      RQ[c] = q;
+      RZ[c] = e | q;
     }
     for (int32_t x = 0; x < W; x++) {
       const int32_t o = y * W + x;
@@ -533,37 +543,23 @@ void draw() {
         FB[o] = LB[o];
         continue;
       }
-      const int32_t g = RG[i] + (((RG[i + 1] - RG[i]) * wx) >> 8);
-      const int32_t v = RV[i] + (((RV[i + 1] - RV[i]) * wx) >> 8);
-      const int32_t f = RF[i] + (((RF[i + 1] - RF[i]) * wx) >> 8);
+      const int32_t e = RE[i] + (((RE[i + 1] - RE[i]) * wx) >> 8);
+      const int32_t q = RQ[i] + (((RQ[i + 1] - RQ[i]) * wx) >> 8);
       int32_t r = LR[o], gg = LG[o], b = LB[o];
-      // new leaves, yellow, over the old
-      const int32_t fq = f >> 9;
-      if (fq > 0) {
-        r += ((GOLD[0] - r) * fq) >> 8;
-        gg += ((GOLD[1] - gg) * fq) >> 8;
-        b += ((GOLD[2] - b) * fq) >> 8;
-      }
-      // leaves kicked aside heap up along a path's edges
-      int32_t h = v * 2 - g;
-      if (h > 1023) {
-        h = h > 65535 ? 65535 : h;
-        const int32_t lift = 256 + (h >> 10);
-        r = (r * lift) >> 8;
-        gg = (gg * lift) >> 8;
-        b = (b * lift) >> 8;
+      if (q > 0) {
+        r += ((GOLD[0] - r) * q) >> 8;
+        gg += ((GOLD[1] - gg) * q) >> 8;
+        b += ((GOLD[2] - b) * q) >> 8;
       }
       // bare earth where the leaves are gone
-      int32_t e = (g * 9) >> 10;
       if (e > 0) {
-        e = e > 255 ? 255 : e;
         r += ((EARTH[0] - r) * e) >> 8;
         gg += ((EARTH[1] - gg) * e) >> 8;
         b += ((EARTH[2] - b) * e) >> 8;
       }
-      FR[o] = c8(r);
-      FG[o] = c8(gg);
-      FB[o] = c8(b);
+      FR[o] = (uint8_t)r;
+      FG[o] = (uint8_t)gg;
+      FB[o] = (uint8_t)b;
     }
   }
   // the hedge, with a gap at each gate
