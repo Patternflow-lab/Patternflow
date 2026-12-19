@@ -66,10 +66,10 @@ static const int32_t THA[3] = {70, 178, 340};   // the light the grains run from
 static const int32_t RTA[3] = {5, 10, 26};      // and how fast they come back, of 4096 two ticks
 static const int32_t STA[3] = {0, 40, 260};     // how fast the contents stream, of 65536 a turn a tick
 static const int32_t BNA[3] = {0, 40, 250};     // how much the stream piles them up, of 256
-static const int32_t LAMP[3] = {120, 135, 130};  // the microscope lamp under the leaf
-static const int32_t SUL[3] = {405, 303, 137};   // the sun through it, of 256 of the lamp's: 190, 160 and 70 of 256
+static const int32_t LAMP[3] = {144, 162, 156};  // the microscope lamp under the leaf
+static const int32_t SUL[3] = {338, 253, 115};   // the sun through it, of 256 of the lamp's: 190, 160 and 70 of 256
 static const int32_t CLR[3] = {218, 230, 220};   // a cell's clear sap, of 256 of the light
-static const int32_t GDK[3] = {12, 48, 12}, GLT[3] = {64, 156, 44};  // a grain's green at its rim and its middle
+static const int32_t GDK[3] = {10, 38, 10}, GLT[3] = {51, 125, 35};  // a grain's green at its rim and its middle
 
 float tissueK = 0.0f, flecksK = 2.0f, toleranceK = 0.0f, cyclosisK = 0.06f;  // where the Lab opens them
 

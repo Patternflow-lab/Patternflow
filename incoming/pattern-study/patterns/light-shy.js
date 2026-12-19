@@ -523,10 +523,10 @@ export function update(dt, input, params) {
   }
 }
 
-const LAMP = [120, 135, 130]; // the microscope lamp under the leaf
-const SUL = [405, 303, 137]; // the sun through it, of 256 of the lamp's: 190, 160 and 70 of 256
+const LAMP = [144, 162, 156]; // the microscope lamp under the leaf
+const SUL = [338, 253, 115]; // the sun through it, of 256 of the lamp's: 190, 160 and 70 of 256
 const CLR = [218, 230, 220]; // a cell's clear sap, of 256 of the light
-const GDK = [12, 48, 12], GLT = [64, 156, 44]; // a grain's green at its rim and its middle
+const GDK = [10, 38, 10], GLT = [51, 125, 35]; // a grain's green at its rim and its middle
 
 // one cell's grains as beads, and from them how much light each of its LEDs lets through
 function restamp(s, c) {
