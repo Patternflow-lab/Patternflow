@@ -56,7 +56,7 @@ const NG = 6; // cans let go at most
 const TL = 40; // the ticks of a can's path the eye keeps: a third of a second
 const GW = 64, GH = 64, GN = GW * GH; // the field's grid of half-metre cells
 const GU0 = -4096, GV0 = 1024; // its near left corner, Q8 m: 16 m to the left, 4 m out
-const LAY = 1600; // LEDs of the field laid again a frame, at most
+const LAY = 2000; // LEDs of the field laid again a frame, at most
 const LR2 = 1048576; // how far a can's light reaches, squared, Q16 square metres: 4 m
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -621,6 +621,7 @@ function fire(s) {
     for (let c = j * GW; c < j * GW + GW; c++) {
       let h = HT[c];
       if (h === 0) continue;
+      const h0 = h, l0 = LF[c];
       let f = F[c];
       const burn = f > 2 ? 2 : f;
       f -= burn;
@@ -631,7 +632,8 @@ function fire(s) {
       HT[c] = h;
       if (h === 0) RB[j]--;
       Q[c] = (255 - LF[c]) | h;
-      mark(s, c);
+      // drawn again only when the fire or the char has changed by a step the eye can see
+      if (h === 0 || (h0 ^ h) >> 3 !== 0 || (l0 ^ LF[c]) >> 3 !== 0) mark(s, c);
       if (h > 40 && spa > 0) {
         const i = c & 63;
         for (let n = 0; n < 4; n++) {
@@ -649,9 +651,10 @@ function fire(s) {
     for (let c = 0; c < GN; c++)
       if (HT[c] === 0 && F[c] < FM[c]) {
         F[c]++;
+        const l0 = LF[c];
         LF[c] = tdiv(F[c] * 255, FM[c]);
         Q[c] = 255 - LF[c];
-        mark(s, c);
+        if (LF[c] === 255 || (l0 ^ LF[c]) >> 3 !== 0) mark(s, c);
       }
 }
 

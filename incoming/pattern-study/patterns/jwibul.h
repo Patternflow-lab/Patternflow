@@ -52,7 +52,7 @@ constexpr int32_t NG = 6;       // cans let go at most
 constexpr int32_t TL = 40;      // the ticks of a can's path the eye keeps
 constexpr int32_t GW = 64, GH = 64, GN = GW * GH;  // the field's grid of half-metre cells
 constexpr int32_t GU0 = -4096, GV0 = 1024;  // its near left corner, Q8 m
-constexpr int32_t LAY = 1600;   // LEDs of the field laid again a frame, at most
+constexpr int32_t LAY = 2000;   // LEDs of the field laid again a frame, at most
 constexpr int32_t LR2 = 1048576;  // how far a can's light reaches, squared, Q16 square metres
 
 // the knobs' anchors at -1, 0 and 1
@@ -461,6 +461,7 @@ static void fire() {
     for (int32_t c = j * GW; c < j * GW + GW; c++) {
       int32_t h = HT[c];
       if (h == 0) continue;
+      const int32_t h0 = h, l0 = LF[c];
       int32_t f = F[c];
       const int32_t burn = f > 2 ? 2 : f;
       f -= burn;
@@ -471,7 +472,7 @@ static void fire() {
       HT[c] = (uint8_t)h;
       if (h == 0) RB[j]--;
       Q[c] = (uint8_t)((255 - LF[c]) | h);
-      mark(c);
+      if (h == 0 || ((h0 ^ h) >> 3) != 0 || ((l0 ^ LF[c]) >> 3) != 0) mark(c);
       if (h > 40 && spa > 0) {
         const int32_t i = c & 63;
         for (int32_t n = 0; n < 4; n++) {
@@ -488,9 +489,10 @@ static void fire() {
     for (int32_t c = 0; c < GN; c++)
       if (HT[c] == 0 && F[c] < FM[c]) {
         F[c]++;
+        const int32_t l0 = LF[c];
         LF[c] = (uint8_t)(F[c] * 255 / FM[c]);
         Q[c] = (uint8_t)(255 - LF[c]);
-        mark(c);
+        if (LF[c] == 255 || ((l0 ^ LF[c]) >> 3) != 0) mark(c);
       }
 }
 
