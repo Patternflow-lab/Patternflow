@@ -14,7 +14,7 @@
 // Knob 1: Temper. How the carts are wired. At -1 nearly every cart is wired straight and excited, so it turns away from light and runs from it into the dark corners; in the middle every wiring is in the crowd, the shy ones hiding, the fond ones stopped in a ring round each bulb, the curious ones going from pool to pool and the fierce ones racing through the bright middle; at 1 nearly every cart is wired crossed and charges the nearest light.
 // Knob 2: Carts. How many carts are on the floor, from three to twenty-four. Turning it down lifts the last ones off the floor; turning it up puts them back where they were.
 // Knob 3: Beacons. Lights of the carts' own. At -1 no cart carries a light and only the hanging bulbs light the floor; in the middle a third of the carts carry a coloured bulb that the others see and steer by; at 1 every cart carries one and the hanging bulbs are switched off, so the carts steer only by each other.
-// Knob 4: Drop. How far the bulbs hang down from the ceiling. At -1 they hang high and light broad, soft pools that reach across the floor; at 1 they hang low over the tiles and throw small, hard, bright pools with dark floor between, and on their longer cords they swing slower.
+// Knob 4: Drop. How far the bulbs hang down from the ceiling. At -1 they hang high and light broad, soft pools that reach across the floor; at 1 they hang low over the tiles and throw small, hard, bright pools with dark floor between, and on their longer cords they swing slower. Each bulb hangs a little higher or lower than that, and its trolley winds the cord as it rolls.
 //
 // The floor is seen from straight above: square tiles in a dim blue room, three bare bulbs hanging on
 // cords, each lighting a warm pool under it. A cart is a little shell on two wheels with a light-eye
@@ -164,6 +164,7 @@ function newState() {
     SA: new Int32Array(NC), SB: new Int32Array(NC),
     LX: new Int32Array(NL), LY: new Int32Array(NL), LP: new Int32Array(NL), LS: new Int32Array(NL), LC: new Int32Array(NL),
     TX: new Int32Array(NL), TY: new Int32Array(NL), UX: new Int32Array(NL), UY: new Int32Array(NL),
+    SS: new Int32Array(NL), ST: new Int32Array(NL), LE: new Int32Array(NL),
     SX: new Int32Array(NL), SY: new Int32Array(NL), VX: new Int32Array(NL), VY: new Int32Array(NL),
     gust: 0, bo: 0, bon: 0,
     LTB: new Int32Array(TN), ltFor: -9999,
@@ -182,17 +183,18 @@ function rnd(s) {
 }
 const rndi = (s, k) => Math.floor(((rnd(s) >>> 16) * k) / 65536);
 
-// a place for bulb l to go on the floor, away from where the other bulbs are going
+// a place for bulb l to go on the floor, away from where the other bulbs are going and from
+// where it is now
 function placeLamp(s, l) {
   let bx = 0, by = 0;
   for (let t = 0; t < 8; t++) {
-    bx = (14 << 8) + rndi(s, 36 << 8);
-    by = (18 << 8) + rndi(s, 92 << 8);
+    bx = (6 << 8) + rndi(s, 52 << 8);
+    by = (8 << 8) + rndi(s, 112 << 8);
     let ok = 1;
     for (let m = 0; m < NL; m++) {
       if (m === l) continue;
       const dx = (bx - s.TX[m]) >> 4, dy = (by - s.TY[m]) >> 4;
-      if (dx * dx + dy * dy < 36 * 36 * 256) ok = 0;
+      if (dx * dx + dy * dy < 28 * 28 * 256) ok = 0;
     }
     if (ok) break;
   }
@@ -209,6 +211,8 @@ function seed(s) {
     placeLamp(s, l);
     s.LX[l] = s.TX[l];
     s.LY[l] = s.TY[l];
+    s.ST[l] = 176 + rndi(s, 177);
+    s.SS[l] = s.ST[l];
     s.LP[l] = 256;
     s.LS[l] = 0;
     s.LC[l] = 120 + rndi(s, 900);
@@ -243,14 +247,17 @@ function sense(s, ex, ey, fx, fy, me) {
   const LT = s.LTB;
   let e = 0;
   for (let l = 0; l < NL; l++) {
-    const p = s.LP[l];
+    const p = s.LE[l];
     if (p === 0) continue;
     const dx = (s.LX[l] + s.SX[l] - ex) >> 4, dy = (s.LY[l] + s.SY[l] - ey) >> 4;
     let i = (dx * dx + dy * dy) >> 10;
     if (i >= TN) i = TN - 1;
     let c = (tdiv(dx * fx + dy * fy, 1024) * RS[i]) >> 16;
     c = c < -256 ? -256 : c > 256 ? 256 : c;
-    e += (((LT[i] * p) >> 8) * (256 + c)) >> 9;
+    const ux = (dx * s.SS[l]) >> 8, uy = (dy * s.SS[l]) >> 8;
+    let k = (ux * ux + uy * uy) >> 10;
+    if (k >= TN) k = TN - 1;
+    e += (((LT[k] * p) >> 8) * (256 + c)) >> 9;
   }
   for (let j = 0; j < s.n; j++) {
     if (j === me || !beaconOn(s, j)) continue;
@@ -330,6 +337,7 @@ function tick(s) {
     } else if (s.LC[l] <= 0) {
       if (st0 === 0) {
         placeLamp(s, l);
+        s.ST[l] = 176 + rndi(s, 177);
         if (rndi(s, 5) === 0) {
           s.LS[l] = 2;
           s.LC[l] = 120;
@@ -338,6 +346,7 @@ function tick(s) {
         s.LS[l] = 3;
         s.LX[l] = s.TX[l];
         s.LY[l] = s.TY[l];
+        s.SS[l] = s.ST[l];
         s.SX[l] = 0;
         s.SY[l] = 0;
         s.VX[l] = 0;
@@ -359,8 +368,12 @@ function tick(s) {
     if (s.bon && s.bo > 40) p = 0;
     else if (fl) p = 0;
     s.LP[l] = (p * mst) >> 8;
+    // the cord winds up or down as the trolley rolls: the bulb's own height is the knob's over
+    // SS/256, and a bulb hanging lower lights a smaller, brighter pool
+    s.SS[l] += tdiv(s.ST[l] - s.SS[l], 32);
+    s.LE[l] = (s.LP[l] * s.SS[l]) >> 8;
     // the swing: a pendulum on a cord as long as the ceiling is over the bulb
-    const cord = CEIL - h + l * 6;
+    const cord = CEIL - tdiv(h * 256, s.SS[l]) + l * 6;
     const ks = Math.floor((480 * 40) / cord);
     s.VX[l] += gx - tdiv(s.SX[l] * ks, 65536) - tdiv(s.VX[l], 400);
     s.VY[l] += gy - tdiv(s.SY[l] * ks, 65536) - tdiv(s.VY[l], 400);
@@ -473,7 +486,7 @@ export function update(dt, input, params) {
 // the frame
 const FR = new Int32Array(W * H), FG = new Int32Array(W * H), FB = new Int32Array(W * H);
 const DXL = new Int32Array(NL * W); // each lit bulb's squared distance by column
-const DYL = new Int32Array(NL), LBP = new Int32Array(NL);
+const DYL = new Int32Array(NL), LBP = new Int32Array(NL), LBS = new Int32Array(NL);
 const TC = new Int32Array(NC); // each cart's nature this frame
 const CR = new Int32Array(NC), CG = new Int32Array(NC), CB = new Int32Array(NC); // the light where it stands
 const AMB = [34, 40, 58];
@@ -508,21 +521,22 @@ export function draw(display, params) {
   // the floor under the room's own dim light and the hanging bulbs' warm pools, in one pass
   let nl = 0;
   for (let l = 0; l < NL; l++) {
-    const p = s.LP[l];
+    const p = s.LE[l];
     if (p === 0) continue;
-    const bx = s.LX[l] + s.SX[l];
+    const bx = s.LX[l] + s.SX[l], sc = s.SS[l];
     for (let x = 0; x < W; x++) {
-      const q = ((x << 8) + 128 - bx) >> 4;
+      const q = ((((x << 8) + 128 - bx) >> 4) * sc) >> 8;
       DXL[nl * W + x] = q * q;
     }
     LBP[nl] = p;
+    LBS[nl] = sc;
     DYL[nl] = s.LY[l] + s.SY[l];
     nl++;
   }
   for (let y = 0; y < H; y++) {
-    const q0 = nl > 0 ? ((y << 8) + 128 - DYL[0]) >> 4 : 0;
-    const q1 = nl > 1 ? ((y << 8) + 128 - DYL[1]) >> 4 : 0;
-    const q2 = nl > 2 ? ((y << 8) + 128 - DYL[2]) >> 4 : 0;
+    const q0 = nl > 0 ? ((((y << 8) + 128 - DYL[0]) >> 4) * LBS[0]) >> 8 : 0;
+    const q1 = nl > 1 ? ((((y << 8) + 128 - DYL[1]) >> 4) * LBS[1]) >> 8 : 0;
+    const q2 = nl > 2 ? ((((y << 8) + 128 - DYL[2]) >> 4) * LBS[2]) >> 8 : 0;
     const y0 = q0 * q0, y1 = q1 * q1, y2 = q2 * q2;
     const o0 = y * W;
     for (let x = 0; x < W; x++) {
@@ -582,11 +596,11 @@ export function draw(display, params) {
     const xq = ((s.X[i] >> 8) << 8) + 128, yq = ((s.Y[i] >> 8) << 8) + 128;
     let e = 0;
     for (let l = 0; l < NL; l++) {
-      if (s.LP[l] === 0) continue;
-      const dx = (xq - s.LX[l] - s.SX[l]) >> 4, dy = (yq - s.LY[l] - s.SY[l]) >> 4;
+      if (s.LE[l] === 0) continue;
+      const dx = (((xq - s.LX[l] - s.SX[l]) >> 4) * s.SS[l]) >> 8, dy = (((yq - s.LY[l] - s.SY[l]) >> 4) * s.SS[l]) >> 8;
       let k = (dx * dx + dy * dy) >> 10;
       if (k >= TN) k = TN - 1;
-      e += LT[k] * s.LP[l];
+      e += LT[k] * s.LE[l];
     }
     e >>= 8;
     let r = AMB[0] + ((e * WARM[0]) >> 8), g = AMB[1] + ((e * WARM[1]) >> 8), b = AMB[2] + ((e * WARM[2]) >> 8);
@@ -614,18 +628,19 @@ export function draw(display, params) {
     const shr = pw4(SHR, t), shg = pw4(SHG, t), shb = pw4(SHB, t);
     // its shadow on the floor, thrown away from the brightest bulb over it
     let best = 0, sx = 0, sy = 0;
+    const hh = at3([34, 18, 8], s.k4);
     for (let l = 0; l < NL; l++) {
-      if (s.LP[l] === 0) continue;
+      if (s.LE[l] === 0) continue;
       const dx = cx - s.LX[l] - s.SX[l], dy = cy - s.LY[l] - s.SY[l];
-      const qx = dx >> 4, qy = dy >> 4;
+      const qx = ((dx >> 4) * s.SS[l]) >> 8, qy = ((dy >> 4) * s.SS[l]) >> 8;
       let k = (qx * qx + qy * qy) >> 10;
       if (k >= TN) k = TN - 1;
-      const e = (LT[k] * s.LP[l]) >> 8;
+      const e = (LT[k] * s.LE[l]) >> 8;
       if (e > best) {
         best = e;
-        const hh = at3([34, 18, 8], s.k4);
-        sx = tdiv(dx * 2, hh);
-        sy = tdiv(dy * 2, hh);
+        // the shadow's length is the cart's height over the bulb's, times how far off it is
+        sx = tdiv(dx * 2 * s.SS[l], hh * 256);
+        sy = tdiv(dy * 2 * s.SS[l], hh * 256);
       }
     }
     const sl = sx * sx + sy * sy;

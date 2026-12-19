@@ -62,7 +62,7 @@ constexpr int32_t WARM[3] = {255, 194, 126};
 static int16_t SN[4097];
 static int32_t HALO[577];
 static int32_t DXL[NL * W];
-static int32_t DYL[NL], LBP[NL];
+static int32_t DYL[NL], LBP[NL], LBS[NL];
 static int32_t TC[NC], CR[NC], CG[NC], CB[NC];
 static int32_t AR[256], AG[256], AB[256];
 static int32_t* FR = nullptr;   // W * H
@@ -82,7 +82,7 @@ static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t n = 0;
 static int32_t X[NC], Y[NC], A[NC], NU[NC], RK[NC], BK[NC], BTN[NC], SA[NC], SB[NC];
 static int32_t LX[NL], LY[NL], LP[NL], LS[NL], LC[NL], SX[NL], SY[NL], VX[NL], VY[NL];
-static int32_t TX[NL], TY[NL], UX[NL], UY[NL];
+static int32_t TX[NL], TY[NL], UX[NL], UY[NL], SS[NL], ST[NL], LE[NL];
 static int32_t gust = 0, bo = 0, bon = 0;
 static int32_t ltFor = -9999;
 
@@ -217,13 +217,13 @@ void setup() { tables(); }
 static void placeLamp(int32_t l) {
   int32_t bx = 0, by = 0;
   for (int32_t t = 0; t < 8; t++) {
-    bx = (14 << 8) + rndi(36 << 8);
-    by = (18 << 8) + rndi(92 << 8);
+    bx = (6 << 8) + rndi(52 << 8);
+    by = (8 << 8) + rndi(112 << 8);
     int32_t ok = 1;
     for (int32_t m = 0; m < NL; m++) {
       if (m == l) continue;
       const int32_t dx = (bx - TX[m]) >> 4, dy = (by - TY[m]) >> 4;
-      if (dx * dx + dy * dy < 36 * 36 * 256) ok = 0;
+      if (dx * dx + dy * dy < 28 * 28 * 256) ok = 0;
     }
     if (ok) break;
   }
@@ -240,6 +240,8 @@ static void seed() {
     placeLamp(l);
     LX[l] = TX[l];
     LY[l] = TY[l];
+    ST[l] = 176 + rndi(177);
+    SS[l] = ST[l];
     LP[l] = 256;
     LS[l] = 0;
     LC[l] = 120 + rndi(900);
@@ -274,14 +276,17 @@ static inline int32_t master() { return k3 <= 0 ? 256 : 256 - k3; }
 static int32_t sense(int32_t ex, int32_t ey, int32_t fx, int32_t fy, int32_t me) {
   int32_t e = 0;
   for (int32_t l = 0; l < NL; l++) {
-    const int32_t p = LP[l];
+    const int32_t p = LE[l];
     if (p == 0) continue;
     const int32_t dx = (LX[l] + SX[l] - ex) >> 4, dy = (LY[l] + SY[l] - ey) >> 4;
     int32_t i = (dx * dx + dy * dy) >> 10;
     if (i >= TN) i = TN - 1;
     int32_t c = (((dx * fx + dy * fy) / 1024) * (int32_t)RS[i]) >> 16;
     c = c < -256 ? -256 : c > 256 ? 256 : c;
-    e += (((LTB[i] * p) >> 8) * (256 + c)) >> 9;
+    const int32_t ux = (dx * SS[l]) >> 8, uy = (dy * SS[l]) >> 8;
+    int32_t k = (ux * ux + uy * uy) >> 10;
+    if (k >= TN) k = TN - 1;
+    e += (((LTB[k] * p) >> 8) * (256 + c)) >> 9;
   }
   for (int32_t j = 0; j < n; j++) {
     if (j == me || !beaconOn(j)) continue;
@@ -368,6 +373,7 @@ static void tick() {
     } else if (LC[l] <= 0) {
       if (st0 == 0) {
         placeLamp(l);
+        ST[l] = 176 + rndi(177);
         if (rndi(5) == 0) {
           LS[l] = 2;
           LC[l] = 120;
@@ -377,6 +383,7 @@ static void tick() {
         LS[l] = 3;
         LX[l] = TX[l];
         LY[l] = TY[l];
+        SS[l] = ST[l];
         SX[l] = 0;
         SY[l] = 0;
         VX[l] = 0;
@@ -403,8 +410,12 @@ static void tick() {
     else if (fl)
       p = 0;
     LP[l] = (p * mst) >> 8;
+    // the cord winds up or down as the trolley rolls: the bulb's own height is the knob's over
+    // SS/256, and a bulb hanging lower lights a smaller, brighter pool
+    SS[l] += (ST[l] - SS[l]) / 32;
+    LE[l] = (LP[l] * SS[l]) >> 8;
     // the swing: a pendulum on a cord as long as the ceiling is over the bulb
-    const int32_t cord = CEIL - h + l * 6;
+    const int32_t cord = CEIL - (h * 256) / SS[l] + l * 6;
     const int32_t ks = (480 * 40) / cord;
     VX[l] += gx - (SX[l] * ks) / 65536 - VX[l] / 400;
     VY[l] += gy - (SY[l] * ks) / 65536 - VY[l] / 400;
@@ -546,21 +557,22 @@ void draw() {
   // the floor under the room's own dim light and the hanging bulbs' warm pools, in one pass
   int32_t nl = 0;
   for (int32_t l = 0; l < NL; l++) {
-    const int32_t p = LP[l];
+    const int32_t p = LE[l];
     if (p == 0) continue;
-    const int32_t bx = LX[l] + SX[l];
+    const int32_t bx = LX[l] + SX[l], sc = SS[l];
     for (int32_t x = 0; x < W; x++) {
-      const int32_t q = ((x << 8) + 128 - bx) >> 4;
+      const int32_t q = ((((x << 8) + 128 - bx) >> 4) * sc) >> 8;
       DXL[nl * W + x] = q * q;
     }
     LBP[nl] = p;
+    LBS[nl] = sc;
     DYL[nl] = LY[l] + SY[l];
     nl++;
   }
   for (int32_t y = 0; y < H; y++) {
-    const int32_t q0 = nl > 0 ? ((y << 8) + 128 - DYL[0]) >> 4 : 0;
-    const int32_t q1 = nl > 1 ? ((y << 8) + 128 - DYL[1]) >> 4 : 0;
-    const int32_t q2 = nl > 2 ? ((y << 8) + 128 - DYL[2]) >> 4 : 0;
+    const int32_t q0 = nl > 0 ? ((((y << 8) + 128 - DYL[0]) >> 4) * LBS[0]) >> 8 : 0;
+    const int32_t q1 = nl > 1 ? ((((y << 8) + 128 - DYL[1]) >> 4) * LBS[1]) >> 8 : 0;
+    const int32_t q2 = nl > 2 ? ((((y << 8) + 128 - DYL[2]) >> 4) * LBS[2]) >> 8 : 0;
     const int32_t y0 = q0 * q0, y1 = q1 * q1, y2 = q2 * q2;
     const int32_t o0 = y * W;
     for (int32_t x = 0; x < W; x++) {
@@ -619,11 +631,11 @@ void draw() {
     const int32_t xq = ((X[i] >> 8) << 8) + 128, yq = ((Y[i] >> 8) << 8) + 128;
     int32_t e = 0;
     for (int32_t l = 0; l < NL; l++) {
-      if (LP[l] == 0) continue;
-      const int32_t dx = (xq - LX[l] - SX[l]) >> 4, dy = (yq - LY[l] - SY[l]) >> 4;
+      if (LE[l] == 0) continue;
+      const int32_t dx = (((xq - LX[l] - SX[l]) >> 4) * SS[l]) >> 8, dy = (((yq - LY[l] - SY[l]) >> 4) * SS[l]) >> 8;
       int32_t k = (dx * dx + dy * dy) >> 10;
       if (k >= TN) k = TN - 1;
-      e += LTB[k] * LP[l];
+      e += LTB[k] * LE[l];
     }
     e >>= 8;
     int32_t r = AMB[0] + ((e * WARM[0]) >> 8), g = AMB[1] + ((e * WARM[1]) >> 8), b = AMB[2] + ((e * WARM[2]) >> 8);
@@ -651,18 +663,19 @@ void draw() {
     const int32_t shr = pw4(SHR, t), shg = pw4(SHG, t), shb = pw4(SHB, t);
     // its shadow on the floor, thrown away from the brightest bulb over it
     int32_t best = 0, sx = 0, sy = 0;
+    const int32_t hh = at3(A_H, k4);
     for (int32_t l = 0; l < NL; l++) {
-      if (LP[l] == 0) continue;
+      if (LE[l] == 0) continue;
       const int32_t dx = cx - LX[l] - SX[l], dy = cy - LY[l] - SY[l];
-      const int32_t qx = dx >> 4, qy = dy >> 4;
+      const int32_t qx = ((dx >> 4) * SS[l]) >> 8, qy = ((dy >> 4) * SS[l]) >> 8;
       int32_t k = (qx * qx + qy * qy) >> 10;
       if (k >= TN) k = TN - 1;
-      const int32_t e = (LTB[k] * LP[l]) >> 8;
+      const int32_t e = (LTB[k] * LE[l]) >> 8;
       if (e > best) {
         best = e;
-        const int32_t hh = at3(A_H, k4);
-        sx = (dx * 2) / hh;
-        sy = (dy * 2) / hh;
+        // the shadow's length is the cart's height over the bulb's, times how far off it is
+        sx = (dx * 2 * SS[l]) / (hh * 256);
+        sy = (dy * 2 * SS[l]) / (hh * 256);
       }
     }
     const int32_t sl = sx * sx + sy * sy;
