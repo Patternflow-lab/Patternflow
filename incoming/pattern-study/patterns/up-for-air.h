@@ -383,7 +383,10 @@ static void tick() {
       addBubble(x, z, y, r, 0);
     }
     const int32_t c = colOf(pourx);
-    FH[c] += 40;
+    for (int32_t d = -12; d <= 12; d++) {
+      const int32_t cc = c + d;
+      if (cc >= 8 && cc < 56) FH[cc] += 24 - (d < 0 ? -d : d);
+    }
     SP[c] = 255;
   }
 
@@ -566,7 +569,7 @@ static void tick() {
   }
   for (int32_t c = 8; c < 56; c++) {
     int32_t f = FH[c];
-    f -= (f >> 7) + (f > 0 ? 1 : 0);
+    f -= (f >> 8) + (f > 0 ? 1 : 0);
     FH[c] = f < 0 ? 0 : f > 2048 ? 2048 : f;
     SP[c] -= SP[c] >> 3;
   }

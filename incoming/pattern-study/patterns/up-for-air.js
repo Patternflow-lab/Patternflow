@@ -354,8 +354,12 @@ function tick(s) {
       const y = YS0 + 256 + rndi(s, 6144 + (s.pour << 5));
       addBubble(s, s.pourx + rndi(s, 1025) - 512, rndi(s, 1537) - 768, y, 600 + rndi(s, 2400), 0);
     }
+    // the stream whips up a head across the glass, thickest where it lands
     const c = colOf(s.pourx);
-    s.FH[c] += 40;
+    for (let d = -12; d <= 12; d++) {
+      const cc = c + d;
+      if (cc >= 8 && cc < 56) s.FH[cc] += 24 - (d < 0 ? -d : d);
+    }
     s.SP[c] = 255;
   }
 
@@ -547,7 +551,7 @@ function tick(s) {
   // the foam settles and spreads, the sparkles fade
   for (let c = 8; c < 56; c++) {
     let f = s.FH[c];
-    f -= (f >> 7) + (f > 0 ? 1 : 0);
+    f -= (f >> 8) + (f > 0 ? 1 : 0);
     s.FH[c] = f < 0 ? 0 : f > 2048 ? 2048 : f;
     s.SP[c] -= s.SP[c] >> 3;
   }
