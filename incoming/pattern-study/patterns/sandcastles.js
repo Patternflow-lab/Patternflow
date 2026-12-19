@@ -50,6 +50,8 @@ const SPH = 47320; // how far the swell moves a tick, Q10 of 1024 a wavelength
 const VSEA = 104; // how fast a crest comes in over the shallows, Q8 rows a tick
 const DROP = 260; // how far a shadow sinks each LED it reaches down and across, Q8
 const SHD = 176; // the light left in a shadow, Q8
+const CLT = 140; // where the cloud field starts to throw shade, of 255
+const CLA = 84; // and the light a cloud takes at most, Q8
 const DP1 = 1193046, DP2 = 1961172; // the tide's two swings, a turn in 3600 and in 2190 ticks
 const P1OPEN = 644245094, P2OPEN = 343597384; // where they stand when the panel opens: 0.15 and 0.08 of a turn
 
@@ -133,7 +135,7 @@ const WI = new Int32Array(64), WR = new Int32Array(64), WG = new Int32Array(64),
 for (let i = 0; i < 64; i++) {
   const d = i * 32;
   let a = 70 + (d >> 1);
-  if (a > 236) a = 236;
+  if (a > 256) a = 256;
   WI[i] = 256 - a;
   if (d < 512) {
     WR[i] = (46 + tdiv((16 - 46) * d, 512)) * a;
@@ -161,6 +163,10 @@ const GR = new Int32Array(1024); // grain, -7..7, a 32 by 32 tile
 const NZ = new Int32Array(1024); // foam lace thresholds, 0..255
 for (let i = 0; i < 1024; i++) GR[i] = (trnd() % 15) - 7;
 for (let i = 0; i < 1024; i++) NZ[i] = trnd() & 255;
+// the clouds: a 32 by 32 field of 16-LED cells, eased between them
+const CLD = new Int32Array(1024), SS = new Int32Array(256);
+for (let i = 0; i < 1024; i++) CLD[i] = trnd() & 255;
+for (let i = 0; i < 256; i++) SS[i] = (i * i * (768 - 2 * i)) >> 16;
 
 const DRY = [214, 190, 150];
 const WET = [120, 100, 80];
@@ -245,14 +251,26 @@ function newState() {
     sx1: -1,
     sy0: 0,
     sy1: -1,
-    // rows whose sand changed: the slide looks at them again (MK, and NM for the next tick), the frame lights them again (DY)
-    MK: new Uint8Array(H + 1),
+    // where the cloud field stands, Q8 LEDs, drifting
+    cox: 0,
+    coy: 0,
+    // where the sand changed: the slide looks again between columns MA and MB of each row (OA and OB
+    // once it has looked there one tick, NA and NB for the next tick), the frame lights it again
+    // between columns DA and DB
+    MA: new Int32Array(H + 1).fill(W),
+    MB: new Int32Array(H + 1).fill(-1),
+    OA: new Int32Array(H + 1).fill(W),
+    OB: new Int32Array(H + 1).fill(-1),
+    NA: new Int32Array(H + 1).fill(W),
+    NB: new Int32Array(H + 1).fill(-1),
     FF: new Uint8Array(H), // rows with foam on them
-    NM: new Uint8Array(H + 1),
-    DY: new Uint8Array(H + 1),
+    DA: new Int32Array(H + 1).fill(W),
+    DB: new Int32Array(H + 1).fill(-1),
+    DC: new Uint8Array(H + 1), // rows whose shade the clouds have moved on
     // the sand as last lit: its colour in the sun, the shade over it, and the shadow's height it passes on
     SC: new Uint8Array(N * 3),
     SH: new Uint8Array(N),
+    SCS: new Uint8Array(N * 3), // and its colour in the shade and under the clouds, as dry sand shows it
     M: new Int16Array(N),
     // and the least and the most castle sand in each row then
     RMN: new Int32Array(H),
@@ -443,13 +461,23 @@ function plan(s, slot, cx, cy, n) {
   }
 }
 
-// rows y0..y1 changed their sand
-function markE(s, y0, y1) {
-  const a = y0 > 0 ? y0 - 1 : 0, b = y1 < H - 1 ? y1 + 1 : H - 1;
-  for (let y = a; y <= b; y++) {
-    s.MK[y] = 1;
-    s.DY[y] = 1;
+// the frame lights rows y0..y1 again between columns x0 and x1
+function relit(s, y0, y1, x0, x1) {
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (x0 > x1) return;
+  for (let y = y0; y <= y1; y++) {
+    if (x0 < s.DA[y]) s.DA[y] = x0;
+    if (x1 > s.DB[y]) s.DB[y] = x1;
   }
+}
+// the slide looks at row y between columns xa and xb
+function look(s, y, xa, xb) {
+  if (y < 0 || y >= H) return;
+  if (xa < s.MA[y]) s.MA[y] = xa;
+  if (xb > s.MB[y]) s.MB[y] = xb;
 }
 
 // the build goes on: every LED whose tick has come goes up
@@ -465,7 +493,8 @@ function buildStep(s, all) {
       s.WT[o] = s.TG[o] > 1700 && wet < 150 ? 150 : wet;
       s.OR[o] = -1;
     }
-  markE(s, s.by0, s.by1);
+  relit(s, s.by0 - 1, s.by1 + 1, s.bx0 - 1, s.bx1 + 1);
+  for (let y = s.by0; y <= s.by1; y++) look(s, y, s.bx0, s.bx1);
   s.bt += 2;
   if (all || s.bt > s.bmax) {
     s.bon = 0;
@@ -604,10 +633,11 @@ function swash(s) {
   if (y1 > H - 1) y1 = H - 1;
   s.cy0 = y0;
   s.cy1 = y1;
-  const ke = at3(A_ERODE, s.k3);
+  // (every other row a tick, by turns, so twice as hard)
+  const ke = at3(A_ERODE, s.k3) * 2;
   for (let y = y0; y <= y1; y++) {
     const yc = (y << 8) + 128;
-    let ch = 0;
+    let wa = W, wb = -1, ha = W, hb = -1, ua = W, ub = -1, da = W, db = -1, ca = W, cb = -1;
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
       const f = s.FR8[x];
@@ -624,14 +654,28 @@ function swash(s) {
     }
     for (let x = 1; x < W; x++) if (!RK[x] && OKR[x] && RK[x - 1]) RK[x] = 1;
     for (let x = W - 2; x >= 0; x--) if (!RK[x] && OKR[x] && RK[x + 1]) RK[x] = 1;
+    for (let x = 0; x < W; x++) if (RK[x]) s.CV[y * W + x] = 1;
+    // the sheet covers every row it reaches each tick, and soaks, scours and carries in every other
+    // row a tick, by turns
+    if (((y ^ s.t) & 1) !== 0) continue;
     for (let x = 0; x < W; x++) {
       if (!RK[x]) continue;
       const o = y * W + x;
       const d = DR[x];
-      s.CV[o] = 1;
+      // sand thicker than 24 is castle: the slide looks again where the water touched it, and the
+      // frame lights it again each time its height passes a step of 16, a quarter of the least
+      // slope the light tells apart. A thin skin of carried sand on the beach can neither slide nor
+      // be seen to change until it dries
+      const e = s.E[o];
+      const big = e > 24 || e < -24;
       if (s.WT[o] !== 255) {
         s.WT[o] = 255;
-        ch = 1;
+        if (x < wa) wa = x;
+        wb = x;
+        if (big) {
+          if (x < ca) ca = x;
+          cb = x;
+        }
       }
       const fd = s.FR8[x] - yc;
       if (fd < 700) {
@@ -644,18 +688,31 @@ function swash(s) {
       // where the carried sand goes: up the beach on the way up, down it on the way back
       const to = s.UP[x] ? (y < H - 1 ? o + W : -1) : y > 0 ? o - W : -1;
       let moved = 0;
-      const e = s.E[o];
       if (e > 0) {
         let er = ((e * d * ke) >> 18) + 1;
         if (er > e) er = e;
         s.E[o] = e - er;
         moved += er;
-        ch = 1;
+        if (big) {
+          if ((e >> 4) !== ((e - er) >> 4)) {
+            if (x < ha) ha = x;
+            if (x > hb) hb = x;
+          }
+          if (x < ca) ca = x;
+          cb = x;
+        }
       } else if (e < 0) {
         let fl = ((-e * d * ke) >> 19) + 1;
         if (fl > -e) fl = -e;
         s.E[o] = e + fl;
-        ch = 1;
+        if (big) {
+          if ((e >> 4) !== ((e + fl) >> 4)) {
+            if (x < ha) ha = x;
+            if (x > hb) hb = x;
+          }
+          if (x < ca) ca = x;
+          cb = x;
+        }
       }
       // the walls the sheet runs against are undercut
       const nb = [x > 0 ? o - 1 : -1, x < W - 1 ? o + 1 : -1, y > 0 ? o - W : -1];
@@ -667,29 +724,77 @@ function swash(s) {
         let er = ((en * d * ke) >> 19) + 1;
         if (er > en) er = en;
         s.E[n] = en - er;
-        s.WT[n] = 255;
+        if (s.WT[n] !== 255) {
+          s.WT[n] = 255;
+          if (x < wa) wa = x;
+          wb = x;
+        }
         moved += er;
-        ch = 1;
+        if (en > 24) {
+          if ((en >> 4) !== ((en - er) >> 4)) {
+            if (k === 2) {
+              if (x < ua) ua = x;
+              ub = x;
+            } else {
+              const nx = k === 0 ? x - 1 : x + 1;
+              if (nx < ha) ha = nx;
+              if (nx > hb) hb = nx;
+            }
+          }
+          if (x < ca) ca = x;
+          cb = x;
+        }
       }
-      if (moved && to >= 0) s.E[to] = s.E[to] + ((moved * 7) >> 3);
+      if (moved && to >= 0) {
+        const v0 = s.E[to], v = v0 + ((moved * 7) >> 3);
+        s.E[to] = v;
+        if (v > 24 || v < -24) {
+          if ((v0 >> 4) !== (v >> 4)) {
+            if (to > o) {
+              if (x < da) da = x;
+              db = x;
+            } else {
+              if (x < ua) ua = x;
+              ub = x;
+            }
+          }
+          if (x < ca) ca = x;
+          cb = x;
+        }
+      }
     }
-    // the rows round one it changed are lit again, and the slide looks at them
-    if (ch) markE(s, y - 1, y + 1);
+    // where it wetted the sand, the sand is lit again; where it moved castle sand, in this row or the
+    // rows above and below, the LEDs round it too, since their slopes changed; and the slide looks
+    // there again
+    if (hb >= 0) relit(s, y - 1, y + 1, ha - 1, hb + 1);
+    if (ub >= 0) relit(s, y - 2, y, ua - 1, ub + 1);
+    if (db >= 0) relit(s, y, y + 2, da - 1, db + 1);
+    if (wb >= 0) relit(s, y, y, wa - 1, wb + 1);
+    if (cb >= 0) for (let r = y - 1; r <= y + 1; r++) look(s, r, ca - 1, cb + 1);
   }
 }
 
-// wherever a step is steeper than the higher sand's wetness holds, sand slides down it
+// wherever a step is steeper than the higher sand's wetness holds, sand slides down it: each pair of
+// rows every other tick, the pairs that start on an even row and those that start on an odd one by
+// turns, so a slide runs on down the beach a row a tick
 function slide(s) {
-  const E = s.E, WT = s.WT, MK = s.MK, NM = s.NM;
+  const E = s.E, WT = s.WT, MA = s.MA, MB = s.MB, NA = s.NA, NB = s.NB, OA = s.OA, OB = s.OB;
   if (s.sx1 >= s.sx0) {
     const x0 = s.sx0 > 1 ? s.sx0 - 1 : 1, x1 = s.sx1 < W - 2 ? s.sx1 + 1 : W - 2;
     const y0 = s.sy0, y1 = s.sy1 < H - 2 ? s.sy1 + 1 : H - 2;
-    for (let y = y0; y <= y1; y++) {
-      // a row that nothing has touched since it last stood still stands still
-      if (!MK[y] && !MK[y + 1]) continue;
+    for (let y = y0 + ((y0 ^ s.t) & 1); y <= y1; y += 2) {
+      // sand that nothing has touched since it last stood still stands still
+      let a = MA[y] < MA[y + 1] ? MA[y] : MA[y + 1], b = MB[y] > MB[y + 1] ? MB[y] : MB[y + 1];
+      if (OA[y] < a) a = OA[y];
+      if (OA[y + 1] < a) a = OA[y + 1];
+      if (OB[y] > b) b = OB[y];
+      if (OB[y + 1] > b) b = OB[y + 1];
+      if (a > b) continue;
+      a = a - 1 < x0 ? x0 : a - 1;
+      b = b + 1 > x1 ? x1 : b + 1;
       const b0 = BASE[y], b1 = BASE[y + 1];
-      let mv = 0;
-      for (let x = x0; x <= x1; x++) {
+      let ma = W, mb = -1;
+      for (let x = a; x <= b; x++) {
         const o = y * W + x;
         // no step here can be steeper than the wettest sand holds: CR's least, 70, less the beach's 22 a row
         const e0 = E[o], e1 = E[o + 1], e2 = E[o + W], e3 = E[o + W + 1], e4 = E[o + W - 1];
@@ -714,7 +819,8 @@ function slide(s) {
               if (m) {
                 E[o] = E[o] - m;
                 E[n] = E[n] + m;
-                mv = 1;
+                if (x - 1 < ma) ma = x - 1;
+                mb = x + 1;
               }
             }
           } else if (diff < 0) {
@@ -725,22 +831,29 @@ function slide(s) {
               if (m) {
                 E[n] = E[n] - m;
                 E[o] = E[o] + m;
-                mv = 1;
+                if (x - 1 < ma) ma = x - 1;
+                mb = x + 1;
               }
             }
           }
         }
       }
-      if (mv) {
-        NM[y] = 1;
-        NM[y + 1] = 1;
-        markE(s, y, y + 1);
+      if (mb >= 0) {
+        for (let r = y; r <= y + 1; r++) {
+          if (ma < NA[r]) NA[r] = ma;
+          if (mb > NB[r]) NB[r] = mb;
+        }
+        relit(s, y - 1, y + 2, ma - 1, mb + 1);
       }
     }
   }
   for (let y = 0; y <= H; y++) {
-    MK[y] = NM[y];
-    NM[y] = 0;
+    OA[y] = MA[y];
+    OB[y] = MB[y];
+    MA[y] = NA[y];
+    MB[y] = NB[y];
+    NA[y] = W;
+    NB[y] = -1;
   }
 }
 
@@ -749,10 +862,10 @@ function slide(s) {
 function dry(s) {
   const tgt = at3(A_DAMP, s.k1), bf = at3(A_BEACH, s.k1);
   const E = s.E, WT = s.WT;
-  // a sixteenth of the rows a tick, each row every sixteenth tick by six steps
-  for (let y = s.t & 15; y < H; y += 16) {
+  // a thirty-second of the rows a tick, each row every 32nd tick by twelve steps
+  for (let y = s.t & 31; y < H; y += 32) {
     const b = BASE[y];
-    let cw = 0, cc = 0;
+    let wa = W, wb = -1, ca = W, cb = -1;
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
       const h = b + E[o];
@@ -765,19 +878,23 @@ function dry(s) {
         if (fl < bf) fl = bf;
         if (E[o] > 96) {
           const g = tgt > fl ? tgt : fl;
-          if (w > g) w = w - 6 < g ? g : w - 6;
-          else if (w < g) w = w + 6 > g ? g : w + 6;
-        } else if (w > fl) w = w - 6 < fl ? fl : w - 6;
+          if (w > g) w = w - 12 < g ? g : w - 12;
+          else if (w < g) w = w + 12 > g ? g : w + 12;
+        } else if (w > fl) w = w - 12 < fl ? fl : w - 12;
         else w = fl;
       }
       if (w !== w0) {
         WT[o] = w;
-        cw = 1;
-        if (E[o] !== 0 && CR[w] !== CR[w0]) cc = 1;
+        if (x < wa) wa = x;
+        wb = x;
+        if (E[o] !== 0 && CR[w] !== CR[w0]) {
+          if (x < ca) ca = x;
+          cb = x;
+        }
       }
     }
-    if (cw) s.DY[y] = 1;
-    if (cc) s.MK[y] = 1;
+    if (wb >= 0) relit(s, y, y, wa, wb);
+    if (cb >= 0) look(s, y, ca, cb);
   }
 }
 
@@ -821,7 +938,7 @@ function rebox(s) {
   s.sy0 = y0;
   s.sy1 = y1;
   // and looks at all of it again
-  for (let y = y0; y <= y1; y++) s.MK[y] = 1;
+  for (let y = y0; y <= y1; y++) look(s, y, x0, x1);
 }
 
 function tick(s) {
@@ -838,6 +955,11 @@ function tick(s) {
   foam(s);
   if ((s.t & 15) === 0) rebox(s);
   builder(s);
+  // the clouds drift up the beach and along it; four rows a tick are lit again under them
+  s.cox = (s.cox + 3) & 131071;
+  s.coy = (s.coy + 1) & 131071;
+  const r0 = (s.t * 4) & 127;
+  s.DC[r0] = s.DC[r0 + 1] = s.DC[r0 + 2] = s.DC[r0 + 3] = 1;
 }
 
 // the newest castle that stands, put up again at once with the towers the knob asks for
@@ -867,8 +989,10 @@ export function update(dt, input, params) {
   ci = ci < 0 ? 0 : ci > 4 ? 4 : ci;
   if (!s.init) {
     s.init = 1;
-    s.MK.fill(1);
-    s.DY.fill(1);
+    s.MA.fill(0);
+    s.MB.fill(W - 1);
+    s.DA.fill(0);
+    s.DB.fill(W - 1);
     s.nb = 1 + ci;
     s.rs = (rnd32() | 1) >>> 0;
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
@@ -876,6 +1000,9 @@ export function update(dt, input, params) {
     // the tide rising, half way up from its middle to high water, when the panel opens
     s.p1 = (P1OPEN - PRE * DP1) >>> 0;
     s.p2 = (P2OPEN - PRE * DP2 + (rnd(s) >>> 26) * 1048576) >>> 0;
+    const cv0 = rnd(s);
+    s.cox = cv0 & 131071;
+    s.coy = (cv0 >>> 15) & 131071;
     tideLevel(s);
     s.tlp = s.tl;
     const bf = at3(A_BEACH, s.k1);
@@ -912,11 +1039,49 @@ const CRW = new Int32Array(NWV * W), CMN = new Int32Array(NWV), CMX = new Int32A
 const BRK = new Int32Array(NWV), CON_ = new Int32Array(NWV);
 // the swell's lines bend a little along the shore
 const PHX = new Int32Array(W);
+// the light the clouds leave along a row, every fourth LED
+// (the least and the most castle sand shadeRun() has passed over)
+let RLO = 0, RHI = 0;
+const CLR = new Int32Array(17);
+function clouds(s, y, i0, i1) {
+  const py = (y << 8) + s.coy;
+  const gy = ((py >> 12) & 31) << 5, gy1 = (((py >> 12) + 1) & 31) << 5, fy = SS[(py >> 4) & 255];
+  for (let i = i0; i <= i1; i++) {
+    const px = (i << 10) + s.cox;
+    const gx = (px >> 12) & 31, gx1 = ((px >> 12) + 1) & 31, fx = SS[(px >> 4) & 255];
+    const u0 = CLD[gy | gx] + (((CLD[gy | gx1] - CLD[gy | gx]) * fx) >> 8);
+    const u1 = CLD[gy1 | gx] + (((CLD[gy1 | gx1] - CLD[gy1 | gx]) * fx) >> 8);
+    const cv = u0 + (((u1 - u0) * fy) >> 8);
+    CLR[i] = cv <= CLT ? 256 : cv >= CLT + 48 ? 256 - CLA : 256 - tdiv((cv - CLT) * CLA, 48);
+  }
+}
+
+// the shade over columns x0..x1 of row y again, under the clouds as clouds() left them
+function shadeRun(s, y, x0, x1) {
+  const E = s.E, M = s.M, SC = s.SC, SH = s.SH, SCS = s.SCS, b = BASE[y];
+  for (let x = x0; x <= x1; x++) {
+    const o = y * W + x;
+    const e = E[o];
+    if (e < RLO) RLO = e;
+    else if (e > RHI) RHI = e;
+    const h = b + e;
+    const sh = y > 0 && x > 0 ? M[o - W - 1] - DROP : -100000;
+    const ds = sh - h;
+    const shade = ds <= 0 ? 256 : ds >= 96 ? SHD : 256 - tdiv((256 - SHD) * ds, 96);
+    const c0 = CLR[x >> 2];
+    const cl = c0 + (((CLR[(x >> 2) + 1] - c0) * (x & 3)) >> 2);
+    const sv = (shade * cl) >> 8;
+    SH[o] = 256 - sv;
+    SCS[o * 3] = (SC[o * 3] * sv) >> 8;
+    SCS[o * 3 + 1] = (SC[o * 3 + 1] * sv) >> 8;
+    SCS[o * 3 + 2] = (SC[o * 3 + 2] * sv) >> 8;
+  }
+}
 
 export function draw(display, params) {
   const s = params.st;
   if (!s) return;
-  const E = s.E, WT = s.WT, tl = s.tl, SC = s.SC, SH = s.SH, M = s.M;
+  const E = s.E, WT = s.WT, tl = s.tl, SC = s.SC, SCS = s.SCS, SH = s.SH, M = s.M;
   const ck = 30 + ((at3(A_RUN, s.k3) * 3) >> 9); // how much a crest lifts the water
   const surf = at3(A_SURF, s.k3);
   const sa = 8 + (at3(A_RUN, s.k3) >> 9); // the swell's height
@@ -947,12 +1112,16 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const b = BASE[y];
     const yc = (y << 8) + 128;
-    if (s.DY[y]) {
-      // the sand of a row that changed, lit again: the sun on its slope, the shadow of what stands
-      // between it and the sun, its wetness
-      s.DY[y] = 0;
-      let moved = 0, lo = 0, hi = 0;
-      for (let x = 0; x < W; x++) {
+    const xa = s.DA[y], xb = s.DB[y];
+    if (s.DC[y]) clouds(s, y, 0, 16);
+    else if (xb >= 0) clouds(s, y, xa >> 2, (xb >> 2) + 1);
+    if (xb >= 0) {
+      // the sand where it changed, lit again: the sun on its slope, the shadow of what stands between
+      // it and the sun, its wetness
+      s.DA[y] = W;
+      s.DB[y] = -1;
+      let ma = W, mb = -1, lo = 0, hi = 0;
+      for (let x = xa; x <= xb; x++) {
         const o = y * W + x;
         const e = E[o];
         if (e < lo) lo = e;
@@ -968,7 +1137,8 @@ export function draw(display, params) {
         const m = sh > h ? sh : h;
         if (M[o] !== m) {
           M[o] = m;
-          moved = 1;
+          if (x < ma) ma = x;
+          mb = x;
         }
         const ds = sh - h;
         const shade = ds <= 0 ? 256 : ds >= 96 ? SHD : 256 - tdiv((256 - SHD) * ds, 96);
@@ -978,12 +1148,39 @@ export function draw(display, params) {
         SC[o * 3] = r > 255 ? 255 : r;
         SC[o * 3 + 1] = gg > 255 ? 255 : gg;
         SC[o * 3 + 2] = bb > 255 ? 255 : bb;
-        SH[o] = 256 - shade;
+        // and under the clouds
+        const c0 = CLR[x >> 2];
+        const cl = c0 + (((CLR[(x >> 2) + 1] - c0) * (x & 3)) >> 2);
+        const sv = (shade * cl) >> 8;
+        SH[o] = 256 - sv;
+        SCS[o * 3] = (SC[o * 3] * sv) >> 8;
+        SCS[o * 3 + 1] = (SC[o * 3 + 1] * sv) >> 8;
+        SCS[o * 3 + 2] = (SC[o * 3 + 2] * sv) >> 8;
       }
-      // the shadow it passes down has moved: the next row is lit again too
-      if (moved && y < H - 1) s.DY[y + 1] = 1;
-      s.RMN[y] = lo;
-      s.RMX[y] = hi;
+      // where the shadow it passes down has moved, the next row is lit again below and right of it
+      if (mb >= 0) relit(s, y + 1, y + 1, ma + 1, mb + 1);
+      // the least and the most castle sand in the row: exact when the clouds have the rest of it
+      // shaded again too, and otherwise widened by what this part holds
+      RLO = lo;
+      RHI = hi;
+      if (s.DC[y]) {
+        s.DC[y] = 0;
+        shadeRun(s, y, 0, xa - 1);
+        shadeRun(s, y, xb + 1, W - 1);
+        s.RMN[y] = RLO;
+        s.RMX[y] = RHI;
+      } else {
+        if (lo < s.RMN[y]) s.RMN[y] = lo;
+        if (hi > s.RMX[y]) s.RMX[y] = hi;
+      }
+    } else if (s.DC[y]) {
+      // a row the clouds have moved over: its shade again, the sand's colour in the sun as it was
+      s.DC[y] = 0;
+      RLO = 0;
+      RHI = 0;
+      shadeRun(s, y, 0, W - 1);
+      s.RMN[y] = RLO;
+      s.RMX[y] = RHI;
     }
     let cm = 0;
     for (let i = 0; i < NWV; i++) if (CON_[i] && yc >= CMN[i] && yc < CMX[i]) cm |= 1 << i;
@@ -999,17 +1196,25 @@ export function draw(display, params) {
       if (am < 3) am = 3;
       for (let x = 0; x < W; x++) {
         const o = y * W + x;
-        let r = (SC[o * 3] * ia + wr) >> 8, gg = (SC[o * 3 + 1] * ia + wg) >> 8, bb = (SC[o * 3 + 2] * ia + wb) >> 8;
+        // the sand shows through until the water is about 17 rows deep
+        let r = wr >> 8, gg = wg >> 8, bb = wb >> 8;
+        if (ia) {
+          r = (SC[o * 3] * ia + wr) >> 8;
+          gg = (SC[o * 3 + 1] * ia + wg) >> 8;
+          bb = (SC[o * 3 + 2] * ia + wb) >> 8;
+        }
         const ph = (phy + PHX[x]) & 1023;
         const k0 = (SIN[ph] * am) >> 14;
         r += k0;
         gg += k0;
         bb += k0;
         const gl = gl0 - x * 5;
-        if (gl > 0 && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl) {
-          r += 70;
-          gg += 66;
-          bb += 50;
+        const sd = SH[o];
+        if (gl > 0) {
+          const gm = (sd === 0) & (SIN[(ph + 256) & 1023] > 11000) & (NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl);
+          r += gm * 70;
+          gg += gm * 66;
+          bb += gm * 50;
         }
         let fo = 0;
         if (cm)
@@ -1039,7 +1244,6 @@ export function draw(display, params) {
             bb += ((FOAM[2] - bb) * k) >> 8;
           }
         }
-        const sd = SH[o];
         if (sd) {
           const shade = 256 - sd;
           r = (r * shade) >> 8;
@@ -1052,25 +1256,12 @@ export function draw(display, params) {
     }
     if (!cvr && !s.FF[y] && b + s.RMN[y] >= tl) {
       // dry sand all along the row
-      for (let x = 0; x < W; x++) {
-        const o = y * W + x;
-        let r = SC[o * 3], gg = SC[o * 3 + 1], bb = SC[o * 3 + 2];
-        const sd = SH[o];
-        if (sd) {
-          const shade = 256 - sd;
-          r = (r * shade) >> 8;
-          gg = (gg * shade) >> 8;
-          bb = (bb * shade) >> 8;
-        }
-        display.setPixel(x, y, r, gg, bb);
-      }
+      for (let x = 0, o = y * W; x < W; x++, o++) display.setPixel(x, y, SCS[o * 3], SCS[o * 3 + 1], SCS[o * 3 + 2]);
       continue;
     }
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
-      let r = SC[o * 3], gg = SC[o * 3 + 1], bb = SC[o * 3 + 2];
       const h = b + E[o];
-      const sd = SH[o];
       // the water over it: the sea and anything under the water table, and the sheet of a wave
       let dd = -1;
       if (h < tl) dd = tl - h;
@@ -1081,15 +1272,11 @@ export function draw(display, params) {
       }
       let fo = s.FO[o];
       if (dd < 0 && !fo) {
-        if (sd) {
-          const shade = 256 - sd;
-          r = (r * shade) >> 8;
-          gg = (gg * shade) >> 8;
-          bb = (bb * shade) >> 8;
-        }
-        display.setPixel(x, y, r, gg, bb);
+        display.setPixel(x, y, SCS[o * 3], SCS[o * 3 + 1], SCS[o * 3 + 2]);
         continue;
       }
+      let r = SC[o * 3], gg = SC[o * 3 + 1], bb = SC[o * 3 + 2];
+      const sd = SH[o];
       if (dd >= 0) {
         let wi = dd >> 5;
         if (wi > 63) wi = 63;
@@ -1107,10 +1294,11 @@ export function draw(display, params) {
           gg += k0;
           bb += k0;
           const gl = gl0 - x * 5;
-          if (gl > 0 && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl) {
-            r += 70;
-            gg += 66;
-            bb += 50;
+          if (gl > 0) {
+            const gm = (sd === 0) & (SIN[(ph + 256) & 1023] > 11000) & (NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl);
+            r += gm * 70;
+            gg += gm * 66;
+            bb += gm * 50;
           }
           // a crest coming in lifts the water ahead of it and breaks white behind it near the shore
           if (cm)
