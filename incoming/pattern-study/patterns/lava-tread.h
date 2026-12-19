@@ -57,6 +57,7 @@ constexpr int32_t DXS[5] = {0, 14, 12, 10, 9};    // how far each nose stands ba
 constexpr int32_t XN = 50;       // the lowest nose's tip
 constexpr int32_t G = 16;        // gravity, Q8 LEDs a tick a tick
 constexpr uint32_t DS1 = 2346977u, DS2 = 1475934u;  // the flux's two swings: a turn in 61 and in 97 seconds
+constexpr int32_t ROPE[6] = {24, 18, 8, 0, -10, -4};  // a pahoehoe rope across, lit on its leading side
 
 constexpr int32_t A_V[3] = {7, 26, 52};        // the tread's speed, Q8 LEDs a tick
 constexpr int32_t A_FL[3] = {18, 32, 54};      // the flank's heat far behind the nose
@@ -104,6 +105,7 @@ static int8_t LR[H];
 static int16_t FX[H], VF[H];
 static int32_t RPH[H], SFR[H];
 static uint8_t BOF[H], BVO[H];
+static int8_t BW[H];
 // columns
 static int16_t SU[W], SUL[W];
 // the outlines' LEDs
@@ -372,6 +374,9 @@ static void layout() {
         VF[t + r + k] = (int16_t)vf;
         BOF[t + r + k] = (uint8_t)bo;
         BVO[t + r + k] = (uint8_t)bv;
+        // a fold across the layer bows the way it runs, most in the middle
+        const int32_t m = 2 * k - n + 1, bw = ((n * n - m * m) * 3) >> 4;
+        BW[t + r + k] = (int8_t)(vf < 0 ? -bw : bw);
         RPH[t + r + k] = 0;
       }
       r += n;
@@ -876,9 +881,12 @@ void draw() {
               g = gv + (warm >> 3);
               b = gv - 3;
               if (silver) {
-                r += (silver * 10) >> 8;
-                g += (silver * 14) >> 8;
-                b += (silver * 22) >> 8;
+                // pahoehoe: a glassy skin in ropes, bowed the way its layer runs, puffed up mid-toe
+                const int32_t e = CED[tq] > 48 ? 48 : CED[tq];
+                const int32_t sh = ((ROPE[(((x + ush - BW[y]) % 6) + 6) % 6] + (e >> 2)) * silver) >> 8;
+                r += ((silver * 10) >> 8) + sh;
+                g += ((silver * 14) >> 8) + sh;
+                b += ((silver * 22) >> 8) + sh + (sh >> 2);
               }
             }
           }

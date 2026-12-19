@@ -53,6 +53,7 @@ const DXS = [0, 14, 12, 10, 9]; // how far each nose stands back from the one be
 const XN = 50; // the lowest nose's tip
 const G = 16; // gravity, Q8 LEDs a tick a tick
 const DS1 = 2346977, DS2 = 1475934; // the flux's two swings: a turn in 61 and in 97 seconds
+const ROPE = [24, 18, 8, 0, -10, -4]; // a pahoehoe rope across, lit on its leading side
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -242,6 +243,7 @@ function newState() {
     RPH: new Int32Array(H),
     BOF: new Int32Array(H),
     BVO: new Int32Array(H),
+    BW: new Int32Array(H),
     SFR: new Int32Array(H),
     // columns: the first row of lava from the top and its lobe, -1 the ground
     SU: new Int32Array(W),
@@ -390,6 +392,9 @@ function layout(s) {
         s.VF[t + r + k] = vf;
         s.BOF[t + r + k] = bo;
         s.BVO[t + r + k] = bv;
+        // a fold across the layer bows the way it runs, most in the middle
+        const m = 2 * k - n + 1, bw = ((n * n - m * m) * 3) >> 4;
+        s.BW[t + r + k] = vf < 0 ? -bw : bw;
         s.RPH[t + r + k] = 0;
       }
       r += n;
@@ -920,9 +925,12 @@ export function draw(display, params) {
               g = gv + (warm >> 3);
               b = gv - 3;
               if (silver) {
-                r += (silver * 10) >> 8;
-                g += (silver * 14) >> 8;
-                b += (silver * 22) >> 8;
+                // pahoehoe: a glassy skin in ropes, bowed the way its layer runs, puffed up mid-toe
+                const e = CED[tq] > 48 ? 48 : CED[tq];
+                const sh = ((ROPE[(((x + ush - s.BW[y]) % 6) + 6) % 6] + (e >> 2)) * silver) >> 8;
+                r += ((silver * 10) >> 8) + sh;
+                g += ((silver * 14) >> 8) + sh;
+                b += ((silver * 22) >> 8) + sh + (sh >> 2);
               }
             }
           }
