@@ -48,7 +48,7 @@ constexpr int32_t NLM = 5;       // lobes at most
 constexpr int32_t RC = 64;       // crust blocks a lobe's tread holds
 constexpr int32_t LPM = 192;     // the longest outline, LEDs
 constexpr int32_t SMX = 1024;    // outline LEDs at most
-constexpr int32_t NP = 40;       // clinker in the air or riding a step
+constexpr int32_t NP = 64;       // clinker in the air, riding a step or on the ground
 constexpr int32_t NRD = 64;      // raindrops
 constexpr int32_t FW = 18, FH = 34;  // the steam's field: cells four LEDs square, one spare each side
 constexpr int32_t RISE = 70;     // how fast the steam rises, Q8 LEDs a tick
@@ -62,7 +62,7 @@ constexpr int32_t A_V[3] = {7, 26, 52};        // the tread's speed, Q8 LEDs a t
 constexpr int32_t A_FL[3] = {18, 32, 54};      // the flank's heat far behind the nose
 constexpr int32_t A_NH[3] = {52, 72, 88};      // and how fast it rises toward the nose
 constexpr int32_t A_F[3] = {300, 400, 560};    // how far the crust stretches round the nose, Q8
-constexpr int32_t A_CRUMB[3] = {3, 10, 22};    // the chance a tick of a crumb off the nose's face
+constexpr int32_t A_CRUMB[3] = {2, 6, 14};    // the chance a tick of a crumb off the nose's face
 constexpr int32_t A_SC[3] = {120, 300, 196};   // the rubble's scale on the flank
 constexpr int32_t A_CW[3] = {2, 5, 9};         // how wide its cracks open, Q4 LEDs either side
 constexpr int32_t A_BL0[3] = {8, 3, 7}, A_BLR[3] = {7, 3, 5};  // a block's length
@@ -487,7 +487,7 @@ static void spawnP(int32_t i, int32_t r, int32_t sh, int32_t x, int32_t y) {
   PR[j] = r;
   PX[j] = x * 256 + 128 + r;
   PY[j] = y * 256 + 128 - (r >> 1);
-  PVX[j] = VI[i] * 3 + rndi(24);
+  PVX[j] = VI[i] + rndi(16);
   PVY[j] = rndi(32);
   PA[j] = rndi(1024);
   PW[j] = rndi(25) - 12;
@@ -498,8 +498,8 @@ static void spawnP(int32_t i, int32_t r, int32_t sh, int32_t x, int32_t y) {
 }
 // a block off the tread
 static void spawnB(int32_t i, int32_t b, int32_t x, int32_t y) {
-  const int32_t r = (BL[b] + BT[b]) * 56;
-  spawnP(i, r < 300 ? 300 : r > 1100 ? 1100 : r, BC[b], x, y);
+  const int32_t r = (BL[b] + BT[b]) * 80;
+  spawnP(i, r < 300 ? 300 : r > 1200 ? 1200 : r, BC[b], x, y);
 }
 
 // a breakout: the nose sheds every block on it at once
@@ -594,7 +594,7 @@ static void clinker() {
       const int32_t cx = PX[j] >> 8;
       if (cx > LX[L]) {
         PS[j] = 1;
-        PVX[j] = VI[L] * 3;
+        PVX[j] = VI[L] + rndi(16);
         PVY[j] = 0;
         PW[j] = rndi(25) - 12;
       } else {
@@ -704,7 +704,7 @@ static void tick() {
     // crumbs off the face below the tip
     if (rndi(256) < crumb + (BRK[i] >> 3)) {
       const int32_t y = LYT[i] + rndi(LB[i] - LYT[i]);
-      const int32_t r = 200 + rndi(200);
+      const int32_t r = 250 + rndi(200);
       spawnP(i, r, (int32_t)(rnd() & 255u), FX[y], y);
     }
   }
@@ -952,8 +952,8 @@ void draw() {
           cr += 8 + ((h * 130) >> 8);
           cg += 4 + ((h * 34) >> 8);
         } else {
-          cr += (h * 50) >> 8;
-          cg += (h * 8) >> 8;
+          cr += (h * 90) >> 8;
+          cg += (h * 22) >> 8;
         }
         const int32_t o = (py * W + px) * 3;
         FB[o] = (uint8_t)c8(cr);

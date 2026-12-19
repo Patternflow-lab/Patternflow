@@ -44,7 +44,7 @@ const NLM = 5; // lobes at most
 const RC = 64; // crust blocks a lobe's tread holds
 const LPM = 192; // the longest outline, LEDs
 const SMX = 1024; // outline LEDs at most
-const NP = 40; // clinker in the air or riding a step
+const NP = 64; // clinker in the air, riding a step or on the ground
 const NRD = 64; // raindrops
 const FW = 18, FH = 34; // the steam's field: cells four LEDs square, one spare each side
 const RISE = 70; // how fast the steam rises, Q8 LEDs a tick
@@ -79,7 +79,7 @@ const A_V = [7, 26, 52]; // the tread's speed, Q8 LEDs a tick
 const A_FL = [18, 32, 54]; // the flank's heat far behind the nose
 const A_NH = [52, 72, 88]; // and how fast it rises toward the nose, a sixteenth an LED
 const A_F = [300, 400, 560]; // how far the crust stretches round the nose, Q8
-const A_CRUMB = [3, 10, 22]; // the chance a tick of a crumb coming off the nose's face, of 256
+const A_CRUMB = [2, 6, 14]; // the chance a tick of a crumb coming off the nose's face, of 256
 const A_SC = [120, 300, 196]; // the rubble's scale on the flank, Q8 of a cell eight LEDs wide
 const A_CW = [2, 5, 9]; // how wide its cracks open, Q4 LEDs either side
 const A_BL0 = [8, 3, 7], A_BLR = [7, 3, 5]; // a block's length, LEDs, and up to this many more
@@ -540,7 +540,7 @@ function spawnP(s, i, r, sh, x, y) {
   s.PR[j] = r;
   s.PX[j] = x * 256 + 128 + r;
   s.PY[j] = y * 256 + 128 - (r >> 1);
-  s.PVX[j] = s.VI[i] * 3 + rndi(s, 24);
+  s.PVX[j] = s.VI[i] + rndi(s, 16);
   s.PVY[j] = rndi(s, 32);
   s.PA[j] = rndi(s, 1024);
   s.PW[j] = rndi(s, 25) - 12;
@@ -551,8 +551,8 @@ function spawnP(s, i, r, sh, x, y) {
 }
 // a block off the tread
 function spawnB(s, i, b, x, y) {
-  const r = (s.BL[b] + s.BT[b]) * 56;
-  spawnP(s, i, r < 300 ? 300 : r > 1100 ? 1100 : r, s.BC[b], x, y);
+  const r = (s.BL[b] + s.BT[b]) * 80;
+  spawnP(s, i, r < 300 ? 300 : r > 1200 ? 1200 : r, s.BC[b], x, y);
 }
 
 // a breakout: the nose sheds every block on it at once
@@ -645,7 +645,7 @@ function clinker(s) {
       const cx = s.PX[j] >> 8;
       if (cx > s.LX[L]) {
         s.PS[j] = 1;
-        s.PVX[j] = s.VI[L] * 3;
+        s.PVX[j] = s.VI[L] + rndi(s, 16);
         s.PVY[j] = 0;
         s.PW[j] = rndi(s, 25) - 12;
       } else {
@@ -753,7 +753,7 @@ function tick(s) {
     // crumbs off the face below the tip
     if (rndi(s, 256) < crumb + (s.BRK[i] >> 3)) {
       const y = s.LYT[i] + rndi(s, s.LB[i] - s.LYT[i]);
-      spawnP(s, i, 200 + rndi(s, 200), rnd(s) & 255, s.FX[y], y);
+      spawnP(s, i, 250 + rndi(s, 200), rnd(s) & 255, s.FX[y], y);
     }
   }
   for (let y = s.LT[0]; y < GY; y++) s.RPH[y] = (s.RPH[y] + ((s.VI[s.LR[y]] * s.VF[y]) >> 8)) & 65535;
@@ -996,8 +996,8 @@ export function draw(display, params) {
           cr += 8 + ((h * 130) >> 8);
           cg += 4 + ((h * 34) >> 8);
         } else {
-          cr += (h * 50) >> 8;
-          cg += (h * 8) >> 8;
+          cr += (h * 90) >> 8;
+          cg += (h * 22) >> 8;
         }
         const o = (py * W + px) * 3;
         FB[o] = c8(cr);
