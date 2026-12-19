@@ -374,7 +374,7 @@ static void tick() {
       x = nx - (nx * f2) / 65536;
       z = nz - (nz * f2) / 65536;
     }
-    int32_t r = BR[b] + ((g * 3) >> 6);
+    int32_t r = BR[b] + ((g * 3) >> 8);
     if (r > 6000) r = 6000;
     const int32_t vt = 56 + ((r * 6) >> 8);
     int32_t v = BV[b];
@@ -611,6 +611,18 @@ static void splat(int32_t x, int32_t y, int32_t z, int32_t c, int32_t cr, int32_
   }
 }
 
+// a bubble by its size (r Q12): a bright bead, and round one wider than an LED a ring of four
+static void bead(int32_t x, int32_t y, int32_t z, int32_t r, int32_t c, int32_t cr, int32_t cg, int32_t cb) {
+  splat(x, y, z, c, cr, cg, cb);
+  const int32_t rr = r >> 4;
+  if (rr < 160) return;
+  const int32_t o = (rr * 3) >> 2, c2 = c >> 1;
+  splat(x - o, y, z, c2, cr, cg, cb);
+  splat(x + o, y, z, c2, cr, cg, cb);
+  splat(x, y - o, z, c2, cr, cg, cb);
+  splat(x, y + o, z, c2, cr, cg, cb);
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init) {
@@ -814,9 +826,9 @@ void draw() {
       const int32_t o = i * NS + k;
       const int32_t ex = (cosQ(SA[o]) * (ax + (r >> 4))) >> 14, ey = (sinQ(SA[o]) * (ay + (r >> 4))) >> 14;
       const int32_t wx = (ex * ca - ey * sa) >> 14, wy = (ex * sa + ey * ca) >> 14;
-      int32_t c = 90 + (r >> 5);
+      int32_t c = 120 + (r >> 5);
       if (c > 255) c = 255;
-      splat(cx + wx, cy + wy, Z[i] + 256, c, 200, 245, 240);
+      bead(cx + wx, cy + wy, Z[i] + 256, r, c, 200, 245, 240);
     }
   }
   for (int32_t b = 0; b < nb; b++) {
@@ -825,7 +837,7 @@ void draw() {
     const int32_t l = row >= 0 && row < H ? LY[row] : 0;
     int32_t c = (((BR[b] >> 4) + 110) * (110 + (l >> 1))) >> 8;
     if (c > 255) c = 255;
-    splat(sx, sy, BZ[b], c, 170, 235, 230);
+    bead(sx, sy, BZ[b], BR[b], c, 170, 235, 230);
   }
   for (int32_t o = 0; o < W * H; o++) {
     const int32_t r = FR[o], g = FG[o], b = FB[o];

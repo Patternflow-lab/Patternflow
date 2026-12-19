@@ -349,7 +349,7 @@ function tick(s) {
       x = nx - tdiv(nx * f2, 65536);
       z = nz - tdiv(nz * f2, 65536);
     }
-    let r = s.BR[b] + ((g * 3) >> 6);
+    let r = s.BR[b] + ((g * 3) >> 8);
     if (r > 6000) r = 6000;
     const vt = 56 + ((r * 6) >> 8);
     let v = s.BV[b];
@@ -595,6 +595,18 @@ function splat(x, y, z, c, cr, cg, cb) {
   }
 }
 
+// a bubble by its size (r Q12): a bright bead, and round one wider than an LED a ring of four
+function bead(x, y, z, r, c, cr, cg, cb) {
+  splat(x, y, z, c, cr, cg, cb);
+  const rr = r >> 4;
+  if (rr < 160) return;
+  const o = (rr * 3) >> 2, c2 = c >> 1;
+  splat(x - o, y, z, c2, cr, cg, cb);
+  splat(x + o, y, z, c2, cr, cg, cb);
+  splat(x, y - o, z, c2, cr, cg, cb);
+  splat(x, y + o, z, c2, cr, cg, cb);
+}
+
 export function draw(display, params) {
   const s = params.st;
   const ysr = YS0 - (s.dp >> 1); // the surface at the glass's wall
@@ -805,9 +817,9 @@ export function draw(display, params) {
       const o = i * NS + k;
       const ex = (cosQ(s.SA[o]) * (ax + (r >> 4))) >> 14, ey = (sinQ(s.SA[o]) * (ay + (r >> 4))) >> 14;
       const wx = (ex * ca - ey * sa) >> 14, wy = (ex * sa + ey * ca) >> 14;
-      let c = 90 + (r >> 5);
+      let c = 120 + (r >> 5);
       if (c > 255) c = 255;
-      splat(cx + wx, cy + wy, s.Z[i] + 256, c, 200, 245, 240);
+      bead(cx + wx, cy + wy, s.Z[i] + 256, r, c, 200, 245, 240);
     }
   }
   // the free bubbles, brighter low in the glass where the light is
@@ -817,7 +829,7 @@ export function draw(display, params) {
     const l = row >= 0 && row < H ? LY[row] : 0;
     let c = (((s.BR[b] >> 4) + 110) * (110 + (l >> 1))) >> 8;
     if (c > 255) c = 255;
-    splat(sx, sy, s.BZ[b], c, 170, 235, 230);
+    bead(sx, sy, s.BZ[b], s.BR[b], c, 170, 235, 230);
   }
   for (let o = 0; o < W * H; o++) {
     const r = FR[o], g = FG[o], b = FB[o];
