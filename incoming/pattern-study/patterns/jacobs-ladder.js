@@ -14,7 +14,7 @@
 // Knob 1: Horns. The shape of the two wires. At -1 they are nearly parallel rails, so an arc keeps its length as it climbs and rides all the way up like a rung; in the middle they make a straight V and the arcs bow and snap partway up; at 1 they flare apart into horns, and the arcs fling out into wide bows and break low.
 // Knob 2: Rungs. How many arcs the ladder carries at once, from one to five.
 // Knob 3: Current. At -1 a thin, dim arc that sputters and climbs slowly; in the middle a bright violet arc; at 1 a fat white arc that races up, stretches long before it lets go and leaves the wires glowing red where its feet ran.
-// Knob 4: Gas. What the ladder stands in. At -1 neon, a narrow orange-red arc; in the middle air, violet with an orange flame on its upper side; at 1 xenon, a broad blue-white glow.
+// Knob 4: Gas. What the ladder stands in. At -1 neon, a narrow orange-red arc; in the middle air, violet with an orange flame on its upper side; at 1 xenon, a steady blue-white arc in a broad glow that climbs without writhing.
 //
 // The two wires stand on a porcelain insulator at the foot of the panel, closest together just
 // above it. An arc strikes there, and its feet slide up the wires while the middle, lifted by the
@@ -95,8 +95,8 @@ const A_HALO = [[255, 62, 16], [150, 64, 255], [70, 136, 255]];
 const A_FLC = [[255, 92, 20], [255, 138, 40], [150, 176, 255]];
 const A_HR = [5, 9, 18]; // the halo's radius, quarter LEDs
 const A_RG = [0, 0, 1]; // and how much wider the core is, quarter LEDs
-const A_LG = [330, 256, 190]; // how long an arc can grow before it goes out, of 256
-const A_TG = [150, 256, 400]; // how much it writhes, of 256
+const A_LG = [330, 256, 230]; // how long an arc can grow before it goes out, of 256
+const A_TG = [150, 256, 120]; // how much it writhes, of 256
 const A_FLM = [60, 150, 70]; // how strong the flame is
 // Horns: each wire's distance from the middle, LEDs, at the foot, rising, and flaring
 const A_G0 = [640, 384, 384]; // Q8 LEDs at the foot

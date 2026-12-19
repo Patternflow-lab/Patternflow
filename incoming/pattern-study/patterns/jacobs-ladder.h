@@ -82,8 +82,8 @@ constexpr int32_t A_HALO[3][3] = {{255, 62, 16}, {150, 64, 255}, {70, 136, 255}}
 constexpr int32_t A_FLC[3][3] = {{255, 92, 20}, {255, 138, 40}, {150, 176, 255}};
 constexpr int32_t A_HR[3] = {5, 9, 18};       // the halo's radius, quarter LEDs
 constexpr int32_t A_RG[3] = {0, 0, 1};        // and how much wider the core is, quarter LEDs
-constexpr int32_t A_LG[3] = {330, 256, 190};  // how long an arc can grow before it goes out, of 256
-constexpr int32_t A_TG[3] = {150, 256, 400};  // how much it writhes, of 256
+constexpr int32_t A_LG[3] = {330, 256, 230};  // how long an arc can grow before it goes out, of 256
+constexpr int32_t A_TG[3] = {150, 256, 120};  // how much it writhes, of 256
 constexpr int32_t A_FLM[3] = {60, 150, 70};   // how strong the flame is
 // Horns: each wire's distance from the middle, at the foot, rising, and flaring
 constexpr int32_t A_G0[3] = {640, 384, 384};     // Q8 LEDs at the foot
