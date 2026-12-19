@@ -1004,7 +1004,7 @@ export function draw(display, params) {
     const n = s.TN[i];
     if (n < 2) continue;
     const T = s.T[i] >> 4;
-    const tt = T > 20 ? T - 20 : 0, th = T + 30 > 255 ? 255 : T + 30;
+    const th = T + 30 > 255 ? 255 : T + 30;
     const K = s.KV[i] < 36864 ? KB : KS; // nearer than 9 m, the big dot
     let p = s.TP[i];
     for (let k = 0; k < n - 1; k++) {
@@ -1014,9 +1014,12 @@ export function draw(display, params) {
       let m = tdiv(iabs(dx) + iabs(dy), 16);
       if (m < 1) m = 1;
       const ka = 256 - tdiv(k * 256, n - 1), kb = 256 - tdiv((k + 1) * 256, n - 1);
+      // the afterimage cools along the ring: as white as the can at its head, deep red at its tail
+      let tk = T + 10 - tdiv(k * 130, n - 1);
+      tk = tk < 0 ? 0 : tk > 255 ? 255 : tk;
       for (let j = 0; j < m; j++) {
         const kk = ka + tdiv((kb - ka) * j, m);
-        dot(FB, K, xa + tdiv(dx * j, m), ya + tdiv(dy * j, m), HEAT[tt * 3], HEAT[tt * 3 + 1], HEAT[tt * 3 + 2], (kk * 200) >> 8);
+        dot(FB, K, xa + tdiv(dx * j, m), ya + tdiv(dy * j, m), HEAT[tk * 3], HEAT[tk * 3 + 1], HEAT[tk * 3 + 2], (kk * 220) >> 8);
       }
       p = q;
     }

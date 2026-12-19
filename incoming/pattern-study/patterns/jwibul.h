@@ -1006,7 +1006,7 @@ void draw() {
     const int32_t n = TN[i];
     if (n < 2) continue;
     const int32_t Tc = T[i] >> 4;
-    const int32_t tt = Tc > 20 ? Tc - 20 : 0, th = Tc + 30 > 255 ? 255 : Tc + 30;
+    const int32_t th = Tc + 30 > 255 ? 255 : Tc + 30;
     const int16_t* K = KV[i] < 36864 ? KB : KS;
     int32_t p = TP[i];
     for (int32_t k = 0; k < n - 1; k++) {
@@ -1016,9 +1016,11 @@ void draw() {
       int32_t m = (iabs(dx) + iabs(dy)) / 16;
       if (m < 1) m = 1;
       const int32_t ka = 256 - k * 256 / (n - 1), kb = 256 - (k + 1) * 256 / (n - 1);
+      int32_t tk = Tc + 10 - k * 130 / (n - 1);
+      tk = tk < 0 ? 0 : tk > 255 ? 255 : tk;
       for (int32_t j = 0; j < m; j++) {
         const int32_t kk = ka + (kb - ka) * j / m;
-        dot(K, xa + dx * j / m, ya + dy * j / m, HEAT[tt * 3], HEAT[tt * 3 + 1], HEAT[tt * 3 + 2], (kk * 200) >> 8);
+        dot(K, xa + dx * j / m, ya + dy * j / m, HEAT[tk * 3], HEAT[tk * 3 + 1], HEAT[tk * 3 + 2], (kk * 220) >> 8);
       }
       p = q;
     }
