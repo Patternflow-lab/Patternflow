@@ -61,6 +61,7 @@ const A_BOD = [256, 90, 20]; // how much of a car's paint shows
 // Convoy
 const A_TRK = [0, 26, 86]; // lorries, of 256 vehicles
 const A_GAP = [4096, 2816, 1792]; // the gap a driver keeps, Q8 LEDs
+const A_SPB = [120, 70, 34], A_SPV = [220, 190, 100]; // ticks between vehicles coming on: at least, and the spread
 // Highbeam
 const A_RH = [10, 30, 56]; // a high beam's reach, LEDs
 const A_SPR = [60, 100, 150]; // how wide it opens, of 256 a LED out
@@ -372,7 +373,7 @@ function tick(s) {
     for (let c = 0; c < NCAR; c++) if (s.CA[c] && s.CL[c] === lane && abs(s.CS[c] - at) < 12 * 256) clear = 0;
     if (!clear) continue;
     spawn(s, lane);
-    s.SP[lane] = (70 + rndi(s, 190)) * 256;
+    s.SP[lane] = (at3(A_SPB, s.k3) + rndi(s, at3(A_SPV, s.k3))) * 256;
   }
   // each driver wants their speed, less in a bend, and no closer than their gap to the one ahead
   const gap = at3(A_GAP, s.k3);

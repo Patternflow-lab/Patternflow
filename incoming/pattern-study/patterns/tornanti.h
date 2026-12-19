@@ -60,6 +60,7 @@ static const int32_t A_BOD[3] = {256, 90, 20};  // how much of a car's paint sho
 // Convoy
 static const int32_t A_TRK[3] = {0, 26, 86};          // lorries, of 256 vehicles
 static const int32_t A_GAP[3] = {4096, 2816, 1792};   // the gap a driver keeps, Q8 LEDs
+static const int32_t A_SPB[3] = {120, 70, 34}, A_SPV[3] = {220, 190, 100};  // ticks between vehicles coming on
 // Highbeam
 static const int32_t A_RH[3] = {10, 30, 56};      // a high beam's reach, LEDs
 static const int32_t A_SPR[3] = {60, 100, 150};   // how wide it opens, of 256 a LED out
@@ -421,7 +422,7 @@ static void tick() {
       if (CA[c] && CL[c] == lane && iabs(CS[c] - at) < 12 * 256) clear = 0;
     if (!clear) continue;
     spawn(lane);
-    SP[lane] = (70 + rndi(190)) * 256;
+    SP[lane] = (at3(A_SPB, k3) + rndi(at3(A_SPV, k3))) * 256;
   }
   // each driver wants their speed, less in a bend, and no closer than their gap to the one ahead
   const int32_t gap = at3(A_GAP, k3);
