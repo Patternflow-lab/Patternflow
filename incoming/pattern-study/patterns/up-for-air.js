@@ -13,8 +13,8 @@
 //
 // Knob 1: Fizz. How much gas the soda holds. At -1 it is nearly flat: the raisins lie on the bottom, a few slow bubble trains rise from the glass and a raisin lifts only now and then; in the middle they ride up and down out of step; at 1 the soda is freshly opened, foam stands on the top and the raisins race up and drop back almost as soon as they arrive.
 // Knob 2: Raisins. How many raisins are in the glass, from three to twenty-four. Turning it up drops new ones in from the rim; turning it down takes the last ones out.
-// Knob 3: Wrinkle. How wrinkled the raisins are. At -1 they are smooth as grapes, carry three or four large bubbles each and go up in jerks; at 1 they are deeply wrinkled and furred with a dozen small bubbles that let go on the way up and stream behind them.
-// Knob 4: Stir. A spoon's turn. In the middle the soda barely turns; toward either end it spins one way or the other, the surface sinks into a silver funnel, bubbles gather on the axis and the raisins on the bottom drift into the middle, the way tea leaves do.
+// Knob 3: Wrinkle. How wrinkled the raisins are. At -1 they are plump and smooth as grapes, glow red where the light box shines through them, cast pale shadows, carry three large bubbles each and go up in jerks; at 1 they are shrunken, dark and deeply wrinkled, cast deep shadows and are furred with a dozen small bubbles that let go on the way up and stream behind them.
+// Knob 4: Stir. A spoon's turn. Near the middle the soda stands still; toward either end it spins one way or the other, the surface sinks into a silver funnel, bubbles gather on the axis and the raisins on the bottom drift into the middle, the way tea leaves do.
 //
 // The glass stands on a light box in a dark room, so the soda is lit from below and dims toward the
 // top, the glass walls carry the light up to the rim, and the raisins are dark against it with their
