@@ -76,9 +76,11 @@ float glutenK = 0.0f, foldsK = 2.0f, flourK = 0.0f, twistK = 0.06f;  // where th
 
 static int16_t SIN[4096];
 static int16_t CYL[513], SQ[513];  // across the rope: how far round its face, Q12 of half a turn, and its depth, Q8
+static int16_t EDG[513];  // the rope's edge darkening across it, Q8
 static uint16_t SQT[2816];  // square roots of squared distances inside the rope, Q8, by 2048ths
 static int16_t SP[256];   // one strand's roundness across it
 static int16_t SPEC[257]; // a glossy highlight, c to the 24th
+static int16_t SPF[512];  // each rope's strand roundness for the frame, blurred to a sheen where its strands are fine
 static int16_t HV[64];    // each strand a shade lighter or darker
 static int16_t GRN[64 * 9];  // the board's grain
 static uint8_t* GLOW = nullptr;  // the heap block: the dark behind the rope,
@@ -96,6 +98,8 @@ static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t PX[2 * M], PY[2 * M], OX[2 * M], OY[2 * M];
 static int32_t SA[2 * M];  // the arc to each point, Q4 LEDs
 static int32_t SD[2 * M], SH[2 * M];  // each link's side facing, Q8
+static int16_t LUX[2 * M], LUY[2 * M];  // each link's direction, Q12
+static int32_t LLN[2 * M], LEJ[2 * M];  // each link's length, and how far past each joint it reaches
 static int32_t NX[M], NY[M], NOX[M], NOY[M];  // the doubled rope while it is made
 static int32_t rest = 400, n = 1, kf = 0, kmax = 5;
 static int32_t ax = 0, ay = 0, bx = 0, by = 0;  // the hands, Q8
@@ -116,6 +120,7 @@ static int32_t wt = 0, bt = 0, boil = 128;
 static int32_t sdv = 0, hy = 0, tl = 0, tk = 256, lf = 256, gtk = 256, cs = 32, ss = 0;
 static int32_t tw = 256, roll = 0;  // how much the twist draws the rope in, and how far the hands have rolled the plies
 static int32_t STM[17 * 33], STR[17];  // the steam on a grid four LEDs apart, and one row of it
+static int16_t BGL[195], STL[195];  // a frame's wall colour for each glow, and how far the steam moves it
 static int32_t RP[16];  // each rope's look for the frame
 struct Geo {
   int32_t rest, stiff, bend, damp, bobA, bobp, fla, bfl, rw, gap;
@@ -178,6 +183,8 @@ static void tables() {
     CYL[256 + i] = (int16_t)((1024 + a) * 2);
     CYL[256 - i] = (int16_t)((1024 - a) * 2);
     SQ[256 + i] = SQ[256 - i] = (int16_t)isqrt(65536 - i * i);
+    // the last tenth of the way round darkens into the rope's edge
+    EDG[256 + i] = EDG[256 - i] = (int16_t)(i > 226 ? 256 - (i - 226) * 5 : 256);
   }
   for (int32_t i = 0; i < 2816; i++) SQT[i] = (uint16_t)isqrt((i << 11) + 1024);
   for (int32_t f = 0; f < 256; f++) {
@@ -606,11 +613,14 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// every LED within reach of one rope's links keeps the link nearest it so far: points o..o+39, half-width R
+// every LED within reach of one rope's links keeps the link nearest it so far: points o..o+39, half-width R.
+// Each link covers its own stretch of rope, reaching past each joint only as far as the joint's outside
+// corner needs (the half-angle's tangent of the turn, times R), and rounded off there by the joint's circle,
+// so the rope is the same chain of capsules as before at about a third of the LEDs looked at.
 static void raster(int32_t o, int32_t R) {
-  const int32_t R2 = R * R;
+  const int32_t R2 = R * R, e = o + M - 1;
   int32_t arc = 0;
-  for (int32_t i = o; i < o + M - 1; i++) {
+  for (int32_t i = o; i < e; i++) {
     SA[i] = arc;
     const int32_t dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
     const int32_t len = isqrt(dx * dx + dy * dy);
@@ -620,13 +630,29 @@ static void raster(int32_t o, int32_t R) {
       ux = dx * 4096 / len;
       uy = dy * 4096 / len;
     }
+    LUX[i] = (int16_t)ux;
+    LUY[i] = (int16_t)uy;
+    LLN[i] = len;
     // the normal across the link is (uy, -ux)
     SD[i] = (uy * LX - ux * LY) >> 12;
     SH[i] = (uy * HX - ux * HY) >> 12;
-    int32_t x0 = ((PX[i] < PX[i + 1] ? PX[i] : PX[i + 1]) - R) >> 8;
-    int32_t x1 = ((PX[i] > PX[i + 1] ? PX[i] : PX[i + 1]) + R) >> 8;
-    int32_t y0 = ((PY[i] < PY[i + 1] ? PY[i] : PY[i + 1]) - R) >> 8;
-    int32_t y1 = ((PY[i] > PY[i + 1] ? PY[i] : PY[i + 1]) + R) >> 8;
+  }
+  for (int32_t i = o + 1; i < e; i++) {
+    const int32_t dot = (LUX[i - 1] * LUX[i] + LUY[i - 1] * LUY[i]) >> 12;
+    const int32_t cr = (LUX[i - 1] * LUY[i] - LUY[i - 1] * LUX[i]) >> 12;
+    const int32_t t = dot <= 0 ? R : R * (cr < 0 ? -cr : cr) / (4096 + dot) + 32;
+    LEJ[i] = t < R ? t : R;
+  }
+  LEJ[o] = R;
+  LEJ[e] = R;
+  for (int32_t i = o; i < e; i++) {
+    const int32_t ux = LUX[i], uy = LUY[i], len = LLN[i], eb = LEJ[i], ea = LEJ[i + 1];
+    const int32_t dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
+    const int32_t ax = PX[i] - ((eb * ux) >> 12), ay = PY[i] - ((eb * uy) >> 12);
+    const int32_t bx = PX[i + 1] + ((ea * ux) >> 12), by = PY[i + 1] + ((ea * uy) >> 12);
+    const int32_t rx = ((R * (uy < 0 ? -uy : uy)) >> 12) + 64, ry = ((R * (ux < 0 ? -ux : ux)) >> 12) + 64;
+    int32_t x0 = ((ax < bx ? ax : bx) - rx) >> 8, x1 = ((ax > bx ? ax : bx) + rx) >> 8;
+    int32_t y0 = ((ay < by ? ay : by) - ry) >> 8, y1 = ((ay > by ? ay : by) + ry) >> 8;
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     if (y0 < 0) y0 = 0;
@@ -636,6 +662,7 @@ static void raster(int32_t o, int32_t R) {
       for (int32_t x = x0; x <= x1; x++) {
         const int32_t qx = x * 256 + 128 - PX[i];
         int32_t al = (qx * ux + qy * uy) >> 12;
+        if (al < -eb || al > len + ea) continue;
         const int32_t pr = (qx * uy - qy * ux) >> 12;
         int32_t dd;
         if (al < 0) {
@@ -673,7 +700,9 @@ static void look(int32_t q, int32_t nn, int32_t k, int32_t tkk) {
   RP[o + 5] = 256 - (G.fla > 200 ? 200 : G.fla) - (coat >> 1);
   // strands narrower than about an LED and a half blur into a sheen
   const int32_t sw = R * 2 / nn;  // a strand's width, Q8
-  RP[o + 6] = sw >= 384 ? 0 : sw <= 96 ? 220 : (384 - sw) * 220 / 288;
+  const int32_t fine = sw >= 384 ? 0 : sw <= 96 ? 220 : (384 - sw) * 220 / 288;
+  RP[o + 6] = fine;
+  for (int32_t f = 0; f < 256; f++) SPF[q * 256 + f] = (int16_t)(SP[f] + (((200 - SP[f]) * fine) >> 8));
   int32_t gsh = 0;
   while ((sw << gsh) < 256 && gsh < 6) gsh++;
   RP[o + 7] = gsh;
@@ -712,6 +741,17 @@ void draw() {
   const int32_t lw = SIN[(int32_t)((lt1 * 4096u) / D1) & 4095] >> 9;  // -32..32
   const int32_t lb = 232 + (SIN[(int32_t)((lt2 * 4096u) / D2) & 4095] >> 10);  // 216..248
   const int32_t dl = 192 + (SIN[(int32_t)((lt3 * 4096u) / D3) & 4095] >> 7);  // 64..320, of 256
+  for (int32_t v = 0; v <= 64; v++) {
+    const int32_t gl = (v * dl) >> 8, sl = 96 + gl * 2, q = v * 3;
+    BGL[q] = (int16_t)(10 + ((gl * (52 + lw)) >> 6));
+    BGL[q + 1] = (int16_t)(8 + ((gl * 34) >> 6));
+    BGL[q + 2] = (int16_t)(7 + ((gl * (22 - (lw >> 1))) >> 6));
+    // the steam is lit more where the lamp's glow is
+    STL[q] = (int16_t)(sl + (lw >> 1) - BGL[q]);
+    STL[q + 1] = (int16_t)(sl - 4 - BGL[q + 1]);
+    STL[q + 2] = (int16_t)(sl - 10 - (lw >> 2) - BGL[q + 2]);
+  }
+  const int32_t lbd = (lb * (192 + (dl >> 2))) >> 8;  // the lamp on the rope
   // each rope's look
   look(0, n, kf, tk);
   if (gon) look(1, gn, gk, gtk);
@@ -733,8 +773,14 @@ void draw() {
     if (r0 < 0) r0 = 0;
     if (r1 > 32) r1 = 32;
     for (int32_t gy = r0; gy <= r1; gy++) {
-      const int32_t dy = gy * 64 - qy;
-      for (int32_t gx = c0; gx <= c1; gx++) {
+      const int32_t dy = gy * 64 - qy, w2 = r2 - dy * dy;
+      if (w2 <= 0) continue;
+      // the row's reach, from the root table rounded up, so the test below seldom fails
+      const int32_t sw = SQT[(w2 >> 11) + 1];
+      int32_t g0 = (qx - sw + 63) >> 6, g1 = (qx + sw) >> 6;
+      if (g0 < c0) g0 = c0;
+      if (g1 > c1) g1 = c1;
+      for (int32_t gx = g0; gx <= g1; gx++) {
         const int32_t dx = gx * 64 - qx, d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
         STM[gy * 17 + gx] += (amp * (256 - ((d2 * ir) >> 16))) >> 8;
@@ -749,7 +795,32 @@ void draw() {
     for (int32_t x = 0; x < W; x++) {
       const int32_t p = y * W + x;
       int32_t r, g, b;
-      if (y >= BY) {
+      if (D[p] != 32767) {
+        const int32_t i = SG[p], o = i >= M ? 8 : 0;
+        const int32_t nn = RP[o], gloss = RP[o + 5], gsh = RP[o + 7];
+        const int32_t an = (A[p] * RP[o + 1]) >> 16;  // inside -256..256, as |A| < R
+        const int32_t sq = SQ[an + 256];
+        const int32_t ndl = ((SD[i] * an) >> 8) + ((LZ * sq) >> 8);
+        const int32_t ndh = ((SH[i] * an) >> 8) + ((HZ * sq) >> 8);
+        const int32_t c = (CYL[an + 256] + ((S[p] * TWK) >> 8)) * nn;
+        const int32_t j = c >> 12, f = (c >> 4) & 255;
+        const int32_t sp = SPF[(o << 5) + f];
+        const int32_t hv = HV[(j >> gsh) & 63];
+        int32_t lum = 64 + (((ndl > 0 ? ndl : 0) * 200) >> 8);
+        lum = (((lum * sp) >> 8) * hv) >> 8;
+        lum = (lum * EDG[an + 256]) >> 8;
+        lum = (lum * lbd) >> 8;
+        int32_t spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
+        if (wpl >= 26) {
+          const int32_t cp = CYL[an + 256] + ((S[p] * TWP) >> 8) + roll;
+          const int32_t pl = 256 - ((wpl * (196 - ((SP[(cp >> 4) & 255] * 196) >> 8))) >> 8);
+          lum = (lum * pl) >> 8;
+          spc = (spc * pl) >> 8;
+        }
+        r = ((RP[o + 2] * lum) >> 8) + ((spc * 250) >> 8);
+        g = ((RP[o + 3] * lum) >> 8) + ((spc * 238) >> 8);
+        b = ((RP[o + 4] * lum) >> 8) + ((spc * 214) >> 8);
+      } else if (y >= BY) {
         // the board, dusted
         const int32_t gr = GRN[(y - BY) * 64 + x];
         const int32_t f = BFL[x] + ((GRN[((y - BY + 4) % 9) * 64 + ((x * 7) & 63)] - 24) * 2);
@@ -766,49 +837,19 @@ void draw() {
         g += ((214 - g) * fc) >> 8;
         b += ((204 - b) * fc) >> 8;
       } else {
-        const int32_t gl = (GLOW[p] * dl) >> 8;
-        r = 10 + ((gl * (52 + lw)) >> 6);
-        g = 8 + ((gl * 34) >> 6);
-        b = 7 + ((gl * (22 - (lw >> 1))) >> 6);
-        // the steam, lit more where the lamp's glow is
+        const int32_t v = GLOW[p] * 3;
+        r = BGL[v];
+        g = BGL[v + 1];
+        b = BGL[v + 2];
+        // the steam
         const int32_t fx = x & 3, c = x >> 2;
-        int32_t st = (STR[c] * (4 - fx) + STR[c + 1] * fx) >> 2;
+        int32_t st = (STR[c] * 4 + fx * (STR[c + 1] - STR[c])) >> 2;
         if (st > 0) {
           if (st > 360) st = 360;
-          const int32_t sl = 96 + gl * 2;
-          r += (((sl + (lw >> 1)) - r) * st) >> 9;
-          g += ((sl - 4 - g) * st) >> 9;
-          b += ((sl - 10 - (lw >> 2) - b) * st) >> 9;
+          r += (STL[v] * st) >> 9;
+          g += (STL[v + 1] * st) >> 9;
+          b += (STL[v + 2] * st) >> 9;
         }
-      }
-      if (D[p] != 32767) {
-        const int32_t i = SG[p], o = i >= M ? 8 : 0;
-        const int32_t nn = RP[o], gloss = RP[o + 5], fine = RP[o + 6], gsh = RP[o + 7];
-        int32_t an = (A[p] * RP[o + 1]) >> 16;
-        an = an < -256 ? -256 : an > 256 ? 256 : an;
-        const int32_t sq = SQ[an + 256];
-        const int32_t ndl = ((SD[i] * an) >> 8) + ((LZ * sq) >> 8);
-        const int32_t ndh = ((SH[i] * an) >> 8) + ((HZ * sq) >> 8);
-        const int32_t c = (CYL[an + 256] + ((S[p] * TWK) >> 8)) * nn;
-        const int32_t j = c >> 12, f = (c >> 4) & 255;
-        int32_t sp = SP[f];
-        sp = sp + (((200 - sp) * fine) >> 8);
-        const int32_t hv = HV[(j >> gsh) & 63];
-        int32_t lum = 64 + (((ndl > 0 ? ndl : 0) * 200) >> 8);
-        lum = (((lum * sp) >> 8) * hv) >> 8;
-        const int32_t ea = an < 0 ? -an : an;
-        if (ea > 226) lum = (lum * (256 - (ea - 226) * 5)) >> 8;
-        lum = (((lum * lb) >> 8) * (192 + (dl >> 2))) >> 8;
-        int32_t spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
-        if (wpl > 0) {
-          const int32_t cp = CYL[an + 256] + ((S[p] * TWP) >> 8) + roll;
-          const int32_t pl = 256 - ((wpl * (196 - ((SP[(cp >> 4) & 255] * 196) >> 8))) >> 8);
-          lum = (lum * pl) >> 8;
-          spc = (spc * pl) >> 8;
-        }
-        r = ((RP[o + 2] * lum) >> 8) + ((spc * 250) >> 8);
-        g = ((RP[o + 3] * lum) >> 8) + ((spc * 238) >> 8);
-        b = ((RP[o + 4] * lum) >> 8) + ((spc * 214) >> 8);
       }
       const int32_t fb = FB[p];
       if (fb > 0) {

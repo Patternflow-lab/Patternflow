@@ -80,12 +80,14 @@ function isqrt(n) {
 
 // across the rope, Q8 from -256 at one edge to 256 at the other: how far round its face that is,
 // Q12 of half a turn (0 at one edge, 4096 at the other), and the face's depth toward the eye, Q8
-const CYL = new Int32Array(513), SQ = new Int32Array(513);
+const CYL = new Int32Array(513), SQ = new Int32Array(513), EDG = new Int32Array(513);
 for (let i = 0, a = 0; i <= 256; i++) {
   while (a < 1024 && SIN[a] < i * 64) a++; // the angle whose sine is i/256, 1024 to a quarter turn
   CYL[256 + i] = (1024 + a) * 2;
   CYL[256 - i] = (1024 - a) * 2;
   SQ[256 + i] = SQ[256 - i] = isqrt(65536 - i * i);
+  // the last tenth of the way round darkens into the rope's edge
+  EDG[256 + i] = EDG[256 - i] = i > 226 ? 256 - (i - 226) * 5 : 256;
 }
 // square roots of the squared distances inside the rope, Q8 LEDs, by 2048ths of a squared LED-eighth:
 // the rope is at most 2351 wide each side, so 2700 steps reach it
@@ -99,6 +101,7 @@ for (let f = 0; f < 256; f++) {
 }
 // a glossy highlight from the cosine to the half-vector, Q8: c to the 24th
 const SPEC = new Int32Array(257);
+const SPF = new Int32Array(512); // each rope's strand roundness for the frame, blurred to a sheen where its strands are fine
 for (let c = 0; c <= 256; c++) {
   const c2 = (c * c) >> 8, c4 = (c2 * c2) >> 8, c8 = (c4 * c4) >> 8, c16 = (c8 * c8) >> 8;
   SPEC[c] = (c16 * c8) >> 8;
@@ -122,6 +125,8 @@ const GRN = new Int32Array(64 * 9);
 for (let y = 0; y < 9; y++) for (let x = 0; x < 64; x++) GRN[y * 64 + x] = (hsh(x * 3 + (y >> 1) * 197, 9) >> 4) + (hsh(x >> 2, y + 30) >> 5);
 // the dark behind the rope: a warm glow under the lamp falling away to the right and down, 0..64
 const GLOW = new Uint8Array(N);
+const BGL = new Int16Array(195), STL = new Int16Array(195); // a frame's wall colour for each glow, and how far the steam moves it
+const LUX = new Int16Array(2 * M), LUY = new Int16Array(2 * M), LLN = new Int32Array(2 * M), LEJ = new Int32Array(2 * M); // each link's direction and length, and how far past each joint it reaches
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const dx = x + 14, dy = y + 30, d = isqrt(dx * dx + dy * dy * 2);
@@ -602,12 +607,15 @@ export function update(dt, input, params) {
   }
 }
 
-// every LED within reach of one rope's links keeps the link nearest it so far: points o..o+39, half-width R
+// every LED within reach of one rope's links keeps the link nearest it so far: points o..o+39, half-width R.
+// Each link covers its own stretch of rope, reaching past each joint only as far as the joint's outside
+// corner needs (the half-angle's tangent of the turn, times R), and rounded off there by the joint's circle,
+// so the rope is the same chain of capsules as before at about a third of the LEDs looked at.
 function raster(s, o, R) {
   const PX = s.PX, PY = s.PY, D = s.D, A = s.A, SG = s.SG, S = s.S;
-  const R2 = R * R;
+  const R2 = R * R, e = o + M - 1;
   let arc = 0;
-  for (let i = o; i < o + M - 1; i++) {
+  for (let i = o; i < e; i++) {
     s.SA[i] = arc;
     const dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
     const len = isqrt(dx * dx + dy * dy);
@@ -617,18 +625,37 @@ function raster(s, o, R) {
       ux = tdiv(dx * 4096, len);
       uy = tdiv(dy * 4096, len);
     }
+    LUX[i] = ux;
+    LUY[i] = uy;
+    LLN[i] = len;
     // the normal across the link is (uy, -ux)
     s.SD[i] = (uy * LX - ux * LY) >> 12;
     s.SH[i] = (uy * HX - ux * HY) >> 12;
-    const x0 = Math.max(0, ((PX[i] < PX[i + 1] ? PX[i] : PX[i + 1]) - R) >> 8);
-    const x1 = Math.min(W - 1, ((PX[i] > PX[i + 1] ? PX[i] : PX[i + 1]) + R) >> 8);
-    const y0 = Math.max(0, ((PY[i] < PY[i + 1] ? PY[i] : PY[i + 1]) - R) >> 8);
-    const y1 = Math.min(H - 1, ((PY[i] > PY[i + 1] ? PY[i] : PY[i + 1]) + R) >> 8);
+  }
+  for (let i = o + 1; i < e; i++) {
+    const dot = (LUX[i - 1] * LUX[i] + LUY[i - 1] * LUY[i]) >> 12;
+    const cr = (LUX[i - 1] * LUY[i] - LUY[i - 1] * LUX[i]) >> 12;
+    const t = dot <= 0 ? R : tdiv(R * (cr < 0 ? -cr : cr), 4096 + dot) + 32;
+    LEJ[i] = t < R ? t : R;
+  }
+  LEJ[o] = R;
+  LEJ[e] = R;
+  for (let i = o; i < e; i++) {
+    const ux = LUX[i], uy = LUY[i], len = LLN[i], eb = LEJ[i], ea = LEJ[i + 1];
+    const dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
+    const ax = PX[i] - ((eb * ux) >> 12), ay = PY[i] - ((eb * uy) >> 12);
+    const bx = PX[i + 1] + ((ea * ux) >> 12), by = PY[i + 1] + ((ea * uy) >> 12);
+    const rx = ((R * (uy < 0 ? -uy : uy)) >> 12) + 64, ry = ((R * (ux < 0 ? -ux : ux)) >> 12) + 64;
+    const x0 = Math.max(0, ((ax < bx ? ax : bx) - rx) >> 8);
+    const x1 = Math.min(W - 1, ((ax > bx ? ax : bx) + rx) >> 8);
+    const y0 = Math.max(0, ((ay < by ? ay : by) - ry) >> 8);
+    const y1 = Math.min(H - 1, ((ay > by ? ay : by) + ry) >> 8);
     for (let y = y0; y <= y1; y++) {
       const qy = y * 256 + 128 - PY[i];
       for (let x = x0; x <= x1; x++) {
         const qx = x * 256 + 128 - PX[i];
         let al = (qx * ux + qy * uy) >> 12;
+        if (al < -eb || al > len + ea) continue;
         const pr = (qx * uy - qy * ux) >> 12;
         let dd;
         if (al < 0) {
@@ -665,7 +692,9 @@ function look(s, q, n, k, tk) {
   RP[o + 5] = 256 - (s.G.fla > 200 ? 200 : s.G.fla) - (coat >> 1);
   // strands narrower than about an LED and a half blur into a sheen
   const sw = tdiv(R * 2, n); // a strand's width, Q8
-  RP[o + 6] = sw >= 384 ? 0 : sw <= 96 ? 220 : tdiv((384 - sw) * 220, 288);
+  const fine = sw >= 384 ? 0 : sw <= 96 ? 220 : tdiv((384 - sw) * 220, 288);
+  RP[o + 6] = fine;
+  for (let f = 0; f < 256; f++) SPF[q * 256 + f] = SP[f] + (((200 - SP[f]) * fine) >> 8);
   let gsh = 0;
   while ((sw << gsh) < 256 && gsh < 6) gsh++;
   RP[o + 7] = gsh;
@@ -700,6 +729,17 @@ export function draw(display, params) {
   const lw = SIN[tdiv(s.lt1 * 4096, D1) & 4095] >> 9; // -32..32
   const lb = 232 + (SIN[tdiv(s.lt2 * 4096, D2) & 4095] >> 10); // 216..248
   const dl = 192 + (SIN[tdiv(s.lt3 * 4096, D3) & 4095] >> 7); // 64..320, of 256
+  for (let v = 0; v <= 64; v++) {
+    const gl = (v * dl) >> 8, sl = 96 + gl * 2, q = v * 3;
+    BGL[q] = 10 + ((gl * (52 + lw)) >> 6);
+    BGL[q + 1] = 8 + ((gl * 34) >> 6);
+    BGL[q + 2] = 7 + ((gl * (22 - (lw >> 1))) >> 6);
+    // the steam is lit more where the lamp's glow is
+    STL[q] = sl + (lw >> 1) - BGL[q];
+    STL[q + 1] = sl - 4 - BGL[q + 1];
+    STL[q + 2] = sl - 10 - (lw >> 2) - BGL[q + 2];
+  }
+  const lbd = (lb * (192 + (dl >> 2))) >> 8; // the lamp on the rope
   // each rope's look: its dough coated by the flour of its folds so far, and how fine its strands are
   const RP = s.RP;
   look(s, 0, s.n, s.k, s.tk);
@@ -720,8 +760,12 @@ export function draw(display, params) {
     const c0 = Math.max(0, (qx - r) >> 6), c1 = Math.min(16, (qx + r) >> 6);
     const r0 = Math.max(0, (qy - r) >> 6), r1 = Math.min(32, (qy + r) >> 6);
     for (let gy = r0; gy <= r1; gy++) {
-      const dy = gy * 64 - qy;
-      for (let gx = c0; gx <= c1; gx++) {
+      const dy = gy * 64 - qy, w2 = r2 - dy * dy;
+      if (w2 <= 0) continue;
+      // the row's reach, from the root table rounded up, so the test below seldom fails
+      const sw = SQT[(w2 >> 11) + 1];
+      const g0 = Math.max(c0, (qx - sw + 63) >> 6), g1 = Math.min(c1, (qx + sw) >> 6);
+      for (let gx = g0; gx <= g1; gx++) {
         const dx = gx * 64 - qx, d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
         STM[gy * 17 + gx] += (amp * (256 - ((d2 * ir) >> 16))) >> 8;
@@ -736,7 +780,32 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
       let r, g, b;
-      if (y >= BY) {
+      if (D[p] !== 32767) {
+        const i = SG[p], o = i >= M ? 8 : 0;
+        const n = RP[o], gloss = RP[o + 5], gsh = RP[o + 7];
+        const an = (A[p] * RP[o + 1]) >> 16; // inside -256..256, as |A| < R
+        const sq = SQ[an + 256];
+        const ndl = ((s.SD[i] * an) >> 8) + ((LZ * sq) >> 8);
+        const ndh = ((s.SH[i] * an) >> 8) + ((HZ * sq) >> 8);
+        const c = (CYL[an + 256] + ((S[p] * TWK) >> 8)) * n;
+        const j = c >> 12, f = (c >> 4) & 255;
+        const sp = SPF[(o << 5) + f];
+        const hv = HV[(j >> gsh) & 63];
+        let lum = 64 + (((ndl > 0 ? ndl : 0) * 200) >> 8);
+        lum = (((lum * sp) >> 8) * hv) >> 8;
+        lum = (lum * EDG[an + 256]) >> 8;
+        lum = (lum * lbd) >> 8;
+        let spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
+        if (wpl >= 26) {
+          const cp = CYL[an + 256] + ((S[p] * TWP) >> 8) + roll;
+          const pl = 256 - ((wpl * (196 - ((SP[(cp >> 4) & 255] * 196) >> 8))) >> 8);
+          lum = (lum * pl) >> 8;
+          spc = (spc * pl) >> 8;
+        }
+        r = ((RP[o + 2] * lum) >> 8) + ((spc * 250) >> 8);
+        g = ((RP[o + 3] * lum) >> 8) + ((spc * 238) >> 8);
+        b = ((RP[o + 4] * lum) >> 8) + ((spc * 214) >> 8);
+      } else if (y >= BY) {
         // the board, dusted
         const gr = GRN[(y - BY) * 64 + x];
         const f = s.BFL[x] + ((GRN[((y - BY + 4) % 9) * 64 + ((x * 7) & 63)] - 24) * 2);
@@ -753,49 +822,19 @@ export function draw(display, params) {
         g += ((214 - g) * fc) >> 8;
         b += ((204 - b) * fc) >> 8;
       } else {
-        const gl = (GLOW[p] * dl) >> 8;
-        r = 10 + ((gl * (52 + lw)) >> 6);
-        g = 8 + ((gl * 34) >> 6);
-        b = 7 + ((gl * (22 - (lw >> 1))) >> 6);
-        // the steam, lit more where the lamp's glow is
+        const v = GLOW[p] * 3;
+        r = BGL[v];
+        g = BGL[v + 1];
+        b = BGL[v + 2];
+        // the steam
         const fx = x & 3, c = x >> 2;
-        let st = ((STR[c] * (4 - fx) + STR[c + 1] * fx) >> 2);
+        let st = (STR[c] * 4 + fx * (STR[c + 1] - STR[c])) >> 2;
         if (st > 0) {
           if (st > 360) st = 360;
-          const sl = 96 + gl * 2;
-          r += (((sl + (lw >> 1)) - r) * st) >> 9;
-          g += ((sl - 4 - g) * st) >> 9;
-          b += ((sl - 10 - (lw >> 2) - b) * st) >> 9;
+          r += (STL[v] * st) >> 9;
+          g += (STL[v + 1] * st) >> 9;
+          b += (STL[v + 2] * st) >> 9;
         }
-      }
-      if (D[p] !== 32767) {
-        const i = SG[p], o = i >= M ? 8 : 0;
-        const n = RP[o], gloss = RP[o + 5], fine = RP[o + 6], gsh = RP[o + 7];
-        let an = (A[p] * RP[o + 1]) >> 16;
-        an = an < -256 ? -256 : an > 256 ? 256 : an;
-        const sq = SQ[an + 256];
-        const ndl = ((s.SD[i] * an) >> 8) + ((LZ * sq) >> 8);
-        const ndh = ((s.SH[i] * an) >> 8) + ((HZ * sq) >> 8);
-        const c = (CYL[an + 256] + ((S[p] * TWK) >> 8)) * n;
-        const j = c >> 12, f = (c >> 4) & 255;
-        let sp = SP[f];
-        sp = sp + (((200 - sp) * fine) >> 8);
-        const hv = HV[(j >> gsh) & 63];
-        let lum = 64 + (((ndl > 0 ? ndl : 0) * 200) >> 8);
-        lum = (((lum * sp) >> 8) * hv) >> 8;
-        const ea = an < 0 ? -an : an;
-        if (ea > 226) lum = (lum * (256 - (ea - 226) * 5)) >> 8;
-        lum = (((lum * lb) >> 8) * (192 + (dl >> 2))) >> 8;
-        let spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
-        if (wpl > 0) {
-          const cp = CYL[an + 256] + ((S[p] * TWP) >> 8) + roll;
-          const pl = 256 - ((wpl * (196 - ((SP[(cp >> 4) & 255] * 196) >> 8))) >> 8);
-          lum = (lum * pl) >> 8;
-          spc = (spc * pl) >> 8;
-        }
-        r = ((RP[o + 2] * lum) >> 8) + ((spc * 250) >> 8);
-        g = ((RP[o + 3] * lum) >> 8) + ((spc * 238) >> 8);
-        b = ((RP[o + 4] * lum) >> 8) + ((spc * 214) >> 8);
       }
       const fb = FB[p];
       if (fb > 0) {
