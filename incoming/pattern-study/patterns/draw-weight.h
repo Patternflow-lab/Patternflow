@@ -17,7 +17,7 @@
 // about 12 KB, 8 of them that order. The ice runs at 30 ticks a second; a tick
 // slides at most 16 stones, wipes each moving stone's track and its brooms'
 // lane out of the frost, and tests the stones' 120 pairs for a knock, and
-// every eighth tick a quarter of the sheet's LEDs frost a step further.
+// every fifth tick a quarter of the sheet's LEDs frost a step further.
 // Between two stones the rink plans the next shot by sliding a trial stone up
 // to fourteen times, at most 1500 ticks each, to find the weight. A frame
 // lights each LED once from the painted ice and its frost, then lays shadows,
@@ -78,7 +78,7 @@ constexpr int32_t A_LR[3] = {800, 1400, 1800};  // how wide the brooms scrub, Q8
 // Curl: frost makes the ice straight, so the straight ice is the frosty one
 constexpr int32_t A_FT[3] = {255, 190, 40};  // the frost the air lays on the sheet, of 256
 
-constexpr int32_t ICE[3] = {44, 54, 74};  // keen ice
+constexpr int32_t ICE[3] = {30, 38, 56};  // keen ice
 constexpr int32_t FROST[3] = {222, 230, 242};
 constexpr int32_t BLUE[3] = {38, 86, 184};
 constexpr int32_t RED[3] = {190, 36, 44};
@@ -496,8 +496,8 @@ static void tick() {
   sw = at3(A_SW, k4);
   lr = at3(A_LR, k4);
   // the frost creeps back, each LED in its turn
-  if ((tc & 7) == 0) {
-    const int32_t ft = at3(A_FT, k3), tn = (tc >> 3) & 3;
+  if (tc % 5 == 0) {
+    const int32_t ft = at3(A_FT, k3), tn = (tc / 5) & 3;
     for (int32_t i = 0; i < N; i++) {
       if ((NZ[i] & 3) != tn) continue;
       const int32_t f = FR[i];
@@ -533,7 +533,7 @@ static void tick() {
       if (step(i, swp)) {
         moving = 1;
         // the running band wipes a track through the frost, and the brooms a lane ahead of it
-        wipe(ox, oy, X[i], Y[i], 0, 0, 300, 64);
+        wipe(ox, oy, X[i], Y[i], 0, 0, 360, 64);
         if (swp) {
           // the brooms work just ahead of the stone, along its way
           const int32_t ux = VX[i] >> 4, uy = VY[i] >> 4;
@@ -572,7 +572,7 @@ static void tick() {
         scored = score();
       } else {
         ph = GAP;
-        pt = 24 + rndi(24);
+        pt = 12 + rndi(20);
         plan();
       }
     }
@@ -738,7 +738,7 @@ void draw() {
     const int32_t f = FR[i];
     int32_t a = f + (f >> 2);
     a = a > 216 ? 216 : a;
-    if (f <= NZ[i]) a = (a * 3) >> 2;
+    if (f <= NZ[i]) a = (a * 7) >> 3;
     FB[o] = (int16_t)(BASE[o] + (((FROST[0] - BASE[o]) * a) >> 8));
     FB[o + 1] = (int16_t)(BASE[o + 1] + (((FROST[1] - BASE[o + 1]) * a) >> 8));
     FB[o + 2] = (int16_t)(BASE[o + 2] + (((FROST[2] - BASE[o + 2]) * a) >> 8));

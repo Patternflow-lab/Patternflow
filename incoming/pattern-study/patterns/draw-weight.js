@@ -39,8 +39,8 @@
 //
 // Frost lies over all of it. A moving stone's running band wipes a track three LEDs wide through
 // the frost, the brooms a lane ahead of it, and a stone pushed off at the end of an end a line of
-// its own. The frost grows back one LED in four every eighth tick, a sixty-fourth of the way each
-// time, so a path fades over a minute or two. Where it has formed it lies as crystals; where it is
+// its own. The frost grows back one LED in four every fifth tick, a sixty-fourth of the way each
+// time, so a path fades over a minute or so. Where it has formed it lies as crystals; where it is
 // still forming it is thinner, so healed ice looks grainy.
 //
 // Every number is an integer: positions are 1/65536 of an LED, the ice runs at 30 ticks a
@@ -88,7 +88,7 @@ const A_LR = [800, 1400, 1800]; // how wide the brooms scrub, Q8 LEDs from the l
 // Curl: frost makes the ice straight, so the straight ice is the frosty one
 const A_FT = [255, 190, 40]; // the frost the air lays on the sheet, of 256
 
-const ICE = [44, 54, 74]; // keen ice
+const ICE = [30, 38, 56]; // keen ice
 const FROST = [222, 230, 242];
 const BLUE = [38, 86, 184];
 const RED = [190, 36, 44];
@@ -481,8 +481,8 @@ function tick(s) {
   s.sw = at3(A_SW, s.k4);
   s.lr = at3(A_LR, s.k4);
   // the frost creeps back, each LED in its turn
-  if ((s.tc & 7) === 0) {
-    const ft = at3(A_FT, s.k3), tn = (s.tc >> 3) & 3, FR = s.FR;
+  if (s.tc % 5 === 0) {
+    const ft = at3(A_FT, s.k3), tn = tdiv(s.tc, 5) & 3, FR = s.FR;
     for (let i = 0; i < N; i++) {
       if ((NZ[i] & 3) !== tn) continue;
       const f = FR[i];
@@ -516,7 +516,7 @@ function tick(s) {
       if (step(s, i, swp)) {
         moving = 1;
         // the running band wipes a track through the frost, and the brooms a lane ahead of it
-        wipe(s, ox, oy, s.X[i], s.Y[i], 0, 0, 300, 64);
+        wipe(s, ox, oy, s.X[i], s.Y[i], 0, 0, 360, 64);
         if (swp) {
           // the brooms work just ahead of the stone, along its way
           const ux = s.VX[i] >> 4, uy = s.VY[i] >> 4;
@@ -553,7 +553,7 @@ function tick(s) {
         s.scored = score(s);
       } else {
         s.ph = GAP;
-        s.pt = 24 + rndi(s, 24);
+        s.pt = 12 + rndi(s, 20);
         plan(s);
       }
     }
@@ -717,7 +717,7 @@ export function draw(display, params) {
     const f = FR[i];
     let a = f + (f >> 2);
     a = a > 216 ? 216 : a;
-    if (f <= NZ[i]) a = (a * 3) >> 2;
+    if (f <= NZ[i]) a = (a * 7) >> 3;
     FB[o] = BASE[o] + (((FROST[0] - BASE[o]) * a) >> 8);
     FB[o + 1] = BASE[o + 1] + (((FROST[1] - BASE[o + 1]) * a) >> 8);
     FB[o + 2] = BASE[o + 2] + (((FROST[2] - BASE[o + 2]) * a) >> 8);
