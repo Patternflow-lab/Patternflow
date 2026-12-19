@@ -80,15 +80,15 @@ function isqrt(v) {
 
 // Current
 const A_VF = [130, 300, 470]; // how fast the feet climb, Q8 LEDs a tick
-const A_VB = [150, 300, 420]; // and how much faster the middle rises
-const A_LM = [40, 80, 150]; // the length an arc can hold, LEDs
+const A_VB = [70, 130, 200]; // and how much faster the middle rises, over a gap of 24 LEDs
+const A_LM = [36, 64, 110]; // the length an arc can hold, LEDs
 const A_RC = [2, 3, 5]; // the core's radius, quarter LEDs
 const A_BR = [150, 225, 256]; // the arc's brightness
 const A_SPUT = [700, 90, 0]; // the chance a tick a burning arc goes out, of 65536
 const A_DLY = [24, 10, 4]; // ticks at most between one arc and the next strike
 const A_WH = [12, 26, 56]; // the heat a foot leaves on the wire a tick
 const A_HT = [90, 170, 300]; // and an arc point leaves in the plume
-const A_TB = [90, 64, 48]; // how hard the noise pushes the points sideways
+const A_TB = [110, 84, 64]; // how hard the noise pushes the points sideways
 // Gas
 const A_CORE = [[255, 226, 196], [246, 238, 255], [230, 240, 255]];
 const A_HALO = [[255, 62, 16], [150, 64, 255], [70, 136, 255]];
@@ -373,15 +373,18 @@ function tick(s) {
     if (s.ASR[a] > 0) s.ASR[a]--;
     else s.AYR[a] -= vf + rndi(s, (vf >> 1) + 1);
     for (let b = 0; b < NB; b++) {
-      if (yl0 >= s.BL[b] && s.AYL[a] < s.BL[b] && (rnd(s) & 3) === 0) s.ASL[a] = 10 + rndi(s, 30);
-      if (yr0 >= s.BR[b] && s.AYR[a] < s.BR[b] && (rnd(s) & 3) === 0) s.ASR[a] = 10 + rndi(s, 30);
+      if (yl0 >= s.BL[b] && s.AYL[a] < s.BL[b] && (rnd(s) & 3) === 0) s.ASL[a] = 8 + rndi(s, 20);
+      if (yr0 >= s.BR[b] && s.AYR[a] < s.BR[b] && (rnd(s) & 3) === 0) s.ASR[a] = 8 + rndi(s, 20);
     }
     const yl = s.AYL[a], yr = s.AYR[a];
     s.AX[o] = CXQ - gapAt(s, yl);
     s.AY[o] = yl;
     s.AX[o + MN - 1] = CXQ + gapAt(s, yr);
     s.AY[o + MN - 1] = yr;
-    // the middle rises faster than the feet and wanders on the noise
+    // the middle rises faster than the feet, the more the wider the gap, and wanders on the noise
+    let sp = (s.AX[o + MN - 1] - s.AX[o]) >> 8;
+    sp = sp < 0 ? 0 : sp > 48 ? 48 : sp;
+    const vbs = tdiv(vb * sp, 24);
     const ty = s.tc >> 1, tx = s.tc >> 2;
     for (let i = 1; i < MN - 1; i++) {
       const p = o + i;
@@ -389,7 +392,7 @@ function tick(s) {
       const n1 = NT[ny * 64 + ((i * 5 + tx) & 63)] - 128;
       const n2 = NT[((ny + 32) & 63) * 64 + ((i * 7 + a * 9 + tx) & 63)] - 128;
       s.AX[p] += ((n1 * tb) >> 6) + ((wv * BOW[i]) >> 8) + rndi(s, 49) - 24;
-      s.AY[p] -= vf + ((vb * BOW[i]) >> 8) + ((n2 * tb) >> 7);
+      s.AY[p] -= vf + ((vbs * BOW[i]) >> 8) + ((n2 * tb) >> 7);
     }
     // tension pulls it straight
     for (let k = 0; k < 2; k++)

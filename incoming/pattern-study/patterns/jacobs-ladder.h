@@ -67,15 +67,15 @@ constexpr int32_t NB = 3;        // burrs on each wire
 
 // Current
 constexpr int32_t A_VF[3] = {130, 300, 470};  // how fast the feet climb, Q8 LEDs a tick
-constexpr int32_t A_VB[3] = {150, 300, 420};  // and how much faster the middle rises
-constexpr int32_t A_LM[3] = {40, 80, 150};    // the length an arc can hold, LEDs
+constexpr int32_t A_VB[3] = {70, 130, 200};   // and how much faster the middle rises, over a gap of 24 LEDs
+constexpr int32_t A_LM[3] = {36, 64, 110};    // the length an arc can hold, LEDs
 constexpr int32_t A_RC[3] = {2, 3, 5};        // the core's radius, quarter LEDs
 constexpr int32_t A_BR[3] = {150, 225, 256};  // the arc's brightness
 constexpr int32_t A_SPUT[3] = {700, 90, 0};   // the chance a tick a burning arc goes out, of 65536
 constexpr int32_t A_DLY[3] = {24, 10, 4};     // ticks at most between one arc and the next strike
 constexpr int32_t A_WH[3] = {12, 26, 56};     // the heat a foot leaves on the wire a tick
 constexpr int32_t A_HT[3] = {90, 170, 300};   // and an arc point leaves in the plume
-constexpr int32_t A_TB[3] = {90, 64, 48};     // how hard the noise pushes the points sideways
+constexpr int32_t A_TB[3] = {110, 84, 64};     // how hard the noise pushes the points sideways
 // Gas
 constexpr int32_t A_CORE[3][3] = {{255, 226, 196}, {246, 238, 255}, {230, 240, 255}};
 constexpr int32_t A_HALO[3][3] = {{255, 62, 16}, {150, 64, 255}, {70, 136, 255}};
@@ -344,15 +344,18 @@ static void tick() {
     else
       AYR[a] -= vf + rndi((vf >> 1) + 1);
     for (int32_t b = 0; b < NB; b++) {
-      if (yl0 >= BL[b] && AYL[a] < BL[b] && (rnd() & 3u) == 0) ASL[a] = 10 + rndi(30);
-      if (yr0 >= BR[b] && AYR[a] < BR[b] && (rnd() & 3u) == 0) ASR[a] = 10 + rndi(30);
+      if (yl0 >= BL[b] && AYL[a] < BL[b] && (rnd() & 3u) == 0) ASL[a] = 8 + rndi(20);
+      if (yr0 >= BR[b] && AYR[a] < BR[b] && (rnd() & 3u) == 0) ASR[a] = 8 + rndi(20);
     }
     const int32_t yl = AYL[a], yr = AYR[a];
     AX[o] = CXQ - gapAt(yl);
     AY[o] = yl;
     AX[o + MN - 1] = CXQ + gapAt(yr);
     AY[o + MN - 1] = yr;
-    // the middle rises faster than the feet and wanders on the noise
+    // the middle rises faster than the feet, the more the wider the gap, and wanders on the noise
+    int32_t sp = (AX[o + MN - 1] - AX[o]) >> 8;
+    sp = sp < 0 ? 0 : sp > 48 ? 48 : sp;
+    const int32_t vbs = (vb * sp) / 24;
     const int32_t ty = tc >> 1, tx = tc >> 2;
     for (int32_t i = 1; i < MN - 1; i++) {
       const int32_t p = o + i;
@@ -360,7 +363,7 @@ static void tick() {
       const int32_t n1 = NT[ny * 64 + ((i * 5 + tx) & 63)] - 128;
       const int32_t n2 = NT[((ny + 32) & 63) * 64 + ((i * 7 + a * 9 + tx) & 63)] - 128;
       AX[p] += ((n1 * tb) >> 6) + ((wv * BOW[i]) >> 8) + rndi(49) - 24;
-      AY[p] -= vf + ((vb * BOW[i]) >> 8) + ((n2 * tb) >> 7);
+      AY[p] -= vf + ((vbs * BOW[i]) >> 8) + ((n2 * tb) >> 7);
     }
     // tension pulls it straight
     for (int32_t k = 0; k < 2; k++)
