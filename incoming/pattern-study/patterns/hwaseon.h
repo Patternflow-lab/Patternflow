@@ -50,6 +50,8 @@ constexpr int32_t HFLAT = 1500;  // a half spread at which the pleats lie flat, 
 constexpr int32_t LZ = 196, LXY = 170;  // the lamp from the front and from the side, of 256
 constexpr int32_t FEA = 56;      // the feathers reach this far past the silk, Q4 LEDs
 constexpr uint32_t D1 = 1093000u, D2 = 704000u, D3 = 391000u, D4 = 1417000u;  // slow phases: a turn in 131, 203, 366 and 101 s
+constexpr uint32_t D5 = 238600u;  // the stage light's round, ten minutes
+constexpr uint32_t D6 = 911900u, D7 = 505800u;  // the troupe crossing the stage, a turn in 157 and 283 s
 
 static const int32_t MLEN[5] = {0, 240, 120, 0, 0};  // a figure's length in ticks
 static const int32_t A_LAG[3] = {0, 340, 2048};      // Ripple: a fan's lag behind its neighbour, of 4096 to the beat
@@ -82,8 +84,11 @@ static int32_t LA = 0;
 static int32_t init = 0, acc = 0;
 static uint32_t tc = 0, rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nf = 9;
-static uint32_t th = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0;
+static uint32_t th = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0, w6 = 0, w7 = 0;
+static int32_t bc = 0;  // beats so far
+static int32_t AMP[8] = {220, 220, 220, 220, 220, 220, 220, 220};  // how wide each of the last eight opened, of 256
 static int32_t mv = 0, mt = 0, ml = 120, mh = 0, lm = 256;
+static int32_t ld = 0, lr = 1;  // the dancer who leads the opening, and which way round it runs
 static int32_t SX = 0, SY = 0, sj = 0, sp = 0;  // the follow-spot, Q8 LEDs, the dancer it follows and for how long yet
 static int32_t FX[NF], FY[NF], FD[NF], FH[NF], FR[NF], FC[NF], FT[NF];
 static uint32_t UA[NF], UB[NF], DA[NF], DB[NF];  // each dancer's own sway, and how fast it goes
@@ -208,9 +213,17 @@ static void tick() {
   w2 += D2;
   w3 += D3;
   w4 += D4;
-  // the beat: a fold and an opening in 66 to 102 ticks
+  w5 += D5;
+  w6 += D6;
+  w7 += D7;
+  // the beat: a fold and an opening in 66 to 102 ticks, each opening as wide as the leader calls
   const int32_t per = 84 + ((SIN[w2 >> 20] * 18) >> 14);
+  const uint32_t th0 = th;
   th += 4294967295u / (uint32_t)per;
+  if (th < th0) {
+    bc++;
+    AMP[bc & 7] = 170 + rndi(87);
+  }
   // the figures
   mt++;
   if (mt >= ml) {
@@ -226,10 +239,15 @@ static void tick() {
     mt = 0;
   }
   lm = mv != 1 ? 256 : mt < 30 ? 256 - mt * 256 / 30 : mt > ml - 30 ? (mt - ml + 30) * 256 / 30 : 0;
-  // the snap: shut in eight ticks, held, burst open in six, then let go
+  // while all move together the lead can pass to another dancer unseen, and the way round can turn
+  if ((mv == 1 && mt == 30) || (mv == 2 && mt == 8)) {
+    ld = rndi(NF);
+    lr = (rnd() >> 31) ? 1 : -1;
+  }
+  // the snap: to a narrow wedge in eight ticks, held, burst open in six, then let go
   int32_t so = 256, sw = 0;
   if (mv == 2) {
-    so = mt < 8 ? (8 - mt) * 256 / 8 : mt < 20 ? 0 : mt < 26 ? (mt - 20) * 256 / 6 : 256;
+    so = mt < 8 ? 256 - mt * 24 : mt < 20 ? 64 : mt < 26 ? 64 + mt * 32 - 640 : 256;
     sw = mt < 8 ? mt * 32 : mt > ml - 30 ? (ml - mt) * 256 / 30 : 256;
   }
   const int32_t lag = (at3(A_LAG, k3) * lm) >> 8;
@@ -242,6 +260,8 @@ static void tick() {
   int32_t row = 0, col = 0;
   const int32_t psi = (int32_t)(w3 >> 20), sway = (int32_t)(w1 >> 20);
   const int32_t breathe = 256 + ((SIN[w4 >> 20] * 22) >> 14);
+  // the troupe itself drifts about the stage, four LEDs across and ten up and down
+  const int32_t gx = (SIN[w6 >> 20] * 1024) >> 14, gy = (SIN[w7 >> 20] * 2560) >> 14;
   for (int32_t i = 0; i < n; i++) {
     // lines: four rows from the bottom, each its own count, snaking so the wave runs on
     const int32_t cnt = base + (row < extra ? 1 : 0);
@@ -274,8 +294,8 @@ static void tick() {
       x0 = bxq; y0 = byq; d0 = bd; r0 = rb;
       x1 = cxq; y1 = cyq; d1 = cd; r1 = rc;
     }
-    FX[i] = x0 + (((x1 - x0) * m) >> 8);
-    FY[i] = y0 + (((y1 - y0) * m) >> 8);
+    FX[i] = x0 + (((x1 - x0) * m) >> 8) + gx;
+    FY[i] = y0 + (((y1 - y0) * m) >> 8) + gy;
     FR[i] = r0 + (((r1 - r0) * m) >> 8);
     const int32_t dd = ((d1 - d0 + 2048) & 4095) - 2048;
     int32_t dir = d0 + ((dd * m) >> 8);
@@ -288,7 +308,10 @@ static void tick() {
     FR[i] += (SIN[(ea + eb) & 4095] * 32) >> 14;
     dir += (SIN[(ea - eb) & 4095] * 100) >> 14;
     // the opening, a beat behind the neighbour by the ripple
-    int32_t o = OPEN[((beat - i * lag) & 4095) >> 2];
+    int32_t k = (i - (ld % n)) * lr;
+    k = ((k % n) + n) % n;
+    const int32_t fp = beat - k * lag;
+    int32_t o = (OPEN[(fp & 4095) >> 2] * AMP[(bc + (fp >> 12)) & 7]) >> 8;
     // dancing together they only half shut, so the troupe is never bare sticks for long
     const int32_t omin = ((256 - lm) * 110) >> 8;
     if (o < omin) o = omin;
@@ -353,6 +376,9 @@ void update(float dt, const InputFrame& input) {
     w2 = rnd();
     w3 = rnd();
     w4 = rnd();
+    w5 = rnd();
+    w6 = rnd();
+    w7 = rnd();
     ml = 60 + rndi(200);
     for (int32_t i = 0; i < NF; i++) {
       UA[i] = rnd();
@@ -467,8 +493,8 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the stage light, round its five colours in 101 seconds, breathing a little
-  const int32_t u = (int32_t)(w4 >> 16) * 5, seg = u >> 16, f = (u >> 8) & 255;
+  // the stage light, round its five colours in ten minutes, breathing a little
+  const int32_t u = (int32_t)(w5 >> 16) * 5, seg = u >> 16, f = (u >> 8) & 255;
   const int32_t* A = STG[seg];
   const int32_t* B = STG[(seg + 1) % 5];
   const int32_t br = 240 + ((SIN[w1 >> 20] * 16) >> 14);

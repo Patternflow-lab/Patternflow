@@ -48,6 +48,8 @@ const HFLAT = 1500; // a half spread at which the pleats lie flat, of 4096 to th
 const LZ = 196, LXY = 170; // the lamp from the front and from the side, of 256
 const FEA = 56; // the feathers reach this far past the silk, Q4 LEDs
 const D1 = 1093000, D2 = 704000, D3 = 391000, D4 = 1417000; // slow phases: a turn in 131, 203, 366 and 101 s
+const D5 = 238600; // the stage light's round, ten minutes
+const D6 = 911900, D7 = 505800; // the troupe crossing the stage, a turn in 157 and 283 s
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -155,8 +157,10 @@ function newState() {
   return {
     init: 0, acc: 0, tc: 0, rs: 1,
     k1: 0, k2: 512, k3: 0, k4: 15, n: 9,
-    th: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+    th: 0, w1: 0, w2: 0, w3: 0, w4: 0, w5: 0, w6: 0, w7: 0,
+    bc: 0, AMP: new Int32Array(8).fill(220), // beats so far, and how wide each of the last eight opened, of 256
     mv: 0, mt: 0, ml: 120, mh: 0, lm: 256,
+    ld: 0, lr: 1, // the dancer who leads the opening, and which way round it runs
     SX: 0, SY: 0, sj: 0, sp: 0, // the follow-spot, Q8 LEDs, the dancer it follows and for how long yet
     FX: new Int32Array(NF), FY: new Int32Array(NF), // the rivets, Q8 LEDs
     FD: new Int32Array(NF), // where a fan points, 4096 to the turn
@@ -189,9 +193,17 @@ function tick(s) {
   s.w2 = (s.w2 + D2) >>> 0;
   s.w3 = (s.w3 + D3) >>> 0;
   s.w4 = (s.w4 + D4) >>> 0;
-  // the beat: a fold and an opening in 66 to 102 ticks
+  s.w5 = (s.w5 + D5) >>> 0;
+  s.w6 = (s.w6 + D6) >>> 0;
+  s.w7 = (s.w7 + D7) >>> 0;
+  // the beat: a fold and an opening in 66 to 102 ticks, each opening as wide as the leader calls
   const per = 84 + ((SIN[s.w2 >>> 20] * 18) >> 14);
+  const th0 = s.th;
   s.th = (s.th + Math.floor(4294967295 / per)) >>> 0;
+  if (s.th < th0) {
+    s.bc++;
+    s.AMP[s.bc & 7] = 170 + rndi(s, 87);
+  }
   // the figures
   s.mt++;
   if (s.mt >= s.ml) {
@@ -208,10 +220,15 @@ function tick(s) {
   }
   const mv = s.mv, mt = s.mt, ml = s.ml;
   s.lm = mv !== 1 ? 256 : mt < 30 ? 256 - tdiv(mt * 256, 30) : mt > ml - 30 ? tdiv((mt - ml + 30) * 256, 30) : 0;
-  // the snap: shut in eight ticks, held, burst open in six, then let go
+  // while all move together the lead can pass to another dancer unseen, and the way round can turn
+  if ((mv === 1 && mt === 30) || (mv === 2 && mt === 8)) {
+    s.ld = rndi(s, NF);
+    s.lr = rnd(s) >>> 31 ? 1 : -1;
+  }
+  // the snap: to a narrow wedge in eight ticks, held, burst open in six, then let go
   let so = 256, sw = 0;
   if (mv === 2) {
-    so = mt < 8 ? tdiv((8 - mt) * 256, 8) : mt < 20 ? 0 : mt < 26 ? tdiv((mt - 20) * 256, 6) : 256;
+    so = mt < 8 ? 256 - mt * 24 : mt < 20 ? 64 : mt < 26 ? 64 + mt * 32 - 640 : 256;
     sw = mt < 8 ? mt * 32 : mt > ml - 30 ? tdiv((ml - mt) * 256, 30) : 256;
   }
   const lag = (at3([0, 340, 2048], s.k3) * s.lm) >> 8;
@@ -224,6 +241,8 @@ function tick(s) {
   let row = 0, col = 0;
   const psi = s.w3 >>> 20, sway = s.w1 >>> 20;
   const breathe = 256 + ((SIN[s.w4 >>> 20] * 22) >> 14);
+  // the troupe itself drifts about the stage, four LEDs across and ten up and down
+  const gx = (SIN[s.w6 >>> 20] * 1024) >> 14, gy = (SIN[s.w7 >>> 20] * 2560) >> 14;
   for (let i = 0; i < n; i++) {
     // lines: four rows from the bottom, each its own count, snaking so the wave runs on
     const cnt = base + (row < extra ? 1 : 0);
@@ -256,8 +275,8 @@ function tick(s) {
       x0 = bxq; y0 = byq; d0 = bd; r0 = rb;
       x1 = cxq; y1 = cyq; d1 = cd; r1 = rc;
     }
-    s.FX[i] = x0 + (((x1 - x0) * m) >> 8);
-    s.FY[i] = y0 + (((y1 - y0) * m) >> 8);
+    s.FX[i] = x0 + (((x1 - x0) * m) >> 8) + gx;
+    s.FY[i] = y0 + (((y1 - y0) * m) >> 8) + gy;
     s.FR[i] = r0 + (((r1 - r0) * m) >> 8);
     let dd = (((d1 - d0 + 2048) & 4095) - 2048);
     let dir = d0 + ((dd * m) >> 8);
@@ -270,7 +289,10 @@ function tick(s) {
     s.FR[i] += (SIN[(ea + eb) & 4095] * 32) >> 14;
     dir += (SIN[(ea - eb) & 4095] * 100) >> 14;
     // the opening, a beat behind the neighbour by the ripple
-    let o = OPEN[((beat - i * lag) & 4095) >> 2];
+    let k = (i - (s.ld % n)) * s.lr;
+    k = ((k % n) + n) % n;
+    const fp = beat - k * lag;
+    let o = (OPEN[(fp & 4095) >> 2] * s.AMP[(s.bc + (fp >> 12)) & 7]) >> 8;
     // dancing together they only half shut, so the troupe is never bare sticks for long
     const omin = ((256 - s.lm) * 110) >> 8;
     if (o < omin) o = omin;
@@ -337,6 +359,9 @@ export function update(dt, input, params) {
     s.w2 = rnd(s);
     s.w3 = rnd(s);
     s.w4 = rnd(s);
+    s.w5 = rnd(s);
+    s.w6 = rnd(s);
+    s.w7 = rnd(s);
     s.ml = 60 + rndi(s, 200);
     for (let i = 0; i < NF; i++) {
       s.UA[i] = rnd(s);
@@ -448,8 +473,8 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const FB = s.FB;
-  // the stage light, round its five colours in 101 seconds, breathing a little
-  const u = (s.w4 >>> 16) * 5, seg = u >>> 16, f = (u >>> 8) & 255;
+  // the stage light, round its five colours in ten minutes, breathing a little
+  const u = (s.w5 >>> 16) * 5, seg = u >>> 16, f = (u >>> 8) & 255;
   const A = STG[seg], B = STG[(seg + 1) % 5];
   const br = 240 + ((SIN[s.w1 >>> 20] * 16) >> 14);
   const LC = [0, 0, 0];
