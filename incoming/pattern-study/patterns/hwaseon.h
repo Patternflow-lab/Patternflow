@@ -71,6 +71,8 @@ static const int32_t SPC[3] = {44, 32, 36};  // the floor under the spot
 
 static int16_t SIN[4096];
 static int16_t SPT[256];
+static uint8_t SPB[256 * 3];  // the cold spot's blue, which no wash changes
+static int16_t ALF[FEA + 1];  // how thick the feathers are, from the silk's edge out to their tips
 static int32_t TANQ[513];
 static int16_t OPEN[1024];
 static uint8_t SILK[256 * 3], GILT[256 * 3];
@@ -78,6 +80,8 @@ static uint16_t* ANG = nullptr;  // the heap block: the offsets' angles,
 static uint16_t* RAD = nullptr;  // their distances, Q4 LEDs,
 static uint8_t* POOL = nullptr;  // the pool of stage light,
 static int32_t* FB = nullptr;    // and the frame
+static int32_t PT[256 * 3];   // the pool's levels in this frame's light
+static int32_t SPW[256 * 3];  // and the warm spot's
 static bool tablesBuilt = false;
 static int32_t LA = 0;
 
@@ -182,6 +186,15 @@ static void tables() {
   }
   // the follow-spot's edge as a smoothstep of the squared distance, of 256
   for (int32_t q = 0; q < 256; q++) SPT[q] = (int16_t)ease(256 - q);
+  for (int32_t q = 0; q < 256; q++) {
+    SPB[q * 3] = (uint8_t)((SPT[q] * 14) >> 8);
+    SPB[q * 3 + 1] = (uint8_t)((SPT[q] * 22) >> 8);
+    SPB[q * 3 + 2] = (uint8_t)((SPT[q] * 44) >> 8);
+  }
+  for (int32_t k = 0; k <= FEA; k++) {
+    const int32_t a = k * 384 / FEA;
+    ALF[k] = (int16_t)(a > 256 ? 256 : a);
+  }
   ramp(SILK_K, 5, SILK);
   ramp(GILT_K, 4, GILT);
   // the pool of light on the stage, of 256
@@ -434,13 +447,45 @@ static void fan(int32_t i, const int32_t* LC) {
   const int32_t sb = isqrt(65536 - cb * cb);
   const int32_t front = (cb * LZ) >> 8, slant = (sb * LXY) >> 8;
   const int32_t tr = FT[i];
-  const int32_t y0 = py - reach < 0 ? 0 : py - reach, y1 = py + reach > H - 1 ? H - 1 : py + reach;
-  const int32_t x0 = px - reach < 0 ? 0 : px - reach, x1 = px + reach > W - 1 ? W - 1 : px + reach;
-  for (int32_t y = y0; y <= y1; y++) {
+  // only the rows and the run of each row that the feathers' tips can reach, and of those only the box
+  // round the leaf: the rivet, the two ends of its arc and any of the four compass points it sweeps past
+  const int32_t L = R + FEA, M = ((L + 1) * (L + 1) - 1) / 256;
+  int32_t bx0 = -1, bx1 = 1, by0 = -1, by1 = 1;
+  if (hf >= 2048) {
+    bx0 = by0 = -reach;
+    bx1 = by1 = reach;
+  } else
+    for (int32_t c = 0; c < 6; c++) {
+      int32_t a;
+      if (c == 0) a = (dir - hf) & 4095;
+      else if (c == 1) a = (dir + hf) & 4095;
+      else {
+        a = (c - 2) * 1024;
+        const int32_t d = ((a - dir + 2048) & 4095) - 2048;
+        if (d > hf || d < -hf) continue;
+      }
+      const int32_t vx = COS(a) * L, vy = SIN[a] * L;  // Q18 LEDs
+      const int32_t lx = (vx >> 18) - 1, hx = ((vx + 262143) >> 18) + 1;
+      const int32_t ly = (vy >> 18) - 1, hy = ((vy + 262143) >> 18) + 1;
+      if (lx < bx0) bx0 = lx;
+      if (hx > bx1) bx1 = hx;
+      if (ly < by0) by0 = ly;
+      if (hy > by1) by1 = hy;
+    }
+  const int32_t ya = py + by0 < 0 ? 0 : py + by0, yb = py + by1 > H - 1 ? H - 1 : py + by1;
+  for (int32_t y = ya; y <= yb; y++) {
+    const int32_t e = M - (y - py) * (y - py);
+    if (e < 0) continue;
+    const int32_t hw = isqrt(e);
+    int32_t x0 = px - hw, x1 = px + hw;
+    if (x0 < px + bx0) x0 = px + bx0;
+    if (x1 > px + bx1) x1 = px + bx1;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
     const int32_t ro = (y - py + RM) * TW + RM - px;
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t r = RAD[ro + x];
-      if (r > R + FEA) continue;
+      if (r > L) continue;
       const int32_t an = ANG[ro + x];
       const int32_t rel = ((an - dir + 2048) & 4095) - 2048;
       const int32_t ar = iabs(rel);
@@ -459,8 +504,7 @@ static void fan(int32_t i, const int32_t* LC) {
         uint32_t h = ((uint32_t)fi * 40503u + (uint32_t)i * 9973u + (tc >> (tr > 128 ? 0 : 2)) * 2654435u) * 0x9e3779b1u;
         h ^= h >> 15;
         const int32_t sh = 150 + ((int32_t)(h & 255) * (60 + ((tr * 46) >> 8)) >> 8);
-        int32_t al = (R + FEA - r) * 384 / FEA;
-        if (al > 256) al = 256;
+        int32_t al = ALF[L - r];
         if (ar > he) al = al * (hf - ar) / (hf - he);
         const int32_t a = (al * sh) >> 8;
         for (int32_t c = 0; c < 3; c++) {
@@ -517,22 +561,45 @@ void draw() {
   const int32_t br = 240 + ((SIN[w1 >> 20] * 16) >> 14);
   int32_t LC[3];
   for (int32_t c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
-  // the stage: a dim pool round the troupe and the follow-spot's disc on the floor
+  // the stage: a dim pool round the troupe, from its 256 levels in this frame's light
+  for (int32_t v = 0; v < 256; v++) {
+    PT[v * 3] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
+    PT[v * 3 + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
+    PT[v * 3 + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
+    for (int32_t c = 0; c < 3; c++) SPW[v * 3 + c] = (((SPT[v] * LC[c]) >> 8) * SPC[c]) >> 8;
+  }
+  for (int32_t p = 0; p < N; p++) {
+    const int32_t* T = PT + POOL[p] * 3;
+    int32_t* P = FB + p * 3;
+    P[0] = T[0];
+    P[1] = T[1];
+    P[2] = T[2];
+  }
+  // and the two spots' discs on the floor, each only in the square round it, the cold one blue whatever the wash
   const int32_t sx = SX >> 4, sy = SY >> 4, s2x = S2X >> 4, s2y = S2Y >> 4;
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t dy = y * 16 - sy, dy2 = dy * dy;
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t p = y * W + x, v = POOL[p];
-      const int32_t dx = x * 16 - sx;
-      const int32_t q = ((dx * dx + dy2) * KS) >> 16;
-      const int32_t s = q < 256 ? SPT[q] : 0;
-      const int32_t ex = x * 16 - s2x, ey = y * 16 - s2y;  // the cold spot's disc is blue whatever the wash
-      const int32_t q2 = ((ex * ex + ey * ey) * KS) >> 16;
-      const int32_t s2 = q2 < 256 ? SPT[q2] : 0;
-      int32_t* P = FB + p * 3;
-      P[0] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((s * LC[0]) >> 8) * SPC[0]) >> 8) + ((s2 * 14) >> 8);
-      P[1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((s * LC[1]) >> 8) * SPC[1]) >> 8) + ((s2 * 22) >> 8);
-      P[2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((s * LC[2]) >> 8) * SPC[2]) >> 8) + ((s2 * 44) >> 8);
+  for (int32_t k = 0; k < 2; k++) {
+    const int32_t cx = k ? s2x : sx, cy = k ? s2y : sy;
+    const int32_t xa = (cx >> 4) - 24 < 0 ? 0 : (cx >> 4) - 24, xb = (cx >> 4) + 25 > W - 1 ? W - 1 : (cx >> 4) + 25;
+    const int32_t ya = (cy >> 4) - 24 < 0 ? 0 : (cy >> 4) - 24, yb = (cy >> 4) + 25 > H - 1 ? H - 1 : (cy >> 4) + 25;
+    for (int32_t y = ya; y <= yb; y++) {
+      const int32_t dy = y * 16 - cy, dy2 = dy * dy;
+      for (int32_t x = xa; x <= xb; x++) {
+        const int32_t dx = x * 16 - cx;
+        const int32_t q = ((dx * dx + dy2) * KS) >> 16;
+        if (q >= 256) continue;
+        int32_t* P = FB + (y * W + x) * 3;
+        if (k == 0) {
+          const int32_t* T = SPW + q * 3;
+          P[0] += T[0];
+          P[1] += T[1];
+          P[2] += T[2];
+        } else {
+          const uint8_t* T = SPB + q * 3;
+          P[0] += T[0];
+          P[1] += T[1];
+          P[2] += T[2];
+        }
+      }
     }
   }
   // a fan in the warm spot shines, one in the cold spot goes blue, one outside both is lit by the wash alone

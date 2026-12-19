@@ -152,6 +152,15 @@ const KS = 114; // 65536 over the spot's radius squared, 24 LEDs
 const SPT = new Int32Array(256);
 for (let q = 0; q < 256; q++) SPT[q] = ease(256 - q);
 const SPC = [44, 32, 36]; // the floor under the spot
+const SPB = new Int32Array(256 * 3); // the cold spot's blue, which no wash changes
+for (let q = 0; q < 256; q++) {
+  SPB[q * 3] = (SPT[q] * 14) >> 8;
+  SPB[q * 3 + 1] = (SPT[q] * 22) >> 8;
+  SPB[q * 3 + 2] = (SPT[q] * 44) >> 8;
+}
+// how thick the feathers are, from the silk's edge out to their tips
+const ALF = new Int32Array(FEA + 1);
+for (let k = 0; k <= FEA; k++) ALF[k] = Math.min(256, tdiv(k * 384, FEA));
 
 function newState() {
   return {
@@ -172,6 +181,8 @@ function newState() {
     UA: new Uint32Array(NF), UB: new Uint32Array(NF), // each dancer's own sway, and how fast it goes
     DA: new Uint32Array(NF), DB: new Uint32Array(NF),
     FB: new Int32Array(N * 3),
+    PT: new Int32Array(256 * 3), // the pool's levels in this frame's light
+    SPW: new Int32Array(256 * 3), // and the warm spot's
   };
 }
 
@@ -418,13 +429,45 @@ function fan(s, i, LC) {
   const sb = isqrt(65536 - cb * cb);
   const front = (cb * LZ) >> 8, slant = (sb * LXY) >> 8;
   const tr = s.FT[i];
-  const y0 = py - reach < 0 ? 0 : py - reach, y1 = py + reach > H - 1 ? H - 1 : py + reach;
-  const x0 = px - reach < 0 ? 0 : px - reach, x1 = px + reach > W - 1 ? W - 1 : px + reach;
-  for (let y = y0; y <= y1; y++) {
+  // only the rows and the run of each row that the feathers' tips can reach, and of those only the box
+  // round the leaf: the rivet, the two ends of its arc and any of the four compass points it sweeps past
+  const L = R + FEA, M = tdiv((L + 1) * (L + 1) - 1, 256);
+  let bx0 = -1, bx1 = 1, by0 = -1, by1 = 1;
+  if (hf >= 2048) {
+    bx0 = by0 = -reach;
+    bx1 = by1 = reach;
+  } else
+    for (let c = 0; c < 6; c++) {
+      let a;
+      if (c === 0) a = (dir - hf) & 4095;
+      else if (c === 1) a = (dir + hf) & 4095;
+      else {
+        a = (c - 2) * 1024;
+        const d = ((a - dir + 2048) & 4095) - 2048;
+        if (d > hf || d < -hf) continue;
+      }
+      const vx = COS(a) * L, vy = SIN[a] * L; // Q18 LEDs
+      const lx = (vx >> 18) - 1, hx = ((vx + 262143) >> 18) + 1;
+      const ly = (vy >> 18) - 1, hy = ((vy + 262143) >> 18) + 1;
+      if (lx < bx0) bx0 = lx;
+      if (hx > bx1) bx1 = hx;
+      if (ly < by0) by0 = ly;
+      if (hy > by1) by1 = hy;
+    }
+  const ya = py + by0 < 0 ? 0 : py + by0, yb = py + by1 > H - 1 ? H - 1 : py + by1;
+  for (let y = ya; y <= yb; y++) {
+    const e = M - (y - py) * (y - py);
+    if (e < 0) continue;
+    const hw = isqrt(e);
+    let x0 = px - hw, x1 = px + hw;
+    if (x0 < px + bx0) x0 = px + bx0;
+    if (x1 > px + bx1) x1 = px + bx1;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
     const ro = (y - py + RM) * TW + RM - px;
     for (let x = x0; x <= x1; x++) {
       const r = RAD[ro + x];
-      if (r > R + FEA) continue;
+      if (r > L) continue;
       const an = ANG[ro + x];
       const rel = ((an - dir + 2048) & 4095) - 2048;
       const ar = iabs(rel);
@@ -443,8 +486,7 @@ function fan(s, i, LC) {
         let h = Math.imul(fi * 40503 + i * 9973 + (s.tc >> (tr > 128 ? 0 : 2)) * 2654435, 0x9e3779b1) >>> 0;
         h ^= h >>> 15;
         const sh = 150 + ((h & 255) * (60 + ((tr * 46) >> 8)) >> 8);
-        let al = tdiv((R + FEA - r) * 384, FEA);
-        if (al > 256) al = 256;
+        let al = ALF[L - r];
         if (ar > he) al = tdiv(al * (hf - ar), hf - he);
         const a = (al * sh) >> 8;
         for (let c = 0; c < 3; c++) {
@@ -496,21 +538,37 @@ export function draw(display, params) {
   const br = 240 + ((SIN[s.w1 >>> 20] * 16) >> 14);
   const LC = [0, 0, 0];
   for (let c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
-  // the stage: a dim pool round the troupe and the follow-spot's disc on the floor
+  // the stage: a dim pool round the troupe, from its 256 levels in this frame's light
+  const PT = s.PT, SPW = s.SPW;
+  for (let v = 0; v < 256; v++) {
+    PT[v * 3] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
+    PT[v * 3 + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
+    PT[v * 3 + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
+    for (let c = 0; c < 3; c++) SPW[v * 3 + c] = (((SPT[v] * LC[c]) >> 8) * SPC[c]) >> 8;
+  }
+  for (let p = 0; p < N; p++) {
+    const t = POOL[p] * 3, o = p * 3;
+    FB[o] = PT[t];
+    FB[o + 1] = PT[t + 1];
+    FB[o + 2] = PT[t + 2];
+  }
+  // and the two spots' discs on the floor, each only in the square round it, the cold one blue whatever the wash
   const sx = s.SX >> 4, sy = s.SY >> 4, s2x = s.S2X >> 4, s2y = s.S2Y >> 4;
-  for (let y = 0; y < H; y++) {
-    const dy = y * 16 - sy, dy2 = dy * dy;
-    for (let x = 0; x < W; x++) {
-      const p = y * W + x, o = p * 3, v = POOL[p];
-      const dx = x * 16 - sx;
-      const q = ((dx * dx + dy2) * KS) >> 16;
-      const sp = q < 256 ? SPT[q] : 0;
-      const ex = x * 16 - s2x, ey = y * 16 - s2y; // the cold spot's disc is blue whatever the wash
-      const q2 = ((ex * ex + ey * ey) * KS) >> 16;
-      const sp2 = q2 < 256 ? SPT[q2] : 0;
-      FB[o] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((sp * LC[0]) >> 8) * SPC[0]) >> 8) + ((sp2 * 14) >> 8);
-      FB[o + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((sp * LC[1]) >> 8) * SPC[1]) >> 8) + ((sp2 * 22) >> 8);
-      FB[o + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((sp * LC[2]) >> 8) * SPC[2]) >> 8) + ((sp2 * 44) >> 8);
+  for (let k = 0; k < 2; k++) {
+    const cx = k ? s2x : sx, cy = k ? s2y : sy, T = k ? SPB : SPW;
+    const xa = (cx >> 4) - 24 < 0 ? 0 : (cx >> 4) - 24, xb = (cx >> 4) + 25 > W - 1 ? W - 1 : (cx >> 4) + 25;
+    const ya = (cy >> 4) - 24 < 0 ? 0 : (cy >> 4) - 24, yb = (cy >> 4) + 25 > H - 1 ? H - 1 : (cy >> 4) + 25;
+    for (let y = ya; y <= yb; y++) {
+      const dy = y * 16 - cy, dy2 = dy * dy;
+      for (let x = xa; x <= xb; x++) {
+        const dx = x * 16 - cx;
+        const q = ((dx * dx + dy2) * KS) >> 16;
+        if (q >= 256) continue;
+        const t = q * 3, o = (y * W + x) * 3;
+        FB[o] += T[t];
+        FB[o + 1] += T[t + 1];
+        FB[o + 2] += T[t + 2];
+      }
     }
   }
   // a fan in the warm spot shines, one in the cold spot goes blue, one outside both is lit by the wash alone
