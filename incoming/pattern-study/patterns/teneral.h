@@ -11,10 +11,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds the tables (a Bhaskara sine, a
-// tile of value noise, the soil's grain, the two templates) and takes 80 KB
+// tile of value noise, the soil's grain, the three templates) and takes 80 KB
 // from the heap in one piece: the bark's level and slope, this frame's
 // shadows and leaf light, and the frame itself in 16-bit channels. The
-// statics come to about 16 KB. The night runs at 30 ticks a second, and a
+// statics come to about 17 KB. The night runs at 30 ticks a second, and a
 // tick moves at most 40 cicadas and 96 shells. A frame marks the shadows of
 // what sits on the bark, lights each LED of the bark, the sky and the soil
 // once, and lays the holes, the shells and the cicadas over them from their
@@ -212,7 +212,7 @@ static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint3
 
 void setup() { tables(); }
 
-// the bark's height at an LED, for this Bark: smooth beech, furrowed oak or plated hickory
+// the bark's height at an LED, for this Bark: smooth beech, furrowed oak or plated pine
 static int32_t barkH(int32_t x, int32_t y, int32_t kb) {
   const int32_t nb = NT[((y >> 1) & 63) * 64 + ((x + 17) & 63)];
   int32_t hb = 150 + ((nb - 128) >> 2);

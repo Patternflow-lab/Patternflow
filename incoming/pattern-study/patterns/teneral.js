@@ -14,13 +14,14 @@
 // Knob 1: Moon. At -1 a moonless night, where only the faint sky lights the trunk and the white
 // new adults stand out of the dark like ghosts; in the middle a half moon through the leaves; at
 // 1 a full moon low in the west that rakes across the bark and throws every shell's shadow.
-// Knob 2: Brood. How many nymphs are out at once, from two to thirty.
+// Knob 2: Brood. How many nymphs are on the way to the tree at once: one at 0, five in the
+// middle, nine at 4. More on the way fill the trunk with moulting cicadas and shells.
 // Knob 3: Warmth. At -1 a cool night: the nymphs climb slowly and the new adults hang white for
 // a long time; at 1 a hot one: they climb fast and high, harden quickly and fly.
 // Knob 4: Bark. The tree. At -1 a smooth grey beech, in the middle an oak with deep furrows, at
-// 1 a shagbark hickory peeling in plates.
+// 1 an old pine whose bark has broken into plates.
 //
-// The panel is one trunk from the soil to a man's height, close enough that a cicada is seven
+// The panel is one trunk from the soil to a person's height, close enough that a cicada is seven
 // LEDs wide. Every few seconds a hole opens in the soil and a nymph crawls out, goes to the
 // trunk and climbs, pausing, until it finds bark nobody else holds. There it grips and keeps
 // still. Its back splits, the white adult rises out of the shell, its wings grow from stubs to
@@ -240,7 +241,7 @@ function rnd(s) {
 }
 const rndi = (s, k) => ((rnd(s) >>> 16) * k) >>> 16;
 
-// the bark's height at an LED, for this Bark: smooth beech, furrowed oak or plated hickory
+// the bark's height at an LED, for this Bark: smooth beech, furrowed oak or plated pine
 function barkH(x, y, k4) {
   const nb = NT[((y >> 1) & 63) * 64 + ((x + 17) & 63)];
   let hb = 150 + ((nb - 128) >> 2);
