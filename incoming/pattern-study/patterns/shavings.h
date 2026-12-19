@@ -72,7 +72,9 @@ static const int32_t EVEN[3] = {40, 256, 420};     // and how unevenly
 float timberK = 0.0f, knotsK = 2.0f, sawnK = 0.0f, growthK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
-static int16_t CYL[257];   // a roll's height across it, Q8 in, 0..128 out
+// a shaving's roll seen from above, Q8 from its foot at the blade to its top: how far round
+// the roll that is, 4096 to the turn, and how brightly the window up the board lights it there
+static int16_t RA[257], RL[257];
 static int32_t RCP[256];    // 65536 over a radius, by sixteenths of an LED
 static int32_t COL[256 * 3];  // the timber's ramp from earlywood to latewood
 static int32_t LATE[256];     // and the profile through a ring
@@ -189,7 +191,12 @@ static void tables() {
     const int32_t v = (int32_t)((int64_t)16 * q * 16384 / (20971520 - 4 * q));
     SIN[a] = (int16_t)(a < 2048 ? v : -v);
   }
-  for (int32_t q = 0; q <= 256; q++) CYL[q] = (int16_t)isqrt(q * (256 - q));
+  for (int32_t q = 0, a = 0; q <= 256; q++) {
+    while (a < 2048 && COS(a) > 16384 - q * 128) a++;
+    RA[q] = (int16_t)a;
+    const int32_t dot = (-7373 * COS(a) + 14582 * SIN[a]) >> 14;
+    RL[q] = (int16_t)(96 + (dot > 0 ? (dot * 200) >> 14 : 0) + (dot > 15000 ? (dot - 15000) * 70 / 1384 : 0));
+  }
   for (int32_t m = 0; m < 4096; m++) SQT[m] = (uint16_t)isqrt(m << 10);
   for (int32_t i = 0; i < 256; i++) RCP[i] = 65536 / (i * 16 + 8);
   vtab(WA, 4, 11);
@@ -515,19 +522,23 @@ void draw() {
   // the stroke: the blade's row, and the shaving rolling up ahead of it
   const bool st = sk && !sld;
   const int32_t blade = st ? sby >> 4 : -999;
-  int32_t cd = 0, yt = 0, ye = -999;
+  int32_t cd = 0, yt = 0, ye = -999, rph = 0;
   if (st) {
+    // the roll grows as the shaving winds onto it, and turns as it goes
     const int32_t trav = (H + 2) * 16 - sby;
-    cd = 28 + ((isqrt(trav << 4) * 3) >> 2);
-    if (cd > 112) cd = 112;
+    cd = 32 + isqrt(trav << 3);
+    if (cd > 150) cd = 150;
     yt = (sby - cd) >> 4;
     ye = sby >> 4;
+    rph = trav * 3;
   }
-  const int32_t er = COL[0], eg = COL[1], eb = COL[2];
+  // a shaving is thin and paler than the face it came off
+  const int32_t er = COL[0] + ((255 - COL[0]) >> 3), eg = COL[1] + ((255 - COL[1]) >> 3), eb = COL[2] + ((255 - COL[2]) >> 3);
   for (int32_t x = 0; x < W; x++) {
     kd = -1;
     const bool lane = st && x >= sx0 && x <= sx1;
     const bool edge = x == sx0 || x == sx1;
+    const bool side = st && (x == sx1 + 1 || x == sx1 + 2);  // the roll's shadow falls to the right
     for (int32_t y = 0; y < H; y++) {
       const int32_t yb = y - off;
       if (x < BX0 || x > BX1 || yb < 0 || yb >= H) {
@@ -537,10 +548,12 @@ void draw() {
         continue;
       }
       if (lane && y >= yt && y <= ye) {
-        // the shaving, a roll lit from above
+        // the shaving's roll: dark where it faces the blade, bright where it faces the window,
+        // and the edges of the ribbon wound on it turning as it rolls
         int32_t q = (sby - y * 16 - 8) * 256 / cd;
         q = q < 0 ? 0 : q > 256 ? 256 : q;
-        const int32_t b = 150 + CYL[q] + (q > 128 ? 24 : 0) - (edge ? 40 : 0);
+        int32_t b = RL[q] - (edge ? 50 : 0);
+        if (SIN[((((RA[q] * cd) >> 8) + rph) * 9) & 4095] > 9000) b = (b * 176) >> 8;
         const int32_t R = (er * b) >> 8, Gc = (((eg * b) >> 8) * LG) >> 8, B = (((eb * b) >> 8) * LB) >> 8;
         PFCanvas::setPixel(x, y, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(Gc > 255 ? 255 : Gc), (uint8_t)(B > 255 ? 255 : B));
         continue;
@@ -562,11 +575,14 @@ void draw() {
       R = R > 255 ? 255 : R;
       Gc = Gc > 255 ? 255 : Gc;
       B = B > 255 ? 255 : B;
-      if (lane && y > ye && y <= ye + 2 && x > sx0 + 1) {
-        // the shaving's shadow on the fresh face behind it
-        R = (R * 170) >> 8;
-        Gc = (Gc * 170) >> 8;
-        B = (B * 170) >> 8;
+      // the roll's shadow on the face, behind it and to its right
+      int32_t sh = 256;
+      if (lane && y > ye && y <= ye + 3 && x > sx0) sh = 120 + (y - ye) * 34;
+      else if (side && y > yt && y <= ye + 1) sh = x == sx1 + 1 ? 150 : 200;
+      if (sh < 256) {
+        R = (R * sh) >> 8;
+        Gc = (Gc * sh) >> 8;
+        B = (B * sh) >> 8;
       }
       PFCanvas::setPixel(x, y, (uint8_t)R, (uint8_t)Gc, (uint8_t)B);
     }

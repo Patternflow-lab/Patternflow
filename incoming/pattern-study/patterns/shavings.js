@@ -115,8 +115,15 @@ function vtab(k, salt) {
 const WA = vtab(4, 11); // the rings' wander, a lattice 16 LEDs apart
 const WF = vtab(3, 37); // ray flecks and fine figure, 8 apart
 // a roll's height across it, Q8 in, 0..128 out
-const CYL = new Int32Array(257);
-for (let q = 0; q <= 256; q++) CYL[q] = isqrt(q * (256 - q));
+// a shaving's roll seen from above, Q8 from its foot at the blade to its top: how far round
+// the roll that is, 4096 to the turn, and how brightly the window up the board lights it there
+const RA = new Int32Array(257), RL = new Int32Array(257);
+for (let q = 0, a = 0; q <= 256; q++) {
+  while (a < 2048 && COS(a) > 16384 - q * 128) a++;
+  RA[q] = a;
+  const dot = (-7373 * COS(a) + 14582 * SIN[a]) >> 14;
+  RL[q] = 96 + (dot > 0 ? (dot * 200) >> 14 : 0) + (dot > 15000 ? tdiv((dot - 15000) * 70, 1384) : 0);
+}
 // square roots by table: sqrt(m) in Q5 for m below 4096, and anything larger cut down by
 // an even shift to land in it, so a root costs a count of leading zeros and one read
 const SQT = new Uint16Array(4096);
@@ -487,19 +494,23 @@ export function draw(display, params) {
   // the stroke: the blade's row, and the shaving rolling up ahead of it
   const st = s.sk && !s.sld;
   const blade = st ? s.sby >> 4 : -999;
-  let cd = 0, yt = 0, ye = -999;
+  let cd = 0, yt = 0, ye = -999, rph = 0;
   if (st) {
+    // the roll grows as the shaving winds onto it, and turns as it goes
     const trav = (H + 2) * 16 - s.sby;
-    cd = 28 + ((isqrt(trav << 4) * 3) >> 2);
-    if (cd > 112) cd = 112;
+    cd = 32 + isqrt(trav << 3);
+    if (cd > 150) cd = 150;
     yt = (s.sby - cd) >> 4;
     ye = s.sby >> 4;
+    rph = trav * 3;
   }
-  const er = s.COL[0], eg = s.COL[1], eb = s.COL[2];
+  // a shaving is thin and paler than the face it came off
+  const er = s.COL[0] + ((255 - s.COL[0]) >> 3), eg = s.COL[1] + ((255 - s.COL[1]) >> 3), eb = s.COL[2] + ((255 - s.COL[2]) >> 3);
   for (let x = 0; x < W; x++) {
     s.kd = -1;
     const lane = st && x >= s.sx0 && x <= s.sx1;
     const edge = x === s.sx0 || x === s.sx1;
+    const side = st && (x === s.sx1 + 1 || x === s.sx1 + 2); // the roll's shadow falls to the right
     for (let y = 0; y < H; y++) {
       const yb = y - off;
       if (x < BX0 || x > BX1 || yb < 0 || yb >= H) {
@@ -509,10 +520,12 @@ export function draw(display, params) {
         continue;
       }
       if (lane && y >= yt && y <= ye) {
-        // the shaving, a roll lit from above
+        // the shaving's roll: dark where it faces the blade, bright where it faces the window,
+        // and the edges of the ribbon wound on it turning as it rolls
         let q = tdiv((s.sby - y * 16 - 8) * 256, cd);
         q = q < 0 ? 0 : q > 256 ? 256 : q;
-        const b = 150 + CYL[q] + (q > 128 ? 24 : 0) - (edge ? 40 : 0);
+        let b = RL[q] - (edge ? 50 : 0);
+        if (SIN[((((RA[q] * cd) >> 8) + rph) * 9) & 4095] > 9000) b = (b * 176) >> 8;
         const R = (er * b) >> 8, Gc = (((eg * b) >> 8) * LG) >> 8, B = (((eb * b) >> 8) * LB) >> 8;
         display.setPixel(x, y, R > 255 ? 255 : R, Gc > 255 ? 255 : Gc, B > 255 ? 255 : B);
         continue;
@@ -534,11 +547,14 @@ export function draw(display, params) {
       R = R > 255 ? 255 : R;
       Gc = Gc > 255 ? 255 : Gc;
       B = B > 255 ? 255 : B;
-      if (lane && y > ye && y <= ye + 2 && x > s.sx0 + 1) {
-        // the shaving's shadow on the fresh face behind it
-        R = (R * 170) >> 8;
-        Gc = (Gc * 170) >> 8;
-        B = (B * 170) >> 8;
+      // the roll's shadow on the face, behind it and to its right
+      let sh = 256;
+      if (lane && y > ye && y <= ye + 3 && x > s.sx0) sh = 120 + (y - ye) * 34;
+      else if (side && y > yt && y <= ye + 1) sh = x === s.sx1 + 1 ? 150 : 200;
+      if (sh < 256) {
+        R = (R * sh) >> 8;
+        Gc = (Gc * sh) >> 8;
+        B = (B * sh) >> 8;
       }
       display.setPixel(x, y, R, Gc, B);
     }
