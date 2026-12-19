@@ -34,7 +34,7 @@
 
 namespace Shavings {
 const char* NAME = "Shavings";
-const char* const KNOB_LABELS[4] = {"Timber", "Knots", "Sawn", "Burl"};
+const char* const KNOB_LABELS[4] = {"Timber", "Knots", "Sawn", "Growth"};
 
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
@@ -47,7 +47,6 @@ constexpr int32_t BX0 = 5, BX1 = 58;  // the board's edge columns
 constexpr int32_t RMQ = 4096;    // the ring table reaches 256 LEDs from the heart, Q4
 constexpr int32_t NYR = 96;      // years in a log
 constexpr int32_t NKN = 12;      // knots at most
-constexpr int32_t NEY = 14;      // burl eyes
 constexpr int32_t DMAX = 448;    // planed this deep, Q4, the board is done
 constexpr uint32_t D1 = 238600u;   // the window light's round: ten minutes
 constexpr uint32_t D2 = 1663000u;  // the light's swing over maple: a turn in 86 s
@@ -55,7 +54,7 @@ constexpr uint32_t D3 = 1006000u;  // the light's small drift: a turn in 142 s
 
 // the five timbers at -1, -1/2, 0, 1/2 and 1: maple, pine, oak, cherry, walnut
 static const int32_t T_ER[5] = {238, 242, 228, 224, 132}, T_EG[5] = {218, 212, 178, 142, 86}, T_EB[5] = {176, 146, 104, 98, 58};  // earlywood
-static const int32_t T_LR[5] = {212, 188, 124, 146, 62}, T_LG[5] = {178, 92, 68, 66, 36}, T_LB[5] = {134, 34, 28, 40, 22};  // latewood
+static const int32_t T_LR[5] = {200, 170, 100, 124, 52}, T_LG[5] = {166, 80, 54, 54, 30}, T_LB[5] = {124, 28, 22, 34, 18};  // latewood
 static const int32_t T_RW[5] = {76, 116, 84, 66, 76};     // a ring's width, Q4 LEDs
 static const int32_t T_LS[5] = {140, 104, 112, 132, 120};  // where the latewood starts in the ring, of 256
 static const int32_t T_CON[5] = {150, 256, 246, 200, 220};  // how dark the latewood gets, of 256
@@ -66,9 +65,11 @@ static const int32_t SAPC[3] = {222, 192, 144};             // sapwood
 static const int32_t BENCH[3] = {30, 20, 15};
 static const int32_t KSLOT[NKN] = {2, 8, 5, 10, 0, 6, 3, 11, 1, 7, 4, 9};  // the bands down the board the knots take, the first two far apart
 static const int32_t NKT[5] = {0, 1, 2, 6, 12};
-static const int32_t WAND[3] = {6, 40, 64};
+static const int32_t WAND[3] = {6, 40, 200};      // how far the rings wander
+static const int32_t GROW[3] = {124, 256, 520};    // how wide they grow
+static const int32_t EVEN[3] = {40, 256, 420};     // and how unevenly
 
-float timberK = 0.0f, knotsK = 2.0f, sawnK = 0.0f, burlK = 0.06f;  // where the Lab opens them
+float timberK = 0.0f, knotsK = 2.0f, sawnK = 0.0f, growthK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static int16_t CYL[257];   // a roll's height across it, Q8 in, 0..128 out
@@ -79,7 +80,6 @@ static int32_t LC[W * 3];     // each column's light
 static uint16_t* SQT = nullptr;  // the heap block: square roots, Q5,
 static uint8_t* RT = nullptr;    // each radius: how far into the ramp,
 static int8_t* WA = nullptr;  // the rings' wander, a lattice 16 LEDs apart,
-static int8_t* WB = nullptr;  // a burl's buckling, 4 apart,
 static int8_t* WF = nullptr;  // ray flecks and fine figure, 8 apart,
 static uint8_t* ALB = nullptr;  // the face in the window's full light, by board row,
 static int16_t* CDP = nullptr;  // the depth each LED of it was drawn at, -1 for none,
@@ -95,7 +95,6 @@ static int32_t bpu = 0, bsu = 0, bsv = 0, br0 = 0, rsh = 0, tx = 0, ty = 0;
 static int32_t YF[NYR], YD[NYR];  // each year's width, Q8 of the timber's, and how dark its latewood, of 256
 // each knot: where it meets the face at the top, how its branch slants, Q8 per depth, its size, and the depth it surfaces at
 static int32_t KX[NKN], KY[NKN], KSU[NKN], KSV[NKN], KR0[NKN], KG[NKN], KS[NKN], KD[NKN];
-static int32_t EX[NEY], EY[NEY], EZ[NEY], ES[NEY], ER[NEY];
 static int32_t DEP[W];  // how deep each column is planed, Q4
 static int32_t FRS[W];  // a fresh lane's sheen, of 256
 static int32_t sk = 0, sx0 = 0, sx1 = 0, sby = 0, ssp = 0, scut = 0, swait = 40, srun = 0;  // the stroke
@@ -106,9 +105,8 @@ static int32_t c1 = -9999, c3 = -9999, c4 = -9999, cn = -1, cb = -1;
 // the knots and eyes cut by one column at one depth
 static int32_t kd = -1;
 static int32_t KV[NKN], KCY[NKN], KIY[NKN], KKR[NKN], KDX[NKN];
-static int32_t EV[NEY], EIE[NEY], EDX[NEY], EER[NEY], EST[NEY];
 struct Geo {
-  int32_t phi, kst, PU, PV, a1, a2, k4, ray, crl, sap, sap0;
+  int32_t phi, kst, PU, PV, a1, ray, crl, sap, sap0;
 };
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -175,13 +173,12 @@ static void vtab(int8_t* T, int32_t k, int32_t salt) {
 static void tables() {
   if (tablesBuilt) return;
   if (!WA) {
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)4096 * 2 + RMQ + (size_t)128 * 128 * 3 + (size_t)N * 3 + (size_t)N * 2 + N);
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)4096 * 2 + RMQ + (size_t)128 * 128 * 2 + (size_t)N * 3 + (size_t)N * 2 + N);
     if (!m) return;
     SQT = (uint16_t*)m;
     RT = (uint8_t*)(SQT + 4096);
     WA = (int8_t*)(RT + RMQ);
-    WB = WA + 128 * 128;
-    WF = WB + 128 * 128;
+    WF = WA + 128 * 128;
     ALB = (uint8_t*)(WF + 128 * 128);
     CDP = (int16_t*)(ALB + N * 3);
     CRL = (int8_t*)(CDP + N);
@@ -196,7 +193,6 @@ static void tables() {
   for (int32_t m = 0; m < 4096; m++) SQT[m] = (uint16_t)isqrt(m << 10);
   for (int32_t i = 0; i < 256; i++) RCP[i] = 65536 / (i * 16 + 8);
   vtab(WA, 4, 11);
-  vtab(WB, 2, 23);
   vtab(WF, 3, 37);
   tablesBuilt = true;
 }
@@ -244,13 +240,6 @@ static void newBoard() {
     else KS[k] = -64;
     KD[k] = rndi(3) == 0 ? 1 : 0;
   }
-  for (int32_t e = 0; e < NEY; e++) {
-    EX[e] = (BX0 + 3 + rndi(BX1 - BX0 - 5)) * 16;
-    EY[e] = rndi(128) * 16;
-    EZ[e] = rndi(DMAX + 64) - 32;
-    ES[e] = 120 + rndi(160);
-    ER[e] = 40 + rndi(48);
-  }
   for (int32_t x = 0; x < W; x++) {
     DEP[x] = 0;
     FRS[x] = 0;
@@ -259,8 +248,8 @@ static void newBoard() {
 }
 
 // the timber's ramp from earlywood to latewood, the profile through a ring, and for each
-// radius how far into the ramp the board's rings put it
-static void tone(int32_t kk) {
+// radius how far into the ramp the board's rings put it, as wide and as uneven as the tree grew them
+static void tone(int32_t kk, int32_t kg) {
   const int32_t er = at5(T_ER, kk), eg = at5(T_EG, kk), eb = at5(T_EB, kk);
   const int32_t lr = at5(T_LR, kk), lg = at5(T_LG, kk), lb = at5(T_LB, kk);
   for (int32_t t = 0; t < 256; t++) {
@@ -278,10 +267,12 @@ static void tone(int32_t kk) {
     } else v = 256 - (f - top) * 256 / (256 - top);
     LATE[f] = (v * con) >> 8;
   }
-  const int32_t rw = at5(T_RW, kk);
+  const int32_t rw = (at5(T_RW, kk) * at3(GROW, kg)) >> 8, ev = at3(EVEN, kg);
   int32_t r = 0, y = 0;
   while (r < RMQ) {
-    const int32_t w = (rw * YF[y % NYR]) >> 8, yd = YD[y % NYR];
+    int32_t w = (rw * (256 + (((YF[y % NYR] - 256) * ev) >> 8))) >> 8;
+    if (w < 24) w = 24;
+    const int32_t yd = YD[y % NYR];
     for (int32_t i = 0; i < w && r < RMQ; i++, r++) RT[r] = (uint8_t)((LATE[i * 256 / w] * yd) >> 8);
     y++;
   }
@@ -356,12 +347,12 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &timberK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &knotsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &sawnK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &burlK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &growthK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!tablesBuilt || !WA) return;
   k1 = knob256(timberK, -256, 256);
   k2 = knob256(knotsK, 0, 1024);
   k3 = knob256(sawnK, -256, 256);
-  k4 = knob256(burlK, -256, 256);
+  k4 = knob256(growthK, -256, 256);
   nk = NKT[(k2 + 128) >> 8];
   if (!init) {
     init = 1;
@@ -385,7 +376,7 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// the knots and burl eyes one column cuts at depth d: which of them reach it, and their size there
+// the knots one column cuts at depth d: which of them reach it, and their size there
 static void cutAt(int32_t x, int32_t d, const Geo& G) {
   kd = d;
   for (int32_t k = 0; k < NKN; k++) {
@@ -405,22 +396,6 @@ static void cutAt(int32_t x, int32_t d, const Geo& G) {
     KKR[k] = kr;
     KDX[k] = dx * dx;
   }
-  for (int32_t e = 0; e < NEY; e++) {
-    EV[e] = 0;
-    if (G.k4 <= 0) continue;
-    const int32_t dz = iabs(d - EZ[e]);
-    if (dz >= ES[e]) continue;
-    const int32_t st = (ES[e] - dz) * G.k4 / ES[e];  // of 256
-    const int32_t er = 12 + ((ER[e] * st) >> 8);
-    const int32_t ie = 65536 / er;
-    const int32_t dx = ((x * 16 + 8 - EX[e]) * ie) >> 8;
-    if (dx >= 768 || dx <= -768) continue;
-    EV[e] = 1;
-    EIE[e] = ie;
-    EDX[e] = dx * dx;
-    EER[e] = er;
-    EST[e] = st;
-  }
 }
 
 // one LED of the face at depth d, in the window's full light
@@ -430,7 +405,7 @@ static void face(int32_t x, int32_t yb, int32_t d, const Geo& G) {
   const int32_t pu = G.PU + ((bsu * yq) >> 12), pv = G.PV + ((bsv * yq) >> 12);
   const int32_t du = x * 16 - 504 - pu, dv = pv - d;
   const int32_t r = fsq(du * du + dv * dv);
-  // knots pull the rings round them and eyes push them out
+  // knots pull the rings round them
   int32_t def = 0, kn = 0;
   for (int32_t k = 0; k < nk; k++) {
     if (!KV[k]) continue;
@@ -443,22 +418,10 @@ static void face(int32_t x, int32_t yb, int32_t d, const Geo& G) {
     const int32_t b = 1024 - q;
     def -= (((b * b) >> 10) * KKR[k]) >> 8;
   }
-  if (G.k4 > 0)
-    for (int32_t e = 0; e < NEY; e++) {
-      if (!EV[e]) continue;
-      const int32_t dy = ((yb * 16 + 8 - EY[e]) * EIE[e]) >> 8;
-      if (dy >= 768 || dy <= -768) continue;
-      const int32_t q2 = EDX[e] + dy * dy;
-      if (q2 >= 589824) continue;
-      const int32_t q = fsq(q2);
-      if (q < 60 && kn == 0) kn = 200 + (q >> 2);
-      const int32_t b = 768 - q;
-      def += (((b * b) >> 10) * EER[e] * EST[e]) >> 17;
-    }
-  // the rings wander through the log, and in a burl they buckle
-  const int32_t cq = dv + yb * 4 + ty * 16, iy = (cq >> 4) & 127, ix = ((du >> 4) + tx) & 127;
-  int32_t rr = r + ((WA[iy * 128 + ix] * G.a1) >> 7) + def + rsh;
-  if (G.a2) rr += (WB[iy * 128 + ((ix + tx * 3) & 127)] * G.a2) >> 6;
+  // the rings wander through the log
+  const int32_t cq = dv + yb * 4 + ty * 16, iy = cq >> 4, fy = (cq & 15) << 4, ix = ((du >> 4) + tx) & 127;
+  const int32_t wa0 = WA[(iy & 127) * 128 + ix], wa1 = WA[((iy + 1) & 127) * 128 + ix];
+  int32_t rr = r + (((((wa0 << 8) + (wa1 - wa0) * fy) >> 8) * G.a1) >> 7) + def + rsh;
   rr = rr < 0 ? 0 : rr >= RMQ ? RMQ - 1 : rr;
   const int32_t t = RT[rr];
   int32_t cr = COL[t * 3], cg = COL[t * 3 + 1], cbl = COL[t * 3 + 2];
@@ -476,8 +439,7 @@ static void face(int32_t x, int32_t yb, int32_t d, const Geo& G) {
     if (fl > 40) g += ((((fl - 40) * ((iabs(du) * RCP[r >= 4096 ? 255 : r >> 4]) >> 8)) >> 8) * G.ray) >> 8;
   }
   if (kn) {
-    if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8;  // a burl's pin knot
-    else if (kn == 199) g = (g * 60) >> 8;  // the bark round a dead knot
+    if (kn == 199) g = (g * 60) >> 8;  // the bark round a dead knot
     else {
       // a knot: the branch's own wood, dark and reddish, in rings of its own
       const int32_t ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
@@ -505,7 +467,7 @@ void draw() {
   }
   // the face is kept between frames and drawn again only where the plane has lowered it,
   // or all of it when a knob turns or a new board comes in
-  if (k1 != c1 || bn != cb) tone(k1);
+  if (k1 != c1 || k4 != c4 || bn != cb) tone(k1, k4);
   if (k1 != c1 || k3 != c3 || k4 != c4 || nk != cn || bn != cb) {
     for (int32_t p = 0; p < N; p++) CDP[p] = -1;
     c1 = k1;
@@ -522,10 +484,8 @@ void draw() {
   const int32_t rk = k3 > 0 ? br0 - (((br0 - 40) * k3) >> 8) : br0;
   G.PU = ((bpu * COS(G.phi)) >> 14) + ((SIN[G.phi] * rk) >> 14);
   G.PV = (COS(G.phi) * rk) >> 14;
-  // how far the rings wander, Q4 per 128 of the table, and how hard a burl buckles them
+  // how far the rings wander, Q4 per 128 of the table
   G.a1 = at3(WAND, k4);
-  G.a2 = k4 > 0 ? (k4 * 56) >> 8 : 0;
-  G.k4 = k4;
   G.ray = at5(T_RAY, k1);
   G.crl = at5(T_CRL, k1);
   G.sap = at5(T_SAP, k1);

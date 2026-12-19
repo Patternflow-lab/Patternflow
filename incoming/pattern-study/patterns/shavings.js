@@ -9,7 +9,7 @@
 // Round:   619
 // ===============================
 // @matrix 64x128
-// @knobs Timber=-1..1, Knots=0..4, Sawn=-1..1, Burl=-1..1
+// @knobs Timber=-1..1, Knots=0..4, Sawn=-1..1, Growth=-1..1
 //
 // Knob 1: Timber. Which tree the board came from. At -1 pale maple with faint rings and curly
 // stripes across it that turn light and dark as the window light moves; then pine, straw yellow
@@ -19,8 +19,9 @@
 // Knob 3: Sawn. How the board was cut from the log. At -1 quarter-sawn, the rings running down it
 // as straight stripes; in the middle plain-sawn from above the heart, the rings drawn as nested
 // cathedral arches; at 1 cut through the heart, the rings closing into tight ovals round the pith.
-// Knob 4: Burl. How the tree grew. At -1 straight and even, every ring a clean curve; in the middle
-// as trees grow, the rings wandering; at 1 a burl, the rings buckled round clusters of small eyes.
+// Knob 4: Growth. How fast the tree grew. At -1 slowly in a crowded old wood, the rings tight, even
+// and straight; in the middle as a tree grows in the open, the rings wandering a little; at 1 fast,
+// the rings wide and uneven and swinging about.
 //
 // The board lies on a dark bench, lit from a window on the left. A plane takes it a lane at a time
 // from the bottom up, a little to one side of the last lane, and the shaving rolls up ahead of the
@@ -44,7 +45,6 @@ const BX0 = 5, BX1 = 58; // the board's edge columns
 const RMQ = 4096; // the ring table reaches 256 LEDs from the heart, Q4
 const NYR = 96; // years in a log
 const NKN = 12; // knots at most
-const NEY = 14; // burl eyes
 const DMAX = 448; // planed this deep, Q4, the board is done
 const D1 = 238600; // the window light's round: ten minutes
 const D2 = 1663000; // the light's swing over maple: a turn in 86 s
@@ -113,7 +113,6 @@ function vtab(k, salt) {
   return T;
 }
 const WA = vtab(4, 11); // the rings' wander, a lattice 16 LEDs apart
-const WB = vtab(2, 23); // a burl's buckling, 4 apart
 const WF = vtab(3, 37); // ray flecks and fine figure, 8 apart
 // a roll's height across it, Q8 in, 0..128 out
 const CYL = new Int32Array(257);
@@ -133,7 +132,7 @@ for (let i = 0; i < 256; i++) RCP[i] = tdiv(65536, i * 16 + 8);
 
 // the five timbers at -1, -1/2, 0, 1/2 and 1: maple, pine, oak, cherry, walnut
 const T_ER = [238, 242, 228, 224, 132], T_EG = [218, 212, 178, 142, 86], T_EB = [176, 146, 104, 98, 58]; // earlywood
-const T_LR = [212, 188, 124, 146, 62], T_LG = [178, 92, 68, 66, 36], T_LB = [134, 34, 28, 40, 22]; // latewood
+const T_LR = [200, 170, 100, 124, 52], T_LG = [166, 80, 54, 54, 30], T_LB = [124, 28, 22, 34, 18]; // latewood
 const T_RW = [76, 116, 84, 66, 76]; // a ring's width, Q4 LEDs
 const T_LS = [140, 104, 112, 132, 120]; // where the latewood starts in the ring, of 256
 const T_CON = [150, 256, 246, 200, 220]; // how dark the latewood gets, of 256
@@ -156,7 +155,6 @@ function newState() {
     // each knot: where it meets the face at the top, how its branch slants, Q8 per depth, its size, and the depth it surfaces at
     KX: new Int32Array(NKN), KY: new Int32Array(NKN), KSU: new Int32Array(NKN), KSV: new Int32Array(NKN),
     KR0: new Int32Array(NKN), KG: new Int32Array(NKN), KS: new Int32Array(NKN), KD: new Int32Array(NKN),
-    EX: new Int32Array(NEY), EY: new Int32Array(NEY), EZ: new Int32Array(NEY), ES: new Int32Array(NEY), ER: new Int32Array(NEY),
     DEP: new Int32Array(W), // how deep each column is planed, Q4
     FRS: new Int32Array(W), // a fresh lane's sheen, of 256
     sk: 0, sx0: 0, sx1: 0, sby: 0, ssp: 0, scut: 0, swait: 40, srun: 0, // the stroke
@@ -172,7 +170,6 @@ function newState() {
     CRL: new Int8Array(N), // maple's curl there, half its strength
     // the knots and eyes cut by one column at one depth
     kd: -1, KV: new Int32Array(NKN), KCY: new Int32Array(NKN), KIY: new Int32Array(NKN), KKR: new Int32Array(NKN), KDX: new Int32Array(NKN),
-    EV: new Int32Array(NEY), EIE: new Int32Array(NEY), EDX: new Int32Array(NEY), EER: new Int32Array(NEY), EST: new Int32Array(NEY),
     LC: new Int32Array(W * 3), // each column's light
   };
 }
@@ -213,13 +210,6 @@ function newBoard(s) {
     s.KS[k] = rndi(s, 4) === 0 ? 40 + rndi(s, 300) : -64;
     s.KD[k] = rndi(s, 3) === 0 ? 1 : 0;
   }
-  for (let e = 0; e < NEY; e++) {
-    s.EX[e] = (BX0 + 3 + rndi(s, BX1 - BX0 - 5)) * 16;
-    s.EY[e] = rndi(s, 128) * 16;
-    s.EZ[e] = rndi(s, DMAX + 64) - 32;
-    s.ES[e] = 120 + rndi(s, 160);
-    s.ER[e] = 40 + rndi(s, 48);
-  }
   for (let x = 0; x < W; x++) {
     s.DEP[x] = 0;
     s.FRS[x] = 0;
@@ -228,8 +218,8 @@ function newBoard(s) {
 }
 
 // the timber's ramp from earlywood to latewood, the profile through a ring, and for each
-// radius how far into the ramp the board's rings put it
-function tone(s, k1) {
+// radius how far into the ramp the board's rings put it, as wide and as uneven as the tree grew them
+function tone(s, k1, k4) {
   const er = at5(T_ER, k1), eg = at5(T_EG, k1), eb = at5(T_EB, k1);
   const lr = at5(T_LR, k1), lg = at5(T_LG, k1), lb = at5(T_LB, k1);
   for (let t = 0; t < 256; t++) {
@@ -247,10 +237,12 @@ function tone(s, k1) {
     } else v = 256 - tdiv((f - top) * 256, 256 - top);
     s.LATE[f] = (v * con) >> 8;
   }
-  const rw = at5(T_RW, k1);
+  const rw = (at5(T_RW, k1) * at3([124, 256, 520], k4)) >> 8, ev = at3([40, 256, 420], k4);
   let r = 0, y = 0;
   while (r < RMQ) {
-    const w = (rw * s.YF[y % NYR]) >> 8, yd = s.YD[y % NYR];
+    let w = (rw * (256 + (((s.YF[y % NYR] - 256) * ev) >> 8))) >> 8;
+    if (w < 24) w = 24;
+    const yd = s.YD[y % NYR];
     for (let i = 0; i < w && r < RMQ; i++, r++) s.RT[r] = (s.LATE[tdiv(i * 256, w)] * yd) >> 8;
     y++;
   }
@@ -357,7 +349,7 @@ export function update(dt, input, params) {
 }
 
 
-// the knots and burl eyes one column cuts at depth d: which of them reach it, and their size there
+// the knots one column cuts at depth d: which of them reach it, and their size there
 function cutAt(s, x, d, G) {
   s.kd = d;
   for (let k = 0; k < NKN; k++) {
@@ -377,22 +369,6 @@ function cutAt(s, x, d, G) {
     s.KKR[k] = kr;
     s.KDX[k] = dx * dx;
   }
-  for (let e = 0; e < NEY; e++) {
-    s.EV[e] = 0;
-    if (G.k4 <= 0) continue;
-    const dz = iabs(d - s.EZ[e]);
-    if (dz >= s.ES[e]) continue;
-    const st = tdiv((s.ES[e] - dz) * G.k4, s.ES[e]); // of 256
-    const er = 12 + ((s.ER[e] * st) >> 8);
-    const ie = tdiv(65536, er);
-    const dx = ((x * 16 + 8 - s.EX[e]) * ie) >> 8;
-    if (dx >= 768 || dx <= -768) continue;
-    s.EV[e] = 1;
-    s.EIE[e] = ie;
-    s.EDX[e] = dx * dx;
-    s.EER[e] = er;
-    s.EST[e] = st;
-  }
 }
 
 // one LED of the face at depth d, in the window's full light
@@ -402,7 +378,7 @@ function face(s, x, yb, d, G) {
   const pu = G.PU + ((s.bsu * yq) >> 12), pv = G.PV + ((s.bsv * yq) >> 12);
   const du = x * 16 - 504 - pu, dv = pv - d;
   const r = fsq(du * du + dv * dv);
-  // knots pull the rings round them and eyes push them out
+  // knots pull the rings round them
   let def = 0, kn = 0;
   for (let k = 0; k < s.nk; k++) {
     if (!s.KV[k]) continue;
@@ -415,22 +391,10 @@ function face(s, x, yb, d, G) {
     const b = 1024 - q;
     def -= (((b * b) >> 10) * s.KKR[k]) >> 8;
   }
-  if (G.k4 > 0)
-    for (let e = 0; e < NEY; e++) {
-      if (!s.EV[e]) continue;
-      const dy = ((yb * 16 + 8 - s.EY[e]) * s.EIE[e]) >> 8;
-      if (dy >= 768 || dy <= -768) continue;
-      const q2 = s.EDX[e] + dy * dy;
-      if (q2 >= 589824) continue;
-      const q = fsq(q2);
-      if (q < 60 && kn === 0) kn = 200 + (q >> 2);
-      const b = 768 - q;
-      def += (((b * b) >> 10) * s.EER[e] * s.EST[e]) >> 17;
-    }
-  // the rings wander through the log, and in a burl they buckle
-  const cq = dv + yb * 4 + s.ty * 16, iy = (cq >> 4) & 127, ix = ((du >> 4) + s.tx) & 127;
-  let rr = r + ((WA[iy * 128 + ix] * G.a1) >> 7) + def + s.rsh;
-  if (G.a2) rr += (WB[iy * 128 + ((ix + s.tx * 3) & 127)] * G.a2) >> 6;
+  // the rings wander through the log
+  const cq = dv + yb * 4 + s.ty * 16, iy = cq >> 4, fy = (cq & 15) << 4, ix = ((du >> 4) + s.tx) & 127;
+  const wa0 = WA[(iy & 127) * 128 + ix], wa1 = WA[((iy + 1) & 127) * 128 + ix];
+  let rr = r + (((((wa0 << 8) + (wa1 - wa0) * fy) >> 8) * G.a1) >> 7) + def + s.rsh;
   rr = rr < 0 ? 0 : rr >= RMQ ? RMQ - 1 : rr;
   const t = s.RT[rr], COL = s.COL;
   let cr = COL[t * 3], cg = COL[t * 3 + 1], cb = COL[t * 3 + 2];
@@ -448,8 +412,7 @@ function face(s, x, yb, d, G) {
     if (fl > 40) g += ((((fl - 40) * ((iabs(du) * RCP[r >= 4096 ? 255 : r >> 4]) >> 8)) >> 8) * G.ray) >> 8;
   }
   if (kn) {
-    if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8; // a burl's pin knot
-    else if (kn === 199) g = (g * 60) >> 8; // the bark round a dead knot
+    if (kn === 199) g = (g * 60) >> 8; // the bark round a dead knot
     else {
       // a knot: the branch's own wood, dark and reddish, in rings of its own
       const ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
@@ -473,7 +436,7 @@ export function draw(display, params) {
   const k1 = s.k1, k3 = s.k3, k4 = s.k4;
   // the face is kept between frames and drawn again only where the plane has lowered it,
   // or all of it when a knob turns or a new board comes in
-  if (k1 !== s.c1 || s.bn !== s.cb) tone(s, k1);
+  if (k1 !== s.c1 || k4 !== s.c4 || s.bn !== s.cb) tone(s, k1, k4);
   if (k1 !== s.c1 || k3 !== s.c3 || k4 !== s.c4 || s.nk !== s.cn || s.bn !== s.cb) {
     s.CDP.fill(-1);
     s.c1 = k1;
@@ -491,10 +454,8 @@ export function draw(display, params) {
     kst: 256 + (k3 < 0 ? -k3 * 2 : 0),
     PU: ((s.bpu * COS(phi)) >> 14) + ((SIN[phi] * rk) >> 14),
     PV: (COS(phi) * rk) >> 14,
-    // how far the rings wander, Q4 per 128 of the table, and how hard a burl buckles them
-    a1: at3([6, 40, 64], k4),
-    a2: k4 > 0 ? (k4 * 56) >> 8 : 0,
-    k4,
+    // how far the rings wander, Q4 per 128 of the table
+    a1: at3([6, 40, 200], k4),
     ray: at5(T_RAY, k1),
     crl: at5(T_CRL, k1),
     sap: at5(T_SAP, k1),
