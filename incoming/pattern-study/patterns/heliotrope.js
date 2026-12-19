@@ -146,8 +146,8 @@ const LT = new Uint8Array(64 * 64);
 {
   const CX = new Int32Array(256), CY = new Int32Array(256), CB = new Int32Array(256);
   for (let i = 0; i < 256; i++) {
-    CX[i] = ((i & 15) << 6) + 8 + ((trnd() >>> 24) % 48);
-    CY[i] = ((i >> 4) << 6) + 8 + ((trnd() >>> 24) % 48);
+    CX[i] = ((i & 15) << 6) + ((trnd() >>> 24) % 64);
+    CY[i] = ((i >> 4) << 6) + ((trnd() >>> 24) % 64);
     CB[i] = 150 + ((trnd() >>> 24) % 106);
   }
   for (let y = 0; y < 64; y++)

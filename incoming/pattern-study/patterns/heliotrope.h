@@ -210,8 +210,8 @@ static void leafTile() {
   int32_t* CY = FB + 256;
   int32_t* CB = FB + 512;
   for (int32_t i = 0; i < 256; i++) {
-    CX[i] = ((i & 15) << 6) + 8 + (int32_t)((trnd() >> 24) % 48);
-    CY[i] = ((i >> 4) << 6) + 8 + (int32_t)((trnd() >> 24) % 48);
+    CX[i] = ((i & 15) << 6) + (int32_t)((trnd() >> 24) % 64);
+    CY[i] = ((i >> 4) << 6) + (int32_t)((trnd() >> 24) % 64);
     CB[i] = 150 + (int32_t)((trnd() >> 24) % 106);
   }
   for (int32_t y = 0; y < 64; y++)
