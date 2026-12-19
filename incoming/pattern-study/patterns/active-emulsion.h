@@ -253,13 +253,18 @@ static int32_t dyeNear(int32_t x, int32_t y) {
 static void seed() {
   const int32_t nd = 10 + rndi(6);
   const int32_t a0 = rndi(6);
+  int32_t cx[3], cy[3];
+  for (int32_t j = 0; j < 3; j++) {
+    cx[j] = (int32_t)(rnd() & 16383);
+    cy[j] = (int32_t)((j * 10923 + (int32_t)(rnd() & 4095)) & 32767);
+  }
   for (int32_t i = 0; i < nd; i++) {
+    const int32_t j = i % 3;
     const int32_t r = 768 + rndi(768);
     const int32_t v = (r * r) / 81 + 1;
-    const int32_t x = (int32_t)(rnd() & 16383);
-    const int32_t y = (int32_t)(rnd() & 32767);
-    const int32_t a = anchorDye((a0 + 2 * rndi(3)) % 6);
-    const int32_t dye = a + rndi(61) - 30;
+    const int32_t x = (cx[j] + (int32_t)(rnd() & 4095) - 2048) & 16383;
+    const int32_t y = (cy[j] + (int32_t)(rnd() & 8191) - 4096) & 32767;
+    const int32_t dye = anchorDye((a0 + 2 * j) % 6) + rndi(61) - 30;
     addDrop(x, y, v, dye);
   }
 }

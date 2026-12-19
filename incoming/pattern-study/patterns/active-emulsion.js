@@ -205,14 +205,22 @@ function dyeNear(s, x, y) {
 // the six dyes' places on the ramp
 const anchorDye = (k) => Math.floor((k * 1023) / 5);
 
-// the slide starts with three lineages, every other dye of the six
+// the slide starts with three colonies, every other dye of the six, a third of the slide apart
 function seed(s) {
   const nd = 10 + rndi(s, 6);
   const a0 = rndi(s, 6);
+  const cx = [0, 0, 0], cy = [0, 0, 0];
+  for (let j = 0; j < 3; j++) {
+    cx[j] = rnd(s) & 16383;
+    cy[j] = (j * 10923 + (rnd(s) & 4095)) & 32767;
+  }
   for (let i = 0; i < nd; i++) {
+    const j = i % 3;
     const r = 768 + rndi(s, 768);
     const V = Math.floor((r * r) / 81) + 1;
-    addDrop(s, rnd(s) & 16383, rnd(s) & 32767, V, anchorDye((a0 + 2 * rndi(s, 3)) % 6) + rndi(s, 61) - 30);
+    const x = (cx[j] + (rnd(s) & 4095) - 2048) & 16383;
+    const y = (cy[j] + (rnd(s) & 8191) - 4096) & 32767;
+    addDrop(s, x, y, V, anchorDye((a0 + 2 * j) % 6) + rndi(s, 61) - 30);
   }
 }
 
