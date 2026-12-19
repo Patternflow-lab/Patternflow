@@ -83,17 +83,19 @@ static const char* const TMS[NH] = {
 };
 static const char* const TAS[AH] = {
     "..88888..", ".7888887.", ".7888887.", "..88888..", ".b88888b.", "ba88888ab",
-    "baa999aab", "baa999aab", "baa999aab", "baa999aab", "baaa9aaab", "baaa9aaab",
-    ".baaaaab.", ".baaaaab.", "..ba.ab..", "..ba.ab..", "...b.b...",
+    "bab999bab", "bab999bab", "bab9c9bab", "bab9c9bab", "baabcbaab", "baabcbaab",
+    ".baacaab.", ".baacaab.", "..ba.ab..", "..ba.ab..", "...b.b...",
 };
 // colours by part: a nymph, a shell, a new adult and a hard one
 constexpr int32_t PN[7][3] = {{0, 0, 0}, {104, 66, 34}, {62, 40, 22}, {196, 146, 86}, {84, 54, 30}, {160, 44, 30}, {104, 66, 34}};
 constexpr int32_t PS[7][3] = {{0, 0, 0}, {156, 104, 54}, {112, 76, 42}, {206, 156, 92}, {132, 92, 52}, {124, 92, 62}, {222, 204, 164}};
-constexpr int32_t PT[5][3] = {{214, 44, 32}, {246, 240, 200}, {236, 236, 186}, {206, 240, 186}, {246, 246, 214}};
+constexpr int32_t PT[5][3] = {{214, 44, 32}, {246, 240, 200}, {236, 236, 186}, {164, 222, 158}, {246, 246, 214}};
 constexpr int32_t PH[5][3] = {{226, 36, 24}, {30, 28, 28}, {40, 34, 32}, {40, 40, 34}, {236, 124, 34}};
 // how much of each part of a shell shows: it is empty, so the bark shows through its middle
 constexpr int32_t SHA[7] = {0, 120, 100, 230, 190, 200, 256};
 constexpr int32_t SOLID[7] = {256, 256, 256, 256, 256, 256, 256};
+// an adult is round: lit on the moon's side, shaded on the other, by column of 256
+constexpr int32_t RND[9] = {256, 252, 244, 232, 216, 198, 182, 168, 158};
 
 static int16_t SIN[1024];   // Q14, 1024 steps a turn
 static int32_t SS8[8];      // eased steps between lattice points
@@ -143,7 +145,7 @@ static uint32_t trnd() {
   return trs;
 }
 
-static int8_t code(char ch) { return ch == '.' ? 0 : ch == 'a' ? 10 : ch == 'b' ? 11 : (int8_t)(ch - '0'); }
+static int8_t code(char ch) { return ch == '.' ? 0 : ch == 'a' ? 10 : ch == 'b' ? 11 : ch == 'c' ? 12 : (int8_t)(ch - '0'); }
 
 static void tables() {
   if (tablesBuilt) return;
@@ -558,7 +560,10 @@ static void adult(int16_t* FB, const uint8_t* LL, int32_t x, int32_t ay, int32_t
     if (yy < 0 || yy >= H) continue;
     const bool wing = ty >= WR0 && ty < wr;
     for (int32_t tx = 0; tx < AW; tx++) {
-      const int32_t m = TA[ty * AW + tx];
+      int32_t m = TA[ty * AW + tx];
+      // where the two wings meet over the back; with no wings there it is the abdomen
+      const bool seam = m == 12;
+      if (seam) m = 9;
       if (!m || (m >= 10 && !wing)) continue;
       const int32_t xx = x - 4 + tx;
       if (xx < 0 || xx >= W) continue;
@@ -574,6 +579,10 @@ static void adult(int16_t* FB, const uint8_t* LL, int32_t x, int32_t ay, int32_t
         FB[o + 1] = (int16_t)(FB[o + 1] + (((((PA[10][1] * fg) >> 8) - FB[o + 1]) * wa) >> 8));
         FB[o + 2] = (int16_t)(FB[o + 2] + (((((PA[10][2] * fb) >> 8) - FB[o + 2]) * wa) >> 8));
       }
+      const int32_t k = seam && wing ? (RND[tx] * 110) >> 8 : RND[tx];
+      FB[o] = (int16_t)((FB[o] * k) >> 8);
+      FB[o + 1] = (int16_t)((FB[o + 1] * k) >> 8);
+      FB[o + 2] = (int16_t)((FB[o + 2] * k) >> 8);
     }
   }
 }

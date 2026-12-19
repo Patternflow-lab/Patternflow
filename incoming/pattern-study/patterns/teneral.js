@@ -177,19 +177,19 @@ const TN = new Int8Array(NW * NH), TM = new Int8Array(NW * NH), TA = new Int8Arr
     "..88888..",
     ".b88888b.",
     "ba88888ab",
-    "baa999aab",
-    "baa999aab",
-    "baa999aab",
-    "baa999aab",
-    "baaa9aaab",
-    "baaa9aaab",
-    ".baaaaab.",
-    ".baaaaab.",
+    "bab999bab",
+    "bab999bab",
+    "bab9c9bab",
+    "bab9c9bab",
+    "baabcbaab",
+    "baabcbaab",
+    ".baacaab.",
+    ".baacaab.",
     "..ba.ab..",
     "..ba.ab..",
     "...b.b...",
   ];
-  const code = (ch) => (ch === "." ? 0 : ch === "a" ? 10 : ch === "b" ? 11 : ch.charCodeAt(0) - 48);
+  const code = (ch) => (ch === "." ? 0 : ch === "a" ? 10 : ch === "b" ? 11 : ch === "c" ? 12 : ch.charCodeAt(0) - 48);
   for (let y = 0; y < NH; y++) for (let x = 0; x < NW; x++) TN[y * NW + x] = code(n[y][x]);
   for (let y = 0; y < NH; y++) for (let x = 0; x < NW; x++) TM[y * NW + x] = code(m[y][x]);
   for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) TA[y * AW + x] = code(a[y][x]);
@@ -201,11 +201,13 @@ const PN = [
 const PS = [
   [0, 0, 0], [156, 104, 54], [112, 76, 42], [206, 156, 92], [132, 92, 52], [124, 92, 62], [222, 204, 164],
 ];
-const PT = [[214, 44, 32], [246, 240, 200], [236, 236, 186], [206, 240, 186], [246, 246, 214]];
+const PT = [[214, 44, 32], [246, 240, 200], [236, 236, 186], [164, 222, 158], [246, 246, 214]];
 const PH = [[226, 36, 24], [30, 28, 28], [40, 34, 32], [40, 40, 34], [236, 124, 34]];
 // how much of each part of a shell shows: it is empty, so the bark shows through its middle
 const SHA = [0, 120, 100, 230, 190, 200, 256];
 const SOLID = [256, 256, 256, 256, 256, 256, 256];
+// an adult is round: lit on the moon's side, shaded on the other, by column of 256
+const RND = [256, 252, 244, 232, 216, 198, 182, 168, 158];
 
 function newState() {
   return {
@@ -591,7 +593,10 @@ function adult(s, x, ay, rows, wr, P, wa) {
     if (yy < 0 || yy >= H) continue;
     const wing = ty >= WR0 && ty < wr;
     for (let tx = 0; tx < AW; tx++) {
-      const m = TA[ty * AW + tx];
+      let m = TA[ty * AW + tx];
+      // where the two wings meet over the back; with no wings there it is the abdomen
+      const seam = m === 12;
+      if (seam) m = 9;
       if (!m || (m >= 10 && !wing)) continue;
       const xx = x - 4 + tx;
       if (xx < 0 || xx >= W) continue;
@@ -607,6 +612,10 @@ function adult(s, x, ay, rows, wr, P, wa) {
         FB[o + 1] += ((((P[10][1] * fg) >> 8) - FB[o + 1]) * wa) >> 8;
         FB[o + 2] += ((((P[10][2] * fb) >> 8) - FB[o + 2]) * wa) >> 8;
       }
+      const k = seam && wing ? (RND[tx] * 110) >> 8 : RND[tx];
+      FB[o] = (FB[o] * k) >> 8;
+      FB[o + 1] = (FB[o + 1] * k) >> 8;
+      FB[o + 2] = (FB[o + 2] * k) >> 8;
     }
   }
 }
