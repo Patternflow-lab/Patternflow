@@ -595,10 +595,7 @@ static void tick() {
     for (int32_t i = 0; i < NS; i++) {
       if (ST[i] != LIFT) continue;
       left = 1;
-      if (++FD[i] > 0) {
-        Y[i] -= 2 * Q;
-        wipe(X[i], Y[i] + 2 * Q, X[i], Y[i], 0, 0, 420, 48);
-      }
+      if (++FD[i] > 0) Y[i] -= 2 * Q;
       if (Y[i] < -RQ - Q) ST[i] = FREE;
     }
     if (!left) {

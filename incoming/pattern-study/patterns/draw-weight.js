@@ -38,10 +38,10 @@
 // hack behind it and the next end begins, the side that scored throwing first.
 //
 // Frost lies over all of it. A moving stone's running band wipes a track three LEDs wide through
-// the frost, the brooms a lane ahead of it, and a stone pushed off at the end of an end a line of
-// its own. The frost grows back one LED in four every fifth tick, a sixty-fourth of the way each
-// time, so a path fades over a minute or so. Where it has formed it lies as crystals; where it is
-// still forming it is thinner, so healed ice looks grainy.
+// the frost, and the brooms a lane ahead of it; a stone pushed off at the end of an end slides on
+// ice already cleared and leaves nothing new. The frost grows back one LED in four every fifth
+// tick, a sixty-fourth of the way each time, so a path fades over a minute or so. Where it has
+// formed it lies as crystals; where it is still forming it is thinner, so healed ice looks grainy.
 //
 // Every number is an integer: positions are 1/65536 of an LED, the ice runs at 30 ticks a
 // second, the square root is a digit-by-digit integer one and the random generator a xorshift
@@ -580,10 +580,7 @@ function tick(s) {
     for (let i = 0; i < NS; i++) {
       if (s.ST[i] !== LIFT) continue;
       left = 1;
-      if (++s.FD[i] > 0) {
-        s.Y[i] -= 2 * Q;
-        wipe(s, s.X[i], s.Y[i] + 2 * Q, s.X[i], s.Y[i], 0, 0, 420, 48);
-      }
+      if (++s.FD[i] > 0) s.Y[i] -= 2 * Q;
       if (s.Y[i] < -RQ - Q) s.ST[i] = FREE;
     }
     if (!left) {
