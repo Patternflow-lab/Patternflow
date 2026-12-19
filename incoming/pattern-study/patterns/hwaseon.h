@@ -189,9 +189,9 @@ static void tables() {
   // the follow-spot's edge as a smoothstep of the squared distance, of 256
   for (int32_t q = 0; q < 256; q++) SPT[q] = (int16_t)ease(256 - q);
   for (int32_t q = 0; q < 256; q++) {
-    SPB[q * 3] = (uint8_t)((SPT[q] * 14) >> 8);
-    SPB[q * 3 + 1] = (uint8_t)((SPT[q] * 22) >> 8);
-    SPB[q * 3 + 2] = (uint8_t)((SPT[q] * 44) >> 8);
+    SPB[q * 3] = (uint8_t)((SPT[q] * 18) >> 8);
+    SPB[q * 3 + 1] = (uint8_t)((SPT[q] * 30) >> 8);
+    SPB[q * 3 + 2] = (uint8_t)((SPT[q] * 60) >> 8);
   }
   for (int32_t k = 0; k <= FEA; k++) {
     const int32_t a = k * 384 / FEA;
@@ -328,8 +328,8 @@ static void tick() {
     k = ((k % n) + n) % n;
     const int32_t fp = beat - k * lag;
     int32_t o = (OPEN[(fp & 4095) >> 2] * AMP[(bc + (fp >> 12)) & 7]) >> 8;
-    // dancing together they only half shut, so the troupe is never bare sticks for long
-    const int32_t omin = ((256 - lm) * 110) >> 8;
+    // in the flow a fan folds to a narrow wedge, never to bare sticks, and dancing together only half shut
+    const int32_t omin = 56 + (((256 - lm) * 54) >> 8);
     if (o < omin) o = omin;
     if (sw > 0) o += ((so - o) * sw) >> 8;
     FH[i] = 40 + (((hmax - 40) * o) >> 8);

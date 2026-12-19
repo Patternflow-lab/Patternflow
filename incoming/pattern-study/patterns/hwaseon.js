@@ -153,9 +153,9 @@ for (let q = 0; q < 256; q++) SPT[q] = ease(256 - q);
 const SPC = [44, 32, 36]; // the floor under the spot
 const SPB = new Int32Array(256 * 3); // the cold spot's blue, which no wash changes
 for (let q = 0; q < 256; q++) {
-  SPB[q * 3] = (SPT[q] * 14) >> 8;
-  SPB[q * 3 + 1] = (SPT[q] * 22) >> 8;
-  SPB[q * 3 + 2] = (SPT[q] * 44) >> 8;
+  SPB[q * 3] = (SPT[q] * 18) >> 8;
+  SPB[q * 3 + 1] = (SPT[q] * 30) >> 8;
+  SPB[q * 3 + 2] = (SPT[q] * 60) >> 8;
 }
 // how thick the feathers are, from the silk's edge out to their tips
 const ALF = new Int32Array(FEA + 1);
@@ -306,8 +306,8 @@ function tick(s) {
     k = ((k % n) + n) % n;
     const fp = beat - k * lag;
     let o = (OPEN[(fp & 4095) >> 2] * s.AMP[(s.bc + (fp >> 12)) & 7]) >> 8;
-    // dancing together they only half shut, so the troupe is never bare sticks for long
-    const omin = ((256 - s.lm) * 110) >> 8;
+    // in the flow a fan folds to a narrow wedge, never to bare sticks, and dancing together only half shut
+    const omin = 56 + (((256 - s.lm) * 54) >> 8);
     if (o < omin) o = omin;
     if (sw > 0) o += ((so - o) * sw) >> 8;
     s.FH[i] = 40 + (((hmax - 40) * o) >> 8);
