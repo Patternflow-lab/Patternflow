@@ -14,7 +14,7 @@
 // Knob 1: Turnover. How fast the reaction turns fuel over. At -1 it stops and the emulsion ripens: the small drops shrink into the large until a few big ones are left; at the opening the drops grow and pinch in two at about thirteen LEDs across; at 1 they turn over so fast that they split at eight LEDs and the field fizzes with small drops dividing, budding and dissolving.
 // Knob 2: Crowd. How much of the layer is drop, from a few drops far apart at 0 to a packed emulsion at 4, where the drops press flat against each other and a dark film runs between every pair.
 // Knob 3: Tension. The drops' surface tension. At -1 they are soft: they wobble long after every split, sag into each other without merging and draw a long neck before they part; at 1 they are stiff and round, snap in two at once and merge on touching.
-// Knob 4: Contrast. How the microscope shows them: dark field at -1, where only the drops' rims light up; fluorescence in the middle, where every drop glows with its dye; phase contrast at 1, grey drops on a lit ground, each inside a bright halo.
+// Knob 4: Contrast. How the microscope shows them: dark field at -1, where only the drops' rims light up; fluorescence in the middle, where every drop glows with its dye; phase contrast at 1, the drops dark in their dyes on a dim slate ground, each inside a bright halo.
 //
 // The drops. Each drop has a volume and a dye. It grows by the fuel it takes in through its edge,
 // so with its radius, and loses by the reaction inside it, so with its area: a small drop gains,
@@ -594,7 +594,7 @@ const CR = new Int32Array(NMAX + 1), CG = new Int32Array(NMAX + 1), CB = new Int
 // the three ways of looking, blended by Contrast (v Q8, -256..256)
 function profiles(v) {
   const wd = v < 0 ? -v : 0, wp = v > 0 ? v : 0, wf = 256 - wd - wp;
-  // the ground: near black under fluorescence and dark field, a grey for phase contrast
+  // the ground: near black under fluorescence and dark field, a dim slate for phase contrast
   BG[0] = (4 * wf + 1 * wd + 50 * wp) >> 8;
   BG[1] = (6 * wf + 1 * wd + 60 * wp) >> 8;
   BG[2] = (12 * wf + 3 * wd + 70 * wp) >> 8;
@@ -622,7 +622,7 @@ function profiles(v) {
       }
       if (q >= 256) db += 32;
     }
-    // phase contrast: a grey ground, a darker drop, a bright halo just outside
+    // phase contrast: a slate ground, a darker drop, a bright halo just outside
     let pb = 0, pw = 0, pg = 256;
     if (q >= 256) {
       pg = 40;
