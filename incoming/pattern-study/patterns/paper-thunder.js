@@ -45,6 +45,7 @@ const NC = 80; // crackers on a string at most
 const NP = 320; // paper shreds in the air at most
 const NF = 40; // flashes at most
 const NL = 16; // loose crackers at most
+const NK = 48; // sparks at most
 const SW = 32, SH = 64, SN = SW * SH; // the smoke, a cell for two by two LEDs
 const LW = 17, LH = 33; // the light, a lattice point every four LEDs
 const DG1 = 1611930, DG2 = 993651; // the breeze's two waves: a turn in 89 and in 144 seconds
@@ -69,6 +70,7 @@ const A_GAP = [2304, 768, 320]; // ticks from one crack to the next, Q8
 const A_FR = [10, 6, 4]; // a flash's radius, LEDs
 const A_FI = [360, 270, 190]; // and its light
 const A_PAP = [6, 3, 1]; // shreds a crack throws
+const A_SPN = [6, 4, 3]; // sparks a crack throws
 const A_PUF = [20000, 11000, 5000]; // smoke a crack makes
 // Wind
 const A_WB = [0, 0, 60]; // the steady wind, Q8 LEDs a tick, to the right
@@ -209,7 +211,7 @@ for (let i = 0; i <= 4096; i++) OP[i] = tdiv(240 * i, i + 100);
 
 function newState() {
   return {
-    init: 0, acc: 0, rs: 1, tc: 0,
+    init: 0, acc: 0, rs: 1, ks: 1, tc: 0,
     k1: 0, k2: 512, k3: 0, k4: 15,
     nh: 3, g1: 0, g2: 0, pa: 0, wnd: 0,
     HX: new Int32Array(NHK), // where each hook is, LEDs
@@ -231,6 +233,7 @@ function newState() {
     PH: new Int32Array(NP), PR: new Int32Array(NP), PT: new Int32Array(NP).fill(-1), PZ: new Int32Array(NP),
     LX: new Int32Array(NL), LY: new Int32Array(NL), LU: new Int32Array(NL), LV: new Int32Array(NL),
     LS: new Int32Array(NL), LT: new Int32Array(NL), LL: new Int32Array(NL), LF: new Int32Array(NL), LB: new Int32Array(NL),
+    KX: new Int32Array(NK), KY: new Int32Array(NK), KU: new Int32Array(NK), KV: new Int32Array(NK), KL: new Int32Array(NK),
     PA: new Int32Array(W), // paper on the street in each column, Q8 shreds
     SM: new Int32Array(SN), S2: new Int32Array(SN), // the smoke
     LG: new Int32Array(LW * LH), // the light this frame
@@ -248,6 +251,15 @@ function rnd(s) {
   return s.rs;
 }
 const rndi = (s, k) => ((rnd(s) >>> 16) * k) >>> 16;
+// the sparks' own generator, so they take nothing from the night's
+function krnd(s) {
+  let x = s.ks;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  s.ks = x >>> 0;
+  return s.ks;
+}
 
 // the row of a string's top cracker
 const TOPY = EY + 4;
@@ -339,6 +351,21 @@ function bang(s, x, y, v, up) {
     if (up && a < 512) a += 512;
     const sp = 70 + rndi(s, 190);
     addShred(s, x << 8, y << 8, (SIN[(a + 256) & 1023] * sp) >> 14, ((SIN[a] * sp) >> 14) - 24);
+  }
+  // and sparks, out in every direction, gone in a few ticks
+  const ns = at3(A_SPN, v);
+  for (let k = 0; k < ns; k++) {
+    const a = krnd(s) & 1023, sp = 380 + (((krnd(s) >>> 16) * 420) >>> 16);
+    const life = 3 + (((krnd(s) >>> 16) * 3) >>> 16);
+    for (let q = 0; q < NK; q++)
+      if (s.KL[q] <= 0) {
+        s.KX[q] = x << 8;
+        s.KY[q] = y << 8;
+        s.KU[q] = (SIN[(a + 256) & 1023] * sp) >> 14;
+        s.KV[q] = (SIN[a] * sp) >> 14;
+        s.KL[q] = life;
+        break;
+      }
   }
 }
 function loose(s, x, y, len, v) {
@@ -438,6 +465,15 @@ function tick(s) {
       }
     }
   }
+  // sparks fly out, slow and drop
+  for (let q = 0; q < NK; q++)
+    if (s.KL[q] > 0) {
+      s.KX[q] += s.KU[q];
+      s.KY[q] += s.KV[q];
+      s.KU[q] = (s.KU[q] * 200) >> 8;
+      s.KV[q] = ((s.KV[q] * 200) >> 8) + 18;
+      s.KL[q]--;
+    }
   // flashes die fast
   for (let f = 0; f < NF; f++)
     if (s.FI[f] > 0) {
@@ -614,6 +650,8 @@ export function update(dt, input, params) {
     s.rs = (rnd32() | 1) >>> 0;
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
     if (s.rs === 0) s.rs = 1;
+    s.ks = (s.rs ^ 0x6d2b79f5) >>> 0;
+    if (s.ks === 0) s.ks = 1;
     s.g1 = rnd(s);
     s.g2 = rnd(s);
     s.pa = rnd(s);
@@ -862,6 +900,15 @@ export function draw(display, params) {
         FB[o + 2] += FC[e * 3 + 2];
       }
     }
+  }
+  // the sparks: a white head and an orange tail back along the way they came
+  for (let q = 0; q < NK; q++) {
+    if (s.KL[q] <= 0) continue;
+    const k = s.KL[q] > 1 ? 256 : 150;
+    const hx = s.KX[q], hy = s.KY[q], u = s.KU[q], v = s.KV[q];
+    add(s, hx >> 8, hy >> 8, (255 * k) >> 8, (226 * k) >> 8, (140 * k) >> 8);
+    add(s, (hx - (u >> 1)) >> 8, (hy - (v >> 1)) >> 8, (230 * k) >> 8, (130 * k) >> 8, (40 * k) >> 8);
+    add(s, (hx - u) >> 8, (hy - v) >> 8, (130 * k) >> 8, (50 * k) >> 8, (10 * k) >> 8);
   }
   // the fuses burning up the braids, and the punks bringing the light
   for (let j = 0; j < s.nh; j++) {

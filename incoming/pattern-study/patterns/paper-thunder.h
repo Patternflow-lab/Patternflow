@@ -52,6 +52,7 @@ constexpr int32_t NC = 80;       // crackers on a string at most
 constexpr int32_t NP = 320;      // paper shreds in the air at most
 constexpr int32_t NF = 40;       // flashes at most
 constexpr int32_t NL = 16;       // loose crackers at most
+constexpr int32_t NK = 48;       // sparks at most
 constexpr int32_t SW = 32, SH = 64, SN = SW * SH;  // the smoke, a cell for two by two LEDs
 constexpr int32_t LW = 17, LH = 33;                // the light, a lattice point every four LEDs
 constexpr uint32_t DG1 = 1611930u, DG2 = 993651u;  // the breeze's two waves: a turn in 89 and in 144 seconds
@@ -71,6 +72,7 @@ constexpr int32_t A_GAP[3] = {2304, 768, 320};       // ticks from one crack to 
 constexpr int32_t A_FR[3] = {10, 6, 4};              // a flash's radius, LEDs
 constexpr int32_t A_FI[3] = {360, 270, 190};         // and its light
 constexpr int32_t A_PAP[3] = {6, 3, 1};              // shreds a crack throws
+constexpr int32_t A_SPN[3] = {6, 4, 3};              // sparks a crack throws
 constexpr int32_t A_PUF[3] = {20000, 11000, 5000};   // smoke a crack makes
 // Wind
 constexpr int32_t A_WB[3] = {0, 0, 60};     // the steady wind, Q8 LEDs a tick, to the right
@@ -122,6 +124,8 @@ static int32_t PX[NP], PY[NP], PU[NP], PV[NP];
 static int16_t PH[NP], PR[NP], PT[NP], PZ[NP];
 static int32_t LX[NL], LY[NL], LU[NL], LV[NL], LS[NL], LTK[NL], LL[NL], LF[NL], LB[NL];
 static int32_t PA[W];  // paper on the street in each column, Q8 shreds
+static int32_t KX[NK], KY[NK], KU[NK], KV[NK], KL[NK];  // the sparks
+static uint32_t ks = 1;  // and their own generator, so they take nothing from the night's
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t k = PFMath::ifloor(v * 256.0f);
@@ -293,6 +297,14 @@ static inline uint32_t rnd() {
   return rs;
 }
 static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint32_t)k) >> 16); }
+static inline uint32_t krnd() {
+  uint32_t x = ks;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  ks = x;
+  return ks;
+}
 
 void setup() { tables(); }
 
@@ -385,6 +397,22 @@ static void bang(int32_t x, int32_t y, int32_t v, int32_t up) {
     if (up && a < 512) a += 512;
     const int32_t sp = 70 + rndi(190);
     addShred(x * 256, y * 256, (SIN[(a + 256) & 1023] * sp) >> 14, ((SIN[a] * sp) >> 14) - 24);
+  }
+  // and sparks, out in every direction, gone in a few ticks
+  const int32_t ns = at3(A_SPN, v);
+  for (int32_t k = 0; k < ns; k++) {
+    const int32_t a = (int32_t)(krnd() & 1023);
+    const int32_t sp = 380 + (int32_t)(((krnd() >> 16) * 420u) >> 16);
+    const int32_t life = 3 + (int32_t)(((krnd() >> 16) * 3u) >> 16);
+    for (int32_t q = 0; q < NK; q++)
+      if (KL[q] <= 0) {
+        KX[q] = x * 256;
+        KY[q] = y * 256;
+        KU[q] = (SIN[(a + 256) & 1023] * sp) >> 14;
+        KV[q] = (SIN[a] * sp) >> 14;
+        KL[q] = life;
+        break;
+      }
   }
 }
 static void loose(int32_t x, int32_t y, int32_t len, int32_t v) {
@@ -485,6 +513,15 @@ static void tick() {
       }
     }
   }
+  // sparks fly out, slow and drop
+  for (int32_t q = 0; q < NK; q++)
+    if (KL[q] > 0) {
+      KX[q] += KU[q];
+      KY[q] += KV[q];
+      KU[q] = (KU[q] * 200) >> 8;
+      KV[q] = ((KV[q] * 200) >> 8) + 18;
+      KL[q]--;
+    }
   // flashes die fast
   for (int32_t f = 0; f < NF; f++)
     if (FI[f] > 0) {
@@ -666,6 +703,8 @@ void update(float dt, const InputFrame& input) {
     rs = rnd32() | 1u;
     rs ^= rnd32() & 0xffff0000u;
     if (rs == 0) rs = 1;
+    ks = rs ^ 0x6d2b79f5u;
+    if (ks == 0) ks = 1;
     g1 = rnd();
     g2 = rnd();
     pa = rnd();
@@ -948,6 +987,15 @@ void draw() {
         FB[o + 2] += FC[e * 3 + 2];
       }
     }
+  }
+  // the sparks: a white head and an orange tail back along the way they came
+  for (int32_t q = 0; q < NK; q++) {
+    if (KL[q] <= 0) continue;
+    const int32_t k = KL[q] > 1 ? 256 : 150;
+    const int32_t hx = KX[q], hy = KY[q], u = KU[q], v = KV[q];
+    add(hx >> 8, hy >> 8, (255 * k) >> 8, (226 * k) >> 8, (140 * k) >> 8);
+    add((hx - (u >> 1)) >> 8, (hy - (v >> 1)) >> 8, (230 * k) >> 8, (130 * k) >> 8, (40 * k) >> 8);
+    add((hx - u) >> 8, (hy - v) >> 8, (130 * k) >> 8, (50 * k) >> 8, (10 * k) >> 8);
   }
   // the fuses burning up the braids, and the punks bringing the light
   for (int32_t j = 0; j < nh; j++) {
