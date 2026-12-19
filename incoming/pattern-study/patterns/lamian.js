@@ -733,7 +733,7 @@ export function draw(display, params) {
   // the lamp warms and cools slowly, and breathes a little brighter and dimmer
   const lw = SIN[tdiv(s.lt1 * 4096, D1) & 4095] >> 9; // -32..32
   const lb = 232 + (SIN[tdiv(s.lt2 * 4096, D2) & 4095] >> 10); // 216..248
-  const dl = 192 + (SIN[tdiv(s.lt3 * 4096, D3) & 4095] >> 7); // 64..320, of 256
+  const dl = 192 + (SIN[tdiv(s.lt3 * 4096, D3) & 4095] >> 8); // 128..256, of 256
   for (let v = 0; v <= 64; v++) {
     const gl = (v * dl) >> 8, sl = 96 + gl * 2, q = v * 3;
     BGL[q] = 10 + ((gl * (52 + lw)) >> 6);

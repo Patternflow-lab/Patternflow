@@ -744,7 +744,7 @@ void draw() {
   // the lamp warms and cools slowly, and breathes a little brighter and dimmer
   const int32_t lw = SIN[(int32_t)((lt1 * 4096u) / D1) & 4095] >> 9;  // -32..32
   const int32_t lb = 232 + (SIN[(int32_t)((lt2 * 4096u) / D2) & 4095] >> 10);  // 216..248
-  const int32_t dl = 192 + (SIN[(int32_t)((lt3 * 4096u) / D3) & 4095] >> 7);  // 64..320, of 256
+  const int32_t dl = 192 + (SIN[(int32_t)((lt3 * 4096u) / D3) & 4095] >> 8);  // 128..256, of 256
   for (int32_t v = 0; v <= 64; v++) {
     const int32_t gl = (v * dl) >> 8, sl = 96 + gl * 2, q = v * 3;
     BGL[q] = (int16_t)(10 + ((gl * (52 + lw)) >> 6));
