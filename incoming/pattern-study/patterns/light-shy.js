@@ -20,7 +20,8 @@
 // whose grains flee the edge of a fleck and leave wide prints; at 1 a sun plant, whose grains
 // leave only where flecks overlap.
 // Knob 4: Cyclosis. How the cell's contents stream. At -1 still; in the middle the grains creep
-// round the walls; at 1 they stream fast and pile up on one side of the cell like a crescent.
+// round the cell; at 1 the stream runs fast on one side and all but stops on the other, and
+// the grains bunch up where it is slow.
 //
 // The leaf lies on a microscope stage lit from below by the lamp, and above it a canopy lets
 // the sun through in flecks. The lamp shows the cells; the sun moves the grains. A cell whose
@@ -118,7 +119,7 @@ const FRA = [352, 272, 192, 144, 112]; // and their radius, Q4
 const THA = [70, 178, 340]; // the light the grains run from, of 256 for a full fleck
 const RTA = [5, 10, 26]; // and how fast they come back, of 4096 two ticks
 const STA = [0, 40, 260]; // how fast the contents stream, of 65536 a turn a tick
-const BNA = [0, 40, 210]; // how much the stream piles them up, of 256
+const BNA = [0, 40, 250]; // how much the stream piles them up, of 256
 
 function newState() {
   return {
