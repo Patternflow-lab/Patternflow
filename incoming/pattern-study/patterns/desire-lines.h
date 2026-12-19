@@ -9,16 +9,18 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() lays the carpet of leaves once and
-// takes 80 KB from the heap there: the carpet's three colours, the wear, its
-// smoothed copy, the new leaves and the frame's three colours. Every fourth
-// tick the leaves fall on the 32 by 64 cells of the wear's grid; every eighth
-// the wear is smoothed, seven cells each way. A tick steers up to 28 walkers,
-// each with two integer square roots, and each step treads on four cells. The
-// first update() walks the lawn for 6000 ticks before the panel opens, a
-// fraction of a second once. A frame reads the three fields between the
-// grid's cells for every LED, then paints the hedge and the walkers. No libm
-// call runs after setup().
+// Cost. Everything is integer. setup() lays the carpet of leaves and the
+// light's 16 by 16 field once and takes 88 KB from the heap there: the
+// carpet's three colours, the wear, its smoothed copy, the new leaves, the
+// frame's three colours and the light on each LED. Every fourth tick the
+// leaves fall on the 32 by 64 cells of the wear's grid; every eighth the wear
+// is smoothed, seven cells each way. A tick steers up to 28 walkers, each with
+// two integer square roots, and each step treads three places of four cells.
+// The first update() walks the lawn for 6000 ticks before the panel opens, a
+// fraction of a second once. A frame reads the bareness and the yellow once
+// per grid column per row and spreads them over the LEDs between, copies the
+// lit carpet where nobody has walked, relights every LED each eighth tick,
+// then paints the hedge and the walkers. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>

@@ -20,16 +20,18 @@
 // a dark hedge with gaps for gates. Each walker comes in at one gate and heads for another. Its
 // heading is the straight line to its gate plus a pull toward the trodden ground a few steps ahead,
 // across the way it is going; the pull is the slope of the wear smoothed over a few LEDs, as in
-// Helbing's active walker model. Every step kicks some leaves off the ground where the foot falls,
-// so bare earth shows through; falling leaves cover it again at a steady rate. A path is ground walked
-// faster than the leaves come down, and that is the whole of what makes the net. Leaves kicked aside
-// heap at the paths' edges, and the leaves that fall on bare ground are new ones, bright yellow,
-// browning over a minute, so a shortcut no one takes any more stays on the lawn as a yellow line for
-// a while after it has closed.
+// Helbing's active walker model. Every step kicks the leaves off the ground under the walker and
+// a foot's width either side, so bare earth shows through; falling leaves cover it again at a
+// steady rate. A path is ground walked faster than the leaves come down, and that is the whole of
+// what makes the net. The leaves kicked aside lie yellow along the paths' edges, and the leaves that
+// fall on bare ground are new ones, bright yellow, browning over a minute, so a shortcut no one takes
+// any more stays on the lawn as a yellow line for a while after it has closed.
 //
 // Every eighty seconds or so one gate is locked and another opened somewhere else in the hedge, so the
 // net never settles for good: walkers bound for the new gate cut across the leaves, the old paths that
-// led to the locked one go yellow, and the trunks swing round to the new ways.
+// led to the locked one go yellow, and the trunks swing round to the new ways. Now and then a gust
+// lays a drift of new leaves across part of the lawn and half buries the paths under it, and the
+// walkers wear through it again. Over all of it sun and cloud shadow drift slowly down and across.
 //
 // The device twin, desire-lines.h, draws the same frames: every number is an integer, the walkers'
 // headings are normalised with an exact integer square root, the wear lives on a grid of every other
