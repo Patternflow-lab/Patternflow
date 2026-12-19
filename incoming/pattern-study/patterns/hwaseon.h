@@ -89,7 +89,8 @@ static int32_t bc = 0;  // beats so far
 static int32_t AMP[8] = {220, 220, 220, 220, 220, 220, 220, 220};  // how wide each of the last eight opened, of 256
 static int32_t mv = 0, mt = 0, ml = 120, mh = 0, lm = 256;
 static int32_t ld = 0, lr = 1;  // the dancer who leads the opening, and which way round it runs
-static int32_t SX = 0, SY = 0, sj = 0, sp = 0;  // the follow-spot, Q8 LEDs, the dancer it follows and for how long yet
+static int32_t SX = 0, SY = 0, sj = 0, sp = 0;  // the warm follow-spot, Q8 LEDs, the dancer it follows and for how long yet
+static int32_t S2X = 0, S2Y = 0, s2j = 0, s2p = 0;  // and the cold one from the other wing
 static int32_t FX[NF], FY[NF], FD[NF], FH[NF], FR[NF], FC[NF], FT[NF];
 static uint32_t UA[NF], UB[NF], DA[NF], DB[NF];  // each dancer's own sway, and how fast it goes
 
@@ -353,6 +354,19 @@ static void tick() {
   ty = ty < 3072 ? 3072 : ty > 29696 ? 29696 : ty;
   SX += (tx - SX) >> 5;
   SY += (ty - SY) >> 5;
+  // the cold spot does the same on its own time
+  s2p--;
+  if (s2p <= 0) {
+    s2j = rndi(n);
+    s2p = 150 + rndi(270);
+  }
+  const int32_t j2 = s2j < n ? s2j : n - 1;
+  tx = FX[j2] + ((COS(FD[j2]) * FR[j2] * 8) >> 14);
+  ty = FY[j2] + ((SIN[FD[j2]] * FR[j2] * 8) >> 14);
+  tx = tx < 2048 ? 2048 : tx > 14336 ? 14336 : tx;
+  ty = ty < 3072 ? 3072 : ty > 29696 ? 29696 : ty;
+  S2X += (tx - S2X) >> 5;
+  S2Y += (ty - S2Y) >> 5;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -388,6 +402,9 @@ void update(float dt, const InputFrame& input) {
     }
     SX = 32 << 8;
     SY = 66 << 8;
+    S2X = 32 << 8;
+    S2Y = 66 << 8;
+    s2p = 200;
     for (int32_t t = 0; t < PRE; t++) tick();
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -501,7 +518,7 @@ void draw() {
   int32_t LC[3];
   for (int32_t c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
   // the stage: a dim pool round the troupe and the follow-spot's disc on the floor
-  const int32_t sx = SX >> 4, sy = SY >> 4;
+  const int32_t sx = SX >> 4, sy = SY >> 4, s2x = S2X >> 4, s2y = S2Y >> 4;
   for (int32_t y = 0; y < H; y++) {
     const int32_t dy = y * 16 - sy, dy2 = dy * dy;
     for (int32_t x = 0; x < W; x++) {
@@ -509,20 +526,28 @@ void draw() {
       const int32_t dx = x * 16 - sx;
       const int32_t q = ((dx * dx + dy2) * KS) >> 16;
       const int32_t s = q < 256 ? SPT[q] : 0;
+      const int32_t ex = x * 16 - s2x, ey = y * 16 - s2y;  // the cold spot's disc is blue whatever the wash
+      const int32_t q2 = ((ex * ex + ey * ey) * KS) >> 16;
+      const int32_t s2 = q2 < 256 ? SPT[q2] : 0;
       int32_t* P = FB + p * 3;
-      P[0] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((s * LC[0]) >> 8) * SPC[0]) >> 8);
-      P[1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((s * LC[1]) >> 8) * SPC[1]) >> 8);
-      P[2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((s * LC[2]) >> 8) * SPC[2]) >> 8);
+      P[0] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((s * LC[0]) >> 8) * SPC[0]) >> 8) + ((s2 * 14) >> 8);
+      P[1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((s * LC[1]) >> 8) * SPC[1]) >> 8) + ((s2 * 22) >> 8);
+      P[2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((s * LC[2]) >> 8) * SPC[2]) >> 8) + ((s2 * 44) >> 8);
     }
   }
-  // a fan in the spot shines, one outside it is lit by the wash alone
+  // a fan in the warm spot shines, one in the cold spot goes blue, one outside both is lit by the wash alone
   int32_t LF[3];
   for (int32_t i = 0; i < nf; i++) {
     const int32_t cx = (FX[i] >> 4) + ((COS(FD[i]) * FR[i]) >> 15), cy = (FY[i] >> 4) + ((SIN[FD[i]] * FR[i]) >> 15);
     const int32_t dx = cx - sx, dy = cy - sy;
     const int32_t q = ((dx * dx + dy * dy) * KS) >> 16;
     const int32_t l = 184 + (((q < 256 ? SPT[q] : 0) * 72) >> 8);
-    for (int32_t c = 0; c < 3; c++) LF[c] = (LC[c] * l) >> 8;
+    const int32_t ex = cx - s2x, ey = cy - s2y;
+    const int32_t q2 = ((ex * ex + ey * ey) * KS) >> 16;
+    const int32_t l2 = q2 < 256 ? SPT[q2] : 0;
+    LF[0] = (LC[0] * (l + ((l2 * 20) >> 8))) >> 8;
+    LF[1] = (LC[1] * (l + ((l2 * 40) >> 8))) >> 8;
+    LF[2] = (LC[2] * (l + ((l2 * 72) >> 8))) >> 8;
     fan(i, LF);
   }
   for (int y = 0; y < H; y++)

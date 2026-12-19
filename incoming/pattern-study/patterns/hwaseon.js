@@ -161,7 +161,8 @@ function newState() {
     bc: 0, AMP: new Int32Array(8).fill(220), // beats so far, and how wide each of the last eight opened, of 256
     mv: 0, mt: 0, ml: 120, mh: 0, lm: 256,
     ld: 0, lr: 1, // the dancer who leads the opening, and which way round it runs
-    SX: 0, SY: 0, sj: 0, sp: 0, // the follow-spot, Q8 LEDs, the dancer it follows and for how long yet
+    SX: 0, SY: 0, sj: 0, sp: 0, // the warm follow-spot, Q8 LEDs, the dancer it follows and for how long yet
+    S2X: 0, S2Y: 0, s2j: 0, s2p: 0, // and the cold one from the other wing
     FX: new Int32Array(NF), FY: new Int32Array(NF), // the rivets, Q8 LEDs
     FD: new Int32Array(NF), // where a fan points, 4096 to the turn
     FH: new Int32Array(NF), // half its spread
@@ -334,6 +335,19 @@ function tick(s) {
   ty = ty < 3072 ? 3072 : ty > 29696 ? 29696 : ty;
   s.SX += (tx - s.SX) >> 5;
   s.SY += (ty - s.SY) >> 5;
+  // the cold spot does the same on its own time
+  s.s2p--;
+  if (s.s2p <= 0) {
+    s.s2j = rndi(s, n);
+    s.s2p = 150 + rndi(s, 270);
+  }
+  const j2 = s.s2j < n ? s.s2j : n - 1;
+  tx = s.FX[j2] + ((COS(s.FD[j2]) * s.FR[j2] * 8) >> 14);
+  ty = s.FY[j2] + ((SIN[s.FD[j2]] * s.FR[j2] * 8) >> 14);
+  tx = tx < 2048 ? 2048 : tx > 14336 ? 14336 : tx;
+  ty = ty < 3072 ? 3072 : ty > 29696 ? 29696 : ty;
+  s.S2X += (tx - s.S2X) >> 5;
+  s.S2Y += (ty - s.S2Y) >> 5;
 }
 
 export function update(dt, input, params) {
@@ -371,6 +385,9 @@ export function update(dt, input, params) {
     }
     s.SX = 32 << 8;
     s.SY = 66 << 8;
+    s.S2X = 32 << 8;
+    s.S2Y = 66 << 8;
+    s.s2p = 200;
     for (let t = 0; t < PRE; t++) tick(s);
   }
   let us = Math.round(dt * 1e6);
@@ -480,7 +497,7 @@ export function draw(display, params) {
   const LC = [0, 0, 0];
   for (let c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
   // the stage: a dim pool round the troupe and the follow-spot's disc on the floor
-  const sx = s.SX >> 4, sy = s.SY >> 4;
+  const sx = s.SX >> 4, sy = s.SY >> 4, s2x = s.S2X >> 4, s2y = s.S2Y >> 4;
   for (let y = 0; y < H; y++) {
     const dy = y * 16 - sy, dy2 = dy * dy;
     for (let x = 0; x < W; x++) {
@@ -488,19 +505,27 @@ export function draw(display, params) {
       const dx = x * 16 - sx;
       const q = ((dx * dx + dy2) * KS) >> 16;
       const sp = q < 256 ? SPT[q] : 0;
-      FB[o] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((sp * LC[0]) >> 8) * SPC[0]) >> 8);
-      FB[o + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((sp * LC[1]) >> 8) * SPC[1]) >> 8);
-      FB[o + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((sp * LC[2]) >> 8) * SPC[2]) >> 8);
+      const ex = x * 16 - s2x, ey = y * 16 - s2y; // the cold spot's disc is blue whatever the wash
+      const q2 = ((ex * ex + ey * ey) * KS) >> 16;
+      const sp2 = q2 < 256 ? SPT[q2] : 0;
+      FB[o] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8) + ((((sp * LC[0]) >> 8) * SPC[0]) >> 8) + ((sp2 * 14) >> 8);
+      FB[o + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8) + ((((sp * LC[1]) >> 8) * SPC[1]) >> 8) + ((sp2 * 22) >> 8);
+      FB[o + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8) + ((((sp * LC[2]) >> 8) * SPC[2]) >> 8) + ((sp2 * 44) >> 8);
     }
   }
-  // a fan in the spot shines, one outside it is lit by the wash alone
+  // a fan in the warm spot shines, one in the cold spot goes blue, one outside both is lit by the wash alone
   const LF = [0, 0, 0];
   for (let i = 0; i < s.n; i++) {
     const cx = (s.FX[i] >> 4) + ((COS(s.FD[i]) * s.FR[i]) >> 15), cy = (s.FY[i] >> 4) + ((SIN[s.FD[i]] * s.FR[i]) >> 15);
     const dx = cx - sx, dy = cy - sy;
     const q = ((dx * dx + dy * dy) * KS) >> 16;
     const l = 184 + (((q < 256 ? SPT[q] : 0) * 72) >> 8);
-    for (let c = 0; c < 3; c++) LF[c] = (LC[c] * l) >> 8;
+    const ex = cx - s2x, ey = cy - s2y;
+    const q2 = ((ex * ex + ey * ey) * KS) >> 16;
+    const l2 = q2 < 256 ? SPT[q2] : 0;
+    LF[0] = (LC[0] * (l + ((l2 * 20) >> 8))) >> 8;
+    LF[1] = (LC[1] * (l + ((l2 * 40) >> 8))) >> 8;
+    LF[2] = (LC[2] * (l + ((l2 * 72) >> 8))) >> 8;
     fan(s, i, LF);
   }
   for (let y = 0; y < H; y++)
