@@ -144,7 +144,9 @@ function newState() {
     GX: new Int32Array(NCM * NGM), GY: new Int32Array(NCM * NGM), // where, Q4
     // the flecks
     FBX: new Int32Array(NFM), FBY: new Int32Array(NFM), // where each lies at rest, Q4
-    FTX: new Int32Array(NFM), FTY: new Int32Array(NFM), // where a shifted branch is taking it
+    FTX: new Int32Array(NFM), FTY: new Int32Array(NFM), // where it is going: the gap's light as the sun and the canopy carry it, Q4
+    FVX: new Int32Array(NFM), FVY: new Int32Array(NFM), // and how fast, Q16 of Q4 a tick
+    FSX: new Int32Array(NFM), FSY: new Int32Array(NFM), // with what is left over below a sixteenth of an LED
     FAX: new Int32Array(NFM), FAY: new Int32Array(NFM), // how far it drifts, Q4
     FPX: new Uint32Array(NFM), FPY: new Uint32Array(NFM), FPQ: new Uint32Array(NFM), // the drift's and the tremble's phases
     FWX: new Int32Array(NFM), FWY: new Int32Array(NFM), FWQ: new Int32Array(NFM), // and their steps a tick
@@ -359,7 +361,7 @@ function lightAt(s, px, py, nl) {
 
 function newCloud(s) {
   s.cwait = 3000 + rndi(s, 4800);
-  s.cdur = 540 + rndi(s, 960);
+  s.cdur = 300 + rndi(s, 600);
 }
 
 function tick(s) {
@@ -375,7 +377,7 @@ function tick(s) {
   } else newCloud(s);
   if (s.cloud < 0) s.cloud = 0;
   if (s.cloud > 256) s.cloud = 256;
-  s.sun = 256 - ((s.cloud * 226) >> 8);
+  s.sun = 256 - ((s.cloud * 170) >> 8);
   s.sw1 = (s.sw1 + 3047000) >>> 0; // 47 s
   s.sw2 = (s.sw2 + 1724000) >>> 0; // 83 s
   s.trem = 96 + ((SIN[s.sw1 >>> 20] + SIN[s.sw2 >>> 20] + 32768) >> 8);
@@ -387,6 +389,29 @@ function tick(s) {
     s.FTY[f] = 96 + rndi(s, H * 16 - 192);
   }
   for (let f = 0; f < NFM; f++) {
+    // each gap's light wanders over the leaf, turning back at its edges
+    s.FVX[f] += rndi(s, 2675) - 1337 - (s.FVX[f] >> 10);
+    s.FVY[f] += rndi(s, 2675) - 1337 - (s.FVY[f] >> 10);
+    s.FSX[f] += s.FVX[f];
+    s.FSY[f] += s.FVY[f];
+    s.FTX[f] += s.FSX[f] >> 16;
+    s.FTY[f] += s.FSY[f] >> 16;
+    s.FSX[f] &= 65535;
+    s.FSY[f] &= 65535;
+    if (s.FTX[f] < 64) {
+      s.FTX[f] = 64;
+      if (s.FVX[f] < 0) s.FVX[f] = -s.FVX[f];
+    } else if (s.FTX[f] > W * 16 - 64) {
+      s.FTX[f] = W * 16 - 64;
+      if (s.FVX[f] > 0) s.FVX[f] = -s.FVX[f];
+    }
+    if (s.FTY[f] < 96) {
+      s.FTY[f] = 96;
+      if (s.FVY[f] < 0) s.FVY[f] = -s.FVY[f];
+    } else if (s.FTY[f] > H * 16 - 96) {
+      s.FTY[f] = H * 16 - 96;
+      if (s.FVY[f] > 0) s.FVY[f] = -s.FVY[f];
+    }
     s.FBX[f] += (s.FTX[f] - s.FBX[f]) >> 5;
     s.FBY[f] += (s.FTY[f] - s.FBY[f]) >> 5;
     s.FPX[f] = (s.FPX[f] + s.FWX[f]) >>> 0;
@@ -462,6 +487,8 @@ export function update(dt, input, params) {
     for (let f = 0; f < NFM; f++) {
       s.FBX[f] = s.FTX[f] = 64 + rndi(s, W * 16 - 128);
       s.FBY[f] = s.FTY[f] = 96 + rndi(s, H * 16 - 192);
+      s.FVX[f] = rndi(s, 32769) - 16384;
+      s.FVY[f] = rndi(s, 32769) - 16384;
       s.FAX[f] = 48 + rndi(s, 120);
       s.FAY[f] = 80 + rndi(s, 200);
       s.FPX[f] = rnd(s);

@@ -112,7 +112,10 @@ static int32_t rp = 0, full = 0;
 static int32_t CR[NCM];  // how far its farthest wall is, Q4
 static int32_t CF[NFM];  // the flecks that reach a cell
 // the flecks
-static int32_t FBX[NFM], FBY[NFM], FTX[NFM], FTY[NFM], FAX[NFM], FAY[NFM];
+static int32_t FBX[NFM], FBY[NFM], FAX[NFM], FAY[NFM];
+static int32_t FTX[NFM], FTY[NFM];  // where it is going: the gap's light as the sun and the canopy carry it, Q4
+static int32_t FVX[NFM], FVY[NFM];  // and how fast, Q16 of Q4 a tick
+static int32_t FSX[NFM], FSY[NFM];  // with what is left over below a sixteenth of an LED
 static uint32_t FPX[NFM], FPY[NFM], FPQ[NFM];
 static int32_t FWX[NFM], FWY[NFM], FWQ[NFM], FSC[NFM], FI[NFM], FX[NFM], FY[NFM], FR[NFM], FIR[NFM];
 static int32_t nf = 4, fr = 192;
@@ -396,7 +399,7 @@ static int32_t lightAt(int32_t px, int32_t py, int32_t nl) {
 
 static void newCloud() {
   cwait = 3000 + rndi(4800);
-  cdur = 540 + rndi(960);
+  cdur = 300 + rndi(600);
 }
 
 static void tick() {
@@ -412,7 +415,7 @@ static void tick() {
   } else newCloud();
   if (cloud < 0) cloud = 0;
   if (cloud > 256) cloud = 256;
-  sun = 256 - ((cloud * 226) >> 8);
+  sun = 256 - ((cloud * 170) >> 8);
   sw1 += 3047000u;  // 47 s
   sw2 += 1724000u;  // 83 s
   trem = 96 + ((SIN[sw1 >> 20] + SIN[sw2 >> 20] + 32768) >> 8);
@@ -424,6 +427,29 @@ static void tick() {
     FTY[f] = 96 + rndi(H * 16 - 192);
   }
   for (int32_t f = 0; f < NFM; f++) {
+    // each gap's light wanders over the leaf, turning back at its edges
+    FVX[f] += rndi(2675) - 1337 - (FVX[f] >> 10);
+    FVY[f] += rndi(2675) - 1337 - (FVY[f] >> 10);
+    FSX[f] += FVX[f];
+    FSY[f] += FVY[f];
+    FTX[f] += FSX[f] >> 16;
+    FTY[f] += FSY[f] >> 16;
+    FSX[f] &= 65535;
+    FSY[f] &= 65535;
+    if (FTX[f] < 64) {
+      FTX[f] = 64;
+      if (FVX[f] < 0) FVX[f] = -FVX[f];
+    } else if (FTX[f] > W * 16 - 64) {
+      FTX[f] = W * 16 - 64;
+      if (FVX[f] > 0) FVX[f] = -FVX[f];
+    }
+    if (FTY[f] < 96) {
+      FTY[f] = 96;
+      if (FVY[f] < 0) FVY[f] = -FVY[f];
+    } else if (FTY[f] > H * 16 - 96) {
+      FTY[f] = H * 16 - 96;
+      if (FVY[f] > 0) FVY[f] = -FVY[f];
+    }
     FBX[f] += (FTX[f] - FBX[f]) >> 5;
     FBY[f] += (FTY[f] - FBY[f]) >> 5;
     FPX[f] += (uint32_t)FWX[f];
@@ -497,6 +523,8 @@ void update(float dt, const InputFrame& input) {
     for (int32_t f = 0; f < NFM; f++) {
       FBX[f] = FTX[f] = 64 + rndi(W * 16 - 128);
       FBY[f] = FTY[f] = 96 + rndi(H * 16 - 192);
+      FVX[f] = rndi(32769) - 16384;
+      FVY[f] = rndi(32769) - 16384;
       FAX[f] = 48 + rndi(120);
       FAY[f] = 80 + rndi(200);
       FPX[f] = rnd();
