@@ -55,7 +55,7 @@ constexpr uint32_t D6 = 911900u, D7 = 505800u;  // the troupe crossing the stage
 
 static const int32_t MLEN[5] = {0, 240, 120, 0, 0};  // a figure's length in ticks
 static const int32_t A_LAG[3] = {0, 340, 2048};      // Ripple: a fan's lag behind its neighbour, of 4096 to the beat
-static const int32_t A_HMX[3] = {420, 1060, 1900};   // Spread: half a fan's widest spread, of 4096 to the turn
+static const int32_t A_HMX[3] = {420, 1060, 1700};   // Spread: half a fan's widest spread, of 4096 to the turn
 static const int32_t STK[3] = {112, 64, 38};          // the bamboo sticks
 static const int32_t GRD[3] = {158, 40, 34};          // the lacquered guard sticks
 static const int32_t FTH[3] = {255, 230, 238};        // the feathers
@@ -443,9 +443,9 @@ static void fan(int32_t i, const int32_t* LC) {
   const int32_t inv = 16777216 / he;
   const int32_t rin = (R * 112) >> 8;
   const int32_t rinv = 16777216 / (R - rin);
-  // the pleats lean less as the fan opens: their tilt's cosine and sine, of 256
+  // the pleats lean less as the fan opens, but never lie quite flat: their tilt's cosine and sine, of 256
   int32_t cb = FH[i] * 256 / HFLAT;
-  if (cb > 256) cb = 256;
+  if (cb > 230) cb = 230;
   const int32_t sb = isqrt(65536 - cb * cb);
   const int32_t front = (cb * LZ) >> 8, slant = (sb * LXY) >> 8;
   const int32_t tr = FT[i];

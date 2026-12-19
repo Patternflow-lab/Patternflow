@@ -245,7 +245,7 @@ function tick(s) {
     sw = mt < 8 ? mt * 32 : mt > ml - 30 ? tdiv((ml - mt) * 256, 30) : 256;
   }
   const lag = (at3([0, 340, 2048], s.k3) * s.lm) >> 8;
-  const hmax = at3([420, 1060, 1900], s.k4);
+  const hmax = at3([420, 1060, 1700], s.k4);
   const beat = s.th >>> 20;
   // the three figures, and where the knob holds the troupe between them
   const m = s.k1 < 0 ? s.k1 + 256 : s.k1;
@@ -424,9 +424,9 @@ function fan(s, i, LC) {
   const inv = tdiv(16777216, he);
   const rin = (R * 112) >> 8;
   const rinv = tdiv(16777216, R - rin);
-  // the pleats lean less as the fan opens: their tilt's cosine and sine, of 256
+  // the pleats lean less as the fan opens, but never lie quite flat: their tilt's cosine and sine, of 256
   let cb = tdiv(s.FH[i] * 256, HFLAT);
-  if (cb > 256) cb = 256;
+  if (cb > 230) cb = 230;
   const sb = isqrt(65536 - cb * cb);
   const front = (cb * LZ) >> 8, slant = (sb * LXY) >> 8;
   const tr = s.FT[i];
