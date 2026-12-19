@@ -119,6 +119,8 @@ static int32_t ns = 0, fstep = 0, ly0 = 0, ly1 = 0;
 static int32_t VR[H], DUX[H], U0[H];
 static int32_t RB[GH];  // how many cells burn in each row of the grid
 static int32_t RD0[GH], RD1[GH];  // the cells in each row that changed since the last frame
+static int32_t wv = 0, roll = 0;  // how far the wind has carried the clouds, Q8 m, and the rows laid again in turn
+static int32_t MR[H];             // the moon on each row through the clouds
 static int32_t gbok = 0;  // whether the field has been drawn at all
 static int32_t PX[2];
 
@@ -488,6 +490,7 @@ static void fire() {
 
 static void tick() {
   tc++;
+  wv += 4;
   const int32_t beta = at3(BTA, k4), ysp = at3(YSA, k4);
   const int32_t sb = SIN[beta & 4095], cb = COS(beta);
   const int32_t dpa = at3(DPA, k1), dra = at3(DRA, k1), kpa = at3(KPA, k1);
@@ -498,7 +501,7 @@ static void tick() {
       KU[i] += clampi(dxu, -14, 14);
       KV[i] += clampi(dxv, -14, 14);
     } else if (--KW[i] <= 0) {
-      if (rndi(4) == 0) KBV[i] = bandV(rndi(256));
+      if (rndi(4) == 0) KBV[i] = bandV(i == 0 ? rndi(64) : rndi(256));
       const int32_t v = KBV[i];
       const int32_t lim = lateral(v);
       KTU[i] = lim > 0 ? (rndi(4097) - 2048) * lim / 2048 : 0;
@@ -523,7 +526,7 @@ static void tick() {
     om -= (((KG[i] * sp) >> 14) * cb) >> 14;
     OM[i] = om;
     PH[i] = (ph + (om >> 8)) & 65535;
-    const int32_t teq = 700 + w * 4 > 4095 ? 4095 : 700 + w * 4;
+    const int32_t teq = 1200 + w * 4 > 4095 ? 4095 : 1200 + w * 4;
     T[i] += teq > T[i] ? (teq - T[i]) >> 7 : -((T[i] - teq) >> 8);
     const int32_t yaw = (KY[i] * ysp) >> 8;
     const int32_t sy = SIN[yaw & 4095], cy = COS(yaw);
@@ -705,6 +708,25 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// the moon through the clouds on the ground v out (Q8 m), of 256
+static int32_t shadeAt(int32_t v) {
+  const int32_t cv = v + wv;
+  int32_t sum = 0;
+  for (int32_t o = 0; o < 2; o++) {
+    const int32_t L = o == 0 ? 5120 : 2048;
+    const int32_t iv = cv / L;
+    int32_t f = (cv - iv * L) * 256 / L;
+    f = (f * f * (768 - 2 * f)) >> 16;
+    const int32_t a = hsh(iv, 0, 41 + o), b = hsh(iv + 1, 0, 41 + o);
+    const int32_t val = a + (((b - a) * f) >> 8);
+    sum += o == 0 ? val : val >> 1;
+  }
+  const int32_t d = clampi((sum + 10) * 3, 0, 256);
+  int32_t fade = v > 10240 ? 256 - (v - 10240) * 256 / 15360 : 256;
+  if (fade < 0) fade = 0;
+  return 256 - ((((d * 170) >> 8) * fade) >> 8);
+}
+
 // a can's light on the ground round (u, v), h up, Q8 m, of weight w (of 256)
 static void light(int32_t u, int32_t h, int32_t v, int32_t w) {
   if (w <= 0) return;
@@ -808,8 +830,9 @@ void draw() {
     const int32_t cj = gv >> 7, fy = (gv & 127) << 1;
     const int32_t dux = DUX[y], gu0 = U0[y] - GU0 - 64;
     int32_t xa = 0, xb = W - 1;
-    bool redo = !gbok;
-    if (!redo && inRow) {
+    bool redo = !gbok || (y - HZ - 1) % 15 == roll;
+    if (redo) MR[y] = shadeAt(v);
+    else if (inRow) {
       const int32_t d0 = RD0[cj] < RD0[cj + 1] ? RD0[cj] : RD0[cj + 1], d1 = RD1[cj] > RD1[cj + 1] ? RD1[cj] : RD1[cj + 1];
       if (d0 <= d1) {
         redo = true;
@@ -821,9 +844,10 @@ void draw() {
     }
     if (redo) {
       int32_t gu = gu0 + xa * dux;
+      const int32_t mo = MR[y];
       for (int32_t x = xa; x <= xb; x++, gu += dux) {
         const int32_t p = y * W + x, o = p * 3;
-        int32_t r = BASE[o], g = BASE[o + 1], b = BASE[o + 2];
+        int32_t r = (BASE[o] * mo) >> 8, g = (BASE[o + 1] * mo) >> 8, b = (BASE[o + 2] * mo) >> 8;
         int32_t alb = ALB[p];
         if (inRow && gu >= 0 && gu < (GW - 1) * 128) {
           const int32_t c = cj * GW + (gu >> 7);
@@ -878,6 +902,7 @@ void draw() {
     RD1[j] = -1;
   }
   gbok = 1;
+  roll = roll + 1 >= 15 ? 0 : roll + 1;
   // the children
   for (int32_t i = 0; i < nk; i++) {
     const int32_t v8 = KV[i] >> 4;

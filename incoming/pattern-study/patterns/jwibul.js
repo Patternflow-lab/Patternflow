@@ -198,6 +198,8 @@ function newState() {
     RB: new Int32Array(GH), // how many cells burn in each row
     RD0: new Int32Array(GH).fill(GW), RD1: new Int32Array(GH).fill(-1), gbok: 0, // the cells in each row that changed since the last frame, and whether the field has been drawn at all
     fstep: 0,
+    wv: 0, roll: 0, // how far the wind has carried the clouds, Q8 m, and the rows the frame lays again in turn
+    MR: new Int32Array(H), // the moon on each row through the clouds, of 256
     // the picture
     VR: new Int32Array(H), DUX: new Int32Array(H), U0: new Int32Array(H), // each row's distance, Q8 m, and across
     BASE: new Uint8Array(N * 3), ALB: new Uint8Array(N), // each LED under the moon alone, and how much it gives back
@@ -396,6 +398,7 @@ function addSpark(s, u, h, v, vu, vh, vv, t) {
 
 function tick(s) {
   s.tc++;
+  s.wv += 4; // cloud shadows drift in towards the bank at about two metres a second
   const beta = at3(BTA, s.k4), ysp = at3(YSA, s.k4);
   const sb = SIN[beta & 4095], cb = COS(beta);
   const dpa = at3(DPA, s.k1), dra = at3(DRA, s.k1), kpa = at3(KPA, s.k1);
@@ -407,7 +410,7 @@ function tick(s) {
       s.KU[i] += clamp(dxu, -14, 14);
       s.KV[i] += clamp(dxv, -14, 14);
     } else if (--s.KW[i] <= 0) {
-      if (rndi(s, 4) === 0) s.KBV[i] = bandV(rndi(s, 256));
+      if (rndi(s, 4) === 0) s.KBV[i] = bandV(i === 0 ? rndi(s, 64) : rndi(s, 256)); // the first child keeps near the bank
       const v = s.KBV[i];
       const lim = lateral(v);
       s.KTU[i] = lim > 0 ? tdiv((rndi(s, 4097) - 2048) * lim, 2048) : 0;
@@ -435,7 +438,7 @@ function tick(s) {
     s.OM[i] = om;
     s.PH[i] = (ph + (om >> 8)) & 65535;
     // the coals: air through the holes heats them, and they cool slowly
-    const teq = 700 + w * 4 > 4095 ? 4095 : 700 + w * 4;
+    const teq = 1200 + w * 4 > 4095 ? 4095 : 1200 + w * 4; // a hanging can still glows red
     s.T[i] += teq > s.T[i] ? (teq - s.T[i]) >> 7 : -((s.T[i] - teq) >> 8);
     // where the can is: the circle's plane is upright and turned by the child's yaw, then tipped
     const yaw = (s.KY[i] * ysp) >> 8;
@@ -697,6 +700,26 @@ export function update(dt, input, params) {
 
 const WARM = [255, 128, 44]; // the coals' light on the straw
 
+// the moon through the clouds on the ground v out (Q8 m), of 256: the shadows of clouds 8 to 20 m across
+function shadeAt(s, v) {
+  const cv = v + s.wv;
+  let sum = 0;
+  for (let o = 0; o < 2; o++) {
+    const L = o === 0 ? 5120 : 2048;
+    const iv = tdiv(cv, L);
+    let f = tdiv((cv - iv * L) * 256, L);
+    f = (f * f * (768 - 2 * f)) >> 16;
+    const a = hsh(iv, 0, 41 + o), b = hsh(iv + 1, 0, 41 + o);
+    const val = a + (((b - a) * f) >> 8);
+    sum += o === 0 ? val : val >> 1;
+  }
+  const d = clamp((sum + 10) * 3, 0, 256);
+  // far out the haze evens them away
+  let fade = v > 10240 ? 256 - tdiv((v - 10240) * 256, 15360) : 256;
+  if (fade < 0) fade = 0;
+  return 256 - ((((d * 170) >> 8) * fade) >> 8);
+}
+
 // a can's light on the ground round (u, v), h up, Q8 m, of weight w (of 256)
 function light(s, u, h, v, w) {
   if (w <= 0) return;
@@ -799,8 +822,9 @@ export function draw(display, params) {
     const inRow = gv >= 0 && gv < (GH - 1) * 128;
     const cj = gv >> 7, fy = (gv & 127) << 1;
     const dux = s.DUX[y], gu0 = s.U0[y] - GU0 - 64;
-    let xa = 0, xb = W - 1, redo = !s.gbok;
-    if (!redo && inRow) {
+    let xa = 0, xb = W - 1, redo = !s.gbok || (y - HZ - 1) % 15 === s.roll;
+    if (redo) s.MR[y] = shadeAt(s, v);
+    else if (inRow) {
       // only the LEDs over cells that changed
       const d0 = Math.min(RD0[cj], RD0[cj + 1]), d1 = Math.max(RD1[cj], RD1[cj + 1]);
       if (d0 <= d1) {
@@ -812,9 +836,10 @@ export function draw(display, params) {
     if (redo) {
       // the row as the moon and the fire leave it, kept until the field changes under it
       let gu = gu0 + xa * dux;
+      const mo = s.MR[y];
       for (let x = xa; x <= xb; x++, gu += dux) {
         const p = y * W + x, o = p * 3;
-        let r = BASE[o], g = BASE[o + 1], b = BASE[o + 2];
+        let r = (BASE[o] * mo) >> 8, g = (BASE[o + 1] * mo) >> 8, b = (BASE[o + 2] * mo) >> 8;
         let alb = s.ALB[p];
         if (inRow && gu >= 0 && gu < (GW - 1) * 128) {
           const c = cj * GW + (gu >> 7);
@@ -871,6 +896,7 @@ export function draw(display, params) {
   RD0.fill(GW);
   RD1.fill(-1);
   s.gbok = 1;
+  s.roll = s.roll + 1 >= 15 ? 0 : s.roll + 1;
   // the children, dark against the field and lit by their own cans
   for (let i = 0; i < s.nk; i++) {
     const v8 = s.KV[i] >> 4;
