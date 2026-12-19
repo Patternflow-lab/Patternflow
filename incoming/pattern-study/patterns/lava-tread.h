@@ -10,17 +10,17 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds the tables (a Bhaskara sine,
-// the lava's colour by heat, the ground's grain) and takes 72 KB from the
-// heap in six pieces: the steam's wisps, the rubble's cracks and its cells,
-// the nearest outline to every LED and how far it is, the frame and the
-// steam over it. The statics come to about 21 KB. The flow runs at 30 ticks
-// a second. A tick moves every block of each lobe's tread and every piece of
-// clinker, raindrop and puff of steam. Turning Lobes lays the lobes out
+// the lava's colour by heat, the ground's grain) and takes 60 KB from the
+// heap in six pieces: the wisps, the rubble's cracks and its cells, the
+// nearest outline to every LED and how far it is, and the frame. The statics
+// come to about 27.5 KB, the steam's field of 18 by 34 cells among them. The
+// flow runs at 30 ticks a second. A tick moves every block of each lobe's
+// tread, every piece of clinker and every raindrop, and lifts the steam. Turning Lobes lays the lobes out
 // again: the outline LEDs are placed along their outline by the nearest
 // corner-to-corner segment, and two sweeps over the panel find the nearest
 // outline LED to every other LED, which the frame then reads. A frame marks
 // each outline's blocks, shades every LED once, draws the clinker, adds the
-// steam within each puff's square and the rain. The first update() runs the
+// steam on the rows that hold any and the rain. The first update() runs the
 // flow for 900 ticks before the panel opens. No libm call runs after setup().
 
 #pragma once

@@ -11,16 +11,17 @@
 // @matrix 64x128
 // @knobs Clinker=-1..1, Lobes=0..4, Flux=-1..1, Rain=-1..1
 //
-// Knob 1: Clinker. What the crust breaks into. At -1 it is pāhoehoe: a thin glassy skin in long plates with hair-thin glowing seams, and almost nothing falls off the nose; in the middle it is ʻaʻā, a rubble of blocks three to six LEDs long that stand proud of the surface and tumble down the front; at 1 it is block lava, slabs up to a dozen LEDs long with deep glowing chasms between them.
+// Knob 1: Clinker. What the crust breaks into. At -1 it is pāhoehoe: a thin glassy skin wrinkled into ropes that bow the way it runs, in long plates with hair-thin glowing seams, and almost nothing falls off the nose; in the middle it is ʻaʻā, a rubble of blocks three to six LEDs long that stand proud of the surface and tumble down the front; at 1 it is block lava, slabs up to a dozen LEDs long with deep glowing chasms between them.
 // Knob 2: Lobes. How many lobes of the flow are stacked in steps down the slope, from one tall front to five shallow ones, each riding on the one below and set back from its nose.
 // Knob 3: Flux. How fast the lava comes. At -1 the flow has nearly stalled, the core is a dull red and the crust thick; in the middle the tread runs at two or three LEDs a second; at 1 it surges at six, the core shows yellow, the crust gapes wide on the nose and blocks pour off it.
 // Knob 4: Rain. At -1 a dry night with a little fume over the hot rock; in the middle a drizzle whose drops hiss into steam where they land on the lava; at 1 a downpour, the drops lit orange as they fall past the front and steam pouring off every step.
 //
 // The flow is seen from the side at night, its noses held still on the panel while the ground
-// slides back under the lowest one. Each lobe is cut away to show the core: a dark red flank with
-// flow lines that run forward near the top and back near the base, because the core of a lobe
-// shears between its top, which travels at twice the speed of the front, and its foot, which
-// stands still on the ground. Round the outline of every lobe runs the tread: blocks of crust that
+// slides back under the lowest one. Each lobe is cut away to show the core: a flank of dark
+// rubble in layers that slide forward near the top and back near the base, because the core of a
+// lobe shears between its top, which travels at twice the speed of the front, and its foot, which
+// stands still on the ground. Near the nose every gap in the rubble glows; toward the back most
+// have gone dark. Round the outline of every lobe runs the tread: blocks of crust that
 // ride along the top toward the nose, pull apart as the nose stretches them, and go round under the
 // lobe at its foot. Between the blocks the core glows through. Where a block reaches the tip of the
 // nose it usually tips off and tumbles down the front, bounces, lands on the step below and rides
@@ -28,9 +29,11 @@
 // it. Every minute or two a lobe breaks out: its nose sheds all its crust at once and glows nearly
 // white, then skins over again as new crust comes round. The flux surges on two slow swings.
 //
-// Rain falls past the front, lit orange near the lava and gone into the dark above, and where a
-// drop lands on the lava a puff of steam goes up, glowing from below near the rock and grey higher
-// up. Wet ground in front of the flow holds puddles that reflect the glow.
+// Steam hangs over the flow in a coarse field that rises and drifts with the wind, frayed by
+// wisps, glowing from below near the rock and grey higher up. The hot rock fumes into it even on
+// a dry night, and rain feeds it: a drop that lands on the lava hisses, the more the hotter the
+// rock. Rain falls past the front, lit orange near the lava and gone into the dark above. Wet
+// ground in front of the flow holds puddles that reflect the glow.
 //
 // The device twin, lava-tread.h, draws the same frames: every number is an integer, the sine is
 // Bhaskara's in integers, distances are exact integer square roots, and the random generator is
