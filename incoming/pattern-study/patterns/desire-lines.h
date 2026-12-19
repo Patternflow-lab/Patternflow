@@ -49,11 +49,11 @@ constexpr int32_t A_HABIT[3] = {1920, 7680, 30720};  // Q8 of the pull of trodde
 constexpr int32_t A_FALL[3] = {48, 184, 736};         // Q16 of the wear the leaves cover in four ticks
 constexpr int32_t A_RUSH[3] = {0, 51, 141};           // Q8 of the trips that go through the busy gate
 
-constexpr int32_t PATCH[4][3] = {{100, 54, 28}, {86, 52, 30}, {122, 84, 34}, {108, 42, 26}};
-constexpr int32_t PAL[6][3] = {{122, 60, 26}, {138, 54, 28}, {148, 92, 34}, {100, 50, 24}, {140, 46, 30}, {156, 116, 42}};
+constexpr int32_t PATCH[4][3] = {{125, 68, 35}, {108, 65, 38}, {152, 105, 42}, {135, 52, 32}};
+constexpr int32_t PAL[6][3] = {{152, 75, 32}, {172, 68, 35}, {185, 115, 42}, {125, 62, 30}, {175, 58, 38}, {195, 145, 52}};
 constexpr int32_t COAT[5][3] = {{44, 66, 168}, {22, 128, 128}, {214, 204, 176}, {168, 28, 52}, {52, 52, 64}};
 constexpr int32_t GOLD[3] = {236, 172, 36};
-constexpr int32_t EARTH[3] = {40, 31, 27};
+constexpr int32_t EARTH[3] = {54, 40, 30};
 constexpr int32_t HEDGE[3] = {18, 46, 24};
 
 static int32_t IX[W], WX[W], IY[H], WY[H];

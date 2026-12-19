@@ -82,18 +82,18 @@ function trnd() {
 // the carpet: drifts of old leaves in broad patches of colour, and over them single leaves, each a small
 // ellipse halfway between its own colour and the patch's, laid one over another
 const PATCH = [
-  [100, 54, 28],
-  [86, 52, 30],
-  [122, 84, 34],
-  [108, 42, 26],
+  [125, 68, 35],
+  [108, 65, 38],
+  [152, 105, 42],
+  [135, 52, 32],
 ];
 const PAL = [
-  [122, 60, 26],
-  [138, 54, 28],
-  [148, 92, 34],
-  [100, 50, 24],
-  [140, 46, 30],
-  [156, 116, 42],
+  [152, 75, 32],
+  [172, 68, 35],
+  [185, 115, 42],
+  [125, 62, 30],
+  [175, 58, 38],
+  [195, 145, 52],
 ];
 const LR = new Uint8Array(W * H), LG = new Uint8Array(W * H), LB = new Uint8Array(W * H);
 {
@@ -166,7 +166,7 @@ const COAT = [
   [52, 52, 64],
 ];
 const GOLD = [236, 172, 36];
-const EARTH = [40, 31, 27];
+const EARTH = [54, 40, 30];
 const HEDGE = [18, 46, 24];
 
 function newState() {
