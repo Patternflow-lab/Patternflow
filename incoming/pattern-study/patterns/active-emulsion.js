@@ -587,9 +587,9 @@ const CR = new Int32Array(NMAX + 1), CG = new Int32Array(NMAX + 1), CB = new Int
 function profiles(v) {
   const wd = v < 0 ? -v : 0, wp = v > 0 ? v : 0, wf = 256 - wd - wp;
   // the ground: near black under fluorescence and dark field, a grey for phase contrast
-  BG[0] = (4 * wf + 1 * wd + 84 * wp) >> 8;
-  BG[1] = (6 * wf + 1 * wd + 92 * wp) >> 8;
-  BG[2] = (12 * wf + 3 * wd + 104 * wp) >> 8;
+  BG[0] = (4 * wf + 1 * wd + 50 * wp) >> 8;
+  BG[1] = (6 * wf + 1 * wd + 60 * wp) >> 8;
+  BG[2] = (12 * wf + 3 * wd + 70 * wp) >> 8;
   for (let i = 0; i < 1024; i++) {
     const q = Math.floor((i * 8 * 256) / T0); // the field over an edge's, Q8
     // fluorescence: a glowing body with a bright rim, a faint halo outside
@@ -617,15 +617,15 @@ function profiles(v) {
     // phase contrast: a grey ground, a darker drop, a bright halo just outside
     let pb = 0, pw = 0, pg = 256;
     if (q >= 256) {
-      pg = 70;
-      pb = 46;
+      pg = 40;
+      pb = 84;
     } else if (q > 50) {
       // the halo: from q 50, about an LED outside the edge, up to the edge
       const e = q - 200;
       const w = e < 0 ? 150 : 56, ae = e < 0 ? -e : e;
       if (ae < w) {
         const k = ((w - ae) * (w - ae) * 256) / (w * w) | 0;
-        pw = (k * 150) >> 8;
+        pw = (k * 210) >> 8;
         pg = 256 - ((k * 60) >> 8);
       }
     }

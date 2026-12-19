@@ -608,9 +608,9 @@ void update(float dt, const InputFrame& input) {
 // the three ways of looking, blended by Contrast (v Q8, -256..256)
 static void profiles(int32_t v) {
   const int32_t wd = v < 0 ? -v : 0, wp = v > 0 ? v : 0, wf = 256 - wd - wp;
-  BG[0] = (4 * wf + 1 * wd + 84 * wp) >> 8;
-  BG[1] = (6 * wf + 1 * wd + 92 * wp) >> 8;
-  BG[2] = (12 * wf + 3 * wd + 104 * wp) >> 8;
+  BG[0] = (4 * wf + 1 * wd + 50 * wp) >> 8;
+  BG[1] = (6 * wf + 1 * wd + 60 * wp) >> 8;
+  BG[2] = (12 * wf + 3 * wd + 70 * wp) >> 8;
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t q = (i * 8 * 256) / T0;
     int32_t fb = 0, fw = 0;
@@ -634,14 +634,14 @@ static void profiles(int32_t v) {
     }
     int32_t pb = 0, pw = 0, pg = 256;
     if (q >= 256) {
-      pg = 70;
-      pb = 46;
+      pg = 40;
+      pb = 84;
     } else if (q > 50) {
       const int32_t e = q - 200;
       const int32_t w = e < 0 ? 150 : 56, ae = e < 0 ? -e : e;
       if (ae < w) {
         const int32_t k = ((w - ae) * (w - ae) * 256) / (w * w);
-        pw = (k * 150) >> 8;
+        pw = (k * 210) >> 8;
         pg = 256 - ((k * 60) >> 8);
       }
     }
