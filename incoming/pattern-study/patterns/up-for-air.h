@@ -831,7 +831,7 @@ void draw() {
         const int32_t sh = 278 - ta + ((t * ta) >> 8);
         int32_t down = 128 + ((dy * (iay >> 1)) >> 14);
         down = down < 0 ? 0 : down > 256 ? 256 : down;
-        int32_t rim = u > 140 ? ((u - 140) * down) >> 7 : 0;
+        int32_t rim = u > 110 ? ((u - 110) * down) >> 6 : 0;
         rim += (tr * down) >> 8;
         if (rim > 256) rim = 256;
         int32_t r = (SKIN[kd][0] * sh) >> 8, gg = (SKIN[kd][1] * sh) >> 8, b = (SKIN[kd][2] * sh) >> 8;

@@ -819,7 +819,7 @@ export function draw(display, params) {
         const sh = 278 - ta + ((t * ta) >> 8);
         let down = 128 + ((dy * (iay >> 1)) >> 14);
         down = down < 0 ? 0 : down > 256 ? 256 : down;
-        let rim = u > 140 ? ((u - 140) * down) >> 7 : 0;
+        let rim = u > 110 ? ((u - 110) * down) >> 6 : 0;
         rim += (tr * down) >> 8;
         if (rim > 256) rim = 256;
         let r = (SKIN[kd][0] * sh) >> 8, gg = (SKIN[kd][1] * sh) >> 8, b = (SKIN[kd][2] * sh) >> 8;
