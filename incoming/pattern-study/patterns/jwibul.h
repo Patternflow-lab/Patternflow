@@ -828,9 +828,10 @@ static void layRow(int32_t y, int32_t xa, int32_t xb) {
           const int32_t ha = h0 + (((h1 - h0) * fx) >> 8), hb = h2 + (((h3 - h2) * fx) >> 8);
           int32_t t = ha + (((hb - ha) * fy) >> 8);
           if (t > 255) t = 255;
-          r += (HEAT[t * 3] * t) >> 9;
-          g += (HEAT[t * 3 + 1] * t) >> 9;
-          b += (HEAT[t * 3 + 2] * t) >> 9;
+          const int32_t em = (t * (64 + (hsh(x, y, 23) + 127) * 3 / 4)) >> 9;
+          r += (HEAT[t * 3] * em) >> 8;
+          g += (HEAT[t * 3 + 1] * em) >> 8;
+          b += (HEAT[t * 3 + 2] * em) >> 8;
         }
       }
     }
@@ -964,15 +965,18 @@ void draw() {
     const int32_t i = c & 63, j = c >> 6;
     const int32_t u = GU0 + i * 128 + 64, v = GV0 + j * 128 + 64;
     if (!proj(u, 0, v)) continue;
-    const int32_t fl = 40 + ((hsh(c, (int32_t)(tc >> 3), 21) + 127) >> 2);
-    const int32_t fh = (((h - 70) * fl) >> 7) * FQ / v;
-    const int32_t x = PX[0] >> 4;
-    int32_t y = PX[1] >> 4;
-    const int32_t n = fh >> 4;
-    for (int32_t k = 0; k <= n; k++, y--) {
-      const int32_t a = 256 - k * 256 / (n + 1);
-      const int32_t t = (h * a) >> 8;
-      addPx(x, y, (HEAT[t * 3] * a) >> 8, (HEAT[t * 3 + 1] * a) >> 8, (HEAT[t * 3 + 2] * a) >> 8);
+    const int32_t wc = 128 * FQ / v, nt = 1 + (wc >> 6);
+    for (int32_t q = 0; q < nt; q++) {
+      const int32_t fl = 40 + ((hsh(c * 8 + q, (int32_t)(tc >> 3), 21) + 127) >> 2);
+      const int32_t fh = (((h - 70) * fl) >> 7) * FQ / v;
+      const int32_t x = (PX[0] - (wc >> 1) + (2 * q + 1) * wc / (2 * nt)) >> 4;
+      int32_t y = PX[1] >> 4;
+      const int32_t n = fh >> 4;
+      for (int32_t k = 0; k <= n; k++, y--) {
+        const int32_t a = 256 - k * 256 / (n + 1);
+        const int32_t t = (h * a) >> 8;
+        addPx(x, y, (HEAT[t * 3] * a) >> 8, (HEAT[t * 3 + 1] * a) >> 8, (HEAT[t * 3 + 2] * a) >> 8);
+      }
     }
   }
   // the sparks

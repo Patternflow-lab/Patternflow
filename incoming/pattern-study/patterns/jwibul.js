@@ -824,9 +824,11 @@ function layRow(s, y, xa, xb) {
           const ha = h0 + (((h1 - h0) * fx) >> 8), hb = h2 + (((h3 - h2) * fx) >> 8);
           let t = ha + (((hb - ha) * fy) >> 8);
           if (t > 255) t = 255;
-          r += (HEAT[t * 3] * t) >> 9;
-          g += (HEAT[t * 3 + 1] * t) >> 9;
-          b += (HEAT[t * 3 + 2] * t) >> 9;
+          // not a glowing tile but tufts and embers, each LED its own
+          const em = (t * (64 + ((hsh(x, y, 23) + 127) * 3) / 4)) >> 9;
+          r += (HEAT[t * 3] * em) >> 8;
+          g += (HEAT[t * 3 + 1] * em) >> 8;
+          b += (HEAT[t * 3 + 2] * em) >> 8;
         }
       }
     }
@@ -960,15 +962,19 @@ export function draw(display, params) {
     const i = c & 63, j = c >> 6;
     const u = GU0 + i * 128 + 64, v = GV0 + j * 128 + 64;
     if (!proj(u, 0, v)) continue;
-    const fl = 40 + ((hsh(c, s.tc >> 3, 21) + 127) >> 2); // flicker, of 128
-    const fh = tdiv((((h - 70) * fl) >> 7) * FQ, v); // Q4 LEDs: up to about a third of a metre
-    const x = PX[0] >> 4;
-    let y = PX[1] >> 4;
-    const n = fh >> 4;
-    for (let k = 0; k <= n; k++, y--) {
-      const a = 256 - tdiv(k * 256, n + 1);
-      const t = (h * a) >> 8;
-      addPx(FB, x, y, (HEAT[t * 3] * a) >> 8, (HEAT[t * 3 + 1] * a) >> 8, (HEAT[t * 3 + 2] * a) >> 8);
+    // a tongue of flame every four LEDs across the cell, each flickering on its own
+    const wc = tdiv(128 * FQ, v), nt = 1 + (wc >> 6); // the cell's width, Q4 LEDs, and its tongues
+    for (let q = 0; q < nt; q++) {
+      const fl = 40 + ((hsh(c * 8 + q, s.tc >> 3, 21) + 127) >> 2); // flicker, of 128
+      const fh = tdiv((((h - 70) * fl) >> 7) * FQ, v); // Q4 LEDs: up to about half a metre
+      const x = (PX[0] - (wc >> 1) + tdiv((2 * q + 1) * wc, 2 * nt)) >> 4;
+      let y = PX[1] >> 4;
+      const n = fh >> 4;
+      for (let k = 0; k <= n; k++, y--) {
+        const a = 256 - tdiv(k * 256, n + 1);
+        const t = (h * a) >> 8;
+        addPx(FB, x, y, (HEAT[t * 3] * a) >> 8, (HEAT[t * 3 + 1] * a) >> 8, (HEAT[t * 3 + 2] * a) >> 8);
+      }
     }
   }
   // the sparks, as short streaks
