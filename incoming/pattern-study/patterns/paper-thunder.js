@@ -480,7 +480,7 @@ function tick(s) {
       s.FI[f] = (s.FI[f] * 90) >> 8;
       if (s.FI[f] < 10) s.FI[f] = 0;
     }
-  // loose crackers fall, lie, and some go off where they lie
+  // loose crackers fall to the street, and some of them go off where they lie
   for (let l = 0; l < NL; l++) {
     if (s.LS[l] === 0) continue;
     s.LT[l]++;
@@ -541,7 +541,7 @@ function tick(s) {
       s.PT[p] = -1;
     }
   }
-  // the paper on the street slumps, thins, and gusts lift it
+  // the paper on the street slumps where it is piled steep, and slowly thins
   for (let x = 0; x < W - 1; x++) {
     const d = s.PA[x] - s.PA[x + 1];
     if (d > 1536) {

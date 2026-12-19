@@ -528,7 +528,7 @@ static void tick() {
       FI[f] = (FI[f] * 90) >> 8;
       if (FI[f] < 10) FI[f] = 0;
     }
-  // loose crackers fall, lie, and some go off where they lie
+  // loose crackers fall to the street, and some of them go off where they lie
   for (int32_t l = 0; l < NL; l++) {
     if (LS[l] == 0) continue;
     LTK[l]++;
@@ -592,7 +592,7 @@ static void tick() {
       PT[p] = -1;
     }
   }
-  // the paper on the street slumps, thins, and gusts lift it
+  // the paper on the street slumps where it is piled steep, and slowly thins
   for (int32_t x = 0; x < W - 1; x++) {
     const int32_t d = PA[x] - PA[x + 1];
     if (d > 1536) {
