@@ -48,8 +48,8 @@ const TL0 = 88; // the tide's middle, Q8 of height: the shoreline at row 44
 const PRE = 750; // ticks the beach runs before the panel opens
 const SPH = 47320; // how far the swell moves a tick, Q10 of 1024 a wavelength
 const VSEA = 104; // how fast a crest comes in over the shallows, Q8 rows a tick
-const DROP = 177; // how far a shadow sinks each LED it reaches down and across, Q8
-const SHD = 150; // the light left in a shadow, Q8
+const DROP = 260; // how far a shadow sinks each LED it reaches down and across, Q8
+const SHD = 176; // the light left in a shadow, Q8
 const DP1 = 1193046, DP2 = 1961172; // the tide's two swings, a turn in 3600 and in 2190 ticks
 const P1OPEN = 644245094, P2OPEN = 343597384; // where they stand when the panel opens: 0.15 and 0.08 of a turn
 
@@ -119,8 +119,8 @@ const LAM = new Int32Array(63 * 63);
 for (let qy = -31; qy <= 31; qy++)
   for (let qx = -31; qx <= 31; qx++) {
     const dot = tdiv(159 * qx + 159 * qy + 984, isqrt(qx * qx + qy * qy + 64));
-    const v = 80 + tdiv(dot * 176, 123);
-    LAM[(qy + 31) * 63 + qx + 31] = v < 40 ? 40 : v > 340 ? 340 : v;
+    const v = 104 + tdiv(dot * 152, 123);
+    LAM[(qy + 31) * 63 + qx + 31] = v < 84 ? 84 : v > 330 ? 330 : v;
   }
 
 // a wave's run up the sand and back over its life, Q8: up in the first 90 of 256, back in the rest
@@ -254,6 +254,9 @@ function newState() {
     SC: new Uint8Array(N * 3),
     SH: new Uint8Array(N),
     M: new Int16Array(N),
+    // and the least and the most castle sand in each row then
+    RMN: new Int32Array(H),
+    RMX: new Int32Array(H),
   };
 }
 
@@ -282,8 +285,8 @@ const ringR = (n) => (n === 1 ? 0 : n === 2 ? 2048 : 1536 + n * 384);
 // a bucket turned out: a flat top inside a rim of eight merlons and eight crenels, a steep side
 function towerAt(dx, dy, ht) {
   const r2 = dx * dx + dy * dy;
-  if (r2 <= 10) return ht - 60;
-  if (r2 <= 20) return ((pangle(dx, dy) + 32) >> 6) & 1 ? ht : ht + 300;
+  if (r2 <= 10) return ht - 160;
+  if (r2 <= 20) return ((pangle(dx, dy) + 32) >> 6) & 1 ? ht : ht + 480;
   if (r2 <= 26) return (ht * 9) >> 4;
   if (r2 <= 32) return ht >> 3;
   return 0;
@@ -746,8 +749,8 @@ function slide(s) {
 function dry(s) {
   const tgt = at3(A_DAMP, s.k1), bf = at3(A_BEACH, s.k1);
   const E = s.E, WT = s.WT;
-  // an eighth of the rows a tick, each row every eighth tick by three steps
-  for (let y = s.t & 7; y < H; y += 8) {
+  // a sixteenth of the rows a tick, each row every sixteenth tick by six steps
+  for (let y = s.t & 15; y < H; y += 16) {
     const b = BASE[y];
     let cw = 0, cc = 0;
     for (let x = 0; x < W; x++) {
@@ -762,9 +765,9 @@ function dry(s) {
         if (fl < bf) fl = bf;
         if (E[o] > 96) {
           const g = tgt > fl ? tgt : fl;
-          if (w > g) w = w - 3 < g ? g : w - 3;
-          else if (w < g) w = w + 3 > g ? g : w + 3;
-        } else if (w > fl) w = w - 3 < fl ? fl : w - 3;
+          if (w > g) w = w - 6 < g ? g : w - 6;
+          else if (w < g) w = w + 6 > g ? g : w + 6;
+        } else if (w > fl) w = w - 6 < fl ? fl : w - 6;
         else w = fl;
       }
       if (w !== w0) {
@@ -908,7 +911,7 @@ export function update(dt, input, params) {
 const CRW = new Int32Array(NWV * W), CMN = new Int32Array(NWV), CMX = new Int32Array(NWV);
 const BRK = new Int32Array(NWV), CON_ = new Int32Array(NWV);
 // the swell's lines bend a little along the shore
-const SLX = new Int32Array(W);
+const PHX = new Int32Array(W);
 
 export function draw(display, params) {
   const s = params.st;
@@ -920,7 +923,7 @@ export function draw(display, params) {
   // where the swell and the crests are between two ticks
   const fr = tdiv(s.acc * 256, TICK);
   const sph = ((s.sph + ((SPH * fr) >> 8)) & 1048575) >> 10;
-  for (let x = 0; x < W; x++) SLX[x] = (SIN[(x * 18 + (s.p2 >>> 22)) & 1023] * 3) >> 6;
+  for (let x = 0; x < W; x++) PHX[x] = (((SIN[(x * 18 + (s.p2 >>> 22)) & 1023] * 3) >> 6) * 455) >> 10;
   // crests on their way in over the shallows
   for (let i = 0; i < NWV; i++) {
     CON_[i] = 0;
@@ -948,10 +951,13 @@ export function draw(display, params) {
       // the sand of a row that changed, lit again: the sun on its slope, the shadow of what stands
       // between it and the sun, its wetness
       s.DY[y] = 0;
-      let moved = 0;
+      let moved = 0, lo = 0, hi = 0;
       for (let x = 0; x < W; x++) {
         const o = y * W + x;
-        const h = b + E[o];
+        const e = E[o];
+        if (e < lo) lo = e;
+        else if (e > hi) hi = e;
+        const h = b + e;
         const hl = x > 0 ? b + E[o - 1] : h, hr = x < W - 1 ? b + E[o + 1] : h;
         const hu = y > 0 ? BASE[y - 1] + E[o - W] : h - 22, hd = y < H - 1 ? BASE[y + 1] + E[o + W] : h + 22;
         let qx = (hr - hl) >> 6, qy = (hd - hu) >> 6;
@@ -976,9 +982,90 @@ export function draw(display, params) {
       }
       // the shadow it passes down has moved: the next row is lit again too
       if (moved && y < H - 1) s.DY[y + 1] = 1;
+      s.RMN[y] = lo;
+      s.RMX[y] = hi;
     }
     let cm = 0;
     for (let i = 0; i < NWV; i++) if (CON_[i] && yc >= CMN[i] && yc < CMX[i]) cm |= 1 << i;
+    const phy = ((yc * 455) >> 10) - sph, gl0 = 230 - y * 3;
+    const cvr = y >= s.cy0 && y <= s.cy1;
+    if (!cvr && !s.FF[y] && s.RMN[y] === 0 && s.RMX[y] === 0 && b < tl) {
+      // open sea, as deep all along the row
+      const dd = tl - b;
+      let wi = dd >> 5;
+      if (wi > 63) wi = 63;
+      const ia = WI[wi], wr = WR[wi], wg = WG[wi], wb = WB[wi];
+      let am = sa - (dd >> 6);
+      if (am < 3) am = 3;
+      for (let x = 0; x < W; x++) {
+        const o = y * W + x;
+        let r = (SC[o * 3] * ia + wr) >> 8, gg = (SC[o * 3 + 1] * ia + wg) >> 8, bb = (SC[o * 3 + 2] * ia + wb) >> 8;
+        const ph = (phy + PHX[x]) & 1023;
+        const k0 = (SIN[ph] * am) >> 14;
+        r += k0;
+        gg += k0;
+        bb += k0;
+        const gl = gl0 - x * 5;
+        if (gl > 0 && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl) {
+          r += 70;
+          gg += 66;
+          bb += 50;
+        }
+        let fo = 0;
+        if (cm)
+          for (let i = 0; i < NWV; i++) {
+            if (!((cm >> i) & 1)) continue;
+            const e = yc - CRW[i * W + x];
+            if (e >= -640 && e < 0) {
+              const k = tdiv((640 + e) * ck, 640);
+              r += k;
+              gg += k;
+              bb += k;
+            } else if (e >= 0 && e < 512) {
+              const f = ((256 - (e >> 1)) * BRK[i]) >> 8;
+              if (f > fo) fo = f;
+              const k = ck - tdiv(e * ck, 512);
+              r += k;
+              gg += k;
+              bb += k;
+            }
+          }
+        if (fo) {
+          const f = fo - NZ[((y & 31) << 5) | (x & 31)];
+          if (f > 0) {
+            const k = f * 3 > 230 ? 230 : f * 3;
+            r += ((FOAM[0] - r) * k) >> 8;
+            gg += ((FOAM[1] - gg) * k) >> 8;
+            bb += ((FOAM[2] - bb) * k) >> 8;
+          }
+        }
+        const sd = SH[o];
+        if (sd) {
+          const shade = 256 - sd;
+          r = (r * shade) >> 8;
+          gg = (gg * shade) >> 8;
+          bb = (bb * shade) >> 8;
+        }
+        display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, gg > 255 ? 255 : gg < 0 ? 0 : gg, bb > 255 ? 255 : bb < 0 ? 0 : bb);
+      }
+      continue;
+    }
+    if (!cvr && !s.FF[y] && b + s.RMN[y] >= tl) {
+      // dry sand all along the row
+      for (let x = 0; x < W; x++) {
+        const o = y * W + x;
+        let r = SC[o * 3], gg = SC[o * 3 + 1], bb = SC[o * 3 + 2];
+        const sd = SH[o];
+        if (sd) {
+          const shade = 256 - sd;
+          r = (r * shade) >> 8;
+          gg = (gg * shade) >> 8;
+          bb = (bb * shade) >> 8;
+        }
+        display.setPixel(x, y, r, gg, bb);
+      }
+      continue;
+    }
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
       let r = SC[o * 3], gg = SC[o * 3 + 1], bb = SC[o * 3 + 2];
@@ -1012,14 +1099,14 @@ export function draw(display, params) {
         bb = (bb * ia + WB[wi]) >> 8;
         if (h < tl) {
           // the swell, stronger as it feels the bottom, and the low sun glittering on its faces
-          const ph = ((((yc + SLX[x]) * 455) >> 10) - sph) & 1023;
+          const ph = (phy + PHX[x]) & 1023;
           let am = sa - (dd >> 6);
           if (am < 3) am = 3;
           const k0 = (SIN[ph] * am) >> 14;
           r += k0;
           gg += k0;
           bb += k0;
-          const gl = 230 - x * 5 - y * 3;
+          const gl = gl0 - x * 5;
           if (gl > 0 && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl) {
             r += 70;
             gg += 66;
