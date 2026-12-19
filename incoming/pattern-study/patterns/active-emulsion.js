@@ -32,7 +32,7 @@
 // new dye into the field. The stage drifts and the lamp moves round the slide, so every drop's glint
 // turns with it.
 //
-// The picture. Each drop is a soft blob, a cubic falloff out to 1.9 times its radius, and a drop's
+// The picture. Each drop is a soft blob, a cubic falloff out to 1.45 times its radius, and a drop's
 // edge is where its field reaches the value a lone drop has at its radius. A dividing drop is two
 // such lobes that part along its axis, and its waist closes by itself as they part. The panel keeps
 // the strongest and second strongest drop at every LED: the strongest gives the colour, and where the
@@ -47,8 +47,9 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const NMAX = 120; // the most drops the slide holds
 const GW = 16, GH = 32; // the liquid's fuel is kept in cells of 4 x 4 LEDs
-const RF = 486; // a drop's field reaches out to 1.9 times its radius, Q8
-const T0 = 1548; // the field at a lone drop's edge, Q12 (the cubic falloff at 1/1.9)
+const RF = 371; // a drop's field reaches out to 1.45 times its radius, Q8
+const T0 = 590; // the field at a lone drop's edge, Q12 (the cubic falloff at 1/1.45)
+const FILM_LO = 472, FILM_HI = 991; // where two drops press, the second's field is past FILM_LO and the first's under FILM_HI
 const VMIN = 600; // below this volume (Q8 LED squared) a drop is gone
 const MIX_T = 12; // ticks a merge takes
 const FUEL1 = 379, FUEL2 = 676; // the fuel cycles, 173 and 97 s, Q16 turns a tick
@@ -61,12 +62,12 @@ const DECAY = 378; // how fast the reaction breaks a drop down at full turnover
 const CS0 = 1024, CSL = 1300000; // what a drop's skin lets go of: CS0 for a flat skin, more by CSL over the radius
 // the dyes, along one ramp a drop's dye picks from
 const DYES = [
-  [20, 236, 190], // green-cyan
-  [36, 176, 255], // sky
-  [120, 92, 255], // violet
-  [236, 64, 220], // magenta
-  [255, 72, 112], // rose
-  [255, 156, 40], // amber
+  [0, 230, 170], // jade
+  [30, 150, 255], // cornflower
+  [150, 70, 255], // violet
+  [255, 40, 190], // magenta
+  [255, 70, 50], // vermilion
+  [255, 190, 20], // amber
 ];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -101,6 +102,9 @@ function isqrt(n) {
 // a drop's field: (1 - u)^3 for u the squared distance over the squared reach, 1024 steps, Q12
 const KF = new Int32Array(1025);
 for (let i = 0; i <= 1024; i++) KF[i] = Math.floor(((1024 - i) * (1024 - i) * (1024 - i) * 4096) / 1073741824);
+// how much of a drop's glow a hungry core keeps, by its depth, Q8
+const HM = new Int32Array(256);
+for (let i = 0; i < 256; i++) HM[i] = 256 - ((i * 210) >> 8);
 // a glint: (1 - u)^2, 256 steps, Q8
 const KG = new Int32Array(257);
 for (let i = 0; i <= 256; i++) KG[i] = ((256 - i) * (256 - i)) >> 8;
@@ -194,27 +198,34 @@ function dyeNear(s, x, y) {
       dye = s.DYE[j];
     }
   }
-  if (dye < 0) return rndi(s, 6) * 204;
-  return dye + rndi(s, 49) - 24;
+  if (dye < 0) return anchorDye(rndi(s, 6));
+  return dye + rndi(s, 25) - 12;
 }
 
+// the six dyes' places on the ramp
+const anchorDye = (k) => Math.floor((k * 1023) / 5);
+
+// the slide starts with three lineages, every other dye of the six
 function seed(s) {
   const nd = 10 + rndi(s, 6);
-  const base = rndi(s, 1024);
+  const a0 = rndi(s, 6);
   for (let i = 0; i < nd; i++) {
     const r = 768 + rndi(s, 768);
     const V = Math.floor((r * r) / 81) + 1;
-    addDrop(s, rnd(s) & 16383, rnd(s) & 32767, V, (base + rndi(s, 3) * 341 + rndi(s, 61) - 30) & 1023);
+    addDrop(s, rnd(s) & 16383, rnd(s) & 32767, V, anchorDye((a0 + 2 * rndi(s, 3)) % 6) + rndi(s, 61) - 30);
   }
 }
 
-// a pipette lets a cluster of drops of one new dye into the field
+// a pipette lets a cluster of drops of the dye the field has least of into it
 function pipette(s) {
   const x = rnd(s) & 16383, y = rnd(s) & 32767;
-  let mean = 0;
-  for (let j = 0; j < s.n; j++) mean += s.DYE[j];
-  mean = s.n ? Math.floor(mean / s.n) : 512;
-  const dye = (mean + 340 + rndi(s, 344)) & 1023;
+  // the dye the slide has least of
+  const cnt = [0, 0, 0, 0, 0, 0];
+  for (let j = 0; j < s.n; j++) cnt[Math.floor((s.DYE[j] * 5 + 511) / 1023)]++;
+  const k0 = rndi(s, 6);
+  let kb = k0;
+  for (let k = 1; k < 6; k++) if (cnt[(k0 + k) % 6] < cnt[kb]) kb = (k0 + k) % 6;
+  const dye = anchorDye(kb);
   const k = 6 + rndi(s, 4);
   for (let i = 0; i < k; i++) {
     const a = rnd(s) & 65535, d = 512 + rndi(s, 2048);
@@ -256,20 +267,20 @@ function tick(s) {
   const wdc = at3([252, 246, 236], v3); // its decay a tick, Q8
   const stiff = at3([30, 80, 150], v3); // how hard pressed drops push apart, Q8
   const reach = at3([230, 248, 262], v3); // how close two drops come before they push, Q8 of the radii's sum
-  const pmerge = at3([1, 10, 64], v3); // a pressed pair's chance to merge a tick, of 1024
+  const pmerge = at3([2, 20, 128], v3); // a pressed pair's chance to merge each time the pairs are pressed, of 1024
   const phi = 48 + ((s.k2 * 42) >> 8); // how much the liquid can give to drops, Q8 of the opening's half
-  // the liquid: fuel turns spent matter back into building matter everywhere, and it spreads
-  {
+  // the liquid, every other tick: fuel turns spent matter back into building matter everywhere,
+  // then each cell trades with its right and lower neighbours, so nothing is made or lost in the spreading
+  if ((s.t & 1) === 0) {
     const C = s.C, C2 = s.C2;
-    const sp = (T * SUPPLY * phi) >> 15;
+    const sp = (T * SUPPLY * phi) >> 14;
     for (let q = 0; q < GW * GH; q++) C[q] += (sp * (4096 - C[q])) >> 12;
-    // each cell trades with its right and lower neighbours, so nothing is made or lost in the spreading
     C2.set(C);
     for (let y = 0; y < GH; y++) {
       const dn = ((y + 1) & (GH - 1)) * GW, me = y * GW;
       for (let x = 0; x < GW; x++) {
         const r = (x + 1) & (GW - 1), c0 = C[me + x];
-        const fx = ((c0 - C[me + r]) * 46) >> 8, fy = ((c0 - C[dn + x]) * 46) >> 8;
+        const fx = ((c0 - C[me + r]) * 60) >> 8, fy = ((c0 - C[dn + x]) * 60) >> 8;
         C2[me + x] -= fx + fy;
         C2[me + r] += fx;
         C2[dn + x] += fy;
@@ -297,6 +308,9 @@ function tick(s) {
   }
   if (s.qf > 0) s.qf--;
 
+  // the wave's band, six LEDs either side of its front, as squared distances in sixteenths
+  const pa = s.pr > 1536 ? (s.pr - 1536) >> 4 : 0, pb = (s.pr + 1536) >> 4;
+  const plo = pa * pa, phi2 = pb * pb;
   const n0 = s.n;
   for (let i = 0; i < n0; i++) {
     if (s.FT[i] >= 0) continue;
@@ -306,12 +320,11 @@ function tick(s) {
     let rs = (rsplit * s.SJ[i]) >> 8;
     if (s.pon) {
       // the fresh fuel lets the drops it passes split smaller
-      const dx = wrapX(s.X[i] - s.px) >> 4, dy = wrapY(s.Y[i] - s.py) >> 4;
-      const d = isqrt(dx * dx + dy * dy) << 4;
-      const e = d - s.pr;
-      if (e > -1536 && e < 1536) rs = (rs * 176) >> 8;
+      const dx = wrapX(s.X[i] - s.px) >> 4, dy = wrapY(s.Y[i] - s.py) >> 4, d2 = dx * dx + dy * dy;
+      if (d2 > plo && d2 < phi2) rs = (rs * 204) >> 8;
     }
-    // the fuel at the drop's cell and the eight round it
+    // every other tick, two ticks' worth: the fuel at the drop's cell and the eight round it
+    if ((s.t & 1) === 0 && s.P[i] === 0) {
     const gx = (s.X[i] >> 10) & (GW - 1), gy = (s.Y[i] >> 10) & (GH - 1);
     let csum = 0;
     for (let yy = -1; yy <= 1; yy++) {
@@ -322,9 +335,9 @@ function tick(s) {
     // through the edge, toward the drop where the liquid holds more than the drop's skin lets go,
     // out of it where it holds less: the skin lets go of more the smaller the drop is
     const cs = CS0 + Math.floor(CSL / (r > 128 ? r : 128));
-    const flux = (((FLUX * (c - cs)) >> 12) * r) >> 12;
-    const g = flux - ((((DECAY * s.V[i]) >> 16) * Ti) >> 7);
-    if (s.P[i] === 0) {
+    const flux = (((FLUX * (c - cs)) >> 12) * r) >> 11;
+    const g = flux - ((((DECAY * s.V[i]) >> 16) * Ti) >> 6);
+    {
       s.V[i] += g;
       // the cost is kept exactly: what does not make a whole unit waits for the next tick
       const fr = s.FR[i] + flux * TAKE, dc = fr >> 8;
@@ -338,6 +351,7 @@ function tick(s) {
     }
     if (s.V[i] < 1) s.V[i] = 1;
     s.R[i] = radiusOf(s.V[i]);
+    }
     // past the size its middle can feed, a drop splits
     if (s.P[i] === 0 && Ti > 0 && s.R[i] > rs && s.LK[i] === 0 && s.n < NMAX) {
       s.P[i] = 1;
@@ -384,8 +398,8 @@ function tick(s) {
     s.VY[i] += (((rnd(s) >>> 16) & 255) - 128) * kick >> 9;
   }
 
-  // drops that press push apart, and some merge
-  for (let i = 0; i < s.n; i++) {
+  // drops that press push apart, and some merge: every other tick, at twice the push
+  for (let i = 0; i < (s.t & 1 ? s.n : 0); i++) {
     if (s.FT[i] >= 0) continue;
     for (let j = i + 1; j < s.n; j++) {
       if (s.FT[j] >= 0) continue;
@@ -396,7 +410,7 @@ function tick(s) {
       const d2 = qx * qx + qy * qy, rq = rr >> 4;
       if (d2 >= rq * rq) continue;
       const d = isqrt(d2) + 1; // Q4
-      const push = (((rq - d) << 4) * stiff) >> 8; // Q8
+      const push = (((rq - d) << 4) * stiff) >> 7; // Q8, two ticks' worth
       const fx = Math.floor((qx * push) / d) >> 3, fy = Math.floor((qy * push) / d) >> 3;
       // the larger drop moves less
       const wi = Math.floor((s.V[j] * 256) / (s.V[i] + s.V[j]));
@@ -422,7 +436,6 @@ function tick(s) {
     if (b < 0) continue;
     const dv = Math.floor(s.V[i] / s.MT[i]);
     const Vb = s.V[b] + dv;
-    s.DYE[b] = Math.floor((s.DYE[b] * s.V[b] + s.DYE[i] * dv) / Vb);
     s.V[b] = Vb;
     s.V[i] -= dv;
     s.R[b] = radiusOf(Vb);
@@ -481,10 +494,12 @@ function tick(s) {
 
   // the fresh-fuel wave fills the cells it passes
   if (s.pon) {
+    const pa = s.pr > 1536 ? (s.pr - 1536) >> 4 : 0, pb = (s.pr + 1536) >> 4;
+    const plo = pa * pa, phi2 = pb * pb;
     for (let q = 0; q < GW * GH; q++) {
       const dx = wrapX(((q & (GW - 1)) << 10) + 512 - s.px) >> 4, dy = wrapY(((q >> 4) << 10) + 512 - s.py) >> 4;
-      const e = (isqrt(dx * dx + dy * dy) << 4) - s.pr;
-      if (e > -1536 && e < 1536) s.C[q] += ((4096 - s.C[q]) * tb) >> 11;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > plo && d2 < phi2) s.C[q] += ((4096 - s.C[q]) * tb) >> 11;
     }
   }
   // where the liquid is rich a drop nucleates
@@ -539,7 +554,7 @@ export function update(dt, input, params) {
     s.lamp = rnd(s) & 65535;
     s.d1 = rnd(s) & 65535;
     s.d2 = rnd(s) & 65535;
-    s.pnext = 900 + rndi(s, 1800);
+    s.pnext = 3000 + rndi(s, 2400);
     s.qnext = 2400 + rndi(s, 3600);
     for (let q = 0; q < GW * GH; q++) s.C[q] = 2000;
     seed(s);
@@ -558,16 +573,23 @@ export function update(dt, input, params) {
 // the frame's buffers: the strongest and second strongest drop at every LED, and the glints
 const F1 = new Uint16Array(W * H), F2 = new Uint16Array(W * H);
 const I1 = new Uint8Array(W * H), I2 = new Uint8Array(W * H);
-const GL = new Uint8Array(W * H);
-// the microscope's profile of the field, by field >> 3: dye, white and ground, Q8
-const LB = new Int32Array(1024), LW = new Int32Array(1024), LG = new Int32Array(1024);
+const GL = new Uint8Array(W * H), HB = new Uint8Array(W * H);
+// the microscope's profile of the field, by field >> 3: the dye's share, Q8, and the white and ground
+// under it per channel, Q8 of a level
+const LB = new Int32Array(1024), WR = new Int32Array(1024), WG = new Int32Array(1024), WB = new Int32Array(1024);
+const BG = new Int32Array(3);
 let lastMode = 9999;
 // each drop's colour this frame
 const CR = new Int32Array(NMAX + 1), CG = new Int32Array(NMAX + 1), CB = new Int32Array(NMAX + 1);
 
+
 // the three ways of looking, blended by Contrast (v Q8, -256..256)
 function profiles(v) {
   const wd = v < 0 ? -v : 0, wp = v > 0 ? v : 0, wf = 256 - wd - wp;
+  // the ground: near black under fluorescence and dark field, a grey for phase contrast
+  BG[0] = (4 * wf + 1 * wd + 84 * wp) >> 8;
+  BG[1] = (6 * wf + 1 * wd + 92 * wp) >> 8;
+  BG[2] = (12 * wf + 3 * wd + 104 * wp) >> 8;
   for (let i = 0; i < 1024; i++) {
     const q = Math.floor((i * 8 * 256) / T0); // the field over an edge's, Q8
     // fluorescence: a glowing body with a bright rim, a faint halo outside
@@ -575,7 +597,7 @@ function profiles(v) {
     if (q >= 256) {
       let dp = Math.floor(((q - 256) * 256) / 154);
       if (dp > 256) dp = 256;
-      fb = 108 + ((64 * (256 - dp)) >> 8);
+      fb = 150 + ((70 * (256 - dp)) >> 8);
       if (q < 294) fb += (128 * (294 - q)) / 38 | 0;
     } else fb = (((q * q) >> 8) * q * 56) >> 16;
     // dark field: only the rim, a ring of the drop's colour gone pale
@@ -603,8 +625,11 @@ function profiles(v) {
       }
     }
     LB[i] = (fb * wf + db * wd + pb * wp) >> 8;
-    LW[i] = (fw * wf + dw * wd + pw * wp) >> 8;
-    LG[i] = (256 * wf + 256 * wd + pg * wp) >> 8;
+    const lw = (fw * wf + dw * wd + pw * wp) >> 8, lg = (256 * wf + 256 * wd + pg * wp) >> 8;
+    // the white and the ground under it, per channel
+    WR[i] = 255 * lw + BG[0] * lg;
+    WG[i] = 255 * lw + BG[1] * lg;
+    WB[i] = 255 * lw + BG[2] * lg;
   }
 }
 
@@ -613,26 +638,33 @@ function lobe(id, cx, cy, Rq, amp) {
   const R2 = Rq * Rq;
   if (R2 < 64) return;
   const inv = Math.floor(1073741824 / R2);
-  const x0 = (cx - Rq) >> 4, x1 = (cx + Rq) >> 4, y0 = (cy - Rq) >> 4, y1 = (cy + Rq) >> 4;
+  // past 0.82 of the reach the field is under a quarter of an edge's, too faint to show, so the loop stops there
+  const Rc = (Rq * 838) >> 10, R2c = Rc * Rc;
+  const y0 = (cy - Rc) >> 4, y1 = (cy + Rc) >> 4;
   for (let y = y0; y <= y1; y++) {
     const dy = (y << 4) + 8 - cy, dy2 = dy * dy;
-    if (dy2 >= R2) continue;
+    if (dy2 >= R2c) continue;
     const row = (y & 127) << 6;
-    for (let x = x0; x <= x1; x++) {
+    const xs = (cx - Rc) >> 4, xe = (cx + Rc) >> 4;
+    for (let x = xs; x <= xe; x++) {
       const dx = (x << 4) + 8 - cx, d2 = dx * dx + dy2;
-      if (d2 >= R2) continue;
-      const k = (KF[(d2 * inv) >>> 20] * amp) >> 8;
+      if (d2 >= R2c) continue;
+      const k = amp === 256 ? KF[(d2 * inv) >>> 20] : (KF[(d2 * inv) >>> 20] * amp) >> 8;
       const o = row + (x & 63);
+      // a drop's lobes never sum past 65535: a drop has two, and a merging partner lends its own
+      if (F1[o] === 0) {
+        F1[o] = k;
+        I1[o] = id;
+        continue;
+      }
       const i1 = I1[o];
-      if (i1 === id) {
-        const v = F1[o] + k;
-        F1[o] = v > 65535 ? 65535 : v;
-      } else if (I2[o] === id) {
+      if (i1 === id) F1[o] += k;
+      else if (I2[o] === id) {
         const v = F2[o] + k;
         if (v > F1[o]) {
           F2[o] = F1[o];
           I2[o] = i1;
-          F1[o] = v > 65535 ? 65535 : v;
+          F1[o] = v;
           I1[o] = id;
         } else F2[o] = v;
       } else if (k > F1[o]) {
@@ -653,17 +685,40 @@ function glint(cx, cy, Rq, amp) {
   const R2 = Rq * Rq;
   if (R2 < 64) return;
   const inv = Math.floor(1073741824 / R2);
-  const x0 = (cx - Rq) >> 4, x1 = (cx + Rq) >> 4, y0 = (cy - Rq) >> 4, y1 = (cy + Rq) >> 4;
+  const y0 = (cy - Rq) >> 4, y1 = (cy + Rq) >> 4;
   for (let y = y0; y <= y1; y++) {
     const dy = (y << 4) + 8 - cy, dy2 = dy * dy;
     if (dy2 >= R2) continue;
     const row = (y & 127) << 6;
-    for (let x = x0; x <= x1; x++) {
+    const xs = (cx - Rq) >> 4, xe = (cx + Rq) >> 4;
+    for (let x = xs; x <= xe; x++) {
       const dx = (x << 4) + 8 - cx, d2 = dx * dx + dy2;
       if (d2 >= R2) continue;
       const k = (KG[(d2 * inv) >>> 22] * amp) >> 8;
       const o = row + (x & 63);
       if (k > GL[o]) GL[o] = k;
+    }
+  }
+}
+
+// the dim core of a hungry drop, out to Rq (Q4), at depth h (Q8)
+function hunger(cx, cy, Rq, h) {
+  const R2 = Rq * Rq;
+  if (R2 < 64) return;
+  const inv = Math.floor(1073741824 / R2);
+  const y0 = (cy - Rq) >> 4, y1 = (cy + Rq) >> 4;
+  for (let y = y0; y <= y1; y++) {
+    const dy = (y << 4) + 8 - cy, dy2 = dy * dy;
+    if (dy2 >= R2) continue;
+    const row = (y & 127) << 6;
+    const xs = (cx - Rq) >> 4, xe = (cx + Rq) >> 4;
+    for (let x = xs; x <= xe; x++) {
+      const dx = (x << 4) + 8 - cx, d2 = dx * dx + dy2;
+      if (d2 >= R2) continue;
+      let k = (KG[(d2 * inv) >>> 22] * h) >> 8;
+      if (k > 255) k = 255;
+      const o = row + (x & 63);
+      if (k > HB[o]) HB[o] = k;
     }
   }
 }
@@ -674,14 +729,14 @@ export function draw(display, params) {
     profiles(s.k4);
     lastMode = s.k4;
   }
+  // the drop ids need no clearing: an id is read only where its field is
   F1.fill(0);
   F2.fill(0);
-  I1.fill(255);
-  I2.fill(255);
   GL.fill(0);
+  HB.fill(0);
   const v = s.k4;
   const wd = v < 0 ? -v : 0, wp = v > 0 ? v : 0, wf = 256 - wd - wp;
-  const gs = (150 * wf + 70 * wd + 40 * wp) >> 8; // the glint's strength
+  const gs = (40 * wf + 70 * wd + 40 * wp) >> 8; // the glint's strength
   const lc = cosQ(s.lamp), ls = sinQ(s.lamp);
   for (let i = 0; i < s.n; i++) {
     const id = s.FT[i] >= 0 ? s.FT[i] : i;
@@ -706,7 +761,7 @@ export function draw(display, params) {
       glint(cx - ex - gx2, cy - ey - gy2, gr, gs);
     } else {
       const wo = s.WA[i] ? (((s.WA[i] * r) >> 8) * sinQ(s.WP[i])) >> 14 : 0;
-      if (wo > 2 || wo < -2) {
+      if (wo > 4 || wo < -4) {
         // a wobbling drop: two half lobes swing along its axis
         const ex = (cosQ(s.WX[i]) * wo) >> 14, ey = (sinQ(s.WX[i]) * wo) >> 14;
         lobe(id, cx + ex, cy + ey, Rq, 128);
@@ -715,6 +770,17 @@ export function draw(display, params) {
       if (s.FT[i] < 0) glint(cx - gx, cy - gy, (r * 9) >> 4, gs);
     }
   }
+  // a drop near its split goes hungry in the middle: its core dims, and in a dividing drop the waist
+  const rsplit = splitRadius((s.k1 + 256) >> 1);
+  for (let i = 0; i < s.n; i++) {
+    if (s.FT[i] >= 0) continue;
+    const rs = (rsplit * s.SJ[i]) >> 8, r0 = (rs * 154) >> 8;
+    let h = s.P[i] > 0 ? 256 : s.R[i] > r0 ? Math.floor(((s.R[i] - r0) * 256) / (rs - r0)) : 0;
+    if (h <= 0) continue;
+    if (h > 256) h = 256;
+    const cx = ((s.X[i] >> 4) + (s.ox >> 8)) & 1023, cy = ((s.Y[i] >> 4) + (s.oy >> 8)) & 2047;
+    hunger(cx, cy, (s.R[i] * 3) >> 6, h);
+  }
   // colours
   for (let i = 0; i < s.n; i++) {
     const d = s.DYE[i] * 3;
@@ -722,8 +788,7 @@ export function draw(display, params) {
     CG[i] = RAMP[d + 1];
     CB[i] = RAMP[d + 2];
   }
-  // the ground: near black for dark field and fluorescence, grey for phase contrast
-  const bgr = (4 * wf + 1 * wd + 84 * wp) >> 8, bgg = (6 * wf + 1 * wd + 92 * wp) >> 8, bgb = (16 * wf + 3 * wd + 104 * wp) >> 8;
+  const bgr = BG[0], bgg = BG[1], bgb = BG[2];
   // the fresh-fuel wave's ring in view, Q4
   const pcx = ((s.px >> 4) + (s.ox >> 8)) & 1023, pcy = ((s.py >> 4) + (s.oy >> 8)) & 2047, prq = s.pr >> 4;
   const pr2 = prq * prq, pband = prq * 192, pinv = prq > 0 ? Math.floor(1048576 / (2 * prq)) : 0;
@@ -733,6 +798,8 @@ export function draw(display, params) {
     const row = y << 6;
     const pdy = ((((y << 4) + 8 - pcy) + 1024) & 2047) - 1024;
     const qdy = ((((y << 4) + 8 - qcy) + 1024) & 2047) - 1024;
+    // the rows the wave's ring and the pipette's flash reach
+    const ring = s.pon && pdy * pdy < pr2 + pband, flash = qa && qdy * qdy < 65536;
     for (let x = 0; x < W; x++) {
       const o = row + x;
       const f = F1[o];
@@ -740,12 +807,13 @@ export function draw(display, params) {
       if (f >= 24) {
         let k = f >> 3;
         if (k > 1023) k = 1023;
-        const id = I1[o], lb = LB[k], lw = LW[k], lg = LG[k];
-        r = (CR[id] * lb + 255 * lw + bgr * lg) >> 8;
-        g = (CG[id] * lb + 255 * lw + bgg * lg) >> 8;
-        b = (CB[id] * lb + 255 * lw + bgb * lg) >> 8;
+        const id = I1[o];
+        const lb = (LB[k] * HM[HB[o]]) >> 8;
+        r = (CR[id] * lb + WR[k]) >> 8;
+        g = (CG[id] * lb + WG[k]) >> 8;
+        b = (CB[id] * lb + WB[k]) >> 8;
         // two drops pressed together: the film between them
-        if (F2[o] > 1240 && f < 2600) {
+        if (F2[o] > FILM_LO && f < FILM_HI) {
           r = (r * 90) >> 8;
           g = (g * 90) >> 8;
           b = (b * 90) >> 8;
@@ -757,7 +825,7 @@ export function draw(display, params) {
           b += (gl * 226) >> 8;
         }
       }
-      if (s.pon) {
+      if (ring) {
         const dx = ((((x << 4) + 8 - pcx) + 512) & 1023) - 512;
         const d2 = dx * dx + pdy * pdy;
         let e = d2 - pr2;
@@ -769,7 +837,7 @@ export function draw(display, params) {
           b += (w * 34) >> 8;
         }
       }
-      if (qa) {
+      if (flash) {
         const dx = ((((x << 4) + 8 - qcx) + 512) & 1023) - 512;
         const d2 = dx * dx + qdy * qdy;
         if (d2 < 65536) {
