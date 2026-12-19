@@ -634,7 +634,8 @@ void draw() {
     full = 0;
   } else {
     int32_t done = 0;
-    for (int32_t n = 0; n < nc && done < KST; n++) {
+    const int32_t kst = KST + (k4 > 0 ? (k4 * 16) >> 8 : 0);
+    for (int32_t n = 0; n < nc && done < kst; n++) {
       const int32_t c = rp;
       rp = c + 1 >= nc ? 0 : c + 1;
       if (DIRTY[c]) {

@@ -45,7 +45,7 @@ const NFM = 12; // flecks at most
 const NRA = 32; // the angles a cell's wall is measured at
 const WT = 13; // a wall's half thickness, Q4 LEDs
 const AMB = 40; // the shade's light, of 256 for a full fleck
-const KST = 8; // cells whose grains are drawn again a frame, at most
+const KST = 8; // cells whose grains are drawn again a frame, at most, and more as the stream quickens
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -600,7 +600,8 @@ export function draw(display, params) {
     s.full = 0;
   } else {
     let done = 0;
-    for (let n = 0; n < s.nc && done < KST; n++) {
+    const kst = KST + (s.k4 > 0 ? (s.k4 * 16) >> 8 : 0);
+    for (let n = 0; n < s.nc && done < kst; n++) {
       const c = s.rp;
       s.rp = c + 1 >= s.nc ? 0 : c + 1;
       if (s.DIRTY[c]) {
