@@ -280,10 +280,8 @@ static void tables() {
     FC[e * 3 + 1] = (uint8_t)c8(g);
     FC[e * 3 + 2] = (uint8_t)c8(b);
   }
-  for (int32_t i = 0; i <= 256; i++) {
-    const int32_t t = 256 - i;
-    FP[i] = (int16_t)((t * t) >> 8);
-  }
+  // a small hot core and a long orange skirt that comes down to nothing at the radius
+  for (int32_t i = 0; i <= 256; i++) FP[i] = (int16_t)((256 * 16) / (16 + i) - (15 * i) / 256);
   for (int32_t i = 0; i <= 4096; i++) OP[i] = (uint8_t)((240 * i) / (i + 100));
   for (int32_t p = 0; p < NP; p++) PT[p] = -1;
   tablesBuilt = true;

@@ -201,12 +201,10 @@ for (let e = 0; e < 256; e++) {
   FC[e * 3 + 1] = c8(g);
   FC[e * 3 + 2] = c8(b);
 }
-// a flash's glow by its distance: index d squared of 256 times its radius squared
+// a flash's glow by its distance: index d squared of 256 times its radius squared. A small hot
+// core and a long orange skirt that comes down to nothing at the radius
 const FP = new Int32Array(257);
-for (let i = 0; i <= 256; i++) {
-  const t = 256 - i;
-  FP[i] = (t * t) >> 8;
-}
+for (let i = 0; i <= 256; i++) FP[i] = tdiv(256 * 16, 16 + i) - tdiv(15 * i, 256);
 // how much a cell of smoke hides, by its density over 16
 const OP = new Uint8Array(4097);
 for (let i = 0; i <= 4096; i++) OP[i] = tdiv(240 * i, i + 100);
