@@ -825,7 +825,7 @@ function layRow(s, y, xa, xb) {
           let t = ha + (((hb - ha) * fy) >> 8);
           if (t > 255) t = 255;
           // not a glowing tile but tufts and embers, each LED its own
-          const em = (t * (64 + ((hsh(x, y, 23) + 127) * 3) / 4)) >> 9;
+          const em = (t * (64 + tdiv((hsh(x, y, 23) + 127) * 3, 4))) >> 9;
           r += (HEAT[t * 3] * em) >> 8;
           g += (HEAT[t * 3 + 1] * em) >> 8;
           b += (HEAT[t * 3 + 2] * em) >> 8;
