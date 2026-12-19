@@ -117,7 +117,19 @@ const WB = vtab(2, 23); // a burl's buckling, 4 apart
 const WF = vtab(3, 37); // ray flecks and fine figure, 8 apart
 // a roll's height across it, Q8 in, 0..128 out
 const CYL = new Int32Array(257);
-for (let q = 0; q <= 256; q++) CYL[q] = isqrt(q * (256 - q)) >> 0;
+for (let q = 0; q <= 256; q++) CYL[q] = isqrt(q * (256 - q));
+// square roots by table: sqrt(m) in Q5 for m below 4096, and anything larger cut down by
+// an even shift to land in it, so a root costs a count of leading zeros and one read
+const SQT = new Uint16Array(4096);
+for (let m = 0; m < 4096; m++) SQT[m] = isqrt(m << 10);
+function fsq(n) {
+  if (n < 4096) return SQT[n] >> 5;
+  const e = (32 - Math.clz32(n) - 11) >> 1;
+  return (SQT[n >> (e << 1)] << e) >> 5;
+}
+// 65536 over a radius, by sixteenths of an LED
+const RCP = new Int32Array(256);
+for (let i = 0; i < 256; i++) RCP[i] = tdiv(65536, i * 16 + 8);
 
 // the five timbers at -1, -1/2, 0, 1/2 and 1: maple, pine, oak, cherry, walnut
 const T_ER = [236, 242, 226, 224, 132], T_EG = [212, 210, 176, 140, 86], T_EB = [168, 140, 104, 96, 60]; // earlywood
@@ -147,13 +159,19 @@ function newState() {
     FRS: new Int32Array(W), // a fresh lane's sheen, of 256
     sk: 0, sx0: 0, sx1: 0, sby: 0, ssp: 0, scut: 0, swait: 40, srun: 0, // the stroke
     sld: 0, sph: 0, // the board sliding off (1) or on (2), and how far, of 256
-    rw: -1, // the ring width the table was built for
-    FRT: new Uint8Array(RMQ), YRT: new Uint8Array(RMQ), // each radius: how far through its ring, and its year
-    ck: -9999, COL: new Int32Array(256 * 3), // the timber the ramp was made for, and the ramp
-    LATE: new Int32Array(256),
-    DEF: new Int32Array(N), // how far knots and eyes push the rings, Q4
-    KN: new Uint8Array(N), // 1..190 inside a knot by how far from its middle, 199 its bark, 200..214 a burl's eye
-    FB: new Uint8Array(N * 3), // the frame
+    bn: 0, // boards so far
+    COL: new Int32Array(256 * 3), // the timber's ramp from earlywood to latewood
+    LATE: new Int32Array(256), // and the profile through a ring
+    RT: new Uint8Array(RMQ), // each radius: how far into the ramp
+    // what the face was last drawn for: the knobs, the board
+    c1: -9999, c3: -9999, c4: -9999, cn: -1, cb: -1,
+    ALB: new Uint8Array(N * 3), // the face in the window's full light, by board row
+    CDP: new Int16Array(N), // the depth each LED of it was drawn at, -1 for none
+    CRL: new Int8Array(N), // maple's curl there, half its strength
+    // the knots and eyes cut by one column at one depth
+    kd: -1, KV: new Int32Array(NKN), KCY: new Int32Array(NKN), KIY: new Int32Array(NKN), KKR: new Int32Array(NKN), KDX: new Int32Array(NKN),
+    EV: new Int32Array(NEY), EIE: new Int32Array(NEY), EDX: new Int32Array(NEY), EER: new Int32Array(NEY), EST: new Int32Array(NEY),
+    LC: new Int32Array(W * 3), // each column's light
   };
 }
 
@@ -200,24 +218,12 @@ function newBoard(s) {
     s.DEP[x] = 0;
     s.FRS[x] = 0;
   }
-  s.rw = -1;
+  s.bn++;
 }
 
-// the ring table: for each radius, how far through its year and which year
-function rings(s, rw) {
-  let r = 0, y = 0;
-  while (r < RMQ) {
-    const w = (rw * s.YF[y % NYR]) >> 8;
-    for (let i = 0; i < w && r < RMQ; i++, r++) {
-      s.FRT[r] = tdiv(i * 256, w);
-      s.YRT[r] = y % NYR;
-    }
-    y++;
-  }
-  s.rw = rw;
-}
-// the timber's ramp from earlywood to latewood, and the profile through a ring
-function ramp(s, k1) {
+// the timber's ramp from earlywood to latewood, the profile through a ring, and for each
+// radius how far into the ramp the board's rings put it
+function tone(s, k1) {
   const er = at5(T_ER, k1), eg = at5(T_EG, k1), eb = at5(T_EB, k1);
   const lr = at5(T_LR, k1), lg = at5(T_LG, k1), lb = at5(T_LB, k1);
   for (let t = 0; t < 256; t++) {
@@ -235,7 +241,13 @@ function ramp(s, k1) {
     } else v = 256 - tdiv((f - top) * 256, 256 - top);
     s.LATE[f] = (v * con) >> 8;
   }
-  s.ck = k1;
+  const rw = at5(T_RW, k1);
+  let r = 0, y = 0;
+  while (r < RMQ) {
+    const w = (rw * s.YF[y % NYR]) >> 8, yd = s.YD[y % NYR];
+    for (let i = 0; i < w && r < RMQ; i++, r++) s.RT[r] = (s.LATE[tdiv(i * 256, w)] * yd) >> 8;
+    y++;
+  }
 }
 
 function tick(s) {
@@ -338,22 +350,154 @@ export function update(dt, input, params) {
   }
 }
 
+
+// the knots and burl eyes one column cuts at depth d: which of them reach it, and their size there
+function cutAt(s, x, d, G) {
+  s.kd = d;
+  for (let k = 0; k < NKN; k++) {
+    s.KV[k] = 0;
+    if (k >= s.nk) continue;
+    const ang = (G.phi + s.KA[k]) & 4095;
+    const ux = -SIN[ang], uv = -COS(ang); // the branch, from the heart toward the face, Q14
+    if (uv > -1200) continue; // a branch running along the face is not cut across
+    const ky = s.KY[k];
+    const pu = G.PU + ((s.bsu * (ky - 1024)) >> 12), pv = G.PV + ((s.bsv * (ky - 1024)) >> 12);
+    const t = tdiv((d - pv) * 16384, uv); // how far out along the branch the face is, Q4
+    if (t < 0 || t > 3600) continue;
+    const cu = pu + ((ux * t) >> 14), cy = ky - ((s.KR[k] * t) >> 8);
+    const kr = 16 + ((s.KG[k] * t) >> 8);
+    let eu = tdiv(16384 * 16, -uv); // stretched across the face where the branch slants, Q4
+    if (eu > 64) eu = 64;
+    const au = (kr * eu) >> 4, ay = kr + (kr >> 2);
+    const dx = ((x * 16 - 504 - cu) * tdiv(65536, au)) >> 8; // Q8 of the knot's radius
+    if (dx >= 768 || dx <= -768) continue;
+    s.KV[k] = 1;
+    s.KCY[k] = cy;
+    s.KIY[k] = tdiv(65536, ay);
+    s.KKR[k] = kr;
+    s.KDX[k] = dx * dx;
+  }
+  for (let e = 0; e < NEY; e++) {
+    s.EV[e] = 0;
+    if (G.k4 <= 0) continue;
+    const dz = iabs(d - s.EZ[e]);
+    if (dz >= s.ES[e]) continue;
+    const st = tdiv((s.ES[e] - dz) * G.k4, s.ES[e]); // of 256
+    const er = 12 + ((s.ER[e] * st) >> 8);
+    const ie = tdiv(65536, er);
+    const dx = ((x * 16 + 8 - s.EX[e]) * ie) >> 8;
+    if (dx >= 768 || dx <= -768) continue;
+    s.EV[e] = 1;
+    s.EIE[e] = ie;
+    s.EDX[e] = dx * dx;
+    s.EER[e] = er;
+    s.EST[e] = st;
+  }
+}
+
+// one LED of the face at depth d, in the window's full light
+function face(s, x, yb, d, G) {
+  const p = yb * W + x, o = p * 3;
+  const yq = yb * 16 + 8 - 1024;
+  const pu = G.PU + ((s.bsu * yq) >> 12), pv = G.PV + ((s.bsv * yq) >> 12);
+  const du = x * 16 - 504 - pu, dv = pv - d;
+  const r = fsq(du * du + dv * dv);
+  // knots pull the rings round them and eyes push them out
+  let def = 0, kn = 0;
+  for (let k = 0; k < s.nk; k++) {
+    if (!s.KV[k]) continue;
+    const dy = ((yb * 16 + 8 - s.KCY[k]) * s.KIY[k]) >> 8;
+    if (dy >= 768 || dy <= -768) continue;
+    const q2 = s.KDX[k] + dy * dy;
+    if (q2 >= 589824) continue;
+    const q = fsq(q2); // 256 at the knot's edge
+    if (q < 256) kn = s.KD[k] && q > 206 ? 199 : 1 + ((q * 190) >> 8);
+    const b = 768 - q;
+    def -= (((b * b) >> 10) * s.KKR[k]) >> 9;
+  }
+  if (G.k4 > 0)
+    for (let e = 0; e < NEY; e++) {
+      if (!s.EV[e]) continue;
+      const dy = ((yb * 16 + 8 - s.EY[e]) * s.EIE[e]) >> 8;
+      if (dy >= 768 || dy <= -768) continue;
+      const q2 = s.EDX[e] + dy * dy;
+      if (q2 >= 589824) continue;
+      const q = fsq(q2);
+      if (q < 60 && kn === 0) kn = 200 + (q >> 2);
+      const b = 768 - q;
+      def += (((b * b) >> 10) * s.EER[e] * s.EST[e]) >> 17;
+    }
+  // the rings wander through the log, and in a burl they buckle
+  const cq = dv + yb * 4 + s.ty * 16, iy = (cq >> 4) & 127, ix = ((du >> 4) + s.tx) & 127;
+  let rr = r + ((WA[iy * 128 + ix] * G.a1) >> 7) + def + s.rsh;
+  if (G.a2) rr += (WB[iy * 128 + ((ix + s.tx * 3) & 127)] * G.a2) >> 6;
+  rr = rr < 0 ? 0 : rr >= RMQ ? RMQ - 1 : rr;
+  const t = s.RT[rr], COL = s.COL;
+  let cr = COL[t * 3], cg = COL[t * 3 + 1], cb = COL[t * 3 + 2];
+  // walnut and cherry keep a pale band of sapwood towards the bark
+  if (G.sap && r > G.sap0) {
+    const m = r - G.sap0 > 160 ? G.sap : tdiv((r - G.sap0) * G.sap, 160);
+    cr += ((SAPC[0] - cr) * m) >> 8;
+    cg += ((SAPC[1] - cg) * m) >> 8;
+    cb += ((SAPC[2] - cb) * m) >> 8;
+  }
+  let g = 256;
+  // oak's rays show as flecks where the face runs along the radius
+  if (G.ray) {
+    const fl = WF[(((rr >> 3) + s.tx) & 127) * 128 + ((yb * 3 + s.ty) & 127)];
+    if (fl > 40) g += ((((fl - 40) * ((iabs(du) * RCP[r >= 4096 ? 255 : r >> 4]) >> 8)) >> 8) * G.ray) >> 8;
+  }
+  if (kn) {
+    if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8; // a burl's pin knot
+    else if (kn === 199) g = (g * 60) >> 8; // the bark round a dead knot
+    else {
+      // a knot: darker, reddish, in rings of its own
+      const ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
+      cr = (cr * (120 + ring)) >> 8;
+      cg = (cg * (84 + ring)) >> 8;
+      cb = (cb * (72 + ring)) >> 8;
+    }
+  }
+  const R = (cr * g) >> 8, Gc = (cg * g) >> 8, B = (cb * g) >> 8;
+  s.ALB[o] = R > 255 ? 255 : R;
+  s.ALB[o + 1] = Gc > 255 ? 255 : Gc;
+  s.ALB[o + 2] = B > 255 ? 255 : B;
+  // maple's curl: stripes across the board that the light turns over
+  s.CRL[p] = G.crl ? (SIN[(((yb * 700) & 4095) + WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)] * 6) & 4095] * G.crl) >> 15 : 0;
+  s.CDP[p] = d;
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s) return;
   const k1 = s.k1, k3 = s.k3, k4 = s.k4;
-  const rw = at5(T_RW, k1);
-  if (rw !== s.rw) rings(s, rw);
-  if (k1 !== s.ck) ramp(s, k1);
-  const COL = s.COL, LATE = s.LATE, FRT = s.FRT, YRT = s.YRT, YD = s.YD, DEF = s.DEF, KN = s.KN, DEP = s.DEP, FRS = s.FRS, FB = s.FB;
-  const ray = at5(T_RAY, k1), crl = at5(T_CRL, k1), sap = at5(T_SAP, k1);
+  // the face is kept between frames and drawn again only where the plane has lowered it,
+  // or all of it when a knob turns or a new board comes in
+  if (k1 !== s.c1 || s.bn !== s.cb) tone(s, k1);
+  if (k1 !== s.c1 || k3 !== s.c3 || k4 !== s.c4 || s.nk !== s.cn || s.bn !== s.cb) {
+    s.CDP.fill(-1);
+    s.c1 = k1;
+    s.c3 = k3;
+    s.c4 = k4;
+    s.cn = s.nk;
+    s.cb = s.bn;
+  }
   // where the heart lies under the face's middle: below it, beside it, or just under the face
   const phi = k3 < 0 ? (-k3 * 1024) >> 8 : 0;
   const rk = k3 > 0 ? s.br0 - (((s.br0 - 40) * k3) >> 8) : s.br0;
-  const PU = ((s.bpu * COS(phi)) >> 14) + ((SIN[phi] * rk) >> 14);
-  const PV = (COS(phi) * rk) >> 14;
-  // how far the rings wander, Q4 per 128 of the table, and how hard a burl buckles them
-  const a1 = at3([6, 40, 64], k4), a2 = k4 > 0 ? (k4 * 56) >> 8 : 0;
+  const G = {
+    phi,
+    PU: ((s.bpu * COS(phi)) >> 14) + ((SIN[phi] * rk) >> 14),
+    PV: (COS(phi) * rk) >> 14,
+    // how far the rings wander, Q4 per 128 of the table, and how hard a burl buckles them
+    a1: at3([6, 40, 64], k4),
+    a2: k4 > 0 ? (k4 * 56) >> 8 : 0,
+    k4,
+    ray: at5(T_RAY, k1),
+    crl: at5(T_CRL, k1),
+    sap: at5(T_SAP, k1),
+    sap0: s.br0 + 400,
+  };
   // the board sliding: how far down its rows are drawn, LEDs
   let off = 0;
   if (s.sld === 1) off = (s.sph * s.sph * 132) >> 16;
@@ -365,178 +509,75 @@ export function draw(display, params) {
   const LG = 248 + ((SIN[s.w1 >>> 20] * 8) >> 14), LB = 228 + ((SIN[((s.w1 >>> 20) + 1024) & 4095] * 18) >> 14);
   const lsw = SIN[s.w2 >>> 20];
   const ldr = (SIN[s.w3 >>> 20] * 10) >> 14;
-  let dm = 0;
-  for (let x = BX0; x <= BX1; x++) dm += DEP[x];
-  dm = tdiv(dm, BX1 - BX0 + 1);
-
-  // knots and burl eyes: how far they push the rings, and what lies inside a knot
-  DEF.fill(0);
-  KN.fill(0);
-  for (let k = 0; k < s.nk; k++) {
-    const ang = (phi + s.KA[k]) & 4095;
-    const ux = -SIN[ang], uv = -COS(ang); // the branch, from the heart toward the face, Q14
-    if (uv > -1200) continue; // a branch running along the face is not cut across
-    const ky = s.KY[k];
-    const pu = PU + ((s.bsu * (ky - 1024)) >> 12), pv = PV + ((s.bsv * (ky - 1024)) >> 12);
-    const t = tdiv((dm - pv) * 16384, uv); // how far out along the branch the face is, Q4
-    if (t < 0 || t > 3600) continue;
-    const cu = pu + ((ux * t) >> 14), cy = ky - ((s.KR[k] * t) >> 8);
-    const kr = 16 + ((s.KG[k] * t) >> 8);
-    let eu = tdiv(16384 * 16, -uv); // stretched across the face where the branch slants, Q4
-    if (eu > 64) eu = 64;
-    const au = (kr * eu) >> 4, ay = kr + (kr >> 2);
-    const cx = (cu + 504) >> 4, cyl = (cy >> 4) + off;
-    const rxl = ((au * 3) >> 4) + 1, ryl = ((ay * 3) >> 4) + 1;
-    const xa = cx - rxl < BX0 ? BX0 : cx - rxl, xb = cx + rxl > BX1 ? BX1 : cx + rxl;
-    const ya = cyl - ryl < 0 ? 0 : cyl - ryl, yb = cyl + ryl > H - 1 ? H - 1 : cyl + ryl;
-    const iau = tdiv(65536, au), iay = tdiv(65536, ay), dead = s.KD[k];
-    for (let y = ya; y <= yb; y++) {
-      const dy = (((y - off) * 16 + 8 - cy) * iay) >> 8; // Q8 of the knot's radius
-      const dy2 = dy * dy;
-      if (dy2 >= 589824) continue;
-      for (let x = xa; x <= xb; x++) {
-        const dx = ((x * 16 - 504 - cu) * iau) >> 8;
-        const q2 = dx * dx + dy2;
-        if (q2 >= 589824) continue;
-        const p = y * W + x, q = isqrt(q2); // 256 at the knot's edge
-        if (q < 256) KN[p] = dead && q > 206 ? 199 : 1 + ((q * 190) >> 8);
-        const b = 768 - q;
-        DEF[p] -= (((b * b) >> 10) * kr) >> 9;
-      }
-    }
+  const DEP = s.DEP, LC = s.LC, ALB = s.ALB, CDP = s.CDP, CRL = s.CRL;
+  // each column's light: the window on the left, the sheen of a fresh lane, the step down into a lane
+  for (let x = BX0; x <= BX1; x++) {
+    let l = 226 - (((x - BX0) * 34) >> 6) + ldr + ((s.FRS[x] * 22) >> 8);
+    if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 30;
+    if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 10;
+    if (x === BX0) l += 14;
+    else if (x === BX1) l -= 40;
+    LC[x * 3] = l;
+    LC[x * 3 + 1] = (l * LG) >> 8;
+    LC[x * 3 + 2] = (l * LB) >> 8;
   }
-  if (k4 > 0) {
-    for (let e = 0; e < NEY; e++) {
-      const dz = iabs(dm - s.EZ[e]);
-      if (dz >= s.ES[e]) continue;
-      const st = tdiv((s.ES[e] - dz) * k4, s.ES[e]); // of 256
-      const er = 12 + ((s.ER[e] * st) >> 8);
-      const cx = s.EX[e] >> 4, cyl = (s.EY[e] >> 4) + off, rl = ((er * 3) >> 4) + 1;
-      const xa = cx - rl < BX0 ? BX0 : cx - rl, xb = cx + rl > BX1 ? BX1 : cx + rl;
-      const ya = cyl - rl < 0 ? 0 : cyl - rl, yb = cyl + rl > H - 1 ? H - 1 : cyl + rl;
-      const ie = tdiv(65536, er);
-      for (let y = ya; y <= yb; y++) {
-        const dy = (((y - off) * 16 + 8 - s.EY[e]) * ie) >> 8;
-        for (let x = xa; x <= xb; x++) {
-          const dx = ((x * 16 + 8 - s.EX[e]) * ie) >> 8;
-          const q2 = dx * dx + dy * dy;
-          if (q2 >= 589824) continue;
-          const q = isqrt(q2), p = y * W + x;
-          if (q < 60 && KN[p] === 0) KN[p] = 200 + (q >> 2);
-          const b = 768 - q;
-          DEF[p] += (((b * b) >> 10) * er * st) >> 17;
-        }
-      }
-    }
+  // the stroke: the blade's row, and the shaving rolling up ahead of it
+  const st = s.sk && !s.sld;
+  const blade = st ? s.sby >> 4 : -999;
+  let cd = 0, yt = 0, ye = -999;
+  if (st) {
+    const trav = (H + 2) * 16 - s.sby;
+    cd = 28 + ((isqrt(trav << 4) * 3) >> 2);
+    if (cd > 112) cd = 112;
+    yt = (s.sby - cd) >> 4;
+    ye = s.sby >> 4;
   }
-
-  // the face, row by row
-  const sap0 = s.br0 + 400;
-  const blade = s.sk && !s.sld ? s.sby >> 4 : -999;
-  for (let y = 0; y < H; y++) {
-    const yb = y - off;
-    const yq = yb * 16 + 8 - 1024;
-    const pu = PU + ((s.bsu * yq) >> 12), pv = PV + ((s.bsv * yq) >> 12);
-    const cph = (yb * 700) & 4095;
-    for (let x = 0; x < W; x++) {
-      const o = (y * W + x) * 3;
+  const er = s.COL[0], eg = s.COL[1], eb = s.COL[2];
+  for (let x = 0; x < W; x++) {
+    s.kd = -1;
+    const lane = st && x >= s.sx0 && x <= s.sx1;
+    const edge = x === s.sx0 || x === s.sx1;
+    for (let y = 0; y < H; y++) {
+      const yb = y - off;
       if (x < BX0 || x > BX1 || yb < 0 || yb >= H) {
         // the bench
         const n = WF[((y * 3) & 127) * 128 + ((x * 5) & 127)] >> 4;
-        FB[o] = BENCH[0] + n;
-        FB[o + 1] = BENCH[1] + (n >> 1);
-        FB[o + 2] = BENCH[2] + (n >> 1);
+        display.setPixel(x, y, BENCH[0] + n, BENCH[1] + (n >> 1), BENCH[2] + (n >> 1));
         continue;
       }
-      const p = y * W + x;
-      let d = DEP[x];
-      if (yb > blade && x >= s.sx0 && x <= s.sx1) d += s.scut;
-      const du = x * 16 - 504 - pu, dv = pv - d;
-      const r = isqrt(du * du + dv * dv);
-      // the rings wander through the log, and in a burl they buckle
-      const cq = dv + yb * 4 + s.ty * 16, iy = cq >> 4, fy = (cq & 15) << 4;
-      const ix = ((du >> 4) + s.tx) & 127;
-      const wa0 = WA[(iy & 127) * 128 + ix], wa1 = WA[((iy + 1) & 127) * 128 + ix];
-      let rr = r + ((((wa0 << 8) + (wa1 - wa0) * fy) >> 8) * a1 >> 7) + DEF[p] + s.rsh;
-      if (a2) rr += (WB[(iy & 127) * 128 + ((ix + s.tx * 3) & 127)] * a2) >> 6;
-      rr = rr < 0 ? 0 : rr >= RMQ ? RMQ - 1 : rr;
-      const t = (LATE[FRT[rr]] * YD[YRT[rr]]) >> 8;
-      let cr = COL[t * 3], cg = COL[t * 3 + 1], cb = COL[t * 3 + 2];
-      // walnut and cherry keep a pale band of sapwood towards the bark
-      if (sap && r > sap0) {
-        const m = r - sap0 > 160 ? sap : tdiv((r - sap0) * sap, 160);
-        cr += ((SAPC[0] - cr) * m) >> 8;
-        cg += ((SAPC[1] - cg) * m) >> 8;
-        cb += ((SAPC[2] - cb) * m) >> 8;
-      }
-      let g = 256;
-      // oak's rays show as flecks where the face runs along the radius
-      if (ray) {
-        const fl = WF[(((rr >> 3) + s.tx) & 127) * 128 + ((yb * 3 + s.ty) & 127)];
-        if (fl > 40) g += ((((fl - 40) * tdiv(iabs(du) * 256, r + 1)) >> 8) * ray) >> 8;
-      }
-      // maple's curl: stripes across the board that the light turns over
-      if (crl) {
-        const wv = WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)];
-        g += (((SIN[(cph + wv * 6) & 4095] * crl) >> 14) * lsw) >> 16;
-      }
-      const kn = KN[p];
-      if (kn) {
-        if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8; // a burl's pin knot
-        else if (kn === 199) g = (g * 60) >> 8; // the bark round a dead knot
-        else {
-          // a knot: darker, reddish, in rings of its own
-          const ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
-          cr = (cr * (120 + ring)) >> 8;
-          cg = (cg * (84 + ring)) >> 8;
-          cb = (cb * (72 + ring)) >> 8;
-        }
-      }
-      // the window on the left, the sheen of a fresh lane, the step down into a lane
-      let l = 226 - (((x - BX0) * 34) >> 6) + ldr + ((FRS[x] * 22) >> 8);
-      if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 30;
-      if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 10;
-      if (x === BX0) l += 14;
-      else if (x === BX1) l -= 40;
-      g = (g * l) >> 8;
-      const R = (((cr * g) >> 8) * 256) >> 8, G = (((cg * g) >> 8) * LG) >> 8, B = (((cb * g) >> 8) * LB) >> 8;
-      FB[o] = R > 255 ? 255 : R;
-      FB[o + 1] = G > 255 ? 255 : G;
-      FB[o + 2] = B > 255 ? 255 : B;
-    }
-  }
-
-  // the shaving rolling up ahead of the blade, and its shadow on the fresh face behind it
-  if (s.sk && !s.sld) {
-    const trav = (H + 2) * 16 - s.sby;
-    let cd = 28 + ((isqrt(trav << 4) * 3) >> 2);
-    if (cd > 112) cd = 112;
-    const yt = (s.sby - cd) >> 4, ye = s.sby >> 4;
-    const er = COL[0], eg = COL[1], eb = COL[2];
-    for (let y = yt < 0 ? 0 : yt; y <= ye + 2 && y < H; y++) {
-      for (let x = s.sx0; x <= s.sx1; x++) {
-        const o = (y * W + x) * 3;
-        if (y > ye) {
-          if (x > s.sx0 + 1) {
-            FB[o] = (FB[o] * 170) >> 8;
-            FB[o + 1] = (FB[o + 1] * 170) >> 8;
-            FB[o + 2] = (FB[o + 2] * 170) >> 8;
-          }
-          continue;
-        }
+      if (lane && y >= yt && y <= ye) {
+        // the shaving, a roll lit from above
         let q = tdiv((s.sby - y * 16 - 8) * 256, cd);
         q = q < 0 ? 0 : q > 256 ? 256 : q;
-        const b = 150 + CYL[q] + (q > 128 ? 24 : 0) - (x === s.sx0 || x === s.sx1 ? 40 : 0);
-        const R = (er * b) >> 8, G = (((eg * b) >> 8) * LG) >> 8, B = (((eb * b) >> 8) * LB) >> 8;
-        FB[o] = R > 255 ? 255 : R;
-        FB[o + 1] = G > 255 ? 255 : G;
-        FB[o + 2] = B > 255 ? 255 : B;
+        const b = 150 + CYL[q] + (q > 128 ? 24 : 0) - (edge ? 40 : 0);
+        const R = (er * b) >> 8, Gc = (((eg * b) >> 8) * LG) >> 8, B = (((eb * b) >> 8) * LB) >> 8;
+        display.setPixel(x, y, R > 255 ? 255 : R, Gc > 255 ? 255 : Gc, B > 255 ? 255 : B);
+        continue;
       }
+      const d = lane && yb > blade ? DEP[x] + s.scut : DEP[x];
+      const p = yb * W + x, o = p * 3;
+      if (CDP[p] !== d) {
+        if (s.kd !== d) cutAt(s, x, d, G);
+        face(s, x, yb, d, G);
+      }
+      let lr = LC[x * 3], lg = LC[x * 3 + 1], lb = LC[x * 3 + 2];
+      if (G.crl) {
+        const gc = 256 + ((CRL[p] * lsw) >> 15);
+        lr = (lr * gc) >> 8;
+        lg = (lg * gc) >> 8;
+        lb = (lb * gc) >> 8;
+      }
+      let R = (ALB[o] * lr) >> 8, Gc = (ALB[o + 1] * lg) >> 8, B = (ALB[o + 2] * lb) >> 8;
+      R = R > 255 ? 255 : R;
+      Gc = Gc > 255 ? 255 : Gc;
+      B = B > 255 ? 255 : B;
+      if (lane && y > ye && y <= ye + 2 && x > s.sx0 + 1) {
+        // the shaving's shadow on the fresh face behind it
+        R = (R * 170) >> 8;
+        Gc = (Gc * 170) >> 8;
+        B = (B * 170) >> 8;
+      }
+      display.setPixel(x, y, R, Gc, B);
     }
   }
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const o = (y * W + x) * 3;
-      display.setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
-    }
 }

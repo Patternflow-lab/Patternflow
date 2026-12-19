@@ -71,16 +71,19 @@ static const int32_t WAND[3] = {6, 40, 64};
 float timberK = 0.0f, knotsK = 2.0f, sawnK = 0.0f, burlK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
-static int16_t CYL[257];  // a roll's height across it, Q8 in, 0..128 out
-static uint8_t FRT[RMQ], YRT[RMQ];  // each radius: how far through its ring, and its year
+static int16_t CYL[257];   // a roll's height across it, Q8 in, 0..128 out
+static int32_t RCP[256];    // 65536 over a radius, by sixteenths of an LED
 static int32_t COL[256 * 3];  // the timber's ramp from earlywood to latewood
 static int32_t LATE[256];     // and the profile through a ring
-static int8_t* WA = nullptr;  // the heap block: the rings' wander, a lattice 16 LEDs apart,
+static int32_t LC[W * 3];     // each column's light
+static uint16_t* SQT = nullptr;  // the heap block: square roots, Q5,
+static uint8_t* RT = nullptr;    // each radius: how far into the ramp,
+static int8_t* WA = nullptr;  // the rings' wander, a lattice 16 LEDs apart,
 static int8_t* WB = nullptr;  // a burl's buckling, 4 apart,
 static int8_t* WF = nullptr;  // ray flecks and fine figure, 8 apart,
-static int16_t* DEF = nullptr;  // how far knots and eyes push the rings, Q4,
-static uint8_t* KN = nullptr;   // 1..190 inside a knot by how far from its middle, 199 its bark, 200..214 a burl's eye,
-static uint8_t* FB = nullptr;   // and the frame
+static uint8_t* ALB = nullptr;  // the face in the window's full light, by board row,
+static int16_t* CDP = nullptr;  // the depth each LED of it was drawn at, -1 for none,
+static int8_t* CRL = nullptr;   // and maple's curl there, half its strength
 static bool tablesBuilt = false;
 
 static int32_t init = 0, acc = 0;
@@ -96,8 +99,16 @@ static int32_t DEP[W];  // how deep each column is planed, Q4
 static int32_t FRS[W];  // a fresh lane's sheen, of 256
 static int32_t sk = 0, sx0 = 0, sx1 = 0, sby = 0, ssp = 0, scut = 0, swait = 40, srun = 0;  // the stroke
 static int32_t sld = 0, sph = 0;  // the board sliding off (1) or on (2), and how far, of 256
-static int32_t rwb = -1;     // the ring width the table was built for
-static int32_t ck = -9999;   // the timber the ramp was made for
+static int32_t bn = 0;  // boards so far
+// what the face was last drawn for: the knobs, the board
+static int32_t c1 = -9999, c3 = -9999, c4 = -9999, cn = -1, cb = -1;
+// the knots and eyes cut by one column at one depth
+static int32_t kd = -1;
+static int32_t KV[NKN], KCY[NKN], KIY[NKN], KKR[NKN], KDX[NKN];
+static int32_t EV[NEY], EIE[NEY], EDX[NEY], EER[NEY], EST[NEY];
+struct Geo {
+  int32_t phi, PU, PV, a1, a2, k4, ray, crl, sap, sap0;
+};
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t k = PFMath::ifloor(v * 256.0f);
@@ -128,6 +139,13 @@ static int32_t isqrt(int32_t n) {
   return r;
 }
 
+// square roots by table: anything from 4096 up is cut down by an even shift to land in it
+static inline int32_t fsq(int32_t n) {
+  if (n < 4096) return SQT[n] >> 5;
+  const int32_t e = (32 - __builtin_clz((uint32_t)n) - 11) >> 1;
+  return ((int32_t)SQT[n >> (e << 1)] << e) >> 5;
+}
+
 // a hash of two lattice points and a salt, -127..127
 static int32_t hsh(int32_t i, int32_t j, int32_t s) {
   uint32_t h = ((uint32_t)i * 0x27d4eb2du) ^ ((uint32_t)j * 0x165667b1u) ^ ((uint32_t)s * 0x9e3779b9u);
@@ -156,14 +174,16 @@ static void vtab(int8_t* T, int32_t k, int32_t salt) {
 static void tables() {
   if (tablesBuilt) return;
   if (!WA) {
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)128 * 128 * 3 + (size_t)N * 2 + N + (size_t)N * 3);
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)4096 * 2 + RMQ + (size_t)128 * 128 * 3 + (size_t)N * 3 + (size_t)N * 2 + N);
     if (!m) return;
-    WA = (int8_t*)m;
+    SQT = (uint16_t*)m;
+    RT = (uint8_t*)(SQT + 4096);
+    WA = (int8_t*)(RT + RMQ);
     WB = WA + 128 * 128;
     WF = WB + 128 * 128;
-    DEF = (int16_t*)(WF + 128 * 128);
-    KN = (uint8_t*)(DEF + N);
-    FB = KN + N;
+    ALB = (uint8_t*)(WF + 128 * 128);
+    CDP = (int16_t*)(ALB + N * 3);
+    CRL = (int8_t*)(CDP + N);
   }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
@@ -172,6 +192,8 @@ static void tables() {
     SIN[a] = (int16_t)(a < 2048 ? v : -v);
   }
   for (int32_t q = 0; q <= 256; q++) CYL[q] = (int16_t)isqrt(q * (256 - q));
+  for (int32_t m = 0; m < 4096; m++) SQT[m] = (uint16_t)isqrt(m << 10);
+  for (int32_t i = 0; i < 256; i++) RCP[i] = 65536 / (i * 16 + 8);
   vtab(WA, 4, 11);
   vtab(WB, 2, 23);
   vtab(WF, 3, 37);
@@ -227,24 +249,12 @@ static void newBoard() {
     DEP[x] = 0;
     FRS[x] = 0;
   }
-  rwb = -1;
+  bn++;
 }
 
-// the ring table: for each radius, how far through its year and which year
-static void rings(int32_t rw) {
-  int32_t r = 0, y = 0;
-  while (r < RMQ) {
-    const int32_t w = (rw * YF[y % NYR]) >> 8;
-    for (int32_t i = 0; i < w && r < RMQ; i++, r++) {
-      FRT[r] = (uint8_t)(i * 256 / w);
-      YRT[r] = (uint8_t)(y % NYR);
-    }
-    y++;
-  }
-  rwb = rw;
-}
-// the timber's ramp from earlywood to latewood, and the profile through a ring
-static void ramp(int32_t kk) {
+// the timber's ramp from earlywood to latewood, the profile through a ring, and for each
+// radius how far into the ramp the board's rings put it
+static void tone(int32_t kk) {
   const int32_t er = at5(T_ER, kk), eg = at5(T_EG, kk), eb = at5(T_EB, kk);
   const int32_t lr = at5(T_LR, kk), lg = at5(T_LG, kk), lb = at5(T_LB, kk);
   for (int32_t t = 0; t < 256; t++) {
@@ -262,7 +272,13 @@ static void ramp(int32_t kk) {
     } else v = 256 - (f - top) * 256 / (256 - top);
     LATE[f] = (v * con) >> 8;
   }
-  ck = kk;
+  const int32_t rw = at5(T_RW, kk);
+  int32_t r = 0, y = 0;
+  while (r < RMQ) {
+    const int32_t w = (rw * YF[y % NYR]) >> 8, yd = YD[y % NYR];
+    for (int32_t i = 0; i < w && r < RMQ; i++, r++) RT[r] = (uint8_t)((LATE[i * 256 / w] * yd) >> 8);
+    y++;
+  }
 }
 
 static void tick() {
@@ -363,6 +379,122 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// the knots and burl eyes one column cuts at depth d: which of them reach it, and their size there
+static void cutAt(int32_t x, int32_t d, const Geo& G) {
+  kd = d;
+  for (int32_t k = 0; k < NKN; k++) {
+    KV[k] = 0;
+    if (k >= nk) continue;
+    const int32_t ang = (G.phi + KA[k]) & 4095;
+    const int32_t ux = -SIN[ang], uv = -COS(ang);  // the branch, from the heart toward the face, Q14
+    if (uv > -1200) continue;  // a branch running along the face is not cut across
+    const int32_t ky = KY[k];
+    const int32_t pu = G.PU + ((bsu * (ky - 1024)) >> 12), pv = G.PV + ((bsv * (ky - 1024)) >> 12);
+    const int32_t t = (d - pv) * 16384 / uv;  // how far out along the branch the face is, Q4
+    if (t < 0 || t > 3600) continue;
+    const int32_t cu = pu + ((ux * t) >> 14), cy = ky - ((KR[k] * t) >> 8);
+    const int32_t kr = 16 + ((KG[k] * t) >> 8);
+    int32_t eu = 16384 * 16 / -uv;  // stretched across the face where the branch slants, Q4
+    if (eu > 64) eu = 64;
+    const int32_t au = (kr * eu) >> 4, ay = kr + (kr >> 2);
+    const int32_t dx = ((x * 16 - 504 - cu) * (65536 / au)) >> 8;  // Q8 of the knot's radius
+    if (dx >= 768 || dx <= -768) continue;
+    KV[k] = 1;
+    KCY[k] = cy;
+    KIY[k] = 65536 / ay;
+    KKR[k] = kr;
+    KDX[k] = dx * dx;
+  }
+  for (int32_t e = 0; e < NEY; e++) {
+    EV[e] = 0;
+    if (G.k4 <= 0) continue;
+    const int32_t dz = iabs(d - EZ[e]);
+    if (dz >= ES[e]) continue;
+    const int32_t st = (ES[e] - dz) * G.k4 / ES[e];  // of 256
+    const int32_t er = 12 + ((ER[e] * st) >> 8);
+    const int32_t ie = 65536 / er;
+    const int32_t dx = ((x * 16 + 8 - EX[e]) * ie) >> 8;
+    if (dx >= 768 || dx <= -768) continue;
+    EV[e] = 1;
+    EIE[e] = ie;
+    EDX[e] = dx * dx;
+    EER[e] = er;
+    EST[e] = st;
+  }
+}
+
+// one LED of the face at depth d, in the window's full light
+static void face(int32_t x, int32_t yb, int32_t d, const Geo& G) {
+  const int32_t p = yb * W + x, o = p * 3;
+  const int32_t yq = yb * 16 + 8 - 1024;
+  const int32_t pu = G.PU + ((bsu * yq) >> 12), pv = G.PV + ((bsv * yq) >> 12);
+  const int32_t du = x * 16 - 504 - pu, dv = pv - d;
+  const int32_t r = fsq(du * du + dv * dv);
+  // knots pull the rings round them and eyes push them out
+  int32_t def = 0, kn = 0;
+  for (int32_t k = 0; k < nk; k++) {
+    if (!KV[k]) continue;
+    const int32_t dy = ((yb * 16 + 8 - KCY[k]) * KIY[k]) >> 8;
+    if (dy >= 768 || dy <= -768) continue;
+    const int32_t q2 = KDX[k] + dy * dy;
+    if (q2 >= 589824) continue;
+    const int32_t q = fsq(q2);  // 256 at the knot's edge
+    if (q < 256) kn = KD[k] && q > 206 ? 199 : 1 + ((q * 190) >> 8);
+    const int32_t b = 768 - q;
+    def -= (((b * b) >> 10) * KKR[k]) >> 9;
+  }
+  if (G.k4 > 0)
+    for (int32_t e = 0; e < NEY; e++) {
+      if (!EV[e]) continue;
+      const int32_t dy = ((yb * 16 + 8 - EY[e]) * EIE[e]) >> 8;
+      if (dy >= 768 || dy <= -768) continue;
+      const int32_t q2 = EDX[e] + dy * dy;
+      if (q2 >= 589824) continue;
+      const int32_t q = fsq(q2);
+      if (q < 60 && kn == 0) kn = 200 + (q >> 2);
+      const int32_t b = 768 - q;
+      def += (((b * b) >> 10) * EER[e] * EST[e]) >> 17;
+    }
+  // the rings wander through the log, and in a burl they buckle
+  const int32_t cq = dv + yb * 4 + ty * 16, iy = (cq >> 4) & 127, ix = ((du >> 4) + tx) & 127;
+  int32_t rr = r + ((WA[iy * 128 + ix] * G.a1) >> 7) + def + rsh;
+  if (G.a2) rr += (WB[iy * 128 + ((ix + tx * 3) & 127)] * G.a2) >> 6;
+  rr = rr < 0 ? 0 : rr >= RMQ ? RMQ - 1 : rr;
+  const int32_t t = RT[rr];
+  int32_t cr = COL[t * 3], cg = COL[t * 3 + 1], cbl = COL[t * 3 + 2];
+  // walnut and cherry keep a pale band of sapwood towards the bark
+  if (G.sap && r > G.sap0) {
+    const int32_t m = r - G.sap0 > 160 ? G.sap : (r - G.sap0) * G.sap / 160;
+    cr += ((SAPC[0] - cr) * m) >> 8;
+    cg += ((SAPC[1] - cg) * m) >> 8;
+    cbl += ((SAPC[2] - cbl) * m) >> 8;
+  }
+  int32_t g = 256;
+  // oak's rays show as flecks where the face runs along the radius
+  if (G.ray) {
+    const int32_t fl = WF[(((rr >> 3) + tx) & 127) * 128 + ((yb * 3 + ty) & 127)];
+    if (fl > 40) g += ((((fl - 40) * ((iabs(du) * RCP[r >= 4096 ? 255 : r >> 4]) >> 8)) >> 8) * G.ray) >> 8;
+  }
+  if (kn) {
+    if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8;  // a burl's pin knot
+    else if (kn == 199) g = (g * 60) >> 8;  // the bark round a dead knot
+    else {
+      // a knot: darker, reddish, in rings of its own
+      const int32_t ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
+      cr = (cr * (120 + ring)) >> 8;
+      cg = (cg * (84 + ring)) >> 8;
+      cbl = (cbl * (72 + ring)) >> 8;
+    }
+  }
+  const int32_t R = (cr * g) >> 8, Gc = (cg * g) >> 8, B = (cbl * g) >> 8;
+  ALB[o] = (uint8_t)(R > 255 ? 255 : R);
+  ALB[o + 1] = (uint8_t)(Gc > 255 ? 255 : Gc);
+  ALB[o + 2] = (uint8_t)(B > 255 ? 255 : B);
+  // maple's curl: stripes across the board that the light turns over
+  CRL[p] = (int8_t)(G.crl ? ((int32_t)SIN[(((yb * 700) & 4095) + WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)] * 6) & 4095] * G.crl) >> 15 : 0);
+  CDP[p] = (int16_t)d;
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init || !WA) {
@@ -371,17 +503,31 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t rw = at5(T_RW, k1);
-  if (rw != rwb) rings(rw);
-  if (k1 != ck) ramp(k1);
-  const int32_t ray = at5(T_RAY, k1), crl = at5(T_CRL, k1), sap = at5(T_SAP, k1);
+  // the face is kept between frames and drawn again only where the plane has lowered it,
+  // or all of it when a knob turns or a new board comes in
+  if (k1 != c1 || bn != cb) tone(k1);
+  if (k1 != c1 || k3 != c3 || k4 != c4 || nk != cn || bn != cb) {
+    for (int32_t p = 0; p < N; p++) CDP[p] = -1;
+    c1 = k1;
+    c3 = k3;
+    c4 = k4;
+    cn = nk;
+    cb = bn;
+  }
   // where the heart lies under the face's middle: below it, beside it, or just under the face
-  const int32_t phi = k3 < 0 ? (-k3 * 1024) >> 8 : 0;
+  Geo G;
+  G.phi = k3 < 0 ? (-k3 * 1024) >> 8 : 0;
   const int32_t rk = k3 > 0 ? br0 - (((br0 - 40) * k3) >> 8) : br0;
-  const int32_t PU = ((bpu * COS(phi)) >> 14) + ((SIN[phi] * rk) >> 14);
-  const int32_t PV = (COS(phi) * rk) >> 14;
+  G.PU = ((bpu * COS(G.phi)) >> 14) + ((SIN[G.phi] * rk) >> 14);
+  G.PV = (COS(G.phi) * rk) >> 14;
   // how far the rings wander, Q4 per 128 of the table, and how hard a burl buckles them
-  const int32_t a1 = at3(WAND, k4), a2 = k4 > 0 ? (k4 * 56) >> 8 : 0;
+  G.a1 = at3(WAND, k4);
+  G.a2 = k4 > 0 ? (k4 * 56) >> 8 : 0;
+  G.k4 = k4;
+  G.ray = at5(T_RAY, k1);
+  G.crl = at5(T_CRL, k1);
+  G.sap = at5(T_SAP, k1);
+  G.sap0 = br0 + 400;
   // the board sliding: how far down its rows are drawn, LEDs
   int32_t off = 0;
   if (sld == 1) off = (sph * sph * 132) >> 16;
@@ -393,180 +539,76 @@ void draw() {
   const int32_t LG = 248 + ((SIN[w1 >> 20] * 8) >> 14), LB = 228 + ((SIN[((w1 >> 20) + 1024) & 4095] * 18) >> 14);
   const int32_t lsw = SIN[w2 >> 20];
   const int32_t ldr = (SIN[w3 >> 20] * 10) >> 14;
-  int32_t dm = 0;
-  for (int32_t x = BX0; x <= BX1; x++) dm += DEP[x];
-  dm = dm / (BX1 - BX0 + 1);
-
-  // knots and burl eyes: how far they push the rings, and what lies inside a knot
-  memset(DEF, 0, (size_t)N * 2);
-  memset(KN, 0, (size_t)N);
-  for (int32_t k = 0; k < nk; k++) {
-    const int32_t ang = (phi + KA[k]) & 4095;
-    const int32_t ux = -SIN[ang], uv = -COS(ang);  // the branch, from the heart toward the face, Q14
-    if (uv > -1200) continue;  // a branch running along the face is not cut across
-    const int32_t ky = KY[k];
-    const int32_t pu = PU + ((bsu * (ky - 1024)) >> 12), pv = PV + ((bsv * (ky - 1024)) >> 12);
-    const int32_t t = (dm - pv) * 16384 / uv;  // how far out along the branch the face is, Q4
-    if (t < 0 || t > 3600) continue;
-    const int32_t cu = pu + ((ux * t) >> 14), cy = ky - ((KR[k] * t) >> 8);
-    const int32_t kr = 16 + ((KG[k] * t) >> 8);
-    int32_t eu = 16384 * 16 / -uv;  // stretched across the face where the branch slants, Q4
-    if (eu > 64) eu = 64;
-    const int32_t au = (kr * eu) >> 4, ay = kr + (kr >> 2);
-    const int32_t cx = (cu + 504) >> 4, cyl = (cy >> 4) + off;
-    const int32_t rxl = ((au * 3) >> 4) + 1, ryl = ((ay * 3) >> 4) + 1;
-    const int32_t xa = cx - rxl < BX0 ? BX0 : cx - rxl, xb = cx + rxl > BX1 ? BX1 : cx + rxl;
-    const int32_t ya = cyl - ryl < 0 ? 0 : cyl - ryl, yb = cyl + ryl > H - 1 ? H - 1 : cyl + ryl;
-    const int32_t iau = 65536 / au, iay = 65536 / ay, dead = KD[k];
-    for (int32_t y = ya; y <= yb; y++) {
-      const int32_t dy = (((y - off) * 16 + 8 - cy) * iay) >> 8;  // Q8 of the knot's radius
-      const int32_t dy2 = dy * dy;
-      if (dy2 >= 589824) continue;
-      for (int32_t x = xa; x <= xb; x++) {
-        const int32_t dx = ((x * 16 - 504 - cu) * iau) >> 8;
-        const int32_t q2 = dx * dx + dy2;
-        if (q2 >= 589824) continue;
-        const int32_t p = y * W + x, q = isqrt(q2);  // 256 at the knot's edge
-        if (q < 256) KN[p] = (uint8_t)(dead && q > 206 ? 199 : 1 + ((q * 190) >> 8));
-        const int32_t b = 768 - q;
-        DEF[p] = (int16_t)(DEF[p] - ((((b * b) >> 10) * kr) >> 9));
-      }
-    }
+  // each column's light: the window on the left, the sheen of a fresh lane, the step down into a lane
+  for (int32_t x = BX0; x <= BX1; x++) {
+    int32_t l = 226 - (((x - BX0) * 34) >> 6) + ldr + ((FRS[x] * 22) >> 8);
+    if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 30;
+    if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 10;
+    if (x == BX0) l += 14;
+    else if (x == BX1) l -= 40;
+    LC[x * 3] = l;
+    LC[x * 3 + 1] = (l * LG) >> 8;
+    LC[x * 3 + 2] = (l * LB) >> 8;
   }
-  if (k4 > 0) {
-    for (int32_t e = 0; e < NEY; e++) {
-      const int32_t dz = iabs(dm - EZ[e]);
-      if (dz >= ES[e]) continue;
-      const int32_t st = (ES[e] - dz) * k4 / ES[e];  // of 256
-      const int32_t er = 12 + ((ER[e] * st) >> 8);
-      const int32_t cx = EX[e] >> 4, cyl = (EY[e] >> 4) + off, rl = ((er * 3) >> 4) + 1;
-      const int32_t xa = cx - rl < BX0 ? BX0 : cx - rl, xb = cx + rl > BX1 ? BX1 : cx + rl;
-      const int32_t ya = cyl - rl < 0 ? 0 : cyl - rl, yb = cyl + rl > H - 1 ? H - 1 : cyl + rl;
-      const int32_t ie = 65536 / er;
-      for (int32_t y = ya; y <= yb; y++) {
-        const int32_t dy = (((y - off) * 16 + 8 - EY[e]) * ie) >> 8;
-        for (int32_t x = xa; x <= xb; x++) {
-          const int32_t dx = ((x * 16 + 8 - EX[e]) * ie) >> 8;
-          const int32_t q2 = dx * dx + dy * dy;
-          if (q2 >= 589824) continue;
-          const int32_t q = isqrt(q2), p = y * W + x;
-          if (q < 60 && KN[p] == 0) KN[p] = (uint8_t)(200 + (q >> 2));
-          const int32_t b = 768 - q;
-          DEF[p] = (int16_t)(DEF[p] + ((((b * b) >> 10) * er * st) >> 17));
-        }
-      }
-    }
+  // the stroke: the blade's row, and the shaving rolling up ahead of it
+  const bool st = sk && !sld;
+  const int32_t blade = st ? sby >> 4 : -999;
+  int32_t cd = 0, yt = 0, ye = -999;
+  if (st) {
+    const int32_t trav = (H + 2) * 16 - sby;
+    cd = 28 + ((isqrt(trav << 4) * 3) >> 2);
+    if (cd > 112) cd = 112;
+    yt = (sby - cd) >> 4;
+    ye = sby >> 4;
   }
-
-  // the face, row by row
-  const int32_t sap0 = br0 + 400;
-  const int32_t blade = sk && !sld ? sby >> 4 : -999;
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t yb = y - off;
-    const int32_t yq = yb * 16 + 8 - 1024;
-    const int32_t pu = PU + ((bsu * yq) >> 12), pv = PV + ((bsv * yq) >> 12);
-    const int32_t cph = (yb * 700) & 4095;
-    for (int32_t x = 0; x < W; x++) {
-      uint8_t* P = FB + (y * W + x) * 3;
+  const int32_t er = COL[0], eg = COL[1], eb = COL[2];
+  for (int32_t x = 0; x < W; x++) {
+    kd = -1;
+    const bool lane = st && x >= sx0 && x <= sx1;
+    const bool edge = x == sx0 || x == sx1;
+    for (int32_t y = 0; y < H; y++) {
+      const int32_t yb = y - off;
       if (x < BX0 || x > BX1 || yb < 0 || yb >= H) {
         // the bench
         const int32_t n = WF[((y * 3) & 127) * 128 + ((x * 5) & 127)] >> 4;
-        P[0] = (uint8_t)(BENCH[0] + n);
-        P[1] = (uint8_t)(BENCH[1] + (n >> 1));
-        P[2] = (uint8_t)(BENCH[2] + (n >> 1));
+        PFCanvas::setPixel(x, y, (uint8_t)(BENCH[0] + n), (uint8_t)(BENCH[1] + (n >> 1)), (uint8_t)(BENCH[2] + (n >> 1)));
         continue;
       }
-      const int32_t p = y * W + x;
-      int32_t d = DEP[x];
-      if (yb > blade && x >= sx0 && x <= sx1) d += scut;
-      const int32_t du = x * 16 - 504 - pu, dv = pv - d;
-      const int32_t r = isqrt(du * du + dv * dv);
-      // the rings wander through the log, and in a burl they buckle
-      const int32_t cq = dv + yb * 4 + ty * 16, iy = cq >> 4, fy = (cq & 15) << 4;
-      const int32_t ix = ((du >> 4) + tx) & 127;
-      const int32_t wa0 = WA[(iy & 127) * 128 + ix], wa1 = WA[((iy + 1) & 127) * 128 + ix];
-      int32_t rr = r + (((((wa0 << 8) + (wa1 - wa0) * fy) >> 8) * a1) >> 7) + DEF[p] + rsh;
-      if (a2) rr += (WB[(iy & 127) * 128 + ((ix + tx * 3) & 127)] * a2) >> 6;
-      rr = rr < 0 ? 0 : rr >= RMQ ? RMQ - 1 : rr;
-      const int32_t t = (LATE[FRT[rr]] * YD[YRT[rr]]) >> 8;
-      int32_t cr = COL[t * 3], cg = COL[t * 3 + 1], cb = COL[t * 3 + 2];
-      // walnut and cherry keep a pale band of sapwood towards the bark
-      if (sap && r > sap0) {
-        const int32_t m = r - sap0 > 160 ? sap : (r - sap0) * sap / 160;
-        cr += ((SAPC[0] - cr) * m) >> 8;
-        cg += ((SAPC[1] - cg) * m) >> 8;
-        cb += ((SAPC[2] - cb) * m) >> 8;
-      }
-      int32_t g = 256;
-      // oak's rays show as flecks where the face runs along the radius
-      if (ray) {
-        const int32_t fl = WF[(((rr >> 3) + tx) & 127) * 128 + ((yb * 3 + ty) & 127)];
-        if (fl > 40) g += ((((fl - 40) * (iabs(du) * 256 / (r + 1))) >> 8) * ray) >> 8;
-      }
-      // maple's curl: stripes across the board that the light turns over
-      if (crl) {
-        const int32_t wv = WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)];
-        g += ((((int32_t)SIN[(cph + wv * 6) & 4095] * crl) >> 14) * lsw) >> 16;
-      }
-      const int32_t kn = KN[p];
-      if (kn) {
-        if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8;  // a burl's pin knot
-        else if (kn == 199) g = (g * 60) >> 8;  // the bark round a dead knot
-        else {
-          // a knot: darker, reddish, in rings of its own
-          const int32_t ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
-          cr = (cr * (120 + ring)) >> 8;
-          cg = (cg * (84 + ring)) >> 8;
-          cb = (cb * (72 + ring)) >> 8;
-        }
-      }
-      // the window on the left, the sheen of a fresh lane, the step down into a lane
-      int32_t l = 226 - (((x - BX0) * 34) >> 6) + ldr + ((FRS[x] * 22) >> 8);
-      if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 30;
-      if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 10;
-      if (x == BX0) l += 14;
-      else if (x == BX1) l -= 40;
-      g = (g * l) >> 8;
-      const int32_t R = (((cr * g) >> 8) * 256) >> 8, G = (((cg * g) >> 8) * LG) >> 8, B = (((cb * g) >> 8) * LB) >> 8;
-      P[0] = (uint8_t)(R > 255 ? 255 : R);
-      P[1] = (uint8_t)(G > 255 ? 255 : G);
-      P[2] = (uint8_t)(B > 255 ? 255 : B);
-    }
-  }
-
-  // the shaving rolling up ahead of the blade, and its shadow on the fresh face behind it
-  if (sk && !sld) {
-    const int32_t trav = (H + 2) * 16 - sby;
-    int32_t cd = 28 + ((isqrt(trav << 4) * 3) >> 2);
-    if (cd > 112) cd = 112;
-    const int32_t yt = (sby - cd) >> 4, ye = sby >> 4;
-    const int32_t er = COL[0], eg = COL[1], eb = COL[2];
-    for (int32_t y = yt < 0 ? 0 : yt; y <= ye + 2 && y < H; y++) {
-      for (int32_t x = sx0; x <= sx1; x++) {
-        uint8_t* P = FB + (y * W + x) * 3;
-        if (y > ye) {
-          if (x > sx0 + 1) {
-            P[0] = (uint8_t)((P[0] * 170) >> 8);
-            P[1] = (uint8_t)((P[1] * 170) >> 8);
-            P[2] = (uint8_t)((P[2] * 170) >> 8);
-          }
-          continue;
-        }
+      if (lane && y >= yt && y <= ye) {
+        // the shaving, a roll lit from above
         int32_t q = (sby - y * 16 - 8) * 256 / cd;
         q = q < 0 ? 0 : q > 256 ? 256 : q;
-        const int32_t b = 150 + CYL[q] + (q > 128 ? 24 : 0) - (x == sx0 || x == sx1 ? 40 : 0);
-        const int32_t R = (er * b) >> 8, G = (((eg * b) >> 8) * LG) >> 8, B = (((eb * b) >> 8) * LB) >> 8;
-        P[0] = (uint8_t)(R > 255 ? 255 : R);
-        P[1] = (uint8_t)(G > 255 ? 255 : G);
-        P[2] = (uint8_t)(B > 255 ? 255 : B);
+        const int32_t b = 150 + CYL[q] + (q > 128 ? 24 : 0) - (edge ? 40 : 0);
+        const int32_t R = (er * b) >> 8, Gc = (((eg * b) >> 8) * LG) >> 8, B = (((eb * b) >> 8) * LB) >> 8;
+        PFCanvas::setPixel(x, y, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(Gc > 255 ? 255 : Gc), (uint8_t)(B > 255 ? 255 : B));
+        continue;
       }
+      const int32_t d = lane && yb > blade ? DEP[x] + scut : DEP[x];
+      const int32_t p = yb * W + x, o = p * 3;
+      if (CDP[p] != d) {
+        if (kd != d) cutAt(x, d, G);
+        face(x, yb, d, G);
+      }
+      int32_t lr = LC[x * 3], lg = LC[x * 3 + 1], lb = LC[x * 3 + 2];
+      if (G.crl) {
+        const int32_t gc = 256 + ((CRL[p] * lsw) >> 15);
+        lr = (lr * gc) >> 8;
+        lg = (lg * gc) >> 8;
+        lb = (lb * gc) >> 8;
+      }
+      int32_t R = (ALB[o] * lr) >> 8, Gc = (ALB[o + 1] * lg) >> 8, B = (ALB[o + 2] * lb) >> 8;
+      R = R > 255 ? 255 : R;
+      Gc = Gc > 255 ? 255 : Gc;
+      B = B > 255 ? 255 : B;
+      if (lane && y > ye && y <= ye + 2 && x > sx0 + 1) {
+        // the shaving's shadow on the fresh face behind it
+        R = (R * 170) >> 8;
+        Gc = (Gc * 170) >> 8;
+        B = (B * 170) >> 8;
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)R, (uint8_t)Gc, (uint8_t)B);
     }
   }
-  for (int y = 0; y < H; y++)
-    for (int x = 0; x < W; x++) {
-      const uint8_t* P = FB + (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, P[0], P[1], P[2]);
-    }
   PFCanvas::present();
 }
 }  // namespace Shavings
