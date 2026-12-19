@@ -47,7 +47,7 @@ constexpr int32_t BX0 = 5, BX1 = 58;  // the board's edge columns
 constexpr int32_t RMQ = 4096;    // the ring table reaches 256 LEDs from the heart, Q4
 constexpr int32_t NYR = 96;      // years in a log
 constexpr int32_t NKN = 12;      // knots at most
-constexpr int32_t DMAX = 448;    // planed this deep, Q4, the board is done
+constexpr int32_t DMAX = 760;    // planed this deep, Q4, the board is done
 constexpr uint32_t D1 = 238600u;   // the window light's round: ten minutes
 constexpr uint32_t D2 = 1663000u;  // the light's swing over maple: a turn in 86 s
 constexpr uint32_t D3 = 1006000u;  // the light's small drift: a turn in 142 s
@@ -241,9 +241,9 @@ static void newBoard() {
     KSU[k] = rndi(129) - 64;
     KSV[k] = 40 + rndi(120);
     KR0[k] = 30 + rndi(30);
-    KG[k] = 20 + rndi(36);
+    KG[k] = 24 + rndi(42);
     // a quarter of the branches start below the face and surface as it goes down
-    if (rndi(4) == 0) KS[k] = 40 + rndi(300);
+    if (rndi(4) == 0) KS[k] = 40 + rndi(520);
     else KS[k] = -64;
     KD[k] = rndi(3) == 0 ? 1 : 0;
   }
@@ -325,7 +325,7 @@ static void tick() {
     sx1 = best + iw - 1 > BX1 ? BX1 : best + iw - 1;
     sby = (H + 2) * 16;
     ssp = 38 + rndi(20);
-    scut = 5 + rndi(4);
+    scut = 9 + rndi(6);
     sk = 1;
     return;
   }
@@ -390,7 +390,7 @@ static void cutAt(int32_t x, int32_t d, const Geo& G) {
     KV[k] = 0;
     if (k >= nk || d < KS[k]) continue;
     // a branch is thickest where it leaves the trunk, so its knot shrinks as the face goes down
-    int32_t kr = KR0[k] + ((KG[k] * (DMAX - d)) >> 8);
+    int32_t kr = KR0[k] + ((KG[k] * (DMAX - d)) >> 9);
     if (KS[k] >= 0 && (d - KS[k]) * 3 < kr) kr = (d - KS[k]) * 3;
     if (kr < 8) continue;
     const int32_t au = (kr * G.kst) >> 8, ay = kr + (kr >> 2);

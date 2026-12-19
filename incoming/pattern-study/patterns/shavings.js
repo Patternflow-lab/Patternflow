@@ -45,7 +45,7 @@ const BX0 = 5, BX1 = 58; // the board's edge columns
 const RMQ = 4096; // the ring table reaches 256 LEDs from the heart, Q4
 const NYR = 96; // years in a log
 const NKN = 12; // knots at most
-const DMAX = 448; // planed this deep, Q4, the board is done
+const DMAX = 760; // planed this deep, Q4, the board is done
 const D1 = 238600; // the window light's round: ten minutes
 const D2 = 1663000; // the light's swing over maple: a turn in 86 s
 const D3 = 1006000; // the light's small drift: a turn in 142 s
@@ -212,9 +212,9 @@ function newBoard(s) {
     s.KSU[k] = rndi(s, 129) - 64;
     s.KSV[k] = 40 + rndi(s, 120);
     s.KR0[k] = 30 + rndi(s, 30);
-    s.KG[k] = 20 + rndi(s, 36);
+    s.KG[k] = 24 + rndi(s, 42);
     // a quarter of the branches start below the face and surface as it goes down
-    s.KS[k] = rndi(s, 4) === 0 ? 40 + rndi(s, 300) : -64;
+    s.KS[k] = rndi(s, 4) === 0 ? 40 + rndi(s, 520) : -64;
     s.KD[k] = rndi(s, 3) === 0 ? 1 : 0;
   }
   for (let x = 0; x < W; x++) {
@@ -295,7 +295,7 @@ function tick(s) {
     s.sx1 = best + iw - 1 > BX1 ? BX1 : best + iw - 1;
     s.sby = (H + 2) * 16;
     s.ssp = 38 + rndi(s, 20);
-    s.scut = 5 + rndi(s, 4);
+    s.scut = 9 + rndi(s, 6);
     s.sk = 1;
     return;
   }
@@ -363,7 +363,7 @@ function cutAt(s, x, d, G) {
     s.KV[k] = 0;
     if (k >= s.nk || d < s.KS[k]) continue;
     // a branch is thickest where it leaves the trunk, so its knot shrinks as the face goes down
-    let kr = s.KR0[k] + ((s.KG[k] * (DMAX - d)) >> 8);
+    let kr = s.KR0[k] + ((s.KG[k] * (DMAX - d)) >> 9);
     if (s.KS[k] >= 0 && (d - s.KS[k]) * 3 < kr) kr = (d - s.KS[k]) * 3;
     if (kr < 8) continue;
     const au = (kr * G.kst) >> 8, ay = kr + (kr >> 2);
