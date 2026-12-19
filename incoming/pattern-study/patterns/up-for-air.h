@@ -53,6 +53,8 @@ constexpr int32_t COUNTS[5] = {3, 6, 10, 16, 24};
 constexpr int32_t SIZE[3] = {300, 256, 216};
 constexpr int32_t A_WA[3] = {12, 64, 140};
 constexpr int32_t A_TA[3] = {60, 128, 190};
+constexpr int32_t A_TR[3] = {150, 40, 0};
+constexpr int32_t A_SK[3] = {80, 150, 210};
 constexpr int32_t SODA[3] = {70, 196, 186};
 constexpr int32_t SKIN[2][3] = {{46, 10, 34}, {120, 62, 14}};
 constexpr int32_t RIMC[2][3] = {{170, 32, 52}, {255, 150, 40}};
@@ -633,6 +635,7 @@ void draw() {
   }
   const int32_t ysr = YS0 - (dp >> 1);
   const int32_t sz = at3(SIZE, k3);
+  const int32_t sk = at3(A_SK, k3);
   memset(SH, 0, W * H * sizeof(int32_t));
   for (int32_t i = 0; i < n; i++) {
     if (!ON[i]) continue;
@@ -643,7 +646,7 @@ void draw() {
       if (x < 8 || x > 55) continue;
       const int32_t q = (((x << 8) + 128 - cx) * 256) / axs;
       if (q <= -256 || q >= 256) continue;
-      const int32_t wc = ((256 - ((q * q) >> 8)) * 150) >> 8;
+      const int32_t wc = ((256 - ((q * q) >> 8)) * sk) >> 8;
       for (int32_t k = 0; k < 64 && yc - k >= 0; k++) SH[(yc - k) * W + x] += (wc * SHD[k]) >> 8;
     }
   }
@@ -768,6 +771,7 @@ void draw() {
     }
   }
   const int32_t wa = at3(A_WA, k3), ta = at3(A_TA, k3);
+  const int32_t tr = at3(A_TR, k3);
   int32_t m = 0;
   for (int32_t i = 0; i < n; i++) {
     if (!ON[i]) continue;
@@ -806,6 +810,7 @@ void draw() {
         int32_t down = 128 + ((dy * (iay >> 1)) >> 14);
         down = down < 0 ? 0 : down > 256 ? 256 : down;
         int32_t rim = u > 140 ? ((u - 140) * down) >> 7 : 0;
+        rim += (tr * down) >> 8;
         if (rim > 256) rim = 256;
         int32_t r = (SKIN[kd][0] * sh) >> 8, gg = (SKIN[kd][1] * sh) >> 8, b = (SKIN[kd][2] * sh) >> 8;
         r += (RIMC[kd][0] * rim) >> 8;

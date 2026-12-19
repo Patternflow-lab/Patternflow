@@ -611,7 +611,8 @@ export function draw(display, params) {
   const s = params.st;
   const ysr = YS0 - (s.dp >> 1); // the surface at the glass's wall
   const sz = at3(SIZE, s.k3);
-  // each raisin shades the soda above it from the light box
+  // each raisin shades the soda above it from the light box, a plump one less
+  const sk = at3([80, 150, 210], s.k3);
   SH.fill(0);
   for (let i = 0; i < s.n; i++) {
     if (!s.ON[i]) continue;
@@ -622,7 +623,7 @@ export function draw(display, params) {
       if (x < 8 || x > 55) continue;
       const q = Math.trunc((((x << 8) + 128 - cx) * 256) / axs);
       if (q <= -256 || q >= 256) continue;
-      const wc = ((256 - ((q * q) >> 8)) * 150) >> 8;
+      const wc = ((256 - ((q * q) >> 8)) * sk) >> 8;
       for (let k = 0; k < 64 && yc - k >= 0; k++) SH[(yc - k) * W + x] += (wc * SHD[k]) >> 8;
     }
   }
@@ -756,6 +757,7 @@ export function draw(display, params) {
   }
   // the raisins, far ones first
   const wa = at3([12, 64, 140], s.k3), ta = at3([60, 128, 190], s.k3); // how deep the wrinkles cut the edge and the skin
+  const tr = at3([150, 40, 0], s.k3); // how much light a plump skin lets through from below
   let m = 0;
   for (let i = 0; i < s.n; i++) {
     if (!s.ON[i]) continue;
@@ -795,6 +797,7 @@ export function draw(display, params) {
         let down = 128 + ((dy * (iay >> 1)) >> 14);
         down = down < 0 ? 0 : down > 256 ? 256 : down;
         let rim = u > 140 ? ((u - 140) * down) >> 7 : 0;
+        rim += (tr * down) >> 8;
         if (rim > 256) rim = 256;
         let r = (SKIN[kd][0] * sh) >> 8, gg = (SKIN[kd][1] * sh) >> 8, b = (SKIN[kd][2] * sh) >> 8;
         r += (RIMC[kd][0] * rim) >> 8;
