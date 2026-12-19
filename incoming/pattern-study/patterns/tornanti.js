@@ -565,18 +565,20 @@ export function draw(display, params) {
       }
     }
   }
-  // the yard lamps' pools
+  // the yard lamps' pools: an oval on the ground below the lamp, seen across the valley, and a
+  // little light on the wall above it
   for (let j = 0; j < s.ny; j++) {
     const v = s.YL[j];
     if (v <= 0) continue;
     const lx = s.YX[j], ly = s.YY[j];
-    for (let dy = -8; dy <= 8; dy++) {
+    for (let dy = -2; dy <= 5; dy++) {
       const y = ly + dy;
       if (y < 0 || y >= H) continue;
-      for (let dx = -8; dx <= 8; dx++) {
-        const x = lx + dx, d2 = dx * dx + dy * dy;
-        if (x < 0 || x >= W || d2 >= 81) continue;
-        LB[y * W + x] += ((81 - d2) * 5 * v) >> 8;
+      for (let dx = -9; dx <= 9; dx++) {
+        const x = lx + dx, q = 20 * dx * dx + 64 * (dy - 1) * (dy - 1);
+        if (x < 0 || x >= W || q >= 1620) continue;
+        const e = ((1620 - q) * v) >> 10;
+        LB[y * W + x] += dy < 0 ? e >> 2 : e;
       }
     }
   }
