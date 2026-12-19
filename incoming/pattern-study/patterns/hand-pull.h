@@ -433,9 +433,9 @@ static void shapes(int32_t l, int32_t m) {
       prim(l, 0, T_DISC, a, b, c, 0, 0, 0, 0);
     } else if (l == 2) {
       const int32_t y0 = 300 + rndi(1300);
-      prim(l, 0, T_BOX, 0, y0, 1024, y0 + 60 + rndi(80), 0, 0, 0);
+      prim(l, 0, T_BOX, 0, y0, 1024, y0 + 110 + rndi(80), 0, 0, 0);
       const int32_t x0 = 120 + rndi(700);
-      prim(l, 1, T_BOX, x0, top, x0 + 60 + rndi(80), bot, 0, 0, 0);
+      prim(l, 1, T_BOX, x0, top, x0 + 110 + rndi(80), bot, 0, 0, 0);
     } else if (l == 3) {
       const int32_t a = 200 + rndi(620);
       const int32_t b = 800 + rndi(800);
@@ -444,8 +444,8 @@ static void shapes(int32_t l, int32_t m) {
     } else {
       const int32_t a = 200 + rndi(620);
       const int32_t b = 400 + rndi(1200);
-      const int32_t c = 160 + rndi(120);
-      prim(l, 0, T_RING, a, b, c, 36, 0, 0, 0);
+      const int32_t c = 200 + rndi(120);
+      prim(l, 0, T_RING, a, b, c, 64, 0, 0, 0);
       const int32_t a2 = 200 + rndi(620);
       const int32_t b2 = 400 + rndi(1200);
       const int32_t c2 = 80 + rndi(60);

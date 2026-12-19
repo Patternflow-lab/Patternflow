@@ -432,13 +432,13 @@ function shapes(s, l, m) {
       prim(s, l, 0, T_DISC, 200 + rndi(s, 620), 500 + rndi(s, 1000), 200 + rndi(s, 160), 0, 0, 0, 0);
     } else if (l === 2) {
       const y0 = 300 + rndi(s, 1300);
-      prim(s, l, 0, T_BOX, 0, y0, 1024, y0 + 60 + rndi(s, 80), 0, 0, 0);
+      prim(s, l, 0, T_BOX, 0, y0, 1024, y0 + 110 + rndi(s, 80), 0, 0, 0);
       const x0 = 120 + rndi(s, 700);
-      prim(s, l, 1, T_BOX, x0, top, x0 + 60 + rndi(s, 80), bot, 0, 0, 0);
+      prim(s, l, 1, T_BOX, x0, top, x0 + 110 + rndi(s, 80), bot, 0, 0, 0);
     } else if (l === 3) {
       prim(s, l, 0, T_HDISC, 200 + rndi(s, 620), 800 + rndi(s, 800), 240 + rndi(s, 160), 0, 0, 0, 0);
     } else {
-      prim(s, l, 0, T_RING, 200 + rndi(s, 620), 400 + rndi(s, 1200), 160 + rndi(s, 120), 36, 0, 0, 0);
+      prim(s, l, 0, T_RING, 200 + rndi(s, 620), 400 + rndi(s, 1200), 200 + rndi(s, 120), 64, 0, 0, 0);
       prim(s, l, 1, T_DISC, 200 + rndi(s, 620), 400 + rndi(s, 1200), 80 + rndi(s, 60), 0, 0, 0, 0);
     }
   }
