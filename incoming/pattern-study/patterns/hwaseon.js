@@ -164,6 +164,8 @@ function newState() {
     FR: new Int32Array(NF), // its radius, Q4 LEDs
     FC: new Int32Array(NF), // how much of its face is turned to us, Q8, below 0 the gold back
     FT: new Int32Array(NF), // how hard it trembles, of 256
+    UA: new Uint32Array(NF), UB: new Uint32Array(NF), // each dancer's own sway, and how fast it goes
+    DA: new Uint32Array(NF), DB: new Uint32Array(NF),
     FB: new Int32Array(N * 3),
   };
 }
@@ -209,7 +211,7 @@ function tick(s) {
   // the snap: shut in eight ticks, held, burst open in six, then let go
   let so = 256, sw = 0;
   if (mv === 2) {
-    so = mt < 8 ? tdiv((8 - mt) * 256, 8) : mt < 32 ? 0 : mt < 38 ? tdiv((mt - 32) * 256, 6) : 256;
+    so = mt < 8 ? tdiv((8 - mt) * 256, 8) : mt < 20 ? 0 : mt < 26 ? tdiv((mt - 20) * 256, 6) : 256;
     sw = mt < 8 ? mt * 32 : mt > ml - 30 ? tdiv((ml - mt) * 256, 30) : 256;
   }
   const lag = (at3([0, 340, 2048], s.k3) * s.lm) >> 8;
@@ -259,13 +261,24 @@ function tick(s) {
     s.FR[i] = r0 + (((r1 - r0) * m) >> 8);
     let dd = (((d1 - d0 + 2048) & 4095) - 2048);
     let dir = d0 + ((dd * m) >> 8);
+    // no dancer keeps her place exactly: she steps, raises and lowers her arm, turns her wrist
+    s.UA[i] = (s.UA[i] + s.DA[i]) >>> 0;
+    s.UB[i] = (s.UB[i] + s.DB[i]) >>> 0;
+    const ea = s.UA[i] >>> 20, eb = s.UB[i] >>> 20;
+    s.FX[i] += (SIN[ea] * 640) >> 14;
+    s.FY[i] += (SIN[eb] * 640) >> 14;
+    s.FR[i] += (SIN[(ea + eb) & 4095] * 32) >> 14;
+    dir += (SIN[(ea - eb) & 4095] * 100) >> 14;
     // the opening, a beat behind the neighbour by the ripple
     let o = OPEN[((beat - i * lag) & 4095) >> 2];
+    // dancing together they only half shut, so the troupe is never bare sticks for long
+    const omin = ((256 - s.lm) * 110) >> 8;
+    if (o < omin) o = omin;
     if (sw > 0) o += ((so - o) * sw) >> 8;
     s.FH[i] = 40 + (((hmax - 40) * o) >> 8);
     // an open fan trembles, and hardest while the snap holds it open
     let tr = o > 200 ? tdiv((o - 200) * 256, 56) : 0;
-    if (mv === 2 && mt >= 38) tr = 256;
+    if (mv === 2 && mt >= 26) tr = 256;
     s.FT[i] = tr;
     dir += (SIN[(s.tc * 530 + i * 1499) & 4095] * ((tr * 22) >> 8)) >> 14;
     // the spin: each fan in turn goes once round its rivet
@@ -325,6 +338,12 @@ export function update(dt, input, params) {
     s.w3 = rnd(s);
     s.w4 = rnd(s);
     s.ml = 60 + rndi(s, 200);
+    for (let i = 0; i < NF; i++) {
+      s.UA[i] = rnd(s);
+      s.UB[i] = rnd(s);
+      s.DA[i] = 7158000 + rndi(s, 10700) * 1000;
+      s.DB[i] = 7158000 + rndi(s, 10700) * 1000;
+    }
     s.SX = 32 << 8;
     s.SY = 66 << 8;
     for (let t = 0; t < PRE; t++) tick(s);

@@ -86,6 +86,7 @@ static uint32_t th = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0;
 static int32_t mv = 0, mt = 0, ml = 120, mh = 0, lm = 256;
 static int32_t SX = 0, SY = 0, sj = 0, sp = 0;  // the follow-spot, Q8 LEDs, the dancer it follows and for how long yet
 static int32_t FX[NF], FY[NF], FD[NF], FH[NF], FR[NF], FC[NF], FT[NF];
+static uint32_t UA[NF], UB[NF], DA[NF], DB[NF];  // each dancer's own sway, and how fast it goes
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t k = PFMath::ifloor(v * 256.0f);
@@ -228,7 +229,7 @@ static void tick() {
   // the snap: shut in eight ticks, held, burst open in six, then let go
   int32_t so = 256, sw = 0;
   if (mv == 2) {
-    so = mt < 8 ? (8 - mt) * 256 / 8 : mt < 32 ? 0 : mt < 38 ? (mt - 32) * 256 / 6 : 256;
+    so = mt < 8 ? (8 - mt) * 256 / 8 : mt < 20 ? 0 : mt < 26 ? (mt - 20) * 256 / 6 : 256;
     sw = mt < 8 ? mt * 32 : mt > ml - 30 ? (ml - mt) * 256 / 30 : 256;
   }
   const int32_t lag = (at3(A_LAG, k3) * lm) >> 8;
@@ -278,13 +279,24 @@ static void tick() {
     FR[i] = r0 + (((r1 - r0) * m) >> 8);
     const int32_t dd = ((d1 - d0 + 2048) & 4095) - 2048;
     int32_t dir = d0 + ((dd * m) >> 8);
+    // no dancer keeps her place exactly: she steps, raises and lowers her arm, turns her wrist
+    UA[i] += DA[i];
+    UB[i] += DB[i];
+    const int32_t ea = (int32_t)(UA[i] >> 20), eb = (int32_t)(UB[i] >> 20);
+    FX[i] += (SIN[ea] * 640) >> 14;
+    FY[i] += (SIN[eb] * 640) >> 14;
+    FR[i] += (SIN[(ea + eb) & 4095] * 32) >> 14;
+    dir += (SIN[(ea - eb) & 4095] * 100) >> 14;
     // the opening, a beat behind the neighbour by the ripple
     int32_t o = OPEN[((beat - i * lag) & 4095) >> 2];
+    // dancing together they only half shut, so the troupe is never bare sticks for long
+    const int32_t omin = ((256 - lm) * 110) >> 8;
+    if (o < omin) o = omin;
     if (sw > 0) o += ((so - o) * sw) >> 8;
     FH[i] = 40 + (((hmax - 40) * o) >> 8);
     // an open fan trembles, and hardest while the snap holds it open
     int32_t tr = o > 200 ? (o - 200) * 256 / 56 : 0;
-    if (mv == 2 && mt >= 38) tr = 256;
+    if (mv == 2 && mt >= 26) tr = 256;
     FT[i] = tr;
     dir += (SIN[(tc * 530u + (uint32_t)i * 1499u) & 4095u] * ((tr * 22) >> 8)) >> 14;
     // the spin: each fan in turn goes once round its rivet
@@ -342,6 +354,12 @@ void update(float dt, const InputFrame& input) {
     w3 = rnd();
     w4 = rnd();
     ml = 60 + rndi(200);
+    for (int32_t i = 0; i < NF; i++) {
+      UA[i] = rnd();
+      UB[i] = rnd();
+      DA[i] = 7158000u + (uint32_t)rndi(10700) * 1000u;
+      DB[i] = 7158000u + (uint32_t)rndi(10700) * 1000u;
+    }
     SX = 32 << 8;
     SY = 66 << 8;
     for (int32_t t = 0; t < PRE; t++) tick();
