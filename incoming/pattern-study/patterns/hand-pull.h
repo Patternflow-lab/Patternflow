@@ -1050,10 +1050,11 @@ void draw() {
           }
         } else {
           // the emulsion is a coloured film: the print shows through it in its colour, and it
-          // catches a little light of its own
-          r = ((r * (64 + emu[0])) >> 8) + ((emu[0] * 56) >> 8);
-          g = ((g * (64 + emu[1])) >> 8) + ((emu[1] * 56) >> 8);
-          b = ((b * (64 + emu[2])) >> 8) + ((emu[2] * 56) >> 8);
+          // catches light of its own, which is what shows of it over a deep sheet
+          const int32_t ef = 56 + (opf >> 1);
+          r = ((r * (64 + emu[0])) >> 8) + ((emu[0] * ef) >> 8);
+          g = ((g * (64 + emu[1])) >> 8) + ((emu[1] * ef) >> 8);
+          b = ((b * (64 + emu[2])) >> 8) + ((emu[2] * ef) >> 8);
         }
         // the frame's edge as it comes down or lifts
         if ((phase == 1 || phase == 5) && y == covBot - 1) {
