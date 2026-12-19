@@ -68,7 +68,7 @@ static const int32_t BNA[3] = {0, 40, 210};     // how much the stream piles the
 static const int32_t LAMP[3] = {120, 135, 130};  // the microscope lamp under the leaf
 static const int32_t SUNC[3] = {190, 160, 70};   // the sun through it
 static const int32_t CLR[3] = {218, 230, 220};   // a cell's clear sap, of 256 of the light
-static const int32_t GDK[3] = {20, 66, 18}, GLT[3] = {96, 226, 70};  // a grain's green at its rim and its middle
+static const int32_t GDK[3] = {12, 48, 12}, GLT[3] = {64, 156, 44};  // a grain's green at its rim and its middle
 
 float tissueK = 0.0f, flecksK = 2.0f, toleranceK = 0.0f, cyclosisK = 0.06f;  // where the Lab opens them
 

@@ -494,7 +494,7 @@ export function update(dt, input, params) {
 const LAMP = [120, 135, 130]; // the microscope lamp under the leaf
 const SUNC = [190, 160, 70]; // the sun through it
 const CLR = [218, 230, 220]; // a cell's clear sap, of 256 of the light
-const GDK = [20, 66, 18], GLT = [96, 226, 70]; // a grain's green at its rim and its middle
+const GDK = [12, 48, 12], GLT = [64, 156, 44]; // a grain's green at its rim and its middle
 
 // one cell's grains as beads, and from them how much light each of its LEDs lets through
 function restamp(s, c) {
