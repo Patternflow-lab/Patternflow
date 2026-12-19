@@ -11,7 +11,7 @@
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the
 // tiled floor, the beacons' light by distance and one over the distance, and
-// takes 128 KB from the heap there: the frame's three colour sums, the floor
+// takes 136 KB from the heap there: the frame's three colour sums, the floor
 // and four tables. Turning Drop rebuilds the hanging bulbs' table, 4096
 // entries. A tick reads two eyes on each of up to 24 carts against four bulbs
 // and every beacon, steers and moves the carts and presses every pair that
