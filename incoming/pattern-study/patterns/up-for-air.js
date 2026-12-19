@@ -125,7 +125,7 @@ const LY = new Int32Array(H);
   let v = 4096;
   for (let y = BOX - 1; y >= 0; y--) {
     LY[y] = v >> 4;
-    v = Math.floor((v * 4024) / 4096);
+    v = Math.floor((v * 4050) / 4096);
   }
   for (let y = BOX; y < H; y++) LY[y] = 256;
 }

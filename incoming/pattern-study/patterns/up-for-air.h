@@ -188,7 +188,7 @@ static void tables() {
     int32_t v = 4096;
     for (int32_t y = BOX - 1; y >= 0; y--) {
       LY[y] = v >> 4;
-      v = (v * 4024) / 4096;
+      v = (v * 4050) / 4096;
     }
     for (int32_t y = BOX; y < H; y++) LY[y] = 256;
   }
