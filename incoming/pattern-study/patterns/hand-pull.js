@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Hand Pull
 // Family:  silkscreen
-// Idea:    A screen printer pulls one ink at a time through a stretched mesh whose stencil leaves only part of it open, so every sweep of the squeegee lays a flat colour behind the blade where the stencil allows, the inks overprint where the stencils overlap, every pull lands a little off register, and the print grows a screen at a time before the sheet goes up to the rack and a fresh one comes down under the next set of screens.
+// Idea:    A screen printer pulls one ink at a time through a stretched mesh whose stencil leaves only part of it open, so every sweep of the squeegee lays a flat colour behind the blade where the stencil allows, the inks overprint where the stencils overlap, every pull lands a little off register, and the print grows a screen at a time before the sheet goes up to the rack and the next comes down with its first colour already on.
 // Author:  patternflow-lab
 // Date:    2026-12-19
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,8 +12,8 @@
 // @knobs Stencil=-1..1, Screens=0..4, Register=-1..1, Pressure=-1..1
 //
 // Knob 1: Stencil. How the screens were made. At -1 cut film: every shape is a hard flat colour; at the opening photo emulsion, so the shapes that fade print as halftone dots; at 1 drawing fluid painted by hand, so the edges go rough and the fading shapes print as dry-brush streaks.
-// Knob 2: Screens. How many screens the printer pulls on each sheet, one at 0 and five at 4; the opening pulls three.
-// Knob 3: Register. How well each pull lands on the last. At -1 every screen sits on its pins and the colours butt; at the opening they slip a LED or two and thin slivers of the ink below show along the edges; at 1 the screens wander by up to six LEDs and every shape carries a shadow of its neighbours.
+// Knob 2: Screens. How many colours each sheet gets, two at 0 and five at 4; the opening prints three. The first is on when the sheet comes down from the rack.
+// Knob 3: Register. How well each pull lands on the last. At -1 every screen sits on its pins and the colours butt; at the opening they slip a LED or two and thin slivers of the ink below show along the edges; at 1 the screens wander by up to nine LEDs and every shape carries a shadow of its neighbours.
 // Knob 4: Pressure. How hard the squeegee is pulled. At -1 the ink starves: it skips in patches, the dots shrink and the edges creep in; at the opening it prints clean; at 1 it floods: every edge spreads, the dots run together and ink pools dark along the rims.
 //
 // The press. The panel is the print bed seen from above under a lamp at the top left, the sheet
@@ -22,16 +22,20 @@
 // stencil, the flood bar sweeps ink up over the mesh, the squeegee pulls it down the sheet with a
 // rolling bead of ink in front of the blade, and the screen lifts from the front, uncovering the new
 // colour wet: it shines under the lamp for a few seconds and goes matte. On the pale stocks the inks
-// are transparent or opaque as they come; on kraft and slate they cover more, on the dark stocks all.
+// are transparent or opaque as they come; on kraft and charcoal they cover more, on the deep stocks
+// all. The sun from the studio window lies across the bed in a slanted patch that drifts over the
+// minutes and dims when a cloud goes over; the rest of the bed is in the room's shade.
 //
-// The run. The printer keeps a design for a few sheets and changes a screen or two between sheets,
-// always the first; every few sheets a new design comes in: a sun over bands, arches, a field of
-// discs, rays, ridges, blocks. The stock is a pale sheet and a dark one by turns, so one set of
-// screens prints its colours both ways, as editions are pulled on cream and on black. Now and then
-// a split fountain puts two inks side by side in one screen, and the blend between them widens
-// with every pull; a screen can carry a pinhole that prints a dot of stray ink until the next
-// design; the ink runs low over the pulls and the end of a stroke starves until the printer tops
-// it up; and once in a while a sheet slips badly on a pull and goes straight up unfinished.
+// The run. The printer keeps a design for a few sheets and cuts every screen again between sheets,
+// a variable edition: the same motif each time, in new places and new inks. Every few sheets a new
+// design comes in: a sun over bands, arches, a field of discs, rays, ridges, blocks. Twelve stocks
+// come round in a shuffled order, a deep sheet and a pale one by turns, and the inks follow the
+// paper: on a pale sheet they go from light to dark, on a deep one from the mid tones up to white
+// and yellow. While the finished print slides up to the rack the next sheet comes down under it
+// with its first colour on. Now and then a split fountain puts two inks side by side in one screen;
+// a screen can carry a pinhole that prints a dot of stray ink; the ink runs low over the pulls and
+// the end of a stroke starves until the printer tops it up; and once in a while a sheet slips badly
+// on a pull and goes straight up unfinished.
 //
 // The device twin, hand-pull.h, draws the same frames: all of it is integer, the sine is a table
 // from Bhaskara's approximation, the square root is exact, and the random generator is a xorshift

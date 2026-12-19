@@ -11,12 +11,13 @@
 //
 // Cost. Everything is integer. setup() builds a sine of 1024 steps, the
 // ease, the lamp, the gloss and the three textures from a fixed seed, and
-// takes 50 KB from the heap there: the five stencils at full resolution and
-// their tones at half. A stencil is built six rows a tick while its frame
-// comes down, from at most four shapes. A frame asks every LED of the sheet
-// whether each printed screen put ink there, a few table reads unless the
-// tone is faint enough for a halftone dot, and lays the inks over the stock.
-// No libm call runs after setup().
+// takes 82 KB from the heap there: the five stencils at full resolution,
+// their tones at half, and the sheet as composed so far. A stencil is built
+// six rows a tick while its frame comes down, from at most four shapes. The
+// printed layers are composed once, when a colour lands or a knob turns, and
+// the open mesh of the screen on the press once per stencil row; a frame
+// reads those back and lights them. Only the sheet coming down from the rack
+// asks its stencil LED by LED. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
