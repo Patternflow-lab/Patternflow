@@ -47,11 +47,11 @@ const NF = 40; // flashes at most
 const NL = 16; // loose crackers at most
 const SW = 32, SH = 64, SN = SW * SH; // the smoke, a cell for two by two LEDs
 const LW = 17, LH = 33; // the light, a lattice point every four LEDs
-const DG1 = 1611930, DG2 = 993651; // the gusts: a turn in 89 and in 144 seconds
+const DG1 = 1611930, DG2 = 993651; // the breeze's two waves: a turn in 89 and in 144 seconds
 const DPA = 1034437; // the lighter's pace: a turn in 138 seconds
 const SLOPE = 110; // a cracker hangs down this much a column, of 256
-const CREEP = 70;
-const FULL = 16384; // smoke this thick takes no more from below // how fast the wind moves the paper along the street
+const CREEP = 70; // how fast the wind moves the paper along the street
+const FULL = 16384; // smoke this thick takes no more from below
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -197,7 +197,7 @@ for (let i = 0; i <= 256; i++) {
   const t = 256 - i;
   FP[i] = (t * t) >> 8;
 }
-// how much a cell of smoke hides, by its density over 8
+// how much a cell of smoke hides, by its density over 16
 const OP = new Uint8Array(4097);
 for (let i = 0; i <= 4096; i++) OP[i] = tdiv(240 * i, i + 100);
 
@@ -205,7 +205,7 @@ function newState() {
   return {
     init: 0, acc: 0, rs: 1, tc: 0,
     k1: 0, k2: 512, k3: 0, k4: 15,
-    nh: 3, g1: 0, g2: 0, pa: 0, gust: 0, wnd: 0, lull: 0,
+    nh: 3, g1: 0, g2: 0, pa: 0, wnd: 0,
     HX: new Int32Array(NHK), // where each hook is, LEDs
     HS: new Int32Array(NHK), // stage: 0 empty, 1 unrolling, 2 hanging, 3 being lit, 4 burning
     HT: new Int32Array(NHK), HD: new Int32Array(NHK), // ticks in the stage, and how long it lasts
@@ -228,7 +228,7 @@ function newState() {
     PA: new Int32Array(W), // paper on the street in each column, Q8 shreds
     SM: new Int32Array(SN), S2: new Int32Array(SN), // the smoke
     LG: new Int32Array(LW * LH), // the light this frame
-    LI: new Int32Array(N),
+    LI: new Int32Array(N >> 1), // on every other row
     FB: new Int32Array(N * 3),
   };
 }
@@ -353,13 +353,12 @@ function loose(s, x, y, len, v) {
 
 function tick(s) {
   s.tc++;
-  // the wind, its gusts and the lighter's pace
+  // the wind and the lighter's pace
   s.g1 = (s.g1 + DG1) >>> 0;
   s.g2 = (s.g2 + DG2) >>> 0;
   s.pa = (s.pa + DPA) >>> 0;
   // the breeze turns: two slow waves, either way along the street
   const g = SIN[s.g1 >>> 22] + (SIN[s.g2 >>> 22] >> 1);
-  s.gust = g;
   s.wnd = at3(A_WB, s.k3) + ((at3(A_WG, s.k3) * g) >> 14);
   const pace = 256 + ((SIN[s.pa >>> 22] * 120) >> 14);
   // hooks: as many as the knob says, spread along the beam
@@ -513,7 +512,10 @@ function tick(s) {
       s.PA[x + 1] -= m;
     }
   }
-  for (let x = 0; x < W; x++) s.PA[x] -= s.PA[x] >> 12;
+  for (let x = 0; x < W; x++) {
+    s.PA[x] -= s.PA[x] >> 12;
+    if (s.PA[x] > 65535) s.PA[x] = 65535;
+  }
   // the wind pushes it along the street and off the panel
   const aw = abs(wnd);
   if (wnd > 0)
@@ -547,6 +549,7 @@ function tick(s) {
     if (ux > 200) ux = 200;
     if (ux < -200) ux = -200;
     const dec = at3(A_SDC, s.k4);
+    const spread = (s.tc & 3) === 0;
     for (let cy = 0; cy < SH; cy++)
       for (let cx = 0; cx < SW; cx++) {
         const c = cy * SW + cx;
@@ -562,23 +565,29 @@ function tick(s) {
         // across
         if (ux > 0) v += (((cx > 0 ? SM[c - 1] : SM[c]) - SM[c]) * ux) >> 8;
         else v += (((cx < SW - 1 ? SM[c + 1] : SM[c]) - SM[c]) * -ux) >> 8;
+        if (!spread) {
+          v -= (v * dec) >> 16;
+          v = v < 0 ? 0 : v > 65535 ? 65535 : v;
+        }
         S2[c] = v;
       }
-    // every other tick it spreads, more under the beam
-    const spread = s.tc & 1;
-    for (let cy = 0; cy < SH; cy++)
-      for (let cx = 0; cx < SW; cx++) {
-        const c = cy * SW + cx;
-        let v = S2[c];
-        if (spread) {
+    if (!spread) {
+      // the scratch copy is the smoke now
+      s.SM = S2;
+      s.S2 = SM;
+    } else {
+      // every fourth tick it spreads, more under the beam
+      for (let cy = 0; cy < SH; cy++)
+        for (let cx = 0; cx < SW; cx++) {
+          const c = cy * SW + cx;
           const l = cx > 0 ? S2[c - 1] : S2[c], r = cx < SW - 1 ? S2[c + 1] : S2[c];
           const u = cy > 0 ? S2[c - SW] : S2[c], d = cy < SH - 1 ? S2[c + SW] : S2[c];
-          v = (S2[c] * 12 + l + r + u + d) >> 4;
+          let v = (S2[c] * 4 + l + r + u + d) >> 3;
           if (cy < 3) v = (v * 2 + l + r) >> 2;
+          v -= (v * dec) >> 16;
+          SM[c] = v < 0 ? 0 : v > 65535 ? 65535 : v;
         }
-        v -= (v * dec) >> 16;
-        SM[c] = v < 0 ? 0 : v > 65535 ? 65535 : v;
-      }
+    }
   }
 }
 
@@ -633,7 +642,7 @@ export function update(dt, input, params) {
 function put(s, x, y, r, g, b) {
   if (x < 0 || x >= W || y < 0 || y >= H) return;
   const p = y * W + x, o = p * 3;
-  const l = s.LI[p];
+  const l = s.LI[(y >> 1) * W + x];
   s.FB[o] = (r * (AL[o] + ((l * FLC[0]) >> 8))) >> 8;
   s.FB[o + 1] = (g * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
   s.FB[o + 2] = (b * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
@@ -701,37 +710,45 @@ export function draw(display, params) {
       }
     }
   }
-  // each LED's light, from the lattice
-  for (let y = 0; y < H; y++) {
-    const gy = y >> 2, fy = y & 3;
+  // the light at each LED, from the lattice: on every other row, and the row under it shares it
+  for (let yh = 0; yh < H >> 1; yh++) {
+    const gy = yh >> 1, fy = (yh & 1) * 2;
     for (let gx = 0; gx < LW - 1; gx++) {
       const a = LG[gy * LW + gx], b = LG[gy * LW + gx + 1];
       const c = LG[(gy + 1) * LW + gx], d = LG[(gy + 1) * LW + gx + 1];
-      const l = a * 4 + (((c - a) * fy)), r = b * 4 + (((d - b) * fy));
-      for (let fx = 0; fx < 4; fx++) LI[y * W + gx * 4 + fx] = (l * 4 + (r - l) * fx) >> 4;
+      const l = a * 4 + (c - a) * fy, r = b * 4 + (d - b) * fy;
+      for (let fx = 0; fx < 4; fx++) LI[yh * W + gx * 4 + fx] = (l * 4 + (r - l) * fx) >> 4;
     }
   }
-  // the shop front, the beam and the street, with the paper on it
-  for (let y = 0; y < H; y++)
+  // the shop front and the beam: what each LED is made of, in the lamp's light and the flashes'
+  for (let y = 0; y < GY - 10; y++) {
+    const lr = (y >> 1) * W;
+    for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 3, l = LI[lr + x];
+      FB[o] = (ALB[o] * (AL[o] + ((l * FLC[0]) >> 8))) >> 8;
+      FB[o + 1] = (ALB[o + 1] * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
+      FB[o + 2] = (ALB[o + 2] * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
+    }
+  }
+  // the plinth and the street, with the paper on them
+  for (let y = GY - 10; y < H; y++)
     for (let x = 0; x < W; x++) {
       const p = y * W + x, o = p * 3;
       let r = ALB[o], g = ALB[o + 1], b = ALB[o + 2];
-      if (y >= GY - 10) {
-        const a = s.PA[x];
-        let paper = 0;
-        if (y >= GY) {
-          const cov = a >= PCOV ? 256 : tdiv(a * 256, PCOV);
-          paper = PTX[p] < cov ? 1 : 0;
-        } else if (y >= GY - heap(s, x)) paper = 1;
-        if (paper) {
-          const t = PTX[p];
-          const c = t < 150 ? 0 : t < 196 ? 1 : t < 214 ? 2 : 3;
-          r = PCOL[c][0];
-          g = PCOL[c][1];
-          b = PCOL[c][2];
-        }
+      const a = s.PA[x];
+      let paper = 0;
+      if (y >= GY) {
+        const cov = a >= PCOV ? 256 : tdiv(a * 256, PCOV);
+        paper = PTX[p] < cov ? 1 : 0;
+      } else if (y >= GY - heap(s, x)) paper = 1;
+      if (paper) {
+        const t = PTX[p];
+        const c = t < 150 ? 0 : t < 196 ? 1 : t < 214 ? 2 : 3;
+        r = PCOL[c][0];
+        g = PCOL[c][1];
+        b = PCOL[c][2];
       }
-      const l = LI[p];
+      const l = LI[(y >> 1) * W + x];
       FB[o] = (r * (AL[o] + ((l * FLC[0]) >> 8))) >> 8;
       FB[o + 1] = (g * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
       FB[o + 2] = (b * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
@@ -747,24 +764,29 @@ export function draw(display, params) {
   {
     const SM = s.SM;
     const tx = (s.tc >> 2) & 63, ty = (s.tc >> 3) & 63;
-    for (let y = 0; y < H; y++) {
-      const cy = y >> 1, fy = y & 1, cy1 = cy + 1 < SH ? cy + 1 : cy;
-      for (let x = 0; x < W; x++) {
-        const cx = x >> 1, fx = x & 1, cx1 = cx + 1 < SW ? cx + 1 : cx;
+    for (let cy = 0; cy < SH; cy++) {
+      const cy1 = cy + 1 < SH ? cy + 1 : cy;
+      for (let cx = 0; cx < SW; cx++) {
+        const cx1 = cx + 1 < SW ? cx + 1 : cx;
         const a = SM[cy * SW + cx], b = SM[cy * SW + cx1], c = SM[cy1 * SW + cx], d = SM[cy1 * SW + cx1];
-        let v = fy ? (fx ? (a + b + c + d) >> 2 : (a + c) >> 1) : fx ? (a + b) >> 1 : a;
-        if (v < 8) continue;
-        v >>= 4;
-        if (v > 4096) v = 4096;
-        const p = y * W + x, o = p * 3;
-        const op = (OP[v] * (160 + (NT[((y + ty) & 63) * 64 + ((x + tx) & 63)] >> 1) - 32)) >> 8;
-        const l = LI[p];
-        const sr = (SMA[0] * (AL[o] + ((l * FLC[0]) >> 8))) >> 8;
-        const sg = (SMA[1] * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
-        const sb = (SMA[2] * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
-        FB[o] += ((sr - FB[o]) * op) >> 8;
-        FB[o + 1] += ((sg - FB[o + 1]) * op) >> 8;
-        FB[o + 2] += ((sb - FB[o + 2]) * op) >> 8;
+        if (a < 64 && b < 64 && c < 64 && d < 64) continue;
+        // a cell's four LEDs share the smoke's colour, lit where the first of them is
+        const p0 = cy * 2 * W + cx * 2, o0 = p0 * 3, l = LI[cy * W + cx * 2];
+        const sr = (SMA[0] * (AL[o0] + ((l * FLC[0]) >> 8))) >> 8;
+        const sg = (SMA[1] * (AL[o0 + 1] + ((l * FLC[1]) >> 8))) >> 8;
+        const sb = (SMA[2] * (AL[o0 + 2] + ((l * FLC[2]) >> 8))) >> 8;
+        for (let k = 0; k < 4; k++) {
+          const fx = k & 1, fy = k >> 1;
+          let v = fy ? (fx ? (a + b + c + d) >> 2 : (a + c) >> 1) : fx ? (a + b) >> 1 : a;
+          if (v < 64) continue;
+          v >>= 4;
+          if (v > 4096) v = 4096;
+          const x = cx * 2 + fx, y = cy * 2 + fy, o = (y * W + x) * 3;
+          const op = (OP[v] * (160 + (NT[((y + ty) & 63) * 64 + ((x + tx) & 63)] >> 1) - 32)) >> 8;
+          FB[o] += ((sr - FB[o]) * op) >> 8;
+          FB[o + 1] += ((sg - FB[o + 1]) * op) >> 8;
+          FB[o + 2] += ((sb - FB[o + 2]) * op) >> 8;
+        }
       }
     }
   }
