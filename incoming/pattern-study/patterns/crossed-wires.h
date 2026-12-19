@@ -47,7 +47,8 @@ constexpr int32_t CEIL = 64;
 
 constexpr int32_t CROSS[4] = {0, 0, 256, 256};
 constexpr int32_t SIGN[4] = {256, -256, -256, 256};
-constexpr int32_t BASE[4] = {14, 84, 84, 14};
+constexpr int32_t BASE[4] = {14, 84, 84, 26};
+constexpr int32_t FLOOR[4] = {0, 0, 22, 0};
 constexpr int32_t SHR[4] = {70, 255, 96, 255};
 constexpr int32_t SHG[4] = {150, 86, 232, 140};
 constexpr int32_t SHB[4] = {255, 150, 120, 40};
@@ -67,6 +68,7 @@ static int32_t* FB = nullptr;   // W * H
 static uint8_t* ALB = nullptr;  // W * H
 static int16_t* BT = nullptr;   // TN
 static int16_t* LTB = nullptr;  // TN
+static uint16_t* RS = nullptr;  // TN
 static bool tablesBuilt = false;
 
 // the room
@@ -134,7 +136,8 @@ static void tables() {
   if (!ALB) ALB = (uint8_t*)PFMem::alloc(W * H);
   if (!BT) BT = (int16_t*)PFMem::alloc(TN * sizeof(int16_t));
   if (!LTB) LTB = (int16_t*)PFMem::alloc(TN * sizeof(int16_t));
-  if (!FR || !FG || !FB || !ALB || !BT || !LTB) return;
+  if (!RS) RS = (uint16_t*)PFMem::alloc(TN * sizeof(uint16_t));
+  if (!FR || !FG || !FB || !ALB || !BT || !LTB || !RS) return;
   tablesBuilt = true;
   for (int32_t i = 0; i < 2048; i++) {
     const int64_t v = (int64_t)i * (2048 - i);
@@ -166,6 +169,8 @@ static void tables() {
     }
     for (int32_t i = 0; i <= 576; i++) HALO[i] = (255 * 24) / (24 + i);
   }
+  // one over the distance, Q16 of 1/px, by the same squared distance as the light tables
+  for (int32_t i = 0; i < TN; i++) RS[i] = (uint16_t)(16777216 / isqrt((uint32_t)((i * 4 + 2) << 16)));
 }
 
 // a hanging bulb's light by squared distance, for the drop the knob gives: Lambert's falloff
@@ -249,25 +254,38 @@ static inline int32_t temperOf(int32_t i) {
 static inline bool beaconOn(int32_t i) { return RK[i] < at3(A_RK, k3); }
 static inline int32_t master() { return k3 <= 0 ? 256 : 256 - k3; }
 
-// the light an eye at (ex, ey) Q8 sees, before it saturates
-static int32_t sense(int32_t ex, int32_t ey, int32_t me) {
+// the light an eye at (ex, ey) Q8 facing (fx, fy) Q14 sees, before it saturates: an eye sees
+// a light ahead of it fully and one behind it not at all
+static int32_t sense(int32_t ex, int32_t ey, int32_t fx, int32_t fy, int32_t me) {
   int32_t e = 0;
   for (int32_t l = 0; l < NL; l++) {
     const int32_t p = LP[l];
     if (p == 0) continue;
-    const int32_t dx = (ex - LX[l] - SX[l]) >> 4, dy = (ey - LY[l] - SY[l]) >> 4;
+    const int32_t dx = (LX[l] + SX[l] - ex) >> 4, dy = (LY[l] + SY[l] - ey) >> 4;
     int32_t i = (dx * dx + dy * dy) >> 10;
     if (i >= TN) i = TN - 1;
-    e += (LTB[i] * p) >> 8;
+    int32_t c = (((dx * fx + dy * fy) / 1024) * (int32_t)RS[i]) >> 16;
+    c = c < -256 ? -256 : c > 256 ? 256 : c;
+    e += (((LTB[i] * p) >> 8) * (256 + c)) >> 9;
   }
   for (int32_t j = 0; j < n; j++) {
     if (j == me || !beaconOn(j)) continue;
-    const int32_t dx = (ex - X[j]) >> 4, dy = (ey - Y[j]) >> 4;
+    const int32_t dx = (X[j] - ex) >> 4, dy = (Y[j] - ey) >> 4;
     int32_t i = (dx * dx + dy * dy) >> 10;
     if (i >= TN) i = TN - 1;
-    e += BT[i];
+    int32_t c = (((dx * fx + dy * fy) / 1024) * (int32_t)RS[i]) >> 16;
+    c = c < -256 ? -256 : c > 256 ? 256 : c;
+    e += (BT[i] * (256 + c)) >> 9;
   }
   return e;
+}
+
+// a wheel's pace for what its eye sends it: excited, faster with more light; inhibited, slower
+static inline int32_t wheel(int32_t i, int32_t g, int32_t b, int32_t f) {
+  int32_t me = b + ((i * 140) >> 8);
+  if (me > 120) me = 120;
+  const int32_t mi = f + ((b - f) * (256 - i)) / 256;
+  return (me * (256 + g) + mi * (256 - g)) / 512;
 }
 
 // a bump: back off for a while, turning one way or the other
@@ -382,11 +400,11 @@ static void tick() {
   for (int32_t i = 0; i < n; i++) {
     const int32_t a = A[i];
     const int32_t ca = cosQ(a), sa = sinQ(a);
-    // the eyes: 3 px ahead, 2 px to either side
+    // the eyes: 3 px ahead, 2 px to either side, each looking half a right angle out
     const int32_t fx = (ca * 768) / 16384, fy = (sa * 768) / 16384;
     const int32_t lx = (-sa * 512) / 16384, ly = (ca * 512) / 16384;
-    int32_t ea = sense(X[i] + fx + lx, Y[i] + fy + ly, i);
-    int32_t eb = sense(X[i] + fx - lx, Y[i] + fy - ly, i);
+    int32_t ea = sense(X[i] + fx + lx, Y[i] + fy + ly, cosQ(a + 8192), sinQ(a + 8192), i);
+    int32_t eb = sense(X[i] + fx - lx, Y[i] + fy - ly, cosQ(a - 8192), sinQ(a - 8192), i);
     ea = (ea * 256) / (ea + 36);
     eb = (eb * 256) / (eb + 36);
     SA[i] = ea;
@@ -398,11 +416,9 @@ static void tick() {
       w = BTN[i];
     } else {
       const int32_t t = temperOf(i);
-      const int32_t c = pw4(CROSS, t), g = pw4(SIGN, t), b = pw4(BASE, t);
+      const int32_t c = pw4(CROSS, t), g = pw4(SIGN, t), b = pw4(BASE, t), f = pw4(FLOOR, t);
       const int32_t ia = ((256 - c) * ea + c * eb) >> 8, ib = ((256 - c) * eb + c * ea) >> 8;
-      int32_t ma = b + (g * ia * 140) / 65536, mb = b + (g * ib * 140) / 65536;
-      ma = ma < 0 ? 0 : ma > 120 ? 120 : ma;
-      mb = mb < 0 ? 0 : mb > 120 ? 120 : mb;
+      const int32_t ma = wheel(ia, g, b, f), mb = wheel(ib, g, b, f);
       v = (ma + mb) >> 1;
       w = (mb - ma) * 10 + rndi(97) - 48;
     }

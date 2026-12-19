@@ -86,7 +86,9 @@ function pw4(A, t) {
 // the natures' wiring: how crossed (Q8), how excited (signed Q8) and the pace in the dark (Q8 px a tick)
 const CROSS = [0, 0, 256, 256];
 const SIGN = [256, -256, -256, 256];
-const BASE = [14, 84, 84, 14];
+const BASE = [14, 84, 84, 26];
+// an inhibited wheel's slowest, at the brightest: the fond stop, the curious keep creeping
+const FLOOR = [0, 0, 22, 0];
 // their shells and their lights: shy, fond, curious, fierce
 const SHELL = [
   [70, 150, 255],
@@ -121,7 +123,10 @@ const ALB = new Int32Array(W * H);
 const BT = new Int32Array(TN);
 // a hanging bulb's glare seen from above, by squared distance in sixteenths of px²
 const HALO = new Int32Array(577);
+// one over the distance, Q16 of 1/px, by the same squared distance as the light tables
+const RS = new Int32Array(TN);
 {
+  for (let i = 0; i < TN; i++) RS[i] = Math.floor(16777216 / isqrt((i * 4 + 2) << 16));
   const hb = 5;
   for (let i = 0; i < TN; i++) {
     const d2 = i * 4 + 2;
@@ -231,26 +236,39 @@ function temperOf(s, i) {
 const beaconOn = (s, i) => s.RK[i] < at3([0, 88, 257], s.k3);
 const master = (s) => (s.k3 <= 0 ? 256 : 256 - s.k3);
 
-// the light an eye at (ex, ey) Q8 sees, before it saturates
-function sense(s, ex, ey, me) {
+// the light an eye at (ex, ey) Q8 facing (fx, fy) Q14 sees, before it saturates: an eye sees
+// a light ahead of it fully and one behind it not at all
+function sense(s, ex, ey, fx, fy, me) {
   const LT = s.LTB;
   let e = 0;
   for (let l = 0; l < NL; l++) {
     const p = s.LP[l];
     if (p === 0) continue;
-    const dx = (ex - s.LX[l] - s.SX[l]) >> 4, dy = (ey - s.LY[l] - s.SY[l]) >> 4;
+    const dx = (s.LX[l] + s.SX[l] - ex) >> 4, dy = (s.LY[l] + s.SY[l] - ey) >> 4;
     let i = (dx * dx + dy * dy) >> 10;
     if (i >= TN) i = TN - 1;
-    e += (LT[i] * p) >> 8;
+    let c = (tdiv(dx * fx + dy * fy, 1024) * RS[i]) >> 16;
+    c = c < -256 ? -256 : c > 256 ? 256 : c;
+    e += (((LT[i] * p) >> 8) * (256 + c)) >> 9;
   }
   for (let j = 0; j < s.n; j++) {
     if (j === me || !beaconOn(s, j)) continue;
-    const dx = (ex - s.X[j]) >> 4, dy = (ey - s.Y[j]) >> 4;
+    const dx = (s.X[j] - ex) >> 4, dy = (s.Y[j] - ey) >> 4;
     let i = (dx * dx + dy * dy) >> 10;
     if (i >= TN) i = TN - 1;
-    e += BT[i];
+    let c = (tdiv(dx * fx + dy * fy, 1024) * RS[i]) >> 16;
+    c = c < -256 ? -256 : c > 256 ? 256 : c;
+    e += (BT[i] * (256 + c)) >> 9;
   }
   return e;
+}
+
+// a wheel's pace for what its eye sends it: excited, faster with more light; inhibited, slower
+function wheel(i, g, b, f) {
+  let me = b + ((i * 140) >> 8);
+  if (me > 120) me = 120;
+  const mi = f + tdiv((b - f) * (256 - i), 256);
+  return tdiv(me * (256 + g) + mi * (256 - g), 512);
 }
 
 function tick(s) {
@@ -353,11 +371,11 @@ function tick(s) {
   for (let i = 0; i < n; i++) {
     const a = s.A[i];
     const ca = cosQ(a), sa = sinQ(a);
-    // the eyes: 3 px ahead, 2 px to either side
+    // the eyes: 3 px ahead, 2 px to either side, each looking half a right angle out
     const fx = tdiv(ca * 768, 16384), fy = tdiv(sa * 768, 16384);
     const lx = tdiv(-sa * 512, 16384), ly = tdiv(ca * 512, 16384);
-    let ea = sense(s, s.X[i] + fx + lx, s.Y[i] + fy + ly, i);
-    let eb = sense(s, s.X[i] + fx - lx, s.Y[i] + fy - ly, i);
+    let ea = sense(s, s.X[i] + fx + lx, s.Y[i] + fy + ly, cosQ(a + 8192), sinQ(a + 8192), i);
+    let eb = sense(s, s.X[i] + fx - lx, s.Y[i] + fy - ly, cosQ(a - 8192), sinQ(a - 8192), i);
     ea = Math.floor((ea * 256) / (ea + 36));
     eb = Math.floor((eb * 256) / (eb + 36));
     s.SA[i] = ea;
@@ -369,11 +387,9 @@ function tick(s) {
       w = s.BT[i];
     } else {
       const t = temperOf(s, i);
-      const c = pw4(CROSS, t), g = pw4(SIGN, t), b = pw4(BASE, t);
+      const c = pw4(CROSS, t), g = pw4(SIGN, t), b = pw4(BASE, t), f = pw4(FLOOR, t);
       const ia = ((256 - c) * ea + c * eb) >> 8, ib = ((256 - c) * eb + c * ea) >> 8;
-      let ma = b + tdiv(g * ia * 140, 65536), mb = b + tdiv(g * ib * 140, 65536);
-      ma = ma < 0 ? 0 : ma > 120 ? 120 : ma;
-      mb = mb < 0 ? 0 : mb > 120 ? 120 : mb;
+      const ma = wheel(ia, g, b, f), mb = wheel(ib, g, b, f);
       v = (ma + mb) >> 1;
       w = (mb - ma) * 10 + rndi(s, 97) - 48;
     }
