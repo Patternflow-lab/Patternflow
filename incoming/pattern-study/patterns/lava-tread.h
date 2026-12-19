@@ -82,7 +82,7 @@ static int16_t SIN[1024];                    // Q14, 1024 steps a turn
 static uint8_t PR_[256], PG_[256], PB_[256];  // lava by its heat
 static int32_t SS8[8];                       // eased steps between lattice points
 static uint8_t GN[6 * 128];                  // the ground's grain
-static uint8_t* NT = nullptr;                // 4096, the steam's wisps
+static uint8_t* NT = nullptr;                // 4096, the steam's wisps and the flank's dark gaps
 static uint8_t* CED = nullptr;               // 4096, how far to the rubble's crack, Q4 LEDs
 static uint8_t* CID = nullptr;               // 4096, and the cell's grey
 static int16_t* SID = nullptr;               // N, the nearest outline LED
@@ -873,9 +873,15 @@ void draw() {
             // the flank's rubble, its layer slid along
             const int32_t tq = trow + ((((x + ush) * sc) >> 8) & 63);
             const int32_t ew = cws + (h >> 3) * sc - CED[tq] * 256;
-            if (ew > 0)
-              T = h + 16 + (h >> 2);
-            else {
+            if (ew > 0) {
+              // far from the nose most gaps have gone dark; the hotter, the more of them glow
+              if (NT[tq] <= h + 60) T = h + 16 + (h >> 2);
+              else {
+                r = 14;
+                g = 10;
+                b = 8;
+              }
+            } else {
               const int32_t gv = 26 + ((CID[tq] * 16) >> 8), warm = h > 80 ? h - 80 : 0;
               r = gv + 5 + ((warm * 3) >> 2);
               g = gv + (warm >> 3);

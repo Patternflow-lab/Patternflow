@@ -918,7 +918,15 @@ export function draw(display, params) {
             // the flank's rubble, its layer slid along
             const tq = trow + ((((x + ush) * sc) >> 8) & 63);
             const ew = cws + (h >> 3) * sc - CED[tq] * 256;
-            if (ew > 0) T = h + 16 + (h >> 2);
+            if (ew > 0) {
+              // far from the nose most gaps have gone dark; the hotter, the more of them glow
+              if (NT[tq] <= h + 60) T = h + 16 + (h >> 2);
+              else {
+                r = 14;
+                g = 10;
+                b = 8;
+              }
+            }
             else {
               const gv = 26 + ((CID[tq] * 16) >> 8), warm = h > 80 ? h - 80 : 0;
               r = gv + 5 + ((warm * 3) >> 2);
