@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Hwaseon
+// Author:  patternflow-lab
+// Lineage: the feathered flower fans (hwaseon) of the Korean fan dance, buchaechum, first staged by Kim Baek-bong in 1954; original, pattern round 618
+// Twin:    incoming/pattern-study/patterns/hwaseon.js (the JavaScript is the source of truth)
+// Round:   618
+//
+// The device's copy of Hwaseon, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integer. setup() builds a Bhaskara sine, the tangent of
+// the first eighth of a turn, the beat's opening curve and the silk's ramps,
+// and takes about 130 KB from the heap in one piece: the angle and distance of
+// every offset within 31 LEDs of a rivet, the pool of stage light, and the
+// frame in 32-bit channels. The statics come to about 14 KB. The troupe moves
+// at 30 ticks a second, and a tick only places thirteen fans at most. A frame
+// fills the stage and then draws each fan inside the box its feathers reach:
+// an LED there costs two table reads, a few compares and, if it is on the
+// silk, one more table read for the lamp and three multiplies. The first
+// update() runs the dance for 900 ticks before the panel opens. No libm call
+// runs after setup().
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace Hwaseon {
+const char* NAME = "Hwaseon";
+const char* const KNOB_LABELS[4] = {"Figure", "Fans", "Ripple", "Spread"};
+
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = 64, H = 128, N = W * H;
+constexpr int32_t TICK = 33333;  // 30 ticks a second
+constexpr int32_t PRE = 900;     // ticks the troupe dances before the panel opens: thirty seconds
+constexpr int32_t NF = 13;       // fans at most
+constexpr int32_t RM = 31, TW = 2 * RM + 1;  // the offset table reaches 31 LEDs from a rivet
+constexpr int32_t PL = 10;       // panels a leaf is pleated into, so twenty faces
+constexpr int32_t HFLAT = 1500;  // a half spread at which the pleats lie flat, of 4096 to the turn
+constexpr int32_t LZ = 196, LXY = 170;  // the lamp from the front and from the side, of 256
+constexpr int32_t FEA = 56;      // the feathers reach this far past the silk, Q4 LEDs
+constexpr uint32_t D1 = 1093000u, D2 = 704000u, D3 = 391000u, D4 = 1417000u;  // slow phases: a turn in 131, 203, 366 and 101 s
+
+static const int32_t MLEN[5] = {0, 240, 120, 0, 0};  // a figure's length in ticks
+static const int32_t A_LAG[3] = {0, 340, 2048};      // Ripple: a fan's lag behind its neighbour, of 4096 to the beat
+static const int32_t A_HMX[3] = {420, 1060, 1900};   // Spread: half a fan's widest spread, of 4096 to the turn
+static const int32_t STK[3] = {112, 64, 38};          // the bamboo sticks
+static const int32_t GRD[3] = {158, 40, 34};          // the lacquered guard sticks
+static const int32_t FTH[3] = {255, 230, 238};        // the feathers
+static const int32_t RIV[3] = {255, 214, 130};        // the rivet
+static const int32_t STG[5][3] = {{256, 244, 228}, {256, 228, 200}, {256, 216, 232}, {236, 224, 256}, {228, 240, 256}};
+static const int32_t SILK_K[5][4] = {{0, 255, 244, 226}, {80, 255, 206, 178}, {160, 246, 118, 146}, {220, 210, 40, 92}, {255, 172, 18, 66}};
+static const int32_t GILT_K[4][4] = {{0, 255, 234, 172}, {80, 248, 200, 100}, {170, 216, 142, 46}, {255, 150, 82, 22}};
+
+float figureK = 0.0f, fansK = 2.0f, rippleK = 0.0f, spreadK = 0.06f;  // where the Lab opens them
+
+static int16_t SIN[4096];
+static int32_t TANQ[513];
+static int16_t OPEN[1024];
+static uint8_t SILK[256 * 3], GILT[256 * 3];
+static uint16_t* ANG = nullptr;  // the heap block: the offsets' angles,
+static uint16_t* RAD = nullptr;  // their distances, Q4 LEDs,
+static uint8_t* POOL = nullptr;  // the pool of stage light,
+static int32_t* FB = nullptr;    // and the frame
+static bool tablesBuilt = false;
+static int32_t LA = 0;
+
+static int32_t init = 0, acc = 0;
+static uint32_t tc = 0, rs = 1;
+static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nf = 9;
+static uint32_t th = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0;
+static int32_t mv = 0, mt = 0, ml = 120, mh = 0, lm = 256;
+static int32_t FX[NF], FY[NF], FD[NF], FH[NF], FR[NF], FC[NF], FT[NF];
+
+static int32_t knob256(float v, int32_t lo, int32_t hi) {
+  const int32_t k = PFMath::ifloor(v * 256.0f);
+  return k < lo ? lo : k > hi ? hi : k;
+}
+// a knob between three anchors at -1, 0 and 1 (v is Q8, -256..256)
+static inline int32_t at3(const int32_t* T, int32_t v) {
+  return v < 0 ? T[0] + (T[1] - T[0]) * (v + 256) / 256 : T[1] + (T[2] - T[1]) * v / 256;
+}
+static inline int32_t c8(int32_t v) { return v > 255 ? 255 : v < 0 ? 0 : v; }
+static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t ease(int32_t p) { return (p * p * (768 - 2 * p)) >> 16; }  // smoothstep, Q8 in and out
+static inline int32_t COS(int32_t a) { return SIN[(a + 1024) & 4095]; }
+
+static int32_t at8(int32_t t) {
+  int32_t lo = 0, hi = 512;
+  while (lo < hi) {
+    const int32_t m = (lo + hi) >> 1;
+    if (TANQ[m] >= t) hi = m;
+    else lo = m + 1;
+  }
+  return lo;
+}
+// the angle of (dx, dy), 4096 to the turn, 0 along +x and 1024 down the panel
+static int32_t iatan2(int32_t dy, int32_t dx) {
+  const int32_t ax = iabs(dx), ay = iabs(dy);
+  if (ax == 0 && ay == 0) return 0;
+  int32_t a = ax >= ay ? at8(ay * 4096 / ax) : 1024 - at8(ax * 4096 / ay);
+  if (dx < 0) a = 2048 - a;
+  if (dy < 0) a = 4096 - a;
+  return a & 4095;
+}
+static int32_t isqrt(int32_t n) {
+  int32_t r = 0, b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b != 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+static void ramp(const int32_t (*keys)[4], int32_t nk, uint8_t* T) {
+  for (int32_t q = 0; q < 256; q++) {
+    int32_t k = 0;
+    while (k < nk - 2 && q >= keys[k + 1][0]) k++;
+    const int32_t* a = keys[k];
+    const int32_t* b = keys[k + 1];
+    const int32_t f = (q - a[0]) * 256 / (b[0] - a[0]);
+    for (int32_t c = 0; c < 3; c++) T[q * 3 + c] = (uint8_t)(a[c + 1] + (b[c + 1] - a[c + 1]) * f / 256);
+  }
+}
+
+static void tables() {
+  if (tablesBuilt) return;
+  if (!ANG) {
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)TW * TW * 2 * 2 + N + (size_t)N * 3 * 4);
+    if (!m) return;
+    FB = (int32_t*)m;
+    ANG = (uint16_t*)(m + (size_t)N * 3 * 4);
+    RAD = ANG + TW * TW;
+    POOL = (uint8_t*)(RAD + TW * TW);
+  }
+  // Bhaskara's sine, 4096 to the turn, Q14
+  for (int32_t a = 0; a < 4096; a++) {
+    const int32_t p = a & 2047, q = p * (2048 - p);
+    const int32_t v = (int32_t)((int64_t)16 * q * 16384 / (20971520 - 4 * q));
+    SIN[a] = (int16_t)(a < 2048 ? v : -v);
+  }
+  // the tangent through the first eighth of a turn, Q12
+  for (int32_t k = 0; k <= 512; k++) TANQ[k] = (int32_t)SIN[k] * 4096 / SIN[k + 1024];
+  // every offset within RM of a rivet: its angle and its distance, Q4 LEDs
+  for (int32_t dy = -RM; dy <= RM; dy++)
+    for (int32_t dx = -RM; dx <= RM; dx++) {
+      const int32_t o = (dy + RM) * TW + dx + RM;
+      ANG[o] = (uint16_t)iatan2(dy, dx);
+      RAD[o] = (uint16_t)isqrt((dx * dx + dy * dy) * 256);
+    }
+  LA = iatan2(-83, -55);  // the way to the lamp, up and to the left
+  // the beat's opening: shut a while, open a while, smooth between, Q8
+  for (int32_t k = 0; k < 1024; k++) {
+    int32_t v = 128 - ((COS(k * 4) * 159) >> 14);
+    v = v < 0 ? 0 : v > 256 ? 256 : v;
+    OPEN[k] = (int16_t)ease(v);
+  }
+  ramp(SILK_K, 5, SILK);
+  ramp(GILT_K, 4, GILT);
+  // the pool of light on the stage, of 256
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t dx = x - 32, dy = y - 66;
+      const int32_t d = dx * dx * 256 / (46 * 46) + dy * dy * 256 / (84 * 84);
+      POOL[y * W + x] = (uint8_t)(d >= 256 ? 0 : (256 - d) * (255 - d) / 256);
+    }
+  tablesBuilt = true;
+}
+
+static inline uint32_t rnd32() { return esp_random(); }
+static inline uint32_t rnd() {
+  uint32_t x = rs;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  rs = x;
+  return rs;
+}
+static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint32_t)k) >> 16); }
+
+void setup() { tables(); }
+
+static void tick() {
+  tc++;
+  const int32_t n = nf;
+  w1 += D1;
+  w2 += D2;
+  w3 += D3;
+  w4 += D4;
+  // the beat: a fold and an opening in 66 to 102 ticks
+  const int32_t per = 84 + ((SIN[w2 >> 20] * 18) >> 14);
+  th += 4294967295u / (uint32_t)per;
+  // the figures
+  mt++;
+  if (mt >= ml) {
+    if (mv != 0) {
+      mv = 0;
+      ml = 150 + rndi(270);
+    } else {
+      const int32_t r = rndi(100);
+      mv = r < 30 ? 1 : r < 45 ? 2 : r < 70 ? 3 : 4;
+      mh = mv == 3 ? 90 + rndi(120) : 0;
+      ml = mv == 3 ? 2 * (n * 5 + 24) + mh : mv == 4 ? n * 5 + 46 : MLEN[mv];
+    }
+    mt = 0;
+  }
+  lm = mv != 1 ? 256 : mt < 30 ? 256 - mt * 256 / 30 : mt > ml - 30 ? (mt - ml + 30) * 256 / 30 : 0;
+  // the snap: shut in eight ticks, held, burst open in six, then let go
+  int32_t so = 256, sw = 0;
+  if (mv == 2) {
+    so = mt < 8 ? (8 - mt) * 256 / 8 : mt < 32 ? 0 : mt < 38 ? (mt - 32) * 256 / 6 : 256;
+    sw = mt < 8 ? mt * 32 : mt > ml - 30 ? (ml - mt) * 256 / 30 : 256;
+  }
+  const int32_t lag = (at3(A_LAG, k3) * lm) >> 8;
+  const int32_t hmax = at3(A_HMX, k4);
+  const int32_t beat = (int32_t)(th >> 20);
+  // the three figures, and where the knob holds the troupe between them
+  const int32_t m = k1 < 0 ? k1 + 256 : k1;
+  const int32_t pair = k1 < 0 ? 0 : 1;
+  const int32_t base = n >> 2, extra = n & 3;
+  int32_t row = 0, col = 0;
+  const int32_t psi = (int32_t)(w3 >> 20), sway = (int32_t)(w1 >> 20);
+  const int32_t breathe = 256 + ((SIN[w4 >> 20] * 22) >> 14);
+  for (int32_t i = 0; i < n; i++) {
+    // lines: four rows from the bottom, each its own count, snaking so the wave runs on
+    const int32_t cnt = base + (row < extra ? 1 : 0);
+    int32_t ax = cnt == 1 ? 32 : 12 + col * 40 / (cnt - 1);
+    if (row & 1) ax = 64 - ax;
+    const int32_t ay = 124 - row * 28;
+    const int32_t axq = ax * 256 + ((SIN[(sway + row * 1100) & 4095] * 3 * 256) >> 14), ayq = ay * 256;
+    const int32_t ad = (3072 + (ax - 32) * 8) & 4095;
+    col++;
+    if (col >= cnt) {
+      col = 0;
+      row++;
+    }
+    // the wreath: round a tall ellipse from the bottom, pointing out, turning and breathing
+    const int32_t ph = (1024 + i * 4096 / n + psi) & 4095;
+    const int32_t bxq = 32 * 256 + ((((12 * 256 * COS(ph)) >> 14) * breathe) >> 8);
+    const int32_t byq = 66 * 256 + ((((42 * 256 * SIN[ph]) >> 14) * breathe) >> 8);
+    const int32_t bd = iatan2((12 * SIN[ph]) >> 4, (42 * COS(ph)) >> 4);
+    // the vine: up a stem from the bottom, left and right in turn, bending
+    const int32_t cyq = 122 * 256 - i * 108 * 256 / (n - 1);
+    const int32_t side = (i & 1) ? 1 : -1;
+    const int32_t cxq = 32 * 256 + side * 512 + ((SIN[(sway + (cyq >> 6)) & 4095] * 4 * 256) >> 14);
+    const int32_t cd = (3072 + side * 720) & 4095;
+    const int32_t ra = 19 * 16, rb = (17 + ((13 - n) >> 1)) * 16, rc = 20 * 16;
+    int32_t x0, y0, d0, r0, x1, y1, d1, r1;
+    if (pair == 0) {
+      x0 = axq; y0 = ayq; d0 = ad; r0 = ra;
+      x1 = bxq; y1 = byq; d1 = bd; r1 = rb;
+    } else {
+      x0 = bxq; y0 = byq; d0 = bd; r0 = rb;
+      x1 = cxq; y1 = cyq; d1 = cd; r1 = rc;
+    }
+    FX[i] = x0 + (((x1 - x0) * m) >> 8);
+    FY[i] = y0 + (((y1 - y0) * m) >> 8);
+    FR[i] = r0 + (((r1 - r0) * m) >> 8);
+    const int32_t dd = ((d1 - d0 + 2048) & 4095) - 2048;
+    int32_t dir = d0 + ((dd * m) >> 8);
+    // the opening, a beat behind the neighbour by the ripple
+    int32_t o = OPEN[((beat - i * lag) & 4095) >> 2];
+    if (sw > 0) o += ((so - o) * sw) >> 8;
+    FH[i] = 40 + (((hmax - 40) * o) >> 8);
+    // an open fan trembles, and hardest while the snap holds it open
+    int32_t tr = o > 200 ? (o - 200) * 256 / 56 : 0;
+    if (mv == 2 && mt >= 38) tr = 256;
+    FT[i] = tr;
+    dir += (SIN[(tc * 530u + (uint32_t)i * 1499u) & 4095u] * ((tr * 22) >> 8)) >> 14;
+    // the spin: each fan in turn goes once round its rivet
+    if (mv == 4) {
+      int32_t p = (mt - i * 5) * 256 / 40;
+      p = p < 0 ? 0 : p > 256 ? 256 : p;
+      dir += (4096 * ease(p)) >> 8;
+    }
+    FD[i] = dir & 4095;
+    // the turn-over: each fan in turn shows its gold back, holds it, and turns home
+    int32_t fa = 0;
+    if (mv == 3) {
+      int32_t p = (mt - i * 5) * 256 / 24;
+      p = p < 0 ? 0 : p > 256 ? 256 : p;
+      int32_t q = (mt - n * 5 - 24 - mh - i * 5) * 256 / 24;
+      q = q < 0 ? 0 : q > 256 ? 256 : q;
+      fa = ((2048 * ease(p)) >> 8) + ((2048 * ease(q)) >> 8);
+    }
+    FC[i] = COS(fa & 4095) >> 6;
+  }
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &figureK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &fansK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &rippleK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &spreadK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!tablesBuilt || !ANG) return;
+  k1 = knob256(figureK, -256, 256);
+  k2 = knob256(fansK, 0, 1024);
+  k3 = knob256(rippleK, -256, 256);
+  k4 = knob256(spreadK, -256, 256);
+  nf = 5 + 2 * ((k2 + 128) >> 8);
+  if (!init) {
+    init = 1;
+    rs = rnd32() | 1u;
+    rs ^= rnd32() & 0xffff0000u;
+    if (rs == 0) rs = 1;
+    th = rnd();
+    w1 = rnd();
+    w2 = rnd();
+    w3 = rnd();
+    w4 = rnd();
+    ml = 60 + rndi(200);
+    for (int32_t t = 0; t < PRE; t++) tick();
+  }
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  acc += us;
+  while (acc >= TICK) {
+    acc -= TICK;
+    tick();
+  }
+}
+
+static void fan(int32_t i, const int32_t* LC) {
+  const int32_t px = (FX[i] + 128) >> 8, py = (FY[i] + 128) >> 8;
+  const int32_t R = FR[i], dir = FD[i], fc = FC[i];
+  int32_t he = (FH[i] * iabs(fc)) >> 8;
+  if (he < 6) he = 6;
+  const uint8_t* PAL = fc < 0 ? GILT : SILK;
+  const int32_t reach = (R + FEA + 15) >> 4;
+  const int32_t inv = 16777216 / he;
+  const int32_t rin = (R * 112) >> 8;
+  const int32_t rinv = 16777216 / (R - rin);
+  // the pleats lean less as the fan opens: their tilt's cosine and sine, of 256
+  int32_t cb = FH[i] * 256 / HFLAT;
+  if (cb > 256) cb = 256;
+  const int32_t sb = isqrt(65536 - cb * cb);
+  const int32_t front = (cb * LZ) >> 8, slant = (sb * LXY) >> 8;
+  const int32_t tr = FT[i];
+  const int32_t y0 = py - reach < 0 ? 0 : py - reach, y1 = py + reach > H - 1 ? H - 1 : py + reach;
+  const int32_t x0 = px - reach < 0 ? 0 : px - reach, x1 = px + reach > W - 1 ? W - 1 : px + reach;
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t ro = (y - py + RM) * TW + RM - px;
+    for (int32_t x = x0; x <= x1; x++) {
+      const int32_t r = RAD[ro + x];
+      if (r > R + FEA) continue;
+      const int32_t an = ANG[ro + x];
+      const int32_t rel = ((an - dir + 2048) & 4095) - 2048;
+      const int32_t ar = iabs(rel);
+      if (ar > he) continue;
+      int32_t* P = FB + (y * W + x) * 3;
+      if (r <= 24) {
+        P[0] = (RIV[0] * LC[0]) >> 8;
+        P[1] = (RIV[1] * LC[1]) >> 8;
+        P[2] = (RIV[2] * LC[2]) >> 8;
+        continue;
+      }
+      const int32_t u = (rel * inv) >> 12;  // across the leaf, -4096..4096
+      if (r > R) {
+        // the feathers: soft past the silk's edge, each its own shimmer
+        const int32_t fi = ((u + 4096) * PL * 3) >> 12;
+        uint32_t h = ((uint32_t)fi * 40503u + (uint32_t)i * 9973u + (tc >> (tr > 128 ? 0 : 2)) * 2654435u) * 0x9e3779b1u;
+        h ^= h >> 15;
+        const int32_t sh = 150 + ((int32_t)(h & 255) * (60 + ((tr * 46) >> 8)) >> 8);
+        int32_t al = (R + FEA - r) * 384 / FEA;
+        if (al > 256) al = 256;
+        const int32_t a = (al * sh) >> 8;
+        for (int32_t c = 0; c < 3; c++) {
+          const int32_t v = (FTH[c] * LC[c]) >> 8;
+          P[c] += ((v - P[c]) * a) >> 8;
+        }
+        continue;
+      }
+      // the guard sticks along both edges, about a LED and a quarter wide
+      if ((he - ar) * r < 12500) {
+        const int32_t g = 150 + ((COS((an + 1024 - LA) & 4095) * 60) >> 14);
+        P[0] = (((GRD[0] * g) >> 8) * LC[0]) >> 8;
+        P[1] = (((GRD[1] * g) >> 8) * LC[1]) >> 8;
+        P[2] = (((GRD[2] * g) >> 8) * LC[2]) >> 8;
+        continue;
+      }
+      const int32_t f = ((u + 4096) * PL) >> 12;
+      const int32_t tl = COS((an + 1024 - LA) & 4095);
+      const int32_t sl = (slant * tl) >> 14;
+      int32_t nl = (f & 1) ? front - sl : front + sl;
+      if (nl < 0) nl = 0;
+      const int32_t sh = 64 + ((nl * 192) >> 8);
+      int32_t cr, cg, cbl;
+      if (r < rin) {
+        cr = STK[0];
+        cg = STK[1];
+        cbl = STK[2];
+      } else {
+        const int32_t q = ((r - rin) * rinv) >> 16;
+        const int32_t k = (q > 255 ? 255 : q) * 3;
+        cr = PAL[k];
+        cg = PAL[k + 1];
+        cbl = PAL[k + 2];
+      }
+      P[0] = (((cr * sh) >> 8) * LC[0]) >> 8;
+      P[1] = (((cg * sh) >> 8) * LC[1]) >> 8;
+      P[2] = (((cbl * sh) >> 8) * LC[2]) >> 8;
+    }
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!init || !ANG) {
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+    PFCanvas::present();
+    return;
+  }
+  // the stage light, round its five colours in 101 seconds, breathing a little
+  const int32_t u = (int32_t)(w4 >> 16) * 5, seg = u >> 16, f = (u >> 8) & 255;
+  const int32_t* A = STG[seg];
+  const int32_t* B = STG[(seg + 1) % 5];
+  const int32_t br = 240 + ((SIN[w1 >> 20] * 16) >> 14);
+  int32_t LC[3];
+  for (int32_t c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
+  for (int32_t p = 0; p < N; p++) {
+    const int32_t v = POOL[p];
+    int32_t* P = FB + p * 3;
+    P[0] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
+    P[1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
+    P[2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
+  }
+  for (int32_t i = 0; i < nf; i++) fan(i, LC);
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      const int32_t* P = FB + (y * W + x) * 3;
+      PFCanvas::setPixel(x, y, (uint8_t)c8(P[0]), (uint8_t)c8(P[1]), (uint8_t)c8(P[2]));
+    }
+  PFCanvas::present();
+}
+}  // namespace Hwaseon
