@@ -762,15 +762,11 @@ static void shadeRow(int32_t y, int32_t pdy, int32_t qdy) {
       int32_t k = f >> 3;
       if (k > 1023) k = 1023;
       const int32_t id = I1[o];
-      const int32_t lb = (LB[k] * HM[HB[o]]) >> 8;
+      int32_t lb = (LB[k] * HM[HB[o]]) >> 8;
+      if (F2[o] > FILM_LO && f < FILM_HI) lb = (lb * 90) >> 8;
       r = (CR[id] * lb + WRT[k]) >> 8;
       g = (CG[id] * lb + WGT[k]) >> 8;
       b = (CBL[id] * lb + WBT[k]) >> 8;
-      if (F2[o] > FILM_LO && f < FILM_HI) {
-        r = (r * 90) >> 8;
-        g = (g * 90) >> 8;
-        b = (b * 90) >> 8;
-      }
       const int32_t gl = GLB[o];
       if (gl && f >= T0) {
         r += (gl * 250) >> 8;

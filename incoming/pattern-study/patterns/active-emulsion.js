@@ -813,16 +813,12 @@ export function draw(display, params) {
         let k = f >> 3;
         if (k > 1023) k = 1023;
         const id = I1[o];
-        const lb = (LB[k] * HM[HB[o]]) >> 8;
+        let lb = (LB[k] * HM[HB[o]]) >> 8;
+        // two drops pressed together: the film between them dims the drops' light, not the ground
+        if (F2[o] > FILM_LO && f < FILM_HI) lb = (lb * 90) >> 8;
         r = (CR[id] * lb + WR[k]) >> 8;
         g = (CG[id] * lb + WG[k]) >> 8;
         b = (CB[id] * lb + WB[k]) >> 8;
-        // two drops pressed together: the film between them
-        if (F2[o] > FILM_LO && f < FILM_HI) {
-          r = (r * 90) >> 8;
-          g = (g * 90) >> 8;
-          b = (b * 90) >> 8;
-        }
         const gl = GL[o];
         if (gl && f >= T0) {
           r += (gl * 250) >> 8;
