@@ -438,8 +438,8 @@ function face(s, x, yb, d, G) {
   s.ALB[o] = R > 255 ? 255 : R;
   s.ALB[o + 1] = Gc > 255 ? 255 : Gc;
   s.ALB[o + 2] = B > 255 ? 255 : B;
-  // maple's curl: stripes across the board that the light turns over
-  s.CRL[p] = G.crl ? (SIN[(((yb * 700) & 4095) + WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)] * 6) & 4095] * G.crl) >> 15 : 0;
+  // maple's curl: stripes across the board that the light turns over, arching round a knot
+  s.CRL[p] = G.crl ? (SIN[(((yb * 700 - def * 44) & 4095) + WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)] * 6) & 4095] * G.crl) >> 15 : 0;
   s.CDP[p] = d;
 }
 

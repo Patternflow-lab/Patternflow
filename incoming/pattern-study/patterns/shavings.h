@@ -468,8 +468,8 @@ static void face(int32_t x, int32_t yb, int32_t d, const Geo& G) {
   ALB[o] = (uint8_t)(R > 255 ? 255 : R);
   ALB[o + 1] = (uint8_t)(Gc > 255 ? 255 : Gc);
   ALB[o + 2] = (uint8_t)(B > 255 ? 255 : B);
-  // maple's curl: stripes across the board that the light turns over
-  CRL[p] = (int8_t)(G.crl ? ((int32_t)SIN[(((yb * 700) & 4095) + WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)] * 6) & 4095] * G.crl) >> 15 : 0);
+  // maple's curl: stripes across the board that the light turns over, arching round a knot
+  CRL[p] = (int8_t)(G.crl ? ((int32_t)SIN[(((yb * 700 - def * 44) & 4095) + WF[((yb >> 1) & 127) * 128 + ((x * 3) & 127)] * 6) & 4095] * G.crl) >> 15 : 0);
   CDP[p] = (int16_t)d;
 }
 
