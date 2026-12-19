@@ -13,14 +13,15 @@
 // Cost. Everything is integer. setup() builds the tables (a Bhaskara sine, a
 // tile of value noise, a beam's falloff along and across it) and takes about
 // 160 KB from the heap in one piece: what each LED is made of and what kind
-// of thing it is, the lamps' light this frame, and the frame itself in 32-bit
-// channels. The statics come to about 22 KB, most of it the road's nodes.
-// Turning Bends lays the road again: the slope, 1,400 spruces, the road, its
-// parapets and posts and the houses are painted once and kept. The road runs
-// at 30 ticks a second; a tick moves at most 16 vehicles, each looking for the
-// one ahead of it and for one coming the other way. A frame lights each car's
-// cone LED by LED inside the cone's box, then lays the sky, the slope and the
-// road under the dusk and the lamps, and the windows and the cars over them.
+// of thing it is, the halogen and the LED light this frame in 16 bits each,
+// and the frame itself in 32-bit channels. The statics come to about 22 KB,
+// most of it the road's nodes. Turning Bends lays the road again: the slope,
+// 1,400 spruces, the road, its parapets and posts and the houses are painted
+// once and kept. The road runs at 30 ticks a second; a tick moves at most 16
+// vehicles, each looking for the one ahead of it and for one coming the other
+// way. A frame lights each car's cone LED by LED inside the cone's box and
+// each yard lamp's oval, then lays the sky, the slope and the road under the
+// dusk and the lamps, and the windows and the cars over them.
 // The first update() runs the road for 1,800 ticks before the panel opens. No
 // libm call runs after setup().
 

@@ -26,12 +26,14 @@
 // The panel is the slope seen from across the valley: a ridge against the sky at the top, alpine
 // meadow and scree under it, and spruce forest down to the valley floor. The road comes in at the
 // bottom left and climbs it in legs joined by hairpins, each with a stone parapet and white
-// reflector posts round its outside, and leaves over the shoulder at the top. Houses stand below
-// some legs; their windows go on and off. Cars come up from the valley and down from the pass at
+// reflector posts round its outside, and leaves over the shoulder at the top. A house stands below
+// each leg but the last, with a lamp in its yard; windows and lamps go on and off. Cars come up from
+// the valley and down from the pass at
 // their own pace, brake into every bend with their tail lamps brightening and pull out of it, and
 // queue behind whatever is slower, since there is nowhere to pass. Each car throws a cone of light
-// from its lamps along the way it is facing, and the cone lights the road, the trees and the rock
-// it falls on; at a hairpin the car turns half round, so its cone sweeps across the slope above.
+// from its lamps along the way it is facing, warm from halogen lamps and bluish from LED ones, and
+// the cone lights the road, the trees and the rock it falls on; at a hairpin the car turns half
+// round, so its cone sweeps across the slope above.
 //
 // The device twin, tornanti.h, draws the same frames: every number is an integer, the sine is
 // Bhaskara's in integers and the random generator is a xorshift seeded from two 32-bit draws.
