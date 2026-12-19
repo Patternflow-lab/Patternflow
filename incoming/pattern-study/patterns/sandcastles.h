@@ -91,6 +91,7 @@ static uint8_t NZ[1024];   // foam lace thresholds
 static uint8_t CLD[1024];  // the clouds: a 32 by 32 field of 16-LED cells
 static int16_t SS[256];    // eased between them
 static int16_t SR[256], SG[256], SB[256];  // the sand's colour at each wetness, glazed where it is soaked
+static int16_t UR[32], UG[32], UB[32];     // the glaze taken off again, from the blue, under a wave's sheet
 static bool tablesBuilt = false;
 
 static int16_t* E = nullptr;   // N, castle sand above the bare beach, Q8 of height; under it, dug out
@@ -117,6 +118,7 @@ static int32_t init = 0, accu = 0, t = 0;
 static int32_t clt = 140, cla = 84;  // where the clouds throw shade, and how much
 // the row the light on the sand is next lit again from after the wind knob turns, and the knob as it was
 static int32_t rr = H, pk4 = 0;
+static int32_t sr = 0;  // the last row under the tide when the sand was last lit
 static uint32_t rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nb = 3;
 static uint32_t p1 = 0, p2 = 0;
@@ -248,6 +250,11 @@ static void tables() {
     SR[w] = (int16_t)r;
     SG[w] = (int16_t)g;
     SB[w] = (int16_t)b;
+  }
+  for (int32_t i = 0; i < 32; i++) {
+    UR[i] = (int16_t)((SR[224] * 256) / SB[224 + i]);
+    UG[i] = (int16_t)((SG[224] * 256) / SB[224 + i]);
+    UB[i] = (int16_t)((SB[224] * 256) / SB[224 + i]);
   }
   trs = 0x9e3779b9u;
   for (int32_t i = 0; i < 1024; i++) GR[i] = (int8_t)((int32_t)(trnd() % 15) - 7);
@@ -963,6 +970,13 @@ static void tick() {
   p2 += DP2;
   sph = (sph + SPH) & 1048575;
   tideLevel();
+  // where the tide has crossed a row the sand is lit again, and what it covers loses its glaze: sr is
+  // the last row under it
+  const int32_t srn = (tl + 1429) / 22 - 25;
+  if (srn != sr) {
+    relit((srn < sr ? srn : sr) - 3, (srn > sr ? srn : sr) + 1, 0, W - 1);
+    sr = srn;
+  }
   waves();
   fronts();
   swash();
@@ -1351,15 +1365,20 @@ void draw() {
       for (int32_t x = 0, o = y * W; x < W; x++, o++) PFCanvas::setPixel(x, y, SCS[o * 3], SCS[o * 3 + 1], SCS[o * 3 + 2]);
       continue;
     }
+    // a wave's sheet is as thin at the shoreline as the sea there, and deepens up the beach
+    int32_t sht = ((yc - ys8) * 13) >> 8;
+    if (sht < 0) sht = 0;
     for (int32_t x = 0; x < W; x++) {
       const int32_t o = y * W + x;
       const int32_t h = b + E[o];
       // the water over it: the sea and anything under the water table, and the sheet of a wave
       int32_t dd = -1;
       if (h < tl) dd = tl - h;
-      if (CV[o]) {
+      const int32_t cv = CV[o];
+      if (cv) {
         int32_t d = ((FR8[x] - yc) * 13) >> 8;
         if (d > DM[x]) d = DM[x];
+        if (d > sht) d = sht;
         dd = (dd < 0 ? 0 : dd) + d + 24;
       }
       int32_t fo = FO[o];
@@ -1368,6 +1387,12 @@ void draw() {
         continue;
       }
       int32_t r = SC[o * 3], gg = SC[o * 3 + 1], bb = SC[o * 3 + 2];
+      const int32_t w = WT[o];
+      if (cv && w > 224 && h >= tl && b + 44 >= tl) {
+        r = (bb * UR[w - 224]) >> 8;
+        gg = (bb * UG[w - 224]) >> 8;
+        bb = (bb * UB[w - 224]) >> 8;
+      }
       const int32_t sd = SH[o];
       if (dd >= 0) {
         int32_t wi = dd >> 5;

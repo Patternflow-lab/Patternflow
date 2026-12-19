@@ -193,6 +193,13 @@ for (let w = 0; w < 256; w++) {
   SG[w] = g;
   SB[w] = b;
 }
+// the glaze taken off again, from the blue, where a wave's sheet runs over glazed sand
+const UR = new Int32Array(32), UG = new Int32Array(32), UB = new Int32Array(32);
+for (let i = 0; i < 32; i++) {
+  UR[i] = tdiv(SR[224] * 256, SB[224 + i]);
+  UG[i] = tdiv(SG[224] * 256, SB[224 + i]);
+  UB[i] = tdiv(SB[224] * 256, SB[224 + i]);
+}
 
 function newState() {
   return {
@@ -220,6 +227,7 @@ function newState() {
     // again from after the wind knob turns, and the knob as it was
     RP: new Int8Array(N),
     rr: H,
+    sr: 0, // the last row under the tide when the sand was last lit
     pk4: 0,
     ys8: 44 << 8, // the shoreline, Q8 rows
     // the swash this tick, per column: its front, Q8 rows, -1 none; its sheet's depth; going up
@@ -974,6 +982,13 @@ function tick(s) {
   s.p2 = (s.p2 + DP2) >>> 0;
   s.sph = (s.sph + SPH) & 1048575;
   tideLevel(s);
+  // where the tide has crossed a row the sand is lit again, and what it covers loses its glaze: sr is
+  // the last row under it
+  const sr = tdiv(s.tl + 1429, 22) - 25;
+  if (sr !== s.sr) {
+    relit(s, (sr < s.sr ? sr : s.sr) - 3, (sr > s.sr ? sr : s.sr) + 1, 0, W - 1);
+    s.sr = sr;
+  }
   waves(s);
   fronts(s);
   swash(s);
@@ -1341,15 +1356,20 @@ export function draw(display, params) {
       for (let x = 0, o = y * W; x < W; x++, o++) display.setPixel(x, y, SCS[o * 3], SCS[o * 3 + 1], SCS[o * 3 + 2]);
       continue;
     }
+    // a wave's sheet is as thin at the shoreline as the sea there, and deepens up the beach
+    let sht = ((yc - s.ys8) * 13) >> 8;
+    if (sht < 0) sht = 0;
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
       const h = b + E[o];
       // the water over it: the sea and anything under the water table, and the sheet of a wave
       let dd = -1;
       if (h < tl) dd = tl - h;
-      if (s.CV[o]) {
+      const cv = s.CV[o];
+      if (cv) {
         let d = ((s.FR8[x] - yc) * 13) >> 8;
         if (d > s.DM[x]) d = s.DM[x];
+        if (d > sht) d = sht;
         dd = (dd < 0 ? 0 : dd) + d + 24;
       }
       let fo = s.FO[o];
@@ -1358,6 +1378,12 @@ export function draw(display, params) {
         continue;
       }
       let r = SC[o * 3], gg = SC[o * 3 + 1], bb = SC[o * 3 + 2];
+      const w = WT[o];
+      if (cv && w > 224 && h >= tl && b + 44 >= tl) {
+        r = (bb * UR[w - 224]) >> 8;
+        gg = (bb * UG[w - 224]) >> 8;
+        bb = (bb * UB[w - 224]) >> 8;
+      }
       const sd = SH[o];
       if (dd >= 0) {
         let wi = dd >> 5;
