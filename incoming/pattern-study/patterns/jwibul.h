@@ -66,7 +66,7 @@ static const int32_t HDA[3] = {16, 8, 5};        // how fast a fire dies, every 
 static const int32_t BTA[3] = {0, 170, 887};     // how far the circles tip from upright, of 4096 a turn
 static const int32_t YSA[3] = {0, 800, 300};     // how far they turn from facing us
 static const int32_t WARM[3] = {255, 128, 44};   // the coals' light on the straw
-static const int32_t FRK[9] = {40, 150, 96, 220, 10, 120, 190, 64, 240};  // the children's depths
+static const int32_t FRK[9] = {30, 140, 80, 200, 10, 110, 170, 55, 235};  // the children's depths
 
 // the levee lines
 constexpr int32_t LEU = 3584, LEV = 3072, LEW = 90;
@@ -107,7 +107,7 @@ static int32_t init = 0, acc = 0;
 static uint32_t tc = 0, rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nk = 4;
 // the children
-static int32_t KU[NK], KV[NK], KTU[NK], KTV[NK], KBU[NK], KBV[NK], KW[NK];
+static int32_t KU[NK], KV[NK], KTU[NK], KTV[NK], KBV[NK], KW[NK];
 static int32_t KR[NK], KG[NK], KP[NK], KY[NK], KSD[NK];
 static int32_t PH[NK], OM[NK], EM[NK], ET[NK], EF[NK], T[NK], SE[NK], RW[NK];
 static int32_t CU[NK], CH[NK], CV[NK], VU[NK], VH[NK], VV[NK];
@@ -371,12 +371,17 @@ static void build() {
     }
 }
 
+static int32_t bandV(int32_t fr) {
+  const int32_t yf = 2176 - ((fr * fr) >> 8) * 1664 / 256;
+  return (FQ * HC / (yf - HZ * 16)) << 4;
+}
+static inline int32_t lateral(int32_t v) { return v * 9 / 20 - 2458; }
+
 static void placeKid(int32_t i) {
-  const int32_t yf = 1760 - (FRK[i] + rndi(24)) * 1344 / 256;
-  const int32_t v = (FQ * HC / (yf - HZ * 16)) << 4;
-  const int32_t lim = v * 2 / 5 - 6144;
+  const int32_t v = bandV(FRK[i] + rndi(20));
+  const int32_t lim = lateral(v);
   const int32_t u = lim > 0 ? (rndi(4097) - 2048) * lim / 2048 : 0;
-  KBU[i] = KU[i] = KTU[i] = u;
+  KU[i] = KTU[i] = u;
   KBV[i] = KV[i] = KTV[i] = v;
   KW[i] = 240 + rndi(1800);
 }
@@ -469,16 +474,16 @@ static void tick() {
     const bool on = i < nk;
     const int32_t dxu = KTU[i] - KU[i], dxv = KTV[i] - KV[i];
     if (dxu != 0 || dxv != 0) {
-      KU[i] += clampi(dxu, -9, 9);
-      KV[i] += clampi(dxv, -9, 9);
+      KU[i] += clampi(dxu, -14, 14);
+      KV[i] += clampi(dxv, -14, 14);
     } else if (--KW[i] <= 0) {
+      if (rndi(4) == 0) KBV[i] = bandV(rndi(256));
       const int32_t v = KBV[i];
-      const int32_t lim = v * 2 / 5 - 6144;
-      int32_t tu = KBU[i] + rndi(16385) - 8192;
-      tu = lim > 0 ? clampi(tu, -lim, lim) : 0;
-      KTU[i] = tu;
-      KTV[i] = v + (((rndi(513) - 256) * (v >> 3)) >> 8);
-      KW[i] = 360 + rndi(2400);
+      const int32_t lim = lateral(v);
+      KTU[i] = lim > 0 ? (rndi(4097) - 2048) * lim / 2048 : 0;
+      const int32_t tv = v + (((rndi(513) - 256) * (v >> 2)) >> 8);
+      KTV[i] = tv < 14746 ? 14746 : tv;
+      KW[i] = 240 + rndi(1200);
     }
     if (--ET[i] <= 0) {
       EM[i] ^= 1;

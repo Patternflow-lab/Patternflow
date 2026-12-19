@@ -170,7 +170,7 @@ function newState() {
     // the children
     KU: new Int32Array(NK), KV: new Int32Array(NK), // where each stands, Q12 m
     KTU: new Int32Array(NK), KTV: new Int32Array(NK), // where it is walking to
-    KBU: new Int32Array(NK), KBV: new Int32Array(NK), // and the place it keeps to
+    KBV: new Int32Array(NK), // and how far out it keeps to
     KW: new Int32Array(NK), // ticks before it picks a new place
     KR: new Int32Array(NK), KG: new Int32Array(NK), KP: new Int32Array(NK), // its wire, Q8 m; gravity along it; and its arm
     KY: new Int32Array(NK), KSD: new Int32Array(NK), // which way its circle turns from us, and which way round
@@ -341,14 +341,22 @@ function build(s) {
     }
 }
 
+// how far out a child stands for a depth of 0 (at the foot of the bank) to 255, Q12 m: by the row its feet are
+// on, 136 to 32, more of them near
+function bandV(fr) {
+  const yf = 2176 - tdiv(((fr * fr) >> 8) * 1664, 256);
+  return tdiv(FQ * HC, yf - HZ * 16) << 4;
+}
+// and how far to either side it may go, Q12 m
+const lateral = (v) => tdiv(v * 9, 20) - 2458;
+
 function placeKid(s, i) {
   // depth in bands so that any count spreads near and far
-  const FR = [40, 150, 96, 220, 10, 120, 190, 64, 240];
-  const yf = 1760 - tdiv((FR[i] + rndi(s, 24)) * 1344, 256); // the feet's row, Q4: 110 down to 26
-  const v = tdiv(FQ * HC, yf - HZ * 16) << 4; // Q12 m
-  const lim = tdiv(v * 2, 5) - 6144; // keep the ring on the panel
+  const FR = [30, 140, 80, 200, 10, 110, 170, 55, 235];
+  const v = bandV(FR[i] + rndi(s, 20));
+  const lim = lateral(v);
   const u = lim > 0 ? tdiv((rndi(s, 4097) - 2048) * lim, 2048) : 0;
-  s.KBU[i] = s.KU[i] = s.KTU[i] = u;
+  s.KU[i] = s.KTU[i] = u;
   s.KBV[i] = s.KV[i] = s.KTV[i] = v;
   s.KW[i] = 240 + rndi(s, 1800);
 }
@@ -382,19 +390,19 @@ function tick(s) {
   const dpa = at3(DPA, s.k1), dra = at3(DRA, s.k1), kpa = at3(KPA, s.k1);
   for (let i = 0; i < NK; i++) {
     const on = i < s.nk;
-    // walking about slowly
+    // walking about the field as it swings, and now and then off to another part of it
     const dxu = s.KTU[i] - s.KU[i], dxv = s.KTV[i] - s.KV[i];
     if (dxu !== 0 || dxv !== 0) {
-      s.KU[i] += clamp(dxu, -9, 9);
-      s.KV[i] += clamp(dxv, -9, 9);
+      s.KU[i] += clamp(dxu, -14, 14);
+      s.KV[i] += clamp(dxv, -14, 14);
     } else if (--s.KW[i] <= 0) {
+      if (rndi(s, 4) === 0) s.KBV[i] = bandV(rndi(s, 256));
       const v = s.KBV[i];
-      const lim = tdiv(v * 2, 5) - 6144;
-      let tu = s.KBU[i] + rndi(s, 16385) - 8192;
-      tu = lim > 0 ? clamp(tu, -lim, lim) : 0;
-      s.KTU[i] = tu;
-      s.KTV[i] = v + (((rndi(s, 513) - 256) * (v >> 3)) >> 8);
-      s.KW[i] = 360 + rndi(s, 2400);
+      const lim = lateral(v);
+      s.KTU[i] = lim > 0 ? tdiv((rndi(s, 4097) - 2048) * lim, 2048) : 0;
+      const tv = v + (((rndi(s, 513) - 256) * (v >> 2)) >> 8);
+      s.KTV[i] = tv < 14746 ? 14746 : tv; // never nearer than 3.6 m
+      s.KW[i] = 240 + rndi(s, 1200);
     }
     // pumping and resting
     if (--s.ET[i] <= 0) {
