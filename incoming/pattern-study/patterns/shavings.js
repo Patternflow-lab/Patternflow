@@ -147,7 +147,7 @@ const T_RAY = [0, 0, 230, 50, 20]; // ray flecks
 const T_CRL = [210, 0, 0, 30, 70]; // curl
 const T_SAP = [0, 30, 40, 110, 230]; // how pale the sapwood is
 const SAPC = [222, 192, 144]; // sapwood
-const BENCH = [30, 20, 15];
+const BENCH = [50, 54, 62]; // the bench under the board: cool, so the timber stands off it
 const KSLOT = [2, 8, 5, 10, 0, 6, 3, 11, 1, 7, 4, 9]; // the bands down the board the knots take, the first two far apart
 
 function newState() {
@@ -536,7 +536,7 @@ export function draw(display, params) {
       if (x < BX0 || x > BX1 || yb < 0 || yb >= H) {
         // the bench
         const n = WF[((y * 3) & 127) * 128 + ((x * 5) & 127)] >> 4;
-        display.setPixel(x, y, BENCH[0] + n, BENCH[1] + (n >> 1), BENCH[2] + (n >> 1));
+        display.setPixel(x, y, BENCH[0] + n, BENCH[1] + n, BENCH[2] + n);
         continue;
       }
       if (lane && y >= yt && y <= ye) {

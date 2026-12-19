@@ -62,7 +62,7 @@ static const int32_t T_RAY[5] = {0, 0, 230, 50, 20};       // ray flecks
 static const int32_t T_CRL[5] = {210, 0, 0, 30, 70};       // curl
 static const int32_t T_SAP[5] = {0, 30, 40, 110, 230};     // how pale the sapwood is
 static const int32_t SAPC[3] = {222, 192, 144};             // sapwood
-static const int32_t BENCH[3] = {30, 20, 15};
+static const int32_t BENCH[3] = {50, 54, 62};  // the bench under the board: cool, so the timber stands off it
 static const int32_t KSLOT[NKN] = {2, 8, 5, 10, 0, 6, 3, 11, 1, 7, 4, 9};  // the bands down the board the knots take, the first two far apart
 static const int32_t NKT[5] = {0, 1, 2, 6, 12};
 static const int32_t WAND[3] = {6, 40, 200};      // how far the rings wander
@@ -566,7 +566,7 @@ void draw() {
       if (x < BX0 || x > BX1 || yb < 0 || yb >= H) {
         // the bench
         const int32_t n = WF[((y * 3) & 127) * 128 + ((x * 5) & 127)] >> 4;
-        PFCanvas::setPixel(x, y, (uint8_t)(BENCH[0] + n), (uint8_t)(BENCH[1] + (n >> 1)), (uint8_t)(BENCH[2] + (n >> 1)));
+        PFCanvas::setPixel(x, y, (uint8_t)(BENCH[0] + n), (uint8_t)(BENCH[1] + n), (uint8_t)(BENCH[2] + n));
         continue;
       }
       if (lane && y >= yt && y <= ye) {
