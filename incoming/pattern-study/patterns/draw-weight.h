@@ -412,13 +412,13 @@ static int32_t score() {
   return team;
 }
 
-// wipe the frost along a stone's step, in a disc of radius r8 (Q8) dy (Q16) ahead of it, keeping keep of 256
-static void wipe(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t dy, int32_t r8, int32_t keep) {
+// wipe the frost along a stone's step, in a disc of radius r8 (Q8) set off by (dx, dy) (Q16), keeping keep of 256
+static void wipe(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t dx0, int32_t dy0, int32_t r8, int32_t keep) {
   const int32_t ax = x1 - x0 < 0 ? x0 - x1 : x1 - x0, ay = y1 - y0 < 0 ? y0 - y1 : y1 - y0;
   const int32_t n = 1 + ((ax > ay ? ax : ay) >> 16);
   const int32_t rr = r8 * r8, e = (r8 >> 8) + 1;
   for (int32_t k = 1; k <= n; k++) {
-    const int32_t cx = (x0 + (x1 - x0) * k / n) >> 8, cy = (y0 + dy + (y1 - y0) * k / n) >> 8;
+    const int32_t cx = (x0 + dx0 + (x1 - x0) * k / n) >> 8, cy = (y0 + dy0 + (y1 - y0) * k / n) >> 8;
     const int32_t bx = cx >> 8, by = cy >> 8;
     for (int32_t y = by - e; y <= by + e; y++) {
       if (y < 0 || y >= H) continue;
@@ -457,7 +457,11 @@ static void collide() {
         VY[i] += (imp * nyy) >> 8;
         VX[j] -= (imp * nxx) >> 8;
         VY[j] -= (imp * nyy) >> 8;
-        // a struck stone barely turns, so it hardly curls
+        // after a knock the brooms come off both, and a struck stone barely turns, so it hardly curls
+        TY[i] = -1;
+        TY[j] = -1;
+        BR[i] = 0;
+        BR[j] = 0;
         if (si == REST) {
           ST[i] = MOVE;
           CU[i] = 40;
@@ -529,8 +533,16 @@ static void tick() {
       if (step(i, swp)) {
         moving = 1;
         // the running band wipes a track through the frost, and the brooms a lane ahead of it
-        wipe(ox, oy, X[i], Y[i], 0, 300, 64);
-        if (swp) wipe(ox, oy, X[i], Y[i], -(RS + 2) * Q, lr, 140);
+        wipe(ox, oy, X[i], Y[i], 0, 0, 300, 64);
+        if (swp) {
+          // the brooms work just ahead of the stone, along its way
+          const int32_t ux = VX[i] >> 4, uy = VY[i] >> 4;
+          const int32_t sp = isqrt(ux * ux + uy * uy);
+          if (sp > 0) {
+            const int32_t ex = ux * 256 / sp, ey = uy * 256 / sp;
+            wipe(ox, oy, X[i], Y[i], (ex * (RS + 2)) << 8, (ey * (RS + 2)) << 8, lr, 140);
+          }
+        }
       } else if (st == MOVE) {
         ST[i] = REST;
         // a thrown stone that never crossed the hog line comes off
@@ -584,7 +596,7 @@ static void tick() {
       left = 1;
       if (++FD[i] > 0) {
         Y[i] -= 2 * Q;
-        wipe(X[i], Y[i] + 2 * Q, X[i], Y[i], 0, 420, 48);
+        wipe(X[i], Y[i] + 2 * Q, X[i], Y[i], 0, 0, 420, 48);
       }
       if (Y[i] < -RQ - Q) ST[i] = FREE;
     }
@@ -740,10 +752,15 @@ void draw() {
   // the brooms scrubbing in front of a stone
   for (int32_t i = 0; i < NS; i++) {
     if (ST[i] != MOVE || BR[i] <= 0) continue;
-    const int32_t bx = X[i] >> 16, by = Y[i] >> 16;
+    const int32_t ux = VX[i] >> 4, uy = VY[i] >> 4;
+    const int32_t sp = isqrt(ux * ux + uy * uy);
+    if (sp == 0) continue;
+    const int32_t ex = ux * 256 / sp, ey = uy * 256 / sp;
+    // two heads ahead of the stone along its way, each swinging across it
     const int32_t w1 = (SIN[(tc * 83 + i * 300) & 1023] * 3) >> 14, w2 = (SIN[(tc * 71 + i * 500 + 400) & 1023] * 3) >> 14;
-    pad(bx - 1 + w1, by - RS - 4, 3, 2);
-    pad(bx - 1 + w2, by - RS - 8, 3, 2);
+    const int32_t cx = X[i] >> 8, cy = Y[i] >> 8;
+    pad(((cx + ex * (RS + 2) - ey * w1) >> 8) - 1, ((cy + ey * (RS + 2) + ex * w1) >> 8) - 1, 3, 2);
+    pad(((cx + ex * (RS + 6) - ey * w2) >> 8) - 1, ((cy + ey * (RS + 6) + ex * w2) >> 8) - 1, 3, 2);
   }
   // the counting stones glow in their colour
   if (ph == SCORE) {

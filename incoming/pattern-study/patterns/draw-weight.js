@@ -397,13 +397,13 @@ function score(s) {
   return team;
 }
 
-// wipe the frost along a stone's step, in a disc of radius r8 (Q8) dy (Q16) ahead of it, keeping keep of 256
-function wipe(s, x0, y0, x1, y1, dy, r8, keep) {
+// wipe the frost along a stone's step, in a disc of radius r8 (Q8) set off by (dx, dy) (Q16), keeping keep of 256
+function wipe(s, x0, y0, x1, y1, dx0, dy0, r8, keep) {
   const ax = x1 - x0 < 0 ? x0 - x1 : x1 - x0, ay = y1 - y0 < 0 ? y0 - y1 : y1 - y0;
   const n = 1 + ((ax > ay ? ax : ay) >> 16);
   const rr = r8 * r8, e = (r8 >> 8) + 1, FR = s.FR;
   for (let k = 1; k <= n; k++) {
-    const cx = (x0 + tdiv((x1 - x0) * k, n)) >> 8, cy = (y0 + dy + tdiv((y1 - y0) * k, n)) >> 8;
+    const cx = (x0 + dx0 + tdiv((x1 - x0) * k, n)) >> 8, cy = (y0 + dy0 + tdiv((y1 - y0) * k, n)) >> 8;
     const bx = cx >> 8, by = cy >> 8;
     for (let y = by - e; y <= by + e; y++) {
       if (y < 0 || y >= H) continue;
@@ -442,7 +442,11 @@ function collide(s) {
         s.VY[i] += (imp * ny) >> 8;
         s.VX[j] -= (imp * nx) >> 8;
         s.VY[j] -= (imp * ny) >> 8;
-        // a struck stone barely turns, so it hardly curls
+        // after a knock the brooms come off both, and a struck stone barely turns, so it hardly curls
+        s.TY[i] = -1;
+        s.TY[j] = -1;
+        s.BR[i] = 0;
+        s.BR[j] = 0;
         if (si === REST) {
           s.ST[i] = MOVE;
           s.CU[i] = 40;
@@ -512,8 +516,16 @@ function tick(s) {
       if (step(s, i, swp)) {
         moving = 1;
         // the running band wipes a track through the frost, and the brooms a lane ahead of it
-        wipe(s, ox, oy, s.X[i], s.Y[i], 0, 300, 64);
-        if (swp) wipe(s, ox, oy, s.X[i], s.Y[i], -(RS + 2) * Q, s.lr, 140);
+        wipe(s, ox, oy, s.X[i], s.Y[i], 0, 0, 300, 64);
+        if (swp) {
+          // the brooms work just ahead of the stone, along its way
+          const ux = s.VX[i] >> 4, uy = s.VY[i] >> 4;
+          const sp = isqrt(ux * ux + uy * uy);
+          if (sp > 0) {
+            const ex = tdiv(ux * 256, sp), ey = tdiv(uy * 256, sp);
+            wipe(s, ox, oy, s.X[i], s.Y[i], (ex * (RS + 2)) << 8, (ey * (RS + 2)) << 8, s.lr, 140);
+          }
+        }
       }
       else if (st === MOVE) {
         s.ST[i] = REST;
@@ -565,7 +577,7 @@ function tick(s) {
       left = 1;
       if (++s.FD[i] > 0) {
         s.Y[i] -= 2 * Q;
-        wipe(s, s.X[i], s.Y[i] + 2 * Q, s.X[i], s.Y[i], 0, 420, 48);
+        wipe(s, s.X[i], s.Y[i] + 2 * Q, s.X[i], s.Y[i], 0, 0, 420, 48);
       }
       if (s.Y[i] < -RQ - Q) s.ST[i] = FREE;
     }
@@ -722,10 +734,15 @@ export function draw(display, params) {
   // the brooms scrubbing in front of a stone
   for (let i = 0; i < NS; i++) {
     if (s.ST[i] !== MOVE || s.BR[i] <= 0) continue;
-    const bx = s.X[i] >> 16, by = s.Y[i] >> 16;
+    const ux = s.VX[i] >> 4, uy = s.VY[i] >> 4;
+    const sp = isqrt(ux * ux + uy * uy);
+    if (sp === 0) continue;
+    const ex = tdiv(ux * 256, sp), ey = tdiv(uy * 256, sp);
+    // two heads ahead of the stone along its way, each swinging across it
     const w1 = (SIN[(s.tc * 83 + i * 300) & 1023] * 3) >> 14, w2 = (SIN[(s.tc * 71 + i * 500 + 400) & 1023] * 3) >> 14;
-    pad(FB, bx - 1 + w1, by - RS - 4, 3, 2);
-    pad(FB, bx - 1 + w2, by - RS - 8, 3, 2);
+    const cx = s.X[i] >> 8, cy = s.Y[i] >> 8;
+    pad(FB, ((cx + ex * (RS + 2) - ey * w1) >> 8) - 1, ((cy + ey * (RS + 2) + ex * w1) >> 8) - 1, 3, 2);
+    pad(FB, ((cx + ex * (RS + 6) - ey * w2) >> 8) - 1, ((cy + ey * (RS + 6) + ex * w2) >> 8) - 1, 3, 2);
   }
   // the counting stones glow in their colour
   if (s.ph === SCORE) {
