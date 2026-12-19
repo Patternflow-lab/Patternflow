@@ -54,7 +54,8 @@ constexpr uint32_t D3 = 371000u; // the daylight from the window behind: a turn 
 
 // the rope's half-width for each number of folds made, Q8
 static const int32_t RW[8] = {920, 1060, 1230, 1400, 1580, 1760, 1930, 2090};
-static inline int32_t rwOf(int32_t k, int32_t tk) { return (RW[k > 7 ? 7 : k] * tk) >> 8; }
+// that for a rope thickened by tk of 256 and drawn tighter by twisting to tw of 256
+static inline int32_t rwOf(int32_t k, int32_t tk, int32_t tw) { return (((RW[k > 7 ? 7 : k] * tk) >> 8) * tw) >> 8; }
 // the doughs: plain wheat, yolk yellow, spinach green, buckwheat, beetroot, pumpkin
 static const int32_t DOUGH[6][3] = {{236, 206, 150}, {248, 196, 86}, {140, 200, 106}, {176, 140, 116}, {214, 104, 124}, {242, 156, 72}};
 static const int32_t FLW[3] = {246, 242, 232};  // flour
@@ -112,6 +113,7 @@ static int32_t BFL[W];  // flour lying on the board per column, of 256
 static int32_t SXs[NS], SYs[NS], SVs[NS], SRs[NS], SLs[NS], SL0s[NS];
 static int32_t wt = 0, bt = 0, boil = 128;
 static int32_t sdv = 0, hy = 0, tl = 0, tk = 256, lf = 256, gtk = 256, cs = 32, ss = 0;
+static int32_t tw = 256, roll = 0;  // how much the twist draws the rope in, and how far the hands have rolled the plies
 static int32_t STM[17 * 33], STR[17];  // the steam on a grid four LEDs apart, and one row of it
 static int32_t RP[16];  // each rope's look for the frame
 struct Geo {
@@ -454,6 +456,8 @@ static void phys(int32_t o, int32_t rst, int32_t pax, int32_t pay, int32_t pbx, 
 
 static void tick() {
   script();
+  // the hands roll the ends as they swing, so the plies of a twisted hank wind along it
+  roll = (roll + ((k4 * 3) >> 3)) & 4095;
   phys(0, rest, ax, ay, bx, by, G.rw);
   if (gon) {
     // the finished hank is carried off to the pot at the side with more room, trailing
@@ -464,7 +468,7 @@ static void tick() {
     gbx = gsx2 + mv;
     gay = gsy - ((e * 24 * 256) >> 8);
     gby = gsy2 - ((e * 24 * 256) >> 8);
-    phys(M, grest, gax, gay, gbx, gby, rwOf(gk, gtk));
+    phys(M, grest, gax, gay, gbx, gby, rwOf(gk, gtk, tw));
     if (gpt >= 40) gon = 0;
   }
   // the flour motes drift down and settle on the board
@@ -517,7 +521,7 @@ static void geo() {
   G.bobp = at3(T_BOBP, k1);
   G.fla = (k3 + 256) >> 1;
   G.bfl = 30 + ((((k3 + 256) >> 1) * 150) >> 8);
-  G.rw = rwOf(kf, tk);
+  G.rw = rwOf(kf, tk, tw);
   G.gap = at3(T_GAP, k1);
 }
 
@@ -532,7 +536,9 @@ void update(float dt, const InputFrame& input) {
   k3 = knob256(flourK, -256, 256);
   k4 = knob256(twistK, -256, 256);
   kmax = 3 + ((k2 + 128) >> 8);
-  sprd = at3(T_SPRD, k1) + sdv;
+  tw = 256 - ((iabs(k4) * 3) >> 4);
+  // a twisted hank winds its two sides round each other and draws the hands in
+  sprd = ((at3(T_SPRD, k1) + sdv) * (256 - ((iabs(k4) * 9) >> 4))) >> 8;
   geo();
   if (!init) {
     init = 1;
@@ -630,7 +636,7 @@ static void raster(int32_t o, int32_t R) {
 
 // rope q's look into RP[q * 8 ..]: strands, 2^24 over its half-width, its colour, gloss, sheen and strand shift
 static void look(int32_t q, int32_t nn, int32_t k, int32_t tkk) {
-  const int32_t o = q * 8, R = rwOf(k, tkk), d = q * 3;
+  const int32_t o = q * 8, R = rwOf(k, tkk, tw), d = q * 3;
   const int32_t coat = (G.fla * (40 + k * 26)) >> 8;
   RP[o] = nn;
   RP[o + 1] = 16777216 / R;
@@ -653,8 +659,8 @@ void draw() {
     return;
   }
   for (int32_t p = 0; p < N; p++) D[p] = 32767;
-  if (gon) raster(M, rwOf(gk, gtk));
-  raster(0, rwOf(kf, tk));
+  if (gon) raster(M, rwOf(gk, gtk, tw));
+  raster(0, rwOf(kf, tk, tw));
   // flour in the air
   for (int32_t p = 0; p < N; p++) FB[p] = 0;
   for (int32_t i = 0; i < NP; i++) {
@@ -681,6 +687,8 @@ void draw() {
   look(0, n, kf, tk);
   if (gon) look(1, gn, gk, gtk);
   const int32_t TWK = k4 * 4096 / 1280;  // the strands' slant
+  // twisted, the hank winds into two plies with a groove between them
+  const int32_t TWP = k4 * 28, wpl = iabs(k4);
   // the steam, each puff a soft round heap on the grid, thickest in the middle of its life
   for (int32_t c = 0; c < 17 * 33; c++) STM[c] = 0;
   for (int32_t i = 0; i < NS; i++) {
@@ -762,7 +770,13 @@ void draw() {
         const int32_t ea = an < 0 ? -an : an;
         if (ea > 226) lum = (lum * (256 - (ea - 226) * 5)) >> 8;
         lum = (((lum * lb) >> 8) * (192 + (dl >> 2))) >> 8;
-        const int32_t spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
+        int32_t spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
+        if (wpl > 0) {
+          const int32_t cp = CYL[an + 256] + ((S[p] * TWP) >> 8) + roll;
+          const int32_t pl = 256 - ((wpl * (196 - ((SP[(cp >> 4) & 255] * 196) >> 8))) >> 8);
+          lum = (lum * pl) >> 8;
+          spc = (spc * pl) >> 8;
+        }
         r = ((RP[o + 2] * lum) >> 8) + ((spc * 250) >> 8);
         g = ((RP[o + 3] * lum) >> 8) + ((spc * 238) >> 8);
         b = ((RP[o + 4] * lum) >> 8) + ((spc * 214) >> 8);

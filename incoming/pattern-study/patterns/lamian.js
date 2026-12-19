@@ -130,8 +130,9 @@ for (let y = 0; y < H; y++)
   }
 
 // the rope's half-width for each number of folds made, Q8, and that for a rope thickened by tk of 256
+// and drawn tighter by twisting to tw of 256
 const RW = [920, 1060, 1230, 1400, 1580, 1760, 1930, 2090];
-const rwOf = (k, tk) => (RW[k > 7 ? 7 : k] * tk) >> 8;
+const rwOf = (k, tk, tw) => (((RW[k > 7 ? 7 : k] * tk) >> 8) * tw) >> 8;
 // the doughs: plain wheat, yolk yellow, spinach green, buckwheat, beetroot, pumpkin
 const DOUGH = [
   [236, 206, 150],
@@ -179,6 +180,7 @@ function newState() {
     hy: 0, tl: 0, // how high this rope is held, Q8, and how much higher the right hand is than the left this swing, LEDs
     tk: 256, lf: 256, gtk: 256, // how thick this rope is and how far it stretches, of 256, and the hank's thickness
     cs: 32, ss: 0, // where the hands swing this time, LEDs, and how much wider apart
+    tw: 256, roll: 0, // how much the twist draws the rope in, of 256, and how far the hands have rolled the plies, Q12 of a ply
     STM: new Int32Array(17 * 33), STR: new Int32Array(17), // the steam on a grid four LEDs apart, and one row of it
     D: new Int16Array(N), A: new Int16Array(N), SG: new Uint8Array(N), S: new Int16Array(N), FB: new Uint8Array(N),
     SD: new Int32Array(2 * M), SH: new Int32Array(2 * M), // each link's side facing: its normal against the lamp and the half-vector, Q8
@@ -445,6 +447,8 @@ function phys(s, o, rest, ax, ay, bx, by, rw) {
 function tick(s) {
   const G = s.G;
   script(s);
+  // the hands roll the ends as they swing, so the plies of a twisted hank wind along it
+  s.roll = (s.roll + ((s.k4 * 3) >> 3)) & 4095;
   phys(s, 0, s.rest, s.ax, s.ay, s.bx, s.by, G.rw);
   if (s.gon) {
     // the finished hank is carried off to the pot at the side with more room, trailing
@@ -455,7 +459,7 @@ function tick(s) {
     s.gbx = s.gsx2 + mv;
     s.gay = s.gsy - ((e * 24 * 256) >> 8);
     s.gby = s.gsy2 - ((e * 24 * 256) >> 8);
-    phys(s, M, s.grest, s.gax, s.gay, s.gbx, s.gby, rwOf(s.gk, s.gtk));
+    phys(s, M, s.grest, s.gax, s.gay, s.gbx, s.gby, rwOf(s.gk, s.gtk, s.tw));
     if (s.gpt >= 40) s.gon = 0;
   }
   // the flour motes drift down and settle on the board
@@ -510,7 +514,7 @@ function geo(s) {
     bobp: at3(T_BOBP, k1),
     fla: (s.k3 + 256) >> 1,
     bfl: 30 + (((s.k3 + 256) >> 1) * 150 >> 8),
-    rw: rwOf(s.k, s.tk),
+    rw: rwOf(s.k, s.tk, s.tw),
     gap: at3(T_GAP, k1),
   };
 }
@@ -528,7 +532,9 @@ export function update(dt, input, params) {
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
   s.kmax = 3 + ((s.k2 + 128) >> 8);
-  s.sprd = at3(T_SPRD, s.k1) + s.sdv;
+  s.tw = 256 - ((iabs(s.k4) * 3) >> 4);
+  // a twisted hank winds its two sides round each other and draws the hands in
+  s.sprd = ((at3(T_SPRD, s.k1) + s.sdv) * (256 - ((iabs(s.k4) * 9) >> 4))) >> 8;
   s.G = geo(s);
   if (!s.init) {
     s.init = 1;
@@ -622,7 +628,7 @@ function raster(s, o, R) {
 
 // rope q's look into RP[q * 8 ..]: strands, 2^24 over its half-width, its colour, gloss, sheen and strand shift
 function look(s, q, n, k, tk) {
-  const RP = s.RP, o = q * 8, R = rwOf(k, tk), DC = s.DC, d = q * 3;
+  const RP = s.RP, o = q * 8, R = rwOf(k, tk, s.tw), DC = s.DC, d = q * 3;
   const coat = (s.G.fla * (40 + k * 26)) >> 8;
   RP[o] = n;
   RP[o + 1] = tdiv(16777216, R);
@@ -641,8 +647,8 @@ export function draw(display, params) {
   if (!s) return;
   const D = s.D, A = s.A, SG = s.SG, S = s.S, FB = s.FB;
   D.fill(32767);
-  if (s.gon) raster(s, M, rwOf(s.gk, s.gtk));
-  raster(s, 0, rwOf(s.k, s.tk));
+  if (s.gon) raster(s, M, rwOf(s.gk, s.gtk, s.tw));
+  raster(s, 0, rwOf(s.k, s.tk, s.tw));
   // flour in the air
   FB.fill(0);
   for (let i = 0; i < NP; i++) {
@@ -670,6 +676,8 @@ export function draw(display, params) {
   look(s, 0, s.n, s.k, s.tk);
   if (s.gon) look(s, 1, s.gn, s.gk, s.gtk);
   const TWK = tdiv(s.k4 * 4096, 1280); // the strands' slant: half a turn of the hank in 80 LEDs at the ends of the knob
+  // twisted, the hank winds into two plies with a groove between them, once round in 18 LEDs at the ends of the knob
+  const TWP = s.k4 * 28, wpl = iabs(s.k4), roll = s.roll;
   // the steam, each puff a soft round heap on the grid, thickest in the middle of its life
   const STM = s.STM, STR = s.STR;
   STM.fill(0);
@@ -749,7 +757,13 @@ export function draw(display, params) {
         const ea = an < 0 ? -an : an;
         if (ea > 226) lum = (lum * (256 - (ea - 226) * 5)) >> 8;
         lum = (((lum * lb) >> 8) * (192 + (dl >> 2))) >> 8;
-        const spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
+        let spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
+        if (wpl > 0) {
+          const cp = CYL[an + 256] + ((S[p] * TWP) >> 8) + roll;
+          const pl = 256 - ((wpl * (196 - ((SP[(cp >> 4) & 255] * 196) >> 8))) >> 8);
+          lum = (lum * pl) >> 8;
+          spc = (spc * pl) >> 8;
+        }
         r = ((RP[o + 2] * lum) >> 8) + ((spc * 250) >> 8);
         g = ((RP[o + 3] * lum) >> 8) + ((spc * 238) >> 8);
         b = ((RP[o + 4] * lum) >> 8) + ((spc * 214) >> 8);
