@@ -68,7 +68,7 @@ function isqrt(v) {
 // a knob between three anchors at -1, 0 and 1 (v is Q8, -256..256)
 const at3 = (T, v) => (v < 0 ? T[0] + tdiv((T[1] - T[0]) * (v + 256), 256) : T[1] + tdiv((T[2] - T[1]) * v, 256));
 
-const A_HABIT = [1920, 7680, 30720]; // Q8 of the pull of trodden ground: 7.5, 30, 120
+const A_HABIT = [0, 7680, 30720]; // Q8 of the pull of trodden ground: 0, 30, 120
 const A_FALL = [48, 184, 736]; // Q16 of the wear the leaves cover in four ticks
 const A_RUSH = [0, 51, 141]; // Q8 of the trips that go through the busy gate
 
@@ -143,6 +143,11 @@ const LR = new Uint8Array(W * H), LG = new Uint8Array(W * H), LB = new Uint8Arra
   }
 }
 
+// the light: sun and cloud shadow drifting over the lawn, a field of 16 by 16 values one every 16 LEDs,
+// wrapping round, that the wind carries slowly down and across
+const LT = new Int32Array(256);
+for (let k = 0; k < 256; k++) LT[k] = trnd() % 256;
+
 // where an LED sits between the grid's cells, per axis: the lower cell and the upper one's weight, Q8
 const IX = new Int32Array(W), WX = new Int32Array(W), IY = new Int32Array(H), WY = new Int32Array(H);
 for (let x = 0; x < W; x++) {
@@ -180,6 +185,8 @@ const SHADE = [184, 120, 184, 120, 120, 120, 184, 120, 184];
 function newState() {
   return {
     init: 0,
+    lit: 0, // the light laid on every LED yet
+    lt: 0, // and the tick it was last laid on
     acc: 0,
     rs: 1,
     t: 0,
@@ -423,7 +430,7 @@ function tick(s) {
     const al = (vx * ex + vy * ey) >> 14;
     vx -= (al * ex) >> 14;
     vy -= (al * ey) >> 14;
-    let ux = ex + ((habit * vx) >> 10), uy = ey + ((habit * vy) >> 10);
+    let ux = ex + ((habit * (vx >> 2)) >> 8), uy = ey + ((habit * (vy >> 2)) >> 8);
     // keep the sum small enough to square
     let m = ux < 0 ? -ux : ux;
     const my = uy < 0 ? -uy : uy;
@@ -482,6 +489,22 @@ const FR = new Uint8Array(W * H), FG = new Uint8Array(W * H), FB = new Uint8Arra
 
 // the ground's bareness and yellow between two rows of the grid, for one row of LEDs
 const RE = new Int32Array(GW), RQ = new Int32Array(GW), RZ = new Int32Array(GW);
+// the light's field down one row of LEDs, and where each column sits across it
+const RL = new Int32Array(16), KL = new Int32Array(W), WL = new Int32Array(W);
+// the light on each LED less 232, Q8, relit every eighth tick: it moves a sixteenth of an LED between
+const ML = new Uint8Array(W * H);
+
+// one row of LEDs relit
+function light(y, oy) {
+  const p = ((y << 8) + oy) & 65535, f = (p >> 4) & 255;
+  const wy = (f * f * (768 - 2 * f)) >> 16;
+  const r0 = (p >> 12) << 4, r1 = (((p >> 12) + 1) & 15) << 4;
+  for (let j = 0; j < 16; j++) RL[j] = LT[r0 + j] + (((LT[r1 + j] - LT[r0 + j]) * wy) >> 8);
+  for (let x = 0; x < W; x++) {
+    const la = RL[KL[x]], lb = RL[(KL[x] + 1) & 15];
+    ML[y * W + x] = ((la + (((lb - la) * WL[x]) >> 8)) * 72) >> 8;
+  }
+}
 
 // one LED of the hedge, unless a gate's gap is there
 function hedge(s, x, y) {
@@ -502,6 +525,18 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const G = s.G, V = s.V, F = s.F;
+  // the light has moved half an LED a second across and a quarter down
+  const ox = (s.t & 32767) << 1, oy = s.t & 65535;
+  for (let x = 0; x < W; x++) {
+    const p = ((x << 8) + ox) & 65535, f = (p >> 4) & 255;
+    KL[x] = p >> 12;
+    WL[x] = (f * f * (768 - 2 * f)) >> 16;
+  }
+  if (!s.lit || s.t - s.lt >= 8) {
+    s.lit = 1;
+    s.lt = s.t;
+    for (let y = 0; y < H; y++) light(y, oy);
+  }
   for (let y = 0; y < H; y++) {
     // down the row's two lines of cells first: how bare the ground is, and how much yellow is on it, new
     // leaves and the leaves kicked aside that heap up along a path's edges
@@ -524,11 +559,13 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
       const i = IX[x], wx = WX[x];
+      // the light on this LED, from cloud shadow at 232 to full sun at 303, Q8
+      const m = 232 + ML[o];
       if ((RZ[i] | RZ[i + 1]) === 0) {
-        // leaves no one has walked on lately
-        FR[o] = LR[o];
-        FG[o] = LG[o];
-        FB[o] = LB[o];
+        // leaves no one has walked on lately: never brighter than 195, so never past 255 in the sun
+        FR[o] = (LR[o] * m) >> 8;
+        FG[o] = (LG[o] * m) >> 8;
+        FB[o] = (LB[o] * m) >> 8;
         continue;
       }
       const e = RE[i] + (((RE[i + 1] - RE[i]) * wx) >> 8);
@@ -545,9 +582,12 @@ export function draw(display, params) {
         gg += ((EARTH[1] - gg) * e) >> 8;
         b += ((EARTH[2] - b) * e) >> 8;
       }
-      FR[o] = r;
-      FG[o] = gg;
-      FB[o] = b;
+      r = (r * m) >> 8;
+      gg = (gg * m) >> 8;
+      b = (b * m) >> 8;
+      FR[o] = r > 255 ? 255 : r;
+      FG[o] = gg > 255 ? 255 : gg;
+      FB[o] = b > 255 ? 255 : b;
     }
   }
   // the hedge, with a gap at each gate

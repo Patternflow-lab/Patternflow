@@ -49,7 +49,7 @@ constexpr int32_t GC[16] = {16384, 15137, 11585, 6270, 0, -6270, -11585, -15137,
 constexpr int32_t GS[16] = {0, 6270, 11585, 15137, 16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270};
 constexpr int32_t A_GUST[3] = {2400, 1200, 600};  // ticks between gusts, about
 
-constexpr int32_t A_HABIT[3] = {1920, 7680, 30720};  // Q8 of the pull of trodden ground: 7.5, 30, 120
+constexpr int32_t A_HABIT[3] = {0, 7680, 30720};  // Q8 of the pull of trodden ground: 0, 30, 120
 constexpr int32_t A_FALL[3] = {48, 184, 736};         // Q16 of the wear the leaves cover in four ticks
 constexpr int32_t A_RUSH[3] = {0, 51, 141};           // Q8 of the trips that go through the busy gate
 
@@ -65,6 +65,9 @@ constexpr int32_t PART[9] = {0, 1, 0, 1, 2, 1, 0, 1, 0};
 constexpr int32_t SHADE[9] = {184, 120, 184, 120, 120, 120, 184, 120, 184};
 
 static int32_t IX[W], WX[W], IY[H], WY[H];
+// the light: sun and cloud shadow drifting over the lawn, a field of 16 by 16 values one every 16 LEDs,
+// wrapping round, that the wind carries slowly down and across
+static int32_t LT[256];
 static uint8_t* LR = nullptr;  // W * H, the carpet
 static uint8_t* LG = nullptr;
 static uint8_t* LB = nullptr;
@@ -75,10 +78,12 @@ static int32_t* TB = nullptr;  // NG
 static uint8_t* FR = nullptr;  // W * H, the frame
 static uint8_t* FG = nullptr;
 static uint8_t* FB = nullptr;
+static uint8_t* ML = nullptr;  // W * H, the light on each LED less 232, Q8, relit every eighth tick
 static bool tablesBuilt = false;
 
 // the lawn
 static int32_t init = 0, accu = 0, t = 0, mv = MOVE;
+static int32_t lit = 0, lt = 0;  // the light laid on every LED yet, and the tick it was last laid on
 // the gust: ticks to the next, ticks left of this one, where its drift lies and which way it blows
 static int32_t gn = 300, gt = 0, gx = 0, gy = 0, gd = 0, ga = 1, gb = 1;
 static uint32_t rs = 1;
@@ -134,6 +139,7 @@ static void tables() {
   if (!FR) FR = (uint8_t*)PFMem::alloc(W * H);
   if (!FG) FG = (uint8_t*)PFMem::alloc(W * H);
   if (!FB) FB = (uint8_t*)PFMem::alloc(W * H);
+  if (!ML) ML = (uint8_t*)PFMem::alloc(W * H);
   if (!LR || !LG || !LB || !G || !V || !F || !TB || !FR || !FG || !FB) return;
   tablesBuilt = true;
   for (int32_t o = 0; o < NG; o++) {
@@ -192,6 +198,7 @@ static void tables() {
         LB[o] = (uint8_t)((bb * s) >> 8);
       }
   }
+  for (int32_t k = 0; k < 256; k++) LT[k] = (int32_t)(trnd() % 256);
   // where an LED sits between the grid's cells, per axis: the lower cell and the upper one's weight, Q8
   for (int32_t x = 0; x < W; x++) {
     int32_t c = x * 128 - 64;  // the LED's middle in cells, Q8
@@ -424,7 +431,7 @@ static void tick() {
     const int32_t al = (vx * ex + vy * ey) >> 14;
     vx -= (al * ex) >> 14;
     vy -= (al * ey) >> 14;
-    int32_t ux = ex + ((habit * vx) >> 10), uy = ey + ((habit * vy) >> 10);
+    int32_t ux = ex + ((habit * (vx >> 2)) >> 8), uy = ey + ((habit * (vy >> 2)) >> 8);
     // keep the sum small enough to square
     int32_t m = ux < 0 ? -ux : ux;
     const int32_t my = uy < 0 ? -uy : uy;
@@ -466,6 +473,7 @@ void update(float dt, const InputFrame& input) {
   nd = 3 + ci;
   if (!init) {
     init = 1;
+    lit = 0;
     rs = rnd32() | 1u;
     rs ^= rnd32() & 0xffff0000u;
     if (rs == 0) rs = 1;
@@ -484,6 +492,20 @@ void update(float dt, const InputFrame& input) {
 
 // the ground's bareness and yellow between two rows of the grid, for one row of LEDs
 static int32_t RE[GW], RQ[GW], RZ[GW];
+// the light's field down one row of LEDs, and where each column sits across it
+static int32_t RL[16], KL[W], WL[W];
+
+// one row of LEDs relit
+static void light(int32_t y, int32_t oy) {
+  const int32_t p = ((y << 8) + oy) & 65535, f = (p >> 4) & 255;
+  const int32_t wy = (f * f * (768 - 2 * f)) >> 16;
+  const int32_t r0 = (p >> 12) << 4, r1 = (((p >> 12) + 1) & 15) << 4;
+  for (int32_t j = 0; j < 16; j++) RL[j] = LT[r0 + j] + (((LT[r1 + j] - LT[r0 + j]) * wy) >> 8);
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t la = RL[KL[x]], lb = RL[(KL[x] + 1) & 15];
+    ML[y * W + x] = (uint8_t)(((la + (((lb - la) * WL[x]) >> 8)) * 72) >> 8);
+  }
+}
 
 // one LED of the hedge, unless a gate's gap is there
 static void hedge(int32_t x, int32_t y) {
@@ -514,6 +536,18 @@ void draw() {
     PFCanvas::present();
     return;
   }
+  // the light has moved half an LED a second across and a quarter down
+  const int32_t ox = (t & 32767) << 1, oy = t & 65535;
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t p = ((x << 8) + ox) & 65535, f = (p >> 4) & 255;
+    KL[x] = p >> 12;
+    WL[x] = (f * f * (768 - 2 * f)) >> 16;
+  }
+  if (!lit || t - lt >= 8) {
+    lit = 1;
+    lt = t;
+    for (int32_t y = 0; y < H; y++) light(y, oy);
+  }
   for (int32_t y = 0; y < H; y++) {
     // down the row's two lines of cells first: how bare the ground is, and how much yellow is on it, new
     // leaves and the leaves kicked aside that heap up along a path's edges
@@ -536,11 +570,13 @@ void draw() {
     for (int32_t x = 0; x < W; x++) {
       const int32_t o = y * W + x;
       const int32_t i = IX[x], wx = WX[x];
+      // the light on this LED, from cloud shadow at 232 to full sun at 303, Q8
+      const int32_t m = 232 + ML[o];
       if ((RZ[i] | RZ[i + 1]) == 0) {
-        // leaves no one has walked on lately
-        FR[o] = LR[o];
-        FG[o] = LG[o];
-        FB[o] = LB[o];
+        // leaves no one has walked on lately: never brighter than 195, so never past 255 in the sun
+        FR[o] = (uint8_t)((LR[o] * m) >> 8);
+        FG[o] = (uint8_t)((LG[o] * m) >> 8);
+        FB[o] = (uint8_t)((LB[o] * m) >> 8);
         continue;
       }
       const int32_t e = RE[i] + (((RE[i + 1] - RE[i]) * wx) >> 8);
@@ -557,9 +593,12 @@ void draw() {
         gg += ((EARTH[1] - gg) * e) >> 8;
         b += ((EARTH[2] - b) * e) >> 8;
       }
-      FR[o] = (uint8_t)r;
-      FG[o] = (uint8_t)gg;
-      FB[o] = (uint8_t)b;
+      r = (r * m) >> 8;
+      gg = (gg * m) >> 8;
+      b = (b * m) >> 8;
+      FR[o] = (uint8_t)(r > 255 ? 255 : r);
+      FG[o] = (uint8_t)(gg > 255 ? 255 : gg);
+      FB[o] = (uint8_t)(b > 255 ? 255 : b);
     }
   }
   // the hedge, with a gap at each gate
