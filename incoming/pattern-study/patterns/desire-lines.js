@@ -79,7 +79,14 @@ function trnd() {
   return trs;
 }
 
-// the carpet: old leaves, each a small ellipse in a colour of its own, laid one over another
+// the carpet: drifts of old leaves in broad patches of colour, and over them single leaves, each a small
+// ellipse halfway between its own colour and the patch's, laid one over another
+const PATCH = [
+  [100, 54, 28],
+  [86, 52, 30],
+  [122, 84, 34],
+  [108, 42, 26],
+];
 const PAL = [
   [122, 60, 26],
   [138, 54, 28],
@@ -91,18 +98,31 @@ const PAL = [
 const LR = new Uint8Array(W * H), LG = new Uint8Array(W * H), LB = new Uint8Array(W * H);
 {
   trs = 0x9e3779b9;
-  for (let o = 0; o < W * H; o++) {
-    const v = 52 + (trnd() % 12);
-    LR[o] = v + 22;
-    LG[o] = v >> 1;
-    LB[o] = v >> 2;
-  }
-  for (let k = 0; k < 1100; k++) {
+  // the patches: a colour every 8 LEDs, blended between
+  const PC = new Int32Array(9 * 17);
+  for (let k = 0; k < 9 * 17; k++) PC[k] = trnd() % 4;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = (y >> 3) * 9 + (x >> 3), wx = (x & 7) * 32, wy = (y & 7) * 32;
+      const a = PATCH[PC[i]], b = PATCH[PC[i + 1]], c = PATCH[PC[i + 9]], d = PATCH[PC[i + 10]];
+      const o = y * W + x;
+      for (let ch = 0; ch < 3; ch++) {
+        const t = a[ch] + (((b[ch] - a[ch]) * wx) >> 8);
+        const u = c[ch] + (((d[ch] - c[ch]) * wx) >> 8);
+        const v = t + (((u - t) * wy) >> 8) - 4 + (trnd() % 9);
+        if (ch === 0) LR[o] = v;
+        else if (ch === 1) LG[o] = v;
+        else LB[o] = v;
+      }
+    }
+  for (let k = 0; k < 900; k++) {
     const cx = trnd() % W, cy = trnd() % H;
     const c = PAL[trnd() % 6];
     const rx = 1 + (trnd() % 2), ry = 1 + (trnd() % 3);
-    const sh = 200 + (trnd() % 56);
+    const sh = 216 + (trnd() % 40);
     const rr = rx * rx * ry * ry + ((rx * ry) >> 1);
+    const o0 = cy * W + cx;
+    const br = (c[0] + LR[o0]) >> 1, bg = (c[1] + LG[o0]) >> 1, bb = (c[2] + LB[o0]) >> 1;
     for (let dy = -ry; dy <= ry; dy++)
       for (let dx = -rx; dx <= rx; dx++) {
         const q = dx * dx * ry * ry + dy * dy * rx * rx;
@@ -110,11 +130,11 @@ const LR = new Uint8Array(W * H), LG = new Uint8Array(W * H), LB = new Uint8Arra
         const x = cx + dx, y = cy + dy;
         if (x < 0 || x >= W || y < 0 || y >= H) continue;
         // the leaf's rim a little darker than its middle
-        const s = q * 4 > rr * 3 ? (sh * 220) >> 8 : sh;
+        const s = q * 4 > rr * 3 ? (sh * 224) >> 8 : sh;
         const o = y * W + x;
-        LR[o] = (c[0] * s) >> 8;
-        LG[o] = (c[1] * s) >> 8;
-        LB[o] = (c[2] * s) >> 8;
+        LR[o] = (br * s) >> 8;
+        LG[o] = (bg * s) >> 8;
+        LB[o] = (bb * s) >> 8;
       }
   }
 }

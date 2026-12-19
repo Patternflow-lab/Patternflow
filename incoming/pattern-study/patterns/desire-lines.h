@@ -49,6 +49,7 @@ constexpr int32_t A_HABIT[3] = {1920, 7680, 30720};  // Q8 of the pull of trodde
 constexpr int32_t A_FALL[3] = {48, 184, 736};         // Q16 of the wear the leaves cover in four ticks
 constexpr int32_t A_RUSH[3] = {0, 51, 141};           // Q8 of the trips that go through the busy gate
 
+constexpr int32_t PATCH[4][3] = {{100, 54, 28}, {86, 52, 30}, {122, 84, 34}, {108, 42, 26}};
 constexpr int32_t PAL[6][3] = {{122, 60, 26}, {138, 54, 28}, {148, 92, 34}, {100, 50, 24}, {140, 46, 30}, {156, 116, 42}};
 constexpr int32_t COAT[5][3] = {{44, 66, 168}, {22, 128, 128}, {214, 204, 176}, {168, 28, 52}, {52, 52, 64}};
 constexpr int32_t GOLD[3] = {236, 172, 36};
@@ -131,20 +132,42 @@ static void tables() {
     F[o] = 0;
     TB[o] = 0;
   }
-  // the carpet: old leaves, each a small ellipse in a colour of its own, laid one over another
+  // the carpet: drifts of old leaves in broad patches of colour, and over them single leaves, each a
+  // small ellipse halfway between its own colour and the patch's, laid one over another
   trs = 0x9e3779b9u;
-  for (int32_t o = 0; o < W * H; o++) {
-    const int32_t v = 52 + (int32_t)(trnd() % 12);
-    LR[o] = (uint8_t)(v + 22);
-    LG[o] = (uint8_t)(v >> 1);
-    LB[o] = (uint8_t)(v >> 2);
+  {
+    // the patches: a colour every 8 LEDs, blended between
+    int32_t PC[9 * 17];
+    for (int32_t k = 0; k < 9 * 17; k++) PC[k] = (int32_t)(trnd() % 4);
+    for (int32_t y = 0; y < H; y++)
+      for (int32_t x = 0; x < W; x++) {
+        const int32_t i = (y >> 3) * 9 + (x >> 3), wx = (x & 7) * 32, wy = (y & 7) * 32;
+        const int32_t* a = PATCH[PC[i]];
+        const int32_t* b = PATCH[PC[i + 1]];
+        const int32_t* c = PATCH[PC[i + 9]];
+        const int32_t* d = PATCH[PC[i + 10]];
+        const int32_t o = y * W + x;
+        for (int32_t ch = 0; ch < 3; ch++) {
+          const int32_t tt = a[ch] + (((b[ch] - a[ch]) * wx) >> 8);
+          const int32_t u = c[ch] + (((d[ch] - c[ch]) * wx) >> 8);
+          const int32_t v = tt + (((u - tt) * wy) >> 8) - 4 + (int32_t)(trnd() % 9);
+          if (ch == 0)
+            LR[o] = (uint8_t)v;
+          else if (ch == 1)
+            LG[o] = (uint8_t)v;
+          else
+            LB[o] = (uint8_t)v;
+        }
+      }
   }
-  for (int32_t k = 0; k < 1100; k++) {
+  for (int32_t k = 0; k < 900; k++) {
     const int32_t cx = (int32_t)(trnd() % W), cy = (int32_t)(trnd() % H);
     const int32_t* c = PAL[trnd() % 6];
     const int32_t rx = 1 + (int32_t)(trnd() % 2), ry = 1 + (int32_t)(trnd() % 3);
-    const int32_t sh = 200 + (int32_t)(trnd() % 56);
+    const int32_t sh = 216 + (int32_t)(trnd() % 40);
     const int32_t rr = rx * rx * ry * ry + ((rx * ry) >> 1);
+    const int32_t o0 = cy * W + cx;
+    const int32_t br = (c[0] + LR[o0]) >> 1, bg = (c[1] + LG[o0]) >> 1, bb = (c[2] + LB[o0]) >> 1;
     for (int32_t dy = -ry; dy <= ry; dy++)
       for (int32_t dx = -rx; dx <= rx; dx++) {
         const int32_t q = dx * dx * ry * ry + dy * dy * rx * rx;
@@ -152,11 +175,11 @@ static void tables() {
         const int32_t x = cx + dx, y = cy + dy;
         if (x < 0 || x >= W || y < 0 || y >= H) continue;
         // the leaf's rim a little darker than its middle
-        const int32_t s = q * 4 > rr * 3 ? (sh * 220) >> 8 : sh;
+        const int32_t s = q * 4 > rr * 3 ? (sh * 224) >> 8 : sh;
         const int32_t o = y * W + x;
-        LR[o] = (uint8_t)((c[0] * s) >> 8);
-        LG[o] = (uint8_t)((c[1] * s) >> 8);
-        LB[o] = (uint8_t)((c[2] * s) >> 8);
+        LR[o] = (uint8_t)((br * s) >> 8);
+        LG[o] = (uint8_t)((bg * s) >> 8);
+        LB[o] = (uint8_t)((bb * s) >> 8);
       }
   }
   // where an LED sits between the grid's cells, per axis: the lower cell and the upper one's weight, Q8
