@@ -12,14 +12,15 @@
 //
 // Cost. Everything is integer. setup() builds the tables (a Bhaskara sine, a
 // tile of value noise, the falloff of a flash's light, the smoke's opacity)
-// and takes about 200 KB from the heap in one piece: what each LED is made
+// and takes about 190 KB from the heap in one piece: what each LED is made
 // of and the lamp's light on it, the paper's grain, the smoke and its
-// scratch copy, this frame's light, and the frame itself in 32-bit channels.
-// The statics come to about 24 KB. The night runs at 30 ticks a second; a
-// tick moves at most 320 shreds, 16 loose crackers and 40 flashes, and steps
-// the smoke's 2,048 cells twice. A frame lights a lattice of 561 points from
-// each flash and fuse, spreads it to the LEDs, and draws the wall, the smoke,
-// the strings, the shreds and the glows over it. The first update() runs the
+// scratch copy, this frame's light on every other row, and the frame itself
+// in 32-bit channels. The statics come to about 25 KB. The night runs at 30
+// ticks a second; a tick moves at most 320 shreds, 16 loose crackers and 40
+// flashes, lifts and blows the smoke's 2,048 cells, and every fourth tick
+// spreads them. A frame lights a lattice of 561 points from each flash and
+// fuse, spreads it to the LEDs, and draws the wall, the smoke in 2 by 2
+// cells, the strings, the shreds and the glows over it. The first update() runs the
 // night for 2,400 ticks before the panel opens. No libm call runs after
 // setup().
 
@@ -93,6 +94,7 @@ static uint16_t LT[1281];   // the light of a flash at a distance
 static uint8_t FC[256 * 3]; // a flash's own glow by its heat
 static int16_t FP[257];     // a flash's glow by its distance
 static uint8_t OP[4097];    // how much a cell of smoke hides
+static uint8_t PCK[33 * 32]; // which paper lies where on the street
 static uint8_t* ALB = nullptr;  // what each LED is made of
 static uint8_t* AL = nullptr;   // the lamp's and the sky's light on it
 static uint8_t* PTX = nullptr;  // the grain of the paper on the street
@@ -247,6 +249,11 @@ static void tables() {
       for (int32_t c = 0; c < 3; c++) AL[o + c] = (uint8_t)((lamp * AMC[c] + sky * SKC[c]) >> 8);
       PTX[p] = (uint8_t)((NT[((y * 3) & 63) * 64 + ((x * 3 + y) & 63)] + (int32_t)(trnd() & 127)) >> 1);
     }
+  // which of the four papers lies where on the street: a shred two LEDs long, every other row moved one along
+  for (int32_t i = 0; i < 33 * 32; i++) {
+    const uint32_t r = trnd() & 15;
+    PCK[i] = (uint8_t)(r < 9 ? 0 : r < 12 ? 1 : r < 14 ? 2 : 3);
+  }
   for (int32_t i = 0; i <= 1280; i++) LT[i] = (uint16_t)((256 * 160) / (160 + i * 16));
   for (int32_t e = 0; e < 256; e++) {
     int32_t r, g, b;
@@ -832,8 +839,7 @@ void draw() {
       } else if (y >= GY - heap(x))
         paper = 1;
       if (paper) {
-        const int32_t t = PTX[p];
-        const int32_t c = t < 150 ? 0 : t < 196 ? 1 : t < 214 ? 2 : 3;
+        const int32_t c = PCK[(y & 31) * 33 + ((x + (y & 1)) >> 1)];
         r = PCOL[c][0];
         g = PCOL[c][1];
         b = PCOL[c][2];

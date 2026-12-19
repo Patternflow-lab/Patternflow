@@ -177,6 +177,12 @@ for (let y = 0; y < H; y++)
     for (let c = 0; c < 3; c++) AL[o + c] = (lamp * AMC[c] + sky * SKC[c]) >> 8;
     PTX[p] = (NT[((y * 3) & 63) * 64 + ((x * 3 + y) & 63)] + (trnd() & 127)) >> 1;
   }
+// which of the four papers lies where on the street: a shred two LEDs long, every other row moved one along
+const PCK = new Uint8Array(33 * 32);
+for (let i = 0; i < 33 * 32; i++) {
+  const r = trnd() & 15;
+  PCK[i] = r < 9 ? 0 : r < 12 ? 1 : r < 14 ? 2 : 3;
+}
 // the light of a flash at a distance: index d squared over 16, of 256
 const LT = new Int32Array(1281);
 for (let i = 0; i <= 1280; i++) LT[i] = tdiv(256 * 160, 160 + i * 16);
@@ -742,8 +748,7 @@ export function draw(display, params) {
         paper = PTX[p] < cov ? 1 : 0;
       } else if (y >= GY - heap(s, x)) paper = 1;
       if (paper) {
-        const t = PTX[p];
-        const c = t < 150 ? 0 : t < 196 ? 1 : t < 214 ? 2 : 3;
+        const c = PCK[(y & 31) * 33 + ((x + (y & 1)) >> 1)];
         r = PCOL[c][0];
         g = PCOL[c][1];
         b = PCOL[c][2];
