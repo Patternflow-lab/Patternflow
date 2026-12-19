@@ -772,12 +772,12 @@ void update(float dt, const InputFrame& input) {
     printed = 1;
     cur = 1;
     startScreen();
-    // the panel opens on the first sheet just finished, wet, and the printer looks at it a while
+    // the panel opens halfway down the first sheet's last stroke: the blade finishes, the screen
+    // lifts off the new colour, and the print lies there wet
     for (int32_t t = 0; t < 2400; t++) {
       tick();
-      if (ph == PH_HOLD) break;
+      if (ph == PH_HOLD || (ph == PH_PULL && cur + 1 >= nScreens() && pt >= (P_PULL >> 1))) break;
     }
-    if (hold < 330) hold = 330;
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;

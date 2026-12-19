@@ -715,12 +715,12 @@ export function update(dt, input, params) {
     s.printed = 1;
     s.cur = 1;
     startScreen(s);
-    // the panel opens on the first sheet just finished, wet, and the printer looks at it a while
+    // the panel opens halfway down the first sheet's last stroke: the blade finishes, the screen
+    // lifts off the new colour, and the print lies there wet
     for (let t = 0; t < 2400; t++) {
       tick(s);
-      if (s.ph === PH_HOLD) break;
+      if (s.ph === PH_HOLD || (s.ph === PH_PULL && s.cur + 1 >= nScreens(s) && s.pt >= P_PULL >> 1)) break;
     }
-    if (s.hold < 330) s.hold = 330;
   }
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
