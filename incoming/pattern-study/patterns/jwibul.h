@@ -65,7 +65,7 @@ static const int32_t IGC[3] = {0, 500, 5000};    // a fallen can's, every fire s
 static const int32_t SPA[3] = {16, 600, 3200};   // a fire's chance to catch the next cell, every step
 static const int32_t HDA[3] = {16, 8, 5};        // how fast a fire dies, every step
 static const int32_t BTA[3] = {0, 170, 887};     // how far the circles tip from upright, of 4096 a turn
-static const int32_t YSA[3] = {0, 800, 300};     // how far they turn from facing us
+static const int32_t YSA[3] = {0, 420, 300};     // how far they turn from facing us
 static const int32_t WARM[3] = {255, 128, 44};   // the coals' light on the straw
 static const int32_t FRK[9] = {30, 140, 80, 200, 10, 110, 170, 55, 235};  // the children's depths
 

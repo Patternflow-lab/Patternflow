@@ -162,7 +162,7 @@ const IGC = [0, 500, 5000]; // a fallen can's, every fire step
 const SPA = [16, 600, 3200]; // a fire's chance to catch the next cell, every step
 const HDA = [16, 8, 5]; // how fast a fire dies, every step
 const BTA = [0, 170, 887]; // how far the circles tip from upright, of 4096 a turn
-const YSA = [0, 800, 300]; // how far they turn from facing us
+const YSA = [0, 420, 300]; // how far they turn from facing us
 
 function newState() {
   return {
