@@ -36,7 +36,7 @@
 
 namespace Sandcastles {
 const char* NAME = "Sandcastles";
-const char* const KNOB_LABELS[4] = {"Damp", "Buckets", "Swell", "Tide"};
+const char* const KNOB_LABELS[4] = {"Damp", "Buckets", "Sea", "Wind"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -51,8 +51,6 @@ constexpr int32_t SPH = 47320;   // how far the swell moves a tick, Q10 of 1024 
 constexpr int32_t VSEA = 104;    // how fast a crest comes in over the shallows, Q8 rows a tick
 constexpr int32_t DROP = 260;    // how far a shadow sinks each LED it reaches down and across, Q8
 constexpr int32_t SHD = 176;     // the light left in a shadow, Q8
-constexpr int32_t CLT = 140;     // where the cloud field starts to throw shade, of 255
-constexpr int32_t CLA = 84;      // and the light a cloud takes at most, Q8
 constexpr uint32_t DP1 = 1193046u, DP2 = 1961172u;        // the tide's two swings, a turn in 3600 and in 2190 ticks
 constexpr uint32_t P1OPEN = 644245094u, P2OPEN = 343597384u;  // where they stand when the panel opens
 
@@ -64,7 +62,13 @@ constexpr int32_t A_JIT[3] = {120, 100, 80};        // and up to this many more
 constexpr int32_t A_ERODE[3] = {6, 12, 24};           // how hard the sheet scours
 constexpr int32_t A_SURF[3] = {1280, 3584, 6656};    // how far out the waves break, Q8 rows
 constexpr int32_t A_BEACH[3] = {0, 36, 120};         // how damp the sand stays however long the sun has had it
-constexpr int32_t A_TIDE[3] = {60, 400, 900};        // how far the tide swings either side of its middle
+constexpr int32_t A_TIDE[3] = {100, 400, 900};       // how far the tide swings either side of its middle
+// the wind
+constexpr int32_t A_CLT[3] = {330, 140, 60};         // where the cloud field starts to throw shade, of 255
+constexpr int32_t A_CLA[3] = {84, 84, 120};          // and the light a cloud takes at most, Q8
+constexpr int32_t A_CDX[3] = {1, 3, 10}, A_CDY[3] = {0, 1, 3};  // how far the clouds go a tick, Q8 LEDs
+constexpr int32_t A_WCAP[3] = {-40, -40, 80};        // how many of the swell's crests break white, of 255, none below 0
+constexpr int32_t A_RIPW[3] = {0, 72, 220};          // how deep the ripples it lays in dry sand are, Q8
 
 constexpr int32_t CRP[7][2] = {{0, 170}, {28, 640}, {58, 1500}, {160, 1500}, {196, 900}, {228, 330}, {255, 70}};
 constexpr int32_t DRY[3] = {214, 190, 150};
@@ -98,6 +102,7 @@ static uint8_t* SC = nullptr;  // N*3, the sand as last lit: its colour in the s
 static uint8_t* SH = nullptr;  // N, the shade over it, 256 less
 static uint8_t* SCS = nullptr; // N*3, and its colour in the shade and under the clouds, as dry sand shows it
 static int16_t* M = nullptr;   // N, and the shadow's height it passes on
+static int8_t* RP = nullptr;   // N, the ripples the wind leaves in dry sand, -127..127
 // where the sand changed: the slide looks again between columns MA and MB of each row (OA and OB once
 // it has looked there one tick, NA and NB for the next tick), the frame lights it again between
 // columns DA and DB
@@ -108,6 +113,9 @@ static uint8_t FF[H];  // rows with foam on them
 static int32_t RMN[H], RMX[H];  // the least and the most castle sand in each row when it was last lit
 
 static int32_t init = 0, accu = 0, t = 0;
+static int32_t clt = 140, cla = 84;  // where the clouds throw shade, and how much
+// the row the light on the sand is next lit again from after the wind knob turns, and the knob as it was
+static int32_t rr = H, pk4 = 0;
 static uint32_t rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15, nb = 3;
 static uint32_t p1 = 0, p2 = 0;
@@ -122,7 +130,7 @@ static int32_t bon = 0, bsl = 0, bt = 0, bmax = 0, bx0 = 0, bx1 = 0, by0 = 0, by
 static int32_t sx0 = 0, sx1 = -1, sy0 = 0, sy1 = -1;
 static int32_t cox = 0, coy = 0;  // where the cloud field stands, Q8 LEDs, drifting
 
-float dampK = 0.0f, bucketsK = 2.0f, swellK = 0.0f, tideK = 0.06f;  // where the Lab opens them
+float dampK = 0.0f, bucketsK = 2.0f, seaK = 0.0f, windK = 0.06f;  // where the Lab opens them
 
 // floor(sqrt(n)) for n under 2^31, bit by bit
 static inline int32_t isqrt(uint32_t v) {
@@ -167,7 +175,8 @@ static void tables() {
   if (!SH) SH = (uint8_t*)PFMem::alloc(N);
   if (!SCS) SCS = (uint8_t*)PFMem::alloc(N * 3);
   if (!M) M = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
-  if (!E || !WT || !FO || !CV || !TG || !OR || !SC || !SH || !SCS || !M) return;
+  if (!RP) RP = (int8_t*)PFMem::alloc(N);
+  if (!E || !WT || !FO || !CV || !TG || !OR || !SC || !SH || !SCS || !M || !RP) return;
   tablesBuilt = true;
   for (int32_t o = 0; o < N; o++) {
     E[o] = 0;
@@ -211,13 +220,13 @@ static void tables() {
     SW[i] = i < 90 ? (256 * SIN[(i * 256) / 90]) >> 14 : (256 * SIN[256 + ((i - 90) * 256) / 166]) >> 14;
   for (int32_t i = 0; i < 64; i++) {
     const int32_t d = i * 32;
-    int32_t a = 70 + (d >> 1);
+    int32_t a = 110 + (d >> 1);
     if (a > 256) a = 256;
     WI[i] = 256 - a;
     if (d < 512) {
-      WR[i] = (46 + ((16 - 46) * d) / 512) * a;
-      WG[i] = (150 + ((84 - 150) * d) / 512) * a;
-      WB[i] = (150 + ((118 - 150) * d) / 512) * a;
+      WR[i] = (30 + ((16 - 30) * d) / 512) * a;
+      WG[i] = (118 + ((84 - 118) * d) / 512) * a;
+      WB[i] = (128 + ((118 - 128) * d) / 512) * a;
     } else {
       const int32_t e = d > 1536 ? 1024 : d - 512;
       WR[i] = (16 + ((8 - 16) * e) / 1024) * a;
@@ -260,7 +269,7 @@ static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint3
 void setup() { tables(); }
 
 static void tideLevel() {
-  const int32_t amp = at3(A_TIDE, k4);
+  const int32_t amp = at3(A_TIDE, k3);
   const int32_t inner = (159 * SIN[p1 >> 22] + 97 * SIN[p2 >> 22]) >> 8;
   tl = TL0 + ((amp * inner) >> 14);
   ys8 = 10240 + (tl * 256) / 22;
@@ -492,7 +501,7 @@ static int32_t castleVol(int32_t i) {
 // somewhere on the dry sand the next high tide will reach, clear of the other castle
 static int32_t site(int32_t n) {
   const int32_t rm = moatR(n);
-  const int32_t amp = at3(A_TIDE, k4);
+  const int32_t amp = at3(A_TIDE, k3);
   const int32_t lo = 40 + (tl + 120) / 22 + rm + 1;
   int32_t hi = 40 + (TL0 + amp + 300) / 22 + rm;
   if (hi > H - 3 - rm) hi = H - 3 - rm;
@@ -858,7 +867,7 @@ static void dry() {
       const int32_t h = b + E[o];
       const int32_t w0 = WT[o];
       int32_t w = w0;
-      if (h < tl)
+      if (h < tl || b + 44 < tl)
         w = 255;
       else if (!CV[o]) {
         const int32_t dh = h - tl;
@@ -932,6 +941,21 @@ static void rebox() {
   for (int32_t y = y0; y <= y1; y++) look(y, x0, x1);
 }
 
+// the ripples the wind leaves in dry sand: crests across the beach about five LEDs apart, square to
+// the wind along it, wandering a little, the cloud field's noise at eight-LED cells bending them
+static void ripples() {
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t gx = (x >> 3) + 11, gy = (y >> 3) + 7, fx = SS[(x & 7) << 5], fy = SS[(y & 7) << 5];
+      const int32_t r0 = (gy & 31) << 5, r1 = ((gy + 1) & 31) << 5, c0 = gx & 31, c1 = (gx + 1) & 31;
+      const int32_t u0 = CLD[r0 | c0] + (((CLD[r0 | c1] - CLD[r0 | c0]) * fx) >> 8);
+      const int32_t u1 = CLD[r1 | c0] + (((CLD[r1 | c1] - CLD[r1 | c0]) * fx) >> 8);
+      const int32_t m = u0 + (((u1 - u0) * fy) >> 8);
+      const int32_t v = SIN[(x * 197 + y * 40 + (m - 128) * 6) & 1023] >> 7;
+      RP[y * W + x] = (int8_t)(v > 127 ? 127 : v);
+    }
+}
+
 static void tick() {
   t++;
   p1 += DP1;
@@ -946,11 +970,17 @@ static void tick() {
   foam();
   if ((t & 15) == 0) rebox();
   builder();
-  // the clouds drift up the beach and along it; four rows a tick are lit again under them
-  cox = (cox + 3) & 131071;
-  coy = (coy + 1) & 131071;
+  // the clouds drift up the beach and along it as fast as the wind drives them; four rows a tick
+  // are lit again under them
+  cox = (cox + at3(A_CDX, k4)) & 131071;
+  coy = (coy + at3(A_CDY, k4)) & 131071;
   const int32_t r0 = (t * 4) & 127;
   DC[r0] = DC[r0 + 1] = DC[r0 + 2] = DC[r0 + 3] = 1;
+  // a knob that changes the light on the sand has all of it lit again, eight rows a tick
+  if (rr < H) {
+    relit(rr, rr + 7, 0, W - 1);
+    rr += 8;
+  }
 }
 
 // the newest castle that stands, put up again at once with the towers the knob asks for
@@ -974,13 +1004,15 @@ static int32_t knob256(float v, int32_t lo, int32_t hi) {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &dampK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &bucketsK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &swellK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &tideK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 2, &seaK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &windK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!tablesBuilt) return;
   k1 = knob256(dampK, -256, 256);
   k2 = knob256(bucketsK, 0, 1024);
-  k3 = knob256(swellK, -256, 256);
-  k4 = knob256(tideK, -256, 256);
+  k3 = knob256(seaK, -256, 256);
+  k4 = knob256(windK, -256, 256);
+  clt = at3(A_CLT, k4);
+  cla = at3(A_CLA, k4);
   int32_t ci = (k2 + 128) >> 8;
   ci = ci < 0 ? 0 : ci > 4 ? 4 : ci;
   if (!init) {
@@ -1003,6 +1035,8 @@ void update(float dt, const InputFrame& input) {
     coy = (int32_t)((cv0 >> 15) & 131071u);
     tideLevel();
     tlp = tl;
+    pk4 = k4;
+    ripples();
     const int32_t bf = at3(A_BEACH, k1);
     for (int32_t o = 0; o < N; o++) WT[o] = (uint8_t)(BASE[o >> 6] < tl ? 255 : bf);
     // two castles stand when the beach starts: one just above the middle of the tide, where the
@@ -1024,6 +1058,10 @@ void update(float dt, const InputFrame& input) {
   } else if (1 + ci != nb) {
     nb = 1 + ci;
     rebuild();
+  }
+  if (k4 != pk4) {
+    pk4 = k4;
+    rr = 0;
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
@@ -1051,7 +1089,7 @@ static void clouds(int32_t y, int32_t i0, int32_t i1) {
     const int32_t u0 = CLD[gy | gx] + (((CLD[gy | gx1] - CLD[gy | gx]) * fx) >> 8);
     const int32_t u1 = CLD[gy1 | gx] + (((CLD[gy1 | gx1] - CLD[gy1 | gx]) * fx) >> 8);
     const int32_t cv = u0 + (((u1 - u0) * fy) >> 8);
-    CLR[i] = cv <= CLT ? 256 : cv >= CLT + 48 ? 256 - CLA : 256 - ((cv - CLT) * CLA) / 48;
+    CLR[i] = cv <= clt ? 256 : cv >= clt + 48 ? 256 - cla : 256 - ((cv - clt) * cla) / 48;
   }
 }
 
@@ -1092,6 +1130,7 @@ void draw() {
   const int32_t ck = 30 + ((at3(A_RUN, k3) * 3) >> 9);  // how much a crest lifts the water
   const int32_t surf = at3(A_SURF, k3);
   const int32_t sa = 8 + (at3(A_RUN, k3) >> 9);  // the swell's height
+  const int32_t rpa = at3(A_RIPW, k4), wc = at3(A_WCAP, k4), wcap = wc < 0 ? 0 : wc;  // the wind's ripples in dry sand, and its whitecaps
   // where the swell and the crests are between two ticks
   const int32_t fr = (accu * 256) / TICK;
   const int32_t sp = ((sph + ((SPH * fr) >> 8)) & 1048575) >> 10;
@@ -1141,6 +1180,13 @@ void draw() {
         const int32_t hl = x > 0 ? b + E[o - 1] : h, hr = x < W - 1 ? b + E[o + 1] : h;
         const int32_t hu = y > 0 ? BASE[y - 1] + E[o - W] : h - 22, hd = y < H - 1 ? BASE[y + 1] + E[o + W] : h + 22;
         int32_t qx = (hr - hl) >> 6, qy = (hd - hu) >> 6;
+        const int32_t w = WT[o];
+        // the wind's ripples, in sand as dry as it gets
+        if (rpa && w < 128 && e <= 24 && e >= -24) {
+          const int32_t ra = (rpa * (128 - w)) >> 7;
+          qx += (ra * ((x < W - 1 ? RP[o + 1] : RP[o]) - (x > 0 ? RP[o - 1] : RP[o])) + 8192) >> 14;
+          qy += (ra * ((y < H - 1 ? RP[o + W] : RP[o]) - (y > 0 ? RP[o - W] : RP[o])) + 8192) >> 14;
+        }
         qx = qx < -31 ? -31 : qx > 31 ? 31 : qx;
         qy = qy < -31 ? -31 : qy > 31 ? 31 : qy;
         const int32_t lit = LAM[(qy + 31) * 63 + qx + 31];
@@ -1153,9 +1199,10 @@ void draw() {
         }
         const int32_t ds = sh - h;
         const int32_t shade = ds <= 0 ? 256 : ds >= 96 ? SHD : 256 - ((256 - SHD) * ds) / 96;
-        const int32_t w = WT[o];
         const int32_t g = GR[((y & 31) << 5) | (x & 31)];
-        const int32_t r = ((SR[w] + g) * lit) >> 8, gg = ((SG[w] + g) * lit) >> 8, bb = ((SB[w] + g) * lit) >> 8;
+        // soaked sand is glazed where the air reaches it, and under the water only wet
+        const int32_t wc = w > 224 && (h < tl || b + 44 < tl) ? 224 : w;
+        const int32_t r = ((SR[wc] + g) * lit) >> 8, gg = ((SG[wc] + g) * lit) >> 8, bb = ((SB[wc] + g) * lit) >> 8;
         SC[o * 3] = (uint8_t)(r > 255 ? 255 : r);
         SC[o * 3 + 1] = (uint8_t)(gg > 255 ? 255 : gg);
         SC[o * 3 + 2] = (uint8_t)(bb > 255 ? 255 : bb);
@@ -1206,9 +1253,37 @@ void draw() {
       const int32_t ia = WI[wi], wr = WR[wi], wg = WG[wi], wb = WB[wi];
       int32_t am = sa - (dd >> 6);
       if (am < 3) am = 3;
-      for (int32_t x = 0; x < W; x++) {
+      // past where the sun glitters, with no crest or whitecap in the row, the swell and the clouds
+      // alone
+      int32_t xs = W;
+      if (!cm && !wcap) {
+        xs = gl0 <= 0 ? 0 : (gl0 + 4) / 5;
+        if (xs > W) xs = W;
+        for (int32_t x = xs; x < W; x++) {
+          const int32_t o = y * W + x;
+          int32_t r = wr >> 8, gg = wg >> 8, bb = wb >> 8;
+          if (ia) {
+            r = (SC[o * 3] * ia + wr) >> 8;
+            gg = (SC[o * 3 + 1] * ia + wg) >> 8;
+            bb = (SC[o * 3 + 2] * ia + wb) >> 8;
+          }
+          const int32_t k0 = (SIN[(phy + PHX[x]) & 1023] * am) >> 14;
+          r += k0;
+          gg += k0;
+          bb += k0;
+          const int32_t sd = SH[o];
+          if (sd) {
+            const int32_t shade = 256 - sd;
+            r = (r * shade) >> 8;
+            gg = (gg * shade) >> 8;
+            bb = (bb * shade) >> 8;
+          }
+          PFCanvas::setPixel(x, y, c8(r), c8(gg), c8(bb));
+        }
+      }
+      for (int32_t x = 0; x < xs; x++) {
         const int32_t o = y * W + x;
-        // the sand shows through until the water is about 17 rows deep
+        // the sand shows through until the water is about 13 rows deep
         int32_t r = wr >> 8, gg = wg >> 8, bb = wb >> 8;
         if (ia) {
           r = (SC[o * 3] * ia + wr) >> 8;
@@ -1220,13 +1295,17 @@ void draw() {
         r += k0;
         gg += k0;
         bb += k0;
+        if (wcap && SIN[ph] > 12000 && NZ[(((y + 13) & 31) << 5) | ((x + 7) & 31)] < wcap) {
+          r += ((FOAM[0] - r) * 3) >> 2;
+          gg += ((FOAM[1] - gg) * 3) >> 2;
+          bb += ((FOAM[2] - bb) * 3) >> 2;
+        }
         const int32_t gl = gl0 - x * 5;
         const int32_t sd = SH[o];
-        if (gl > 0) {
-          const int32_t gm = (sd == 0) & (SIN[(ph + 256) & 1023] > 11000) & (NZ[((y & 31) << 5) | (((x + (sp >> 5)) >> 2) & 31)] < gl);
-          r += gm * 70;
-          gg += gm * 66;
-          bb += gm * 50;
+        if (gl > 0 && !sd && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sp >> 5)) >> 2) & 31)] < gl) {
+          r += 70;
+          gg += 66;
+          bb += 50;
         }
         int32_t fo = 0;
         if (cm)
@@ -1305,12 +1384,16 @@ void draw() {
           r += k0;
           gg += k0;
           bb += k0;
+          if (wcap && SIN[ph] > 12000 && NZ[(((y + 13) & 31) << 5) | ((x + 7) & 31)] < wcap) {
+            r += ((FOAM[0] - r) * 3) >> 2;
+            gg += ((FOAM[1] - gg) * 3) >> 2;
+            bb += ((FOAM[2] - bb) * 3) >> 2;
+          }
           const int32_t gl = gl0 - x * 5;
-          if (gl > 0) {
-            const int32_t gm = (sd == 0) & (SIN[(ph + 256) & 1023] > 11000) & (NZ[((y & 31) << 5) | (((x + (sp >> 5)) >> 2) & 31)] < gl);
-            r += gm * 70;
-            gg += gm * 66;
-            bb += gm * 50;
+          if (gl > 0 && !sd && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sp >> 5)) >> 2) & 31)] < gl) {
+            r += 70;
+            gg += 66;
+            bb += 50;
           }
           // a crest coming in lifts the water ahead of it and breaks white behind it near the shore
           if (cm)

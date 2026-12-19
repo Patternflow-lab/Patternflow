@@ -9,12 +9,12 @@
 // Round:   612
 // ===============================
 // @matrix 64x128
-// @knobs Damp=-1..1, Buckets=0..4, Swell=-1..1, Tide=-1..1
+// @knobs Damp=-1..1, Buckets=0..4, Sea=-1..1, Wind=-1..1
 //
 // Knob 1: Damp. How much water the builders mix into their sand. At -1 it is dry and every tower runs down into a soft cone at the angle of repose; in the middle it is damp enough to hold a bucket's shape, crenels and all; at 1 they dribble soaked sand from their fists into clusters of tall drip spires.
 // Knob 2: Buckets. How many buckets go into one castle, from a single tower in its moat to five towers walled in a ring round a keep. Turning it makes the builders put the newest castle up again with that many.
-// Knob 3: Swell. How big the waves are. At -1 the sea laps a few rows up the sand and only nibbles the moat; at 1 bores run thirty rows up the beach, pour over the walls and take a castle in a few waves.
-// Knob 4: Tide. How far the tide goes in and out. At -1 the water hardly moves and only the waves reach the castles; at 1 the high tide drowns the whole castle field and the low tide leaves a wide wet strand.
+// Knob 3: Sea. How big the waves are and how far the tide goes in and out. At -1 the sea laps a few rows up the sand and only nibbles the moat; at 1 bores run thirty rows up the beach, pour over the walls and take a castle in a few waves, and the high tide drowns the whole castle field.
+// Knob 4: Wind. At -1 a still day under a clear sky, the sea glassy; in the middle a breeze herds cloud shadows over the beach and lays faint ripples in the dry sand; at 1 a gale drives the clouds over fast, whitecaps break all over the sea and the dry sand is ribbed.
 //
 // The beach is seen from straight above, the sea at the top, the sand rising gently toward the
 // bottom, the sun low over the sea at the upper left so every tower throws a long shadow up the
@@ -50,8 +50,6 @@ const SPH = 47320; // how far the swell moves a tick, Q10 of 1024 a wavelength
 const VSEA = 104; // how fast a crest comes in over the shallows, Q8 rows a tick
 const DROP = 260; // how far a shadow sinks each LED it reaches down and across, Q8
 const SHD = 176; // the light left in a shadow, Q8
-const CLT = 140; // where the cloud field starts to throw shade, of 255
-const CLA = 84; // and the light a cloud takes at most, Q8
 const DP1 = 1193046, DP2 = 1961172; // the tide's two swings, a turn in 3600 and in 2190 ticks
 const P1OPEN = 644245094, P2OPEN = 343597384; // where they stand when the panel opens: 0.15 and 0.08 of a turn
 
@@ -83,7 +81,13 @@ const A_JIT = [120, 100, 80]; // and up to this many more
 const A_ERODE = [6, 12, 24]; // how hard the sheet scours
 const A_SURF = [1280, 3584, 6656]; // how far out the waves break, Q8 rows
 const A_BEACH = [0, 36, 120]; // how damp the sand stays however long the sun has had it, of 255
-const A_TIDE = [60, 400, 900]; // how far the tide swings either side of its middle, Q8 of height
+const A_TIDE = [100, 400, 900]; // how far the tide swings either side of its middle, Q8 of height
+// the wind
+const A_CLT = [330, 140, 60]; // where the cloud field starts to throw shade, of 255
+const A_CLA = [84, 84, 120]; // and the light a cloud takes at most, Q8
+const A_CDX = [1, 3, 10], A_CDY = [0, 1, 3]; // how far the clouds go a tick, Q8 LEDs along the beach and up it
+const A_WCAP = [-40, -40, 80]; // how many of the swell's crests break white, of 255, none below 0
+const A_RIPW = [0, 72, 220]; // how deep the ripples it lays in dry sand are, Q8
 
 // sine, Q14, 1024 steps a turn: Bhaskara I's approximation, in integers
 const SIN = new Int32Array(1024);
@@ -134,13 +138,13 @@ for (let i = 0; i < 256; i++) SW[i] = i < 90 ? (256 * SIN[tdiv(i * 256, 90)]) >>
 const WI = new Int32Array(64), WR = new Int32Array(64), WG = new Int32Array(64), WB = new Int32Array(64);
 for (let i = 0; i < 64; i++) {
   const d = i * 32;
-  let a = 70 + (d >> 1);
+  let a = 110 + (d >> 1);
   if (a > 256) a = 256;
   WI[i] = 256 - a;
   if (d < 512) {
-    WR[i] = (46 + tdiv((16 - 46) * d, 512)) * a;
-    WG[i] = (150 + tdiv((84 - 150) * d, 512)) * a;
-    WB[i] = (150 + tdiv((118 - 150) * d, 512)) * a;
+    WR[i] = (30 + tdiv((16 - 30) * d, 512)) * a;
+    WG[i] = (118 + tdiv((84 - 118) * d, 512)) * a;
+    WB[i] = (128 + tdiv((118 - 128) * d, 512)) * a;
   } else {
     const e = d > 1536 ? 1024 : d - 512;
     WR[i] = (16 + tdiv((8 - 16) * e, 1024)) * a;
@@ -211,6 +215,11 @@ function newState() {
     sph: 0, // the swell's phase, Q10 of 1024 a wavelength
     tl: TL0, // the water's level, Q8 of height
     tlp: TL0, // and as it was 32 ticks ago
+    // the ripples the wind leaves in dry sand, -127..127; the row the light on the sand is next lit
+    // again from after the wind knob turns, and the knob as it was
+    RP: new Int8Array(N),
+    rr: H,
+    pk4: 0,
     ys8: 44 << 8, // the shoreline, Q8 rows
     // the swash this tick, per column: its front, Q8 rows, -1 none; its sheet's depth; going up
     FR8: new Int32Array(W),
@@ -253,6 +262,8 @@ function newState() {
     sy1: -1,
     // where the cloud field stands, Q8 LEDs, drifting
     cox: 0,
+    clt: 140, // where the clouds throw shade, and how much
+    cla: 84,
     coy: 0,
     // where the sand changed: the slide looks again between columns MA and MB of each row (OA and OB
     // once it has looked there one tick, NA and NB for the next tick), the frame lights it again
@@ -289,7 +300,7 @@ function rnd(s) {
 const rndi = (s, k) => ((rnd(s) >>> 16) * k) >>> 16;
 
 function tideLevel(s) {
-  const amp = at3(A_TIDE, s.k4);
+  const amp = at3(A_TIDE, s.k3);
   const inner = (159 * SIN[s.p1 >>> 22] + 97 * SIN[s.p2 >>> 22]) >> 8;
   s.tl = TL0 + ((amp * inner) >> 14);
   s.ys8 = 10240 + tdiv(s.tl * 256, 22);
@@ -525,7 +536,7 @@ function castleVol(s, i) {
 // somewhere on the dry sand the next high tide will reach, clear of the other castle
 function site(s, n) {
   const rm = moatR(n);
-  const amp = at3(A_TIDE, s.k4);
+  const amp = at3(A_TIDE, s.k3);
   const lo = 40 + tdiv(s.tl + 120, 22) + rm + 1;
   let hi = 40 + tdiv(TL0 + amp + 300, 22) + rm;
   if (hi > H - 3 - rm) hi = H - 3 - rm;
@@ -871,7 +882,7 @@ function dry(s) {
       const h = b + E[o];
       const w0 = WT[o];
       let w = w0;
-      if (h < s.tl) w = 255;
+      if (h < s.tl || b + 44 < s.tl) w = 255;
       else if (!s.CV[o]) {
         const dh = h - s.tl;
         let fl = 230 - (dh >> 1);
@@ -941,6 +952,21 @@ function rebox(s) {
   for (let y = y0; y <= y1; y++) look(s, y, x0, x1);
 }
 
+// the ripples the wind leaves in dry sand: crests across the beach about five LEDs apart, square to
+// the wind along it, wandering a little, the cloud field's noise at eight-LED cells bending them
+function ripples(s) {
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const gx = (x >> 3) + 11, gy = (y >> 3) + 7, fx = SS[(x & 7) << 5], fy = SS[(y & 7) << 5];
+      const r0 = (gy & 31) << 5, r1 = ((gy + 1) & 31) << 5, c0 = gx & 31, c1 = (gx + 1) & 31;
+      const u0 = CLD[r0 | c0] + (((CLD[r0 | c1] - CLD[r0 | c0]) * fx) >> 8);
+      const u1 = CLD[r1 | c0] + (((CLD[r1 | c1] - CLD[r1 | c0]) * fx) >> 8);
+      const m = u0 + (((u1 - u0) * fy) >> 8);
+      const v = SIN[(x * 197 + y * 40 + (m - 128) * 6) & 1023] >> 7;
+      s.RP[y * W + x] = v > 127 ? 127 : v;
+    }
+}
+
 function tick(s) {
   s.t++;
   s.p1 = (s.p1 + DP1) >>> 0;
@@ -955,11 +981,17 @@ function tick(s) {
   foam(s);
   if ((s.t & 15) === 0) rebox(s);
   builder(s);
-  // the clouds drift up the beach and along it; four rows a tick are lit again under them
-  s.cox = (s.cox + 3) & 131071;
-  s.coy = (s.coy + 1) & 131071;
+  // the clouds drift up the beach and along it as fast as the wind drives them; four rows a tick
+  // are lit again under them
+  s.cox = (s.cox + at3(A_CDX, s.k4)) & 131071;
+  s.coy = (s.coy + at3(A_CDY, s.k4)) & 131071;
   const r0 = (s.t * 4) & 127;
   s.DC[r0] = s.DC[r0 + 1] = s.DC[r0 + 2] = s.DC[r0 + 3] = 1;
+  // a knob that changes the light on the sand has all of it lit again, eight rows a tick
+  if (s.rr < H) {
+    relit(s, s.rr, s.rr + 7, 0, W - 1);
+    s.rr += 8;
+  }
 }
 
 // the newest castle that stands, put up again at once with the towers the knob asks for
@@ -985,6 +1017,8 @@ export function update(dt, input, params) {
   s.k2 = cl(kv[1], 0, 1024);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
+  s.clt = at3(A_CLT, s.k4);
+  s.cla = at3(A_CLA, s.k4);
   let ci = (s.k2 + 128) >> 8;
   ci = ci < 0 ? 0 : ci > 4 ? 4 : ci;
   if (!s.init) {
@@ -1005,6 +1039,8 @@ export function update(dt, input, params) {
     s.coy = (cv0 >>> 15) & 131071;
     tideLevel(s);
     s.tlp = s.tl;
+    s.pk4 = s.k4;
+    ripples(s);
     const bf = at3(A_BEACH, s.k1);
     for (let o = 0; o < N; o++) s.WT[o] = BASE[o >> 6] < s.tl ? 255 : bf;
     // two castles stand when the beach starts: one just above the middle of the tide, where the
@@ -1025,6 +1061,10 @@ export function update(dt, input, params) {
     s.nb = 1 + ci;
     rebuild(s);
   }
+  if (s.k4 !== s.pk4) {
+    s.pk4 = s.k4;
+    s.rr = 0;
+  }
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   s.acc += us;
@@ -1039,9 +1079,9 @@ const CRW = new Int32Array(NWV * W), CMN = new Int32Array(NWV), CMX = new Int32A
 const BRK = new Int32Array(NWV), CON_ = new Int32Array(NWV);
 // the swell's lines bend a little along the shore
 const PHX = new Int32Array(W);
-// the light the clouds leave along a row, every fourth LED
 // (the least and the most castle sand shadeRun() has passed over)
 let RLO = 0, RHI = 0;
+// the light the clouds leave along a row, every fourth LED
 const CLR = new Int32Array(17);
 function clouds(s, y, i0, i1) {
   const py = (y << 8) + s.coy;
@@ -1052,7 +1092,7 @@ function clouds(s, y, i0, i1) {
     const u0 = CLD[gy | gx] + (((CLD[gy | gx1] - CLD[gy | gx]) * fx) >> 8);
     const u1 = CLD[gy1 | gx] + (((CLD[gy1 | gx1] - CLD[gy1 | gx]) * fx) >> 8);
     const cv = u0 + (((u1 - u0) * fy) >> 8);
-    CLR[i] = cv <= CLT ? 256 : cv >= CLT + 48 ? 256 - CLA : 256 - tdiv((cv - CLT) * CLA, 48);
+    CLR[i] = cv <= s.clt ? 256 : cv >= s.clt + 48 ? 256 - s.cla : 256 - tdiv((cv - s.clt) * s.cla, 48);
   }
 }
 
@@ -1085,6 +1125,7 @@ export function draw(display, params) {
   const ck = 30 + ((at3(A_RUN, s.k3) * 3) >> 9); // how much a crest lifts the water
   const surf = at3(A_SURF, s.k3);
   const sa = 8 + (at3(A_RUN, s.k3) >> 9); // the swell's height
+  const rpa = at3(A_RIPW, s.k4), wc = at3(A_WCAP, s.k4), wcap = wc < 0 ? 0 : wc, RP = s.RP; // the wind's ripples in dry sand, and its whitecaps
   // where the swell and the crests are between two ticks
   const fr = tdiv(s.acc * 256, TICK);
   const sph = ((s.sph + ((SPH * fr) >> 8)) & 1048575) >> 10;
@@ -1130,6 +1171,13 @@ export function draw(display, params) {
         const hl = x > 0 ? b + E[o - 1] : h, hr = x < W - 1 ? b + E[o + 1] : h;
         const hu = y > 0 ? BASE[y - 1] + E[o - W] : h - 22, hd = y < H - 1 ? BASE[y + 1] + E[o + W] : h + 22;
         let qx = (hr - hl) >> 6, qy = (hd - hu) >> 6;
+        const w = WT[o];
+        // the wind's ripples, in sand as dry as it gets
+        if (rpa && w < 128 && e <= 24 && e >= -24) {
+          const ra = (rpa * (128 - w)) >> 7;
+          qx += (ra * ((x < W - 1 ? RP[o + 1] : RP[o]) - (x > 0 ? RP[o - 1] : RP[o])) + 8192) >> 14;
+          qy += (ra * ((y < H - 1 ? RP[o + W] : RP[o]) - (y > 0 ? RP[o - W] : RP[o])) + 8192) >> 14;
+        }
         qx = qx < -31 ? -31 : qx > 31 ? 31 : qx;
         qy = qy < -31 ? -31 : qy > 31 ? 31 : qy;
         const lit = LAM[(qy + 31) * 63 + qx + 31];
@@ -1142,9 +1190,10 @@ export function draw(display, params) {
         }
         const ds = sh - h;
         const shade = ds <= 0 ? 256 : ds >= 96 ? SHD : 256 - tdiv((256 - SHD) * ds, 96);
-        const w = WT[o];
         const g = GR[((y & 31) << 5) | (x & 31)];
-        const r = ((SR[w] + g) * lit) >> 8, gg = ((SG[w] + g) * lit) >> 8, bb = ((SB[w] + g) * lit) >> 8;
+        // soaked sand is glazed where the air reaches it, and under the water only wet
+        const wc = w > 224 && (h < tl || b + 44 < tl) ? 224 : w;
+        const r = ((SR[wc] + g) * lit) >> 8, gg = ((SG[wc] + g) * lit) >> 8, bb = ((SB[wc] + g) * lit) >> 8;
         SC[o * 3] = r > 255 ? 255 : r;
         SC[o * 3 + 1] = gg > 255 ? 255 : gg;
         SC[o * 3 + 2] = bb > 255 ? 255 : bb;
@@ -1194,9 +1243,37 @@ export function draw(display, params) {
       const ia = WI[wi], wr = WR[wi], wg = WG[wi], wb = WB[wi];
       let am = sa - (dd >> 6);
       if (am < 3) am = 3;
-      for (let x = 0; x < W; x++) {
+      // past where the sun glitters, with no crest or whitecap in the row, the swell and the clouds
+      // alone
+      let xs = W;
+      if (!cm && !wcap) {
+        xs = gl0 <= 0 ? 0 : tdiv(gl0 + 4, 5);
+        if (xs > W) xs = W;
+        for (let x = xs; x < W; x++) {
+          const o = y * W + x;
+          let r = wr >> 8, gg = wg >> 8, bb = wb >> 8;
+          if (ia) {
+            r = (SC[o * 3] * ia + wr) >> 8;
+            gg = (SC[o * 3 + 1] * ia + wg) >> 8;
+            bb = (SC[o * 3 + 2] * ia + wb) >> 8;
+          }
+          const k0 = (SIN[(phy + PHX[x]) & 1023] * am) >> 14;
+          r += k0;
+          gg += k0;
+          bb += k0;
+          const sd = SH[o];
+          if (sd) {
+            const shade = 256 - sd;
+            r = (r * shade) >> 8;
+            gg = (gg * shade) >> 8;
+            bb = (bb * shade) >> 8;
+          }
+          display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, gg > 255 ? 255 : gg < 0 ? 0 : gg, bb > 255 ? 255 : bb < 0 ? 0 : bb);
+        }
+      }
+      for (let x = 0; x < xs; x++) {
         const o = y * W + x;
-        // the sand shows through until the water is about 17 rows deep
+        // the sand shows through until the water is about 13 rows deep
         let r = wr >> 8, gg = wg >> 8, bb = wb >> 8;
         if (ia) {
           r = (SC[o * 3] * ia + wr) >> 8;
@@ -1208,13 +1285,17 @@ export function draw(display, params) {
         r += k0;
         gg += k0;
         bb += k0;
+        if (wcap && SIN[ph] > 12000 && NZ[(((y + 13) & 31) << 5) | ((x + 7) & 31)] < wcap) {
+          r += ((FOAM[0] - r) * 3) >> 2;
+          gg += ((FOAM[1] - gg) * 3) >> 2;
+          bb += ((FOAM[2] - bb) * 3) >> 2;
+        }
         const gl = gl0 - x * 5;
         const sd = SH[o];
-        if (gl > 0) {
-          const gm = (sd === 0) & (SIN[(ph + 256) & 1023] > 11000) & (NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl);
-          r += gm * 70;
-          gg += gm * 66;
-          bb += gm * 50;
+        if (gl > 0 && !sd && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl) {
+          r += 70;
+          gg += 66;
+          bb += 50;
         }
         let fo = 0;
         if (cm)
@@ -1293,12 +1374,16 @@ export function draw(display, params) {
           r += k0;
           gg += k0;
           bb += k0;
+          if (wcap && SIN[ph] > 12000 && NZ[(((y + 13) & 31) << 5) | ((x + 7) & 31)] < wcap) {
+            r += ((FOAM[0] - r) * 3) >> 2;
+            gg += ((FOAM[1] - gg) * 3) >> 2;
+            bb += ((FOAM[2] - bb) * 3) >> 2;
+          }
           const gl = gl0 - x * 5;
-          if (gl > 0) {
-            const gm = (sd === 0) & (SIN[(ph + 256) & 1023] > 11000) & (NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl);
-            r += gm * 70;
-            gg += gm * 66;
-            bb += gm * 50;
+          if (gl > 0 && !sd && SIN[(ph + 256) & 1023] > 11000 && NZ[((y & 31) << 5) | (((x + (sph >> 5)) >> 2) & 31)] < gl) {
+            r += 70;
+            gg += 66;
+            bb += 50;
           }
           // a crest coming in lifts the water ahead of it and breaks white behind it near the shore
           if (cm)
