@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Desire Lines
+// Author:  patternflow-lab
+// Lineage: Dirk Helbing, Joachim Keltsch and Péter Molnár, Modelling the evolution of human trail systems, Nature 388 (1997); original, pattern round 611
+// Twin:    incoming/pattern-study/patterns/desire-lines.js (the JavaScript is the source of truth)
+//
+// The device's copy of Desire Lines, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integer. setup() lays the carpet of leaves once and
+// takes 80 KB from the heap there: the carpet's three colours, the wear, its
+// smoothed copy, the new leaves and the frame's three colours. Every fourth
+// tick the leaves fall on the 32 by 64 cells of the wear's grid; every eighth
+// the wear is smoothed, seven cells each way. A tick steers up to 28 walkers,
+// each with two integer square roots, and each step treads on four cells. The
+// first update() walks the lawn for 6000 ticks before the panel opens, a
+// fraction of a second once. A frame reads the three fields between the
+// grid's cells for every LED, then paints the hedge and the walkers. No libm
+// call runs after setup().
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace DesireLines {
+const char* NAME = "Desire Lines";
+const char* const KNOB_LABELS[4] = {"Habit", "Gates", "Leaffall", "Rush"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = 64, H = 128;
+constexpr int32_t GW = 32, GH = 64, NG = GW * GH;  // the wear's grid: one cell for every 2 by 2 LEDs
+constexpr int32_t TICK = 16667;                    // 60 ticks a second
+constexpr int32_t ND = 7;                          // gate slots
+constexpr int32_t NW = 28;                         // walker slots
+constexpr int32_t PER = 320;   // the hedge's length that can hold a gate, px: each side less 8 px at each corner
+constexpr int32_t MOVE = 2400;  // ticks between one gate locked and another opened
+
+constexpr int32_t A_HABIT[3] = {1920, 7680, 30720};  // Q8 of the pull of trodden ground: 7.5, 30, 120
+constexpr int32_t A_FALL[3] = {48, 184, 736};         // Q16 of the wear the leaves cover in four ticks
+constexpr int32_t A_RUSH[3] = {0, 51, 141};           // Q8 of the trips that go through the busy gate
+
+constexpr int32_t PAL[6][3] = {{122, 60, 26}, {138, 54, 28}, {148, 92, 34}, {100, 50, 24}, {140, 46, 30}, {156, 116, 42}};
+constexpr int32_t COAT[5][3] = {{44, 66, 168}, {22, 128, 128}, {214, 204, 176}, {168, 28, 52}, {52, 52, 64}};
+constexpr int32_t GOLD[3] = {236, 172, 36};
+constexpr int32_t EARTH[3] = {40, 31, 27};
+constexpr int32_t HEDGE[3] = {18, 46, 24};
+
+static int32_t IX[W], WX[W], IY[H], WY[H];
+static uint8_t* LR = nullptr;  // W * H, the carpet
+static uint8_t* LG = nullptr;
+static uint8_t* LB = nullptr;
+static int32_t* G = nullptr;   // NG, wear, Q16: 0 a full carpet of leaves, 65535 bare earth
+static int32_t* V = nullptr;   // NG, the wear smoothed, as a walker feels it
+static int32_t* F = nullptr;   // NG, how much of the cover is new leaves, Q16
+static int32_t* TB = nullptr;  // NG
+static uint8_t* FR = nullptr;  // W * H, the frame
+static uint8_t* FG = nullptr;
+static uint8_t* FB = nullptr;
+static bool tablesBuilt = false;
+
+// the lawn
+static int32_t init = 0, accu = 0, t = 0, mv = MOVE;
+static uint32_t rs = 1;
+static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
+static int32_t nd = 5;
+static int32_t U[ND], DX[ND], DY[ND];
+static int32_t X[NW], Y[NW], D[NW], S[NW], C[NW], ON[NW];
+
+float habitK = 0.0f, gatesK = 2.0f, leaffallK = 0.0f, rushK = 0.06f;  // where the Lab opens them
+
+// floor(sqrt(n)) for n under 2^31, bit by bit
+static inline int32_t isqrt(uint32_t v) {
+  uint32_t r = 0, b = 1u << 30;
+  while (b > v) b >>= 2;
+  while (b) {
+    if (v >= r + b) {
+      v -= r + b;
+      r = (r >> 1) + b;
+    } else
+      r >>= 1;
+    b >>= 2;
+  }
+  return (int32_t)r;
+}
+
+// a knob between three anchors at -1, 0 and 1 (v is Q8, -256..256)
+static inline int32_t at3(const int32_t* T, int32_t v) {
+  return v < 0 ? T[0] + ((T[1] - T[0]) * (v + 256)) / 256 : T[1] + ((T[2] - T[1]) * v) / 256;
+}
+
+static inline uint8_t c8(int32_t v) { return (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v); }
+
+// a fixed generator for the leaves on the ground, the same as the JavaScript's
+static uint32_t trs = 0x9e3779b9u;
+static inline uint32_t trnd() {
+  uint32_t x = trs;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  trs = x;
+  return trs;
+}
+
+static void tables() {
+  if (tablesBuilt) return;
+  if (!LR) LR = (uint8_t*)PFMem::alloc(W * H);
+  if (!LG) LG = (uint8_t*)PFMem::alloc(W * H);
+  if (!LB) LB = (uint8_t*)PFMem::alloc(W * H);
+  if (!G) G = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
+  if (!V) V = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
+  if (!F) F = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
+  if (!TB) TB = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
+  if (!FR) FR = (uint8_t*)PFMem::alloc(W * H);
+  if (!FG) FG = (uint8_t*)PFMem::alloc(W * H);
+  if (!FB) FB = (uint8_t*)PFMem::alloc(W * H);
+  if (!LR || !LG || !LB || !G || !V || !F || !TB || !FR || !FG || !FB) return;
+  tablesBuilt = true;
+  for (int32_t o = 0; o < NG; o++) {
+    G[o] = 0;
+    V[o] = 0;
+    F[o] = 0;
+    TB[o] = 0;
+  }
+  // the carpet: old leaves, each a small ellipse in a colour of its own, laid one over another
+  trs = 0x9e3779b9u;
+  for (int32_t o = 0; o < W * H; o++) {
+    const int32_t v = 52 + (int32_t)(trnd() % 12);
+    LR[o] = (uint8_t)(v + 22);
+    LG[o] = (uint8_t)(v >> 1);
+    LB[o] = (uint8_t)(v >> 2);
+  }
+  for (int32_t k = 0; k < 1100; k++) {
+    const int32_t cx = (int32_t)(trnd() % W), cy = (int32_t)(trnd() % H);
+    const int32_t* c = PAL[trnd() % 6];
+    const int32_t rx = 1 + (int32_t)(trnd() % 2), ry = 1 + (int32_t)(trnd() % 3);
+    const int32_t sh = 200 + (int32_t)(trnd() % 56);
+    const int32_t rr = rx * rx * ry * ry + ((rx * ry) >> 1);
+    for (int32_t dy = -ry; dy <= ry; dy++)
+      for (int32_t dx = -rx; dx <= rx; dx++) {
+        const int32_t q = dx * dx * ry * ry + dy * dy * rx * rx;
+        if (q > rr) continue;
+        const int32_t x = cx + dx, y = cy + dy;
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        // the leaf's rim a little darker than its middle
+        const int32_t s = q * 4 > rr * 3 ? (sh * 220) >> 8 : sh;
+        const int32_t o = y * W + x;
+        LR[o] = (uint8_t)((c[0] * s) >> 8);
+        LG[o] = (uint8_t)((c[1] * s) >> 8);
+        LB[o] = (uint8_t)((c[2] * s) >> 8);
+      }
+  }
+  // where an LED sits between the grid's cells, per axis: the lower cell and the upper one's weight, Q8
+  for (int32_t x = 0; x < W; x++) {
+    int32_t c = x * 128 - 64;  // the LED's middle in cells, Q8
+    if (c < 0) c = 0;
+    int32_t i = c >> 8;
+    if (i > GW - 2) i = GW - 2;
+    IX[x] = i;
+    WX[x] = c - (i << 8) > 256 ? 256 : c - (i << 8);
+  }
+  for (int32_t y = 0; y < H; y++) {
+    int32_t c = y * 128 - 64;
+    if (c < 0) c = 0;
+    int32_t i = c >> 8;
+    if (i > GH - 2) i = GH - 2;
+    IY[y] = i;
+    WY[y] = c - (i << 8) > 256 ? 256 : c - (i << 8);
+  }
+}
+
+static inline uint32_t rnd32() { return esp_random(); }
+static inline uint32_t rnd() {
+  uint32_t x = rs;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  rs = x;
+  return rs;
+}
+static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint32_t)k) >> 16); }
+
+void setup() { tables(); }
+
+// a gate's place along the hedge, px, to the point inside the gap where walkers come and go, Q8
+static void gatePoint(int32_t d) {
+  const int32_t u = U[d];
+  int32_t x, y;
+  if (u < 48) {
+    x = 8 + u;
+    y = 1;
+  } else if (u < 160) {
+    x = 62;
+    y = 8 + u - 48;
+  } else if (u < 208) {
+    x = 55 - (u - 160);
+    y = 126;
+  } else {
+    x = 1;
+    y = 119 - (u - 208);
+  }
+  DX[d] = (x << 8) + 128;
+  DY[d] = (y << 8) + 128;
+}
+
+// the distance between two places along the hedge, the short way round
+static inline int32_t hedgeGap(int32_t a, int32_t b) {
+  int32_t d = a - b;
+  if (d < 0) d = -d;
+  return d > PER - d ? PER - d : d;
+}
+
+// a new place for gate d, the best of a few tries at keeping clear of the gates already there
+static void placeGate(int32_t d, int32_t upto) {
+  int32_t best = 0, bu = 0;
+  for (int32_t tr = 0; tr < 12; tr++) {
+    const int32_t u = rndi(PER);
+    int32_t m = PER;
+    for (int32_t e = 0; e < upto; e++) {
+      if (e == d) continue;
+      const int32_t g = hedgeGap(u, U[e]);
+      if (g < m) m = g;
+    }
+    if (m > best) {
+      best = m;
+      bu = u;
+    }
+  }
+  U[d] = bu;
+  gatePoint(d);
+}
+
+static int32_t pickGate(int32_t no) {
+  const int32_t rush = at3(A_RUSH, k4);
+  for (int32_t tr = 0; tr < 16; tr++) {
+    const int32_t d = rndi(256) < rush ? 0 : rndi(nd);
+    if (d != no) return d;
+  }
+  return no == 0 ? 1 : 0;
+}
+
+static void spawn(int32_t i) {
+  const int32_t a = pickGate(-1);
+  D[i] = pickGate(a);
+  X[i] = DX[a];
+  Y[i] = DY[a];
+  S[i] = 108 + rndi(32);
+  C[i] = rndi(5);
+  ON[i] = 1;
+}
+
+// the wear smoothed over a few cells, (1 2 3 4 3 2 1) / 16 each way, as a walker feels it ahead
+static void smooth() {
+  for (int32_t y = 0; y < GH; y++) {
+    const int32_t r = y * GW;
+    for (int32_t x = 0; x < GW; x++) {
+      int32_t a = 0;
+      for (int32_t d = -3; d <= 3; d++) {
+        int32_t xx = x + d;
+        xx = xx < 0 ? 0 : xx > GW - 1 ? GW - 1 : xx;
+        a += G[r + xx] * (4 - (d < 0 ? -d : d));
+      }
+      TB[r + x] = a >> 4;
+    }
+  }
+  for (int32_t y = 0; y < GH; y++)
+    for (int32_t x = 0; x < GW; x++) {
+      int32_t a = 0;
+      for (int32_t d = -3; d <= 3; d++) {
+        int32_t yy = y + d;
+        yy = yy < 0 ? 0 : yy > GH - 1 ? GH - 1 : yy;
+        a += TB[yy * GW + x] * (4 - (d < 0 ? -d : d));
+      }
+      V[y * GW + x] = a >> 4;
+    }
+}
+
+// one foot's worth of leaves kicked off the ground at Q8 (x, y), shared over the four cells round it
+static void tread(int32_t x, int32_t y) {
+  const int32_t cx = (x >> 1) - 128, cy = (y >> 1) - 128;
+  const int32_t x0 = cx >> 8, y0 = cy >> 8, fx = cx & 255, fy = cy & 255;
+  for (int32_t k = 0; k < 4; k++) {
+    const int32_t gx = x0 + (k & 1), gy = y0 + (k >> 1);
+    if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) continue;
+    const int32_t wx = (k & 1) ? fx : 256 - fx, wy = (k >> 1) ? fy : 256 - fy;
+    const int32_t w = (wx * wy) >> 8;  // Q8 share
+    const int32_t o = gy * GW + gx;
+    const int32_t g = G[o];
+    G[o] = g + (((((65535 - g) * 3) >> 8) * w) >> 8);
+  }
+}
+
+static void tick() {
+  t++;
+  // a gate locked and another opened
+  mv--;
+  if (mv <= 0) {
+    mv = MOVE - 300 + rndi(600);
+    const int32_t d = rndi(nd);
+    placeGate(d, nd);
+  }
+  // leaves fall: the wear is covered at a steady rate, the new cover is new leaves, and new leaves brown
+  if ((t & 3) == 0) {
+    const int32_t fall = at3(A_FALL, k3);
+    for (int32_t o = 0; o < NG; o++) {
+      const int32_t g = G[o];
+      if (g > 0) {
+        const int32_t c = (g * fall + 65535) >> 16;
+        const int32_t ng = g > c ? g - c : 0;
+        G[o] = ng;
+        const int32_t f = F[o] + (g - ng);
+        F[o] = f > 65535 ? 65535 : f;
+      }
+      const int32_t f = F[o];
+      if (f > 0) F[o] = f - ((f * 160 + 65535) >> 16);
+    }
+  }
+  if ((t & 7) == 0) smooth();
+  const int32_t habit = at3(A_HABIT, k1);
+  const int32_t nw = 4 * nd;
+  for (int32_t i = 0; i < NW; i++) {
+    if (i >= nw) {
+      ON[i] = 0;
+      continue;
+    }
+    if (!ON[i] || D[i] >= nd) spawn(i);
+    const int32_t d = D[i];
+    int32_t dx = DX[d] - X[i], dy = DY[d] - Y[i];
+    const int32_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    if (ax < 384 && ay < 384) {
+      spawn(i);
+      continue;
+    }
+    // the straight way to its gate, Q14
+    const int32_t sh = (ax > 16383 || ay > 16383) ? 4 : 0;
+    dx >>= sh;
+    dy >>= sh;
+    int32_t dl = isqrt((uint32_t)(dx * dx + dy * dy));
+    if (dl == 0) dl = 1;
+    const int32_t ex = (dx * 16384) / dl, ey = (dy * 16384) / dl;
+    // the slope of the trodden ground six LEDs ahead, across that way
+    int32_t gx = (X[i] + (ex * 6) / 64) >> 9, gy = (Y[i] + (ey * 6) / 64) >> 9;
+    gx = gx < 1 ? 1 : gx > GW - 2 ? GW - 2 : gx;
+    gy = gy < 1 ? 1 : gy > GH - 2 ? GH - 2 : gy;
+    const int32_t o = gy * GW + gx;
+    int32_t vx = (V[o + 1] - V[o - 1]) >> 1, vy = (V[o + GW] - V[o - GW]) >> 1;
+    const int32_t al = (vx * ex + vy * ey) >> 14;
+    vx -= (al * ex) >> 14;
+    vy -= (al * ey) >> 14;
+    int32_t ux = ex + ((habit * vx) >> 10), uy = ey + ((habit * vy) >> 10);
+    // keep the sum small enough to square
+    int32_t m = ux < 0 ? -ux : ux;
+    const int32_t my = uy < 0 ? -uy : uy;
+    if (my > m) m = my;
+    while (m > 32767) {
+      ux >>= 1;
+      uy >>= 1;
+      m >>= 1;
+    }
+    int32_t ul = isqrt((uint32_t)(ux * ux + uy * uy));
+    if (ul == 0) ul = 1;
+    X[i] += (ux * S[i]) / ul;
+    Y[i] += (uy * S[i]) / ul;
+    tread(X[i], Y[i]);
+  }
+}
+
+static int32_t knob256(float v, int32_t lo, int32_t hi) {
+  const int32_t k = PFMath::ifloor(v * 256.0f);
+  return k < lo ? lo : k > hi ? hi : k;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &habitK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &gatesK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &leaffallK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &rushK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!tablesBuilt) return;
+  k1 = knob256(habitK, -256, 256);
+  k2 = knob256(gatesK, 0, 1024);
+  k3 = knob256(leaffallK, -256, 256);
+  k4 = knob256(rushK, -256, 256);
+  int32_t ci = (k2 + 128) >> 8;
+  ci = ci < 0 ? 0 : ci > 4 ? 4 : ci;
+  nd = 3 + ci;
+  if (!init) {
+    init = 1;
+    rs = rnd32() | 1u;
+    rs ^= rnd32() & 0xffff0000u;
+    if (rs == 0) rs = 1;
+    for (int32_t d = 0; d < ND; d++) placeGate(d, d);
+    // people have been crossing the lawn a while when the panel opens
+    for (int32_t i = 0; i < 6000; i++) tick();
+  }
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  accu += us;
+  while (accu >= TICK) {
+    accu -= TICK;
+    tick();
+  }
+}
+
+// a field on the grid at LED (x, y)
+static inline int32_t lerp(const int32_t* A, int32_t x, int32_t y) {
+  const int32_t i = IY[y] * GW + IX[x], wx = WX[x], wy = WY[y];
+  const int32_t a = A[i] + (((A[i + 1] - A[i]) * wx) >> 8);
+  const int32_t b = A[i + GW] + (((A[i + GW + 1] - A[i + GW]) * wx) >> 8);
+  return a + (((b - a) * wy) >> 8);
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!init) {
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+    PFCanvas::present();
+    return;
+  }
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t o = y * W + x;
+      const int32_t g = lerp(G, x, y), v = lerp(V, x, y), f = lerp(F, x, y);
+      int32_t r = LR[o], gg = LG[o], b = LB[o];
+      // new leaves, yellow, over the old
+      const int32_t fq = f >> 9;
+      r += ((GOLD[0] - r) * fq) >> 8;
+      gg += ((GOLD[1] - gg) * fq) >> 8;
+      b += ((GOLD[2] - b) * fq) >> 8;
+      // leaves kicked aside heap up along a path's edges
+      int32_t h = v * 2 - g;
+      h = h < 0 ? 0 : h > 65535 ? 65535 : h;
+      const int32_t lift = 256 + (h >> 10);
+      r = (r * lift) >> 8;
+      gg = (gg * lift) >> 8;
+      b = (b * lift) >> 8;
+      // bare earth where the leaves are gone
+      int32_t e = (g * 9) >> 10;
+      e = e > 255 ? 255 : e;
+      r += ((EARTH[0] - r) * e) >> 8;
+      gg += ((EARTH[1] - gg) * e) >> 8;
+      b += ((EARTH[2] - b) * e) >> 8;
+      FR[o] = c8(r);
+      FG[o] = c8(gg);
+      FB[o] = c8(b);
+    }
+  // the hedge, with a gap at each gate
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++) {
+      if (x > 1 && x < W - 2 && y > 1 && y < H - 2) continue;
+      int32_t u = -1;
+      if (y <= 1 && x >= 8 && x < 56)
+        u = x - 8;
+      else if (x >= W - 2 && y >= 8 && y < 120)
+        u = 48 + y - 8;
+      else if (y >= H - 2 && x >= 8 && x < 56)
+        u = 160 + 55 - x;
+      else if (x <= 1 && y >= 8 && y < 120)
+        u = 208 + 119 - y;
+      int32_t gap = 0;
+      if (u >= 0)
+        for (int32_t d = 0; d < nd; d++)
+          if (hedgeGap(u, U[d]) <= 3) gap = 1;
+      if (gap) continue;
+      const int32_t o = y * W + x;
+      const int32_t tt = (LR[o] * 3) >> 5;
+      FR[o] = c8(HEDGE[0] + (tt >> 1));
+      FG[o] = c8(HEDGE[1] + tt);
+      FB[o] = c8(HEDGE[2] + (tt >> 1));
+    }
+  // the walkers, each with its shadow down and to the right
+  const int32_t nw = 4 * nd;
+  for (int32_t i = 0; i < nw; i++) {
+    if (!ON[i]) continue;
+    const int32_t x0 = (X[i] - 256) >> 8, y0 = (Y[i] - 256) >> 8;
+    for (int32_t k = 0; k < 4; k++) {
+      const int32_t x = x0 + 1 + (k & 1), y = y0 + 1 + (k >> 1);
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      const int32_t o = y * W + x;
+      FR[o] = (uint8_t)((FR[o] * 120) >> 8);
+      FG[o] = (uint8_t)((FG[o] * 120) >> 8);
+      FB[o] = (uint8_t)((FB[o] * 120) >> 8);
+    }
+    const int32_t* c = COAT[C[i]];
+    for (int32_t k = 0; k < 4; k++) {
+      const int32_t x = x0 + (k & 1), y = y0 + (k >> 1);
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      const int32_t o = y * W + x;
+      FR[o] = (uint8_t)c[0];
+      FG[o] = (uint8_t)c[1];
+      FB[o] = (uint8_t)c[2];
+    }
+  }
+  for (int32_t o = 0; o < W * H; o++) PFCanvas::setPixel(o & 63, o >> 6, FR[o], FG[o], FB[o]);
+  PFCanvas::present();
+}
+
+}  // namespace DesireLines
