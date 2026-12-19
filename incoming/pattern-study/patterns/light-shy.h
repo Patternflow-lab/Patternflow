@@ -432,8 +432,8 @@ static void tick() {
   }
   for (int32_t f = 0; f < NFM; f++) {
     // each gap's light wanders over the leaf, turning back at its edges
-    FVX[f] += rndi(2675) - 1337 - (FVX[f] >> 10);
-    FVY[f] += rndi(2675) - 1337 - (FVY[f] >> 10);
+    FVX[f] += rndi(4281) - 2140 - (FVX[f] >> 10);
+    FVY[f] += rndi(4281) - 2140 - (FVY[f] >> 10);
     FSX[f] += FVX[f];
     FSY[f] += FVY[f];
     FTX[f] += FSX[f] >> 16;

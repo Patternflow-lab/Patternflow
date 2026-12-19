@@ -395,8 +395,8 @@ function tick(s) {
   }
   for (let f = 0; f < NFM; f++) {
     // each gap's light wanders over the leaf, turning back at its edges
-    s.FVX[f] += rndi(s, 2675) - 1337 - (s.FVX[f] >> 10);
-    s.FVY[f] += rndi(s, 2675) - 1337 - (s.FVY[f] >> 10);
+    s.FVX[f] += rndi(s, 4281) - 2140 - (s.FVX[f] >> 10);
+    s.FVY[f] += rndi(s, 4281) - 2140 - (s.FVY[f] >> 10);
     s.FSX[f] += s.FVX[f];
     s.FSY[f] += s.FVY[f];
     s.FTX[f] += s.FSX[f] >> 16;
