@@ -222,11 +222,14 @@ static int32_t barkH(int32_t x, int32_t y, int32_t kb) {
   const int32_t d = no - 128;
   int32_t ho = (d < 0 ? -d : d) * 2 + 20;
   if (ho > 255) ho = 255;
-  const int32_t xj = x + 72 + ((NT[((y >> 2) & 63) * 64 + ((x + 40) & 63)] - 128) >> 5);
-  const int32_t cx = xj / 9, off = (cx * 37) % 23;
-  const int32_t u = xj % 9, v = (y + off * 3) % 21, cy = (y + off * 3) / 21;
+  // pine-like plates: the fissures between them wander, each column of plates has its own
+  // height, and the cracks across a column lean
+  const int32_t xj = x + 72 + ((NT[((y >> 2) & 63) * 64 + ((x + 40) & 63)] - 128) >> 4);
+  const int32_t cx = xj / 9, off = (cx * 37) % 23, ph = 15 + ((cx * 13) % 11), sl = ((cx * 7) % 3) - 1;
+  const int32_t u = xj % 9, yv = y + off * 3 + 40 + ((u * sl) >> 1);
+  const int32_t v = yv % ph, cy = yv / ph;
   int32_t hp = 110 + PLH[(cx * 31 + cy * 7) & 255];
-  if (v > 15) hp += (v - 15) * 14;
+  if (v > ph - 6) hp += (v - ph + 6) * 14;
   if (u == 0 || (v == 0 && u < 7)) hp = 18;
   else if (u == 1) hp -= 30;
   int32_t wb = 0, wo = 256, wp = 0;
