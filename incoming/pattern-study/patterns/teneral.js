@@ -137,7 +137,7 @@ for (let x = 0; x < W; x++) FAR[x] = (x >= 2 && x <= 5) || (x >= 59 && x <= 61) 
 // 10 wing, 11 the wing's leading vein.
 const NW = 9, NH = 13, AW = 9, AH = 17;
 const WR0 = 4; // the first row the wings cover
-const TN = new Int8Array(NW * NH), TA = new Int8Array(AW * AH);
+const TN = new Int8Array(NW * NH), TM = new Int8Array(NW * NH), TA = new Int8Array(AW * AH);
 {
   const n = [
     "...111...",
@@ -150,6 +150,22 @@ const TN = new Int8Array(NW * NH), TA = new Int8Array(AW * AH);
     "..33122..",
     "4.33122.4",
     ".4.312.4.",
+    "...312...",
+    "...312...",
+    "....1....",
+  ];
+  // the same nymph with its legs a step on
+  const m = [
+    "...111...",
+    "4.51115.4",
+    ".4.363.4.",
+    "..33622..",
+    "4.33622.4",
+    ".4336224.",
+    "..33122..",
+    "4.33122.4",
+    ".4.312.4.",
+    "...312...",
     "...312...",
     "...312...",
     "....1....",
@@ -175,17 +191,21 @@ const TN = new Int8Array(NW * NH), TA = new Int8Array(AW * AH);
   ];
   const code = (ch) => (ch === "." ? 0 : ch === "a" ? 10 : ch === "b" ? 11 : ch.charCodeAt(0) - 48);
   for (let y = 0; y < NH; y++) for (let x = 0; x < NW; x++) TN[y * NW + x] = code(n[y][x]);
+  for (let y = 0; y < NH; y++) for (let x = 0; x < NW; x++) TM[y * NW + x] = code(m[y][x]);
   for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) TA[y * AW + x] = code(a[y][x]);
 }
 // colours by part: a nymph, a shell, a new adult and a hard one
 const PN = [
-  [0, 0, 0], [122, 80, 40], [80, 52, 28], [168, 118, 64], [98, 64, 34], [160, 44, 30], [122, 80, 40],
+  [0, 0, 0], [104, 66, 34], [62, 40, 22], [196, 146, 86], [84, 54, 30], [160, 44, 30], [104, 66, 34],
 ];
 const PS = [
   [0, 0, 0], [156, 104, 54], [112, 76, 42], [206, 156, 92], [132, 92, 52], [124, 92, 62], [222, 204, 164],
 ];
 const PT = [[214, 44, 32], [246, 240, 200], [236, 236, 186], [206, 240, 186], [246, 246, 214]];
 const PH = [[226, 36, 24], [30, 28, 28], [40, 34, 32], [40, 40, 34], [236, 124, 34]];
+// how much of each part of a shell shows: it is empty, so the bark shows through its middle
+const SHA = [0, 120, 100, 230, 190, 200, 256];
+const SOLID = [256, 256, 256, 256, 256, 256, 256];
 
 function newState() {
   return {
@@ -504,8 +524,8 @@ function shade(s, T, tw, th, x0, y0, rows) {
     }
   }
 }
-// lay a template over the frame: each part's colour lit by the light where it sits, at alpha a of 256
-function lay(s, T, tw, th, x0, y0, rows, P, a) {
+// lay a template over the frame: each part's colour lit by the light where it sits, at that part's alpha of 256
+function lay(s, T, tw, th, x0, y0, rows, P, A) {
   const FB = s.FB, LL = s.LL;
   for (let ty = 0; ty < rows; ty++) {
     const y = y0 + ty;
@@ -520,7 +540,7 @@ function lay(s, T, tw, th, x0, y0, rows, P, a) {
       const r = (c[0] * (s.AR + ((s.MR * l) >> 8))) >> 8;
       const g = (c[1] * (s.AG + ((s.MG * l) >> 8))) >> 8;
       const b = (c[2] * (s.AB + ((s.MB * l) >> 8))) >> 8;
-      const o = i * 3;
+      const o = i * 3, a = A[m];
       if (a >= 256) {
         FB[o] = r;
         FB[o + 1] = g;
@@ -679,21 +699,22 @@ export function draw(display, params) {
       }
   }
   // the shells, then the cicadas
-  for (let j = 0; j < NS; j++) if (s.SA[j] >= 0) lay(s, TN, NW, NH, s.SX[j] - 4, s.SY[j], NH, PS, 200);
+  for (let j = 0; j < NS; j++) if (s.SA[j] >= 0) lay(s, TN, NW, NH, s.SX[j] - 4, s.SY[j], NH, PS, SHA);
   for (let b = 0; b < NB; b++) {
     const st = s.BS[b];
     if (st < 0) continue;
     const x = s.BX[b] >> 8, y = s.BY[b] >> 8;
     if (st === 0) {
       const r = 1 + tdiv(s.BT[b] * (NH - 1), s.BD[b]);
-      lay(s, TN, NW, NH, x - 4, y - r + 1, r, PN, 256);
-    } else if (st <= 3) lay(s, TN, NW, NH, x - 4, y, NH, PN, 256);
+      lay(s, TN, NW, NH, x - 4, y - r + 1, r, PN, SOLID);
+    } else if (st <= 2) lay(s, (s.BT[b] >> 3) & 1 && s.BP[b] === 0 ? TM : TN, NW, NH, x - 4, y, NH, PN, SOLID);
+    else if (st === 3) lay(s, TN, NW, NH, x - 4, y, NH, PN, SOLID);
     else if (st === 4) {
       // the back splits: the line pales from the top down
       const t = tdiv(s.BT[b] * 256, s.BD[b]);
       for (let k = 0; k < 7; k++) for (let c = 0; c < 3; c++) PB[k][c] = PN[k][c];
       for (let c = 0; c < 3; c++) PB[6][c] = PN[6][c] + (((PT[1][c] - PN[6][c]) * t) >> 8);
-      lay(s, TN, NW, NH, x - 4, y, NH, PB, 256);
+      lay(s, TN, NW, NH, x - 4, y, NH, PB, SOLID);
     } else {
       pose(s, b);
       adult(s, x, s.pay, s.prw, s.pwr, adultP(s.pd), 230 - ((s.pd * 150) >> 8));

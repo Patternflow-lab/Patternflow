@@ -76,16 +76,24 @@ static const char* const TNS[NH] = {
     "...111...", "..51115..", "44.363.44", "..33622..", "..33622..", "4.33622.4", ".4331224.",
     "..33122..", "4.33122.4", ".4.312.4.", "...312...", "...312...", "....1....",
 };
+// the same nymph with its legs a step on
+static const char* const TMS[NH] = {
+    "...111...", "4.51115.4", ".4.363.4.", "..33622..", "4.33622.4", ".4336224.", "..33122..",
+    "4.33122.4", ".4.312.4.", "...312...", "...312...", "...312...", "....1....",
+};
 static const char* const TAS[AH] = {
     "..88888..", ".7888887.", ".7888887.", "..88888..", ".b88888b.", "ba88888ab",
     "baa999aab", "baa999aab", "baa999aab", "baa999aab", "baaa9aaab", "baaa9aaab",
     ".baaaaab.", ".baaaaab.", "..ba.ab..", "..ba.ab..", "...b.b...",
 };
 // colours by part: a nymph, a shell, a new adult and a hard one
-constexpr int32_t PN[7][3] = {{0, 0, 0}, {122, 80, 40}, {80, 52, 28}, {168, 118, 64}, {98, 64, 34}, {160, 44, 30}, {122, 80, 40}};
+constexpr int32_t PN[7][3] = {{0, 0, 0}, {104, 66, 34}, {62, 40, 22}, {196, 146, 86}, {84, 54, 30}, {160, 44, 30}, {104, 66, 34}};
 constexpr int32_t PS[7][3] = {{0, 0, 0}, {156, 104, 54}, {112, 76, 42}, {206, 156, 92}, {132, 92, 52}, {124, 92, 62}, {222, 204, 164}};
 constexpr int32_t PT[5][3] = {{214, 44, 32}, {246, 240, 200}, {236, 236, 186}, {206, 240, 186}, {246, 246, 214}};
 constexpr int32_t PH[5][3] = {{226, 36, 24}, {30, 28, 28}, {40, 34, 32}, {40, 40, 34}, {236, 124, 34}};
+// how much of each part of a shell shows: it is empty, so the bark shows through its middle
+constexpr int32_t SHA[7] = {0, 120, 100, 230, 190, 200, 256};
+constexpr int32_t SOLID[7] = {256, 256, 256, 256, 256, 256, 256};
 
 static int16_t SIN[1024];   // Q14, 1024 steps a turn
 static int32_t SS8[8];      // eased steps between lattice points
@@ -95,7 +103,7 @@ static uint8_t PLH[256];    // the plates' own heights
 static uint8_t LEN[4096];   // where the beech has a lenticel
 static int16_t TL[GY], TR[GY];  // the trunk's edges at each row
 static uint8_t FAR[W];      // the far trunks in the margins
-static int8_t TN[NW * NH], TA[AW * AH];
+static int8_t TN[NW * NH], TM[NW * NH], TA[AW * AH];
 static uint8_t* LAY = nullptr;  // LV, SL, SM, LL and the frame
 static bool tablesBuilt = false;
 
@@ -177,7 +185,10 @@ static void tables() {
   }
   for (int32_t x = 0; x < W; x++) FAR[x] = ((x >= 2 && x <= 5) || (x >= 59 && x <= 61)) ? 1 : 0;
   for (int32_t y = 0; y < NH; y++)
-    for (int32_t x = 0; x < NW; x++) TN[y * NW + x] = code(TNS[y][x]);
+    for (int32_t x = 0; x < NW; x++) {
+      TN[y * NW + x] = code(TNS[y][x]);
+      TM[y * NW + x] = code(TMS[y][x]);
+    }
   for (int32_t y = 0; y < AH; y++)
     for (int32_t x = 0; x < AW; x++) TA[y * AW + x] = code(TAS[y][x]);
   for (int32_t b = 0; b < NB; b++) BS[b] = -1;
@@ -486,9 +497,9 @@ static void shade(uint8_t* SM, const int8_t* T, int32_t tw, int32_t x0, int32_t 
     }
   }
 }
-// lay a template over the frame: each part's colour lit by the light where it sits, at alpha a of 256
+// lay a template over the frame: each part's colour lit by the light where it sits, at that part's alpha of 256
 static void lay(int16_t* FB, const uint8_t* LL, const int8_t* T, int32_t tw, int32_t x0, int32_t y0, int32_t rows,
-                const int32_t (*P)[3], int32_t a) {
+                const int32_t (*P)[3], const int32_t* A) {
   for (int32_t ty = 0; ty < rows; ty++) {
     const int32_t y = y0 + ty;
     if (y < 0 || y >= H) continue;
@@ -501,7 +512,7 @@ static void lay(int16_t* FB, const uint8_t* LL, const int8_t* T, int32_t tw, int
       const int32_t r = (P[m][0] * (AR + ((MR * l) >> 8))) >> 8;
       const int32_t g = (P[m][1] * (AG + ((MG * l) >> 8))) >> 8;
       const int32_t b = (P[m][2] * (AB + ((MB * l) >> 8))) >> 8;
-      const int32_t o = i * 3;
+      const int32_t o = i * 3, a = A[m];
       if (a >= 256) {
         FB[o] = (int16_t)r;
         FB[o + 1] = (int16_t)g;
@@ -663,23 +674,25 @@ void draw() {
   }
   // the shells, then the cicadas
   for (int32_t j = 0; j < NS; j++)
-    if (SA[j] >= 0) lay(FB, LL, TN, NW, SX[j] - 4, SY[j], NH, PS, 200);
+    if (SA[j] >= 0) lay(FB, LL, TN, NW, SX[j] - 4, SY[j], NH, PS, SHA);
   for (int32_t b = 0; b < NB; b++) {
     const int32_t st = BS[b];
     if (st < 0) continue;
     const int32_t x = BX[b] >> 8, y = BY[b] >> 8;
     if (st == 0) {
       const int32_t r = 1 + BT[b] * (NH - 1) / BD[b];
-      lay(FB, LL, TN, NW, x - 4, y - r + 1, r, PN, 256);
-    } else if (st <= 3)
-      lay(FB, LL, TN, NW, x - 4, y, NH, PN, 256);
+      lay(FB, LL, TN, NW, x - 4, y - r + 1, r, PN, SOLID);
+    } else if (st <= 2)
+      lay(FB, LL, ((BT[b] >> 3) & 1) && BP[b] == 0 ? TM : TN, NW, x - 4, y, NH, PN, SOLID);
+    else if (st == 3)
+      lay(FB, LL, TN, NW, x - 4, y, NH, PN, SOLID);
     else if (st == 4) {
       // the back splits: the line pales from the top down
       const int32_t t = BT[b] * 256 / BD[b];
       for (int32_t k = 0; k < 7; k++)
         for (int32_t c = 0; c < 3; c++) PB[k][c] = PN[k][c];
       for (int32_t c = 0; c < 3; c++) PB[6][c] = PN[6][c] + (((PT[1][c] - PN[6][c]) * t) >> 8);
-      lay(FB, LL, TN, NW, x - 4, y, NH, PB, 256);
+      lay(FB, LL, TN, NW, x - 4, y, NH, PB, SOLID);
     } else {
       pose(b);
       adultP(pd);
