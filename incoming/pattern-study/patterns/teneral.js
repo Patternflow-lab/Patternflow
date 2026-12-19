@@ -572,8 +572,11 @@ function pose(s, b) {
     wl = 0;
     rows = 7 + e;
   } else if (st === 6) wl = tdiv(s.BT[b] * (AH - WR0), s.BD[b]);
-  else if (st === 7) d = tdiv(s.BT[b] * 256, s.BD[b]);
-  else d = 256;
+  else if (st === 7) {
+    // it stays pale a long while, then darkens quickly
+    const t = tdiv(s.BT[b] * 256, s.BD[b]);
+    d = (t * t) >> 8;
+  } else d = 256;
   s.pay = st === 9 ? y : y - e;
   s.prw = rows;
   s.pwr = WR0 + wl;

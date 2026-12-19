@@ -540,8 +540,11 @@ static void pose(int32_t b) {
     wl = 0;
     rows = 7 + e;
   } else if (st == 6) wl = BT[b] * (AH - WR0) / BD[b];
-  else if (st == 7) d = BT[b] * 256 / BD[b];
-  else d = 256;
+  else if (st == 7) {
+    // it stays pale a long while, then darkens quickly
+    const int32_t t = BT[b] * 256 / BD[b];
+    d = (t * t) >> 8;
+  } else d = 256;
   pay = st == 9 ? y : y - e;
   prw = rows;
   pwr = WR0 + wl;
