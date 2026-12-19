@@ -66,7 +66,9 @@ static const int32_t A_RH[3] = {10, 30, 56};      // a high beam's reach, LEDs
 static const int32_t A_SPR[3] = {60, 100, 150};   // how wide it opens, of 256 a LED out
 static const int32_t A_BI[3] = {640, 820, 1000};  // and its light
 constexpr int32_t RLO = 10;                       // a dipped beam's reach
-static const int32_t BC[3] = {255, 226, 178};     // the lamps' light
+static const int32_t BC[3] = {255, 214, 150};     // a halogen lamp's light
+static const int32_t BL[3] = {206, 226, 255};     // and an LED lamp's
+constexpr int32_t LEDS = 96;                      // LED lamps, of 256 cars
 // the colours a car can be
 static const uint8_t PAINT[6][3] = {{150, 26, 22}, {210, 206, 196}, {36, 62, 140}, {120, 124, 130}, {30, 30, 34}, {190, 150, 40}};
 
@@ -76,7 +78,8 @@ static uint8_t NT[4096];                // a 64 by 64 tile of value noise
 static int16_t FALL[257], EDGE[257];    // a beam's light along it and across it
 static uint8_t* ALB = nullptr;          // what each LED is made of
 static uint8_t* KIND = nullptr;         // 0 the slope, 1 the road, 2 a reflector post, 3 the sky
-static int32_t* LB = nullptr;           // the lamps' light this frame
+static uint16_t* LB = nullptr;          // the halogen light this frame
+static uint16_t* LC = nullptr;          // and the LED light
 static int32_t* FB = nullptr;           // the frame
 static bool tablesBuilt = false;
 
@@ -92,6 +95,7 @@ static int16_t UX[NN], UY[NN], OX[NN], OY[NN], BN[NN];
 // the vehicles: on the road, which way (0 up, 1 down), where (Q8 nodes), speed and the speed the
 // driver wants (Q8 nodes a tick), a lorry, its paint, the brake lamps and the dip (of 256)
 static int32_t CA[NCAR], CL[NCAR], CS[NCAR], CV[NCAR], CW[NCAR], CT[NCAR], CP[NCAR], CB[NCAR], CD[NCAR];
+static int32_t CK[NCAR];  // and the lamps: 0 halogen, 1 LED
 static int32_t SP[2];  // the count to the next vehicle up and down, Q8 ticks
 // the windows: where, lit or not, how lit (of 256)
 static int32_t WX[NWIN], WY[NWIN], WT[NWIN], WL[NWIN];
@@ -136,13 +140,13 @@ static uint32_t trnd() {
 static void tables() {
   if (tablesBuilt) return;
   if (!ALB) {
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)N * 3 + N + (size_t)(N + N * 3) * 4);
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)N * 3 + N + (size_t)N * 2 * 2 + (size_t)N * 3 * 4);
     if (!m) return;
     ALB = m;
     KIND = ALB + N * 3;
-    int32_t* q = (int32_t*)(KIND + N);
-    LB = q;
-    FB = LB + N;
+    LB = (uint16_t*)(KIND + N);
+    LC = LB + N;
+    FB = (int32_t*)(LC + N);
   }
   for (int32_t i = 0; i < 512; i++) {
     const int32_t p = i * (512 - i);
@@ -401,6 +405,8 @@ static void spawn(int32_t lane) {
   CV[c] = want;
   CT[c] = lorry ? 1 : 0;
   CP[c] = rndi(6);
+  const bool led = rndi(256) < LEDS;
+  CK[c] = lorry ? 0 : led ? 1 : 0;
   CB[c] = 0;
   CD[c] = 0;
 }
@@ -547,7 +553,7 @@ void draw() {
   const int32_t str = at3(A_STR, k1), stg = at3(A_STG, k1), stb = at3(A_STB, k1);
   const int32_t shr = at3(A_SHR, k1), shg = at3(A_SHG, k1), shb = at3(A_SHB, k1);
   const int32_t rh = at3(A_RH, k4), spr = at3(A_SPR, k4), bi = at3(A_BI, k4);
-  for (int32_t i = 0; i < N; i++) LB[i] = 0;
+  for (int32_t i = 0; i < N; i++) LB[i] = LC[i] = 0;
   int32_t P[4];
   // each car's cone of light
   for (int32_t c = 0; c < NCAR; c++) {
@@ -558,6 +564,7 @@ void draw() {
     const int32_t R = rh + (((RLO - rh) * CD[c]) >> 8);
     const int32_t RQ = R * 256;
     const int32_t I = CT[c] ? (bi * 3) >> 2 : bi;
+    uint16_t* LT = CK[c] ? LC : LB;
     const int32_t wq = ((RQ * spr) >> 8) + 256;
     const int32_t ex = ox + ux * R, ey = oy + uy * R;
     const int32_t nx = (-uy * wq) >> 8, ny = (ux * wq) >> 8;
@@ -586,7 +593,7 @@ void draw() {
         const int32_t pe = iabs(vx * uy - vy * ux) >> 8;
         const int32_t wd = ((al * spr) >> 8) + 192;
         if (pe >= wd) continue;
-        LB[y * W + x] += (I * FALL[al * 256 / RQ] * EDGE[pe * 256 / wd]) >> 16;
+        LT[y * W + x] = (uint16_t)(LT[y * W + x] + ((I * FALL[al * 256 / RQ] * EDGE[pe * 256 / wd]) >> 16));
       }
     }
   }
@@ -605,11 +612,14 @@ void draw() {
         FB[o + 2] = sb;
         continue;
       }
-      int32_t l = LB[p];
-      if (k == 2) l *= 3;
-      FB[o] = (ALB[o] * (ar + ((l * BC[0]) >> 8))) >> 8;
-      FB[o + 1] = (ALB[o + 1] * (ag + ((l * BC[1]) >> 8))) >> 8;
-      FB[o + 2] = (ALB[o + 2] * (ab + ((l * BC[2]) >> 8))) >> 8;
+      int32_t l = LB[p], m = LC[p];
+      if (k == 2) {
+        l *= 3;
+        m *= 3;
+      }
+      FB[o] = (ALB[o] * (ar + ((l * BC[0] + m * BL[0]) >> 8))) >> 8;
+      FB[o + 1] = (ALB[o + 1] * (ag + ((l * BC[1] + m * BL[1]) >> 8))) >> 8;
+      FB[o + 2] = (ALB[o + 2] * (ab + ((l * BC[2] + m * BL[2]) >> 8))) >> 8;
     }
   }
   // lit windows
@@ -650,12 +660,14 @@ void draw() {
       add(tx, ty + 1, 40, 0, 0);
       add(tx, ty - 1, 40, 0, 0);
     }
-    put(hx, hy, 255, 244, 214);
+    const int32_t* K = CK[c] ? BL : BC;
+    put(hx, hy, 255, 240 + CK[c] * 8, 200 + CK[c] * 55);
     const int32_t g = 60 + ((rh * 2 * (256 - CD[c])) >> 8);
-    add(hx + 1, hy, g, (g * 15) >> 4, (g * 12) >> 4);
-    add(hx - 1, hy, g, (g * 15) >> 4, (g * 12) >> 4);
-    add(hx, hy + 1, g, (g * 15) >> 4, (g * 12) >> 4);
-    add(hx, hy - 1, g, (g * 15) >> 4, (g * 12) >> 4);
+    const int32_t gr = (g * K[0]) >> 8, gg = (g * K[1]) >> 8, gb = (g * K[2]) >> 8;
+    add(hx + 1, hy, gr, gg, gb);
+    add(hx - 1, hy, gr, gg, gb);
+    add(hx, hy + 1, gr, gg, gb);
+    add(hx, hy - 1, gr, gg, gb);
   }
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {

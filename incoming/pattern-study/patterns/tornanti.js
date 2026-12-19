@@ -67,7 +67,9 @@ const A_RH = [10, 30, 56]; // a high beam's reach, LEDs
 const A_SPR = [60, 100, 150]; // how wide it opens, of 256 a LED out
 const A_BI = [640, 820, 1000]; // and its light
 const RLO = 10; // a dipped beam's reach
-const BC = [255, 226, 178]; // the lamps' light, of 255 a channel
+const BC = [255, 214, 150]; // a halogen lamp's light, of 255 a channel
+const BL = [206, 226, 255]; // and an LED lamp's
+const LEDS = 96; // LED lamps, of 256 cars
 
 // sine, Q14, 1024 steps a turn: Bhaskara I's approximation, in integers
 const SIN = new Int32Array(1024);
@@ -139,14 +141,14 @@ function newState() {
     // the driver wants (Q8 nodes a tick), a lorry, its paint, the brake lamps and the dip (of 256)
     CA: new Int32Array(NCAR), CL: new Int32Array(NCAR), CS: new Int32Array(NCAR), CV: new Int32Array(NCAR),
     CW: new Int32Array(NCAR), CT: new Int32Array(NCAR), CP: new Int32Array(NCAR), CB: new Int32Array(NCAR),
-    CD: new Int32Array(NCAR),
+    CD: new Int32Array(NCAR), CK: new Int32Array(NCAR), // and the lamps: 0 halogen, 1 LED
     SP: new Int32Array(2), // the count to the next vehicle up and down, Q8 ticks
     // the windows: where, lit or not, how lit (of 256)
     WX: new Int32Array(NWIN), WY: new Int32Array(NWIN), WT: new Int32Array(NWIN), WL: new Int32Array(NWIN),
     RG: new Int32Array(W), // the ridge: the first row of the slope in each column
     ALB: new Uint8Array(N * 3), // what each LED is made of
     KIND: new Uint8Array(N), // 0 the slope, 1 the road, 2 a reflector post, 3 the sky
-    LB: new Int32Array(N), // the lamps' light this frame
+    LB: new Uint16Array(N), LC: new Uint16Array(N), // the halogen and the LED light this frame
     FB: new Int32Array(N * 3),
   };
 }
@@ -353,6 +355,8 @@ function spawn(s, lane) {
   s.CV[c] = want;
   s.CT[c] = lorry ? 1 : 0;
   s.CP[c] = rndi(s, 6);
+  const led = rndi(s, 256) < LEDS;
+  s.CK[c] = lorry ? 0 : led ? 1 : 0;
   s.CB[c] = 0;
   s.CD[c] = 0;
 }
@@ -495,8 +499,9 @@ export function draw(display, params) {
   const str = at3(A_STR, k1), stg = at3(A_STG, k1), stb = at3(A_STB, k1);
   const shr = at3(A_SHR, k1), shg = at3(A_SHG, k1), shb = at3(A_SHB, k1);
   const rh = at3(A_RH, k4), spr = at3(A_SPR, k4), bi = at3(A_BI, k4);
-  const LB = s.LB, FB = s.FB, ALB = s.ALB, KIND = s.KIND;
+  const LB = s.LB, LC = s.LC, FB = s.FB, ALB = s.ALB, KIND = s.KIND;
   LB.fill(0);
+  LC.fill(0);
   const P = [0, 0, 0, 0];
   // each car's cone of light
   for (let c = 0; c < NCAR; c++) {
@@ -507,6 +512,7 @@ export function draw(display, params) {
     const R = rh + (((RLO - rh) * s.CD[c]) >> 8);
     const RQ = R * 256;
     const I = s.CT[c] ? (bi * 3) >> 2 : bi;
+    const LT = s.CK[c] ? LC : LB;
     const wq = ((RQ * spr) >> 8) + 256;
     const ex = ox + ((ux * R) >> 0), ey = oy + ((uy * R) >> 0);
     const nx = (-uy * wq) >> 8, ny = (ux * wq) >> 8;
@@ -535,7 +541,7 @@ export function draw(display, params) {
         const pe = abs(vx * uy - vy * ux) >> 8;
         const wd = ((al * spr) >> 8) + 192;
         if (pe >= wd) continue;
-        LB[y * W + x] += (I * FALL[tdiv(al * 256, RQ)] * EDGE[tdiv(pe * 256, wd)]) >> 16;
+        LT[y * W + x] += (I * FALL[tdiv(al * 256, RQ)] * EDGE[tdiv(pe * 256, wd)]) >> 16;
       }
     }
   }
@@ -554,11 +560,11 @@ export function draw(display, params) {
         FB[o + 2] = sb;
         continue;
       }
-      let l = LB[p];
-      if (k === 2) l *= 3;
-      FB[o] = (ALB[o] * (ar + ((l * BC[0]) >> 8))) >> 8;
-      FB[o + 1] = (ALB[o + 1] * (ag + ((l * BC[1]) >> 8))) >> 8;
-      FB[o + 2] = (ALB[o + 2] * (ab + ((l * BC[2]) >> 8))) >> 8;
+      let l = LB[p], m = LC[p];
+      if (k === 2) (l *= 3), (m *= 3);
+      FB[o] = (ALB[o] * (ar + ((l * BC[0] + m * BL[0]) >> 8))) >> 8;
+      FB[o + 1] = (ALB[o + 1] * (ag + ((l * BC[1] + m * BL[1]) >> 8))) >> 8;
+      FB[o + 2] = (ALB[o + 2] * (ab + ((l * BC[2] + m * BL[2]) >> 8))) >> 8;
     }
   }
   // lit windows
@@ -597,12 +603,14 @@ export function draw(display, params) {
       add(s, tx, ty + 1, 40, 0, 0);
       add(s, tx, ty - 1, 40, 0, 0);
     }
-    put(s, hx, hy, 255, 244, 214);
+    const K = s.CK[c] ? BL : BC;
+    put(s, hx, hy, 255, 240 + (s.CK[c] * 8), 200 + (s.CK[c] * 55));
     const g = 60 + ((rh * 2 * (256 - s.CD[c])) >> 8);
-    add(s, hx + 1, hy, g, (g * 15) >> 4, (g * 12) >> 4);
-    add(s, hx - 1, hy, g, (g * 15) >> 4, (g * 12) >> 4);
-    add(s, hx, hy + 1, g, (g * 15) >> 4, (g * 12) >> 4);
-    add(s, hx, hy - 1, g, (g * 15) >> 4, (g * 12) >> 4);
+    const gr = (g * K[0]) >> 8, gg = (g * K[1]) >> 8, gb = (g * K[2]) >> 8;
+    add(s, hx + 1, hy, gr, gg, gb);
+    add(s, hx - 1, hy, gr, gg, gb);
+    add(s, hx, hy + 1, gr, gg, gb);
+    add(s, hx, hy - 1, gr, gg, gb);
   }
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
