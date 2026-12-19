@@ -203,6 +203,7 @@ function newState() {
     AN: new Int32Array(NS + 1), TM: new Int32Array(NS + 1),
     TY: new Int32Array(NS + 1), // the row a thrown stone is meant to stop at, Q16, or -1
     BR: new Int32Array(NS + 1), // ticks the brooms stay down
+    EB: new Int32Array(NS + 1), // how far the sweepers overrate a stone's weight as it sets off, of 256
     FD: new Int32Array(NS + 1), // a fading or lifted stone's count
     CT: new Int32Array(NS + 1), // 1 for a stone that counts this end
   };
@@ -370,6 +371,7 @@ function release(s) {
   s.TM[i] = s.nteam;
   s.TY[i] = s.nk === 2 ? -1 : s.nty;
   s.BR[i] = 0;
+  s.EB[i] = 40 + rndi(s, 160);
   s.FD[i] = 0;
   s.CT[i] = 0;
   s.thrown++;
@@ -499,10 +501,12 @@ function tick(s) {
         const ux = s.VX[i] >> 4, uy = s.VY[i] >> 4;
         const sp = isqrt(ux * ux + uy * uy);
         const reach = tdiv(sp * sp, 2 * s.af); // Q8 LEDs it would still run unswept
-        if (reach + 128 < (s.Y[i] - s.TY[i]) >> 8 && s.sw > 0) {
-          swp = s.sw;
-          s.BR[i] = 9;
-        }
+        // the sweepers judge the weight badly far out and well near the house, and sweep in bursts
+        const left = (s.Y[i] - s.TY[i]) >> 8, span = (Y0 - s.TY[i]) >> 8;
+        const fr = left <= 0 ? 0 : tdiv(left * 256, span);
+        const est = reach + ((reach * ((s.EB[i] * fr) >> 8)) >> 8);
+        if (s.sw > 0 && est + 128 < left) s.BR[i] = 10;
+        if (s.sw > 0 && s.BR[i] > 0) swp = s.sw;
       }
       const ox = s.X[i], oy = s.Y[i];
       if (step(s, i, swp)) {

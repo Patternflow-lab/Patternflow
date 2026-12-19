@@ -110,6 +110,7 @@ static int32_t ST[NS + 1], X[NS + 1], Y[NS + 1], VX[NS + 1], VY[NS + 1], TN[NS +
 static int32_t AN[NS + 1], TM[NS + 1];
 static int32_t TY[NS + 1];  // the row a thrown stone is meant to stop at, Q16, or -1
 static int32_t BR[NS + 1];  // ticks the brooms stay down
+static int32_t EB[NS + 1];  // how far the sweepers overrate a stone's weight as it sets off, of 256
 static int32_t FD[NS + 1];  // a fading or lifted stone's count
 static int32_t CT[NS + 1];  // 1 for a stone that counts this end
 
@@ -380,6 +381,7 @@ static void release() {
   TM[i] = nteam;
   TY[i] = nk == 2 ? -1 : nty;
   BR[i] = 0;
+  EB[i] = 40 + rndi(160);
   FD[i] = 0;
   CT[i] = 0;
   thrown++;
@@ -516,10 +518,12 @@ static void tick() {
         const int32_t ux = VX[i] >> 4, uy = VY[i] >> 4;
         const int32_t sp = isqrt(ux * ux + uy * uy);
         const int32_t reach = sp * sp / (2 * af);  // Q8 LEDs it would still run unswept
-        if (reach + 128 < (Y[i] - TY[i]) >> 8 && sw > 0) {
-          swp = sw;
-          BR[i] = 9;
-        }
+        // the sweepers judge the weight badly far out and well near the house, and sweep in bursts
+        const int32_t left = (Y[i] - TY[i]) >> 8, span = (Y0 - TY[i]) >> 8;
+        const int32_t fr = left <= 0 ? 0 : left * 256 / span;
+        const int32_t est = reach + ((reach * ((EB[i] * fr) >> 8)) >> 8);
+        if (sw > 0 && est + 128 < left) BR[i] = 10;
+        if (sw > 0 && BR[i] > 0) swp = sw;
       }
       const int32_t ox = X[i], oy = Y[i];
       if (step(i, swp)) {
