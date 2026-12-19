@@ -818,6 +818,8 @@ export function draw(display, params) {
         const sr = (SMA[0] * (AL[o0] + ((l * FLC[0]) >> 8))) >> 8;
         const sg = (SMA[1] * (AL[o0 + 1] + ((l * FLC[1]) >> 8))) >> 8;
         const sb = (SMA[2] * (AL[o0 + 2] + ((l * FLC[2]) >> 8))) >> 8;
+        // and its grain
+        const nz = 128 + (NT[((cy * 2 + ty) & 63) * 64 + ((cx * 2 + tx) & 63)] >> 1);
         for (let k = 0; k < 4; k++) {
           const fx = k & 1, fy = k >> 1;
           let v = fy ? (fx ? (a + b + c + d) >> 2 : (a + c) >> 1) : fx ? (a + b) >> 1 : a;
@@ -825,7 +827,7 @@ export function draw(display, params) {
           v >>= 4;
           if (v > 4096) v = 4096;
           const x = cx * 2 + fx, y = cy * 2 + fy, o = (y * W + x) * 3;
-          const op = (OP[v] * (160 + (NT[((y + ty) & 63) * 64 + ((x + tx) & 63)] >> 1) - 32)) >> 8;
+          const op = (OP[v] * nz) >> 8;
           FB[o] += ((sr - FB[o]) * op) >> 8;
           FB[o + 1] += ((sg - FB[o + 1]) * op) >> 8;
           FB[o + 2] += ((sb - FB[o + 2]) * op) >> 8;

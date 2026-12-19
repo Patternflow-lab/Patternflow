@@ -15,12 +15,13 @@
 // and takes about 190 KB from the heap in one piece: what each LED is made
 // of and the lamp's light on it, the paper's grain, the smoke and its
 // scratch copy, this frame's light on every other row, and the frame itself
-// in 32-bit channels. The statics come to about 25 KB. The night runs at 30
-// ticks a second; a tick moves at most 320 shreds, 16 loose crackers and 40
-// flashes, lifts and blows the smoke's 2,048 cells, and every fourth tick
-// spreads them. A frame lights a lattice of 561 points from each flash and
-// fuse, spreads it to the LEDs, and draws the wall, the smoke in 2 by 2
-// cells, the strings, the shreds and the glows over it. The first update() runs the
+// in 32-bit channels. The statics come to about 26 KB. The night runs at 30
+// ticks a second; a tick moves at most 320 shreds, 48 sparks, 16 loose
+// crackers and 40 flashes, lifts and blows the smoke's 2,048 cells, and every
+// fourth tick spreads them. The sparks draw from a generator of their own. A
+// frame lights a lattice of 561 points from each flash and fuse, spreads it
+// to the LEDs, and draws the wall, the smoke in 2 by 2 cells, the strings, the
+// shreds, the glows and the sparks over it. The first update() runs the
 // night for 2,400 ticks before the panel opens. No libm call runs after
 // setup().
 
@@ -818,11 +819,11 @@ static void light(int32_t lx, int32_t ly, int32_t li) {
 }
 
 // the smoke over one LED: v its density there, sr, sg, sb its colour
-static inline void smoke(int32_t o, int32_t v, int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t sr, int32_t sg, int32_t sb) {
+static inline void smoke(int32_t o, int32_t v, int32_t nz, int32_t sr, int32_t sg, int32_t sb) {
   if (v < 64) return;
   v >>= 4;
   if (v > 4096) v = 4096;
-  const int32_t op = (OP[v] * (160 + (NT[((y + ty) & 63) * 64 + ((x + tx) & 63)] >> 1) - 32)) >> 8;
+  const int32_t op = (OP[v] * nz) >> 8;
   FB[o] += ((sr - FB[o]) * op) >> 8;
   FB[o + 1] += ((sg - FB[o + 1]) * op) >> 8;
   FB[o + 2] += ((sb - FB[o + 2]) * op) >> 8;
@@ -911,10 +912,12 @@ void draw() {
         const int32_t sr = (SMA[0] * (AL[o0] + ((l * FLC[0]) >> 8))) >> 8;
         const int32_t sg = (SMA[1] * (AL[o0 + 1] + ((l * FLC[1]) >> 8))) >> 8;
         const int32_t sb = (SMA[2] * (AL[o0 + 2] + ((l * FLC[2]) >> 8))) >> 8;
-        smoke(o0, a, cx * 2, cy * 2, tx, ty, sr, sg, sb);
-        smoke(o0 + 3, (a + b) >> 1, cx * 2 + 1, cy * 2, tx, ty, sr, sg, sb);
-        smoke(o0 + W * 3, (a + c) >> 1, cx * 2, cy * 2 + 1, tx, ty, sr, sg, sb);
-        smoke(o0 + W * 3 + 3, (a + b + c + d) >> 2, cx * 2 + 1, cy * 2 + 1, tx, ty, sr, sg, sb);
+        // and its grain
+        const int32_t nz = 128 + (NT[((cy * 2 + ty) & 63) * 64 + ((cx * 2 + tx) & 63)] >> 1);
+        smoke(o0, a, nz, sr, sg, sb);
+        smoke(o0 + 3, (a + b) >> 1, nz, sr, sg, sb);
+        smoke(o0 + W * 3, (a + c) >> 1, nz, sr, sg, sb);
+        smoke(o0 + W * 3 + 3, (a + b + c + d) >> 2, nz, sr, sg, sb);
       }
     }
   }
