@@ -59,9 +59,9 @@ static const int32_t KIDS[5] = {1, 2, 4, 6, 9};
 static const int32_t DPA[3] = {300, 960, 3600};  // how long a child pumps, ticks
 static const int32_t DRA[3] = {840, 480, 120};   // and rests
 static const int32_t KPA[3] = {190, 256, 300};   // how hard, of 256
-static const int32_t IGS[3] = {0, 700, 7000};    // a hot spark's chance to light grass where it lands, of 65536
+static const int32_t IGS[3] = {0, 500, 7000};    // a hot spark's chance to light grass where it lands, of 65536
 static const int32_t IGC[3] = {0, 500, 5000};    // a fallen can's, every fire step
-static const int32_t SPA[3] = {16, 900, 5200};   // a fire's chance to catch the next cell, every step
+static const int32_t SPA[3] = {16, 600, 3200};   // a fire's chance to catch the next cell, every step
 static const int32_t HDA[3] = {16, 8, 5};        // how fast a fire dies, every step
 static const int32_t BTA[3] = {0, 170, 887};     // how far the circles tip from upright, of 4096 a turn
 static const int32_t YSA[3] = {0, 800, 300};     // how far they turn from facing us
@@ -118,7 +118,7 @@ static int32_t ns = 0, fstep = 0, ly0 = 0, ly1 = 0;
 // the picture
 static int32_t VR[H], DUX[H], U0[H];
 static int32_t RB[GH];  // how many cells burn in each row of the grid
-static uint8_t RD[GH];  // the rows that changed since the last frame
+static int32_t RD0[GH], RD1[GH];  // the cells in each row that changed since the last frame
 static int32_t gbok = 0;  // whether the field has been drawn at all
 static int32_t PX[2];
 
@@ -274,7 +274,20 @@ static int32_t bankCover(int32_t a, int32_t b, int32_t sp, int32_t off) {
   return r > 256 ? 256 : r;
 }
 
+// value noise over the grid's cells, on a lattice of L cells, -127..127
+static int32_t cellNoise(int32_t i, int32_t j, int32_t L, int32_t salt) {
+  const int32_t a = i / L, b = j / L;
+  const int32_t fx = (i - a * L) * 256 / L, fy = (j - b * L) * 256 / L;
+  const int32_t p00 = hsh(a, b, salt), p10 = hsh(a + 1, b, salt), p01 = hsh(a, b + 1, salt), p11 = hsh(a + 1, b + 1, salt);
+  const int32_t pa = p00 + (((p10 - p00) * fx) >> 8), pb = p01 + (((p11 - p01) * fx) >> 8);
+  return pa + (((pb - pa) * fy) >> 8);
+}
+
 static void build() {
+  for (int32_t j = 0; j < GH; j++) {
+    RD0[j] = GW;
+    RD1[j] = -1;
+  }
   for (int32_t y = 0; y < H; y++) {
     const int32_t dy = y * 16 + 8 - HZ * 16;
     int32_t v = dy > 0 ? FQ * HC / dy : 30720;
@@ -361,9 +374,10 @@ static void build() {
       if (dv < 0) dv += LEV;
       if (dv > LEV >> 1) dv = LEV - dv;
       const int32_t c = j * GW + i;
-      int32_t fm = 110;
+      int32_t fm = 90 + (((hsh(i, j, 14) + 127) * 50) >> 8);
+      const int32_t wet = cellNoise(i, j, 7, 9) + (cellNoise(i, j, 3, 10) >> 1);
       if (du < 128 || dv < 128) fm = 230;
-      else if (hsh(i >> 2, j >> 2, 9) < -70) fm = 0;
+      else if (wet < -45) fm = 0;
       FM[c] = (uint8_t)fm;
       F[c] = (uint8_t)fm;
       LF[c] = 255;
@@ -408,11 +422,18 @@ static void addSpark(int32_t u, int32_t h, int32_t v, int32_t vu, int32_t vh, in
   ST[n] = (int16_t)t;
 }
 
+// a cell the frame has to draw again
+static inline void mark(int32_t c) {
+  const int32_t j = c >> 6, i = c & 63;
+  if (i < RD0[j]) RD0[j] = i;
+  if (i > RD1[j]) RD1[j] = i;
+}
+
 // a cell catches
 static void ignite(int32_t c, int32_t h) {
   HT[c] = (uint8_t)h;
   RB[c >> 6]++;
-  RD[c >> 6] = 1;
+  mark(c);
   Q[c] = (uint8_t)((255 - LF[c]) | h);
 }
 
@@ -429,7 +450,6 @@ static void fire() {
     }
   for (int32_t j = 0; j < GH; j++) {
     if (RB[j] == 0) continue;
-    RD[j] = 1;
     for (int32_t c = j * GW; c < j * GW + GW; c++) {
       int32_t h = HT[c];
       if (h == 0) continue;
@@ -443,6 +463,7 @@ static void fire() {
       HT[c] = (uint8_t)h;
       if (h == 0) RB[j]--;
       Q[c] = (uint8_t)((255 - LF[c]) | h);
+      mark(c);
       if (h > 40 && spa > 0) {
         const int32_t i = c & 63;
         for (int32_t n = 0; n < 4; n++) {
@@ -461,7 +482,7 @@ static void fire() {
         F[c]++;
         LF[c] = (uint8_t)(F[c] * 255 / FM[c]);
         Q[c] = (uint8_t)(255 - LF[c]);
-        RD[c >> 6] = 1;
+        mark(c);
       }
 }
 
@@ -785,10 +806,22 @@ void draw() {
     const int32_t gv = v - GV0 - 64;
     const bool inRow = gv >= 0 && gv < (GH - 1) * 128;
     const int32_t cj = gv >> 7, fy = (gv & 127) << 1;
-    if (!gbok || (inRow && (RD[cj] | RD[cj + 1]) != 0)) {
-      const int32_t dux = DUX[y];
-      int32_t gu = U0[y] - GU0 - 64;
-      for (int32_t x = 0; x < W; x++, gu += dux) {
+    const int32_t dux = DUX[y], gu0 = U0[y] - GU0 - 64;
+    int32_t xa = 0, xb = W - 1;
+    bool redo = !gbok;
+    if (!redo && inRow) {
+      const int32_t d0 = RD0[cj] < RD0[cj + 1] ? RD0[cj] : RD0[cj + 1], d1 = RD1[cj] > RD1[cj + 1] ? RD1[cj] : RD1[cj + 1];
+      if (d0 <= d1) {
+        redo = true;
+        xa = fdiv((d0 - 1) * 128 - gu0, dux);
+        if (xa < 0) xa = 0;
+        xb = fdiv((d1 + 1) * 128 - gu0, dux) + 1;
+        if (xb > W - 1) xb = W - 1;
+      }
+    }
+    if (redo) {
+      int32_t gu = gu0 + xa * dux;
+      for (int32_t x = xa; x <= xb; x++, gu += dux) {
         const int32_t p = y * W + x, o = p * 3;
         int32_t r = BASE[o], g = BASE[o + 1], b = BASE[o + 2];
         int32_t alb = ALB[p];
@@ -799,8 +832,9 @@ void draw() {
             const int32_t a0 = LF[c], a1 = LF[c + 1], a2 = LF[c + GW], a3 = LF[c + GW + 1];
             if ((a0 & a1 & a2 & a3) != 255) {
               const int32_t ta = a0 + (((a1 - a0) * fx) >> 8), tb = a2 + (((a3 - a2) * fx) >> 8);
-              const int32_t left = ta + (((tb - ta) * fy) >> 8);
-              const int32_t k = 90 + ((left * 167) >> 8);
+              const int32_t left = clampi(((ta + (((tb - ta) * fy) >> 8)) << 1) - 128, 0, 255);
+              const int32_t ash = (hsh(x, y, 17) & 3) == 0 ? 60 : 0;
+              const int32_t k = 96 + ash + ((left * (160 - ash)) >> 8);
               r = (r * k) >> 8;
               g = (g * k) >> 8;
               b = (b * k) >> 8;
@@ -839,7 +873,10 @@ void draw() {
       FB[o + 2] = (uint16_t)b;
     }
   }
-  memset(RD, 0, sizeof(RD));
+  for (int32_t j = 0; j < GH; j++) {
+    RD0[j] = GW;
+    RD1[j] = -1;
+  }
   gbok = 1;
   // the children
   for (int32_t i = 0; i < nk; i++) {

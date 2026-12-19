@@ -156,9 +156,9 @@ const KIDS = [1, 2, 4, 6, 9];
 const DPA = [300, 960, 3600]; // how long a child pumps, ticks
 const DRA = [840, 480, 120]; // and rests
 const KPA = [190, 256, 300]; // how hard, of 256
-const IGS = [0, 700, 7000]; // a hot spark's chance to light grass where it lands, of 65536
+const IGS = [0, 500, 7000]; // a hot spark's chance to light grass where it lands, of 65536
 const IGC = [0, 500, 5000]; // a fallen can's, every fire step
-const SPA = [16, 900, 5200]; // a fire's chance to catch the next cell, every step
+const SPA = [16, 600, 3200]; // a fire's chance to catch the next cell, every step
 const HDA = [16, 8, 5]; // how fast a fire dies, every step
 const BTA = [0, 170, 887]; // how far the circles tip from upright, of 4096 a turn
 const YSA = [0, 800, 300]; // how far they turn from facing us
@@ -196,7 +196,7 @@ function newState() {
     F: new Uint8Array(GN), FM: new Uint8Array(GN), HT: new Uint8Array(GN), // fuel, the fuel it grows back to, and fire
     LF: new Uint8Array(GN), Q: new Uint8Array(GN), // how much is left, of 255, and whether the cell is anything but grass
     RB: new Int32Array(GH), // how many cells burn in each row
-    RD: new Uint8Array(GH), gbok: 0, // the rows that changed since the last frame, and whether the field has been drawn at all
+    RD0: new Int32Array(GH).fill(GW), RD1: new Int32Array(GH).fill(-1), gbok: 0, // the cells in each row that changed since the last frame, and whether the field has been drawn at all
     fstep: 0,
     // the picture
     VR: new Int32Array(H), DUX: new Int32Array(H), U0: new Int32Array(H), // each row's distance, Q8 m, and across
@@ -241,6 +241,15 @@ function bankCover(a, b, sp, off) {
   const w = b - a > 1 ? b - a : 1;
   const r = tdiv(cov * 256, w);
   return r > 256 ? 256 : r;
+}
+
+// value noise over the grid's cells, on a lattice of L cells, -127..127
+function cellNoise(i, j, L, salt) {
+  const a = tdiv(i, L), b = tdiv(j, L);
+  const fx = tdiv((i - a * L) * 256, L), fy = tdiv((j - b * L) * 256, L);
+  const p00 = hsh(a, b, salt), p10 = hsh(a + 1, b, salt), p01 = hsh(a, b + 1, salt), p11 = hsh(a + 1, b + 1, salt);
+  const pa = p00 + (((p10 - p00) * fx) >> 8), pb = p01 + (((p11 - p01) * fx) >> 8);
+  return pa + (((pb - pa) * fy) >> 8);
 }
 
 function build(s) {
@@ -331,9 +340,11 @@ function build(s) {
       if (dv < 0) dv += LEV;
       if (dv > LEV >> 1) dv = LEV - dv;
       const c = j * GW + i;
-      let fm = 110;
+      // stubble of uneven thickness, and wet hollows of no particular shape
+      let fm = 90 + (((hsh(i, j, 14) + 127) * 50) >> 8);
+      const wet = cellNoise(i, j, 7, 9) + (cellNoise(i, j, 3, 10) >> 1);
       if (du < 128 || dv < 128) fm = 230;
-      else if (hsh(i >> 2, j >> 2, 9) < -70) fm = 0;
+      else if (wet < -45) fm = 0;
       s.FM[c] = fm;
       s.F[c] = fm;
       s.LF[c] = 255;
@@ -571,11 +582,18 @@ function tick(s) {
   if ((s.tc & 3) === 0) fire(s);
 }
 
+// a cell the frame has to draw again
+function mark(s, c) {
+  const j = c >> 6, i = c & 63;
+  if (i < s.RD0[j]) s.RD0[j] = i;
+  if (i > s.RD1[j]) s.RD1[j] = i;
+}
+
 // a cell catches
 function ignite(s, c, h) {
   s.HT[c] = h;
   s.RB[c >> 6]++;
-  s.RD[c >> 6] = 1;
+  mark(s, c);
   s.Q[c] = (255 - s.LF[c]) | h;
 }
 
@@ -591,11 +609,10 @@ function fire(s) {
       const c = cj * GW + ci;
       if (s.HT[c] === 0 && s.F[c] > 16 && rndi(s, 65536) < ((igc * s.GT[g]) >> 12)) ignite(s, c, 64);
     }
-  const HT = s.HT, F = s.F, FM = s.FM, LF = s.LF, Q = s.Q, RB = s.RB, RD = s.RD;
+  const HT = s.HT, F = s.F, FM = s.FM, LF = s.LF, Q = s.Q, RB = s.RB;
   // only the rows of the grid where something burns
   for (let j = 0; j < GH; j++) {
     if (RB[j] === 0) continue;
-    RD[j] = 1;
     for (let c = j * GW; c < j * GW + GW; c++) {
       let h = HT[c];
       if (h === 0) continue;
@@ -609,6 +626,7 @@ function fire(s) {
       HT[c] = h;
       if (h === 0) RB[j]--;
       Q[c] = (255 - LF[c]) | h;
+      mark(s, c);
       if (h > 40 && spa > 0) {
         const i = c & 63;
         for (let n = 0; n < 4; n++) {
@@ -628,7 +646,7 @@ function fire(s) {
         F[c]++;
         LF[c] = tdiv(F[c] * 255, FM[c]);
         Q[c] = 255 - LF[c];
-        RD[c >> 6] = 1;
+        mark(s, c);
       }
 }
 
@@ -774,17 +792,27 @@ export function draw(display, params) {
       FB[o + 1] = BASE[o + 1];
       FB[o + 2] = BASE[o + 2];
     }
-  const HT = s.HT, LF = s.LF, Q = s.Q, RD = s.RD, GB = s.GB, GL = s.GL;
+  const HT = s.HT, LF = s.LF, Q = s.Q, RD0 = s.RD0, RD1 = s.RD1, GB = s.GB, GL = s.GL;
   for (let y = HZ + 1; y < H; y++) {
     const v = s.VR[y];
     const gv = v - GV0 - 64; // to the grid, Q8 m from the first cell's middle
     const inRow = gv >= 0 && gv < (GH - 1) * 128;
     const cj = gv >> 7, fy = (gv & 127) << 1;
-    if (!s.gbok || (inRow && (RD[cj] | RD[cj + 1]) !== 0)) {
+    const dux = s.DUX[y], gu0 = s.U0[y] - GU0 - 64;
+    let xa = 0, xb = W - 1, redo = !s.gbok;
+    if (!redo && inRow) {
+      // only the LEDs over cells that changed
+      const d0 = Math.min(RD0[cj], RD0[cj + 1]), d1 = Math.max(RD1[cj], RD1[cj + 1]);
+      if (d0 <= d1) {
+        redo = true;
+        xa = Math.max(0, Math.floor(((d0 - 1) * 128 - gu0) / dux));
+        xb = Math.min(W - 1, Math.floor(((d1 + 1) * 128 - gu0) / dux) + 1);
+      }
+    }
+    if (redo) {
       // the row as the moon and the fire leave it, kept until the field changes under it
-      const dux = s.DUX[y];
-      let gu = s.U0[y] - GU0 - 64;
-      for (let x = 0; x < W; x++, gu += dux) {
+      let gu = gu0 + xa * dux;
+      for (let x = xa; x <= xb; x++, gu += dux) {
         const p = y * W + x, o = p * 3;
         let r = BASE[o], g = BASE[o + 1], b = BASE[o + 2];
         let alb = s.ALB[p];
@@ -796,8 +824,11 @@ export function draw(display, params) {
             const a0 = LF[c], a1 = LF[c + 1], a2 = LF[c + GW], a3 = LF[c + GW + 1];
             if ((a0 & a1 & a2 & a3) !== 255) {
               const ta = a0 + (((a1 - a0) * fx) >> 8), tb = a2 + (((a3 - a2) * fx) >> 8);
-              const left = ta + (((tb - ta) * fy) >> 8);
-              const k = 90 + ((left * 167) >> 8);
+              // a burn's edge is sharper than the grid: twice as steep
+              const left = clamp(((ta + (((tb - ta) * fy) >> 8)) << 1) - 128, 0, 255);
+              // black stubble flecked with pale ash
+              const ash = (hsh(x, y, 17) & 3) === 0 ? 60 : 0;
+              const k = 96 + ash + ((left * (160 - ash)) >> 8);
               r = (r * k) >> 8;
               g = (g * k) >> 8;
               b = (b * k) >> 8;
@@ -837,7 +868,8 @@ export function draw(display, params) {
       FB[o + 2] = b;
     }
   }
-  RD.fill(0);
+  RD0.fill(GW);
+  RD1.fill(-1);
   s.gbok = 1;
   // the children, dark against the field and lit by their own cans
   for (let i = 0; i < s.nk; i++) {
