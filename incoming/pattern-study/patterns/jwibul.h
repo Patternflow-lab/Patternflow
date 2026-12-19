@@ -52,6 +52,7 @@ constexpr int32_t NG = 6;       // cans let go at most
 constexpr int32_t TL = 40;      // the ticks of a can's path the eye keeps
 constexpr int32_t GW = 64, GH = 64, GN = GW * GH;  // the field's grid of half-metre cells
 constexpr int32_t GU0 = -4096, GV0 = 1024;  // its near left corner, Q8 m
+constexpr int32_t LAY = 1600;   // LEDs of the field laid again a frame, at most
 constexpr int32_t LR2 = 1048576;  // how far a can's light reaches, squared, Q16 square metres
 
 // the knobs' anchors at -1, 0 and 1
@@ -121,6 +122,7 @@ static int32_t RB[GH];  // how many cells burn in each row of the grid
 static int32_t RD0[GH], RD1[GH];  // the cells in each row that changed since the last frame
 static int32_t wv = 0, roll = 0;  // how far the wind has carried the clouds, Q8 m, and the rows laid again in turn
 static int32_t MR[H];             // the moon on each row through the clouds
+static int32_t DX0[H], DX1[H], rp = 0;  // each row's LEDs waiting to be laid, and the row to start at
 static int32_t gbok = 0;  // whether the field has been drawn at all
 static int32_t PX[2];
 
@@ -286,6 +288,10 @@ static int32_t cellNoise(int32_t i, int32_t j, int32_t L, int32_t salt) {
 }
 
 static void build() {
+  for (int32_t y = 0; y < H; y++) {
+    DX0[y] = W;
+    DX1[y] = -1;
+  }
   for (int32_t j = 0; j < GH; j++) {
     RD0[j] = GW;
     RD1[j] = -1;
@@ -787,6 +793,52 @@ static void dot(const int16_t* K, int32_t x, int32_t y, int32_t r, int32_t g, in
   }
 }
 
+// LEDs xa..xb of row y as the moon and the fire leave the field
+static void layRow(int32_t y, int32_t xa, int32_t xb) {
+  const int32_t v = VR[y];
+  const int32_t gv = v - GV0 - 64;
+  const bool inRow = gv >= 0 && gv < (GH - 1) * 128;
+  const int32_t cj = gv >> 7, fy = (gv & 127) << 1;
+  const int32_t dux = DUX[y];
+  int32_t gu = U0[y] - GU0 - 64 + xa * dux;
+  const int32_t mo = MR[y];
+  for (int32_t x = xa; x <= xb; x++, gu += dux) {
+    const int32_t p = y * W + x, o = p * 3;
+    int32_t r = (BASE[o] * mo) >> 8, g = (BASE[o + 1] * mo) >> 8, b = (BASE[o + 2] * mo) >> 8;
+    int32_t alb = ALB[p];
+    if (inRow && gu >= 0 && gu < (GW - 1) * 128) {
+      const int32_t c = cj * GW + (gu >> 7);
+      if ((Q[c] | Q[c + 1] | Q[c + GW] | Q[c + GW + 1]) != 0) {
+        const int32_t fx = (gu & 127) << 1;
+        const int32_t a0 = LF[c], a1 = LF[c + 1], a2 = LF[c + GW], a3 = LF[c + GW + 1];
+        if ((a0 & a1 & a2 & a3) != 255) {
+          const int32_t ta = a0 + (((a1 - a0) * fx) >> 8), tb = a2 + (((a3 - a2) * fx) >> 8);
+          const int32_t left = clampi(((ta + (((tb - ta) * fy) >> 8)) << 1) - 128, 0, 255);
+          const int32_t ash = (hsh(x, y, 17) & 3) == 0 ? 60 : 0;
+          const int32_t k = 96 + ash + ((left * (160 - ash)) >> 8);
+          r = (r * k) >> 8;
+          g = (g * k) >> 8;
+          b = (b * k) >> 8;
+          alb = (alb * k) >> 8;
+        }
+        const int32_t h0 = HT[c], h1 = HT[c + 1], h2 = HT[c + GW], h3 = HT[c + GW + 1];
+        if ((h0 | h1 | h2 | h3) != 0) {
+          const int32_t ha = h0 + (((h1 - h0) * fx) >> 8), hb = h2 + (((h3 - h2) * fx) >> 8);
+          int32_t t = ha + (((hb - ha) * fy) >> 8);
+          if (t > 255) t = 255;
+          r += (HEAT[t * 3] * t) >> 9;
+          g += (HEAT[t * 3 + 1] * t) >> 9;
+          b += (HEAT[t * 3 + 2] * t) >> 9;
+        }
+      }
+    }
+    GB[o] = (uint8_t)(r > 255 ? 255 : r);
+    GB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+    GB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+    GL[p] = (uint8_t)alb;
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init || !BASE) {
@@ -825,84 +877,56 @@ void draw() {
     }
   for (int32_t y = HZ + 1; y < H; y++) {
     const int32_t v = VR[y];
+    if (!gbok || (y - HZ - 1) % 15 == roll) {
+      MR[y] = shadeAt(v);
+      DX0[y] = 0;
+      DX1[y] = W - 1;
+      continue;
+    }
     const int32_t gv = v - GV0 - 64;
-    const bool inRow = gv >= 0 && gv < (GH - 1) * 128;
-    const int32_t cj = gv >> 7, fy = (gv & 127) << 1;
+    if (gv < 0 || gv >= (GH - 1) * 128) continue;
+    const int32_t cj = gv >> 7;
+    const int32_t d0 = RD0[cj] < RD0[cj + 1] ? RD0[cj] : RD0[cj + 1], d1 = RD1[cj] > RD1[cj + 1] ? RD1[cj] : RD1[cj + 1];
+    if (d0 > d1) continue;
     const int32_t dux = DUX[y], gu0 = U0[y] - GU0 - 64;
-    int32_t xa = 0, xb = W - 1;
-    bool redo = !gbok || (y - HZ - 1) % 15 == roll;
-    if (redo) MR[y] = shadeAt(v);
-    else if (inRow) {
-      const int32_t d0 = RD0[cj] < RD0[cj + 1] ? RD0[cj] : RD0[cj + 1], d1 = RD1[cj] > RD1[cj + 1] ? RD1[cj] : RD1[cj + 1];
-      if (d0 <= d1) {
-        redo = true;
-        xa = fdiv((d0 - 1) * 128 - gu0, dux);
-        if (xa < 0) xa = 0;
-        xb = fdiv((d1 + 1) * 128 - gu0, dux) + 1;
-        if (xb > W - 1) xb = W - 1;
-      }
-    }
-    if (redo) {
-      int32_t gu = gu0 + xa * dux;
-      const int32_t mo = MR[y];
-      for (int32_t x = xa; x <= xb; x++, gu += dux) {
-        const int32_t p = y * W + x, o = p * 3;
-        int32_t r = (BASE[o] * mo) >> 8, g = (BASE[o + 1] * mo) >> 8, b = (BASE[o + 2] * mo) >> 8;
-        int32_t alb = ALB[p];
-        if (inRow && gu >= 0 && gu < (GW - 1) * 128) {
-          const int32_t c = cj * GW + (gu >> 7);
-          if ((Q[c] | Q[c + 1] | Q[c + GW] | Q[c + GW + 1]) != 0) {
-            const int32_t fx = (gu & 127) << 1;
-            const int32_t a0 = LF[c], a1 = LF[c + 1], a2 = LF[c + GW], a3 = LF[c + GW + 1];
-            if ((a0 & a1 & a2 & a3) != 255) {
-              const int32_t ta = a0 + (((a1 - a0) * fx) >> 8), tb = a2 + (((a3 - a2) * fx) >> 8);
-              const int32_t left = clampi(((ta + (((tb - ta) * fy) >> 8)) << 1) - 128, 0, 255);
-              const int32_t ash = (hsh(x, y, 17) & 3) == 0 ? 60 : 0;
-              const int32_t k = 96 + ash + ((left * (160 - ash)) >> 8);
-              r = (r * k) >> 8;
-              g = (g * k) >> 8;
-              b = (b * k) >> 8;
-              alb = (alb * k) >> 8;
-            }
-            const int32_t h0 = HT[c], h1 = HT[c + 1], h2 = HT[c + GW], h3 = HT[c + GW + 1];
-            if ((h0 | h1 | h2 | h3) != 0) {
-              const int32_t ha = h0 + (((h1 - h0) * fx) >> 8), hb = h2 + (((h3 - h2) * fx) >> 8);
-              int32_t t = ha + (((hb - ha) * fy) >> 8);
-              if (t > 255) t = 255;
-              r += (HEAT[t * 3] * t) >> 9;
-              g += (HEAT[t * 3 + 1] * t) >> 9;
-              b += (HEAT[t * 3 + 2] * t) >> 9;
-            }
-          }
-        }
-        GB[o] = (uint8_t)(r > 255 ? 255 : r);
-        GB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-        GB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
-        GL[p] = (uint8_t)alb;
-      }
-    }
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t p = y * W + x, o = p * 3;
-      int32_t r = GB[o], g = GB[o + 1], b = GB[o + 2];
-      const int32_t l = LB[p];
-      if (l > 0) {
-        int32_t k = (l * GL[p]) >> 8;
-        if (k > 400) k = 400;
-        r += (WARM[0] * k) >> 8;
-        g += (WARM[1] * k) >> 8;
-        b += (WARM[2] * k) >> 8;
-      }
-      FB[o] = (uint16_t)r;
-      FB[o + 1] = (uint16_t)g;
-      FB[o + 2] = (uint16_t)b;
-    }
+    int32_t xa = fdiv((d0 - 1) * 128 - gu0, dux);
+    if (xa < 0) xa = 0;
+    int32_t xb = fdiv((d1 + 1) * 128 - gu0, dux) + 1;
+    if (xb > W - 1) xb = W - 1;
+    if (xa < DX0[y]) DX0[y] = xa;
+    if (xb > DX1[y]) DX1[y] = xb;
   }
   for (int32_t j = 0; j < GH; j++) {
     RD0[j] = GW;
     RD1[j] = -1;
   }
-  gbok = 1;
   roll = roll + 1 >= 15 ? 0 : roll + 1;
+  int32_t budget = gbok ? LAY : N;
+  gbok = 1;
+  for (int32_t n = 0; n < H - HZ - 1 && budget > 0; n++) {
+    const int32_t y = HZ + 1 + rp;
+    rp = rp + 1 >= H - HZ - 1 ? 0 : rp + 1;
+    if (DX0[y] > DX1[y]) continue;
+    layRow(y, DX0[y], DX1[y]);
+    budget -= DX1[y] - DX0[y] + 1;
+    DX0[y] = W;
+    DX1[y] = -1;
+  }
+  for (int32_t p = (HZ + 1) * W; p < N; p++) {
+    const int32_t o = p * 3;
+    int32_t r = GB[o], g = GB[o + 1], b = GB[o + 2];
+    const int32_t l = LB[p];
+    if (l > 0) {
+      int32_t k = (l * GL[p]) >> 8;
+      if (k > 400) k = 400;
+      r += (WARM[0] * k) >> 8;
+      g += (WARM[1] * k) >> 8;
+      b += (WARM[2] * k) >> 8;
+    }
+    FB[o] = (uint16_t)r;
+    FB[o + 1] = (uint16_t)g;
+    FB[o + 2] = (uint16_t)b;
+  }
   // the children
   for (int32_t i = 0; i < nk; i++) {
     const int32_t v8 = KV[i] >> 4;
