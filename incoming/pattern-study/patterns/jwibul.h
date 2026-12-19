@@ -938,23 +938,37 @@ void draw() {
     const int32_t sc = (FQ << 8) / v8;
     const int32_t ht = (333 * sc) >> 12;
     const int32_t lit = (T[i] * T[i]) >> 18;
+    // the side facing the can catches its light
+    const int32_t side = TN[i] > 0 ? (TX[i * TL + TP[i]] > xf ? 1 : -1) : 0;
     for (int32_t dy = 0; dy <= ht; dy++) {
       const int32_t y = (yf >> 4) - dy;
       if (y < 0 || y >= H) continue;
       const int32_t k = dy * 64 / (ht + 1);
       const int32_t hw = (SIL[k] * sc) >> 8;
       const int32_t xa = xf - hw, xb = xf + hw;
+      const int32_t gap = (k < 22 && ht >= 14) ? hw >> 2 : 0;
+      const int32_t xr = side > 0 ? xb >> 4 : xa >> 4;
       for (int32_t x = xa >> 4; x <= xb >> 4; x++) {
         if (x < 0 || x >= W) continue;
         int32_t cov = 256;
         if (x == xa >> 4) cov = 256 - ((xa & 15) << 4);
         if (x == xb >> 4) cov = ((xb & 15) << 4) - (x == xa >> 4 ? 256 - cov : 0);
         if (cov <= 0) continue;
+        const int32_t dx = x * 16 + 8 - xf;
+        if (gap > 0 && dx < gap && dx > -gap) continue;
         const int32_t o = (y * W + x) * 3;
-        const int32_t kk = 256 - ((cov * 200) >> 8);
-        FB[o] = (uint16_t)(((FB[o] * kk) >> 8) + ((lit * 70 * cov) >> 14));
-        FB[o + 1] = (uint16_t)(((FB[o + 1] * kk) >> 8) + ((lit * 30 * cov) >> 14));
-        FB[o + 2] = (uint16_t)(((FB[o + 2] * kk) >> 8) + ((lit * 10 * cov) >> 14));
+        const int32_t kk = 256 - ((cov * 236) >> 8);
+        int32_t r = ((FB[o] * kk) >> 8) + ((lit * 24 * cov) >> 14);
+        int32_t g = ((FB[o + 1] * kk) >> 8) + ((lit * 9 * cov) >> 14);
+        int32_t b = ((FB[o + 2] * kk) >> 8) + ((lit * 3 * cov) >> 14);
+        if (side != 0 && x == xr) {
+          r += (lit * 200 * cov) >> 14;
+          g += (lit * 90 * cov) >> 14;
+          b += (lit * 24 * cov) >> 14;
+        }
+        FB[o] = (uint16_t)r;
+        FB[o + 1] = (uint16_t)g;
+        FB[o + 2] = (uint16_t)b;
       }
     }
   }

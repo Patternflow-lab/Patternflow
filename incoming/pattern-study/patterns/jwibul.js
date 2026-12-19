@@ -934,23 +934,37 @@ export function draw(display, params) {
     const sc = tdiv(FQ << 8, v8); // Q4 LEDs per metre, Q8
     const ht = (333 * sc) >> 12; // the child's height, LEDs
     const lit = (s.T[i] * s.T[i]) >> 18; // 0..63
+    // the side of the child that faces the can catches its light; with no can on the wire, neither side
+    const side = s.TN[i] > 0 ? (s.TX[i * TL + s.TP[i]] > xf ? 1 : -1) : 0;
     for (let dy = 0; dy <= ht; dy++) {
       const y = (yf >> 4) - dy;
       if (y < 0 || y >= H) continue;
       const k = tdiv(dy * 64, ht + 1);
       const hw = (SIL[k] * sc) >> 8; // Q4
       const xa = xf - hw, xb = xf + hw;
+      const gap = k < 22 && ht >= 14 ? hw >> 2 : 0; // light between the legs of a near child
+      const xr = side > 0 ? xb >> 4 : xa >> 4;
       for (let x = xa >> 4; x <= xb >> 4; x++) {
         if (x < 0 || x >= W) continue;
         let cov = 256;
         if (x === xa >> 4) cov = 256 - ((xa & 15) << 4);
         if (x === xb >> 4) cov = ((xb & 15) << 4) - (x === xa >> 4 ? 256 - cov : 0);
         if (cov <= 0) continue;
+        const dx = (x << 4) + 8 - xf;
+        if (gap > 0 && dx < gap && dx > -gap) continue;
         const o = (y * W + x) * 3;
-        const kk = 256 - ((cov * 200) >> 8);
-        FB[o] = ((FB[o] * kk) >> 8) + ((lit * 70 * cov) >> 14);
-        FB[o + 1] = ((FB[o + 1] * kk) >> 8) + ((lit * 30 * cov) >> 14);
-        FB[o + 2] = ((FB[o + 2] * kk) >> 8) + ((lit * 10 * cov) >> 14);
+        const kk = 256 - ((cov * 236) >> 8);
+        let r = ((FB[o] * kk) >> 8) + ((lit * 24 * cov) >> 14);
+        let g = ((FB[o + 1] * kk) >> 8) + ((lit * 9 * cov) >> 14);
+        let b = ((FB[o + 2] * kk) >> 8) + ((lit * 3 * cov) >> 14);
+        if (side !== 0 && x === xr) {
+          r += (lit * 200 * cov) >> 14;
+          g += (lit * 90 * cov) >> 14;
+          b += (lit * 24 * cov) >> 14;
+        }
+        FB[o] = r;
+        FB[o + 1] = g;
+        FB[o + 2] = b;
       }
     }
   }
