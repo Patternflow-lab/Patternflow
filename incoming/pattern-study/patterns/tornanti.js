@@ -42,6 +42,7 @@ const PRE = 1800; // ticks the road runs before the panel opens: a minute
 const NN = 720; // nodes on the road at most, one an LED apart
 const NCAR = 16; // vehicles on the road at most
 const NWIN = 16; // windows at most
+const NYD = 8; // yard lamps at most
 const YTOP = 20; // the row the road leaves at, over the shoulder
 const YBOT = 124; // the row it comes in at, from the valley
 const DPW = 1476935; // the traffic's swell: a turn in 97 seconds
@@ -145,6 +146,8 @@ function newState() {
     SP: new Int32Array(2), // the count to the next vehicle up and down, Q8 ticks
     // the windows: where, lit or not, how lit (of 256)
     WX: new Int32Array(NWIN), WY: new Int32Array(NWIN), WT: new Int32Array(NWIN), WL: new Int32Array(NWIN),
+    // the yard lamps beside the houses: where, on or not, how lit (of 256)
+    YX: new Int32Array(NYD), YY: new Int32Array(NYD), YT: new Int32Array(NYD), YL: new Int32Array(NYD), ny: 0,
     RG: new Int32Array(W), // the ridge: the first row of the slope in each column
     ALB: new Uint8Array(N * 3), // what each LED is made of
     KIND: new Uint8Array(N), // 0 the slope, 1 the road, 2 a reflector post, 3 the sky
@@ -296,16 +299,18 @@ function scene(s, L) {
     if (bend) paint(s, (px + ox * 3 + 128) >> 8, (py + oy * 3 + 128) >> 8, 132, 128, 120, 1);
     if (bend ? (i & 3) === 0 : (i & 7) === 0) paint(s, (px + ((ox * 13) >> 2) + 128) >> 8, (py + ((oy * 13) >> 2) + 128) >> 8, 250, 246, 236, 2);
   }
-  // houses below some of the legs, two windows each
+  // a house below each leg but the last, two windows and a lamp in the yard
   s.nw = 0;
-  for (let leg = 1; leg < L - 1; leg += 2) {
+  s.ny = 0;
+  for (let leg = 1; leg < L - 1; leg++) {
     // the node in the middle of the leg
     let i = 0, seen = 0;
     for (; i < n; i++) {
       if (s.BN[i] === 0 && (i === 0 || s.BN[i - 1] > 0)) seen++;
       if (seen === leg + 1) break;
     }
-    i += 6 + (trnd() % 12);
+    i += 4 + (trnd() % 20);
+    const side = trnd() & 1;
     if (i >= n) break;
     const hx = (s.PX[i] >> 8) - 3, hy = (s.PY[i] >> 8) + 5;
     if (hx < 1 || hx > W - 8 || hy > H - 6) continue;
@@ -319,6 +324,11 @@ function scene(s, L) {
       s.WX[s.nw] = hx + 1 + w * 3;
       s.WY[s.nw] = hy + 3;
       s.nw++;
+    }
+    if (s.ny < NYD) {
+      s.YX[s.ny] = side ? hx - 2 : hx + 7;
+      s.YY[s.ny] = hy + 2;
+      s.ny++;
     }
   }
 }
@@ -429,6 +439,15 @@ function tick(s) {
     const t = s.WT[w] ? 256 : 0;
     s.WL[w] += t > s.WL[w] ? 16 : t < s.WL[w] ? -16 : 0;
   }
+  // and so do the yard lamps, slowly
+  if (s.ny && rndi(s, 256) < 3) {
+    const j = rndi(s, s.ny);
+    s.YT[j] ^= 1;
+  }
+  for (let j = 0; j < s.ny; j++) {
+    const t = s.YT[j] ? 256 : 0;
+    s.YL[j] += t > s.YL[j] ? 8 : t < s.YL[j] ? -8 : 0;
+  }
 }
 
 function rebuild(s, L) {
@@ -460,6 +479,7 @@ export function update(dt, input, params) {
     if (s.rs === 0) s.rs = 1;
     s.dp = rnd(s);
     for (let w = 0; w < s.nw; w++) s.WL[w] = (s.WT[w] = rndi(s, 3) ? 1 : 0) * 256;
+    for (let j = 0; j < s.ny; j++) s.YL[j] = (s.YT[j] = rndi(s, 2)) * 256;
     s.SP[0] = rndi(s, 60) * 256;
     s.SP[1] = rndi(s, 60) * 256;
     for (let t = 0; t < PRE; t++) tick(s);
@@ -545,6 +565,21 @@ export function draw(display, params) {
       }
     }
   }
+  // the yard lamps' pools
+  for (let j = 0; j < s.ny; j++) {
+    const v = s.YL[j];
+    if (v <= 0) continue;
+    const lx = s.YX[j], ly = s.YY[j];
+    for (let dy = -8; dy <= 8; dy++) {
+      const y = ly + dy;
+      if (y < 0 || y >= H) continue;
+      for (let dx = -8; dx <= 8; dx++) {
+        const x = lx + dx, d2 = dx * dx + dy * dy;
+        if (x < 0 || x >= W || d2 >= 81) continue;
+        LB[y * W + x] += ((81 - d2) * 5 * v) >> 8;
+      }
+    }
+  }
   // the sky, the slope and the road under the dusk and the lamps
   for (let y = 0; y < H; y++) {
     const shade = 256 - ((y * 96) >> 7);
@@ -567,7 +602,11 @@ export function draw(display, params) {
       FB[o + 2] = (ALB[o + 2] * (ab + ((l * BC[2] + m * BL[2]) >> 8))) >> 8;
     }
   }
-  // lit windows
+  // the yard lamps themselves, and lit windows
+  for (let j = 0; j < s.ny; j++) {
+    const v = s.YL[j];
+    if (v > 0) add(s, s.YX[j], s.YY[j], (255 * v) >> 8, (206 * v) >> 8, (130 * v) >> 8);
+  }
   for (let w = 0; w < s.nw; w++) {
     const v = s.WL[w];
     if (v <= 0) continue;

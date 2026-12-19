@@ -48,6 +48,7 @@ constexpr int32_t PRE = 1800;     // ticks the road runs before the panel opens:
 constexpr int32_t NN = 720;       // nodes on the road at most, one an LED apart
 constexpr int32_t NCAR = 16;      // vehicles on the road at most
 constexpr int32_t NWIN = 16;      // windows at most
+constexpr int32_t NYD = 8;        // yard lamps at most
 constexpr int32_t YTOP = 20;      // the row the road leaves at, over the shoulder
 constexpr int32_t YBOT = 124;     // the row it comes in at, from the valley
 constexpr uint32_t DPW = 1476935u;  // the traffic's swell: a turn in 97 seconds
@@ -99,6 +100,8 @@ static int32_t CK[NCAR];  // and the lamps: 0 halogen, 1 LED
 static int32_t SP[2];  // the count to the next vehicle up and down, Q8 ticks
 // the windows: where, lit or not, how lit (of 256)
 static int32_t WX[NWIN], WY[NWIN], WT[NWIN], WL[NWIN];
+// the yard lamps beside the houses: where, on or not, how lit (of 256)
+static int32_t YX[NYD], YY[NYD], YT[NYD], YL[NYD], ny = 0;
 static int32_t RG[W];  // the ridge: the first row of the slope in each column
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -340,16 +343,18 @@ static void scene(int32_t L) {
     if (bend ? (i & 3) == 0 : (i & 7) == 0)
       paint((px + ((ox * 13) >> 2) + 128) >> 8, (py + ((oy * 13) >> 2) + 128) >> 8, 250, 246, 236, 2);
   }
-  // houses below some of the legs, two windows each
+  // a house below each leg but the last, two windows and a lamp in the yard
   nw = 0;
-  for (int32_t leg = 1; leg < L - 1; leg += 2) {
+  ny = 0;
+  for (int32_t leg = 1; leg < L - 1; leg++) {
     // the node in the middle of the leg
     int32_t i = 0, seen = 0;
     for (; i < n; i++) {
       if (BN[i] == 0 && (i == 0 || BN[i - 1] > 0)) seen++;
       if (seen == leg + 1) break;
     }
-    i += 6 + (int32_t)(trnd() % 12u);
+    i += 4 + (int32_t)(trnd() % 20u);
+    const int32_t side = (int32_t)(trnd() & 1u);
     if (i >= n) break;
     const int32_t hx = (PX[i] >> 8) - 3, hy = (PY[i] >> 8) + 5;
     if (hx < 1 || hx > W - 8 || hy > H - 6) continue;
@@ -363,6 +368,11 @@ static void scene(int32_t L) {
       WX[nw] = hx + 1 + w * 3;
       WY[nw] = hy + 3;
       nw++;
+    }
+    if (ny < NYD) {
+      YX[ny] = side ? hx - 2 : hx + 7;
+      YY[ny] = hy + 2;
+      ny++;
     }
   }
 }
@@ -480,6 +490,15 @@ static void tick() {
     const int32_t t = WT[w] ? 256 : 0;
     WL[w] += t > WL[w] ? 16 : t < WL[w] ? -16 : 0;
   }
+  // and so do the yard lamps, slowly
+  if (ny && rndi(256) < 3) {
+    const int32_t j = rndi(ny);
+    YT[j] ^= 1;
+  }
+  for (int32_t j = 0; j < ny; j++) {
+    const int32_t t = YT[j] ? 256 : 0;
+    YL[j] += t > YL[j] ? 8 : t < YL[j] ? -8 : 0;
+  }
 }
 
 static void rebuild(int32_t L) {
@@ -512,6 +531,10 @@ void update(float dt, const InputFrame& input) {
     for (int32_t w = 0; w < nw; w++) {
       WT[w] = rndi(3) ? 1 : 0;
       WL[w] = WT[w] * 256;
+    }
+    for (int32_t j = 0; j < ny; j++) {
+      YT[j] = rndi(2);
+      YL[j] = YT[j] * 256;
     }
     SP[0] = rndi(60) * 256;
     SP[1] = rndi(60) * 256;
@@ -597,6 +620,21 @@ void draw() {
       }
     }
   }
+  // the yard lamps' pools
+  for (int32_t j = 0; j < ny; j++) {
+    const int32_t v = YL[j];
+    if (v <= 0) continue;
+    const int32_t lx = YX[j], ly = YY[j];
+    for (int32_t dy = -8; dy <= 8; dy++) {
+      const int32_t y = ly + dy;
+      if (y < 0 || y >= H) continue;
+      for (int32_t dx = -8; dx <= 8; dx++) {
+        const int32_t x = lx + dx, d2 = dx * dx + dy * dy;
+        if (x < 0 || x >= W || d2 >= 81) continue;
+        LB[y * W + x] = (uint16_t)(LB[y * W + x] + (((81 - d2) * 5 * v) >> 8));
+      }
+    }
+  }
   // the sky, the slope and the road under the dusk and the lamps
   for (int32_t y = 0; y < H; y++) {
     const int32_t shade = 256 - ((y * 96) >> 7);
@@ -622,7 +660,11 @@ void draw() {
       FB[o + 2] = (ALB[o + 2] * (ab + ((l * BC[2] + m * BL[2]) >> 8))) >> 8;
     }
   }
-  // lit windows
+  // the yard lamps themselves, and lit windows
+  for (int32_t j = 0; j < ny; j++) {
+    const int32_t v = YL[j];
+    if (v > 0) add(YX[j], YY[j], (255 * v) >> 8, (206 * v) >> 8, (130 * v) >> 8);
+  }
   for (int32_t w = 0; w < nw; w++) {
     const int32_t v = WL[w];
     if (v <= 0) continue;
