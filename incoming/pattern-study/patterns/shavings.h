@@ -10,17 +10,19 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() builds a Bhaskara sine, the height
-// across a roll and three value-noise tables from a hash, and takes about
-// 96 KB from the heap in one piece: the three noise tables, how far knots and
-// eyes push the rings, what lies inside a knot, and the frame. The statics
-// come to about 21 KB. The plane moves at 30 ticks a second, and a tick only
-// moves the blade or picks the next lane. A frame builds the ring table again
-// only when Timber changes its ring width, lays each knot and eye into its box,
-// and then costs at each LED of the board an integer square root, three or
-// four table reads and about a dozen multiplies. The first update() planes
-// the board for 900 ticks before the panel opens. No libm call runs after
-// setup().
+// Cost. Everything is integer. setup() builds a Bhaskara sine, the shading
+// across a shaving's roll and two value-noise tables from a hash, and takes
+// 92 KB from the heap in one piece: a square-root table, the ring table, the
+// two noise tables, and for each LED of the board its colour in full light,
+// the depth it was last drawn at and maple's curl there. The statics come to
+// about 18 KB. The plane moves at 30 ticks a second, and a tick only moves the
+// blade or picks the next lane. A frame draws the face again only where the
+// plane has lowered it since the last frame, or all of it when a knob or a new
+// board changes the figure. There an LED costs a table square root, the knots
+// within reach of it, a few table reads and about a dozen multiplies; every
+// other LED is its kept colour times its column's light. The first update()
+// planes the board for 900 ticks before the panel opens. No libm call runs
+// after setup().
 
 #pragma once
 #include <Arduino.h>

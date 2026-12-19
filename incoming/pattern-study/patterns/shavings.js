@@ -12,9 +12,10 @@
 // @knobs Timber=-1..1, Knots=0..4, Sawn=-1..1, Growth=-1..1
 //
 // Knob 1: Timber. Which tree the board came from. At -1 pale maple with faint rings and curly
-// stripes across it that turn light and dark as the window light moves; then pine, straw yellow
-// with hard orange latewood; in the middle oak, golden with strong rings and the flecks of its
-// rays; then cherry, salmon red; at 1 walnut, dark chocolate with a pale band of sapwood.
+// stripes across it that bow over its knots and turn light and dark as the window light moves;
+// then pine, straw yellow with hard orange latewood; in the middle oak, golden with strong rings
+// and the flecks of its rays; then cherry, salmon red; at 1 walnut, dark chocolate with a pale
+// band of sapwood.
 // Knob 2: Knots. How many branches the board was cut through: none at 0, two in the middle, twelve at 4.
 // Knob 3: Sawn. How the board was cut from the log. At -1 quarter-sawn, the rings running down it
 // as straight stripes; in the middle plain-sawn from above the heart, the rings drawn as nested
@@ -23,16 +24,18 @@
 // and straight; in the middle as a tree grows in the open, the rings wandering a little; at 1 fast,
 // the rings wide and uneven and swinging about.
 //
-// The board lies on a dark bench, lit from a window on the left. A plane takes it a lane at a time
-// from the bottom up, a little to one side of the last lane, and the shaving rolls up ahead of the
-// blade and goes off the end. Behind the blade the face is a hair lower, and because the board was
-// sawn at a slant to the log's heart, that hair moves the rings by several LEDs: the arches slide
-// along the board, the knots grow or shrink as the face goes down through the cones of their
-// branches. A fresh lane has a sheen that fades over a few seconds. The planer works in runs of
-// strokes, stops to sight along the board, and now and then stops longer to hone the iron. When the
-// board is planed down to its last few millimetres it slides off and the next one comes in, sawn
-// from another log. The window light warms and cools over ten minutes and swings slowly enough
-// to turn maple's stripes over.
+// The board lies on a slate bench, lit from a window on the left. The plane works across it and
+// back, each stroke running up the board in a lane that takes about half the last one again, and
+// the shaving rolls up ahead of the blade and goes off the end. Each sweep across takes the face
+// down by a hair and leaves it level, and because the board was sawn at a slant to the log's
+// heart, that hair moves the rings by several LEDs: the arches slide along the board, and the
+// knots grow or shrink as the face goes down through the cones of their branches. Behind the
+// blade the face is already the new one, so the figure changes a lane at a time as it passes.
+// A fresh lane has a sheen that fades over a few seconds. The planer works in runs of strokes,
+// stops to sight along the board, and now and then stops longer to hone the iron. After nearly
+// forty sweeps, about four minutes, the board slides off and the next one comes in, sawn from
+// another log. The window light warms and cools over ten minutes and swings slowly enough to
+// turn maple's stripes over.
 //
 // The device twin, shavings.h, draws the same frames: every number is an integer, the radius from
 // the heart is an integer square root, the wander of the rings is a value-noise table built from a
