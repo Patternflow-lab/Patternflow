@@ -15,7 +15,7 @@
 // stripes across it that turn light and dark as the window light moves; then pine, straw yellow
 // with hard orange latewood; in the middle oak, golden with strong rings and the flecks of its
 // rays; then cherry, salmon red; at 1 walnut, dark chocolate with a pale band of sapwood.
-// Knob 2: Knots. How many branches the board was cut through: none at 0, two in the middle, six at 4.
+// Knob 2: Knots. How many branches the board was cut through: none at 0, two in the middle, twelve at 4.
 // Knob 3: Sawn. How the board was cut from the log. At -1 quarter-sawn, the rings running down it
 // as straight stripes; in the middle plain-sawn from above the heart, the rings drawn as nested
 // cathedral arches; at 1 cut through the heart, the rings closing into tight ovals round the pith.
@@ -43,7 +43,7 @@ const PRE = 900; // ticks of planing before the panel opens: thirty seconds
 const BX0 = 5, BX1 = 58; // the board's edge columns
 const RMQ = 4096; // the ring table reaches 256 LEDs from the heart, Q4
 const NYR = 96; // years in a log
-const NKN = 6; // knots at most
+const NKN = 12; // knots at most
 const NEY = 14; // burl eyes
 const DMAX = 448; // planed this deep, Q4, the board is done
 const D1 = 238600; // the window light's round: ten minutes
@@ -142,7 +142,7 @@ const T_CRL = [210, 0, 0, 30, 70]; // curl
 const T_SAP = [0, 30, 40, 110, 230]; // how pale the sapwood is
 const SAPC = [222, 192, 144]; // sapwood
 const BENCH = [30, 20, 15];
-const KSLOT = [1, 4, 2, 5, 0, 3]; // the bands down the board the knots take, the first two far apart
+const KSLOT = [2, 8, 5, 10, 0, 6, 3, 11, 1, 7, 4, 9]; // the bands down the board the knots take, the first two far apart
 
 function newState() {
   return {
@@ -153,7 +153,9 @@ function newState() {
     bpu: 0, bsu: 0, bsv: 0, br0: 0, rsh: 0, tx: 0, ty: 0,
     YF: new Int32Array(NYR), // each year's width, Q8 of the timber's
     YD: new Int32Array(NYR), // and how dark its latewood, of 256
-    KY: new Int32Array(NKN), KA: new Int32Array(NKN), KG: new Int32Array(NKN), KR: new Int32Array(NKN), KD: new Int32Array(NKN),
+    // each knot: where it meets the face at the top, how its branch slants, Q8 per depth, its size, and the depth it surfaces at
+    KX: new Int32Array(NKN), KY: new Int32Array(NKN), KSU: new Int32Array(NKN), KSV: new Int32Array(NKN),
+    KR0: new Int32Array(NKN), KG: new Int32Array(NKN), KS: new Int32Array(NKN), KD: new Int32Array(NKN),
     EX: new Int32Array(NEY), EY: new Int32Array(NEY), EZ: new Int32Array(NEY), ES: new Int32Array(NEY), ER: new Int32Array(NEY),
     DEP: new Int32Array(W), // how deep each column is planed, Q4
     FRS: new Int32Array(W), // a fresh lane's sheen, of 256
@@ -201,10 +203,14 @@ function newBoard(s) {
     s.YD[i] = 200 + rndi(s, 57);
   }
   for (let k = 0; k < NKN; k++) {
-    s.KY[k] = (6 + KSLOT[k] * 19 + rndi(s, 14)) * 16;
-    s.KA[k] = rndi(s, 801) - 400;
-    s.KG[k] = 8 + rndi(s, 7);
-    s.KR[k] = 40 + rndi(s, 100);
+    s.KY[k] = (4 + KSLOT[k] * 10 + rndi(s, 8)) * 16;
+    s.KX[k] = (BX0 + 7 + rndi(s, BX1 - BX0 - 13)) * 16 + 8;
+    s.KSU[k] = rndi(s, 129) - 64;
+    s.KSV[k] = 40 + rndi(s, 120);
+    s.KR0[k] = 30 + rndi(s, 30);
+    s.KG[k] = 20 + rndi(s, 36);
+    // a quarter of the branches start below the face and surface as it goes down
+    s.KS[k] = rndi(s, 4) === 0 ? 40 + rndi(s, 300) : -64;
     s.KD[k] = rndi(s, 3) === 0 ? 1 : 0;
   }
   for (let e = 0; e < NEY; e++) {
@@ -327,7 +333,7 @@ export function update(dt, input, params) {
   s.k2 = cl(kv[1], 0, 1024);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
-  s.nk = [0, 1, 2, 4, 6][(s.k2 + 128) >> 8];
+  s.nk = [0, 1, 2, 6, 12][(s.k2 + 128) >> 8];
   if (!s.init) {
     s.init = 1;
     s.rs = (rnd32() | 1) >>> 0;
@@ -356,21 +362,15 @@ function cutAt(s, x, d, G) {
   s.kd = d;
   for (let k = 0; k < NKN; k++) {
     s.KV[k] = 0;
-    if (k >= s.nk) continue;
-    const ang = (G.phi + s.KA[k]) & 4095;
-    const ux = -SIN[ang], uv = -COS(ang); // the branch, from the heart toward the face, Q14
-    if (uv > -1200) continue; // a branch running along the face is not cut across
-    const ky = s.KY[k];
-    const pu = G.PU + ((s.bsu * (ky - 1024)) >> 12), pv = G.PV + ((s.bsv * (ky - 1024)) >> 12);
-    const t = tdiv((d - pv) * 16384, uv); // how far out along the branch the face is, Q4
-    if (t < 0 || t > 3600) continue;
-    const cu = pu + ((ux * t) >> 14), cy = ky - ((s.KR[k] * t) >> 8);
-    const kr = 16 + ((s.KG[k] * t) >> 8);
-    let eu = tdiv(16384 * 16, -uv); // stretched across the face where the branch slants, Q4
-    if (eu > 64) eu = 64;
-    const au = (kr * eu) >> 4, ay = kr + (kr >> 2);
-    const dx = ((x * 16 - 504 - cu) * tdiv(65536, au)) >> 8; // Q8 of the knot's radius
-    if (dx >= 768 || dx <= -768) continue;
+    if (k >= s.nk || d < s.KS[k]) continue;
+    // a branch is thickest where it leaves the trunk, so its knot shrinks as the face goes down
+    let kr = s.KR0[k] + ((s.KG[k] * (DMAX - d)) >> 8);
+    if (s.KS[k] >= 0 && (d - s.KS[k]) * 3 < kr) kr = (d - s.KS[k]) * 3;
+    if (kr < 8) continue;
+    const au = (kr * G.kst) >> 8, ay = kr + (kr >> 2);
+    const cx = s.KX[k] + ((s.KSU[k] * d) >> 8), cy = s.KY[k] - ((s.KSV[k] * d) >> 8);
+    const dx = ((x * 16 + 8 - cx) * tdiv(65536, au)) >> 8; // Q8 of the knot's radius
+    if (dx >= 1024 || dx <= -1024) continue;
     s.KV[k] = 1;
     s.KCY[k] = cy;
     s.KIY[k] = tdiv(65536, ay);
@@ -407,13 +407,13 @@ function face(s, x, yb, d, G) {
   for (let k = 0; k < s.nk; k++) {
     if (!s.KV[k]) continue;
     const dy = ((yb * 16 + 8 - s.KCY[k]) * s.KIY[k]) >> 8;
-    if (dy >= 768 || dy <= -768) continue;
+    if (dy >= 1024 || dy <= -1024) continue;
     const q2 = s.KDX[k] + dy * dy;
-    if (q2 >= 589824) continue;
+    if (q2 >= 1048576) continue;
     const q = fsq(q2); // 256 at the knot's edge
     if (q < 256) kn = s.KD[k] && q > 206 ? 199 : 1 + ((q * 190) >> 8);
-    const b = 768 - q;
-    def -= (((b * b) >> 10) * s.KKR[k]) >> 9;
+    const b = 1024 - q;
+    def -= (((b * b) >> 10) * s.KKR[k]) >> 8;
   }
   if (G.k4 > 0)
     for (let e = 0; e < NEY; e++) {
@@ -451,11 +451,11 @@ function face(s, x, yb, d, G) {
     if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8; // a burl's pin knot
     else if (kn === 199) g = (g * 60) >> 8; // the bark round a dead knot
     else {
-      // a knot: darker, reddish, in rings of its own
+      // a knot: the branch's own wood, dark and reddish, in rings of its own
       const ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
-      cr = (cr * (120 + ring)) >> 8;
-      cg = (cg * (84 + ring)) >> 8;
-      cb = (cb * (72 + ring)) >> 8;
+      cr = (COL[690] * (150 + ring)) >> 8;
+      cg = (COL[691] * (118 + ring)) >> 8;
+      cb = (COL[692] * (100 + ring)) >> 8;
     }
   }
   const R = (cr * g) >> 8, Gc = (cg * g) >> 8, B = (cb * g) >> 8;
@@ -487,6 +487,8 @@ export function draw(display, params) {
   const rk = k3 > 0 ? s.br0 - (((s.br0 - 40) * k3) >> 8) : s.br0;
   const G = {
     phi,
+    // quarter-sawn, a knot is cut along its branch and draws out across the board
+    kst: 256 + (k3 < 0 ? -k3 * 2 : 0),
     PU: ((s.bpu * COS(phi)) >> 14) + ((SIN[phi] * rk) >> 14),
     PV: (COS(phi) * rk) >> 14,
     // how far the rings wander, Q4 per 128 of the table, and how hard a burl buckles them

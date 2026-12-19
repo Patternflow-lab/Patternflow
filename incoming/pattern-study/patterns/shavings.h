@@ -46,7 +46,7 @@ constexpr int32_t PRE = 900;     // ticks of planing before the panel opens: thi
 constexpr int32_t BX0 = 5, BX1 = 58;  // the board's edge columns
 constexpr int32_t RMQ = 4096;    // the ring table reaches 256 LEDs from the heart, Q4
 constexpr int32_t NYR = 96;      // years in a log
-constexpr int32_t NKN = 6;       // knots at most
+constexpr int32_t NKN = 12;      // knots at most
 constexpr int32_t NEY = 14;      // burl eyes
 constexpr int32_t DMAX = 448;    // planed this deep, Q4, the board is done
 constexpr uint32_t D1 = 238600u;   // the window light's round: ten minutes
@@ -64,8 +64,8 @@ static const int32_t T_CRL[5] = {210, 0, 0, 30, 70};       // curl
 static const int32_t T_SAP[5] = {0, 30, 40, 110, 230};     // how pale the sapwood is
 static const int32_t SAPC[3] = {222, 192, 144};             // sapwood
 static const int32_t BENCH[3] = {30, 20, 15};
-static const int32_t KSLOT[NKN] = {1, 4, 2, 5, 0, 3};  // the bands down the board the knots take, the first two far apart
-static const int32_t NKT[5] = {0, 1, 2, 4, 6};
+static const int32_t KSLOT[NKN] = {2, 8, 5, 10, 0, 6, 3, 11, 1, 7, 4, 9};  // the bands down the board the knots take, the first two far apart
+static const int32_t NKT[5] = {0, 1, 2, 6, 12};
 static const int32_t WAND[3] = {6, 40, 64};
 
 float timberK = 0.0f, knotsK = 2.0f, sawnK = 0.0f, burlK = 0.06f;  // where the Lab opens them
@@ -93,7 +93,8 @@ static uint32_t w1 = 0, w2 = 0, w3 = 0;
 // the board: its heart's place and slant, Q4 and Q12, and where it sits in the noise
 static int32_t bpu = 0, bsu = 0, bsv = 0, br0 = 0, rsh = 0, tx = 0, ty = 0;
 static int32_t YF[NYR], YD[NYR];  // each year's width, Q8 of the timber's, and how dark its latewood, of 256
-static int32_t KY[NKN], KA[NKN], KG[NKN], KR[NKN], KD[NKN];
+// each knot: where it meets the face at the top, how its branch slants, Q8 per depth, its size, and the depth it surfaces at
+static int32_t KX[NKN], KY[NKN], KSU[NKN], KSV[NKN], KR0[NKN], KG[NKN], KS[NKN], KD[NKN];
 static int32_t EX[NEY], EY[NEY], EZ[NEY], ES[NEY], ER[NEY];
 static int32_t DEP[W];  // how deep each column is planed, Q4
 static int32_t FRS[W];  // a fresh lane's sheen, of 256
@@ -107,7 +108,7 @@ static int32_t kd = -1;
 static int32_t KV[NKN], KCY[NKN], KIY[NKN], KKR[NKN], KDX[NKN];
 static int32_t EV[NEY], EIE[NEY], EDX[NEY], EER[NEY], EST[NEY];
 struct Geo {
-  int32_t phi, PU, PV, a1, a2, k4, ray, crl, sap, sap0;
+  int32_t phi, kst, PU, PV, a1, a2, k4, ray, crl, sap, sap0;
 };
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -232,10 +233,15 @@ static void newBoard() {
     YD[i] = 200 + rndi(57);
   }
   for (int32_t k = 0; k < NKN; k++) {
-    KY[k] = (6 + KSLOT[k] * 19 + rndi(14)) * 16;
-    KA[k] = rndi(801) - 400;
-    KG[k] = 8 + rndi(7);
-    KR[k] = 40 + rndi(100);
+    KY[k] = (4 + KSLOT[k] * 10 + rndi(8)) * 16;
+    KX[k] = (BX0 + 7 + rndi(BX1 - BX0 - 13)) * 16 + 8;
+    KSU[k] = rndi(129) - 64;
+    KSV[k] = 40 + rndi(120);
+    KR0[k] = 30 + rndi(30);
+    KG[k] = 20 + rndi(36);
+    // a quarter of the branches start below the face and surface as it goes down
+    if (rndi(4) == 0) KS[k] = 40 + rndi(300);
+    else KS[k] = -64;
     KD[k] = rndi(3) == 0 ? 1 : 0;
   }
   for (int32_t e = 0; e < NEY; e++) {
@@ -384,21 +390,15 @@ static void cutAt(int32_t x, int32_t d, const Geo& G) {
   kd = d;
   for (int32_t k = 0; k < NKN; k++) {
     KV[k] = 0;
-    if (k >= nk) continue;
-    const int32_t ang = (G.phi + KA[k]) & 4095;
-    const int32_t ux = -SIN[ang], uv = -COS(ang);  // the branch, from the heart toward the face, Q14
-    if (uv > -1200) continue;  // a branch running along the face is not cut across
-    const int32_t ky = KY[k];
-    const int32_t pu = G.PU + ((bsu * (ky - 1024)) >> 12), pv = G.PV + ((bsv * (ky - 1024)) >> 12);
-    const int32_t t = (d - pv) * 16384 / uv;  // how far out along the branch the face is, Q4
-    if (t < 0 || t > 3600) continue;
-    const int32_t cu = pu + ((ux * t) >> 14), cy = ky - ((KR[k] * t) >> 8);
-    const int32_t kr = 16 + ((KG[k] * t) >> 8);
-    int32_t eu = 16384 * 16 / -uv;  // stretched across the face where the branch slants, Q4
-    if (eu > 64) eu = 64;
-    const int32_t au = (kr * eu) >> 4, ay = kr + (kr >> 2);
-    const int32_t dx = ((x * 16 - 504 - cu) * (65536 / au)) >> 8;  // Q8 of the knot's radius
-    if (dx >= 768 || dx <= -768) continue;
+    if (k >= nk || d < KS[k]) continue;
+    // a branch is thickest where it leaves the trunk, so its knot shrinks as the face goes down
+    int32_t kr = KR0[k] + ((KG[k] * (DMAX - d)) >> 8);
+    if (KS[k] >= 0 && (d - KS[k]) * 3 < kr) kr = (d - KS[k]) * 3;
+    if (kr < 8) continue;
+    const int32_t au = (kr * G.kst) >> 8, ay = kr + (kr >> 2);
+    const int32_t cx = KX[k] + ((KSU[k] * d) >> 8), cy = KY[k] - ((KSV[k] * d) >> 8);
+    const int32_t dx = ((x * 16 + 8 - cx) * (65536 / au)) >> 8;  // Q8 of the knot's radius
+    if (dx >= 1024 || dx <= -1024) continue;
     KV[k] = 1;
     KCY[k] = cy;
     KIY[k] = 65536 / ay;
@@ -435,13 +435,13 @@ static void face(int32_t x, int32_t yb, int32_t d, const Geo& G) {
   for (int32_t k = 0; k < nk; k++) {
     if (!KV[k]) continue;
     const int32_t dy = ((yb * 16 + 8 - KCY[k]) * KIY[k]) >> 8;
-    if (dy >= 768 || dy <= -768) continue;
+    if (dy >= 1024 || dy <= -1024) continue;
     const int32_t q2 = KDX[k] + dy * dy;
-    if (q2 >= 589824) continue;
+    if (q2 >= 1048576) continue;
     const int32_t q = fsq(q2);  // 256 at the knot's edge
     if (q < 256) kn = KD[k] && q > 206 ? 199 : 1 + ((q * 190) >> 8);
-    const int32_t b = 768 - q;
-    def -= (((b * b) >> 10) * KKR[k]) >> 9;
+    const int32_t b = 1024 - q;
+    def -= (((b * b) >> 10) * KKR[k]) >> 8;
   }
   if (G.k4 > 0)
     for (int32_t e = 0; e < NEY; e++) {
@@ -479,11 +479,11 @@ static void face(int32_t x, int32_t yb, int32_t d, const Geo& G) {
     if (kn >= 200) g = (g * (96 + ((kn - 200) << 2))) >> 8;  // a burl's pin knot
     else if (kn == 199) g = (g * 60) >> 8;  // the bark round a dead knot
     else {
-      // a knot: darker, reddish, in rings of its own
+      // a knot: the branch's own wood, dark and reddish, in rings of its own
       const int32_t ring = (SIN[(kn * 60) & 4095] >> 10) + 16;
-      cr = (cr * (120 + ring)) >> 8;
-      cg = (cg * (84 + ring)) >> 8;
-      cbl = (cbl * (72 + ring)) >> 8;
+      cr = (COL[690] * (150 + ring)) >> 8;
+      cg = (COL[691] * (118 + ring)) >> 8;
+      cbl = (COL[692] * (100 + ring)) >> 8;
     }
   }
   const int32_t R = (cr * g) >> 8, Gc = (cg * g) >> 8, B = (cbl * g) >> 8;
@@ -517,6 +517,8 @@ void draw() {
   // where the heart lies under the face's middle: below it, beside it, or just under the face
   Geo G;
   G.phi = k3 < 0 ? (-k3 * 1024) >> 8 : 0;
+  // quarter-sawn, a knot is cut along its branch and draws out across the board
+  G.kst = 256 + (k3 < 0 ? -k3 * 2 : 0);
   const int32_t rk = k3 > 0 ? br0 - (((br0 - 40) * k3) >> 8) : br0;
   G.PU = ((bpu * COS(G.phi)) >> 14) + ((SIN[G.phi] * rk) >> 14);
   G.PV = (COS(G.phi) * rk) >> 14;
