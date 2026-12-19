@@ -978,8 +978,8 @@ void draw() {
       const int32_t fx = x - sxo + 4, c0 = fx >> 2, wxx = fx & 3;
       const int32_t v = (CV[c0] * (4 - wxx) + CV[c0 + 1] * wxx) >> 4;
       if (v < 16) continue;
-      const int32_t n = NT[((y + noy) & 63) * 64 + ((x - nox) & 63)];
-      int32_t a = (v * (n > 50 ? n - 50 : 0)) >> 10;
+      const int32_t n = NT[(((y + noy) >> 1) & 63) * 64 + ((x - nox) & 63)];
+      int32_t a = (v * (32 + n)) >> 11;
       a = a > 230 ? 230 : a;
       if (!a) continue;
       const int32_t p = y * W + x;

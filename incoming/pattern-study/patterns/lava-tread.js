@@ -1021,8 +1021,8 @@ export function draw(display, params) {
       const fx = x - sxo + 4, c0 = fx >> 2, wxx = fx & 3;
       const v = (CV[c0] * (4 - wxx) + CV[c0 + 1] * wxx) >> 4;
       if (v < 16) continue;
-      const n = NT[((y + noy) & 63) * 64 + ((x - nox) & 63)];
-      let a = (v * (n > 50 ? n - 50 : 0)) >> 10;
+      const n = NT[(((y + noy) >> 1) & 63) * 64 + ((x - nox) & 63)];
+      let a = (v * (32 + n)) >> 11;
       a = a > 230 ? 230 : a;
       if (!a) continue;
       const p = y * W + x;
