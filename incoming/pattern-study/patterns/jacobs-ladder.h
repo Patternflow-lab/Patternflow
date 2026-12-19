@@ -94,6 +94,7 @@ constexpr int32_t HBK[5][4] = {{0, 0, 0, 0}, {60, 70, 4, 0}, {130, 190, 40, 4}, 
 
 static int16_t SIN[1024];             // Q14, 1024 steps a turn
 static int32_t BOW[MN];               // how far each point bows above its feet, of 256
+static int32_t ENV[MN];               // how freely each point wanders on the noise, of 256
 static int16_t FALL[H];               // the room light falling off with the rows from an arc
 static int16_t COLF[32];              // and with the columns from the middle, by cell of the soft layer
 static uint8_t HBR[256], HBG[256], HBB[256];  // a wire by its heat
@@ -177,6 +178,7 @@ static void tables() {
   for (int32_t i = 0; i < MN; i++) {
     const int32_t b = SIN[((i * 512) / (MN - 1)) & 1023] >> 6;
     BOW[i] = (b * (512 - b)) >> 8;
+    ENV[i] = 96 + ((BOW[i] * 160) >> 8);
   }
   for (int32_t d = 0; d < H; d++) FALL[d] = (int16_t)((256 * 400) / (400 + d * d));
   for (int32_t c = 0; c < HW; c++) {
@@ -344,8 +346,8 @@ static void tick() {
     else
       AYR[a] -= vf + rndi((vf >> 1) + 1);
     for (int32_t b = 0; b < NB; b++) {
-      if (yl0 >= BL[b] && AYL[a] < BL[b] && (rnd() & 3u) == 0) ASL[a] = 8 + rndi(20);
-      if (yr0 >= BR[b] && AYR[a] < BR[b] && (rnd() & 3u) == 0) ASR[a] = 8 + rndi(20);
+      if (yl0 >= BL[b] && AYL[a] < BL[b] && (rnd() & 3u) == 0) ASL[a] = 6 + rndi(14);
+      if (yr0 >= BR[b] && AYR[a] < BR[b] && (rnd() & 3u) == 0) ASR[a] = 6 + rndi(14);
     }
     const int32_t yl = AYL[a], yr = AYR[a];
     AX[o] = CXQ - gapAt(yl);
@@ -362,15 +364,15 @@ static void tick() {
       const int32_t ny = ((AY[p] >> 9) + a * 13 + ty) & 63;
       const int32_t n1 = NT[ny * 64 + ((i * 5 + tx) & 63)] - 128;
       const int32_t n2 = NT[((ny + 32) & 63) * 64 + ((i * 7 + a * 9 + tx) & 63)] - 128;
-      AX[p] += ((n1 * tb) >> 6) + ((wv * BOW[i]) >> 8) + rndi(49) - 24;
-      AY[p] -= vf + ((vbs * BOW[i]) >> 8) + ((n2 * tb) >> 7);
+      AX[p] += ((((n1 * tb) >> 6) * ENV[i]) >> 8) + ((wv * BOW[i]) >> 9) + rndi(49) - 24;
+      AY[p] -= vf + ((vbs * BOW[i]) >> 8) + ((((n2 * tb) >> 7) * ENV[i]) >> 8);
     }
     // tension pulls it straight
     for (int32_t k = 0; k < 2; k++)
       for (int32_t i = 1; i < MN - 1; i++) {
         const int32_t p = o + i;
         AX[p] += (AX[p - 1] + AX[p + 1] - 2 * AX[p]) >> 2;
-        if (k) AY[p] += (AY[p - 1] + AY[p + 1] - 2 * AY[p]) >> 2;
+        AY[p] += (AY[p - 1] + AY[p + 1] - 2 * AY[p]) >> 2;
       }
     // its length against what the supply holds
     int32_t len = 0;

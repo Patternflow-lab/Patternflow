@@ -117,6 +117,9 @@ for (let i = 0; i < MN; i++) {
   const b = SIN[tdiv(i * 512, MN - 1) & 1023] >> 6;
   BOW[i] = (b * (512 - b)) >> 8;
 }
+// how freely each point wanders on the noise: least beside the feet, where the wires hold it
+const ENV = new Int32Array(MN);
+for (let i = 0; i < MN; i++) ENV[i] = 96 + ((BOW[i] * 160) >> 8);
 // the room light falling off with the rows from an arc
 const FALL = new Int32Array(H);
 for (let d = 0; d < H; d++) FALL[d] = tdiv(256 * 400, 400 + d * d);
@@ -373,8 +376,8 @@ function tick(s) {
     if (s.ASR[a] > 0) s.ASR[a]--;
     else s.AYR[a] -= vf + rndi(s, (vf >> 1) + 1);
     for (let b = 0; b < NB; b++) {
-      if (yl0 >= s.BL[b] && s.AYL[a] < s.BL[b] && (rnd(s) & 3) === 0) s.ASL[a] = 8 + rndi(s, 20);
-      if (yr0 >= s.BR[b] && s.AYR[a] < s.BR[b] && (rnd(s) & 3) === 0) s.ASR[a] = 8 + rndi(s, 20);
+      if (yl0 >= s.BL[b] && s.AYL[a] < s.BL[b] && (rnd(s) & 3) === 0) s.ASL[a] = 6 + rndi(s, 14);
+      if (yr0 >= s.BR[b] && s.AYR[a] < s.BR[b] && (rnd(s) & 3) === 0) s.ASR[a] = 6 + rndi(s, 14);
     }
     const yl = s.AYL[a], yr = s.AYR[a];
     s.AX[o] = CXQ - gapAt(s, yl);
@@ -391,15 +394,15 @@ function tick(s) {
       const ny = ((s.AY[p] >> 9) + a * 13 + ty) & 63;
       const n1 = NT[ny * 64 + ((i * 5 + tx) & 63)] - 128;
       const n2 = NT[((ny + 32) & 63) * 64 + ((i * 7 + a * 9 + tx) & 63)] - 128;
-      s.AX[p] += ((n1 * tb) >> 6) + ((wv * BOW[i]) >> 8) + rndi(s, 49) - 24;
-      s.AY[p] -= vf + ((vbs * BOW[i]) >> 8) + ((n2 * tb) >> 7);
+      s.AX[p] += ((((n1 * tb) >> 6) * ENV[i]) >> 8) + ((wv * BOW[i]) >> 9) + rndi(s, 49) - 24;
+      s.AY[p] -= vf + ((vbs * BOW[i]) >> 8) + ((((n2 * tb) >> 7) * ENV[i]) >> 8);
     }
     // tension pulls it straight
     for (let k = 0; k < 2; k++)
       for (let i = 1; i < MN - 1; i++) {
         const p = o + i;
         s.AX[p] += (s.AX[p - 1] + s.AX[p + 1] - 2 * s.AX[p]) >> 2;
-        if (k) s.AY[p] += (s.AY[p - 1] + s.AY[p + 1] - 2 * s.AY[p]) >> 2;
+        s.AY[p] += (s.AY[p - 1] + s.AY[p + 1] - 2 * s.AY[p]) >> 2;
       }
     // its length against what the supply holds
     let len = 0;
