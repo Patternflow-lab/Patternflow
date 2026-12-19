@@ -619,10 +619,12 @@ function profiles(v) {
     if (q >= 256) {
       pg = 70;
       pb = 46;
-    } else if (q > 120) {
-      const e = q - 208, ae = e < 0 ? -e : e;
-      if (ae < 88) {
-        const k = ((88 - ae) * (88 - ae) * 256) / 7744 | 0;
+    } else if (q > 50) {
+      // the halo: from q 50, about an LED outside the edge, up to the edge
+      const e = q - 200;
+      const w = e < 0 ? 150 : 56, ae = e < 0 ? -e : e;
+      if (ae < w) {
+        const k = ((w - ae) * (w - ae) * 256) / (w * w) | 0;
         pw = (k * 150) >> 8;
         pg = 256 - ((k * 60) >> 8);
       }

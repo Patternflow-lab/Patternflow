@@ -636,10 +636,11 @@ static void profiles(int32_t v) {
     if (q >= 256) {
       pg = 70;
       pb = 46;
-    } else if (q > 120) {
-      const int32_t e = q - 208, ae = e < 0 ? -e : e;
-      if (ae < 88) {
-        const int32_t k = ((88 - ae) * (88 - ae) * 256) / 7744;
+    } else if (q > 50) {
+      const int32_t e = q - 200;
+      const int32_t w = e < 0 ? 150 : 56, ae = e < 0 ? -e : e;
+      if (ae < w) {
+        const int32_t k = ((w - ae) * (w - ae) * 256) / (w * w);
         pw = (k * 150) >> 8;
         pg = 256 - ((k * 60) >> 8);
       }
