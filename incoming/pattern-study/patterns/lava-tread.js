@@ -82,9 +82,9 @@ const A_F = [300, 400, 560]; // how far the crust stretches round the nose, Q8
 const A_CRUMB = [2, 6, 14]; // the chance a tick of a crumb coming off the nose's face, of 256
 const A_SC = [120, 300, 196]; // the rubble's scale on the flank, Q8 of a cell eight LEDs wide
 const A_CW = [2, 5, 9]; // how wide its cracks open, Q4 LEDs either side
-const A_BL0 = [8, 3, 7], A_BLR = [7, 3, 5]; // a block's length, LEDs, and up to this many more
-const A_TH0 = [1, 2, 4], A_THR = [0, 2, 3]; // its thickness
-const A_LF = [0, 1, 3]; // how far it stands proud, at most
+const A_BL0 = [8, 2, 6], A_BLR = [7, 5, 6]; // a block's length, LEDs, and up to this many more
+const A_TH0 = [1, 2, 4], A_THR = [0, 3, 3]; // its thickness
+const A_LF = [0, 2, 3]; // how far it stands proud, at most
 const A_GP0 = [1, 1, 1], A_GPR = [0, 1, 2]; // the gap behind it
 const A_DET = [24, 150, 230]; // the chance it tips off the nose, of 256
 const A_RAIN = [0, 20, 64]; // raindrops falling
@@ -942,10 +942,12 @@ export function draw(display, params) {
           if (bi >= 0) {
             const o = s.CBO[i2 * LPM + q], len = s.BL[bi];
             const edge = len >= 3 && (o === 0 || o === len - 1) ? 1 : 0;
-            if (-d <= s.BLF[bi] - edge) {
+            // a clinker's top is spiny: a column in two stands one lower, by the block's own pattern
+            const lf = s.BLF[bi] - edge - ((s.BC[bi] >> (o & 7)) & 1);
+            if (-d <= lf) {
               const gv = 38 + ((s.BC[bi] * 20) >> 8);
-              r = gv + 6 + (-d === s.BLF[bi] - edge ? 8 : 0);
-              g = gv + (-d === s.BLF[bi] - edge ? 6 : 0);
+              r = gv + 6 + (-d === lf ? 8 : 0);
+              g = gv + (-d === lf ? 6 : 0);
               b = gv - 3;
               if (edge || o === 0 || o === len - 1) {
                 r += 14;

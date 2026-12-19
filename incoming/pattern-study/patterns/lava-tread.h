@@ -65,9 +65,9 @@ constexpr int32_t A_F[3] = {300, 400, 560};    // how far the crust stretches ro
 constexpr int32_t A_CRUMB[3] = {2, 6, 14};    // the chance a tick of a crumb off the nose's face
 constexpr int32_t A_SC[3] = {120, 300, 196};   // the rubble's scale on the flank
 constexpr int32_t A_CW[3] = {2, 5, 9};         // how wide its cracks open, Q4 LEDs either side
-constexpr int32_t A_BL0[3] = {8, 3, 7}, A_BLR[3] = {7, 3, 5};  // a block's length
-constexpr int32_t A_TH0[3] = {1, 2, 4}, A_THR[3] = {0, 2, 3};  // its thickness
-constexpr int32_t A_LF[3] = {0, 1, 3};         // how far it stands proud, at most
+constexpr int32_t A_BL0[3] = {8, 2, 6}, A_BLR[3] = {7, 5, 6};  // a block's length
+constexpr int32_t A_TH0[3] = {1, 2, 4}, A_THR[3] = {0, 3, 3};  // its thickness
+constexpr int32_t A_LF[3] = {0, 2, 3};         // how far it stands proud, at most
 constexpr int32_t A_GP0[3] = {1, 1, 1}, A_GPR[3] = {0, 1, 2};  // the gap behind it
 constexpr int32_t A_DET[3] = {24, 150, 230};   // the chance it tips off the nose, of 256
 constexpr int32_t A_RAIN[3] = {0, 20, 64};     // raindrops falling
@@ -898,10 +898,12 @@ void draw() {
           if (bi >= 0) {
             const int32_t o = CBO[i2 * LPM + q], len = BL[bi];
             const int32_t edge = len >= 3 && (o == 0 || o == len - 1) ? 1 : 0;
-            if (-d <= BLF[bi] - edge) {
+            // a clinker's top is spiny: a column in two stands one lower, by the block's own pattern
+            const int32_t lf = BLF[bi] - edge - ((BC[bi] >> (o & 7)) & 1);
+            if (-d <= lf) {
               const int32_t gv = 38 + ((BC[bi] * 20) >> 8);
-              r = gv + 6 + (-d == BLF[bi] - edge ? 8 : 0);
-              g = gv + (-d == BLF[bi] - edge ? 6 : 0);
+              r = gv + 6 + (-d == lf ? 8 : 0);
+              g = gv + (-d == lf ? 6 : 0);
               b = gv - 3;
               if (edge || o == 0 || o == len - 1) {
                 r += 14;
