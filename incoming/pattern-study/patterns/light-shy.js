@@ -44,6 +44,7 @@ const NFM = 12; // flecks at most
 const NRA = 32; // the angles a cell's wall is measured at
 const WT = 13; // a wall's half thickness, Q4 LEDs
 const AMB = 40; // the shade's light, of 256 for a full fleck
+const KST = 8; // cells whose grains are drawn again a frame, at most
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -154,6 +155,13 @@ function newState() {
     // the sky
     sun: 256, cloud: 0, cwait: 0, cdur: 0, bwait: 0, sw1: 0, sw2: 0, trem: 0,
     GAB: new Uint8Array(N), GSB: new Uint8Array(N), // the grains as drawn: cover and shading
+    ALB: new Uint8Array(N * 3), // and how much of the light each LED lets through, of 256
+    DIRTY: new Uint8Array(NCM), // a cell whose grains have moved since it was drawn
+    BX0: new Uint8Array(NCM), BX1: new Uint8Array(NCM), BY0: new Uint8Array(NCM), BY1: new Uint8Array(NCM), // its LEDs' box
+    rp: 0, full: 0,
+    CR: new Int32Array(NCM), // how far its farthest wall is, Q4
+    CF: new Int32Array(NFM), // the flecks that reach a cell
+    OLD: new Int32Array(NCM), NX: new Int32Array(NCM), NY: new Int32Array(NCM),
     RS: new Int32Array(NFM), RX0: new Int32Array(NFM), RX1: new Int32Array(NFM), // a row's flecks
   };
 }
@@ -214,8 +222,7 @@ function build(s) {
   const ng = (at3(NGA.map((n) => n * 256), v) + 128) >> 8;
   const nci = tdiv(W * 16 + sx - 1, sx) + 3, ncj = tdiv(H * 16 + sy - 1, sy) + 3;
   // the state under each new cell's middle, from the old cells
-  const old = new Int32Array(NCM);
-  const NX = new Int32Array(NCM), NY = new Int32Array(NCM);
+  const old = s.OLD, NX = s.NX, NY = s.NY;
   for (let j = -1; j <= ncj - 2; j++)
     for (let i = -1; i <= nci - 2; i++) {
       const c = (j + 1) * nci + (i + 1);
@@ -260,6 +267,20 @@ function build(s) {
       s.WD[p] = NB[1];
       s.W3[p] = NB[2];
     }
+  // each cell's box
+  for (let c = 0; c < s.nc; c++) {
+    s.BX0[c] = s.BY0[c] = 255;
+    s.BX1[c] = s.BY1[c] = 0;
+    s.DIRTY[c] = 1;
+  }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const c = s.ID[y * W + x];
+      if (x < s.BX0[c]) s.BX0[c] = x;
+      if (x > s.BX1[c]) s.BX1[c] = x;
+      if (y < s.BY0[c]) s.BY0[c] = y;
+      if (y > s.BY1[c]) s.BY1[c] = y;
+    }
   // each cell's wall, walked out from its middle at NRA angles
   for (let c = 0; c < s.nc; c++)
     for (let k = 0; k < NRA; k++) {
@@ -281,6 +302,11 @@ function build(s) {
       }
       s.RW[c * NRA + k] = r > 255 + 8 ? 255 : r - 8;
     }
+  for (let c = 0; c < s.nc; c++) {
+    let m = 0;
+    for (let k = 0; k < NRA; k++) if (s.RW[c * NRA + k] > m) m = s.RW[c * NRA + k];
+    s.CR[c] = m;
+  }
   // the grains: spread over the face like seeds in a head, each a little off its place
   for (let c = 0; c < s.nc; c++) {
     const i = s.CI[c], j = s.CJ[c];
@@ -295,6 +321,7 @@ function build(s) {
     }
   }
   s.bt = v;
+  s.full = 1;
 }
 
 function place(s, c, g) {
@@ -309,16 +336,19 @@ function place(s, c, g) {
   const rf = (s.GU[k] * inner) >> 8;
   const rwl = inner;
   const r = rf + (((rwl - rf) * EASE[s.GA[k] >> 4]) >> 12);
-  s.GX[k] = s.CX[c] + ((COS(t) * r) >> 14);
-  s.GY[k] = s.CY[c] + ((SIN[t] * r) >> 14);
-  s.GK[k] = s.GA[k] >> 6;
+  const nx = s.CX[c] + ((COS(t) * r) >> 14), ny = s.CY[c] + ((SIN[t] * r) >> 14), nk = s.GA[k] >> 6;
+  // a quarter of an LED, or a step in its size, and the cell is drawn again
+  if (nx >> 2 !== s.GX[k] >> 2 || ny >> 2 !== s.GY[k] >> 2 || nk >> 2 !== s.GK[k] >> 2) s.DIRTY[c] = 1;
+  s.GX[k] = nx;
+  s.GY[k] = ny;
+  s.GK[k] = nk;
 }
 
-// the light at (px, py), Q4: the shade, and every fleck that reaches it
-function lightAt(s, px, py) {
+// the light at (px, py), Q4: the shade, and every fleck of the nl in CF that reaches it
+function lightAt(s, px, py, nl) {
   let L = AMB;
-  for (let f = 0; f < NFM; f++) {
-    if (s.FI[f] === 0) continue;
+  for (let n = 0; n < nl; n++) {
+    const f = s.CF[n];
     const dx = px - s.FX[f], dy = ((py - s.FY[f]) * 13) >> 4, r = s.FR[f] + (s.FR[f] >> 2);
     if (dx > r || dx < -r || dy > r || dy < -r) continue;
     const q = ((dx * dx + dy * dy) * s.FIR[f]) >> 16;
@@ -371,29 +401,38 @@ function tick(s) {
     s.FR[f] = r;
     s.FIR[f] = tdiv(1 << 24, r * r);
   }
-  // the grains: each runs to the wall from light over its threshold and creeps back below it
+  // the grains: each runs to the wall from light over its threshold and creeps back below it;
+  // half the cells move a tick, each by two ticks' worth
   const thr = at3(THA, s.k3);
   const st = at3(STA, s.k4), bn = at3(BNA, s.k4);
-  for (let c = 0; c < s.nc; c++) {
+  for (let c = s.tc & 1; c < s.nc; c += 2) {
     let sum = 0;
     const om = st * s.CD[c];
+    // the flecks that can reach this cell
+    let nl = 0;
+    for (let f = 0; f < NFM; f++) {
+      if (s.FI[f] === 0) continue;
+      const r = s.FR[f] + (s.FR[f] >> 2), dx = s.CX[c] - s.FX[f], dy = ((s.CY[c] - s.FY[f]) * 13) >> 4, cr = s.CR[c];
+      if (dx > r + cr || dx < -r - cr || dy > r + cr || dy < -r - cr) continue;
+      s.CF[nl++] = f;
+    }
     for (let g = 0; g < s.ng; g++) {
       const k = c * NGM + g;
-      const L = lightAt(s, s.GX[k], s.GY[k]);
+      const L = lightAt(s, s.GX[k], s.GY[k], nl);
       let A = 2048 + (L - thr) * 40;
       A = A < 0 ? 0 : A > 4096 ? 4096 : A;
       const a = s.GA[k];
       if (A > a) {
-        const d = (22 * s.GV[k]) >> 8;
+        const d = (44 * s.GV[k]) >> 8;
         s.GA[k] = a + (A - a < d ? A - a : d);
       } else if (A < a) {
-        const d = (5 * s.GV[k]) >> 8;
+        const d = (10 * s.GV[k]) >> 8;
         s.GA[k] = a - (a - A < d ? a - A : d);
       }
       // streaming: faster along the walls than across the face, slow where it piles up
       const t = s.GT[k] >> 4;
       const pile = 256 + ((bn * COS((t - s.CP[c]) & 4095)) >> 14);
-      s.GT[k] = (s.GT[k] + ((((om * (1024 + ((3 * s.GA[k]) >> 2))) >> 12) * pile) >> 8)) & 65535;
+      s.GT[k] = (s.GT[k] + ((((om * (1024 + ((3 * s.GA[k]) >> 2))) >> 11) * pile) >> 8)) & 65535;
       place(s, c, g);
       sum += s.GA[k];
     }
@@ -457,42 +496,89 @@ const SUNC = [190, 160, 70]; // the sun through it
 const CLR = [218, 230, 220]; // a cell's clear sap, of 256 of the light
 const GDK = [20, 66, 18], GLT = [96, 226, 70]; // a grain's green at its rim and its middle
 
-export function draw(display, params) {
-  const s = params.st;
-  if (!s || !s.init) return;
-  const GAB = s.GAB, GSB = s.GSB;
-  GAB.fill(0);
-  // every grain as a bead inside its own cell; where two overlap the nearer middle wins
-  for (let c = 0; c < s.nc; c++)
-    for (let g = 0; g < s.ng; g++) {
-      const k = c * NGM + g, gx = s.GX[k], gy = s.GY[k];
-      const gs = s.GRT[s.GK[k]], igs = s.GIR[s.GK[k]], rr = (gs * 5) >> 2;
-      let x0 = (gx - rr) >> 4, x1 = (gx + rr) >> 4, y0 = (gy - rr) >> 4, y1 = (gy + rr) >> 4;
-      if (x1 < 0 || y1 < 0 || x0 >= W || y0 >= H) continue;
-      if (x0 < 0) x0 = 0;
-      if (y0 < 0) y0 = 0;
-      if (x1 >= W) x1 = W - 1;
-      if (y1 >= H) y1 = H - 1;
-      for (let y = y0; y <= y1; y++) {
-        const dy = y * 16 + 8 - gy;
-        for (let x = x0; x <= x1; x++) {
-          const p = y * W + x;
-          if (s.ID[p] !== c) continue;
-          const dx = x * 16 + 8 - gx;
-          const q = ((dx * dx + dy * dy) * igs) >> 16;
-          if (q >= 330) continue;
-          // lit from the upper left: brighter on that side of the middle
-          let sh = GSH[q] + tdiv((-dx - dy) * 48, gs);
-          sh = sh < 0 ? 0 : sh > 255 ? 255 : sh;
-          const a = GAL[q];
-          if (a > GAB[p] || (a === GAB[p] && sh > GSB[p])) {
-            GAB[p] = a;
-            GSB[p] = sh;
-          }
+// one cell's grains as beads, and from them how much light each of its LEDs lets through
+function restamp(s, c) {
+  s.DIRTY[c] = 0;
+  const x0 = s.BX0[c], x1 = s.BX1[c], y0 = s.BY0[c], y1 = s.BY1[c];
+  if (x0 > x1) return;
+  const GAB = s.GAB, GSB = s.GSB, ID = s.ID;
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) if (ID[y * W + x] === c) GAB[y * W + x] = 0;
+  // where two grains overlap the nearer middle wins
+  for (let g = 0; g < s.ng; g++) {
+    const k = c * NGM + g, gx = s.GX[k], gy = s.GY[k];
+    const gs = s.GRT[s.GK[k]], igs = s.GIR[s.GK[k]], rr = (gs * 5) >> 2;
+    let bx0 = (gx - rr) >> 4, bx1 = (gx + rr) >> 4, by0 = (gy - rr) >> 4, by1 = (gy + rr) >> 4;
+    if (bx0 < x0) bx0 = x0;
+    if (by0 < y0) by0 = y0;
+    if (bx1 > x1) bx1 = x1;
+    if (by1 > y1) by1 = y1;
+    for (let y = by0; y <= by1; y++) {
+      const dy = y * 16 + 8 - gy;
+      for (let x = bx0; x <= bx1; x++) {
+        const p = y * W + x;
+        if (ID[p] !== c) continue;
+        const dx = x * 16 + 8 - gx;
+        const q = ((dx * dx + dy * dy) * igs) >> 16;
+        if (q >= 330) continue;
+        // lit from the upper left: brighter on that side of the middle
+        let sh = GSH[q] + tdiv((-dx - dy) * 48, gs);
+        sh = sh < 0 ? 0 : sh > 255 ? 255 : sh;
+        const a = GAL[q];
+        if (a > GAB[p] || (a === GAB[p] && sh > GSB[p])) {
+          GAB[p] = a;
+          GSB[p] = sh;
         }
       }
     }
-  const RS = s.RS, RX0 = s.RX0, RX1 = s.RX1;
+  }
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const p = y * W + x;
+      if (ID[p] !== c) continue;
+      let R = CLR[0], G = CLR[1], B = CLR[2];
+      const a = GAB[p];
+      if (a > 0) {
+        const sh = GSB[p];
+        R += ((GDK[0] + (((GLT[0] - GDK[0]) * sh) >> 8) - R) * a) >> 8;
+        G += ((GDK[1] + (((GLT[1] - GDK[1]) * sh) >> 8) - G) * a) >> 8;
+        B += ((GDK[2] + (((GLT[2] - GDK[2]) * sh) >> 8) - B) * a) >> 8;
+      }
+      if (s.WD[p] + s.W3[p] < s.jn) {
+        // an air space where three cells meet
+        R = (R * 50) >> 8;
+        G = (G * 60) >> 8;
+        B = (B * 55) >> 8;
+      } else if (s.WD[p] < WT) {
+        R = (R * 120) >> 8;
+        G = (G * 140) >> 8;
+        B = (B * 130) >> 8;
+      }
+      s.ALB[p * 3] = R;
+      s.ALB[p * 3 + 1] = G;
+      s.ALB[p * 3 + 2] = B;
+    }
+}
+
+export function draw(display, params) {
+  const s = params.st;
+  if (!s || !s.init) return;
+  // the cells whose grains have moved, a few a frame, or all of them for a new tissue
+  if (s.full) {
+    for (let c = 0; c < s.nc; c++) restamp(s, c);
+    s.full = 0;
+  } else {
+    let done = 0;
+    for (let n = 0; n < s.nc && done < KST; n++) {
+      const c = s.rp;
+      s.rp = c + 1 >= s.nc ? 0 : c + 1;
+      if (s.DIRTY[c]) {
+        restamp(s, c);
+        done++;
+      }
+    }
+  }
+  const RS = s.RS, RX0 = s.RX0, RX1 = s.RX1, ALB = s.ALB;
   for (let y = 0; y < H; y++) {
     // the flecks this row crosses, and where
     const py = y * 16 + 8;
@@ -507,7 +593,7 @@ export function draw(display, params) {
       nr++;
     }
     for (let x = 0; x < W; x++) {
-      const p = y * W + x;
+      const o = (y * W + x) * 3;
       let L = 0;
       for (let n = 0; n < nr; n++) {
         if (x < RX0[n] || x > RX1[n]) continue;
@@ -515,29 +601,9 @@ export function draw(display, params) {
         const q = ((dx * dx + dy * dy) * s.FIR[f]) >> 16;
         if (q < 1024) L += (FPROF[q] * s.FI[f]) >> 8;
       }
-      const lr = LAMP[0] + ((SUNC[0] * L) >> 8), lg = LAMP[1] + ((SUNC[1] * L) >> 8), lb = LAMP[2] + ((SUNC[2] * L) >> 8);
-      let R = (lr * CLR[0]) >> 8, G = (lg * CLR[1]) >> 8, B = (lb * CLR[2]) >> 8;
-      const a = GAB[p];
-      if (a > 0) {
-        const sh = GSB[p];
-        const gr = (lr * (GDK[0] + (((GLT[0] - GDK[0]) * sh) >> 8))) >> 8;
-        const gg = (lg * (GDK[1] + (((GLT[1] - GDK[1]) * sh) >> 8))) >> 8;
-        const gb = (lb * (GDK[2] + (((GLT[2] - GDK[2]) * sh) >> 8))) >> 8;
-        R += ((gr - R) * a) >> 8;
-        G += ((gg - G) * a) >> 8;
-        B += ((gb - B) * a) >> 8;
-      }
-      const wd = s.WD[p], w3 = s.W3[p];
-      if (wd + w3 < s.jn) {
-        // an air space where three cells meet
-        R = (R * 50) >> 8;
-        G = (G * 60) >> 8;
-        B = (B * 55) >> 8;
-      } else if (wd < WT) {
-        R = (R * 120) >> 8;
-        G = (G * 140) >> 8;
-        B = (B * 130) >> 8;
-      }
+      const R = ((LAMP[0] + ((SUNC[0] * L) >> 8)) * ALB[o]) >> 8;
+      const G = ((LAMP[1] + ((SUNC[1] * L) >> 8)) * ALB[o + 1]) >> 8;
+      const B = ((LAMP[2] + ((SUNC[2] * L) >> 8)) * ALB[o + 2]) >> 8;
       display.setPixel(x, y, R > 255 ? 255 : R, G > 255 ? 255 : G, B > 255 ? 255 : B);
     }
   }

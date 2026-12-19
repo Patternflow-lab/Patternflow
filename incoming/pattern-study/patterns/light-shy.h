@@ -11,7 +11,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine and the profiles
-// of a fleck and a grain, and takes about 100 KB from the heap in one piece:
+// of a fleck and a grain, and takes about 124 KB from the heap in one piece:
 // for each LED the cell it lies in and how far it is from that cell's wall and
 // the third cell's, the grains as last drawn, each cell's wall measured at 32
 // angles, and the grains themselves, sixteen to a cell at most. The statics
@@ -49,6 +49,7 @@ constexpr int32_t NFM = 12;      // flecks at most
 constexpr int32_t NRA = 32;      // the angles a cell's wall is measured at
 constexpr int32_t WT = 13;       // a wall's half thickness, Q4 LEDs
 constexpr int32_t AMB = 40;      // the shade's light, of 256 for a full fleck
+constexpr int32_t KST = 8;       // cells whose grains are drawn again a frame, at most
 
 // the tissues at -1, 0 and 1: moss, a garden leaf, a water weed
 static const int32_t SXA[3] = {208, 164, 120};  // the cells' spacing across, Q4
@@ -84,6 +85,7 @@ static uint8_t* WD = nullptr;  // how far from its wall, Q4
 static uint8_t* W3 = nullptr;  // and from the third cell's
 static uint8_t* GAB = nullptr;  // the grains as drawn: cover
 static uint8_t* GSB = nullptr;  // and shading
+static uint8_t* ALB = nullptr;  // and how much of the light each LED lets through, of 256
 static uint16_t* GT = nullptr;  // each grain's angle, of 65536 a turn
 static int16_t* GU = nullptr;   // how far out across the face, of 256
 static int16_t* GA = nullptr;   // how far gone to the wall, Q12
@@ -104,6 +106,11 @@ static int32_t CI[NCM], CJ[NCM];  // and its place in the lattice
 static int32_t CD[NCM], CP[NCM];  // which way it streams, and where it piles up
 static int32_t CA[NCM];           // how far its grains have gone to the walls, Q12, the mean
 static int32_t OLD[NCM], NX[NCM], NY[NCM];
+static uint8_t DIRTY[NCM];  // a cell whose grains have moved since it was drawn
+static uint8_t BX0[NCM], BX1[NCM], BY0[NCM], BY1[NCM];  // its LEDs' box
+static int32_t rp = 0, full = 0;
+static int32_t CR[NCM];  // how far its farthest wall is, Q4
+static int32_t CF[NFM];  // the flecks that reach a cell
 // the flecks
 static int32_t FBX[NFM], FBY[NFM], FTX[NFM], FTY[NFM], FAX[NFM], FAY[NFM];
 static uint32_t FPX[NFM], FPY[NFM], FPQ[NFM];
@@ -151,7 +158,7 @@ static void tables() {
   if (tablesBuilt) return;
   if (!RW) {
     const size_t G = (size_t)NCM * NGM;
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)NCM * NRA + (size_t)N * 5 + G * 2 * 6 + G);
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)NCM * NRA + (size_t)N * 8 + G * 2 * 6 + G);
     if (!m) return;
     GT = (uint16_t*)m;
     GU = (int16_t*)(GT + G);
@@ -165,7 +172,8 @@ static void tables() {
     W3 = WD + N;
     GAB = W3 + N;
     GSB = GAB + N;
-    GK = GSB + N;
+    ALB = GSB + N;
+    GK = ALB + N * 3;
   }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
@@ -296,6 +304,20 @@ static void build() {
       WD[p] = (uint8_t)NB[1];
       W3[p] = (uint8_t)NB[2];
     }
+  // each cell's box
+  for (int32_t c = 0; c < nc; c++) {
+    BX0[c] = BY0[c] = 255;
+    BX1[c] = BY1[c] = 0;
+    DIRTY[c] = 1;
+  }
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t c = ID[y * W + x];
+      if (x < BX0[c]) BX0[c] = (uint8_t)x;
+      if (x > BX1[c]) BX1[c] = (uint8_t)x;
+      if (y < BY0[c]) BY0[c] = (uint8_t)y;
+      if (y > BY1[c]) BY1[c] = (uint8_t)y;
+    }
   // each cell's wall, walked out from its middle at NRA angles
   for (int32_t c = 0; c < nc; c++)
     for (int32_t k = 0; k < NRA; k++) {
@@ -317,6 +339,12 @@ static void build() {
       }
       RW[c * NRA + k] = (uint8_t)(r > 255 + 8 ? 255 : r - 8);
     }
+  for (int32_t c = 0; c < nc; c++) {
+    int32_t m = 0;
+    for (int32_t k = 0; k < NRA; k++)
+      if (RW[c * NRA + k] > m) m = RW[c * NRA + k];
+    CR[c] = m;
+  }
   // the grains: spread over the face like seeds in a head, each a little off its place
   for (int32_t c = 0; c < nc; c++) {
     const int32_t i = CI[c], j = CJ[c];
@@ -331,6 +359,7 @@ static void build() {
     }
   }
   bt = v;
+  full = 1;
 }
 
 static void place(int32_t c, int32_t g) {
@@ -344,16 +373,19 @@ static void place(int32_t c, int32_t g) {
   if (inner < 0) inner = 0;
   const int32_t rf = (GU[k] * inner) >> 8;
   const int32_t r = rf + (((inner - rf) * EASE[GA[k] >> 4]) >> 12);
-  GX[k] = (int16_t)(CX[c] + ((COS(t) * r) >> 14));
-  GY[k] = (int16_t)(CY[c] + ((SIN[t] * r) >> 14));
-  GK[k] = (uint8_t)(GA[k] >> 6);
+  const int32_t nx = CX[c] + ((COS(t) * r) >> 14), ny = CY[c] + ((SIN[t] * r) >> 14), nk = GA[k] >> 6;
+  // a quarter of an LED, or a step in its size, and the cell is drawn again
+  if (nx >> 2 != GX[k] >> 2 || ny >> 2 != GY[k] >> 2 || nk >> 2 != GK[k] >> 2) DIRTY[c] = 1;
+  GX[k] = (int16_t)nx;
+  GY[k] = (int16_t)ny;
+  GK[k] = (uint8_t)nk;
 }
 
-// the light at (px, py), Q4: the shade, and every fleck that reaches it
-static int32_t lightAt(int32_t px, int32_t py) {
+// the light at (px, py), Q4: the shade, and every fleck of the nl in CF that reaches it
+static int32_t lightAt(int32_t px, int32_t py, int32_t nl) {
   int32_t L = AMB;
-  for (int32_t f = 0; f < NFM; f++) {
-    if (FI[f] == 0) continue;
+  for (int32_t n = 0; n < nl; n++) {
+    const int32_t f = CF[n];
     const int32_t dx = px - FX[f], dy = ((py - FY[f]) * 13) >> 4, r = FR[f] + (FR[f] >> 2);
     if (dx > r || dx < -r || dy > r || dy < -r) continue;
     const int32_t q = ((dx * dx + dy * dy) * FIR[f]) >> 16;
@@ -406,29 +438,38 @@ static void tick() {
     FR[f] = r;
     FIR[f] = (1 << 24) / (r * r);
   }
-  // the grains: each runs to the wall from light over its threshold and creeps back below it
+  // the grains: each runs to the wall from light over its threshold and creeps back below it;
+  // half the cells move a tick, each by two ticks' worth
   const int32_t thr = at3(THA, k3);
   const int32_t st = at3(STA, k4), bn = at3(BNA, k4);
-  for (int32_t c = 0; c < nc; c++) {
+  for (int32_t c = (int32_t)(tc & 1); c < nc; c += 2) {
     int32_t sum = 0;
     const int32_t om = st * CD[c];
+    // the flecks that can reach this cell
+    int32_t nl = 0;
+    for (int32_t f = 0; f < NFM; f++) {
+      if (FI[f] == 0) continue;
+      const int32_t r = FR[f] + (FR[f] >> 2), dx = CX[c] - FX[f], dy = ((CY[c] - FY[f]) * 13) >> 4, cr = CR[c];
+      if (dx > r + cr || dx < -r - cr || dy > r + cr || dy < -r - cr) continue;
+      CF[nl++] = f;
+    }
     for (int32_t g = 0; g < ng; g++) {
       const int32_t k = c * NGM + g;
-      const int32_t L = lightAt(GX[k], GY[k]);
+      const int32_t L = lightAt(GX[k], GY[k], nl);
       int32_t A = 2048 + (L - thr) * 40;
       A = A < 0 ? 0 : A > 4096 ? 4096 : A;
       const int32_t a = GA[k];
       if (A > a) {
-        const int32_t d = (22 * GV[k]) >> 8;
+        const int32_t d = (44 * GV[k]) >> 8;
         GA[k] = (int16_t)(a + (A - a < d ? A - a : d));
       } else if (A < a) {
-        const int32_t d = (5 * GV[k]) >> 8;
+        const int32_t d = (10 * GV[k]) >> 8;
         GA[k] = (int16_t)(a - (a - A < d ? a - A : d));
       }
       // streaming: faster along the walls than across the face, slow where it piles up
       const int32_t t = GT[k] >> 4;
       const int32_t pile = 256 + ((bn * COS((t - CP[c]) & 4095)) >> 14);
-      GT[k] = (uint16_t)((GT[k] + ((((om * (1024 + ((3 * GA[k]) >> 2))) >> 12) * pile) >> 8)) & 65535);
+      GT[k] = (uint16_t)((GT[k] + ((((om * (1024 + ((3 * GA[k]) >> 2))) >> 11) * pile) >> 8)) & 65535);
       place(c, g);
       sum += GA[k];
     }
@@ -485,6 +526,70 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// one cell's grains as beads, and from them how much light each of its LEDs lets through
+static void restamp(int32_t c) {
+  DIRTY[c] = 0;
+  const int32_t x0 = BX0[c], x1 = BX1[c], y0 = BY0[c], y1 = BY1[c];
+  if (x0 > x1) return;
+  for (int32_t y = y0; y <= y1; y++)
+    for (int32_t x = x0; x <= x1; x++)
+      if (ID[y * W + x] == c) GAB[y * W + x] = 0;
+  // where two grains overlap the nearer middle wins
+  for (int32_t g = 0; g < ng; g++) {
+    const int32_t k = c * NGM + g, gx = GX[k], gy = GY[k];
+    const int32_t grs = GRT[GK[k]], igs = GIR[GK[k]], rr = (grs * 5) >> 2;
+    int32_t bx0 = (gx - rr) >> 4, bx1 = (gx + rr) >> 4, by0 = (gy - rr) >> 4, by1 = (gy + rr) >> 4;
+    if (bx0 < x0) bx0 = x0;
+    if (by0 < y0) by0 = y0;
+    if (bx1 > x1) bx1 = x1;
+    if (by1 > y1) by1 = y1;
+    for (int32_t y = by0; y <= by1; y++) {
+      const int32_t dy = y * 16 + 8 - gy;
+      for (int32_t x = bx0; x <= bx1; x++) {
+        const int32_t p = y * W + x;
+        if (ID[p] != c) continue;
+        const int32_t dx = x * 16 + 8 - gx;
+        const int32_t q = ((dx * dx + dy * dy) * igs) >> 16;
+        if (q >= 330) continue;
+        // lit from the upper left: brighter on that side of the middle
+        int32_t sh = GSH[q] + (-dx - dy) * 48 / grs;
+        sh = sh < 0 ? 0 : sh > 255 ? 255 : sh;
+        const int32_t a = GAL[q];
+        if (a > GAB[p] || (a == GAB[p] && sh > GSB[p])) {
+          GAB[p] = (uint8_t)a;
+          GSB[p] = (uint8_t)sh;
+        }
+      }
+    }
+  }
+  for (int32_t y = y0; y <= y1; y++)
+    for (int32_t x = x0; x <= x1; x++) {
+      const int32_t p = y * W + x;
+      if (ID[p] != c) continue;
+      int32_t R = CLR[0], G = CLR[1], B = CLR[2];
+      const int32_t a = GAB[p];
+      if (a > 0) {
+        const int32_t sh = GSB[p];
+        R += ((GDK[0] + (((GLT[0] - GDK[0]) * sh) >> 8) - R) * a) >> 8;
+        G += ((GDK[1] + (((GLT[1] - GDK[1]) * sh) >> 8) - G) * a) >> 8;
+        B += ((GDK[2] + (((GLT[2] - GDK[2]) * sh) >> 8) - B) * a) >> 8;
+      }
+      if (WD[p] + W3[p] < jn) {
+        // an air space where three cells meet
+        R = (R * 50) >> 8;
+        G = (G * 60) >> 8;
+        B = (B * 55) >> 8;
+      } else if (WD[p] < WT) {
+        R = (R * 120) >> 8;
+        G = (G * 140) >> 8;
+        B = (B * 130) >> 8;
+      }
+      ALB[p * 3] = (uint8_t)R;
+      ALB[p * 3 + 1] = (uint8_t)G;
+      ALB[p * 3 + 2] = (uint8_t)B;
+    }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init || !RW) {
@@ -493,37 +598,21 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(GAB, 0, N);
-  // every grain as a bead inside its own cell; where two overlap the nearer middle wins
-  for (int32_t c = 0; c < nc; c++)
-    for (int32_t g = 0; g < ng; g++) {
-      const int32_t k = c * NGM + g, gx = GX[k], gy = GY[k];
-      const int32_t grs = GRT[GK[k]], igs = GIR[GK[k]], rr = (grs * 5) >> 2;
-      int32_t x0 = (gx - rr) >> 4, x1 = (gx + rr) >> 4, y0 = (gy - rr) >> 4, y1 = (gy + rr) >> 4;
-      if (x1 < 0 || y1 < 0 || x0 >= W || y0 >= H) continue;
-      if (x0 < 0) x0 = 0;
-      if (y0 < 0) y0 = 0;
-      if (x1 >= W) x1 = W - 1;
-      if (y1 >= H) y1 = H - 1;
-      for (int32_t y = y0; y <= y1; y++) {
-        const int32_t dy = y * 16 + 8 - gy;
-        for (int32_t x = x0; x <= x1; x++) {
-          const int32_t p = y * W + x;
-          if (ID[p] != c) continue;
-          const int32_t dx = x * 16 + 8 - gx;
-          const int32_t q = ((dx * dx + dy * dy) * igs) >> 16;
-          if (q >= 330) continue;
-          // lit from the upper left: brighter on that side of the middle
-          int32_t sh = GSH[q] + (-dx - dy) * 48 / grs;
-          sh = sh < 0 ? 0 : sh > 255 ? 255 : sh;
-          const int32_t a = GAL[q];
-          if (a > GAB[p] || (a == GAB[p] && sh > GSB[p])) {
-            GAB[p] = (uint8_t)a;
-            GSB[p] = (uint8_t)sh;
-          }
-        }
+  // the cells whose grains have moved, a few a frame, or all of them for a new tissue
+  if (full) {
+    for (int32_t c = 0; c < nc; c++) restamp(c);
+    full = 0;
+  } else {
+    int32_t done = 0;
+    for (int32_t n = 0; n < nc && done < KST; n++) {
+      const int32_t c = rp;
+      rp = c + 1 >= nc ? 0 : c + 1;
+      if (DIRTY[c]) {
+        restamp(c);
+        done++;
       }
     }
+  }
   for (int32_t y = 0; y < H; y++) {
     // the flecks this row crosses, and where
     const int32_t py = y * 16 + 8;
@@ -538,7 +627,7 @@ void draw() {
       nr++;
     }
     for (int32_t x = 0; x < W; x++) {
-      const int32_t p = y * W + x;
+      const int32_t o = (y * W + x) * 3;
       int32_t L = 0;
       for (int32_t n = 0; n < nr; n++) {
         if (x < RX0[n] || x > RX1[n]) continue;
@@ -546,29 +635,9 @@ void draw() {
         const int32_t q = ((dx * dx + dy * dy) * FIR[f]) >> 16;
         if (q < 1024) L += (FPROF[q] * FI[f]) >> 8;
       }
-      const int32_t lr = LAMP[0] + ((SUNC[0] * L) >> 8), lg = LAMP[1] + ((SUNC[1] * L) >> 8), lb = LAMP[2] + ((SUNC[2] * L) >> 8);
-      int32_t R = (lr * CLR[0]) >> 8, G = (lg * CLR[1]) >> 8, B = (lb * CLR[2]) >> 8;
-      const int32_t a = GAB[p];
-      if (a > 0) {
-        const int32_t sh = GSB[p];
-        const int32_t gr = (lr * (GDK[0] + (((GLT[0] - GDK[0]) * sh) >> 8))) >> 8;
-        const int32_t gg = (lg * (GDK[1] + (((GLT[1] - GDK[1]) * sh) >> 8))) >> 8;
-        const int32_t gb = (lb * (GDK[2] + (((GLT[2] - GDK[2]) * sh) >> 8))) >> 8;
-        R += ((gr - R) * a) >> 8;
-        G += ((gg - G) * a) >> 8;
-        B += ((gb - B) * a) >> 8;
-      }
-      const int32_t wd = WD[p], w3 = W3[p];
-      if (wd + w3 < jn) {
-        // an air space where three cells meet
-        R = (R * 50) >> 8;
-        G = (G * 60) >> 8;
-        B = (B * 55) >> 8;
-      } else if (wd < WT) {
-        R = (R * 120) >> 8;
-        G = (G * 140) >> 8;
-        B = (B * 130) >> 8;
-      }
+      const int32_t R = ((LAMP[0] + ((SUNC[0] * L) >> 8)) * ALB[o]) >> 8;
+      const int32_t G = ((LAMP[1] + ((SUNC[1] * L) >> 8)) * ALB[o + 1]) >> 8;
+      const int32_t B = ((LAMP[2] + ((SUNC[2] * L) >> 8)) * ALB[o + 2]) >> 8;
       PFCanvas::setPixel(x, y, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(G > 255 ? 255 : G), (uint8_t)(B > 255 ? 255 : B));
     }
   }
