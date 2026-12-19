@@ -14,7 +14,7 @@
 // Knob 1: Temper. How the carts are wired. At -1 nearly every cart is wired straight and excited, so it turns away from light and runs from it into the dark corners; in the middle every wiring is in the crowd, the shy ones hiding, the fond ones stopped in a ring round each bulb, the curious ones going from pool to pool and the fierce ones racing through the bright middle; at 1 nearly every cart is wired crossed and charges the nearest light.
 // Knob 2: Carts. How many carts are on the floor, from three to twenty-four. Turning it down lifts the last ones off the floor; turning it up puts them back where they were.
 // Knob 3: Beacons. Lights of the carts' own. At -1 no cart carries a light and only the hanging bulbs light the floor; in the middle a third of the carts carry a coloured bulb that the others see and steer by; at 1 every cart carries one and the hanging bulbs are switched off, so the carts steer only by each other.
-// Knob 4: Drop. How far the bulbs hang down from the ceiling. At -1 they hang high and light broad, soft pools that reach across the floor; at 1 they hang low over the tiles and throw small, hard, bright pools with dark floor between, and the shorter cords swing slower.
+// Knob 4: Drop. How far the bulbs hang down from the ceiling. At -1 they hang high and light broad, soft pools that reach across the floor; at 1 they hang low over the tiles and throw small, hard, bright pools with dark floor between, and on their longer cords they swing slower.
 //
 // The floor is seen from straight above: square tiles in a dim blue room, three bare bulbs hanging on
 // cords, each lighting a warm pool under it. A cart is a little shell on two wheels with a light-eye
@@ -28,10 +28,11 @@
 // and turns. Carts carrying a bulb light the floor round them in their colour, and every other cart
 // sees that light as it sees the hanging bulbs.
 //
-// The bulbs swing a little on their cords when a draught comes through, each at its own pace, so the
-// pools sway. Now and then a bulb is moved: it goes dark, sometimes flickering as it blows, and comes
-// back on somewhere else, and the crowd has to find it. Every few minutes a fuse goes and the room is
-// dark for some seconds but for the carts' own lights.
+// The bulbs hang from trolleys on the ceiling. Every few seconds a trolley rolls its bulb to a new
+// place, the bulb swinging as it starts and stops, and the crowd breaks up and forms again round it:
+// the fond ones follow, the shy ones scatter from its path. A draught sets the bulbs swinging too.
+// Now and then a bulb blows instead of rolling, flickers out and comes back on at the new place, and
+// every few minutes a fuse goes and the room is dark for some seconds but for the carts' own lights.
 //
 // The device twin, crossed-wires.h, draws the same frames: every number is an integer, the sine is a
 // table from Bhaskara's approximation, the light falloff is a table built with an exact integer square
@@ -156,6 +157,7 @@ function newState() {
     BK: new Int32Array(NC), BT: new Int32Array(NC),
     SA: new Int32Array(NC), SB: new Int32Array(NC),
     LX: new Int32Array(NL), LY: new Int32Array(NL), LP: new Int32Array(NL), LS: new Int32Array(NL), LC: new Int32Array(NL),
+    TX: new Int32Array(NL), TY: new Int32Array(NL), UX: new Int32Array(NL), UY: new Int32Array(NL),
     SX: new Int32Array(NL), SY: new Int32Array(NL), VX: new Int32Array(NL), VY: new Int32Array(NL),
     gust: 0, bo: 0, bon: 0,
     LTB: new Int32Array(TN), ltFor: -9999,
@@ -174,7 +176,7 @@ function rnd(s) {
 }
 const rndi = (s, k) => Math.floor(((rnd(s) >>> 16) * k) / 65536);
 
-// a place for bulb l on the floor, away from the other bulbs
+// a place for bulb l to go on the floor, away from where the other bulbs are going
 function placeLamp(s, l) {
   let bx = 0, by = 0;
   for (let t = 0; t < 8; t++) {
@@ -183,25 +185,27 @@ function placeLamp(s, l) {
     let ok = 1;
     for (let m = 0; m < NL; m++) {
       if (m === l) continue;
-      const dx = (bx - s.LX[m]) >> 4, dy = (by - s.LY[m]) >> 4;
+      const dx = (bx - s.TX[m]) >> 4, dy = (by - s.TY[m]) >> 4;
       if (dx * dx + dy * dy < 36 * 36 * 256) ok = 0;
     }
     if (ok) break;
   }
-  s.LX[l] = bx;
-  s.LY[l] = by;
+  s.TX[l] = bx;
+  s.TY[l] = by;
 }
 
 function seed(s) {
   for (let l = 0; l < NL; l++) {
-    s.LX[l] = -(200 << 8);
-    s.LY[l] = -(200 << 8);
+    s.TX[l] = -(200 << 8);
+    s.TY[l] = -(200 << 8);
   }
   for (let l = 0; l < NL; l++) {
     placeLamp(s, l);
+    s.LX[l] = s.TX[l];
+    s.LY[l] = s.TY[l];
     s.LP[l] = 256;
     s.LS[l] = 0;
-    s.LC[l] = 1800 + rndi(s, 3600);
+    s.LC[l] = 120 + rndi(s, 900);
   }
   for (let i = 0; i < NC; i++) {
     s.X[i] = (5 << 8) + rndi(s, 54 << 8);
@@ -274,34 +278,63 @@ function tick(s) {
   }
   const h = at3([34, 18, 8], s.k4);
   for (let l = 0; l < NL; l++) {
-    // the bulb's own life: moved to a new place now and then, sometimes blowing first
-    // 0 lit, 1 fading out, 2 blowing, 3 dark while it is moved, 4 coming back on
+    // the bulb's own life: it rests a few seconds, then its trolley rolls it to a new place,
+    // or now and then it blows instead and comes back on there
+    // 0 resting, 2 blowing, 3 dark while it is moved, 4 coming back on, 5 rolling
     s.LC[l]--;
-    if (s.LC[l] <= 0) {
-      const st = s.LS[l];
-      if (st === 0) {
-        s.LS[l] = rndi(s, 4) === 0 ? 2 : 1;
-        s.LC[l] = 120;
-      } else if (st === 1 || st === 2) {
-        s.LS[l] = 3;
+    const st0 = s.LS[l];
+    if (st0 === 5) {
+      const dx = s.TX[l] - s.LX[l], dy = s.TY[l] - s.LY[l];
+      let wx = tdiv(dx, 40), wy = tdiv(dy, 40);
+      const aw = Math.max(wx < 0 ? -wx : wx, wy < 0 ? -wy : wy);
+      if (aw > 28) {
+        wx = tdiv(wx * 28, aw);
+        wy = tdiv(wy * 28, aw);
+      }
+      let ax = wx - s.UX[l], ay = wy - s.UY[l];
+      ax = ax < -2 ? -2 : ax > 2 ? 2 : ax;
+      ay = ay < -2 ? -2 : ay > 2 ? 2 : ay;
+      s.UX[l] += ax;
+      s.UY[l] += ay;
+      s.LX[l] += s.UX[l];
+      s.LY[l] += s.UY[l];
+      // the bulb lags its trolley as it starts and stops, and swings
+      s.VX[l] -= ax * 3;
+      s.VY[l] -= ay * 3;
+      const ux = s.UX[l] < 0 ? -s.UX[l] : s.UX[l], uy = s.UY[l] < 0 ? -s.UY[l] : s.UY[l];
+      if (dx < 128 && dx > -128 && dy < 128 && dy > -128 && ux <= 2 && uy <= 2) {
+        s.LS[l] = 0;
+        s.UX[l] = 0;
+        s.UY[l] = 0;
+        s.LC[l] = 240 + rndi(s, 900);
+      }
+    } else if (s.LC[l] <= 0) {
+      if (st0 === 0) {
         placeLamp(s, l);
+        if (rndi(s, 5) === 0) {
+          s.LS[l] = 2;
+          s.LC[l] = 120;
+        } else s.LS[l] = 5;
+      } else if (st0 === 2) {
+        s.LS[l] = 3;
+        s.LX[l] = s.TX[l];
+        s.LY[l] = s.TY[l];
         s.SX[l] = 0;
         s.SY[l] = 0;
         s.VX[l] = 0;
         s.VY[l] = 0;
         s.LC[l] = 90 + rndi(s, 120);
-      } else if (st === 3) {
+      } else if (st0 === 3) {
         s.LS[l] = 4;
         s.LC[l] = 60;
       } else {
         s.LS[l] = 0;
-        s.LC[l] = 2400 + rndi(s, 3600);
+        s.LC[l] = 240 + rndi(s, 900);
       }
     }
     const st = s.LS[l];
     let p = 256;
-    if (st === 1) p = Math.floor((s.LC[l] * 256) / 120);
-    else if (st === 2) p = rndi(s, 3) === 0 ? 0 : Math.floor((s.LC[l] * 256) / 120);
+    if (st === 2) p = rndi(s, 3) === 0 ? 0 : Math.floor((s.LC[l] * 256) / 120);
     else if (st === 3) p = 0;
     else if (st === 4) p = 256 - Math.floor((s.LC[l] * 256) / 60);
     if (s.bon && s.bo > 40) p = 0;

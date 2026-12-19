@@ -76,6 +76,7 @@ static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t n = 0;
 static int32_t X[NC], Y[NC], A[NC], NU[NC], RK[NC], BK[NC], BTN[NC], SA[NC], SB[NC];
 static int32_t LX[NL], LY[NL], LP[NL], LS[NL], LC[NL], SX[NL], SY[NL], VX[NL], VY[NL];
+static int32_t TX[NL], TY[NL], UX[NL], UY[NL];
 static int32_t gust = 0, bo = 0, bon = 0;
 static int32_t ltFor = -9999;
 
@@ -193,7 +194,7 @@ static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint3
 
 void setup() { tables(); }
 
-// a place for bulb l on the floor, away from the other bulbs
+// a place for bulb l to go on the floor, away from where the other bulbs are going
 static void placeLamp(int32_t l) {
   int32_t bx = 0, by = 0;
   for (int32_t t = 0; t < 8; t++) {
@@ -202,25 +203,27 @@ static void placeLamp(int32_t l) {
     int32_t ok = 1;
     for (int32_t m = 0; m < NL; m++) {
       if (m == l) continue;
-      const int32_t dx = (bx - LX[m]) >> 4, dy = (by - LY[m]) >> 4;
+      const int32_t dx = (bx - TX[m]) >> 4, dy = (by - TY[m]) >> 4;
       if (dx * dx + dy * dy < 36 * 36 * 256) ok = 0;
     }
     if (ok) break;
   }
-  LX[l] = bx;
-  LY[l] = by;
+  TX[l] = bx;
+  TY[l] = by;
 }
 
 static void seed() {
   for (int32_t l = 0; l < NL; l++) {
-    LX[l] = -(200 << 8);
-    LY[l] = -(200 << 8);
+    TX[l] = -(200 << 8);
+    TY[l] = -(200 << 8);
   }
   for (int32_t l = 0; l < NL; l++) {
     placeLamp(l);
+    LX[l] = TX[l];
+    LY[l] = TY[l];
     LP[l] = 256;
     LS[l] = 0;
-    LC[l] = 1800 + rndi(3600);
+    LC[l] = 120 + rndi(900);
   }
   for (int32_t i = 0; i < NC; i++) {
     X[i] = (5 << 8) + rndi(54 << 8);
@@ -300,34 +303,63 @@ static void tick() {
   }
   const int32_t h = at3(A_H, k4);
   for (int32_t l = 0; l < NL; l++) {
-    // 0 lit, 1 fading out, 2 blowing, 3 dark while it is moved, 4 coming back on
+    // 0 resting, 2 blowing, 3 dark while it is moved, 4 coming back on, 5 rolling
     LC[l]--;
-    if (LC[l] <= 0) {
-      const int32_t st = LS[l];
-      if (st == 0) {
-        LS[l] = rndi(4) == 0 ? 2 : 1;
-        LC[l] = 120;
-      } else if (st == 1 || st == 2) {
-        LS[l] = 3;
+    const int32_t st0 = LS[l];
+    if (st0 == 5) {
+      const int32_t dx = TX[l] - LX[l], dy = TY[l] - LY[l];
+      int32_t wx = dx / 40, wy = dy / 40;
+      const int32_t awx = wx < 0 ? -wx : wx, awy = wy < 0 ? -wy : wy;
+      const int32_t aw = awx > awy ? awx : awy;
+      if (aw > 28) {
+        wx = (wx * 28) / aw;
+        wy = (wy * 28) / aw;
+      }
+      int32_t ax = wx - UX[l], ay = wy - UY[l];
+      ax = ax < -2 ? -2 : ax > 2 ? 2 : ax;
+      ay = ay < -2 ? -2 : ay > 2 ? 2 : ay;
+      UX[l] += ax;
+      UY[l] += ay;
+      LX[l] += UX[l];
+      LY[l] += UY[l];
+      // the bulb lags its trolley as it starts and stops, and swings
+      VX[l] -= ax * 3;
+      VY[l] -= ay * 3;
+      const int32_t ux = UX[l] < 0 ? -UX[l] : UX[l], uy = UY[l] < 0 ? -UY[l] : UY[l];
+      if (dx < 128 && dx > -128 && dy < 128 && dy > -128 && ux <= 2 && uy <= 2) {
+        LS[l] = 0;
+        UX[l] = 0;
+        UY[l] = 0;
+        LC[l] = 240 + rndi(900);
+      }
+    } else if (LC[l] <= 0) {
+      if (st0 == 0) {
         placeLamp(l);
+        if (rndi(5) == 0) {
+          LS[l] = 2;
+          LC[l] = 120;
+        } else
+          LS[l] = 5;
+      } else if (st0 == 2) {
+        LS[l] = 3;
+        LX[l] = TX[l];
+        LY[l] = TY[l];
         SX[l] = 0;
         SY[l] = 0;
         VX[l] = 0;
         VY[l] = 0;
         LC[l] = 90 + rndi(120);
-      } else if (st == 3) {
+      } else if (st0 == 3) {
         LS[l] = 4;
         LC[l] = 60;
       } else {
         LS[l] = 0;
-        LC[l] = 2400 + rndi(3600);
+        LC[l] = 240 + rndi(900);
       }
     }
     const int32_t st = LS[l];
     int32_t p = 256;
-    if (st == 1)
-      p = (LC[l] * 256) / 120;
-    else if (st == 2)
+    if (st == 2)
       p = rndi(3) == 0 ? 0 : (LC[l] * 256) / 120;
     else if (st == 3)
       p = 0;
