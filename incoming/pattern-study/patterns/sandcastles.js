@@ -22,8 +22,8 @@
 // how wet it is: dry sand runs down to about 30 degrees, damp sand holds a wall nearly upright
 // because the water bridges between the grains pull them together, and soaked sand flows flat
 // again (Hornbaker and others, 1997). Wherever a step between two LEDs is steeper than the wetness
-// of the higher one allows, sand slides down it, so a tower stands, crumbles, or slumps by the
-// water in it alone.
+// of the higher one allows, sand slides down it, so whether a tower stands or slumps is down to
+// the water in it alone.
 //
 // The tide rises and falls on two slow swings that never come round together, and the water
 // table rises with it, so a moat fills from below before the sea reaches it. Every few seconds a
