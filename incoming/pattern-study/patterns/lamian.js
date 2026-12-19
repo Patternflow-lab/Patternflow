@@ -43,10 +43,12 @@ const TICK = 33333; // 30 ticks a second
 const M = 40; // points on the rope
 const PRE = 1800; // ticks of pulling before the panel opens at most: a minute
 const BY = 119; // the board's top row
-const Y0 = -3 * 256; // where the hands hold the ends, Q8: just above the panel
+const Y0 = -3 * 256; // the lowest the hands hold the ends, Q8: just above the panel
 const NP = 48; // flour motes at most
+const NS = 24; // puffs of steam from the pot at most
 const D1 = 600000; // the lamp's warmth: a turn in 600 s, in ticks of 1/1000 s
 const D2 = 137000; // the lamp's flicker of brightness: a turn in 137 s
+const D3 = 371000; // the daylight from the window behind, brightening and dimming as clouds pass: a turn in 371 s
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -86,9 +88,9 @@ for (let i = 0, a = 0; i <= 256; i++) {
   SQ[256 + i] = SQ[256 - i] = isqrt(65536 - i * i);
 }
 // square roots of the squared distances inside the rope, Q8 LEDs, by 2048ths of a squared LED-eighth:
-// the rope is at most 2090 wide each side, so 2134 steps reach it
-const SQT = new Int32Array(2176);
-for (let i = 0; i < 2176; i++) SQT[i] = isqrt((i << 11) + 1024);
+// the rope is at most 2351 wide each side, so 2700 steps reach it
+const SQT = new Int32Array(2816);
+for (let i = 0; i < 2816; i++) SQT[i] = isqrt((i << 11) + 1024);
 // one strand's roundness across it, Q8 in and out
 const SP = new Int32Array(256);
 for (let f = 0; f < 256; f++) {
@@ -127,14 +129,17 @@ for (let y = 0; y < H; y++)
     GLOW[y * W + x] = v < 0 ? 0 : v;
   }
 
-// the rope's half-width for each number of folds made, Q8
+// the rope's half-width for each number of folds made, Q8, and that for a rope thickened by tk of 256
 const RW = [920, 1060, 1230, 1400, 1580, 1760, 1930, 2090];
-// the doughs: plain wheat, yolk yellow, spinach green, buckwheat
+const rwOf = (k, tk) => (RW[k > 7 ? 7 : k] * tk) >> 8;
+// the doughs: plain wheat, yolk yellow, spinach green, buckwheat, beetroot, pumpkin
 const DOUGH = [
   [236, 206, 150],
   [248, 196, 86],
   [140, 200, 106],
-  [184, 152, 126],
+  [176, 140, 116],
+  [214, 104, 124],
+  [242, 156, 72],
 ];
 const FLW = [246, 242, 232]; // flour
 // gluten at -1, 0 and 1
@@ -144,26 +149,41 @@ const T_DAMP = [247, 250, 253]; // how much of its speed a point keeps a tick, o
 const T_BOB = [1300, 1800, 2300]; // the swing's height, Q8
 const T_BOBP = [46, 39, 32]; // and its length, ticks
 const T_SPRD = [44, 50, 54]; // the hands' spread, LEDs
+const T_GAP = [-512, 1536, 2560]; // how far above the board the cook folds the loop, Q8; slack dough gets there first
 
 function newState() {
   return {
     init: 0, acc: 0, rs: 1,
     k1: 0, k2: 512, k3: 0, k4: 15,
-    PX: new Int32Array(M), PY: new Int32Array(M), OX: new Int32Array(M), OY: new Int32Array(M),
-    SA: new Int32Array(M), // the arc to each point, Q4 LEDs
-    rest: 400, restT: 1700, n: 1, k: 0, kmax: 5,
+    // two ropes: the one in the hands, points 0..39, and the finished hank on its way to the pot, 40..79
+    PX: new Int32Array(2 * M), PY: new Int32Array(2 * M), OX: new Int32Array(2 * M), OY: new Int32Array(2 * M),
+    SA: new Int32Array(2 * M), // the arc to each point, Q4 LEDs
+    rest: 400, n: 1, k: 0, kmax: 5,
     ax: 0, ay: 0, bx: 0, by: 0, // the hands, Q8
     ph: 0, pt: 0, dur: 40, // the step of the pull, ticks into it, and its length
     sx: 0, sy: 0, // where the moving hand set off from
+    // the hank going to the pot: whether it is there, its hands, where they set off from, ticks into the move,
+    // its link length, strands, folds, dough, and which way it goes
+    gon: 0, gax: 0, gay: 0, gbx: 0, gby: 0, gsx: 0, gsx2: 0, gsy: 0, gsy2: 0, gpt: 0, grest: 0, gn: 1, gk: 0, gdir: 1,
     cx: 32, sprd: 50, // the middle of the hands and their spread, LEDs
-    bob: 0, bobA: 1800, rest0: 0, slap: 0, // the swing: its angle, height, and whether this one slaps the board
+    bob: 0, slap: 0, // the swing's angle, and whether this one slaps the board
     dg: 0, // the dough
-    lt1: 0, lt2: 0, // the lamp's two clocks, ms
+    DC: new Int32Array(6), // each rope's colour: the dough with a little of another kneaded in
+    lt1: 0, lt2: 0, lt3: 0, // the lamp's two clocks and the daylight's, ms
     FX: new Int32Array(NP), FY: new Int32Array(NP), FVX: new Int32Array(NP), FVY: new Int32Array(NP), FL: new Int32Array(NP),
     BFL: new Int32Array(W), // flour lying on the board per column, of 256
+    // the steam: each puff's place and rise, Q8, its size, Q8 LEDs, and its life left and at the start, ticks
+    SX: new Int32Array(NS), SY: new Int32Array(NS), SV: new Int32Array(NS), SR: new Int32Array(NS), SL: new Int32Array(NS), SL0: new Int32Array(NS),
+    wt: 0, bt: 0, boil: 128, // the draught's clock, the pot's, and how hard it boils, of 256
+    sdv: 0, // how much wider or narrower this rope is pulled, LEDs
+    hy: 0, tl: 0, // how high this rope is held, Q8, and how much higher the right hand is than the left this swing, LEDs
+    tk: 256, lf: 256, gtk: 256, // how thick this rope is and how far it stretches, of 256, and the hank's thickness
+    cs: 32, ss: 0, // where the hands swing this time, LEDs, and how much wider apart
+    STM: new Int32Array(17 * 33), STR: new Int32Array(17), // the steam on a grid four LEDs apart, and one row of it
     D: new Int16Array(N), A: new Int16Array(N), SG: new Uint8Array(N), S: new Int16Array(N), FB: new Uint8Array(N),
-    SD: new Int32Array(M), SH: new Int32Array(M), // each link's side facing: its normal against the lamp and the half-vector, Q8
+    SD: new Int32Array(2 * M), SH: new Int32Array(2 * M), // each link's side facing: its normal against the lamp and the half-vector, Q8
     NX: new Int32Array(M), NY: new Int32Array(M), NOX: new Int32Array(M), NOY: new Int32Array(M), // the doubled rope while it is made
+    RP: new Int32Array(16), // each rope's look for the frame
   };
 }
 
@@ -192,15 +212,23 @@ function flour(s, x, y, cnt, sp, up) {
 
 // a fresh rope, hanging short between the hands above the panel
 function newRope(s) {
-  let d = rndi(s, 3);
+  let d = rndi(s, 5);
   if (d >= s.dg) d++;
   s.dg = d;
+  const e = rndi(s, 6), t = rndi(s, 112);
+  for (let c = 0; c < 3; c++) s.DC[c] = DOUGH[d][c] + (((DOUGH[e][c] - DOUGH[d][c]) * t) >> 8);
   s.n = 1;
   s.k = 0;
-  s.cx = 28 + rndi(s, 9);
+  s.cx = 20 + rndi(s, 25);
+  s.sdv = rndi(s, 17) - 8;
+  s.hy = Y0 - rndi(s, 20) * 256;
+  s.tk = 208 + rndi(s, 81);
+  s.lf = 224 + rndi(s, 65);
+  s.cs = s.cx;
+  s.ss = 0;
   s.ax = (s.cx - 12) * 256;
   s.bx = (s.cx + 12) * 256;
-  s.ay = s.by = Y0 - 70 * 256;
+  s.ay = s.by = s.hy - 52 * 256;
   s.rest = 640;
   for (let i = 0; i < M; i++) {
     const u = tdiv(i * 256, M - 1);
@@ -209,7 +237,7 @@ function newRope(s) {
   }
   s.ph = 0;
   s.pt = 0;
-  s.dur = 40;
+  s.dur = 32;
 }
 
 const ease = (t, d) => {
@@ -222,7 +250,9 @@ function nextSwing(s) {
   s.ph = 1;
   s.pt = 0;
   s.dur = 100 + rndi(s, 50);
-  s.rest0 = s.rest;
+  s.tl = rndi(s, 13) - 6;
+  s.cs = s.cx + rndi(s, 15) - 7;
+  s.ss = rndi(s, 11) - 5;
   s.slap = s.k >= 2 && rndi(s, 5) === 0 ? 1 : 0;
   // now and then the cook holds the rope still for a moment before swinging
   if (rndi(s, 6) === 0) s.dur += 40;
@@ -235,33 +265,59 @@ function script(s) {
   if (s.ph === 0) {
     // the fresh rope comes down from above
     const e = ease(s.pt, s.dur);
-    s.ay = s.by = Y0 - (((256 - e) * 70 * 256) >> 8);
+    s.ay = s.by = s.hy - (((256 - e) * 52 * 256) >> 8);
     s.rest = 640 + ((e * 200) >> 8);
     if (s.pt >= s.dur) nextSwing(s);
   } else if (s.ph === 1) {
     // swing and spread, the dough lengthening under its weight
-    const sp = (s.sprd * 256) >> 1;
+    const sp = ((s.sprd + s.ss) * 256) >> 1;
     let hold = s.dur > 140 && s.pt < 40 ? 1 : 0;
     const e = ease(s.pt < 20 ? s.pt : 20, 20);
-    const tx = s.cx * 256;
+    const tx = s.cs * 256;
     s.ax += ((tx - sp - s.ax) * e) >> 10;
     s.bx += ((tx + sp - s.bx) * e) >> 10;
     if (!hold) s.bob = (s.bob + tdiv(4096, G.bobp)) & 4095;
     let amp = G.bobA;
     if (s.slap && s.pt > 50 && s.pt < 50 + G.bobp) amp = amp * 3;
-    const yb = Y0 + ((SIN[s.bob] * amp) >> 14);
-    s.ay = s.by = yb;
+    const yb = s.hy + ((SIN[s.bob] * amp) >> 14);
+    const tl = tdiv(s.tl * 128 * (s.pt < 30 ? s.pt : 30), 30);
+    s.ay = yb + tl;
+    s.by = yb - tl;
     // the arms flex in and out with the swing
     const fl = (COS(s.bob) * 2 * 256) >> 14;
     s.ax -= fl >> 3;
     s.bx += fl >> 3;
-    s.rest += ((G.rest - s.rest) * 7) >> 8;
+    s.rest += ((((G.rest * s.lf) >> 8) - s.rest) * 7) >> 8;
+    // the cook folds once the loop comes down near the board, unless this swing is a slap
+    if (s.pt > 40 && !(s.slap && s.pt < 60 + G.bobp)) {
+      let lo = 0;
+      for (let i = 1; i < M - 1; i++) if (s.PY[i] > lo) lo = s.PY[i];
+      if (lo > BY * 256 - G.rw - G.gap) s.dur = s.pt;
+    }
     if (s.pt >= s.dur) {
       if (s.k >= s.kmax) {
-        s.ph = 4;
-        s.pt = 0;
-        s.dur = 44;
-        s.sy = s.ay;
+        // the hank is done: it goes to the pot on its own while a fresh rope comes down
+        for (let i = 0; i < M; i++) {
+          s.PX[M + i] = s.PX[i];
+          s.PY[M + i] = s.PY[i];
+          s.OX[M + i] = s.OX[i];
+          s.OY[M + i] = s.OY[i];
+        }
+        s.gon = 1;
+        s.gpt = 0;
+        s.gsx = s.gax = s.ax;
+        s.gsx2 = s.gbx = s.bx;
+        s.gsy = s.gay = s.ay;
+        s.gsy2 = s.gby = s.by;
+        s.grest = s.rest;
+        s.gn = s.n;
+        s.gk = s.k;
+        s.gtk = s.tk;
+        s.DC[3] = s.DC[0];
+        s.DC[4] = s.DC[1];
+        s.DC[5] = s.DC[2];
+        s.gdir = s.cx < 32 ? -1 : 1;
+        newRope(s);
       } else {
         s.ph = 2;
         s.pt = 0;
@@ -279,15 +335,10 @@ function script(s) {
   } else if (s.ph === 3) {
     // the free hand pulls the bottom of the loop out to the right
     const e = ease(s.pt, s.dur);
-    const tx = (s.cx * 256) + ((s.sprd * 256) >> 1);
+    const tx = (s.cs * 256) + (((s.sprd + s.ss) * 256) >> 1);
     s.bx = s.sx + (((tx - s.sx) * e) >> 8);
     s.by = s.sy + (((s.ay - s.sy) * e) >> 8);
     if (s.pt >= s.dur) nextSwing(s);
-  } else {
-    // lowered into the pot
-    const e = tdiv(s.pt * s.pt * 256, s.dur * s.dur);
-    s.ay = s.by = s.sy + ((e * 200 * 256) >> 8);
-    if (s.pt >= s.dur) newRope(s);
   }
 }
 
@@ -329,39 +380,39 @@ function fold(s) {
   flour(s, s.ax + 2048, 4 * 256, cnt, 180, 0);
 }
 
-function tick(s) {
-  const G = s.G;
-  script(s);
-  const PX = s.PX, PY = s.PY, OX = s.OX, OY = s.OY;
+// one rope's step: points o..o+39, held at its two ends, its links pulled toward rest, lying on the board
+function phys(s, o, rest, ax, ay, bx, by, rw) {
+  const G = s.G, PX = s.PX, PY = s.PY, OX = s.OX, OY = s.OY;
+  const e = o + M - 1;
   // Verlet steps
-  for (let i = 1; i < M - 1; i++) {
+  for (let i = o + 1; i < e; i++) {
     const vx = ((PX[i] - OX[i]) * G.damp) >> 8, vy = ((PY[i] - OY[i]) * G.damp) >> 8;
     OX[i] = PX[i];
     OY[i] = PY[i];
     PX[i] += vx;
     PY[i] += vy + 150;
   }
-  PX[0] = OX[0] = s.ax;
-  PY[0] = OY[0] = s.ay;
-  PX[M - 1] = OX[M - 1] = s.bx;
-  PY[M - 1] = OY[M - 1] = s.by;
+  PX[o] = OX[o] = ax;
+  PY[o] = OY[o] = ay;
+  PX[e] = OX[e] = bx;
+  PY[e] = OY[e] = by;
   // each link pulled back toward its length, without a square root: half of
   // 1 - rest^2 / (d^2 + rest^2), taken in Q6 so the squares stay small, is close to (d - rest) / 2d
-  const r6 = s.rest >> 2, r2 = r6 * r6;
+  const r6 = rest >> 2, r2 = r6 * r6;
   for (let it = 0; it < 20; it++) {
-    for (let i = 0; i < M - 1; i++) {
+    for (let i = o; i < e; i++) {
       const dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
       const ex = dx >> 2, ey = dy >> 2;
       const c = ((128 - tdiv(r2 * 256, ex * ex + ey * ey + r2)) * G.stiff) >> 8; // Q8 of the link to take back
       const cx = (dx * c) >> 8, cy = (dy * c) >> 8;
-      if (i > 0) {
+      if (i > o) {
         PX[i] += cx;
         PY[i] += cy;
       } else {
         PX[i + 1] -= cx;
         PY[i + 1] -= cy;
       }
-      if (i + 1 < M - 1) {
+      if (i + 1 < e) {
         PX[i + 1] -= cx;
         PY[i + 1] -= cy;
       } else {
@@ -371,8 +422,8 @@ function tick(s) {
     }
   }
   // the board: the rope lies on it and pushes its flour aside, and a hard landing throws up a puff
-  const top = (BY * 256) - G.rw;
-  for (let i = 1; i < M - 1; i++) {
+  const top = (BY * 256) - rw;
+  for (let i = o + 1; i < e; i++) {
     if (PY[i] > top) {
       const vy = PY[i] - OY[i];
       PY[i] = top;
@@ -388,6 +439,24 @@ function tick(s) {
         }
       }
     }
+  }
+}
+
+function tick(s) {
+  const G = s.G;
+  script(s);
+  phys(s, 0, s.rest, s.ax, s.ay, s.bx, s.by, G.rw);
+  if (s.gon) {
+    // the finished hank is carried off to the pot at the side with more room, trailing
+    s.gpt++;
+    const e = tdiv(s.gpt * s.gpt * 256, 40 * 40);
+    const mv = ((e * 110 * 256) >> 8) * s.gdir;
+    s.gax = s.gsx + mv;
+    s.gbx = s.gsx2 + mv;
+    s.gay = s.gsy - ((e * 24 * 256) >> 8);
+    s.gby = s.gsy2 - ((e * 24 * 256) >> 8);
+    phys(s, M, s.grest, s.gax, s.gay, s.gbx, s.gby, rwOf(s.gk, s.gtk));
+    if (s.gpt >= 40) s.gon = 0;
   }
   // the flour motes drift down and settle on the board
   for (let i = 0; i < NP; i++) {
@@ -406,6 +475,29 @@ function tick(s) {
   }
   // the board's flour is spread back a little by the cook's hand
   for (let x = 0; x < W; x++) s.BFL[x] += (G.bfl - s.BFL[x]) >> 7;
+  // steam from the pot behind the board rises, spreads and thins, and a slow draught leans it
+  s.wt = (s.wt + 1) % 7919;
+  const wind = (SIN[tdiv(s.wt * 4096, 7919)] * 3 + SIN[tdiv((s.wt % 2903) * 4096, 2903)] * 2) >> 13; // Q8 a tick
+  // the pot comes to a rolling boil and settles back, on two clocks of 5.5 and 2.4 minutes
+  s.bt = (s.bt + 1) % 9973;
+  s.boil = 128 + ((SIN[tdiv(s.bt * 4096, 9973)] * 5 + SIN[tdiv((s.bt % 4271) * 4096, 4271)] * 3) >> 13);
+  for (let i = 0; i < NS; i++) {
+    if (s.SL[i] <= 0) {
+      if (rndi(s, 1024) < s.boil) {
+        s.SX[i] = rndi(s, W) * 256;
+        s.SY[i] = (BY + 6) * 256;
+        s.SV[i] = 130 + rndi(s, 130);
+        s.SR[i] = 2048 + rndi(s, 1536);
+        s.SL0[i] = s.SL[i] = 300 + rndi(s, 200);
+      }
+      continue;
+    }
+    s.SL[i]--;
+    s.SY[i] -= s.SV[i];
+    s.SV[i] = (s.SV[i] * 255) >> 8;
+    s.SX[i] += wind + ((SIN[((s.SY[i] >> 6) + i * 397) & 4095] * 24) >> 14);
+    s.SR[i] += 12;
+  }
 }
 
 function geo(s) {
@@ -418,7 +510,8 @@ function geo(s) {
     bobp: at3(T_BOBP, k1),
     fla: (s.k3 + 256) >> 1,
     bfl: 30 + (((s.k3 + 256) >> 1) * 150 >> 8),
-    rw: RW[s.k > 7 ? 7 : s.k],
+    rw: rwOf(s.k, s.tk),
+    gap: at3(T_GAP, k1),
   };
 }
 
@@ -435,7 +528,7 @@ export function update(dt, input, params) {
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
   s.kmax = 3 + ((s.k2 + 128) >> 8);
-  s.sprd = at3(T_SPRD, s.k1);
+  s.sprd = at3(T_SPRD, s.k1) + s.sdv;
   s.G = geo(s);
   if (!s.init) {
     s.init = 1;
@@ -445,9 +538,11 @@ export function update(dt, input, params) {
     s.dg = 3;
     newRope(s);
     s.dg = 0; // the first rope is plain wheat
+    for (let c = 0; c < 3; c++) s.DC[c] = DOUGH[0][c];
     for (let x = 0; x < W; x++) s.BFL[x] = s.G.bfl;
     s.lt1 = rnd(s) % D1;
     s.lt2 = rnd(s) % D2;
+    s.lt3 = rnd(s) % D3;
     // the panel opens partway through a rope, two folds short of the pot
     const ko = s.kmax - 2;
     for (let t = 0; t < PRE; t++) {
@@ -467,19 +562,17 @@ export function update(dt, input, params) {
     if (s.lt1 >= D1) s.lt1 -= D1;
     s.lt2 += 33;
     if (s.lt2 >= D2) s.lt2 -= D2;
+    s.lt3 += 33;
+    if (s.lt3 >= D3) s.lt3 -= D3;
   }
 }
 
-export function draw(display, params) {
-  const s = params.st;
-  if (!s) return;
-  const PX = s.PX, PY = s.PY, D = s.D, A = s.A, SG = s.SG, S = s.S, FB = s.FB;
-  const n = s.n, R = RW[s.k > 7 ? 7 : s.k];
-  const invR = tdiv(16777216, R), R2 = R * R;
-  D.fill(32767);
-  // the arc along the rope and each link's facing
+// every LED within reach of one rope's links keeps the link nearest it so far: points o..o+39, half-width R
+function raster(s, o, R) {
+  const PX = s.PX, PY = s.PY, D = s.D, A = s.A, SG = s.SG, S = s.S;
+  const R2 = R * R;
   let arc = 0;
-  for (let i = 0; i < M - 1; i++) {
+  for (let i = o; i < o + M - 1; i++) {
     s.SA[i] = arc;
     const dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
     const len = isqrt(dx * dx + dy * dy);
@@ -492,7 +585,6 @@ export function draw(display, params) {
     // the normal across the link is (uy, -ux)
     s.SD[i] = (uy * LX - ux * LY) >> 12;
     s.SH[i] = (uy * HX - ux * HY) >> 12;
-    // every LED within reach of the link keeps it if it is the nearest so far
     const x0 = Math.max(0, ((PX[i] < PX[i + 1] ? PX[i] : PX[i + 1]) - R) >> 8);
     const x1 = Math.min(W - 1, ((PX[i] > PX[i + 1] ? PX[i] : PX[i + 1]) + R) >> 8);
     const y0 = Math.max(0, ((PY[i] < PY[i + 1] ? PY[i] : PY[i + 1]) - R) >> 8);
@@ -526,6 +618,31 @@ export function draw(display, params) {
       }
     }
   }
+}
+
+// rope q's look into RP[q * 8 ..]: strands, 2^24 over its half-width, its colour, gloss, sheen and strand shift
+function look(s, q, n, k, tk) {
+  const RP = s.RP, o = q * 8, R = rwOf(k, tk), DC = s.DC, d = q * 3;
+  const coat = (s.G.fla * (40 + k * 26)) >> 8;
+  RP[o] = n;
+  RP[o + 1] = tdiv(16777216, R);
+  for (let c = 0; c < 3; c++) RP[o + 2 + c] = DC[d + c] + (((FLW[c] - DC[d + c]) * coat) >> 8);
+  RP[o + 5] = 256 - (s.G.fla > 200 ? 200 : s.G.fla) - (coat >> 1);
+  // strands narrower than about an LED and a half blur into a sheen
+  const sw = tdiv(R * 2, n); // a strand's width, Q8
+  RP[o + 6] = sw >= 384 ? 0 : sw <= 96 ? 220 : tdiv((384 - sw) * 220, 288);
+  let gsh = 0;
+  while ((sw << gsh) < 256 && gsh < 6) gsh++;
+  RP[o + 7] = gsh;
+}
+
+export function draw(display, params) {
+  const s = params.st;
+  if (!s) return;
+  const D = s.D, A = s.A, SG = s.SG, S = s.S, FB = s.FB;
+  D.fill(32767);
+  if (s.gon) raster(s, M, rwOf(s.gk, s.gtk));
+  raster(s, 0, rwOf(s.k, s.tk));
   // flour in the air
   FB.fill(0);
   for (let i = 0; i < NP; i++) {
@@ -547,18 +664,38 @@ export function draw(display, params) {
   // the lamp warms and cools slowly, and breathes a little brighter and dimmer
   const lw = SIN[tdiv(s.lt1 * 4096, D1) & 4095] >> 9; // -32..32
   const lb = 232 + (SIN[tdiv(s.lt2 * 4096, D2) & 4095] >> 10); // 216..248
-  // the dough, coated by the flour of the folds so far
-  const dg = DOUGH[s.dg];
-  const coat = (s.G.fla * (40 + s.k * 26)) >> 8;
-  const br = dg[0] + (((FLW[0] - dg[0]) * coat) >> 8), bg = dg[1] + (((FLW[1] - dg[1]) * coat) >> 8), bb = dg[2] + (((FLW[2] - dg[2]) * coat) >> 8);
-  const gloss = 256 - (s.G.fla > 200 ? 200 : s.G.fla) - (coat >> 1);
-  // strands narrower than about an LED and a half blur into a sheen
-  const sw = tdiv(R * 2, n); // a strand's width, Q8
-  const fine = sw >= 384 ? 0 : sw <= 96 ? 220 : tdiv((384 - sw) * 220, 288);
-  let gsh = 0;
-  while ((sw << gsh) < 256 && gsh < 6) gsh++;
+  const dl = 192 + (SIN[tdiv(s.lt3 * 4096, D3) & 4095] >> 7); // 64..320, of 256
+  // each rope's look: its dough coated by the flour of its folds so far, and how fine its strands are
+  const RP = s.RP;
+  look(s, 0, s.n, s.k, s.tk);
+  if (s.gon) look(s, 1, s.gn, s.gk, s.gtk);
   const TWK = tdiv(s.k4 * 4096, 1280); // the strands' slant: half a turn of the hank in 80 LEDs at the ends of the knob
+  // the steam, each puff a soft round heap on the grid, thickest in the middle of its life
+  const STM = s.STM, STR = s.STR;
+  STM.fill(0);
+  for (let i = 0; i < NS; i++) {
+    const l = s.SL[i];
+    if (l <= 0) continue;
+    const age = s.SL0[i] - l;
+    const amp = tdiv((age < 40 ? age * 6 : 240) * l, s.SL0[i]) * (s.boil + 64) >> 8;
+    const r = s.SR[i] >> 4, r2 = r * r, ir = tdiv(16777216, r2); // Q4
+    const qx = s.SX[i] >> 4, qy = s.SY[i] >> 4;
+    const c0 = Math.max(0, (qx - r) >> 6), c1 = Math.min(16, (qx + r) >> 6);
+    const r0 = Math.max(0, (qy - r) >> 6), r1 = Math.min(32, (qy + r) >> 6);
+    for (let gy = r0; gy <= r1; gy++) {
+      const dy = gy * 64 - qy;
+      for (let gx = c0; gx <= c1; gx++) {
+        const dx = gx * 64 - qx, d2 = dx * dx + dy * dy;
+        if (d2 >= r2) continue;
+        STM[gy * 17 + gx] += (amp * (256 - ((d2 * ir) >> 16))) >> 8;
+      }
+    }
+  }
   for (let y = 0; y < H; y++) {
+    {
+      const fy = y & 3, gy = y >> 2;
+      for (let c = 0; c <= 16; c++) STR[c] = (STM[gy * 17 + c] * (4 - fy) + STM[(gy + 1) * 17 + c] * fy) >> 2;
+    }
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
       let r, g, b;
@@ -579,16 +716,27 @@ export function draw(display, params) {
         g += ((214 - g) * fc) >> 8;
         b += ((204 - b) * fc) >> 8;
       } else {
-        const gl = GLOW[p];
+        const gl = (GLOW[p] * dl) >> 8;
         r = 10 + ((gl * (52 + lw)) >> 6);
         g = 8 + ((gl * 34) >> 6);
         b = 7 + ((gl * (22 - (lw >> 1))) >> 6);
+        // the steam, lit more where the lamp's glow is
+        const fx = x & 3, c = x >> 2;
+        let st = ((STR[c] * (4 - fx) + STR[c + 1] * fx) >> 2);
+        if (st > 0) {
+          if (st > 360) st = 360;
+          const sl = 96 + gl * 2;
+          r += (((sl + (lw >> 1)) - r) * st) >> 9;
+          g += ((sl - 4 - g) * st) >> 9;
+          b += ((sl - 10 - (lw >> 2) - b) * st) >> 9;
+        }
       }
-      const dd = D[p];
-      if (dd < R) {
-        let an = (A[p] * invR) >> 16;
+      if (D[p] !== 32767) {
+        const i = SG[p], o = i >= M ? 8 : 0;
+        const n = RP[o], gloss = RP[o + 5], fine = RP[o + 6], gsh = RP[o + 7];
+        let an = (A[p] * RP[o + 1]) >> 16;
         an = an < -256 ? -256 : an > 256 ? 256 : an;
-        const i = SG[p], sq = SQ[an + 256];
+        const sq = SQ[an + 256];
         const ndl = ((s.SD[i] * an) >> 8) + ((LZ * sq) >> 8);
         const ndh = ((s.SH[i] * an) >> 8) + ((HZ * sq) >> 8);
         const c = (CYL[an + 256] + ((S[p] * TWK) >> 8)) * n;
@@ -600,11 +748,11 @@ export function draw(display, params) {
         lum = (((lum * sp) >> 8) * hv) >> 8;
         const ea = an < 0 ? -an : an;
         if (ea > 226) lum = (lum * (256 - (ea - 226) * 5)) >> 8;
-        lum = (lum * lb) >> 8;
+        lum = (((lum * lb) >> 8) * (192 + (dl >> 2))) >> 8;
         const spc = (((SPEC[ndh < 0 ? 0 : ndh > 256 ? 256 : ndh] * sp) >> 8) * gloss) >> 8;
-        r = ((br * lum) >> 8) + ((spc * 250) >> 8);
-        g = ((bg * lum) >> 8) + ((spc * 238) >> 8);
-        b = ((bb * lum) >> 8) + ((spc * 214) >> 8);
+        r = ((RP[o + 2] * lum) >> 8) + ((spc * 250) >> 8);
+        g = ((RP[o + 3] * lum) >> 8) + ((spc * 238) >> 8);
+        b = ((RP[o + 4] * lum) >> 8) + ((spc * 214) >> 8);
       }
       const fb = FB[p];
       if (fb > 0) {
