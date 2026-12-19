@@ -599,9 +599,11 @@ export function draw(display, params) {
       }
       let l = LB[p], m = LC[p];
       if (k === 2) (l *= 3), (m *= 3);
-      FB[o] = (ALB[o] * (ar + ((l * BC[0] + m * BL[0]) >> 8))) >> 8;
-      FB[o + 1] = (ALB[o + 1] * (ag + ((l * BC[1] + m * BL[1]) >> 8))) >> 8;
-      FB[o + 2] = (ALB[o + 2] * (ab + ((l * BC[2] + m * BL[2]) >> 8))) >> 8;
+      // the asphalt gives back more of the sky than the trees do
+      const sk = k === 1 ? 3 : 2;
+      FB[o] = (ALB[o] * (((ar * sk) >> 1) + ((l * BC[0] + m * BL[0]) >> 8))) >> 8;
+      FB[o + 1] = (ALB[o + 1] * (((ag * sk) >> 1) + ((l * BC[1] + m * BL[1]) >> 8))) >> 8;
+      FB[o + 2] = (ALB[o + 2] * (((ab * sk) >> 1) + ((l * BC[2] + m * BL[2]) >> 8))) >> 8;
     }
   }
   // the yard lamps themselves, and lit windows
