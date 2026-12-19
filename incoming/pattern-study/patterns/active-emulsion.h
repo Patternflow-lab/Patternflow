@@ -316,7 +316,7 @@ static void tick() {
   const int32_t stiff = at3(A_STIFF, v3);
   const int32_t reach = at3(A_REACH, v3);
   const int32_t pmerge = at3(A_MERGE, v3);
-  const int32_t phi = 48 + ((k2 * 42) >> 8);
+  const int32_t phi = 48 + ((k2 * 36) >> 8);
   if ((tt & 1) == 0) {
     const int32_t sp = (T * SUPPLY * phi) >> 14;
     for (int32_t q = 0; q < GW * GH; q++) C[q] += (sp * (4096 - C[q])) >> 12;
@@ -672,6 +672,9 @@ static void lobe(int32_t id, int32_t cx, int32_t cy, int32_t Rq, int32_t amp) {
       if (F1[o] == 0) {
         F1[o] = (uint16_t)k;
         I1[o] = (uint8_t)id;
+        F2[o] = 0;
+        GLB[o] = 0;
+        HB[o] = 0;
         continue;
       }
       const int32_t i1 = I1[o];
@@ -813,9 +816,6 @@ void draw() {
     lastMode = k4;
   }
   memset(F1, 0, W * H * sizeof(uint16_t));
-  memset(F2, 0, W * H * sizeof(uint16_t));
-  memset(GLB, 0, W * H);
-  memset(HB, 0, W * H);
   const int32_t v = k4;
   const int32_t wd = v < 0 ? -v : 0, wp = v > 0 ? v : 0, wf = 256 - wd - wp;
   const int32_t gs = (40 * wf + 70 * wd + 40 * wp) >> 8;

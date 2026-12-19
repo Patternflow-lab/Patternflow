@@ -268,7 +268,7 @@ function tick(s) {
   const stiff = at3([30, 80, 150], v3); // how hard pressed drops push apart, Q8
   const reach = at3([230, 248, 262], v3); // how close two drops come before they push, Q8 of the radii's sum
   const pmerge = at3([2, 20, 128], v3); // a pressed pair's chance to merge each time the pairs are pressed, of 1024
-  const phi = 48 + ((s.k2 * 42) >> 8); // how much the liquid can give to drops, Q8 of the opening's half
+  const phi = 48 + ((s.k2 * 36) >> 8); // how much the liquid can give to drops, Q8 of the opening's half
   // the liquid, every other tick: fuel turns spent matter back into building matter everywhere,
   // then each cell trades with its right and lower neighbours, so nothing is made or lost in the spreading
   if ((s.t & 1) === 0) {
@@ -652,9 +652,14 @@ function lobe(id, cx, cy, Rq, amp) {
       const k = amp === 256 ? KF[(d2 * inv) >>> 20] : (KF[(d2 * inv) >>> 20] * amp) >> 8;
       const o = row + (x & 63);
       // a drop's lobes never sum past 65535: a drop has two, and a merging partner lends its own
+      // the first lobe at an LED this frame also clears what the frame keeps there, so only F1 is cleared
+      // for the whole frame: the glints and the hungry cores fall inside their own drop's lobes
       if (F1[o] === 0) {
         F1[o] = k;
         I1[o] = id;
+        F2[o] = 0;
+        GL[o] = 0;
+        HB[o] = 0;
         continue;
       }
       const i1 = I1[o];
@@ -729,11 +734,8 @@ export function draw(display, params) {
     profiles(s.k4);
     lastMode = s.k4;
   }
-  // the drop ids need no clearing: an id is read only where its field is
+  // the rest of the buffers are cleared LED by LED by the first lobe that reaches it
   F1.fill(0);
-  F2.fill(0);
-  GL.fill(0);
-  HB.fill(0);
   const v = s.k4;
   const wd = v < 0 ? -v : 0, wp = v > 0 ? v : 0, wf = 256 - wd - wp;
   const gs = (40 * wf + 70 * wd + 40 * wp) >> 8; // the glint's strength
