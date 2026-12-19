@@ -17,8 +17,8 @@
 // Knob 2: Flecks. How many gaps the canopy above leaves for the sun: one wide fleck at 0, four in
 // the middle, twelve small ones at 4.
 // Knob 3: Tolerance. How much light the grains put up with before they run. At -1 a shade plant,
-// whose grains flee the edge of a fleck and leave wide prints; at 1 a sun plant, whose grains
-// leave only where flecks overlap.
+// whose grains flee even the edge of a fleck and come back slowly, so its prints are wide and
+// long; at 1 a sun plant, whose grains leave only where flecks overlap and soon come back.
 // Knob 4: Cyclosis. How the cell's contents stream. At -1 still; in the middle the grains creep
 // round the cell; at 1 the stream runs fast on one side and all but stops on the other, and
 // the grains bunch up where it is slow.
@@ -27,10 +27,11 @@
 // the sun through in flecks. The lamp shows the cells; the sun moves the grains. A cell whose
 // grains lie spread across its face is green all over; a cell whose grains have gone to its
 // walls is a pale window ringed with green. Grains run from a fleck in a few seconds and creep
-// back over half a minute, so a fleck that moves on leaves a pale ghost of where it lay, and
-// a fleck that trembles in the leaves above smears its print. Every so often a branch shifts and
-// a fleck jumps; now and then a cloud covers the sun and the whole leaf greens over, until the
-// sun comes back and prints it fresh.
+// back over half a minute. The flecks wander over the leaf at under an LED a second as the
+// wind and the sun move the canopy, so each one drags a pale trail of the cells it has just
+// left, and a fleck that trembles in the leaves above smears its print. Every so often a branch
+// shifts and a fleck slides off to lie somewhere else; now and then a cloud dims the sun and the
+// whole leaf greens over, until the sun comes back and prints it fresh.
 //
 // The device twin, light-shy.h, draws the same frames: every number is an integer, the sine
 // is Bhaskara's, the square root an integer one, the cells come from a hash, and the random

@@ -14,13 +14,17 @@
 // of a fleck and a grain, and takes about 124 KB from the heap in one piece:
 // for each LED the cell it lies in and how far it is from that cell's wall and
 // the third cell's, the grains as last drawn, each cell's wall measured at 32
-// angles, and the grains themselves, sixteen to a cell at most. The statics
-// come to about 20 KB. A tick lights every grain by the flecks near it and
-// moves it towards the wall or away, and slides it round the cell; a frame
-// stamps each grain as a shaded bead inside its own cell and lights every LED
-// by the lamp and the flecks over that row. The cells are built again only
-// when Tissue turns. The first update() runs 1500 ticks before the panel
-// opens. No libm call runs after setup().
+// angles, each LED's colour in the lamp's light, and the grains themselves,
+// sixteen to a cell at most. The statics come to about 28 KB. A tick moves
+// half the cells' grains, by two ticks' worth: each grain is lit by the
+// flecks that reach its cell, moves towards the wall or away, and slides
+// round the cell. A frame stamps the grains as shaded beads again only in
+// cells where one has moved a quarter of an LED, eight cells a frame at most
+// and up to twenty-four as Cyclosis quickens, and keeps the rest; then every
+// LED copies its colour in the lamp's light, and only between the first and
+// last LED a fleck reaches in each row is the sun added. The cells are built
+// again only when Tissue turns. The first update() runs 1500 ticks before
+// the panel opens. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
