@@ -10,19 +10,26 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds the tables (a Bhaskara sine,
-// the hold of sand at each wetness, the sun on each slope, the swash's run
-// and the water's colour by depth, the sand's grain and the foam's lace) and
-// takes 72 KB from the heap there: the castle sand, its wetness, the foam,
-// the swash's cover, and the castle being built with the tick each LED goes
-// up at. A tick finds the wave fronts per column, walks the sheet up from
-// the shoreline row by row with two passes across each row, scours and
-// carries sand where it runs, and lets sand slide down every step steeper
-// than its wetness holds inside the box that has castle sand. Every sixth
-// tick the sun dries the beach, every fourth the foam bursts. The first
-// update() runs the beach for 1500 ticks before the panel opens. A frame
-// reads five heights per LED for the slope and the shadow, which a sweep
-// carries down and across one row at a time, then lays sand, water, swell
-// and foam over it. No libm call runs after setup().
+// the hold of sand at each wetness, the sun on each slope, the swash's run,
+// the water's colour by depth, the sand's colour at each wetness, the grain,
+// the foam's lace and the cloud field) and takes 152 KB from the heap in
+// eleven pieces: the castle sand, its wetness, the foam, the swash's cover,
+// the castle being built with the tick each LED goes up at, the wind's
+// ripples, and the lit sand the frame keeps (its colour in the sun and in the
+// shade, the shade, and the shadow's height it passes on). The statics come
+// to about 28 KB. The beach runs at 30 ticks a second. A tick finds the wave
+// fronts per column and walks the sheet up from the shoreline. The sheet
+// covers every row it reaches and soaks, scours and carries in every other
+// row by turns. Sand slides in pairs of rows every other tick, the even pairs
+// and the odd pairs by turns, inside the box that holds castle sand. The sun
+// dries a thirty-second of the rows a tick and the foam bursts in half of
+// them. The first update() runs the beach for 750 ticks before the panel
+// opens. A frame lights the sand again only between the columns that changed
+// in each row, and where the sheet moves castle sand, only when a height
+// crosses a step of 16. The shadow a lit row passes down marks just the
+// columns it moved in the next row. The clouds shade four rows again a tick.
+// Rows of open sea and of dry sand take short ways through. No libm call runs
+// after setup().
 
 #pragma once
 #include <Arduino.h>

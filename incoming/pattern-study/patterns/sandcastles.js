@@ -36,6 +36,11 @@
 // walls patted between them, then the moat dug round, with a causeway left on the landward side.
 // Now and then a wave far bigger than the others runs right over a castle.
 //
+// Cloud shadows drift over the sea and the sand as fast as the wind drives them, and the wind
+// lays ripples in the dry sand that vanish where the sand is wet. Wet sand glistens where the air
+// reaches it. Under the sea or a wave's sheet it is only dark, and the sheet is as thin at the
+// shoreline as the sea beside it.
+//
 // The device twin, sandcastles.h, draws the same frames: every number is an integer, the sine is
 // Bhaskara's in integers, distances are exact integer square roots, and the random generator is
 // a xorshift seeded from two 32-bit draws.
