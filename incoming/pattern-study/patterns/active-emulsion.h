@@ -11,13 +11,13 @@
 //
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the
 // drop's cubic falloff, the glint's falloff, the dye ramp and the fresh-fuel
-// ring, and takes about 73 KB from the heap there: the frame's field buffers
-// (the strongest and second strongest drop at every LED, the glints, the
-// hungry cores) and the microscope's three profiles. A tick feeds and splits
-// up to 120 drops, presses every pair that touches and spreads the fuel over
-// 512 cells. A frame stamps each drop's field once, twice while it splits or
-// wobbles, and shades every LED from the two strongest drops and the fuel
-// under it. No libm call runs after setup().
+// ring, and takes 81 KB from the heap there: the frame's field buffers (the
+// strongest and second strongest drop at every LED, the glints, the hungry
+// cores) and the microscope's profiles. Every other tick feeds and splits up
+// to 120 drops, presses every pair that touches and spreads the fuel over 512
+// cells, at twice the step. A frame stamps each drop's field once, twice while
+// it splits or wobbles, and shades every LED from the two strongest drops at
+// it. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -274,11 +274,11 @@ static void pipette() {
   for (int32_t k = 1; k < 6; k++)
     if (cnt[(k0 + k) % 6] < cnt[kb]) kb = (k0 + k) % 6;
   const int32_t dye = anchorDye(kb);
-  const int32_t kk = 6 + rndi(4);
+  const int32_t kk = 4 + rndi(3);
   for (int32_t i = 0; i < kk; i++) {
     const int32_t a = (int32_t)(rnd() & 65535);
-    const int32_t d = 512 + rndi(2048);
-    const int32_t r = 448 + rndi(384);
+    const int32_t d = 768 + rndi(2560);
+    const int32_t r = 896 + rndi(384);
     const int32_t dd = dye + rndi(33) - 16;
     addDrop(x + ((cosQ(a) * d) >> 14), y + ((sinQ(a) * d) >> 14), (r * r) / 81 + 1, dd);
   }
@@ -349,7 +349,7 @@ static void tick() {
   }
   if (--qnext <= 0) {
     pipette();
-    qnext = 4200 + rndi(5400);
+    qnext = 1800 + rndi(2400);
   }
   if (qf > 0) qf--;
 

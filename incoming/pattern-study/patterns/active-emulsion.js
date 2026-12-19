@@ -23,13 +23,13 @@
 // liquid holds less fuel the more of it the drops have taken, so the crowd settles at a size. Under
 // all of that runs Ostwald ripening: a drop smaller than the mean gives to the larger ones, so many
 // newborn halves die again. New drops nucleate where the liquid is rich and take the dye of the
-// nearest drop. Two drops that press hard enough merge, and their dyes mix by volume; a split or a
+// nearest drop. Two drops that press hard enough merge and the larger one's dye wins; a split or a
 // merge sets the drop wobbling.
 //
 // The slow things. The fuel in the supply rises and falls on two cycles of 173 and 97 seconds, so the
 // crowd thins and thickens. Every minute or two a wave of fresh fuel spreads across the slide from a
-// point, and the drops it passes split together; now and then a pipette lets a cluster of drops of a
-// new dye into the field. The stage drifts and the lamp moves round the slide, so every drop's glint
+// point, and the drops it passes split together; every half minute to a minute a pipette lets a
+// cluster of drops of the dye the slide has least of into the field. The stage drifts and the lamp moves round the slide, so every drop's glint
 // turns with it.
 //
 // The picture. Each drop is a soft blob, a cubic falloff out to 1.45 times its radius, and a drop's
@@ -226,10 +226,10 @@ function pipette(s) {
   let kb = k0;
   for (let k = 1; k < 6; k++) if (cnt[(k0 + k) % 6] < cnt[kb]) kb = (k0 + k) % 6;
   const dye = anchorDye(kb);
-  const k = 6 + rndi(s, 4);
+  const k = 4 + rndi(s, 3);
   for (let i = 0; i < k; i++) {
-    const a = rnd(s) & 65535, d = 512 + rndi(s, 2048);
-    const r = 448 + rndi(s, 384);
+    const a = rnd(s) & 65535, d = 768 + rndi(s, 2560);
+    const r = 896 + rndi(s, 384);
     addDrop(s, x + ((cosQ(a) * d) >> 14), y + ((sinQ(a) * d) >> 14), Math.floor((r * r) / 81) + 1, dye + rndi(s, 33) - 16);
   }
   s.qf = 40;
@@ -304,7 +304,7 @@ function tick(s) {
   }
   if (--s.qnext <= 0) {
     pipette(s);
-    s.qnext = 4200 + rndi(s, 5400);
+    s.qnext = 1800 + rndi(s, 2400);
   }
   if (s.qf > 0) s.qf--;
 
