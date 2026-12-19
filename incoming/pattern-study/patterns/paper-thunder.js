@@ -50,7 +50,8 @@ const LW = 17, LH = 33; // the light, a lattice point every four LEDs
 const DG1 = 1611930, DG2 = 993651; // the gusts: a turn in 89 and in 144 seconds
 const DPA = 1034437; // the lighter's pace: a turn in 138 seconds
 const SLOPE = 110; // a cracker hangs down this much a column, of 256
-const CREEP = 70; // how fast the wind moves the paper along the street
+const CREEP = 70;
+const FULL = 16384; // smoke this thick takes no more from below // how fast the wind moves the paper along the street
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -197,8 +198,8 @@ for (let i = 0; i <= 256; i++) {
   FP[i] = (t * t) >> 8;
 }
 // how much a cell of smoke hides, by its density over 8
-const OP = new Uint8Array(1025);
-for (let i = 0; i <= 1024; i++) OP[i] = tdiv(180 * i, i + 160);
+const OP = new Uint8Array(4097);
+for (let i = 0; i <= 4096; i++) OP[i] = tdiv(240 * i, i + 100);
 
 function newState() {
   return {
@@ -550,13 +551,17 @@ function tick(s) {
       for (let cx = 0; cx < SW; cx++) {
         const c = cy * SW + cx;
         let v = SM[c];
-        // up: what leaves this cell for the one above, and what comes from below
-        const below = cy + 1 < SH ? SM[c + SW] : 0;
-        if (cy > 0) v -= (SM[c] * ry) >> 8;
-        v += (below * ry) >> 8;
+        // up: what leaves this cell for the one above, and what comes from below; smoke rises
+        // more slowly into smoke, so the layer under the beam fills and deepens
+        const rm = SM[c] >= FULL ? 0 : FULL - SM[c];
+        if (cy > 0) {
+          const a = SM[c - SW];
+          v -= (((SM[c] * ry) >> 8) * (a >= FULL ? 0 : FULL - a)) >> 14;
+        }
+        if (cy + 1 < SH) v += (((SM[c + SW] * ry) >> 8) * rm) >> 14;
         // across
-        if (ux > 0) v += (((cx > 0 ? SM[c - 1] : 0) - SM[c]) * ux) >> 8;
-        else v += (((cx < SW - 1 ? SM[c + 1] : 0) - SM[c]) * -ux) >> 8;
+        if (ux > 0) v += (((cx > 0 ? SM[c - 1] : SM[c]) - SM[c]) * ux) >> 8;
+        else v += (((cx < SW - 1 ? SM[c + 1] : SM[c]) - SM[c]) * -ux) >> 8;
         S2[c] = v;
       }
     // every other tick it spreads, more under the beam
@@ -749,8 +754,8 @@ export function draw(display, params) {
         const a = SM[cy * SW + cx], b = SM[cy * SW + cx1], c = SM[cy1 * SW + cx], d = SM[cy1 * SW + cx1];
         let v = fy ? (fx ? (a + b + c + d) >> 2 : (a + c) >> 1) : fx ? (a + b) >> 1 : a;
         if (v < 8) continue;
-        v >>= 1;
-        if (v > 1024) v = 1024;
+        v >>= 4;
+        if (v > 4096) v = 4096;
         const p = y * W + x, o = p * 3;
         const op = (OP[v] * (160 + (NT[((y + ty) & 63) * 64 + ((x + tx) & 63)] >> 1) - 32)) >> 8;
         const l = LI[p];
