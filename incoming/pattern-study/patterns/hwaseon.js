@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Hwaseon
 // Family:  hwaseon
-// Idea:    Pleated silk fans open into half circles and fold shut a beat after their neighbours, so each opening runs through the troupe as a wave and draws a flower, a sea or a climbing vine, while now and then the fans snap shut together, turn over or spin on their rivets.
+// Idea:    Pleated silk fans open into half circles and fold a beat after their neighbours, so each opening runs through the troupe as a wave and draws a flower, a sea or a climbing vine, while two follow-spots pick out one dancer after another and now and then the fans snap together, turn over or spin on their rivets.
 // Author:  patternflow-lab
 // Date:    2026-12-19
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -18,21 +18,26 @@
 // Knob 2: Fans. How many fans dance: five at 0, nine in the middle, thirteen at 4.
 // Knob 3: Ripple. How far behind its neighbour each fan opens. At -1 all of them together; in the
 // middle each a twelfth of a beat behind, so the opening travels; at 1 each half a beat behind,
-// so every other fan is shut while its neighbours are open.
+// so every other fan is folded while its neighbours are open.
 // Knob 4: Spread. How far a fan opens. At -1 a narrow wedge of about 75 degrees, the pleats
-// steep and striped; in the middle a half circle; at 1 nearly a whole circle, the pleats flat.
+// steep and striped; in the middle a half circle; at 1 about 300 degrees, the pleats nearly flat.
 //
-// The stage is dark but for a pool of light round the dancers, and the dancers are not seen,
-// only their fans: silk pleated into ten panels on bamboo sticks, ivory by the rivet and deepening
-// through rose to crimson at the edge, with a fringe of white feathers, and gold on the back. A
-// lamp at the upper left lights the pleats, so the faces that turn to it shine and the others
-// fall dark, steeply while a fan is half shut and less as it flattens open. The troupe opens and
-// folds on a beat that drifts between 2.2 and 3.4 seconds, each fan behind its neighbour by the
-// Ripple, and an open fan trembles so its feathers shimmer. Every five to fourteen seconds the
-// troupe breaks into a figure of its own: all fans together for a while, a snap shut and a burst
-// open, a turn-over that runs from fan to fan and shows the gold, or a spin of every fan on its
-// rivet in turn. The lines sway, the wreath turns and breathes, the vine bends, and the stage
-// light drifts from warm white through amber, rose and lilac to a cool white and back.
+// The stage is dark but for a dim pool round the troupe and two follow-spots, a warm one and a
+// cold blue one from the other wing, each picking out one dancer for five to fourteen seconds
+// and then another. The dancers are not seen, only their fans: silk pleated into ten panels on
+// bamboo sticks, ivory by the rivet and deepening through rose to crimson at the edge, with a
+// fringe of white feathers, and gold on the back. A lamp at the upper left lights the pleats, so
+// the faces that turn to it shine and the others fall dark, steeply while a fan is half open and
+// less as it opens wide. The troupe opens and folds on a beat that drifts between 2.2 and 3.4
+// seconds, each opening as wide as the leader calls, from two thirds to all of the Spread, each
+// fan behind its neighbour by the Ripple. A fan folds to a narrow wedge, never to bare sticks,
+// and an open fan trembles so its feathers shimmer. Every five to fourteen seconds the troupe
+// breaks into a figure of its own: all fans together for a while, when the lead can pass to
+// another dancer and the wave turn the other way round; a snap to a narrow wedge and a burst
+// open; a turn-over that runs from fan to fan and shows the gold; or a spin of every fan on its
+// rivet in turn. No dancer keeps exactly to the mark, the troupe drifts about the stage, the wreath
+// turns and breathes, and the stage light goes round warm white, amber, rose, lilac and a cool
+// white in ten minutes.
 //
 // The device twin, hwaseon.h, draws the same frames: every number is an integer, the sine is
 // Bhaskara's in integers, angles come from a table of the arc tangent of every offset within 31
@@ -293,7 +298,7 @@ function tick(s) {
     s.FR[i] = r0 + (((r1 - r0) * m) >> 8);
     let dd = (((d1 - d0 + 2048) & 4095) - 2048);
     let dir = d0 + ((dd * m) >> 8);
-    // no dancer keeps her place exactly: she steps, raises and lowers her arm, turns her wrist
+    // no dancer keeps exactly to the mark: each steps, raises and lowers an arm, turns the wrist
     s.UA[i] = (s.UA[i] + s.DA[i]) >>> 0;
     s.UB[i] = (s.UB[i] + s.DB[i]) >>> 0;
     const ea = s.UA[i] >>> 20, eb = s.UB[i] >>> 20;
@@ -323,7 +328,7 @@ function tick(s) {
       dir += (4096 * ease(p)) >> 8;
     }
     s.FD[i] = dir & 4095;
-    // the turn-over: each fan in turn shows its gold back, holds it, and turns home
+    // the turn-over: each fan in turn shows its gold back for a while before it turns home
     let fa = 0;
     if (mv === 3) {
       let p = tdiv((mt - i * 5) * 256, 24);
@@ -334,7 +339,7 @@ function tick(s) {
     }
     s.FC[i] = COS(fa & 4095) >> 6;
   }
-  // the follow-spot picks out one dancer and then another, easing after the middle of her fan
+  // the follow-spot picks out one dancer and then another, easing after the middle of that dancer's fan
   s.sp--;
   if (s.sp <= 0) {
     s.sj = rndi(s, n);

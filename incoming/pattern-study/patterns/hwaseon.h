@@ -11,16 +11,19 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the tangent of
-// the first eighth of a turn, the beat's opening curve and the silk's ramps,
-// and takes about 130 KB from the heap in one piece: the angle and distance of
-// every offset within 31 LEDs of a rivet, the pool of stage light, and the
-// frame in 32-bit channels. The statics come to about 14 KB. The troupe moves
-// at 30 ticks a second, and a tick only places thirteen fans at most. A frame
-// fills the stage and then draws each fan inside the box its feathers reach:
-// an LED there costs two table reads, a few compares and, if it is on the
-// silk, one more table read for the lamp and three multiplies. The first
-// update() runs the dance for 900 ticks before the panel opens. No libm call
-// runs after setup().
+// the first eighth of a turn, the beat's opening curve, the silk's ramps and
+// the spots' edge, and takes about 72 KB from the heap in one piece: the angle
+// and distance of every offset within 31 LEDs of a rivet, the pool of stage
+// light, the bare stage and the frame, a byte a channel. The statics come to
+// about 23 KB. The troupe moves at 30 ticks a second, and a tick only places
+// thirteen fans at most. A frame copies the bare stage, which it makes again
+// only when the light has moved a step, lays each spot's disc on it inside the
+// square round the disc, and draws the fans back to front, each only in the
+// rows its feathers reach and the box round its open leaf. An LED there costs
+// two table reads and a few compares and, if it is on the silk, one more table
+// read for the lamp and about a dozen multiplies. No channel can pass 255, so the frame
+// goes to the canvas without a clamp. The first update() runs the dance for
+// 900 ticks before the panel opens. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -315,7 +318,7 @@ static void tick() {
     FR[i] = r0 + (((r1 - r0) * m) >> 8);
     const int32_t dd = ((d1 - d0 + 2048) & 4095) - 2048;
     int32_t dir = d0 + ((dd * m) >> 8);
-    // no dancer keeps her place exactly: she steps, raises and lowers her arm, turns her wrist
+    // no dancer keeps exactly to the mark: each steps, raises and lowers an arm, turns the wrist
     UA[i] += DA[i];
     UB[i] += DB[i];
     const int32_t ea = (int32_t)(UA[i] >> 20), eb = (int32_t)(UB[i] >> 20);
@@ -345,7 +348,7 @@ static void tick() {
       dir += (4096 * ease(p)) >> 8;
     }
     FD[i] = dir & 4095;
-    // the turn-over: each fan in turn shows its gold back, holds it, and turns home
+    // the turn-over: each fan in turn shows its gold back for a while before it turns home
     int32_t fa = 0;
     if (mv == 3) {
       int32_t p = (mt - i * 5) * 256 / 24;
@@ -356,7 +359,7 @@ static void tick() {
     }
     FC[i] = COS(fa & 4095) >> 6;
   }
-  // the follow-spot picks out one dancer and then another, easing after the middle of her fan
+  // the follow-spot picks out one dancer and then another, easing after the middle of that dancer's fan
   sp--;
   if (sp <= 0) {
     sj = rndi(n);
