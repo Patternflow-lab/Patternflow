@@ -994,9 +994,11 @@ export function draw(display, params) {
             b = (b * 225) >> 8;
           }
         } else {
-          r = (r * 150 + emu[0] * 100) >> 8;
-          g = (g * 150 + emu[1] * 100) >> 8;
-          b = (b * 150 + emu[2] * 100) >> 8;
+          // the emulsion is a coloured film: the print shows through it in its colour, and it
+          // catches a little light of its own
+          r = ((r * (64 + emu[0])) >> 8) + ((emu[0] * 56) >> 8);
+          g = ((g * (64 + emu[1])) >> 8) + ((emu[1] * 56) >> 8);
+          b = ((b * (64 + emu[2])) >> 8) + ((emu[2] * 56) >> 8);
         }
         // the frame's edge as it comes down or lifts
         if ((phase === 1 || phase === 5) && y === covBot - 1) {
