@@ -598,7 +598,8 @@ function profiles(v) {
       let dp = Math.floor(((q - 256) * 256) / 154);
       if (dp > 256) dp = 256;
       fb = 150 + ((70 * (256 - dp)) >> 8);
-      if (q < 294) fb += (128 * (294 - q)) / 38 | 0;
+      // the rim: brighter over the outer two thirds of an LED, so it closes round the drop
+      if (q < 420) fb += (104 * (420 - q) * (420 - q)) / 26896 | 0;
     } else fb = (((q * q) >> 8) * q * 56) >> 16;
     // dark field: only the rim, a ring of the drop's colour gone pale, two LEDs wide: the field
     // climbs about 280 of q an LED at an edge, so the ring runs from q 150 outside to 560 inside
