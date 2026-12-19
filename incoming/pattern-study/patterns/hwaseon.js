@@ -53,7 +53,6 @@ const D6 = 911900, D7 = 505800; // the troupe crossing the stage, a turn in 157 
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
-const c8 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
 const iabs = (v) => (v < 0 ? -v : v);
 // a knob between three anchors at -1, 0 and 1 (v is Q8, -256..256)
 const at3 = (T, v) => (v < 0 ? T[0] + tdiv((T[1] - T[0]) * (v + 256), 256) : T[1] + tdiv((T[2] - T[1]) * v, 256));
@@ -110,10 +109,10 @@ for (let dy = -RM; dy <= RM; dy++)
   }
 const LA = iatan2(-83, -55); // the way to the lamp, up and to the left
 
-// the beat's opening: shut a while, open a while, smooth between, Q8
+// the beat's opening: a quick fold, a moment shut, and open for longer than it is shut, Q8
 const OPEN = new Int32Array(1024);
 for (let k = 0; k < 1024; k++) {
-  let v = 128 - ((COS(k * 4) * 159) >> 14);
+  let v = 176 - ((COS(k * 4) * 200) >> 14);
   v = v < 0 ? 0 : v > 256 ? 256 : v;
   OPEN[k] = ease(v);
 }
@@ -180,8 +179,10 @@ function newState() {
     FT: new Int32Array(NF), // how hard it trembles, of 256
     UA: new Uint32Array(NF), UB: new Uint32Array(NF), // each dancer's own sway, and how fast it goes
     DA: new Uint32Array(NF), DB: new Uint32Array(NF),
-    FB: new Int32Array(N * 3),
-    PT: new Int32Array(256 * 3), // the pool's levels in this frame's light
+    FB: new Uint8Array(N * 3), // the frame: no channel can pass 255, so it needs no clamp
+    BG: new Uint8Array(N * 3), // the bare stage, made again only when the light changes
+    LL: [-1, -1, -1], // the light it was made in
+    PT: new Int32Array(256 * 3), // the pool's levels in that light
     SPW: new Int32Array(256 * 3), // and the warm spot's
   };
 }
@@ -253,8 +254,8 @@ function tick(s) {
   let row = 0, col = 0;
   const psi = s.w3 >>> 20, sway = s.w1 >>> 20;
   const breathe = 256 + ((SIN[s.w4 >>> 20] * 22) >> 14);
-  // the troupe itself drifts about the stage, four LEDs across and ten up and down
-  const gx = (SIN[s.w6 >>> 20] * 1024) >> 14, gy = (SIN[s.w7 >>> 20] * 2560) >> 14;
+  // the troupe itself drifts about the stage, four LEDs across and six up and down
+  const gx = (SIN[s.w6 >>> 20] * 1024) >> 14, gy = (SIN[s.w7 >>> 20] * 1536) >> 14;
   for (let i = 0; i < n; i++) {
     // lines: four rows from the bottom, each its own count, snaking so the wave runs on
     const cnt = base + (row < extra ? 1 : 0);
@@ -507,7 +508,7 @@ function fan(s, i, LC) {
       const tl = COS((an + 1024 - LA) & 4095);
       const sl = (slant * tl) >> 14;
       let nl = f & 1 ? front - sl : front + sl;
-      if (nl < 0) nl = 0;
+      nl = nl < 0 ? 0 : nl > 256 ? 256 : nl;
       const sh = 64 + ((nl * 192) >> 8);
       let cr, cg, cbl;
       if (r < rin) {
@@ -538,20 +539,25 @@ export function draw(display, params) {
   const br = 240 + ((SIN[s.w1 >>> 20] * 16) >> 14);
   const LC = [0, 0, 0];
   for (let c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
-  // the stage: a dim pool round the troupe, from its 256 levels in this frame's light
-  const PT = s.PT, SPW = s.SPW;
-  for (let v = 0; v < 256; v++) {
-    PT[v * 3] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
-    PT[v * 3 + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
-    PT[v * 3 + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
-    for (let c = 0; c < 3; c++) SPW[v * 3 + c] = (((SPT[v] * LC[c]) >> 8) * SPC[c]) >> 8;
+  // the stage: a dim pool round the troupe, from its 256 levels in this light. The light moves a
+  // step every few frames, and only then is the bare stage made again
+  const PT = s.PT, SPW = s.SPW, BG = s.BG, LL = s.LL;
+  if (LC[0] !== LL[0] || LC[1] !== LL[1] || LC[2] !== LL[2]) {
+    for (let v = 0; v < 256; v++) {
+      PT[v * 3] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
+      PT[v * 3 + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
+      PT[v * 3 + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
+      for (let c = 0; c < 3; c++) SPW[v * 3 + c] = (((SPT[v] * LC[c]) >> 8) * SPC[c]) >> 8;
+    }
+    for (let p = 0; p < N; p++) {
+      const t = POOL[p] * 3, o = p * 3;
+      BG[o] = PT[t];
+      BG[o + 1] = PT[t + 1];
+      BG[o + 2] = PT[t + 2];
+    }
+    for (let c = 0; c < 3; c++) LL[c] = LC[c];
   }
-  for (let p = 0; p < N; p++) {
-    const t = POOL[p] * 3, o = p * 3;
-    FB[o] = PT[t];
-    FB[o + 1] = PT[t + 1];
-    FB[o + 2] = PT[t + 2];
-  }
+  FB.set(BG);
   // and the two spots' discs on the floor, each only in the square round it, the cold one blue whatever the wash
   const sx = s.SX >> 4, sy = s.SY >> 4, s2x = s.S2X >> 4, s2y = s.S2Y >> 4;
   for (let k = 0; k < 2; k++) {
@@ -584,11 +590,12 @@ export function draw(display, params) {
     LF[0] = (LC[0] * (l + ((l2 * 20) >> 8))) >> 8;
     LF[1] = (LC[1] * (l + ((l2 * 40) >> 8))) >> 8;
     LF[2] = (LC[2] * (l + ((l2 * 72) >> 8))) >> 8;
+    for (let c = 0; c < 3; c++) if (LF[c] > 256) LF[c] = 256;
     fan(s, i, LF);
   }
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 3;
-      display.setPixel(x, y, c8(FB[o]), c8(FB[o + 1]), c8(FB[o + 2]));
+      display.setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
     }
 }

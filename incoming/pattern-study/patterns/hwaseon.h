@@ -79,8 +79,10 @@ static uint8_t SILK[256 * 3], GILT[256 * 3];
 static uint16_t* ANG = nullptr;  // the heap block: the offsets' angles,
 static uint16_t* RAD = nullptr;  // their distances, Q4 LEDs,
 static uint8_t* POOL = nullptr;  // the pool of stage light,
-static int32_t* FB = nullptr;    // and the frame
-static int32_t PT[256 * 3];   // the pool's levels in this frame's light
+static uint8_t* BG = nullptr;    // the bare stage, made again only when the light changes,
+static uint8_t* FB = nullptr;    // and the frame: no channel can pass 255, so it needs no clamp
+static int32_t LL[3] = {-1, -1, -1};  // the light the bare stage was made in
+static int32_t PT[256 * 3];   // the pool's levels in that light
 static int32_t SPW[256 * 3];  // and the warm spot's
 static bool tablesBuilt = false;
 static int32_t LA = 0;
@@ -106,7 +108,6 @@ static int32_t knob256(float v, int32_t lo, int32_t hi) {
 static inline int32_t at3(const int32_t* T, int32_t v) {
   return v < 0 ? T[0] + (T[1] - T[0]) * (v + 256) / 256 : T[1] + (T[2] - T[1]) * v / 256;
 }
-static inline int32_t c8(int32_t v) { return v > 255 ? 255 : v < 0 ? 0 : v; }
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t ease(int32_t p) { return (p * p * (768 - 2 * p)) >> 16; }  // smoothstep, Q8 in and out
 static inline int32_t COS(int32_t a) { return SIN[(a + 1024) & 4095]; }
@@ -155,12 +156,13 @@ static void ramp(const int32_t (*keys)[4], int32_t nk, uint8_t* T) {
 static void tables() {
   if (tablesBuilt) return;
   if (!ANG) {
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)TW * TW * 2 * 2 + N + (size_t)N * 3 * 4);
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)TW * TW * 2 * 2 + N + (size_t)N * 3 * 2);
     if (!m) return;
-    FB = (int32_t*)m;
-    ANG = (uint16_t*)(m + (size_t)N * 3 * 4);
+    ANG = (uint16_t*)m;
     RAD = ANG + TW * TW;
     POOL = (uint8_t*)(RAD + TW * TW);
+    BG = POOL + N;
+    FB = BG + N * 3;
   }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
@@ -178,9 +180,9 @@ static void tables() {
       RAD[o] = (uint16_t)isqrt((dx * dx + dy * dy) * 256);
     }
   LA = iatan2(-83, -55);  // the way to the lamp, up and to the left
-  // the beat's opening: shut a while, open a while, smooth between, Q8
+  // the beat's opening: a quick fold, a moment shut, and open for longer than it is shut, Q8
   for (int32_t k = 0; k < 1024; k++) {
-    int32_t v = 128 - ((COS(k * 4) * 159) >> 14);
+    int32_t v = 176 - ((COS(k * 4) * 200) >> 14);
     v = v < 0 ? 0 : v > 256 ? 256 : v;
     OPEN[k] = (int16_t)ease(v);
   }
@@ -274,8 +276,8 @@ static void tick() {
   int32_t row = 0, col = 0;
   const int32_t psi = (int32_t)(w3 >> 20), sway = (int32_t)(w1 >> 20);
   const int32_t breathe = 256 + ((SIN[w4 >> 20] * 22) >> 14);
-  // the troupe itself drifts about the stage, four LEDs across and ten up and down
-  const int32_t gx = (SIN[w6 >> 20] * 1024) >> 14, gy = (SIN[w7 >> 20] * 2560) >> 14;
+  // the troupe itself drifts about the stage, four LEDs across and six up and down
+  const int32_t gx = (SIN[w6 >> 20] * 1024) >> 14, gy = (SIN[w7 >> 20] * 1536) >> 14;
   for (int32_t i = 0; i < n; i++) {
     // lines: four rows from the bottom, each its own count, snaking so the wave runs on
     const int32_t cnt = base + (row < extra ? 1 : 0);
@@ -490,11 +492,11 @@ static void fan(int32_t i, const int32_t* LC) {
       const int32_t rel = ((an - dir + 2048) & 4095) - 2048;
       const int32_t ar = iabs(rel);
       if (ar > hf || (ar > he && r <= R)) continue;
-      int32_t* P = FB + (y * W + x) * 3;
+      uint8_t* P = FB + (y * W + x) * 3;
       if (r <= 24) {
-        P[0] = (RIV[0] * LC[0]) >> 8;
-        P[1] = (RIV[1] * LC[1]) >> 8;
-        P[2] = (RIV[2] * LC[2]) >> 8;
+        P[0] = (uint8_t)((RIV[0] * LC[0]) >> 8);
+        P[1] = (uint8_t)((RIV[1] * LC[1]) >> 8);
+        P[2] = (uint8_t)((RIV[2] * LC[2]) >> 8);
         continue;
       }
       const int32_t u = (rel * inv) >> 12;  // across the leaf, -4096..4096
@@ -509,23 +511,23 @@ static void fan(int32_t i, const int32_t* LC) {
         const int32_t a = (al * sh) >> 8;
         for (int32_t c = 0; c < 3; c++) {
           const int32_t v = (FTH[c] * LC[c]) >> 8;
-          P[c] += ((v - P[c]) * a) >> 8;
+          P[c] = (uint8_t)(P[c] + (((v - P[c]) * a) >> 8));
         }
         continue;
       }
       // the guard sticks along both edges, about a LED and a quarter wide
       if ((he - ar) * r < 12500) {
         const int32_t g = 150 + ((COS((an + 1024 - LA) & 4095) * 60) >> 14);
-        P[0] = (((GRD[0] * g) >> 8) * LC[0]) >> 8;
-        P[1] = (((GRD[1] * g) >> 8) * LC[1]) >> 8;
-        P[2] = (((GRD[2] * g) >> 8) * LC[2]) >> 8;
+        P[0] = (uint8_t)((((GRD[0] * g) >> 8) * LC[0]) >> 8);
+        P[1] = (uint8_t)((((GRD[1] * g) >> 8) * LC[1]) >> 8);
+        P[2] = (uint8_t)((((GRD[2] * g) >> 8) * LC[2]) >> 8);
         continue;
       }
       const int32_t f = ((u + 4096) * PL) >> 12;
       const int32_t tl = COS((an + 1024 - LA) & 4095);
       const int32_t sl = (slant * tl) >> 14;
       int32_t nl = (f & 1) ? front - sl : front + sl;
-      if (nl < 0) nl = 0;
+      nl = nl < 0 ? 0 : nl > 256 ? 256 : nl;
       const int32_t sh = 64 + ((nl * 192) >> 8);
       int32_t cr, cg, cbl;
       if (r < rin) {
@@ -539,9 +541,9 @@ static void fan(int32_t i, const int32_t* LC) {
         cg = PAL[k + 1];
         cbl = PAL[k + 2];
       }
-      P[0] = (((cr * sh) >> 8) * LC[0]) >> 8;
-      P[1] = (((cg * sh) >> 8) * LC[1]) >> 8;
-      P[2] = (((cbl * sh) >> 8) * LC[2]) >> 8;
+      P[0] = (uint8_t)((((cr * sh) >> 8) * LC[0]) >> 8);
+      P[1] = (uint8_t)((((cg * sh) >> 8) * LC[1]) >> 8);
+      P[2] = (uint8_t)((((cbl * sh) >> 8) * LC[2]) >> 8);
     }
   }
 }
@@ -561,20 +563,25 @@ void draw() {
   const int32_t br = 240 + ((SIN[w1 >> 20] * 16) >> 14);
   int32_t LC[3];
   for (int32_t c = 0; c < 3; c++) LC[c] = ((A[c] + (((B[c] - A[c]) * f) >> 8)) * br) >> 8;
-  // the stage: a dim pool round the troupe, from its 256 levels in this frame's light
-  for (int32_t v = 0; v < 256; v++) {
-    PT[v * 3] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
-    PT[v * 3 + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
-    PT[v * 3 + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
-    for (int32_t c = 0; c < 3; c++) SPW[v * 3 + c] = (((SPT[v] * LC[c]) >> 8) * SPC[c]) >> 8;
+  // the stage: a dim pool round the troupe, from its 256 levels in this light. The light moves a
+  // step every few frames, and only then is the bare stage made again
+  if (LC[0] != LL[0] || LC[1] != LL[1] || LC[2] != LL[2]) {
+    for (int32_t v = 0; v < 256; v++) {
+      PT[v * 3] = 4 + ((((v * LC[0]) >> 8) * 24) >> 8);
+      PT[v * 3 + 1] = 2 + ((((v * LC[1]) >> 8) * 16) >> 8);
+      PT[v * 3 + 2] = 8 + ((((v * LC[2]) >> 8) * 26) >> 8);
+      for (int32_t c = 0; c < 3; c++) SPW[v * 3 + c] = (((SPT[v] * LC[c]) >> 8) * SPC[c]) >> 8;
+    }
+    for (int32_t p = 0; p < N; p++) {
+      const int32_t* T = PT + POOL[p] * 3;
+      uint8_t* P = BG + p * 3;
+      P[0] = (uint8_t)T[0];
+      P[1] = (uint8_t)T[1];
+      P[2] = (uint8_t)T[2];
+    }
+    for (int32_t c = 0; c < 3; c++) LL[c] = LC[c];
   }
-  for (int32_t p = 0; p < N; p++) {
-    const int32_t* T = PT + POOL[p] * 3;
-    int32_t* P = FB + p * 3;
-    P[0] = T[0];
-    P[1] = T[1];
-    P[2] = T[2];
-  }
+  memcpy(FB, BG, (size_t)N * 3);
   // and the two spots' discs on the floor, each only in the square round it, the cold one blue whatever the wash
   const int32_t sx = SX >> 4, sy = SY >> 4, s2x = S2X >> 4, s2y = S2Y >> 4;
   for (int32_t k = 0; k < 2; k++) {
@@ -587,17 +594,17 @@ void draw() {
         const int32_t dx = x * 16 - cx;
         const int32_t q = ((dx * dx + dy2) * KS) >> 16;
         if (q >= 256) continue;
-        int32_t* P = FB + (y * W + x) * 3;
+        uint8_t* P = FB + (y * W + x) * 3;
         if (k == 0) {
           const int32_t* T = SPW + q * 3;
-          P[0] += T[0];
-          P[1] += T[1];
-          P[2] += T[2];
+          P[0] = (uint8_t)(P[0] + T[0]);
+          P[1] = (uint8_t)(P[1] + T[1]);
+          P[2] = (uint8_t)(P[2] + T[2]);
         } else {
           const uint8_t* T = SPB + q * 3;
-          P[0] += T[0];
-          P[1] += T[1];
-          P[2] += T[2];
+          P[0] = (uint8_t)(P[0] + T[0]);
+          P[1] = (uint8_t)(P[1] + T[1]);
+          P[2] = (uint8_t)(P[2] + T[2]);
         }
       }
     }
@@ -615,12 +622,14 @@ void draw() {
     LF[0] = (LC[0] * (l + ((l2 * 20) >> 8))) >> 8;
     LF[1] = (LC[1] * (l + ((l2 * 40) >> 8))) >> 8;
     LF[2] = (LC[2] * (l + ((l2 * 72) >> 8))) >> 8;
+    for (int32_t c = 0; c < 3; c++)
+      if (LF[c] > 256) LF[c] = 256;
     fan(i, LF);
   }
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
-      const int32_t* P = FB + (y * W + x) * 3;
-      PFCanvas::setPixel(x, y, (uint8_t)c8(P[0]), (uint8_t)c8(P[1]), (uint8_t)c8(P[2]));
+      const uint8_t* P = FB + (y * W + x) * 3;
+      PFCanvas::setPixel(x, y, P[0], P[1], P[2]);
     }
   PFCanvas::present();
 }
