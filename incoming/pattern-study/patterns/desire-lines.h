@@ -308,7 +308,7 @@ static void smooth() {
 }
 
 // one foot's worth of leaves kicked off the ground at Q8 (x, y), shared over the four cells round it
-static void tread(int32_t x, int32_t y) {
+static void tread(int32_t x, int32_t y, int32_t amt) {
   const int32_t cx = (x >> 1) - 128, cy = (y >> 1) - 128;
   const int32_t x0 = cx >> 8, y0 = cy >> 8, fx = cx & 255, fy = cy & 255;
   for (int32_t k = 0; k < 4; k++) {
@@ -318,7 +318,7 @@ static void tread(int32_t x, int32_t y) {
     const int32_t w = (wx * wy) >> 8;  // Q8 share
     const int32_t o = gy * GW + gx;
     const int32_t g = G[o];
-    G[o] = g + (((((65535 - g) * 3) >> 8) * w) >> 8);
+    G[o] = g + (((((65535 - g) * amt) >> 8) * w) >> 8);
   }
 }
 
@@ -396,7 +396,11 @@ static void tick() {
     if (ul == 0) ul = 1;
     X[i] += (ux * S[i]) / ul;
     Y[i] += (uy * S[i]) / ul;
-    tread(X[i], Y[i]);
+    // a foot either side of the line it walks
+    const int32_t px = (-uy * 384) / ul, py = (ux * 384) / ul;
+    tread(X[i], Y[i], 3);
+    tread(X[i] + px, Y[i] + py, 2);
+    tread(X[i] - px, Y[i] - py, 2);
   }
 }
 

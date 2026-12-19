@@ -302,7 +302,7 @@ function smooth(s) {
 }
 
 // one foot's worth of leaves kicked off the ground at Q8 (x, y), shared over the four cells round it
-function tread(s, x, y) {
+function tread(s, x, y, amt) {
   const cx = (x >> 1) - 128, cy = (y >> 1) - 128;
   const x0 = cx >> 8, y0 = cy >> 8, fx = cx & 255, fy = cy & 255;
   for (let k = 0; k < 4; k++) {
@@ -312,7 +312,7 @@ function tread(s, x, y) {
     const w = (wx * wy) >> 8; // Q8 share
     const o = gy * GW + gx;
     const g = s.G[o];
-    s.G[o] = g + ((((65535 - g) * 3) >> 8) * w >> 8);
+    s.G[o] = g + ((((65535 - g) * amt) >> 8) * w >> 8);
   }
 }
 
@@ -389,7 +389,11 @@ function tick(s) {
     const ul = isqrt(ux * ux + uy * uy) || 1;
     s.X[i] += tdiv(ux * s.S[i], ul);
     s.Y[i] += tdiv(uy * s.S[i], ul);
-    tread(s, s.X[i], s.Y[i]);
+    // a foot either side of the line it walks
+    const px = tdiv(-uy * 384, ul), py = tdiv(ux * 384, ul);
+    tread(s, s.X[i], s.Y[i], 3);
+    tread(s, s.X[i] + px, s.Y[i] + py, 2);
+    tread(s, s.X[i] - px, s.Y[i] - py, 2);
   }
 }
 
