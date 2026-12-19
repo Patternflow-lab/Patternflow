@@ -600,16 +600,18 @@ function profiles(v) {
       fb = 150 + ((70 * (256 - dp)) >> 8);
       if (q < 294) fb += (128 * (294 - q)) / 38 | 0;
     } else fb = (((q * q) >> 8) * q * 56) >> 16;
-    // dark field: only the rim, a ring of the drop's colour gone pale
+    // dark field: only the rim, a ring of the drop's colour gone pale, two LEDs wide: the field
+    // climbs about 280 of q an LED at an edge, so the ring runs from q 150 outside to 560 inside
     let db = 0, dw = 0;
     {
-      const e = q - 262, ae = e < 0 ? -e : e;
-      if (ae < 72) {
-        const k = ((72 - ae) * (72 - ae) * 256) / 5184 | 0;
-        db = (k * 230) >> 8;
-        dw = (k * 70) >> 8;
+      const e = q - 300;
+      const w = e < 0 ? 150 : 260, ae = e < 0 ? -e : e;
+      if (ae < w) {
+        const k = ((w - ae) * (w - ae) * 256) / (w * w) | 0;
+        db = (k * 240) >> 8;
+        dw = (k * 60) >> 8;
       }
-      if (q >= 256) db += 18;
+      if (q >= 256) db += 24;
     }
     // phase contrast: a grey ground, a darker drop, a bright halo just outside
     let pb = 0, pw = 0, pg = 256;
