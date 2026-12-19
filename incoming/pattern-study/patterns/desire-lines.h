@@ -44,6 +44,10 @@ constexpr int32_t ND = 7;                          // gate slots
 constexpr int32_t NW = 28;                         // walker slots
 constexpr int32_t PER = 320;   // the hedge's length that can hold a gate, px: each side less 8 px at each corner
 constexpr int32_t MOVE = 2400;  // ticks between one gate locked and another opened
+// sixteen ways a gust can blow, Q14
+constexpr int32_t GC[16] = {16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270, 0, 6270, 11585, 15137};
+constexpr int32_t GS[16] = {0, 6270, 11585, 15137, 16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270};
+constexpr int32_t A_GUST[3] = {2400, 1200, 600};  // ticks between gusts, about
 
 constexpr int32_t A_HABIT[3] = {1920, 7680, 30720};  // Q8 of the pull of trodden ground: 7.5, 30, 120
 constexpr int32_t A_FALL[3] = {48, 184, 736};         // Q16 of the wear the leaves cover in four ticks
@@ -55,6 +59,10 @@ constexpr int32_t COAT[5][3] = {{236, 226, 200}, {70, 150, 235}, {30, 190, 170},
 constexpr int32_t GOLD[3] = {236, 172, 36};
 constexpr int32_t EARTH[3] = {54, 40, 30};
 constexpr int32_t HEDGE[3] = {18, 46, 24};
+constexpr int32_t HEAD[3] = {70, 46, 34};
+// a walker's three by three: corners, coat and head, and its shadow's darkening
+constexpr int32_t PART[9] = {0, 1, 0, 1, 2, 1, 0, 1, 0};
+constexpr int32_t SHADE[9] = {184, 120, 184, 120, 120, 120, 184, 120, 184};
 
 static int32_t IX[W], WX[W], IY[H], WY[H];
 static uint8_t* LR = nullptr;  // W * H, the carpet
@@ -71,6 +79,8 @@ static bool tablesBuilt = false;
 
 // the lawn
 static int32_t init = 0, accu = 0, t = 0, mv = MOVE;
+// the gust: ticks to the next, ticks left of this one, where its drift lies and which way it blows
+static int32_t gn = 300, gt = 0, gx = 0, gy = 0, gd = 0, ga = 1, gb = 1;
 static uint32_t rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t nd = 5;
@@ -331,6 +341,38 @@ static void tick() {
     const int32_t d = rndi(nd);
     placeGate(d, nd);
   }
+  // a gust: for half a second it blows a drift of new leaves over part of the lawn, half covering the paths
+  gn--;
+  if (gn <= 0) {
+    const int32_t iv = at3(A_GUST, k3);
+    gn = (iv >> 1) + rndi(iv);
+    gt = 30;
+    gx = 3 + rndi(GW - 6);
+    gy = 4 + rndi(GH - 8);
+    gd = rndi(16);
+    ga = 9 + rndi(8);
+    gb = 3 + rndi(4);
+  }
+  if (gt > 0) {
+    gt--;
+    const int32_t c = GC[gd], sn = GS[gd];
+    const int32_t ia = 65536 / (ga * ga), ib = 65536 / (gb * gb);
+    for (int32_t y = gy - ga; y <= gy + ga; y++) {
+      if (y < 0 || y >= GH) continue;
+      for (int32_t x = gx - ga; x <= gx + ga; x++) {
+        if (x < 0 || x >= GW) continue;
+        const int32_t dx = x - gx, dy = y - gy;
+        const int32_t al = (dx * c + dy * sn) >> 8, ac = (dy * c - dx * sn) >> 8;  // Q6 cells
+        const int32_t q = (((al * al) >> 4) * ia + ((ac * ac) >> 4) * ib) >> 16;  // Q8, 256 at the drift's edge
+        if (q >= 256) continue;
+        const int32_t w = ((256 - q) * (256 - q)) >> 8;
+        const int32_t o = y * GW + x;
+        const int32_t f = F[o] + w * 5;
+        F[o] = f > 65535 ? 65535 : f;
+        G[o] -= (G[o] * w) >> 14;
+      }
+    }
+  }
   // leaves fall: the wear is covered at a steady rate, the new cover is new leaves, and new leaves brown
   if ((t & 3) == 0) {
     const int32_t fall = at3(A_FALL, k3);
@@ -537,27 +579,38 @@ void draw() {
     hedge(W - 2, y);
     hedge(W - 1, y);
   }
-  // the walkers, each with its shadow down and to the right
+  // the walkers seen from above, a head in a round of coat, each with its shadow down and to the right
   const int32_t nw = 4 * nd;
   for (int32_t i = 0; i < nw; i++) {
     if (!ON[i]) continue;
-    const int32_t x0 = (X[i] - 256) >> 8, y0 = (Y[i] - 256) >> 8;
-    for (int32_t k = 0; k < 4; k++) {
-      const int32_t x = x0 + 1 + (k & 1), y = y0 + 1 + (k >> 1);
+    const int32_t cx = X[i] >> 8, cy = Y[i] >> 8;
+    for (int32_t k = 0; k < 9; k++) {
+      const int32_t x = cx + (k % 3), y = cy + k / 3;
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      const int32_t o = y * W + x;
-      FR[o] = (uint8_t)((FR[o] * 120) >> 8);
-      FG[o] = (uint8_t)((FG[o] * 120) >> 8);
-      FB[o] = (uint8_t)((FB[o] * 120) >> 8);
+      const int32_t o = y * W + x, m = SHADE[k];
+      FR[o] = (uint8_t)((FR[o] * m) >> 8);
+      FG[o] = (uint8_t)((FG[o] * m) >> 8);
+      FB[o] = (uint8_t)((FB[o] * m) >> 8);
     }
     const int32_t* c = COAT[C[i]];
-    for (int32_t k = 0; k < 4; k++) {
-      const int32_t x = x0 + (k & 1), y = y0 + (k >> 1);
+    for (int32_t k = 0; k < 9; k++) {
+      const int32_t x = cx - 1 + (k % 3), y = cy - 1 + k / 3;
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      const int32_t o = y * W + x;
-      FR[o] = (uint8_t)c[0];
-      FG[o] = (uint8_t)c[1];
-      FB[o] = (uint8_t)c[2];
+      const int32_t o = y * W + x, part = PART[k];
+      if (part == 0) {
+        // the round's corners, half ground
+        FR[o] = (uint8_t)((FR[o] + c[0]) >> 1);
+        FG[o] = (uint8_t)((FG[o] + c[1]) >> 1);
+        FB[o] = (uint8_t)((FB[o] + c[2]) >> 1);
+      } else if (part == 1) {
+        FR[o] = (uint8_t)c[0];
+        FG[o] = (uint8_t)c[1];
+        FB[o] = (uint8_t)c[2];
+      } else {
+        FR[o] = (uint8_t)HEAD[0];
+        FG[o] = (uint8_t)HEAD[1];
+        FB[o] = (uint8_t)HEAD[2];
+      }
     }
   }
   for (int32_t o = 0; o < W * H; o++) PFCanvas::setPixel(o & 63, o >> 6, FR[o], FG[o], FB[o]);

@@ -43,6 +43,10 @@ const ND = 7; // gate slots
 const NW = 28; // walker slots
 const PER = 320; // the hedge's length that can hold a gate, px: each side less 8 px at each corner
 const MOVE = 2400; // ticks between one gate locked and another opened
+// sixteen ways a gust can blow, Q14
+const GC = [16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270, 0, 6270, 11585, 15137];
+const GS = [0, 6270, 11585, 15137, 16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270];
+const A_GUST = [2400, 1200, 600]; // ticks between gusts, about
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -168,6 +172,10 @@ const COAT = [
 const GOLD = [236, 172, 36];
 const EARTH = [54, 40, 30];
 const HEDGE = [18, 46, 24];
+const HEAD = [70, 46, 34];
+// a walker's three by three: corners, coat and head, and its shadow's darkening
+const PART = [0, 1, 0, 1, 2, 1, 0, 1, 0];
+const SHADE = [184, 120, 184, 120, 120, 120, 184, 120, 184];
 
 function newState() {
   return {
@@ -194,6 +202,13 @@ function newState() {
     C: new Int32Array(NW), // its coat
     ON: new Int32Array(NW),
     mv: MOVE,
+    gn: 300, // ticks to the next gust
+    gt: 0, // ticks left of this one
+    gx: 0, // where its drift lies, cells
+    gy: 0,
+    gd: 0, // which way it blows
+    ga: 1, // the drift's length and breadth, cells
+    gb: 1,
   };
 }
 
@@ -325,6 +340,38 @@ function tick(s) {
     s.mv = MOVE - 300 + rndi(s, 600);
     const d = rndi(s, s.nd);
     placeGate(s, d, s.nd);
+  }
+  // a gust: for half a second it blows a drift of new leaves over part of the lawn, half covering the paths
+  s.gn--;
+  if (s.gn <= 0) {
+    const iv = at3(A_GUST, s.k3);
+    s.gn = (iv >> 1) + rndi(s, iv);
+    s.gt = 30;
+    s.gx = 3 + rndi(s, GW - 6);
+    s.gy = 4 + rndi(s, GH - 8);
+    s.gd = rndi(s, 16);
+    s.ga = 9 + rndi(s, 8);
+    s.gb = 3 + rndi(s, 4);
+  }
+  if (s.gt > 0) {
+    s.gt--;
+    const c = GC[s.gd], sn = GS[s.gd];
+    const ia = tdiv(65536, s.ga * s.ga), ib = tdiv(65536, s.gb * s.gb);
+    for (let y = s.gy - s.ga; y <= s.gy + s.ga; y++) {
+      if (y < 0 || y >= GH) continue;
+      for (let x = s.gx - s.ga; x <= s.gx + s.ga; x++) {
+        if (x < 0 || x >= GW) continue;
+        const dx = x - s.gx, dy = y - s.gy;
+        const al = (dx * c + dy * sn) >> 8, ac = (dy * c - dx * sn) >> 8; // Q6 cells
+        const q = (((al * al) >> 4) * ia + ((ac * ac) >> 4) * ib) >> 16; // Q8, 256 at the drift's edge
+        if (q >= 256) continue;
+        const w = ((256 - q) * (256 - q)) >> 8;
+        const o = y * GW + x;
+        const f = F[o] + w * 5;
+        F[o] = f > 65535 ? 65535 : f;
+        G[o] -= (G[o] * w) >> 14;
+      }
+    }
   }
   // leaves fall: the wear is covered at a steady rate, the new cover is new leaves, and new leaves brown
   if ((s.t & 3) === 0) {
@@ -521,27 +568,38 @@ export function draw(display, params) {
     hedge(s, W - 2, y);
     hedge(s, W - 1, y);
   }
-  // the walkers, each with its shadow down and to the right
+  // the walkers seen from above, a head in a round of coat, each with its shadow down and to the right
   const nw = 4 * s.nd;
   for (let i = 0; i < nw; i++) {
     if (!s.ON[i]) continue;
-    const x0 = (s.X[i] - 256) >> 8, y0 = (s.Y[i] - 256) >> 8;
-    for (let k = 0; k < 4; k++) {
-      const x = x0 + 1 + (k & 1), y = y0 + 1 + (k >> 1);
+    const cx = s.X[i] >> 8, cy = s.Y[i] >> 8;
+    for (let k = 0; k < 9; k++) {
+      const x = cx + (k % 3), y = cy + ((k / 3) | 0);
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      const o = y * W + x;
-      FR[o] = (FR[o] * 120) >> 8;
-      FG[o] = (FG[o] * 120) >> 8;
-      FB[o] = (FB[o] * 120) >> 8;
+      const o = y * W + x, m = SHADE[k];
+      FR[o] = (FR[o] * m) >> 8;
+      FG[o] = (FG[o] * m) >> 8;
+      FB[o] = (FB[o] * m) >> 8;
     }
     const c = COAT[s.C[i]];
-    for (let k = 0; k < 4; k++) {
-      const x = x0 + (k & 1), y = y0 + (k >> 1);
+    for (let k = 0; k < 9; k++) {
+      const x = cx - 1 + (k % 3), y = cy - 1 + ((k / 3) | 0);
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      const o = y * W + x;
-      FR[o] = c[0];
-      FG[o] = c[1];
-      FB[o] = c[2];
+      const o = y * W + x, part = PART[k];
+      if (part === 0) {
+        // the round's corners, half ground
+        FR[o] = (FR[o] + c[0]) >> 1;
+        FG[o] = (FG[o] + c[1]) >> 1;
+        FB[o] = (FB[o] + c[2]) >> 1;
+      } else if (part === 1) {
+        FR[o] = c[0];
+        FG[o] = c[1];
+        FB[o] = c[2];
+      } else {
+        FR[o] = HEAD[0];
+        FG[o] = HEAD[1];
+        FB[o] = HEAD[2];
+      }
     }
   }
   for (let o = 0; o < W * H; o++) display.setPixel(o & 63, o >> 6, FR[o], FG[o], FB[o]);
