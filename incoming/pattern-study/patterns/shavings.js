@@ -45,7 +45,7 @@ const BX0 = 5, BX1 = 58; // the board's edge columns
 const RMQ = 4096; // the ring table reaches 256 LEDs from the heart, Q4
 const NYR = 96; // years in a log
 const NKN = 12; // knots at most
-const DMAX = 760; // planed this deep, Q4, the board is done
+const DMAX = 640; // planed this deep, Q4, the board is done
 const D1 = 238600; // the window light's round: ten minutes
 const D2 = 1663000; // the light's swing over maple: a turn in 86 s
 const D3 = 1006000; // the light's small drift: a turn in 142 s
@@ -164,8 +164,10 @@ function newState() {
     KR0: new Int32Array(NKN), KG: new Int32Array(NKN), KS: new Int32Array(NKN), KD: new Int32Array(NKN),
     DEP: new Int32Array(W), // how deep each column is planed, Q4
     FRS: new Int32Array(W), // a fresh lane's sheen, of 256
-    sk: 0, sx0: 0, sx1: 0, sby: 0, ssp: 0, scut: 0, swait: 40, srun: 0, // the stroke
+    DF: new Int32Array(W), DF2: new Int32Array(W), // the face the figure is cut from: now, and once the stroke is done
+    sk: 0, sx0: 0, sx1: 0, sby: 0, ssp: 0, ltg: 0, swait: 40, srun: 0, // the stroke, and the depth it takes its lane to
     sld: 0, sph: 0, // the board sliding off (1) or on (2), and how far, of 256
+    lx: BX0 - 18, ldir: 1, tgt: 0, // where the last lane started, which way the sweep goes, and how deep it takes the face
     bn: 0, // boards so far
     COL: new Int32Array(256 * 3), // the timber's ramp from earlywood to latewood
     LATE: new Int32Array(256), // and the profile through a ring
@@ -221,6 +223,7 @@ function newBoard(s) {
     s.DEP[x] = 0;
     s.FRS[x] = 0;
   }
+  s.tgt = 14;
   s.bn++;
 }
 
@@ -279,23 +282,25 @@ function tick(s) {
   }
   if (!s.sk) {
     if (--s.swait > 0) return;
-    // the next lane: a little to one side of the shallowest, the iron 22 to 29 LEDs wide
+    // the next lane overlaps the last by about half the iron, 22 to 29 LEDs wide; the planer
+    // works across the board and back, keeping it flat, so the face goes down a sweep at a time
     const iw = 22 + rndi(s, 8);
-    let best = BX0, bd = 1 << 30;
-    for (let x0 = BX0 - 6; x0 <= BX1 - iw + 7; x0 += 2) {
-      let d = 0;
-      for (let x = x0; x < x0 + iw; x++) d += s.DEP[x < BX0 ? BX0 : x > BX1 ? BX1 : x];
-      d = tdiv(d, iw) + rndi(s, 12);
-      if (d < bd) {
-        bd = d;
-        best = x0;
-      }
+    let x0 = s.lx + s.ldir * ((iw >> 1) + rndi(s, 5));
+    if (s.ldir > 0 && x0 + iw > BX1 + 5) {
+      x0 = BX1 + 5 - iw;
+      s.ldir = -1;
+      s.tgt += 14 + rndi(s, 6);
+    } else if (s.ldir < 0 && x0 < BX0 - 4) {
+      x0 = BX0 - 4;
+      s.ldir = 1;
+      s.tgt += 14 + rndi(s, 6);
     }
-    s.sx0 = best < BX0 ? BX0 : best;
-    s.sx1 = best + iw - 1 > BX1 ? BX1 : best + iw - 1;
+    s.lx = x0;
+    s.sx0 = x0 < BX0 ? BX0 : x0;
+    s.sx1 = x0 + iw - 1 > BX1 ? BX1 : x0 + iw - 1;
     s.sby = (H + 2) * 16;
     s.ssp = 38 + rndi(s, 20);
-    s.scut = 9 + rndi(s, 6);
+    s.ltg = s.tgt + rndi(s, 5) - 2;
     s.sk = 1;
     return;
   }
@@ -303,7 +308,7 @@ function tick(s) {
   for (let x = s.sx0; x <= s.sx1; x++) s.FRS[x] = 256;
   if (s.sby < -10 * 16) {
     let m = 0;
-    for (let x = s.sx0; x <= s.sx1; x++) s.DEP[x] += s.scut;
+    for (let x = s.sx0; x <= s.sx1; x++) if (s.DEP[x] < s.ltg) s.DEP[x] = s.ltg;
     for (let x = BX0; x <= BX1; x++) m += s.DEP[x];
     s.sk = 0;
     s.srun++;
@@ -342,8 +347,9 @@ export function update(dt, input, params) {
     s.w2 = rnd(s);
     s.w3 = rnd(s);
     newBoard(s);
-    // the board has been worked a while: its lanes stand at different depths
-    for (let x = BX0; x <= BX1; x++) s.DEP[x] = 40 + ((x - BX0) >> 3) * 3;
+    // the board has been planed a while already, three sweeps down
+    for (let x = BX0; x <= BX1; x++) s.DEP[x] = 40;
+    s.tgt = 54;
     for (let t = 0; t < PRE; t++) tick(s);
   }
   let us = Math.round(dt * 1e6);
@@ -483,8 +489,8 @@ export function draw(display, params) {
   // each column's light: the window on the left, the sheen of a fresh lane, the step down into a lane
   for (let x = BX0; x <= BX1; x++) {
     let l = 226 - (((x - BX0) * 34) >> 6) + ldr + ((s.FRS[x] * 22) >> 8);
-    if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 30;
-    if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 10;
+    if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 12;
+    if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 6;
     if (x === BX0) l += 14;
     else if (x === BX1) l -= 40;
     LC[x * 3] = l;
@@ -494,6 +500,20 @@ export function draw(display, params) {
   // the stroke: the blade's row, and the shaving rolling up ahead of it
   const st = s.sk && !s.sld;
   const blade = st ? s.sby >> 4 : -999;
+  // the figure is cut from a smooth face, each column the mean of the nine round it; behind
+  // the blade it is already the face the stroke will leave, so nothing jumps when it ends
+  const DF = s.DF, DF2 = s.DF2;
+  for (let x = BX0; x <= BX1; x++) {
+    let a = 0, b = 0;
+    for (let j = x - 4; j <= x + 4; j++) {
+      const c = j < BX0 ? BX0 : j > BX1 ? BX1 : j;
+      const v = DEP[c];
+      a += v;
+      b += st && c >= s.sx0 && c <= s.sx1 && v < s.ltg ? s.ltg : v;
+    }
+    DF[x] = tdiv(a, 9);
+    DF2[x] = tdiv(b, 9);
+  }
   let cd = 0, yt = 0, ye = -999, rph = 0;
   if (st) {
     // the roll grows as the shaving winds onto it, and turns as it goes
@@ -530,7 +550,7 @@ export function draw(display, params) {
         display.setPixel(x, y, R > 255 ? 255 : R, Gc > 255 ? 255 : Gc, B > 255 ? 255 : B);
         continue;
       }
-      const d = lane && yb > blade ? DEP[x] + s.scut : DEP[x];
+      const d = yb > blade ? DF2[x] : DF[x];
       const p = yb * W + x, o = p * 3;
       if (CDP[p] !== d) {
         if (s.kd !== d) cutAt(s, x, d, G);

@@ -47,7 +47,7 @@ constexpr int32_t BX0 = 5, BX1 = 58;  // the board's edge columns
 constexpr int32_t RMQ = 4096;    // the ring table reaches 256 LEDs from the heart, Q4
 constexpr int32_t NYR = 96;      // years in a log
 constexpr int32_t NKN = 12;      // knots at most
-constexpr int32_t DMAX = 760;    // planed this deep, Q4, the board is done
+constexpr int32_t DMAX = 640;    // planed this deep, Q4, the board is done
 constexpr uint32_t D1 = 238600u;   // the window light's round: ten minutes
 constexpr uint32_t D2 = 1663000u;  // the light's swing over maple: a turn in 86 s
 constexpr uint32_t D3 = 1006000u;  // the light's small drift: a turn in 142 s
@@ -99,8 +99,11 @@ static int32_t YF[NYR], YD[NYR];  // each year's width, Q8 of the timber's, and 
 static int32_t KX[NKN], KY[NKN], KSU[NKN], KSV[NKN], KR0[NKN], KG[NKN], KS[NKN], KD[NKN];
 static int32_t DEP[W];  // how deep each column is planed, Q4
 static int32_t FRS[W];  // a fresh lane's sheen, of 256
-static int32_t sk = 0, sx0 = 0, sx1 = 0, sby = 0, ssp = 0, scut = 0, swait = 40, srun = 0;  // the stroke
+static int32_t DF[W], DF2[W];  // the face the figure is cut from: now, and once the stroke is done
+static int32_t sk = 0, sx0 = 0, sx1 = 0, sby = 0, ssp = 0, ltg = 0, swait = 40, srun = 0;  // the stroke, and the depth it takes its lane to
 static int32_t sld = 0, sph = 0;  // the board sliding off (1) or on (2), and how far, of 256
+// where the last lane started, which way the sweep goes, and how deep it takes the face
+static int32_t lx = BX0 - 18, ldir = 1, tgt = 0;
 static int32_t bn = 0;  // boards so far
 // what the face was last drawn for: the knobs, the board
 static int32_t c1 = -9999, c3 = -9999, c4 = -9999, cn = -1, cb = -1;
@@ -251,6 +254,7 @@ static void newBoard() {
     DEP[x] = 0;
     FRS[x] = 0;
   }
+  tgt = 14;
   bn++;
 }
 
@@ -309,23 +313,26 @@ static void tick() {
   }
   if (!sk) {
     if (--swait > 0) return;
-    // the next lane: a little to one side of the shallowest, the iron 22 to 29 LEDs wide
+    // the next lane overlaps the last by about half the iron, 22 to 29 LEDs wide; the planer
+    // works across the board and back, keeping it flat, so the face goes down a sweep at a time
     const int32_t iw = 22 + rndi(8);
-    int32_t best = BX0, bd = 1 << 30;
-    for (int32_t x0 = BX0 - 6; x0 <= BX1 - iw + 7; x0 += 2) {
-      int32_t d = 0;
-      for (int32_t x = x0; x < x0 + iw; x++) d += DEP[x < BX0 ? BX0 : x > BX1 ? BX1 : x];
-      d = d / iw + rndi(12);
-      if (d < bd) {
-        bd = d;
-        best = x0;
-      }
+    const int32_t step = (iw >> 1) + rndi(5);
+    int32_t x0 = lx + ldir * step;
+    if (ldir > 0 && x0 + iw > BX1 + 5) {
+      x0 = BX1 + 5 - iw;
+      ldir = -1;
+      tgt += 14 + rndi(6);
+    } else if (ldir < 0 && x0 < BX0 - 4) {
+      x0 = BX0 - 4;
+      ldir = 1;
+      tgt += 14 + rndi(6);
     }
-    sx0 = best < BX0 ? BX0 : best;
-    sx1 = best + iw - 1 > BX1 ? BX1 : best + iw - 1;
+    lx = x0;
+    sx0 = x0 < BX0 ? BX0 : x0;
+    sx1 = x0 + iw - 1 > BX1 ? BX1 : x0 + iw - 1;
     sby = (H + 2) * 16;
     ssp = 38 + rndi(20);
-    scut = 9 + rndi(6);
+    ltg = tgt + rndi(5) - 2;
     sk = 1;
     return;
   }
@@ -333,7 +340,8 @@ static void tick() {
   for (int32_t x = sx0; x <= sx1; x++) FRS[x] = 256;
   if (sby < -10 * 16) {
     int32_t m = 0;
-    for (int32_t x = sx0; x <= sx1; x++) DEP[x] += scut;
+    for (int32_t x = sx0; x <= sx1; x++)
+      if (DEP[x] < ltg) DEP[x] = ltg;
     for (int32_t x = BX0; x <= BX1; x++) m += DEP[x];
     sk = 0;
     srun++;
@@ -370,8 +378,9 @@ void update(float dt, const InputFrame& input) {
     w2 = rnd();
     w3 = rnd();
     newBoard();
-    // the board has been worked a while: its lanes stand at different depths
-    for (int32_t x = BX0; x <= BX1; x++) DEP[x] = 40 + ((x - BX0) >> 3) * 3;
+    // the board has been planed a while already, three sweeps down
+    for (int32_t x = BX0; x <= BX1; x++) DEP[x] = 40;
+    tgt = 54;
     for (int32_t t = 0; t < PRE; t++) tick();
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -511,8 +520,8 @@ void draw() {
   // each column's light: the window on the left, the sheen of a fresh lane, the step down into a lane
   for (int32_t x = BX0; x <= BX1; x++) {
     int32_t l = 226 - (((x - BX0) * 34) >> 6) + ldr + ((FRS[x] * 22) >> 8);
-    if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 30;
-    if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 10;
+    if (x > BX0 && DEP[x] > DEP[x - 1] + 2) l -= 12;
+    if (x < BX1 && DEP[x] > DEP[x + 1] + 2) l += 6;
     if (x == BX0) l += 14;
     else if (x == BX1) l -= 40;
     LC[x * 3] = l;
@@ -522,6 +531,19 @@ void draw() {
   // the stroke: the blade's row, and the shaving rolling up ahead of it
   const bool st = sk && !sld;
   const int32_t blade = st ? sby >> 4 : -999;
+  // the figure is cut from a smooth face, each column the mean of the nine round it; behind
+  // the blade it is already the face the stroke will leave, so nothing jumps when it ends
+  for (int32_t x = BX0; x <= BX1; x++) {
+    int32_t a = 0, b = 0;
+    for (int32_t j = x - 4; j <= x + 4; j++) {
+      const int32_t c = j < BX0 ? BX0 : j > BX1 ? BX1 : j;
+      const int32_t v = DEP[c];
+      a += v;
+      b += st && c >= sx0 && c <= sx1 && v < ltg ? ltg : v;
+    }
+    DF[x] = a / 9;
+    DF2[x] = b / 9;
+  }
   int32_t cd = 0, yt = 0, ye = -999, rph = 0;
   if (st) {
     // the roll grows as the shaving winds onto it, and turns as it goes
@@ -558,7 +580,7 @@ void draw() {
         PFCanvas::setPixel(x, y, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(Gc > 255 ? 255 : Gc), (uint8_t)(B > 255 ? 255 : B));
         continue;
       }
-      const int32_t d = lane && yb > blade ? DEP[x] + scut : DEP[x];
+      const int32_t d = yb > blade ? DF2[x] : DF[x];
       const int32_t p = yb * W + x, o = p * 3;
       if (CDP[p] != d) {
         if (kd != d) cutAt(x, d, G);
