@@ -44,10 +44,14 @@ const SX0 = 3, SX1 = 61, SY0 = 5, SY1 = 123; // the sheet at rest
 const HW = 32, HH = 64; // half-resolution tables
 const NP = 4, PS = 8; // primitives a screen, ints a primitive
 // the phases of one screen, ticks
-const P_LOWER = 30, P_FLOOD = 40, P_WAIT = 12, P_PULL = 72, P_LIFT = 36, P_PAUSE = 24;
+const P_LOWER = 36, P_FLOOD = 48, P_WAIT = 16, P_PULL = 84, P_LIFT = 40, P_PAUSE = 36;
 const SWAP = 96;
 const PH_SWAP = 0, PH_LOWER = 1, PH_FLOOD = 2, PH_WAIT = 3, PH_PULL = 4, PH_LIFT = 5, PH_PAUSE = 6, PH_HOLD = 7;
 const PERIOD = 112; // halftone cell, Q4 (seven LEDs)
+// the sun through the studio window: its patch drifts across and down the bed over 431 and 617
+// seconds and a cloud dims it every 113, three periods that never fall in step (Q16 steps a tick)
+const SUN_A = 2595, SUN_B = 1813, SUN_C = 9897;
+const SUN_W = 380, SUN_H = 600, SUN_SHEAR = 90, SUN_EDGE = 96; // Q4 half sizes, slant Q8, soft edge
 
 // the inks: colour and opacity (of 256)
 const INKS = [
@@ -64,26 +68,36 @@ const INKS = [
   [90, 180, 240, 150], // sky
   [240, 110, 150, 160], // rose
 ];
-const LIGHT = [1, 10, 0, 11, 2, 4, 9]; // inks for the first screen
-const MID = [4, 6, 3, 7, 5, 2]; // for the second
-const DARK = [5, 7, 8, 3, 6]; // for the rest, the last of a sheet from the first three
-// the stocks, four pale and four dark, and how opaque every ink goes on each (of 256)
+// on a pale sheet the inks go from light to dark, on a deep one from dark to light
+const LIGHT = [1, 10, 0, 11, 2, 4, 9]; // the first screen on pale, the second on deep
+const MID = [4, 6, 3, 7, 5, 2]; // the second on pale, the first on deep
+const DARK = [5, 7, 8, 3, 6]; // the rest on pale, the last of a sheet from the first three
+const BRIGHT = [9, 1, 0, 10, 2, 11]; // the rest on deep, the last from the first three
+// the stocks, six pale and six deep, and how opaque every ink goes on each (of 256); no two closer
+// than 55 apart, so no two sheets look alike before the ink goes on
 const STOCKS = [
-  [232, 222, 196, 0], // cream
-  [240, 238, 232, 0], // white
-  [178, 138, 96, 170], // kraft
-  [112, 124, 140, 190], // slate
-  [24, 30, 58, 228], // navy
-  [18, 18, 22, 228], // black
-  [70, 20, 30, 228], // oxblood
-  [16, 46, 36, 228], // forest
+  [238, 214, 160, 0], // cream
+  [246, 246, 242, 0], // white
+  [160, 198, 236, 0], // pale blue
+  [238, 160, 182, 0], // pink
+  [192, 140, 88, 170], // kraft
+  [176, 232, 176, 0], // mint
+  [16, 16, 20, 228], // black
+  [22, 32, 104, 228], // navy
+  [116, 22, 34, 228], // oxblood
+  [16, 84, 50, 228], // forest
+  [86, 88, 92, 200], // charcoal
+  [84, 30, 100, 228], // plum
 ];
-// the emulsions a screen is coated with
+const DEEP = 6; // the first deep stock
+// the emulsions a screen is coated with: blue, purple, green, pink, red and yellow
 const EMU = [
-  [64, 40, 150],
+  [30, 70, 170],
+  [90, 40, 150],
   [24, 120, 88],
-  [150, 30, 96],
-  [22, 100, 140],
+  [160, 30, 100],
+  [170, 40, 30],
+  [170, 150, 30],
 ];
 // halftone angles, cos and sin Q8: 45, 15, 75 and 0 degrees
 const ANG = [181, 181, 247, 66, 66, 247, 256, 0];
@@ -99,6 +113,11 @@ for (let i = 0; i < 512; i++) {
   SN[i + 512] = -q;
 }
 const sin10 = (a) => SN[a & 1023];
+// a sine from a Q16 phase, between the table's steps
+function sinQ(a) {
+  const i = (a >> 16) & 1023, f = a & 65535;
+  return SN[i] + (((SN[(i + 1) & 1023] - SN[i]) * f) >> 16);
+}
 
 // floor(sqrt(n))
 function isqrt(n) {
@@ -190,9 +209,16 @@ function newState() {
     ro: new Int32Array(NL), // how starved this sheet's pull ran out
     tp: new Int32Array(NL), // when it was pulled
     stock: 0, nstock: 0,
-    deck: new Int32Array(8), dk: 8,
+    deck: new Int32Array(12), dk: 0,
     printed: 0, cur: 0, ph: PH_LOWER, pt: 0, hold: 0,
     motif: 0, mdeck: new Int32Array(6), mk: 6, runLeft: 0, spoil: 0, sheets: 0,
+    sa: 0, sb: 0, sc: 0, // the sun's three phases, Q16 of a 1024-step turn
+    starts: 0, // screens started, so the open mesh is worked out again for each
+    // the sheet's finished layers composed once, and the current screen's open mesh: the colour, and
+    // in CF the top layer's ink (bits 0, 1) and the mesh (bits 2, 3); keys say what they were made from
+    CR: new Uint8Array(W * H), CG: new Uint8Array(W * H), CB: new Uint8Array(W * H), CF: new Uint8Array(W * H),
+    ckey: new Int32Array([-999, 0, 0, 0, 0]),
+    mkey: new Int32Array([-999, 0, 0, 0, 0, 0]),
   };
 }
 
@@ -207,23 +233,22 @@ function rnd(s) {
 const rndi = (s, k) => ((rnd(s) >>> 16) * k) >>> 16;
 const rnds = (s, k) => rndi(s, 2 * k + 1) - k;
 
-// the next stock: a dark sheet and a pale one by turns, each from its own shuffled stack of four
-function nextStock(s) {
-  if (s.dk >= 8) {
-    for (let h = 0; h < 2; h++) {
-      const P = [h * 4, h * 4 + 1, h * 4 + 2, h * 4 + 3];
-      for (let i = 3; i > 0; i--) {
-        const j = rndi(s, i + 1);
-        const t = P[i];
-        P[i] = P[j];
-        P[j] = t;
-      }
-      for (let i = 0; i < 4; i++) s.deck[i * 2 + 1 - h] = P[i];
+// the order the stocks come in: shuffled once, then a deep sheet and a pale one by turns, each
+// stack worked through before it comes round again
+function shuffleStocks(s) {
+  for (let h = 0; h < 2; h++) {
+    const P = [0, 1, 2, 3, 4, 5];
+    for (let i = 5; i > 0; i--) {
+      const j = rndi(s, i + 1);
+      const t = P[i];
+      P[i] = P[j];
+      P[j] = t;
     }
-    s.dk = 0;
+    for (let i = 0; i < 6; i++) s.deck[i * 2 + 1 - h] = h * 6 + P[i];
   }
-  return s.deck[s.dk++];
+  s.dk = 0;
 }
+const nextStock = (s) => s.deck[s.dk++ % 12];
 function nextMotif(s) {
   if (s.mk >= 6) {
     for (let i = 0; i < 6; i++) s.mdeck[i] = i;
@@ -267,15 +292,19 @@ function inkOf(s, l, i) {
 function freshScreen(s, l, m, pal) {
   s.np[l] = 0;
   s.gen[l] = 0;
-  s.lvl[l] = 160 + rndi(s, 96);
   s.ang[l] = rndi(s, 4);
   s.pu[l] = rndi(s, PERIOD << 8);
   s.pv[l] = rndi(s, PERIOD << 8);
   s.nx[l] = rndi(s, 32);
   s.ny[l] = rndi(s, 64);
-  s.emu[l] = rndi(s, 4);
+  s.emu[l] = rndi(s, 6);
   tone(s, l, 0, 0, 0, 0, 0, 0, 0);
   shapes(s, l, m);
+  // a screen without a fade of its own gets one now and then, a halftone across or down the sheet
+  if (s.tone[l * 8] === 0 && rndi(s, 3) === 0) {
+    const ax = rndi(s, 4);
+    tone(s, l, 1, ax, ax & 2 ? 48 : SY0 * 16, ax & 2 ? 976 : SY1 * 16, 255, 70 + rndi(s, 90), 0);
+  }
   inkOf(s, l, pal);
   s.pinx[l] = -1;
   if (rndi(s, 100) < 10) {
@@ -329,10 +358,10 @@ function shapes(s, l, m) {
       prim(s, l, 0, T_HDISC, ax, ay, 400 + rndi(s, 40), 0, base, 0, 0);
       tone(s, l, 1, rndi(s, 2), top, base, 70 + rndi(s, 60), 255, 0);
     } else if (l === 4) {
-      prim(s, l, 0, T_DISC, ax, ay, 40 + rndi(s, 50), 0, 0, 0, 0);
-      prim(s, l, 1, T_BOX, 0, base, 1024, base + 50 + rndi(s, 40), 0, 0, 0);
+      prim(s, l, 0, T_DISC, ax, ay, 60 + rndi(s, 70), 0, 0, 0, 0);
+      prim(s, l, 1, T_BOX, 0, base, 1024, base + 80 + rndi(s, 80), 0, 0, 0);
     } else {
-      const r = 80 + (4 - l) * 90 + rnds(s, 20), w = 22 + rndi(s, 22);
+      const r = 80 + (4 - l) * 90 + rnds(s, 20), w = 30 + rndi(s, 26);
       prim(s, l, 0, T_ARCH, ax, ay, r, w, base, 0, 0);
       if (rndi(s, 2)) prim(s, l, 1, T_DISC, ax, ay, 30 + rndi(s, 40), 0, 0, 0, 0);
       if (rndi(s, 3) === 0) tone(s, l, 1, 2 + rndi(s, 2), 48, 976, 255, 60 + rndi(s, 80), 0);
@@ -348,10 +377,10 @@ function shapes(s, l, m) {
       const sx = (928 / cols) | 0, sy = (1888 / rows) | 0;
       for (let k = 0; k < NP; k++) {
         const i = rndi(s, cols), j = rndi(s, rows);
-        const r = (sx * (30 + rndi(s, 40))) / 200 | 0;
+        const r = (sx * (40 + rndi(s, 50))) / 200 | 0;
         const ccx = 48 + sx * i + (sx >> 1) + rnds(s, 40), ccy = top + sy * j + (sy >> 1) + rnds(s, 40);
         if (l === 4 && k > 1) break;
-        prim(s, l, k, l === 3 ? T_RING : T_DISC, ccx, ccy, l === 4 ? r >> 1 : r, 20 + rndi(s, 14), 0, 0, 0);
+        prim(s, l, k, l === 3 ? T_RING : T_DISC, ccx, ccy, l === 4 ? (r * 3) >> 2 : r, 24 + rndi(s, 16), 0, 0, 0);
       }
       if (l === 2) tone(s, l, 2, cx + rnds(s, 300), 1024 + rnds(s, 500), 100, 255, 900, 40);
     }
@@ -392,22 +421,21 @@ function shapes(s, l, m) {
   } else {
     // blocks and discs
     if (l === 0) {
-      const x0 = rndi(s, 2) ? 48 : 300 + rndi(s, 300);
-      prim(s, l, 0, T_BOX, x0, top + rndi(s, 200), x0 === 48 ? 560 + rndi(s, 300) : 976, 1100 + rndi(s, 700), 0, 0, 0);
+      const x0 = rndi(s, 2) ? 48 : 200 + rndi(s, 200);
+      prim(s, l, 0, T_BOX, x0, top + rndi(s, 200), x0 === 48 ? 640 + rndi(s, 300) : 976, 1300 + rndi(s, 600), 0, 0, 0);
       tone(s, l, 1, 2 + rndi(s, 2), 48, 976, 255, 60 + rndi(s, 70), 0);
     } else if (l === 1) {
       prim(s, l, 0, T_DISC, 200 + rndi(s, 620), 500 + rndi(s, 1000), 200 + rndi(s, 160), 0, 0, 0, 0);
     } else if (l === 2) {
       const y0 = 300 + rndi(s, 1300);
-      prim(s, l, 0, T_BOX, 0, y0, 1024, y0 + 40 + rndi(s, 60), 0, 0, 0);
+      prim(s, l, 0, T_BOX, 0, y0, 1024, y0 + 60 + rndi(s, 80), 0, 0, 0);
       const x0 = 120 + rndi(s, 700);
-      prim(s, l, 1, T_BOX, x0, top, x0 + 40 + rndi(s, 60), bot, 0, 0, 0);
+      prim(s, l, 1, T_BOX, x0, top, x0 + 60 + rndi(s, 80), bot, 0, 0, 0);
     } else if (l === 3) {
-      prim(s, l, 0, T_HDISC, 200 + rndi(s, 620), 900 + rndi(s, 900), 160 + rndi(s, 120), 0, 0, 0, 0);
-      tone(s, l, 1, 0, 300, 1900, 255, 70, 0);
+      prim(s, l, 0, T_HDISC, 200 + rndi(s, 620), 800 + rndi(s, 800), 240 + rndi(s, 160), 0, 0, 0, 0);
     } else {
-      prim(s, l, 0, T_RING, 200 + rndi(s, 620), 400 + rndi(s, 1200), 90 + rndi(s, 80), 16, 0, 0, 0);
-      prim(s, l, 1, T_DISC, 200 + rndi(s, 620), 400 + rndi(s, 1200), 50 + rndi(s, 40), 0, 0, 0, 0);
+      prim(s, l, 0, T_RING, 200 + rndi(s, 620), 400 + rndi(s, 1200), 160 + rndi(s, 120), 36, 0, 0, 0);
+      prim(s, l, 1, T_DISC, 200 + rndi(s, 620), 400 + rndi(s, 1200), 80 + rndi(s, 60), 0, 0, 0, 0);
     }
   }
 }
@@ -515,55 +543,52 @@ function build(s, l, n) {
   s.gen[l] = end;
 }
 
-// a new design: every screen fresh, its inks from light to dark
-function newDesign(s) {
-  s.motif = nextMotif(s);
-  s.runLeft = 2 + rndi(s, 3);
+// the screens for the next sheet, every one cut fresh, its inks from light to dark: a variable
+// edition, one design in new shapes and new colours on every sheet
+function cutScreens(s, deep) {
+  const A = deep ? MID : LIGHT, B = deep ? LIGHT : MID, C = deep ? BRIGHT : DARK;
   let prev = -1;
   for (let l = 0; l < NL; l++) {
     let i;
     do {
-      i = l === 0 ? LIGHT[rndi(s, LIGHT.length)] : l === 1 ? MID[rndi(s, MID.length)] : l === NL - 1 ? DARK[rndi(s, 3)] : DARK[rndi(s, DARK.length)];
+      i = l === 0 ? A[rndi(s, A.length)] : l === 1 ? B[rndi(s, B.length)] : l === NL - 1 ? C[rndi(s, 3)] : C[rndi(s, C.length)];
     } while (i === prev);
     prev = i;
     freshScreen(s, l, s.motif, i);
   }
 }
-// between sheets of one design the printer changes the first screen and one or two more
-function nextSheet(s) {
+// a new design every few sheets; deep says the sheet the screens are cut for is a deep stock
+function newDesign(s, deep) {
+  s.motif = nextMotif(s);
+  s.runLeft = 2 + rndi(s, 3);
+  cutScreens(s, deep);
+}
+function nextSheet(s, deep) {
   s.runLeft--;
-  if (s.runLeft <= 0) {
-    newDesign(s);
-    return;
-  }
-  const more = 1 + rndi(s, 2);
-  for (let k = 0; k <= more; k++) {
-    const l = k === 0 ? 0 : 1 + rndi(s, NL - 1);
-    const i = l === 0 ? LIGHT[rndi(s, LIGHT.length)] : l === 1 ? MID[rndi(s, MID.length)] : DARK[rndi(s, DARK.length)];
-    const fa = s.fnt[l], fm = s.fmid[l];
-    freshScreen(s, l, s.motif, i);
-    // a fountain stays in its screen and keeps blending
-    if (k > 0 && fa) {
-      s.fnt[l] = fa;
-      s.fmid[l] = fm;
-    }
-  }
+  if (s.runLeft <= 0) newDesign(s, deep);
+  else cutScreens(s, deep);
 }
 
-// how many screens the printer pulls a sheet, from Screens
-const nScreens = (s) => 1 + ((s.k2 + 128) >> 8);
+// how many colours a sheet gets, from Screens: two at 0, three at the opening, five at 4; the
+// first is on it when it comes from the rack
+const nScreens = (s) => 2 + ((s.k2 * 3 + 256) >> 10);
+
+// a pull's slip: a direction and a share of the Register reach
+function slip(s, l) {
+  const a = rndi(s, 1024), m = 160 + rndi(s, 96);
+  s.ux[l] = (SN[(a + 256) & 1023] * m) >> 14;
+  s.uy[l] = (SN[a & 1023] * m) >> 14;
+  s.jx[l] = 0;
+  s.jy[l] = 0;
+}
 
 function startScreen(s) {
   const l = s.cur;
   s.ph = PH_LOWER;
   s.pt = 0;
-  // this pull's slip: a direction and a share of the Register reach
-  const a = rndi(s, 1024), m = 96 + rndi(s, 160);
-  s.ux[l] = (SN[(a + 256) & 1023] * m) >> 14;
-  s.uy[l] = (SN[a & 1023] * m) >> 14;
-  s.jx[l] = 0;
-  s.jy[l] = 0;
-  // the first sheet of the day is pulled with care
+  s.starts++;
+  slip(s, l);
+  // now and then a sheet slips badly under the screen, never the first of the day
   if (rndi(s, 100) < 4 && s.sheets > 0) {
     s.jx[l] = rnds(s, 8);
     s.jy[l] = rnds(s, 10);
@@ -575,13 +600,18 @@ function startScreen(s) {
 function tick(s) {
   s.now++;
   s.pt++;
+  s.sa = (s.sa + SUN_A) & 67108863;
+  s.sb = (s.sb + SUN_B) & 67108863;
+  s.sc = (s.sc + SUN_C) & 67108863;
   const l = s.cur;
   if (s.ph === PH_SWAP) {
+    // the next sheet comes from the rack with its first colour on: its stencil is read in as it slides
+    if (s.gen[0] < H) build(s, 0, 2);
     if (s.pt >= SWAP) {
       s.stock = s.nstock;
-      nextSheet(s);
-      s.printed = 0;
-      s.cur = 0;
+      if (s.gen[0] < H) build(s, 0, H);
+      s.printed = 1;
+      s.cur = 1;
       s.spoil = 0;
       s.sheets++;
       startScreen(s);
@@ -608,9 +638,8 @@ function tick(s) {
     if (s.pt >= P_PULL) {
       // the ink on the screen runs down, and a low screen starves at the end of the stroke
       s.ro[l] = s.lvl[l] < 90 ? 90 - s.lvl[l] : 0;
-      s.lvl[l] -= 24 + rndi(s, 24);
-      if (s.lvl[l] < 20) s.lvl[l] = 200 + rndi(s, 56);
-      if (s.fnt[l] && s.fnt[l] < 700) s.fnt[l] += 24 + rndi(s, 24);
+      s.lvl[l] -= 20 + rndi(s, 24);
+      if (s.lvl[l] < 60) s.lvl[l] = 200 + rndi(s, 56);
       s.tp[l] = s.now;
       s.printed = l + 1;
       s.ph = PH_LIFT;
@@ -626,7 +655,7 @@ function tick(s) {
       if (s.spoil || s.printed >= nScreens(s) || s.printed >= NL) {
         s.ph = PH_HOLD;
         s.pt = 0;
-        s.hold = s.spoil ? 40 : 150 + rndi(s, 200);
+        s.hold = s.spoil ? 40 : 300 + rndi(s, 240);
       } else {
         s.cur = s.printed;
         startScreen(s);
@@ -638,9 +667,14 @@ function tick(s) {
       s.cur = s.printed;
       startScreen(s);
     } else if (s.pt >= s.hold) {
+      // the print goes up to the rack and the next sheet comes down: the screens are recut for it
+      // now, and the print leaving is drawn from its last composition
       s.ph = PH_SWAP;
       s.pt = 0;
       s.nstock = nextStock(s);
+      nextSheet(s, s.nstock >= DEEP);
+      slip(s, 0);
+      s.tp[0] = s.now - 200;
     }
   }
 }
@@ -662,11 +696,20 @@ export function update(dt, input, params) {
     s.rs = (rnd32() | 1) >>> 0;
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
     if (s.rs === 0) s.rs = 1;
+    s.sa = rndi(s, 1024) << 16;
+    s.sb = rndi(s, 1024) << 16;
+    s.sc = rndi(s, 1024) << 16;
+    shuffleStocks(s);
     s.stock = nextStock(s);
     s.motif = rndi(s, 6);
-    newDesign(s);
-    s.printed = 0;
-    s.cur = 0;
+    // the ink in each screen's well, which runs down pull by pull until the printer tops it up
+    for (let l = 0; l < NL; l++) s.lvl[l] = 160 + rndi(s, 96);
+    newDesign(s, s.stock >= DEEP);
+    slip(s, 0);
+    build(s, 0, H);
+    s.tp[0] = s.now - 200;
+    s.printed = 1;
+    s.cur = 1;
     startScreen(s);
     // the panel opens on the first sheet just finished, wet, and the printer looks at it a while
     for (let t = 0; t < 2400; t++) {
@@ -694,7 +737,7 @@ let THR = 128, BR = 0, HT = 256, DRY = 0, STARVE = 0, GAIN = 0, COV = 240, POOL 
 // whether screen l puts ink at (x, y), the stencil's knobs applied; u, v its halftone place
 function inked(s, l, x, y) {
   const xs = x - OX[l], ys = y - OY[l];
-  if (xs < 0 || xs >= W || ys < 0 || ys >= H) return 0;
+  if (xs < 0 || xs >= W || ys < 0 || ys >= s.gen[l]) return 0;
   if (s.pinx[l] >= 0 && xs >= s.pinx[l] && xs < s.pinx[l] + 2 && ys >= s.piny[l] && ys < s.piny[l] + 2) return 1;
   let q = s.Q[l * W * H + ys * W + xs];
   if (q + 110 < THR) return 0;
@@ -720,7 +763,7 @@ function inked(s, l, x, y) {
   // dry brush: the fainter the tone, the more the streaks break
   if (DRY) {
     const d = ((255 - t) * DRY) >> 8;
-    if (STK[ni] < d + (DRY >> 2)) return 0;
+    if (STK[ni] < d + (DRY >> 1)) return 0;
   }
   // a starved pull skips the mesh, worse toward the end of the stroke when the ink ran low
   const sv = STARVE + ((s.ro[l] * (ys - SY0)) >> 7);
@@ -751,7 +794,7 @@ export function draw(display, params) {
   const k1 = s.k1, k3 = s.k3, k4 = s.k4;
   // Stencil: halftone weight peaks at the opening, the brush grows to 1
   HT = 256 - (k1 < 0 ? -k1 : k1);
-  BR = k1 > 0 ? (k1 * 280) >> 8 : 0;
+  BR = k1 > 0 ? (k1 * 360) >> 8 : 0;
   DRY = k1 > 0 ? (k1 * 190) >> 8 : 0;
   // Pressure
   THR = 128 - ((k4 * 72) >> 8);
@@ -759,8 +802,8 @@ export function draw(display, params) {
   STARVE = k4 < 0 ? (-k4 * 110) >> 8 : 0;
   COV = k4 < 0 ? 236 + ((k4 * 60) >> 8) : 236 + ((k4 * 20) >> 8);
   POOL = k4 > 0 ? (k4 * 64) >> 8 : 0;
-  // Register: up to six LEDs, growing with the square of the knob
-  const rr = k3 + 256, reach = (rr * rr * 6) >> 10; // Q8 LEDs at the end, 0..1536
+  // Register: up to nine LEDs, growing with the square of the knob
+  const rr = k3 + 256, reach = (rr * rr * 9) >> 10; // Q8 LEDs at the end, 0..2304
   const cur = s.cur, ph = s.ph, pt = s.pt;
   const vis = s.printed;
   for (let l = 0; l < NL; l++) {
@@ -792,6 +835,36 @@ export function draw(display, params) {
   }
   const st = STOCKS[s.stock], ns = STOCKS[s.nstock];
   const opf = st[3];
+  // the finished layers, composed again only when one is added, the sheet changes or a knob turns;
+  // while the print leaves for the rack it keeps its last composition
+  const CR = s.CR, CG = s.CG, CB = s.CB, CF = s.CF;
+  if (ph !== PH_SWAP) {
+    const K = s.ckey;
+    if (K[0] !== k1 || K[1] !== k3 || K[2] !== k4 || K[3] !== vis || K[4] !== s.sheets) {
+      K[0] = k1;
+      K[1] = k3;
+      K[2] = k4;
+      K[3] = vis;
+      K[4] = s.sheets;
+      for (let y = SY0; y < SY1; y++)
+        for (let x = SX0; x < SX1; x++) {
+          C3[0] = st[0];
+          C3[1] = st[1];
+          C3[2] = st[2];
+          let top = 0;
+          for (let l = 0; l < vis; l++) {
+            const how = inked(s, l, x, y);
+            if (how) lay(l, x, how, opf);
+            top = how;
+          }
+          const i = y * W + x;
+          CR[i] = C3[0];
+          CG[i] = C3[1];
+          CB[i] = C3[2];
+          CF[i] = (CF[i] & 12) | top;
+        }
+    }
+  }
   // the screen over the sheet: rows covered, and the blade
   let covTop = 0, covBot = -1, blade = -999, flood = -999, phase = 0;
   if (ph === PH_LOWER) {
@@ -812,6 +885,23 @@ export function draw(display, params) {
     covBot = H - ((EASE[(pt * 4096) / P_LIFT | 0] * 136) >> 12);
     phase = 5;
   }
+  // the current screen's open mesh, worked out again while its stencil is read in or a knob turns
+  if (phase) {
+    const M = s.mkey;
+    if (M[0] !== k1 || M[1] !== k3 || M[2] !== k4 || M[3] !== cur || M[4] !== s.gen[cur] || M[5] !== s.starts) {
+      M[0] = k1;
+      M[1] = k3;
+      M[2] = k4;
+      M[3] = cur;
+      M[4] = s.gen[cur];
+      M[5] = s.starts;
+      for (let y = SY0; y < SY1; y++)
+        for (let x = SX0; x < SX1; x++) {
+          const i = y * W + x;
+          CF[i] = (CF[i] & 3) | (inked(s, cur, x, y) << 2);
+        }
+    }
+  }
   // wet ink's shine
   const lastL = vis - 1;
   let wet = 0;
@@ -819,6 +909,9 @@ export function draw(display, params) {
     const age = s.now - s.tp[lastL];
     wet = age < 200 ? 200 - age : 0;
   }
+  // the sun: where its patch is and how bright, a cloud across it now and then
+  const scx = 512 + ((470 * sinQ(s.sa)) >> 14), scy = 1024 + ((900 * sinQ(s.sb)) >> 14);
+  const sI = 150 + ((106 * (sinQ(s.sc) + 16384)) >> 15);
   const emu = EMU[s.emu[cur]];
   const lr = s.ink[cur * 4], lg = s.ink[cur * 4 + 1], lb = s.ink[cur * 4 + 2];
   for (let y = 0; y < H; y++) {
@@ -837,21 +930,21 @@ export function draw(display, params) {
       let topHow = 0;
       if (onSheet && onX) {
         if (sheet === 0) {
-          C3[0] = st[0];
-          C3[1] = st[1];
-          C3[2] = st[2];
-          for (let l = 0; l < vis; l++) {
-            const how = inked(s, l, x, sy);
-            if (how) lay(l, x, how, opf);
-            if (l === lastL) topHow = how;
-          }
+          const i = sy * W + x;
+          r = CR[i];
+          g = CG[i];
+          b = CB[i];
+          topHow = CF[i] & 3;
+        } else {
+          // the sheet coming down from the rack, its first colour on
+          C3[0] = ns[0];
+          C3[1] = ns[1];
+          C3[2] = ns[2];
+          const how = inked(s, 0, x, sy);
+          if (how) lay(0, x, how, ns[3]);
           r = C3[0];
           g = C3[1];
           b = C3[2];
-        } else {
-          r = ns[0];
-          g = ns[1];
-          b = ns[2];
         }
       } else {
         // the bed, darker at the sheet's lower and right edge, and its tabs of tape
@@ -871,7 +964,7 @@ export function draw(display, params) {
       }
       // the screen over it
       if (covered) {
-        const open = onSheet && onX && sheet === 0 ? inked(s, cur, x, sy) : 0;
+        const open = onSheet && onX ? CF[sy * W + x] >> 2 : 0;
         const yq = y * 16 + 8;
         if (open) {
           let state = 0; // 0 dry mesh, 1 ink in the mesh, 2 printed
@@ -946,6 +1039,27 @@ export function draw(display, params) {
       r = (r * lx * ly) >> 16;
       g = (g * lx * ly) >> 16;
       b = (b * lx * ly) >> 16;
+      // the window's patch of sun, the rest of the bed in the room's shade
+      const pv = y * 16 + 8 - scy;
+      const pu = x * 16 + 8 - scx - ((pv * SUN_SHEAR) >> 8);
+      const au = pu < 0 ? -pu : pu, av = pv < 0 ? -pv : pv;
+      let inn = 0;
+      if (au < SUN_W && av < SUN_H) {
+        let eu = ((SUN_W - au) * 256) / SUN_EDGE | 0, ev = ((SUN_H - av) * 256) / SUN_EDGE | 0;
+        if (eu > 256) eu = 256;
+        if (ev > 256) ev = 256;
+        inn = (((eu * ev) >> 8) * sI) >> 8;
+      }
+      // in the sun the colours warm and even black paper greys a little
+      r = (r * (190 + ((80 * inn) >> 8))) >> 8;
+      g = (g * (190 + ((70 * inn) >> 8))) >> 8;
+      b = (b * (190 + ((46 * inn) >> 8))) >> 8;
+      if (r > 255) r = 255;
+      if (g > 255) g = 255;
+      if (b > 255) b = 255;
+      r += ((255 - r) * inn * 56) >> 16;
+      g += ((255 - g) * inn * 50) >> 16;
+      b += ((255 - b) * inn * 40) >> 16;
       display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, g > 255 ? 255 : g < 0 ? 0 : g, b > 255 ? 255 : b < 0 ? 0 : b);
     }
   }

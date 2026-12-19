@@ -41,10 +41,12 @@ constexpr int32_t NL = 5;
 constexpr int32_t SX0 = 3, SX1 = 61, SY0 = 5, SY1 = 123;
 constexpr int32_t HW = 32, HH = 64;
 constexpr int32_t NP = 4, PS = 8;
-constexpr int32_t P_LOWER = 30, P_FLOOD = 40, P_WAIT = 12, P_PULL = 72, P_LIFT = 36, P_PAUSE = 24;
+constexpr int32_t P_LOWER = 36, P_FLOOD = 48, P_WAIT = 16, P_PULL = 84, P_LIFT = 40, P_PAUSE = 36;
 constexpr int32_t SWAP = 96;
 constexpr int32_t PH_SWAP = 0, PH_LOWER = 1, PH_FLOOD = 2, PH_WAIT = 3, PH_PULL = 4, PH_LIFT = 5, PH_PAUSE = 6, PH_HOLD = 7;
 constexpr int32_t PERIOD = 112;
+constexpr int32_t SUN_A = 2595, SUN_B = 1813, SUN_C = 9897;
+constexpr int32_t SUN_W = 380, SUN_H = 600, SUN_SHEAR = 90, SUN_EDGE = 96;
 constexpr int32_t INKS[12][4] = {
     {255, 46, 128, 150}, {255, 200, 30, 170}, {255, 104, 20, 190}, {215, 28, 40, 205},
     {0, 150, 225, 140},  {28, 36, 150, 215},  {0, 140, 100, 190}, {95, 35, 150, 205},
@@ -53,11 +55,14 @@ constexpr int32_t INKS[12][4] = {
 constexpr int32_t LIGHT[7] = {1, 10, 0, 11, 2, 4, 9};
 constexpr int32_t MID[6] = {4, 6, 3, 7, 5, 2};
 constexpr int32_t DARK[5] = {5, 7, 8, 3, 6};
-constexpr int32_t STOCKS[8][4] = {
-    {232, 222, 196, 0}, {240, 238, 232, 0}, {178, 138, 96, 170}, {112, 124, 140, 190},
-    {24, 30, 58, 228},  {18, 18, 22, 228},  {70, 20, 30, 228},   {16, 46, 36, 228},
+constexpr int32_t BRIGHT[6] = {9, 1, 0, 10, 2, 11};
+constexpr int32_t STOCKS[12][4] = {
+    {238, 214, 160, 0}, {246, 246, 242, 0}, {160, 198, 236, 0}, {238, 160, 182, 0},
+    {192, 140, 88, 170}, {176, 232, 176, 0}, {16, 16, 20, 228},  {22, 32, 104, 228},
+    {116, 22, 34, 228},  {16, 84, 50, 228},  {86, 88, 92, 200},  {84, 30, 100, 228},
 };
-constexpr int32_t EMU[4][3] = {{64, 40, 150}, {24, 120, 88}, {150, 30, 96}, {22, 100, 140}};
+constexpr int32_t DEEP = 6;
+constexpr int32_t EMU[6][3] = {{30, 70, 170}, {90, 40, 150}, {24, 120, 88}, {160, 30, 100}, {170, 40, 30}, {170, 150, 30}};
 constexpr int32_t ANG[8] = {181, 181, 247, 66, 66, 247, 256, 0};
 constexpr int32_t T_DISC = 1, T_RING = 2, T_HDISC = 3, T_ARCH = 4, T_BAND = 5, T_RAYS = 6, T_PEAK = 7, T_BOX = 8;
 
@@ -68,6 +73,12 @@ static int16_t GLOSS[W * 2 + H];
 static uint8_t BN[HW * HH], STK[HW * HH], SKIP[HW * HH];
 static uint8_t* Q = nullptr;  // NL * W * H, each screen's stencil: 128 at its edge, more inside
 static uint8_t* T = nullptr;  // NL * HW * HH, each screen's tone, 255 solid
+// the sheet's finished layers composed once, and the current screen's open mesh: the colour, and in
+// CF the top layer's ink (bits 0, 1) and the mesh (bits 2, 3)
+static uint8_t* CR = nullptr;  // W * H
+static uint8_t* CG = nullptr;  // W * H
+static uint8_t* CB = nullptr;  // W * H
+static uint8_t* CF = nullptr;  // W * H
 static bool tablesBuilt = false;
 
 // the press
@@ -81,9 +92,13 @@ static int32_t FNT[NL], FMID[NL], EMUI[NL], ANGI[NL], PU[NL], PV[NL];
 static int32_t UX[NL], UY[NL], JX[NL], JY[NL], NX[NL], NY[NL];
 static int32_t PINX[NL], PINY[NL], LVL[NL], RO[NL], TP[NL];
 static int32_t stock = 0, nstock = 0;
-static int32_t deck[8], dk = 8;
+static int32_t deck[12], dk = 0;
 static int32_t printed = 0, cur = 0, ph = PH_LOWER, pt = 0, hold = 0;
 static int32_t motif = 0, mdeck[6], mk = 6, runLeft = 0, spoil = 0, sheets = 0;
+static int32_t sa = 0, sb = 0, sc = 0;  // the sun's three phases, Q16 of a 1024-step turn
+static int32_t starts = 0;
+static int32_t ckey[5] = {-999, 0, 0, 0, 0};
+static int32_t mkey[6] = {-999, 0, 0, 0, 0, 0};
 
 // per screen this frame
 static int32_t OX[NL], OY[NL], OP[NL];
@@ -94,6 +109,11 @@ static int32_t C3[3];
 float stencilK = 0.0f, screensK = 2.0f, registerK = 0.0f, pressureK = 0.06f;  // where the Lab opens them
 
 static inline int32_t sin10(int32_t a) { return SN[a & 1023]; }
+// a sine from a Q16 phase, between the table's steps
+static inline int32_t sinQ(int32_t a) {
+  const int32_t i = (a >> 16) & 1023, f = a & 65535;
+  return SN[i] + (((SN[(i + 1) & 1023] - SN[i]) * f) >> 16);
+}
 
 // floor(sqrt(n)) for n under 2^32, bit by bit
 static inline int32_t isqrt(uint32_t v) {
@@ -124,10 +144,18 @@ static void tables() {
   if (tablesBuilt) return;
   if (!Q) Q = (uint8_t*)PFMem::alloc(NL * W * H);
   if (!T) T = (uint8_t*)PFMem::alloc(NL * HW * HH);
-  if (!Q || !T) return;
+  if (!CR) CR = (uint8_t*)PFMem::alloc(W * H);
+  if (!CG) CG = (uint8_t*)PFMem::alloc(W * H);
+  if (!CB) CB = (uint8_t*)PFMem::alloc(W * H);
+  if (!CF) CF = (uint8_t*)PFMem::alloc(W * H);
+  if (!Q || !T || !CR || !CG || !CB || !CF) return;
   tablesBuilt = true;
   memset(Q, 0, NL * W * H);
   memset(T, 0, NL * HW * HH);
+  memset(CR, 0, W * H);
+  memset(CG, 0, W * H);
+  memset(CB, 0, W * H);
+  memset(CF, 0, W * H);
   for (int32_t i = 0; i < 512; i++) {
     const int64_t v = (int64_t)i * (512 - i);
     const int32_t q = (int32_t)((65536 * v) / (327680 - v));
@@ -180,23 +208,22 @@ static inline uint32_t rnd() {
 static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint32_t)k) >> 16); }
 static inline int32_t rnds(int32_t k) { return rndi(2 * k + 1) - k; }
 
-// the next stock: a dark sheet and a pale one by turns, each from its own shuffled stack of four
-static int32_t nextStock() {
-  if (dk >= 8) {
-    for (int32_t h = 0; h < 2; h++) {
-      int32_t P[4] = {h * 4, h * 4 + 1, h * 4 + 2, h * 4 + 3};
-      for (int32_t i = 3; i > 0; i--) {
-        const int32_t j = rndi(i + 1);
-        const int32_t t = P[i];
-        P[i] = P[j];
-        P[j] = t;
-      }
-      for (int32_t i = 0; i < 4; i++) deck[i * 2 + 1 - h] = P[i];
+// the order the stocks come in: shuffled once, then a deep sheet and a pale one by turns, each
+// stack worked through before it comes round again
+static void shuffleStocks() {
+  for (int32_t h = 0; h < 2; h++) {
+    int32_t P[6] = {0, 1, 2, 3, 4, 5};
+    for (int32_t i = 5; i > 0; i--) {
+      const int32_t j = rndi(i + 1);
+      const int32_t t = P[i];
+      P[i] = P[j];
+      P[j] = t;
     }
-    dk = 0;
+    for (int32_t i = 0; i < 6; i++) deck[i * 2 + 1 - h] = h * 6 + P[i];
   }
-  return deck[dk++];
+  dk = 0;
 }
+static int32_t nextStock() { return deck[dk++ % 12]; }
 static int32_t nextMotif() {
   if (mk >= 6) {
     for (int32_t i = 0; i < 6; i++) mdeck[i] = i;
@@ -294,10 +321,10 @@ static void shapes(int32_t l, int32_t m) {
       const int32_t d = 70 + rndi(60);
       setTone(l, 1, a, top, base, d, 255, 0);
     } else if (l == 4) {
-      prim(l, 0, T_DISC, ax, ay, 40 + rndi(50), 0, 0, 0, 0);
-      prim(l, 1, T_BOX, 0, base, 1024, base + 50 + rndi(40), 0, 0, 0);
+      prim(l, 0, T_DISC, ax, ay, 60 + rndi(70), 0, 0, 0, 0);
+      prim(l, 1, T_BOX, 0, base, 1024, base + 80 + rndi(80), 0, 0, 0);
     } else {
-      const int32_t r = 80 + (4 - l) * 90 + rnds(20), w = 22 + rndi(22);
+      const int32_t r = 80 + (4 - l) * 90 + rnds(20), w = 30 + rndi(26);
       prim(l, 0, T_ARCH, ax, ay, r, w, base, 0, 0);
       if (rndi(2)) prim(l, 1, T_DISC, ax, ay, 30 + rndi(40), 0, 0, 0, 0);
       if (rndi(3) == 0) {
@@ -321,10 +348,10 @@ static void shapes(int32_t l, int32_t m) {
       const int32_t sx = 928 / cols, sy = 1888 / rows;
       for (int32_t k = 0; k < NP; k++) {
         const int32_t i = rndi(cols), j = rndi(rows);
-        const int32_t r = (sx * (30 + rndi(40))) / 200;
+        const int32_t r = (sx * (40 + rndi(50))) / 200;
         const int32_t ccx = 48 + sx * i + (sx >> 1) + rnds(40), ccy = top + sy * j + (sy >> 1) + rnds(40);
         if (l == 4 && k > 1) break;
-        prim(l, k, l == 3 ? T_RING : T_DISC, ccx, ccy, l == 4 ? r >> 1 : r, 20 + rndi(14), 0, 0, 0);
+        prim(l, k, l == 3 ? T_RING : T_DISC, ccx, ccy, l == 4 ? (r * 3) >> 2 : r, 24 + rndi(16), 0, 0, 0);
       }
       if (l == 2) {
         const int32_t a = cx + rnds(300);
@@ -390,10 +417,10 @@ static void shapes(int32_t l, int32_t m) {
   } else {
     // blocks and discs
     if (l == 0) {
-      const int32_t x0 = rndi(2) ? 48 : 300 + rndi(300);
+      const int32_t x0 = rndi(2) ? 48 : 200 + rndi(200);
       const int32_t b = top + rndi(200);
-      const int32_t c = x0 == 48 ? 560 + rndi(300) : 976;
-      const int32_t d = 1100 + rndi(700);
+      const int32_t c = x0 == 48 ? 640 + rndi(300) : 976;
+      const int32_t d = 1300 + rndi(600);
       prim(l, 0, T_BOX, x0, b, c, d, 0, 0, 0);
       const int32_t ta = 2 + rndi(2);
       const int32_t te = 60 + rndi(70);
@@ -405,23 +432,22 @@ static void shapes(int32_t l, int32_t m) {
       prim(l, 0, T_DISC, a, b, c, 0, 0, 0, 0);
     } else if (l == 2) {
       const int32_t y0 = 300 + rndi(1300);
-      prim(l, 0, T_BOX, 0, y0, 1024, y0 + 40 + rndi(60), 0, 0, 0);
+      prim(l, 0, T_BOX, 0, y0, 1024, y0 + 60 + rndi(80), 0, 0, 0);
       const int32_t x0 = 120 + rndi(700);
-      prim(l, 1, T_BOX, x0, top, x0 + 40 + rndi(60), bot, 0, 0, 0);
+      prim(l, 1, T_BOX, x0, top, x0 + 60 + rndi(80), bot, 0, 0, 0);
     } else if (l == 3) {
       const int32_t a = 200 + rndi(620);
-      const int32_t b = 900 + rndi(900);
-      const int32_t c = 160 + rndi(120);
+      const int32_t b = 800 + rndi(800);
+      const int32_t c = 240 + rndi(160);
       prim(l, 0, T_HDISC, a, b, c, 0, 0, 0, 0);
-      setTone(l, 1, 0, 300, 1900, 255, 70, 0);
     } else {
       const int32_t a = 200 + rndi(620);
       const int32_t b = 400 + rndi(1200);
-      const int32_t c = 90 + rndi(80);
-      prim(l, 0, T_RING, a, b, c, 16, 0, 0, 0);
+      const int32_t c = 160 + rndi(120);
+      prim(l, 0, T_RING, a, b, c, 36, 0, 0, 0);
       const int32_t a2 = 200 + rndi(620);
       const int32_t b2 = 400 + rndi(1200);
-      const int32_t c2 = 50 + rndi(40);
+      const int32_t c2 = 80 + rndi(60);
       prim(l, 1, T_DISC, a2, b2, c2, 0, 0, 0, 0);
     }
   }
@@ -431,15 +457,19 @@ static void shapes(int32_t l, int32_t m) {
 static void freshScreen(int32_t l, int32_t m, int32_t pal) {
   NPR[l] = 0;
   GEN[l] = 0;
-  LVL[l] = 160 + rndi(96);
   ANGI[l] = rndi(4);
   PU[l] = rndi(PERIOD << 8);
   PV[l] = rndi(PERIOD << 8);
   NX[l] = rndi(32);
   NY[l] = rndi(64);
-  EMUI[l] = rndi(4);
+  EMUI[l] = rndi(6);
   setTone(l, 0, 0, 0, 0, 0, 0, 0);
   shapes(l, m);
+  // a screen without a fade of its own gets one now and then, a halftone across or down the sheet
+  if (TONE[l * 8] == 0 && rndi(3) == 0) {
+    const int32_t ax = rndi(4);
+    setTone(l, 1, ax, ax & 2 ? 48 : SY0 * 16, ax & 2 ? 976 : SY1 * 16, 255, 70 + rndi(90), 0);
+  }
   inkOf(l, pal);
   PINX[l] = -1;
   if (rndi(100) < 10) {
@@ -564,55 +594,56 @@ static void build(int32_t l, int32_t n) {
   GEN[l] = end;
 }
 
-// a new design: every screen fresh, its inks from light to dark
-static void newDesign() {
-  motif = nextMotif();
-  runLeft = 2 + rndi(3);
+// the screens for the next sheet, every one cut fresh: on a pale sheet the inks go from light to
+// dark, on a deep one from dark to light
+static void cutScreens(bool deep) {
+  const int32_t* A = deep ? MID : LIGHT;
+  const int32_t* B = deep ? LIGHT : MID;
+  const int32_t* C = deep ? BRIGHT : DARK;
+  const int32_t na = deep ? 6 : 7, nb = deep ? 7 : 6, nc = deep ? 6 : 5;
   int32_t prev = -1;
   for (int32_t l = 0; l < NL; l++) {
     int32_t i;
     do {
-      i = l == 0 ? LIGHT[rndi(7)] : l == 1 ? MID[rndi(6)] : l == NL - 1 ? DARK[rndi(3)] : DARK[rndi(5)];
+      i = l == 0 ? A[rndi(na)] : l == 1 ? B[rndi(nb)] : l == NL - 1 ? C[rndi(3)] : C[rndi(nc)];
     } while (i == prev);
     prev = i;
     freshScreen(l, motif, i);
   }
 }
-// between sheets of one design the printer changes the first screen and one or two more
-static void nextSheet() {
+// a new design every few sheets; deep says the sheet the screens are cut for is a deep stock
+static void newDesign(bool deep) {
+  motif = nextMotif();
+  runLeft = 2 + rndi(3);
+  cutScreens(deep);
+}
+static void nextSheet(bool deep) {
   runLeft--;
-  if (runLeft <= 0) {
-    newDesign();
-    return;
-  }
-  const int32_t more = 1 + rndi(2);
-  for (int32_t k = 0; k <= more; k++) {
-    const int32_t l = k == 0 ? 0 : 1 + rndi(NL - 1);
-    const int32_t i = l == 0 ? LIGHT[rndi(7)] : l == 1 ? MID[rndi(6)] : DARK[rndi(5)];
-    const int32_t fa = FNT[l], fm = FMID[l];
-    freshScreen(l, motif, i);
-    // a fountain stays in its screen and keeps blending
-    if (k > 0 && fa) {
-      FNT[l] = fa;
-      FMID[l] = fm;
-    }
-  }
+  if (runLeft <= 0)
+    newDesign(deep);
+  else
+    cutScreens(deep);
 }
 
-// how many screens the printer pulls a sheet, from Screens
-static inline int32_t nScreens() { return 1 + ((k2 + 128) >> 8); }
+// how many colours a sheet gets, from Screens: two at 0, three at the opening, five at 4
+static inline int32_t nScreens() { return 2 + ((k2 * 3 + 256) >> 10); }
+
+// a pull's slip: a direction and a share of the Register reach
+static void slip(int32_t l) {
+  const int32_t a = rndi(1024), m = 160 + rndi(96);
+  UX[l] = (SN[(a + 256) & 1023] * m) >> 14;
+  UY[l] = (SN[a & 1023] * m) >> 14;
+  JX[l] = 0;
+  JY[l] = 0;
+}
 
 static void startScreen() {
   const int32_t l = cur;
   ph = PH_LOWER;
   pt = 0;
-  // this pull's slip: a direction and a share of the Register reach
-  const int32_t a = rndi(1024), m = 96 + rndi(160);
-  UX[l] = (SN[(a + 256) & 1023] * m) >> 14;
-  UY[l] = (SN[a & 1023] * m) >> 14;
-  JX[l] = 0;
-  JY[l] = 0;
-  // the first sheet of the day is pulled with care
+  starts++;
+  slip(l);
+  // now and then a sheet slips badly under the screen, never the first of the day
   if (rndi(100) < 4 && sheets > 0) {
     JX[l] = rnds(8);
     JY[l] = rnds(10);
@@ -624,13 +655,18 @@ static void startScreen() {
 static void tick() {
   now++;
   pt++;
+  sa = (sa + SUN_A) & 67108863;
+  sb = (sb + SUN_B) & 67108863;
+  sc = (sc + SUN_C) & 67108863;
   const int32_t l = cur;
   if (ph == PH_SWAP) {
+    // the next sheet comes from the rack with its first colour on: its stencil is read in as it slides
+    if (GEN[0] < H) build(0, 2);
     if (pt >= SWAP) {
       stock = nstock;
-      nextSheet();
-      printed = 0;
-      cur = 0;
+      if (GEN[0] < H) build(0, H);
+      printed = 1;
+      cur = 1;
       spoil = 0;
       sheets++;
       startScreen();
@@ -657,9 +693,8 @@ static void tick() {
     if (pt >= P_PULL) {
       // the ink on the screen runs down, and a low screen starves at the end of the stroke
       RO[l] = LVL[l] < 90 ? 90 - LVL[l] : 0;
-      LVL[l] -= 24 + rndi(24);
-      if (LVL[l] < 20) LVL[l] = 200 + rndi(56);
-      if (FNT[l] && FNT[l] < 700) FNT[l] += 24 + rndi(24);
+      LVL[l] -= 20 + rndi(24);
+      if (LVL[l] < 60) LVL[l] = 200 + rndi(56);
       TP[l] = now;
       printed = l + 1;
       ph = PH_LIFT;
@@ -675,7 +710,7 @@ static void tick() {
       if (spoil || printed >= nScreens() || printed >= NL) {
         ph = PH_HOLD;
         pt = 0;
-        hold = spoil ? 40 : 150 + rndi(200);
+        hold = spoil ? 40 : 300 + rndi(240);
       } else {
         cur = printed;
         startScreen();
@@ -687,9 +722,14 @@ static void tick() {
       cur = printed;
       startScreen();
     } else if (pt >= hold) {
+      // the print goes up to the rack and the next sheet comes down: the screens are recut for it
+      // now, and the print leaving is drawn from its last composition
       ph = PH_SWAP;
       pt = 0;
       nstock = nextStock();
+      nextSheet(nstock >= DEEP);
+      slip(0);
+      TP[0] = now - 200;
     }
   }
 }
@@ -716,11 +756,20 @@ void update(float dt, const InputFrame& input) {
     rs = rnd32() | 1u;
     rs ^= rnd32() & 0xffff0000u;
     if (rs == 0) rs = 1;
+    sa = rndi(1024) << 16;
+    sb = rndi(1024) << 16;
+    sc = rndi(1024) << 16;
+    shuffleStocks();
     stock = nextStock();
     motif = rndi(6);
-    newDesign();
-    printed = 0;
-    cur = 0;
+    // the ink in each screen's well, which runs down pull by pull until the printer tops it up
+    for (int32_t l = 0; l < NL; l++) LVL[l] = 160 + rndi(96);
+    newDesign(stock >= DEEP);
+    slip(0);
+    build(0, H);
+    TP[0] = now - 200;
+    printed = 1;
+    cur = 1;
     startScreen();
     // the panel opens on the first sheet just finished, wet, and the printer looks at it a while
     for (int32_t t = 0; t < 2400; t++) {
@@ -742,7 +791,7 @@ void update(float dt, const InputFrame& input) {
 // whether screen l puts ink at (x, y), the stencil's knobs applied: 0 none, 1 ink, 2 pooled ink
 static int32_t inked(int32_t l, int32_t x, int32_t y) {
   const int32_t xs = x - OX[l], ys = y - OY[l];
-  if (xs < 0 || xs >= W || ys < 0 || ys >= H) return 0;
+  if (xs < 0 || xs >= W || ys < 0 || ys >= GEN[l]) return 0;
   if (PINX[l] >= 0 && xs >= PINX[l] && xs < PINX[l] + 2 && ys >= PINY[l] && ys < PINY[l] + 2) return 1;
   int32_t q = Q[l * W * H + ys * W + xs];
   if (q + 110 < THR) return 0;
@@ -768,7 +817,7 @@ static int32_t inked(int32_t l, int32_t x, int32_t y) {
   // dry brush: the fainter the tone, the more the streaks break
   if (DRY) {
     const int32_t d = ((255 - t) * DRY) >> 8;
-    if (STK[ni] < d + (DRY >> 2)) return 0;
+    if (STK[ni] < d + (DRY >> 1)) return 0;
   }
   // a starved pull skips the mesh, worse toward the end of the stroke when the ink ran low
   const int32_t sv = STARVE + ((RO[l] * (ys - SY0)) >> 7);
@@ -802,7 +851,7 @@ void draw() {
   }
   // Stencil: halftone weight peaks at the opening, the brush grows to 1
   HT = 256 - (k1 < 0 ? -k1 : k1);
-  BR = k1 > 0 ? (k1 * 280) >> 8 : 0;
+  BR = k1 > 0 ? (k1 * 360) >> 8 : 0;
   DRY = k1 > 0 ? (k1 * 190) >> 8 : 0;
   // Pressure
   THR = 128 - ((k4 * 72) >> 8);
@@ -810,8 +859,8 @@ void draw() {
   STARVE = k4 < 0 ? (-k4 * 110) >> 8 : 0;
   COV = k4 < 0 ? 236 + ((k4 * 60) >> 8) : 236 + ((k4 * 20) >> 8);
   POOL = k4 > 0 ? (k4 * 64) >> 8 : 0;
-  // Register: up to six LEDs, growing with the square of the knob
-  const int32_t rr = k3 + 256, reach = (rr * rr * 6) >> 10;
+  // Register: up to nine LEDs, growing with the square of the knob
+  const int32_t rr = k3 + 256, reach = (rr * rr * 9) >> 10;
   const int32_t vis = printed;
   for (int32_t l = 0; l < NL; l++) {
     OX[l] = ((UX[l] * reach) >> 16) + JX[l];
@@ -843,6 +892,34 @@ void draw() {
   const int32_t* st = STOCKS[stock];
   const int32_t* ns = STOCKS[nstock];
   const int32_t opf = st[3];
+  // the finished layers, composed again only when one is added, the sheet changes or a knob turns;
+  // while the print leaves for the rack it keeps its last composition
+  if (ph != PH_SWAP) {
+    if (ckey[0] != k1 || ckey[1] != k3 || ckey[2] != k4 || ckey[3] != vis || ckey[4] != sheets) {
+      ckey[0] = k1;
+      ckey[1] = k3;
+      ckey[2] = k4;
+      ckey[3] = vis;
+      ckey[4] = sheets;
+      for (int32_t y = SY0; y < SY1; y++)
+        for (int32_t x = SX0; x < SX1; x++) {
+          C3[0] = st[0];
+          C3[1] = st[1];
+          C3[2] = st[2];
+          int32_t top = 0;
+          for (int32_t l = 0; l < vis; l++) {
+            const int32_t how = inked(l, x, y);
+            if (how) lay(l, x, how, opf);
+            top = how;
+          }
+          const int32_t i = y * W + x;
+          CR[i] = (uint8_t)C3[0];
+          CG[i] = (uint8_t)C3[1];
+          CB[i] = (uint8_t)C3[2];
+          CF[i] = (uint8_t)((CF[i] & 12) | top);
+        }
+    }
+  }
   // the screen over the sheet: rows covered, and the blade
   int32_t covTop = 0, covBot = -1, blade = -999, flood = -999, phase = 0;
   if (ph == PH_LOWER) {
@@ -863,6 +940,22 @@ void draw() {
     covBot = H - ((EASE[(pt * 4096) / P_LIFT] * 136) >> 12);
     phase = 5;
   }
+  // the current screen's open mesh, worked out again while its stencil is read in or a knob turns
+  if (phase) {
+    if (mkey[0] != k1 || mkey[1] != k3 || mkey[2] != k4 || mkey[3] != cur || mkey[4] != GEN[cur] || mkey[5] != starts) {
+      mkey[0] = k1;
+      mkey[1] = k3;
+      mkey[2] = k4;
+      mkey[3] = cur;
+      mkey[4] = GEN[cur];
+      mkey[5] = starts;
+      for (int32_t y = SY0; y < SY1; y++)
+        for (int32_t x = SX0; x < SX1; x++) {
+          const int32_t i = y * W + x;
+          CF[i] = (uint8_t)((CF[i] & 3) | (inked(cur, x, y) << 2));
+        }
+    }
+  }
   // wet ink's shine
   const int32_t lastL = vis - 1;
   int32_t wet = 0;
@@ -870,6 +963,9 @@ void draw() {
     const int32_t age = now - TP[lastL];
     wet = age < 200 ? 200 - age : 0;
   }
+  // the sun: where its patch is and how bright, a cloud across it now and then
+  const int32_t scx = 512 + ((470 * sinQ(sa)) >> 14), scy = 1024 + ((900 * sinQ(sb)) >> 14);
+  const int32_t sI = 150 + ((106 * (sinQ(sc) + 16384)) >> 15);
   const int32_t* emu = EMU[EMUI[cur]];
   const int32_t lr = INK[cur * 4], lg = INK[cur * 4 + 1], lb = INK[cur * 4 + 2];
   for (int32_t y = 0; y < H; y++) {
@@ -888,21 +984,21 @@ void draw() {
       int32_t topHow = 0;
       if (onSheet && onX) {
         if (sheet == 0) {
-          C3[0] = st[0];
-          C3[1] = st[1];
-          C3[2] = st[2];
-          for (int32_t l = 0; l < vis; l++) {
-            const int32_t how = inked(l, x, sy);
-            if (how) lay(l, x, how, opf);
-            if (l == lastL) topHow = how;
-          }
+          const int32_t i = sy * W + x;
+          r = CR[i];
+          g = CG[i];
+          b = CB[i];
+          topHow = CF[i] & 3;
+        } else {
+          // the sheet coming down from the rack, its first colour on
+          C3[0] = ns[0];
+          C3[1] = ns[1];
+          C3[2] = ns[2];
+          const int32_t how = inked(0, x, sy);
+          if (how) lay(0, x, how, ns[3]);
           r = C3[0];
           g = C3[1];
           b = C3[2];
-        } else {
-          r = ns[0];
-          g = ns[1];
-          b = ns[2];
         }
       } else {
         // the bed, darker at the sheet's lower and right edge, and its tabs of tape
@@ -922,7 +1018,7 @@ void draw() {
       }
       // the screen over it
       if (covered) {
-        const int32_t open = onSheet && onX && sheet == 0 ? inked(cur, x, sy) : 0;
+        const int32_t open = onSheet && onX ? CF[sy * W + x] >> 2 : 0;
         const int32_t yq = y * 16 + 8;
         if (open) {
           int32_t state = 0;  // 0 dry mesh, 1 ink in the mesh, 2 printed
@@ -1005,6 +1101,27 @@ void draw() {
       r = (r * lx * ly) >> 16;
       g = (g * lx * ly) >> 16;
       b = (b * lx * ly) >> 16;
+      // the window's patch of sun, the rest of the bed in the room's shade
+      const int32_t pv = y * 16 + 8 - scy;
+      const int32_t pu = x * 16 + 8 - scx - ((pv * SUN_SHEAR) >> 8);
+      const int32_t au = pu < 0 ? -pu : pu, av = pv < 0 ? -pv : pv;
+      int32_t inn = 0;
+      if (au < SUN_W && av < SUN_H) {
+        int32_t eu = ((SUN_W - au) * 256) / SUN_EDGE, ev = ((SUN_H - av) * 256) / SUN_EDGE;
+        if (eu > 256) eu = 256;
+        if (ev > 256) ev = 256;
+        inn = (((eu * ev) >> 8) * sI) >> 8;
+      }
+      // in the sun the colours warm and even black paper greys a little
+      r = (r * (190 + ((80 * inn) >> 8))) >> 8;
+      g = (g * (190 + ((70 * inn) >> 8))) >> 8;
+      b = (b * (190 + ((46 * inn) >> 8))) >> 8;
+      if (r > 255) r = 255;
+      if (g > 255) g = 255;
+      if (b > 255) b = 255;
+      r += ((255 - r) * inn * 56) >> 16;
+      g += ((255 - g) * inn * 50) >> 16;
+      b += ((255 - b) * inn * 40) >> 16;
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r < 0 ? 0 : r), (uint8_t)(g > 255 ? 255 : g < 0 ? 0 : g),
                          (uint8_t)(b > 255 ? 255 : b < 0 ? 0 : b));
     }
