@@ -54,11 +54,11 @@ constexpr uint32_t D2 = 1663000u;  // the light's swing over maple: a turn in 86
 constexpr uint32_t D3 = 1006000u;  // the light's small drift: a turn in 142 s
 
 // the five timbers at -1, -1/2, 0, 1/2 and 1: maple, pine, oak, cherry, walnut
-static const int32_t T_ER[5] = {236, 242, 226, 224, 132}, T_EG[5] = {212, 210, 176, 140, 86}, T_EB[5] = {168, 140, 104, 96, 60};  // earlywood
-static const int32_t T_LR[5] = {206, 196, 148, 156, 72}, T_LG[5] = {168, 106, 88, 72, 40}, T_LB[5] = {116, 40, 40, 44, 30};  // latewood
+static const int32_t T_ER[5] = {238, 242, 228, 224, 132}, T_EG[5] = {218, 212, 178, 142, 86}, T_EB[5] = {176, 146, 104, 98, 58};  // earlywood
+static const int32_t T_LR[5] = {212, 188, 124, 146, 62}, T_LG[5] = {178, 92, 68, 66, 36}, T_LB[5] = {134, 34, 28, 40, 22};  // latewood
 static const int32_t T_RW[5] = {76, 116, 84, 66, 76};     // a ring's width, Q4 LEDs
-static const int32_t T_LS[5] = {150, 128, 146, 160, 150};  // where the latewood starts in the ring, of 256
-static const int32_t T_CON[5] = {80, 248, 210, 130, 170};  // how dark the latewood gets, of 256
+static const int32_t T_LS[5] = {140, 104, 112, 132, 120};  // where the latewood starts in the ring, of 256
+static const int32_t T_CON[5] = {150, 256, 246, 200, 220};  // how dark the latewood gets, of 256
 static const int32_t T_RAY[5] = {0, 0, 230, 50, 20};       // ray flecks
 static const int32_t T_CRL[5] = {210, 0, 0, 30, 70};       // curl
 static const int32_t T_SAP[5] = {0, 30, 40, 110, 230};     // how pale the sapwood is

@@ -132,11 +132,11 @@ const RCP = new Int32Array(256);
 for (let i = 0; i < 256; i++) RCP[i] = tdiv(65536, i * 16 + 8);
 
 // the five timbers at -1, -1/2, 0, 1/2 and 1: maple, pine, oak, cherry, walnut
-const T_ER = [236, 242, 226, 224, 132], T_EG = [212, 210, 176, 140, 86], T_EB = [168, 140, 104, 96, 60]; // earlywood
-const T_LR = [206, 196, 148, 156, 72], T_LG = [168, 106, 88, 72, 40], T_LB = [116, 40, 40, 44, 30]; // latewood
+const T_ER = [238, 242, 228, 224, 132], T_EG = [218, 212, 178, 142, 86], T_EB = [176, 146, 104, 98, 58]; // earlywood
+const T_LR = [212, 188, 124, 146, 62], T_LG = [178, 92, 68, 66, 36], T_LB = [134, 34, 28, 40, 22]; // latewood
 const T_RW = [76, 116, 84, 66, 76]; // a ring's width, Q4 LEDs
-const T_LS = [150, 128, 146, 160, 150]; // where the latewood starts in the ring, of 256
-const T_CON = [80, 248, 210, 130, 170]; // how dark the latewood gets, of 256
+const T_LS = [140, 104, 112, 132, 120]; // where the latewood starts in the ring, of 256
+const T_CON = [150, 256, 246, 200, 220]; // how dark the latewood gets, of 256
 const T_RAY = [0, 0, 230, 50, 20]; // ray flecks
 const T_CRL = [210, 0, 0, 30, 70]; // curl
 const T_SAP = [0, 30, 40, 110, 230]; // how pale the sapwood is
