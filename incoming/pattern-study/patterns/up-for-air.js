@@ -51,6 +51,7 @@ const RIM = 8; // the rim's row
 const BOX = 121; // the light box's first row
 const OMAX = 620; // the spin at Stir 1, Q16 turns a tick (about half a turn a second)
 const COUNTS = [3, 6, 10, 16, 24];
+const SIZE = [300, 256, 216]; // a raisin's size by Wrinkle, Q8
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -144,6 +145,16 @@ const WL = new Int32Array(H);
   for (let y = BOX - 1; y >= 0; y--) {
     WL[y] = 40 + ((v * 190) >> 16);
     v = Math.floor((v * 3880) / 4096);
+  }
+}
+
+// a raisin's shadow up the soda by rows above it, Q8: the light scattered round it fills it in
+const SHD = new Int32Array(64);
+{
+  let v = 256 << 8;
+  for (let k = 0; k < 64; k++) {
+    SHD[k] = v >> 8;
+    v = Math.floor((v * 61) / 64);
   }
 }
 
@@ -269,6 +280,7 @@ function tick(s) {
   const RD = at3([6000, 4600, 3600], s.k3); // the size a bubble lets go at, Q12
   const nuc = at3([70, 256, 560], s.k3);
   const shed = at3([0, 3, 14], s.k3), shedv = at3([0, 1, 3], s.k3); // how readily a full bubble is shaken off, of 4096 a tick
+  const sz = at3(SIZE, s.k3); // smooth raisins are plump, wrinkled ones shrunken, Q8
   // the spoon: the soda's spin follows the knob over a second or so
   const omT = (s.k4 * OMAX) >> 8;
   s.om += tdiv(omT - s.om, 64);
@@ -377,7 +389,7 @@ function tick(s) {
       }
       continue;
     }
-    const ax = s.AX[i], ay = s.AY[i];
+    const ax = (s.AX[i] * sz) >> 8, ay = (s.AY[i] * sz) >> 8;
     const ca = cosQ(s.A[i]), sa = sinQ(s.A[i]);
     const r2 = s.X[i] * s.X[i] + s.Z[i] * s.Z[i];
     const ys = surfAt(s, r2);
@@ -489,10 +501,10 @@ function tick(s) {
   // raisins push each other apart
   for (let i = 0; i < s.n; i++) {
     if (s.ON[i] !== 1) continue;
-    const ri = (s.AX[i] + s.AY[i]) >> 1;
+    const ri = (((s.AX[i] + s.AY[i]) >> 1) * sz) >> 8;
     for (let j = i + 1; j < s.n; j++) {
       if (s.ON[j] !== 1) continue;
-      const rr = ri + ((s.AX[j] + s.AY[j]) >> 1);
+      const rr = ri + ((((s.AX[j] + s.AY[j]) >> 1) * sz) >> 8);
       const dx = s.X[j] - s.X[i], dy = s.Y[j] - s.Y[i], dz = s.Z[j] - s.Z[i];
       if (dx > rr || dx < -rr || dy > rr || dy < -rr || dz > rr || dz < -rr) continue;
       const d2 = dx * dx + dy * dy + dz * dz;
@@ -562,6 +574,7 @@ export function update(dt, input, params) {
 // the frame: colour sums and, per LED, the depth of the nearest raisin there
 const FR = new Int32Array(W * H), FG = new Int32Array(W * H), FB = new Int32Array(W * H);
 const ZB = new Int8Array(W * H);
+const SH = new Int32Array(W * H); // the raisins' shadows in the soda, Q8
 const ORD = new Int32Array(NR);
 
 function splat(x, y, z, c, cr, cg, cb) {
@@ -585,6 +598,22 @@ function splat(x, y, z, c, cr, cg, cb) {
 export function draw(display, params) {
   const s = params.st;
   const ysr = YS0 - (s.dp >> 1); // the surface at the glass's wall
+  const sz = at3(SIZE, s.k3);
+  // each raisin shades the soda above it from the light box
+  SH.fill(0);
+  for (let i = 0; i < s.n; i++) {
+    if (!s.ON[i]) continue;
+    const axs = ((s.AX[i] * sz) >> 8) + 128;
+    const cx = AXIS + s.X[i], cy = s.Y[i] + (s.Z[i] >> 3);
+    const yc = cy >> 8;
+    for (let x = (cx - axs) >> 8; x <= (cx + axs) >> 8; x++) {
+      if (x < 8 || x > 55) continue;
+      const q = Math.trunc((((x << 8) + 128 - cx) * 256) / axs);
+      if (q <= -256 || q >= 256) continue;
+      const wc = ((256 - ((q * q) >> 8)) * 150) >> 8;
+      for (let k = 0; k < 64 && yc - k >= 0; k++) SH[(yc - k) * W + x] += (wc * SHD[k]) >> 8;
+    }
+  }
   // the room, the light box, the glass and the soda
   for (let y = 0; y < H; y++) {
     const yq = (y << 8) + 128;
@@ -620,9 +649,11 @@ export function draw(display, params) {
           gg = ((210 + ring) * COLF[x]) >> 8;
           b = ((215 + ring) * COLF[x]) >> 8;
         } else if (yq >= ysr + e) {
-          r = 3 + ((SODA[0] * lc) >> 8);
-          gg = 4 + ((SODA[1] * lc) >> 8);
-          b = 6 + ((SODA[2] * lc) >> 8);
+          const sh = SH[o] > 210 ? 210 : SH[o];
+          const ls = (lc * (256 - sh)) >> 8;
+          r = 3 + ((SODA[0] * ls) >> 8);
+          gg = 4 + ((SODA[1] * ls) >> 8);
+          b = 6 + ((SODA[2] * ls) >> 8);
         } else if (yq >= ysr - e) {
           // the surface seen from a little above, lit from beneath
           const l = 60 + ((lc * 3) >> 1);
@@ -712,6 +743,7 @@ export function draw(display, params) {
     }
   }
   // the raisins, far ones first
+  const wa = at3([12, 64, 140], s.k3), ta = at3([60, 128, 190], s.k3); // how deep the wrinkles cut the edge and the skin
   let m = 0;
   for (let i = 0; i < s.n; i++) {
     if (!s.ON[i]) continue;
@@ -724,7 +756,7 @@ export function draw(display, params) {
   }
   for (let q = 0; q < m; q++) {
     const i = ORD[q];
-    const ax = s.AX[i], ay = s.AY[i];
+    const ax = (s.AX[i] * sz) >> 8, ay = (s.AY[i] * sz) >> 8;
     const cx = AXIS + s.X[i], cy = s.Y[i] + (s.Z[i] >> 3);
     const ca = cosQ(s.A[i]), sa = sinQ(s.A[i]);
     const iax = Math.floor(4194304 / ax), iay = Math.floor(4194304 / ay);
@@ -744,10 +776,10 @@ export function draw(display, params) {
         const u = (nx * nx + ny * ny) >> 8;
         if (u > 360) continue;
         const t = TEX[(((ly >> 8) + s.TOY[i]) & 63) * 64 + (((lx >> 8) + s.TOX[i]) & 63)];
-        if (u >= 256 + ((t - 128) >> 2)) continue;
+        if (u >= 256 + (((t - 128) * wa) >> 8)) continue;
         const o = y * W + x;
         // the skin by its wrinkles, lit from below: the lower edge glows through
-        const sh = 150 + (t >> 1);
+        const sh = 278 - ta + ((t * ta) >> 8);
         let down = 128 + ((dy * (iay >> 1)) >> 14);
         down = down < 0 ? 0 : down > 256 ? 256 : down;
         let rim = u > 140 ? ((u - 140) * down) >> 7 : 0;
@@ -783,7 +815,7 @@ export function draw(display, params) {
     const sx = AXIS + s.BX[b], sy = s.BY[b] + (s.BZ[b] >> 3);
     const row = sy >> 8;
     const l = row >= 0 && row < H ? LY[row] : 0;
-    let c = (((s.BR[b] >> 5) + 50) * (90 + (l >> 1))) >> 8;
+    let c = (((s.BR[b] >> 4) + 110) * (110 + (l >> 1))) >> 8;
     if (c > 255) c = 255;
     splat(sx, sy, s.BZ[b], c, 170, 235, 230);
   }
