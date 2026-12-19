@@ -30,7 +30,8 @@
 // The soda. Its gas runs down over a couple of minutes, so the dance slows as it goes flat, and every
 // two to four minutes a pour from above refills it: a stream drives bubbles deep, a foam head stands
 // and falls, and the raisins near the stream are pushed down. Nine places on the glass's bottom and
-// walls let trains of bubbles go that grow as they rise and add to a thin foam where they burst.
+// walls let trains of bubbles go that grow as they rise and add to a thin foam where they burst. A
+// place runs dry after eight to thirty seconds and another starts somewhere else a few seconds later.
 //
 // The device twin, up-for-air.h, draws the same frames: every number is an integer, the sine is a table
 // from Bhaskara's approximation, the square root is exact, and the random generator is a xorshift
@@ -183,7 +184,7 @@ function newState() {
     SA: new Int32Array(NR * NS), SR: new Int32Array(NR * NS),
     nb: 0,
     BX: new Int32Array(NB), BZ: new Int32Array(NB), BY: new Int32Array(NB), BR: new Int32Array(NB), BV: new Int32Array(NB),
-    GX: new Int32Array(NG), GZ: new Int32Array(NG), GY: new Int32Array(NG), GP: new Int32Array(NG), GF: new Int32Array(NG),
+    GX: new Int32Array(NG), GZ: new Int32Array(NG), GY: new Int32Array(NG), GP: new Int32Array(NG), GF: new Int32Array(NG), GO: new Int32Array(NG), GT: new Int32Array(NG),
     FH: new Int32Array(W), SP: new Int32Array(W),
     C: 52000, om: 0, dp: 0,
     pour: 0, pourx: 0, pnext: 0,
@@ -237,20 +238,27 @@ function seedRaisins(s) {
     s.ON[i] = 0;
   }
   for (let g = 0; g < NG; g++) {
-    if (g < 4) {
-      inDisc(s, RG - 512, P2);
-      s.GX[g] = P2[0];
-      s.GZ[g] = P2[1];
-      s.GY[g] = YB - 64;
-    } else {
-      const a = rnd(s) & 65535;
-      s.GX[g] = (cosQ(a) * (RG - 96)) >> 14;
-      s.GZ[g] = (sinQ(a) * (RG - 96)) >> 14;
-      s.GY[g] = YS0 + 2560 + rndi(s, YB - YS0 - 4096);
-    }
-    s.GF[g] = 300 + rndi(s, 400);
+    placeSite(s, g);
     s.GP[g] = rnd(s) & 65535;
+    s.GO[g] = 1;
+    s.GT[g] = 240 + rndi(s, 1800);
   }
+}
+
+// a place on the glass where bubbles start: four on the bottom, the rest on the wall
+function placeSite(s, g) {
+  if (g < 4) {
+    inDisc(s, RG - 512, P2);
+    s.GX[g] = P2[0];
+    s.GZ[g] = P2[1];
+    s.GY[g] = YB - 64;
+  } else {
+    const a = rnd(s) & 65535;
+    s.GX[g] = (cosQ(a) * (RG - 96)) >> 14;
+    s.GZ[g] = (sinQ(a) * (RG - 96)) >> 14;
+    s.GY[g] = YS0 + 2560 + rndi(s, YB - YS0 - 4096);
+  }
+  s.GF[g] = 300 + rndi(s, 400);
 }
 
 // the surface's height at a squared distance from the axis (Q8 squared), Q8
@@ -321,8 +329,19 @@ function tick(s) {
   }
   while (s.n > want) s.ON[--s.n] = 0;
 
-  // the glass's bubble trains
+  // the glass's bubble trains: a place runs out of trapped gas and goes quiet, then another starts
   for (let q = 0; q < NG; q++) {
+    if (--s.GT[q] <= 0) {
+      if (s.GO[q]) {
+        s.GO[q] = 0;
+        s.GT[q] = 240 + rndi(s, 960);
+      } else {
+        placeSite(s, q);
+        s.GO[q] = 1;
+        s.GT[q] = 480 + rndi(s, 1320);
+      }
+    }
+    if (!s.GO[q]) continue;
     s.GP[q] += (g * s.GF[q]) >> 4;
     if (s.GP[q] >= 65536) {
       s.GP[q] -= 65536;

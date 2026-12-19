@@ -94,7 +94,7 @@ static int32_t X[NR], Z[NR], Y[NR], VX[NR], VZ[NR], VY[NR], A[NR], VA[NR];
 static int32_t AX[NR], AY[NR], M[NR], KD[NR], ON[NR], BOT[NR], TT[NR], GQ[NR], TOX[NR], TOY[NR];
 static int32_t SA[NR * NS], SR[NR * NS];
 static int32_t nb = 0;
-static int32_t GX[NG], GZ[NG], GY[NG], GP[NG], GF[NG];
+static int32_t GX[NG], GZ[NG], GY[NG], GP[NG], GF[NG], GO[NG], GT[NG];
 static int32_t FH[W], SP[W];
 static int32_t C = 52000, om = 0, dp = 0;
 static int32_t pour = 0, pourx = 0, pnext = 0;
@@ -242,6 +242,23 @@ static void inDisc(int32_t rmax, int32_t* ox, int32_t* oz) {
   }
 }
 
+// a place on the glass where bubbles start: four on the bottom, the rest on the wall
+static void placeSite(int32_t g) {
+  if (g < 4) {
+    int32_t px, pz;
+    inDisc(RG - 512, &px, &pz);
+    GX[g] = px;
+    GZ[g] = pz;
+    GY[g] = YB - 64;
+  } else {
+    const int32_t a = (int32_t)(rnd() & 65535);
+    GX[g] = (cosQ(a) * (RG - 96)) >> 14;
+    GZ[g] = (sinQ(a) * (RG - 96)) >> 14;
+    GY[g] = YS0 + 2560 + rndi(YB - YS0 - 4096);
+  }
+  GF[g] = 300 + rndi(400);
+}
+
 static void seedRaisins() {
   int32_t px, pz;
   for (int32_t i = 0; i < NR; i++) {
@@ -264,19 +281,10 @@ static void seedRaisins() {
     ON[i] = 0;
   }
   for (int32_t g = 0; g < NG; g++) {
-    if (g < 4) {
-      inDisc(RG - 512, &px, &pz);
-      GX[g] = px;
-      GZ[g] = pz;
-      GY[g] = YB - 64;
-    } else {
-      const int32_t a = (int32_t)(rnd() & 65535);
-      GX[g] = (cosQ(a) * (RG - 96)) >> 14;
-      GZ[g] = (sinQ(a) * (RG - 96)) >> 14;
-      GY[g] = YS0 + 2560 + rndi(YB - YS0 - 4096);
-    }
-    GF[g] = 300 + rndi(400);
+    placeSite(g);
     GP[g] = (int32_t)(rnd() & 65535);
+    GO[g] = 1;
+    GT[g] = 240 + rndi(1800);
   }
 }
 
@@ -348,6 +356,17 @@ static void tick() {
   while (n > want) ON[--n] = 0;
 
   for (int32_t q = 0; q < NG; q++) {
+    if (--GT[q] <= 0) {
+      if (GO[q]) {
+        GO[q] = 0;
+        GT[q] = 240 + rndi(960);
+      } else {
+        placeSite(q);
+        GO[q] = 1;
+        GT[q] = 480 + rndi(1320);
+      }
+    }
+    if (!GO[q]) continue;
     GP[q] += (g * GF[q]) >> 4;
     if (GP[q] >= 65536) {
       GP[q] -= 65536;
