@@ -145,7 +145,7 @@ const RS = new Int32Array(TN);
 function lampTable(s, k4) {
   const LT = s.LTB;
   const h = at3([34, 18, 8], k4);
-  const pk = at3([150, 190, 300], k4);
+  const pk = at3([170, 215, 320], k4);
   for (let i = 0; i < TN; i++) {
     const d2 = i * 4 + 2;
     const r = Math.floor((h * h * 4096) / (d2 + h * h));
@@ -498,7 +498,7 @@ const YQ = new Int32Array(NL), DYL = new Int32Array(NL), LBP = new Int32Array(NL
 const TC = new Int32Array(NC); // each cart's nature this frame
 const CR = new Int32Array(NC), CG = new Int32Array(NC), CB = new Int32Array(NC); // the light where it stands
 const AMB = [34, 40, 58];
-const WARM = [255, 194, 126];
+const WARM = [255, 208, 156];
 // the room's own light on the floor, by the floor's albedo
 const AR = new Int32Array(256), AG = new Int32Array(256), AB = new Int32Array(256);
 for (let a = 0; a < 256; a++) {

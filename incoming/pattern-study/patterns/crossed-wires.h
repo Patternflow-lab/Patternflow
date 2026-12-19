@@ -54,10 +54,10 @@ constexpr int32_t SHR[4] = {70, 255, 96, 255};
 constexpr int32_t SHG[4] = {150, 86, 232, 140};
 constexpr int32_t SHB[4] = {255, 150, 120, 40};
 constexpr int32_t A_H[3] = {34, 18, 8};
-constexpr int32_t A_PK[3] = {150, 190, 300};
+constexpr int32_t A_PK[3] = {170, 215, 320};
 constexpr int32_t A_RK[3] = {0, 88, 257};
 constexpr int32_t AMB[3] = {34, 40, 58};
-constexpr int32_t WARM[3] = {255, 194, 126};
+constexpr int32_t WARM[3] = {255, 208, 156};
 
 static int16_t SN[4097];
 static int32_t HALO[577];
