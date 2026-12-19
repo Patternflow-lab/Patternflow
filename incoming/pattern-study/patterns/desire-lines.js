@@ -27,7 +27,7 @@
 // browning over a minute, so a shortcut no one takes any more stays on the lawn as a yellow line for
 // a while after it has closed.
 //
-// Every forty seconds or so one gate is locked and another opened somewhere else in the hedge, so the
+// Every eighty seconds or so one gate is locked and another opened somewhere else in the hedge, so the
 // net never settles for good: walkers bound for the new gate cut across the leaves, the old paths that
 // led to the locked one go yellow, and the trunks swing round to the new ways.
 //
@@ -42,7 +42,7 @@ const TICK = 16667; // 60 ticks a second
 const ND = 7; // gate slots
 const NW = 28; // walker slots
 const PER = 320; // the hedge's length that can hold a gate, px: each side less 8 px at each corner
-const MOVE = 2400; // ticks between one gate locked and another opened
+const MOVE = 4800; // ticks between one gate locked and another opened
 // sixteen ways a gust can blow, Q14
 const GC = [16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270, 0, 6270, 11585, 15137];
 const GS = [0, 6270, 11585, 15137, 16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270];

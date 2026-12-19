@@ -43,7 +43,7 @@ constexpr int32_t TICK = 16667;                    // 60 ticks a second
 constexpr int32_t ND = 7;                          // gate slots
 constexpr int32_t NW = 28;                         // walker slots
 constexpr int32_t PER = 320;   // the hedge's length that can hold a gate, px: each side less 8 px at each corner
-constexpr int32_t MOVE = 2400;  // ticks between one gate locked and another opened
+constexpr int32_t MOVE = 4800;  // ticks between one gate locked and another opened
 // sixteen ways a gust can blow, Q14
 constexpr int32_t GC[16] = {16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270, 0, 6270, 11585, 15137};
 constexpr int32_t GS[16] = {0, 6270, 11585, 15137, 16384, 15137, 11585, 6270, 0, -6270, -11585, -15137, -16384, -15137, -11585, -6270};
