@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Lamian
 // Family:  kitchen
-// Idea:    A rope of dough hangs in a loop between two hands that swing it until its own weight stretches it to twice its length, then the hands meet, the loop is hooked and pulled out again, so every fold doubles its strands and one thick rope turns in a minute into a hank of fine noodles that swings, twists and sheds flour before it drops into the pot and the next rope comes up.
+// Idea:    A rope of dough hangs in a loop between two hands that swing it until its own weight stretches it to twice its length, then the hands meet, the loop is hooked and pulled out again, so every fold doubles its strands and one thick rope turns in a minute into a hank of fine noodles that swings, twists and sheds flour before the cook carries it off to the pot and the next rope comes down.
 // Author:  patternflow-lab
 // Date:    2026-12-19
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -20,8 +20,9 @@
 // Knob 3: Flour. At -1 no flour: the dough is wet and glossy and every strand has its own
 // highlight; in the middle a dusting at every fold; at 1 the strands are white with it and every
 // slap on the board throws up a cloud.
-// Knob 4: Twist. How the hands roll the ends. At -1 hard to the left, the strands wound round each
-// other like a rope; in the middle flat, the strands lying side by side; at 1 hard to the right.
+// Knob 4: Twist. How the hands roll the ends. At -1 hard to the left: the hank winds into two plies
+// like a rope, and its two sides wind round each other and draw the hands in; in the middle flat,
+// the strands lying side by side; at 1 hard to the right.
 //
 // Seen from the front, under a lamp up to the left. The ends of the rope are held just above the
 // panel. The hands swing it up and down and spread apart while the dough lengthens under its own
@@ -29,14 +30,18 @@
 // hand hooks the bottom of the loop and pulls it out to the right: the rope is half as long with
 // twice the strands, and the swinging starts again. A dusting of flour falls at each fold. Now and
 // then the cook rests the rope or slaps it down on the floured board at the bottom. When the hank
-// has its folds it is lowered off the bottom into the pot, and a fresh rope comes down from the
-// top in another dough: plain wheat, yolk yellow, spinach green or buckwheat.
+// has its folds the cook carries it off to the pot at one side, trailing, while a fresh rope comes
+// down from the top in another dough, somewhere between plain wheat, yolk, spinach, buckwheat, beet
+// and pumpkin. Steam from the pot behind the board rises and leans in a slow draught, and the lamp
+// warms, cools and breathes over minutes.
 //
 // The rope is a chain of 40 points in Q8 with Verlet steps and 20 rounds of length constraints a
-// tick at 30 ticks a second. It is drawn as a capsule round each link: every LED keeps the link
-// nearest it and how far across the rope it lies, and that distance picks the strand, its
-// roundness and the light on the rope's round face from tables. The device twin, lamian.h, draws
-// the same frames with the same integer sums.
+// tick at 30 ticks a second, and every other round any two points two links apart are pushed to at
+// least 1.6 links, so the dough bows instead of folding into a zigzag. It is drawn as a chain of
+// capsules, each link looking only at its own stretch and the outside corners of its joints: every
+// LED keeps the link nearest it and how far across the rope it lies, and that distance picks the
+// strand, its roundness and the light on the rope's round face from tables. The device twin,
+// lamian.h, draws the same frames with the same integer sums.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // 30 ticks a second

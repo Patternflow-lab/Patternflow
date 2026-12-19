@@ -11,16 +11,20 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the tables
-// across the rope and across a strand, the lamp's glow, and takes 64 KB from
+// across the rope and across a strand, the lamp's glow, and takes 72 KB from
 // the heap in one piece for the per-LED buffers a frame fills: the nearest
-// link's distance, its side, the link and the arc along the rope, and the
-// flour in the air. The statics come to about 16 KB. The rope moves at 30
-// ticks a second: a tick is 38 Verlet steps and 20 rounds of 39 length
-// constraints, each a table-free integer square root. A frame visits every
-// LED within reach of each link once and keeps the nearest, then shades the
-// panel with a few table reads and about a dozen multiplies an LED. The first
-// update() pulls the rope for up to 1800 ticks before the panel opens. No
-// libm call runs after setup().
+// link's distance, its side, the link and the arc along the rope, the glow
+// and the flour in the air. The statics come to about 30 KB. The rope moves
+// at 30 ticks a second: a tick is 38 Verlet steps and 20 rounds of 39 length
+// constraints without a square root, with a push against sharp folds every
+// other round, and a finished hank being carried off gets the same. A frame
+// visits the LEDs within reach of each link's own stretch once and keeps the
+// nearest, then shades the rope with a few table reads and under twenty
+// multiplies an LED. The wall and its steam come from a table of 65 glows
+// built each frame and a steam grid four LEDs apart, and only where no rope
+// covers them. Estimated on the board: 10.1 ms a frame at the opening knobs.
+// The first update() pulls the rope for up to 1800 ticks before the panel
+// opens. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
