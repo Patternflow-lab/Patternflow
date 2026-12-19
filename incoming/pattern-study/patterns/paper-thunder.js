@@ -12,7 +12,7 @@
 // @knobs Braid=-1..1, Strings=0..4, Wind=-1..1, Smoke=-1..1
 //
 // Knob 1: Braid. How the crackers are tied. At -1 a short string of fat crackers that go off one
-// by one with big flashes and tall puffs of smoke; in the middle the usual braid, about eight
+// by one with big flashes and tall puffs of smoke; in the middle the usual braid, about ten
 // cracks a second; at 1 a long braid of tiny crackers that runs up in a roar of small flashes.
 // Knob 2: Strings. How many strings hang from the beam: one at 0, three in the middle, five at 4.
 // Knob 3: Wind. At -1 still air: the smoke climbs straight and pools under the beam and the paper
@@ -20,17 +20,18 @@
 // down the street to the other; at 1 a gusty wind that swings the strings, streams the smoke
 // sideways and blows the paper along the street and up off it again.
 // Knob 4: Smoke. At -1 dry powder that leaves little smoke, so each flash stands on the dark; at 1
-// thick smoke that hangs for a minute and glows orange with every crack.
+// thick smoke that hangs for a minute, glows orange with every crack, and from 0.25 up drifts in
+// front of the strings until they show grey through it.
 //
 // The panel is a shuttered shop front with a beam along the top and the street at the bottom. A
-// warm lamp off to the left lights it faintly. The strings hang from hooks on the beam. A string
-// unrolls, hangs a while, and someone off the panel brings a glowing punk to its bottom end; the
-// fuse spits and the crackers go off from the bottom up, each one a flash that lights everything
-// near it, a puff of smoke and a handful of paper shreds. Now and then a cracker is thrown off
-// unburnt and lies in the street, and some of those go off there later. The smoke rises, drifts
-// with the wind and collects under the beam; the shreds tumble down, glinting as they turn
-// toward a flash, and bank up on the street, where gusts lift them again. The lighter comes in
-// bursts and lulls, and once in a while lights every waiting string at once.
+// shop window across the street lights it faintly, most in the middle. The strings hang from hooks
+// on the beam. A string unrolls, hangs a while, and someone off the panel brings a glowing punk to
+// its bottom end; the fuse spits and the crackers go off from the bottom up, each one a flash that
+// lights everything near it, a spray of sparks, a puff of smoke and a handful of paper shreds. Now
+// and then a cracker is thrown off unburnt and lies in the street, and some of those go off there
+// later. The smoke rises, drifts with the wind and collects under the beam; the shreds tumble down,
+// glinting as they turn toward a flash, and bank up on the street, where gusts lift them again. The
+// lighter comes in bursts and lulls, and once in a while lights every waiting string at once.
 //
 // The device twin, paper-thunder.h, draws the same frames: every number is an integer, the sine
 // is Bhaskara's in integers and the random generator is a xorshift seeded from two 32-bit draws.
@@ -79,6 +80,7 @@ const A_SWA = [0, 80, 300]; // how far a string's end swings, Q8 LEDs
 // Smoke
 const A_SK = [60, 400, 900]; // smoke a crack makes, of 256
 const A_SDC = [700, 80, 20]; // how fast it thins, of 65536 a tick
+const VEIL = 160; // how much of the smoke hangs in front of the strings at Smoke 1, of 256; none below 0.25
 
 const AMC = [255, 196, 140]; // the lamp's light, of 255 a channel
 const SKC = [70, 96, 170]; // the night sky's, from above
@@ -691,8 +693,27 @@ function put(s, x, y, r, g, b) {
   s.FB[o + 1] = (g * (AL[o + 1] + ((l * FLC[1]) >> 8))) >> 8;
   s.FB[o + 2] = (b * (AL[o + 2] + ((l * FLC[2]) >> 8))) >> 8;
 }
+// a sprite pixel greyed by the smoke in front of it, vl of 256
+function pv(s, vl, x, y, r, g, b) {
+  if (vl > 0) {
+    r += ((SMA[0] - r) * vl) >> 8;
+    g += ((SMA[1] - g) * vl) >> 8;
+    b += ((SMA[2] - b) * vl) >> 8;
+  }
+  put(s, x, y, r, g, b);
+}
+// how much smoke hangs in front of an LED on a string, of 256
+function veil(s, x, y, k) {
+  if (k <= 0) return 0;
+  let cx = x >> 1, cy = y >> 1;
+  cx = cx < 0 ? 0 : cx >= SW ? SW - 1 : cx;
+  cy = cy < 0 ? 0 : cy >= SH ? SH - 1 : cy;
+  let v = s.SM[cy * SW + cx] >> 4;
+  if (v > 4096) v = 4096;
+  return (OP[v] * k) >> 8;
+}
 // a cracker on the braid: rc LEDs across (signed), toward the viewer as dz is above 0 (Q14)
-function braided(s, cx, y, rc, thk, dz) {
+function braided(s, cx, y, rc, thk, dz, vl) {
   const side = rc < 0 ? -1 : 1, r = rc < 0 ? -rc : rc;
   const k8 = 196 + ((dz * 60) >> 14);
   if (r < 2) {
@@ -701,18 +722,18 @@ function braided(s, cx, y, rc, thk, dz) {
     for (let t = 0; t < thk; t++)
       for (let u = 0; u < thk; u++) {
         const edge = t === 0 || u === 0 || t === thk - 1 || u === thk - 1;
-        if (dz > 0 && (!edge || thk === 2 && t === 0 && u === 0)) put(s, x + side * u, y + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
-        else put(s, x + side * u, y + t, (190 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
+        if (dz > 0 && (!edge || thk === 2 && t === 0 && u === 0)) pv(s, vl, x + side * u, y + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
+        else pv(s, vl, x + side * u, y + t, (190 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
       }
     return;
   }
   for (let k = 0; k < r; k++) {
     const x = cx + side * (1 + k), yk = y + ((k * SLOPE) >> 8);
     for (let t = 0; t < thk; t++) {
-      if (k === r - 1 && dz > 0) put(s, x, yk + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
-      else if (t === 0) put(s, x, yk, (226 * k8) >> 8, (52 * k8) >> 8, (36 * k8) >> 8);
-      else if (t === thk - 1) put(s, x, yk + t, (120 * k8) >> 8, (16 * k8) >> 8, (14 * k8) >> 8);
-      else put(s, x, yk + t, (184 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
+      if (k === r - 1 && dz > 0) pv(s, vl, x, yk + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
+      else if (t === 0) pv(s, vl, x, yk, (226 * k8) >> 8, (52 * k8) >> 8, (36 * k8) >> 8);
+      else if (t === thk - 1) pv(s, vl, x, yk + t, (120 * k8) >> 8, (16 * k8) >> 8, (14 * k8) >> 8);
+      else pv(s, vl, x, yk + t, (184 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
     }
   }
 }
@@ -835,7 +856,8 @@ export function draw(display, params) {
       }
     }
   }
-  // the hooks and the strings, in front of the smoke
+  // the hooks and the strings, in front of most of the smoke
+  const vk = s.k4 > 64 ? tdiv((s.k4 - 64) * VEIL, 192) : 0;
   for (let j = 0; j < s.nh; j++) {
     const hx = s.HX[j];
     put(s, hx, EY, 150, 140, 120);
@@ -851,9 +873,9 @@ export function draw(display, params) {
     for (let pass = 0; pass < 2; pass++) {
       if (pass === 1)
         for (let y = EY + 2; y <= yb && y < vis; y++) {
-          const x = hx + swing(s, j, y);
-          put(s, x, y, 96, 40, 30);
-          if (thk > 2) put(s, x + 1, y, 70, 30, 24);
+          const x = hx + swing(s, j, y), vl = veil(s, x, y, vk);
+          pv(s, vl, x, y, 96, 40, 30);
+          if (thk > 2) pv(s, vl, x + 1, y, 70, 30, 24);
         }
       for (let i = 0; i < n; i++) {
         const y = crackY(s, j, i);
@@ -862,7 +884,8 @@ export function draw(display, params) {
         const az = crackAz(s, j, i), dz = SIN[az];
         if ((dz >= 0) !== (pass === 1)) continue;
         const rc = (len * SIN[(az + 256) & 1023]) >> 14;
-        braided(s, hx + swing(s, j, y), y, rc, thk, dz);
+        const x = hx + swing(s, j, y);
+        braided(s, x, y, rc, thk, dz, veil(s, x, y, vk));
       }
     }
   }

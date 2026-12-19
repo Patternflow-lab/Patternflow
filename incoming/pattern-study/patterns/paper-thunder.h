@@ -82,6 +82,7 @@ constexpr int32_t A_SWA[3] = {0, 80, 300};  // how far a string's end swings, Q8
 // Smoke
 constexpr int32_t A_SK[3] = {60, 400, 900};  // smoke a crack makes, of 256
 constexpr int32_t A_SDC[3] = {700, 80, 20};  // how fast it thins, of 65536 a tick
+constexpr int32_t VEIL = 160;  // how much of the smoke hangs in front of the strings at Smoke 1, of 256; none below 0.25
 
 constexpr int32_t AMC[3] = {255, 196, 140};  // the lamp's light, of 255 a channel
 constexpr int32_t SKC[3] = {70, 96, 170};    // the night sky's, from above
@@ -752,8 +753,27 @@ static inline void add(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b) {
   FB[o + 1] += g;
   FB[o + 2] += b;
 }
+// a sprite pixel greyed by the smoke in front of it, vl of 256
+static inline void pv(int32_t vl, int32_t x, int32_t y, int32_t r, int32_t g, int32_t b) {
+  if (vl > 0) {
+    r += ((SMA[0] - r) * vl) >> 8;
+    g += ((SMA[1] - g) * vl) >> 8;
+    b += ((SMA[2] - b) * vl) >> 8;
+  }
+  put(x, y, r, g, b);
+}
+// how much smoke hangs in front of an LED on a string, of 256
+static inline int32_t veil(int32_t x, int32_t y, int32_t k) {
+  if (k <= 0) return 0;
+  int32_t cx = x >> 1, cy = y >> 1;
+  cx = cx < 0 ? 0 : cx >= SW ? SW - 1 : cx;
+  cy = cy < 0 ? 0 : cy >= SH ? SH - 1 : cy;
+  int32_t v = SM[cy * SW + cx] >> 4;
+  if (v > 4096) v = 4096;
+  return (OP[v] * k) >> 8;
+}
 // a cracker on the braid: rc LEDs across (signed), toward the viewer as dz is above 0 (Q14)
-static void braided(int32_t cx, int32_t y, int32_t rc, int32_t thk, int32_t dz) {
+static void braided(int32_t cx, int32_t y, int32_t rc, int32_t thk, int32_t dz, int32_t vl) {
   const int32_t side = rc < 0 ? -1 : 1, r = rc < 0 ? -rc : rc;
   const int32_t k8 = 196 + ((dz * 60) >> 14);
   if (r < 2) {
@@ -763,9 +783,9 @@ static void braided(int32_t cx, int32_t y, int32_t rc, int32_t thk, int32_t dz) 
       for (int32_t u = 0; u < thk; u++) {
         const bool edge = t == 0 || u == 0 || t == thk - 1 || u == thk - 1;
         if (dz > 0 && (!edge || (thk == 2 && t == 0 && u == 0)))
-          put(x + side * u, y + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
+          pv(vl, x + side * u, y + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
         else
-          put(x + side * u, y + t, (190 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
+          pv(vl, x + side * u, y + t, (190 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
       }
     return;
   }
@@ -773,13 +793,13 @@ static void braided(int32_t cx, int32_t y, int32_t rc, int32_t thk, int32_t dz) 
     const int32_t x = cx + side * (1 + k), yk = y + ((k * SLOPE) >> 8);
     for (int32_t t = 0; t < thk; t++) {
       if (k == r - 1 && dz > 0)
-        put(x, yk + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
+        pv(vl, x, yk + t, (176 * k8) >> 8, (150 * k8) >> 8, (112 * k8) >> 8);
       else if (t == 0)
-        put(x, yk, (226 * k8) >> 8, (52 * k8) >> 8, (36 * k8) >> 8);
+        pv(vl, x, yk, (226 * k8) >> 8, (52 * k8) >> 8, (36 * k8) >> 8);
       else if (t == thk - 1)
-        put(x, yk + t, (120 * k8) >> 8, (16 * k8) >> 8, (14 * k8) >> 8);
+        pv(vl, x, yk + t, (120 * k8) >> 8, (16 * k8) >> 8, (14 * k8) >> 8);
       else
-        put(x, yk + t, (184 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
+        pv(vl, x, yk + t, (184 * k8) >> 8, (30 * k8) >> 8, (24 * k8) >> 8);
     }
   }
 }
@@ -921,7 +941,8 @@ void draw() {
       }
     }
   }
-  // the hooks and the strings, in front of the smoke
+  // the hooks and the strings, in front of most of the smoke
+  const int32_t vk = k4 > 64 ? (k4 - 64) * VEIL / 192 : 0;
   for (int32_t j = 0; j < nh; j++) {
     const int32_t hx = HX[j];
     put(hx, EY, 150, 140, 120);
@@ -937,9 +958,9 @@ void draw() {
     for (int32_t pass = 0; pass < 2; pass++) {
       if (pass == 1)
         for (int32_t y = EY + 2; y <= yb && y < vis; y++) {
-          const int32_t x = hx + swing(j, y);
-          put(x, y, 96, 40, 30);
-          if (thk > 2) put(x + 1, y, 70, 30, 24);
+          const int32_t x = hx + swing(j, y), vl = veil(x, y, vk);
+          pv(vl, x, y, 96, 40, 30);
+          if (thk > 2) pv(vl, x + 1, y, 70, 30, 24);
         }
       for (int32_t i = 0; i < n; i++) {
         const int32_t y = crackY(j, i);
@@ -948,7 +969,8 @@ void draw() {
         const int32_t az = crackAz(j, i), dz = SIN[az];
         if ((dz >= 0) != (pass == 1)) continue;
         const int32_t rc = (len * SIN[(az + 256) & 1023]) >> 14;
-        braided(hx + swing(j, y), y, rc, thk, dz);
+        const int32_t x = hx + swing(j, y);
+        braided(x, y, rc, thk, dz, veil(x, y, vk));
       }
     }
   }
