@@ -62,6 +62,7 @@ static const int32_t FLW[3] = {246, 242, 232};  // flour
 // gluten at -1, 0 and 1
 static const int32_t T_REST[3] = {1920, 1700, 1440};  // each link at full stretch, Q8
 static const int32_t T_STIFF[3] = {150, 205, 256};    // how much of a link's error a round takes back, of 256
+static const int32_t T_BEND[3] = {96, 160, 224};     // how hard a fold sharper than about 74 degrees is pushed open, of 256
 static const int32_t T_DAMP[3] = {247, 250, 253};     // how much of its speed a point keeps a tick, of 256
 static const int32_t T_BOB[3] = {1300, 1800, 2300};   // the swing's height, Q8
 static const int32_t T_BOBP[3] = {46, 39, 32};        // and its length, ticks
@@ -117,7 +118,7 @@ static int32_t tw = 256, roll = 0;  // how much the twist draws the rope in, and
 static int32_t STM[17 * 33], STR[17];  // the steam on a grid four LEDs apart, and one row of it
 static int32_t RP[16];  // each rope's look for the frame
 struct Geo {
-  int32_t rest, stiff, damp, bobA, bobp, fla, bfl, rw, gap;
+  int32_t rest, stiff, bend, damp, bobA, bobp, fla, bfl, rw, gap;
 };
 static Geo G;
 
@@ -329,7 +330,13 @@ static void script() {
     bx += ((tx + sp - bx) * e) >> 10;
     if (!hold) bob = (bob + 4096 / G.bobp) & 4095;
     int32_t amp = G.bobA;
-    if (slap && pt > 50 && pt < 50 + G.bobp) amp = amp * 3;
+    if (slap && pt > 50 && pt < 50 + 2 * G.bobp) {
+      // a slap: the swing swells over two beats to three times as deep, but no deeper than lets the hands
+      // drop at six tenths of the rope's fall, and back
+      const int32_t cap = (G.bobp * G.bobp * 17) >> 3;
+      const int32_t top = amp * 3 < cap ? amp * 3 : cap > amp ? cap : amp;
+      amp += ((top - amp) * SIN[(pt - 50) * 2048 / (2 * G.bobp)]) >> 14;
+    }
     const int32_t yb = hy + ((SIN[bob] * amp) >> 14);
     const int32_t tlt = tl * 128 * (pt < 30 ? pt : 30) / 30;
     ay = yb + tlt;
@@ -340,7 +347,7 @@ static void script() {
     bx += fl >> 3;
     rest += ((((G.rest * lf) >> 8) - rest) * 7) >> 8;
     // the cook folds once the loop comes down near the board, unless this swing is a slap
-    if (pt > 40 && !(slap && pt < 60 + G.bobp)) {
+    if (pt > 40 && !(slap && pt < 50 + 2 * G.bobp)) {
       int32_t lo = 0;
       for (int32_t i = 1; i < M - 1; i++)
         if (PY[i] > lo) lo = PY[i];
@@ -410,9 +417,30 @@ static void phys(int32_t o, int32_t rst, int32_t pax, int32_t pay, int32_t pbx, 
   PX[e] = OX[e] = pbx;
   PY[e] = OY[e] = pby;
   // each link pulled back toward its length, without a square root
-  const int32_t r6 = rst >> 2, r2 = r6 * r6;
+  const int32_t r6 = rst >> 2, r2 = r6 * r6, q6 = (rst * 410) >> 10, q2 = q6 * q6;
   for (int32_t it = 0; it < 20; it++) {
-    for (int32_t i = o; i < e; i++) {
+    if (it & 1) {
+      // dough will not fold sharp: two links apart, points closer than 1.6 links are pushed apart, so a
+      // pushed rope bows into a curve instead of a zigzag, and nothing shortens a link to do it
+      for (int32_t i = o; i < e - 1; i++) {
+        const int32_t dx = PX[i + 2] - PX[i], dy = PY[i + 2] - PY[i];
+        const int32_t ex = dx >> 2, ey = dy >> 2, dd = ex * ex + ey * ey;
+        if (dd >= q2) continue;
+        const int32_t c = ((128 - q2 * 256 / (dd + q2)) * G.bend) >> 8;
+        const int32_t ccx = (dx * c) >> 8, ccy = (dy * c) >> 8;
+        if (i > o) {
+          PX[i] += ccx;
+          PY[i] += ccy;
+        }
+        if (i + 2 < e) {
+          PX[i + 2] -= ccx;
+          PY[i + 2] -= ccy;
+        }
+      }
+    }
+    // every other round from the other end, so the stretch does not gather at one hand
+    for (int32_t j = o; j < e; j++) {
+      const int32_t i = (it & 1) ? e - 1 - (j - o) : j;
       const int32_t dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
       const int32_t ex = dx >> 2, ey = dy >> 2;
       const int32_t c = ((128 - r2 * 256 / (ex * ex + ey * ey + r2)) * G.stiff) >> 8;  // Q8 of the link to take back
@@ -516,6 +544,7 @@ static void tick() {
 static void geo() {
   G.rest = at3(T_REST, k1);
   G.stiff = at3(T_STIFF, k1);
+  G.bend = at3(T_BEND, k1);
   G.damp = at3(T_DAMP, k1);
   G.bobA = at3(T_BOB, k1);
   G.bobp = at3(T_BOBP, k1);

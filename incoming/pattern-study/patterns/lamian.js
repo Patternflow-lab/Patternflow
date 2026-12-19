@@ -146,6 +146,7 @@ const FLW = [246, 242, 232]; // flour
 // gluten at -1, 0 and 1
 const T_REST = [1920, 1700, 1440]; // each link at full stretch, Q8
 const T_STIFF = [150, 205, 256]; // how much of a link's error a round takes back, of 256
+const T_BEND = [96, 160, 224]; // how hard a fold sharper than about 74 degrees is pushed open, of 256: dough's stiffness against bending
 const T_DAMP = [247, 250, 253]; // how much of its speed a point keeps a tick, of 256
 const T_BOB = [1300, 1800, 2300]; // the swing's height, Q8
 const T_BOBP = [46, 39, 32]; // and its length, ticks
@@ -280,7 +281,13 @@ function script(s) {
     s.bx += ((tx + sp - s.bx) * e) >> 10;
     if (!hold) s.bob = (s.bob + tdiv(4096, G.bobp)) & 4095;
     let amp = G.bobA;
-    if (s.slap && s.pt > 50 && s.pt < 50 + G.bobp) amp = amp * 3;
+    if (s.slap && s.pt > 50 && s.pt < 50 + 2 * G.bobp) {
+      // a slap: the swing swells over two beats to three times as deep, but no deeper than lets the hands
+      // drop at six tenths of the rope's fall, and back
+      const cap = (G.bobp * G.bobp * 17) >> 3;
+      const top = amp * 3 < cap ? amp * 3 : cap > amp ? cap : amp;
+      amp += ((top - amp) * SIN[tdiv((s.pt - 50) * 2048, 2 * G.bobp)]) >> 14;
+    }
     const yb = s.hy + ((SIN[s.bob] * amp) >> 14);
     const tl = tdiv(s.tl * 128 * (s.pt < 30 ? s.pt : 30), 30);
     s.ay = yb + tl;
@@ -291,7 +298,7 @@ function script(s) {
     s.bx += fl >> 3;
     s.rest += ((((G.rest * s.lf) >> 8) - s.rest) * 7) >> 8;
     // the cook folds once the loop comes down near the board, unless this swing is a slap
-    if (s.pt > 40 && !(s.slap && s.pt < 60 + G.bobp)) {
+    if (s.pt > 40 && !(s.slap && s.pt < 50 + 2 * G.bobp)) {
       let lo = 0;
       for (let i = 1; i < M - 1; i++) if (s.PY[i] > lo) lo = s.PY[i];
       if (lo > BY * 256 - G.rw - G.gap) s.dur = s.pt;
@@ -400,9 +407,30 @@ function phys(s, o, rest, ax, ay, bx, by, rw) {
   PY[e] = OY[e] = by;
   // each link pulled back toward its length, without a square root: half of
   // 1 - rest^2 / (d^2 + rest^2), taken in Q6 so the squares stay small, is close to (d - rest) / 2d
-  const r6 = rest >> 2, r2 = r6 * r6;
+  const r6 = rest >> 2, r2 = r6 * r6, q6 = (rest * 410) >> 10, q2 = q6 * q6;
   for (let it = 0; it < 20; it++) {
-    for (let i = o; i < e; i++) {
+    if (it & 1) {
+      // dough will not fold sharp: two links apart, points closer than 1.6 links are pushed apart, so a
+      // pushed rope bows into a curve instead of a zigzag, and nothing shortens a link to do it
+      for (let i = o; i < e - 1; i++) {
+        const dx = PX[i + 2] - PX[i], dy = PY[i + 2] - PY[i];
+        const ex = dx >> 2, ey = dy >> 2, dd = ex * ex + ey * ey;
+        if (dd >= q2) continue;
+        const c = ((128 - tdiv(q2 * 256, dd + q2)) * G.bend) >> 8;
+        const cx = (dx * c) >> 8, cy = (dy * c) >> 8;
+        if (i > o) {
+          PX[i] += cx;
+          PY[i] += cy;
+        }
+        if (i + 2 < e) {
+          PX[i + 2] -= cx;
+          PY[i + 2] -= cy;
+        }
+      }
+    }
+    // every other round from the other end, so the stretch does not gather at one hand
+    for (let j = o; j < e; j++) {
+      const i = it & 1 ? e - 1 - (j - o) : j;
       const dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i];
       const ex = dx >> 2, ey = dy >> 2;
       const c = ((128 - tdiv(r2 * 256, ex * ex + ey * ey + r2)) * G.stiff) >> 8; // Q8 of the link to take back
@@ -509,6 +537,7 @@ function geo(s) {
   return {
     rest: at3(T_REST, k1),
     stiff: at3(T_STIFF, k1),
+    bend: at3(T_BEND, k1),
     damp: at3(T_DAMP, k1),
     bobA: at3(T_BOB, k1),
     bobp: at3(T_BOBP, k1),
