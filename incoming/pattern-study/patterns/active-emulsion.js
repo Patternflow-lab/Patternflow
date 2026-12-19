@@ -606,13 +606,13 @@ function profiles(v) {
     let db = 0, dw = 0;
     {
       const e = q - 300;
-      const w = e < 0 ? 150 : 260, ae = e < 0 ? -e : e;
+      const w = e < 0 ? 150 : 440, ae = e < 0 ? -e : e;
       if (ae < w) {
         const k = ((w - ae) * (w - ae) * 256) / (w * w) | 0;
         db = (k * 240) >> 8;
         dw = (k * 60) >> 8;
       }
-      if (q >= 256) db += 24;
+      if (q >= 256) db += 32;
     }
     // phase contrast: a grey ground, a darker drop, a bright halo just outside
     let pb = 0, pw = 0, pg = 256;

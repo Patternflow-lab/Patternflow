@@ -624,13 +624,13 @@ static void profiles(int32_t v) {
     int32_t db = 0, dw = 0;
     {
       const int32_t e = q - 300;
-      const int32_t w = e < 0 ? 150 : 260, ae = e < 0 ? -e : e;
+      const int32_t w = e < 0 ? 150 : 440, ae = e < 0 ? -e : e;
       if (ae < w) {
         const int32_t k = ((w - ae) * (w - ae) * 256) / (w * w);
         db = (k * 240) >> 8;
         dw = (k * 60) >> 8;
       }
-      if (q >= 256) db += 24;
+      if (q >= 256) db += 32;
     }
     int32_t pb = 0, pw = 0, pg = 256;
     if (q >= 256) {
