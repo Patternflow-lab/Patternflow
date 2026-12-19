@@ -16,7 +16,7 @@
 // Knob 3: Beacons. Lights of the carts' own. At -1 no cart carries a light and only the hanging bulbs light the floor; in the middle a third of the carts carry a coloured bulb that the others see and steer by; at 1 every cart carries one and the hanging bulbs are switched off, so the carts steer only by each other.
 // Knob 4: Drop. How far the bulbs hang down from the ceiling. At -1 they hang high and light broad, soft pools that reach across the floor; at 1 they hang low over the tiles and throw small, hard, bright pools with dark floor between, and on their longer cords they swing slower. Each bulb hangs a little higher or lower than that, and its trolley winds the cord as it rolls.
 //
-// The floor is seen from straight above: square tiles in a dim blue room, three bare bulbs hanging on
+// The floor is seen from straight above: square tiles in a dim blue room, four bare bulbs hanging on
 // cords, each lighting a warm pool under it. A cart is a little shell on two wheels with a light-eye
 // at each front corner. Each eye's reading drives a wheel. Wired straight, the left eye drives the
 // left wheel; wired crossed, the right. Excited, more light means a faster wheel; inhibited, slower.
@@ -26,7 +26,8 @@
 // has its own place on that line, and its shell is coloured by it: blue shy, rose fond, green curious,
 // amber fierce. Its eyes glow with what they see. A cart that bumps a wall or another cart backs off
 // and turns. Carts carrying a bulb light the floor round them in their colour, and every other cart
-// sees that light as it sees the hanging bulbs.
+// sees that light as it sees the hanging bulbs. A cart that runs into a wall backs off turning toward
+// the middle of the room.
 //
 // The bulbs hang from trolleys on the ceiling. Every few seconds a trolley rolls its bulb to a new
 // place, the bulb swinging as it starts and stops, and the crowd breaks up and forms again round it:
@@ -35,13 +36,14 @@
 // every few minutes a fuse goes and the room is dark for some seconds but for the carts' own lights.
 //
 // The device twin, crossed-wires.h, draws the same frames: every number is an integer, the sine is a
-// table from Bhaskara's approximation, the light falloff is a table built with an exact integer square
-// root, and the random generator is a xorshift seeded from two 32-bit draws.
+// table from Bhaskara's approximation, the light tables are built with an exact integer square root,
+// the bulbs' light is reckoned on a grid of every other LED and shared out between, and the random
+// generator is a xorshift seeded from two 32-bit draws.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const NC = 24; // cart slots
-const NL = 3; // hanging bulbs
+const NL = 4; // hanging bulbs
 const COUNTS = [3, 6, 10, 16, 24];
 const TN = 4096; // light table entries, by squared distance in quarter px²
 const BR = 15; // a beacon's pool reaches this far, px
@@ -138,7 +140,8 @@ const RS = new Int32Array(TN);
   for (let i = 0; i <= 576; i++) HALO[i] = Math.floor((255 * 24) / (24 + i));
 }
 
-// a hanging bulb's light by squared distance, for the drop the knob gives: Lambert's falloff
+// a hanging bulb's light by squared distance, for the drop the knob gives: Lambert's falloff, squared
+// so that the pools keep dark floor between them
 function lampTable(s, k4) {
   const LT = s.LTB;
   const h = at3([34, 18, 8], k4);
@@ -146,7 +149,7 @@ function lampTable(s, k4) {
   for (let i = 0; i < TN; i++) {
     const d2 = i * 4 + 2;
     const r = Math.floor((h * h * 4096) / (d2 + h * h));
-    const q = (r * isqrt(r << 12)) >> 12;
+    const q = (r * r) >> 12;
     LT[i] = (q * pk) >> 12;
   }
   s.ltFor = k4;
@@ -418,8 +421,11 @@ function tick(s) {
     s.X[i] = x;
     s.Y[i] = y;
     if (hit && s.BK[i] === 0) {
+      // a wall: back off, turning toward the middle of the room
       s.BK[i] = 14 + rndi(s, 16);
-      s.BT[i] = (rndi(s, 2) ? 1 : -1) * (500 + rndi(s, 700));
+      const tx = (32 << 8) - x, ty = (64 << 8) - y;
+      const side = tdiv(-sinQ(s.A[i]) * tx + cosQ(s.A[i]) * ty, 16384);
+      s.BT[i] = (side >= 0 ? 1 : -1) * (500 + rndi(s, 700));
     }
   }
   // carts press each other apart, and a cart pushed from the front backs off
@@ -485,8 +491,10 @@ export function update(dt, input, params) {
 
 // the frame
 const FR = new Int32Array(W * H), FG = new Int32Array(W * H), FB = new Int32Array(W * H);
-const DXL = new Int32Array(NL * W); // each lit bulb's squared distance by column
-const DYL = new Int32Array(NL), LBP = new Int32Array(NL), LBS = new Int32Array(NL);
+const GW = 33, GH = 65; // the light's grid: every other LED, and one past the last
+const EG = new Int32Array(GW * GH);
+const DXG = new Int32Array(NL * GW); // each lit bulb's squared distance by grid column
+const YQ = new Int32Array(NL), DYL = new Int32Array(NL), LBP = new Int32Array(NL), LBS = new Int32Array(NL);
 const TC = new Int32Array(NC); // each cart's nature this frame
 const CR = new Int32Array(NC), CG = new Int32Array(NC), CB = new Int32Array(NC); // the light where it stands
 const AMB = [34, 40, 58];
@@ -518,45 +526,43 @@ function splat(x, y, c, cr, cg, cb) {
 export function draw(display, params) {
   const s = params.st;
   const LT = s.LTB;
-  // the floor under the room's own dim light and the hanging bulbs' warm pools, in one pass
+  // the hanging bulbs' warm light, on a grid of every other LED
   let nl = 0;
   for (let l = 0; l < NL; l++) {
     const p = s.LE[l];
     if (p === 0) continue;
     const bx = s.LX[l] + s.SX[l], sc = s.SS[l];
-    for (let x = 0; x < W; x++) {
-      const q = ((((x << 8) + 128 - bx) >> 4) * sc) >> 8;
-      DXL[nl * W + x] = q * q;
+    for (let g = 0; g < GW; g++) {
+      const q = ((((g << 9) + 128 - bx) >> 4) * sc) >> 8;
+      DXG[nl * GW + g] = q * q;
     }
     LBP[nl] = p;
     LBS[nl] = sc;
     DYL[nl] = s.LY[l] + s.SY[l];
     nl++;
   }
+  for (let gy = 0; gy < GH; gy++) {
+    for (let k = 0; k < nl; k++) {
+      const q = ((((gy << 9) + 128 - DYL[k]) >> 4) * LBS[k]) >> 8;
+      YQ[k] = q * q;
+    }
+    for (let gx = 0; gx < GW; gx++) {
+      let e = 0;
+      for (let k = 0; k < nl; k++) {
+        let i = (DXG[k * GW + gx] + YQ[k]) >> 10;
+        if (i >= TN) i = TN - 1;
+        e += LT[i] * LBP[k];
+      }
+      EG[gy * GW + gx] = e >> 8;
+    }
+  }
+  // the floor under the room's own dim light and that light, between the grid's points
   for (let y = 0; y < H; y++) {
-    const q0 = nl > 0 ? ((((y << 8) + 128 - DYL[0]) >> 4) * LBS[0]) >> 8 : 0;
-    const q1 = nl > 1 ? ((((y << 8) + 128 - DYL[1]) >> 4) * LBS[1]) >> 8 : 0;
-    const q2 = nl > 2 ? ((((y << 8) + 128 - DYL[2]) >> 4) * LBS[2]) >> 8 : 0;
-    const y0 = q0 * q0, y1 = q1 * q1, y2 = q2 * q2;
+    const r0 = (y >> 1) * GW, r1 = (y & 1) ? r0 + GW : r0;
     const o0 = y * W;
     for (let x = 0; x < W; x++) {
-      let e = 0;
-      if (nl > 0) {
-        let i = (DXL[x] + y0) >> 10;
-        if (i >= TN) i = TN - 1;
-        e += LT[i] * LBP[0];
-        if (nl > 1) {
-          i = (DXL[W + x] + y1) >> 10;
-          if (i >= TN) i = TN - 1;
-          e += LT[i] * LBP[1];
-          if (nl > 2) {
-            i = (DXL[2 * W + x] + y2) >> 10;
-            if (i >= TN) i = TN - 1;
-            e += LT[i] * LBP[2];
-          }
-        }
-        e >>= 8;
-      }
+      const g0 = r0 + (x >> 1), g1 = r1 + (x >> 1);
+      const e = (x & 1) ? (EG[g0] + EG[g0 + 1] + EG[g1] + EG[g1 + 1]) >> 2 : (EG[g0] + EG[g1]) >> 1;
       const o = o0 + x;
       const a = ALB[o], ea = (e * a) >> 8;
       FR[o] = AR[a] + ((ea * WARM[0]) >> 8);

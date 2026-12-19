@@ -12,13 +12,13 @@
 // Cost. Everything is integer. setup() builds a sine of 4096 steps, the
 // tiled floor, the beacons' light by distance and one over the distance, and
 // takes 128 KB from the heap there: the frame's three colour sums, the floor
-// and four tables. Turning Drop rebuilds the hanging bulbs' table with an
-// integer square root, 4096 entries. A tick reads two eyes on each of up to 24
-// carts against three bulbs and every beacon, steers and moves the carts and
-// presses every pair that touches. A frame lights every LED once, with all the
-// lit bulbs and the floor's own tone, then adds each beacon's pool, paints
-// each cart's 13 by 13 box and each bulb's glare. No libm call runs after
-// setup().
+// and four tables. Turning Drop rebuilds the hanging bulbs' table, 4096
+// entries. A tick reads two eyes on each of up to 24 carts against four bulbs
+// and every beacon, steers and moves the carts and presses every pair that
+// touches. A frame reckons the bulbs' light on a grid of every other LED, 33
+// by 65 points, lights every LED once from it and the floor's own tone, then
+// adds each beacon's pool, paints each cart and its shadow over the box that
+// holds it and each bulb's glare. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128;
 constexpr int32_t TICK = 16667;
 constexpr int32_t NC = 24;
-constexpr int32_t NL = 3;
+constexpr int32_t NL = 4;
 constexpr int32_t COUNTS[5] = {3, 6, 10, 16, 24};
 constexpr int32_t TN = 4096;
 constexpr int32_t BR = 15;
@@ -61,8 +61,10 @@ constexpr int32_t WARM[3] = {255, 194, 126};
 
 static int16_t SN[4097];
 static int32_t HALO[577];
-static int32_t DXL[NL * W];
-static int32_t DYL[NL], LBP[NL], LBS[NL];
+constexpr int32_t GW = 33, GH = 65;  // the light's grid: every other LED, and one past the last
+static int32_t EG[GW * GH];
+static int32_t DXG[NL * GW];
+static int32_t YQ[NL], DYL[NL], LBP[NL], LBS[NL];
 static int32_t TC[NC], CR[NC], CG[NC], CB[NC];
 static int32_t AR[256], AG[256], AB[256];
 static int32_t* FR = nullptr;   // W * H
@@ -187,14 +189,15 @@ static void tables() {
   for (int32_t i = 0; i < TN; i++) RS[i] = (uint16_t)(16777216 / isqrt((uint32_t)((i * 4 + 2) << 16)));
 }
 
-// a hanging bulb's light by squared distance, for the drop the knob gives: Lambert's falloff
+// a hanging bulb's light by squared distance, for the drop the knob gives: Lambert's falloff, squared
+// so that the pools keep dark floor between them
 static void lampTable(int32_t kk) {
   const int32_t h = at3(A_H, kk);
   const int32_t pk = at3(A_PK, kk);
   for (int32_t i = 0; i < TN; i++) {
     const int32_t d2 = i * 4 + 2;
     const int32_t r = (h * h * 4096) / (d2 + h * h);
-    const int32_t q = (r * isqrt((uint32_t)(r << 12))) >> 12;
+    const int32_t q = (r * r) >> 12;
     LTB[i] = (int16_t)((q * pk) >> 12);
   }
   ltFor = kk;
@@ -470,7 +473,13 @@ static void tick() {
     }
     X[i] = x;
     Y[i] = y;
-    if (hit && BK[i] == 0) backOff(i, 14, 16, 500, 700);
+    if (hit && BK[i] == 0) {
+      // a wall: back off, turning toward the middle of the room
+      BK[i] = 14 + rndi(16);
+      const int32_t tx = (32 << 8) - x, ty = (64 << 8) - y;
+      const int32_t side = (-sinQ(A[i]) * tx + cosQ(A[i]) * ty) / 16384;
+      BTN[i] = (side >= 0 ? 1 : -1) * (500 + rndi(700));
+    }
   }
   // carts press each other apart, and a cart pushed from the front backs off
   for (int32_t i = 0; i < n; i++)
@@ -554,45 +563,43 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the floor under the room's own dim light and the hanging bulbs' warm pools, in one pass
+  // the hanging bulbs' warm light, on a grid of every other LED
   int32_t nl = 0;
   for (int32_t l = 0; l < NL; l++) {
     const int32_t p = LE[l];
     if (p == 0) continue;
     const int32_t bx = LX[l] + SX[l], sc = SS[l];
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t q = ((((x << 8) + 128 - bx) >> 4) * sc) >> 8;
-      DXL[nl * W + x] = q * q;
+    for (int32_t g = 0; g < GW; g++) {
+      const int32_t q = ((((g << 9) + 128 - bx) >> 4) * sc) >> 8;
+      DXG[nl * GW + g] = q * q;
     }
     LBP[nl] = p;
     LBS[nl] = sc;
     DYL[nl] = LY[l] + SY[l];
     nl++;
   }
+  for (int32_t gy = 0; gy < GH; gy++) {
+    for (int32_t k = 0; k < nl; k++) {
+      const int32_t q = ((((gy << 9) + 128 - DYL[k]) >> 4) * LBS[k]) >> 8;
+      YQ[k] = q * q;
+    }
+    for (int32_t gx = 0; gx < GW; gx++) {
+      int32_t e = 0;
+      for (int32_t k = 0; k < nl; k++) {
+        int32_t i = (DXG[k * GW + gx] + YQ[k]) >> 10;
+        if (i >= TN) i = TN - 1;
+        e += LTB[i] * LBP[k];
+      }
+      EG[gy * GW + gx] = e >> 8;
+    }
+  }
+  // the floor under the room's own dim light and that light, between the grid's points
   for (int32_t y = 0; y < H; y++) {
-    const int32_t q0 = nl > 0 ? ((((y << 8) + 128 - DYL[0]) >> 4) * LBS[0]) >> 8 : 0;
-    const int32_t q1 = nl > 1 ? ((((y << 8) + 128 - DYL[1]) >> 4) * LBS[1]) >> 8 : 0;
-    const int32_t q2 = nl > 2 ? ((((y << 8) + 128 - DYL[2]) >> 4) * LBS[2]) >> 8 : 0;
-    const int32_t y0 = q0 * q0, y1 = q1 * q1, y2 = q2 * q2;
+    const int32_t r0 = (y >> 1) * GW, r1 = (y & 1) ? r0 + GW : r0;
     const int32_t o0 = y * W;
     for (int32_t x = 0; x < W; x++) {
-      int32_t e = 0;
-      if (nl > 0) {
-        int32_t i = (DXL[x] + y0) >> 10;
-        if (i >= TN) i = TN - 1;
-        e += LTB[i] * LBP[0];
-        if (nl > 1) {
-          i = (DXL[W + x] + y1) >> 10;
-          if (i >= TN) i = TN - 1;
-          e += LTB[i] * LBP[1];
-          if (nl > 2) {
-            i = (DXL[2 * W + x] + y2) >> 10;
-            if (i >= TN) i = TN - 1;
-            e += LTB[i] * LBP[2];
-          }
-        }
-        e >>= 8;
-      }
+      const int32_t g0 = r0 + (x >> 1), g1 = r1 + (x >> 1);
+      const int32_t e = (x & 1) ? (EG[g0] + EG[g0 + 1] + EG[g1] + EG[g1 + 1]) >> 2 : (EG[g0] + EG[g1]) >> 1;
       const int32_t o = o0 + x;
       const int32_t a = ALB[o], ea = (e * a) >> 8;
       FR[o] = AR[a] + ((ea * WARM[0]) >> 8);
