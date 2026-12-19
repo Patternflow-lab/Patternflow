@@ -54,7 +54,7 @@ const abs = (v) => (v < 0 ? -v : v);
 const at3 = (T, v) => (v < 0 ? T[0] + tdiv((T[1] - T[0]) * (v + 256), 256) : T[1] + tdiv((T[2] - T[1]) * v, 256));
 
 // Hour
-const A_AMR = [150, 52, 7], A_AMG = [132, 62, 9], A_AMB = [150, 108, 22]; // the light on the slope, of 256
+const A_AMR = [150, 84, 7], A_AMG = [132, 96, 9], A_AMB = [150, 156, 22]; // the light on the slope, of 256
 const A_STR = [70, 16, 3], A_STG = [80, 24, 5], A_STB = [160, 72, 18]; // the sky at the top
 const A_SHR = [255, 104, 18], A_SHG = [150, 72, 22], A_SHB = [90, 124, 50]; // and over the ridge
 const A_BOD = [256, 90, 20]; // how much of a car's paint shows
@@ -284,7 +284,7 @@ function scene(s, L) {
   // the asphalt, a dashed middle line, the parapets and the posts
   for (let i = 0; i < n; i++) {
     const px = s.PX[i], py = s.PY[i], nx = -s.UY[i], ny = s.UX[i];
-    for (let o = -384; o <= 384; o += 128) paint(s, (px + ((nx * o) >> 8) + 128) >> 8, (py + ((ny * o) >> 8) + 128) >> 8, 96, 94, 92, 1);
+    for (let o = -384; o <= 384; o += 128) paint(s, (px + ((nx * o) >> 8) + 128) >> 8, (py + ((ny * o) >> 8) + 128) >> 8, 120, 118, 114, 1);
   }
   for (let i = 0; i < n; i++) {
     const px = s.PX[i], py = s.PY[i];

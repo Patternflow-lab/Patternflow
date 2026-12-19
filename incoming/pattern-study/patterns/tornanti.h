@@ -53,7 +53,7 @@ constexpr int32_t YBOT = 124;     // the row it comes in at, from the valley
 constexpr uint32_t DPW = 1476935u;  // the traffic's swell: a turn in 97 seconds
 
 // Hour
-static const int32_t A_AMR[3] = {150, 52, 7}, A_AMG[3] = {132, 62, 9}, A_AMB[3] = {150, 108, 22};  // the light on the slope
+static const int32_t A_AMR[3] = {150, 84, 7}, A_AMG[3] = {132, 96, 9}, A_AMB[3] = {150, 156, 22};  // the light on the slope
 static const int32_t A_STR[3] = {70, 16, 3}, A_STG[3] = {80, 24, 5}, A_STB[3] = {160, 72, 18};    // the sky at the top
 static const int32_t A_SHR[3] = {255, 104, 18}, A_SHG[3] = {150, 72, 22}, A_SHB[3] = {90, 124, 50};  // and over the ridge
 static const int32_t A_BOD[3] = {256, 90, 20};  // how much of a car's paint shows
@@ -325,7 +325,7 @@ static void scene(int32_t L) {
   for (int32_t i = 0; i < n; i++) {
     const int32_t px = PX[i], py = PY[i], nx = -UY[i], ny = UX[i];
     for (int32_t o = -384; o <= 384; o += 128)
-      paint((px + ((nx * o) >> 8) + 128) >> 8, (py + ((ny * o) >> 8) + 128) >> 8, 96, 94, 92, 1);
+      paint((px + ((nx * o) >> 8) + 128) >> 8, (py + ((ny * o) >> 8) + 128) >> 8, 120, 118, 114, 1);
   }
   for (int32_t i = 0; i < n; i++) {
     const int32_t px = PX[i], py = PY[i];
