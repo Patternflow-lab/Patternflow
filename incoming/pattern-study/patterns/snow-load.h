@@ -100,7 +100,7 @@ static uint8_t* CS;
 static int32_t *FX, *FY, *FV, *FP;
 static uint8_t* FZ;
 static int32_t *M, *M2;
-static uint8_t MR[GH];
+static uint32_t MR[GH];
 static uint8_t* FB;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -297,6 +297,7 @@ static void addMist(int32_t x, int32_t y, int32_t v) {
   const int32_t i = (y >> 1) * GW + (x >> 1);
   const int32_t m = M[i] + v;
   M[i] = m > 60000 ? 60000 : m;
+  MR[y >> 1] |= 1u << (x >> 1);
 }
 
 static void spawn(int32_t x, int32_t y, int32_t u, int32_t v, int32_t m, int32_t t, int32_t b) {
@@ -493,32 +494,49 @@ static void tick() {
   if ((tk & 7u) == 0)
     for (int32_t x = 0; x < W; x++) G[x] -= (G[x] >> 9) + (G[x] > 0 ? 1 : 0);
   // the powder in the air sinks, drifts with the wind, spreads and thins
+  // (a row's bits in MR cover every cell of it that holds any, so clear rows are passed over)
   for (int32_t y = GH - 1; y >= 0; y--) {
+    if (MR[y] == 0) continue;
     for (int32_t x = 0; x < GW; x++) {
       const int32_t i = y * GW + x;
       const int32_t m = M[i];
       if (m == 0) continue;
       const int32_t dn = m >> 6;
       M[i] = m - dn;
-      if (y < GH - 1) M[i + GW] += dn;
+      if (y < GH - 1 && dn > 0) {
+        M[i + GW] += dn;
+        MR[y + 1] |= 1u << x;
+      }
     }
   }
   const int32_t aw = iabs(wx);
   if (aw > 0) {
     if (wx > 0) {
-      for (int32_t y = 0; y < GH; y++)
+      for (int32_t y = 0; y < GH; y++) {
+        if (MR[y] == 0) continue;
         for (int32_t x = GW - 1; x >= 0; x--) {
           const int32_t i = y * GW + x, mv = (M[i] * aw) >> 8;
+          if (mv == 0) continue;
           M[i] -= mv;
-          if (x < GW - 1) M[i + 1] += mv;
+          if (x < GW - 1) {
+            M[i + 1] += mv;
+            MR[y] |= 1u << (x + 1);
+          }
         }
+      }
     } else {
-      for (int32_t y = 0; y < GH; y++)
+      for (int32_t y = 0; y < GH; y++) {
+        if (MR[y] == 0) continue;
         for (int32_t x = 0; x < GW; x++) {
           const int32_t i = y * GW + x, mv = (M[i] * aw) >> 8;
+          if (mv == 0) continue;
           M[i] -= mv;
-          if (x > 0) M[i - 1] += mv;
+          if (x > 0) {
+            M[i - 1] += mv;
+            MR[y] |= 1u << (x - 1);
+          }
         }
+      }
     }
   }
   if ((tk & 7u) == 0) {
@@ -529,19 +547,31 @@ static void tick() {
         const int32_t u = y > 0 ? M[i - GW] : M[i], d = y < GH - 1 ? M[i + GW] : M[i];
         M2[i] = (M[i] * 12 + l + r + u + d) >> 4;
       }
-    memcpy(M, M2, sizeof(int32_t) * NG);
+    for (int32_t y = 0; y < GH; y++) {
+      uint32_t any = 0;
+      for (int32_t x = 0; x < GW; x++) {
+        const int32_t i = y * GW + x;
+        M[i] = M2[i];
+        if (M2[i] > 0) any |= 1u << x;
+      }
+      MR[y] = any;
+    }
   }
-  // and which rows of the grid still hold any, so a frame can pass over the clear ones
+  // a trace too faint to show is let go, and each row keeps a bit for each cell that still
+  // holds any, so a frame passes over the clear air
   for (int32_t y = 0; y < GH; y++) {
-    int32_t any = 0;
-    for (int32_t i = y * GW; i < y * GW + GW; i++) {
+    if (MR[y] == 0) continue;
+    uint32_t any = 0;
+    for (int32_t x = 0; x < GW; x++) {
+      const int32_t i = y * GW + x;
       const int32_t m = M[i];
       if (m == 0) continue;
-      const int32_t k = m - (m >> 7) - (m >> 9) - 1;
-      M[i] = k < 0 ? 0 : k;
-      any |= k > 0 ? 1 : 0;
+      int32_t k = m - (m >> 7) - (m >> 9) - 1;
+      if (k < 6) k = 0;
+      M[i] = k;
+      if (k > 0) any |= 1u << x;
     }
-    MR[y] = (uint8_t)any;
+    MR[y] = any;
   }
   // flakes
   const int32_t nf = 40 + ((fall * 380) >> 9);
@@ -714,9 +744,11 @@ void draw() {
             g = 32;
             bb = 26;
           }
-          r += ((SR[y] - r) * hz) >> 8;
-          g += ((SG[y] - g) * hz) >> 8;
-          bb += ((SB[y] - bb) * hz) >> 8;
+          if (hz > 0) {
+            r += ((SR[y] - r) * hz) >> 8;
+            g += ((SG[y] - g) * hz) >> 8;
+            bb += ((SB[y] - bb) * hz) >> 8;
+          }
           put(x, y, r, g, bb);
         }
         // snow on top
@@ -739,9 +771,11 @@ void draw() {
             g = (g * 222) >> 8;
             bb = (bb * 222) >> 8;
           }
-          r += ((SR[y] - r) * hz) >> 8;
-          g += ((SG[y] - g) * hz) >> 8;
-          bb += ((SB[y] - bb) * hz) >> 8;
+          if (hz > 0) {
+            r += ((SR[y] - r) * hz) >> 8;
+            g += ((SG[y] - g) * hz) >> 8;
+            bb += ((SB[y] - bb) * hz) >> 8;
+          }
           if (j == 0) mix(x, y, r, g, bb, 256 - (ys & 255));
           else put(x, y, r, g, bb);
         }
@@ -767,8 +801,11 @@ void draw() {
     const int32_t gy = y >> 1, gy2 = (y & 1) ? (gy < GH - 1 ? gy + 1 : gy) : gy > 0 ? gy - 1 : gy;
     const int32_t* ra = M + gy * GW;
     const int32_t* rb = M + gy2 * GW;
-    if (!MR[gy] && !MR[gy2]) continue;
+    const uint32_t mk = MR[gy] | MR[gy2];
+    if (mk == 0) continue;
+    const uint32_t near = mk | (mk << 1) | (mk >> 1);
     for (int32_t x = 0; x < W; x++) {
+      if (((near >> (x >> 1)) & 1u) == 0) continue;
       const int32_t gx = x >> 1, gx2 = (x & 1) ? (gx < GW - 1 ? gx + 1 : gx) : gx > 0 ? gx - 1 : gx;
       const int32_t v = ra[gx] * 9 + ra[gx2] * 3 + rb[gx] * 3 + rb[gx2];
       if (v < 256) continue;

@@ -132,7 +132,7 @@ function newState() {
     // flakes: Q8 position, fall speed, sway phase, near or far
     FX: new Int32Array(NF), FY: new Int32Array(NF), FV: new Int32Array(NF), FP: new Int32Array(NF), FZ: new Uint8Array(NF),
     // the powder in the air, and the snow piled under the near tree (Q8 rows)
-    M: new Int32Array(NG), M2: new Int32Array(NG), MR: new Uint8Array(GH),
+    M: new Int32Array(NG), M2: new Int32Array(NG), MR: new Int32Array(GH),
     G: new Int32Array(W),
     RID: new Int32Array(W),
     // weather
@@ -255,6 +255,7 @@ function addMist(s, x, y, v) {
   const i = (y >> 1) * GW + (x >> 1);
   const m = s.M[i] + v;
   s.M[i] = m > 60000 ? 60000 : m;
+  s.MR[y >> 1] |= 1 << (x >> 1);
 }
 
 function spawn(s, x, y, u, v, m, t, b) {
@@ -442,34 +443,51 @@ function tick(s) {
   // the pile under the tree settles
   if ((s.tk & 7) === 0) for (let x = 0; x < W; x++) s.G[x] -= (s.G[x] >> 9) + (s.G[x] > 0 ? 1 : 0);
   // the powder in the air sinks, drifts with the wind, spreads and thins
-  const M = s.M, M2 = s.M2;
+  // (a row's bits in MR cover every cell of it that holds any, so clear rows are passed over)
+  const M = s.M, M2 = s.M2, MR = s.MR;
   for (let y = GH - 1; y >= 0; y--) {
+    if (MR[y] === 0) continue;
     for (let x = 0; x < GW; x++) {
       const i = y * GW + x;
       const m = M[i];
       if (m === 0) continue;
       const dn = m >> 6;
       M[i] = m - dn;
-      if (y < GH - 1) M[i + GW] += dn;
+      if (y < GH - 1 && dn > 0) {
+        M[i + GW] += dn;
+        MR[y + 1] |= 1 << x;
+      }
     }
   }
   const aw = iabs(s.wx);
   if (aw > 0) {
     const dir = s.wx > 0 ? 1 : -1;
     if (dir > 0) {
-      for (let y = 0; y < GH; y++)
+      for (let y = 0; y < GH; y++) {
+        if (MR[y] === 0) continue;
         for (let x = GW - 1; x >= 0; x--) {
           const i = y * GW + x, mv = (M[i] * aw) >> 8;
+          if (mv === 0) continue;
           M[i] -= mv;
-          if (x < GW - 1) M[i + 1] += mv;
+          if (x < GW - 1) {
+            M[i + 1] += mv;
+            MR[y] |= 1 << (x + 1);
+          }
         }
+      }
     } else {
-      for (let y = 0; y < GH; y++)
+      for (let y = 0; y < GH; y++) {
+        if (MR[y] === 0) continue;
         for (let x = 0; x < GW; x++) {
           const i = y * GW + x, mv = (M[i] * aw) >> 8;
+          if (mv === 0) continue;
           M[i] -= mv;
-          if (x > 0) M[i - 1] += mv;
+          if (x > 0) {
+            M[i - 1] += mv;
+            MR[y] |= 1 << (x - 1);
+          }
         }
+      }
     }
   }
   if ((s.tk & 7) === 0) {
@@ -480,19 +498,31 @@ function tick(s) {
         const u = y > 0 ? M[i - GW] : M[i], d = y < GH - 1 ? M[i + GW] : M[i];
         M2[i] = (M[i] * 12 + l + r + u + d) >> 4;
       }
-    for (let i = 0; i < NG; i++) M[i] = M2[i];
+    for (let y = 0; y < GH; y++) {
+      let any = 0;
+      for (let x = 0; x < GW; x++) {
+        const i = y * GW + x;
+        M[i] = M2[i];
+        if (M2[i] > 0) any |= 1 << x;
+      }
+      MR[y] = any;
+    }
   }
-  // and which rows of the grid still hold any, so a frame can pass over the clear ones
+  // a trace too faint to show is let go, and each row keeps a bit for each cell that still
+  // holds any, so a frame passes over the clear air
   for (let y = 0; y < GH; y++) {
+    if (MR[y] === 0) continue;
     let any = 0;
-    for (let i = y * GW; i < y * GW + GW; i++) {
+    for (let x = 0; x < GW; x++) {
+      const i = y * GW + x;
       const m = M[i];
       if (m === 0) continue;
-      const k = m - (m >> 7) - (m >> 9) - 1;
-      M[i] = k < 0 ? 0 : k;
-      any |= k > 0 ? 1 : 0;
+      let k = m - (m >> 7) - (m >> 9) - 1;
+      if (k < 6) k = 0;
+      M[i] = k;
+      if (k > 0) any |= 1 << x;
     }
-    s.MR[y] = any;
+    MR[y] = any;
   }
   // flakes
   const nf = 40 + ((fall * 380) >> 9);
@@ -671,9 +701,11 @@ export function draw(display, params) {
             g = 32;
             bb = 26;
           }
-          r += ((SR[y] - r) * hz) >> 8;
-          g += ((SG[y] - g) * hz) >> 8;
-          bb += ((SB[y] - bb) * hz) >> 8;
+          if (hz > 0) {
+            r += ((SR[y] - r) * hz) >> 8;
+            g += ((SG[y] - g) * hz) >> 8;
+            bb += ((SB[y] - bb) * hz) >> 8;
+          }
           put(F, x, y, r, g, bb);
         }
         // snow on top
@@ -696,9 +728,11 @@ export function draw(display, params) {
             g = (g * 222) >> 8;
             bb = (bb * 222) >> 8;
           }
-          r += ((SR[y] - r) * hz) >> 8;
-          g += ((SG[y] - g) * hz) >> 8;
-          bb += ((SB[y] - bb) * hz) >> 8;
+          if (hz > 0) {
+            r += ((SR[y] - r) * hz) >> 8;
+            g += ((SG[y] - g) * hz) >> 8;
+            bb += ((SB[y] - bb) * hz) >> 8;
+          }
           if (j === 0) mix(F, x, y, r, g, bb, 256 - (ys & 255));
           else put(F, x, y, r, g, bb);
         }
@@ -723,8 +757,11 @@ export function draw(display, params) {
   const mr = (moon * 226) >> 8, mg = (moon * 232) >> 8, mb = (moon * 250) >> 8;
   for (let y = 0; y < H; y++) {
     const gy = y >> 1, gy2 = (y & 1) ? (gy < GH - 1 ? gy + 1 : gy) : gy > 0 ? gy - 1 : gy;
-    if (!s.MR[gy] && !s.MR[gy2]) continue;
+    const mk = s.MR[gy] | s.MR[gy2];
+    if (mk === 0) continue;
+    const near = mk | (mk << 1) | (mk >>> 1);
     for (let x = 0; x < W; x++) {
+      if (((near >>> (x >> 1)) & 1) === 0) continue;
       const gx = x >> 1, gx2 = (x & 1) ? (gx < GW - 1 ? gx + 1 : gx) : gx > 0 ? gx - 1 : gx;
       const v = M[gy * GW + gx] * 9 + M[gy * GW + gx2] * 3 + M[gy2 * GW + gx] * 3 + M[gy2 * GW + gx2];
       if (v < 256) continue;
