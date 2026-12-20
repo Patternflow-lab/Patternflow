@@ -142,7 +142,14 @@ function newState() {
     fl: 0, // the flash, 0..255
     lt: 0, // the tick something last left or came back
     BG: new Uint8Array(N * 3), // the cloth
-    FB: new Uint8Array(N * 3), // the frame
+    FB: new Uint8Array(N * 3), // the frame, as the pile is laid over it
+    RM: new Uint8Array(N), // how much of what lies under still shows, of 255
+    UB: new Uint8Array(N * 3), // the cloth and the prints that lie still on it
+    gen: 0, // counts every change to the pile
+    cm: -1, // what UB was laid for
+    cgen: -1,
+    ck1: 0,
+    ck3: 0,
     ST: new Int32Array(NP), // 0 free, 1 coming out of the camera, 2 lying, 3 going, 4 put back
     AG: new Int32Array(NP), // ticks in this state
     DV: new Int32Array(NP), // how far it has developed, Q8 standard ticks
@@ -160,9 +167,8 @@ function newState() {
     US: new Uint8Array(NP * IA), // where the reagent stops short: low first
     BL: new Uint8Array(NP * IA), // where it pools: high first
     RB: new Int8Array(NP * IS), // the rollers' marks, by row
-    LR: new Int32Array(256), // a print's levels this frame, by channel
-    LG: new Int32Array(256),
-    LB: new Int32Array(256),
+    LT: new Uint8Array(NP * 768), // each print's levels, by channel
+    LKY: new Int32Array(NP).fill(-1), // what they were last worked out for
   };
 }
 
@@ -421,6 +427,7 @@ function freeSlot(s) {
   return k;
 }
 function drop(s, k) {
+  s.gen++;
   s.ST[k] = 0;
   let w = 0;
   for (let n = 0; n < s.pn; n++) if (s.PK[n] !== k) s.PK[w++] = s.PK[n];
@@ -456,6 +463,7 @@ function shoot(s) {
   s.A0[k] = 0;
   s.PK[s.pn++] = k;
   s.fl = 255;
+  s.gen++;
 }
 function putBack(s) {
   const k = freeSlot(s);
@@ -470,6 +478,7 @@ function putBack(s) {
   for (let n = s.pn; n > 0; n--) s.PK[n] = s.PK[n - 1];
   s.PK[0] = k;
   s.pn++;
+  s.gen++;
 }
 function takeAway(s) {
   for (let n = 0; n < s.pn; n++) {
@@ -483,6 +492,7 @@ function takeAway(s) {
       s.A1[k] = s.A0[k] + rndi(s, 121) - 60;
       s.ST[k] = 3;
       s.AG[k] = 0;
+      s.gen++;
       return;
     }
   }
@@ -517,8 +527,10 @@ function tick(s) {
     if (st === 0) continue;
     s.AG[k]++;
     if (s.DV[k] < (FIN + 600) << 8) s.DV[k] += rate;
-    if (st === 1 && s.AG[k] >= EJ + LD) s.ST[k] = 2;
-    else if (st === 4 && s.AG[k] >= BK) s.ST[k] = 2;
+    if ((st === 1 && s.AG[k] >= EJ + LD) || (st === 4 && s.AG[k] >= BK)) {
+      s.ST[k] = 2;
+      s.gen++;
+    }
     else if (st === 3 && s.AG[k] >= LV) drop(s, k);
   }
 }
@@ -602,7 +614,12 @@ export function update(dt, input, params) {
 // a print's levels this frame: the picture's dyes as far as they have come, through what is
 // left of the opacifier
 function levels(s, k) {
-  const d = s.DV[k] >> 8, e = s.k1, c = s.k3;
+  let d = s.DV[k] >> 8;
+  if (d > FIN) d = FIN;
+  d &= ~7;
+  const e = s.k1, c = s.k3, key = (d * 1024 + e + 256) * 1024 + c + 256;
+  if (key === s.LKY[k]) return;
+  s.LKY[k] = key;
   const clr = ss(d, 40, 820), p0 = ss(d, 90, 900), p1 = ss(d, 200, 1200), p2 = ss(d, 380, FIN);
   let con = at3(CNA, e);
   con = (con * (256 + (c >> 3))) >> 8;
@@ -610,15 +627,132 @@ function levels(s, k) {
   const cr = at3(CRA, e) + (c < 0 ? (c * 14) >> 8 : (c * 22) >> 8);
   const cg = at3(CGA, e) + (c < 0 ? 0 : (c * 8) >> 8);
   const cb = at3(CBA, e) + (c < 0 ? -((c * 34) >> 8) : -((c * 30) >> 8));
-  const L = [s.LR, s.LG, s.LB], cs = [cr, cg, cb], pp = [p0, p1, p2];
+  const T = s.LT, cs = [cr, cg, cb], pp = [p0, p1, p2];
   for (let ch = 0; ch < 3; ch++) {
-    const T = L[ch], o = OPA[ch], p = pp[ch], ct = cs[ch];
+    const o = OPA[ch], p = pp[ch], ct = cs[ch], tb = k * 768 + ch * 256;
     for (let v = 0; v < 256; v++) {
       let g = 128 + (((v - 128) * con) >> 8) + ct;
       g = c255(g);
       g = fl + ((g * (256 - fl)) >> 8);
       const dv = 255 - (((255 - g) * p) >> 8);
-      T[v] = o + (((dv - o) * clr) >> 8);
+      T[tb + v] = o + (((dv - o) * clr) >> 8);
+    }
+  }
+}
+
+// lays prints lo to hi - 1 of the pile from the top down into the frame: each LED keeps how much of
+// what lies under it still shows, so the parts of a print that others cover are never worked out
+function lay(s, lo, hi) {
+  const F = s.FB, RM = s.RM;
+  F.fill(0);
+  RM.fill(255);
+  const P = [0, 0, 0];
+  const e = s.k1;
+  const fw = e < 0 ? FWA[0].map((v, i) => v + tdiv((FWA[1][i] - v) * (e + 256), 256)) : FWA[1].map((v, i) => v + tdiv((FWA[2][i] - v) * e, 256));
+  const thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e);
+  for (let n = hi - 1; n >= lo; n--) {
+    const k = s.PK[n];
+    pose(s, k, P);
+    levels(s, k);
+    const cxq = P[0], cyq = P[1], a = P[2] & 4095;
+    const si = SIN[a] >> 2, co = SIN[(a + 1024) & 4095] >> 2;
+    const asi = si < 0 ? -si : si, aco = co < 0 ? -co : co;
+    const hx = ((28 * aco + 34 * asi) >> 12) + 3, hy = ((28 * asi + 34 * aco) >> 12) + 4;
+    const cx = cxq >> 8, cy = cyq >> 8;
+    const x0 = cx - hx < 0 ? 0 : cx - hx, x1 = cx + hx > W - 1 ? W - 1 : cx + hx;
+    const y0 = cy - hy < 0 ? 0 : cy - hy, y1 = cy + hy > H - 1 ? H - 1 : cy + hy;
+    if (y0 > y1 || x0 > x1) continue;
+    const sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
+    const lk = s.LK[k];
+    const thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
+    const rim = ss(s.DV[k] >> 8, 0, 400), rbk = (rba * rim) >> 8;
+    const LT = s.LT, IM = s.IM, US = s.US, BL = s.BL, RB = s.RB;
+    const lb = k * 768, ib = k * IA, sx = 256 * co, sy = -256 * si;
+    for (let y = y0; y <= y1; y++) {
+      const dyq = y * 256 + 128 - cyq, dx0 = x0 * 256 + 128 - cxq;
+      let U = dx0 * co + dyq * si, V = dyq * co - dx0 * si;
+      for (let x = x0; x <= x1; x++, U += sx, V += sy) {
+        const p = y * W + x;
+        let rm = RM[p];
+        if (rm === 0) continue;
+        const uq = (U >> 12) + PW * 128, vq = (V >> 12) + PH * 128;
+        let du = uq < PW * 256 - uq ? uq : PW * 256 - uq;
+        const dvv = vq < PH * 256 - vq ? vq : PH * 256 - vq;
+        if (dvv < du) du = dvv;
+        const o = p * 3;
+        if (du > -128) {
+          const cov = du >= 128 ? 256 : du + 128;
+          let lu = uq >> 8, lv = vq >> 8;
+          lu = lu < 0 ? 0 : lu >= PW ? PW - 1 : lu;
+          lv = lv < 0 ? 0 : lv >= PH ? PH - 1 : lv;
+          const i = lu - IX, j = lv - IY;
+          let r, g, b;
+          if (i >= 0 && i < IS && j >= 0 && j < IS) {
+            const q = ib + j * IS + i, u = US[q];
+            if (u < thU) {
+              r = RAW[0];
+              g = RAW[1];
+              b = RAW[2];
+              if (u + 7 >= thU) {
+                r = (r * 120) >> 8;
+                g = (g * 84) >> 8;
+                b = (b * 70) >> 8;
+              }
+            } else {
+              const q3 = q * 3;
+              r = LT[lb + IM[q3]];
+              g = LT[lb + 256 + IM[q3 + 1]];
+              b = LT[lb + 512 + IM[q3 + 2]];
+              if (rbk > 0) {
+                const rb = (RB[k * IS + j] * rbk) >> 8;
+                r += rb;
+                g += rb;
+                b += rb;
+              }
+              const bl = BL[q];
+              if (bl > thB) {
+                const t = (bl - thB) * 6;
+                const m = ((t > 256 ? 256 : t) * rim) >> 8;
+                r += ((250 - r) * m) >> 8;
+                g += ((206 - g) * m) >> 8;
+                b += ((150 - b) * m) >> 8;
+                if (t < 90) {
+                  const dk = ((90 - t) * rim) >> 8;
+                  r -= (r * dk) >> 8;
+                  g -= (g * dk * 2) >> 9;
+                  b -= (b * dk * 3) >> 9;
+                }
+              }
+              if (u < thU + 6 && thU > 0) {
+                r = (r * 150) >> 8;
+                g = (g * 110) >> 8;
+                b = (b * 96) >> 8;
+              }
+              r = c255(r);
+              g = c255(g);
+              b = c255(b);
+            }
+          } else {
+            r = fw[0];
+            g = fw[1];
+            b = fw[2];
+          }
+          const w = cov === 256 ? rm : (cov * rm) >> 8;
+          F[o] += (r * w) >> 8;
+          F[o + 1] += (g * w) >> 8;
+          F[o + 2] += (b * w) >> 8;
+          rm = cov === 256 ? 0 : (rm * (256 - cov)) >> 8;
+        }
+        if (du < 128 && rm > 0) {
+          // the shadow it throws to the lower right, on whatever lies under it
+          const su = uq - sdu, sv = vq - sdv;
+          let ds = su < PW * 256 - su ? su : PW * 256 - su;
+          const dsv = sv < PH * 256 - sv ? sv : PH * 256 - sv;
+          if (dsv < ds) ds = dsv;
+          if (ds > -300) rm -= (rm * (((ds > 300 ? 600 : ds + 300) * 120) / 600 | 0)) >> 8;
+        }
+        RM[p] = rm;
+      }
     }
   }
 }
@@ -629,125 +763,44 @@ export function draw(display, params) {
     for (let p = 0; p < N; p++) display.setPixel(p & 63, p >> 6, 0, 0, 0);
     return;
   }
-  const F = s.FB;
-  F.set(s.BG);
-  const P = [0, 0, 0];
-  const e = s.k1;
-  const fw = e < 0 ? FWA[0].map((v, i) => v + tdiv((FWA[1][i] - v) * (e + 256), 256)) : FWA[1].map((v, i) => v + tdiv((FWA[2][i] - v) * e, 256));
-  const thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e);
-  for (let n = 0; n < s.pn; n++) {
-    const k = s.PK[n];
-    pose(s, k, P);
-    levels(s, k);
-    const cxq = P[0], cyq = P[1], a = P[2] & 4095;
-    const si = SIN[a] >> 2, co = SIN[(a + 1024) & 4095] >> 2;
-    const asi = si < 0 ? -si : si, aco = co < 0 ? -co : co;
-    const hx = ((28 * aco + 34 * asi) >> 12) + 4, hy = ((28 * asi + 34 * aco) >> 12) + 5;
-    const cx = cxq >> 8, cy = cyq >> 8;
-    const x0 = cx - hx < 0 ? 0 : cx - hx, x1 = cx + hx > W - 1 ? W - 1 : cx + hx;
-    const y0 = cy - hy < 0 ? 0 : cy - hy, y1 = cy + hy > H - 1 ? H - 1 : cy + hy;
-    if (y0 > y1) continue;
-    const sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
-    const lk = s.LK[k];
-    const thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
-    const done = s.DV[k] >> 8;
-    const rim = ss(done, 0, 400);
-    const LR = s.LR, LG = s.LG, LB = s.LB, IM = s.IM, US = s.US, BL = s.BL, RB = s.RB;
-    const ib = k * IA;
-    for (let y = y0; y <= y1; y++) {
-      const dyq = y * 256 + 128 - cyq;
-      for (let x = x0; x <= x1; x++) {
-        const dxq = x * 256 + 128 - cxq;
-        const uq = ((dxq * co + dyq * si) >> 12) + PW * 128;
-        const vq = ((dyq * co - dxq * si) >> 12) + PH * 128;
-        let du = uq < PW * 256 - uq ? uq : PW * 256 - uq;
-        const dvv = vq < PH * 256 - vq ? vq : PH * 256 - vq;
-        if (dvv < du) du = dvv;
-        const o = (y * W + x) * 3;
-        if (du < 128) {
-          // the shadow it throws to the lower right
-          const su = uq - sdu, sv = vq - sdv;
-          let ds = su < PW * 256 - su ? su : PW * 256 - su;
-          const dsv = sv < PH * 256 - sv ? sv : PH * 256 - sv;
-          if (dsv < ds) ds = dsv;
-          if (ds > -300) {
-            const sa = ((ds > 300 ? 600 : ds + 300) * 120) / 600 | 0;
-            F[o] -= (F[o] * sa) >> 8;
-            F[o + 1] -= (F[o + 1] * sa) >> 8;
-            F[o + 2] -= (F[o + 2] * sa) >> 8;
-          }
-          if (du <= -128) continue;
-        }
-        const cov = du >= 128 ? 256 : du + 128;
-        let lu = uq >> 8, lv = vq >> 8;
-        lu = lu < 0 ? 0 : lu >= PW ? PW - 1 : lu;
-        lv = lv < 0 ? 0 : lv >= PH ? PH - 1 : lv;
-        const i = lu - IX, j = lv - IY;
-        let r, g, b;
-        if (i >= 0 && i < IS && j >= 0 && j < IS) {
-          const q = ib + j * IS + i, u = US[q];
-          if (u < thU) {
-            r = RAW[0];
-            g = RAW[1];
-            b = RAW[2];
-            if (u + 7 >= thU) {
-              r = (r * 120) >> 8;
-              g = (g * 84) >> 8;
-              b = (b * 70) >> 8;
-            }
-          } else {
-            const q3 = q * 3;
-            r = LR[IM[q3]];
-            g = LG[IM[q3 + 1]];
-            b = LB[IM[q3 + 2]];
-            const rb = (RB[k * IS + j] * rba * rim) >> 16;
-            r += rb;
-            g += rb;
-            b += rb;
-            const bl = BL[q];
-            if (bl > thB) {
-              const t = (bl - thB) * 6;
-              const m = (t > 256 ? 256 : t) * rim >> 8;
-              r += ((250 - r) * m) >> 8;
-              g += ((206 - g) * m) >> 8;
-              b += ((150 - b) * m) >> 8;
-              if (t < 90) {
-                const dk = ((90 - t) * rim) >> 8;
-                r -= (r * dk) >> 8;
-                g -= (g * dk * 2) >> 9;
-                b -= (b * dk * 3) >> 9;
-              }
-            }
-            if (u < thU + 6 && thU > 0) {
-              r = (r * 150) >> 8;
-              g = (g * 110) >> 8;
-              b = (b * 96) >> 8;
-            }
-            r = c255(r);
-            g = c255(g);
-            b = c255(b);
-          }
-        } else {
-          r = fw[0];
-          g = fw[1];
-          b = fw[2];
-        }
-        if (cov >= 256) {
-          F[o] = r;
-          F[o + 1] = g;
-          F[o + 2] = b;
-        } else {
-          F[o] += ((r - F[o]) * cov) >> 8;
-          F[o + 1] += ((g - F[o + 1]) * cov) >> 8;
-          F[o + 2] += ((b - F[o + 2]) * cov) >> 8;
-        }
+  const F = s.FB, RM = s.RM, BG = s.BG, UB = s.UB;
+  // the prints at the bottom that have come up and lie still are laid once over the cloth, and
+  // again only when the pile or the knobs that colour them change
+  let m = 0;
+  while (m < s.pn && s.ST[s.PK[m]] === 2 && s.DV[s.PK[m]] >> 8 >= FIN) m++;
+  if (m !== s.cm || s.gen !== s.cgen || s.k1 !== s.ck1 || s.k3 !== s.ck3) {
+    lay(s, 0, m);
+    for (let p = 0; p < N; p++) {
+      const o = p * 3, rm = RM[p];
+      if (rm === 255) {
+        UB[o] = BG[o];
+        UB[o + 1] = BG[o + 1];
+        UB[o + 2] = BG[o + 2];
+      } else {
+        UB[o] = F[o] + ((BG[o] * rm) >> 8);
+        UB[o + 1] = F[o + 1] + ((BG[o + 1] * rm) >> 8);
+        UB[o + 2] = F[o + 2] + ((BG[o + 2] * rm) >> 8);
       }
     }
+    s.cm = m;
+    s.cgen = s.gen;
+    s.ck1 = s.k1;
+    s.ck3 = s.k3;
   }
+  lay(s, m, s.pn);
   const fl = s.fl >> 2;
   for (let p = 0; p < N; p++) {
-    const o = p * 3;
+    const o = p * 3, rm = RM[p];
     let r = F[o], g = F[o + 1], b = F[o + 2];
+    if (rm === 255) {
+      r = UB[o];
+      g = UB[o + 1];
+      b = UB[o + 2];
+    } else if (rm > 0) {
+      r += (UB[o] * rm) >> 8;
+      g += (UB[o + 1] * rm) >> 8;
+      b += (UB[o + 2] * rm) >> 8;
+    }
     if (fl > 0) {
       r += ((255 - r) * fl) >> 8;
       g += ((255 - g) * fl) >> 8;

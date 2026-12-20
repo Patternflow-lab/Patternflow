@@ -82,7 +82,9 @@ static int16_t SIN[4096];
 static bool tablesBuilt = false;
 
 static uint8_t* BG = nullptr;  // the cloth
-static uint8_t* FB = nullptr;  // the frame
+static uint8_t* FB = nullptr;  // the frame, as the pile is laid over it
+static uint8_t* RM = nullptr;  // how much of what lies under still shows, of 255
+static uint8_t* UB = nullptr;  // the cloth and the prints that lie still on it
 static uint8_t* IM = nullptr;  // the pictures as the light left them
 static uint8_t* US = nullptr;  // where the reagent stops short: low first
 static uint8_t* BL = nullptr;  // where it pools: high first
@@ -97,12 +99,15 @@ static int32_t LK[NP];  // its luck with the faults, Q8
 static int32_t SK[NP];  // what it shows
 static int32_t PK[NP];  // the pile, bottom first
 static int32_t pn = 0;
-static int32_t LRT[256], LGT[256], LBT[256];  // a print's levels this frame, by channel
+static uint8_t LT[NP * 768];  // each print's levels, by channel
+static int32_t LKY[NP] = {-1, -1, -1, -1, -1, -1};  // what they were last worked out for
 
 static int32_t init = 0, acc = 0, tk = 0, salt = 0;
 static uint32_t rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t nt = 0, fl = 0, lt = 0;
+static int32_t gen = 0;  // counts every change to the pile
+static int32_t cm = -1, cgen = -1, ck1 = 0, ck3 = 0;  // what UB was laid for
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t k = PFMath::ifloor(v * 256.0f);
@@ -159,12 +164,14 @@ static int32_t ss(int32_t d, int32_t a, int32_t b) {
 static void tables() {
   if (tablesBuilt) return;
   if (!BG) {
-    const size_t sz = (size_t)N * 3 * 2 + (size_t)NP * IA * 5;
+    const size_t sz = (size_t)N * 10 + (size_t)NP * IA * 5;
     uint8_t* m = (uint8_t*)PFMem::alloc(sz);
     if (!m) return;
     BG = m;
     FB = BG + N * 3;
-    IM = FB + N * 3;
+    RM = FB + N * 3;
+    UB = RM + N;
+    IM = UB + N * 3;
     US = IM + NP * IA * 3;
     BL = US + NP * IA;
   }
@@ -435,6 +442,7 @@ static void expose(int32_t k) {
 }
 
 static void dropPrint(int32_t k) {
+  gen++;
   ST[k] = 0;
   int32_t w = 0;
   for (int32_t n = 0; n < pn; n++)
@@ -485,6 +493,7 @@ static void shoot() {
   A0[k] = 0;
   PK[pn++] = k;
   fl = 255;
+  gen++;
 }
 static void putBack() {
   const int32_t k = freeSlot();
@@ -499,6 +508,7 @@ static void putBack() {
   for (int32_t n = pn; n > 0; n--) PK[n] = PK[n - 1];
   PK[0] = k;
   pn++;
+  gen++;
 }
 static void takeAway() {
   for (int32_t n = 0; n < pn; n++) {
@@ -512,6 +522,7 @@ static void takeAway() {
       A1[k] = A0[k] + rndi(121) - 60;
       ST[k] = 3;
       AG[k] = 0;
+      gen++;
       return;
     }
   }
@@ -547,8 +558,10 @@ static void tick() {
     if (st == 0) continue;
     AG[k]++;
     if (DV[k] < (FIN + 600) << 8) DV[k] += rate;
-    if (st == 1 && AG[k] >= EJ + LD) ST[k] = 2;
-    else if (st == 4 && AG[k] >= BK) ST[k] = 2;
+    if ((st == 1 && AG[k] >= EJ + LD) || (st == 4 && AG[k] >= BK)) {
+      ST[k] = 2;
+      gen++;
+    }
     else if (st == 3 && AG[k] >= LV) dropPrint(k);
   }
 }
@@ -619,6 +632,7 @@ void update(float dt, const InputFrame& input) {
     DV[top] = age * at3(RTA, k3);
     nt = iv - age;
     tk = 100;
+    cm = -1;
     init = 1;
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -633,7 +647,12 @@ void update(float dt, const InputFrame& input) {
 // a print's levels this frame: the picture's dyes as far as they have come, through what is
 // left of the opacifier
 static void levels(int32_t k) {
-  const int32_t d = DV[k] >> 8, e = k1, c = k3;
+  int32_t d = DV[k] >> 8;
+  if (d > FIN) d = FIN;
+  d &= ~7;
+  const int32_t e = k1, c = k3, key = (d * 1024 + e + 256) * 1024 + c + 256;
+  if (key == LKY[k]) return;
+  LKY[k] = key;
   const int32_t clr = ss(d, 40, 820), p0 = ss(d, 90, 900), p1 = ss(d, 200, 1200), p2 = ss(d, 380, FIN);
   int32_t con = at3(CNA, e);
   con = (con * (256 + (c >> 3))) >> 8;
@@ -641,17 +660,132 @@ static void levels(int32_t k) {
   const int32_t cr = at3(CRA, e) + (c < 0 ? (c * 14) >> 8 : (c * 22) >> 8);
   const int32_t cg = at3(CGA, e) + (c < 0 ? 0 : (c * 8) >> 8);
   const int32_t cb = at3(CBA, e) + (c < 0 ? -((c * 34) >> 8) : -((c * 30) >> 8));
-  int32_t* L[3] = {LRT, LGT, LBT};
   const int32_t cs[3] = {cr, cg, cb}, pp[3] = {p0, p1, p2};
   for (int32_t ch = 0; ch < 3; ch++) {
-    int32_t* T = L[ch];
-    const int32_t o = OPA[ch], p = pp[ch], ct = cs[ch];
+    const int32_t o = OPA[ch], p = pp[ch], ct = cs[ch], tb = k * 768 + ch * 256;
     for (int32_t v = 0; v < 256; v++) {
       int32_t g = 128 + (((v - 128) * con) >> 8) + ct;
       g = c255(g);
       g = fl0 + ((g * (256 - fl0)) >> 8);
       const int32_t dv = 255 - (((255 - g) * p) >> 8);
-      T[v] = o + (((dv - o) * clr) >> 8);
+      LT[tb + v] = (uint8_t)(o + (((dv - o) * clr) >> 8));
+    }
+  }
+}
+
+// lays prints lo to hi - 1 of the pile from the top down into the frame: each LED keeps how much of
+// what lies under it still shows, so the parts of a print that others cover are never worked out
+static void lay(int32_t lo, int32_t hi) {
+  memset(FB, 0, (size_t)N * 3);
+  memset(RM, 255, (size_t)N);
+  int32_t P[3] = {0, 0, 0};
+  const int32_t e = k1;
+  int32_t fw[3];
+  for (int32_t i = 0; i < 3; i++)
+    fw[i] = e < 0 ? FWA[0][i] + (FWA[1][i] - FWA[0][i]) * (e + 256) / 256 : FWA[1][i] + (FWA[2][i] - FWA[1][i]) * e / 256;
+  const int32_t thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e);
+  for (int32_t n = hi - 1; n >= lo; n--) {
+    const int32_t k = PK[n];
+    pose(k, P);
+    levels(k);
+    const int32_t cxq = P[0], cyq = P[1], a = P[2] & 4095;
+    const int32_t si = SIN[a] >> 2, co = SIN[(a + 1024) & 4095] >> 2;
+    const int32_t asi = si < 0 ? -si : si, aco = co < 0 ? -co : co;
+    const int32_t hx = ((28 * aco + 34 * asi) >> 12) + 3, hy = ((28 * asi + 34 * aco) >> 12) + 4;
+    const int32_t cx = cxq >> 8, cy = cyq >> 8;
+    const int32_t x0 = cx - hx < 0 ? 0 : cx - hx, x1 = cx + hx > W - 1 ? W - 1 : cx + hx;
+    const int32_t y0 = cy - hy < 0 ? 0 : cy - hy, y1 = cy + hy > H - 1 ? H - 1 : cy + hy;
+    if (y0 > y1 || x0 > x1) continue;
+    const int32_t sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
+    const int32_t lk = LK[k];
+    const int32_t thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
+    const int32_t rim = ss(DV[k] >> 8, 0, 400), rbk = (rba * rim) >> 8;
+    const int32_t lb = k * 768, ib = k * IA, sx = 256 * co, sy = -256 * si;
+    for (int32_t y = y0; y <= y1; y++) {
+      const int32_t dyq = y * 256 + 128 - cyq, dx0 = x0 * 256 + 128 - cxq;
+      int32_t U = dx0 * co + dyq * si, V = dyq * co - dx0 * si;
+      for (int32_t x = x0; x <= x1; x++, U += sx, V += sy) {
+        const int32_t p = y * W + x;
+        int32_t rm = RM[p];
+        if (rm == 0) continue;
+        const int32_t uq = (U >> 12) + PW * 128, vq = (V >> 12) + PH * 128;
+        int32_t du = uq < PW * 256 - uq ? uq : PW * 256 - uq;
+        const int32_t dvv = vq < PH * 256 - vq ? vq : PH * 256 - vq;
+        if (dvv < du) du = dvv;
+        const int32_t o = p * 3;
+        if (du > -128) {
+          const int32_t cov = du >= 128 ? 256 : du + 128;
+          int32_t lu = uq >> 8, lv = vq >> 8;
+          lu = lu < 0 ? 0 : lu >= PW ? PW - 1 : lu;
+          lv = lv < 0 ? 0 : lv >= PH ? PH - 1 : lv;
+          const int32_t i = lu - IX, j = lv - IY;
+          int32_t r, g, b;
+          if (i >= 0 && i < IS && j >= 0 && j < IS) {
+            const int32_t q = ib + j * IS + i, u = US[q];
+            if (u < thU) {
+              r = RAW[0];
+              g = RAW[1];
+              b = RAW[2];
+              if (u + 7 >= thU) {
+                r = (r * 120) >> 8;
+                g = (g * 84) >> 8;
+                b = (b * 70) >> 8;
+              }
+            } else {
+              const int32_t q3 = q * 3;
+              r = LT[lb + IM[q3]];
+              g = LT[lb + 256 + IM[q3 + 1]];
+              b = LT[lb + 512 + IM[q3 + 2]];
+              if (rbk > 0) {
+                const int32_t rb = (RB[k * IS + j] * rbk) >> 8;
+                r += rb;
+                g += rb;
+                b += rb;
+              }
+              const int32_t bl = BL[q];
+              if (bl > thB) {
+                const int32_t t = (bl - thB) * 6;
+                const int32_t m = ((t > 256 ? 256 : t) * rim) >> 8;
+                r += ((250 - r) * m) >> 8;
+                g += ((206 - g) * m) >> 8;
+                b += ((150 - b) * m) >> 8;
+                if (t < 90) {
+                  const int32_t dk = ((90 - t) * rim) >> 8;
+                  r -= (r * dk) >> 8;
+                  g -= (g * dk * 2) >> 9;
+                  b -= (b * dk * 3) >> 9;
+                }
+              }
+              if (u < thU + 6 && thU > 0) {
+                r = (r * 150) >> 8;
+                g = (g * 110) >> 8;
+                b = (b * 96) >> 8;
+              }
+              r = c255(r);
+              g = c255(g);
+              b = c255(b);
+            }
+          } else {
+            r = fw[0];
+            g = fw[1];
+            b = fw[2];
+          }
+          const int32_t w = cov == 256 ? rm : (cov * rm) >> 8;
+          FB[o] = (uint8_t)(FB[o] + ((r * w) >> 8));
+          FB[o + 1] = (uint8_t)(FB[o + 1] + ((g * w) >> 8));
+          FB[o + 2] = (uint8_t)(FB[o + 2] + ((b * w) >> 8));
+          rm = cov == 256 ? 0 : (rm * (256 - cov)) >> 8;
+        }
+        if (du < 128 && rm > 0) {
+          // the shadow it throws to the lower right, on whatever lies under it
+          const int32_t su = uq - sdu, sv = vq - sdv;
+          int32_t ds = su < PW * 256 - su ? su : PW * 256 - su;
+          const int32_t dsv = sv < PH * 256 - sv ? sv : PH * 256 - sv;
+          if (dsv < ds) ds = dsv;
+          if (ds > -300) rm -= (rm * ((ds > 300 ? 600 : ds + 300) * 120 / 600)) >> 8;
+        }
+        RM[p] = (uint8_t)rm;
+      }
     }
   }
 }
@@ -663,125 +797,43 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memcpy(FB, BG, (size_t)N * 3);
-  int32_t P[3] = {0, 0, 0};
-  const int32_t e = k1;
-  int32_t fw[3];
-  for (int32_t i = 0; i < 3; i++)
-    fw[i] = e < 0 ? FWA[0][i] + (FWA[1][i] - FWA[0][i]) * (e + 256) / 256 : FWA[1][i] + (FWA[2][i] - FWA[1][i]) * e / 256;
-  const int32_t thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e);
-  for (int32_t n = 0; n < pn; n++) {
-    const int32_t k = PK[n];
-    pose(k, P);
-    levels(k);
-    const int32_t cxq = P[0], cyq = P[1], a = P[2] & 4095;
-    const int32_t si = SIN[a] >> 2, co = SIN[(a + 1024) & 4095] >> 2;
-    const int32_t asi = si < 0 ? -si : si, aco = co < 0 ? -co : co;
-    const int32_t hx = ((28 * aco + 34 * asi) >> 12) + 4, hy = ((28 * asi + 34 * aco) >> 12) + 5;
-    const int32_t cx = cxq >> 8, cy = cyq >> 8;
-    const int32_t x0 = cx - hx < 0 ? 0 : cx - hx, x1 = cx + hx > W - 1 ? W - 1 : cx + hx;
-    const int32_t y0 = cy - hy < 0 ? 0 : cy - hy, y1 = cy + hy > H - 1 ? H - 1 : cy + hy;
-    if (y0 > y1) continue;
-    const int32_t sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
-    const int32_t lk = LK[k];
-    const int32_t thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
-    const int32_t done = DV[k] >> 8;
-    const int32_t rim = ss(done, 0, 400);
-    const int32_t ib = k * IA;
-    for (int32_t y = y0; y <= y1; y++) {
-      const int32_t dyq = y * 256 + 128 - cyq;
-      for (int32_t x = x0; x <= x1; x++) {
-        const int32_t dxq = x * 256 + 128 - cxq;
-        const int32_t uq = ((dxq * co + dyq * si) >> 12) + PW * 128;
-        const int32_t vq = ((dyq * co - dxq * si) >> 12) + PH * 128;
-        int32_t du = uq < PW * 256 - uq ? uq : PW * 256 - uq;
-        const int32_t dvv = vq < PH * 256 - vq ? vq : PH * 256 - vq;
-        if (dvv < du) du = dvv;
-        const int32_t o = (y * W + x) * 3;
-        if (du < 128) {
-          // the shadow it throws to the lower right
-          const int32_t su = uq - sdu, sv = vq - sdv;
-          int32_t ds = su < PW * 256 - su ? su : PW * 256 - su;
-          const int32_t dsv = sv < PH * 256 - sv ? sv : PH * 256 - sv;
-          if (dsv < ds) ds = dsv;
-          if (ds > -300) {
-            const int32_t sa = (ds > 300 ? 600 : ds + 300) * 120 / 600;
-            FB[o] = (uint8_t)(FB[o] - ((FB[o] * sa) >> 8));
-            FB[o + 1] = (uint8_t)(FB[o + 1] - ((FB[o + 1] * sa) >> 8));
-            FB[o + 2] = (uint8_t)(FB[o + 2] - ((FB[o + 2] * sa) >> 8));
-          }
-          if (du <= -128) continue;
-        }
-        const int32_t cov = du >= 128 ? 256 : du + 128;
-        int32_t lu = uq >> 8, lv = vq >> 8;
-        lu = lu < 0 ? 0 : lu >= PW ? PW - 1 : lu;
-        lv = lv < 0 ? 0 : lv >= PH ? PH - 1 : lv;
-        const int32_t i = lu - IX, j = lv - IY;
-        int32_t r, g, b;
-        if (i >= 0 && i < IS && j >= 0 && j < IS) {
-          const int32_t q = ib + j * IS + i, u = US[q];
-          if (u < thU) {
-            r = RAW[0];
-            g = RAW[1];
-            b = RAW[2];
-            if (u + 7 >= thU) {
-              r = (r * 120) >> 8;
-              g = (g * 84) >> 8;
-              b = (b * 70) >> 8;
-            }
-          } else {
-            const int32_t q3 = q * 3;
-            r = LRT[IM[q3]];
-            g = LGT[IM[q3 + 1]];
-            b = LBT[IM[q3 + 2]];
-            const int32_t rb = (RB[k * IS + j] * rba * rim) >> 16;
-            r += rb;
-            g += rb;
-            b += rb;
-            const int32_t bl = BL[q];
-            if (bl > thB) {
-              const int32_t t = (bl - thB) * 6;
-              const int32_t m = ((t > 256 ? 256 : t) * rim) >> 8;
-              r += ((250 - r) * m) >> 8;
-              g += ((206 - g) * m) >> 8;
-              b += ((150 - b) * m) >> 8;
-              if (t < 90) {
-                const int32_t dk = ((90 - t) * rim) >> 8;
-                r -= (r * dk) >> 8;
-                g -= (g * dk * 2) >> 9;
-                b -= (b * dk * 3) >> 9;
-              }
-            }
-            if (u < thU + 6 && thU > 0) {
-              r = (r * 150) >> 8;
-              g = (g * 110) >> 8;
-              b = (b * 96) >> 8;
-            }
-            r = c255(r);
-            g = c255(g);
-            b = c255(b);
-          }
-        } else {
-          r = fw[0];
-          g = fw[1];
-          b = fw[2];
-        }
-        if (cov >= 256) {
-          FB[o] = (uint8_t)r;
-          FB[o + 1] = (uint8_t)g;
-          FB[o + 2] = (uint8_t)b;
-        } else {
-          FB[o] = (uint8_t)(FB[o] + (((r - FB[o]) * cov) >> 8));
-          FB[o + 1] = (uint8_t)(FB[o + 1] + (((g - FB[o + 1]) * cov) >> 8));
-          FB[o + 2] = (uint8_t)(FB[o + 2] + (((b - FB[o + 2]) * cov) >> 8));
-        }
+  // the prints at the bottom that have come up and lie still are laid once over the cloth, and
+  // again only when the pile or the knobs that colour them change
+  int32_t m = 0;
+  while (m < pn && ST[PK[m]] == 2 && DV[PK[m]] >> 8 >= FIN) m++;
+  if (m != cm || gen != cgen || k1 != ck1 || k3 != ck3) {
+    lay(0, m);
+    for (int32_t p = 0; p < N; p++) {
+      const int32_t o = p * 3, rm = RM[p];
+      if (rm == 255) {
+        UB[o] = BG[o];
+        UB[o + 1] = BG[o + 1];
+        UB[o + 2] = BG[o + 2];
+      } else {
+        UB[o] = (uint8_t)(FB[o] + ((BG[o] * rm) >> 8));
+        UB[o + 1] = (uint8_t)(FB[o + 1] + ((BG[o + 1] * rm) >> 8));
+        UB[o + 2] = (uint8_t)(FB[o + 2] + ((BG[o + 2] * rm) >> 8));
       }
     }
+    cm = m;
+    cgen = gen;
+    ck1 = k1;
+    ck3 = k3;
   }
+  lay(m, pn);
   const int32_t fq = fl >> 2;
   for (int32_t p = 0; p < N; p++) {
-    const int32_t o = p * 3;
+    const int32_t o = p * 3, rm = RM[p];
     int32_t r = FB[o], g = FB[o + 1], b = FB[o + 2];
+    if (rm == 255) {
+      r = UB[o];
+      g = UB[o + 1];
+      b = UB[o + 2];
+    } else if (rm > 0) {
+      r += (UB[o] * rm) >> 8;
+      g += (UB[o + 1] * rm) >> 8;
+      b += (UB[o + 2] * rm) >> 8;
+    }
     if (fq > 0) {
       r += ((255 - r) * fq) >> 8;
       g += ((255 - g) * fq) >> 8;
