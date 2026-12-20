@@ -49,7 +49,7 @@ constexpr int32_t MS = 12;       // spouts at most
 constexpr int32_t NB = 120;      // beads at most
 constexpr int32_t NG = 10;       // greasy spots on the glass
 constexpr int32_t QMIN = 6;      // the least flow that wets the glass
-constexpr int32_t HYS = 140;     // how much of where a row ran last tick it keeps, Q8
+constexpr int32_t HYS = 200;     // how much of where a row ran last tick it keeps, Q8
 constexpr int32_t HS = H >> 1;  // rows the paths are swept in: every other row of LEDs
 constexpr int32_t RS = 2 * HS * NS;
 

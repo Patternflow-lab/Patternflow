@@ -64,7 +64,7 @@ const MS = 12; // spouts at most
 const NB = 120; // beads at most
 const NG = 10; // greasy spots on the glass
 const QMIN = 6; // the least flow that wets the glass
-const HYS = 140; // how much of where a row ran last tick it keeps, Q8
+const HYS = 200; // how much of where a row ran last tick it keeps, Q8
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const tdiv = (a, b) => Math.trunc(a / b);
