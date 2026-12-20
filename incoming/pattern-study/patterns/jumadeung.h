@@ -238,7 +238,7 @@ static bool paper(int32_t m, int32_t q, int32_t p) {
     return false;
   }
   if (m == 2) {
-    // pines with flat pads of needles
+    // pines: a bent trunk and domed pads of needles held out from it
     static const int32_t T[7][3] = {
         {6, 25, 3}, {24, 19, -2}, {41, 28, 4}, {60, 16, 1}, {77, 23, -3}, {95, 30, 2}, {111, 18, -1},
     };
@@ -250,14 +250,15 @@ static bool paper(int32_t m, int32_t q, int32_t p) {
       const int32_t up = nv * 4 - p;
       if (up < 0 || up > th * 4 + 8) continue;
       const int32_t cx = lean * up * up / (th * 160);
-      if (iabs(du - cx) <= 2 && up <= th * 4 - 4) return true;
-      for (int32_t k = 0; k < 5; k++) {
-        const int32_t hy = th * 4 - 3 - k * 9;
-        if (hy < th + 10) break;
+      if (iabs(du - cx) <= (up < th * 2 ? 3 : 2) && up <= th * 4 - 4) return true;
+      for (int32_t k = 0; k < 4; k++) {
+        const int32_t hy = th * 4 - 6 - k * 10;
+        if (hy < th + 12) break;
         const int32_t side = (k + t) & 1 ? 1 : -1;
-        const int32_t px = lean * hy * hy / (th * 160) + (k == 0 ? 0 : side * (2 + k * 2));
-        const int32_t a = 10 + k * 5, b = 4;
+        const int32_t px = lean * hy * hy / (th * 160) + (k == 0 ? 0 : side * (3 + k * 3));
+        const int32_t a = 11 + k * 5, b = 8;
         const int32_t ex = du - px, ey = up - hy;
+        if (ey < -2) continue;
         if (ex * ex * (b * b) + ey * ey * (a * a) <= a * a * b * b) return true;
       }
     }

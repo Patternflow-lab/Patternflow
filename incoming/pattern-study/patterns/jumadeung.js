@@ -207,7 +207,7 @@ function paper(m, q, p) {
     return false;
   }
   if (m === 2) {
-    // pines with flat pads of needles
+    // pines: a bent trunk and domed pads of needles held out from it
     const T = [
       [6, 25, 3], [24, 19, -2], [41, 28, 4], [60, 16, 1], [77, 23, -3], [95, 30, 2], [111, 18, -1],
     ];
@@ -219,15 +219,17 @@ function paper(m, q, p) {
       const up = nv * 4 - p; // quarter units above the ground
       if (up < 0 || up > th * 4 + 8) continue;
       const cx = tdiv(Math.imul(Math.imul(lean, up), up), th * 160); // the trunk bends as it rises
-      if (iabs(du - cx) <= 2 && up <= th * 4 - 4) return true;
-      // pads in tiers, wider towards the foot, alternating a little to each side
-      for (let k = 0; k < 5; k++) {
-        const hy = th * 4 - 3 - k * 9;
-        if (hy < th + 10) break;
+      if (iabs(du - cx) <= (up < th * 2 ? 3 : 2) && up <= th * 4 - 4) return true;
+      // pads in tiers, wider towards the foot, alternating a little to each side; each is a low
+      // dome with a flat underside
+      for (let k = 0; k < 4; k++) {
+        const hy = th * 4 - 6 - k * 10;
+        if (hy < th + 12) break;
         const side = (k + t) & 1 ? 1 : -1;
-        const px = tdiv(Math.imul(Math.imul(lean, hy), hy), th * 160) + (k === 0 ? 0 : side * (2 + k * 2));
-        const a = 10 + k * 5, b = 4;
+        const px = tdiv(Math.imul(Math.imul(lean, hy), hy), th * 160) + (k === 0 ? 0 : side * (3 + k * 3));
+        const a = 11 + k * 5, b = 8;
         const ex = du - px, ey = up - hy;
+        if (ey < -2) continue;
         if (Math.imul(ex * ex, b * b) + Math.imul(ey * ey, a * a) <= a * a * b * b) return true;
       }
     }
