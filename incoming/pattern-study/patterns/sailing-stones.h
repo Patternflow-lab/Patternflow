@@ -64,6 +64,7 @@ static uint8_t* NZ = nullptr;   // low ground and high ground
 static uint8_t* COV = nullptr;  // which panel covers each LED this frame
 static int8_t* SH8 = nullptr;   // the sun on each LED's slope, kept until the mud or the sun moves
 static uint8_t* TN = nullptr;   // the clay's tone at each LED, kept until the mud moves
+static uint8_t* TWc = nullptr;  // and seen through water
 
 static uint32_t rs = 1;
 static int32_t init = 0, acc = 0, tk = 0;
@@ -123,7 +124,7 @@ static void tables() {
     SIN[a] = (int16_t)(a < 2048 ? v : -v);
   }
   for (int32_t t = 0; t < 256; t++) SMOOTH[t] = (int16_t)((t * t * (768 - 2 * t)) >> 16);
-  if (!MEM) MEM = (uint8_t*)PFMem::alloc(N * 3 + N * 6);
+  if (!MEM) MEM = (uint8_t*)PFMem::alloc(N * 3 + N * 7);
   if (!MEM) return;
   F = MEM;
   HG = (int8_t*)(MEM + N * 3);
@@ -132,6 +133,7 @@ static void tables() {
   COV = MEM + N * 6;
   SH8 = (int8_t*)(MEM + N * 7);
   TN = MEM + N * 8;
+  TWc = MEM + N * 9;
   memset(HG, 0, N);
   tablesBuilt = true;
 }
@@ -144,7 +146,10 @@ static inline void slopeAt(int32_t p) {
   int32_t sh = -((((HG[row + ((x + 1) & (W - 1))] - hp) * 2) * shLX + ((HG[(p + W) & (N - 1)] - hp) * 2) * shLY) >> 12);
   SH8[p] = (int8_t)(sh < -115 ? -115 : sh > 115 ? 115 : sh);
   const int32_t cv = CRK[p];
-  TN[p] = (uint8_t)(216 + (cv & 31) - ((cv & 128) >> 3) + (hp < 0 ? hp >> 1 : 0));
+  TN[p] = (uint8_t)(216 + (cv & 31) - ((cv & 128) >> 3) + (hp < 0 ? hp : 0));
+  // seen through water the plates blur together, and the grooves hold more water and go dark
+  const int32_t tw = 216 + ((cv & 31) >> 2) + (hp < 0 ? hp * 4 : 0);
+  TWc[p] = (uint8_t)(tw < 0 ? 0 : tw);
 }
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t rnd() {
@@ -158,8 +163,11 @@ static inline uint32_t rnd() {
 static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint32_t)k) >> 16); }
 
 static inline int32_t count() { return COUNT[(k2 + 128) >> 8]; }
-// the softness of the mud, 0 firm to 256 soft
-static inline int32_t soft() { return (k4 + 256) >> 1; }
+// the softness of the mud, 0 firm to 256 soft, already fairly soft where the knob opens
+static inline int32_t soft() {
+  const int32_t f = 256 - ((k4 + 256) >> 1);
+  return 256 - ((f * f) >> 8);
+}
 
 // value noise on a wrapping lattice of cw by ch cells of 2^sh LEDs
 static int32_t vnoise(const uint8_t* L, int32_t cw, int32_t ch, int32_t x, int32_t y, int32_t sh) {
@@ -215,8 +223,8 @@ static void stones() {
     SX[i] = rndi(W << 8);
     SY[i] = rndi(H << 8);
     // most stones are small, a few are boulders
-    const int32_t a = rndi(400);
-    SR[i] = 280 + ((a * rndi(256)) >> 8);
+    const int32_t a = rndi(440);
+    SR[i] = 320 + ((a * rndi(256)) >> 8);
     ST[i] = rndi(4);
     SP[i] = 255;
   }
@@ -471,14 +479,14 @@ static void disc(int32_t ccx, int32_t ccy, int32_t R, int32_t tone, int32_t LX, 
       if (d2 >= r2) continue;
       const int32_t o = (row + (x & (W - 1))) * 3;
       if (!lit) {
-        F[o] = (uint8_t)((F[o] * 120) >> 8);
-        F[o + 1] = (uint8_t)((F[o + 1] * 124) >> 8);
-        F[o + 2] = (uint8_t)((F[o + 2] * 140) >> 8);
+        F[o] = (uint8_t)((F[o] * 150) >> 8);
+        F[o + 1] = (uint8_t)((F[o + 1] * 154) >> 8);
+        F[o + 2] = (uint8_t)((F[o + 2] * 168) >> 8);
         continue;
       }
       // a dome lit from the sun's side
-      int32_t l = 150 + ((((dx * LX + dy * LY) >> 6) / (R >> 4)) * 5) / 4;
-      l = l < 60 ? 60 : l > 300 ? 300 : l;
+      int32_t l = 120 + ((((dx * LX + dy * LY) >> 6) / (R >> 4)) * 7) / 4;
+      l = l < 40 ? 40 : l > 320 ? 320 : l;
       const int32_t* c = STONE[tone];
       const int32_t q0 = (c[0] * l) >> 8, q1 = (c[1] * l) >> 8, q2 = (c[2] * l) >> 8;
       F[o] = (uint8_t)(q0 > 255 ? 255 : q0);
@@ -570,9 +578,9 @@ void draw() {
     }
     const int32_t WR = 8 + (SRc >> 4), WG = 20 + (SGc >> 4), WB = 44 + (SBc >> 4);
     for (int32_t v = 0; v < 86; v++) {
-      WSR[v] = (int16_t)((WR * (256 - v * 2)) >> 8);
-      WSG[v] = (int16_t)((WG * (256 - v * 2)) >> 8);
-      WSB[v] = (int16_t)((WB * (256 - v * 2)) >> 8);
+      WSR[v] = (int16_t)((((WR * (256 - v * 2)) >> 8) * 19) >> 4);
+      WSG[v] = (int16_t)((((WG * (256 - v * 2)) >> 8) * 19) >> 4);
+      WSB[v] = (int16_t)((((WB * (256 - v * 2)) >> 8) * 19) >> 4);
     }
   }
   for (int32_t y = 0; y < H; y++) {
@@ -605,19 +613,20 @@ void draw() {
       const int32_t lo = NZ[p], wd = wl - lo;
       int32_t r, g, b;
       if (wd > 32) {
-        // water lies on the low ground first; it is dark mud with the sky in it
-        r = ((tone * LRW[sun]) >> 8) + WSR[shade];
-        g = ((tone * LGW[sun]) >> 8) + WSG[shade];
-        b = ((tone * LBW[sun]) >> 8) + WSB[shade];
+        // water lies on the low ground first; it is dark mud with the sky in it, darker where it is deeper
+        const int32_t tw = TWc[p];
+        r = (tw * (LRW[sun] + WSR[shade])) >> 8;
+        g = (tw * (LGW[sun] + WSG[shade])) >> 8;
+        b = (tw * (LBW[sun] + WSB[shade])) >> 8;
       } else {
         r = (tone * LR[sun]) >> 8;
         g = (tone * LG[sun]) >> 8;
         b = (tone * LB[sun]) >> 8;
         if (wd > 0) {
-          const int32_t dep = wd << 3;
-          r += ((((tone * LRW[sun]) >> 8) + WSR[shade] - r) * dep) >> 8;
-          g += ((((tone * LGW[sun]) >> 8) + WSG[shade] - g) * dep) >> 8;
-          b += ((((tone * LBW[sun]) >> 8) + WSB[shade] - b) * dep) >> 8;
+          const int32_t dep = wd << 3, tw = TWc[p];
+          r += ((((tw * (LRW[sun] + WSR[shade])) >> 8) - r) * dep) >> 8;
+          g += ((((tw * (LGW[sun] + WSG[shade])) >> 8) - g) * dep) >> 8;
+          b += ((((tw * (LBW[sun] + WSB[shade])) >> 8) - b) * dep) >> 8;
         }
       }
       // ice: a pale skin over the water, thickest on the low ground, cracked into panels
@@ -625,9 +634,9 @@ void draw() {
       if (ice && k != 255 && 255 - lo < il + 40) {
         // each panel lies at its own slight tilt, so each throws back its own share of the sky
         const int32_t sp = PT[k] + (lo & 3) * 4;
-        r += (26 + sp) >> 1;
-        g += (36 + sp) >> 1;
-        b += (46 + sp) >> 1;
+        r += (18 + sp) >> 1;
+        g += (28 + sp) >> 1;
+        b += (40 + sp) >> 1;
         if (crack > 0) {
           // a broken edge catches the light; open water shows dark beside it
           const int32_t kr = COV[row + ((x + 1) & (W - 1))], kd = COV[dn + x];
@@ -648,12 +657,13 @@ void draw() {
       F[o + 2] = (uint8_t)(b > 255 ? 255 : b);
     }
   }
-  // the stones last: a shadow away from the sun, then the stone lit from it
+  // the stones last: a long shadow away from the low sun, then the stone lit from it
   const int32_t n = count();
   for (int32_t i = 0; i < n; i++) {
     const int32_t R = SR[i];
     const int32_t ox = SX[i] - ((LX * R) >> 14), oy = SY[i] - ((LY * R) >> 14);
     disc(ox, oy, R, 0, 0, 0, 0);
+    disc(ox - ((LX * R) >> 14), oy - ((LY * R) >> 14), R, 0, 0, 0, 0);
   }
   for (int32_t i = 0; i < n; i++) disc(SX[i], SY[i], SR[i], ST[i], LX, LY, 1);
   for (int32_t p = 0; p < N; p++) {

@@ -60,7 +60,6 @@ const cs = (a) => SIN[(a + 1024) & 4095];
 // a smooth step from 0 to 256 over 256 steps
 const SMOOTH = new Int32Array(256);
 for (let t = 0; t < 256; t++) SMOOTH[t] = (t * t * (768 - 2 * t)) >> 16;
-
 function newState() {
   return {
     rs: 1,
@@ -106,8 +105,11 @@ function rnd(s) {
 const rndi = (s, k) => (((rnd(s) >>> 16) * k) >>> 16);
 
 const count = (s) => COUNT[(s.k2 + 128) >> 8];
-// the softness of the mud, 0 firm to 256 soft
-const soft = (s) => (s.k4 + 256) >> 1;
+// the softness of the mud, 0 firm to 256 soft, already fairly soft where the knob opens
+const soft = (s) => {
+  const f = 256 - ((s.k4 + 256) >> 1);
+  return 256 - ((f * f) >> 8);
+};
 
 // the ground: plates of dry clay split by cracks, and a smooth map of low and high ground
 function ground(s) {
@@ -175,7 +177,7 @@ function stones(s) {
     s.SX[i] = rndi(s, W << 8);
     s.SY[i] = rndi(s, H << 8);
     // most stones are small, a few are boulders
-    s.SR[i] = 280 + ((rndi(s, 400) * rndi(s, 256)) >> 8);
+    s.SR[i] = 320 + ((rndi(s, 440) * rndi(s, 256)) >> 8);
     s.ST[i] = rndi(s, 4);
     s.SP[i] = 255;
   }
@@ -463,9 +465,9 @@ export function draw(display, params) {
   }
   const WR = 8 + (SR >> 4), WG = 20 + (SG >> 4), WB = 44 + (SB >> 4);
   for (let v = 0; v < 86; v++) {
-    WSR[v] = (WR * (256 - v * 2)) >> 8;
-    WSG[v] = (WG * (256 - v * 2)) >> 8;
-    WSB[v] = (WB * (256 - v * 2)) >> 8;
+    WSR[v] = (((WR * (256 - v * 2)) >> 8) * 19) >> 4;
+    WSG[v] = (((WG * (256 - v * 2)) >> 8) * 19) >> 4;
+    WSB[v] = (((WB * (256 - v * 2)) >> 8) * 19) >> 4;
   }
   for (let y = 0; y < H; y++) {
     // the cloud lattice column values at this row, then a straight walk along it
@@ -496,32 +498,35 @@ export function draw(display, params) {
       const sun = ((256 + sh) * (256 - shade * 2)) >> 8;
       // the clay: plates of slightly different tone, darker in the cracks and the grooves
       const cv = crk[p];
-      const tone = 216 + (cv & 31) - ((cv & 128) >> 3) + (hp < 0 ? hp >> 1 : 0);
+      const tone = 216 + (cv & 31) - ((cv & 128) >> 3) + (hp < 0 ? hp : 0);
+      // seen through water the plates blur together, and the grooves hold more water and go dark
+      let tw = 216 + ((cv & 31) >> 2) + (hp < 0 ? hp * 4 : 0);
+      tw = tw < 0 ? 0 : tw;
       const lo = nz[p], wd = s.wl - lo;
       let r, g, b;
       if (wd > 32) {
-        // water lies on the low ground first; it is dark mud with the sky in it
-        r = ((tone * LRW[sun]) >> 8) + WSR[shade];
-        g = ((tone * LGW[sun]) >> 8) + WSG[shade];
-        b = ((tone * LBW[sun]) >> 8) + WSB[shade];
+        // water lies on the low ground first; it is dark mud with the sky in it, darker where it is deeper
+        r = (tw * (LRW[sun] + WSR[shade])) >> 8;
+        g = (tw * (LGW[sun] + WSG[shade])) >> 8;
+        b = (tw * (LBW[sun] + WSB[shade])) >> 8;
       } else {
         r = (tone * LR[sun]) >> 8;
         g = (tone * LG[sun]) >> 8;
         b = (tone * LB[sun]) >> 8;
         if (wd > 0) {
           const dep = wd << 3;
-          r += ((((tone * LRW[sun]) >> 8) + WSR[shade] - r) * dep) >> 8;
-          g += ((((tone * LGW[sun]) >> 8) + WSG[shade] - g) * dep) >> 8;
-          b += ((((tone * LBW[sun]) >> 8) + WSB[shade] - b) * dep) >> 8;
+          r += ((((tw * (LRW[sun] + WSR[shade])) >> 8) - r) * dep) >> 8;
+          g += ((((tw * (LGW[sun] + WSG[shade])) >> 8) - g) * dep) >> 8;
+          b += ((((tw * (LBW[sun] + WSB[shade])) >> 8) - b) * dep) >> 8;
         }
       }
       // ice: a pale skin over the water, thickest on the low ground, cracked into panels
       const k = cov[p];
       if (ice && k !== 255 && 255 - lo < s.il + 40) {
         const sp = PT[k] + (lo & 3) * 4;
-        r += (26 + sp) >> 1;
-        g += (36 + sp) >> 1;
-        b += (46 + sp) >> 1;
+        r += (18 + sp) >> 1;
+        g += (28 + sp) >> 1;
+        b += (40 + sp) >> 1;
         if (crack > 0) {
           // a broken edge catches the light; open water shows dark beside it
           const kr = cov[row + ((x + 1) & (W - 1))], kd = cov[dn + x];
@@ -542,12 +547,13 @@ export function draw(display, params) {
       F[o + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
     }
   }
-  // the stones last: a shadow away from the sun, then the stone lit from it
+  // the stones last: a long shadow away from the low sun, then the stone lit from it
   const n = count(s);
   for (let i = 0; i < n; i++) {
     const R = s.SR[i];
     const ox = s.SX[i] - ((LX * R) >> 14), oy = s.SY[i] - ((LY * R) >> 14);
     disc(F, ox, oy, R, -1, 0, 0, 0);
+    disc(F, ox - ((LX * R) >> 14), oy - ((LY * R) >> 14), R, -1, 0, 0, 0);
   }
   for (let i = 0; i < n; i++) disc(F, s.SX[i], s.SY[i], s.SR[i], s.ST[i], LX, LY, 1);
   for (let p = 0; p < N; p++) {
@@ -570,14 +576,14 @@ function disc(F, cx, cy, R, tone, LX, LY, lit) {
       if (d2 >= r2) continue;
       const o = (row + (x & (W - 1))) * 3;
       if (!lit) {
-        F[o] = (F[o] * 120) >> 8;
-        F[o + 1] = (F[o + 1] * 124) >> 8;
-        F[o + 2] = (F[o + 2] * 140) >> 8;
+        F[o] = (F[o] * 150) >> 8;
+        F[o + 1] = (F[o + 1] * 154) >> 8;
+        F[o + 2] = (F[o + 2] * 168) >> 8;
         continue;
       }
       // a dome lit from the sun's side
-      let l = 150 + tdiv(tdiv((dx * LX + dy * LY) >> 6, R >> 4) * 5, 4);
-      l = l < 60 ? 60 : l > 300 ? 300 : l;
+      let l = 120 + tdiv(tdiv((dx * LX + dy * LY) >> 6, R >> 4) * 7, 4);
+      l = l < 40 ? 40 : l > 320 ? 320 : l;
       const c = STONE[tone];
       const v0 = (c[0] * l) >> 8, v1 = (c[1] * l) >> 8, v2 = (c[2] * l) >> 8;
       F[o] = v0 > 255 ? 255 : v0;
