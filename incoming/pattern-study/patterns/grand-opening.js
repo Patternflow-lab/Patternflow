@@ -517,7 +517,7 @@ function tube(s, F, o, n, ra, ci, band) {
         if (sl > 0) {
           // a slack tube is creased across
           const cre = iabs((((k << 8) + ((t * il) >> 12)) & 127) - 64);
-          const m = 1024 - ((sl * (64 - cre)) >> 6);
+          const m = 1024 - ((sl * (64 - cre)) >> 7);
           F[q] = (LUT[o] * m) >> 10;
           F[q + 1] = (LUT[o + 1] * m) >> 10;
           F[q + 2] = (LUT[o + 2] * m) >> 10;

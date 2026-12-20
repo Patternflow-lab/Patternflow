@@ -534,7 +534,7 @@ static void tube(int32_t o, int32_t n, int32_t ra, int32_t ci, bool band) {
         if (sl > 0) {
           // a slack tube is creased across
           const int32_t cre = iabs((((k << 8) + ((t * il) >> 12)) & 127) - 64);
-          const int32_t m = 1024 - ((sl * (64 - cre)) >> 6);
+          const int32_t m = 1024 - ((sl * (64 - cre)) >> 7);
           q[0] = (uint8_t)((lc[0] * m) >> 10);
           q[1] = (uint8_t)((lc[1] * m) >> 10);
           q[2] = (uint8_t)((lc[2] * m) >> 10);
