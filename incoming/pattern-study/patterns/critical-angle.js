@@ -35,11 +35,12 @@
 // shadows the water casts in them.
 //
 // A pump lifts the water to a pipe at the top that lets it out through spouts. Each stream finds
-// its way down through the glass's faint unevenness and any grease on it; heavy streams run
-// straighter, light ones wander. Streams that touch join and stay joined, and a broad stream that
-// runs onto a greasy spot splits round it and closes again below. The pump does not push evenly:
-// roll waves, thicker bands of water, run down the streams faster than the eye follows and grow
-// as they go. Once in a while the pump stops: the streams thin from the top and drain away, and
+// its way down through the glass's faint unevenness and any grease on it, and a draught leans on
+// the wall and turns to a new lean every ten to thirty seconds; heavy streams run straighter,
+// light ones wander. Streams that touch join and stay joined, and a broad stream that runs onto
+// a greasy spot splits round it and closes again below. The pump does not push evenly: roll
+// waves, thicker bands of water, run down the streams faster than the eye follows and grow as
+// they go. Once in a while the pump stops: the streams thin from the top and drain away, and
 // the last of each leaves beads behind on the glass, which the light, no longer spent on the
 // streams, finds all at once. Then the pump starts again and a wet front runs down the old tracks
 // and gathers up the beads.
@@ -49,7 +50,8 @@
 // change at the top runs down the pane in a few seconds; the water that fills them arrives at a
 // row as many ticks after it left its spout as the row is far down, so roll waves, stops and the
 // wet front fall at 30 rows a second. Light is scanned in from each lamp along every row and
-// column, and what a LED lets out of it the beam loses: sixteen times what the LED shows. The
+// column, and what a LED lets out of it the beam loses: sixteen times what the LED shows. Only a
+// tick moves the water, so the tick also works out what the water on each LED lets out. The
 // device twin, critical-angle.h, draws the same frames; the random generator is a xorshift seeded
 // from two 32-bit draws.
 
@@ -154,7 +156,8 @@ function newState() {
     BX: new Int32Array(NB), BY: new Int32Array(NB), BR: new Int32Array(NB), BT: new Int32Array(NB), // beads, Q8 LED, and when they were left
     pon: 1, pt: 0, qf: 0, rst: 0, // the pump: running, ticks to its next change, its flow, when it last started
     rpt: 0, rper: 40, // the roll waves' clock
-    l1: 0, l2: 0, l3: 0, d1: 0, d2: 0, // the lamps' and the draught's slow clocks
+    l1: 0, l2: 0, l3: 0, d2: 0, // the lamps' and the draught's slow clocks
+    ln: 0, lg: 0, lt: 0, // the draught's lean now, Q8, the lean it turns to, and ticks until it turns
     F: new Uint16Array(N), // how much of the light reaching it the water on each LED lets out, of 65536
     IB: new Int32Array(W), // the bottom lamp's light left in each column
     FR: new Int32Array(W), EL: new Int32Array(W), EB: new Int32Array(W), // what a row lets out, and what it shows of the left and bottom lamps
@@ -239,18 +242,6 @@ function qsum(s, k) {
   }
   return q;
 }
-// the flow from the spouts in a mask that reaches row y at tick t
-function qat(s, k, y, t) {
-  let q = 0;
-  const h = (t - y) & (H - 1);
-  while (k) {
-    const i = top(k);
-    k &= ~(1 << i);
-    q += s.QH[i * H + h];
-  }
-  return q;
-}
-
 function mv(s, d, e) {
   s.X[d] = s.X[e];
   s.V[d] = s.V[e];
@@ -345,11 +336,16 @@ function tick(s) {
     const q = tdiv(s.qf * s.SPF[i], s.nsp * 256);
     s.QH[i * H + t0] = q + ((q * rw * rwk) >> 16);
   }
-  s.l1 = (s.l1 + 6) & 1048575; // the lamps breathe: once in 97 s
-  s.l2 = (s.l2 + 10) & 1048575; // 58 s
-  s.l3 = (s.l3 + 8) & 1048575; // 73 s
-  s.d1 = (s.d1 + 14) & 1048575; // a draught leans on the wall: once in 42 s
-  s.d2 = (s.d2 + 22) & 1048575; // and ripples up it
+  s.l1 = (s.l1 + 360) & 1048575; // the lamps breathe: once in 97 s
+  s.l2 = (s.l2 + 603) & 1048575; // 58 s
+  s.l3 = (s.l3 + 479) & 1048575; // 73 s
+  // a draught leans on the wall and turns to a new lean every 10 to 30 s
+  if (--s.lt <= 0) {
+    s.lt = 300 + rndi(s, 600);
+    s.lg = rndi(s, 25) - 12;
+  }
+  s.ln += ((s.lg << 8) - s.ln) >> 7;
+  s.d2 = (s.d2 + 971) & 1048575; // and ripples run up it, one every 9 s
   // greasy spots come and go
   let moved = 0;
   for (let k = 0; k < NG; k++) {
@@ -376,13 +372,13 @@ function tick(s) {
     n++;
   }
   s.RN[B * H] = join(s, b0, n, 0);
-  const dr = (SIN[(s.d1 >> 8) & 4095] * 30) >> 14;
+  const dr = s.ln >> 8;
   for (let y = 1; y < H; y++) {
     const bp = (B * H + y - 1) * NS, bc = (B * H + y) * NS, bo = (A * H + y) * NS;
     let pn = s.RN[B * H + y - 1];
     const on = s.RN[A * H + y];
     s.US.fill(0);
-    const dy = dr + ((SIN[(y * 24 - (s.d2 >> 6)) & 4095] * 20) >> 14);
+    const dy = dr + ((SIN[(y * 96 + (s.d2 >> 6)) & 4095] * 8) >> 14);
     for (let i = 0; i < pn; i++) {
       const a = bc + i;
       mv(s, a, bp + i);
@@ -407,8 +403,11 @@ function tick(s) {
       const el = x - (w >> 1), er = 16384 - x - (w >> 1);
       if (el < 768) f += (768 - el) >> 5;
       if (er < 768) f -= (768 - er) >> 5;
-      // a heavy stream turns less
-      v += tdiv(f * 300 * 16, q + 300) >> 4;
+      // a heavy stream turns less: the push over its flow, the division done by the reciprocal table and
+      // rounded toward nought both ways, so no stream leans either way of its own
+      const qe = q + 300, qt = top(qe), af = f < 0 ? (f < -8191 ? 8191 : -f) : f > 8191 ? 8191 : f;
+      const tv = (af * 300 * RC[(qe >> (qt - 7)) - 128]) >> (qt + 9);
+      v += f < 0 ? -tv : tv;
       v -= v >> 3;
       v = v > 320 ? 320 : v < -320 ? -320 : v;
       x += v;
@@ -478,10 +477,80 @@ function tick(s) {
     }
     s.RN[B * H + y] = join(s, bc, pn, y);
   }
-  // the flow in each stream now
+  // the film the water leaves dries
+  if ((s.tc & 1) === 0) for (let i = 0; i < N; i++) s.M[i] -= (s.M[i] >> 5) + (s.M[i] > 0 ? 1 : 0);
+  // then row by row: the flow in each stream now and a tick on, the film it leaves, a bead where the last
+  // of the water passes, and what the water on each LED lets out of the light. Only a tick changes that,
+  // so draw() only lights it. The water is as wide as the flow reaching the row holds, and a wet LED lets
+  // out more the nearer it is to dry glass, where the water's face curves; the pane's own edges are not
+  // the water's.
+  const F = s.F;
+  F.fill(0);
+  const pd = at3(PLA, s.k1);
   for (let y = 0; y < H; y++) {
     const bc = (B * H + y) * NS, rn = s.RN[B * H + y];
-    for (let i = 0; i < rn; i++) s.QA[bc + i] = (qat(s, s.K[bc + i], y, s.tc) * s.S[bc + i]) >> 8;
+    const h0 = (s.tc - y) & (H - 1), h1 = (h0 + 1) & (H - 1);
+    for (let i = 0; i < rn; i++) {
+      const a = bc + i, k = s.K[a], sa = s.S[a];
+      let q0 = 0, q1 = 0;
+      for (let m = k; m; ) {
+        const j = top(m);
+        m &= ~(1 << j);
+        q0 += s.QH[j * H + h0];
+        q1 += s.QH[j * H + h1];
+      }
+      s.QA[a] = (q0 * sa) >> 8;
+      const qa = s.QA[a];
+      if (qa < QMIN) continue;
+      const x = s.X[a], wd = s.WD[a];
+      let fl = (x - (wd >> 1) + 128) >> 8, fr = (x + (wd >> 1) - 128) >> 8;
+      fl = fl < 0 ? 0 : fl;
+      fr = fr > 63 ? 63 : fr;
+      for (let c = fl; c <= fr; c++) s.M[y * W + c] = 255;
+      if (y > 3 && y < H - 3 && (q1 * sa) >> 8 < QMIN && s.nb < NB && rndi(s, 4) === 0) {
+        s.BX[s.nb] = x + (((rndi(s, 129) - 64) * wd) >> 8);
+        s.BY[s.nb] = (y << 8) + 128;
+        s.BR[s.nb] = 300 + rndi(s, 140) + (wd > 900 ? 60 : 0);
+        s.BT[s.nb] = s.tc;
+        s.nb++;
+      }
+      const qn = s.Q[a];
+      let w = wd, rb = 256;
+      if (qn > 0) {
+        // the flow reaching the row over the flow it runs at steady, Q6, up to four times
+        const e = top(qn), m = e >= 7 ? qn >> (e - 7) : qn << (7 - e);
+        let r6 = (qa * RC[m - 128]) >> (e + 3);
+        r6 = r6 > 255 ? 255 : r6;
+        w = (w * WQ[r6]) >> 8;
+        // a roll wave is a thicker band, and grows as it runs down
+        if (r6 > 64) rb += ((r6 - 64) * y) >> 5;
+      }
+      if (pd > 0) {
+        // on greasy glass the water runs as beads on a thread
+        const ph = (y * 455 - s.tc * 40 + top(k) * 1300) & 4095;
+        let pf = 256 - pd + ((pd * (SIN[ph] + 4096)) >> 13);
+        pf = pf < 0 ? 0 : pf;
+        w = (w * pf) >> 8;
+      }
+      if (w < 96) continue;
+      const l = x - (w >> 1), r = x + (w >> 1);
+      const lx = l <= 0 ? -65536 : l, rx = r >= W << 8 ? 81920 : r;
+      let c0 = l >> 8, c1 = (r - 1) >> 8;
+      c0 = c0 < 0 ? 0 : c0;
+      c1 = c1 > 63 ? 63 : c1;
+      const o = y * W;
+      for (let c = c0; c <= c1; c++) {
+        const lo = c << 8, hi = lo + 256;
+        const cov = (r < hi ? r : hi) - (l > lo ? l : lo);
+        if (cov <= 0) continue;
+        // thirds of a LED to the nearer edge
+        const e = lo + 128 - lx < rx - lo - 128 ? lo + 128 - lx : rx - lo - 128;
+        let d = ((e * 3) >> 8) + 2;
+        d = d < 0 ? 0 : d > 255 ? 255 : d;
+        const v = F[o + c] + ((cov * CU[d] * rb) >> 16);
+        F[o + c] = v > FMAX ? FMAX : v;
+      }
+    }
   }
   // beads dry up, or are taken up by water running over them
   for (let i = 0; i < s.nb; ) {
@@ -504,24 +573,22 @@ function tick(s) {
       s.BT[i] = s.BT[s.nb];
     } else i++;
   }
-  // the film the water leaves dries, and the last water past a row leaves beads
-  if ((s.tc & 1) === 0) for (let i = 0; i < N; i++) s.M[i] -= (s.M[i] >> 5) + (s.M[i] > 0 ? 1 : 0);
-  for (let y = 0; y < H; y++) {
-    const bc = (B * H + y) * NS, rn = s.RN[B * H + y];
-    for (let i = 0; i < rn; i++) {
-      const a = bc + i, k = s.K[a];
-      if (s.QA[a] < QMIN) continue;
-      const x = s.X[a], w = s.WD[a];
-      let l = (x - (w >> 1) + 128) >> 8, r = (x + (w >> 1) - 128) >> 8;
-      l = l < 0 ? 0 : l;
-      r = r > 63 ? 63 : r;
-      for (let c = l; c <= r; c++) s.M[y * W + c] = 255;
-      if (y > 3 && y < H - 3 && (qat(s, k, y, s.tc + 1) * s.S[a]) >> 8 < QMIN && s.nb < NB && rndi(s, 4) === 0) {
-        s.BX[s.nb] = x + (((rndi(s, 129) - 64) * w) >> 8);
-        s.BY[s.nb] = (y << 8) + 128;
-        s.BR[s.nb] = 300 + rndi(s, 140) + (w > 900 ? 60 : 0);
-        s.BT[s.nb] = s.tc;
-        s.nb++;
+  // the beads
+  for (let i = 0; i < s.nb; i++) {
+    const bx = s.BX[i], by = s.BY[i], br = s.BR[i];
+    const x0 = (bx - br) >> 8, x1 = (bx + br) >> 8, y0 = (by - br) >> 8, y1 = (by + br) >> 8;
+    for (let y = y0; y <= y1; y++) {
+      if (y < 0 || y >= H) continue;
+      for (let x = x0; x <= x1; x++) {
+        if (x < 0 || x >= W) continue;
+        const dx = (x << 8) + 128 - bx, dy = (y << 8) + 128 - by;
+        const cv = br + 128 - isqrt(dx * dx + dy * dy);
+        if (cv <= 0) continue;
+        let d = (((cv - 128) * 3) >> 8) + 2;
+        d = d < 0 ? 0 : d > 255 ? 255 : d;
+        const o = y * W + x;
+        const v = F[o] + (((cv > 256 ? 256 : cv) * CU[d]) >> 8);
+        F[o] = v > FMAX ? FMAX : v;
       }
     }
   }
@@ -572,74 +639,6 @@ export function draw(display, params) {
     return;
   }
   const F = s.F;
-  F.fill(0);
-  const pd = at3(PLA, s.k1);
-  const B = s.cur;
-  // the water on the glass, as wide as the flow reaching each row holds. A wet LED lets out more the
-  // nearer it is to dry glass, where the water's face curves; the pane's own edges are not the water's.
-  for (let y = 0; y < H; y++) {
-    const bc = (B * H + y) * NS, rn = s.RN[B * H + y];
-    for (let i = 0; i < rn; i++) {
-      const a = bc + i, x = s.X[a], k = s.K[a];
-      const qa = s.QA[a];
-      if (qa < QMIN) continue;
-      const qn = s.Q[a];
-      let w = s.WD[a], rb = 256;
-      if (qn > 0) {
-        // the flow reaching the row over the flow it runs at steady, Q6, up to four times
-        const e = top(qn), m = e >= 7 ? qn >> (e - 7) : qn << (7 - e);
-        let r6 = (qa * RC[m - 128]) >> (e + 3);
-        r6 = r6 > 255 ? 255 : r6;
-        w = (w * WQ[r6]) >> 8;
-        // a roll wave is a thicker band, and grows as it runs down
-        if (r6 > 64) rb += ((r6 - 64) * y) >> 5;
-      }
-      if (pd > 0) {
-        // on greasy glass the water runs as beads on a thread
-        const ph = (y * 455 - s.tc * 40 + top(k) * 1300) & 4095;
-        let pf = 256 - pd + ((pd * (SIN[ph] + 4096)) >> 13);
-        pf = pf < 0 ? 0 : pf;
-        w = (w * pf) >> 8;
-      }
-      if (w < 96) continue;
-      const l = x - (w >> 1), r = x + (w >> 1);
-      const lx = l <= 0 ? -65536 : l, rx = r >= W << 8 ? 81920 : r;
-      let c0 = l >> 8, c1 = (r - 1) >> 8;
-      c0 = c0 < 0 ? 0 : c0;
-      c1 = c1 > 63 ? 63 : c1;
-      const o = y * W;
-      for (let c = c0; c <= c1; c++) {
-        const lo = c << 8, hi = lo + 256;
-        const cov = (r < hi ? r : hi) - (l > lo ? l : lo);
-        if (cov <= 0) continue;
-        // thirds of a LED to the nearer edge
-        const e = lo + 128 - lx < rx - lo - 128 ? lo + 128 - lx : rx - lo - 128;
-        let d = ((e * 3) >> 8) + 2;
-        d = d < 0 ? 0 : d > 255 ? 255 : d;
-        const v = F[o + c] + ((cov * CU[d] * rb) >> 16);
-        F[o + c] = v > FMAX ? FMAX : v;
-      }
-    }
-  }
-  // the beads
-  for (let i = 0; i < s.nb; i++) {
-    const bx = s.BX[i], by = s.BY[i], br = s.BR[i];
-    const x0 = (bx - br) >> 8, x1 = (bx + br) >> 8, y0 = (by - br) >> 8, y1 = (by + br) >> 8;
-    for (let y = y0; y <= y1; y++) {
-      if (y < 0 || y >= H) continue;
-      for (let x = x0; x <= x1; x++) {
-        if (x < 0 || x >= W) continue;
-        const dx = (x << 8) + 128 - bx, dy = (y << 8) + 128 - by;
-        const cv = br + 128 - isqrt(dx * dx + dy * dy);
-        if (cv <= 0) continue;
-        let d = (((cv - 128) * 3) >> 8) + 2;
-        d = d < 0 ? 0 : d > 255 ? 255 : d;
-        const o = y * W + x;
-        const v = F[o] + (((cv > 256 ? 256 : cv) * CU[d]) >> 8);
-        F[o] = v > FMAX ? FMAX : v;
-      }
-    }
-  }
   // the lamps' light: violet scanned up each column, amber along each row from the left, teal from the
   // right. What a LED lets out the beam loses, the water most and the glass's own haze a little, and a
   // sixteenth of it is what the LED shows. The glass drinks the red and blue a little faster than the
