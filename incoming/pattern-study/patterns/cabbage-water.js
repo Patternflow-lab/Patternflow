@@ -49,7 +49,7 @@ const BRA = [22, 60, 150]; // the chance of an oxygen bubble a tick, of 256; hyd
 const UPA = [40, 70, 120]; // how hard the bubbles drag the juice up, of 256
 const BGA = [70, 140, 255]; // the chance a bubble is a big one, of 256
 const BFA = [0, 3, 40]; // acid or alkali the buffer swallows in each cell a tick
-const DCA = [2048, 512, 160]; // and the share of it the juice takes back, one in so many
+const DCA = [4096, 640, 320]; // and the share of it the juice takes back, one in so many
 
 // red cabbage from pH 0 to 14
 const KEY = [
@@ -322,7 +322,7 @@ function tick(s) {
       const i = gy * GW + gx, c = E[i];
       const l = gx > 0 ? E[i - 1] : c, rr = gx < GW - 1 ? E[i + 1] : c;
       const u = gy > SG ? E[i - GW] : c, d = gy < GH - 1 ? E[i + GW] : c;
-      let n = c + tdiv(l + rr + u + d - 4 * c, 8);
+      let n = c + tdiv(l + rr + u + d - 4 * c, 16);
       if (gy <= SG + 1) n += tdiv(l + rr - 2 * c, 4);
       n -= tdiv(n, dec);
       T[i] = n > bf ? n - bf : n < -bf ? n + bf : 0;

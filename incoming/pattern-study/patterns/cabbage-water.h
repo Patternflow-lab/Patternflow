@@ -54,7 +54,7 @@ static const int32_t BRA[3] = {22, 60, 150};      // the chance of an oxygen bub
 static const int32_t UPA[3] = {40, 70, 120};      // how hard the bubbles drag the juice up, of 256
 static const int32_t BGA[3] = {70, 140, 255};     // the chance a bubble is a big one, of 256
 static const int32_t BFA[3] = {0, 3, 40};         // acid or alkali the buffer swallows in each cell a tick
-static const int32_t DCA[3] = {2048, 512, 160};   // and the share of it the juice takes back, one in so many
+static const int32_t DCA[3] = {4096, 640, 320};   // and the share of it the juice takes back, one in so many
 
 // red cabbage from pH 0 to 14
 static const int32_t KEY[45] = {
@@ -333,7 +333,7 @@ static void tick() {
       const int32_t i = gy * GW + gx, c = E[i];
       const int32_t l = gx > 0 ? E[i - 1] : c, rr = gx < GW - 1 ? E[i + 1] : c;
       const int32_t u = gy > SG ? E[i - GW] : c, d = gy < GH - 1 ? E[i + GW] : c;
-      int32_t n = c + (l + rr + u + d - 4 * c) / 8;
+      int32_t n = c + (l + rr + u + d - 4 * c) / 16;
       if (gy <= SG + 1) n += (l + rr - 2 * c) / 4;
       n -= n / dec;
       T[i] = n > bf ? n - bf : n < -bf ? n + bf : 0;
