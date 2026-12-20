@@ -774,8 +774,8 @@ function light(s) {
         const d2 = (px * px + py * py) >> 12; // LEDs^2 / 16
         l += d2 < 2048 ? LT[d2] : 0;
       }
-      // Q12 sum of three, up to about 1.67: Q8 with full light at 1.6
-      const v = tdiv(l * 10, 256);
+      // Q12 sum of three, up to about 1.67: Q8 with full light at 1.6, over the room's own light
+      const v = 52 + tdiv(l * 10 * 204, 65536);
       LM[y * W + x] = v > 256 ? 256 : v;
     }
 }

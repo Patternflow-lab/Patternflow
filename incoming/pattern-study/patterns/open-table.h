@@ -731,7 +731,7 @@ static void light() {
         const int32_t d2 = (px * px + py * py) >> 12;
         l += d2 < 2048 ? LT[d2] : 0;
       }
-      const int32_t v = l * 10 / 256;
+      const int32_t v = 52 + l * 10 * 204 / 65536;  // over the room's own light
       LM[y * W + x] = (uint16_t)(v > 256 ? 256 : v);
     }
 }
