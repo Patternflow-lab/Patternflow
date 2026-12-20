@@ -48,6 +48,8 @@ const G = 112; // gravity, Q12 LEDs a tick a tick
 const GS = 18; // gravity along the fan
 const VMAX = 4600; // the fastest a stone comes down the slot, Q12 LEDs a tick
 const VSTOP = 320; // slower than this a stone on the fan has stopped
+const CVX = 5, CVY = 1; // the clouds' drift, Q8 LEDs a tick: a LED a second, from the left
+const CT = 24; // how much of the noise is cloud
 
 // the knobs' anchors at -1, 0 and 1
 const JSA = [11, 6, 3]; // LEDs between joints
@@ -194,6 +196,16 @@ function newState() {
     by: 0,
     bb: 0, // ticks to the next big block
     ax: 31,
+    cx: 0, // the clouds' offset, Q8 LEDs
+    cy: 0,
+    L1: new Int32Array(24), // cloud noise at 32-LED cells
+    L2: new Int32Array(60), // and at 16-LED cells
+    CI1: new Int32Array(17), // the grid's columns in the cloud cells
+    CF1: new Int32Array(17),
+    CI2: new Int32Array(17),
+    CF2: new Int32Array(17),
+    CD: new Int32Array(17 * 33), // how much shadow at each grid point, before it is clipped
+    CRW: new Int32Array(17), // and along this row
   };
 }
 
@@ -552,6 +564,8 @@ function tick(s, boost) {
     s.wd += rndi(s, 9) - 4;
     s.wd = s.wd < -20 ? -20 : s.wd > 20 ? 20 : s.wd;
   }
+  s.cx += CVX;
+  s.cy += CVY;
   for (let k = 0; k < NR; k++) if (s.RP[k] >= 0) move(s, k, bm);
   for (let d = 0; d < NDU; d++) {
     if (s.DL[d] <= 0) continue;
@@ -618,6 +632,8 @@ export function update(dt, input, params) {
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
     if (s.rs === 0) s.rs = 1;
     s.salt = rndi(s, 65536);
+    s.cx = (s.salt & 4095) << 8;
+    s.cy = ((s.salt >> 4) & 4095) << 8;
     ground(s);
     cliff(s, ns, jsp);
     s.bgk = ns * 16 + jsp;
@@ -678,24 +694,82 @@ function rock(s, cx, cy, r, c) {
   }
 }
 
+const sm = (f) => (f * f * (768 - 2 * f)) >> 16;
+
+// cloud shadows drifting over the mountain: value noise at 32-LED and 16-LED cells, worked out on a
+// grid four LEDs apart; the frame is shaded between the grid points in straight lines
+function clouds(s) {
+  const L1 = s.L1, L2 = s.L2, D = s.CD, salt = s.salt, ox = s.cx, oy = s.cy;
+  const i1 = ox >> 13, j1 = oy >> 13, i2 = ox >> 12, j2 = oy >> 12;
+  for (let j = 0; j < 6; j++) for (let i = 0; i < 4; i++) L1[j * 4 + i] = hsh(i1 + i, j1 + j, salt + 20);
+  for (let j = 0; j < 10; j++) for (let i = 0; i < 6; i++) L2[j * 6 + i] = hsh(i2 + i, j2 + j, salt + 21);
+  for (let n = 0; n < 17; n++) {
+    const X = n * 1024 + ox;
+    s.CI1[n] = (X >> 13) - i1;
+    s.CF1[n] = sm((X >> 5) & 255);
+    s.CI2[n] = (X >> 12) - i2;
+    s.CF2[n] = sm((X >> 4) & 255);
+  }
+  for (let m = 0; m < 33; m++) {
+    const Y = m * 1024 + oy;
+    const ja = ((Y >> 13) - j1) * 4, fy = sm((Y >> 5) & 255), jb = ((Y >> 12) - j2) * 6, gy = sm((Y >> 4) & 255);
+    for (let n = 0; n < 17; n++) {
+      const ia = ja + s.CI1[n], fx = s.CF1[n];
+      const a0 = L1[ia] + (((L1[ia + 1] - L1[ia]) * fx) >> 8);
+      const a1 = L1[ia + 4] + (((L1[ia + 5] - L1[ia + 4]) * fx) >> 8);
+      const v1 = a0 + (((a1 - a0) * fy) >> 8);
+      const ib = jb + s.CI2[n], gx = s.CF2[n];
+      const b0 = L2[ib] + (((L2[ib + 1] - L2[ib]) * gx) >> 8);
+      const b1 = L2[ib + 6] + (((L2[ib + 7] - L2[ib + 6]) * gx) >> 8);
+      const v2 = b0 + (((b1 - b0) * gy) >> 8);
+      D[m * 17 + n] = ((v1 + (v2 >> 1) - CT) * 3) >> 1;
+    }
+  }
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) {
     for (let p = 0; p < N; p++) display.setPixel(p & 63, p >> 6, 0, 0, 0);
     return;
   }
-  const F = s.FB, BG = s.BG, DEP = s.DEP, FR = s.FR;
-  for (let p = 0; p < N; p++) {
-    const o = p * 3, d = DEP[p];
-    if (d) {
-      const v = LUT[(((d & 7) - 1) * 4 + ((d >> 3) & 3)) * 16 + (FR[p] >> 4)];
-      F[o] = (v >> 16) & 255;
-      F[o + 1] = (v >> 8) & 255;
-      F[o + 2] = v & 255;
-    } else {
-      F[o] = BG[o];
-      F[o + 1] = BG[o + 1];
-      F[o + 2] = BG[o + 2];
+  const F = s.FB, BG = s.BG, DEP = s.DEP, FR = s.FR, D = s.CD, R = s.CRW, CR = s.CR;
+  clouds(s);
+  // the scree over the cliff and the meadow, under the clouds' shadows
+  for (let y = 0; y < H; y++) {
+    const m = y >> 2, fy = y & 3;
+    let any = 0;
+    for (let n = 0; n < 17; n++) {
+      R[n] = D[m * 17 + n] * (4 - fy) + D[m * 17 + 17 + n] * fy;
+      if (R[n] > 0) any = 1;
+    }
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x, o = p * 3, d = DEP[p];
+      let r, g, b;
+      if (d) {
+        const v = LUT[(((d & 7) - 1) * 4 + ((d >> 3) & 3)) * 16 + (FR[p] >> 4)];
+        r = (v >> 16) & 255;
+        g = (v >> 8) & 255;
+        b = v & 255;
+      } else {
+        r = BG[o];
+        g = BG[o + 1];
+        b = BG[o + 2];
+      }
+      if (any) {
+        const n = x >> 2, fx = x & 3;
+        let dk = (R[n] * (4 - fx) + R[n + 1] * fx) >> 4;
+        if (dk > 0 && y >= CR[x]) {
+          if (dk > 100) dk = 100;
+          const k = 256 - dk;
+          r = (r * k) >> 8;
+          g = (g * k) >> 8;
+          b = (b * k) >> 8;
+        }
+      }
+      F[o] = r;
+      F[o + 1] = g;
+      F[o + 2] = b;
     }
   }
   // fresh scars on the cliff, pale where the stone came away

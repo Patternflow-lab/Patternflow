@@ -49,6 +49,8 @@ constexpr int32_t G = 112;       // gravity, Q12 LEDs a tick a tick
 constexpr int32_t GS = 18;       // gravity along the fan
 constexpr int32_t VMAX = 4600;   // the fastest a stone comes down the slot, Q12 LEDs a tick
 constexpr int32_t VSTOP = 320;   // slower than this a stone on the fan has stopped
+constexpr int32_t CVX = 5, CVY = 1;  // the clouds' drift, Q8 LEDs a tick: a LED a second, from the left
+constexpr int32_t CT = 24;       // how much of the noise is cloud
 
 // the knobs' anchors at -1, 0 and 1
 static const int32_t JSA[3] = {11, 6, 3};       // LEDs between joints
@@ -92,6 +94,10 @@ static int32_t init = 0, acc = 0, tk = 0, salt = 0, bgk = -1;
 static uint32_t rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static int32_t lb = 0, zy = 0, wd = 0, bt = 0, bn = 0, bx = 0, by = 0, bb = 0, ax = 31;
+static int32_t cx = 0, cy = 0;  // the clouds' offset, Q8 LEDs
+static int32_t L1[24], L2[60];  // cloud noise at 32-LED and 16-LED cells
+static int32_t CI1[17], CF1[17], CI2[17], CF2[17];  // the grid's columns in the cloud cells
+static int32_t CD[17 * 33], CRW[17];  // how much shadow at each grid point, and along this row
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t k = PFMath::ifloor(v * 256.0f);
@@ -539,6 +545,8 @@ static void tick(int32_t boost) {
     wd += rndi(9) - 4;
     wd = wd < -20 ? -20 : wd > 20 ? 20 : wd;
   }
+  cx += CVX;
+  cy += CVY;
   for (int32_t k = 0; k < NR; k++)
     if (RP[k] >= 0) move(k, bm);
   for (int32_t d = 0; d < NDU; d++) {
@@ -611,6 +619,8 @@ void update(float dt, const InputFrame& input) {
     rs ^= rnd32() & 0xffff0000u;
     if (rs == 0) rs = 1;
     salt = rndi(65536);
+    cx = (salt & 4095) << 8;
+    cy = ((salt >> 4) & 4095) << 8;
     ground();
     cliff(ns, jsp);
     bgk = ns * 16 + jsp;
@@ -675,6 +685,41 @@ static void rock(int32_t cx, int32_t cy, int32_t r, int32_t c) {
   }
 }
 
+static inline int32_t sm(int32_t f) { return (f * f * (768 - 2 * f)) >> 16; }
+
+// cloud shadows drifting over the mountain: value noise at 32-LED and 16-LED cells, worked out on a
+// grid four LEDs apart; the frame is shaded between the grid points in straight lines
+static void clouds() {
+  const int32_t ox = cx, oy = cy;
+  const int32_t i1 = ox >> 13, j1 = oy >> 13, i2 = ox >> 12, j2 = oy >> 12;
+  for (int32_t j = 0; j < 6; j++)
+    for (int32_t i = 0; i < 4; i++) L1[j * 4 + i] = hsh(i1 + i, j1 + j, salt + 20);
+  for (int32_t j = 0; j < 10; j++)
+    for (int32_t i = 0; i < 6; i++) L2[j * 6 + i] = hsh(i2 + i, j2 + j, salt + 21);
+  for (int32_t n = 0; n < 17; n++) {
+    const int32_t X = n * 1024 + ox;
+    CI1[n] = (X >> 13) - i1;
+    CF1[n] = sm((X >> 5) & 255);
+    CI2[n] = (X >> 12) - i2;
+    CF2[n] = sm((X >> 4) & 255);
+  }
+  for (int32_t m = 0; m < 33; m++) {
+    const int32_t Y = m * 1024 + oy;
+    const int32_t ja = ((Y >> 13) - j1) * 4, fy = sm((Y >> 5) & 255), jb = ((Y >> 12) - j2) * 6, gy = sm((Y >> 4) & 255);
+    for (int32_t n = 0; n < 17; n++) {
+      const int32_t ia = ja + CI1[n], fx = CF1[n];
+      const int32_t a0 = L1[ia] + (((L1[ia + 1] - L1[ia]) * fx) >> 8);
+      const int32_t a1 = L1[ia + 4] + (((L1[ia + 5] - L1[ia + 4]) * fx) >> 8);
+      const int32_t v1 = a0 + (((a1 - a0) * fy) >> 8);
+      const int32_t ib = jb + CI2[n], gx = CF2[n];
+      const int32_t b0 = L2[ib] + (((L2[ib + 1] - L2[ib]) * gx) >> 8);
+      const int32_t b1 = L2[ib + 6] + (((L2[ib + 7] - L2[ib + 6]) * gx) >> 8);
+      const int32_t v2 = b0 + (((b1 - b0) * gy) >> 8);
+      CD[m * 17 + n] = ((v1 + (v2 >> 1) - CT) * 3) >> 1;
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init || !BG) {
@@ -682,17 +727,42 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int32_t p = 0; p < N; p++) {
-    const int32_t o = p * 3, d = DEP[p];
-    if (d) {
-      const int32_t v = LUT[(((d & 7) - 1) * 4 + ((d >> 3) & 3)) * 16 + (FR[p] >> 4)];
-      FB[o] = (uint8_t)((v >> 16) & 255);
-      FB[o + 1] = (uint8_t)((v >> 8) & 255);
-      FB[o + 2] = (uint8_t)(v & 255);
-    } else {
-      FB[o] = BG[o];
-      FB[o + 1] = BG[o + 1];
-      FB[o + 2] = BG[o + 2];
+  clouds();
+  // the scree over the cliff and the meadow, under the clouds' shadows
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t m = y >> 2, fy = y & 3;
+    int32_t any = 0;
+    for (int32_t n = 0; n < 17; n++) {
+      CRW[n] = CD[m * 17 + n] * (4 - fy) + CD[m * 17 + 17 + n] * fy;
+      if (CRW[n] > 0) any = 1;
+    }
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t p = y * W + x, o = p * 3, d = DEP[p];
+      int32_t r, g, b;
+      if (d) {
+        const int32_t v = LUT[(((d & 7) - 1) * 4 + ((d >> 3) & 3)) * 16 + (FR[p] >> 4)];
+        r = (v >> 16) & 255;
+        g = (v >> 8) & 255;
+        b = v & 255;
+      } else {
+        r = BG[o];
+        g = BG[o + 1];
+        b = BG[o + 2];
+      }
+      if (any) {
+        const int32_t n = x >> 2, fx = x & 3;
+        int32_t dk = (CRW[n] * (4 - fx) + CRW[n + 1] * fx) >> 4;
+        if (dk > 0 && y >= CR[x]) {
+          if (dk > 100) dk = 100;
+          const int32_t k = 256 - dk;
+          r = (r * k) >> 8;
+          g = (g * k) >> 8;
+          b = (b * k) >> 8;
+        }
+      }
+      FB[o] = (uint8_t)r;
+      FB[o + 1] = (uint8_t)g;
+      FB[o + 2] = (uint8_t)b;
     }
   }
   // fresh scars on the cliff, pale where the stone came away
