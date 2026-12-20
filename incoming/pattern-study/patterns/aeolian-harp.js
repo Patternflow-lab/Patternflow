@@ -83,6 +83,9 @@ for (let a = 0; a < 4096; a++) {
 }
 const sn = (a) => SIN[a & 4095];
 
+// a smooth step from 0 to 256 over 256 steps, for the clouds
+const SMOOTH = new Int32Array(256);
+for (let t = 0; t < 256; t++) SMOOTH[t] = (t * t * (768 - 2 * t)) >> 16;
 // each harmonic's shape along the string, Q14
 const SHAPE = new Int32Array((MM + 1) * (L + 1));
 for (let m = 1; m <= MM; m++)
@@ -113,12 +116,16 @@ function newState() {
     w1: 0, w2: 0, w3: 0, // the weather's three slow phases
     sq: 0, // ticks to the next squall
     U: 0, // the wind, Q8
+    cx: 0, cx2: 0, // how far the two cloud layers have blown, Q8 LEDs
     M: new Int32Array(NS), A: new Int32Array(NS), // harmonic and swing, Q8 LEDs
     M2: new Int32Array(NS), A2: new Int32Array(NS), // the harmonic dying away
     P: new Int32Array(NS), P2: new Int32Array(NS), // strobe phases, Q16 of a turn
     R: new Int32Array(NS), // shedding rate in harmonics, Q8
     GX: new Int32Array(NG), GV: new Int32Array(NG), GA: new Int32Array(NG), GW: new Int32Array(NG),
     F: new Uint8Array(N * 3),
+    lat: new Int32Array(64 + 180), // the clouds' lattice
+    c0: new Int32Array(6), c1: new Int32Array(10), // one row of it, each layer
+    lr: new Int32Array(256), lg: new Int32Array(256), lb: new Int32Array(256), // cloud colour by density
     k1: 0, k2: 512, k3: 0, k4: 15,
   };
 }
@@ -151,6 +158,9 @@ function weather(s) {
   s.w3 = (s.w3 + 152694) & MASK;
   let u = 330 + ((200 * sn(s.w1 >> 16) + 130 * sn(s.w2 >> 16) + 70 * sn(s.w3 >> 16)) >> 14);
   s.U = u < 0 ? 0 : u;
+  // the clouds go with the wind, the high ones faster
+  s.cx = (s.cx + 8 + ((s.U * 8) >> 8)) & 0x3fffffff;
+  s.cx2 = (s.cx2 + 14 + ((s.U * 12) >> 8)) & 0x3fffffff;
   // gusts start at the left edge, more often in a strong wind
   if (rndi(s, 60000) < s.U + 64) {
     for (let g = 0; g < NG; g++)
@@ -275,17 +285,63 @@ export function update(dt, input, params) {
   }
 }
 
+// value noise on a lattice of 2^b LEDs blown off by `off` (Q8): the frame's lattice into LAT
+// from `base`, then the lattice columns of row y into COL
+function cloudLattice(LAT, base, off, b, seed) {
+  const ix0 = off >> (b + 8), nc = (W >> b) + 2, nr = (H >> b) + 2;
+  for (let r = 0; r < nr; r++)
+    for (let c = 0; c < nc; c++) LAT[base + r * nc + c] = ihash(((ix0 + c) & 0xfffff) * 73 + r * 7919 + seed) >>> 24;
+}
+function cloudCols(LAT, base, COL, y, b) {
+  const nc = (W >> b) + 2, iy = y >> b, fy = SMOOTH[((y & ((1 << b) - 1)) << 8) >> b];
+  const r0 = base + iy * nc, r1 = r0 + nc;
+  for (let c = 0; c < nc; c++) COL[c] = LAT[r0 + c] + (((LAT[r1 + c] - LAT[r0 + c]) * fy) >> 8);
+}
+
 export function draw(display, params) {
   const s = params.st;
   const F = s.F;
-  // the night behind the harp
+  // the night behind the harp: two layers of moonlit cloud blowing past, the high one faster
+  const cover = 112 + ((16 * sn((s.w1 >> 16) + 1300)) >> 14);
+  const LAT = s.lat, C0 = s.c0, C1 = s.c1, LR = s.lr, LG = s.lg, LB = s.lb;
+  for (let d = 0; d < 256; d++) {
+    let c = (d - cover) * 2;
+    c = c < 0 ? 0 : c > 256 ? 256 : c;
+    LR[d] = (52 * c) >> 8;
+    LG[d] = (60 * c) >> 8;
+    LB[d] = (80 * c) >> 8;
+  }
+  cloudLattice(LAT, 0, s.cx, 4, 101);
+  cloudLattice(LAT, 64, s.cx2, 3, 202);
   for (let y = 0; y < H; y++) {
-    const r = 4 + (y >> 5), g = 6 + (y >> 5), b = 16 + (y >> 4);
+    const r0 = 4 + (y >> 5), g0 = 6 + (y >> 5), b0 = 16 + (y >> 4);
+    cloudCols(LAT, 0, C0, y, 4);
+    cloudCols(LAT, 64, C1, y, 3);
+    // along the row each layer steps linearly from one lattice column to the next
+    let j0 = 0, f0 = (s.cx >> 4) & 255, a0 = C0[0], e0 = C0[1] - a0, v0 = (a0 << 8) + e0 * f0;
+    let j1 = 0, f1 = (s.cx2 >> 3) & 255, a1 = C1[0], e1 = C1[1] - a1, v1 = (a1 << 8) + e1 * f1;
     for (let x = 0; x < W; x++) {
+      const d = (3 * v0 + v1) >> 10;
       const o = (y * W + x) * 3;
-      F[o] = r;
-      F[o + 1] = g;
-      F[o + 2] = b;
+      F[o] = r0 + LR[d];
+      F[o + 1] = g0 + LG[d];
+      F[o + 2] = b0 + LB[d];
+      f0 += 16;
+      if (f0 >= 256) {
+        f0 -= 256;
+        j0++;
+        a0 = C0[j0];
+        e0 = C0[j0 + 1] - a0;
+        v0 = (a0 << 8) + e0 * f0;
+      } else v0 += e0 * 16;
+      f1 += 32;
+      if (f1 >= 256) {
+        f1 -= 256;
+        j1++;
+        a1 = C1[j1];
+        e1 = C1[j1 + 1] - a1;
+        v1 = (a1 << 8) + e1 * f1;
+      } else v1 += e1 * 32;
     }
   }
   const n = count(s);
@@ -303,14 +359,14 @@ export function draw(display, params) {
       const e1 = m > 0 ? (a * SHAPE[m * (L + 1) + t]) >> 14 : 0;
       const e2 = m2 > 0 ? (a2 * SHAPE[m2 * (L + 1) + t]) >> 14 : 0;
       const q1 = e1 >> 2, q2 = e2 >> 2;
-      const A = isqrt(e1 * e1 + e2 * e2) + core;
+      const A = (e2 === 0 ? (e1 < 0 ? -e1 : e1) : isqrt(e1 * e1 + e2 * e2)) + core;
       const wt = tdiv((q1 * q1 + 1) * 256, q1 * q1 + q2 * q2 + 2);
       const cr = (c1[0] * wt + c2[0] * (256 - wt)) >> 8;
       const cg = (c1[1] * wt + c2[1] * (256 - wt)) >> 8;
       const cb = (c1[2] * wt + c2[2] * (256 - wt)) >> 8;
       const inv = tdiv(1 << 20, A);
       const u = ((e1 * s1) >> 14) + ((e2 * s2) >> 14);
-      const x0 = (xc - A - 512) >> 8, x1 = (xc + A + 512) >> 8;
+      const x0 = (xc - A - 448) >> 8, x1 = (xc + A + 448) >> 8;
       for (let x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const dx = (x << 8) + 128 - xc;
         let zp = ((dx + 128) * inv) >> 10, zm = ((dx - 128) * inv) >> 10;

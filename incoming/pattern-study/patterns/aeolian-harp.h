@@ -56,6 +56,7 @@ static const int32_t PAL[10][3] = {
 };
 
 static int16_t SIN[4096];
+static int32_t SMOOTH[256];
 static int16_t SHAPE[(MM + 1) * (L + 1)];
 static int16_t ACDF[2049];
 static bool tablesBuilt = false;
@@ -67,11 +68,15 @@ static int32_t tk = 0;
 static int32_t w1 = 0, w2 = 0, w3 = 0;  // the weather's three slow phases
 static int32_t sq = 0;                  // ticks to the next squall
 static int32_t U = 0;                   // the wind, Q8
+static int32_t cx = 0, cx2 = 0;         // how far the two cloud layers have blown, Q8 LEDs
 static int32_t M[NS], A[NS];            // harmonic and swing, Q8 LEDs
 static int32_t M2[NS], A2[NS];          // the harmonic dying away
 static int32_t P[NS], P2[NS];           // strobe phases, Q16 of a turn
 static int32_t R[NS];                   // shedding rate in harmonics, Q8
 static int32_t GX[NG], GV[NG], GA[NG], GW[NG];
+static int32_t LAT[64 + 180];           // the clouds' lattice
+static int32_t C0[6], C1[10];           // one row of it, each layer
+static uint8_t LR[256], LG[256], LB[256];  // cloud colour by density
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
 float gaugeK = 0.0f, stringsK = 2.0f, strobeK = 0.0f, tensionK = 0.06f;  // where the Lab opens them
@@ -113,6 +118,8 @@ static void tables() {
     const int32_t v = (int32_t)(((int64_t)16 * q * 16384) / (20971520 - 4 * q));
     SIN[a] = (int16_t)(a < 2048 ? v : -v);
   }
+  // a smooth step from 0 to 256 over 256 steps, for the clouds
+  for (int32_t t = 0; t < 256; t++) SMOOTH[t] = (t * t * (768 - 2 * t)) >> 16;
   for (int32_t m = 1; m <= MM; m++)
     for (int32_t s = 0; s <= L; s++) SHAPE[m * (L + 1) + s] = (int16_t)sn(m * s * 2048 / L);
   // where a wire turning at the edges of its swing spends its time: the arcsine law, Q12
@@ -164,6 +171,9 @@ static void weather() {
   w3 = (w3 + 152694) & MASK;
   const int32_t u = 330 + ((200 * sn(w1 >> 16) + 130 * sn(w2 >> 16) + 70 * sn(w3 >> 16)) >> 14);
   U = u < 0 ? 0 : u;
+  // the clouds go with the wind, the high ones faster
+  cx = (cx + 8 + ((U * 8) >> 8)) & 0x3fffffff;
+  cx2 = (cx2 + 14 + ((U * 12) >> 8)) & 0x3fffffff;
   // gusts start at the left edge, more often in a strong wind
   if (rndi(60000) < U + 64) {
     for (int32_t g = 0; g < NG; g++)
@@ -287,6 +297,20 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// value noise on a lattice of 2^b LEDs blown off by `off` (Q8): the frame's lattice into LAT
+// from `base`, then the lattice columns of row y into COL
+static void cloudLattice(int32_t base, int32_t off, int32_t b, int32_t seed) {
+  const int32_t ix0 = off >> (b + 8), nc = (W >> b) + 2, nr = (H >> b) + 2;
+  for (int32_t r = 0; r < nr; r++)
+    for (int32_t c = 0; c < nc; c++)
+      LAT[base + r * nc + c] = (int32_t)(ihash((uint32_t)(((ix0 + c) & 0xfffff) * 73 + r * 7919 + seed)) >> 24);
+}
+static void cloudCols(int32_t base, int32_t* COL, int32_t y, int32_t b) {
+  const int32_t nc = (W >> b) + 2, iy = y >> b, fy = SMOOTH[((y & ((1 << b) - 1)) << 8) >> b];
+  const int32_t r0 = base + iy * nc, r1 = r0 + nc;
+  for (int32_t c = 0; c < nc; c++) COL[c] = LAT[r0 + c] + (((LAT[r1 + c] - LAT[r0 + c]) * fy) >> 8);
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!tablesBuilt || !init) {
@@ -295,14 +319,49 @@ void draw() {
     return;
   }
   uint8_t* F = FB;
-  // the night behind the harp
+  // the night behind the harp: two layers of moonlit cloud blowing past, the high one faster
+  const int32_t cover = 112 + ((16 * sn((w1 >> 16) + 1300)) >> 14);
+  for (int32_t d = 0; d < 256; d++) {
+    int32_t c = (d - cover) * 2;
+    c = c < 0 ? 0 : c > 256 ? 256 : c;
+    LR[d] = (uint8_t)((52 * c) >> 8);
+    LG[d] = (uint8_t)((60 * c) >> 8);
+    LB[d] = (uint8_t)((80 * c) >> 8);
+  }
+  cloudLattice(0, cx, 4, 101);
+  cloudLattice(64, cx2, 3, 202);
   for (int32_t y = 0; y < H; y++) {
-    const uint8_t r = (uint8_t)(4 + (y >> 5)), g = (uint8_t)(6 + (y >> 5)), b = (uint8_t)(16 + (y >> 4));
+    const int32_t r0 = 4 + (y >> 5), g0 = 6 + (y >> 5), b0 = 16 + (y >> 4);
+    cloudCols(0, C0, y, 4);
+    cloudCols(64, C1, y, 3);
+    // along the row each layer steps linearly from one lattice column to the next
+    int32_t j0 = 0, f0 = (cx >> 4) & 255, a0 = C0[0], e0 = C0[1] - a0, v0 = (a0 << 8) + e0 * f0;
+    int32_t j1 = 0, f1 = (cx2 >> 3) & 255, a1 = C1[0], e1 = C1[1] - a1, v1 = (a1 << 8) + e1 * f1;
+    uint8_t* row = F + y * W * 3;
     for (int32_t x = 0; x < W; x++) {
-      const int32_t o = (y * W + x) * 3;
-      F[o] = r;
-      F[o + 1] = g;
-      F[o + 2] = b;
+      const int32_t d = (3 * v0 + v1) >> 10;
+      row[0] = (uint8_t)(r0 + LR[d]);
+      row[1] = (uint8_t)(g0 + LG[d]);
+      row[2] = (uint8_t)(b0 + LB[d]);
+      row += 3;
+      f0 += 16;
+      if (f0 >= 256) {
+        f0 -= 256;
+        j0++;
+        a0 = C0[j0];
+        e0 = C0[j0 + 1] - a0;
+        v0 = (a0 << 8) + e0 * f0;
+      } else
+        v0 += e0 * 16;
+      f1 += 32;
+      if (f1 >= 256) {
+        f1 -= 256;
+        j1++;
+        a1 = C1[j1];
+        e1 = C1[j1 + 1] - a1;
+        v1 = (a1 << 8) + e1 * f1;
+      } else
+        v1 += e1 * 32;
     }
   }
   const int32_t n = count();
@@ -320,14 +379,14 @@ void draw() {
       const int32_t e1 = m > 0 ? (a * SHAPE[m * (L + 1) + t]) >> 14 : 0;
       const int32_t e2 = m2 > 0 ? (a2 * SHAPE[m2 * (L + 1) + t]) >> 14 : 0;
       const int32_t q1 = e1 >> 2, q2 = e2 >> 2;
-      const int32_t Aw = isqrt(e1 * e1 + e2 * e2) + core;
+      const int32_t Aw = (e2 == 0 ? (e1 < 0 ? -e1 : e1) : isqrt(e1 * e1 + e2 * e2)) + core;
       const int32_t wt = ((q1 * q1 + 1) * 256) / (q1 * q1 + q2 * q2 + 2);
       const int32_t cr = (c1[0] * wt + c2[0] * (256 - wt)) >> 8;
       const int32_t cg = (c1[1] * wt + c2[1] * (256 - wt)) >> 8;
       const int32_t cb = (c1[2] * wt + c2[2] * (256 - wt)) >> 8;
       const int32_t inv = (1 << 20) / Aw;
       const int32_t u = ((e1 * s1) >> 14) + ((e2 * s2) >> 14);
-      const int32_t x0 = (xc - Aw - 512) >> 8, x1 = (xc + Aw + 512) >> 8;
+      const int32_t x0 = (xc - Aw - 448) >> 8, x1 = (xc + Aw + 448) >> 8;
       for (int32_t x = x0 < 0 ? 0 : x0; x <= x1 && x < W; x++) {
         const int32_t dx = (x << 8) + 128 - xc;
         int32_t zp = ((dx + 128) * inv) >> 10, zm = ((dx - 128) * inv) >> 10;
