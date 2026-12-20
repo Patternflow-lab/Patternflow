@@ -265,9 +265,9 @@ static bool paper(int32_t m, int32_t q, int32_t p) {
     return false;
   }
   if (m == 3) {
-    // clouds: puffs on a flat underside
-    static const int32_t C[4][3] = {{8, 15, 4}, {33, 12, 5}, {57, 16, 3}, {80, 13, 4}};
-    for (int32_t c = 0; c < 4; c++) {
+    // three clouds apart from each other: puffs on a flat underside
+    static const int32_t C[3][3] = {{12, 12, 3}, {47, 18, 2}, {79, 10, 3}};
+    for (int32_t c = 0; c < 3; c++) {
       const int32_t cu = C[c][0], base = C[c][1], np = C[c][2];
       int32_t du = q - cu * 4;
       if (du > nu * 2) du -= nu * 4;
@@ -275,8 +275,8 @@ static bool paper(int32_t m, int32_t q, int32_t p) {
       const int32_t dv = p - base * 4;
       if (dv > 0) continue;
       for (int32_t k = 0; k < np; k++) {
-        const int32_t ox = (k * 2 - (np - 1)) * 11 + ((c * 7 + k * 5) % 5) - 2;
-        const int32_t rr = 13 + ((k * 3 + c) % 3) * 4 + (k == (np >> 1) ? 7 : 0);
+        const int32_t ox = (k * 2 - (np - 1)) * 9 + ((c * 7 + k * 5) % 5) - 2;
+        const int32_t rr = 10 + ((k * 3 + c) % 3) * 3 + (k == (np >> 1) ? 6 : 0);
         const int32_t oy = -rr + 6;
         const int32_t ex = du - ox, ey = dv - oy;
         if (ex * ex + ey * ey <= rr * rr) return true;

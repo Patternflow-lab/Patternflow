@@ -236,12 +236,11 @@ function paper(m, q, p) {
     return false;
   }
   if (m === 3) {
-    // clouds: puffs on a flat underside
+    // three clouds apart from each other: puffs on a flat underside
     const C = [
-      [8, 15, 4],
-      [33, 12, 5],
-      [57, 16, 3],
-      [80, 13, 4],
+      [12, 12, 3],
+      [47, 18, 2],
+      [79, 10, 3],
     ];
     for (let c = 0; c < C.length; c++) {
       const [cu, base, np] = C[c];
@@ -251,8 +250,8 @@ function paper(m, q, p) {
       const dv = p - base * 4;
       if (dv > 0) continue;
       for (let k = 0; k < np; k++) {
-        const ox = (k * 2 - (np - 1)) * 11 + ((c * 7 + k * 5) % 5) - 2;
-        const rr = 13 + ((k * 3 + c) % 3) * 4 + (k === (np >> 1) ? 7 : 0);
+        const ox = (k * 2 - (np - 1)) * 9 + ((c * 7 + k * 5) % 5) - 2;
+        const rr = 10 + ((k * 3 + c) % 3) * 3 + (k === (np >> 1) ? 6 : 0);
         const oy = -rr + 6;
         const ex = du - ox, ey = dv - oy;
         if (ex * ex + ey * ey <= rr * rr) return true;
