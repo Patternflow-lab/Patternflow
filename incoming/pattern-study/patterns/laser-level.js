@@ -53,7 +53,7 @@ const Z0 = 2048, ZS = 25395; // its near edge and its depth, Q12 m: 0.5 m out, 6
 const ZC = Z0 + (ZS >> 1); // its middle
 const ND = 24 * 40; // drops at most
 const HM = 85197; // how far above and below the level the sheets reach, Q16 m: 1.3 m
-const PS = 58982; // the heights the colours run over, Q16 m: red at 0.9 m down to violet at 0.9 m up
+const PS = 39322; // the heights the colours run over, Q16 m: red at 0.6 m down to violet at 0.6 m up
 const RDQ = 2621; // a drop's radius, Q16 m: 4 cm
 const VMX = 655; // the fastest a winch moves, Q16 m a tick: 0.6 m/s
 const TR = 300; // ticks the score takes to move from one figure to the next
