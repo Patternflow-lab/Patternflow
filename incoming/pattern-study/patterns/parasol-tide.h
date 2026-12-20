@@ -498,9 +498,18 @@ void draw() {
         }
       } else if (yq < wet) {
         const int32_t gr = (nz >> 5) - 4;
-        r = 162 + gr;
-        g = 158 + gr;
-        b = 148 + gr;
+        int32_t f = ((wet - yq) * 21) >> 8;
+        if (f > 256) f = 256;
+        r = 218 + gr + (((150 - 218) * f) >> 8);
+        g = 214 + gr + (((148 - 214) * f) >> 8);
+        b = 204 + gr + (((140 - 204) * f) >> 8);
+        const int32_t e = yq - sw;
+        if (e < 768) {
+          const int32_t a = (768 - e) >> 3;
+          r += ((176 - r) * a) >> 8;
+          g += ((202 - g) * a) >> 8;
+          b += ((208 - b) * a) >> 8;
+        }
       } else {
         const int32_t gr = (nz >> 4) - 8;
         r = 218 + gr;

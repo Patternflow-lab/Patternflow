@@ -488,9 +488,21 @@ export function draw(display, params) {
           r = 228; g = 236; b = 236;
         }
       } else if (yq < wet) {
-        // wet sand, darker, a sheen of sky near the water
+        // wet sand: darkest where the water has just been, drying back to the dry sand
+        // towards the wet line, with a sheen of sky where the swash has just left
         const gr = (nz >> 5) - 4;
-        r = 162 + gr; g = 158 + gr; b = 148 + gr;
+        let f = ((wet - yq) * 21) >> 8;
+        if (f > 256) f = 256;
+        r = 218 + gr + (((150 - 218) * f) >> 8);
+        g = 214 + gr + (((148 - 214) * f) >> 8);
+        b = 204 + gr + (((140 - 204) * f) >> 8);
+        const e = yq - sw;
+        if (e < 768) {
+          const a = (768 - e) >> 3;
+          r += ((176 - r) * a) >> 8;
+          g += ((202 - g) * a) >> 8;
+          b += ((208 - b) * a) >> 8;
+        }
       } else {
         const gr = (nz >> 4) - 8;
         r = 218 + gr; g = 214 + gr; b = 204 + gr;
