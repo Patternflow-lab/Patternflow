@@ -49,7 +49,7 @@ constexpr int32_t R8 = 1024; // ball radius, Q8 LEDs
 constexpr int32_t D8 = 2048;
 constexpr int32_t XL = 9 * Q, XR = 55 * Q, YT = 14 * Q, YB = 114 * Q;
 constexpr int32_t PREMAX = 4800;
-constexpr int32_t MUS = 96, MUR = 8, EC = 196;
+constexpr int32_t MUS = 96, MUR = 5, EC = 212;
 constexpr int32_t LH = 26;
 
 float pocketsK = 0.0f, rackK = 2.0f, englishK = 0.0f, strokeK = 0.06f;  // where the Lab opens them
@@ -294,11 +294,11 @@ static void rack() {
   for (int32_t i = 1; i < NB; i++) ON[i] = 0;
   for (int32_t k = 0; k < n; k++) {
     const int32_t b = ord[k];
-    setBall(b, 32 * Q + pos[k][0] * 16466, 58 * Q - pos[k][1] * 28508);
+    setBall(b, 32 * Q + pos[k][0] * 16466, 70 * Q - pos[k][1] * 28508);
     ON[b] = 5;
     T[b] = 0;
   }
-  setBall(0, (24 + rndi(17)) * Q, 100 * Q);
+  setBall(0, (24 + rndi(17)) * Q, 106 * Q);
   ON[0] = 5;
   T[0] = 0;
   brk = 1;
@@ -308,7 +308,7 @@ static void plan() {
   const int32_t cx = X[0], cy = Y[0];
   int32_t best = -1, bx = 0, by = 0, bq = -1000000000;
   if (brk) {
-    int32_t hx = 32 * Q, hy = 58 * Q;
+    int32_t hx = 32 * Q, hy = 70 * Q;
     for (int32_t i = 1; i < NB; i++)
       if (ON[i] == 1 && Y[i] > hy - Q) hx = X[i], hy = Y[i];
     bx = hx + (rndi(1025) - 512) * 2;
