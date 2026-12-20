@@ -13,8 +13,9 @@
 //
 // Knob 1: Weave. How the curtain is woven. At -1 it is a plain square weave and every light
 // stands in a grid of spots with a bright cross through it. At 0 it is a six-sided net and the
-// cross becomes a six-armed star. Above it the threads lose their order and each spot smears
-// round its light, until at 1 every light wears rings of colour instead of spokes.
+// cross becomes a six-armed star. Above it the threads lose their order, the far spots go first
+// and the rest smear round the light, until at 1 every light wears a ring instead of spokes: a
+// bright lamp a ring of each of its colours, a window or a car a string of beads in its own.
 // Knob 2: Lamps. How many lights are out there: the one street lamp under the window at 0, a
 // sodium lamp, the signal and the cars from 1, a neon sign, the mast light on a tower and the
 // first lit windows at 2, and at 4 a whole street of lamps and two buildings of windows.
@@ -24,7 +25,8 @@
 // and swing as the folds sway, and a draught now and then billows the whole curtain.
 // Knob 4: Pitch. How fine the thread is. At -1 it is coarse and the orders crowd round each light
 // into a tight beaded star. At 1 it is fine and they fly far apart, a few long dashes of spectrum
-// spread across the window, blue nearest the light and red farthest.
+// spread across the window, blue nearest the light and red farthest, and with more threads in the
+// way each light's glow in the cloth grows.
 //
 // The panel is a window at night with a sheer curtain drawn across it. Every light out there
 // reaches the eye through the gaps of the weave, and a woven mesh is a grating: the light leaves
@@ -95,8 +97,8 @@ const SP0 = new Int32Array(NSP + 1);
 for (let i = 0; i < NSP; i++) SP0[i + 1] = SP0[i] + LINES[i].length;
 const NLN = SP0[NSP];
 const LAM = new Int32Array(NLN), LR = new Int32Array(NLN), LG = new Int32Array(NLN), LB = new Int32Array(NLN), LWT = new Int32Array(NLN);
-// each spectrum's light seen straight through, Q8 a channel at full brightness
-const ZR = new Int32Array(NSP), ZG = new Int32Array(NSP), ZB = new Int32Array(NSP);
+// each spectrum's light seen straight through, Q8 a channel at full brightness, and its strongest line
+const ZR = new Int32Array(NSP), ZG = new Int32Array(NSP), ZB = new Int32Array(NSP), ML = new Int32Array(NSP);
 for (let i = 0; i < NSP; i++)
   for (let j = 0; j < LINES[i].length; j++) {
     const l = LINES[i][j], k = SP0[i] + j;
@@ -108,6 +110,7 @@ for (let i = 0; i < NSP; i++)
     ZR[i] += (l[1] * l[4]) >> 8;
     ZG[i] += (l[2] * l[4]) >> 8;
     ZB[i] += (l[3] * l[4]) >> 8;
+    if (j === 0 || l[4] > LWT[ML[i]]) ML[i] = k;
   }
 
 // fixed lights: x, y (LEDs), spectrum, brightness (Q8), the Lamps value it comes in at (Q8, -1 always), core
@@ -452,60 +455,30 @@ function glow(G, px, py, gr, gg, gb) {
 }
 
 // a ring of colour round a light seen through a weave that has lost its order: the first order
-// spread evenly round its circle, one circle a line, the whole drawn out sideways by the fold
-function ring(A, px, py, sx, pk, l0, l1, amp) {
-  const isx = tdiv(65536, sx);
-  const RQ = RADQ[0];
-  let rmin = 1 << 30, rmax = 0;
-  for (let q = l0; q < l1; q++) {
-    const R = (pk * LAM[q]) >> 8;
-    if (R < rmin) rmin = R;
-    if (R > rmax) rmax = R;
-  }
-  const ro = rmax + RQ, ri = rmin - RQ;
-  const ro2 = ro * ro, ri2 = ri > 0 ? ri * ri : 0;
-  let y0 = (py - ro - 128 + 255) >> 8, y1 = (py + ro - 128) >> 8;
-  if (y0 < 0) y0 = 0;
-  if (y1 > H - 1) y1 = H - 1;
-  for (let y = y0; y <= y1; y++) {
-    const dy = (y << 8) + 128 - py;
-    const dy2 = dy * dy;
-    if (dy2 >= ro2) continue;
-    const xo = (isqrt(ro2 - dy2) * sx) >> 8;
-    const xi = dy2 < ri2 ? (isqrt(ri2 - dy2) * sx) >> 8 : 0;
-    // the left arc and the right arc of this row
-    for (let side = 0; side < 2; side++) {
-      let x0, x1;
-      if (side === 0) {
-        x0 = (px - xo - 128 + 255) >> 8;
-        x1 = (px - xi - 128) >> 8;
-      } else {
-        x0 = (px + xi - 128 + 255) >> 8;
-        x1 = (px + xo - 128) >> 8;
-        const prev = (px - xi - 128) >> 8;
-        if (x0 <= prev) x0 = prev + 1;
-      }
-      if (x0 < 0) x0 = 0;
-      if (x1 > W - 1) x1 = W - 1;
-      let o = (y * W + x0) * 3;
-      for (let x = x0; x <= x1; x++, o += 3) {
-        const u = (((x << 8) + 128 - px) * isx) >> 8;
-        const r2 = u * u + dy2;
-        for (let q = l0; q < l1; q++) {
-          const R = (pk * LAM[q]) >> 8;
-          const d = iabs(tdiv(r2 - R * R, 2 * R));
-          if (d > RQ) continue;
-          const wq = BUMP[d];
-          if (wq === 0) continue;
-          const a = (((amp * LWT[q]) >> 8) * wq) >> 8;
-          let v = A[o] + ((a * LR[q]) >> 2);
-          A[o] = v > 65535 ? 65535 : v;
-          v = A[o + 1] + ((a * LG[q]) >> 2);
-          A[o + 1] = v > 65535 ? 65535 : v;
-          v = A[o + 2] + ((a * LB[q]) >> 2);
-          A[o + 2] = v > 65535 ? 65535 : v;
-        }
-      }
+// spread evenly round its circle, one circle a line, the whole drawn out sideways by the fold, laid
+// down as spots 804/sp LEDs apart (643 a LED and a quarter, 402 two) and no wider than twice its height
+function ring(A, px, py, sx, R, sp, cr, cg, cb) {
+  const a = (R * (sx > 512 ? 512 : sx)) >> 8;
+  let N = ((a + R) * sp) >> 16;
+  N = N < 12 ? 12 : N > 400 ? 400 : N;
+  const stp = tdiv(1048576, N);
+  for (let j = 0, t8 = 0; j < N; j++, t8 += stp) {
+    const t = t8 >> 8;
+    const x = px + ((a * cs(t)) >> 14), y = py + ((R * sn(t)) >> 14);
+    if (x < -256 || x > (W + 1) << 8 || y < -256 || y > (H + 1) << 8) continue;
+    // a spot shared out over the four LEDs round it
+    const ix = (x - 128) >> 8, iy = (y - 128) >> 8, fx = (x - 128) & 255, fy = (y - 128) & 255;
+    for (let e = 0; e < 4; e++) {
+      const xx = ix + (e & 1), yy = iy + (e >> 1);
+      if (xx < 0 || xx > W - 1 || yy < 0 || yy > H - 1) continue;
+      const w = ((e & 1 ? fx : 256 - fx) * (e >> 1 ? fy : 256 - fy)) >> 8;
+      const o = (yy * W + xx) * 3;
+      let u = A[o] + ((cr * w) >> 8);
+      A[o] = u > 65535 ? 65535 : u;
+      u = A[o + 1] + ((cg * w) >> 8);
+      A[o + 1] = u > 65535 ? 65535 : u;
+      u = A[o + 2] + ((cb * w) >> 8);
+      A[o + 2] = u > 65535 ? 65535 : u;
     }
   }
 }
@@ -555,7 +528,7 @@ function gather(s) {
       SX[n] = front;
       SY[n] = y;
       SS[n] = s.CK[c] === 1 ? 0 : 8;
-      SB[n] = (220 * sc) >> 8;
+      SB[n] = (170 * sc) >> 8;
       SC[n] = sc > 200 ? 1 : 0;
       n++;
       // tail lamp, brighter while it brakes
@@ -599,11 +572,12 @@ export function draw(display, params) {
     const S = (A1 * (sn(x * 160 + y * 9 + P1) >> 4) + A2 * (sn(x * 290 - y * 14 + P2) >> 4) + A3 * (sn(x * 96 + y * 5 + P3) >> 4)) >> 8;
     return tdiv(D * S, 20480);
   };
-  // the glow each light leaves in the cloth
+  // the glow each light leaves in the cloth: the finer the thread, the more threads to catch it
+  const hz = at3([140, 256, 420], k4);
   G.fill(0);
   for (let i = 0; i < n; i++) {
-    const sp = SS[i], B = SB[i];
-    glow(G, SX[i], SY[i], (ZR[sp] * B) >> 6, (ZG[sp] * B) >> 6, (ZB[sp] * B) >> 6);
+    const sp = SS[i], B = (SB[i] * hz) >> 8;
+    glow(G, SX[i], SY[i], (ZR[sp] * B) >> 7, (ZG[sp] * B) >> 7, (ZB[sp] * B) >> 7);
   }
   {
     // the fold's shading every fourth row: each face of a fold as bright as it is turned to the street
@@ -687,7 +661,16 @@ export function draw(display, params) {
     }
     if (dis > 0) {
       const ra = (((B * E1[1]) >> 8) * dis) >> 9;
-      if (ra >= 6) ring(A, px, py, sx, pk, l0, l1, ra);
+      if (ra >= 30)
+        for (let q = l0; q < l1; q++) {
+          const v = (((ra * LWT[q]) >> 8) * 190) >> 8;
+          ring(A, px, py, sx, (pk * LAM[q]) >> 8, 643, (v * LR[q]) >> 2, (v * LG[q]) >> 2, (v * LB[q]) >> 2);
+        }
+      else if (ra >= 8) {
+        // a faint light's ring in its own colour, at its strongest line, in beads two LEDs apart
+        const v = (ra * 190) >> 8;
+        ring(A, px, py, sx, (pk * LAM[ML[sp]]) >> 8, 402, (v * ZR[sp]) >> 2, (v * ZG[sp]) >> 2, (v * ZB[sp]) >> 2);
+      }
     }
   }
   // the panel: the cloth, faintly lit by the street below and the sky above and by the glow, and the
@@ -696,7 +679,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y += 2) {
     // the cloth is smooth enough to work out once for two rows and, for the glow, two LEDs; the
     // folds are worked out for every column
-    const br = 40 + ((y * 280) >> 7), bg = 50 + ((y * 150) >> 7), bb = 120 - ((y * 40) >> 7);
+    const br = 30 + ((y * 190) >> 7), bg = 40 + ((y * 100) >> 7), bb = 100 - ((y * 30) >> 7);
     const j = y >> 2, fy = y & 3, g0 = j * NX * 3, g1 = g0 + NX * 3;
     for (let i = 0; i < NX * 3; i += 3) {
       RV[i] = br + G[g0 + i] + (((G[g1 + i] - G[g0 + i]) * fy) >> 2);

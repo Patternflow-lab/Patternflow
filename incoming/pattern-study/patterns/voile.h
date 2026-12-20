@@ -74,7 +74,7 @@ static const int32_t LINES[NLN][5] = {
     {215, 70, 110, 255, 200}, {250, 120, 220, 255, 120},
 };
 static int32_t LAM[NLN], LR[NLN], LG[NLN], LB[NLN], LWT[NLN];
-static int32_t ZR[NSP], ZG[NSP], ZB[NSP];
+static int32_t ZR[NSP], ZG[NSP], ZB[NSP], ML[NSP];
 
 // fixed lights: x, y (LEDs), spectrum, brightness (Q8), the Lamps value it comes in at (Q8, -1 always), core
 constexpr int32_t NFIX = 8;
@@ -197,6 +197,7 @@ static void tables() {
       ZR[i] += (l[1] * l[4]) >> 8;
       ZG[i] += (l[2] * l[4]) >> 8;
       ZB[i] += (l[3] * l[4]) >> 8;
+      if (k == SP0[i] || l[4] > LWT[ML[i]]) ML[i] = k;
     }
   for (int32_t i = 0; i < NRAD; i++) {
     const int32_t R = RADQ[i], R2 = R * R;
@@ -444,55 +445,34 @@ static void glow(int32_t px, int32_t py, int32_t gr, int32_t gg, int32_t gb) {
 }
 
 // a ring of colour round a light seen through a weave that has lost its order: the first order
-// spread evenly round its circle, one circle a line, the whole drawn out sideways by the fold
-static void ring(int32_t px, int32_t py, int32_t sx, int32_t pk, int32_t l0, int32_t l1, int32_t amp) {
-  const int32_t isx = 65536 / sx;
-  const int32_t RQ = RADQ[0];
-  int32_t rmin = 1 << 30, rmax = 0;
-  for (int32_t q = l0; q < l1; q++) {
-    const int32_t R = (pk * LAM[q]) >> 8;
-    if (R < rmin) rmin = R;
-    if (R > rmax) rmax = R;
-  }
-  const int32_t ro = rmax + RQ, ri = rmin - RQ;
-  const int32_t ro2 = ro * ro, ri2 = ri > 0 ? ri * ri : 0;
-  int32_t y0 = (py - ro - 128 + 255) >> 8, y1 = (py + ro - 128) >> 8;
-  if (y0 < 0) y0 = 0;
-  if (y1 > H - 1) y1 = H - 1;
-  for (int32_t y = y0; y <= y1; y++) {
-    const int32_t dy = (y << 8) + 128 - py;
-    const int32_t dy2 = dy * dy;
-    if (dy2 >= ro2) continue;
-    const int32_t xo = (isqrt(ro2 - dy2) * sx) >> 8;
-    const int32_t xi = dy2 < ri2 ? (isqrt(ri2 - dy2) * sx) >> 8 : 0;
-    // the left arc and the right arc of this row
-    for (int32_t side = 0; side < 2; side++) {
-      int32_t x0, x1;
-      if (side == 0) {
-        x0 = (px - xo - 128 + 255) >> 8;
-        x1 = (px - xi - 128) >> 8;
-      } else {
-        x0 = (px + xi - 128 + 255) >> 8;
-        x1 = (px + xo - 128) >> 8;
-        const int32_t prev = (px - xi - 128) >> 8;
-        if (x0 <= prev) x0 = prev + 1;
-      }
-      if (x0 < 0) x0 = 0;
-      if (x1 > W - 1) x1 = W - 1;
-      int32_t o = (y * W + x0) * 3;
-      for (int32_t x = x0; x <= x1; x++, o += 3) {
-        const int32_t u = (((x << 8) + 128 - px) * isx) >> 8;
-        const int32_t r2 = u * u + dy2;
-        for (int32_t q = l0; q < l1; q++) {
-          const int32_t R = (pk * LAM[q]) >> 8;
-          const int32_t d = iabs((r2 - R * R) / (2 * R));
-          if (d > RQ) continue;
-          const int32_t wq = BUMP[d];
-          if (wq == 0) continue;
-          const int32_t a = (((amp * LWT[q]) >> 8) * wq) >> 8;
-          add3(o, (a * LR[q]) >> 2, (a * LG[q]) >> 2, (a * LB[q]) >> 2);
-        }
-      }
+// spread evenly round its circle, one circle a line, the whole drawn out sideways by the fold, laid
+// down as spots 804/sp LEDs apart (643 a LED and a quarter, 402 two) and no wider than twice its height
+static void ring(int32_t px, int32_t py, int32_t sx, int32_t R, int32_t sp, int32_t cr, int32_t cg, int32_t cb) {
+  const int32_t a = (R * (sx > 512 ? 512 : sx)) >> 8;
+  int32_t N = ((a + R) * sp) >> 16;
+  N = N < 12 ? 12 : N > 400 ? 400 : N;
+  const int32_t stp = 1048576 / N;
+  for (int32_t j = 0, t8 = 0; j < N; j++, t8 += stp) {
+    const int32_t t = t8 >> 8;
+    const int32_t x = px + ((a * cs(t)) >> 14), y = py + ((R * sn(t)) >> 14);
+    if (x < -256 || x > (W + 1) << 8 || y < -256 || y > (H + 1) << 8) continue;
+    // a spot shared out over the four LEDs round it
+    const int32_t ix = (x - 128) >> 8, iy = (y - 128) >> 8, fx = (x - 128) & 255, fy = (y - 128) & 255;
+    if (ix >= 0 && ix < W - 1 && iy >= 0 && iy < H - 1) {
+      // all four on the panel
+      const int32_t o = (iy * W + ix) * 3;
+      const int32_t w0 = ((256 - fx) * (256 - fy)) >> 8, w1 = (fx * (256 - fy)) >> 8, w2 = ((256 - fx) * fy) >> 8, w3 = (fx * fy) >> 8;
+      add3(o, (cr * w0) >> 8, (cg * w0) >> 8, (cb * w0) >> 8);
+      add3(o + 3, (cr * w1) >> 8, (cg * w1) >> 8, (cb * w1) >> 8);
+      add3(o + W * 3, (cr * w2) >> 8, (cg * w2) >> 8, (cb * w2) >> 8);
+      add3(o + W * 3 + 3, (cr * w3) >> 8, (cg * w3) >> 8, (cb * w3) >> 8);
+      continue;
+    }
+    for (int32_t e = 0; e < 4; e++) {
+      const int32_t xx = ix + (e & 1), yy = iy + (e >> 1);
+      if (xx < 0 || xx > W - 1 || yy < 0 || yy > H - 1) continue;
+      const int32_t w = (((e & 1) ? fx : 256 - fx) * ((e >> 1) ? fy : 256 - fy)) >> 8;
+      add3((yy * W + xx) * 3, (cr * w) >> 8, (cg * w) >> 8, (cb * w) >> 8);
     }
   }
 }
@@ -542,7 +522,7 @@ static int32_t gather() {
       SX[n] = front;
       SY[n] = y;
       SS[n] = CK[c] == 1 ? 0 : 8;
-      SB[n] = (220 * sc) >> 8;
+      SB[n] = (170 * sc) >> 8;
       SC[n] = sc > 200 ? 1 : 0;
       n++;
       // tail lamp, brighter while it brakes
@@ -595,11 +575,12 @@ void draw() {
   fA2 = FA[1] * 6;
   fA3 = FA[2] * 4;
   const int32_t T4 = (int32_t)(((tk * 59u) >> 4) & 4095u), T5 = (int32_t)(((tk * 37u) >> 4) & 4095u), T6 = (int32_t)(((tk * 101u) >> 4) & 4095u);
-  // the glow each light leaves in the cloth
+  // the glow each light leaves in the cloth: the finer the thread, the more threads to catch it
+  const int32_t hz = at3(140, 256, 420, k4);
   memset(G, 0, (size_t)NX * NY * 3 * 4);
   for (int32_t i = 0; i < n; i++) {
-    const int32_t sp = SS[i], B = SB[i];
-    glow(SX[i], SY[i], (ZR[sp] * B) >> 6, (ZG[sp] * B) >> 6, (ZB[sp] * B) >> 6);
+    const int32_t sp = SS[i], B = (SB[i] * hz) >> 8;
+    glow(SX[i], SY[i], (ZR[sp] * B) >> 7, (ZG[sp] * B) >> 7, (ZB[sp] * B) >> 7);
   }
   // the fold's shading every fourth row: each face of a fold as bright as it is turned to the street
   for (int32_t yb = 0; yb < H >> 2; yb++)
@@ -679,7 +660,16 @@ void draw() {
     }
     if (dis > 0) {
       const int32_t ra = (((B * E1[1]) >> 8) * dis) >> 9;
-      if (ra >= 6) ring(px, py, sx, pk, l0, l1, ra);
+      if (ra >= 30)
+        for (int32_t q = l0; q < l1; q++) {
+          const int32_t v = (((ra * LWT[q]) >> 8) * 190) >> 8;
+          ring(px, py, sx, (pk * LAM[q]) >> 8, 643, (v * LR[q]) >> 2, (v * LG[q]) >> 2, (v * LB[q]) >> 2);
+        }
+      else if (ra >= 8) {
+        // a faint light's ring in its own colour, at its strongest line, in beads two LEDs apart
+        const int32_t v = (ra * 190) >> 8;
+        ring(px, py, sx, (pk * LAM[ML[sp]]) >> 8, 402, (v * ZR[sp]) >> 2, (v * ZG[sp]) >> 2, (v * ZB[sp]) >> 2);
+      }
     }
   }
   // the panel: the cloth, faintly lit by the street below and the sky above and by the glow, and the
@@ -690,7 +680,7 @@ void draw() {
   for (int32_t y = 0; y < H; y += 2) {
     // the cloth is smooth enough to work out once for two rows and, for the glow, two LEDs; the
     // folds are worked out for every column
-    const int32_t br = 40 + ((y * 280) >> 7), bg = 50 + ((y * 150) >> 7), bb = 120 - ((y * 40) >> 7);
+    const int32_t br = 30 + ((y * 190) >> 7), bg = 40 + ((y * 100) >> 7), bb = 100 - ((y * 30) >> 7);
     const int32_t j = y >> 2, fy = y & 3;
     const int32_t* G0 = G + j * NX * 3;
     const int32_t* G1 = G0 + NX * 3;
