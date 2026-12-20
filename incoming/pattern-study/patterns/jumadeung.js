@@ -12,17 +12,18 @@
 // @knobs Fretwork=-1..1, Rings=0..4, Wick=-1..1, Stand=-1..1
 //
 // Knob 1: Fretwork. How the paper figures are cut. At -1 they are solid and a little fuller, so
-// their shadows are whole dark masses. In the middle each figure is pricked with small holes that
-// throw points of light into its shadow. At 1 the holes are opened until the figures are lace, and
-// a shadow is a net of light.
+// their shadows are whole dark masses. At 0 they are plain cut paper. Above it holes are pricked in
+// each figure a world unit in from its outline, and they open as the knob turns until at 1 every
+// broad figure is lace inside a solid rim and throws a net of light, while the birds and the pine
+// trunks, too thin to hold a hole, stay whole.
 // Knob 2: Rings. How many rings of figures hang from the axle: the mountain ring alone at 0, the
 // moon ring and the pine ring joining at 1 and 2, then clouds at 3 and a skein of birds at 4. Each
 // ring hangs at its own distance from the flame and its gears turn it at its own pace, some
 // against the others.
 // Knob 3: Wick. How long the wick is trimmed. At -1 the flame is a small bead: the shade is dim, the
-// shadows are crisp and the vane barely turns, now and then stalling. At 1 the flame is tall and
-// restless: the shade is bright, the shadows soften, the rings run fast and draughts catch it more
-// often.
+// shadows are crisp and the vane turns slowly, all but stopping when a draught catches the flame.
+// At 1 the flame is tall and restless: the shade is bright, the shadows soften, the rings run fast
+// and draughts catch it more often.
 // Knob 4: Stand. How high the candle stands inside the lantern. At -1 it sits on the floor of the
 // lantern and every shadow is thrown up and stretched, so the moons swell over the top of the
 // shade. At 1 it stands on a tall spike near the middle and the shadows are thrown down, the
@@ -33,8 +34,8 @@
 // turns a paper vane at the top and the vane turns the axle and, through small gears, the rings of
 // cut paper hung round it. Every point of the shade sees the flame past one point of each ring at
 // the same bearing, nearer the flame's height by the ratio of the ring's radius to the shade's, so
-// a ring's shadow is that ring's figures magnified by that ratio and blurred by the flame's size
-// times what is left of it. The far half of the shade shows faintly through the near half, its
+// a ring's shadow is that ring's figures magnified by the shade's radius over the ring's and
+// blurred by the flame's size times what is left of the way. The far half of the shade shows faintly through the near half, its
 // shadows running the other way. The candle burns down over about nine minutes and the shadows
 // climb as the flame sinks with it; when it is spent the flame gutters and goes out, the rings
 // coast to a stop in the dark, and a new candle is lit. Draughts now and then lean the flame, and

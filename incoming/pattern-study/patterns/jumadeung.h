@@ -12,14 +12,20 @@
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, each column's
 // bearing on the shade, the hole pattern and the paper's colour, and takes
-// about 88 KB from the heap in one piece: the five rings' cut paper as signed
+// about 86 KB from the heap in one piece: the five rings' cut paper as signed
 // distances, one byte a texel, and the mask, the chamfer distances and the
-// sums it builds them from. The first update() builds the rings, once, and
-// runs 180 ticks before the panel opens. A tick burns the candle, moves the
-// draught, the flicker and the twist, and turns the five rings. A frame works
-// out the row of each ring each row of the shade sees, the light down the
-// shade and the ribs, then reads each ring twice for each LED of the shade,
-// near side and far side, from four texels. No libm call runs after setup().
+// sums it builds them from. Once the rings are built the mask and the
+// distances hold the least and the most of the four texels each sample reads.
+// The first update() builds the rings and runs 180 ticks before the panel
+// opens. A tick burns the candle, moves the draught, the flicker and the
+// twist, and turns the five rings. A frame works out which texel each column
+// sees on each ring, the row of each ring each row of the shade sees, the
+// light down the shade and the ribs. Then, row by row and ring by ring, it
+// reads the near side for every LED of the shade and the far side, which the
+// paper blurs, for every other column of every other row, passing over paper
+// too far from a figure to shade it and paper deep inside one, and only the
+// rest reads four texels. It ran about 6.9 ms at the opening and 9.2 ms at
+// the heaviest setting on the PC's estimate. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
