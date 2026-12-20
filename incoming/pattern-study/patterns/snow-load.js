@@ -37,6 +37,7 @@ const GW = 32, GH = 64, NG = GW * GH; // the powder grid, two LEDs a cell
 const NB = 240; // bough slots
 const NC = 96; // clump slots
 const NF = 420; // flake slots
+const NS = 160; // spark slots: the glitter thrown off as a bough lets go
 const HZ = 116; // the horizon row
 const FULL = 65536; // a bough's fill when it holds all it can
 
@@ -131,6 +132,9 @@ function newState() {
     CM: new Int32Array(NC), CT: new Int32Array(NC), CB: new Int32Array(NC), CS: new Uint8Array(NC),
     // flakes: Q8 position, fall speed, sway phase, near or far
     FX: new Int32Array(NF), FY: new Int32Array(NF), FV: new Int32Array(NF), FP: new Int32Array(NF), FZ: new Uint8Array(NF),
+    // sparks: Q8 position and speed, ticks left, and the next slot to take
+    SX: new Int32Array(NS), SY: new Int32Array(NS), SU: new Int32Array(NS), SV: new Int32Array(NS), SL: new Int32Array(NS),
+    sk: 0,
     // the powder in the air, and the snow piled under the near tree (Q8 rows)
     M: new Int32Array(NG), M2: new Int32Array(NG), MR: new Int32Array(GH),
     G: new Int32Array(W),
@@ -190,6 +194,7 @@ function layout(s) {
   }
   s.nb = nb;
   for (let c = 0; c < NC; c++) s.CS[c] = 0;
+  for (let i = 0; i < NS; i++) s.SL[i] = 0;
   for (let i = 0; i < NG; i++) s.M[i] = 0;
   for (let y = 0; y < GH; y++) s.MR[y] = 0;
   for (let x = 0; x < W; x++) {
@@ -293,6 +298,23 @@ function shed(s, b, frac) {
     addMist(s, x, y, pe);
     addMist(s, x, y + 3, pe >> 1);
     addMist(s, x + side * 2, y + 1, pe >> 1);
+  }
+  // and glitters for a moment as it goes
+  let ns = 4 + (rel >> 9);
+  if (ns > 16) ns = 16;
+  for (let i = 0; i < ns; i++) {
+    const h = (lx * (80 + rndi(s, 176))) >> 8;
+    const yq = topAt(s, b, h) - ((s.BP[b] * P[tdiv(h * 256, lx)]) >> 8);
+    const u = side * rndi(s, 48) + rndi(s, 64) - 32 + (s.wx >> 1);
+    const v = -16 - rndi(s, 56);
+    const life = 18 + rndi(s, 18);
+    const k = s.sk;
+    s.sk = k + 1 >= NS ? 0 : k + 1;
+    s.SX[k] = ((cx + side * h) << 8) + 128;
+    s.SY[k] = yq - 128;
+    s.SU[k] = u;
+    s.SV[k] = v;
+    s.SL[k] = life;
   }
   let n = 1 + tdiv(cm, csz);
   if (n > 5) n = 5;
@@ -439,6 +461,19 @@ function tick(s) {
       addMist(s, lx, ly - 1, m);
       s.CS[c] = 0;
     }
+  }
+  // sparks
+  for (let i = 0; i < NS; i++) {
+    if (s.SL[i] <= 0) continue;
+    let v = s.SV[i] + 4;
+    v -= v >> 4;
+    const u = s.SU[i] + ((s.wx - s.SU[i]) >> 4);
+    s.SU[i] = u;
+    s.SV[i] = v;
+    s.SX[i] += u;
+    s.SY[i] += v;
+    s.SL[i]--;
+    if (s.SX[i] < 0 || s.SX[i] >= W << 8 || s.SY[i] < 0 || s.SY[i] >= H << 8) s.SL[i] = 0;
   }
   // the pile under the tree settles
   if ((s.tk & 7) === 0) for (let x = 0; x < W; x++) s.G[x] -= (s.G[x] >> 9) + (s.G[x] > 0 ? 1 : 0);
@@ -772,7 +807,9 @@ export function draw(display, params) {
       mix(F, x, y, mr, mg, mb, a);
     }
   }
-  // the clumps
+  // the clumps, brighter than the snow still lying
+  const cl = lit + 56 > 255 ? 255 : lit + 56;
+  const cb = cl + 10 > 255 ? 255 : cl + 10;
   for (let c = 0; c < NC; c++) {
     if (!s.CS[c]) continue;
     const x = s.CX[c] >> 8, y = s.CY[c] >> 8, m = s.CM[c];
@@ -783,8 +820,15 @@ export function draw(display, params) {
         const R = (2 * r + 1) * (2 * r + 1);
         if (d > R + 1) continue;
         const sh = i + j > r ? 196 : 256;
-        put(F, x + i, y + j, (lit * sh) >> 8, ((lit + 4) * sh) >> 8, (((lit + 14 > 255 ? 255 : lit + 14)) * sh) >> 8);
+        put(F, x + i, y + j, (cl * sh) >> 8, (cl * sh) >> 8, (cb * sh) >> 8);
       }
+  }
+  // the sparks, white while they are fresh and fading out
+  for (let i = 0; i < NS; i++) {
+    const l = s.SL[i];
+    if (l <= 0) continue;
+    const w = l * 12 > 255 ? 255 : l * 12;
+    add(F, s.SX[i] >> 8, s.SY[i] >> 8, w, w, w);
   }
   // the flakes, each spread over the four LEDs it straddles
   for (let i = 0; i < NF; i++) {

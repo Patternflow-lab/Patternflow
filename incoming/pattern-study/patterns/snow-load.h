@@ -12,14 +12,16 @@
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, how much of its
 // length a bent bough keeps across, the snow's profile along a bough, and takes
-// about 66 KB from the heap in one piece: 240 bough slots, 96 clumps, 420
-// flakes, two copies of the 32 by 64 powder grid and the frame. A tick works
-// out each bough's shape, loads it, moves its spring and lets go of its snow
-// when it is full, too steep or thrown; moves each clump and tests it against
-// the boughs below it on its own tree; sinks, drifts, spreads and thins the
-// powder; and moves the flakes. A frame lays the sky by rows, draws each tree's
+// about 67 KB from the heap in one piece: 240 bough slots, 96 clumps, 160
+// sparks, 420 flakes, two copies of the 32 by 64 powder grid and the frame. A
+// tick works out each bough's shape, loads it, moves its spring and lets go of
+// its snow when it is full, too steep or thrown; moves each clump and tests it
+// against the boughs below it on its own tree; moves the sparks; sinks, drifts,
+// spreads and thins the powder, passing over the rows of the grid that hold
+// none; and moves the flakes. A frame lays the sky by rows, draws each tree's
 // core, trunk and boughs column by column, the pile, the powder read from the
-// grid with fixed weights, the clumps and the flakes. The first update() runs
+// grid with fixed weights where the grid holds any, the clumps, the sparks and
+// the flakes. The first update() runs
 // 240 ticks before the panel opens. No libm call runs after setup().
 
 #pragma once
@@ -48,6 +50,7 @@ constexpr int32_t GW = 32, GH = 64, NG = GW * GH;  // the powder grid, two LEDs 
 constexpr int32_t NB = 240;      // bough slots
 constexpr int32_t NC = 96;       // clump slots
 constexpr int32_t NF = 420;      // flake slots
+constexpr int32_t NS = 160;      // spark slots: the glitter thrown off as a bough lets go
 constexpr int32_t HZ = 116;      // the horizon row
 constexpr int32_t FULL = 65536;  // a bough's fill when it holds all it can
 
@@ -91,6 +94,7 @@ static uint32_t tk = 0;
 static int32_t TX[5], TB[5], TH[5], TS[5], TD[5], T0[5], T1[5];
 static int32_t RID[W], G[W];
 static int32_t SR[H], SG[H], SB[H];
+static int32_t sk = 0;
 static int32_t fall = 160, wx = 0, gt = 300, gp = 0, gl = 1, gm = 0, gd = 1, ga = 0, moon = 200;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
@@ -98,6 +102,7 @@ static int32_t *BT = nullptr, *BS, *BF, *BY, *BJ, *BR, *BM, *BD, *BV, *BL, *BA, 
 static int32_t *CX, *CY, *CU, *CV, *CM, *CT, *CB;
 static uint8_t* CS;
 static int32_t *FX, *FY, *FV, *FP;
+static int32_t *SX, *SY, *SU, *SV, *SL;
 static uint8_t* FZ;
 static int32_t *M, *M2;
 static uint32_t MR[GH];
@@ -157,8 +162,9 @@ static void tables() {
     }
     PAV = sum >> 8;
   }
-  uint8_t* m = (uint8_t*)PFMem::alloc((size_t)NB * 4 * 15 + (size_t)NC * 4 * 7 + NC + (size_t)NF * 4 * 4 + NF +
-                                      (size_t)NG * 4 * 2 + (size_t)N * 3);
+  const size_t bytes = (size_t)NB * 4 * 15 + (size_t)NC * 4 * 7 + (size_t)NF * 4 * 4 + (size_t)NS * 4 * 5 + (size_t)NG * 4 * 2 +
+                       NC + NF + (size_t)N * 3;
+  uint8_t* m = (uint8_t*)PFMem::alloc(bytes);
   if (!m) return;
   int32_t* q = (int32_t*)m;
   int32_t** bough[15] = {&BT, &BS, &BF, &BY, &BJ, &BR, &BM, &BD, &BV, &BL, &BA, &BC, &BX, &BP, &BK};
@@ -176,6 +182,11 @@ static void tables() {
     *flake[i] = q;
     q += NF;
   }
+  int32_t** spark[5] = {&SX, &SY, &SU, &SV, &SL};
+  for (int32_t i = 0; i < 5; i++) {
+    *spark[i] = q;
+    q += NS;
+  }
   M = q;
   q += NG;
   M2 = q;
@@ -186,7 +197,7 @@ static void tables() {
   FZ = u8;
   u8 += NF;
   FB = u8;
-  memset(m, 0, (size_t)NB * 4 * 15 + (size_t)NC * 4 * 7 + NC + (size_t)NF * 4 * 4 + NF + (size_t)NG * 4 * 2 + (size_t)N * 3);
+  memset(m, 0, bytes);
   tablesBuilt = true;
 }
 
@@ -281,6 +292,7 @@ static void layout() {
   }
   nb = n;
   for (int32_t c = 0; c < NC; c++) CS[c] = 0;
+  for (int32_t i = 0; i < NS; i++) SL[i] = 0;
   for (int32_t i = 0; i < NG; i++) M[i] = 0;
   for (int32_t y = 0; y < GH; y++) MR[y] = 0;
   for (int32_t x = 0; x < W; x++) {
@@ -334,6 +346,25 @@ static void shed(int32_t b, int32_t frac) {
     addMist(x, y, pe);
     addMist(x, y + 3, pe >> 1);
     addMist(x + side * 2, y + 1, pe >> 1);
+  }
+  // and glitters for a moment as it goes
+  int32_t ns = 4 + (rel >> 9);
+  if (ns > 16) ns = 16;
+  for (int32_t i = 0; i < ns; i++) {
+    const int32_t h = (lx * (80 + rndi(176))) >> 8;
+    const int32_t yq = topAt(b, h) - ((BP[b] * P[h * 256 / lx]) >> 8);
+    const int32_t u0 = side * rndi(48);
+    const int32_t u1 = rndi(64);
+    const int32_t u = u0 + u1 - 32 + (wx >> 1);
+    const int32_t v = -16 - rndi(56);
+    const int32_t life = 18 + rndi(18);
+    const int32_t k = sk;
+    sk = k + 1 >= NS ? 0 : k + 1;
+    SX[k] = ((cx + side * h) << 8) + 128;
+    SY[k] = yq - 128;
+    SU[k] = u;
+    SV[k] = v;
+    SL[k] = life;
   }
   int32_t n = 1 + cm / csz;
   if (n > 5) n = 5;
@@ -489,6 +520,19 @@ static void tick() {
       addMist(lx, ly - 1, m);
       CS[c] = 0;
     }
+  }
+  // sparks
+  for (int32_t i = 0; i < NS; i++) {
+    if (SL[i] <= 0) continue;
+    int32_t v = SV[i] + 4;
+    v -= v >> 4;
+    const int32_t u = SU[i] + ((wx - SU[i]) >> 4);
+    SU[i] = u;
+    SV[i] = v;
+    SX[i] += u;
+    SY[i] += v;
+    SL[i]--;
+    if (SX[i] < 0 || SX[i] >= W << 8 || SY[i] < 0 || SY[i] >= H << 8) SL[i] = 0;
   }
   // the pile under the tree settles
   if ((tk & 7u) == 0)
@@ -816,7 +860,9 @@ void draw() {
       mix(x, y, mr, mg, mb, a);
     }
   }
-  // the clumps
+  // the clumps, brighter than the snow still lying
+  const int32_t cl = lit + 56 > 255 ? 255 : lit + 56;
+  const int32_t cb = cl + 10 > 255 ? 255 : cl + 10;
   for (int32_t c = 0; c < NC; c++) {
     if (!CS[c]) continue;
     const int32_t x = CX[c] >> 8, y = CY[c] >> 8, m = CM[c];
@@ -827,8 +873,15 @@ void draw() {
         const int32_t R = (2 * r + 1) * (2 * r + 1);
         if (d > R + 1) continue;
         const int32_t sh = i + j > r ? 196 : 256;
-        put(x + i, y + j, (lit * sh) >> 8, ((lit + 4) * sh) >> 8, ((lit + 14 > 255 ? 255 : lit + 14) * sh) >> 8);
+        put(x + i, y + j, (cl * sh) >> 8, (cl * sh) >> 8, (cb * sh) >> 8);
       }
+  }
+  // the sparks, white while they are fresh and fading out
+  for (int32_t i = 0; i < NS; i++) {
+    const int32_t l = SL[i];
+    if (l <= 0) continue;
+    const int32_t w = l * 12 > 255 ? 255 : l * 12;
+    add(SX[i] >> 8, SY[i] >> 8, w, w, w);
   }
   // the flakes, each spread over the four LEDs it straddles
   for (int32_t i = 0; i < NF; i++) {
