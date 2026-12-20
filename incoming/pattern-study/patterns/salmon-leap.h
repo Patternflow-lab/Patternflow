@@ -730,8 +730,8 @@ static void add(int32_t x, int32_t y, int32_t r, int32_t g, int32_t b) {
 // upstream from the top pool under the glassy water
 static int32_t poolVis(int32_t f) {
   const int32_t l = FL[f];
-  int32_t vis = 248 - ((FY[f] >> 8) - PT[l]) * 4;
-  vis = vis < 176 ? 176 : vis > 248 ? 248 : vis;
+  int32_t vis = 256 - ((FY[f] >> 8) - PT[l]) * 3;
+  vis = vis < 208 ? 208 : vis > 256 ? 256 : vis;
   if (l == 0) {
     const int32_t fade = FT[f] * 4;
     if (fade < vis) vis = fade < 0 ? 0 : fade;
@@ -834,7 +834,7 @@ static void drawFish(int32_t f) {
       }
       const int32_t p = y * W + x;
       int32_t w = (cov * vis) >> 8;
-      if (under) w = (w * (255 - (fmb[p] >> 1))) >> 8;
+      if (under) w = (w * (255 - (fmb[p] >> 2))) >> 8;
       uint8_t* o = fb + p * 3;
       o[0] = (uint8_t)(o[0] + (((r - o[0]) * w) >> 8));
       o[1] = (uint8_t)(o[1] + (((g - o[1]) * w) >> 8));

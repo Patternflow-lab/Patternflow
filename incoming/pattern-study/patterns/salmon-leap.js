@@ -725,8 +725,8 @@ const CR = [
 // upstream from the top pool under the glassy water
 function poolVis(s, f) {
   const l = s.FL[f];
-  let vis = 248 - ((s.FY[f] >> 8) - s.PT[l]) * 4;
-  vis = vis < 176 ? 176 : vis > 248 ? 248 : vis;
+  let vis = 256 - ((s.FY[f] >> 8) - s.PT[l]) * 3;
+  vis = vis < 208 ? 208 : vis > 256 ? 256 : vis;
   if (l === 0) {
     const fade = s.FT[f] * 4;
     if (fade < vis) vis = fade < 0 ? 0 : fade;
@@ -822,7 +822,7 @@ function drawFish(s, f, F) {
       }
       let w = (cov * vis) >> 8;
       const o = (y * W + x) * 3;
-      if (st <= 1 || st === 5) w = (w * (255 - (s.FM[y * W + x] >> 1))) >> 8;
+      if (st <= 1 || st === 5) w = (w * (255 - (s.FM[y * W + x] >> 2))) >> 8;
       F[o] = F[o] + (((r > 255 ? 255 : r) - F[o]) * w >> 8);
       F[o + 1] = F[o + 1] + (((g > 255 ? 255 : g) - F[o + 1]) * w >> 8);
       F[o + 2] = F[o + 2] + (((b > 255 ? 255 : b) - F[o + 2]) * w >> 8);
