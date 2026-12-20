@@ -110,7 +110,6 @@ function newState() {
   return {
     E: new Int32Array(NG), // acid plus, alkali minus
     T: new Int32Array(NG),
-    HR: new Int32Array(GH * W), // the grid widened to the panel, row by row
     PT: new Int32Array(1024), // how far from neutral, sixteenths of a pH, by size
     F: new Uint8Array(N * 3),
     LX: new Int32Array(ME), // the lead's left column, Q8
@@ -401,6 +400,13 @@ export function update(dt, input, params) {
   }
 }
 
+// a grid row read at panel column x, four times over: a quarter of the way to the neighbour
+function wide(E, r, x) {
+  const k = x >> 1, c = E[r + k];
+  if (x & 1) return 3 * c + (k < GW - 1 ? E[r + k + 1] : c);
+  return (k > 0 ? E[r + k - 1] : c) + 3 * c;
+}
+
 // add white light to a spot centred on (x, y), Q8, over two by two LEDs
 function glint(F, x, y, v) {
   const ix = (x - 128) >> 8, iy = (y - 128) >> 8, fx = (x - 128) & 255, fy = (y - 128) & 255;
@@ -427,16 +433,7 @@ export function draw(display, params) {
     for (let p = 0; p < N; p++) display.setPixel(p & 63, p >> 6, 0, 0, 0);
     return;
   }
-  const E = s.E, HR = s.HR, F = s.F, PT = s.PT;
-  // widen each grid row to the panel's 64 columns, four times over
-  for (let gy = SG; gy < GH; gy++) {
-    const r = gy * GW, o = gy * W;
-    for (let k = 0; k < GW; k++) {
-      const c = E[r + k], a = k > 0 ? E[r + k - 1] : c, b = k < GW - 1 ? E[r + k + 1] : c;
-      HR[o + 2 * k] = a + 3 * c;
-      HR[o + 2 * k + 1] = 3 * c + b;
-    }
-  }
+  const E = s.E, F = s.F, PT = s.PT;
   // the air over the jar
   for (let y = 0; y < SURF; y++)
     for (let x = 0; x < W; x++) {
@@ -450,9 +447,9 @@ export function draw(display, params) {
     const half = (2 * y - 1) >> 2;
     const g0 = half < SG ? SG : half, g1 = half + 1 > GH - 1 ? GH - 1 : half + 1 < SG ? SG : half + 1;
     const w1 = y & 1 ? 1 : 3, w0 = 4 - w1;
-    const r0 = g0 * W, r1 = g1 * W;
+    const r0 = g0 * GW, r1 = g1 * GW;
     for (let x = 0; x < W; x++) {
-      const v = w0 * HR[r0 + x] + w1 * HR[r1 + x];
+      const v = w0 * wide(E, r0, x) + w1 * wide(E, r1, x);
       let a = iabs(v) >> 8;
       if (a > 1023) a = 1023;
       const ph = v > 0 ? 112 - PT[a] : 112 + PT[a];
