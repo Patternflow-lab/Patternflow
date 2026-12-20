@@ -385,9 +385,9 @@ static void shed(int32_t b, int32_t frac) {
 static void weather() {
   const uint32_t t = tk;
   const int32_t base = at3(A_BASE, k3);
-  const int32_t band = 256 + ((sn((int32_t)((t * 4513u) >> 16)) * 92 + sn((int32_t)((t * 2777u) >> 16)) * 58) >> 14);
+  const int32_t band = 256 + ((sn((int32_t)((t * 7500u) >> 16)) * 92 + sn((int32_t)((t * 4700u) >> 16)) * 58) >> 14);
   fall = (base * band) >> 8;
-  moon = 196 + ((sn((int32_t)((t * 3301u) >> 16)) * 36 + sn((int32_t)((t * 1999u) >> 16)) * 24) >> 14) - (fall >> 5);
+  moon = 196 + ((sn((int32_t)((t * 6602u) >> 16)) * 36 + sn((int32_t)((t * 3998u) >> 16)) * 24) >> 14) - (fall >> 5);
   if (moon > 255) moon = 255;
   // gusts: most of them stir the boughs, a strong one now and then shakes a tree bare
   if (gp > 0) {
@@ -716,9 +716,9 @@ void draw() {
       r = 6 + ((34 * f) >> 8);
       g = 10 + ((44 * f) >> 8);
       b = 32 + ((58 * f) >> 8);
-      r += ((40 - r) * ov) >> 9;
-      g += ((48 - g) * ov) >> 9;
-      b += ((70 - b) * ov) >> 9;
+      r += ((52 - r) * ov) >> 8;
+      g += ((58 - g) * ov) >> 8;
+      b += ((76 - b) * ov) >> 8;
     } else {
       const int32_t f = (y - HZ) * 256 / (H - HZ);
       r = 70 + ((84 * f) >> 8);
