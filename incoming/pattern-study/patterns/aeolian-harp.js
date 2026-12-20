@@ -274,7 +274,7 @@ function strings(s) {
       tgt = (((((amax * lock) >> 8) * wf) >> 8) * tdiv(6 * 256, 5 + m)) >> 8;
       tgt = (tgt * ta) >> 8;
     }
-    s.A[i] += (tgt - s.A[i]) >> 6;
+    s.A[i] += (tgt - s.A[i]) >> 5;
     s.A2[i] = (s.A2[i] * 240) >> 8;
     // under the strobe each harmonic seems to turn at its own slow rate
     const v1 = (((s.M[i] * f * 97) >> 8) & 255) - 128;

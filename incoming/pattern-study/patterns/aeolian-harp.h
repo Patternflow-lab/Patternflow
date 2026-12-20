@@ -290,7 +290,7 @@ static void strings() {
       tgt = (((((amax * lock) >> 8) * wf) >> 8) * ((6 * 256) / (5 + m))) >> 8;
       tgt = (tgt * ta) >> 8;
     }
-    A[i] += (tgt - A[i]) >> 6;
+    A[i] += (tgt - A[i]) >> 5;
     A2[i] = (A2[i] * 240) >> 8;
     // under the strobe each harmonic seems to turn at its own slow rate
     const int32_t v1 = (((M[i] * f * 97) >> 8) & 255) - 128;
