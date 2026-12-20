@@ -12,9 +12,11 @@
 // @knobs Syrup=-1..1, Grades=0..4, Shake=-1..1, Tilt=-1..1
 //
 // Knob 1: Syrup. How thick the liquid is. At -1 it is water: the glitter drops in a few seconds
-// and the jar is disturbed again about four seconds after the last flake lands. In the middle it
-// is syrup and the cloud hangs for half a minute. At 1 it is thick enough that the fine silver and
-// the powder hang for minutes and the jar stands fifteen seconds between disturbances.
+// and the jar is disturbed again about four seconds after nearly all of it lands. In the middle
+// it is syrup: the gold is down in about twenty seconds and the silver in about a minute, and the
+// next disturbance comes within eighty seconds. At 1 it is thick enough that the fine silver and
+// the powder hang for minutes, and the jar is disturbed again after 160 seconds whether or not
+// the haze has cleared.
 // Knob 2: Grades. How many sizes of glitter are in the jar. Gold alone at 0; fine silver joins at
 // 1 and pearl powder at 2; copper sequins at 3 and gold leaf at 4. Each turn to a new count fills
 // the jar again and disturbs it at once.
@@ -26,7 +28,7 @@
 // low wall and the falling flakes drift towards it.
 //
 // The panel is the jar seen from the side, lit by a window beside it. Five rows of air stand over
-// the syrup. Each size sinks at its own speed, gold first and the leaf last, so after each
+// the syrup. Each size sinks at its own speed, copper first and pearl last, so after each
 // disturbance the cloud clears from the top in layers and the floor builds up in bands sorted by
 // size. Where flakes crowd they fall together faster. A flake that lands on the steep side of a
 // heap rolls down it. The pearl powder is a field that drifts down as one body and spreads into
