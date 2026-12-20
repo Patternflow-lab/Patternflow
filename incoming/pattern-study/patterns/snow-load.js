@@ -117,11 +117,11 @@ function newState() {
     // trees
     TX: new Int32Array(5), TB: new Int32Array(5), TH: new Int32Array(5), TS: new Int32Array(5), TD: new Int32Array(5),
     T0: new Int32Array(5), T1: new Int32Array(5),
-    // boughs: tree, side, tier (of 256 down the tree), root row, length jitter, seed, the
-    // exposed length, fill (of FULL), bend and its speed (Q12 slope)
+    // boughs: tree, side, tier (of 256 down the tree), root row, length jitter, seed,
+    // fill (of FULL), bend and its speed (Q12 slope)
     nb: 0,
     BT: new Int32Array(NB), BS: new Int32Array(NB), BF: new Int32Array(NB), BY: new Int32Array(NB),
-    BJ: new Int32Array(NB), BR: new Int32Array(NB), BE: new Int32Array(NB),
+    BJ: new Int32Array(NB), BR: new Int32Array(NB),
     BM: new Int32Array(NB), BD: new Int32Array(NB), BV: new Int32Array(NB),
     // worked out each tick: length, base slope, droop (Q8), span, snow peak (Q8), what it holds
     BL: new Int32Array(NB), BA: new Int32Array(NB), BC: new Int32Array(NB), BX: new Int32Array(NB),
@@ -132,7 +132,7 @@ function newState() {
     // flakes: Q8 position, fall speed, sway phase, near or far
     FX: new Int32Array(NF), FY: new Int32Array(NF), FV: new Int32Array(NF), FP: new Int32Array(NF), FZ: new Uint8Array(NF),
     // the powder in the air, and the snow piled under the near tree (Q8 rows)
-    M: new Int32Array(NG), M2: new Int32Array(NG),
+    M: new Int32Array(NG), M2: new Int32Array(NG), MR: new Uint8Array(GH),
     G: new Int32Array(W),
     RID: new Int32Array(W),
     // weather
@@ -191,6 +191,7 @@ function layout(s) {
   s.nb = nb;
   for (let c = 0; c < NC; c++) s.CS[c] = 0;
   for (let i = 0; i < NG; i++) s.M[i] = 0;
+  for (let y = 0; y < GH; y++) s.MR[y] = 0;
   for (let x = 0; x < W; x++) {
     s.G[x] = 0;
     s.RID[x] = 2 + ((ihash(x * 7 + 3) >>> 29) & 3) + ((ihash((x >> 2) + 101) >>> 30) & 3);
@@ -299,7 +300,9 @@ function shed(s, b, frac) {
     for (let i = 0; i < n; i++) {
       const h = (lx * (120 + rndi(s, 130))) >> 8;
       const yq = topAt(s, b, h) - ((s.BP[b] * P[tdiv(h * 256, lx)]) >> 8);
-      spawn(s, ((cx + side * h) << 8) + 128, yq - 256, side * (8 + rndi(s, 30)) + (s.wx >> 1), -rndi(s, 40), each, t, b);
+      const u = side * (8 + rndi(s, 30)) + (s.wx >> 1);
+      const v = -rndi(s, 40);
+      spawn(s, ((cx + side * h) << 8) + 128, yq - 256, u, v, each, t, b);
     }
   }
   // the freed bough whips up past where it rests
@@ -416,6 +419,7 @@ function tick(s) {
       const b = hit;
       const dep = (m * 3) >> 2;
       s.BM[b] += tdiv(dep << 8, s.BK[b] + 64) << 8;
+      if (s.BM[b] > 2 * FULL) s.BM[b] = 2 * FULL;
       s.BV[b] += tdiv(m * 6, s.BL[b] + 4);
       addMist(s, lx, ly - 1, (m - dep) * 2);
       s.CS[c] = 0;
@@ -478,10 +482,17 @@ function tick(s) {
       }
     for (let i = 0; i < NG; i++) M[i] = M2[i];
   }
-  for (let i = 0; i < NG; i++) {
-    const m = M[i];
-    M[i] = m - (m >> 7) - (m >> 9) - (m > 0 ? 1 : 0);
-    if (M[i] < 0) M[i] = 0;
+  // and which rows of the grid still hold any, so a frame can pass over the clear ones
+  for (let y = 0; y < GH; y++) {
+    let any = 0;
+    for (let i = y * GW; i < y * GW + GW; i++) {
+      const m = M[i];
+      if (m === 0) continue;
+      const k = m - (m >> 7) - (m >> 9) - 1;
+      M[i] = k < 0 ? 0 : k;
+      any |= k > 0 ? 1 : 0;
+    }
+    s.MR[y] = any;
   }
   // flakes
   const nf = 40 + ((fall * 380) >> 9);
@@ -494,7 +505,7 @@ function tick(s) {
       const y = rndi(s, H << 8);
       newFlake(s, i, y);
     } else if (s.FY[i] >= H << 8) newFlake(s, i, -256);
-    s.FP[i] += 37 + (i & 15);
+    s.FP[i] = (s.FP[i] + 37 + (i & 15)) & 4095;
     s.FX[i] += s.wx + ((sn(s.FP[i]) * (s.FZ[i] ? 9 : 5)) >> 14);
     s.FY[i] += s.FV[i];
     if (s.FX[i] < 0) s.FX[i] += W << 8;
@@ -530,7 +541,10 @@ export function update(dt, input, params) {
     if (s.rs === 0) s.rs = 1;
     s.nt = nt;
     layout(s);
-    for (let i = 0; i < NF; i++) newFlake(s, i, rndi(s, H << 8));
+    for (let i = 0; i < NF; i++) {
+      const y = rndi(s, H << 8);
+      newFlake(s, i, y);
+    }
     s.init = 1;
     for (let t = 0; t < PRE; t++) tick(s);
   }
@@ -708,6 +722,7 @@ export function draw(display, params) {
   const mr = (moon * 226) >> 8, mg = (moon * 232) >> 8, mb = (moon * 250) >> 8;
   for (let y = 0; y < H; y++) {
     const gy = y >> 1, gy2 = (y & 1) ? (gy < GH - 1 ? gy + 1 : gy) : gy > 0 ? gy - 1 : gy;
+    if (!s.MR[gy] && !s.MR[gy2]) continue;
     for (let x = 0; x < W; x++) {
       const gx = x >> 1, gx2 = (x & 1) ? (gx < GW - 1 ? gx + 1 : gx) : gx > 0 ? gx - 1 : gx;
       const v = M[gy * GW + gx] * 9 + M[gy * GW + gx2] * 3 + M[gy2 * GW + gx] * 3 + M[gy2 * GW + gx2];
