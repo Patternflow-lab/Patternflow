@@ -28,7 +28,7 @@ const NP = 1600; // flake slots
 // Grades keeps the first so many
 const KN = [560, 96, 0, 840, 30]; // flakes of each kind
 // sinking speed in the middle syrup, sixteenths of an LED a second
-const VT = [96, 150, 14, 38, 26];
+const VT = [96, 150, 21, 38, 26];
 const KC = [
   [240, 168, 56],
   [222, 96, 64],
@@ -107,7 +107,6 @@ function newState() {
     PAC: new Int32Array(W),
     G: new Int32Array(NG),
     G2: new Int32Array(NG),
-    FY: new Int32Array(GW),
     CL: new Int32Array(5 * 9),
     DN: new Int32Array(8 * 16),
     F: new Uint8Array(N * 3),
@@ -127,6 +126,7 @@ function newState() {
     reach: 256,
     cx: 32,
     FX: 0,
+    fy: 0,
     nfree: 0,
     nk: 3,
     init: 0,
@@ -280,7 +280,7 @@ function shake(s) {
         else s.G[gy * GW + c] = tdiv((m >> 4) * nw, (sum >> 4) + 1);
       }
   spread(s, g0, m);
-  for (let c = 0; c < GW; c++) s.FY[c] = rndi(s, 4096);
+  s.fy = rndi(s, 4096);
   s.E = 255;
   s.S = 0;
 }
@@ -327,21 +327,35 @@ function flip(s) {
   for (let gy = 0; gy < GH; gy++) for (let c = 0; c < GW; c++) G2[(GH - 1 - gy) * GW + c] = G[gy * GW + c];
   G.set(G2);
   // the floor is now the roof, the heaviest at the very top
+  let pm = 0, pl = 0, pn = 0;
   for (let x = 0; x < W; x++) {
     for (let l = s.HT[x] - 1; l >= 0; l--) {
       const c = s.ST[x * BM + l], k = (c & 7) - 1;
       s.ST[x * BM + l] = 0;
       if (k === 2) {
-        G[(l >> 1) * GW + (x >> 1)] += CM;
+        pm += CM;
+        pl += l;
+        pn++;
         continue;
       }
       spawn(s, k, (x << 12) + rndi(s, 4096), (l << 12) + rndi(s, 4096), depth(s, x), 0, 0, 0);
     }
-    if (s.PAC[x] > 0) {
-      G[(s.HT[x] >> 1) * GW + (x >> 1)] += s.PAC[x];
-      s.PAC[x] = 0;
-    }
+    pm += s.PAC[x];
+    s.PAC[x] = 0;
     s.HT[x] = 0;
+  }
+  // the powder that lay on the bed hangs under the roof as one even band
+  if (pm > 0) {
+    const th = pn >> 7 > 2 ? pn >> 7 : 2;
+    let g0 = (pn ? tdiv(pl, pn) >> 1 : 0) - (th >> 1);
+    g0 = g0 < 0 ? 0 : g0 > GH - th ? GH - th : g0;
+    let was = 0;
+    for (let c = g0 * GW; c < NG; c++) was += G[c];
+    let wsum = 0;
+    for (let c = 0; c < GW; c++) wsum += ZM[2 * c] >> 12;
+    const per = tdiv(pm, th);
+    for (let gy = g0; gy < g0 + th; gy++) for (let c = 0; c < GW; c++) G[gy * GW + c] += tdiv(per * (ZM[2 * c] >> 12), wsum);
+    spread(s, g0, was + pm);
   }
   s.E = 30;
   s.S = 0;
@@ -450,26 +464,22 @@ function tick(s) {
     s.PY[i] = y;
     s.PZ[i] = z;
   }
-  // the powder: each grid column sinks as one, a heavier column faster
+  // the powder is all one size, so the whole cloud sinks as one, its front level
   const vp = ((VT[2] * mul) >> 8) * 17 >> 3; // Q12 of a grid cell a tick
   const G = s.G;
-  let mt = 0;
-  for (let c = 0; c < NG; c++) mt += G[c];
-  const ma = (mt >> 5) + 1;
-  for (let c = 0; c < GW; c++) {
-    let m = 0;
-    for (let gy = 0; gy < GH; gy++) m += G[gy * GW + c];
-    let v = ((vp * gy) >> 14) + tdiv(vp * m, ma * 2);
-    s.FY[c] += v;
-    while (s.FY[c] >= 4096) {
-      s.FY[c] -= 4096;
+  s.fy += (vp * gy) >> 14;
+  while (s.fy >= 4096) {
+    s.fy -= 4096;
+    for (let c = 0; c < GW; c++) {
       const b = G[(GH - 1) * GW + c];
       s.PAC[2 * c] += b >> 1;
       s.PAC[2 * c + 1] += b - (b >> 1);
-      for (let gy = GH - 1; gy > 0; gy--) G[gy * GW + c] = G[(gy - 1) * GW + c];
-      G[c] = 0;
     }
-    // what reaches the bed settles on it
+    G.copyWithin(GW, 0, (GH - 1) * GW);
+    G.fill(0, 0, GW);
+  }
+  // what reaches the bed settles on it
+  for (let c = 0; c < GW; c++) {
     for (let j = 0; j < 2; j++) {
       const x = 2 * c + j;
       for (let gy = (H - s.HT[x]) >> 1; gy < GH; gy++) {
@@ -611,12 +621,12 @@ export function draw(display, params) {
     PL[x * 3 + 2] = (P[2] * LX[x]) >> 8;
   }
   for (let y = 0; y < H; y++) {
-    // the powder, a soft haze: each grid column read once a row at its own depth and
-    // toned, then shared between the LEDs either side of it
+    // the powder, a soft haze: each grid column read once a row and toned, then shared
+    // between the LEDs either side of it
+    const gq = (y << 7) - (s.fy >> 4) - 128; // Q8 grid row
+    const g0 = gq >> 8, f = gq & 255;
     let any = 0;
     for (let c = 0; c < GW; c++) {
-      const gq = (y << 7) - (s.FY[c] >> 4) - 128; // Q8 grid row
-      const g0 = gq >> 8, f = gq & 255;
       let u = 0;
       if (g0 >= 0 && g0 < GH) u += (G[g0 * GW + c] * (256 - f)) >> 8;
       if (g0 + 1 >= 0 && g0 + 1 < GH) u += (G[(g0 + 1) * GW + c] * f) >> 8;

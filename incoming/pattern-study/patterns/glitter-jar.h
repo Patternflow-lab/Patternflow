@@ -52,7 +52,7 @@ constexpr int32_t NP = 1600;     // flake slots
 // Grades keeps the first so many
 static const int32_t KN[5] = {560, 96, 0, 840, 30};  // flakes of each kind
 // sinking speed in the middle syrup, sixteenths of an LED a second
-static const int32_t VT[5] = {96, 150, 14, 38, 26};
+static const int32_t VT[5] = {96, 150, 21, 38, 26};
 static const int32_t KC[15] = {
     240, 168, 56, 222, 96, 64, 214, 152, 172, 190, 206, 228, 255, 216, 128,
 };
@@ -83,9 +83,9 @@ static int32_t* G = nullptr;   // the powder grid
 static int32_t* G2 = nullptr;
 static uint8_t* FB = nullptr;  // the frame
 
-static int32_t HT[W], PAC[W], FY[GW], CL[5 * 9], DN[8 * 16];
+static int32_t HT[W], PAC[W], CL[5 * 9], DN[8 * 16];
 static int32_t init = 0, acc = 0, E = 0, S = 0, calm = 0, cur = 0, lift = 0, FX = 0, nfree = 0, nk = 3;
-static int32_t reach = 256, cx = 32;
+static int32_t reach = 256, cx = 32, fy = 0;
 static uint32_t tk = 0, last = 0, rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
@@ -309,7 +309,7 @@ static void shake() {
           G[gy * GW + c] = (m >> 4) * nw / ((sum >> 4) + 1);
       }
   spread(g0, m);
-  for (int32_t c = 0; c < GW; c++) FY[c] = rndi(4096);
+  fy = rndi(4096);
   E = 255;
   S = 0;
 }
@@ -356,12 +356,15 @@ static void flip() {
     for (int32_t c = 0; c < GW; c++) G2[(GH - 1 - gy) * GW + c] = G[gy * GW + c];
   memcpy(G, G2, (size_t)NG * 4);
   // the floor is now the roof, the heaviest at the very top
+  int32_t pm = 0, pl = 0, pn = 0;
   for (int32_t x = 0; x < W; x++) {
     for (int32_t l = HT[x] - 1; l >= 0; l--) {
       const int32_t c = ST[x * BM + l], k = (c & 7) - 1;
       ST[x * BM + l] = 0;
       if (k == 2) {
-        G[(l >> 1) * GW + (x >> 1)] += CM;
+        pm += CM;
+        pl += l;
+        pn++;
         continue;
       }
       const int32_t px = (x << 12) + rndi(4096);
@@ -369,11 +372,23 @@ static void flip() {
       const int32_t pz = depth(x);
       spawn(k, px, py, pz, 0, 0, 0);
     }
-    if (PAC[x] > 0) {
-      G[(HT[x] >> 1) * GW + (x >> 1)] += PAC[x];
-      PAC[x] = 0;
-    }
+    pm += PAC[x];
+    PAC[x] = 0;
     HT[x] = 0;
+  }
+  // the powder that lay on the bed hangs under the roof as one even band
+  if (pm > 0) {
+    const int32_t th = pn >> 7 > 2 ? pn >> 7 : 2;
+    int32_t g0 = (pn ? (pl / pn) >> 1 : 0) - (th >> 1);
+    g0 = g0 < 0 ? 0 : g0 > GH - th ? GH - th : g0;
+    int32_t was = 0;
+    for (int32_t c = g0 * GW; c < NG; c++) was += G[c];
+    int32_t wsum = 0;
+    for (int32_t c = 0; c < GW; c++) wsum += ZM[2 * c] >> 12;
+    const int32_t per = pm / th;
+    for (int32_t gy = g0; gy < g0 + th; gy++)
+      for (int32_t c = 0; c < GW; c++) G[gy * GW + c] += per * (ZM[2 * c] >> 12) / wsum;
+    spread(g0, was + pm);
   }
   E = 30;
   S = 0;
@@ -489,25 +504,21 @@ static void tick() {
     PY[i] = y;
     PZ[i] = z;
   }
-  // the powder: each grid column sinks as one, a heavier column faster
+  // the powder is all one size, so the whole cloud sinks as one, its front level
   const int32_t vp = (((VT[2] * mul) >> 8) * 17) >> 3;  // Q12 of a grid cell a tick
-  int32_t mt = 0;
-  for (int32_t c = 0; c < NG; c++) mt += G[c];
-  const int32_t ma = (mt >> 5) + 1;
-  for (int32_t c = 0; c < GW; c++) {
-    int32_t m = 0;
-    for (int32_t r = 0; r < GH; r++) m += G[r * GW + c];
-    const int32_t v = ((vp * gy) >> 14) + vp * m / (ma * 2);
-    FY[c] += v;
-    while (FY[c] >= 4096) {
-      FY[c] -= 4096;
+  fy += (vp * gy) >> 14;
+  while (fy >= 4096) {
+    fy -= 4096;
+    for (int32_t c = 0; c < GW; c++) {
       const int32_t b = G[(GH - 1) * GW + c];
       PAC[2 * c] += b >> 1;
       PAC[2 * c + 1] += b - (b >> 1);
-      for (int32_t r = GH - 1; r > 0; r--) G[r * GW + c] = G[(r - 1) * GW + c];
-      G[c] = 0;
     }
-    // what reaches the bed settles on it
+    memmove(G + GW, G, (size_t)(GH - 1) * GW * 4);
+    memset(G, 0, (size_t)GW * 4);
+  }
+  // what reaches the bed settles on it
+  for (int32_t c = 0; c < GW; c++) {
     for (int32_t j = 0; j < 2; j++) {
       const int32_t x = 2 * c + j;
       for (int32_t r = (H - HT[x]) >> 1; r < GH; r++) {
@@ -650,12 +661,12 @@ void draw() {
     PL[x * 3 + 2] = (KC[8] * LX[x]) >> 8;
   }
   for (int32_t y = 0; y < H; y++) {
-    // the powder, a soft haze: each grid column read once a row at its own depth and
-    // toned, then shared between the LEDs either side of it
+    // the powder, a soft haze: each grid column read once a row and toned, then shared
+    // between the LEDs either side of it
+    const int32_t gq = (y << 7) - (fy >> 4) - 128;  // Q8 grid row
+    const int32_t g0 = gq >> 8, f = gq & 255;
     int32_t any = 0;
     for (int32_t c = 0; c < GW; c++) {
-      const int32_t gq = (y << 7) - (FY[c] >> 4) - 128;  // Q8 grid row
-      const int32_t g0 = gq >> 8, f = gq & 255;
       int32_t u = 0;
       if (g0 >= 0 && g0 < GH) u += (G[g0 * GW + c] * (256 - f)) >> 8;
       if (g0 + 1 >= 0 && g0 + 1 < GH) u += (G[(g0 + 1) * GW + c] * f) >> 8;
