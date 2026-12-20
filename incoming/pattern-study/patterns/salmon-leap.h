@@ -97,6 +97,7 @@ static uint8_t FO[NF], FS[NF], FL[NF];
 static int32_t FX[NF], FY[NF], VX[NF], VY[NF], TX[NF], TY[NF], FT[NF], FN[NF], FD[NF], FP[NF], FA[NF], FR[NF],
     FG[NF], FW[NF], FF[NF];
 static int32_t nact = 0, spt = 0;
+static int32_t PC[4];  // fish resting in each pool this tick
 static int32_t SC[12];          // this frame's season colours
 static int32_t LIT[257];        // and its light, for each product of the two ripples
 static int32_t FV[257 * 3];     // and the foam's colour in that light
@@ -491,9 +492,17 @@ static void tickFish(int32_t f) {
         TY[f] = (PT[l] + 2 + rndi(PE[l] - PT[l] - 3)) << 8;
       }
       if (FT[f] <= 0) {
+        // tired out in a crowded pool, it lets the river take it, tail first, over the next lip
+        int32_t down = -1;
+        if (l > 0 && FF[f] >= 2 && PC[l] > 12) down = l == 3 ? 8 + rndi(W - 16) : pickColumn(l, 40, 255);
         if (l == 0) {
           FO[f] = 0;
           nact--;
+        } else if (down >= 0) {
+          FS[f] = 6;
+          TX[f] = down << 8;
+          VY[f] = 0;
+          return;
         } else {
           const int32_t c = pickColumn(l - 1, 24, PB[l - 1] - LP[l - 1] > 28 ? 110 : 255);
           if (c >= 0) {
@@ -578,6 +587,32 @@ static void tickFish(int32_t f) {
       cruise(f, l, 150 + rndi(400) + FF[f] * 150);
       TY[f] = y + 512;
       return;
+    }
+  } else if (st == 6) {
+    // carried down the pool, head into the current and the tail slack
+    vx += TX[f] > x ? 6 : -6;
+    vx = vx > 40 ? 40 : vx < -40 ? -40 : vx;
+    vy = vy < 36 ? vy + 1 : 36;
+    x += vx;
+    y += vy;
+    FA[f] = (3072 + (sn(U(FP[f])) >> 9)) & 4095;
+    fpAdd(f, 70);
+    const int32_t wy = (y >> 8) > H - 1 ? H - 1 : (y >> 8);
+    if (x < (WALL[wy * 2] + 4) << 8) x = (WALL[wy * 2] + 4) << 8;
+    if (x > (WALL[wy * 2 + 1] - 4) << 8) x = (WALL[wy * 2 + 1] - 4) << 8;
+    if (l == 3) {
+      if (y > (H + 8) << 8) {
+        FO[f] = 0;
+        nact--;
+        return;
+      }
+    } else if (y >= (LP[l] - 1) << 8) {
+      // over the lip and down the next fall, the way a missed leap comes down
+      FS[f] = 4;
+      FL[f] = (uint8_t)(l + 1);
+      y = LP[l] << 8;
+      vy = 20;
+      vx = rndi(21) - 10;
     }
   } else if (st == 3) {
     // swimming up through the falling water, tail going hard
@@ -686,6 +721,10 @@ static void tick() {
         break;
       }
   }
+  // how full each pool is
+  for (int32_t l = 0; l < 4; l++) PC[l] = 0;
+  for (int32_t f = 0; f < NF; f++)
+    if (FO[f] && FS[f] <= 1) PC[FL[f]]++;
   for (int32_t f = 0; f < NF; f++)
     if (FO[f]) tickFish(f);
   tk++;
@@ -802,7 +841,7 @@ static void drawFish(int32_t f) {
   const int32_t wag = st == 3 ? 260 : st == 2 ? 170 : 120;
   const int32_t fp = FP[f];
   // how much of the fish shows: all of it in the air or a sheet, less the deeper it is in a pool
-  const int32_t vis = st <= 1 || st == 5 ? poolVis(f) : 256;
+  const int32_t vis = st <= 1 || st >= 5 ? poolVis(f) : 256;
   const int32_t flash = st == 2 || st == 3 ? (sn(U(fp >> 1)) > 9000 ? ((256 - rp) * 140) >> 8 : 0)
                         : sn(U(fp >> 2)) > 15500   ? ((256 - rp) * 90) >> 8
                                                    : 0;
@@ -825,7 +864,7 @@ static void drawFish(int32_t f) {
     if (hu0[i] > mh) mh = hu0[i];
     wo[i] = (sn(U(fp) - U(i * 150)) * wag * SW[i]) >> 22;
   }
-  const bool under = st <= 1 || st == 5;
+  const bool under = st <= 1 || st >= 5;
   // one LED of the fish, v across it and iu along it
   auto lay = [&](int32_t x, int32_t y, int32_t v, int32_t iu) {
       const int32_t ht = v < 0 ? hu0[iu] : ht0[iu];
@@ -1158,9 +1197,9 @@ void draw() {
   }
   // the fish under water first, their shadows under them, then the ones in the air over everything
   for (int32_t f = 0; f < NF; f++)
-    if (FO[f] && (FS[f] <= 1 || FS[f] == 5)) drawShadow(f);
+    if (FO[f] && (FS[f] <= 1 || FS[f] >= 5)) drawShadow(f);
   for (int32_t f = 0; f < NF; f++)
-    if (FO[f] && (FS[f] <= 1 || FS[f] == 5)) drawFish(f);
+    if (FO[f] && (FS[f] <= 1 || FS[f] >= 5)) drawFish(f);
   for (int32_t f = 0; f < NF; f++)
     if (FO[f] && FS[f] >= 2 && FS[f] <= 4) drawFish(f);
   // spray: two LEDs across, white

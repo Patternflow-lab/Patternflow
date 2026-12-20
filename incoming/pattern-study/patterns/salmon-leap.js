@@ -157,7 +157,7 @@ function newState() {
     cgo: 0,
     // the fish
     FO: new Uint8Array(NF), // 0 none, 1 here
-    FS: new Uint8Array(NF), // 0 cruise, 1 hold under a fall, 2 in the air, 3 swimming up a sheet, 4 thrown back, 5 coming in from below
+    FS: new Uint8Array(NF), // 0 cruise, 1 hold under a fall, 2 in the air, 3 swimming up a sheet, 4 thrown back, 5 coming in from below, 6 let go downstream
     FL: new Uint8Array(NF), // which pool: 0 the top, 3 the bottom
     FX: new Int32Array(NF),
     FY: new Int32Array(NF),
@@ -176,6 +176,7 @@ function newState() {
     FF: new Int32Array(NF), // misses since its last fall cleared: each one lengthens the rest after
     nact: 0,
     spt: 0,
+    PC: new Int32Array(4), // fish resting in each pool this tick
     // the spray
     SO: new Uint8Array(NS),
     SX: new Int32Array(NS),
@@ -478,9 +479,17 @@ function tickFish(s, f) {
         s.TY[f] = (s.PT[l] + 2 + rndi(s, s.PE[l] - s.PT[l] - 3)) << 8;
       }
       if (s.FT[f] <= 0) {
+        // tired out in a crowded pool, it lets the river take it, tail first, over the next lip
+        let down = -1;
+        if (l > 0 && s.FF[f] >= 2 && s.PC[l] > 12) down = l === 3 ? 8 + rndi(s, W - 16) : pickColumn(s, l, 40, 255);
         if (l === 0) {
           s.FO[f] = 0;
           s.nact--;
+        } else if (down >= 0) {
+          s.FS[f] = 6;
+          s.TX[f] = down << 8;
+          s.VY[f] = 0;
+          return;
         } else {
           const c = pickColumn(s, l - 1, 24, s.PB[l - 1] - s.LP[l - 1] > 28 ? 110 : 255);
           if (c >= 0) {
@@ -563,6 +572,32 @@ function tickFish(s, f) {
       cruise(s, f, l, 150 + rndi(s, 400) + s.FF[f] * 150);
       s.TY[f] = y + 512;
       return;
+    }
+  } else if (st === 6) {
+    // carried down the pool, head into the current and the tail slack
+    vx += s.TX[f] > x ? 6 : -6;
+    vx = vx > 40 ? 40 : vx < -40 ? -40 : vx;
+    vy = vy < 36 ? vy + 1 : 36;
+    x += vx;
+    y += vy;
+    s.FA[f] = (3072 + (sn(s.FP[f]) >> 9)) & 4095;
+    s.FP[f] += 70;
+    const wy = y >> 8 > H - 1 ? H - 1 : y >> 8;
+    if (x < (s.WALL[wy * 2] + 4) << 8) x = (s.WALL[wy * 2] + 4) << 8;
+    if (x > (s.WALL[wy * 2 + 1] - 4) << 8) x = (s.WALL[wy * 2 + 1] - 4) << 8;
+    if (l === 3) {
+      if (y > (H + 8) << 8) {
+        s.FO[f] = 0;
+        s.nact--;
+        return;
+      }
+    } else if (y >= (s.LP[l] - 1) << 8) {
+      // over the lip and down the next fall, the way a missed leap comes down
+      s.FS[f] = 4;
+      s.FL[f] = l + 1;
+      y = s.LP[l] << 8;
+      vy = 20;
+      vx = rndi(s, 21) - 10;
     }
   } else if (st === 3) {
     // swimming up through the falling water, tail going hard
@@ -660,6 +695,9 @@ function tick(s) {
         break;
       }
   }
+  // how full each pool is
+  for (let l = 0; l < 4; l++) s.PC[l] = 0;
+  for (let f = 0; f < NF; f++) if (s.FO[f] && s.FS[f] <= 1) s.PC[s.FL[f]]++;
   for (let f = 0; f < NF; f++) if (s.FO[f]) tickFish(s, f);
   s.tk++;
 }
@@ -796,7 +834,7 @@ function drawFish(s, f, F) {
   const wag = st === 3 ? 260 : st === 2 ? 170 : 120;
   const fp = s.FP[f];
   // how much of the fish shows: all of it in the air or a sheet, less the deeper it is in a pool
-  const vis = st <= 1 || st === 5 ? poolVis(s, f) : 256;
+  const vis = st <= 1 || st >= 5 ? poolVis(s, f) : 256;
   const flash = st === 2 || st === 3 ? (sn(fp >> 1) > 9000 ? ((256 - rp) * 140) >> 8 : 0) : sn(fp >> 2) > 15500 ? ((256 - rp) * 90) >> 8 : 0;
   // its thickness under and over the middle line, and the tail's swing, along its length
   const HT = s.HT, HU = s.HU, WO = s.WO;
@@ -839,7 +877,7 @@ function drawFish(s, f, F) {
       }
       let w = (cov * vis) >> 8;
       const o = (y * W + x) * 3;
-      if (st <= 1 || st === 5) {
+      if (st <= 1 || st >= 5) {
         // in a pool it goes behind the rock: the walls, a ledge out of the water, a boulder
         const fv = s.FM[y * W + x];
         if (fv === 255) return;
@@ -1077,8 +1115,8 @@ export function draw(display, params) {
     }
   }
   // the fish under water first, their shadows under them, then the ones in the air over everything
-  for (let f = 0; f < NF; f++) if (s.FO[f] && (s.FS[f] <= 1 || s.FS[f] === 5)) drawShadow(s, f, F);
-  for (let f = 0; f < NF; f++) if (s.FO[f] && (s.FS[f] <= 1 || s.FS[f] === 5)) drawFish(s, f, F);
+  for (let f = 0; f < NF; f++) if (s.FO[f] && (s.FS[f] <= 1 || s.FS[f] >= 5)) drawShadow(s, f, F);
+  for (let f = 0; f < NF; f++) if (s.FO[f] && (s.FS[f] <= 1 || s.FS[f] >= 5)) drawFish(s, f, F);
   for (let f = 0; f < NF; f++) if (s.FO[f] && s.FS[f] >= 2 && s.FS[f] <= 4) drawFish(s, f, F);
   // spray: two LEDs across, white
   for (let i = 0; i < NS; i++) {
