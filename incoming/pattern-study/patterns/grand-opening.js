@@ -1,0 +1,574 @@
+// ===== Patternflow pattern =====
+// Title:   Grand Opening
+// Family:  airdancer
+// Idea:    Fabric tubes stand on blowers in a parking lot, held up only by the air running through them, and wherever one bends past what its pressure can hold it folds shut, the air above the fold runs out and that part falls, until the pressure building below pushes the fold open and the top springs up again, so each tube keeps flinging itself about.
+// Author:  patternflow-lab
+// Date:    2026-12-20
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 630
+// Round:   630
+// ===============================
+// @matrix 64x128
+// @knobs Blower=-1..1, Dancers=0..4, Gust=-1..1, Slender=-1..1
+//
+// Knob 1: Blower. How hard the fans blow. At -1 the tubes cannot hold themselves up: they fold
+// over in arches, sink into heaps and struggle halfway up again; in the middle they stand and fling
+// themselves about; at 1 they stand taut and tall and only their heads and arms whip.
+// Knob 2: Dancers. How many tubes stand on the lot: one at 0, three at 2, five at 4.
+// Knob 3: Gust. The wind across the lot. At -1 it blows hard from the right and every tube leans
+// left with its arms streaming; in the middle only stray gusts come; at 1 it blows from the left.
+// Knob 4: Slender. The shape of the tubes. At -1 they are short and fat and bob; in the middle they
+// fling; at 1 they are tall and thin and whip over from high up.
+//
+// A dancer is a chain of twenty segments with an arm of six sewn on at each side two thirds of the
+// way up, moved sixty times a second by Verlet steps. Each segment holds an amount of air. The fan
+// pushes air in at the bottom, a little more or less from tick to tick; air passes up through each
+// joint that is open and leaks out through the cloth and, more, through the open top and the ends
+// of the arms. A joint holds itself straight as hard as the square of the pressure below it, and
+// the air lifts the cloth a little less than its weight. When a joint bends further than its
+// pressure can hold, it folds shut: no air passes, and it holds itself straight only weakly, until
+// it has been pushed nearly straight again. So a fold starves the tube above it, which sags and
+// falls, while the air trapped below fills up and pushes the fold open, and the top shoots up.
+// Now and then a fan cuts out for two to four seconds and its dancer sinks to a heap on the lot
+// and rises again. The wind wanders between calm and gusts, and bends each joint a little the way
+// it blows. A tube is drawn as a capsule for each segment, shaded as a cylinder lit from the upper
+// left, narrower and creased where its air is low; the arms and the head are drawn in a second
+// colour at their ends. The sun throws each dancer's shadow across the lot to the right. Clouds
+// drift slowly over the sky above a line of trees.
+
+const W = 64, H = 128, N = W * H;
+const TICK = 16667; // 60 ticks a second
+const PRE = 480; // ticks run before the panel opens: eight seconds
+const ND = 5; // most dancers
+const NB = 21; // nodes up a body, twenty segments
+const NA = 7; // nodes along an arm, six segments
+const NN = NB + 2 * NA; // nodes a dancer
+const SH = 14; // the body node the arms are sewn to
+const GY = 106; // the first row of the lot
+
+// where each dancer stands: across, and how far back, 0 near to 255 far; drawn far to near
+const SLX = [32, 13, 51, 23, 43];
+const SLZ = [40, 150, 110, 225, 250];
+const ORD = [4, 3, 1, 2, 0];
+// the knobs' anchors at -1, 0 and 1
+const BLA = [560, 820, 1024]; // the fan, of 1024
+const WNA = [-16, 0, 16]; // the wind at the top of a tube, Q8 LED a tick
+const HTA = [62, 92, 116]; // a near tube's height, LEDs
+const RAA = [1850, 1300, 880]; // and its radius, Q8
+// the cloth: how air moves and how the tube holds
+const GRAV = 24; // Q8 LED a tick
+const LIFT = 23; // the air's lift at full pressure, Q8 LED a tick
+const STF = 50; // how hard a full joint holds straight, of 256 a pass at full pressure
+const UNK = 30; // how hard a folded one does, of 256 at full pressure
+const FLW = 160; // how much of the difference an open joint passes, of 256
+const LKS = 8; // the cloth's leak a tick, of 1024
+const LKT = 200; // the open end's
+const KCA = 230, KCB = 130; // a joint folds below cosine KCA - KCB x pressure, Q8
+const KU = 240; // and opens again above this cosine
+const NOI = 40; // the fan's buffeting across the tube, Q8 LED at the top
+const SUPN = 120; // and in the air it gives, of 1024
+// fabric: the body, then the bands at the head and the cuffs
+const COL = [
+  230, 28, 24, 255, 196, 0,
+  250, 186, 8, 24, 96, 236,
+  22, 92, 236, 240, 40, 30,
+  36, 196, 64, 250, 230, 40,
+  226, 40, 170, 40, 210, 220,
+];
+
+const tdiv = (a, b) => Math.trunc(a / b);
+const iabs = (v) => (v < 0 ? -v : v);
+const at3 = (T, v) => (v < 0 ? T[0] + tdiv((T[1] - T[0]) * (v + 256), 256) : T[1] + tdiv((T[2] - T[1]) * v, 256));
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+// the square root of a non-negative integer, rounded down
+function isqrt(n) {
+  let r = 0, b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b !== 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+
+// a fixed xorshift for the scenery, the same on every panel
+function xs(h) {
+  h ^= h << 13;
+  h >>>= 0;
+  h ^= h >>> 17;
+  h ^= h << 5;
+  return h >>> 0;
+}
+
+// how far a point across a tube faces the eye, Q8
+const NZT = new Int32Array(257);
+for (let a = 0; a <= 256; a++) NZT[a] = isqrt(65536 - a * a);
+
+// the sky, the trees and the lot, row by row
+const SKY = new Int32Array(H * 3);
+for (let y = 0; y < H; y++) {
+  let r, g, b;
+  if (y < GY) {
+    const t = tdiv(y * 256, GY);
+    r = 70 + ((((t * t) >> 8) * 130) >> 8);
+    g = 104 + ((t * 90) >> 8);
+    b = 170 + ((t * 30) >> 8);
+  } else {
+    const t = y - GY;
+    r = 66 - t;
+    g = 64 - t;
+    b = 70 - t;
+  }
+  SKY[y * 3] = r;
+  SKY[y * 3 + 1] = g;
+  SKY[y * 3 + 2] = b;
+}
+
+// the clouds: a tile 128 wide and 48 tall, each texel two rows of sky, built from round puffs on
+// flat bottoms; the low byte is how thick, the high how lit
+const CW = 128, CH = 48;
+const CLD = new Uint16Array(CW * CH);
+{
+  let h = 0x2545f491;
+  for (let c = 0; c < 7; c++) {
+    h = xs(h);
+    const cx = tdiv(c * CW, 7) + ((h >>> 24) >> 4);
+    h = xs(h);
+    const base = 10 + (((h >>> 24) * 34) >> 8);
+    h = xs(h);
+    const wd = 10 + ((h >>> 24) >> 4);
+    h = xs(h);
+    const np = 3 + ((h >>> 24) >> 6);
+    for (let p = 0; p < np; p++) {
+      h = xs(h);
+      const px = cx - wd + tdiv(2 * wd * (2 * p + 1), 2 * np) + ((h >>> 24) >> 6) - 2;
+      h = xs(h);
+      const pr = 4 + (((h >>> 24) * 5) >> 8) + (p === np >> 1 ? 3 : 0);
+      const py = base - ((pr * 160) >> 8);
+      for (let y = py - pr; y <= base; y++) {
+        if (y < 0 || y >= CH) continue;
+        for (let x = px - pr - 1; x <= px + pr + 1; x++) {
+          const xx = ((x % CW) + CW) % CW;
+          const dx = x - px, dy = (y - py) * 2;
+          const d2 = dx * dx * 256 + dy * dy * 64, r2 = pr * pr * 256;
+          if (d2 >= r2) continue;
+          let v = 256 - tdiv(d2 * 256, r2);
+          if (y > base - 2) v = tdiv(v * (base - y + 1), 3);
+          if (v > 255) v = 255;
+          const lit = 255 - tdiv((y - py + pr) * 150, base - py + pr + 1);
+          const o = y * CW + xx;
+          if (v > (CLD[o] & 255)) CLD[o] = v | (lit << 8);
+        }
+      }
+    }
+  }
+}
+// the tree line on the horizon, its top row in each column
+const TRE = new Int32Array(W);
+{
+  let h = 0x1b873593;
+  for (let x = 0; x < W; x++) {
+    h = xs(h);
+    TRE[x] = 98 + ((h >>> 28) & 3) + (x % 7 === 3 ? -2 : 0);
+  }
+}
+
+function newState() {
+  return {
+    X: new Int32Array(ND * NN), // nodes, Q8 LEDs
+    Y: new Int32Array(ND * NN),
+    PX: new Int32Array(ND * NN), // where they were a tick ago
+    PY: new Int32Array(ND * NN),
+    P: new Int32Array(ND * NN), // the air in the segment from that node up, of 1024
+    KN: new Uint8Array(ND * NN), // whether the joint at that node has folded shut
+    BX: new Int32Array(ND), // the fan, Q8
+    BY: new Int32Array(ND),
+    SC: new Int32Array(ND), // how large, Q8
+    LS: new Int32Array(ND), // a segment, Q8
+    RA: new Int32Array(ND), // the tube's radius, Q8
+    OFF: new Int32Array(ND), // ticks the fan stays off
+    NXT: new Int32Array(ND), // ticks to the next time it cuts out
+    SM: new Uint8Array((H - GY) * W), // the shadows on the lot
+    SB: new Uint8Array(N * 3), // the sky as last drawn
+    F: new Uint8Array(N * 3),
+    rs: 1, tk: 0, acc: 0, nd: 0, init: 0, sbx: -1,
+    gw: 0, gt: 0, gn: 0, // the wandering wind, where it is heading, and ticks until it turns
+    k1: 0, k2: 512, k3: 0, k4: 15,
+  };
+}
+
+function rnd(s) {
+  let x = s.rs;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  s.rs = x >>> 0;
+  return s.rs;
+}
+const rndi = (s, k) => ((rnd(s) >>> 16) * k) >>> 16;
+
+// a dancer's segment and radius from its size and the Slender knob
+function sizes(s, i) {
+  const sc = s.SC[i];
+  const ht = (at3(HTA, s.k4) * sc) >> 8;
+  s.LS[i] = tdiv(ht << 8, NB - 1);
+  s.RA[i] = (at3(RAA, s.k4) * sc) >> 8;
+}
+
+// a dancer stands up straight on its fan in slot i
+function spawn(s, i) {
+  const z = SLZ[i];
+  s.SC[i] = 256 - ((z * 100) >> 8);
+  s.BX[i] = SLX[i] << 8;
+  s.BY[i] = (123 - ((z * 14) >> 8)) << 8;
+  sizes(s, i);
+  const b = i * NN, ls = s.LS[i];
+  for (let k = 0; k < NB; k++) {
+    s.X[b + k] = s.PX[b + k] = s.BX[i];
+    s.Y[b + k] = s.PY[b + k] = s.BY[i] - k * ls;
+    s.P[b + k] = 900;
+    s.KN[b + k] = 0;
+  }
+  for (let a = 0; a < 2; a++) {
+    const o = b + NB + a * NA, sd = a ? 1 : -1;
+    for (let k = 0; k < NA; k++) {
+      s.X[o + k] = s.PX[o + k] = s.BX[i] + sd * k * ls;
+      s.Y[o + k] = s.PY[o + k] = s.BY[i] - SH * ls;
+      s.P[o + k] = 900;
+      s.KN[o + k] = 0;
+    }
+  }
+  s.OFF[i] = 0;
+  s.NXT[i] = 900 + rndi(s, 2400);
+}
+
+// the cosine of the bend at node k, Q8
+function cosAt(s, o, k, ls2) {
+  const ax = s.X[o + k] - s.X[o + k - 1], ay = s.Y[o + k] - s.Y[o + k - 1];
+  const bx = s.X[o + k + 1] - s.X[o + k], by = s.Y[o + k + 1] - s.Y[o + k];
+  return tdiv(ax * bx + ay * by, ls2);
+}
+
+// one tube, body or arm: n nodes from o, its root held in place and pointing (dx0, dy0)
+function chain(s, o, n, ls, dx0, dy0, wind) {
+  const X = s.X, Y = s.Y, PX = s.PX, PY = s.PY, P = s.P, KN = s.KN;
+  const ls2 = (ls * ls) >> 8;
+  const bend = (wind * ls) >> 10;
+  // the air moves up through every joint that is open, and leaks out of the cloth and the end;
+  // a joint bent further than its pressure holds folds shut until it is nearly straight again
+  for (let k = 1; k < n - 1; k++) {
+    const c = cosAt(s, o, k, ls2), pb = P[o + k - 1];
+    if (KN[o + k]) {
+      if (c > KU) KN[o + k] = 0;
+    } else if (c < KCA - ((pb * KCB) >> 10)) KN[o + k] = 1;
+    if (!KN[o + k]) P[o + k] += ((pb - P[o + k]) * FLW) >> 8;
+    P[o + k] -= (P[o + k] * (k === n - 2 ? LKT : LKS)) >> 10;
+  }
+  // gravity less the air's lift, the wind higher up, and the fan's buffeting
+  for (let k = 1; k < n; k++) {
+    const p = P[o + k - 1];
+    const vx = tdiv((X[o + k] - PX[o + k]) * 250, 256), vy = tdiv((Y[o + k] - PY[o + k]) * 250, 256);
+    PX[o + k] = X[o + k];
+    PY[o + k] = Y[o + k];
+    X[o + k] += vx + tdiv(wind * k, n);
+    Y[o + k] += vy + GRAV - ((p * LIFT) >> 10);
+    const j = rndi(s, 2 * NOI + 1);
+    X[o + k] += tdiv((j - NOI) * k, n);
+  }
+  for (let it = 0; it < 3; it++) {
+    // the root points the way it is sewn on
+    X[o + 1] += tdiv((X[o] + dx0 - X[o + 1]) * 200, 256);
+    Y[o + 1] += tdiv((Y[o] + dy0 - Y[o + 1]) * 200, 256);
+    // each joint holds the next segment in line with the one below it, bent a little by the wind
+    for (let k = 1; k < n - 1; k++) {
+      const p = P[o + k - 1];
+      const st = KN[o + k] ? (p * UNK) >> 10 : (((p * p) >> 10) * STF) >> 10;
+      const tx = 2 * X[o + k] - X[o + k - 1] + bend, ty = 2 * Y[o + k] - Y[o + k - 1];
+      X[o + k + 1] += tdiv((tx - X[o + k + 1]) * st, 256);
+      Y[o + k + 1] += tdiv((ty - Y[o + k + 1]) * st, 256);
+    }
+    // the cloth does not stretch
+    for (let k = 0; k < n - 1; k++) {
+      // how far it is stretched, without a square root: (d2 - ls2) / (d2 + ls2) of its length
+      const dx = X[o + k + 1] - X[o + k], dy = Y[o + k + 1] - Y[o + k];
+      const d2 = (dx * dx + dy * dy) >> 8;
+      const q = tdiv((d2 - ls2) * 256, d2 + ls2);
+      const cx = tdiv(dx * q, 256), cy = tdiv(dy * q, 256);
+      if (k === 0) {
+        X[o + 1] -= cx;
+        Y[o + 1] -= cy;
+      } else {
+        const hx = tdiv(cx, 2), hy = tdiv(cy, 2);
+        X[o + k] += hx;
+        Y[o + k] += hy;
+        X[o + k + 1] -= cx - hx;
+        Y[o + k + 1] -= cy - hy;
+      }
+    }
+  }
+}
+
+function tick(s) {
+  // the wind wanders between calm and gusts
+  if (--s.gn <= 0) {
+    s.gt = rndi(s, 41) - 20;
+    s.gn = 60 + rndi(s, 200);
+  }
+  s.gw += tdiv((s.gt - s.gw) * 4, 256);
+  const wb = at3(WNA, s.k3);
+  const blow = at3(BLA, s.k1);
+  for (let i = 0; i < s.nd; i++) {
+    const b = i * NN, sc = s.SC[i], ls = s.LS[i];
+    // now and then a fan cuts out
+    if (s.OFF[i] > 0) s.OFF[i]--;
+    else if (--s.NXT[i] <= 0) {
+      s.OFF[i] = 120 + rndi(s, 121);
+      s.NXT[i] = 1500 + rndi(s, 3000);
+    }
+    let sup = 0;
+    if (s.OFF[i] === 0) sup = blow - SUPN + rndi(s, 2 * SUPN + 1);
+    s.P[b] += (sup - s.P[b]) >> 2;
+    const wind = ((wb + s.gw) * sc) >> 8;
+    chain(s, b, NB, ls, 0, -ls, wind);
+    // the arms are sewn on at the shoulder, out to the side and a little up
+    const ux = s.X[b + SH] - s.X[b + SH - 1], uy = s.Y[b + SH] - s.Y[b + SH - 1];
+    for (let a = 0; a < 2; a++) {
+      const o = b + NB + a * NA, sd = a ? 1 : -1;
+      s.X[o] = s.PX[o] = s.X[b + SH];
+      s.Y[o] = s.PY[o] = s.Y[b + SH];
+      s.P[o] = (s.P[b + SH] * 230) >> 8;
+      const dx = tdiv(-uy * sd * 230 + ux * 90, 256), dy = tdiv(ux * sd * 230 + uy * 90, 256);
+      chain(s, o, NA, ls, dx, dy, (wind * 3) >> 1);
+    }
+    // nothing goes through the lot, and what lies on it does not slide
+    for (let k = 1; k < NN; k++) {
+      if (s.Y[b + k] > s.BY[i]) {
+        s.Y[b + k] = s.BY[i];
+        s.PX[b + k] = s.X[b + k];
+      }
+    }
+  }
+  s.tk++;
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const s = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const cl = (v, lo, hi) => {
+    const q = Math.floor(v * 256);
+    return q < lo ? lo : q > hi ? hi : q;
+  };
+  s.k1 = cl(kv[0], -256, 256);
+  s.k2 = cl(kv[1], 0, 1024);
+  s.k3 = cl(kv[2], -256, 256);
+  const k4 = cl(kv[3], -256, 256);
+  const nd = 1 + ((s.k2 + 128) >> 8);
+  if (!s.init) {
+    s.k4 = k4;
+    s.rs = (rnd32() | 1) >>> 0;
+    s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
+    if (s.rs === 0) s.rs = 1;
+    for (let i = 0; i < nd; i++) spawn(s, i);
+    s.nd = nd;
+    s.init = 1;
+    for (let t = 0; t < PRE; t++) tick(s);
+  }
+  if (k4 !== s.k4) {
+    s.k4 = k4;
+    for (let i = 0; i < s.nd; i++) sizes(s, i);
+  }
+  if (nd !== s.nd) {
+    for (let i = s.nd; i < nd; i++) spawn(s, i);
+    s.nd = nd;
+  }
+  let us = Math.floor(dt * 1000000 + 0.5);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  s.acc += us;
+  while (s.acc >= TICK) {
+    s.acc -= TICK;
+    tick(s);
+  }
+}
+
+// a node's shadow on the lot: a disc squashed to a quarter of its depth, marked in SM
+function shadow(SM, cx, cy, r) {
+  let x0 = (cx - r) >> 8, x1 = (cx + r) >> 8;
+  let y0 = (cy - (r >> 2)) >> 8, y1 = (cy + (r >> 2)) >> 8;
+  if (y0 < GY) y0 = GY;
+  if (y1 > H - 1) y1 = H - 1;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  const r2 = (r * r) >> 8;
+  for (let y = y0; y <= y1; y++) {
+    const qy = ((y << 8) + 128 - cy) * 4, qy2 = (qy * qy) >> 8;
+    if (qy2 >= r2) continue;
+    for (let x = x0; x <= x1; x++) {
+      const qx = (x << 8) + 128 - cx;
+      if (((qx * qx) >> 8) + qy2 < r2) SM[(y - GY) * W + x] = 1;
+    }
+  }
+}
+
+// a tube's segments: their length and their direction, Q8
+const TL = new Int32Array(NB), TUX = new Int32Array(NB), TUY = new Int32Array(NB);
+
+// one tube, n nodes from o, drawn segment by segment as a band across its radius, with a round end
+// where the next joint bends more than about 25 degrees and at the top; the last two segments in
+// the second colour when band is set
+function tube(s, F, o, n, ra, ci, band) {
+  const X = s.X, Y = s.Y, P = s.P;
+  for (let k = 0; k < n - 1; k++) {
+    const dx = X[o + k + 1] - X[o + k], dy = Y[o + k + 1] - Y[o + k];
+    const l = isqrt(dx * dx + dy * dy);
+    TL[k] = l;
+    TUX[k] = TUY[k] = 0;
+    if (l < 16) continue;
+    const inv = tdiv(1 << 24, l);
+    TUX[k] = (dx * inv) >> 16;
+    TUY[k] = (dy * inv) >> 16;
+  }
+  for (let k = 0; k < n - 1; k++) {
+    const l = TL[k];
+    if (l < 16) continue;
+    const ax = X[o + k], ay = Y[o + k], dx = X[o + k + 1] - ax, dy = Y[o + k + 1] - ay;
+    const ux = TUX[k], uy = TUY[k];
+    const p = P[o + k] > 1024 ? 1024 : P[o + k] < 0 ? 0 : P[o + k];
+    const r = (ra * (150 + ((p * 106) >> 10))) >> 8;
+    const il = tdiv(1 << 20, l), ir = tdiv(1 << 24, r);
+    const cap = k === n - 2 || (TUX[k + 1] * ux + TUY[k + 1] * uy) >> 8 < 230;
+    const le = cap ? l : l + (r >> 2); // a straighter joint is covered by running on a quarter radius
+    const pl = (uy * 115 - ux * 90) >> 8; // how much the light falls across the tube, Q8
+    const cb = ci * 6 + (band && k >= n - 3 ? 3 : 0);
+    const fr = COL[cb], fg = COL[cb + 1], fb = COL[cb + 2];
+    const sl = p < 760 ? 760 - p : 0; // how slack, for the creases
+    // the box around the band and its round end, from the start of the segment
+    const rx = (r * iabs(uy)) >> 8, ry = (r * iabs(ux)) >> 8;
+    const ex = (le * ux) >> 8, ey = (le * uy) >> 8;
+    let bx0 = (ex < 0 ? ex : 0) - rx, bx1 = (ex > 0 ? ex : 0) + rx;
+    let by0 = (ey < 0 ? ey : 0) - ry, by1 = (ey > 0 ? ey : 0) + ry;
+    if (cap) {
+      if (dx - r < bx0) bx0 = dx - r;
+      if (dx + r > bx1) bx1 = dx + r;
+      if (dy - r < by0) by0 = dy - r;
+      if (dy + r > by1) by1 = dy + r;
+    }
+    let x0 = (ax + bx0) >> 8, x1 = (ax + bx1) >> 8, y0 = (ay + by0) >> 8, y1 = (ay + by1) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    const r2 = (r * r) >> 8;
+    for (let y = y0; y <= y1; y++) {
+      const qy = (y << 8) + 128 - ay, qx0 = (x0 << 8) + 128 - ax;
+      let t = (qx0 * ux + qy * uy) >> 8; // along, Q8 LEDs
+      let c = (qy * ux - qx0 * uy) >> 8; // across
+      for (let x = x0; x <= x1; x++, t += ux, c -= uy) {
+        if (t < 0 || t > le) continue;
+        let d2;
+        if (t > l) {
+          const qx = (x << 8) + 128 - ax - dx, qe = qy - dy;
+          d2 = (qx * qx + qe * qe) >> 8;
+        } else d2 = (c * c) >> 8;
+        if (d2 >= r2) continue;
+        let a = (c * ir) >> 16;
+        if (a > 256) a = 256;
+        if (a < -256) a = -256;
+        let ndl = ((a * pl) >> 8) + ((NZT[iabs(a)] * 210) >> 8);
+        if (ndl < 0) ndl = 0;
+        // a slack tube is flatter and creased across
+        let lum = 60 + ((ndl * 200) >> 8);
+        lum = 140 + (((lum - 140) * p) >> 10);
+        const cre = iabs((((k << 8) + ((t * il) >> 12)) & 127) - 64);
+        lum = (lum * (1024 - ((sl * (64 - cre)) >> 6))) >> 10;
+        const sh = ndl > 200 ? (ndl - 200) * 3 : 0;
+        const q = (y * W + x) * 3;
+        const v0 = ((fr * lum) >> 8) + sh, v1 = ((fg * lum) >> 8) + sh, v2 = ((fb * lum) >> 8) + sh;
+        F[q] = v0 > 255 ? 255 : v0;
+        F[q + 1] = v1 > 255 ? 255 : v1;
+        F[q + 2] = v2 > 255 ? 255 : v2;
+      }
+    }
+  }
+}
+
+// the sky with its clouds, the trees and the lot, the clouds moved cx across
+function skyInto(F, cx) {
+  for (let y = 0; y < H; y++) {
+    const r = SKY[y * 3], g = SKY[y * 3 + 1], b = SKY[y * 3 + 2];
+    const cr = (y >> 1) * CW;
+    for (let x = 0; x < W; x++) {
+      const q = (y * W + x) * 3;
+      if (y < GY && y >= TRE[x]) {
+        F[q] = 24;
+        F[q + 1] = 44;
+        F[q + 2] = 36;
+      } else if (y >= 2 * CH) {
+        F[q] = r;
+        F[q + 1] = g;
+        F[q + 2] = b;
+      } else {
+        const t = CLD[cr + ((x + cx) & (CW - 1))], c = t & 255, l = t >> 8;
+        const wr = 150 + ((l * 105) >> 8), wg = 154 + ((l * 101) >> 8), wb = 172 + ((l * 83) >> 8);
+        F[q] = r + (((wr - r) * c) >> 8);
+        F[q + 1] = g + (((wg - g) * c) >> 8);
+        F[q + 2] = b + (((wb - b) * c) >> 8);
+      }
+    }
+  }
+}
+
+export function draw(display, params) {
+  const s = params.st;
+  const F = s.F, SM = s.SM;
+  // the sky with its clouds, the trees, the lot, drawn again only when the clouds have moved
+  const cx = (s.tk >> 5) & (CW - 1);
+  if (cx !== s.sbx) {
+    s.sbx = cx;
+    skyInto(s.SB, cx);
+  }
+  F.set(s.SB);
+  // the shadows, the sun high on the left
+  SM.fill(0);
+  for (let i = 0; i < s.nd; i++) {
+    const b = i * NN, by = s.BY[i], ra = (s.RA[i] * 200) >> 8;
+    for (let k = 0; k < NN; k++) {
+      const h = by - s.Y[b + k];
+      shadow(SM, s.X[b + k] + ((h * 80) >> 8), by - ((h * 22) >> 8), ra);
+    }
+  }
+  for (let p = 0; p < (H - GY) * W; p++)
+    if (SM[p]) {
+      const q = (GY * W + p) * 3;
+      F[q] = (F[q] * 150) >> 8;
+      F[q + 1] = (F[q + 1] * 150) >> 8;
+      F[q + 2] = (F[q + 2] * 160) >> 8;
+    }
+  // the dancers, far ones first, each on its fan, arms behind the body
+  for (let j = 0; j < ND; j++) {
+    const i = ORD[j];
+    if (i >= s.nd) continue;
+    const b = i * NN, ra = s.RA[i];
+    const bw = (ra * 3) >> 9, bh = (ra * 2) >> 8;
+    const bx = s.BX[i] >> 8, by = s.BY[i] >> 8;
+    for (let y = by - bh; y <= by + 1; y++)
+      for (let x = bx - bw; x <= bx + bw; x++) {
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        const q = (y * W + x) * 3, v = y === by - bh ? 70 : 34;
+        F[q] = v;
+        F[q + 1] = v;
+        F[q + 2] = v + 6;
+      }
+    tube(s, F, b + NB, NA, (ra * 180) >> 8, i, 1);
+    tube(s, F, b + NB + NA, NA, (ra * 180) >> 8, i, 1);
+    tube(s, F, b, NB, ra, i, 1);
+  }
+  for (let p = 0; p < N; p++) {
+    const o = p * 3;
+    display.setPixel(p & 63, p >> 6, F[o], F[o + 1], F[o + 2]);
+  }
+}
