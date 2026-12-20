@@ -259,17 +259,18 @@ function paper(m, q, p) {
     }
     return false;
   }
-  // m === 4: a loose skein of birds
-  for (let b = 0; b < 11; b++) {
-    const bu = (b * 12 + ((b * 37) % 7)) * 4 + 6, bv = (8 + ((b * 5) % 9) + iabs(b - 5) * 2) * 4;
+  // m === 4: a loose skein of birds, each wing rising to its elbow and drooping to the tip
+  for (let b = 0; b < 7; b++) {
+    const bu = (b * 19 + ((b * 37) % 7)) * 4 + 6, bv = (9 + ((b * 5) % 9) + iabs(b - 3) * 3) * 4;
     let du = q - bu;
     if (du > nu * 2) du -= nu * 4;
     if (du < -nu * 2) du += nu * 4;
-    const sp = 13 + ((b * 3) % 4) * 2; // half span, quarter units
+    const sp = 18 + ((b * 3) % 4) * 3; // half span, quarter units
     const ad = iabs(du);
     if (ad > sp) continue;
-    const line = bv - tdiv(ad * 5, 8) + tdiv(ad * ad, sp * 2);
-    const th = 4 - tdiv(ad * 3, sp);
+    const el = tdiv(sp * 2, 5);
+    const line = ad <= el ? bv - tdiv(ad * 9, 10) : bv - tdiv(el * 9, 10) + tdiv((ad - el) * 2, 5);
+    const th = 5 - tdiv(ad * 4, sp);
     if (iabs(p - line) <= th) return true;
   }
   return false;

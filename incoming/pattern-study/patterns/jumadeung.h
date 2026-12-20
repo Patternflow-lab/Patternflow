@@ -284,17 +284,18 @@ static bool paper(int32_t m, int32_t q, int32_t p) {
     }
     return false;
   }
-  // m == 4: a loose skein of birds
-  for (int32_t b = 0; b < 11; b++) {
-    const int32_t bu = (b * 12 + ((b * 37) % 7)) * 4 + 6, bv = (8 + ((b * 5) % 9) + iabs(b - 5) * 2) * 4;
+  // m == 4: a loose skein of birds, each wing rising to its elbow and drooping to the tip
+  for (int32_t b = 0; b < 7; b++) {
+    const int32_t bu = (b * 19 + ((b * 37) % 7)) * 4 + 6, bv = (9 + ((b * 5) % 9) + iabs(b - 3) * 3) * 4;
     int32_t du = q - bu;
     if (du > nu * 2) du -= nu * 4;
     if (du < -nu * 2) du += nu * 4;
-    const int32_t sp = 13 + ((b * 3) % 4) * 2;
+    const int32_t sp = 18 + ((b * 3) % 4) * 3;
     const int32_t ad = iabs(du);
     if (ad > sp) continue;
-    const int32_t line = bv - ad * 5 / 8 + ad * ad / (sp * 2);
-    const int32_t th = 4 - ad * 3 / sp;
+    const int32_t el = sp * 2 / 5;
+    const int32_t line = ad <= el ? bv - ad * 9 / 10 : bv - el * 9 / 10 + (ad - el) * 2 / 5;
+    const int32_t th = 5 - ad * 4 / sp;
     if (iabs(p - line) <= th) return true;
   }
   return false;
