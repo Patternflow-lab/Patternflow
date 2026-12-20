@@ -362,9 +362,10 @@ static void startPhase(int32_t p) {
     events++;
     // one flood in five freezes into great sheets, but not the one the panel opens on
     great = (rndi(5) == 0 && events > 4) ? 1 : 0;
-    // most floods cover the whole bed; some only the low ground, and the high ground stays dry
+    // the first floods and the great ones cover the whole bed; the rest only the low ground,
+    // each to its own depth, and the high ground stays dry as islands
     const int32_t fl = rndi(256);
-    wmax = (events < 5 || great || fl > 140) ? 340 : 150 + fl;
+    wmax = (events < 5 || great) ? 340 : 130 + ((fl * 140) >> 8);
     // the wind piles the water up at one end of the bed, a different end each flood
     tx = rndi(49) - 24;
     ty = rndi(49) - 24;
@@ -488,6 +489,29 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+static void ring(int32_t rcx, int32_t rcy, int32_t R, int32_t fade) {
+  int32_t x0 = (rcx - R - 128) >> 8, x1 = (rcx + R + 128) >> 8, y0 = (rcy - R - 128) >> 8, y1 = (rcy + R + 128) >> 8;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  const int32_t lo = ((R - 128) >> 4) * ((R - 128) >> 4), hi = ((R + 128) >> 4) * ((R + 128) >> 4);
+  const int32_t add = fade * 5;
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t dy = ((y << 8) + 128 - rcy) >> 4;
+    for (int32_t x = x0; x <= x1; x++) {
+      const int32_t dx = ((x << 8) + 128 - rcx) >> 4;
+      const int32_t d2 = dx * dx + dy * dy;
+      if ((R > 128 && d2 < lo) || d2 >= hi) continue;
+      uint8_t* q = F + (y * W + x) * 3;
+      const int32_t r = q[0] + add, g = q[1] + add, b = q[2] + add;
+      q[0] = (uint8_t)(r > 255 ? 255 : r);
+      q[1] = (uint8_t)(g > 255 ? 255 : g);
+      q[2] = (uint8_t)(b > 255 ? 255 : b);
+    }
+  }
+}
+
 static void disc(int32_t ccx, int32_t ccy, int32_t R, int32_t tone, int32_t LX, int32_t LY, int32_t lit) {
   const int32_t x0 = (ccx - R) >> 8, x1 = (ccx + R) >> 8, y0 = (ccy - R) >> 8, y1 = (ccy + R) >> 8;
   const int32_t r2 = (R >> 4) * (R >> 4);
@@ -594,7 +618,12 @@ void draw() {
       SHD[v] = (uint8_t)(sd < 0 ? 0 : sd > 85 ? 85 : sd);
     }
   }
-  for (int32_t k = 0; k < NP; k++) PT[k] = ((int32_t)(ihash((uint32_t)(k * 977 + events)) >> 26) - 16) * 2 + (il >> 4);
+  // new ice is milky with rime; the sun clears it once the ice is moving
+  const int32_t rime = (ph == FREEZE || ph == BREAK) ? 56 : (ph == DRIFT && pt < 448) ? 56 - (pt >> 3) : 0;
+  for (int32_t k = 0; k < NP; k++) {
+    const int32_t v = ((int32_t)(ihash((uint32_t)(k * 977 + events)) >> 26) - 16) * 2 + (il >> 4) + rime;
+    PT[k] = v < -18 ? -18 : v;  // never darker than the water under it, so no LED goes below zero
+  }
   // the light on dry clay and on water for each brightness, built again when the sun's colour moves
   if (SRc != lutR || SGc != lutG || SBc != lutB) {
     lutR = SRc;
@@ -686,6 +715,20 @@ void draw() {
       F[o] = (uint8_t)(r > 255 ? 255 : r);
       F[o + 1] = (uint8_t)(g > 255 ? 255 : g);
       F[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+    }
+  }
+  // rain on the flood: each tick three drops, each a ring that widens for a quarter second
+  // where it lands on water; on the dry islands it leaves nothing
+  if (ph == WET) {
+    for (int32_t a = 0; a < 16 && a < pt; a++) {
+      const int32_t fade = 16 - a;
+      for (int32_t j = 0; j < 3; j++) {
+        const uint32_t hv = ihash((uint32_t)((pt - a) * 3 + j + events * 7919));
+        const int32_t rcx = (int32_t)((hv & 0x3fffu) % (uint32_t)(W << 8)), rcy = (int32_t)((hv >> 14) % (uint32_t)(H << 8));
+        const int32_t px = rcx >> 8, py = rcy >> 8;
+        const int32_t lo = NZ[py * W + px] + ((((px - 32) * tx) >> 5) + (((py - 64) * ty) >> 5));
+        if (lo < wl) ring(rcx, rcy, a * 40 + 40, fade);
+      }
     }
   }
   // the stones last: a long shadow away from the low sun, then the stone lit from it

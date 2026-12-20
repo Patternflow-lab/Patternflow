@@ -302,9 +302,10 @@ function startPhase(s, ph) {
     s.events++;
     // one flood in five freezes into great sheets, but not the one the panel opens on
     s.great = rndi(s, 5) === 0 && s.events > 4 ? 1 : 0;
-    // most floods cover the whole bed; some only the low ground, and the high ground stays dry
+    // the first floods and the great ones cover the whole bed; the rest only the low ground,
+    // each to its own depth, and the high ground stays dry as islands
     const fl = rndi(s, 256);
-    s.wmax = s.events < 5 || s.great || fl > 140 ? 340 : 150 + fl;
+    s.wmax = s.events < 5 || s.great ? 340 : 130 + ((fl * 140) >> 8);
     // the wind piles the water up at one end of the bed, a different end each flood
     s.tx = rndi(s, 49) - 24;
     s.ty = rndi(s, 49) - 24;
@@ -471,7 +472,12 @@ export function draw(display, params) {
   const crack = s.ph === BREAK ? s.cr : s.ph >= DRIFT ? 256 : 0;
   // each panel lies at its own slight tilt, so each throws back its own share of the sky
   const PT = s.pt8;
-  for (let k = 0; k < NP; k++) PT[k] = ((ihash(k * 977 + s.events) >>> 26) - 16) * 2 + (s.il >> 4);
+  // new ice is milky with rime; the sun clears it once the ice is moving
+  const rime = s.ph === FREEZE || s.ph === BREAK ? 56 : s.ph === DRIFT && s.pt < 448 ? 56 - (s.pt >> 3) : 0;
+  for (let k = 0; k < NP; k++) {
+    const v = ((ihash(k * 977 + s.events) >>> 26) - 16) * 2 + (s.il >> 4) + rime;
+    PT[k] = v < -18 ? -18 : v; // never darker than the water under it
+  }
   // the light on dry clay and on water for each brightness
   const LR = s.lr, LG = s.lg, LB = s.lb, LRW = s.lrw, LGW = s.lgw, LBW = s.lbw, WSR = s.wsr, WSG = s.wsg, WSB = s.wsb;
   for (let v = 0; v < 488; v++) {
@@ -563,6 +569,20 @@ export function draw(display, params) {
       F[o + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
     }
   }
+  // rain on the flood: each tick three drops, each a ring that widens for a quarter second
+  // where it lands on water; on the dry islands it leaves nothing
+  if (s.ph === WET) {
+    for (let a = 0; a < 16 && a < s.pt; a++) {
+      const fade = 16 - a;
+      for (let j = 0; j < 3; j++) {
+        const hv = ihash((s.pt - a) * 3 + j + s.events * 7919);
+        const cx = (hv & 0x3fff) % (W << 8), cy = (hv >>> 14) % (H << 8);
+        const px = cx >> 8, py = cy >> 8;
+        const lo = nz[py * W + px] + ((((px - 32) * s.tx) >> 5) + (((py - 64) * s.ty) >> 5));
+        if (lo < s.wl) ring(F, cx, cy, a * 40 + 40, fade);
+      }
+    }
+  }
   // the stones last: a long shadow away from the low sun, then the stone lit from it
   const n = count(s);
   for (let i = 0; i < n; i++) {
@@ -575,6 +595,30 @@ export function draw(display, params) {
   for (let p = 0; p < N; p++) {
     const o = p * 3;
     display.setPixel(p & 63, p >> 6, F[o], F[o + 1], F[o + 2]);
+  }
+}
+
+function ring(F, cx, cy, R, fade) {
+  let x0 = (cx - R - 128) >> 8, x1 = (cx + R + 128) >> 8, y0 = (cy - R - 128) >> 8, y1 = (cy + R + 128) >> 8;
+  if (x0 < 0) x0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  const lo = ((R - 128) >> 4) * ((R - 128) >> 4), hi = ((R + 128) >> 4) * ((R + 128) >> 4);
+  const add = fade * 5;
+  for (let y = y0; y <= y1; y++) {
+    const dy = ((y << 8) + 128 - cy) >> 4;
+    const row = y * W;
+    for (let x = x0; x <= x1; x++) {
+      const dx = ((x << 8) + 128 - cx) >> 4;
+      const d2 = dx * dx + dy * dy;
+      if (R > 128 && d2 < lo || d2 >= hi) continue;
+      const o = (row + x) * 3;
+      const r = F[o] + add, g = F[o + 1] + add, b = F[o + 2] + add;
+      F[o] = r > 255 ? 255 : r;
+      F[o + 1] = g > 255 ? 255 : g;
+      F[o + 2] = b > 255 ? 255 : b;
+    }
   }
 }
 
