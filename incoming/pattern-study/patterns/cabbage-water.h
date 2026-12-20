@@ -84,7 +84,7 @@ static int32_t CX[ME], AX[ME];  // the middle of its sway, Q8, and how far each 
 static int32_t CY[ME], AY[ME];  // the middle of its depth and how far it rises and sinks, LEDs
 static int32_t PX[ME], PY[ME];  // the two phases, Q8 of 4096 to the turn
 static int32_t VX[ME], VY[ME];  // and how fast they turn
-static int32_t BX[NB], BY[NB], BV[NB], BP[NB];
+static int32_t BX[NB], BY[NB], BV[NB];  // a bubble's column, its top, Q8, and how fast it rises
 static uint8_t BS[NB], BA[NB];
 static int32_t FO[W];  // foam along the surface
 
@@ -316,11 +316,11 @@ static void tick() {
           }
         if (b >= 0) {
           BA[b] = 1;
-          BX[b] = ((lx + (rndi(2) ? 2 : -1)) << 8) + 128;
+          BS[b] = rndi(256) < big ? 1 : 0;
+          const int32_t sd = rndi(2);
+          BX[b] = BS[b] ? (sd ? lx + 2 : lx - 2) : sd ? lx + 2 : lx - 1;
           BY[b] = (ty - rndi(3)) << 8;
           BV[b] = 60 + rndi(60);
-          BP[b] = rndi(4096);
-          BS[b] = rndi(256) < big ? 1 : 0;
           if (BS[b]) BV[b] += 30;
         }
       }
@@ -360,10 +360,9 @@ static void tick() {
   for (int32_t b = 0; b < NB; b++) {
     if (!BA[b]) continue;
     BY[b] -= BV[b];
-    BP[b] = (BP[b] + 37) & 4095;
     if (BY[b] < (SURF << 8)) {
       BA[b] = 0;
-      const int32_t x = BX[b] >> 8;
+      const int32_t x = BX[b];
       if (x >= 0 && x < W) FO[x] = FO[x] + 26 > 255 ? 255 : FO[x] + 26;
     }
   }
@@ -415,22 +414,22 @@ static inline int32_t wide(int32_t r, int32_t x) {
   return (k > 0 ? E[r + k - 1] : c) + 3 * c;
 }
 
-// add white light to a spot centred on (x, y), Q8, over two by two LEDs
-static void glint(int32_t x, int32_t y, int32_t v) {
-  const int32_t ix = (x - 128) >> 8, iy = (y - 128) >> 8, fx = (x - 128) & 255, fy = (y - 128) & 255;
+// add white light to a bubble in column x, one LED wide or two, its top at y, Q8; it is
+// shared between the two rows it straddles so it rises smoothly, and stays in its column
+static void pearl(int32_t x, int32_t y, int32_t v, int32_t wd) {
+  const int32_t iy = y >> 8, fy = y & 255;
   for (int32_t j = 0; j < 2; j++) {
     const int32_t yy = iy + j;
     if (yy < SURF || yy >= H) continue;
-    const int32_t wy = j ? fy : 256 - fy;
-    for (int32_t i = 0; i < 2; i++) {
-      const int32_t xx = ix + i;
+    const int32_t w = ((j ? fy : 256 - fy) * v) >> 8;
+    for (int32_t i = 0; i < wd; i++) {
+      const int32_t xx = x + i;
       if (xx < 0 || xx >= W) continue;
-      const int32_t w = ((((i ? fx : 256 - fx) * wy) >> 8) * v) >> 8;
       const int32_t o = (yy * W + xx) * 3;
-      const int32_t r = FB[o] + w, g = FB[o + 1] + w, b = FB[o + 2] + w + (w >> 4);
+      const int32_t r = FB[o] + w, g = FB[o + 1] + w, bb = FB[o + 2] + w + (w >> 4);
       FB[o] = (uint8_t)(r > 255 ? 255 : r);
       FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-      FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+      FB[o + 2] = (uint8_t)(bb > 255 ? 255 : bb);
     }
   }
 }
@@ -493,8 +492,8 @@ void draw() {
   // bubbles
   for (int32_t b = 0; b < NB; b++) {
     if (!BA[b]) continue;
-    const int32_t wob = SIN[BP[b]] >> 6;
-    glint(BX[b] + wob, BY[b], BS[b] ? 230 : 150);
+    if (BS[b]) pearl(BX[b], BY[b], 210, 2);
+    else pearl(BX[b], BY[b], 190, 1);
   }
   // the leads, graphite rods with the juice in front of them below the surface
   for (int32_t i = 0; i < ne; i++) {

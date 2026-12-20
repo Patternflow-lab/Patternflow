@@ -128,7 +128,6 @@ function newState() {
     BX: new Int32Array(NB),
     BY: new Int32Array(NB),
     BV: new Int32Array(NB),
-    BP: new Int32Array(NB),
     BS: new Int32Array(NB),
     BA: new Uint8Array(NB),
     FO: new Int32Array(W), // foam along the surface
@@ -306,11 +305,11 @@ function tick(s) {
           }
         if (b >= 0) {
           s.BA[b] = 1;
-          s.BX[b] = ((lx + (rndi(s, 2) ? 2 : -1)) << 8) + 128;
+          s.BS[b] = rndi(s, 256) < big ? 1 : 0;
+          const sd = rndi(s, 2);
+          s.BX[b] = s.BS[b] ? (sd ? lx + 2 : lx - 2) : sd ? lx + 2 : lx - 1;
           s.BY[b] = (ty - rndi(s, 3)) << 8;
           s.BV[b] = 60 + rndi(s, 60);
-          s.BP[b] = rndi(s, 4096);
-          s.BS[b] = rndi(s, 256) < big ? 1 : 0;
           if (s.BS[b]) s.BV[b] += 30;
         }
       }
@@ -350,10 +349,9 @@ function tick(s) {
   for (let b = 0; b < NB; b++) {
     if (!s.BA[b]) continue;
     s.BY[b] -= s.BV[b];
-    s.BP[b] = (s.BP[b] + 37) & 4095;
     if (s.BY[b] < SURF << 8) {
       s.BA[b] = 0;
-      const x = s.BX[b] >> 8;
+      const x = s.BX[b];
       if (x >= 0 && x < W) s.FO[x] = s.FO[x] + 26 > 255 ? 255 : s.FO[x] + 26;
     }
   }
@@ -407,22 +405,22 @@ function wide(E, r, x) {
   return (k > 0 ? E[r + k - 1] : c) + 3 * c;
 }
 
-// add white light to a spot centred on (x, y), Q8, over two by two LEDs
-function glint(F, x, y, v) {
-  const ix = (x - 128) >> 8, iy = (y - 128) >> 8, fx = (x - 128) & 255, fy = (y - 128) & 255;
+// add white light to a bubble in column x, one LED wide or two, its top at y, Q8; it is
+// shared between the two rows it straddles so it rises smoothly, and stays in its column
+function pearl(F, x, y, v, wd) {
+  const iy = y >> 8, fy = y & 255;
   for (let j = 0; j < 2; j++) {
     const yy = iy + j;
     if (yy < SURF || yy >= H) continue;
-    const wy = j ? fy : 256 - fy;
-    for (let i = 0; i < 2; i++) {
-      const xx = ix + i;
+    const w = ((j ? fy : 256 - fy) * v) >> 8;
+    for (let i = 0; i < wd; i++) {
+      const xx = x + i;
       if (xx < 0 || xx >= W) continue;
-      const w = (((i ? fx : 256 - fx) * wy) >> 8) * v >> 8;
       const o = (yy * W + xx) * 3;
-      const r = F[o] + w, g = F[o + 1] + w, b = F[o + 2] + w + (w >> 4);
+      const r = F[o] + w, g = F[o + 1] + w, bb = F[o + 2] + w + (w >> 4);
       F[o] = r > 255 ? 255 : r;
       F[o + 1] = g > 255 ? 255 : g;
-      F[o + 2] = b > 255 ? 255 : b;
+      F[o + 2] = bb > 255 ? 255 : bb;
     }
   }
 }
@@ -484,8 +482,8 @@ export function draw(display, params) {
   // bubbles
   for (let b = 0; b < NB; b++) {
     if (!s.BA[b]) continue;
-    const wob = SIN[s.BP[b]] >> 6;
-    glint(F, s.BX[b] + wob, s.BY[b], s.BS[b] ? 230 : 150);
+    if (s.BS[b]) pearl(F, s.BX[b], s.BY[b], 210, 2);
+    else pearl(F, s.BX[b], s.BY[b], 190, 1);
   }
   // the leads, graphite rods with the juice in front of them below the surface
   for (let i = 0; i < s.ne; i++) {
