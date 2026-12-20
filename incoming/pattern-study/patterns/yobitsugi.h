@@ -629,7 +629,7 @@ static void tick() {
       const int32_t j = freeJob();
       if (j >= 0 && startPatch()) pa = j;
     }
-    pt = 240 + rndi(240);
+    pt = 180 + rndi(240);
   }
   st -= f;
   if (st <= 0) {

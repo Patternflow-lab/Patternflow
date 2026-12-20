@@ -31,7 +31,7 @@
 // forking, and a head stops on the first LED of an older seam, the cloth or the edge, so the
 // crack always cuts its piece in two and the new half is tipped a little differently. A while
 // later a brush runs along the crack, head by head, and turns its LEDs to finished seam; the
-// gold dulls slowly afterwards. Every eight seconds or so the most crowded of four spots is lifted
+// gold dulls slowly afterwards. Every five seconds or so the most crowded of four spots is lifted
 // out under a polygon a shard's size, the cloth shows for half a second, and a new shard is set
 // in with a lacquered join round it that the brush then gilds. The shards are lit by a lamp that
 // wanders; each piece's tip shifts its highlight, so the glints break at the seams.
@@ -611,7 +611,7 @@ function tick(s) {
       const j = freeJob(s);
       if (j >= 0 && startPatch(s)) s.pa = j;
     }
-    s.pt = 240 + rndi(s, 240);
+    s.pt = 180 + rndi(s, 240);
   }
   s.st -= f;
   if (s.st <= 0) {
