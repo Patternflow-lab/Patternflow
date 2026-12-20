@@ -728,7 +728,7 @@ function lay(s, lo, hi) {
     if (y0 > y1 || x0 > x1) continue;
     const sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
     const lk = s.LK[k];
-    const thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
+    const tu = (thU0 * lk) >> 8, thU = tu > 200 ? 200 : tu, thB = 256 - (((256 - thB0) * lk) >> 8);
     const rim = ss(s.DV[k] >> 8, 0, 400), vga = (vga0 * rim) >> 8, rbk = (rba * rim) >> 8, sat = 40 + ((ss(s.DV[k] >> 8, 100, 1100) * 216) >> 8);
     const LT = s.LT, IM = s.IM, US = s.US, BL = s.BL, RB = s.RB, CP = s.CP;
     const ch = s.CH[k], wp = s.WP[k], cb = k * CA;

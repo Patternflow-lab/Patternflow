@@ -767,7 +767,7 @@ static void lay(int32_t lo, int32_t hi) {
     if (y0 > y1 || x0 > x1) continue;
     const int32_t sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
     const int32_t lk = LK[k];
-    const int32_t thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
+    const int32_t tu = (thU0 * lk) >> 8, thU = tu > 200 ? 200 : tu, thB = 256 - (((256 - thB0) * lk) >> 8);
     const int32_t rim = ss(DV[k] >> 8, 0, 400), vga = (vga0 * rim) >> 8, rbk = (rba * rim) >> 8, sat = 40 + ((ss(DV[k] >> 8, 100, 1100) * 216) >> 8);
     const int32_t lb = k * 768, ib = k * IA, sx = 256 * co, sy = -256 * si;
     const int32_t ch = CH[k], wp = WP[k], cb = k * CA;
