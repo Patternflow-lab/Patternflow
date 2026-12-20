@@ -15,13 +15,18 @@
 // takes about 63 KB from the heap in one piece: the frame's light summed per
 // channel, the fold shading every fourth row and the glow's grid of nodes.
 // The first update() runs 1800 ticks before the panel opens. A tick moves the
-// signal, the windows, the cars, the three folds and the draught. A frame
-// gathers up to 72 lights, adds each one's glow to the grid, lays the cloth
-// down LED by LED from the grid and the folds, then draws each light and the
-// orders of its lattice as small kernels, one a spectral line, and above
-// Weave's middle a ring a line round the light, row by row over its band only.
-// It ran about ? ms at the opening and ? ms at the heaviest setting on the
-// PC's estimate. No libm call runs after setup().
+// signal, the windows, the cars, the three folds, the sway and the draught. A
+// frame gathers up to 72 lights and adds each one's glow to the grid. The
+// orders' weights are worked out once a frame and kept brightest first, and
+// each light walks them until its spots fall under the floor. A spot is a
+// small kernel. A lamp with an unbroken spectrum lays a dash of them from its
+// first line to its last, never more than one LED apart. Above Weave's middle
+// each light wears a ring of points, and a faint light one ring of beads two
+// LEDs apart. The cloth is worked out once every two rows and its glow once
+// every two LEDs, then the light is added and toned LED by LED. The PC's
+// estimate for the board is 6.9 ms at the opening and 11.6 ms with every knob
+// at the top, the heaviest of the eleven settings. No libm call runs after
+// setup().
 
 #pragma once
 #include <Arduino.h>
