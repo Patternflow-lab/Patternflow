@@ -1005,9 +1005,10 @@ export function draw(display, params) {
         r = pr;
         g = pg;
         b = pb;
-        // small waves running down the pool, and the fall's light broken in them; the water is
-        // worked out for each pair of columns
+        // small waves running down the pool, and the fall's light broken in them; the water and
+        // its light are worked out for each pair of columns
         const xe = x & ~1;
+        const lw = LIT[Math.imul(s.CX[xe], cy) >> 20];
         const rip = s.SM[((x >> 1) & 63) | rr] - 128;
         r += rip >> 4;
         g += rip >> 3;
@@ -1037,11 +1038,11 @@ export function draw(display, params) {
         }
         fm = fm > 230 ? 230 : fm;
         FM[p] = fm;
-        r = (r * li) >> 8;
-        g = (g * li) >> 8;
-        b = (b * li) >> 8;
+        r = (r * lw) >> 8;
+        g = (g * lw) >> 8;
+        b = (b * lw) >> 8;
         if (fm) {
-          const fv = (230 * li) >> 8;
+          const fv = (230 * lw) >> 8;
           r += ((fv - r) * fm) >> 8;
           g += ((((fv * 250) >> 8) - g) * fm) >> 8;
           b += ((((fv * 248) >> 8) - b) * fm) >> 8;

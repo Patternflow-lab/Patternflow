@@ -1052,8 +1052,7 @@ void draw() {
     const int32_t x21 = l * 21;
     int32_t pe = -1, cr = 0, cg = 0, cb = 0, cfm = 0;
     for (int32_t x = 0; x < W; x++) {
-      const int32_t lq = (CX[x] * cy) >> 20;
-      const int32_t li = LIT[lq];
+      const int32_t li = LIT[(CX[x] * cy) >> 20];
       const uint8_t* q = krow + x * 3;
       uint8_t* o = orow + x * 3;
       if (x < wl || x > wr) {
@@ -1080,22 +1079,22 @@ void draw() {
         frow[x] = 255;
         continue;
       }
-      // small waves running down the pool, and the fall's light broken in them; the water is
-      // worked out for each pair of columns
+      // small waves running down the pool, and the fall's light broken in them; the water and
+      // its light are worked out for each pair of columns
       const int32_t xe = x & ~1;
       if (xe != pe) {
         pe = xe;
+        const int32_t lq = (CX[xe] * cy) >> 20;
+        const int32_t lw = LIT[lq];
         const int32_t rip = sm[((x >> 1) & 63) | rr] - 128;
-        cr = pr + (rip >> 4);
-        cg = pg + (rip >> 3);
-        cb = pb + (rip >> 3);
+        int32_t r = pr + (rip >> 4), g = pg + (rip >> 3), b = pb + (rip >> 3);
         int32_t fm = 0;
         if (l > 0) {
           const int32_t fbv = fbu[xe];
           const int32_t rf = (((fbv * rw) >> 8) * (rip > 0 ? 96 + rip : 96)) >> 10;
-          cr += rf;
-          cg += rf;
-          cb += rf;
+          r += rf;
+          g += rf;
+          b += rf;
           // the boil: thick where the water lands, churning
           const int32_t reach = 2 + (fbv >> 5) + fl7;
           if (d < reach) {
@@ -1108,27 +1107,29 @@ void draw() {
         } else {
           // the top pool: glassy, ripples running to the lip
           const int32_t n2 = sm[((xe + (t >> 4)) & 63) | n2r];
-          cr += 30 + (n2 >> 3);
-          cg += 36 + (n2 >> 3);
-          cb += 36 + (n2 >> 3);
+          r += 30 + (n2 >> 3);
+          g += 36 + (n2 >> 3);
+          b += 36 + (n2 >> 3);
         }
-        cfm = fm > 230 ? 230 : fm;
+        fm = fm > 230 ? 230 : fm;
+        r = (r * lw) >> 8;
+        g = (g * lw) >> 8;
+        b = (b * lw) >> 8;
+        if (fm) {
+          const int32_t* fv = FV + lq * 3;
+          r += ((fv[0] - r) * fm) >> 8;
+          g += ((fv[1] - g) * fm) >> 8;
+          b += ((fv[2] - b) * fm) >> 8;
+        }
+        cr = cl8(r);
+        cg = cl8(g);
+        cb = cl8(b);
+        cfm = fm;
       }
-      int32_t r = cr, g = cg, b = cb;
-      const int32_t fm = cfm;
-      frow[x] = (uint8_t)fm;
-      r = (r * li) >> 8;
-      g = (g * li) >> 8;
-      b = (b * li) >> 8;
-      if (fm) {
-        const int32_t* fv = FV + lq * 3;
-        r += ((fv[0] - r) * fm) >> 8;
-        g += ((fv[1] - g) * fm) >> 8;
-        b += ((fv[2] - b) * fm) >> 8;
-      }
-      o[0] = (uint8_t)cl8(r);
-      o[1] = (uint8_t)cl8(g);
-      o[2] = (uint8_t)cl8(b);
+      frow[x] = (uint8_t)cfm;
+      o[0] = (uint8_t)cr;
+      o[1] = (uint8_t)cg;
+      o[2] = (uint8_t)cb;
     }
   }
   // the fish under water first, their shadows under them, then the ones in the air over everything
