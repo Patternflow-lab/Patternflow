@@ -52,7 +52,7 @@ static const int32_t DSA[3] = {900, 1280, 1900};  // interval, Q8 LEDs
 static const int32_t ERA[3] = {700, 100, 0};      // how far a player misses the spot, Q8 LEDs
 static const int32_t LGA[3] = {768, 192, 0};      // how late a player starts, at most, Q8 counts
 static const int32_t WBA[3] = {360, 40, 0};       // how far a set sways while it holds, Q8 LEDs
-static const int32_t BDA[3] = {0, 40, 150};       // how far a move curls, Q8 of its length
+static const int32_t RTA[3] = {0, 0, 1700};       // how far a section wheels on its way, 4096 to the turn
 static const int32_t FLA[3] = {230, 40, 0};       // the chance a section flanks, of 256
 
 // jackets: red, white, gold, blue, violet; and their plumes
@@ -70,17 +70,21 @@ static uint8_t* FB = nullptr;  // the frame
 static int32_t X[NM], Y[NM];    // where each player is, Q8 LEDs
 static int32_t X0[NM], Y0[NM];  // where the move began
 static int32_t TX[NM], TY[NM];  // the spot
-static int32_t CX[NM], CY[NM];  // a curling move's control point
+static int32_t RX[NM], RY[NM];  // in a wheel, the spot from the section's middle, turned back
 static int32_t EX[NM], EY[NM];  // how far the player misses
 static int32_t DL[NM];          // ticks late
 static uint8_t SC[NM];          // which section the player marches in
 static uint32_t SE[5];          // each section's generator seed for this set
 static int32_t PM[5];           // which band of the field each section takes
-static int32_t MD[5];           // how each section moves: 0 straight, 1 curl, 2 across first, 3 up first
-static int32_t BD[5];           // how far it curls, signed Q8
+static int32_t MD[5];           // how each section moves: 0 straight, 1 wheel, 2 across first, 3 up first
+static int32_t BD[5];           // how far it wheels, signed, 4096 to the turn
+static int32_t C0X[5], C0Y[5];  // the section's middle where the move begins
+static int32_t C1X[5], C1Y[5];  // and where it ends
 static int32_t LX[NM], LY[NM];  // a shape's spots, before turning
 static int32_t GX[NM], GY[NM];  // the spots on the field
 static int32_t Q[NM];           // which spot each player of the section walks to
+static int32_t PX[NM], PY[NM];  // the players and the spots as the pairing sees them
+static int32_t SX[NM], SY[NM];
 
 static int32_t init = 0, acc = 0, ph = 0, pc = 0, mc = 8, hc = 8, lg = 0, ss = 0, sd = 0;
 static int32_t ly = 0;  // how the sections share the field: 0 in bands, 1 in rows of two columns
@@ -369,6 +373,8 @@ static void shape(int32_t ty, int32_t n, int32_t d, int32_t hu, int32_t hv) {
   }
 }
 
+static inline int32_t dist(int32_t dx, int32_t dy) { return isqrt((dx >> 2) * (dx >> 2) + (dy >> 2) * (dy >> 2)) << 2; }
+
 // draw the next set: fresh, or the same set again at a new interval
 static void newSet(bool fresh) {
   const int32_t S = 1 + ((k2 + 128) >> 8);
@@ -386,14 +392,15 @@ static void newSet(bool fresh) {
       }
       ly = S > 1 ? rndi(2) : 0;
     }
-    const int32_t fl = at3(FLA, k1), bd = at3(BDA, k1);
+    const int32_t fl = at3(FLA, k1), rt = at3(RTA, k1);
     for (int32_t j = 0; j < S; j++) {
       if (rndi(256) < fl) {
         MD[j] = 2 + rndi(2);
         BD[j] = 0;
       } else {
-        MD[j] = bd > 0 ? 1 : 0;
-        BD[j] = rndi(2) ? bd : -bd;
+        MD[j] = rt > 0 ? 1 : 0;
+        const int32_t a = (rt * (192 + rndi(65))) >> 8;
+        BD[j] = rndi(2) ? a : -a;
       }
     }
   }
@@ -470,23 +477,55 @@ static void newSet(bool fresh) {
     }
     // pair players with spots in the order the shape was laid, forwards or backwards,
     // whichever walks less, so neighbours stay neighbours through the move; then swap
-    // any two whose walks cross, so no two walk through each other
-    int32_t fw = 0, bw = 0;
+    // any two whose walks cross, so no two walk through each other. A wheeling section
+    // is paired as it will see itself, around its middle and turned back by the wheel
+    const bool wh = MD[j] == 1;
+    int32_t c0x = 0, c0y = 0, c1x = 0, c1y = 0;
+    for (int32_t i = 0; i < n; i++) {
+      c0x += X[a0 + i];
+      c0y += Y[a0 + i];
+      c1x += GX[i];
+      c1y += GY[i];
+    }
+    c0x /= n;
+    c0y /= n;
+    c1x /= n;
+    c1y /= n;
+    C0X[j] = c0x;
+    C0Y[j] = c0y;
+    C1X[j] = c1x;
+    C1Y[j] = c1y;
+    const int32_t wc = COS(BD[j]), ws = SIN[BD[j] & 4095];
     for (int32_t i = 0; i < n; i++) {
       const int32_t p = a0 + i;
-      SC[p] = (uint8_t)j;
-      fw += iabs(GX[i] - X[p]) + iabs(GY[i] - Y[p]);
-      bw += iabs(GX[n - 1 - i] - X[p]) + iabs(GY[n - 1 - i] - Y[p]);
+      if (wh) {
+        const int32_t vx = GX[i] - c1x, vy = GY[i] - c1y;
+        PX[i] = X[p] - c0x;
+        PY[i] = Y[p] - c0y;
+        SX[i] = (vx * wc + vy * ws) >> 14;
+        SY[i] = (vy * wc - vx * ws) >> 14;
+      } else {
+        PX[i] = X[p];
+        PY[i] = Y[p];
+        SX[i] = GX[i];
+        SY[i] = GY[i];
+      }
+    }
+    int32_t fw = 0, bw = 0;
+    for (int32_t i = 0; i < n; i++) {
+      SC[a0 + i] = (uint8_t)j;
+      fw += iabs(SX[i] - PX[i]) + iabs(SY[i] - PY[i]);
+      bw += iabs(SX[n - 1 - i] - PX[i]) + iabs(SY[n - 1 - i] - PY[i]);
     }
     for (int32_t i = 0; i < n; i++) Q[i] = bw < fw ? n - 1 - i : i;
     for (int32_t pass = 0; pass < 3; pass++) {
       int32_t swaps = 0;
       for (int32_t a = 0; a < n; a++) {
-        const int32_t xa = X[a0 + a] >> 4, ya = Y[a0 + a] >> 4;
+        const int32_t xa = PX[a] >> 4, ya = PY[a] >> 4;
         for (int32_t bb = a + 1; bb < n; bb++) {
-          const int32_t xb = X[a0 + bb] >> 4, yb = Y[a0 + bb] >> 4;
+          const int32_t xb = PX[bb] >> 4, yb = PY[bb] >> 4;
           const int32_t qa = Q[a], qb = Q[bb];
-          const int32_t ax = GX[qa] >> 4, ay = GY[qa] >> 4, bx = GX[qb] >> 4, by = GY[qb] >> 4;
+          const int32_t ax = SX[qa] >> 4, ay = SY[qa] >> 4, bx = SX[qb] >> 4, by = SY[qb] >> 4;
           const int32_t now = (ax - xa) * (ax - xa) + (ay - ya) * (ay - ya) + (bx - xb) * (bx - xb) + (by - yb) * (by - yb);
           const int32_t sw = (bx - xa) * (bx - xa) + (by - ya) * (by - ya) + (ax - xb) * (ax - xb) + (ay - yb) * (ay - yb);
           if (sw < now) {
@@ -509,6 +548,9 @@ static void newSet(bool fresh) {
       if (ty2 > (H - 3) * 256) ty2 = (H - 3) * 256;
       TX[p] = tx;
       TY[p] = ty2;
+      const int32_t vx = tx - c1x, vy = ty2 - c1y;
+      RX[p] = (vx * wc + vy * ws) >> 14;
+      RY[p] = (vy * wc - vx * ws) >> 14;
       DL[p] = L > 0 ? (rndi(L + 1) * BEAT) >> 8 : 0;
     }
   }
@@ -522,13 +564,13 @@ static void newSet(bool fresh) {
     const int32_t md = MD[j];
     int32_t len;
     if (md >= 2) len = iabs(dx) + iabs(dy);
-    else len = isqrt(((dx >> 2) * (dx >> 2) + (dy >> 2) * (dy >> 2))) << 2;
-    if (md == 1) {
-      const int32_t b = BD[j];
-      CX[p] = ((X[p] + TX[p]) >> 1) - ((dy * b) >> 8);
-      CY[p] = ((Y[p] + TY[p]) >> 1) + ((dx * b) >> 8);
-      len += (len * iabs(b)) >> 9;
-    }
+    else if (md == 1) {
+      // a wheel: the middle's walk, the change of shape, and the arc the player swings through
+      const int32_t ox = X[p] - C0X[j], oy = Y[p] - C0Y[j];
+      const int32_t r0 = dist(ox, oy), r1 = dist(RX[p], RY[p]);
+      len = dist(C1X[j] - C0X[j], C1Y[j] - C0Y[j]) + dist(RX[p] - ox, RY[p] - oy);
+      len += ((r0 + r1) >> 1) * iabs(BD[j]) / 652;
+    } else len = dist(dx, dy);
     if (len > far) far = len;
     if (DL[p] > lgm) lgm = DL[p];
   }
@@ -555,14 +597,17 @@ static void tick() {
         const int32_t c = tm / BEAT, f = tm - c * BEAT;
         t = (c * BEAT * 256 + EZ[f]) * 16 / T;
       }
-      const int32_t md = MD[SC[p]];
+      const int32_t j = SC[p], md = MD[j];
       const int32_t x0 = X0[p], y0 = Y0[p], tx = TX[p], ty = TY[p];
       int32_t nx, ny;
       if (md == 1) {
-        const int32_t a = 4096 - t;
-        const int32_t w0 = (a * a) >> 12, w1 = (2 * a * t) >> 12, w2 = (t * t) >> 12;
-        nx = (w0 * x0 + w1 * CX[p] + w2 * tx) >> 12;
-        ny = (w0 * y0 + w1 * CY[p] + w2 * ty) >> 12;
+        // the section turns about its walking middle while its shape changes
+        const int32_t a = ((BD[j] * t) >> 12) & 4095, ca = COS(a), sa = SIN[a];
+        const int32_t o0x = x0 - C0X[j], o0y = y0 - C0Y[j];
+        const int32_t ox = o0x + (((RX[p] - o0x) * t) >> 12), oy = o0y + (((RY[p] - o0y) * t) >> 12);
+        const int32_t cx = C0X[j] + (((C1X[j] - C0X[j]) * t) >> 12), cy = C0Y[j] + (((C1Y[j] - C0Y[j]) * t) >> 12);
+        nx = cx + ((ox * ca - oy * sa) >> 14);
+        ny = cy + ((ox * sa + oy * ca) >> 14);
       } else if (md >= 2) {
         const int32_t dx = tx - x0, dy = ty - y0, adx = iabs(dx), ady = iabs(dy);
         const int32_t tr = ((adx + ady) * t) >> 12;

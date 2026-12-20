@@ -15,7 +15,8 @@
 // boxes, wedges and staircases at right angles and diagonals, and the band gets there by flanking,
 // across first and then up the field, in right-angled columns; in the middle the sets are mixed and
 // everyone walks straight to the spot; at 1 the sets are arcs, rings, spirals and waves, and every
-// move curls, so a section wheels round on its way.
+// section wheels about its own middle on the way, up to 150 degrees, so it turns as it changes
+// shape and still reads as one figure while it walks.
 // Knob 2: Sections. How many sections march as their own group, from one red band at 0 to five at
 // 4: red, white, gold, blue and violet. Each section takes its own band of the field and its own
 // shape, and between sets the bands change places, so sections pass through one another.
@@ -48,7 +49,7 @@ const DSA = [900, 1280, 1900]; // interval, Q8 LEDs
 const ERA = [700, 100, 0]; // how far a player misses the spot, Q8 LEDs
 const LGA = [768, 192, 0]; // how late a player starts, at most, Q8 counts
 const WBA = [360, 40, 0]; // how far a set sways while it holds, Q8 LEDs
-const BDA = [0, 40, 150]; // how far a move curls, Q8 of its length
+const RTA = [0, 0, 1700]; // how far a section wheels on its way, 4096 to the turn
 const FLA = [230, 40, 0]; // the chance a section flanks, of 256
 
 // jackets: red, white, gold, blue, violet; and their plumes
@@ -160,18 +161,22 @@ function newState() {
     X: new Int32Array(NM), Y: new Int32Array(NM), // where each player is, Q8 LEDs
     X0: new Int32Array(NM), Y0: new Int32Array(NM), // where the move began
     TX: new Int32Array(NM), TY: new Int32Array(NM), // the spot
-    CX: new Int32Array(NM), CY: new Int32Array(NM), // a curling move's control point
+    RX: new Int32Array(NM), RY: new Int32Array(NM), // in a wheel, the spot from the section's middle, turned back
     EX: new Int32Array(NM), EY: new Int32Array(NM), // how far the player misses
     DL: new Int32Array(NM), // ticks late
     SC: new Uint8Array(NM), // which section the player marches in
     ly: 0, // how the sections share the field: 0 in bands, 1 in rows of two columns
     SE: new Uint32Array(5), // each section's generator seed for this set
     PM: new Int32Array(5), // which band of the field each section takes
-    MD: new Int32Array(5), // how each section moves: 0 straight, 1 curl, 2 across first, 3 up first
-    BD: new Int32Array(5), // how far it curls, signed Q8
+    MD: new Int32Array(5), // how each section moves: 0 straight, 1 wheel, 2 across first, 3 up first
+    BD: new Int32Array(5), // how far it wheels, signed, 4096 to the turn
+    C0X: new Int32Array(5), C0Y: new Int32Array(5), // the section's middle where the move begins
+    C1X: new Int32Array(5), C1Y: new Int32Array(5), // and where it ends
     LX: new Int32Array(NM), LY: new Int32Array(NM), // a shape's spots, before turning
     GX: new Int32Array(NM), GY: new Int32Array(NM), // the spots on the field
     Q: new Int32Array(NM), // which spot each player of the section walks to
+    PX: new Int32Array(NM), PY: new Int32Array(NM), // the players and the spots as the pairing sees them
+    SX: new Int32Array(NM), SY: new Int32Array(NM),
     G: new Uint32Array(1),
     FB: new Uint8Array(N * 3),
   };
@@ -362,6 +367,8 @@ function shape(s, ty, n, d, hu, hv) {
 }
 
 // draw the next set: fresh, or the same set again at a new interval
+const dist = (dx, dy) => isqrt((dx >> 2) * (dx >> 2) + (dy >> 2) * (dy >> 2)) << 2;
+
 function newSet(s, fresh) {
   const S = 1 + ((s.k2 + 128) >> 8);
   const d = at3(DSA, s.k4);
@@ -378,14 +385,15 @@ function newSet(s, fresh) {
       }
       s.ly = S > 1 ? rndi(s, 2) : 0;
     }
-    const fl = at3(FLA, s.k1), bd = at3(BDA, s.k1);
+    const fl = at3(FLA, s.k1), rt = at3(RTA, s.k1);
     for (let j = 0; j < S; j++) {
       if (rndi(s, 256) < fl) {
         s.MD[j] = 2 + rndi(s, 2);
         s.BD[j] = 0;
       } else {
-        s.MD[j] = bd > 0 ? 1 : 0;
-        s.BD[j] = rndi(s, 2) ? bd : -bd;
+        s.MD[j] = rt > 0 ? 1 : 0;
+        const a = (rt * (192 + rndi(s, 65))) >> 8;
+        s.BD[j] = rndi(s, 2) ? a : -a;
       }
     }
   }
@@ -463,23 +471,55 @@ function newSet(s, fresh) {
     }
     // pair players with spots in the order the shape was laid, forwards or backwards,
     // whichever walks less, so neighbours stay neighbours through the move; then swap
-    // any two whose walks cross, so no two walk through each other
-    let fw = 0, bw = 0;
+    // any two whose walks cross, so no two walk through each other. A wheeling section
+    // is paired as it will see itself, around its middle and turned back by the wheel
+    const wh = s.MD[j] === 1;
+    let c0x = 0, c0y = 0, c1x = 0, c1y = 0;
+    for (let i = 0; i < n; i++) {
+      c0x += s.X[a0 + i];
+      c0y += s.Y[a0 + i];
+      c1x += s.GX[i];
+      c1y += s.GY[i];
+    }
+    c0x = tdiv(c0x, n);
+    c0y = tdiv(c0y, n);
+    c1x = tdiv(c1x, n);
+    c1y = tdiv(c1y, n);
+    s.C0X[j] = c0x;
+    s.C0Y[j] = c0y;
+    s.C1X[j] = c1x;
+    s.C1Y[j] = c1y;
+    const wc = COS(s.BD[j]), ws = SIN[s.BD[j] & 4095];
     for (let i = 0; i < n; i++) {
       const p = a0 + i;
-      s.SC[p] = j;
-      fw += iabs(s.GX[i] - s.X[p]) + iabs(s.GY[i] - s.Y[p]);
-      bw += iabs(s.GX[n - 1 - i] - s.X[p]) + iabs(s.GY[n - 1 - i] - s.Y[p]);
+      if (wh) {
+        const vx = s.GX[i] - c1x, vy = s.GY[i] - c1y;
+        s.PX[i] = s.X[p] - c0x;
+        s.PY[i] = s.Y[p] - c0y;
+        s.SX[i] = (vx * wc + vy * ws) >> 14;
+        s.SY[i] = (vy * wc - vx * ws) >> 14;
+      } else {
+        s.PX[i] = s.X[p];
+        s.PY[i] = s.Y[p];
+        s.SX[i] = s.GX[i];
+        s.SY[i] = s.GY[i];
+      }
+    }
+    let fw = 0, bw = 0;
+    for (let i = 0; i < n; i++) {
+      s.SC[a0 + i] = j;
+      fw += iabs(s.SX[i] - s.PX[i]) + iabs(s.SY[i] - s.PY[i]);
+      bw += iabs(s.SX[n - 1 - i] - s.PX[i]) + iabs(s.SY[n - 1 - i] - s.PY[i]);
     }
     for (let i = 0; i < n; i++) s.Q[i] = bw < fw ? n - 1 - i : i;
     for (let pass = 0; pass < 3; pass++) {
       let swaps = 0;
       for (let a = 0; a < n; a++) {
-        const xa = s.X[a0 + a] >> 4, ya = s.Y[a0 + a] >> 4;
+        const xa = s.PX[a] >> 4, ya = s.PY[a] >> 4;
         for (let b = a + 1; b < n; b++) {
-          const xb = s.X[a0 + b] >> 4, yb = s.Y[a0 + b] >> 4;
+          const xb = s.PX[b] >> 4, yb = s.PY[b] >> 4;
           const qa = s.Q[a], qb = s.Q[b];
-          const ax = s.GX[qa] >> 4, ay = s.GY[qa] >> 4, bx = s.GX[qb] >> 4, by = s.GY[qb] >> 4;
+          const ax = s.SX[qa] >> 4, ay = s.SY[qa] >> 4, bx = s.SX[qb] >> 4, by = s.SY[qb] >> 4;
           const now = (ax - xa) * (ax - xa) + (ay - ya) * (ay - ya) + (bx - xb) * (bx - xb) + (by - yb) * (by - yb);
           const sw = (bx - xa) * (bx - xa) + (by - ya) * (by - ya) + (ax - xb) * (ax - xb) + (ay - yb) * (ay - yb);
           if (sw < now) {
@@ -502,6 +542,9 @@ function newSet(s, fresh) {
       if (ty2 > (H - 3) * 256) ty2 = (H - 3) * 256;
       s.TX[p] = tx;
       s.TY[p] = ty2;
+      const vx = tx - c1x, vy = ty2 - c1y;
+      s.RX[p] = (vx * wc + vy * ws) >> 14;
+      s.RY[p] = (vy * wc - vx * ws) >> 14;
       s.DL[p] = L > 0 ? (rndi(s, L + 1) * BEAT) >> 8 : 0;
     }
   }
@@ -515,13 +558,13 @@ function newSet(s, fresh) {
     const md = s.MD[j];
     let len;
     if (md >= 2) len = iabs(dx) + iabs(dy);
-    else len = isqrt(((dx >> 2) * (dx >> 2) + (dy >> 2) * (dy >> 2))) << 2;
-    if (md === 1) {
-      const b = s.BD[j];
-      s.CX[p] = ((s.X[p] + s.TX[p]) >> 1) - ((dy * b) >> 8);
-      s.CY[p] = ((s.Y[p] + s.TY[p]) >> 1) + ((dx * b) >> 8);
-      len += (len * iabs(b)) >> 9;
-    }
+    else if (md === 1) {
+      // a wheel: the middle's walk, the change of shape, and the arc the player swings through
+      const ox = s.X[p] - s.C0X[j], oy = s.Y[p] - s.C0Y[j];
+      const r0 = dist(ox, oy), r1 = dist(s.RX[p], s.RY[p]);
+      len = dist(s.C1X[j] - s.C0X[j], s.C1Y[j] - s.C0Y[j]) + dist(s.RX[p] - ox, s.RY[p] - oy);
+      len += tdiv(((r0 + r1) >> 1) * iabs(s.BD[j]), 652);
+    } else len = dist(dx, dy);
     if (len > far) far = len;
     if (s.DL[p] > lg) lg = s.DL[p];
   }
@@ -548,14 +591,17 @@ function tick(s) {
         const c = tdiv(tm, BEAT), f = tm - c * BEAT;
         t = tdiv((c * BEAT * 256 + EZ[f]) * 16, T);
       }
-      const md = s.MD[s.SC[p]];
+      const j = s.SC[p], md = s.MD[j];
       const x0 = s.X0[p], y0 = s.Y0[p], tx = s.TX[p], ty = s.TY[p];
       let nx, ny;
       if (md === 1) {
-        const a = 4096 - t;
-        const w0 = (a * a) >> 12, w1 = (2 * a * t) >> 12, w2 = (t * t) >> 12;
-        nx = (w0 * x0 + w1 * s.CX[p] + w2 * tx) >> 12;
-        ny = (w0 * y0 + w1 * s.CY[p] + w2 * ty) >> 12;
+        // the section turns about its walking middle while its shape changes
+        const a = ((s.BD[j] * t) >> 12) & 4095, ca = COS(a), sa = SIN[a];
+        const o0x = x0 - s.C0X[j], o0y = y0 - s.C0Y[j];
+        const ox = o0x + (((s.RX[p] - o0x) * t) >> 12), oy = o0y + (((s.RY[p] - o0y) * t) >> 12);
+        const cx = s.C0X[j] + (((s.C1X[j] - s.C0X[j]) * t) >> 12), cy = s.C0Y[j] + (((s.C1Y[j] - s.C0Y[j]) * t) >> 12);
+        nx = cx + ((ox * ca - oy * sa) >> 14);
+        ny = cy + ((ox * sa + oy * ca) >> 14);
       } else if (md >= 2) {
         const dx = tx - x0, dy = ty - y0, adx = iabs(dx), ady = iabs(dy);
         const tr = ((adx + ady) * t) >> 12;
