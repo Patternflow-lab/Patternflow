@@ -80,8 +80,10 @@ static int32_t MD[5];           // how each section moves: 0 straight, 1 curl, 2
 static int32_t BD[5];           // how far it curls, signed Q8
 static int32_t LX[NM], LY[NM];  // a shape's spots, before turning
 static int32_t GX[NM], GY[NM];  // the spots on the field
+static int32_t Q[NM];           // which spot each player of the section walks to
 
 static int32_t init = 0, acc = 0, ph = 0, pc = 0, mc = 8, hc = 8, lg = 0, ss = 0, sd = 0;
+static int32_t ly = 0;  // how the sections share the field: 0 in bands, 1 in rows of two columns
 static uint32_t tk = 0, rs = 1, gs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
@@ -373,14 +375,16 @@ static void newSet(bool fresh) {
   const int32_t d = at3(DSA, k4);
   const int32_t pcur = (k1 + 256) >> 1;
   if (fresh || S != ss) {
-    for (int32_t j = 0; j < S; j++) {
-      SE[j] = rnd() | 1u;
-      PM[j] = j;
-    }
-    for (int32_t j = S - 1; j > 0; j--) {
-      const int32_t t = rndi(j + 1), v = PM[j];
-      PM[j] = PM[t];
-      PM[t] = v;
+    for (int32_t j = 0; j < S; j++) SE[j] = rnd() | 1u;
+    // one set in three the sections change places on the field, and they cross to get there
+    if (S != ss || rndi(3) == 0) {
+      for (int32_t j = 0; j < S; j++) PM[j] = j;
+      for (int32_t j = S - 1; j > 0; j--) {
+        const int32_t t = rndi(j + 1), v = PM[j];
+        PM[j] = PM[t];
+        PM[t] = v;
+      }
+      ly = S > 1 ? rndi(2) : 0;
     }
     const int32_t fl = at3(FLA, k1), bd = at3(BDA, k1);
     for (int32_t j = 0; j < S; j++) {
@@ -404,10 +408,26 @@ static void newSet(bool fresh) {
     const int32_t ty = curvy ? 5 + gi(4) : gi(5);
     const int32_t rot = curvy ? gi(4096) : gi(8) << 9;
     const int32_t c = COS(rot), sn = SIN[rot];
-    const int32_t y0 = PM[j] * bandH;
-    const int32_t rx = 28 * 256, ry = (bandH >> 1) - 384;
-    const int32_t cx = 32 * 256 + gi(1025) - 512;
-    const int32_t cy = y0 + (bandH >> 1) + gi((bandH >> 3) + 1) - (bandH >> 4);
+    // the part of the field the section takes: a band across it, or a column of a row
+    const int32_t b = PM[j];
+    int32_t x0r = 0, x1r = W * 256, y0 = b * bandH, y1 = y0 + bandH;
+    if (ly == 1) {
+      const int32_t odd = S & 1, rh = H * 256 / ((S + 1) >> 1);
+      if (odd && b == 0) {
+        y0 = 0;
+        y1 = rh;
+      } else {
+        const int32_t b2 = b - odd, rw = (b2 >> 1) + odd;
+        x0r = (b2 & 1) * (W * 128);
+        x1r = x0r + W * 128;
+        y0 = rw * rh;
+        y1 = y0 + rh;
+      }
+    }
+    const int32_t rh2 = y1 - y0;
+    const int32_t rx = ((x1r - x0r) >> 1) - 4 * 256, ry = (rh2 >> 1) - 384;
+    const int32_t cx = ((x0r + x1r) >> 1) + gi(1025) - 512;
+    const int32_t cy = y0 + (rh2 >> 1) + gi((rh2 >> 3) + 1) - (rh2 >> 4);
     const int32_t hu = halfAlong(rx, ry, c, sn), hv = halfAlong(rx, ry, -sn, c);
     shape(ty, n, d, hu, hv);
     // turn it, then fit it to its band and the field
@@ -423,8 +443,10 @@ static void newSet(bool fresh) {
       if (gy > yy1) yy1 = gy;
     }
     const int32_t slack = S > 1 ? d >> 1 : 0;
-    const int32_t ax0 = 3 * 256, ax1 = (W - 4) * 256;
-    int32_t ay0 = y0 + 384 - slack, ay1 = y0 + bandH - 384 + slack;
+    int32_t ax0 = x0r + 384 - slack, ax1 = x1r - 384 + slack;
+    if (ax0 < 3 * 256) ax0 = 3 * 256;
+    if (ax1 > (W - 4) * 256) ax1 = (W - 4) * 256;
+    int32_t ay0 = y0 + 384 - slack, ay1 = y1 - 384 + slack;
     if (ay0 < 3 * 256) ay0 = 3 * 256;
     if (ay1 > (H - 4) * 256) ay1 = (H - 4) * 256;
     int32_t sc = 256;
@@ -438,6 +460,8 @@ static void newSet(bool fresh) {
     if (ox + hw > ax1) ox = ax1 - hw;
     if (oy - hh < ay0) oy = ay0 + hh;
     if (oy + hh > ay1) oy = ay1 - hh;
+    if (ox - hw < 3 * 256) ox = 3 * 256 + hw;
+    if (ox + hw > (W - 4) * 256) ox = (W - 4) * 256 - hw;
     if (oy - hh < 3 * 256) oy = 3 * 256 + hh;
     if (oy + hh > (H - 4) * 256) oy = (H - 4) * 256 - hh;
     for (int32_t i = 0; i < n; i++) {
@@ -445,7 +469,8 @@ static void newSet(bool fresh) {
       GY[i] = oy + (((GY[i] - my) * sc) >> 8);
     }
     // pair players with spots in the order the shape was laid, forwards or backwards,
-    // whichever walks less, so neighbours stay neighbours through the move
+    // whichever walks less, so neighbours stay neighbours through the move; then swap
+    // any two whose walks cross, so no two walk through each other
     int32_t fw = 0, bw = 0;
     for (int32_t i = 0; i < n; i++) {
       const int32_t p = a0 + i;
@@ -453,8 +478,28 @@ static void newSet(bool fresh) {
       fw += iabs(GX[i] - X[p]) + iabs(GY[i] - Y[p]);
       bw += iabs(GX[n - 1 - i] - X[p]) + iabs(GY[n - 1 - i] - Y[p]);
     }
+    for (int32_t i = 0; i < n; i++) Q[i] = bw < fw ? n - 1 - i : i;
+    for (int32_t pass = 0; pass < 3; pass++) {
+      int32_t swaps = 0;
+      for (int32_t a = 0; a < n; a++) {
+        const int32_t xa = X[a0 + a] >> 4, ya = Y[a0 + a] >> 4;
+        for (int32_t bb = a + 1; bb < n; bb++) {
+          const int32_t xb = X[a0 + bb] >> 4, yb = Y[a0 + bb] >> 4;
+          const int32_t qa = Q[a], qb = Q[bb];
+          const int32_t ax = GX[qa] >> 4, ay = GY[qa] >> 4, bx = GX[qb] >> 4, by = GY[qb] >> 4;
+          const int32_t now = (ax - xa) * (ax - xa) + (ay - ya) * (ay - ya) + (bx - xb) * (bx - xb) + (by - yb) * (by - yb);
+          const int32_t sw = (bx - xa) * (bx - xa) + (by - ya) * (by - ya) + (ax - xb) * (ax - xb) + (ay - yb) * (ay - yb);
+          if (sw < now) {
+            Q[a] = qb;
+            Q[bb] = qa;
+            swaps++;
+          }
+        }
+      }
+      if (swaps == 0) break;
+    }
     for (int32_t i = 0; i < n; i++) {
-      const int32_t p = a0 + i, q = bw < fw ? n - 1 - i : i;
+      const int32_t p = a0 + i, q = Q[i];
       EX[p] = E > 0 ? rndi(2 * E + 1) - E : 0;
       EY[p] = E > 0 ? rndi(2 * E + 1) - E : 0;
       int32_t tx = GX[q] + EX[p], ty2 = GY[q] + EY[p];

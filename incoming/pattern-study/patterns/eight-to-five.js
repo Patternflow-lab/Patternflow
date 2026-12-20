@@ -164,12 +164,14 @@ function newState() {
     EX: new Int32Array(NM), EY: new Int32Array(NM), // how far the player misses
     DL: new Int32Array(NM), // ticks late
     SC: new Uint8Array(NM), // which section the player marches in
+    ly: 0, // how the sections share the field: 0 in bands, 1 in rows of two columns
     SE: new Uint32Array(5), // each section's generator seed for this set
     PM: new Int32Array(5), // which band of the field each section takes
     MD: new Int32Array(5), // how each section moves: 0 straight, 1 curl, 2 across first, 3 up first
     BD: new Int32Array(5), // how far it curls, signed Q8
     LX: new Int32Array(NM), LY: new Int32Array(NM), // a shape's spots, before turning
     GX: new Int32Array(NM), GY: new Int32Array(NM), // the spots on the field
+    Q: new Int32Array(NM), // which spot each player of the section walks to
     G: new Uint32Array(1),
     FB: new Uint8Array(N * 3),
   };
@@ -365,14 +367,16 @@ function newSet(s, fresh) {
   const d = at3(DSA, s.k4);
   const pcur = (s.k1 + 256) >> 1;
   if (fresh || S !== s.ss) {
-    for (let j = 0; j < S; j++) {
-      s.SE[j] = rnd(s) | 1;
-      s.PM[j] = j;
-    }
-    for (let j = S - 1; j > 0; j--) {
-      const t = rndi(s, j + 1), v = s.PM[j];
-      s.PM[j] = s.PM[t];
-      s.PM[t] = v;
+    for (let j = 0; j < S; j++) s.SE[j] = rnd(s) | 1;
+    // one set in three the sections change places on the field, and they cross to get there
+    if (S !== s.ss || rndi(s, 3) === 0) {
+      for (let j = 0; j < S; j++) s.PM[j] = j;
+      for (let j = S - 1; j > 0; j--) {
+        const t = rndi(s, j + 1), v = s.PM[j];
+        s.PM[j] = s.PM[t];
+        s.PM[t] = v;
+      }
+      s.ly = S > 1 ? rndi(s, 2) : 0;
     }
     const fl = at3(FLA, s.k1), bd = at3(BDA, s.k1);
     for (let j = 0; j < S; j++) {
@@ -397,10 +401,26 @@ function newSet(s, fresh) {
     const ty = curvy ? 5 + gi(g, 4) : gi(g, 5);
     const rot = curvy ? gi(g, 4096) : gi(g, 8) << 9;
     const c = COS(rot), sn = SIN[rot];
-    const y0 = s.PM[j] * bandH;
-    const rx = 28 * 256, ry = (bandH >> 1) - 384;
-    const cx = 32 * 256 + gi(g, 1025) - 512;
-    const cy = y0 + (bandH >> 1) + gi(g, (bandH >> 3) + 1) - (bandH >> 4);
+    // the part of the field the section takes: a band across it, or a column of a row
+    const b = s.PM[j];
+    let x0r = 0, x1r = W * 256, y0 = b * bandH, y1 = y0 + bandH;
+    if (s.ly === 1) {
+      const odd = S & 1, rh = tdiv(H * 256, (S + 1) >> 1);
+      if (odd && b === 0) {
+        y0 = 0;
+        y1 = rh;
+      } else {
+        const b2 = b - odd, rw = (b2 >> 1) + odd;
+        x0r = (b2 & 1) * (W * 128);
+        x1r = x0r + W * 128;
+        y0 = rw * rh;
+        y1 = y0 + rh;
+      }
+    }
+    const rh2 = y1 - y0;
+    const rx = ((x1r - x0r) >> 1) - 4 * 256, ry = (rh2 >> 1) - 384;
+    const cx = ((x0r + x1r) >> 1) + gi(g, 1025) - 512;
+    const cy = y0 + (rh2 >> 1) + gi(g, (rh2 >> 3) + 1) - (rh2 >> 4);
     const hu = halfAlong(rx, ry, c, sn), hv = halfAlong(rx, ry, -sn, c);
     shape(s, ty, n, d, hu, hv);
     // turn it, then fit it to its band and the field
@@ -416,8 +436,10 @@ function newSet(s, fresh) {
       if (gy > yy1) yy1 = gy;
     }
     const slack = S > 1 ? d >> 1 : 0;
-    const ax0 = 3 * 256, ax1 = (W - 4) * 256;
-    let ay0 = y0 + 384 - slack, ay1 = y0 + bandH - 384 + slack;
+    let ax0 = x0r + 384 - slack, ax1 = x1r - 384 + slack;
+    if (ax0 < 3 * 256) ax0 = 3 * 256;
+    if (ax1 > (W - 4) * 256) ax1 = (W - 4) * 256;
+    let ay0 = y0 + 384 - slack, ay1 = y1 - 384 + slack;
     if (ay0 < 3 * 256) ay0 = 3 * 256;
     if (ay1 > (H - 4) * 256) ay1 = (H - 4) * 256;
     let sc = 256;
@@ -431,6 +453,8 @@ function newSet(s, fresh) {
     if (ox + hw > ax1) ox = ax1 - hw;
     if (oy - hh < ay0) oy = ay0 + hh;
     if (oy + hh > ay1) oy = ay1 - hh;
+    if (ox - hw < 3 * 256) ox = 3 * 256 + hw;
+    if (ox + hw > (W - 4) * 256) ox = (W - 4) * 256 - hw;
     if (oy - hh < 3 * 256) oy = 3 * 256 + hh;
     if (oy + hh > (H - 4) * 256) oy = (H - 4) * 256 - hh;
     for (let i = 0; i < n; i++) {
@@ -438,7 +462,8 @@ function newSet(s, fresh) {
       s.GY[i] = oy + (((s.GY[i] - my) * sc) >> 8);
     }
     // pair players with spots in the order the shape was laid, forwards or backwards,
-    // whichever walks less, so neighbours stay neighbours through the move
+    // whichever walks less, so neighbours stay neighbours through the move; then swap
+    // any two whose walks cross, so no two walk through each other
     let fw = 0, bw = 0;
     for (let i = 0; i < n; i++) {
       const p = a0 + i;
@@ -446,8 +471,28 @@ function newSet(s, fresh) {
       fw += iabs(s.GX[i] - s.X[p]) + iabs(s.GY[i] - s.Y[p]);
       bw += iabs(s.GX[n - 1 - i] - s.X[p]) + iabs(s.GY[n - 1 - i] - s.Y[p]);
     }
+    for (let i = 0; i < n; i++) s.Q[i] = bw < fw ? n - 1 - i : i;
+    for (let pass = 0; pass < 3; pass++) {
+      let swaps = 0;
+      for (let a = 0; a < n; a++) {
+        const xa = s.X[a0 + a] >> 4, ya = s.Y[a0 + a] >> 4;
+        for (let b = a + 1; b < n; b++) {
+          const xb = s.X[a0 + b] >> 4, yb = s.Y[a0 + b] >> 4;
+          const qa = s.Q[a], qb = s.Q[b];
+          const ax = s.GX[qa] >> 4, ay = s.GY[qa] >> 4, bx = s.GX[qb] >> 4, by = s.GY[qb] >> 4;
+          const now = (ax - xa) * (ax - xa) + (ay - ya) * (ay - ya) + (bx - xb) * (bx - xb) + (by - yb) * (by - yb);
+          const sw = (bx - xa) * (bx - xa) + (by - ya) * (by - ya) + (ax - xb) * (ax - xb) + (ay - yb) * (ay - yb);
+          if (sw < now) {
+            s.Q[a] = qb;
+            s.Q[b] = qa;
+            swaps++;
+          }
+        }
+      }
+      if (swaps === 0) break;
+    }
     for (let i = 0; i < n; i++) {
-      const p = a0 + i, q = bw < fw ? n - 1 - i : i;
+      const p = a0 + i, q = s.Q[i];
       s.EX[p] = E > 0 ? rndi(s, 2 * E + 1) - E : 0;
       s.EY[p] = E > 0 ? rndi(s, 2 * E + 1) - E : 0;
       let tx = s.GX[q] + s.EX[p], ty2 = s.GY[q] + s.EY[p];
