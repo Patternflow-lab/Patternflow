@@ -323,7 +323,7 @@ function push(s, x, w, y, dy) {
 
 function tick(s) {
   s.tc++;
-  // the pump: runs, stops, and starts again with a surge
+  // the pump: it stops now and then, and starts again with a surge
   s.pt--;
   if (s.pt <= 0) {
     s.pon = 1 - s.pon;

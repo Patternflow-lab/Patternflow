@@ -339,7 +339,7 @@ static inline int32_t push(int32_t x, int32_t w, int32_t y, int32_t dy) {
 
 static void tick() {
   tc++;
-  // the pump: runs, stops, and starts again with a surge
+  // the pump: it stops now and then, and starts again with a surge
   pt--;
   if (pt <= 0) {
     pon = 1 - pon;
