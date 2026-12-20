@@ -279,9 +279,11 @@ function build(s) {
     const t = rndi(s, W), h = 1 + rndi(s, 3);
     for (let x = t - 2; x <= t + 2; x++) if (x >= 0 && x < W) s.TREE[x] = Math.min(s.TREE[x], 3 - h + iabs(x - t));
   }
-  // wet slate with moss in patches and darker cracks
+  // wet slate in beds, lighter and darker in patches drawn out along the beds, with moss in
+  // places and the joints between the beds darker
   const mo = new Int32Array(16 * 32);
   for (let i = 0; i < 16 * 32; i++) mo[i] = rndi(s, 256);
+  const bo = rndi(s, 64);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const gx = x >> 2, gy = y >> 2, fx = x & 3, fy = y & 3;
@@ -289,13 +291,14 @@ function build(s) {
       const m0 = mo[gy * 16 + gx] * (4 - fx) + mo[gy * 16 + g1] * fx;
       const m1 = mo[h1 * 16 + gx] * (4 - fx) + mo[h1 * 16 + g1] * fx;
       const m = (m0 * (4 - fy) + m1 * fy) >> 4;
-      const n = rnd(s) >>> 26; // 0..63 grain
+      const n = (s.SM[((y & 63) << 6) | ((x >> 1) & 63)] * 3 + s.SM[(((y + 29) & 63) << 6) | ((x + bo) & 63)]) >> 4; // 0..63
       const moss = m > 150 ? (m - 150) * 2 : 0;
-      let r = 60 + (n >> 1), g = 63 + (n >> 1), b = 58 + (n >> 2);
+      let r = 66 + (n >> 1), g = 69 + (n >> 1), b = 63 + (n >> 2);
       r -= moss >> 2;
       g += moss >> 3;
       b -= moss >> 2;
-      if (n < 6) {
+      // a joint between two beds every nine rows, wandering a row or two
+      if ((y + (s.SM[(x + bo) & 63] >> 6) + 900) % 9 === 0) {
         r = (r * 150) >> 8;
         g = (g * 150) >> 8;
         b = (b * 150) >> 8;

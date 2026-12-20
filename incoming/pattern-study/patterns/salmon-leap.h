@@ -280,9 +280,11 @@ static void build() {
         if (v < TREE[x]) TREE[x] = v;
       }
   }
-  // wet slate with moss in patches and darker cracks; the frame is the scratch again
+  // wet slate in beds, lighter and darker in patches drawn out along the beds, with moss in
+  // places and the joints between the beds darker; the frame is the scratch again
   uint8_t* mo = FB3;
   for (int32_t i = 0; i < 16 * 32; i++) mo[i] = (uint8_t)rndi(256);
+  const int32_t bo = rndi(64);
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       const int32_t gx = x >> 2, gy = y >> 2, fx = x & 3, fy = y & 3;
@@ -290,13 +292,14 @@ static void build() {
       const int32_t m0 = mo[gy * 16 + gx] * (4 - fx) + mo[gy * 16 + g1] * fx;
       const int32_t m1 = mo[h1 * 16 + gx] * (4 - fx) + mo[h1 * 16 + g1] * fx;
       const int32_t m = (m0 * (4 - fy) + m1 * fy) >> 4;
-      const int32_t n = (int32_t)(rnd() >> 26);  // 0..63 grain
+      const int32_t n = (SM[((y & 63) << 6) | ((x >> 1) & 63)] * 3 + SM[(((y + 29) & 63) << 6) | ((x + bo) & 63)]) >> 4;
       const int32_t moss = m > 150 ? (m - 150) * 2 : 0;
-      int32_t r = 60 + (n >> 1), g = 63 + (n >> 1), b = 58 + (n >> 2);
+      int32_t r = 66 + (n >> 1), g = 69 + (n >> 1), b = 63 + (n >> 2);
       r -= moss >> 2;
       g += moss >> 3;
       b -= moss >> 2;
-      if (n < 6) {
+      // a joint between two beds every nine rows, wandering a row or two
+      if ((y + (SM[(x + bo) & 63] >> 6) + 900) % 9 == 0) {
         r = (r * 150) >> 8;
         g = (g * 150) >> 8;
         b = (b * 150) >> 8;
