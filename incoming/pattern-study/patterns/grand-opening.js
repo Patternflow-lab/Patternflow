@@ -45,6 +45,8 @@ const NA = 7; // nodes along an arm, six segments
 const NN = NB + 2 * NA; // nodes a dancer
 const SH = 14; // the body node the arms are sewn to
 const GY = 106; // the first row of the lot
+const SBY = 100; // the row the searchlights shine up from, behind the trees
+const SBX = [18, 46]; // and where across
 
 // where each dancer stands: across, and how far back, 0 near to 255 far; drawn far to near
 const SLX = [32, 13, 51, 23, 43];
@@ -196,6 +198,10 @@ function newState() {
     F: new Uint8Array(N * 3),
     rs: 1, tk: 0, acc: 0, nd: 0, init: 0, sbx: -1,
     gw: 0, gt: 0, gn: 0, // the wandering wind, where it is heading, and ticks until it turns
+    SA: new Int32Array(2), // each searchlight's lean, Q16 LEDs across a row up
+    SV: new Int32Array(2), // how fast it swings
+    ST: new Int32Array(2), // where it is swinging to
+    SN: new Int32Array(2), // ticks until it picks another aim
     k1: 0, k2: 512, k3: 0, k4: 15,
   };
 }
@@ -318,6 +324,15 @@ function tick(s) {
     s.gn = 60 + rndi(s, 200);
   }
   s.gw += tdiv((s.gt - s.gw) * 4, 256);
+  // each searchlight swings toward an aim of its own and picks another now and then
+  for (let b = 0; b < 2; b++) {
+    if (--s.SN[b] <= 0) {
+      s.ST[b] = (rndi(s, 221) - 110) << 8;
+      s.SN[b] = 120 + rndi(s, 300);
+    }
+    s.SV[b] += tdiv(s.ST[b] - s.SA[b], 1200) - tdiv(s.SV[b], 20);
+    s.SA[b] += s.SV[b];
+  }
   const wb = at3(WNA, s.k3);
   const blow = at3(BLA, s.k1);
   for (let i = 0; i < s.nd; i++) {
@@ -416,6 +431,7 @@ function shadow(SM, cx, cy, r) {
 
 // a tube's segments: their length and their direction, Q8
 const TL = new Int32Array(NB), TUX = new Int32Array(NB), TUY = new Int32Array(NB);
+const LUT = new Uint8Array(17 * 3); // a segment's colour across it
 
 // one tube, n nodes from o, drawn segment by segment as a band across its radius, with a round end
 // where the next joint bends more than about 25 degrees and at the top; the last two segments in
@@ -463,6 +479,18 @@ function tube(s, F, o, n, ra, ci, band) {
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
     const r2 = (r * r) >> 8;
+    // the colour across the tube in seventeen steps from edge to edge; a slack tube is flatter
+    for (let j = 0; j <= 16; j++) {
+      const a = (j << 5) - 256;
+      let ndl = ((a * pl) >> 8) + ((NZT[iabs(a)] * 210) >> 8);
+      if (ndl < 0) ndl = 0;
+      const lum = 140 + (((60 + ((ndl * 200) >> 8) - 140) * p) >> 10);
+      const sh = ndl > 200 ? (ndl - 200) * 3 : 0;
+      const v0 = ((fr * lum) >> 8) + sh, v1 = ((fg * lum) >> 8) + sh, v2 = ((fb * lum) >> 8) + sh;
+      LUT[j * 3] = v0 > 255 ? 255 : v0;
+      LUT[j * 3 + 1] = v1 > 255 ? 255 : v1;
+      LUT[j * 3 + 2] = v2 > 255 ? 255 : v2;
+    }
     for (let y = y0; y <= y1; y++) {
       const qy = (y << 8) + 128 - ay, qx0 = (x0 << 8) + 128 - ax;
       let t = (qx0 * ux + qy * uy) >> 8; // along, Q8 LEDs
@@ -475,22 +503,22 @@ function tube(s, F, o, n, ra, ci, band) {
           d2 = (qx * qx + qe * qe) >> 8;
         } else d2 = (c * c) >> 8;
         if (d2 >= r2) continue;
-        let a = (c * ir) >> 16;
-        if (a > 256) a = 256;
-        if (a < -256) a = -256;
-        let ndl = ((a * pl) >> 8) + ((NZT[iabs(a)] * 210) >> 8);
-        if (ndl < 0) ndl = 0;
-        // a slack tube is flatter and creased across
-        let lum = 60 + ((ndl * 200) >> 8);
-        lum = 140 + (((lum - 140) * p) >> 10);
-        const cre = iabs((((k << 8) + ((t * il) >> 12)) & 127) - 64);
-        lum = (lum * (1024 - ((sl * (64 - cre)) >> 6))) >> 10;
-        const sh = ndl > 200 ? (ndl - 200) * 3 : 0;
-        const q = (y * W + x) * 3;
-        const v0 = ((fr * lum) >> 8) + sh, v1 = ((fg * lum) >> 8) + sh, v2 = ((fb * lum) >> 8) + sh;
-        F[q] = v0 > 255 ? 255 : v0;
-        F[q + 1] = v1 > 255 ? 255 : v1;
-        F[q + 2] = v2 > 255 ? 255 : v2;
+        let j = (((c * ir) >> 16) + 272) >> 5;
+        if (j > 16) j = 16;
+        if (j < 0) j = 0;
+        const q = (y * W + x) * 3, o = j * 3;
+        if (sl > 0) {
+          // a slack tube is creased across
+          const cre = iabs((((k << 8) + ((t * il) >> 12)) & 127) - 64);
+          const m = 1024 - ((sl * (64 - cre)) >> 6);
+          F[q] = (LUT[o] * m) >> 10;
+          F[q + 1] = (LUT[o + 1] * m) >> 10;
+          F[q + 2] = (LUT[o + 2] * m) >> 10;
+        } else {
+          F[q] = LUT[o];
+          F[q + 1] = LUT[o + 1];
+          F[q + 2] = LUT[o + 2];
+        }
       }
     }
   }
@@ -523,6 +551,35 @@ function skyRow(F, y, off) {
   }
 }
 
+// a searchlight from behind the trees at bx, leaning sa, added to F; brighter where it meets a cloud
+function beam(s, F, bx, sa) {
+  const sl = sa >> 8;
+  for (let y = SBY - 1; y >= 0; y--) {
+    const h = SBY - y;
+    const cx = (bx << 8) + h * sl, hw = 130 + h * 13; // its middle and half its width, Q8
+    const lv = 120 - ((h * 70) >> 7); // how bright down its middle
+    let x0 = (cx - hw) >> 8, x1 = (cx + hw) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (x0 > x1) continue;
+    const ih = tdiv(1 << 16, hw);
+    const cr = y - CY0, cl = cr >= 0 && cr < CR, off = cl ? s.ROF[cr] : 0;
+    for (let x = x0; x <= x1; x++) {
+      if (y >= TRE[x]) continue;
+      const e = (((x << 8) + 128 - cx) * ih) >> 8;
+      const f = 256 - ((e * e) >> 8);
+      if (f <= 0) continue;
+      let v = (lv * f) >> 8;
+      if (cl) v = (v * (256 + 2 * (CLD[cr * CW + ((x + off) & (CW - 1))] & 255))) >> 8;
+      const q = (y * W + x) * 3;
+      const v0 = F[q] + v, v1 = F[q + 1] + ((v * 240) >> 8), v2 = F[q + 2] + ((v * 200) >> 8);
+      F[q] = v0 > 255 ? 255 : v0;
+      F[q + 1] = v1 > 255 ? 255 : v1;
+      F[q + 2] = v2 > 255 ? 255 : v2;
+    }
+  }
+}
+
 export function draw(display, params) {
   const s = params.st;
   const F = s.F, SM = s.SM;
@@ -539,11 +596,12 @@ export function draw(display, params) {
     }
   }
   F.set(s.SB);
+  for (let b = 0; b < 2; b++) beam(s, F, SBX[b], s.SA[b]);
   // the shadows, the sun high on the left
   SM.fill(0);
   for (let i = 0; i < s.nd; i++) {
     const b = i * NN, by = s.BY[i], ra = (s.RA[i] * 200) >> 8;
-    for (let k = 0; k < NN; k++) {
+    for (let k = 0; k < NN; k += 2) {
       const h = by - s.Y[b + k];
       shadow(SM, s.X[b + k] + ((h * 80) >> 8), by - ((h * 22) >> 8), ra);
     }

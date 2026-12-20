@@ -50,6 +50,8 @@ constexpr int32_t NA = 7;        // nodes along an arm, six segments
 constexpr int32_t NN = NB + 2 * NA;  // nodes a dancer
 constexpr int32_t SH = 14;       // the body node the arms are sewn to
 constexpr int32_t GY = 106;      // the first row of the lot
+constexpr int32_t SBY = 100;  // the row the searchlights shine up from, behind the trees
+static const int32_t SBX[2] = {18, 46};  // and where across
 constexpr int32_t CW = 128, CR = 64, CY0 = 36;  // the cloud tile, and the row of sky its first row is
 
 // where each dancer stands: across, and how far back, 0 near to 255 far; drawn far to near
@@ -110,6 +112,7 @@ static int32_t CA[CR];   // how far each row has drifted, Q12 LEDs
 static int32_t ROF[CR];  // and where it was last drawn
 static uint32_t tk = 0, rs = 1;
 static int32_t gw = 0, gt = 0, gn = 0;  // the wandering wind, where it is heading, and ticks until it turns
+static int32_t SA[2], SV[2], ST[2], SN[2];  // each searchlight's lean (Q16 LEDs across a row up), swing, aim, ticks to the next
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -338,6 +341,15 @@ static void tick() {
     gn = 60 + rndi(200);
   }
   gw += (gt - gw) * 4 / 256;
+  // each searchlight swings toward an aim of its own and picks another now and then
+  for (int32_t b = 0; b < 2; b++) {
+    if (--SN[b] <= 0) {
+      ST[b] = (rndi(221) - 110) << 8;
+      SN[b] = 120 + rndi(300);
+    }
+    SV[b] += (ST[b] - SA[b]) / 1200 - SV[b] / 20;
+    SA[b] += SV[b];
+  }
   const int32_t wb = at3(WNA, k3);
   const int32_t blow = at3(BLA, k1);
   for (int32_t i = 0; i < nd; i++) {
@@ -435,6 +447,7 @@ static void shadow(int32_t cx, int32_t cy, int32_t r) {
 
 // a tube's segments: their length and their direction, Q8
 static int32_t TL[NB], TUX[NB], TUY[NB];
+static uint8_t LUT[17 * 3];  // a segment's colour across it
 
 // one tube, n nodes from o, drawn segment by segment as a band across its radius, with a round end
 // where the next joint bends more than about 25 degrees and at the top; the last two segments in
@@ -481,6 +494,18 @@ static void tube(int32_t o, int32_t n, int32_t ra, int32_t ci, bool band) {
     if (y0 < 0) y0 = 0;
     if (y1 > H - 1) y1 = H - 1;
     const int32_t r2 = (r * r) >> 8;
+    // the colour across the tube in seventeen steps from edge to edge; a slack tube is flatter
+    for (int32_t j = 0; j <= 16; j++) {
+      const int32_t a = (j << 5) - 256;
+      int32_t ndl = ((a * pl) >> 8) + ((NZT[iabs(a)] * 210) >> 8);
+      if (ndl < 0) ndl = 0;
+      const int32_t lum = 140 + (((60 + ((ndl * 200) >> 8) - 140) * p) >> 10);
+      const int32_t sh = ndl > 200 ? (ndl - 200) * 3 : 0;
+      const int32_t v0 = ((fr * lum) >> 8) + sh, v1 = ((fg * lum) >> 8) + sh, v2 = ((fb * lum) >> 8) + sh;
+      LUT[j * 3] = (uint8_t)(v0 > 255 ? 255 : v0);
+      LUT[j * 3 + 1] = (uint8_t)(v1 > 255 ? 255 : v1);
+      LUT[j * 3 + 2] = (uint8_t)(v2 > 255 ? 255 : v2);
+    }
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t qy = (y << 8) + 128 - ay, qx0 = (x0 << 8) + 128 - ax;
       int32_t t = (qx0 * ux + qy * uy) >> 8;  // along, Q8 LEDs
@@ -494,22 +519,23 @@ static void tube(int32_t o, int32_t n, int32_t ra, int32_t ci, bool band) {
         } else
           d2 = (c * c) >> 8;
         if (d2 >= r2) continue;
-        int32_t a = (c * ir) >> 16;
-        if (a > 256) a = 256;
-        if (a < -256) a = -256;
-        int32_t ndl = ((a * pl) >> 8) + ((NZT[iabs(a)] * 210) >> 8);
-        if (ndl < 0) ndl = 0;
-        // a slack tube is flatter and creased across
-        int32_t lum = 60 + ((ndl * 200) >> 8);
-        lum = 140 + (((lum - 140) * p) >> 10);
-        const int32_t cre = iabs((((k << 8) + ((t * il) >> 12)) & 127) - 64);
-        lum = (lum * (1024 - ((sl * (64 - cre)) >> 6))) >> 10;
-        const int32_t sh = ndl > 200 ? (ndl - 200) * 3 : 0;
+        int32_t j = (((c * ir) >> 16) + 272) >> 5;
+        if (j > 16) j = 16;
+        if (j < 0) j = 0;
         uint8_t* q = FB + (y * W + x) * 3;
-        const int32_t v0 = ((fr * lum) >> 8) + sh, v1 = ((fg * lum) >> 8) + sh, v2 = ((fb * lum) >> 8) + sh;
-        q[0] = (uint8_t)(v0 > 255 ? 255 : v0);
-        q[1] = (uint8_t)(v1 > 255 ? 255 : v1);
-        q[2] = (uint8_t)(v2 > 255 ? 255 : v2);
+        const uint8_t* lc = LUT + j * 3;
+        if (sl > 0) {
+          // a slack tube is creased across
+          const int32_t cre = iabs((((k << 8) + ((t * il) >> 12)) & 127) - 64);
+          const int32_t m = 1024 - ((sl * (64 - cre)) >> 6);
+          q[0] = (uint8_t)((lc[0] * m) >> 10);
+          q[1] = (uint8_t)((lc[1] * m) >> 10);
+          q[2] = (uint8_t)((lc[2] * m) >> 10);
+        } else {
+          q[0] = lc[0];
+          q[1] = lc[1];
+          q[2] = lc[2];
+        }
       }
     }
   }
@@ -543,6 +569,37 @@ static void skyRow(int32_t y, int32_t off) {
   }
 }
 
+// a searchlight from behind the trees at bx, leaning sa, added to the frame; brighter where it meets a cloud
+static void beam(int32_t bx, int32_t sa) {
+  const int32_t sl = sa >> 8;
+  for (int32_t y = SBY - 1; y >= 0; y--) {
+    const int32_t h = SBY - y;
+    const int32_t cx = (bx << 8) + h * sl, hw = 130 + h * 13;  // its middle and half its width, Q8
+    const int32_t lv = 120 - ((h * 70) >> 7);  // how bright down its middle
+    int32_t x0 = (cx - hw) >> 8, x1 = (cx + hw) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (x0 > x1) continue;
+    const int32_t ih = (1 << 16) / hw;
+    const int32_t cr = y - CY0;
+    const bool cl = cr >= 0 && cr < CR;
+    const int32_t off = cl ? ROF[cr] : 0;
+    for (int32_t x = x0; x <= x1; x++) {
+      if (y >= TRE[x]) continue;
+      const int32_t e = ((((x << 8) + 128 - cx) * ih) >> 8);
+      const int32_t f = 256 - ((e * e) >> 8);
+      if (f <= 0) continue;
+      int32_t v = (lv * f) >> 8;
+      if (cl) v = (v * (256 + 2 * (int32_t)(CLD[cr * CW + ((x + off) & (CW - 1))] & 255))) >> 8;
+      uint8_t* q = FB + (y * W + x) * 3;
+      const int32_t v0 = q[0] + v, v1 = q[1] + ((v * 240) >> 8), v2 = q[2] + ((v * 200) >> 8);
+      q[0] = (uint8_t)(v0 > 255 ? 255 : v0);
+      q[1] = (uint8_t)(v1 > 255 ? 255 : v1);
+      q[2] = (uint8_t)(v2 > 255 ? 255 : v2);
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!tablesBuilt || !init) {
@@ -565,11 +622,12 @@ void draw() {
     }
   }
   memcpy(FB, SB, (size_t)N * 3);
+  for (int32_t b = 0; b < 2; b++) beam(SBX[b], SA[b]);
   // the shadows, the sun high on the left
   memset(SM, 0, sizeof(SM));
   for (int32_t i = 0; i < nd; i++) {
     const int32_t b = i * NN, by = BY[i], ra = (RA[i] * 200) >> 8;
-    for (int32_t k = 0; k < NN; k++) {
+    for (int32_t k = 0; k < NN; k += 2) {
       const int32_t h = by - Y[b + k];
       shadow(X[b + k] + ((h * 80) >> 8), by - ((h * 22) >> 8), ra);
     }
