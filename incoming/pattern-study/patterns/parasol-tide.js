@@ -152,7 +152,7 @@ function dress(s, i) {
 }
 
 // how far above the wet line this bather wants to sit, Q8 rows
-const margin = (s, i) => 1280 - s.k1 * 4 + ((s.PN[i] * 2560) >> 8);
+const margin = (s, i) => 2560 - s.k1 * 9 + ((s.PN[i] * 1536) >> 8);
 
 // whether a spot is clear of every other parasol, counting where walkers are headed
 function free(s, i, x, y, slack) {
@@ -191,6 +191,23 @@ function choose(s, i, x0, want) {
         }
       }
     }
+  // the back of the beach is full: closer to the water than they like, but clear of the wet sand
+  for (let k = 1; k < 13; k++) {
+    const y = w - ((k * 4) << 8);
+    for (let m = 0; m < TRY_X.length; m++) {
+      let x = x0 + (TRY_X[m] << 8);
+      if (x < 5 << 8) x = 5 << 8;
+      if (x > 58 << 8) x = 58 << 8;
+      const fx = x >> 8;
+      const lim = (s.WET[fx] > s.S[fx] ? s.WET[fx] : s.S[fx]) + 512 + (s.PR[i] << 8);
+      if (y < lim) continue;
+      if (free(s, i, x, y, 2)) {
+        s.TX[i] = x;
+        s.TY[i] = y;
+        return;
+      }
+    }
+  }
   s.TX[i] = x0;
   s.TY[i] = YMAX << 8;
 }
@@ -297,9 +314,16 @@ function crowd(s) {
         s.PF[i] = 1;
         s.PS[i] = CLOSE;
       } else if (y < s.WET[x] + mine - 768) {
+        // too close: up the beach, if there is room further back than here
+        const ox = s.TX[i], oy = s.TY[i];
         choose(s, i, s.PX[i], s.WET[x] + mine);
-        s.PF[i] = 0;
-        s.PS[i] = CLOSE;
+        if (s.TY[i] > y + 512) {
+          s.PF[i] = 0;
+          s.PS[i] = CLOSE;
+        } else {
+          s.TX[i] = ox;
+          s.TY[i] = oy;
+        }
       } else if (y > s.WET[x] + mine + 1536 && rndi(s, y > s.WET[x] + mine + 3072 ? 4 : 16) === 0) {
         const ox = s.TX[i], oy = s.TY[i];
         choose(s, i, s.PX[i], s.WET[x] + mine);
@@ -336,7 +360,7 @@ function crowd(s) {
           s.PY[i] = (H + 4) << 8;
           choose(s, i, s.PX[i], s.WET[s.PX[i] >> 8] + margin(s, i));
           s.PS[i] = WALK;
-        } else if (free(s, i, s.PX[i], s.PY[i], 0) || s.PY[i] >= YMAX << 8) {
+        } else if (free(s, i, s.PX[i], s.PY[i], 2) || s.PY[i] >= YMAX << 8) {
           s.PS[i] = OPEN;
           s.PF[i] = 0;
         } else choose(s, i, s.PX[i], s.PY[i]);

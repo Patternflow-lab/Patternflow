@@ -161,7 +161,7 @@ static void dress(int32_t i) {
   PF[i] = 0;
 }
 
-static inline int32_t margin(int32_t i) { return 1280 - k1 * 4 + ((PN[i] * 2560) >> 8); }
+static inline int32_t margin(int32_t i) { return 2560 - k1 * 9 + ((PN[i] * 1536) >> 8); }
 
 static bool isFree(int32_t i, int32_t x, int32_t y, int32_t slack) {
   for (int32_t j = 0; j < NP; j++) {
@@ -199,6 +199,23 @@ static void choose(int32_t i, int32_t x0, int32_t want) {
         }
       }
     }
+  // the back of the beach is full: closer to the water than they like, but clear of the wet sand
+  for (int32_t k = 1; k < 13; k++) {
+    const int32_t y = w - ((k * 4) << 8);
+    for (int32_t m = 0; m < NTRY; m++) {
+      int32_t x = x0 + (TRY_X[m] << 8);
+      if (x < 5 << 8) x = 5 << 8;
+      if (x > 58 << 8) x = 58 << 8;
+      const int32_t fx = x >> 8;
+      const int32_t lim = (WET[fx] > S[fx] ? WET[fx] : S[fx]) + 512 + (PR[i] << 8);
+      if (y < lim) continue;
+      if (isFree(i, x, y, 2)) {
+        TX[i] = x;
+        TY[i] = y;
+        return;
+      }
+    }
+  }
   TX[i] = x0;
   TY[i] = YMAX << 8;
 }
@@ -299,9 +316,15 @@ static void crowd() {
         PF[i] = 1;
         PS[i] = CLOSE;
       } else if (y < WET[x] + mine - 768) {
+        const int32_t ox = TX[i], oy = TY[i];
         choose(i, PX[i], WET[x] + mine);
-        PF[i] = 0;
-        PS[i] = CLOSE;
+        if (TY[i] > y + 512) {
+          PF[i] = 0;
+          PS[i] = CLOSE;
+        } else {
+          TX[i] = ox;
+          TY[i] = oy;
+        }
       } else if (y > WET[x] + mine + 1536 && rndi(y > WET[x] + mine + 3072 ? 4 : 16) == 0) {
         const int32_t ox = TX[i], oy = TY[i];
         choose(i, PX[i], WET[x] + mine);
@@ -337,7 +360,7 @@ static void crowd() {
           PY[i] = (H + 4) << 8;
           choose(i, PX[i], WET[PX[i] >> 8] + margin(i));
           PS[i] = WALK;
-        } else if (isFree(i, PX[i], PY[i], 0) || PY[i] >= YMAX << 8) {
+        } else if (isFree(i, PX[i], PY[i], 2) || PY[i] >= YMAX << 8) {
           PS[i] = OPEN;
           PF[i] = 0;
         } else
