@@ -11,16 +11,17 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the glazes'
-// decoration and the glint's falloff, and takes 72.7 KB from the heap in one
+// decoration and the glint's falloff, and takes 79.5 KB from the heap in one
 // piece: four bytes for each LED (its kind, its piece, its gold and the crack
 // writing it), the flood fill's stack, the cracks' paths and the frame. A
 // tick moves each running crack head three LEDs, each a four-LED test and
 // mark, and the brush a couple of LEDs, each a five-by-five sweep; a crack's
 // end floods its new half once, and a patch sweeps its box twice. A frame
-// works out each piece's glaze, light and glint once, and then for a glaze
-// LED does four multiplies for where it sits in its pot's decoration, two
-// table reads, three for its light and two more and a table read for the
-// glint; a seam LED reads its gold and the glint. The first update() runs
+// works out each piece's glaze in the lamp's light, the way its decoration
+// runs and its glint once, and then for a glaze LED does two multiplies for
+// where it sits in its pot's decoration, two table reads, three multiplies
+// for the decoration's colour and two more and a table read for the glint;
+// a seam LED reads its gold and the glint. The first update() runs
 // 2040 ticks before the panel opens. No libm call runs after setup().
 
 #pragma once
@@ -113,7 +114,9 @@ static int32_t HX[NJ * NH], HY[NJ * NH];  // a head's place, Q8
 static int32_t HH[NJ * NH];               // and heading, 4096 to the turn
 static int32_t HL[NJ * NH];               // how many LEDs it has run
 // per frame
-static int32_t GI[NP], SH[NP], OX[NP], OY[NP];
+static int32_t GI[NP], OX[NP], OY[NP];
+static int16_t CA[NP], SA[NP];  // which way its decoration runs
+static int16_t PC[NP * 6];      // its glaze in this light, and how far the decoration moves it
 
 static int32_t init = 0, acc = 0, fast = 0, ct = 40, pt = 200, st = 1500, pa = 0, cur = 1;
 static uint32_t rs = 1, tk = 0, wc = 0;
@@ -703,10 +706,17 @@ void draw() {
   const int32_t la = p3 >> 8, lx = COS(la) >> 7, ly = SIN[la] >> 7;  // Q7
   for (int32_t c = 1; c < NP; c++) {
     if (CNT[c] <= 0) continue;
-    GI[c] = (PG[c] * np) >> 8;
-    SH[c] = 256 + ((((TX[c] * lx + TY[c] * ly) >> 6) * sg) >> 8);
+    const int32_t gi = (PG[c] * np) >> 8, z = gi * 6, sh = 256 + ((((TX[c] * lx + TY[c] * ly) >> 6) * sg) >> 8);
+    GI[c] = gi;
     OX[c] = (TX[c] * kt) >> 4;
     OY[c] = (TY[c] * kt) >> 4;
+    CA[c] = (int16_t)COS(PA[c]);
+    SA[c] = (int16_t)SIN[PA[c]];
+    for (int32_t i = 0; i < 3; i++) {
+      const int32_t a = (GZ[z + i] * sh) >> 8, d = (GZ[z + 3 + i] * sh) >> 8;
+      PC[c * 6 + i] = (int16_t)a;
+      PC[c * 6 + 3 + i] = (int16_t)(d - a);
+    }
   }
   // the gold's finish: lacquer to gold over the low half of Gilt, broad over the high half
   const int32_t gf = k3 < 0 ? k3 + 256 : 256;
@@ -714,6 +724,7 @@ void draw() {
   // a low lamp: the seams stand a little proud and throw a shadow on the glaze beside them
   const int32_t ss = k4 > 0 ? (k4 * 160) >> 8 : 0;
   const int32_t sx = lx > 48 ? 1 : lx < -48 ? -1 : 0, sy = ly > 48 ? 1 : ly < -48 ? -1 : 0;
+  const int32_t shade = ss > 0 && (sx != 0 || sy != 0);
   for (int32_t y = 0; y < H; y++) {
     const int32_t dy0 = y - hy;
     for (int32_t x = 0; x < W; x++) {
@@ -722,30 +733,30 @@ void draw() {
       int32_t r, g, b;
       if (k == 0) {
         const int32_t c = PID[p], gi = GI[c];
-        const int32_t ca = COS(PA[c]), sa = SIN[PA[c]];
+        const int32_t ca = CA[c], sa = SA[c];
         const int32_t u = ((x * ca + y * sa) >> 10) + PO[c];
-        const int32_t v = ((y * ca - x * sa) >> 10) + PV[c];
         const int32_t ui = (u >> 3) & 255;
         int32_t m = DT[gi * 256 + ui];
         if (gi == 1 && BWR[ui]) {
           // the scroll in the porcelain's band
+          const int32_t v = ((y * ca - x * sa) >> 10) + PV[c];
           const int32_t wv = (SIN[(v * 21) & 4095] * 64) >> 14;
           const int32_t d = (u & 2047) - 328 - wv;  // Q4 off the middle of the band, 20.5 LEDs down
           const int32_t ad = d < 0 ? -d : d;
           if (ad < 26) m = 255;
         }
-        const int32_t z = gi * 6;
-        r = GZ[z] + (((GZ[z + 3] - GZ[z]) * m) >> 8);
-        g = GZ[z + 1] + (((GZ[z + 4] - GZ[z + 1]) * m) >> 8);
-        b = GZ[z + 2] + (((GZ[z + 5] - GZ[z + 2]) * m) >> 8);
-        int32_t sh = SH[c];
-        if (ss > 0) {
+        const int16_t* pc = PC + c * 6;
+        r = pc[0] + ((pc[3] * m) >> 8);
+        g = pc[1] + ((pc[4] * m) >> 8);
+        b = pc[2] + ((pc[5] * m) >> 8);
+        if (shade) {
           const int32_t xn = x + sx, yn = y + sy;
-          if (xn >= 0 && xn < W && yn >= 0 && yn < H && (KD[yn * W + xn] == 1 || KD[yn * W + xn] == 2)) sh = (sh * (256 - ss)) >> 8;
+          if (xn >= 0 && xn < W && yn >= 0 && yn < H && (KD[yn * W + xn] == 1 || KD[yn * W + xn] == 2)) {
+            r = (r * (256 - ss)) >> 8;
+            g = (g * (256 - ss)) >> 8;
+            b = (b * (256 - ss)) >> 8;
+          }
         }
-        r = (r * sh) >> 8;
-        g = (g * sh) >> 8;
-        b = (b * sh) >> 8;
         // the glint, moved by the piece's tip
         const int32_t dx = x - hx + OX[c], dy = dy0 + OY[c];
         const int32_t gi2 = ((dx * dx + dy * dy) * gm) >> 8;
@@ -777,10 +788,16 @@ void draw() {
         const int32_t gr = (GOLD[0] * au) >> 8, gg = (GOLD[1] * au) >> 8, gb = (GOLD[2] * au) >> 8;
         const int32_t hr = gr + (((GOLDHI[0] - gr) * e) >> 8), hg = gg + (((GOLDHI[1] - gg) * e) >> 8),
                       hb = gb + (((GOLDHI[2] - gb) * e) >> 8);
-        const int32_t ur = URU[0] + ((e * 60) >> 8), ug = URU[1] + ((e * 58) >> 8), ub = URU[2] + ((e * 62) >> 8);
-        r = ur + (((hr - ur) * gf) >> 8);
-        g = ug + (((hg - ug) * gf) >> 8);
-        b = ub + (((hb - ub) * gf) >> 8);
+        if (gf == 256) {
+          r = hr;
+          g = hg;
+          b = hb;
+        } else {
+          const int32_t ur = URU[0] + ((e * 60) >> 8), ug = URU[1] + ((e * 58) >> 8), ub = URU[2] + ((e * 62) >> 8);
+          r = ur + (((hr - ur) * gf) >> 8);
+          g = ug + (((hg - ug) * gf) >> 8);
+          b = ub + (((hb - ub) * gf) >> 8);
+        }
       } else if (k == 1) {
         r = OPEN[0];
         g = OPEN[1];

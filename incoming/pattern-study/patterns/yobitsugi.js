@@ -154,9 +154,11 @@ function newState() {
     PI: new Int16Array(NJ * NH * LMAX), // each step's two-by-two block, by its top left LED
     // per frame
     GI: new Int32Array(NP),
-    SH: new Int32Array(NP),
     OX: new Int32Array(NP),
     OY: new Int32Array(NP),
+    CA: new Int16Array(NP), // which way its decoration runs
+    SA: new Int16Array(NP),
+    PC: new Int16Array(NP * 6), // its glaze in this light, and how far the decoration moves it
     F: new Uint8Array(N * 3),
     init: 0,
     acc: 0,
@@ -682,10 +684,17 @@ export function draw(display, params) {
   const la = s.p3 >> 8, lx = COS(la) >> 7, ly = SIN[la] >> 7; // Q7
   for (let c = 1; c < NP; c++) {
     if (s.CNT[c] <= 0) continue;
-    s.GI[c] = (s.PG[c] * np) >> 8;
-    s.SH[c] = 256 + ((((s.TX[c] * lx + s.TY[c] * ly) >> 6) * sg) >> 8);
+    const gi = (s.PG[c] * np) >> 8, z = gi * 6, sh = 256 + ((((s.TX[c] * lx + s.TY[c] * ly) >> 6) * sg) >> 8);
+    s.GI[c] = gi;
     s.OX[c] = (s.TX[c] * kt) >> 4;
     s.OY[c] = (s.TY[c] * kt) >> 4;
+    s.CA[c] = COS(s.PA[c]);
+    s.SA[c] = SIN[s.PA[c]];
+    for (let i = 0; i < 3; i++) {
+      const a = (GZ[z + i] * sh) >> 8, d = (GZ[z + 3 + i] * sh) >> 8;
+      s.PC[c * 6 + i] = a;
+      s.PC[c * 6 + 3 + i] = d - a;
+    }
   }
   // the gold's finish: lacquer to gold over the low half of Gilt, broad over the high half
   const gf = s.k3 < 0 ? s.k3 + 256 : 256;
@@ -693,6 +702,7 @@ export function draw(display, params) {
   // a low lamp: the seams stand a little proud and throw a shadow on the glaze beside them
   const ss = s.k4 > 0 ? (s.k4 * 160) >> 8 : 0;
   const sx = lx > 48 ? 1 : lx < -48 ? -1 : 0, sy = ly > 48 ? 1 : ly < -48 ? -1 : 0;
+  const shade = ss > 0 && (sx !== 0 || sy !== 0);
   for (let y = 0; y < H; y++) {
     const dy0 = y - hy;
     for (let x = 0; x < W; x++) {
@@ -701,30 +711,30 @@ export function draw(display, params) {
       let r, g, b;
       if (k === 0) {
         const c = s.PID[p], gi = s.GI[c];
-        const ca = COS(s.PA[c]), sa = SIN[s.PA[c]];
+        const ca = s.CA[c], sa = s.SA[c];
         const u = ((x * ca + y * sa) >> 10) + s.PO[c];
-        const v = ((y * ca - x * sa) >> 10) + s.PV[c];
         const ui = (u >> 3) & 255;
         let m = DT[gi * 256 + ui];
         if (gi === 1 && BWR[ui]) {
           // the scroll in the porcelain's band
+          const v = ((y * ca - x * sa) >> 10) + s.PV[c];
           const wv = (SIN[(v * 21) & 4095] * 64) >> 14;
           const d = (u & 2047) - 328 - wv; // Q4 off the middle of the band, 20.5 LEDs down
           const ad = d < 0 ? -d : d;
           if (ad < 26) m = 255;
         }
-        const z = gi * 6;
-        r = GZ[z] + (((GZ[z + 3] - GZ[z]) * m) >> 8);
-        g = GZ[z + 1] + (((GZ[z + 4] - GZ[z + 1]) * m) >> 8);
-        b = GZ[z + 2] + (((GZ[z + 5] - GZ[z + 2]) * m) >> 8);
-        let sh = s.SH[c];
-        if (ss > 0) {
+        const pc = c * 6;
+        r = s.PC[pc] + ((s.PC[pc + 3] * m) >> 8);
+        g = s.PC[pc + 1] + ((s.PC[pc + 4] * m) >> 8);
+        b = s.PC[pc + 2] + ((s.PC[pc + 5] * m) >> 8);
+        if (shade) {
           const xn = x + sx, yn = y + sy;
-          if (xn >= 0 && xn < W && yn >= 0 && yn < H && (s.KD[yn * W + xn] === 1 || s.KD[yn * W + xn] === 2)) sh = (sh * (256 - ss)) >> 8;
+          if (xn >= 0 && xn < W && yn >= 0 && yn < H && (s.KD[yn * W + xn] === 1 || s.KD[yn * W + xn] === 2)) {
+            r = (r * (256 - ss)) >> 8;
+            g = (g * (256 - ss)) >> 8;
+            b = (b * (256 - ss)) >> 8;
+          }
         }
-        r = (r * sh) >> 8;
-        g = (g * sh) >> 8;
-        b = (b * sh) >> 8;
         // the glint, moved by the piece's tip
         const dx = x - hx + s.OX[c], dy = dy0 + s.OY[c];
         const gi2 = ((dx * dx + dy * dy) * gm) >> 8;
@@ -755,10 +765,16 @@ export function draw(display, params) {
         const e = gi2 < 256 ? GLT[gi2] : 0;
         const gr = (GOLD[0] * au) >> 8, gg = (GOLD[1] * au) >> 8, gb = (GOLD[2] * au) >> 8;
         const hr = gr + (((GOLDHI[0] - gr) * e) >> 8), hg = gg + (((GOLDHI[1] - gg) * e) >> 8), hb = gb + (((GOLDHI[2] - gb) * e) >> 8);
-        const ur = URU[0] + ((e * 60) >> 8), ug = URU[1] + ((e * 58) >> 8), ub = URU[2] + ((e * 62) >> 8);
-        r = ur + (((hr - ur) * gf) >> 8);
-        g = ug + (((hg - ug) * gf) >> 8);
-        b = ub + (((hb - ub) * gf) >> 8);
+        if (gf === 256) {
+          r = hr;
+          g = hg;
+          b = hb;
+        } else {
+          const ur = URU[0] + ((e * 60) >> 8), ug = URU[1] + ((e * 58) >> 8), ub = URU[2] + ((e * 62) >> 8);
+          r = ur + (((hr - ur) * gf) >> 8);
+          g = ug + (((hg - ug) * gf) >> 8);
+          b = ub + (((hb - ub) * gf) >> 8);
+        }
       } else if (k === 1) {
         r = OPEN[0];
         g = OPEN[1];
