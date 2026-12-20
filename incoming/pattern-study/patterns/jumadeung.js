@@ -35,11 +35,11 @@
 // cut paper hung round it. Every point of the shade sees the flame past one point of each ring at
 // the same bearing, nearer the flame's height by the ratio of the ring's radius to the shade's, so
 // a ring's shadow is that ring's figures magnified by the shade's radius over the ring's and
-// blurred by the flame's size times what is left of the way. The far half of the shade shows faintly through the near half, its
-// shadows running the other way. The candle burns down over about nine minutes and the shadows
-// climb as the flame sinks with it; when it is spent the flame gutters and goes out, the rings
-// coast to a stop in the dark, and a new candle is lit. Draughts now and then lean the flame, and
-// the lantern twists slowly back and forth on its cord.
+// blurred by the flame's size times what is left of the way. The far half of the shade shows
+// faintly through the near half, its shadows running the other way. The candle burns down over
+// about nine minutes and the shadows climb as the flame sinks with it; when it is spent the flame
+// gutters and goes out, the rings coast to a stop in the dark, and a new candle is lit. Draughts
+// now and then lean the flame, and the lantern twists slowly back and forth on its cord.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second

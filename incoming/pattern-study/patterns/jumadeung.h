@@ -24,7 +24,7 @@
 // reads the near side for every LED of the shade and the far side, which the
 // paper blurs, for every other column of every other row, passing over paper
 // too far from a figure to shade it and paper deep inside one, and only the
-// rest reads four texels. It ran about 6.9 ms at the opening and 9.2 ms at
+// rest reads four texels. It ran about 6.9 ms at the opening and 9.1 ms at
 // the heaviest setting on the PC's estimate. No libm call runs after setup().
 
 #pragma once
