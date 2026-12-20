@@ -90,6 +90,20 @@ static inline int32_t at3(const int32_t* A, int32_t v) {
   return v < 0 ? A[0] + (A[1] - A[0]) * (v + 256) / 256 : A[1] + (A[2] - A[1]) * v / 256;
 }
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+// n below 2^32, as the JavaScript's isqrt takes it
+static int32_t isqrtu(uint32_t n) {
+  if (n == 0) return 0;
+  uint32_t r = 0, b = 1u << 30;
+  while (b > n) b >>= 2;
+  while (b) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return (int32_t)r;
+}
 static int32_t isqrt(int32_t n0) {
   if (n0 <= 0) return 0;
   uint32_t n = (uint32_t)n0, r = 0, b = 1u << 30;
@@ -641,7 +655,9 @@ static void tick() {
     if (o != 1 && o != 3) continue;
     const int32_t sx = VX[i] - WX[i], sy = VY[i] - WY[i];
     if (sx | sy) {
-      const int32_t sl = isqrt(sx * sx + sy * sy);
+      // a hard stroke's draw can slip past 46340, whose square int32_t cannot hold
+      const uint32_t ax = (uint32_t)iabs(sx), ay = (uint32_t)iabs(sy);
+      const int32_t sl = isqrtu(ax * ax + ay * ay);
       SL[i] = sl;
       if (sl * 2 <= MUS * 7) {
         VX[i] = WX[i] + sx * 5 / 7;
@@ -946,7 +962,7 @@ void draw() {
     const int32_t dx = adx, dy = ady;
     const int32_t tx = cbx - ((dx * (R8 + off)) >> 12), ty = cby - ((dy * (R8 + off)) >> 12);
     // the butt end, for the rows the cue crosses
-    const int32_t ux = tx - ((dx * 38400) >> 12), uy = ty - ((dy * 38400) >> 12);
+    const int32_t uy = ty - ((dy * 38400) >> 12);
     const int32_t ady = iabs(dy);
     const int32_t hw = ady >= 1024 ? 600 * 4096 / ady : 0;
     for (int32_t pass = 0; pass < 2; pass++) {

@@ -1000,7 +1000,7 @@ export function draw(display, params) {
     // the tip: behind the ball's back along -aim
     const tx = s.cx - ((dx * (R8 + s.off)) >> 12), ty = s.cy - ((dy * (R8 + s.off)) >> 12);
     // the butt end, for the rows the cue crosses
-    const ux = tx - ((dx * 38400) >> 12), uy = ty - ((dy * 38400) >> 12);
+    const uy = ty - ((dy * 38400) >> 12);
     const ady = iabs(dy);
     const hw = ady >= 1024 ? tdiv(600 * 4096, ady) : 0; // half the cue's width along a row, and some
     for (let pass = 0; pass < 2; pass++) {
