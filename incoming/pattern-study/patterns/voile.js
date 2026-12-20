@@ -530,7 +530,7 @@ function gather(s) {
     SS[n] = s.WS[i];
     SB[n] = b;
     SC[n] = 0;
-    SO[n] = NO;
+    SO[n] = 1; // a lit pane is broad: its far orders wash out
     n++;
   }
   for (let l = 0; l < NLANE; l++) {

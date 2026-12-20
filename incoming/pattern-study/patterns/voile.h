@@ -519,7 +519,7 @@ static int32_t gather() {
     SS[n] = WS[i];
     SB[n] = b;
     SC[n] = 0;
-    SO[n] = NO;
+    SO[n] = 1;  // a lit pane is broad: its far orders wash out
     n++;
   }
   for (int32_t l = 0; l < NLANE; l++) {
