@@ -15,7 +15,7 @@
 // so a sheet runs through it in wide islands of light; in the middle the surface rises and falls
 // through a few sheets and is drawn in rings; at 1 it heaves through all of them and the rings
 // crowd into tight bundles on every slope.
-// Knob 2: Drops. How many drops hang: nine to a row at 0, nineteen in the middle, twenty-six at 4,
+// Knob 2: Drops. How many drops hang: nine to a row at 0, nineteen in the middle, twenty-four at 4,
 // with as many rows as keep the lattice square.
 // Knob 3: Planes. How close the laser sheets stack. At -1 there is one sheet and the surface shows
 // as a single line where it crosses it; in the middle the sheets stand thirty centimetres apart; at
@@ -51,7 +51,7 @@ const FQ = 2000; // the lens: 125 LEDs to the metre at a metre's distance, Q4
 const XS = 14746; // the field's width, Q12 m: 3.6 m
 const Z0 = 2048, ZS = 25395; // its near edge and its depth, Q12 m: 0.5 m out, 6.2 m deep
 const ZC = Z0 + (ZS >> 1); // its middle
-const ND = 26 * 44; // drops at most
+const ND = 24 * 40; // drops at most
 const HM = 85197; // how far above and below the level the sheets reach, Q16 m: 1.3 m
 const PS = 58982; // the heights the colours run over, Q16 m: red at 0.9 m down to violet at 0.9 m up
 const RDQ = 2621; // a drop's radius, Q16 m: 4 cm
@@ -136,7 +136,7 @@ for (let sy = 0; sy < 4; sy++)
       }
 
 // the knobs' anchors at -1, 0 and 1
-const NXA = [9, 13, 19, 23, 26]; // drops to a row
+const NXA = [9, 13, 19, 22, 24]; // drops to a row
 const RAA = [6554, 32768, 60293]; // how far the winches throw, Q16 m: 0.1, 0.5, 0.92
 const DNA = [183, 853, 2327]; // sheets to the metre, Q8: one in 1.4 m, 0.3 m, 0.11 m
 const BDA = [786, 2949, 13107]; // a sheet's half thickness, Q16 m: 1.2 cm, 4.5 cm, 20 cm
@@ -156,6 +156,7 @@ function newState() {
     FA: new Int32Array(NP), FB: new Int32Array(NP), // the figure playing and the next
     FX: new Int32Array(2 * 12), // each figure's numbers this tick
     bt: -1, // ticks into the move to the next figure, -1 while one figure plays
+    ls: 1, // which side of the level the last levelling went to
     pc1: 0, pc2: 0, // the level's drift
     OY: new Int32Array(ND), // the heights while the lattice is laid again
     BF: new Uint16Array(N * 3), // the frame
@@ -202,6 +203,12 @@ function pick(s, F, prev) {
   F[5] = 440 + rndi(s, 800);
   F[6] = 440 + rndi(s, 800);
   F[7] = rndi(s, 2) ? 1 : -1;
+  if (t === F_LEVEL) {
+    // the sheet to bring the drops to: 15 to 60 cm from the level, the other side from last time
+    s.ls = -s.ls;
+    const gap = sheetGap(s);
+    F[3] = fdiv(s.ls * (9830 + rndi(s, 29491)) - sheetMid(s) + (gap >> 1), gap);
+  }
 }
 
 // this tick's numbers for a figure, into FX at slot k
@@ -349,20 +356,20 @@ function tick(s) {
   if (s.bt >= 0) prep(s, FB, 1);
   const ra = at3(RAA, s.k1);
   const mid = sheetMid(s);
-  // the sheet a levelling figure brings the drops to: the one nearest the level
   const gap = sheetGap(s);
-  const nl = fdiv(-mid + (gap >> 1), gap);
-  const hl = mid + nl * gap;
-  // the hall's slow swell under every figure
+  // the sheet a levelling figure brings the drops to
+  const hla = mid + FA[3] * gap, hlb = mid + FB[3] * gap;
+  // the hall's slow swell under every figure, thrown as far as the figures
   const b1 = (s.tc * 3) & 4095, b2 = (s.tc * 5 + 1000) & 4095;
   const w = s.bt < 0 ? 0 : tdiv(s.bt * 256, TR);
   const wa = 256 - w;
   for (let d = 0; d < s.nd; d++) {
     const u = s.DU[d], v = s.DW[d];
-    const swell = (SIN[(((u * 5) >> 4) + ((v * 3) >> 5) - b1) & 4095] * 5898 + SIN[(((v * 9) >> 5) - ((u * 3) >> 5) + b2) & 4095] * 4588) >> 14;
-    let ta = FA[0] === F_LEVEL ? hl : ((ra * shape(s, FA, 0, u, v)) >> 12) + swell;
+    let swell = (SIN[(((u * 5) >> 4) + ((v * 3) >> 5) - b1) & 4095] * 5898 + SIN[(((v * 9) >> 5) - ((u * 3) >> 5) + b2) & 4095] * 4588) >> 14;
+    swell = (swell * ra) >> 15;
+    let ta = FA[0] === F_LEVEL ? hla + (swell >> 2) : ((ra * shape(s, FA, 0, u, v)) >> 12) + swell;
     if (s.bt >= 0) {
-      const tb = FB[0] === F_LEVEL ? hl : ((ra * shape(s, FB, 1, u, v)) >> 12) + swell;
+      const tb = FB[0] === F_LEVEL ? hlb + (swell >> 2) : ((ra * shape(s, FB, 1, u, v)) >> 12) + swell;
       ta = (ta * wa + tb * w) >> 8;
     }
     let tg = ta + s.JT[d];
