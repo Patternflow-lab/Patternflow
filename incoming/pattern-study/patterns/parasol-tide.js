@@ -456,7 +456,7 @@ export function draw(display, params) {
   const LR = 256, LG = 252 - ((sun * 40) >> 9), LB = 246 - ((sun * 92) >> 9);
   const lit = (c, L) => (c * L) >> 8;
   // the shadow's reach, Q8 LEDs, falling down and to the right
-  const sl = 384 + ((sun * 1408) >> 9);
+  const sl = 512 + ((sun * 1792) >> 9);
   const sdx = (sl * 205) >> 8, sdy = (sl * 154) >> 8;
   const t = s.tk;
   // waves still out at sea: where each one's breaker stands at each column
@@ -572,9 +572,9 @@ export function draw(display, params) {
         const vx = ((x - cx) << 8) - ax, vy = ((y - cy) << 8) - ay;
         if (ux * ux + uy * uy > lim && vx * vx + vy * vy > lim) continue;
         const o = (y * W + x) * 3;
-        F[o] = (F[o] * 104) >> 8;
-        F[o + 1] = (F[o + 1] * 110) >> 8;
-        F[o + 2] = (F[o + 2] * 138) >> 8;
+        F[o] = (F[o] * 92) >> 8;
+        F[o + 1] = (F[o + 1] * 98) >> 8;
+        F[o + 2] = (F[o + 2] * 128) >> 8;
       }
     }
   }
@@ -603,8 +603,8 @@ export function draw(display, params) {
         else if (pat === 3) c = (sc >> 1) & 1 ? B : A;
         else if (pat === 4) c = d2 <= (r - 2) * (r - 2) ? B : A;
         if (d2 === 0 && pat !== 4) c = WH;
-        let sh = 236 - (dx + dy) * 9;
-        if (d2 > (r - 1) * (r - 1) + r - 1) sh -= 34;
+        let sh = 236 - (dx + dy) * 16;
+        if (d2 > (r - 1) * (r - 1) + r - 1) sh -= 50;
         const o = (y * W + x) * 3;
         const R = (c[0] * sh) >> 8, G = (c[1] * sh) >> 8, Bc = (c[2] * sh) >> 8;
         F[o] = lit(R > 255 ? 255 : R, LR);

@@ -457,7 +457,7 @@ void draw() {
   uint8_t* F = FB;
   const int32_t sun = k4 + 256;
   const int32_t LR = 256, LG = 252 - ((sun * 40) >> 9), LB = 246 - ((sun * 92) >> 9);
-  const int32_t sl = 384 + ((sun * 1408) >> 9);
+  const int32_t sl = 512 + ((sun * 1792) >> 9);
   const int32_t sdx = (sl * 205) >> 8, sdy = (sl * 154) >> 8;
   const int32_t t = tk;
   const int32_t surf = k3 + 256;
@@ -580,9 +580,9 @@ void draw() {
         const int32_t vx = ((x - cx) << 8) - ax, vy = ((y - cy) << 8) - ay;
         if (ux * ux + uy * uy > lim && vx * vx + vy * vy > lim) continue;
         const int32_t o = (y * W + x) * 3;
-        F[o] = (uint8_t)((F[o] * 104) >> 8);
-        F[o + 1] = (uint8_t)((F[o + 1] * 110) >> 8);
-        F[o + 2] = (uint8_t)((F[o + 2] * 138) >> 8);
+        F[o] = (uint8_t)((F[o] * 92) >> 8);
+        F[o + 1] = (uint8_t)((F[o + 1] * 98) >> 8);
+        F[o + 2] = (uint8_t)((F[o + 2] * 128) >> 8);
       }
     }
   }
@@ -617,8 +617,8 @@ void draw() {
         else if (pat == 4)
           c = d2 <= (r - 2) * (r - 2) ? B : A;
         if (d2 == 0 && pat != 4) c = WHc;
-        int32_t sh = 236 - (dx + dy) * 9;
-        if (d2 > (r - 1) * (r - 1) + r - 1) sh -= 34;
+        int32_t sh = 236 - (dx + dy) * 16;
+        if (d2 > (r - 1) * (r - 1) + r - 1) sh -= 50;
         const int32_t o = (y * W + x) * 3;
         const int32_t R = (c[0] * sh) >> 8, G = (c[1] * sh) >> 8, Bc = (c[2] * sh) >> 8;
         F[o] = (uint8_t)(((R > 255 ? 255 : R) * LR) >> 8);
