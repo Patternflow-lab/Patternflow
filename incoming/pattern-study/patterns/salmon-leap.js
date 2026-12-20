@@ -420,8 +420,8 @@ function tickFish(s, f) {
     const top = s.PT[l] << 8, bot = (s.PE[l] - 1) << 8;
     let tx = s.TX[f], ty = s.TY[f];
     if (st === 1) {
-      // nose up under the fall, into the standing wave
-      ty = (s.PB[l - 1] + 2) << 8;
+      // nose up under the fall, into the standing wave, at one of four depths
+      ty = (s.PB[l - 1] + 2 + (f & 3) * 3) << 8;
     }
     const dx = tx - x, dy = ty - y;
     const amax = st === 1 ? 24 : 10, vmax = st === 1 ? 110 : 60;
@@ -432,6 +432,17 @@ function tickFish(s, f) {
     vy = vy > 40 ? 40 : vy < -40 ? -40 : vy;
     x += vx;
     y += vy;
+    if (st === 0) {
+      // keep a body's depth from the nearest fish alongside in the pool
+      for (let g = 0; g < NF; g++) {
+        if (g === f || !s.FO[g] || s.FL[g] !== l || s.FS[g] > 1) continue;
+        const ey = s.FY[g] - y;
+        if (iabs(s.FX[g] - x) < 3072 && iabs(ey) < 1024) {
+          y += ey > 0 ? -16 : 16;
+          break;
+        }
+      }
+    }
     if (y < top + 256) y = top + 256;
     if (y > bot) y = bot;
     if (x < (s.WALL[(y >> 8) * 2] + 4) << 8) x = (s.WALL[(y >> 8) * 2] + 4) << 8;

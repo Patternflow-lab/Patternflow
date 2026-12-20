@@ -430,8 +430,8 @@ static void tickFish(int32_t f) {
     const int32_t top = PT[l] << 8, bot = (PE[l] - 1) << 8;
     int32_t tx = TX[f], ty = TY[f];
     if (st == 1) {
-      // nose up under the fall, into the standing wave
-      ty = (PB[l - 1] + 2) << 8;
+      // nose up under the fall, into the standing wave, at one of four depths
+      ty = (PB[l - 1] + 2 + (f & 3) * 3) << 8;
     }
     const int32_t dx = tx - x, dy = ty - y;
     const int32_t amax = st == 1 ? 24 : 10, vmax = st == 1 ? 110 : 60;
@@ -442,6 +442,17 @@ static void tickFish(int32_t f) {
     vy = vy > 40 ? 40 : vy < -40 ? -40 : vy;
     x += vx;
     y += vy;
+    if (st == 0) {
+      // keep a body's depth from the nearest fish alongside in the pool
+      for (int32_t g = 0; g < NF; g++) {
+        if (g == f || !FO[g] || FL[g] != l || FS[g] > 1) continue;
+        const int32_t ey = FY[g] - y;
+        if (iabs(FX[g] - x) < 3072 && iabs(ey) < 1024) {
+          y += ey > 0 ? -16 : 16;
+          break;
+        }
+      }
+    }
     if (y < top + 256) y = top + 256;
     if (y > bot) y = bot;
     if (x < (WALL[(y >> 8) * 2] + 4) << 8) x = (WALL[(y >> 8) * 2] + 4) << 8;
