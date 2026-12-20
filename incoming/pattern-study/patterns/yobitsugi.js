@@ -244,6 +244,11 @@ function startCrack(s, nh) {
   s.JN[j] = nh;
   s.JA[j] = (1 << nh) - 1;
   s.JC[j] = s.PID[p];
+  s.JG[j] = p; // where it started, while the heads run
+  s.CNT[s.PID[p]]--;
+  s.KD[p] = 1;
+  s.AU[p] = 0;
+  s.CK[p] = j + 1;
   return 1;
 }
 
@@ -256,30 +261,26 @@ function headStep(s, j, e) {
   s.HH[e] = h;
   const nx = s.HX[e] + (COS(h) >> 6), ny = s.HY[e] + (SIN[h] >> 6);
   if (nx < 0 || nx >= W << 8 || ny < 0 || ny >= H << 8) return 1;
-  let cx = (nx - 128) >> 8, cy = (ny - 128) >> 8;
-  if (cx < 0) cx = 0;
-  if (cy < 0) cy = 0;
-  if (cx > W - 2) cx = W - 2;
-  if (cy > H - 2) cy = H - 2;
+  const ox = s.HX[e] >> 8, oy = s.HY[e] >> 8, cx = nx >> 8, cy = ny >> 8;
+  s.HX[e] = nx;
+  s.HY[e] = ny;
+  if (cx === ox && cy === oy) return 0; // still in the same LED
   const q = cy * W + cx;
-  let hit = 0;
-  for (let k = 0; k < 4; k++) {
-    const r = q + (k & 1) + (k >> 1) * W;
-    if (s.KD[r] !== 0 && s.CK[r] !== me) hit = 1;
+  let hit = s.KD[q] !== 0 && s.CK[q] !== me ? 1 : 0;
+  if (cx !== ox && cy !== oy) {
+    // a diagonal step: an older seam may pass between the two corners
+    const a = oy * W + cx, b = cy * W + ox;
+    if (s.KD[a] !== 0 && s.CK[a] !== me) hit = 1;
+    if (s.KD[b] !== 0 && s.CK[b] !== me) hit = 1;
   }
-  for (let k = 0; k < 4; k++) {
-    const r = q + (k & 1) + (k >> 1) * W;
-    if (s.KD[r] === 0) {
-      s.CNT[s.PID[r]]--;
-      s.KD[r] = 1;
-      s.AU[r] = 0;
-      s.CK[r] = me;
-    }
+  if (s.KD[q] === 0) {
+    s.CNT[s.PID[q]]--;
+    s.KD[q] = 1;
+    s.AU[q] = 0;
+    s.CK[q] = me;
   }
   s.PI[e * LMAX + s.HL[e]] = q;
   s.HL[e]++;
-  s.HX[e] = nx;
-  s.HY[e] = ny;
   if (hit || s.HL[e] >= LMAX) return 1;
   // now and then a fork, sharing the crack's mark
   const fk = at3(FKA, s.k1);
@@ -305,12 +306,10 @@ function crackDone(s, j) {
     const e = j * NH + h;
     for (let k = 0; k < s.HL[e]; k++) {
       const q = s.PI[e * LMAX + k];
-      for (let m = 0; m < 4; m++) {
-        const r = q + (m & 1) + (m >> 1) * W;
-        if (s.CK[r] === me) s.CK[r] = 0;
-      }
+      if (s.CK[q] === me) s.CK[q] = 0;
     }
   }
+  if (s.CK[s.JG[j]] === me) s.CK[s.JG[j]] = 0;
   const c = s.JC[j];
   if (s.CNT[c] <= 0) return;
   // a seed beside the first head's path, two LEDs off to its left
@@ -319,7 +318,7 @@ function crackDone(s, j) {
   for (let k = 1; k < s.HL[e] && seed < 0; k++) {
     const q = s.PI[e * LMAX + k];
     const h = s.HH[e];
-    const x = (q & 63) + 1 + ((SIN[h] * -3) >> 14), y = (q >> 6) + 1 + ((COS(h) * 3) >> 14);
+    const x = (q & 63) + ((SIN[h] * -2) >> 14), y = (q >> 6) + ((COS(h) * 2) >> 14);
     if (x >= 0 && x < W && y >= 0 && y < H) {
       const r = y * W + x;
       if (s.KD[r] === 0 && s.PID[r] === c) seed = r;
@@ -501,12 +500,12 @@ function setPatch(s, j) {
     for (let x = x0; x <= x1; x++) {
       const r = y * W + x;
       if (s.KD[r] !== 3) continue;
-      // a join where the cloth is less than three LEDs from the edge of the hole
+      // a join where the cloth touches the edge of the hole, even at a corner
       let edge = 0;
-      for (let dy = -2; dy <= 2 && !edge; dy++) {
+      for (let dy = -1; dy <= 1 && !edge; dy++) {
         const yy = y + dy;
         if (yy < 0 || yy >= H) continue;
-        for (let dx = -2; dx <= 2; dx++) {
+        for (let dx = -1; dx <= 1; dx++) {
           const xx = x + dx;
           if (xx >= 0 && xx < W && s.KD[yy * W + xx] < 3) {
             edge = 1;
@@ -563,7 +562,7 @@ function runJob(s, j) {
       if (b > s.JL[j]) b = s.JL[j];
       for (let i = a; i < b; i++) {
         const q = crackPoint(s, j, i);
-        if (q >= 0) gildAt(s, (q & 63) + 1, (q >> 6) + 1, 2);
+        if (q >= 0) gildAt(s, q & 63, q >> 6, 1);
       }
       if (b >= s.JL[j]) s.JT[j] = 0;
     }
@@ -810,7 +809,7 @@ export function draw(display, params) {
     if (i >= s.JL[j]) continue;
     const q = s.JT[j] === 1 ? crackPoint(s, j, i) : patchPoint(s, j, i);
     if (q < 0) continue;
-    const cx = (q & 63) + (s.JT[j] === 1 ? 1 : 0), cy = (q >> 6) + (s.JT[j] === 1 ? 1 : 0);
+    const cx = q & 63, cy = q >> 6;
     for (let y = cy - 3; y <= cy + 3; y++) {
       if (y < 0 || y >= H) continue;
       for (let x = cx - 3; x <= cx + 3; x++) {

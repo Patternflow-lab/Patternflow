@@ -14,9 +14,10 @@
 // decoration and the glint's falloff, and takes 79.5 KB from the heap in one
 // piece: four bytes for each LED (its kind, its piece, its gold and the crack
 // writing it), the flood fill's stack, the cracks' paths and the frame. A
-// tick moves each running crack head three LEDs, each a four-LED test and
-// mark, and the brush a couple of LEDs, each a five-by-five sweep; a crack's
-// end floods its new half once, and a patch sweeps its box twice. A frame
+// tick moves each running crack head three LEDs, each a test of one LED (of
+// three on a diagonal step) and a mark, and the brush a couple of LEDs, each
+// a three-by-three sweep, five-by-five round a patch; a crack's end floods
+// its new half once, and a patch sweeps its box twice. A frame
 // works out each piece's glaze in the lamp's light, the way its decoration
 // runs and its glint once, and then for a glaze LED does two multiplies for
 // where it sits in its pot's decoration, two table reads, three multiplies
@@ -258,6 +259,11 @@ static int32_t startCrack(int32_t nh) {
   JN[j] = nh;
   JA[j] = (1 << nh) - 1;
   JC[j] = PID[p];
+  JG[j] = p;  // where it started, while the heads run
+  CNT[PID[p]]--;
+  KD[p] = 1;
+  AU[p] = 0;
+  CK[p] = (uint8_t)(j + 1);
   return 1;
 }
 
@@ -270,30 +276,26 @@ static bool headStep(int32_t j, int32_t e) {
   HH[e] = h;
   const int32_t nx = HX[e] + (COS(h) >> 6), ny = HY[e] + (SIN[h] >> 6);
   if (nx < 0 || nx >= W << 8 || ny < 0 || ny >= H << 8) return true;
-  int32_t cx = (nx - 128) >> 8, cy = (ny - 128) >> 8;
-  if (cx < 0) cx = 0;
-  if (cy < 0) cy = 0;
-  if (cx > W - 2) cx = W - 2;
-  if (cy > H - 2) cy = H - 2;
+  const int32_t ox = HX[e] >> 8, oy = HY[e] >> 8, cx = nx >> 8, cy = ny >> 8;
+  HX[e] = nx;
+  HY[e] = ny;
+  if (cx == ox && cy == oy) return false;  // still in the same LED
   const int32_t q = cy * W + cx;
-  int32_t hit = 0;
-  for (int32_t k = 0; k < 4; k++) {
-    const int32_t r = q + (k & 1) + (k >> 1) * W;
-    if (KD[r] != 0 && CK[r] != me) hit = 1;
+  int32_t hit = KD[q] != 0 && CK[q] != me ? 1 : 0;
+  if (cx != ox && cy != oy) {
+    // a diagonal step: an older seam may pass between the two corners
+    const int32_t a = oy * W + cx, b = cy * W + ox;
+    if (KD[a] != 0 && CK[a] != me) hit = 1;
+    if (KD[b] != 0 && CK[b] != me) hit = 1;
   }
-  for (int32_t k = 0; k < 4; k++) {
-    const int32_t r = q + (k & 1) + (k >> 1) * W;
-    if (KD[r] == 0) {
-      CNT[PID[r]]--;
-      KD[r] = 1;
-      AU[r] = 0;
-      CK[r] = (uint8_t)me;
-    }
+  if (KD[q] == 0) {
+    CNT[PID[q]]--;
+    KD[q] = 1;
+    AU[q] = 0;
+    CK[q] = (uint8_t)me;
   }
   PI[e * LMAX + HL[e]] = (int16_t)q;
   HL[e]++;
-  HX[e] = nx;
-  HY[e] = ny;
   if (hit || HL[e] >= LMAX) return true;
   // now and then a fork, sharing the crack's mark
   const int32_t fk = at3(FKA, k1);
@@ -319,12 +321,10 @@ static void crackDone(int32_t j) {
     const int32_t e = j * NH + h;
     for (int32_t k = 0; k < HL[e]; k++) {
       const int32_t q = PI[e * LMAX + k];
-      for (int32_t m = 0; m < 4; m++) {
-        const int32_t r = q + (m & 1) + (m >> 1) * W;
-        if (CK[r] == me) CK[r] = 0;
-      }
+      if (CK[q] == me) CK[q] = 0;
     }
   }
+  if (CK[JG[j]] == me) CK[JG[j]] = 0;
   const int32_t c = JC[j];
   if (CNT[c] <= 0) return;
   // a seed beside the first head's path, two LEDs off to its left
@@ -333,7 +333,7 @@ static void crackDone(int32_t j) {
   for (int32_t k = 1; k < HL[e] && seed < 0; k++) {
     const int32_t q = PI[e * LMAX + k];
     const int32_t h = HH[e];
-    const int32_t x = (q & 63) + 1 + ((SIN[h] * -3) >> 14), y = (q >> 6) + 1 + ((COS(h) * 3) >> 14);
+    const int32_t x = (q & 63) + ((SIN[h] * -2) >> 14), y = (q >> 6) + ((COS(h) * 2) >> 14);
     if (x >= 0 && x < W && y >= 0 && y < H) {
       const int32_t r = y * W + x;
       if (KD[r] == 0 && PID[r] == c) seed = r;
@@ -516,12 +516,12 @@ static void setPatch(int32_t j) {
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t r = y * W + x;
       if (KD[r] != 3) continue;
-      // a join where the cloth is less than three LEDs from the edge of the hole
+      // a join where the cloth touches the edge of the hole, even at a corner
       int32_t edge = 0;
-      for (int32_t dy = -2; dy <= 2 && !edge; dy++) {
+      for (int32_t dy = -1; dy <= 1 && !edge; dy++) {
         const int32_t yy = y + dy;
         if (yy < 0 || yy >= H) continue;
-        for (int32_t dx = -2; dx <= 2; dx++) {
+        for (int32_t dx = -1; dx <= 1; dx++) {
           const int32_t xx = x + dx;
           if (xx >= 0 && xx < W && KD[yy * W + xx] < 3) {
             edge = 1;
@@ -579,7 +579,7 @@ static void runJob(int32_t j) {
       if (b > JL[j]) b = JL[j];
       for (int32_t i = a; i < b; i++) {
         const int32_t q = crackPoint(j, i);
-        if (q >= 0) gildAt((q & 63) + 1, (q >> 6) + 1, 2);
+        if (q >= 0) gildAt(q & 63, q >> 6, 1);
       }
       if (b >= JL[j]) JT[j] = 0;
     }
@@ -833,7 +833,7 @@ void draw() {
     if (i >= JL[j]) continue;
     const int32_t q = JT[j] == 1 ? crackPoint(j, i) : patchPoint(j, i);
     if (q < 0) continue;
-    const int32_t cx = (q & 63) + (JT[j] == 1 ? 1 : 0), cy = (q >> 6) + (JT[j] == 1 ? 1 : 0);
+    const int32_t cx = q & 63, cy = q >> 6;
     for (int32_t y = cy - 3; y <= cy + 3; y++) {
       if (y < 0 || y >= H) continue;
       for (int32_t x = cx - 3; x <= cx + 3; x++) {
