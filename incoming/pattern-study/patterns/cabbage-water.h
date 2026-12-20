@@ -14,10 +14,11 @@
 // colours a sixteenth of a pH apart, the pH table by an integer log and the
 // lamp behind the jar, and takes 48 KB from the heap in one piece: two copies
 // of the 32 by 64 grid, the lamp and the frame. A tick spreads the grid once,
-// 1920 cells of five reads, drags a thread of it up over each working lead and
-// moves 192 bubbles. A frame reads two grid rows for each LED, looks the pH up
-// twice and lays bubbles and rods over it. The first update() runs 1500 ticks
-// before the panel opens. No libm call runs after setup().
+// 1920 cells of five reads, drags a thread of it up over each working lead,
+// lets it back down in eight columns beside the lead and moves 192 bubbles. A
+// frame reads two grid rows for each LED, looks the pH up once and lays bubbles
+// and rods over it. The first update() runs 1500 ticks before the panel opens.
+// No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>

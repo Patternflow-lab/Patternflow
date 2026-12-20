@@ -11,27 +11,34 @@
 // @matrix 64x128
 // @knobs Reversal=-1..1, Electrodes=0..4, Buffer=-1..1, Salt=-1..1
 //
-// Knob 1: Reversal. How often the battery is turned round. At -1 almost never, so every lead
-// keeps its side and its bloom settles into a steady rainbow; in the middle about every half
-// minute, and each bloom runs from red through violet and blue to yellow, or back; at 1 every two
-// or three seconds, so each lead lays down rings of acid and alkali one inside the other.
-// Knob 2: Electrodes. How many leads hang in the juice: two at 0, four at 2, six at 4, plus and
-// minus by turns from the left.
-// Knob 3: Buffer. What the water holds against a change. At -1 nothing, and the colour runs out
-// from a lead in a wide soft rainbow; at 1 a strong buffer swallows the first acid or alkali, so
-// a bloom stays nearly violet and then turns at a sharp edge to a flat bright core.
-// Knob 4: Salt. How much salt carries the current. A pinch at -1 makes small blooms and a few
-// bubbles; at 1 the leads fizz in thick streams and the blooms grow until they press on each other.
+// Knob 1: Reversal. How often the battery is turned round. At -1 about every ten minutes, so
+// every lead keeps its side and its bloom settles; in the middle every fifteen to forty-five
+// seconds, and the old bloom hangs on for a few seconds while the new colour grows inside it, so
+// each turn runs through the rainbow from the tip outwards; at 1 about twice a second, so the acid
+// and alkali undo each other and every lead keeps only a small core ringed with dark violet.
+// Knob 2: Electrodes. How many leads hang in the juice: two at 0, four at 2, six at 4. The jar is
+// set up with plus and minus by turns from the left.
+// Knob 3: Buffer. What the water holds against a change. At -1 nothing, and the colour runs on
+// until a red half and a green half of the jar meet at one dark seam; in the middle tall flames of
+// colour stand in the violet; at 1 the buffer swallows most of what a lead makes, and only a small
+// hard-edged core stays at each tip.
+// Knob 4: Salt. How much salt carries the current. A pinch at -1 makes small cores and a few
+// bubbles; at 1 the leads fizz in thick strings and the blooms fill the jar.
 //
 // The panel is a tall jar of the juice lit from behind, the surface eight LEDs from the top. Each
-// lead is a graphite rod hung from above with only its sharpened end bare. The plus side makes
-// acid and oxygen there and the minus side alkali and twice as much hydrogen, so the minus leads
-// fizz harder. The bubbles drag a thread of coloured juice up to the surface, where it spreads
-// under the foam. Acid and alkali are one signed quantity on a 32 by 64 grid that spreads to its
-// neighbours, fades slowly back to neutral, and meets itself with the other sign as water. Its
-// size becomes a pH through a table and the pH becomes the colour red cabbage turns: red, pink,
-// purple, violet at neutral, blue, teal, green and yellow. Every half minute to a minute one lead
-// is lifted out and dipped again somewhere else, and the bloom it leaves fades where it was.
+// lead is a graphite rod hung from above with only its sharpened end bare, swayed from side to
+// side and lowered and raised by a slow hand, each lead at its own pace in its own lane. The plus
+// side makes acid and oxygen at the tip and the minus side alkali and twice as much hydrogen, so
+// the minus leads fizz harder. The bubbles rise in strings, one column each side of the rod. They
+// drag a thread of the juice up to the surface, and the juice comes back down a little way out on
+// either side, so a bloom stands as a flame with skirts. Acid and alkali are one signed quantity
+// on a 32 by 64 grid that spreads to its neighbours, fades slowly back to neutral, and meets
+// itself with the other sign as water. Its size becomes a pH through a log table and the pH
+// becomes the colour red cabbage turns: red, pink, purple, violet at neutral, blue, teal, green
+// and yellow. The violet is the darkest, so a bloom is brighter than the juice round it. Every
+// fifteen to forty seconds the hand lifts out a lead whose terminal has another in the juice,
+// holds it out for a few seconds, and dips it again anywhere clear of the others, clipped to
+// either terminal. The current runs only while both terminals have a lead in the juice.
 
 const W = 64, H = 128, N = W * H;
 const GW = 32, GH = 64, NG = GW * GH;
