@@ -11,16 +11,18 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds the round of a tube by an
-// integer square root, the sky row by row, the tree line, and a 128 x 48
-// cloud tile from round puffs, and takes 36.6 KB from the heap in one piece
-// for the cloud tile and the frame. A tick moves each dancer's 35 nodes by a
-// Verlet step and three passes of joints and lengths, one integer square
-// root a segment a pass. A frame fills the sky from the cloud tile, marks
-// the shadows on the lot and draws each segment as a capsule over its
-// bounding box only: for an LED inside, the distance across the tube picks
-// a row of the round table, and the light is a dot product and two
-// multiplies. The first update() runs 480 ticks before the panel opens. No
-// libm call runs after setup().
+// integer square root, the sky row by row, the tree line, and a 128 x 64
+// tile of cloud streaks, and takes 64 KB from the heap in one piece for the
+// tile, the frame and a copy of the sky. A tick moves each dancer's 35 nodes
+// by a Verlet step and three passes of joints and lengths; a length is held
+// without a square root, by one division. A frame copies the sky, draws
+// again only the rows of cloud that have drifted a whole LED, adds the two
+// searchlights row by row across their width and the lamps' light on the
+// lot, and draws each segment over the box of its band and round end only.
+// Each segment's colour across the tube is worked out once into a table of
+// seventeen steps, so an LED inside costs a table read, or three multiplies
+// where the tube is slack and creased. The first update() runs 480 ticks
+// before the panel opens. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>

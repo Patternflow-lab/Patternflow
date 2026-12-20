@@ -15,8 +15,9 @@
 // over in arches, sink into heaps and struggle halfway up again; in the middle they stand and fling
 // themselves about; at 1 they stand taut and tall and only their heads and arms whip.
 // Knob 2: Dancers. How many tubes stand on the lot: one at 0, three at 2, five at 4.
-// Knob 3: Gust. The wind across the lot. At -1 it blows hard from the right and every tube leans
-// left with its arms streaming; in the middle only stray gusts come; at 1 it blows from the left.
+// Knob 3: Gust. The wind across the lot. At -1 it blows hard from the right and every tube bows
+// left and fights its way back up between gusts; in the middle only stray gusts come; at 1 it blows
+// from the left.
 // Knob 4: Slender. The shape of the tubes. At -1 they are short and fat and bob; in the middle they
 // fling; at 1 they are tall and thin and whip over from high up.
 //
@@ -31,10 +32,13 @@
 // falls, while the air trapped below fills up and pushes the fold open, and the top shoots up.
 // Now and then a fan cuts out for two to four seconds and its dancer sinks to a heap on the lot
 // and rises again. The wind wanders between calm and gusts, and bends each joint a little the way
-// it blows. A tube is drawn as a capsule for each segment, shaded as a cylinder lit from the upper
-// left, narrower and creased where its air is low; the arms and the head are drawn in a second
-// colour at their ends. The sun throws each dancer's shadow across the lot to the right. Clouds
-// drift slowly over the sky above a line of trees.
+// it blows. A tube is drawn segment by segment as a band across its radius, with a round end where
+// the next joint bends more than about 25 degrees, shaded as a cylinder lit from the upper left,
+// narrower and creased where its air is low; the arms and the head are drawn in a second colour at
+// their ends. It is dusk. Thin streaks of cloud hang low over a line of trees, lit from below by a
+// sun already down, each row of them drifting at its own pace. Two searchlights behind the trees
+// swing toward aims they pick now and then, brighter where they cross a cloud. Each blower's lamp
+// lights the asphalt around it, where painted lines run off toward the horizon.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
