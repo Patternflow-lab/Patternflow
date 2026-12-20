@@ -46,6 +46,7 @@ constexpr int32_t Y0 = 6, Y1 = 121, L = Y1 - Y0;  // where the strings are held
 constexpr int32_t NS = 8;        // string slots
 constexpr int32_t NG = 6;        // gust slots
 constexpr int32_t MM = 9;        // highest harmonic
+constexpr int32_t HOLD = 24;     // ticks a new harmonic has to be wanted before the string takes it
 constexpr int32_t MASK = 0x0fffffff;
 static const int32_t COUNT[5] = {3, 4, 5, 6, 8};
 
@@ -73,6 +74,7 @@ static int32_t M[NS], A[NS];            // harmonic and swing, Q8 LEDs
 static int32_t M2[NS], A2[NS];          // the harmonic dying away
 static int32_t P[NS], P2[NS];           // strobe phases, Q16 of a turn
 static int32_t R[NS];                   // shedding rate in harmonics, Q8
+static int32_t Q[NS], QT[NS];           // the harmonic the wind is pulling towards, and for how long
 static int32_t GX[NG], GV[NG], GA[NG], GW[NG];
 static int32_t LAT[64 + 180];           // the clouds' lattice
 static int32_t C0[6], C1[10];           // one row of it, each layer
@@ -229,6 +231,17 @@ static void strings() {
       m = (r + 128) >> 8;
       m = m < 1 ? 1 : m > MM ? MM : m;
     }
+    // a gust that only brushes past does not move it
+    if (m != M[i]) {
+      if (m == Q[i])
+        QT[i]++;
+      else {
+        Q[i] = m;
+        QT[i] = 0;
+      }
+      if (QT[i] < HOLD) m = M[i];
+    } else
+      QT[i] = 0;
     if (m != M[i]) {
       if (A[i] > A2[i]) {
         M2[i] = M[i];

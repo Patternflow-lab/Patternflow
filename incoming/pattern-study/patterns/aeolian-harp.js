@@ -38,6 +38,7 @@ const Y0 = 6, Y1 = 121, L = Y1 - Y0; // where the strings are held
 const NS = 8; // string slots
 const NG = 6; // gust slots
 const MM = 9; // highest harmonic
+const HOLD = 24; // ticks a new harmonic has to be wanted before the string takes it
 const COUNT = [3, 4, 5, 6, 8];
 const MASK = 0x0fffffff; // phase accumulators, 4096 to the turn in Q16
 
@@ -121,6 +122,7 @@ function newState() {
     M2: new Int32Array(NS), A2: new Int32Array(NS), // the harmonic dying away
     P: new Int32Array(NS), P2: new Int32Array(NS), // strobe phases, Q16 of a turn
     R: new Int32Array(NS), // shedding rate in harmonics, Q8
+    Q: new Int32Array(NS), QT: new Int32Array(NS), // the harmonic the wind is pulling towards, and for how long
     GX: new Int32Array(NG), GV: new Int32Array(NG), GA: new Int32Array(NG), GW: new Int32Array(NG),
     F: new Uint8Array(N * 3),
     lat: new Int32Array(64 + 180), // the clouds' lattice
@@ -215,6 +217,15 @@ function strings(s) {
       m = (r + 128) >> 8;
       m = m < 1 ? 1 : m > MM ? MM : m;
     }
+    // a gust that only brushes past does not move it
+    if (m !== s.M[i]) {
+      if (m === s.Q[i]) s.QT[i]++;
+      else {
+        s.Q[i] = m;
+        s.QT[i] = 0;
+      }
+      if (s.QT[i] < HOLD) m = s.M[i];
+    } else s.QT[i] = 0;
     if (m !== s.M[i]) {
       if (s.A[i] > s.A2[i]) {
         s.M2[i] = s.M[i];
