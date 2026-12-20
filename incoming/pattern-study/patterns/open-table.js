@@ -65,6 +65,7 @@ const BC = [
   [128, 22, 26],
   [22, 22, 26],
 ];
+const DOT = [206, 24, 30];
 // sphere depth, Q12, by squared radius in 256ths of the ball's
 const SZ = new Int32Array(257);
 for (let i = 0; i <= 256; i++) SZ[i] = isqrt((256 - i) * 65536);
@@ -155,6 +156,9 @@ function newState() {
     AX: new Int32Array(NB),
     AY: new Int32Array(NB),
     AZ: new Int32Array(NB),
+    BX: new Int32Array(NB), // a second axis, square to the first: the cue ball's dots
+    BY: new Int32Array(NB),
+    BZ: new Int32Array(NB),
     ON: new Uint8Array(NB), // 0 off, 1 on the cloth, 2 dropping, 3 over the rail, 4 lifted, 5 set down
     T: new Int32Array(NB),
     PK: new Uint8Array(NB), // which pocket it drops into
@@ -236,6 +240,14 @@ function setBall(s, i, x, y) {
     s.AY[i] = tdiv(s.AY[i] * 16384, l);
     s.AZ[i] = tdiv(s.AZ[i] * 16384, l);
   }
+  // the second axis: the first crossed with x, or with y when the first lies near x
+  let bx, by, bz;
+  if (iabs(s.AX[i]) > 12000) (bx = -s.AZ[i]), (by = 0), (bz = s.AX[i]);
+  else (bx = 0), (by = s.AZ[i]), (bz = -s.AY[i]);
+  const lb = isqrt(bx * bx + by * by + bz * bz) || 1;
+  s.BX[i] = tdiv(bx * 16384, lb);
+  s.BY[i] = tdiv(by * 16384, lb);
+  s.BZ[i] = tdiv(bz * 16384, lb);
 }
 
 function free(s, x, y, skip) {
@@ -520,8 +532,8 @@ function tick(s) {
       if (o !== 1 && o !== 3) continue;
       X[i] += VX[i] >> 2;
       Y[i] += VY[i] >> 2;
-      // roll the spot round with the spin
-      const kx = tdiv(s.WX[i], 12), ky = tdiv(s.WY[i], 12); // radians a step, Q12
+      // roll the spot and the dots round with the spin
+      const kx = tdiv(s.WX[i], 16), ky = tdiv(s.WY[i], 16); // radians a step, Q12: a quarter tick over a radius of 4
       if (kx | ky) {
         const ax = s.AX[i], ay = s.AY[i], az = s.AZ[i];
         // omega = (-wy, wx, 0) / R ; omega x a = (wx az, wy az, -wy ay - wx ax) / R
@@ -533,6 +545,18 @@ function tick(s) {
         s.AX[i] = (s.AX[i] * f) >> 14;
         s.AY[i] = (s.AY[i] * f) >> 14;
         s.AZ[i] = (s.AZ[i] * f) >> 14;
+        const bx = s.BX[i], by = s.BY[i], bz = s.BZ[i];
+        let nbx = bx + ((kx * bz) >> 12), nby = by + ((ky * bz) >> 12), nbz = bz - ((ky * by + kx * bx) >> 12);
+        // kept square to the first
+        const dt = (nbx * s.AX[i] + nby * s.AY[i] + nbz * s.AZ[i]) >> 14;
+        nbx -= (dt * s.AX[i]) >> 14;
+        nby -= (dt * s.AY[i]) >> 14;
+        nbz -= (dt * s.AZ[i]) >> 14;
+        const m2 = nbx * nbx + nby * nby + nbz * nbz;
+        const g = (805306368 - m2) >> 15;
+        s.BX[i] = (nbx * g) >> 14;
+        s.BY[i] = (nby * g) >> 14;
+        s.BZ[i] = (nbz * g) >> 14;
       }
       if (o === 3) {
         if (Y[i] < 113 * Q) ON[i] = 1;
@@ -908,6 +932,9 @@ export function draw(display, params) {
     const base = BC[num];
     const white = BC[0];
     const ax = s.AX[i], ay = s.AY[i], az = s.AZ[i];
+    // the cue ball is the television kind, six red dots so the spin shows
+    const ex = s.BX[i], ey = s.BY[i], ez = s.BZ[i];
+    const fx = (ay * ez - az * ey) >> 14, fy = (az * ex - ax * ez) >> 14, fz = (ax * ey - ay * ex) >> 14;
     const x0 = (bx >> 8) - 5, y0 = (by >> 8) - 5;
     for (let y = y0; y <= y0 + 10; y++) {
       if (y < 0 || y >= H) continue;
@@ -925,8 +952,11 @@ export function draw(display, params) {
         // the surface: the spot and the stripe
         const d = (nx * ax + ny * ay + nz * az) >> 12; // Q14
         let c = base;
-        if (i === 0) c = white;
-        else if (stripe) c = d > 9000 || d < -9000 ? white : base;
+        if (i === 0) {
+          c = white;
+          const d2 = (nx * ex + ny * ey + nz * ez) >> 12, d3 = (nx * fx + ny * fy + nz * fz) >> 12;
+          if (d > 15800 || d < -15800 || d2 > 15800 || d2 < -15800 || d3 > 15800 || d3 < -15800) c = DOT;
+        } else if (stripe) c = d > 9000 || d < -9000 ? white : base;
         else if (d > 14600) c = white;
         let ndl = (nx * Lx + ny * Ly + nz * Lz) >> 12;
         if (ndl < 0) ndl = 0;

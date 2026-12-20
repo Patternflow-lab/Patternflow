@@ -57,6 +57,7 @@ static const uint8_t BC[9][3] = {
     {236, 232, 218}, {250, 186, 12}, {24, 58, 214}, {214, 26, 22}, {112, 40, 164},
     {252, 104, 12},  {12, 132, 58},  {128, 22, 26}, {22, 22, 26},
 };
+static const uint8_t DOT[3] = {206, 24, 30};
 static int32_t SZ[257];
 static int32_t SP[257];
 static int32_t LT[2048];
@@ -69,6 +70,7 @@ static uint16_t* MK = nullptr;  // burn marks
 static uint8_t* FB = nullptr;   // the frame
 
 static int32_t X[NB], Y[NB], VX[NB], VY[NB], WX[NB], WY[NB], AX[NB], AY[NB], AZ[NB], T[NB], SL[NB];
+static int32_t BX[NB], BY[NB], BZ[NB];  // a second axis, square to the first: the cue ball's dots
 static uint8_t ON[NB], PK[NB];
 static int32_t PX[6], PY[6], PR[6];
 static int32_t pk = -1000, my0 = 0, my1 = 0, mx0 = 0, mx1 = 0, ms = 0;
@@ -221,6 +223,14 @@ static void setBall(int32_t i, int32_t x, int32_t y) {
     AY[i] = AY[i] * 16384 / l;
     AZ[i] = AZ[i] * 16384 / l;
   }
+  int32_t bx, by, bz;
+  if (iabs(AX[i]) > 12000) bx = -AZ[i], by = 0, bz = AX[i];
+  else bx = 0, by = AZ[i], bz = -AY[i];
+  int32_t lb = isqrt(bx * bx + by * by + bz * bz);
+  if (!lb) lb = 1;
+  BX[i] = bx * 16384 / lb;
+  BY[i] = by * 16384 / lb;
+  BZ[i] = bz * 16384 / lb;
 }
 
 // is the cloth clear for a ball here
@@ -490,7 +500,7 @@ static void tick() {
       if (o != 1 && o != 3) continue;
       X[i] += VX[i] >> 2;
       Y[i] += VY[i] >> 2;
-      const int32_t kx = WX[i] / 12, ky = WY[i] / 12;
+      const int32_t kx = WX[i] / 16, ky = WY[i] / 16;
       if (kx | ky) {
         const int32_t ax = AX[i], ay = AY[i], az = AZ[i];
         AX[i] = ax + ((kx * az) >> 12);
@@ -501,6 +511,17 @@ static void tick() {
         AX[i] = (AX[i] * f) >> 14;
         AY[i] = (AY[i] * f) >> 14;
         AZ[i] = (AZ[i] * f) >> 14;
+        const int32_t bx = BX[i], by = BY[i], bz = BZ[i];
+        int32_t nbx = bx + ((kx * bz) >> 12), nby = by + ((ky * bz) >> 12), nbz = bz - ((ky * by + kx * bx) >> 12);
+        const int32_t dt = (nbx * AX[i] + nby * AY[i] + nbz * AZ[i]) >> 14;
+        nbx -= (dt * AX[i]) >> 14;
+        nby -= (dt * AY[i]) >> 14;
+        nbz -= (dt * AZ[i]) >> 14;
+        const int32_t m2 = nbx * nbx + nby * nby + nbz * nbz;
+        const int32_t g = (805306368 - m2) >> 15;
+        BX[i] = (nbx * g) >> 14;
+        BY[i] = (nby * g) >> 14;
+        BZ[i] = (nbz * g) >> 14;
       }
       if (o == 3) {
         if (Y[i] < 113 * Q) ON[i] = 1;
@@ -859,6 +880,9 @@ void draw() {
     const uint8_t* base = BC[num];
     const uint8_t* white = BC[0];
     const int32_t ax = AX[i], ay = AY[i], az = AZ[i];
+    // the cue ball is the television kind, six red dots so the spin shows
+    const int32_t ex = BX[i], ey = BY[i], ez = BZ[i];
+    const int32_t fx = (ay * ez - az * ey) >> 14, fy = (az * ex - ax * ez) >> 14, fz = (ax * ey - ay * ex) >> 14;
     const int32_t lv = (loc * 3 + 256) >> 2;
     const int32_t x0 = (bx >> 8) - 5, y0 = (by >> 8) - 5;
     for (int32_t y = y0; y <= y0 + 10; y++) {
@@ -876,8 +900,11 @@ void draw() {
         const int32_t nx = dx << 2, ny = dy << 2;
         const int32_t d = (nx * ax + ny * ay + nz * az) >> 12;
         const uint8_t* c = base;
-        if (i == 0) c = white;
-        else if (stripe) c = d > 9000 || d < -9000 ? white : base;
+        if (i == 0) {
+          c = white;
+          const int32_t d2 = (nx * ex + ny * ey + nz * ez) >> 12, d3 = (nx * fx + ny * fy + nz * fz) >> 12;
+          if (d > 15800 || d < -15800 || d2 > 15800 || d2 < -15800 || d3 > 15800 || d3 < -15800) c = DOT;
+        } else if (stripe) c = d > 9000 || d < -9000 ? white : base;
         else if (d > 14600) c = white;
         int32_t ndl = (nx * Lx + ny * Ly + nz * Lz) >> 12;
         if (ndl < 0) ndl = 0;
