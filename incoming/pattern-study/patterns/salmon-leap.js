@@ -445,12 +445,17 @@ function tickFish(s, f) {
     x += vx;
     y += vy;
     if (st === 0) {
-      // keep a body's depth from the nearest fish alongside in the pool
+      // keep a body's depth from the nearest fish alongside in the pool, and go on to another
+      // depth so as not to come straight back
       for (let g = 0; g < NF; g++) {
         if (g === f || !s.FO[g] || s.FL[g] !== l || s.FS[g] > 1) continue;
         const ey = s.FY[g] - y;
-        if (iabs(s.FX[g] - x) < 3072 && iabs(ey) < 1024) {
+        if (iabs(s.FX[g] - x) < 4096 && iabs(ey) < 1280) {
           y += ey > 0 ? -16 : 16;
+          let t = y + (ey > 0 ? -1536 : 1536);
+          if (t < (s.PT[l] + 2) << 8) t = (s.PT[l] + 2) << 8;
+          if (t > (s.PE[l] - 2) << 8) t = (s.PE[l] - 2) << 8;
+          s.TY[f] = t;
           break;
         }
       }

@@ -456,12 +456,17 @@ static void tickFish(int32_t f) {
     x += vx;
     y += vy;
     if (st == 0) {
-      // keep a body's depth from the nearest fish alongside in the pool
+      // keep a body's depth from the nearest fish alongside in the pool, and go on to another
+      // depth so as not to come straight back
       for (int32_t g = 0; g < NF; g++) {
         if (g == f || !FO[g] || FL[g] != l || FS[g] > 1) continue;
         const int32_t ey = FY[g] - y;
-        if (iabs(FX[g] - x) < 3072 && iabs(ey) < 1024) {
+        if (iabs(FX[g] - x) < 4096 && iabs(ey) < 1280) {
           y += ey > 0 ? -16 : 16;
+          int32_t t = y + (ey > 0 ? -1536 : 1536);
+          if (t < (PT[l] + 2) << 8) t = (PT[l] + 2) << 8;
+          if (t > (PE[l] - 2) << 8) t = (PE[l] - 2) << 8;
+          TY[f] = t;
           break;
         }
       }
