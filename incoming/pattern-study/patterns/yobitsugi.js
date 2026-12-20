@@ -51,7 +51,7 @@ const FKA = [0, 8, 30]; // the chance a head forks at a step, of 1000
 const WDA = [10, 36, 90]; // how far a head's heading wanders a step, of 4096
 const GWA = [150, 120, 12]; // ticks from a crack's end to the brush
 const GVA = [80, 100, 190]; // how far the brush goes a tick, Q8 LEDs
-const SGA = [0, 70, 300]; // how much a piece's tip changes its light, of 256
+const SGA = [0, 70, 360]; // how much a piece's tip changes its light, of 256
 const GMA = [24, 80, 260]; // how tight the glint is
 const GSA = [80, 130, 210]; // how bright the glint is
 const KTA = [2, 7, 16]; // how far a piece's tip moves its glint
@@ -699,8 +699,9 @@ export function draw(display, params) {
   // the gold's finish: lacquer to gold over the low half of Gilt, broad over the high half
   const gf = s.k3 < 0 ? s.k3 + 256 : 256;
   const thick = s.k3 > 0 ? s.k3 : 0;
-  // a low lamp: the seams stand a little proud and throw a shadow on the glaze beside them
-  const ss = s.k4 > 0 ? (s.k4 * 160) >> 8 : 0;
+  // a lamp lower than a quarter of the way down: the seams stand a little proud, catch the light on
+  // one flank and throw a shadow on the glaze beside the other
+  const ss = s.k4 > 64 ? ((s.k4 - 64) * 213) >> 8 : 0;
   const sx = lx > 48 ? 1 : lx < -48 ? -1 : 0, sy = ly > 48 ? 1 : ly < -48 ? -1 : 0;
   const shade = ss > 0 && (sx !== 0 || sy !== 0);
   for (let y = 0; y < H; y++) {
@@ -774,6 +775,19 @@ export function draw(display, params) {
           r = ur + (((hr - ur) * gf) >> 8);
           g = ug + (((hg - ug) * gf) >> 8);
           b = ub + (((hb - ub) * gf) >> 8);
+        }
+        if (shade) {
+          // the seam stands proud: its flank toward the lamp catches the light, the far one is in shade
+          const xa = x + sx, ya = y + sy, xb = x - sx, yb = y - sy;
+          if (xa >= 0 && xa < W && ya >= 0 && ya < H && s.KD[ya * W + xa] === 0) {
+            r += ((GOLDHI[0] - r) * ss) >> 8;
+            g += ((GOLDHI[1] - g) * ss) >> 8;
+            b += ((GOLDHI[2] - b) * ss) >> 8;
+          } else if (xb >= 0 && xb < W && yb >= 0 && yb < H && s.KD[yb * W + xb] === 0) {
+            r = (r * (256 - ss)) >> 8;
+            g = (g * (256 - ss)) >> 8;
+            b = (b * (256 - ss)) >> 8;
+          }
         }
       } else if (k === 1) {
         r = OPEN[0];
