@@ -191,7 +191,7 @@ function newState() {
     eng: 0,
     brk: 0,
     nextRack: 0,
-    lsx: 0, // lamp sway, Q8 LEDs
+    lsx: 0, // lamp sway, Q12 LEDs
     lsy: 0,
     lvx: 0,
     lvy: 0,
@@ -398,10 +398,10 @@ function strike(s) {
   s.VY[0] = (s.dy * s.pow) >> 12;
   s.WX[0] = (s.VX[0] * s.eng) >> 8;
   s.WY[0] = (s.VY[0] * s.eng) >> 8;
-  if (s.pow > 11000 && rndi(s, 5) === 0) {
-    // the butt catches the lamp
-    s.lvx += rndi(s, 257) - 128;
-    s.lvy += rndi(s, 385) - 192;
+  if (s.pow > 14000 && rndi(s, 10000) < s.pow - 14000) {
+    // a big break's backswing catches the lamp
+    s.lvx += (rndi(s, 513) - 256) * 16;
+    s.lvy += (rndi(s, 769) - 384) * 16;
   }
   s.brk = 0;
   s.shots++;
@@ -711,12 +711,13 @@ function tick(s) {
   // the lamp swings on its chains and slowly comes to rest
   s.lvx -= s.lsx >> 6;
   s.lvy -= s.lsy >> 6;
-  s.lvx -= tdiv(s.lvx, 900);
-  s.lvy -= tdiv(s.lvy, 900);
+  // the air, and the chain rubbing at its hook
+  s.lvx -= tdiv(s.lvx, 900) + (s.lvx > 0 ? 1 : s.lvx < 0 ? -1 : 0);
+  s.lvy -= tdiv(s.lvy, 900) + (s.lvy > 0 ? 1 : s.lvy < 0 ? -1 : 0);
   s.lsx += s.lvx >> 2;
   s.lsy += s.lvy >> 2;
-  if (iabs(s.lvx) < 8 && iabs(s.lsx) < 16) s.lvx = s.lsx = 0;
-  if (iabs(s.lvy) < 8 && iabs(s.lsy) < 16) s.lvy = s.lsy = 0;
+  if (iabs(s.lvx) < 128 && iabs(s.lsx) < 256) s.lvx = s.lsx = 0;
+  if (iabs(s.lvy) < 128 && iabs(s.lsy) < 256) s.lvy = s.lsy = 0;
   s.tk++;
 }
 
@@ -762,28 +763,39 @@ export function update(dt, input, params) {
   }
 }
 
+// the light, worked out on the even columns and averaged between them: it changes slowly
+// across the cloth, and while the lamp swings it is made again every frame
+const PY2 = [0, 0, 0];
 function light(s) {
   const LM = s.LM;
-  const ox = s.lsx >> 4, oy = s.lsy >> 4; // Q4 LEDs
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
+  const ox = s.lsx >> 8, oy = s.lsy >> 8; // Q4 LEDs
+  for (let y = 0; y < H; y++) {
+    for (let k = 0; k < 3; k++) {
+      const py = y * 16 + 8 - (37 + 27 * k) * 16 - oy;
+      PY2[k] = py * py;
+    }
+    const row = y * W;
+    for (let x = 0; x < W; x += 2) {
       const px = x * 16 + 8 - 512 - ox;
+      const p2 = px * px;
       let l = 0;
       for (let k = 0; k < 3; k++) {
-        const py = y * 16 + 8 - (37 + 27 * k) * 16 - oy;
-        const d2 = (px * px + py * py) >> 12; // LEDs^2 / 16
+        const d2 = (p2 + PY2[k]) >> 12; // LEDs^2 / 16
         l += d2 < 2048 ? LT[d2] : 0;
       }
       // Q12 sum of three, up to about 1.67: Q8 with full light at 1.6, over the room's own light
-      const v = 52 + tdiv(l * 10 * 204, 65536);
-      LM[y * W + x] = v > 256 ? 256 : v;
+      const v = 52 + ((l * 2040) >> 16);
+      LM[row + x] = v > 256 ? 256 : v;
     }
+    for (let x = 1; x < W - 1; x += 2) LM[row + x] = (LM[row + x - 1] + LM[row + x + 1]) >> 1;
+    LM[row + W - 1] = LM[row + W - 2];
+  }
 }
 
 export function draw(display, params) {
   const s = params.st;
   const F = s.F, LM = s.LM;
-  const lk = (s.lsx >> 4) * 4096 + (s.lsy >> 4);
+  const lk = (s.lsx >> 8) * 4096 + (s.lsy >> 8);
   if (lk !== s.lamp) {
     light(s);
     s.lamp = lk;
@@ -854,7 +866,7 @@ export function draw(display, params) {
       }
     }
   }
-  const lx = 32 * 256 + (s.lsx), lyc = s.lsy;
+  const lx = 32 * 256 + (s.lsx >> 4), lyc = s.lsy >> 4;
   // shadows: one for each shade, as dark as that shade's share of the ball's light,
   // thrown away from it by the ball's height over the lamp's
   const SW = [0, 0, 0], SXo = [0, 0, 0], SYo = [0, 0, 0];
@@ -986,10 +998,26 @@ export function draw(display, params) {
     const dx = s.dx, dy = s.dy; // aim, Q12
     // the tip: behind the ball's back along -aim
     const tx = s.cx - ((dx * (R8 + s.off)) >> 12), ty = s.cy - ((dy * (R8 + s.off)) >> 12);
+    // the butt end, for the rows the cue crosses
+    const ux = tx - ((dx * 38400) >> 12), uy = ty - ((dy * 38400) >> 12);
+    const ady = iabs(dy);
+    const hw = ady >= 1024 ? tdiv(600 * 4096, ady) : 0; // half the cue's width along a row, and some
     for (let pass = 0; pass < 2; pass++) {
       const sx = pass === 0 ? 300 : 0, sy = pass === 0 ? 420 : 0; // shadow first
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
+      let ya = ((ty < uy ? ty : uy) + sy - 1100) >> 8, yb = ((ty > uy ? ty : uy) + sy + 1100) >> 8;
+      if (ya < 0) ya = 0;
+      if (yb > H - 1) yb = H - 1;
+      for (let y = ya; y <= yb; y++) {
+        let xa = 0, xb = W - 1;
+        if (hw) {
+          // where the cue's line crosses this row
+          const pc = tdiv((y * 256 + 128 - ty - sy) * dx, dy) + tx + sx - 128;
+          xa = (pc - hw) >> 8;
+          xb = ((pc + hw) >> 8) + 1;
+          if (xa < 0) xa = 0;
+          if (xb > W - 1) xb = W - 1;
+        }
+        for (let x = xa; x <= xb; x++) {
           const px = x * 256 + 128 - tx - sx, py = y * 256 + 128 - ty - sy;
           const t = -((px * dx + py * dy) >> 12); // along the cue from the tip, Q8
           if (t < -200 || t > 150 * 256) continue;

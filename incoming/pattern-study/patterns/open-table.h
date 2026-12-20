@@ -16,10 +16,11 @@
 // and the frame. A tick moves sixteen balls in four steps, tests each pair
 // once a step and lays at most four LEDs of burn for a skidding ball. A frame
 // lights the table, cuts six pockets, lays three soft shadows and a ball of
-// 121 LEDs for each of up to sixteen balls and, while the cue is down, walks the rows the cue
-// and its shadow cross. The light is worked out again only when the lamp has
-// swung. The first update() plays the game until the fifth shot is being
-// lined up. No libm call runs after setup().
+// 121 LEDs for each of up to sixteen balls and, while the cue is down, walks
+// only the rows the cue and its shadow cross, a few LEDs either side of its
+// line. The light is worked out again only when the lamp has swung, on the
+// even columns with the odd ones between. The first update() plays the game
+// until the fifth shot is being lined up. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -77,7 +78,8 @@ static int32_t pk = -1000, my0 = 0, my1 = 0, mx0 = 0, mx1 = 0, ms = 0;
 static uint32_t rs = 1;
 static int32_t tk = 0, acc = 0, init = 0, nb = 9, ph = 0, pt = 0, wait_ = 60;
 static int32_t adx = 0, ady = -4096, off = 0, strokes = 0, pow_ = 0, eng = 0, brk = 0, nextRack = 0;
-static int32_t lsx = 0, lsy = 0, lvx = 0, lvy = 0, lamp = -1, shots = 0, cbx = 0, cby = 0;
+static int32_t lsx = 0, lsy = 0, lvx = 0, lvy = 0,  // the lamp's sway, Q12 LEDs
+    lamp = -1, shots = 0, cbx = 0, cby = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -377,9 +379,9 @@ static void strike() {
   VY[0] = (ady * pow_) >> 12;
   WX[0] = (VX[0] * eng) >> 8;
   WY[0] = (VY[0] * eng) >> 8;
-  if (pow_ > 11000 && rndi(5) == 0) {
-    lvx += rndi(257) - 128;
-    lvy += rndi(385) - 192;
+  if (pow_ > 14000 && rndi(10000) < pow_ - 14000) {
+    lvx += (rndi(513) - 256) * 16;
+    lvy += (rndi(769) - 384) * 16;
   }
   brk = 0;
   shots++;
@@ -669,12 +671,12 @@ static void tick() {
   }
   lvx -= lsx >> 6;
   lvy -= lsy >> 6;
-  lvx -= lvx / 900;
-  lvy -= lvy / 900;
+  lvx -= lvx / 900 + (lvx > 0 ? 1 : lvx < 0 ? -1 : 0);
+  lvy -= lvy / 900 + (lvy > 0 ? 1 : lvy < 0 ? -1 : 0);
   lsx += lvx >> 2;
   lsy += lvy >> 2;
-  if (iabs(lvx) < 8 && iabs(lsx) < 16) lvx = lsx = 0;
-  if (iabs(lvy) < 8 && iabs(lsy) < 16) lvy = lsy = 0;
+  if (iabs(lvx) < 128 && iabs(lsx) < 256) lvx = lsx = 0;
+  if (iabs(lvy) < 128 && iabs(lsy) < 256) lvy = lsy = 0;
   tk++;
 }
 
@@ -720,20 +722,30 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// the light, worked out on the even columns and averaged between them
 static void light() {
-  const int32_t ox = lsx >> 4, oy = lsy >> 4;
-  for (int32_t y = 0; y < H; y++)
-    for (int32_t x = 0; x < W; x++) {
+  const int32_t ox = lsx >> 8, oy = lsy >> 8;
+  int32_t py2[3];
+  for (int32_t y = 0; y < H; y++) {
+    for (int32_t k = 0; k < 3; k++) {
+      const int32_t py = y * 16 + 8 - (37 + 27 * k) * 16 - oy;
+      py2[k] = py * py;
+    }
+    uint16_t* row = LM + y * W;
+    for (int32_t x = 0; x < W; x += 2) {
       const int32_t px = x * 16 + 8 - 512 - ox;
+      const int32_t p2 = px * px;
       int32_t l = 0;
       for (int32_t k = 0; k < 3; k++) {
-        const int32_t py = y * 16 + 8 - (37 + 27 * k) * 16 - oy;
-        const int32_t d2 = (px * px + py * py) >> 12;
+        const int32_t d2 = (p2 + py2[k]) >> 12;
         l += d2 < 2048 ? LT[d2] : 0;
       }
-      const int32_t v = 52 + l * 10 * 204 / 65536;  // over the room's own light
-      LM[y * W + x] = (uint16_t)(v > 256 ? 256 : v);
+      const int32_t v = 52 + ((l * 2040) >> 16);  // over the room's own light
+      row[x] = (uint16_t)(v > 256 ? 256 : v);
     }
+    for (int32_t x = 1; x < W - 1; x += 2) row[x] = (uint16_t)((row[x - 1] + row[x + 1]) >> 1);
+    row[W - 1] = row[W - 2];
+  }
 }
 
 static inline void shade(int32_t o, int32_t m) {
@@ -749,7 +761,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t lk = (lsx >> 4) * 4096 + (lsy >> 4);
+  const int32_t lk = (lsx >> 8) * 4096 + (lsy >> 8);
   if (lk != lamp) {
     light();
     lamp = lk;
@@ -807,7 +819,7 @@ void draw() {
       }
     }
   }
-  const int32_t lx = 32 * 256 + lsx, lyc = lsy;
+  const int32_t lx = 32 * 256 + (lsx >> 4), lyc = lsy >> 4;
   // shadows: one for each shade, as dark as that shade's share of the ball's light
   int32_t SW[3], SXo[3], SYo[3];
   for (int32_t i = 0; i < NB; i++) {
@@ -932,10 +944,25 @@ void draw() {
   if (ph >= 1 && ph <= 4) {
     const int32_t dx = adx, dy = ady;
     const int32_t tx = cbx - ((dx * (R8 + off)) >> 12), ty = cby - ((dy * (R8 + off)) >> 12);
+    // the butt end, for the rows the cue crosses
+    const int32_t ux = tx - ((dx * 38400) >> 12), uy = ty - ((dy * 38400) >> 12);
+    const int32_t ady = iabs(dy);
+    const int32_t hw = ady >= 1024 ? 600 * 4096 / ady : 0;
     for (int32_t pass = 0; pass < 2; pass++) {
       const int32_t sx = pass == 0 ? 300 : 0, sy = pass == 0 ? 420 : 0;
-      for (int32_t y = 0; y < H; y++) {
-        for (int32_t x = 0; x < W; x++) {
+      int32_t ya = ((ty < uy ? ty : uy) + sy - 1100) >> 8, yb = ((ty > uy ? ty : uy) + sy + 1100) >> 8;
+      if (ya < 0) ya = 0;
+      if (yb > H - 1) yb = H - 1;
+      for (int32_t y = ya; y <= yb; y++) {
+        int32_t xa = 0, xb = W - 1;
+        if (hw) {
+          const int32_t pc = (y * 256 + 128 - ty - sy) * dx / dy + tx + sx - 128;
+          xa = (pc - hw) >> 8;
+          xb = ((pc + hw) >> 8) + 1;
+          if (xa < 0) xa = 0;
+          if (xb > W - 1) xb = W - 1;
+        }
+        for (int32_t x = xa; x <= xb; x++) {
           const int32_t px = x * 256 + 128 - tx - sx, py = y * 256 + 128 - ty - sy;
           const int32_t t = -((px * dx + py * dy) >> 12);
           if (t < -200 || t > 150 * 256) continue;
