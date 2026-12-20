@@ -136,8 +136,8 @@ const NWIN = WIN.length;
 const LANE = [
   [112, 1, 256, 31, 256],
   [118, -1, 256, 46, 300],
-  [92, 1, 150, -1, 400],
-  [95, -1, 150, -1, 460],
+  [92, 1, 150, -1, 640],
+  [95, -1, 150, -1, 720],
 ];
 const NLANE = 4, CPL = 4; // cars a lane
 
@@ -224,6 +224,8 @@ function newState() {
     sigT: 0,
     gust: 0,
     gustA: 0,
+    sw: 0,
+    swv: 0,
     gustT: 0,
     k1: 0,
     k2: 512,
@@ -356,6 +358,9 @@ function tick(s) {
     s.gustA = 256;
   }
   s.gust += (s.gustA - s.gust) >> 5;
+  // the whole curtain sways, half a minute a swing and never the same swing twice
+  s.swv += rndi(s, 27) - 13 - (s.swv >> 8) - (s.sw >> 16);
+  s.sw += s.swv;
   s.gustA -= s.gustA > 0 ? 2 : 0;
   s.tk++;
 }
@@ -565,6 +570,7 @@ export function draw(display, params) {
   const D = D0 + ((s.gust * (D0 + 200)) >> 8); // fold slope, Q8
   const R0 = at3([6, 70, 200], k3);
   const RA = R0 + ((s.gust * (R0 + 120)) >> 8); // lean, 4096 to the turn
+  const SW = ((s.sw >> 8) * at3([30, 256, 420], k3)) >> 8; // the sway's lean at the hem
   const P1 = s.FP[0] >> 8, P2 = s.FP[1] >> 8, P3 = s.FP[2] >> 8;
   const A1 = s.FA[0] * 10, A2 = s.FA[1] * 6, A3 = s.FA[2] * 4;
   const T4 = (Math.imul(tk, 59) >>> 4) & 4095, T5 = (Math.imul(tk, 37) >>> 4) & 4095, T6 = (Math.imul(tk, 101) >>> 4) & 4095;
@@ -637,7 +643,7 @@ export function draw(display, params) {
     const sx = isqrt(65536 + sl * sl); // Q8
     const sy = 256 + ((s.gust * (sn(lx * 50 + ly * 7 + T6) >> 6)) >> 10);
     let rt = tdiv(RA * ((10 * sn(lx * 60 + T4) + 7 * sn(ly * 25 + T5)) >> 4), 17408);
-    rt = tdiv(rt * (ly + 64), 192);
+    rt = tdiv((rt + SW) * (ly + 64), 192);
     const c = cs(rt), sr = sn(rt);
     // the two basis vectors of the lattice, Q8 LEDs at 550 nm
     const ux = (pk * sx) >> 8;
@@ -663,12 +669,12 @@ export function draw(display, params) {
       const ra = (((B * E1[1]) >> 8) * dis) >> 9;
       if (ra >= 30)
         for (let q = l0; q < l1; q++) {
-          const v = (((ra * LWT[q]) >> 8) * 190) >> 8;
+          const v = (((ra * LWT[q]) >> 8) * 240) >> 8;
           ring(A, px, py, sx, (pk * LAM[q]) >> 8, 643, (v * LR[q]) >> 2, (v * LG[q]) >> 2, (v * LB[q]) >> 2);
         }
       else if (ra >= 8) {
         // a faint light's ring in its own colour, at its strongest line, in beads two LEDs apart
-        const v = (ra * 190) >> 8;
+        const v = (ra * 240) >> 8;
         ring(A, px, py, sx, (pk * LAM[ML[sp]]) >> 8, 402, (v * ZR[sp]) >> 2, (v * ZG[sp]) >> 2, (v * ZB[sp]) >> 2);
       }
     }

@@ -101,8 +101,8 @@ constexpr int32_t NLANE = 4, CPL = 4;  // cars a lane
 static const int32_t LANE[NLANE][5] = {
     {112, 1, 256, 31, 256},
     {118, -1, 256, 46, 300},
-    {92, 1, 150, -1, 400},
-    {95, -1, 150, -1, 460},
+    {92, 1, 150, -1, 640},
+    {95, -1, 150, -1, 720},
 };
 
 // spot kernels: radius (Q8 LEDs) and the bump (1 - d²/R²)² at each distance, Q8
@@ -142,7 +142,7 @@ static int32_t WL[NWIN], WO[NWIN], WS[NWIN], WT[NWIN], WF[NWIN];
 // cars, CPL a lane in the order they came: position (Q8), speed, cruising speed, length, kind, brake
 static int32_t CN[NLANE], CP[NLANE * CPL], CV[NLANE * CPL], C0[NLANE * CPL], CL[NLANE * CPL], CK[NLANE * CPL], CB[NLANE * CPL], CT[NLANE];
 static uint32_t rs = 1, tk = 0;
-static int32_t acc = 0, init = 0, sig = 0, sigT = 0, gust = 0, gustA = 0, gustT = 0;
+static int32_t acc = 0, init = 0, sig = 0, sigT = 0, gust = 0, gustA = 0, gustT = 0, sw = 0, swv = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
 static const int32_t SIGT[3] = {1500, 210, 1500};  // green, amber, red, ticks
@@ -343,6 +343,9 @@ static void tick() {
     gustA = 256;
   }
   gust += (gustA - gust) >> 5;
+  // the whole curtain sways, half a minute a swing and never the same swing twice
+  swv += rndi(27) - 13 - (swv >> 8) - (sw >> 16);
+  sw += swv;
   gustA -= gustA > 0 ? 2 : 0;
   tk++;
 }
@@ -568,6 +571,7 @@ void draw() {
   fD = D0 + ((gust * (D0 + 200)) >> 8);  // fold slope, Q8
   const int32_t R0 = at3(6, 70, 200, k3);
   const int32_t RA = R0 + ((gust * (R0 + 120)) >> 8);  // lean, 4096 to the turn
+  const int32_t SW = ((sw >> 8) * at3(30, 256, 420, k3)) >> 8;  // the sway's lean at the hem
   fP1 = FP[0] >> 8;
   fP2 = FP[1] >> 8;
   fP3 = FP[2] >> 8;
@@ -636,7 +640,7 @@ void draw() {
     const int32_t sx = isqrt(65536 + sl * sl);  // Q8
     const int32_t sy = 256 + ((gust * (sn(lx * 50 + ly * 7 + T6) >> 6)) >> 10);
     int32_t rt = RA * ((10 * sn(lx * 60 + T4) + 7 * sn(ly * 25 + T5)) >> 4) / 17408;
-    rt = rt * (ly + 64) / 192;
+    rt = (rt + SW) * (ly + 64) / 192;
     const int32_t c = cs(rt), sr = sn(rt);
     // the two basis vectors of the lattice, Q8 LEDs at 550 nm
     const int32_t ux = (pk * sx) >> 8;
@@ -662,12 +666,12 @@ void draw() {
       const int32_t ra = (((B * E1[1]) >> 8) * dis) >> 9;
       if (ra >= 30)
         for (int32_t q = l0; q < l1; q++) {
-          const int32_t v = (((ra * LWT[q]) >> 8) * 190) >> 8;
+          const int32_t v = (((ra * LWT[q]) >> 8) * 240) >> 8;
           ring(px, py, sx, (pk * LAM[q]) >> 8, 643, (v * LR[q]) >> 2, (v * LG[q]) >> 2, (v * LB[q]) >> 2);
         }
       else if (ra >= 8) {
         // a faint light's ring in its own colour, at its strongest line, in beads two LEDs apart
-        const int32_t v = (ra * 190) >> 8;
+        const int32_t v = (ra * 240) >> 8;
         ring(px, py, sx, (pk * LAM[ML[sp]]) >> 8, 402, (v * ZR[sp]) >> 2, (v * ZG[sp]) >> 2, (v * ZB[sp]) >> 2);
       }
     }
