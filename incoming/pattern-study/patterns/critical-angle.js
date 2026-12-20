@@ -159,6 +159,8 @@ function newState() {
     rpt: 0, rper: 40, // the roll waves' clock
     l1: 0, l2: 0, l3: 0, d2: 0, // the lamps' and the draught's slow clocks
     ln: 0, lg: 0, lt: 0, // the draught's lean now, Q8, the lean it turns to, and ticks until it turns
+    WL: new Int32Array(NS), WR: new Int32Array(NS), // the water's edges on a row, Q8 LED
+    RB: new Int32Array(W).fill(256), // how much thicker a roll wave makes the water in each column, Q8
     F: new Uint16Array(N), // how much of the light reaching it the water on each LED lets out, of 65536
     IB: new Int32Array(W), // the bottom lamp's light left in each column
     FR: new Int32Array(W), EL: new Int32Array(W), EB: new Int32Array(W), // what a row lets out, and what it shows of the left and bottom lamps
@@ -500,6 +502,8 @@ function tick(s) {
   const F = s.F;
   F.fill(0);
   const pd = at3(PLA, s.k1);
+  const WL = s.WL, WR = s.WR, RB = s.RB;
+  let wn = 0, rbs = 0;
   for (let y = 0; y < H; y++) {
     // an odd row lies a step down the slope from the swept row above it
     const bc = (B * HS + (y >> 1)) * NS, rn = s.RN[B * HS + (y >> 1)], qc = y * NS, odd = y & 1;
@@ -547,24 +551,54 @@ function tick(s) {
         w = (w * pf) >> 8;
       }
       if (w < 96) continue;
+      // the water on this row, kept in order of its left edge
       const l = x - (w >> 1), r = x + (w >> 1);
+      let j = wn++;
+      while (j > 0 && WL[j - 1] > l) {
+        WL[j] = WL[j - 1];
+        WR[j] = WR[j - 1];
+        j--;
+      }
+      WL[j] = l;
+      WR[j] = r;
+      if (rb > 256) {
+        // a roll wave thickens the water it runs in
+        let c0 = l >> 8, c1 = (r - 1) >> 8;
+        c0 = c0 < 0 ? 0 : c0;
+        c1 = c1 > 63 ? 63 : c1;
+        for (let c = c0; c <= c1; c++) if (RB[c] < rb) RB[c] = rb;
+        rbs = 1;
+      }
+    }
+    // streams that overlap, or lie less than a LED apart, are one water, and a LED lets out more the
+    // nearer it is to dry glass
+    const o = y * W;
+    for (let i = 0; i < wn; ) {
+      const l = WL[i];
+      let r = WR[i++];
+      while (i < wn && WL[i] < r + 256) {
+        if (WR[i] > r) r = WR[i];
+        i++;
+      }
       const lx = l <= 0 ? -65536 : l, rx = r >= W << 8 ? 81920 : r;
       let c0 = l >> 8, c1 = (r - 1) >> 8;
       c0 = c0 < 0 ? 0 : c0;
       c1 = c1 > 63 ? 63 : c1;
-      const o = y * W;
       for (let c = c0; c <= c1; c++) {
         const lo = c << 8, hi = lo + 256;
         const cov = (r < hi ? r : hi) - (l > lo ? l : lo);
-        if (cov <= 0) continue;
         // thirds of a LED to the nearer edge
         const e = lo + 128 - lx < rx - lo - 128 ? lo + 128 - lx : rx - lo - 128;
         let d = ((e * 3) >> 8) + 2;
         d = d < 0 ? 0 : d > 255 ? 255 : d;
-        const v = F[o + c] + ((cov * CU[d] * rb) >> 16);
-        F[o + c] = v > FMAX ? FMAX : v;
+        F[o + c] += (cov * CU[d] * RB[c]) >> 16;
       }
     }
+    if (rbs) {
+      RB.fill(256);
+      rbs = 0;
+    }
+    wn = 0;
   }
   // beads dry up, or are taken up by water running over them
   for (let i = 0; i < s.nb; ) {

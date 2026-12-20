@@ -86,6 +86,8 @@ static int16_t* WE = nullptr;  // and the width that flow holds, Q8 LED
 static int16_t* FX = nullptr;  // the glass's pull sideways
 static uint16_t* F = nullptr;  // how much of the light reaching it the water on each LED lets out, of 65536
 static uint8_t* M = nullptr;   // the film the water leaves
+static int32_t WL[NS], WR[NS];  // the water's edges on a row, Q8 LED
+static int32_t RB[W];           // how much thicker a roll wave makes the water in each column, Q8
 static int32_t IB[W];           // the bottom lamp's light left in each column
 static int32_t FR[2 * W], EL[2 * W], EB[2 * W];  // what two rows let out, and what they show of the left and bottom lamps
 static int32_t TT[3 * H];       // what is left of each colour after so many LEDs of glass, beyond the green, Q12
@@ -516,6 +518,7 @@ static void tick() {
   // the water's.
   memset(F, 0, (size_t)N * 2);
   const int32_t pd = at3(PLA, k1);
+  int32_t wn = 0, rbs = 0;
   for (int32_t y = 0; y < H; y++) {
     // an odd row lies a step down the slope from the swept row above it
     const int32_t bc = (B * HS + (y >> 1)) * NS, rn = RN[B * HS + (y >> 1)], qc = y * NS, odd = y & 1;
@@ -563,24 +566,55 @@ static void tick() {
         w = (w * pf) >> 8;
       }
       if (w < 96) continue;
+      // the water on this row, kept in order of its left edge
       const int32_t l = x - (w >> 1), r = x + (w >> 1);
+      int32_t j = wn++;
+      while (j > 0 && WL[j - 1] > l) {
+        WL[j] = WL[j - 1];
+        WR[j] = WR[j - 1];
+        j--;
+      }
+      WL[j] = l;
+      WR[j] = r;
+      if (rb > 256) {
+        // a roll wave thickens the water it runs in
+        int32_t c0 = l >> 8, c1 = (r - 1) >> 8;
+        c0 = c0 < 0 ? 0 : c0;
+        c1 = c1 > 63 ? 63 : c1;
+        for (int32_t c = c0; c <= c1; c++)
+          if (RB[c] < rb) RB[c] = rb;
+        rbs = 1;
+      }
+    }
+    // streams that overlap, or lie less than a LED apart, are one water, and a LED lets out more the
+    // nearer it is to dry glass
+    const int32_t o = y * W;
+    for (int32_t i = 0; i < wn;) {
+      const int32_t l = WL[i];
+      int32_t r = WR[i++];
+      while (i < wn && WL[i] < r + 256) {
+        if (WR[i] > r) r = WR[i];
+        i++;
+      }
       const int32_t lx = l <= 0 ? -65536 : l, rx = r >= W << 8 ? 81920 : r;
       int32_t c0 = l >> 8, c1 = (r - 1) >> 8;
       c0 = c0 < 0 ? 0 : c0;
       c1 = c1 > 63 ? 63 : c1;
-      const int32_t o = y * W;
       for (int32_t c = c0; c <= c1; c++) {
         const int32_t lo = c << 8, hi = lo + 256;
         const int32_t cov = (r < hi ? r : hi) - (l > lo ? l : lo);
-        if (cov <= 0) continue;
         // thirds of a LED to the nearer edge
         const int32_t e = lo + 128 - lx < rx - lo - 128 ? lo + 128 - lx : rx - lo - 128;
         int32_t d = ((e * 3) >> 8) + 2;
         d = d < 0 ? 0 : d > 255 ? 255 : d;
-        const int32_t v = F[o + c] + ((cov * CU[d] * rb) >> 16);
-        F[o + c] = (uint16_t)(v > FMAX ? FMAX : v);
+        F[o + c] = (uint16_t)(F[o + c] + ((cov * CU[d] * RB[c]) >> 16));
       }
     }
+    if (rbs) {
+      for (int32_t c = 0; c < W; c++) RB[c] = 256;
+      rbs = 0;
+    }
+    wn = 0;
   }
   // beads dry up, or are taken up by water running over them
   for (int32_t i = 0; i < nb;) {
@@ -635,6 +669,7 @@ void update(float dt, const InputFrame& input) {
   k3 = knob256(pumpK, -256, 256);
   k4 = knob256(clarityK, -256, 256);
   if (!init) {
+    for (int32_t c = 0; c < W; c++) RB[c] = 256;
     rs = rnd32() | 1u;
     rs = rs ^ (rnd32() & 0xffff0000u);
     if (rs == 0) rs = 1;
