@@ -12,7 +12,7 @@
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the step's ease
 // and the grass, and takes 48 KB from the heap in one piece: the grass and the
-// frame. A tick walks 84 players along their paths. A new set lays each
+// frame. A tick walks 96 players along their paths. A new set lays each
 // section's shape, turns it, fits it and pairs the players with the spots, a
 // few thousand operations once every ten seconds or so. A frame copies the
 // grass and stamps a shadow, a jacket, a plume and, in a hold, a bell for each
@@ -41,7 +41,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t PRE = 720;     // ticks marched before the panel opens: twelve seconds
-constexpr int32_t NM = 84;       // players
+constexpr int32_t NM = 96;       // players
 constexpr int32_t BEAT = 30;     // ticks a count: 120 a minute
 constexpr int32_t STEP = 640;    // the longest step a move asks for, Q8 LEDs
 constexpr int32_t ML = 6, MH = 32;  // counts a move takes, at least and at most
@@ -650,7 +650,7 @@ void draw() {
   }
   memcpy(FB, BG, (size_t)N * 3);
   // shadows to the lower right
-  for (int32_t p = 0; p < NM; p++) splat(X[p] + 256, Y[p] + 320, 3, 0, 0, 0, 150, 0);
+  for (int32_t p = 0; p < NM; p++) splat(X[p] + 256, Y[p] + 320, 3, 0, 0, 0, 210, 0);
   // jackets
   for (int32_t p = 0; p < NM; p++) {
     const int32_t j = SC[p];

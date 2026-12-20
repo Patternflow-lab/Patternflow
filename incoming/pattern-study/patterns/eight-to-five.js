@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Eight to Five
 // Family:  drill
-// Idea:    A marching band of eighty-four walks from one formation to the next in time, every player taking the same number of equal steps to a spot of their own, so lines, wedges, rings and spirals slide, wheel and pass through one another and lock for a held chord with the horns up before the next move begins.
+// Idea:    A marching band of ninety-six walks from one formation to the next in time, every player taking the same number of equal steps to a spot of their own, so lines, wedges, rings and spirals slide, wheel and pass through one another and lock for a held chord with the horns up before the next move begins.
 // Author:  patternflow-lab
 // Date:    2026-12-20
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -31,14 +31,14 @@
 // move takes as many counts as the longest walk needs, between six and thirty-two, and every player
 // takes that many steps, long or short, so they all arrive on the same count. Then the band halts,
 // turns to the audience and holds for six to ten counts with the horns up: the brass flashes on the
-// first count and a glint runs across the bells while the chord lasts. A player is a jacket two LEDs
-// wide with a plume that bobs on every step and a bell held out in front, and a shadow falls to the
-// lower right. When Sections or Interval is turned the band moves at once to the new set.
+// first count and a glint runs across the bells while the chord lasts. A player is a jacket three
+// LEDs wide and two deep with a plume that bobs on every step and, in a hold, a bell held out in
+// front, and a shadow falls to the lower right. When Sections or Interval is turned the band moves at once to the new set.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const PRE = 720; // ticks marched before the panel opens: twelve seconds
-const NM = 84; // players
+const NM = 96; // players
 const BEAT = 30; // ticks a count: 120 a minute
 const STEP = 640; // the longest step a move asks for, Q8 LEDs
 const ML = 6, MH = 32; // counts a move takes, at least and at most
@@ -645,7 +645,7 @@ export function draw(display, params) {
   const F = s.FB;
   F.set(BG);
   // shadows to the lower right
-  for (let p = 0; p < NM; p++) splat(F, s.X[p] + 256, s.Y[p] + 320, 3, 0, 0, 0, 150, 0);
+  for (let p = 0; p < NM; p++) splat(F, s.X[p] + 256, s.Y[p] + 320, 3, 0, 0, 0, 210, 0);
   // jackets
   for (let p = 0; p < NM; p++) {
     const j = s.SC[p];
