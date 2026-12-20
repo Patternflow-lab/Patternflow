@@ -66,6 +66,9 @@ float syrupK = 0.0f, gradesK = 2.0f, shakeK = 0.0f, tiltK = 0.06f;  // where the
 static int16_t SIN[4096];
 static int16_t GT[256];
 static int32_t ZM[W];
+static uint8_t TC[384 * 3];  // the liquid's colour by how much light reaches it
+static int32_t RY[H];        // and less of it lower down
+static int32_t LX[W], LF[W]; // this frame's light on each column, for the liquid and for the flakes
 static bool tablesBuilt = false;
 
 static int32_t *PX = nullptr, *PY = nullptr, *PZ = nullptr;
@@ -74,7 +77,6 @@ static uint8_t *PA = nullptr, *PK = nullptr, *PS = nullptr;
 static uint8_t* ST = nullptr;  // the bed, column by column from the floor up
 static int32_t* G = nullptr;   // the powder grid
 static int32_t* G2 = nullptr;
-static uint8_t* BG = nullptr;  // the lit liquid
 static uint8_t* FB = nullptr;  // the frame
 
 static int32_t HT[W], PAC[W], FY[GW], CL[5 * 9], DN[8 * 16];
@@ -99,7 +101,7 @@ static void tables() {
   if (tablesBuilt) return;
   if (!PX) {
     const size_t pb = (size_t)NP * 4;
-    uint8_t* m = (uint8_t*)PFMem::alloc(pb * 7 + (size_t)NP * 3 + (size_t)W * BM + (size_t)NG * 8 + (size_t)N * 6);
+    uint8_t* m = (uint8_t*)PFMem::alloc(pb * 7 + (size_t)NP * 3 + (size_t)W * BM + (size_t)NG * 8 + (size_t)N * 3);
     if (!m) return;
     PX = (int32_t*)m;
     PY = PX + NP;
@@ -115,8 +117,7 @@ static void tables() {
     PK = PA + NP;
     PS = PK + NP;
     ST = PS + NP;
-    BG = ST + W * BM;
-    FB = BG + N * 3;
+    FB = ST + W * BM;
   }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
@@ -136,15 +137,12 @@ static void tables() {
     while ((r + 1) * (r + 1) * 4 + dx * dx <= 64 * 64) r++;
     ZM[x] = r << 12;
   }
-  // the liquid, lit from the upper left
-  for (int32_t y = 0; y < H; y++)
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t o = (y * W + x) * 3;
-      const int32_t l = 256 - ((x * 70) >> 6) - ((y * 70) >> 7);
-      BG[o] = (uint8_t)((12 * l) >> 8);
-      BG[o + 1] = (uint8_t)((52 * l) >> 8);
-      BG[o + 2] = (uint8_t)((58 * l) >> 8);
-    }
+  for (int32_t v = 0; v < 384; v++) {
+    TC[v * 3] = (uint8_t)((12 * v) >> 8);
+    TC[v * 3 + 1] = (uint8_t)((52 * v) >> 8);
+    TC[v * 3 + 2] = (uint8_t)((58 * v) >> 8);
+  }
+  for (int32_t y = 0; y < H; y++) RY[y] = 256 - ((y * 70) >> 7);
   tablesBuilt = true;
 }
 
@@ -616,9 +614,35 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memcpy(FB, BG, (size_t)N * 3);
+  // daylight from a window beside the jar: where it comes in wanders over minutes,
+  // on beats of 97, 151 and 211 seconds, and a cloud now and then dims it
   const uint32_t t = tk;
-  const int32_t la = ((sn((int32_t)(t * 3u)) * 20) >> 14) + ((sn((int32_t)(t * 7u + 900u)) * 9) >> 14) + 40;
+  const int32_t sx = (sn((int32_t)((t * 46123u) >> 16)) * 3 + sn((int32_t)((t * 29629u) >> 16)) * 2) / 5;
+  const int32_t li = 208 + ((sn((int32_t)((t * 21203u) >> 16)) * 48) >> 14);
+  const int32_t xc = 32 + ((sx * 34) >> 14), xk = 63 - xc;
+  const int32_t side = iabs(xc - 32) > 10 ? (iabs(xc - 32) - 10) * 16 : 0;
+  for (int32_t x = 0; x < W; x++) {
+    // the beam through the glass, and where the round jar brings it to a line
+    const int32_t q = (x - xc) * (x - xc);
+    int32_t l = 120 + (q < 324 ? 220 * (324 - q) / 324 : 0);
+    const int32_t e = iabs(x - xk);
+    if (e < 3) l += ((3 - e) * (side > 256 ? 256 : side) * 30) >> 8;
+    LX[x] = (l * li) >> 8;
+    // the flakes take the light too, less steeply
+    LF[x] = (LX[x] + 96) * 256 / 352;
+  }
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t ry = RY[y];
+    uint8_t* o = FB + y * W * 3;
+    for (int32_t x = 0; x < W; x++, o += 3) {
+      int32_t v = (LX[x] * ry) >> 8;
+      v = v > 383 ? 383 : v;
+      o[0] = TC[v * 3];
+      o[1] = TC[v * 3 + 1];
+      o[2] = TC[v * 3 + 2];
+    }
+  }
+  const int32_t la = 40 + ((sx * 40) >> 14);
   // the powder, a soft pearl haze
   const int32_t P0 = KC[6], P1 = KC[7], P2 = KC[8];
   for (int32_t y = 0; y < H; y++) {
@@ -639,7 +663,8 @@ void draw() {
       }
       v >>= 2;
       if (v <= 0) continue;
-      const int32_t a = v * 512 / (v + 512);  // up to 512, the even spread is 256 and reads 171
+      // up to 512, the even spread is 256 and reads 171; brighter in the beam
+      const int32_t a = ((v * 512 / (v + 512)) * LX[x]) >> 8;
       add(x, y, (P0 * a) >> 10, (P1 * a) >> 10, (P2 * a) >> 10);
     }
   }
@@ -650,7 +675,7 @@ void draw() {
       const int32_t c = ST[x * BM + l], k = (c & 7) - 1;
       const int32_t* kc = KC + k * 3;
       const int32_t g = GT[((c & 0xf8) - la) & 255];
-      const int32_t d = (k == 2 ? 120 : 96) + ((g * 120) >> 8);
+      const int32_t d = (((k == 2 ? 120 : 96) + ((g * 120) >> 8)) * LF[x]) >> 8;
       const int32_t o = ((H - 1 - l) * W + x) * 3;
       const int32_t r = ((kc[0] * d) >> 8) + (g >> 3), gg = ((kc[1] * d) >> 8) + (g >> 3),
                     b = ((kc[2] * d) >> 8) + (g >> 3);
@@ -666,11 +691,12 @@ void draw() {
     const int32_t* kc = KC + k * 3;
     const int32_t df = 128 + ((((PZ[i] >> 12) + 32) * 128) >> 6);
     const int32_t g = GT[(PA[i] - la) & 255];
-    const int32_t d = ((70 + ((g * 186) >> 8)) * df) >> 8;
-    const int32_t wh = (g * df) >> 9;
-    const int32_t r = ((kc[0] * d) >> 8) + wh, gg = ((kc[1] * d) >> 8) + wh, b = ((kc[2] * d) >> 8) + wh;
     const int32_t x = PX[i], y = PY[i];
     const int32_t ix = x >> 12, iy = y >> 12, fx = (x >> 8) & 15, fy = (y >> 8) & 15;
+    const int32_t lf = LF[ix];
+    const int32_t d = ((((70 + ((g * 186) >> 8)) * df) >> 8) * lf) >> 8;
+    const int32_t wh = (((g * df) >> 9) * lf) >> 8;
+    const int32_t r = ((kc[0] * d) >> 8) + wh, gg = ((kc[1] * d) >> 8) + wh, b = ((kc[2] * d) >> 8) + wh;
     if (k == 1 || k == 4) {
       // a disc that narrows to a line as it turns edge on
       const int32_t cc = iabs(cs(PA[i] << 4)) >> 6;

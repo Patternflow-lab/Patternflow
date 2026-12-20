@@ -66,16 +66,16 @@ for (let x = 0; x < W; x++) {
   while ((r + 1) * (r + 1) * 4 + dx * dx <= 64 * 64) r++;
   ZM[x] = r << 12;
 }
-// the liquid, lit from the upper left
-const BG = new Uint8Array(N * 3);
-for (let y = 0; y < H; y++)
-  for (let x = 0; x < W; x++) {
-    const o = (y * W + x) * 3;
-    const l = 256 - ((x * 70) >> 6) - ((y * 70) >> 7);
-    BG[o] = (12 * l) >> 8;
-    BG[o + 1] = (52 * l) >> 8;
-    BG[o + 2] = (58 * l) >> 8;
-  }
+// the liquid's colour by how much light reaches it, up to 383
+const TC = new Uint8Array(384 * 3);
+for (let v = 0; v < 384; v++) {
+  TC[v * 3] = (12 * v) >> 8;
+  TC[v * 3 + 1] = (52 * v) >> 8;
+  TC[v * 3 + 2] = (58 * v) >> 8;
+}
+// and less of it lower down
+const RY = new Int32Array(H);
+for (let y = 0; y < H; y++) RY[y] = 256 - ((y * 70) >> 7);
 
 function newState() {
   return {
@@ -98,6 +98,8 @@ function newState() {
     CL: new Int32Array(5 * 9),
     DN: new Int32Array(8 * 16),
     F: new Uint8Array(N * 3),
+    LX: new Int32Array(W),
+    LF: new Int32Array(W),
     rs: 1,
     tk: 0,
     acc: 0,
@@ -567,9 +569,36 @@ function add(F, x, y, r, g, b) {
 export function draw(display, params) {
   const s = params.st;
   const F = s.F;
-  F.set(BG);
+  // daylight from a window beside the jar: where it comes in wanders over minutes,
+  // on beats of 97, 151 and 211 seconds, and a cloud now and then dims it
   const t = s.tk;
-  const la = ((sn(t * 3) * 20) >> 14) + ((sn(t * 7 + 900) * 9) >> 14) + 40;
+  const sx = tdiv(sn(Math.imul(t, 46123) >>> 16) * 3 + sn(Math.imul(t, 29629) >>> 16) * 2, 5);
+  const li = 208 + ((sn(Math.imul(t, 21203) >>> 16) * 48) >> 14);
+  const xc = 32 + ((sx * 34) >> 14), xk = 63 - xc;
+  const side = iabs(xc - 32) > 10 ? (iabs(xc - 32) - 10) * 16 : 0;
+  const LX = s.LX, LF = s.LF;
+  for (let x = 0; x < W; x++) {
+    // the beam through the glass, and where the round jar brings it to a line
+    const q = (x - xc) * (x - xc);
+    let l = 120 + (q < 324 ? tdiv(220 * (324 - q), 324) : 0);
+    const e = iabs(x - xk);
+    if (e < 3) l += ((3 - e) * (side > 256 ? 256 : side) * 30) >> 8;
+    LX[x] = (l * li) >> 8;
+    // the flakes take the light too, less steeply
+    LF[x] = tdiv((LX[x] + 96) * 256, 352);
+  }
+  for (let y = 0; y < H; y++) {
+    const ry = RY[y];
+    for (let x = 0; x < W; x++) {
+      let v = (LX[x] * ry) >> 8;
+      v = v > 383 ? 383 : v;
+      const o = (y * W + x) * 3;
+      F[o] = TC[v * 3];
+      F[o + 1] = TC[v * 3 + 1];
+      F[o + 2] = TC[v * 3 + 2];
+    }
+  }
+  const la = 40 + ((sx * 40) >> 14);
   // the powder, a soft pearl haze
   const G = s.G, P = KC[2];
   for (let y = 0; y < H; y++) {
@@ -590,7 +619,8 @@ export function draw(display, params) {
       }
       v >>= 2;
       if (v <= 0) continue;
-      const a = tdiv(v * 512, v + 512); // up to 512, the even spread is 256 and reads 171
+      // up to 512, the even spread is 256 and reads 171; brighter in the beam
+      const a = (tdiv(v * 512, v + 512) * LX[x]) >> 8;
       add(F, x, y, (P[0] * a) >> 10, (P[1] * a) >> 10, (P[2] * a) >> 10);
     }
   }
@@ -601,7 +631,7 @@ export function draw(display, params) {
       const c = s.ST[x * BM + l], k = (c & 7) - 1;
       const kc = KC[k];
       const g = GT[((c & 0xf8) - la) & 255];
-      const d = (k === 2 ? 120 : 96) + ((g * 120) >> 8);
+      const d = (((k === 2 ? 120 : 96) + ((g * 120) >> 8)) * LF[x]) >> 8;
       const o = ((H - 1 - l) * W + x) * 3;
       const r = ((kc[0] * d) >> 8) + (g >> 3), gg = ((kc[1] * d) >> 8) + (g >> 3), b = ((kc[2] * d) >> 8) + (g >> 3);
       F[o] = r > 255 ? 255 : r;
@@ -615,11 +645,12 @@ export function draw(display, params) {
     const k = s.PK[i], kc = KC[k];
     const df = 128 + ((((s.PZ[i] >> 12) + 32) * 128) >> 6);
     const g = GT[(s.PA[i] - la) & 255];
-    const d = ((70 + ((g * 186) >> 8)) * df) >> 8;
-    const wh = (g * df) >> 9;
-    const r = ((kc[0] * d) >> 8) + wh, gg = ((kc[1] * d) >> 8) + wh, b = ((kc[2] * d) >> 8) + wh;
     const x = s.PX[i], y = s.PY[i];
     const ix = x >> 12, iy = y >> 12, fx = (x >> 8) & 15, fy = (y >> 8) & 15;
+    const lf = LF[ix];
+    const d = ((((70 + ((g * 186) >> 8)) * df) >> 8) * lf) >> 8;
+    const wh = (((g * df) >> 9) * lf) >> 8;
+    const r = ((kc[0] * d) >> 8) + wh, gg = ((kc[1] * d) >> 8) + wh, b = ((kc[2] * d) >> 8) + wh;
     if (k === 1 || k === 4) {
       // a disc that narrows to a line as it turns edge on
       const cc = iabs(cs(s.PA[i] << 4)) >> 6;
