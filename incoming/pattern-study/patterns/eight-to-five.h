@@ -301,36 +301,46 @@ static void shape(int32_t ty, int32_t n, int32_t d, int32_t hu, int32_t hv) {
     return;
   }
   if (ty == 5 || ty == 6) {
-    // an arc or a ring, with more inside it
+    // an arc or a ring, with more inside it. The rings close up, to six tenths of an
+    // interval, until everyone has a place on one; one may stand in the middle
     const int32_t r0 = imin(hu, hv);
-    int32_t R = (r0 * (200 + gi(56))) >> 8;
+    int32_t R0 = (r0 * (200 + gi(56))) >> 8;
     const int32_t span = ty == 5 ? 1500 + gi(1700) : 4096;
     const int32_t a0 = gi(4096);
-    int32_t i = 0, k = 0;
-    while (i < n) {
-      if (R < d) {
-        // what is left stands in a knot at the middle
-        const int32_t m = n - i;
-        const int32_t c = isqrt(m - 1) + 1;
-        for (int32_t j = 0; j < m; j++) {
-          LX[i + j] = (((2 * (j % c) - (c - 1)) * d) >> 1) >> 1;
-          LY[i + j] = (((2 * (j / c) - (c - 1)) * d) >> 1) >> 1;
-        }
-        return;
+    int32_t dd = d;
+    for (int32_t it = 0; it < 16; it++) {
+      int32_t tot = 1;
+      for (int32_t R = R0; R >= dd; R -= dd) {
+        const int32_t arc = R * span / 652;
+        tot += ty == 5 ? arc / dd + 1 : imax(1, arc / dd);
       }
+      if (tot >= n) break;
+      // and if they are still too many the outer ring grows, and the set spills out of its part of the field
+      if (it < 4) dd -= d / 10;
+      else R0 += dd;
+    }
+    int32_t i = 0, k = 0;
+    for (int32_t R = R0; i < n && R >= dd; R -= dd, k++) {
       const int32_t arc = R * span / 652;
-      const int32_t cap = ty == 5 ? arc / d + 1 : imax(1, arc / d);
+      const int32_t cap = ty == 5 ? arc / dd + 1 : imax(1, arc / dd);
       const int32_t m = imin(cap, n - i);
       for (int32_t j = 0; j < m; j++) {
         int32_t a;
         if (ty == 6) a = (a0 + k * 300 + j * 4096 / m) & 4095;
-        else a = (a0 + (2 * j - (m - 1)) * (d * 652 / R) / 2) & 4095;
+        else a = (a0 + (2 * j - (m - 1)) * (dd * 652 / R) / 2) & 4095;
         LX[i + j] = (R * COS(a)) >> 14;
         LY[i + j] = (R * SIN[a]) >> 14;
       }
       i += m;
-      R -= d;
-      k++;
+    }
+    // whoever is still without a place stands at the middle, half an interval apart
+    const int32_t m = n - i;
+    if (m > 0) {
+      const int32_t c = isqrt(m - 1) + 1;
+      for (int32_t j = 0; j < m; j++) {
+        LX[i + j] = ((2 * (j % c) - (c - 1)) * dd) >> 2;
+        LY[i + j] = ((2 * (j / c) - (c - 1)) * dd) >> 2;
+      }
     }
     return;
   }

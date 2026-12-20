@@ -294,36 +294,46 @@ function shape(s, ty, n, d, hu, hv) {
     return;
   }
   if (ty === 5 || ty === 6) {
-    // an arc or a ring, with more inside it
+    // an arc or a ring, with more inside it. The rings close up, to six tenths of an
+    // interval, until everyone has a place on one; one may stand in the middle
     const r0 = Math.min(hu, hv);
-    let R = (r0 * (200 + gi(g, 56))) >> 8;
+    let R0 = (r0 * (200 + gi(g, 56))) >> 8;
     const span = ty === 5 ? 1500 + gi(g, 1700) : 4096;
     const a0 = gi(g, 4096);
-    let i = 0, k = 0;
-    while (i < n) {
-      if (R < d) {
-        // what is left stands in a knot at the middle
-        const m = n - i;
-        const c = isqrt(m - 1) + 1;
-        for (let j = 0; j < m; j++) {
-          s.LX[i + j] = (((2 * (j % c) - (c - 1)) * d) >> 1) >> 1;
-          s.LY[i + j] = (((2 * tdiv(j, c) - (c - 1)) * d) >> 1) >> 1;
-        }
-        return;
+    let dd = d;
+    for (let it = 0; it < 16; it++) {
+      let tot = 1;
+      for (let R = R0; R >= dd; R -= dd) {
+        const arc = tdiv(R * span, 652);
+        tot += ty === 5 ? tdiv(arc, dd) + 1 : Math.max(1, tdiv(arc, dd));
       }
+      if (tot >= n) break;
+      // and if they are still too many the outer ring grows, and the set spills out of its part of the field
+      if (it < 4) dd -= tdiv(d, 10);
+      else R0 += dd;
+    }
+    let i = 0, k = 0;
+    for (let R = R0; i < n && R >= dd; R -= dd, k++) {
       const arc = tdiv(R * span, 652);
-      let cap = ty === 5 ? tdiv(arc, d) + 1 : Math.max(1, tdiv(arc, d));
+      const cap = ty === 5 ? tdiv(arc, dd) + 1 : Math.max(1, tdiv(arc, dd));
       const m = Math.min(cap, n - i);
       for (let j = 0; j < m; j++) {
         let a;
         if (ty === 6) a = (a0 + k * 300 + tdiv(j * 4096, m)) & 4095;
-        else a = (a0 + tdiv((2 * j - (m - 1)) * tdiv(d * 652, R), 2)) & 4095;
+        else a = (a0 + tdiv((2 * j - (m - 1)) * tdiv(dd * 652, R), 2)) & 4095;
         s.LX[i + j] = (R * COS(a)) >> 14;
         s.LY[i + j] = (R * SIN[a]) >> 14;
       }
       i += m;
-      R -= d;
-      k++;
+    }
+    // whoever is still without a place stands at the middle, half an interval apart
+    const m = n - i;
+    if (m > 0) {
+      const c = isqrt(m - 1) + 1;
+      for (let j = 0; j < m; j++) {
+        s.LX[i + j] = ((2 * (j % c) - (c - 1)) * dd) >> 2;
+        s.LY[i + j] = ((2 * tdiv(j, c) - (c - 1)) * dd) >> 2;
+      }
     }
     return;
   }
