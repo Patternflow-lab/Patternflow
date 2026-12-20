@@ -71,7 +71,9 @@ function newState() {
     cx: 0, cy: 0, // how far the cloud shadows have blown, Q8 LEDs
     wl: 0, il: 0, cr: 0, // water, ice and crack levels, 0 to 256
     wa0: 0, wa: 0, v1: 0, v2: 0, ws: 0, wsh: 0, wjump: 0, // the wind on the ice
-    great: 0, events: 0,
+    great: 0, events: 0, wmax: 300, // how high this flood comes
+    tx: 0, ty: 0, // how the wind tilts this flood's water, per LED across and down
+    storm: 70, // how much cloud the storm brings
     np: 0,
     PX: new Int32Array(NP), PY: new Int32Array(NP), // how far each panel has gone, Q8 LEDs
     PS: new Int32Array(NP), PO: new Int32Array(NP), PA: new Int32Array(NP), // speed, heading and area
@@ -83,6 +85,7 @@ function newState() {
     crk: new Uint8Array(N), // the dry clay's plates: tone, and 128 on a crack
     nz: new Uint8Array(N), // low ground and high ground
     lab: new Uint8Array(NC), // which panel each cell of ice went to
+    edg: new Uint8Array(NC), // 1 where the cell to its right went to another panel, 2 where the cell below did
     cov: new Uint8Array(N), // which panel covers each LED this frame
     F: new Uint8Array(N * 3),
     lat: new Int32Array(6 * 10), cl: new Int32Array(6), // the cloud lattice and one row of it
@@ -233,12 +236,19 @@ function breakIce(s) {
       s.lab[c] = b;
       s.PA[b]++;
     }
+  for (let c = 0; c < NC; c++) {
+    const cx = c & (CW - 1), cy = c >> 5, k = s.lab[c];
+    s.edg[c] = (s.lab[cy * CW + ((cx + 1) & (CW - 1))] !== k ? 1 : 0) | (s.lab[((cy + 1) & (CH - 1)) * CW + cx] !== k ? 2 : 0);
+  }
   // each stone joins the panel over it if the panel is big enough to shove it
   for (let i = 0; i < NST; i++) {
     const c = (s.SY[i] >> 9) * CW + (s.SX[i] >> 9);
     const k = s.lab[c];
     const m = (s.SR[i] >> 4) * (s.SR[i] >> 4);
-    s.SP[i] = s.great || s.PA[k] * 12 >= m ? k : 255;
+    // a stone on ground the flood did not reach stays where it is
+    const sx = s.SX[i] >> 8, sy = s.SY[i] >> 8;
+    const dry = s.nz[sy * W + sx] + (((sx - 32) * s.tx + (sy - 64) * s.ty) >> 5) + 8 >= s.wmax;
+    s.SP[i] = !dry && (s.great || s.PA[k] * 12 >= m) ? k : 255;
     s.BX[i] = s.SX[i];
     s.BY[i] = s.SY[i];
     s.QX[i] = s.SX[i];
@@ -286,12 +296,19 @@ function plough(s, i) {
 function startPhase(s, ph) {
   s.ph = ph;
   s.pt = 0;
-  if (ph === DRY) s.plen = 1200 + rndi(s, 1200);
+  if (ph === DRY) s.plen = 600 + rndi(s, 600);
   else if (ph === WET) {
     s.plen = 300;
     s.events++;
     // one flood in five freezes into great sheets, but not the one the panel opens on
     s.great = rndi(s, 5) === 0 && s.events > 4 ? 1 : 0;
+    // most floods cover the whole bed; some only the low ground, and the high ground stays dry
+    const fl = rndi(s, 256);
+    s.wmax = s.events < 5 || s.great || fl > 140 ? 340 : 150 + fl;
+    // the wind piles the water up at one end of the bed, a different end each flood
+    s.tx = rndi(s, 49) - 24;
+    s.ty = rndi(s, 49) - 24;
+    s.storm = 20 + rndi(s, 120);
   } else if (ph === FREEZE) s.plen = 180;
   else if (ph === BREAK) {
     s.plen = 90;
@@ -316,7 +333,7 @@ function tick(s) {
     s.cr = 0;
     if (s.pt >= s.plen) startPhase(s, WET);
   } else if (ph === WET) {
-    s.wl = tdiv(s.pt * 300, s.plen);
+    s.wl = tdiv(s.pt * s.wmax, s.plen);
     // firm clay goes soft and smooth under the water; soft mud keeps its shape
     const so = soft(s);
     const step = 3 + ((so * so * so) >> 19);
@@ -363,7 +380,7 @@ function tick(s) {
     if (s.pt < h) s.il = 256 - tdiv(s.pt * 256, h);
     else {
       s.il = 0;
-      s.wl = 300 - tdiv((s.pt - h) * 300, s.plen - h);
+      s.wl = s.wmax - tdiv((s.pt - h) * s.wmax, s.plen - h);
     }
     if (s.pt >= s.plen) {
       for (let i = 0; i < NST; i++) s.SP[i] = 255;
@@ -419,11 +436,11 @@ export function draw(display, params) {
   const gold = (sn(s.w2 >> 16) + 16384) >> 7; // 0 to 256
   const rose = (sn((s.w3 >> 16) + 1500) + 16384) >> 8; // 0 to 128
   const SR = 250 + ((5 * gold) >> 8);
-  const SG = 230 - ((40 * gold + 30 * rose) >> 8);
-  const SB = 205 - ((85 * gold - 10 * rose) >> 8);
+  const SG = 230 - ((70 * gold + 40 * rose) >> 8);
+  const SB = 205 - ((130 * gold - 10 * rose) >> 8);
   // storms darken the sky over the flood
-  let cc = 150 + ((50 * sn(s.w3 >> 16)) >> 14);
-  if (s.ph === WET || s.ph === FREEZE) cc -= 70;
+  let cc = 150 + ((80 * sn(s.w3 >> 16)) >> 14);
+  if (s.ph === WET || s.ph === FREEZE) cc -= s.storm;
   // the cloud lattice for this frame, 16 LEDs a cell
   const LAT = s.lat, CL = s.cl;
   const lx0 = s.cx >> 12, ly0 = s.cy >> 12;
@@ -443,10 +460,12 @@ export function draw(display, params) {
       const x = ((c & (CW - 1)) * 2 + s.IX[k]) & (W - 1);
       const y = ((c >> 5) * 2 + s.IY[k]) & (H - 1);
       const y2 = (y + 1) & (H - 1), x2 = (x + 1) & (W - 1);
+      // the LEDs along a broken edge carry 64 beside their panel
+      const e = s.edg[c];
       cov[y * W + x] = k;
-      cov[y * W + x2] = k;
-      cov[y2 * W + x] = k;
-      cov[y2 * W + x2] = k;
+      cov[y * W + x2] = e & 1 ? k | 64 : k;
+      cov[y2 * W + x] = e & 2 ? k | 64 : k;
+      cov[y2 * W + x2] = e ? k | 64 : k;
     }
   } else cov.fill(ice ? 0 : 255);
   const crack = s.ph === BREAK ? s.cr : s.ph >= DRIFT ? 256 : 0;
@@ -478,7 +497,7 @@ export function draw(display, params) {
       CL[c] = a + (((b - a) * fy) >> 8);
     }
     let fx = fxc, j = 0, va = CL[0], ve = CL[1] - va;
-    const row = y * W, dn = ((y + 1) & (H - 1)) * W;
+    const row = y * W, dn = ((y + 1) & (H - 1)) * W, tyl = ((y - 64) * s.ty) >> 5;
     for (let x = 0; x < W; x++) {
       const p = row + x;
       const cloud = va + ((ve * fx) >> 8);
@@ -502,7 +521,7 @@ export function draw(display, params) {
       // seen through water the plates blur together, and the grooves hold more water and go dark
       let tw = 216 + ((cv & 31) >> 2) + (hp < 0 ? hp * 4 : 0);
       tw = tw < 0 ? 0 : tw;
-      const lo = nz[p], wd = s.wl - lo;
+      const lo = nz[p] + ((((x - 32) * s.tx) >> 5) + tyl), wd = s.wl - lo;
       let r, g, b;
       if (wd > 32) {
         // water lies on the low ground first; it is dark mud with the sky in it, darker where it is deeper
@@ -522,21 +541,18 @@ export function draw(display, params) {
       }
       // ice: a pale skin over the water, thickest on the low ground, cracked into panels
       const k = cov[p];
-      if (ice && k !== 255 && 255 - lo < s.il + 40) {
-        const sp = PT[k] + (lo & 3) * 4;
+      if (ice && k !== 255 && wd > 0 && 255 - lo < s.il + 40) {
+        const sp = PT[k & 63] + (lo & 3) * 4;
         r += (18 + sp) >> 1;
         g += (28 + sp) >> 1;
         b += (40 + sp) >> 1;
-        if (crack > 0) {
-          // a broken edge catches the light; open water shows dark beside it
-          const kr = cov[row + ((x + 1) & (W - 1))], kd = cov[dn + x];
-          if ((kr !== k || kd !== k) && (nz[p] ^ 0x5a) < crack) {
-            r += (200 - r) >> 1;
-            g += (224 - g) >> 1;
-            b += (236 - b) >> 1;
-          }
+        // a broken edge catches the light; open water shows dark beside it
+        if (crack > 0 && k & 64 && (nz[p] ^ 0x5a) < crack) {
+          r += (200 - r) >> 1;
+          g += (224 - g) >> 1;
+          b += (236 - b) >> 1;
         }
-      } else if (ice && k === 255) {
+      } else if (ice && k === 255 && wd > 0) {
         r = (r * 150) >> 8;
         g = (g * 160) >> 8;
         b = (b * 176) >> 8;

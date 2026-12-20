@@ -74,6 +74,12 @@ static int32_t cx = 0, cy = 0;              // how far the cloud shadows have bl
 static int32_t wl = 0, il = 0, cr = 0;      // water, ice and crack levels, 0 to 256
 static int32_t wa0 = 0, wa = 0, v1 = 0, v2 = 0, ws = 0, wsh = 0, wjump = 0;  // the wind on the ice
 static int32_t great = 0, events = 0;
+static int32_t wmax = 300;          // how high this flood comes
+static int32_t tx = 0, ty = 0;      // how the wind tilts this flood's water, per LED across and down
+static int32_t storm = 70;          // how much cloud the storm brings
+static int32_t TXT[64];             // the tilt along a row
+static uint8_t SHD[256];            // cloud value to shade
+static int32_t shdCC = -9999;
 static int32_t np = 0;
 static int32_t PX[NP], PY[NP];              // how far each panel has gone, Q8 LEDs
 static int32_t PS[NP], PO[NP], PA[NP];      // speed, heading and area
@@ -84,6 +90,7 @@ static int32_t SX[NST], SY[NST], SR[NST], ST[NST];
 static int32_t QX[NST], QY[NST];            // where each stone last ploughed, Q8 before wrapping
 static int32_t BX[NST], BY[NST], SP[NST];
 static uint8_t LAB[NC];                     // which panel each cell of ice went to
+static uint8_t EDG[NC];                     // 1 where the cell to its right went to another panel, 2 where the cell below did
 static int32_t LAT[6 * 10], CL[6];          // the cloud lattice and one row of it
 static int32_t SDX[NSEED], SDY[NSEED];      // the clay's plate seeds
 static uint8_t L1[8 * 16], L2[16 * 32];     // the ground's two lattices
@@ -281,12 +288,19 @@ static void breakIce() {
       LAB[c] = (uint8_t)b;
       PA[b]++;
     }
+  for (int32_t c = 0; c < NC; c++) {
+    const int32_t ccx = c & (CW - 1), ccy = c >> 5, k = LAB[c];
+    EDG[c] = (uint8_t)((LAB[ccy * CW + ((ccx + 1) & (CW - 1))] != k ? 1 : 0) | (LAB[((ccy + 1) & (CH - 1)) * CW + ccx] != k ? 2 : 0));
+  }
   // each stone joins the panel over it if the panel is big enough to shove it
   for (int32_t i = 0; i < NST; i++) {
     const int32_t c = (SY[i] >> 9) * CW + (SX[i] >> 9);
     const int32_t k = LAB[c];
     const int32_t m = (SR[i] >> 4) * (SR[i] >> 4);
-    SP[i] = (great || PA[k] * 12 >= m) ? k : 255;
+    // a stone on ground the flood did not reach stays where it is
+    const int32_t sx = SX[i] >> 8, sy = SY[i] >> 8;
+    const bool dry = NZ[sy * W + sx] + (((sx - 32) * tx + (sy - 64) * ty) >> 5) + 8 >= wmax;
+    SP[i] = (!dry && (great || PA[k] * 12 >= m)) ? k : 255;
     BX[i] = SX[i];
     BY[i] = SY[i];
     QX[i] = SX[i];
@@ -342,12 +356,19 @@ static void startPhase(int32_t p) {
   ph = p;
   pt = 0;
   if (p == DRY)
-    plen = 1200 + rndi(1200);
+    plen = 600 + rndi(600);
   else if (p == WET) {
     plen = 300;
     events++;
     // one flood in five freezes into great sheets, but not the one the panel opens on
     great = (rndi(5) == 0 && events > 4) ? 1 : 0;
+    // most floods cover the whole bed; some only the low ground, and the high ground stays dry
+    const int32_t fl = rndi(256);
+    wmax = (events < 5 || great || fl > 140) ? 340 : 150 + fl;
+    // the wind piles the water up at one end of the bed, a different end each flood
+    tx = rndi(49) - 24;
+    ty = rndi(49) - 24;
+    storm = 20 + rndi(120);
   } else if (p == FREEZE)
     plen = 180;
   else if (p == BREAK) {
@@ -374,7 +395,7 @@ static void tick() {
     cr = 0;
     if (pt >= plen) startPhase(WET);
   } else if (ph == WET) {
-    wl = (pt * 300) / plen;
+    wl = (pt * wmax) / plen;
     // firm clay goes soft and smooth under the water; soft mud keeps its shape
     const int32_t so = soft();
     const int32_t step = 3 + ((so * so * so) >> 19);
@@ -422,7 +443,7 @@ static void tick() {
       il = 256 - (pt * 256) / h;
     else {
       il = 0;
-      wl = 300 - ((pt - h) * 300) / (plen - h);
+      wl = wmax - ((pt - h) * wmax) / (plen - h);
     }
     if (pt >= plen) {
       for (int32_t i = 0; i < NST; i++) SP[i] = 255;
@@ -509,11 +530,11 @@ void draw() {
   const int32_t gold = (sn(w2 >> 16) + 16384) >> 7;          // 0 to 256
   const int32_t rose = (sn((w3 >> 16) + 1500) + 16384) >> 8;  // 0 to 128
   const int32_t SRc = 250 + ((5 * gold) >> 8);
-  const int32_t SGc = 230 - ((40 * gold + 30 * rose) >> 8);
-  const int32_t SBc = 205 - ((85 * gold - 10 * rose) >> 8);
+  const int32_t SGc = 230 - ((70 * gold + 40 * rose) >> 8);
+  const int32_t SBc = 205 - ((130 * gold - 10 * rose) >> 8);
   // storms darken the sky over the flood
-  int32_t cc = 150 + ((50 * sn(w3 >> 16)) >> 14);
-  if (ph == WET || ph == FREEZE) cc -= 70;
+  int32_t cc = 150 + ((80 * sn(w3 >> 16)) >> 14);
+  if (ph == WET || ph == FREEZE) cc -= storm;
   // the cloud lattice for this frame, 16 LEDs a cell
   const int32_t lx0 = cx >> 12, ly0 = cy >> 12;
   for (int32_t r = 0; r < 10; r++)
@@ -544,10 +565,12 @@ void draw() {
         const int32_t x = ((c & (CW - 1)) * 2 + IX[k]) & (W - 1);
         const int32_t y = ((c >> 5) * 2 + IY[k]) & (H - 1);
         const int32_t y2 = (y + 1) & (H - 1), x2 = (x + 1) & (W - 1);
+        // the LEDs along a broken edge carry 64 beside their panel
+        const int32_t e = EDG[c];
         COV[y * W + x] = (uint8_t)k;
-        COV[y * W + x2] = (uint8_t)k;
-        COV[y2 * W + x] = (uint8_t)k;
-        COV[y2 * W + x2] = (uint8_t)k;
+        COV[y * W + x2] = (uint8_t)(e & 1 ? k | 64 : k);
+        COV[y2 * W + x] = (uint8_t)(e & 2 ? k | 64 : k);
+        COV[y2 * W + x2] = (uint8_t)(e ? k | 64 : k);
       }
     }
   } else if (covMode != (ice ? 0 : 1)) {
@@ -561,6 +584,15 @@ void draw() {
     shLY = LY;
     shAll = false;
     for (int32_t p = 0; p < N; p++) slopeAt(p);
+  }
+  for (int32_t x = 0; x < W; x++) TXT[x] = ((x - 32) * tx) >> 5;
+  // how far each cloud value dims the sun, built again when the cloud cover moves
+  if (cc != shdCC) {
+    shdCC = cc;
+    for (int32_t v = 0; v < 256; v++) {
+      const int32_t sd = v - cc;
+      SHD[v] = (uint8_t)(sd < 0 ? 0 : sd > 85 ? 85 : sd);
+    }
   }
   for (int32_t k = 0; k < NP; k++) PT[k] = ((int32_t)(ihash((uint32_t)(k * 977 + events)) >> 26) - 16) * 2 + (il >> 4);
   // the light on dry clay and on water for each brightness, built again when the sun's colour moves
@@ -592,25 +624,25 @@ void draw() {
       CL[c] = a + (((b - a) * fy) >> 8);
     }
     int32_t fx = fxc, j = 0, va = CL[0], ve = CL[1] - va;
-    const int32_t row = y * W, dn = ((y + 1) & (H - 1)) * W;
+    // the cloud along the row in 1/256ths, stepped rather than multiplied: the same values
+    int32_t cq = (va << 8) + ve * fx;
+    const int32_t row = y * W, tyl = ((y - 64) * ty) >> 5;
     for (int32_t x = 0; x < W; x++) {
       const int32_t p = row + x;
-      const int32_t cloud = va + ((ve * fx) >> 8);
+      const int32_t shade = SHD[cq >> 8];
       fx += 16;
+      cq += ve << 4;
       if (fx >= 256) {
         fx -= 256;
         j++;
         va = CL[j];
         ve = CL[j + 1] - va;
+        cq = (va << 8) + ve * fx;
       }
       // light: the sun on the slopes of the mud, dimmed under cloud
       const int32_t sh = SH8[p] * 2;
-      int32_t shade = cloud - cc;
-      shade = shade < 0 ? 0 : shade > 85 ? 85 : shade;
       const int32_t sun = ((256 + sh) * (256 - shade * 2)) >> 8;
-      // the clay: plates of slightly different tone, darker in the cracks and the grooves
-      const int32_t tone = TN[p];
-      const int32_t lo = NZ[p], wd = wl - lo;
+      const int32_t lo = NZ[p] + (TXT[x] + tyl), wd = wl - lo;
       int32_t r, g, b;
       if (wd > 32) {
         // water lies on the low ground first; it is dark mud with the sky in it, darker where it is deeper
@@ -619,6 +651,8 @@ void draw() {
         g = (tw * (LGW[sun] + WSG[shade])) >> 8;
         b = (tw * (LBW[sun] + WSB[shade])) >> 8;
       } else {
+        // the clay: plates of slightly different tone, darker in the cracks and the grooves
+        const int32_t tone = TN[p];
         r = (tone * LR[sun]) >> 8;
         g = (tone * LG[sun]) >> 8;
         b = (tone * LB[sun]) >> 8;
@@ -631,22 +665,19 @@ void draw() {
       }
       // ice: a pale skin over the water, thickest on the low ground, cracked into panels
       const int32_t k = COV[p];
-      if (ice && k != 255 && 255 - lo < il + 40) {
+      if (ice && k != 255 && wd > 0 && 255 - lo < il + 40) {
         // each panel lies at its own slight tilt, so each throws back its own share of the sky
-        const int32_t sp = PT[k] + (lo & 3) * 4;
+        const int32_t sp = PT[k & 63] + (lo & 3) * 4;
         r += (18 + sp) >> 1;
         g += (28 + sp) >> 1;
         b += (40 + sp) >> 1;
-        if (crack > 0) {
-          // a broken edge catches the light; open water shows dark beside it
-          const int32_t kr = COV[row + ((x + 1) & (W - 1))], kd = COV[dn + x];
-          if ((kr != k || kd != k) && (int32_t)(NZ[p] ^ 0x5a) < crack) {
-            r += (200 - r) >> 1;
-            g += (224 - g) >> 1;
-            b += (236 - b) >> 1;
-          }
+        // a broken edge catches the light; open water shows dark beside it
+        if (crack > 0 && (k & 64) && (int32_t)(NZ[p] ^ 0x5a) < crack) {
+          r += (200 - r) >> 1;
+          g += (224 - g) >> 1;
+          b += (236 - b) >> 1;
         }
-      } else if (ice && k == 255) {
+      } else if (ice && k == 255 && wd > 0) {
         r = (r * 150) >> 8;
         g = (g * 160) >> 8;
         b = (b * 176) >> 8;
