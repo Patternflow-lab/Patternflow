@@ -9,23 +9,25 @@
 // Round:   636
 // ===============================
 // @matrix 64x128
-// @knobs Falls=-1..1, Run=0..4, Spate=-1..1, Blush=-1..1
+// @knobs Falls=-1..1, Run=0..4, Spate=-1..1, Tint=-1..1
 //
 // Knob 1: Falls. How tall the falls are. At -1 the river comes down three low steps over long
 // pools and the fish hop each one at the first or second try, so the run streams up the panel.
 // At 0 the middle fall is twice the others and many leaps fall back. At 1 it is a tall white fall
 // over short pools: no leap clears it, the fish pile up beneath it, and only now and then a strong
 // one lands high in the sheet and swims the rest of the way up.
-// Knob 2: Run. How many fish are in the river: a few strays at 0, a steady run at 2, and at 4
+// Knob 2: Run. How many fish are in the river: none yet at 0, a steady run at 2, and at 4
 // the pools are crowded and somebody is always in the air.
 // Knob 3: Spate. How much water comes down. At -1 the river is low, each fall a strand or two over
 // the lowest notch of its lip with wet rock either side, and a fish that reaches the sheet swims up
 // it easily. At 1 it is in flood, each fall a curtain across the gorge with foam over half the pool,
 // and the water throws back most of the fish that reach it. The river also rises and drops by
 // itself after rain upstream, a few times an hour.
-// Knob 4: Blush. How far the fish are into their spawning colours. At -1 they are fresh from the
-// sea, steel blue backs and silver flanks that flash as they turn. At 0 the run is mixed. At 1
-// they are all deep red with olive heads, humped backs and hooked jaws.
+// Knob 4: Tint. How far into the autumn the run is. At -1 it is early: the river is clear jade
+// off the snow and the fish are fresh from the sea, steel blue backs and silver flanks that flash
+// as they turn. At 0 the run is mixed. At 1 it is late: the water is the colour of tea from the
+// leaves, the birches over the gorge have gone yellow and the fish are all deep red with olive
+// heads and humped backs.
 //
 // The panel looks up a gorge at a river coming down three falls, each pouring off a ledge into a
 // pool and out over the next ledge, with the forest and a strip of sky above the top pool. Each
@@ -44,7 +46,7 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const PRE = 360; // ticks run before the panel opens
-const NF = 44; // fish slots
+const NF = 48; // fish slots
 const NS = 160; // spray slots
 const SKY = 6; // rows of forest and sky over the top pool
 const L0 = 13; // the top fall's lip
@@ -110,6 +112,9 @@ const SW = [256, 240, 222, 204, 186, 168, 150, 132, 114, 98, 84, 70, 58, 48, 40,
 // the hump of a spawning male, added to the back, Q8 LEDs at full ripeness
 const HUMP = [0, 0, 0, 0, 0, 0, 0, 20, 50, 90, 130, 165, 190, 205, 210, 205,
   190, 168, 140, 110, 80, 52, 28, 10, 0, 0, 0, 0, 0, 0, 0, 0];
+
+// how many fish are in the river at each Run: none, sixteen at 2, forty-eight at 4
+const runSize = (k2) => (k2 <= 512 ? (k2 * 16) >> 9 : 16 + (((k2 - 512) * 32) >> 9));
 
 function newState() {
   return {
@@ -181,6 +186,11 @@ function newState() {
     scur: 0,
     F: new Uint8Array(N * 3),
     FM: new Uint8Array(N), // how much foam covers each LED this frame
+    HT: new Int32Array(32), // a fish's half thickness along it, under and over the middle line
+    HU: new Int32Array(32),
+    WO: new Int32Array(32), // and how far its tail has swung
+    SC: new Int32Array(12), // this frame's season colours
+    LIT: new Int32Array(257), // and its light
   };
 }
 
@@ -384,7 +394,7 @@ function spawn(s, f) {
   s.FY[f] = (H + 6) << 8;
   s.VX[f] = 0;
   s.VY[f] = -60 - rndi(s, 40);
-  s.FN[f] = 10 + rndi(s, 6);
+  s.FN[f] = 12 + rndi(s, 6);
   s.FD[f] = rndi(s, 2) ? 1 : -1;
   s.FP[f] = rndi(s, 4096);
   s.FA[f] = 3072;
@@ -599,7 +609,7 @@ function tick(s) {
     if (--s.SL[i] <= 0 || s.SY[i] >= H << 8) s.SO[i] = 0;
   }
   // the run: keep it at its size, a fish at a time
-  const want = 3 + ((s.k2 * 37) >> 10);
+  const want = runSize(s.k2);
   if (s.spt > 0) s.spt--;
   if (s.nact < want && s.spt === 0) {
     for (let f = 0; f < NF; f++)
@@ -647,7 +657,7 @@ export function update(dt, input, params) {
     s.ptm = 1800 + rndi(s, 3600);
     s.ctm = 1200 + rndi(s, 3000);
     // a run already in the river: fish in every pool
-    const want = 3 + ((s.k2 * 37) >> 10);
+    const want = runSize(s.k2);
     for (let f = 0; f < want && f < NF; f++) {
       spawn(s, f);
       s.nact++;
@@ -678,6 +688,17 @@ function add(F, x, y, r, g, b) {
   F[o + 2] = B > 255 ? 255 : B;
 }
 
+// the season's colours, early, in the middle and late: the pool at its top and its bottom, the
+// falling water, the woods along the sky
+const SEA = [
+  [18, 92, 108, 4, 52, 84, 214, 240, 252, 14, 34, 28],
+  [22, 86, 84, 6, 54, 68, 222, 240, 246, 14, 34, 24],
+  [86, 70, 30, 46, 34, 12, 244, 236, 204, 96, 72, 16],
+];
+// 65536 over each reach of the boil under a fall
+const RC = new Int32Array(64);
+for (let r = 1; r < 64; r++) RC[r] = tdiv(65536, r);
+
 // the fish's colours at each ripeness: back, flank, belly, head; silver to red
 const CS = [
   [52, 78, 104], [176, 190, 200], [214, 220, 224], [70, 92, 112],
@@ -685,6 +706,46 @@ const CS = [
 const CR = [
   [96, 18, 20], [196, 34, 30], [170, 60, 48], [58, 86, 50],
 ];
+
+// how much of a fish in a pool shows: less the deeper it is, and fading out as it goes on
+// upstream from the top pool under the glassy water
+function poolVis(s, f) {
+  const l = s.FL[f];
+  let vis = 248 - ((s.FY[f] >> 8) - s.PT[l]) * 4;
+  vis = vis < 176 ? 176 : vis > 248 ? 248 : vis;
+  if (l === 0) {
+    const fade = s.FT[f] * 4;
+    if (fade < vis) vis = fade < 0 ? 0 : fade;
+  }
+  return vis;
+}
+
+// a fish's shadow on the bed of the pool, down and right of it: a soft ellipse
+function drawShadow(s, f, F) {
+  const len = s.FN[f];
+  const X = s.FX[f] + 384, Y = s.FY[f] + 640;
+  const L = len << 7, Hh = tdiv(len * 400, 11);
+  const kx = tdiv(1 << 24, L), ky = tdiv(1 << 24, Hh);
+  const ex = (L >> 8) + 1, ey = (Hh >> 8) + 1, cx = X >> 8, cy = Y >> 8;
+  const str = (poolVis(s, f) * 5) >> 3;
+  for (let y = cy - ey; y <= cy + ey; y++) {
+    if (y < 0 || y >= H || s.RK[y] !== 1) continue;
+    const uy = (((y << 8) + 128 - Y) * ky) >> 16;
+    const e0 = uy * uy;
+    if (e0 >= 65536) continue;
+    for (let x = cx - ex; x <= cx + ex; x++) {
+      if (x < 0 || x >= W) continue;
+      const ux = (((x << 8) + 128 - X) * kx) >> 16;
+      const e = ux * ux + e0;
+      if (e >= 65536) continue;
+      const p = y * W + x, o = p * 3;
+      const w = (((((65536 - e) >> 8) * str) >> 8) * (255 - s.FM[p])) >> 8;
+      F[o] -= (F[o] * w) >> 8;
+      F[o + 1] -= (F[o + 1] * w) >> 8;
+      F[o + 2] -= (F[o + 2] * w) >> 8;
+    }
+  }
+}
 
 function drawFish(s, f, F) {
   const st = s.FS[f], l = s.FL[f];
@@ -704,38 +765,23 @@ function drawFish(s, f, F) {
   const wag = st === 3 ? 260 : st === 2 ? 170 : 120;
   const fp = s.FP[f];
   // how much of the fish shows: all of it in the air or a sheet, less the deeper it is in a pool
-  let vis = 256;
-  let surf = 0;
-  if (st <= 1 || st === 5) {
-    surf = s.PT[l];
-    const d = (Y >> 8) - surf;
-    vis = 236 - d * 6;
-    vis = vis < 140 ? 140 : vis > 236 ? 236 : vis;
-    if (l === 0) {
-      // going on upstream: under the glassy water and away
-      const fade = s.FT[f] * 4;
-      if (fade < vis) vis = fade < 0 ? 0 : fade;
-    }
-  }
+  const vis = st <= 1 || st === 5 ? poolVis(s, f) : 256;
   const flash = st === 2 || st === 3 ? (sn(fp >> 1) > 9000 ? ((256 - rp) * 140) >> 8 : 0) : sn(fp >> 2) > 15500 ? ((256 - rp) * 90) >> 8 : 0;
-  const R = (len >> 1) + 2;
-  const x0 = (X >> 8) - R, x1 = (X >> 8) + R, y0 = (Y >> 8) - R, y1 = (Y >> 8) + R;
-  for (let y = y0; y <= y1; y++) {
-    if (y < 0 || y >= H) continue;
-    const dy = (y << 8) + 128 - Y;
-    for (let x = x0; x <= x1; x++) {
-      if (x < 0 || x >= W) continue;
-      const dx = (x << 8) + 128 - X;
-      const u = (dx * c + dy * sa) >> 14;
-      if (u <= -half || u >= half) continue;
-      let v = ((-dx * sa + dy * c) >> 14) * mir;
-      const iu = ((u + half) * inv) >> 16;
-      v -= (sn(fp - iu * 150) * wag * SW[iu]) >> 22;
-      let ht = tdiv(PRO[iu] * len, 11);
-      if (v < 0) ht += (HUMP[iu] * hump) >> 8;
+  // its thickness under and over the middle line, and the tail's swing, along its length
+  const HT = s.HT, HU = s.HU, WO = s.WO;
+  let mh = 0;
+  for (let i = 0; i < 32; i++) {
+    HT[i] = tdiv(PRO[i] * len, 11);
+    HU[i] = HT[i] + ((HUMP[i] * hump) >> 8);
+    if (HU[i] > mh) mh = HU[i];
+    WO[i] = (sn(fp - i * 150) * wag * SW[i]) >> 22;
+  }
+  // one LED of the fish, v across it and iu along it
+  const lay = (x, y, v, iu) => {
+      const ht = v < 0 ? HU[iu] : HT[iu];
       const av = iabs(v);
       const m = ht - av;
-      if (m <= -64) continue;
+      if (m <= -64) return;
       let cov = m >= 64 ? 256 : (m + 64) << 1;
       // the forked tail: a notch in the middle of the fin
       if (iu < 3 && av < 110) cov = tdiv(cov * av, 110);
@@ -762,10 +808,40 @@ function drawFish(s, f, F) {
       }
       let w = (cov * vis) >> 8;
       const o = (y * W + x) * 3;
-      if (st <= 1 || st === 5) w = (w * (255 - s.FM[y * W + x])) >> 8;
+      if (st <= 1 || st === 5) w = (w * (255 - (s.FM[y * W + x] >> 1))) >> 8;
       F[o] = F[o] + (((r > 255 ? 255 : r) - F[o]) * w >> 8);
       F[o + 1] = F[o + 1] + (((g > 255 ? 255 : g) - F[o + 1]) * w >> 8);
       F[o + 2] = F[o + 2] + (((b > 255 ? 255 : b) - F[o + 2]) * w >> 8);
+  };
+  if (st === 0) {
+    // cruising, it lies nearly level: a column at a time, and only the rows its body covers there
+    const fd = s.FD[f];
+    for (let x = (X >> 8) - (len >> 1) - 1; x <= (X >> 8) + (len >> 1) + 1; x++) {
+      if (x < 0 || x >= W) continue;
+      const dx = (x << 8) + 128 - X;
+      const u = dx * fd;
+      if (u <= -half || u >= half) continue;
+      const iu = ((u + half) * inv) >> 16;
+      const vc = ((dx * sa * fd) >> 14) + WO[iu];
+      const ya = ((Y - 128 + vc - HU[iu] - 64) >> 8) + 1, yb = (Y - 129 + vc + HT[iu] + 64) >> 8;
+      for (let y = ya; y <= yb; y++) if (y >= 0 && y < H) lay(x, y, (y << 8) + 128 - Y - vc, iu);
+    }
+    return;
+  }
+  // turned any way: the box it fits in, its length, its depth and the tail's swing
+  const Ru = half + 256, Rv = mh + wag + 64, ac = iabs(c), as = iabs(sa);
+  const ex = ((ac * Ru + as * Rv) >> 22) + 1, ey = ((as * Ru + ac * Rv) >> 22) + 1;
+  const x0 = (X >> 8) - ex, x1 = (X >> 8) + ex, y0 = (Y >> 8) - ey, y1 = (Y >> 8) + ey;
+  for (let y = y0; y <= y1; y++) {
+    if (y < 0 || y >= H) continue;
+    const dy = (y << 8) + 128 - Y;
+    for (let x = x0; x <= x1; x++) {
+      if (x < 0 || x >= W) continue;
+      const dx = (x << 8) + 128 - X;
+      const u = (dx * c + dy * sa) >> 14;
+      if (u <= -half || u >= half) continue;
+      const iu = ((u + half) * inv) >> 16;
+      lay(x, y, ((-dx * sa + dy * c) >> 14) * mir - WO[iu], iu);
     }
   }
 }
@@ -777,16 +853,55 @@ export function draw(display, params) {
   // sun through the trees: two slow ripples across and down, multiplied; a cloud dims it
   for (let x = 0; x < W; x++) s.CX[x] = 8192 + ((sn(x * 53 + (Math.imul(t, 7) >> 2)) + sn(x * 29 - (Math.imul(t, 11) >> 3) + 900)) >> 2);
   for (let y = 0; y < H; y++) s.CY[y] = 8192 + ((sn(y * 23 + (Math.imul(t, 5) >> 2)) + sn(y * 41 - (Math.imul(t, 13) >> 4) + 2100)) >> 2);
-  const cloud = s.cloud;
+  // the light for each product of the two ripples, a cloud taken off it
+  const cloud = s.cloud, LIT = s.LIT;
+  for (let q = 0; q <= 256; q++) {
+    const li = 150 + ((q * 5) >> 3);
+    LIT[q] = li - ((li * cloud) >> 9);
+  }
+  // the season
+  const SC = s.SC, k4 = s.k4;
+  for (let k = 0; k < 12; k++) SC[k] = k4 < 0 ? SEA[1][k] + tdiv((SEA[0][k] - SEA[1][k]) * -k4, 256) : SEA[1][k] + tdiv((SEA[2][k] - SEA[1][k]) * k4, 256);
+  const p0 = SC[0], p1 = SC[1], p2 = SC[2], p3 = SC[3], p4 = SC[4], p5 = SC[5];
+  const w0 = SC[6], w1 = SC[7], w2 = SC[8], t0r = SC[9], t0g = SC[10], t0b = SC[11];
+  const fl7 = s.flow >> 7;
   for (let y = 0; y < H; y++) {
     const rk = s.RK[y], ri = s.RI[y];
     const wl = s.WALL[y * 2], wr = s.WALL[y * 2 + 1];
     const cy = s.CY[y];
+    // what stays the same along the row
+    let u = 0, ru = 0, d = 0, depth = 1, fr = 0, pr = 0, pg = 0, pb = 0, rw = 0, rr = 0, n1r = 0, n2r = 0, thr = 0;
+    if (rk === 2) {
+      u = y - s.LP[ri];
+      ru = tdiv(u << 8, s.PB[ri] - s.LP[ri]);
+    } else if (rk === 1) {
+      d = y - s.PT[ri];
+      depth = s.PE[ri] - s.PT[ri];
+      fr = tdiv(d * 256, depth);
+      pr = p0 + (((p3 - p0) * fr) >> 8);
+      pg = p1 + (((p4 - p1) * fr) >> 8);
+      pb = p2 + (((p5 - p2) * fr) >> 8);
+      if (d < 2) {
+        pr += 26;
+        pg += 30;
+        pb += 30;
+      }
+      if (d === depth - 1) {
+        // the front lip, where the water bends over into the next fall
+        pr += 30;
+        pg += 40;
+        pb += 40;
+      }
+      rw = tdiv((depth - d) << 8, depth);
+      rr = ((((d << 3) - (t >> 1)) >> 3) & 63) << 6;
+      n1r = ((d * 3 + (t >> 1)) & 63) << 6;
+      n2r = ri > 0 ? ((((d << 4) - t) >> 4) & 63) << 6 : ((((d << 3) + (t >> 2)) >> 3) & 63) << 6;
+      thr = 165 - ((s.flow - 390) >> 4) + ((fr * 70) >> 8);
+    }
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 3, p = y * W + x;
-      // light on this LED, 160 to 300 of 256
-      let li = 150 + ((Math.imul(s.CX[x], cy) >> 20) * 5 >> 3);
-      li -= (li * cloud) >> 9;
+      // light on this LED
+      const li = LIT[Math.imul(s.CX[x], cy) >> 20];
       let r, g, b;
       FM[p] = 0;
       if (rk === 0) {
@@ -796,9 +911,9 @@ export function draw(display, params) {
           g = 176 + y * 4;
           b = 186;
         } else {
-          r = 14;
-          g = 34;
-          b = 24;
+          r = t0r;
+          g = t0g;
+          b = t0b;
         }
         r = (r * li) >> 8;
         g = (g * li) >> 8;
@@ -809,9 +924,7 @@ export function draw(display, params) {
         b = (s.ROCK[o + 2] * li) >> 8;
       } else if (rk === 2) {
         // a fall: the rock face behind, the falling water over it
-        const u = y - s.LP[ri];
-        const D = s.PB[ri] - s.LP[ri];
-        const t0 = s.TH[ri * W + x], tb = tdiv(s.FB[ri * W + x] * u, D);
+        const t0 = s.TH[ri * W + x], tb = (s.FB[ri * W + x] * ru) >> 8;
         const th = t0 > tb ? t0 : tb;
         // the face under the ledge is in its shadow at the top
         const sh = u < 3 ? 120 + u * 30 : 200;
@@ -834,9 +947,9 @@ export function draw(display, params) {
             }
           } else {
             const wv = 120 + ((sv * 135) >> 8);
-            wr2 = (wv * 222) >> 8;
-            wg = (wv * 240) >> 8;
-            wb = (wv * 246) >> 8;
+            wr2 = (wv * w0) >> 8;
+            wg = (wv * w1) >> 8;
+            wb = (wv * w2) >> 8;
           }
           wr2 = (wr2 * li) >> 8;
           wg = (wg * li) >> 8;
@@ -856,8 +969,7 @@ export function draw(display, params) {
         }
       } else {
         // a pool: green water, white where its fall lands, foam drifting down to the next lip
-        const l = ri, d = y - s.PT[l];
-        const depth = s.PE[l] - s.PT[l];
+        const l = ri;
         if (l < 3 && y >= s.LP[l] - s.RH[l * W + x]) {
           // the next ledge standing out of the water, its top lit
           const top = y === s.LP[l] - s.RH[l * W + x];
@@ -876,45 +988,35 @@ export function draw(display, params) {
           FM[p] = 255;
           continue;
         }
-        const fr = tdiv(d * 256, depth);
-        r = 22 - (fr >> 4);
-        g = 86 - (fr >> 3);
-        b = 84 - (fr >> 4);
-        if (d < 2) {
-          r += 26;
-          g += 30;
-          b += 30;
-        }
-        if (d === depth - 1) {
-          // the front lip, where the water bends over into the next fall
-          r += 30;
-          g += 40;
-          b += 40;
-        }
-        // small waves running down the pool, and the fall's light broken in them
-        const rip = s.SM[((x >> 1) & 63) | (((((d << 3) - (t >> 1)) >> 3) & 63) << 6)] - 128;
+        r = pr;
+        g = pg;
+        b = pb;
+        // small waves running down the pool, and the fall's light broken in them; the water is
+        // worked out for each pair of columns
+        const xe = x & ~1;
+        const rip = s.SM[((x >> 1) & 63) | rr] - 128;
         r += rip >> 4;
         g += rip >> 3;
         b += rip >> 3;
         let fm = 0;
         if (l > 0) {
-          const fb = s.FB[(l - 1) * W + x];
-          const rf = (tdiv(fb * (depth - d), depth) * (rip > 0 ? 96 + rip : 96)) >> 10;
+          const fb = s.FB[(l - 1) * W + xe];
+          const rf = (((fb * rw) >> 8) * (rip > 0 ? 96 + rip : 96)) >> 10;
           r += rf;
           g += rf;
           b += rf;
           // the boil: thick where the water lands, churning
-          const n1 = s.SM[(((x << 1) + (t >> 2)) & 63) | ((((d * 3) + (t >> 1)) & 63) << 6)];
-          const reach = 2 + (fb >> 5) + (s.flow >> 7);
-          if (d < reach) fm = tdiv(fb * (reach - d), reach);
-          fm = (fm * (120 + n1)) >> 8;
+          const reach = 2 + (fb >> 5) + fl7;
+          if (d < reach) {
+            const n1 = s.SM[(((xe << 1) + (t >> 2)) & 63) | n1r];
+            fm = (((fb * (reach - d) * RC[reach]) >> 16) * (120 + n1)) >> 8;
+          }
           // and rafts of it drifting down the pool
-          const n2 = s.SM[((x + l * 21) & 63) | (((((d << 4) - t) >> 4) & 63) << 6)];
-          const thr = 140 - ((s.flow - 390) >> 3) + ((fr * 70) >> 8);
+          const n2 = s.SM[((xe + l * 21) & 63) | n2r];
           if (n2 > thr) fm += (n2 - thr) * 4;
         } else {
           // the top pool: glassy, ripples running to the lip
-          const n2 = s.SM[((x + (t >> 4)) & 63) | ((((d << 3) + (t >> 2)) >> 3 & 63) << 6)];
+          const n2 = s.SM[((xe + (t >> 4)) & 63) | n2r];
           r += 30 + (n2 >> 3);
           g += 36 + (n2 >> 3);
           b += 36 + (n2 >> 3);
@@ -924,17 +1026,20 @@ export function draw(display, params) {
         r = (r * li) >> 8;
         g = (g * li) >> 8;
         b = (b * li) >> 8;
-        const fv = (230 * li) >> 8;
-        r += ((fv - r) * fm) >> 8;
-        g += ((((fv * 250) >> 8) - g) * fm) >> 8;
-        b += ((((fv * 248) >> 8) - b) * fm) >> 8;
+        if (fm) {
+          const fv = (230 * li) >> 8;
+          r += ((fv - r) * fm) >> 8;
+          g += ((((fv * 250) >> 8) - g) * fm) >> 8;
+          b += ((((fv * 248) >> 8) - b) * fm) >> 8;
+        }
       }
       F[o] = cl8(r);
       F[o + 1] = cl8(g);
       F[o + 2] = cl8(b);
     }
   }
-  // the fish under water first, then the ones in the air over everything
+  // the fish under water first, their shadows under them, then the ones in the air over everything
+  for (let f = 0; f < NF; f++) if (s.FO[f] && (s.FS[f] <= 1 || s.FS[f] === 5)) drawShadow(s, f, F);
   for (let f = 0; f < NF; f++) if (s.FO[f] && (s.FS[f] <= 1 || s.FS[f] === 5)) drawFish(s, f, F);
   for (let f = 0; f < NF; f++) if (s.FO[f] && s.FS[f] >= 2 && s.FS[f] <= 4) drawFish(s, f, F);
   // spray: two LEDs across, white
