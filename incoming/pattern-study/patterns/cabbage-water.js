@@ -43,13 +43,13 @@ const ME = 6; // most leads
 const NB = 192; // bubbles
 
 // the knobs' anchors at -1, 0 and 1
-const FLA = [36000, 1800, 60]; // ticks between turns of the battery, on average
+const FLA = [36000, 1800, 30]; // ticks between turns of the battery, on average
 const SRA = [120, 400, 1100]; // acid or alkali a lead makes a tick
 const BRA = [22, 60, 150]; // the chance of an oxygen bubble a tick, of 256; hydrogen twice
 const UPA = [40, 70, 120]; // how hard the bubbles drag the juice up, of 256
 const BGA = [70, 140, 255]; // the chance a bubble is a big one, of 256
 const BFA = [0, 3, 40]; // acid or alkali the buffer swallows in each cell a tick
-const DCA = [2048, 256, 160]; // and the share of it the juice takes back, one in so many
+const DCA = [2048, 512, 160]; // and the share of it the juice takes back, one in so many
 
 // red cabbage from pH 0 to 14
 const KEY = [

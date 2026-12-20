@@ -48,13 +48,13 @@ constexpr int32_t ME = 6;       // most leads
 constexpr int32_t NB = 192;     // bubbles
 
 // the knobs' anchors at -1, 0 and 1
-static const int32_t FLA[3] = {36000, 1800, 60};  // ticks between turns of the battery, on average
+static const int32_t FLA[3] = {36000, 1800, 30};  // ticks between turns of the battery, on average
 static const int32_t SRA[3] = {120, 400, 1100};   // acid or alkali a lead makes a tick
 static const int32_t BRA[3] = {22, 60, 150};      // the chance of an oxygen bubble a tick, of 256; hydrogen twice
 static const int32_t UPA[3] = {40, 70, 120};      // how hard the bubbles drag the juice up, of 256
 static const int32_t BGA[3] = {70, 140, 255};     // the chance a bubble is a big one, of 256
 static const int32_t BFA[3] = {0, 3, 40};         // acid or alkali the buffer swallows in each cell a tick
-static const int32_t DCA[3] = {2048, 256, 160};   // and the share of it the juice takes back, one in so many
+static const int32_t DCA[3] = {2048, 512, 160};   // and the share of it the juice takes back, one in so many
 
 // red cabbage from pH 0 to 14
 static const int32_t KEY[45] = {
