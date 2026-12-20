@@ -11,12 +11,13 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine and the stones'
-// colours, and takes 72 KB from the heap in one piece: the cliff as it is
-// drawn, the kind of rock at each LED, the scree and how fresh it is, and the
-// frame. The cliff is drawn again only when Strata or Jointing moves. A tick
-// moves at most 48 stones and 160 specks of dust, and every sixteenth tick
-// weathers the scree by one step. A frame copies the scree over the cliff and
-// stamps the stones, the scars and the dust on top.
+// colours, and takes 80 KB from the heap in one piece: the cliff as it is
+// drawn, the kind of rock at each LED, the scree and how fresh it is, where
+// snow lies, and the frame. The cliff is drawn again only when Strata,
+// Jointing or the snow moves. A tick moves at most 48 stones and 160 specks
+// of dust, and every sixteenth tick weathers the scree by one step. A frame
+// works out the cloud shadows on a grid four LEDs apart, copies the scree over
+// the cliff under them, and stamps the stones, the scars and the dust on top.
 // The first update() lays the old scree and runs 900 ticks before the panel
 // opens. No libm call runs after setup().
 

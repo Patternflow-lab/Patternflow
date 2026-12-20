@@ -19,10 +19,14 @@
 // red sandstone, grey shale, ochre and dark basalt, up to five at 4. The fan below is a mixture of
 // whatever the cliff is made of.
 // Knob 3: Bounce. How much a rock keeps when it hits. At -1 everything stops near the gully mouth
-// in a short steep cone; in the middle the big blocks reach the bottom of the panel; at 1 they
-// leap clear off it and only grit stays near the apex, so the sorting is at its starkest.
-// Knob 4: Thaw. How fast the frost lets go. At -1 a stone falls now and then; at 1 there is a
-// clatter in the gully all the time and the barrages come every quarter of a minute.
+// in a short, narrow, steep pile; in the middle the big blocks reach the bottom of the panel; at 1
+// they leap clear off it, the fan spreads across the whole width and only grit stays near the
+// apex, so the sorting is at its starkest.
+// Knob 4: Thaw. How far the spring has got. At -1 the slope is still under snow, white runs lie
+// along every ledge, and a stone falls now and then onto drifts that hide the old scree; at -0.5
+// the snow lies in patches; at 0.06, where the knob opens, a few runs are left on the ledges and in
+// the shade of the gully; at 1 the snow is gone, there is a clatter in the gully all the time and
+// the barrages come every quarter of a minute.
 //
 // The view is from the slope across the valley. A cliff of horizontal beds stands over the top
 // half of the panel, cut by a gully that opens into a bowl at the crest and narrows to a slot.
@@ -35,7 +39,8 @@
 // from side to side, and the fresh stones lay a bright lobe in that direction that weathers to the
 // grey of lichen over about a minute. A few stones come off the open face and drop straight down
 // to the scree along its foot. Now and then a ledge lets go and a barrage of a dozen stones comes
-// down the gully behind a cloud of dust, and more rarely one block the size of a car does.
+// down the gully behind a cloud of dust, and more rarely one block the size of a car does. Cloud
+// shadows cross the mountainside from the left at about a LED a second.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
