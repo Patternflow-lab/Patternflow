@@ -32,7 +32,7 @@ const R8 = 1024; // ball radius, Q8 LEDs: four
 const D8 = 2048; // two radii
 const XL = 9 * Q, XR = 55 * Q, YT = 14 * Q, YB = 114 * Q; // where a ball centre meets each cushion
 const PREMAX = 4800; // ticks the first update may run to reach the opening
-const MUS = 96, MUR = 11, EC = 196; // the cloth: sliding and rolling friction, Q12 a tick; the cushions' bounce, Q8
+const MUS = 96, MUR = 8, EC = 196; // the cloth: sliding and rolling friction, Q12 a tick; the cushions' bounce, Q8
 const LH = 26; // lamp height over the cloth, LEDs
 
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -294,11 +294,11 @@ function rack(s) {
   for (let k = 0; k < n; k++) {
     const b = ord[k];
     // balls 8.04 LEDs apart, rows 6.96 apart up the table
-    setBall(s, b, 32 * Q + pos[k][0] * 16466, 44 * Q - pos[k][1] * 28508);
+    setBall(s, b, 32 * Q + pos[k][0] * 16466, 58 * Q - pos[k][1] * 28508);
     s.ON[b] = 5;
     s.T[b] = 0;
   }
-  setBall(s, 0, (24 + rndi(s, 17)) * Q, 91 * Q);
+  setBall(s, 0, (24 + rndi(s, 17)) * Q, 100 * Q);
   s.ON[0] = 5;
   s.T[0] = 0;
   s.brk = 1;
@@ -310,7 +310,7 @@ function plan(s) {
   let best = -1, bx = 0, by = 0, bq = -1e9;
   if (s.brk) {
     // the break: at the head ball of the rack, a little off
-    let hx = 32 * Q, hy = 44 * Q;
+    let hx = 32 * Q, hy = 58 * Q;
     for (let i = 1; i < NB; i++) if (s.ON[i] === 1 && s.Y[i] > hy - Q) (hx = s.X[i]), (hy = s.Y[i]);
     bx = hx + (rndi(s, 1025) - 512) * 2;
     by = hy + 4 * Q;
@@ -364,7 +364,7 @@ function plan(s) {
   s.dx = tdiv(ndx * 4096, nl);
   s.dy = tdiv(ndy * 4096, nl);
   // how hard, and with what spin
-  if (s.brk) s.pow = at3([8200, 13000, 14800], s.k4);
+  if (s.brk) s.pow = at3([12000, 20000, 24000], s.k4);
   else {
     const base = at3([1400, 4600, 10500], s.k4);
     s.pow = base + tdiv(base * (rndi(s, 513) - 256), 900);
