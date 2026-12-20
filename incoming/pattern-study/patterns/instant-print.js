@@ -41,6 +41,7 @@ const NP = 6; // prints in play at once, at most
 const PW = 56, PH = 68; // a print, in LEDs: a square picture with a deep border under it
 const IX = 3, IY = 4, IS = 50; // the picture inside it
 const IA = IS * IS;
+const CB = PH - IY - IS, CA = PW * CB; // the deep border under the picture, where a caption goes
 const EJ = 72; // ticks the camera takes to push a print out
 const LD = 54; // ticks it takes to drop on the pile
 const LV = 64; // ticks to take one away
@@ -49,6 +50,8 @@ const OPA = [34, 62, 66]; // the opacifier's teal
 const RAW = [40, 34, 46]; // film the reagent never reached: no white pigment, so the negative shows
 const FRONT = [156, 90, 44]; // the reagent's edge where it stopped
 const FIN = 1500; // standard ticks to develop fully
+const T0 = EJ + LD + 180; // ticks after the shot before someone starts to write on it
+const INK = [40, 50, 118]; // ballpoint
 
 // the knobs' anchors at -1, 0 and 1
 const SHA = [5400, 1200, 300]; // ticks between shots
@@ -177,6 +180,9 @@ function newState() {
     US: new Uint8Array(NP * IA), // where the reagent stops short: low first
     BL: new Uint8Array(NP * IA), // where it pools: high first
     RB: new Int8Array(NP * IS), // the rollers' marks, by row
+    CP: new Uint8Array(NP * CA), // the caption: the pen's step at each LED of the border, 0 for none
+    CH: new Int32Array(NP), // whether it has one
+    WP: new Int32Array(NP), // how far the pen has got
     LT: new Uint8Array(NP * 768), // each print's levels, by channel
     LKY: new Int32Array(NP).fill(-1), // what they were last worked out for
   };
@@ -422,6 +428,40 @@ function expose(s, k) {
     const ph = (j + (salt & 7)) % 9;
     s.RB[k * IS + j] = (ph === 0 ? 60 : ph === 1 ? -40 : 0) + (vn(j * 32, 6, salt + 3) >> 2);
   }
+  caption(s, k);
+}
+
+// a caption in ballpoint on the deep border, a few words of joined loops; each LED keeps the step
+// of the pen that reaches it, so the words write themselves out
+function caption(s, k) {
+  const C = s.CP, b0 = k * CA;
+  for (let n = 0; n < CA; n++) C[b0 + n] = 0;
+  s.WP[k] = 0;
+  s.CH[k] = 0;
+  if (rndi(s, 5) >= 3) return;
+  s.CH[k] = 1;
+  const nw = 1 + rndi(s, 3), base = 9 + rndi(s, 2);
+  let x = (5 + rndi(s, 8)) << 8, step = 1, py = base;
+  for (let w = 0; w < nw; w++) {
+    const nl = 2 + rndi(s, 4);
+    for (let l = 0; l < nl; l++) {
+      const h = 2 + rndi(s, 3) + (rndi(s, 4) === 0 ? 2 : 0), wd = 3 + rndi(s, 2), lp = rndi(s, 2);
+      if ((x >> 8) + wd + 4 >= PW) break;
+      for (let t = 0; t < 16; t++) {
+        const xq = x + wd * t * 16 - lp * ((SIN[(t * 256) & 4095] * 384) >> 14);
+        const y = base - ((h * SIN[t * 128]) >> 14), px = xq >> 8;
+        if (px >= 0 && px < PW) {
+          if (y >= 0 && y < CB && C[b0 + y * PW + px] === 0) C[b0 + y * PW + px] = step;
+          const my = (y + py) >> 1;
+          if ((y - py > 1 || py - y > 1) && my >= 0 && my < CB && C[b0 + my * PW + px] === 0) C[b0 + my * PW + px] = step;
+        }
+        py = y;
+        if (step < 255) step++;
+      }
+      x += wd << 8;
+    }
+    x += (3 + rndi(s, 3)) << 8;
+  }
 }
 
 function freeSlot(s) {
@@ -486,6 +526,7 @@ function putBack(s) {
   s.ST[k] = 4;
   s.AG[k] = 0;
   s.DV[k] = (FIN + 600) << 8;
+  s.WP[k] = 255;
   s.X0[k] = s.X1[k] + ((rndi(s, 33) - 16) << 8);
   s.Y0[k] = (H + 46) << 8;
   s.A0[k] = s.A1[k] + rndi(s, 161) - 80;
@@ -541,6 +582,7 @@ function tick(s) {
     if (st === 0) continue;
     s.AG[k]++;
     if (s.DV[k] < (FIN + 600) << 8) s.DV[k] += rate;
+    if (s.CH[k] && s.WP[k] < 255 && st <= 2 && s.AG[k] >= T0) s.WP[k]++;
     if ((st === 1 && s.AG[k] >= EJ + LD) || (st === 4 && s.AG[k] >= BK)) {
       s.ST[k] = 2;
       s.gen++;
@@ -607,10 +649,12 @@ export function update(dt, input, params) {
       s.ST[k] = 2;
       s.AG[k] = 0;
       s.DV[k] = dv < (FIN + 600) << 8 ? dv : (FIN + 600) << 8;
+      s.WP[k] = 255;
       s.PK[s.pn++] = k;
     }
-    const top = maxP - 1;
-    s.AG[top] = age < EJ + LD ? age : EJ + LD;
+    const top = maxP - 1, wp = age - T0;
+    s.AG[top] = age;
+    s.WP[top] = wp < 0 ? 0 : wp > 255 ? 255 : wp;
     if (age < EJ + LD) {
       // still on its way down from the camera
       s.ST[top] = 1;
@@ -686,7 +730,8 @@ function lay(s, lo, hi) {
     const lk = s.LK[k];
     const thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
     const rim = ss(s.DV[k] >> 8, 0, 400), vga = (vga0 * rim) >> 8, rbk = (rba * rim) >> 8, sat = 40 + ((ss(s.DV[k] >> 8, 100, 1100) * 216) >> 8);
-    const LT = s.LT, IM = s.IM, US = s.US, BL = s.BL, RB = s.RB;
+    const LT = s.LT, IM = s.IM, US = s.US, BL = s.BL, RB = s.RB, CP = s.CP;
+    const ch = s.CH[k], wp = s.WP[k], cb = k * CA;
     const lb = k * 768, ib = k * IA, sx = 256 * co, sy = -256 * si;
     for (let y = y0; y <= y1; y++) {
       const dyq = y * 256 + 128 - cyq, dx0 = x0 * 256 + 128 - cxq;
@@ -770,6 +815,14 @@ function lay(s, lo, hi) {
             r = fw[0];
             g = fw[1];
             b = fw[2];
+            if (j >= IS && ch) {
+              const c = CP[cb + (j - IS) * PW + lu];
+              if (c !== 0 && c <= wp) {
+                r = INK[0];
+                g = INK[1];
+                b = INK[2];
+              }
+            }
           }
           const w = cov === 256 ? rm : (cov * rm) >> 8;
           F[o] += (r * w) >> 8;

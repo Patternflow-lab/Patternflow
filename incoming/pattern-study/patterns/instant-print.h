@@ -42,11 +42,14 @@ constexpr int32_t NP = 6;        // prints in play at once, at most
 constexpr int32_t PW = 56, PH = 68;  // a print, in LEDs: a square picture with a deep border under it
 constexpr int32_t IX = 3, IY = 4, IS = 50;  // the picture inside it
 constexpr int32_t IA = IS * IS;
+constexpr int32_t CB = PH - IY - IS, CA = PW * CB;  // the deep border under the picture, where a caption goes
 constexpr int32_t EJ = 72;  // ticks the camera takes to push a print out
 constexpr int32_t LD = 54;  // ticks it takes to drop on the pile
 constexpr int32_t LV = 64;  // ticks to take one away
 constexpr int32_t BK = 78;  // ticks to put one back
 constexpr int32_t FIN = 1500;  // standard ticks to develop fully
+constexpr int32_t T0 = EJ + LD + 180;  // ticks after the shot before someone starts to write on it
+static const int32_t INK[3] = {40, 50, 118};  // ballpoint
 static const int32_t OPA[3] = {34, 62, 66};    // the opacifier's teal
 static const int32_t RAW[3] = {40, 34, 46};    // film the reagent never reached: no white pigment, so the negative shows
 static const int32_t FRONT[3] = {156, 90, 44}; // the reagent's edge where it stopped
@@ -92,6 +95,9 @@ static uint8_t* IM = nullptr;  // the pictures as the light left them
 static uint8_t* US = nullptr;  // where the reagent stops short: low first
 static uint8_t* BL = nullptr;  // where it pools: high first
 static int8_t RB[NP * IS];     // the rollers' marks, by row
+static uint8_t CP[NP * CA];    // the caption: the pen's step at each LED of the border, 0 for none
+static int32_t CH[NP];         // whether it has one
+static int32_t WP[NP];         // how far the pen has got
 
 static int32_t ST[NP];  // 0 free, 1 coming out of the camera, 2 lying, 3 going, 4 put back
 static int32_t AG[NP];  // ticks in this state
@@ -410,6 +416,8 @@ static void flower(int32_t k) {
       if (hsh(i, j, sl + 2) > 60) mixpx(k, i, j, 230, 180, 40, 220);
 }
 
+static void caption(int32_t k);
+
 // a picture and its faults, when the shutter fires
 static void expose(int32_t k) {
   const int32_t sk = rndi(4);
@@ -446,6 +454,44 @@ static void expose(int32_t k) {
   for (int32_t j = 0; j < IS; j++) {
     const int32_t ph = (j + (sl & 7)) % 9;
     RB[k * IS + j] = (int8_t)((ph == 0 ? 60 : ph == 1 ? -40 : 0) + (vn(j * 32, 6, sl + 3) >> 2));
+  }
+  caption(k);
+}
+
+// a caption in ballpoint on the deep border, a few words of joined loops; each LED keeps the step
+// of the pen that reaches it, so the words write themselves out
+static void caption(int32_t k) {
+  const int32_t b0 = k * CA;
+  for (int32_t n = 0; n < CA; n++) CP[b0 + n] = 0;
+  WP[k] = 0;
+  CH[k] = 0;
+  if (rndi(5) >= 3) return;
+  CH[k] = 1;
+  const int32_t nw = 1 + rndi(3);
+  const int32_t base = 9 + rndi(2);
+  int32_t x = (5 + rndi(8)) << 8, step = 1, py = base;
+  for (int32_t w = 0; w < nw; w++) {
+    const int32_t nl = 2 + rndi(4);
+    for (int32_t l = 0; l < nl; l++) {
+      int32_t h = 2 + rndi(3);
+      h += rndi(4) == 0 ? 2 : 0;
+      const int32_t wd = 3 + rndi(2);
+      const int32_t lp = rndi(2);
+      if ((x >> 8) + wd + 4 >= PW) break;
+      for (int32_t t = 0; t < 16; t++) {
+        const int32_t xq = x + wd * t * 16 - lp * ((SIN[(t * 256) & 4095] * 384) >> 14);
+        const int32_t y = base - ((h * SIN[t * 128]) >> 14), px = xq >> 8;
+        if (px >= 0 && px < PW) {
+          if (y >= 0 && y < CB && CP[b0 + y * PW + px] == 0) CP[b0 + y * PW + px] = (uint8_t)step;
+          const int32_t my = (y + py) >> 1;
+          if ((y - py > 1 || py - y > 1) && my >= 0 && my < CB && CP[b0 + my * PW + px] == 0) CP[b0 + my * PW + px] = (uint8_t)step;
+        }
+        py = y;
+        if (step < 255) step++;
+      }
+      x += wd << 8;
+    }
+    x += (3 + rndi(3)) << 8;
   }
 }
 
@@ -514,6 +560,7 @@ static void putBack() {
   ST[k] = 4;
   AG[k] = 0;
   DV[k] = (FIN + 600) << 8;
+  WP[k] = 255;
   X0[k] = X1[k] + ((rndi(33) - 16) << 8);
   Y0[k] = (H + 46) << 8;
   A0[k] = A1[k] + rndi(161) - 80;
@@ -570,6 +617,7 @@ static void tick() {
     if (st == 0) continue;
     AG[k]++;
     if (DV[k] < (FIN + 600) << 8) DV[k] += rate;
+    if (CH[k] && WP[k] < 255 && st <= 2 && AG[k] >= T0) WP[k]++;
     if ((st == 1 && AG[k] >= EJ + LD) || (st == 4 && AG[k] >= BK)) {
       ST[k] = 2;
       gen++;
@@ -638,10 +686,12 @@ void update(float dt, const InputFrame& input) {
       ST[k] = 2;
       AG[k] = 0;
       DV[k] = dv < (FIN + 600) << 8 ? dv : (FIN + 600) << 8;
+      WP[k] = 255;
       PK[pn++] = k;
     }
-    const int32_t top = maxP - 1;
-    AG[top] = age < EJ + LD ? age : EJ + LD;
+    const int32_t top = maxP - 1, wp = age - T0;
+    AG[top] = age;
+    WP[top] = wp < 0 ? 0 : wp > 255 ? 255 : wp;
     if (age < EJ + LD) {
       // still on its way down from the camera
       ST[top] = 1;
@@ -720,6 +770,7 @@ static void lay(int32_t lo, int32_t hi) {
     const int32_t thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
     const int32_t rim = ss(DV[k] >> 8, 0, 400), vga = (vga0 * rim) >> 8, rbk = (rba * rim) >> 8, sat = 40 + ((ss(DV[k] >> 8, 100, 1100) * 216) >> 8);
     const int32_t lb = k * 768, ib = k * IA, sx = 256 * co, sy = -256 * si;
+    const int32_t ch = CH[k], wp = WP[k], cb = k * CA;
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t dyq = y * 256 + 128 - cyq, dx0 = x0 * 256 + 128 - cxq;
       int32_t U = dx0 * co + dyq * si, V = dyq * co - dx0 * si;
@@ -802,6 +853,14 @@ static void lay(int32_t lo, int32_t hi) {
             r = fw[0];
             g = fw[1];
             b = fw[2];
+            if (j >= IS && ch) {
+              const int32_t c = CP[cb + (j - IS) * PW + lu];
+              if (c != 0 && c <= wp) {
+                r = INK[0];
+                g = INK[1];
+                b = INK[2];
+              }
+            }
           }
           const int32_t w = cov == 256 ? rm : (cov * rm) >> 8;
           FB[o] = (uint8_t)(FB[o] + ((r * w) >> 8));
