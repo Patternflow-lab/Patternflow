@@ -51,7 +51,7 @@ constexpr int32_t ZC = Z0 + (ZS >> 1);    // its middle
 constexpr int32_t ND = 24 * 40;  // drops at most
 constexpr int32_t HM = 85197;    // how far above and below the level the sheets reach, Q16 m: 1.3 m
 constexpr int32_t PS = 39322;    // the heights the colours run over, Q16 m: 0.6 m either way
-constexpr int32_t RDQ = 2621;    // a drop's radius, Q16 m: 4 cm
+constexpr int32_t RDQ = 2621;    // a drop's radius, Q16 m, when nineteen hang to a row: 4 cm
 constexpr int32_t VMX = 655;     // the fastest a winch moves, Q16 m a tick: 0.6 m/s
 constexpr int32_t TR = 300;      // ticks the score takes to move from one figure to the next
 
@@ -70,7 +70,7 @@ float reliefK = 0.0f, dropsK = 2.0f, planesK = 0.0f, bandK = 0.06f;  // where th
 static int16_t SIN[4096];
 static int16_t G[512];
 static uint8_t PAL[64 * 3];
-static int16_t KB[16 * 25], KS[16 * 25], KT[16 * 25];
+static int16_t KB[16 * 25], KS[16 * 25], KT[16 * 25], KG[16 * 49];
 static bool tablesBuilt = false;
 
 static uint16_t* BF = nullptr;  // the frame
@@ -168,7 +168,7 @@ static void tables() {
       for (int32_t c = 0; c < 3; c++) PAL[t * 3 + c] = (uint8_t)(A[k][c + 1] + (((A[k + 1][c + 1] - A[k][c + 1]) * f) >> 8));
     }
   }
-  // soft dots at four sub-LED places a side, 5x5: big, small and tiny
+  // soft dots at four sub-LED places a side, 5x5: big, small and tiny; and 7x7, large
   for (int32_t sy = 0; sy < 4; sy++)
     for (int32_t sx = 0; sx < 4; sx++)
       for (int32_t j = 0; j < 5; j++)
@@ -182,6 +182,15 @@ static void tables() {
           KS[o] = (int16_t)(a > 0 ? (a * a) >> 8 : 0);
           a = 256 - d2 * 256 / 225;
           KT[o] = (int16_t)(a > 0 ? (a * a) >> 8 : 0);
+        }
+  // and a large one, 7x7
+  for (int32_t sy = 0; sy < 4; sy++)
+    for (int32_t sx = 0; sx < 4; sx++)
+      for (int32_t j = 0; j < 7; j++)
+        for (int32_t i = 0; i < 7; i++) {
+          const int32_t dx = (i - 3) * 16 + 8 - (sx * 4 + 2), dy = (j - 3) * 16 + 8 - (sy * 4 + 2);
+          const int32_t a = 256 - (dx * dx + dy * dy) * 256 / 1731;
+          KG[(sy * 4 + sx) * 49 + j * 7 + i] = (int16_t)(a > 0 ? (a * a) >> 8 : 0);
         }
   tablesBuilt = true;
 }
@@ -469,18 +478,18 @@ static bool proj(int32_t x, int32_t y, int32_t z) {
   return true;
 }
 
-// a soft dot at (x, y), Q4, colour (r, g, b) at strength k of 256
-static void dot(const int16_t* K, int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, int32_t k) {
-  const int32_t bx = (x >> 4) - 2, by = (y >> 4) - 2;
-  const int32_t ko = (((y & 15) >> 2) * 4 + ((x & 15) >> 2)) * 25;
+// a soft dot at (x, y), Q4, colour (r, g, b) at strength k of 256, from a kernel w LEDs a side
+static void dot(const int16_t* K, int32_t w, int32_t x, int32_t y, int32_t r, int32_t g, int32_t b, int32_t k) {
+  const int32_t bx = (x >> 4) - (w >> 1), by = (y >> 4) - (w >> 1);
+  const int32_t ko = (((y & 15) >> 2) * 4 + ((x & 15) >> 2)) * w * w;
   const int32_t rk = (r * k) >> 8, gk = (g * k) >> 8, bk = (b * k) >> 8;
-  for (int32_t j = 0; j < 5; j++) {
+  for (int32_t j = 0; j < w; j++) {
     const int32_t yy = by + j;
     if (yy < 0 || yy >= H) continue;
-    for (int32_t i = 0; i < 5; i++) {
+    for (int32_t i = 0; i < w; i++) {
       const int32_t xx = bx + i;
       if (xx < 0 || xx >= W) continue;
-      const int32_t a = K[ko + j * 5 + i];
+      const int32_t a = K[ko + j * w + i];
       if (a == 0) continue;
       const int32_t o = (yy * W + xx) * 3;
       BF[o] += (rk * a) >> 8;
@@ -502,7 +511,8 @@ void draw() {
   const int32_t mid = sheetMid();
   const int32_t gap = sheetGap();
   const int32_t bd = at3(BDA, k4);
-  const int32_t rch = bd + RDQ;
+  const int32_t rd = dxs * RDQ / 819;  // the drops' radius goes with their spacing
+  const int32_t rch = bd + rd;
   // the drops
   for (int32_t j = nz - 1; j >= 0; j--)
     for (int32_t i = 0; i < nx; i++) {
@@ -535,7 +545,7 @@ void draw() {
         if (h < -HM || h > HM) continue;
         const int32_t e = iabs(yq - h);
         if (e >= rch) continue;
-        int32_t p = e <= bd ? 256 : 256 - (e - bd) * 256 / RDQ;
+        int32_t p = e <= bd ? 256 : 256 - (e - bd) * 256 / rd;
         p = (p * p) >> 8;
         if (p > lit) {
           lit = p;
@@ -554,8 +564,10 @@ void draw() {
           b += c;
         }
       }
-      const int16_t* K = zc < 21299 ? KB : zc < 26624 ? KS : KT;
-      dot(K, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
+      // the kernel by how big the drop looks: as far as a 4 cm drop would be to look the same
+      const int32_t ze = zc * RDQ / rd;
+      if (ze < 14746) dot(KG, 7, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
+      else dot(ze < 21299 ? KB : ze < 26624 ? KS : KT, 5, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
     }
   qok = 1;
   for (int32_t p = 0; p < N; p++) {

@@ -54,7 +54,7 @@ const ZC = Z0 + (ZS >> 1); // its middle
 const ND = 24 * 40; // drops at most
 const HM = 85197; // how far above and below the level the sheets reach, Q16 m: 1.3 m
 const PS = 39322; // the heights the colours run over, Q16 m: red at 0.6 m down to violet at 0.6 m up
-const RDQ = 2621; // a drop's radius, Q16 m: 4 cm
+const RDQ = 2621; // a drop's radius, Q16 m, when nineteen hang to a row: 4 cm; fewer drops are bigger
 const VMX = 655; // the fastest a winch moves, Q16 m a tick: 0.6 m/s
 const TR = 300; // ticks the score takes to move from one figure to the next
 
@@ -133,6 +133,16 @@ for (let sy = 0; sy < 4; sy++)
         KS[o] = a > 0 ? (a * a) >> 8 : 0;
         a = 256 - tdiv(d2 * 256, 225); // 0.94
         KT[o] = a > 0 ? (a * a) >> 8 : 0;
+      }
+// and a large one, 7x7
+const KG = new Int32Array(16 * 49);
+for (let sy = 0; sy < 4; sy++)
+  for (let sx = 0; sx < 4; sx++)
+    for (let j = 0; j < 7; j++)
+      for (let i = 0; i < 7; i++) {
+        const dx = (i - 3) * 16 + 8 - (sx * 4 + 2), dy = (j - 3) * 16 + 8 - (sy * 4 + 2);
+        const a = 256 - tdiv((dx * dx + dy * dy) * 256, 1731); // radius 2.6 LEDs
+        KG[(sy * 4 + sx) * 49 + j * 7 + i] = a > 0 ? (a * a) >> 8 : 0;
       }
 
 // the knobs' anchors at -1, 0 and 1
@@ -458,18 +468,18 @@ function proj(x, y, z) {
   return true;
 }
 
-// a soft dot at (x, y), Q4, colour (r, g, b) at strength k of 256
-function dot(B, K, x, y, r, g, b, k) {
-  const bx = (x >> 4) - 2, by = (y >> 4) - 2;
-  const ko = (((y & 15) >> 2) * 4 + ((x & 15) >> 2)) * 25;
+// a soft dot at (x, y), Q4, colour (r, g, b) at strength k of 256, from a kernel w LEDs a side
+function dot(B, K, w, x, y, r, g, b, k) {
+  const bx = (x >> 4) - (w >> 1), by = (y >> 4) - (w >> 1);
+  const ko = (((y & 15) >> 2) * 4 + ((x & 15) >> 2)) * w * w;
   const rk = (r * k) >> 8, gk = (g * k) >> 8, bk = (b * k) >> 8;
-  for (let j = 0; j < 5; j++) {
+  for (let j = 0; j < w; j++) {
     const yy = by + j;
     if (yy < 0 || yy >= H) continue;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < w; i++) {
       const xx = bx + i;
       if (xx < 0 || xx >= W) continue;
-      const a = K[ko + j * 5 + i];
+      const a = K[ko + j * w + i];
       if (a === 0) continue;
       const o = (yy * W + xx) * 3;
       B[o] += (rk * a) >> 8;
@@ -490,7 +500,8 @@ export function draw(display, params) {
   const mid = sheetMid(s);
   const gap = sheetGap(s);
   const bd = at3(BDA, s.k4);
-  const rch = bd + RDQ;
+  const rd = tdiv(s.dxs * RDQ, 819); // the drops' radius goes with their spacing
+  const rch = bd + rd;
   // the drops
   for (let j = s.nz - 1; j >= 0; j--)
     for (let i = 0; i < s.nx; i++) {
@@ -524,7 +535,7 @@ export function draw(display, params) {
         if (h < -HM || h > HM) continue;
         const e = iabs(yq - h);
         if (e >= rch) continue;
-        let p = e <= bd ? 256 : 256 - tdiv((e - bd) * 256, RDQ);
+        let p = e <= bd ? 256 : 256 - tdiv((e - bd) * 256, rd);
         p = (p * p) >> 8;
         if (p > lit) {
           lit = p;
@@ -543,8 +554,10 @@ export function draw(display, params) {
           b += c;
         }
       }
-      const K = zc < 21299 ? KB : zc < 26624 ? KS : KT;
-      dot(B, K, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
+      // the kernel by how big the drop looks: as far as a 4 cm drop would be to look the same
+      const ze = tdiv(zc * RDQ, rd);
+      if (ze < 14746) dot(B, KG, 7, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
+      else dot(B, ze < 21299 ? KB : ze < 26624 ? KS : KT, 5, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
     }
   s.qok = 1;
   for (let p = 0; p < N; p++) {
