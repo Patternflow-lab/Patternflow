@@ -11,10 +11,27 @@
 // @matrix 64x128
 // @knobs Syrup=-1..1, Grades=0..4, Shake=-1..1, Tilt=-1..1
 //
-// Knob 1: Syrup. How thick the liquid is.
-// Knob 2: Grades. How many sizes of glitter are in the jar.
-// Knob 3: Shake. How the jar is disturbed: swirled, shaken or turned over.
-// Knob 4: Tilt. How far the jar leans.
+// Knob 1: Syrup. How thick the liquid is. At -1 it is water: the glitter drops in a few seconds
+// and the jar is disturbed again about four seconds after the last flake lands. In the middle it
+// is syrup and the cloud hangs for half a minute. At 1 it is thick enough that the fine silver and
+// the powder hang for minutes and the jar stands fifteen seconds between disturbances.
+// Knob 2: Grades. How many sizes of glitter are in the jar. Gold alone at 0; fine silver joins at
+// 1 and pearl powder at 2; copper sequins at 3 and gold leaf at 4. Each turn to a new count fills
+// the jar again and disturbs it at once.
+// Knob 3: Shake. How the jar is disturbed. At -1 it is swirled, and the glitter spins down into a
+// cone with a heap in the middle of the floor. In the middle it is mostly shaken, the cloud
+// thrown up in lumps, with now and then a swirl or a turn. At 1 it is turned over, and the old
+// floor falls from the roof as one layered slab with a band of pearl left under the roof.
+// Knob 4: Tilt. How far the jar leans, up to about 35 degrees either way. The floor slopes to the
+// low wall and the falling flakes drift towards it.
+//
+// The panel is the jar seen from the side, lit by a window beside it. Five rows of air stand over
+// the syrup. Each size sinks at its own speed, gold first and the leaf last, so after each
+// disturbance the cloud clears from the top in layers and the floor builds up in bands sorted by
+// size. Where flakes crowd they fall together faster. A flake that lands on the steep side of a
+// heap rolls down it. The pearl powder is a field that drifts down as one body and spreads into
+// its neighbours. The beam from the window wanders across the jar on beats of 97, 151 and 211
+// seconds, and it catches each tumbling flake for a moment as a glint.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second

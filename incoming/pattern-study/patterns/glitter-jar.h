@@ -11,13 +11,15 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the glint of a
-// face against the lamp, the depth of the jar at each column and the lit
-// liquid, and takes about 120 KB from the heap in one piece: 1600 flake slots,
-// the bed, two copies of the 32 by 64 powder grid, the liquid and the frame. A
-// tick counts the flakes into 128 boxes, moves each free flake once, sinks the
-// powder grid column by column and lets the bed slump. A frame copies the
-// liquid, reads two grid columns for each LED for the haze, paints the bed and
-// lays at most nine LEDs for each flake. The first update() runs 150 ticks
+// face against the lamp, the depth of the jar at each column, the liquid's
+// colour by light and the powder's tone, and takes about 92 KB from the heap in
+// one piece: 1600 flake slots, the bed, two copies of the 32 by 64 powder grid
+// and the frame. A tick counts the flakes into 128 boxes, moves each free flake
+// once, sinks the powder grid as one body, spreads it into its neighbours every
+// 16th tick and lets the bed slump. A frame works out the window's light for
+// each column, lays the air and the liquid with the haze in one pass, reading
+// each grid column once a row, paints the bed and lays at most nine LEDs for
+// each flake. The first update() runs 150 ticks
 // before the panel opens. No libm call runs after setup().
 
 #pragma once
