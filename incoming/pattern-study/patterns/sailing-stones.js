@@ -180,7 +180,7 @@ function stones(s) {
     s.SX[i] = rndi(s, W << 8);
     s.SY[i] = rndi(s, H << 8);
     // most stones are small, a few are boulders
-    s.SR[i] = 320 + ((rndi(s, 440) * rndi(s, 256)) >> 8);
+    s.SR[i] = 400 + ((rndi(s, 440) * rndi(s, 256)) >> 8);
     s.ST[i] = rndi(s, 4);
     s.SP[i] = 255;
   }
@@ -642,8 +642,8 @@ function disc(F, cx, cy, R, tone, LX, LY, lit) {
         continue;
       }
       // a dome lit from the sun's side
-      let l = 120 + tdiv(tdiv((dx * LX + dy * LY) >> 6, R >> 4) * 7, 4);
-      l = l < 40 ? 40 : l > 320 ? 320 : l;
+      let l = 100 + tdiv(tdiv((dx * LX + dy * LY) >> 6, R >> 4) * 14, 4);
+      l = l < 24 ? 24 : l > 480 ? 480 : l;
       const c = STONE[tone];
       const v0 = (c[0] * l) >> 8, v1 = (c[1] * l) >> 8, v2 = (c[2] * l) >> 8;
       F[o] = v0 > 255 ? 255 : v0;

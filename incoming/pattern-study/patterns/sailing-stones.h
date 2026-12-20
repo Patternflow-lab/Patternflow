@@ -231,7 +231,7 @@ static void stones() {
     SY[i] = rndi(H << 8);
     // most stones are small, a few are boulders
     const int32_t a = rndi(440);
-    SR[i] = 320 + ((a * rndi(256)) >> 8);
+    SR[i] = 400 + ((a * rndi(256)) >> 8);
     ST[i] = rndi(4);
     SP[i] = 255;
   }
@@ -530,8 +530,8 @@ static void disc(int32_t ccx, int32_t ccy, int32_t R, int32_t tone, int32_t LX, 
         continue;
       }
       // a dome lit from the sun's side
-      int32_t l = 120 + ((((dx * LX + dy * LY) >> 6) / (R >> 4)) * 7) / 4;
-      l = l < 40 ? 40 : l > 320 ? 320 : l;
+      int32_t l = 100 + ((((dx * LX + dy * LY) >> 6) / (R >> 4)) * 14) / 4;
+      l = l < 24 ? 24 : l > 480 ? 480 : l;
       const int32_t* c = STONE[tone];
       const int32_t q0 = (c[0] * l) >> 8, q1 = (c[1] * l) >> 8, q2 = (c[2] * l) >> 8;
       F[o] = (uint8_t)(q0 > 255 ? 255 : q0);
