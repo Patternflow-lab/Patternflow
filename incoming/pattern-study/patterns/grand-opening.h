@@ -50,7 +50,7 @@ constexpr int32_t NA = 7;        // nodes along an arm, six segments
 constexpr int32_t NN = NB + 2 * NA;  // nodes a dancer
 constexpr int32_t SH = 14;       // the body node the arms are sewn to
 constexpr int32_t GY = 106;      // the first row of the lot
-constexpr int32_t CW = 128, CH = 48;  // the cloud tile
+constexpr int32_t CW = 128, CR = 64, CY0 = 36;  // the cloud tile, and the row of sky its first row is
 
 // where each dancer stands: across, and how far back, 0 near to 255 far; drawn far to near
 static const int32_t SLX[ND] = {32, 13, 51, 23, 43};
@@ -105,6 +105,9 @@ static int32_t NXT[ND];                   // ticks to the next time it cuts out
 static uint8_t SM[(H - GY) * W];          // the shadows on the lot
 
 static int32_t init = 0, acc = 0, nd = 0, sbx = -1;
+static int32_t CSP[CR];  // a row of clouds' pace, Q12 LED a tick
+static int32_t CA[CR];   // how far each row has drifted, Q12 LEDs
+static int32_t ROF[CR];  // and where it was last drawn
 static uint32_t tk = 0, rs = 1;
 static int32_t gw = 0, gt = 0, gn = 0;  // the wandering wind, where it is heading, and ticks until it turns
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
@@ -147,10 +150,10 @@ static inline uint32_t xs(uint32_t h) {
 static void tables() {
   if (tablesBuilt) return;
   if (!CLD) {
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)CW * CH * 2 + (size_t)N * 6);
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)CW * CR * 2 + (size_t)N * 6);
     if (!m) return;
     CLD = (uint16_t*)m;
-    FB = m + (size_t)CW * CH * 2;
+    FB = m + (size_t)CW * CR * 2;
     SB = FB + (size_t)N * 3;
   }
   // how far a point across a tube faces the eye, Q8
@@ -159,53 +162,48 @@ static void tables() {
   for (int32_t y = 0; y < H; y++) {
     int32_t r, g, b;
     if (y < GY) {
-      const int32_t t = y * 256 / GY;
-      r = 70 + ((((t * t) >> 8) * 130) >> 8);
-      g = 104 + ((t * 90) >> 8);
-      b = 170 + ((t * 30) >> 8);
+      const int32_t t = y * 256 / GY, u = (t * t) >> 8, v = (u * u) >> 8;
+      r = 12 + ((u * 40) >> 8) + ((v * 170) >> 8);
+      g = 16 + ((u * 40) >> 8) + ((v * 60) >> 8);
+      b = 50 + ((t * 50) >> 8) - ((v * 20) >> 8);
     } else {
       const int32_t t = y - GY;
-      r = 66 - t;
-      g = 64 - t;
-      b = 70 - t;
+      r = 40 - (t >> 1);
+      g = 38 - (t >> 1);
+      b = 44 - (t >> 1);
     }
     SKY[y * 3] = (uint8_t)r;
     SKY[y * 3 + 1] = (uint8_t)g;
     SKY[y * 3 + 2] = (uint8_t)b;
   }
-  // the clouds: each texel two rows of sky, built from round puffs on flat bottoms
-  memset(CLD, 0, (size_t)CW * CH * 2);
+  // the clouds at dusk: thin streaks low in the sky, lit from below, each row at its own pace
+  for (int32_t r = 0; r < CR; r++) CSP[r] = 22 + (CR - 1 - r) * 44 / (CR - 1);
+  memset(CLD, 0, (size_t)CW * CR * 2);
   {
     uint32_t h = 0x2545f491u;
-    for (int32_t c = 0; c < 7; c++) {
+    for (int32_t c = 0; c < 18; c++) {
       h = xs(h);
-      const int32_t cx = c * CW / 7 + (int32_t)((h >> 24) >> 4);
+      const int32_t cx = (int32_t)(h >> 25);
       h = xs(h);
-      const int32_t base = 10 + (int32_t)(((h >> 24) * 34) >> 8);
+      const int32_t hb = (int32_t)(h >> 24);
+      const int32_t cy = 56 - ((((hb * hb) >> 8) * 48) >> 8);  // most hang low
       h = xs(h);
-      const int32_t wd = 10 + (int32_t)((h >> 24) >> 4);
+      const int32_t hl = 8 + (int32_t)(((h >> 24) * 28) >> 8);  // half its length, texels
       h = xs(h);
-      const int32_t np = 3 + (int32_t)((h >> 24) >> 6);
-      for (int32_t p = 0; p < np; p++) {
-        h = xs(h);
-        const int32_t px = cx - wd + 2 * wd * (2 * p + 1) / (2 * np) + (int32_t)((h >> 24) >> 6) - 2;
-        h = xs(h);
-        const int32_t pr = 4 + (int32_t)(((h >> 24) * 5) >> 8) + (p == (np >> 1) ? 3 : 0);
-        const int32_t py = base - ((pr * 160) >> 8);
-        for (int32_t y = py - pr; y <= base; y++) {
-          if (y < 0 || y >= CH) continue;
-          for (int32_t x = px - pr - 1; x <= px + pr + 1; x++) {
-            const int32_t xx = ((x % CW) + CW) % CW;
-            const int32_t dx = x - px, dy = (y - py) * 2;
-            const int32_t d2 = dx * dx * 256 + dy * dy * 64, r2 = pr * pr * 256;
-            if (d2 >= r2) continue;
-            int32_t v = 256 - d2 * 256 / r2;
-            if (y > base - 2) v = v * (base - y + 1) / 3;
-            if (v > 255) v = 255;
-            const int32_t lit = 255 - (y - py + pr) * 150 / (base - py + pr + 1);
-            const int32_t o = y * CW + xx;
-            if (v > (int32_t)(CLD[o] & 255)) CLD[o] = (uint16_t)(v | (lit << 8));
-          }
+      const int32_t th = 180 + (int32_t)(((h >> 24) * 300) >> 8);  // half its depth, Q8 rows
+      for (int32_t dy = -4; dy <= 4; dy++) {
+        const int32_t y = cy + dy;
+        if (y < 0 || y >= CR) continue;
+        const int32_t e = dy * 65536 / th;
+        const int32_t v = 256 - ((e * e) >> 8);
+        if (v <= 0) continue;
+        const int32_t lit = dy < -1 ? 40 : dy > 1 ? 255 : 150 + dy * 60;
+        for (int32_t dx = -hl; dx <= hl; dx++) {
+          const int32_t ax = iabs(dx) * 256 / hl;
+          int32_t val = ax < 140 ? v : (v * ((256 - ax) * 256 / 116)) >> 8;
+          if (val > 255) val = 255;
+          const int32_t o = y * CW + ((cx + dx) & (CW - 1));
+          if (val > (int32_t)(CLD[o] & 255)) CLD[o] = (uint16_t)(val | (lit << 8));
         }
       }
     }
@@ -374,6 +372,7 @@ static void tick() {
       }
     }
   }
+  for (int32_t r = 0; r < CR; r++) CA[r] = (CA[r] + CSP[r]) & 0x7ffff;
   tk++;
 }
 
@@ -516,28 +515,30 @@ static void tube(int32_t o, int32_t n, int32_t ra, int32_t ci, bool band) {
   }
 }
 
-// the sky with its clouds, the trees and the lot, the clouds moved cx across
-static void skyInto(int32_t cx) {
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t r = SKY[y * 3], g = SKY[y * 3 + 1], b = SKY[y * 3 + 2];
-    const int32_t cr = (y >> 1) * CW;
-    uint8_t* q = SB + y * W * 3;
-    for (int32_t x = 0; x < W; x++, q += 3) {
-      if (y < GY && y >= TRE[x]) {
-        q[0] = 24;
-        q[1] = 44;
-        q[2] = 36;
-      } else if (y >= 2 * CH) {
-        q[0] = (uint8_t)r;
-        q[1] = (uint8_t)g;
-        q[2] = (uint8_t)b;
-      } else {
-        const int32_t t = CLD[cr + ((x + cx) & (CW - 1))], c = t & 255, l = t >> 8;
-        const int32_t wr = 150 + ((l * 105) >> 8), wg = 154 + ((l * 101) >> 8), wb = 172 + ((l * 83) >> 8);
-        q[0] = (uint8_t)(r + (((wr - r) * c) >> 8));
-        q[1] = (uint8_t)(g + (((wg - g) * c) >> 8));
-        q[2] = (uint8_t)(b + (((wb - b) * c) >> 8));
-      }
+// a row of the sky with its clouds, the trees and the lot, the clouds drifted off across
+static void skyRow(int32_t y, int32_t off) {
+  const int32_t r = SKY[y * 3], g = SKY[y * 3 + 1], b = SKY[y * 3 + 2];
+  const int32_t cr = y - CY0;
+  const bool cl = cr >= 0 && cr < CR;
+  // the streaks' undersides are warmer the lower they hang
+  const int32_t k = cl ? cr : 0;
+  const int32_t lr = 190 + ((k * 50) >> 6), lg = 80 + ((k * 60) >> 6), lv = 150 - ((k * 70) >> 6);
+  uint8_t* q = SB + y * W * 3;
+  for (int32_t x = 0; x < W; x++, q += 3) {
+    if (y < GY && y >= TRE[x]) {
+      q[0] = 8;
+      q[1] = 10;
+      q[2] = 12;
+    } else if (!cl) {
+      q[0] = (uint8_t)r;
+      q[1] = (uint8_t)g;
+      q[2] = (uint8_t)b;
+    } else {
+      const int32_t t = CLD[cr * CW + ((x + off) & (CW - 1))], c = t & 255, l = t >> 8;
+      const int32_t wr = 50 + (((lr - 50) * l) >> 8), wg = 40 + (((lg - 40) * l) >> 8), wb = 80 + (((lv - 80) * l) >> 8);
+      q[0] = (uint8_t)(r + (((wr - r) * c) >> 8));
+      q[1] = (uint8_t)(g + (((wg - g) * c) >> 8));
+      q[2] = (uint8_t)(b + (((wb - b) * c) >> 8));
     }
   }
 }
@@ -549,11 +550,19 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the sky with its clouds, the trees, the lot, drawn again only when the clouds have moved
-  const int32_t cx = (int32_t)((tk >> 5) & (CW - 1));
-  if (cx != sbx) {
-    sbx = cx;
-    skyInto(cx);
+  // the sky, the trees and the lot, each row of clouds drawn again only when it has drifted
+  if (sbx < 0) {
+    sbx = 0;
+    for (int32_t r = 0; r < CR; r++) ROF[r] = -1;
+    for (int32_t y = 0; y < H; y++)
+      if (y < CY0 || y >= CY0 + CR) skyRow(y, 0);
+  }
+  for (int32_t r = 0; r < CR; r++) {
+    const int32_t off = CA[r] >> 12;
+    if (off != ROF[r]) {
+      ROF[r] = off;
+      skyRow(CY0 + r, off);
+    }
   }
   memcpy(FB, SB, (size_t)N * 3);
   // the shadows, the sun high on the left

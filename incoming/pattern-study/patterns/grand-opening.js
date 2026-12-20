@@ -113,56 +113,53 @@ const SKY = new Int32Array(H * 3);
 for (let y = 0; y < H; y++) {
   let r, g, b;
   if (y < GY) {
-    const t = tdiv(y * 256, GY);
-    r = 70 + ((((t * t) >> 8) * 130) >> 8);
-    g = 104 + ((t * 90) >> 8);
-    b = 170 + ((t * 30) >> 8);
+    const t = tdiv(y * 256, GY), u = (t * t) >> 8, v = (u * u) >> 8;
+    r = 12 + ((u * 40) >> 8) + ((v * 170) >> 8);
+    g = 16 + ((u * 40) >> 8) + ((v * 60) >> 8);
+    b = 50 + ((t * 50) >> 8) - ((v * 20) >> 8);
   } else {
     const t = y - GY;
-    r = 66 - t;
-    g = 64 - t;
-    b = 70 - t;
+    r = 40 - (t >> 1);
+    g = 38 - (t >> 1);
+    b = 44 - (t >> 1);
   }
   SKY[y * 3] = r;
   SKY[y * 3 + 1] = g;
   SKY[y * 3 + 2] = b;
 }
 
-// the clouds: a tile 128 wide and 48 tall, each texel two rows of sky, built from round puffs on
-// flat bottoms; the low byte is how thick, the high how lit
-const CW = 128, CH = 48;
-const CLD = new Uint16Array(CW * CH);
+// the clouds at dusk: thin streaks low in the sky, lit from below by a sun already down. A tile 128
+// wide whose rows are the sky's rows from CY0 down, each drifting at its own pace, the high ones
+// faster; the low byte is how thick, the high how lit
+const CW = 128, CR = 64, CY0 = 36;
+const CLD = new Uint16Array(CW * CR);
+const CSP = new Int32Array(CR); // a row's pace, Q12 LED a tick
+for (let r = 0; r < CR; r++) CSP[r] = 22 + tdiv((CR - 1 - r) * 44, CR - 1);
 {
   let h = 0x2545f491;
-  for (let c = 0; c < 7; c++) {
+  for (let c = 0; c < 18; c++) {
     h = xs(h);
-    const cx = tdiv(c * CW, 7) + ((h >>> 24) >> 4);
+    const cx = h >>> 25;
     h = xs(h);
-    const base = 10 + (((h >>> 24) * 34) >> 8);
+    const hb = h >>> 24;
+    const cy = 56 - ((((hb * hb) >> 8) * 48) >> 8); // most hang low
     h = xs(h);
-    const wd = 10 + ((h >>> 24) >> 4);
+    const hl = 8 + (((h >>> 24) * 28) >> 8); // half its length, texels
     h = xs(h);
-    const np = 3 + ((h >>> 24) >> 6);
-    for (let p = 0; p < np; p++) {
-      h = xs(h);
-      const px = cx - wd + tdiv(2 * wd * (2 * p + 1), 2 * np) + ((h >>> 24) >> 6) - 2;
-      h = xs(h);
-      const pr = 4 + (((h >>> 24) * 5) >> 8) + (p === np >> 1 ? 3 : 0);
-      const py = base - ((pr * 160) >> 8);
-      for (let y = py - pr; y <= base; y++) {
-        if (y < 0 || y >= CH) continue;
-        for (let x = px - pr - 1; x <= px + pr + 1; x++) {
-          const xx = ((x % CW) + CW) % CW;
-          const dx = x - px, dy = (y - py) * 2;
-          const d2 = dx * dx * 256 + dy * dy * 64, r2 = pr * pr * 256;
-          if (d2 >= r2) continue;
-          let v = 256 - tdiv(d2 * 256, r2);
-          if (y > base - 2) v = tdiv(v * (base - y + 1), 3);
-          if (v > 255) v = 255;
-          const lit = 255 - tdiv((y - py + pr) * 150, base - py + pr + 1);
-          const o = y * CW + xx;
-          if (v > (CLD[o] & 255)) CLD[o] = v | (lit << 8);
-        }
+    const th = 180 + (((h >>> 24) * 300) >> 8); // half its depth, Q8 rows
+    for (let dy = -4; dy <= 4; dy++) {
+      const y = cy + dy;
+      if (y < 0 || y >= CR) continue;
+      const e = tdiv(dy * 65536, th);
+      const v = 256 - ((e * e) >> 8);
+      if (v <= 0) continue;
+      const lit = dy < -1 ? 40 : dy > 1 ? 255 : 150 + dy * 60;
+      for (let dx = -hl; dx <= hl; dx++) {
+        const ax = tdiv(iabs(dx) * 256, hl);
+        let val = ax < 140 ? v : (v * tdiv((256 - ax) * 256, 116)) >> 8;
+        if (val > 255) val = 255;
+        const o = y * CW + ((cx + dx) & (CW - 1));
+        if (val > (CLD[o] & 255)) CLD[o] = val | (lit << 8);
       }
     }
   }
@@ -194,6 +191,8 @@ function newState() {
     NXT: new Int32Array(ND), // ticks to the next time it cuts out
     SM: new Uint8Array((H - GY) * W), // the shadows on the lot
     SB: new Uint8Array(N * 3), // the sky as last drawn
+    CA: new Int32Array(CR), // how far each row of clouds has drifted, Q12 LEDs
+    ROF: new Int32Array(CR).fill(-1), // and where it was last drawn
     F: new Uint8Array(N * 3),
     rs: 1, tk: 0, acc: 0, nd: 0, init: 0, sbx: -1,
     gw: 0, gt: 0, gn: 0, // the wandering wind, where it is heading, and ticks until it turns
@@ -352,6 +351,7 @@ function tick(s) {
       }
     }
   }
+  for (let r = 0; r < CR; r++) s.CA[r] = (s.CA[r] + CSP[r]) & 0x7ffff;
   s.tk++;
 }
 
@@ -496,28 +496,29 @@ function tube(s, F, o, n, ra, ci, band) {
   }
 }
 
-// the sky with its clouds, the trees and the lot, the clouds moved cx across
-function skyInto(F, cx) {
-  for (let y = 0; y < H; y++) {
-    const r = SKY[y * 3], g = SKY[y * 3 + 1], b = SKY[y * 3 + 2];
-    const cr = (y >> 1) * CW;
-    for (let x = 0; x < W; x++) {
-      const q = (y * W + x) * 3;
-      if (y < GY && y >= TRE[x]) {
-        F[q] = 24;
-        F[q + 1] = 44;
-        F[q + 2] = 36;
-      } else if (y >= 2 * CH) {
-        F[q] = r;
-        F[q + 1] = g;
-        F[q + 2] = b;
-      } else {
-        const t = CLD[cr + ((x + cx) & (CW - 1))], c = t & 255, l = t >> 8;
-        const wr = 150 + ((l * 105) >> 8), wg = 154 + ((l * 101) >> 8), wb = 172 + ((l * 83) >> 8);
-        F[q] = r + (((wr - r) * c) >> 8);
-        F[q + 1] = g + (((wg - g) * c) >> 8);
-        F[q + 2] = b + (((wb - b) * c) >> 8);
-      }
+// a row of the sky with its clouds, the trees and the lot, the clouds drifted off across
+function skyRow(F, y, off) {
+  const r = SKY[y * 3], g = SKY[y * 3 + 1], b = SKY[y * 3 + 2];
+  const cr = y - CY0, cl = cr >= 0 && cr < CR;
+  // the streaks' undersides are warmer the lower they hang
+  const k = cl ? cr : 0;
+  const lr = 190 + ((k * 50) >> 6), lg = 80 + ((k * 60) >> 6), lv = 150 - ((k * 70) >> 6);
+  for (let x = 0; x < W; x++) {
+    const q = (y * W + x) * 3;
+    if (y < GY && y >= TRE[x]) {
+      F[q] = 8;
+      F[q + 1] = 10;
+      F[q + 2] = 12;
+    } else if (!cl) {
+      F[q] = r;
+      F[q + 1] = g;
+      F[q + 2] = b;
+    } else {
+      const t = CLD[cr * CW + ((x + off) & (CW - 1))], c = t & 255, l = t >> 8;
+      const wr = 50 + (((lr - 50) * l) >> 8), wg = 40 + (((lg - 40) * l) >> 8), wb = 80 + (((lv - 80) * l) >> 8);
+      F[q] = r + (((wr - r) * c) >> 8);
+      F[q + 1] = g + (((wg - g) * c) >> 8);
+      F[q + 2] = b + (((wb - b) * c) >> 8);
     }
   }
 }
@@ -525,11 +526,17 @@ function skyInto(F, cx) {
 export function draw(display, params) {
   const s = params.st;
   const F = s.F, SM = s.SM;
-  // the sky with its clouds, the trees, the lot, drawn again only when the clouds have moved
-  const cx = (s.tk >> 5) & (CW - 1);
-  if (cx !== s.sbx) {
-    s.sbx = cx;
-    skyInto(s.SB, cx);
+  // the sky, the trees and the lot, each row of clouds drawn again only when it has drifted
+  if (s.sbx < 0) {
+    s.sbx = 0;
+    for (let y = 0; y < H; y++) if (y < CY0 || y >= CY0 + CR) skyRow(s.SB, y, 0);
+  }
+  for (let r = 0; r < CR; r++) {
+    const off = s.CA[r] >> 12;
+    if (off !== s.ROF[r]) {
+      s.ROF[r] = off;
+      skyRow(s.SB, CY0 + r, off);
+    }
   }
   F.set(s.SB);
   // the shadows, the sun high on the left
