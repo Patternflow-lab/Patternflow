@@ -541,6 +541,7 @@ void draw() {
   const int32_t t = tk;
   const int32_t surf = k3 + 256;
   const int32_t bdist = 2048 + ((surf * 3072) >> 9);
+  const int32_t swa = 20 + ((surf * 44) >> 9);
   for (int32_t x = 0; x < W; x++) {
     const int32_t ys = YS[x], sw = S[x], wet = WET[x];
     // each wave's phase at this column
@@ -554,8 +555,12 @@ void draw() {
       if (yq < ys) {
         int32_t d = (ys - yq) >> 8;
         if (d > 47) d = 47;
-        const int32_t sw2 =
-            (sn((int32_t)(((uint32_t)(y * 190) - (uint32_t)t * 11u + (uint32_t)WOB[x]) & 4095u)) * 10) >> 14;
+        const int32_t a1 = sn((int32_t)(((uint32_t)(y * 150) - (uint32_t)t * 9u + (uint32_t)WOB[x]) & 4095u));
+        int32_t sw2 = (a1 * 8) >> 14;
+        if (a1 > 13926) {
+          const int32_t a2 = sn((int32_t)(((uint32_t)(y * 236 + x * 72) - (uint32_t)t * 15u) & 4095u));
+          sw2 += ((((a1 - 13926) * (16384 + (a2 >> 1))) >> 15) * swa) >> 10;
+        }
         r = SEA[d * 3] + sw2;
         g = SEA[d * 3 + 1] + sw2;
         b = SEA[d * 3 + 2] + sw2;

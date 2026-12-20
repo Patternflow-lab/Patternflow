@@ -553,6 +553,7 @@ export function draw(display, params) {
   const sl = 512 + ((sun * 1792) >> 9);
   const sdx = (sl * 205) >> 8, sdy = (sl * 154) >> 8;
   const t = s.tk;
+  const swa = 20 + (((s.k3 + 256) * 44) >> 9); // how bright a swell crest gets
   // waves still out at sea: where each one's breaker stands at each column
   for (let x = 0; x < W; x++) {
     const ys = s.YS[x], sw = s.S[x], wet = s.WET[x];
@@ -566,7 +567,11 @@ export function draw(display, params) {
         // the sea: colour by depth, swell lines running in
         let d = (ys - yq) >> 8;
         if (d > 47) d = 47;
-        const sw2 = (sn(y * 190 - t * 11 + WOB[x]) * 10) >> 14;
+        // swell lines running in, their crests catching the light where a second, slanting train
+        // lifts them, so each line breaks into lit and dull stretches
+        const a1 = sn(y * 150 - t * 9 + WOB[x]);
+        let sw2 = (a1 * 8) >> 14;
+        if (a1 > 13926) sw2 += ((((a1 - 13926) * (16384 + (sn(y * 236 + x * 72 - t * 15) >> 1))) >> 15) * swa) >> 10;
         r = SEA[d * 3] + sw2;
         g = SEA[d * 3 + 1] + sw2;
         b = SEA[d * 3 + 2] + sw2;
