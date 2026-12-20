@@ -293,12 +293,12 @@ static void cliff(int32_t ns, int32_t jsp, int32_t sn) {
         if (y == cr) lum += 50;
         if (y >= ba - 3) lum -= (4 - (ba - y)) * 14;
         lum = lum < 0 ? 0 : lum > 420 ? 420 : lum;
-        // snow left on the ledges and along the crest, and longer in the shade of the gully's bowl
+        // snow left in runs along the ledges and the crest, and in drifts in the shade of the gully's bowl
         bool snowy = false;
         if (sn > 0) {
-          const int32_t t = hsh(x, y, salt + 30) + 127;
-          if (rel == 0 || (rel == 1 && sn > 120) || y <= cr + 1) snowy = t < sn;
-          else if (hw > 0 && iabs(dg) < hw && y < 34) snowy = t < sn + 60;
+          if (y <= cr + 1) snowy = vn(x * 32, 7, salt + 34) + 127 < sn;
+          else if (rel == 0 || (rel == 1 && sn > 120)) snowy = vn(x * 32 + bi * 997, 7, salt + 30) + 127 < sn;
+          else if (hw > 0 && iabs(dg) < hw && y < 34) snowy = vn2(x, y, 2, salt + 33) + 127 < sn + 60;
         }
         if (snowy) {
           r = (226 * lum) >> 8;
