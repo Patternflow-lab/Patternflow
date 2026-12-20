@@ -46,8 +46,8 @@
 // and gathers up the beads.
 //
 // Everything is integer and runs at 30 ticks a second. Every tick the streams' paths are swept
-// down the pane from the spouts, each row keeping most of where it ran the tick before, so a
-// change at the top runs down the pane in a few seconds; the water that fills them arrives at a
+// down the pane from the spouts two rows at a time, each keeping most of where it ran the tick
+// before, so a change at the top runs down the pane in a few seconds; the water that fills them arrives at a
 // row as many ticks after it left its spout as the row is far down, so roll waves, stops and the
 // wet front fall at 30 rows a second. Light is scanned in from each lamp along every row and
 // column, and what a LED lets out of it the beam loses: sixteen times what the LED shows. Only a
@@ -59,6 +59,7 @@ const W = 64, H = 128, N = W * H;
 const TICK = 33333; // 30 ticks a second: the water falls a row a tick
 const PRE = 300; // ticks the pump has run before the panel opens: ten seconds
 const NS = 20; // streams in a row at most
+const HS = H >> 1; // rows the paths are swept in: every other row of LEDs
 const MS = 12; // spouts at most
 const NB = 120; // beads at most
 const NG = 10; // greasy spots on the glass
@@ -128,7 +129,7 @@ const TNR = [160, 35, 5], TNB = [110, 25, 3]; // what it drinks of the red and t
 const LR = [255, 0, 150], LG = [120, 190, 0], LB = [0, 230, 255];
 
 function newState() {
-  const RS = 2 * H * NS;
+  const RS = 2 * HS * NS;
   return {
     init: 0, acc: 0, tc: 0, rs: 1,
     k1: 0, k2: 512, k3: 0, k4: 15,
@@ -138,13 +139,13 @@ function newState() {
     SPF: new Int32Array(MS), SPT: new Int32Array(MS), // its share of the pump, Q8, and the share it moves to
     QN: new Int32Array(MS), // the flow it gives while the pump runs steady
     QH: new Int16Array(MS * H), // the flow it gave over the last 128 ticks
-    RN: new Int32Array(2 * H), // streams in each row of each sweep
+    RN: new Int32Array(2 * HS), // streams in each row of each sweep
     X: new Int16Array(RS), V: new Int16Array(RS), // a stream's middle, Q8 LED, and its slope, Q8 LED a row
     WD: new Int16Array(RS), // its width when the pump runs steady, Q8 LED
     K: new Int16Array(RS), // the spouts that feed it
     S: new Int16Array(RS), // its share of their flow, Q8
     Q: new Int16Array(RS), // its flow while the pump runs steady
-    QA: new Int16Array(RS), // the flow in it now
+    QA: new Int16Array(H * NS), // the flow in it now, on each row of LEDs
     WE: new Int16Array(RS), // and the width that flow holds, Q8 LED
     US: new Uint8Array(NS),
     FX: new Int16Array(N), // the glass's pull sideways
@@ -296,6 +297,28 @@ function join(s, b, n, y) {
   return n;
 }
 
+// the push sideways on a stream on row y: the glass, the draught, the film the stream left before, a
+// greasy spot pushing the water off it by how far the water lies over it, and the frame's gasket
+function push(s, x, w, y, dy) {
+  const cx = x >> 8;
+  const ci = y * W + (cx < 0 ? 0 : cx > 63 ? 63 : cx);
+  let f = s.FX[ci] + dy;
+  const ml = cx - 2 >= 0 ? s.M[ci - 2] : 0, mr = cx + 2 < W ? s.M[ci + 2] : 0;
+  f += (mr - ml) >> 2;
+  let sm = s.GM[y];
+  while (sm) {
+    const k = top(sm);
+    sm &= ~(1 << k);
+    const hc = s.GC[k * 12 + y - s.G0[k]], gx = s.GX[k];
+    const ov = x < gx ? x + (w >> 1) - (gx - hc) : gx + hc - (x - (w >> 1));
+    if (ov > 0) f += x < gx ? -(ov >> 4) : ov >> 4;
+  }
+  const el = x - (w >> 1), er = 16384 - x - (w >> 1);
+  if (el < 768) f += (768 - el) >> 5;
+  if (er < 768) f -= (768 - er) >> 5;
+  return f;
+}
+
 function tick(s) {
   s.tc++;
   // the pump: runs, stops, and starts again with a surge
@@ -356,11 +379,12 @@ function tick(s) {
     }
   }
   if (moved) spotRows(s);
-  // the paths, swept from the spouts down, each row keeping most of where it ran last tick
+  // the paths, swept from the spouts down two rows of LEDs at a time, each keeping most of where it ran
+  // last tick
   const A = s.cur, B = 1 - s.cur;
   s.cur = B;
   let n = 0;
-  const b0 = B * H * NS;
+  const b0 = B * HS * NS;
   for (let i = 0; i < s.nsp; i++) {
     s.X[b0 + n] = s.SPX[i];
     s.V[b0 + n] = s.SPV[i];
@@ -371,46 +395,33 @@ function tick(s) {
     s.S[b0 + n] = 256;
     n++;
   }
-  s.RN[B * H] = join(s, b0, n, 0);
+  s.RN[B * HS] = join(s, b0, n, 0);
   const dr = s.ln >> 8;
-  for (let y = 1; y < H; y++) {
-    const bp = (B * H + y - 1) * NS, bc = (B * H + y) * NS, bo = (A * H + y) * NS;
-    let pn = s.RN[B * H + y - 1];
-    const on = s.RN[A * H + y];
+  for (let sr = 1; sr < HS; sr++) {
+    const y = sr << 1;
+    const bp = (B * HS + sr - 1) * NS, bc = (B * HS + sr) * NS, bo = (A * HS + sr) * NS;
+    let pn = s.RN[B * HS + sr - 1];
+    const on = s.RN[A * HS + sr];
     s.US.fill(0);
-    const dy = dr + ((SIN[(y * 96 + (s.d2 >> 6)) & 4095] * 8) >> 14);
+    // the draught on the two rows of LEDs this row covers, and the ripples running up it
+    const dy1 = dr + ((SIN[((y - 1) * 96 + (s.d2 >> 6)) & 4095] * 8) >> 14);
+    const dy0 = dr + ((SIN[(y * 96 + (s.d2 >> 6)) & 4095] * 8) >> 14);
     for (let i = 0; i < pn; i++) {
       const a = bc + i;
       mv(s, a, bp + i);
       let x = s.X[a], v = s.V[a], w = s.WD[a];
-      const q = s.Q[a];
-      const cx = x >> 8;
-      const ci = y * W + (cx < 0 ? 0 : cx > 63 ? 63 : cx);
-      // the glass, the draught, and the film the stream left before
-      let f = s.FX[ci] + dy;
-      const ml = cx - 2 >= 0 ? s.M[ci - 2] : 0, mr = cx + 2 < W ? s.M[ci + 2] : 0;
-      f += (mr - ml) >> 2;
-      // a greasy spot pushes water off it, by how far the water lies over it
-      let sm = s.GM[y];
-      while (sm) {
-        const k = top(sm);
-        sm &= ~(1 << k);
-        const hc = s.GC[k * 12 + y - s.G0[k]], gx = s.GX[k];
-        const ov = x < gx ? x + (w >> 1) - (gx - hc) : gx + hc - (x - (w >> 1));
-        if (ov > 0) f += x < gx ? -(ov >> 4) : ov >> 4;
-      }
-      // and the frame's gasket
-      const el = x - (w >> 1), er = 16384 - x - (w >> 1);
-      if (el < 768) f += (768 - el) >> 5;
-      if (er < 768) f -= (768 - er) >> 5;
       // a heavy stream turns less: the push over its flow, the division done by the reciprocal table and
       // rounded toward nought both ways, so no stream leans either way of its own
-      const qe = q + 300, qt = top(qe), af = f < 0 ? (f < -8191 ? 8191 : -f) : f > 8191 ? 8191 : f;
-      const tv = (af * 300 * RC[(qe >> (qt - 7)) - 128]) >> (qt + 9);
-      v += f < 0 ? -tv : tv;
-      v -= v >> 3;
-      v = v > 320 ? 320 : v < -320 ? -320 : v;
-      x += v;
+      const qe = s.Q[a] + 300, qt = top(qe), rq = 300 * RC[(qe >> (qt - 7)) - 128], sh = qt + 9;
+      // down the two rows of LEDs, each pushing where the stream is on it
+      for (let h = 1; h >= 0; h--) {
+        const f = push(s, x, w, y - h, h ? dy1 : dy0);
+        const af = f < 0 ? (f < -8191 ? 8191 : -f) : f > 8191 ? 8191 : f, tv = (af * rq) >> sh;
+        v += f < 0 ? -tv : tv;
+        v -= v >> 3;
+        v = v > 320 ? 320 : v < -320 ? -320 : v;
+        x += v;
+      }
       // where this row ran last tick: the nearest stream from the same spouts, of about this width
       let best = -1, bd = 512;
       for (let j = 0; j < on; j++) {
@@ -429,9 +440,11 @@ function tick(s) {
         v += ((s.V[bo + best] - v) * HYS) >> 8;
       }
       // the width spreads or draws in toward what its flow holds, a little a row
-      let dw = (s.WE[a] - w) >> 3;
-      dw = dw > 72 ? 72 : dw < -72 ? -72 : dw;
-      w += dw;
+      for (let h = 0; h < 2; h++) {
+        let dw = (s.WE[a] - w) >> 3;
+        dw = dw > 72 ? 72 : dw < -72 ? -72 : dw;
+        w += dw;
+      }
       w = w < 160 ? 160 : w > 16384 ? 16384 : w;
       if (x - (w >> 1) < 0) {
         x = w >> 1;
@@ -475,7 +488,7 @@ function tick(s) {
         i++;
       }
     }
-    s.RN[B * H + y] = join(s, bc, pn, y);
+    s.RN[B * HS + sr] = join(s, bc, pn, y);
   }
   // the film the water leaves dries
   if ((s.tc & 1) === 0) for (let i = 0; i < N; i++) s.M[i] -= (s.M[i] >> 5) + (s.M[i] > 0 ? 1 : 0);
@@ -488,7 +501,8 @@ function tick(s) {
   F.fill(0);
   const pd = at3(PLA, s.k1);
   for (let y = 0; y < H; y++) {
-    const bc = (B * H + y) * NS, rn = s.RN[B * H + y];
+    // an odd row lies a step down the slope from the swept row above it
+    const bc = (B * HS + (y >> 1)) * NS, rn = s.RN[B * HS + (y >> 1)], qc = y * NS, odd = y & 1;
     const h0 = (s.tc - y) & (H - 1), h1 = (h0 + 1) & (H - 1);
     for (let i = 0; i < rn; i++) {
       const a = bc + i, k = s.K[a], sa = s.S[a];
@@ -499,10 +513,10 @@ function tick(s) {
         q0 += s.QH[j * H + h0];
         q1 += s.QH[j * H + h1];
       }
-      s.QA[a] = (q0 * sa) >> 8;
-      const qa = s.QA[a];
+      s.QA[qc + i] = (q0 * sa) >> 8;
+      const qa = s.QA[qc + i];
       if (qa < QMIN) continue;
-      const x = s.X[a], wd = s.WD[a];
+      const x = odd ? s.X[a] + s.V[a] : s.X[a], wd = s.WD[a];
       let fl = (x - (wd >> 1) + 128) >> 8, fr = (x + (wd >> 1) - 128) >> 8;
       fl = fl < 0 ? 0 : fl;
       fr = fr > 63 ? 63 : fr;
@@ -558,9 +572,9 @@ function tick(s) {
     if ((s.tc + i) % 7 === 0) s.BR[i] -= 2;
     if (s.BR[i] < 200) gone = 1;
     else if (s.tc - s.BT[i] > 20) {
-      const y = s.BY[i] >> 8, bc = (B * H + y) * NS, rn = s.RN[B * H + y];
+      const y = s.BY[i] >> 8, bc = (B * HS + (y >> 1)) * NS, rn = s.RN[B * HS + (y >> 1)], odd = y & 1;
       for (let j = 0; j < rn; j++)
-        if (iabs(s.X[bc + j] - s.BX[i]) < s.WD[bc + j] >> 1 && s.QA[bc + j] >= QMIN) {
+        if (iabs(s.X[bc + j] + (odd ? s.V[bc + j] : 0) - s.BX[i]) < s.WD[bc + j] >> 1 && s.QA[y * NS + j] >= QMIN) {
           gone = 1;
           break;
         }
@@ -641,8 +655,8 @@ export function draw(display, params) {
   const F = s.F;
   // the lamps' light: violet scanned up each column, amber along each row from the left, teal from the
   // right. What a LED lets out the beam loses, the water most and the glass's own haze a little, and a
-  // sixteenth of it is what the LED shows. The glass drinks the red and blue a little faster than the
-  // green, so a lamp's colour shifts with the distance it has come.
+  // sixteenth of it is what the LED shows. The glass drinks the red and the blue and lets the green
+  // through, so a lamp's colour shifts with the distance it has come.
   const sc = at3(SCA, s.k4);
   const AC = [at3(TNR, s.k4), 0, at3(TNB, s.k4)];
   const TT = s.TT;
@@ -650,9 +664,10 @@ export function draw(display, params) {
     TT[c * H] = 4096;
     for (let d = 1; d < H; d++) TT[c * H + d] = (TT[c * H + d - 1] * (4096 - AC[c])) >> 12;
   }
-  const iL = 26000 + ((SIN[(s.l1 >> 8) & 4095] * 6000) >> 14);
-  const iR = 26000 + ((SIN[(s.l2 >> 8) & 4095] * 6000) >> 14);
-  const iB = 26000 + ((SIN[(s.l3 >> 8) & 4095] * 6000) >> 14);
+  // each lamp breathes a third brighter and a third dimmer
+  const iL = 26000 + ((SIN[(s.l1 >> 8) & 4095] * 9000) >> 14);
+  const iR = 26000 + ((SIN[(s.l2 >> 8) & 4095] * 9000) >> 14);
+  const iB = 26000 + ((SIN[(s.l3 >> 8) & 4095] * 9000) >> 14);
   // each lamp's colour by how far it has come, Q8
   const KL = s.KL, KR = s.KR, KB = s.KB;
   for (let c = 0; c < 3; c++) {
@@ -664,6 +679,8 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) KB[c * H + y] = (A[2] * TT[t + H - 1 - y]) >> 12;
   }
   const IB = s.IB, FR = s.FR, EL = s.EL, EB = s.EB, M = s.M;
+  // the glass takes nothing more of the green, so the two greens stay as the lamps make them
+  const gl = LG[0], gr = LG[1];
   IB.fill(iB);
   for (let y = H - 1; y >= 0; y--) {
     const o = y * W, kr = KB[y], kb = KB[2 * H + y];
@@ -686,7 +703,7 @@ export function draw(display, params) {
       I -= er << 4;
       const el = EL[x], eb = EB[x];
       const r = (el * KL[x] + eb * kr) >> 8;
-      const g = (el * KL[W + x] + er * KR[W + x]) >> 8;
+      const g = (el * gl + er * gr) >> 8;
       const b = (er * KR[2 * W + x] + eb * kb) >> 8;
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
