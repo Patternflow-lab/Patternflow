@@ -267,7 +267,8 @@ function shake(s) {
   let m = 0;
   for (let c = g0 * GW; c < NG; c++) m += s.G[c];
   const CL = s.CL;
-  for (let j = 0; j < 45; j++) CL[j] = 160 + rndi(s, 192);
+  // clouds with clear water between them, a new lay each shake
+  for (let j = 0; j < 45; j++) CL[j] = 16 + rndi(s, 480);
   // each cell's share: the cloud there times how deep the jar is, then all of m handed out
   let sum = 0;
   for (let pass = 0; pass < 2; pass++)

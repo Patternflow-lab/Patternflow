@@ -293,7 +293,8 @@ static void shake() {
   const int32_t g0 = (H - 2 - (((H - 2) * reach) >> 8)) >> 1;
   int32_t m = 0;
   for (int32_t c = g0 * GW; c < NG; c++) m += G[c];
-  for (int32_t j = 0; j < 45; j++) CL[j] = 160 + rndi(192);
+  // clouds with clear water between them, a new lay each shake
+  for (int32_t j = 0; j < 45; j++) CL[j] = 16 + rndi(480);
   // each cell's share: the cloud there times how deep the jar is, then all of m handed out
   int32_t sum = 0;
   for (int32_t pass = 0; pass < 2; pass++)
