@@ -159,6 +159,8 @@ function newState() {
     ls: 1, // which side of the level the last levelling went to
     pc1: 0, pc2: 0, // the level's drift
     OY: new Int32Array(ND), // the heights while the lattice is laid again
+    QX: new Int32Array(ND), QY: new Int32Array(ND), // the quarter LED each drop was last drawn at
+    qok: 0, // whether they hold
     BF: new Uint16Array(N * 3), // the frame
   };
 }
@@ -179,6 +181,7 @@ function lattice(s, nx) {
   s.dxs = tdiv(XS, nx - 1);
   s.nz = 1 + tdiv(ZS, s.dxs);
   s.nd = nx * s.nz;
+  s.qok = 0;
   for (let j = 0; j < s.nz; j++)
     for (let i = 0; i < nx; i++) {
       const d = j * nx + i;
@@ -495,6 +498,20 @@ export function draw(display, params) {
       const u = s.DU[d], z = s.DW[d] + ZC, yq = s.Y[d];
       if (!proj(u, yq >> 4, z)) continue;
       const sx = PX[0], sy = PX[1], zc = PX[2];
+      // the quarter LED to draw at only moves when the drop has gone half a quarter past it, so a drop that
+      // turns round on the edge of one does not shake
+      let qx = s.QX[d], qy = s.QY[d];
+      if (!s.qok) {
+        qx = sx >> 2;
+        qy = sy >> 2;
+      } else {
+        if (sx >= (qx << 2) + 6) qx = (sx - 2) >> 2;
+        else if (sx < (qx << 2) - 2) qx = (sx + 2) >> 2;
+        if (sy >= (qy << 2) + 6) qy = (sy - 2) >> 2;
+        else if (sy < (qy << 2) - 2) qy = (sy + 2) >> 2;
+      }
+      s.QX[d] = qx;
+      s.QY[d] = qy;
       // the copper in the dark, a little brighter the higher it hangs
       let am = 150 + (yq >> 9);
       am = am < 40 ? 40 : am > 300 ? 300 : am;
@@ -527,8 +544,9 @@ export function draw(display, params) {
         }
       }
       const K = zc < 21299 ? KB : zc < 26624 ? KS : KT;
-      dot(B, K, sx, sy, r, g, b, 256);
+      dot(B, K, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
     }
+  s.qok = 1;
   for (let p = 0; p < N; p++) {
     const o = p * 3;
     const r = B[o], g = B[o + 1], b = B[o + 2];

@@ -12,11 +12,12 @@
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, a table of
 // e^-x, the sheets' colours and the soft dots the drops are drawn with, and
-// takes about 71 KB from the heap in one piece: the frame before it is
-// clipped, and each drop's place, height, speed, wire and the height it had
-// while the lattice is laid again. A tick works out the one or two figures
-// the score is playing and moves every drop's winch toward them. A frame
-// projects every drop, finds the sheets it hangs in, and stamps one soft dot.
+// takes about 78 KB from the heap in one piece: the frame before it is
+// clipped, and each drop's place, height, speed, wire, the height it had
+// while the lattice is laid again and the quarter LED it was last drawn at.
+// A tick works out the one or two figures the score is playing and moves
+// every drop's winch toward them. A frame projects every drop, finds the
+// sheet it hangs deepest in, and stamps one soft dot.
 // The first update() runs 600 ticks before the panel opens. No libm call runs
 // after setup().
 
@@ -79,6 +80,9 @@ static int32_t* Y = nullptr;    // its height, Q16 m
 static int32_t* V = nullptr;    // how fast it moves, Q16 m a tick
 static int32_t* JT = nullptr;   // how far its wire is off, Q16 m
 static int32_t* OY = nullptr;   // the heights while the lattice is laid again
+static int32_t* QX = nullptr;   // the quarter LED each drop was last drawn at
+static int32_t* QY = nullptr;
+static int32_t qok = 0;         // whether they hold
 
 static int32_t init = 0, acc = 0, tc = 0;
 static uint32_t rs = 1;
@@ -129,7 +133,7 @@ static int32_t hsh(int32_t i, int32_t j, int32_t s) {
 static void tables() {
   if (tablesBuilt) return;
   if (!BF) {
-    const size_t sz = (size_t)N * 3 * 2 + (size_t)ND * 4 * 6;
+    const size_t sz = (size_t)N * 3 * 2 + (size_t)ND * 4 * 8;
     uint8_t* m = (uint8_t*)PFMem::alloc(sz);
     if (!m) return;
     DU = (int32_t*)m;
@@ -138,7 +142,9 @@ static void tables() {
     V = Y + ND;
     JT = V + ND;
     OY = JT + ND;
-    BF = (uint16_t*)(OY + ND);
+    QX = OY + ND;
+    QY = QX + ND;
+    BF = (uint16_t*)(QY + ND);
   }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
@@ -199,6 +205,7 @@ static void lattice(int32_t n) {
   dxs = XS / (nx - 1);
   nz = 1 + ZS / dxs;
   nd = nx * nz;
+  qok = 0;
   for (int32_t j = 0; j < nz; j++)
     for (int32_t i = 0; i < nx; i++) {
       const int32_t d = j * nx + i;
@@ -503,6 +510,19 @@ void draw() {
       const int32_t u = DU[d], z = DW[d] + ZC, yq = Y[d];
       if (!proj(u, yq >> 4, z)) continue;
       const int32_t sx = PX[0], sy = PX[1], zc = PX[2];
+      // the quarter LED to draw at only moves when the drop has gone half a quarter past it
+      int32_t qx = QX[d], qy = QY[d];
+      if (!qok) {
+        qx = sx >> 2;
+        qy = sy >> 2;
+      } else {
+        if (sx >= (qx << 2) + 6) qx = (sx - 2) >> 2;
+        else if (sx < (qx << 2) - 2) qx = (sx + 2) >> 2;
+        if (sy >= (qy << 2) + 6) qy = (sy - 2) >> 2;
+        else if (sy < (qy << 2) - 2) qy = (sy + 2) >> 2;
+      }
+      QX[d] = qx;
+      QY[d] = qy;
       // the copper in the dark, a little brighter the higher it hangs
       int32_t am = 150 + (yq >> 9);
       am = am < 40 ? 40 : am > 300 ? 300 : am;
@@ -535,8 +555,9 @@ void draw() {
         }
       }
       const int16_t* K = zc < 21299 ? KB : zc < 26624 ? KS : KT;
-      dot(K, sx, sy, r, g, b, 256);
+      dot(K, (qx << 2) + 2, (qy << 2) + 2, r, g, b, 256);
     }
+  qok = 1;
   for (int32_t p = 0; p < N; p++) {
     const int32_t o = p * 3;
     const int32_t r = BF[o], g = BF[o + 1], b = BF[o + 2];
