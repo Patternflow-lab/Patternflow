@@ -11,9 +11,10 @@
 // @matrix 64x128
 // @knobs Nerve=-1..1, Crowd=0..4, Surf=-1..1, Sun=-1..1
 //
-// Knob 1: Nerve. How close the bathers dare to sit. At -1 everyone keeps well back, so a wide
-// band of empty sand lies between the crowd and the water; at 1 they sit right on the wet line
-// and the bigger waves keep sending whole rows scrambling up the beach.
+// Knob 1: Nerve. How close the bathers dare to go. At -1 everyone keeps well back and nobody
+// swims, so a wide band of empty sand lies between the crowd and the water; at 1 they sit right on
+// the wet line, two in three take turns out in the sea in rubber rings, and the bigger waves keep
+// sending whole rows scrambling up the beach.
 // Knob 2: Crowd. How many parasols are out: eight at 0, 26 at 2, 52 at 4, when the beach
 // at high tide is one crust of them. Each turn adds or folds away a few.
 // Knob 3: Surf. How big the waves are. At -1 a flat sea laps a short way up the sand; at 1 long
@@ -25,8 +26,10 @@
 // in sets, break, run up the sand as a sheet with a lacy edge and drain back, and the sand they
 // wet stays dark until it dries. Each bather judges the sea by that wet line: closer than they
 // like and they fold the parasol and walk up to a free spot; far behind it and now and then they
-// move down. A wave that reaches a parasol sends its owner running. Now and then someone packs up
-// and leaves, and someone new walks in from the back of the beach.
+// move down. A wave that reaches a parasol sends its owner running. The bold go down for a swim
+// now and then, out to the depth they like; each breaker carries them a few rows in and they swim
+// out again, and when the sea reaches an empty towel its owner hurries back. Now and then someone
+// packs up and leaves, and someone new walks in from the back of the beach.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
@@ -44,6 +47,9 @@ const CAN = [
   [234, 68, 140], [22, 168, 190], [242, 240, 232], [30, 44, 116], [150, 208, 44],
 ];
 const TOW = [[244, 94, 150], [250, 214, 60], [54, 128, 230], [238, 238, 232], [236, 90, 60], [70, 190, 170]];
+// rubber rings, and the bathers' skin
+const RING = [[250, 214, 40], [246, 96, 160], [250, 130, 30], [236, 40, 40], [160, 220, 40]];
+const SKIN = [214, 160, 120];
 // spot offsets a bather tries in turn, in LEDs: across, then back up the beach
 const TRY_X = [0, -6, 6, -12, 12, -18, 18];
 
@@ -120,6 +126,10 @@ function newState() {
     PS: new Uint8Array(NP), PO: new Int32Array(NP), PR: new Uint8Array(NP), PA: new Uint8Array(NP),
     PB: new Uint8Array(NP), PP: new Uint8Array(NP), PT: new Uint8Array(NP), PN: new Int32Array(NP),
     PF: new Uint8Array(NP),
+    // the bather away from the towel: what they are doing, where, how long they stay in, how far
+    // out they like to swim, their ring, and whether they were already in when the panel opened
+    BW: new Uint8Array(NP), BX: new Int32Array(NP), BY: new Int32Array(NP), BT: new Int32Array(NP),
+    BD: new Uint8Array(NP), BC: new Uint8Array(NP), BS: new Uint8Array(NP),
     F: new Uint8Array(N * 3),
     k1: 0, k2: 512, k3: 0, k4: 15,
   };
@@ -137,6 +147,8 @@ const rndi = (s, k) => ((rnd(s) >>> 16) * k) >>> 16;
 
 // states of a parasol slot
 const OFF = 0, SIT = 1, CLOSE = 2, WALK = 3, OPEN = 4, LEAVE = 5, FADEIN = 6, FADEOUT = 7;
+// and of its owner: by the towel, going down to the sea, in it, coming back
+const ASHORE = 0, GOING = 1, SWIM = 2, BACK = 3;
 
 // a new bather: their parasol, towel and nerve
 function dress(s, i) {
@@ -149,10 +161,16 @@ function dress(s, i) {
   s.PT[i] = rndi(s, 6) | (rndi(s, 2) << 3);
   s.PN[i] = rndi(s, 256);
   s.PF[i] = 0;
+  s.BW[i] = ASHORE;
+  s.BD[i] = 2 + rndi(s, 12);
+  s.BC[i] = rndi(s, 8);
+  s.BS[i] = rndi(s, 4);
 }
 
 // how far above the wet line this bather wants to sit, Q8 rows
 const margin = (s, i) => 2560 - s.k1 * 9 + ((s.PN[i] * 1536) >> 8);
+// bathers bolder than this go in the sea: none at -1, two in three at 1
+const bold = (s) => ((s.k1 + 256) * 168) >> 9;
 
 // whether a spot is clear of every other parasol, counting where walkers are headed
 function free(s, i, x, y, slack) {
@@ -263,6 +281,62 @@ function waves(s) {
   for (let w = 0; w < NW; w++) if (s.WA[w] && s.tk - s.WT[w] > LIFE + 120) s.WA[w] = 0;
 }
 
+// a bather away from the towel, one tick
+function swim(s, i) {
+  let bx = s.BX[i] >> 8;
+  if (bx < 0) bx = 0;
+  if (bx > W - 1) bx = W - 1;
+  const ys = s.YS[bx];
+  const w = s.BW[i];
+  if (w === GOING) {
+    s.BY[i] -= 14;
+    if (s.BY[i] <= ys) {
+      s.BW[i] = SWIM;
+      s.BT[i] = 900 + rndi(s, 2400);
+    }
+  } else if (w === SWIM) {
+    // out to the depth they like, drifting along the shore, carried in by each breaker
+    let d = ys - (s.BD[i] << 8) - s.BY[i];
+    if (d > 5) d = 5;
+    else if (d < -5) d = -5;
+    s.BY[i] += d;
+    s.BX[i] += (sn(s.tk * 5 + i * 517) * 6) >> 14;
+    if (s.BX[i] < 2 << 8) s.BX[i] = 2 << 8;
+    if (s.BX[i] > 61 << 8) s.BX[i] = 61 << 8;
+    const reach = 2048 + (((s.k3 + 256) * 3072) >> 9);
+    for (let k = 0; k < NW; k++) {
+      if (!s.WA[k]) continue;
+      const p = s.tk - s.WT[k] - ((s.WO[k] * (bx - 32)) >> 5);
+      if (p < 0 || p >= BR) continue;
+      const dist = (reach * s.WH[k]) >> 8;
+      const e = s.BY[i] - ys + tdiv(dist * (BR - p), BR);
+      if (e > -384 && e < 384) s.BY[i] += tdiv(dist, 2 * BR); // at half the breaker's pace: three rows a wave
+    }
+    if (s.BY[i] > s.S[bx]) s.BY[i] = s.S[bx];
+    if (--s.BT[i] <= 0) s.BW[i] = BACK;
+  } else {
+    // back up the beach to the towel, slowly through the water
+    const dx = s.PX[i] - s.BX[i], dy = s.PY[i] - (s.PR[i] << 8) - s.BY[i];
+    const dd = isqrt(dx * dx + dy * dy);
+    const v = s.BY[i] < ys ? 6 : s.PF[i] ? 28 : 14;
+    if (dd <= v) {
+      s.BW[i] = ASHORE;
+      s.PF[i] = 0;
+      return;
+    }
+    s.BX[i] += tdiv(dx * v, dd);
+    s.BY[i] += tdiv(dy * v, dd);
+  }
+  // the sea comes up to an empty towel: its owner hurries back
+  if (w !== BACK && (s.tk + i) % 12 === 0) {
+    const x = s.PX[i] >> 8;
+    if (s.S[x] + 256 >= s.PY[i] - (s.PR[i] << 8)) {
+      s.BW[i] = BACK;
+      s.PF[i] = 1;
+    }
+  }
+}
+
 function crowd(s) {
   const want = COUNT[(s.k2 + 128) >> 8];
   let n = 0;
@@ -287,13 +361,14 @@ function crowd(s) {
     const st = s.PS[i];
     if (st === OFF || st === FADEOUT) continue;
     s.PS[i] = FADEOUT;
+    s.BW[i] = ASHORE;
     n--;
   }
   // now and then someone packs up and goes home
   if (--s.turn <= 0) {
     s.turn = 700 + rndi(s, 1100);
     const i = rndi(s, NP);
-    if (s.PS[i] === SIT) {
+    if (s.PS[i] === SIT && s.BW[i] === ASHORE) {
       s.PS[i] = LEAVE;
       s.TX[i] = s.PX[i];
       s.TY[i] = (H + 6) << 8;
@@ -303,6 +378,10 @@ function crowd(s) {
     const st = s.PS[i];
     if (st === OFF) continue;
     if (st === SIT) {
+      if (s.BW[i] !== ASHORE) {
+        swim(s, i);
+        continue;
+      }
       if ((s.tk + i) % 12 !== 0) continue;
       const x = s.PX[i] >> 8, y = s.PY[i];
       const reach = s.S[x];
@@ -334,6 +413,11 @@ function crowd(s) {
           s.TX[i] = ox;
           s.TY[i] = oy;
         }
+      } else if (s.PN[i] < bold(s) && rndi(s, 40) === 0) {
+        // down to the water for a swim
+        s.BW[i] = GOING;
+        s.BX[i] = s.PX[i];
+        s.BY[i] = y - (s.PR[i] << 8);
       }
     } else if (st === CLOSE) {
       s.PO[i] -= s.PF[i] ? 32 : 16;
@@ -427,6 +511,13 @@ export function update(dt, input, params) {
       s.PY[i] = s.TY[i];
       s.PS[i] = SIT;
       s.PO[i] = 256;
+      // the bold are already in the sea
+      if (s.PN[i] < bold(s) && s.BS[i] !== 0) {
+        s.BW[i] = SWIM;
+        s.BX[i] = s.PX[i];
+        s.BY[i] = s.YS[s.PX[i] >> 8] - (s.BD[i] << 8);
+        s.BT[i] = 300 + s.BS[i] * 600 + s.PN[i] * 4;
+      }
     }
     s.init = 1;
     for (let t = 0; t < 60; t++) tick(s);
@@ -534,6 +625,57 @@ export function draw(display, params) {
       F[o] = lit(r < 0 ? 0 : r > 255 ? 255 : r, LR);
       F[o + 1] = lit(g < 0 ? 0 : g > 255 ? 255 : g, LG);
       F[o + 2] = lit(b < 0 ? 0 : b > 255 ? 255 : b, LB);
+    }
+  }
+  // bathers in the sea, in a ring or swimming; going down or coming back they carry the ring
+  for (let i = 0; i < NP; i++) {
+    if (s.PS[i] !== SIT || s.BW[i] === ASHORE) continue;
+    const cx = s.BX[i] >> 8, cy = s.BY[i] >> 8;
+    const bx = cx < 0 ? 0 : cx > W - 1 ? W - 1 : cx;
+    const ring = s.BC[i] < 5 ? RING[s.BC[i]] : null;
+    if (s.BY[i] >= s.YS[bx] + 128) {
+      for (let j = -1; j <= 1; j++)
+        for (let k = 0; k < 2; k++) {
+          const x = cx + k, y = cy + j;
+          if (x < 0 || x >= W || y < 0 || y >= H) continue;
+          const c = j < 0 && ring ? ring : SKIN;
+          const o = (y * W + x) * 3;
+          F[o] = lit(c[0], LR);
+          F[o + 1] = lit(c[1], LG);
+          F[o + 2] = lit(c[2], LB);
+        }
+      continue;
+    }
+    if (ring) {
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 2 || d2 > 5) continue;
+          const x = cx + dx, y = cy + dy;
+          if (x < 0 || x >= W || y < 0 || y >= H) continue;
+          const c = s.BC[i] === 3 && (dx + dy) & 1 ? CAN[7] : ring;
+          const sh = 256 - (dx + dy) * 14;
+          const o = (y * W + x) * 3;
+          const R = (c[0] * sh) >> 8, G = (c[1] * sh) >> 8, Bc = (c[2] * sh) >> 8;
+          F[o] = lit(R > 255 ? 255 : R, LR);
+          F[o + 1] = lit(G > 255 ? 255 : G, LG);
+          F[o + 2] = lit(Bc > 255 ? 255 : Bc, LB);
+        }
+    } else {
+      // an arm coming over, one side then the other
+      const x = cx + ((((t >> 3) + i) & 1) ? 1 : -1);
+      if (x >= 0 && x < W && cy >= 0 && cy < H) {
+        const o = (cy * W + x) * 3;
+        F[o] = lit(236, LR);
+        F[o + 1] = lit(244, LG);
+        F[o + 2] = lit(244, LB);
+      }
+    }
+    if (cx >= 0 && cx < W && cy >= 0 && cy < H) {
+      const o = (cy * W + cx) * 3;
+      F[o] = lit(SKIN[0], LR);
+      F[o + 1] = lit(SKIN[1], LG);
+      F[o + 2] = lit(SKIN[2], LB);
     }
   }
   // towels, under the parasols that are up

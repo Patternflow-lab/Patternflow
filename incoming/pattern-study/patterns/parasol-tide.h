@@ -17,9 +17,10 @@
 // column how far the swash has run (at most six waves) and the wet line, and
 // moves the crowd: a sitting bather looks at the water once every twelve ticks,
 // and only one who has to move searches for a free spot against the other 63.
+// A bather out swimming reads the six waves each tick to be carried in.
 // A frame lays the sea, swash and sand column by column (each sea LED reads the
-// breakers of at most six waves), then the towels, the shadows, the canopies in
-// their bounding boxes and the walkers. The first update() runs 420 ticks of
+// breakers of at most six waves), then the swimmers, the towels, the shadows,
+// the canopies in their bounding boxes and the walkers. The first update() runs 420 ticks of
 // sea and 60 with the crowd before the panel opens. No libm call runs after
 // setup().
 
@@ -59,10 +60,12 @@ static const uint8_t CAN[10][3] = {
 static const uint8_t TOW[6][3] = {{244, 94, 150}, {250, 214, 60}, {54, 128, 230},
                                   {238, 238, 232}, {236, 90, 60}, {70, 190, 170}};
 static const uint8_t SKIN[3] = {214, 160, 120};
+static const uint8_t RING[5][3] = {{250, 214, 40}, {246, 96, 160}, {250, 130, 30}, {236, 40, 40}, {160, 220, 40}};
 static const int32_t TRY_X[7] = {0, -6, 6, -12, 12, -18, 18};
 constexpr int32_t NTRY = 7;
 
 enum : uint8_t { OFF = 0, SIT = 1, CLOSE = 2, WALK = 3, OPEN = 4, LEAVE = 5, FADEIN = 6, FADEOUT = 7 };
+enum : uint8_t { ASHORE = 0, GOING = 1, SWIM = 2, BACK = 3 };
 
 static int16_t SIN[4096];
 static int32_t CUSP[W], WOB[W];
@@ -83,6 +86,8 @@ static uint8_t WA[NW];
 static int32_t S[W], WET[W], YS[W];
 static int32_t PX[NP], PY[NP], TX[NP], TY[NP], PO[NP], PN[NP];
 static uint8_t PS[NP], PR[NP], PA[NP], PB[NP], PP[NP], PT[NP], PF[NP];
+static int32_t BX[NP], BY[NP], BT[NP];
+static uint8_t BW[NP], BD[NP], BC[NP], BS[NP];
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
 float nerveK = 0.0f, crowdK = 2.0f, surfK = 0.0f, sunK = 0.06f;  // where the Lab opens them
@@ -159,9 +164,14 @@ static void dress(int32_t i) {
   { const int32_t a = rndi(6); PT[i] = (uint8_t)(a | (rndi(2) << 3)); }
   PN[i] = rndi(256);
   PF[i] = 0;
+  BW[i] = ASHORE;
+  BD[i] = (uint8_t)(2 + rndi(12));
+  BC[i] = (uint8_t)rndi(8);
+  BS[i] = (uint8_t)rndi(4);
 }
 
 static inline int32_t margin(int32_t i) { return 2560 - k1 * 9 + ((PN[i] * 1536) >> 8); }
+static inline int32_t bold() { return ((k1 + 256) * 168) >> 9; }
 
 static bool isFree(int32_t i, int32_t x, int32_t y, int32_t slack) {
   for (int32_t j = 0; j < NP; j++) {
@@ -269,6 +279,58 @@ static void waves() {
     if (WA[w] && tk - WT[w] > LIFE + 120) WA[w] = 0;
 }
 
+static void swim(int32_t i) {
+  int32_t bx = BX[i] >> 8;
+  if (bx < 0) bx = 0;
+  if (bx > W - 1) bx = W - 1;
+  const int32_t ys = YS[bx];
+  const uint8_t w = BW[i];
+  if (w == GOING) {
+    BY[i] -= 14;
+    if (BY[i] <= ys) {
+      BW[i] = SWIM;
+      BT[i] = 900 + rndi(2400);
+    }
+  } else if (w == SWIM) {
+    int32_t d = ys - (BD[i] << 8) - BY[i];
+    if (d > 5) d = 5;
+    else if (d < -5) d = -5;
+    BY[i] += d;
+    BX[i] += (sn(tk * 5 + i * 517) * 6) >> 14;
+    if (BX[i] < 2 << 8) BX[i] = 2 << 8;
+    if (BX[i] > 61 << 8) BX[i] = 61 << 8;
+    const int32_t reach = 2048 + (((k3 + 256) * 3072) >> 9);
+    for (int32_t k = 0; k < NW; k++) {
+      if (!WA[k]) continue;
+      const int32_t p = tk - WT[k] - ((WO[k] * (bx - 32)) >> 5);
+      if (p < 0 || p >= BR) continue;
+      const int32_t dist = (reach * WH[k]) >> 8;
+      const int32_t e = BY[i] - ys + dist * (BR - p) / BR;
+      if (e > -384 && e < 384) BY[i] += dist / (2 * BR);
+    }
+    if (BY[i] > S[bx]) BY[i] = S[bx];
+    if (--BT[i] <= 0) BW[i] = BACK;
+  } else {
+    const int32_t dx = PX[i] - BX[i], dy = PY[i] - (PR[i] << 8) - BY[i];
+    const int32_t dd = isqrt(dx * dx + dy * dy);
+    const int32_t v = BY[i] < ys ? 6 : PF[i] ? 28 : 14;
+    if (dd <= v) {
+      BW[i] = ASHORE;
+      PF[i] = 0;
+      return;
+    }
+    BX[i] += dx * v / dd;
+    BY[i] += dy * v / dd;
+  }
+  if (w != BACK && (tk + i) % 12 == 0) {
+    const int32_t x = PX[i] >> 8;
+    if (S[x] + 256 >= PY[i] - (PR[i] << 8)) {
+      BW[i] = BACK;
+      PF[i] = 1;
+    }
+  }
+}
+
 static void crowd() {
   const int32_t want = COUNT[(k2 + 128) >> 8];
   int32_t n = 0;
@@ -291,12 +353,13 @@ static void crowd() {
     const uint8_t st = PS[i];
     if (st == OFF || st == FADEOUT) continue;
     PS[i] = FADEOUT;
+    BW[i] = ASHORE;
     n--;
   }
   if (--turn <= 0) {
     turn = 700 + rndi(1100);
     const int32_t i = rndi(NP);
-    if (PS[i] == SIT) {
+    if (PS[i] == SIT && BW[i] == ASHORE) {
       PS[i] = LEAVE;
       TX[i] = PX[i];
       TY[i] = (H + 6) << 8;
@@ -306,6 +369,10 @@ static void crowd() {
     const uint8_t st = PS[i];
     if (st == OFF) continue;
     if (st == SIT) {
+      if (BW[i] != ASHORE) {
+        swim(i);
+        continue;
+      }
       if ((tk + i) % 12 != 0) continue;
       const int32_t x = PX[i] >> 8, y = PY[i];
       const int32_t reach = S[x];
@@ -335,6 +402,10 @@ static void crowd() {
           TX[i] = ox;
           TY[i] = oy;
         }
+      } else if (PN[i] < bold() && rndi(40) == 0) {
+        BW[i] = GOING;
+        BX[i] = PX[i];
+        BY[i] = y - (PR[i] << 8);
       }
     } else if (st == CLOSE) {
       PO[i] -= PF[i] ? 32 : 16;
@@ -425,6 +496,12 @@ void update(float dt, const InputFrame& input) {
       PY[i] = TY[i];
       PS[i] = SIT;
       PO[i] = 256;
+      if (PN[i] < bold() && BS[i] != 0) {
+        BW[i] = SWIM;
+        BX[i] = PX[i];
+        BY[i] = YS[PX[i] >> 8] - (BD[i] << 8);
+        BT[i] = 300 + BS[i] * 600 + PN[i] * 4;
+      }
     }
     init = 1;
     for (int32_t t = 0; t < 60; t++) tick();
@@ -542,6 +619,56 @@ void draw() {
       F[o] = (uint8_t)((cl8(r) * LR) >> 8);
       F[o + 1] = (uint8_t)((cl8(g) * LG) >> 8);
       F[o + 2] = (uint8_t)((cl8(b) * LB) >> 8);
+    }
+  }
+  // bathers in the sea, in a ring or swimming; going down or coming back they carry the ring
+  for (int32_t i = 0; i < NP; i++) {
+    if (PS[i] != SIT || BW[i] == ASHORE) continue;
+    const int32_t cx = BX[i] >> 8, cy = BY[i] >> 8;
+    const int32_t bx = cx < 0 ? 0 : cx > W - 1 ? W - 1 : cx;
+    const uint8_t* ring = BC[i] < 5 ? RING[BC[i]] : nullptr;
+    if (BY[i] >= YS[bx] + 128) {
+      for (int32_t j = -1; j <= 1; j++)
+        for (int32_t k = 0; k < 2; k++) {
+          const int32_t x = cx + k, y = cy + j;
+          if (x < 0 || x >= W || y < 0 || y >= H) continue;
+          const uint8_t* c = j < 0 && ring ? ring : SKIN;
+          const int32_t o = (y * W + x) * 3;
+          F[o] = (uint8_t)((c[0] * LR) >> 8);
+          F[o + 1] = (uint8_t)((c[1] * LG) >> 8);
+          F[o + 2] = (uint8_t)((c[2] * LB) >> 8);
+        }
+      continue;
+    }
+    if (ring) {
+      for (int32_t dy = -2; dy <= 2; dy++)
+        for (int32_t dx = -2; dx <= 2; dx++) {
+          const int32_t d2 = dx * dx + dy * dy;
+          if (d2 < 2 || d2 > 5) continue;
+          const int32_t x = cx + dx, y = cy + dy;
+          if (x < 0 || x >= W || y < 0 || y >= H) continue;
+          const uint8_t* c = BC[i] == 3 && ((dx + dy) & 1) ? CAN[7] : ring;
+          const int32_t sh = 256 - (dx + dy) * 14;
+          const int32_t o = (y * W + x) * 3;
+          const int32_t R = (c[0] * sh) >> 8, G = (c[1] * sh) >> 8, Bc = (c[2] * sh) >> 8;
+          F[o] = (uint8_t)(((R > 255 ? 255 : R) * LR) >> 8);
+          F[o + 1] = (uint8_t)(((G > 255 ? 255 : G) * LG) >> 8);
+          F[o + 2] = (uint8_t)(((Bc > 255 ? 255 : Bc) * LB) >> 8);
+        }
+    } else {
+      const int32_t x = cx + ((((t >> 3) + i) & 1) ? 1 : -1);
+      if (x >= 0 && x < W && cy >= 0 && cy < H) {
+        const int32_t o = (cy * W + x) * 3;
+        F[o] = (uint8_t)((236 * LR) >> 8);
+        F[o + 1] = (uint8_t)((244 * LG) >> 8);
+        F[o + 2] = (uint8_t)((244 * LB) >> 8);
+      }
+    }
+    if (cx >= 0 && cx < W && cy >= 0 && cy < H) {
+      const int32_t o = (cy * W + cx) * 3;
+      F[o] = (uint8_t)((SKIN[0] * LR) >> 8);
+      F[o + 1] = (uint8_t)((SKIN[1] * LG) >> 8);
+      F[o + 2] = (uint8_t)((SKIN[2] * LB) >> 8);
     }
   }
   // towels
