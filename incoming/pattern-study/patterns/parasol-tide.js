@@ -572,9 +572,9 @@ export function draw(display, params) {
         const vx = ((x - cx) << 8) - ax, vy = ((y - cy) << 8) - ay;
         if (ux * ux + uy * uy > lim && vx * vx + vy * vy > lim) continue;
         const o = (y * W + x) * 3;
-        F[o] = (F[o] * 146) >> 8;
-        F[o + 1] = (F[o + 1] * 152) >> 8;
-        F[o + 2] = (F[o + 2] * 174) >> 8;
+        F[o] = (F[o] * 104) >> 8;
+        F[o + 1] = (F[o + 1] * 110) >> 8;
+        F[o + 2] = (F[o + 2] * 138) >> 8;
       }
     }
   }

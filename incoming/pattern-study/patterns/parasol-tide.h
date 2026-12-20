@@ -580,9 +580,9 @@ void draw() {
         const int32_t vx = ((x - cx) << 8) - ax, vy = ((y - cy) << 8) - ay;
         if (ux * ux + uy * uy > lim && vx * vx + vy * vy > lim) continue;
         const int32_t o = (y * W + x) * 3;
-        F[o] = (uint8_t)((F[o] * 146) >> 8);
-        F[o + 1] = (uint8_t)((F[o + 1] * 152) >> 8);
-        F[o + 2] = (uint8_t)((F[o + 2] * 174) >> 8);
+        F[o] = (uint8_t)((F[o] * 104) >> 8);
+        F[o + 1] = (uint8_t)((F[o + 1] * 110) >> 8);
+        F[o + 2] = (uint8_t)((F[o + 2] * 138) >> 8);
       }
     }
   }
