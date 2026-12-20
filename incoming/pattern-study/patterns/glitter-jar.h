@@ -538,6 +538,24 @@ static void tick() {
     memmove(G + GW, G, (size_t)(GH - 1) * GW * 4);
     memset(G, 0, (size_t)GW * 4);
   }
+  // every sixteenth tick the powder spreads a little into its neighbours, a sixteenth of the
+  // difference, so a band or a cloud's edge goes soft; never up into the air
+  if ((tk & 15) == 0) {
+    for (int32_t r = SURF >> 1; r < GH - 1; r++)
+      for (int32_t c = 0; c < GW; c++) {
+        const int32_t a = r * GW + c, d = G[a] - G[a + GW];
+        const int32_t f = d >= 0 ? d >> 4 : -(-d >> 4);
+        G[a] -= f;
+        G[a + GW] += f;
+      }
+    for (int32_t r = SURF >> 1; r < GH; r++)
+      for (int32_t c = 0; c < GW - 1; c++) {
+        const int32_t a = r * GW + c, d = G[a] - G[a + 1];
+        const int32_t f = d >= 0 ? d >> 4 : -(-d >> 4);
+        G[a] -= f;
+        G[a + 1] += f;
+      }
+  }
   // what reaches the bed settles on it
   for (int32_t c = 0; c < GW; c++) {
     for (int32_t j = 0; j < 2; j++) {

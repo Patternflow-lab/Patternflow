@@ -496,6 +496,24 @@ function tick(s) {
     G.copyWithin(GW, 0, (GH - 1) * GW);
     G.fill(0, 0, GW);
   }
+  // every sixteenth tick the powder spreads a little into its neighbours, a sixteenth of the
+  // difference, so a band or a cloud's edge goes soft; never up into the air
+  if ((s.tk & 15) === 0) {
+    for (let r = SURF >> 1; r < GH - 1; r++)
+      for (let c = 0; c < GW; c++) {
+        const a = r * GW + c, d = G[a] - G[a + GW];
+        const f = d >= 0 ? d >> 4 : -(-d >> 4);
+        G[a] -= f;
+        G[a + GW] += f;
+      }
+    for (let r = SURF >> 1; r < GH; r++)
+      for (let c = 0; c < GW - 1; c++) {
+        const a = r * GW + c, d = G[a] - G[a + 1];
+        const f = d >= 0 ? d >> 4 : -(-d >> 4);
+        G[a] -= f;
+        G[a + 1] += f;
+      }
+  }
   // what reaches the bed settles on it
   for (let c = 0; c < GW; c++) {
     for (let j = 0; j < 2; j++) {
