@@ -391,7 +391,7 @@ void update(float dt, const InputFrame& input) {
     layout();
     const int32_t I = at3(FLA, k1);
     fl = (I >> 1) + rndi(I);
-    mv = 600 + rndi(2400);
+    mv = PRE + 600 + rndi(1800);
     init = 1;
     for (int32_t t = 0; t < PRE; t++) tick();
   }

@@ -383,7 +383,7 @@ export function update(dt, input, params) {
     layout(s);
     const I = at3(FLA, s.k1);
     s.fl = (I >> 1) + rndi(s, I);
-    s.mv = 600 + rndi(s, 2400);
+    s.mv = PRE + 600 + rndi(s, 1800);
     s.init = 1;
     for (let t = 0; t < PRE; t++) tick(s);
   }
