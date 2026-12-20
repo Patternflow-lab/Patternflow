@@ -764,8 +764,10 @@ export function draw(display, params) {
       if (((near >>> (x >> 1)) & 1) === 0) continue;
       const gx = x >> 1, gx2 = (x & 1) ? (gx < GW - 1 ? gx + 1 : gx) : gx > 0 ? gx - 1 : gx;
       const v = M[gy * GW + gx] * 9 + M[gy * GW + gx2] * 3 + M[gy2 * GW + gx] * 3 + M[gy2 * GW + gx2];
-      if (v < 256) continue;
-      let a = v >> 8;
+      // thin powder does not show; where it is thick it is white
+      let a = (v >> 8) - 20;
+      if (a <= 0) continue;
+      a *= 2;
       if (a > 230) a = 230;
       mix(F, x, y, mr, mg, mb, a);
     }

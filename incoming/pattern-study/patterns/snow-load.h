@@ -808,8 +808,10 @@ void draw() {
       if (((near >> (x >> 1)) & 1u) == 0) continue;
       const int32_t gx = x >> 1, gx2 = (x & 1) ? (gx < GW - 1 ? gx + 1 : gx) : gx > 0 ? gx - 1 : gx;
       const int32_t v = ra[gx] * 9 + ra[gx2] * 3 + rb[gx] * 3 + rb[gx2];
-      if (v < 256) continue;
-      int32_t a = v >> 8;
+      // thin powder does not show; where it is thick it is white
+      int32_t a = (v >> 8) - 20;
+      if (a <= 0) continue;
+      a *= 2;
       if (a > 230) a = 230;
       mix(x, y, mr, mg, mb, a);
     }
