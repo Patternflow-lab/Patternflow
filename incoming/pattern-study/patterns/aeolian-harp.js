@@ -37,12 +37,15 @@ const PRE = 360; // ticks of wind before the panel opens
 const Y0 = 6, Y1 = 121, L = Y1 - Y0; // where the strings are held
 const NS = 8; // string slots
 const NG = 6; // gust slots
+const NL = 16; // leaf slots
 const MM = 9; // highest harmonic
 const HOLD = 24; // ticks a new harmonic has to be wanted before the string takes it
 const COUNT = [3, 4, 5, 6, 8];
 const MASK = 0x0fffffff; // phase accumulators, 4096 to the turn in Q16
 
 // a colour for each harmonic, low and warm to high and cool; 0 is the still wire
+// dry leaves the gusts carry
+const LEAF = [[0, 0, 0], [230, 140, 50], [190, 90, 36], [240, 190, 90]];
 const PAL = [
   [92, 96, 112], [255, 92, 36], [255, 160, 28], [236, 224, 52], [120, 232, 72],
   [40, 224, 176], [40, 176, 255], [88, 104, 255], [184, 84, 255], [255, 96, 212],
@@ -124,6 +127,7 @@ function newState() {
     R: new Int32Array(NS), // shedding rate in harmonics, Q8
     Q: new Int32Array(NS), QT: new Int32Array(NS), // the harmonic the wind is pulling towards, and for how long
     GX: new Int32Array(NG), GV: new Int32Array(NG), GA: new Int32Array(NG), GW: new Int32Array(NG),
+    LX: new Int32Array(NL), LY: new Int32Array(NL), LV: new Int32Array(NL), LP: new Int32Array(NL), LC: new Int32Array(NL),
     F: new Uint8Array(N * 3),
     lat: new Int32Array(64 + 180), // the clouds' lattice
     c0: new Int32Array(6), c1: new Int32Array(10), // one row of it, each layer
@@ -171,6 +175,7 @@ function weather(s) {
         s.GV[g] = tdiv((12 + rndi(s, 10) + (s.U >> 4)) << 8, 60);
         s.GA[g] = ((40 + rndi(s, 140)) * (128 + s.U)) >> 8;
         s.GW[g] = 8 + rndi(s, 14);
+        leaves(s, g, s.GA[g] >> 7);
         break;
       }
   }
@@ -183,6 +188,7 @@ function weather(s) {
         s.GV[g] = tdiv((8 + rndi(s, 5)) << 8, 60);
         s.GA[g] = 300 + rndi(s, 200);
         s.GW[g] = 30 + rndi(s, 14);
+        leaves(s, g, 6 + rndi(s, 5));
         break;
       }
   }
@@ -190,6 +196,29 @@ function weather(s) {
     if (s.GA[g] === 0) continue;
     s.GX[g] += s.GV[g];
     if (s.GX[g] > (W + 48) << 8) s.GA[g] = 0;
+  }
+  // the leaves ride their gust across, fluttering and sinking a little
+  for (let l = 0; l < NL; l++) {
+    if (s.LC[l] === 0) continue;
+    s.LX[l] += s.LV[l];
+    s.LP[l] = (s.LP[l] + 70) & 4095;
+    s.LY[l] += 3 + ((sn(s.LP[l]) * 44) >> 14);
+    if (s.LY[l] < Y0 << 8) s.LY[l] = Y0 << 8;
+    if (s.LY[l] > Y1 << 8) s.LY[l] = Y1 << 8;
+    if (s.LX[l] > (W + 2) << 8) s.LC[l] = 0;
+  }
+}
+
+// k leaves just ahead of gust g, at its speed give or take an eighth
+function leaves(s, g, k) {
+  for (let l = 0; l < NL && k > 0; l++) {
+    if (s.LC[l] !== 0) continue;
+    s.LX[l] = -((2 + rndi(s, 16)) << 8);
+    s.LY[l] = (Y0 + 4 + rndi(s, L - 8)) << 8;
+    s.LV[l] = (s.GV[g] * (224 + rndi(s, 64))) >> 8;
+    s.LP[l] = rndi(s, 4096);
+    s.LC[l] = 1 + rndi(s, 3);
+    k--;
   }
 }
 
@@ -403,6 +432,23 @@ export function draw(display, params) {
         F[o + 2] = B > 255 ? 255 : B;
       }
     }
+  }
+  // the leaves, turning over as they go: flat, edge on, end on
+  for (let l = 0; l < NL; l++) {
+    if (s.LC[l] === 0) continue;
+    const x = s.LX[l] >> 8, y = s.LY[l] >> 8;
+    if (x < 0 || x >= W) continue;
+    const c = LEAF[s.LC[l]], t = sn(s.LP[l] * 3);
+    let o = (y * W + x) * 3;
+    F[o] = c[0];
+    F[o + 1] = c[1];
+    F[o + 2] = c[2];
+    if (t > 8192 && x + 1 < W) o += 3;
+    else if (t < -8192) o += W * 3;
+    else continue;
+    F[o] = (c[0] * 200) >> 8;
+    F[o + 1] = (c[1] * 200) >> 8;
+    F[o + 2] = (c[2] * 200) >> 8;
   }
   // the frame that holds them, with a brass pin at each end of each string
   for (let x = 0; x < W; x++)

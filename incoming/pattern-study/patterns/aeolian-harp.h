@@ -45,11 +45,14 @@ constexpr int32_t PRE = 360;     // ticks of wind before the panel opens
 constexpr int32_t Y0 = 6, Y1 = 121, L = Y1 - Y0;  // where the strings are held
 constexpr int32_t NS = 8;        // string slots
 constexpr int32_t NG = 6;        // gust slots
+constexpr int32_t NL = 16;       // leaf slots
 constexpr int32_t MM = 9;        // highest harmonic
 constexpr int32_t HOLD = 24;     // ticks a new harmonic has to be wanted before the string takes it
 constexpr int32_t MASK = 0x0fffffff;
 static const int32_t COUNT[5] = {3, 4, 5, 6, 8};
 
+// dry leaves the gusts carry
+static const int32_t LEAF[4][3] = {{0, 0, 0}, {230, 140, 50}, {190, 90, 36}, {240, 190, 90}};
 // a colour for each harmonic, low and warm to high and cool; 0 is the still wire
 static const int32_t PAL[10][3] = {
     {92, 96, 112}, {255, 92, 36},  {255, 160, 28}, {236, 224, 52}, {120, 232, 72},
@@ -76,6 +79,7 @@ static int32_t P[NS], P2[NS];           // strobe phases, Q16 of a turn
 static int32_t R[NS];                   // shedding rate in harmonics, Q8
 static int32_t Q[NS], QT[NS];           // the harmonic the wind is pulling towards, and for how long
 static int32_t GX[NG], GV[NG], GA[NG], GW[NG];
+static int32_t LX[NL], LY[NL], LV[NL], LP[NL], LC[NL];
 static int32_t LAT[64 + 180];           // the clouds' lattice
 static int32_t C0[6], C1[10];           // one row of it, each layer
 static uint8_t LR[256], LG[256], LB[256];  // cloud colour by density
@@ -167,6 +171,19 @@ static int32_t gauge(int32_t i, int32_t n) {
   return (d * (256 + jit)) >> 8;
 }
 
+// k leaves just ahead of gust g, at its speed give or take an eighth
+static void leaves(int32_t g, int32_t k) {
+  for (int32_t l = 0; l < NL && k > 0; l++) {
+    if (LC[l] != 0) continue;
+    LX[l] = -((2 + rndi(16)) << 8);
+    LY[l] = (Y0 + 4 + rndi(L - 8)) << 8;
+    LV[l] = (GV[g] * (224 + rndi(64))) >> 8;
+    LP[l] = rndi(4096);
+    LC[l] = 1 + rndi(3);
+    k--;
+  }
+}
+
 static void weather() {
   w1 = (w1 + 25861) & MASK;
   w2 = (w2 + 63013) & MASK;
@@ -184,6 +201,7 @@ static void weather() {
         GV[g] = ((12 + rndi(10) + (U >> 4)) << 8) / 60;
         GA[g] = ((40 + rndi(140)) * (128 + U)) >> 8;
         GW[g] = 8 + rndi(14);
+        leaves(g, GA[g] >> 7);
         break;
       }
   }
@@ -196,6 +214,7 @@ static void weather() {
         GV[g] = ((8 + rndi(5)) << 8) / 60;
         GA[g] = 300 + rndi(200);
         GW[g] = 30 + rndi(14);
+        leaves(g, 6 + rndi(5));
         break;
       }
   }
@@ -203,6 +222,16 @@ static void weather() {
     if (GA[g] == 0) continue;
     GX[g] += GV[g];
     if (GX[g] > (W + 48) << 8) GA[g] = 0;
+  }
+  // the leaves ride their gust across, fluttering and sinking a little
+  for (int32_t l = 0; l < NL; l++) {
+    if (LC[l] == 0) continue;
+    LX[l] += LV[l];
+    LP[l] = (LP[l] + 70) & 4095;
+    LY[l] += 3 + ((sn(LP[l]) * 44) >> 14);
+    if (LY[l] < Y0 << 8) LY[l] = Y0 << 8;
+    if (LY[l] > Y1 << 8) LY[l] = Y1 << 8;
+    if (LX[l] > (W + 2) << 8) LC[l] = 0;
   }
 }
 
@@ -425,6 +454,27 @@ void draw() {
         F[o + 2] = (uint8_t)(B > 255 ? 255 : B);
       }
     }
+  }
+  // the leaves, turning over as they go: flat, edge on, end on
+  for (int32_t l = 0; l < NL; l++) {
+    if (LC[l] == 0) continue;
+    const int32_t x = LX[l] >> 8, y = LY[l] >> 8;
+    if (x < 0 || x >= W) continue;
+    const int32_t* c = LEAF[LC[l]];
+    const int32_t t = sn(LP[l] * 3);
+    int32_t o = (y * W + x) * 3;
+    F[o] = (uint8_t)c[0];
+    F[o + 1] = (uint8_t)c[1];
+    F[o + 2] = (uint8_t)c[2];
+    if (t > 8192 && x + 1 < W)
+      o += 3;
+    else if (t < -8192)
+      o += W * 3;
+    else
+      continue;
+    F[o] = (uint8_t)((c[0] * 200) >> 8);
+    F[o + 1] = (uint8_t)((c[1] * 200) >> 8);
+    F[o + 2] = (uint8_t)((c[2] * 200) >> 8);
   }
   // the frame that holds them, with a brass pin at each end of each string
   for (int32_t x = 0; x < W; x++)
