@@ -240,12 +240,14 @@ static void seaTick() {
       if (!WA[w]) continue;
       const int32_t p = tk - WT[w] - ((WO[w] * (x - 32)) >> 5) - BR;
       if (p < 0 || p >= UP + DN) continue;
-      const int32_t r = (((WH[w] * rb) >> 8) * PRF[p]) >> 8;
+      int32_t r = (WH[w] * rb) >> 8;
+      if (r > 3072) r = 3072 + ((r - 3072) >> 1);
+      r = (r * PRF[p]) >> 8;
       if (r > up) up = r;
     }
     YS[x] = base;
     S[x] = base + up;
-    const int32_t wt = WET[x] - 1;
+    const int32_t wt = WET[x] - 1 - ((WET[x] - S[x]) >> 11);
     WET[x] = wt > S[x] ? wt : S[x];
   }
 }

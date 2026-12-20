@@ -241,12 +241,15 @@ function sea(s) {
       if (!s.WA[w]) continue;
       const p = s.tk - s.WT[w] - ((s.WO[w] * (x - 32)) >> 5) - BR;
       if (p < 0 || p >= UP + DN) continue;
-      const r = (((s.WH[w] * rb) >> 8) * PR[p]) >> 8;
+      // a big wave runs further, but less than its height says: the sand slows it
+      let r = (s.WH[w] * rb) >> 8;
+      if (r > 3072) r = 3072 + ((r - 3072) >> 1);
+      r = (r * PR[p]) >> 8;
       if (r > up) up = r;
     }
     s.YS[x] = base;
     s.S[x] = base + up;
-    const wt = s.WET[x] - 1;
+    const wt = s.WET[x] - 1 - ((s.WET[x] - s.S[x]) >> 11); // sand far above the water dries sooner
     s.WET[x] = wt > s.S[x] ? wt : s.S[x];
   }
 }
