@@ -419,7 +419,7 @@ static void loose(int32_t x, int32_t y, int32_t r, int32_t face) {
   RR[k] = r;
   RC[k] = t & 7;
   RP[k] = face ? 1 : 0;
-  scar(x, y, r < 1 ? 1 : r > 3 ? 3 : r);
+  scar(x, y, r < 1 ? 1 : r > 2 ? 2 : r);
 }
 
 static void gullyStone(int32_t r) {
@@ -568,7 +568,7 @@ static void tick(int32_t boost) {
     by = y;
     bx = GX[y] >> 8;
     puff(bx << 12, y << 12, 28, 260, 255);
-    scar(bx, y, 3);
+    scar(bx, y, 2);
   }
   if (bn > 0 && rndi(4) == 0) {
     bn--;
@@ -814,7 +814,7 @@ void draw() {
       FB[o + 2] = (uint8_t)b;
     }
   }
-  // fresh scars on the cliff, pale where the stone came away
+  // fresh scars on the cliff, a ragged patch a shade paler where the stone came away
   for (int32_t k = 0; k < NSC; k++) {
     const int32_t l = SL[k];
     if (l <= 0) continue;
@@ -826,11 +826,11 @@ void draw() {
         const int32_t x = SX[k] + i;
         if (x < 0 || x >= W || i * i + j * j > rr) continue;
         const int32_t p = y * W + x;
-        if (TM[p] == 255 || DEP[p]) continue;
+        if (TM[p] == 255 || DEP[p] || (hsh(x, y, k + 40) & 3) == 0) continue;
         const int32_t o = p * 3;
         for (int32_t c = 0; c < 3; c++) {
           const int32_t f = FB[o + c];
-          int32_t t = f + (f >> 2) + 30;
+          int32_t t = f + (f >> 3) + 14;
           if (t > 255) t = 255;
           FB[o + c] = (uint8_t)(f + (((t - f) * l) >> 8));
         }

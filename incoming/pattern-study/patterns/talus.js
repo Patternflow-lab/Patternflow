@@ -439,7 +439,7 @@ function loose(s, x, y, r, face) {
   s.RR[k] = r;
   s.RC[k] = t & 7;
   s.RP[k] = face ? 1 : 0;
-  scar(s, x, y, r < 1 ? 1 : r > 3 ? 3 : r);
+  scar(s, x, y, r < 1 ? 1 : r > 2 ? 2 : r);
 }
 
 function gullyStone(s, r) {
@@ -587,7 +587,7 @@ function tick(s, boost) {
     s.by = y;
     s.bx = s.GX[y] >> 8;
     puff(s, s.bx << 12, y << 12, 28, 260, 255);
-    scar(s, s.bx, y, 3);
+    scar(s, s.bx, y, 2);
   }
   if (s.bn > 0 && rndi(s, 4) === 0) {
     s.bn--;
@@ -820,7 +820,7 @@ export function draw(display, params) {
       F[o + 2] = b;
     }
   }
-  // fresh scars on the cliff, pale where the stone came away
+  // fresh scars on the cliff, a ragged patch a shade paler where the stone came away
   for (let k = 0; k < NSC; k++) {
     const l = s.SL[k];
     if (l <= 0) continue;
@@ -832,10 +832,10 @@ export function draw(display, params) {
         const x = s.SX[k] + i;
         if (x < 0 || x >= W || i * i + j * j > rr) continue;
         const p = y * W + x;
-        if (s.TM[p] === 255 || DEP[p]) continue;
+        if (s.TM[p] === 255 || DEP[p] || (hsh(x, y, k + 40) & 3) === 0) continue;
         const o = p * 3;
         for (let c = 0; c < 3; c++) {
-          let t = F[o + c] + (F[o + c] >> 2) + 30;
+          let t = F[o + c] + (F[o + c] >> 3) + 14;
           if (t > 255) t = 255;
           F[o + c] += ((t - F[o + c]) * l) >> 8;
         }
