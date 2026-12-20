@@ -60,11 +60,11 @@ const KTA = [2, 7, 16]; // how far a piece's tip moves its glint
 const GZ = [
   92, 150, 126, 58, 112, 98, // celadon, and its incised lines
   214, 214, 204, 30, 58, 168, // blue-and-white porcelain
-  152, 62, 28, 96, 34, 16, // persimmon, and where it pooled
+  132, 46, 20, 82, 26, 12, // persimmon, and where it pooled
   70, 44, 26, 160, 104, 52, // tenmoku, and its hare's fur
   122, 100, 80, 222, 212, 190, // buncheong clay, and its white slip
 ];
-const GOLD = [206, 148, 40];
+const GOLD = [222, 172, 52];
 const GOLDHI = [255, 226, 130];
 const URU = [16, 12, 12]; // black lacquer
 const OPEN = [28, 9, 7]; // an open crack
