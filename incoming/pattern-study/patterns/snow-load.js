@@ -692,8 +692,9 @@ export function draw(display, params) {
           let g = lit + 4 - (((((lit + 4) * 104) >> 8) * sh) >> 8);
           let bb = lb - ((((lb * 64) >> 8) * sh) >> 8);
           if (side > 0) {
-            r = (r * 230) >> 8;
-            g = (g * 236) >> 8;
+            r = (r * 222) >> 8;
+            g = (g * 222) >> 8;
+            bb = (bb * 222) >> 8;
           }
           r += ((SR[y] - r) * hz) >> 8;
           g += ((SG[y] - g) * hz) >> 8;
