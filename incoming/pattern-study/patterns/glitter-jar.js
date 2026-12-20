@@ -455,7 +455,15 @@ function tick(s) {
     s.VZ[i] = vz;
     s.PA[i] = (s.PA[i] + ((s.PR[i] * mul) >> 8) + ((iabs(vx) + iabs(vy)) >> 9)) & 255;
     if (y >= (H - s.HT[col]) << 12) {
-      if (s.HT[col] < BM) s.ST[col * BM + s.HT[col]++] = (k + 1) | ((s.PA[i] >> 3) << 3);
+      // it rolls off the steep side of a heap before it settles
+      let c = col;
+      for (let n = 0; n < 8; n++) {
+        const h = s.HT[c], hl = c > 0 ? s.HT[c - 1] : BM, hr = c < W - 1 ? s.HT[c + 1] : BM;
+        if (h - hl > 2 && hl <= hr) c--;
+        else if (h - hr > 2) c++;
+        else break;
+      }
+      if (s.HT[c] < BM) s.ST[c * BM + s.HT[c]++] = (k + 1) | ((s.PA[i] >> 3) << 3);
       s.PS[i] = 0;
       s.nfree--;
       continue;

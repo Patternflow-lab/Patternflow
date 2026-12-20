@@ -492,9 +492,20 @@ static void tick() {
     VZ[i] = vz;
     PA[i] = (uint8_t)((PA[i] + ((PR[i] * mul) >> 8) + ((iabs(vx) + iabs(vy)) >> 9)) & 255);
     if (y >= (H - HT[col]) << 12) {
-      if (HT[col] < BM) {
-        ST[col * BM + HT[col]] = (uint8_t)((k + 1) | ((PA[i] >> 3) << 3));
-        HT[col]++;
+      // it rolls off the steep side of a heap before it settles
+      int32_t c = col;
+      for (int32_t n = 0; n < 8; n++) {
+        const int32_t h = HT[c], hl = c > 0 ? HT[c - 1] : BM, hr = c < W - 1 ? HT[c + 1] : BM;
+        if (h - hl > 2 && hl <= hr)
+          c--;
+        else if (h - hr > 2)
+          c++;
+        else
+          break;
+      }
+      if (HT[c] < BM) {
+        ST[c * BM + HT[c]] = (uint8_t)((k + 1) | ((PA[i] >> 3) << 3));
+        HT[c]++;
       }
       PS[i] = 0;
       nfree--;
