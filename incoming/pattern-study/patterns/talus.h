@@ -57,6 +57,7 @@ static const int32_t JSA[3] = {11, 6, 3};       // LEDs between joints
 static const int32_t JMA[3] = {150, 256, 460};  // how many stones come down, Q8 of the middle
 static const int32_t WTA[5][3] = {{2, 8, 22}, {2, 7, 7}, {3, 5, 2}, {5, 3, 1}, {4, 1, 0}};  // how often each size falls
 static const int32_t BMA[3] = {110, 256, 540};   // how far a stone runs, Q8 of the middle
+static const int32_t SWA[3] = {170, 256, 370};   // how wide the fan spreads, Q8 of the middle
 static const int32_t RPA[3] = {16, 70, 300};     // stones a minute
 static const int32_t BTA[3] = {5400, 2700, 900}; // ticks between barrages, at least
 static const int32_t DR[6] = {430, 150, 80, 50, 34, 24};  // the fan's friction on a stone by its radius
@@ -399,7 +400,7 @@ static void settle(int32_t k) {
   RP[k] = -1;
 }
 
-static void move(int32_t k, int32_t bm) {
+static void move(int32_t k, int32_t bm, int32_t sw) {
   const int32_t r = RR[k];
   int32_t x = RX[k], y = RY[k], vx = VX[k], vy = VY[k];
   const int32_t ph = RP[k];
@@ -430,7 +431,7 @@ static void move(int32_t k, int32_t bm) {
     }
     if ((y >> 12) >= AY) {
       // out of the mouth and onto the fan
-      const int32_t sp = (vy * 140) >> 8;
+      const int32_t sp = (((vy * 140) >> 8) * sw) >> 8;
       vx = (vx >> 1) + lb + rndi(2 * sp + 1) - sp;
       RP[k] = 2;
       puff(x, y, 2 + r, 200, 170);
@@ -501,7 +502,7 @@ static void move(int32_t k, int32_t bm) {
 
 static void tick(int32_t boost) {
   tk++;
-  const int32_t bm = at3(BMA, k3);
+  const int32_t bm = at3(BMA, k3), sw = at3(SWA, k3);
   // frost lets go
   const int32_t p16 = at3(RPA, k4) * at3(JMA, k1) * 64 / 900 * boost;
   if ((int32_t)(rnd() & 65535) < p16) {
@@ -548,7 +549,7 @@ static void tick(int32_t boost) {
   cx += CVX;
   cy += CVY;
   for (int32_t k = 0; k < NR; k++)
-    if (RP[k] >= 0) move(k, bm);
+    if (RP[k] >= 0) move(k, bm, sw);
   for (int32_t d = 0; d < NDU; d++) {
     if (DL[d] <= 0) continue;
     DX[d] += DVX[d];
@@ -568,14 +569,14 @@ static void tick(int32_t boost) {
 
 // the old scree the panel opens on: a sorted cone under the gully and an apron along the foot
 static void oldScree() {
-  const int32_t bm = at3(BMA, k3), ns = 1 + ((k2 + 128) >> 8);
+  const int32_t bm = at3(BMA, k3), ns = 1 + ((k2 + 128) >> 8), spr = (150 * at3(SWA, k3)) >> 8;
   int32_t lf = (60 * bm) >> 8;
   if (lf > 80) lf = 80;
   for (int32_t y = AY; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       const int32_t dx = x - ax, dy = y - AY;
       const int32_t e = lf + (hsh(x >> 1, y >> 1, salt + 11) >> 5);
-      if (iabs(dx) * 256 > dy * 150 + 256 || ((dx * dx * 3) >> 2) + dy * dy > e * e) continue;
+      if (iabs(dx) * 256 > dy * spr + 256 || ((dx * dx * 3) >> 2) + dy * dy > e * e) continue;
       const int32_t p = y * W + x;
       const int32_t c = ORDER[rndi(ns)];
       DEP[p] = (uint8_t)(c + 1 + ((1 + rndi(3)) << 3));
@@ -585,7 +586,7 @@ static void oldScree() {
     const int32_t r = stoneSize();
     int32_t l = (LR[r] * bm) >> 8;
     l = (l * (128 + rndi(256))) >> 8;
-    const int32_t lat = ((rndi(257) - 128) * l * 150) >> 15;
+    const int32_t lat = ((rndi(257) - 128) * l * spr) >> 15;
     const int32_t c = ORDER[rndi(ns)];
     const int32_t f = rndi(40);
     const int32_t sh = 1 + rndi(3);

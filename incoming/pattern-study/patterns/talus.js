@@ -62,6 +62,7 @@ const WTA = [
   [4, 1, 0],
 ]; // how often each size falls, radius 0 to 4
 const BMA = [110, 256, 540]; // how far a stone runs, Q8 of the middle
+const SWA = [170, 256, 370]; // how wide the fan spreads, Q8 of the middle
 const RPA = [16, 70, 300]; // stones a minute
 const BTA = [5400, 2700, 900]; // ticks between barrages, at least
 const DR = [430, 150, 80, 50, 34, 24]; // the fan's friction on a stone by its radius, Q12 a tick a tick
@@ -419,7 +420,7 @@ function settle(s, k) {
   s.RP[k] = -1;
 }
 
-function move(s, k, bm) {
+function move(s, k, bm, sw) {
   const r = s.RR[k];
   let x = s.RX[k], y = s.RY[k], vx = s.VX[k], vy = s.VY[k];
   const ph = s.RP[k];
@@ -450,7 +451,7 @@ function move(s, k, bm) {
     }
     if (y >> 12 >= AY) {
       // out of the mouth and onto the fan
-      const sp = (vy * 140) >> 8;
+      const sp = (((vy * 140) >> 8) * sw) >> 8;
       vx = (vx >> 1) + s.lb + rndi(s, 2 * sp + 1) - sp;
       s.RP[k] = 2;
       puff(s, x, y, 2 + r, 200, 170);
@@ -521,7 +522,7 @@ function move(s, k, bm) {
 
 function tick(s, boost) {
   s.tk++;
-  const bm = at3(BMA, s.k3);
+  const bm = at3(BMA, s.k3), sw = at3(SWA, s.k3);
   // frost lets go
   const p16 = tdiv(at3(RPA, s.k4) * at3(JMA, s.k1) * 64, 900) * boost;
   if ((rnd(s) & 65535) < p16) {
@@ -566,7 +567,7 @@ function tick(s, boost) {
   }
   s.cx += CVX;
   s.cy += CVY;
-  for (let k = 0; k < NR; k++) if (s.RP[k] >= 0) move(s, k, bm);
+  for (let k = 0; k < NR; k++) if (s.RP[k] >= 0) move(s, k, bm, sw);
   for (let d = 0; d < NDU; d++) {
     if (s.DL[d] <= 0) continue;
     s.DX[d] += s.DVX[d];
@@ -582,7 +583,7 @@ function tick(s, boost) {
 
 // the old scree the panel opens on: a sorted cone under the gully and an apron along the foot
 function oldScree(s) {
-  const bm = at3(BMA, s.k3), ns = 1 + ((s.k2 + 128) >> 8);
+  const bm = at3(BMA, s.k3), ns = 1 + ((s.k2 + 128) >> 8), spr = (150 * at3(SWA, s.k3)) >> 8;
   let lf = (60 * bm) >> 8;
   if (lf > 80) lf = 80;
   const ax = s.ax;
@@ -590,7 +591,7 @@ function oldScree(s) {
     for (let x = 0; x < W; x++) {
       const dx = x - ax, dy = y - AY;
       const e = lf + (hsh(x >> 1, y >> 1, s.salt + 11) >> 5);
-      if (iabs(dx) * 256 > dy * 150 + 256 || ((dx * dx * 3) >> 2) + dy * dy > e * e) continue;
+      if (iabs(dx) * 256 > dy * spr + 256 || ((dx * dx * 3) >> 2) + dy * dy > e * e) continue;
       const p = y * W + x;
       const c = ORDER[rndi(s, ns)];
       s.DEP[p] = c + 1 + ((1 + rndi(s, 3)) << 3);
@@ -601,7 +602,7 @@ function oldScree(s) {
     const r = size(s);
     let l = (LR[r] * bm) >> 8;
     l = (l * (128 + rndi(s, 256))) >> 8;
-    const lat = ((rndi(s, 257) - 128) * l * 150) >> 15;
+    const lat = ((rndi(s, 257) - 128) * l * spr) >> 15;
     const c = ORDER[rndi(s, ns)], f = rndi(s, 40);
     stamp(s, ax + lat, AY + 1 + l, r, c, f, 1 + rndi(s, 3));
   }
