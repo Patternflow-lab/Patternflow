@@ -253,7 +253,8 @@ static void strings() {
     }
     int32_t tgt = 0;
     if (m > 0) {
-      const int32_t d = r - m * 256;
+      // past the top harmonic the wire stays on it
+      const int32_t d = m == MM && r > MM * 256 ? 0 : r - m * 256;
       int32_t lock = 256 - (d * d) / 164;
       if (lock < 0) lock = 0;
       const int32_t wf = u > 256 ? 256 : u;

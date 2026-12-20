@@ -237,7 +237,8 @@ function strings(s) {
     }
     let tgt = 0;
     if (m > 0) {
-      const d = r - m * 256;
+      // past the top harmonic the wire stays on it
+      const d = m === MM && r > MM * 256 ? 0 : r - m * 256;
       let lock = 256 - tdiv(d * d, 164);
       if (lock < 0) lock = 0;
       const wf = u > 256 ? 256 : u;
