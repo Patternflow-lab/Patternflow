@@ -142,9 +142,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .close { flex: none; }
 .placed { margin: 0 0 6px; color: #9a9aa6; font-size: 13px; }
 .placed strong { color: var(--text); font-weight: 600; }
-.tags { display: flex; gap: 8px; align-items: baseline; }
-.chip { font-size: 12px; color: var(--family); white-space: nowrap; }
-.round { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+.tags { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.chip { font-size: 12px; color: var(--family); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.round { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; flex: none; }
 .round.new { color: var(--text); border-color: #8a8a96; }
 canvas.panel { display: block; width: 100%; height: auto; background: #000; border-radius: 4px; image-rendering: pixelated; }
 .card.portrait .card-body { display: grid; grid-template-columns: clamp(150px, 36%, 240px) minmax(0, 1fr); gap: 14px; align-items: start; }
