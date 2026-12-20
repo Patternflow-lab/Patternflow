@@ -504,9 +504,9 @@ void draw() {
       int32_t am = 150 + (yq >> 9);
       am = am < 40 ? 40 : am > 300 ? 300 : am;
       int32_t r = (80 * am) >> 8, g = (52 * am) >> 8, b = (34 * am) >> 8;
-      // and the sheets it hangs in
+      // and the sheet it hangs deepest in: where thick sheets overlap, the nearer middle wins
       const int32_t nn = fdiv(yq - mid, gap);
-      int32_t lit = 0;
+      int32_t lit = 0, hb = 0;
       for (int32_t n = nn - 1; n <= nn + 2; n++) {
         const int32_t h = mid + n * gap;
         if (h < -HM || h > HM) continue;
@@ -514,17 +514,22 @@ void draw() {
         if (e >= rch) continue;
         int32_t p = e <= bd ? 256 : 256 - (e - bd) * 256 / RDQ;
         p = (p * p) >> 8;
-        const int32_t ci = palAt(h);
-        r += (PAL[ci * 3] * p) >> 8;
-        g += (PAL[ci * 3 + 1] * p) >> 8;
-        b += (PAL[ci * 3 + 2] * p) >> 8;
-        lit += p;
+        if (p > lit) {
+          lit = p;
+          hb = h;
+        }
       }
-      if (lit > 160) {
-        const int32_t c = (lit - 160) >> 1;
-        r += c;
-        g += c;
-        b += c;
+      if (lit > 0) {
+        const int32_t ci = palAt(hb);
+        r += (PAL[ci * 3] * lit) >> 8;
+        g += (PAL[ci * 3 + 1] * lit) >> 8;
+        b += (PAL[ci * 3 + 2] * lit) >> 8;
+        if (lit > 160) {
+          const int32_t c = (lit - 160) >> 1;
+          r += c;
+          g += c;
+          b += c;
+        }
       }
       const int16_t* K = zc < 21299 ? KB : zc < 26624 ? KS : KT;
       dot(K, sx, sy, r, g, b, 256);

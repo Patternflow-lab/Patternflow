@@ -495,9 +495,9 @@ export function draw(display, params) {
       let am = 150 + (yq >> 9);
       am = am < 40 ? 40 : am > 300 ? 300 : am;
       let r = (80 * am) >> 8, g = (52 * am) >> 8, b = (34 * am) >> 8;
-      // and the sheets it hangs in
+      // and the sheet it hangs deepest in: where thick sheets overlap, the nearer middle wins
       const nn = fdiv(yq - mid, gap);
-      let lit = 0;
+      let lit = 0, hb = 0;
       for (let n = nn - 1; n <= nn + 2; n++) {
         const h = mid + n * gap;
         if (h < -HM || h > HM) continue;
@@ -505,17 +505,22 @@ export function draw(display, params) {
         if (e >= rch) continue;
         let p = e <= bd ? 256 : 256 - tdiv((e - bd) * 256, RDQ);
         p = (p * p) >> 8;
-        const ci = palAt(h);
-        r += (PAL[ci * 3] * p) >> 8;
-        g += (PAL[ci * 3 + 1] * p) >> 8;
-        b += (PAL[ci * 3 + 2] * p) >> 8;
-        lit += p;
+        if (p > lit) {
+          lit = p;
+          hb = h;
+        }
       }
-      if (lit > 160) {
-        const c = (lit - 160) >> 1;
-        r += c;
-        g += c;
-        b += c;
+      if (lit > 0) {
+        const ci = palAt(hb);
+        r += (PAL[ci * 3] * lit) >> 8;
+        g += (PAL[ci * 3 + 1] * lit) >> 8;
+        b += (PAL[ci * 3 + 2] * lit) >> 8;
+        if (lit > 160) {
+          const c = (lit - 160) >> 1;
+          r += c;
+          g += c;
+          b += c;
+        }
       }
       const K = zc < 21299 ? KB : zc < 26624 ? KS : KT;
       dot(B, K, sx, sy, r, g, b, 256);
