@@ -46,21 +46,23 @@ constexpr int32_t EJ = 72;  // ticks the camera takes to push a print out
 constexpr int32_t LD = 54;  // ticks it takes to drop on the pile
 constexpr int32_t LV = 64;  // ticks to take one away
 constexpr int32_t BK = 78;  // ticks to put one back
-constexpr int32_t FIN = 1800;  // standard ticks to develop fully
+constexpr int32_t FIN = 1500;  // standard ticks to develop fully
 static const int32_t OPA[3] = {34, 62, 66};    // the opacifier's teal
-static const int32_t RAW[3] = {214, 210, 194}; // film the reagent never reached
+static const int32_t RAW[3] = {40, 34, 46};    // film the reagent never reached: no white pigment, so the negative shows
+static const int32_t FRONT[3] = {156, 90, 44}; // the reagent's edge where it stopped
 
 // the knobs' anchors at -1, 0 and 1
-static const int32_t SHA[3] = {5400, 1500, 360};  // ticks between shots
+static const int32_t SHA[3] = {5400, 1200, 300};  // ticks between shots
 static const int32_t RTA[3] = {110, 256, 560};    // how fast a print develops, Q8 of the standard
-static const int32_t CNA[3] = {292, 246, 172};    // contrast, Q8
-static const int32_t FLA[3] = {0, 12, 54};        // the blacks lifted
+static const int32_t CNA[3] = {292, 246, 150};    // contrast, Q8
+static const int32_t FLA[3] = {0, 12, 70};        // the blacks lifted
 static const int32_t CRA[3] = {-2, 8, 40};        // the cast in red, green and blue
 static const int32_t CGA[3] = {0, 1, 10};
 static const int32_t CBA[3] = {2, -8, -34};
-static const int32_t USA[3] = {0, 26, 132};   // how far the reagent can stop short
-static const int32_t BLA[3] = {256, 196, 70}; // how easily it pools
+static const int32_t USA[3] = {0, 26, 250};   // how far the reagent can stop short
+static const int32_t BLA[3] = {256, 196, 40}; // how easily it pools
 static const int32_t RBA[3] = {0, 18, 70};    // how hard the rollers mark
+static const int32_t VGA[3] = {0, 24, 190};   // how dark the corners go
 static const int32_t FWA[3][3] = {{218, 216, 208}, {216, 210, 194}, {218, 204, 164}};  // the border
 
 static const int32_t SUNSET[3][2][3] = {
@@ -79,6 +81,7 @@ static const int32_t PETAL[6][3] = {
 float expiryK = 0.0f, pileK = 2.0f, chillK = 0.0f, shutterK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
+static uint8_t VG[IS * IS];  // how far each LED of a picture is toward its corners, 0..255
 static bool tablesBuilt = false;
 
 static uint8_t* BG = nullptr;  // the cloth
@@ -175,6 +178,11 @@ static void tables() {
     US = IM + NP * IA * 3;
     BL = US + NP * IA;
   }
+  for (int32_t j = 0; j < IS; j++)
+    for (int32_t i = 0; i < IS; i++) {
+      const int32_t dx = 2 * i - IS + 1, dy = 2 * j - IS + 1, t = (dx * dx + dy * dy) * 255 / (2 * (IS - 1) * (IS - 1));
+      VG[j * IS + i] = (uint8_t)((t * t) >> 8);
+    }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
     const int32_t p = a & 2047, q = p * (2048 - p);
@@ -410,7 +418,7 @@ static void expose(int32_t k) {
   else if (sk == 1) hill(k);
   else if (sk == 2) street(k);
   else flower(k);
-  LK[k] = 40 + rndi(300);
+  LK[k] = 100 + rndi(241);
   const int32_t sl = rndi(65536);
   for (int32_t j = 0; j < IS; j++)
     for (int32_t i = 0; i < IS; i++) {
@@ -418,9 +426,9 @@ static void expose(int32_t k) {
       const int32_t u = j * 5 + ed * 2 + 24 + (vn2(i * 12, j * 12, 7, sl) >> 1) + (vn2(i * 40, j * 40, 7, sl + 1) >> 3);
       US[k * IA + j * IS + i] = (uint8_t)c255(u);
     }
-  const int32_t nb = rndi(4);
-  int32_t bx[3] = {0, 0, 0}, by[3] = {0, 0, 0}, br[3] = {0, 0, 0};
-  for (int32_t b = 0; b < nb && b < 3; b++) {
+  const int32_t nb = 1 + rndi(4);
+  int32_t bx[4] = {0, 0, 0, 0}, by[4] = {0, 0, 0, 0}, br[4] = {0, 0, 0, 0};
+  for (int32_t b = 0; b < nb; b++) {
     bx[b] = 4 + rndi(IS - 8);
     by[b] = 4 + rndi(IS - 8);
     br[b] = 4 + rndi(6);
@@ -428,7 +436,7 @@ static void expose(int32_t k) {
   for (int32_t j = 0; j < IS; j++)
     for (int32_t i = 0; i < IS; i++) {
       int32_t v = 0;
-      for (int32_t b = 0; b < nb && b < 3; b++) {
+      for (int32_t b = 0; b < nb; b++) {
         const int32_t d = isqrt(((i - bx[b]) * (i - bx[b]) + (j - by[b]) * (j - by[b])) * 256);
         const int32_t w = 255 - d * 255 / (br[b] * 16) + (hsh(i, j, sl + 2 + b) >> 3);
         if (w > v) v = w;
@@ -470,15 +478,19 @@ static int32_t keptCount() {
 }
 // where a new print lies: somewhere along the pile, away from the one on top
 static void place(int32_t k) {
-  int32_t y = 0;
-  const int32_t top = pn > 0 ? Y1[PK[pn - 1]] >> 8 : -100;
-  for (int32_t t = 0; t < 4; t++) {
-    y = 36 + rndi(57);
-    if ((y - top < 0 ? top - y : y - top) >= 16) break;
+  const int32_t t1 = pn > 0 ? Y1[PK[pn - 1]] >> 8 : -100, t2 = pn > 1 ? Y1[PK[pn - 2]] >> 8 : -100;
+  int32_t y = 64, best = -1;
+  for (int32_t t = 0; t < 6; t++) {
+    const int32_t c = 32 + rndi(65), d1 = c - t1 < 0 ? t1 - c : c - t1, d2 = c - t2 < 0 ? t2 - c : c - t2;
+    const int32_t d = d1 < d2 ? d1 : d2;
+    if (d > best) {
+      best = d;
+      y = c;
+    }
   }
-  X1[k] = (28 + rndi(9)) << 8;
+  X1[k] = (24 + rndi(17)) << 8;
   Y1[k] = y << 8;
-  A1[k] = rndi(205) - 102;
+  A1[k] = rndi(301) - 150;
 }
 
 static void shoot() {
@@ -618,18 +630,25 @@ void update(float dt, const InputFrame& input) {
     for (int32_t k = 0; k < NP; k++) ST[k] = 0;
     const int32_t maxP = 1 + ((k2 + 128) >> 8);
     const int32_t iv = interval();
+    const int32_t age = (iv * 2) / 5, rate = at3(RTA, k3);
     for (int32_t n = 0; n < maxP; n++) {
-      const int32_t k = n;
+      const int32_t k = n, dv = (age + (maxP - 1 - n) * iv) * rate;
       expose(k);
       place(k);
       ST[k] = 2;
       AG[k] = 0;
-      DV[k] = (FIN + 600) << 8;
+      DV[k] = dv < (FIN + 600) << 8 ? dv : (FIN + 600) << 8;
       PK[pn++] = k;
     }
-    const int32_t top = maxP - 1, age = (iv * 2) / 5;
-    AG[top] = EJ + LD;
-    DV[top] = age * at3(RTA, k3);
+    const int32_t top = maxP - 1;
+    AG[top] = age < EJ + LD ? age : EJ + LD;
+    if (age < EJ + LD) {
+      // still on its way down from the camera
+      ST[top] = 1;
+      X0[top] = 32 << 8;
+      Y0[top] = -(PH >> 1) * 256;
+      A0[top] = 0;
+    }
     nt = iv - age;
     tk = 100;
     cm = -1;
@@ -653,7 +672,7 @@ static void levels(int32_t k) {
   const int32_t e = k1, c = k3, key = (d * 1024 + e + 256) * 1024 + c + 256;
   if (key == LKY[k]) return;
   LKY[k] = key;
-  const int32_t clr = ss(d, 40, 820), p0 = ss(d, 90, 900), p1 = ss(d, 200, 1200), p2 = ss(d, 380, FIN);
+  const int32_t clr = ss(d, 30, 520), p0 = ss(d, 60, 700), p1 = ss(d, 120, 950), p2 = ss(d, 250, FIN);
   int32_t con = at3(CNA, e);
   con = (con * (256 + (c >> 3))) >> 8;
   const int32_t fl0 = at3(FLA, e);
@@ -683,7 +702,7 @@ static void lay(int32_t lo, int32_t hi) {
   int32_t fw[3];
   for (int32_t i = 0; i < 3; i++)
     fw[i] = e < 0 ? FWA[0][i] + (FWA[1][i] - FWA[0][i]) * (e + 256) / 256 : FWA[1][i] + (FWA[2][i] - FWA[1][i]) * e / 256;
-  const int32_t thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e);
+  const int32_t thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e), vga0 = at3(VGA, e);
   for (int32_t n = hi - 1; n >= lo; n--) {
     const int32_t k = PK[n];
     pose(k, P);
@@ -699,7 +718,7 @@ static void lay(int32_t lo, int32_t hi) {
     const int32_t sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
     const int32_t lk = LK[k];
     const int32_t thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
-    const int32_t rim = ss(DV[k] >> 8, 0, 400), rbk = (rba * rim) >> 8;
+    const int32_t rim = ss(DV[k] >> 8, 0, 400), vga = (vga0 * rim) >> 8, rbk = (rba * rim) >> 8, sat = 40 + ((ss(DV[k] >> 8, 100, 1100) * 216) >> 8);
     const int32_t lb = k * 768, ib = k * IA, sx = 256 * co, sy = -256 * si;
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t dyq = y * 256 + 128 - cyq, dx0 = x0 * 256 + 128 - cxq;
@@ -723,19 +742,27 @@ static void lay(int32_t lo, int32_t hi) {
           if (i >= 0 && i < IS && j >= 0 && j < IS) {
             const int32_t q = ib + j * IS + i, u = US[q];
             if (u < thU) {
-              r = RAW[0];
-              g = RAW[1];
-              b = RAW[2];
-              if (u + 7 >= thU) {
-                r = (r * 120) >> 8;
-                g = (g * 84) >> 8;
-                b = (b * 70) >> 8;
+              if (u + 5 >= thU) {
+                r = FRONT[0];
+                g = FRONT[1];
+                b = FRONT[2];
+              } else {
+                r = RAW[0];
+                g = RAW[1];
+                b = RAW[2];
               }
             } else {
               const int32_t q3 = q * 3;
               r = LT[lb + IM[q3]];
               g = LT[lb + 256 + IM[q3 + 1]];
               b = LT[lb + 512 + IM[q3 + 2]];
+              if (sat < 256) {
+                // the dyes come in as a grey ghost first and take their colour as they finish
+                const int32_t Y = (r * 77 + g * 150 + b * 29) >> 8;
+                r = Y + (((r - Y) * sat) >> 8);
+                g = Y + (((g - Y) * sat) >> 8);
+                b = Y + (((b - Y) * sat) >> 8);
+              }
               if (rbk > 0) {
                 const int32_t rb = (RB[k * IS + j] * rbk) >> 8;
                 r += rb;
@@ -760,6 +787,12 @@ static void lay(int32_t lo, int32_t hi) {
                 r = (r * 150) >> 8;
                 g = (g * 110) >> 8;
                 b = (b * 96) >> 8;
+              }
+              if (vga > 0 && VG[j * IS + i] > 0) {
+                const int32_t v = (VG[j * IS + i] * vga) >> 8;
+                r -= (r * v) >> 8;
+                g -= (g * v) >> 8;
+                b -= (b * v) >> 8;
               }
               r = c255(r);
               g = c255(g);

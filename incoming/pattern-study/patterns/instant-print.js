@@ -46,20 +46,22 @@ const LD = 54; // ticks it takes to drop on the pile
 const LV = 64; // ticks to take one away
 const BK = 78; // ticks to put one back
 const OPA = [34, 62, 66]; // the opacifier's teal
-const RAW = [214, 210, 194]; // film the reagent never reached
-const FIN = 1800; // standard ticks to develop fully
+const RAW = [40, 34, 46]; // film the reagent never reached: no white pigment, so the negative shows
+const FRONT = [156, 90, 44]; // the reagent's edge where it stopped
+const FIN = 1500; // standard ticks to develop fully
 
 // the knobs' anchors at -1, 0 and 1
-const SHA = [5400, 1500, 360]; // ticks between shots
+const SHA = [5400, 1200, 300]; // ticks between shots
 const RTA = [110, 256, 560]; // how fast a print develops, Q8 of the standard
-const CNA = [292, 246, 172]; // contrast, Q8
-const FLA = [0, 12, 54]; // the blacks lifted
+const CNA = [292, 246, 150]; // contrast, Q8
+const FLA = [0, 12, 70]; // the blacks lifted
 const CRA = [-2, 8, 40]; // the cast in red, green and blue
 const CGA = [0, 1, 10];
 const CBA = [2, -8, -34];
-const USA = [0, 26, 132]; // how far the reagent can stop short
-const BLA = [256, 196, 70]; // how easily it pools
+const USA = [0, 26, 250]; // how far the reagent can stop short
+const BLA = [256, 196, 40]; // how easily it pools
 const RBA = [0, 18, 70]; // how hard the rollers mark
+const VGA = [0, 24, 190]; // how dark the corners go
 const FWA = [[218, 216, 208], [216, 210, 194], [218, 204, 164]]; // the border
 
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -68,6 +70,14 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const c255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
 
 // Bhaskara's sine, 4096 to the turn, Q14
+// how far each LED of a picture is toward its corners, 0..255
+const VG = new Uint8Array(IS * IS);
+for (let j = 0; j < IS; j++)
+  for (let i = 0; i < IS; i++) {
+    const dx = 2 * i - IS + 1, dy = 2 * j - IS + 1, t = tdiv((dx * dx + dy * dy) * 255, 2 * (IS - 1) * (IS - 1));
+    VG[j * IS + i] = (t * t) >> 8;
+  }
+
 const SIN = new Int32Array(4096);
 for (let a = 0; a < 4096; a++) {
   const p = a & 2047, q = p * (2048 - p);
@@ -383,7 +393,7 @@ function expose(s, k) {
   else if (sk === 1) hill(s, k);
   else if (sk === 2) street(s, k);
   else flower(s, k);
-  s.LK[k] = 40 + rndi(s, 300);
+  s.LK[k] = 100 + rndi(s, 241);
   const salt = rndi(s, 65536);
   for (let j = 0; j < IS; j++)
     for (let i = 0; i < IS; i++) {
@@ -391,9 +401,9 @@ function expose(s, k) {
       let u = j * 5 + ed * 2 + 24 + (vn2(i * 12, j * 12, 7, salt) >> 1) + (vn2(i * 40, j * 40, 7, salt + 1) >> 3);
       s.US[k * IA + j * IS + i] = c255(u);
     }
-  const nb = rndi(s, 4);
-  const bx = [0, 0, 0], by = [0, 0, 0], br = [0, 0, 0];
-  for (let b = 0; b < nb && b < 3; b++) {
+  const nb = 1 + rndi(s, 4);
+  const bx = [0, 0, 0, 0], by = [0, 0, 0, 0], br = [0, 0, 0, 0];
+  for (let b = 0; b < nb; b++) {
     bx[b] = 4 + rndi(s, IS - 8);
     by[b] = 4 + rndi(s, IS - 8);
     br[b] = 4 + rndi(s, 6);
@@ -401,7 +411,7 @@ function expose(s, k) {
   for (let j = 0; j < IS; j++)
     for (let i = 0; i < IS; i++) {
       let v = 0;
-      for (let b = 0; b < nb && b < 3; b++) {
+      for (let b = 0; b < nb; b++) {
         const d = isqrt(((i - bx[b]) * (i - bx[b]) + (j - by[b]) * (j - by[b])) * 256);
         const w = 255 - tdiv(d * 255, br[b] * 16) + (hsh(i, j, salt + 2 + b) >> 3);
         if (w > v) v = w;
@@ -440,15 +450,19 @@ function kept(s) {
 }
 // where a new print lies: somewhere along the pile, away from the one on top
 function place(s, k) {
-  let y = 0;
-  const top = s.pn > 0 ? s.Y1[s.PK[s.pn - 1]] >> 8 : -100;
-  for (let t = 0; t < 4; t++) {
-    y = 36 + rndi(s, 57);
-    if ((y - top < 0 ? top - y : y - top) >= 16) break;
+  const t1 = s.pn > 0 ? s.Y1[s.PK[s.pn - 1]] >> 8 : -100, t2 = s.pn > 1 ? s.Y1[s.PK[s.pn - 2]] >> 8 : -100;
+  let y = 64, best = -1;
+  for (let t = 0; t < 6; t++) {
+    const c = 32 + rndi(s, 65), d1 = c - t1 < 0 ? t1 - c : c - t1, d2 = c - t2 < 0 ? t2 - c : c - t2;
+    const d = d1 < d2 ? d1 : d2;
+    if (d > best) {
+      best = d;
+      y = c;
+    }
   }
-  s.X1[k] = (28 + rndi(s, 9)) << 8;
+  s.X1[k] = (24 + rndi(s, 17)) << 8;
   s.Y1[k] = y << 8;
-  s.A1[k] = rndi(s, 205) - 102;
+  s.A1[k] = rndi(s, 301) - 150;
 }
 
 function shoot(s) {
@@ -585,19 +599,25 @@ export function update(dt, input, params) {
     s.salt = rndi(s, 65536);
     cloth(s);
     // the pile as it lies when the panel opens, and the newest still coming up
-    const maxP = 1 + ((s.k2 + 128) >> 8), iv = interval(s);
+    const maxP = 1 + ((s.k2 + 128) >> 8), iv = interval(s), age = (iv * 2) / 5 | 0, rate = at3(RTA, s.k3);
     for (let n = 0; n < maxP; n++) {
-      const k = n;
+      const k = n, dv = (age + (maxP - 1 - n) * iv) * rate;
       expose(s, k);
       place(s, k);
       s.ST[k] = 2;
       s.AG[k] = 0;
-      s.DV[k] = (FIN + 600) << 8;
+      s.DV[k] = dv < (FIN + 600) << 8 ? dv : (FIN + 600) << 8;
       s.PK[s.pn++] = k;
     }
-    const top = maxP - 1, age = (iv * 2) / 5 | 0;
-    s.AG[top] = EJ + LD;
-    s.DV[top] = age * at3(RTA, s.k3);
+    const top = maxP - 1;
+    s.AG[top] = age < EJ + LD ? age : EJ + LD;
+    if (age < EJ + LD) {
+      // still on its way down from the camera
+      s.ST[top] = 1;
+      s.X0[top] = 32 << 8;
+      s.Y0[top] = -(PH >> 1) << 8;
+      s.A0[top] = 0;
+    }
     s.nt = iv - age;
     s.tk = 100;
     s.init = 1;
@@ -620,7 +640,7 @@ function levels(s, k) {
   const e = s.k1, c = s.k3, key = (d * 1024 + e + 256) * 1024 + c + 256;
   if (key === s.LKY[k]) return;
   s.LKY[k] = key;
-  const clr = ss(d, 40, 820), p0 = ss(d, 90, 900), p1 = ss(d, 200, 1200), p2 = ss(d, 380, FIN);
+  const clr = ss(d, 30, 520), p0 = ss(d, 60, 700), p1 = ss(d, 120, 950), p2 = ss(d, 250, FIN);
   let con = at3(CNA, e);
   con = (con * (256 + (c >> 3))) >> 8;
   const fl = at3(FLA, e);
@@ -649,7 +669,7 @@ function lay(s, lo, hi) {
   const P = [0, 0, 0];
   const e = s.k1;
   const fw = e < 0 ? FWA[0].map((v, i) => v + tdiv((FWA[1][i] - v) * (e + 256), 256)) : FWA[1].map((v, i) => v + tdiv((FWA[2][i] - v) * e, 256));
-  const thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e);
+  const thU0 = at3(USA, e), thB0 = at3(BLA, e), rba = at3(RBA, e), vga0 = at3(VGA, e);
   for (let n = hi - 1; n >= lo; n--) {
     const k = s.PK[n];
     pose(s, k, P);
@@ -665,7 +685,7 @@ function lay(s, lo, hi) {
     const sdu = (256 * co + 512 * si) >> 12, sdv = (512 * co - 256 * si) >> 12;
     const lk = s.LK[k];
     const thU = (thU0 * lk) >> 8, thB = 256 - (((256 - thB0) * lk) >> 8);
-    const rim = ss(s.DV[k] >> 8, 0, 400), rbk = (rba * rim) >> 8;
+    const rim = ss(s.DV[k] >> 8, 0, 400), vga = (vga0 * rim) >> 8, rbk = (rba * rim) >> 8, sat = 40 + ((ss(s.DV[k] >> 8, 100, 1100) * 216) >> 8);
     const LT = s.LT, IM = s.IM, US = s.US, BL = s.BL, RB = s.RB;
     const lb = k * 768, ib = k * IA, sx = 256 * co, sy = -256 * si;
     for (let y = y0; y <= y1; y++) {
@@ -690,19 +710,27 @@ function lay(s, lo, hi) {
           if (i >= 0 && i < IS && j >= 0 && j < IS) {
             const q = ib + j * IS + i, u = US[q];
             if (u < thU) {
-              r = RAW[0];
-              g = RAW[1];
-              b = RAW[2];
-              if (u + 7 >= thU) {
-                r = (r * 120) >> 8;
-                g = (g * 84) >> 8;
-                b = (b * 70) >> 8;
+              if (u + 5 >= thU) {
+                r = FRONT[0];
+                g = FRONT[1];
+                b = FRONT[2];
+              } else {
+                r = RAW[0];
+                g = RAW[1];
+                b = RAW[2];
               }
             } else {
               const q3 = q * 3;
               r = LT[lb + IM[q3]];
               g = LT[lb + 256 + IM[q3 + 1]];
               b = LT[lb + 512 + IM[q3 + 2]];
+              if (sat < 256) {
+                // the dyes come in as a grey ghost first and take their colour as they finish
+                const Y = (r * 77 + g * 150 + b * 29) >> 8;
+                r = Y + (((r - Y) * sat) >> 8);
+                g = Y + (((g - Y) * sat) >> 8);
+                b = Y + (((b - Y) * sat) >> 8);
+              }
               if (rbk > 0) {
                 const rb = (RB[k * IS + j] * rbk) >> 8;
                 r += rb;
@@ -727,6 +755,12 @@ function lay(s, lo, hi) {
                 r = (r * 150) >> 8;
                 g = (g * 110) >> 8;
                 b = (b * 96) >> 8;
+              }
+              if (vga > 0 && VG[j * IS + i] > 0) {
+                const v = (VG[j * IS + i] * vga) >> 8;
+                r -= (r * v) >> 8;
+                g -= (g * v) >> 8;
+                b -= (b * v) >> 8;
               }
               r = c255(r);
               g = c255(g);
