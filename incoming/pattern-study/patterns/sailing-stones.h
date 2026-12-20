@@ -11,16 +11,20 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine and a smooth step
-// and takes 56 KB from the heap in one piece: the frame, the mud's heights, the
-// clay's plates, the low and high ground and the ice cover of each LED. The
-// first update() lays the clay (each LED against 96 plate seeds, once) and runs
-// four floods before the panel opens. A tick moves the weather and, while the ice
-// moves, every panel and every stone on one; a stone ploughs its round groove each
-// time it has gone half an LED. A frame stamps each panel's 2x2 cells where the
-// panel has got to, then for each LED reads two height differences for the sun on
-// the mud, one cloud value walked along the row, the clay's tone and the ground's
-// height for water and ice; the stones are discs drawn last. No libm call runs
-// after setup().
+// and takes 80 KB from the heap in one piece: the frame, and for each LED the
+// mud's height, the clay's plate, the low and high ground, the ice cover and
+// three values kept between frames (the sun on its slope, the clay's tone and
+// that tone seen through water). Those three are worked out again round a stone
+// that ploughs, and everywhere when a flood softens the mud or the sun turns.
+// The first update() lays the clay (each LED against 96 plate seeds, once) and
+// runs four floods before the panel opens. A tick moves the weather and, while
+// the ice moves, every panel and every stone on one; a stone ploughs its round
+// groove each time it has gone half an LED. A frame stamps each panel's 2x2
+// cells again only when a panel has moved a whole LED, builds the light tables
+// again only when the sun's colour changes, then for each LED reads its kept
+// slope and tone, one cloud value walked along the row and the ground's height
+// for water and ice; the rain's rings and the stones are drawn last. No libm
+// call runs after setup().
 
 #pragma once
 #include <Arduino.h>

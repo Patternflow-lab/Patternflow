@@ -24,10 +24,13 @@
 // many floods, so the bed fills with the record of years of sailing.
 //
 // Between floods the lakebed lies dry and cracked under a low sun that wanders round the sky, with
-// cloud shadows passing over. Then rain fills the low ground first, the water freezes, the ice
-// cracks into panels and the wind takes them for a quarter of a minute before the ice melts and
-// the water dries off the high ground first. Now and then the ice holds together in one or two
-// great sheets whatever the knob says, and every stone on the bed sails the same way.
+// cloud shadows passing over. Then rain rings the water as it fills the low ground first, the
+// water freezes milky, the ice cracks into panels and the wind takes them for a quarter of a
+// minute before the ice melts and the water dries off the high ground first. Most floods reach
+// only the low ground, each to its own depth and tilted its own way by the wind, and the stones
+// on the dry islands stay where they are. Now and then the ice holds together in one or two great
+// sheets whatever the knob says, and every stone on the bed sails the same way. The panel opens on
+// the dry bed, halfway to the next flood.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
