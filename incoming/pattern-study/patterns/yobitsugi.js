@@ -59,7 +59,7 @@ const KTA = [2, 7, 16]; // how far a piece's tip moves its glint
 // the glazes, in the order the Pots knob brings them in: the body and its decoration
 const GZ = [
   92, 150, 126, 58, 112, 98, // celadon, and its incised lines
-  214, 214, 204, 30, 58, 168, // blue-and-white porcelain
+  200, 202, 194, 30, 58, 168, // blue-and-white porcelain
   132, 46, 20, 82, 26, 12, // persimmon, and where it pooled
   70, 44, 26, 160, 104, 52, // tenmoku, and its hare's fur
   122, 100, 80, 222, 212, 190, // buncheong clay, and its white slip
@@ -98,16 +98,16 @@ function isqrt(n) {
 
 // the decoration of each glaze, half an LED a step: how much of the second colour shows
 const DT = new Uint8Array(5 * 256);
-const BWR = new Uint8Array(256); // where the blue-and-white band holds its scroll
+const BWR = new Uint8Array(256); // where the blue-and-white bands hold their scrolls, 1 and 2
 const GLT = new Uint8Array(256); // the glint's falloff
 for (let i = 0; i < 256; i++) {
   const t = i >> 1; // LEDs across the period of 128
   const w = (a, b) => (t >= a && t < b ? 1 : 0);
   // celadon: pairs of incised lines
   DT[i] = (w(8, 10) + w(13, 15) + w(70, 72)) * 150;
-  // blue-and-white: two lines each side of a band that holds a scroll, and one more line lower
-  DT[256 + i] = (w(6, 8) + w(10, 11) + w(30, 31) + w(33, 35) + w(90, 93)) * 255;
-  BWR[i] = w(12, 29);
+  // blue-and-white: two bands that hold a scroll, two lines each side of each, and a line between
+  DT[256 + i] = (w(6, 8) + w(10, 11) + w(30, 31) + w(33, 35) + w(52, 54) + w(70, 72) + w(74, 75) + w(94, 95) + w(97, 99) + w(116, 118)) * 255;
+  BWR[i] = w(12, 29) + 2 * w(76, 93);
   // persimmon: a slow swell where the glaze pooled
   const s = SIN[(i * 16) & 4095];
   DT[512 + i] = s > 0 ? (s * 150) >> 14 : 0;
@@ -725,7 +725,7 @@ export function draw(display, params) {
           // the scroll in the porcelain's band
           const v = ((y * s.CA[c] - x * s.SA[c]) >> 10) + s.PV[c];
           const wv = (SIN[(v * 21) & 4095] * 64) >> 14;
-          const d = (u & 2047) - 328 - wv; // Q4 off the middle of the band, 20.5 LEDs down
+          const d = (u & 2047) - (BWR[ui] === 1 ? 328 : 1352) - wv; // Q4 off the middle of the band, 20.5 or 84.5 LEDs down
           const ad = d < 0 ? -d : d;
           if (ad < 26) m = 255;
         }

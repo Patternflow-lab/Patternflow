@@ -67,7 +67,7 @@ static const int32_t KTA[3] = {2, 7, 16};       // how far a piece's tip moves i
 // the glazes, in the order the Pots knob brings them in: the body and its decoration
 static const int32_t GZ[30] = {
     92,  150, 126, 58,  112, 98,   // celadon, and its incised lines
-    214, 214, 204, 30,  58,  168,  // blue-and-white porcelain
+    200, 202, 194, 30,  58,  168,  // blue-and-white porcelain
     132, 46,  20,  82,  26,  12,   // persimmon, and where it pooled
     70,  44,  26,  160, 104, 52,   // tenmoku, and its hare's fur
     122, 100, 80,  222, 212, 190,  // buncheong clay, and its white slip
@@ -82,7 +82,7 @@ float crazeK = 0.0f, potsK = 2.0f, giltK = 0.0f, slantK = 0.06f;  // where the L
 
 static int16_t SIN[4096];
 static uint8_t DT[5 * 256];  // the decoration of each glaze, half an LED a step
-static uint8_t BWR[256];     // where the blue-and-white band holds its scroll
+static uint8_t BWR[256];     // where the blue-and-white bands hold their scrolls, 1 and 2
 static uint8_t GLT[256];     // the glint's falloff
 static bool tablesBuilt = false;
 
@@ -175,9 +175,11 @@ static void tables() {
     const int32_t t = i >> 1;  // LEDs across the period of 128
     // celadon: pairs of incised lines
     DT[i] = (uint8_t)((win(t, 8, 10) + win(t, 13, 15) + win(t, 70, 72)) * 150);
-    // blue-and-white: two lines each side of a band that holds a scroll, and one more line lower
-    DT[256 + i] = (uint8_t)((win(t, 6, 8) + win(t, 10, 11) + win(t, 30, 31) + win(t, 33, 35) + win(t, 90, 93)) * 255);
-    BWR[i] = (uint8_t)win(t, 12, 29);
+    // blue-and-white: two bands that hold a scroll, two lines each side of each, and a line between
+    DT[256 + i] = (uint8_t)((win(t, 6, 8) + win(t, 10, 11) + win(t, 30, 31) + win(t, 33, 35) + win(t, 52, 54) +
+                             win(t, 70, 72) + win(t, 74, 75) + win(t, 94, 95) + win(t, 97, 99) + win(t, 116, 118)) *
+                            255);
+    BWR[i] = (uint8_t)(win(t, 12, 29) + 2 * win(t, 76, 93));
     // persimmon: a slow swell where the glaze pooled
     const int32_t s = SIN[(i * 16) & 4095];
     DT[512 + i] = (uint8_t)(s > 0 ? (s * 150) >> 14 : 0);
@@ -749,7 +751,7 @@ void draw() {
           // the scroll in the porcelain's band
           const int32_t v = ((y * CA[c] - x * SA[c]) >> 10) + PV[c];
           const int32_t wv = (SIN[(v * 21) & 4095] * 64) >> 14;
-          const int32_t d = (u & 2047) - 328 - wv;  // Q4 off the middle of the band, 20.5 LEDs down
+          const int32_t d = (u & 2047) - (BWR[ui] == 1 ? 328 : 1352) - wv;  // Q4 off the middle of the band, 20.5 or 84.5 LEDs down
           const int32_t ad = d < 0 ? -d : d;
           if (ad < 26) m = 255;
         }
