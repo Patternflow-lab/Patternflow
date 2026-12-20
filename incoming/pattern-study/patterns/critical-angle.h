@@ -10,14 +10,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() builds a Bhaskara sine and takes about
-// 165 KB from the heap in one piece: two sweeps of the streams' paths, each
-// spout's flow over the last 128 ticks, the glass's pull, the film the water
-// leaves, and four frame-sized buffers for drawing. A tick sweeps every
-// stream down the 128 rows. A frame draws the water, measures how far each
-// wet LED is from dry glass in two passes, and scans the three lamps' light
-// in along every row and column. The first update() works out the glass and
-// runs 600 ticks before the panel opens. No libm call runs after setup().
+// Cost. Everything is integer. setup() builds a Bhaskara sine and three small
+// tables and takes 123 KB from the heap in one piece: two sweeps of the
+// streams' paths, each spout's flow over the last 128 ticks, the glass's
+// pull, the film the water leaves, and one frame of what the water on each
+// LED lets out. A tick sweeps every stream down the 128 rows. A frame draws
+// the streams and beads into that frame, each wet LED taking its distance to
+// dry glass from the stream or bead it belongs to, then scans the three
+// lamps' light in along every row and column. The first update() works out
+// the glass and runs 300 ticks before the panel opens. No libm call runs
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -38,14 +40,14 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
-constexpr int32_t TICK = 16667;  // 60 ticks a second
-constexpr int32_t PRE = 600;     // ticks the pump has run before the panel opens: ten seconds
+constexpr int32_t TICK = 33333;  // 30 ticks a second: the water falls a row a tick
+constexpr int32_t PRE = 300;     // ticks the pump has run before the panel opens: ten seconds
 constexpr int32_t NS = 20;       // streams in a row at most
 constexpr int32_t MS = 12;       // spouts at most
 constexpr int32_t NB = 120;      // beads at most
 constexpr int32_t NG = 10;       // greasy spots on the glass
 constexpr int32_t QMIN = 6;      // the least flow that wets the glass
-constexpr int32_t HYS = 180;     // how much of where a row ran last tick it keeps, Q8
+constexpr int32_t HYS = 140;     // how much of where a row ran last tick it keeps, Q8
 constexpr int32_t RS = 2 * H * NS;
 
 // the knobs' anchors at -1, 0 and 1
@@ -53,16 +55,20 @@ static const int32_t SPA[5] = {1, 3, 5, 8, 12};  // spouts
 static const int32_t WKA[3] = {20, 70, 260};     // a stream's width to the root of its flow, Q8 LED
 static const int32_t QTA[3] = {300, 1400, 4000};  // the pump's flow
 static const int32_t RWA[3] = {10, 64, 150};     // how thick a roll wave is, Q8 of the flow
-static const int32_t RUA[3] = {600, 4200, 12000}, RVA[3] = {400, 2400, 4000};  // ticks the pump runs between stops
+static const int32_t RUA[3] = {300, 2100, 6000}, RVA[3] = {200, 1200, 2000};  // ticks the pump runs between stops
 static const int32_t PLA[3] = {256, 0, 0};       // how far a stream beads, Q8
-static const int32_t ABR[3] = {250, 60, 10}, ABG[3] = {90, 25, 5}, ABB[3] = {200, 50, 8};  // what the glass drinks, Q12
-static const int32_t SCA[3] = {260, 120, 40};    // what it scatters, Q12
-// the lamps: left, right and bottom
-static const int32_t LR[3] = {255, 20, 150}, LG[3] = {120, 190, 40}, LB[3] = {20, 230, 255};
+static const int32_t SCA[3] = {160, 45, 15};    // what the glass scatters out of a beam a LED, of 65536
+static const int32_t TNR[3] = {160, 35, 5}, TNB[3] = {110, 25, 3};  // what it drinks of the red and the blue beyond that, Q12
+// the lamps, left, right and bottom: amber, teal and violet
+static const int32_t LR[3] = {255, 0, 150}, LG[3] = {120, 190, 0}, LB[3] = {0, 230, 255};
+constexpr int32_t FMAX = 3600;  // the most a LED of water lets out, of 65536
 
 float wettingK = 0.0f, spoutsK = 2.0f, pumpK = 0.0f, clarityK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
+static int16_t RC[128];  // 65536 over 128..255: a division by a flow done as a multiply
+static int16_t WQ[256];  // how wide water runs for the flow reaching it over its steady flow, Q6
+static int16_t CU[256];  // how much of the light reaching it a wet LED lets out, by how far it is from dry glass
 static bool tablesBuilt = false;
 
 static int16_t* QH = nullptr;  // each spout's flow over the last 128 ticks
@@ -71,12 +77,16 @@ static int16_t* V = nullptr;   // its slope, Q8 LED a row
 static int16_t* WD = nullptr;  // its width when the pump runs steady, Q8 LED
 static int16_t* K = nullptr;   // the spouts that feed it
 static int16_t* S = nullptr;   // its share of their flow, Q8
+static int16_t* Q = nullptr;   // its flow while the pump runs steady
+static int16_t* QA = nullptr;  // the flow in it now
+static int16_t* WE = nullptr;  // and the width that flow holds, Q8 LED
 static int16_t* FX = nullptr;  // the glass's pull sideways
-static uint16_t* C = nullptr;  // how much of each LED the water covers, of 256
-static uint16_t* T = nullptr;  // how much of the light it takes gets out
-static uint16_t* E = nullptr;  // the frame
+static uint16_t* F = nullptr;  // how much of the light reaching it the water on each LED lets out, of 65536
 static uint8_t* M = nullptr;   // the film the water leaves
-static uint8_t* D = nullptr;   // how far each LED is from dry glass, thirds of a LED
+static int32_t IB[W];           // the bottom lamp's light left in each column
+static int32_t FR[W], EL[W], EB[W];  // what a row lets out, and what it shows of the left and bottom lamps
+static int32_t TT[3 * H];       // what is left of each colour after so many LEDs of glass, beyond the green, Q12
+static int32_t KL[3 * W], KR[3 * W], KB[3 * H];  // each lamp's colour where it has come to, Q8
 
 static int32_t init = 0, acc = 0, tc = 0;
 static uint32_t rs = 1;
@@ -87,6 +97,7 @@ static int32_t RN[2 * H];
 static uint8_t US[NS];
 static int32_t GX[NG], GY[NG], GR[NG], GL[NG];
 static uint16_t GM[H];
+static int32_t G0[NG], GC[NG * 12];  // each spot's first row, and its half width on each of its rows, Q8 LED
 static int32_t nb = 0;
 static int32_t BX[NB], BY[NB], BR[NB], BT[NB];
 static int32_t pon = 1, pt = 0, qf = 0, rst = 0, rpt = 0, rper = 40;
@@ -129,8 +140,8 @@ static int32_t hsh(int32_t i, int32_t j, int32_t s) {
 static void tables() {
   if (tablesBuilt) return;
   if (!QH) {
-    const size_t s16 = (size_t)MS * H + (size_t)RS * 5 + (size_t)N * 3 + (size_t)N * 3;
-    const size_t sz = s16 * 2 + (size_t)N * 2;
+    const size_t s16 = (size_t)MS * H + (size_t)RS * 8 + (size_t)N * 2;
+    const size_t sz = s16 * 2 + (size_t)N;
     uint8_t* m = (uint8_t*)PFMem::alloc(sz);
     if (!m) return;
     QH = (int16_t*)m;
@@ -139,12 +150,12 @@ static void tables() {
     WD = V + RS;
     K = WD + RS;
     S = K + RS;
-    FX = S + RS;
-    C = (uint16_t*)(FX + N);
-    T = C + N;
-    E = T + N;
-    M = (uint8_t*)(E + N * 3);
-    D = M + N;
+    Q = S + RS;
+    WE = Q + RS;
+    QA = WE + RS;
+    FX = QA + RS;
+    F = (uint16_t*)(FX + N);
+    M = (uint8_t*)(F + N);
   }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
@@ -152,6 +163,9 @@ static void tables() {
     const int32_t v = (int32_t)((int64_t)16 * q * 16384 / (20971520 - 4 * q));
     SIN[a] = (int16_t)(a < 2048 ? v : -v);
   }
+  for (int32_t i = 0; i < 128; i++) RC[i] = (int16_t)(65536 / (128 + i));
+  for (int32_t r = 0; r < 256; r++) WQ[r] = (int16_t)(192 + isqrt(r << 6));
+  for (int32_t d = 0; d < 256; d++) CU[d] = (int16_t)(((d <= 4 ? 448 : d < 13 ? 448 - (d - 4) * 35 : 128) * 421) >> 8);
   tablesBuilt = true;
 }
 
@@ -194,14 +208,18 @@ static void spot(int32_t k, bool first) {
   GX[k] = (4 + rndi(56)) << 8;
   GY[k] = (14 + rndi(104)) << 8;
   GR[k] = 448 + rndi(640);
-  GL[k] = first ? rndi(3600) : 1200 + rndi(2400);
+  GL[k] = first ? rndi(1800) : 600 + rndi(1200);
 }
 static void spotRows() {
   for (int32_t y = 0; y < H; y++) GM[y] = 0;
   for (int32_t k = 0; k < NG; k++) {
-    const int32_t y0 = (GY[k] - GR[k]) >> 8, y1 = (GY[k] + GR[k]) >> 8;
-    for (int32_t y = y0; y <= y1; y++)
+    const int32_t y0 = (GY[k] - GR[k]) >> 8, y1 = (GY[k] + GR[k]) >> 8, r = GR[k];
+    G0[k] = y0;
+    for (int32_t y = y0; y <= y1; y++) {
+      const int32_t dy = (y << 8) + 128 - GY[k];
+      GC[k * 12 + y - y0] = isqrt(r * r - dy * dy > 0 ? r * r - dy * dy : 0);
       if (y >= 0 && y < H) GM[y] |= (uint16_t)(1 << k);
+    }
   }
 }
 
@@ -248,6 +266,8 @@ static inline void mv(int32_t d, int32_t e) {
   WD[d] = WD[e];
   K[d] = K[e];
   S[d] = S[e];
+  Q[d] = Q[e];
+  WE[d] = WE[e];
 }
 static inline void swp(int16_t* A, int32_t a, int32_t c) {
   const int16_t t = A[a];
@@ -265,6 +285,8 @@ static int32_t join(int32_t b, int32_t n, int32_t y) {
       swp(WD, a, c);
       swp(K, a, c);
       swp(S, a, c);
+      swp(Q, a, c);
+      swp(WE, a, c);
     }
   }
   int32_t i = 0;
@@ -278,7 +300,7 @@ static int32_t join(int32_t b, int32_t n, int32_t y) {
       if (GX[k] > X[a] && GX[k] < X[c]) apart = 1;
     }
     if (!apart && X[c] - X[a] < (WD[a] + WD[c]) >> 1) {
-      const int32_t qa = (qsum(K[a]) * S[a]) >> 8, qc = (qsum(K[c]) * S[c]) >> 8;
+      const int32_t qa = Q[a], qc = Q[c];
       const int32_t q = qa + qc > 1 ? qa + qc : 1;
       const int32_t la = X[a] - (WD[a] >> 1), lc = X[c] - (WD[c] >> 1);
       const int32_t ra = X[a] + (WD[a] >> 1), rc = X[c] + (WD[c] >> 1);
@@ -290,6 +312,8 @@ static int32_t join(int32_t b, int32_t n, int32_t y) {
       const int32_t qs = qsum(K[a]);
       const int32_t sc = qs > 0 ? q * 256 / qs : 256;
       S[a] = (int16_t)(sc > 256 ? 256 : sc);
+      Q[a] = (int16_t)q;
+      WE[a] = (int16_t)weq(q);
       for (int32_t k = i + 1; k < n - 1; k++) mv(b + k, b + k + 1);
       n--;
     } else i++;
@@ -306,20 +330,20 @@ static void tick() {
     if (pon) {
       pt = at3(RUA, k3) + rndi(at3(RVA, k3));
       rst = tc;
-    } else pt = 300 + rndi(200);
+    } else pt = 150 + rndi(100);
   }
   const int32_t qt = at3(QTA, k3);
   int32_t tgt = pon ? qt : 0;
-  if (pon && tc - rst < 120) tgt = qt + ((qt * (120 - (tc - rst))) >> 7);
-  qf += (tgt - qf) >> 4;
+  if (pon && tc - rst < 60) tgt = qt + ((qt * (60 - (tc - rst))) >> 6);
+  qf += (tgt - qf) >> 3;
   if (!pon && qf < 8) qf = 0;
   // roll waves: a pulse every half to one second
   rpt++;
   if (rpt >= rper) {
     rpt = 0;
-    rper = 28 + rndi(30);
+    rper = 14 + rndi(15);
   }
-  const int32_t rw = rpt < 5 ? rpt * 51 : rpt < 26 ? 256 - (rpt - 5) * 12 : 0;
+  const int32_t rw = rpt < 3 ? rpt * 85 : rpt < 13 ? 256 - (rpt - 3) * 25 : 0;
   const int32_t rwk = at3(RWA, k3);
   // the spouts: their shares wander and their jets sway
   const int32_t t0 = tc & (H - 1);
@@ -329,19 +353,19 @@ static void tick() {
       QH[i * H + t0] = 0;
       continue;
     }
-    if (rndi(400) == 0) SPT[i] = 128 + rndi(256);
-    SPF[i] += (SPT[i] - SPF[i]) >> 6;
-    SPV[i] += rndi(9) - 4;
-    SPV[i] -= SPV[i] >> 5;
+    if (rndi(200) == 0) SPT[i] = 128 + rndi(256);
+    SPF[i] += (SPT[i] - SPF[i]) >> 5;
+    SPV[i] += rndi(13) - 6;
+    SPV[i] -= SPV[i] >> 4;
     QN[i] = qt * SPF[i] / (nsp * 256);
     const int32_t q = qf * SPF[i] / (nsp * 256);
     QH[i * H + t0] = (int16_t)(q + ((q * rw * rwk) >> 16));
   }
-  l1 = (l1 + 3) & 1048575;  // the lamps breathe: once in 97 s
-  l2 = (l2 + 5) & 1048575;  // 58 s
-  l3 = (l3 + 4) & 1048575;  // 73 s
-  d1 = (d1 + 7) & 1048575;  // a draught leans on the wall: once in 42 s
-  d2 = (d2 + 11) & 1048575;  // and ripples up it
+  l1 = (l1 + 6) & 1048575;   // the lamps breathe: once in 97 s
+  l2 = (l2 + 10) & 1048575;  // 58 s
+  l3 = (l3 + 8) & 1048575;   // 73 s
+  d1 = (d1 + 14) & 1048575;  // a draught leans on the wall: once in 42 s
+  d2 = (d2 + 22) & 1048575;  // and ripples up it
   // greasy spots come and go
   int32_t moved = 0;
   for (int32_t k = 0; k < NG; k++) {
@@ -360,7 +384,9 @@ static void tick() {
   for (int32_t i = 0; i < nsp; i++) {
     X[b0 + n] = (int16_t)SPX[i];
     V[b0 + n] = (int16_t)SPV[i];
-    WD[b0 + n] = (int16_t)weq(QN[i]);
+    Q[b0 + n] = (int16_t)QN[i];
+    WE[b0 + n] = (int16_t)weq(QN[i]);
+    WD[b0 + n] = WE[b0 + n];
     K[b0 + n] = (int16_t)(1 << i);
     S[b0 + n] = 256;
     n++;
@@ -377,7 +403,7 @@ static void tick() {
       const int32_t a = bc + i;
       mv(a, bp + i);
       int32_t x = X[a], v = V[a], w = WD[a];
-      const int32_t q = (qsum(K[a]) * S[a]) >> 8;
+      const int32_t q = Q[a];
       const int32_t cx = x >> 8;
       const int32_t ci = y * W + (cx < 0 ? 0 : cx > 63 ? 63 : cx);
       // the glass, the draught, and the film the stream left before
@@ -389,9 +415,7 @@ static void tick() {
       while (sm) {
         const int32_t k = top(sm);
         sm &= ~(1 << k);
-        const int32_t dyy = (y << 8) + 128 - GY[k], r = GR[k];
-        const int32_t hc = isqrt(r * r - dyy * dyy > 0 ? r * r - dyy * dyy : 0);
-        const int32_t gx = GX[k];
+        const int32_t hc = GC[k * 12 + y - G0[k]], gx = GX[k];
         const int32_t ov = x < gx ? x + (w >> 1) - (gx - hc) : gx + hc - (x - (w >> 1));
         if (ov > 0) f += x < gx ? -(ov >> 4) : ov >> 4;
       }
@@ -407,8 +431,10 @@ static void tick() {
       // where this row ran last tick: the nearest stream from the same spouts, of about this width
       int32_t best = -1, bd = 512;
       for (int32_t j = 0; j < on; j++) {
-        if (US[j] || (K[bo + j] & K[a]) == 0 || iabs(WD[bo + j] - w) > (w >> 2) + 256) continue;
-        const int32_t d = iabs(X[bo + j] - x);
+        const int32_t xo = X[bo + j];
+        if (xo - x >= bd) break;
+        if (x - xo >= bd || US[j] || (K[bo + j] & K[a]) == 0 || iabs(WD[bo + j] - w) > (w >> 2) + 256) continue;
+        const int32_t d = iabs(xo - x);
         if (d < bd) {
           bd = d;
           best = j;
@@ -420,7 +446,7 @@ static void tick() {
         v += ((V[bo + best] - v) * HYS) >> 8;
       }
       // the width spreads or draws in toward what its flow holds, a little a row
-      int32_t dw = (weq(q) - w) >> 3;
+      int32_t dw = (WE[a] - w) >> 3;
       dw = dw > 72 ? 72 : dw < -72 ? -72 : dw;
       w += dw;
       w = w < 160 ? 160 : w > 16384 ? 16384 : w;
@@ -447,32 +473,41 @@ static void tick() {
         const int32_t x = X[a], w = WD[a];
         const int32_t l = x - (w >> 1), r = x + (w >> 1);
         if (gx - l < 512 || r - gx < 512) continue;
-        const int32_t sl = S[a] * (gx - l) / w;
+        const int32_t sl = S[a] * (gx - l) / w, ql = Q[a] * (gx - l) / w;
         for (int32_t j = pn; j > i + 1; j--) mv(bc + j, bc + j - 1);
         pn++;
         mv(a + 1, a);
         X[a] = (int16_t)((l + gx) >> 1);
         WD[a] = (int16_t)(gx - l);
         S[a] = (int16_t)(sl > 1 ? sl : 1);
+        Q[a] = (int16_t)ql;
+        WE[a] = (int16_t)weq(ql);
         V[a] = (int16_t)(V[a] - 24);
         X[a + 1] = (int16_t)((gx + r) >> 1);
         WD[a + 1] = (int16_t)(r - gx);
         S[a + 1] = (int16_t)(S[a + 1] - sl > 1 ? S[a + 1] - sl : 1);
+        Q[a + 1] = (int16_t)(Q[a + 1] - ql);
+        WE[a + 1] = (int16_t)weq(Q[a + 1]);
         V[a + 1] = (int16_t)(V[a + 1] + 24);
         i++;
       }
     }
     RN[B * H + y] = join(bc, pn, y);
   }
+  // the flow in each stream now
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t bc = (B * H + y) * NS, rn = RN[B * H + y];
+    for (int32_t i = 0; i < rn; i++) QA[bc + i] = (int16_t)((qat(K[bc + i], y, tc) * S[bc + i]) >> 8);
+  }
   // beads dry up, or are taken up by water running over them
   for (int32_t i = 0; i < nb;) {
     int32_t gone = 0;
-    if ((tc + i) % 7 == 0) BR[i]--;
+    if ((tc + i) % 7 == 0) BR[i] -= 2;
     if (BR[i] < 200) gone = 1;
-    else if (tc - BT[i] > 40) {
+    else if (tc - BT[i] > 20) {
       const int32_t y = BY[i] >> 8, bc = (B * H + y) * NS, rn = RN[B * H + y];
       for (int32_t j = 0; j < rn; j++)
-        if (iabs(X[bc + j] - BX[i]) < WD[bc + j] >> 1 && (qat(K[bc + j], y, tc) * S[bc + j]) >> 8 >= QMIN) {
+        if (iabs(X[bc + j] - BX[i]) < WD[bc + j] >> 1 && QA[bc + j] >= QMIN) {
           gone = 1;
           break;
         }
@@ -486,13 +521,13 @@ static void tick() {
     } else i++;
   }
   // the film the water leaves dries, and the last water past a row leaves beads
-  if ((tc & 3) == 0)
+  if ((tc & 1) == 0)
     for (int32_t i = 0; i < N; i++) M[i] = (uint8_t)(M[i] - ((M[i] >> 5) + (M[i] > 0 ? 1 : 0)));
   for (int32_t y = 0; y < H; y++) {
     const int32_t bc = (B * H + y) * NS, rn = RN[B * H + y];
     for (int32_t i = 0; i < rn; i++) {
       const int32_t a = bc + i, k = K[a];
-      if ((qat(k, y, tc) * S[a]) >> 8 < QMIN) continue;
+      if (QA[a] < QMIN) continue;
       const int32_t x = X[a], w = WD[a];
       int32_t l = (x - (w >> 1) + 128) >> 8, r = (x + (w >> 1) - 128) >> 8;
       l = l < 0 ? 0 : l;
@@ -527,7 +562,7 @@ void update(float dt, const InputFrame& input) {
     for (int32_t k = 0; k < NG; k++) spot(k, true);
     spotRows();
     spouts();
-    pt = 2400 + rndi(1200);  // the first stop comes half a minute to a minute in
+    pt = 1200 + rndi(600);  // the first stop comes half a minute to a minute in
     qf = at3(QTA, k3);
     l1 = rndi(4096) << 8;
     l2 = rndi(4096) << 8;
@@ -545,24 +580,6 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// one lamp's light scanned in along n lines of len LEDs, losing to the water what it gives out
-static void scan(int32_t o0, int32_t step, int32_t len, int32_t lines, int32_t lstep, int32_t ii, int32_t cr, int32_t cg,
-                 int32_t cb, int32_t ar, int32_t ag, int32_t ab, int32_t sc) {
-  for (int32_t li = 0; li < lines; li++) {
-    int32_t r = (ii * cr) >> 8, g = (ii * cg) >> 8, b = (ii * cb) >> 8;
-    int32_t o = o0 + li * lstep;
-    for (int32_t k = 0; k < len; k++, o += step) {
-      const int32_t f = ((C[o] * T[o] * 421) >> 16) + ((M[o] * 61) >> 8);
-      E[o * 3] = (uint16_t)(E[o * 3] + ((r * (f + sc)) >> 16));
-      E[o * 3 + 1] = (uint16_t)(E[o * 3 + 1] + ((g * (f + sc)) >> 16));
-      E[o * 3 + 2] = (uint16_t)(E[o * 3 + 2] + ((b * (f + sc)) >> 16));
-      r -= (r * (f + ar)) >> 12;
-      g -= (g * (f + ag)) >> 12;
-      b -= (b * (f + ab)) >> 12;
-    }
-  }
-}
-
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init || !QH) {
@@ -571,42 +588,52 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(C, 0, (size_t)N * 2);
-  memset(T, 0, (size_t)N * 2);
-  memset(E, 0, (size_t)N * 3 * 2);
+  memset(F, 0, (size_t)N * 2);
   const int32_t pd = at3(PLA, k1);
   const int32_t B = cur;
-  // the water on the glass, as wide as the flow reaching each row holds
+  // the water on the glass, as wide as the flow reaching each row holds. A wet LED lets out more the
+  // nearer it is to dry glass, where the water's face curves; the pane's own edges are not the water's.
   for (int32_t y = 0; y < H; y++) {
     const int32_t bc = (B * H + y) * NS, rn = RN[B * H + y];
     for (int32_t i = 0; i < rn; i++) {
       const int32_t a = bc + i, x = X[a], k = K[a];
-      const int32_t qa = (qat(k, y, tc) * S[a]) >> 8;
+      const int32_t qa = QA[a];
       if (qa < QMIN) continue;
-      const int32_t qn = (qsum(k) * S[a]) >> 8;
-      int32_t w = WD[a];
-      if (qn > 0) w = (w * (192 + isqrt((qa << 12) / qn))) >> 8;
-      // a roll wave is a thicker band, and grows as it runs down
-      const int32_t rb = 256 + (qa - qn > 0 ? qa - qn : 0) * y * 2 / ((qn > 0 ? qn : 1) + 1);
+      const int32_t qn = Q[a];
+      int32_t w = WD[a], rb = 256;
+      if (qn > 0) {
+        // the flow reaching the row over the flow it runs at steady, Q6, up to four times
+        const int32_t e = top(qn), m = e >= 7 ? qn >> (e - 7) : qn << (7 - e);
+        int32_t r6 = (qa * RC[m - 128]) >> (e + 3);
+        r6 = r6 > 255 ? 255 : r6;
+        w = (w * WQ[r6]) >> 8;
+        // a roll wave is a thicker band, and grows as it runs down
+        if (r6 > 64) rb += ((r6 - 64) * y) >> 5;
+      }
       if (pd > 0) {
         // on greasy glass the water runs as beads on a thread
-        const int32_t ph = (y * 455 - tc * 20 + top(k) * 1300) & 4095;
+        const int32_t ph = (y * 455 - tc * 40 + top(k) * 1300) & 4095;
         int32_t pf = 256 - pd + ((pd * (SIN[ph] + 4096)) >> 13);
         pf = pf < 0 ? 0 : pf;
         w = (w * pf) >> 8;
       }
       if (w < 96) continue;
       const int32_t l = x - (w >> 1), r = x + (w >> 1);
+      const int32_t lx = l <= 0 ? -65536 : l, rx = r >= W << 8 ? 81920 : r;
       int32_t c0 = l >> 8, c1 = (r - 1) >> 8;
       c0 = c0 < 0 ? 0 : c0;
       c1 = c1 > 63 ? 63 : c1;
+      const int32_t o = y * W;
       for (int32_t c = c0; c <= c1; c++) {
         const int32_t lo = c << 8, hi = lo + 256;
         const int32_t cov = (r < hi ? r : hi) - (l > lo ? l : lo);
         if (cov <= 0) continue;
-        const int32_t o = y * W + c;
-        C[o] = (uint16_t)(C[o] + cov > 256 ? 256 : C[o] + cov);
-        if (rb > T[o]) T[o] = (uint16_t)rb;
+        // thirds of a LED to the nearer edge
+        const int32_t e = lo + 128 - lx < rx - lo - 128 ? lo + 128 - lx : rx - lo - 128;
+        int32_t d = ((e * 3) >> 8) + 2;
+        d = d < 0 ? 0 : d > 255 ? 255 : d;
+        const int32_t v = F[o + c] + ((cov * CU[d] * rb) >> 16);
+        F[o + c] = (uint16_t)(v > FMAX ? FMAX : v);
       }
     }
   }
@@ -619,61 +646,65 @@ void draw() {
       for (int32_t x = x0; x <= x1; x++) {
         if (x < 0 || x >= W) continue;
         const int32_t dx = (x << 8) + 128 - bx, dy = (y << 8) + 128 - by;
-        int32_t cov = br + 128 - isqrt(dx * dx + dy * dy);
-        if (cov <= 0) continue;
-        cov = cov > 256 ? 256 : cov;
+        const int32_t cv = br + 128 - isqrt(dx * dx + dy * dy);
+        if (cv <= 0) continue;
+        int32_t d = (((cv - 128) * 3) >> 8) + 2;
+        d = d < 0 ? 0 : d > 255 ? 255 : d;
         const int32_t o = y * W + x;
-        C[o] = (uint16_t)(C[o] + cov > 256 ? 256 : C[o] + cov);
-        if (T[o] < 256) T[o] = 256;
+        const int32_t v = F[o] + (((cv > 256 ? 256 : cv) * CU[d]) >> 8);
+        F[o] = (uint16_t)(v > FMAX ? FMAX : v);
       }
     }
   }
-  // how far each wet LED is from dry glass: the water's face curves near its edge, all the way round
-  for (int32_t o = 0; o < N; o++) D[o] = (uint8_t)(C[o] >= 256 ? 255 : (C[o] * 3) >> 8);
-  for (int32_t y = 0; y < H; y++)
+  // the lamps' light: violet scanned up each column, amber along each row from the left, teal from the
+  // right. What a LED lets out the beam loses, the water most and the glass's own haze a little, and a
+  // sixteenth of it is what the LED shows. The glass drinks the red and blue a little faster than the
+  // green, so a lamp's colour shifts with the distance it has come.
+  const int32_t sc = at3(SCA, k4);
+  const int32_t AC[3] = {at3(TNR, k4), 0, at3(TNB, k4)};
+  for (int32_t c = 0; c < 3; c++) {
+    TT[c * H] = 4096;
+    for (int32_t d = 1; d < H; d++) TT[c * H + d] = (TT[c * H + d - 1] * (4096 - AC[c])) >> 12;
+  }
+  // each lamp's colour by how far it has come, Q8
+  for (int32_t c = 0; c < 3; c++) {
+    const int32_t* A = c == 0 ? LR : c == 1 ? LG : LB;
+    const int32_t t = c * H;
     for (int32_t x = 0; x < W; x++) {
-      const int32_t o = y * W + x;
-      int32_t d = D[o];
-      if (d < 3) continue;
-      if (x > 0 && D[o - 1] + 3 < d) d = D[o - 1] + 3;
-      if (y > 0) {
-        if (D[o - W] + 3 < d) d = D[o - W] + 3;
-        if (x > 0 && D[o - W - 1] + 4 < d) d = D[o - W - 1] + 4;
-        if (x < W - 1 && D[o - W + 1] + 4 < d) d = D[o - W + 1] + 4;
-      }
-      D[o] = (uint8_t)d;
+      KL[c * W + x] = (A[0] * TT[t + x]) >> 12;
+      KR[c * W + x] = (A[1] * TT[t + W - 1 - x]) >> 12;
     }
-  for (int32_t y = H - 1; y >= 0; y--)
-    for (int32_t x = W - 1; x >= 0; x--) {
-      const int32_t o = y * W + x;
-      int32_t d = D[o];
-      if (d < 3) continue;
-      if (x < W - 1 && D[o + 1] + 3 < d) d = D[o + 1] + 3;
-      if (y < H - 1) {
-        if (D[o + W] + 3 < d) d = D[o + W] + 3;
-        if (x < W - 1 && D[o + W + 1] + 4 < d) d = D[o + W + 1] + 4;
-        if (x > 0 && D[o + W - 1] + 4 < d) d = D[o + W - 1] + 4;
-      }
-      D[o] = (uint8_t)d;
-    }
-  for (int32_t o = 0; o < N; o++) {
-    if (C[o] == 0) continue;
-    const int32_t d = D[o];
-    const int32_t cu = d <= 4 ? 448 : d < 13 ? 448 - (d - 4) * 35 : 128;
-    T[o] = (uint16_t)((cu * T[o]) >> 8);
+    for (int32_t y = 0; y < H; y++) KB[c * H + y] = (A[2] * TT[t + H - 1 - y]) >> 12;
   }
-  // the lamps' light, in from the left, the right and the bottom
-  const int32_t ar = at3(ABR, k4), ag = at3(ABG, k4), ab = at3(ABB, k4), sc = at3(SCA, k4);
-  const int32_t iL = 20000 + ((SIN[(l1 >> 8) & 4095] * 5000) >> 14);
-  const int32_t iR = 20000 + ((SIN[(l2 >> 8) & 4095] * 5000) >> 14);
-  const int32_t iB = 20000 + ((SIN[(l3 >> 8) & 4095] * 5000) >> 14);
-  scan(0, 1, W, H, W, iL, LR[0], LG[0], LB[0], ar, ag, ab, sc);
-  scan(W - 1, -1, W, H, W, iR, LR[1], LG[1], LB[1], ar, ag, ab, sc);
-  scan((H - 1) * W, -W, H, W, 1, iB, LR[2], LG[2], LB[2], ar, ag, ab, sc);
-  for (int32_t p = 0; p < N; p++) {
-    const int32_t o = p * 3;
-    const int32_t r = E[o], g = E[o + 1], b = E[o + 2];
-    PFCanvas::setPixel(p & 63, p >> 6, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+  const int32_t iL = 26000 + ((SIN[(l1 >> 8) & 4095] * 6000) >> 14);
+  const int32_t iR = 26000 + ((SIN[(l2 >> 8) & 4095] * 6000) >> 14);
+  const int32_t iB = 26000 + ((SIN[(l3 >> 8) & 4095] * 6000) >> 14);
+  for (int32_t x = 0; x < W; x++) IB[x] = iB;
+  for (int32_t y = H - 1; y >= 0; y--) {
+    const int32_t o = y * W, kr = KB[y], kb = KB[2 * H + y];
+    int32_t I = iL;
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t p = o + x;
+      const int32_t f = ((M[p] * 61) >> 8) + F[p] + sc;
+      FR[x] = f;
+      const int32_t eb = (IB[x] * f) >> 16;
+      EB[x] = eb;
+      IB[x] -= eb << 4;
+      const int32_t el = (I * f) >> 16;
+      EL[x] = el;
+      I -= el << 4;
+    }
+    I = iR;
+    // the amber lamp has no blue in it, the teal no red and the violet no green
+    for (int32_t x = W - 1; x >= 0; x--) {
+      const int32_t er = (I * FR[x]) >> 16;
+      I -= er << 4;
+      const int32_t el = EL[x], eb = EB[x];
+      const int32_t r = (el * KL[x] + eb * kr) >> 8;
+      const int32_t g = (el * KL[W + x] + er * KR[W + x]) >> 8;
+      const int32_t b = (er * KR[2 * W + x] + eb * kb) >> 8;
+      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+    }
   }
   PFCanvas::present();
 }
