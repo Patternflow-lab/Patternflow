@@ -393,11 +393,15 @@ void draw() {
       const int32_t e1 = m > 0 ? (a * SHAPE[m * (L + 1) + t]) >> 14 : 0;
       const int32_t e2 = m2 > 0 ? (a2 * SHAPE[m2 * (L + 1) + t]) >> 14 : 0;
       const int32_t q1 = e1 >> 2, q2 = e2 >> 2;
-      const int32_t Aw = (e2 == 0 ? (e1 < 0 ? -e1 : e1) : isqrt(e1 * e1 + e2 * e2)) + core;
+      const int32_t sw = e2 == 0 ? (e1 < 0 ? -e1 : e1) : isqrt(e1 * e1 + e2 * e2);
+      const int32_t Aw = sw + core;
       const int32_t wt = ((q1 * q1 + 1) * 256) / (q1 * q1 + q2 * q2 + 2);
-      const int32_t cr = (c1[0] * wt + c2[0] * (256 - wt)) >> 8;
-      const int32_t cg = (c1[1] * wt + c2[1] * (256 - wt)) >> 8;
-      const int32_t cb = (c1[2] * wt + c2[2] * (256 - wt)) >> 8;
+      // the wire is silver where it barely moves and takes its harmonic's colour as it swings
+      int32_t sat = (sw * 171) >> 8;
+      if (sat > 256) sat = 256;
+      const int32_t cr = 150 + (((((c1[0] * wt + c2[0] * (256 - wt)) >> 8) - 150) * sat) >> 8);
+      const int32_t cg = 156 + (((((c1[1] * wt + c2[1] * (256 - wt)) >> 8) - 156) * sat) >> 8);
+      const int32_t cb = 170 + (((((c1[2] * wt + c2[2] * (256 - wt)) >> 8) - 170) * sat) >> 8);
       const int32_t inv = (1 << 20) / Aw;
       const int32_t u = ((e1 * s1) >> 14) + ((e2 * s2) >> 14);
       const int32_t x0 = (xc - Aw - 448) >> 8, x1 = (xc + Aw + 448) >> 8;

@@ -371,11 +371,15 @@ export function draw(display, params) {
       const e1 = m > 0 ? (a * SHAPE[m * (L + 1) + t]) >> 14 : 0;
       const e2 = m2 > 0 ? (a2 * SHAPE[m2 * (L + 1) + t]) >> 14 : 0;
       const q1 = e1 >> 2, q2 = e2 >> 2;
-      const A = (e2 === 0 ? (e1 < 0 ? -e1 : e1) : isqrt(e1 * e1 + e2 * e2)) + core;
+      const sw = e2 === 0 ? (e1 < 0 ? -e1 : e1) : isqrt(e1 * e1 + e2 * e2);
+      const A = sw + core;
       const wt = tdiv((q1 * q1 + 1) * 256, q1 * q1 + q2 * q2 + 2);
-      const cr = (c1[0] * wt + c2[0] * (256 - wt)) >> 8;
-      const cg = (c1[1] * wt + c2[1] * (256 - wt)) >> 8;
-      const cb = (c1[2] * wt + c2[2] * (256 - wt)) >> 8;
+      // the wire is silver where it barely moves and takes its harmonic's colour as it swings
+      let sat = (sw * 171) >> 8;
+      if (sat > 256) sat = 256;
+      const cr = 150 + (((((c1[0] * wt + c2[0] * (256 - wt)) >> 8) - 150) * sat) >> 8);
+      const cg = 156 + (((((c1[1] * wt + c2[1] * (256 - wt)) >> 8) - 156) * sat) >> 8);
+      const cb = 170 + (((((c1[2] * wt + c2[2] * (256 - wt)) >> 8) - 170) * sat) >> 8);
       const inv = tdiv(1 << 20, A);
       const u = ((e1 * s1) >> 14) + ((e2 * s2) >> 14);
       const x0 = (xc - A - 448) >> 8, x1 = (xc + A + 448) >> 8;
