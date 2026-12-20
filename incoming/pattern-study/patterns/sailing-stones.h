@@ -360,7 +360,7 @@ static void startPhase(int32_t p) {
   else if (p == WET) {
     plen = 300;
     events++;
-    // one flood in five freezes into great sheets, but not the one the panel opens on
+    // one flood in five freezes into great sheets, but none of the four the bed holds when the panel opens
     great = (rndi(5) == 0 && events > 4) ? 1 : 0;
     // the first floods and the great ones cover the whole bed; the rest only the low ground,
     // each to its own depth, and the high ground stays dry as islands
@@ -475,10 +475,11 @@ void update(float dt, const InputFrame& input) {
     ground();
     stones();
     init = 1;
-    // the bed already carries the grooves of earlier floods, and the panel opens on the ice moving
+    // the bed already carries the grooves of four floods, and the panel opens on it dry,
+    // halfway to the next flood, each stone at the head of its trail
     startPhase(DRY);
     plen = 1;
-    while (events < 4 || ph != DRIFT || pt * 100 < plen * 58) tick();
+    while (events < 4 || ph != DRY || pt * 2 < plen) tick();
   }
   int32_t us = PFMath::ifloor(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;

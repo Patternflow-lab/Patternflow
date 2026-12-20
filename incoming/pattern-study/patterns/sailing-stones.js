@@ -300,7 +300,7 @@ function startPhase(s, ph) {
   else if (ph === WET) {
     s.plen = 300;
     s.events++;
-    // one flood in five freezes into great sheets, but not the one the panel opens on
+    // one flood in five freezes into great sheets, but none of the four the bed holds when the panel opens
     s.great = rndi(s, 5) === 0 && s.events > 4 ? 1 : 0;
     // the first floods and the great ones cover the whole bed; the rest only the low ground,
     // each to its own depth, and the high ground stays dry as islands
@@ -414,10 +414,11 @@ export function update(dt, input, params) {
     ground(s);
     stones(s);
     s.init = 1;
-    // the bed already carries the grooves of earlier floods, and the panel opens on the ice moving
+    // the bed already carries the grooves of four floods, and the panel opens on it dry,
+    // halfway to the next flood, each stone at the head of its trail
     startPhase(s, DRY);
     s.plen = 1;
-    while (s.events < 4 || s.ph !== DRIFT || s.pt * 100 < s.plen * 58) tick(s);
+    while (s.events < 4 || s.ph !== DRY || s.pt * 2 < s.plen) tick(s);
   }
   let us = Math.floor(dt * 1000000 + 0.5);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
