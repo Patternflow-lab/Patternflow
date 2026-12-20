@@ -12,9 +12,9 @@
 // @knobs Craze=-1..1, Pots=0..4, Gilt=-1..1, Slant=-1..1
 //
 // Knob 1: Craze. How often the ware cracks and how the cracks run. At -1 a long straight crack
-// comes every few seconds and the plate stays a few big shards; in the middle a crack every second
-// or two, now and then forking; at 1 the cracks come several a second, wander and fork, and the
-// plate crazes into a fine mosaic.
+// comes every eight seconds or so and the plate stays a few big shards; in the middle a crack every
+// three or four seconds, now and then forking; at 1 more than one a second, and they wander and
+// fork, and the plate crazes into a fine mosaic.
 // Knob 2: Pots. How many pots the shards come from: all celadon at 0; celadon and blue-and-white
 // porcelain at 1; persimmon glaze too at 2; tenmoku at 3; and brushed buncheong at 4.
 // Knob 3: Gilt. How the seams are finished. At -1 in bare black lacquer; in the middle in a gold
@@ -46,7 +46,7 @@ const PRE = 1800; // ticks run fast before the panel opens
 const PRE2 = 240; // and then at the normal pace
 
 // the knobs' anchors at -1, 0 and 1
-const CIA = [420, 170, 40]; // ticks between cracks, on average
+const CIA = [480, 210, 50]; // ticks between cracks, on average
 const FKA = [0, 8, 30]; // the chance a head forks at a step, of 1000
 const WDA = [10, 36, 90]; // how far a head's heading wanders a step, of 4096
 const GWA = [150, 120, 12]; // ticks from a crack's end to the brush
@@ -268,10 +268,19 @@ function headStep(s, j, e) {
   const q = cy * W + cx;
   let hit = s.KD[q] !== 0 && s.CK[q] !== me ? 1 : 0;
   if (cx !== ox && cy !== oy) {
-    // a diagonal step: an older seam may pass between the two corners
+    // a diagonal step: an older seam may pass between the two corners, and the crack turns
+    // through one of them so that it stays a line of LEDs that touch side to side
     const a = oy * W + cx, b = cy * W + ox;
     if (s.KD[a] !== 0 && s.CK[a] !== me) hit = 1;
     if (s.KD[b] !== 0 && s.CK[b] !== me) hit = 1;
+    if (s.KD[a] === 0) {
+      s.CNT[s.PID[a]]--;
+      s.KD[a] = 1;
+      s.AU[a] = 0;
+      s.CK[a] = me;
+    }
+    s.PI[e * LMAX + s.HL[e]] = a;
+    s.HL[e]++;
   }
   if (s.KD[q] === 0) {
     s.CNT[s.PID[q]]--;
@@ -281,7 +290,7 @@ function headStep(s, j, e) {
   }
   s.PI[e * LMAX + s.HL[e]] = q;
   s.HL[e]++;
-  if (hit || s.HL[e] >= LMAX) return 1;
+  if (hit || s.HL[e] >= LMAX - 1) return 1;
   // now and then a fork, sharing the crack's mark
   const fk = at3(FKA, s.k1);
   const roll = rndi(s, 1000);

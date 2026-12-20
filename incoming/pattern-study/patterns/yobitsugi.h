@@ -12,19 +12,20 @@
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the glazes'
 // decoration and the glint's falloff, and takes 79.5 KB from the heap in one
-// piece: four bytes for each LED (its kind, its piece, its gold and the crack
-// writing it), the flood fill's stack, the cracks' paths and the frame. A
-// tick moves each running crack head three LEDs, each a test of one LED (of
-// three on a diagonal step) and a mark, and the brush a couple of LEDs, each
-// a three-by-three sweep, five-by-five round a patch; a crack's end floods
-// its new half once, and a patch sweeps its box twice. A frame
-// works out each piece's glaze in the lamp's light, the way its decoration
-// runs and its glint once. A glaze LED adds the piece's cosine to where the
-// row stands in its pot's decoration (two multiplies where the row enters
-// the piece), does two table reads, three multiplies for the decoration's
-// colour where the decoration shows, and two more and a table read for the
-// glint; a seam LED reads its gold and the glint. The first update() runs
-// 2040 ticks before the panel opens. No libm call runs after setup().
+// piece: four bytes for each LED (its kind, its piece, its gold and the
+// crack writing it), the flood fill's stack, the cracks' paths and the
+// frame. A tick moves each running crack head three LEDs, each a test of one
+// LED and a mark (three tests and two marks on a diagonal step), and the
+// brush a couple of LEDs, each a three-by-three sweep, five-by-five round a
+// patch; a crack's end floods its new half once, and a patch sweeps its box
+// twice. A frame works out each piece's glaze in the lamp's light, the way
+// its decoration runs and its glint once. A glaze LED adds the piece's
+// cosine to where the row stands in its pot's decoration (two multiplies
+// where the row enters the piece), does two table reads, three multiplies
+// for the decoration's colour where the decoration shows, and two more and a
+// table read for the glint; a seam LED reads its gold and the glint. The
+// first update() runs 2040 ticks before the panel opens. No libm call runs
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -54,7 +55,7 @@ constexpr int32_t PRE = 1800;    // ticks run fast before the panel opens
 constexpr int32_t PRE2 = 240;    // and then at the normal pace
 
 // the knobs' anchors at -1, 0 and 1
-static const int32_t CIA[3] = {420, 170, 40};   // ticks between cracks, on average
+static const int32_t CIA[3] = {480, 210, 50};   // ticks between cracks, on average
 static const int32_t FKA[3] = {0, 8, 30};       // the chance a head forks at a step, of 1000
 static const int32_t WDA[3] = {10, 36, 90};     // how far a head's heading wanders a step, of 4096
 static const int32_t GWA[3] = {150, 120, 12};   // ticks from a crack's end to the brush
@@ -286,10 +287,19 @@ static bool headStep(int32_t j, int32_t e) {
   const int32_t q = cy * W + cx;
   int32_t hit = KD[q] != 0 && CK[q] != me ? 1 : 0;
   if (cx != ox && cy != oy) {
-    // a diagonal step: an older seam may pass between the two corners
+    // a diagonal step: an older seam may pass between the two corners, and the crack turns
+    // through one of them so that it stays a line of LEDs that touch side to side
     const int32_t a = oy * W + cx, b = cy * W + ox;
     if (KD[a] != 0 && CK[a] != me) hit = 1;
     if (KD[b] != 0 && CK[b] != me) hit = 1;
+    if (KD[a] == 0) {
+      CNT[PID[a]]--;
+      KD[a] = 1;
+      AU[a] = 0;
+      CK[a] = (uint8_t)me;
+    }
+    PI[e * LMAX + HL[e]] = (int16_t)a;
+    HL[e]++;
   }
   if (KD[q] == 0) {
     CNT[PID[q]]--;
@@ -299,7 +309,7 @@ static bool headStep(int32_t j, int32_t e) {
   }
   PI[e * LMAX + HL[e]] = (int16_t)q;
   HL[e]++;
-  if (hit || HL[e] >= LMAX) return true;
+  if (hit || HL[e] >= LMAX - 1) return true;
   // now and then a fork, sharing the crack's mark
   const int32_t fk = at3(FKA, k1);
   const int32_t roll = rndi(1000);
