@@ -161,7 +161,8 @@ function spawn(s, k, x, y, z, vx, vy, vz) {
     s.VY[i] = vy;
     s.VZ[i] = vz;
     s.PA[i] = rndi(s, 256);
-    const r = 3 + rndi(s, 6);
+    // fine silver turns slowly, so a twinkle holds for a moment
+    const rr = rndi(s, 6), r = k === 3 ? 1 + (rr >> 1) : 3 + rr;
     s.PR[i] = rndi(s, 2) ? r : -r;
     s.nfree++;
     return;
@@ -681,10 +682,13 @@ export function draw(display, params) {
     const k = s.PK[i], kc = KC[k];
     const df = 128 + ((((s.PZ[i] >> 12) + 32) * 128) >> 6);
     const g = GT[(s.PA[i] - la) & 255];
+    // fine silver shows only while a face catches the light
+    if (k === 3 && g === 0) continue;
     const x = s.PX[i], y = s.PY[i];
     const ix = x >> 12, iy = y >> 12, fx = (x >> 8) & 15, fy = (y >> 8) & 15;
     const lf = LF[ix];
-    const d = ((((70 + ((g * 186) >> 8)) * df) >> 8) * lf) >> 8;
+    const lo = k === 3 ? 0 : 70;
+    const d = ((((lo + ((g * (256 - lo)) >> 8)) * df) >> 8) * lf) >> 8;
     const wh = (((g * df) >> 9) * lf) >> 8;
     const r = ((kc[0] * d) >> 8) + wh, gg = ((kc[1] * d) >> 8) + wh, b = ((kc[2] * d) >> 8) + wh;
     if (k === 1 || k === 4) {
@@ -699,21 +703,13 @@ export function draw(display, params) {
         }
       continue;
     }
-    if (k === 0) {
-      // two LEDs across, spread over the three it straddles
-      const ax = [16 - fx, 16, fx], ay = [16 - fy, 16, fy];
-      for (let j = 0; j < 3; j++)
-        for (let q = 0; q < 3; q++) {
-          const w = ax[q] * ay[j];
-          if (w) add(F, ix + q, iy + j, (r * w) >> 8, (gg * w) >> 8, (b * w) >> 8);
-        }
-      continue;
-    }
-    const w00 = (16 - fx) * (16 - fy), w10 = fx * (16 - fy), w01 = (16 - fx) * fy, w11 = fx * fy;
-    add(F, ix, iy, (r * w00) >> 8, (gg * w00) >> 8, (b * w00) >> 8);
-    add(F, ix + 1, iy, (r * w10) >> 8, (gg * w10) >> 8, (b * w10) >> 8);
-    add(F, ix, iy + 1, (r * w01) >> 8, (gg * w01) >> 8, (b * w01) >> 8);
-    add(F, ix + 1, iy + 1, (r * w11) >> 8, (gg * w11) >> 8, (b * w11) >> 8);
+    // gold and silver: two LEDs across, spread over the three it straddles
+    const ax = [16 - fx, 16, fx], ay = [16 - fy, 16, fy];
+    for (let j = 0; j < 3; j++)
+      for (let q = 0; q < 3; q++) {
+        const w = ax[q] * ay[j];
+        if (w) add(F, ix + q, iy + j, (r * w) >> 8, (gg * w) >> 8, (b * w) >> 8);
+      }
   }
   for (let p = 0; p < N; p++) {
     const o = p * 3;

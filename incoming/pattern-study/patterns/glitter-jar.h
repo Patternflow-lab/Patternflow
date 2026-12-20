@@ -182,7 +182,8 @@ static void spawn(int32_t k, int32_t x, int32_t y, int32_t z, int32_t vx, int32_
     VY[i] = vy;
     VZ[i] = vz;
     PA[i] = (uint8_t)rndi(256);
-    const int32_t r = 3 + rndi(6);
+    // fine silver turns slowly, so a twinkle holds for a moment
+    const int32_t rr = rndi(6), r = k == 3 ? 1 + (rr >> 1) : 3 + rr;
     PR[i] = rndi(2) ? r : -r;
     nfree++;
     return;
@@ -727,10 +728,13 @@ void draw() {
     const int32_t* kc = KC + k * 3;
     const int32_t df = 128 + ((((PZ[i] >> 12) + 32) * 128) >> 6);
     const int32_t g = GT[(PA[i] - la) & 255];
+    // fine silver shows only while a face catches the light
+    if (k == 3 && g == 0) continue;
     const int32_t x = PX[i], y = PY[i];
     const int32_t ix = x >> 12, iy = y >> 12, fx = (x >> 8) & 15, fy = (y >> 8) & 15;
     const int32_t lf = LF[ix];
-    const int32_t d = ((((70 + ((g * 186) >> 8)) * df) >> 8) * lf) >> 8;
+    const int32_t lo = k == 3 ? 0 : 70;
+    const int32_t d = ((((lo + ((g * (256 - lo)) >> 8)) * df) >> 8) * lf) >> 8;
     const int32_t wh = (((g * df) >> 9) * lf) >> 8;
     const int32_t r = ((kc[0] * d) >> 8) + wh, gg = ((kc[1] * d) >> 8) + wh, b = ((kc[2] * d) >> 8) + wh;
     if (k == 1 || k == 4) {
@@ -745,21 +749,13 @@ void draw() {
         }
       continue;
     }
-    if (k == 0) {
-      // two LEDs across, spread over the three it straddles
-      const int32_t ax[3] = {16 - fx, 16, fx}, ay[3] = {16 - fy, 16, fy};
-      for (int32_t j = 0; j < 3; j++)
-        for (int32_t q = 0; q < 3; q++) {
-          const int32_t w = ax[q] * ay[j];
-          if (w) add(ix + q, iy + j, (r * w) >> 8, (gg * w) >> 8, (b * w) >> 8);
-        }
-      continue;
-    }
-    const int32_t w00 = (16 - fx) * (16 - fy), w10 = fx * (16 - fy), w01 = (16 - fx) * fy, w11 = fx * fy;
-    add(ix, iy, (r * w00) >> 8, (gg * w00) >> 8, (b * w00) >> 8);
-    add(ix + 1, iy, (r * w10) >> 8, (gg * w10) >> 8, (b * w10) >> 8);
-    add(ix, iy + 1, (r * w01) >> 8, (gg * w01) >> 8, (b * w01) >> 8);
-    add(ix + 1, iy + 1, (r * w11) >> 8, (gg * w11) >> 8, (b * w11) >> 8);
+    // gold and silver: two LEDs across, spread over the three it straddles
+    const int32_t ax[3] = {16 - fx, 16, fx}, ay[3] = {16 - fy, 16, fy};
+    for (int32_t j = 0; j < 3; j++)
+      for (int32_t q = 0; q < 3; q++) {
+        const int32_t w = ax[q] * ay[j];
+        if (w) add(ix + q, iy + j, (r * w) >> 8, (gg * w) >> 8, (b * w) >> 8);
+      }
   }
   for (int32_t p = 0; p < N; p++) {
     const int32_t o = p * 3;
