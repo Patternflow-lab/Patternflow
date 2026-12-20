@@ -635,6 +635,8 @@ void update(float dt, const InputFrame& input) {
     pc = rndi(hc * BEAT);
     init = 1;
     for (int32_t t = 0; t < PRE; t++) tick();
+    // and on to a second before the band lands, so the panel opens on a set coming together
+    while (ph != 0 || pc < mc * BEAT + lg - 60) tick();
   }
   const int32_t S = 1 + ((k2 + 128) >> 8), d = at3(DSA, k4);
   if (S != ss) newSet(true);

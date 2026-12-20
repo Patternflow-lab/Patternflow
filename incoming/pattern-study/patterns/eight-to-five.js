@@ -630,6 +630,8 @@ export function update(dt, input, params) {
     s.pc = rndi(s, s.hc * BEAT);
     s.init = 1;
     for (let t = 0; t < PRE; t++) tick(s);
+    // and on to a second before the band lands, so the panel opens on a set coming together
+    while (s.ph !== 0 || s.pc < s.mc * BEAT + s.lg - 60) tick(s);
   }
   const S = 1 + ((s.k2 + 128) >> 8), d = at3(DSA, s.k4);
   if (S !== s.ss) newSet(s, true);
