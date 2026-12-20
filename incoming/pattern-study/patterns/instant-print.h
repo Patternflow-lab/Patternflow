@@ -722,7 +722,7 @@ static void levels(int32_t k) {
   const int32_t e = k1, c = k3, key = (d * 1024 + e + 256) * 1024 + c + 256;
   if (key == LKY[k]) return;
   LKY[k] = key;
-  const int32_t clr = ss(d, 30, 520), p0 = ss(d, 60, 700), p1 = ss(d, 120, 950), p2 = ss(d, 250, FIN);
+  const int32_t clr = ss(d, 30, 760), p0 = ss(d, 40, 560), p1 = ss(d, 100, 800), p2 = ss(d, 220, FIN);
   int32_t con = at3(CNA, e);
   con = (con * (256 + (c >> 3))) >> 8;
   const int32_t fl0 = at3(FLA, e);

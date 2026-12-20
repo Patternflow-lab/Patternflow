@@ -684,7 +684,7 @@ function levels(s, k) {
   const e = s.k1, c = s.k3, key = (d * 1024 + e + 256) * 1024 + c + 256;
   if (key === s.LKY[k]) return;
   s.LKY[k] = key;
-  const clr = ss(d, 30, 520), p0 = ss(d, 60, 700), p1 = ss(d, 120, 950), p2 = ss(d, 250, FIN);
+  const clr = ss(d, 30, 760), p0 = ss(d, 40, 560), p1 = ss(d, 100, 800), p2 = ss(d, 220, FIN);
   let con = at3(CNA, e);
   con = (con * (256 + (c >> 3))) >> 8;
   const fl = at3(FLA, e);
