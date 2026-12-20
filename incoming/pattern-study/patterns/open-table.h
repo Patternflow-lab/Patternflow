@@ -196,11 +196,15 @@ static inline uint32_t rnd() {
 }
 static inline int32_t rndi(int32_t k) { return (int32_t)(((rnd() >> 16) * (uint32_t)k) >> 16); }
 
+// the player steps up once the cue ball has stopped and the rest are only creeping
 static bool moving() {
   for (int32_t i = 0; i < NB; i++) {
     const int32_t o = ON[i];
     if (o == 2 || o == 3 || o == 4 || o == 5) return true;
-    if (o == 1 && (VX[i] | VY[i] | WX[i] | WY[i]) != 0) return true;
+    if (o != 1) continue;
+    if (i == 0) {
+      if ((VX[0] | VY[0] | WX[0] | WY[0]) != 0) return true;
+    } else if (iabs(VX[i]) + iabs(VY[i]) > 500) return true;
   }
   return false;
 }
@@ -362,7 +366,6 @@ static void plan() {
   }
   const int32_t j = rndi(513) - 256;
   int32_t f = ((k3 * 333) >> 8) + (((256 - iabs(k3)) * j * 205) >> 16);
-  if (brk) f = (f >> 2) - 40;
   eng = f;
   strokes = brk ? 1 : 2 + rndi(2);
   cbx = X[0] >> 4;
@@ -464,7 +467,7 @@ static void tick() {
     off += pt * 20;
     if (pt >= 44) {
       ph = 0;
-      wait_ = 30 + rndi(90);
+      wait_ = 20 + rndi(50);
     }
   } else if (ph == 5) {
     pt++;

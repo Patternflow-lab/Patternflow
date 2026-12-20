@@ -216,11 +216,15 @@ function rnd(s) {
 }
 const rndi = (s, k) => ((rnd(s) >>> 16) * k) >>> 16;
 
+// the player steps up once the cue ball has stopped and the rest are only creeping
 function moving(s) {
   for (let i = 0; i < NB; i++) {
     const o = s.ON[i];
     if (o === 2 || o === 3 || o === 4 || o === 5) return true;
-    if (o === 1 && (s.VX[i] | s.VY[i] | s.WX[i] | s.WY[i]) !== 0) return true;
+    if (o !== 1) continue;
+    if (i === 0) {
+      if ((s.VX[0] | s.VY[0] | s.WX[0] | s.WY[0]) !== 0) return true;
+    } else if (iabs(s.VX[i]) + iabs(s.VY[i]) > 500) return true;
   }
   return false;
 }
@@ -383,7 +387,6 @@ function plan(s) {
   }
   const k3 = s.k3, j = rndi(s, 513) - 256;
   let f = ((k3 * 333) >> 8) + (((256 - iabs(k3)) * j * 205) >> 16); // Q8 of v: -1.3 .. 1.3
-  if (s.brk) f = (f >> 2) - 40;
   s.eng = f;
   s.strokes = s.brk ? 1 : 2 + rndi(s, 2);
   s.cx = s.X[0] >> 4;
@@ -493,7 +496,7 @@ function tick(s) {
     s.off += s.pt * 20;
     if (s.pt >= 44) {
       s.ph = 0;
-      s.wait = 30 + rndi(s, 90);
+      s.wait = 20 + rndi(s, 50);
     }
   } else if (s.ph === 5) {
     s.pt++;
