@@ -93,6 +93,12 @@ const LINES = [
   [[215, 70, 110, 255, 200], [250, 120, 220, 255, 120]],
 ];
 const NSP = LINES.length;
+// the spectra with no gaps between their lines: the LED's phosphor, sodium at high pressure, a lamp
+// filament behind a blind, halogen
+const CONT = [1, 1, 1, 0, 0, 0, 0, 0, 1, 0];
+// 65536 over n, for the steps along a dash
+const RCP = new Int32Array(25);
+for (let i = 1; i <= 24; i++) RCP[i] = tdiv(65536, i);
 const SP0 = new Int32Array(NSP + 1);
 for (let i = 0; i < NSP; i++) SP0[i + 1] = SP0[i] + LINES[i].length;
 const NLN = SP0[NSP];
@@ -667,12 +673,23 @@ export function draw(display, params) {
       if (amp < 12) break;
       if (OS[e] > SO[i]) continue;
       const ox = OM[e] * a1x + OK[e] * a2x, oy = OM[e] * a1y + OK[e] * a2y;
+      // a spectrum without gaps lays each order down as a dash of colour from its first line to its
+      // last, a spot at most a LED apart; a spectrum of lines as a spot a line
+      const span = iabs(ox) > iabs(oy) ? iabs(ox) : iabs(oy);
       for (let q = l0; q < l1; q++) {
-        const lam = LAM[q];
-        const x = px + ((ox * lam) >> 8), y = py + ((oy * lam) >> 8);
-        if (x < -512 || x > (W + 2) << 8 || y < -512 || y > (H + 2) << 8) continue;
-        const a = (amp * LWT[q]) >> 8;
-        spot(A, x, y, 0, (a * LR[q] * 5) >> 4, (a * LG[q] * 5) >> 4, (a * LB[q] * 5) >> 4);
+        const nx = CONT[sp] && q + 1 < l1 ? q + 1 : q;
+        let ns = ((span * (LAM[nx] - LAM[q])) >> 16) + 1;
+        if (ns > 24) ns = 24;
+        const ts = RCP[ns];
+        for (let j = 0; j < ns; j++) {
+          const t = (j * ts) >> 8;
+          const lam = LAM[q] + (((LAM[nx] - LAM[q]) * t) >> 8);
+          const x = px + ((ox * lam) >> 8), y = py + ((oy * lam) >> 8);
+          if (x < -512 || x > (W + 2) << 8 || y < -512 || y > (H + 2) << 8) continue;
+          const a = (amp * (LWT[q] + (((LWT[nx] - LWT[q]) * t) >> 8))) >> 8;
+          const cr = LR[q] + (((LR[nx] - LR[q]) * t) >> 8), cg = LG[q] + (((LG[nx] - LG[q]) * t) >> 8), cb = LB[q] + (((LB[nx] - LB[q]) * t) >> 8);
+          spot(A, x, y, 0, (a * cr * 5) >> 4, (a * cg * 5) >> 4, (a * cb * 5) >> 4);
+        }
       }
     }
     if (dis > 0) {

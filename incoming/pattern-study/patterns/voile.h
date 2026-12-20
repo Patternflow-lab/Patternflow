@@ -74,6 +74,11 @@ static const int32_t LINES[NLN][5] = {
     {215, 70, 110, 255, 200}, {250, 120, 220, 255, 120},
 };
 static int32_t LAM[NLN], LR[NLN], LG[NLN], LB[NLN], LWT[NLN];
+// the spectra with no gaps between their lines: the LED's phosphor, sodium at high pressure, a lamp
+// filament behind a blind, halogen
+static const int32_t CONT[NSP] = {1, 1, 1, 0, 0, 0, 0, 0, 1, 0};
+// 65536 over n, for the steps along a dash
+static int32_t RCP[25];
 static int32_t ZR[NSP], ZG[NSP], ZB[NSP], ML[NSP];
 
 // fixed lights: x, y (LEDs), spectrum, brightness (Q8), the Lamps value it comes in at (Q8, -1 always), core
@@ -185,6 +190,7 @@ static void tables() {
     const int32_t v = (int32_t)((16LL * q * 16384) / (20971520 - 4 * q));
     SIN[a] = (int16_t)(a < 2048 ? v : -v);
   }
+  for (int32_t i = 1; i <= 24; i++) RCP[i] = 65536 / i;
   for (int32_t i = 0; i < NSP; i++) ZR[i] = ZG[i] = ZB[i] = 0;
   for (int32_t i = 0; i < NSP; i++)
     for (int32_t k = SP0[i]; k < SP0[i + 1]; k++) {
@@ -662,12 +668,23 @@ void draw() {
       if (amp < 12) break;
       if (OS[e] > SO[i]) continue;
       const int32_t ox = OM[e] * a1x + OK[e] * a2x, oy = OM[e] * a1y + OK[e] * a2y;
+      // a spectrum without gaps lays each order down as a dash of colour from its first line to its
+      // last, a spot at most a LED apart; a spectrum of lines as a spot a line
+      const int32_t span = iabs(ox) > iabs(oy) ? iabs(ox) : iabs(oy);
       for (int32_t q = l0; q < l1; q++) {
-        const int32_t lam = LAM[q];
-        const int32_t x = px + ((ox * lam) >> 8), y = py + ((oy * lam) >> 8);
-        if (x < -512 || x > (W + 2) << 8 || y < -512 || y > (H + 2) << 8) continue;
-        const int32_t a = (amp * LWT[q]) >> 8;
-        spot(x, y, 0, (a * LR[q] * 5) >> 4, (a * LG[q] * 5) >> 4, (a * LB[q] * 5) >> 4);
+        const int32_t nx = CONT[sp] && q + 1 < l1 ? q + 1 : q;
+        int32_t ns = ((span * (LAM[nx] - LAM[q])) >> 16) + 1;
+        if (ns > 24) ns = 24;
+        const int32_t ts = RCP[ns];
+        for (int32_t j = 0; j < ns; j++) {
+          const int32_t t = (j * ts) >> 8;
+          const int32_t lam = LAM[q] + (((LAM[nx] - LAM[q]) * t) >> 8);
+          const int32_t x = px + ((ox * lam) >> 8), y = py + ((oy * lam) >> 8);
+          if (x < -512 || x > (W + 2) << 8 || y < -512 || y > (H + 2) << 8) continue;
+          const int32_t a = (amp * (LWT[q] + (((LWT[nx] - LWT[q]) * t) >> 8))) >> 8;
+          const int32_t cr = LR[q] + (((LR[nx] - LR[q]) * t) >> 8), cg = LG[q] + (((LG[nx] - LG[q]) * t) >> 8), cb = LB[q] + (((LB[nx] - LB[q]) * t) >> 8);
+          spot(x, y, 0, (a * cr * 5) >> 4, (a * cg * 5) >> 4, (a * cb * 5) >> 4);
+        }
       }
     }
     if (dis > 0) {
