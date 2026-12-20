@@ -667,7 +667,9 @@ void draw() {
           const int32_t ta = a0 + (((a1 - a0) * fu) >> 8), tb = b0 + (((b1 - b0) * fu) >> 8);
           int32_t sd = ta + (((tb - ta) * fv) >> 8) - fat;
           if (hr > sd) {
-            const int32_t hd = hr - hrow[HU[o + x]];
+            // a hole, kept a world unit back from the figure's outline so the cut leaves a rim
+            int32_t hd = hr - hrow[HU[o + x]];
+            if (hd > -sd - 4) hd = -sd - 4;
             if (hd > sd) sd = hd;
           }
           int32_t al = 128 - ((sd * kb) >> 8);

@@ -689,7 +689,9 @@ export function draw(display, params) {
           const ta = a0 + ((Math.imul(a1 - a0, fu)) >> 8), tb = b0 + ((Math.imul(b1 - b0, fu)) >> 8);
           let sd = ta + ((Math.imul(tb - ta, fv)) >> 8) - fat;
           if (hr > sd) {
-            const hd = hr - HD[hrow + HU[o + x]];
+            // a hole, kept a world unit back from the figure's outline so the cut leaves a rim
+            let hd = hr - HD[hrow + HU[o + x]];
+            if (hd > -sd - 4) hd = -sd - 4;
             if (hd > sd) sd = hd;
           }
           let al = 128 - ((Math.imul(sd, kb)) >> 8);
