@@ -19,10 +19,11 @@
 // a three-by-three sweep, five-by-five round a patch; a crack's end floods
 // its new half once, and a patch sweeps its box twice. A frame
 // works out each piece's glaze in the lamp's light, the way its decoration
-// runs and its glint once, and then for a glaze LED does two multiplies for
-// where it sits in its pot's decoration, two table reads, three multiplies
-// for the decoration's colour and two more and a table read for the glint;
-// a seam LED reads its gold and the glint. The first update() runs
+// runs and its glint once. A glaze LED adds the piece's cosine to where the
+// row stands in its pot's decoration (two multiplies where the row enters
+// the piece), does two table reads, three multiplies for the decoration's
+// colour where the decoration shows, and two more and a table read for the
+// glint; a seam LED reads its gold and the glint. The first update() runs
 // 2040 ticks before the panel opens. No libm call runs after setup().
 
 #pragma once
@@ -728,28 +729,39 @@ void draw() {
   const int32_t shade = ss > 0 && (sx != 0 || sy != 0);
   for (int32_t y = 0; y < H; y++) {
     const int32_t dy0 = y - hy;
+    // where the row stands in the last piece's decoration, Q10, and that piece
+    int32_t lc = 0, lx = -2, uq = 0;
     for (int32_t x = 0; x < W; x++) {
       const int32_t p = y * W + x, o = p * 3;
       const int32_t k = KD[p];
       int32_t r, g, b;
       if (k == 0) {
         const int32_t c = PID[p], gi = GI[c];
-        const int32_t ca = CA[c], sa = SA[c];
-        const int32_t u = ((x * ca + y * sa) >> 10) + PO[c];
+        // one LED on in the same piece moves its decoration by the cosine; elsewhere work it out
+        if (c == lc && x == lx + 1) uq += CA[c];
+        else uq = x * CA[c] + y * SA[c] + (PO[c] << 10);
+        lc = c;
+        lx = x;
+        const int32_t u = uq >> 10;
         const int32_t ui = (u >> 3) & 255;
         int32_t m = DT[gi * 256 + ui];
         if (gi == 1 && BWR[ui]) {
           // the scroll in the porcelain's band
-          const int32_t v = ((y * ca - x * sa) >> 10) + PV[c];
+          const int32_t v = ((y * CA[c] - x * SA[c]) >> 10) + PV[c];
           const int32_t wv = (SIN[(v * 21) & 4095] * 64) >> 14;
           const int32_t d = (u & 2047) - 328 - wv;  // Q4 off the middle of the band, 20.5 LEDs down
           const int32_t ad = d < 0 ? -d : d;
           if (ad < 26) m = 255;
         }
         const int16_t* pc = PC + c * 6;
-        r = pc[0] + ((pc[3] * m) >> 8);
-        g = pc[1] + ((pc[4] * m) >> 8);
-        b = pc[2] + ((pc[5] * m) >> 8);
+        r = pc[0];
+        g = pc[1];
+        b = pc[2];
+        if (m) {
+          r += (pc[3] * m) >> 8;
+          g += (pc[4] * m) >> 8;
+          b += (pc[5] * m) >> 8;
+        }
         if (shade) {
           const int32_t xn = x + sx, yn = y + sy;
           if (xn >= 0 && xn < W && yn >= 0 && yn < H && (KD[yn * W + xn] == 1 || KD[yn * W + xn] == 2)) {

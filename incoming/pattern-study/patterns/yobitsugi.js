@@ -705,28 +705,39 @@ export function draw(display, params) {
   const shade = ss > 0 && (sx !== 0 || sy !== 0);
   for (let y = 0; y < H; y++) {
     const dy0 = y - hy;
+    // where the row stands in the last piece's decoration, Q10, and that piece
+    let lc = 0, lx = -2, uq = 0;
     for (let x = 0; x < W; x++) {
       const p = y * W + x, o = p * 3;
       const k = s.KD[p];
       let r, g, b;
       if (k === 0) {
         const c = s.PID[p], gi = s.GI[c];
-        const ca = s.CA[c], sa = s.SA[c];
-        const u = ((x * ca + y * sa) >> 10) + s.PO[c];
+        // one LED on in the same piece moves its decoration by the cosine; elsewhere work it out
+        if (c === lc && x === lx + 1) uq += s.CA[c];
+        else uq = x * s.CA[c] + y * s.SA[c] + (s.PO[c] << 10);
+        lc = c;
+        lx = x;
+        const u = uq >> 10;
         const ui = (u >> 3) & 255;
         let m = DT[gi * 256 + ui];
         if (gi === 1 && BWR[ui]) {
           // the scroll in the porcelain's band
-          const v = ((y * ca - x * sa) >> 10) + s.PV[c];
+          const v = ((y * s.CA[c] - x * s.SA[c]) >> 10) + s.PV[c];
           const wv = (SIN[(v * 21) & 4095] * 64) >> 14;
           const d = (u & 2047) - 328 - wv; // Q4 off the middle of the band, 20.5 LEDs down
           const ad = d < 0 ? -d : d;
           if (ad < 26) m = 255;
         }
         const pc = c * 6;
-        r = s.PC[pc] + ((s.PC[pc + 3] * m) >> 8);
-        g = s.PC[pc + 1] + ((s.PC[pc + 4] * m) >> 8);
-        b = s.PC[pc + 2] + ((s.PC[pc + 5] * m) >> 8);
+        r = s.PC[pc];
+        g = s.PC[pc + 1];
+        b = s.PC[pc + 2];
+        if (m) {
+          r += (s.PC[pc + 3] * m) >> 8;
+          g += (s.PC[pc + 4] * m) >> 8;
+          b += (s.PC[pc + 5] * m) >> 8;
+        }
         if (shade) {
           const xn = x + sx, yn = y + sy;
           if (xn >= 0 && xn < W && yn >= 0 && yn < H && (s.KD[yn * W + xn] === 1 || s.KD[yn * W + xn] === 2)) {
