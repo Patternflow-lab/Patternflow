@@ -137,7 +137,7 @@ for (let sy = 0; sy < 4; sy++)
 
 // the knobs' anchors at -1, 0 and 1
 const NXA = [9, 13, 19, 22, 24]; // drops to a row
-const RAA = [6554, 32768, 60293]; // how far the winches throw, Q16 m: 0.1, 0.5, 0.92
+const RAA = [13107, 32768, 60293]; // how far the winches throw, Q16 m: 0.2, 0.5, 0.92
 const DNA = [183, 853, 2327]; // sheets to the metre, Q8: one in 1.4 m, 0.3 m, 0.11 m
 const BDA = [786, 2949, 13107]; // a sheet's half thickness, Q16 m: 1.2 cm, 4.5 cm, 20 cm
 
@@ -329,11 +329,15 @@ function shape(s, F, k, u, w) {
 }
 
 // the sheets: how far apart they stand, Q16 m, and where the middle one is: half a gap over the level, or 12 cm when the
-// gap is wide, as the level drifts
+// gap is wide, or a quarter of the throw when the winches hardly move, as the level drifts; the drift goes as far as the
+// winches throw, so a low field still meets its sheet
 const sheetGap = (s) => tdiv(16777216, at3(DNA, s.k3));
 function sheetMid(s) {
-  const g = sheetGap(s) >> 1;
-  return (g < 7864 ? g : 7864) + ((SIN[s.pc1 >> 8] * 6554 + SIN[s.pc2 >> 8] * 2621) >> 14);
+  const ra = at3(RAA, s.k1);
+  let g = sheetGap(s) >> 1;
+  g = g < 7864 ? g : 7864;
+  g = g < ra >> 2 ? g : ra >> 2;
+  return g + ((((SIN[s.pc1 >> 8] * 6554 + SIN[s.pc2 >> 8] * 2621) >> 14) * ra) >> 15);
 }
 // a sheet's colour by its height, Q16 m
 const palAt = (h) => {

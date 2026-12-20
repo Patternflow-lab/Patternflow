@@ -56,7 +56,7 @@ constexpr int32_t TR = 300;      // ticks the score takes to move from one figur
 
 // the knobs' anchors at -1, 0 and 1
 static const int32_t NXA[5] = {9, 13, 19, 22, 24};  // drops to a row
-static const int32_t RAA[3] = {6554, 32768, 60293};  // how far the winches throw, Q16 m
+static const int32_t RAA[3] = {13107, 32768, 60293};  // how far the winches throw, Q16 m
 static const int32_t DNA[3] = {183, 853, 2327};      // sheets to the metre, Q8
 static const int32_t BDA[3] = {786, 2949, 13107};    // a sheet's half thickness, Q16 m
 
@@ -211,8 +211,11 @@ static void lattice(int32_t n) {
 // the sheets: how far apart they stand, Q16 m, and where the middle one is
 static inline int32_t sheetGap() { return 16777216 / at3(DNA, k3); }
 static int32_t sheetMid() {
-  const int32_t g = sheetGap() >> 1;
-  return (g < 7864 ? g : 7864) + ((SIN[pc1 >> 8] * 6554 + SIN[pc2 >> 8] * 2621) >> 14);
+  const int32_t ra = at3(RAA, k1);
+  int32_t g = sheetGap() >> 1;
+  g = g < 7864 ? g : 7864;
+  g = g < ra >> 2 ? g : ra >> 2;
+  return g + ((((SIN[pc1 >> 8] * 6554 + SIN[pc2 >> 8] * 2621) >> 14) * ra) >> 15);
 }
 // a sheet's colour by its height, Q16 m
 static inline int32_t palAt(int32_t h) {
