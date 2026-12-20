@@ -544,10 +544,15 @@ function tick(s) {
         if (r6 > 64) rb += ((r6 - 64) * y) >> 5;
       }
       if (pd > 0) {
-        // on greasy glass the water runs as beads on a thread
-        const ph = (y * 455 - s.tc * 40 + top(k) * 1300) & 4095;
-        let pf = 256 - pd + ((pd * (SIN[ph] + 4096)) >> 13);
+        // on greasy glass the water runs as beads on a thread, each spout's beads at their own spacing and
+        // speed, bunched and spread by a slow wave along the thread, and each bead keeping its own size
+        const jb = top(k);
+        const P = y * (380 + ((jb * 53) & 127)) - s.tc * (30 + ((jb * 29) & 31)) + jb * 1300 +
+          (SIN[(y * 97 + jb * 911 + s.tc * 6) & 4095] >> 4);
+        let pf = 256 - pd + ((pd * (SIN[P & 4095] + 4096)) >> 13);
         pf = pf < 0 ? 0 : pf;
+        const hz = Math.imul(((P + 1024) >> 12) + jb * 7919, 0x9e3779b1) >>> 24;
+        pf = (pf * (256 + (((hz - 128) * pd) >> 9))) >> 8;
         w = (w * pf) >> 8;
       }
       if (w < 96) continue;
