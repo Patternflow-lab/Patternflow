@@ -544,9 +544,23 @@ void draw() {
   const int32_t swa = 20 + ((surf * 44) >> 9);
   for (int32_t x = 0; x < W; x++) {
     const int32_t ys = YS[x], sw = S[x], wet = WET[x];
-    // each wave's phase at this column
-    int32_t wp[NW];
-    for (int32_t w = 0; w < NW; w++) wp[w] = WA[w] ? t - WT[w] - ((WO[w] * (x - 32)) >> 5) : -1;
+    // the breakers at this column, worked out once: crest row, foam, half width, and whether the
+    // wave has broken; the sea LEDs below then read only these, with no division
+    int32_t nb = 0;
+    int32_t byb[NW], bfa[NW], bhf[NW], bpost[NW];
+    for (int32_t w = 0; w < NW; w++) {
+      if (!WA[w]) continue;
+      const int32_t p = t - WT[w] - ((WO[w] * (x - 32)) >> 5);
+      if (p < 0 || p >= BR + 40) continue;
+      const int32_t dist = (bdist * WH[w]) >> 8;
+      const int32_t pp = p < BR ? p : BR;
+      byb[nb] = ys - dist * (BR - pp) / BR;
+      bfa[nb] = p < BR ? pp * 256 / BR : 256 - (p - BR) * 6;
+      bhf[nb] = 256 + bfa[nb];
+      bpost[nb] = p >= BR;
+      nb++;
+    }
+    const uint32_t ph1 = (uint32_t)WOB[x] - (uint32_t)t * 9u, ph2 = (uint32_t)(x * 72) - (uint32_t)t * 15u;
     for (int32_t y = 0; y < H; y++) {
       const int32_t yq = y << 8;
       const int32_t o = (y * W + x) * 3;
@@ -555,31 +569,25 @@ void draw() {
       if (yq < ys) {
         int32_t d = (ys - yq) >> 8;
         if (d > 47) d = 47;
-        const int32_t a1 = sn((int32_t)(((uint32_t)(y * 150) - (uint32_t)t * 9u + (uint32_t)WOB[x]) & 4095u));
+        const int32_t a1 = SIN[((uint32_t)(y * 150) + ph1) & 4095u];
         int32_t sw2 = (a1 * 8) >> 14;
         if (a1 > 13926) {
-          const int32_t a2 = sn((int32_t)(((uint32_t)(y * 236 + x * 72) - (uint32_t)t * 15u) & 4095u));
+          const int32_t a2 = SIN[((uint32_t)(y * 236) + ph2) & 4095u];
           sw2 += ((((a1 - 13926) * (16384 + (a2 >> 1))) >> 15) * swa) >> 10;
         }
         r = SEA[d * 3] + sw2;
         g = SEA[d * 3 + 1] + sw2;
         b = SEA[d * 3 + 2] + sw2;
         int32_t fo = 0;
-        for (int32_t w = 0; w < NW; w++) {
-          const int32_t p = wp[w];
-          if (p < 0 || p >= BR + 40) continue;
-          const int32_t dist = (bdist * WH[w]) >> 8;
-          const int32_t pp = p < BR ? p : BR;
-          const int32_t yb = ys - dist * (BR - pp) / BR;
-          const int32_t fa = p < BR ? pp * 256 / BR : 256 - (p - BR) * 6;
-          const int32_t dy = yq - yb;
-          const int32_t half = 256 + fa;
+        for (int32_t k = 0; k < nb; k++) {
+          const int32_t fa = bfa[k], half = bhf[k];
+          const int32_t dy = yq - byb[k];
           int32_t a = 0;
           if (dy > -half && dy < half)
             a = fa;
           else if (dy <= -half && dy > -half - fa * 6)
             a = (fa * (nz > 150 ? 200 : 40)) >> 8;
-          else if (dy >= half && dy < half + 512 && p >= BR)
+          else if (dy >= half && dy < half + 512 && bpost[k])
             a = (fa * (nz > 120 ? 220 : 60)) >> 8;
           if (a > fo) fo = a;
         }
