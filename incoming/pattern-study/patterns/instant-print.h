@@ -10,13 +10,17 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() builds a Bhaskara sine and takes
-// 124 KB from the heap in one piece: six pictures of 50 by 50 LEDs with
-// their faults, the cloth and the frame. A picture is made only when the
-// shutter fires. A frame copies the cloth, then for each print on the pile
-// works out its levels for this moment, 768 entries, and turns every LED of
-// its box back into the print's own coordinates with two multiplies. No libm
-// call runs after setup().
+// Cost. Everything is integer. setup() builds a Bhaskara sine and a table of
+// how far each LED of a picture is toward its corners, and takes 153 KB from
+// the heap in one piece: six pictures of 50 by 50 LEDs with their faults, the
+// cloth, the frame, what still shows under the pile at each LED, and the
+// prints that lie still. A picture and its caption are made only when the
+// shutter fires. The prints at the bottom that have come up and lie still are
+// laid once over the cloth and kept; a frame lays only the prints above them,
+// from the top down, so a print's covered LEDs are never worked out. Each
+// print keeps its own levels, 768 bytes, worked out again only when it has
+// developed another eight standard ticks or a knob that colours it moves. No
+// libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>

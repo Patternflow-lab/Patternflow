@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Instant Print
 // Family:  instant
-// Idea:    An instant camera pushes out a print now and then, and its picture comes up through the dark teal of the opacifier, cyan first and yellow last, onto a loose pile of the prints before it, while expired film leaves corners the reagent never reached and blots where it pooled.
+// Idea:    An instant camera pushes out a print now and then onto a loose pile of the ones before it, and its picture comes up out of the dark teal of the opacifier, cyan first and yellow last, while old film leaves the top of the picture dark where the reagent never reached and blots where it pooled.
 // Author:  patternflow-lab
 // Date:    2026-12-20
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,27 +13,29 @@
 //
 // Knob 1: Expiry. How old the film is. At -1 it is a fresh pack: clean white borders, full
 // colour, every corner developed. At 0 it is a few years past its date, warmer, a little flat,
-// and now and then a corner stays bare. At 1 it is decades old: the colours drift to orange and
-// pink, the blacks lift, the reagent stops short of the top of the picture in a ragged cream
-// patch with a brown line along its front, and blots bloom where it pooled.
+// and now and then a corner stays dark. At 1 it is decades old: the colours drift to orange and
+// pink, the blacks lift, the corners fall off, the reagent stops short of the top of the picture
+// with a brown line along its front, and blots bloom where it pooled. The reagent carries the
+// white pigment of the print, so where it never reaches the dark negative shows through.
 // Knob 2: Pile. How many prints are on the cloth: the newest alone at 0, three at 2, five at 4.
 // When it rises an earlier print is put back from below; when it falls the oldest are taken away.
 // Knob 3: Chill. How warm it is where the prints develop. At -1 it is cold: a print takes a
-// minute to come up and stays pale and blue. At 1 it is hot: it comes up in a quarter of the time,
+// minute to come up and stays pale and blue. At 1 it is hot: it comes up in under half the time,
 // warm and hard, with the highlights burnt yellow.
 // Knob 4: Shutter. How often the camera fires. At -1 about once every ninety seconds, at 0.06,
-// where the knob opens, about every twenty-five, and at 1 every six, so the prints land on each
+// where the knob opens, about every twenty, and at 1 every five, so the prints land on each
 // other still dark.
 //
 // The prints lie on a navy cloth. Each new one slides out of the camera above the top edge, is
-// dropped on the pile at a slight angle and develops there: the whole picture is the blue-green
-// of the opacifier at first, then a pale ghost of it shows through, cyan and magenta dyes come
-// in, and the yellow comes last, so a print warms as it finishes. Each picture is made when the
+// dropped on the pile at a slant and develops there: the whole picture is the blue-green of the
+// opacifier at first, then the picture comes up through it grey, cyan and magenta dyes come in,
+// and the yellow comes last, so a print warms as it finishes. Each picture is made when the
 // shutter fires, a sunset over the sea, a tree on a hill, a street at dusk or a flower close up,
 // with its own light. Its faults are made with it: a ragged line the reagent might stop at near
 // the top of the picture, a few places it might pool, and the marks of the rollers. Expiry decides
-// how far each fault shows, and each print has its own luck with them. The flash lights the cloth
-// for a moment when the shutter fires.
+// how far each fault shows, and each print has its own luck with them. Three prints in five get a
+// caption in ballpoint on the deep border a few seconds after they land, written out stroke by
+// stroke. The flash lights the cloth for a moment when the shutter fires.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
