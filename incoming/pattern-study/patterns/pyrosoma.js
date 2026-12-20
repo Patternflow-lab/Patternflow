@@ -26,6 +26,7 @@ const LM = 96; // the longest colony, LEDs
 // the knobs' anchors at -1, 0 and 1
 const THA = [2200, 1150, 520]; // the charge a zooid flashes at
 const RSA = [12, 36, 120]; // steps a zooid rests after it flashes, thirty steps a second
+const DKA = [48, 32, 12]; // how much of its light a zooid loses a step, of 256
 const XCA = [0, 10, 40]; // the chance a bright colony sets off a near one, a step, of 256
 const BGT = [0, 2, 6, 3, 14, 34, 26, 92, 150]; // the water at the top
 const BGB = [0, 0, 1, 0, 3, 10, 6, 36, 76]; // and at the bottom
@@ -206,7 +207,7 @@ function touch(s, c, i, j, rest) {
 }
 
 function step(s) {
-  const thr = at3(THA, s.k1), rest = at3(RSA, s.k3), xc = at3(XCA, s.k1);
+  const thr = at3(THA, s.k1), rest = at3(RSA, s.k3), xc = at3(XCA, s.k1), dk = at3(DKA, s.k1);
   const L = s.L, D = s.D, Q = s.Q, R = s.R, J = s.J, NB = s.NB;
   // while every colony is dark, the next brush comes at once
   let all = 0;
@@ -242,7 +243,7 @@ function step(s) {
       const d = D[p];
       let l = L[p];
       if (d > l) l += (d - l) >> 1;
-      l -= (l * 32) >> 8;
+      l -= (l * dk) >> 8;
       L[p] = l;
       D[p] = d - (d >> 3);
       el += l;

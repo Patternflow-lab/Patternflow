@@ -50,6 +50,7 @@ constexpr int32_t NRY = W + H / 4 + 1;
 // the knobs' anchors at -1, 0 and 1
 static const int32_t THA[3] = {2200, 1150, 520};  // the charge a zooid flashes at
 static const int32_t RSA[3] = {12, 36, 120};      // steps a zooid rests after it flashes, thirty steps a second
+static const int32_t DKA[3] = {48, 32, 12};       // how much of its light a zooid loses a step, of 256
 static const int32_t XCA[3] = {0, 10, 40};        // the chance a bright colony sets off a near one, a step, of 256
 static const int32_t BGT[9] = {0, 2, 6, 3, 14, 34, 26, 92, 150};     // the water at the top
 static const int32_t BGB[9] = {0, 0, 1, 0, 3, 10, 6, 36, 76};        // and at the bottom
@@ -249,7 +250,7 @@ static void touch(int32_t c, int32_t i, int32_t j, int32_t rest) {
 }
 
 static void step() {
-  const int32_t thr = at3(THA, k1), rest = at3(RSA, k3), xc = at3(XCA, k1);
+  const int32_t thr = at3(THA, k1), rest = at3(RSA, k3), xc = at3(XCA, k1), dk = at3(DKA, k1);
   // while every colony is dark, the next brush comes at once
   int32_t all = 0;
   for (int32_t c = 0; c < nc; c++) all += EL[c];
@@ -285,7 +286,7 @@ static void step() {
       const int32_t d = D[p];
       int32_t l = L[p];
       if (d > l) l += (d - l) >> 1;
-      l -= (l * 32) >> 8;
+      l -= (l * dk) >> 8;
       L[p] = (int16_t)l;
       D[p] = (int16_t)(d - (d >> 3));
       el += l;
