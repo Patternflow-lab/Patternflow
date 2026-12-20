@@ -359,10 +359,8 @@ static void crackDone(int32_t j) {
   PO[nid] = PO[c];
   PV[nid] = PV[c];
   PG[nid] = PG[c];
-  const int32_t tx = TX[c] + rndi(41) - 20;
-  const int32_t ty = TY[c] + rndi(41) - 20;
-  TX[nid] = tx < -64 ? -64 : tx > 64 ? 64 : tx;
-  TY[nid] = ty < -64 ? -64 : ty > 64 ? 64 : ty;
+  TX[nid] = rndi(97) - 48;
+  TY[nid] = rndi(97) - 48;
   int32_t sp = 0, n = 0;
   PID[seed] = (uint8_t)nid;
   STK[sp++] = (int16_t)seed;

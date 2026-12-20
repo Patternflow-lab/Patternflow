@@ -29,7 +29,7 @@
 // decoration of its pot ran and how far it is tipped. A crack starts at a point inside one piece
 // with two heads running apart, three LEDs a tick, each wandering a little and now and then
 // forking, and a head stops on the first LED of an older seam, the cloth or the edge, so the
-// crack always cuts its piece in two and the new half is tipped a little differently. A while
+// crack always cuts its piece in two and the new half settles at a tilt of its own. A while
 // later a brush runs along the crack, head by head, and turns its LEDs to finished seam; the
 // gold dulls slowly afterwards. Every five seconds or so the most crowded of four spots is lifted
 // out under an angular polygon a shard's size, the cloth shows for half a second, and a new shard is set
@@ -340,10 +340,8 @@ function crackDone(s, j) {
   s.PO[nid] = s.PO[c];
   s.PV[nid] = s.PV[c];
   s.PG[nid] = s.PG[c];
-  const tx = s.TX[c] + rndi(s, 41) - 20;
-  const ty = s.TY[c] + rndi(s, 41) - 20;
-  s.TX[nid] = tx < -64 ? -64 : tx > 64 ? 64 : tx;
-  s.TY[nid] = ty < -64 ? -64 : ty > 64 ? 64 : ty;
+  s.TX[nid] = rndi(s, 97) - 48;
+  s.TY[nid] = rndi(s, 97) - 48;
   let sp = 0, n = 0;
   s.PID[seed] = nid;
   s.STK[sp++] = seed;
