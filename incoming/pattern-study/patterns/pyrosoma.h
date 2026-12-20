@@ -250,6 +250,10 @@ static void touch(int32_t c, int32_t i, int32_t j, int32_t rest) {
 
 static void step() {
   const int32_t thr = at3(THA, k1), rest = at3(RSA, k3), xc = at3(XCA, k1);
+  // while every colony is dark, the next brush comes at once
+  int32_t all = 0;
+  for (int32_t c = 0; c < nc; c++) all += EL[c];
+  const int32_t hurry = all < nc * NZ * 24 ? 30 : 1;
   for (int32_t c = 0; c < nc; c++) {
     const int32_t base = c * NZ;
     // the light each zooid sees: its four neighbours twice, the four corners once
@@ -289,7 +293,8 @@ static void step() {
     EL[c] = el;
     // a glimmer somewhere, and now and then something brushes the colony
     if (rndi(8) == 0) flash(c, rndi(NZ), 120, rest);
-    if (--TT[c] <= 0) {
+    TT[c] -= hurry;
+    if (TT[c] <= 0) {
       const int32_t ti = rndi(NS);
       touch(c, ti, rndi(NT), rest);
       TT[c] = 40 + rndi(120);

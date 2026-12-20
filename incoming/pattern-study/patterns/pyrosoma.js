@@ -208,6 +208,10 @@ function touch(s, c, i, j, rest) {
 function step(s) {
   const thr = at3(THA, s.k1), rest = at3(RSA, s.k3), xc = at3(XCA, s.k1);
   const L = s.L, D = s.D, Q = s.Q, R = s.R, J = s.J, NB = s.NB;
+  // while every colony is dark, the next brush comes at once
+  let all = 0;
+  for (let c = 0; c < s.nc; c++) all += s.EL[c];
+  const hurry = all < s.nc * NZ * 24 ? 30 : 1;
   for (let c = 0; c < s.nc; c++) {
     const base = c * NZ;
     // the light each zooid sees: its four neighbours twice, the four corners once
@@ -246,7 +250,8 @@ function step(s) {
     s.EL[c] = el;
     // a glimmer somewhere, and now and then something brushes the colony
     if (rndi(s, 8) === 0) flash(s, c, rndi(s, NZ), 120, rest);
-    if (--s.TT[c] <= 0) {
+    s.TT[c] -= hurry;
+    if (s.TT[c] <= 0) {
       const ti = rndi(s, NS);
       touch(s, c, ti, rndi(s, NT), rest);
       s.TT[c] = 40 + rndi(s, 120);
