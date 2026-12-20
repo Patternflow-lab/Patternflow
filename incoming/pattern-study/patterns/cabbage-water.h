@@ -356,6 +356,20 @@ static void tick() {
       }
     }
   }
+  // and it comes back down a little way out on either side
+  for (int32_t i = 0; i < ne && on; i++) {
+    if ((LY[i] >> 8) < SURF + 3) continue;
+    const int32_t gx = ((LX[i] >> 8) + 1) >> 1, dn = up >> 2;
+    for (int32_t c = 3; c <= 6; c++)
+      for (int32_t sd = -1; sd <= 1; sd += 2) {
+        const int32_t x = gx + sd * c;
+        if (x < 0 || x >= GW) continue;
+        for (int32_t gy = GH - 1; gy > SG; gy--) {
+          const int32_t k = gy * GW + x;
+          E[k] += (E[k - GW] - E[k]) * dn / 256;
+        }
+      }
+  }
   // bubbles rise and burst into foam
   for (int32_t b = 0; b < NB; b++) {
     if (!BA[b]) continue;

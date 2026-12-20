@@ -345,6 +345,20 @@ function tick(s) {
       }
     }
   }
+  // and it comes back down a little way out on either side
+  for (let i = 0; i < s.ne && s.on; i++) {
+    if (s.LY[i] >> 8 < SURF + 3) continue;
+    const gx = ((s.LX[i] >> 8) + 1) >> 1, dn = up >> 2;
+    for (let c = 3; c <= 6; c++)
+      for (let sd = -1; sd <= 1; sd += 2) {
+        const x = gx + sd * c;
+        if (x < 0 || x >= GW) continue;
+        for (let gy = GH - 1; gy > SG; gy--) {
+          const k = gy * GW + x;
+          F[k] += tdiv((F[k - GW] - F[k]) * dn, 256);
+        }
+      }
+  }
   // bubbles rise and burst into foam
   for (let b = 0; b < NB; b++) {
     if (!s.BA[b]) continue;
