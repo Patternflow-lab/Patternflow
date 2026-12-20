@@ -215,7 +215,7 @@ static void tables() {
     TM[i] = (uint8_t)(v > 255 ? 255 : v);
   }
   for (int32_t i = -255; i <= 255; i++) {
-    const int32_t v = (8192 + 154 * i) / isqrt(1024 + i * i);
+    const int32_t v = (8192 + 205 * i) / isqrt(1024 + i * i);
     SH[i + 255] = (int16_t)(v < 20 ? 20 : v > 320 ? 320 : v);
   }
   tablesBuilt = true;
@@ -692,7 +692,7 @@ void draw() {
   for (int32_t y = 0; y < H; y += 2) {
     // the cloth is smooth enough to work out once for two rows and, for the glow, two LEDs; the
     // folds are worked out for every column
-    const int32_t br = 30 + ((y * 190) >> 7), bg = 40 + ((y * 100) >> 7), bb = 100 - ((y * 30) >> 7);
+    const int32_t br = 30 + ((y * 120) >> 7), bg = 40 + ((y * 60) >> 7), bb = 100 - ((y * 40) >> 7);
     const int32_t j = y >> 2, fy = y & 3;
     const int32_t* G0 = G + j * NX * 3;
     const int32_t* G1 = G0 + NX * 3;

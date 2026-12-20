@@ -170,10 +170,10 @@ for (let i = 0; i < 4096; i++) {
   TM[i] = v > 255 ? 255 : v;
 }
 // how bright the cloth looks by the slope of its fold (slope Q5, -255..255): the face turned to
-// the street is lit, the face turned away is dark, (1 + 0.6 s) / sqrt(1 + s²)
+// the street is lit, the face turned away is dark, (1 + 0.8 s) / sqrt(1 + s²)
 const SH = new Int32Array(511);
 for (let i = -255; i <= 255; i++) {
-  const v = tdiv(8192 + 154 * i, isqrt(1024 + i * i));
+  const v = tdiv(8192 + 205 * i, isqrt(1024 + i * i));
   SH[i + 255] = v < 20 ? 20 : v > 320 ? 320 : v;
 }
 // the weave's orders along each axis, Q8
@@ -695,7 +695,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y += 2) {
     // the cloth is smooth enough to work out once for two rows and, for the glow, two LEDs; the
     // folds are worked out for every column
-    const br = 30 + ((y * 190) >> 7), bg = 40 + ((y * 100) >> 7), bb = 100 - ((y * 30) >> 7);
+    const br = 30 + ((y * 120) >> 7), bg = 40 + ((y * 60) >> 7), bb = 100 - ((y * 40) >> 7);
     const j = y >> 2, fy = y & 3, g0 = j * NX * 3, g1 = g0 + NX * 3;
     for (let i = 0; i < NX * 3; i += 3) {
       RV[i] = br + G[g0 + i] + (((G[g1 + i] - G[g0 + i]) * fy) >> 2);
