@@ -379,7 +379,8 @@ static void strike() {
   VY[0] = (ady * pow_) >> 12;
   WX[0] = (VX[0] * eng) >> 8;
   WY[0] = (VY[0] * eng) >> 8;
-  if (pow_ > 14000 && rndi(10000) < pow_ - 14000) {
+  int32_t lt = brk ? 14000 : 9000;
+  if (pow_ > lt && rndi(10000) < pow_ - lt) {
     lvx += (rndi(513) - 256) * 16;
     lvy += (rndi(769) - 384) * 16;
   }

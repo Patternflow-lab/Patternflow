@@ -398,8 +398,9 @@ function strike(s) {
   s.VY[0] = (s.dy * s.pow) >> 12;
   s.WX[0] = (s.VX[0] * s.eng) >> 8;
   s.WY[0] = (s.VY[0] * s.eng) >> 8;
-  if (s.pow > 14000 && rndi(s, 10000) < s.pow - 14000) {
-    // a big break's backswing catches the lamp
+  const lt = s.brk ? 14000 : 9000;
+  if (s.pow > lt && rndi(s, 10000) < s.pow - lt) {
+    // a big backswing catches the lamp: a hard break often, a hard shot now and then
     s.lvx += (rndi(s, 513) - 256) * 16;
     s.lvy += (rndi(s, 769) - 384) * 16;
   }
