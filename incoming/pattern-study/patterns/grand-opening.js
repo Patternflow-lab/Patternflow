@@ -168,6 +168,7 @@ for (let r = 0; r < CR; r++) CSP[r] = 22 + tdiv((CR - 1 - r) * 44, CR - 1);
 }
 // the tree line on the horizon, its top row in each column
 const TRE = new Int32Array(W);
+const LOT = new Int32Array(W).fill(-1); // where a painted line crosses the lot row last drawn
 {
   let h = 0x1b873593;
   for (let x = 0; x < W; x++) {
@@ -191,7 +192,6 @@ function newState() {
     RA: new Int32Array(ND), // the tube's radius, Q8
     OFF: new Int32Array(ND), // ticks the fan stays off
     NXT: new Int32Array(ND), // ticks to the next time it cuts out
-    SM: new Uint8Array((H - GY) * W), // the shadows on the lot
     SB: new Uint8Array(N * 3), // the sky as last drawn
     CA: new Int32Array(CR), // how far each row of clouds has drifted, Q12 LEDs
     ROF: new Int32Array(CR).fill(-1), // and where it was last drawn
@@ -410,21 +410,28 @@ export function update(dt, input, params) {
   }
 }
 
-// a node's shadow on the lot: a disc squashed to a quarter of its depth, marked in SM
-function shadow(SM, cx, cy, r) {
-  let x0 = (cx - r) >> 8, x1 = (cx + r) >> 8;
-  let y0 = (cy - (r >> 2)) >> 8, y1 = (cy + (r >> 2)) >> 8;
+// the blower's lamp lights the asphalt around it, warm and tinted by the cloth above it
+function pool(F, cx, cy, rx, fr, fg, fb) {
+  const ry = rx >> 2;
+  let x0 = (cx - rx) >> 8, x1 = (cx + rx) >> 8, y0 = (cy - ry) >> 8, y1 = (cy + ry) >> 8;
   if (y0 < GY) y0 = GY;
   if (y1 > H - 1) y1 = H - 1;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
-  const r2 = (r * r) >> 8;
+  const ir = tdiv(1 << 24, (rx * rx) >> 8);
+  const pr = (255 + fr) >> 1, pg = (214 + fg) >> 1, pb = (160 + fb) >> 1;
   for (let y = y0; y <= y1; y++) {
     const qy = ((y << 8) + 128 - cy) * 4, qy2 = (qy * qy) >> 8;
-    if (qy2 >= r2) continue;
     for (let x = x0; x <= x1; x++) {
       const qx = (x << 8) + 128 - cx;
-      if (((qx * qx) >> 8) + qy2 < r2) SM[(y - GY) * W + x] = 1;
+      const f = 256 - (((((qx * qx) >> 8) + qy2) * ir) >> 16);
+      if (f <= 0) continue;
+      const v = (f * f) >> 9;
+      const q = (y * W + x) * 3;
+      const v0 = F[q] + ((pr * v) >> 8), v1 = F[q + 1] + ((pg * v) >> 8), v2 = F[q + 2] + ((pb * v) >> 8);
+      F[q] = v0 > 255 ? 255 : v0;
+      F[q + 1] = v1 > 255 ? 255 : v1;
+      F[q + 2] = v2 > 255 ? 255 : v2;
     }
   }
 }
@@ -526,6 +533,11 @@ function tube(s, F, o, n, ra, ci, band) {
 
 // a row of the sky with its clouds, the trees and the lot, the clouds drifted off across
 function skyRow(F, y, off) {
+  // the lot's painted lines run toward a point above the horizon; LOT marks this row's
+  if (y >= GY) for (let i = 0; i < 6; i++) {
+    const x = 32 + tdiv((i * 20 - 56) * (y - 70), 57);
+    if (x >= 0 && x < W) LOT[x] = y;
+  }
   const r = SKY[y * 3], g = SKY[y * 3 + 1], b = SKY[y * 3 + 2];
   const cr = y - CY0, cl = cr >= 0 && cr < CR;
   // the streaks' undersides are warmer the lower they hang
@@ -538,9 +550,10 @@ function skyRow(F, y, off) {
       F[q + 1] = 10;
       F[q + 2] = 12;
     } else if (!cl) {
-      F[q] = r;
-      F[q + 1] = g;
-      F[q + 2] = b;
+      const st = y >= GY && LOT[x] === y;
+      F[q] = st ? 64 : r;
+      F[q + 1] = st ? 64 : g;
+      F[q + 2] = st ? 70 : b;
     } else {
       const t = CLD[cr * CW + ((x + off) & (CW - 1))], c = t & 255, l = t >> 8;
       const wr = 50 + (((lr - 50) * l) >> 8), wg = 40 + (((lg - 40) * l) >> 8), wb = 80 + (((lv - 80) * l) >> 8);
@@ -582,7 +595,7 @@ function beam(s, F, bx, sa) {
 
 export function draw(display, params) {
   const s = params.st;
-  const F = s.F, SM = s.SM;
+  const F = s.F;
   // the sky, the trees and the lot, each row of clouds drawn again only when it has drifted
   if (s.sbx < 0) {
     s.sbx = 0;
@@ -597,22 +610,8 @@ export function draw(display, params) {
   }
   F.set(s.SB);
   for (let b = 0; b < 2; b++) beam(s, F, SBX[b], s.SA[b]);
-  // the shadows, the sun high on the left
-  SM.fill(0);
-  for (let i = 0; i < s.nd; i++) {
-    const b = i * NN, by = s.BY[i], ra = (s.RA[i] * 200) >> 8;
-    for (let k = 0; k < NN; k += 2) {
-      const h = by - s.Y[b + k];
-      shadow(SM, s.X[b + k] + ((h * 80) >> 8), by - ((h * 22) >> 8), ra);
-    }
-  }
-  for (let p = 0; p < (H - GY) * W; p++)
-    if (SM[p]) {
-      const q = (GY * W + p) * 3;
-      F[q] = (F[q] * 150) >> 8;
-      F[q + 1] = (F[q + 1] * 150) >> 8;
-      F[q + 2] = (F[q + 2] * 160) >> 8;
-    }
+  // the lamps in the blowers light the lot
+  for (let i = 0; i < s.nd; i++) pool(F, s.BX[i], s.BY[i], s.RA[i] * 4, COL[i * 6], COL[i * 6 + 1], COL[i * 6 + 2]);
   // the dancers, far ones first, each on its fan, arms behind the body
   for (let j = 0; j < ND; j++) {
     const i = ORD[j];
@@ -623,7 +622,7 @@ export function draw(display, params) {
     for (let y = by - bh; y <= by + 1; y++)
       for (let x = bx - bw; x <= bx + bw; x++) {
         if (x < 0 || x >= W || y < 0 || y >= H) continue;
-        const q = (y * W + x) * 3, v = y === by - bh ? 70 : 34;
+        const q = (y * W + x) * 3, v = y === by - bh ? 58 : 22;
         F[q] = v;
         F[q + 1] = v;
         F[q + 2] = v + 6;

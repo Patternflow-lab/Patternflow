@@ -104,12 +104,12 @@ static int32_t LS[ND];                    // a segment, Q8
 static int32_t RA[ND];                    // the tube's radius, Q8
 static int32_t OFF[ND];                   // ticks the fan stays off
 static int32_t NXT[ND];                   // ticks to the next time it cuts out
-static uint8_t SM[(H - GY) * W];          // the shadows on the lot
 
 static int32_t init = 0, acc = 0, nd = 0, sbx = -1;
 static int32_t CSP[CR];  // a row of clouds' pace, Q12 LED a tick
 static int32_t CA[CR];   // how far each row has drifted, Q12 LEDs
 static int32_t ROF[CR];  // and where it was last drawn
+static int32_t LOT[W];   // where a painted line crosses the lot row last drawn
 static uint32_t tk = 0, rs = 1;
 static int32_t gw = 0, gt = 0, gn = 0;  // the wandering wind, where it is heading, and ticks until it turns
 static int32_t SA[2], SV[2], ST[2], SN[2];  // each searchlight's lean (Q16 LEDs across a row up), swing, aim, ticks to the next
@@ -426,21 +426,28 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// a node's shadow on the lot: a disc squashed to a quarter of its depth, marked in SM
-static void shadow(int32_t cx, int32_t cy, int32_t r) {
-  int32_t x0 = (cx - r) >> 8, x1 = (cx + r) >> 8;
-  int32_t y0 = (cy - (r >> 2)) >> 8, y1 = (cy + (r >> 2)) >> 8;
+// the blower's lamp lights the asphalt around it, warm and tinted by the cloth above it
+static void pool(int32_t cx, int32_t cy, int32_t rx, int32_t fr, int32_t fg, int32_t fb) {
+  const int32_t ry = rx >> 2;
+  int32_t x0 = (cx - rx) >> 8, x1 = (cx + rx) >> 8, y0 = (cy - ry) >> 8, y1 = (cy + ry) >> 8;
   if (y0 < GY) y0 = GY;
   if (y1 > H - 1) y1 = H - 1;
   if (x0 < 0) x0 = 0;
   if (x1 > W - 1) x1 = W - 1;
-  const int32_t r2 = (r * r) >> 8;
+  const int32_t ir = (1 << 24) / ((rx * rx) >> 8);
+  const int32_t pr = (255 + fr) >> 1, pg = (214 + fg) >> 1, pb = (160 + fb) >> 1;
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t qy = ((y << 8) + 128 - cy) * 4, qy2 = (qy * qy) >> 8;
-    if (qy2 >= r2) continue;
     for (int32_t x = x0; x <= x1; x++) {
       const int32_t qx = (x << 8) + 128 - cx;
-      if (((qx * qx) >> 8) + qy2 < r2) SM[(y - GY) * W + x] = 1;
+      const int32_t f = 256 - (((((qx * qx) >> 8) + qy2) * ir) >> 16);
+      if (f <= 0) continue;
+      const int32_t v = (f * f) >> 9;
+      uint8_t* q = FB + (y * W + x) * 3;
+      const int32_t v0 = q[0] + ((pr * v) >> 8), v1 = q[1] + ((pg * v) >> 8), v2 = q[2] + ((pb * v) >> 8);
+      q[0] = (uint8_t)(v0 > 255 ? 255 : v0);
+      q[1] = (uint8_t)(v1 > 255 ? 255 : v1);
+      q[2] = (uint8_t)(v2 > 255 ? 255 : v2);
     }
   }
 }
@@ -543,6 +550,12 @@ static void tube(int32_t o, int32_t n, int32_t ra, int32_t ci, bool band) {
 
 // a row of the sky with its clouds, the trees and the lot, the clouds drifted off across
 static void skyRow(int32_t y, int32_t off) {
+  // the lot's painted lines run toward a point above the horizon; LOT marks this row's
+  if (y >= GY)
+    for (int32_t i = 0; i < 6; i++) {
+      const int32_t x = 32 + (i * 20 - 56) * (y - 70) / 57;
+      if (x >= 0 && x < W) LOT[x] = y;
+    }
   const int32_t r = SKY[y * 3], g = SKY[y * 3 + 1], b = SKY[y * 3 + 2];
   const int32_t cr = y - CY0;
   const bool cl = cr >= 0 && cr < CR;
@@ -556,9 +569,10 @@ static void skyRow(int32_t y, int32_t off) {
       q[1] = 10;
       q[2] = 12;
     } else if (!cl) {
-      q[0] = (uint8_t)r;
-      q[1] = (uint8_t)g;
-      q[2] = (uint8_t)b;
+      const bool st = y >= GY && LOT[x] == y;
+      q[0] = (uint8_t)(st ? 64 : r);
+      q[1] = (uint8_t)(st ? 64 : g);
+      q[2] = (uint8_t)(st ? 70 : b);
     } else {
       const int32_t t = CLD[cr * CW + ((x + off) & (CW - 1))], c = t & 255, l = t >> 8;
       const int32_t wr = 50 + (((lr - 50) * l) >> 8), wg = 40 + (((lg - 40) * l) >> 8), wb = 80 + (((lv - 80) * l) >> 8);
@@ -623,22 +637,8 @@ void draw() {
   }
   memcpy(FB, SB, (size_t)N * 3);
   for (int32_t b = 0; b < 2; b++) beam(SBX[b], SA[b]);
-  // the shadows, the sun high on the left
-  memset(SM, 0, sizeof(SM));
-  for (int32_t i = 0; i < nd; i++) {
-    const int32_t b = i * NN, by = BY[i], ra = (RA[i] * 200) >> 8;
-    for (int32_t k = 0; k < NN; k += 2) {
-      const int32_t h = by - Y[b + k];
-      shadow(X[b + k] + ((h * 80) >> 8), by - ((h * 22) >> 8), ra);
-    }
-  }
-  for (int32_t p = 0; p < (H - GY) * W; p++)
-    if (SM[p]) {
-      uint8_t* q = FB + (GY * W + p) * 3;
-      q[0] = (uint8_t)((q[0] * 150) >> 8);
-      q[1] = (uint8_t)((q[1] * 150) >> 8);
-      q[2] = (uint8_t)((q[2] * 160) >> 8);
-    }
+  // the lamps in the blowers light the lot
+  for (int32_t i = 0; i < nd; i++) pool(BX[i], BY[i], RA[i] * 4, COL[i * 6], COL[i * 6 + 1], COL[i * 6 + 2]);
   // the dancers, far ones first, each on its fan, arms behind the body
   for (int32_t j = 0; j < ND; j++) {
     const int32_t i = ORD[j];
@@ -650,7 +650,7 @@ void draw() {
       for (int32_t x = bx - bw; x <= bx + bw; x++) {
         if (x < 0 || x >= W || y < 0 || y >= H) continue;
         uint8_t* q = FB + (y * W + x) * 3;
-        const uint8_t v = y == by - bh ? 70 : 34;
+        const uint8_t v = y == by - bh ? 58 : 22;
         q[0] = v;
         q[1] = v;
         q[2] = (uint8_t)(v + 6);
