@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Pyrosoma
 // Family:  pyrosome
-// Idea:    Pyrosomes drift in the dark water, each a hollow tube of thousands of zooids that flash when they see their neighbours flash, so a touch sends a ring of blue-green light running the length of the tube, a broken ring with a short rest curls round the tube into a helix that keeps turning, and a colony that lights up close to another sets that one off too.
+// Idea:    Pyrosomes drift in dark water, each a hollow tube of thousands of zooids that flash when they see their neighbours flash, so a brush sends a ring of blue-green light running the length of the tube, rings that follow too closely break up until the tube boils with light, and a colony that lights up near another sets that one off too.
 // Author:  patternflow-lab
 // Date:    2026-12-20
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,36 @@
 // @matrix 64x128
 // @knobs Kindle=-1..1, Colonies=0..4, Rest=-1..1, Depth=-1..1
 //
-// Knob 1: Kindle.
-// Knob 2: Colonies.
-// Knob 3: Rest.
-// Knob 4: Depth.
+// Knob 1: Kindle. How readily a zooid answers the light it sees, and how long it glows. At -1 a
+// brush lights a small patch that goes out where it was touched, and the tubes only glimmer; in
+// the middle a brush sends a ring both ways along the tube; at 1 a single glimmer catches, the
+// light lingers and catches again, and whole colonies stand alight.
+// Knob 2: Colonies. How many colonies drift in view: one at 0, three at 2, five at 4.
+// Knob 3: Rest. How long a zooid rests after it flashes. At -1 under half a second, so the rings
+// follow so closely that they break up and the tube boils with light; in the middle a little over
+// a second, so each ring runs the tube once and leaves it dark; at 1 four seconds, so a colony that
+// has flashed stays dark through the next brushes.
+// Knob 4: Depth. How far down the colonies are. At -1 the water is black and only the light shows;
+// in the middle it is dark blue and the pale tunic shows against it; at 1 it is bright blue with
+// the sun's rays slanting down through it, the tubes are pink and glassy, and the light is faint
+// against the day.
+//
+// A colony is a tube closed at one end and open at the other, lying across the panel at its own
+// distance; the far ones are smaller and dimmer and are drawn first. Each swims slowly, closed end
+// first, wanders, turns back towards the middle near the edges and rolls about its own axis. Its
+// wall is a lattice of zooids, 32 along and 16 round. Thirty times a second each zooid adds up the
+// light of its eight neighbours, the four beside it twice and the four corners once, keeps three
+// quarters of what it had seen, and flashes when the sum passes its threshold, a little higher for
+// some zooids than for others. A flash drives the zooid's light up over two steps and lets it fade,
+// and the zooid rests. Here and there a zooid glimmers by itself, too faintly to light its
+// neighbours unless the colony is kindled. Every one and a half to five seconds something brushes
+// a colony and lights a patch three zooids square, and while every colony is dark the next brush
+// comes at once. A colony alight sets off a colony near it, on the side that faces it. To draw a
+// tube, each LED it covers finds how far along the tube it is and how far off the middle line,
+// looks up the angle round the tube on the near wall and on the far wall in an arcsine table, and
+// takes the near wall's light from the four zooids round that spot and the far wall's, seen through
+// it, from its nearest zooid. The light is brighter near the edges, where the eye looks through
+// more of the wall, and a little brighter at each zooid.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second

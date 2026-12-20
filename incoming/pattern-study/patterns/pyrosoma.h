@@ -12,13 +12,16 @@
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, an arcsine and
 // two rim tables by an integer square root and the light's colours, and takes
-// 49 KB from the heap in one piece: four values for each of the 2560 zooids,
-// the light they see and the frame. A step, every other tick, reads twelve
-// neighbours for each zooid of each colony. A frame fills the water and then
-// visits each colony's box: for an LED on the tube, two table reads find the
-// angle round it, and the light comes from the four zooids round that spot on
-// the near wall and on the far one. The first update() runs 720 ticks before
-// the panel opens. No libm call runs after setup().
+// 48.5 KB from the heap in one piece: four values for each of the 2560 zooids,
+// a byte more for each, the light one colony's zooids see and the frame. A
+// step, every other tick, reads eight neighbours for each zooid of each
+// colony. A frame fills the water (the sun's rays only past a quarter of the
+// way to shallow) and then visits each colony row by row, only over the
+// stretch of the row the tube can reach: for an LED on the tube, two table
+// reads find the angle round it, and the light comes from the four zooids
+// round that spot on the near wall and the nearest zooid on the far one. The
+// first update() runs 720 ticks before the panel opens. No libm call runs
+// after setup().
 
 #pragma once
 #include <Arduino.h>
