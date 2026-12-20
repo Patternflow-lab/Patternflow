@@ -223,7 +223,7 @@ static void cliff(int32_t ns, int32_t jsp) {
     v += th;
     nb++;
   }
-  const int32_t pp = jsp <= 4 ? 2 : jsp <= 7 ? 4 : 0;  // partings within a bed
+  const int32_t pp = jsp <= 4 ? 2 : 0;  // partings within a bed, in shaly rock
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       const int32_t p = y * W + x, o = p * 3;
@@ -235,15 +235,23 @@ static void cliff(int32_t ns, int32_t jsp) {
         b = 112 + y * 5;
         TM[p] = 255;
       } else if (y < ba) {
-        int32_t bv = y + DO[x];
+        int32_t bv = y + DO[x] + (hsh(x >> 1, y, salt + 15) > 96 ? 1 : 0);  // the beds' edges are ragged
         bv = bv < -24 ? -24 : bv > 167 ? 167 : bv;
         const int32_t bi = BI[bv + 24], ty = BTY[bi], rel = bv - BST[bi], th = BTH[bi];
         int32_t lum = 256;
-        if (rel == 0) lum += 56;
-        else if (rel == th - 1) lum -= 96;
-        if ((x + (hsh(bi, 3, salt) & 15)) % jsp == 0) lum = (lum * 140) >> 8;
+        const int32_t lh = hsh(x, bi, salt + 16);
+        if (rel == 0) lum += lh > -40 ? 56 : 16;
+        else if (rel == th - 1) lum -= lh > -70 ? 96 : 40;
+        // joints: about one column in jsp, never two side by side, running down through a few beds and
+        // jogging a LED at some bed faces, not staggered bed by bed the way brick courses are
+        const int32_t jt = 127 - 255 / jsp, xj = x - (hsh(bi, 5, salt) & 1);
+        if (hsh(xj, 0, salt + 3) > jt && hsh(xj - 1, 0, salt + 3) <= jt && (hsh(xj, bi >> 1, salt + 13) & 3) != 0)
+          lum = (lum * 140) >> 8;
         if (pp && rel % pp == pp - 1 && rel != th - 1) lum = (lum * 205) >> 8;
         lum += hsh(x, y, salt + 5) >> 3;
+        // rain streaks down the face
+        const int32_t sv = hsh(x, 0, salt + 14);
+        if (sv > 80 && y > cr + (sv & 15)) lum -= (sv - 80) >> 1;
         const int32_t dg = x * 256 - GX[y], hw = GW[y];
         if (hw > 0 && iabs(dg) < hw) {
           lum = (lum * 128) >> 8;

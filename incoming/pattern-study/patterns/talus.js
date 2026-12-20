@@ -239,7 +239,7 @@ function cliff(s, ns, jsp) {
     v += th;
     nb++;
   }
-  const pp = jsp <= 4 ? 2 : jsp <= 7 ? 4 : 0; // partings within a bed
+  const pp = jsp <= 4 ? 2 : 0; // partings within a bed, in shaly rock
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const p = y * W + x, o = p * 3;
@@ -251,15 +251,23 @@ function cliff(s, ns, jsp) {
         b = 112 + y * 5;
         s.TM[p] = 255;
       } else if (y < ba) {
-        let bv = y + s.DO[x];
+        let bv = y + s.DO[x] + (hsh(x >> 1, y, salt + 15) > 96 ? 1 : 0); // the beds' edges are ragged
         bv = bv < -24 ? -24 : bv > 167 ? 167 : bv;
         const bi = s.BI[bv + 24], ty = s.BTY[bi], rel = bv - s.BST[bi], th = s.BTH[bi];
         let lum = 256;
-        if (rel === 0) lum += 56;
-        else if (rel === th - 1) lum -= 96;
-        if ((x + (hsh(bi, 3, salt) & 15)) % jsp === 0) lum = (lum * 140) >> 8;
+        const lh = hsh(x, bi, salt + 16);
+        if (rel === 0) lum += lh > -40 ? 56 : 16;
+        else if (rel === th - 1) lum -= lh > -70 ? 96 : 40;
+        // joints: about one column in jsp, never two side by side, running down through a few beds and
+        // jogging a LED at some bed faces, not staggered bed by bed the way brick courses are
+        const jt = 127 - tdiv(255, jsp), xj = x - (hsh(bi, 5, salt) & 1);
+        if (hsh(xj, 0, salt + 3) > jt && hsh(xj - 1, 0, salt + 3) <= jt && (hsh(xj, bi >> 1, salt + 13) & 3) !== 0)
+          lum = (lum * 140) >> 8;
         if (pp && rel % pp === pp - 1 && rel !== th - 1) lum = (lum * 205) >> 8;
         lum += hsh(x, y, salt + 5) >> 3;
+        // rain streaks down the face
+        const sv = hsh(x, 0, salt + 14);
+        if (sv > 80 && y > cr + (sv & 15)) lum -= (sv - 80) >> 1;
         const dg = x * 256 - s.GX[y], hw = s.GW[y];
         if (hw > 0 && iabs(dg) < hw) {
           lum = (lum * 128) >> 8;
