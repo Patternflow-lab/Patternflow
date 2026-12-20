@@ -60,7 +60,7 @@ static const int32_t SLZ[ND] = {40, 150, 110, 225, 250};
 static const int32_t ORD[ND] = {4, 3, 1, 2, 0};
 // the knobs' anchors at -1, 0 and 1
 static const int32_t BLA[3] = {560, 820, 1024};    // the fan, of 1024
-static const int32_t WNA[3] = {-16, 0, 16};        // the wind at the top of a tube, Q8 LED a tick
+static const int32_t WNA[3] = {-11, 0, 11};        // the wind at the top of a tube, Q8 LED a tick
 static const int32_t HTA[3] = {62, 92, 116};       // a near tube's height, LEDs
 static const int32_t RAA[3] = {1850, 1300, 880};   // and its radius, Q8
 // the cloth: how air moves and how the tube holds

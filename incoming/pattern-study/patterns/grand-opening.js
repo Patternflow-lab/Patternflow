@@ -54,7 +54,7 @@ const SLZ = [40, 150, 110, 225, 250];
 const ORD = [4, 3, 1, 2, 0];
 // the knobs' anchors at -1, 0 and 1
 const BLA = [560, 820, 1024]; // the fan, of 1024
-const WNA = [-16, 0, 16]; // the wind at the top of a tube, Q8 LED a tick
+const WNA = [-11, 0, 11]; // the wind at the top of a tube, Q8 LED a tick
 const HTA = [62, 92, 116]; // a near tube's height, LEDs
 const RAA = [1850, 1300, 880]; // and its radius, Q8
 // the cloth: how air moves and how the tube holds
