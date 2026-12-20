@@ -25,8 +25,9 @@ const CM = 2048; // powder in one bed cell
 const PCELLS = 256; // bed cells of powder in the jar
 const NP = 1600; // flake slots
 // kinds: 0 gold flakes, 1 copper sequins, 2 pearl powder, 3 fine silver, 4 gold leaf;
-// Grades keeps the first so many
-const KN = [560, 96, 0, 840, 30]; // flakes of each kind
+// Grades keeps so many of them, in the order of RANK: gold, silver, powder, copper, leaf
+const RANK = [0, 3, 2, 1, 4];
+const KN = [560, 96, 0, 520, 30]; // flakes of each kind
 // sinking speed in the middle syrup, sixteenths of an LED a second
 const VT = [96, 150, 21, 38, 26];
 const KC = [
@@ -186,7 +187,7 @@ function fill(s) {
   const order = [1, 0, 4, 3, 2];
   for (let o = 0; o < 5; o++) {
     const k = order[o];
-    if (k >= s.nk) continue;
+    if (RANK[k] >= s.nk) continue;
     const n = k === 2 ? PCELLS : KN[k];
     for (let j = 0; j < n; j++) {
       // spread evenly across the floor with a little scatter
@@ -706,6 +707,22 @@ export function draw(display, params) {
     }
     // gold and silver: two LEDs across, spread over the three it straddles
     const ax = [16 - fx, 16, fx], ay = [16 - fy, 16, fy];
+    if (ix < W - 2 && iy < H - 2) {
+      // clear of the right and bottom edges, so no LED needs checking
+      let o = (iy * W + ix) * 3;
+      for (let j = 0; j < 3; j++, o += (W - 3) * 3) {
+        const wy = ay[j];
+        const ry = r * wy, gy = gg * wy, by = b * wy;
+        for (let q = 0; q < 3; q++, o += 3) {
+          const wx = ax[q];
+          const R = F[o] + ((ry * wx) >> 8), Gg = F[o + 1] + ((gy * wx) >> 8), B = F[o + 2] + ((by * wx) >> 8);
+          F[o] = R > 255 ? 255 : R;
+          F[o + 1] = Gg > 255 ? 255 : Gg;
+          F[o + 2] = B > 255 ? 255 : B;
+        }
+      }
+      continue;
+    }
     for (let j = 0; j < 3; j++)
       for (let q = 0; q < 3; q++) {
         const w = ax[q] * ay[j];

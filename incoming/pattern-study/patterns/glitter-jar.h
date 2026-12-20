@@ -49,8 +49,9 @@ constexpr int32_t PCELLS = 256;  // bed cells of powder in the jar
 constexpr int32_t NP = 1600;     // flake slots
 
 // kinds: 0 gold flakes, 1 copper sequins, 2 pearl powder, 3 fine silver, 4 gold leaf;
-// Grades keeps the first so many
-static const int32_t KN[5] = {560, 96, 0, 840, 30};  // flakes of each kind
+// Grades keeps so many of them, in the order of RANK: gold, silver, powder, copper, leaf
+static const int32_t RANK[5] = {0, 3, 2, 1, 4};
+static const int32_t KN[5] = {560, 96, 0, 520, 30};  // flakes of each kind
 // sinking speed in the middle syrup, sixteenths of an LED a second
 static const int32_t VT[5] = {96, 150, 21, 38, 26};
 static const int32_t KC[15] = {
@@ -206,7 +207,7 @@ static void fill() {
   nfree = 0;
   for (int32_t o = 0; o < 5; o++) {
     const int32_t k = FILL[o];
-    if (k >= nk) continue;
+    if (RANK[k] >= nk) continue;
     const int32_t n = k == 2 ? PCELLS : KN[k];
     for (int32_t j = 0; j < n; j++) {
       // spread evenly across the floor with a little scatter
@@ -752,6 +753,22 @@ void draw() {
     }
     // gold and silver: two LEDs across, spread over the three it straddles
     const int32_t ax[3] = {16 - fx, 16, fx}, ay[3] = {16 - fy, 16, fy};
+    if (ix < W - 2 && iy < H - 2) {
+      // clear of the right and bottom edges, so no LED needs checking
+      uint8_t* o = FB + (iy * W + ix) * 3;
+      for (int32_t j = 0; j < 3; j++, o += (W - 3) * 3) {
+        const int32_t wy = ay[j];
+        const int32_t ry = r * wy, gy = gg * wy, by = b * wy;
+        for (int32_t q = 0; q < 3; q++, o += 3) {
+          const int32_t wx = ax[q];
+          const int32_t R = o[0] + ((ry * wx) >> 8), Gg = o[1] + ((gy * wx) >> 8), B = o[2] + ((by * wx) >> 8);
+          o[0] = (uint8_t)(R > 255 ? 255 : R);
+          o[1] = (uint8_t)(Gg > 255 ? 255 : Gg);
+          o[2] = (uint8_t)(B > 255 ? 255 : B);
+        }
+      }
+      continue;
+    }
     for (int32_t j = 0; j < 3; j++)
       for (int32_t q = 0; q < 3; q++) {
         const int32_t w = ax[q] * ay[j];
