@@ -43,6 +43,7 @@ constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t PRE = 150;     // ticks run before the panel opens
 constexpr int32_t BM = 64;       // bed cells a column can hold
+constexpr int32_t SURF = 6;      // the first row of liquid: air above it, under the lid
 constexpr int32_t GW = 32, GH = 64, NG = GW * GH;  // the powder grid, two LEDs a cell
 constexpr int32_t CM = 2048;     // powder in one bed cell
 constexpr int32_t PCELLS = 256;  // bed cells of powder in the jar
@@ -228,7 +229,7 @@ static void liftColumn(int32_t x, int32_t lo, int32_t how) {
     ST[x * BM + l] = 0;
     if (how == 0) {
       // shaken: anywhere up to the shake's reach
-      const int32_t span = ((H - 2) * reach) >> 8;
+      const int32_t span = ((H - 2 - SURF) * reach) >> 8;
       const int32_t y = ((H - 2) << 12) - (rndi(span << 4) << 8);
       if (k == 2) {
         G[(y >> 13) * GW + (x >> 1)] += CM;
@@ -291,7 +292,7 @@ static void shake() {
   reach = init ? 144 + rndi(113) : 256;
   for (int32_t x = 0; x < W; x++) liftColumn(x, HT[x] - ((HT[x] * f) >> 8), 0);
   // the powder below the reach: spread through it in soft clouds
-  const int32_t g0 = (H - 2 - (((H - 2) * reach) >> 8)) >> 1;
+  const int32_t g0 = (H - 2 - (((H - 2 - SURF) * reach) >> 8)) >> 1;
   int32_t m = 0;
   for (int32_t c = g0 * GW; c < NG; c++) m += G[c];
   // clouds with clear water between them, a new lay each shake
@@ -358,6 +359,12 @@ static void flip() {
   for (int32_t gy = 0; gy < GH; gy++)
     for (int32_t c = 0; c < GW; c++) G2[(GH - 1 - gy) * GW + c] = G[gy * GW + c];
   memcpy(G, G2, (size_t)NG * 4);
+  // what would now hang in the air goes back under the surface
+  for (int32_t r = 0; r < SURF >> 1; r++)
+    for (int32_t c = 0; c < GW; c++) {
+      G[(SURF >> 1) * GW + c] += G[r * GW + c];
+      G[r * GW + c] = 0;
+    }
   // the floor is now the roof, the heaviest at the very top
   int32_t pm = 0, pl = 0, pn = 0;
   for (int32_t x = 0; x < W; x++) {
@@ -371,7 +378,7 @@ static void flip() {
         continue;
       }
       const int32_t px = (x << 12) + rndi(4096);
-      const int32_t py = (l << 12) + rndi(4096);
+      const int32_t py = ((l + SURF) << 12) + rndi(4096);
       const int32_t pz = depth(x);
       spawn(k, px, py, pz, 0, 0, 0);
     }
@@ -382,8 +389,8 @@ static void flip() {
   // the powder that lay on the bed hangs under the roof as one even band
   if (pm > 0) {
     const int32_t th = pn >> 7 > 2 ? pn >> 7 : 2;
-    int32_t g0 = (pn ? (pl / pn) >> 1 : 0) - (th >> 1);
-    g0 = g0 < 0 ? 0 : g0 > GH - th ? GH - th : g0;
+    int32_t g0 = (((pn ? pl / pn : 0) + SURF) >> 1) - (th >> 1);
+    g0 = g0 < SURF >> 1 ? SURF >> 1 : g0 > GH - th ? GH - th : g0;
     int32_t was = 0;
     for (int32_t c = g0 * GW; c < NG; c++) was += G[c];
     int32_t wsum = 0;
@@ -486,8 +493,8 @@ static void tick() {
       z = nz > zm ? zm : nz < -zm ? -zm : nz;
     }
     const int32_t col = x >> 12;
-    if (y < 0) {
-      y = 0;
+    if (y < SURF << 12) {
+      y = SURF << 12;
       if (vy < 0) vy = -vy >> 1;
     }
     VX[i] = vx;
@@ -674,7 +681,19 @@ void draw() {
     PL[x * 3 + 1] = (KC[7] * LX[x]) >> 8;
     PL[x * 3 + 2] = (KC[8] * LX[x]) >> 8;
   }
-  for (int32_t y = 0; y < H; y++) {
+  // the air under the lid, and the surface where it meets the glass
+  for (int32_t y = 0; y < SURF; y++) {
+    const int32_t ry = RY[y];
+    uint8_t* o = FB + y * W * 3;
+    for (int32_t x = 0; x < W; x++, o += 3) {
+      const int32_t v = (LX[x] * ry) >> 8;
+      const int32_t m = y == SURF - 1 || (y == SURF - 2 && (x < 2 || x > W - 3)) ? 112 : 36;
+      o[0] = (uint8_t)((v * m) >> 8);
+      o[1] = (uint8_t)((v * (m + 2)) >> 8);
+      o[2] = (uint8_t)((v * (m + 6)) >> 8);
+    }
+  }
+  for (int32_t y = SURF; y < H; y++) {
     // the powder, a soft haze: each grid column read once a row and toned, then shared
     // between the LEDs either side of it
     const int32_t gq = (y << 7) - (fy >> 4) - 128;  // Q8 grid row

@@ -20,6 +20,7 @@ const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const PRE = 150; // ticks run before the panel opens
 const BM = 64; // bed cells a column can hold
+const SURF = 6; // the first row of liquid: air above it, under the lid
 const GW = 32, GH = 64, NG = GW * GH; // the powder grid, two LEDs a cell
 const CM = 2048; // powder in one bed cell
 const PCELLS = 256; // bed cells of powder in the jar
@@ -205,7 +206,7 @@ function liftColumn(s, x, lo, how) {
     s.ST[x * BM + l] = 0;
     if (how === 0) {
       // shaken: anywhere up to the shake's reach
-      const span = ((H - 2) * s.reach) >> 8;
+      const span = ((H - 2 - SURF) * s.reach) >> 8;
       const y = ((H - 2) << 12) - (rndi(s, span << 4) << 8);
       if (k === 2) {
         s.G[(y >> 13) * GW + (x >> 1)] += CM;
@@ -264,7 +265,7 @@ function shake(s) {
   s.reach = s.init ? 144 + rndi(s, 113) : 256;
   for (let x = 0; x < W; x++) liftColumn(s, x, s.HT[x] - ((s.HT[x] * f) >> 8), 0);
   // the powder below the reach: spread through it in soft clouds
-  const g0 = (H - 2 - (((H - 2) * s.reach) >> 8)) >> 1;
+  const g0 = (H - 2 - (((H - 2 - SURF) * s.reach) >> 8)) >> 1;
   let m = 0;
   for (let c = g0 * GW; c < NG; c++) m += s.G[c];
   const CL = s.CL;
@@ -329,6 +330,12 @@ function flip(s) {
   const G = s.G, G2 = s.G2;
   for (let gy = 0; gy < GH; gy++) for (let c = 0; c < GW; c++) G2[(GH - 1 - gy) * GW + c] = G[gy * GW + c];
   G.set(G2);
+  // what would now hang in the air goes back under the surface
+  for (let r = 0; r < SURF >> 1; r++)
+    for (let c = 0; c < GW; c++) {
+      G[(SURF >> 1) * GW + c] += G[r * GW + c];
+      G[r * GW + c] = 0;
+    }
   // the floor is now the roof, the heaviest at the very top
   let pm = 0, pl = 0, pn = 0;
   for (let x = 0; x < W; x++) {
@@ -341,7 +348,7 @@ function flip(s) {
         pn++;
         continue;
       }
-      spawn(s, k, (x << 12) + rndi(s, 4096), (l << 12) + rndi(s, 4096), depth(s, x), 0, 0, 0);
+      spawn(s, k, (x << 12) + rndi(s, 4096), ((l + SURF) << 12) + rndi(s, 4096), depth(s, x), 0, 0, 0);
     }
     pm += s.PAC[x];
     s.PAC[x] = 0;
@@ -350,8 +357,8 @@ function flip(s) {
   // the powder that lay on the bed hangs under the roof as one even band
   if (pm > 0) {
     const th = pn >> 7 > 2 ? pn >> 7 : 2;
-    let g0 = (pn ? tdiv(pl, pn) >> 1 : 0) - (th >> 1);
-    g0 = g0 < 0 ? 0 : g0 > GH - th ? GH - th : g0;
+    let g0 = ((pn ? tdiv(pl, pn) : 0) + SURF >> 1) - (th >> 1);
+    g0 = g0 < SURF >> 1 ? SURF >> 1 : g0 > GH - th ? GH - th : g0;
     let was = 0;
     for (let c = g0 * GW; c < NG; c++) was += G[c];
     let wsum = 0;
@@ -449,8 +456,8 @@ function tick(s) {
       z = nz > zm ? zm : nz < -zm ? -zm : nz;
     }
     const col = x >> 12;
-    if (y < 0) {
-      y = 0;
+    if (y < SURF << 12) {
+      y = SURF << 12;
       if (vy < 0) vy = -vy >> 1;
     }
     s.VX[i] = vx;
@@ -631,7 +638,19 @@ export function draw(display, params) {
     PL[x * 3 + 1] = (P[1] * LX[x]) >> 8;
     PL[x * 3 + 2] = (P[2] * LX[x]) >> 8;
   }
-  for (let y = 0; y < H; y++) {
+  // the air under the lid, and the surface where it meets the glass
+  for (let y = 0; y < SURF; y++) {
+    const ry = RY[y];
+    let o = y * W * 3;
+    for (let x = 0; x < W; x++, o += 3) {
+      const v = (LX[x] * ry) >> 8;
+      const m = y === SURF - 1 || (y === SURF - 2 && (x < 2 || x > W - 3)) ? 112 : 36;
+      F[o] = (v * m) >> 8;
+      F[o + 1] = (v * (m + 2)) >> 8;
+      F[o + 2] = (v * (m + 6)) >> 8;
+    }
+  }
+  for (let y = SURF; y < H; y++) {
     // the powder, a soft haze: each grid column read once a row and toned, then shared
     // between the LEDs either side of it
     const gq = (y << 7) - (s.fy >> 4) - 128; // Q8 grid row
