@@ -477,12 +477,12 @@ static int32_t startPatch() {
       by = y;
     }
   }
-  const int32_t nv = 5 + rndi(3);
+  const int32_t nv = 4 + rndi(4);
   const int32_t a0 = rndi(4096);
-  const int32_t rad = 14 + rndi(11);
+  const int32_t rad = 16 + rndi(12);
   for (int32_t v = 0; v < nv; v++) {
-    const int32_t a = (a0 + v * 4096 / nv + rndi(301) - 150) & 4095;
-    const int32_t r = (rad * (200 + rndi(57))) >> 4;  // Q4, from 0.78 to 1 of the radius
+    const int32_t a = (a0 + v * 4096 / nv + rndi(401) - 200) & 4095;
+    const int32_t r = (rad * (128 + rndi(129))) >> 4;  // Q4, from half the radius to all of it
     JV[j * 16 + v * 2] = (bx << 4) + ((COS(a) * r) >> 14);
     JV[j * 16 + v * 2 + 1] = (by << 4) + ((SIN[a] * r) >> 14);
   }

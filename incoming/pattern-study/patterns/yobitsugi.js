@@ -32,7 +32,7 @@
 // crack always cuts its piece in two and the new half is tipped a little differently. A while
 // later a brush runs along the crack, head by head, and turns its LEDs to finished seam; the
 // gold dulls slowly afterwards. Every five seconds or so the most crowded of four spots is lifted
-// out under a polygon a shard's size, the cloth shows for half a second, and a new shard is set
+// out under an angular polygon a shard's size, the cloth shows for half a second, and a new shard is set
 // in with a lacquered join round it that the brush then gilds. The shards are lit by a lamp that
 // wanders; each piece's tip shifts its highlight, so the glints break at the seams.
 
@@ -458,12 +458,12 @@ function startPatch(s) {
       by = y;
     }
   }
-  const nv = 5 + rndi(s, 3);
+  const nv = 4 + rndi(s, 4);
   const a0 = rndi(s, 4096);
-  const rad = 14 + rndi(s, 11);
+  const rad = 16 + rndi(s, 12);
   for (let v = 0; v < nv; v++) {
-    const a = (a0 + tdiv(v * 4096, nv) + rndi(s, 301) - 150) & 4095;
-    const r = (rad * (200 + rndi(s, 57))) >> 4; // Q4, from 0.78 to 1 of the radius
+    const a = (a0 + tdiv(v * 4096, nv) + rndi(s, 401) - 200) & 4095;
+    const r = (rad * (128 + rndi(s, 129))) >> 4; // Q4, from half the radius to all of it
     s.JV[j * 16 + v * 2] = (bx << 4) + ((COS(a) * r) >> 14);
     s.JV[j * 16 + v * 2 + 1] = (by << 4) + ((SIN[a] * r) >> 14);
   }
