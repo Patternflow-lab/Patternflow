@@ -56,7 +56,7 @@ static const int32_t BGB[9] = {0, 0, 1, 0, 3, 10, 6, 36, 76};        // and at t
 static const int32_t TNA[9] = {10, 6, 16, 62, 44, 84, 170, 120, 140};  // the tunic in that light
 static const int32_t BAA[3] = {40, 104, 140};     // how much of the water the tunic hides, of 256
 static const int32_t GGA[3] = {460, 400, 320};    // how bright the light shows against the water
-static const int32_t RYA[3] = {0, 0, 200};        // the sun's rays
+static const int32_t RYA[3] = {0, -60, 200};      // the sun's rays, from a quarter of the way to shallow
 
 // the colony's light, dark to brightest
 static const int32_t GK[20] = {0, 0, 0, 0, 48, 0, 34, 50, 112, 0, 120, 150, 176, 30, 210, 200, 255, 170, 255, 235};
@@ -109,6 +109,8 @@ static inline int32_t at3c(const int32_t* A, int32_t c, int32_t v) {
   return at3(T, v);
 }
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t COS(int32_t a) { return SIN[(a + 1024) & 4095]; }
 
 // the square root of a non-negative integer, rounded down
@@ -195,10 +197,10 @@ static void spawn(int32_t i, int32_t n, bool fresh) {
   RW[i] = rndi(2) ? rw : -rw;
   const int32_t z = rndi(256);
   ZD[i] = z;
-  const int32_t f = 256 - ((z * 90) >> 8);
-  int32_t ln = ((44 + rndi(41)) * f) >> 8;
+  const int32_t f = 256 - ((z * 70) >> 8);
+  int32_t ln = ((52 + rndi(45)) * f) >> 8;
   if (ln > LM) ln = LM;
-  const int32_t ra = (((5 << 8) + rndi(3 << 8)) * f) >> 8;
+  const int32_t ra = (((6 << 8) + rndi(3 << 8)) * f) >> 8;
   LN[i] = ln;
   RA[i] = ra;
   MS[i] = (NS << 16) / ln;
@@ -400,21 +402,31 @@ void draw() {
     for (int32_t y = 0; y < H; y++) BG[y * 3 + c] = b + (t - b) * (H - 1 - y) / (H - 1);
   }
   const int32_t ry = at3(RYA, k4);
-  for (int32_t p = 0; p < NRY; p++) {
-    const int32_t v = SIN[(p * 110 + tk * 7) & 4095] + SIN[(p * 47 - tk * 5 + 1000) & 4095];
-    RY[p] = v > 8000 ? ((((v - 8000) >> 7) * ry) >> 8) : 0;
-  }
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t fy = 256 - 2 * y;
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t o = (y * W + x) * 3;
-      const int32_t r = fy > 0 ? (RY[x + (y >> 2)] * fy) >> 8 : 0;
-      const int32_t a = BG[y * 3] + (r >> 2), g = BG[y * 3 + 1] + (r >> 1), b = BG[y * 3 + 2] + r;
-      FB[o] = (uint8_t)(a > 255 ? 255 : a);
-      FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
-      FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+  if (ry > 0) {
+    for (int32_t p = 0; p < NRY; p++) {
+      const int32_t v = SIN[(p * 110 + tk * 7) & 4095] + SIN[(p * 47 - tk * 5 + 1000) & 4095];
+      RY[p] = v > 8000 ? ((((v - 8000) >> 7) * ry) >> 8) : 0;
     }
-  }
+    for (int32_t y = 0; y < H; y++) {
+      const int32_t fy = 256 - 2 * y;
+      for (int32_t x = 0; x < W; x++) {
+        const int32_t o = (y * W + x) * 3;
+        const int32_t r = (RY[x + (y >> 2)] * fy) >> 8;
+        const int32_t a = BG[y * 3] + (r >> 2), g = BG[y * 3 + 1] + (r >> 1), b = BG[y * 3 + 2] + r;
+        FB[o] = (uint8_t)(a > 255 ? 255 : a);
+        FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
+        FB[o + 2] = (uint8_t)(b > 255 ? 255 : b);
+      }
+    }
+  } else
+    for (int32_t y = 0; y < H; y++) {
+      const uint8_t a = (uint8_t)BG[y * 3], g = (uint8_t)BG[y * 3 + 1], b = (uint8_t)BG[y * 3 + 2];
+      for (int32_t o = y * W * 3; o < (y + 1) * W * 3; o += 3) {
+        FB[o] = a;
+        FB[o + 1] = g;
+        FB[o + 2] = b;
+      }
+    }
   const int32_t tr = at3c(TNA, 0, k4), tg = at3c(TNA, 1, k4), tb = at3c(TNA, 2, k4);
   const int32_t ba = at3(BAA, k4), gg = at3(GGA, k4);
   // far colonies first
@@ -442,11 +454,32 @@ void draw() {
     if (x1 > W - 1) x1 = W - 1;
     if (y1 > H - 1) y1 = H - 1;
     const int32_t lim = ln << 8;
+    const int32_t gx = ax * 256, gy = ay * 256, wr = (ra + 256) << 14, wl = (ln + 1) << 22, w0 = -(1 << 22);
     for (int32_t y = y0; y <= y1; y++) {
       const int32_t dy = (y << 8) + 128 - ty;
       const int32_t dx = (x0 << 8) + 128 - tx;
-      int32_t S = dx * ax + dy * ay, Dd = dy * ax - dx * ay;
-      for (int32_t x = x0; x <= x1; x++, S += ax << 8, Dd -= ay << 8) {
+      const int32_t S0 = dx * ax + dy * ay, D0 = dy * ax - dx * ay;
+      // only the stretch of the row the tube can reach: from an LED before the closed end to an
+      // LED past the open one, and no farther off the middle line than the widest radius and an LED
+      int32_t ka = 0, kb = x1 - x0;
+      if (gx > 0) {
+        ka = imax(ka, (w0 - S0) / gx - 1);
+        kb = imin(kb, (wl - S0) / gx + 1);
+      } else if (gx < 0) {
+        ka = imax(ka, (wl - S0) / gx - 1);
+        kb = imin(kb, (w0 - S0) / gx + 1);
+      } else if (S0 < w0 || S0 > wl)
+        continue;
+      if (gy > 0) {
+        ka = imax(ka, (D0 - wr) / gy - 1);
+        kb = imin(kb, (D0 + wr) / gy + 1);
+      } else if (gy < 0) {
+        ka = imax(ka, (-wr - D0) / -gy - 1);
+        kb = imin(kb, (wr - D0) / -gy + 1);
+      } else if (D0 < -wr || D0 > wr)
+        continue;
+      int32_t S = S0 + ka * gx, Dd = D0 - ka * gy;
+      for (int32_t x = x0 + ka; x <= x0 + kb; x++, S += gx, Dd -= gy) {
         const int32_t s8 = S >> 14;
         if (s8 < 0 || s8 >= lim) continue;
         const int32_t si = s8 >> 8, r = RB[rb + si], d8 = Dd >> 14;
@@ -456,7 +489,8 @@ void draw() {
         int32_t iq = (s8 * ms) >> 16;
         if (iq > (NS - 1) * 256 - 1) iq = (NS - 1) * 256 - 1;
         const int32_t jf = (ph + ro) & 4095, jb = (2048 - ph + ro) & 4095;
-        const int32_t f = bil(base, iq, jf), bk = bil(base, iq, jb);
+        // the far wall, seen through the near one, from its nearest zooid
+        const int32_t f = bil(base, iq, jf), bk = L[base + ((iq + 128) >> 8) * NT + (((jb + 128) >> 8) & 15)];
         // the light sits in the zooids, a little brighter at each one
         const int32_t ti = iabs((iq & 255) - 128), tj = iabs((jf & 255) - 128);
         const int32_t dw = (ti * tj) >> 6;

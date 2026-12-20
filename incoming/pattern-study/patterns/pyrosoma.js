@@ -32,7 +32,7 @@ const BGB = [0, 0, 1, 0, 3, 10, 6, 36, 76]; // and at the bottom
 const TNA = [10, 6, 16, 62, 44, 84, 170, 120, 140]; // the tunic in that light
 const BAA = [40, 104, 140]; // how much of the water the tunic hides, of 256
 const GGA = [460, 400, 320]; // how bright the light shows against the water
-const RYA = [0, 0, 200]; // the sun's rays
+const RYA = [0, -60, 200]; // the sun's rays, from a quarter of the way to shallow
 
 // the colony's light, dark to brightest
 const GK = [0, 0, 0, 0, 48, 0, 34, 50, 112, 0, 120, 150, 176, 30, 210, 200, 255, 170, 255, 235];
@@ -156,10 +156,10 @@ function spawn(s, i, n, fresh) {
   s.RW[i] = rndi(s, 2) ? rw : -rw;
   const z = rndi(s, 256);
   s.ZD[i] = z;
-  const f = 256 - ((z * 90) >> 8);
-  let ln = ((44 + rndi(s, 41)) * f) >> 8;
+  const f = 256 - ((z * 70) >> 8);
+  let ln = ((52 + rndi(s, 45)) * f) >> 8;
   if (ln > LM) ln = LM;
-  const ra = (((5 << 8) + rndi(s, 3 << 8)) * f) >> 8;
+  const ra = (((6 << 8) + rndi(s, 3 << 8)) * f) >> 8;
   s.LN[i] = ln;
   s.RA[i] = ra;
   s.MS[i] = tdiv(NS << 16, ln);
@@ -361,21 +361,31 @@ export function draw(display, params) {
     for (let y = 0; y < H; y++) s.BG[y * 3 + c] = b + tdiv((t - b) * (H - 1 - y), H - 1);
   }
   const ry = at3(RYA, k4);
-  for (let p = 0; p < W + H / 4 + 1; p++) {
-    const v = SIN[(p * 110 + s.tk * 7) & 4095] + SIN[(p * 47 - s.tk * 5 + 1000) & 4095];
-    s.RY[p] = v > 8000 ? ((v - 8000) >> 7) * ry >> 8 : 0;
-  }
-  for (let y = 0; y < H; y++) {
-    const fy = 256 - 2 * y;
-    for (let x = 0; x < W; x++) {
-      const o = (y * W + x) * 3;
-      const r = fy > 0 ? (s.RY[x + (y >> 2)] * fy) >> 8 : 0;
-      const a = s.BG[y * 3] + (r >> 2), g = s.BG[y * 3 + 1] + (r >> 1), b = s.BG[y * 3 + 2] + r;
-      F[o] = a > 255 ? 255 : a;
-      F[o + 1] = g > 255 ? 255 : g;
-      F[o + 2] = b > 255 ? 255 : b;
+  if (ry > 0) {
+    for (let p = 0; p < W + H / 4 + 1; p++) {
+      const v = SIN[(p * 110 + s.tk * 7) & 4095] + SIN[(p * 47 - s.tk * 5 + 1000) & 4095];
+      s.RY[p] = v > 8000 ? ((v - 8000) >> 7) * ry >> 8 : 0;
     }
-  }
+    for (let y = 0; y < H; y++) {
+      const fy = 256 - 2 * y;
+      for (let x = 0; x < W; x++) {
+        const o = (y * W + x) * 3;
+        const r = (s.RY[x + (y >> 2)] * fy) >> 8;
+        const a = s.BG[y * 3] + (r >> 2), g = s.BG[y * 3 + 1] + (r >> 1), b = s.BG[y * 3 + 2] + r;
+        F[o] = a > 255 ? 255 : a;
+        F[o + 1] = g > 255 ? 255 : g;
+        F[o + 2] = b > 255 ? 255 : b;
+      }
+    }
+  } else
+    for (let y = 0; y < H; y++) {
+      const a = s.BG[y * 3], g = s.BG[y * 3 + 1], b = s.BG[y * 3 + 2];
+      for (let o = y * W * 3; o < (y + 1) * W * 3; o += 3) {
+        F[o] = a;
+        F[o + 1] = g;
+        F[o + 2] = b;
+      }
+    }
   const tr = at3c(TNA, 0, k4), tg = at3c(TNA, 1, k4), tb = at3c(TNA, 2, k4);
   const ba = at3(BAA, k4), gg = at3(GGA, k4);
   // far colonies first
@@ -404,11 +414,30 @@ export function draw(display, params) {
     if (x1 > W - 1) x1 = W - 1;
     if (y1 > H - 1) y1 = H - 1;
     const lim = ln << 8;
+    const gx = ax << 8, gy = ay << 8, wr = (ra + 256) << 14, wl = (ln + 1) << 22, w0 = -(1 << 22);
     for (let y = y0; y <= y1; y++) {
       const dy = (y << 8) + 128 - ty;
-      let dx = (x0 << 8) + 128 - tx;
-      let S = dx * ax + dy * ay, Dd = dy * ax - dx * ay;
-      for (let x = x0; x <= x1; x++, S += ax << 8, Dd -= ay << 8) {
+      const dx = (x0 << 8) + 128 - tx;
+      const S0 = dx * ax + dy * ay, D0 = dy * ax - dx * ay;
+      // only the stretch of the row the tube can reach: from an LED before the closed end to an
+      // LED past the open one, and no farther off the middle line than the widest radius and an LED
+      let ka = 0, kb = x1 - x0;
+      if (gx > 0) {
+        ka = Math.max(ka, tdiv(w0 - S0, gx) - 1);
+        kb = Math.min(kb, tdiv(wl - S0, gx) + 1);
+      } else if (gx < 0) {
+        ka = Math.max(ka, tdiv(wl - S0, gx) - 1);
+        kb = Math.min(kb, tdiv(w0 - S0, gx) + 1);
+      } else if (S0 < w0 || S0 > wl) continue;
+      if (gy > 0) {
+        ka = Math.max(ka, tdiv(D0 - wr, gy) - 1);
+        kb = Math.min(kb, tdiv(D0 + wr, gy) + 1);
+      } else if (gy < 0) {
+        ka = Math.max(ka, tdiv(-wr - D0, -gy) - 1);
+        kb = Math.min(kb, tdiv(wr - D0, -gy) + 1);
+      } else if (D0 < -wr || D0 > wr) continue;
+      let S = S0 + ka * gx, Dd = D0 - ka * gy;
+      for (let x = x0 + ka; x <= x0 + kb; x++, S += gx, Dd -= gy) {
         const s8 = S >> 14;
         if (s8 < 0 || s8 >= lim) continue;
         const si = s8 >> 8, r = s.RB[rb + si], d8 = Dd >> 14;
@@ -418,7 +447,8 @@ export function draw(display, params) {
         let iq = (s8 * ms) >> 16;
         if (iq > (NS - 1) * 256 - 1) iq = (NS - 1) * 256 - 1;
         const jf = (ph + ro) & 4095, jb = (2048 - ph + ro) & 4095;
-        const f = bil(L, base, iq, jf), bk = bil(L, base, iq, jb);
+        // the far wall, seen through the near one, from its nearest zooid
+        const f = bil(L, base, iq, jf), bk = L[base + ((iq + 128) >> 8) * NT + (((jb + 128) >> 8) & 15)];
         // the light sits in the zooids, a little brighter at each one
         const ti = iabs((iq & 255) - 128), tj = iabs((jf & 255) - 128);
         const dw = (ti * tj) >> 6;
