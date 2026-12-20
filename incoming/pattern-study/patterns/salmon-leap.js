@@ -366,11 +366,14 @@ function splash(s, x, y, n, up) {
 }
 
 // a column of a fall where the water is at least so thick, and under a tall fall where it is
-// thin enough to swim, or -1
+// thin enough to swim, not one another fish is already waiting at, or -1
 function pickColumn(s, i, least, most) {
   let any = -1;
   for (let t = 0; t < 12; t++) {
     const x = 4 + rndi(s, W - 8), th = s.TH[i * W + x];
+    let near = 0;
+    for (let g = 0; g < NF; g++) if (s.FO[g] && s.FS[g] === 1 && s.FL[g] === i + 1 && iabs((s.TX[g] >> 8) - x) < 5) near = 1;
+    if (near) continue;
     if (th >= least) {
       if (th <= most) return x;
       any = x;
@@ -422,6 +425,15 @@ function tickFish(s, f) {
     if (st === 1) {
       // nose up under the fall, into the standing wave, at one of four depths
       ty = (s.PB[l - 1] + 2 + (f & 3) * 3) << 8;
+      // a place it can get to: the wall a row either side of that depth
+      const wy = ty >> 8 < 1 ? 1 : ty >> 8 > H - 2 ? H - 2 : ty >> 8;
+      let lo = s.WALL[wy * 2 - 2], hi = s.WALL[wy * 2 - 1];
+      for (let r = wy; r <= wy + 1; r++) {
+        if (s.WALL[r * 2] > lo) lo = s.WALL[r * 2];
+        if (s.WALL[r * 2 + 1] < hi) hi = s.WALL[r * 2 + 1];
+      }
+      if (tx < (lo + 4) << 8) tx = (lo + 4) << 8;
+      if (tx > (hi - 4) << 8) tx = (hi - 4) << 8;
     }
     const dx = tx - x, dy = ty - y;
     const amax = st === 1 ? 24 : 10, vmax = st === 1 ? 110 : 60;
@@ -477,7 +489,7 @@ function tickFish(s, f) {
       // turn head up while waiting, then jump
       const d = (3072 - s.FA[f]) & 4095;
       s.FA[f] = (s.FA[f] + (d < 2048 ? tdiv(d, 10) : -tdiv(4096 - d, 10))) & 4095;
-      if (s.FT[f] <= 0 && iabs(dx) < 512) {
+      if (s.FT[f] <= 0 && (iabs(dx) < 512 || s.FT[f] < -90)) {
         const i = l - 1;
         const tc = s.TH[i * W + (x >> 8)];
         if (tc < 8) cruise(s, f, l, 30 + rndi(s, 100));

@@ -379,6 +379,10 @@ static int32_t pickColumn(int32_t i, int32_t least, int32_t most) {
   int32_t any = -1;
   for (int32_t t = 0; t < 12; t++) {
     const int32_t x = 4 + rndi(W - 8), th = TH[i * W + x];
+    int32_t near = 0;
+    for (int32_t g = 0; g < NF; g++)
+      if (FO[g] && FS[g] == 1 && FL[g] == i + 1 && iabs((TX[g] >> 8) - x) < 5) near = 1;
+    if (near) continue;
     if (th >= least) {
       if (th <= most) return x;
       any = x;
@@ -432,6 +436,15 @@ static void tickFish(int32_t f) {
     if (st == 1) {
       // nose up under the fall, into the standing wave, at one of four depths
       ty = (PB[l - 1] + 2 + (f & 3) * 3) << 8;
+      // a place it can get to: the wall a row either side of that depth
+      const int32_t wy = (ty >> 8) < 1 ? 1 : (ty >> 8) > H - 2 ? H - 2 : (ty >> 8);
+      int32_t lo = WALL[wy * 2 - 2], hi = WALL[wy * 2 - 1];
+      for (int32_t r = wy; r <= wy + 1; r++) {
+        if (WALL[r * 2] > lo) lo = WALL[r * 2];
+        if (WALL[r * 2 + 1] < hi) hi = WALL[r * 2 + 1];
+      }
+      if (tx < (lo + 4) << 8) tx = (lo + 4) << 8;
+      if (tx > (hi - 4) << 8) tx = (hi - 4) << 8;
     }
     const int32_t dx = tx - x, dy = ty - y;
     const int32_t amax = st == 1 ? 24 : 10, vmax = st == 1 ? 110 : 60;
@@ -490,7 +503,7 @@ static void tickFish(int32_t f) {
       // turn head up while waiting, then jump
       const int32_t d = (3072 - FA[f]) & 4095;
       FA[f] = (FA[f] + (d < 2048 ? d / 10 : -((4096 - d) / 10))) & 4095;
-      if (FT[f] <= 0 && iabs(dx) < 512) {
+      if (FT[f] <= 0 && (iabs(dx) < 512 || FT[f] < -90)) {
         const int32_t i = l - 1;
         const int32_t tc = TH[i * W + (x >> 8)];
         if (tc < 8)
