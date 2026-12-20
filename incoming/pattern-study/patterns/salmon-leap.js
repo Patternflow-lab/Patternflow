@@ -839,7 +839,12 @@ function drawFish(s, f, F) {
       }
       let w = (cov * vis) >> 8;
       const o = (y * W + x) * 3;
-      if (st <= 1 || st === 5) w = (w * (255 - (s.FM[y * W + x] >> 2))) >> 8;
+      if (st <= 1 || st === 5) {
+        // in a pool it goes behind the rock: the walls, a ledge out of the water, a boulder
+        const fv = s.FM[y * W + x];
+        if (fv === 255) return;
+        w = (w * (255 - (fv >> 2))) >> 8;
+      }
       F[o] = F[o] + (((r > 255 ? 255 : r) - F[o]) * w >> 8);
       F[o + 1] = F[o + 1] + (((g > 255 ? 255 : g) - F[o + 1]) * w >> 8);
       F[o + 2] = F[o + 2] + (((b > 255 ? 255 : b) - F[o + 2]) * w >> 8);
@@ -950,6 +955,7 @@ export function draw(display, params) {
         g = (g * li) >> 8;
         b = (b * li) >> 8;
       } else if (x < wl || x > wr) {
+        FM[p] = 255;
         r = (s.ROCK[o] * li) >> 8;
         g = (s.ROCK[o + 1] * li) >> 8;
         b = (s.ROCK[o + 2] * li) >> 8;

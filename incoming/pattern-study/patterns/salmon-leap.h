@@ -852,7 +852,12 @@ static void drawFish(int32_t f) {
       }
       const int32_t p = y * W + x;
       int32_t w = (cov * vis) >> 8;
-      if (under) w = (w * (255 - (fmb[p] >> 2))) >> 8;
+      if (under) {
+        // in a pool it goes behind the rock: the walls, a ledge out of the water, a boulder
+        const int32_t fv = fmb[p];
+        if (fv == 255) return;
+        w = (w * (255 - (fv >> 2))) >> 8;
+      }
       uint8_t* o = fb + p * 3;
       o[0] = (uint8_t)(o[0] + (((r - o[0]) * w) >> 8));
       o[1] = (uint8_t)(o[1] + (((g - o[1]) * w) >> 8));
@@ -971,6 +976,7 @@ void draw() {
         int32_t r, g, b;
         frow[x] = 0;
         if (x < wl || x > wr) {
+          frow[x] = 255;
           r = (q[0] * li) >> 8;
           g = (q[1] * li) >> 8;
           b = (q[2] * li) >> 8;
@@ -1074,7 +1080,7 @@ void draw() {
       const uint8_t* q = krow + x * 3;
       uint8_t* o = orow + x * 3;
       if (x < wl || x > wr) {
-        frow[x] = 0;
+        frow[x] = 255;
         o[0] = (uint8_t)cl8((q[0] * li) >> 8);
         o[1] = (uint8_t)cl8((q[1] * li) >> 8);
         o[2] = (uint8_t)cl8((q[2] * li) >> 8);
