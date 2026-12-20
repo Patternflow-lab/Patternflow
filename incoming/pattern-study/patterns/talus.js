@@ -146,7 +146,7 @@ for (let c = 0; c < 5; c++)
         let fr = (base * SHM[sh]) >> 8;
         if (sh === 3) fr += 18;
         const wb = (base + LICHEN[ch]) >> 1;
-        const wv = (wb * SHM[sh] * 200) >> 16;
+        const wv = (wb * SHM[sh] * 232) >> 16;
         let o = wv + tdiv((fr - wv) * f, 15);
         o = o < 0 ? 0 : o > 255 ? 255 : o;
         v = (v << 8) | o;

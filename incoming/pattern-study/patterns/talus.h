@@ -188,7 +188,7 @@ static void tables() {
           int32_t fr = (base * SHM[sh]) >> 8;
           if (sh == 3) fr += 18;
           const int32_t wb = (base + LICHEN[ch]) >> 1;
-          const int32_t wv = (wb * SHM[sh] * 200) >> 16;
+          const int32_t wv = (wb * SHM[sh] * 232) >> 16;
           int32_t o = wv + (fr - wv) * f / 15;
           o = o < 0 ? 0 : o > 255 ? 255 : o;
           v = (v << 8) | o;
