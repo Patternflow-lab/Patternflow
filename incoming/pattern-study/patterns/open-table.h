@@ -15,8 +15,8 @@
 // from the heap in one piece: the table, its kinds, the light, the burn marks
 // and the frame. A tick moves sixteen balls in four steps, tests each pair
 // once a step and lays at most four LEDs of burn for a skidding ball. A frame
-// lights the table, cuts six pockets, lays at most sixteen shadows and sixteen
-// balls of 121 LEDs each and, while the cue is down, walks the rows the cue
+// lights the table, cuts six pockets, lays three soft shadows and a ball of
+// 121 LEDs for each of up to sixteen balls and, while the cue is down, walks the rows the cue
 // and its shadow cross. The light is worked out again only when the lamp has
 // swung. The first update() plays the game until the fifth shot is being
 // lined up. No libm call runs after setup().
@@ -784,7 +784,8 @@ void draw() {
     }
   }
   const int32_t lx = 32 * 256 + lsx, lyc = lsy;
-  // shadows
+  // shadows: one for each shade, as dark as that shade's share of the ball's light
+  int32_t SW[3], SXo[3], SYo[3];
   for (int32_t i = 0; i < NB; i++) {
     const int32_t o0 = ON[i];
     if (o0 == 0) continue;
@@ -794,25 +795,37 @@ void draw() {
     else if (o0 == 5) a = T[i] * 10;
     if (a <= 0) continue;
     const int32_t bx = X[i] >> 4, by = Y[i] >> 4;
-    const int32_t sh = by < 50 * 256 ? 0 : by < 77 * 256 ? 1 : 2;
-    const int32_t sy = (37 + 27 * sh) * 256 + lyc;
-    int32_t ox = (bx - lx) * 80 / 256, oy = (by - sy) * 80 / 256;
-    if (ox > 640) ox = 640;
-    if (ox < -640) ox = -640;
-    if (oy > 640) oy = 640;
-    if (oy < -640) oy = -640;
-    const int32_t cx = bx + ox + 128, cy = by + oy + 128;
-    const int32_t x0 = (cx >> 8) - 7, y0 = (cy >> 8) - 7;
-    for (int32_t y = y0; y <= y0 + 14; y++) {
-      if (y < 0 || y >= H) continue;
-      for (int32_t x = x0; x <= x0 + 14; x++) {
-        if (x < 0 || x >= W) continue;
-        const int32_t dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
-        const int32_t r2 = (dx * dx + dy * dy) >> 8;
-        if (r2 >= 7744) continue;
-        int32_t c = r2 <= 3136 ? 256 : (7744 - r2) * 256 / 4608;
-        c = (c * a) >> 8;
-        shade((y * W + x) * 3, 256 - ((c * 176) >> 8));
+    int32_t sum = 0;
+    for (int32_t k = 0; k < 3; k++) {
+      const int32_t dx = bx - lx, dy = by - ((37 + 27 * k) * 256 + lyc);
+      const int32_t d2 = ((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4)) >> 12;
+      SW[k] = d2 < 2048 ? LT[d2] : 0;
+      sum += SW[k];
+      int32_t ox = dx * 47 / 256, oy = dy * 47 / 256;
+      if (ox > 2048) ox = 2048;
+      if (ox < -2048) ox = -2048;
+      if (oy > 2048) oy = 2048;
+      if (oy < -2048) oy = -2048;
+      SXo[k] = bx + ox + 128;
+      SYo[k] = by + oy + 128;
+    }
+    if (sum == 0) continue;
+    for (int32_t k = 0; k < 3; k++) {
+      const int32_t dk = SW[k] * 218 / sum;
+      if (dk < 8) continue;
+      const int32_t cx = SXo[k], cy = SYo[k];
+      const int32_t x0 = (cx >> 8) - 6, y0 = (cy >> 8) - 6;
+      for (int32_t y = y0; y <= y0 + 12; y++) {
+        if (y < 0 || y >= H) continue;
+        for (int32_t x = x0; x <= x0 + 12; x++) {
+          if (x < 0 || x >= W) continue;
+          const int32_t dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
+          const int32_t r2 = (dx * dx + dy * dy) >> 8;
+          if (r2 >= 7744) continue;
+          int32_t c = r2 <= 3136 ? 256 : (7744 - r2) * 256 / 4608;
+          c = (c * a) >> 8;
+          shade((y * W + x) * 3, 256 - ((c * dk) >> 8));
+        }
       }
     }
   }

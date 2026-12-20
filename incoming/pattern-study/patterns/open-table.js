@@ -828,7 +828,9 @@ export function draw(display, params) {
     }
   }
   const lx = 32 * 256 + (s.lsx), lyc = s.lsy;
-  // shadows
+  // shadows: one for each shade, as dark as that shade's share of the ball's light,
+  // thrown away from it by the ball's height over the lamp's
+  const SW = [0, 0, 0], SXo = [0, 0, 0], SYo = [0, 0, 0];
   for (let i = 0; i < NB; i++) {
     const o0 = s.ON[i];
     if (o0 === 0) continue;
@@ -838,31 +840,42 @@ export function draw(display, params) {
     else if (o0 === 5) a = s.T[i] * 10;
     if (a <= 0) continue;
     const bx = s.X[i] >> 4, by = s.Y[i] >> 4; // Q8
-    // the nearest shade
-    const sh = by < 50 * 256 ? 0 : by < 77 * 256 ? 1 : 2;
-    const sy = (37 + 27 * sh) * 256 + lyc;
-    let ox = tdiv((bx - lx) * 80, 256), oy = tdiv((by - sy) * 80, 256);
-    if (ox > 640) ox = 640;
-    if (ox < -640) ox = -640;
-    if (oy > 640) oy = 640;
-    if (oy < -640) oy = -640;
-    const cx = bx + ox + 128, cy = by + oy + 128;
-    const x0 = (cx >> 8) - 7, y0 = (cy >> 8) - 7;
-    for (let y = y0; y <= y0 + 14; y++) {
-      if (y < 0 || y >= H) continue;
-      for (let x = x0; x <= x0 + 14; x++) {
-        if (x < 0 || x >= W) continue;
-        const dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
-        const r2 = (dx * dx + dy * dy) >> 8; // Q8
-        // full shade inside 3.5, none past 5.5 LEDs
-        if (r2 >= 7744) continue;
-        let c = r2 <= 3136 ? 256 : tdiv((7744 - r2) * 256, 4608);
-        c = (c * a) >> 8;
-        const m = 256 - ((c * 176) >> 8);
-        const o = (y * W + x) * 3;
-        F[o] = (F[o] * m) >> 8;
-        F[o + 1] = (F[o + 1] * m) >> 8;
-        F[o + 2] = (F[o + 2] * m) >> 8;
+    let sum = 0;
+    for (let k = 0; k < 3; k++) {
+      const dx = bx - lx, dy = by - ((37 + 27 * k) * 256 + lyc);
+      const d2 = ((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4)) >> 12;
+      SW[k] = d2 < 2048 ? LT[d2] : 0;
+      sum += SW[k];
+      let ox = tdiv(dx * 47, 256), oy = tdiv(dy * 47, 256);
+      if (ox > 2048) ox = 2048;
+      if (ox < -2048) ox = -2048;
+      if (oy > 2048) oy = 2048;
+      if (oy < -2048) oy = -2048;
+      SXo[k] = bx + ox + 128;
+      SYo[k] = by + oy + 128;
+    }
+    if (sum === 0) continue;
+    for (let k = 0; k < 3; k++) {
+      const dk = tdiv(SW[k] * 218, sum); // up to 0.85 of the light, the rest is the room
+      if (dk < 8) continue;
+      const cx = SXo[k], cy = SYo[k];
+      const x0 = (cx >> 8) - 6, y0 = (cy >> 8) - 6;
+      for (let y = y0; y <= y0 + 12; y++) {
+        if (y < 0 || y >= H) continue;
+        for (let x = x0; x <= x0 + 12; x++) {
+          if (x < 0 || x >= W) continue;
+          const dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
+          const r2 = (dx * dx + dy * dy) >> 8; // Q8
+          // full shade inside 3.5, none past 5.5 LEDs
+          if (r2 >= 7744) continue;
+          let c = r2 <= 3136 ? 256 : tdiv((7744 - r2) * 256, 4608);
+          c = (c * a) >> 8;
+          const m = 256 - ((c * dk) >> 8);
+          const o = (y * W + x) * 3;
+          F[o] = (F[o] * m) >> 8;
+          F[o + 1] = (F[o + 1] * m) >> 8;
+          F[o + 2] = (F[o + 2] * m) >> 8;
+        }
       }
     }
   }
