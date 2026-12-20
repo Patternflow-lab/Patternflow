@@ -65,6 +65,7 @@ const BMA = [110, 256, 540]; // how far a stone runs, Q8 of the middle
 const SWA = [170, 256, 370]; // how wide the fan spreads, Q8 of the middle
 const RPA = [16, 70, 300]; // stones a minute
 const BTA = [5400, 2700, 900]; // ticks between barrages, at least
+const SNA = [196, 40, 0]; // how much of the ground the snow still holds, of 256
 const DR = [430, 150, 80, 50, 34, 24]; // the fan's friction on a stone by its radius, Q12 a tick a tick
 
 // rock: red sandstone, limestone, grey shale, basalt, ochre; the order the cliff takes them in
@@ -108,11 +109,30 @@ function hsh(i, j, s) {
   h = (h ^ (h >>> 15)) >>> 0;
   return (h % 255) - 127;
 }
+// value noise over the plane, cells of 1 << sh, -127..127
+function vn2(x, y, sh, salt) {
+  const i = x >> sh, j = y >> sh, m = (1 << sh) - 1, fx = x & m, fy = y & m;
+  const a = hsh(i, j, salt), b = hsh(i + 1, j, salt), c = hsh(i, j + 1, salt), d = hsh(i + 1, j + 1, salt);
+  const u = a + (((b - a) * fx) >> sh), v = c + (((d - c) * fx) >> sh);
+  return u + (((v - u) * fy) >> sh);
+}
 // value noise along a line, cells of 1 << sh, -127..127
 function vn(x, sh, salt) {
   const i = x >> sh, f = x & ((1 << sh) - 1);
   const a = hsh(i, 0, salt), b = hsh(i + 1, 0, salt);
   return a + (((b - a) * f) >> sh);
+}
+
+// snow lying over old stones, by their shade, packed
+const SNL = new Int32Array(4);
+for (let sh = 0; sh < 4; sh++) {
+  let v = 0;
+  for (const base of [222, 228, 238]) {
+    let o = ((base * SHM[sh]) >> 8) + (sh === 3 ? 10 : 0);
+    o = o > 255 ? 255 : o;
+    v = (v << 8) | o;
+  }
+  SNL[sh] = v;
 }
 
 // a stone's colour by kind, shade and freshness (sixteen steps), packed
@@ -166,6 +186,7 @@ function newState() {
     BTY: new Int32Array(64), // and kind
     BI: new Int32Array(192), // the bed at each bed row, from -24
     BG: new Uint8Array(N * 3), // the cliff, sky and meadow
+    SN: new Uint8Array(N), // where snow lies below the cliff
     TM: new Uint8Array(N), // the kind of rock at each LED of the cliff, +8 on a ledge; 255 off it
     DEP: new Uint8Array(N), // the scree: kind + 1, shade << 3, size << 5; 0 for none
     FR: new Uint8Array(N), // how fresh it is
@@ -236,8 +257,9 @@ function ground(s) {
   s.ax = s.GX[AY] >> 8;
 }
 
-// the beds and the cliff, again whenever Strata or Jointing moves
-function cliff(s, ns, jsp) {
+// the beds and the cliff, again whenever Strata, Jointing or the snow moves; sn is how much of the
+// ground the snow holds, of 256
+function cliff(s, ns, jsp, sn) {
   const salt = s.salt;
   let v = -24, t = (hsh(0, 2, salt) + 127) % ns, nb = 0;
   while (v < 168 && nb < 64) {
@@ -263,6 +285,7 @@ function cliff(s, ns, jsp) {
         g = 60 + y * 5;
         b = 112 + y * 5;
         s.TM[p] = 255;
+        s.SN[p] = 0;
       } else if (y < ba) {
         let bv = y + s.DO[x] + (hsh(x >> 1, y, salt + 15) > 96 ? 1 : 0); // the beds' edges are ragged
         bv = bv < -24 ? -24 : bv > 167 ? 167 : bv;
@@ -290,15 +313,38 @@ function cliff(s, ns, jsp) {
         if (y === cr) lum += 50;
         if (y >= ba - 3) lum -= (4 - (ba - y)) * 14;
         lum = lum < 0 ? 0 : lum > 420 ? 420 : lum;
-        r = (PAL[ty * 3] * lum) >> 8;
-        g = (PAL[ty * 3 + 1] * lum) >> 8;
-        b = (PAL[ty * 3 + 2] * lum) >> 8;
+        // snow left on the ledges and along the crest, and longer in the shade of the gully's bowl
+        let snowy = false;
+        if (sn > 0) {
+          const t = hsh(x, y, salt + 30) + 127;
+          if (rel === 0 || (rel === 1 && sn > 120) || y <= cr + 1) snowy = t < sn;
+          else if (hw > 0 && iabs(dg) < hw && y < 34) snowy = t < sn + 60;
+        }
+        if (snowy) {
+          r = (226 * lum) >> 8;
+          g = (232 * lum) >> 8;
+          b = (242 * lum) >> 8;
+        } else {
+          r = (PAL[ty * 3] * lum) >> 8;
+          g = (PAL[ty * 3 + 1] * lum) >> 8;
+          b = (PAL[ty * 3 + 2] * lum) >> 8;
+        }
         s.TM[p] = ty + (rel === 0 ? 8 : 0);
+        s.SN[p] = 0;
       } else {
         const n = (vn(x * 32 + y * 7, 7, salt + 8) >> 3) + (hsh(x, y, salt + 9) >> 4);
-        r = 36 + (n >> 1);
-        g = 70 + n;
-        b = 32 + (n >> 1);
+        // snow in patches over the meadow and the old scree
+        const snowy = sn > 0 && vn2(x, y, 3, salt + 31) + 127 + (hsh(x, y, salt + 32) >> 4) < sn - 16;
+        if (snowy) {
+          r = 206 + (n >> 2);
+          g = 214 + (n >> 2);
+          b = 226 + (n >> 2);
+        } else {
+          r = 36 + (n >> 1);
+          g = 70 + n;
+          b = 32 + (n >> 1);
+        }
+        s.SN[p] = snowy ? 1 : 0;
         if (y < ba + 2) {
           r = (r * 170) >> 8;
           g = (g * 170) >> 8;
@@ -627,7 +673,8 @@ export function update(dt, input, params) {
   s.k2 = cl(kv[1], 0, 1024);
   s.k3 = cl(kv[2], -256, 256);
   s.k4 = cl(kv[3], -256, 256);
-  const ns = 1 + ((s.k2 + 128) >> 8), jsp = at3(JSA, s.k1);
+  const ns = 1 + ((s.k2 + 128) >> 8), jsp = at3(JSA, s.k1), sq = at3(SNA, s.k4) >> 4;
+  const key = (ns * 16 + jsp) * 16 + sq;
   if (!s.init) {
     s.rs = (rnd32() | 1) >>> 0;
     s.rs = (s.rs ^ (rnd32() & 0xffff0000)) >>> 0;
@@ -636,8 +683,8 @@ export function update(dt, input, params) {
     s.cx = (s.salt & 4095) << 8;
     s.cy = ((s.salt >> 4) & 4095) << 8;
     ground(s);
-    cliff(s, ns, jsp);
-    s.bgk = ns * 16 + jsp;
+    cliff(s, ns, jsp, sq << 4);
+    s.bgk = key;
     for (let k = 0; k < NR; k++) s.RP[k] = -1;
     s.zy = (AY - 24 + rndi(s, 16)) << 8;
     s.lb = rndi(s, 1601) - 800;
@@ -647,9 +694,9 @@ export function update(dt, input, params) {
     s.init = 1;
     for (let t = 0; t < PRE; t++) tick(s, 3);
   }
-  if (ns * 16 + jsp !== s.bgk) {
-    cliff(s, ns, jsp);
-    s.bgk = ns * 16 + jsp;
+  if (key !== s.bgk) {
+    cliff(s, ns, jsp, sq << 4);
+    s.bgk = key;
   }
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
@@ -734,7 +781,7 @@ export function draw(display, params) {
     for (let p = 0; p < N; p++) display.setPixel(p & 63, p >> 6, 0, 0, 0);
     return;
   }
-  const F = s.FB, BG = s.BG, DEP = s.DEP, FR = s.FR, D = s.CD, R = s.CRW, CR = s.CR;
+  const F = s.FB, BG = s.BG, DEP = s.DEP, FR = s.FR, SN = s.SN, D = s.CD, R = s.CRW, CR = s.CR;
   clouds(s);
   // the scree over the cliff and the meadow, under the clouds' shadows
   for (let y = 0; y < H; y++) {
@@ -748,7 +795,7 @@ export function draw(display, params) {
       const p = y * W + x, o = p * 3, d = DEP[p];
       let r, g, b;
       if (d) {
-        const v = LUT[(((d & 7) - 1) * 4 + ((d >> 3) & 3)) * 16 + (FR[p] >> 4)];
+        const v = SN[p] && FR[p] < 64 ? SNL[(d >> 3) & 3] : LUT[(((d & 7) - 1) * 4 + ((d >> 3) & 3)) * 16 + (FR[p] >> 4)];
         r = (v >> 16) & 255;
         g = (v >> 8) & 255;
         b = v & 255;
