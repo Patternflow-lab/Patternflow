@@ -876,14 +876,14 @@ export function draw(display, params) {
   const s = params.st;
   const F = s.F, FM = s.FM;
   const t = s.tk;
-  // sun through the trees: two slow ripples across and down, multiplied; a cloud dims it
+  // sun through the trees: two slow ripples across and down, multiplied; a cloud flattens it
   for (let x = 0; x < W; x++) s.CX[x] = 8192 + ((sn(x * 53 + (Math.imul(t, 7) >> 2)) + sn(x * 29 - (Math.imul(t, 11) >> 3) + 900)) >> 2);
   for (let y = 0; y < H; y++) s.CY[y] = 8192 + ((sn(y * 23 + (Math.imul(t, 5) >> 2)) + sn(y * 41 - (Math.imul(t, 13) >> 4) + 2100)) >> 2);
-  // the light for each product of the two ripples, a cloud taken off it
+  // the light for each product of the two ripples; under a cloud it all goes to one grey level
   const cloud = s.cloud, LIT = s.LIT;
   for (let q = 0; q <= 256; q++) {
     const li = 150 + ((q * 5) >> 3);
-    LIT[q] = li - ((li * cloud) >> 9);
+    LIT[q] = li + (((180 - li) * cloud) >> 8);
   }
   // the season
   const SC = s.SC, k4 = s.k4;

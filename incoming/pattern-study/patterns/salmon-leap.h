@@ -900,16 +900,16 @@ void draw() {
   const uint8_t* const sm = SM;
   const uint8_t* const stx = STR;
   const int32_t t = (int32_t)tk;
-  // sun through the trees: two slow ripples across and down, multiplied; a cloud dims it
+  // sun through the trees: two slow ripples across and down, multiplied; a cloud flattens it
   for (int32_t x = 0; x < W; x++)
     CX[x] = 8192 + ((sn(U(x * 53) + U((int32_t)(tk * 7u) >> 2)) + sn(U(x * 29) - U((int32_t)(tk * 11u) >> 3) + 900u)) >> 2);
   for (int32_t y = 0; y < H; y++)
     CY[y] = 8192 + ((sn(U(y * 23) + U((int32_t)(tk * 5u) >> 2)) + sn(U(y * 41) - U((int32_t)(tk * 13u) >> 4) + 2100u)) >> 2);
   const int32_t t16 = (int32_t)(tk << 4);
-  // the light for each product of the two ripples, a cloud taken off it
+  // the light for each product of the two ripples; under a cloud it all goes to one grey level
   for (int32_t q = 0; q <= 256; q++) {
     const int32_t li = 150 + ((q * 5) >> 3);
-    LIT[q] = li - ((li * cloud) >> 9);
+    LIT[q] = li + (((180 - li) * cloud) >> 8);
     const int32_t fv = (230 * LIT[q]) >> 8;
     FV[q * 3] = fv;
     FV[q * 3 + 1] = (fv * 250) >> 8;
