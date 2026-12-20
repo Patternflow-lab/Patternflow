@@ -79,6 +79,7 @@ static uint8_t* FB = nullptr;  // the frame
 
 static int32_t HT[W], PAC[W], FY[GW], CL[5 * 9], DN[8 * 16];
 static int32_t init = 0, acc = 0, E = 0, S = 0, calm = 0, cur = 0, lift = 0, FX = 0, nfree = 0, nk = 3;
+static int32_t reach = 256, cx = 32;
 static uint32_t tk = 0, last = 0, rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
@@ -215,8 +216,9 @@ static void liftColumn(int32_t x, int32_t lo, int32_t how) {
     const int32_t c = ST[x * BM + l], k = (c & 7) - 1;
     ST[x * BM + l] = 0;
     if (how == 0) {
-      // shaken: anywhere in the jar
-      const int32_t y = rndi((H - 2) << 4) << 8;
+      // shaken: anywhere up to the shake's reach
+      const int32_t span = ((H - 2) * reach) >> 8;
+      const int32_t y = ((H - 2) << 12) - (rndi(span << 4) << 8);
       if (k == 2) {
         G[(y >> 13) * GW + (x >> 1)] += CM;
         continue;
@@ -232,7 +234,7 @@ static void liftColumn(int32_t x, int32_t lo, int32_t how) {
       const int32_t hy = H - 4 - rndi(20 + (H - 40) * (l - lo + 1) / (HT[x] - lo + 1));
       const int32_t r = (rndi(4096) * (6 + (H - hy) * 20 / H)) >> 12;
       const int32_t a = rndi(4096);
-      const int32_t nx = 32 + ((r * cs(a)) >> 14);
+      const int32_t nx = cx + ((r * cs(a)) >> 14);
       const int32_t xx = nx < 0 ? 0 : nx > W - 1 ? W - 1 : nx;
       if (k == 2) {
         lift += CM;
@@ -254,23 +256,50 @@ static void liftColumn(int32_t x, int32_t lo, int32_t how) {
   if (HT[x] > lo) HT[x] = lo;
 }
 
-static void shake() {
-  for (int32_t x = 0; x < W; x++) liftColumn(x, 0, 0);
-  // the powder: spread through the jar in soft clouds
-  int32_t m = 0;
-  for (int32_t c = 0; c < NG; c++) m += G[c];
-  for (int32_t j = 0; j < 45; j++) CL[j] = 160 + rndi(192);
-  int32_t wsum = 0;
-  for (int32_t c = 0; c < GW; c++) wsum += ZM[2 * c] >> 12;
-  for (int32_t gy = 0; gy < GH; gy++)
-    for (int32_t c = 0; c < GW; c++) {
-      const int32_t bx = c >> 3, by = gy >> 3, fx = c & 7, fy = gy & 7;
-      const int32_t n = (CL[by * 5 + bx] * (8 - fx) * (8 - fy) + CL[by * 5 + bx + 1] * fx * (8 - fy) +
-                         CL[(by + 1) * 5 + bx] * (8 - fx) * fy + CL[(by + 1) * 5 + bx + 1] * fx * fy) >>
-                        6;
-      const int32_t w = ZM[2 * c] >> 12;
-      G[gy * GW + c] = (m / GH * w / wsum) * n / 256;
+// what the shares rounded away, or over, one grain a cell from row g0 down, so the
+// powder in the jar stays the same however often it is shaken
+static void spread(int32_t g0, int32_t m) {
+  int32_t rem = m;
+  for (int32_t c = g0 * GW; c < NG; c++) rem -= G[c];
+  int32_t c = g0 * GW;
+  while (rem != 0) {
+    if (rem > 0) {
+      G[c]++;
+      rem--;
+    } else if (G[c] > 0) {
+      G[c]--;
+      rem++;
     }
+    c = c + 1 >= NG ? g0 * GW : c + 1;
+  }
+}
+
+static void shake() {
+  // no two shakes alike: how much of the bed flies and how high
+  const int32_t f = init ? 128 + rndi(129) : 256;
+  reach = init ? 144 + rndi(113) : 256;
+  for (int32_t x = 0; x < W; x++) liftColumn(x, HT[x] - ((HT[x] * f) >> 8), 0);
+  // the powder below the reach: spread through it in soft clouds
+  const int32_t g0 = (H - 2 - (((H - 2) * reach) >> 8)) >> 1;
+  int32_t m = 0;
+  for (int32_t c = g0 * GW; c < NG; c++) m += G[c];
+  for (int32_t j = 0; j < 45; j++) CL[j] = 160 + rndi(192);
+  // each cell's share: the cloud there times how deep the jar is, then all of m handed out
+  int32_t sum = 0;
+  for (int32_t pass = 0; pass < 2; pass++)
+    for (int32_t gy = g0; gy < GH; gy++)
+      for (int32_t c = 0; c < GW; c++) {
+        const int32_t bx = c >> 3, by = gy >> 3, fx = c & 7, fy = gy & 7;
+        const int32_t n = (CL[by * 5 + bx] * (8 - fx) * (8 - fy) + CL[by * 5 + bx + 1] * fx * (8 - fy) +
+                           CL[(by + 1) * 5 + bx] * (8 - fx) * fy + CL[(by + 1) * 5 + bx + 1] * fx * fy) >>
+                          6;
+        const int32_t nw = n * (ZM[2 * c] >> 12);
+        if (pass == 0)
+          sum += nw;
+        else
+          G[gy * GW + c] = (m >> 4) * nw / ((sum >> 4) + 1);
+      }
+  spread(g0, m);
   for (int32_t c = 0; c < GW; c++) FY[c] = rndi(4096);
   E = 255;
   S = 0;
@@ -278,8 +307,12 @@ static void shake() {
 
 static void swirl() {
   lift = 0;
+  int32_t was = 0;
+  for (int32_t c = (GH / 4) * GW; c < NG; c++) was += G[c];
+  // the whirl stands a little off the middle, somewhere new each time
+  cx = 20 + rndi(25);
   for (int32_t x = 0; x < W; x++) {
-    const int32_t d = x < 32 ? 31 - x : x - 32;
+    const int32_t d = iabs(x - cx);
     const int32_t keep = HT[x] * (8 + d) / 60;
     liftColumn(x, keep, 1);
   }
@@ -288,17 +321,18 @@ static void swirl() {
   for (int32_t gy = GH / 4; gy < GH; gy++) {
     const int32_t r = 3 + ((GH - gy) >> 2);
     for (int32_t c = 0; c < GW; c++) {
-      const int32_t d = c < 16 ? 15 - c : c - 16;
+      const int32_t d = iabs(2 * c + 1 - cx) >> 1;
       if (d < r) ws += (r - d) * 16 / r;
     }
   }
   for (int32_t gy = GH / 4; gy < GH; gy++) {
     const int32_t r = 3 + ((GH - gy) >> 2);
     for (int32_t c = 0; c < GW; c++) {
-      const int32_t d = c < 16 ? 15 - c : c - 16;
+      const int32_t d = iabs(2 * c + 1 - cx) >> 1;
       if (d < r) G[gy * GW + c] += lift * ((r - d) * 16 / r) / ws;
     }
   }
+  spread(GH / 4, was + lift);
   E = 60;
   S = 255;
 }
@@ -336,13 +370,19 @@ static void flip() {
   S = 0;
 }
 
+// Shake picks the kind: swirled at one end, turned over at the other, mostly shaken
+// in between with now and then one of the others
 static void event() {
-  if (k3 < -85)
+  const int32_t u = k3 + 256;
+  const int32_t ws = u < 320 ? 320 - u : 0, wf = u > 192 ? u - 192 : 0, wk = 256 - iabs(u - 256);
+  // the first one, as the panel opens, is the plain kind at full strength
+  const int32_t r = init ? rndi(ws + wk + wf) : u < 171 ? 0 : u > 341 ? ws + wk : ws;
+  if (r < ws)
     swirl();
-  else if (k3 > 85)
-    flip();
-  else
+  else if (r < ws + wk)
     shake();
+  else
+    flip();
   last = tk;
   calm = 0;
 }
@@ -404,15 +444,16 @@ static void tick() {
     else if (z < -zm)
       z = -zm;
     if (sw > 0) {
-      const int32_t dx = x - (32 << 12);
-      int32_t nx = ((dx * ca) >> 14) - ((z * sa) >> 14);
-      int32_t nz = ((dx * sa) >> 14) + ((z * ca) >> 14);
+      // a quarter of the precision, so the products stay inside 32 bits
+      const int32_t dx = (x - (cx << 12)) >> 2, dz = z >> 2;
+      int32_t nx = ((dx * ca) >> 12) - ((dz * sa) >> 12);
+      int32_t nz = ((dx * sa) >> 12) + ((dz * ca) >> 12);
       if (y > (H - 24) << 12) {
         // the tea leaves: along the floor the turning water runs inwards
         nx -= nx >> 6;
         nz -= nz >> 6;
       }
-      x = nx + (32 << 12);
+      x = nx + (cx << 12);
       x = x < 0 ? 0 : x >= W << 12 ? (W << 12) - 1 : x;
       zm = ZM[x >> 12];
       z = nz > zm ? zm : nz < -zm ? -zm : nz;

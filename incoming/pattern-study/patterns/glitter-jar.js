@@ -107,6 +107,8 @@ function newState() {
     calm: 0,
     cur: 0,
     lift: 0,
+    reach: 256,
+    cx: 32,
     FX: 0,
     nfree: 0,
     nk: 3,
@@ -183,8 +185,9 @@ function liftColumn(s, x, lo, how) {
     const c = s.ST[x * BM + l], k = (c & 7) - 1;
     s.ST[x * BM + l] = 0;
     if (how === 0) {
-      // shaken: anywhere in the jar
-      const y = rndi(s, (H - 2) << 4) << 8;
+      // shaken: anywhere up to the shake's reach
+      const span = ((H - 2) * s.reach) >> 8;
+      const y = ((H - 2) << 12) - (rndi(s, span << 4) << 8);
       if (k === 2) {
         s.G[(y >> 13) * GW + (x >> 1)] += CM;
         continue;
@@ -198,7 +201,7 @@ function liftColumn(s, x, lo, how) {
       const hy = H - 4 - rndi(s, 20 + tdiv((H - 40) * (l - lo + 1), s.HT[x] - lo + 1));
       const r = (rndi(s, 4096) * (6 + tdiv((H - hy) * 20, H))) >> 12;
       const a = rndi(s, 4096);
-      const nx = 32 + ((r * cs(a)) >> 14);
+      const nx = s.cx + ((r * cs(a)) >> 14);
       const xx = nx < 0 ? 0 : nx > W - 1 ? W - 1 : nx;
       if (k === 2) {
         s.lift += CM;
@@ -217,23 +220,49 @@ function liftColumn(s, x, lo, how) {
   if (s.HT[x] > lo) s.HT[x] = lo;
 }
 
+// what the shares rounded away, or over, one grain a cell from row g0 down, so the
+// powder in the jar stays the same however often it is shaken
+function spread(s, g0, m) {
+  const G = s.G;
+  let rem = m;
+  for (let c = g0 * GW; c < NG; c++) rem -= G[c];
+  let c = g0 * GW;
+  while (rem !== 0) {
+    if (rem > 0) {
+      G[c]++;
+      rem--;
+    } else if (G[c] > 0) {
+      G[c]--;
+      rem++;
+    }
+    c = c + 1 >= NG ? g0 * GW : c + 1;
+  }
+}
+
 function shake(s) {
-  for (let x = 0; x < W; x++) liftColumn(s, x, 0, 0);
-  // the powder: spread through the jar in soft clouds
+  // no two shakes alike: how much of the bed flies and how high
+  const f = s.init ? 128 + rndi(s, 129) : 256;
+  s.reach = s.init ? 144 + rndi(s, 113) : 256;
+  for (let x = 0; x < W; x++) liftColumn(s, x, s.HT[x] - ((s.HT[x] * f) >> 8), 0);
+  // the powder below the reach: spread through it in soft clouds
+  const g0 = (H - 2 - (((H - 2) * s.reach) >> 8)) >> 1;
   let m = 0;
-  for (let c = 0; c < NG; c++) m += s.G[c];
+  for (let c = g0 * GW; c < NG; c++) m += s.G[c];
   const CL = s.CL;
   for (let j = 0; j < 45; j++) CL[j] = 160 + rndi(s, 192);
-  let wsum = 0;
-  for (let c = 0; c < GW; c++) wsum += ZM[2 * c] >> 12;
-  for (let gy = 0; gy < GH; gy++)
-    for (let c = 0; c < GW; c++) {
-      const bx = c >> 3, by = gy >> 3, fx = c & 7, fy = gy & 7;
-      const n =
-        (CL[by * 5 + bx] * (8 - fx) * (8 - fy) + CL[by * 5 + bx + 1] * fx * (8 - fy) + CL[(by + 1) * 5 + bx] * (8 - fx) * fy + CL[(by + 1) * 5 + bx + 1] * fx * fy) >> 6;
-      const w = ZM[2 * c] >> 12;
-      s.G[gy * GW + c] = tdiv(tdiv(tdiv(m, GH) * w, wsum) * n, 256);
-    }
+  // each cell's share: the cloud there times how deep the jar is, then all of m handed out
+  let sum = 0;
+  for (let pass = 0; pass < 2; pass++)
+    for (let gy = g0; gy < GH; gy++)
+      for (let c = 0; c < GW; c++) {
+        const bx = c >> 3, by = gy >> 3, fx = c & 7, fy = gy & 7;
+        const n =
+          (CL[by * 5 + bx] * (8 - fx) * (8 - fy) + CL[by * 5 + bx + 1] * fx * (8 - fy) + CL[(by + 1) * 5 + bx] * (8 - fx) * fy + CL[(by + 1) * 5 + bx + 1] * fx * fy) >> 6;
+        const nw = n * (ZM[2 * c] >> 12);
+        if (pass === 0) sum += nw;
+        else s.G[gy * GW + c] = tdiv((m >> 4) * nw, (sum >> 4) + 1);
+      }
+  spread(s, g0, m);
   for (let c = 0; c < GW; c++) s.FY[c] = rndi(s, 4096);
   s.E = 255;
   s.S = 0;
@@ -241,8 +270,12 @@ function shake(s) {
 
 function swirl(s) {
   s.lift = 0;
+  let was = 0;
+  for (let c = (GH / 4) * GW; c < NG; c++) was += s.G[c];
+  // the whirl stands a little off the middle, somewhere new each time
+  s.cx = 20 + rndi(s, 25);
   for (let x = 0; x < W; x++) {
-    const d = x < 32 ? 31 - x : x - 32;
+    const d = iabs(x - s.cx);
     const keep = tdiv(s.HT[x] * (8 + d), 60);
     liftColumn(s, x, keep, 1);
   }
@@ -251,17 +284,18 @@ function swirl(s) {
   for (let gy = GH / 4; gy < GH; gy++) {
     const r = 3 + ((GH - gy) >> 2);
     for (let c = 0; c < GW; c++) {
-      const d = c < 16 ? 15 - c : c - 16;
+      const d = iabs(2 * c + 1 - s.cx) >> 1;
       if (d < r) ws += tdiv((r - d) * 16, r);
     }
   }
   for (let gy = GH / 4; gy < GH; gy++) {
     const r = 3 + ((GH - gy) >> 2);
     for (let c = 0; c < GW; c++) {
-      const d = c < 16 ? 15 - c : c - 16;
+      const d = iabs(2 * c + 1 - s.cx) >> 1;
       if (d < r) s.G[gy * GW + c] += tdiv(s.lift * tdiv((r - d) * 16, r), ws);
     }
   }
+  spread(s, GH / 4, was + s.lift);
   s.E = 60;
   s.S = 255;
 }
@@ -296,10 +330,16 @@ function flip(s) {
   s.S = 0;
 }
 
+// Shake picks the kind: swirled at one end, turned over at the other, mostly shaken
+// in between with now and then one of the others
 function event(s) {
-  if (s.k3 < -85) swirl(s);
-  else if (s.k3 > 85) flip(s);
-  else shake(s);
+  const u = s.k3 + 256;
+  const ws = u < 320 ? 320 - u : 0, wf = u > 192 ? u - 192 : 0, wk = 256 - iabs(u - 256);
+  // the first one, as the panel opens, is the plain kind at full strength
+  const r = s.init ? rndi(s, ws + wk + wf) : u < 171 ? 0 : u > 341 ? ws + wk : ws;
+  if (r < ws) swirl(s);
+  else if (r < ws + wk) shake(s);
+  else flip(s);
   s.last = s.tk;
   s.calm = 0;
 }
@@ -360,15 +400,16 @@ function tick(s) {
     if (z > zm) z = zm;
     else if (z < -zm) z = -zm;
     if (S > 0) {
-      const dx = x - (32 << 12);
-      let nx = ((dx * ca) >> 14) - ((z * sa) >> 14);
-      let nz = ((dx * sa) >> 14) + ((z * ca) >> 14);
+      // a quarter of the precision, so the products stay inside 32 bits
+      const dx = (x - (s.cx << 12)) >> 2, dz = z >> 2;
+      let nx = ((dx * ca) >> 12) - ((dz * sa) >> 12);
+      let nz = ((dx * sa) >> 12) + ((dz * ca) >> 12);
       if (y > (H - 24) << 12) {
         // the tea leaves: along the floor the turning water runs inwards
         nx -= nx >> 6;
         nz -= nz >> 6;
       }
-      x = nx + (32 << 12);
+      x = nx + (s.cx << 12);
       x = x < 0 ? 0 : x >= W << 12 ? (W << 12) - 1 : x;
       zm = ZM[x >> 12];
       z = nz > zm ? zm : nz < -zm ? -zm : nz;
