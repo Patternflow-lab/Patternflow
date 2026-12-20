@@ -134,9 +134,9 @@ static int32_t* G = nullptr;     // the glow on its grid of nodes
 
 // the three folds: phase (Q8 of a 4096 turn), its speed, depth (Q8)
 static int32_t FP[3], FV[3], FA[3];
-static int32_t SX[MAXS], SY[MAXS], SS[MAXS], SB[MAXS], SC[MAXS];
+static int32_t SX[MAXS], SY[MAXS], SS[MAXS], SB[MAXS], SC[MAXS], SO[MAXS];  // SO: the farthest order that reaches the window
 // the weave's orders this frame, brightest first: m, k, weight
-static int32_t OM[48], OK[48], OW[48];
+static int32_t OM[48], OK[48], OW[48], OS[48];  // OS: which ring of orders
 // windows: level, on, spectrum, timer, flicker
 static int32_t WL[NWIN], WO[NWIN], WS[NWIN], WT[NWIN], WF[NWIN];
 // cars, CPL a lane in the order they came: position (Q8), speed, cruising speed, length, kind, brake
@@ -501,6 +501,7 @@ static int32_t gather() {
     SS[n] = sp;
     SB[n] = b;
     SC[n] = F[5];
+    SO[n] = NO;
     n++;
   }
   for (int32_t i = 0; i < NWIN; i++) {
@@ -512,6 +513,7 @@ static int32_t gather() {
     SS[n] = WS[i];
     SB[n] = b;
     SC[n] = 0;
+    SO[n] = NO;
     n++;
   }
   for (int32_t l = 0; l < NLANE; l++) {
@@ -521,12 +523,13 @@ static int32_t gather() {
       const int32_t c = o + j;
       const int32_t front = CP[c], len = (CL[c] * sc) & ~255;  // Q8 LEDs
       const int32_t y = (L[0] << 8) + 128;
-      // headlamp
+      // headlamp, seen from the side: only its nearest orders reach the window
       SX[n] = front;
       SY[n] = y;
       SS[n] = CK[c] == 1 ? 0 : 8;
       SB[n] = (170 * sc) >> 8;
       SC[n] = sc > 200 ? 1 : 0;
+      SO[n] = 1;
       n++;
       // tail lamp, brighter while it brakes
       SX[n] = front - dir * len;
@@ -534,6 +537,7 @@ static int32_t gather() {
       SS[n] = 7;
       SB[n] = ((100 + ((CB[c] * 120) >> 8)) * sc) >> 8;
       SC[n] = 0;
+      SO[n] = 1;
       n++;
       if (CK[c] == 2) {
         // a bus: its lit windows along the side
@@ -543,6 +547,7 @@ static int32_t gather() {
           SS[n] = 2;
           SB[n] = 70;
           SC[n] = 0;
+          SO[n] = 1;
           n++;
         }
       }
@@ -626,11 +631,13 @@ void draw() {
         OM[j] = OM[j - 1];
         OK[j] = OK[j - 1];
         OW[j] = OW[j - 1];
+        OS[j] = OS[j - 1];
         j--;
       }
       OM[j] = m;
       OK[j] = k;
       OW[j] = w;
+      OS[j] = am > ak ? am : ak;
     }
   for (int32_t i = 0; i < n; i++) {
     const int32_t B = SB[i], sp = SS[i], px = SX[i], py = SY[i];
@@ -653,13 +660,14 @@ void draw() {
     for (int32_t e = 0; e < no; e++) {
       const int32_t amp = (B * OW[e]) >> 8;
       if (amp < 12) break;
+      if (OS[e] > SO[i]) continue;
       const int32_t ox = OM[e] * a1x + OK[e] * a2x, oy = OM[e] * a1y + OK[e] * a2y;
       for (int32_t q = l0; q < l1; q++) {
         const int32_t lam = LAM[q];
         const int32_t x = px + ((ox * lam) >> 8), y = py + ((oy * lam) >> 8);
         if (x < -512 || x > (W + 2) << 8 || y < -512 || y > (H + 2) << 8) continue;
         const int32_t a = (amp * LWT[q]) >> 8;
-        spot(x, y, 0, (a * LR[q]) >> 2, (a * LG[q]) >> 2, (a * LB[q]) >> 2);
+        spot(x, y, 0, (a * LR[q] * 5) >> 4, (a * LG[q] * 5) >> 4, (a * LB[q] * 5) >> 4);
       }
     }
     if (dis > 0) {

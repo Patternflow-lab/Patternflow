@@ -197,10 +197,12 @@ function newState() {
     SS: new Int32Array(MAXS),
     SB: new Int32Array(MAXS),
     SC: new Int32Array(MAXS),
+    SO: new Int32Array(MAXS), // the farthest order that reaches the window
     // the weave's orders this frame, brightest first: m, k, weight
     OM: new Int32Array(48),
     OK: new Int32Array(48),
     OW: new Int32Array(48),
+    OS: new Int32Array(48), // and which ring of orders it is
     // windows: level, on, spectrum, timer, flicker
     WL: new Int32Array(NWIN),
     WO: new Int32Array(NWIN),
@@ -490,7 +492,7 @@ function ring(A, px, py, sx, R, sp, cr, cg, cb) {
 
 // gather this frame's lights
 function gather(s) {
-  const SX = s.SX, SY = s.SY, SS = s.SS, SB = s.SB, SC = s.SC;
+  const SX = s.SX, SY = s.SY, SS = s.SS, SB = s.SB, SC = s.SC, SO = s.SO;
   const k2 = s.k2;
   let n = 0;
   const fade = (rank) => (rank < 0 ? 256 : k2 <= rank ? 0 : (k2 - rank) * 2 > 256 ? 256 : (k2 - rank) * 2);
@@ -510,6 +512,7 @@ function gather(s) {
     SS[n] = sp;
     SB[n] = b;
     SC[n] = F[5];
+    SO[n] = NO;
     n++;
   }
   for (let i = 0; i < NWIN; i++) {
@@ -521,6 +524,7 @@ function gather(s) {
     SS[n] = s.WS[i];
     SB[n] = b;
     SC[n] = 0;
+    SO[n] = NO;
     n++;
   }
   for (let l = 0; l < NLANE; l++) {
@@ -529,12 +533,13 @@ function gather(s) {
       const c = o + j;
       const front = s.CP[c], len = (s.CL[c] * sc) & ~255; // Q8 LEDs
       const y = (L[0] << 8) + 128;
-      // headlamp
+      // headlamp, seen from the side: only its nearest orders reach the window
       SX[n] = front;
       SY[n] = y;
       SS[n] = s.CK[c] === 1 ? 0 : 8;
       SB[n] = (170 * sc) >> 8;
       SC[n] = sc > 200 ? 1 : 0;
+      SO[n] = 1;
       n++;
       // tail lamp, brighter while it brakes
       SX[n] = front - dir * len;
@@ -542,6 +547,7 @@ function gather(s) {
       SS[n] = 7;
       SB[n] = ((100 + ((s.CB[c] * 120) >> 8)) * sc) >> 8;
       SC[n] = 0;
+      SO[n] = 1;
       n++;
       if (s.CK[c] === 2) {
         // a bus: its lit windows along the side
@@ -551,6 +557,7 @@ function gather(s) {
           SS[n] = 2;
           SB[n] = 70;
           SC[n] = 0;
+          SO[n] = 1;
           n++;
         }
       }
@@ -564,7 +571,7 @@ export function draw(display, params) {
   const A = s.ACC, G = s.G;
   const k1 = s.k1, k3 = s.k3, k4 = s.k4, tk = s.tk;
   const n = gather(s);
-  const SX = s.SX, SY = s.SY, SS = s.SS, SB = s.SB, SC = s.SC;
+  const SX = s.SX, SY = s.SY, SS = s.SS, SB = s.SB, SC = s.SC, SO = s.SO;
   // the folds: how deep the cloth hangs, a draught deepening it, and how far each fold leans
   const D0 = at3([24, 300, 640], k3);
   const D = D0 + ((s.gust * (D0 + 200)) >> 8); // fold slope, Q8
@@ -604,7 +611,7 @@ export function draw(display, params) {
   const pk = at3([960, 1900, 3600], k4); // LEDs from a light to its first order at 550 nm, Q8
   const b2x = cs(th2) >> 6, b2y = sn(th2) >> 6;
   // each order's weight, the same for every light, kept brightest first
-  const OM = s.OM, OK = s.OK, OW = s.OW;
+  const OM = s.OM, OK = s.OK, OW = s.OW, OS = s.OS;
   let no = 0;
   for (let m = -NO; m <= NO; m++)
     for (let k = -NO; k <= NO; k++) {
@@ -629,11 +636,13 @@ export function draw(display, params) {
         OM[j] = OM[j - 1];
         OK[j] = OK[j - 1];
         OW[j] = OW[j - 1];
+        OS[j] = OS[j - 1];
         j--;
       }
       OM[j] = m;
       OK[j] = k;
       OW[j] = w;
+      OS[j] = am > ak ? am : ak;
     }
   for (let i = 0; i < n; i++) {
     const B = SB[i], sp = SS[i], px = SX[i], py = SY[i];
@@ -656,13 +665,14 @@ export function draw(display, params) {
     for (let e = 0; e < no; e++) {
       const amp = (B * OW[e]) >> 8;
       if (amp < 12) break;
+      if (OS[e] > SO[i]) continue;
       const ox = OM[e] * a1x + OK[e] * a2x, oy = OM[e] * a1y + OK[e] * a2y;
       for (let q = l0; q < l1; q++) {
         const lam = LAM[q];
         const x = px + ((ox * lam) >> 8), y = py + ((oy * lam) >> 8);
         if (x < -512 || x > (W + 2) << 8 || y < -512 || y > (H + 2) << 8) continue;
         const a = (amp * LWT[q]) >> 8;
-        spot(A, x, y, 0, (a * LR[q]) >> 2, (a * LG[q]) >> 2, (a * LB[q]) >> 2);
+        spot(A, x, y, 0, (a * LR[q] * 5) >> 4, (a * LG[q] * 5) >> 4, (a * LB[q] * 5) >> 4);
       }
     }
     if (dis > 0) {
