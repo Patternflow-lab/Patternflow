@@ -66,8 +66,12 @@ float syrupK = 0.0f, gradesK = 2.0f, shakeK = 0.0f, tiltK = 0.06f;  // where the
 static int16_t SIN[4096];
 static int16_t GT[256];
 static int32_t ZM[W];
-static uint8_t TC[384 * 3];  // the liquid's colour by how much light reaches it
+static uint8_t TC[432 * 3];  // the liquid's colour by how much light reaches it, up to 430
 static int32_t RY[H];        // and less of it lower down
+static uint8_t XA[W], XB[W], XF[W];  // the two grid columns either side of each LED, and how far along
+static int16_t TN[1024];     // how bright a cell of powder looks, by its amount over eight
+static int32_t U[GW];        // a row of the powder grid, each column at its own depth, toned
+static int32_t PL[W * 3];    // the pearl powder's colour in each column's light
 static int32_t LX[W], LF[W]; // this frame's light on each column, for the liquid and for the flakes
 static bool tablesBuilt = false;
 
@@ -137,12 +141,19 @@ static void tables() {
     while ((r + 1) * (r + 1) * 4 + dx * dx <= 64 * 64) r++;
     ZM[x] = r << 12;
   }
-  for (int32_t v = 0; v < 384; v++) {
+  for (int32_t v = 0; v < 432; v++) {
     TC[v * 3] = (uint8_t)((12 * v) >> 8);
     TC[v * 3 + 1] = (uint8_t)((52 * v) >> 8);
     TC[v * 3 + 2] = (uint8_t)((58 * v) >> 8);
   }
   for (int32_t y = 0; y < H; y++) RY[y] = 256 - ((y * 70) >> 7);
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t xq = 2 * x - 1, c0 = xq >> 2;
+    XA[x] = (uint8_t)(c0 < 0 ? 0 : c0);
+    XB[x] = (uint8_t)(c0 + 1 > GW - 1 ? GW - 1 : c0 + 1);
+    XF[x] = (uint8_t)(xq & 3);
+  }
+  for (int32_t i = 0; i < 1024; i++) TN[i] = (int16_t)((i * 8 + 4) * 512 / (i * 8 + 4 + 512));
   tablesBuilt = true;
 }
 
@@ -631,41 +642,44 @@ void draw() {
     // the flakes take the light too, less steeply
     LF[x] = (LX[x] + 96) * 256 / 352;
   }
+  const int32_t la = 40 + ((sx * 40) >> 14);
+  // the pearl powder's colour in each column's light
+  for (int32_t x = 0; x < W; x++) {
+    PL[x * 3] = (KC[6] * LX[x]) >> 8;
+    PL[x * 3 + 1] = (KC[7] * LX[x]) >> 8;
+    PL[x * 3 + 2] = (KC[8] * LX[x]) >> 8;
+  }
   for (int32_t y = 0; y < H; y++) {
+    // the powder, a soft haze: each grid column read once a row at its own depth and
+    // toned, then shared between the LEDs either side of it
+    int32_t any = 0;
+    for (int32_t c = 0; c < GW; c++) {
+      const int32_t gq = (y << 7) - (FY[c] >> 4) - 128;  // Q8 grid row
+      const int32_t g0 = gq >> 8, f = gq & 255;
+      int32_t u = 0;
+      if (g0 >= 0 && g0 < GH) u += (G[g0 * GW + c] * (256 - f)) >> 8;
+      if (g0 + 1 >= 0 && g0 + 1 < GH) u += (G[(g0 + 1) * GW + c] * f) >> 8;
+      const int32_t tn = u > 0 ? TN[u >= 8192 ? 1023 : u >> 3] : 0;
+      U[c] = tn;
+      any |= tn;
+    }
+    // over the liquid, lit by the window
     const int32_t ry = RY[y];
     uint8_t* o = FB + y * W * 3;
     for (int32_t x = 0; x < W; x++, o += 3) {
-      int32_t v = (LX[x] * ry) >> 8;
-      v = v > 383 ? 383 : v;
-      o[0] = TC[v * 3];
-      o[1] = TC[v * 3 + 1];
-      o[2] = TC[v * 3 + 2];
-    }
-  }
-  const int32_t la = 40 + ((sx * 40) >> 14);
-  // the powder, a soft pearl haze
-  const int32_t P0 = KC[6], P1 = KC[7], P2 = KC[8];
-  for (int32_t y = 0; y < H; y++) {
-    for (int32_t x = 0; x < W; x++) {
-      // between the two grid columns either side of this LED, each at its own depth
-      const int32_t xq = 2 * x - 1, c0 = xq >> 2, fx = xq & 3;
-      int32_t v = 0;
-      for (int32_t j = 0; j < 2; j++) {
-        int32_t c = c0 + j;
-        c = c < 0 ? 0 : c > GW - 1 ? GW - 1 : c;
-        const int32_t wx = j ? fx : 4 - fx;
-        const int32_t gq = (y << 7) - (FY[c] >> 4) - 128;  // Q8 grid row
-        const int32_t g0 = gq >> 8, f = gq & 255;
-        int32_t u = 0;
-        if (g0 >= 0 && g0 < GH) u += (G[g0 * GW + c] * (256 - f)) >> 8;
-        if (g0 + 1 >= 0 && g0 + 1 < GH) u += (G[(g0 + 1) * GW + c] * f) >> 8;
-        v += u * wx;
+      const int32_t v = (LX[x] * ry) >> 8;
+      const uint8_t* c = TC + v * 3;
+      if (any) {
+        // at most 512 of the pearl in the brightest light: 196, 204 and 230, never past 255
+        const int32_t a = (U[XA[x]] * (4 - XF[x]) + U[XB[x]] * XF[x]) >> 2;
+        o[0] = (uint8_t)(c[0] + ((PL[x * 3] * a) >> 10));
+        o[1] = (uint8_t)(c[1] + ((PL[x * 3 + 1] * a) >> 10));
+        o[2] = (uint8_t)(c[2] + ((PL[x * 3 + 2] * a) >> 10));
+      } else {
+        o[0] = c[0];
+        o[1] = c[1];
+        o[2] = c[2];
       }
-      v >>= 2;
-      if (v <= 0) continue;
-      // up to 512, the even spread is 256 and reads 171; brighter in the beam
-      const int32_t a = ((v * 512 / (v + 512)) * LX[x]) >> 8;
-      add(x, y, (P0 * a) >> 10, (P1 * a) >> 10, (P2 * a) >> 10);
     }
   }
   // the bed, seen through the glass

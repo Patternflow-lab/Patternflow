@@ -66,12 +66,25 @@ for (let x = 0; x < W; x++) {
   while ((r + 1) * (r + 1) * 4 + dx * dx <= 64 * 64) r++;
   ZM[x] = r << 12;
 }
-// the liquid's colour by how much light reaches it, up to 383
-const TC = new Uint8Array(384 * 3);
-for (let v = 0; v < 384; v++) {
+// the liquid's colour by how much light reaches it, up to 430: the beam and the line
+// together at full sun
+const TC = new Uint8Array(432 * 3);
+for (let v = 0; v < 432; v++) {
   TC[v * 3] = (12 * v) >> 8;
   TC[v * 3 + 1] = (52 * v) >> 8;
   TC[v * 3 + 2] = (58 * v) >> 8;
+}
+// how bright a cell of powder looks, by its amount over eight: up to 512, the even
+// spread is 256 and reads 171
+const TN = new Int32Array(1024);
+for (let i = 0; i < 1024; i++) TN[i] = tdiv((i * 8 + 4) * 512, i * 8 + 4 + 512);
+// the two grid columns either side of each LED, and how far along it sits
+const XA = new Uint8Array(W), XB = new Uint8Array(W), XF = new Uint8Array(W);
+for (let x = 0; x < W; x++) {
+  const xq = 2 * x - 1, c0 = xq >> 2;
+  XA[x] = c0 < 0 ? 0 : c0;
+  XB[x] = c0 + 1 > GW - 1 ? GW - 1 : c0 + 1;
+  XF[x] = xq & 3;
 }
 // and less of it lower down
 const RY = new Int32Array(H);
@@ -100,6 +113,8 @@ function newState() {
     F: new Uint8Array(N * 3),
     LX: new Int32Array(W),
     LF: new Int32Array(W),
+    U: new Int32Array(GW),
+    PL: new Int32Array(W * 3),
     rs: 1,
     tk: 0,
     acc: 0,
@@ -587,41 +602,44 @@ export function draw(display, params) {
     // the flakes take the light too, less steeply
     LF[x] = tdiv((LX[x] + 96) * 256, 352);
   }
-  for (let y = 0; y < H; y++) {
-    const ry = RY[y];
-    for (let x = 0; x < W; x++) {
-      let v = (LX[x] * ry) >> 8;
-      v = v > 383 ? 383 : v;
-      const o = (y * W + x) * 3;
-      F[o] = TC[v * 3];
-      F[o + 1] = TC[v * 3 + 1];
-      F[o + 2] = TC[v * 3 + 2];
-    }
-  }
   const la = 40 + ((sx * 40) >> 14);
-  // the powder, a soft pearl haze
-  const G = s.G, P = KC[2];
+  // the pearl powder's colour in each column's light
+  const G = s.G, P = KC[2], U = s.U, PL = s.PL;
+  for (let x = 0; x < W; x++) {
+    PL[x * 3] = (P[0] * LX[x]) >> 8;
+    PL[x * 3 + 1] = (P[1] * LX[x]) >> 8;
+    PL[x * 3 + 2] = (P[2] * LX[x]) >> 8;
+  }
   for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      // between the two grid columns either side of this LED, each at its own depth
-      const xq = 2 * x - 1, c0 = xq >> 2, fx = xq & 3;
-      let v = 0;
-      for (let j = 0; j < 2; j++) {
-        let c = c0 + j;
-        c = c < 0 ? 0 : c > GW - 1 ? GW - 1 : c;
-        const wx = j ? fx : 4 - fx;
-        const gq = (y << 7) - (s.FY[c] >> 4) - 128; // Q8 grid row
-        const g0 = gq >> 8, f = gq & 255;
-        let u = 0;
-        if (g0 >= 0 && g0 < GH) u += (G[g0 * GW + c] * (256 - f)) >> 8;
-        if (g0 + 1 >= 0 && g0 + 1 < GH) u += (G[(g0 + 1) * GW + c] * f) >> 8;
-        v += u * wx;
+    // the powder, a soft haze: each grid column read once a row at its own depth and
+    // toned, then shared between the LEDs either side of it
+    let any = 0;
+    for (let c = 0; c < GW; c++) {
+      const gq = (y << 7) - (s.FY[c] >> 4) - 128; // Q8 grid row
+      const g0 = gq >> 8, f = gq & 255;
+      let u = 0;
+      if (g0 >= 0 && g0 < GH) u += (G[g0 * GW + c] * (256 - f)) >> 8;
+      if (g0 + 1 >= 0 && g0 + 1 < GH) u += (G[(g0 + 1) * GW + c] * f) >> 8;
+      const tn = u > 0 ? TN[u >= 8192 ? 1023 : u >> 3] : 0;
+      U[c] = tn;
+      any |= tn;
+    }
+    // over the liquid, lit by the window
+    const ry = RY[y];
+    let o = y * W * 3;
+    for (let x = 0; x < W; x++, o += 3) {
+      const v = (LX[x] * ry) >> 8;
+      if (any) {
+        // at most 512 of the pearl in the brightest light: 196, 204 and 230, never past 255
+        const a = (U[XA[x]] * (4 - XF[x]) + U[XB[x]] * XF[x]) >> 2;
+        F[o] = TC[v * 3] + ((PL[x * 3] * a) >> 10);
+        F[o + 1] = TC[v * 3 + 1] + ((PL[x * 3 + 1] * a) >> 10);
+        F[o + 2] = TC[v * 3 + 2] + ((PL[x * 3 + 2] * a) >> 10);
+      } else {
+        F[o] = TC[v * 3];
+        F[o + 1] = TC[v * 3 + 1];
+        F[o + 2] = TC[v * 3 + 2];
       }
-      v >>= 2;
-      if (v <= 0) continue;
-      // up to 512, the even spread is 256 and reads 171; brighter in the beam
-      const a = (tdiv(v * 512, v + 512) * LX[x]) >> 8;
-      add(F, x, y, (P[0] * a) >> 10, (P[1] * a) >> 10, (P[2] * a) >> 10);
     }
   }
   // the bed, seen through the glass
