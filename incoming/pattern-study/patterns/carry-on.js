@@ -39,8 +39,8 @@ const RAMP = 273; // how much a tick the belt gains or loses starting and stoppi
 const NBAG = 6;
 
 // the knobs' anchors at -1, 0 and 1
-const KOA = [760, 256, 14]; // how much light stuff stops, Q8
-const KMA = [700, 256, 236]; // how much dense stuff stops
+const KOA = [760, 256, 22]; // how much light stuff stops, Q8
+const KMA = [700, 256, 440]; // how much dense stuff stops
 const EXP = [256, 256, 256, 196, 144]; // the exposure at Packing 0..4: the fuller the bags, the shorter
 
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -98,7 +98,7 @@ const CT = new Int32Array(16 * 128);
 {
   const A = [0, 0, 0, 78, 8, 34, 222, 70, 16, 255, 160, 48, 255, 226, 150];
   const G = [0, 0, 0, 0, 46, 40, 10, 144, 78, 84, 226, 124, 206, 255, 204];
-  const B = [0, 0, 0, 20, 12, 92, 28, 78, 232, 84, 186, 255, 226, 246, 255];
+  const B = [0, 0, 0, 14, 38, 128, 28, 78, 232, 84, 186, 255, 226, 246, 255];
   for (let k = 0; k < 16; k++) {
     // from light to middling between 4 and 7 of 15, from middling to dense between 7 and 10
     const u = k <= 4 ? 0 : k >= 7 ? 256 : tdiv((k - 4) * 256, 3), v = k <= 7 ? 0 : k >= 10 ? 256 : tdiv((k - 7) * 256, 3);

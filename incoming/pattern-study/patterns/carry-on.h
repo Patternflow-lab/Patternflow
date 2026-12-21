@@ -41,8 +41,8 @@ constexpr int32_t NBAG = 6;
 static const int32_t NPK[5] = {1, 2, 4, 7, 11};  // things in a bag at Packing 0..4
 
 // the knobs' anchors at -1, 0 and 1
-static const int32_t KOA[3] = {760, 256, 14};   // how much light stuff stops, Q8
-static const int32_t KMA[3] = {700, 256, 236};  // how much dense stuff stops
+static const int32_t KOA[3] = {760, 256, 22};   // how much light stuff stops, Q8
+static const int32_t KMA[3] = {700, 256, 440};  // how much dense stuff stops
 // the exposure at Packing 0..4: the fuller the bags, the shorter
 static const int32_t EXP[5] = {256, 256, 256, 196, 144};
 
@@ -258,7 +258,7 @@ static void tables() {
   // five stops each for light things, middling and dense
   static const int16_t RA[15] = {0, 0, 0, 78, 8, 34, 222, 70, 16, 255, 160, 48, 255, 226, 150};
   static const int16_t RG[15] = {0, 0, 0, 0, 46, 40, 10, 144, 78, 84, 226, 124, 206, 255, 204};
-  static const int16_t RB[15] = {0, 0, 0, 20, 12, 92, 28, 78, 232, 84, 186, 255, 226, 246, 255};
+  static const int16_t RB[15] = {0, 0, 0, 14, 38, 128, 28, 78, 232, 84, 186, 255, 226, 246, 255};
   for (int32_t k = 0; k < 16; k++) {
     // from light to middling between 4 and 7 of 15, from middling to dense between 7 and 10
     const int32_t u = k <= 4 ? 0 : k >= 7 ? 256 : (k - 4) * 256 / 3, v = k <= 7 ? 0 : k >= 10 ? 256 : (k - 7) * 256 / 3;
