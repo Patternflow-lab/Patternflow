@@ -427,12 +427,12 @@ static void write(Tag& t) {
 
 // ---- the crew
 
-// a stroke's top, bottom, sideways step and lean, as Cover has it
+// a stroke's top, bottom, sideways step, lean and width, as Cover has it
 struct Geo {
-  int32_t a, b, x, s;
+  int32_t a, b, x, s, w;
 };
 static Geo stroke(const Coat& c, int32_t j, int32_t k) {
-  int32_t a = c.top + (c.ra[j] >> 4), b = c.bot + (c.rb[j] >> 4), x = 0, s = 0;
+  int32_t a = c.top + (c.ra[j] >> 4), b = c.bot + (c.rb[j] >> 4), x = 0, s = 0, w = c.pw + 1;
   if (!c.big) {
     if (k < 0) {
       a += ((c.ct[j] - 2 - a) * -k) >> 8;
@@ -440,12 +440,14 @@ static Geo stroke(const Coat& c, int32_t j, int32_t k) {
     } else {
       a += (c.ra[j] * k) >> 8;
       b += (c.rb[j] * k) >> 8;
-      x = (c.xs[j] * k) >> 8;
+      const int32_t more = (k * 3) >> 8;  // a wilder hand takes a wider roller
+      w += more;
+      x = ((c.xs[j] * k) >> 8) - (more >> 1);
       s = (c.sl[j] * k) >> 8;
     }
     if (b < a + 3) b = a + 3;
   }
-  return {a, b, x, s};
+  return {a, b, x, s, w};
 }
 
 // one row of one stroke
@@ -454,7 +456,7 @@ static void roll(const Geo& G, int32_t i, const Coat& c, int32_t j, int32_t y, b
   const bool down = c.big || (j & 1) == 0;
   const int32_t len = G.b - G.a, u = (down ? y - G.a : G.b - y) * 256 / (len > 0 ? len : 1);
   const int32_t xl = c.x0 + j * c.pw + G.x + (((y - ((G.a + G.b) >> 1)) * G.s) >> 8);
-  const int32_t xa = xl < 0 ? 0 : xl, xb = xl + c.pw + 1 > W ? W : xl + c.pw + 1;
+  const int32_t xa = xl < 0 ? 0 : xl, xb = xl + G.w > W ? W : xl + G.w;
   const int32_t v = 204 + c.tn[j] - ((u * 20) >> 8);
   for (int32_t x = xa, p = (y << 6) + xa; x < xb; x++, p++) {
     const int32_t o = PID[p];
@@ -1035,6 +1037,22 @@ void draw() {
       PFCanvas::setPixel(x, y, (uint8_t)(rb >> 16), (uint8_t)(g >> 8), (uint8_t)rb);
     }
   }
+  // the cans, held just off the wall: a nozzle, a cap in the paint's own colour and a steel can with a band
+  for (int32_t k = 0; k < NT; k++) {
+    const Tag& t = T[k];
+    if (t.st != 1) continue;
+    const int32_t X = t.kind == 1 && t.part == 0 ? t.cx[t.b] + (sinq(t.i * 60) >> 6) : (t.px >> 8) + 1, Y = (t.py >> 8) + 1;
+    const uint8_t* n = CANS[t.c];
+    dot(X, Y, 0);
+    dot(X + 1, Y, 0);
+    for (int32_t q = 1; q < 9; q++) {
+      for (int32_t x = X - 1; x < X + 3; x++) {
+        if (q > 2 && q != 5) dot(x, Y + q, 0);
+        else if (x >= 0 && x < W && Y + q >= 0 && Y + q < H) PFCanvas::setPixel(x, Y + q, n[0], n[1], n[2]);
+      }
+      dot(X + 3, Y + q, 1);
+    }
+  }
   // the rollers, each on its wire arm and its pole
   for (int32_t k = 0; k < NR; k++) {
     if (R[k].c < 0) continue;
@@ -1049,9 +1067,9 @@ void draw() {
         if (Y < 0 || Y >= H) continue;
         const int32_t f = q < 0 ? 380 : q == 0 ? 300 : 150, ad = q < 0 ? 40 : q == 0 ? 14 : 0;
         const int32_t r = byteOf(((col >> 16) * f >> 8) + ad), g = byteOf((((col >> 8) & 255) * f >> 8) + ad), b = byteOf(((col & 255) * f >> 8) + ad);
-        for (int32_t x = xa < 0 ? 0 : xa; x < xa + c.pw + 1 && x < W; x++) PFCanvas::setPixel(x, Y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+        for (int32_t x = xa < 0 ? 0 : xa; x < xa + G.w && x < W; x++) PFCanvas::setPixel(x, Y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
       }
-      const int32_t cx = xa + (c.pw >> 1), ex = xa + c.pw + 1;
+      const int32_t cx = xa + ((G.w - 1) >> 1), ex = xa + G.w;
       if (!c.big) {
         for (int32_t q = 0; q < 4; q++) dot(ex, y + q, 0);
         for (int32_t x = cx; x < ex; x++) dot(x, y + 4, 0);

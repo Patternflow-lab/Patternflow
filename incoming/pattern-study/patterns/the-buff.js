@@ -371,12 +371,13 @@ function write(s, t) {
 
 // ---- the crew
 
-// a stroke's top, bottom, sideways step and lean, as Cover has it
-const G = { a: 0, b: 0, x: 0, s: 0 };
+// a stroke's top, bottom, sideways step, lean and width, as Cover has it
+const G = { a: 0, b: 0, x: 0, s: 0, w: 0 };
 function stroke(c, j, k1) {
   let a = c.top + (c.ra[j] >> 4), b = c.bot + (c.rb[j] >> 4);
   G.x = 0;
   G.s = 0;
+  G.w = c.pw + 1;
   if (!c.big) {
     if (k1 < 0) {
       a += ((c.ct[j] - 2 - a) * -k1) >> 8;
@@ -384,7 +385,9 @@ function stroke(c, j, k1) {
     } else {
       a += (c.ra[j] * k1) >> 8;
       b += (c.rb[j] * k1) >> 8;
-      G.x = (c.xs[j] * k1) >> 8;
+      const more = (k1 * 3) >> 8; // a wilder hand takes a wider roller
+      G.w += more;
+      G.x = ((c.xs[j] * k1) >> 8) - (more >> 1);
       G.s = (c.sl[j] * k1) >> 8;
     }
     if (b < a + 3) b = a + 3;
@@ -399,7 +402,7 @@ function roll(s, i, c, j, y, bury) {
   const down = c.big || (j & 1) === 0, len = G.b - G.a;
   const u = tdiv((down ? y - G.a : G.b - y) * 256, len > 0 ? len : 1);
   let xa = c.x0 + j * c.pw + G.x + (((y - ((G.a + G.b) >> 1)) * G.s) >> 8);
-  const xl = xa, xb = xa + c.pw + 1 > W ? W : xa + c.pw + 1;
+  const xl = xa, xb = xa + G.w > W ? W : xa + G.w;
   xa = xa < 0 ? 0 : xa;
   const v = 204 + c.tn[j] - ((u * 20) >> 8);
   for (let x = xa, p = (y << 6) + xa; x < xb; x++, p++) {
@@ -960,6 +963,21 @@ export function draw(display, params) {
       display.setPixel(x, y, rb >>> 16, g >>> 8, rb & 255);
     }
   }
+  // the cans, held just off the wall: a nozzle, a cap in the paint's own colour and a steel can with a band
+  for (let k = 0; k < NT; k++) {
+    const t = s.T[k];
+    if (t.st !== 1) continue;
+    const X = t.kind === 1 && t.part === 0 ? t.cx[t.b] + (sin(t.i * 60) >> 6) : (t.px >> 8) + 1, Y = (t.py >> 8) + 1, n = CANS[t.c];
+    dot(display, X, Y, 0);
+    dot(display, X + 1, Y, 0);
+    for (let q = 1; q < 9; q++) {
+      for (let x = X - 1; x < X + 3; x++) {
+        if (q > 2 && q !== 5) dot(display, x, Y + q, 0);
+        else if (x >= 0 && x < W && Y + q >= 0 && Y + q < H) display.setPixel(x, Y + q, n[0], n[1], n[2]);
+      }
+      dot(display, X + 3, Y + q, 1);
+    }
+  }
   // the rollers, each on its wire arm and its pole
   for (let k = 0; k < NR; k++) {
     const r = s.R[k];
@@ -975,10 +993,10 @@ export function draw(display, params) {
         const Y = y + q;
         if (Y < 0 || Y >= H) continue;
         const f = q < 0 ? 380 : q === 0 ? 300 : 150, ad = q < 0 ? 40 : q === 0 ? 14 : 0;
-        for (let x = xa < 0 ? 0 : xa; x < xa + c.pw + 1 && x < W; x++)
+        for (let x = xa < 0 ? 0 : xa; x < xa + G.w && x < W; x++)
           display.setPixel(x, Y, byte((((col >>> 16) * f) >> 8) + ad), byte(((((col >> 8) & 255) * f) >> 8) + ad), byte((((col & 255) * f) >> 8) + ad));
       }
-      const cx = xa + (c.pw >> 1), ex = xa + c.pw + 1;
+      const cx = xa + ((G.w - 1) >> 1), ex = xa + G.w;
       if (!c.big) {
         for (let q = 0; q < 4; q++) dot(display, ex, y + q, 0);
         for (let x = cx; x < ex; x++) dot(display, x, y + 4, 0);
