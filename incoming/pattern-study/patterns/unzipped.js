@@ -521,7 +521,7 @@ export function draw(display, params) {
   const SB = s.SB, LO = s.LO, HI = s.HI, OP = s.OP, LF = s.LF;
   SB.fill(255);
   LF.fill(1);
-  const tp = at3(TPA, s.k4), tw0 = at3(TWA, s.k4), te = at3(TEA, s.k4), th = tp >> 1;
+  const tpk = at3(TPA, s.k4), twk = at3(TWA, s.k4), tek = at3(TEA, s.k4);
   for (let k = 0; k < NL; k++) {
     const l = s.L[(s.top + k) % NL], n = l.n, ac = l.ac, acq = ac << 6;
     if (k > 0) {
@@ -529,8 +529,11 @@ export function draw(display, params) {
       LF.fill(0);
       for (let p = 0; p < N; p++) if (SB[p]) LF[l.ax ? p & 63 : p >> 6] = 1;
     }
-    if (l.on) for (let j = 0; j < n; j++) slider(s, l, j, tw0, display);
     const st = l.ax ? W : 1, ga = l.ax ? 9 : 14, half = tdiv(ac << 5, n), rm = l.met * 256;
+    // teeth and tape stay small enough to leave some vinyl between one zip and the next
+    const tw0 = Math.min(twk, (half * 56) >> 7), te = Math.min(tek, (half * 28) >> 7);
+    const tp = tw0 < twk ? tdiv(tpk * tw0, twk) : tpk, th = tp >> 1;
+    if (l.on) for (let j = 0; j < n; j++) slider(s, l, j, tw0, display);
     for (let i = 0; i < l.al; i++) {
       if (!LF[i]) continue;
       const tw = (tw0 * l.SC[i]) >> 6;

@@ -637,10 +637,14 @@ void draw() {
   memset(SB, 255, (size_t)N);
   uint8_t LF[HM];
   memset(LF, 1, sizeof LF);
-  const int32_t tp = at3(TPA, k4), tw0 = at3(TWA, k4), te = at3(TEA, k4);
+  const int32_t tpk = at3(TPA, k4), twk = at3(TWA, k4), tek = at3(TEA, k4);
   for (int32_t k = 0; k < NL; k++) {
     const Skin& l = L[(top + k) % NL];
     if (k > 0) remaining(LF, l.ax != 0);
+    // teeth and tape stay small enough to leave some vinyl between one zip and the next
+    const int32_t half = (l.ac << 5) / l.n, twm = (half * 56) >> 7, tem = (half * 28) >> 7;
+    const int32_t tw0 = twk < twm ? twk : twm, te = tek < tem ? tek : tem;
+    const int32_t tp = tw0 < twk ? tpk * tw0 / twk : tpk;
     if (l.on)
       for (int32_t j = 0; j < l.n; j++) slider(l, j, tw0);
     if (l.ax) pile<true>(l, LF, tp, tw0, te);
