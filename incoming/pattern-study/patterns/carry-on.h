@@ -43,6 +43,8 @@ static const int32_t NPK[5] = {1, 2, 4, 7, 11};  // things in a bag at Packing 0
 // the knobs' anchors at -1, 0 and 1
 static const int32_t KOA[3] = {760, 256, 14};   // how much light stuff stops, Q8
 static const int32_t KMA[3] = {700, 256, 236};  // how much dense stuff stops
+// the exposure at Packing 0..4: the fuller the bags, the shorter
+static const int32_t EXP[5] = {256, 256, 256, 196, 144};
 
 // the parts
 constexpr int32_t BALL = 0;  // a ball, or a rod with round ends from (x1,y1) to (x2,y2)
@@ -253,8 +255,8 @@ static void tables() {
   static const int16_t RG[15] = {0, 0, 0, 0, 46, 40, 10, 144, 78, 84, 226, 124, 206, 255, 204};
   static const int16_t RB[15] = {0, 0, 0, 20, 12, 92, 28, 78, 232, 84, 186, 255, 226, 246, 255};
   for (int32_t k = 0; k < 16; k++) {
-    // from light to middling between 3 and 6 of 15, from middling to dense between 8 and 11
-    const int32_t u = k <= 3 ? 0 : k >= 6 ? 256 : (k - 3) * 256 / 3, v = k <= 8 ? 0 : k >= 11 ? 256 : (k - 8) * 256 / 3;
+    // from light to middling between 4 and 7 of 15, from middling to dense between 7 and 10
+    const int32_t u = k <= 4 ? 0 : k >= 7 ? 256 : (k - 4) * 256 / 3, v = k <= 7 ? 0 : k >= 10 ? 256 : (k - 7) * 256 / 3;
     for (int32_t t = 0; t < 128; t++) {
       const int32_t i = t >> 5, f = t & 31;
       int32_t rgb = 0;
@@ -638,7 +640,9 @@ void draw() {
   // how much of each depth is drawn, and the brighter the fewer there are
   int32_t v = k3 + ds;
   v = v < -256 ? -256 : v > 256 ? 256 : v;
-  const int32_t q = iabs(v), up = 256 + (q >> 1);
+  const int32_t kn = k2 > 1023 ? 3 : k2 >> 8;
+  const int32_t ex = EXP[kn] + (((EXP[kn + 1] - EXP[kn]) * (k2 - kn * 256)) >> 8);
+  const int32_t q = iabs(v), up = ((256 + (q >> 1)) * ex) >> 8;
   const int32_t ko = (at3(KOA, e) * up) >> 8, km = (at3(KMA, e) * up) >> 8;
   const int32_t far = 256 - ((q * 236) >> 8), mid = 256 - ((q * 200) >> 8);
   const int32_t WZ[3] = {v > 0 ? far : 256, mid, v < 0 ? far : 256};

@@ -41,6 +41,7 @@ const NBAG = 6;
 // the knobs' anchors at -1, 0 and 1
 const KOA = [760, 256, 14]; // how much light stuff stops, Q8
 const KMA = [700, 256, 236]; // how much dense stuff stops
+const EXP = [256, 256, 256, 196, 144]; // the exposure at Packing 0..4: the fuller the bags, the shorter
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -99,8 +100,8 @@ const CT = new Int32Array(16 * 128);
   const G = [0, 0, 0, 0, 46, 40, 10, 144, 78, 84, 226, 124, 206, 255, 204];
   const B = [0, 0, 0, 20, 12, 92, 28, 78, 232, 84, 186, 255, 226, 246, 255];
   for (let k = 0; k < 16; k++) {
-    // from light to middling between 3 and 6 of 15, from middling to dense between 8 and 11
-    const u = k <= 3 ? 0 : k >= 6 ? 256 : ((k - 3) * 256) / 3 | 0, v = k <= 8 ? 0 : k >= 11 ? 256 : ((k - 8) * 256) / 3 | 0;
+    // from light to middling between 4 and 7 of 15, from middling to dense between 7 and 10
+    const u = k <= 4 ? 0 : k >= 7 ? 256 : tdiv((k - 4) * 256, 3), v = k <= 7 ? 0 : k >= 10 ? 256 : tdiv((k - 7) * 256, 3);
     for (let t = 0; t < 128; t++) {
       const i = t >> 5, f = t & 31;
       let rgb = 0;
@@ -553,7 +554,9 @@ export function draw(display, params) {
   // how much of each depth is drawn, and the brighter the fewer there are
   let v = s.k3 + s.ds;
   v = v < -256 ? -256 : v > 256 ? 256 : v;
-  const q = iabs(v), up = 256 + (q >> 1);
+  const kn = s.k2 > 1023 ? 3 : s.k2 >> 8;
+  const ex = EXP[kn] + (((EXP[kn + 1] - EXP[kn]) * (s.k2 - kn * 256)) >> 8);
+  const q = iabs(v), up = ((256 + (q >> 1)) * ex) >> 8;
   const ko = (at3(KOA, e) * up) >> 8, km = (at3(KMA, e) * up) >> 8;
   const far = 256 - ((q * 236) >> 8), mid = 256 - ((q * 200) >> 8);
   const WZ = [v > 0 ? far : 256, mid, v < 0 ? far : 256];
