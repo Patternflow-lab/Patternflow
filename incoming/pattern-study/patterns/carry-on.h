@@ -452,34 +452,42 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     nt = nt >> 2;
   int32_t k = brn(NT);
   const int32_t st = 1 + brn(NT - 1), z0 = brn(3);
+  int32_t spare = NT - nt;
   for (int32_t i = 0; i < nt; i++) {
-    k = (k + st) % NT;
     const int32_t z = (z0 + i * 2) % 3;
-    // long things lie along the bag, the rest any way round
-    int32_t ta = brn(1024);
-    if (HL[k] > 13)
-      ta = ((ta >> 3) - 64 + (hx > hy ? 256 : 0) + (ta & 1) * 512 + 1024) & 1023;
-    else if (k == 3)
-      ta = ((ta >> 4) - 32 + 1024) & 1023;
-    const int32_t tc = iabs(COS(ta)), tn = iabs(SIN[ta]);
-    const int32_t ex = (HW[k] * tc + HL[k] * tn + 128) >> 8, ey = (HL[k] * tc + HW[k] * tn + 128) >> 8;
-    int32_t lx = hx - ex - 1, ly = hy - ey - 1;
-    lx = lx < 0 ? 0 : lx;
-    ly = ly < 0 ? 0 : ly;
-    int32_t bx = 0, by = 0, bs = 1000000;
-    for (int32_t t = 0; t < 10; t++) {
-      const int32_t x = brn(2 * lx + 1) - lx, y = brn(2 * ly + 1) - ly;
-      // how much of the others it would lie on
-      int32_t sc = 0;
-      for (int32_t j = 0; j < i; j++) {
-        const int32_t dx = ex + PW[j] - iabs(x - PX[j]), dy = ey + PT[j] - iabs(y - PY[j]);
-        if (dx > 0 && dy > 0) sc += dx * dy;
+    int32_t ta = 0, ex = 0, ey = 0, bx = 0, by = 0;
+    for (int32_t g = 0; g < 4; g++) {
+      k = (k + st) % NT;
+      // long things lie along the bag, the rest any way round
+      ta = brn(1024);
+      if (HL[k] > 13)
+        ta = ((ta >> 3) - 64 + (hx > hy ? 256 : 0) + (ta & 1) * 512 + 1024) & 1023;
+      else if (k == 3)
+        ta = ((ta >> 4) - 32 + 1024) & 1023;
+      const int32_t tc = iabs(COS(ta)), tn = iabs(SIN[ta]);
+      ex = (HW[k] * tc + HL[k] * tn + 128) >> 8;
+      ey = (HL[k] * tc + HW[k] * tn + 128) >> 8;
+      int32_t lx = hx - ex - 1, ly = hy - ey - 1;
+      lx = lx < 0 ? 0 : lx;
+      ly = ly < 0 ? 0 : ly;
+      int32_t bs = 1000000;
+      for (int32_t t = 0; t < 10; t++) {
+        const int32_t x = brn(2 * lx + 1) - lx, y = brn(2 * ly + 1) - ly;
+        // how much of the others it would lie on
+        int32_t sc = 0;
+        for (int32_t j = 0; j < i; j++) {
+          const int32_t dx = ex + PW[j] - iabs(x - PX[j]), dy = ey + PT[j] - iabs(y - PY[j]);
+          if (dx > 0 && dy > 0) sc += dx * dy;
+        }
+        if (sc < bs) {
+          bs = sc;
+          bx = x;
+          by = y;
+        }
       }
-      if (sc < bs) {
-        bs = sc;
-        bx = x;
-        by = y;
-      }
+      // when a quarter of it would lie on others, the next thing is tried instead
+      if (bs <= ex * ey || spare <= 0) break;
+      spare--;
     }
     PX[i] = bx;
     PY[i] = by;

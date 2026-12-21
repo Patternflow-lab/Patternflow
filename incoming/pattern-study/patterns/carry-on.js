@@ -366,32 +366,40 @@ function pack(s, b, p0, p1) {
   else if (kd === 4) nt = nt >> 2;
   let k = brn(s, NT);
   const st = 1 + brn(s, NT - 1), z0 = brn(s, 3);
+  let spare = NT - nt;
   for (let i = 0; i < nt; i++) {
-    k = (k + st) % NT;
     const z = (z0 + i * 2) % 3;
-    // long things lie along the bag, the rest any way round
-    let ta = brn(s, 1024);
-    if (HL[k] > 13) ta = ((ta >> 3) - 64 + (hx > hy ? 256 : 0) + (ta & 1) * 512 + 1024) & 1023;
-    else if (k === 3) ta = ((ta >> 4) - 32 + 1024) & 1023;
-    const tc = iabs(COS(ta)), tn = iabs(SIN[ta]);
-    const ex = (HW[k] * tc + HL[k] * tn + 128) >> 8, ey = (HL[k] * tc + HW[k] * tn + 128) >> 8;
-    let lx = hx - ex - 1, ly = hy - ey - 1;
-    lx = lx < 0 ? 0 : lx;
-    ly = ly < 0 ? 0 : ly;
-    let bx = 0, by = 0, bs = 1000000;
-    for (let t = 0; t < 10; t++) {
-      const x = brn(s, 2 * lx + 1) - lx, y = brn(s, 2 * ly + 1) - ly;
-      // how much of the others it would lie on
-      let sc = 0;
-      for (let j = 0; j < i; j++) {
-        const dx = ex + PW[j] - iabs(x - PX[j]), dy = ey + PT[j] - iabs(y - PY[j]);
-        if (dx > 0 && dy > 0) sc += dx * dy;
+    let ta = 0, ex = 0, ey = 0, bx = 0, by = 0;
+    for (let g = 0; g < 4; g++) {
+      k = (k + st) % NT;
+      // long things lie along the bag, the rest any way round
+      ta = brn(s, 1024);
+      if (HL[k] > 13) ta = ((ta >> 3) - 64 + (hx > hy ? 256 : 0) + (ta & 1) * 512 + 1024) & 1023;
+      else if (k === 3) ta = ((ta >> 4) - 32 + 1024) & 1023;
+      const tc = iabs(COS(ta)), tn = iabs(SIN[ta]);
+      ex = (HW[k] * tc + HL[k] * tn + 128) >> 8;
+      ey = (HL[k] * tc + HW[k] * tn + 128) >> 8;
+      let lx = hx - ex - 1, ly = hy - ey - 1;
+      lx = lx < 0 ? 0 : lx;
+      ly = ly < 0 ? 0 : ly;
+      let bs = 1000000;
+      for (let t = 0; t < 10; t++) {
+        const x = brn(s, 2 * lx + 1) - lx, y = brn(s, 2 * ly + 1) - ly;
+        // how much of the others it would lie on
+        let sc = 0;
+        for (let j = 0; j < i; j++) {
+          const dx = ex + PW[j] - iabs(x - PX[j]), dy = ey + PT[j] - iabs(y - PY[j]);
+          if (dx > 0 && dy > 0) sc += dx * dy;
+        }
+        if (sc < bs) {
+          bs = sc;
+          bx = x;
+          by = y;
+        }
       }
-      if (sc < bs) {
-        bs = sc;
-        bx = x;
-        by = y;
-      }
+      // when a quarter of it would lie on others, the next thing is tried instead
+      if (bs <= ex * ey || spare <= 0) break;
+      spare--;
     }
     PX[i] = bx;
     PY[i] = by;
