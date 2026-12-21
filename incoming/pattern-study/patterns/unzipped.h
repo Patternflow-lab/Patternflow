@@ -52,9 +52,9 @@ static const int32_t THA[3] = {262, 104, 58};   // how far a skin's slowest slid
 static const int32_t SLA[3] = {0, 115, 190};    // the most a zip slants, of 256
 static const int32_t AMA[3] = {0, 300, 860};    // how far it swings to each side, LEDs Q6
 static const int32_t WFA[3] = {11, 12, 17};     // how often it swings, 1024ths of a turn a LED
-static const int32_t TPA[3] = {180, 270, 520};  // from one tooth to the next on the same side, LEDs Q6
-static const int32_t TWA[3] = {96, 166, 300};   // how far a tooth reaches from the middle, LEDs Q6
-constexpr int32_t TAPE = 146;                   // how wide the tape beside the teeth is, LEDs Q6
+static const int32_t TPA[3] = {128, 270, 800};  // from one tooth to the next on the same side, LEDs Q6
+static const int32_t TWA[3] = {58, 166, 430};   // how far a tooth reaches from the middle, LEDs Q6
+static const int32_t TEA[3] = {84, 146, 250};    // how wide the tape beside the teeth is, LEDs Q6
 
 // the vinyl: each colour in shade, in plain light and in full light, and which metals go with it
 constexpr int32_t NC = 10;
@@ -423,11 +423,13 @@ static void slider(const Skin& l, int32_t j, int32_t tw) {
   const int32_t a = l.C[j][i] - (l.bt[j] > 0 && l.rel[j] == 0 ? gapAt(l, j, l.d[j] > 0 ? (i < l.al - 1 ? i + 1 : i) : i > 0 ? i - 1 : 0) : 0);
   const int32_t cx = l.ax ? p : a, cy = l.ax ? a : p;
   const int32_t an = l.A[j] >> 8, ca = SIN[(an + 256) & 1023], sa = SIN[an];
-  const int32_t hw = tw + 96, sz = 192 + (tw >> 2);
+  // the body and the tab grow with the teeth; the tab is measured in LEDs Q6 of a middling one
+  const int32_t hw = tw + 80, sz = 110 + tw * 17 / 20, zs = 160 + tw * 96 / 166, zi = 65536 / zs;
   const int32_t* m = RM + l.met * 256;
   // the box round the body and the tab
   const int32_t bx = l.ax ? sz + 60 : hw + (sz >> 3) + 68, by = l.ax ? hw + (sz >> 3) + 68 : sz + 60;
-  const int32_t ex = (ca * 960) >> 8, ey = (sa * 960) >> 8, tx = (iabs(sa) * 166) >> 8, ty = (iabs(ca) * 166) >> 8;
+  const int32_t tl = (960 * zs) >> 8, tq = (166 * zs) >> 8;
+  const int32_t ex = (ca * tl) >> 8, ey = (sa * tl) >> 8, tx = (iabs(sa) * tq) >> 8, ty = (iabs(ca) * tq) >> 8;
   int32_t x0 = (cx - imax(bx, tx - (ex < 0 ? ex : 0))) >> 6, x1 = (cx + imax(bx, tx + (ex > 0 ? ex : 0))) >> 6;
   int32_t y0 = (cy - imax(by, ty - (ey < 0 ? ey : 0))) >> 6, y1 = (cy + imax(by, ty + (ey > 0 ? ey : 0))) >> 6;
   x0 = x0 < 0 ? 0 : x0;
@@ -439,7 +441,7 @@ static void slider(const Skin& l, int32_t j, int32_t tw) {
       const int32_t q = y * W + x, lt = SB[q];
       if (lt == 0) continue;
       const int32_t rx = (x << 6) + 32 - cx, ry = (y << 6) + 32 - cy;
-      const int32_t ta = (rx * ca + ry * sa) >> 8, tp = iabs((ry * ca - rx * sa) >> 8);
+      const int32_t ta = (((rx * ca + ry * sa) >> 8) * zi) >> 8, tp = (iabs((ry * ca - rx * sa) >> 8) * zi) >> 8;
       int32_t v = -1;
       if (ta > 90 && ta < 900 && tp < 108) v = ta > 660 && ta < 800 && tp < 44 ? 24 : 214 - ((rx + ry) >> 5) - (tp >> 1);
       else {
@@ -461,6 +463,17 @@ template <bool AX>
 static void vinyl(const int32_t* rv, int32_t i, int32_t q0, int32_t q1, int32_t fp, int32_t df, int32_t gq, int32_t am) {
   constexpr int32_t st = AX ? W : 1, ga = AX ? 9 : 14;
   uint8_t* p = SB + (AX ? q0 * W + i : i * W + q0);
+  if (am == 0) {
+    // flat vinyl, beside a zip still shut, has no pleats to work out
+    for (int32_t q = q0; q < q1; q++, p += st, gq += ga) {
+      const int32_t lt = *p;
+      if (lt == 0) continue;
+      const int32_t v = 146 + GL[gq & 1023];
+      *p = 0;
+      put(AX ? i : q, AX ? q : i, rv[((v > 255 ? 255 : v) * lt) >> 8]);
+    }
+    return;
+  }
   for (int32_t q = q0; q < q1; q++, p += st, fp += df, gq += ga) {
     const int32_t lt = *p;
     if (lt == 0) continue;
@@ -489,7 +502,7 @@ static void tape(const int32_t* rm, const int32_t* rv, int32_t i, int32_t q0, in
 
 // a skin, on the LEDs the skins above have left
 template <bool AX>
-static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
+static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0, int32_t te) {
   constexpr int32_t st = AX ? W : 1, ga = AX ? 9 : 14, al = AX ? W : H, ac = AX ? H : W, acq = ac << 6;
   const int32_t n = l.n, half = (ac << 5) / n, th = tp >> 1;
   const int32_t *rv = l.RV, *rm = RM + l.met * 256;
@@ -524,14 +537,14 @@ static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
         int32_t im = two ? (A + B + 63) >> 7 : j > 0 ? i1 : i0;
         im = im < i0 ? i0 : im > i1 ? i1 : im;
         if (im > i0) {
-          const int32_t lim = ol == 0 ? tw + TAPE : TAPE;
+          const int32_t lim = ol == 0 ? tw + te : te;
           int32_t qe = (A + lim + 31) >> 6;
           qe = qe < i0 ? i0 : qe > im ? im : qe;
           tape<AX>(rm, rv, i, i0, qe, (i0 << 6) + 32 - A, 64, ol == 0, !left, tw, tv);
           vinyl<AX>(rv, i, qe, im, 163 + ((((qe << 6) + 32 - A) * fq) >> 6), fq, gp0 + qe * ga, am);
         }
         if (i1 > im) {
-          const int32_t lim = orr == 0 ? tw + TAPE : TAPE;
+          const int32_t lim = orr == 0 ? tw + te : te;
           int32_t qs = ((B - lim - 32) >> 6) + 1;
           qs = qs < im ? im : qs > i1 ? i1 : qs;
           vinyl<AX>(rv, i, im, qs, 163 + (((B - (im << 6) - 32) * fq) >> 6), -fq, gp0 + im * ga, am);
@@ -601,14 +614,14 @@ void draw() {
   memset(SB, 255, (size_t)N);
   uint8_t LF[HM];
   memset(LF, 1, sizeof LF);
-  const int32_t tp = at3(TPA, k4), tw0 = at3(TWA, k4);
+  const int32_t tp = at3(TPA, k4), tw0 = at3(TWA, k4), te = at3(TEA, k4);
   for (int32_t k = 0; k < NL; k++) {
     const Skin& l = L[(top + k) % NL];
     if (k > 0) remaining(LF, l.ax != 0);
     if (l.on)
       for (int32_t j = 0; j < l.n; j++) slider(l, j, tw0);
-    if (l.ax) pile<true>(l, LF, tp, tw0);
-    else pile<false>(l, LF, tp, tw0);
+    if (l.ax) pile<true>(l, LF, tp, tw0, te);
+    else pile<false>(l, LF, tp, tw0, te);
     if (!l.on) break;
   }
   PFCanvas::present();

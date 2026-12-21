@@ -43,9 +43,9 @@ const THA = [262, 104, 58]; // how far a skin's slowest slider has gone when the
 const SLA = [0, 115, 190]; // the most a zip slants, of 256
 const AMA = [0, 300, 860]; // how far it swings to each side, LEDs Q6
 const WFA = [11, 12, 17]; // how often it swings, 1024ths of a turn a LED
-const TPA = [180, 270, 520]; // from one tooth to the next on the same side, LEDs Q6
-const TWA = [96, 166, 300]; // how far a tooth reaches from the middle, LEDs Q6
-const TAPE = 146; // how wide the tape beside the teeth is, LEDs Q6
+const TPA = [128, 270, 800]; // from one tooth to the next on the same side, LEDs Q6
+const TWA = [58, 166, 430]; // how far a tooth reaches from the middle, LEDs Q6
+const TEA = [84, 146, 250]; // how wide the tape beside the teeth is, LEDs Q6
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -427,11 +427,13 @@ function slider(s, l, j, tw, display) {
   const a = l.C[j * HM + i] - (l.bt[j] > 0 && l.rel[j] === 0 ? gapAt(s, l, j, l.d[j] > 0 ? (i < l.al - 1 ? i + 1 : i) : i > 0 ? i - 1 : 0) : 0);
   const cx = l.ax ? p : a, cy = l.ax ? a : p;
   const an = l.A[j] >> 8, ca = SIN[(an + 256) & 1023], sa = SIN[an];
-  const hw = tw + 96, m = l.met * 256, SB = s.SB;
-  const sz = 192 + (tw >> 2);
+  // the body and the tab grow with the teeth; the tab is measured in LEDs Q6 of a middling one
+  const hw = tw + 80, sz = 110 + tdiv(tw * 17, 20), zs = 160 + tdiv(tw * 96, 166), zi = tdiv(65536, zs);
+  const m = l.met * 256, SB = s.SB;
   // the box round the body and the tab
   const bx = l.ax ? sz + 60 : hw + (sz >> 3) + 68, by = l.ax ? hw + (sz >> 3) + 68 : sz + 60;
-  const ex = (ca * 960) >> 8, ey = (sa * 960) >> 8, tx = (iabs(sa) * 166) >> 8, ty = (iabs(ca) * 166) >> 8;
+  const tl = (960 * zs) >> 8, tq = (166 * zs) >> 8;
+  const ex = (ca * tl) >> 8, ey = (sa * tl) >> 8, tx = (iabs(sa) * tq) >> 8, ty = (iabs(ca) * tq) >> 8;
   let x0 = (cx - Math.max(bx, tx - (ex < 0 ? ex : 0))) >> 6, x1 = (cx + Math.max(bx, tx + (ex > 0 ? ex : 0))) >> 6;
   let y0 = (cy - Math.max(by, ty - (ey < 0 ? ey : 0))) >> 6, y1 = (cy + Math.max(by, ty + (ey > 0 ? ey : 0))) >> 6;
   x0 = x0 < 0 ? 0 : x0;
@@ -443,7 +445,7 @@ function slider(s, l, j, tw, display) {
       const q = y * W + x, lt = SB[q];
       if (lt === 0) continue;
       const rx = (x << 6) + 32 - cx, ry = (y << 6) + 32 - cy;
-      const ta = (rx * ca + ry * sa) >> 8, tp = iabs((ry * ca - rx * sa) >> 8);
+      const ta = (((rx * ca + ry * sa) >> 8) * zi) >> 8, tp = (iabs((ry * ca - rx * sa) >> 8) * zi) >> 8;
       let v = -1;
       if (ta > 90 && ta < 900 && tp < 108) v = ta > 660 && ta < 800 && tp < 44 ? 24 : 214 - ((rx + ry) >> 5) - (tp >> 1);
       else {
@@ -496,7 +498,7 @@ export function draw(display, params) {
   const SB = s.SB, LO = s.LO, HI = s.HI, OP = s.OP, LF = s.LF;
   SB.fill(255);
   LF.fill(1);
-  const tp = at3(TPA, s.k4), tw0 = at3(TWA, s.k4), th = tp >> 1;
+  const tp = at3(TPA, s.k4), tw0 = at3(TWA, s.k4), te = at3(TEA, s.k4), th = tp >> 1;
   for (let k = 0; k < NL; k++) {
     const l = s.L[(s.top + k) % NL], n = l.n, ac = l.ac, acq = ac << 6;
     if (k > 0) {
@@ -534,14 +536,14 @@ export function draw(display, params) {
           let im = two ? (A + B + 63) >> 7 : j > 0 ? i1 : i0;
           im = im < i0 ? i0 : im > i1 ? i1 : im;
           if (im > i0) {
-            const lim = ol === 0 ? tw + TAPE : TAPE;
+            const lim = ol === 0 ? tw + te : te;
             let qe = (A + lim + 31) >> 6;
             qe = qe < i0 ? i0 : qe > im ? im : qe;
             tape(s, l, i, i0, qe, (i0 << 6) + 32 - A, 64, ol === 0, !left, tw, tv, display);
             vinyl(s, l, i, qe, im, 163 + ((((qe << 6) + 32 - A) * fq) >> 6), fq, gp0 + qe * ga, am, display);
           }
           if (i1 > im) {
-            const lim = or === 0 ? tw + TAPE : TAPE;
+            const lim = or === 0 ? tw + te : te;
             let qs = ((B - lim - 32) >> 6) + 1;
             qs = qs < im ? im : qs > i1 ? i1 : qs;
             vinyl(s, l, i, im, qs, 163 + (((B - (im << 6) - 32) * fq) >> 6), -fq, gp0 + im * ga, am, display);
