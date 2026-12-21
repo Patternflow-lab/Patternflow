@@ -8,6 +8,10 @@
  * running tiles share a few milliseconds a frame, so a screen full of heavy
  * patterns plays slower instead of locking the page.
  *
+ * index.html carries the list of patterns and no pattern's code. The code is
+ * in chunks/ (chunks.ts), and a chunk is fetched when a tile on screen or the
+ * open card first needs a pattern from it.
+ *
  * A tile opens a card with the knobs, the buttons and the code, and for a
  * pattern from round 331 on its device twin, the .h, to copy or to save. The map,
  * folded at the bottom, places every pattern by two of the measures study.ts
@@ -17,46 +21,78 @@
  * A star marks a pattern as picked. The picks stay in this browser, and the
  * toolbar copies them as a list to paste where the next round will read it.
  */
-import { LabEngine, type EngineFrame } from "../../../web/src/lib/lab/engine";
+import { LabEngine } from "../../../web/src/lib/lab/engine";
 import type { CodeLayer } from "../../../web/src/lib/lab/types";
 import { stripRampAnnotation } from "../../../web/src/lib/pattern/ramp";
 
 import { AXES, GRID, scale } from "./map";
 
+type EngineFrame = ReturnType<LabEngine["render"]>;
 type Knob = { name: string; min: number; max: number };
+type Matrix = { width: number; height: number };
+/** What the shell knows of a pattern. */
 type Entry = {
   slug: string;
   title: string;
   family: string;
   round: number;
-  note: string;
   why: string;
-  block: number;
-  ramped: boolean;
-  /** patterns/<slug>.h is in the page's twins block. */
-  twin: boolean;
-  layer: Omit<CodeLayer, "code">;
-  matrix: { width: number; height: number };
-  knobs: Knob[];
-  start: number[];
+  /** The chunk with its code. */
+  code: string;
+  /** The chunk with patterns/<slug>.h, for a pattern that has one. */
+  twin: string | null;
+  matrix: Matrix;
   measures: Record<string, number>;
   knobResponse: number[];
 };
-type Group = { key: string; label: string; why: string; open: boolean; patterns: string[] };
+/** What its code chunk adds. */
+type Card = {
+  note: string;
+  knobs: Knob[];
+  start: number[];
+  /** Where the layer the Lab builds from the code differs from the shell's. */
+  layer: Partial<CodeLayer>;
+  ramped?: boolean;
+  code: string;
+};
+type Group = { key: string; label: string; why: string; open: boolean; patterns: string[]; notes: Record<string, string> };
+/** A pattern's line in the shell, as page.ts writes it. */
+type Row = [slug: string, title: string, family: string, round: number, code: number, twin: number, measures: number[], knobResponse: number[], matrix?: Matrix];
 type Data = {
-  patterns: Entry[];
+  axes: string[];
+  layer: Omit<CodeLayer, "id" | "name" | "code">;
+  matrix: Matrix;
+  /** Chunk name → the hash that chunk should carry. */
+  chunks: Record<string, string>;
   families: Record<string, { label: string; color: string }>;
-  shelf: { date: string; about: string; groups: Group[] };
+  about: string;
+  groups: Group[];
+  patterns: Row[];
 };
 
 const data = JSON.parse(document.getElementById("study-data")!.textContent!) as Data;
-const bySlug = new Map(data.patterns.map((p) => [p.slug, p]));
 const groupOf = new Map<string, Group>();
-for (const group of data.shelf.groups) for (const slug of group.patterns) groupOf.set(slug, group);
+for (const group of data.groups) for (const slug of group.patterns) groupOf.set(slug, group);
+const chunkName = (kind: string, n: number) => `${kind}-${String(n).padStart(3, "0")}`;
+const patterns = data.patterns.map(
+  ([slug, title, family, round, code, twin, measures, knobResponse, matrix]): Entry => ({
+    slug,
+    title,
+    family,
+    round,
+    why: groupOf.get(slug)?.notes[slug] ?? "",
+    code: chunkName("code", code),
+    twin: twin ? chunkName("twin", twin) : null,
+    matrix: matrix ?? data.matrix,
+    measures: Object.fromEntries(data.axes.map((key, i) => [key, measures[i]])),
+    knobResponse,
+  }),
+);
+const bySlug = new Map(patterns.map((p) => [p.slug, p]));
 
 // The newest round stands out on the map, its chip and its tiles. With one
 // round there is nothing newer to tell apart.
-const rounds = [...new Set(data.patterns.map((p) => p.round))].sort((a, b) => a - b);
+const rounds = [...new Set(patterns.map((p) => p.round))].sort((a, b) => a - b);
 const newest = rounds[rounds.length - 1] ?? 0;
 const roundClass = (round: number) => `r${round}${rounds.length > 1 && round === newest ? " new" : ""}`;
 
@@ -77,19 +113,77 @@ const remember = (key: string, value?: string) => {
   return null;
 };
 
-// ── Code ────────────────────────────────────────────────────────────────────
-// Each pattern's code sits in one of the JSON blocks page.ts writes. The first
-// block is read before this script runs; the others may still be arriving.
-const blocks = new Map<number, Record<string, string>>();
-const loaded = () => document.readyState !== "loading";
+// ── Chunks ──────────────────────────────────────────────────────────────────
+// A chunk is a script that calls studyChunk with its patterns, because a page
+// opened from disk may add a <script src> and may not fetch(). The loop below
+// asks for a chunk on every frame it is missing one, so nothing queues: a
+// tile that has scrolled away by the time a download ends asks for nothing.
+type Rows = Record<string, Card | { h: string }>;
+const cards = new Map<string, Card>();
+const twins = new Map<string, string>();
+/** Downloads at once for the tiles. The open card does not wait for a lane. */
+const LANES = 3;
+const FIRST_WAIT_MS = 2000;
+const LONGEST_WAIT_MS = 60000;
 
-function codeOf(entry: Entry): string | null {
-  if (!blocks.has(entry.block)) {
-    const node = document.getElementById(`code-${entry.block}`);
-    if (!node || (entry.block > 0 && !loaded())) return null;
-    blocks.set(entry.block, JSON.parse(node.textContent!) as Record<string, string>);
+type Fetch = {
+  loading: boolean;
+  tries: number;
+  /** When to ask again: at once, after a failure's wait, or never once it is here. */
+  again: number;
+  /** The next request goes past the browser's cache. */
+  renew: boolean;
+};
+const fetches = new Map<string, Fetch>();
+let handed: { name: string; hash: string; rows: Rows } | null = null;
+(window as unknown as { studyChunk: unknown }).studyChunk = (name: string, hash: string, rows: Rows) => {
+  handed = { name, hash, rows };
+};
+
+function keep(rows: Rows) {
+  for (const [slug, row] of Object.entries(rows)) {
+    if ("h" in row) twins.set(slug, row.h);
+    else {
+      cards.set(slug, row);
+      const tile = tiles.get(slug);
+      if (!tile) continue;
+      tile.root.title = row.note;
+      tile.runner.layer = null;
+    }
   }
-  return blocks.get(entry.block)![entry.slug] ?? null;
+}
+
+/** Starts fetching a chunk unless it is here, on its way, or failed a moment ago. */
+function want(name: string, now: boolean) {
+  const f = fetches.get(name) ?? { loading: false, tries: 0, again: 0, renew: false };
+  fetches.set(name, f);
+  if (f.loading || performance.now() < f.again) return;
+  if (!now && [...fetches.values()].filter((other) => other.loading).length >= LANES) return;
+  f.loading = true;
+  const hash = data.chunks[name];
+  const script = el("script");
+  script.src = `chunks/${name}.js${f.renew ? `?v=${hash}` : ""}`;
+  const done = () => {
+    script.remove();
+    f.loading = false;
+    const got = handed?.name === name ? handed : null;
+    handed = null;
+    if (got) keep(got.rows);
+    if (got && (got.hash === hash || f.renew)) f.again = Infinity;
+    else if (got) {
+      // Another build's copy, most likely the browser's from an earlier
+      // visit. Its patterns do until the right ones are here.
+      f.renew = true;
+      want(name, true);
+    } else {
+      f.renew = false;
+      f.again = performance.now() + Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** f.tries++);
+    }
+    opened?.arrived();
+  };
+  script.addEventListener("load", done);
+  script.addEventListener("error", done);
+  document.head.append(script);
 }
 
 /** The sentence after the knob's name on each "// Knob N:" line: "Hue. Turns the pair..." → "Turns the pair...". */
@@ -100,25 +194,10 @@ function knobNotes(code: string): string[] {
   });
 }
 
-// The device twins, patterns/<slug>.h, sit in one block after the script. A
-// card reads it the first time a .h button is pressed, once the page is in.
-let twins: Record<string, string> | null = null;
-
-function twinOf(entry: Entry): string | null {
-  if (!entry.twin) return null;
-  if (!twins) {
-    const node = document.getElementById("twins");
-    if (!node || !loaded()) return null;
-    twins = JSON.parse(node.textContent!) as Record<string, string>;
-  }
-  return twins[entry.slug] ?? null;
-}
-
-function layerOf(entry: Entry): CodeLayer | null {
-  const code = codeOf(entry);
-  if (code === null) return null;
+function layerOf(entry: Entry, card: Card): CodeLayer {
   // The Lab runs the code without its @ramp line, as page.ts checked.
-  return { ...entry.layer, code: entry.ramped ? stripRampAnnotation(code) : code } as CodeLayer;
+  const code = card.ramped ? stripRampAnnotation(card.code) : card.code;
+  return { ...data.layer, id: `layer-${entry.slug}`, name: entry.slug, ...card.layer, code } as CodeLayer;
 }
 
 // ── Running ─────────────────────────────────────────────────────────────────
@@ -132,6 +211,7 @@ type Runner = {
   entry: Entry;
   engine: LabEngine | null;
   layer: CodeLayer | null;
+  /** Empty until the pattern's chunk is here. */
   knobs: number[];
   time: number;
   owed: number;
@@ -144,15 +224,22 @@ let running = true;
 let cursor = 0;
 /** The open card's runner. */
 let focus: Runner | null = null;
+/** The open card, as the loop and the loader see it. */
+let opened: { fetch: () => void; arrived: () => void } | null = null;
 
 function runner(entry: Entry, show: Runner["show"], error: Runner["error"]): Runner {
-  return { entry, engine: null, layer: null, knobs: [...entry.start], time: 0, owed: STEP, show, error };
+  return { entry, engine: null, layer: null, knobs: [...(cards.get(entry.slug)?.start ?? [])], time: 0, owed: STEP, show, error };
 }
 
 /** One step of one runner. False when its code has not arrived yet. */
 function step(r: Runner): boolean {
-  if (!r.layer) r.layer = layerOf(r.entry);
-  if (!r.layer) return false;
+  const card = cards.get(r.entry.slug);
+  if (!card) {
+    want(r.entry.code, r === focus);
+    return false;
+  }
+  if (!r.layer) r.layer = layerOf(r.entry, card);
+  if (!r.knobs.length) r.knobs = [...card.start];
   if (!r.engine) r.engine = new LabEngine();
   r.time += STEP;
   const frame = r.engine.render(
@@ -161,7 +248,7 @@ function step(r: Runner): boolean {
       layers: [r.layer],
       activeLayerId: r.layer.id,
       knobs: r.knobs,
-      ranges: r.entry.knobs.map((k): [number, number] => [k.min, k.max]),
+      ranges: card.knobs.map((k): [number, number] => [k.min, k.max]),
     },
     STEP,
     r.time,
@@ -175,6 +262,8 @@ let last = performance.now();
 function loop(now: number) {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
+  // The open card is filled in even while everything is paused.
+  opened?.fetch();
   if (running) {
     const started = performance.now();
     // An open card covers the tiles, so it runs alone.
@@ -214,6 +303,14 @@ const seen = new IntersectionObserver(
   { rootMargin: "160px" },
 );
 
+/** One panel of pixels to draw through, shared: a tile fills it and hands it to its canvas in the same breath. */
+const panels = new Map<string, ImageData>();
+function panelFor(ctx: CanvasRenderingContext2D, { width, height }: Matrix) {
+  const key = `${width}x${height}`;
+  if (!panels.has(key)) panels.set(key, ctx.createImageData(width, height));
+  return panels.get(key)!;
+}
+
 /** Clear pixels are dark LEDs. */
 function toLeds(frame: EngineFrame, out: ImageData) {
   const src = frame.data;
@@ -232,7 +329,8 @@ function buildTile(entry: Entry): Tile {
   const root = el("article", `tile ${roundClass(entry.round)}`);
   root.dataset.slug = entry.slug;
   root.style.setProperty("--family", family?.color ?? "#ccc");
-  root.title = entry.note;
+  // The rest get theirs when their chunk comes (keep).
+  root.title = cards.get(entry.slug)?.note ?? "";
 
   const open = el("button", "tile-open");
   open.setAttribute("aria-label", `${entry.title} 열기`);
@@ -241,7 +339,7 @@ function buildTile(entry: Entry): Tile {
   canvas.height = entry.matrix.height;
   canvas.style.aspectRatio = `${entry.matrix.width} / ${entry.matrix.height}`;
   const ctx = canvas.getContext("2d")!;
-  const image = ctx.createImageData(entry.matrix.width, entry.matrix.height);
+  const image = panelFor(ctx, entry.matrix);
   const name = el("span", "tile-name", entry.title);
   const round = el("span", "tile-round", `${entry.round}판`);
   open.append(canvas, name, round);
@@ -302,7 +400,7 @@ function paintStar(star: HTMLElement, on: boolean) {
 }
 
 function pickList() {
-  const chosen = data.patterns.filter((p) => picked.has(p.slug));
+  const chosen = patterns.filter((p) => picked.has(p.slug));
   return `패턴 연구에서 고른 것 ${chosen.length}개: ${chosen.map((p) => `${p.title} (${p.slug})`).join(", ")}`;
 }
 
@@ -380,6 +478,7 @@ function openCard(slug: string) {
   const entry = bySlug.get(slug);
   if (!entry) return;
   dropCard();
+  const card = cards.get(slug) ?? null;
   const family = data.families[entry.family];
   const group = groupOf.get(slug);
   const { width, height } = entry.matrix;
@@ -417,17 +516,17 @@ function openCard(slug: string) {
     placed.append(el("strong", "", group.label));
     placed.append(document.createTextNode(` · ${entry.why || group.why}`));
   }
-  const note = el("p", "note", entry.note);
+  // A card opened from the map or a link comes before its chunk. It says so,
+  // and is built again when the chunk is here (opened, below).
+  const note = el("p", "note", card ? card.note : "코드를 싣는 중이에요.");
   const error = el("p", "error");
 
-  // A card opened from the map before the later code blocks have arrived
-  // shows no knob notes; its panel starts once the code is there.
-  const code = codeOf(entry) ?? "";
+  const code = card?.code ?? "";
   const about = knobNotes(code);
   const knobBox = el("div", "knobs");
   const sliders: HTMLInputElement[] = [];
   const readouts: HTMLElement[] = [];
-  entry.knobs.forEach((knob, i) => {
+  card?.knobs.forEach((knob, i) => {
     const row = el("label", "knob");
     const name = el("span", "knob-name", `K${i + 1} ${knob.name}`);
     const slider = el("input");
@@ -435,8 +534,8 @@ function openCard(slug: string) {
     slider.min = String(knob.min);
     slider.max = String(knob.max);
     slider.step = String((knob.max - knob.min) / 480);
-    slider.value = String(entry.start[i]);
-    const readout = el("span", "knob-value", fmt(entry.start[i]));
+    slider.value = String(card.start[i]);
+    const readout = el("span", "knob-value", fmt(card.start[i]));
     row.title = about[i];
     row.append(name, slider, readout, el("span", "knob-about", about[i]));
     knobBox.append(row);
@@ -500,28 +599,28 @@ function openCard(slug: string) {
     const saveH = el("button", "action", ".h 받기");
     copyH.title = `patterns/${slug}.h, 패널에서 도는 C++ 쌍둥이`;
     saveH.title = `${slug}.h 로 내려받기`;
-    // The block comes after the script, so a card opened while the page is
-    // still arriving says so instead of handing over nothing.
+    // The twin's chunk is on its way from the moment the card opens. A press
+    // before it is here says so instead of handing over nothing.
     copyH.addEventListener("click", () => {
-      const h = twinOf(entry);
-      if (h === null) flash(copyH, "아직 싣는 중");
+      const h = twins.get(slug);
+      if (h === undefined) flash(copyH, "아직 싣는 중");
       else void copyText(h, copyH, "복사했어요");
     });
     saveH.addEventListener("click", () => {
-      const h = twinOf(entry);
-      if (h === null) flash(saveH, "아직 싣는 중");
+      const h = twins.get(slug);
+      if (h === undefined) flash(saveH, "아직 싣는 중");
       else saveText(h, `${slug}.h`, saveH);
     });
     take.append(copyH, saveH);
   }
-  reset.addEventListener("click", () => entry.start.forEach((v, i) => setKnob(i, v)));
+  reset.addEventListener("click", () => card?.start.forEach((v, i) => setKnob(i, v)));
   restart.addEventListener("click", () => {
     r.engine = null;
     r.time = 0;
   });
   copy.addEventListener("click", () => {
-    const code = codeOf(entry);
-    if (code !== null) void copyText(code, copy, "복사했어요");
+    if (card) void copyText(card.code, copy, "복사했어요");
+    else flash(copy, "아직 싣는 중");
   });
   look.addEventListener("click", () => {
     ledLook = !ledLook;
@@ -562,12 +661,24 @@ function openCard(slug: string) {
 
   dialog.replaceChildren(root);
   focus = r;
+  opened = {
+    fetch: () => {
+      if (!cards.has(slug)) want(entry.code, true);
+      else if (entry.twin && !twins.has(slug)) want(entry.twin, true);
+    },
+    arrived: () => {
+      if (card) return;
+      if (cards.has(slug)) openCard(slug);
+      else note.textContent = "코드를 아직 못 받았어요. 곧 다시 받아 볼게요.";
+    },
+  };
   if (!dialog.open) dialog.showModal();
   history.replaceState(null, "", `#${slug}`);
 }
 
 function dropCard() {
   focus = null;
+  opened = null;
 }
 
 function closeCard() {
@@ -579,7 +690,7 @@ function closeCard() {
 // ── Groups ──────────────────────────────────────────────────────────────────
 function buildGroups() {
   const box = document.getElementById("groups")!;
-  for (const group of data.shelf.groups) {
+  for (const group of data.groups) {
     const section = el("details", `group g-${group.key}`);
     section.id = `group-${group.key}`;
     const summary = el("summary");
@@ -612,7 +723,7 @@ const hiddenFamilies = new Set<string>();
 const hiddenRounds = new Set<number>();
 const isHidden = (p: Entry) => hiddenFamilies.has(p.family) || hiddenRounds.has(p.round);
 
-const allMeasures = data.patterns.map((p) => p.measures);
+const allMeasures = patterns.map((p) => p.measures);
 const mapSection = document.getElementById("map-section") as HTMLDetailsElement;
 
 type Spot = { x: number; y: number; anchor: "start" | "end" };
@@ -673,7 +784,7 @@ function drawMap() {
     return node;
   };
 
-  const shown = data.patterns.filter((p) => !isHidden(p));
+  const shown = patterns.filter((p) => !isHidden(p));
   const points = shown.map((p) => ({
     p,
     x: m.l + sx(p.measures[axisX] ?? 0) * iw,
@@ -780,7 +891,7 @@ function legend() {
     drawMap();
   };
   for (const round of rounds) {
-    const count = data.patterns.filter((p) => p.round === round).length;
+    const count = patterns.filter((p) => p.round === round).length;
     const chip = el("button", `legend-chip round-chip ${roundClass(round)}`, `${round}판 ${count}`);
     chip.addEventListener("click", () => {
       if (hiddenRounds.has(round)) hiddenRounds.delete(round);
@@ -791,7 +902,7 @@ function legend() {
     box.append(chip);
   }
   for (const [key, family] of Object.entries(data.families)) {
-    const count = data.patterns.filter((p) => p.family === key).length;
+    const count = patterns.filter((p) => p.family === key).length;
     const chip = el("button", "legend-chip", `${family.label} ${count}`);
     chip.style.setProperty("--family", family.color);
     chip.addEventListener("click", () => {
@@ -806,12 +917,12 @@ function legend() {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 function start() {
-  document.getElementById("count")!.textContent = String(data.patterns.length);
+  document.getElementById("count")!.textContent = String(patterns.length);
   document.getElementById("rounds")!.textContent = rounds.length > 1 ? `${rounds[0]}–${newest}판` : `${newest}판`;
   document.getElementById("newest")!.textContent = String(newest);
   const about = document.getElementById("about")!;
-  about.textContent = data.shelf.about;
-  about.hidden = !data.shelf.about;
+  about.textContent = data.about;
+  about.hidden = !data.about;
 
   buildGroups();
 
