@@ -814,6 +814,19 @@ function tick(s) {
   runs(s);
 }
 
+// a good moment to open on: two tags just finished, one of them bubbles, and a can at work
+function fair(s) {
+  let up = 0, wet = 0, fat = 0;
+  for (let k = 0; k < NT; k++) {
+    if (s.T[k].st === 1) up++;
+    if (s.T[k].st === 2 && s.T[k].wait > 120) {
+      wet++;
+      fat += s.T[k].kind;
+    }
+  }
+  return s.k2 < 64 || (s.bigIn > 900 && up > 0 && wet > 1 && fat > 0);
+}
+
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st;
@@ -842,6 +855,7 @@ export function update(dt, input, params) {
     c.age = 240;
     s.wall = i;
     for (let k = 0; k < WARM; k++) tick(s);
+    for (let k = 0; k < 3000 && !fair(s); k++) tick(s);
     s.init = 1;
   }
   // a turn of Cover sends the crew back over the wall from the top, eight rows a frame
@@ -899,6 +913,12 @@ function tins(s) {
   }
 }
 
+// a dot of a tool: 0 steel, 1 its shade, 2 the grip
+const TOOL = [[226, 230, 236], [26, 20, 30], [236, 70, 40]];
+function dot(display, x, y, k) {
+  if (x >= 0 && x < W && y >= 0 && y < H) display.setPixel(x, y, TOOL[k][0], TOOL[k][1], TOOL[k][2]);
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
@@ -926,7 +946,7 @@ export function draw(display, params) {
       display.setPixel(x, y, rb >>> 16, g >>> 8, rb & 255);
     }
   }
-  // the rollers
+  // the rollers, each on its wire arm and its pole
   for (let k = 0; k < NR; k++) {
     const r = s.R[k];
     if (r.c < 0) continue;
@@ -943,6 +963,15 @@ export function draw(display, params) {
         const f = q < 0 ? 380 : q === 0 ? 300 : 150, ad = q < 0 ? 40 : q === 0 ? 14 : 0;
         for (let x = xa < 0 ? 0 : xa; x < xa + c.pw + 1 && x < W; x++)
           display.setPixel(x, Y, byte((((col >>> 16) * f) >> 8) + ad), byte(((((col >> 8) & 255) * f) >> 8) + ad), byte((((col & 255) * f) >> 8) + ad));
+      }
+      const cx = xa + (c.pw >> 1), ex = xa + c.pw + 1;
+      if (!c.big) {
+        for (let q = 0; q < 4; q++) dot(display, ex, y + q, 0);
+        for (let x = cx; x < ex; x++) dot(display, x, y + 4, 0);
+      }
+      for (let q = c.big ? 2 : 5; q < 17; q++) {
+        dot(display, cx, y + q, q < 11 ? 0 : 2);
+        dot(display, cx + 1, y + q, q < 11 ? 1 : 2);
       }
     }
   }

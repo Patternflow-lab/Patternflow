@@ -887,6 +887,19 @@ static void tick() {
   runs();
 }
 
+// a good moment to open on: two tags just finished, one of them bubbles, and a can at work
+static bool fair() {
+  int32_t up = 0, wet = 0, fat = 0;
+  for (int32_t k = 0; k < NT; k++) {
+    if (T[k].st == 1) up++;
+    if (T[k].st == 2 && T[k].wait > 120) {
+      wet++;
+      fat += T[k].kind;
+    }
+  }
+  return k2 < 64 || (bigIn > 900 && up > 0 && wet > 1 && fat > 0);
+}
+
 void setup() { tables(); }
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
@@ -925,6 +938,7 @@ void update(float dt, const InputFrame& input) {
     c.age = 240;
     wall = i;
     for (int32_t k = 0; k < WARM; k++) tick();
+    for (int32_t k = 0; k < 3000 && !fair(); k++) tick();
     init = 1;
   }
   // a turn of Cover sends the crew back over the wall from the top, eight rows a frame
@@ -969,6 +983,12 @@ static void tins() {
   }
 }
 
+// a dot of a tool: 0 steel, 1 its shade, 2 the grip
+static const uint8_t TOOL[3][3] = {{226, 230, 236}, {26, 20, 30}, {236, 70, 40}};
+static void dot(int32_t x, int32_t y, int32_t k) {
+  if (x >= 0 && x < W && y >= 0 && y < H) PFCanvas::setPixel(x, y, TOOL[k][0], TOOL[k][1], TOOL[k][2]);
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!tablesBuilt || !init) {
@@ -1001,7 +1021,7 @@ void draw() {
       PFCanvas::setPixel(x, y, (uint8_t)(rb >> 16), (uint8_t)(g >> 8), (uint8_t)rb);
     }
   }
-  // the rollers
+  // the rollers, each on its wire arm and its pole
   for (int32_t k = 0; k < NR; k++) {
     if (R[k].c < 0) continue;
     const Coat& c = C[R[k].c];
@@ -1016,6 +1036,15 @@ void draw() {
         const int32_t f = q < 0 ? 380 : q == 0 ? 300 : 150, ad = q < 0 ? 40 : q == 0 ? 14 : 0;
         const int32_t r = byteOf(((col >> 16) * f >> 8) + ad), g = byteOf((((col >> 8) & 255) * f >> 8) + ad), b = byteOf(((col & 255) * f >> 8) + ad);
         for (int32_t x = xa < 0 ? 0 : xa; x < xa + c.pw + 1 && x < W; x++) PFCanvas::setPixel(x, Y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+      }
+      const int32_t cx = xa + (c.pw >> 1), ex = xa + c.pw + 1;
+      if (!c.big) {
+        for (int32_t q = 0; q < 4; q++) dot(ex, y + q, 0);
+        for (int32_t x = cx; x < ex; x++) dot(x, y + 4, 0);
+      }
+      for (int32_t q = c.big ? 2 : 5; q < 17; q++) {
+        dot(cx, y + q, q < 11 ? 0 : 2);
+        dot(cx + 1, y + q, q < 11 ? 1 : 2);
       }
     }
   }
