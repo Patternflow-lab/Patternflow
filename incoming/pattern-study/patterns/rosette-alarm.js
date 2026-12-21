@@ -858,8 +858,8 @@ export function draw(display, params) {
     }
     FB[q] = (r << 16) | (g << 8) | b;
   }
-  // the caterpillars, tail first so the head lies on top: a blue-grey body lit from the upper
-  // left, its gut red with the leaf it has eaten, a brown head
+  // the caterpillars, tail first so the head lies on top: a straw-yellow body lit from the upper
+  // left, its gut red with the leaf it has eaten, a dark head
   for (let c = 0; c < s.nc; c++) {
     const gut = s.CG[c];
     for (let i = NS - 1; i >= 0; i--) {
@@ -878,13 +878,13 @@ export function draw(display, params) {
           sh = sh < 110 ? 110 : sh > 290 ? 290 : sh;
           let r, g, b;
           if (i === 0) {
-            r = 96;
-            g = 64;
-            b = 40;
+            r = 54;
+            g = 36;
+            b = 22;
           } else {
-            r = 128;
-            g = 140;
-            b = 150;
+            r = 200;
+            g = 168;
+            b = 64;
             if (i & 1) {
               r = (r * 27) >> 5;
               g = (g * 27) >> 5;
