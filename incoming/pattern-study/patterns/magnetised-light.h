@@ -18,8 +18,10 @@
 // in the row from each coil, summed from the bottom, and twelve wavelengths
 // turned by it, each a table read, a multiply and three multiply-adds. Then
 // each LED reads its row's colour, blends it with the next row and scales it
-// by its column, or draws the glass, the copper or the lamp. No libm call
-// runs after setup(), and nothing is taken from the heap.
+// by its column, or draws the glass, the copper or the lamp. A tick warms
+// the rows each coil covers by the square of its current and lets the warmth
+// rise a row and cool; a warm row pushes its LEDs up or down by a sine read.
+// No libm call runs after setup(), and nothing is taken from the heap.
 
 #pragma once
 #include <Arduino.h>
@@ -88,6 +90,8 @@ static int32_t AT[H], DP[H];          // each row's light left (Q16) and scrambl
 static int32_t PF[W];                 // how bright each column of the water glows, Q8
 static int32_t I[NCMAX];              // each coil's current, Q12
 static int32_t BA[10], BX[10], BY[10], BV[10], BW[10];  // the bubbles
+static int32_t T[H];         // how warm the water is in each row, Q12
+static int32_t WX[H], WP[H];  // each row's shimmer, its strength (Q8 rows) and its phase
 
 static int32_t init = 0, acc = 0, nc = -1, mk4 = 99999;
 static uint32_t tk = 0, rs = 1;
@@ -229,6 +233,13 @@ static void tick() {
     BW[i] = (BW[i] + 150) & 4095;
     if (BY[i] < (TOPL << 8)) BA[i] = 0;
   }
+  // the coils warm the water by the square of their current; the warmth rises and cools
+  for (int32_t i = 0; i < nc; i++) {
+    const int32_t q = I[i] >> 4, src = (q * q) >> 12;
+    for (int32_t y = Y1[i]; y <= Y2[i]; y++) T[y] += src;
+  }
+  for (int32_t y = TOPL; y < BOTL; y++) T[y] += ((T[y + 1] - T[y]) * 40) >> 8;
+  for (int32_t y = TOPL; y <= BOTL; y++) T[y] -= T[y] >> 7;
   tk++;
 }
 
@@ -273,13 +284,17 @@ void update(float dt, const InputFrame& input) {
     tkick = 1200 + rndi(2400);
     tbub = 300 + rndi(900);
     init = 1;
-    for (int32_t t = 0; t < PRE; t++) tick();
+    for (int32_t t = 0; t < PRE; t++) {
+      currents();
+      tick();
+    }
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   acc += us;
   while (acc >= TICK) {
     acc -= TICK;
+    currents();
     tick();
   }
 }
@@ -309,6 +324,10 @@ static void rows() {
     RR[y] = (r * at) >> 8;
     RG[y] = (g * at) >> 8;
     RB[y] = (bl * at) >> 8;
+    // the shimmer over warm water: how far the bands are pushed up and down, and where along
+    const int32_t a = (T[y] * 15) >> 8;
+    WX[y] = a > 900 ? 900 : a;
+    WP[y] = (int32_t)(((uint32_t)(y * 300) - tk * 23u + (uint32_t)(SIN[((uint32_t)(y * 130) + tk * 7u) & 4095] >> 5)) & 4095u);
   }
 }
 
@@ -338,7 +357,7 @@ void draw() {
       int32_t r = 5, g = 5, b = 8;
       if (ax < 2 * RI && y >= TOPL && y <= BOTL) {
         // the water: the bands bow down in the middle, seen from a little above
-        const int32_t c = CH[x], yy = (y << 8) - c * 2, ya = yy >> 8, f = yy & 255;
+        const int32_t c = CH[x], yy = (y << 8) - c * 2 - ((WX[y] * SIN[(x * 186 + WP[y]) & 4095]) >> 14), ya = yy >> 8, f = yy & 255;
         const int32_t y0 = ya < TOPL ? TOPL : ya, y1 = ya + 1 > BOTL ? BOTL : ya + 1;
         const int32_t pf = PF[x];
         r = (((RR[y0] * (256 - f) + RR[y1] * f) >> 8) * pf) >> 8;

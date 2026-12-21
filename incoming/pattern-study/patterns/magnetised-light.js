@@ -16,7 +16,7 @@
 // nothing and come back turning the other way; in the middle each coil lags a quarter turn and
 // the field becomes a wave that climbs the tube, carrying its folds upward; at 1 neighbouring
 // coils always pull against each other and the bands fold back at every gap between them.
-// Knob 2: Coils. How many coils the current runs through: one long coil at 0, three at 2, six
+// Knob 2: Coils. How many coils the current runs through: one long coil at 0, four at 2, seven
 // short ones at 4.
 // Knob 3: Current. How strong the field is. At -1 the light turns barely a half turn up the
 // tube and the column holds two or three broad soft colours; at 1 it turns a dozen times, the
@@ -123,6 +123,9 @@ function newState() {
     kick: 0, tkick: 0, tbub: 0,
     BA: new Int32Array(10), BX: new Int32Array(10), BY: new Int32Array(10), BV: new Int32Array(10), BW: new Int32Array(10),
     I: new Int32Array(7),
+    T: new Int32Array(H), // how warm the water is in each row, Q12
+    WX: new Int32Array(H), // each row's shimmer, its strength (Q8 rows) and its phase
+    WP: new Int32Array(H),
   };
 }
 
@@ -215,6 +218,14 @@ function tick(s) {
     s.BW[i] = (s.BW[i] + 150) & 4095;
     if (s.BY[i] < (TOPL << 8)) s.BA[i] = 0;
   }
+  // the coils warm the water by the square of their current; the warmth rises and cools
+  const T = s.T;
+  for (let i = 0; i < s.nc; i++) {
+    const q = s.I[i] >> 4, src = (q * q) >> 12;
+    for (let y = s.Y1[i]; y <= s.Y2[i]; y++) T[y] += src;
+  }
+  for (let y = TOPL; y < BOTL; y++) T[y] += ((T[y + 1] - T[y]) * 40) >> 8;
+  for (let y = TOPL; y <= BOTL; y++) T[y] -= T[y] >> 7;
   s.tk++;
 }
 
@@ -261,13 +272,17 @@ export function update(dt, input, params) {
     s.tkick = 1200 + rndi(s, 2400);
     s.tbub = 300 + rndi(s, 900);
     s.init = 1;
-    for (let t = 0; t < PRE; t++) tick(s);
+    for (let t = 0; t < PRE; t++) {
+      currents(s);
+      tick(s);
+    }
   }
   let us = Math.floor(dt * 1000000 + 0.5);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   s.acc += us;
   while (s.acc >= TICK) {
     s.acc -= TICK;
+    currents(s);
     tick(s);
   }
 }
@@ -297,6 +312,10 @@ function rows(s) {
     s.RR[y] = (r * at) >> 8;
     s.RG[y] = (g * at) >> 8;
     s.RB[y] = (bl * at) >> 8;
+    // the shimmer over warm water: how far the bands are pushed up and down, and where along
+    const a = (s.T[y] * 15) >> 8;
+    s.WX[y] = a > 900 ? 900 : a;
+    s.WP[y] = (y * 300 - s.tk * 23 + (SIN[(y * 130 + s.tk * 7) & 4095] >> 5)) & 4095;
   }
 }
 
@@ -322,7 +341,7 @@ export function draw(display, params) {
       let r = 5, g = 5, b = 8;
       if (ax < 2 * RI && y >= TOPL && y <= BOTL) {
         // the water: the bands bow down in the middle, seen from a little above
-        const c = CH[x], yy = (y << 8) - c * 2, ya = yy >> 8, f = yy & 255;
+        const c = CH[x], yy = (y << 8) - c * 2 - ((s.WX[y] * SIN[(x * 186 + s.WP[y]) & 4095]) >> 14), ya = yy >> 8, f = yy & 255;
         const y0 = ya < TOPL ? TOPL : ya, y1 = ya + 1 > BOTL ? BOTL : ya + 1;
         const pf = PF[x];
         r = (((RR[y0] * (256 - f) + RR[y1] * f) >> 8) * pf) >> 8;
