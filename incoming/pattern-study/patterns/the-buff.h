@@ -53,8 +53,8 @@ static const int32_t CAP[NB] = {210, 330, 450, 590};  // how far the solid part 
 
 // the wall as the landlord wants it
 static const uint8_t WALLS[10][3] = {
-    {206, 176, 150}, {168, 186, 200}, {222, 194, 138}, {204, 158, 148}, {166, 192, 162}, {226, 206, 184},
-    {186, 170, 204}, {150, 184, 188}, {214, 176, 96},  {226, 172, 178},
+    {216, 170, 138}, {134, 172, 210}, {230, 200, 112}, {208, 126, 116}, {140, 190, 140}, {232, 224, 210},
+    {172, 146, 208}, {98, 170, 176}, {218, 146, 70}, {230, 150, 180},
 };
 // what is in the van
 static const uint8_t PAINTS[16][3] = {
@@ -549,8 +549,8 @@ static int32_t mix(const Tag* t, bool big) {
     c.nc = MC;
     c.x0 = -1;
     // now and then all of it; mostly the tin runs out first
-    c.top = (int16_t)(rndi(3) ? rndi(48) : -2);
-    c.bot = (int16_t)(c.top + 56 + rndi(76));
+    c.top = (int16_t)(rndi(5) ? rndi(52) : -2);
+    c.bot = (int16_t)(c.top + (c.top < 0 ? H + 4 : 44 + rndi(66)));
     if (c.bot > H + 2) c.bot = H + 2;
   } else if (t) {
     int32_t xa = 99, xb = 0, top = 999, bot = 0;
@@ -887,17 +887,30 @@ static void tick() {
   runs();
 }
 
-// a good moment to open on: two tags just finished, one of them bubbles, and a can at work
-static bool fair() {
-  int32_t up = 0, wet = 0, fat = 0;
-  for (int32_t k = 0; k < NT; k++) {
-    if (T[k].st == 1) up++;
-    if (T[k].st == 2 && T[k].wait > 120) {
-      wet++;
-      fat += T[k].kind;
+// whether nothing has gone over the bubbles of tag t
+static bool whole(const Tag& t) {
+  if (t.kind == 0) return false;
+  for (int32_t b = 0; b < t.nb; b++) {
+    if (t.cx[b] < 4 || t.cx[b] >= W - 4 || t.cy[b] < 4 || t.cy[b] >= H - 4) return false;
+    for (int32_t k = -1; k < 2; k++) {
+      const int32_t p = (t.cy[b] + ((k * t.by[b]) >> 1)) * 64 + t.cx[b] - ((k * t.by[b] * t.sk) >> 9);
+      if (p < 0 || p >= N || TA[p] < 200 || TC[p] > 15 || (TC[p] != t.c && TC[p] != t.c2)) return false;
     }
   }
-  return k2 < 64 || (bigIn > 900 && up > 0 && wet > 1 && fat > 0);
+  return true;
+}
+
+// a good moment to open on: bubbles that no roller has reached, and a can at work
+static bool fair() {
+  int32_t up = 0, fat = -1;
+  for (int32_t k = 0; k < NT; k++) {
+    if (T[k].st == 1) up++;
+    if (T[k].st == 2 && whole(T[k]) && !clash(T[k])) fat = k;
+  }
+  if (k2 < 64) return true;
+  if (bigIn < 900 || up < 1 || fat < 0) return false;
+  T[fat].wait = 400;  // and the crew lets it stand a while
+  return true;
 }
 
 void setup() { tables(); }
@@ -923,7 +936,7 @@ void update(float dt, const InputFrame& input) {
     redoAt = H;
     lw[0] = lw[1] = lw[2] = lw[3] = -1;
     for (int32_t k = 0; k < NR; k++) R[k].c = R[k].tag = -1;
-    bigIn = 60 * 100;
+    bigIn = 60 * 185;
     g1 = k1;
     cnt[0] = N;
     const int32_t i = mix(nullptr, true);
@@ -938,7 +951,8 @@ void update(float dt, const InputFrame& input) {
     c.age = 240;
     wall = i;
     for (int32_t k = 0; k < WARM; k++) tick();
-    for (int32_t k = 0; k < 3000 && !fair(); k++) tick();
+    for (int32_t k = 0; k < 6000 && !fair(); k++) tick();
+    bigIn = 60 * (25 + rndi(40));
     init = 1;
   }
   // a turn of Cover sends the crew back over the wall from the top, eight rows a frame
