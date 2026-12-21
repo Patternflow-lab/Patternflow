@@ -35,7 +35,7 @@ constexpr int32_t W = 64, H = 128;
 constexpr int32_t BW = 80, BH = 256, LN = BW * BH;  // one depth of the belt: 80 columns, 256 rows round a ring
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t SPD = 10923;   // the belt's speed, LEDs a tick, Q16: ten LEDs a second
-constexpr int32_t PAR = 23;      // how much faster the depth under the lid runs, of 256
+constexpr int32_t PAR = 15;      // how much faster the depth under the lid runs, of 256
 constexpr int32_t RAMP = 273;    // how much a tick the belt gains or loses starting and stopping
 constexpr int32_t NBAG = 6;
 static const int32_t NPK[5] = {1, 2, 4, 7, 11};  // things in a bag at Packing 0..4
@@ -59,39 +59,39 @@ static const int16_t TH[] = {
     BALL, 0, 0, 0, 0, 104, 0, 190, 0,
     BALL, 0, 0, 0, 0, 26, 0, 60, 0,
     // 1 a bottle, half full
-    TUBE, 0, -120, 0, 120, 88, 0, 150, 0,
-    BALL, 0, -10, 0, 120, 72, 0, 90, 0,
-    BALL, 0, -230, 0, -190, 34, 0, 90, 20,
-    SLAB, 0, -262, 42, 22, 8, 0, 20, 170,
+    TUBE, 0, -82, 0, 158, 88, 0, 150, 0,
+    BALL, 0, 28, 0, 158, 72, 0, 90, 0,
+    BALL, 0, -192, 0, -152, 34, 0, 90, 20,
+    SLAB, 0, -224, 42, 22, 8, 0, 20, 170,
     // 2 a coil of cable
-    RING, 0, 0, 0, 0, 128, 22, 40, 150,
-    RING, 8, 6, 0, 0, 82, 22, 40, 150,
-    BALL, 110, 60, 160, 150, 20, 0, 40, 130,
-    SLAB, 176, 180, 40, 30, 8, 0, 50, 230,
+    RING, -33, -30, 0, 0, 128, 22, 40, 150,
+    RING, -25, -24, 0, 0, 82, 22, 40, 150,
+    BALL, 77, 30, 127, 120, 20, 0, 40, 130,
+    SLAB, 143, 150, 40, 30, 8, 0, 50, 230,
     // 3 a laptop
-    SLAB, 0, 0, 272, 192, 32, 0, 54, 38,
-    SLAB, -152, 84, 64, 70, 12, 0, 30, 90,
-    SLAB, 0, 84, 64, 70, 12, 0, 30, 90,
-    SLAB, 152, 84, 64, 70, 12, 0, 30, 90,
-    BALL, -220, -176, 220, -176, 20, 0, 0, 130,
-    RING, 140, -84, 0, 0, 40, 18, 0, 120,
+    SLAB, 0, 2, 272, 192, 32, 0, 54, 38,
+    SLAB, -152, 86, 64, 70, 12, 0, 30, 90,
+    SLAB, 0, 86, 64, 70, 12, 0, 30, 90,
+    SLAB, 152, 86, 64, 70, 12, 0, 30, 90,
+    BALL, -220, -174, 220, -174, 20, 0, 0, 130,
+    RING, 140, -82, 0, 0, 40, 18, 0, 120,
     // 4 headphones
-    RING, 0, 0, 0, -16, 150, 24, 80, 90,
-    TUBE, -150, 16, -150, 84, 66, 0, 170, 0,
-    TUBE, 150, 16, 150, 84, 66, 0, 170, 0,
-    BALL, -150, 50, -150, 50, 34, 0, 0, 250,
-    BALL, 150, 50, 150, 50, 34, 0, 0, 250,
+    RING, 0, 12, 0, -16, 150, 24, 80, 90,
+    TUBE, -150, 28, -150, 96, 66, 0, 170, 0,
+    TUBE, 150, 28, 150, 96, 66, 0, 170, 0,
+    BALL, -150, 62, -150, 62, 34, 0, 0, 250,
+    BALL, 150, 62, 150, 62, 34, 0, 0, 250,
     // 5 a camera
-    SLAB, 0, 0, 168, 112, 32, 0, 64, 36,
-    RING, 16, 8, 0, 0, 82, 20, 0, 200,
-    RING, 16, 8, 0, 0, 42, 18, 40, 120,
-    SLAB, -120, -136, 34, 22, 8, 0, 20, 130,
-    BALL, -122, -40, -122, 64, 28, 0, 0, 180,
+    SLAB, 0, 23, 168, 112, 32, 0, 64, 36,
+    RING, 16, 31, 0, 0, 82, 20, 0, 200,
+    RING, 16, 31, 0, 0, 42, 18, 40, 120,
+    SLAB, -120, -113, 34, 22, 8, 0, 20, 130,
+    BALL, -122, -17, -122, 87, 28, 0, 0, 180,
     // 6 scissors
-    BALL, -50, -200, 44, 84, 23, 0, 0, 200,
-    BALL, 50, -200, -44, 84, 23, 0, 0, 200,
-    RING, 66, 138, 0, 0, 52, 22, 190, 20,
-    RING, -66, 138, 0, 0, 52, 22, 190, 20,
+    BALL, -50, -194, 44, 90, 23, 0, 0, 200,
+    BALL, 50, -194, -44, 90, 23, 0, 0, 200,
+    RING, 66, 144, 0, 0, 52, 22, 190, 20,
+    RING, -66, 144, 0, 0, 52, 22, 190, 20,
     // 7 three batteries
     BALL, -90, -64, -90, 64, 40, 0, 20, 230,
     BALL, 0, -64, 0, 64, 40, 0, 20, 230,
@@ -100,14 +100,14 @@ static const int16_t TH[] = {
     SLAB, 0, 0, 136, 184, 12, 0, 118, 0,
     BALL, -108, -168, -108, 168, 22, 0, 90, 0,
     // 9 a shoe
-    TUBE, -104, -16, 40, 24, 84, 0, 150, 0,
-    TUBE, 96, 32, 140, 36, 62, 0, 130, 0,
-    BALL, -150, 100, 176, 96, 24, 0, 150, 0,
-    BALL, -90, 70, 50, 78, 18, 0, 0, 130,
+    TUBE, -111, -28, 33, 12, 84, 0, 150, 0,
+    TUBE, 89, 20, 133, 24, 62, 0, 130, 0,
+    BALL, -157, 88, 169, 84, 24, 0, 150, 0,
+    BALL, -97, 58, 43, 66, 18, 0, 0, 130,
     // 10 an umbrella
-    BALL, 0, -300, 0, 230, 20, 0, 0, 220,
-    TUBE, 0, -220, 0, 110, 56, 0, 90, 20,
-    RING, -46, 230, 0, 16, 46, 22, 170, 10,
+    BALL, 29, -289, 29, 241, 20, 0, 0, 220,
+    TUBE, 29, -209, 29, 121, 56, 0, 90, 20,
+    RING, -17, 241, 0, 16, 46, 22, 170, 10,
     // 11 a rolled shirt
     BALL, -150, 0, 150, 0, 104, 0, 60, 0,
     BALL, -110, 20, 130, 14, 56, 0, 36, 0,
@@ -117,52 +117,53 @@ static const int16_t TH[] = {
     BALL, 0, -100, 0, -216, 30, 0, 110, 0,
     BALL, 0, 100, 0, 216, 30, 0, 110, 0,
     // 13 a frying pan
-    SLAB, 0, 0, 144, 144, 144, 0, 0, 44,
-    RING, 0, 0, 0, 0, 146, 24, 0, 190,
-    BALL, 0, 160, 0, 350, 28, 0, 100, 60,
+    SLAB, 0, -104, 144, 144, 144, 0, 0, 44,
+    RING, 0, -104, 0, 0, 146, 24, 0, 190,
+    BALL, 0, 56, 0, 246, 28, 0, 100, 60,
     // 14 a whisk
-    RING, 0, -120, 0, 0, 84, 17, 0, 190,
-    RING, 0, -108, 0, 0, 44, 16, 0, 190,
-    BALL, 0, -36, 0, 60, 20, 0, 0, 200,
-    BALL, 0, 80, 0, 210, 32, 0, 150, 20,
+    RING, 0, -130, 0, 0, 84, 17, 0, 190,
+    RING, 0, -118, 0, 0, 44, 16, 0, 190,
+    BALL, 0, -46, 0, 50, 20, 0, 0, 200,
+    BALL, 0, 70, 0, 200, 32, 0, 150, 20,
     // 15 a rubber duck
-    TUBE, -50, 40, 44, 40, 92, 0, 180, 0,
-    TUBE, 60, -80, 60, -80, 62, 0, 180, 0,
-    BALL, 120, -72, 150, -68, 22, 0, 160, 0,
-    BALL, -130, 0, -160, -30, 26, 0, 110, 0,
+    TUBE, -43, 45, 51, 45, 92, 0, 180, 0,
+    TUBE, 67, -75, 67, -75, 62, 0, 180, 0,
+    BALL, 127, -67, 157, -63, 22, 0, 160, 0,
+    BALL, -123, 5, -153, -25, 26, 0, 110, 0,
     // 16 a bulb
-    TUBE, 0, -50, 0, -50, 104, 0, 150, 0,
-    SLAB, 0, 84, 46, 44, 10, 0, 20, 170,
-    BALL, -24, -40, 24, -40, 16, 0, 0, 160,
-    BALL, -26, -40, -16, 44, 15, 0, 0, 110,
-    BALL, 26, -40, 16, 44, 15, 0, 0, 110,
+    TUBE, 0, -37, 0, -37, 104, 0, 150, 0,
+    SLAB, 0, 97, 46, 44, 10, 0, 20, 170,
+    BALL, -24, -27, 24, -27, 16, 0, 0, 160,
+    BALL, -26, -27, -16, 57, 15, 0, 0, 110,
+    BALL, 26, -27, 16, 57, 15, 0, 0, 110,
     // 17 a mug
-    RING, 0, 0, 0, 0, 100, 26, 150, 40,
-    SLAB, 0, 0, 92, 92, 92, 0, 60, 14,
-    RING, 116, 0, 16, 0, 52, 22, 140, 40,
+    RING, -32, 0, 0, 0, 100, 26, 150, 40,
+    SLAB, -32, 0, 92, 92, 92, 0, 60, 14,
+    RING, 84, 0, 16, 0, 52, 22, 140, 40,
     // 18 a spoon and a fork
-    BALL, -70, -160, -70, -120, 52, 0, 0, 120,
-    BALL, -70, -80, -70, 200, 20, 0, 0, 200,
-    BALL, 70, -60, 70, 200, 20, 0, 0, 200,
-    BALL, 30, -200, 38, -80, 17, 0, 0, 190,
-    BALL, 70, -200, 70, -80, 17, 0, 0, 190,
-    BALL, 110, -200, 102, -80, 17, 0, 0, 190,
+    BALL, -72, -161, -72, -121, 52, 0, 0, 120,
+    BALL, -72, -81, -72, 199, 20, 0, 0, 200,
+    BALL, 68, -61, 68, 199, 20, 0, 0, 200,
+    BALL, 28, -201, 36, -81, 17, 0, 0, 190,
+    BALL, 68, -201, 68, -81, 17, 0, 0, 190,
+    BALL, 108, -201, 100, -81, 17, 0, 0, 190,
     // 19 a ukulele, only ever in its own case
-    TUBE, 0, 190, 0, 210, 190, 0, 150, 0,
-    TUBE, 0, 10, 0, 20, 144, 0, 120, 0,
-    RING, 0, 100, 0, 0, 66, 20, 170, 0,
-    SLAB, 0, -230, 34, 180, 8, 0, 120, 0,
-    SLAB, 0, -430, 52, 48, 12, 0, 120, 0,
-    SLAB, 0, 250, 60, 12, 4, 0, 90, 40,
-    BALL, -14, -410, -14, 240, 15, 0, 0, 120,
-    BALL, 16, -410, 16, 240, 15, 0, 0, 120,
-    BALL, -60, -450, -60, -450, 24, 0, 0, 230,
-    BALL, 60, -450, 60, -450, 24, 0, 0, 230,
-    BALL, -60, -406, -60, -406, 24, 0, 0, 230,
-    BALL, 60, -406, 60, -406, 24, 0, 0, 230,
+    TUBE, 0, 229, 0, 249, 190, 0, 150, 0,
+    TUBE, 0, 49, 0, 59, 144, 0, 120, 0,
+    RING, 0, 139, 0, 0, 66, 20, 170, 0,
+    SLAB, 0, -191, 34, 180, 8, 0, 120, 0,
+    SLAB, 0, -391, 52, 48, 12, 0, 120, 0,
+    SLAB, 0, 289, 60, 12, 4, 0, 90, 40,
+    BALL, -14, -371, -14, 279, 15, 0, 0, 120,
+    BALL, 16, -371, 16, 279, 15, 0, 0, 120,
+    BALL, -60, -411, -60, -411, 24, 0, 0, 230,
+    BALL, 60, -411, 60, -411, 24, 0, 0, 230,
+    BALL, -60, -367, -60, -367, 24, 0, 0, 230,
+    BALL, 60, -367, 60, -367, 24, 0, 0, 230,
 };
 static const uint8_t TO[21] = {0, 2, 6, 10, 16, 21, 26, 30, 33, 35, 39, 42, 44, 48, 51, 55, 59, 64, 67, 73, 85};  // where each thing's parts start
-static const uint8_t RAD[20] = {7, 15, 11, 18, 13, 12, 13, 8, 12, 12, 18, 12, 12, 14, 14, 11, 11, 10, 13, 30};  // how big each is, LEDs
+static const uint8_t HW[20] = {7, 6, 12, 17, 14, 11, 9, 9, 9, 13, 6, 16, 6, 11, 7, 12, 7, 10, 8, 12};  // half as wide and half as high as each is, LEDs
+static const uint8_t HL[20] = {7, 16, 12, 13, 11, 9, 14, 7, 12, 7, 20, 7, 16, 18, 15, 9, 9, 8, 14, 28};
 // <TABLE
 constexpr int32_t NT = 19;  // a prime, so any step through them meets every one
 static const int32_t HYB[5] = {29, 20, 29, 17, 33};
@@ -363,7 +364,7 @@ static int32_t kindOf(uint32_t seed) {
 
 // work out parts p0 to p1 of a bag
 static void pack(Bag& b, int32_t p0, int32_t p1) {
-  int32_t PX[12], PY[12], PR[12];
+  int32_t PX[12], PY[12], PW[12], PT[12];
   br = b.seed;
   pc = 0;
   pa = p0;
@@ -442,20 +443,28 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
   const int32_t st = 1 + brn(NT - 1), z0 = brn(3);
   for (int32_t i = 0; i < nt; i++) {
     k = (k + st) % NT;
-    const int32_t r = RAD[k], z = (z0 + i * 2) % 3;
-    int32_t lx = hx - r + 2, ly = hy - r + 2;
-    lx = lx < 1 ? 1 : lx;
-    ly = ly < 1 ? 1 : ly;
-    int32_t bx = 0, by = 0, bs = -1000000;
+    const int32_t z = (z0 + i * 2) % 3;
+    // long things lie along the bag, the rest any way round
+    int32_t ta = brn(1024);
+    if (HL[k] > 13)
+      ta = ((ta >> 3) - 64 + (hx > hy ? 256 : 0) + (ta & 1) * 512 + 1024) & 1023;
+    else if (k == 3)
+      ta = ((ta >> 4) - 32 + 1024) & 1023;
+    const int32_t tc = iabs(COS(ta)), tn = iabs(SIN[ta]);
+    const int32_t ex = (HW[k] * tc + HL[k] * tn + 128) >> 8, ey = (HL[k] * tc + HW[k] * tn + 128) >> 8;
+    int32_t lx = hx - ex - 1, ly = hy - ey - 1;
+    lx = lx < 0 ? 0 : lx;
+    ly = ly < 0 ? 0 : ly;
+    int32_t bx = 0, by = 0, bs = 1000000;
     for (int32_t t = 0; t < 10; t++) {
       const int32_t x = brn(2 * lx + 1) - lx, y = brn(2 * ly + 1) - ly;
+      // how much of the others it would lie on
       int32_t sc = 0;
       for (int32_t j = 0; j < i; j++) {
-        const int32_t dx = iabs(x - PX[j]), dy = iabs(y - PY[j]);
-        const int32_t d = (dx > dy ? dx + (dy >> 1) : dy + (dx >> 1)) - r - PR[j];
-        if (d < 0) sc += d;
+        const int32_t dx = ex + PW[j] - iabs(x - PX[j]), dy = ey + PT[j] - iabs(y - PY[j]);
+        if (dx > 0 && dy > 0) sc += dx * dy;
       }
-      if (sc > bs) {
+      if (sc < bs) {
         bs = sc;
         bx = x;
         by = y;
@@ -463,19 +472,17 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     }
     PX[i] = bx;
     PY[i] = by;
-    PR[i] = r;
-    // long things lie along the bag, the rest any way round
-    int32_t ta = brn(1024);
-    if (r > 13) ta = ((ta >> 3) - 64 + (hx > hy ? 256 : 0) + 1024) & 1023;
-    if (k == 3) ta = (ta + 1024 - (hx > hy ? 256 : 0)) & 1023;
+    PW[i] = ex;
+    PT[i] = ey;
+    ta = (ta + a) & 1023;
     thing(z, k, X + ((bx * c - by * n) >> 4), Y - ((bx * n + by * c) >> 4), COS(ta), SIN[ta]);
   }
   b.done = p1 >= pc ? 1000 : p1;
 }
 
-// take a bag's rows off the belt
+// clear a bag's rows of the belt, and the gap above it
 static void wipe(const Bag& b) {
-  for (int32_t y = b.y - b.hy - 1; y <= b.y + b.hy + 1; y++)
+  for (int32_t y = b.y - b.hy - 2; y < b.y + b.hy + 7; y++)
     for (int32_t z = 0; z < 3; z++) memset(L[z] + (y & 255) * BW, 0, BW * sizeof(uint16_t));
 }
 
@@ -485,7 +492,7 @@ static void load() {
   b.seed = esp_random() | 1u;
   b.hy = HYB[kindOf(b.seed)];
   b.y = top + b.hy + 2;
-  top = b.y + b.hy + 5;
+  top = b.y + b.hy + 7;
   b.done = 0;
   b.seen = 0;
   wipe(b);
@@ -607,10 +614,8 @@ void update(float dt, const InputFrame& input) {
   }
   if (n != things) {
     things = n;
-    for (int32_t i = 0; i < nb; i++) {
-      wipe(bag[i]);
-      pack(bag[i], 0, 1000);
-    }
+    for (int32_t i = 0; i < nb; i++) wipe(bag[i]);
+    for (int32_t i = 0; i < nb; i++) pack(bag[i], 0, 1000);
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
