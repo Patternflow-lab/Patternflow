@@ -68,7 +68,7 @@ constexpr int32_t AR = 96;      // the field's reach past a coil's end, LEDs Q4
 constexpr int32_t GAIN = 2600;  // how far 589 nm turns in one row of a full coil, of 65536 to a half turn
 
 // the knobs' anchors at -1, 0 and 1
-static const int32_t AMPA[3] = {1450, 4096, 10240};  // the current, Q12
+static const int32_t AMPA[3] = {1450, 6600, 12800};  // the current, Q12
 static const int32_t MUA[3] = {70, 330, 1050};       // light lost a row to the milk, of 65536
 static const int32_t DPA[3] = {0, 40, 260};          // how far the milk scrambles the polarization by the top, of 256
 static const int32_t MKA[3] = {0, 120, 256};         // how evenly the whole width glows, of 256
