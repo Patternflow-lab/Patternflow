@@ -241,20 +241,24 @@ static void zips(Skin& l) {
 
 // a fresh skin at the bottom of the pile
 static void skin(Skin& l) {
-  // a colour from the bag that is no kin of the one above it
+  // a colour from the bag that is no kin of the one above it and not one of the last four
   if (bag == 0) bag = (1 << NC) - 1;
+  int32_t no = 0;
+  for (int32_t i = 0; i < 16; i += 4) no |= 1 << ((last >> i) & 15);
+  for (int32_t i = 0; i < NC; i++)
+    if (CK[i] == CK[last & 15]) no |= 1 << i;
   int32_t c = rndi(NC), t = 0;
-  while (t < NC && (!((bag >> c) & 1) || CK[c] == CK[last])) {
+  while (t < NC && !(((bag & ~no) >> c) & 1)) {
     c = c + 1 == NC ? 0 : c + 1;
     t++;
   }
   if (t == NC) {
-    // only kin are left in the bag: any other colour will do
+    // none such is left in the bag: any other colour will do
     c = rndi(NC);
-    while (CK[c] == CK[last]) c = c + 1 == NC ? 0 : c + 1;
+    while ((no >> c) & 1) c = c + 1 == NC ? 0 : c + 1;
   }
   bag &= ~(1 << c);
-  last = c;
+  last = ((last << 4) | c) & 65535;
   const int32_t lean = rndi(100);
   uint8_t K[9];
   for (int32_t i = 0; i < 9; i++) K[i] = (uint8_t)(VC[c][i] + (((VC[CP[c]][i] - VC[c][i]) * lean) >> 8));

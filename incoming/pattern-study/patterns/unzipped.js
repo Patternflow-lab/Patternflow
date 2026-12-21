@@ -181,7 +181,7 @@ function newState() {
     OP: new Int32Array(NZ),
     K: new Int32Array(9), // a colour being mixed
     bag: 0, // the colours not yet used this time round
-    last: 9,
+    last: 9, // the last four, four bits each
     g1: 9999,
     s3: 9999,
     nz: 2,
@@ -255,20 +255,23 @@ function zips(s, l) {
 
 // a fresh skin at the bottom of the pile
 function skin(s, l) {
-  // a colour from the bag that is no kin of the one above it
+  // a colour from the bag that is no kin of the one above it and not one of the last four
   if (s.bag === 0) s.bag = (1 << NC) - 1;
+  let no = 0;
+  for (let i = 0; i < 16; i += 4) no |= 1 << ((s.last >> i) & 15);
+  for (let i = 0; i < NC; i++) if (CK[i] === CK[s.last & 15]) no |= 1 << i;
   let c = rndi(s, NC), t = 0;
-  while (t < NC && (!((s.bag >> c) & 1) || CK[c] === CK[s.last])) {
+  while (t < NC && !(((s.bag & ~no) >> c) & 1)) {
     c = c + 1 === NC ? 0 : c + 1;
     t++;
   }
   if (t === NC) {
-    // only kin are left in the bag: any other colour will do
+    // none such is left in the bag: any other colour will do
     c = rndi(s, NC);
-    while (CK[c] === CK[s.last]) c = c + 1 === NC ? 0 : c + 1;
+    while ((no >> c) & 1) c = c + 1 === NC ? 0 : c + 1;
   }
   s.bag &= ~(1 << c);
-  s.last = c;
+  s.last = ((s.last << 4) | c) & 65535;
   const lean = rndi(s, 100);
   for (let i = 0; i < 9; i++) s.K[i] = VC[c][i] + (((VC[CP[c]][i] - VC[c][i]) * lean) >> 8);
   ramp(l.RV, 0, s.K);
