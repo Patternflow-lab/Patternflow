@@ -365,7 +365,7 @@ void draw() {
       if (ax < 2 * RI && y >= TOPL && y <= BOTL) {
         // the water: the bands bow down in the middle, seen from a little above
         const int32_t c = CH[x], yy = (y << 8) - c * 2 - ((WX[y] * SIN[(x * 186 + WP[y]) & 4095]) >> 14), ya = yy >> 8, f = yy & 255;
-        const int32_t y0 = ya < TOPL ? TOPL : ya, y1 = ya + 1 > BOTL ? BOTL : ya + 1;
+        const int32_t y0 = ya < TOPL ? TOPL : ya, y1 = ya + 1 > BOTL ? BOTL : ya + 1 < TOPL ? TOPL : ya + 1;
         const int32_t pf = PF[x];
         r = (((RR[y0] * (256 - f) + RR[y1] * f) >> 8) * pf) >> 8;
         g = (((RG[y0] * (256 - f) + RG[y1] * f) >> 8) * pf) >> 8;
