@@ -109,8 +109,9 @@ const GR = new Int32Array(N);
     }
 }
 
-// the talc's colour over the dark water by how much a LED shows, 0 bare water to 255 a heaped bank
-const TC = new Uint8Array(256 * 3);
+// the talc's colour over the dark water by how much a LED shows, 0 bare water to 255 a heaped bank,
+// as 0xRRGGBB
+const TP = new Int32Array(256);
 {
   const K = [0, 30, 30, 26, 70, 120, 112, 92, 190, 196, 184, 152, 255, 250, 244, 226];
   const WC = [6, 24, 40];
@@ -118,11 +119,13 @@ const TC = new Uint8Array(256 * 3);
     const a = K[k * 4], b = K[k * 4 + 4];
     for (let v = a; v <= b; v++) {
       const al = v > 80 ? 256 : v * 3 + 16;
+      let rgb = 0;
       for (let c = 0; c < 3; c++) {
         const p = K[k * 4 + 1 + c], q = K[k * 4 + 5 + c];
         const t = p + tdiv((q - p) * (v - a), b - a);
-        TC[v * 3 + c] = WC[c] + (((t - WC[c]) * al) >> 8);
+        rgb = (rgb << 8) | (WC[c] + (((t - WC[c]) * al) >> 8));
       }
+      TP[v] = rgb;
     }
   }
 }
@@ -154,8 +157,8 @@ function newState() {
     NM: new Int32Array(GN), // which of a cell's four neighbours are water: left, right, up, down
     M: new Uint8Array(N), // what a LED shows: 0 water, 1 the vessel's rim, 2 the table
     GF: new Int32Array(256), // the talc a LED shows for each grain value, this frame
-    B: new Int32Array(GN), // how bright the talc of a cell shows
-    F: new Uint8Array(N * 3), // the frame
+    B: new Int32Array(GN), // how bright the talc of a cell shows; in a step, the camphor and soap together
+    off: 0, // the talc it takes to show at all, this frame
     init: 0,
     acc: 0,
     rs: 1,
@@ -396,6 +399,10 @@ function field(s) {
     S.set(T);
     s.smax = mx;
   }
+  // the camphor and soap together, for the talc
+  const G = s.B;
+  if (s.smax > 0) for (let p = 0; p < GN; p++) G[p] = C[p] + S[p];
+  else G.set(C);
   // the talc runs down the slope of camphor and soap
   T.fill(0);
   for (let j = 0; j < GH; j++)
@@ -406,11 +413,11 @@ function field(s) {
         T[p] += pv;
         continue;
       }
-      const g = C[p] + S[p], m = NM[p];
-      const gl = m & 1 ? C[p - 1] + S[p - 1] : g;
-      const gr = m & 2 ? C[p + 1] + S[p + 1] : g;
-      const gu = m & 4 ? C[p - GW] + S[p - GW] : g;
-      const gd = m & 8 ? C[p + GW] + S[p + GW] : g;
+      const g = G[p], m = NM[p];
+      const gl = m & 1 ? G[p - 1] : g;
+      const gr = m & 2 ? G[p + 1] : g;
+      const gu = m & 4 ? G[p - GW] : g;
+      const gd = m & 8 ? G[p + GW] : g;
       const fx = ((gl - gr) * mo) >> 12, fy = ((gu - gd) * mo) >> 12;
       // what leaves, of 256, toward the cells with less camphor and soap; at most two fifths each way
       let ax = iabs(fx), ay = iabs(fy);
@@ -423,31 +430,29 @@ function field(s) {
       if (ox) T[fx > 0 ? p + 1 : p - 1] += ox;
       if (oy) T[fy > 0 ? p + GW : p - GW] += oy;
     }
-  // the cells pass talc between them where the surface is clean, and the dusting keeps its amount
-  for (let j = 0; j < GH; j++)
-    for (let i = 0; i < GW; i++) {
-      const p = j * GW + i;
-      if (SD[p] >= 0) continue;
-      const g = C[p] + S[p], mm = NM[p];
-      if (mm & 2) {
-        const m = g > C[p + 1] + S[p + 1] ? g : C[p + 1] + S[p + 1];
-        const k = m >= 1024 ? 0 : (hl * (1024 - m)) >> 10;
-        const f = ((T[p] - T[p + 1]) * k) >> 12;
-        T[p] -= f;
-        T[p + 1] += f;
-      }
-      if (mm & 8) {
-        const m = g > C[p + GW] + S[p + GW] ? g : C[p + GW] + S[p + GW];
-        const k = m >= 1024 ? 0 : (hl * (1024 - m)) >> 10;
-        const f = ((T[p] - T[p + GW]) * k) >> 12;
-        T[p] -= f;
-        T[p + GW] += f;
-      }
-    }
+  // the cells pass talc between them where the surface is clean, and the dusting keeps its amount;
+  // a cell's talc is settled once it has traded with the cells right and below
   for (let p = 0; p < GN; p++) {
     if (SD[p] >= 0) {
       P[p] = 0;
       continue;
+    }
+    const g = G[p], mm = NM[p];
+    if (mm & 2) {
+      const m = g > G[p + 1] ? g : G[p + 1];
+      if (m < 1024) {
+        const f = ((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        T[p] -= f;
+        T[p + 1] += f;
+      }
+    }
+    if (mm & 8) {
+      const m = g > G[p + GW] ? g : G[p + GW];
+      if (m < 1024) {
+        const f = ((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        T[p] -= f;
+        T[p + GW] += f;
+      }
     }
     const v = T[p];
     P[p] = v + ((p0 - v + 256) >> 9);
@@ -526,42 +531,39 @@ export function update(dt, input, params) {
   }
 }
 
+// what a LED shows under the boats: talc on the water, the vessel's rim or the table, as 0xRRGGBB
+function ground(s, x, y) {
+  const p = y * W + x, m = s.M[p];
+  if (m === 0) {
+    const B = s.B, ra = YA[y], rb = YB[y], a = XA[x], b = XB[x];
+    const v = (3 * (3 * B[ra + a] + B[ra + b]) + 3 * B[rb + a] + B[rb + b]) >> 4;
+    let d = ((v * s.GF[GR[p]]) >> 8) - s.off;
+    d = d < 0 ? 0 : d > 255 ? 255 : d;
+    return TP[d];
+  }
+  // the vessel's rim catches the lamp; the table is darker away from it
+  if (m === 1) {
+    const t = 130 - ((x + y) >> 1);
+    return (t << 16) | ((t + 4) << 8) | (t + 10);
+  }
+  const t = 14 - ((x + y) >> 4);
+  return ((t + 4) << 16) | ((t + 2) << 8) | t;
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const B = s.B, M = s.M, F = s.F, GF = s.GF;
+  const GF = s.GF;
   // the talc a LED shows for each grain value: the cell's talc over an even dusting, more or less
   // by the grain, less what it takes to show at all
-  const inv = tdiv(65536, at3(P0A, s.k3)), gc = at3(GCA, s.k3), off = at3(OFA, s.k3);
+  const inv = tdiv(65536, at3(P0A, s.k3)), gc = at3(GCA, s.k3);
+  s.off = at3(OFA, s.k3);
   for (let g = 0; g < 256; g++) GF[g] = (inv * (256 + (((g - 128) * gc) >> 7))) >> 8;
-  for (let y = 0; y < H; y++) {
-    const ra = YA[y], rb = YB[y];
+  for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      const p = y * W + x, o = p * 3, m = M[p];
-      if (m === 0) {
-        const a = XA[x], b = XB[x];
-        const v = (3 * (3 * B[ra + a] + B[ra + b]) + 3 * B[rb + a] + B[rb + b]) >> 4;
-        let d = ((v * GF[GR[p]]) >> 8) - off;
-        d = d < 0 ? 0 : d > 255 ? 255 : d;
-        const t = d * 3;
-        F[o] = TC[t];
-        F[o + 1] = TC[t + 1];
-        F[o + 2] = TC[t + 2];
-      } else if (m === 1) {
-        // the vessel's rim catches the lamp
-        const t = 130 - ((x + y) >> 1);
-        F[o] = t;
-        F[o + 1] = t + 4;
-        F[o + 2] = t + 10;
-      } else {
-        // the table, darker away from the lamp
-        const t = 14 - ((x + y) >> 4);
-        F[o] = t + 4;
-        F[o + 1] = t + 2;
-        F[o + 2] = t;
-      }
+      const c = ground(s, x, y);
+      display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
-  }
   // the boats, an egg-shaped hull with a white piece of camphor at the stern, its edge blended
   for (let b = 0; b < s.nb; b++) {
     const h = s.HD[b] >> 8, dx = COS(h) >> 6, dy = SIN[h] >> 6;
@@ -599,14 +601,8 @@ export function draw(display, params) {
           g = g > 255 ? 255 : g;
           bl = bl > 255 ? 255 : bl;
         }
-        const o = (y * W + x) * 3;
-        F[o] += ((r - F[o]) * al) >> 8;
-        F[o + 1] += ((g - F[o + 1]) * al) >> 8;
-        F[o + 2] += ((bl - F[o + 2]) * al) >> 8;
+        const c = ground(s, x, y), c1 = c >> 16, c2 = (c >> 8) & 255, c3 = c & 255;
+        display.setPixel(x, y, c1 + (((r - c1) * al) >> 8), c2 + (((g - c2) * al) >> 8), c3 + (((bl - c3) * al) >> 8));
       }
-  }
-  for (let p = 0; p < N; p++) {
-    const o = p * 3;
-    display.setPixel(p & 63, p >> 6, F[o], F[o + 1], F[o + 2]);
   }
 }

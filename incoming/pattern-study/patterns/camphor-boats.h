@@ -11,10 +11,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the talc's
-// grain and colours, and takes 72 KB from the heap in one piece: the camphor,
+// grain and colours, and takes 44 KB from the heap in one piece: the camphor,
 // soap, talc and brightness of the 2048 cells of the water, the wall's
-// distance from each and which neighbours are water, the frame and what
-// each LED shows. A field step, every other tick, spreads
+// distance from each and which neighbours are water, and what each LED
+// shows. A field step, every other tick, spreads
 // the camphor (and the soap, only while there is any) to four neighbours,
 // moves each cell's talc down the slope to at most two neighbours and passes
 // talc across each cell's right and lower edge. A boat reads six cells a
@@ -70,25 +70,24 @@ float camphorK = 0.0f, boatsK = 2.0f, talcK = 0.0f, dishK = 0.06f;  // where the
 static int16_t SIN[4096];
 static int16_t XA[W], XB[W], YA[H], YB[H];  // an LED's cells, the nearer weighed three and the other one
 static uint8_t GR[N];        // the talc's grain
-static uint8_t TC[256 * 3];  // the talc's colour over the dark water
+static int32_t TP[256];      // the talc's colour over the dark water, 0xRRGGBB
 static int32_t GF[256];      // the talc a LED shows for each grain value, this frame
 static bool tablesBuilt = false;
 static int16_t* C = nullptr;   // camphor on the surface
 static int16_t* S = nullptr;   // soap
 static int16_t* SD = nullptr;  // how far inside the vessel a cell is, Q4 LEDs, negative inside
-static int16_t* B = nullptr;   // how bright the talc of a cell shows
+static int16_t* B = nullptr;   // how bright the talc of a cell shows; in a step, the camphor and soap together
 static int16_t* NM = nullptr;  // which of a cell's four neighbours are water: left, right, up, down
 static uint8_t* M = nullptr;   // what a LED shows: 0 water, 1 the vessel's rim, 2 the table
 static int32_t* P = nullptr;   // talc
 static int32_t* T = nullptr;
-static uint8_t* F = nullptr;   // the frame
 
 static int32_t X[NB], Y[NB];  // where the boat is, LEDs Q8
 static int32_t HD[NB], HW[NB];  // which way it points, Q8 of 4096 to the turn, and how fast that turns
 static int32_t V[NB];   // how fast it goes, LEDs Q8 a tick
 static int32_t LD[NB];  // the camphor left in it, Q8
 
-static int32_t init = 0, acc = 0, nb = 0, sdk = 9999;
+static int32_t init = 0, acc = 0, nb = 0, sdk = 9999, off = 0;
 static int32_t soap = 0, sx = 0, sy = 0, sdrip = 0, smax = 0;
 static uint32_t tk = 0, rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
@@ -128,7 +127,7 @@ static inline uint32_t hash2(int32_t a, int32_t b) {
 static void tables() {
   if (tablesBuilt) return;
   if (!C) {
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)GN * 2 * 5 + (size_t)GN * 4 * 2 + (size_t)N * 4);
+    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)GN * 2 * 5 + (size_t)GN * 4 * 2 + (size_t)N);
     if (!m) return;
     C = (int16_t*)m;
     S = C + GN;
@@ -137,8 +136,7 @@ static void tables() {
     NM = B + GN;
     P = (int32_t*)(NM + GN);
     T = P + GN;
-    F = (uint8_t*)(T + GN);
-    M = F + N * 3;
+    M = (uint8_t*)(T + GN);
   }
   // Bhaskara's sine, 4096 to the turn, Q14
   for (int32_t a = 0; a < 4096; a++) {
@@ -164,18 +162,21 @@ static void tables() {
       const int32_t a = (int32_t)(hash2(x >> 1, y >> 1) & 255), b = (int32_t)(hash2(((x + 1) >> 1) + 97, ((y + 1) >> 1) + 31) & 255);
       GR[y * W + x] = (uint8_t)((a + b) >> 1);
     }
-  // the talc's colour over the dark water by how much a LED shows, 0 bare water to 255 a heaped bank
+  // the talc's colour over the dark water by how much a LED shows, 0 bare water to 255 a heaped bank,
+  // as 0xRRGGBB
   static const int32_t K[16] = {0, 30, 30, 26, 70, 120, 112, 92, 190, 196, 184, 152, 255, 250, 244, 226};
   static const int32_t WC[3] = {6, 24, 40};
   for (int32_t k = 0; k < 3; k++) {
     const int32_t a = K[k * 4], b = K[k * 4 + 4];
     for (int32_t v = a; v <= b; v++) {
       const int32_t al = v > 80 ? 256 : v * 3 + 16;
+      int32_t rgb = 0;
       for (int32_t c = 0; c < 3; c++) {
         const int32_t p = K[k * 4 + 1 + c], q = K[k * 4 + 5 + c];
         const int32_t t = p + (q - p) * (v - a) / (b - a);
-        TC[v * 3 + c] = (uint8_t)(WC[c] + (((t - WC[c]) * al) >> 8));
+        rgb = (rgb << 8) | (WC[c] + (((t - WC[c]) * al) >> 8));
       }
+      TP[v] = rgb;
     }
   }
   memset(C, 0, (size_t)GN * 2 * 5 + (size_t)GN * 4 * 2);
@@ -416,6 +417,12 @@ static void field() {
     for (int32_t p = 0; p < GN; p++) S[p] = (int16_t)T[p];
     smax = mx;
   }
+  // the camphor and soap together, for the talc
+  int16_t* G = B;
+  if (smax > 0)
+    for (int32_t p = 0; p < GN; p++) G[p] = (int16_t)(C[p] + S[p]);
+  else
+    memcpy(G, C, (size_t)GN * 2);
   // the talc runs down the slope of camphor and soap
   memset(T, 0, (size_t)GN * 4);
   for (int32_t j = 0; j < GH; j++)
@@ -426,11 +433,11 @@ static void field() {
         T[p] += pv;
         continue;
       }
-      const int32_t g = C[p] + S[p], m = NM[p];
-      const int32_t gl = m & 1 ? C[p - 1] + S[p - 1] : g;
-      const int32_t gr = m & 2 ? C[p + 1] + S[p + 1] : g;
-      const int32_t gu = m & 4 ? C[p - GW] + S[p - GW] : g;
-      const int32_t gd = m & 8 ? C[p + GW] + S[p + GW] : g;
+      const int32_t g = G[p], m = NM[p];
+      const int32_t gl = m & 1 ? G[p - 1] : g;
+      const int32_t gr = m & 2 ? G[p + 1] : g;
+      const int32_t gu = m & 4 ? G[p - GW] : g;
+      const int32_t gd = m & 8 ? G[p + GW] : g;
       const int32_t fx = ((gl - gr) * mo) >> 12, fy = ((gu - gd) * mo) >> 12;
       // what leaves, of 256, toward the cells with less camphor and soap; at most two fifths each way
       int32_t ax = iabs(fx), ay = iabs(fy);
@@ -443,31 +450,29 @@ static void field() {
       if (ox) T[fx > 0 ? p + 1 : p - 1] += ox;
       if (oy) T[fy > 0 ? p + GW : p - GW] += oy;
     }
-  // the cells pass talc between them where the surface is clean, and the dusting keeps its amount
-  for (int32_t j = 0; j < GH; j++)
-    for (int32_t i = 0; i < GW; i++) {
-      const int32_t p = j * GW + i;
-      if (SD[p] >= 0) continue;
-      const int32_t g = C[p] + S[p], mm = NM[p];
-      if (mm & 2) {
-        const int32_t m = g > C[p + 1] + S[p + 1] ? g : C[p + 1] + S[p + 1];
-        const int32_t k = m >= 1024 ? 0 : (hl * (1024 - m)) >> 10;
-        const int32_t f = ((T[p] - T[p + 1]) * k) >> 12;
-        T[p] -= f;
-        T[p + 1] += f;
-      }
-      if (mm & 8) {
-        const int32_t m = g > C[p + GW] + S[p + GW] ? g : C[p + GW] + S[p + GW];
-        const int32_t k = m >= 1024 ? 0 : (hl * (1024 - m)) >> 10;
-        const int32_t f = ((T[p] - T[p + GW]) * k) >> 12;
-        T[p] -= f;
-        T[p + GW] += f;
-      }
-    }
+  // the cells pass talc between them where the surface is clean, and the dusting keeps its amount;
+  // a cell's talc is settled once it has traded with the cells right and below
   for (int32_t p = 0; p < GN; p++) {
     if (SD[p] >= 0) {
       P[p] = 0;
       continue;
+    }
+    const int32_t g = G[p], mm = NM[p];
+    if (mm & 2) {
+      const int32_t m = g > G[p + 1] ? g : G[p + 1];
+      if (m < 1024) {
+        const int32_t f = ((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        T[p] -= f;
+        T[p + 1] += f;
+      }
+    }
+    if (mm & 8) {
+      const int32_t m = g > G[p + GW] ? g : G[p + GW];
+      if (m < 1024) {
+        const int32_t f = ((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        T[p] -= f;
+        T[p + GW] += f;
+      }
     }
     const int32_t v = T[p];
     P[p] = v + ((p0 - v + 256) >> 9);
@@ -544,6 +549,25 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// what a LED shows under the boats: talc on the water, the vessel's rim or the table, as 0xRRGGBB
+static inline int32_t ground(int32_t x, int32_t y) {
+  const int32_t p = y * W + x, m = M[p];
+  if (m == 0) {
+    const int32_t ra = YA[y], rb = YB[y], a = XA[x], b = XB[x];
+    const int32_t v = (3 * (3 * B[ra + a] + B[ra + b]) + 3 * B[rb + a] + B[rb + b]) >> 4;
+    int32_t d = ((v * GF[GR[p]]) >> 8) - off;
+    d = d < 0 ? 0 : d > 255 ? 255 : d;
+    return TP[d];
+  }
+  // the vessel's rim catches the lamp; the table is darker away from it
+  if (m == 1) {
+    const int32_t t = 130 - ((x + y) >> 1);
+    return (t << 16) | ((t + 4) << 8) | (t + 10);
+  }
+  const int32_t t = 14 - ((x + y) >> 4);
+  return ((t + 4) << 16) | ((t + 2) << 8) | t;
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!tablesBuilt || !C || !init) {
@@ -553,36 +577,14 @@ void draw() {
   }
   // the talc a LED shows for each grain value: the cell's talc over an even dusting, more or less
   // by the grain, less what it takes to show at all
-  const int32_t inv = 65536 / at3(P0A, k3), gc = at3(GCA, k3), off = at3(OFA, k3);
+  const int32_t inv = 65536 / at3(P0A, k3), gc = at3(GCA, k3);
+  off = at3(OFA, k3);
   for (int32_t g = 0; g < 256; g++) GF[g] = (inv * (256 + (((g - 128) * gc) >> 7))) >> 8;
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t ra = YA[y], rb = YB[y];
+  for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
-      const int32_t p = y * W + x, o = p * 3, m = M[p];
-      if (m == 0) {
-        const int32_t a = XA[x], b = XB[x];
-        const int32_t v = (3 * (3 * B[ra + a] + B[ra + b]) + 3 * B[rb + a] + B[rb + b]) >> 4;
-        int32_t d = ((v * GF[GR[p]]) >> 8) - off;
-        d = d < 0 ? 0 : d > 255 ? 255 : d;
-        const int32_t t = d * 3;
-        F[o] = TC[t];
-        F[o + 1] = TC[t + 1];
-        F[o + 2] = TC[t + 2];
-      } else if (m == 1) {
-        // the vessel's rim catches the lamp
-        const int32_t t = 130 - ((x + y) >> 1);
-        F[o] = (uint8_t)t;
-        F[o + 1] = (uint8_t)(t + 4);
-        F[o + 2] = (uint8_t)(t + 10);
-      } else {
-        // the table, darker away from the lamp
-        const int32_t t = 14 - ((x + y) >> 4);
-        F[o] = (uint8_t)(t + 4);
-        F[o + 1] = (uint8_t)(t + 2);
-        F[o + 2] = (uint8_t)t;
-      }
+      const int32_t c = ground(x, y);
+      PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
-  }
   // the boats, an egg-shaped hull with a white piece of camphor at the stern, its edge blended
   for (int32_t b = 0; b < nb; b++) {
     const int32_t h = HD[b] >> 8, dx = COS(h) >> 6, dy = SIN[h] >> 6;
@@ -620,15 +622,10 @@ void draw() {
           g = g > 255 ? 255 : g;
           bl = bl > 255 ? 255 : bl;
         }
-        const int32_t o = (y * W + x) * 3;
-        F[o] = (uint8_t)(F[o] + (((r - F[o]) * al) >> 8));
-        F[o + 1] = (uint8_t)(F[o + 1] + (((g - F[o + 1]) * al) >> 8));
-        F[o + 2] = (uint8_t)(F[o + 2] + (((bl - F[o + 2]) * al) >> 8));
+        const int32_t c = ground(x, y), c1 = c >> 16, c2 = (c >> 8) & 255, c3 = c & 255;
+        PFCanvas::setPixel(x, y, (uint8_t)(c1 + (((r - c1) * al) >> 8)), (uint8_t)(c2 + (((g - c2) * al) >> 8)),
+                           (uint8_t)(c3 + (((bl - c3) * al) >> 8)));
       }
-  }
-  for (int32_t p = 0; p < N; p++) {
-    const int32_t o = p * 3;
-    PFCanvas::setPixel(p & 63, p >> 6, F[o], F[o + 1], F[o + 2]);
   }
   PFCanvas::present();
 }
