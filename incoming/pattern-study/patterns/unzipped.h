@@ -12,14 +12,14 @@
 //
 // Cost. Everything is integer. setup() builds a sine, the reflection's shade
 // by phase, the pleats' pitch and 256 shades of three metals, and takes 6 KB
-// from the heap for the shades of the six skins' vinyl. A skin keeps where its zips lie at each step along them, worked out
-// once when the skin is made or Stray moves. A frame goes down the pile from
-// the top skin; each row of a skin is cut into strips of vinyl and gaps from
-// its zips' positions, and only LEDs no skin above has drawn are touched, so
-// an LED is drawn once: vinyl costs a sine, a reflection and a colour read
-// and four multiplications, a gap costs up to four multiplications for the
-// shadow it casts. A slider and its tab are drawn over a box of 33 by 33.
-// No libm call runs after setup().
+// from the heap for the shades of the six skins' vinyl. A skin keeps where
+// its zips lie at each step along them, worked out once when the skin is made
+// or Stray moves. A frame goes down the pile from the top skin; each row of a
+// skin that still has an LED to draw is cut into strips of vinyl and gaps
+// from its zips' positions, and an LED is drawn once: vinyl costs a sine, a
+// reflection and a colour read and three multiplications, a gap costs up to
+// four multiplications for the shadow it casts. A slider and its tab are
+// drawn over the box that holds them. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -551,8 +551,9 @@ static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
       int32_t wl = E - (e0 > 0 ? HI[e0 - 1] : 0), wr = (j < n - 1 ? LO[j + 1] : acq) - F;
       wl = wl < 0 ? 0 : wl > 640 ? 640 : wl;
       wr = wr < 0 ? 0 : wr > 640 ? 640 : wr;
-      const int32_t sl = 256 + (F - E > 3072 ? 768 : (F - E) >> 2), fl = (wl * 17) >> 6, fr = (wr * 11) >> 6;
-      const int32_t kl = (fl << 8) / sl, kr = (fr << 8) / sl;
+      const int32_t fl = (wl * 17) >> 6, fr = (wr * 11) >> 6;
+      const int32_t sl = 256 + (OP[e0] > 1536 ? 768 : OP[e0] >> 1), sr = 256 + (OP[j] > 1536 ? 768 : OP[j] >> 1);
+      const int32_t kl = (fl << 8) / sl, kr = (fr << 8) / sr;
       uint8_t* p = SB + (AX ? i0 * W + i : i * W + i0);
       int32_t dl = (i0 << 6) + 32 - E, dr = F - (i0 << 6) - 32;
       for (int32_t q = i0; q < i1; q++, p += st, dl += 64, dr -= 64) {
@@ -565,7 +566,7 @@ static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
         }
         int32_t v = lt;
         if (dl < sl) v = (v * (256 - fl + ((dl * kl) >> 8))) >> 8;
-        if (dr < sl) v = (v * (256 - fr + ((dr * kr) >> 8))) >> 8;
+        if (dr < sr) v = (v * (256 - fr + ((dr * kr) >> 8))) >> 8;
         *p = (uint8_t)(v < 44 ? 44 : v);
       }
     }

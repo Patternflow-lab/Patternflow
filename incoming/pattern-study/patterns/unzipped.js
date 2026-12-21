@@ -561,8 +561,9 @@ export function draw(display, params) {
         let wl = E - (e0 > 0 ? HI[e0 - 1] : 0), wr = (j < n - 1 ? LO[j + 1] : acq) - F;
         wl = wl < 0 ? 0 : wl > 640 ? 640 : wl;
         wr = wr < 0 ? 0 : wr > 640 ? 640 : wr;
-        const sl = 256 + (F - E > 3072 ? 768 : (F - E) >> 2), fl = (wl * 17) >> 6, fr = (wr * 11) >> 6;
-        const kl = tdiv(fl << 8, sl), kr = tdiv(fr << 8, sl);
+        const fl = (wl * 17) >> 6, fr = (wr * 11) >> 6;
+        const sl = 256 + (OP[e0] > 1536 ? 768 : OP[e0] >> 1), sr = 256 + (OP[j] > 1536 ? 768 : OP[j] >> 1);
+        const kl = tdiv(fl << 8, sl), kr = tdiv(fr << 8, sr);
         for (let q = i0, p = l.ax ? i0 * W + i : i * W + i0; q < i1; q++, p += st) {
           const lt = SB[p];
           if (lt === 0) continue;
@@ -575,7 +576,7 @@ export function draw(display, params) {
           }
           let v = lt;
           if (dl < sl) v = (v * (256 - fl + ((dl * kl) >> 8))) >> 8;
-          if (dr < sl) v = (v * (256 - fr + ((dr * kr) >> 8))) >> 8;
+          if (dr < sr) v = (v * (256 - fr + ((dr * kr) >> 8))) >> 8;
           SB[p] = v < 44 ? 44 : v;
         }
       }
