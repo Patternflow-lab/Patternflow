@@ -558,15 +558,17 @@ export function draw(display, params) {
           const am = r > 160 ? 256 : (r * 410) >> 8, fq = FQ[r];
           let im = two ? (A + B + 63) >> 7 : j > 0 ? i1 : i0;
           im = im < i0 ? i0 : im > i1 ? i1 : im;
+          // a strip running out keeps its colour: the tape narrows with it
+          const tr = (B - A) >> 2 < te ? (B - A) >> 2 : te;
           if (im > i0) {
-            const lim = ol === 0 ? tw + te : te;
+            const lim = ol === 0 ? tw + tr : tr;
             let qe = (A + lim + 31) >> 6;
             qe = qe < i0 ? i0 : qe > im ? im : qe;
             tape(s, l, i, i0, qe, (i0 << 6) + 32 - A, 64, ol === 0, !left, tw, tv, display);
             vinyl(s, l, i, qe, im, 163 + ((((qe << 6) + 32 - A) * fq) >> 6), fq, gp0 + qe * ga, am, display);
           }
           if (i1 > im) {
-            const lim = or === 0 ? tw + te : te;
+            const lim = or === 0 ? tw + tr : tr;
             let qs = ((B - lim - 32) >> 6) + 1;
             qs = qs < im ? im : qs > i1 ? i1 : qs;
             vinyl(s, l, i, im, qs, 163 + (((B - (im << 6) - 32) * fq) >> 6), -fq, gp0 + im * ga, am, display);
