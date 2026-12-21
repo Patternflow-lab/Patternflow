@@ -44,7 +44,7 @@ constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t NC = 64;       // coats of house paint the wall remembers
 constexpr int32_t NT = 10;       // tags on the wall
 constexpr int32_t NR = 3;        // rollers
-constexpr int32_t ND = 28;       // runs of paint
+constexpr int32_t ND = 40;       // runs of paint
 constexpr int32_t MC = 11;       // most strokes side by side in a patch
 constexpr int32_t WARM = 4200;   // ticks of history before the panel opens
 constexpr int32_t NB = 4, BL = 512;
@@ -91,7 +91,7 @@ struct Man {
 };
 struct Drip {
   int32_t y, e, v;
-  uint8_t on, x, c;
+  uint8_t on, x, c, w;  // c is a can under 16, and 16 more than a coat's slot when it is house paint
 };
 
 static bool tablesBuilt = false, dirty = true;
@@ -270,6 +270,16 @@ static void scrawl(Tag& t) {
     t.m0 = (int16_t)rndi(1024);
     t.dm = (int16_t)(4 + rndi(14));
     t.sl = rndi(160) - 80;
+    // the loops stand far enough apart for the cap, or the letters clog
+    const int32_t room = (7 + 2 * t.cap) << 8;
+    int32_t pitch = w * 262144 / (t.n * t.df);
+    if (pitch < room) {
+      pitch = room;
+      t.df = (int16_t)(w * 262144 / (t.n * room));
+    }
+    const int32_t wide = (pitch * 5) >> 2;
+    if (t.rx > wide) t.rx = wide;
+    if (t.rx < -wide) t.rx = -wide;
   } else {
     t.nb = (uint8_t)(2 + rndi(3));
     w = 0;
@@ -323,7 +333,7 @@ static void scrawl(Tag& t) {
     t.x0 = bx * 256;
     t.w = w << 8;
     t.y0 = (by + (h >> 1)) * 256;
-    const int32_t r = t.ry * (150 + ((106 * sinq(t.m0)) >> 8)) / 256;
+    const int32_t r = t.ry * (172 + ((84 * sinq(t.m0)) >> 8)) / 256;
     t.px = t.x0 + ((t.rx * cosq(t.ph)) >> 8);
     t.py = t.y0 + ((r * sinq(t.ph)) >> 8);
   } else {
@@ -349,7 +359,7 @@ static void write(Tag& t) {
     if (i <= t.n) {
       const int32_t u = t.w * i / t.n;
       t.ph += t.df + ((t.df * sinq(t.m0 + i * 9)) >> 10);
-      const int32_t r = t.ry * (150 + ((106 * sinq(t.m0 + i * t.dm)) >> 8)) / 256;
+      const int32_t r = t.ry * (172 + ((84 * sinq(t.m0 + i * t.dm)) >> 8)) / 256;
       sweep(t, t.x0 + u + ((t.rx * cosq(t.ph)) >> 8), t.y0 + ((u * t.sl) >> 8) + ((r * sinq(t.ph)) >> 8), t.c, t.cap);
       return;
     }
@@ -458,13 +468,23 @@ static void roll(const Geo& G, int32_t i, const Coat& c, int32_t j, int32_t y, b
   }
 }
 
+// the runs of coat i stop
+static void dry(int32_t i) {
+  for (int32_t k = 0; k < ND; k++)
+    if (D[k].c == 16 + i) D[k].on = 0;
+}
+
 static int32_t newSlot() {
   // coats nobody can see any more go first
   int32_t m = 0;
   for (int32_t k = 0; k < no; k++) {
     const int32_t i = ord[k];
-    if (C[i].done && cnt[i] == 0 && i != wall) C[i].on = 0;
-    else ord[m++] = (uint8_t)i;
+    if (C[i].done && cnt[i] == 0 && i != wall) {
+      C[i].on = 0;
+      dry(i);
+    } else {
+      ord[m++] = (uint8_t)i;
+    }
   }
   no = m;
   for (int32_t i = 0; i < NC; i++)
@@ -486,6 +506,7 @@ static int32_t newSlot() {
   }
   cnt[v] = 0;
   C[v].on = 0;
+  dry(v);
   m = 0;
   for (int32_t k = 0; k < no; k++)
     if (ord[k] != v) ord[m++] = ord[k];
@@ -627,6 +648,8 @@ static bool scraps(int32_t least) {
 // the row the j-th of the big rollers has come to
 static inline int32_t pace(const Geo& G, const Coat& c, int32_t j, int32_t pr) { return G.a + ((pr * (236 + c.tn[j] * 5)) >> 16); }
 
+static void weep(int32_t i, int32_t x, int32_t w, int32_t y);
+
 static void crew(Man& r) {
   if (r.hold > 0) {
     r.hold--;
@@ -648,6 +671,7 @@ static void crew(Man& r) {
       c.done = 1;
       wall = r.c;
       dirty = true;
+      for (int32_t j = 0; j < c.nc; j++) weep(r.c, c.x0 + j * c.pw, c.pw, stroke(c, j, 0).b - 1);
       r.c = -1;
       for (int32_t k = 0; k < NT; k++)
         if (T[k].st == 4) T[k].st = 0;
@@ -663,6 +687,7 @@ static void crew(Man& r) {
     c.y++;
   }
   if (c.y < len) return;
+  weep(r.c, c.x0 + c.j * c.pw + G.x + (((G.b - ((G.a + G.b) >> 1)) * G.s) >> 8), c.pw, G.b);
   c.y = 0;
   c.pr = 0;
   r.hold = 2;
@@ -702,7 +727,7 @@ static void redo(int32_t y0, int32_t y1) {
 
 // ---- runs of paint
 
-static void run(int32_t x, int32_t y, int32_t len, int32_t v, int32_t c) {
+static void run(int32_t x, int32_t y, int32_t len, int32_t v, int32_t c, int32_t w) {
   for (int32_t k = 0; k < ND; k++) {
     Drip& d = D[k];
     if (d.on) continue;
@@ -712,33 +737,67 @@ static void run(int32_t x, int32_t y, int32_t len, int32_t v, int32_t c) {
     d.e = (y + len) << 8;
     d.v = v;
     d.c = (uint8_t)c;
+    d.w = (uint8_t)w;
     return;
   }
 }
 
+// a stroke of coat i that ends on row y may run from its foot
+static void weep(int32_t i, int32_t x, int32_t w, int32_t y) {
+  const int32_t q = k4 > 0 ? k4 : 0;
+  if (rndi(256) >= (k4 < 0 ? (40 * (k4 + 256)) >> 8 : 40 + k4)) return;
+  const int32_t X = x + 1 + rndi(w - 2);
+  const int32_t len = 4 + rndi(8 + (q >> 3));
+  const int32_t v = 26 + rndi(40 + (q >> 3));
+  if (X < 0 || X >= W || y < 0 || y >= H - 1) return;
+  run(X, y, len, v, 16 + i, 1 + (rndi(256) < 60 + q ? 1 : 0));
+}
+
 static void runs() {
-  int32_t n = k4 < 0 ? (2 * (k4 + 256)) >> 8 : 2 + ((10 * k4) >> 8);
+  const int32_t q = k4 > 0 ? k4 : 0;
+  int32_t n = k4 < 0 ? (2 * (k4 + 256)) >> 8 : 2 + ((4 * k4) >> 8);
   for (; n > 0; n--) {
-    const int32_t p = rndi(N - W);
-    if (TA[p] < 170 || TC[p] > 15 || (TA[p + W] > 60 && TC[p + W] < 16)) continue;
-    const int32_t q = k4 > 0 ? k4 : 0;
-    const int32_t len = 5 + rndi(12 + (q >> 2)) + (q >> 5);
+    const int32_t p = rndi(N - 4 * W), x = p & 63;
+    if (TA[p] < 170 || TC[p] > 15) continue;
+    // only from a lower edge, and not beside another run
+    bool clear = true;
+    for (int32_t i = x < 2 ? 0 : x - 2; i <= x + 2 && i < W; i++) {
+      const int32_t o = p - x + i + 3 * W;
+      if (TA[o] > 60 && TC[o] < 16) clear = false;
+    }
+    if (!clear) continue;
+    const int32_t len = 5 + rndi(12 + (q >> 3)) + (q >> 5);
     const int32_t v = 40 + rndi(50 + (q >> 2));
-    run(p & 63, p >> 6, len, v, TC[p]);
+    run(x, p >> 6, len, v, TC[p], 1 + (rndi(256) < q ? 1 : 0));
   }
   for (int32_t k = 0; k < ND; k++) {
     Drip& d = D[k];
     if (!d.on) continue;
     int32_t v = ((d.e - d.y) >> 5) + 14;
     v = v > d.v ? d.v : v;
-    const int32_t y0 = d.y >> 8;
-    if (TC[(y0 << 6) + d.x] > 15 && TA[(y0 << 6) + d.x] > 0) {
+    const int32_t y0 = d.y >> 8, o = (y0 << 6) + d.x, coat = d.c - 16;
+    if (coat >= 0 ? PID[o] != coat : TC[o] > 15 && TA[o] > 0) {
       d.on = 0;  // rolled over
       continue;
     }
     d.y += v;
     const int32_t y1 = d.y >> 8;
-    for (int32_t y = y0 + 1; y <= y1 && y < H; y++) ink((y << 6) + d.x, 225, d.c);
+    for (int32_t y = y0 + 1; y <= y1 && y < H; y++)
+      for (int32_t x = d.x; x < d.x + d.w && x < W; x++) {
+        const int32_t p = (y << 6) + x;
+        if (coat < 0) {
+          if (TC[p] < 16 && TA[p] > 200 && TC[p] != d.c) d.y = d.e;  // into another tag
+          else ink(p, 225, d.c);
+          continue;
+        }
+        if (PID[p] != coat) {
+          cnt[PID[p]]--;
+          cnt[coat]++;
+          PID[p] = (uint8_t)coat;
+        }
+        SH[p] = x == d.x ? 200 : 188;
+        if (TA[p] > 0 && TC[p] < 48) TC[p] = (uint8_t)(TC[p] + 16);
+      }
     if (d.y >= d.e || y1 >= H - 1) d.on = 0;
   }
 }

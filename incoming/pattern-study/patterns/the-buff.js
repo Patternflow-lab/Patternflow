@@ -26,7 +26,7 @@ const TICK = 16667; // 60 ticks a second
 const NC = 64; // coats of house paint the wall remembers
 const NT = 10; // tags on the wall
 const NR = 3; // rollers
-const ND = 28; // runs of paint
+const ND = 40; // runs of paint
 const MC = 11; // most strokes side by side in a patch
 const WARM = 4200; // ticks of history before the panel opens
 
@@ -111,7 +111,7 @@ function newState() {
     T: Array.from({ length: NT }, newTag), C: Array.from({ length: NC }, newCoat),
     cnt: new Int32Array(NC), ord: new Int32Array(NC), no: 0, wall: 0, lastp: 0, lastc: 0,
     R: Array.from({ length: NR }, () => ({ c: -1, tag: -1, hold: 0 })),
-    D: Array.from({ length: ND }, () => ({ on: 0, x: 0, y: 0, e: 0, v: 0, c: 0 })),
+    D: Array.from({ length: ND }, () => ({ on: 0, x: 0, y: 0, e: 0, v: 0, c: 0, w: 0 })),
     next: 0, idle: 0, bigIn: 0, redo: H, lw: new Int32Array(4).fill(-1), q: { x: 0, y: 0, n: 0, h: 0, w: 0 }, col: new Uint32Array(NC), dirty: 1,
   };
 }
@@ -219,6 +219,16 @@ function scrawl(s, t) {
     t.m0 = rndi(s, 1024);
     t.dm = 4 + rndi(s, 14);
     t.sl = rndi(s, 160) - 80;
+    // the loops stand far enough apart for the cap, or the letters clog
+    const room = (7 + 2 * t.cap) << 8;
+    let pitch = tdiv(w * 262144, t.n * t.df);
+    if (pitch < room) {
+      pitch = room;
+      t.df = tdiv(w * 262144, t.n * room);
+    }
+    const wide = (pitch * 5) >> 2;
+    if (t.rx > wide) t.rx = wide;
+    if (t.rx < -wide) t.rx = -wide;
   } else {
     t.nb = 2 + rndi(s, 3);
     w = 0;
@@ -270,7 +280,7 @@ function scrawl(s, t) {
     t.x0 = bx << 8;
     t.w = w << 8;
     t.y0 = (by + (h >> 1)) << 8;
-    const r = tdiv(t.ry * (150 + ((106 * sin(t.m0)) >> 8)), 256);
+    const r = tdiv(t.ry * (172 + ((84 * sin(t.m0)) >> 8)), 256);
     t.px = t.x0 + ((t.rx * cos(t.ph)) >> 8);
     t.py = t.y0 + ((r * sin(t.ph)) >> 8);
   } else {
@@ -295,7 +305,7 @@ function write(s, t) {
     if (i <= t.n) {
       const u = tdiv(t.w * i, t.n);
       t.ph += t.df + ((t.df * sin(t.m0 + i * 9)) >> 10);
-      const r = tdiv(t.ry * (150 + ((106 * sin(t.m0 + i * t.dm)) >> 8)), 256);
+      const r = tdiv(t.ry * (172 + ((84 * sin(t.m0 + i * t.dm)) >> 8)), 256);
       sweep(s, t, t.x0 + u + ((t.rx * cos(t.ph)) >> 8), t.y0 + ((u * t.sl) >> 8) + ((r * sin(t.ph)) >> 8), t.c, t.cap);
       return;
     }
@@ -404,13 +414,20 @@ function roll(s, i, c, j, y, bury) {
   }
 }
 
+// the runs of coat i stop
+function dry(s, i) {
+  for (let k = 0; k < ND; k++) if (s.D[k].c === 16 + i) s.D[k].on = 0;
+}
+
 function newSlot(s) {
   // coats nobody can see any more go first
   let m = 0;
   for (let k = 0; k < s.no; k++) {
     const i = s.ord[k], c = s.C[i];
-    if (c.done && s.cnt[i] === 0 && i !== s.wall) c.on = 0;
-    else s.ord[m++] = i;
+    if (c.done && s.cnt[i] === 0 && i !== s.wall) {
+      c.on = 0;
+      dry(s, i);
+    } else s.ord[m++] = i;
   }
   s.no = m;
   for (let i = 0; i < NC; i++) if (!s.C[i].on) return i;
@@ -429,6 +446,7 @@ function newSlot(s) {
   }
   s.cnt[v] = 0;
   s.C[v].on = 0;
+  dry(s, v);
   m = 0;
   for (let k = 0; k < s.no; k++) if (s.ord[k] !== v) s.ord[m++] = s.ord[k];
   s.no = m;
@@ -591,6 +609,10 @@ function crew(s, r) {
       c.done = 1;
       s.wall = r.c;
       s.dirty = 1;
+      for (let j = 0; j < c.nc; j++) {
+        stroke(c, j, 0);
+        weep(s, r.c, c.x0 + j * c.pw, c.pw, G.b - 1);
+      }
       r.c = -1;
       for (let k = 0; k < NT; k++) if (s.T[k].st === 4) s.T[k].st = 0;
     }
@@ -604,6 +626,7 @@ function crew(s, r) {
     c.y++;
   }
   if (c.y < len) return;
+  weep(s, r.c, c.x0 + c.j * c.pw + G.x + (((G.b - ((G.a + G.b) >> 1)) * G.s) >> 8), c.pw, G.b);
   c.y = 0;
   c.pr = 0;
   r.hold = 2;
@@ -638,9 +661,9 @@ function redo(s, y0, y1) {
   }
 }
 
-// ---- runs of paint
+// ---- runs of paint: c is a can under 16, and 16 more than a coat's slot when it is house paint
 
-function run(s, x, y, len, v, c) {
+function run(s, x, y, len, v, c, w) {
   for (let k = 0; k < ND; k++) {
     const d = s.D[k];
     if (d.on) continue;
@@ -650,33 +673,64 @@ function run(s, x, y, len, v, c) {
     d.e = (y + len) << 8;
     d.v = v;
     d.c = c;
+    d.w = w;
     return;
   }
 }
 
+// a stroke of coat i that ends on row y may run from its foot
+function weep(s, i, x, w, y) {
+  const k4 = s.k4, q = k4 > 0 ? k4 : 0;
+  if (rndi(s, 256) >= (k4 < 0 ? (40 * (k4 + 256)) >> 8 : 40 + k4)) return;
+  const X = x + 1 + rndi(s, w - 2), len = 4 + rndi(s, 8 + (q >> 3)), v = 26 + rndi(s, 40 + (q >> 3));
+  if (X < 0 || X >= W || y < 0 || y >= H - 1) return;
+  run(s, X, y, len, v, 16 + i, 1 + (rndi(s, 256) < 60 + q ? 1 : 0));
+}
+
 function runs(s) {
-  const k4 = s.k4;
-  let n = k4 < 0 ? (2 * (k4 + 256)) >> 8 : 2 + ((10 * k4) >> 8);
+  const k4 = s.k4, q = k4 > 0 ? k4 : 0;
+  let n = k4 < 0 ? (2 * (k4 + 256)) >> 8 : 2 + ((4 * k4) >> 8);
   for (; n > 0; n--) {
-    const p = rndi(s, N - W);
-    if (s.ta[p] < 170 || s.tc[p] > 15 || (s.ta[p + W] > 60 && s.tc[p + W] < 16)) continue;
-    const q = k4 > 0 ? k4 : 0;
-    const len = 5 + rndi(s, 12 + (q >> 2)) + (q >> 5), v = 40 + rndi(s, 50 + (q >> 2));
-    run(s, p & 63, p >> 6, len, v, s.tc[p]);
+    const p = rndi(s, N - 4 * W), x = p & 63;
+    if (s.ta[p] < 170 || s.tc[p] > 15) continue;
+    // only from a lower edge, and not beside another run
+    let clear = true;
+    for (let i = x < 2 ? 0 : x - 2; i <= x + 2 && i < W; i++) {
+      const o = p - x + i + 3 * W;
+      if (s.ta[o] > 60 && s.tc[o] < 16) clear = false;
+    }
+    if (!clear) continue;
+    const len = 5 + rndi(s, 12 + (q >> 3)) + (q >> 5), v = 40 + rndi(s, 50 + (q >> 2));
+    run(s, x, p >> 6, len, v, s.tc[p], 1 + (rndi(s, 256) < q ? 1 : 0));
   }
   for (let k = 0; k < ND; k++) {
     const d = s.D[k];
     if (!d.on) continue;
     let v = ((d.e - d.y) >> 5) + 14;
     v = v > d.v ? d.v : v;
-    const y0 = d.y >> 8;
-    if (s.tc[(y0 << 6) + d.x] > 15 && s.ta[(y0 << 6) + d.x] > 0) {
+    const y0 = d.y >> 8, o = (y0 << 6) + d.x, coat = d.c - 16;
+    if (coat >= 0 ? s.pid[o] !== coat : s.tc[o] > 15 && s.ta[o] > 0) {
       d.on = 0; // rolled over
       continue;
     }
     d.y += v;
     const y1 = d.y >> 8;
-    for (let y = y0 + 1; y <= y1 && y < H; y++) ink(s, (y << 6) + d.x, 225, d.c);
+    for (let y = y0 + 1; y <= y1 && y < H; y++)
+      for (let x = d.x; x < d.x + d.w && x < W; x++) {
+        const p = (y << 6) + x;
+        if (coat < 0) {
+          if (s.tc[p] < 16 && s.ta[p] > 200 && s.tc[p] !== d.c) d.y = d.e; // into another tag
+          else ink(s, p, 225, d.c);
+          continue;
+        }
+        if (s.pid[p] !== coat) {
+          s.cnt[s.pid[p]]--;
+          s.cnt[coat]++;
+          s.pid[p] = coat;
+        }
+        s.sh[p] = x === d.x ? 200 : 188;
+        if (s.ta[p] > 0 && s.tc[p] < 48) s.tc[p] += 16;
+      }
     if (d.y >= d.e || y1 >= H - 1) d.on = 0;
   }
 }
