@@ -1603,8 +1603,8 @@ ESP32-S3 로 옮길 때 걸릴 것도 있어요. Reaction Diffusion 은 Node 에
 `web/` 에서 실행해요. `web/node_modules` 가 있어야 해요.
 
 ```sh
-npx tsx ../incoming/pattern-study/tools/study.ts            # 검사, 재기, index.html 다시 짓기
-npx tsx ../incoming/pattern-study/tools/study.ts --check    # 아무것도 쓰지 않고, 패턴이나 index.html 이 어긋나면 실패
+npx tsx ../incoming/pattern-study/tools/study.ts            # 검사, 재기, index.html 과 chunks/ 다시 짓기
+npx tsx ../incoming/pattern-study/tools/study.ts --check    # 아무것도 쓰지 않고, 패턴이나 index.html 이나 chunks/ 가 어긋나면 실패
 npx tsx ../incoming/pattern-study/tools/study.ts --check --gaps   # 거기에 지도 21장의 빈 칸까지
 npx tsx ../incoming/pattern-study/tools/work.ts <slug>      # 작품 하나가 끝 기준에 닿았는지(ROUND.md 「작품 바퀴」)
 npx tsc --noEmit -p ../incoming/pattern-study/tools         # 도구의 타입 검사
@@ -1616,8 +1616,8 @@ npx tsc --noEmit -p ../incoming/pattern-study/tools         # 도구의 타입 �
 
 실제 Pattern Lab 에서도 봤어요. `web/` 의 개발 서버를 띄우고 23개를 차례로 CODE 칸의 Paste 로 붙여 넣으면, 모두 Knobs 칸에 제 노브 이름 넷이 서고 미리보기에 오류 상자가 뜨지 않아요.
 
-`index.html` 은 `tools/page.html` 에 `tools/gallery.ts` 를 esbuild 로 묶어 넣은 것이에요. 카드는 `web/src/lib/lab/engine.ts` 의 LabEngine 으로 돌고, 레이어는 Lab 이 코드에서 레이어를 만들 때 쓰는 `codeLayerFromSource` 가 만든 것을 그대로 실어요. 코드는 패턴마다 한 번, 묶음별 JSON 블록에 들어가요. 펼친 묶음의 블록이 스크립트보다 앞에 와서, 나머지 코드가 내려오는 동안에도 첫 화면이 돌아요. 칸은 화면에 들어올 때 엔진을 만들고 나가면 버려요. 손으로 고치지 말고 위 명령으로 다시 지어요. 카드 옆의 한국어 한 줄은 위 패턴 표에서 읽어요.
+`index.html` 은 `tools/page.html` 에 `tools/gallery.ts` 를 esbuild 로 묶어 넣은 것이에요. 카드는 `web/src/lib/lab/engine.ts` 의 LabEngine 으로 돌고, 레이어는 Lab 이 코드에서 레이어를 만들 때 쓰는 `codeLayerFromSource` 가 만든 것을 그대로 실어요. 코드는 패턴마다 한 번 `chunks/code-*.js` 에, `.h` 는 `chunks/twin-*.js` 에 들어가요. 칸이 화면에 들어오거나 카드가 열릴 때 그 패턴의 조각만 `<script src>` 로 읽어서, 파일을 바로 연 페이지에서도 돌아요. 칸은 화면에 들어올 때 엔진을 만들고 나가면 버려요. 손으로 고치지 말고 위 명령으로 다시 지어요. 카드 옆의 한국어 한 줄은 위 패턴 표와 `rounds-*.md` 의 표에서 읽어요.
 
 ## 라이선스
 
-`patterns/` 의 패턴은 그림이라서 파일마다 CC BY-SA 4.0 이에요. `tools/` 의 코드는 MIT 예요. `index.html` 에는 둘이 함께 들어 있어요.
+`patterns/` 의 패턴은 그림이라서 파일마다 CC BY-SA 4.0 이에요. `tools/` 의 코드는 MIT 예요. `index.html` 은 `tools/` 의 코드이고, `chunks/` 에는 패턴이 들어 있어요.
