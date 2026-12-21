@@ -102,6 +102,7 @@ struct Skin {
   int16_t SC[HM];     // how much longer the zip is than the step, Q6
   uint16_t PH[HM];    // how far along the zip the step is, LEDs Q6
   int32_t o[NZ], d[NZ], s[NZ], T[NZ], w[NZ], A[NZ], Aw[NZ], rel[NZ], rv[NZ], bt[NZ], bs[NZ], bw[NZ];
+  int32_t sd[NZ], os[NZ];  // which half its slider hangs on, and how far off the zip that is, LEDs Q6
 };
 static Skin L[NL];
 
@@ -232,6 +233,8 @@ static void zips(Skin& l) {
     l.rel[j] = 0;
     l.rv[j] = 0;
     l.bt[j] = 0;
+    l.sd[j] = -1;
+    l.os[j] = 0;
   }
   lay(l);
 }
@@ -298,6 +301,20 @@ static int32_t gapAt(const Skin& l, int32_t j, int32_t i) {
   return g;
 }
 
+// where the teeth have burst a slider hangs on one half, and goes over to the other when its own has
+// gone; with neither left it falls
+static void hang(Skin& l, int32_t j) {
+  int32_t i = (l.d[j] > 0 ? l.s[j] >> 8 : l.al - (l.s[j] >> 8)) + l.d[j];
+  i = i < 0 ? 0 : i > l.al - 1 ? l.al - 1 : i;
+  const int32_t g = gapAt(l, j, i), c = l.C[j][i];
+  const int32_t wl = c - g - (j > 0 ? l.C[j - 1][i] + gapAt(l, j - 1, i) : 0);
+  const int32_t wr = (j < l.n - 1 ? l.C[j + 1][i] - gapAt(l, j + 1, i) : l.ac * 64) - c - g;
+  if (wl < 64 && wr < 64) {
+    if (l.s[j] > 0) l.T[j] += 300;
+  } else if (l.sd[j] < 0 ? wl < 64 : wr < 64) l.sd[j] = -l.sd[j];
+  l.os[j] += (l.sd[j] * g - l.os[j]) >> 3;
+}
+
 static void tick() {
   int32_t prog = 65536;
   const int32_t th = at3(THA, k1);
@@ -332,6 +349,7 @@ static void tick() {
         v = (l.T[j] - l.s[j]) >> 4;
         v = v > 340 ? 340 : v < -300 ? -300 : v;
         l.s[j] += v;
+        hang(l, j);
       } else {
         l.rv[j] += 3;
         l.rel[j] += l.rv[j];
@@ -423,8 +441,7 @@ static void slider(const Skin& l, int32_t j, int32_t tw) {
   if (p < -1100 || p > al + 1100) return;
   int32_t i = p >> 6;
   i = i < 0 ? 0 : i > l.al - 1 ? l.al - 1 : i;
-  // where the teeth have burst it hangs on the left half
-  const int32_t a = l.C[j][i] - (l.bt[j] > 0 && l.rel[j] == 0 ? gapAt(l, j, l.d[j] > 0 ? (i < l.al - 1 ? i + 1 : i) : i > 0 ? i - 1 : 0) : 0);
+  const int32_t a = l.C[j][i] + l.os[j];
   const int32_t cx = l.ax ? p : a, cy = l.ax ? a : p;
   const int32_t an = l.A[j] >> 8, ca = SIN[(an + 256) & 1023], sa = SIN[an];
   // the body and the tab grow with the teeth; the tab is measured in LEDs Q6 of a middling one

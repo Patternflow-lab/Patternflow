@@ -163,6 +163,8 @@ const newSkin = () => ({
   bt: new Int32Array(NZ), // ticks since the teeth burst ahead of it, 0 whole
   bs: new Int32Array(NZ), // where, LEDs, and how wide the eye opens, LEDs Q6
   bw: new Int32Array(NZ),
+  sd: new Int32Array(NZ), // which half its slider hangs on, and how far off the zip that is, LEDs Q6
+  os: new Int32Array(NZ),
 });
 
 function newState() {
@@ -245,6 +247,8 @@ function zips(s, l) {
     l.rel[j] = 0;
     l.rv[j] = 0;
     l.bt[j] = 0;
+    l.sd[j] = -1;
+    l.os[j] = 0;
   }
   lay(s, l);
 }
@@ -309,6 +313,20 @@ function gapAt(s, l, j, i) {
   return g;
 }
 
+// where the teeth have burst a slider hangs on one half, and goes over to the other when its own has
+// gone; with neither left it falls
+function hang(s, l, j) {
+  let i = (l.d[j] > 0 ? l.s[j] >> 8 : l.al - (l.s[j] >> 8)) + l.d[j];
+  i = i < 0 ? 0 : i > l.al - 1 ? l.al - 1 : i;
+  const g = gapAt(s, l, j, i), c = l.C[j * HM + i];
+  const wl = c - g - (j > 0 ? l.C[(j - 1) * HM + i] + gapAt(s, l, j - 1, i) : 0);
+  const wr = (j < l.n - 1 ? l.C[(j + 1) * HM + i] - gapAt(s, l, j + 1, i) : l.ac << 6) - c - g;
+  if (wl < 64 && wr < 64) {
+    if (l.s[j] > 0) l.T[j] += 300;
+  } else if (l.sd[j] < 0 ? wl < 64 : wr < 64) l.sd[j] = -l.sd[j];
+  l.os[j] += (l.sd[j] * g - l.os[j]) >> 3;
+}
+
 function tick(s) {
   let prog = 65536;
   const th = at3(THA, s.k1);
@@ -343,6 +361,7 @@ function tick(s) {
         v = (l.T[j] - l.s[j]) >> 4;
         v = v > 340 ? 340 : v < -300 ? -300 : v;
         l.s[j] += v;
+        hang(s, l, j);
       } else {
         l.rv[j] += 3;
         l.rel[j] += l.rv[j];
@@ -428,8 +447,7 @@ function slider(s, l, j, tw, display) {
   if (p < -1100 || p > al + 1100) return;
   let i = p >> 6;
   i = i < 0 ? 0 : i > l.al - 1 ? l.al - 1 : i;
-  // where the teeth have burst it hangs on the left half
-  const a = l.C[j * HM + i] - (l.bt[j] > 0 && l.rel[j] === 0 ? gapAt(s, l, j, l.d[j] > 0 ? (i < l.al - 1 ? i + 1 : i) : i > 0 ? i - 1 : 0) : 0);
+  const a = l.C[j * HM + i] + l.os[j];
   const cx = l.ax ? p : a, cy = l.ax ? a : p;
   const an = l.A[j] >> 8, ca = SIN[(an + 256) & 1023], sa = SIN[an];
   // the body and the tab grow with the teeth; the tab is measured in LEDs Q6 of a middling one
