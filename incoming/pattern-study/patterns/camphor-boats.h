@@ -90,6 +90,7 @@ static int32_t LD[NB];  // the camphor left in it, Q8
 
 static int32_t init = 0, acc = 0, nb = 0, sdk = 9999, off = 0;
 static int32_t soap = 0, sx = 0, sy = 0, sdrip = 0, smax = 0;
+static int32_t sc = 0;  // how much of its talc each cell gains or loses this step, of 65536
 static uint32_t tk = 0, rs = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
@@ -453,9 +454,11 @@ static void field() {
     }
   // the cells pass talc between them where the surface is clean, the more the more talc there is
   // on either side, so a wake fills in from its banks with an edge instead of greying all over;
-  // the dusting keeps its amount, and a cell's talc is settled once it has traded with the cells
-  // right and below
+  // a cell's talc is settled once it has traded with the cells right and below, and the dusting
+  // keeps its amount: what the steps gain or lose to rounding, or the Talc knob asks for, is made up
+  // by a share of each cell's own talc, so a bare wake stays bare
   const int32_t ip = 65536 / p0;
+  int32_t tot = 0, wn = 0;
   for (int32_t p = 0; p < GN; p++) {
     if (SD[p] >= 0) {
       P[p] = 0;
@@ -467,7 +470,7 @@ static void field() {
       if (m < 1024) {
         int32_t fc = ((T[p] + T[p + 1]) * ip) >> 9;
         if (fc > 768) fc = 768;
-        const int32_t f = ((((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
+        const int32_t f = ((((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 6) * fc + 8192) >> 14;
         T[p] -= f;
         T[p + 1] += f;
       }
@@ -477,14 +480,19 @@ static void field() {
       if (m < 1024) {
         int32_t fc = ((T[p] + T[p + GW]) * ip) >> 9;
         if (fc > 768) fc = 768;
-        const int32_t f = ((((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
+        const int32_t f = ((((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 6) * fc + 8192) >> 14;
         T[p] -= f;
         T[p + GW] += f;
       }
     }
-    const int32_t v = T[p];
-    P[p] = v + ((p0 - v + 256) >> 9);
+    const int32_t v = T[p] + ((T[p] * sc + 32768) >> 16);
+    P[p] = v;
+    tot += v;
+    wn++;
   }
+  const int32_t want = p0 * wn, e = want - tot;
+  const int32_t d = e * 64 / ((want >> 10) + 1);
+  sc = d > 128 ? 128 : d < -128 ? -128 : d;
   // how bright each cell's talc shows, lit from the upper left
   for (int32_t j = 0; j < GH; j++)
     for (int32_t i = 0; i < GW; i++) {
@@ -538,6 +546,7 @@ void update(float dt, const InputFrame& input) {
     if (rs == 0) rs = 1;
     const int32_t p0 = at3(P0A, k3);
     for (int32_t p = 0; p < GN; p++) P[p] = SD[p] < 0 ? p0 : 0;
+    sc = 0;
     for (int32_t b = 0; b < NB; b++) launch(b);
     nb = n;
     soap = 1200 + rndi(1200);

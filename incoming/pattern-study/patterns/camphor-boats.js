@@ -171,6 +171,7 @@ function newState() {
     sy: 0,
     sdrip: 0,
     smax: 0, // the most soap on any cell, the step before
+    sc: 0, // how much of its talc each cell gains or loses this step, of 65536
     k1: 0,
     k2: 512,
     k3: 0,
@@ -433,9 +434,11 @@ function field(s) {
     }
   // the cells pass talc between them where the surface is clean, the more the more talc there is
   // on either side, so a wake fills in from its banks with an edge instead of greying all over;
-  // the dusting keeps its amount, and a cell's talc is settled once it has traded with the cells
-  // right and below
+  // a cell's talc is settled once it has traded with the cells right and below, and the dusting
+  // keeps its amount: what the steps gain or lose to rounding, or the Talc knob asks for, is made up
+  // by a share of each cell's own talc, so a bare wake stays bare
   const ip = tdiv(65536, p0);
+  let tot = 0, wn = 0;
   for (let p = 0; p < GN; p++) {
     if (SD[p] >= 0) {
       P[p] = 0;
@@ -447,7 +450,7 @@ function field(s) {
       if (m < 1024) {
         let fc = ((T[p] + T[p + 1]) * ip) >> 9;
         if (fc > 768) fc = 768;
-        const f = ((((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
+        const f = ((((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 6) * fc + 8192) >> 14;
         T[p] -= f;
         T[p + 1] += f;
       }
@@ -457,14 +460,19 @@ function field(s) {
       if (m < 1024) {
         let fc = ((T[p] + T[p + GW]) * ip) >> 9;
         if (fc > 768) fc = 768;
-        const f = ((((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
+        const f = ((((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 6) * fc + 8192) >> 14;
         T[p] -= f;
         T[p + GW] += f;
       }
     }
-    const v = T[p];
-    P[p] = v + ((p0 - v + 256) >> 9);
+    const v = T[p] + ((T[p] * s.sc + 32768) >> 16);
+    P[p] = v;
+    tot += v;
+    wn++;
   }
+  const want = p0 * wn, e = want - tot;
+  const d = tdiv(e * 64, (want >> 10) + 1);
+  s.sc = d > 128 ? 128 : d < -128 ? -128 : d;
   // how bright each cell's talc shows, lit from the upper left
   for (let j = 0; j < GH; j++)
     for (let i = 0; i < GW; i++) {
@@ -520,6 +528,7 @@ export function update(dt, input, params) {
     if (s.rs === 0) s.rs = 1;
     const p0 = at3(P0A, s.k3);
     for (let p = 0; p < GN; p++) s.P[p] = s.SD[p] < 0 ? p0 : 0;
+    s.sc = 0;
     for (let b = 0; b < NB; b++) launch(s, b);
     s.nb = nb;
     s.soap = 1200 + rndi(s, 1200);
