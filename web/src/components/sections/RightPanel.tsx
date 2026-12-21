@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import Hero from './Hero';
 import HomeOverview from './HomeOverview';
 import BuildPanel from './BuildPanel';
 import InsidePanel from './InsidePanel';
 import PatternPanel from './PatternPanel';
 import Footer from '../layout/Footer';
+import MobileHeader from '../layout/MobileHeader';
 import { SectionContent } from '@/lib/content';
 import { useAppStore } from '@/store/useAppStore';
 import { captureEvent } from '@/lib/posthogEvents';
@@ -46,11 +47,20 @@ export default function RightPanel({ initialTab = 'hero', buildContent, patternC
   const [buildPanelKey, setBuildPanelKey] = useState(0);
   const contentRef = useRef<HTMLElement>(null);
   const activeTabRef = useRef<TabType>(initialTab);
+  const homeScrollTop = useRef(0);
 
   // Apply a tab change to local + global state (no URL update).
   const applyTab = (nextTab: TabType) => {
     const prevTab = activeTabRef.current;
     if (prevTab === nextTab) return;
+
+    // A photo on the home page opens Inside through popstate. Save the
+    // reader's place here, before the long home panel folds away.
+    if (prevTab === 'hero') {
+      homeScrollTop.current = window.matchMedia('(max-width: 900px)').matches
+        ? window.scrollY
+        : contentRef.current?.scrollTop ?? 0;
+    }
 
     if (prevTab === 'build' && nextTab !== 'build') {
       const store = useAppStore.getState();
@@ -114,17 +124,21 @@ export default function RightPanel({ initialTab = 'hero', buildContent, patternC
     useAppStore.getState().setHomeTab(activeTab);
   }, [activeTab]);
 
-  // Reset scroll to top on every tab change. On mobile the viewer drops in from
-  // the top, so jump the page to the top to reveal it alongside the panel.
-  useEffect(() => {
+  // Restore the home panel once it has its height back, before it paints.
+  // On a phone the document scrolls. On a desktop only the right column does.
+  useLayoutEffect(() => {
     const panel = contentRef.current;
     if (!panel) return;
-
-    panel.scrollTop = 0;
-
-    if (window.matchMedia('(max-width: 900px)').matches) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+    const top = activeTab === 'hero' ? homeScrollTop.current : 0;
+    if (!window.matchMedia('(max-width: 900px)').matches) {
+      panel.scrollTop = top;
+      return;
     }
+
+    // BuildCard takes a picked pin straight to its photos. On a direct
+    // visit BuildRouteSync hasn't copied the slug into the store yet.
+    if (activeTab === 'inside' && window.location.pathname.startsWith('/inside/')) return;
+    window.scrollTo({ top, behavior: 'auto' });
   }, [activeTab]);
 
   return (
@@ -148,7 +162,7 @@ export default function RightPanel({ initialTab = 'hero', buildContent, patternC
           onClick={() => handleTabClick('pattern')}
         >
           {activeTab === 'pattern' && <span className="close-icon" aria-hidden="true">✕</span>}
-          <span className="tab-text" data-mobile-label="2. Pattern">Pattern</span>
+          <span className="tab-text" data-mobile-label="2. Play">Pattern</span>
         </button>
         <button 
           className={`v-tab-btn ${activeTab === 'inside' ? 'active' : ''}`}
@@ -159,6 +173,8 @@ export default function RightPanel({ initialTab = 'hero', buildContent, patternC
           <span className="tab-text" data-mobile-label="3. Inside">Inside</span>
         </button>
       </nav>
+
+      {activeTab === 'hero' && <MobileHeader />}
 
       <main className={`content-panel ${activeTab !== 'hero' ? 'bg-white viewer-open' : ''}`} ref={contentRef}>
         <div className="deck-content">
@@ -199,7 +215,7 @@ export default function RightPanel({ initialTab = 'hero', buildContent, patternC
             onClick={() => handleTabClick(tab)}
           >
             {activeTab === tab && <span className="mb-close" aria-hidden="true">✕</span>}
-            {tab === 'build' ? 'Build' : tab === 'pattern' ? 'Pattern' : 'Inside'}
+            {tab === 'build' ? 'Build' : tab === 'pattern' ? 'Play' : 'Inside'}
           </button>
         ))}
       </nav>

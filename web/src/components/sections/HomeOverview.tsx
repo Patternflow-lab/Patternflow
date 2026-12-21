@@ -1,12 +1,12 @@
 'use client';
 
-import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { communityHref } from '@/lib/community/apiBase';
 import { CROWD_SUPPLY_URL } from '@/lib/crowdSupply';
 import { captureEvent } from '@/lib/posthogEvents';
-import { builds, countCountries } from './InsideGlobe/builds';
+import { builds, countCountries, ENSEMBLE_URL } from './InsideGlobe/builds';
 import HomeLoop from './HomeLoop';
 import TabLink from './TabLink';
 import styles from './HomeOverview.module.css';
@@ -26,13 +26,13 @@ interface BuildShot {
 
 interface BuilderQuote {
   slug: string;
-  // Which of the pin's photos stands over the words: one with the panel lit
-  // where the pin has one.
+  // Use a photo with the panel lit where the pin has one.
   photo: number;
   // For a photo where the build is a small part of the room: how many times
   // over the photo is drawn, and the point it grows from, so the build
   // fills the post.
   zoom?: { scale: number; origin: string };
+  excerpt: string;
   quote: string;
   author: string;
 }
@@ -59,19 +59,28 @@ interface Question {
   a: ReactNode;
 }
 
+interface SceneItem {
+  slug: string;
+  photo: number;
+  position: string;
+  title: string;
+  // Direct link for the photo. Defaults to /inside/<slug>.
+  href?: string;
+  ariaLabel?: string;
+  note: ReactNode;
+}
+
 const SHOT_COUNT = 12;
+const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
 // The maker's three blocks, each with one builder's build and words under
-// it. The builders stood in a section of their own further down, under the
-// mono name "From people who built one", and a 390px phone went 1,412px
-// from the wall's last photo to the first builder's with no picture: the
-// steps and the three blocks, all type. Each post shows what the block over
-// it says. jof's Patternflood, a birch box cut at a community makerspace and
-// shared in the Build tab, stands under "People keep sharing their own
-// enclosures"; SimonePDA's lit spiral and "patterns designed and coded using
-// even simple chatbots" under "Use AI to create your own pattern"; and
+// it. Each post shows what the block over it says. jof's Patternflood, a
+// birch box cut at a community makerspace and shared in the Build tab,
+// stands under "People keep sharing their own enclosures"; SimonePDA's
+// clear acrylic laser-cut case and "patterns designed and coded using even
+// simple chatbots" under "Use AI to create your own pattern"; and
 // saladman's, built "for me and my kids to jam with", under "Easy and fun".
-// The words of both are as their writers wrote them.
+// The quotes are as their writers wrote them.
 const POSTER_BLOCKS: PosterBlock[] = [
   {
     title: 'Open-source hardware',
@@ -80,21 +89,20 @@ const POSTER_BLOCKS: PosterBlock[] = [
     voice: {
       slug: 'jof-patternflood-usa',
       photo: 0,
+      excerpt: "it's like a nice crossover of hacker culture and arts",
       quote:
         "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
       author: 'jof',
     },
   },
   {
-    title: 'Media art, made easy to make',
-    // "do not" is held together. On a 390px phone the line broke between
-    // them, "You do / not need to write code either", and the line read as
-    // a yes before it read as a no. The words are the maker's.
+    title: 'Media art anyone can make',
     body:
-      'Even if you have never soldered before, you can finish the hardware. You do\u00a0not need to write code either. Use AI to create your own pattern and share it with everyone.',
+      "Even if you've never soldered before, you can finish the hardware. You don't need to write code either. Use AI to create your own pattern and share it with everyone.",
     voice: {
-      slug: 'simonepda-uae',
-      photo: 3,
+      slug: 'simonepda-lasercut-uae',
+      photo: 0,
+      excerpt: 'fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
       quote:
         'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
       author: 'SimonePDA',
@@ -107,13 +115,9 @@ const POSTER_BLOCKS: PosterBlock[] = [
     voice: {
       slug: 'saladman-uk',
       photo: 0,
-      // saladman's Patternflow stands on the shelf under the boomboxes, 3 to
-      // 60% across the photo and 52 to 94% down. Drawn whole, the boomboxes
-      // took the post's top half and the lit panel was 207 by 138px of a
-      // 390 by 488px post on a 390px phone. Drawn 1.5 times from the
-      // photo's bottom left, the Patternflow runs 86% of the post's width,
-      // a panel of 311 by 207px, with the boombox over it still in sight.
+      // The panel is on the shelf below the boomboxes, on the left.
       zoom: { scale: 1.5, origin: '2% 88%' },
+      excerpt: 'I had to build one for me and my kids to jam with.',
       quote:
         'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
       author: 'saladman',
@@ -125,12 +129,13 @@ const POSTER_BLOCKS: PosterBlock[] = [
 const COMMUNITY_BUILDS = builds.filter(
   (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
 );
-// The line over the wall counts every pin built by hand, the set the globe
-// beside it on a desktop counts ("Where 24 Patternflows were made",
-// GlobeViewer). Counted from the wall's own photos it said 11 countries
-// beside a globe of 14. Counted from the pins, so it moves when one is
-// added: 14 on 12 December 2026.
-const HAND_BUILT_COUNTRIES = countCountries(builds.filter((b) => b.category === 'builds'));
+// Count every hand-built Patternflow on the map (standard builds plus
+// hardware projects like Belgium's norns mirror, excluding showings and
+// in-use pins) so the wall agrees with the globe beside it: 15 countries on
+// 13 December 2026.
+const HAND_BUILT_COUNTRIES = countCountries(
+  builds.filter((b) => b.kind === 'build' && b.category !== 'in-use'),
+);
 
 // The wall is the first thing under the hero, so each build stands there with
 // its panel lit: these are the pin's photos that show it, by their place in
@@ -146,6 +151,7 @@ const LIT_PHOTOS: Record<string, number[]> = {
   'nath-uk': [0],
   'shooter-poland': [0],
   'enerjoy-norway': [0],
+  'simonepda-uae': [],
   'nick-usa': [0],
   'jon-usa': [1],
   'alfredo-mexico': [0, 2],
@@ -155,10 +161,11 @@ const LIT_PHOTOS: Record<string, number[]> = {
   'zuperzuche-russia': [0, 1],
   'simonepda-lasercut-uae': [],
   'besoiobiy-russia': [0],
-  'dmitryleeo-russia': [0, 1, 2],
+  'dmitryleeo-russia': [0, 1, 2, 3],
   'angryrobot-usa': [0, 2],
   'philill-switzerland': [0, 1, 3],
   'zeddi-australia': [0],
+  'jackyli-china': [0, 2],
 };
 
 // The wall's photos that are wider than its 3 by 4 tiles, by how many tile
@@ -188,11 +195,11 @@ function litPhotos(build: (typeof COMMUNITY_BUILDS)[number]) {
   return lit ? lit.map((i) => build.images![i]).filter(Boolean) : build.images!;
 }
 
-// The three builds whose words stand further down, each over its own photo,
-// are left out of it, so no build is on the page twice, and so is a build
-// with no lit photo: 15 of the 19 on 12 December 2026.
+// The builds shown in the builder posts and in Use cases below are
+// left out of the wall, so no build appears on the page twice, and so is a
+// build with no lit photo: 14 of the 19 on 13 December 2026.
 function pickRandomShots(count: number): BuildShot[] {
-  const pool = COMMUNITY_BUILDS.filter((b) => !QUOTED.has(b.slug) && litPhotos(b).length > 0);
+  const pool = COMMUNITY_BUILDS.filter((b) => !SHOWN_BELOW.has(b.slug) && litPhotos(b).length > 0);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -242,27 +249,168 @@ function wallInPage(): BuildShot[] | null {
 
 const wallShots = () => (pickedShots ??= wallInPage() ?? pickRandomShots(SHOT_COUNT));
 
-const QUOTED = new Set(POSTER_BLOCKS.map((block) => block.voice.slug));
+// Each photo opens its build. The last one goes to the film of all eight.
+const SCENES: SceneItem[] = [
+  {
+    slug: 'seunghun-sdsc-seoul',
+    photo: 0,
+    position: '50% 28%',
+    title: 'Christmas on the big screen',
+    note: (
+      <>
+        In Patternflow Ensemble, press Play and drag the fourth knob up. The tree sparkles and the sleigh bells come in.{' '}
+        <a href={`${ENSEMBLE_URL}#christmas`} {...away}>Try it without a panel</a>
+        {' · '}
+        <a href="https://www.instagram.com/p/Dg68BQmyeos/" {...away}>Watch on Instagram</a>
+      </>
+    ),
+  },
+  {
+    slug: 'dmitryleeo-russia',
+    photo: 0,
+    position: '26% 50%',
+    title: 'Figures',
+    note: (
+      <>
+        Dmitry Lee&#39;O gives each shape a rhythm and a pitch. As the shapes change, the lights follow.{' '}
+        <a href="https://www.youtube.com/@dmitryleeo/streams" {...away}>Watch on YouTube</a>
+      </>
+    ),
+  },
+  {
+    slug: 'rele-connect-italy',
+    photo: 0,
+    position: '50% 40%',
+    title: 'RELE in Naples',
+    note: (
+      <>
+        RELE put Patternflow on the wall so anyone at the party could play it.{' '}
+        <a href="https://www.instagram.com/p/Dg5oiVxCJnE/" {...away}>Watch on Instagram</a>
+      </>
+    ),
+  },
+  {
+    slug: 'seunghun-san-francisco',
+    photo: 0,
+    position: '50% 70%',
+    title: 'A signed artwork',
+    note: (
+      <>
+        The first Patternflow sold for $500. It went on show at{' '}
+        <a href="https://www.instagram.com/userexperience.place" {...away}>USER EXPERIENCE</a>{' '}
+        in San Francisco.
+      </>
+    ),
+  },
+  {
+    slug: 'seunghun-anbu-seoul',
+    photo: 0,
+    position: '50% 76%',
+    title: 'Playing a painting',
+    note: (
+      <>
+        Visitors played paintings at Anbu in Seoul, with sound from Ableton Live.{' '}
+        <a href="https://github.com/engmung/patternflow-exhibition-2026" {...away}>Setup on GitHub</a>
+      </>
+    ),
+  },
+  {
+    slug: 'seunghun-sdf-seoul',
+    photo: 2,
+    position: '38% 50%',
+    title: 'Eight panels in sync',
+    href: 'https://www.instagram.com/p/DgTXBUSSGrv/',
+    ariaLabel: 'Watch eight Patternflows running together at Seoul Design Festival on Instagram',
+    note: (
+      <>
+        Patternflow Ensemble ran all eight panels at Seoul Design Festival.{' '}
+        <a href="https://www.instagram.com/p/DgTXBUSSGrv/" {...away}>Watch on Instagram</a>
+      </>
+    ),
+  },
+];
 
-// The width a post's photo is drawn at, times its zoom. On a phone it is the
-// screen's width, written calc(100vw): next/image reads a bare 100vw as the
-// smallest width a photo is ever drawn at, and leaves every file under 640px
-// out of the srcset. From 520px of column it is half the column (276px at
-// 1440, 401px at 1920).
-function postSizes(scale = 1): string {
-  const times = scale === 1 ? '' : ` * ${scale}`;
-  const phone = `calc(100vw${times})`;
-  const wide = scale === 1 ? 'calc(25vw - 80px)' : `calc((25vw - 80px)${times})`;
-  return `(max-width: 599px) ${phone}, (max-width: 900px) ${270 * scale}px, (max-width: 1335px) ${520 * scale}px, ${wide}`;
+const SHOWN_BELOW = new Set([
+  ...POSTER_BLOCKS.map((block) => block.voice.slug),
+  ...SCENES.map((scene) => scene.slug),
+]);
+
+function sceneImage(item: SceneItem) {
+  return builds.find((b) => b.slug === item.slug)?.images?.[item.photo] ?? null;
 }
 
-// Where each speaker's build is and the photo over their words, from its pin.
+// Match the portrait beside each excerpt, including the shelf photo's zoom.
+function quoteSizes(scale = 1): string {
+  const times = scale === 1 ? '' : ` * ${scale}`;
+  return `(max-width: 900px) calc(min(26vw - 12px, 128px)${times}), calc(min(13vw - 37px, 128px)${times})`;
+}
+
+function sceneSizes(index: number) {
+  const spansBothColumns = index === 0 && SCENES.length % 2 === 1;
+  const desktop = spansBothColumns ? 'calc(50vw - 140px)' : 'calc(25vw - 80px)';
+  return `(max-width: 599px) calc(100vw - 72px), (max-width: 900px) 512px, (max-width: 1190px) 440px, ${desktop}`;
+}
+
+// The photo and the place come from the same pin.
 function quotePin(item: BuilderQuote) {
   const build = builds.find((b) => b.slug === item.slug);
   return {
     place: build?.location.label ?? null,
     image: build?.images?.[item.photo] ?? null,
   };
+}
+
+function BuilderPost({ voice }: { voice: BuilderQuote }) {
+  const [open, setOpen] = useState(false);
+  const post = useRef<HTMLElement>(null);
+  const { image, place } = quotePin(voice);
+  const id = `quote-${voice.slug}`;
+
+  useEffect(() => {
+    if (!open) return;
+    post.current?.scrollIntoView?.({
+      block: 'nearest',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }, [open]);
+
+  return (
+    <figure className={styles.post} ref={post} data-open={open}>
+      {image && (
+        <TabLink href={`/inside/${voice.slug}`} className={styles.postPhoto}>
+          <span
+            className={styles.postZoom}
+            style={voice.zoom && {
+              transform: `scale(${voice.zoom.scale})`,
+              transformOrigin: voice.zoom.origin,
+            }}
+          >
+            <Image src={image.src} alt={image.alt} fill sizes={quoteSizes(voice.zoom?.scale)} className={styles.photoImg} />
+          </span>
+        </TabLink>
+      )}
+      <blockquote className={styles.postText} id={id} aria-live="polite">
+        {open ? voice.quote : voice.excerpt}
+      </blockquote>
+      <figcaption className={styles.postMeta}>
+        <button
+          type="button"
+          className={styles.quoteToggle}
+          aria-controls={id}
+          aria-expanded={open}
+          aria-label={open ? `Collapse quote by ${voice.author}` : `Read full quote by ${voice.author}`}
+          onClick={() => setOpen(!open)}
+        >
+          <span className={styles.postName}>{voice.author}</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M2 8h12" />
+            <path className={styles.quoteUpright} d="M8 2v12" />
+          </svg>
+        </button>
+        {open && place && <span className={styles.postPlace}>{place}</span>}
+      </figcaption>
+    </figure>
+  );
 }
 
 const PRESS: PressItem[] = [
@@ -366,27 +514,18 @@ function pressTone(dark: number): number {
   return Math.min(1, Math.round((PRESS_TONE / dark) * 100) / 100);
 }
 
-const githubClick = () =>
-  captureEvent('github_cta_clicked', { surface: 'home_faq', destination: 'github_repository' });
+const githubClick = (surface: 'home_open_source' | 'home_faq') => () =>
+  captureEvent('github_cta_clicked', { surface, destination: 'github_repository' });
 
-const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
-
-// The questions someone from Instagram asks first, in that order: can I have
-// one, can I make one if I have never built anything, how, then patterns,
-// sound and where to ask. Every answer says what the site already says (the
-// times and the printer bed are the build guide's, the prompt for any AI is
-// Pattern Lab's own, and the first soldering jobs are Enerjoy's, mbchars's
-// and philill's pins in builds.ts), and links only where the site already links. The four
-// steps over them already say "a 3D Patternflow you can turn", "no account
-// and no install" and "you do not need to write code", so the answers say
-// what the steps do not: how the build goes, and how a pattern gets made.
+// The build times come from BUILD_GUIDE.md. The first soldering jobs are
+// Enerjoy's, mbchars's and philill's pins in builds.ts.
 const QUESTIONS: Question[] = [
   {
     q: 'Can I buy one?',
     a: (
       <>
         <p>
-          Patternflow was crowdfunded on{' '}
+          For an assembled Patternflow, check availability on{' '}
           <a
             href={CROWD_SUPPLY_URL}
             {...away}
@@ -400,27 +539,30 @@ const QUESTIONS: Question[] = [
           >
             Crowd Supply
           </a>
-          , where it raised about $23,000. Have a look there if you are curious.
+          .
         </p>
+        <p>We still recommend <Link href="/guide/build">building your own</Link>.</p>
         <p>
-          We still recommend building your own. It is quicker and cheaper that way, and more fun.
+          <Link href="/contact">Contact us</Link> for a signed work with a certificate.
+          The next one is $750.{' '}
+          <TabLink href="/inside/seunghun-san-francisco">The first one</TabLink> sold for $500.
         </p>
+        <p>The original Crowd Supply campaign raised about $23,000.</p>
       </>
     ),
   },
   {
-    q: 'Can I build one if I am a beginner?',
+    q: 'Can I build one as a beginner?',
     a: (
       <>
         <p>
-          Yes. You buy the parts, print the case and solder the board yourself. Every joint is big and
-          through-hole, and the board was kept that simple on purpose, so someone soldering for the
-          first time can finish it.
+          Yes. Every solder joint is big through-hole. The board is kept simple on purpose so a
+          first-timer can finish it.
         </p>
         <p>
-          Several people made it their first hardware project and said it was fun. Enerjoy&rsquo;s
-          black one and mbchars&rsquo;s orange one were the first things they ever soldered. In
-          Switzerland two kids built one each on a rainy day, and they play Tetris and Pong on theirs.
+          Enerjoy&rsquo;s black unit and mbchars&rsquo;s orange one were both first-time soldering
+          jobs. Two kids in Switzerland built one each on a rainy day and play Tetris and Pong on
+          theirs.
         </p>
       </>
     ),
@@ -430,20 +572,19 @@ const QUESTIONS: Question[] = [
     a: (
       <>
         <p>
-          Everything is on{' '}
-          <a href="https://github.com/engmung/Patternflow" {...away} onClick={githubClick}>
+          Parts cost $100–&#8288;200. Allow about an hour (30 minutes for soldering and 30 for
+          assembly).
+        </p>
+        <p>
+          Parts usually arrive in two weeks. The case takes about ten hours to print on a
+          256&nbsp;mm bed.
+        </p>
+        <p>
+          Follow the <Link href="/guide/build">3D build guide</Link> or read the steps on{' '}
+          <a href="https://github.com/engmung/Patternflow/blob/main/BUILD_GUIDE.md" {...away} onClick={githubClick('home_faq')}>
             GitHub
           </a>
-          , the build guide included. The <Link href="/guide/build">Guide</Link> on this site walks
-          through the same build in 3D, and its simulation shows you the device before you start.
-        </p>
-        <p>
-          The parts cost about $100–&#8288;200 and take about two weeks to arrive. The case prints in
-          about ten hours on a 256&nbsp;mm bed, and the soldering and assembly take an hour or so.
-        </p>
-        <p>
-          Cases other people designed, each with its files, are in the{' '}
-          <TabLink href="/build">Build tab</TabLink>.
+          . The <TabLink href="/build">Build tab</TabLink> has case files from other builders.
         </p>
       </>
     ),
@@ -453,15 +594,13 @@ const QUESTIONS: Question[] = [
     a: (
       <>
         <p>
-          In <Link href="/pattern-lab">Pattern Lab</Link>. It gives you a prompt for any AI, and you
-          paste the code that comes back into the Lab, so you never write code yourself. Publish
-          the pattern to <a href={communityHref()}>Community</a> and it plays on every Patternflow
-          in the world.
+          In <Link href="/pattern-lab">Pattern Lab</Link>. Copy its prompt into any AI and paste the
+          result back in. Publish the pattern to <a href={communityHref()}>Community</a> and it
+          plays on every Patternflow.
         </p>
         <p>
-          You can start before you have a device. The{' '}
-          <TabLink href="/pattern">Pattern tab</TabLink> is a Patternflow in your browser, with the
-          same four knobs.
+          You don&rsquo;t need hardware to start.{' '}
+          <TabLink href="/pattern">Try the four knobs</TabLink> in your browser.
         </p>
       </>
     ),
@@ -471,13 +610,18 @@ const QUESTIONS: Question[] = [
     a: (
       <>
         <p>
-          Yes, with the Audio edition. It hears the room through a microphone soldered to the board,
-          and makes the panel a MIDI port in Ableton, Logic or Bitwig.
+          On the panel, the Audio edition lets you add a microphone for sound-reactive patterns or
+          connect over MIDI from Ableton, Logic or Bitwig.
         </p>
         <p>
-          The default firmware leaves sound out, so the board keeps the most room for patterns. You
-          switch to Audio in one click from <Link href="/editions">Editions</Link>, and back the same
-          way. <Link href="/features">Features</Link> shows each of them running.
+          The default firmware skips audio to leave more memory for patterns. Switch to Audio in one
+          click from <Link href="/editions">Editions</Link>, and back anytime. See them running on{' '}
+          <Link href="/features">Features</Link>.
+        </p>
+        <p>
+          To play music and visuals on a laptop, open{' '}
+          <a href={ENSEMBLE_URL} {...away}>Patternflow Ensemble</a> in Chrome or Edge.
+          The on-screen knobs work without a panel.
         </p>
       </>
     ),
@@ -486,23 +630,167 @@ const QUESTIONS: Question[] = [
     q: 'What if I get stuck?',
     a: (
       <p>
-        Ask in whatever way suits you. Join the{' '}
+        Ask on{' '}
         <a href="https://discord.gg/Vr9QtsxeTk" {...away}>
           Discord
-        </a>{' '}
-        and ask there, open an issue on{' '}
-        <a href="https://github.com/engmung/Patternflow/issues" {...away} onClick={githubClick}>
+        </a>
+        , open an issue on{' '}
+        <a href="https://github.com/engmung/Patternflow/issues" {...away} onClick={githubClick('home_faq')}>
           GitHub
         </a>
         , or send a DM on{' '}
         <a href="https://www.instagram.com/patternflow.work/" {...away}>
           Instagram
         </a>
-        . Each step of the <Link href="/guide">Guide</Link> also has a &ldquo;Stuck here?&rdquo; link.
+        . Every step in the <Link href="/guide">Guide</Link> also has a &ldquo;Stuck here?&rdquo;
+        link.
       </p>
     ),
   },
 ];
+
+// The end photos sit against the page margins. The others snap to the centre.
+function sceneOffset(row: HTMLDivElement, index: number) {
+  const card = row.children[index] as HTMLElement;
+  const centre = card.offsetLeft + (card.offsetWidth - row.clientWidth) / 2;
+  return Math.max(0, Math.min(centre, row.scrollWidth - row.clientWidth));
+}
+
+function UseCases() {
+  const strip = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const drag = useRef<{ id: number; x: number; left: number; index: number } | null>(null);
+  const dragged = useRef(false);
+
+  function goTo(target: number) {
+    const row = strip.current;
+    if (!row || row.scrollWidth <= row.clientWidth) return;
+    const page = Math.max(0, Math.min(target, SCENES.length - 1));
+    row.scrollTo({ left: sceneOffset(row, page) });
+  }
+
+  function finishDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    drag.current = null;
+    if (!dragged.current) return;
+    const row = event.currentTarget;
+    delete row.dataset.dragging;
+    const distance = start.x - event.clientX;
+    const advance = event.type === 'pointerup' && Math.abs(distance) >= Math.min(48, row.clientWidth * 0.14);
+    goTo(start.index + (advance ? Math.sign(distance) : 0));
+  }
+
+  return (
+    <section className={styles.section} aria-label="Use cases">
+      <div className={styles.sceneHead}>
+        <h2 className={styles.display}>Use cases</h2>
+        <div className={styles.sceneNav}>
+          <button type="button" aria-label="Previous use case" aria-controls="use-cases" disabled={index === 0} onClick={() => goTo(index - 1)}>
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M17 10H3m6-6-6 6 6 6" />
+            </svg>
+          </button>
+          <span className={styles.sceneDots} aria-hidden="true">
+            {SCENES.map((item, i) => <span key={item.slug} data-current={index === i} />)}
+          </span>
+          <span className="sr-only" role="status">{index + 1} of {SCENES.length}. {SCENES[index].title}</span>
+          <button type="button" aria-label="Next use case" aria-controls="use-cases" disabled={index === SCENES.length - 1} onClick={() => goTo(index + 1)}>
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 10h14m-6-6 6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div
+        id="use-cases"
+        ref={strip}
+        className={styles.sceneGrid}
+        onDragStart={(event) => {
+          if (drag.current) event.preventDefault();
+        }}
+        onPointerDown={(event) => {
+          dragged.current = false;
+          const row = event.currentTarget;
+          if (event.pointerType !== 'mouse' || event.button !== 0 || row.scrollWidth <= row.clientWidth) return;
+          if ((event.target as Element).closest('figcaption')) return;
+          drag.current = { id: event.pointerId, x: event.clientX, left: row.scrollLeft, index };
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current;
+          if (!start || start.id !== event.pointerId) return;
+          const row = event.currentTarget;
+          const distance = start.x - event.clientX;
+          if (!dragged.current) {
+            if (Math.abs(distance) < 6) return;
+            row.setPointerCapture(event.pointerId);
+            row.dataset.dragging = 'true';
+            dragged.current = true;
+          }
+          row.scrollLeft = start.left + distance;
+        }}
+        onPointerLeave={(event) => {
+          if (!dragged.current) finishDrag(event);
+        }}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onLostPointerCapture={finishDrag}
+        onScroll={({ currentTarget: row }) => {
+          if (!row.clientWidth || row.scrollWidth <= row.clientWidth) return;
+          const distances = SCENES.map((_, i) => Math.abs(row.scrollLeft - sceneOffset(row, i)));
+          setIndex(distances.indexOf(Math.min(...distances)));
+        }}
+      >
+        {SCENES.map((item, i) => {
+          const image = sceneImage(item);
+          const photo = image && (
+            <Image
+              src={image.src}
+              alt={image.alt}
+              fill
+              draggable={false}
+              sizes={sceneSizes(i)}
+              style={{ objectPosition: item.position }}
+              className={styles.photoImg}
+            />
+          );
+          return (
+            <figure
+              key={item.slug}
+              className={styles.scene}
+              data-active={i === index}
+              onClickCapture={(event) => {
+                const row = strip.current;
+                if (!event.detail || !row || row.scrollWidth <= row.clientWidth) return;
+                if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                if (!dragged.current && i === index) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (!dragged.current) goTo(i);
+              }}
+            >
+              {photo && (
+                item.href ? (
+                  <a href={item.href} {...away} aria-label={item.ariaLabel ?? item.title} className={styles.scenePhoto}>
+                    {photo}
+                  </a>
+                ) : (
+                  <TabLink href={`/inside/${item.slug}`} className={styles.scenePhoto}>
+                    {photo}
+                  </TabLink>
+                )
+              )}
+              <figcaption className={styles.sceneBody}>
+                <span className={styles.sceneTitle}>{item.title}</span>
+                <p className={styles.sceneNote}>{item.note}</p>
+              </figcaption>
+            </figure>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 export default function HomeOverview() {
   const shots = useSyncExternalStore(noSubscription, wallShots, wallShots);
@@ -536,75 +824,39 @@ export default function HomeOverview() {
           ))}
         </div>
         <p className={styles.photoNote}>
-          Select a photo to see who built it. Every build is on the map in the{' '}
           <TabLink href="/inside" className={styles.inlineLink}>
-            Inside tab
+            Meet the builders <span aria-hidden="true">→</span>
           </TabLink>
-          .
         </p>
       </section>
 
-      <HomeLoop />
-
-      {/* The three blocks are the maker's own words. Plain prose, no links.
-          Each title is a display line, as the maker set them (28px bold on
-          12 December), and the words under it are the page's reading text
-          in ink. Set at 20 to 24px over a grey paragraph they read as a
-          product's three features, and in the kickers' 13px mono they
-          were the quietest words on the page. Under each stands a builder's
-          post: the builder's name, where they built it, the build, and
-          their words under it. The section's name went with it, so
-          "Built in" says who is speaking. */}
+      {/* The maker's words stay in full. Each builder's quote opens in place. */}
       <section className={styles.section} aria-label="About Patternflow">
+        <a
+          className={styles.repoLink}
+          href="https://github.com/engmung/Patternflow"
+          {...away}
+          onClick={githubClick('home_open_source')}
+        >
+          All project files on GitHub
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3 13 13 3M4 3h9v9" stroke="currentColor" strokeWidth="1.6" fill="none" />
+          </svg>
+        </a>
         <div className={styles.blocks}>
-          {POSTER_BLOCKS.map((item) => {
-            const { place, image } = quotePin(item.voice);
-            return (
-              <div key={item.title} className={styles.block}>
-                <h2 className={`${styles.display} ${styles.blockTitle}`}>{item.title}</h2>
-                <p className={styles.blockBody}>{item.body}</p>
-                {/* A post as Instagram lays one out: who and where, the
-                    build, then their words. The photo is the screen's width
-                    on a phone and half the column from a 520px column, so
-                    the sizes follow the column (postSizes): 276px at 1440,
-                    401px at 1920. It said 410px for every window from
-                    1340px, and a 1440px window fetched the 640px file for a
-                    276px photo. A zoomed photo is drawn inside a frame of
-                    its own, so the hover's 4% still grows it from the
-                    middle. */}
-                <figure className={styles.post}>
-                  <figcaption className={styles.postMeta}>
-                    <span className={styles.postName}>{item.voice.author}</span>
-                    {place && <span className={styles.postPlace}>Built in {place}</span>}
-                  </figcaption>
-                  {image && (
-                    <TabLink href={`/inside/${item.voice.slug}`} className={styles.postPhoto}>
-                      <span
-                        className={styles.postZoom}
-                        style={
-                          item.voice.zoom && {
-                            transform: `scale(${item.voice.zoom.scale})`,
-                            transformOrigin: item.voice.zoom.origin,
-                          }
-                        }
-                      >
-                        <Image
-                          src={image.src}
-                          alt={image.alt}
-                          fill
-                          sizes={postSizes(item.voice.zoom?.scale)}
-                          className={styles.photoImg}
-                        />
-                      </span>
-                    </TabLink>
-                  )}
-                  <blockquote className={styles.postText}>{item.voice.quote}</blockquote>
-                </figure>
-              </div>
-            );
-          })}
+          {POSTER_BLOCKS.map((item) => (
+            <div key={item.title} className={styles.block}>
+              <h2 className={`${styles.display} ${styles.blockTitle}`}>{item.title}</h2>
+              <p className={styles.blockBody}>{item.body}</p>
+              <BuilderPost voice={item.voice} />
+            </div>
+          ))}
         </div>
       </section>
+
+      <UseCases />
+
+      <HomeLoop />
 
       {/* Practical Q&A — holds the links and routes out of the poster prose */}
       <section className={`${styles.section} ${styles.listSection}`} aria-label="Questions">

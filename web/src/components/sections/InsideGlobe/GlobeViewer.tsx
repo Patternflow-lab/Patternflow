@@ -21,13 +21,11 @@ import styles from './GlobeViewer.module.css';
 // the Inside panel renders those as a card instead. See BuildCard.
 // What the hero's globe is, said over it: on a desktop it is half the first
 // screen, and "Click a marker" alone did not say a marker is a Patternflow
-// someone built. Counted from the pins, so the line moves when one is added:
-// 24 on 12 December 2026. It says where, and the wall in the page beside it
-// says how many countries; both said "built by hand in 14 countries" on one
-// first screen at 1440. Then the globe said "were built by hand" beside
-// "Built by hand in 14 countries", so it says "made" and leaves "by hand" to
-// the wall.
-const HAND_BUILT = builds.filter((build) => build.category === 'builds');
+// someone built. Counted from every hand-built pin (including hardware
+// projects, excluding in-use showings) so it agrees with the wall beside it:
+// 26 in 15 countries on 13 December 2026. It says "made" and leaves "by hand"
+// to the wall.
+const HAND_BUILT = builds.filter((build) => build.kind === 'build' && build.category !== 'in-use');
 
 export default function GlobeViewer() {
   const { selectedId, select: selectBuild, visibleBuilds } = useBuildSelection();

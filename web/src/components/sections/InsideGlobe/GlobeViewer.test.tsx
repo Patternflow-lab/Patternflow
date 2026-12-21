@@ -54,10 +54,9 @@ describe('GlobeViewer', () => {
 
   it('says over the hero’s globe what its markers are, counted from the pins', () => {
     media.wide = true;
-    const handBuilt = builds.filter((build) => build.category === 'builds');
+    const handBuilt = builds.filter((build) => build.kind === 'build' && build.category !== 'in-use');
     // It says where they are, and the wall beside it says in how many
-    // countries: both said "built by hand in 14 countries" on one screen,
-    // and then "built by hand" twice. The wall keeps "by hand".
+    // countries. The wall keeps "by hand".
     const line = `Where ${handBuilt.length} Patternflows were made`;
     const { container } = render(<GlobeViewer />);
     expect(container.textContent).toContain(line);

@@ -72,6 +72,8 @@ export type Build = {
 export const STRIP_TILES = 3;
 export const CARD_TILES = 2;
 
+export const ENSEMBLE_URL = 'https://engmung.github.io/patternflow-ensemble/';
+
 export const builds: Build[] = [
   {
     id: 'seoul-v1',
@@ -566,7 +568,7 @@ export const builds: Build[] = [
   },
   {
     id: 'russia-dmitryleeo',
-    title: 'On air',
+    title: 'Figures',
     category: 'builds',
     slug: 'dmitryleeo-russia',
     kind: 'build',
@@ -574,11 +576,12 @@ export const builds: Build[] = [
     maker: "Dmitry Lee'O",
     date: '2026-10',
     description:
-      'A black Patternflow connected to Cubase over RTP-MIDI and used in live performance. The maker plays original electronic music on YouTube, and the panel is joining the Friday stream.',
+      'In the 1990s, Dmitry made lamps flash in time with music. In Figures, his monome norns turns shapes into notes and cues Patternflow over Wi-Fi.',
     links: [
-      { href: 'https://www.youtube.com/@dmitryleeo', label: 'youtube.com/@dmitryleeo' },
+      { href: 'https://www.youtube.com/@dmitryleeo/streams', label: 'Live sets on YouTube' },
     ],
     images: [
+      { src: '/builds/dmitryleeo/figures.jpg', alt: 'Yellow shapes on a monome norns screen below a Patternflow filled with red rings' },
       { src: '/builds/dmitryleeo/on-air.jpg', alt: "Dmitry Lee'O's black Patternflow standing on a desk in a home studio, a red and white tile pattern on the panel and an ON AIR sign behind it" },
       { src: '/builds/dmitryleeo/space.jpg', alt: 'The same Patternflow on its side, a pixel-art spaceship and a planet on the panel' },
       { src: '/builds/dmitryleeo/studio.jpg', alt: 'The same Patternflow on its side between a mixer and a keyboard, a pixel-art platform game on the panel' },
@@ -640,7 +643,7 @@ export const builds: Build[] = [
   },
   {
     id: 'naples-rele-connect',
-    title: 'A media partner’s panel',
+    title: 'RELE in Naples',
     category: 'in-use',
     slug: 'rele-connect-italy',
     kind: 'build',
@@ -648,8 +651,15 @@ export const builds: Build[] = [
     maker: 'RELE',
     date: '2026-11',
     description:
-      'Patternflow sent to RELE in Naples, who take it on as a media partner. It has just arrived, and what it will light up is still to come.',
-    links: [{ href: 'https://www.instagram.com/rele_connect/', label: 'RELE on Instagram' }],
+      'We sent a Patternflow to RELE in Naples. They hung it sideways on the wall at a party. Video stills by RELE.',
+    links: [
+      { href: 'https://www.instagram.com/p/Dg5oiVxCJnE/', label: 'Watch @rele_connect on Instagram' },
+    ],
+    // The video stills belong to their creators. The default CC BY-SA license does not cover them.
+    images: [
+      { src: '/builds/rele/party.jpg', alt: 'A guest turning a knob on a vertical Patternflow at a RELE party in Naples' },
+      { src: '/builds/rele/gold_tiles.jpg', alt: 'White and gold tiles on the LED panel, seen up close' },
+    ],
   },
   {
     id: 'switzerland-philill',
@@ -682,7 +692,8 @@ export const builds: Build[] = [
     description:
       'Seoul Design Festival 2026 at COEX, 26 to 29 November, in half of a booth shared with TOSO. Eight Patternflows hung on the wall for visitors to play, run together with Patternflow Ensemble so their patterns could be switched all at once while they were introduced. A lot of people came by, and it was four days of explaining how it works and of meeting people.',
     links: [
-      { href: 'https://github.com/engmung/patternflow-exhibition-2026/tree/main/ensemble', label: 'Patternflow Ensemble on GitHub' },
+      { href: 'https://www.instagram.com/p/DgTXBUSSGrv/', label: 'Eight units on Instagram' },
+      { href: 'https://github.com/engmung/patternflow-ensemble', label: 'Patternflow Ensemble on GitHub' },
     ],
     images: [
       { src: '/builds/sdf/playing.jpg', alt: 'A visitor turning the knobs of one of the Patternflows on the booth wall, the booth sign beside it saying in Korean that Patternflow is an LED synthesizer you play with light' },
@@ -705,6 +716,45 @@ export const builds: Build[] = [
       'The PCB was redesigned single-sided and milled on a CNC instead of waiting for the ordered one, and it all works. The case was redrawn too, with the battery panel moved to the side.',
     images: [
       { src: '/builds/zeddi/front.jpg', alt: "zeddi's black Patternflow standing on a wooden table, four silver knobs beside a lattice of purple and blue diamonds on the panel" },
+    ],
+  },
+  {
+    id: 'seoul-sdsc',
+    title: 'At Seoul Design Startup Center',
+    category: 'in-use',
+    slug: 'seunghun-sdsc-seoul',
+    kind: 'showing',
+    originId: 'seoul-v1',
+    location: { lat: 37.5665, lng: 126.978, label: 'Seoul, Korea' },
+    maker: 'Seunghun LEE',
+    date: '2026-12',
+    description:
+      'At the Seoul Design Startup Center networking party, one Patternflow controlled the music and the big screen. In Christmas Eve, press Play and turn the fourth knob to add sleigh bells.',
+    links: [
+      { href: `${ENSEMBLE_URL}#christmas`, label: 'Play in Ensemble' },
+      { href: 'https://www.instagram.com/p/Dg68BQmyeos/', label: 'Instagram' },
+      { href: `${ENSEMBLE_URL}show-guide.html#en`, label: 'Setup guide' },
+    ],
+    images: [
+      { src: '/builds/sdsc/tree.jpg', alt: 'A hand on a white Patternflow with a Christmas tree on its panel and on the screen behind it' },
+      { src: '/builds/sdsc/galaxy.jpg', alt: 'A pink spiral on the LED panel and the large screen behind it' },
+    ],
+  },
+  {
+    id: 'china-jackyli',
+    title: 'Modular case',
+    category: 'builds',
+    slug: 'jackyli-china',
+    kind: 'build',
+    location: { lat: 22.5431, lng: 114.0579, label: 'Shenzhen, China' },
+    maker: 'Jacky Li',
+    date: '2026-12',
+    description:
+      '"This might be the most beautiful open-source project I’ve ever seen." The case is modular, its parts screwed together on heat-set inserts, around a mainboard redrawn to be more compact. "Aesthetics flows.❤️"',
+    images: [
+      { src: '/builds/jackyli/nebula.jpg', alt: "Jacky Li's black Patternflow with red, grey, yellow and blue knobs, the Nebula pattern on the panel" },
+      { src: '/builds/jackyli/board.jpg', alt: 'The compact mainboard before its parts go on, black with Patternflow Jbrew Mainboard printed across the top' },
+      { src: '/builds/jackyli/digital-rain.jpg', alt: 'The same Patternflow with the Digital Rain pattern, columns of blue characters falling down the panel' },
     ],
   },
 ];

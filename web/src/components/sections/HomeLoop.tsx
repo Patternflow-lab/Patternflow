@@ -7,57 +7,35 @@ import TabLink from './TabLink';
 import home from './HomeOverview.module.css';
 import styles from './HomeLoop.module.css';
 
-// The four things someone can do next, in the order the manifesto's pipeline
-// runs (docs/manifesto.md §10): build one, try it, make a pattern, share it,
-// and the pattern plays on every Patternflow in the world. It stands right
-// under the wall of builds, so the way in is on a 390px phone's second
-// screen: under the maker's prose its rule was at 1,741px, past the second
-// screen's end at 1,688. Each row is one link, so the whole row is a
-// finger's target on a phone.
-//
-// It goes on from the wall with no name of its own. "Start where you are"
-// stood over it at the display size, between a rule and the list's own rule,
-// the stock heading of a landing page's next steps. Under twelve photos of
-// builds and the line "Built by hand in" so many countries, the first row,
-// "Build one", says it. The region keeps a name for a screen reader.
-//
-// A row is its title and its words. From a 440px column a step's name
-// (Build, Play, Make, Share) stood in a column of its own, the verb of the
-// title beside it said again ("Build / Build one"), and the titles began
-// 92px in from the column's edge that every other line on the page starts
-// on.
-
 interface Step {
   title: string;
-  body: string;
+  body: ReactNode;
   href: string;
   kind: 'page' | 'tab' | 'away';
 }
 
 const STEPS: Step[] = [
   {
-    title: 'Build one',
-    body: 'The guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–\u2060200.',
-    href: '/guide/build',
-    kind: 'page',
-  },
-  {
     title: 'Try it in your browser',
-    body: 'Turn the four knobs on a virtual Patternflow, with no account and no install.',
+    body: <>Turn the four knobs to shape the light.<br />No account, no install.</>,
     href: '/pattern',
     kind: 'tab',
   },
   {
+    title: 'Build one',
+    body: 'See the 3D guide. Parts cost $100–\u2060200.',
+    href: '/guide/build',
+    kind: 'page',
+  },
+  {
     title: 'Make a pattern',
-    // "with AI" is held together: balanced over two lines on a 390px phone
-    // it broke as "make one with / AI, so you".
-    body: 'Pattern Lab helps you make one with\u00a0AI, so you do not need to write code.',
+    body: 'Start in Pattern Lab. No coding needed.',
     href: '/pattern-lab',
     kind: 'page',
   },
   {
-    title: 'Share it on Community',
-    body: 'A pattern is a small file, and it runs on any Patternflow in the world.',
+    title: 'Explore community patterns',
+    body: 'Play a pattern someone else made.',
     href: '',
     kind: 'away',
   },
@@ -81,7 +59,7 @@ function Row({ item }: { item: Step }) {
   );
   if (item.kind === 'tab') {
     return (
-      <TabLink href={item.href} className={styles.row}>
+      <TabLink href={item.href} className={`${styles.row} ${styles.tryIt}`}>
         {inner}
       </TabLink>
     );
@@ -102,7 +80,10 @@ function Row({ item }: { item: Step }) {
 
 export default function HomeLoop() {
   return (
-    <section className={`${home.section} ${home.listSection} ${home.runOn}`} aria-label="Next steps">
+    <section className={`${home.section} ${home.listSection}`} aria-label="Next steps">
+      <div className={home.sectionHead}>
+        <h2 className={home.kicker}>Next steps</h2>
+      </div>
       <ul className={styles.list}>
         {STEPS.map((item) => (
           <li key={item.title} className={styles.item}>

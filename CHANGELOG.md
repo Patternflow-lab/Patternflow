@@ -23,6 +23,7 @@ All notable changes to Patternflow will be documented in this file, newest first
 
 ### Web
 
+- **The site no longer links the shop.** Shop is gone from the nav and the phone menu, and from the links at the foot of the Inside panel.
 - **A layer stack's header composites without dividing.** On the S3 a float divide by 255 is a call into `__divsf3`, and the header made one for every layer on every pixel, three more in multiply and screen, and one in a code mask's test: seven call sites in `draw()`, none now. The quotients come from a 256-entry table the compiler works out, so the pixels are the ones the divide gave. Recolor happens where a layer writes a pixel, not in a second walk over its buffer.
 - **A stack's `NAME` keeps 39 characters.** It was cut at 24, and the firmware keeps 39. A show finds its pattern by the whole name, so a longer one was not found.
 - **The two C++ conversion prompts say the same thing.** The one for a single pattern and the one for a layer of a stack each had their own helper list and their own table of expensive math, and the layer's called `sqrtf` cheap. They read one file now, `web/src/lib/lab/cppRules.ts`. New in both: `fastSqrt`, `fastInvSqrt` and `fastSinCos`, float literals with their `f`, no division by a loop-invariant divisor in the pixel loop, clamping before a table index, and no `while` loop to wrap an angle. The single-pattern prompt also says to clear the canvas when the JavaScript leaves pixels unwritten: the preview starts each frame black and the firmware does not.
@@ -69,6 +70,7 @@ All notable changes to Patternflow will be documented in this file, newest first
 - **The journal's picture window keeps the focus.** Opening a picture left the focus on the post, so Tab went to the links under the backdrop and scrolled the post away from the picture. The focus now starts on Close and stays in the window, and closing it puts the focus back on the picture.
 - **The journal's stylesheet drops 61 lines that matched nothing.** No component or post used `.journal-list-number` or `.journal-figure` with its `-wide` and `-full`, the cover slots never held the `span` two rules styled, and two rules switched off a `::before` nothing switched on. Every journal page renders as before.
 - **The site nav links the shop.** Shop sits between Community and Instagram at the top right of the home page, boxed in ink like the hero's outline button, and opens shop.patternflow.work in a new tab. The Inside panel's last row of links carries it too.
+- **A pattern's download address gives its JavaScript too.** `/api/community/patterns/<id>/zip?file=<slug>.js` and the deck's `/zip?file=<slug>.js` answer with the source the pattern page shows, licence block included, where `<slug>` is the name of the `.pfm` in `?list=1`. They answer any origin, as the rest of those two routes do, so a page that is not this site can draw a public pattern from its link. The `.js` is in neither the zip nor `?list=1`: those are what a board installs from. It is sent as `text/plain` with `nosniff`, so a browser reads it and does not run it.
 
 ### Docs
 

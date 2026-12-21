@@ -4,7 +4,9 @@ patternflow.work 첫 화면(`/`)을 다듬는 바퀴예요. 한 바퀴는 PR 하
 
 총괄이 붙이는 일꾼 규칙이 먼저예요. 이 파일은 거기에 이 바퀴에만 있는 것을 더해요. 둘이 어긋나면 일꾼 규칙을 따르고, 어긋난 곳을 PR 본문 「가정」에 적어요.
 
-`home` 의 첫 커밋은 창작자가 12월 12일에 로컬에서 고친 판이에요(원래 레포 `dev` 114e888 위). 이 파일과 `incoming/` 은 원래 레포로 가지 않아요.
+12월 22일에 `home` 을 원래 레포 `main` 으로 다시 맞췄어요. 지금 patternflow.work 에 떠 있는 첫 화면이에요. 1바퀴부터 17바퀴까지의 결과에서 창작자가 고를 것을 고르고, 12월 12일 밤부터 직접 더 고친 판이에요. 17바퀴까지의 `home` 은 기록에만 남아 있고, 그 배치로 되돌리지 않아요. 18바퀴부터는 이 판 위에서 완성도를 끝까지 올려요. 구성을 다시 짜는 바퀴가 아니에요.
+
+결과는 `home` 에만 쌓여요. patternflow.work 에는 창작자가 보고 고른 뒤에 올라가요. 이 파일과 `incoming/`, `.claude/` 는 원래 레포로 가지 않아요.
 
 ## 무엇을 위해
 
@@ -39,10 +41,13 @@ patternflow.work 첫 화면(`/`)을 다듬는 바퀴예요. 한 바퀴는 PR 하
 
 ## 창작자가 정한 것
 
-- 히어로에서 「Get One」 과 「Build it — GitHub」 단추, 「Every Patternflow plays every pattern we make.」, 「Around 50 people have made one so far.」, 「Four knobs. The pattern answers as you turn them.」 를 창작자가 뺐어요. 다시 넣지 않아요. Crowd Supply 는 질문 안에서만 이어요.
-- 세 덩어리 글(Open-source hardware, Media art, made easy to make, Easy and fun)은 창작자가 쓴 글이에요. 자리와 모양은 바꿔도 되지만 문장은 고치지 않아요. 고칠 곳이 보이면 「가정」에 적어요.
-- 디자인의 결은 창작자가 고친 판 그대로예요. 지금 쓰는 크림 바탕, 잉크색, 산세리프 제목, 모노 작은 머리말, 가는 선이에요. 새 색, 새 글꼴, 그림자, 둥근 모서리, 그라디언트, 꾸밈 움직임은 넣지 않아요. 바꾸는 것은 크기, 간격, 차례, 정렬, 덜어내기예요.
-- 사진 벽은 다른 사람이 만든 기기만 보여요(`HomeOverview.tsx` 주석). 전시, 판매, 창작자 기기는 넣지 않아요.
+- **섹션과 차례는 그대로예요.** 히어로, 사진 벽(「Built by hand in … countries」), GitHub 링크와 세 덩어리 글, Use cases, 직접 돌려 보는 노브(`HomeLoop`), 질문, 언론 차례예요. 섹션을 더하거나 빼거나 자리를 바꾸지 않아요.
+- **글은 창작자가 다듬은 판이에요.** 세 덩어리 글, Use cases 카드, 질문과 답, 제목과 링크 글까지 문장을 고치지 않아요. 값(서명한 작품 $750, 부품값, 모금액)과 수도 그대로 둬요. 고칠 곳이 보이면 「가정」에 적어요.
+- 빌더 말 셋은 남이 쓴 글이라 낱말 하나도 고치지 않아요.
+- 히어로에 사기 단추를 넣지 않아요. 「Get One」, 「Build it — GitHub」, 「Every Patternflow plays every pattern we make.」, 「Around 50 people have made one so far.」, 「Four knobs. The pattern answers as you turn them.」 는 창작자가 뺐어요.
+- 디자인의 결은 지금 그대로예요. 크림 바탕, 잉크색, 산세리프 제목, 모노 작은 머리말, 가는 선이에요. 새 색, 새 글꼴, 그림자, 둥근 모서리, 그라디언트, 꾸밈 움직임은 넣지 않아요. 바꾸는 것은 크기, 간격, 정렬, 사진 자르기, 덜어내기, 빠르기, 손에 닿는 느낌이에요.
+- 사진 벽은 다른 사람이 만든 기기만 보여요. 전시, 판매, 창작자 기기는 넣지 않아요.
+- 사진을 새로 만들거나 AI 로 그리지 않아요. 레포에 있는 사진만 써요.
 
 ## AI 가 만든 티를 빼요
 
@@ -57,33 +62,6 @@ patternflow.work 첫 화면(`/`)을 다듬는 바퀴예요. 한 바퀴는 PR 하
 - 주인공은 Patternflow 기기와 패턴이에요. 글로 설명하기보다 사람들이 만든 기기와 켜진 패널을 사진으로 크게 보여요.
 - PR 에 고치기 전과 뒤 화면을 같은 폭으로 둬요. 폰 390 이 먼저예요.
 
-## 질문 (창작자가 준 방향)
-
-지금 질문 다섯은 AI 가 임시로 쓴 거예요. 창작자 말로 「별론데」 예요. 아래는 창작자가 적은 질문과 답인데, 창작자 말로 「나는 방향 준거고」 예요. 문장은 바퀴가 쓰고 바퀴마다 더 낫게 다듬어요. 질문을 더하거나 빼거나 차례를 바꿔도 돼요. 지킬 것은 셋이에요. 아래 방향(직접 만들기를 권한다, 초보도 된다, 자료는 다 열려 있다, 도움 받는 길이 여럿이다)을 따르고, 사이트에 있는 사실과 아래 답에 든 사실만 쓰고, 숫자와 주장을 지어내지 않아요. 사이트 글은 영어이고 `docs/voice.md` 대로 써요.
-
-> 가지고 싶어요, 살 수 있나요?
-> → 크라우드 펀딩을 했어요. 2만3천달러정도 모금되었고 관심있으시면 보세요. 그치만 직접 만드는걸 추천드려요. 더 빠르고 재밌고 저렴하거든요.
->
-> 초보자도 만들 수 있어요?
-> → 직접 재료를 구매하고 프린팅하고 납땜해서 하드웨어부터 만들어요. 정말 쉽고 간단한 구성이라 하드웨어 입문용으로 쓰셔도 되어요. 그런분들 여럿 계시고 재밌었다고 해주셨어요.
->
-> 어떻게 만들어요? (이건 전꺼랑 순서 어케하지? 몰루)
-> → 깃허브에 모든 자료가 정리되어있고 빌드가이드도 있어요. 웹에도 가이드탭에 잘 정리되어있어서 그걸 보고 진행하셔도 되요. 거기서 시뮬레이션을 미리 보셔도 좋구요.
->
-> 패턴 어디서 만들어요?
-> → 커뮤니티창 안에 패턴랩 있고 막... ㅇ란렁나런ㅇ란어
->
-> 만들다 문제 생기면 어떡하죠?
-> → 디스코드에 들어오셔서 물어보셔도 되구 깃허브 이슈로, 아님 인스타 디엠으로 주셔도 되요 편한 방식으로...
->
-> 이런것들? 전시 워크숍 콜라보 그건 사실 여기에 올릴 내용들은 아니긴 해. 소리 그건 넣으면 좋고 응.
-
-- 「Exhibitions, workshops, or collaborations?」 는 빼요.
-- 소리 · MIDI 질문은 남겨요. 지금 답(Editions 의 Audio · Performance, Features 쪽)은 사이트에 있는 사실이라 그대로 써도 돼요.
-- 「패턴 어디서 만들어요?」 는 창작자 답이 끊겼어요. 사이트에 있는 사실로 채워요. Pattern Lab(`/pattern-lab`)에서 AI 로 패턴을 만들고, Community 에 올리면 어느 Patternflow 든 그 패턴을 틀어요. 기기 없이 브라우저에서 노브를 돌려 보는 Pattern 탭은 이 답에 합쳐요.
-- 「초보자도」 와 「어떻게」 의 차례는 창작자도 정하지 않았어요. 바퀴가 정하고 까닭을 PR 에 적어요.
-- 링크는 사이트에 이미 있는 것만 써요. GitHub `https://github.com/engmung/Patternflow` 와 이슈, Discord `https://discord.gg/Vr9QtsxeTk`, Instagram `https://www.instagram.com/patternflow.work/`, `CROWD_SUPPLY_URL`, `/guide`, `/guide/build` 예요.
-
 ## 브랜드를 말할 때
 
 브랜드 말은 `docs/manifesto.md` 와 `README.md` 에서 가져와요. 그 두 문서에 있는 사실과 낱말만 써요. 매니페스토는 `check:human-lock` 이 지키는 글이라 고치지 않고 읽기만 해요. 수(만든 사람 수, 나라 수)는 코드의 데이터에서 세서 쓰고, 센 방법을 PR 에 적어요. `web/src/components/sections/InsideGlobe/builds.ts` 같은 곳이에요.
@@ -93,11 +71,10 @@ patternflow.work 첫 화면(`/`)을 다듬는 바퀴예요. 한 바퀴는 PR 하
 하는 곳은 `/` 의 첫 칸이에요.
 
 - `web/src/components/sections/Hero.tsx`, `HomeOverview.tsx`, `HomeOverview.module.css`, `HomeOverview.test.tsx`
+- `web/src/components/sections/HomeLoop.tsx`, `HomeLoop.module.css`, `HomeLoop.test.tsx`
 - `web/src/components/sections/RightPanel.tsx` 의 hero 칸
-- `web/src/components/layout/Footer.tsx` 와 `web/src/app/globals.css` 의 hero 와 footer 규칙
-- `web/src/components/sections/` 아래의 새 컴포넌트와 모듈 CSS
+- `web/src/components/layout/Footer.tsx`, `MobileHeader.tsx` 의 모양, `web/src/app/globals.css` 의 hero 와 footer 규칙
 - `web/public/press/`
-- 데스크톱 왼쪽 지구본 위 안내 글(`InsideGlobe/GlobeViewer.tsx:102`)
 
 안 하는 것이에요.
 
@@ -123,8 +100,8 @@ patternflow.work 첫 화면(`/`)을 다듬는 바퀴예요. 한 바퀴는 PR 하
 3. **앞 바퀴와 글.** 앞 바퀴 PR 의 「남은 것」과, 앞 바퀴 PR 에 달린 창작자 글을 찾은 것 목록에 더해요. 창작자 글은 `author_association` 이 `OWNER`, `MEMBER`, `COLLABORATOR` 이고 Claude Code 꼬리말(`Generated by [Claude Code]`, `Generated with [Claude Code]`)이 없는 글이에요. 일꾼은 `patternflow-bot` 계정이라 `MEMBER` 로 보여서 꼬리말로 가려요. 창작자 글이 가장 먼저예요.
 4. **다 고치기.** 찾은 것을 다 고쳐요. 섹션마다 따로 고치지 말고 한 규칙(간격 단위, 글자 크기 차례, 선)을 세워 첫 화면 전체에 맞춰요.
 5. **다시 보고 또 고치기.** 고친 뒤 다시 찍어 2번부터 다시 해요. 새로 보이는 어긋남(고치다 생긴 것 포함)을 또 고쳐요. 이 고리를 적어도 두 번 돌고, 더 찾을 것이 없을 때 멈춰요.
-6. 1바퀴는 맨 아래 「1바퀴가 할 것」 열세 가지를 다 하고, 그 위에서 2~5번을 해요.
-7. **`[BLOCKED]` 로 창작자를 기다리지 않아요.** 창작자는 자고 있어요. 막히면 할 수 있는 만큼 하고, 막힌 까닭은 「가정」에 적어요.
+6. 2번에서 볼 곳은 맨 아래 「볼 곳」에 더 있어요.
+7. **`[BLOCKED]` 로 창작자를 기다리지 않아요.** 막히면 할 수 있는 만큼 하고, 막힌 까닭은 「가정」에 적어요.
 
 ## 증거
 
@@ -205,22 +182,19 @@ await browser.close();
 
 글은 `docs/voice.md` 대로 써요.
 
-## 1바퀴가 할 것
+## 볼 곳
 
-1바퀴는 아래 열세 가지를 다 해요. 12월 12일 `home` 첫 커밋을 재서 적었어요. 폰 첫인상에 닿는 것을 위에 뒀어요. 데스크톱은 1440×900 에서 오른쪽 패널이 689px 이에요. 폰은 390×844 예요.
+바퀴마다 아래를 다 재고, 가장 약한 곳을 가장 크게 고쳐요. 앞 바퀴가 고친 곳도 새로 봐요.
 
-| 번호 | 무엇 | 까닭 | 고칠 곳 | 확인 |
-|---|---|---|---|---|
-| 1 | 폰 첫 화면 844px 이 무엇인지 말해요 | Instagram 에서 온 사람이 처음 보는 화면이에요. 390 첫 화면엔 로고, 두 줄 소개, 영상, 첫 덩어리 제목까지 보여요. 영상이 342×192 로 화면의 큰 몫을 써요. 처음 온 사람이 첫 화면에서 「무엇 · 무엇을 할 수 있는지」 를 아는지 재요. 히어로에 사기 단추는 넣지 않아요. | `web/src/components/sections/Hero.tsx:173`~`:235`, `globals.css` 의 hero 규칙 | 390 첫 화면 사진 고치기 전과 뒤 |
-| 2 | 낡은 시험을 지금 화면에 맞춰요 | `HomeOverview.test.tsx` 가 예전 초안을 봐요. h2 「Patternflow is an LED synthesizer for playing light.」, h3 셋, 링크 0개를 찾아서 `npx vitest run src/components/sections/HomeOverview.test.tsx` 가 빨개요(1 failed). | `web/src/components/sections/HomeOverview.test.tsx` | 그 시험이 초록 |
-| 3 | 질문을 창작자가 준 방향으로 다시 써요 | 지금 다섯은 AI 가 임시로 쓴 거예요. 방향은 위 「질문」 절에 있어요. 문장은 바퀴가 쓰고, 뒤 바퀴들이 계속 다듬어요. 「Exhibitions…」 는 빼고, 소리 질문은 남기고, 「Can I try it without building…」 은 패턴 답에 합쳐요. | `web/src/components/sections/HomeOverview.tsx:253`~`:368` | 질문 목록과 링크를 보는 시험, `check:voice`, 390 · 1440 사진 |
-| 4 | 생태계를 한눈에 보여요 | 창작자가 바란 「어떤 브랜드인지 · 생태계」 가 화면에 따로 없어요. 만들기 → 연주 → 패턴 만들기 → 나누기 → 세계의 Patternflow 가 그 패턴을 틀기, 이 고리를 매니페스토의 말로 짧게 보여요. 세 덩어리 글의 문장은 그대로 둬요. | `web/src/components/sections/` 새 컴포넌트, `HomeOverview.tsx` 의 자리 | 390 · 1440 사진, 쓴 말이 매니페스토 어디에 있는지 PR 에 |
-| 5 | 섹션 사이 간격과 머리말이 한 규칙이에요 | 세 덩어리 글, 사진 벽, 빌더 말, 질문, 언론, 푸터의 위아래 여백과 선을 px 로 재서 한 규칙으로 맞춰요. 머리말(FROM PEOPLE WHO BUILT ONE, QUESTIONS, IN THE PRESS) 은 있는데 사진 벽엔 없어요. | `web/src/components/sections/HomeOverview.module.css` | 고치기 전과 뒤의 여백 표, 390 · 1440 사진 |
-| 6 | 히어로 로고 마크와 글자가 한 덩어리로 맞아요 | 새 마크(`Hero.tsx:176`~`:187`)와 「Patternflow」 글자의 높이, 사이 간격, 아랫줄을 1440 과 390 에서 재요. 어긋나면 맞춰요. | `web/src/components/sections/Hero.tsx:176`~`:187`, `globals.css` 의 `.hero-mark` | 두 폭에서 잰 값, 사진 |
-| 7 | 사진 벽 밑 안내 글이 폰에서 틀리지 않아요 | 「explore the globe on the left」 인데 폰엔 왼쪽 지구본이 없어요. | `web/src/components/sections/HomeOverview.tsx:217` | 390 · 1440 사진 |
-| 8 | 사진 벽이 열리자마자 다른 사진으로 바뀌지 않아요 | 서버는 `orderedBuilds` 앞 12장을 그리고, 하이드레이션 뒤 `useEffect` 가 무작위 12장으로 바꿔요(`:183`~`:185`). 첫 화면에서 사진이 한 번 갈려요. | `web/src/components/sections/HomeOverview.tsx:58`~`:82`, `:183`~`:185` | 렌더 시험, 로드 뒤 3초 동안 사진 주소가 그대로인지 |
-| 9 | 빌더 말 셋이 읽기 좋은 길이와 모양이에요 | SimonePDA 말이 1440 에서 일곱 줄이고 다른 둘보다 두 배 길어요. 셋의 글자 크기와 줄 길이를 재서 한 모양으로 맞춰요. 말의 낱말은 고치지 않아요(남의 말이에요). | `web/src/components/sections/HomeOverview.tsx:84`~`:103`, `HomeOverview.module.css:110`~`:145` | 390 · 1440 사진 |
-| 10 | 질문 목록과 언론 섹션 사이에 선이 두 줄로 서지 않아요 | 마지막 질문의 아랫선(`.faqItem` `border-bottom`)과 `.press` 윗선이 1440 에서 65px 간격으로 겹쳐 보여요. 폰도 같아요. | `web/src/components/sections/HomeOverview.module.css:144`~`:150`, `:234`~`:237` | 390 · 1440 사진 |
-| 11 | 언론 로고가 한 줄의 무게로 읽혀요 | 네 칸 그리드에 로고가 칸 왼쪽에 붙어(`object-position: left center` `:269`) 오른쪽 칸이 633px 대신 547px 에서 끝나요. 네모 로고(41px)와 가로 로고(128~156px)의 무게가 들쭉날쭉하고, DigiKey 빨강이 혼자 튀어요. | `web/src/components/sections/HomeOverview.module.css:240`~`:285`, `HomeOverview.tsx:105`~`:155`, `:371`~`:395` | 390 · 1440 사진, 각 로고의 그려진 폭과 높이 표 |
-| 12 | 데스크톱 푸터의 가운뎃점이 줄 끝에 혼자 남지 않아요 | 689px 패널에서 「Firmware & web code — MIT ·」 다음이 줄을 넘어가서 `·` 가 줄 끝에 매달려요. 640px 아래에선 점을 숨겨서 괜찮아요. | `web/src/components/layout/Footer.tsx:5`~`:10`, `web/src/app/globals.css:798`~`:809` | 1440 사진, 점이 줄 끝에 없음 |
-| 13 | 데스크톱 지구본이 무엇인지 말해요 | 1440 첫 화면의 왼쪽 절반이 지구본인데 위 글은 「Click a marker to explore」 뿐이에요. 표시가 세계의 빌더가 만든 기기라는 말이 없어요. `builds.ts` 에 `category: 'builds'` 줄이 24개예요. 그 가운데 창작자 기기와 사진 없는 줄은 사진 벽이 빼요. | `web/src/components/sections/InsideGlobe/GlobeViewer.tsx:102` | 1440 사진, 수를 센 방법 |
+- **폰에서 처음 열 때.** CPU 4배 느리게, 1.6Mbps 로 늦춰서 재요. 첫 그림이 언제 뜨나요? 가장 큰 그림(LCP)은 언제 서나요? 뜨는 동안 자리가 밀리나요(CLS)? 받는 양은 얼마인가요?
+- **Instagram 안에서 여는 화면.** 위아래 막대 때문에 첫 화면이 더 짧아요. 390×664 로도 찍어요.
+- **여러 폭.** 360, 390, 430, 600, 768, 900, 1024, 1280, 1440, 1920 에서 줄바꿈, 한 낱말만 남는 줄, 가로 넘침, 사진 자르기를 봐요.
+- **사진.** 벽의 사진 아홉 장이 같은 크기와 밝기로 읽히나요? 패널이 잘리거나 흐린 사진은 없나요? 폰이 받는 사진이 그려지는 크기보다 크지 않나요?
+- **Use cases 띠.** 폰에서 다음 카드가 있다는 것이 보이나요? 넘길 때 걸리거나 튀지 않나요?
+- **노브 넷.** 폰에서 손가락으로 돌릴 때 화면이 같이 스크롤되지 않나요? 처음 온 사람이 돌려도 되는 것인 줄 아나요?
+- **글자.** 크기 단계가 몇 개인가요? 줄 간격과 글자 폭이 크기마다 맞나요?
+- **키보드와 화면 읽기 프로그램.** 초점이 보이나요? 순서가 맞나요? 대비가 4.5:1 을 넘나요?
+
+## 멈출 때
+
+고치기 전과 뒤 사진을 나란히 놓았을 때 창작자가 바로 알아볼 만한 것을 하나도 못 찾으면, 작은 것을 억지로 고치지 않아요. PR 본문 첫 줄 아래에 「첫 화면은 여기서 멈춰도 돼요」 라고 적고, 잰 값만 남기고 `[DONE]` 을 달아요.

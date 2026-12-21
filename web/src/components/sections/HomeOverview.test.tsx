@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { builds, countCountries } from './InsideGlobe/builds';
 import HomeOverview from './HomeOverview';
 
@@ -63,7 +63,7 @@ function jpegSize(src: string): [number, number] {
   }
   throw new Error(`no frame header in ${src}`);
 }
-const QUOTED = ['simonepda-uae', 'jof-patternflood-usa', 'saladman-uk'];
+const QUOTED = ['simonepda-lasercut-uae', 'jof-patternflood-usa', 'saladman-uk'];
 const others = builds.filter(
   (b) =>
     b.category === 'builds' &&
@@ -78,25 +78,34 @@ const others = builds.filter(
 const DARK = /powered down|switched off|mid-build|without its panel|Inside |Close-up|soldering|from behind|under its|back view|back cover|side angle|front angle|front view|, view [0-9]|Ajman, UAE|^Detail of|above the mixer in a dark/;
 
 describe('HomeOverview', () => {
+  it('links to the repository just above Open-source hardware', () => {
+    render(<HomeOverview />);
+    const about = section('About Patternflow');
+    const repo = within(about).getByRole('link', { name: 'All project files on GitHub' });
+    const heading = within(about).getByRole('heading', { name: 'Open-source hardware' });
+    expect([...about.querySelectorAll('a, h2')].slice(0, 2)).toEqual([repo, heading]);
+    expect(repo).toHaveAttribute('href', 'https://github.com/engmung/Patternflow');
+    expect(repo).toHaveAttribute('target', '_blank');
+    expect(repo).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
   it('keeps the three blocks of prose as the maker wrote them, with no links', () => {
     render(<HomeOverview />);
     const about = section('About Patternflow');
     expect(within(about).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Open-source hardware',
-      'Media art, made easy to make',
+      'Media art anyone can make',
       'Easy and fun',
     ]);
     const prose = [...about.querySelectorAll('p.blockBody')];
     expect(prose).toHaveLength(3);
     expect(prose[2].textContent).toContain('together they become a living ecosystem.');
-    // Word for word, with "do not" held on one line.
-    expect(prose[1].textContent).toContain('You do\u00a0not need');
-    expect(prose[1].textContent!.replace(/\u00a0/g, ' ')).toBe(
-      'Even if you have never soldered before, you can finish the hardware. You do not need to write code either. Use AI to create your own pattern and share it with everyone.',
+    expect(prose[1].textContent).toBe(
+      "Even if you've never soldered before, you can finish the hardware. You don't need to write code either. Use AI to create your own pattern and share it with everyone.",
     );
     for (const p of prose) expect(p.querySelectorAll('a')).toHaveLength(0);
-    // The section's one kind of link is a builder's photo, to the build's pin.
-    for (const a of within(about).getAllByRole('link')) {
+    // Inside the blocks only the builders' photos link to their pins.
+    for (const a of about.querySelectorAll('.block a')) {
       expect(a.getAttribute('href')).toMatch(/^\/inside\//);
     }
   });
@@ -116,17 +125,16 @@ describe('HomeOverview', () => {
       expect(kids.map((k) => k.tagName)).toEqual(['H2', 'P', 'FIGURE']);
       return kids[2] as HTMLElement;
     });
-    const order = ['jof-patternflood-usa', 'simonepda-uae', 'saladman-uk'];
+    const order = ['jof-patternflood-usa', 'simonepda-lasercut-uae', 'saladman-uk'];
     expect(posts.map((post) => post.querySelector('a')!.getAttribute('href'))).toEqual(
       order.map((slug) => `/inside/${slug}`),
     );
-    // Each builder's own words, under the block their build and words show:
-    // a case of jof's own under "their own enclosures", SimonePDA's
-    // patterns from a chatbot under "Use AI", saladman's jams with the kids
-    // under "Easy and fun".
-    expect(posts[0].textContent).toContain('a nice crossover of hacker culture and arts');
-    expect(posts[1].textContent).toContain('patterns designed and coded using even simple chatbots');
-    expect(posts[2].textContent).toContain('for me and my kids to jam with');
+    const excerpts = [
+      "it's like a nice crossover of hacker culture and arts",
+      'fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
+      'I had to build one for me and my kids to jam with.',
+    ];
+    expect(posts.map((post) => post.querySelector('blockquote')?.textContent)).toEqual(excerpts);
     // saladman's Patternflow is the lower left of a wall of boomboxes, so the
     // photo is drawn 1.5 times from there and the lit panel runs the post.
     // The other two fill their photos and are drawn as they are.
@@ -135,18 +143,25 @@ describe('HomeOverview', () => {
     expect(zoom(posts[1]).transform).toBe('');
     expect(zoom(posts[2]).transform).toBe('scale(1.5)');
     expect(zoom(posts[2]).transformOrigin).toBe('2% 88%');
-    // With no section name over them, the line under the name says who is
-    // speaking: someone who built one, where they built it.
+    const rest = ['an important way to connect', 'patterns designed and coded using even simple chatbots', 'a beautiful journey'];
     for (const [i, post] of posts.entries()) {
       const pin = builds.find((b) => b.slug === order[i])!;
-      expect(post.textContent).toContain(`Built in ${pin.location.label}`);
+      const quote = post.querySelector('blockquote')!;
+      const toggle = within(post).getByRole('button', { name: `Read full quote by ${pin.maker}` });
       expect(within(post).getByRole('img')).toBeTruthy();
+      expect(post.textContent).not.toContain(pin.location.label);
+      expect(toggle).toHaveAttribute('aria-controls', quote.id);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(quote.textContent).toContain(excerpts[i]);
+      expect(quote.textContent).toContain(rest[i]);
+      expect(post.textContent).toContain(pin.location.label);
+      expect(within(about).getAllByRole('button', { expanded: true })).toHaveLength(1);
+      fireEvent.click(within(post).getByRole('button', { name: `Collapse quote by ${pin.maker}` }));
+      expect(quote.textContent).toBe(excerpts[i]);
+      expect(post.textContent).not.toContain(pin.location.label);
     }
-    const css = moduleCss('HomeOverview.module.css');
-    expect(css).toMatch(/\.blockBody \+ \.post\s*\{\s*margin-top: var\(--pf-home-item\);/);
-    // "Built in Leeds, United Kingdom" broke as "United / Kingdom" beside
-    // a 129px photo on a 390px phone.
-    expect(css).toMatch(/\.postPlace\s*\{[^}]*text-wrap: balance;/);
   });
 
   it('says the line over the wall and the three titles out loud at one size, and the rest in mono', () => {
@@ -161,12 +176,13 @@ describe('HomeOverview', () => {
     render(<HomeOverview />);
     const titles = within(section('About Patternflow')).getAllByRole('heading', { level: 2 });
     const wall = within(section('Community builds')).getByRole('heading', { level: 2 });
-    for (const h of [wall, ...titles]) {
+    const cases = within(section('Use cases')).getByRole('heading', { level: 2 });
+    for (const h of [wall, ...titles, cases]) {
       expect(h.classList.contains('display')).toBe(true);
       expect(h.classList.contains('kicker')).toBe(false);
     }
     for (const h of titles) expect(h.classList.contains('blockTitle')).toBe(true);
-    for (const region of ['Questions', 'In the Press']) {
+    for (const region of ['Questions', 'Next steps', 'In the Press']) {
       const name = within(section(region)).getByRole('heading', { level: 2 });
       expect(name.classList.contains('kicker')).toBe(true);
     }
@@ -186,15 +202,14 @@ describe('HomeOverview', () => {
     expect(body).toMatch(/color: var\(--ink\);/);
     expect(body).toMatch(/font-size: var\(--pf-home-lead\);/);
     expect(css).not.toMatch(/--pf-home-title/);
-    // The display size is the hero's line's and the steps' titles'
-    // (HomeLoop.test.tsx), and never a heading's in this file.
+    // The display size belongs to the hero's line.
     const globals = readFileSync(path.resolve(__dirname, '../../app/globals.css'), 'utf8').replace(
       /\/\*[\s\S]*?\*\//g,
       '',
     );
     expect(globals).toMatch(/\.hero-copy \.kicker\s*\{[^}]*font-size: var\(--pf-home-display\);/);
     expect(globals).toMatch(/--pf-home-display: clamp\(23px, 5\.55cqi, 40px\);/);
-    expect(globals).toMatch(/--pf-home-display: max\(min\(22px, 6\.4cqi\), 5\.55cqi\);/);
+    expect(globals).toMatch(/--pf-home-display: max\(min\(21px, 5\.65cqi\), 5\.55cqi\);/);
     // The poster size, one value for every width: 32px on a 342px phone
     // column and a 312px one, 54px in a 1440px window's 577px column.
     const poster = globals.match(/--pf-home-poster: clamp\((\d+)px, ([\d.]+)cqi, (\d+)px\);/)!;
@@ -217,36 +232,30 @@ describe('HomeOverview', () => {
     expect(lead).toMatch(/padding-top: 0;/);
   });
 
-  it('opens on the wall of builds, and puts the four steps right under it', () => {
+  it('offers the browser instrument right after Use cases, before the questions', () => {
     const { container } = render(<HomeOverview />);
     const regions = [...container.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    // The wall stood fourth, at 1,618px on a 390px phone, under the prose
-    // and the steps, and the first screen ended on grey text. Then the
-    // steps stood under the prose, their rule at 1,741px on a 390px phone,
-    // past the second screen's end at 1,688.
     expect(regions).toEqual([
       'Community builds',
-      'Next steps',
       'About Patternflow',
+      'Use cases',
+      'Next steps',
       'Questions',
       'In the Press',
     ]);
     const steps = within(section('Next steps')).getAllByRole('link');
     expect(steps.map((a) => a.getAttribute('href'))).toEqual([
-      '/guide/build',
       '/pattern',
+      '/guide/build',
       '/pattern-lab',
       '/community',
     ]);
   });
 
-  it('counts the countries over the wall from the pins the globe counts, so the two agree', () => {
+  it('counts the countries over the wall from every hand-built pin, so it agrees with the globe', () => {
     render(<HomeOverview />);
     const wall = section('Community builds');
-    // GlobeViewer says "N Patternflows built by hand in M countries" over the
-    // desktop's globe, from every pin built by hand. The wall said 11 under
-    // a globe that said 14 when it counted only its own photos.
-    const handBuilt = builds.filter((b) => b.category === 'builds');
+    const handBuilt = builds.filter((b) => b.kind === 'build' && b.category !== 'in-use');
     expect(wall.textContent).toContain(`Built by hand in ${countCountries(handBuilt)} countries`);
     // A phone has no globe on its left, so the note does not send anyone there.
     expect(wall.textContent).not.toMatch(/globe|on the left/i);
@@ -338,43 +347,191 @@ describe('HomeOverview', () => {
     }
   });
 
-  it('leaves the three builds whose words are below off the wall, so none is on the page twice', () => {
+  it('leaves builds shown in the posts or Use cases off the wall, so none is on the page twice', () => {
     render(<HomeOverview />);
     const wall = within(section('Community builds'))
       .getAllByRole('link')
       .map((a) => a.getAttribute('href'));
-    for (const slug of QUOTED) {
+    for (const slug of [...QUOTED, 'dmitryleeo-russia']) {
       expect(wall).not.toContain(`/inside/${slug}`);
     }
   });
 
-  it('tells someone about to build what it takes, as the build guide does', () => {
+  it('opens the builders’ photos from Use cases and links to their videos in the captions', () => {
+    render(<HomeOverview />);
+    const world = section('Use cases');
+    const figures = [...world.querySelectorAll('figure')];
+    expect(figures.map((f) => f.querySelector('.sceneTitle')?.textContent)).toEqual([
+      'Christmas on the big screen',
+      'Figures',
+      'RELE in Naples',
+      'A signed artwork',
+      'Playing a painting',
+      'Eight panels in sync',
+    ]);
+    const photoLinks = figures.map((f) => f.querySelector('a.scenePhoto')?.getAttribute('href'));
+    expect(photoLinks).toEqual([
+      '/inside/seunghun-sdsc-seoul',
+      '/inside/dmitryleeo-russia',
+      '/inside/rele-connect-italy',
+      '/inside/seunghun-san-francisco',
+      '/inside/seunghun-anbu-seoul',
+      'https://www.instagram.com/p/DgTXBUSSGrv/',
+    ]);
+    for (const figure of figures) {
+      expect(within(figure).getByRole('img')).toBeTruthy();
+    }
+    const liveTab = 'https://www.youtube.com/@dmitryleeo/streams';
+    expect(within(figures[1]).getByRole('link', { name: 'Watch on YouTube' }))
+      .toHaveAttribute('href', liveTab);
+    expect(builds.find((build) => build.slug === 'dmitryleeo-russia')?.links)
+      .toContainEqual(expect.objectContaining({ href: liveTab }));
+    expect(within(figures[2]).getByRole('link', { name: 'Watch on Instagram' }))
+      .toHaveAttribute('href', 'https://www.instagram.com/p/Dg5oiVxCJnE/');
+    const covers = figures.slice(0, 3).map((figure) =>
+      new URL(within(figure).getByRole('img').getAttribute('src')!, 'http://x').searchParams.get('url'),
+    );
+    expect(covers).toEqual(['/builds/sdsc/tree.jpg', '/builds/dmitryleeo/figures.jpg', '/builds/rele/party.jpg']);
+    for (const slug of ['dmitryleeo-russia', 'rele-connect-italy']) {
+      const images = builds.find((build) => build.slug === slug)!.images!;
+      expect(images.length).toBeGreaterThan(1);
+      for (const image of images) expect(jpegSize(image.src)[0]).toBeGreaterThan(0);
+    }
+  });
+
+  it('opens the Christmas set without hardware and keeps the setup guide on the Seoul pin', () => {
+    render(<HomeOverview />);
+    const pin = builds.find((b) => b.slug === 'seunghun-sdsc-seoul')!;
+    const card = within(section('Use cases')).getByText('Christmas on the big screen').closest('figure')!;
+    const play = 'https://engmung.github.io/patternflow-ensemble/#christmas';
+    const watch = 'https://www.instagram.com/p/Dg68BQmyeos/';
+    const guide = 'https://engmung.github.io/patternflow-ensemble/show-guide.html#en';
+    expect(pin).toMatchObject({ kind: 'showing', category: 'in-use', originId: 'seoul-v1', date: '2026-12' });
+    expect(pin.description).toMatch(/Seoul Design Startup Center.*press Play.*fourth knob/);
+    expect(pin.links?.map((link) => link.href)).toEqual([play, watch, guide]);
+    expect(card).toHaveTextContent(/press Play and drag the fourth knob up/);
+    expect(within(card).getByRole('link', { name: 'Try it without a panel' })).toHaveAttribute('href', play);
+    expect(within(card).getByRole('link', { name: 'Watch on Instagram' })).toHaveAttribute('href', watch);
+    expect(card.querySelector('a.scenePhoto')).toHaveAttribute('href', `/inside/${pin.slug}`);
+    expect(pin.images?.map((img) => img.src)).toEqual(['/builds/sdsc/tree.jpg', '/builds/sdsc/galaxy.jpg']);
+    for (const img of pin.images!) expect(jpegSize(img.src)).toEqual([960, 1200]);
+  });
+
+  function phoneCarousel() {
+    render(<HomeOverview />);
+    const cases = section('Use cases');
+    const row = cases.querySelector<HTMLElement>('#use-cases')!;
+    Object.defineProperties(row, {
+      clientWidth: { value: 390 },
+      scrollWidth: { value: 48 + 318 * row.children.length + 10 * (row.children.length - 1) },
+    });
+    Array.from(row.children).forEach((card, i) => {
+      Object.defineProperties(card, {
+        offsetWidth: { value: 318 },
+        offsetLeft: { value: 24 + 328 * i },
+      });
+    });
+    row.scrollTo = vi.fn();
+    return { cases, row, photos: within(row).getAllByRole('img') };
+  }
+
+  it('keeps the arrows and dots in step with a swipe', () => {
+    const { cases, row } = phoneCarousel();
+    const back = within(cases).getByRole('button', { name: 'Previous use case' });
+    const next = within(cases).getByRole('button', { name: 'Next use case' });
+    const status = within(cases).getByRole('status');
+    const current = () => [...cases.querySelectorAll('[data-current]')].findIndex(
+      (dot) => dot.getAttribute('data-current') === 'true',
+    );
+    expect(back).toBeDisabled();
+    expect(current()).toBe(0);
+    fireEvent.click(next);
+    expect(row.scrollTo).toHaveBeenCalledWith({ left: 316 });
+    fireEvent.scroll(row, { target: { scrollLeft: 644 } });
+    expect(current()).toBe(2);
+    expect(status).toHaveTextContent('3 of 6. RELE in Naples');
+    fireEvent.scroll(row, { target: { scrollLeft: row.scrollWidth - row.clientWidth } });
+    expect(next).toBeDisabled();
+    expect(current()).toBe(5);
+    expect(status).toHaveTextContent('6 of 6. Eight panels in sync');
+    fireEvent.click(back);
+    expect(row.scrollTo).toHaveBeenCalledWith({ left: 1300 });
+    fireEvent.scroll(row, { target: { scrollLeft: -230 } });
+    expect(back).toBeDisabled();
+    expect(current()).toBe(0);
+  });
+
+  it('leaves touch scrolling to the browser and moves to a tapped preview', () => {
+    const { row, photos } = phoneCarousel();
+    const touch = { pointerType: 'touch', pointerId: 2 };
+    fireEvent.pointerDown(photos[0], { ...touch, clientX: 290 });
+    fireEvent.pointerMove(photos[0], { ...touch, clientX: 110 });
+    fireEvent.pointerCancel(photos[0], touch);
+    expect(row.scrollLeft).toBe(0);
+    expect(row.scrollTo).not.toHaveBeenCalled();
+    const path = window.location.pathname;
+    fireEvent.click(photos[1], { detail: 1 });
+    expect(row.scrollTo).toHaveBeenCalledWith({ left: 316 });
+    expect(window.location.pathname).toBe(path);
+    fireEvent.scroll(row, { target: { scrollLeft: 316 } });
+    expect(row.children[1]).toHaveAttribute('data-active', 'true');
+  });
+
+  it('follows a mouse drag without opening the photo on release and keeps ordinary clicks', () => {
+    const { row, photos } = phoneCarousel();
+    const mouse = { pointerType: 'mouse', pointerId: 1, button: 0 };
+    const path = window.location.pathname;
+    fireEvent.pointerDown(photos[0], { ...mouse, clientX: 260 });
+    fireEvent.pointerMove(photos[0], { ...mouse, clientX: 120 });
+    expect(row.scrollLeft).toBe(140);
+    fireEvent.pointerUp(row, { ...mouse, clientX: 120 });
+    expect(row).not.toHaveAttribute('data-dragging');
+    expect(row.scrollTo).toHaveBeenCalledWith({ left: 316 });
+    fireEvent.click(photos[0], { detail: 1 });
+    expect(window.location.pathname).toBe(path);
+    fireEvent.scroll(row, { target: { scrollLeft: 316 } });
+    fireEvent.pointerDown(photos[1], { ...mouse, clientX: 120 });
+    fireEvent.pointerUp(photos[1], { ...mouse, clientX: 122 });
+    fireEvent.click(photos[1], { detail: 1 });
+    expect(window.location.pathname).toBe('/inside/dmitryleeo-russia');
+    window.history.replaceState(null, '', path);
+  });
+
+  it('recommends building your own right after the assembled option', () => {
+    render(<HomeOverview />);
+    const buy = within(section('Questions')).getByText('Can I buy one?').closest('details')!;
+    const paragraphs = buy.querySelectorAll('p');
+    expect(paragraphs[0]).toHaveTextContent(/assembled Patternflow.*Crowd Supply/);
+    expect(paragraphs[0].querySelector('a')).toHaveAttribute('href', 'https://www.crowdsupply.com/engmung/patternflow');
+    expect(paragraphs[1]).toHaveTextContent(/^We still recommend building your own\.$/);
+    expect(paragraphs[1].querySelector('a')).toHaveAttribute('href', '/guide/build');
+    expect(paragraphs[2]).toHaveTextContent(/signed work.*certificate.*\$750.*\$500/);
+    expect(paragraphs[2].querySelector('a')).toHaveAttribute('href', '/contact');
+    expect(paragraphs[3]).toHaveTextContent('$23,000');
+  });
+
+  it('gives the cost and time before linking to the build guides', () => {
     const { container } = render(<HomeOverview />);
     const how = [...container.querySelectorAll('details')].find(
       (d) => d.querySelector('summary')!.textContent === 'How do I build one?',
     )!;
-    // The guide's figures: ~2 weeks for the parts, ~10 h of printing on a
-    // 256 mm bed, ~1 h of soldering and assembly.
-    expect(how.textContent).toMatch(/\$100–\u2060200 and take about two weeks to arrive/);
-    expect(how.textContent).toMatch(/about ten hours on a 256\u00a0mm bed/);
-    expect(how.textContent).toMatch(/soldering and assembly take an hour or so/);
+    const paragraphs = how.querySelectorAll('p');
+    expect(paragraphs[0]).toHaveTextContent(/\$100–\u2060200.*about an hour.*30 minutes for soldering and 30 for assembly/);
+    expect(paragraphs[1]).toHaveTextContent(/two weeks.*ten hours to print on a 256 mm bed/);
+    expect(paragraphs[2].querySelector('a')).toHaveAttribute('href', '/guide/build');
   });
 
   it('tells a beginner what the build guide says about the board, and nothing it does not', () => {
     const { container } = render(<HomeOverview />);
     const beginner = [...container.querySelectorAll('details')].find(
-      (d) => d.querySelector('summary')!.textContent === 'Can I build one if I am a beginner?',
+      (d) => d.querySelector('summary')!.textContent === 'Can I build one as a beginner?',
     )!;
-    // BUILD_GUIDE.md: "every joint is big, forgiving through-hole, and the
-    // board was deliberately kept that simple so a first-time solderer can
-    // finish it". It says nothing of what iron it takes, and the answer
-    // said "a basic soldering iron is enough" until 13 December 2026.
-    expect(beginner.textContent).toMatch(/Every joint is big\s+and through-hole/);
-    expect(beginner.textContent).toMatch(/someone soldering for\s+the first time can finish it/);
+    expect(beginner.textContent).toMatch(/Every solder joint is big through-hole/);
+    expect(beginner.textContent).toMatch(/first-timer can finish it/);
     expect(beginner.textContent).not.toMatch(/soldering iron/);
     // The first soldering jobs on the map, from their pins in builds.ts.
-    expect(beginner.textContent).toMatch(/the first things they ever\s+soldered/);
-    expect(beginner.textContent).toMatch(/two kids built one each on a rainy day/);
+    expect(beginner.textContent).toMatch(/first-time soldering\s+jobs/);
+    expect(beginner.textContent).toMatch(/Two kids in Switzerland built one each on a rainy day/);
   });
 
   it('answers how a pattern gets made, and leaves what the steps say to the steps', () => {
@@ -382,13 +539,10 @@ describe('HomeOverview', () => {
     const answer = (q: string) =>
       [...container.querySelectorAll('details')].find((d) => d.querySelector('summary')!.textContent === q)!
         .textContent!;
-    // Pattern Lab's own words for it: "paste it into any AI, then paste the
-    // code it returns" (CapturePanel).
-    expect(answer('Where do I make patterns?')).toMatch(/a prompt for any AI, and you paste the code that comes back/);
-    // Each of these is a step's, a few lines up the page.
+    expect(answer('Where do I make patterns?')).toMatch(/Copy its prompt into any AI and paste the\s+result back in/);
     const steps = section('Next steps').textContent!;
     const answers = section('Questions').textContent!;
-    for (const said of ['3D Patternflow you can turn', 'no account and no install', 'you do not need to write code']) {
+    for (const said of ['No account, no install.', 'No coding needed.']) {
       expect(steps).toContain(said);
       expect(answers).not.toContain(said);
     }
@@ -414,12 +568,15 @@ describe('HomeOverview', () => {
     expect(arrows[0].querySelector('path')!.getAttribute('stroke-width')).toBe('1.5');
   });
 
-  it('answers sound with the edition that has it', () => {
+  it('separates sound on the panel from playing a set in a browser', () => {
     const { container } = render(<HomeOverview />);
     const sound = [...container.querySelectorAll('details')].find(
       (d) => d.querySelector('summary')!.textContent === 'Does it work with sound or MIDI?',
     )!;
-    expect(sound.textContent).toMatch(/^Does it work with sound or MIDI\?Yes, with the Audio edition\./);
+    expect(sound).toHaveTextContent(/On the panel, the Audio edition.*microphone.*MIDI/);
+    expect(sound).toHaveTextContent('The on-screen knobs work without a panel.');
+    expect(sound.querySelector('a[href^="https://engmung.github.io/"]'))
+      .toHaveAttribute('href', 'https://engmung.github.io/patternflow-ensemble/');
   });
 
   it('asks the questions someone from Instagram asks, in their order', () => {
@@ -427,7 +584,7 @@ describe('HomeOverview', () => {
     const questions = [...container.querySelectorAll('summary')].map((s) => s.textContent);
     expect(questions).toEqual([
       'Can I buy one?',
-      'Can I build one if I am a beginner?',
+      'Can I build one as a beginner?',
       'How do I build one?',
       'Where do I make patterns?',
       'Does it work with sound or MIDI?',
@@ -444,7 +601,9 @@ describe('HomeOverview', () => {
     expect(new Set(hrefs)).toEqual(
       new Set([
         'https://www.crowdsupply.com/engmung/patternflow',
-        'https://github.com/engmung/Patternflow',
+        '/inside/seunghun-san-francisco',
+        '/contact',
+        'https://github.com/engmung/Patternflow/blob/main/BUILD_GUIDE.md',
         '/guide/build',
         '/build',
         '/pattern-lab',
@@ -452,6 +611,7 @@ describe('HomeOverview', () => {
         '/pattern',
         '/editions',
         '/features',
+        'https://engmung.github.io/patternflow-ensemble/',
         'https://discord.gg/Vr9QtsxeTk',
         'https://github.com/engmung/Patternflow/issues',
         'https://www.instagram.com/patternflow.work/',
@@ -530,29 +690,26 @@ describe('HomeOverview', () => {
 
   it('names every section under the hero with a heading, in the order they stand', () => {
     render(<HomeOverview />);
-    const named = ['Community builds', 'Questions', 'In the Press'].map(
+    const named = ['Community builds', 'Use cases', 'Next steps', 'Questions', 'In the Press'].map(
       (region) => within(section(region)).getByRole('heading', { level: 2 }).textContent,
     );
+    const handBuilt = builds.filter((b) => b.kind === 'build' && b.category !== 'in-use');
     expect(named).toEqual([
-      `Built by hand in ${countCountries(builds.filter((b) => b.category === 'builds'))} countries`,
+      `Built by hand in ${countCountries(handBuilt)} countries`,
+      'Use cases',
+      'Next steps',
       'Questions',
       'In the Press',
     ]);
   });
 
-  it('runs the steps on from the wall, with no heading or rule of their own', () => {
-    // 12 December 2026: "Start where you are" stood over the four steps at
-    // the display size, between the section's rule and the list's, and the
-    // first step began 161px under the wall's caption on a 390px phone.
+  it('gives the steps above Questions the same section rhythm and mono kicker', () => {
     render(<HomeOverview />);
     const steps = section('Next steps');
-    expect(within(steps).queryAllByRole('heading')).toHaveLength(0);
+    expect(within(steps).getByRole('heading', { level: 2 }).textContent).toBe('Next steps');
     expect(steps.textContent).not.toContain('Start where you are');
-    expect(steps.classList.contains('runOn')).toBe(true);
-    const runOn = moduleCss('HomeOverview.module.css').match(/\.runOn\s*\{([^}]*)\}/)![1];
-    expect(runOn).toMatch(/border-top: 0;/);
-    expect(runOn).toMatch(/padding-top: 0;/);
-    // The list's own rule is the line between the wall and the steps.
+    expect(steps.classList.contains('section')).toBe(true);
+    expect(steps.classList.contains('listSection')).toBe(true);
     expect(moduleCss('HomeLoop.module.css')).toMatch(/\.list\s*\{[^}]*border-top: 1px solid var\(--rule\);/);
   });
 
@@ -687,67 +844,34 @@ describe('HomeOverview', () => {
     expect(at(1440, 'calc(16.6vw - 49px)')).toBeCloseTo(190, 0);
     expect(at(1920, 'calc(12.5vw - 35px)')).toBeCloseTo(205, 0);
     render(<HomeOverview />);
-    // The posts said 410px for every window from 1340px, and a 1440px
-    // window fetched a 640px file for a 276px photo.
     const posts = [...section('About Patternflow').querySelectorAll('figure img')];
     expect(posts).toHaveLength(3);
     for (const img of posts.slice(0, 2)) {
       expect(sizes(img)).toBe(
-        '(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)',
+        '(max-width: 900px) calc(min(26vw - 12px, 128px)), calc(min(13vw - 37px, 128px))',
       );
     }
-    // saladman's photo is drawn 1.5 times over, so it asks for 1.5 times
-    // each width.
     expect(sizes(posts[2])).toBe(
-      '(max-width: 599px) calc(100vw * 1.5), (max-width: 900px) 405px, (max-width: 1335px) 780px, calc((25vw - 80px) * 1.5)',
+      '(max-width: 900px) calc(min(26vw - 12px, 128px) * 1.5), calc(min(13vw - 37px, 128px) * 1.5)',
     );
-    expect(at(1440, 'calc(25vw - 80px)')).toBe(280);
-    expect(at(1920, 'calc(25vw - 80px)')).toBe(400);
+    const scenes = section('Use cases').querySelectorAll('img');
+    expect(scenes).toHaveLength(6);
+    for (const img of scenes) {
+      expect(sizes(img)).toBe(
+        '(max-width: 599px) calc(100vw - 72px), (max-width: 900px) 512px, (max-width: 1190px) 440px, calc(25vw - 80px)',
+      );
+    }
   });
 
-  it('lays each builder’s post out as Instagram does: who and where, the build, then their words', () => {
-    // 12 December 2026: three columns of 176px at 1440, SimonePDA's words
-    // 16 lines and saladman's 5 under one row of photos. Then a row that
-    // moved sideways under 440px: on a 390px phone one post showed, the
-    // next ran off the screen's edge cut mid-word, and the third was out of
-    // sight. Then a photo of 129 by 172px floated in two fifths of a 390px
-    // phone's column, with the words beside it and then under it, an L of
-    // type: SimonePDA's ran seven lines beside the photo and four under.
+  it('keeps a short excerpt beside the portrait and gives the full quote its own line', () => {
     const css = moduleCss('HomeOverview.module.css');
-    expect(css).not.toMatch(/grid-auto-flow: column/);
-    expect(css).not.toMatch(/overflow-x: auto/);
-    expect(css).not.toMatch(/scroll-snap/);
-    expect(css).not.toMatch(/float:/);
-    render(<HomeOverview />);
-    const posts = [...section('About Patternflow').querySelectorAll('figure')];
-    expect(posts).toHaveLength(3);
-    for (const post of posts) {
-      // The name and the place over the photo, as a post's header, and the
-      // words under it.
-      expect([...post.children].map((k) => k.tagName)).toEqual(['FIGCAPTION', 'A', 'BLOCKQUOTE']);
-      expect(post.children[0].textContent).toMatch(/Built in /);
-    }
-    // One column under 520px: the header, the photo, the words. The photo
-    // is 4 by 5, Instagram's portrait post, and on a phone it runs from one
-    // edge of the screen to the other, as the wall over it does.
-    expect(css).toMatch(/\.post\s*\{[^}]*grid-template-areas: 'meta' 'photo' 'text';/);
+    const quoteRules = [...css.matchAll(/\.post\w*[^{}]*\{([^}]*)\}/g)].map((rule) => rule[1]).join('\n');
+    expect(quoteRules).not.toMatch(/grid-auto-flow: column|overflow-x: auto|scroll-snap|float:/);
+    expect(css).toContain('grid-template-columns: min(26%, 128px) minmax(0, 1fr)');
+    expect(css).toContain("grid-template-areas: 'photo text' 'photo meta'");
     expect(css).toMatch(/\.postPhoto\s*\{[^}]*aspect-ratio: 4 \/ 5;/);
-    expect(css).toMatch(
-      /@media \(max-width: 599px\)\s*\{\s*\.photoWall\s*\{\s*margin: 0 -24px;\s*\}\s*\.postPhoto\s*\{\s*margin: 0 -24px;\s*\}/,
-    );
-    // From 520px the photo takes half the column, and the header and the
-    // words stand beside it. It was a third, 184px at 1440. In a 442px
-    // column half was 209px, and SimonePDA's words ran 80px past its foot.
-    const wide = containerRule(css, '.post {')!;
-    expect(wide.min).toBe(520);
-    expect(wide.body).toMatch(
-      /\.post\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);[^}]*grid-template-areas: 'photo meta' 'photo text';/,
-    );
-    expect(wide.body).toMatch(/\.postPhoto\s*\{\s*margin: 0;/);
-    // Beside the photo the words stand --pf-home-tight under the name and
-    // the place, as they stand under the photo on a phone. They were 4px
-    // under it until 12 December 2026.
-    expect(wide.body).toMatch(/\.post\s*\{[^}]*row-gap: var\(--pf-home-tight\);/);
+    expect(css).not.toMatch(/\.postPhoto\s*\{[^}]*margin: 0 -24px/);
+    expect(css).toMatch(/\.post\[data-open='true'\]\s*\{[^}]*'photo meta' 'text text'/);
   });
 
   it('starts every step on the column’s left edge, with no name of its own beside it', () => {
