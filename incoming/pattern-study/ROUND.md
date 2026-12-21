@@ -132,7 +132,7 @@
 
 ### 이어 다듬는 바퀴
 
-그 작품의 `.js` 와 `.h` 를 고쳐요. slug 와 Title 과 `// Round:` 줄은 처음 판 그대로예요. 파일 이름을 바꾸면 지운 것으로 셈해서 창작자에게 가요. 노브는 이름과 뜻을 바꿔도 되고, 바꾸면 노트의 노브 표를 고쳐요. README 의 `### <판>판` 표에는 줄을 더하지 않아요. 그 작품의 줄은 처음 판 표에 있고, 한국어 한 줄이 그림과 어긋나면 그 줄을 고쳐요.
+그 작품의 `.js` 와 `.h` 를 고쳐요. slug 와 Title 과 `// Round:` 줄은 처음 판 그대로예요. 파일 이름을 바꾸면 지운 것으로 셈해서 창작자에게 가요. 노브는 이름과 뜻을 바꿔도 되고, 바꾸면 노트의 노브 표를 고쳐요. README 의 `### <판>판` 표에는 줄을 더하지 않아요. 그 작품의 줄은 처음 판 표에 있고, 한국어 한 줄이 그림과 어긋나면 그 줄을 고쳐요. 오래된 판의 표는 `rounds-*.md` 에 있어요.
 
 ### 바꾸는 파일
 
@@ -140,11 +140,31 @@
 
 - `patterns/<slug>.js` 와 `patterns/<slug>.h`. 새 작품이면 새로 내고, 이으면 고쳐요.
 - `works/<slug>/note.md` 와 `works/<slug>/sheet-<판>.png` 한 장.
-- 다시 지은 `index.html` 과 `measured.jsonl`, `README.md`, 새 갈래를 열면 `families.json` 한 줄.
+- `README.md`, 새 갈래를 열면 `families.json` 한 줄.
+- `study.ts` 가 다시 지은 `index.html` 과 `measured.jsonl` 과 `chunks/` 의 마지막 조각(아래 「페이지와 조각」).
 
 `git diff --stat origin/dev -- incoming/pattern-study` 에도 이것만 보여요. 작품 파일은 Aquarium 의 25 KB 보다 커져도 되고, 그러면 「가정」에 까닭을 적어요.
 
 README 의 판 절은 짧게 써요. 길게 적을 것은 노트에 있어요. 새 작품이면 머리 문단의 패턴 수를 고치고 `### <판>판` 표에 한 줄을 더해요. `## <판>판` 절에는 `### <Title>` 아래 한 문단(새 작품이면 구상, 이으면 이번 판에 다듬은 것)과 이번 판의 끝 기준 표와 노트 링크를 둬요. 「새 계열」에는 `<판>판: 작품 <Title> · 갈래 · 소재 · 기법` 이나 `<판>판: <Title> 이어 다듬기, 2바퀴째` 꼴로 한 줄을 더해요.
+
+### 페이지와 조각
+
+12월 21일에 `index.html` 을 나눴어요. 그때까지는 모든 패턴의 코드가 그 한 파일에 들어 있어서 59MB 였고, 바퀴마다 통째로 다시 올라갔어요. 지금 `index.html` 은 목록과 화면 코드만 든 껍데기예요. 패턴의 `.js` 는 `chunks/code-001.js` 부터, `.h` 는 `chunks/twin-001.js` 부터 번호 차례로 들어 있어요.
+
+`index.html` 과 `chunks/` 는 `study.ts` 가 쓰고, 바퀴는 손으로 고치지 않아요.
+
+- 이미 조각에 든 패턴은 그 자리에 그대로 있어요. 새 패턴은 마지막 조각 끝에 붙고, 512KB 를 넘게 되면 다음 번호가 새로 열려요. 새 작품 하나의 PR 에는 `code-` 와 `twin-` 이 하나씩만 보여요.
+- 있는 패턴의 `.js` 나 `.h` 나 표의 한국어 한 줄을 고치면 그 패턴이 든 조각이 바뀌어요. 그 밖의 조각이 `git diff --stat` 에 보이면 커밋하지 말고 까닭부터 찾아요.
+- `chunks/` 의 파일은 지우거나 이름을 바꾸지 않아요. 어느 패턴이 어느 조각에 있는지는 그 파일에만 적혀 있어서, 지우고 다시 지으면 조각이 모두 바뀌어요.
+- 이 폴더의 파일은 하나도 8MB 를 넘지 않아요. 대시보드 미리보기는 64MB 넘는 파일을 열지 않고, GitHub 은 100MB 넘는 파일을 받지 않아요.
+
+`git merge origin/dev` 가 겹치면 지은 파일은 아래 줄로 `dev` 의 것을 가져오고, `README.md` 와 `families.json` 은 두 쪽을 다 살려 풀어요. 그다음 `study.ts` 를 돌리면 이번 패턴이 `dev` 의 마지막 조각 뒤에 다시 붙어요.
+
+```sh
+git checkout origin/dev -- incoming/pattern-study/index.html incoming/pattern-study/measured.jsonl incoming/pattern-study/chunks
+```
+
+판의 글은 `README.md` 에만 적어요. 오래된 판은 `study.ts` 가 쉰 판씩 `rounds-*.md` 로 글 그대로 옮겨요. 601판부터 650판까지는 660판이 들어올 때 옮겨 가고, 그 바퀴의 PR 에는 `rounds-601-650.md` 가 새로 보여요. 옮긴 것도 같이 커밋해요. 앞에 한 것을 grep 할 때는 `README.md` 와 `rounds-*.md` 와 `ideas.md` 를 같이 봐요.
 
 ### 작품 PR 본문
 
@@ -224,7 +244,7 @@ awk '/^\/\/ Round:/ {print $3, FILENAME; nextfile}' patterns/*.js | sort -n | ta
 이 절이 `dev` 에 들어간 뒤에 뜬 바퀴부터 새 작품은 바퀴가 스스로 고른 새 생각 하나예요. 무엇을 그릴지도 어떻게 그릴지도 정해 두지 않아요. 그때 이미 돌던 바퀴는 시작할 때 읽은 이 파일대로 끝내요. 작품을 맡고 고르는 데서는 이 절이 「작품 바퀴」의 「맡을 작품」과 「새 작품 고르기」보다 먼저예요. 한 바퀴에 작품 하나를 여러 패스로 다듬는 것과 `.h` 쌍둥이, 「기기에서」의 셈, 「끝났다는 기준」은 그대로예요. 12월 13일부터 새 작품은 위 12월 13일 절이 정하고, 이 절에서 그대로 쓰는 줄은 그 절이 적어 두었어요. 12월 14일부터는 위 12월 14일 절이 이 절을 다시 열고, 바뀌는 곳은 그 절이 적어 두었어요.
 
 - 생각은 이 패턴이 무엇을 하는지 말하는 한 문장이에요. 장소나 때나 보는 자리 없이 서는 문장이에요. 331판 Loopover 는 「그림을 조각으로 잘라 줄째 밀고, 무작위 걸음이 다음 밀기가 섞을지 되돌릴지를 정해서 그림이 깨졌다 잠깐 아물고 다시 깨져요」로 서요. 「해가 뒤에 있는 행성을 그림자 속에서 올려다본 한 때」는 장면이에요. 그림에 장면이 들어와도 되지만, 작품을 세우는 것은 그 생각이에요.
-- 새로운지는 찾아서 가려요. 생각 한 문장의 낱말로 `patterns/` 의 `Idea` 줄과 README 「새 계열」을 grep 하고, 가장 가까운 패턴을 열어 봐요. 같은 생각이 있으면 고르지 않아요. 소재만 바꿔 같은 꼴을 다시 짜는 것도 같은 생각이에요. 행성 열여덟이 그랬어요. 같이 도는 바퀴의 열린 PR 이 고른 생각과도 달라요.
+- 새로운지는 찾아서 가려요. 생각 한 문장의 낱말로 `patterns/` 의 `Idea` 줄과 「새 계열」(`README.md` 와 `rounds-*.md`)을 grep 하고, 가장 가까운 패턴을 열어 봐요. 같은 생각이 있으면 고르지 않아요. 소재만 바꿔 같은 꼴을 다시 짜는 것도 같은 생각이에요. 행성 열여덟이 그랬어요. 같이 도는 바퀴의 열린 PR 이 고른 생각과도 달라요.
 - 고르기 전에 생각 셋을 한 문장씩 적어요. 셋은 서로 다른 데서 와요. 둘 이상을 레포 밖에서 짧게 스케치해 `led.png` 와 `knobs.png` 로 견주고 하나를 골라요. 고른 하나의 까닭과 버린 둘은 노트 「구상」 끝에 한 줄씩 남겨요.
 - 볼 만한지는 `led.png` 로 정해요. 제목과 구상을 모르고 패널 앞에 선 사람이 노브를 돌려 보고 켜 두고 싶어 하는 그림이 목표예요. 이야기를 알아야 재미있는 그림은 그 사람에게 닿지 않아요. 스케치를 고를 때 코드와 노트를 모르는 새 눈 하나를 써도 돼요. 서브에이전트에게 스케치마다 `led.png` 와 `knobs.png` 만 주고 어느 것을 켜 두겠는지와 그 까닭을 물어요. 그 답은 감이고 판정으로 세지 않아요.
 - 노브 넷은 그 생각의 축이에요. 노브를 돌리면 같은 생각이 다른 꼴로 서요. 12월 3일 절의 흔한 노브 규칙은 그대로예요.
@@ -413,11 +433,11 @@ README 의 그 패턴 문단 끝에 두 가지를 한 줄씩 적어요. 하나�
 
 PR 하나에 새 패턴 셋 안팎이에요. 이미 있는 패턴과 같은 생각을 다시 짜지 않고, 셋끼리도 겹치지 않게 해요. 비가 내리는 Rainstorm 이 있으니 날씨 갈래에 또 하나를 두면 눈이나 안개예요. 글이 고치라고 한 패턴이 있으면 그 하나가 셋 안팎에 더해져요.
 
-패턴 파일은 지금 가장 큰 Aquarium 이 25 KB 예요. 그보다 커지면 「가정」에 까닭을 적어요. `index.html` 은 패턴 하나에 그 파일 크기의 두 배쯤 커져요. 카드의 「코드 복사」와 Lab 레이어가 코드를 따로 싣기 때문이에요.
+패턴 파일은 지금 가장 큰 Aquarium 이 25 KB 예요. 그보다 커지면 「가정」에 까닭을 적어요. 페이지는 패턴 하나에 `index.html` 이 200바이트쯤, 조각이 그 `.js` 와 `.h` 크기만큼 커져요.
 
 ### 나눠 만들기
 
-새 패턴을 여러 일꾼에게 나눠 맡겨도 돼요. 본체가 먼저 패턴마다 slug 와 갈래, 주제를 정해요. 새 갈래 줄을 `families.json` 에 넣어 커밋하고, 그 커밋에서 일꾼 규칙의 `git worktree` 길로 일꾼마다 폴더를 만들어요. 맡은 일꾼은 제 `patterns/<slug>.js` 만 고쳐요. `README.md` 와 `index.html`, `measured.jsonl` 은 일꾼 둘이 같이 고치면 겹치는 파일이라, 본체가 다 합친 뒤에 한 번 고쳐요. 일꾼이 돌리는 `--only` 는 `measured.jsonl` 을 건드리지 않아요.
+새 패턴을 여러 일꾼에게 나눠 맡겨도 돼요. 본체가 먼저 패턴마다 slug 와 갈래, 주제를 정해요. 새 갈래 줄을 `families.json` 에 넣어 커밋하고, 그 커밋에서 일꾼 규칙의 `git worktree` 길로 일꾼마다 폴더를 만들어요. 맡은 일꾼은 제 `patterns/<slug>.js` 만 고쳐요. `README.md` 와 `index.html`, `chunks/`, `measured.jsonl` 은 일꾼 둘이 같이 고치면 겹치는 파일이라, 본체가 다 합친 뒤에 한 번 고쳐요. 일꾼이 돌리는 `--only` 는 `measured.jsonl` 을 건드리지 않아요.
 
 worktree 에는 `web/node_modules` 가 없어요. 1.2 GB 라서 `npm ci` 를 다시 돌리지 말고 본체의 것을 링크로 이어요. `web/.gitignore` 의 `/node_modules` 가 링크도 가려서 `git status` 에 뜨지 않아요.
 
@@ -544,7 +564,7 @@ python3 firmware/toolchain/build_module.py --out /tmp/tide /tmp/tide/tide-pool
 
 ### 하는 것
 
-`patterns/` 의 새 파일(331판부터는 `.js` 와 `.h` 둘씩)과 글이 고치라고 한 파일, 다시 지은 `index.html` 과 `measured.jsonl`, `README.md`, 새 갈래를 열 때의 `families.json` 줄이에요.
+`patterns/` 의 새 파일(331판부터는 `.js` 와 `.h` 둘씩)과 글이 고치라고 한 파일, 다시 지은 `index.html` 과 `chunks/` 와 `measured.jsonl`(위 「페이지와 조각」), `README.md`, 새 갈래를 열 때의 `families.json` 줄이에요.
 
 ### 안 하는 것
 
@@ -562,13 +582,13 @@ python3 firmware/toolchain/build_module.py --out /tmp/tide /tmp/tide/tide-pool
 ```sh
 npm ci                                                                  # 설치 스크립트에서 서면 --ignore-scripts
 npx tsx ../incoming/pattern-study/tools/study.ts --only tide-pool       # 만드는 동안, 그 패턴만
-npx tsx ../incoming/pattern-study/tools/study.ts                        # 새 패턴이 다 들어가면 한 번: 바뀐 패턴만 재고 index.html
+npx tsx ../incoming/pattern-study/tools/study.ts                        # 새 패턴이 다 들어가면 한 번: 바뀐 패턴만 재고 index.html 과 chunks/
 npx tsx ../incoming/pattern-study/tools/study.ts --check --gaps         # 마지막: 아무것도 쓰지 않고 검사
 ```
 
-`--check` 의 표에서 이번 새 패턴의 줄과 331판부터는 그 아래 `twin` 줄, 끝 세 줄 `N of N patterns pass`, `measured.jsonl is up to date`, `index.html is up to date` 를 「증거」에 붙여요. 주제 1 로 만든 패턴은 겨눈 지도의 `--gaps` 줄을 만들기 전과 뒤로 붙여요. 뒤는 새 패턴이 다 들어간 다음에 재요. 다른 새 패턴이 축 끝을 늘이면 칸이 움직여요. 고른 칸이 줄에서 빠졌으면 새 패턴이 거기 선 거예요. 빠지지 않았으면 그림이나 노브 범위를 고쳐 다시 재요. 주제 4 로 만든 패턴은 표의 `thirds` 칸이 증거예요. 주제 8 의 패턴은 「창작자 방향」의 되풀이와 채움 값(recur, 채움, 마지막 4분의 1, 900초)을 같이 붙여요.
+`--check` 의 표에서 이번 새 패턴의 줄과 331판부터는 그 아래 `twin` 줄, 끝의 `N of N patterns pass`, `measured.jsonl is up to date`, `index.html is up to date`, `N chunks are up to date` 줄을 「증거」에 붙여요. 주제 1 로 만든 패턴은 겨눈 지도의 `--gaps` 줄을 만들기 전과 뒤로 붙여요. 뒤는 새 패턴이 다 들어간 다음에 재요. 다른 새 패턴이 축 끝을 늘이면 칸이 움직여요. 고른 칸이 줄에서 빠졌으면 새 패턴이 거기 선 거예요. 빠지지 않았으면 그림이나 노브 범위를 고쳐 다시 재요. 주제 4 로 만든 패턴은 표의 `thirds` 칸이 증거예요. 주제 8 의 패턴은 「창작자 방향」의 되풀이와 채움 값(recur, 채움, 마지막 4분의 1, 900초)을 같이 붙여요.
 
-`git diff --stat origin/dev -- incoming/pattern-study` 에는 `patterns/` 의 이번 `.js` 와 `.h` 와 `README.md`, `index.html`, `measured.jsonl` 만 보여야 해요. 새 갈래를 열었으면 `families.json` 도 보여요.
+`git diff --stat origin/dev -- incoming/pattern-study` 에는 `patterns/` 의 이번 `.js` 와 `.h` 와 `README.md`, `index.html`, `measured.jsonl`, `chunks/` 의 `code-` 와 `twin-` 하나씩만 보여야 해요. 새 갈래를 열었으면 `families.json` 도 보여요.
 
 PR 의 GitHub 검사(`Drift checks` 도)가 빨가면 2분 점검이 머지하지 않아요. 그 바퀴가 고쳐요.
 

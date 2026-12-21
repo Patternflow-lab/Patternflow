@@ -1,8 +1,8 @@
 /**
  * The pattern study's one command. From web/:
  *
- *   npx tsx ../incoming/pattern-study/tools/study.ts            check, measure what changed, write index.html and measured.jsonl
- *   npx tsx ../incoming/pattern-study/tools/study.ts --check    write nothing; fail on a pattern, a stale index.html or a stale measured.jsonl
+ *   npx tsx ../incoming/pattern-study/tools/study.ts            check, measure what changed, write index.html, chunks/ and measured.jsonl
+ *   npx tsx ../incoming/pattern-study/tools/study.ts --check    write nothing; fail on a pattern, or on a page, a chunk or a measured.jsonl gone stale
  *   ... study.ts --only ripple-tank,moire    just those, measured afresh (index.html and measured.jsonl are left alone)
  *   ... study.ts --check --gaps              and the empty cells of every map, the
  *                                           ones the page draws dashed
@@ -12,7 +12,7 @@
  * A pattern is measured again when its .js or .h changed since measured.jsonl
  * took it, or when the tools that measure changed (measured.ts names them).
  * The rest come from measured.jsonl, so a round that adds one pattern measures
- * one: Magnetic Zenith added to the other 1,909 took 10 seconds, index.html
+ * one: Magnetic Zenith added to the other 1,909 took 10 seconds, the page
  * written. --all measures every pattern again. That took 2 hours 20 minutes
  * in one process, so when more than eight patterns need measuring the default
  * is a process per CPU, and 1,909 took 42 minutes on four. --check --all is
@@ -35,6 +35,14 @@
  * moves the form at least SHAPE_FLOOR; and no two knobs in one round share a
  * name or a plain kind (knobs.ts). And its device twin: patterns/<slug>.h is there, compiles as a
  * module, draws what the JavaScript draws and fits the board (twin.ts).
+ *
+ * The page is index.html and the chunks beside it (page.ts, chunks.ts). A run
+ * leaves every pattern in the chunk it is in and puts new ones at the end, so
+ * a round changes the last chunk, the shell and its own files. --check runs
+ * the chunks as the page does and fails when one is not what the patterns
+ * build, when a pattern is in none or in two, when a pattern's code or twin
+ * there is not its file, and when any file in this folder is over FILE_LIMIT.
+ * A run also moves rounds that have grown old out of README.md (notes.ts).
  *
  * The study keeps no pictures. Earlier rounds left a GIF and a knob sheet
  * per pattern and an overview in shots/; they were taken out when a round
@@ -59,6 +67,9 @@ import { AXES, emptyCells } from "./map";
 import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
 import type { Measures } from "./measure";
 import { defaultJobs, holds, measureAll, MEASURED_FILE, passed, readMeasured, writeMeasured, type Measured } from "./measured";
+import { chunkProblems, oversized, writeChunks } from "./chunks";
+import { dueNotes, writeNotes } from "./notes";
+import { buildPage, SHELF_FILE, shelfProblems } from "./page";
 import { twinFile, type TwinLine } from "./runs";
 
 const args = process.argv.slice(2);
@@ -345,9 +356,10 @@ async function main() {
   console.log(`measured ${fresh.size} in ${clock(measuring)}, ${results.length - fresh.size} from measured.jsonl`);
   console.log(`${results.length - failed.length} of ${results.length} patterns pass`);
 
-  // measured.jsonl and index.html, when the run covered every pattern.
+  // measured.jsonl and the page, when the run covered every pattern.
   const staleFailures: string[] = [];
   let shelfFailures: string[] = [];
+  const pageFailures: string[] = [];
   if (!only) {
     // A pattern measured again with the numbers it had keeps its old line, timings and all, so --all leaves an unchanged file unchanged.
     const keep = results.map((r) => {
@@ -373,27 +385,39 @@ async function main() {
         console.log(`${drifted.length} patterns measured other numbers than ${file} held, ${drifted.slice(0, 5).map((r) => r.pattern.slug).join(", ")}${drifted.length > 5 ? ", …" : ""}: the Lab engine changed?`);
     }
 
-    // The page builder is optional while the study is being set up.
-    if (fs.existsSync(path.join(STUDY, "tools", "page.ts"))) {
-      const pagePath = path.join(STUDY, "index.html");
-      const { buildPage, shelfProblems, SHELF_FILE } = await import("./page");
-      shelfFailures = shelfProblems(listPatterns());
-      for (const p of shelfFailures) console.log(`FAIL ${path.relative(STUDY, SHELF_FILE)}: ${p}`);
-      const html = buildPage(results);
-      if (checkOnly) {
-        const current = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, "utf8") : "";
-        if (current !== html) {
-          console.log("FAIL index.html is not what the patterns build: run study.ts without --check");
-          process.exit(1);
-        }
-        console.log("index.html is up to date");
-      } else {
-        fs.writeFileSync(pagePath, html);
-        console.log(`wrote index.html (${(html.length / 1024).toFixed(0)} KB)`);
-      }
+    // Old rounds leave README.md before the page is built: the page reads the tables wherever they are.
+    const due = dueNotes();
+    if (!checkOnly) {
+      writeNotes(due);
+      if (due.size) console.log(`moved old rounds out of README.md: ${[...due.keys()].filter((f) => f !== "README.md").join(", ")}`);
+    } else for (const name of due.keys()) if (name !== "README.md") pageFailures.push(`README.md still holds rounds that belong in ${name}: run study.ts without --check`);
+
+    const pagePath = path.join(STUDY, "index.html");
+    shelfFailures = shelfProblems(listPatterns());
+    for (const p of shelfFailures) console.log(`FAIL ${path.relative(STUDY, SHELF_FILE)}: ${p}`);
+    const page = buildPage(results);
+    const unmeasured = results.filter((r) => !r.measures).map((r) => r.pattern.slug);
+    if (!checkOnly && unmeasured.length) {
+      // Built without them, the page would take them out of their chunks, and the next run would put them at the end of the last one.
+      console.log(`index.html and chunks/ are left as they were: ${unmeasured.join(", ")} did not run`);
+    } else if (!checkOnly) {
+      fs.writeFileSync(pagePath, page.html);
+      const written = writeChunks([...page.code, ...page.twins]);
+      console.log(`wrote index.html (${(Buffer.byteLength(page.html) / 1024).toFixed(0)} KB) and ${written} of ${page.code.length + page.twins.length} chunks`);
+    } else {
+      const current = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, "utf8") : "";
+      if (current !== page.html) pageFailures.push("index.html is not what the patterns build: run study.ts without --check");
+      else console.log("index.html is up to date");
+      const code = chunkProblems("code", page.code, page.files.code, "code");
+      const twins = chunkProblems("twin", page.twins, page.files.twins, "h");
+      const wrong = [...code.problems, ...twins.problems];
+      pageFailures.push(...wrong.slice(0, 20), ...(wrong.length > 20 ? [`and ${wrong.length - 20} more in chunks/`] : []));
+      if (!wrong.length) console.log(`${page.code.length + page.twins.length} chunks are up to date: the code of ${code.same} patterns and ${twins.same} twins, each the same as its file`);
     }
+    pageFailures.push(...oversized());
+    for (const p of pageFailures) console.log(`FAIL ${p}`);
   }
-  if (failed.length || familyFailures.length || shelfFailures.length || roundFailures.length || staleFailures.length) process.exit(1);
+  if (failed.length || familyFailures.length || shelfFailures.length || roundFailures.length || staleFailures.length || pageFailures.length) process.exit(1);
 }
 
 void main();
