@@ -66,7 +66,6 @@ static const int32_t NCT[5] = {1, 2, 4, 5, 7};  // coils at Coils 0..4
 constexpr int32_t NCMAX = 7;
 constexpr int32_t AR = 96;      // the field's reach past a coil's end, LEDs Q4
 constexpr int32_t GAIN = 2600;  // how far 589 nm turns in one row of a full coil, of 65536 to a half turn
-constexpr int32_t QZ = 36000;   // the quartz plate on the polarizer: how far it turns 589 nm before the water
 
 // the knobs' anchors at -1, 0 and 1
 static const int32_t AMPA[3] = {1450, 4096, 10240};  // the current, Q12
@@ -303,7 +302,7 @@ void update(float dt, const InputFrame& input) {
 static void rows() {
   currents();
   const int32_t gain = at3(GNA, k4);
-  int32_t phi = QZ;
+  int32_t phi = 0;
   for (int32_t y = BOTL; y >= TOPL; y--) {
     int32_t b = 0;
     for (int32_t i = 0; i < nc; i++) b += I[i] * P[i * H + y];

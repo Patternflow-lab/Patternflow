@@ -18,10 +18,12 @@
 // coils always pull against each other and the bands fold back at every gap between them.
 // Knob 2: Coils. How many coils the current runs through: one long coil at 0, four at 2, seven
 // short ones at 4.
-// Knob 3: Current. How strong the field is. At -1 the light turns barely a half turn up the
-// tube and the column holds two or three broad soft colours; at 1 it turns a dozen times, the
-// bands crowd into tight rainbows and, higher up where every colour has turned a different
-// number of times, wash out to pearl.
+// Knob 3: Current. How strong the field is. At -1 the light turns so little that the colours
+// hardly part, and the column is a pale blue glow with a soft dark waist that wanders as the
+// polarizer and the currents swing; in the middle the bands run straw, red, violet and blue,
+// the colours of the first turn; at 1 it turns a dozen times, the bands crowd into tight
+// rainbows and, higher up where every colour has turned a different number of times, wash out
+// to pearl.
 // Knob 4: Milk. How cloudy the water is. At -1 it is nearly clear, the light reaches the top
 // and only the middle of the tube glows, in deep colours between dark bands; at 1 it is milky,
 // the whole width glows, the light fades on its way up and the colours pale with height as the
@@ -62,7 +64,6 @@ const WR0 = 19, WR1 = 27; // the windings' inner and outer radius
 const NCT = [1, 2, 4, 5, 7]; // coils at Coils 0..4
 const AR = 96; // the field's reach past a coil's end, LEDs Q4
 const GAIN = 2600; // how far 589 nm turns in one row of a full coil, of 65536 to a half turn
-const QZ = 36000; // the quartz plate on the polarizer: how far it turns 589 nm before the water, of 65536 to a half turn
 
 // the knobs' anchors at -1, 0 and 1
 const AMPA = [1450, 4096, 10240]; // the current, Q12
@@ -291,7 +292,7 @@ export function update(dt, input, params) {
 function rows(s) {
   currents(s);
   const gain = at3(GNA, s.k4);
-  let phi = QZ;
+  let phi = 0;
   for (let y = BOTL; y >= TOPL; y--) {
     let b = 0;
     for (let i = 0; i < s.nc; i++) b += s.I[i] * s.P[i * H + y];
