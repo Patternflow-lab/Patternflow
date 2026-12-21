@@ -349,7 +349,7 @@ void draw() {
   rows();
   const int32_t mk = at3(MKA, k4);
   for (int32_t y = 0; y < FRAME_H; y++) {
-    // which coil this row is in, if any, and whether it is a coil's end plate
+    // the coil this row runs through, and whether the row is a coil's end plate
     int32_t inCoil = -1, flange = 0;
     for (int32_t i = 0; i < nc; i++) {
       if (y >= Y1[i] && y <= Y2[i])

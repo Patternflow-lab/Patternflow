@@ -12,9 +12,9 @@
 // @knobs Phase=-1..1, Coils=0..4, Current=-1..1, Milk=-1..1
 //
 // Knob 1: Phase. How far each coil's alternating current lags the one below it. At -1 they swing
-// nearly together, so the bands crowd in, thin out almost to one even colour as the current
-// passes through nothing and come back turning the other way; in the middle each coil lags a quarter turn and
-// the field becomes a wave that climbs the tube, carrying its folds upward; at 1 neighbouring
+// nearly together, so the bands crowd in, thin out almost to one even colour as the current passes
+// through nothing and come back turning the other way; in the middle each coil lags a quarter turn
+// and the field becomes a wave that climbs the tube, carrying its folds upward; at 1 neighbouring
 // coils always pull against each other and the bands fold back at every gap between them.
 // Knob 2: Coils. How many coils the current runs through: one long coil at 0, four at 2, seven
 // short ones at 4.
@@ -37,9 +37,11 @@
 // the sine of its angle: a table of the square of a sine and twelve weights give a row's colour.
 // The alternating currents' frequency wanders, stops and runs backwards, so the bands sometimes
 // hold still, and each coil has a supply of its own that drifts against the others in phase and
-// in strength, so the folds never come round the same way twice. Now and then a capacitor is dumped into the coils and the bands burst tight and
-// relax, and now and then bubbles rise from the bottom and catch the light. The coils are drawn
-// cut away on either side, their copper lit by the column.
+// in strength, so the folds seldom come round the same way. The coils warm the water by the
+// square of their current, the warmth rises, and over warm rows the bands shimmer. Now and then
+// a capacitor is dumped into the coils and the bands burst tight and relax, and now and then
+// bubbles rise from the bottom, their edges lit as small rings. The coils are drawn cut away on
+// either side, their copper lit by the column.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
@@ -337,7 +339,7 @@ export function draw(display, params) {
   const RR = s.RR, RG = s.RG, RB = s.RB, PF = s.PF;
   const mk = at3(MKA, s.k4);
   for (let y = 0; y < H; y++) {
-    // which coil this row is in, if any, and whether it is a coil's end plate
+    // the coil this row runs through, and whether the row is a coil's end plate
     let inCoil = -1, flange = 0;
     for (let i = 0; i < s.nc; i++) {
       if (y >= s.Y1[i] && y <= s.Y2[i]) inCoil = i;
