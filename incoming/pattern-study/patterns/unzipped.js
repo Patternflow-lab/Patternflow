@@ -144,6 +144,8 @@ const newSkin = () => ({
   on: 0, // its sliders have been let go
   gp: 0, // where its reflection lies, 1024ths of a turn Q8, and how that drifts
   gv: 0,
+  gs: 0, // which way it slants and how it bows along the skin
+  gb: 0,
   u: new Int32Array(4), // its throws for slant, swing, how often and where from
   need: 0, // how far the halves have to drop to be off the panel, LEDs Q6
   C: new Int32Array(NZ * HM), // where each zip lies at each step along it, LEDs Q6
@@ -276,6 +278,9 @@ function skin(s, l) {
   l.gp = rndi(s, 1024) << 8;
   l.gv = 60 + rndi(s, 90);
   if (rndi(s, 2)) l.gv = -l.gv;
+  l.gs = 3 + rndi(s, 8);
+  if (rndi(s, 100) < 45) l.gs = -l.gs;
+  l.gb = rndi(s, 17) - 8;
   l.u[0] = 90 + rndi(s, 167);
   if (rndi(s, 2)) l.u[0] = -l.u[0];
   l.u[1] = 120 + rndi(s, 137);
@@ -521,7 +526,7 @@ export function draw(display, params) {
       // whose tooth it is: the left half's or the right half's, and how the light falls on it
       const ph = l.PH[i] % tp, left = ph < th;
       const tv = 222 - tdiv((left ? ph : ph - th) * 84, th);
-      const gp0 = (l.gp >> 8) + i * 6;
+      const gi = i - (l.al >> 1), gp0 = (l.gp >> 8) + i * l.gs + ((gi * gi * l.gb) >> 8);
       for (let j = 0; j <= n; j++) {
         // the vinyl between zip j - 1 and zip j: each LED belongs to the nearer of the two
         const A = j > 0 ? HI[j - 1] : 0, B = j < n ? LO[j] : acq;

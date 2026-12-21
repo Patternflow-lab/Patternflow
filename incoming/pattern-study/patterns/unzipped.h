@@ -95,6 +95,7 @@ struct Skin {
   int32_t n, met, on;
   int32_t* RV;     // its colours by shade
   int32_t gp, gv;  // where its reflection lies, 1024ths of a turn Q8, and how that drifts
+  int32_t gs, gb;  // which way it slants and how it bows along the skin
   int32_t u[4];    // its throws for slant, swing, how often and where from
   int32_t need;    // how far the halves have to drop to be off the panel, LEDs Q6
   int16_t C[NZ][HM];  // where each zip lies at each step along it, LEDs Q6
@@ -266,6 +267,9 @@ static void skin(Skin& l) {
   l.gp = rndi(1024) << 8;
   l.gv = 60 + rndi(90);
   if (rndi(2)) l.gv = -l.gv;
+  l.gs = 3 + rndi(8);
+  if (rndi(100) < 45) l.gs = -l.gs;
+  l.gb = rndi(17) - 8;
   l.u[0] = 90 + rndi(167);
   if (rndi(2)) l.u[0] = -l.u[0];
   l.u[1] = 120 + rndi(137);
@@ -521,7 +525,7 @@ static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0, int3
     const int32_t ph = l.PH[i] % tp;
     const bool left = ph < th;
     const int32_t tv = 222 - (left ? ph : ph - th) * 84 / th;
-    const int32_t gp0 = (l.gp >> 8) + i * 6;
+    const int32_t gi = i - (l.al >> 1), gp0 = (l.gp >> 8) + i * l.gs + ((gi * gi * l.gb) >> 8);
     for (int32_t j = 0; j <= n; j++) {
       // the vinyl between zip j - 1 and zip j: each LED belongs to the nearer of the two
       const int32_t A = j > 0 ? HI[j - 1] : 0, B = j < n ? LO[j] : acq;
