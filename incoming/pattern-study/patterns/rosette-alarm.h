@@ -61,7 +61,7 @@ constexpr int32_t DEATH = SPR + (NLIFE - 1) * PL + LIFE + YEL;
 constexpr int32_t REFR = 480;  // ticks before a leaf can fire again
 // how many ticks the wave takes over a LED, times 256: along a vein, through the blade, through the air
 constexpr int32_t KV = 640, KB = 3840, KAIR = 1536, HOP = 20;
-constexpr int32_t GT = 640;       // ticks a passing wave glows
+constexpr int32_t GT = 400;       // ticks a passing wave glows
 constexpr int32_t BRM = 150;      // a notch's full radius, of the leaf's half width
 constexpr int32_t JLEAVE = 1200;  // the bitterness that sends a caterpillar off
 
@@ -230,7 +230,7 @@ static void tables() {
     const int32_t v = (int32_t)((int64_t)16 * q * 16384 / (20971520 - 4 * q));
     SIN[a] = (int16_t)(a < 2048 ? v : -v);
   }
-  // how a passing wave glows: up in a fifth of a second, then down by two thirds of a hundredth each tick
+  // how a passing wave glows: up in a fifth of a second, then down by a little over a hundredth each tick
   {
     int32_t v = 256 << 16;
     for (int32_t t = 0; t < GT; t++) {
@@ -238,7 +238,7 @@ static void tables() {
         GC[t] = (int16_t)((t + 1) * 256 / 12);
       else {
         GC[t] = (int16_t)(v >> 16);
-        v -= (v * 27) >> 12;
+        v -= (v * 48) >> 12;
       }
     }
   }

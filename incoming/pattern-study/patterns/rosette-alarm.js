@@ -53,7 +53,7 @@ const DEATH = SPR + (NLIFE - 1) * PL + LIFE + YEL;
 const REFR = 480; // ticks before a leaf can fire again
 // how many ticks the wave takes over a LED, times 256: along a vein, through the blade, through the air
 const KV = 640, KB = 3840, KAIR = 1536, HOP = 20;
-const GT = 640; // ticks a passing wave glows
+const GT = 400; // ticks a passing wave glows
 const BRM = 150; // a notch's full radius, of the leaf's half width
 const JLEAVE = 1200; // the bitterness that sends a caterpillar off
 
@@ -106,7 +106,7 @@ const RT = new Int32Array(512);
 for (let j = 0; j < 512; j++) RT[j] = tdiv(65536, (j << 3) + 4);
 
 // how a passing wave glows, of 256, by the ticks since it passed: up in a fifth of a second, then
-// down by two thirds of a hundredth each tick
+// down by a little over a hundredth each tick
 const GC = new Int32Array(GT + 1);
 {
   let v = 256 << 16;
@@ -114,7 +114,7 @@ const GC = new Int32Array(GT + 1);
     if (t < 12) GC[t] = tdiv((t + 1) * 256, 12);
     else {
       GC[t] = v >> 16;
-      v -= (v * 27) >> 12;
+      v -= (v * 48) >> 12;
     }
   }
 }
