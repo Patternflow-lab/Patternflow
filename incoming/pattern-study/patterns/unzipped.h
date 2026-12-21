@@ -536,13 +536,19 @@ static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
       }
       if (j == n || OP[j] == 0) continue;
       // the gap at zip j, run together with the next where the strip between them has gone
-      const int32_t E = LO[j];
+      const int32_t e0 = j, E = LO[j];
       while (j < n - 1 && HI[j] >= LO[j + 1]) j++;
       const int32_t F = HI[j];
       int32_t i0 = (E + 31) >> 6, i1 = (F + 31) >> 6;
       i0 = i0 < 0 ? 0 : i0;
       i1 = i1 > ac ? ac : i1;
-      const int32_t sl = 256 + ((F - E) >> 2), kl = (170 << 8) / sl, kr = (110 << 8) / sl;
+      // each edge throws a shadow into the gap, the left one a deeper one, and the less vinyl is left
+      // behind an edge the fainter
+      int32_t wl = E - (e0 > 0 ? HI[e0 - 1] : 0), wr = (j < n - 1 ? LO[j + 1] : acq) - F;
+      wl = wl < 0 ? 0 : wl > 640 ? 640 : wl;
+      wr = wr < 0 ? 0 : wr > 640 ? 640 : wr;
+      const int32_t sl = 256 + (F - E > 3072 ? 768 : (F - E) >> 2), fl = (wl * 17) >> 6, fr = (wr * 11) >> 6;
+      const int32_t kl = (fl << 8) / sl, kr = (fr << 8) / sl;
       uint8_t* p = SB + (AX ? i0 * W + i : i * W + i0);
       int32_t dl = (i0 << 6) + 32 - E, dr = F - (i0 << 6) - 32;
       for (int32_t q = i0; q < i1; q++, p += st, dl += 64, dr -= 64) {
@@ -553,10 +559,9 @@ static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
           put(AX ? i : q, AX ? q : i, rm[(tv * lt) >> 8]);
           continue;
         }
-        // the shadow the two edges throw into the gap, deeper under the left one
         int32_t v = lt;
-        if (dl < sl) v = (v * (86 + ((dl * kl) >> 8))) >> 8;
-        if (dr < sl) v = (v * (146 + ((dr * kr) >> 8))) >> 8;
+        if (dl < sl) v = (v * (256 - fl + ((dl * kl) >> 8))) >> 8;
+        if (dr < sl) v = (v * (256 - fr + ((dr * kr) >> 8))) >> 8;
         *p = (uint8_t)(v < 44 ? 44 : v);
       }
     }

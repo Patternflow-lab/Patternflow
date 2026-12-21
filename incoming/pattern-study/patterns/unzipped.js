@@ -547,13 +547,19 @@ export function draw(display, params) {
         }
         if (j === n || OP[j] === 0) continue;
         // the gap at zip j, run together with the next where the strip between them has gone
-        const E = LO[j];
+        const e0 = j, E = LO[j];
         while (j < n - 1 && HI[j] >= LO[j + 1]) j++;
         const F = HI[j];
         let i0 = (E + 31) >> 6, i1 = (F + 31) >> 6;
         i0 = i0 < 0 ? 0 : i0;
         i1 = i1 > ac ? ac : i1;
-        const sl = 256 + ((F - E) >> 2), kl = tdiv(170 << 8, sl), kr = tdiv(110 << 8, sl);
+        // each edge throws a shadow into the gap, the left one a deeper one, and the less vinyl is left
+        // behind an edge the fainter
+        let wl = E - (e0 > 0 ? HI[e0 - 1] : 0), wr = (j < n - 1 ? LO[j + 1] : acq) - F;
+        wl = wl < 0 ? 0 : wl > 640 ? 640 : wl;
+        wr = wr < 0 ? 0 : wr > 640 ? 640 : wr;
+        const sl = 256 + (F - E > 3072 ? 768 : (F - E) >> 2), fl = (wl * 17) >> 6, fr = (wr * 11) >> 6;
+        const kl = tdiv(fl << 8, sl), kr = tdiv(fr << 8, sl);
         for (let q = i0, p = l.ax ? i0 * W + i : i * W + i0; q < i1; q++, p += st) {
           const lt = SB[p];
           if (lt === 0) continue;
@@ -564,10 +570,9 @@ export function draw(display, params) {
             display.setPixel(l.ax ? i : q, l.ax ? q : i, c >> 16, (c >> 8) & 255, c & 255);
             continue;
           }
-          // the shadow the two edges throw into the gap, deeper under the left one
           let v = lt;
-          if (dl < sl) v = (v * (86 + ((dl * kl) >> 8))) >> 8;
-          if (dr < sl) v = (v * (146 + ((dr * kr) >> 8))) >> 8;
+          if (dl < sl) v = (v * (256 - fl + ((dl * kl) >> 8))) >> 8;
+          if (dr < sl) v = (v * (256 - fr + ((dr * kr) >> 8))) >> 8;
           SB[p] = v < 44 ? 44 : v;
         }
       }
