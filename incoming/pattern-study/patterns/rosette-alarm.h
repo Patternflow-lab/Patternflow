@@ -129,6 +129,7 @@ static int32_t* LCA = nullptr;  // this frame: how a leaf's red shows through it
 static int32_t* LCR = nullptr;  // as red times LCA plus LCR, Q16
 static int32_t* LCG = nullptr;
 static int32_t* LCB = nullptr;
+static int32_t* LGF = nullptr;  // and whether its own wave shows (1), the plant's (2), any glow (4)
 static uint8_t* EG = nullptr;   // eaten up or fallen
 static int16_t* BU = nullptr;   // a notch's middle, along the leaf of 256 and across it of the half width
 static int16_t* BV = nullptr;
@@ -200,14 +201,14 @@ static inline uint32_t hash2(int32_t a, int32_t b) {
 static void tables() {
   if (tablesBuilt) return;
   if (!JT) {
-    const size_t leaf32 = (size_t)NL * 4 * 26, notch = (size_t)NL * NBI * 2 * 3;
+    const size_t leaf32 = (size_t)NL * 4 * 27, notch = (size_t)NL * NBI * 2 * 3;
     const size_t px = (size_t)N * (4 * 2 + 2 * 3 + 1);
     uint8_t* m = (uint8_t*)PFMem::alloc(leaf32 + notch + px + (size_t)NL);
     if (!m) return;
     int32_t* q = (int32_t*)m;
-    int32_t** L32[26] = {&JT, &LV, &NB, &WT, &WF, &WV, &WD, &WR, &WI, &ST, &SA, &J, &LL,
-                         &LW, &LA, &LX, &LY, &LYE, &LIV, &LPW, &LPU, &LBR, &LCA, &LCR, &LCG, &LCB};
-    for (int32_t i = 0; i < 26; i++) {
+    int32_t** L32[27] = {&JT, &LV, &NB, &WT, &WF, &WV, &WD, &WR, &WI, &ST, &SA, &J, &LL, &LW,
+                         &LA, &LX, &LY, &LYE, &LIV, &LPW, &LPU, &LBR, &LCA, &LCR, &LCG, &LCB, &LGF};
+    for (int32_t i = 0; i < 27; i++) {
       *L32[i] = q;
       q += NL;
     }
@@ -662,15 +663,16 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// a leaf's half width and 65536 over it, half a LED at a time along it, and how near its
-// midrib an LED can be and still lie by a bite
-static int32_t HWS[80], RHS[80];
+// a leaf's half width and 65536 over it, half a LED at a time along it, and which of its bites
+// lie within reach of each half, a bit a bite; and how near its midrib an LED can be and still lie
+// by one
+static int32_t HWS[80], RHS[80], NM[80];
 static int32_t NV = 0;
 static int32_t NBX[NBI], NBY[NBI], NR2[NBI], NE2[NBI];
 
 // the LEDs of leaf k from u0 to u1 along it, none wider than m: which leaf each shows and where on it
 static void span(int32_t k, int32_t u0, int32_t u1, int32_t m) {
-  const int32_t p = k / LN, cx = PX[p], cy = PY[p], dx = LX[k], dy = LY[k], nb = NB[k];
+  const int32_t p = k / LN, cx = PX[p], cy = PY[p], dx = LX[k], dy = LY[k];
   const int32_t M = (m + 1) << 14;
   // its box, from the four corners
   const int32_t ax = cx + ((dx * u0) >> 14), ay = cy + ((dy * u0) >> 14);
@@ -736,8 +738,10 @@ static void span(int32_t k, int32_t u0, int32_t u1, int32_t m) {
       if (av > hw) continue;
       int32_t e = (av * RHS[i]) >> 8;
       bool hole = false;
-      if (av > NV)
-        for (int32_t j = 0; j < nb; j++) {
+      uint32_t mk = (uint32_t)NM[i];
+      if (mk != 0 && av > NV)
+        for (int32_t j = 0; mk != 0; j++, mk >>= 1) {
+          if ((mk & 1) == 0) continue;
           const int32_t ex = u - NBX[j], ey = v - NBY[j], d2 = ex * ex + ey * ey;
           if (d2 < NR2[j]) {
             hole = true;
@@ -766,17 +770,6 @@ static void raster() {
       const int32_t wd = LW[k], iv = LIV[k], pw = LPW[k];
       const int16_t* T = n < 2 ? HC : HT;
       const int32_t pe = n < 2 ? 26 : 20;
-      const int32_t nb = NB[k];
-      NV = 1 << 20;
-      for (int32_t j = 0; j < nb; j++) {
-        const int32_t bi = k * NBI + j, r = (BR[bi] * wd) >> 8;
-        NBX[j] = (BU[bi] * L) >> 8;
-        NBY[j] = (BV[bi] * wd) >> 8;
-        NR2[j] = r * r;
-        NE2[j] = (r + 140) * (r + 140);
-        const int32_t nv = iabs(NBY[j]) - r - 140;
-        if (nv < NV) NV = nv;
-      }
       // the stalk, then the blade, each no wider than its widest half LED; the half the stalk
       // ends within counts for both
       const int32_t ni = (L >> 7) + 1, lp = (L * pe) >> 6;
@@ -790,8 +783,24 @@ static void raster() {
         HWS[i] = hw;
         const int32_t hi = hw >> 3;
         RHS[i] = RT[hi > 511 ? 511 : hi];
+        NM[i] = 0;
         if ((i << 7) < lp && hw > m1) m1 = hw;
         if (((i + 1) << 7) > lp && hw > m2) m2 = hw;
+      }
+      const int32_t nb = NB[k];
+      NV = 1 << 20;
+      for (int32_t j = 0; j < nb; j++) {
+        const int32_t bi = k * NBI + j, r = (BR[bi] * wd) >> 8, re = r + 140;
+        NBX[j] = (BU[bi] * L) >> 8;
+        NBY[j] = (BV[bi] * wd) >> 8;
+        NR2[j] = r * r;
+        NE2[j] = re * re;
+        const int32_t nv = iabs(NBY[j]) - re;
+        if (nv < NV) NV = nv;
+        int32_t i0 = (NBX[j] - re) >> 7, i1 = (NBX[j] + re) >> 7;
+        i0 = i0 < 0 ? 0 : i0;
+        i1 = i1 > ni - 1 ? ni - 1 : i1;
+        for (int32_t i = i0; i <= i1; i++) NM[i] |= 1 << j;
       }
       span(k, 0, lp, m1);
       span(k, lp, L, m2);
@@ -817,9 +826,15 @@ void draw() {
     LCR[k] = 92 * f + 50 * y;
     LCG[k] = 22 * f + 24 * y;
     LCB[k] = 150 * f + 8 * y;
+    // a wave shows until its slowest LED has dimmed: the bite's within its reach, the plant's to
+    // the leaf's far corner; with neither, only a thread a sixty-fourth of a bitter leaf's J
+    const int32_t L = LL[k], wd = LW[k], pw = LPW[k], wt = tk - WT[k], st = tk - ST[k];
+    const int32_t wo = (wt < 1280 && wt < GT + WD[k] + ((WR[k] * KB) >> 16) + 1) ? 1 : 0;
+    const int32_t so = (st >= 0 && st < 1280 && st < GT + ((L * KV + (wd > pw ? wd : pw) * KB) >> 16) + 1) ? 2 : 0;
+    LGF[k] = wo | so | (((wo | so) != 0 || J[k] >= 32) ? 4 : 0);
   }
   // a leaf's numbers, read again only when the next LED shows another leaf
-  int32_t kp = -1, L = 0, wd = 0, lpu = 0, liv = 0, ca = 0, cr = 0, cg = 0, cb = 0, yf = 256, jj = 0;
+  int32_t kp = -1, L = 0, wd = 0, lpu = 0, liv = 0, ca = 0, cr = 0, cg = 0, cb = 0, yf = 256, jj = 0, fl = 0;
   int32_t wt = 0, wr = 0, wi = 0, s0 = 0, vw = 0, wdl = 0, st = 0, sa = 0;
   for (int32_t q = 0; q < N; q++) {
     const int32_t k = PK[q];
@@ -839,6 +854,7 @@ void draw() {
       cb = LCB[k];
       yf = 256 - LYE[k];
       jj = J[k];
+      fl = LGF[k];
       wt = tk - WT[k];
       wr = WR[k];
       wi = WI[k];
@@ -857,43 +873,47 @@ void draw() {
     int32_t r = ((c0 >> 16) * ca + cr) >> 16;
     int32_t g = (((c0 >> 8) & 255) * ca + cg) >> 16;
     int32_t b = ((c0 & 255) * ca + cb) >> 16;
-    // the wave from a bite on this leaf
-    int32_t gl = 0;
-    if (wt < 1280) {
-      const int32_t du = iabs(u - s0), dw = iabs(v - vw), dl = du + av;
-      const int32_t via = wdl + ((du * KV + av * KB) >> 16);
-      const int32_t dr = ((du > dw ? du + (dw >> 1) : dw + (du >> 1)) * KB) >> 16;
-      int32_t tau = wt - (via < dr ? via : dr);
-      tau = (uint32_t)tau < (uint32_t)GT ? tau : GT;
-      int32_t d = wr - dl;
-      d = d < 0 ? 0 : d;
-      int32_t a = (d * wi) >> 16;
-      a = a > 256 ? 256 : a;
-      gl = (a * GC[tau]) >> 8;
+    if (fl & 4) {
+      // the wave from a bite on this leaf
+      int32_t gl = 0;
+      if (fl & 1) {
+        const int32_t du = iabs(u - s0), dw = iabs(v - vw), dl = du + av;
+        const int32_t via = wdl + ((du * KV + av * KB) >> 16);
+        const int32_t dr = ((du > dw ? du + (dw >> 1) : dw + (du >> 1)) * KB) >> 16;
+        int32_t tau = wt - (via < dr ? via : dr);
+        tau = (uint32_t)tau < (uint32_t)GT ? tau : GT;
+        int32_t d = wr - dl;
+        d = d < 0 ? 0 : d;
+        int32_t a = (d * wi) >> 16;
+        a = a > 256 ? 256 : a;
+        gl = (a * GC[tau]) >> 8;
+      }
+      // and the wave arriving at its base from the rest of the plant
+      if (fl & 2) {
+        int32_t tau = st - ((u * KV + av * KB) >> 16);
+        tau = (uint32_t)tau < (uint32_t)GT ? tau : GT;
+        const int32_t g2 = (sa * GC[tau]) >> 8;
+        gl = g2 > gl ? g2 : gl;
+      }
+      gl = av < 96 ? (gl * 5) >> 2 : gl;
+      // and keeps a green thread in its veins
+      int32_t jg = (jj * VN[cl]) >> 6;
+      jg = jg > 120 ? 120 : jg;
+      gl = gl < jg ? jg : gl;
+      gl = (gl * yf) >> 8;
+      gl = gl > 255 ? 255 : gl;
+      if (gl > 0) {
+        int32_t kk = 256 - gl * 2;
+        kk = kk < 0 ? 0 : kk;
+        const int32_t c = GLO[gl];
+        r = ((r * kk) >> 8) + (c >> 16);
+        g = ((g * kk) >> 8) + ((c >> 8) & 255);
+        b = ((b * kk) >> 8) + (c & 255);
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
+      }
     }
-    // and the wave arriving at its base from the rest of the plant
-    if (st >= 0 && st < 1280) {
-      int32_t tau = st - ((u * KV + av * KB) >> 16);
-      tau = (uint32_t)tau < (uint32_t)GT ? tau : GT;
-      const int32_t g2 = (sa * GC[tau]) >> 8;
-      gl = g2 > gl ? g2 : gl;
-    }
-    gl = av < 96 ? (gl * 5) >> 2 : gl;
-    // and keeps a green thread in its veins
-    int32_t jg = (jj * VN[cl]) >> 6;
-    jg = jg > 120 ? 120 : jg;
-    gl = gl < jg ? jg : gl;
-    gl = (gl * yf) >> 8;
-    gl = gl > 255 ? 255 : gl;
-    int32_t kk = 256 - gl * 2;
-    kk = kk < 0 ? 0 : kk;
-    const int32_t c = GLO[gl];
-    r = ((r * kk) >> 8) + (c >> 16);
-    g = ((g * kk) >> 8) + ((c >> 8) & 255);
-    b = ((b * kk) >> 8) + (c & 255);
-    r = r > 255 ? 255 : r;
-    g = g > 255 ? 255 : g;
-    b = b > 255 ? 255 : b;
     FB[q] = (r << 16) | (g << 8) | b;
   }
   // the caterpillars, tail first so the head lies on top: a blue-grey body lit from the upper

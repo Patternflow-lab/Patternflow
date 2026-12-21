@@ -224,6 +224,7 @@ function newState() {
     LCR: new Int32Array(NL), // as red times LCA plus LCR, Q16
     LCG: new Int32Array(NL),
     LCB: new Int32Array(NL),
+    LGF: new Int32Array(NL), // and whether its own wave shows (1), the plant's (2), any glow (4)
     // caterpillars
     CX: new Int32Array(NC * NS), // segments, LEDs Q8
     CY: new Int32Array(NC * NS),
@@ -631,15 +632,16 @@ export function update(dt, input, params) {
   }
 }
 
-// a leaf's half width and 65536 over it, half a LED at a time along it, and how near its
-// midrib an LED can be and still lie by a bite
-const HWS = new Int32Array(80), RHS = new Int32Array(80);
+// a leaf's half width and 65536 over it, half a LED at a time along it, and which of its bites
+// lie within reach of each half, a bit a bite; and how near its midrib an LED can be and still lie
+// by one
+const HWS = new Int32Array(80), RHS = new Int32Array(80), NM = new Int32Array(80);
 let NV = 0;
 const NBX = new Int32Array(NBI), NBY = new Int32Array(NBI), NR2 = new Int32Array(NBI), NE2 = new Int32Array(NBI);
 
 // the LEDs of leaf k from u0 to u1 along it, none wider than m: which leaf each shows and where on it
 function span(s, k, u0, u1, m) {
-  const p = (k / LN) | 0, cx = s.PX[p], cy = s.PY[p], dx = s.LX[k], dy = s.LY[k], nb = s.NB[k];
+  const p = (k / LN) | 0, cx = s.PX[p], cy = s.PY[p], dx = s.LX[k], dy = s.LY[k];
   const PK = s.PK, PU = s.PU, PV = s.PV, PE = s.PE;
   const M = (m + 1) << 14;
   // its box, from the four corners
@@ -703,8 +705,10 @@ function span(s, k, u0, u1, m) {
       if (av > hw) continue;
       let e = (av * RHS[i]) >> 8;
       let hole = 0;
-      if (av > NV)
-        for (let j = 0; j < nb; j++) {
+      let mk = NM[i];
+      if (mk !== 0 && av > NV)
+        for (let j = 0; mk !== 0; j++, mk >>= 1) {
+          if ((mk & 1) === 0) continue;
           const ex = u - NBX[j], ey = v - NBY[j], d2 = ex * ex + ey * ey;
           if (d2 < NR2[j]) {
             hole = 1;
@@ -732,17 +736,6 @@ function raster(s) {
       if (L === 0) continue;
       const wd = s.LW[k], iv = s.LIV[k], pw = s.LPW[k];
       const T = n < 2 ? HC : HT, pe = n < 2 ? 26 : 20;
-      const nb = s.NB[k];
-      NV = 1 << 20;
-      for (let j = 0; j < nb; j++) {
-        const bi = k * NBI + j, r = (s.BR[bi] * wd) >> 8;
-        NBX[j] = (s.BU[bi] * L) >> 8;
-        NBY[j] = (s.BV[bi] * wd) >> 8;
-        NR2[j] = r * r;
-        NE2[j] = (r + 140) * (r + 140);
-        const nv = iabs(NBY[j]) - r - 140;
-        if (nv < NV) NV = nv;
-      }
       // the stalk, then the blade, each no wider than its widest half LED; the half the stalk
       // ends within counts for both
       const ni = (L >> 7) + 1, lp = (L * pe) >> 6;
@@ -756,8 +749,24 @@ function raster(s) {
         HWS[i] = hw;
         const hi = hw >> 3;
         RHS[i] = RT[hi > 511 ? 511 : hi];
+        NM[i] = 0;
         if (i << 7 < lp && hw > m1) m1 = hw;
         if ((i + 1) << 7 > lp && hw > m2) m2 = hw;
+      }
+      const nb = s.NB[k];
+      NV = 1 << 20;
+      for (let j = 0; j < nb; j++) {
+        const bi = k * NBI + j, r = (s.BR[bi] * wd) >> 8, re = r + 140;
+        NBX[j] = (s.BU[bi] * L) >> 8;
+        NBY[j] = (s.BV[bi] * wd) >> 8;
+        NR2[j] = r * r;
+        NE2[j] = re * re;
+        const nv = iabs(NBY[j]) - re;
+        if (nv < NV) NV = nv;
+        let i0 = (NBX[j] - re) >> 7, i1 = (NBX[j] + re) >> 7;
+        i0 = i0 < 0 ? 0 : i0;
+        i1 = i1 > ni - 1 ? ni - 1 : i1;
+        for (let i = i0; i <= i1; i++) NM[i] |= 1 << j;
       }
       span(s, k, 0, lp, m1);
       span(s, k, lp, L, m2);
@@ -779,6 +788,12 @@ export function draw(display, params) {
     s.LCR[k] = 92 * f + 50 * y;
     s.LCG[k] = 22 * f + 24 * y;
     s.LCB[k] = 150 * f + 8 * y;
+    // a wave shows until its slowest LED has dimmed: the bite's within its reach, the plant's to
+    // the leaf's far corner; with neither, only a thread a sixty-fourth of a bitter leaf's J
+    const L = s.LL[k], wd = s.LW[k], pw = s.LPW[k], wt = s.tk - s.WT[k], st = s.tk - s.ST[k];
+    const wo = wt < 1280 && wt < GT + s.WD[k] + ((s.WR[k] * KB) >> 16) + 1 ? 1 : 0;
+    const so = st >= 0 && st < 1280 && st < GT + ((L * KV + (wd > pw ? wd : pw) * KB) >> 16) + 1 ? 2 : 0;
+    s.LGF[k] = wo | so | (wo | so || s.J[k] >= 32 ? 4 : 0);
   }
   const PK = s.PK, PU = s.PU, PV = s.PV, PE = s.PE, FB = s.FB, tk = s.tk;
   for (let q = 0; q < N; q++) {
@@ -798,46 +813,49 @@ export function draw(display, params) {
     let r = ((c0 >> 16) * ca + s.LCR[k]) >> 16;
     let g = (((c0 >> 8) & 255) * ca + s.LCG[k]) >> 16;
     let b = ((c0 & 255) * ca + s.LCB[k]) >> 16;
-    // the wave from a bite on this leaf
-    let gl = 0;
-    const wt = tk - s.WT[k];
-    if (wt < 1280) {
-      const wr = s.WR[k], s0 = (s.WF[k] * L) >> 8, vw = (s.WV[k] * wd) >> 8;
-      const du = iabs(u - s0), dv = iabs(v - vw), dl = du + av;
-      const via = s.WD[k] + ((du * KV + av * KB) >> 16);
-      const dr = ((du > dv ? du + (dv >> 1) : dv + (du >> 1)) * KB) >> 16;
-      let tau = wt - (via < dr ? via : dr);
-      tau = tau >= 0 && tau < GT ? tau : GT;
-      let d = wr - dl;
-      d = d < 0 ? 0 : d;
-      let a = (d * s.WI[k]) >> 16;
-      a = a > 256 ? 256 : a;
-      gl = (a * GC[tau]) >> 8;
+    const fl = s.LGF[k];
+    if (fl & 4) {
+      // the wave from a bite on this leaf
+      let gl = 0;
+      if (fl & 1) {
+        const wt = tk - s.WT[k], wr = s.WR[k], s0 = (s.WF[k] * L) >> 8, vw = (s.WV[k] * wd) >> 8;
+        const du = iabs(u - s0), dv = iabs(v - vw), dl = du + av;
+        const via = s.WD[k] + ((du * KV + av * KB) >> 16);
+        const dr = ((du > dv ? du + (dv >> 1) : dv + (du >> 1)) * KB) >> 16;
+        let tau = wt - (via < dr ? via : dr);
+        tau = tau >= 0 && tau < GT ? tau : GT;
+        let d = wr - dl;
+        d = d < 0 ? 0 : d;
+        let a = (d * s.WI[k]) >> 16;
+        a = a > 256 ? 256 : a;
+        gl = (a * GC[tau]) >> 8;
+      }
+      // and the wave arriving at its base from the rest of the plant
+      if (fl & 2) {
+        let tau = tk - s.ST[k] - ((u * KV + av * KB) >> 16);
+        tau = tau >= 0 && tau < GT ? tau : GT;
+        const g2 = (s.SA[k] * GC[tau]) >> 8;
+        gl = g2 > gl ? g2 : gl;
+      }
+      gl = av < 96 ? (gl * 5) >> 2 : gl;
+      // and keeps a green thread in its veins
+      let jg = (s.J[k] * VN[cl]) >> 6;
+      jg = jg > 120 ? 120 : jg;
+      gl = gl < jg ? jg : gl;
+      gl = (gl * (256 - s.LYE[k])) >> 8;
+      gl = gl > 255 ? 255 : gl;
+      if (gl > 0) {
+        let kk = 256 - gl * 2;
+        kk = kk < 0 ? 0 : kk;
+        const c = GLO[gl];
+        r = ((r * kk) >> 8) + (c >> 16);
+        g = ((g * kk) >> 8) + ((c >> 8) & 255);
+        b = ((b * kk) >> 8) + (c & 255);
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
+      }
     }
-    // and the wave arriving at its base from the rest of the plant
-    const st = tk - s.ST[k];
-    if (st >= 0 && st < 1280) {
-      let tau = st - ((u * KV + av * KB) >> 16);
-      tau = tau >= 0 && tau < GT ? tau : GT;
-      const g2 = (s.SA[k] * GC[tau]) >> 8;
-      gl = g2 > gl ? g2 : gl;
-    }
-    gl = av < 96 ? (gl * 5) >> 2 : gl;
-    // and keeps a green thread in its veins
-    let jg = (s.J[k] * VN[cl]) >> 6;
-    jg = jg > 120 ? 120 : jg;
-    gl = gl < jg ? jg : gl;
-    gl = (gl * (256 - s.LYE[k])) >> 8;
-    gl = gl > 255 ? 255 : gl;
-    let kk = 256 - gl * 2;
-    kk = kk < 0 ? 0 : kk;
-    const c = GLO[gl];
-    r = ((r * kk) >> 8) + (c >> 16);
-    g = ((g * kk) >> 8) + ((c >> 8) & 255);
-    b = ((b * kk) >> 8) + (c & 255);
-    r = r > 255 ? 255 : r;
-    g = g > 255 ? 255 : g;
-    b = b > 255 ? 255 : b;
     FB[q] = (r << 16) | (g << 8) | b;
   }
   // the caterpillars, tail first so the head lies on top: a blue-grey body lit from the upper
