@@ -52,8 +52,9 @@ constexpr int32_t NB = 4, BL = 512;
 static const int32_t CAP[NB] = {210, 330, 450, 590};  // how far the solid part reaches, LEDs Q8
 
 // the wall as the landlord wants it
-static const uint8_t WALLS[6][3] = {
+static const uint8_t WALLS[10][3] = {
     {206, 176, 150}, {168, 186, 200}, {222, 194, 138}, {204, 158, 148}, {166, 192, 162}, {226, 206, 184},
+    {186, 170, 204}, {150, 184, 188}, {214, 176, 96},  {226, 172, 178},
 };
 // what is in the van
 static const uint8_t PAINTS[16][3] = {
@@ -108,6 +109,8 @@ static Drip D[ND];
 static int16_t cnt[NC];
 static uint8_t ord[NC];
 static int32_t no, wall, lastp, lastc, nextIn, idle, bigIn, redoAt;
+static int32_t lw[4];                                 // the walls' last colours
+static int32_t qx, qy, qn, qh, qw;                    // where the next touch-up goes
 static uint32_t rs = 1;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 0, g1 = 0, g3 = 999;
 
@@ -503,7 +506,12 @@ static int32_t mix(const Tag* t, bool big) {
   c.pr = 0;
   const uint8_t* P;
   if (big) {
-    P = WALLS[rndi(6)];
+    // not one of the last four
+    int32_t k = rndi(10);
+    while (k == lw[0] || k == lw[1] || k == lw[2] || k == lw[3]) k = (k + 1) % 10;
+    for (int32_t q = 3; q > 0; q--) lw[q] = lw[q - 1];
+    lw[0] = k;
+    P = WALLS[k];
   } else {
     int32_t k = rndi(16);
     if (k == lastp) k = (k + 1 + rndi(14)) & 15;
@@ -518,8 +526,10 @@ static int32_t mix(const Tag* t, bool big) {
     c.pw = 6;
     c.nc = MC;
     c.x0 = -1;
-    c.top = -2;
-    c.bot = H + 2;
+    // now and then all of it; mostly the tin runs out first
+    c.top = (int16_t)(rndi(3) ? rndi(48) : -2);
+    c.bot = (int16_t)(c.top + 56 + rndi(76));
+    if (c.bot > H + 2) c.bot = H + 2;
   } else if (t) {
     int32_t xa = 99, xb = 0, top = 999, bot = 0;
     for (int32_t k = 0; k < 32; k++)
@@ -539,11 +549,11 @@ static int32_t mix(const Tag* t, bool big) {
     c.nc = (uint8_t)(n > MC ? MC : n);
     c.x0 = (int16_t)xa;
   } else {
-    c.pw = (uint8_t)(5 + rndi(3));
-    c.nc = (uint8_t)(3 + rndi(5));
-    c.x0 = (int16_t)(rndi(W + 6 - c.nc * c.pw) - 3);
-    c.top = (int16_t)rndi(H - 20);
-    c.bot = (int16_t)(c.top + 14 + rndi(26));
+    c.pw = (uint8_t)qw;
+    c.nc = (uint8_t)qn;
+    c.x0 = (int16_t)qx;
+    c.top = (int16_t)qy;
+    c.bot = (int16_t)(qy + qh);
   }
   for (int32_t j = 0; j < MC; j++) {
     c.ra[j] = (int8_t)(rndi(53) - 26);
@@ -551,9 +561,11 @@ static int32_t mix(const Tag* t, bool big) {
     c.xs[j] = (int8_t)(rndi(9) - 4);
     c.sl[j] = (int8_t)(rndi(121) - 60);
     c.tn[j] = (int8_t)(rndi(17) - 8);
-    c.ct[j] = (int16_t)((c.top + c.bot) >> 1);
-    c.cb[j] = c.ct[j];
+    c.ct[j] = (int16_t)(c.top + 3 + rndi(6));
+    c.cb[j] = (int16_t)(c.bot - 3 - rndi(6));
     if (t) {
+      c.ct[j] = (int16_t)((c.top + c.bot) >> 1);
+      c.cb[j] = c.ct[j];
       int32_t lo = 255, hi = 0;
       for (int32_t k = (c.x0 + j * c.pw) >> 1; k <= (c.x0 + (j + 1) * c.pw) >> 1; k++)
         if (k >= 0 && k < 32 && t->mn[k] <= t->mx[k]) {
@@ -582,6 +594,35 @@ static bool clash(const Tag& t) {
   return false;
 }
 
+// a place with no tag on it that still wants paint: the one of eight with the most scraps left lying
+static bool scraps(int32_t least) {
+  int32_t bq = least - 1;
+  for (int32_t k = 0; k < 8; k++) {
+    const int32_t w = 5 + rndi(3);
+    const int32_t n = 3 + rndi(5);
+    const int32_t h = 14 + rndi(28);
+    const int32_t x = rndi(W + 6 - n * w) - 3;
+    const int32_t y = rndi(H + 4 - h) - 2;
+    const int32_t q = crowd(x, y, n * w, h);
+    if (q <= bq) continue;
+    bool open = true;
+    for (int32_t i = 0; i < NT && open; i++) {
+      const Tag& t = T[i];
+      if (t.st == 0 || t.st == 4) continue;
+      for (int32_t c = 0; c < 32; c++)
+        if (t.mn[c] <= t.mx[c] && c * 2 >= x && c * 2 < x + n * w && t.mn[c] < y + h && t.mx[c] > y) open = false;
+    }
+    if (!open) continue;
+    bq = q;
+    qx = x;
+    qy = y;
+    qn = n;
+    qh = h;
+    qw = w;
+  }
+  return bq >= least;
+}
+
 // the row the j-th of the big rollers has come to
 static inline int32_t pace(const Geo& G, const Coat& c, int32_t j, int32_t pr) { return G.a + ((pr * (236 + c.tn[j] * 5)) >> 16); }
 
@@ -596,9 +637,10 @@ static void crew(Man& r) {
     bool left = false;
     for (int32_t j = 0; j < c.nc; j++) {
       const Geo G = stroke(c, j, 0);
-      const int32_t y1 = pace(G, c, j, c.pr + 128);
+      int32_t y1 = pace(G, c, j, c.pr + 128);
+      if (y1 > G.b) y1 = G.b;
       for (int32_t y = pace(G, c, j, c.pr); y < y1; y++) roll(G, r.c, c, j, y, true);
-      if (y1 < H) left = true;
+      if (y1 < G.b && y1 < H) left = true;
     }
     c.pr += 128;
     if (!left) {
@@ -766,12 +808,13 @@ static void tick() {
       r.c = (int16_t)i;
       r.tag = (int16_t)b;
       idle = 0;
-    } else if (sit == 0 && wr == 0 && k == 0 && ++idle > 100) {
+    } else if (++idle > 60) {
+      idle = 0;
+      if (!scraps(sit + wr > 0 ? 10 : 0)) continue;
       const int32_t i = mix(nullptr, false);
       if (i < 0) continue;
       r.c = (int16_t)i;
       r.tag = -1;
-      idle = 0;
     }
   }
   for (int32_t k = 0; k < no; k++) {
@@ -805,12 +848,15 @@ void update(float dt, const InputFrame& input) {
     rs = rnd32() | 1u;
     no = wall = lastp = lastc = nextIn = idle = 0;
     redoAt = H;
+    lw[0] = lw[1] = lw[2] = lw[3] = -1;
     for (int32_t k = 0; k < NR; k++) R[k].c = R[k].tag = -1;
     bigIn = 60 * 100;
     g1 = k1;
     cnt[0] = N;
     const int32_t i = mix(nullptr, true);
     Coat& c = C[i];
+    c.top = -2;
+    c.bot = H + 2;
     for (int32_t j = 0; j < c.nc; j++) {
       const Geo G = stroke(c, j, 0);
       for (int32_t y = 0; y < H; y++) roll(G, i, c, j, y, false);

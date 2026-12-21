@@ -71,6 +71,7 @@ for (let b = 0; b < NB; b++)
 // the wall as the landlord wants it
 const WALLS = [
   [206, 176, 150], [168, 186, 200], [222, 194, 138], [204, 158, 148], [166, 192, 162], [226, 206, 184],
+  [186, 170, 204], [150, 184, 188], [214, 176, 96], [226, 172, 178],
 ];
 // what is in the van
 const PAINTS = [
@@ -111,7 +112,7 @@ function newState() {
     cnt: new Int32Array(NC), ord: new Int32Array(NC), no: 0, wall: 0, lastp: 0, lastc: 0,
     R: Array.from({ length: NR }, () => ({ c: -1, tag: -1, hold: 0 })),
     D: Array.from({ length: ND }, () => ({ on: 0, x: 0, y: 0, e: 0, v: 0, c: 0 })),
-    next: 0, idle: 0, bigIn: 0, redo: H, col: new Uint32Array(NC), dirty: 1,
+    next: 0, idle: 0, bigIn: 0, redo: H, lw: new Int32Array(4).fill(-1), q: { x: 0, y: 0, n: 0, h: 0, w: 0 }, col: new Uint32Array(NC), dirty: 1,
   };
 }
 
@@ -447,8 +448,14 @@ function mix(s, t, big) {
   c.y = 0;
   c.pr = 0;
   let P;
-  if (big) P = WALLS[rndi(s, 6)];
-  else {
+  if (big) {
+    // not one of the last four
+    let k = rndi(s, 10);
+    while (k === s.lw[0] || k === s.lw[1] || k === s.lw[2] || k === s.lw[3]) k = (k + 1) % 10;
+    for (let q = 3; q > 0; q--) s.lw[q] = s.lw[q - 1];
+    s.lw[0] = k;
+    P = WALLS[k];
+  } else {
     let k = rndi(s, 16);
     if (k === s.lastp) k = (k + 1 + rndi(s, 14)) & 15;
     s.lastp = k;
@@ -462,8 +469,10 @@ function mix(s, t, big) {
     c.pw = 6;
     c.nc = MC;
     c.x0 = -1;
-    c.top = -2;
-    c.bot = H + 2;
+    // now and then all of it; mostly the tin runs out first
+    c.top = rndi(s, 3) ? rndi(s, 48) : -2;
+    c.bot = c.top + 56 + rndi(s, 76);
+    if (c.bot > H + 2) c.bot = H + 2;
   } else if (t) {
     let xa = 99, xb = 0;
     c.top = 999;
@@ -485,11 +494,11 @@ function mix(s, t, big) {
     if (c.nc > MC) c.nc = MC;
     c.x0 = xa;
   } else {
-    c.pw = 5 + rndi(s, 3);
-    c.nc = 3 + rndi(s, 5);
-    c.x0 = rndi(s, W + 6 - c.nc * c.pw) - 3;
-    c.top = rndi(s, H - 20);
-    c.bot = c.top + 14 + rndi(s, 26);
+    c.pw = s.q.w;
+    c.nc = s.q.n;
+    c.x0 = s.q.x;
+    c.top = s.q.y;
+    c.bot = c.top + s.q.h;
   }
   for (let j = 0; j < MC; j++) {
     c.ra[j] = rndi(s, 53) - 26;
@@ -497,9 +506,11 @@ function mix(s, t, big) {
     c.xs[j] = rndi(s, 9) - 4;
     c.sl[j] = rndi(s, 121) - 60;
     c.tn[j] = rndi(s, 17) - 8;
-    c.ct[j] = (c.top + c.bot) >> 1;
-    c.cb[j] = c.ct[j];
+    c.ct[j] = c.top + 3 + rndi(s, 6);
+    c.cb[j] = c.bot - 3 - rndi(s, 6);
     if (t) {
+      c.ct[j] = (c.top + c.bot) >> 1;
+      c.cb[j] = c.ct[j];
       let lo = 255, hi = 0;
       for (let k = (c.x0 + j * c.pw) >> 1; k <= (c.x0 + (j + 1) * c.pw) >> 1; k++)
         if (k >= 0 && k < 32 && t.mn[k] <= t.mx[k]) {
@@ -528,6 +539,31 @@ function clash(s, t) {
   return false;
 }
 
+// a place with no tag on it that still wants paint: the one of eight with the most scraps left lying
+function scraps(s, least) {
+  let bq = least - 1;
+  for (let k = 0; k < 8; k++) {
+    const w = 5 + rndi(s, 3), n = 3 + rndi(s, 5), h = 14 + rndi(s, 28);
+    const x = rndi(s, W + 6 - n * w) - 3, y = rndi(s, H + 4 - h) - 2;
+    const q = crowd(s, x, y, n * w, h);
+    if (q <= bq) continue;
+    let free = true;
+    for (let i = 0; i < NT && free; i++) {
+      const t = s.T[i];
+      if (t.st === 0 || t.st === 4) continue;
+      for (let c = 0; c < 32; c++) if (t.mn[c] <= t.mx[c] && c * 2 >= x && c * 2 < x + n * w && t.mn[c] < y + h && t.mx[c] > y) free = false;
+    }
+    if (!free) continue;
+    bq = q;
+    s.q.x = x;
+    s.q.y = y;
+    s.q.n = n;
+    s.q.h = h;
+    s.q.w = w;
+  }
+  return bq >= least;
+}
+
 // the row the j-th of the big rollers has come to
 const pace = (c, j) => G.a + ((c.pr * (236 + c.tn[j] * 5)) >> 16);
 
@@ -544,10 +580,11 @@ function crew(s, r) {
       stroke(c, j, 0);
       const y0 = pace(c, j);
       c.pr += 128;
-      const y1 = pace(c, j);
+      let y1 = pace(c, j);
       c.pr -= 128;
+      if (y1 > G.b) y1 = G.b;
       for (let y = y0; y < y1; y++) roll(s, r.c, c, j, y, true);
-      if (y1 < H) left = 1;
+      if (y1 < G.b && y1 < H) left = 1;
     }
     c.pr += 128;
     if (!left) {
@@ -704,12 +741,13 @@ function tick(s) {
       r.c = i;
       r.tag = b;
       s.idle = 0;
-    } else if (sit === 0 && wr === 0 && k === 0 && ++s.idle > 100) {
+    } else if (++s.idle > 60) {
+      s.idle = 0;
+      if (!scraps(s, sit + wr > 0 ? 10 : 0)) continue;
       const i = mix(s, null, 0);
       if (i < 0) continue;
       r.c = i;
       r.tag = -1;
-      s.idle = 0;
     }
   }
   for (let k = 0; k < s.no; k++) {
@@ -740,6 +778,8 @@ export function update(dt, input, params) {
     s.g1 = s.k1;
     s.cnt[0] = N;
     const i = mix(s, null, 1), c = s.C[i];
+    c.top = -2;
+    c.bot = H + 2;
     for (let j = 0; j < c.nc; j++) {
       stroke(c, j, 0);
       for (let y = 0; y < H; y++) roll(s, i, c, j, y, false);
