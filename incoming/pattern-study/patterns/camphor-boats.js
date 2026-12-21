@@ -45,9 +45,9 @@ const SMAX = 8192; // the most soap a cell holds
 
 // the knobs' anchors at -1, 0 and 1
 const QA = [140, 360, 900]; // camphor a boat sheds a tick at full load
-const EVA = [40, 40, 40]; // camphor that evaporates a step, of 4096
+const EVA = [64, 64, 64]; // camphor that evaporates a step, of 4096
 const P0A = [80, 256, 560]; // the talc on clean water, 256 an even dusting
-const MOA = [300, 220, 90]; // how freely the talc runs down the slope
+const MOA = [480, 360, 150]; // how freely the talc runs down the slope
 const HLA = [380, 300, 120]; // how fast the talc fills in a wake from its banks, of 4096 a step
 const GCA = [250, 70, 40]; // how much the grain shows, of 128
 const OFA = [150, 40, 24]; // how much talc a LED needs before it shows
@@ -367,7 +367,7 @@ function field(s) {
       }
       const c = C[p], m = NM[p];
       const l = (m & 1 ? C[p - 1] : c) + (m & 2 ? C[p + 1] : c) + (m & 4 ? C[p - GW] : c) + (m & 8 ? C[p + GW] : c) - 4 * c;
-      const n = c + ((l * 30) >> 8) - ((c * ev) >> 12) - (c > 0 ? 1 : 0);
+      const n = c + ((l * 14) >> 8) - ((c * ev) >> 12) - (c > 0 ? 1 : 0);
       T[p] = n < 0 ? 0 : n;
     }
   C.set(T);

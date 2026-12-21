@@ -54,9 +54,9 @@ constexpr int32_t SMAX = 8192;   // the most soap a cell holds
 
 // the knobs' anchors at -1, 0 and 1
 static const int32_t QA[3] = {140, 360, 900};   // camphor a boat sheds a tick at full load
-static const int32_t EVA[3] = {40, 40, 40};     // camphor that evaporates a step, of 4096
+static const int32_t EVA[3] = {64, 64, 64};     // camphor that evaporates a step, of 4096
 static const int32_t P0A[3] = {80, 256, 560};   // the talc on clean water, 256 an even dusting
-static const int32_t MOA[3] = {300, 220, 90};   // how freely the talc runs down the slope
+static const int32_t MOA[3] = {480, 360, 150};  // how freely the talc runs down the slope
 static const int32_t HLA[3] = {380, 300, 120};  // how fast the talc fills in a wake from its banks, of 4096 a step
 static const int32_t GCA[3] = {250, 70, 40};    // how much the grain shows, of 128
 static const int32_t OFA[3] = {150, 40, 24};    // how much talc a LED needs before it shows
@@ -385,7 +385,7 @@ static void field() {
       }
       const int32_t c = C[p], m = NM[p];
       const int32_t l = (m & 1 ? C[p - 1] : c) + (m & 2 ? C[p + 1] : c) + (m & 4 ? C[p - GW] : c) + (m & 8 ? C[p + GW] : c) - 4 * c;
-      const int32_t n = c + ((l * 30) >> 8) - ((c * ev) >> 12) - (c > 0 ? 1 : 0);
+      const int32_t n = c + ((l * 14) >> 8) - ((c * ev) >> 12) - (c > 0 ? 1 : 0);
       T[p] = n < 0 ? 0 : n;
     }
   for (int32_t p = 0; p < GN; p++) C[p] = (int16_t)T[p];
