@@ -584,6 +584,7 @@ export function draw(display, params) {
   // how much of each depth is drawn, and the brighter the fewer there are
   let v = s.k3 + s.ds;
   v = v < -256 ? -256 : v > 256 ? 256 : v;
+  v = (v * (512 - iabs(v))) >> 8; // most of the change is near the middle
   const kn = s.k2 > 1023 ? 3 : s.k2 >> 8;
   const ex = EXP[kn] + (((EXP[kn + 1] - EXP[kn]) * (s.k2 - kn * 256)) >> 8);
   const q = iabs(v), up = ((256 + (q >> 1)) * ex) >> 8;

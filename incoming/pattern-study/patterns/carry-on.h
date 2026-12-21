@@ -672,6 +672,7 @@ void draw() {
   // how much of each depth is drawn, and the brighter the fewer there are
   int32_t v = k3 + ds;
   v = v < -256 ? -256 : v > 256 ? 256 : v;
+  v = (v * (512 - iabs(v))) >> 8;  // most of the change is near the middle
   const int32_t kn = k2 > 1023 ? 3 : k2 >> 8;
   const int32_t ex = EXP[kn] + (((EXP[kn + 1] - EXP[kn]) * (k2 - kn * 256)) >> 8);
   const int32_t q = iabs(v), up = ((256 + (q >> 1)) * ex) >> 8;
