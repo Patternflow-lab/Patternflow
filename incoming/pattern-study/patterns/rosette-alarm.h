@@ -11,17 +11,23 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a Bhaskara sine, the glow's
-// curve and colours, and takes about 150 KB from the heap in one piece: the
-// state of the 288 leaves of twelve plants and their notches, the soil's
-// colour, and for each LED which leaf it shows, where on it and its colour.
+// curve and colours, a table of the leaf's own colours by part and edge, and
+// takes about 164 KB from the heap in one piece: the state of the 288 leaves
+// of twelve plants and their notches, the soil's colour, and for each LED
+// which leaf it shows, where on it and its colour.
 // A tick works out every leaf's shape, about 288 small sums, and walks the
 // caterpillars: an integer square root for each of their seven segments, and
 // once in a while a look over every leaf for the next one to eat. A bite that
 // fires walks the plant's 24 leaves, and the other plants when the alarm goes
-// through the air. A frame tests each LED inside a leaf's box against the
-// leaf's outline and its notches, youngest last, then colours each LED once
-// from the leaf it ended on, and draws the caterpillars over boxes of seven
-// by seven LEDs. The first update() runs 1800 ticks before the panel opens.
+// through the air. A frame draws each leaf as its stalk and its blade, each
+// over its own box with row bounds stepped from row to row; it reads the
+// leaf's half width from a table made once a frame for every half LED along
+// it, tests an LED against a bite only when that half has one near, youngest
+// leaf last. Then it colours each LED once from the leaf it ended on, works
+// out a wave only on a leaf whose wave has not yet dimmed, and draws the
+// caterpillars over boxes of seven by seven LEDs. The first update() runs
+// 1800 ticks before the panel opens. work.ts puts a frame at about 12 ms on
+// the board when the Lab opens it and 16.6 ms with Larvae at 4.
 // No libm call runs after setup().
 
 #pragma once
