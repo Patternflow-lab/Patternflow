@@ -69,7 +69,7 @@ const GAIN = 2600; // how far 589 nm turns in one row of a full coil, of 65536 t
 // the knobs' anchors at -1, 0 and 1
 const AMPA = [1450, 6600, 12800]; // the current, Q12
 const MUA = [70, 330, 1050]; // light lost a row to the milk, of 65536
-const DPA = [0, 40, 260]; // how far the milk scrambles the polarization by the top, of 256
+const DPA = [0, 6, 260]; // how far the milk scrambles the polarization by the top, of 256
 const MKA = [0, 120, 256]; // how evenly the whole width glows, of 256
 const GNA = [230, 256, 300]; // how much the milk scatters, Q8
 const DRP = 900; // how far each coil's supply drifts in phase, of 4096 to a turn
