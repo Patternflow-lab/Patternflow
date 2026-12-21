@@ -26,13 +26,16 @@
 // The water is a grid of 32 by 64 cells, two LEDs to a side, holding how much camphor and soap
 // lies on the surface and how much talc floats there. Each step the camphor and the soap spread to
 // the next cells and evaporate; the talc runs down the slope of the two together, from where the
-// surface pulls less to where it pulls more, and the cells pass the talc between them slowly where
-// the surface is clean, so a wake fills in from its banks. A boat sheds camphor at its stern and is
-// pushed by the difference between the camphor at its stern and at its bow, turns away from the
-// side with more camphor and away from the walls, and its camphor runs down until a fresh piece is
-// put in. Every minute or two a drop of soap touches the water: a dark circle spreads from it,
-// driving the talc before it into a ring, and the boats inside stop until the soap has gone. The
-// talc a LED shows is the four cells round it weighed by a fixed grain, lit from the upper left.
+// surface pulls less to where it pulls more. Where the surface is clean the cells pass the talc
+// between them, faster the more talc there is on either side, so a wake fills in from its banks
+// with an edge, and the dusting keeps its amount. A boat sheds camphor at its stern and is pushed
+// by the difference between the water's pull at its bow and at its stern. Camphor lowers the pull
+// less the more of it there is already, so in water the lanes have spent a boat crawls. It turns
+// away from the side with more camphor and away from the walls, and its camphor runs down until a
+// fresh piece is put in. Every minute or two a drop of soap touches the water: a dark circle
+// spreads from it, driving the talc before it into a ring, and the boats inside stop until the
+// soap has gone. The talc a LED shows is the four cells round it weighed by a fixed grain, lit
+// from the upper left.
 
 const W = 64, H = 128, N = W * H;
 const GW = 32, GH = 64, GN = GW * GH;
