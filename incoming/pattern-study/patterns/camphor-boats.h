@@ -57,7 +57,7 @@ static const int32_t QA[3] = {140, 360, 900};   // camphor a boat sheds a tick a
 static const int32_t EVA[3] = {64, 64, 64};     // camphor that evaporates a step, of 4096
 static const int32_t P0A[3] = {80, 256, 560};   // the talc on clean water, 256 an even dusting
 static const int32_t MOA[3] = {480, 360, 150};  // how freely the talc runs down the slope
-static const int32_t HLA[3] = {380, 300, 120};  // how fast the talc fills in a wake from its banks, of 4096 a step
+static const int32_t HLA[3] = {600, 480, 200};  // how fast the talc fills in a wake from its banks, of 4096 a step
 static const int32_t GCA[3] = {250, 70, 40};    // how much the grain shows, of 128
 static const int32_t OFA[3] = {150, 40, 24};    // how much talc a LED needs before it shows
 
@@ -72,6 +72,7 @@ static int16_t XA[W], XB[W], YA[H], YB[H];  // an LED's cells, the nearer weighe
 static uint8_t GR[N];        // the talc's grain
 static int32_t TP[256];      // the talc's colour over the dark water, 0xRRGGBB
 static int32_t GF[256];      // the talc a LED shows for each grain value, this frame
+static int32_t R[GW];        // a row of cells' talc, two rows weighed three and one
 static bool tablesBuilt = false;
 static int16_t* C = nullptr;   // camphor on the surface
 static int16_t* S = nullptr;   // soap
@@ -450,8 +451,11 @@ static void field() {
       if (ox) T[fx > 0 ? p + 1 : p - 1] += ox;
       if (oy) T[fy > 0 ? p + GW : p - GW] += oy;
     }
-  // the cells pass talc between them where the surface is clean, and the dusting keeps its amount;
-  // a cell's talc is settled once it has traded with the cells right and below
+  // the cells pass talc between them where the surface is clean, the more the more talc there is
+  // on either side, so a wake fills in from its banks with an edge instead of greying all over;
+  // the dusting keeps its amount, and a cell's talc is settled once it has traded with the cells
+  // right and below
+  const int32_t ip = 65536 / p0;
   for (int32_t p = 0; p < GN; p++) {
     if (SD[p] >= 0) {
       P[p] = 0;
@@ -461,7 +465,9 @@ static void field() {
     if (mm & 2) {
       const int32_t m = g > G[p + 1] ? g : G[p + 1];
       if (m < 1024) {
-        const int32_t f = ((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        int32_t fc = ((T[p] + T[p + 1]) * ip) >> 9;
+        if (fc > 768) fc = 768;
+        const int32_t f = ((((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
         T[p] -= f;
         T[p + 1] += f;
       }
@@ -469,7 +475,9 @@ static void field() {
     if (mm & 8) {
       const int32_t m = g > G[p + GW] ? g : G[p + GW];
       if (m < 1024) {
-        const int32_t f = ((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        int32_t fc = ((T[p] + T[p + GW]) * ip) >> 9;
+        if (fc > 768) fc = 768;
+        const int32_t f = ((((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
         T[p] -= f;
         T[p + GW] += f;
       }
@@ -580,11 +588,22 @@ void draw() {
   const int32_t inv = 65536 / at3(P0A, k3), gc = at3(GCA, k3);
   off = at3(OFA, k3);
   for (int32_t g = 0; g < 256; g++) GF[g] = (inv * (256 + (((g - 128) * gc) >> 7))) >> 8;
-  for (int32_t y = 0; y < H; y++)
+  // the same sums ground() makes, a row of cells at a time: each cell's two rows weighed first
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t ra = YA[y], rb = YB[y];
+    for (int32_t i = 0; i < GW; i++) R[i] = 3 * B[ra + i] + B[rb + i];
     for (int32_t x = 0; x < W; x++) {
-      const int32_t c = ground(x, y);
+      const int32_t p = y * W + x;
+      int32_t c;
+      if (M[p] == 0) {
+        int32_t d = ((((3 * R[XA[x]] + R[XB[x]]) >> 4) * GF[GR[p]]) >> 8) - off;
+        d = d < 0 ? 0 : d > 255 ? 255 : d;
+        c = TP[d];
+      } else
+        c = ground(x, y);
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
+  }
   // the boats, an egg-shaped hull with a white piece of camphor at the stern, its edge blended
   for (int32_t b = 0; b < nb; b++) {
     const int32_t h = HD[b] >> 8, dx = COS(h) >> 6, dy = SIN[h] >> 6;

@@ -48,7 +48,7 @@ const QA = [140, 360, 900]; // camphor a boat sheds a tick at full load
 const EVA = [64, 64, 64]; // camphor that evaporates a step, of 4096
 const P0A = [80, 256, 560]; // the talc on clean water, 256 an even dusting
 const MOA = [480, 360, 150]; // how freely the talc runs down the slope
-const HLA = [380, 300, 120]; // how fast the talc fills in a wake from its banks, of 4096 a step
+const HLA = [600, 480, 200]; // how fast the talc fills in a wake from its banks, of 4096 a step
 const GCA = [250, 70, 40]; // how much the grain shows, of 128
 const OFA = [150, 40, 24]; // how much talc a LED needs before it shows
 
@@ -157,6 +157,7 @@ function newState() {
     NM: new Int32Array(GN), // which of a cell's four neighbours are water: left, right, up, down
     M: new Uint8Array(N), // what a LED shows: 0 water, 1 the vessel's rim, 2 the table
     GF: new Int32Array(256), // the talc a LED shows for each grain value, this frame
+    R: new Int32Array(GW), // a row of cells' talc, two rows weighed three and one
     B: new Int32Array(GN), // how bright the talc of a cell shows; in a step, the camphor and soap together
     off: 0, // the talc it takes to show at all, this frame
     init: 0,
@@ -430,8 +431,11 @@ function field(s) {
       if (ox) T[fx > 0 ? p + 1 : p - 1] += ox;
       if (oy) T[fy > 0 ? p + GW : p - GW] += oy;
     }
-  // the cells pass talc between them where the surface is clean, and the dusting keeps its amount;
-  // a cell's talc is settled once it has traded with the cells right and below
+  // the cells pass talc between them where the surface is clean, the more the more talc there is
+  // on either side, so a wake fills in from its banks with an edge instead of greying all over;
+  // the dusting keeps its amount, and a cell's talc is settled once it has traded with the cells
+  // right and below
+  const ip = tdiv(65536, p0);
   for (let p = 0; p < GN; p++) {
     if (SD[p] >= 0) {
       P[p] = 0;
@@ -441,7 +445,9 @@ function field(s) {
     if (mm & 2) {
       const m = g > G[p + 1] ? g : G[p + 1];
       if (m < 1024) {
-        const f = ((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        let fc = ((T[p] + T[p + 1]) * ip) >> 9;
+        if (fc > 768) fc = 768;
+        const f = ((((T[p] - T[p + 1]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
         T[p] -= f;
         T[p + 1] += f;
       }
@@ -449,7 +455,9 @@ function field(s) {
     if (mm & 8) {
       const m = g > G[p + GW] ? g : G[p + GW];
       if (m < 1024) {
-        const f = ((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12;
+        let fc = ((T[p] + T[p + GW]) * ip) >> 9;
+        if (fc > 768) fc = 768;
+        const f = ((((T[p] - T[p + GW]) * ((hl * (1024 - m)) >> 10)) >> 12) * fc) >> 8;
         T[p] -= f;
         T[p + GW] += f;
       }
@@ -559,11 +567,22 @@ export function draw(display, params) {
   const inv = tdiv(65536, at3(P0A, s.k3)), gc = at3(GCA, s.k3);
   s.off = at3(OFA, s.k3);
   for (let g = 0; g < 256; g++) GF[g] = (inv * (256 + (((g - 128) * gc) >> 7))) >> 8;
-  for (let y = 0; y < H; y++)
+  // the same sums ground() makes, a row of cells at a time: each cell's two rows weighed first
+  const B = s.B, M = s.M, R = s.R, off = s.off;
+  for (let y = 0; y < H; y++) {
+    const ra = YA[y], rb = YB[y];
+    for (let i = 0; i < GW; i++) R[i] = 3 * B[ra + i] + B[rb + i];
     for (let x = 0; x < W; x++) {
-      const c = ground(s, x, y);
+      const p = y * W + x;
+      let c;
+      if (M[p] === 0) {
+        let d = ((((3 * R[XA[x]] + R[XB[x]]) >> 4) * GF[GR[p]]) >> 8) - off;
+        d = d < 0 ? 0 : d > 255 ? 255 : d;
+        c = TP[d];
+      } else c = ground(s, x, y);
       display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
+  }
   // the boats, an egg-shaped hull with a white piece of camphor at the stern, its edge blended
   for (let b = 0; b < s.nb; b++) {
     const h = s.HD[b] >> 8, dx = COS(h) >> 6, dy = SIN[h] >> 6;
