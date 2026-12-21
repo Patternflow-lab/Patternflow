@@ -825,13 +825,21 @@ for (let y = 0; y < H; y++) {
 
 const byte = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
 
+// how light a stroke lies, pulled together or apart by Mismatch
+const TONE = new Uint8Array(256);
+const DARK = [0, 112, 40, 144];
+
 function tins(s) {
   s.dirty = 0;
   const w = s.C[s.wall], k3 = s.k3;
-  const m = k3 < 0 ? 200 + ((178 * k3) >> 8) : 200 + ((100 * k3) >> 8);
+  const m = k3 < 0 ? 200 + ((184 * k3) >> 8) : 200 + ((260 * k3) >> 8);
+  const gn = k3 < 0 ? 256 + ((180 * k3) >> 8) : 256 + ((520 * k3) >> 8);
+  for (let v = 0; v < 256; v++) TONE[v] = byte(196 + (((v - 196) * gn) >> 8));
   for (let k = 0; k < s.no; k++) {
     const i = s.ord[k], c = s.C[i], q = c.big ? 256 : m;
-    const wet = c.done ? 208 + ((48 * c.age) >> 8) + 3 : 208;
+    // the further from the wall the more a tin is dark or light, slot by slot
+    const dk = c.big || k3 < 0 ? 256 : 256 - ((DARK[i & 3] * k3) >> 8);
+    const wet = ((c.done ? 208 + ((48 * c.age) >> 8) + 3 : 208) * dk) >> 8;
     const r = byte(w.r + (((c.r - w.r) * q) >> 8)), g = byte(w.g + (((c.g - w.g) * q) >> 8)), b = byte(w.b + (((c.b - w.b) * q) >> 8));
     s.col[i] = ((((r * wet) >> 8) << 16) | (((g * wet) >> 8) << 8) | ((b * wet) >> 8)) >>> 0;
   }
@@ -848,7 +856,7 @@ export function draw(display, params) {
     const gy = GY[y];
     for (let x = 0; x < W; x++, p++) {
       const L = 208 + ((GX[x] * gy) >> 9);
-      let m = (s.sh[p] * L) >> 8;
+      let m = (TONE[s.sh[p]] * L) >> 8;
       m = m > 256 ? 256 : m;
       const c = s.col[s.pid[p]];
       let rb = (Math.imul(c & 0xff00ff, m) >>> 8) & 0xff00ff, g = ((c & 0xff00) * m) >>> 8 & 0xff00;

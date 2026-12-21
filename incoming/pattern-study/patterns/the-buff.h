@@ -102,6 +102,7 @@ static uint8_t BR[NB * BL];
 static int16_t GX[W], GY[H];
 static uint32_t CANP[12];
 static uint32_t COL[NC];
+static uint8_t TONE[256];                             // how light a stroke lies, as Mismatch has it
 static Tag T[NT];
 static Coat C[NC];
 static Man R[NR];
@@ -891,14 +892,19 @@ void update(float dt, const InputFrame& input) {
 
 static inline int32_t byteOf(int32_t v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
+static const int32_t DARK[4] = {0, 112, 40, 144};
 static void tins() {
   dirty = false;
   const Coat& w = C[wall];
-  const int32_t m = k3 < 0 ? 200 + ((178 * k3) >> 8) : 200 + ((100 * k3) >> 8);
+  const int32_t m = k3 < 0 ? 200 + ((184 * k3) >> 8) : 200 + ((260 * k3) >> 8);
+  const int32_t gn = k3 < 0 ? 256 + ((180 * k3) >> 8) : 256 + ((520 * k3) >> 8);
+  for (int32_t v = 0; v < 256; v++) TONE[v] = (uint8_t)byteOf(196 + (((v - 196) * gn) >> 8));
   for (int32_t k = 0; k < no; k++) {
     const int32_t i = ord[k];
     const Coat& c = C[i];
-    const int32_t q = c.big ? 256 : m, wet = c.done ? 208 + ((48 * c.age) >> 8) + 3 : 208;
+    // the further from the wall the more a tin is dark or light, slot by slot
+    const int32_t dk = c.big || k3 < 0 ? 256 : 256 - ((DARK[i & 3] * k3) >> 8);
+    const int32_t q = c.big ? 256 : m, wet = ((c.done ? 208 + ((48 * c.age) >> 8) + 3 : 208) * dk) >> 8;
     const int32_t r = byteOf(w.r + (((c.r - w.r) * q) >> 8)), g = byteOf(w.g + (((c.g - w.g) * q) >> 8)), b = byteOf(w.b + (((c.b - w.b) * q) >> 8));
     COL[i] = (uint32_t)((((r * wet) >> 8) << 16) | (((g * wet) >> 8) << 8) | ((b * wet) >> 8));
   }
@@ -920,7 +926,7 @@ void draw() {
     const int32_t gy = GY[y];
     for (int32_t x = 0; x < W; x++, pid++, sh++, ta++, tc++) {
       const uint32_t c = COL[*pid];
-      uint32_t m = (uint32_t)(*sh * (208 + ((GX[x] * gy) >> 9))) >> 8;
+      uint32_t m = (uint32_t)(TONE[*sh] * (208 + ((GX[x] * gy) >> 9))) >> 8;
       m = m > 256 ? 256 : m;
       uint32_t rb = (((c & 0xff00ffu) * m) >> 8) & 0xff00ffu, g = (((c & 0xff00u) * m) >> 8) & 0xff00u;
       const int32_t a = *ta;
