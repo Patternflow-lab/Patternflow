@@ -12,8 +12,8 @@
 // @knobs Phase=-1..1, Coils=0..4, Current=-1..1, Milk=-1..1
 //
 // Knob 1: Phase. How far each coil's alternating current lags the one below it. At -1 they swing
-// together, so the bands crowd in, thin out to one even colour as the current passes through
-// nothing and come back turning the other way; in the middle each coil lags a quarter turn and
+// nearly together, so the bands crowd in, thin out almost to one even colour as the current
+// passes through nothing and come back turning the other way; in the middle each coil lags a quarter turn and
 // the field becomes a wave that climbs the tube, carrying its folds upward; at 1 neighbouring
 // coils always pull against each other and the bands fold back at every gap between them.
 // Knob 2: Coils. How many coils the current runs through: one long coil at 0, four at 2, seven
@@ -36,7 +36,8 @@
 // by it, each by its own Verdet constant, and the water scatters each sideways by the square of
 // the sine of its angle: a table of the square of a sine and twelve weights give a row's colour.
 // The alternating currents' frequency wanders, stops and runs backwards, so the bands sometimes
-// hold still. Now and then a capacitor is dumped into the coils and the bands burst tight and
+// hold still, and each coil has a supply of its own that drifts against the others in phase and
+// in strength, so the folds never come round the same way twice. Now and then a capacitor is dumped into the coils and the bands burst tight and
 // relax, and now and then bubbles rise from the bottom and catch the light. The coils are drawn
 // cut away on either side, their copper lit by the column.
 
@@ -71,6 +72,8 @@ const MUA = [70, 330, 1050]; // light lost a row to the milk, of 65536
 const DPA = [0, 40, 260]; // how far the milk scrambles the polarization by the top, of 256
 const MKA = [0, 120, 256]; // how evenly the whole width glows, of 256
 const GNA = [230, 256, 300]; // how much the milk scatters, Q8
+const DRP = 900; // how far each coil's supply drifts in phase, of 4096 to a turn
+const DRA = 1600; // and in strength, Q12
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const at3 = (T, v) => (v < 0 ? T[0] + tdiv((T[1] - T[0]) * (v + 256), 256) : T[1] + tdiv((T[2] - T[1]) * v, 256));
@@ -120,7 +123,7 @@ function newState() {
     RR: new Int32Array(H), RG: new Int32Array(H), RB: new Int32Array(H), // each row's glow, linear Q12
     AT: new Int32Array(H), DP: new Int32Array(H), // each row's light left (Q16) and scrambling (Q8)
     PF: new Int32Array(W), // how bright each column of the water glows, Q8
-    ph: 0, rate: 0, q1: 0, q2: 0, q3: 0, q4: 0, pol: 0,
+    ph: 0, rate: 0, q1: 0, q2: 0, q3: 0, q4: 0, pol: 0, dr: 0,
     kick: 0, tkick: 0, tbub: 0,
     BA: new Int32Array(10), BX: new Int32Array(10), BY: new Int32Array(10), BV: new Int32Array(10), BW: new Int32Array(10),
     I: new Int32Array(7),
@@ -199,6 +202,7 @@ function tick(s) {
   s.q2 = (s.q2 + 603) >>> 0;
   s.q3 = (s.q3 + 180) >>> 0;
   s.q4 = (s.q4 + 406) >>> 0;
+  s.dr = (s.dr + 1) & 0xfffff;
   s.rate = (SIN[(s.q1 >> 8) & 4095] * 1100 + SIN[((s.q2 >> 8) + 700) & 4095] * 800) >> 14;
   s.ph = (s.ph + s.rate + 1300) >>> 0;
   s.pol = (s.pol + ((SIN[(s.q3 >> 8) & 4095] * 150) >> 14)) & 65535;
@@ -236,7 +240,10 @@ function currents(s) {
   const lag = (s.k1 + 256) * 4; // 0 to 2048 of 4096: up to half a turn between neighbours
   const base = (s.ph >> 8) & 4095;
   for (let i = 0; i < s.nc; i++) {
-    let c = (amp * COS(base - i * lag)) >> 14;
+    // each coil's own supply drifts in phase and in strength against the others
+    const o = (SIN[(s.dr + i * 1291 + ((s.dr * (i + 3)) >> 3)) & 4095] * DRP) >> 14;
+    const g = 4096 + ((SIN[(s.dr + i * 1733 + ((s.dr * (i + 2)) >> 2)) & 4095] * DRA) >> 14);
+    let c = ((((amp * g) >> 12) * COS(base - i * lag + o)) >> 14);
     c += (c * s.kick) >> 12;
     s.I[i] = c;
   }
@@ -272,6 +279,7 @@ export function update(dt, input, params) {
     s.pol = rndi(s, 65536);
     s.tkick = 1200 + rndi(s, 2400);
     s.tbub = 300 + rndi(s, 900);
+    s.dr = rnd(s) & 0xfffff;
     s.init = 1;
     for (let t = 0; t < PRE; t++) {
       currents(s);

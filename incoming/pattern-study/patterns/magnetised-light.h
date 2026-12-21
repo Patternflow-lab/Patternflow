@@ -73,6 +73,8 @@ static const int32_t MUA[3] = {70, 330, 1050};       // light lost a row to the 
 static const int32_t DPA[3] = {0, 40, 260};          // how far the milk scrambles the polarization by the top, of 256
 static const int32_t MKA[3] = {0, 120, 256};         // how evenly the whole width glows, of 256
 static const int32_t GNA[3] = {230, 256, 300};       // how much the milk scatters, Q8
+constexpr int32_t DRP = 900;   // how far each coil's supply drifts in phase, of 4096 to a turn
+constexpr int32_t DRA = 1600;  // and in strength, Q12
 
 float phaseK = 0.0f, coilsK = 2.0f, currentK = 0.0f, milkK = 0.06f;  // where the Lab opens them
 
@@ -94,7 +96,7 @@ static int32_t WX[H], WP[H];  // each row's shimmer, its strength (Q8 rows) and 
 
 static int32_t init = 0, acc = 0, nc = -1, mk4 = 99999;
 static uint32_t tk = 0, rs = 1;
-static uint32_t ph = 0, q1 = 0, q2 = 0, q3 = 0, q4 = 0;
+static uint32_t ph = 0, q1 = 0, q2 = 0, q3 = 0, q4 = 0, dr = 0;
 static int32_t rate = 0, pol = 0, kick = 0, tkick = 0, tbub = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
@@ -212,6 +214,7 @@ static void tick() {
   q2 += 603u;
   q3 += 180u;
   q4 += 406u;
+  dr = (dr + 1u) & 0xfffffu;
   rate = ((int32_t)SIN[(q1 >> 8) & 4095] * 1100 + (int32_t)SIN[((q2 >> 8) + 700) & 4095] * 800) >> 14;
   ph += (uint32_t)(rate + 1300);
   pol = (pol + (((int32_t)SIN[(q3 >> 8) & 4095] * 150) >> 14)) & 65535;
@@ -248,7 +251,11 @@ static void currents() {
   const int32_t lag = (k1 + 256) * 4;  // 0 to 2048 of 4096: up to half a turn between neighbours
   const int32_t base = (int32_t)((ph >> 8) & 4095);
   for (int32_t i = 0; i < nc; i++) {
-    int32_t c = (amp * COS(base - i * lag)) >> 14;
+    // each coil's own supply drifts in phase and in strength against the others
+    const int32_t d = (int32_t)dr;
+    const int32_t o = ((int32_t)SIN[(d + i * 1291 + ((d * (i + 3)) >> 3)) & 4095] * DRP) >> 14;
+    const int32_t g = 4096 + (((int32_t)SIN[(d + i * 1733 + ((d * (i + 2)) >> 2)) & 4095] * DRA) >> 14);
+    int32_t c = ((((amp * g) >> 12) * COS(base - i * lag + o)) >> 14);
     c += (c * kick) >> 12;
     I[i] = c;
   }
@@ -282,6 +289,7 @@ void update(float dt, const InputFrame& input) {
     pol = rndi(65536);
     tkick = 1200 + rndi(2400);
     tbub = 300 + rndi(900);
+    dr = rnd() & 0xfffffu;
     init = 1;
     for (int32_t t = 0; t < PRE; t++) {
       currents();
