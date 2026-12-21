@@ -392,7 +392,7 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     hy = 25;
     for (int32_t z = 0; z <= 2; z += 2) {
       P(z, SLAB, 0, 0, hx * 16, hy * 16, 72, 0, al ? 4 : 16, al ? 10 : 0);
-      P(z, EDGE, 0, 0, hx * 16, hy * 16, 72, 26, al ? 16 : 84, al ? 90 : 0);
+      P(z, EDGE, 0, 0, hx * 16, hy * 16, 72, 18, al ? 16 : 84, al ? 90 : 0);
       P(z, BALL, -hx * 16 + 50, hy * 16 + 26, -hx * 16 + 80, hy * 16 + 26, 36, 0, 130, 60);
       P(z, BALL, hx * 16 - 80, hy * 16 + 26, hx * 16 - 50, hy * 16 + 26, 36, 0, 130, 60);
     }
@@ -406,7 +406,7 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     hy = 15;
     for (int32_t z = 0; z <= 2; z += 2) {
       P(z, SLAB, 0, 0, hx * 16, hy * 16, 176, 0, 18, 0);
-      P(z, EDGE, 0, 0, hx * 16, hy * 16, 176, 26, 84, 0);
+      P(z, EDGE, 0, 0, hx * 16, hy * 16, 176, 18, 84, 0);
     }
     P(2, ZIP, 0, 0, 340, 0, 0, 18, 0, 170);
     P(2, RING, 0, -120, 0, -16, 160, 22, 130, 0);
@@ -419,7 +419,7 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     hy = 25;
     for (int32_t z = 0; z <= 2; z += 2) {
       P(z, SLAB, 0, 0, hx * 16, hy * 16, 208, 0, 18, 0);
-      P(z, EDGE, 0, 0, hx * 16, hy * 16, 208, 26, 84, 0);
+      P(z, EDGE, 0, 0, hx * 16, hy * 16, 208, 18, 84, 0);
     }
     P(2, EDGE, 0, 208, 224, 144, 80, 22, 70, 0);
     P(2, ZIP, 0, 64, 180, 0, 0, 18, 0, 170);
@@ -438,8 +438,8 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     hx = 14;
     hy = 30;
     P(0, SLAB, 0, 0, 256, 500, 208, 0, 18, 0);
-    P(0, EDGE, 0, 0, 256, 500, 208, 26, 84, 0);
-    P(2, EDGE, 0, 0, 256, 500, 208, 26, 84, 0);
+    P(0, EDGE, 0, 0, 256, 500, 208, 18, 84, 0);
+    P(2, EDGE, 0, 0, 256, 500, 208, 18, 84, 0);
     thing(1, 19, X, Y, c, n);
   }
   // the things in it, each where there is most room left
