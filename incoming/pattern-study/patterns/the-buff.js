@@ -13,13 +13,13 @@
 //
 // Knob 1: Cover. How the crew covers a tag. At -1 the roller follows the scrawl and leaves its
 // outline standing as a blocky ghost; in the middle neat rectangles; at 1 wild strokes that run long,
-// short and crooked. Turning it sends the crew back over the whole wall at once.
+// short and crooked with a wider roller. Turning it sends the crew back over the whole wall at once.
 // Knob 2: Writers. How many cans are at work. At 0 nobody writes and the crew only touches up its own
 // patches; at 4 the crew cannot keep up.
-// Knob 3: Mismatch. How far the crew's paint is from the wall's. At -1 nearly the same tin, tone on
-// tone; at 1 whatever was left in the van.
+// Knob 3: Mismatch. How far the crew's paint is from the wall's. At -1 nearly the same tin, laid on
+// smooth; at 1 whatever was left in the van, dark tins beside light ones and every stroke showing.
 // Knob 4: Thinner. How thin the paint is. At -1 it stays where it is put and hides what is under it;
-// at 1 every stroke runs down the wall and the tags buried under the patches show through again.
+// at 1 cans and rollers both run down the wall and the tags buried under the patches show through.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second

@@ -15,9 +15,10 @@
 // the heap: which coat of house paint each LED shows, its shade, how much
 // spray paint lies on it, and that paint's colour with how many coats are
 // over it. Between frames only the LEDs under a can, a roller or a run are
-// written, a few hundred a tick. A frame costs each LED five table reads and
+// written, a few hundred a tick. A frame costs each LED six table reads and
 // three multiplications, and four more where spray paint shows. The first
-// update() plays 70 seconds of the wall's history. No libm call runs after
+// update() plays 70 seconds of the wall's history and up to 100 more until some
+// bubbles stand whole, a second or so on the board. No libm call runs after
 // setup().
 
 #pragma once
