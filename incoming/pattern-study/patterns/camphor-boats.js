@@ -48,9 +48,9 @@ const QA = [140, 360, 900]; // camphor a boat sheds a tick at full load
 const EVA = [40, 40, 40]; // camphor that evaporates a step, of 4096
 const P0A = [80, 256, 560]; // the talc on clean water, 256 an even dusting
 const MOA = [300, 220, 90]; // how freely the talc runs down the slope
-const HLA = [380, 300, 120];
+const HLA = [380, 300, 120]; // how fast the talc fills in a wake from its banks, of 4096 a step
 const GCA = [250, 70, 40]; // how much the grain shows, of 128
-const OFA = [150, 40, 24]; // how much talc a LED needs before it shows // how fast the talc fills in a wake from its banks, of 4096 a step
+const OFA = [150, 40, 24]; // how much talc a LED needs before it shows
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -80,35 +80,21 @@ function isqrt(n) {
   return r;
 }
 
-// an LED's cells: the two columns and rows round its middle and the weight of the second, Q8
-const XI0 = new Int32Array(W), XI1 = new Int32Array(W), XF = new Int32Array(W);
-const YI0 = new Int32Array(H), YI1 = new Int32Array(H), YF = new Int32Array(H);
+// an LED's cells: of the two columns round its middle, the nearer weighs three and the other one,
+// and the same for rows, so four cells give an LED its value in sixteenths
+const XA = new Int32Array(W), XB = new Int32Array(W), YA = new Int32Array(H), YB = new Int32Array(H);
 for (let x = 0; x < W; x++) {
   const i = x >> 1;
-  if (x & 1) {
-    XI0[x] = i;
-    XI1[x] = i < GW - 1 ? i + 1 : i;
-    XF[x] = 64;
-  } else {
-    XI0[x] = i > 0 ? i - 1 : 0;
-    XI1[x] = i;
-    XF[x] = 192;
-  }
+  XA[x] = i;
+  XB[x] = x & 1 ? (i < GW - 1 ? i + 1 : i) : i > 0 ? i - 1 : 0;
 }
 for (let y = 0; y < H; y++) {
   const j = y >> 1;
-  if (y & 1) {
-    YI0[y] = j;
-    YI1[y] = j < GH - 1 ? j + 1 : j;
-    YF[y] = 64;
-  } else {
-    YI0[y] = j > 0 ? j - 1 : 0;
-    YI1[y] = j;
-    YF[y] = 192;
-  }
+  YA[y] = j * GW;
+  YB[y] = (y & 1 ? (j < GH - 1 ? j + 1 : j) : j > 0 ? j - 1 : 0) * GW;
 }
 
-// the talc's grain: a value a LED, mean 256, from two hashed lattices of two LEDs offset by one
+// the talc's grain: a value a LED, 0 to 255, from two hashed lattices of two LEDs offset by one
 const GR = new Int32Array(N);
 {
   const hash = (a, b) => {
@@ -123,17 +109,21 @@ const GR = new Int32Array(N);
     }
 }
 
-// the talc's colour by how much a LED shows, 0 bare water to 255 a heaped bank
+// the talc's colour over the dark water by how much a LED shows, 0 bare water to 255 a heaped bank
 const TC = new Uint8Array(256 * 3);
 {
   const K = [0, 30, 30, 26, 70, 120, 112, 92, 190, 196, 184, 152, 255, 250, 244, 226];
+  const WC = [6, 24, 40];
   for (let k = 0; k < 3; k++) {
     const a = K[k * 4], b = K[k * 4 + 4];
-    for (let v = a; v <= b; v++)
+    for (let v = a; v <= b; v++) {
+      const al = v > 80 ? 256 : v * 3 + 16;
       for (let c = 0; c < 3; c++) {
         const p = K[k * 4 + 1 + c], q = K[k * 4 + 5 + c];
-        TC[v * 3 + c] = p + tdiv((q - p) * (v - a), b - a);
+        const t = p + tdiv((q - p) * (v - a), b - a);
+        TC[v * 3 + c] = WC[c] + (((t - WC[c]) * al) >> 8);
       }
+    }
   }
 }
 
@@ -161,6 +151,9 @@ function newState() {
     P: new Int32Array(GN), // talc
     T: new Int32Array(GN),
     SD: new Int32Array(GN), // how far inside the vessel a cell is, Q4 LEDs, negative inside
+    NM: new Int32Array(GN), // which of a cell's four neighbours are water: left, right, up, down
+    M: new Uint8Array(N), // what a LED shows: 0 water, 1 the vessel's rim, 2 the table
+    GF: new Int32Array(256), // the talc a LED shows for each grain value, this frame
     B: new Int32Array(GN), // how bright the talc of a cell shows
     F: new Uint8Array(N * 3), // the frame
     init: 0,
@@ -215,6 +208,17 @@ function vessel(s) {
       }
       s.SD[j * GW + i] = d;
     }
+  for (let j = 0; j < GH; j++)
+    for (let i = 0; i < GW; i++) {
+      const p = j * GW + i;
+      s.NM[p] = s.SD[p] >= 0 ? 0 : (i > 0 && s.SD[p - 1] < 0 ? 1 : 0) | (i < GW - 1 && s.SD[p + 1] < 0 ? 2 : 0) |
+        (j > 0 && s.SD[p - GW] < 0 ? 4 : 0) | (j < GH - 1 && s.SD[p + GW] < 0 ? 8 : 0);
+    }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const sd = (3 * (3 * s.SD[YA[y] + XA[x]] + s.SD[YA[y] + XB[x]]) + 3 * s.SD[YB[y] + XA[x]] + s.SD[YB[y] + XB[x]]) >> 4;
+      s.M[y * W + x] = sd >= 16 ? 2 : sd > -16 ? 1 : 0;
+    }
   for (let p = 0; p < GN; p++)
     if (s.SD[p] >= 0) {
       s.C[p] = 0;
@@ -222,6 +226,8 @@ function vessel(s) {
       s.P[p] = 0;
     }
   s.sdk = v;
+  // a boat the new wall has left outside is put back on the water
+  if (s.init) for (let b = 0; b < NB; b++) if (sdAt(s, s.X[b], s.Y[b]) > -48) launch(s, b);
 }
 
 // how far inside the vessel a point is, from its nearest cell, Q4 LEDs
@@ -344,7 +350,7 @@ function boats(s) {
 
 // one step of the surface: camphor and soap spread and go, talc runs and fills in
 function field(s) {
-  const C = s.C, S = s.S, P = s.P, T = s.T, SD = s.SD;
+  const C = s.C, S = s.S, P = s.P, T = s.T, SD = s.SD, NM = s.NM;
   const ev = at3(EVA, s.k3), mo = at3(MOA, s.k3), hl = at3(HLA, s.k3), p0 = at3(P0A, s.k3);
   // camphor
   for (let j = 0; j < GH; j++)
@@ -354,9 +360,8 @@ function field(s) {
         T[p] = 0;
         continue;
       }
-      const c = C[p];
-      const l = (i > 0 && SD[p - 1] < 0 ? C[p - 1] : c) + (i < GW - 1 && SD[p + 1] < 0 ? C[p + 1] : c) +
-        (j > 0 && SD[p - GW] < 0 ? C[p - GW] : c) + (j < GH - 1 && SD[p + GW] < 0 ? C[p + GW] : c) - 4 * c;
+      const c = C[p], m = NM[p];
+      const l = (m & 1 ? C[p - 1] : c) + (m & 2 ? C[p + 1] : c) + (m & 4 ? C[p - GW] : c) + (m & 8 ? C[p + GW] : c) - 4 * c;
       const n = c + ((l * 30) >> 8) - ((c * ev) >> 12) - (c > 0 ? 1 : 0);
       T[p] = n < 0 ? 0 : n;
     }
@@ -379,9 +384,8 @@ function field(s) {
           T[p] = 0;
           continue;
         }
-        const c = S[p];
-        const l = (i > 0 && SD[p - 1] < 0 ? S[p - 1] : c) + (i < GW - 1 && SD[p + 1] < 0 ? S[p + 1] : c) +
-          (j > 0 && SD[p - GW] < 0 ? S[p - GW] : c) + (j < GH - 1 && SD[p + GW] < 0 ? S[p + GW] : c) - 4 * c;
+        const c = S[p], m = NM[p];
+        const l = (m & 1 ? S[p - 1] : c) + (m & 2 ? S[p + 1] : c) + (m & 4 ? S[p - GW] : c) + (m & 8 ? S[p + GW] : c) - 4 * c;
         let n = c + ((l * 60) >> 8) - (c >> 9) - (c > 0 ? 1 : 0);
         n = n < 0 ? 0 : n;
         T[p] = n;
@@ -400,18 +404,18 @@ function field(s) {
         T[p] += pv;
         continue;
       }
-      const g = C[p] + S[p];
-      const gl = i > 0 && SD[p - 1] < 0 ? C[p - 1] + S[p - 1] : g;
-      const gr = i < GW - 1 && SD[p + 1] < 0 ? C[p + 1] + S[p + 1] : g;
-      const gu = j > 0 && SD[p - GW] < 0 ? C[p - GW] + S[p - GW] : g;
-      const gd = j < GH - 1 && SD[p + GW] < 0 ? C[p + GW] + S[p + GW] : g;
-      let fx = ((gl - gr) * mo) >> 12, fy = ((gu - gd) * mo) >> 12;
-      // what leaves, of 256, toward the cell with the lower camphor; never more than three fifths
+      const g = C[p] + S[p], m = NM[p];
+      const gl = m & 1 ? C[p - 1] + S[p - 1] : g;
+      const gr = m & 2 ? C[p + 1] + S[p + 1] : g;
+      const gu = m & 4 ? C[p - GW] + S[p - GW] : g;
+      const gd = m & 8 ? C[p + GW] + S[p + GW] : g;
+      const fx = ((gl - gr) * mo) >> 12, fy = ((gu - gd) * mo) >> 12;
+      // what leaves, of 256, toward the cells with less camphor and soap; at most two fifths each way
       let ax = iabs(fx), ay = iabs(fy);
       if (ax > 100) ax = 100;
       if (ay > 100) ay = 100;
-      if (ax > 0 && !(fx > 0 ? i < GW - 1 && SD[p + 1] < 0 : i > 0 && SD[p - 1] < 0)) ax = 0;
-      if (ay > 0 && !(fy > 0 ? j < GH - 1 && SD[p + GW] < 0 : j > 0 && SD[p - GW] < 0)) ay = 0;
+      if (ax > 0 && !(m & (fx > 0 ? 2 : 1))) ax = 0;
+      if (ay > 0 && !(m & (fy > 0 ? 8 : 4))) ay = 0;
       const ox = (pv * ax) >> 8, oy = (pv * ay) >> 8;
       T[p] += pv - ox - oy;
       if (ox) T[fx > 0 ? p + 1 : p - 1] += ox;
@@ -422,15 +426,15 @@ function field(s) {
     for (let i = 0; i < GW; i++) {
       const p = j * GW + i;
       if (SD[p] >= 0) continue;
-      const g = C[p] + S[p];
-      if (i < GW - 1 && SD[p + 1] < 0) {
+      const g = C[p] + S[p], mm = NM[p];
+      if (mm & 2) {
         const m = g > C[p + 1] + S[p + 1] ? g : C[p + 1] + S[p + 1];
         const k = m >= 1024 ? 0 : (hl * (1024 - m)) >> 10;
         const f = ((T[p] - T[p + 1]) * k) >> 12;
         T[p] -= f;
         T[p + 1] += f;
       }
-      if (j < GH - 1 && SD[p + GW] < 0) {
+      if (mm & 8) {
         const m = g > C[p + GW] + S[p + GW] ? g : C[p + GW] + S[p + GW];
         const k = m >= 1024 ? 0 : (hl * (1024 - m)) >> 10;
         const f = ((T[p] - T[p + GW]) * k) >> 12;
@@ -455,7 +459,8 @@ function field(s) {
       let e = ((a - c) * 3) >> 3;
       if (e > 90) e = 90;
       if (e < -90) e = -90;
-      s.B[p] = P[p] + e;
+      const v = P[p] + e;
+      s.B[p] = v < 0 ? 0 : v > 4095 ? 4095 : v;
     }
 }
 
@@ -522,42 +527,37 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const B = s.B, SD = s.SD, F = s.F;
+  const B = s.B, M = s.M, F = s.F, GF = s.GF;
+  // the talc a LED shows for each grain value: the cell's talc over an even dusting, more or less
+  // by the grain, less what it takes to show at all
   const inv = tdiv(65536, at3(P0A, s.k3)), gc = at3(GCA, s.k3), off = at3(OFA, s.k3);
+  for (let g = 0; g < 256; g++) GF[g] = (inv * (256 + (((g - 128) * gc) >> 7))) >> 8;
   for (let y = 0; y < H; y++) {
-    const r0 = YI0[y] * GW, r1 = YI1[y] * GW, fy = YF[y];
-    const wr = 6, wg = 20 + (y >> 4), wb = 34 + (y >> 3);
+    const ra = YA[y], rb = YB[y];
     for (let x = 0; x < W; x++) {
-      const a = XI0[x], b = XI1[x], fx = XF[x];
-      const sd = ((SD[r0 + a] * (256 - fx) + SD[r0 + b] * fx) * (256 - fy) + (SD[r1 + a] * (256 - fx) + SD[r1 + b] * fx) * fy) >> 16;
-      let r, g, bl;
-      if (sd >= 16) {
+      const p = y * W + x, o = p * 3, m = M[p];
+      if (m === 0) {
+        const a = XA[x], b = XB[x];
+        const v = (3 * (3 * B[ra + a] + B[ra + b]) + 3 * B[rb + a] + B[rb + b]) >> 4;
+        let d = ((v * GF[GR[p]]) >> 8) - off;
+        d = d < 0 ? 0 : d > 255 ? 255 : d;
+        const t = d * 3;
+        F[o] = TC[t];
+        F[o + 1] = TC[t + 1];
+        F[o + 2] = TC[t + 2];
+      } else if (m === 1) {
+        // the vessel's rim catches the lamp
+        const t = 130 - ((x + y) >> 1);
+        F[o] = t;
+        F[o + 1] = t + 4;
+        F[o + 2] = t + 10;
+      } else {
         // the table, darker away from the lamp
         const t = 14 - ((x + y) >> 4);
-        r = t + 4;
-        g = t + 2;
-        bl = t;
-      } else if (sd > -16) {
-        // the vessel's rim catches the lamp
-        const t = 120 - (((x + y) * 3) >> 2);
-        r = t;
-        g = t + 4;
-        bl = t + 10;
-      } else {
-        const v = ((B[r0 + a] * (256 - fx) + B[r0 + b] * fx) * (256 - fy) + (B[r1 + a] * (256 - fx) + B[r1 + b] * fx) * fy) >> 16;
-        const vn = (v * inv) >> 8;
-        let d = ((vn * (256 + (((GR[y * W + x] - 128) * gc) >> 7))) >> 8) - off;
-        d = d < 0 ? 0 : d > 255 ? 255 : d;
-        const al = d > 80 ? 256 : d * 3 + 16;
-        const o = d * 3;
-        r = wr + (((TC[o] - wr) * al) >> 8);
-        g = wg + (((TC[o + 1] - wg) * al) >> 8);
-        bl = wb + (((TC[o + 2] - wb) * al) >> 8);
+        F[o] = t + 4;
+        F[o + 1] = t + 2;
+        F[o + 2] = t;
       }
-      const o = (y * W + x) * 3;
-      F[o] = r < 0 ? 0 : r;
-      F[o + 1] = g < 0 ? 0 : g;
-      F[o + 2] = bl < 0 ? 0 : bl;
     }
   }
   // the boats, an egg-shaped hull with a white piece of camphor at the stern, its edge blended
