@@ -13,8 +13,9 @@
 //
 // Knob 1: Volts. The voltage on the tube. At -1 the rays are soft and everything stops them, so a
 // bag is a crowd of solid glowing bodies; in the middle cloth is a haze and glass a bright rim; at 1
-// the rays go through all but metal, and the bags are gone from round their buckles and batteries.
-// Knob 2: Packing. How much is in each bag: one thing at 0, four at 2, eleven at 4.
+// the rays go through all but metal, which burns, and a cloth bag is gone from round its batteries.
+// Knob 2: Packing. How much is in each bag: one thing at 0, four at 2, eleven at 4. Turned up, the
+// things drop in one after another; the fuller the bags, the shorter the exposure.
 // Knob 3: Slice. Which part of a bag's depth is drawn. At -1 only what lies at the bottom, in the
 // middle all of it, at 1 only what lies under the lid.
 // Knob 4: Angle. Where the source stands. In the middle it looks straight down; toward -1 and 1 it
@@ -24,10 +25,12 @@
 // holds, for each LED, how much light stuff and how much dense stuff a ray meets there. Things are
 // made of a few parts, balls, rods, tubes, rings and slabs, and a part adds the length of the ray's
 // way through it: long through the middle of a ball, short through the middle of a bottle and long
-// again through its walls. A bag is worked out from one random number, a few parts at a time, while
-// it is still above the panel. The source is a point, so the depth nearer to it runs a little faster
-// down the panel. A frame adds the three depths up, weighs the two sums by what the tube's voltage
-// lets through, and looks up how bright and which colour that is.
+// again through its walls. A bag is worked out from one random number, two parts at a time, while it
+// is still above the panel. Each thing goes where it covers the least of the others, and one that
+// would lie on them too much is left out for the next. Some bags hold a hand fan somebody left on,
+// and its blades are the only thing drawn a frame at a time. The source is a point, so the depth
+// nearer to it runs a little faster down the panel. A frame adds the three depths up, weighs the two
+// sums by what the tube's voltage lets through, and looks up how bright and which colour that is.
 
 const W = 64, H = 128;
 const BW = 80, BH = 256, LN = BW * BH; // one depth of the belt: 80 columns, 256 rows round a ring
@@ -330,10 +333,10 @@ function pack(s, b, p0, p1) {
       P(z, EDGE, 0, 0, hx * 16, hy * 16, 176, 18, 84, 0);
     }
     P(2, ZIP, 0, 0, 340, 0, 0, 18, 0, 170);
-    P(2, RING, 0, -120, 0, -16, 160, 22, 130, 0);
-    P(0, RING, 0, 120, 0, 16, 160, 22, 130, 0);
-    P(2, BALL, -160, -112, -160, -112, 26, 0, 0, 200);
-    P(2, BALL, 160, -112, 160, -112, 26, 0, 0, 200);
+    P(2, RING, 0, -230, 0, -16, 96, 20, 110, 0);
+    P(0, RING, 0, 230, 0, 16, 96, 20, 110, 0);
+    P(2, BALL, -96, -226, -96, -226, 24, 0, 0, 200);
+    P(2, BALL, 96, -226, 96, -226, 24, 0, 0, 200);
   } else if (kd === 2) {
     // a backpack: a round top, a loop, a pocket, two buckles
     hx = 20;

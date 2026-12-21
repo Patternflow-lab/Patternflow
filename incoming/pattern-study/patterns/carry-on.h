@@ -10,7 +10,12 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer.
+// Cost. Everything is integer, and nothing calls libm. A frame reads each LED's four belt cells in
+// each of three depths, light and dense stuff side by side in one word, so it is six multiplies a
+// depth and then two table lookups. The belt is 120 KB of heap taken once in setup(); the tables of
+// sines, thicknesses, stuffs and colours are 16 KB of statics. Working a bag out costs more than
+// drawing it, so a tick adds two parts at most, and when Packing is turned down one bag is emptied
+// and packed again every other tick. That is the heaviest frame there is, about five of the others.
 
 #pragma once
 #include <Arduino.h>
@@ -415,10 +420,10 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
       P(z, EDGE, 0, 0, hx * 16, hy * 16, 176, 18, 84, 0);
     }
     P(2, ZIP, 0, 0, 340, 0, 0, 18, 0, 170);
-    P(2, RING, 0, -120, 0, -16, 160, 22, 130, 0);
-    P(0, RING, 0, 120, 0, 16, 160, 22, 130, 0);
-    P(2, BALL, -160, -112, -160, -112, 26, 0, 0, 200);
-    P(2, BALL, 160, -112, 160, -112, 26, 0, 0, 200);
+    P(2, RING, 0, -230, 0, -16, 96, 20, 110, 0);
+    P(0, RING, 0, 230, 0, 16, 96, 20, 110, 0);
+    P(2, BALL, -96, -226, -96, -226, 24, 0, 0, 200);
+    P(2, BALL, 96, -226, 96, -226, 24, 0, 0, 200);
   } else if (kd == 2) {
     // a backpack: a round top, a loop, a pocket, two buckles
     hx = 20;
