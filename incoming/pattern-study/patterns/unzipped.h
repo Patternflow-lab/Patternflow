@@ -11,9 +11,8 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine, the reflection's shade
-// by phase, the pleats' pitch and 256 shades of ten vinyls and three metals,
-// and takes 18 KB from the heap for the vinyls and for the light left on each
-// LED. A skin keeps where its zips lie at each step along them, worked out
+// by phase, the pleats' pitch and 256 shades of three metals, and takes 6 KB
+// from the heap for the shades of the six skins' vinyl. A skin keeps where its zips lie at each step along them, worked out
 // once when the skin is made or Stray moves. A frame goes down the pile from
 // the top skin; each row of a skin is cut into strips of vinyl and gaps from
 // its zips' positions, and only LEDs no skin above has drawn are touched, so
@@ -71,6 +70,7 @@ static const uint8_t VC[NC][9] = {
     {116, 62, 44, 248, 220, 178, 255, 244, 220},   // cream
     {5, 4, 14, 34, 30, 54, 84, 84, 128},           // black
 };
+static const uint8_t CP[NC] = {5, 5, 4, 1, 7, 0, 0, 3, 0, 1};  // the colour each leans toward, so no two skins match
 static const uint8_t CK[NC] = {0, 1, 0, 2, 3, 1, 0, 2, 3, 4};  // the kin a colour belongs to: two kin never follow each other
 static const uint8_t CM[NC] = {3, 5, 2, 5, 6, 3, 3, 5, 5, 7};  // brass 1, nickel 2, copper 4
 static const uint8_t MC[3][9] = {
@@ -86,13 +86,14 @@ static int16_t GL[1024];      // what the reflection adds to a LED's shade by it
 static int16_t FQ[257];       // how fast the pleats' phase runs from an edge by how much of the room is taken
 static int32_t RM[3 * 256];   // the metals by shade, 0xRRGGBB
 static int32_t GP[258];       // the gap by how far the slider has gone past, LEDs Q6
-static int32_t* RV = nullptr;  // the vinyls by shade
+static int32_t* RV = nullptr;  // each skin's vinyl by shade
 alignas(4) static uint8_t SB[N];  // the light left on a LED under the skins drawn so far, 0 once it is drawn
 static bool tablesBuilt = false;
 
 struct Skin {
   int32_t ax, al, ac;  // 0 its zips run down the panel, 1 across it; the length they run and the width they share
-  int32_t n, col, met, on;
+  int32_t n, met, on;
+  int32_t* RV;     // its colours by shade
   int32_t gp, gv;  // where its reflection lies, 1024ths of a turn Q8, and how that drifts
   int32_t u[4];    // its throws for slant, swing, how often and where from
   int32_t need;    // how far the halves have to drop to be off the panel, LEDs Q6
@@ -153,7 +154,7 @@ static void ramp(int32_t* T, const uint8_t* K) {
 static void tables() {
   if (tablesBuilt) return;
   if (!RV) {
-    RV = (int32_t*)PFMem::alloc((size_t)NC * 256 * 4);
+    RV = (int32_t*)PFMem::alloc((size_t)NL * 256 * 4);
     if (!RV) return;
   }
   // Bhaskara's sine, 1024 to the turn, Q8
@@ -173,7 +174,6 @@ static void tables() {
     GL[a] = (int16_t)v;
   }
   for (int32_t r = 0; r <= 256; r++) FQ[r] = (int16_t)(122 * 256 / (256 - ((115 * r) >> 8)));
-  for (int32_t c = 0; c < NC; c++) ramp(RV + c * 256, VC[c]);
   for (int32_t c = 0; c < 3; c++) ramp(RM + c * 256, MC[c]);
   tablesBuilt = true;
 }
@@ -251,7 +251,11 @@ static void skin(Skin& l) {
   }
   bag &= ~(1 << c);
   last = c;
-  l.col = c;
+  const int32_t lean = rndi(100);
+  uint8_t K[9];
+  for (int32_t i = 0; i < 9; i++) K[i] = (uint8_t)(VC[c][i] + (((VC[CP[c]][i] - VC[c][i]) * lean) >> 8));
+  l.RV = RV + (&l - L) * 256;
+  ramp(l.RV, K);
   int32_t m = rndi(3);
   while (!((CM[c] >> m) & 1)) m = m == 2 ? 0 : m + 1;
   l.met = m;
@@ -488,7 +492,7 @@ template <bool AX>
 static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
   constexpr int32_t st = AX ? W : 1, ga = AX ? 9 : 14, al = AX ? W : H, ac = AX ? H : W, acq = ac << 6;
   const int32_t n = l.n, half = (ac << 5) / n, th = tp >> 1;
-  const int32_t *rv = RV + l.col * 256, *rm = RM + l.met * 256;
+  const int32_t *rv = l.RV, *rm = RM + l.met * 256;
   int32_t LO[NZ], HI[NZ], OP[NZ];  // a row's gaps, from and to, LEDs Q6
   for (int32_t i = 0; i < al; i++) {
     if (!LF[i]) continue;

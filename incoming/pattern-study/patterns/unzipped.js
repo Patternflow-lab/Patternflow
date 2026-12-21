@@ -92,6 +92,7 @@ const VC = [
   [5, 4, 14, 34, 30, 54, 84, 84, 128], // black
 ];
 const NC = 10;
+const CP = [5, 5, 4, 1, 7, 0, 0, 3, 0, 1]; // the colour each leans toward, so no two skins match
 const CK = [0, 1, 0, 2, 3, 1, 0, 2, 3, 4]; // the kin a colour belongs to: two kin never follow each other
 const CM = [3, 5, 2, 5, 6, 3, 3, 5, 5, 7]; // brass 1, nickel 2, copper 4
 const MC = [
@@ -116,8 +117,7 @@ function ramp(T, o, K) {
     T[o + v] = rgb;
   }
 }
-const RV = new Int32Array(NC * 256), RM = new Int32Array(3 * 256);
-for (let c = 0; c < NC; c++) ramp(RV, c * 256, VC[c]);
+const RM = new Int32Array(3 * 256);
 for (let c = 0; c < 3; c++) ramp(RM, c * 256, MC[c]);
 
 // the square root of a non-negative integer, rounded down
@@ -139,7 +139,7 @@ const newSkin = () => ({
   al: 0, // the length they run, and the width they share, LEDs
   ac: 0,
   n: 0, // how many
-  col: 0,
+  RV: new Int32Array(256), // its colours by shade
   met: 0,
   on: 0, // its sliders have been let go
   gp: 0, // where its reflection lies, 1024ths of a turn Q8, and how that drifts
@@ -175,6 +175,7 @@ function newState() {
     LO: new Int32Array(NZ), // a row's gaps, from and to, LEDs Q6
     HI: new Int32Array(NZ),
     OP: new Int32Array(NZ),
+    K: new Int32Array(9), // a colour being mixed
     bag: 0, // the colours not yet used this time round
     last: 9,
     g1: 9999,
@@ -262,7 +263,9 @@ function skin(s, l) {
   }
   s.bag &= ~(1 << c);
   s.last = c;
-  l.col = c;
+  const lean = rndi(s, 100);
+  for (let i = 0; i < 9; i++) s.K[i] = VC[c][i] + (((VC[CP[c]][i] - VC[c][i]) * lean) >> 8);
+  ramp(l.RV, 0, s.K);
   let m = rndi(s, 3);
   while (!((CM[c] >> m) & 1)) m = m === 2 ? 0 : m + 1;
   l.met = m;
@@ -460,14 +463,14 @@ function slider(s, l, j, tw, display) {
 
 // a run of vinyl along a row: the pleats' phase and the reflection's step from LED to LED
 function vinyl(s, l, i, q0, q1, fp, df, gq, am, display) {
-  const SB = s.SB, ax = l.ax, st = ax ? W : 1, ga = ax ? 9 : 14, rv = l.col * 256;
+  const SB = s.SB, ax = l.ax, st = ax ? W : 1, ga = ax ? 9 : 14, RV = l.RV;
   for (let q = q0, p = ax ? q0 * W + i : i * W + q0; q < q1; q++, p += st, fp += df, gq += ga) {
     const lt = SB[p];
     if (lt === 0) continue;
     const f = (SIN[fp & 1023] * am) >> 8;
     let v = 146 + GL[(gq + ((f * 147) >> 8)) & 1023] + ((f * 52) >> 8);
     v = v > 255 ? 255 : v;
-    const c = RV[rv + ((v * lt) >> 8)];
+    const c = RV[(v * lt) >> 8];
     SB[p] = 0;
     display.setPixel(ax ? i : q, ax ? q : i, c >> 16, (c >> 8) & 255, c & 255);
   }
@@ -477,11 +480,11 @@ function vinyl(s, l, i, q0, q1, fp, df, gq, am, display) {
 // first LED is from the zip, LEDs Q6, and db which way that goes
 function tape(s, l, i, q0, q1, bd, db, shut, own, tw, tv, display) {
   const SB = s.SB, ax = l.ax, st = ax ? W : 1;
-  const ct = l.met * 256, cv = l.col * 256;
+  const ct = l.met * 256, RV = l.RV;
   for (let q = q0, p = ax ? q0 * W + i : i * W + q0; q < q1; q++, p += st, bd += db) {
     const lt = SB[p];
     if (lt === 0) continue;
-    const c = shut && bd < tw ? RM[ct + (((bd < 52 || own ? tv : 34) * lt) >> 8)] : RV[cv + ((58 * lt) >> 8)];
+    const c = shut && bd < tw ? RM[ct + (((bd < 52 || own ? tv : 34) * lt) >> 8)] : RV[(58 * lt) >> 8];
     SB[p] = 0;
     display.setPixel(ax ? i : q, ax ? q : i, c >> 16, (c >> 8) & 255, c & 255);
   }
