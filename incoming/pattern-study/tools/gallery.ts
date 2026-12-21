@@ -153,7 +153,7 @@ function keep(rows: Rows) {
   }
 }
 
-/** Starts fetching a chunk unless it is here, on its way, or failed a moment ago. */
+/** Starts fetching a chunk. One that is here or on its way is left alone, and one that failed waits its turn. */
 function want(name: string, now: boolean) {
   const f = fetches.get(name) ?? { loading: false, tries: 0, again: 0, renew: false };
   fetches.set(name, f);
@@ -668,8 +668,12 @@ function openCard(slug: string) {
     },
     settled: (chunk) => {
       if (card || chunk !== entry.code) return;
-      if (cards.has(slug)) openCard(slug);
-      else note.textContent = "코드를 아직 못 받았어요. 곧 다시 받아 볼게요.";
+      if (cards.has(slug)) {
+        // The buttons stand in the same order in both, so the keyboard stays on the one it was on.
+        const at = [...dialog.querySelectorAll("button")].indexOf(document.activeElement as HTMLButtonElement);
+        openCard(slug);
+        dialog.querySelectorAll("button")[at]?.focus();
+      } else note.textContent = "코드를 아직 못 받았어요. 곧 다시 받아 볼게요.";
     },
   };
   if (!dialog.open) dialog.showModal();
