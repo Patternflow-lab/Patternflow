@@ -93,23 +93,23 @@ const THRU = [[0, 0, 0], [30, 8, 0], [150, 92, 56]];
 
 const newTag = () => ({
   st: 0, kind: 0, c: 0, c2: 0, cap: 0, i: 0, n: 0, x0: 0, y0: 0, w: 0, sl: 0, rx: 0, ry: 0, ph: 0, df: 0, m0: 0, dm: 0,
-  px: 0, py: 0, wait: 0, nb: 0, b: 0, part: 0,
+  px: 0, py: 0, wait: 0, nb: 0, b: 0, part: 0, sk: 0,
   cx: new Int32Array(4), cy: new Int32Array(4), bx: new Int32Array(4), by: new Int32Array(4), wo: new Int32Array(4),
   mn: new Uint8Array(32), mx: new Uint8Array(32),
 });
 const newCoat = () => ({
-  on: 0, big: 0, done: 0, age: 0, x0: 0, nc: 0, pw: 0, top: 0, bot: 0, j: 0, pr: 0, r: 0, g: 0, b: 0,
+  on: 0, big: 0, done: 0, age: 0, x0: 0, nc: 0, pw: 0, top: 0, bot: 0, j: 0, y: 0, pr: 0, r: 0, g: 0, b: 0,
   ct: new Int32Array(MC), cb: new Int32Array(MC), ra: new Int32Array(MC), rb: new Int32Array(MC),
   xs: new Int32Array(MC), sl: new Int32Array(MC), tn: new Int32Array(MC),
 });
 
 function newState() {
   return {
-    init: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 0, g1: 0, g3: 999, t: 0,
+    init: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 0, g1: 0, g3: 999,
     pid: new Uint8Array(N), sh: new Uint8Array(N), ta: new Uint8Array(N), tc: new Uint8Array(N),
     T: Array.from({ length: NT }, newTag), C: Array.from({ length: NC }, newCoat),
     cnt: new Int32Array(NC), ord: new Int32Array(NC), no: 0, wall: 0, lastp: 0, lastc: 0,
-    R: Array.from({ length: NR }, () => ({ c: -1, tag: -1, hold: 0, y: 0 })),
+    R: Array.from({ length: NR }, () => ({ c: -1, tag: -1, hold: 0 })),
     D: Array.from({ length: ND }, () => ({ on: 0, x: 0, y: 0, e: 0, v: 0, c: 0 })),
     next: 0, idle: 0, bigIn: 0, redo: H, col: new Uint32Array(NC), dirty: 1,
   };
@@ -223,16 +223,17 @@ function scrawl(s, t) {
     w = 0;
     h = 0;
     for (let b = 0; b < t.nb; b++) {
-      t.bx[b] = 7 + rndi(s, 4);
-      t.by[b] = 11 + rndi(s, 7);
+      t.bx[b] = 7 + rndi(s, 5);
+      t.by[b] = 9 + rndi(s, 10);
       t.wo[b] = rndi(s, 1024);
       if (b > 0) w += t.bx[b - 1] + t.bx[b] - 5 - rndi(s, 3);
       t.cx[b] = w;
-      t.cy[b] = rndi(s, 7) - 3;
+      t.cy[b] = rndi(s, 9) - 4;
       h = h > t.by[b] ? h : t.by[b];
     }
     w += t.bx[0] + t.bx[t.nb - 1];
-    h = 2 * h + 6;
+    h = 2 * h + 8;
+    t.sk = rndi(s, 200) - 60;
   }
   // the emptiest of six places
   let bx = 0, by = 0, bq = 9999;
@@ -283,8 +284,8 @@ function scrawl(s, t) {
 function side(t, b, dy, right) {
   const ry = t.by[b], q = tdiv(dy * 256, ry), e = isqrt(65536 - q * q > 0 ? 65536 - q * q : 0);
   const wob = (e * sin(dy * 26 + t.wo[b] + (right ? 0 : 390))) >> 8;
-  const r = t.bx[b] * e + ((wob * 360) >> 8);
-  return (t.cx[b] << 8) + (right ? r : -r);
+  const r = t.bx[b] * e + ((wob * 480) >> 8);
+  return (t.cx[b] << 8) - dy * t.sk + (right ? r : -r);
 }
 
 function write(s, t) {
@@ -320,7 +321,7 @@ function write(s, t) {
     if (dy > ry) {
       t.part = 1;
       t.i = 0;
-      t.px = t.cx[b] << 8;
+      t.px = side(t, b, -ry, true);
       t.py = (t.cy[b] - ry) << 8;
       return;
     }
@@ -341,7 +342,7 @@ function write(s, t) {
     sweep(s, t, side(t, b, dy, i <= 2 * ry), (t.cy[b] + dy) << 8, t.c2, 0);
     if (i >= 4 * ry) {
       // a glint high on the left
-      const gx = t.cx[b] - (t.bx[b] >> 1), gy = t.cy[b] - (ry >> 1);
+      const gx = t.cx[b] - (t.bx[b] >> 1) + ((ry * t.sk) >> 9), gy = t.cy[b] - (ry >> 1);
       for (let g = 0; g < 4; g++) {
         const X = gx + (g < 2 ? 1 : 0), Y = gy + g;
         if (X >= 0 && X < W - 1 && Y >= 0 && Y < H) {
@@ -443,6 +444,7 @@ function mix(s, t, big) {
   c.done = 0;
   c.age = 0;
   c.j = 0;
+  c.y = 0;
   c.pr = 0;
   let P;
   if (big) P = WALLS[rndi(s, 6)];
@@ -515,6 +517,20 @@ function mix(s, t, big) {
   return i;
 }
 
+// whether another roller is at work where tag t is
+function clash(s, t) {
+  for (let k = 0; k < NR; k++) {
+    if (s.R[k].c < 0) continue;
+    const c = s.C[s.R[k].c];
+    for (let q = 0; q < 32; q++)
+      if (t.mn[q] <= t.mx[q] && q * 2 >= c.x0 - 4 && q * 2 < c.x0 + c.nc * c.pw + 4 && t.mn[q] < c.bot + 6 && t.mx[q] > c.top - 6) return true;
+  }
+  return false;
+}
+
+// the row the j-th of the big rollers has come to
+const pace = (c, j) => G.a + ((c.pr * (236 + c.tn[j] * 5)) >> 16);
+
 function crew(s, r) {
   if (r.hold > 0) {
     r.hold--;
@@ -523,14 +539,17 @@ function crew(s, r) {
   const c = s.C[r.c];
   if (c.big) {
     // the whole crew abreast, each man at his own pace
-    c.pr += 128;
     let left = 0;
     for (let j = 0; j < c.nc; j++) {
       stroke(c, j, 0);
-      const sp = 236 + c.tn[j] * 5, y1 = G.a + ((c.pr * sp) >> 16), y0 = G.a + (((c.pr - 128) * sp) >> 16);
+      const y0 = pace(c, j);
+      c.pr += 128;
+      const y1 = pace(c, j);
+      c.pr -= 128;
       for (let y = y0; y < y1; y++) roll(s, r.c, c, j, y, true);
       if (y1 < H) left = 1;
     }
+    c.pr += 128;
     if (!left) {
       c.done = 1;
       s.wall = r.c;
@@ -542,26 +561,21 @@ function crew(s, r) {
   }
   stroke(c, c.j, s.k1);
   c.pr += 420;
-  for (;;) {
-    const len = G.b - G.a + 1, down = (c.j & 1) === 0;
-    let k = r.y;
-    while (k < len && k << 8 < c.pr) {
-      roll(s, r.c, c, c.j, down ? G.a + k : G.b - k, true);
-      k++;
-    }
-    r.y = k;
-    if (k < len) return;
-    r.y = 0;
-    c.pr = 0;
-    r.hold = 2;
-    if (++c.j >= c.nc) {
-      c.done = 1;
-      r.c = -1;
-      if (r.tag >= 0) s.T[r.tag].st = 0;
-      r.tag = -1;
-      r.hold = 20 + rndi(s, 50);
-    }
-    return;
+  const len = G.b - G.a + 1, down = (c.j & 1) === 0;
+  while (c.y < len && c.y << 8 < c.pr) {
+    roll(s, r.c, c, c.j, down ? G.a + c.y : G.b - c.y, true);
+    c.y++;
+  }
+  if (c.y < len) return;
+  c.y = 0;
+  c.pr = 0;
+  r.hold = 2;
+  if (++c.j >= c.nc) {
+    c.done = 1;
+    r.c = -1;
+    if (r.tag >= 0) s.T[r.tag].st = 0;
+    r.tag = -1;
+    r.hold = 20 + rndi(s, 50);
   }
 }
 
@@ -569,11 +583,19 @@ function crew(s, r) {
 function redo(s, y0, y1) {
   for (let k = 0; k < s.no; k++) {
     const i = s.ord[k], c = s.C[i];
-    if (c.big && !c.done) continue;
-    const n = c.done ? c.nc : c.j;
-    for (let j = 0; j < n; j++) {
+    for (let j = 0; j < c.nc; j++) {
       stroke(c, j, s.k1);
-      const a = G.a > y0 ? G.a : y0, b = G.b < y1 - 1 ? G.b : y1 - 1;
+      let a = G.a, b = G.b;
+      if (!c.done) {
+        if (c.big) b = pace(c, j) - 1;
+        else if (j > c.j) break;
+        else if (j === c.j) {
+          if ((j & 1) === 0) b = a + c.y - 1;
+          else a = b - c.y + 1;
+        }
+      }
+      a = a > y0 ? a : y0;
+      b = b < y1 - 1 ? b : y1 - 1;
       for (let y = a; y <= b; y++) roll(s, i, c, j, y, false);
     }
   }
@@ -602,7 +624,8 @@ function runs(s) {
     const p = rndi(s, N - W);
     if (s.ta[p] < 170 || s.tc[p] > 15 || (s.ta[p + W] > 60 && s.tc[p + W] < 16)) continue;
     const q = k4 > 0 ? k4 : 0;
-    run(s, p & 63, p >> 6, 5 + rndi(s, 12 + (q >> 2)) + (q >> 5), 40 + rndi(s, 50 + (q >> 2)), s.tc[p]);
+    const len = 5 + rndi(s, 12 + (q >> 2)) + (q >> 5), v = 40 + rndi(s, 50 + (q >> 2));
+    run(s, p & 63, p >> 6, len, v, s.tc[p]);
   }
   for (let k = 0; k < ND; k++) {
     const d = s.D[k];
@@ -622,7 +645,6 @@ function runs(s) {
 }
 
 function tick(s) {
-  s.t = (s.t + 1) >>> 0;
   let wr = 0, sit = 0, free = -1;
   for (let k = 0; k < NT; k++) {
     const t = s.T[k];
@@ -632,7 +654,7 @@ function tick(s) {
       if (t.st === 2) t.wait = 90 + rndi(s, 260);
     } else if (t.st === 2) {
       sit++;
-      if (t.wait > 0) t.wait--;
+      t.wait--;
     } else if (t.st === 0) free = k;
   }
   let big = 0, busy = 0;
@@ -673,21 +695,20 @@ function tick(s) {
     }
     if (big || k >= men || s.bigIn === 0) continue;
     let b = -1;
-    for (let q = 0; q < NT; q++) if (s.T[q].st === 2 && s.T[q].wait === 0 && (b < 0 || s.T[q].wait < s.T[b].wait)) b = q;
+    for (let q = 0; q < NT; q++)
+      if (s.T[q].st === 2 && s.T[q].wait <= 0 && (b < 0 || s.T[q].wait < s.T[b].wait) && !clash(s, s.T[q])) b = q;
     if (b >= 0) {
       const i = mix(s, s.T[b], 0);
       if (i < 0) continue;
       s.T[b].st = 3;
       r.c = i;
       r.tag = b;
-      r.y = 0;
       s.idle = 0;
     } else if (sit === 0 && wr === 0 && k === 0 && ++s.idle > 100) {
       const i = mix(s, null, 0);
       if (i < 0) continue;
       r.c = i;
       r.tag = -1;
-      r.y = 0;
       s.idle = 0;
     }
   }
@@ -811,8 +832,8 @@ export function draw(display, params) {
     for (let j = c.big ? 0 : c.j; j < (c.big ? c.nc : c.j + 1); j++) {
       stroke(c, j, s.k1);
       let y;
-      if (c.big) y = G.a + ((c.pr * (236 + c.tn[j] * 5)) >> 16);
-      else y = (c.j & 1) === 0 ? G.a + r.y : G.b - r.y;
+      if (c.big) y = pace(c, j);
+      else y = (c.j & 1) === 0 ? G.a + c.y : G.b - c.y;
       const xa = c.x0 + j * c.pw + G.x + (((y - ((G.a + G.b) >> 1)) * G.s) >> 8);
       for (let q = -1; q <= 1; q++) {
         const Y = y + q;
