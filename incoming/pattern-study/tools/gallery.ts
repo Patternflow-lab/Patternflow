@@ -392,7 +392,11 @@ function openCard(slug: string) {
   const head = el("header", "card-head");
   const title = el("h3", "", entry.title);
   const tags = el("span", "tags");
-  tags.append(el("span", "chip", family?.label ?? entry.family), el("span", `round ${roundClass(entry.round)}`, `${entry.round}판`));
+  // A family label can run to a sentence; the chip cuts it to the header's
+  // width (page.html .chip) and keeps the whole label on hover.
+  const chip = el("span", "chip", family?.label ?? entry.family);
+  chip.title = chip.textContent ?? "";
+  tags.append(chip, el("span", `round ${roundClass(entry.round)}`, `${entry.round}판`));
   const close = el("button", "close", "닫기");
   close.addEventListener("click", () => closeCard());
   head.append(title, tags, starButton(slug), close);
