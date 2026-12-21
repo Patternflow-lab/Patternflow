@@ -55,6 +55,7 @@ static const int32_t AMA[3] = {0, 300, 860};    // how far it swings to each sid
 static const int32_t WFA[3] = {11, 12, 17};     // how often it swings, 1024ths of a turn a LED
 static const int32_t TPA[3] = {180, 270, 520};  // from one tooth to the next on the same side, LEDs Q6
 static const int32_t TWA[3] = {96, 166, 300};   // how far a tooth reaches from the middle, LEDs Q6
+constexpr int32_t TAPE = 146;                   // how wide the tape beside the teeth is, LEDs Q6
 
 // the vinyl: each colour in shade, in plain light and in full light, and which metals go with it
 constexpr int32_t NC = 10;
@@ -86,7 +87,7 @@ static int16_t FQ[257];       // how fast the pleats' phase runs from an edge by
 static int32_t RM[3 * 256];   // the metals by shade, 0xRRGGBB
 static int32_t GP[258];       // the gap by how far the slider has gone past, LEDs Q6
 static int32_t* RV = nullptr;  // the vinyls by shade
-static uint8_t* SB = nullptr;  // the light left on a LED under the skins drawn so far, 0 once it is drawn
+alignas(4) static uint8_t SB[N];  // the light left on a LED under the skins drawn so far, 0 once it is drawn
 static bool tablesBuilt = false;
 
 struct Skin {
@@ -115,6 +116,7 @@ static inline int32_t at3(const int32_t* A, int32_t v) {
   return v < 0 ? A[0] + (A[1] - A[0]) * (v + 256) / 256 : A[1] + (A[2] - A[1]) * v / 256;
 }
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
 
 // the square root of a non-negative integer, rounded down
 static int32_t isqrt(int32_t n) {
@@ -151,10 +153,8 @@ static void ramp(int32_t* T, const uint8_t* K) {
 static void tables() {
   if (tablesBuilt) return;
   if (!RV) {
-    uint8_t* m = (uint8_t*)PFMem::alloc((size_t)NC * 256 * 4 + (size_t)N);
-    if (!m) return;
-    RV = (int32_t*)m;
-    SB = m + NC * 256 * 4;
+    RV = (int32_t*)PFMem::alloc((size_t)NC * 256 * 4);
+    if (!RV) return;
   }
   // Bhaskara's sine, 1024 to the turn, Q8
   for (int32_t a = 0; a < 1024; a++) {
@@ -421,7 +421,11 @@ static void slider(const Skin& l, int32_t j, int32_t tw) {
   const int32_t an = l.A[j] >> 8, ca = SIN[(an + 256) & 1023], sa = SIN[an];
   const int32_t hw = tw + 96, sz = 192 + (tw >> 2);
   const int32_t* m = RM + l.met * 256;
-  int32_t x0 = (cx >> 6) - 16, x1 = (cx >> 6) + 16, y0 = (cy >> 6) - 16, y1 = (cy >> 6) + 16;
+  // the box round the body and the tab
+  const int32_t bx = l.ax ? sz + 60 : hw + (sz >> 3) + 68, by = l.ax ? hw + (sz >> 3) + 68 : sz + 60;
+  const int32_t ex = (ca * 960) >> 8, ey = (sa * 960) >> 8, tx = (iabs(sa) * 166) >> 8, ty = (iabs(ca) * 166) >> 8;
+  int32_t x0 = (cx - imax(bx, tx - (ex < 0 ? ex : 0))) >> 6, x1 = (cx + imax(bx, tx + (ex > 0 ? ex : 0))) >> 6;
+  int32_t y0 = (cy - imax(by, ty - (ey < 0 ? ey : 0))) >> 6, y1 = (cy + imax(by, ty + (ey > 0 ? ey : 0))) >> 6;
   x0 = x0 < 0 ? 0 : x0;
   y0 = y0 < 0 ? 0 : y0;
   x1 = x1 > W - 1 ? W - 1 : x1;
@@ -448,6 +452,135 @@ static void slider(const Skin& l, int32_t j, int32_t tw) {
     }
 }
 
+// a run of vinyl along a row: the pleats' phase and the reflection's step from LED to LED
+template <bool AX>
+static void vinyl(const int32_t* rv, int32_t i, int32_t q0, int32_t q1, int32_t fp, int32_t df, int32_t gq, int32_t am) {
+  constexpr int32_t st = AX ? W : 1, ga = AX ? 9 : 14;
+  uint8_t* p = SB + (AX ? q0 * W + i : i * W + q0);
+  for (int32_t q = q0; q < q1; q++, p += st, fp += df, gq += ga) {
+    const int32_t lt = *p;
+    if (lt == 0) continue;
+    const int32_t f = (SIN[fp & 1023] * am) >> 8;
+    int32_t v = 146 + GL[(gq + ((f * 147) >> 8)) & 1023] + ((f * 52) >> 8);
+    v = v > 255 ? 255 : v;
+    *p = 0;
+    put(AX ? i : q, AX ? q : i, rv[(v * lt) >> 8]);
+  }
+}
+
+// a run beside a zip: the teeth of a shut one, then the tape they are sewn to. bd is how far the
+// first LED is from the zip, LEDs Q6, and db which way that goes
+template <bool AX>
+static void tape(const int32_t* rm, const int32_t* rv, int32_t i, int32_t q0, int32_t q1, int32_t bd, int32_t db, bool shut,
+                 bool own, int32_t tw, int32_t tv) {
+  constexpr int32_t st = AX ? W : 1;
+  uint8_t* p = SB + (AX ? q0 * W + i : i * W + q0);
+  for (int32_t q = q0; q < q1; q++, p += st, bd += db) {
+    const int32_t lt = *p;
+    if (lt == 0) continue;
+    *p = 0;
+    put(AX ? i : q, AX ? q : i, shut && bd < tw ? rm[((bd < 52 || own ? tv : 34) * lt) >> 8] : rv[(58 * lt) >> 8]);
+  }
+}
+
+// a skin, on the LEDs the skins above have left
+template <bool AX>
+static void pile(const Skin& l, const uint8_t* LF, int32_t tp, int32_t tw0) {
+  constexpr int32_t st = AX ? W : 1, ga = AX ? 9 : 14, al = AX ? W : H, ac = AX ? H : W, acq = ac << 6;
+  const int32_t n = l.n, half = (ac << 5) / n, th = tp >> 1;
+  const int32_t *rv = RV + l.col * 256, *rm = RM + l.met * 256;
+  int32_t LO[NZ], HI[NZ], OP[NZ];  // a row's gaps, from and to, LEDs Q6
+  for (int32_t i = 0; i < al; i++) {
+    if (!LF[i]) continue;
+    const int32_t tw = (tw0 * l.SC[i]) >> 6;
+    // the gaps on this row
+    for (int32_t j = 0; j < n; j++) {
+      const int32_t c = l.C[j][i], g = l.on ? gapAt(l, j, i) : 0;
+      LO[j] = c - g;
+      HI[j] = c + g;
+      OP[j] = g;
+    }
+    // whose tooth it is: the left half's or the right half's, and how the light falls on it
+    const int32_t ph = l.PH[i] % tp;
+    const bool left = ph < th;
+    const int32_t tv = 222 - (left ? ph : ph - th) * 84 / th;
+    const int32_t gp0 = (l.gp >> 8) + i * 6;
+    for (int32_t j = 0; j <= n; j++) {
+      // the vinyl between zip j - 1 and zip j: each LED belongs to the nearer of the two
+      const int32_t A = j > 0 ? HI[j - 1] : 0, B = j < n ? LO[j] : acq;
+      if (B > A) {
+        int32_t i0 = (A + 31) >> 6, i1 = (B + 31) >> 6;
+        i0 = i0 < 0 ? 0 : i0;
+        i1 = i1 > ac ? ac : i1;
+        const int32_t ol = j > 0 ? OP[j - 1] : 0, orr = j < n ? OP[j] : 0;
+        const bool two = j > 0 && j < n;
+        int32_t r = ((ol + orr) << (two ? 7 : 8)) / half;
+        r = r > 256 ? 256 : r;
+        const int32_t am = r > 160 ? 256 : (r * 410) >> 8, fq = FQ[r];
+        int32_t im = two ? (A + B + 63) >> 7 : j > 0 ? i1 : i0;
+        im = im < i0 ? i0 : im > i1 ? i1 : im;
+        if (im > i0) {
+          const int32_t lim = ol == 0 ? tw + TAPE : TAPE;
+          int32_t qe = (A + lim + 31) >> 6;
+          qe = qe < i0 ? i0 : qe > im ? im : qe;
+          tape<AX>(rm, rv, i, i0, qe, (i0 << 6) + 32 - A, 64, ol == 0, !left, tw, tv);
+          vinyl<AX>(rv, i, qe, im, 163 + ((((qe << 6) + 32 - A) * fq) >> 6), fq, gp0 + qe * ga, am);
+        }
+        if (i1 > im) {
+          const int32_t lim = orr == 0 ? tw + TAPE : TAPE;
+          int32_t qs = ((B - lim - 32) >> 6) + 1;
+          qs = qs < im ? im : qs > i1 ? i1 : qs;
+          vinyl<AX>(rv, i, im, qs, 163 + (((B - (im << 6) - 32) * fq) >> 6), -fq, gp0 + im * ga, am);
+          tape<AX>(rm, rv, i, qs, i1, B - (qs << 6) - 32, -64, orr == 0, left, tw, tv);
+        }
+      }
+      if (j == n || OP[j] == 0) continue;
+      // the gap at zip j, run together with the next where the strip between them has gone
+      const int32_t E = LO[j];
+      while (j < n - 1 && HI[j] >= LO[j + 1]) j++;
+      const int32_t F = HI[j];
+      int32_t i0 = (E + 31) >> 6, i1 = (F + 31) >> 6;
+      i0 = i0 < 0 ? 0 : i0;
+      i1 = i1 > ac ? ac : i1;
+      const int32_t sl = 256 + ((F - E) >> 2), kl = (170 << 8) / sl, kr = (110 << 8) / sl;
+      uint8_t* p = SB + (AX ? i0 * W + i : i * W + i0);
+      int32_t dl = (i0 << 6) + 32 - E, dr = F - (i0 << 6) - 32;
+      for (int32_t q = i0; q < i1; q++, p += st, dl += 64, dr -= 64) {
+        const int32_t lt = *p;
+        if (lt == 0) continue;
+        if (left ? dl < tw : dr < tw) {
+          *p = 0;
+          put(AX ? i : q, AX ? q : i, rm[(tv * lt) >> 8]);
+          continue;
+        }
+        // the shadow the two edges throw into the gap, deeper under the left one
+        int32_t v = lt;
+        if (dl < sl) v = (v * (86 + ((dl * kl) >> 8))) >> 8;
+        if (dr < sl) v = (v * (146 + ((dr * kr) >> 8))) >> 8;
+        *p = (uint8_t)(v < 44 ? 44 : v);
+      }
+    }
+  }
+}
+
+// which rows, or columns, of a skin still have an LED to draw
+static void remaining(uint8_t* LF, bool ax) {
+  const uint32_t* w = (const uint32_t*)SB;
+  if (ax) {
+    uint32_t c[W / 4];
+    memset(c, 0, sizeof c);
+    for (int32_t y = 0; y < H; y++, w += W / 4)
+      for (int32_t x = 0; x < W / 4; x++) c[x] |= w[x];
+    memcpy(LF, c, sizeof c);
+  } else {
+    for (int32_t y = 0; y < H; y++, w += W / 4) {
+      uint32_t c = 0;
+      for (int32_t x = 0; x < W / 4; x++) c |= w[x];
+      LF[y] = c != 0;
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!tablesBuilt || !init) {
@@ -456,86 +589,16 @@ void draw() {
     return;
   }
   memset(SB, 255, (size_t)N);
+  uint8_t LF[HM];
+  memset(LF, 1, sizeof LF);
   const int32_t tp = at3(TPA, k4), tw0 = at3(TWA, k4);
-  int32_t LO[NZ], HI[NZ], OP[NZ];  // a row's gaps, from and to, LEDs Q6
   for (int32_t k = 0; k < NL; k++) {
     const Skin& l = L[(top + k) % NL];
-    const int32_t n = l.n, ac = l.ac, acq = ac << 6, ax = l.ax;
-    const int32_t *rv = RV + l.col * 256, *rm = RM + l.met * 256;
+    if (k > 0) remaining(LF, l.ax != 0);
     if (l.on)
-      for (int32_t j = 0; j < n; j++) slider(l, j, tw0);
-    const int32_t st = ax ? W : 1, ga = ax ? 9 : 14, half = (ac << 5) / n;
-    for (int32_t i = 0; i < l.al; i++) {
-      const int32_t base = ax ? i : i * W;
-      const int32_t tw = (tw0 * l.SC[i]) >> 6, tape = 146;
-      // the gaps on this row
-      for (int32_t j = 0; j < n; j++) {
-        const int32_t c = l.C[j][i], g = l.on ? gapAt(l, j, i) : 0;
-        LO[j] = c - g;
-        HI[j] = c + g;
-        OP[j] = g;
-      }
-      // whose tooth it is: the left half's or the right half's, and how the light falls on it
-      const int32_t ph = l.PH[i] % tp, th = tp >> 1;
-      const bool left = ph < th;
-      const int32_t tv = 222 - (left ? ph : ph - th) * 84 / th;
-      const int32_t gp0 = (l.gp >> 8) + i * 6;
-      for (int32_t j = 0; j <= n; j++) {
-        // the vinyl between zip j - 1 and zip j
-        const int32_t A = j > 0 ? HI[j - 1] : 0, B = j < n ? LO[j] : acq;
-        if (B > A) {
-          int32_t i0 = (A + 31) >> 6, i1 = (B + 31) >> 6;
-          i0 = i0 < 0 ? 0 : i0;
-          i1 = i1 > ac ? ac : i1;
-          const int32_t ol = j > 0 ? OP[j - 1] : 0, orr = j < n ? OP[j] : 0;
-          int32_t r = j > 0 && j < n ? ((ol + orr) << 7) / half : ((ol + orr) << 8) / half;
-          r = r > 256 ? 256 : r;
-          const int32_t am = r > 160 ? 256 : (r * 410) >> 8, fq = FQ[r];
-          for (int32_t q = i0, p = base + i0 * st; q < i1; q++, p += st) {
-            const int32_t lt = SB[p];
-            if (lt == 0) continue;
-            const int32_t a = (q << 6) + 32, dl = j > 0 ? a - A : 99999, dr = j < n ? B - a : 99999;
-            const bool near = dl < dr;
-            const int32_t bd = near ? dl : dr;
-            const bool sh = near ? ol == 0 : orr == 0;
-            const int32_t tb = sh ? bd - tw : bd;
-            int32_t c;
-            if (tb < 0) c = rm[((bd < 52 || left != near ? tv : 34) * lt) >> 8];
-            else if (tb < tape) c = rv[(58 * lt) >> 8];
-            else {
-              const int32_t f = (SIN[(163 + ((bd * fq) >> 6)) & 1023] * am) >> 8;
-              int32_t v = 146 + GL[(gp0 + q * ga + ((f * 147) >> 8)) & 1023] + ((f * 52) >> 8);
-              v = v > 255 ? 255 : v < 0 ? 0 : v;
-              c = rv[(v * lt) >> 8];
-            }
-            SB[p] = 0;
-            put(ax ? i : q, ax ? q : i, c);
-          }
-        }
-        if (j == n || OP[j] == 0) continue;
-        // the gap at zip j, run together with the next where the strip between them has gone
-        const int32_t E = LO[j];
-        while (j < n - 1 && HI[j] >= LO[j + 1]) j++;
-        const int32_t F = HI[j];
-        int32_t i0 = (E + 31) >> 6, i1 = (F + 31) >> 6;
-        i0 = i0 < 0 ? 0 : i0;
-        i1 = i1 > ac ? ac : i1;
-        const int32_t sl = 256 + ((F - E) >> 2), kl = (170 << 8) / sl, kr = (110 << 8) / sl;
-        for (int32_t q = i0, p = base + i0 * st; q < i1; q++, p += st) {
-          const int32_t lt = SB[p];
-          if (lt == 0) continue;
-          const int32_t a = (q << 6) + 32, dl = a - E, dr = F - a;
-          if (left ? dl < tw : dr < tw) {
-            SB[p] = 0;
-            put(ax ? i : q, ax ? q : i, rm[(tv * lt) >> 8]);
-            continue;
-          }
-          const int32_t fl = dl < sl ? 86 + ((dl * kl) >> 8) : 256, fr = dr < sl ? 146 + ((dr * kr) >> 8) : 256;
-          const int32_t v = (((lt * fl) >> 8) * fr) >> 8;
-          SB[p] = (uint8_t)(v < 44 ? 44 : v);
-        }
-      }
-    }
+      for (int32_t j = 0; j < l.n; j++) slider(l, j, tw0);
+    if (l.ax) pile<true>(l, LF, tp, tw0);
+    else pile<false>(l, LF, tp, tw0);
     if (!l.on) break;
   }
   PFCanvas::present();

@@ -45,6 +45,7 @@ const AMA = [0, 300, 860]; // how far it swings to each side, LEDs Q6
 const WFA = [11, 12, 17]; // how often it swings, 1024ths of a turn a LED
 const TPA = [180, 270, 520]; // from one tooth to the next on the same side, LEDs Q6
 const TWA = [96, 166, 300]; // how far a tooth reaches from the middle, LEDs Q6
+const TAPE = 146; // how wide the tape beside the teeth is, LEDs Q6
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -170,6 +171,7 @@ function newState() {
     top: 0, // the uppermost skin
     SB: new Uint8Array(N), // the light left on a LED under the skins drawn so far, 0 once it is drawn
     GP: new Int32Array(258), // the gap by how far the slider has gone past, LEDs Q6
+    LF: new Uint8Array(HM), // the rows or columns of a skin with an LED still to draw
     LO: new Int32Array(NZ), // a row's gaps, from and to, LEDs Q6
     HI: new Int32Array(NZ),
     OP: new Int32Array(NZ),
@@ -424,7 +426,11 @@ function slider(s, l, j, tw, display) {
   const an = l.A[j] >> 8, ca = SIN[(an + 256) & 1023], sa = SIN[an];
   const hw = tw + 96, m = l.met * 256, SB = s.SB;
   const sz = 192 + (tw >> 2);
-  let x0 = (cx >> 6) - 16, x1 = (cx >> 6) + 16, y0 = (cy >> 6) - 16, y1 = (cy >> 6) + 16;
+  // the box round the body and the tab
+  const bx = l.ax ? sz + 60 : hw + (sz >> 3) + 68, by = l.ax ? hw + (sz >> 3) + 68 : sz + 60;
+  const ex = (ca * 960) >> 8, ey = (sa * 960) >> 8, tx = (iabs(sa) * 166) >> 8, ty = (iabs(ca) * 166) >> 8;
+  let x0 = (cx - Math.max(bx, tx - (ex < 0 ? ex : 0))) >> 6, x1 = (cx + Math.max(bx, tx + (ex > 0 ? ex : 0))) >> 6;
+  let y0 = (cy - Math.max(by, ty - (ey < 0 ? ey : 0))) >> 6, y1 = (cy + Math.max(by, ty + (ey > 0 ? ey : 0))) >> 6;
   x0 = x0 < 0 ? 0 : x0;
   y0 = y0 < 0 ? 0 : y0;
   x1 = x1 > W - 1 ? W - 1 : x1;
@@ -452,20 +458,54 @@ function slider(s, l, j, tw, display) {
     }
 }
 
+// a run of vinyl along a row: the pleats' phase and the reflection's step from LED to LED
+function vinyl(s, l, i, q0, q1, fp, df, gq, am, display) {
+  const SB = s.SB, ax = l.ax, st = ax ? W : 1, ga = ax ? 9 : 14, rv = l.col * 256;
+  for (let q = q0, p = ax ? q0 * W + i : i * W + q0; q < q1; q++, p += st, fp += df, gq += ga) {
+    const lt = SB[p];
+    if (lt === 0) continue;
+    const f = (SIN[fp & 1023] * am) >> 8;
+    let v = 146 + GL[(gq + ((f * 147) >> 8)) & 1023] + ((f * 52) >> 8);
+    v = v > 255 ? 255 : v;
+    const c = RV[rv + ((v * lt) >> 8)];
+    SB[p] = 0;
+    display.setPixel(ax ? i : q, ax ? q : i, c >> 16, (c >> 8) & 255, c & 255);
+  }
+}
+
+// a run beside a zip: the teeth of a shut one, then the tape they are sewn to. bd is how far the
+// first LED is from the zip, LEDs Q6, and db which way that goes
+function tape(s, l, i, q0, q1, bd, db, shut, own, tw, tv, display) {
+  const SB = s.SB, ax = l.ax, st = ax ? W : 1;
+  const ct = l.met * 256, cv = l.col * 256;
+  for (let q = q0, p = ax ? q0 * W + i : i * W + q0; q < q1; q++, p += st, bd += db) {
+    const lt = SB[p];
+    if (lt === 0) continue;
+    const c = shut && bd < tw ? RM[ct + (((bd < 52 || own ? tv : 34) * lt) >> 8)] : RV[cv + ((58 * lt) >> 8)];
+    SB[p] = 0;
+    display.setPixel(ax ? i : q, ax ? q : i, c >> 16, (c >> 8) & 255, c & 255);
+  }
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const SB = s.SB, LO = s.LO, HI = s.HI, OP = s.OP;
+  const SB = s.SB, LO = s.LO, HI = s.HI, OP = s.OP, LF = s.LF;
   SB.fill(255);
-  const tp = at3(TPA, s.k4), tw0 = at3(TWA, s.k4);
+  LF.fill(1);
+  const tp = at3(TPA, s.k4), tw0 = at3(TWA, s.k4), th = tp >> 1;
   for (let k = 0; k < NL; k++) {
     const l = s.L[(s.top + k) % NL], n = l.n, ac = l.ac, acq = ac << 6;
-    const rv = l.col * 256, rm = l.met * 256;
+    if (k > 0) {
+      // which rows, or columns, still have an LED to draw
+      LF.fill(0);
+      for (let p = 0; p < N; p++) if (SB[p]) LF[l.ax ? p & 63 : p >> 6] = 1;
+    }
     if (l.on) for (let j = 0; j < n; j++) slider(s, l, j, tw0, display);
-    const st = l.ax ? W : 1, ga = l.ax ? 9 : 14, half = tdiv(ac << 5, n);
+    const st = l.ax ? W : 1, ga = l.ax ? 9 : 14, half = tdiv(ac << 5, n), rm = l.met * 256;
     for (let i = 0; i < l.al; i++) {
-      const base = l.ax ? i : i * W;
-      const tw = (tw0 * l.SC[i]) >> 6, tape = 146;
+      if (!LF[i]) continue;
+      const tw = (tw0 * l.SC[i]) >> 6;
       // the gaps on this row
       for (let j = 0; j < n; j++) {
         const c = l.C[j * HM + i], g = l.on ? gapAt(s, l, j, i) : 0;
@@ -474,37 +514,35 @@ export function draw(display, params) {
         OP[j] = g;
       }
       // whose tooth it is: the left half's or the right half's, and how the light falls on it
-      const ph = l.PH[i] % tp, th = tp >> 1, left = ph < th;
+      const ph = l.PH[i] % tp, left = ph < th;
       const tv = 222 - tdiv((left ? ph : ph - th) * 84, th);
       const gp0 = (l.gp >> 8) + i * 6;
       for (let j = 0; j <= n; j++) {
-        // the vinyl between zip j - 1 and zip j
+        // the vinyl between zip j - 1 and zip j: each LED belongs to the nearer of the two
         const A = j > 0 ? HI[j - 1] : 0, B = j < n ? LO[j] : acq;
         if (B > A) {
           let i0 = (A + 31) >> 6, i1 = (B + 31) >> 6;
           i0 = i0 < 0 ? 0 : i0;
           i1 = i1 > ac ? ac : i1;
-          const ol = j > 0 ? OP[j - 1] : 0, or = j < n ? OP[j] : 0;
-          let r = j > 0 && j < n ? tdiv((ol + or) << 7, half) : tdiv((ol + or) << 8, half);
+          const ol = j > 0 ? OP[j - 1] : 0, or = j < n ? OP[j] : 0, two = j > 0 && j < n;
+          let r = tdiv((ol + or) << (two ? 7 : 8), half);
           r = r > 256 ? 256 : r;
           const am = r > 160 ? 256 : (r * 410) >> 8, fq = FQ[r];
-          for (let q = i0, p = base + i0 * st; q < i1; q++, p += st) {
-            const lt = SB[p];
-            if (lt === 0) continue;
-            const a = (q << 6) + 32, dl = j > 0 ? a - A : 99999, dr = j < n ? B - a : 99999;
-            const near = dl < dr, bd = near ? dl : dr, sh = near ? ol === 0 : or === 0;
-            const tb = sh ? bd - tw : bd;
-            let c;
-            if (tb < 0) c = RM[rm + (((bd < 52 || left !== near ? tv : 34) * lt) >> 8)];
-            else if (tb < tape) c = RV[rv + ((58 * lt) >> 8)];
-            else {
-              const f = (SIN[(163 + ((bd * fq) >> 6)) & 1023] * am) >> 8;
-              let v = 146 + GL[(gp0 + q * ga + ((f * 147) >> 8)) & 1023] + ((f * 52) >> 8);
-              v = v > 255 ? 255 : v < 0 ? 0 : v;
-              c = RV[rv + ((v * lt) >> 8)];
-            }
-            SB[p] = 0;
-            display.setPixel(l.ax ? i : q, l.ax ? q : i, c >> 16, (c >> 8) & 255, c & 255);
+          let im = two ? (A + B + 63) >> 7 : j > 0 ? i1 : i0;
+          im = im < i0 ? i0 : im > i1 ? i1 : im;
+          if (im > i0) {
+            const lim = ol === 0 ? tw + TAPE : TAPE;
+            let qe = (A + lim + 31) >> 6;
+            qe = qe < i0 ? i0 : qe > im ? im : qe;
+            tape(s, l, i, i0, qe, (i0 << 6) + 32 - A, 64, ol === 0, !left, tw, tv, display);
+            vinyl(s, l, i, qe, im, 163 + ((((qe << 6) + 32 - A) * fq) >> 6), fq, gp0 + qe * ga, am, display);
+          }
+          if (i1 > im) {
+            const lim = or === 0 ? tw + TAPE : TAPE;
+            let qs = ((B - lim - 32) >> 6) + 1;
+            qs = qs < im ? im : qs > i1 ? i1 : qs;
+            vinyl(s, l, i, im, qs, 163 + (((B - (im << 6) - 32) * fq) >> 6), -fq, gp0 + im * ga, am, display);
+            tape(s, l, i, qs, i1, B - (qs << 6) - 32, -64, or === 0, left, tw, tv, display);
           }
         }
         if (j === n || OP[j] === 0) continue;
@@ -516,7 +554,7 @@ export function draw(display, params) {
         i0 = i0 < 0 ? 0 : i0;
         i1 = i1 > ac ? ac : i1;
         const sl = 256 + ((F - E) >> 2), kl = tdiv(170 << 8, sl), kr = tdiv(110 << 8, sl);
-        for (let q = i0, p = base + i0 * st; q < i1; q++, p += st) {
+        for (let q = i0, p = l.ax ? i0 * W + i : i * W + i0; q < i1; q++, p += st) {
           const lt = SB[p];
           if (lt === 0) continue;
           const a = (q << 6) + 32, dl = a - E, dr = F - a;
@@ -526,8 +564,10 @@ export function draw(display, params) {
             display.setPixel(l.ax ? i : q, l.ax ? q : i, c >> 16, (c >> 8) & 255, c & 255);
             continue;
           }
-          const fl = dl < sl ? 86 + ((dl * kl) >> 8) : 256, fr = dr < sl ? 146 + ((dr * kr) >> 8) : 256;
-          const v = (((lt * fl) >> 8) * fr) >> 8;
+          // the shadow the two edges throw into the gap, deeper under the left one
+          let v = lt;
+          if (dl < sl) v = (v * (86 + ((dl * kl) >> 8))) >> 8;
+          if (dr < sl) v = (v * (146 + ((dr * kr) >> 8))) >> 8;
           SB[p] = v < 44 ? 44 : v;
         }
       }
