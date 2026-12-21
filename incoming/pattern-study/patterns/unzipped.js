@@ -19,7 +19,8 @@
 // Knob 3: Stray. How far the zips stray from straight. At -1 plumb lines and level lines; in the
 // middle a slant and a lazy bend; at 1 they snake from side to side.
 // Knob 4: Teeth. The size of the teeth and of the slider that joins them, from a fine coil at -1 to
-// chunky blocks at 1.
+// chunky blocks at 1. Where three or four zips share a skin the teeth stop short, so that some vinyl
+// is left between them.
 //
 // A skin is a colour, a direction and one to four zips that run side by side along a slanting,
 // waving line. Behind a slider the halves stand apart by G u u / (u + 14), u being how far the
@@ -28,8 +29,10 @@
 // long reflection bends over the pleats. A skin takes shadow from the edges of the skins over it.
 // Sliders are pulled a stroke at a time and rest between strokes, when the tab swings down; now and
 // then one is pulled back up a little, and now and then the teeth ahead of it burst and an eye
-// opens in the zip before the slider gets there. When its sliders have run off the end a skin lets
-// go. The skins are drawn from the top one down, and an LED is drawn once.
+// opens in the zip before the slider gets there. The slider then hangs on one half, and swings over
+// to the other if its own is pulled away. When its sliders have run off the end a skin lets go. No
+// colour comes back within four skins. The skins are drawn from the top one down, and an LED is
+// drawn once.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
