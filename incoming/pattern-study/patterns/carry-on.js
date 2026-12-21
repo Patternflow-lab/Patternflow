@@ -71,12 +71,13 @@ function isqrt(n) {
   return r;
 }
 
-// the way of a ray through a round body by how far from its middle it goes, 0 to 255: solid, and a
-// tube with a wall of an eighth
-const PS = new Int32Array(256), PH = new Int32Array(256);
+// the way of a ray through a round body by how far from its middle it goes, 0 to 255; and by the
+// square of that, solid and as a tube with a wall of an eighth
+const PS = new Int32Array(256), PQ = new Int32Array(256), PH = new Int32Array(256);
 for (let i = 0; i < 256; i++) {
-  const a = isqrt(65536 - i * i), c = i < 212 ? isqrt(44944 - i * i) : 0;
-  PS[i] = a > 255 ? 255 : a;
+  PS[i] = i === 0 ? 255 : isqrt(65536 - i * i);
+  const a = isqrt(65536 - i * 256), c = i < 176 ? isqrt(44944 - i * 256) : 0;
+  PQ[i] = a > 255 ? 255 : a;
   const h = ((a - c) * 440) >> 8;
   PH[i] = h > 255 ? 255 : h;
 }
@@ -177,7 +178,7 @@ const HL = [7, 16, 12, 13, 11, 9, 14, 7, 12, 7, 20, 7, 16, 18, 16, 9, 9, 8, 14, 
 function newState() {
   return {
     L: [new Uint16Array(LN), new Uint16Array(LN), new Uint16Array(LN)], // light stuff low, dense high
-    bag: Array.from({ length: NBAG }, () => ({ y: 0, hy: 0, seed: 1, done: 0, seen: 0, on: 0, fx: 0, fy: 0, fz: 0 })),
+    bag: Array.from({ length: NBAG }, () => ({ y: 0, hy: 0, seed: 1, done: 0, full: 0, over: 0, seen: 0, on: 0, fx: 0, fy: 0, fz: 0 })),
     nb: 0, top: 0, B: 0, V: 0, mode: 0, tm: 0, wait: 3, sort: 0, again: 0, from: 0, dv: 0, ds: 0,
     acc: 0, rs: 1, br: 1, init: 0, n: 4, pc: 0, p0: 0, p1: 0,
     ph: 0, k1: 0, k2: 512, k3: 0, k4: 15, A: new Uint32Array(W + 1),
@@ -236,6 +237,7 @@ function part(s, z, fx, fy, fc, fs, kd, x1, y1, x2, y2, R, w, o, m) {
   // which side of a ring is kept
   const hx = kd === RING ? (x2 * fc - y2 * fs) >> 8 : 0, hy = kd === RING ? -((x2 * fs + y2 * fc) >> 8) : 0;
   const hs = kd === RING ? w : 0;
+  const R2 = R * R, ri = (R - w) * (R - w), ro = (R + w) * (R + w);
   for (let y = y0; y <= ya; y++)
     for (let x = x0; x <= xa; x++) {
       const dx = x * 16 + 8 - ax, dy = y * 16 + 8 - ay;
@@ -244,19 +246,21 @@ function part(s, z, fx, fy, fc, fs, kd, x1, y1, x2, y2, R, w, o, m) {
         let q = (dx * ux + dy * uy) >> 8;
         q = q < 0 ? 0 : q > len ? len : q;
         const ex = dx - ((q * ux) >> 8), ey = dy - ((q * uy) >> 8), d2 = ex * ex + ey * ey;
-        if (d2 >= R * R) continue;
-        const d = tdiv(isqrt(d2) * 256, R);
-        t = kd === BALL ? PS[d] : PH[d];
+        if (d2 >= R2) continue;
+        const d = tdiv(d2 * 256, R2);
+        t = kd === BALL ? PQ[d] : PH[d];
       } else if (kd === RING) {
         if (dx * hx + dy * hy < 0) continue;
-        const d = iabs(isqrt(dx * dx + dy * dy) - R);
+        const d2 = dx * dx + dy * dy;
+        if (d2 < ri || d2 >= ro) continue;
+        const d = iabs(isqrt(d2) - R);
         if (d >= hs) continue;
         t = PS[tdiv(d * 256, hs)];
       } else {
         const lx = (dx * ux + dy * uy) >> 8, ly = (dy * ux - dx * uy) >> 8;
         const qx = iabs(lx) - x2 + R, qy = iabs(ly) - y2 + R;
         const mx = qx > 0 ? qx : 0, my = qy > 0 ? qy : 0;
-        const sd = isqrt(mx * mx + my * my) + (qx < 0 && qy < 0 ? (qx > qy ? qx : qy) : 0) - R;
+        const sd = (mx === 0 ? my : my === 0 ? mx : isqrt(mx * mx + my * my)) + (qx < 0 && qy < 0 ? (qx > qy ? qx : qy) : 0) - R;
         if (kd === SLAB) {
           if (sd >= 8) continue;
           t = sd <= -8 ? 255 : (8 - sd) << 4;
@@ -366,7 +370,7 @@ function pack(s, b, p0, p1) {
   else if (kd === 4) nt = nt >> 2;
   let k = brn(s, NT);
   const st = 1 + brn(s, NT - 1), z0 = brn(s, 3);
-  let spare = NT - nt;
+  let spare = NT - NPK[4];
   for (let i = 0; i < nt; i++) {
     const z = (z0 + i * 2) % 3;
     let ta = 0, ex = 0, ey = 0, bx = 0, by = 0;
@@ -408,14 +412,15 @@ function pack(s, b, p0, p1) {
     ta = (ta + a) & 1023;
     const fx = X + ((bx * c - by * n) >> 4), fy = Y - ((bx * n + by * c) >> 4);
     thing(s, z, k, fx, fy, COS(ta), SIN[ta]);
-    if (k === FAN) {
+    if (k === FAN && s.pc <= p1) {
       b.on = 1;
       b.fz = z;
       b.fx = fx + ((HUB * SIN[ta]) >> 8);
       b.fy = fy - Y + ((HUB * COS(ta)) >> 8);
     }
   }
-  b.done = p1 >= s.pc ? 1000 : p1;
+  b.full = p1 >= s.pc ? 1 : 0;
+  b.done = b.full ? s.pc : p1;
 }
 
 // clear a bag's rows of the belt, and the gap above it
@@ -432,6 +437,8 @@ function load(s) {
   b.y = s.top + b.hy + 2;
   s.top = b.y + b.hy + 7;
   b.done = 0;
+  b.full = 0;
+  b.over = 0;
   b.seen = 0;
   wipe(s, b);
 }
@@ -523,11 +530,22 @@ function tick(s) {
     s.nb--;
   }
   if (s.top < c + 94 && s.nb < NBAG) load(s);
-  for (let i = 0; i < s.nb; i++)
-    if (s.bag[i].done < 1000) {
-      pack(s, s.bag[i], s.bag[i].done, s.bag[i].done + 2);
+  // one bag at a time: two more parts into it, or, where it holds too much, all of it again
+  for (let i = 0; i < s.nb; i++) {
+    const b = s.bag[i];
+    if (b.over === 1) {
+      if ((s.ph & 1) === 1) {
+        wipe(s, b);
+        pack(s, b, 0, 1000);
+        b.over = 0;
+      }
       break;
     }
+    if (b.full === 0) {
+      pack(s, b, b.done, b.done + 2);
+      break;
+    }
+  }
 }
 
 export function update(dt, input, params) {
@@ -554,9 +572,12 @@ export function update(dt, input, params) {
     for (let i = 0; i < s.nb; i++) pack(s, s.bag[i], 0, 1000);
   }
   if (n !== s.n) {
+    // the first things of a bag are the same however many there are, so more only go in on top
+    for (let i = 0; i < s.nb; i++) {
+      if (n < s.n) s.bag[i].over = 1;
+      else s.bag[i].full = 0;
+    }
     s.n = n;
-    for (let i = 0; i < s.nb; i++) wipe(s, s.bag[i]);
-    for (let i = 0; i < s.nb; i++) pack(s, s.bag[i], 0, 1000);
   }
   let us = Math.floor(dt * 1000000 + 0.5);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;

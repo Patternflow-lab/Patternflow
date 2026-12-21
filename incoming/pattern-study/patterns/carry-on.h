@@ -176,7 +176,9 @@ static const int32_t SWAY[5] = {5, 4, 9, 5, 13};  // how far off the middle of t
 float voltsK = 0.0f, packingK = 2.0f, sliceK = 0.0f, angleK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1024];
-static uint8_t PS[256], PH[256];  // the way of a ray through a round body, solid and hollow
+// the way of a ray through a round body by how far from its middle it goes; and by the square of
+// that, solid and hollow
+static uint8_t PS[256], PQ[256], PH[256];
 static uint8_t SAT[256];          // how bright a stop is, 0 to 127, by the stop over four
 static uint8_t RT[4096];          // which of 16 stuffs two stops over four make
 static int32_t CT[16 * 128];      // the colours of the 16 stuffs by how bright, 0xRRGGBB
@@ -187,7 +189,7 @@ static uint16_t* L[3] = {nullptr, nullptr, nullptr};  // the three depths: light
 struct Bag {
   int32_t y, hy;
   uint32_t seed;
-  int32_t done, seen;
+  int32_t done, full, over, seen;  // parts worked out; that is all of them; it holds too much
   int32_t on, fx, fy, fz;  // a fan in it: where its hub is, Q4, and in which depth
 };
 static Bag bag[NBAG];
@@ -246,8 +248,9 @@ static void tables() {
     SIN[a] = (int16_t)(a < 512 ? v : -v);
   }
   for (int32_t i = 0; i < 256; i++) {
-    const int32_t a = isqrt(65536 - i * i), c = i < 212 ? isqrt(44944 - i * i) : 0;
-    PS[i] = (uint8_t)(a > 255 ? 255 : a);
+    PS[i] = (uint8_t)(i == 0 ? 255 : isqrt(65536 - i * i));
+    const int32_t a = isqrt(65536 - i * 256), c = i < 176 ? isqrt(44944 - i * 256) : 0;
+    PQ[i] = (uint8_t)(a > 255 ? 255 : a);
     const int32_t h = ((a - c) * 440) >> 8;
     PH[i] = (uint8_t)(h > 255 ? 255 : h);
     const int32_t x = i * 1024 / 150;
@@ -318,6 +321,7 @@ static void part(int32_t z, int32_t fx, int32_t fy, int32_t fc, int32_t fs, int3
   ya >>= 4;
   // which side of a ring is kept
   const int32_t hx = kd == RING ? (x2 * fc - y2 * fs) >> 8 : 0, hy = kd == RING ? -((x2 * fs + y2 * fc) >> 8) : 0;
+  const int32_t R2 = R * R, ri = (R - w) * (R - w), ro = (R + w) * (R + w);
   for (int32_t y = y0; y <= ya; y++)
     for (int32_t x = x0; x <= xa; x++) {
       const int32_t dx = x * 16 + 8 - ax, dy = y * 16 + 8 - ay;
@@ -326,19 +330,21 @@ static void part(int32_t z, int32_t fx, int32_t fy, int32_t fc, int32_t fs, int3
         int32_t q = (dx * ux + dy * uy) >> 8;
         q = q < 0 ? 0 : q > len ? len : q;
         const int32_t ex = dx - ((q * ux) >> 8), ey = dy - ((q * uy) >> 8), d2 = ex * ex + ey * ey;
-        if (d2 >= R * R) continue;
-        const int32_t d = isqrt(d2) * 256 / R;
-        t = kd == BALL ? PS[d] : PH[d];
+        if (d2 >= R2) continue;
+        const int32_t d = d2 * 256 / R2;
+        t = kd == BALL ? PQ[d] : PH[d];
       } else if (kd == RING) {
         if (dx * hx + dy * hy < 0) continue;
-        const int32_t d = iabs(isqrt(dx * dx + dy * dy) - R);
+        const int32_t d2 = dx * dx + dy * dy;
+        if (d2 < ri || d2 >= ro) continue;
+        const int32_t d = iabs(isqrt(d2) - R);
         if (d >= w) continue;
         t = PS[d * 256 / w];
       } else {
         const int32_t lx = (dx * ux + dy * uy) >> 8, ly = (dy * ux - dx * uy) >> 8;
         const int32_t qx = iabs(lx) - x2 + R, qy = iabs(ly) - y2 + R;
         const int32_t mx = qx > 0 ? qx : 0, my = qy > 0 ? qy : 0;
-        const int32_t sd = isqrt(mx * mx + my * my) + (qx < 0 && qy < 0 ? (qx > qy ? qx : qy) : 0) - R;
+        const int32_t sd = (mx == 0 ? my : my == 0 ? mx : isqrt(mx * mx + my * my)) + (qx < 0 && qy < 0 ? (qx > qy ? qx : qy) : 0) - R;
         if (kd == SLAB) {
           if (sd >= 8) continue;
           t = sd <= -8 ? 255 : (8 - sd) << 4;
@@ -452,7 +458,7 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     nt = nt >> 2;
   int32_t k = brn(NT);
   const int32_t st = 1 + brn(NT - 1), z0 = brn(3);
-  int32_t spare = NT - nt;
+  int32_t spare = NT - NPK[4];
   for (int32_t i = 0; i < nt; i++) {
     const int32_t z = (z0 + i * 2) % 3;
     int32_t ta = 0, ex = 0, ey = 0, bx = 0, by = 0;
@@ -496,14 +502,15 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     ta = (ta + a) & 1023;
     const int32_t fx = X + ((bx * c - by * n) >> 4), fy = Y - ((bx * n + by * c) >> 4);
     thing(z, k, fx, fy, COS(ta), SIN[ta]);
-    if (k == FAN) {
+    if (k == FAN && pc <= p1) {
       b.on = 1;
       b.fz = z;
       b.fx = fx + ((HUB * SIN[ta]) >> 8);
       b.fy = fy - Y + ((HUB * COS(ta)) >> 8);
     }
   }
-  b.done = p1 >= pc ? 1000 : p1;
+  b.full = p1 >= pc ? 1 : 0;
+  b.done = b.full ? pc : p1;
 }
 
 // clear a bag's rows of the belt, and the gap above it
@@ -520,6 +527,8 @@ static void load() {
   b.y = top + b.hy + 2;
   top = b.y + b.hy + 7;
   b.done = 0;
+  b.full = 0;
+  b.over = 0;
   b.seen = 0;
   wipe(b);
 }
@@ -611,11 +620,22 @@ static void tick() {
     nb--;
   }
   if (top < c + 94 && nb < NBAG) load();
-  for (int32_t i = 0; i < nb; i++)
-    if (bag[i].done < 1000) {
-      pack(bag[i], bag[i].done, bag[i].done + 2);
+  // one bag at a time: two more parts into it, or, where it holds too much, all of it again
+  for (int32_t i = 0; i < nb; i++) {
+    Bag& b = bag[i];
+    if (b.over == 1) {
+      if ((ph & 1) == 1) {
+        wipe(b);
+        pack(b, 0, 1000);
+        b.over = 0;
+      }
       break;
     }
+    if (b.full == 0) {
+      pack(b, b.done, b.done + 2);
+      break;
+    }
+  }
 }
 
 void update(float dt, const InputFrame& input) {
@@ -640,9 +660,14 @@ void update(float dt, const InputFrame& input) {
     for (int32_t i = 0; i < nb; i++) pack(bag[i], 0, 1000);
   }
   if (n != things) {
+    // the first things of a bag are the same however many there are, so more only go in on top
+    for (int32_t i = 0; i < nb; i++) {
+      if (n < things)
+        bag[i].over = 1;
+      else
+        bag[i].full = 0;
+    }
     things = n;
-    for (int32_t i = 0; i < nb; i++) wipe(bag[i]);
-    for (int32_t i = 0; i < nb; i++) pack(bag[i], 0, 1000);
   }
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
