@@ -90,7 +90,7 @@ static int32_t RR[H], RG[H], RB[H];   // each row's glow, linear Q12
 static int32_t AT[H], DP[H];          // each row's light left (Q16) and scrambling (Q8)
 static int32_t PF[W];                 // how bright each column of the water glows, Q8
 static int32_t I[NCMAX];              // each coil's current, Q12
-static int32_t BA[10], BX[10], BY[10], BV[10], BW[10];  // the bubbles
+static int32_t BA[10], BX[10], BY[10], BV[10], BW[10], BR[10];  // the bubbles
 static int32_t T[H];         // how warm the water is in each row, Q12
 static int32_t WX[H], WP[H];  // each row's shimmer, its strength (Q8 rows) and its phase
 
@@ -202,6 +202,7 @@ static void spawnBubbles() {
     BY[i] = (BOTL << 8) + 256 + delay;
     BV[i] = 56 + rndi(40);
     BW[i] = rndi(4096);
+    BR[i] = 256 + rndi(160);  // its radius, 1 to 1.6 LEDs, Q8
     delay += 600 + rndi(900);
     k++;
   }
@@ -459,23 +460,29 @@ void draw() {
       PFCanvas::setPixel(x, y, (uint8_t)v, (uint8_t)v, (uint8_t)(v - 20));
     }
   }
-  // the bubbles: bright beads that catch the light at their height
+  // the bubbles: each a bright ring where its edge catches the light at its height, and a faint
+  // lit middle where it gathers the light like a lens
   for (int32_t i = 0; i < 10; i++) {
     if (!BA[i] || BY[i] > (BOTL << 8)) continue;
     const int32_t bx = BX[i] + (((int32_t)SIN[BW[i]] * 90) >> 14), by = BY[i];
-    const int32_t x0 = (bx >> 8) - 1, y0 = (by >> 8) - 1;
-    for (int32_t y = y0; y <= y0 + 2; y++)
-      for (int32_t x = x0; x <= x0 + 2; x++) {
+    const int32_t R = BR[i], R2 = (R * R) >> 8, rw = (R * 360) >> 8;
+    const int32_t x0 = (bx >> 8) - 2, y0 = (by >> 8) - 2;
+    for (int32_t y = y0; y <= y0 + 4; y++)
+      for (int32_t x = x0; x <= x0 + 4; x++) {
         if (x < 0 || x >= W || y < TOPL || y > BOTL) continue;
         const int32_t hx = 2 * x + 1 - 64, ax = hx < 0 ? -hx : hx;
         if (ax >= 2 * RI) continue;
         const int32_t dx = (x << 8) + 128 - bx, dy = (y << 8) + 128 - by;
         const int32_t d2 = (dx * dx + dy * dy) >> 8;
-        if (d2 >= 300) continue;
-        const int32_t a = 300 - d2, pf = PF[x];
-        const int32_t br = (((RR[y] * pf) >> 8) * (300 - a) + (1800 + RR[y]) * a) / 300;
-        const int32_t bg = (((RG[y] * pf) >> 8) * (300 - a) + (1800 + RG[y]) * a) / 300;
-        const int32_t bb = (((RB[y] * pf) >> 8) * (300 - a) + (1900 + RB[y]) * a) / 300;
+        const int32_t e = d2 > R2 ? d2 - R2 : R2 - d2;
+        int32_t a = e < rw ? (256 * (rw - e)) / rw : 0;
+        if (d2 < R2) a += (70 * (R2 - d2)) / R2;
+        if (a <= 0) continue;
+        if (a > 256) a = 256;
+        const int32_t pf = PF[x], wr = (RR[y] * pf) >> 8, wg = (RG[y] * pf) >> 8, wb = (RB[y] * pf) >> 8;
+        const int32_t br = wr + (((1500 + RR[y] - wr) * a) >> 8);
+        const int32_t bg = wg + (((1500 + RG[y] - wg) * a) >> 8);
+        const int32_t bb = wb + (((1600 + RB[y] - wb) * a) >> 8);
         PFCanvas::setPixel(x, y, lin(br), lin(bg), lin(bb));
       }
   }

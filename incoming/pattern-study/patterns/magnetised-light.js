@@ -125,7 +125,7 @@ function newState() {
     PF: new Int32Array(W), // how bright each column of the water glows, Q8
     ph: 0, rate: 0, q1: 0, q2: 0, q3: 0, q4: 0, pol: 0, dr: 0,
     kick: 0, tkick: 0, tbub: 0,
-    BA: new Int32Array(10), BX: new Int32Array(10), BY: new Int32Array(10), BV: new Int32Array(10), BW: new Int32Array(10),
+    BA: new Int32Array(10), BX: new Int32Array(10), BY: new Int32Array(10), BV: new Int32Array(10), BW: new Int32Array(10), BR: new Int32Array(10),
     I: new Int32Array(7),
     T: new Int32Array(H), // how warm the water is in each row, Q12
     WX: new Int32Array(H), // each row's shimmer, its strength (Q8 rows) and its phase
@@ -190,6 +190,7 @@ function spawnBubbles(s) {
     s.BY[i] = (BOTL << 8) + 256 + delay;
     s.BV[i] = 56 + rndi(s, 40);
     s.BW[i] = rndi(s, 4096);
+    s.BR[i] = 256 + rndi(s, 160); // its radius, 1 to 1.6 LEDs, Q8
     delay += 600 + rndi(s, 900);
     k++;
   }
@@ -444,23 +445,29 @@ export function draw(display, params) {
       display.setPixel(x, y, v, v, v - 20);
     }
   }
-  // the bubbles: bright beads that catch the light at their height
+  // the bubbles: each a bright ring where its edge catches the light at its height, and a faint
+  // lit middle where it gathers the light like a lens
   for (let i = 0; i < 10; i++) {
     if (!s.BA[i] || s.BY[i] > (BOTL << 8)) continue;
     const bx = s.BX[i] + ((SIN[s.BW[i]] * 90) >> 14), by = s.BY[i];
-    const x0 = (bx >> 8) - 1, y0 = (by >> 8) - 1;
-    for (let y = y0; y <= y0 + 2; y++)
-      for (let x = x0; x <= x0 + 2; x++) {
+    const R = s.BR[i], R2 = (R * R) >> 8, rw = (R * 360) >> 8;
+    const x0 = (bx >> 8) - 2, y0 = (by >> 8) - 2;
+    for (let y = y0; y <= y0 + 4; y++)
+      for (let x = x0; x <= x0 + 4; x++) {
         if (x < 0 || x >= W || y < TOPL || y > BOTL) continue;
         const hx = 2 * x + 1 - 64, ax = hx < 0 ? -hx : hx;
         if (ax >= 2 * RI) continue;
         const dx = (x << 8) + 128 - bx, dy = (y << 8) + 128 - by;
         const d2 = (dx * dx + dy * dy) >> 8;
-        if (d2 >= 300) continue;
-        const a = 300 - d2, pf = PF[x];
-        const br = tdiv(((RR[y] * pf) >> 8) * (300 - a) + (1800 + RR[y]) * a, 300);
-        const bg = tdiv(((RG[y] * pf) >> 8) * (300 - a) + (1800 + RG[y]) * a, 300);
-        const bb = tdiv(((RB[y] * pf) >> 8) * (300 - a) + (1900 + RB[y]) * a, 300);
+        const e = d2 > R2 ? d2 - R2 : R2 - d2;
+        let a = e < rw ? tdiv(256 * (rw - e), rw) : 0;
+        if (d2 < R2) a += tdiv(70 * (R2 - d2), R2);
+        if (a <= 0) continue;
+        if (a > 256) a = 256;
+        const pf = PF[x], wr = (RR[y] * pf) >> 8, wg = (RG[y] * pf) >> 8, wb = (RB[y] * pf) >> 8;
+        const br = wr + (((1500 + RR[y] - wr) * a) >> 8);
+        const bg = wg + (((1500 + RG[y] - wg) * a) >> 8);
+        const bb = wb + (((1600 + RB[y] - wb) * a) >> 8);
         display.setPixel(x, y, lin(br), lin(bg), lin(bb));
       }
   }
