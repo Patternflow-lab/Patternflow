@@ -290,15 +290,17 @@ static void boats() {
     const int32_t ax = x + ((dx * 640) >> 14), ay = y + ((dy * 640) >> 14);
     const int32_t cl = cAt(ax + ((dy * 640) >> 14), ay - ((dx * 640) >> 14));
     const int32_t cr = cAt(ax - ((dy * 640) >> 14), ay + ((dx * 640) >> 14));
-    // the push, lost to soap
-    int32_t f = cs - cb;
+    // the push: the surface pulls harder on the bow than on the stern, and
+    // camphor lowers the pull less the more of it there is already, so a boat
+    // in a lane that is spent gets little out of its own piece
+    int32_t f = (cs << 10) / (cs + 1024) - (cb << 10) / (cb + 1024);
     if (f < 0) f = 0;
     const int32_t yj = y >> 9 < 0 ? 0 : y >> 9 > GH - 1 ? GH - 1 : y >> 9;
     const int32_t xi = x >> 9 < 0 ? 0 : x >> 9 > GW - 1 ? GW - 1 : x >> 9;
     const int32_t sp = S[yj * GW + xi];
     const int32_t so = sp > 2048 ? 0 : 2048 - sp;
     f = (f * so) >> 11;
-    int32_t v = V[b] - (V[b] >> 4) + (f >> 6);
+    int32_t v = V[b] - ((V[b] + 15) >> 4) + (f >> 6);
     if (v > 90) v = 90;
     V[b] = v;
     // turn away from the side with more camphor, wander a little

@@ -271,13 +271,15 @@ function boats(s) {
     const ax = x + ((dx * 640) >> 14), ay = y + ((dy * 640) >> 14);
     const cl = cAt(s, ax + ((dy * 640) >> 14), ay - ((dx * 640) >> 14));
     const cr = cAt(s, ax - ((dy * 640) >> 14), ay + ((dx * 640) >> 14));
-    // the push, lost to soap
-    let f = cs - cb;
+    // the push: the surface pulls harder on the bow than on the stern, and
+    // camphor lowers the pull less the more of it there is already, so a boat
+    // in a lane that is spent gets little out of its own piece
+    let f = tdiv(cs << 10, cs + 1024) - tdiv(cb << 10, cb + 1024);
     if (f < 0) f = 0;
     const sp = s.S[(y >> 9 < 0 ? 0 : y >> 9 > GH - 1 ? GH - 1 : y >> 9) * GW + (x >> 9 < 0 ? 0 : x >> 9 > GW - 1 ? GW - 1 : x >> 9)];
     const so = sp > 2048 ? 0 : 2048 - sp;
     f = (f * so) >> 11;
-    let v = s.V[b] - (s.V[b] >> 4) + (f >> 6);
+    let v = s.V[b] - ((s.V[b] + 15) >> 4) + (f >> 6);
     if (v > 90) v = 90;
     s.V[b] = v;
     // turn away from the side with more camphor, wander a little
