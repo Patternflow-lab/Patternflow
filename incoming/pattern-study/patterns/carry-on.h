@@ -11,11 +11,12 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer, and nothing calls libm. A frame reads each LED's four belt cells in
-// each of three depths, light and dense stuff side by side in one word, so it is six multiplies a
-// depth and then two table lookups. The belt is 120 KB of heap taken once in setup(); the tables of
-// sines, thicknesses, stuffs and colours are 16 KB of statics. Working a bag out costs more than
-// drawing it, so a tick adds two parts at most, and when Packing is turned down one bag is emptied
-// and packed again every other tick. That is the heaviest frame there is, about five of the others.
+// each of three depths, light and dense stuff side by side in one word, so a depth costs an LED four
+// multiplies; two more and three table lookups make the colour. The belt is 120 KB of heap taken
+// once in setup(); the tables of sines, thicknesses, stuffs, colours and things are 17 KB of
+// statics. Working a bag out costs more than drawing it, so a tick adds two parts at most, and when
+// Packing is turned down one bag is emptied and packed again every other tick. That is the heaviest
+// frame there is, about five of the others.
 
 #pragma once
 #include <Arduino.h>
