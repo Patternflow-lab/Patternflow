@@ -156,8 +156,8 @@ const TH = [
   [RING, 0, 0, 0, 0, 72, 24, 0, 230, BALL, 0, 0, 0, 0, 34, 0, 0, 130, BALL, 0, -100, 0, -216, 30, 0, 110, 0, BALL, 0, 100, 0, 216, 30, 0, 110, 0],
   // 13 a frying pan
   [SLAB, 0, -104, 144, 144, 144, 0, 0, 44, RING, 0, -104, 0, 0, 146, 24, 0, 190, BALL, 0, 56, 0, 246, 28, 0, 100, 60],
-  // 14 a whisk
-  [RING, 0, -130, 0, 0, 84, 17, 0, 190, RING, 0, -118, 0, 0, 44, 16, 0, 190, BALL, 0, -46, 0, 50, 20, 0, 0, 200, BALL, 0, 70, 0, 200, 32, 0, 150, 20],
+  // 14 a hand fan, left on; its blades are drawn a frame at a time
+  [RING, 0, -76, 0, 0, 150, 20, 120, 0, BALL, 0, -76, 0, -76, 32, 0, 0, 220, BALL, 0, -76, 0, 120, 12, 0, 0, 90, TUBE, 0, 120, 0, 210, 36, 0, 150, 0, BALL, 0, 136, 0, 200, 20, 0, 0, 230],
   // 15 a rubber duck
   [TUBE, -43, 45, 51, 45, 92, 0, 180, 0, TUBE, 67, -75, 67, -75, 62, 0, 180, 0, BALL, 127, -67, 157, -63, 22, 0, 160, 0, BALL, -123, 5, -153, -25, 26, 0, 110, 0],
   // 16 a bulb
@@ -169,17 +169,18 @@ const TH = [
   // 19 a ukulele, only ever in its own case
   [TUBE, 0, 229, 0, 249, 190, 0, 150, 0, TUBE, 0, 49, 0, 59, 144, 0, 120, 0, RING, 0, 139, 0, 0, 66, 20, 170, 0, SLAB, 0, -191, 34, 180, 8, 0, 120, 0, SLAB, 0, -391, 52, 48, 12, 0, 120, 0, SLAB, 0, 289, 60, 12, 4, 0, 90, 40, BALL, -14, -371, -14, 279, 15, 0, 0, 120, BALL, 16, -371, 16, 279, 15, 0, 0, 120, BALL, -60, -411, -60, -411, 24, 0, 0, 230, BALL, 60, -411, 60, -411, 24, 0, 0, 230, BALL, -60, -367, -60, -367, 24, 0, 0, 230, BALL, 60, -367, 60, -367, 24, 0, 0, 230],
 ];
+const FAN = 14, HUB = 76, REACH = 140, BLADE = 130, SPIN = 9; // the fan's row, its hub up from its middle, and its blades
 const NT = 19; // a prime, so any step through them meets every one
-const HW = [7, 6, 12, 17, 14, 11, 9, 9, 9, 13, 6, 16, 6, 11, 7, 12, 7, 10, 8, 12]; // half as wide and half as high as each is, LEDs
-const HL = [7, 16, 12, 13, 11, 9, 14, 7, 12, 7, 20, 7, 16, 18, 15, 9, 9, 8, 14, 28];
+const HW = [7, 6, 12, 17, 14, 11, 9, 9, 9, 13, 6, 16, 6, 11, 11, 12, 7, 10, 8, 12]; // half as wide and half as high as each is, LEDs
+const HL = [7, 16, 12, 13, 11, 9, 14, 7, 12, 7, 20, 7, 16, 18, 16, 9, 9, 8, 14, 28];
 
 function newState() {
   return {
     L: [new Uint16Array(LN), new Uint16Array(LN), new Uint16Array(LN)], // light stuff low, dense high
-    bag: Array.from({ length: NBAG }, () => ({ y: 0, hy: 0, seed: 1, done: 0, seen: 0 })),
+    bag: Array.from({ length: NBAG }, () => ({ y: 0, hy: 0, seed: 1, done: 0, seen: 0, on: 0, fx: 0, fy: 0, fz: 0 })),
     nb: 0, top: 0, B: 0, V: 0, mode: 0, tm: 0, wait: 3, sort: 0, again: 0, from: 0, dv: 0, ds: 0,
     acc: 0, rs: 1, br: 1, init: 0, n: 4, pc: 0, p0: 0, p1: 0,
-    k1: 0, k2: 512, k3: 0, k4: 15, A: new Uint32Array(W + 1),
+    ph: 0, k1: 0, k2: 512, k3: 0, k4: 15, A: new Uint32Array(W + 1),
   };
 }
 
@@ -284,6 +285,7 @@ const kindOf = (seed) => {
   return k < 8 ? 0 : k < 12 ? 1 : k < 16 ? 2 : k < 18 ? 3 : 4;
 };
 const HYB = [29, 20, 29, 17, 33];
+const SWAY = [5, 4, 9, 5, 13]; // how far off the middle of the belt each may lie, LEDs
 
 // work out parts p0 to p1 of a bag
 const PX = new Int32Array(12), PY = new Int32Array(12), PW = new Int32Array(12), PT = new Int32Array(12);
@@ -292,18 +294,22 @@ function pack(s, b, p0, p1) {
   s.pc = 0;
   s.p0 = p0;
   s.p1 = p1;
+  b.on = 0;
   const kd = kindOf(b.seed);
-  const a = (brn(s, kd === 4 ? 12 : 36) - (kd === 4 ? 6 : 18) + 1024) & 1023, c = COS(a), n = SIN[a];
-  const X = 40 * 16 + brn(s, 48) - 24, Y = b.y * 16;
+  // laid down askew, and some of them the other way up
+  const up = brn(s, kd === 4 ? 2 : 3) === 0 ? 512 : 0;
+  const a = (brn(s, kd === 4 ? 12 : 36) - (kd === 4 ? 6 : 18) + up + 1024) & 1023, c = COS(a), n = SIN[a];
+  const X = (40 - SWAY[kd]) * 16 + brn(s, SWAY[kd] * 32 + 1), Y = b.y * 16;
   const P = (z, k, x1, y1, x2, y2, R, w, o, m) => part(s, z, X, Y, c, n, k, x1, y1, x2, y2, R, w, o, m);
   let hx, hy; // the room inside, LEDs
   if (kd === 0) {
-    // a wheeled case: two shells, a zip, the pull-out handle's rails, four wheels
+    // a wheeled case: two shells, a zip, the pull-out handle's rails, four wheels; some are aluminium
     hx = 22 + brn(s, 3);
+    const al = brn(s, 3) === 0;
     hy = 25;
     for (let z = 0; z <= 2; z += 2) {
-      P(z, SLAB, 0, 0, hx * 16, hy * 16, 72, 0, 16, 0);
-      P(z, EDGE, 0, 0, hx * 16, hy * 16, 72, 26, 84, 0);
+      P(z, SLAB, 0, 0, hx * 16, hy * 16, 72, 0, al ? 4 : 16, al ? 10 : 0);
+      P(z, EDGE, 0, 0, hx * 16, hy * 16, 72, 26, al ? 16 : 84, al ? 90 : 0);
       P(z, BALL, -hx * 16 + 50, hy * 16 + 26, -hx * 16 + 80, hy * 16 + 26, 36, 0, 130, 60);
       P(z, BALL, hx * 16 - 80, hy * 16 + 26, hx * 16 - 50, hy * 16 + 26, 36, 0, 130, 60);
     }
@@ -392,7 +398,14 @@ function pack(s, b, p0, p1) {
     PW[i] = ex;
     PT[i] = ey;
     ta = (ta + a) & 1023;
-    thing(s, z, k, X + ((bx * c - by * n) >> 4), Y - ((bx * n + by * c) >> 4), COS(ta), SIN[ta]);
+    const fx = X + ((bx * c - by * n) >> 4), fy = Y - ((bx * n + by * c) >> 4);
+    thing(s, z, k, fx, fy, COS(ta), SIN[ta]);
+    if (k === FAN) {
+      b.on = 1;
+      b.fz = z;
+      b.fx = fx + ((HUB * SIN[ta]) >> 8);
+      b.fy = fy - Y + ((HUB * COS(ta)) >> 8);
+    }
   }
   b.done = p1 >= s.pc ? 1000 : p1;
 }
@@ -486,6 +499,7 @@ function belt(s) {
 function tick(s) {
   belt(s);
   s.B += s.V;
+  s.ph = (s.ph + SPIN) & 1023;
   if (s.B >= 67108864) {
     // the belt's rows come round every 256, so the count can start again
     s.B -= 67108864;
@@ -545,6 +559,14 @@ export function update(dt, input, params) {
   }
 }
 
+// how much of a fan's blade a ray meets, 0 to 256: an egg lying along (c,n) from the hub
+function blade(dx, dy, c, n) {
+  const u = ((dx * c + dy * n) >> 8) - 80, v = (dy * c - dx * n) >> 8;
+  const q = ((u * u * 18) >> 8) + ((v * v * 60) >> 8);
+  return q >= 256 ? 0 : q < 128 ? 256 : (256 - q) * 2;
+}
+const FX = new Int32Array(NBAG), FY = new Int32Array(NBAG), FO = new Int32Array(NBAG);
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
@@ -560,6 +582,18 @@ export function draw(display, params) {
   const ko = (at3(KOA, e) * up) >> 8, km = (at3(KMA, e) * up) >> 8;
   const far = 256 - ((q * 236) >> 8), mid = 256 - ((q * 200) >> 8);
   const WZ = [v > 0 ? far : 256, mid, v < 0 ? far : 256];
+  // the fans on the panel: where their hubs are, and which way their three blades point
+  let nf = 0;
+  for (let i = 0; i < s.nb; i++) {
+    const b = s.bag[i];
+    if (b.on === 0) continue;
+    const fy = 1024 + tdiv((s.B - (b.y * 16 + b.fy - 8) * 4096) >> 4, 256 + (b.fz - 1) * PAR);
+    if (fy < -REACH || fy > H * 16 + REACH) continue;
+    FX[nf] = b.fx - 136 - (((b.fz - 1) * s.k4 * 7) >> 4);
+    FY[nf] = fy;
+    FO[nf++] = (BLADE * WZ[b.fz]) >> 8;
+  }
+  const ca = COS(s.ph), sa = SIN[s.ph], cb = COS((s.ph + 341) & 1023), sb = SIN[(s.ph + 341) & 1023], cc = COS((s.ph + 683) & 1023), sc = SIN[(s.ph + 683) & 1023];
   for (let y = 0; y < H; y++) {
     A.fill(0);
     for (let z = 0; z < 3; z++) {
@@ -576,6 +610,17 @@ export function draw(display, params) {
         const n = ((((c0 | (c0 << 8)) & 0xff00ff) * wa + ((c1 | (c1 << 8)) & 0xff00ff) * wb) >>> 8) & 0xff00ff;
         A[x] += ((p * (256 - g) + n * g) >>> 8) & 0xff00ff;
         p = n;
+      }
+    }
+    for (let i = 0; i < nf; i++) {
+      const dy = y * 16 - FY[i];
+      if (dy < -REACH || dy > REACH) continue;
+      let xa = (FX[i] - REACH) >> 4, xb = (FX[i] + REACH) >> 4;
+      xa = xa < 0 ? 0 : xa;
+      xb = xb > W - 1 ? W - 1 : xb;
+      for (let x = xa; x <= xb; x++) {
+        const dx = x * 16 - FX[i], t = blade(dx, dy, ca, sa) + blade(dx, dy, cb, sb) + blade(dx, dy, cc, sc);
+        A[x] += ((t * FO[i]) >> 8) << 16;
       }
     }
     for (let x = 0; x < W; x++) {

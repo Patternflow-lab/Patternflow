@@ -122,11 +122,12 @@ static const int16_t TH[] = {
     SLAB, 0, -104, 144, 144, 144, 0, 0, 44,
     RING, 0, -104, 0, 0, 146, 24, 0, 190,
     BALL, 0, 56, 0, 246, 28, 0, 100, 60,
-    // 14 a whisk
-    RING, 0, -130, 0, 0, 84, 17, 0, 190,
-    RING, 0, -118, 0, 0, 44, 16, 0, 190,
-    BALL, 0, -46, 0, 50, 20, 0, 0, 200,
-    BALL, 0, 70, 0, 200, 32, 0, 150, 20,
+    // 14 a hand fan, left on; its blades are drawn a frame at a time
+    RING, 0, -76, 0, 0, 150, 20, 120, 0,
+    BALL, 0, -76, 0, -76, 32, 0, 0, 220,
+    BALL, 0, -76, 0, 120, 12, 0, 0, 90,
+    TUBE, 0, 120, 0, 210, 36, 0, 150, 0,
+    BALL, 0, 136, 0, 200, 20, 0, 0, 230,
     // 15 a rubber duck
     TUBE, -43, 45, 51, 45, 92, 0, 180, 0,
     TUBE, 67, -75, 67, -75, 62, 0, 180, 0,
@@ -163,12 +164,14 @@ static const int16_t TH[] = {
     BALL, -60, -367, -60, -367, 24, 0, 0, 230,
     BALL, 60, -367, 60, -367, 24, 0, 0, 230,
 };
-static const uint8_t TO[21] = {0, 2, 6, 10, 16, 21, 26, 30, 33, 35, 39, 42, 44, 48, 51, 55, 59, 64, 67, 73, 85};  // where each thing's parts start
-static const uint8_t HW[20] = {7, 6, 12, 17, 14, 11, 9, 9, 9, 13, 6, 16, 6, 11, 7, 12, 7, 10, 8, 12};  // half as wide and half as high as each is, LEDs
-static const uint8_t HL[20] = {7, 16, 12, 13, 11, 9, 14, 7, 12, 7, 20, 7, 16, 18, 15, 9, 9, 8, 14, 28};
+static const uint8_t TO[21] = {0, 2, 6, 10, 16, 21, 26, 30, 33, 35, 39, 42, 44, 48, 51, 56, 60, 65, 68, 74, 86};  // where each thing's parts start
+static const uint8_t HW[20] = {7, 6, 12, 17, 14, 11, 9, 9, 9, 13, 6, 16, 6, 11, 11, 12, 7, 10, 8, 12};  // half as wide and half as high as each is, LEDs
+static const uint8_t HL[20] = {7, 16, 12, 13, 11, 9, 14, 7, 12, 7, 20, 7, 16, 18, 16, 9, 9, 8, 14, 28};
 // <TABLE
+constexpr int32_t FAN = 14, HUB = 76, REACH = 140, BLADE = 130, SPIN = 9;  // the fan's row, its hub up from its middle, and its blades
 constexpr int32_t NT = 19;  // a prime, so any step through them meets every one
 static const int32_t HYB[5] = {29, 20, 29, 17, 33};
+static const int32_t SWAY[5] = {5, 4, 9, 5, 13};  // how far off the middle of the belt each may lie, LEDs
 
 float voltsK = 0.0f, packingK = 2.0f, sliceK = 0.0f, angleK = 0.06f;  // where the Lab opens them
 
@@ -185,6 +188,7 @@ struct Bag {
   int32_t y, hy;
   uint32_t seed;
   int32_t done, seen;
+  int32_t on, fx, fy, fz;  // a fan in it: where its hub is, Q4, and in which depth
 };
 static Bag bag[NBAG];
 static int32_t nb = 0, top = 0, B = 0, V = 0;
@@ -192,6 +196,7 @@ static int32_t mode = 0, tm = 0, waitN = 3, sortK = 0, again = 0, from = 0, dv =
 static int32_t acc = 0, init = 0, things = 4, pc = 0, pa = 0, pb = 0;
 static uint32_t rs = 1, br = 1;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
+static int32_t ph = 0;  // which way the fans' blades point
 
 static int32_t knob256(float v, int32_t lo, int32_t hi) {
   const int32_t k = PFMath::ifloor(v * 256.0f);
@@ -371,19 +376,23 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
   pc = 0;
   pa = p0;
   pb = p1;
+  b.on = 0;
   const int32_t kd = kindOf(b.seed);
-  const int32_t a = (brn(kd == 4 ? 12 : 36) - (kd == 4 ? 6 : 18) + 1024) & 1023, c = COS(a), n = SIN[a];
-  const int32_t X = 40 * 16 + brn(48) - 24, Y = b.y * 16;
+  // laid down askew, and some of them the other way up
+  const int32_t up = brn(kd == 4 ? 2 : 3) == 0 ? 512 : 0;
+  const int32_t a = (brn(kd == 4 ? 12 : 36) - (kd == 4 ? 6 : 18) + up + 1024) & 1023, c = COS(a), n = SIN[a];
+  const int32_t X = (40 - SWAY[kd]) * 16 + brn(SWAY[kd] * 32 + 1), Y = b.y * 16;
   auto P = [&](int32_t z, int32_t k, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t R, int32_t w, int32_t o,
                int32_t m) { part(z, X, Y, c, n, k, x1, y1, x2, y2, R, w, o, m); };
   int32_t hx, hy;  // the room inside, LEDs
   if (kd == 0) {
-    // a wheeled case: two shells, a zip, the pull-out handle's rails, four wheels
+    // a wheeled case: two shells, a zip, the pull-out handle's rails, four wheels; some are aluminium
     hx = 22 + brn(3);
+    const bool al = brn(3) == 0;
     hy = 25;
     for (int32_t z = 0; z <= 2; z += 2) {
-      P(z, SLAB, 0, 0, hx * 16, hy * 16, 72, 0, 16, 0);
-      P(z, EDGE, 0, 0, hx * 16, hy * 16, 72, 26, 84, 0);
+      P(z, SLAB, 0, 0, hx * 16, hy * 16, 72, 0, al ? 4 : 16, al ? 10 : 0);
+      P(z, EDGE, 0, 0, hx * 16, hy * 16, 72, 26, al ? 16 : 84, al ? 90 : 0);
       P(z, BALL, -hx * 16 + 50, hy * 16 + 26, -hx * 16 + 80, hy * 16 + 26, 36, 0, 130, 60);
       P(z, BALL, hx * 16 - 80, hy * 16 + 26, hx * 16 - 50, hy * 16 + 26, 36, 0, 130, 60);
     }
@@ -477,7 +486,14 @@ static void pack(Bag& b, int32_t p0, int32_t p1) {
     PW[i] = ex;
     PT[i] = ey;
     ta = (ta + a) & 1023;
-    thing(z, k, X + ((bx * c - by * n) >> 4), Y - ((bx * n + by * c) >> 4), COS(ta), SIN[ta]);
+    const int32_t fx = X + ((bx * c - by * n) >> 4), fy = Y - ((bx * n + by * c) >> 4);
+    thing(z, k, fx, fy, COS(ta), SIN[ta]);
+    if (k == FAN) {
+      b.on = 1;
+      b.fz = z;
+      b.fx = fx + ((HUB * SIN[ta]) >> 8);
+      b.fy = fy - Y + ((HUB * COS(ta)) >> 8);
+    }
   }
   b.done = p1 >= pc ? 1000 : p1;
 }
@@ -573,6 +589,7 @@ static void belt() {
 static void tick() {
   belt();
   B += V;
+  ph = (ph + SPIN) & 1023;
   if (B >= 67108864) {
     // the belt's rows come round every 256, so the count can start again
     B -= 67108864;
@@ -628,6 +645,13 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// how much of a fan's blade a ray meets, 0 to 256: an egg lying along (c,n) from the hub
+static inline int32_t blade(int32_t dx, int32_t dy, int32_t c, int32_t n) {
+  const int32_t u = ((dx * c + dy * n) >> 8) - 80, v = (dy * c - dx * n) >> 8;
+  const int32_t q = ((u * u * 18) >> 8) + ((v * v * 60) >> 8);
+  return q >= 256 ? 0 : q < 128 ? 256 : (256 - q) * 2;
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init) {
@@ -646,6 +670,19 @@ void draw() {
   const int32_t ko = (at3(KOA, e) * up) >> 8, km = (at3(KMA, e) * up) >> 8;
   const int32_t far = 256 - ((q * 236) >> 8), mid = 256 - ((q * 200) >> 8);
   const int32_t WZ[3] = {v > 0 ? far : 256, mid, v < 0 ? far : 256};
+  // the fans on the panel: where their hubs are, and which way their three blades point
+  int32_t nf = 0, FX[NBAG], FY[NBAG], FO[NBAG];
+  for (int32_t i = 0; i < nb; i++) {
+    const Bag& b = bag[i];
+    if (b.on == 0) continue;
+    const int32_t fy = 1024 + ((B - (b.y * 16 + b.fy - 8) * 4096) >> 4) / (256 + (b.fz - 1) * PAR);
+    if (fy < -REACH || fy > H * 16 + REACH) continue;
+    FX[nf] = b.fx - 136 - (((b.fz - 1) * k4 * 7) >> 4);
+    FY[nf] = fy;
+    FO[nf++] = (BLADE * WZ[b.fz]) >> 8;
+  }
+  const int32_t ca = COS(ph), sa = SIN[ph], cb = COS((ph + 341) & 1023), sb = SIN[(ph + 341) & 1023],
+                cc = COS((ph + 683) & 1023), sc = SIN[(ph + 683) & 1023];
   for (int32_t y = 0; y < H; y++) {
     memset(A, 0, sizeof(A));
     for (int32_t z = 0; z < 3; z++) {
@@ -664,6 +701,17 @@ void draw() {
         const uint32_t n = ((((c0 | (c0 << 8)) & 0xff00ff) * wa + ((c1 | (c1 << 8)) & 0xff00ff) * wb) >> 8) & 0xff00ff;
         A[x] += ((p * g1 + n * g) >> 8) & 0xff00ff;
         p = n;
+      }
+    }
+    for (int32_t i = 0; i < nf; i++) {
+      const int32_t dy = y * 16 - FY[i];
+      if (dy < -REACH || dy > REACH) continue;
+      int32_t xa = (FX[i] - REACH) >> 4, xb = (FX[i] + REACH) >> 4;
+      xa = xa < 0 ? 0 : xa;
+      xb = xb > W - 1 ? W - 1 : xb;
+      for (int32_t x = xa; x <= xb; x++) {
+        const int32_t dx = x * 16 - FX[i], t = blade(dx, dy, ca, sa) + blade(dx, dy, cb, sb) + blade(dx, dy, cc, sc);
+        A[x] += (uint32_t)((t * FO[i]) >> 8) << 16;
       }
     }
     for (int32_t x = 0; x < W; x++) {
