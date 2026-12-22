@@ -585,7 +585,7 @@ static void shrink(int32_t g) {
 }
 
 // How many rounds of thread there are about a flower, and whether they lie over a leaf
-static inline int32_t reachOf() { return k3 > 0 ? (k3 * 26) >> 8 : 0; }
+static inline int32_t reachOf() { return k3 > 0 ? (k3 * k3 * 26) >> 16 : 0; }
 static bool under(int32_t g, int32_t q) {
   const Half& h = HA[g * IDS + q * 2];
   return q > 47 && reachOf() > 0 && RO[h.iy * W + h.ix].gr <= reachOf();
@@ -923,7 +923,7 @@ void draw() {
     const Flower& o = G[g];
     if ((o.st == SEWING || o.st == UNPICKING) && o.at < whole(o)) needle(g);
   }
-  const int32_t inside = k3 < 0 ? 26 + (((256 + k3) * 110) >> 8) : 256, rounds = reachOf();
+  const int32_t some = 256 + k3, inside = k3 < 0 ? 26 + ((((some * some) >> 8) * some * 110) >> 16) : 256, rounds = reachOf();
   uint32_t out[W];  // a row
   for (int32_t y = 0; y < H; y++) {
     const Cell* C = CE + y * W;

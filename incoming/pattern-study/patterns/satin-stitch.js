@@ -457,7 +457,7 @@ function shrink(s, g) {
 }
 
 // How many rounds of thread there are about a flower, and whether they lie over a leaf
-const reachOf = (s) => (s.k3 > 0 ? (s.k3 * 26) >> 8 : 0);
+const reachOf = (s) => (s.k3 > 0 ? (s.k3 * s.k3 * 26) >> 16 : 0);
 const under = (s, g, q) => q > 47 && reachOf(s) > 0 && s.gr[s.iy[g * IDS + q * 2] * W + s.ix[g * IDS + q * 2]] <= reachOf(s);
 
 const PACE = [15, 13, 10, 7, 5]; // seconds a flower takes, by how many there are
@@ -751,7 +751,7 @@ export function draw(display, params) {
   ramp([cloth.map((v) => v >> 1), cloth.map((v) => (v * 460) >> 8), cloth.map((v) => clip(v * 2 + 80, 0, 255))], GR, 0);
   const warp = [(cloth[0] << 16) | (cloth[1] << 8) | cloth[2], (((cloth[0] * 180) >> 8) << 16) | (((cloth[1] * 180) >> 8) << 8) | ((cloth[2] * 180) >> 8)];
   const chalk = [26, 14].map((k) => cloth.reduce((p, v) => (p << 8) | (v + (v >> 2) + k), 0));
-  const inside = s.k3 < 0 ? 26 + (((256 + s.k3) * 110) >> 8) : 256, rounds = reachOf(s);
+  const some = 256 + s.k3, inside = s.k3 < 0 ? 26 + ((((some * some) >> 8) * some * 110) >> 16) : 256, rounds = reachOf(s);
   const { own, ord, edge, gd, gr } = s;
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
