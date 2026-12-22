@@ -93,7 +93,8 @@ function shape(s) {
   s.m = tdiv(sx * ST, cx);
   s.sc = isqrt(tdiv(P * 65536, 5376));
   s.g = (125 * s.sc) >> 8;
-  s.vb = (((1775 * s.sc) >> 8) * (256 + tdiv(D * 309, P))) >> 9;
+  // so much further on bigger stairs that a ball strides over as many of them
+  s.vb = (((((1775 * s.sc) >> 8) * isqrt(s.sc * 256)) >> 8) * (256 + tdiv(D * 309, P))) >> 9;
   s.um = isqrt(s.g * 32 * tdiv(P * 90, 21));
   s.reach = tdiv(16384 + (s.m >> 1), P) + 1; // steps from the middle of the panel to its corner
   s.aside = tdiv(((D * sx) >> 14) * 2 * s.reach, 256); // how many LEDs a ball goes to the side while it is in view

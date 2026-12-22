@@ -151,7 +151,8 @@ static void shape() {
   m = sx * ST / cx;
   sc = isqrt((uint32_t)(P * 65536 / 5376));
   g = (125 * sc) >> 8;
-  vb = (((1775 * sc) >> 8) * (256 + D * 309 / P)) >> 9;
+  // so much further on bigger stairs that a ball strides over as many of them
+  vb = (((((1775 * sc) >> 8) * isqrt((uint32_t)(sc * 256))) >> 8) * (256 + D * 309 / P)) >> 9;
   um = isqrt((uint32_t)(g * 32 * (P * 90 / 21)));
   reach = (16384 + (m >> 1)) / P + 1;  // steps from the middle of the panel to its corner
   aside = ((D * sx) >> 14) * 2 * reach / 256;  // how many LEDs a ball goes to the side while it is in view
