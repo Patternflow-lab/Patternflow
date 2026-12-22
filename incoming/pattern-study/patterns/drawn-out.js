@@ -76,7 +76,7 @@ function gen(s, j, seed, mark) {
   s.dir[j] = a + 32768;
   x *= 1024; y *= 1024;
   const sway = (700 + gr(900)) * (gr(2) * 2 - 1), sw0 = gr(256), sw1 = 1500 + gr(1400);
-  let left = 0, bend = 0, grow = 0, stray = 0, sign = 0, loops = 0, lead = 1, arc = 0;
+  let left = 0, bend = 0, grow = 0, el = 0, eph = 0, eh = 1, tw = 0, stray = 0, sign = 0, loops = 0, lead = 1, arc = 0;
   const T0 = 17000 + ((k1 * 66000) >> 9); // how far a loop turns, 65536 a turn
   for (let i = 0; i < n; i++) {
     X[o + i] = x; Y[o + i] = y;
@@ -107,11 +107,12 @@ function gen(s, j, seed, mark) {
         sign = bs;
         bend = bs * tdiv(26077, r); // 65536 / 2 pi * 2.5 LEDs
         left = tdiv(T0 + gr(12000), iabs(bend)) + 1; loops++;
-        grow = gr(3) - 1;
+        grow = gr(3) - 1; el = 60 + gr(110); eph = gr(256) << 8; eh = 1 + gr(2); tw = 0;
       }
     }
-    a += bend; left--;
-    if (arc) bend += (bend * grow) >> 5;
+    if (arc && !lead) { a += (bend * (256 + ((el * sn(tw * eh + eph)) >> 14))) >> 8; tw += bend; bend += (bend * grow) >> 5; }
+    else a += bend;
+    left--;
     x += (cs(a) * D) >> 14; y += (sn(a) * D) >> 14;
   }
   return stray;
@@ -140,7 +141,7 @@ function newThrow(s) {
 }
 function newSheet(s) {
   s.sheet = (s.sheet + 1 + rnd(s, SHEETS.length - 1)) % SHEETS.length;
-  s.kind = [0, 0, 1, 2, 3, 0][rnd(s, 6)];
+  s.kind = (s.kind + 1 + rnd(s, 3)) & 3;
   s.throws = 0; s.dyeAt = rnd(s, 3); s.occ.fill(0);
   const p = SHEETS[s.sheet][0];
   s.CO.fill(p); s.CC.fill(0); s.CS.fill(0); s.PX.fill(p); s.PC.fill(0); s.PS.fill(0);
