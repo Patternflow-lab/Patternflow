@@ -270,7 +270,7 @@ function pull(s, j) {
     const wave = sn(((s.pulled[j] * turns) >> 4) + i * 700) >> 6, amp = Math.min(256, sd * 2), rib = (wave * amp) >> 8; // -256..256
     const gap = 256 - clip((wave - bare) * 3, 0, 256);
     let al = tdiv(load * 300, sd + 150);
-    al = (Math.min(al, 256) * (256 - ((((gap * amp) >> 8) * deep) >> 8))) >> 8;
+    al = (Math.min(al, 256, (sd - 6) * 9) * (256 - ((((gap * amp) >> 8) * deep) >> 8))) >> 8;
     Q.al = clip(al, 0, 256);
     if (!Q.al) continue;
     Q.c = mix(c0, c1, tdiv(i * 256, n));
