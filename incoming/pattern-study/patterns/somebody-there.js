@@ -21,7 +21,7 @@ const TICK = 16667; // 60 ticks a second
 const STEP = 1966; // how much of a beat goes by in one, in 65536ths: 108 beats a minute
 const NL = 13; // lamps to a dancer: the head, then right and left of shoulders, elbows, hands, hips, knees and feet
 const MOST = 6; // dancers
-const LONG = 96; // ticks a wake lasts at the most
+const LONG = 200; // ticks a wake lasts at the most
 const CH = 22; // numbers to a pose
 // The figures, a few poses each. A pose is how far the hips are turned, rolled and pitched, how the chest bends, leans
 // and twists on them, the nod, how far off the floor, and then for each arm how high, which way round, how bent at the
@@ -429,8 +429,10 @@ function phrase(s, first) {
 // What the lamps leave in the air, a word to a LED: the tick it was lit, how brightly, and in which colour. A new
 // stroke goes over an old one only where it is brighter than what is left of it.
 function stroke(s, x, y, r, c, a) {
+  const inv = tdiv(4194304, r * r);
+  r = (r * 7) >> 3;
   const x0 = Math.max((x - r + 32) >> 6, 0), x1 = Math.min((x + r - 32) >> 6, W - 1), y0 = Math.max((y - r + 32) >> 6, 0), y1 = Math.min((y + r - 32) >> 6, H - 1);
-  const rr = r * r, inv = tdiv(4194304, rr), { air } = s, now = s.t & 65535;
+  const rr = r * r, { air } = s, now = s.t & 65535;
   for (let j = y0; j <= y1; j++) {
     const dy = j * 64 + 32 - y, d0 = dy * dy;
     for (let i = x0, dx = x0 * 64 + 32 - x; i <= x1; i++, dx += 64) {
@@ -442,14 +444,14 @@ function stroke(s, x, y, r, c, a) {
   }
 }
 function along(s, x, y, X, Y, r, c, q, a) {
-  const dx = X - x, dy = Y - y, n = (Math.max(iabs(dx), iabs(dy)) >> 6) + 1;
+  const dx = X - x, dy = Y - y, n = tdiv(Math.max(iabs(dx), iabs(dy)) * 7, r * 4) + 1;
   for (let o = 1; o <= n; o++) stroke(s, x + tdiv(dx * o, n), y + tdiv(dy * o, n), r, o * 2 < n ? c : q, a);
 }
 
 // the lamps where they are now, in 64ths of a LED
 function place(s, fresh) {
   for (let i = 0; i < s.n; i++) {
-    const d = s.D[i], v = s.V[d.v], thin = 90 + tdiv(d.S, 60);
+    const d = s.D[i], v = s.V[d.v], thin = 90 + tdiv(d.S, 60) + ((Math.max(s.k4, 0) * tdiv(d.S, 40)) >> 8);
     for (let j = 0; j < NL; j++) {
       const g = d.mir && j ? ((j - 1) ^ 1) + 1 : j, X = (v.J[g * 3] + v.ox) * (d.mir ? -1 : 1), z = v.J[g * 3 + 2];
       let x = d.X + ((X * d.S) >> 12), y = d.Y - d.up * (((v.J[g * 3 + 1] - v.base + ((v.lift * d.hop) >> 8) - (z >> 3)) * d.S) >> 12);
@@ -469,7 +471,12 @@ function place(s, fresh) {
       d.off[j * 2 + 1] -= tdiv(d.off[j * 2 + 1], 10);
       const run = clip(tdiv((iabs(x - d.at[j * 2]) + iabs(y - d.at[j * 2 + 1])) * 6000, d.S) - 24, 0, 220);
       d.go[j] += (run - d.go[j]) >> (run > d.go[j] ? 2 : 4);
-      if (run) along(s, d.at[j * 2], d.at[j * 2 + 1], x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], MUCH[KIND[j]]);
+      const u = d.pen[j * 2], w = d.pen[j * 2 + 1];
+      if (Math.max(iabs(x - u), iabs(y - w)) >= 48) {
+        along(s, u, w, x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], MUCH[KIND[j]]);
+        d.pen[j * 2] = x;
+        d.pen[j * 2 + 1] = y;
+      }
       d.at[j * 2] = x;
       d.at[j * 2 + 1] = y;
       d.z[j] = z;
@@ -492,7 +499,7 @@ function stage(s) {
   const zoom = 214 + rnd(s, 66), dx = (rnd(s, 11) - 5) * 64, dy = (rnd(s, 11) - 5) * 64;
   s.D = STAGE[s.n - 1][s.lay].map((g, i) => {
     const src = was ? old[i % was] : null;
-    return { X: 2048 + (g[0] - 32) * (zoom >> 2) + dx, Y: 4096 + (g[1] - 64) * (zoom >> 2) + dy, S: g[2] * (zoom >> 2), up: g[3], v: g[4], mir: g[5], c: g[6], hop: s.n === 1 ? 230 : s.n === 2 || s.n === 4 ? 150 : 190, off: new Int32Array(NL * 2), at: src ? src.at.slice() : new Int32Array(NL * 2), z: new Int32Array(NL), go: src ? src.go.slice() : new Int32Array(NL) };
+    return { X: 2048 + (g[0] - 32) * (zoom >> 2) + dx, Y: 4096 + (g[1] - 64) * (zoom >> 2) + dy, S: g[2] * (zoom >> 2), up: g[3], v: g[4], mir: g[5], c: g[6], hop: s.n === 1 ? 230 : s.n === 2 || s.n === 4 ? 150 : 190, off: new Int32Array(NL * 2), at: src ? src.at.slice() : new Int32Array(NL * 2), pen: src ? src.pen.slice() : new Int32Array(NL * 2), z: new Int32Array(NL), go: src ? src.go.slice() : new Int32Array(NL) };
   });
   return was > 0;
 }
@@ -598,11 +605,13 @@ export function update(dt, input, params) {
   }
 }
 
-// a soft round light laid on the panel, x, y and r in 64ths of a LED
+// a soft round light laid on the panel, x, y and r in 64ths of a LED. The last eighth of the way out no LED would show
 function spot(buf, ramp, x, y, r, c, a) {
+  const inv = tdiv(4194304, r * r);
+  r = (r * 7) >> 3;
   const x0 = Math.max((x - r + 32) >> 6, 0), x1 = Math.min((x + r - 32) >> 6, W - 1), y0 = Math.max((y - r + 32) >> 6, 0), y1 = Math.min((y + r - 32) >> 6, H - 1);
   if (x0 > x1 || y0 > y1 || a <= 0) return;
-  const rr = r * r, inv = tdiv(4194304, rr), at = c * 64;
+  const rr = r * r, at = c * 64;
   for (let j = y0; j <= y1; j++) {
     const dy = j * 64 + 32 - y, d0 = dy * dy;
     for (let i = x0, dx = x0 * 64 + 32 - x; i <= x1; i++, dx += 64) {
@@ -620,10 +629,12 @@ function apart(x, y, X, Y, S) {
 }
 // light laid along a limb, going over from the colour of one end to the colour of the other
 function bone(buf, ramp, x, y, X, Y, r, c, q, a) {
+  const inv = tdiv(4194304, r * r);
+  r = (r * 7) >> 3;
   const dx = X - x, dy = Y - y, len = Math.floor(Math.sqrt(dx * dx + dy * dy)) + 1, ux = tdiv(dx * 4096, len), uy = tdiv(dy * 4096, len);
   const y0 = Math.max((Math.min(y, Y) - r + 32) >> 6, 0), y1 = Math.min((Math.max(y, Y) + r - 32) >> 6, H - 1);
   const xa = Math.max((Math.min(x, X) - r + 32) >> 6, 0), xb = Math.min((Math.max(x, X) + r - 32) >> 6, W - 1);
-  const rr = r * r, inv = tdiv(4194304, rr), il = tdiv(65536, len), C = c * 64, Q0 = q * 64;
+  const rr = r * r, il = tdiv(65536, len), C = c * 64, Q0 = q * 64;
   for (let j = y0; j <= y1; j++) {
     const py = j * 64 + 32 - y;
     let x0 = xa, x1 = xb;
@@ -647,10 +658,10 @@ function bone(buf, ramp, x, y, X, Y, r, c, q, a) {
 export function draw(display, params) {
   const s = params.st, { buf, ramp, air } = s, now = s.t & 65535;
   // how much of a wake is left at every age
-  const long = 4 + (((s.k4 + 256) * 92) >> 9), stay = clip(s.k4, 0, 256);
+  const long = 4 + (s.k4 < 0 ? ((s.k4 + 256) * 70) >> 8 : 70 + ((s.k4 * 126) >> 8)), stay = clip(s.k4, 0, 256);
   for (let q = 0; q < LONG; q++) {
     const f = Math.max(256 - tdiv(q * 256, long), 0), g = (f * f) >> 8;
-    LEFT[q] = g + (((f - g) * stay) >> 8);
+    LEFT[q] = g + ((((f * 3) >> 2) - g) * stay >> 8);
   }
   for (let p = 0; p < N; p++) {
     const v = air[p];
@@ -671,16 +682,17 @@ export function draw(display, params) {
   }
   for (let i = 0; i < s.n; i++) {
     const d = s.D[i], S = d.S;
-    const h = s.hit[d.v], glow = Math.max(s.k1, 0), lit = clip(256 + s.k1 * 4, 0, 256), wide = 90 + tdiv(S, 60) + ((glow * (S >> 4)) >> 8);
+    const h = s.hit[d.v], glow = Math.max(s.k1, 0), lit = clip(256 + s.k1 * 4, 0, 256), wide = 90 + tdiv(S, 60) + ((glow * tdiv(S, 19)) >> 8);
     if (glow || lit || h >= 0)
       for (let b = 0; b < BONES.length; b += 3) {
         const p = BONES[b], q = BONES[b + 1], w = h < 0 ? 0 : clip(256 - iabs(h * 24 - BONES[b + 2] * 120 - 90) * 2, 0, 256);
         const x = d.at[p * 2], y = d.at[p * 2 + 1], X = d.at[q * 2], Y = d.at[q * 2 + 1];
-        const a = (Math.min(((glow * 210) >> 8) + ((w * s.hot[d.v]) >> 8) + (((d.go[p] + d.go[q]) * lit) >> 8), 255) * apart(x, y, X, Y, S)) >> 8;
+        // the bars across the shoulders and the hips go as the body fills out and covers them
+        const a = (Math.min(((glow * 170) >> 8) + ((w * s.hot[d.v]) >> 8) + (((d.go[p] + d.go[q]) * lit) >> 8), 255) * (b < 6 ? Math.max(256 - glow * 2, 0) : 256) * apart(x, y, X, Y, S)) >> 16;
         if (a > 8) bone(buf, ramp, x, y, X, Y, wide, d.c * 7 + KIND[p], d.c * 7 + KIND[q], a);
       }
     for (let j = 0; j < NL; j++) {
-      const x = d.at[j * 2], y = d.at[j * 2 + 1], c = d.c * 7 + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90) + clip(80 - d.go[j], 0, 80), r = (((j ? 0 : 60) + 130 + tdiv(S * 3, 64)) * z) >> 8;
+      const x = d.at[j * 2], y = d.at[j * 2 + 1], c = d.c * 7 + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90) + clip(80 - d.go[j], 0, 80), r = j ? ((130 + tdiv(S * 3, 64)) * (z - ((glow * 3) >> 3))) >> 8 : ((190 + tdiv(S * 3, 64) + ((glow * (S >> 5)) >> 8)) * z) >> 8;
       if (s.n === 1 && d.Y * 2 - y > d.Y) spot(buf, ramp, x, d.Y * 2 - y + 60, r, c, clip(110 - ((d.Y - y) >> 4), 0, 110));
       spot(buf, ramp, x, y, r, c, Math.min((200 * z) >> 8, 255));
       spot(buf, ramp, x, y, (r * 7) >> 4, 14, Math.min((255 * z) >> 8, 255));

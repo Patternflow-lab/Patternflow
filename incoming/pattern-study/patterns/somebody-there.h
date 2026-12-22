@@ -36,7 +36,7 @@ constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t STEP = 1966;   // how much of a beat goes by in one, in 65536ths: 108 beats a minute
 constexpr int32_t NL = 13;       // lamps to a dancer: the head, then right and left of shoulders, elbows, hands, hips, knees and feet
 constexpr int32_t MOST = 6;      // dancers
-constexpr int32_t LONG = 96;     // ticks a wake lasts at the most
+constexpr int32_t LONG = 200;    // ticks a wake lasts at the most
 constexpr int32_t CH = 22;       // numbers to a pose
 // The figures, a few poses each. A pose is how far the hips are turned, rolled and pitched, how the chest bends, leans
 // and twists on them, the nod, how far off the floor, and then for each arm how high, which way round, how bent at the
@@ -213,7 +213,7 @@ struct Voice {
   int32_t a, b, pa, pb, ma, mb, k, ex[3], tr[3], ox, foot, fx, base, lift, top, face, aim, J[NL * 3];
 };
 struct Dancer {
-  int32_t X, Y, S, up, v, mir, c, hop, off[NL * 2], at[NL * 2], z[NL], go[NL];
+  int32_t X, Y, S, up, v, mir, c, hop, off[NL * 2], at[NL * 2], pen[NL * 2], z[NL], go[NL];
 };
 struct Ring {
   int32_t x, y, r, a, S, c;
@@ -473,8 +473,10 @@ static void phrase(bool first) {
 // What the lamps leave in the air, a word to a LED: the tick it was lit, how brightly, and in which colour. A new
 // stroke goes over an old one only where it is brighter than what is left of it.
 static void stroke(int32_t x, int32_t y, int32_t r, uint32_t c, int32_t a) {
+  const int32_t inv = 4194304 / (r * r);
+  r = (r * 7) >> 3;
   const int32_t x0 = imax((x - r + 32) >> 6, 0), x1 = imin((x + r - 32) >> 6, W - 1), y0 = imax((y - r + 32) >> 6, 0), y1 = imin((y + r - 32) >> 6, H - 1);
-  const int32_t rr = r * r, inv = 4194304 / rr;
+  const int32_t rr = r * r;
   const uint32_t now = (uint32_t)tt & 65535;
   for (int32_t j = y0; j <= y1; j++) {
     const int32_t dy = j * 64 + 32 - y, d0 = dy * dy;
@@ -489,7 +491,7 @@ static void stroke(int32_t x, int32_t y, int32_t r, uint32_t c, int32_t a) {
   }
 }
 static void along(int32_t x, int32_t y, int32_t X, int32_t Y, int32_t r, int32_t c, int32_t q, int32_t a) {
-  const int32_t dx = X - x, dy = Y - y, n = (imax(iabs(dx), iabs(dy)) >> 6) + 1;
+  const int32_t dx = X - x, dy = Y - y, n = imax(iabs(dx), iabs(dy)) * 7 / (r * 4) + 1;
   for (int32_t o = 1; o <= n; o++) stroke(x + dx * o / n, y + dy * o / n, r, (uint32_t)(o * 2 < n ? c : q), a);
 }
 // how whole a limb is, 256 or less the more its lamps have come apart
@@ -500,7 +502,7 @@ static void place(bool fresh) {
   for (int32_t i = 0; i < nd; i++) {
     Dancer& d = D[i];
     const Voice& v = V[d.v];
-    const int32_t thin = 90 + d.S / 60;
+    const int32_t thin = 90 + d.S / 60 + ((imax(k4, 0) * (d.S / 40)) >> 8);
     for (int32_t j = 0; j < NL; j++) {
       const int32_t g = d.mir && j ? ((j - 1) ^ 1) + 1 : j, X = (v.J[g * 3] + v.ox) * (d.mir ? -1 : 1), z = v.J[g * 3 + 2];
       int32_t x = d.X + ((X * d.S) >> 12), y = d.Y - d.up * (((v.J[g * 3 + 1] - v.base + ((v.lift * d.hop) >> 8) - (z >> 3)) * d.S) >> 12);
@@ -521,7 +523,12 @@ static void place(bool fresh) {
       oy -= oy / 10;
       const int32_t run = clip((iabs(x - px) + iabs(y - py)) * 6000 / d.S - 24, 0, 220);
       d.go[j] += (run - d.go[j]) >> (run > d.go[j] ? 2 : 4);
-      if (run) along(px, py, x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], MUCH[KIND[j]]);
+      int32_t &u = d.pen[j * 2], &w = d.pen[j * 2 + 1];
+      if (imax(iabs(x - u), iabs(y - w)) >= 48) {
+        along(u, w, x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], MUCH[KIND[j]]);
+        u = x;
+        w = y;
+      }
       px = x;
       py = y;
       d.z[j] = z;
@@ -549,6 +556,7 @@ static bool stage() {
     Dancer& d = D[i];
     if (was && i >= was) {
       memcpy(d.at, D[i % was].at, sizeof d.at);
+      memcpy(d.pen, D[i % was].pen, sizeof d.pen);
       memcpy(d.go, D[i % was].go, sizeof d.go);
     }
     d.X = 2048 + (g.x - 32) * (zoom >> 2) + dx;
@@ -681,11 +689,13 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// a soft round light laid on the panel, x, y and r in 64ths of a LED
+// a soft round light laid on the panel, x, y and r in 64ths of a LED. The last eighth of the way out no LED would show
 static void spot(int32_t x, int32_t y, int32_t r, int32_t c, int32_t a) {
+  const int32_t inv = 4194304 / (r * r);
+  r = (r * 7) >> 3;
   const int32_t x0 = imax((x - r + 32) >> 6, 0), x1 = imin((x + r - 32) >> 6, W - 1), y0 = imax((y - r + 32) >> 6, 0), y1 = imin((y + r - 32) >> 6, H - 1);
   if (x0 > x1 || y0 > y1 || a <= 0) return;
-  const int32_t rr = r * r, inv = 4194304 / rr;
+  const int32_t rr = r * r;
   const uint32_t* at = ramp + c * 64;
   for (int32_t j = y0; j <= y1; j++) {
     const int32_t dy = j * 64 + 32 - y, d0 = dy * dy;
@@ -700,10 +710,12 @@ static void spot(int32_t x, int32_t y, int32_t r, int32_t c, int32_t a) {
 }
 // light laid along a limb, going over from the colour of one end to the colour of the other
 static void bone(int32_t x, int32_t y, int32_t X, int32_t Y, int32_t r, int32_t c, int32_t q, int32_t a) {
+  const int32_t inv = 4194304 / (r * r);
+  r = (r * 7) >> 3;
   const int32_t dx = X - x, dy = Y - y, len = root(dx * dx + dy * dy) + 1, ux = dx * 4096 / len, uy = dy * 4096 / len;
   const int32_t y0 = imax((imin(y, Y) - r + 32) >> 6, 0), y1 = imin((imax(y, Y) + r - 32) >> 6, H - 1);
   const int32_t xa = imax((imin(x, X) - r + 32) >> 6, 0), xb = imin((imax(x, X) + r - 32) >> 6, W - 1);
-  const int32_t rr = r * r, inv = 4194304 / rr, il = 65536 / len;
+  const int32_t rr = r * r, il = 65536 / len;
   const uint32_t *C = ramp + c * 64, *Q0 = ramp + q * 64;
   for (int32_t j = y0; j <= y1; j++) {
     const int32_t py = j * 64 + 32 - y;
@@ -736,10 +748,10 @@ void draw() {
   }
   const uint32_t now = (uint32_t)tt & 65535;
   // how much of a wake is left at every age
-  const int32_t length = 4 + (((k4 + 256) * 92) >> 9), keep = clip(k4, 0, 256);
+  const int32_t length = 4 + (k4 < 0 ? ((k4 + 256) * 70) >> 8 : 70 + ((k4 * 126) >> 8)), keep = clip(k4, 0, 256);
   for (int32_t q = 0; q < LONG; q++) {
     const int32_t f = imax(256 - q * 256 / length, 0), g = (f * f) >> 8;
-    LEFT[q] = g + (((f - g) * keep) >> 8);
+    LEFT[q] = g + ((((f * 3) >> 2) - g) * keep >> 8);
   }
   for (int32_t p = 0; p < N; p++) {
     const uint32_t v = air[p];
@@ -762,24 +774,27 @@ void draw() {
   for (int32_t i = 0; i < nd; i++) {
     const Dancer& d = D[i];
     const int32_t S = d.S, suitAt = d.c * 7;
-    const int32_t h = hit[d.v], glow = imax(k1, 0), lit = clip(256 + k1 * 4, 0, 256), wide = 90 + S / 60 + ((glow * (S >> 4)) >> 8);
+    const int32_t h = hit[d.v], glow = imax(k1, 0), lit = clip(256 + k1 * 4, 0, 256), wide = 90 + S / 60 + ((glow * (S / 19)) >> 8);
     if (glow || lit || h >= 0)
       for (int32_t b = 0; b < NBONE; b++) {
         const int32_t p = BONES[b][0], q = BONES[b][1], w = h < 0 ? 0 : clip(256 - iabs(h * 24 - BONES[b][2] * 120 - 90) * 2, 0, 256);
         const int32_t x = d.at[p * 2], y = d.at[p * 2 + 1], X = d.at[q * 2], Y = d.at[q * 2 + 1];
-        const int32_t a = (imin(((glow * 210) >> 8) + ((w * hot[d.v]) >> 8) + (((d.go[p] + d.go[q]) * lit) >> 8), 255) * apart(x, y, X, Y, S)) >> 8;
+        // the bars across the shoulders and the hips go as the body fills out and covers them
+        const int32_t a = (imin(((glow * 170) >> 8) + ((w * hot[d.v]) >> 8) + (((d.go[p] + d.go[q]) * lit) >> 8), 255) * (b < 2 ? imax(256 - glow * 2, 0) : 256) * apart(x, y, X, Y, S)) >> 16;
         if (a > 8) bone(x, y, X, Y, wide, suitAt + KIND[p], suitAt + KIND[q], a);
       }
     for (int32_t j = 0; j < NL; j++) {
-      const int32_t x = d.at[j * 2], y = d.at[j * 2 + 1], c = suitAt + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90) + clip(80 - d.go[j], 0, 80), r = (((j ? 0 : 60) + 130 + S * 3 / 64) * z) >> 8;
+      const int32_t x = d.at[j * 2], y = d.at[j * 2 + 1], c = suitAt + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90) + clip(80 - d.go[j], 0, 80), r = j ? ((130 + S * 3 / 64) * (z - ((glow * 3) >> 3))) >> 8 : ((190 + S * 3 / 64 + ((glow * (S >> 5)) >> 8)) * z) >> 8;
       if (nd == 1 && d.Y * 2 - y > d.Y) spot(x, d.Y * 2 - y + 60, r, c, clip(110 - ((d.Y - y) >> 4), 0, 110));
       spot(x, y, r, c, imin((200 * z) >> 8, 255));
       spot(x, y, (r * 7) >> 4, 14, imin((255 * z) >> 8, 255));
     }
   }
+  // setFrame() has put every LED out, so the dark ones need no telling
   const uint32_t* p = BUF;
   for (int32_t y = 0; y < H; y++)
-    for (int32_t x = 0; x < W; x++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 20), (uint8_t)(*p >> 10), (uint8_t)*p);
+    for (int32_t x = 0; x < W; x++, p++)
+      if (*p) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 20), (uint8_t)(*p >> 10), (uint8_t)*p);
   PFCanvas::present();
 }
 }  // namespace SomebodyThere
