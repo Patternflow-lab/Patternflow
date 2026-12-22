@@ -140,6 +140,7 @@ const newState = () => ({
   init: 0, t: 0, acc: 0, rs: 1, nd: 3, k1: 0, k2: 512, k3: 0, k4: 15,
   D: [0, 1, 2, 3, 4].map(newDragon),
   Q: new Int32Array(32), // the figure being tried
+  V: new Int32Array(ND * 64), // where the others will be, x and y in LEDs every eighth step
   G: new Int32Array(128), // how much body lies on each 8 x 8 block
   CB: new Uint16Array(N), // what an LED shows: shade, material << 6, height << 12
   KB: new Uint16Array(N), // how high it lies in the pile, 0 the ground
@@ -196,9 +197,30 @@ function figure(s, d) {
   return n;
 }
 
-// tries sixteen figures from where the pearl is and keeps the one that stays on the square, goes where
-// the least body lies and ends nearest the emptiest quarter; a dragon that is leaving takes the
-// quickest way out
+// where a dragon's pearl will be at every eighth step from now, as far as its figure goes
+function ahead(s, d, o) {
+  const V = s.V;
+  let x = d.x, y = d.y, a = d.a, k = d.k, i = d.pi, l = d.pl;
+  for (let m = 0; m < 256; m++) {
+    if ((m & 7) === 0) {
+      V[o + (m >> 2)] = x >> 8;
+      V[o + (m >> 2) + 1] = y >> 8;
+    }
+    const dk = (i < d.pn ? d.P[i] : 0) - k;
+    k += dk > SL ? SL : dk < -SL ? -SL : dk;
+    a = (a + k) & 65535;
+    x += (SIN[((a >> 6) + 256) & 1023] * DS) >> 14;
+    y += (SIN[a >> 6] * DS) >> 14;
+    if (--l <= 0) {
+      i += 2;
+      l = i < d.pn ? d.P[i + 1] : 1000;
+    }
+  }
+}
+
+// tries two dozen figures from where the pearl is and keeps the one that stays on the square, goes where
+// the least body lies, meets no other pearl on the way and ends nearest the emptiest quarter; a
+// dragon that is leaving takes the quickest way out
 function plan(s, d) {
   const G = s.G, Q = s.Q;
   G.fill(0);
@@ -226,8 +248,9 @@ function plan(s, d) {
         gy = y * 8 + 8;
       }
     }
+  for (let j = 0; j < ND; j++) if (s.D[j] !== d && s.D[j].on) ahead(s, s.D[j], j * 64);
   let best = -1000000000, bn = 0;
-  for (let c = 0; c < 16; c++) {
+  for (let c = 0; c < 24; c++) {
     let n;
     if (d.out) {
       const r = (d.w >> 6) + 4 + rnd(s, 12), k = tdiv(KQ, r);
@@ -237,7 +260,7 @@ function plan(s, d) {
       Q[3] = 260;
       n = 4;
     } else n = figure(s, d);
-    let x = d.x, y = d.y, a = d.a, k = d.k, sc = 0, m = 0;
+    let x = d.x, y = d.y, a = d.a, k = d.k, sc = 0, m = 0, hit = 0;
     for (let i = 0; i < n; i += 2)
       for (let l = Q[i + 1]; l > 0; l--) {
         const dk = Q[i] - k;
@@ -245,6 +268,13 @@ function plan(s, d) {
         a = (a + k) & 65535;
         x += (SIN[((a >> 6) + 256) & 1023] * DS) >> 14;
         y += (SIN[a >> 6] * DS) >> 14;
+        if ((m & 7) === 0 && m < 256)
+          for (let j = 0; j < ND; j++) {
+            const e = s.D[j];
+            if (e === d || !e.on) continue;
+            const o = j * 64 + (m >> 2), dx = (x >> 8) - s.V[o], dy = (y >> 8) - s.V[o + 1], q = dx * dx + dy * dy;
+            if (q < 784) hit += 784 - q;
+          }
         if ((m++ & 3) !== 0) continue;
         const cx = x >> 11, cy = y >> 11;
         if (cx >= 0 && cx < 8 && cy >= 0 && cy < 16) {
@@ -252,10 +282,10 @@ function plan(s, d) {
           sc += d.out ? -8 : 9 - (g > 4 ? 4 : g) * 4;
         } else if (!d.out) {
           const ox = x < 0 ? -x : x > W * 256 ? x - W * 256 : 0, oy = y < 0 ? -y : y > H * 256 ? y - H * 256 : 0;
-          sc -= 5 + ((ox + oy) >> 8) * 3;
+          sc -= 12 + ((ox + oy) >> 8) * 5;
         }
       }
-    let v = d.out ? sc : tdiv(sc * 64, m);
+    let v = (d.out ? sc : tdiv(sc * 64, m)) - (hit >> 4);
     if (!d.out) {
       // it should not end up facing off the square
       const ex = x + ((SIN[((a >> 6) + 256) & 1023] * 5120) >> 14), ey = y + ((SIN[a >> 6] * 5120) >> 14);
