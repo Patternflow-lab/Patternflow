@@ -11,7 +11,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. The pot is 128 rows of clay, each a radius, a twist and how wet it is, so a
-// step of the wheel is one walk up those rows. setup() takes 47 KB in one piece from the heap: 256 rows of 128
+// step of the wheel is one walk up those rows. setup() takes 55 KB in one piece from the heap: 256 rows of 128
 // places for how the layers bend in the clay, the light on the wall by how it leans and how far across it is,
 // and the wheel head as we see it. A frame lays the rows out by half LEDs from the foot up. An LED on the pot
 // then takes one table for how far round it is, one for where on the wall it is, one for the light, and two
@@ -69,11 +69,16 @@ static const uint8_t WIND[5] = {50, 50, 50, 26, 8};  // how much further Drag ma
 static const int16_t BEND[4] = {700, 420, 260, 150};  // how far the layers may bend, once, twice, three and four times round
 
 static int16_t SIN[1024];              // Bhaskara's sine, 1024 to the turn, Q14
-static int16_t ASN[130];               // across the pot, 0 the middle and 128 the edge: how far round, 256 a quarter
-static int16_t NZ[130];                // and how much it faces us, 256 square on
+// Across the pot from its left edge at 80 to its right at 336, and as far again past them as a ridge stands out
+struct Across {
+  int16_t a;   // how far round that is, 1024 to the turn
+  int16_t nz;  // how much it faces us and how far we look down on it
+  int16_t f;   // which step of the light
+};
+static Across ACR[417];
 static uint32_t RAMP[ND * 64];         // each clay from shade to light
-static uint8_t LUT[NS * 256];          // which clay lies where in each stack
-static uint32_t WALL[257];             // the room behind by how much light it has
+static uint8_t LUT[NS * 256];          // which clay lies where in each stack, 8 more where another is near
+static uint32_t WALL[256];             // the room behind by how much light it has
 
 // From the heap
 struct Wheel {
@@ -84,6 +89,7 @@ struct Big {
   int8_t warp[256 * 128];  // how the layers bend, by row of clay and round it
   uint32_t lit[32 * 64];   // the light by lean and across: lamp, wet shine, the cool light from behind
   Wheel wheel[(H - WT) * W];
+  uint8_t room[H * W];     // how much light the room behind has
 };
 static Big* big = nullptr;
 static bool tablesBuilt = false;
@@ -98,15 +104,18 @@ static int32_t am[4], to[4], ph[4], dp[4];
 static int32_t ht, span, K, form[7], up, passes, rest, wob, sag;
 static int32_t k1, k2, k3, k4, o1;
 static bool init = false;
+static int32_t lutFor = -1;  // the layers and reach LUT was made for
 
 // By half LEDs from the top
 struct Row {
   const int8_t* warp;                 // how the layers bend there
   const uint8_t* lut;                 // and which clays they are
+  const uint32_t* lit;                // the light by how it leans
   int32_t rr, rl, rg, cx;             // radius Q8, the same at the left edge and the right, middle
-  int16_t tw, ph, le, we;             // how far it has been turned, finger ridge, how it leans, how wet
+  int32_t at;                         // how far round it has come
+  int16_t ph, we;                     // finger ridge, how wet
 };
-static Row RW[256];
+static Row RW[FOOT + 2];
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -153,11 +162,11 @@ static void tables() {
     const int32_t p = a & 511, q = p * (512 - p), e = (int32_t)((int64_t)65536 * q / (327680 - q));
     SIN[a] = (int16_t)(a < 512 ? e : -e);
   }
-  for (int32_t i = 0, a = 0; i < 130; i++) {
-    const int32_t q = i > 128 ? 128 : i;
+  for (int32_t i = 0, a = 0; i < 209; i++) {
+    const int32_t q = i > 128 ? 128 : i, nz = isqrt((16384 - q * q) * 4) * TILT;
     while (a < 256 && SIN[a] < q * 128) a++;
-    ASN[i] = (int16_t)a;
-    NZ[i] = (int16_t)isqrt((16384 - q * q) * 4);
+    ACR[208 - i] = {(int16_t)-a, (int16_t)nz, (int16_t)((128 - q) >> 2)};
+    ACR[208 + i] = {(int16_t)a, (int16_t)nz, (int16_t)imin((128 + q) >> 2, 63)};
   }
   for (int32_t j = 0; j < 32; j++)
     for (int32_t i = 0; i < 64; i++) {
@@ -179,8 +188,8 @@ static void tables() {
       if (d < 7900) {
         w.v = (uint8_t)(46 + ((sn((d >> 4) * 5) * 9) >> 14) + clip((((-dx >> 7) + 30) * 3) >> 2, 0, 70));
         if (d > 5600) {
-          const int32_t q = iabs(dx) * 128 / d, a = dy < 0 ? 512 - ASN[q] : ASN[q];
-          w.a = (int16_t)((dx < 0 ? -a : a) + 1024);
+          const int32_t a = ACR[dx * 128 / d + 208].a;
+          w.a = (int16_t)((dy < 0 ? 512 - a : a) + 1024);
           w.s = (uint8_t)(d >> 5);
         }
       } else if (isqrt(dx * dx + e2 * e2) < 7900) {
@@ -196,7 +205,9 @@ static void tables() {
       }
       RAMP[k * 64 + i] = p;
     }
-  for (uint32_t g = 0; g < 257; g++) WALL[g] = ((50 * g) >> 8) << 16 | ((36 * g) >> 8) << 8 | ((84 * g) >> 8);
+  for (int32_t y = 0, p = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++, p++) big->room[p] = (uint8_t)clip(256 - (((x - 18) * (x - 18) * 3 + (y - 46) * (y - 46)) >> 5), 50, 255);
+  for (uint32_t g = 0; g < 256; g++) WALL[g] = ((50 * g) >> 8) << 16 | ((36 * g) >> 8) << 8 | ((84 * g) >> 8);
   tablesBuilt = true;
 }
 
@@ -407,10 +418,51 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// which clay is there, a round it, 1024 to the turn
+// which clay is there, a round it, 1024 to the turn; 8 more where another is near
 static inline int32_t clay(const Row& o, int32_t a) {
   const int32_t j = (a >> 3) & 127, w = o.warp[j];
   return o.lut[((a >> 2) + w + (((o.warp[(j + 1) & 127] - w) * (a & 7)) >> 3)) & 255];
+}
+
+// One LED of the wall by the light and which clay is there
+static inline uint32_t glaze(const Row& w, const Row& u, int32_t qa, uint32_t l, int32_t v) {
+  if (l > 255) v += ((int32_t)((l >> 8) & 255) * w.we) >> 8;
+  if (v > 63) v = 63;
+  const int32_t k = clay(w, qa + w.at + 3);
+  uint32_t c = RAMP[(k & 7) * 64 + v];
+  // near an edge between clays, a second look half a LED away, so that it is not a stair
+  if (k > 7) c = mix(c, RAMP[(clay(u, qa + u.at - 3) & 7) * 64 + v], 128);
+  const int32_t b = (int32_t)(l >> 16);
+  return b ? add(c, b >> 1, b, b * 2) : c;
+}
+
+// A row that is all wall, with neither ridges nor lobes
+static void plain(uint32_t* out, int32_t n, const Row* row, int32_t r, int32_t across, int32_t step) {
+  for (uint32_t* const end = out + n; out < end; out++, across += step) {
+    const Across& q = ACR[(across >> 16) + 208];
+    const Row* w = row - ((r * q.nz) >> 23);
+    const uint32_t l = w->lit[q.f];
+    *out = glaze(*w, w[1], q.a, l, (int32_t)(l & 255));
+  }
+}
+
+// From a to b in row y: the room with the pot's shadow on its wall, and the wheel with the slip that rides round on it
+static void behind(uint32_t* out, int32_t y, int32_t a, int32_t b, int32_t sh, int32_t sx, int32_t dark, int32_t spin) {
+  const uint8_t* room = big->room + y * W;
+  // the shadow, from s0 to before s1
+  const int32_t s0 = sh ? clip((sx - sh) >> 8, a, b + 1) : b + 1, s1 = sh ? clip((sx + sh + 255) >> 8, s0, b + 1) : b + 1;
+  for (int32_t x = a; x < s0; x++) out[x] = WALL[room[x]];
+  for (int32_t x = s0; x < s1; x++) out[x] = WALL[(room[x] * (256 - clip((sh - iabs(x * 256 - sx)) >> 3, 0, dark))) >> 8];
+  for (int32_t x = s1; x <= b; x++) out[x] = WALL[room[x]];
+  if (y < WT) return;
+  const Wheel* w = big->wheel + (y - WT) * W + a;
+  for (int32_t x = a; x <= b; x++, w++) {
+    uint32_t v = w->v;
+    if (v == 1) out[x] = 0x1c1a2cu;
+    if (v < 2) continue;
+    if (w->a >= 0 && sn((w->a + spin) * 2 + w->s) + sn((w->a + spin) * 3 + 300) > 21000) v += 60;
+    out[x] = v << 16 | v << 8 | (v + 18);
+  }
 }
 
 void draw() {
@@ -420,49 +472,70 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the stack of clays round the lump
-  const int32_t N = (k2 + 128) >> 8, n = LAYERS[N];
-  for (int32_t a = 0; a < 256; a++) {
-    // now and then a thin sheet between two layers
-    const int32_t u = a * n, j = u >> 8, c = n < 8 && (u & 255) > 214 && (j & 1) ? 3 : j % 5;
-    for (int32_t k = 0; k < NS; k++) LUT[k * 256 + a] = STACK[k][c];
-  }
-  // the wall from the foot up
+  const int32_t N = (k2 + 128) >> 8, n = LAYERS[N], spin = spin18 >> 8;
   const int32_t drag = ((k3 < 0 ? 104 - ((-k3 * 104) >> 8) : 104 + ((k3 * WIND[N]) >> 6)) * (span >> 4)) >> 9;
-  const int32_t ridge = k4 < 0 ? -k4 : 0, lobe = k4 > 40 ? k4 - 40 : 0;
-  const int32_t spin = spin18 >> 8;
-  int32_t rim = 255;
+  // the stack of clays round the lump, now and then with a thin sheet between two layers
+  const int32_t near = 3 + (drag >> 6);
+  if (lutFor != n * 64 + near) {
+    lutFor = n * 64 + near;
+    uint8_t lay5[256];
+    for (int32_t a = 0; a < 256; a++) {
+      const int32_t u = a * n, j = u >> 8;
+      lay5[a] = (uint8_t)(n < 8 && (u & 255) > 214 && (j & 1) ? 3 : j % 5);
+    }
+    for (int32_t k = 0; k < NS; k++) {
+      uint8_t* o = LUT + k * 256;
+      for (int32_t a = 0; a < 256; a++) o[a] = STACK[k][lay5[a]];
+      for (int32_t a = 0; a < 256; a++) {
+        if ((o[a] & 7) == (o[(a + 1) & 255] & 7)) continue;
+        for (int32_t i = 1 - near; i <= near; i++) o[(a + i) & 255] |= 8;
+      }
+    }
+  }
+  // finger ridges round the pot, or lobes down it
+  const int32_t ridge = k4 < 0 ? -k4 : 0, lobe = k4 > 40 ? k4 - 40 : 0, cut = ridge + lobe;
+  int16_t lean[256], dims[256];
+  if (cut)
+    for (int32_t i = 0; i < 256; i++) {
+      // a ridge is a wave; a lobe swells between two creases
+      const int32_t d = 16384 - sn(i * (lobe ? 2 : 4));
+      lean[i] = (int16_t)((sn(i * (lobe ? 2 : 4) + 256) * cut) >> (lobe ? 18 : 19));
+      dims[i] = (int16_t)(256 - (lobe ? (((d * d) >> 14) * cut * 3) >> 16 : (d * cut) >> 16));
+    }
+  // the wall from the foot up
+  int32_t rim = FOOT;
   {
     int32_t h = 0, tw = 0;
     for (int32_t i = 0; i < M; i++) {
       const int32_t y1 = (BASE - h) >> 11;
       h += (K * hq[i]) >> 12;
-      const int32_t y0 = (BASE - h) >> 11;
-      tw += (S[i] * drag) >> 12;
+      const int32_t y0 = imax((BASE - h) >> 11, 0);
+      tw += (S[i] * drag) >> 12;  // Q4
       int32_t r = R[i];
       if (up >= 0) {
+        // the hand pinches the wall, and it stands out just above
         const int32_t d = (h >> 4) - up, a = iabs(d), b = iabs(d - 1100);
-        if (a < 900) r -= ((900 - a) * 5) >> 3;
+        if (a < 900) r = imax(r - (((900 - a) * 5) >> 3), 900);
         if (b < 1000) r += ((1000 - b) * 3) >> 3;
       }
-      const int32_t m = (head - i) & 255, T = tw >> 4;
-      int32_t lob = 0, log = 0;
+      const int32_t m = (head - i) & 255, T = tw >> 4, cx = 8064 + ((sn(spin + (h >> 10)) * (((wob + 30) * (h >> 12)) >> 6)) >> 14);
+      int32_t rl = r, rg = r;
       if (lobe) {
-        lob = ((16384 - sn((spin - 256 - T) * 8)) * lobe) >> 15;
-        log = ((16384 - sn((spin + 256 - T) * 8)) * lobe) >> 15;
+        const int32_t c = (r * lobe) >> 11;
+        rl -= ((16384 - sn(((spin - 256 - T) & 127) * 4)) * c) >> 14;
+        rg -= ((16384 - sn(((spin + 256 - T) & 127) * 4)) * c) >> 14;
       }
-      const int32_t cx = 8064 + ((sn(spin + (h >> 10)) * (((wob + 30) * (h >> 12)) >> 6)) >> 14);
-      for (int32_t y = y1; y >= y0 && y >= 0; y--) {
+      for (int32_t y = y1; y >= y0; y--) {
         Row& o = RW[y];
         o.warp = big->warp + m * 128;
         o.lut = LUT + stackOf[m] * 256;
         o.rr = r;
-        o.rl = r - lob;
-        o.rg = r - log;
+        o.rl = rl;
+        o.rg = rg;
         o.cx = cx;
-        o.tw = (int16_t)T;
-        o.we = (int16_t)wet[i];
+        o.at = spin - T + 8192;
         o.ph = (int16_t)((y * 73 + 4096) & 1023);
+        o.we = (int16_t)wet[i];
         if (ridge) {
           o.rl += (sn(o.ph + spin - 256) * ridge * 3) >> 15;
           o.rg += (sn(o.ph + spin + 256) * ridge * 3) >> 15;
@@ -471,96 +544,63 @@ void draw() {
       }
     }
   }
-  for (int32_t y = rim; y <= FOOT; y++) RW[y].le = (int16_t)clip(16 + (RW[imin(y + 3, FOOT)].rr - RW[imax(y - 3, rim)].rr) * 12 / 768, 0, 31);
+  for (int32_t y = rim; y <= FOOT; y++) RW[y].lit = big->lit + clip(16 + (RW[imin(y + 3, FOOT)].rr - RW[imax(y - 3, rim)].rr) * 12 / 768, 0, 31) * 64;
+  RW[FOOT + 1] = RW[FOOT];
 
   const Row& top = RW[rim];
-  const Row& base = RW[FOOT];
-  const int32_t rt = top.rr, ct = top.cx, wall = clip(9300000 / K, 400, 1700), ri = rt - wall;
-  const int32_t p0 = imax((rim >> 1) - ((rt * TILT) >> 16) - 1, 0), p1 = (FOOT >> 1) + ((base.rr * TILT) >> 16) + 1;
+  const int32_t rt = top.rr, ri = rt - clip(9300000 / K, 400, 1700), out2 = (rt + 128) * (rt + 128), in2 = ri * ri;
+  const int32_t p0 = (rim >> 1) - ((rt * TILT) >> 16) - 1, p1 = (FOOT >> 1) + ((RW[FOOT].rr * TILT) >> 16) + 1;
   uint32_t out[W];
   for (int32_t y = 0; y < H; y++) {
     const int32_t j = y * 2;
-    // the room, and the pot's shadow on its wall
-    {
-      const int32_t js = imax(j - 8, 0), sx = RW[clip(js, rim, FOOT)].cx + 3300;
-      const int32_t sh = js >= rim && js <= FOOT ? RW[js].rr + 700 : 0, dy = (y - 46) * (y - 46);
-      for (int32_t x = 0; x < W; x++) {
-        const int32_t dx = x - 18;
-        int32_t g = 256 - ((dx * dx * 3 + dy) >> 5);
-        if (g < 50) g = 50;
-        if (sh) {
-          const int32_t d = (sh - iabs(x * 256 - sx)) >> 3;
-          if (d > 0) g = (g * (256 - (d > 150 ? 150 : d))) >> 8;
-        }
-        out[x] = WALL[g];
-      }
-    }
-    // the wheel, and the slip that rides round on it
-    if (y >= WT) {
-      const Wheel* w = big->wheel + (y - WT) * W;
-      for (int32_t x = 0; x < W; x++, w++) {
-        uint32_t v = w->v;
-        if (!v) continue;
-        if (v == 1) {
-          out[x] = 0x1c1a2cu;
-          continue;
-        }
-        if (w->a >= 0) {
-          const int32_t a = w->a + spin;
-          if (sn(a * 2 + w->s) + sn(a * 3 + 300) > 21000) v += 60;
-        }
-        out[x] = v << 16 | v << 8 | (v + 18);
-      }
-    }
+    const bool inside = j >= rim, solid = inside && j <= FOOT;
+    const Row& o = RW[clip(j, rim, FOOT)];
+    const int32_t r = o.rr, cx = o.cx, rl = inside ? o.rl : r, rg = inside ? o.rg : r;
+    const int32_t x0 = imax(((cx - rl - 128) >> 8) + 1, 0), x1 = imin((cx + rg + 127) >> 8, W - 1);
+    const int32_t js = j - 8, sh = js >= rim && js <= FOOT ? RW[js].rr + 700 : 0, sx = RW[clip(js, rim, FOOT)].cx + 3300, dark = imin((js - rim) * 10, 150);
+    behind(out, y, 0, solid ? x0 : W - 1, sh, sx, dark, spin);
+    if (solid) behind(out, y, x1, W - 1, sh, sx, dark, spin);
     // the pot
     if (y >= p0 && y <= p1) {
-      const bool inside = j >= rim;
-      const Row& o = inside ? RW[imin(j, FOOT)] : top;
-      const int32_t r = o.rr, cx = o.cx, inv = 8388608 / r, rl = inside ? o.rl : rt, rg = inside ? o.rg : rt;
-      for (int32_t x = imax(0, (cx - rl) >> 8); x < W && x * 256 <= cx + rg + 256; x++) {
-        const int32_t dx = x * 256 - cx, ax = iabs(dx), cov = (dx < 0 ? rl : rg) - ax + 128;
-        if (cov <= 0) continue;
-        const int32_t q = imin((ax * inv) >> 16, 128);
-        const int32_t Y = j - ((((r * NZ[q]) >> 8) * TILT) >> 15);  // where on the wall
-        uint32_t c;
-        if (inside && Y >= rim) {
-          if (Y > FOOT) continue;
-          const Row& w = RW[Y];
-          const int32_t a = (dx < 0 ? -ASN[q] : ASN[q]) + spin - w.tw + 8192;
-          int32_t f = imin((dx < 0 ? 128 - q : 128 + q) >> 2, 63), e = w.le, dim = 256;
-          if (lobe) {
-            f = clip(f + ((sn(a * 8 + 256) * lobe) >> 18), 0, 63);
-            dim = 256 - (((16384 - sn(a * 8)) * lobe) >> 16);
-          } else if (ridge) {
-            const int32_t g = w.ph + a + w.tw;
-            e = clip(e + ((sn(g + 256) * ridge) >> 19), 0, 31);
-            dim = 256 - (((16384 - sn(g)) * ridge) >> 16);
-          }
-          const uint32_t l = big->lit[e * 64 + f];
-          int32_t v = (((int32_t)(l & 255) * dim) >> 8) + (((int32_t)((l >> 8) & 255) * w.we) >> 8);
-          if (v > 63) v = 63;
-          // two looks half a LED apart, so an edge between clays is not a stair
-          const int32_t k = clay(w, a + 3), kk = clay(RW[imin(Y + 1, FOOT)], a - 3);
-          c = RAMP[k * 64 + v];
-          if (k != kk) c = mix(c, RAMP[kk * 64 + v], 128);
-          const int32_t b = (int32_t)(l >> 16);
-          if (b) c = add(c, b >> 1, b, b * 2);
-        } else {
+      const uint32_t b0 = out[x0], b1 = out[x1];
+      const int32_t inv = 8388608 / r, step = inv * 256;
+      int32_t across = (x0 * 256 - cx) * inv;
+      if (!cut && solid && j - ((r * ACR[208].nz) >> 23) >= rim) plain(out + x0, x1 - x0 + 1, &o, r, across, step);
+      else for (int32_t x = x0; x <= x1; x++, across += step) {
+        const Across& q = ACR[(across >> 16) + 208];
+        int32_t Y = j - ((r * q.nz) >> 23);  // where on the wall
+        if (Y > FOOT) continue;
+        if (Y < rim || !inside) {
           // the rim, and the far wall seen through the mouth
-          const int32_t dy = y * 256 - rim * 128, ey = dy * 256 / TILT, d = isqrt(dx * dx + ey * ey);
-          if (d > rt + 128) continue;
-          if (d >= ri) {
-            const int32_t qq = clip(ax * 128 / imax(d, 1), 0, 128), a = dy < 0 ? 512 - ASN[qq] : ASN[qq];
-            c = RAMP[clay(top, (dx < 0 ? -a : a) + spin + 8192 - top.tw) * 64 + 50];
-          } else {
-            const int32_t qi = clip(ax * 128 / ri, 0, 128), D = clip(j + ((((ri * NZ[qi]) >> 8) * TILT) >> 15), rim, FOOT);
-            const Row& w = RW[D];
-            const int32_t b = 512 - ASN[qi];
-            c = RAMP[clay(w, (dx < 0 ? -b : b) + spin - w.tw + 8192) * 64 + clip(24 + (dx >> 8) - (D - rim), 0, 40)];
+          const int32_t dx = x * 256 - cx, ey = (j - rim) * 32768 / TILT, d2 = dx * dx + ey * ey;
+          if (d2 < in2) {
+            const Across& i = ACR[clip(dx * 128 / ri, -128, 128) + 208];
+            const int32_t D = clip(j + ((ri * i.nz) >> 23), rim, FOOT);
+            out[x] = RAMP[(clay(RW[D], 512 - i.a + RW[D].at) & 7) * 64 + clip(24 + (dx >> 8) - D + rim, 0, 40)];
+            continue;
           }
+          if (d2 < out2) {
+            out[x] = RAMP[(clay(top, (inside ? q.a : 512 - q.a) + top.at) & 7) * 64 + 50];
+            continue;
+          }
+          if (!inside) continue;
+          Y = rim;
         }
-        out[x] = cov >= 256 ? c : mix(out[x], c, (uint32_t)cov);
+        const Row& w = RW[Y];
+        const int32_t a = q.a + w.at;
+        int32_t f = q.f, e = (int32_t)(w.lit - big->lit) >> 6, dim = 256;
+        if (cut) {
+          const int32_t i = lobe ? (a << 1) & 255 : ((w.ph + q.a + spin) >> 2) & 255;
+          dim = dims[i];
+          if (lobe) f = clip(f + lean[i], 0, 63);
+          else e = clip(e + lean[i], 0, 31);
+        }
+        const uint32_t l = big->lit[e * 64 + f];
+        out[x] = glaze(w, RW[Y + 1], q.a, l, ((int32_t)(l & 255) * dim) >> 8);
       }
+      const int32_t c0 = rl - cx + x0 * 256 + 128, c1 = rg + cx - x1 * 256 + 128;
+      if (c0 < 256) out[x0] = mix(b0, out[x0], (uint32_t)c0);
+      if (c1 < 256) out[x1] = mix(b1, out[x1], (uint32_t)c1);
     }
     for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, (uint8_t)(out[x] >> 16), (uint8_t)(out[x] >> 8), (uint8_t)out[x]);
   }
