@@ -67,10 +67,10 @@ function newState() {
     cx: 0, cy: 0, rad: 0, ph: REST, t: 0, len: 1, nr: 0, pal: 0, ring: 0, k: 0, at: new Int32Array(NR + 1),
     r0: new Int32Array(NR), r1: new Int32Array(NR), kind: new Int32Array(NR), n: new Int32Array(NR), arc: new Int32Array(NR), iv: new Int32Array(NR), off: new Int32Array(NR), way: new Int32Array(NR),
     b: new Int32Array(NR), f: new Int32Array(NR), a: new Int32Array(NR), g: new Int32Array(NR), e: new Int32Array(NR),
-    wind: 0, strokes: 1, st: 0, a0: 0, a1: 0, dir: 1, bx: 0, by: 0, ux: 0, uy: 0, down: 0, load: 0, heap: 0, hx: 0, hy: 0, out: 1, lift: 0, fx: 0, fy: 0,
+    wind: 0, strokes: 1, st: 0, a0: 0, a1: 0, dir: 1, bx: 0, by: 0, ux: 0, uy: 0, load: 0, heap: 0, hx: 0, hy: 0, out: 1, lift: 0, fx: 0, fy: 0,
     hair: new Uint32Array(NB), grain: new Uint32Array(NG),
   });
-  return { init: 0, rs: 1, acc: 0, M, n: 0, now: 0, k1: 0, k3: 0, hands: 8, star: 0, again: 0, lamp: 0 };
+  return { init: 0, rs: 1, acc: 0, M, n: 0, now: 0, k1: 0, k3: 0, hands: 8, star: 0, again: 0 };
 }
 // ---- a drawing --------------------------------------------------------------------------------------------------------------
 function design(s, m) {
@@ -226,7 +226,7 @@ function begin(s, m, ph) {
     m.out = m.cx > 32 || (m.cx === 32 && rnd(s, 2)) ? 1 : -1; m.fx = m.cx * 256 + m.out * (m.rad + 2560); m.fy = m.cy * 256 - 2560;
     stroke(s, m);
   } else if (ph === PUSH) { m.len = 34 + (m.rad >> 9); m.lift = 12; m.fx = m.bx; m.fy = m.by; }
-  else if (ph === REST) { m.len = 14 + rnd(s, 40); m.heap = 0; m.down = 0; }
+  else if (ph === REST) { m.len = 14 + rnd(s, 40); m.heap = 0; }
 }
 const brush = (m) => 460 + ((m.rad * 62) >> 8);
 function stroke(s, m) {
@@ -276,17 +276,17 @@ function turn(s, m) {
   } else if (m.ph === KEEP) { if (m.t >= (keepFor(s) * m.len) >> 8) begin(s, m, SWEEP); }
   else if (m.ph === SWEEP) {
     if (m.lift) { // through the air to where the next stroke begins
-      const x = m.fx, y = m.fy; broom(m, 0); const k = (10 - m.lift) * 25; m.lift--; m.down = 0;
+      const x = m.fx, y = m.fy; broom(m, 0); const k = (10 - m.lift) * 25; m.lift--;
       const gx = m.bx, gy = m.by; broom(m, 40); aim(m, m.bx - gx, m.by - gy); m.bx = x + (((gx - x) * k) >> 8); m.by = y + (((gy - y) * k) >> 8); m.t = 0; if (!m.lift) broom(m, 0); return;
     }
-    const x = m.bx, y = m.by; broom(m, tdiv(m.t * 1024, m.len)); m.down = 1;
+    const x = m.bx, y = m.by; broom(m, tdiv(m.t * 1024, m.len));
     const vx = m.bx - x, vy = m.by - y; aim(m, vx, vy); drag(s, m, vx, vy);
     m.load = tdiv(m.t * 256, m.len);
     if (m.t >= m.len) { m.heap = tdiv((m.st + 1) * 256, m.strokes); m.load = 0; if (m.st + 1 < m.strokes) stroke(s, m); else begin(s, m, PUSH); }
   } else if (m.ph === PUSH) { // and off the side of the table
     const cx = m.cx * 256, cy = m.cy * 256, x0 = cx - m.out * (heapR(m, 256) + 300);
-    if (m.lift) { const k = (13 - m.lift) * 20; m.lift--; m.bx = m.fx + (((x0 - m.fx) * k) >> 8); m.by = m.fy + (((cy - m.fy) * k) >> 8); m.down = 0; m.t = 0; aim(m, m.out * 256, 0); if (!m.lift) { m.bx = x0; m.by = cy; } return; }
-    const e = tdiv(m.t * m.t * 256, m.len * m.len), far = m.rad + heapR(m, 256) * 2 + 900, x = m.bx; m.bx = x0 + ((m.out * far) >> 8) * e; m.down = 1;
+    if (m.lift) { const k = (13 - m.lift) * 20; m.lift--; m.bx = m.fx + (((x0 - m.fx) * k) >> 8); m.by = m.fy + (((cy - m.fy) * k) >> 8); m.t = 0; aim(m, m.out * 256, 0); if (!m.lift) { m.bx = x0; m.by = cy; } return; }
+    const e = tdiv(m.t * m.t * 256, m.len * m.len), far = m.rad + heapR(m, 256) * 2 + 900, x = m.bx; m.bx = x0 + ((m.out * far) >> 8) * e;
     drag(s, m, clip(m.bx - x, -900, 900), 0); m.hx = m.bx + m.out * (heapR(m, 256) + 300);
     clear(s, m); if (m.t >= m.len) begin(s, m, REST);
   } else { clear(s, m); if (m.t >= m.len) begin(s, m, CHALK); }
@@ -316,7 +316,7 @@ function table(s, n) {
   s.n = n; LAID.fill(0); SAND.fill(0);
   for (let i = 0; i < NC; i++) s.M[i].pal = -1;
   for (let i = 0; i < n; i++) {
-    const m = s.M[i], T = TABLE[n - 1][i]; m.cx = T[0]; m.cy = T[1]; m.rad = T[2]; m.bx = m.by = 0; m.heap = 0; m.down = 0; m.lift = 0;
+    const m = s.M[i], T = TABLE[n - 1][i]; m.cx = T[0]; m.cy = T[1]; m.rad = T[2]; m.bx = m.by = 0; m.heap = 0; m.lift = 0;
     begin(s, m, CHALK); begin(s, m, POUR);
     if (i === 0) { begin(s, m, KEEP); m.t = ((keepFor(s) * m.len) >> 8) - 46; }
     else { m.t = tdiv(m.len * (((i * 158 + 200) & 255) + 20), 290); const now = tdiv(m.at[m.nr] >> 6, m.len) * m.t * 64; let j = 0; while (j < m.nr - 1 && now >= m.at[j + 1]) j++; m.ring = j; m.k = clip(tdiv((now - m.at[j]) >> 2, Math.max(1, (m.at[j + 1] - m.at[j]) >> 12)), 0, 1024); }
