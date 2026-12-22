@@ -11,8 +11,7 @@
 // @matrix 64x128
 // @knobs Grip=-1..1, Sticks=0..4, Splay=-1..1, Fling=-1..1
 //
-// Knob 1: Grip. How long the end is held. At -1 hardly at all, so a short stub is woven just ahead of the sticks flying
-// off it, and at 1 until nearly every stick is in the ribbon, which then goes from end to end.
+// Knob 1: Grip. How long the end is held, from hardly at all at -1 to until nearly every stick is woven in at 1.
 // Knob 2: Sticks. From twenty big ones at 0 to a hundred and ten small ones in a long thin ribbon at 4.
 // Knob 3: Splay. How far the sticks are turned across the ribbon, from a narrow plait at -1 to a wide lattice at 1.
 // Knob 4: Fling. How hard a freed stick jumps. At -1 it flops down beside its place, at 1 it comes up at your face.
