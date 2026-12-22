@@ -39,8 +39,7 @@ constexpr int32_t NS = 7, NT = 12;        // slices in a jelly, and jellies kept
 constexpr int32_t ONE = 16384;            // a LED
 constexpr int32_t TILT = 36;              // how far from above we look, of 256
 constexpr int32_t RP = 360;               // rows of outline kept for one frame
-constexpr int32_t SHADE = 960;            // the foot stands in its own shade
-constexpr int32_t NM = 7, NF = 10, NPO = 14, NFR = 6, NB = 6;
+constexpr int32_t NM = 7, NF = 12, NPO = 14, NFR = 6, NB = 6;
 
 float setK = 0.0f, mouldsK = 2.0f, joltK = 0.0f, fruitK = 0.06f;  // where the Lab opens them
 
@@ -63,15 +62,15 @@ static const Mould MOULDS[NM] = {
 // flavours: where the jelly is thin, in between, and deep
 static const uint32_t FLAV[NF][3] = {
     {0xff8ca8, 0xff1440, 0x96001e}, {0xffe08a, 0xffa000, 0xd25a00}, {0xc8ff96, 0x3cdc32, 0x007828}, {0x9cd8ff, 0x1478ff, 0x0a1eb4}, {0xe0aaff, 0xaa28ff, 0x5a0096},
-    {0xffc896, 0xff5a0a, 0xb41e00}, {0xa0fff0, 0x00d2be, 0x006478}, {0xffffff, 0xf4ecff, 0xa88cdc}, {0xffb4e6, 0xff3cb4, 0xa00a78}, {0xfff89a, 0xffe014, 0xf09600},
+    {0xffc896, 0xff5a0a, 0xb41e00}, {0xa0fff0, 0x00d2be, 0x006478}, {0xffffff, 0xf4ecff, 0xa88cdc}, {0xffb4e6, 0xff3cb4, 0xa00a78}, {0xfff89a, 0xffe014, 0xf09600}, {0xffbe64, 0xb44c00, 0x501600}, {0xfff4c0, 0xffd26e, 0xdc8c1e},
 };
 // what is poured into one mould, from the crown down
 static const uint8_t POUR[NPO][4] = {{0, 7, 0, 7}, {3, 7, 3, 6}, {2, 7, 8, 0}, {0, 5, 1, 9}, {4, 8, 7, 8}, {6, 3, 4, 3}, {5, 8, 7, 0}, {9, 2, 6, 2}, {8, 4, 3, 4}, {1, 7, 5, 7}, {2, 9, 7, 2}, {0, 8, 4, 0}, {7, 6, 7, 3}, {4, 0, 5, 1}};
-static const uint8_t HGT[5] = {88, 43, 32, 25, 20}, WID[5] = {31, 27, 24, 21, 18};  // LEDs, by how many are asked for
+static const uint8_t HGT[5] = {88, 43, 32, 25, 20}, WID[5] = {30, 25, 22, 20, 17};  // LEDs, by how many are asked for
 
 struct Jelly {
   int32_t X[NS], Y[NS], A[NS], VX[NS], VY[NS], VA[NS];
-  int32_t m, rb, h, sl, q, on, ox, oa, nl, f[4], thr, turn;
+  int32_t m, rb, h, sl, q, on, ox, oa, nl, any, f[4], cut[5], thr, turn;
   int32_t bk[NB], ba[NB], bv[NB], bd[NB], bt[NB];
   int32_t r0, r1, o, head, foot;
 };
@@ -82,22 +81,27 @@ static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static uint32_t rs = 1, acc = 0;
 static bool started = false;
 
-static int16_t SINE[1024], ASIN[257];
-static uint8_t COSU[257];
-static uint16_t SPA[1024], SPC[1024];
+static int16_t SINE[1024];
+// a place across the round, 0 to 512: how thick the round is there in the low six bits, the angle it is at in the ten above, and
+// in the top how far the light has gathered
+static uint32_t UT[513];
+static uint16_t SPEC[1024];  // the sharp light in the top byte, the rest in the low one
+static uint8_t SQ[1024];     // how deep into a groove
 static uint32_t RAMP[NF * 64], GLOW[NF], FRUIT[NFR * 256];
-static uint16_t NYT[1024];  // how far up a slope faces, by how steep it is
+static uint8_t NYT[1024];  // how far up a slope faces, by how steep it is
 static int32_t clearK = -1;
 
 // the outlines of this frame, a row of a jelly's axis to an entry: the middle, half the width and its inverse, how far down the
-// jelly, how far round, how it shines, how deep the flutes are, the flavour it starts in, and where in the row the next one begins
-static int32_t CX[RP], RR[RP], IV[RP];
-static int16_t RV[RP], RA[RP], RS[RP], RD[RP], RJ[RP];
-static uint8_t RL[RP];
-static int32_t PX[NT * NB], PY[NT * NB], PZ[NT * NB], PS[NT * NB];  // where the fruit is, how far round, how big
-static int32_t HR[H], HG[H], HB[H], WALL[W];
-static uint32_t ROW[W];
-static int16_t LS[W];
+// jelly, how far round, where the flutes fall in front and behind and how deep they are, how it shines, the flavour it starts
+// in, and where in the row the next one begins
+static int16_t CX[RP], RR[RP], RV[RP], RA[RP], RM[RP], RN[RP], RD[RP], RJ[RP];
+static uint16_t IV[RP];
+static uint8_t RS[RP], RL[RP];
+static int32_t PX[NT * NB], PY[NT * NB];
+static int16_t PZ[NT * NB], PS[NT * NB];  // where the fruit is, how far round, how big
+static uint32_t LIT[H], ROW[W];
+static int16_t HR[H], HG[H], HB[H], LS[W];
+static uint8_t WALL[W / 2];
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -139,7 +143,7 @@ static int32_t bell(int32_t x, int32_t w) {  // 256 in the middle
 static void flavours(int32_t clear) {
   for (int32_t f = 0; f < NF; f++) {
     for (int32_t i = 0; i < 64; i++)
-      RAMP[f * 64 + i] = mix(i < 32 ? mix(FLAV[f][0], FLAV[f][1], i * 8) : mix(FLAV[f][1], FLAV[f][2], (i - 32) * 8), 0x180a30, (clear * i) >> 6);
+      RAMP[f * 64 + i] = mix(i < 32 ? mix(FLAV[f][0], FLAV[f][1], i * 8) : mix(FLAV[f][1], FLAV[f][2], (i - 32) * 8), 0x140a2c, (uint32_t)imin(256, (clear * (i + 8)) >> 6));
     GLOW[f] = mix(FLAV[f][0], FLAV[f][1], 240);
   }
 }
@@ -152,40 +156,41 @@ void setup() {
     SINE[i + 512] = (int16_t)-q;
   }
   for (int32_t i = 0, a = 0; i <= 256; i++) {
-    COSU[i] = (uint8_t)imin(255, isqrt(65536 - i * i));
     while (a < 256 && SINE[a] < i) a++;
-    ASIN[i] = (int16_t)a;
+    const int32_t c = imin(255, isqrt(65536 - i * i)) >> 2;
+    UT[256 + i] = ((uint32_t)((i * 130) >> 10) << 16) | (uint32_t)(((512 + a) << 6) | c);
+    UT[256 - i] = ((uint32_t)((-i * 130) >> 10) << 16) | (uint32_t)(((512 - a) << 6) | c);
   }
   // how a wet surface shines by the way it faces round: a sharp light from the left, a sheen beside it, a soft one from the right
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t a = i - 512;
-    const int32_t p = bell(a + 104, 44), q = imin(256, ((bell(a + 104, 30) * 60) >> 8) + ((bell(a - 196, 44) * 80) >> 8)), g = a * 4;
-    SPA[i] = (uint16_t)(p < 14 ? 0 : p);
-    SPC[i] = (uint16_t)(q < 14 ? 0 : q);
-    NYT[i] = (uint16_t)bell(clip(g * 256 / isqrt(65536 + g * g), -255, 255) - 150, 80);
+    const int32_t p = bell(a + 104, 44), q = imin(255, ((bell(a + 104, 30) * 60) >> 8) + ((bell(a - 196, 44) * 80) >> 8)), g = a * 4;
+    SPEC[i] = (uint16_t)(((p < 26 ? 0 : (p - 26) * 256 / 230 >> 1) << 8) | (q < 26 ? 0 : (q - 26) * 256 / 230));
+    SQ[i] = (uint8_t)imin(255, (a * a) >> 10);
+    NYT[i] = (uint8_t)imin(255, bell(clip(g * 256 / isqrt(65536 + g * g), -255, 255) - 150, 80));
   }
-  for (int32_t x = 0; x < W; x++) WALL[x] = 190 - iabs(x * 3 - 95);
+  for (int32_t x = 0; x < W / 2; x++) WALL[x] = (uint8_t)(97 + (x >> 1) * 6);
   // fruit, cut and whole, 16 x 16 with the cover in the top byte
   for (int32_t k = 0; k < NFR; k++)
     for (int32_t y = 0; y < 16; y++)
       for (int32_t x = 0; x < 16; x++) {
         const int32_t dx = x * 2 - 15, dy = y * 2 - 15, r2 = dx * dx + dy * dy, r = isqrt(r2 * 256);  // 16ths, 240 at the rim
-        const int32_t ax = iabs(dx), ay = iabs(dy), dg = iabs(dx + dy), dh = iabs(dx - dy);
-        const int32_t sp = imin(imin(ax, ay), imin(dg * 3 / 4, dh * 3 / 4)), wet = (dx + 5) * (dx + 5) + (dy + 5) * (dy + 5);
+        const int32_t ax = iabs(dx), sp = imin(ax, imin(iabs(dx * 7 + dy * 4) / 8, iabs(dx * 7 - dy * 4) / 8));  // three cuts through the middle
+        const bool wet = (dx + 5) * (dx + 5) + (dy + 6) * (dy + 6) < 18;                                        // a light on it
         int32_t al = clip((236 - r) * 12, 0, 255);
         uint32_t c;
-        if (k == 0) c = r > 200 ? 0xff7a00 : r > 176 ? 0xffe6b0 : sp < 2 || r < 40 ? 0xffd890 : 0xff9614;
-        else if (k == 1) c = r < 64 ? 0xf4ffd0 : r < 124 && sp < 2 ? 0x143c00 : r > 210 ? 0x50a000 : 0x8ce61e;
-        else if (k == 2) c = wet < 14 ? 0xffffff : mix(0xff2846, 0x8c0014, clip((dx + dy + 14) * 8, 0, 256));
-        else if (k == 3) {
-          const int32_t h = dy < 0 ? r2 - ax * 5 : r2 + ax * ax - 20 + dy * 2;
-          al = clip((172 - h) * 6, 0, 255);
-          c = h > 96 ? 0xff143c : h > 40 ? 0xff7884 : 0xffe6e0;
-        } else if (k == 4) c = r < 60 && ((dx + dy) & 2) ? 0x141e64 : wet < 14 ? 0xc8dcff : mix(0x4664f0, 0x1e1e82, clip((dx + dy + 14) * 8, 0, 256));
-        else {
-          const int32_t q = imin(imin(ax + ay * 3, ay + ax * 3), 64), e = imax(ax, ay) * 3 + imin(ax, ay) * 9;
-          al = clip((64 - e) * 10, 0, 255);
-          c = q < 10 ? 0xffffff : 0xfff0b4;
+        if (k == 0) c = r > 206 ? 0xff6400 : r > 172 ? 0xfff0c8 : sp < 2 ? 0xffe6a0 : 0xff9600;  // orange
+        else if (k == 1) c = r < 70 ? 0xf8ffd8 : r < 130 && sp > 2 && sp < 6 ? 0x143c00 : r > 206 ? 0x3c8c00 : 0x82e61e;  // kiwi
+        else if (k == 2) c = wet ? 0xffffff : mix(0xff2846, 0x8c0014, clip((dx + dy + 14) * 8, 0, 256));  // cherry
+        else if (k == 3) {  // strawberry
+          const int32_t h = dy < -4 ? isqrt((dx * dx + (dy + 4) * (dy + 4) * 3) * 256) : ax * 16 + (dy + 4) * 8;
+          al = clip((190 - h) * 8, 0, 255);
+          c = dy < -7 + (x & 2) ? 0x3cd228 : (dx + dy * 2) % 6 == 0 && (dy & 2) ? 0xffd27a : mix(0xff2030, 0xa00018, clip((dx + 8) * 16, 0, 256));
+        } else if (k == 4) c = wet ? 0xd2e6ff : mix(0x5078ff, 0x1e1e96, clip((dx + dy + 14) * 8, 0, 256));  // blueberry
+        else {  // peach
+          const int32_t q = isqrt((dx * dx + (dy + 9) * (dy + 9)) * 256);
+          al = imin(al, clip((q - 150) * 8, 0, 255));
+          c = q > 230 && r > 180 ? 0xff7828 : q < 190 ? 0xff5046 : 0xffc83c;
         }
         FRUIT[k * 256 + y * 16 + x] = ((uint32_t)al << 24) | c;
       }
@@ -211,7 +216,7 @@ static void spawn(int32_t foot, int32_t vy) {
   t.sl = t.h * 64 / NS;  // between two slices, Q14
   const int32_t u = t.sl >> 10;
   t.q = clip(256 * 7744 / (u * u) * (65 + rnd(90)) / 100, 16, 1400);  // springs by the slice: 256 where slices are 5.5 LEDs apart
-  t.nl = rnd(7) ? 2 + rnd(2) : 4;
+  t.nl = 2 + ((rnd(7) + 3) >> 2);
   int32_t bc = 99, bp = 0;  // the pouring least like the last one
   for (int32_t z = 0; z < 6; z++) {
     const int32_t c = (lastf + 1 + rnd(NPO - 1)) % NPO;
@@ -225,11 +230,18 @@ static void spawn(int32_t foot, int32_t vy) {
     }
   }
   lastf = bp;
-  for (int32_t j = 0; j < 4; j++) t.f[j] = POUR[bp][j];
-  if (m == 4 && rnd(2)) {  // a custard under its caramel
-    t.f[0] = 5;
-    t.f[1] = t.f[2] = t.f[3] = 7;
-    t.nl = 4;
+  const int32_t back = rnd(2) ? t.nl - 1 : 0;  // from either end
+  for (int32_t j = 0; j < 4; j++) t.f[j] = POUR[bp][j < t.nl ? iabs(back - j) : j];
+  for (int32_t j = 0, at = 0; j < 4; j++) {  // where each layer begins
+    t.cut[j] = at;
+    at += 1024 / t.nl + (j ? 0 : 60) + rnd(160) - 80;
+  }
+  t.cut[4] = 9999;
+  if (m == 4 && rnd(3)) {  // a custard under its caramel
+    t.nl = 2;
+    t.f[0] = 10;
+    t.f[1] = 11;
+    t.cut[1] = 230;
   }
   t.thr = 66 + rnd(184);
   t.on = 0;
@@ -241,7 +253,7 @@ static void spawn(int32_t foot, int32_t vy) {
     t.ba[j] = (j * 397 + rnd(120)) & 1023;
     t.bv[j] = 300 + ((j * 5) % NB) * 560 / (NB - 1) + rnd(70);
     t.bd[j] = 130 + rnd(50);
-    t.bt[j] = j * 45 - 30 + rnd(40);
+    t.bt[j] = j > 1 ? j * 32 + rnd(40) : j ? (rnd(4) ? 30 + rnd(30) : -50) : rnd(2) ? -60 : 22;
   }
   const int32_t x = T[1]->X[0] - (T[1]->X[0] - camx) * 3 / 4 + (rnd(201) - 100) * (30 + ((k3 + 256) >> 3)) * 4;
   const int32_t vx = (rnd(201) - 100) * (2 + ((k3 + 256) >> 6));
@@ -258,13 +270,13 @@ static void spawn(int32_t foot, int32_t vy) {
 
 static void springs() {
   // Set: how fast a sideways shove and a squeeze travel, slices 5.5 LEDs apart
-  const int32_t KX = 330 + ((k1 * 230) >> 8), KC = 1150 + ((k1 * 700) >> 8), DX = 40, DC = 130, G = 46;
+  const int32_t KX = 330 + ((k1 * 230) >> 8), KC = 950 + ((k1 * 600) >> 8), DX = 40, DC = 66, G = 46, tall = 256 + ((k1 * 36) >> 8);
   for (int32_t i = 0; i < n; i++) {
     Jelly& t = *T[i];
     int32_t *const X = t.X, *const Y = t.Y, *const A = t.A, *const VX = t.VX, *const VY = t.VY, *const VA = t.VA;
-    const int32_t sx = (KX * t.q) >> 8, sc = (KC * t.q) >> 8, half = t.sl >> 1, e = NS - 1;
+    const int32_t sx = (KX * t.q) >> 8, sc = (KC * t.q) >> 8, half = t.sl >> 1, e = NS - 1, rest = (t.sl * tall) >> 8;
     for (int32_t j = 0; j < NS - 1; j++) {
-      const int32_t c = t.sl - (Y[j + 1] - Y[j]);
+      const int32_t c = rest - (Y[j + 1] - Y[j]);
       int32_t fy = ((c * sc) >> 14) - (((VY[j + 1] - VY[j]) * DC) >> 14);
       if (c > half) fy += (c - half) >> 2;
       const int32_t fx = (((X[j + 1] - X[j]) * sx) >> 14) + (((VX[j + 1] - VX[j]) * DX) >> 14);
@@ -318,9 +330,9 @@ static void tick() {
   knock--;
   const int32_t hard = k3 + 256;  // 0..512
   if (nextT <= 0) {
-    const int32_t fast = 700 + hard * 18 + (rnd(6) ? 0 : hard * 12);
+    const int32_t fast = 900 + hard * 24 + (rnd(6) ? 0 : hard * 12);
     spawn(T[0]->Y[0] - 36 * ONE, fast);
-    nextT = 250 + rnd(130) - (hard >> 2);
+    nextT = 300 + rnd(130) - ((hard * 3) >> 3);
   }
   if (knock <= 0) {
     kt = 24;
@@ -330,7 +342,7 @@ static void tick() {
   kx = ky = 0;
   if (kt) {
     kt--;
-    const int32_t a = 700 + hard * 5;
+    const int32_t a = 400 + hard * 8;
     kx = kt >= 12 ? kdir * a : -kdir * a;
     ky = kt >= 12 ? -(a >> 1) : a >> 1;
   }
@@ -373,9 +385,10 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+static inline int32_t layers(const Jelly& t) { return clip((t.thr - iabs(k4 - 15)) * 4, 0, 256); }
 static int32_t outline(Jelly& t, int32_t o) {
   const Mould& M = MOULDS[t.m];
-  const int32_t *const Y = t.Y, *const X = t.X, *const A = t.A, sl = t.sl;
+  const int32_t *const Y = t.Y, *const X = t.X, *const A = t.A, sl = t.sl, run = layers(t);  // the layers run down out of the foot as they go
   const int32_t r0 = imax(((Y[0] - (sl >> 1) - cam) >> 14) + 1, -8), r1 = imin((Y[NS - 1] + (sl >> 1) - cam) >> 14, H);
   t.r0 = r0;
   t.r1 = r1;
@@ -392,7 +405,7 @@ static int32_t outline(Jelly& t, int32_t o) {
     ST[j] = clip((b - a) * sl / imax(16, (Y[b] - Y[a]) >> 8), 150, 640);
   }
   const int32_t flute = 200 + ((k1 * 56) >> 8), slope = t.rb * 1311 / t.h;  // Q8 of a rise over a run, with the hundred of the percent in it
-  int32_t j = 0, inv = 0, at = -1, lay = -1;
+  int32_t j = 0, inv = 0, at = -1, l = 0;
   for (int32_t r = r0; r <= r1; r++, o++) {
     const int32_t y = r * ONE + cam;
     while (j < NS - 1 && Y[j + 1] <= y) j++;
@@ -410,28 +423,34 @@ static int32_t outline(Jelly& t, int32_t o) {
       st += ((ST[j + 1] - st) * k) >> 8;
     }
     v = v * 4 / NS;  // 0..1023 from the crown to the foot
-    const int32_t i = v >> 6, p0 = M.p[i], dp = M.p[i + 1] - p0;
-    const int32_t R = imax(200, ((t.rb * (p0 * 64 + dp * (v & 63))) >> 6) * (150 + ((st * 106) >> 8)) / 25600);  // Q8
-    CX[o] = 8192 + ((x - camx) >> 6);
-    RR[o] = R;
-    IV[o] = (1 << 24) / R;
+    const int32_t i = v >> 6, p0 = M.p[i], dp = M.p[i + 1] - p0, k = i ? v & 63 : isqrt((uint32_t)(v * 64));  // the crown is round
+    const int32_t R = imax(200, ((t.rb * (p0 * 64 + dp * k)) >> 6) * (150 + ((st * 106) >> 8)) / 25600);  // Q8
+    CX[o] = (int16_t)clip(8192 + ((x - camx) >> 6), -16000, 32000);
+    RR[o] = (int16_t)R;
+    IV[o] = (uint16_t)((1 << 23) / R);
     RV[o] = (int16_t)v;
-    RA[o] = (int16_t)(((a >> 6) + t.turn + ((M.sw * v) >> 10)) & 1023);
-    RS[o] = (int16_t)NYT[clip(((dp * slope * st) >> 18) + 512, 0, 1023)];
+    const int32_t ra = ((a >> 6) + t.turn + ((M.sw * v) >> 10)) & 1023;
+    RA[o] = (int16_t)ra;
+    RM[o] = (int16_t)(((ra + 512) * M.n) & 1023);
+    RN[o] = (int16_t)((ra * M.n) & 1023);
+    RS[o] = NYT[clip(((dp * slope * st) >> 18) + 512, 0, 1023)];
     RD[o] = (int16_t)((M.d * imin(256, v * 2) * flute) >> 16);
-    const int32_t l = imin(t.nl - 1, (v * t.nl) >> 10);
+    const int32_t w = (v * run) >> 8;
     RL[o] = (uint8_t)l;
     RJ[o] = 0;
-    if (lay >= 0 && l != lay) {  // a new layer began between the last row and this one: it comes in over a row from there
-      const int32_t v0 = RV[o - 1], b = ((l << 10) + t.nl - 1) / t.nl, k = clip((b - v0) * 256 / imax(1, v - v0), 1, 256);
-      RJ[o - 1] = (int16_t)k;
-      RJ[o] = (int16_t)(k - 256);
+    if (l < t.nl - 1 && w >= t.cut[l + 1]) {  // a new layer began between the last row and this one: it comes in over a row from there
+      RL[o] = (uint8_t)++l;
+      if (r > r0) {
+        const int32_t w0 = (RV[o - 1] * run) >> 8, q = clip((t.cut[l] - w0) * 256 / imax(1, w - w0), 1, 256);
+        RJ[o - 1] = (int16_t)q;
+        RJ[o] = (int16_t)(q - 256);
+      }
     }
-    lay = l;
   }
   return o;
 }
-static void pieces(const Jelly& t, int32_t b) {
+static void pieces(Jelly& t, int32_t b) {
+  t.any = 0;
   for (int32_t j = 0; j < NB; j++) {
     PS[b + j] = 0;
     const int32_t big = imin(256, (k4 - t.bt[j]) * 6);
@@ -444,68 +463,100 @@ static void pieces(const Jelly& t, int32_t b) {
     const int32_t q = (RR[e] * t.bd[j]) >> 8;
     PX[b + j] = CX[e] + ((q * SINE[a & 1023]) >> 8);
     PY[b + j] = (t.r0 + e - t.o) * 256 + ((((q * z) >> 8) * TILT) >> 8);
-    PZ[b + j] = z;
-    PS[b + j] = (((t.rb * 72) >> 8) * big) >> 8;  // half its width, Q8
+    PZ[b + j] = (int16_t)z;
+    t.any = 1;
+    PS[b + j] = (int16_t)((((t.rb * 72) >> 8) * big) >> 8);  // half its width, Q8
   }
 }
-static inline int32_t layers(const Jelly& t) { return clip((t.thr - iabs(k4 - 15)) * 4, 0, 256); }
 
-// one row of one jelly
-static void body(const Jelly& t, int32_t i, int32_t y) {
-  const Mould& M = MOULDS[t.m];
-  const int32_t r0 = t.r0, base = t.o - r0, mn = M.n, y8 = y * 256, band = layers(t), head = t.head, foot = t.foot;
-  const uint32_t* F[4];
-  for (int32_t j = 0; j < 4; j++) F[j] = RAMP + t.f[j] * 64;
-  // the outline is read a little higher than the row, since the front of the round shows lower than its axis
-  const int32_t o = base + clip(y - 2, r0, t.r1), cx = CX[o], R = RR[o], iv = IV[o], sg = (R * TILT) >> 8;
-  const int32_t xa = imax(0, (cx - R - 1) >> 8), xb = imin(W - 1, (cx + R - 1) >> 8);
-  const bool whole = y8 - sg - head >= 256 && foot - y8 >= 256;
-  int32_t d = xa * 256 + 128 - cx;
-  for (int32_t x = xa; x <= xb; x++, d += 256) {
-    const int32_t ad = iabs(d), u = imin(256, (ad * iv) >> 16), cu = COSU[u], yy = y8 - ((sg * cu) >> 8);
-    int32_t cov = imin(256, R - ad + 128);
-    if (!whole) cov = (cov * clip(imin(foot - yy, yy - head), 0, 256)) >> 8;
-    LS[x] = 256;
-    if (cov <= 0) continue;
-    const int32_t e = base + imax(yy >> 8, r0), a = d < 0 ? -ASIN[u] : ASIN[u], v = RV[e], rd = RD[e];
-    // how much jelly the light came through; what comes in at the upper left gathers at the lower right
-    int32_t na = a + 512, q = cu;
-    if (rd) {
-      const int32_t fs = (((a + RA[e]) * mn) & 1023) - 512, fb = (((RA[e] + 512 - a) * mn) & 1023) - 512;
-      na += (fs * rd) >> 10;
-      q = (cu * (256 - ((((fs * fs) >> 10) * rd) >> 9) - ((((fb * fb) >> 10) * rd) >> 10))) >> 8;  // thinner in a groove, and in the flutes of the far side seen through it
+// from where to where a jelly hides all that is behind it on a row
+static bool hides(const Jelly& t, int32_t y, int32_t& ha, int32_t& hz) {
+  ha = hz = W;
+  if (y < t.r0 + 8 || y > t.r1 + 5 || t.r1 < t.r0) return false;
+  const int32_t o = t.o + imin(y - 2, t.r1) - t.r0, R = RR[o], c = imax(0, (y * 256 + 256 - t.foot) * 64 / ((R * TILT) >> 8) + 1);  // the foot shows lower at the front of the round than at its sides
+  if (c > 62) return false;
+  const int32_t d = ((R * isqrt((uint32_t)(4096 - c * c))) >> 6) - 256;
+  if (d < 256) return false;
+  ha = clip((CX[o] - d + 255) >> 8, 0, W);
+  hz = clip((CX[o] + d) >> 8, ha, W);
+  return true;
+}
+// one row of one jelly, between two columns
+static void body(const Jelly& t, int32_t i, int32_t y, int32_t x0, int32_t x1) {
+  const int32_t r0 = t.r0, mn = MOULDS[t.m].n, y8 = y * 256;
+  // the outline is read a little higher than the row, since the front of the round shows lower than its axis, but for the crown
+  const int32_t o = t.o + clip(y - r0 - imin(2, (y - r0) >> 2), 0, t.r1 - r0), cx = CX[o], R = RR[o], iv = IV[o], sg = (R * imin(TILT, RV[o] >> 2)) >> 8, wide = 256 * iv;
+  const int32_t xa = imax(x0, (cx - R - 1) >> 8), xb = imin(x1, (cx + R - 1) >> 8);
+  const bool whole = y8 - sg - t.head >= 256 && t.foot - y8 >= 256;
+  const int32_t xi = whole ? imin(xb + 1, (cx - R + 255) >> 8) : xb + 1, xj = whole ? imin(xb, (cx + R - 256) >> 8) : xb;  // between these the round covers a LED whole
+  const uint32_t* FL = RAMP;
+  int32_t at = -99, rm = 0, rn = 0, rd = 0, shine = 0, gather = 0, join = 0, e = 0, x = xa, U = (xa * 256 + 128 - cx) * iv + (256 << 15);
+  const auto lit = [&](uint32_t w) __attribute__((always_inline)) {
+    const int32_t cu = w & 63, yy = y8 - ((sg * cu) >> 6), row = yy >> 8;
+    if (row != at) {
+      at = row;
+      e = t.o + imax(row - r0, 0);
+      rm = RM[e];
+      rn = RN[e];
+      rd = RD[e];
+      shine = RS[e];
+      FL = RAMP + t.f[RL[e]] * 64;
+      join = RJ[e];
+      gather = ((RV[e] - 520) * 43) >> 10;
     }
-    q = clip(q - imax(0, (((d < 0 ? -u : u) * 130) >> 8) + (((v - 520) * 170) >> 10)), 0, 255) >> 2;
-    uint32_t c = F[0][q];
-    if (band) {  // the layer it is in, and at a join some of the one above or below
-      const int32_t l = RL[e], j = RJ[e];
-      uint32_t h = F[l][q];
-      if (j) {
-        const int32_t k = (yy & 255) - j;
-        if (j > 0) {
-          if (k > 0) h = mix(h, F[l + 1][q], k);
-        } else if (k < 256) h = mix(F[l - 1][q], h, k);
-      }
-      c = band < 256 ? mix(c, h, band) : h;
+    // how much jelly the light came through: less in a groove and in the flutes of the far side seen through it, and what comes
+    // in at the upper left gathers at the lower right
+    const int32_t a = (w >> 6) & 1023, am = a * mn, p = (am + rm) & 1023, g = ((int32_t)w >> 16) + gather;
+    int32_t q = (cu * (256 - (((SQ[p] * 2 + SQ[(rn - am) & 1023]) * rd) >> 10))) >> 8;
+    if (g > 0) q = imax(0, q - g);
+    uint32_t c = FL[q];
+    if (join) {  // at a join some of the layer above or below
+      const int32_t k = (yy & 255) - join, l = RL[e];
+      if (join > 0) {
+        if (k > 0) c = mix(c, RAMP[t.f[l + 1] * 64 + q], k);
+      } else if (k < 256) c = mix(RAMP[t.f[l - 1] * 64 + q], c, k);
     }
-    if (v > SHADE) c = mix(c, 0, v - SHADE);
-    const int32_t sp = imin(256, ((SPA[na & 1023] * RS[e]) >> 8) + SPC[na & 1023]);
+    const int32_t z = SPEC[a + (((p - 512) * rd) >> 10)];
+    int32_t sp = 0;
+    if (z) {
+      sp = imin(256, (((z >> 8) * shine) >> 7) + (z & 255));
+      c = mix(c, 0xffffff, sp);
+    }
     LS[x] = (int16_t)sp;
-    if (sp) c = mix(c, 0xffffff, sp);
-    ROW[x] = cov < 256 ? mix(ROW[x], c, cov) : c;
-  }
+    return c;
+  };
+  const auto rim = [&](int32_t end) __attribute__((always_inline)) {  // some of a LED
+    for (; x <= end; x++, U += wide) {
+      const uint32_t w = UT[clip(U >> 15, 0, 512)];
+      int32_t cov = imin(256, R - iabs(x * 256 + 128 - cx) + 128);
+      if (!whole) {
+        const int32_t yy = y8 - ((sg * (int32_t)(w & 63)) >> 6);
+        cov = (cov * clip(imin(t.foot - yy, yy - t.head), 0, 256)) >> 8;
+      }
+      if (cov <= 0) LS[x] = 256;
+      else {
+        const uint32_t c = lit(w);
+        ROW[x] = mix(ROW[x], c, cov);
+      }
+    }
+  };
+  rim(xi - 1);
+  for (; x <= xj; x++, U += wide) ROW[x] = lit(UT[U >> 15]);
+  rim(xb);
+  if (!t.any) return;
   for (int32_t j = i * NB; j < i * NB + NB; j++) {  // the fruit set in it
     if (!PS[j]) continue;
     const int32_t h = PS[j], fy = (y8 - PY[j]) * 2048 / h + 1920;  // 256 to a sixteenth of it
     if (fy <= -256 || fy >= 4096) continue;
-    const int32_t z = PZ[j], hw = (h * (150 + ((iabs(z) * 106) >> 8))) >> 8, fa = imax(xa + 1, (PX[j] - hw - 256) >> 8), fb = imin(xb - 1, (PX[j] + hw + 256) >> 8);
+    const int32_t z = PZ[j], hw = (h * (150 + ((iabs(z) * 106) >> 8))) >> 8, fa = imax(xa, (PX[j] - hw - 256) >> 8), fb = imin(xb, (PX[j] + hw + 256) >> 8);
     const int32_t step = 2048 * 256 / hw, iy = fy >> 8, wy = fy & 255, deep = 232 - ((256 - z) >> 2);
     const uint32_t* const B = FRUIT + t.bk[j - i * NB] * 256;
     int32_t fx = (fa * 256 + 128 - PX[j]) * 2048 / hw + 1920;
+    uint32_t L[16];  // the row of it seen here
+    for (int32_t k = 0; k < 16; k++) L[k] = mixa(iy < 0 ? 0 : B[iy * 16 + k], iy > 14 ? 0 : B[iy * 16 + 16 + k], wy);
     for (int32_t x = fa; x <= fb; x++, fx += step) {
       if (LS[x] > 255 || fx < 0 || fx >= 3840) continue;
-      const int32_t at = iy * 16 + (fx >> 8), wx = fx & 255;
-      const uint32_t c0 = iy < 0 ? 0 : mixa(B[at], B[at + 1], wx), c1 = iy > 14 ? 0 : mixa(B[at + 16], B[at + 17], wx), c = mixa(c0, c1, wy);
+      const uint32_t c = mixa(L[fx >> 8], L[(fx >> 8) + 1], fx & 255);
       const int32_t k = ((((int32_t)(c >> 24) * deep) >> 8) * (256 - LS[x])) >> 8;  // jelly in front of it tints it, and the wet light lies over it
       if (k) ROW[x] = mix(ROW[x], c & 0xffffff, k);
     }
@@ -514,7 +565,7 @@ static void body(const Jelly& t, int32_t i, int32_t y) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t clear = (imin(256, iabs(k4 - 15)) * 170) >> 8;
+  const int32_t clear = clip(k4 - 15, 0, 240);
   if (clear != clearK) {
     clearK = clear;
     flavours(clear);
@@ -525,56 +576,49 @@ void draw() {
     pieces(*T[i], i * NB);
   }
   // the light the jellies throw on the wall, spread up and down
-  for (int32_t y = 0; y < H; y++) HR[y] = HG[y] = HB[y] = 0;
+  for (int32_t y = 0; y < H; y++) LIT[y] = 0;
   for (int32_t i = n - 1; i >= 0; i--) {
     const Jelly& t = *T[i];
-    const bool b = layers(t) > 128;
-    for (int32_t r = imax(0, t.r0); r <= imin(H - 1, t.r1); r++) {
-      const uint32_t c = GLOW[b ? t.f[RL[t.o + r - t.r0]] : t.f[0]];
-      HR[r] = (int32_t)((c >> 10) & 0x3fc0);
-      HG[r] = (int32_t)((c >> 2) & 0x3fc0);
-      HB[r] = (int32_t)((c & 255) << 6);
-    }
+    for (int32_t r = imax(0, t.r0); r <= imin(H - 1, t.r1); r++) LIT[r] = GLOW[t.f[RL[t.o + r - t.r0]]];
   }
   int32_t hr = 0, hg = 0, hb = 0;
   for (int32_t y = 0; y < H; y++) {
-    HR[y] = hr += (HR[y] - hr) >> 3;
-    HG[y] = hg += (HG[y] - hg) >> 3;
-    HB[y] = hb += (HB[y] - hb) >> 3;
+    const uint32_t c = LIT[y];
+    hr += ((int32_t)((c >> 10) & 0x3fc0) - hr) >> 3;
+    hg += ((int32_t)((c >> 2) & 0x3fc0) - hg) >> 3;
+    hb += ((int32_t)((c & 255) << 6) - hb) >> 3;
+    HR[y] = (int16_t)hr;
+    HG[y] = (int16_t)hg;
+    HB[y] = (int16_t)hb;
   }
   hr = hg = hb = 0;
   for (int32_t y = H - 1; y >= 0; y--) {
-    HR[y] = hr += (HR[y] - hr) >> 3;
-    HG[y] = hg += (HG[y] - hg) >> 3;
-    HB[y] = hb += (HB[y] - hb) >> 3;
+    hr += (HR[y] - hr) >> 3;
+    hg += (HG[y] - hg) >> 3;
+    hb += (HB[y] - hb) >> 3;
+    LIT[y] = (uint32_t)(((hr >> 6) << 16) | ((hg >> 6) << 8) | (hb >> 6));
   }
   for (int32_t y = 0; y < FRAME_H; y++) {
-    // the wall, where no jelly hides it
-    int32_t ha = W, hz = W;
-    for (int32_t i = 0; i < n; i++) {
-      const Jelly& t = *T[i];
-      if (y >= t.r0 + 8 && y <= t.r1 - 1) {
-        const int32_t e = t.o + y - 2 - t.r0;
-        ha = clip((CX[e] - RR[e] + 512) >> 8, 0, W);
-        hz = clip((CX[e] + RR[e] - 512) >> 8, ha, W);
-        break;
-      }
-    }
-    const int32_t wr = HR[y], wg = HG[y], wb = HB[y];
-    for (int32_t x = 0; x < W; x++) {
-      if (x == ha) {
-        x = hz;
-        if (x >= W) break;
-      }
-      const int32_t k = WALL[x];
-      ROW[x] = (uint32_t)(((14 + ((wr * k) >> 14)) << 16) | ((6 + ((wg * k) >> 14)) << 8) | (28 + ((wb * k) >> 14)));
+    // the wall and the jellies, but for what the nearest one hides
+    int32_t f = 0, ha = W, hz = W;
+    while (f < n && !hides(*T[f], y, ha, hz)) f++;
+    const int32_t hw = imin(W / 2, imax(ha, W - hz));
+    const uint32_t rb = LIT[y] & 0xff00ff, lg = LIT[y] & 0xff00;
+    for (int32_t x = 0; x < hw; x += 2) {
+      const uint32_t k = WALL[x];
+      ROW[x] = ROW[x + 1] = ROW[W - 1 - x] = ROW[W - 2 - x] = 0x0e061c + (((rb * k) >> 8) & 0xff00ff) + (((lg * k) >> 8) & 0xff00);
     }
     for (int32_t i = n - 1; i >= 0; i--) {
       const Jelly& t = *T[i];
-      if (t.r1 >= t.r0 && y >= t.r0 && y <= t.r1 + 5) body(t, i, y);
+      if (t.r1 < t.r0 || y < t.r0 || y > t.r1 + 5) continue;
+      if (i > f) {
+        if (ha > 0) body(t, i, y, 0, ha - 1);
+        if (hz < W) body(t, i, y, hz, W - 1);
+      } else body(t, i, y, 0, W - 1);
     }
+    const uint32_t* p = ROW;
     for (int32_t x = 0; x < FRAME_W; x++) {
-      const uint32_t c = ROW[x];
+      const uint32_t c = *p++;
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
   }
