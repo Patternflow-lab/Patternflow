@@ -463,7 +463,7 @@ static void shadow(const Ball& b) {
 
 static void orb(const Ball& b, int32_t X, int32_t Y) {
   const int32_t r = (b.r * b.k) >> 8;
-  const uint32_t c = SKINS[b.c];
+  const uint32_t c = SKINS[b.c], band = b.c == 5 ? 0xe8183cu : 0xfff8e8u;  // the cream one has a red stripe
   if (r < 100) return;
   Y += (r * b.sq) >> 9;
   const int32_t rx = r + ((r * b.sq) >> 9), ry = r - ((r * b.sq) >> 9), ix = 1048576 / rx, iy = 1048576 / ry;
@@ -480,7 +480,7 @@ static void orb(const Ball& b, int32_t X, int32_t Y) {
       const int32_t z = d < 65536 ? OUT[d >> 8] : 0;
       const int32_t l = clip(98 + ((-u * 67 - v * 119 + z * 122) >> 8), 44, 290), sp = (-u * 82 - v * 141 + z * 197) >> 8;
       const int32_t st = iabs((u * nx + v * ny + z * nz) >> 8);
-      uint32_t q = st < 50 ? 0xfff8e8u : st < 66 ? mix(0xfff8e8u, c, (uint32_t)((st - 50) * 16)) : c;
+      uint32_t q = st < 50 ? band : st < 66 ? mix(band, c, (uint32_t)((st - 50) * 16)) : c;
       const int32_t s = sp > 238 ? (sp - 238) * 11 : 0;
       q = ((uint32_t)imin(((int32_t)(q >> 16) * l >> 8) + s, 255) << 16) | ((uint32_t)imin(((int32_t)((q >> 8) & 255u) * l >> 8) + s, 255) << 8) | (uint32_t)imin(((int32_t)(q & 255u) * l >> 8) + s, 255);
       *p = cover >= 256 ? q : mix(*p, q, (uint32_t)cover);

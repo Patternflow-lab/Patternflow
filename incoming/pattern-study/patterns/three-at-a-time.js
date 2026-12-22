@@ -418,7 +418,7 @@ function shadow(s, b) {
   }
 }
 function orb(s, b, X, Y) {
-  const { buf, sx, cx } = s, r = (b.r * b.k) >> 8, c = SKINS[b.c];
+  const { buf, sx, cx } = s, r = (b.r * b.k) >> 8, c = SKINS[b.c], band = b.c === 5 ? 0xe8183c : 0xfff8e8; // the cream one has a red stripe
   if (r < 100) return;
   Y += (r * b.sq) >> 9;
   const rx = r + ((r * b.sq) >> 9), ry = r - ((r * b.sq) >> 9);
@@ -435,7 +435,7 @@ function orb(s, b, X, Y) {
       const z = d < 65536 ? OUT[d >> 8] : 0;
       const l = clip(98 + ((-u * 67 - v * 119 + z * 122) >> 8), 44, 290), sp = (-u * 82 - v * 141 + z * 197) >> 8;
       const st = iabs((u * nx + v * ny + z * nz) >> 8);
-      let q = st < 50 ? 0xfff8e8 : st < 66 ? mix(0xfff8e8, c, (st - 50) * 16) : c;
+      let q = st < 50 ? band : st < 66 ? mix(band, c, (st - 50) * 16) : c;
       const g = sp > 238 ? (sp - 238) * 11 : 0;
       q = (Math.min((((q >> 16) & 255) * l >> 8) + g, 255) << 16) | (Math.min((((q >> 8) & 255) * l >> 8) + g, 255) << 8) | Math.min(((q & 255) * l >> 8) + g, 255);
       buf[p] = cover >= 256 ? q : mix(buf[p], q, cover);
