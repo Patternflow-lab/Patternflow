@@ -10,7 +10,13 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer.
+// Cost. Everything is integer. setup() takes 182 KB in one piece from the heap: the frame, the water and what each
+// LED of water is, 400 berries and 160 floats, and the tables. PFMem takes PSRAM first. A berry is a stamp, a list of
+// the LEDs it covers whole, in part and with its shadow, made once for each size and each eighth of a LED it can
+// stand at, so drawing it touches no LED that stays as it was. The water does every other row a frame. What touches
+// what is worked out every other sixtieth of a second, over everything afloat sorted by cells of 4 LEDs, so each
+// berry looks at about five others. The first frame runs 40 steps to settle the rafts and takes about eight times the
+// usual one, and a turn of Booms runs 8. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
