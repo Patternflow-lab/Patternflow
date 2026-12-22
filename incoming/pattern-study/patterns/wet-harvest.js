@@ -60,9 +60,17 @@ for (let y = 0; y < 64; y++)
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const p = y * W + x;
-    VINE[p] = clip(((noise(x * 72, y * 72, 99, 99, 5) * 2 + noise(x * 176, y * 176, 99, 99, 6)) >> 1) - 124, 0, 150);
+    VINE[p] = clip((noise(x * 72, y * 72, 99, 99, 5) - 90) >> 1, 0, 40);
     BED[p] = (noise(x * 24, y * 24, 99, 99, 7) + noise(x * 56, y * 56, 99, 99, 8)) >> 3;
   }
+// and the berries still on the vines, dim under the water, one to a patch of 5 LEDs or so
+for (let i = 0; i < 13 * 26; i++) {
+  const h = hash(i, 41), x = (i % 13) * 20 + (h & 15) + 2, y = tdiv(i, 13) * 20 + (h >> 4) + 2; // quarters of a LED
+  for (let p = 0; p < 25; p++) {
+    const u = (x >> 2) - 2 + (p % 5), v = (y >> 2) - 2 + tdiv(p, 5), dx = u * 4 + 2 - x, dy = v * 4 + 2 - y;
+    if (u >= 0 && u < W && v >= 0 && v < H) VINE[v * W + u] = Math.max(VINE[v * W + u], clip(230 - (dx * dx + dy * dy) * 5, 0, 110 + (hash(i, 42) >> 3)));
+  }
+}
 
 function mix(a, b, k) {
   const z = 256 - k;
@@ -78,7 +86,7 @@ const ramp = (stops, out, at, n) => {
 // the water from its troughs to the sky in it, then with more and more of the vines' red in it, 19 times over
 const WATER = new Uint32Array(19 * 256);
 ramp([0x030c22, 0x05183c, 0x07305c, 0x0e5482, 0x3c90b4, 0x9cd4e4], WATER, 0, 256);
-for (let i = 256; i < 19 * 256; i++) WATER[i] = mix(WATER[i & 255], 0x641428, (i >> 8) * 8 + 4);
+for (let i = 256; i < 19 * 256; i++) WATER[i] = mix(WATER[i & 255], 0x8c1428, (i >> 8) * 8 + 4);
 // Six skins, from the underside of a berry to the light on it, and a float. Each runs on 8 steps past both ends, for
 // the swell to lighten and darken it.
 const SKIN = 80, PAL = new Uint32Array(7 * SKIN);
@@ -393,7 +401,7 @@ function step(s, b) {
   }
   census(s, b);
   // as many floats round the loop as what it holds needs, and the rest hauled out of it
-  const room = 202 - ((s.k1 * (s.k1 > 0 ? 70 : b.ph === PUMP ? 84 : 290)) >> 8); // 16ths of a square LED to a berry
+  const room = 202 - ((s.k1 * (s.k1 > 0 ? 70 : b.ph === PUMP ? 84 : 150)) >> 8); // 16ths of a square LED to a berry
   const want = clip(tdiv(isqrt((((b.cnt + 2) * room) >> 4) * 51472) << 6, LINK), 7, b.M);
   if ((s.t & 7) === 0) b.m += b.m > want ? -1 : b.m < want ? 1 : 0;
   if (b.ph === HAUL) {

@@ -177,9 +177,19 @@ void setup() {
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       Cell& c = CE[y * W + x];
-      c.vine = (uint8_t)clip(((noise(x * 72, y * 72, 99, 99, 5) * 2 + noise(x * 176, y * 176, 99, 99, 6)) >> 1) - 124, 0, 150);
+      c.vine = (uint8_t)clip((noise(x * 72, y * 72, 99, 99, 5) - 90) >> 1, 0, 40);
       c.bed = (uint8_t)((noise(x * 24, y * 24, 99, 99, 7) + noise(x * 56, y * 56, 99, 99, 8)) >> 3);
     }
+  // and the berries still on the vines, dim under the water, one to a patch of 5 LEDs or so
+  for (int32_t i = 0; i < 13 * 26; i++) {
+    const int32_t h = hash(i, 41), x = (i % 13) * 20 + (h & 15) + 2, y = i / 13 * 20 + (h >> 4) + 2;  // quarters of a LED
+    for (int32_t p = 0; p < 25; p++) {
+      const int32_t u = (x >> 2) - 2 + p % 5, v = (y >> 2) - 2 + p / 5, dx = u * 4 + 2 - x, dy = v * 4 + 2 - y;
+      if (u < 0 || u >= W || v < 0 || v >= H) continue;
+      uint8_t& f = CE[v * W + u].vine;
+      f = (uint8_t)imax(f, clip(230 - (dx * dx + dy * dy) * 5, 0, 110 + (hash(i, 42) >> 3)));
+    }
+  }
   static const uint32_t WS[6] = {0x030c22, 0x05183c, 0x07305c, 0x0e5482, 0x3c90b4, 0x9cd4e4};
   static const uint32_t BS[7][5] = {
       {0x300006, 0x880416, 0xc40a22, 0xe41c2a, 0xff8c78}, {0x380206, 0xa00c14, 0xe01c1c, 0xf83420, 0xffa884},
@@ -187,7 +197,7 @@ void setup() {
       {0x480804, 0xb42c14, 0xec4420, 0xff6428, 0xffc890}, {0x581818, 0xc06050, 0xf08c74, 0xffb098, 0xffe8d8},
       {0x5c2c00, 0xf09a00, 0xffd020, 0xfff4a0}};
   ramp(WS, 6, WATER, 256);
-  for (int32_t i = 256; i < 19 * 256; i++) WATER[i] = mix(WATER[i & 255], 0x641428u, (uint32_t)((i >> 8) * 8 + 4));
+  for (int32_t i = 256; i < 19 * 256; i++) WATER[i] = mix(WATER[i & 255], 0x8c1428u, (uint32_t)((i >> 8) * 8 + 4));
   for (int32_t c = 0; c < 7; c++) {
     uint32_t* p = PAL + c * SKIN;
     ramp(BS[c], c < 6 ? 5 : 4, p + 8, 64);
@@ -488,7 +498,7 @@ static void step(Boom& b) {
   }
   census(b);
   // as many floats round the loop as what it holds needs, and the rest hauled out of it
-  const int32_t room = 202 - ((k1 * (k1 > 0 ? 70 : b.ph == PUMP ? 84 : 290)) >> 8);  // 16ths of a square LED to a berry
+  const int32_t room = 202 - ((k1 * (k1 > 0 ? 70 : b.ph == PUMP ? 84 : 150)) >> 8);  // 16ths of a square LED to a berry
   const int32_t need = clip((isqrt((uint32_t)(((b.cnt + 2) * room) >> 4) * 51472u) << 6) / LINK, 7, b.M);
   if ((t & 7) == 0) b.m += b.m > need ? -1 : b.m < need ? 1 : 0;
   if (b.ph == HAUL) {
