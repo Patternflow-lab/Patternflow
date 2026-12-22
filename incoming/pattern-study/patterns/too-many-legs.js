@@ -197,7 +197,7 @@ function lie(s, y, j) {
     s.h[j + x] = noise(tdiv(u, 21) + seed, tdiv(v, 27)) * 9 + noise(tdiv(u, 10) + seed, tdiv(v, 15) + 4000) * 2 + ((noise(tdiv(u, 3), tdiv(v, 5) + seed) * 5) >> 3);
     // folds hang down and wander: broad round ribs with a soft hollow between, some deep and some shallow
     const z = x * 74 + (noise(tdiv(u, 26) + 9000, tdiv(v, 38) + seed) - 128) * 4 + noise(tdiv(u, 12), tdiv(v, 56) + seed);
-    const c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((((c * c) >> 14) * c) >> 14); // 0 at the bottom of the hollow
+    const c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((c * c) >> 14); // 0 at the bottom of the hollow
     s.g[j + x] = (e * (26 + (noise(tdiv(u, 19) + 700, tdiv(v, 60) + seed) >> 2))) >> 10;
   }
 }
@@ -418,7 +418,7 @@ function place(s, i) {
       top = Math.min(top, l[j + 1]);
       right = Math.max(right, l[j]);
     }
-  const foot = S.l[3] + S.len, deep = foot - top;
+  const foot = Math.max(S.l[3], S.l[7]) + S.len + 2, deep = foot - top + 2;
   b.k = k;
   b.s = Math.min(tdiv(P[2] * 256, right - 2), tdiv(P[3] * 256, deep));
   b.f = rnd(s, 2);

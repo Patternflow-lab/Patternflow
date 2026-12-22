@@ -278,7 +278,7 @@ static void lie(int32_t y, int32_t j) {
     RH3[j][x] = noise(u / 21 + seed, v / 27) * 9 + noise(u / 10 + seed, v / 15 + 4000) * 2 + ((noise(u / 3, v / 5 + seed) * 5) >> 3);
     // folds hang down and wander: broad round ribs with a soft hollow between, some deep and some shallow
     const int32_t z = x * 74 + (noise(u / 26 + 9000, v / 38 + seed) - 128) * 4 + noise(u / 12, v / 56 + seed);
-    const int32_t c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((((c * c) >> 14) * c) >> 14);  // 0 at the bottom of the hollow
+    const int32_t c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((c * c) >> 14);  // 0 at the bottom of the hollow
     RG3[j][x] = (e * (26 + (noise(u / 19 + 700, v / 60 + seed) >> 2))) >> 10;
   }
 }
@@ -528,7 +528,7 @@ static void place(int32_t i) {
       right = imax(right, a[j * 2]);
     }
   }
-  const int32_t foot = S.l[3] + S.len, deep = foot - top;
+  const int32_t foot = imax(S.l[3], S.l[7]) + S.len + 2, deep = foot - top + 2;
   b.k = k;
   b.s = imin(P[2] * 256 / (right - 2), P[3] * 256 / deep);
   b.f = rnd(2);
