@@ -9,7 +9,7 @@
 // Round:   654
 // ===============================
 // @matrix 64x128
-// @knobs Flame=-1..1, Beasts=0..4, Folds=-1..1, Ochre=-1..1
+// @knobs Flame=-1..1, Beasts=0..4, Folds=-1..1, Soot=-1..1
 //
 // Knob 1: Flame. What the wall is lit by. At -1 a wick in the palm of a hand, held so close that it rakes
 // the rock and finds one beast at a time; in the middle a torch; at 1 a hearth, which lights the whole wall
@@ -17,8 +17,9 @@
 // Knob 2: Beasts. How many are on the wall: one at 0, three in the middle, ten at 4.
 // Knob 3: Folds. The rock they are painted on. At -1 it is worn flat; at 1 it hangs in folds, and the
 // beasts are broken over them.
-// Knob 4: Ochre. How much red earth the painters had. At -1 none, and the beasts are bare charcoal lines;
-// at 1 they are filled in, and hands are blown on the wall between them.
+// Knob 4: Soot. How much charcoal the painters had. At -1 none, and the beasts are red and yellow earth down
+// to their lines and their legs; in the middle charcoal draws them and earth fills them in; at 1 they are
+// blacked in whole, and black is blown round hands all over the wall.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
@@ -26,6 +27,7 @@ const MB = 10; // most beasts
 const MS = 18; // places on the wall: the beasts, then the hands
 const COUNT = [1, 2, 3, 6, 10]; // beasts, by Knob 2
 const FULL = 512; // a beast all drawn
+const NS = 14; // most sparks
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -146,15 +148,16 @@ const ramp = (stops, out, at) => {
 };
 // two kinds of rock, stained with iron and glazed with lime, and six between them
 const IRON = [[0, 0, 0], [44, 16, 12], [104, 44, 26], [168, 82, 44], [214, 128, 72], [240, 172, 108], [255, 208, 146]];
-const LIME = [[0, 0, 0], [38, 22, 18], [94, 62, 44], [160, 112, 74], [214, 164, 112], [246, 208, 154], [255, 238, 200]];
+const LIME = [[0, 0, 0], [40, 22, 17], [96, 60, 40], [160, 108, 68], [210, 156, 102], [240, 196, 138], [254, 224, 172]];
 const ROCK = new Int32Array(8 * 256);
 for (let k = 0; k < 8; k++) ramp(IRON.map((c, i) => c.map((v, h) => v + tdiv((LIME[i][h] - v) * k, 7))), ROCK, k * 256);
-// what they are painted with: red earth, yellow earth, brown, and the charcoal of the lines
-const EARTH = new Int32Array(4 * 256);
+// what they are painted with: red earth, yellow earth, brown, charcoal, and the dark red some are drawn in
+const EARTH = new Int32Array(5 * 256);
 ramp([[0, 0, 0], [46, 10, 6], [112, 26, 14], [178, 46, 24], [220, 72, 38], [244, 100, 56], [255, 130, 80]], EARTH, 0);
 ramp([[0, 0, 0], [44, 18, 6], [110, 52, 12], [178, 94, 18], [226, 136, 28], [250, 172, 46], [255, 200, 78]], EARTH, 256);
 ramp([[0, 0, 0], [30, 12, 8], [72, 30, 20], [116, 54, 34], [154, 80, 52], [182, 104, 72], [206, 132, 96]], EARTH, 512);
 ramp([[0, 0, 0], [4, 2, 2], [10, 5, 4], [16, 8, 7], [22, 12, 10], [28, 16, 14], [36, 22, 20]], EARTH, 768);
+ramp([[0, 0, 0], [28, 4, 4], [66, 10, 8], [104, 18, 12], [134, 26, 16], [156, 34, 20], [174, 44, 26]], EARTH, 1024);
 
 const EMPTY = 0, WHOLE = 1, DRAWING = 2, FADING = 3;
 
@@ -166,7 +169,7 @@ const newState = () => {
     B: [],
     own: new Uint8Array(N), wash: new Uint8Array(N), ink: new Uint8Array(N), leg: new Uint8Array(N), rim: new Uint8Array(N), when: new Uint8Array(N),
     nx: new Int8Array(N), ny: new Int8Array(N), ax: new Int8Array(N), ay: new Int8Array(N), fx: new Int8Array(N), fy: new Int8Array(N),
-    grain: new Uint8Array(N), stain: new Uint8Array(N), near: new Int32Array(1300), slope: new Int32Array(1300),
+    grain: new Uint8Array(N), stain: new Uint8Array(N), spark: new Int32Array(NS * 5), glow: new Uint8Array(N), near: new Int32Array(1300), slope: new Int32Array(1300), paint: new Int32Array(8 * 256), sooty: -999,
   };
   for (let i = 0; i < MS; i++) s.B.push({ st: EMPTY, k: 0, x: 0, y: 0, s: 0, f: 0, earth: 0, line: 0, prog: 0, seen: 256, ph: 0, cx: 0, cy: 0, a: 0 });
   return s;
@@ -189,11 +192,11 @@ function rock(s, seed) {
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const u = x * 256, v = y * 256, p = y * W + x;
-      h[p] = noise(tdiv(u, 21) + seed, tdiv(v, 27)) * 9 + noise(tdiv(u, 9) + seed, tdiv(v, 12) + 4000) * 3 + noise(tdiv(u, 4), tdiv(v, 5) + seed);
-      // folds hang down and wander
-      const w = noise(tdiv(u, 23) + 9000, tdiv(v, 34) + seed), z = x * 58 + (w - 128) * 6 + (noise(tdiv(u, 11), tdiv(v, 50) + seed) * 2);
-      const c = iabs(sn(z >> 1)); // a round fold and a sharp hollow
-      g[p] = ((c * (120 + (noise(tdiv(u, 15) + 700, tdiv(v, 40) + seed) >> 1))) >> 10);
+      h[p] = noise(tdiv(u, 21) + seed, tdiv(v, 27)) * 9 + noise(tdiv(u, 10) + seed, tdiv(v, 15) + 4000) * 2 + ((noise(tdiv(u, 3), tdiv(v, 5) + seed) * 5) >> 3);
+      // folds hang down and wander: broad round ribs with a soft hollow between, some deep and some shallow
+      const z = x * 74 + (noise(tdiv(u, 26) + 9000, tdiv(v, 38) + seed) - 128) * 4 + noise(tdiv(u, 12), tdiv(v, 56) + seed);
+      const c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((((c * c) >> 14) * c) >> 14); // 0 at the bottom of the hollow
+      g[p] = (e * (26 + (noise(tdiv(u, 19) + 700, tdiv(v, 60) + seed) >> 2))) >> 10;
       const n1 = noise(tdiv(u, 2) + 300, tdiv(v * 10, 17)), n2 = hash(x + 40, y + 90);
       s.grain[p] = clip(212 + ((n1 * 46) >> 8) + ((n2 * 16) >> 8), 0, 255);
       s.stain[p] = clip((noise(tdiv(u, 17) + seed, tdiv(v, 24) + 2000) * 11 + (n1 >> 1) - 640) >> 8, 0, 7);
@@ -415,8 +418,7 @@ function place(s, i) {
   b.cx = P[0] * 256;
   b.cy = b.y + 36 * b.s;
   b.earth = [0, 1, 0, 2, 1][rnd(s, 5)];
-  b.line = rnd(s, 5) ? 768 : 0;
-  if (!b.line && b.earth === 0) b.earth = 1;
+  b.line = rnd(s, 5) ? 3 : 4;
   b.ph = rnd(s, 65536);
   b.seen = 256;
 }
@@ -436,7 +438,7 @@ function lay(s, i) {
   }
   b.a = rnd(s, 280) - 140;
   b.f = rnd(s, 2);
-  b.earth = rnd(s, 4) ? 0 : 2;
+  b.earth = rnd(s, 4) ? 5 : 6;
   b.seen = 256;
 }
 
@@ -467,6 +469,24 @@ function start(s) {
   for (const b of s.B) b.st = EMPTY;
 }
 
+// how many hands there is soot for, or for want of it earth
+const hands = (s) => 1 + (s.k4 > 0 ? (s.k4 * 7) >> 8 : (-s.k4 * 2) >> 8);
+
+// The paints for how much soot there is: three earths to fill beasts in, two to draw them, and two to blow
+// round hands
+function grind(s) {
+  const more = s.k4 > 0 ? s.k4 : 0, less = s.k4 < 0 ? -s.k4 : 0, P = s.paint;
+  for (let l = 0; l < 256; l++) {
+    const soot = EARTH[768 + l], dark = EARTH[1024 + l];
+    for (let k = 0; k < 3; k++) P[k * 256 + l] = mix(EARTH[k * 256 + l], soot, (more * 236) >> 8);
+    P[768 + l] = mix(soot, dark, less);
+    P[1024 + l] = mix(dark, soot, more);
+    P[1280 + l] = mix(EARTH[l], soot, more);
+    P[1536 + l] = mix(EARTH[512 + l], soot, more);
+  }
+  s.sooty = s.k4;
+}
+
 // ---- the flame ----
 
 // It goes to a beast and stays with it a while
@@ -476,6 +496,17 @@ function go(s, i) {
   s.gx = clip(b.cx + rnd(s, 7000) - 3500, 1600, 14700) << 8;
   s.gy = clip(b.cy + rnd(s, 5000) - 1700, 1800, 31000) << 8;
   s.dwell = 100 + rnd(s, 190);
+}
+
+// a spark: where it is and how it goes, LEDs Q8, and how long it has yet
+function strike(s, i) {
+  const S = s.spark, j = i * 5;
+  if (S[j + 4] > 0) return;
+  S[j] = (s.x >> 8) + rnd(s, 2400) - 1200;
+  S[j + 1] = (s.y >> 8) + rnd(s, 1600) - 800;
+  S[j + 2] = rnd(s, 60) - 30;
+  S[j + 3] = -50 - rnd(s, 70);
+  S[j + 4] = 50 + rnd(s, 90);
 }
 
 function tick(s) {
@@ -496,8 +527,20 @@ function tick(s) {
     s.nextDip = 2600 + rnd(s, 2600);
     s.dip = 90;
   }
-  if (s.dip > 0 && --s.dip === 0) s.flare = 256;
-  else if (s.flare > 0) s.flare -= 4;
+  if (s.dip > 0 && --s.dip === 0) {
+    s.flare = 256;
+    for (let i = 0; i < NS; i++) strike(s, i);
+  } else if (s.flare > 0) s.flare -= 4;
+  if (!rnd(s, 50)) strike(s, rnd(s, NS));
+  // sparks go up from it, dearly as long as they are hot
+  const S = s.spark;
+  for (let i = 0; i < NS * 5; i += 5) {
+    if (S[i + 4] <= 0) continue;
+    S[i + 4]--;
+    S[i + 2] += ((noise(s.t * 9 + i * 300, i * 700) - 128) >> 4) - (S[i + 2] >> 5);
+    S[i] += S[i + 2];
+    S[i + 1] += S[i + 3];
+  }
   // the beasts run as fast as the light on them moves
   const v = hyp(s.vx >> 4, s.vy >> 4);
   for (let i = 0; i < MS; i++) {
@@ -505,7 +548,7 @@ function tick(s) {
     if (b.st === EMPTY) continue;
     if (i >= MB) {
       // hands: as many as there is earth for
-      const on = (i - MB) * 32 < s.k4 + 18;
+      const on = i - MB < hands(s);
       b.prog = clip(b.prog + (on ? 5 : -8), 0, FULL);
       continue;
     }
@@ -530,9 +573,10 @@ function tick(s) {
     }
   }
   if (--s.nextNew <= 0) {
-    s.nextNew = 1100 + rnd(s, 1200);
-    const i = rnd(s, s.n);
-    if (s.B[i].st === WHOLE && (i !== s.at || s.n < 2)) s.B[i].st = FADING;
+    s.nextNew = 900 + rnd(s, 900);
+    let i = rnd(s, s.n);
+    if (i === s.at) i = (i + 1) % s.n; // not the one in the light
+    if (s.todo >= MS && s.B[i].st === WHOLE) s.B[i].st = FADING;
   }
 }
 
@@ -553,7 +597,7 @@ export function update(dt, input, params) {
     s.want = want;
     start(s);
     while (s.todo < MS) next(s);
-    for (let i = MB; i < MS; i++) s.B[i].prog = (i - MB) * 32 < s.k4 + 18 ? FULL : 0;
+    for (let i = MB; i < MS; i++) s.B[i].prog = i - MB < hands(s) ? FULL : 0;
     go(s, s.n >> 1);
     s.x = s.gx;
     s.y = s.gy;
@@ -569,6 +613,7 @@ export function update(dt, input, params) {
   }
   if (s.bent !== s.k3) bend(s);
   if (s.lit !== s.k1) light(s);
+  if (s.sooty !== s.k4) grind(s);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
@@ -579,11 +624,11 @@ export function update(dt, input, params) {
 // How bright the wall is by the square of how far it is from the flame, in 16ths of a LED squared: what falls
 // on it whichever way it faces, and what falls on it for facing the flame
 function light(s) {
-  const k = s.k1, r = k < 0 ? 38 + ((k * 22) >> 8) : 38 + ((k * 70) >> 8), h = k < 0 ? 15 + ((k * 7) >> 8) : 15 + ((k * 17) >> 8), r2 = r * r;
+  const k = s.k1, r = k < 0 ? 47 + ((k * 30) >> 8) : 47 + ((k * 74) >> 8), h = k < 0 ? 15 + ((k * 7) >> 8) : 15 + ((k * 17) >> 8), r2 = r * r;
   for (let i = 0; i < 1300; i++) {
     const d = i * 16 + 8, f = tdiv(r2 * 4096, r2 + d); // Q12
-    s.near[i] = (f * 96) >> 4; // Q8 of a step of light
-    s.slope[i] = tdiv(f * 190 * 16, isqrt((d + h * h) << 8)); // the same for a unit of slope, Q12
+    s.near[i] = (f * 88) >> 4; // Q8 of a step of light
+    s.slope[i] = tdiv(f * 150 * 16, isqrt((d + h * h) << 8)); // the same for a unit of slope, Q12
   }
   s.high = h;
   s.lit = k;
@@ -606,12 +651,12 @@ export function draw(display, params) {
     E2[i] = (s.slope[i] * fl) >> 8;
   }
   // which of the eight sets of legs each beast shows, and how dark every mix of them is
-  const every = Math.max(s.k1, s.flare >> 1, 0), ghost = 24 + ((every * 130) >> 8);
+  const every = Math.max(s.k1, s.flare >> 1, 0), ghost = 24 + ((every * 76) >> 8);
   const W1 = new Int32Array(MS), W2 = new Int32Array(MS);
   for (let i = 0; i < MS; i++) {
     const b = s.B[i];
     if (b.st === EMPTY) continue;
-    W1[i] = i < MB ? (clip(s.k4 + 256, 0, 300) * b.seen) >> 8 : 256;
+    W1[i] = i < MB && s.k4 > 0 ? (b.seen * (256 + ((s.k4 * 90) >> 8))) >> 8 : b.seen;
     if (i >= MB) continue;
     const at = b.ph >> 5;
     for (let k = 0; k < 8; k++) {
@@ -623,7 +668,21 @@ export function draw(display, params) {
     for (let m = 1; m < 256; m++) LEGS[i * 256 + m] = Math.min(LEGS[i * 256 + (m & (m - 1))] + POSE[31 - Math.clz32(m & -m)], 256);
     W2[i] = b.seen;
   }
-  const { own, wash, ink, leg, rim, when, nx, ny, grain, stain } = s, high = s.high << 10;
+  // a spark is two LEDs wide, laid over the LEDs it is between
+  const S = s.spark, glow = s.glow, some = [];
+  for (let i = 0; i < NS * 5; i += 5) {
+    const heat = Math.min(S[i + 4] * 8, 256);
+    if (heat <= 0) continue;
+    const X = S[i] - 128, Y = S[i + 1] - 128, fx = X & 255, fy = Y & 255;
+    for (let j = 0; j < 4; j++) {
+      const x = (X >> 8) + (j & 1), y = (Y >> 8) + (j >> 1);
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      const v = ((j & 1 ? fx : 256 - fx) * (j & 2 ? fy : 256 - fy) * heat) >> 16, p = y * W + x;
+      if (!glow[p]) some.push(p);
+      glow[p] = Math.min(glow[p] + v, 255);
+    }
+  }
+  const { own, wash, ink, leg, rim, when, nx, ny, grain, stain, paint: P } = s, high = s.high << 10;
   for (let y = 0, p = 0; y < H; y++) {
     const dy = ty - y * 16 - 8, dy2 = dy * dy;
     for (let x = 0; x < W; x++, p++) {
@@ -645,12 +704,14 @@ export function draw(display, params) {
           k = (k * clip((b.prog - when[p]) << 4, 0, 256)) >> 8;
           w = (w * clip((b.prog - (o < MB ? 200 + grain[p] : when[p])) << 2, 0, 256)) >> 8;
         }
-        if (w > 0) c = mix(c, EARTH[(b.earth << 8) + l], Math.min(w, 256));
-        if (k > 0) c = mix(c, EARTH[b.line + l], k);
+        if (w > 0) c = mix(c, P[(b.earth << 8) + l], Math.min(w, 256));
+        if (k > 0) c = mix(c, P[(b.line << 8) + l], k);
       }
+      if (glow[p]) c = mix(c, 0xfff0b0, glow[p]);
       display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
   }
+  for (const p of some) glow[p] = 0;
 }
 
 function mix(a, b, k) {
