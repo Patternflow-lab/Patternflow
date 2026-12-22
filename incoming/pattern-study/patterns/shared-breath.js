@@ -72,12 +72,13 @@ const SKIN = [
 ];
 // the wall behind, by turns
 const WALL = [
-  [24, 96, 120],
-  [150, 60, 44],
-  [40, 60, 140],
-  [140, 96, 20],
-  [100, 40, 110],
-  [20, 104, 72],
+  [16, 104, 124],
+  [30, 70, 150],
+  [92, 50, 150],
+  [150, 44, 92],
+  [160, 72, 36],
+  [146, 112, 24],
+  [36, 116, 66],
 ];
 
 // A balloon lying along its own axis, 50 cells to its radius, the neck at +a. How near the edge a
@@ -254,7 +255,7 @@ function tick(s) {
     b.v = (L8 * l8) >> 8;
     sum += b.v;
     const nz = (SIN[(tdiv(s.t * 37, 64) + b.ph) & 1023] + SIN[(tdiv(s.t * 23, 64) + b.ph * 3) & 1023]) >> 6; // +-512
-    const tg = 4096 + Math.min((L8 * 90) >> 8, 3600) + nz;
+    const tg = 4096 + Math.min((L8 * 300) >> 8, 6400) + nz;
     b.k += ((tg << 8) - b.k) >> 9;
     b.g = tdiv(52 * L8, L8 + 512);
     b.q = 0;
@@ -478,11 +479,12 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   const { B, D, S } = s, n = s.n;
-  const back = (s.k4 + 256) >> 1, front = 256 - back; // 0..256
+  // how much of the light is inside the balloons and how much is left on the wall, 0..256
+  const back = ((s.k4 + 256) * (s.k4 + 256)) >> 10, front = 256 - ((back * 226) >> 8);
   // the wall's colour, turning from one to the next
-  const wt = tdiv(s.t, 24) & 1023, wi = tdiv(s.t, 24576) % WALL.length;
+  const wt = tdiv(s.t, 4) & 1023, wi = tdiv(s.t, 4096) % WALL.length;
   const w0 = WALL[wi], w1 = WALL[(wi + 1) % WALL.length], wf = clip(wt - 700, 0, 324);
-  const wk = 300 - ((back * 190) >> 8);
+  const wk = 290 - ((back * 252) >> 8);
   const wc = [0, 1, 2].map((c) => ((w0[c] + tdiv((w1[c] - w0[c]) * wf, 324)) * wk) >> 8);
   for (let j = 0; j < n; j++) {
     const b = B[j];
@@ -491,9 +493,10 @@ export function draw(display, params) {
     if (b.rk !== st) dye(s, b, st);
     // the light that comes through the skin, by how near the edge: least at the rim, where it is thick
     const thru = 12 + st;
+    b.lit = (back * (40 + st * 7)) >> 8;
     for (let i = 0; i < 64; i++) {
       const e = i > 31 ? 31 : i; // 32 is the edge
-      b.BT[i] = (back * (10 + ((thru * (1024 - e * e)) >> 10))) >> 8;
+      b.BT[i] = (back * (12 + ((thru * (1024 - e * e)) >> 10))) >> 8;
     }
     b.ka = tdiv(838860800, b.ra);
     b.kb = tdiv(838860800, b.rb);
@@ -536,7 +539,7 @@ export function draw(display, params) {
       }
     }
     const hx = hoseX(s, yc), sl = iabs(hoseX(s, yc + 128) - hoseX(s, yc - 128)); // x a row, Q8
-    const hw = tdiv(620 * isqrt(65536 + sl * sl), 256);
+    const hw = tdiv(700 * isqrt(65536 + sl * sl), 256);
     for (let x = 0; x < W; x++) {
       const o = OW[x], xc = x * 256 + 128;
       let r = 0, g = 0, bl = 0, al = 0;
@@ -559,33 +562,49 @@ export function draw(display, params) {
         for (let j = 0; j < n; j++) {
           const b = B[j];
           if (b.off) continue;
-          const dx = (xc - b.sx) >> 4, dy = (yc - b.sy) >> 4, R = b.rb >> 4;
-          if (iabs(dx) > R || iabs(dy) > R) continue;
-          const e = R * R - dx * dx - dy * dy;
-          if (e <= 0) continue;
-          const k = clip(tdiv(e, R), 0, 96); // softer at the edge
-          const K = SKIN[b.c];
-          wr -= (wr * k * (290 - K[0])) >> 15;
-          wg -= (wg * k * (290 - K[1])) >> 15;
-          wb -= (wb * k * (290 - K[2])) >> 15;
+          const K = SKIN[b.c], R = b.rb >> 4;
+          let dx = (xc - b.sx) >> 4, dy = (yc - b.sy) >> 4;
+          let e = R * R - dx * dx - dy * dy;
+          if (e > 0) {
+            const k = (clip(tdiv(e, R), 0, 96) * front) >> 8; // softer at the edge
+            wr -= (wr * k * (290 - K[0])) >> 15;
+            wg -= (wg * k * (290 - K[1])) >> 15;
+            wb -= (wb * k * (290 - K[2])) >> 15;
+          }
+          // and what shines out of it
+          dx = (xc - b.x) >> 4;
+          dy = (yc - b.y) >> 4;
+          const G = R + (R >> 1) + 60;
+          e = G * G - dx * dx - dy * dy;
+          if (e > 0) {
+            const k = (tdiv(e * 64, G * G) * b.lit) >> 6;
+            wr += (K[0] * k) >> 8;
+            wg += (K[1] * k) >> 8;
+            wb += (K[2] * k) >> 8;
+          }
         }
         const t = tdiv((xc - hx) * 64, hw);
         if (t > -64 && t < 64) {
+          // a clear tube, bright along both its walls and where the lamp runs down it
           const e = iabs(t);
-          const add = e > 40 ? 60 : t > -34 && t < -12 ? 130 : 22;
-          wr = ((wr * 170) >> 8) + add;
-          wg = ((wg * 170) >> 8) + add;
-          wb = ((wb * 170) >> 8) + add;
+          let add = e > 42 ? 84 : t > -36 && t < -10 ? 150 : 40, keep = 150;
+          let cr = 230, cg = 240, cb = 255;
           for (const d of D) {
             if (!d.on) continue;
-            const dy = yc - d.y;
-            if (iabs(dy) < 460 && e < 52) {
+            const dy = iabs(yc - d.y);
+            if (dy < 620 && e < 54) {
               const K = SKIN[d.c];
-              wr = K[3];
-              wg = K[4];
-              wb = K[5];
+              cr = K[3];
+              cg = K[4];
+              cb = K[5];
+              add = t > -36 && t < -10 ? 256 : 216;
+              keep = 0;
             }
           }
+          add = (add * (256 - ((back * 120) >> 8))) >> 8;
+          wr = ((wr * keep) >> 8) + ((cr * add) >> 8);
+          wg = ((wg * keep) >> 8) + ((cg * add) >> 8);
+          wb = ((wb * keep) >> 8) + ((cb * add) >> 8);
         }
         r = wr + (((r - wr) * al) >> 8);
         g = wg + (((g - wg) * al) >> 8);
