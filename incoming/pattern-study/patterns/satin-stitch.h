@@ -10,7 +10,14 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COSTNOTE
+// Cost. Everything is integer. setup() takes 116 KB in one piece from the heap: four bytes an LED for whose
+// petal it is on, how far along and how far in, two for the rounds of thread behind, one for finding the widest
+// gap, and the flowers. PFMem takes PSRAM first. A frame first works out how the threads of each half petal lie
+// to the lamp, some 280 of them at the opening and 900 with eleven flowers. Then a row is walked half petal by
+// half petal, and an LED costs an addition and five looks into tables. A flower is drawn on the cloth five rows
+// a step, sixty steps a second. A leaf takes a step of its own, with two passes over the panel to find where
+// there is room, so a frame at 30 a second carries two leaves at most. The needle and its thread are a list of
+// short lines laid over each row they cross, and there is no frame buffer. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
