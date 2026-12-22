@@ -206,7 +206,7 @@ function rubber(s) {
   }
 }
 
-const hoseX = (s, y) => 8192 + ((SIN[(tdiv(y * 11, 256) + s.ph) & 1023] * 5000) >> 14); // y and x LEDs Q8
+const hoseX = (s, y) => 8192 + ((SIN[(((y * 11) >> 8) + s.ph) & 1023] * 5000) >> 14); // y and x LEDs Q8
 
 function hang(s, b, fresh) {
   b.l = fresh ? 65536 : 78000 + rnd(s, 40000);
@@ -244,7 +244,7 @@ function tick(s) {
   s.t++;
   if ((s.t & 7) === 0) s.ph = (s.ph + ((s.t >> 3) & 1 ? 0 : 1)) & 1023;
   // the air the pump wants in all of them, Q8, coming and going like a breath
-  const br = 256 + ((SIN[(s.t * 1.0) & 1023] * 72) >> 14) + ((SIN[tdiv(s.t * 100, 263) & 1023] * 46) >> 14);
+  const br = 256 + ((SIN[s.t & 1023] * 72) >> 14) + ((SIN[((s.t * 195) >> 9) & 1023] * 46) >> 14);
   const av = 17 * 256 + s.k3 * 10; // Q8 a balloon
   const want = ((n * av) >> 8) * br;
   let sum = 0;
@@ -252,7 +252,7 @@ function tick(s) {
     const b = B[j], l12 = b.l >> 4, l8 = b.l >> 8, L8 = (l8 * l8) >> 8;
     b.v = (L8 * l8) >> 8;
     sum += b.v;
-    const nz = (SIN[(tdiv(s.t * 37, 64) + b.ph) & 1023] + SIN[(tdiv(s.t * 23, 64) + b.ph * 3) & 1023]) >> 6; // +-512
+    const nz = (SIN[(((s.t * 37) >> 6) + b.ph) & 1023] + SIN[(((s.t * 23) >> 6) + b.ph * 3) & 1023]) >> 6; // +-512
     const tg = 4096 + Math.min((L8 * 300) >> 8, 6400) + nz;
     b.k += ((tg << 8) - b.k) >> 9;
     b.g = tdiv(52 * L8, L8 + 512);
@@ -452,22 +452,27 @@ export function update(dt, input, params) {
   }
 }
 
-// a balloon's colours from its shaded side to its shine, the skin and then the print
+// a balloon's colours from its shaded side to its shine, the skin and then the print, which only comes
+// out as the rubber opens: on a limp one its parts are narrower than an LED
 function dye(s, b, sk) {
   b.rk = sk;
-  const K = SKIN[b.c], P = b.RP;
+  const K = SKIN[b.c], P = b.RP, pr = sk < 10 ? 70 + sk * 17 : 268 - sk * 3;
   for (let m = 0; m < 2; m++)
     for (let v = 0; v < 64; v++) {
       let rgb = 0;
       for (let c = 0; c < 3; c++) {
         const base = K[c] + tdiv((K[c + 3] - K[c]) * sk, 32);
-        const e = m ? K[c + 6] + tdiv((base - K[c + 6]) * sk, 110) : base;
+        const e = m ? base + tdiv((K[c + 6] - base) * pr, 256) : base;
         const q = v < 32 ? tdiv(e * (v + 3), 34) : e + tdiv((255 - e) * (v - 31), 34);
         rgb = (rgb << 8) | q;
       }
       P[m * 64 + v] = rgb;
     }
 }
+
+// a row of LEDs: whose each is, whose the one above was, how near, which cell, how much of it, and the wall
+const OW = new Int8Array(W), UP = new Int8Array(W), QB = new Int32Array(W), MI = new Uint16Array(W);
+const AL = new Int16Array(W), R3 = new Int32Array(W), G3 = new Int32Array(W), B3 = new Int32Array(W);
 
 export function draw(display, params) {
   const s = params.st;
@@ -476,7 +481,7 @@ export function draw(display, params) {
   // how much of the light is inside the balloons and how much is left on the wall, 0..256
   const back = ((s.k4 + 256) * (s.k4 + 256)) >> 10, front = 256 - ((back * 226) >> 8);
   // the wall's colour, turning from one to the next
-  const wt = tdiv(s.t, 4) & 1023, wi = tdiv(s.t, 4096) % WALL.length;
+  const wt = (s.t >> 2) & 1023, wi = (s.t >> 12) % WALL.length;
   const w0 = WALL[wi], w1 = WALL[(wi + 1) % WALL.length], wf = clip(wt - 700, 0, 324);
   const wk = 290 - ((back * 252) >> 8);
   const wc = [0, 1, 2].map((c) => ((w0[c] + tdiv((w1[c] - w0[c]) * wf, 324)) * wk) >> 8);
@@ -505,14 +510,20 @@ export function draw(display, params) {
     b.x1 = clip((Math.max(b.x + R, b.nx + 300) >> 8) + 1, 0, W);
     b.y0 = Math.min(b.y - R, b.ny - 300) >> 8;
     b.y1 = Math.max(b.y + R, b.ny + 300) >> 8;
+    // its shadow, down and to the right, and the ring its own light reaches
     b.sx = b.x + 500 + (b.ra >> 3);
     b.sy = b.y + 760 + (b.ra >> 3);
+    b.sr = b.rb >> 4;
+    b.si = tdiv(65536, b.sr);
+    b.gr = b.sr + (b.sr >> 1) + 60;
+    b.gi = tdiv(1 << 26, b.gr * b.gr);
   }
-  const OW = new Int8Array(W), UP = new Int8Array(W).fill(-1), QB = new Int32Array(W), MI = new Uint16Array(W);
+  UP.fill(-1);
   for (let y = 0; y < H; y++) {
+    const yc = y * 256 + 128;
+    // whose each LED is: the balloon whose middle is nearest, by its own size
     OW.fill(-1);
     QB.fill(1 << 20);
-    const yc = y * 256 + 128;
     for (let j = 0; j < n; j++) {
       const b = B[j];
       if ((b.off && b.off < 40) || y < b.y0 || y > b.y1) continue;
@@ -532,79 +543,96 @@ export function draw(display, params) {
         }
       }
     }
-    const hx = hoseX(s, yc), sl = iabs(hoseX(s, yc + 128) - hoseX(s, yc - 128)); // x a row, Q8
-    const hw = tdiv(700 * isqrt(65536 + sl * sl), 256);
+    // where the wall still shows
+    let x0 = W, x1 = 0;
     for (let x = 0; x < W; x++) {
-      const o = OW[x], xc = x * 256 + 128;
-      let r = 0, g = 0, bl = 0, al = 0;
+      const o = OW[x];
+      const al = o < 0 ? 0 : clip(128 + (((128 - RM[MI[x]]) * B[o].ra) >> 8), 0, 256);
+      AL[x] = al;
+      if (al === 256) continue;
+      const w = WL[y * W + x];
+      R3[x] = (wc[0] * w) >> 7;
+      G3[x] = (wc[1] * w) >> 7;
+      B3[x] = (wc[2] * w) >> 7;
+      if (x < x0) x0 = x;
+      x1 = x + 1;
+    }
+    // the shadow each balloon throws on it, softer at the edge, and what shines out of the balloon
+    for (let j = 0; j < n; j++) {
+      const b = B[j];
+      if (b.off) continue;
+      const K = SKIN[b.c];
+      let dy = (yc - b.sy) >> 4, h = b.sr * b.sr - dy * dy;
+      if (h > 0) {
+        const kr = 290 - K[0], kg = 290 - K[1], kb = 290 - K[2];
+        const a = Math.max(x0, (b.sx >> 8) - (b.sr >> 4) - 1), z = Math.min(x1, (b.sx >> 8) + (b.sr >> 4) + 2);
+        for (let x = a, dx = (a * 256 + 128 - b.sx) >> 4; x < z; x++, dx += 16) {
+          const e = h - dx * dx;
+          if (e <= 0 || AL[x] === 256) continue;
+          const k = (clip(((e >> 2) * b.si) >> 14, 0, 96) * front) >> 8;
+          R3[x] -= (R3[x] * k * kr) >> 15;
+          G3[x] -= (G3[x] * k * kg) >> 15;
+          B3[x] -= (B3[x] * k * kb) >> 15;
+        }
+      }
+      dy = (yc - b.y) >> 4;
+      h = b.gr * b.gr - dy * dy;
+      if (h > 0) {
+        const a = Math.max(x0, (b.x >> 8) - (b.gr >> 4) - 1), z = Math.min(x1, (b.x >> 8) + (b.gr >> 4) + 2);
+        for (let x = a, dx = (a * 256 + 128 - b.x) >> 4; x < z; x++, dx += 16) {
+          const e = h - dx * dx;
+          if (e <= 0 || AL[x] === 256) continue;
+          const k = ((((e >> 6) * b.gi) >> 14) * b.lit) >> 6;
+          R3[x] += (K[0] * k) >> 8;
+          G3[x] += (K[1] * k) >> 8;
+          B3[x] += (K[2] * k) >> 8;
+        }
+      }
+    }
+    // the hose: a white tube, lit from the left, and the colour that runs in it
+    {
+      const hx = hoseX(s, yc), sl = iabs(hoseX(s, yc + 128) - hoseX(s, yc - 128)); // x a row, Q8
+      const hw = tdiv(700 * isqrt(65536 + sl * sl), 256);
+      let c = -1;
+      for (const d of D) if (d.on && iabs(yc - d.y) < 660) c = d.c;
+      const cr = c < 0 ? 255 : SKIN[c][3], cg = c < 0 ? 246 : SKIN[c][4], cb = c < 0 ? 232 : SKIN[c][5];
+      const a = clip((hx - hw) >> 8, 0, W), z = clip(((hx + hw) >> 8) + 1, 0, W);
+      for (let x = a; x < z; x++) {
+        const t = tdiv((x * 256 + 128 - hx) * 64, hw);
+        if (t <= -64 || t >= 64 || AL[x] === 256) continue;
+        const e = iabs(t + 14), lv = ((250 - ((e * e) >> 5)) * (256 - ((back * 170) >> 8))) >> 8;
+        R3[x] = (cr * lv) >> 8;
+        G3[x] = (cg * lv) >> 8;
+        B3[x] = (cb * lv) >> 8;
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      const o = OW[x], al = AL[x];
+      let r = R3[x], g = G3[x], bl = B3[x];
       if (o >= 0) {
-        const b = B[o], m = MI[x], r2 = RM[m];
-        const u = ((xc - b.x) * b.iv) >> 22, v = ((yc - b.y) * b.iv) >> 22;
+        const b = B[o], m = MI[x];
+        const u = ((x * 256 + 128 - b.x) * b.iv) >> 22, v = ((yc - b.y) * b.iv) >> 22;
         const i = clip(v + 32, 0, 63) * 64 + clip(u + 32, 0, 63);
-        let l = b.BT[r2 >> 2] + ((LF[i] * front) >> 8) + ((GL[i] * 5) >> 3);
+        let l = b.BT[RM[m] >> 2] + ((LF[i] * front) >> 8) + ((GL[i] * 5) >> 3);
+        // a crease where it leans on another
         if ((x > 0 && OW[x - 1] >= 0 && OW[x - 1] !== o) || (UP[x] >= 0 && UP[x] !== o)) l = (l * 5) >> 3;
         const c = b.RP[((PM[m] >> b.pr) & 1) * 64 + (l > 63 ? 63 : l)];
-        r = c >> 16;
-        g = (c >> 8) & 255;
-        bl = c & 255;
-        al = clip(128 + (((128 - r2) * b.ra) >> 8), 0, 256);
-      }
-      if (al < 256) {
-        // the wall, the shadows on it and the hose
-        const w = WL[y * W + x];
-        let wr = (wc[0] * w) >> 7, wg = (wc[1] * w) >> 7, wb = (wc[2] * w) >> 7;
-        for (let j = 0; j < n; j++) {
-          const b = B[j];
-          if (b.off) continue;
-          const K = SKIN[b.c], R = b.rb >> 4;
-          let dx = (xc - b.sx) >> 4, dy = (yc - b.sy) >> 4;
-          let e = R * R - dx * dx - dy * dy;
-          if (e > 0) {
-            const k = (clip(tdiv(e, R), 0, 96) * front) >> 8; // softer at the edge
-            wr -= (wr * k * (290 - K[0])) >> 15;
-            wg -= (wg * k * (290 - K[1])) >> 15;
-            wb -= (wb * k * (290 - K[2])) >> 15;
-          }
-          // and what shines out of it
-          dx = (xc - b.x) >> 4;
-          dy = (yc - b.y) >> 4;
-          const G = R + (R >> 1) + 60;
-          e = G * G - dx * dx - dy * dy;
-          if (e > 0) {
-            const k = (tdiv(e * 64, G * G) * b.lit) >> 6;
-            wr += (K[0] * k) >> 8;
-            wg += (K[1] * k) >> 8;
-            wb += (K[2] * k) >> 8;
-          }
+        if (al === 256) {
+          r = c >> 16;
+          g = (c >> 8) & 255;
+          bl = c & 255;
+        } else {
+          r += (((c >> 16) - r) * al) >> 8;
+          g += ((((c >> 8) & 255) - g) * al) >> 8;
+          bl += (((c & 255) - bl) * al) >> 8;
         }
-        const t = tdiv((xc - hx) * 64, hw);
-        if (t > -64 && t < 64) {
-          // a white tube, lit from the left, and what runs in it
-          const e = iabs(t + 14);
-          let cr = 255, cg = 246, cb = 232;
-          for (const d of D) {
-            if (!d.on) continue;
-            if (iabs(yc - d.y) < 660) {
-              const K = SKIN[d.c];
-              cr = K[3];
-              cg = K[4];
-              cb = K[5];
-            }
-          }
-          const lv = ((250 - ((e * e) >> 5)) * (256 - ((back * 170) >> 8))) >> 8;
-          wr = (cr * lv) >> 8;
-          wg = (cg * lv) >> 8;
-          wb = (cb * lv) >> 8;
-        }
-        r = wr + (((r - wr) * al) >> 8);
-        g = wg + (((g - wg) * al) >> 8);
-        bl = wb + (((bl - wb) * al) >> 8);
       }
       if (s.ft) {
-        const dx = (xc - s.fx) >> 5, dy = (yc - s.fy) >> 5, R = (s.fr >> 5) + (24 - s.ft) * 5;
-        const e = iabs(isqrt(dx * dx + dy * dy) - R);
-        if (e < 16) {
-          const k = (16 - e) * s.ft;
+        // the ring of a burst
+        const dx = (x * 256 + 128 - s.fx) >> 5, dy = (yc - s.fy) >> 5, R = (s.fr >> 5) + (24 - s.ft) * 5;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < (R + 16) * (R + 16) && (R < 16 || d2 >= (R - 15) * (R - 15))) {
+          const k = (16 - iabs(isqrt(d2) - R)) * s.ft;
           r += k;
           g += k;
           bl += k;
