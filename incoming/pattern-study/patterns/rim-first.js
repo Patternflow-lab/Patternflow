@@ -64,9 +64,9 @@ function mix(a, b, k) {
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
 const GAP = 230; // the width of the cut between two rings
-const SET = 2500, SPREAD = 40; // ticks a set of colours stays, and between one row of the ramp going over to the next set and the one after
+const SET = 2700, SPREAD = 40; // ticks a set of colours stays, and between one row of the ramp going over to the next set and the one after
 const tint = (s, i, h) => {
-  const t = s.t + 6 * SET + 400 - h * SPREAD, n = tdiv(t, SET);
+  const t = s.t + 6 * SET + 1200 - h * SPREAD, n = tdiv(t, SET);
   return mix(TINTS[n % 6][i], TINTS[(n + 1) % 6][i], clip(t - (n + 1) * SET + 256, 0, 256));
 };
 // one row of the ramp: a hue from its shade through itself to the white of the lamp in it
@@ -79,7 +79,7 @@ function shades(s, h) {
   }
 }
 function newState() {
-  return { rs: 1, acc: 0, t: 0, init: false, k1: 0, k3: 0, k4: 0, lay: 1, np: 2, nr: 7, a: new Int32Array(48), v: new Int32Array(48), wind: new Int32Array(6), want: 0, dir: 1, blow: 0, wait: 60, cut: new Int32Array(M + 1), ramp: new Uint32Array(HUES * LIGHTS) };
+  return { rs: 1, acc: 0, t: 0, init: false, k1: 0, k3: 0, k4: 0, lay: 1, np: 2, nr: 7, a: new Int32Array(48), v: new Int32Array(48), wind: new Int32Array(6), want: 0, dir: 1, blow: 0, wait: 1, cut: new Int32Array(M + 1), ramp: new Uint32Array(HUES * LIGHTS) };
 }
 function tick(s) {
   shades(s, ++s.t & 63); // the colours drift too slowly to be worth more than one row a tick
@@ -150,11 +150,8 @@ export function update(dt, input, params) {
   if (lay !== s.lay) hang(s, lay);
   if (!s.init) {
     for (let h = 0; h < HUES; h++) shades(s, h);
-    s.wait = 1;
     s.init = true;
-    for (let i = 0; i < 700; i++) tick(s);
-    while (!s.blow) tick(s);
-    for (let i = 0; i < 75; i++) tick(s);
+    for (let i = 0; i < 100; i++) tick(s); // the first gust has them open
   }
   // the outline, between the two nearest
   const c = (s.k1 + 256) * 2, i = Math.min(c >> 8, 3), f = c - i * 256;
@@ -247,7 +244,7 @@ export function draw(display, params) {
   const px = tdiv(a * 10, n * 10 + 5), py = tdiv(b * 10, n * 10 + 5);
   for (let p = 0; p < nx * ny; p++) {
     const cx = tdiv(W * 128 * (2 * (p % nx) + 1), nx), cy = tdiv(H * 128 * (2 * tdiv(p, nx) + 1), ny);
-    const run = ((s.t - 900) & 0xfffff) * (-29 - 12 * (p & 3)); // the colours come in along the rings, at a pace of its own on each plate
+    const run = (s.t & 0xfffff) * (-29 - 12 * (p & 3)); // the colours come in along the rings, at a pace of its own on each plate
     for (let k = 0; k < n; k++) {
       const g = s.a[p * 8 + k];
       half(s, buf, k, SIN[(g >> 14) & 1023] < 0 ? 1 : -1, g, cx, cy, a - k * px, b - k * py, px, py, run);

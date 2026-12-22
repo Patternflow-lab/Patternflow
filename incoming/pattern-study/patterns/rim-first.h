@@ -12,8 +12,8 @@
 //
 // Cost. Everything is integer. setup() takes one 32 KB frame from the heap, and the 16 KB of colours stay in the
 // module. A tick is at most forty rings on their wires and one row of 64 colours. A frame is the sky, then every ring
-// in two halves, each half traced along 16 sides and filled between two lines. The first update runs about 800 ticks
-// at once, so the panel opens in a gust. No libm call runs after setup().
+// in two halves, each half traced along 16 sides and filled between two lines. The first update runs 100 ticks at
+// once, so the panel opens in a gust. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -39,7 +39,7 @@ constexpr int32_t M = 16;           // corners down one side of an outline
 constexpr int32_t EYE = 150 * 256;  // how far off the eye is, 256ths of a LED
 constexpr int32_t GAP = 230;        // the width of the cut between two rings
 constexpr int32_t HUES = 64, LIGHTS = 64;
-constexpr int32_t SETS = 6, SET = 2500, SPREAD = 40;  // sets of colours, ticks each stays, and ticks between one row of the ramp going over to the next and the one after
+constexpr int32_t SETS = 6, SET = 2700, SPREAD = 40;  // sets of colours, ticks each stays, and ticks between one row of the ramp going over to the next and the one after
 // the outlines: half the width of the plate at 17 heights, -cos(pi j / 16) down it, 4096 the widest
 static const int16_t CUTS[5][M + 1] = {
     {0, 79, 312, 690, 1200, 1820, 2529, 3297, 4096, 3297, 2529, 1820, 1200, 690, 312, 79, 0},
@@ -69,7 +69,7 @@ static int16_t SINE[1024], GLINT[512];
 static int32_t XO[HH], XI[HH], GX[W], outline[M + 1];
 static int32_t ang[48], vel[48], wind[6];
 static uint32_t rs = 1, t = 0;
-static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, lay = 1, np = 2, nr = 7, want = 0, dir = 1, wait = 60;
+static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, lay = 1, np = 2, nr = 7, want = 0, dir = 1, wait = 1;
 static bool init = false, blow = false;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -88,7 +88,7 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
   return ((((a & 0xff00ffu) * z + (b & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((a & 0xff00u) * z + (b & 0xff00u) * k) >> 8) & 0xff00u);
 }
 static uint32_t tint(int32_t i, int32_t h) {
-  const int32_t at = (int32_t)(t % (uint32_t)(SETS * SET)) + SETS * SET + 400 - h * SPREAD, n = at / SET;
+  const int32_t at = (int32_t)(t % (uint32_t)(SETS * SET)) + SETS * SET + 1200 - h * SPREAD, n = at / SET;
   return mix(TINTS[n % SETS][i], TINTS[(n + 1) % SETS][i], (uint32_t)clip(at - (n + 1) * SET + 256, 0, 256));
 }
 // one row of the ramp: a hue from its shade through itself to the white of the lamp in it
@@ -189,11 +189,8 @@ void update(float dt, const InputFrame& input) {
   if (to != lay) hang(to);
   if (!init) {
     for (int32_t h = 0; h < HUES; h++) shades(h);
-    wait = 1;
     init = true;
-    for (int32_t i = 0; i < 700; i++) tick();
-    while (!blow) tick();
-    for (int32_t i = 0; i < 75; i++) tick();
+    for (int32_t i = 0; i < 100; i++) tick();  // the first gust has them open
   }
   // the outline, between the two nearest
   const int32_t c = (k1 + 256) * 2, i = imin(c >> 8, 3), f = c - i * 256;
@@ -300,7 +297,7 @@ void draw() {
   for (int32_t q = 0; q < np; q++) {
     const int32_t cx = W * 128 * (2 * (q % nx) + 1) / nx, cy = H * 128 * (2 * (q / nx) + 1) / ny;
     const int32_t* A = ang + q * 8;
-    const int32_t run = (int32_t)((t - 900u) & 0xfffffu) * (-29 - 12 * (q & 3));  // the colours come in along the rings, at a pace of its own on each plate
+    const int32_t run = (int32_t)(t & 0xfffffu) * (-29 - 12 * (q & 3));  // the colours come in along the rings, at a pace of its own on each plate
     for (int32_t k = 0; k < nr; k++) half(k, SINE[(A[k] >> 14) & 1023] < 0 ? 1 : -1, A[k], cx, cy, a - k * px, b - k * py, px, py, run);
     for (int32_t k = nr - 1; k >= 0; k--) half(k, SINE[(A[k] >> 14) & 1023] < 0 ? -1 : 1, A[k], cx, cy, a - k * px, b - k * py, px, py, run);
   }
