@@ -16,14 +16,20 @@
 // Knob 3: Tug. How hard the tail is pulled. At -1 the string slides out along its own groove and leaves thin ribbons; at 1 every loop snaps shut and leaves a full petal.
 // Knob 4: Soak. How much paint the string carries. At -1 it runs dry and leaves the marks of its twist one by one; at 1 the paint lies thick and smooth.
 //
+// String-pull painting is done with a string soaked in paint. It is laid on paper in loops with its tail hanging over the edge, a second sheet is pressed on top, and the tail is pulled. A pulled string takes the shortest way out, so each loop shrinks as it is drawn, and because it is wet it smears the paper from where the loop was to where it closed. What is left looks like silk petals. Nobody draws them. The loops and the pull do.
+// Here the top sheet is left off, so the string can be seen at work. A string is a chain of up to 150 points two and a half LEDs apart. Every tick the tail is moved on, each point is drawn towards the middle of its two neighbours, and the chain is taken up to its length again from the tail back. A string that goes round a bend rubs, so a bend pulls the next one less for every radian the string has turned since the hand. That is why the loops close one after another, from the tail to the head.
+// Between two ticks each link of the chain sweeps a thin four-sided patch of paper, and the patch is filled with paint. The slower the link went, the thicker the paint. The colour runs from one dye at the tail to another at the head. A patch keeps the direction of its link too, as the cosine and sine of twice the angle, and that is what shines: silk is bright where its threads lie across the lamp, and the lamp swings to and fro every twenty-seven seconds while it wanders over the sheet. The paper is kept in half LEDs and shown four at a time.
+// A sheet takes two or three throws of string. Then it is drawn off towards the hand that pulled, the next one is already lying under it, and the pull comes from another side.
+//
 const W = 64, H = 128, N = W * H;
-const CW = 128, CH = 256, CN = CW * CH;
-const MN = 150, MS = 5;
-const TICK = 16667;
-const D = 2560;
+const CW = 128, CH = 256, CN = CW * CH; // the paper in half LEDs
+const MN = 150, MS = 5; // points in the longest string, and strings at once
+const TICK = 16667; // 60 ticks a second
+const D = 2560; // between two points, 1024 to the LED
 const LAY = 0, BEAT = 1, PULL = 2, REST = 3;
 const SLIDE_T = 54; // ticks a finished sheet takes to go
-const WIPE_T = 40;
+const WIPE_T = 40; // and ticks the paper under it takes to be wiped
+// Bhaskara's sine, 1024 to the turn, Q14. Angles are 65536 to the turn
 const SIN = new Int32Array(1024);
 for (let i = 0; i < 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q; SIN[i + 512] = -q; }
 const sn = (a) => SIN[(a >> 6) & 1023], cs = (a) => SIN[((a >> 6) + 256) & 1023];
@@ -32,11 +38,11 @@ const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function isqrt(n) { let r = 0, b = 1 << 30; while (b > n) b >>= 2; while (b) { if (n >= r + b) { n -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; } return r; }
-// how much of the pull is left after so much turning: e to the minus angle / 4, Q8, 16 to the entry of an angle in 256ths of a radian
+// how much of the pull is left when the string has turned so many 16ths of a radian, Q8
 const CAP = new Int32Array(512);
 { let v = 65536; for (let i = 0; i < 512; i++) { CAP[i] = v >> 8; v = Math.floor((v * 65046) / 65536); } }
-const COUNT = [150, 124, 104, 90, 78];
-const RAD = [20, 16, 13, 11, 9]; // LEDs
+const COUNT = [150, 124, 104, 90, 78]; // points in each string, by how many strings there are
+const RAD = [20, 16, 13, 11, 9]; // and how wide a loop is, LEDs
 // sheets: the paper, then three dyes, each from the tail to the head
 const SHEETS = [
   [0x000000, 0xff3a5e, 0xffb43c, 0x2a5cff, 0x40e8d8, 0xb43cff, 0xff78b4],
@@ -53,7 +59,7 @@ const SHEETS = [
 function newState() {
   return {
     init: 0, acc: 0, rs: 1, t: 0, k1: 0, k2: 512, k3: 0, k4: 15,
-    X: new Int32Array(MN * MS), Y: new Int32Array(MN * MS), A: new Int32Array(MN * MS),
+    X: new Int32Array(MN * MS), Y: new Int32Array(MN * MS),
     n: 2, cnt: 112, seed: new Int32Array(MS), dye: new Int32Array(MS), pulled: new Int32Array(MS), go: new Int32Array(MS), done: new Int32Array(MS), dir: new Int32Array(MS), age: new Int32Array(MS),
     phase: LAY, pt: 0, sheet: 0, next: 0, off: 0, slide: 0, wiped: 0, last: 0, hurry: 0, p1: 0, kind: 0, throws: 0, dyeAt: 0,
     occ: new Int32Array(32), gx: new Int32Array(MS), gy: new Int32Array(MS), sway: new Int32Array(MS),
@@ -263,8 +269,8 @@ function pull(s, j) {
   for (let i = 0; i < n - 1; i++) {
     const x0 = OX[i], y0 = OY[i], x1 = OX[i + 1], y1 = OY[i + 1], x2 = X[o + i + 1], y2 = Y[o + i + 1], x3 = X[o + i], y3 = Y[o + i];
     if (x2 > -2048 && x2 < 67584 && y2 > -2048 && y2 < 133120) live = 1; else if (x3 < -4096 || x3 > 69632 || y3 < -4096 || y3 > 135168) continue;
-    const dx = x1 - x0, dy = y1 - y0, l2 = Math.max(1, dx * dx + dy * dy);
-    const sd = iabs((x3 + x2 - x0 - x1) * dy - (y3 + y2 - y0 - y1) * dx) >> 12; // sideways, about LEDs/tick * 1280 
+    const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
+    const sd = iabs((x3 + x2 - x0 - x1) * dy - (y3 + y2 - y0 - y1) * dx) >> 12; // how far it went sideways
     if (sd < 6) continue;
     // the twist of the string prints as it turns over; where it hardly moves the marks run into one
     const wave = sn(((s.pulled[j] * turns) >> 4) + i * 700) >> 6, amp = Math.min(256, sd * 2), rib = (wave * amp) >> 8; // -256..256
@@ -274,8 +280,7 @@ function pull(s, j) {
     Q.al = clip(al, 0, 256);
     if (!Q.al) continue;
     Q.c = mix(c0, c1, tdiv(i * 256, n));
-    let c2 = tdiv((dx * dx - dy * dy) * 1 , l2 >> 7 || 1), s2 = tdiv(2 * dx * dy, l2 >> 7 || 1);
-    c2 = clip(c2, -127, 127); s2 = clip(s2, -127, 127);
+    const l7 = Math.max(1, l2 >> 7), c2 = clip(tdiv(dx * dx - dy * dy, l7), -127, 127), s2 = clip(tdiv(2 * dx * dy, l7), -127, 127);
     // a rib leans the sheen
     Q.c2 = clip(c2 - ((s2 * rib) >> 9), -127, 127); Q.s2 = clip(s2 + ((c2 * rib) >> 9), -127, 127);
     const a0 = x0 >> 5, a1 = y0 >> 5, b0 = x1 >> 5, b1 = y1 >> 5, d0 = x2 >> 5, d1 = y2 >> 5, e0 = x3 >> 5, e1 = y3 >> 5;
