@@ -48,6 +48,9 @@ constexpr int32_t NC = 9;    // most colours of one
 static const uint8_t SHAPE[NV][5] = {
     {10, 5, 5, 4, 0}, {17, 5, 5, 4, 0}, {13, 5, 5, 4, 0}, {8, 5, 5, 4, 0}, {1, 7, 6, 1, 1}, {5, 5, 5, 4, 0}, {9, 5, 5, 4, 0}, {1, 7, 6, 1, 1}, {6, 5, 5, 4, 0}, {5, 5, 5, 4, 0}, {6, 5, 5, 4, 0}, {14, 5, 5, 4, 0}, {12, 6, 5, 3, 1}, {4, 5, 5, 4, 0}, {9, 6, 5, 3, 1},
 };
+static const int16_t EGG[NV][2] = {
+    {885, 1000}, {870, 1000}, {760, 1000}, {825, 1000}, {1000, 885}, {900, 1000}, {880, 975}, {1000, 1000}, {1000, 1000}, {665, 1000}, {1000, 1000}, {745, 1000}, {820, 1000}, {1000, 1000}, {1000, 1000},
+};  // the narrowest egg each fits, half across and half along
 struct Kind {
   uint8_t k, c[NC][3];  // its solid and its colours
 };
@@ -105,9 +108,11 @@ struct Slice {
   const uint8_t *S, *D;
   const uint16_t *Z, *R;
   int32_t s, g;
-  int32_t x, y, r, iv, ax, ay, bx, by, b0, cx, cy, c0;
-  int32_t P[32];  // its colours, lit and in shade
-  uint64_t M[4];  // where it and all above it are, the last four rows
+  int32_t ex, ey, hx, hy, m, iv;  // the ellipse it is looked for in, LEDs Q8, how it leans, Q14
+  int32_t x, y, ax, ay, bx, by, b0, cx, cy, c0;
+  uint32_t P[32];  // its colours, lit and in shade, the top bit set, and none
+  uint64_t M[4];  // where what lies above it is, the last four rows
+  int32_t y1, next;
 };
 static Slice* SL;
 static uint32_t* WAS;  // the frame before, as it was looked up
@@ -209,7 +214,7 @@ static int32_t vox(int32_t k, int32_t z, int32_t p, int32_t f, int32_t lat, int3
       return h < 44 ? 4 : r > 735 ? 5 : 3;
     }
     case 4: {  // beet, onion
-      if (z > 640 && p < 26 + tdiv(1000 - z, 6)) return 1;
+      if (z > 640 && z < 880 && p < 30 + tdiv(900 - z, 5)) return 1;
       const int32_t r = hyp(z > 0 ? (z * 340) >> 8 : (z * 330) >> 8, p);
       if (r > 1000) return 0;
       if (r > 945) return 1;
@@ -535,6 +540,29 @@ static inline uint64_t run(int32_t s, int32_t e) {  // LEDs s to e - 1 of a row
   return e <= s ? 0 : (~(uint64_t)0 >> (64 - (e - s))) << s;
 }
 
+// The ellipse a slice of a fruit's egg shows: v along the cut from the axis' own shadow on it, thousandths,
+// Ia and Ic one over the egg's half widths squared, Q14.
+static bool frame(Slice& o, int32_t r, int32_t w, int32_t ca, int32_t sa, int32_t cb, int32_t sb, int32_t ea, int32_t ec) {
+  const int32_t Ia = 16384000 / ea * 1000 / ea, Ic = 16384000 / ec * 1000 / ec;
+  const int32_t Y = -((w * sa) >> 14), Z = (w * ca) >> 14;
+  const int32_t P = (((ca * ca) >> 14) * Ia + ((sa * sa) >> 14) * Ic) >> 14;
+  const int32_t Q = (((ca * Y) >> 14) * Ia + ((sa * Z) >> 14) * Ic) >> 14;
+  const int32_t v = -(Q * 16384 / P);
+  const int32_t T = 1000000 - ((Y * Y) >> 8) * (Ia >> 6) - ((Z * Z) >> 8) * (Ic >> 6) - Q * v;
+  if (T < 400) return false;
+  const int32_t q = isqrt(T), A = ea * q / 1000 * (r >> 2) / 1000, B = q * 128 / isqrt(P) * (r >> 2) / 1000;
+  const int32_t y2 = (((A * A) >> 6) * ((sb * sb) >> 14) + ((B * B) >> 6) * ((cb * cb) >> 14)) >> 8, y = isqrt(y2);
+  if (y < 24) return false;
+  const int32_t c = v * r / 1000;
+  o.ex = o.x - ((c * sb) >> 14);
+  o.ey = o.y + ((c * cb) >> 14);
+  o.hy = y * 4;
+  o.hx = A * B / y * 4;
+  o.m = ((A * A - B * B) >> 6) * ((sb * cb) >> 14) / (y2 >> 6);
+  o.iv = (1 << 24) / o.hy;
+  return true;
+}
+
 // the slices there are to draw, the uppermost first, and how each one lies in its fruit
 static int32_t slices() {
   const int32_t fan = (k3 + 256) >> 1;  // 0..256
@@ -561,9 +589,7 @@ static int32_t slices() {
       const int32_t off = (i * 2 - m + 1) * gap / 2;
       o.x = b.x + ((off * cf) >> 14);
       o.y = b.y + ((off * sf) >> 14);
-      o.r = b.r * isqrt(1000000 - w * w) / 1000;
-      if (o.y + o.r < -512 || o.y - o.r > H * 256 + 512 || o.r < 128) continue;
-      o.iv = (1 << 24) / o.r;
+      if (!frame(o, b.r, w, ca, sa, cb, sb, EGG[K.k][0], EGG[K.k][1]) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
       const int32_t W0 = w * 64;
       o.ax = (A * cb) >> 14;
       o.ay = (A * sb) >> 14;
@@ -580,6 +606,7 @@ static int32_t slices() {
       o.s = (K.k & 1) * 4;
       o.g = b.ga >> 6;
       const int32_t lv = 256 - i * 34;
+      o.P[0] = o.P[16] = 0;
       for (int32_t q = 0; q < NC; q++) {
         int32_t p = 0, d = 0;
         for (int32_t h = 0; h < 3; h++) {
@@ -587,8 +614,8 @@ static int32_t slices() {
           p = (p << 8) | v;
           d = (d << 8) | ((v * 130) >> 8);
         }
-        o.P[q + 1] = p;
-        o.P[q + 17] = d;
+        o.P[q + 1] = (uint32_t)p | 1u << 31;
+        o.P[q + 17] = (uint32_t)d | 1u << 31;
       }
       for (int32_t q = 0; q < 4; q++) o.M[q] = 0;
       no++;
@@ -622,57 +649,71 @@ void draw() {
       for (int32_t x = 0; x < W; x++)
         if ((((x + 4) >> 3) & 1) == i) cloth[k][x] = p;
     }
+  // the slices by the row they begin in, two early for what lies above them there
+  int8_t from[H], row[MF * MS];
+  int32_t nr = 0;
+  memset(from, -1, sizeof from);
+  for (int32_t i = 0; i < no; i++) {
+    Slice& o = SL[i];
+    const int32_t y = clip(((o.ey - o.hy) >> 8) - 3, 0, H - 1);
+    o.y1 = (o.ey + o.hy + 256) >> 8;
+    o.next = from[y];
+    from[y] = (int8_t)i;
+  }
   uint32_t out[W];                // a row
   uint64_t cov[4] = {0, 0, 0, 0};  // what of the last four rows is covered
   for (int32_t y = 0; y < H; y++) {
     const int32_t th = ((y * 256 + at - fl) >> 11) & 1;
     memcpy(out, cloth[th], sizeof out);
+    // the slices this row crosses, the uppermost first
+    for (int32_t i = from[y]; i >= 0; i = SL[i].next) {
+      int32_t j = nr++;
+      for (; j > 0 && row[j - 1] > i; j--) row[j] = row[j - 1];
+      row[j] = (int8_t)i;
+    }
+    uint64_t V = 0;  // what is covered
+    const int32_t yc = y * 256 + at;
+    int32_t left = 0;
+    for (int32_t j = 0; j < nr; j++) {
+      Slice& o = SL[row[j]];
+      if (o.y1 < y) continue;
+      row[left++] = row[j];
+      const uint64_t dark = o.M[(y - 2) & 3] << 1;
+      o.M[y & 3] = V;
+      const int32_t e = yc - o.ey, t = (iabs(e) * (o.iv >> 4)) >> 12;
+      if (t >= 256) continue;
+      const int32_t h = (o.hx * CH[t]) >> 8, c = o.ex + ((e * o.m) >> 14) - at;
+      const uint64_t todo = run(clip((c - h + 255) >> 8, 0, W), clip(((c + h) >> 8) + 1, 0, W)) & ~V;
+      if (!todo) continue;
+      const int32_t dy = yc - o.y, dx = at - o.x, ax = o.ax, bx = o.bx, cx = o.cx, sg = o.g, hi = o.s;
+      const int32_t X0 = (ax * dx + o.ay * dy) >> 8, Y0 = ((bx * dx + o.by * dy) >> 8) + o.b0, Z0 = ((cx * dx + o.cy * dy) >> 8) + o.c0;
+      const uint8_t *S = o.S, *D = o.D;
+      const uint16_t *ZI = o.Z, *RI = o.R, *Q = POL;
+      const uint32_t* C = o.P;
+      for (uint64_t m = todo; m;) {
+        const int32_t x = __builtin_ctzll(m);
+        const int32_t n = __builtin_ctz((uint32_t)~(m >> x) | 1u << 28);
+        m &= ~run(x, x + n);
+        int32_t X = X0 + x * ax, Y = Y0 + x * bx, Z = Z0 + x * cx;
+        uint32_t hit = 0, *to = out + x, dk = (uint32_t)(dark >> x) << 4;
+        for (int32_t i = 0; i < n; i++, X += ax, Y += bx, Z += cx, dk >>= 1) {
+          const int32_t f = X >> 31, g = Y >> 31;
+          const int32_t q = Q[(((Y ^ g) >> 10) << 6) | ((X ^ f) >> 10)] ^ (f & 0x7FC0) ^ (g & 0xFFC0);
+          const uint32_t c = C[((S[ZI[Z >> 10] + RI[q & 63] + D[((q >> 6) + sg) & 1023]] >> hi) & 15) | (dk & 16)];
+          to[i] = c | (to[i] & (uint32_t)((int32_t)~c >> 31));  // or what was there
+          hit = hit >> 1 | (c & 0x80000000u);
+        }
+        V |= (uint64_t)(hit >> (32 - n)) << x;
+      }
+    }
+    nr = left;
+    cov[y & 3] = V;
+    // the shadows on the cloth
     const uint64_t s1 = cov[(y - 2) & 3] << 1, s2 = cov[(y - 3) & 3] << 2;
-    for (uint64_t m = s1 | s2; m; m &= m - 1) {
+    for (uint64_t m = (s1 | s2) & ~V; m; m &= m - 1) {
       const int32_t x = __builtin_ctzll(m);
       out[x] = cloth[((s1 & s2) >> x & 1 ? 4 : 2) + th][x];
     }
-    uint64_t V = 0;             // what is covered
-    const uint64_t* U = nullptr;  // what lies above
-    const int32_t yc = y * 256 + at;
-    for (int32_t i = 0; i < no; i++) {
-      Slice& o = SL[i];
-      const int32_t dy = yc - o.y, q = (iabs(dy) * (o.iv >> 4)) >> 12;
-      if (q < 256) {
-        const int32_t h = (o.r * CH[q]) >> 8, dx = at - o.x;
-        const int32_t a = clip((-dx - h + 255) >> 8, 0, W), z = clip(((h - dx) >> 8) + 1, 0, W);
-        const uint64_t todo = run(a, z) & ~V;
-        if (todo) {
-          const uint64_t dark = U ? U[(y - 2) & 3] << 1 : 0;
-          const int32_t ax = o.ax, bx = o.bx, cx = o.cx, sg = o.g, hi = o.s;
-          const int32_t X0 = (ax * dx + o.ay * dy) >> 8, Y0 = ((bx * dx + o.by * dy) >> 8) + o.b0, Z0 = ((cx * dx + o.cy * dy) >> 8) + o.c0;
-          const uint8_t *S = o.S, *D = o.D;
-          const uint16_t *ZI = o.Z, *RI = o.R, *Q = POL;
-          for (int32_t k = 0; k < 2; k++) {
-            const int32_t* C = o.P + k * 16;
-            for (uint64_t m = k ? todo & dark : todo & ~dark; m;) {
-              const int32_t x = __builtin_ctzll(m);
-              const int32_t n = __builtin_ctz((uint32_t)~(m >> x) | 1u << 31);
-              m &= ~run(x, x + n);
-              int32_t X = X0 + x * ax, Y = Y0 + x * bx, Z = Z0 + x * cx;
-              uint32_t hit = 0, *to = out + x;
-              for (int32_t i = 0; i < n; i++, X += ax, Y += bx, Z += cx) {
-                const int32_t f = X >> 31, g = Y >> 31;
-                const int32_t q = Q[(((Y ^ g) >> 10) << 6) | ((X ^ f) >> 10)] ^ (f & 0x7FC0) ^ (g & 0xFFC0);
-                const int32_t v = (S[ZI[Z >> 10] + RI[q & 63] + D[((q >> 6) + sg) & 1023]] >> hi) & 15;
-                if (!v) continue;
-                hit |= 1u << i;
-                to[i] = C[v];
-              }
-              V |= (uint64_t)hit << x;
-            }
-          }
-        }
-      }
-      o.M[y & 3] = V;
-      U = o.M;
-    }
-    cov[y & 3] = V;
     uint32_t* was = WAS + y * W;
     if (first) memcpy(was, out, sizeof out);
     for (int32_t x = 0; x < W; x++) {

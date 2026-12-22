@@ -104,7 +104,7 @@ const VOX = [
   },
   // beet, onion
   (z, p) => {
-    if (z > 640 && p < 26 + tdiv(1000 - z, 6)) return 1;
+    if (z > 640 && z < 880 && p < 30 + tdiv(900 - z, 5)) return 1;
     const r = hyp(z > 0 ? (z * 340) >> 8 : (z * 330) >> 8, p);
     if (r > 1000) return 0;
     if (r > 945) return 1;
@@ -227,10 +227,12 @@ const VOX = [
   },
 ];
 // what each solid's index is made of: segments round the axis, bits of z, of rho, of f, whether the
-// two ends differ
+// two ends differ; and the narrowest egg it fits, half across and half along
 const SHAPE = [
-  [10, 5, 5, 4, 0], [17, 5, 5, 4, 0], [13, 5, 5, 4, 0], [8, 5, 5, 4, 0], [1, 7, 6, 1, 1], [5, 5, 5, 4, 0], [9, 5, 5, 4, 0], [1, 7, 6, 1, 1],
-  [6, 5, 5, 4, 0], [5, 5, 5, 4, 0], [6, 5, 5, 4, 0], [14, 5, 5, 4, 0], [12, 6, 5, 3, 1], [4, 5, 5, 4, 0], [9, 6, 5, 3, 1],
+  [10, 5, 5, 4, 0, 885, 1000], [17, 5, 5, 4, 0, 870, 1000], [13, 5, 5, 4, 0, 760, 1000], [8, 5, 5, 4, 0, 825, 1000],
+  [1, 7, 6, 1, 1, 1000, 885], [5, 5, 5, 4, 0, 900, 1000], [9, 5, 5, 4, 0, 880, 975], [1, 7, 6, 1, 1, 1000, 1000],
+  [6, 5, 5, 4, 0, 1000, 1000], [5, 5, 5, 4, 0, 665, 1000], [6, 5, 5, 4, 0, 1000, 1000], [14, 5, 5, 4, 0, 745, 1000],
+  [12, 6, 5, 3, 1, 820, 1000], [4, 5, 5, 4, 0, 1000, 1000], [9, 6, 5, 3, 1, 1000, 1000],
 ];
 // palettes: name, solid, then colours 1..
 const PAL = [
@@ -488,14 +490,38 @@ export function update(dt, input, params) {
 
 const newSlice = () => ({
   S: SOLID[0], D: FOLD[0], Z: ZT[0], R: RT[0], s: 0, g: 0,
-  x: 0, y: 0, r: 0, iv: 0, ax: 0, ay: 0, bx: 0, by: 0, b0: 0, cx: 0, cy: 0, c0: 0,
+  ex: 0, ey: 0, hx: 0, hy: 0, m: 0, iv: 0, // the ellipse it is looked for in, LEDs Q8, how it leans, Q14
+  x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0, b0: 0, cx: 0, cy: 0, c0: 0,
   P: new Int32Array(32), // its colours, lit and in shade
-  M: new Uint8Array(4 * W), // where it and all above it are, the last four rows
+  M: new Uint8Array(4 * W), // where what lies above it is, the last four rows
 });
 const SL = Array.from({ length: MF * MS }, newSlice);
 const COV = [0, 1, 2, 3].map(() => new Uint8Array(W)); // what of the last four rows is covered
 const OUT = new Int32Array(W); // a row
 const CL = new Int32Array(6 * W);
+
+// The ellipse a slice of a fruit's egg shows: v along the cut from the axis' own shadow on it, thousandths,
+// Ia and Ic one over the egg's half widths squared, Q14.
+function frame(o, r, w, ca, sa, cb, sb, ea, ec) {
+  const Ia = tdiv(tdiv(16384000, ea) * 1000, ea), Ic = tdiv(tdiv(16384000, ec) * 1000, ec);
+  const Y = -((w * sa) >> 14), Z = (w * ca) >> 14;
+  const P = (((ca * ca) >> 14) * Ia + ((sa * sa) >> 14) * Ic) >> 14;
+  const Q = (((ca * Y) >> 14) * Ia + ((sa * Z) >> 14) * Ic) >> 14;
+  const v = -tdiv(Q * 16384, P);
+  const T = 1000000 - ((Y * Y) >> 8) * (Ia >> 6) - ((Z * Z) >> 8) * (Ic >> 6) - Q * v;
+  if (T < 400) return false;
+  const q = isqrt(T), A = tdiv(tdiv(ea * q, 1000) * (r >> 2), 1000), B = tdiv(tdiv(q * 128, isqrt(P)) * (r >> 2), 1000);
+  const y2 = ((A * A >> 6) * ((sb * sb) >> 14) + (B * B >> 6) * ((cb * cb) >> 14)) >> 8, y = isqrt(y2);
+  if (y < 24) return false;
+  const c = tdiv(v * r, 1000);
+  o.ex = o.x - ((c * sb) >> 14);
+  o.ey = o.y + ((c * cb) >> 14);
+  o.hy = y * 4;
+  o.hx = tdiv(A * B, y) * 4;
+  o.m = tdiv(((A * A - B * B) >> 6) * ((sb * cb) >> 14), y2 >> 6);
+  o.iv = tdiv(1 << 24, o.hy);
+  return true;
+}
 
 export function draw(display, params) {
   const s = params.st;
@@ -504,7 +530,7 @@ export function draw(display, params) {
   let no = 0;
   for (const b of s.F) {
     if (b.r < 128) continue;
-    const [k, K] = PAL[b.k];
+    const [k, K] = PAL[b.k], [, , , , , ea, ec] = SHAPE[k];
     // how it is cut, a quarter turn 16384
     let al = b.th >> 2;
     al = s.k1 < 0 ? (al * (256 + s.k1)) >> 8 : 16384 - (((16384 - al) * (256 - s.k1)) >> 8);
@@ -522,9 +548,7 @@ export function draw(display, params) {
       const off = tdiv((i * 2 - m + 1) * gap, 2);
       o.x = b.x + ((off * cf) >> 14);
       o.y = b.y + ((off * sf) >> 14);
-      o.r = tdiv(b.r * isqrt(1000000 - w * w), 1000);
-      if (o.y + o.r < -512 || o.y - o.r > H * 256 + 512 || o.r < 128) continue;
-      o.iv = tdiv(1 << 24, o.r);
+      if (!frame(o, b.r, w, ca, sa, cb, sb, ea, ec) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
       const W0 = w * 64;
       o.ax = (A * cb) >> 14;
       o.ay = (A * sb) >> 14;
@@ -574,12 +598,13 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) OUT[x] = CL[((x > 0 ? s1[x - 1] : 0) + (x > 1 ? s2[x - 2] : 0)) * 2 * W + th * W + x];
     const V = COV[y & 3];
     V.fill(0);
-    let U = null; // what lies above
     for (let i = 0; i < no; i++) {
-      const o = SL[i], q0 = ((y - 2) & 3) * W, dy = y * 256 + at - o.y, t = (iabs(dy) * (o.iv >> 4)) >> 12;
+      const o = SL[i], M = o.M, q0 = ((y - 2) & 3) * W;
+      M.set(V, (y & 3) * W);
+      const e = y * 256 + at - o.ey, t = (iabs(e) * (o.iv >> 4)) >> 12;
       if (t < 256) {
-        const h = (o.r * CH[t]) >> 8, dx = at - o.x;
-        const a = clip((-dx - h + 255) >> 8, 0, W), z = clip(((h - dx) >> 8) + 1, 0, W);
+        const dy = y * 256 + at - o.y, dx = at - o.x, h = (o.hx * CH[t]) >> 8, c = o.ex + ((e * o.m) >> 14) - at;
+        const a = clip((c - h + 255) >> 8, 0, W), z = clip(((c + h) >> 8) + 1, 0, W);
         let X = ((o.ax * dx + o.ay * dy) >> 8) + a * o.ax;
         let Y = ((o.bx * dx + o.by * dy) >> 8) + o.b0 + a * o.bx;
         let Z = ((o.cx * dx + o.cy * dy) >> 8) + o.c0 + a * o.cx;
@@ -590,11 +615,9 @@ export function draw(display, params) {
           const v = (o.S[o.Z[(Z >> 10) + 64] + o.R[q & 63] + o.D[((q >> 6) + o.g) & 1023]] >> o.s) & 15;
           if (!v) continue;
           V[x] = 1;
-          OUT[x] = o.P[v + (U && x > 0 && U[q0 + x - 1] ? 16 : 0)];
+          OUT[x] = o.P[v + (x > 0 && M[q0 + x - 1] ? 16 : 0)];
         }
       }
-      o.M.set(V, (y & 3) * W);
-      U = o.M;
     }
     for (let x = 0; x < W; x++) {
       const p = y * W + x, a = OUT[x], b = first ? a : s.was[p], v = (a & b) + (((a ^ b) & 0xfefefe) >> 1);
