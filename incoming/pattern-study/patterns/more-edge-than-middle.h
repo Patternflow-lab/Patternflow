@@ -41,13 +41,14 @@ constexpr int32_t TICK = 16667;            // 60 ticks a second
 constexpr int32_t ND = 7;                  // places for worms: five, and two on their way out
 constexpr int32_t NR = 49, NC = 15;        // ribs down the largest body and points along a rib, edge to edge
 constexpr int32_t NT = 9;                  // coats
+constexpr int32_t NM = 40;                 // specks adrift in the water
 
 float frillK = 0.0f, wormsK = 2.0f, strokeK = 0.0f, pleatsK = 0.06f;  // where the Lab opens them
 
 // by how many swim: how long a body is and how wide to one side, LEDs Q8, and ribs, a few more for every ruffle,
 // and points to a side
-static const int32_t LONG[5] = {23600, 21000, 17000, 14600, 12800};
-static const int32_t WIDE[5] = {6900, 5600, 4600, 3900, 3400};
+static const int32_t LONG[5] = {23600, 20400, 16800, 14400, 12600};
+static const int32_t WIDE[5] = {6900, 5500, 4500, 3800, 3300};
 static const int32_t RIBS[5] = {13, 9, 9, 8, 7};
 static const int32_t SIDE[5] = {6, 5, 4, 4, 3};
 // the coats: back, back lit, mark, rim, inside the rim, belly, belly rim, spare
@@ -69,11 +70,15 @@ struct Worm {
   int32_t x, y, a, av;         // where its middle is, LEDs Q12, which way it swims, and how fast that turns, Q4
   int32_t tx, ty, tl;          // where it is bound and for how long
   int32_t ph, g, rest, next;   // its beat, how hard it beats, how long it glides, and till it glides again
-  int32_t roll, rv, loop;      // how far it leans over, and how far through a somersault it is
+  int32_t roll, rv, loop, whole, flip;  // how far it leans over, how far through a somersault it is, half or whole, and which way it bucks
   int32_t sw, coat, deep, sz, life, lv;  // a slow sway, its coat, how deep it swims, its size
   uint32_t* RAMP;
 };
 
+struct Speck {
+  int32_t x, y, vx, vy, h;  // LEDs Q12, and how bright
+};
+static Speck M[NM];
 static int32_t* CB = nullptr;  // an LED: how near what covers it is << 16, whose it is << 10, which colour << 6, how lit
 static uint32_t *LAST, *RAMPS; // the frame before, 0 where it was water, and every worm's colours
 static uint8_t *TEX, *DEEP;    // the backs, and the water, a place in WATER
@@ -86,6 +91,7 @@ static uint32_t WATER[256];
 static int32_t B[W + 64], PER[24];
 static Worm D[ND];
 static uint32_t rs = 1, t = 0, fr = 0;
+static int32_t WORN[NT], came = 0;  // which of all that came last wore a coat
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static bool init = false;
 
@@ -146,16 +152,17 @@ static int32_t dye(int32_t c, int32_t u, int32_t v) {
 
 void setup() {
   if (CB) return;
-  int32_t* m = (int32_t*)PFMem::alloc((N * 2 + 6 * W) * 4 + ND * 1024 * 4 + 4096 * 2 + NT * 4096 + N);
+  int32_t* m = (int32_t*)PFMem::alloc((N * 2 + 6 * W) * 4 + (ND * 1024 + 64) * 4 + 4096 * 2 + NT * 4096 + N);
   if (!m) return;
   m += 6 * W;  // the light comes from above, and six rows above the panel nothing keeps it off
   LAST = (uint32_t*)m + N;
+  for (int32_t i = 0; i < NT; i++) WORN[i] = -99;
   RAMPS = LAST + N;
   for (int32_t i = 0; i < ND; i++) {
     D[i].on = false;
     D[i].RAMP = RAMPS + i * 1024;
   }
-  SINE = (int16_t*)(RAMPS + ND * 1024);
+  SINE = (int16_t*)(RAMPS + ND * 1024 + 64);
   TEX = (uint8_t*)(SINE + 4096);
   DEEP = TEX + NT * 4096;
   for (int32_t i = 1; i < 24; i++) PER[i] = 65536 / i;
@@ -186,6 +193,8 @@ void setup() {
   }
   // the water, dark below to lit above
   for (int32_t i = 0; i < 256; i++) WATER[i] = mix(SEA[i * 6 / 256], SEA[i * 6 / 256 + 1], i * 6 % 256);
+  // the specks, from hardly there to a pale crumb
+  for (int32_t i = 0; i < 64; i++) RAMPS[ND * 1024 + i] = mix(0x0a4c84u, 0xd8f4e8u, i * 3);
   CB = m;
 }
 
@@ -212,22 +221,24 @@ static void enter(Worm& d, int32_t here) {
   d.on = true;
   d.out = false;
   d.lv = n - 1;
-  // a coat nobody is wearing
-  for (int32_t q = 0; q < 12; q++) {
+  // a coat nobody is wearing, nor the last six that came
+  came++;
+  for (int32_t q = 0; q < 24; q++) {
     d.coat = rnd(NT);
-    bool same = false;
+    bool same = q < 16 && came - WORN[d.coat] < 7;
     for (const Worm& e : D)
       if (&e != &d && e.on && e.coat == d.coat) same = true;
     if (!same) break;
   }
+  WORN[d.coat] = came;
   // a depth nobody is swimming at
   int32_t used = 0;
   for (const Worm& e : D)
     if (&e != &d && e.on) used |= 1 << e.deep;
   d.deep = 0;
   while ((used >> d.deep) & 1) d.deep++;
-  d.sz = 262 - d.deep * 12 - rnd(16);
-  const int32_t from = rnd(4), half = LONG[d.lv] >> 1;  // which side it comes in from: below, above, left or right
+  d.sz = 266 - d.deep * 12 - rnd(40);
+  const int32_t from = rnd(d.lv < 2 ? 3 : 4), half = LONG[d.lv] >> 1;  // which side it comes in from: below, above, left or right
   if (here) {
     d.x = (n < 2 ? 32 : (here & 1 ? 18 : 38) + rnd(8)) * 4096;
     d.y = (20 + (here * 2 - 1) * 44 / n + rnd(8)) * 4096;
@@ -253,30 +264,39 @@ static void enter(Worm& d, int32_t here) {
   d.roll = rnd(12000) - 6000;
   d.rv = 0;
   d.loop = 0;
+  d.whole = 0;
+  d.flip = 1;
   d.sw = rnd(65536);
-  d.life = 1100 + rnd(900);
+  d.life = 800 + rnd(700);
   dress(d);
 }
 
 static inline int32_t nearest(int32_t a) { return ((a + 32768) & 65535) - 32768; }  // a turn, the short way round
 
+// how far over a place u down a body is, 65536 to the turn: a somersault runs down it from the head
+static int32_t over(const Worm& d, int32_t u) {
+  if (!d.loop) return 0;
+  const int32_t v = 16384 - cs(clip(d.loop - (u >> 1), 0, 65536) >> 1);
+  return d.whole ? v * 2 : v;
+}
+
 static void swim(Worm& d) {
   const int32_t half = (LONG[d.lv] >> 1) * 16;
   // where to next
   if (--d.tl <= 0) {
-    int32_t best = -1000000;
-    for (int32_t q = 0; q < 6; q++) {
-      const int32_t x = 14 + rnd(36), y = 12 + rnd(104);
-      int32_t v = imin(iabs(y - (d.y >> 12)) * 2 - iabs(x - (d.x >> 12)), 100);
+    int32_t best = -1;
+    d.ty = (d.y < H * 2048 ? 92 : 12) + rnd(24);
+    for (int32_t q = 0; q < 4; q++) {
+      const int32_t x = 12 + rnd(40);
+      int32_t v = 99;
       for (const Worm& e : D)
-        if (&e != &d && e.on) v += imin(iabs(x - e.tx) + iabs(y - e.ty), 60);
+        if (&e != &d && e.on) v = imin(v, iabs(x - e.tx));
       if (v > best) {
         best = v;
         d.tx = x;
-        d.ty = y;
       }
     }
-    d.tl = 200 + rnd(260);
+    d.tl = 260 + rnd(200);
     if (d.out) {
       // off by the nearer end
       d.ty = d.y < H * 2048 ? -300 : H + 300;
@@ -290,7 +310,12 @@ static void swim(Worm& d) {
   const int32_t ex = d.tx - (d.x >> 12), ey = d.ty - (d.y >> 12);
   // which side of its nose that is, and how far
   const int32_t side = ey * cs(d.a) - ex * sn(d.a), fore = ex * cs(d.a) + ey * sn(d.a);
-  const int32_t to = fore > 0 && iabs(side) < (fore >> 1) ? (iabs(side) / ((fore >> 10) + 1)) >> 3 : 64, want = side > 0 ? to : -to;
+  const int32_t to = d.loop ? 0 : fore > 0 && iabs(side) < (fore >> 1) ? (iabs(side) / ((fore >> 10) + 1)) >> 3 : 64, want = side > 0 ? to : -to;
+  // There is no room to turn round in. What lies behind it, it reaches by going head over tail.
+  if (fore < 0 && iabs(side) < -fore && !d.loop) {
+    d.loop = 1;
+    d.whole = 0;
+  }
   d.av += (want * 34 - d.av) >> 5;
   d.a = (d.a + (d.av >> 4)) & 65535;
   // it beats, and now and then it lets go, spreads out and sinks
@@ -302,14 +327,25 @@ static void swim(Worm& d) {
   } else {
     d.g += d.g > 256 ? -1 : (287 - d.g) >> 5;
     if (--d.next <= 0) {
-      if (rnd(5) < 2 && !d.loop) d.loop = 1;
+      if (rnd(5) < 2 && !d.loop) d.loop = d.whole = 1;
       else d.rest = 70 + rnd(80);
       d.next = 380 + rnd(700);
     }
   }
+  // how much of its middle's way goes along the panel while it turns over
+  int32_t along = 16384;
   if (d.loop) {
-    d.loop += 1;
-    if (d.loop > 240) d.loop = 0;
+    along = cs(over(d, 32768));
+    d.loop += d.whole ? 400 : 560;
+    if (d.loop > 98304) {
+      d.loop = 0;
+      if (!d.whole) {
+        // head over tail and on its back is the same as the other way round and rolled over
+        d.a ^= 32768;
+        d.roll ^= 32768;
+        d.flip = -d.flip;
+      }
+    }
   }
   if (!d.out && d.life < 5000) {
     // it is loath to leave
@@ -318,8 +354,8 @@ static void swim(Worm& d) {
     d.y += (y < 34 ? 34 - y : y > 94 ? 94 - y : 0) * 64;
   }
   const int32_t v = ((((400 + d.lv * 20) * d.g) >> 8) * (100 - iabs(want))) >> 6;
-  d.x += (cs(d.a) * v) >> 13;
-  d.y += (sn(d.a) * v) >> 13;
+  d.x += (((cs(d.a) * v) >> 13) * (along >> 4)) >> 10;
+  d.y += (((sn(d.a) * v) >> 13) * (along >> 4)) >> 10;
   d.ph = (d.ph + (((800 + d.lv * 80) * d.g) >> 8)) & 0xffffff;
   d.sw = (d.sw + 97 + d.deep * 9) & 0xffffff;
   // it leans into its turns and sways, and with its sides out of step it goes on turning over
@@ -342,16 +378,45 @@ static void water(int32_t y0) {
     B[i] = a > 0 && b > 0 ? ((a >> 7) * (b >> 7)) >> 7 : 0;
   }
   uint8_t* o = DEEP + y0 * W;
+  // clouds go over
+  const int32_t cloud = 146 + ((sn((int32_t)(t * 11u)) * 22 + sn((int32_t)(t * 29u + 9000u)) * 12) >> 14);
   for (int32_t y = y0; y < y0 + 16; y++) {
-    const int32_t g = 150 - y + ((y * y) >> 9), f = H - y;
+    const int32_t g = cloud - y + ((y * y) >> 9), f = H - y;
     const int32_t* shaft = B + ((y * 100) >> 8);
     for (int32_t x = 0; x < W; x++) *o++ = (uint8_t)clip(g + ((shaft[x] * f) >> 8), 0, 255);
   }
 }
 
+// The specks sink, and a worm that swims by leaves them going the other way. Every other tick.
+static void drift() {
+  for (Speck& m : M) {
+    m.vx -= m.vx >> 4;
+    m.vy += (60 + m.h * 4 - m.vy) >> 4;
+    m.x = (m.x + m.vx) & 0x3ffff;
+    m.y += m.vy;
+    if (m.y & ~0x7ffff) {
+      // out at the bottom and in at the top, somewhere else
+      m.y &= 0x7ffff;
+      m.x = rnd(W) * 4096;
+    }
+  }
+  for (const Worm& d : D)
+    if (d.on) {
+      const int32_t px = (cs(d.a) * d.g) >> 15, py = (sn(d.a) * d.g) >> 15;
+      for (Speck& m : M) {
+        const int32_t dx = (m.x - d.x) >> 12, dy = (m.y - d.y) >> 12;
+        if (iabs(dx) + iabs(dy) < 30) {
+          m.vx -= px;
+          m.vy -= py;
+        }
+      }
+    }
+}
+
 static void tick() {
   t++;
   if (t & 1) water((int32_t)((t >> 1) & 7) * 16);
+  else drift();
   const int32_t n = wanted();
   int32_t in = 0;
   for (const Worm& d : D)
@@ -392,6 +457,11 @@ void update(float dt, const InputFrame& input) {
     const int32_t n = wanted();
     for (int32_t i = 0; i < n; i++) enter(D[i], i + 1);
     for (int32_t y = 0; y < H; y += 16) water(y);
+    for (Speck& m : M) {
+      m.x = rnd(W) * 4096;
+      m.y = rnd(H) * 4096;
+      m.h = rnd(64);
+    }
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) {
@@ -403,12 +473,13 @@ void update(float dt, const InputFrame& input) {
 // lays out a body's points and how each faces the light, and returns how many ribs it took
 static int32_t build(const Worm& d) {
   const int32_t lv = d.lv, nv = SIDE[lv];
-  const int32_t len = (LONG[lv] * d.sz) >> 8, wide = (WIDE[lv] * d.sz) >> 8;
   const int32_t kf = k1 + 256, kp = k4 + 256;  // 0..512
+  const int32_t len = (LONG[lv] * d.sz) >> 8, wide = (((((WIDE[lv] * d.sz) >> 8) * (1105 - ((kf * 5) >> 4))) >> 10) * (940 + ((kp * 5) >> 4))) >> 10;
   const int32_t g = imin(d.g, 256);
-  const int32_t frill = ((4200 + kf * 52) * (90 + ((g * 166) >> 8))) >> 8;  // how far the edge curls, 65536 to the turn
+  const int32_t frill = ((((3400 + kf * 54) * (90 + ((g * 166) >> 8))) >> 8) * (kp < 271 ? 3182 - kp * 4 : 2640 - kp * 2)) >> 11;  // how far the edge curls, 65536 to the turn
   const int32_t waves = ((78000 + kp * 256 + ((kp * kp * 3) >> 2)) * (16 - lv)) >> 4;  // ruffles down a side, Q16, fewer on a small one
   const int32_t nu = RIBS[lv] + ((waves * (20 - lv)) >> 18);
+  const int32_t reach = imin(frill, 30000) >> 4;  // and how far it slides along the body
   const int32_t flat = 8 + ((kp * (180 - (kf >> 2))) >> 9);                 // how much of the half width from the middle stays flat, 256ths
   const int32_t lag = (32768 * (k3 + 256)) >> 9;                            // how far one side is behind the other
   const int32_t buck = 900 + (k3 < 0 ? 2300 - k3 * 30 : (256 - k3) * 2300 / 256);  // how far the whole body bucks
@@ -429,9 +500,7 @@ static int32_t build(const Worm& d) {
     const int32_t u = i * 65536 / nu;  // Q16 down the body
     const int32_t pu = ((u >> 8) * (waves >> 8)) & 0xffffff, ph = pu - d.ph;
     const int32_t an = d.a + ((bend * (32768 - u)) >> 16);
-    // a somersault runs down it from the head
-    const int32_t lp = d.loop ? 32768 - cs(clip(d.loop * 400 - (u >> 1), 0, 65536) >> 1) * 2 : 0;
-    const int32_t pt = lp + ((sn(((u * 5) >> 2) - (d.ph >> 1)) * buck) >> 14);
+    const int32_t pt = over(d, u) + ((sn(((u * 5) >> 2) - (d.ph >> 1)) * buck) >> 14) * d.flip;
     const int32_t ro = d.roll + ((sn(ph + 9000) * (k3 + 256) * 9) >> 14);
     const int32_t ca = cs(an), sa = sn(an), cp = cs(pt), sp = sn(pt), cr = cs(ro), sr = sn(ro);
     const int32_t Tx = (ca * cp) >> 14, Ty = (sa * cp) >> 14, Tz = sp;
@@ -453,7 +522,7 @@ static int32_t build(const Worm& d) {
     const int32_t tame = 110 + ((sn(u >> 1) * 146) >> 14);  // less ruffle at the two ends
     for (int32_t sd = -1; sd < 2; sd += 2) {
       const int32_t pp = ph + (sd < 0 ? lag : 0) + (sn((d.sw >> 1) + (u >> 1)) >> 3);
-      const int32_t c = (((sn(pp) * frill) >> 14) * tame) >> 8, ax = (((((cs(pp) * (frill >> 4)) >> 14) * tame) >> 8) * gw) >> 8;
+      const int32_t c = (((sn(pp) * frill) >> 14) * tame) >> 8, ax = (((((cs(pp) * reach) >> 14) * tame) >> 8) * gw) >> 8;
       int32_t r = 0, h = 0;
       for (int32_t j = 1; j <= nv; j++) {
         const int32_t th = (c * E[j]) >> 7, co = cs(th), si = sn(th);
@@ -540,6 +609,7 @@ static void paint(int32_t n) {
 
 static void frame() {
   memset(CB, 0, N * 4);
+  for (const Speck& m : M) CB[(m.y >> 12) * W + (m.x >> 12)] = ND * 1024 + m.h;
   for (int32_t i = 0; i < ND; i++)
     if (D[i].on) paint(i);
 }

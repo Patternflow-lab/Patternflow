@@ -23,6 +23,7 @@ const TICK = 16667; // 60 ticks a second
 const ND = 7; // places for worms: five, and two on their way out
 const NR = 49, NC = 15; // ribs down the largest body and points along a rib, edge to edge
 const NT = 9; // coats
+const NM = 40; // specks adrift in the water
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -48,8 +49,8 @@ for (let i = 0; i <= 64; i++) {
 GIRTH[65] = GIRTH[64];
 
 // by how many swim: how long a body is and how wide to one side, LEDs Q8, and ribs and points to a side
-const LONG = [23600, 21000, 17000, 14600, 12800];
-const WIDE = [6900, 5600, 4600, 3900, 3400];
+const LONG = [23600, 20400, 16800, 14400, 12600];
+const WIDE = [6900, 5500, 4500, 3800, 3300];
 const RIBS = [13, 9, 9, 8, 7]; // and a few more for every ruffle
 const SIDE = [6, 5, 4, 4, 3];
 
@@ -135,13 +136,15 @@ const newWorm = () => ({
   on: 0, out: 0, x: 0, y: 0, a: 0, av: 0, // where its middle is, LEDs Q12, which way it swims, and how fast that turns, Q4
   tx: 0, ty: 0, tl: 0, // where it is bound and for how long
   ph: 0, g: 256, rest: 0, next: 0, // its beat, how hard it beats, how long it glides, and till it glides again
-  roll: 0, rv: 0, loop: 0, // how far it leans over, and how far through a somersault it is
+  roll: 0, rv: 0, loop: 0, whole: 0, flip: 1, // how far it leans over, how far through a somersault it is, half or whole, and which way it bucks
   sw: 0, coat: 0, deep: 0, sz: 256, life: 0, lv: 0, // a slow sway, its coat, how deep it swims, its size
   RAMP: new Uint32Array(16 * 64),
 });
 const newState = () => ({
-  init: 0, acc: 0, rs: 1, t: 0, k1: 0, k2: 512, k3: 0, k4: 15, f: 0,
+  init: 0, acc: 0, rs: 1, t: 0, k1: 0, k2: 512, k3: 0, k4: 15, f: 0, came: 0,
+  WORN: new Int32Array(NT).fill(-99), // which of all that came last wore a coat
   D: [0, 1, 2, 3, 4, 5, 6].map(newWorm),
+  M: Array.from({ length: NM }, () => ({ x: 0, y: 0, vx: 0, vy: 0, h: 0 })), // the specks, LEDs Q12
   X: new Int16Array(NR * NC), Y: new Int16Array(NR * NC), Z: new Int16Array(NR * NC), // a body's points from its nose, LEDs Q8
   HB: new Uint8Array(NR * NC), HF: new Uint8Array(NR * NC), // how bright its back and its belly are there
   CB: new Int32Array(N), // an LED: how near what covers it is << 16, whose it is << 10, which colour << 6, how lit
@@ -155,6 +158,10 @@ const mix = (a, b, k) => {
   for (let s = 16; s >= 0; s -= 8) v |= (((a >> s) & 255) + (((((b >> s) & 255) - ((a >> s) & 255)) * k) >> 8)) << s;
   return v;
 };
+// the specks, from hardly there to a pale crumb
+const SPECK = new Uint32Array(64);
+for (let i = 0; i < 64; i++) SPECK[i] = mix(0x0a4c84, 0xd8f4e8, i * 3);
+
 // A worm's colours from shade to full light, seen through the water it swims in: eight for its back, and after them
 // its belly under each of those, where a mark shows through.
 const THROUGH = [0, 16, 80, 0, 0, 0, 0, 56];
@@ -176,20 +183,22 @@ function enter(s, d, here) {
   d.on = 1;
   d.out = 0;
   d.lv = n - 1;
-  // a coat nobody is wearing
-  for (let q = 0; q < 12; q++) {
+  // a coat nobody is wearing, nor the last six that came
+  s.came++;
+  for (let q = 0; q < 24; q++) {
     d.coat = rnd(s, NT);
-    let same = false;
+    let same = q < 16 && s.came - s.WORN[d.coat] < 7;
     for (const e of s.D) if (e !== d && e.on && e.coat === d.coat) same = true;
     if (!same) break;
   }
+  s.WORN[d.coat] = s.came;
   // a depth nobody is swimming at
   let used = 0;
   for (const e of s.D) if (e !== d && e.on) used |= 1 << e.deep;
   d.deep = 0;
   while ((used >> d.deep) & 1) d.deep++;
-  d.sz = 262 - d.deep * 12 - rnd(s, 16);
-  const from = rnd(s, 4), half = LONG[d.lv] >> 1; // which side it comes in from: below, above, left or right
+  d.sz = 266 - d.deep * 12 - rnd(s, 40);
+  const from = rnd(s, d.lv < 2 ? 3 : 4), half = LONG[d.lv] >> 1; // which side it comes in from: below, above, left or right
   if (here) {
     d.x = (n < 2 ? 32 : (here & 1 ? 18 : 38) + rnd(s, 8)) << 12;
     d.y = (20 + tdiv((here * 2 - 1) * 44, n) + rnd(s, 8)) << 12;
@@ -215,30 +224,38 @@ function enter(s, d, here) {
   d.roll = rnd(s, 12000) - 6000;
   d.rv = 0;
   d.loop = 0;
+  d.whole = 0;
+  d.flip = 1;
   d.sw = rnd(s, 65536);
-  d.life = 1100 + rnd(s, 900);
+  d.life = 800 + rnd(s, 700);
   dress(d);
 }
 
 const near = (a) => (((a + 32768) & 65535) - 32768); // a turn, the short way round
 
+// how far over a place u down a body is, 65536 to the turn: a somersault runs down it from the head
+function over(d, u) {
+  if (!d.loop) return 0;
+  const v = 16384 - cs(clip(d.loop - (u >> 1), 0, 65536) >> 1);
+  return d.whole ? v * 2 : v;
+}
+
 function swim(s, d) {
   const half = (LONG[d.lv] >> 1) << 4;
   // where to next
   if (--d.tl <= 0) {
-    let best = -1000000;
-    for (let q = 0; q < 6; q++) {
-      const x = 14 + rnd(s, 36), y = 12 + rnd(s, 104);
-      let v = iabs(y - (d.y >> 12)) * 2 - iabs(x - (d.x >> 12));
-      v = v > 100 ? 100 : v;
-      for (const e of s.D) if (e !== d && e.on) v += Math.min(iabs(x - e.tx) + iabs(y - e.ty), 60);
+    let best = -1;
+    d.ty = (d.y < H << 11 ? 92 : 12) + rnd(s, 24);
+    for (let q = 0; q < 4; q++) {
+      const x = 12 + rnd(s, 40);
+      let v = 99;
+      for (const e of s.D) if (e !== d && e.on) v = Math.min(v, iabs(x - e.tx));
       if (v > best) {
         best = v;
         d.tx = x;
-        d.ty = y;
       }
     }
-    d.tl = 200 + rnd(s, 260);
+    d.tl = 260 + rnd(s, 200);
     if (d.out) {
       // off by the nearer end
       d.ty = d.y < H << 11 ? -300 : H + 300;
@@ -252,7 +269,12 @@ function swim(s, d) {
   const ex = d.tx - (d.x >> 12), ey = d.ty - (d.y >> 12);
   // which side of its nose that is, and how far
   const side = ey * cs(d.a) - ex * sn(d.a), fore = ex * cs(d.a) + ey * sn(d.a);
-  const want = side > 0 ? (fore > 0 && side < fore >> 1 ? tdiv(side, (fore >> 10) + 1) >> 3 : 64) : fore > 0 && -side < fore >> 1 ? -(tdiv(-side, (fore >> 10) + 1) >> 3) : -64;
+  const to = d.loop ? 0 : fore > 0 && iabs(side) < fore >> 1 ? tdiv(iabs(side), (fore >> 10) + 1) >> 3 : 64, want = side > 0 ? to : -to;
+  // There is no room to turn round in. What lies behind it, it reaches by going head over tail.
+  if (fore < 0 && iabs(side) < -fore && !d.loop) {
+    d.loop = 1;
+    d.whole = 0;
+  }
   d.av += (want * 34 - d.av) >> 5;
   d.a = (d.a + (d.av >> 4)) & 65535;
   // it beats, and now and then it lets go, spreads out and sinks
@@ -264,14 +286,25 @@ function swim(s, d) {
   } else {
     d.g += d.g > 256 ? -1 : (287 - d.g) >> 5;
     if (--d.next <= 0) {
-      if (rnd(s, 5) < 2 && !d.loop) d.loop = 1;
+      if (rnd(s, 5) < 2 && !d.loop) d.loop = d.whole = 1;
       else d.rest = 70 + rnd(s, 80);
       d.next = 380 + rnd(s, 700);
     }
   }
+  // how much of its middle's way goes along the panel while it turns over
+  let along = 16384;
   if (d.loop) {
-    d.loop += 1;
-    if (d.loop > 240) d.loop = 0;
+    along = cs(over(d, 32768));
+    d.loop += d.whole ? 400 : 560;
+    if (d.loop > 98304) {
+      d.loop = 0;
+      if (!d.whole) {
+        // head over tail and on its back is the same as the other way round and rolled over
+        d.a ^= 32768;
+        d.roll ^= 32768;
+        d.flip = -d.flip;
+      }
+    }
   }
   if (!d.out && d.life < 5000) {
     // it is loath to leave
@@ -280,8 +313,8 @@ function swim(s, d) {
     d.y += (y < 34 ? 34 - y : y > 94 ? 94 - y : 0) << 6;
   }
   const v = ((((400 + d.lv * 20) * d.g) >> 8) * (100 - iabs(want))) >> 6;
-  d.x += (cs(d.a) * v) >> 13;
-  d.y += (sn(d.a) * v) >> 13;
+  d.x += ((cs(d.a) * v >> 13) * (along >> 4)) >> 10;
+  d.y += ((sn(d.a) * v >> 13) * (along >> 4)) >> 10;
   d.ph = (d.ph + (((800 + d.lv * 80) * d.g) >> 8)) & 0xffffff;
   d.sw = (d.sw + 97 + d.deep * 9) & 0xffffff;
   // it leans into its turns and sways, and with its sides out of step it goes on turning over
@@ -303,15 +336,44 @@ function water(s, y0) {
     const a = sn(i * 900 + t * 21) + sn(i * 1493 - t * 13 + 20000), b = sn(i * 577 - t * 9 + 7000);
     B[i] = a > 0 && b > 0 ? ((a >> 7) * (b >> 7)) >> 7 : 0; // 0..255
   }
+  // clouds go over
+  const cloud = 146 + ((sn(t * 11) * 22 + sn(t * 29 + 9000) * 12) >> 14);
   for (let y = y0; y < y0 + 16; y++) {
-    const g = 150 - y + ((y * y) >> 9), f = H - y, sl = (y * 100) >> 8;
+    const g = cloud - y + ((y * y) >> 9), f = H - y, sl = (y * 100) >> 8;
     for (let x = 0, p = y * W; x < W; x++, p++) DEEP[p] = clip(g + ((B[x + sl] * f) >> 8), 0, 255);
   }
+}
+
+// The specks sink, and a worm that swims by leaves them going the other way. Every other tick.
+function drift(s) {
+  for (const m of s.M) {
+    m.vx -= m.vx >> 4;
+    m.vy += (60 + m.h * 4 - m.vy) >> 4;
+    m.x = (m.x + m.vx) & 0x3ffff;
+    m.y += m.vy;
+    if (m.y & ~0x7ffff) {
+      // out at the bottom and in at the top, somewhere else
+      m.y &= 0x7ffff;
+      m.x = rnd(s, W) << 12;
+    }
+  }
+  for (const d of s.D)
+    if (d.on) {
+      const px = (cs(d.a) * d.g) >> 15, py = (sn(d.a) * d.g) >> 15;
+      for (const m of s.M) {
+        const dx = (m.x - d.x) >> 12, dy = (m.y - d.y) >> 12;
+        if (iabs(dx) + iabs(dy) < 30) {
+          m.vx -= px;
+          m.vy -= py;
+        }
+      }
+    }
 }
 
 function tick(s) {
   s.t = (s.t + 1) >>> 0;
   if (s.t & 1) water(s, ((s.t >> 1) & 7) * 16);
+  else drift(s);
   const n = (s.k2 + 128) >> 8;
   let in_ = 0;
   for (const d of s.D) if (d.on && !d.out) in_++;
@@ -345,6 +407,11 @@ export function update(dt, input, params) {
     const n = (s.k2 + 128) >> 8;
     for (let i = 0; i < n; i++) enter(s, s.D[i], i + 1);
     for (let y = 0; y < H; y += 16) water(s, y);
+    for (const m of s.M) {
+      m.x = rnd(s, W) << 12;
+      m.y = rnd(s, H) << 12;
+      m.h = rnd(s, 64);
+    }
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
@@ -361,12 +428,13 @@ for (let i = 1; i < 24; i++) PER[i] = tdiv(65536, i);
 function build(s, d) {
   const { X, Y, Z, HB, HF } = s;
   const lv = d.lv, nv = SIDE[lv];
-  const len = (LONG[lv] * d.sz) >> 8, wide = (WIDE[lv] * d.sz) >> 8;
   const kf = s.k1 + 256, kp = s.k4 + 256; // 0..512
+  const len = (LONG[lv] * d.sz) >> 8, wide = (((((WIDE[lv] * d.sz) >> 8) * (1105 - ((kf * 5) >> 4))) >> 10) * (940 + ((kp * 5) >> 4))) >> 10;
   const g = d.g > 256 ? 256 : d.g;
-  const frill = ((4200 + kf * 52) * (90 + ((g * 166) >> 8))) >> 8; // how far the edge curls, 65536 to the turn
+  const frill = ((((3400 + kf * 54) * (90 + ((g * 166) >> 8))) >> 8) * (kp < 271 ? 3182 - kp * 4 : 2640 - kp * 2)) >> 11; // how far the edge curls, 65536 to the turn
   const waves = ((78000 + kp * 256 + ((kp * kp * 3) >> 2)) * (16 - lv)) >> 4; // ruffles down a side, Q16, fewer on a small one
   const nu = RIBS[lv] + ((waves * (20 - lv)) >> 18);
+  const reach = Math.min(frill, 30000) >> 4; // and how far it slides along the body
   const flat = 8 + ((kp * (180 - (kf >> 2))) >> 9); // how much of the half width from the middle stays flat, 256ths
   const lag = 32768 * (s.k3 + 256) >> 9; // how far one side is behind the other
   const buck = 900 + (s.k3 < 0 ? 2300 - s.k3 * 30 : tdiv((256 - s.k3) * 2300, 256)); // how far the whole body bucks
@@ -387,13 +455,7 @@ function build(s, d) {
     const u = tdiv(i * 65536, nu); // Q16 down the body
     const pu = ((u >> 8) * (waves >> 8)) & 0xffffff, ph = pu - d.ph;
     const an = d.a + ((bend * (32768 - u)) >> 16);
-    // a somersault runs down it from the head
-    let lp = 0;
-    if (d.loop) {
-      const q = clip(d.loop * 400 - (u >> 1), 0, 65536) >> 1;
-      lp = 32768 - cs(q) * 2;
-    }
-    const pt = lp + ((sn((u * 5 >> 2) - (d.ph >> 1)) * buck) >> 14);
+    const pt = over(d, u) + ((sn((u * 5 >> 2) - (d.ph >> 1)) * buck) >> 14) * d.flip;
     const ro = d.roll + ((sn(ph + 9000) * (s.k3 + 256) * 9) >> 14);
     const ca = cs(an), sa = sn(an), cp = cs(pt), sp = sn(pt), cr = cs(ro), sr = sn(ro);
     const Tx = (ca * cp) >> 14, Ty = (sa * cp) >> 14, Tz = sp;
@@ -415,7 +477,7 @@ function build(s, d) {
     const tame = 110 + ((sn(u >> 1) * 146) >> 14); // less ruffle at the two ends
     for (let sd = -1; sd < 2; sd += 2) {
       const pp = ph + (sd < 0 ? lag : 0) + (sn((d.sw >> 1) + (u >> 1)) >> 3);
-      const c = (((sn(pp) * frill) >> 14) * tame) >> 8, ax = ((((cs(pp) * (frill >> 4)) >> 14) * tame) >> 8) * gw >> 8;
+      const c = (((sn(pp) * frill) >> 14) * tame) >> 8, ax = ((((cs(pp) * reach) >> 14) * tame) >> 8) * gw >> 8;
       let r = 0, h = 0;
       for (let j = 1; j <= nv; j++) {
         const th = (c * E[j]) >> 7, co = cs(th), si = sn(th);
@@ -502,11 +564,12 @@ export function draw(display, params) {
   for (let first = !s.f, go = true; go; first = false) {
     go = first;
     CB.fill(0);
+    for (const m of s.M) CB[(m.y >> 12) * W + (m.x >> 12)] = 7168 + m.h;
     for (const d of D) if (d.on) paint(s, d);
     for (let y = 0, p = 0; y < H; y++)
       for (let x = 0; x < W; x++, p++) {
         const c = CB[p], w = WATER[DEEP[p]], l = LAST[p];
-        let v = c ? D[(c >> 10) & 7].RAMP[c & 1023] : 0;
+        let v = !c ? 0 : (c & 7168) < 7168 ? D[(c >> 10) & 7].RAMP[c & 1023] : SPECK[c & 63];
         // whatever swims nearer keeps the light off
         const n = p < 6 * W ? 0 : CB[p - 6 * W];
         if (c && n > c && (n ^ c) & 0x1c00) v = ((v >> 1) & 0x7f7f7f) + ((v >> 4) & 0x0f0f0f);
