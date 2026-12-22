@@ -257,11 +257,11 @@ static void lay() {
 // What the hands go for next: height, foot, belly and where, neck and where, lip
 static void choose() {
   int32_t jar[7], bowl[7], bottle[7];
-  jar[0] = between(78, 100);
-  jar[1] = between(12, 18);
-  jar[2] = between(23, 30);
-  jar[3] = between(300, 640);
-  jar[4] = between(8, 16);
+  jar[0] = between(66, 102);
+  jar[1] = between(10, 21);
+  jar[2] = between(20, 30);
+  jar[3] = between(240, 700);
+  jar[4] = between(7, 20);
   jar[5] = between(760, 900);
   jar[6] = jar[4] + between(2, 11);
   bowl[0] = between(26, 42);

@@ -158,7 +158,7 @@ function lay(s) {
 // What the hands go for next: height, foot, belly and where, neck and where, lip
 function choose(s) {
   const r = (a, b) => a + rnd(s, b - a + 1);
-  const jar = [r(78, 100), r(12, 18), r(23, 30), r(300, 640), r(8, 16), r(760, 900), 0];
+  const jar = [r(66, 102), r(10, 21), r(20, 30), r(240, 700), r(7, 20), r(760, 900), 0];
   jar[6] = jar[4] + r(2, 11);
   const bowl = [r(26, 42), r(9, 13), r(20, 25), r(380, 560), r(25, 28), r(760, 860), r(28, 30)];
   const bottle = [r(98, 105), r(10, 15), r(18, 28), r(200, 420), r(4, 6), r(660, 800), r(6, 11)];
