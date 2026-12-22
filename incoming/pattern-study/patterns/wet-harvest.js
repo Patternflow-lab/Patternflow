@@ -507,7 +507,7 @@ function tick(s) {
       VX[a + k] += fx;
       VY[a + k] += fy;
     }
-    for (let k = b.m; k < b.M; k++) VX[a + k] += o * (b.ph === PUMP ? 24 : 70);
+    for (let k = b.m; k < b.M; k++) VX[a + k] += o * (b.ph === PUMP ? 24 + clip(60 - b.cnt, 0, 60) : 70);
     if (!draws) continue;
     b.pump += 40 + (b.cnt >> 1);
     let best = -1, bd = 1638400;
@@ -559,7 +559,7 @@ function tick(s) {
   for (let k = 0; k < 8; k++) {
     const y = (t * 8 + k) & 127, ph = strip(s, y).ph, up = ph === HAUL || ph === PUMP || ph === OFF ? 6 : 0;
     for (let p = y * W; p < y * W + W; p++) {
-      s.foam[p] -= (s.foam[p] + 7) >> 3;
+      s.foam[p] -= (s.foam[p] + 3) >> 2;
       s.fruit[p] = Math.min(255, s.fruit[p] + up);
     }
   }

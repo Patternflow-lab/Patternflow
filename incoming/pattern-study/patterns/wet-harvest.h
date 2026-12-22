@@ -695,7 +695,7 @@ static void tick() {
       F[k].vx += fx;
       F[k].vy += fy;
     }
-    for (int32_t k = b.m; k < b.M; k++) F[k].vx += o * (b.ph == PUMP ? 24 : 70);
+    for (int32_t k = b.m; k < b.M; k++) F[k].vx += o * (b.ph == PUMP ? 24 + clip(60 - b.cnt, 0, 60) : 70);
     if (!draws) continue;
     b.pump += 40 + (b.cnt >> 1);
     int32_t best = -1, bd = 1638400;
@@ -755,7 +755,7 @@ static void tick() {
     const int32_t up = strip(y).ph >= HAUL ? 6 : 0;
     for (int32_t p = y * W; p < y * W + W; p++) {
       Cell& c = CE[p];
-      c.foam = (uint8_t)(c.foam - ((c.foam + 7) >> 3));
+      c.foam = (uint8_t)(c.foam - ((c.foam + 3) >> 2));
       c.fruit = (uint8_t)imin(255, c.fruit + up);
     }
   }
