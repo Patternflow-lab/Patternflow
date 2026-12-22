@@ -219,38 +219,50 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
-const FB = new Uint32Array(N), TP = [0, 1, 2, 3].map(() => new Int16Array(W)), V = new Int32Array(9);
-const nx = new Int32Array(3), ny = new Int32Array(3), n0 = new Int32Array(3), lu = new Int32Array(3), sc = new Int32Array(3), HF = new Int32Array(3);
+const FB = new Uint32Array(N), OR = new Uint8Array(NP), TP = [0, 1, 2, 3].map(() => new Int16Array(W)), V = new Int32Array(9), three = () => new Int32Array(3);
+const HF = three(), nx = three(), ny = three(), n0 = three(), lu = three(), PP = three(), QQ = three(), BB = three(), CC = three(), SS = three(), DU = three(), EU = three(), BU = three(), DV = three(), EV = three(), BV = three();
 const wear = (c, r) => (Math.imul(c * 7 + r * 13, 11) & 31); // no two dice quite as bright
 // how bright the face is by the edges of its cell: the groove, the lit edge, the dark one
 const shade = (cx, cy, j) => (cx === 0 || cy === 0 ? 70 : cx === 1 || cy === 1 ? 256 : cx === 3 || cy === 3 ? 180 : FLAT + 10 - j);
-// a box on the panel: the layer it is of, its middle, its axes, the LEDs of the face it was and how much nearer it is, or its shadow
-function box(L, cx, cy, A, u0, v0, u1, v1, d, near, dark) {
+// A box on the panel: the layer it is of, its middle, its axes, the LEDs of the face it was, how much nearer it is, and where its shadow falls.
+// The eye looks along z, so a face of the box is a plane z = nx x + ny y + n0 over the panel. The nearest of the three that turn this way is the one that is seen, and
+// what is left of the panel by the three pairs of them is the box. Every pair is a distance in LEDs, so the same three numbers give the outline, the ridges and the soft edge.
+function box(L, cx, cy, A, u0, v0, u1, v1, d, near, sx, sy, dark) {
   HF[0] = ((u1 - u0) * near) >> 1; HF[1] = tdiv((v1 - v0) * near * 32, CT >> 8); HF[2] = (d * near) >> 9;
+  const fx = 128 - cx, fy = 128 - cy, bu = tdiv(65536, near), bv = (bu * CT) >> 14, F = Math.floor;
   let ex = 128, ey = 128;
   for (let i = 0; i < 3; i++) {
-    const a = A[i * 3 + 1], b = A[i * 3 + 2], x = A[i * 3], y = (a * CT + b * ST) >> 14, z = (b * CT - a * ST) >> 14, g = z < 0 ? -1 : 1, mz = Math.max(z * g, 700);
+    const a = A[i * 3 + 1], b = A[i * 3 + 2], x = A[i * 3], y = (a * CT + b * ST) >> 14, z = (b * CT - a * ST) >> 14, g = z < 0 ? -1 : 1, mz = Math.max(z * g, 256);
     V[i * 3] = x; V[i * 3 + 1] = y; V[i * 3 + 2] = z; ex += (iabs(x) * HF[i]) >> 14; ey += (iabs(y) * HF[i]) >> 14;
-    nx[i] = tdiv(-x * g * 256, mz); ny[i] = tdiv(-y * g * 256, mz); n0[i] = tdiv(HF[i] * 16384, mz);
+    nx[i] = tdiv(-x * g * 16384, mz); ny[i] = tdiv(-y * g * 16384, mz); n0[i] = tdiv(HF[i] * 65536, mz);
     lu[i] = clip(110 + ((g * (z * 43 - y * 46 - x * 34)) >> 14), 40, 170);
   }
-  for (let i = 0; i < 3; i++) { const a = i === 0 ? 1 : 0, b = i === 2 ? 1 : 2, p = nx[a] - nx[b], q = ny[a] - ny[b]; sc[i] = tdiv(65536, Math.max(256, isqrt(p * p + q * q))); }
-  const front = V[8] >= 0, x0 = Math.max(0, (cx - ex) >> 8), x1 = Math.min(W - 1, (cx + ex) >> 8), y0 = Math.max(0, (cy - ey) >> 8), y1 = Math.min(H - 1, (cy + ey) >> 8);
-  const um = (u0 + u1) * 128, vm = (v0 + v1) * 128, back = tdiv(65536, near);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
-    let a = 1 << 30, b = -(1 << 30), m = 1 << 30, ni = 0, fi = 0, mi = 0;
-    for (let i = 0; i < 3; i++) { const q = (nx[i] * dx + ny[i] * dy) >> 8; if (q + n0[i] < a) { m = a; mi = ni; a = q + n0[i]; ni = i; } else if (q + n0[i] < m) { m = q + n0[i]; mi = i; } if (q - n0[i] > b) { b = q - n0[i]; fi = i; } }
-    let cov = 256; if (ni !== fi) cov = clip((((a - b) * sc[3 - ni - fi]) >> 8) + 110, 0, 256);
-    if (cov <= 0) continue;
-    const p = y * W + x;
-    if (dark) { FB[p] = dim(FB[p], 256 - ((cov * dark) >> 8)); continue; }
-    a = clip(a, -16383, 16383);
-    const u = (V[0] * dx + V[1] * dy + V[2] * a) >> 14, v = (V[3] * dx + V[4] * dy + V[5] * a) >> 14;
-    const tx = clip((um + ((u * back) >> 8)) >> 8, Math.max(u0, 0), Math.min(u1, W) - 1), ty = clip((vm + ((((v * back) >> 8) * CT) >> 14)) >> 8, Math.max(v0, 0), Math.min(v1, H) - 1);
-    const k = Math.min(256, (lu[ni] * (ni === 2 && front ? shade(L.CX[tx], L.CY[ty], wear(L.CI[tx], L.RI[ty])) : FLAT)) >> 7);
+  for (let k = 0; k < 3; k++) {
+    const i = k === 0 ? 1 : 0, j = k === 2 ? 1 : 2, p = nx[i] - nx[j], q = ny[i] - ny[j], n = Math.max(256, isqrt((p >> 6) * (p >> 6) + (q >> 6) * (q >> 6)));
+    PP[k] = tdiv(p * 512, n) * 2; QQ[k] = tdiv(q * 512, n) * 2; BB[k] = F((PP[k] * fx + QQ[k] * fy) / 256);
+    CC[k] = tdiv((n0[i] - n0[j]) * 128, n) * 128; SS[k] = tdiv((n0[i] + n0[j]) * 128, n) * 128 + 110 * 256;
+  }
+  for (let i = 0; i < 3; i++) { // where on the picture a LED of each face is
+    DU[i] = ((V[0] + F((V[2] * nx[i]) / 16384)) * bu) >> 6; EU[i] = ((V[1] + F((V[2] * ny[i]) / 16384)) * bu) >> 6;
+    DV[i] = ((V[3] + F((V[5] * nx[i]) / 16384)) * bv) >> 6; EV[i] = ((V[4] + F((V[5] * ny[i]) / 16384)) * bv) >> 6;
+    BU[i] = (u0 + u1) * 32768 + ((F((V[2] * n0[i]) / 16384) * bu) >> 2) + F((DU[i] * fx + EU[i] * fy) / 256);
+    BV[i] = (v0 + v1) * 32768 + ((F((V[5] * n0[i]) / 16384) * bv) >> 2) + F((DV[i] * fx + EV[i] * fy) / 256);
+  }
+  const ulo = clip(u0, 0, W - 1), uhi = clip(u1 - 1, 0, W - 1), vlo = clip(v0, 0, H - 1), vhi = clip(v1 - 1, 0, H - 1);
+  const front = V[8] >= 0, x0 = (cx - ex) >> 8, x1 = (cx + ex) >> 8, y0 = (cy - ey) >> 8, y1 = (cy + ey) >> 8;
+  if (dark) for (let y = Math.max(y0, -sy); y <= Math.min(y1, H - 1 - sy); y++) for (let x = Math.max(x0, -sx); x <= Math.min(x1, W - 1 - sx); x++) {
+    const c = clip(Math.min(SS[0] - iabs(BB[0] + PP[0] * x + QQ[0] * y), SS[1] - iabs(BB[1] + PP[1] * x + QQ[1] * y), SS[2] - iabs(BB[2] + PP[2] * x + QQ[2] * y)) >> 8, 0, 256), p = (y + sy) * W + x + sx;
+    if (c) FB[p] = dim(FB[p], 256 - ((c * dark) >> 8));
+  }
+  for (let y = Math.max(y0, 0); y <= Math.min(y1, H - 1); y++) for (let x = Math.max(x0, 0); x <= Math.min(x1, W - 1); x++) {
+    const l0 = BB[0] + PP[0] * x + QQ[0] * y, l1 = BB[1] + PP[1] * x + QQ[1] * y, l2 = BB[2] + PP[2] * x + QQ[2] * y;
+    const cov = Math.min(256, Math.min(SS[0] - iabs(l0), SS[1] - iabs(l1), SS[2] - iabs(l2)) >> 8); if (cov <= 0) continue;
+    const g0 = l0 + CC[0], g1 = l1 + CC[1], g2 = l2 + CC[2]; let i = 2, e = Math.min(g0, g1); // the face, and how far it is to its nearest ridge
+    if (g1 <= 0 && g2 <= 0) { i = 0; e = Math.min(-g1, -g2); } else if (g0 <= 0) { i = 1; e = Math.min(-g0, g2); }
+    const tx = clip((BU[i] + DU[i] * x + EU[i] * y) >> 16, ulo, uhi), ty = clip((BV[i] + DV[i] * x + EV[i] * y) >> 16, vlo, vhi), p = y * W + x;
+    const k = Math.min(256, (lu[i] * (i === 2 && front ? shade(L.CX[tx], L.CY[ty], wear(L.CI[tx], L.RI[ty])) : FLAT)) >> 7);
     let c = dim(L.ramp[L.pic[ty * W + tx]], k);
-    const t = 230 - (((m - a) * sc[3 - ni - mi]) >> 8); if (t > 0) c = mix(c, 0xffffff, t >> 1); // the edge where two of its faces meet
+    e = 230 - (e >> 8); if (e > 0) c = mix(c, 0xffffff, Math.min(e, 230) >> 1); // the edge where two of its faces meet
     FB[p] = cov < 256 ? mix(FB[p], c, cov) : c;
   }
 }
@@ -300,10 +312,14 @@ export function draw(display, params) {
       const u0 = L.XB[c] + 1, u1 = L.XB[c + CL[2]], v0 = L.YB[CL[1]] + 1, v1 = L.YB[CL[1] + CL[3]]; if (v0 >= H) continue;
       const th = lean(p); turn(A0, 16384, 0, 0, th);
       const z = foot(s, v1 - v0, th);
-      box(L, (u0 + u1) * 128, (v0 + v1) * 128 + ((z * ST) >> 14), RT, u0, v0, u1, v1, s.d, 256, 0);
+      box(L, (u0 + u1) * 128, (v0 + v1) * 128 + ((z * ST) >> 14), RT, u0, v0, u1, v1, s.d, 256, 0, 0, 0);
     }
   }
-  for (const f of s.P) if (f.on) { turn(f.A, f.ax, f.ay, f.az, f.th); box(s.L[f.l], f.x + (f.z >> 1), f.y + (f.z >> 2) + 512, RT, f.u0, f.v0, f.u1, f.v1, s.d, 256, 120); }
-  for (const f of s.P) if (f.on) { turn(f.A, f.ax, f.ay, f.az, f.th); box(s.L[f.l], f.x, f.y + ((f.z * ST) >> 14), RT, f.u0, f.v0, f.u1, f.v1, s.d, clip(256 + (f.z >> 7), 256, 360), 0); }
+  let n = 0; // the pieces, the nearest last
+  for (let i = 0; i < NP; i++) if (s.P[i].on) { let j = n++; for (; j > 0 && s.P[OR[j - 1]].z > s.P[i].z; j--) OR[j] = OR[j - 1]; OR[j] = i; }
+  for (let i = 0; i < n; i++) {
+    const f = s.P[OR[i]], up = (f.z * ST) >> 14; turn(f.A, f.ax, f.ay, f.az, f.th);
+    box(s.L[f.l], f.x, f.y + up, RT, f.u0, f.v0, f.u1, f.v1, s.d, clip(256 + (f.z >> 7), 256, 360), (f.z + 256) >> 9, ((f.z >> 2) + 640 - up) >> 8, 96);
+  }
   for (let p = 0; p < N; p++) { const c = FB[p]; display.setPixel(p & 63, p >> 6, c >> 16, (c >> 8) & 255, c & 255); }
 }
