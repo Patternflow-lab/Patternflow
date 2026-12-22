@@ -10,7 +10,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 210 KB in one piece from the heap: the storeys, what stands beside each
+// Cost. Everything is integer. setup() takes 220 KB in one piece from the heap: the storeys, what stands beside each
 // step of each of their columns, and a colour and a sideways shift for each LED. PFMem takes PSRAM first. A column is
 // walked down its own staircase, so a LED is worked out once, and what a LED needs from the columns beside it is read
 // only where one of the four on either side is folded otherwise. No libm call runs after setup().
