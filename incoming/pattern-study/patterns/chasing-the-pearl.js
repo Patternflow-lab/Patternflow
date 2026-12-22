@@ -515,7 +515,7 @@ function slice(s, d, i, hs) {
   const Ux = -SIN[a1], Uy = SIN[(a1 + 256) & 1023];
   const key = pileOf(s, d, j0), base = d.lv * 4;
   const lx = -((Nx * 3 + Ny * 4) >> 2); // toward the light, up and to the left
-  const lt = 24 + (hq >> 3), iw = tdiv(65536, w);
+  const lt = 29 + (hq >> 3), iw = tdiv(65536, w);
   let hb = hq >> 4;
   hb = (hb < 1 ? 1 : hb > 15 ? 15 : hb) << 12;
   const col = iabs(Nx) >= iabs(Ny);
@@ -542,12 +542,13 @@ function slice(s, d, i, hs) {
       const v = (ex * Nx + ey * Ny) >> 14, av = v < 0 ? -v : v;
       const bq = bl - (((ex * Tx + ey * Ty) >> 14) << 2); // LEDs Q8 behind the head
       if (bq < 0) continue;
-      const lit = (v * (lx >> 6) * iw) >> 19; // -20..20 across the body
+      let lit = (v * (lx >> 6) * iw) >> 19; // across the body, the far side less dark than the near side is bright
+      if (lit < 0) lit >>= 1;
       let m, sh;
       if (av > w) {
         // the ruffle: points that flutter
         const z = ((bq >> 3) + (SIN[((bq >> 2) + s.t * 14) & 1023] >> 11)) % 160;
-        if ((av - w) * 160 > fr * (60 + (z < 80 ? z : 160 - z) * 5 / 4)) continue;
+        if ((av - w) * 160 > fr * (60 + (((z < 80 ? z : 160 - z) * 5) >> 2))) continue;
         m = 3;
         sh = 26 + tdiv((av - w) * 16, fr) + (lit >> 1);
       } else {
@@ -686,7 +687,7 @@ export function draw(display, params) {
         if (x < q || y < q) break;
         const o = p - q * 65;
         if (KB[o] > k && CB[o] >> 12 >= q) {
-          sh = (sh * (q < 4 ? 26 : 32)) >> 6;
+          sh = (sh * (q < 4 ? 32 : 40)) >> 6;
           break;
         }
       }
