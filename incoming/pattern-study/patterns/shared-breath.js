@@ -18,9 +18,9 @@
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
-const MB = 28; // most balloons
-const CNT = [6, 10, 14, 20, 28]; // how many hang on the hose
-const RL = [1690, 1340, 1150, 980, 830]; // how wide a limp one is, by how many: half its width, LEDs Q8
+const MB = 24; // most balloons
+const CNT = [5, 8, 12, 17, 24]; // how many hang on the hose
+const RL = [1800, 1470, 1220, 1040, 880]; // how wide a limp one is, by how many: half its width, LEDs Q8
 const NC = 10; // colours
 const NB = 24; // most drops of colour in the hose
 
@@ -173,10 +173,10 @@ const newBalloon = () => ({
   nx: 0, ny: 0, x: 0, y: 0, ux: 0, uy: 0, // its nozzle and its middle, LEDs Q8, and which way it points, Q14
   ra: 0, rb: 0, rr: 0, // half its length and width, LEDs Q8, and the square, LEDs Q4
   c: 0, pr: 0, ph: 0, off: 0, big: 0, em: 0, z: 0,
-  RP: new Int32Array(128), rk: -1, BT: new Uint8Array(64),
+  RP: new Int32Array(128), rk: -1, BT: new Uint8Array(64), S: new Int8Array(H), E: new Int8Array(H), r0: 0, r1: 0,
 });
 const newState = () => ({
-  init: 0, t: 0, acc: 0, rs: 1, n: 14, k1: 0, k2: 512, k3: 0, k4: 15, kp: 999,
+  init: 0, t: 0, acc: 0, rs: 1, n: 12, k1: 0, k2: 512, k3: 0, k4: 15, kp: 999,
   B: Array.from({ length: MB }, newBalloon),
   PT: new Int32Array(258), // pressure by stretch, Q14, 32 to the unit
   Q: new Int32Array(MB + 2), // pressure along the hose, Q14
@@ -210,6 +210,7 @@ function rubber(s) {
 
 // half its width along a row, by the square of how it leans
 const HW = new Int32Array(32).map((_, i) => tdiv(700 * isqrt(65536 + i * 4096 + 2048), 256));
+const HR = HW.map((w) => tdiv(1 << 18, w));
 const hoseX = (s, y) => 8192 + ((SIN[(((y * 11) >> 8) + s.ph) & 1023] * 5000) >> 14); // y and x LEDs Q8
 
 function hang(s, b, fresh) {
@@ -475,6 +476,70 @@ function dye(s, b, sk) {
     }
 }
 
+// the run of LEDs a balloon covers in each row, S to E - 1, from its middle row up and then down, each
+// looked for where the last one was. A row that only grazes it, where a cell's width may leave a gap, and
+// every row of a torn one have E negative: there each LED is asked again.
+function spans(b) {
+  const { x0, x1, lim, S, E } = b, ay = (b.ay >> 6) * 64, by = (b.by >> 6) * 64;
+  const my = clip(b.y >> 8, 0, H - 1), mx = clip(b.x >> 8, 0, W - 1), ry = (my * 256 + 128 - b.y) >> 2;
+  const rx = (x0 * 256 + 128 - b.x) >> 2;
+  const Am = 56 * 65536 + rx * (b.ax >> 6) + ry * (b.ay >> 6) - x0 * b.ax;
+  const Cm = 64 * 65536 + rx * (b.bx >> 6) + ry * (b.by >> 6) - x0 * b.bx;
+  b.A = Am - my * ay;
+  b.C = Cm - my * by;
+  b.r0 = my;
+  b.r1 = my - 1;
+  let s0 = mx, e0 = mx + 1;
+  for (let way = 1; way >= -1; way -= 2) {
+    let s = s0, e = e0;
+    for (let y = my; y >= 0 && y < H; y += way) {
+      const A = b.A + y * ay, C = b.C + y * by;
+      const on = (x) => {
+        const a = (A + b.ax * x) >> 16, c = (C + b.bx * x) >> 16;
+        return (a | c) & ~127 ? 255 : RM[c * 128 + a]; // how near the edge
+      };
+      if (on(s) < lim) {
+        while (s > x0 && on(s - 1) < lim) s--;
+      } else {
+        const z = Math.min(e + 2, x1), was = s;
+        while (s < z && on(s) >= lim) s++;
+        if (s >= z) {
+          s = was - 1;
+          while (s >= x0 && s > was - 3 && on(s) >= lim) s--;
+          if (s < x0 || s === was - 3) break;
+          e = s + 1;
+          while (s > x0 && on(s - 1) < lim) s--;
+        }
+      }
+      if (e <= s) e = s + 1;
+      if (on(e - 1) < lim) while (e < x1 && on(e) < lim) e++;
+      else while (on(e - 1) >= lim) e--;
+      let gaps = false;
+      if (on((s + e) >> 1) + 16 > lim) {
+        for (let g = 1; g < 5 && s - g >= x0; g++)
+          if (on(s - g) < lim) {
+            s -= g;
+            g = 0;
+          }
+        for (let g = 0; g < 4 && e + g < x1; g++)
+          if (on(e + g) < lim) {
+            e += g + 1;
+            g = -1;
+          }
+        gaps = true;
+      }
+      S[y] = s;
+      E[y] = gaps || b.off ? -e : e;
+      if (y === my) {
+        s0 = s;
+        e0 = e;
+      }
+      if (way > 0) b.r1 = y;
+      else b.r0 = y;
+    }
+  }
+}
+
 // a row of LEDs: whose each is, whose the one above was, how near, which cell, how much of it, and the wall
 const OW = new Int8Array(W), UP = new Int8Array(W), QB = new Int32Array(W), MI = new Uint16Array(W);
 const AL = new Int16Array(W), R3 = new Int32Array(W), G3 = new Int32Array(W), B3 = new Int32Array(W);
@@ -492,12 +557,13 @@ export function draw(display, params) {
   const wc = [0, 1, 2].map((c) => ((w0[c] + tdiv((w1[c] - w0[c]) * wf, 324)) * wk) >> 8);
   for (let j = 0; j < n; j++) {
     const b = B[j];
+    b.r0 = H;
     if (b.off && b.off < 40) continue;
     const st = b.off ? 6 : clip((b.l - 65536) >> 13, 0, 31); // how stretched, 0..31
     if (b.rk !== st) dye(s, b, st);
     // the light that comes through the skin, by how near the edge: least at the rim, where it is thick
     const thru = 12 + st;
-    b.lit = (back * (40 + st * 7)) >> 8;
+    b.lit = Math.max(0, ((back * (44 + st * 7)) >> 8) - 12);
     for (let i = 0; i < 64; i++) {
       const e = i > 31 ? 31 : i; // 32 is the edge
       b.BT[i] = (back * (12 + ((thru * (1024 - e * e)) >> 10))) >> 8;
@@ -513,8 +579,6 @@ export function draw(display, params) {
     const R = b.ra + 256;
     b.x0 = clip(Math.min(b.x - R, b.nx - 300) >> 8, 0, W);
     b.x1 = clip((Math.max(b.x + R, b.nx + 300) >> 8) + 1, 0, W);
-    b.y0 = Math.min(b.y - R, b.ny - 300) >> 8;
-    b.y1 = Math.max(b.y + R, b.ny + 300) >> 8;
     // its shadow, down and to the right, and the ring its own light reaches
     b.sx = b.x + 500 + (b.ra >> 3);
     b.sy = b.y + 760 + (b.ra >> 3);
@@ -522,6 +586,7 @@ export function draw(display, params) {
     b.si = tdiv(1 << 26, b.sr * b.sr);
     b.gr = tdiv(b.rb * 3, 32) + 60;
     b.gi = tdiv(1 << 26, b.gr * b.gr);
+    spans(b);
   }
   // the wall every fourth LED: its colour, the shadow each balloon throws on it, and what shines out of
   // each balloon
@@ -546,7 +611,7 @@ export function draw(display, params) {
   }
   for (let j = 0; j < n; j++) {
     const b = B[j];
-    if (b.off) continue;
+    if (b.off || !b.lit) continue;
     const K = SKIN[b.c], g = b.gr >> 6;
     for (let y = Math.max(0, (b.y >> 10) - g - 1), z = Math.min(GH, (b.y >> 10) + g + 2); y < z; y++) {
       const dy = (y * 1024 + 128 - b.y) >> 4, h = b.gr * b.gr - dy * dy;
@@ -568,15 +633,12 @@ export function draw(display, params) {
     QB.fill(1 << 20);
     for (let j = 0; j < n; j++) {
       const b = B[j];
-      if ((b.off && b.off < 40) || y < b.y0 || y > b.y1) continue;
-      const rx = b.x0 * 256 + 128 - b.x, ry = yc - b.y;
-      let A = 56 * 65536 + (rx >> 2) * (b.ax >> 6) + (ry >> 2) * (b.ay >> 6);
-      let C = 64 * 65536 + (rx >> 2) * (b.bx >> 6) + (ry >> 2) * (b.by >> 6);
-      for (let x = b.x0; x < b.x1; x++, A += b.ax, C += b.bx) {
-        const ia = A >> 16, ic = C >> 16;
-        if ((ia | ic) & ~127) continue;
-        const m = ic * 128 + ia, r2 = RM[m];
-        if (r2 >= b.lim || (b.off && !(PM[m] & 4))) continue;
+      if (y < b.r0 || y > b.r1) continue;
+      const s = b.S[y], e = iabs(b.E[y]);
+      let A = b.A + y * ((b.ay >> 6) * 64) + s * b.ax, C = b.C + y * ((b.by >> 6) * 64) + s * b.bx;
+      for (let x = s; x < e; x++, A += b.ax, C += b.bx) {
+        const m = ((C >> 9) & 0x3f80) + (A >> 16), r2 = RM[m];
+        if (b.E[y] < 0 && (r2 >= b.lim || (b.off && !(PM[m] & 4)))) continue;
         const q = (r2 - 128) * b.rr;
         if (q < QB[x]) {
           QB[x] = q;
@@ -617,7 +679,7 @@ export function draw(display, params) {
     // the hose: a white tube, lit from the left, and the colour that runs in it
     {
       const hx = hoseX(s, yc), sl = iabs(hoseX(s, yc + 128) - hoseX(s, yc - 128)); // x a row, Q8
-      const hw = HW[(sl * sl) >> 12];
+      const hw = HW[(sl * sl) >> 12], hr = HR[(sl * sl) >> 12];
       let cr = 255, cg = 246, cb = 232;
       for (const d of D) {
         const e = 1100 - iabs(yc - d.y);
@@ -629,7 +691,7 @@ export function draw(display, params) {
       }
       const a = clip((hx - hw) >> 8, 0, W), z = clip(((hx + hw) >> 8) + 1, 0, W);
       for (let x = a; x < z; x++) {
-        const t = tdiv((x * 256 + 128 - hx) * 64, hw);
+        const t = ((x * 256 + 128 - hx) * hr) >> 12;
         if (t <= -64 || t >= 64 || AL[x] === 256) continue;
         const e = iabs(t + 14), lv = ((250 - ((e * e) >> 5)) * (256 - ((back * 170) >> 8))) >> 8;
         R3[x] = (cr * lv) >> 8;

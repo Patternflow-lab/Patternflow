@@ -43,12 +43,12 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
-constexpr int32_t MB = 28;       // most balloons
+constexpr int32_t MB = 24;       // most balloons
 constexpr int32_t NC = 10;       // colours
 constexpr int32_t NB = 24;       // most drops of colour in the hose
 
-static const int32_t CNT[5] = {6, 10, 14, 20, 28};            // how many hang on the hose
-static const int32_t RL[5] = {1690, 1340, 1150, 980, 830};  // how wide a limp one is, by how many: half its width, LEDs Q8
+static const int32_t CNT[5] = {5, 8, 12, 17, 24};            // how many hang on the hose
+static const int32_t RL[5] = {1800, 1470, 1220, 1040, 880};  // how wide a limp one is, by how many: half its width, LEDs Q8
 
 // rubber, deep where it is slack and pale where it is stretched, and what is printed on it
 static const uint8_t SKIN[NC][9] = {
@@ -75,12 +75,12 @@ static int16_t SIN[1024];  // Bhaskara's sine, 1024 to the turn, Q14
 static uint8_t* mem = nullptr;
 static uint16_t* RM;      // a balloon on its side: how near the edge, 128 at it, and above that byte what is printed there, a bit a print
 static uint8_t *LF, *GL;  // the lamp on a ball, 0..40, and its reflection, 0..63,
-static uint8_t* LG;       // and the two together at this Lamp
+static uint8_t* LG;       // and the two together at this Lamp, wider at either side for what lies off the ball
 static int32_t lf = -1;
 constexpr int32_t GW = 17, GH = 33;
 static uint8_t WL[GW * GH];      // the light on the wall, every fourth LED,
 static int32_t WF[GH][GW][3];  // and the wall as lit in a frame, Q8, then Q4 with red and blue in one
-static int32_t HW[32];         // half the hose's width along a row, by the square of how it leans
+static int32_t HW[32], HR[32];  // half the hose's width along a row, by the square of how it leans, and 64 over it, Q12
 static bool tablesBuilt = false;
 
 struct Balloon {
@@ -92,10 +92,10 @@ struct Balloon {
   int32_t rk;
   int32_t* RP;  // its colours by light, bare and printed
   // for a frame
-  int32_t lit, ax, ay, bx, by, iv, lim, in, x0, x1, y0, y1, sx, sy, sr, si, gr, gi;
-  uint8_t BT[33];
+  int32_t lit, ax, ay, bx, by, iv, lim, in, x0, x1, sx, sy, sr, si, gr, gi;
+  uint8_t BT[64];
   // for a row: where its cells start, the run of LEDs it covers, what is left of that and what was a row ago
-  int32_t A, C, Am, Cm, r0, r1;
+  int32_t A, C, Am, Cm, r0, r1, thin;
   uint64_t m, up;
   int8_t *S, *E;
 };
@@ -152,7 +152,7 @@ static int32_t arc(int32_t v) {
 
 static void tables() {
   if (tablesBuilt) return;
-  if (!mem) mem = (uint8_t*)PFMem::alloc((size_t)(MB * (128 * 4 + H * 2) + 128 * 128 * 2 + 64 * 64 * 3));
+  if (!mem) mem = (uint8_t*)PFMem::alloc((size_t)(MB * (128 * 4 + H * 2) + 128 * 128 * 2 + 64 * 64 * 4));
   if (!mem) return;
   uint8_t* p = mem;
   for (int32_t j = 0; j < MB; j++) {
@@ -166,7 +166,7 @@ static void tables() {
   GL = p;
   p += 64 * 64;
   LG = p;
-  p += 64 * 64;
+  p += 64 * 128;
   for (int32_t j = 0; j < MB; j++) {
     B[j].S = (int8_t*)p;
     p += H;
@@ -242,7 +242,10 @@ static void tables() {
       const int32_t dx = x * 4 - 14, dy = y * 4 - 24;
       WL[y * GW + x] = (uint8_t)(96 + 150 * 5200 / (5200 + dx * dx + dy * dy));
     }
-  for (int32_t i = 0; i < 32; i++) HW[i] = 700 * isqrt(65536 + i * 4096 + 2048) / 256;
+  for (int32_t i = 0; i < 32; i++) {
+    HW[i] = 700 * isqrt(65536 + i * 4096 + 2048) / 256;
+    HR[i] = (1 << 18) / HW[i];
+  }
   tablesBuilt = true;
 }
 
@@ -534,13 +537,14 @@ static void dye(Balloon& b, int32_t sk) {
 static inline uint64_t run(int32_t s, int32_t e) {  // LEDs s to e - 1 of a row
   return e <= s ? 0 : (~(uint64_t)0 >> (64 - (e - s))) << s;
 }
-// how near a balloon's middle an LED of the row is, by the balloon's own size
+// how near a balloon's middle an LED of the row is, 128 under what the map has
 static inline int32_t near(const Balloon& b, int32_t x) {
-  return ((RM[(((b.C + b.bx * x) >> 9) & 0x3F80) + ((b.A + b.ax * x) >> 16)] & 255) - 128) * b.rr;
+  return (RM[(((b.C + b.bx * x) >> 9) & 0x3F80) + ((b.A + b.ax * x) >> 16)] & 255) - 128;
 }
 
-// the run of LEDs a balloon covers in each row, from its middle row up and then down, each looked for
-// where the last one was
+// the run of LEDs a balloon covers in each row, S to E - 1, from its middle row up and then down, each
+// looked for where the last one was. A row that only grazes it, where a cell's width may leave a gap, and
+// every row of a torn one have E negative: there each LED is asked again.
 static void spans(Balloon& b) {
   const int32_t x0 = b.x0, x1 = b.x1, ax = b.ax, bx = b.bx, ay = (b.ay >> 6) * 64, by = (b.by >> 6) * 64, lim = b.lim;
   const int32_t my = clip(b.y >> 8, 0, H - 1), mx = clip(b.x >> 8, 0, W - 1), ry = (my * 256 + 128 - b.y) >> 2;
@@ -581,7 +585,6 @@ static void spans(Balloon& b) {
       }
       bool gaps = false;
       if (at((s + e) >> 1) + 16 > lim) {
-        // a row that only grazes it, where a cell's width may leave a gap
         for (int32_t g = 1; g < 5 && s - g >= x0; g++)
           if (at(s - g) < lim) s -= g, g = 0;
         for (int32_t g = 0; g < 4 && e + g < x1; g++)
@@ -600,23 +603,6 @@ static void spans(Balloon& b) {
   }
 }
 
-// what a balloon looks like at an LED, and how near the edge that is
-struct Look {
-  int32_t rgb, r2;
-};
-static Look look(const Balloon& b, int32_t x, const uint8_t* lg, bool dark) {
-  const int32_t c = RM[((b.C + b.bx * x) >> 16) * 128 + ((b.A + b.ax * x) >> 16)], r2 = c & 255;
-  int32_t l = b.BT[least(r2 >> 2, 32)] + lg[clip(((x * 256 + 128 - b.x) * b.iv) >> 22, -32, 31)];
-  if (dark) l = (l * 5) >> 3;
-  return {b.RP[((c >> (b.pr + 8)) & 1) * 64 + least(l, 63)], r2};
-}
-
-// an LED on the rim of a balloon, to be laid over the wall
-struct Rim {
-  int32_t c;
-  int16_t x, al;
-};
-
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!tablesBuilt || !init) {
@@ -628,7 +614,11 @@ void draw() {
   const int32_t back = ((k4 + 256) * (k4 + 256)) >> 10, front = 256 - ((back * 226) >> 8);
   if (lf != front) {
     lf = front;
-    for (int32_t i = 0; i < 64 * 64; i++) LG[i] = (uint8_t)(((LF[i] * front) >> 8) + ((GL[i] * 5) >> 3));
+    for (int32_t j = 0; j < 64; j++)
+      for (int32_t i = 0; i < 128; i++) {
+        const int32_t q = j * 64 + clip(i - 32, 0, 63);
+        LG[j * 128 + i] = (uint8_t)(((LF[q] * front) >> 8) + ((GL[q] * 5) >> 3));
+      }
   }
   // the wall's colour, turning from one to the next
   const int32_t wi = (t >> 12) % NW, wf = clip(((t >> 2) & 1023) - 700, 0, 324);
@@ -645,8 +635,8 @@ void draw() {
     if (b.rk != st) dye(b, st);
     // the light that comes through the skin, by how near the edge: least at the rim, where it is thick
     const int32_t thru = 12 + st;
-    b.lit = (back * (40 + st * 7)) >> 8;
-    for (int32_t i = 0; i < 33; i++) {
+    b.lit = most(0, ((back * (44 + st * 7)) >> 8) - 12);
+    for (int32_t i = 0; i < 64; i++) {
       const int32_t e = i > 31 ? 31 : i;  // 32 is the edge
       b.BT[i] = (uint8_t)((back * (12 + ((thru * (1024 - e * e)) >> 10))) >> 8);
     }
@@ -661,8 +651,6 @@ void draw() {
     const int32_t R = b.ra + 256;
     b.x0 = clip(least(b.x - R, b.nx - 300) >> 8, 0, W);
     b.x1 = clip((most(b.x + R, b.nx + 300) >> 8) + 1, 0, W);
-    b.y0 = least(b.y - R, b.ny - 300) >> 8;
-    b.y1 = most(b.y + R, b.ny + 300) >> 8;
     // its shadow, down and to the right, and the ring its own light reaches
     b.sx = b.x + 500 + (b.ra >> 3);
     b.sy = b.y + 760 + (b.ra >> 3);
@@ -699,7 +687,7 @@ void draw() {
   }
   for (int32_t j = 0; j < n; j++) {
     const Balloon& b = B[j];
-    if (b.off) continue;
+    if (b.off || !b.lit) continue;
     const uint8_t* K = SKIN[b.c];
     const int32_t g = b.gr >> 6, x0 = most(0, (b.x >> 10) - g - 1), x1 = least(GW, (b.x >> 10) + g + 2);
     for (int32_t y = most(0, (b.y >> 10) - g - 1), z = least(GH, (b.y >> 10) + g + 2); y < z; y++) {
@@ -720,7 +708,8 @@ void draw() {
       f[0] = least(f[0], 65280) >> 4 << 16 | least(f[2], 65280) >> 4;
       f[1] = least(f[1], 65280) >> 4;
     }
-  uint32_t RB[W], G3[W];  // the wall along a row, red and blue in one, Q8
+  uint32_t out[W];                                       // a row
+  uint32_t wu[20] = {}, wv[20] = {}, du[20] = {}, dv[20] = {};  // the wall along it every fourth LED, and what a row adds
   // the drops there are
   int32_t dy[NB], nd = 0;
   const uint8_t* dk[NB];
@@ -729,145 +718,142 @@ void draw() {
       dy[nd] = D[i].y;
       dk[nd++] = SKIN[D[i].c] + 3;
     }
-  int32_t hx0 = hoseX(0);
-  const auto put = [&](int32_t x, int32_t r, int32_t g, int32_t l) {
-    RB[x] = (uint32_t)(r << 16 | l) << 8;
-    G3[x] = g << 8;
-  };
-  Rim rim[W];
-  int32_t out[W];
-  int8_t row[MB];
+  // the balloons by the row they begin in
+  int8_t next[MB], row[MB];
+  int32_t nx = 0, nb = 0;
+  for (int32_t j = 0; j < n; j++) {
+    if (B[j].r0 >= H) continue;
+    int32_t i = nx++;
+    for (; i > 0 && B[next[i - 1]].r0 > B[j].r0; i--) next[i] = next[i - 1];
+    next[i] = (int8_t)j;
+  }
+  int32_t hx0 = hoseX(0), nn = 0;
   uint64_t above = 0;
   for (int32_t y = 0; y < H; y++) {
     const int32_t yc = y * 256 + 128;
+    // the balloons this row crosses, in their order along the hose
+    int32_t k = 0;
+    for (int32_t i = 0; i < nb; i++)
+      if (B[row[i]].r1 >= y) row[k++] = row[i];
+    nb = k;
+    for (; nn < nx && B[next[nn]].r0 == y; nn++) {
+      int32_t i = nb++;
+      for (; i > 0 && row[i - 1] > next[nn]; i--) row[i] = row[i - 1];
+      row[i] = next[nn];
+      B[next[nn]].m = 0;
+    }
     // whose each LED is: the balloon whose middle is nearest, by its own size
-    int32_t nb = 0;
-    uint64_t all = 0;
-    for (int32_t j = 0; j < n; j++) {
-      Balloon& b = B[j];
-      if (y < b.r0 || y > b.r1) continue;
-      b.up = y == b.r0 ? 0 : b.m;
+    uint64_t all = 0, hid = 0, both = 0;  // and where nothing of the wall can show: well inside one, and not in two
+    for (int32_t j = 0; j < nb; j++) {
+      Balloon& b = B[row[j]];
+      b.up = b.m;
       b.A = b.Am + y * ((b.ay >> 6) * 64);
       b.C = b.Cm + y * ((b.by >> 6) * 64);
-      const int32_t e = b.E[y];
-      b.m = run(b.S[y], iabs(e));
-      if (e < 0)
+      const int32_t s = b.S[y], e = iabs(b.E[y]);
+      b.m = run(s, e);
+      b.thin = b.off || near(b, (s + e) >> 1) + 140 > b.in;
+      if (!b.thin) hid |= run(s + 8, e - 8);
+      if (b.E[y] < 0)
         for (uint64_t m = b.m; m; m &= m - 1) {
           const int32_t x = __builtin_ctzll(m), c = RM[((b.C + b.bx * x) >> 16) * 128 + ((b.A + b.ax * x) >> 16)];
           if ((c & 255) >= b.lim || (b.off && !(c & 1024))) b.m &= ~((uint64_t)1 << x);
         }
-      if (b.m & all)
-        for (int32_t i = 0; i < nb; i++) {
+      if (b.m & all) {
+        both |= b.m & all;
+        for (int32_t i = 0; i < j; i++) {
           Balloon& a = B[row[i]];
           for (uint64_t m = a.m & b.m; m; m &= m - 1) {
             const int32_t x = __builtin_ctzll(m);
-            if (near(b, x) < near(a, x)) a.m &= ~((uint64_t)1 << x);
+            if (near(b, x) * b.rr < near(a, x) * a.rr) a.m &= ~((uint64_t)1 << x);
             else b.m &= ~((uint64_t)1 << x);
           }
         }
+      }
       all |= b.m;
-      row[nb++] = (int8_t)j;
     }
-    // the balloons. What they cover whole is done with, their rims wait for the wall
-    int32_t nr = 0;
-    uint64_t open = ~all;
+    hid &= ~both;
+    // the wall
+    if ((y & 3) == 0) {
+      const int32_t(*f)[3] = WF[y >> 2], (*f1)[3] = WF[(y >> 2) + 1];
+      for (int32_t i = 0; i < GW; i++) {
+        wu[i] = f[i][0] * 4;
+        wv[i] = f[i][1] * 4;
+        du[i] = f1[i][0] - f[i][0];
+        dv[i] = f1[i][1] - f[i][1];
+      }
+    } else {
+      for (int32_t i = 0; i < 20; i++) wu[i] += du[i];
+      for (int32_t i = 0; i < 20; i++) wv[i] += dv[i];
+    }
+    for (int32_t i = 0; i < 16; i++) {
+      if (((uint32_t)(hid >> (i * 4)) & 15) == 15) continue;
+      const uint32_t u = wu[i] * 4, d = wu[i + 1] - wu[i], v = wv[i] * 4, g = wv[i + 1] - wv[i];
+      uint32_t* o = out + i * 4;
+      o[0] = (u >> 8 & 0xFF00FF) | (v & 0xFF00);
+      o[1] = ((u + d) >> 8 & 0xFF00FF) | ((v + g) & 0xFF00);
+      o[2] = ((u + d * 2) >> 8 & 0xFF00FF) | ((v + g * 2) & 0xFF00);
+      o[3] = ((u + d * 3) >> 8 & 0xFF00FF) | ((v + g * 3) & 0xFF00);
+    }
+    if (ft) {
+      // the puff of a burst, running outward over the wall
+      const int32_t R = (fr >> 5) + (24 - ft) * 6, dy = (yc - fy) >> 5, R2 = R * R, h = dy * dy;
+      for (uint64_t m = ~hid; m; m &= m - 1) {
+        const int32_t x = __builtin_ctzll(m), dx = (x * 256 + 128 - fx) >> 5, d2 = dx * dx + h;
+        if (d2 >= R2) continue;
+        const int32_t k = d2 * 40 / R2, e = (((k * k) >> 4) * ft) >> 4, c = out[x];
+        out[x] = least((c >> 16) + e, 255) << 16 | least((c >> 8 & 255) + e, 255) << 8 | least((c & 255) + e, 255);
+      }
+    }
+    // the hose: a white tube, lit from the left, and the colour that runs in it
+    const int32_t hx = hoseX(yc), hx1 = hoseX(yc + 128), lean = ((hx1 - hx0) * (hx1 - hx0)) >> 12, hw = HW[lean], hr = HR[lean];
+    hx0 = hx1;
+    if (uint64_t m = ~hid & run(clip((hx - hw) >> 8, 0, W), clip(((hx + hw) >> 8) + 1, 0, W))) {
+      int32_t cr = 255, cg = 246, cb = 232;
+      for (int32_t i = 0; i < nd; i++) {
+        const int32_t e = 1100 - iabs(yc - dy[i]);
+        if (e <= 0) continue;
+        const uint8_t* K = dk[i];
+        const int32_t k = e > 640 ? 256 : (e * 102) >> 8;  // the ends thin out
+        cr += ((K[0] - cr) * k) >> 8;
+        cg += ((K[1] - cg) * k) >> 8;
+        cb += ((K[2] - cb) * k) >> 8;
+      }
+      for (; m; m &= m - 1) {
+        const int32_t x = __builtin_ctzll(m), s = ((x * 256 + 128 - hx) * hr) >> 12;
+        if (s <= -64 || s >= 64) continue;
+        const int32_t e = iabs(s + 14), lv = ((250 - ((e * e) >> 5)) * (256 - ((back * 170) >> 8))) >> 8;
+        out[x] = (cr * lv) >> 8 << 16 | (cg * lv) >> 8 << 8 | (cb * lv) >> 8;
+      }
+    }
+    // the balloons
     for (int32_t i = 0; i < nb; i++) {
       const Balloon& b = B[row[i]];
       // a crease where it leans on another
       const uint64_t dark = (((all & ~b.m) << 1) | (above & ~b.up)) & b.m;
-      const uint8_t* lg = LG + clip((((yc - b.y) * b.iv) >> 22) + 32, 0, 63) * 64 + 32;
+      const uint8_t *lg = LG + clip((((yc - b.y) * b.iv) >> 22) + 32, 0, 63) * 128 + 64, *BT = b.BT;
+      const int32_t *RP = b.RP, dA = b.ax, dC = b.bx, iv = b.iv << 8, pr = b.pr + 8, in = b.in, ra = b.ra;
       for (uint64_t m = b.m; m;) {
-        int32_t s = __builtin_ctzll(m);
+        const int32_t s = __builtin_ctzll(m);
         const uint64_t rest = ~(m >> s);
-        int32_t e = rest ? s + __builtin_ctzll(rest) : 64;
+        const int32_t e = rest ? s + __builtin_ctzll(rest) : 64;
         m = e > 63 ? 0 : m >> e << e;
-        // the rim at either end, and all of a row that only grazes it
-        const bool thin = (RM[((b.C + b.bx * ((s + e) >> 1)) >> 16) * 128 + ((b.A + b.ax * ((s + e) >> 1)) >> 16)] & 255) + 12 > b.in;
-        const auto edge = [&](int32_t x) {
-          const Look k = look(b, x, lg, (dark >> x) & 1);
-          if (k.r2 <= b.in) {
-            out[x] = k.rgb;
-            return thin;
-          }
-          rim[nr++] = {k.rgb, (int16_t)x, (int16_t)clip(128 + (((128 - k.r2) * b.ra) >> 8), 0, 256)};
-          open |= (uint64_t)1 << x;
-          return true;
-        };
-        while (s < e && edge(s)) s++;
-        while (s < e && edge(e - 1)) e--;
-        const uint8_t* BT = b.BT;
-        const int32_t *RP = b.RP, dA = b.ax, dC = b.bx, iv = b.iv << 8, pr = b.pr + 8;
         int32_t A = b.A + dA * s, C = b.C + dC * s, U = (s * 256 + 128 - b.x) * b.iv;
-        for (int32_t* o = out + s; o < out + e; o++, A += dA, C += dC, U += iv) {
-          const int32_t c = RM[((C >> 9) & 0x3F80) + (A >> 16)], l = BT[(c & 255) >> 2] + lg[U >> 22];
-          *o = RP[(((c >> pr) & 1) << 6) + least(l, 63)];
-        }
-        for (uint64_t k = dark & run(s, e); k; k &= k - 1) {
-          const int32_t x = __builtin_ctzll(k);
-          out[x] = look(b, x, lg, true).rgb;
+        const uint64_t d = dark >> s;
+        for (int32_t x = s; x < e; x++, A += dA, C += dC, U += iv) {
+          const int32_t c = RM[((C >> 9) & 0x3F80) + (A >> 16)], r2 = c & 255;
+          int32_t l = BT[r2 >> 2] + lg[U >> 22];
+          if (d && (dark >> x) & 1) l = (l * 5) >> 3;
+          uint32_t q = RP[(((c >> pr) & 1) << 6) + least(l, 63)];
+          if (r2 > in) {
+            // its rim, laid over the wall
+            const uint32_t a = most(128 + (((128 - r2) * ra) >> 8), 0), w = out[x];
+            q = (((w & 0xFF00FF) * (256 - a) + (q & 0xFF00FF) * a) >> 8 & 0xFF00FF) | (((w & 0xFF00) * (256 - a) + (q & 0xFF00) * a) >> 8 & 0xFF00);
+          }
+          out[x] = q;
         }
       }
     }
     above = all;
-    const int32_t hx = hoseX(yc), hx1 = hoseX(yc + 128), sl = hx1 - hx0, hw = HW[(sl * sl) >> 12];  // x a row, Q8
-    hx0 = hx1;
-    if (open) {
-      // where the wall still shows
-      const int32_t(*f)[3] = WF[y >> 2], (*f1)[3] = WF[(y >> 2) + 1];
-      const uint32_t dn = y & 3, up = 4 - dn;
-      for (int32_t i = 0; i < 16; i++) {
-        if (!((uint32_t)(open >> (i * 4)) & 15)) continue;
-        const uint32_t u = f[i][0] * up + f1[i][0] * dn, d = f[i + 1][0] * up + f1[i + 1][0] * dn - u;
-        const uint32_t v = f[i][1] * up + f1[i][1] * dn, g = f[i + 1][1] * up + f1[i + 1][1] * dn - v;
-        uint32_t *o = RB + i * 4, *q = G3 + i * 4;
-        o[0] = u * 4;
-        o[1] = o[0] + d;
-        o[2] = o[1] + d;
-        o[3] = o[2] + d;
-        q[0] = v * 4;
-        q[1] = q[0] + g;
-        q[2] = q[1] + g;
-        q[3] = q[2] + g;
-      }
-      if (ft) {
-        // the puff of a burst, running outward over the wall
-        const int32_t R = (fr >> 5) + (24 - ft) * 6, dy = (yc - fy) >> 5, R2 = R * R, h = dy * dy;
-        for (uint64_t m = open; m; m &= m - 1) {
-          const int32_t x = __builtin_ctzll(m), dx = (x * 256 + 128 - fx) >> 5, d2 = dx * dx + h;
-          if (d2 >= R2) continue;
-          const int32_t k = d2 * 40 / R2, e = (((k * k) >> 4) * ft) >> 4;
-          put(x, least((int32_t)(RB[x] >> 24) + e, 255), least((int32_t)(G3[x] >> 8) + e, 255), least((int32_t)((RB[x] >> 8) & 255) + e, 255));
-        }
-      }
-      // the hose: a white tube, lit from the left, and the colour that runs in it
-      if (uint64_t m = open & run(clip((hx - hw) >> 8, 0, W), clip(((hx + hw) >> 8) + 1, 0, W))) {
-        int32_t cr = 255, cg = 246, cb = 232;
-        for (int32_t i = 0; i < nd; i++) {
-          const int32_t e = 1100 - iabs(yc - dy[i]);
-          if (e <= 0) continue;
-          const uint8_t* K = dk[i];
-          const int32_t k = e > 640 ? 256 : (e * 102) >> 8;  // the ends thin out
-          cr += ((K[0] - cr) * k) >> 8;
-          cg += ((K[1] - cg) * k) >> 8;
-          cb += ((K[2] - cb) * k) >> 8;
-        }
-        for (; m; m &= m - 1) {
-          const int32_t x = __builtin_ctzll(m), s = (x * 256 + 128 - hx) * 64 / hw;
-          if (s <= -64 || s >= 64) continue;
-          const int32_t e = iabs(s + 14), lv = ((250 - ((e * e) >> 5)) * (256 - ((back * 170) >> 8))) >> 8;
-          put(x, (cr * lv) >> 8, (cg * lv) >> 8, (cb * lv) >> 8);
-        }
-      }
-      for (int32_t i = 0; i < nr; i++) {
-        const Rim& r = rim[i];
-        const int32_t x = r.x, al = r.al, R = RB[x] >> 24, G = G3[x] >> 8, l = (RB[x] >> 8) & 255;
-        put(x, R + ((((r.c >> 16) - R) * al) >> 8), G + ((((r.c >> 8) & 255) - G) * al >> 8), l + ((((r.c & 255) - l) * al) >> 8));
-      }
-      for (uint64_t m = open; m; m &= m - 1) {
-        const int32_t x = __builtin_ctzll(m);
-        out[x] = (RB[x] & 0xFF00FF00) >> 8 | (G3[x] & 0xFF00);
-      }
-    }
     for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, (uint8_t)(out[x] >> 16), (uint8_t)(out[x] >> 8), (uint8_t)out[x]);
   }
   PFCanvas::present();
