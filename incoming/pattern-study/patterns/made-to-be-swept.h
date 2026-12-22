@@ -48,6 +48,7 @@ static const uint32_t SANDS[NP][6] = {
     {0x8c2800, 0xffa000, 0xd21432, 0x0a50c8, 0xfff5dc, 0x008c64}, {0x1a1a50, 0xff5a78, 0xffaa8c, 0x8c50ff, 0xffffff, 0x00c8b4},
     {0x003c64, 0x00c8c8, 0xff7828, 0xffe678, 0xf0ffff, 0xdc1e64}, {0x280a3c, 0x00b464, 0xff3ca0, 0xffdc00, 0xdcf0ff, 0x3c64ff},
 };
+static const uint32_t GROUND[7] = {0x00503c, 0x00466e, 0x0a1e82, 0x3c0a82, 0x640a50, 0x7d061e, 0x7a2600};  // strewn first, all of one, from green round to rust
 // where they lie: the middle in LEDs and how wide, Q8
 static const int16_t TABLE[NC][NC][3] = {
     {{32, 64, 15616}},
@@ -61,7 +62,8 @@ static const int32_t HANDS[8] = {3, 4, 5, 6, 8, 10, 12, 16};
 float petalK = 0.0f, circlesK = 2.0f, broomK = 0.0f, handsK = 0.06f;  // where the Lab opens them
 
 struct Mandala {
-  int32_t cx, cy, rad, ph, t, len, nr, pal, ring, k, at[NR + 1];
+  int32_t slot, cx, cy, rad, ph, t, len, nr, pal, ring, k, at[NR + 1];
+  uint32_t gnd;
   int32_t r0[NR], r1[NR], kind[NR], n[NR], arc[NR], iv[NR], off[NR], way[NR], e[NR];
   uint32_t b[NR], f[NR], a[NR], g[NR];
   int32_t wind, strokes, st, a0, a1, dir, bx, by, ux, uy, load, heap, hx, hy, out, lift, fx, fy;
@@ -70,7 +72,7 @@ struct Mandala {
 static Mandala M[NC];
 static uint32_t *SAND = nullptr, *FB, *COPY;  // what lies on each LED, its colour times how much, how much on top
 static uint8_t* LAID;                         // 1 chalk, 2 poured, 3 swept
-static int16_t SINE[1024], ATN[257], PET[257], LOBE[65], DRAG[65];
+static int16_t SINE[1024], ATN[257], SEC[257], PET[257], LOBE[65], DRAG[65];
 static bool ready = false;
 static uint32_t rs = 1;
 static int32_t acc = 0, count = 0, now = 0, k1 = 0, k3 = 0, hands = 8, star = 0, again = 0;
@@ -116,8 +118,9 @@ static inline uint32_t scale(uint32_t c, int32_t k) {
 
 void setup() {
   constexpr float PI_F = 3.14159265f;
-  for (int32_t i = 0; i < 1024; i++) SINE[i] = (int16_t)PFMath::ifloor(sinf((float)i * PI_F / 512.0f) * 1024.0f + 0.5f);
+  for (int32_t i = 0; i < 1024; i++) SINE[i] = (int16_t)PFMath::ifloor(sinf((float)i * PI_F / 512.0f) * 1024.0f + 0.51f);
   for (int32_t i = 0; i <= 256; i++) ATN[i] = (int16_t)PFMath::ifloor(atanf((float)i / 256.0f) * 2048.0f / PI_F + 0.5f);
+  for (int32_t i = 0; i <= 256; i++) SEC[i] = (int16_t)PFMath::ifloor(sqrtf(1.0f + (float)(i * i) / 65536.0f) * 4096.0f + 0.51f);  // how much longer than its long side a slope is, Q12
   for (int32_t i = 0; i <= 256; i++) PET[i] = (int16_t)PFMath::ifloor(sinf(PI_F * (0.2f + (0.8f * (float)i) / 256.0f)) * 256.0f + 0.5f);  // half the width of a round petal from its foot to its tip
   for (int32_t i = 0; i <= 64; i++) LOBE[i] = (int16_t)(256 - isqrt(65536 - i * i * 16));  // the edge of a round lobe, from its middle to where it meets the next
   for (int32_t i = 0; i <= 64; i++) DRAG[i] = (int16_t)imin(256, PFMath::ifloor((1.0f - sqrtf((float)i / 64.0f)) * 560.0f + 0.5f));  // how much of the broom's own pace the sand under it takes
@@ -128,7 +131,7 @@ void setup() {
   }
   memset(SAND, 0, N * 9 + CO * CO * 4);
   memset(M, 0, sizeof(M));
-  for (int32_t i = 0; i < NC; i++) { M[i].ph = REST; M[i].len = 1; M[i].strokes = 1; M[i].dir = 1; M[i].out = 1; }
+  for (int32_t i = 0; i < NC; i++) { M[i].slot = i; M[i].ph = REST; M[i].len = 1; M[i].strokes = 1; M[i].dir = 1; M[i].out = 1; }
   ready = false; acc = 0; now = 0; count = 0; again = 0;
 }
 
@@ -143,12 +146,13 @@ static uint32_t pick(const uint32_t* C, uint32_t far, uint32_t no) {
   }
   return lum(far) > 128 ? C[0] : C[4];
 }
+static int32_t few() { return clip(2048 / hands, 140, 560); }
 // how many times each ring comes round, for so many hands
 static void fit(Mandala& m) {
   for (int32_t i = 0; i < m.nr; i++) {
     const int32_t h = m.r1[i] - m.r0[i], mid = (m.r0[i] + m.r1[i]) >> 1, round = (mid * 1608) >> 8, k = m.kind[i];  // round: the way round, LEDs Q8
     int32_t n = hands;
-    const int32_t want = k == 7 ? 900 : (h * (k == 0 || k == 1 ? 290 : k == 4 ? 420 : 300)) >> 8;
+    const int32_t want = ((k == 7 ? 900 : (h * (k == 0 || k == 1 ? 290 : k == 4 ? 420 : 300)) >> 8) * few()) >> 8;  // few hands make wide petals
     while (n > 5 && !(n & 1) && round < n * ((want * 150) >> 8)) n >>= 1;
     int32_t mul = 1;
     while (mul < 6 && round > n * (mul + 1) * want) mul++;
@@ -185,6 +189,7 @@ static void design(Mandala& m) {
     if (end) break;
   }
   m.nr = i;
+  const int32_t g = rnd(6); m.gnd = mix(GROUND[g], GROUND[g + 1], rnd(257));
   fit(m);
 }
 // half as wide as a dart or a petal is at v, foot 0 to tip 256: darts are slim and stand apart, petals are fat and touch
@@ -239,12 +244,11 @@ static inline int32_t pull(int32_t th) {  // Q10
   return k1 < 0 ? (star * u) >> 11 : (star * LOBE[u >> 5]) >> 8;
 }
 static void polar(int32_t dx, int32_t dy) {
-  const int32_t ax = iabs(dx), ay = iabs(dy);
-  RR = isqrt(dx * dx + dy * dy);
-  int32_t t = ax >= ay ? ATN[(ay * 256) / imax(1, ax)] : 1024 - ATN[(ax * 256) / ay];
+  const int32_t ax = iabs(dx), ay = iabs(dy), hi = imax(imax(ax, ay), 1), i = (imin(ax, ay) * 256) / hi;
+  int32_t t = ax >= ay ? ATN[i] : 1024 - ATN[i];
   if (dx < 0) t = 2048 - t;
   if (dy < 0) t = -t;
-  PT = (t + 1024) & 4095; PR = RR + ((RR * pull(PT)) >> 10);
+  RR = (hi * SEC[i]) >> 12; PT = (t + 1024) & 4095; PR = RR + ((RR * pull(PT)) >> 10);
 }
 static inline int32_t ringOf(const Mandala& m, int32_t r) { int32_t i = 0; while (i < m.nr - 1 && r >= m.r1[i]) i++; return i; }
 // when, 0 to 1023, a place in a ring is poured
@@ -254,14 +258,14 @@ static inline int32_t when(const Mandala& m, int32_t i, int32_t r, int32_t th) {
   if (m.way[i] == 1 || hands > 8) return q >> 2;
   return imin(1023, iabs(q - 2048) >> 1);
 }
-// the lines snapped in chalk before any sand
+// the ground, and the lines snapped in chalk on it
 static void chalk(const Mandala& m, int32_t o) {
   int32_t q = (PT * hands) & 4095;
   if (q > 2048) q = 4096 - q;
   int32_t d = (((q * PR) >> 8) * 402) / (hands * 1024);  // from the nearest spoke, LEDs Q8
   for (int32_t i = 0; i < m.nr; i++) d = imin(d, iabs(PR - m.r1[i] + 128));
-  const uint32_t a = PR > m.rad ? 0 : (uint32_t)clip(((230 - d) * 110) >> 8, 0, 84);
-  SAND[o] = a << 24 | ((a * 150) >> 8) << 16 | ((a * 165) >> 8) << 8 | (a * 230) >> 8; LAID[o] = 1;
+  const uint32_t a = (uint32_t)clip(m.rad + 128 - PR, 0, 255), c = mix(m.gnd, 0xffffff, clip(((230 - d) * 110) >> 8, 0, 90));
+  SAND[o] = a << 24 | mix(0, c, (int32_t)a); LAID[o] = 1;
 }
 static void lay(const Mandala& m, int32_t x, int32_t y, int32_t o) {  // PR, PT and RR are set
   const int32_t r = RR, th = PT, c = cs(th - 1024), z = sn(th - 1024), kr = 166912 / imax(256, r), pt = (k1 + 256) >> 1;
@@ -314,14 +318,18 @@ static void stroke(Mandala& m) {
 static void begin(Mandala& m, int32_t ph) {
   m.ph = ph; m.t = 0;
   if (ph == CHALK) {
-    design(m); m.len = 44; m.k = 0;
+    const int16_t* T = TABLE[count - 1][m.slot];
+    const int32_t a = rnd(4096);  // no two the same size, nor quite in the same place
+    m.rad = (T[2] * (count > 2 ? 226 + rnd(31) : 196 + rnd(61))) >> 8;
+    m.cx = T[0] + (((T[2] - m.rad) * cs(a)) >> 18); m.cy = T[1] + (((T[2] - m.rad) * sn(a)) >> 18);
+    design(m); m.len = 34; m.k = 0;
     const int32_t R = (m.rad >> 8) + 1;
     for (int32_t y = imax(0, m.cy - R); y < imin(H, m.cy + R); y++) for (int32_t x = imax(0, m.cx - R); x < imin(W, m.cx + R); x++) if (LAID[y * W + x] == 3) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
   } else if (ph == POUR) {
     int32_t sum = 0;
     for (int32_t i = 0; i < m.nr; i++) { m.at[i] = sum; sum += (m.r1[i] - m.r0[i]) * (90 + (m.r0[i] * 80) / m.rad); }
     m.at[m.nr] = sum;
-    m.len = 150 + ((m.rad * 14) >> 8) + rnd(60); m.ring = 0; m.k = 0;
+    m.len = ((150 + ((m.rad * 14) >> 8) + rnd(60)) * (256 + few())) >> 9; m.ring = 0; m.k = 0;
   } else if (ph == KEEP) { m.len = 200 + rnd(112); }  // of 256 of what the knob says
   else if (ph == SWEEP) {
     const int32_t k = k3 + 256; m.wind = (((k * k) >> 8) * 2650) >> 8;  // the turns in one stroke, 4096 each
@@ -332,8 +340,8 @@ static void begin(Mandala& m, int32_t ph) {
     for (int32_t i = 0; i < NB; i++) m.hair[i] = 0;
     m.out = m.cx > 32 || (m.cx == 32 && rnd(2)) ? 1 : -1; m.fx = m.cx * 256 + m.out * (m.rad + 2560); m.fy = m.cy * 256 - 2560;
     stroke(m);
-  } else if (ph == PUSH) { m.len = 34 + (m.rad >> 9); m.lift = 12; m.fx = m.bx; m.fy = m.by; }
-  else if (ph == REST) { m.len = 14 + rnd(40); m.heap = 0; }
+  } else if (ph == PUSH) { m.len = 30 + (m.rad >> 9); m.lift = 12; m.fx = m.bx; m.fy = m.by; }
+  else if (ph == REST) { m.len = 4 + rnd(8); m.heap = 0; }
 }
 static void broom(Mandala& m, int32_t t) {  // where the broom is, t of 1024 along its stroke
   const int32_t r = m.rad + 256 - (((m.rad - 500) * t) >> 10), a = m.a1 + m.dir * ((m.wind * t) >> 10);
@@ -353,7 +361,8 @@ static void drag(Mandala& m, int32_t vx, int32_t vy) {
     if (ox * ox + oy * oy > own) continue;
     const int32_t k = DRAG[d], sx = clip(x * 256 - ((vx * k) >> 8), px * 256, qx * 256 - 256), sy = clip(y * 256 - ((vy * k) >> 8), py * 256, qy * 256 - 256), i = ((sy >> 8) - py) * pw + (sx >> 8) - px;
     const int32_t fx = clip((sx & 255) * 6 - 640, 0, 256), fy = clip((sy & 255) * 6 - 640, 0, 256);  // sharper than a blend, since a grain keeps its colour
-    SAND[y * W + x] = mixa(mixa(COPY[i], COPY[i + 1], fx), mixa(COPY[i + pw], COPY[i + pw + 1], fx), fy); LAID[y * W + x] = 3;
+    SAND[y * W + x] = (fx | fy) & 255 ? mixa(mixa(COPY[i], COPY[i + 1], fx), mixa(COPY[i + pw], COPY[i + pw + 1], fx), fy) : COPY[i + (fx >> 8) + (fy ? pw : 0)];
+    LAID[y * W + x] = 3;
   }
   // every hair of it takes up a colour and leaves a line of it
   const int32_t half = imin(20, rb >> 8);
@@ -364,28 +373,33 @@ static void drag(Mandala& m, int32_t vx, int32_t vy) {
     if (c && bx >= 0 && by >= 0 && bx < W && by < H && ((bx - m.cx) * (bx - m.cx) + (by - m.cy) * (by - m.cy)) * 256 < own) { const int32_t o = by * W + bx; if (SAND[o] >> 24 < a) SAND[o] = (a << 24) | mix(0, c, (int32_t)a); LAID[o] = 3; }
   }
 }
-// every LED between two circles round the middle of m that has no sand yet
+// every LED between two circles round the middle of m that has no sand yet; step 2 looks at every other LED, and the rest the next tick
 template <typename F>
-static inline void around(const Mandala& m, int32_t ra, int32_t rb, F f) {
+static inline void around(const Mandala& m, int32_t ra, int32_t rb, int32_t step, F f) {
   const int32_t y0 = imax(0, m.cy - (rb >> 8) - 1), y1 = imin(H - 1, m.cy + (rb >> 8) + 1), out = rb + 128, inn = imax(0, (ra * 1024) / (1024 + star) - 128);
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = (y - m.cy) * 256 + 128, a = out * out - dy * dy;
     if (a <= 0) continue;
     const int32_t xo = (isqrt(a) >> 8) + 1, b = inn * inn - dy * dy, xi = b > 0 ? isqrt(b) >> 8 : 0;
-    for (int32_t x = imax(0, m.cx - xo); x < imin(W, m.cx + xo); x++) {
-      if (x == m.cx - xi && xi) x = m.cx + xi;
-      if (x >= W) break;
-      if (LAID[y * W + x] >= 2) continue;
-      polar((x - m.cx) * 256 + 128, dy);
-      f(x, y, y * W + x);
+    const int32_t e = imin(W, m.cx + xo), g = m.cx - xi, h = m.cx + xi, odd = (y + now) & 1;
+    for (int32_t k = 0; k < 2; k++) {  // left of the hole, and right of it
+      int32_t x = imax(0, k ? h : m.cx - xo);
+      const int32_t z = k ? e : imin(e, g);
+      if (step > 1 && (x & 1) != odd) x++;
+      for (; x < z; x += step) if (LAID[y * W + x] < 2) { polar((x - m.cx) * 256 + 128, dy); f(x, y, y * W + x); }
     }
   }
 }
 static void pour(const Mandala& m, int32_t i) {
   const bool last = i == m.nr - 1;
-  around(m, m.r0[i], m.r1[i], [&m, i, last](int32_t x, int32_t y, int32_t o) {
+  around(m, m.r0[i], m.r1[i], m.k < 1024 ? 2 : 1, [&m, i, last](int32_t x, int32_t y, int32_t o) {
     if (PR >= m.r0[i] && (PR < m.r1[i] || (last && PR < m.rad + 128)) && when(m, i, PR, PT) < m.k) lay(m, x, y, o);
   });
+}
+static bool spare() {  // there are two brooms at most, so the table is never bare all over
+  int32_t n = 0;
+  for (int32_t j = 0; j < count; j++) { const Mandala& q = M[j]; if (q.ph > KEEP || q.ph == CHALK || (q.ph == POUR && q.t * 2 < q.len)) n++; }
+  return n < (count > 3 ? 2 : 1);
 }
 static void clear(const Mandala& m) {  // whatever the strokes missed
   const int32_t R = (m.rad >> 8) + 2, x1 = imin(W, m.cx + R), y1 = imin(H, m.cy + R), p = now & 7;
@@ -402,14 +416,14 @@ static void turn(Mandala& m) {
   m.t++;
   if (m.ph == CHALK) {
     const int32_t k0 = m.k; m.k = ((m.rad + 256) * m.t) / m.len;
-    around(m, k0, m.k, [&m, k0](int32_t, int32_t, int32_t o) { if (PR >= k0 && PR < m.k) chalk(m, o); });
+    around(m, k0, m.k, 1, [&m, k0](int32_t, int32_t, int32_t o) { if (PR >= k0 && PR < m.k) chalk(m, o); });
     if (m.t >= m.len) begin(m, POUR);
   } else if (m.ph == POUR) {
     follow(m, (m.at[m.nr] >> 6) / m.len * m.t * 64);
     if (m.t >= m.len) m.k = 1024;
     pour(m, m.ring);
     if (m.t >= m.len) begin(m, KEEP);
-  } else if (m.ph == KEEP) { if (m.t >= (keepFor() * m.len) >> 8) begin(m, SWEEP); }
+  } else if (m.ph == KEEP) { if (m.t >= (keepFor() * m.len) >> 8 && spare()) begin(m, SWEEP); }
   else if (m.ph == SWEEP) {
     if (m.lift) {  // through the air to where the next stroke begins
       const int32_t x = m.fx, y = m.fy, k = (10 - m.lift) * 25;
@@ -445,7 +459,7 @@ static void table(int32_t n) {
   for (int32_t i = 0; i < NC; i++) M[i].pal = -1;
   for (int32_t i = 0; i < n; i++) {
     Mandala& m = M[i];
-    m.cx = TABLE[n - 1][i][0]; m.cy = TABLE[n - 1][i][1]; m.rad = TABLE[n - 1][i][2]; m.bx = m.by = 0; m.heap = 0; m.lift = 0;
+    m.bx = m.by = 0; m.heap = 0; m.lift = 0;
     begin(m, CHALK); begin(m, POUR);
     if (i == 0) { begin(m, KEEP); m.t = ((keepFor() * m.len) >> 8) - 46; }
     else { m.t = (m.len * (((i * 158 + 200) & 255) + 20)) / 290; follow(m, (m.at[m.nr] >> 6) / m.len * m.t * 64); }
@@ -471,7 +485,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 2, &broomK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &handsK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!SAND) return;
-  const int32_t q1 = kn(petalK, -256, 256), n = (kn(circlesK, 256, 1280) + 128) >> 8, h = HANDS[((kn(handsK, -256, 256) + 256) * 7 + 256) >> 9];
+  const int32_t p1 = kn(petalK, -256, 256), q1 = 96 + ((p1 * (p1 < 0 ? 352 : 160)) >> 8), n = (kn(circlesK, 256, 1280) + 128) >> 8, h = HANDS[((kn(handsK, -256, 256) + 256) * 7 + 256) >> 9];
   k3 = kn(broomK, -256, 256);
   if (!count) { rs = esp_random() | 1u; k1 = q1; hands = h; star = starred(); table(n); }
   if (h != hands) { hands = h; for (int32_t i = 0; i < count; i++) fit(M[i]); again = 16; }
@@ -483,59 +497,66 @@ void update(float dt, const InputFrame& input) {
 }
 
 // ---- drawing --------------------------------------------------------------------------------------------------------------
+constexpr uint32_t FULL = 0xff000000u;
 // a round spot over the picture, all Q8
-static void dot(int32_t x, int32_t y, int32_t r, uint32_t c, int32_t k) {
+static void dot(int32_t x, int32_t y, int32_t r, uint32_t c) {
   const int32_t x0 = imax(0, (x - r - 128) >> 8), x1 = imin(W - 1, (x + r + 128) >> 8), y0 = imax(0, (y - r - 128) >> 8), y1 = imin(H - 1, (y + r + 128) >> 8);
   for (int32_t j = y0; j <= y1; j++) for (int32_t i = x0; i <= x1; i++) {
     const int32_t dx = iabs(i * 256 + 128 - x), dy = iabs(j * 256 + 128 - y), a = clip(r + 128 - imax(dx, dy) - ((imin(dx, dy) * 3) >> 3), 0, 256);
-    if (a) FB[j * W + i] = mix(FB[j * W + i], c, (a * k) >> 8);
+    if (a) FB[j * W + i] = mixa(FB[j * W + i], c, a);
   }
 }
 static void pile(const Mandala& m, int32_t x, int32_t y, int32_t r) {  // a heap of everything that was swept
   if (r < 200) return;
   const int32_t x0 = imax(0, (x - r - 128) >> 8), x1 = imin(W - 1, (x + r + 128) >> 8), y0 = imax(0, (y - r - 128) >> 8), y1 = imin(H - 1, (y + r + 128) >> 8), iv = 65536 / r, xi = x >> 8, yi = y >> 8;
+  const int32_t inn = (r - 128) * (r - 128), out = (r + 128) * (r + 128);
   for (int32_t j = y0; j <= y1; j++) for (int32_t i = x0; i <= x1; i++) {
-    const int32_t dx = i * 256 + 128 - x, dy = j * 256 + 128 - y, a = clip(r + 128 - isqrt(dx * dx + dy * dy), 0, 256);
-    if (!a) continue;
-    const uint32_t g = hash(i - xi, j - yi), c = mix(m.grain[g & 31], m.grain[(g >> 5) & 31], 70);
-    FB[j * W + i] = mix(FB[j * W + i], scale(c, 250 - (((dx + dy) * iv) >> 9)), a);
+    const int32_t dx = i * 256 + 128 - x, dy = j * 256 + 128 - y, d = dx * dx + dy * dy;
+    if (d >= out) continue;
+    const uint32_t g = hash(i - xi, j - yi), c = scale(mix(m.grain[g & 31], m.grain[(g >> 5) & 31], 70), 250 - (((dx + dy) * iv) >> 9)) | FULL;
+    FB[j * W + i] = d <= inn ? c : mixa(FB[j * W + i], c, clip(r + 128 - isqrt(d), 0, 256));
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!SAND) { PFCanvas::present(); return; }
-  const int32_t lx = 8192 + ((sn(now * 3) * 3600) >> 10), ly = 16384 + ((sn(now * 2 + 900) * 9000) >> 10);
-  for (int32_t y = 0, o = 0; y < H; y++) {
-    const int32_t dy = (y * 256 - ly) >> 6, dy2 = (dy * dy) >> 4;
-    for (int32_t x = 0; x < W; x++, o++) {
-      const int32_t dx = (x * 256 - lx) >> 6, l = imax(150, 268 - ((((dx * dx) >> 3) + dy2) >> 7));  // one lamp hangs over the table
-      const uint32_t c = SAND[o];
-      const int32_t z = 256 - (int32_t)(c >> 24), r = (int32_t)((c >> 16) & 255) + ((22 * z) >> 8), g = (int32_t)((c >> 8) & 255) + ((18 * z) >> 8), b = (int32_t)(c & 255) + ((44 * z) >> 8);
-      FB[o] = (uint32_t)imin(255, (r * l) >> 8) << 16 | (uint32_t)imin(255, (g * l) >> 8) << 8 | (uint32_t)imin(255, (b * l) >> 8);
-    }
-  }
+  memcpy(FB, SAND, N * 4);
   for (int32_t i = 0; i < count; i++) {
     const Mandala& m = M[i];
     if (m.ph == POUR) {
       const int32_t q = m.ring, w = m.way[q], k = m.k, r0 = m.r0[q], h = m.r1[q] - r0, zig = (m.t * 41) & 1023, z = zig < 512 ? zig * 2 : 2047 - zig * 2;
       const bool one = hands > 8 || w;
-      const int32_t r = w == 2 ? r0 + ((h * k) >> 10) : r0 + ((h * z) >> 10);
+      const int32_t r = w == 2 ? r0 + ((h * k) >> 10) : r0 + ((h * z) >> 10), lng = m.rad < 5700 || hands > 10 ? 4 : 7;
       const int32_t u = w == 2 ? (z - 512) * 3 : one ? k * 4 - 2048 : k * 2;  // from the middle of what one hand pours
       for (int32_t j = 0; j < hands; j++) for (int32_t g = one ? 1 : -1; g < 2; g += 2) {
         const int32_t a0 = (j * 4096 + u * g) / hands, a = a0 - 1024, rt = (r * 1024) / (1024 + pull(a0)), c = cs(a), v = sn(a);
-        for (int32_t e = 7; e >= 0; e--) { const int32_t d = rt + e * 256; dot(m.cx * 256 + ((c * d) >> 10), m.cy * 256 + ((v * d) >> 10), 110 + e * 18, e ? mix(0xfff0c8, 0xb06428, e * 32) : 0xffffff, 256); }
+        for (int32_t e = lng; e >= 0; e--) { const int32_t d = rt + e * 256; dot(m.cx * 256 + ((c * d) >> 10), m.cy * 256 + ((v * d) >> 10), 110 + e * 18, e ? mix(0xfff0c8, 0xb06428, e * 32) | FULL : 0xffffffffu); }
       }
     }
     if (m.ph == SWEEP || m.ph == PUSH) {
       pile(m, m.hx, m.hy, heapR(m, m.heap));
       if (m.load) pile(m, m.bx + m.ux * 2, m.by + m.uy * 2, heapR(m, (m.load * 90) >> 8));
       const int32_t L = (brush(m) * 3) / 4, n = (L >> 8) + 1;
-      for (int32_t e = 2; e < 9; e++) dot(m.bx - m.ux * e, m.by - m.uy * e, 200, 0xa0281e, 256);
-      for (int32_t e = -n; e <= n; e++) { const int32_t d = (L * e) / n; dot(m.bx - ((m.uy * d) >> 8), m.by + ((m.ux * d) >> 8), 330, iabs(e) & 1 ? 0xffe6b4 : 0xe6be82, 256); }
+      for (int32_t e = 2; e < 9; e++) dot(m.bx - m.ux * e, m.by - m.uy * e, 200, 0xffa0281eu);
+      for (int32_t e = -n; e <= n; e++) { const int32_t d = (L * e) / n; dot(m.bx - ((m.uy * d) >> 8), m.by + ((m.ux * d) >> 8), 330, iabs(e) & 1 ? 0xffffe6b4u : 0xffe6be82u); }
     }
   }
-  for (int32_t y = 0, o = 0; y < H; y++) for (int32_t x = 0; x < W; x++, o++) { const uint32_t c = FB[o]; PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c); }
+  // one lamp hangs over the table, and swings
+  const int32_t lx = 8192 + ((sn(now * 3) * 3600) >> 10), ly = 16384 + ((sn(now * 2 + 900) * 9000) >> 10);
+  int32_t LX[W];
+  for (int32_t x = 0; x < W; x++) { const int32_t dx = (x * 256 - lx) >> 6; LX[x] = (dx * dx) >> 3; }
+  const uint32_t* p = FB;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t dy = (y * 256 - ly) >> 6, far = 34304 - ((dy * dy) >> 4);
+    for (int32_t x = 0; x < W; x++) {
+      uint32_t c = *p++;
+      const uint32_t z = 255 - (c >> 24), l = (uint32_t)clip((far - LX[x]) >> 7, 150, 256);
+      if (z) c += (((0x16002cu * z) >> 8) & 0xff00ff) | (((0x1200u * z) >> 8) & 0xff00);
+      const uint32_t rb = (c & 0xff00ff) * l, g = (c & 0xff00) * l;
+      PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)(g >> 16), (uint8_t)(rb >> 8));
+    }
+  }
   PFCanvas::present();
 }
 }  // namespace MadeToBeSwept
