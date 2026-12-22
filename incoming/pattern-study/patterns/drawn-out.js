@@ -209,10 +209,28 @@ function settle(s) {
 }
 const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
 const OX = new Int32Array(MN), OY = new Int32Array(MN);
+// a string with more paint than it can hold prints the line it was laid in before it moves
+function blot(s, j) {
+  const o = j * MN, w = s.k4 * 7, P = SHEETS[s.sheet], c0 = P[1 + s.dye[j] * 2], c1 = P[2 + s.dye[j] * 2]; // 1024ths of a LED
+  if (w < 256) return;
+  Q.al = 256;
+  let px = 0, py = 0, qx = 0, qy = 0;
+  for (let i = 0; i < s.cnt; i++) {
+    const x = s.X[o + i], y = s.Y[o + i], i0 = i ? i - 1 : 0, i1 = i < s.cnt - 1 ? i + 1 : i;
+    const dx = s.X[o + i1] - s.X[o + i0], dy = s.Y[o + i1] - s.Y[o + i0], l = Math.max(1, isqrt(dx * dx + dy * dy)), nx = tdiv(-dy * w, l), ny = tdiv(dx * w, l);
+    const ax = (x + nx) >> 5, ay = (y + ny) >> 5, bx = (x - nx) >> 5, by = (y - ny) >> 5;
+    if (i) {
+      const l2 = Math.max(1, (dx * dx + dy * dy) >> 7);
+      Q.c = mix(c0, c1, tdiv(i * 256, s.cnt)); Q.c2 = clip(tdiv(dx * dx - dy * dy, l2), -127, 127); Q.s2 = clip(tdiv(2 * dx * dy, l2), -127, 127);
+      tri(s, px, py, ax, ay, bx, by); tri(s, px, py, bx, by, qx, qy);
+    }
+    px = ax; py = ay; qx = bx; qy = by;
+  }
+}
 function pull(s, j) {
   const n = s.cnt, o = j * MN, X = s.X, Y = s.Y;
   const v = Math.min(1750, 260 + s.age[j] * (s.hurry ? 60 : 22));
-  s.age[j]++;
+  if (!s.age[j]++) blot(s, j);
   for (let i = 0; i < n; i++) { OX[i] = X[o + i]; OY[i] = Y[o + i]; }
   // the pull draws every bend in, the bends nearest the hand hardest, and the string slides up its own groove
   const ten = 4 + (((s.k3 + 256) * 110) >> 9), f = tdiv(v * 256, D), rub = 256 - ((s.k3 * 216) >> 8);
