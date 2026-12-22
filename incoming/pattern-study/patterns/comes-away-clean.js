@@ -306,8 +306,8 @@ function faces(s) {
   for (let i = 1; i < 4; i++) { // the combs, and the wheel that goes to and fro behind each
     const L = at(s, i), comb = rake(s, i), cy = comb >> 8; if (cy < -4) continue;
     for (let q = -3; q < 4; q++) { const y = cy + q; if (y >= 0 && y < H) for (let x = 0; x < W; x++) if (q >= 0) FB[y * W + x] = BRASS[q]; else if (L.CX[x] === 0) FB[y * W + x] = 0xf0f4ff; }
-    for (let r = 0; r <= L.nr; r++) {
-      const a = tdiv((comb - 512 - L.YB[r] * 256) * W, s.ch); if (a <= 0 || a >= W) continue;
+    for (let r = L.nr, a = 0; r >= 0 && a <= 0; r--) { // the lowest row it has begun
+      a = Math.min(W - 1, tdiv((comb - 512 - L.YB[r] * 256) * W, s.ch)); if (a <= 0 || (r === L.nr && a === W - 1)) continue;
       const wx = r & 1 ? W - 1 - a : a, wy = L.YB[r];
       for (let y = Math.max(0, wy - 4); y <= Math.min(H - 1, wy + 4); y++) for (let x = Math.max(0, wx - 4); x <= Math.min(W - 1, wx + 4); x++) { const q = (x - wx) * (x - wx) + (y - wy) * (y - wy); if (q <= 17) FB[y * W + x] = BRASS[q > 10 || q < 3 ? 3 : q < 6 ? 1 : 0]; }
     }

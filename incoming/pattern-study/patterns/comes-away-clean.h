@@ -788,9 +788,9 @@ static void faces() {
         else if (L.CX[x] == 0) FB[y * W + x] = 0xf0f4ff;
       }
     }
-    for (int32_t r = 0; r <= L.nr; r++) {
-      const int32_t a = (comb - 512 - L.YB[r] * 256) * W / ch;
-      if (a <= 0 || a >= W) continue;
+    for (int32_t r = L.nr, a = 0; r >= 0 && a <= 0; r--) {  // the lowest row it has begun
+      a = imin(W - 1, (comb - 512 - L.YB[r] * 256) * W / ch);
+      if (a <= 0 || (r == L.nr && a == W - 1)) continue;
       const int32_t wx = r & 1 ? W - 1 - a : a, wy = L.YB[r];
       for (int32_t y = imax(0, wy - 4); y <= imin(H - 1, wy + 4); y++)
         for (int32_t x = imax(0, wx - 4); x <= imin(W - 1, wx + 4); x++) {
