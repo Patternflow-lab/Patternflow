@@ -22,6 +22,7 @@ const MN = 150, MS = 5;
 const TICK = 16667;
 const D = 2560;
 const SLIDE = 0, LAY = 1, BEAT = 2, PULL = 3, REST = 4;
+const SLIDE_T = 54;
 const SIN = new Int32Array(1024);
 for (let i = 0; i < 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q; SIN[i + 512] = -q; }
 const sn = (a) => SIN[(a >> 6) & 1023], cs = (a) => SIN[((a >> 6) + 256) & 1023];
@@ -38,24 +39,28 @@ const RAD = [20, 16, 13, 11, 9]; // LEDs
 // sheets: the paper, then three dyes, each from the tail to the head
 const SHEETS = [
   [0x080a1e, 0xff3a5e, 0xffb43c, 0x2a5cff, 0x40e8d8, 0xb43cff, 0xff78b4],
-  [0x140818, 0xff7a1e, 0xffe678, 0xe0207a, 0xff9ab0, 0x12a0b4, 0xa0f0dc],
-  [0x04141a, 0x14b478, 0xe6f06e, 0xf0508c, 0xffc8a0, 0x1e6ee6, 0x8cdcff],
+  [0x2a0624, 0xff7a1e, 0xffe678, 0xe0207a, 0xff9ab0, 0x12a0b4, 0xa0f0dc],
+  [0x02262a, 0x14b478, 0xe6f06e, 0xf0508c, 0xffc8a0, 0x1e6ee6, 0x8cdcff],
   [0x100a22, 0x6e3cff, 0xf08cff, 0xff4632, 0xffb450, 0x00b4c8, 0xc8ffdc],
-  [0x160a0c, 0xf02846, 0xffa08c, 0xffaa14, 0xfff0a0, 0x7832dc, 0xf0a0f0],
-  [0x060e20, 0xfa5a14, 0xffdc82, 0x1450f0, 0x78c8ff, 0xf0f0ff, 0x6e96ff],
+  [0x3a0a0e, 0xf02846, 0xffa08c, 0xffaa14, 0xfff0a0, 0x7832dc, 0xf0a0f0],
+  [0x060e30, 0xfa5a14, 0xffdc82, 0x1450f0, 0x78c8ff, 0xf0f0ff, 0x6e96ff],
+  [0x0c1c60, 0xffffff, 0xffc83c, 0xff5a3c, 0xffd2b4, 0x28c8ff, 0xdcffff],
+  [0x044038, 0xffe6a0, 0xff8c1e, 0xf0f0dc, 0x8ce6c8, 0xdc1e50, 0xff9678],
+  [0x0a0a0c, 0xe6e6ff, 0x5a64c8, 0xdc1428, 0xff8c78, 0xfff0d2, 0xc89650],
+  [0x34104a, 0xffd23c, 0xff6e78, 0x32dcaa, 0xf0ffb4, 0xff50c8, 0xffc8f0],
 ];
 function newState() {
   return {
     init: 0, acc: 0, rs: 1, t: 0, k1: 0, k2: 512, k3: 0, k4: 15,
     X: new Int32Array(MN * MS), Y: new Int32Array(MN * MS), A: new Int32Array(MN * MS),
     n: 2, cnt: 112, seed: new Int32Array(MS), dye: new Int32Array(MS), pulled: new Int32Array(MS), go: new Int32Array(MS), done: new Int32Array(MS), dir: new Int32Array(MS), age: new Int32Array(MS),
-    phase: LAY, pt: 0, sheet: 0, kind: 0, throws: 0, dyeAt: 0,
+    phase: LAY, pt: 0, sheet: 0, was: 0, off: 0, kind: 0, throws: 0, dyeAt: 0,
     occ: new Int32Array(32), gx: new Int32Array(MS), gy: new Int32Array(MS), sway: new Int32Array(MS),
     CO: new Uint32Array(CN), // RGB 8:8:8
     CC: new Int8Array(CN), CS: new Int8Array(CN),
     PX: new Uint32Array(N), PC: new Int8Array(N), PS: new Int8Array(N),
     dirty: new Uint8Array(N), list: new Uint16Array(N), nl: 0,
-    OV: new Uint8Array(N),
+    OV: new Uint8Array(N), OJ: new Uint8Array(N),
   };
 }
 const rnd = (s, m) => { let r = s.rs; r ^= r << 13; r ^= r >>> 17; r ^= r << 5; s.rs = r; return (r >>> 16) % m; };
@@ -139,13 +144,19 @@ function newThrow(s) {
   for (let j = 0; j < s.n; j++) { s.dye[j] = s.dyeAt++ % 3; plan(s, j); s.pulled[j] = 0; s.done[j] = 0; s.age[j] = 0; s.go[j] = j * 26 + rnd(s, 14); }
   s.phase = LAY; s.pt = 0; s.throws++;
 }
+// a clean sheet: the old one is drawn off towards the hand, and the halves of LEDs are wiped a strip a tick meanwhile
 function newSheet(s) {
-  s.sheet = (s.sheet + 1 + rnd(s, SHEETS.length - 1)) % SHEETS.length;
+  s.was = s.sheet; s.off = s.kind;
+  s.sheet = (s.sheet + 1 + rnd(s, SHEETS.length - 4)) % SHEETS.length;
   s.kind = (s.kind + 1 + rnd(s, 3)) & 3;
   s.throws = 0; s.dyeAt = rnd(s, 3); s.occ.fill(0);
-  const p = SHEETS[s.sheet][0];
-  s.CO.fill(p); s.CC.fill(0); s.CS.fill(0); s.PX.fill(p); s.PC.fill(0); s.PS.fill(0);
+  s.phase = SLIDE; s.pt = 0;
 }
+function wipe(s, a, b) {
+  const p = SHEETS[s.sheet][0];
+  s.CO.fill(p, a, b); s.CC.fill(0, a, b); s.CS.fill(0, a, b);
+}
+function bare(s) { s.PX.fill(SHEETS[s.sheet][0]); s.PC.fill(0); s.PS.fill(0); }
 // one triangle of swept paper, corners in 16ths of a half LED
 const Q = { c: 0, al: 0, c2: 0, s2: 0 };
 function tri(s, ax, ay, bx, by, cx, cy) {
@@ -248,7 +259,10 @@ function pull(s, j) {
 }
 function tick(s) {
   s.t++; s.pt++;
-  if (s.phase === LAY) { if (s.pt > 50) { s.phase = BEAT; s.pt = 0; } }
+  if (s.phase === SLIDE) {
+    wipe(s, tdiv(CN * (s.pt - 1), SLIDE_T), tdiv(CN * s.pt, SLIDE_T));
+    if (s.pt >= SLIDE_T) { bare(s); newThrow(s); }
+  } else if (s.phase === LAY) { if (s.pt > 50) { s.phase = BEAT; s.pt = 0; } }
   else if (s.phase === BEAT) { if (s.pt > 24) { s.phase = PULL; s.pt = 0; } }
   else if (s.phase === PULL) {
     let all = 1;
@@ -257,7 +271,7 @@ function tick(s) {
     if (all) { s.phase = REST; s.pt = 0; }
   } else if (s.phase === REST) {
     const last = s.throws * s.n >= 5 || s.throws >= 3;
-    if (s.pt > (last ? 200 : 20)) { if (last) newSheet(s); newThrow(s); }
+    if (s.pt > (last ? 200 : 20)) { if (last) newSheet(s); else newThrow(s); }
   }
 }
 export function setup() {}
@@ -266,34 +280,55 @@ export function update(dt, input, params) {
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const kn = (v, lo, hi) => clip(Math.floor(v * 256), lo, hi);
   s.k1 = kn(kv[0], -256, 256); s.k2 = kn(kv[1], 256, 1280); s.k3 = kn(kv[2], -256, 256); s.k4 = kn(kv[3], -256, 256);
-  if (!s.init) { s.rs = rnd32() | 1; s.init = 1; newSheet(s); newThrow(s); while (s.phase !== REST) tick(s); newThrow(s); while (s.phase !== PULL) tick(s); }
+  if (!s.init) { s.rs = rnd32() | 1; s.init = 1; s.sheet = rnd(s, SHEETS.length); s.kind = rnd(s, 4); newSheet(s); while (s.phase !== REST) tick(s); newThrow(s); while (s.phase !== PULL) tick(s); }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
+const GX = new Int32Array(W), GY = new Int32Array(H), CORD = new Uint32Array(MS);
 export function draw(display, params) {
-  const s = params.st, OV = s.OV;
+  const s = params.st, OV = s.OV, OJ = s.OJ;
   OV.fill(0);
-  if (s.phase !== REST) for (let j = 0; j < s.n; j++) if (!s.done[j]) {
+  // the strings, a LED and a half wide
+  if (s.phase === LAY || s.phase === BEAT || s.phase === PULL) for (let j = 0; j < s.n; j++) if (!s.done[j]) {
     const o = j * MN, from = s.phase === LAY ? Math.max(0, s.cnt - tdiv(s.pt * s.cnt, 46)) : 0;
+    CORD[j] = mix(mix(SHEETS[s.sheet][1 + s.dye[j] * 2], SHEETS[s.sheet][2 + s.dye[j] * 2], 128), 0xffffff, 150);
     for (let i = from; i < s.cnt - 1; i++) {
       let x = s.X[o + i], y = s.Y[o + i]; const dx = (s.X[o + i + 1] - x) >> 2, dy = (s.Y[o + i + 1] - y) >> 2;
       for (let q = 0; q < 4; q++, x += dx, y += dy) {
         const X = (x >> 2) - 128, Y = (y >> 2) - 128, ix = X >> 8, iy = Y >> 8, fx = X & 255, fy = Y & 255;
         if (ix < 0 || iy < 0 || ix >= W - 1 || iy >= H - 1) continue;
         const l = iy * W + ix;
-        const put = (k, w) => { OV[k] = Math.min(255, OV[k] + (w >> 9)); };
+        const put = (k, w) => { OV[k] = Math.min(255, OV[k] + ((w * 180) >> 16)); OJ[k] = j; };
         put(l, (256 - fx) * (256 - fy)); put(l + 1, fx * (256 - fy)); put(l + W, (256 - fx) * fy); put(l + W + 1, fx * fy);
       }
     }
   }
   const lamp = 9000 + (sn(s.t * 41) >> 1), CL = cs(lamp) >> 6, SL = sn(lamp) >> 6; // Q8
-  for (let y = 0, l = 0; y < H; y++) for (let x = 0; x < W; x++, l++) {
-    const c = s.PX[l], sh = 175 + ((s.PC[l] * CL + s.PS[l] * SL) >> 8); // 48..302
-    let gl = Math.max(0, sh - 262); 
-    let r = (((c >> 16) & 255) * sh >> 8) + gl, g = (((c >> 8) & 255) * sh >> 8) + gl, b = ((c & 255) * sh >> 8) + gl;
-    const sd = l > W ? OV[l - W - 1] : 0;
-    if (sd) { const k = 256 - (sd >> 1); r = r * k >> 8; g = g * k >> 8; b = b * k >> 8; }
-    const v = OV[l]; if (v) { r += (250 - r) * v >> 8; g += (240 - g) * v >> 8; b += (220 - b) * v >> 8; }
-    display.setPixel(x, y, Math.min(255, r), Math.min(255, g), Math.min(255, b));
+  // the lamp hangs over one part of the sheet and wanders
+  const lx = 32 + ((22 * sn(s.t * 23 + 20000)) >> 14), ly = 64 + ((50 * sn(s.t * 17)) >> 14);
+  for (let x = 0; x < W; x++) { const d = x - lx; GX[x] = 256 - ((d * d) >> 5); }
+  for (let y = 0; y < H; y++) { const d = y - ly; GY[y] = 256 - ((d * d) >> 7); }
+  let ox = 0, oy = 0;
+  if (s.phase === SLIDE) {
+    const e = s.pt * s.pt; // it starts slowly
+    if (s.off < 2) { oy = tdiv(e * (H + 12), SLIDE_T * SLIDE_T); if (s.off === 1) oy = -oy; } else { ox = tdiv(e * (W + 12), SLIDE_T * SLIDE_T); if (s.off === 2) ox = -ox; }
+  }
+  const under = SHEETS[s.sheet][0];
+  for (let y = 0; y < H; y++) {
+    const gy = GY[y], sy = y - oy;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x, sx = x - ox, on = sx >= 0 && sx < W && sy >= 0 && sy < H, l = sy * W + sx;
+      let c, sh;
+      if (on) { c = s.PX[l]; sh = 190 + ((s.PC[l] * CL + s.PS[l] * SL) >> 8); } // 63..317
+      else { c = under; const d = Math.max(-sx, sx - W + 1, -sy, sy - H + 1); sh = d > 9 ? 190 : 60 + d * 14; }
+      sh = (sh * ((GX[x] * gy) >> 8)) >> 8;
+      const gl = Math.max(0, sh - 250);
+      let r = (((c >> 16) & 255) * sh >> 8) + gl, g = (((c >> 8) & 255) * sh >> 8) + gl, b = ((c & 255) * sh >> 8) + gl;
+      const sd = p > W ? OV[p - W - 1] : 0;
+      if (sd) { const k = 256 - ((sd * 170) >> 8); r = r * k >> 8; g = g * k >> 8; b = b * k >> 8; }
+      const v = OV[p];
+      if (v) { const k = CORD[OJ[p]]; r += (((k >> 16) & 255) - r) * v >> 8; g += (((k >> 8) & 255) - g) * v >> 8; b += ((k & 255) - b) * v >> 8; }
+      display.setPixel(x, y, Math.min(255, r), Math.min(255, g), Math.min(255, b));
+    }
   }
 }
