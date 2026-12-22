@@ -40,9 +40,9 @@ const PALS = [ // four soaps to a loaf
   [0x7828dc, 0xffa0dc, 0xfff0e6, 0x28c8c8], [0x00a050, 0xd2f03c, 0xffffe0, 0x007896], [0xe61e28, 0xffe6dc, 0xff8ca0, 0x780a64],
   [0x2818a0, 0x7a64ff, 0xff78c8, 0xffe08c], [0x00c8aa, 0xf0fff0, 0xff8c50, 0xe61e64],
 ];
-const CELL = [4096, 3264, 2432, 1984, 1600]; // how wide a die is, 256ths of a LED
+const CELL = [4096, 3392, 2752, 2176, 1600]; // how wide a die is, 256ths of a LED
 const NL = 6, MC = 26, MR = 46, NP = 160; // layers kept, most columns and rows of one, most pieces in the air
-const GAP = 92 * 256; // from one blade to the next
+const GAP = 104 * 256; // from one blade to the next
 const ST = sn(76), CT = cs(76); // the eye looks down on the wall by 27 degrees
 const FLAT = 214;
 
@@ -104,15 +104,20 @@ function grid(s, L) {
   for (let i = 0; i < L.nr; i++) for (let y = Math.max(0, L.YB[i]); y < Math.min(H, L.YB[i + 1]); y++) { L.RI[y] = i; L.CY[y] = cls(y, L.YB[i], L.YB[i + 1]); }
 }
 const edge = (L, x) => L.e + ((x - 32) * L.sl); // how far down the blade behind it is at x
-// which cells hold on to each other round this one: four by two, two by two, two by one, or none
+// which cells hold on to each other round this one: four by four, four by two, two by two, two by one, or none
 const CL = new Int32Array(4);
+function hold(L, c, r, w, h) { // a block of them, if nothing of it has gone yet
+  CL[0] = c & ~(w - 1); CL[1] = r & ~(h - 1); CL[2] = Math.min(w, L.nc - CL[0]); CL[3] = Math.min(h, L.nr - CL[1]);
+  for (let i = CL[0]; i < CL[0] + CL[2]; i++) if (L.gone[i] > CL[1]) return 0;
+  return 1;
+}
 function clump(s, L, c, r) {
-  const two = s.ch < 3000 ? 1 : 0, h = hash((c >> 2) + L.seed, r >> two), k = s.k4 + 256; // tall ones hold only sideways
-  if ((h & 511) < k - 230) { CL[0] = c & ~3; CL[1] = r & ~two; CL[2] = 4; CL[3] = 1 + two; }
-  else if (((h >>> (9 + (c & 2))) & 511) < k - 60) { CL[0] = c & ~1; CL[1] = r & ~two; CL[2] = 2; CL[3] = 1 + two; }
-  else if (((h >>> (14 + (c & 2) + (r & 1))) & 511) < k + 40 && k > 40) { CL[0] = c & ~1; CL[1] = r; CL[2] = 2; CL[3] = 1; }
-  else { CL[0] = c; CL[1] = r; CL[2] = 1; CL[3] = 1; }
-  CL[2] = Math.min(CL[2], L.nc - CL[0]); CL[3] = Math.min(CL[3], L.nr - CL[1]);
+  const two = s.ch < 3000 ? 2 : 1, h = hash((c >> 2) + L.seed, r >> (two - 1)), k = s.k4 + 256; // tall ones hold only sideways
+  if (k > 330 && (hash((c >> 2) + L.seed, (r >> two) + 99) & 511) < (k - 330) * 3 && hold(L, c, r, 4, two * 2)) return;
+  if ((h & 511) < k - 230 && hold(L, c, r, 4, two)) return;
+  if (((h >>> (9 + (c & 2))) & 511) < k - 60 && hold(L, c, r, 2, two)) return;
+  if (((h >>> (14 + (c & 2) + (r & 1))) & 511) < k + 40 && k > 40 && hold(L, c, r, 2, 1)) return;
+  hold(L, c, r, 1, 1);
 }
 // is the clump in CL the top one of all its columns
 const loose = (L) => { for (let c = CL[0]; c < CL[0] + CL[2]; c++) if (L.gone[c] !== CL[1]) return 0; return 1; };
@@ -137,7 +142,8 @@ function release(s, l, L) { // the clump in CL comes loose
   f.on = 1; f.l = l; f.cn = CL[2]; f.rn = CL[3]; f.hit = 0;
   f.u0 = L.XB[CL[0]] + 1; f.u1 = L.XB[CL[0] + CL[2]]; f.v0 = L.YB[CL[1]] + 1; f.v1 = L.YB[CL[1] + CL[3]];
   f.x = (f.u0 + f.u1) * 128; f.y = (f.v0 + f.v1) * 128; f.z = foot(s, f.v1 - f.v0, lean(256));
-  f.vx = rnd(s, 81) - 40 + (L.sl >> 3); f.vy = 10 + rnd(s, 30); f.vz = 40 + rnd(s, 90);
+  const wild = clip(-s.k4, 0, 256); // with nothing to hold on to they jump
+  f.vx = ((rnd(s, 81) - 40) * (128 + wild)) >> 7; f.vx += L.sl >> 3; f.vy = 10 + rnd(s, 30) - ((rnd(s, 420) * wild) >> 8); f.vz = 40 + rnd(s, 90);
   turn(A0, 16384, 0, 0, lean(256)); for (let i = 0; i < 9; i++) f.A[i] = RT[i];
   spin(s, f, 5 + rnd(s, 9)); f.w = -f.w; f.fuse = 14 + rnd(s, 26) + ((s.k4 + 256) >> 3);
 }
@@ -168,7 +174,7 @@ function tick(s) {
   const go = 70 + ((sn(s.t * 3) * 22) >> 14) + ((sn(s.t * 7) * 14) >> 14); // the hands go down in pushes
   for (let i = 0; i < 4; i++) {
     const L = at(s, i); L.e += go; if (i > 2 || L.e < -40 * 256) continue;
-    L.sl = ((s.k3 * 130) >> 8) + ((sn(s.t * 2 + L.seed) * 34) >> 14); // and rock the blade
+    L.sl = ((s.k3 * 200) >> 8) + ((sn(s.t * 2 + L.seed) * 34) >> 14); // and rock the blade
     for (let c = 0; c < L.nc; ) {
       if (L.gone[c] >= L.nr) { c++; continue; }
       clump(s, L, c, L.gone[c]);
@@ -180,7 +186,7 @@ function tick(s) {
   paint(at(s, 3), 2);
   for (let i = 0; i < NP; i++) {
     const f = s.P[i]; if (!f.on) continue;
-    f.vy += 8; f.x += f.vx; f.y += f.vy; f.z += f.vz; f.th += f.w;
+    f.vy += 9; f.x += f.vx; f.y += f.vy; f.z += f.vz; f.th += f.w;
     if (f.y > (H + 30) * 256) { f.on = 0; continue; }
     const own = (f.l - s.first + NL) % NL;
     if (!f.hit && own < 4) for (let j = own - 1; j >= 0; j--) { // the ledge of a layer in front
@@ -213,14 +219,14 @@ export function update(dt, input, params) {
   size(s);
   if (!s.init) {
     s.init = 1; s.rs = rnd32() | 1;
-    for (let i = 0; i < 4; i++) { const L = at(s, i); ready(s, L, 40 * 256 - i * GAP); paint(L, H); }
+    for (let i = 0; i < 4; i++) { const L = at(s, i); ready(s, L, -12 * 256 - i * GAP); paint(L, H); }
     for (let i = 0; i < 90; i++) tick(s);
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
 const FB = new Uint32Array(N), OR = new Uint8Array(NP), TP = [0, 1, 2, 3].map(() => new Int16Array(W)), V = new Int32Array(9), three = () => new Int32Array(3);
-const HF = three(), nx = three(), ny = three(), n0 = three(), lu = three(), PP = three(), QQ = three(), BB = three(), CC = three(), SS = three(), DU = three(), EU = three(), BU = three(), DV = three(), EV = three(), BV = three();
+const EO = three(), HF = three(), nx = three(), ny = three(), n0 = three(), lu = three(), PP = three(), QQ = three(), BB = three(), CC = three(), SS = three(), DU = three(), EU = three(), BU = three(), DV = three(), EV = three(), BV = three();
 const wear = (c, r) => (Math.imul(c * 7 + r * 13, 11) & 31); // no two dice quite as bright
 // how bright the face is by the edges of its cell: the groove, the lit edge, the dark one
 const shade = (cx, cy, j) => (cx === 0 || cy === 0 ? 70 : cx === 1 || cy === 1 ? 256 : cx === 3 || cy === 3 ? 180 : FLAT + 10 - j);
@@ -232,15 +238,16 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, sx, sy, dark) {
   const fx = 128 - cx, fy = 128 - cy, bu = tdiv(65536, near), bv = (bu * CT) >> 14, F = Math.floor;
   let ex = 128, ey = 128;
   for (let i = 0; i < 3; i++) {
-    const a = A[i * 3 + 1], b = A[i * 3 + 2], x = A[i * 3], y = (a * CT + b * ST) >> 14, z = (b * CT - a * ST) >> 14, g = z < 0 ? -1 : 1, mz = Math.max(z * g, 256);
+    const a = A[i * 3 + 1], b = A[i * 3 + 2], x = A[i * 3], y = (a * CT + b * ST) >> 14, z = (b * CT - a * ST) >> 14, g = z < 0 ? -1 : 1, mz = Math.max(z * g, 256); EO[i] = z * g < 256 ? 1 : 0;
     V[i * 3] = x; V[i * 3 + 1] = y; V[i * 3 + 2] = z; ex += (iabs(x) * HF[i]) >> 14; ey += (iabs(y) * HF[i]) >> 14;
     nx[i] = tdiv(-x * g * 16384, mz); ny[i] = tdiv(-y * g * 16384, mz); n0[i] = tdiv(HF[i] * 65536, mz);
     lu[i] = clip(110 + ((g * (z * 43 - y * 46 - x * 34)) >> 14), 40, 170);
   }
   for (let k = 0; k < 3; k++) {
-    const i = k === 0 ? 1 : 0, j = k === 2 ? 1 : 2, p = nx[i] - nx[j], q = ny[i] - ny[j], n = Math.max(256, isqrt((p >> 6) * (p >> 6) + (q >> 6) * (q >> 6)));
+    // a side that is edge on is never the one that is seen, and is an outline by itself
+    const i = k === 0 ? 1 : 0, j = k === 2 ? 1 : 2, a = EO[j] && !EO[i] ? 0 : 1, b = EO[i] ? 0 : 1, p = nx[i] * a - nx[j] * b, q = ny[i] * a - ny[j] * b, n = Math.max(256, isqrt((p >> 6) * (p >> 6) + (q >> 6) * (q >> 6)));
     PP[k] = tdiv(p * 512, n) * 2; QQ[k] = tdiv(q * 512, n) * 2; BB[k] = F((PP[k] * fx + QQ[k] * fy) / 256);
-    CC[k] = tdiv((n0[i] - n0[j]) * 128, n) * 128; SS[k] = tdiv((n0[i] + n0[j]) * 128, n) * 128 + 110 * 256;
+    CC[k] = EO[i] ? 1 << 28 : EO[j] ? -(1 << 28) : tdiv((n0[i] - n0[j]) * 128, n) * 128; SS[k] = tdiv((n0[i] * a + n0[j] * b) * 128, n) * 128 + 32896; // half a LED more, and it covers whole LEDs whole
   }
   for (let i = 0; i < 3; i++) { // where on the picture a LED of each face is
     DU[i] = ((V[0] + F((V[2] * nx[i]) / 16384)) * bu) >> 6; EU[i] = ((V[1] + F((V[2] * ny[i]) / 16384)) * bu) >> 6;
@@ -261,9 +268,9 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, sx, sy, dark) {
     if (g1 <= 0 && g2 <= 0) { i = 0; e = Math.min(-g1, -g2); } else if (g0 <= 0) { i = 1; e = Math.min(-g0, g2); }
     const tx = clip((BU[i] + DU[i] * x + EU[i] * y) >> 16, ulo, uhi), ty = clip((BV[i] + DV[i] * x + EV[i] * y) >> 16, vlo, vhi), p = y * W + x;
     const k = Math.min(256, (lu[i] * (i === 2 && front ? shade(L.CX[tx], L.CY[ty], wear(L.CI[tx], L.RI[ty])) : FLAT)) >> 7);
-    let c = dim(L.ramp[L.pic[ty * W + tx]], k);
-    e = 230 - (e >> 8); if (e > 0) c = mix(c, 0xffffff, Math.min(e, 230) >> 1); // the edge where two of its faces meet
-    FB[p] = cov < 256 ? mix(FB[p], c, cov) : c;
+    const own = L.ramp[L.pic[ty * W + tx]];
+    if (cov < 256) { FB[p] = dim(FB[p], 256 - cov) + dim(own, (k * cov) >> 8); continue; }
+    e = 230 - (e >> 8); FB[p] = e > 0 ? mix(dim(own, k), 0xffffff, Math.min(e, 230) >> 1) : dim(own, k); // the edge where two of its faces meet
   }
 }
 function steel(x, d, up, e) { // the blade, d LEDs down from its back and up from its edge
@@ -273,6 +280,7 @@ function steel(x, d, up, e) { // the blade, d LEDs down from its back and up fro
   if (g < 46) c = mix(c, 0xffffff, g < 8 || g > 38 ? 70 : 170);
   return c;
 }
+const rake = (s, i) => at(s, i - 1).e - 44 * 256 - iabs(s.k3) * 9; // how far down the comb on a layer is
 const BRASS = [0xffd878, 0xd89a30, 0xa86818, 0x40240c];
 function faces(s) {
   for (let i = 0; i < 3; i++) { // the first LED of each column that still stands and does not lean
@@ -280,7 +288,7 @@ function faces(s) {
     for (let c = 0; c < L.nc; c++) { let r = L.gone[c]; if (r < L.nr) { clump(s, L, c, r); if (past(L) && loose(L)) r += CL[3]; } const y = r >= L.nr ? H : L.YB[r]; for (let x = Math.max(0, L.XB[c]); x < Math.min(W, L.XB[c + 1]); x++) TP[i][x] = y; if (r > L.gone[c] && L.XB[c] >= 0) TP[i][L.XB[c]] = L.YB[L.gone[c]]; }
   }
   for (let i = 0; i < 4; i++) {
-    const L = at(s, i), comb = i ? at(s, i - 1).e - 44 * 256 : 1 << 20; // the face behind a blade is scored again once it has gone by
+    const L = at(s, i), comb = i ? rake(s, i) : 1 << 20; // the face behind a blade is scored again once it has gone by
     for (let y = 0; y < H; y++) {
       const r = L.RI[y], cy = L.CY[y], g = (q) => tdiv((comb - 512 - L.YB[q] * 256) * W, s.ch), a = g(r), b = g(r + 1), up = r & 1;
       for (let x = 0; x < W; x++) {
@@ -293,7 +301,7 @@ function faces(s) {
     }
   }
   for (let i = 1; i < 4; i++) { // the combs, and the wheel that goes to and fro behind each
-    const L = at(s, i), comb = at(s, i - 1).e - 44 * 256, cy = comb >> 8; if (cy < -4) continue;
+    const L = at(s, i), comb = rake(s, i), cy = comb >> 8; if (cy < -4) continue;
     for (let q = -3; q < 4; q++) { const y = cy + q; if (y >= 0 && y < H) for (let x = 0; x < W; x++) if (q >= 0) FB[y * W + x] = BRASS[q]; else if (L.CX[x] === 0) FB[y * W + x] = 0xf0f4ff; }
     for (let r = 0; r <= L.nr; r++) {
       const a = tdiv((comb - 512 - L.YB[r] * 256) * W, s.ch); if (a <= 0 || a >= W) continue;

@@ -38,19 +38,19 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr uint32_t TICK = 16667;                      // 60 ticks a second
 constexpr int32_t NL = 6, MC = 26, MR = 46, NP = 160;  // layers kept, most columns and rows of one, most pieces in the air
-constexpr int32_t GAP = 92 * 256;                     // from one blade to the next
+constexpr int32_t GAP = 104 * 256;                     // from one blade to the next
 constexpr int32_t FLAT = 214;
 static const uint32_t PALS[8][4] = {  // four soaps to a loaf
     {0xff2d78, 0xffd9c8, 0x00a8a0, 0x0c4a8c}, {0x1430c8, 0x00b4ff, 0xe6fbff, 0xff5a96}, {0xffb400, 0xff4614, 0xfff0c8, 0xc8145a},
     {0x7828dc, 0xffa0dc, 0xfff0e6, 0x28c8c8}, {0x00a050, 0xd2f03c, 0xffffe0, 0x007896}, {0xe61e28, 0xffe6dc, 0xff8ca0, 0x780a64},
     {0x2818a0, 0x7a64ff, 0xff78c8, 0xffe08c}, {0x00c8aa, 0xf0fff0, 0xff8c50, 0xe61e64}};
-static const int32_t CELL[5] = {4096, 3264, 2432, 1984, 1600};  // how wide a die is, 256ths of a LED
+static const int32_t CELL[5] = {4096, 3392, 2752, 2176, 1600};  // how wide a die is, 256ths of a LED
 static const uint32_t BRASS[4] = {0xffd878, 0xd89a30, 0xa86818, 0x40240c};
 
 float scoreK = 0.0f, diceK = 2.0f, bladeK = 0.0f, clingK = 0.06f;  // where the Lab opens them
 
 struct Layer {
-  uint32_t ramp[256];
+  uint32_t ramp[256], bare[256];  // its colours, and as they are before it is scored
   uint8_t pic[N], SH[N];  // the picture, and how bright the scored face is
   int32_t made, kind, seed, u, v, w, ph, pv, nc, nr, e, sl;
   int32_t disc[28];
@@ -111,6 +111,7 @@ static inline uint32_t hash(int32_t x, int32_t y) {
 }
 static inline Layer& at(int32_t i) { return LS[(first + i) % NL]; }  // 0 is the front one, 3 the last that can be seen, 4 and 5 are only in the air
 
+static void grind();
 void setup() {
   if (FB) return;
   FB = (uint32_t*)PFMem::alloc(N * 4 + NL * sizeof(Layer));
@@ -124,6 +125,7 @@ void setup() {
   }
   ST = sn(76);  // the eye looks down on the wall by 27 degrees
   CT = cs(76);
+  grind();
 }
 
 // ---- a layer --------------------------------------------------------------------------------------------------------
@@ -139,6 +141,7 @@ static void design(Layer& L) {
     const int32_t q = i * 3, a = o + way * (q >> 8);
     L.ramp[i] = mix(C[a & 3], C[(a + way) & 3], (uint32_t)clip(((q & 255) - 88) * 3, 0, 256));
   }
+  for (int32_t i = 0; i < 256; i++) L.bare[i] = dim(L.ramp[i], FLAT + 10);
   do p = rnd(7);
   while (p == kind);
   kind = L.kind = p;
@@ -243,29 +246,24 @@ static void grid(Layer& L) {
   }
 }
 static inline int32_t edge(const Layer& L, int32_t x) { return L.e + (x - 32) * L.sl; }  // how far down the blade behind it is at x
-// which cells hold on to each other round this one: four by two, two by two, two by one, or none
+// which cells hold on to each other round this one: four by four, four by two, two by two, two by one, or none
+static bool hold(const Layer& L, int32_t c, int32_t r, int32_t w, int32_t h) {  // a block of them, if nothing of it has gone yet
+  CL[0] = c & ~(w - 1);
+  CL[1] = r & ~(h - 1);
+  CL[2] = imin(w, L.nc - CL[0]);
+  CL[3] = imin(h, L.nr - CL[1]);
+  for (int32_t i = CL[0]; i < CL[0] + CL[2]; i++)
+    if (L.gone[i] > CL[1]) return false;
+  return true;
+}
 static void clump(const Layer& L, int32_t c, int32_t r) {
-  const int32_t two = ch < 3000 ? 1 : 0, k = k4 + 256;  // tall ones hold only sideways
-  const uint32_t h = hash((c >> 2) + L.seed, r >> two);
-  CL[0] = c;
-  CL[1] = r;
-  CL[2] = CL[3] = 1;
-  if ((int32_t)(h & 511) < k - 230) {
-    CL[0] = c & ~3;
-    CL[1] = r & ~two;
-    CL[2] = 4;
-    CL[3] = 1 + two;
-  } else if ((int32_t)((h >> (9 + (c & 2))) & 511) < k - 60) {
-    CL[0] = c & ~1;
-    CL[1] = r & ~two;
-    CL[2] = 2;
-    CL[3] = 1 + two;
-  } else if ((int32_t)((h >> (14 + (c & 2) + (r & 1))) & 511) < k + 40 && k > 40) {
-    CL[0] = c & ~1;
-    CL[2] = 2;
-  }
-  CL[2] = imin(CL[2], L.nc - CL[0]);
-  CL[3] = imin(CL[3], L.nr - CL[1]);
+  const int32_t two = ch < 3000 ? 2 : 1, k = k4 + 256;  // tall ones hold only sideways
+  const uint32_t h = hash((c >> 2) + L.seed, r >> (two - 1));
+  if (k > 330 && (int32_t)(hash((c >> 2) + L.seed, (r >> two) + 99) & 511) < (k - 330) * 3 && hold(L, c, r, 4, two * 2)) return;
+  if ((int32_t)(h & 511) < k - 230 && hold(L, c, r, 4, two)) return;
+  if ((int32_t)((h >> (9 + (c & 2))) & 511) < k - 60 && hold(L, c, r, 2, two)) return;
+  if ((int32_t)((h >> (14 + (c & 2) + (r & 1))) & 511) < k + 40 && k > 40 && hold(L, c, r, 2, 1)) return;
+  hold(L, c, r, 1, 1);
 }
 // is the clump in CL the top one of all its columns
 static bool loose(const Layer& L) {
@@ -320,8 +318,11 @@ static void release(int32_t l, const Layer& L) {  // the clump in CL comes loose
   f.x = (f.u0 + f.u1) * 128;
   f.y = (f.v0 + f.v1) * 128;
   f.z = foot(f.v1 - f.v0, lean(256));
-  f.vx = rnd(81) - 40 + (L.sl >> 3);
-  f.vy = 10 + rnd(30);
+  const int32_t wild = clip(-k4, 0, 256);  // with nothing to hold on to they jump
+  f.vx = ((rnd(81) - 40) * (128 + wild)) >> 7;
+  f.vx += L.sl >> 3;
+  const int32_t fall = 10 + rnd(30);
+  f.vy = fall - ((rnd(420) * wild) >> 8);
   f.vz = 40 + rnd(90);
   turn(A0, 16384, 0, 0, lean(256));
   memcpy(f.A, RT, sizeof(RT));
@@ -385,7 +386,7 @@ static void tick() {
     Layer& L = at(i);
     L.e += go;
     if (i > 2 || L.e < -40 * 256) continue;
-    L.sl = ((k3 * 130) >> 8) + ((sn(t * 2 + L.seed) * 34) >> 14);  // and rock the blade
+    L.sl = ((k3 * 200) >> 8) + ((sn(t * 2 + L.seed) * 34) >> 14);  // and rock the blade
     for (int32_t c = 0; c < L.nc;) {
       if (L.gone[c] >= L.nr) {
         c++;
@@ -407,7 +408,7 @@ static void tick() {
   for (int32_t i = 0; i < NP; i++) {
     Piece& f = P[i];
     if (!f.on) continue;
-    f.vy += 8;
+    f.vy += 9;
     f.x += f.vx;
     f.y += f.vy;
     f.z += f.vz;
@@ -472,7 +473,7 @@ void update(float dt, const InputFrame& input) {
     started = true;
     rs = esp_random() | 1u;
     for (int32_t i = 0; i < 4; i++) {
-      ready(at(i), 40 * 256 - i * GAP);
+      ready(at(i), -12 * 256 - i * GAP);
       paint(at(i), H);
     }
     for (int32_t i = 0; i < 90; i++) tick();
@@ -497,35 +498,16 @@ static Box X;
 struct Span { int16_t a, b, i, j; };  // of a row of it: the LEDs it touches, and the ones it covers
 static Span SP[256];
 static inline int32_t cover(int32_t l0, int32_t l1, int32_t l2) { return imin(256, imin(imin(X.S[0] - iabs(l0), X.S[1] - iabs(l1)), X.S[2] - iabs(l2)) >> 8); }
-// one LED of it the long way, with the soft edge and the ridges
-static void led(const Layer& L, uint32_t* o, int32_t x, int32_t y, int32_t l0, int32_t l1, int32_t l2, int32_t cov) {
-  const int32_t g0 = l0 + X.C[0], g1 = l1 + X.C[1], g2 = l2 + X.C[2];
-  int32_t i = 2, e = imin(g0, g1);  // the face, and how far it is to its nearest ridge
-  if (g1 <= 0 && g2 <= 0) {
-    i = 0;
-    e = imin(-g1, -g2);
-  } else if (g0 <= 0) {
-    i = 1;
-    e = imin(-g0, g2);
-  }
-  const int32_t tx = clip((int32_t)((uint32_t)X.BU[i] + (uint32_t)X.DU[i] * (uint32_t)x + (uint32_t)X.EU[i] * (uint32_t)y) >> 16, X.ulo, X.uhi);
-  const int32_t ty = clip((int32_t)((uint32_t)X.BV[i] + (uint32_t)X.DV[i] * (uint32_t)x + (uint32_t)X.EV[i] * (uint32_t)y) >> 16, X.vlo, X.vhi), q = ty * W + tx;
-  const int32_t k = imin(256, (X.lu[i] * (i == 2 && X.front ? L.SH[q] + 1 : FLAT)) >> 7);
-  uint32_t c = dim(L.ramp[L.pic[q]], (uint32_t)k);
-  e = 230 - (e >> 8);
-  if (e > 0) c = mix(c, 0xffffff, (uint32_t)imin(e, 230) >> 1);  // the edge where two of its faces meet
-  *o = cov < 256 ? mix(*o, c, (uint32_t)cov) : c;
-}
-static inline int32_t up32(float v) { const int32_t i = (int32_t)v; return (float)i < v ? i + 1 : i; }
-static inline int32_t dn32(float v) { const int32_t i = (int32_t)v; return (float)i > v ? i - 1 : i; }
+static inline int32_t up32(float v) { return 1024 - (int32_t)(1024.0f - v); }
+static inline int32_t dn32(float v) { return (int32_t)(v + 1024.0f) - 1024; }
 static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, int32_t u1, int32_t v1, int32_t near, int32_t sx, int32_t sy, uint32_t dark) {
   const int32_t HF[3] = {((u1 - u0) * near) >> 1, (v1 - v0) * near * 32 / (CT >> 8), (dp * near) >> 9};
   const int32_t fx = 128 - cx, fy = 128 - cy, bu = 65536 / near, bv = (bu * CT) >> 14;
-  bool cut = u0 < 0 || v0 < 0 || u1 > W || v1 > H;  // may a LED of it miss the picture
   int32_t ex = 128, ey = 128, V[9], nx[3], ny[3], n0[3];
+  bool eo[3];
   for (int32_t i = 0; i < 3; i++) {
     const int32_t a = RT[i * 3 + 1], b = RT[i * 3 + 2], x = RT[i * 3], y = (a * CT + b * ST) >> 14, z = (b * CT - a * ST) >> 14, g = z < 0 ? -1 : 1, mz = imax(z * g, 256);
-    cut |= mz != z * g;
+    eo[i] = z * g < 256;
     V[i * 3] = x;
     V[i * 3 + 1] = y;
     V[i * 3 + 2] = z;
@@ -550,23 +532,23 @@ static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, 
   }
   y1 = imin(y1, y0 + 255);
   if (y0 > y1) return;
-  float mid[3], step[3], ho[3], hi[3];
+  float mid[3], ho[3], hi[3];
   bool flat[3];
   const int32_t hw = (x1 - x0 + 2) >> 1, xm = x0 + hw;
-  for (int32_t k = 0; k < 3; k++) {
-    const int32_t i = k == 0 ? 1 : 0, j = k == 2 ? 1 : 2, p = nx[i] - nx[j], q = ny[i] - ny[j], n = imax(256, isqrt((uint32_t)((p >> 6) * (p >> 6)) + (uint32_t)((q >> 6) * (q >> 6))));
+  for (int32_t k = 0; k < 3; k++) {  // a side that is edge on is never the one that is seen, and is an outline by itself
+    const int32_t i = k == 0 ? 1 : 0, j = k == 2 ? 1 : 2, a = eo[j] && !eo[i] ? 0 : 1, b = eo[i] ? 0 : 1, p = nx[i] * a - nx[j] * b, q = ny[i] * a - ny[j] * b;
+    const int32_t n = imax(256, isqrt((uint32_t)((p >> 6) * (p >> 6)) + (uint32_t)((q >> 6) * (q >> 6))));
     X.P[k] = p * 512 / n * 2;
     X.Q[k] = q * 512 / n * 2;
     X.B[k] = (int32_t)(((int64_t)X.P[k] * fx + (int64_t)X.Q[k] * fy) >> 8);
-    X.C[k] = (n0[i] - n0[j]) * 128 / n * 128;
-    X.S[k] = (n0[i] + n0[j]) * 128 / n * 128 + 110 * 256;
+    X.C[k] = eo[i] ? 1 << 28 : eo[j] ? -(1 << 28) : (n0[i] - n0[j]) * 128 / n * 128;
+    X.S[k] = (n0[i] * a + n0[j] * b) * 128 / n * 128 + 32896;  // half a LED more, and it covers whole LEDs whole
     flat[k] = iabs(X.P[k]) < 3000;
     if (!flat[k]) {  // where a row leaves it, near enough: the LEDs there are looked at one by one
       const float inv = 1.0f / (float)X.P[k], w = inv < 0 ? -inv : inv;
-      mid[k] = -(float)(X.B[k] + X.Q[k] * y0) * inv;
-      step[k] = -(float)X.Q[k] * inv;
-      ho[k] = (float)X.S[k] * w + 0.02f;
-      hi[k] = (float)(X.S[k] - 65536) * w - 0.02f;
+      mid[k] = -inv;
+      ho[k] = (float)(X.S[k] - 256) * w + 0.001f;
+      hi[k] = (float)(X.S[k] - 65536) * w - 0.001f;
     }
   }
   for (int32_t y = y0; y <= y1; y++) {
@@ -578,8 +560,7 @@ static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, 
         if (l + w >= X.S[k] - 65536) j = i - 1.0f;
         continue;
       }
-      const float m = mid[k];
-      mid[k] += step[k];
+      const float m = (float)(X.B[k] + X.Q[k] * y) * mid[k];
       if (m - ho[k] > a) a = m - ho[k];
       if (m + ho[k] < b) b = m + ho[k];
       if (m - hi[k] > i) i = m - hi[k];
@@ -645,92 +626,89 @@ static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, 
     X.BV[i] = (int32_t)((int64_t)(v0 + v1) * 32768 + (((int64_t)(int32_t)(((int64_t)V[5] * n0[i]) >> 14) * bv) >> 2) + (((int64_t)X.DV[i] * fx + (int64_t)X.EV[i] * fy) >> 8));
   }
   constexpr int32_t RIDGE = 230 * 256;
+  const uint8_t* const pic = L.pic;
+  const uint8_t* const sh = L.SH;
+  const uint32_t* const ramp = L.ramp;
+  const int32_t P0 = X.P[0], P1 = X.P[1], P2 = X.P[2], C0 = X.C[0], C1 = X.C[1], C2 = X.C[2], ulo = X.ulo, uhi = X.uhi, vlo = X.vlo, vhi = X.vhi;
   for (int32_t y = imax(y0, 0); y <= imin(y1, H - 1); y++) {
-    const Span& s = SP[y - y0];
-    const int32_t a = imax(s.a, 0), b = imin(s.b, W - 1), last = imin(s.j, b);
-    if (a > b) continue;
+    const Span s = SP[y - y0];
+    const int32_t b = imin(s.b, W - 1), si = s.i, last = imin(s.j, b);
+    int32_t x = imax(s.a, 0);
+    if (x > b) continue;
     uint32_t* const o = FB + y * W;
     const int32_t l0 = X.B[0] + X.Q[0] * y, l1 = X.B[1] + X.Q[1] * y, l2 = X.B[2] + X.Q[2] * y;
-    for (int32_t x = a; x <= b;) {
-      const int32_t m0 = l0 + X.P[0] * x, m1 = l1 + X.P[1] * x, m2 = l2 + X.P[2] * x;
-      if (x < s.i || x > last) {
-        const int32_t c = cover(m0, m1, m2);
-        if (c > 0) led(L, o + x, x, y, m0, m1, m2, c);
-        x++;
-        continue;
-      }
-      const int32_t g0 = m0 + X.C[0], g1 = m1 + X.C[1], g2 = m2 + X.C[2];
-      int32_t i = 2, d = g0, e = g1, pd = X.P[0], pe = X.P[1];
-      if (g1 <= 0 && g2 <= 0) {
+    while (x <= b) {
+      // the face that is seen here, and how far it is to the two ridges round it
+      int32_t i = 2, d = l0 + P0 * x + C0, e = l1 + P1 * x + C1, pd = P0, pe = P1;
+      const int32_t g2 = l2 + P2 * x + C2;
+      if (e <= 0 && g2 <= 0) {
         i = 0;
-        d = -g1;
+        d = -e;
         e = -g2;
-        pd = -X.P[1];
-        pe = -X.P[2];
-      } else if (g0 <= 0) {
+        pd = -P1;
+        pe = -P2;
+      } else if (d <= 0) {
         i = 1;
-        d = -g0;
+        d = -d;
         e = g2;
-        pd = -X.P[0];
-        pe = X.P[2];
+        pd = -P0;
+        pe = P2;
       }
-      if (d < RIDGE || e < RIDGE) {
-        led(L, o + x, x, y, m0, m1, m2, 256);
-        x++;
-        continue;
-      }
-      // away from the ridges and the outline: straight along the picture
-      uint32_t U = (uint32_t)X.BU[i] + (uint32_t)X.DU[i] * (uint32_t)x + (uint32_t)X.EU[i] * (uint32_t)y, T = (uint32_t)X.BV[i] + (uint32_t)X.DV[i] * (uint32_t)x + (uint32_t)X.EV[i] * (uint32_t)y;
-      uint32_t du = (uint32_t)X.DU[i], dv = (uint32_t)X.DV[i];
-      const uint8_t* const pic = L.pic;
-      const uint32_t* const ramp = L.ramp;
+      const uint32_t du = (uint32_t)X.DU[i], dv = (uint32_t)X.DV[i];
+      uint32_t U = (uint32_t)X.BU[i] + du * (uint32_t)x + (uint32_t)X.EU[i] * (uint32_t)y, T = (uint32_t)X.BV[i] + dv * (uint32_t)x + (uint32_t)X.EV[i] * (uint32_t)y;
       const int32_t lu = X.lu[i];
-      if (cut) {
-        const uint32_t k = (uint32_t)imin(256, (lu * FLAT) >> 7);
-        do {
-          const int32_t q = clip((int32_t)T >> 16, X.vlo, X.vhi) * W + clip((int32_t)U >> 16, X.ulo, X.uhi);
-          o[x++] = dim(ramp[pic[q]], i == 2 && X.front ? (uint32_t)imin(256, (lu * (L.SH[q] + 1)) >> 7) : k);
-          U += du;
-          T += dv;
-          d += pd;
-          e += pe;
-        } while (x <= last && d >= RIDGE && e >= RIDGE);
-      } else if (i == 2 && X.front) {
-        const uint8_t* const sh = L.SH;
-        do {
-          const uint32_t q = ((T >> 16) << 6) + (U >> 16);
-          o[x++] = dim(ramp[pic[q]], (uint32_t)imin(256, (lu * (sh[q] + 1)) >> 7));
-          U += du;
-          T += dv;
-          d += pd;
-          e += pe;
-        } while (x <= last && d >= RIDGE && e >= RIDGE);
-      } else {  // a side has the colours of the rim of the picture
-        if (i == 0) {
-          U = (uint32_t)clip((int32_t)U >> 16, X.ulo, X.uhi) << 16;
-          du = 0;
-        } else if (i == 1) {
-          T = (uint32_t)clip((int32_t)T >> 16, X.vlo, X.vhi) << 16;
-          dv = 0;
+      const uint32_t k = (uint32_t)imin(256, (lu * FLAT) >> 7);  // a side has the colours of the rim of the picture
+      const bool lit = i == 2 && X.front;
+      do {
+        const bool solid = x >= si && x <= last;
+        if (solid && d >= RIDGE && e >= RIDGE) {  // away from the ridges and the outline: straight along the picture
+          int32_t n = last - x + 1;
+          if (pd < 0) n = imin(n, (d - RIDGE) / -pd + 1);
+          if (pe < 0) n = imin(n, (e - RIDGE) / -pe + 1);
+          const int32_t ua = (int32_t)U >> 16, ta = (int32_t)T >> 16, ub = (int32_t)(U + du * (uint32_t)(n - 1)) >> 16, tb = (int32_t)(T + dv * (uint32_t)(n - 1)) >> 16;
+          uint32_t *w = o + x, *const end = w + n;
+          x += n;
+          d += pd * n;
+          e += pe * n;
+          if (imin(ua, ub) < ulo || imax(ua, ub) > uhi || imin(ta, tb) < vlo || imax(ta, tb) > vhi) {
+            for (; w < end; w++, U += du, T += dv) {
+              const int32_t q = clip((int32_t)T >> 16, vlo, vhi) * W + clip((int32_t)U >> 16, ulo, uhi);
+              *w = dim(ramp[pic[q]], lit ? (uint32_t)imin(256, (lu * (sh[q] + 1)) >> 7) : k);
+            }
+          } else if (lit) {
+            for (; w < end; w++, U += du, T += dv) {
+              const uint32_t q = ((T >> 16) << 6) + (U >> 16);
+              *w = dim(ramp[pic[q]], (uint32_t)imin(256, (lu * (sh[q] + 1)) >> 7));
+            }
+          } else
+            for (; w < end; w++, U += du, T += dv) *w = dim(ramp[pic[((T >> 16) << 6) + (U >> 16)]], k);
+          continue;
         }
-        const uint32_t k = (uint32_t)imin(256, (lu * FLAT) >> 7);
-        do {
-          o[x++] = dim(ramp[pic[((T >> 16) << 6) + (U >> 16)]], k);
-          U += du;
-          T += dv;
-          d += pd;
-          e += pe;
-        } while (x <= last && d >= RIDGE && e >= RIDGE);
-      }
+        const int32_t q = clip((int32_t)T >> 16, vlo, vhi) * W + clip((int32_t)U >> 16, ulo, uhi);
+        const uint32_t own = ramp[pic[q]], kk = lit ? (uint32_t)imin(256, (lu * (sh[q] + 1)) >> 7) : k;
+        const int32_t cov = solid ? 256 : cover(l0 + P0 * x, l1 + P1 * x, l2 + P2 * x);
+        if (cov > 255) {  // the edge where two of its faces meet
+          const int32_t w = 230 - (imin(d, e) >> 8);
+          const uint32_t c = dim(own, kk), f = (uint32_t)clip(w, 0, 230) >> 1, m = c & 0xff00ffu, g = c & 0xff00u;
+          o[x] = (m + ((((0xff00ffu - m) * f) >> 8) & 0xff00ffu)) | (g + ((((0xff00u - g) * f) >> 8) & 0xff00u));
+        } else if (cov > 0) o[x] = dim(o[x], (uint32_t)(256 - cov)) + dim(own, (kk * (uint32_t)cov) >> 8);
+        x++;
+        U += du;
+        T += dv;
+        d += pd;
+        e += pe;
+      } while (x <= b && d > 0 && e > 0);
     }
   }
 }
-static inline uint32_t steel(int32_t x, int32_t d, int32_t up, int32_t e) {  // the blade, d LEDs down from its back and up from its edge
+static uint32_t BL[28];  // the blade, by how many LEDs down from its back
+static void grind() {
+  for (int32_t d = 0; d < 28; d++) BL[d] = d < 2 ? 0x1c2234 : d < 3 ? 0xd2dcf0 : mix(0x46526e, 0xa0aeca, (uint32_t)(d * 9));
+}
+static inline uint32_t steel(int32_t x, int32_t d, int32_t up, int32_t e) {  // and up from its edge, with a glint that runs along it
   if (up < 2) return 0xe8f4ff;
-  const int32_t g = (x * 9 + d * 6 + (e >> 5)) & 255;
-  uint32_t c = d < 2 ? 0x1c2234 : d < 3 ? 0xd2dcf0 : mix(0x46526e, 0xa0aeca, (uint32_t)(d * 9));
-  if (g < 46) c = mix(c, 0xffffff, g < 8 || g > 38 ? 70 : 170);
-  return c;
+  const int32_t g = (x * 9 + d * 6 + e) & 255;
+  return g < 46 ? mix(BL[d], 0xffffff, g < 8 || g > 38 ? 70 : 170) : BL[d];
 }
 static int32_t SC[4], DN[4], RA[4][MR + 1];  // down to where each layer is scored, down to where the wheel has done with it, and how far along it is
 static void face(int32_t i, int32_t x, int32_t lo, int32_t hi) {  // a run of a layer, down a column
@@ -739,13 +717,20 @@ static void face(int32_t i, int32_t x, int32_t lo, int32_t hi) {  // a run of a 
   uint32_t* o = FB + lo * W + x;
   int32_t y = lo;
   for (const uint8_t* sh = L.SH + lo * W + x; y < imin(hi, DN[i]); y++, pic += W, sh += W, o += W) *o = dim(L.ramp[*pic], *sh + 1u);
-  const int32_t cx = L.CX[x], ci = L.CI[x];
-  for (; y < imin(hi, SC[i]); y++, pic += W, o += W) {
-    const int32_t r = L.RI[y], cy = L.CY[y], up = r & 1;
-    const bool over = (up ? W - 1 - x : x) < RA[i][r], done = (up ? x : W - 1 - x) < RA[i][r + 1];
-    *o = dim(L.ramp[*pic], (uint32_t)shade(cx, cy < 2 ? (over ? cy : 2) : cy == 3 && !done ? 2 : cy, done ? wear(ci, r) : 0));
+  const int32_t to = imin(hi, SC[i]);
+  const uint32_t bare = (uint32_t)shade(L.CX[x], 2, 0);
+  while (y < to) {  // the last two rows, where the wheel is
+    const int32_t r = L.RI[y], end = imin(to, L.YB[r + 1]), up = r & 1;
+    if ((up ? x : W - 1 - x) < RA[i][r + 1]) {
+      const uint8_t* sh = L.SH + y * W + x;
+      for (; y < end; y++, pic += W, sh += W, o += W) *o = dim(L.ramp[*pic], *sh + 1u);
+      continue;
+    }
+    if ((up ? W - 1 - x : x) < RA[i][r])
+      for (; y < end && L.CY[y] < 2; y++, pic += W, o += W) *o = dim(L.ramp[*pic], (uint32_t)shade(L.CX[x], L.CY[y], 0));
+    for (; y < end; y++, pic += W, o += W) *o = dim(L.ramp[*pic], bare);
   }
-  for (; y < hi; y++, pic += W, o += W) *o = dim(L.ramp[*pic], FLAT + 10);
+  for (; y < hi; y++, pic += W, o += W) *o = L.bare[*pic];
 }
 // down a column from a layer on: where that one still stands it is all there is, over it is the blade, and round the blade the layers behind
 static void column(int32_t i, int32_t x, int32_t lo, int32_t hi) {
@@ -756,11 +741,12 @@ static void column(int32_t i, int32_t x, int32_t lo, int32_t hi) {
     hi = top;
   }
   if (lo >= hi) return;
-  const int32_t e = EB[i][x], a = clip(e - tall + 1, lo, hi), b = clip(e + 1, lo, hi), g = at(i).e;
+  const int32_t e = EB[i][x], a = clip(e - tall + 1, lo, hi), b = clip(e + 1, lo, hi), g = at(i).e >> 5;
   for (int32_t y = a; y < b; y++) FB[y * W + x] = steel(x, tall - 1 - e + y, e - y, g);
   column(i + 1, x, lo, a);
   column(i + 1, x, b, hi);
 }
+static inline int32_t rake(int32_t i) { return at(i - 1).e - 44 * 256 - iabs(k3) * 9; }  // how far down the comb on a layer is
 static void faces() {
   for (int32_t i = 0; i < 3; i++) {  // the first LED of each column that still stands and does not lean
     const Layer& L = at(i);
@@ -778,7 +764,7 @@ static void faces() {
   }
   for (int32_t i = 0; i < 4; i++) {
     const Layer& L = at(i);
-    const int32_t comb = i ? at(i - 1).e - 44 * 256 : 1 << 20;  // the face behind a blade is scored again once it has gone by
+    const int32_t comb = i ? rake(i) : 1 << 20;  // the face behind a blade is scored again once it has gone by
     SC[i] = clip((comb + 255) >> 8, 0, H);
     int32_t r = 0;
     while (r < L.nr && L.YB[r + 1] * 256 <= comb - 512 - ch) r++;
@@ -789,7 +775,7 @@ static void faces() {
   for (int32_t x = 0; x < W; x++) column(0, x, 0, H);
   for (int32_t i = 1; i < 4; i++) {  // the combs, and the wheel that goes to and fro behind each
     const Layer& L = at(i);
-    const int32_t comb = at(i - 1).e - 44 * 256, cy = comb >> 8;
+    const int32_t comb = rake(i), cy = comb >> 8;
     if (cy < -4) continue;
     for (int32_t q = -3; q < 4; q++) {
       const int32_t y = cy + q;
@@ -846,12 +832,10 @@ void draw() {
     turn(f.A, f.ax, f.ay, f.az, f.th);
     box(LS[f.l], f.x, f.y + up, f.u0, f.v0, f.u1, f.v1, clip(256 + (f.z >> 7), 256, 360), (f.z + 256) >> 9, ((f.z >> 2) + 640 - up) >> 8, 96);
   }
-  const uint32_t* p = FB;
-  for (int32_t y = 0; y < FRAME_H; y++)
-    for (int32_t x = 0; x < FRAME_W; x++) {
-      const uint32_t c = *p++;
-      PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
-    }
+  for (int32_t x = 0; x < W; x++) {  // in the order the panel keeps its LEDs, which is this frame on its side
+    const uint32_t* p = FB + (H - 1) * W + x;
+    for (int32_t y = H - 1; y >= 0; y--, p -= W) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
+  }
   PFCanvas::present();
 }
 }  // namespace ComesAwayClean
