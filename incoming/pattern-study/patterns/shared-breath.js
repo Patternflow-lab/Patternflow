@@ -151,13 +151,15 @@ for (let j = 0; j < 64; j++)
     GL[j * 64 + i] = g > 0 ? clip(tdiv(g * 63, 60), 0, 63) : 0;
   }
 
-// how much light falls on the wall, 0..255
-const WL = new Uint8Array(W * H);
-for (let y = 0; y < H; y++)
-  for (let x = 0; x < W; x++) {
-    const dx = x - 14, dy = y - 24;
-    WL[y * W + x] = 96 + tdiv(150 * 5200, 5200 + dx * dx + dy * dy);
+// how much light falls on the wall, 0..255, every fourth LED, and the wall as lit in a frame, Q8
+const GW = 17, GH = 33;
+const WL = new Uint8Array(GW * GH);
+for (let y = 0; y < GH; y++)
+  for (let x = 0; x < GW; x++) {
+    const dx = x * 4 - 14, dy = y * 4 - 24;
+    WL[y * GW + x] = 96 + tdiv(150 * 5200, 5200 + dx * dx + dy * dy);
   }
+const WF = new Int32Array(GW * GH * 3);
 
 const rnd = (s, n) => {
   s.rs = (Math.imul(s.rs, 1664525) + 1013904223) >>> 0;
@@ -206,6 +208,8 @@ function rubber(s) {
   }
 }
 
+// half its width along a row, by the square of how it leans
+const HW = new Int32Array(32).map((_, i) => tdiv(700 * isqrt(65536 + i * 4096 + 2048), 256));
 const hoseX = (s, y) => 8192 + ((SIN[(((y * 11) >> 8) + s.ph) & 1023] * 5000) >> 14); // y and x LEDs Q8
 
 function hang(s, b, fresh) {
@@ -514,11 +518,48 @@ export function draw(display, params) {
     // its shadow, down and to the right, and the ring its own light reaches
     b.sx = b.x + 500 + (b.ra >> 3);
     b.sy = b.y + 760 + (b.ra >> 3);
-    b.sr = b.rb >> 4;
-    b.si = tdiv(65536, b.sr);
-    b.gr = b.sr + (b.sr >> 1) + 60;
+    b.sr = (b.rb >> 4) + 44;
+    b.si = tdiv(1 << 26, b.sr * b.sr);
+    b.gr = tdiv(b.rb * 3, 32) + 60;
     b.gi = tdiv(1 << 26, b.gr * b.gr);
   }
+  // the wall every fourth LED: its colour, the shadow each balloon throws on it, and what shines out of
+  // each balloon
+  for (let i = 0; i < GW * GH; i++) for (let c = 0; c < 3; c++) WF[i * 3 + c] = wc[c] * WL[i] * 2;
+  for (let j = 0; j < n; j++) {
+    const b = B[j];
+    if (b.off) continue;
+    const K = SKIN[b.c], g = b.sr >> 6;
+    for (let y = Math.max(0, (b.sy >> 10) - g - 1), z = Math.min(GH, (b.sy >> 10) + g + 2); y < z; y++) {
+      const dy = (y * 1024 + 128 - b.sy) >> 4, h = b.sr * b.sr - dy * dy;
+      if (h <= 0) continue;
+      for (let x = Math.max(0, (b.sx >> 10) - g - 1), v = Math.min(GW, (b.sx >> 10) + g + 2); x < v; x++) {
+        const dx = (x * 1024 + 128 - b.sx) >> 4, e = h - dx * dx;
+        if (e <= 0) continue;
+        const k = (Math.min((((e >> 6) * b.si) >> 14) * 3, 100) * front) >> 8;
+        for (let c = 0; c < 3; c++) {
+          const q = (y * GW + x) * 3 + c;
+          WF[q] -= ((WF[q] >> 7) * k * (290 - K[c])) >> 8;
+        }
+      }
+    }
+  }
+  for (let j = 0; j < n; j++) {
+    const b = B[j];
+    if (b.off) continue;
+    const K = SKIN[b.c], g = b.gr >> 6;
+    for (let y = Math.max(0, (b.y >> 10) - g - 1), z = Math.min(GH, (b.y >> 10) + g + 2); y < z; y++) {
+      const dy = (y * 1024 + 128 - b.y) >> 4, h = b.gr * b.gr - dy * dy;
+      if (h <= 0) continue;
+      for (let x = Math.max(0, (b.x >> 10) - g - 1), v = Math.min(GW, (b.x >> 10) + g + 2); x < v; x++) {
+        const dx = (x * 1024 + 128 - b.x) >> 4, e = h - dx * dx;
+        if (e <= 0) continue;
+        const k = ((((e >> 6) * b.gi) >> 14) * b.lit) >> 6;
+        for (let c = 0; c < 3; c++) WF[(y * GW + x) * 3 + c] += K[c] * k;
+      }
+    }
+  }
+  for (let i = 0; i < GW * GH * 3; i++) WF[i] = Math.min(WF[i], 65280) >> 4; // Q4
   UP.fill(-1);
   for (let y = 0; y < H; y++) {
     const yc = y * 256 + 128;
@@ -546,49 +587,19 @@ export function draw(display, params) {
     }
     // where the wall still shows
     let x0 = W, x1 = 0;
+    const gy = (y >> 2) * GW * 3, fy = y & 3;
     for (let x = 0; x < W; x++) {
       const o = OW[x];
       const al = o < 0 ? 0 : clip(128 + (((128 - RM[MI[x]]) * B[o].ra) >> 8), 0, 256);
       AL[x] = al;
       if (al === 256) continue;
-      const w = WL[y * W + x];
-      R3[x] = (wc[0] * w) >> 7;
-      G3[x] = (wc[1] * w) >> 7;
-      B3[x] = (wc[2] * w) >> 7;
+      const q = gy + (x >> 2) * 3, fx = x & 3;
+      for (let c = 0; c < 3; c++) {
+        const u = WF[q + c] * (4 - fy) + WF[q + c + GW * 3] * fy, v = WF[q + c + 3] * (4 - fy) + WF[q + c + 3 + GW * 3] * fy;
+        (c ? (c > 1 ? B3 : G3) : R3)[x] = (u * 4 + (v - u) * fx) >> 8;
+      }
       if (x < x0) x0 = x;
       x1 = x + 1;
-    }
-    // the shadow each balloon throws on it, softer at the edge, and what shines out of the balloon
-    for (let j = 0; j < n; j++) {
-      const b = B[j];
-      if (b.off) continue;
-      const K = SKIN[b.c];
-      let dy = (yc - b.sy) >> 4, h = b.sr * b.sr - dy * dy;
-      if (h > 0) {
-        const kr = 290 - K[0], kg = 290 - K[1], kb = 290 - K[2];
-        const a = Math.max(x0, (b.sx >> 8) - (b.sr >> 4) - 1), z = Math.min(x1, (b.sx >> 8) + (b.sr >> 4) + 2);
-        for (let x = a, dx = (a * 256 + 128 - b.sx) >> 4; x < z; x++, dx += 16) {
-          const e = h - dx * dx;
-          if (e <= 0 || AL[x] === 256) continue;
-          const k = (clip(((e >> 2) * b.si) >> 14, 0, 96) * front) >> 8;
-          R3[x] -= (R3[x] * k * kr) >> 15;
-          G3[x] -= (G3[x] * k * kg) >> 15;
-          B3[x] -= (B3[x] * k * kb) >> 15;
-        }
-      }
-      dy = (yc - b.y) >> 4;
-      h = b.gr * b.gr - dy * dy;
-      if (h > 0) {
-        const a = Math.max(x0, (b.x >> 8) - (b.gr >> 4) - 1), z = Math.min(x1, (b.x >> 8) + (b.gr >> 4) + 2);
-        for (let x = a, dx = (a * 256 + 128 - b.x) >> 4; x < z; x++, dx += 16) {
-          const e = h - dx * dx;
-          if (e <= 0 || AL[x] === 256) continue;
-          const k = ((((e >> 6) * b.gi) >> 14) * b.lit) >> 6;
-          R3[x] += (K[0] * k) >> 8;
-          G3[x] += (K[1] * k) >> 8;
-          B3[x] += (K[2] * k) >> 8;
-        }
-      }
     }
     if (s.ft) {
       // the puff of a burst, running outward over the wall
@@ -598,15 +609,15 @@ export function draw(display, params) {
         const dx = (x * 256 + 128 - s.fx) >> 5, d2 = dx * dx + h;
         if (AL[x] === 256 || d2 >= R2) continue;
         const k = tdiv(d2 * 40, R2), e = (((k * k) >> 4) * s.ft) >> 4;
-        R3[x] += e;
-        G3[x] += e;
-        B3[x] += e;
+        R3[x] = Math.min(R3[x] + e, 255);
+        G3[x] = Math.min(G3[x] + e, 255);
+        B3[x] = Math.min(B3[x] + e, 255);
       }
     }
     // the hose: a white tube, lit from the left, and the colour that runs in it
     {
       const hx = hoseX(s, yc), sl = iabs(hoseX(s, yc + 128) - hoseX(s, yc - 128)); // x a row, Q8
-      const hw = tdiv(700 * isqrt(65536 + sl * sl), 256);
+      const hw = HW[(sl * sl) >> 12];
       let cr = 255, cg = 246, cb = 232;
       for (const d of D) {
         const e = 1100 - iabs(yc - d.y);
@@ -647,7 +658,7 @@ export function draw(display, params) {
           bl += (((c & 255) - bl) * al) >> 8;
         }
       }
-      display.setPixel(x, y, clip(r, 0, 255), clip(g, 0, 255), clip(bl, 0, 255));
+      display.setPixel(x, y, r, g, bl);
     }
     UP.set(OW);
   }
