@@ -14,9 +14,9 @@
 // step of the wheel is one walk up those rows. setup() takes 101 KB in one piece from the heap, a third of it for
 // how the layers bend at 256 places round each row and a third for which clay that comes to, so that an LED on the
 // pot finds its clay in one read. The light on the wall, the wheel from above, the room and the rings of the inside
-// are the rest. A frame lays the rows out by half LEDs from the foot up and goes column by column from the near side
-// to the far: down the inside if we see into it, down the wall, and what is behind only where the pot is not. An LED
-// on the pot is two looks half an LED apart. No libm call runs.
+// are the rest. A frame lays the rows out by half LEDs from the foot up and goes column by column, the inside first if we
+// see into it and then the wall. What is behind is drawn only where the pot is not. An LED on the pot is two looks
+// half an LED apart. No libm call runs.
 
 #pragma once
 #include <Arduino.h>
@@ -714,7 +714,7 @@ void draw() {
   // the row of the wheel there, and the pot's shadow on the wall behind
   const Wheel* wu[H];
   Shade shade[H / 2];
-  int32_t shLeft = W * 256, shTop = H, shEnd = 0;  // where it begins across, and down, and where it is over
+  int32_t shLeft = W * 256, shTop = H, shEnd = 0;  // its left edge, and its first and last LEDs down
   for (int32_t y = 0; y < H; y++) {
     wu[y] = big->wheel + clip(((y * 256 + 128 - (base >> 4)) * 256 / tilt >> 8) + 32, 0, 63) * W;
   }

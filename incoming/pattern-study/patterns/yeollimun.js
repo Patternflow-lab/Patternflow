@@ -11,14 +11,13 @@
 // @matrix 64x128
 // @knobs Throw=-1..1, Clays=0..4, Drag=-1..1, Press=-1..1
 //
-// Knob 1: Throw. What the hands are after: wide low bowls at -1, where we stand over the wheel and look down
-// into them, jars and vases in the middle, tall bottles with thin necks at 1.
-// Knob 2: Clays. How many layers of coloured clay are stacked in the lump: two broad ones at 0, five in
-// the middle, thirteen thin ones at 4.
-// Knob 3: Drag. How far the clay lags behind the wheel under the hand: at -1 the layers stand straight up
-// the wall, in the middle they wind once or twice round it, at 1 they are drawn out into rings.
-// Knob 4: Press. How the wall is finished: deep finger ridges round the pot at -1, smooth in the middle,
-// and at 1 creased from the rim down into the lobes of a melon, which wind round with the clay.
+// Knob 1: Throw. What the hands are after, from wide low bowls at -1 to tall bottles at 1.
+// In the middle they are jars and vases. Over a bowl we stand higher and look down into it.
+// Knob 2: Clays. How many layers of coloured clay are in the lump, two at 0 and thirteen at 4.
+// Knob 3: Drag. How far the clay lags behind the wheel, straight bands at -1 and rings at 1.
+// In the middle the bands wind once or twice round the wall.
+// Knob 4: Press. How the wall is finished, finger ridges at -1 and the lobes of a melon at 1.
+// In the middle it is smooth. The lobes wind round with the clay and make a flower of the rim.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
