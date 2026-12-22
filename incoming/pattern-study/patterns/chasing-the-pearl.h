@@ -873,6 +873,8 @@ static void head(const Dragon& d, int32_t hs, int32_t when) {
   const int32_t LX = -((((ca * 3 + sa * 4) >> 8) * Tx - ((ca * 4 - sa * 3) >> 8) * Ty) >> 8), LY = -((((ca * 3 + sa * 4) >> 8) * Ty + ((ca * 4 - sa * 3) >> 8) * Tx) >> 8);
   int32_t mt[35];
   for (int32_t c = 1; c < 35; c++) mt[c] = ((c < 5 ? d.lv * 4 : 0) + c - 1) * RW;
+  const uint32_t b = (uint32_t)(t + d.w * 5) % 230;
+  if (b < 10 || (b > 20 && b < 30)) mt[33] = mt[1];  // it blinks twice, as the lion of the lion dance does
   uint64_t* q = lay(o.top, o.bot - o.top, 80, when);
   for (int32_t y = o.top; y < o.bot; y++) {
     uint64_t m = next(o, y), got = m;

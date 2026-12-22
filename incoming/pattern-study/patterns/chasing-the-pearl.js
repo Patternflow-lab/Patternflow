@@ -684,6 +684,7 @@ function head(s, d, hs, key) {
   side(o, ax + ex, ay + ey, TN[(a + 256) & 511], sa >= 0);
   const la = (ca * 3 + sa * 4) >> 8, ls = (ca * 4 - sa * 3) >> 8;
   const LX = -((la * Tx - ls * Ty) >> 8), LY = -((la * Ty + ls * Tx) >> 8);
+  const b = (s.t + d.w * 5) % 230, lid = b < 10 || (b > 20 && b < 30); // it blinks twice, as the lion of the lion dance does
   for (let y = o.top; y < o.bot; y++) {
     const [x0, x1] = span(o, y), qx = 32 - px, qy = y * 64 + 32 - py;
     // how far along the picture and across it, squares Q12, and the light
@@ -692,7 +693,8 @@ function head(s, d, hs, key) {
     for (let x = x0; x < x1; x++) {
       const p = y * W + x;
       if (s.KB[p]) continue;
-      const c = s.HT[(((f0 - x * Tx) >> 7) & 992) + (((s0 - x * Ty) >> 12) & 31)];
+      let c = s.HT[(((f0 - x * Tx) >> 7) & 992) + (((s0 - x * Ty) >> 12) & 31)];
+      if (lid && c === 33) c = 1;
       if (c) put(s, p, ((c < 5 ? d.lv * 4 : 0) + c - 1) * RW + ((l0 + x * LX) >> 12), 5, key);
     }
   }
