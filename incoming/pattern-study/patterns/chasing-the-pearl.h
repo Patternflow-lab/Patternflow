@@ -406,7 +406,7 @@ static void plan(Dragon& d) {
             if (&e == &d || !e.on) continue;
             const int16_t* o = V + j * 64 + (m >> 2);
             const int32_t dx = (p.x >> 8) - o[0], dy = (p.y >> 8) - o[1], q = dx * dx + dy * dy;
-            if (q < 784) hit += 784 - q;
+            if (q < 1296) hit += 1296 - q;
           }
         if ((m++ & 3) != 0) continue;
         const int32_t cx = p.x >> 11, cy = p.y >> 11;

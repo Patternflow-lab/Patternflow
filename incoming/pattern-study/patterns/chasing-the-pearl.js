@@ -308,7 +308,7 @@ function plan(s, d) {
             const e = s.D[j];
             if (e === d || !e.on) continue;
             const o = j * 64 + (m >> 2), dx = (x >> 8) - s.V[o], dy = (y >> 8) - s.V[o + 1], q = dx * dx + dy * dy;
-            if (q < 784) hit += 784 - q;
+            if (q < 1296) hit += 1296 - q;
           }
         if ((m++ & 3) !== 0) continue;
         const cx = x >> 11, cy = y >> 11;
