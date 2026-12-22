@@ -37,7 +37,7 @@ constexpr int32_t MF = 20;       // most fruit
 constexpr int32_t MS = 4;        // most slices of one
 constexpr int32_t ONE = 64000;   // a fruit's own size in its table, which is 65536
 
-static const int32_t CNT[5] = {4, 6, 9, 15, 20};             // how many there are
+static const int32_t CNT[5] = {5, 7, 9, 15, 20};             // how many there are
 static const int32_t RL[5] = {8300, 6300, 4950, 3850, 3150};  // and how big, half across, LEDs Q8
 
 constexpr int32_t NV = 15;   // solids

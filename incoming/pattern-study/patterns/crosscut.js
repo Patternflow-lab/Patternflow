@@ -13,7 +13,7 @@
 //
 // Knob 1: Cut. Which way the knife goes. At -1 it cuts every fruit across, wheels and stars; in the
 // middle they roll from one to the other as they like; at 1 it cuts every one along its length.
-// Knob 2: Crate. How many fruit there are: four huge ones at 0, nine in the middle, twenty at 4.
+// Knob 2: Crate. How many fruit there are: five huge ones at 0, nine in the middle, twenty at 4.
 // Knob 3: Fan. How far the slices of a fruit slide apart: one whole face at -1, a few leaning on one
 // another in the middle, long fans at 1.
 // Knob 4: Depth. How far from the heart the knife goes in: through the middle at 0, just under the
@@ -253,7 +253,7 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const MF = 20; // most fruit
 const MS = 4; // most slices of one
-const CNT = [4, 6, 9, 15, 20]; // how many there are
+const CNT = [5, 7, 9, 15, 20]; // how many there are
 const RL = [8300, 6300, 4950, 3850, 3150]; // and how big, half across, LEDs Q8
 const NK = PAL.length, NV = VOX.length;
 const ONE = 64000; // a fruit's own size in its table, which is 65536
