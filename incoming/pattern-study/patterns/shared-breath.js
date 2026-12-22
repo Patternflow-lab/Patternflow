@@ -607,9 +607,15 @@ export function draw(display, params) {
     {
       const hx = hoseX(s, yc), sl = iabs(hoseX(s, yc + 128) - hoseX(s, yc - 128)); // x a row, Q8
       const hw = tdiv(700 * isqrt(65536 + sl * sl), 256);
-      let c = -1;
-      for (const d of D) if (d.on && iabs(yc - d.y) < 660) c = d.c;
-      const cr = c < 0 ? 255 : SKIN[c][3], cg = c < 0 ? 246 : SKIN[c][4], cb = c < 0 ? 232 : SKIN[c][5];
+      let cr = 255, cg = 246, cb = 232;
+      for (const d of D) {
+        const e = 1100 - iabs(yc - d.y);
+        if (!d.on || e <= 0) continue;
+        const K = SKIN[d.c], k = e > 640 ? 256 : (e * 102) >> 8; // the ends thin out
+        cr += ((K[3] - cr) * k) >> 8;
+        cg += ((K[4] - cg) * k) >> 8;
+        cb += ((K[5] - cb) * k) >> 8;
+      }
       const a = clip((hx - hw) >> 8, 0, W), z = clip(((hx + hw) >> 8) + 1, 0, W);
       for (let x = a; x < z; x++) {
         const t = tdiv((x * 256 + 128 - hx) * 64, hw);
