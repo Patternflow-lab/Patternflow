@@ -315,16 +315,17 @@ static void stroke(Mandala& m) {
   if (m.bx) m.fx = m.bx;
   if (m.by) m.fy = m.by;
 }
+static inline bool within(const Mandala& m, int32_t x, int32_t y, int32_t R) { return (x - m.cx) * (x - m.cx) + (y - m.cy) * (y - m.cy) <= R * R; }
 static void begin(Mandala& m, int32_t ph) {
   m.ph = ph; m.t = 0;
   if (ph == CHALK) {
     const int16_t* T = TABLE[count - 1][m.slot];
     const int32_t a = rnd(4096);  // no two the same size, nor quite in the same place
-    m.rad = (T[2] * (count > 2 ? 226 + rnd(31) : 196 + rnd(61))) >> 8;
+    m.rad = (T[2] * (count == 2 ? 196 + rnd(61) : 226 + rnd(31))) >> 8;
     m.cx = T[0] + (((T[2] - m.rad) * cs(a)) >> 18); m.cy = T[1] + (((T[2] - m.rad) * sn(a)) >> 18);
     design(m); m.len = 34; m.k = 0;
     const int32_t R = (m.rad >> 8) + 1;
-    for (int32_t y = imax(0, m.cy - R); y < imin(H, m.cy + R); y++) for (int32_t x = imax(0, m.cx - R); x < imin(W, m.cx + R); x++) if (LAID[y * W + x] == 3) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
+    for (int32_t y = imax(0, m.cy - R); y < imin(H, m.cy + R); y++) for (int32_t x = imax(0, m.cx - R); x < imin(W, m.cx + R); x++) if (LAID[y * W + x] == 3 && within(m, x, y, R)) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
   } else if (ph == POUR) {
     int32_t sum = 0;
     for (int32_t i = 0; i < m.nr; i++) { m.at[i] = sum; sum += (m.r1[i] - m.r0[i]) * (90 + (m.r0[i] * 80) / m.rad); }
@@ -403,7 +404,7 @@ static bool spare() {  // there are two brooms at most, so the table is never ba
 }
 static void clear(const Mandala& m) {  // whatever the strokes missed
   const int32_t R = (m.rad >> 8) + 2, x1 = imin(W, m.cx + R), y1 = imin(H, m.cy + R), p = now & 7;
-  for (int32_t y = imax(0, m.cy - R); y < y1; y++) for (int32_t x = imax(0, m.cx - R) + ((p * 5 + y * 3) & 7); x < x1; x += 8) { const int32_t o = y * W + x; if (LAID[o]) { LAID[o] = 3; SAND[o] = thin(SAND[o], 200); } }
+  for (int32_t y = imax(0, m.cy - R); y < y1; y++) for (int32_t x = imax(0, m.cx - R) + ((p * 5 + y * 3) & 7); x < x1; x += 8) { const int32_t o = y * W + x; if (LAID[o] == 3 || (LAID[o] && within(m, x, y, R))) { LAID[o] = 3; SAND[o] = thin(SAND[o], 200); } }
 }
 static void follow(Mandala& m, int32_t gone) {  // which ring is being poured, and how far it has got
   int32_t i = m.ring;

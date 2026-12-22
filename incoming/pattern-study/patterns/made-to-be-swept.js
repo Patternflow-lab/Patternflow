@@ -211,14 +211,15 @@ function redo(s, x, y) {
 }
 // ---- the round of one mandala ------------------------------------------------------------------------------------------------
 const keepFor = (s) => (s.k3 < 0 ? 110 + ((s.k3 * s.k3) >> 6) : 110 - ((s.k3 * 100) >> 8)); // ticks
+const within = (m, x, y, R) => (x - m.cx) * (x - m.cx) + (y - m.cy) * (y - m.cy) <= R * R;
 function begin(s, m, ph) {
   m.ph = ph; m.t = 0;
   if (ph === CHALK) {
     const T = TABLE[s.n - 1][m.slot], a = rnd(s, 4096); // no two the same size, nor quite in the same place
-    m.rad = (T[2] * (s.n > 2 ? 226 + rnd(s, 31) : 196 + rnd(s, 61))) >> 8;
+    m.rad = (T[2] * (s.n === 2 ? 196 + rnd(s, 61) : 226 + rnd(s, 31))) >> 8;
     m.cx = T[0] + (((T[2] - m.rad) * cs(a)) >> 18); m.cy = T[1] + (((T[2] - m.rad) * sn(a)) >> 18);
     design(s, m); m.len = 34; m.k = 0;
-    const R = (m.rad >> 8) + 1; for (let y = Math.max(0, m.cy - R); y < Math.min(H, m.cy + R); y++) for (let x = Math.max(0, m.cx - R); x < Math.min(W, m.cx + R); x++) if (LAID[y * W + x] === 3) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
+    const R = (m.rad >> 8) + 1; for (let y = Math.max(0, m.cy - R); y < Math.min(H, m.cy + R); y++) for (let x = Math.max(0, m.cx - R); x < Math.min(W, m.cx + R); x++) if (LAID[y * W + x] === 3 && within(m, x, y, R)) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
   }
   else if (ph === POUR) {
     let sum = 0; for (let i = 0; i < m.nr; i++) { m.at[i] = sum; sum += (m.r1[i] - m.r0[i]) * (90 + tdiv(m.r0[i] * 80, m.rad)); } m.at[m.nr] = sum;
@@ -305,7 +306,7 @@ function spare(s) { // there are two brooms at most, so the table is never bare 
 }
 function clear(s, m) { // whatever the strokes missed
   const R = (m.rad >> 8) + 2, x1 = Math.min(W, m.cx + R), y1 = Math.min(H, m.cy + R);
-  for (let y = Math.max(0, m.cy - R), p = s.now & 7; y < y1; y++) for (let x = Math.max(0, m.cx - R) + ((p * 5 + y * 3) & 7); x < x1; x += 8) { const o = y * W + x; if (LAID[o]) { LAID[o] = 3; SAND[o] = thin(SAND[o], 200); } }
+  for (let y = Math.max(0, m.cy - R), p = s.now & 7; y < y1; y++) for (let x = Math.max(0, m.cx - R) + ((p * 5 + y * 3) & 7); x < x1; x += 8) { const o = y * W + x; if (LAID[o] === 3 || (LAID[o] && within(m, x, y, R))) { LAID[o] = 3; SAND[o] = thin(SAND[o], 200); } }
 }
 const heapR = (m, k) => (((m.rad * 78) >> 8) * isqrt(k * 256)) >> 8; // how wide a heap k of 256 of the sand makes
 function aim(m, vx, vy) { const d = isqrt(vx * vx + vy * vy); if (d > 8) { m.ux = tdiv(vx * 256, d); m.uy = tdiv(vy * 256, d); } }
