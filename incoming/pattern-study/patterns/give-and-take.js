@@ -41,11 +41,11 @@ const PAL = [
   20, 16, 26, 214, 24, 32, 246, 240, 226, 0, 160, 168, 246, 150, 160, 214, 140, 30,
 ];
 const NP = 6, NG = 5;
-const COUNT = [2, 3, 5, 7, 10]; // sheets at each Sheets
-const TH = [256, 186, 128, 78, 38]; // where each nested cut runs, of the first
+const COUNT = [2, 3, 4, 6, 9]; // sheets at each Sheets
+const TH = [256, 178, 112, 64, 32]; // where each nested cut runs, of the first
 const RQ = [0, 214, 180, 140, 100]; // and how far out the ribs of a fan reach
 const RB = [0, 0, 9000, 13000, 15200]; // and how narrow each nested rib is, Q14
-const LOBES = [1, 1, 2, 3, 3, 4, 5, 7];
+const LOBES = [1, 1, 2, 2, 3, 3, 4, 5];
 
 function isqrt(n) {
   let r = 0, b = 1 << 18;
@@ -89,7 +89,7 @@ const LUM = new Int32Array(NP * NG);
 for (let i = 0; i < NP * NG; i++) LUM[i] = (PAL[i * 3] * 77 + PAL[i * 3 + 1] * 150 + PAL[i * 3 + 2] * 29) >> 8;
 
 const newCut = () => ({
-  on: 0, ax: 0, m: 0, s0: 0, w: 0, D: 0, sg: 1, ha: 0, hb: 0, lb: 1, rb: 0, ln: 0, tw: 0, am: 0,
+  on: 0, ax: 0, m: 0, s0: 0, w: 0, D: 0, sg: 1, lb: 1, rb: 0, ln: 0, tw: 0, am: 0, ai: 0,
   K: 1, off: 0, j: 0, dir: 1, mode: 0, tm: 0, tr: 0, t: 0, T: 1, sig: 0, row: 0, left: 0, shut: 0, ph: 0,
   x0: 0, y0: 0, x1: 0, y1: 0,
   A: new Int32Array(MR + 1), // the angle each ring of the piece stands at: 0 home, 2048 turned over
@@ -107,12 +107,14 @@ function newState() {
     CD: new Uint8Array(N), // whose cut, 255 none
     FL: new Uint8Array(N), // how deep in the nest, 32 to a ring
     nx: new Int32Array(NM), ny: new Int32Array(NM), nw: new Int32Array(NM), nh: new Int32Array(NM),
-    nl: new Int32Array(NM), nr: new Int32Array(NM), nu: new Int32Array(NM).fill(-2), nc: new Int32Array(NM),
-    Q: new Int32Array(NQ * 6), nq: 0, // edges: across, where, from, to, the sheet before and the one after
-    PC: new Int32Array(12), PH: new Int32Array(12), // a cut's paper and height by ring, home side then away
+    nl: new Int32Array(NM), nr: new Int32Array(NM), na: new Int32Array(NM), nu: new Int32Array(NM).fill(-2), nc: new Int32Array(NM),
+    Q: new Int32Array(NQ * 4), nq: 0, // the edges: 0 across the panel or 1 down it, where, from, to
+    RE: new Int32Array(H), // how deep a shape can go at each step along an edge
+    PH: new Int32Array(13), // what shows at each ring of a cut and how high it is, home side then away
+    LC: new Int32Array(NM * 3), // the sheets' papers in the light a piece stands in
     cn: -1, ca: 0, ct: 0, // the node being turned, about which line, for how long
     pn: -1, // the node waiting for its cuts to shut
-    nt: 600, wait: 1, sc: 0, st: 0,
+    nt: 200, wait: 1, sc: 0, st: 0,
     init: 0, acc: 0, tk: 0, rs: 1, ns: 0, k1: 0, k2: 512, k3: 0, k4: 15, g1: 0,
   };
 }
@@ -170,39 +172,41 @@ function split(s, i, k) {
   split(s, l, a);
   split(s, r, k - a);
 }
-// every edge two sheets share
+// every straight run of edge between sheets
 function edges(s) {
-  let n = 0;
   const Q = s.Q;
+  let n = 0;
   for (let i = 0; i < NM; i++) {
     if (s.nu[i] === -2 || s.nl[i] >= 0) continue;
-    for (let j = 0; j < NM; j++) {
-      if (s.nu[j] === -2 || s.nl[j] >= 0 || i === j || n >= NQ) continue;
-      let l, r, ax = -1, m = 0;
-      if (s.ny[i] + s.nh[i] === s.ny[j]) {
-        ax = 0;
-        m = s.ny[j];
-        l = imax(s.nx[i], s.nx[j]);
-        r = imin(s.nx[i] + s.nw[i], s.nx[j] + s.nw[j]);
-      } else if (s.nx[i] + s.nw[i] === s.nx[j]) {
-        ax = 1;
-        m = s.nx[j];
-        l = imax(s.ny[i], s.ny[j]);
-        r = imin(s.ny[i] + s.nh[i], s.ny[j] + s.nh[j]);
+    for (let ax = 0; ax < 2; ax++) {
+      const m = ax ? s.nx[i] + s.nw[i] : s.ny[i] + s.nh[i];
+      if (m === (ax ? W : H)) continue;
+      let l = ax ? s.ny[i] : s.nx[i], r = l + (ax ? s.nh[i] : s.nw[i]);
+      // join it to the runs it touches
+      for (let q = 0; q < n * 4; ) {
+        if (Q[q] === ax && Q[q + 1] === m && Q[q + 2] <= r && Q[q + 3] >= l) {
+          l = imin(l, Q[q + 2]);
+          r = imax(r, Q[q + 3]);
+          n--;
+          for (let k = 0; k < 4; k++) Q[q + k] = Q[n * 4 + k];
+          q = 0;
+        } else q += 4;
       }
-      if (ax < 0 || r <= l) continue;
-      const q = n * 6;
+      const q = n * 4;
       Q[q] = ax;
       Q[q + 1] = m;
       Q[q + 2] = l;
       Q[q + 3] = r;
-      Q[q + 4] = i;
-      Q[q + 5] = j;
       n++;
     }
   }
   s.nq = n;
 }
+const touch = (s, i, j) => {
+  const dx = imin(s.nx[i] + s.nw[i], s.nx[j] + s.nw[j]) - imax(s.nx[i], s.nx[j]);
+  const dy = imin(s.ny[i] + s.nh[i], s.ny[j] + s.nh[j]) - imax(s.ny[i], s.ny[j]);
+  return (dx === 0 && dy > 0) || (dy === 0 && dx > 0);
+};
 // a paper for each sheet under a node: far from its neighbours in lightness, and not one of theirs
 function dye(s, i) {
   if (s.nl[i] >= 0) {
@@ -214,13 +218,11 @@ function dye(s, i) {
   let best = b0, bv = -99999;
   for (let c = b0; c < b0 + NP; c++) {
     let v = 110;
-    for (let q = 0; q < s.nq * 6; q += 6) {
-      const o = s.Q[q + 4] === i ? s.Q[q + 5] : s.Q[q + 5] === i ? s.Q[q + 4] : -1;
-      if (o < 0 || s.nc[o] < 0) continue;
-      const d = iabs(LUM[s.nc[o]] - LUM[c]);
-      if (d < v) v = d;
+    for (let o = 0; o < NM; o++) {
+      if (o === i || s.nu[o] === -2 || s.nl[o] >= 0 || s.nc[o] < 0) continue;
+      if (touch(s, i, o)) v = imin(v, iabs(LUM[s.nc[o]] - LUM[c]));
+      if (s.nc[o] === c) v -= 30;
     }
-    for (let o = 0; o < NM; o++) if (o !== i && s.nu[o] !== -2 && s.nl[o] < 0 && s.nc[o] === c) v -= 30;
     if (c === was) v -= 60;
     v += rndi(s, 36);
     if (v > bv) {
@@ -256,6 +258,11 @@ function relay(s, i, k) {
   }
   dye(s, i);
   own(s, i);
+  for (let j = 0; j < NM; j++) {
+    let u = j;
+    while (u >= 0 && u !== i) u = s.nu[u];
+    if (u === i) s.na[j] = s.tk;
+  }
 }
 
 // ---- the cuts ----
@@ -269,7 +276,7 @@ function depth(c, u, v, kr, kc) {
   ph += (((c.tw * kc) >> 8) * r) >> 8;
   const an = (ph - 1024) * 2, wa = an * c.lb, cw = cs(wa), tr = iabs((wa & 4095) - 2048) * 16 - 16384;
   const wv = tr + (((cw - tr) * kr) >> 8);
-  const R = 256 - ((c.am * (16384 - wv)) >> 15), q = r << 8;
+  const dip = 16384 - wv, R = 256 - ((c.am * dip) >> 15), q = r << 8;
   if (q >= 256 * R) return 0;
   if (c.rb) {
     const b = cs(an * c.rb);
@@ -277,8 +284,9 @@ function depth(c, u, v, kr, kc) {
     while (n < c.K && q < RQ[n] * R && b > RB[n] && q > 26 * R) n++;
     return n;
   }
+  const I = 256 - ((c.ai * dip) >> 15);
   let n = 1;
-  while (n < c.K && q < TH[n] * R) n++;
+  while (n < c.K && q < TH[n] * I) n++;
   return n;
 }
 // work out one row of a cut, on both sides of the edge
@@ -297,7 +305,7 @@ function bake(s, i, d) {
 }
 // the sheets under a box and what lies flat on them
 function paint(s, x0, y0, x1, y1) {
-  const PC = s.PC, PH = s.PH, BS = s.BS;
+  const PH = s.PH, BS = s.BS;
   let last = -1, c = null;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const p = y * W + x, i = s.CD[p];
@@ -306,31 +314,29 @@ function paint(s, x0, y0, x1, y1) {
       if (i !== last) {
         last = i;
         c = s.C[i];
-        const A = s.nc[c.ha] * 3, B = s.nc[c.hb] * 3;
-        PC[0] = A;
-        PH[0] = 1;
-        PC[6] = B;
-        PH[6] = 1;
+        // a ring's height at home and turned over: odd where the piece lies, even where the paper under it shows
+        PH[0] = 3;
+        PH[6] = 2;
         for (let n = 1; n <= MR; n++) {
-          const e = c.A[n];
-          PC[n] = e === 0 ? A : B;
-          PH[n] = e === 0 ? 1 : 0;
-          PC[6 + n] = e === 2048 ? A : B;
-          PH[6 + n] = e === 2048 ? 2 : 1;
+          PH[n] = c.A[n] === 0 ? 3 : 0;
+          PH[6 + n] = c.A[n] === 2048 ? 5 : 2;
         }
+        PH[MR + 1 + 6] = 2;
       }
-      const f = s.FL[p], n = f >> 5, r = f & 31, g = (c.ax ? x : y) - c.m;
-      const o = (g >= 0 ? 1 : -1) === c.sg ? 0 : 6;
-      a = PC[o + n];
-      h = PH[o + n + (r > 16 ? 1 : 0)];
-      if (r) {
-        const b = PC[o + n + 1];
-        BS[p * 3] = PAL[a] + (((PAL[b] - PAL[a]) * r) >> 5);
-        BS[p * 3 + 1] = PAL[a + 1] + (((PAL[b + 1] - PAL[a + 1]) * r) >> 5);
-        BS[p * 3 + 2] = PAL[a + 2] + (((PAL[b + 2] - PAL[a + 2]) * r) >> 5);
+      const f = s.FL[p], r = f & 31, g = (c.ax ? x : y) - c.m;
+      const o = ((g >= 0 ? 1 : -1) === c.sg ? 0 : 6) + (f >> 5), u = PH[o], v = PH[o + (r ? 1 : 0)];
+      h = (r > 16 ? v : u) >> 1;
+      // what is the piece's is its own sheet's colour, and the rest is the sheet over the edge
+      const b = s.nc[s.SH[c.ax ? p - 2 * g - 1 : p - (2 * g + 1) * W]] * 3, own = o < 6;
+      const A = own ? a : b, B = own ? b : a, j = u & 1 ? A : B, k = v & 1 ? A : B;
+      if (j !== k) {
+        BS[p * 3] = PAL[j] + (((PAL[k] - PAL[j]) * r) >> 5);
+        BS[p * 3 + 1] = PAL[j + 1] + (((PAL[k + 1] - PAL[j + 1]) * r) >> 5);
+        BS[p * 3 + 2] = PAL[j + 2] + (((PAL[k + 2] - PAL[j + 2]) * r) >> 5);
         s.HT[p] = h;
         continue;
       }
+      a = j;
     }
     BS[p * 3] = PAL[a];
     BS[p * 3 + 1] = PAL[a + 1];
@@ -345,32 +351,55 @@ function drop(s, c) {
 }
 const meets = (c, x, y, w, h) => c.x0 < x + w && c.x1 > x && c.y0 < y + h && c.y1 > y;
 
-// cut a row of shapes along one edge
+// cut a row of shapes along one edge, wherever it leaves the most room
 function program(s) {
   if (s.nq === 0) return;
-  const q = rndi(s, s.nq) * 6, Q = s.Q, L = Q[q + 3] - Q[q + 2];
-  if (L < 14) return;
-  const a = Q[q + 4], b = Q[q + 5], ax = Q[q], m = Q[q + 1];
-  const da = ax ? s.nw[a] : s.nh[a], db = ax ? s.nw[b] : s.nh[b];
-  const most = imin(4, tdiv(L, 14));
-  let n = 1 + rndi(s, most);
-  if (n > 2 && rndi(s, 2)) n--;
+  const q = rndi(s, s.nq) * 4, Q = s.Q, RE = s.RE, SH = s.SH, CD = s.CD;
+  const ax = Q[q], m = Q[q + 1], l0 = Q[q + 2], L = Q[q + 3] - l0, st = ax ? 1 : W;
+  const pn = s.pn, px = pn < 0 ? 0 : s.nx[pn], py = pn < 0 ? 0 : s.ny[pn], pw = pn < 0 ? 0 : s.nw[pn], ph = pn < 0 ? 0 : s.nh[pn];
+  for (let z = 0; z < L; z++) {
+    const p = ax ? (l0 + z) * W + m : m * W + l0 + z, a = SH[p], b = SH[p - st];
+    let d = 0;
+    while (d < 40) {
+      const g1 = m + d, g0 = m - 1 - d;
+      if (g0 < 0 || g1 >= (ax ? W : H)) break;
+      const u = p + d * st, v = p - (d + 1) * st;
+      if (SH[u] !== a || SH[v] !== b || CD[u] !== 255 || CD[v] !== 255) break;
+      d++;
+    }
+    if (pn >= 0) {
+      const x = ax ? m : l0 + z, y = ax ? l0 + z : m;
+      if (ax ? y >= py && y < py + ph && x >= px && x <= px + pw : x >= px && x < px + pw && y >= py && y <= py + ph) d = 0;
+    }
+    RE[z] = d;
+  }
+  let best = 0, w = 0, D = 0, n = 0, x0 = 0;
+  for (let t = 0; t < 10; t++) {
+    const nr = rndi(s, 100), n1 = nr < 50 ? 1 : nr < 76 ? 2 : nr < 90 ? 3 : 4;
+    const wm = imin(31, tdiv(L - 1 - n1, 2 * n1));
+    if (wm < 7) continue;
+    const w1 = 7 + rndi(s, wm - 6), sp = n1 * (2 * w1 + 1) + 1, z0 = rndi(s, L - sp + 1);
+    let d = 40;
+    for (let z = z0; z < z0 + sp; z++) if (RE[z] < d) d = RE[z];
+    d = imin(d - 1, (w1 * 7) >> 2);
+    if (d < 7 || d * 2 < w1) continue;
+    const v = n1 * w1 * d;
+    if (v > best) {
+      best = v;
+      w = w1;
+      D = d;
+      n = n1;
+      x0 = l0 + z0 + 1;
+    }
+  }
   let fr = 0;
   for (let i = 0; i < NC; i++) if (!s.C[i].on) fr++;
-  if (fr < n) return;
-  const w = imin(tdiv(L - 1 - n, 2 * n), 29);
-  let D = imin(imin(da, db) - 2, imin(36, (w * (200 + rndi(s, 260))) >> 8));
-  const x0 = Q[q + 2] + ((L - n * (2 * w + 1)) >> 1) + 1;
-  let ok = 0;
-  while (D >= 8 && !ok) {
-    ok = 1;
-    const l = x0 - 1, r = x0 + n * (2 * w + 1), bx = ax ? m - D - 1 : l, by = ax ? l : m - D - 1, bw = ax ? 2 * D + 2 : r - l, bh = ax ? r - l : 2 * D + 2;
-    for (let i = 0; i < NC; i++) if (s.C[i].on && meets(s.C[i], bx, by, bw, bh)) ok = 0;
-    if (s.pn >= 0 && bx < s.nx[s.pn] + s.nw[s.pn] && bx + bw > s.nx[s.pn] && by < s.ny[s.pn] + s.nh[s.pn] && by + bh > s.ny[s.pn]) return;
-    if (!ok) D -= 4;
-  }
-  if (!ok) return;
-  const lb = LOBES[rndi(s, 8)], am = lb === 1 ? 30 + rndi(s, 80) : 60 + rndi(s, 100);
+  if (n === 0 || fr < n) return;
+  let lb = LOBES[rndi(s, 8)];
+  if (lb * 4 > w) lb = imax(1, w >> 2);
+  const am = lb === 1 ? 20 + rndi(s, 90) : 70 + rndi(s, 90), it = rndi(s, 100);
+  // the cut inside keeps the outline, rounds it off or deepens it
+  const ai = it < 45 ? am : it < 75 ? am >> 3 : imin(200, am + 50);
   const rb = w >= 11 && D >= 11 && rndi(s, 100) < 32 ? 3 + rndi(s, 5) : 0;
   let sg = rndi(s, 2) ? 1 : -1, ln = 90 + rndi(s, 160);
   if (rndi(s, 2)) ln = -ln;
@@ -385,11 +414,10 @@ function program(s) {
     c.D = D;
     c.s0 = x0 + w + k * (2 * w + 1);
     c.sg = sg;
-    c.ha = sg < 0 ? a : b;
-    c.hb = sg < 0 ? b : a;
     c.lb = lb;
     c.rb = rb;
     c.am = am;
+    c.ai = ai;
     c.ln = ln;
     c.tw = ln < 0 ? -tw : tw;
     c.K = imin(MR, imax(1, tdiv(imin(w, D), 4)));
@@ -445,7 +473,7 @@ function step(s, c, i) {
         c.tr = 0;
       }
     } else if (c.j > goal) {
-      if (c.tm <= 0 || goal > 0) {
+      if (c.tm <= 0 || goal > 0 || c.shut) {
         c.mode = 2;
         c.dir = goal > 0 ? 1 : -1;
         c.up = 0;
@@ -473,7 +501,7 @@ function step(s, c, i) {
     if (c.t >= c.T) {
       c.mode = 0;
       if (!c.up) c.j--;
-      c.tm = c.up && c.j === goal ? 280 + rndi(s, 520) : 8 + rndi(s, 26);
+      c.tm = c.up && c.j === goal ? 170 + rndi(s, 360) : 6 + rndi(s, 20);
     }
   }
   // where each ring stands
@@ -501,7 +529,8 @@ function tick(s) {
       const i = s.cn;
       s.cn = -1;
       paint(s, s.nx[i], s.ny[i], s.nx[i] + s.nw[i], s.ny[i] + s.nh[i]);
-      s.nt = 500 + rndi(s, 500);
+      s.pn = -1;
+      s.nt = 100 + rndi(s, 200);
     }
   } else if (s.pn >= 0) {
     const i = s.pn, x = s.nx[i], y = s.ny[i], w = s.nw[i], h = s.nh[i];
@@ -517,24 +546,14 @@ function tick(s) {
       relay(s, i, leaves(s, i));
     }
   } else if (--s.nt <= 0) {
-    // a sheet to turn over, or now and then a group of them as one
+    // the sheet that has lain longest turns over, often together with the one it was split from
+    let i = -1;
+    for (let j = 0; j < NM; j++) if (s.nu[j] !== -2 && s.nl[j] < 0 && (i < 0 || s.na[j] < s.na[i])) i = j;
     const t = rndi(s, 100);
-    let i = rndi(s, NM);
-    for (let k = 0; k < 60; k++, i = i + 1 === NM ? 0 : i + 1) {
-      if (s.nu[i] === -2) continue;
-      const lf = s.nl[i] < 0;
-      if (t < 8 ? s.nu[i] === -1 : t < 40 ? !lf && s.nu[i] >= 0 : lf) {
-        s.pn = i;
-        break;
-      }
-      if (k > 40 && lf) {
-        s.pn = i;
-        break;
-      }
-    }
+    if (t < 9) i = 0;
+    else if (t < 60 && s.nu[i] > 0) i = s.nu[i];
+    s.pn = i;
   }
-  if (s.cn >= 0) s.pn = s.cn;
-  else if (s.nt > 0) s.pn = -1;
   if (--s.wait <= 0) {
     s.wait = 5 + rndi(s, 10);
     program(s);
@@ -626,11 +645,14 @@ function trace(s, c) {
     }
   }
 }
-// one ring of a piece in the air, or its shadow
-function flap(s, c, n, shade) {
-  const FB = s.FB, FL = s.FL, a = c.A[n], C = cs(a), S = sn(a), D = c.D, w = c.w, hi = 32 * n, lo = hi - 32;
-  const st = c.ax ? W : 1, sd = c.ax ? 1 : W, top = c.ax ? W : H, sid = c.ax ? H : W, K = s.nc[c.ha] * 3;
-  const br = light(C, S, c.sg), r = imin(255, (PAL[K] * br) >> 8), g = imin(255, (PAL[K + 1] * br) >> 8), b = imin(255, (PAL[K + 2] * br) >> 8);
+// the rings of a piece from n to `to`, which stand at one angle, or their shadow
+function flap(s, c, n, to, shade) {
+  const FB = s.FB, FL = s.FL, a = c.A[n], C = cs(a), S = sn(a), D = c.D, w = c.w, hi = 32 * to, lo = 32 * n - 32;
+  const st = c.ax ? W : 1, sd = c.ax ? 1 : W, top = c.ax ? W : H, sid = c.ax ? H : W, SH = s.SH, LC = s.LC;
+  if (!shade) {
+    const br = light(C, S, c.sg);
+    for (let i = 0; i < NM; i++) if (s.nu[i] !== -2 && s.nl[i] < 0) for (let k = 0; k < 3; k++) LC[i * 3 + k] = imin(255, (PAL[s.nc[i] * 3 + k] * br) >> 8);
+  }
   const dk = 140 - (S >> 8), ld = 9011 * c.sg;
   // from the edge out to the tip, one row of LEDs at a time
   const fw = shade ? C + ((S * ld) >> 14) : C, dir = fw >= 0 ? 1 : -1;
@@ -665,7 +687,7 @@ function flap(s, c, n, shade) {
       if (si < -w || si >= w) continue;
       const f = FL[src + si * st];
       if (f <= lo) continue;
-      const al = (f >= hi ? 32 : f - lo) - (f <= hi ? 0 : f >= hi + 32 ? 32 : f - hi);
+      const al = (f >= lo + 32 ? 32 : f - lo) - (f <= hi ? 0 : f >= hi + 32 ? 32 : f - hi);
       if (al <= 0) continue;
       if (shade) {
         const m = 256 - ((dk * al) >> 5);
@@ -673,9 +695,10 @@ function flap(s, c, n, shade) {
         FB[p + 1] = (FB[p + 1] * m) >> 8;
         FB[p + 2] = (FB[p + 2] * m) >> 8;
       } else {
-        FB[p] += ((r - FB[p]) * al) >> 5;
-        FB[p + 1] += ((g - FB[p + 1]) * al) >> 5;
-        FB[p + 2] += ((b - FB[p + 2]) * al) >> 5;
+        const k = SH[src + si * st] * 3;
+        FB[p] += ((LC[k] - FB[p]) * al) >> 5;
+        FB[p + 1] += ((LC[k + 1] - FB[p + 1]) * al) >> 5;
+        FB[p + 2] += ((LC[k + 2] - FB[p + 2]) * al) >> 5;
       }
     }
   }
@@ -742,7 +765,11 @@ export function draw(display, params) {
     for (let i = 0; i < NC; i++) {
       const c = s.C[i];
       if (!c.on) continue;
-      for (let n = 1; n <= c.K; n++) if (c.A[n] !== 0 && c.A[n] !== 2048) flap(s, c, n, e);
+      for (let n = 1, m; n <= MR; n = m + 1) {
+        m = n;
+        while (m < MR && c.A[m + 1] === c.A[n]) m++;
+        if (c.A[n] !== 0 && c.A[n] !== 2048) flap(s, c, n, m, e);
+      }
     }
   if (s.cn >= 0) card(s);
   for (let p = 0, q = 0; p < N; p++, q += 3) display.setPixel(p & 63, p >> 6, FB[q], FB[q + 1], FB[q + 2]);
