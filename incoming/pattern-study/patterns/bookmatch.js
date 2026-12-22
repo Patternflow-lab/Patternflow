@@ -18,7 +18,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
-const FACES = 5; // cut faces kept at once
+const FACES = 4; // cut faces kept at once, so three leaves in the air at most
 const PAL = 2048; // steps in one block's run of layers
 const D = 116; // the eye is this many LEDs up
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -40,11 +40,11 @@ function mix(a, b, k) {
 // the blocks: the layers of glass in each, colour and how thick
 const BLOCKS = [
   [0x0a1650, 9, 0x0a8496, 6, 0x78f0dc, 3, 0x4a0a1e, 7, 0xf0640f, 7, 0xffe8b8, 3],
-  [0x2c0838, 9, 0xdc2878, 7, 0xffd2dc, 3, 0x0c3c30, 7, 0x28b482, 6],
-  [0x0c1048, 8, 0x1c50dc, 6, 0xfff0c8, 3, 0xf0400c, 7, 0x640818, 6, 0xffb428, 3],
-  [0x180a40, 8, 0x6e32dc, 7, 0xe8d2ff, 3, 0x5a1408, 7, 0xffa014, 6],
-  [0x081c48, 8, 0x3294f0, 6, 0xe8f4ff, 3, 0x440a34, 7, 0xf55078, 6],
-  [0x06302c, 8, 0x10aa50, 6, 0xecfaa0, 3, 0x46100a, 7, 0xf07818, 6],
+  [0x2a1038, 9, 0xd2507d, 7, 0xffdcd2, 3, 0x0e3e40, 7, 0x64b496, 6],
+  [0x0e164a, 8, 0x2c60d2, 6, 0xfff0d2, 3, 0xe65a32, 7, 0x561220, 6, 0xf5b950, 3],
+  [0x1a0e40, 8, 0x6c4ac8, 7, 0xe6d7ff, 3, 0x5a1c1e, 7, 0xf5a546, 6],
+  [0x0a1c46, 8, 0x4696e1, 6, 0xebf5ff, 3, 0x46123c, 7, 0xeb6e87, 6],
+  [0x0a2e34, 8, 0x3c9b78, 6, 0xf0f5be, 3, 0x501628, 7, 0xeb823c, 6],
 ];
 const SUM = [];
 for (let b = 0; b < BLOCKS.length; b++) {
@@ -96,7 +96,7 @@ function column(o, x, Y, Z) {
       g0 = g;
     }
   }
-  CELL[o] = (v0 * (256 - ez) + v1 * ez) >> 8; // 128 * 256 at most
+  CELL[o] = (v0 * (256 - ez) + v1 * ez) >> 8; // 65536 at most
   CELL[o + 1] = (g0 * (256 - ez) + g1 * ez) >> 16; // the slope across, 128 at most
 }
 const ROW0 = new Int32Array(40), ROW1 = new Int32Array(40), WISP = new Int32Array(40);
@@ -115,7 +115,7 @@ function add(R, n, X, dX, Y, Z, amp) {
     R[i] += ((a + (((b - a) * EASE[f]) >> 8)) * amp) >> 14;
   }
 }
-// One leaf, sawn at depth z (256ths of a LED), w by h, into out. u runs away from the seam.
+// One leaf, sawn at depth z (256ths of a LED), w by h, into LEAF. u runs away from the seam.
 const LEAF = new Uint32Array(32 * 128);
 function saw(s, S, seed, z, w, h, lay) {
   const m = s.melt, sc = FINE[lay], lin = ((512 - m) * (512 - m)) >> 9, amp = ((160 + ((m * 1640) >> 9)) * CALM[lay]) >> 8, dir = seed & 1 ? 1 : -1;
@@ -126,15 +126,15 @@ function saw(s, S, seed, z, w, h, lay) {
     const f = ((y * dir * 34 + ((z * 20) >> 8)) * lin) >> 9, df = (26 * lin) >> 9;
     for (let i = 0; i <= w; i++) B[i] = f + df * i + 40000;
     add(B, w, (seed * 911) << 8, d1, y * d1, ((z * 15) >> 8) + 4000, amp);
-    add(B, w, (seed * 577) << 8, d2, y * d2, ((z * 31) >> 8) + 9000, (amp * 70) >> 8);
+    add(B, w, (seed * 577) << 8, d2, y * d2, ((z * 31) >> 8) + 9000, (amp * ROUGH[lay]) >> 8);
     if (y) {
       for (let i = 0; i <= w; i++) WISP[i] = 0;
-      add(WISP, w, (seed * 313) << 8, 60, y * 13, ((z * 20) >> 8) + 3000, 60);
+      add(WISP, w, (seed * 313) << 8, 60, y * 13, ((z * 20) >> 8) + 3000, 36);
       for (let i = 0, p = (y - 1) * w; i < w; i++, p++) {
         const a = A[i], b = A[i + 1], c = B[i], d = B[i + 1];
         const lo = Math.min(a, b, c, d), n = clip(Math.max(a, b, c, d) - lo, 8, 1024);
         const x0 = (lo & (PAL - 1)) * 3, x1 = x0 + n * 3, over = x1 > PAL * 3, x2 = over ? x1 - PAL * 3 : x1;
-        const l = 256 + WISP[i] - (i ? 0 : 60);
+        const l = 256 + WISP[i] + clip((a * 2 - b - c) >> 2, -56, 56) - (i ? 0 : 60);
         let r = S[x2] - S[x0], g = S[x2 + 1] - S[x0 + 1], e = S[x2 + 2] - S[x0 + 2];
         if (over) {
           r += S[PAL * 3];
@@ -153,8 +153,8 @@ function saw(s, S, seed, z, w, h, lay) {
   }
 }
 // how the leaves are laid: across, down
-const ACROSS = [2, 2, 4, 4], DOWN = [1, 2, 2, 4], FINE = [256, 300, 350, 380], CALM = [256, 230, 175, 150];
-const layOf = (k2) => (k2 < 3 * 256 ? 0 : k2 < 7 * 256 ? 1 : k2 < 11 * 256 ? 2 : 3);
+const ACROSS = [2, 2, 4, 4], DOWN = [1, 2, 2, 4], FINE = [256, 300, 350, 380], CALM = [256, 230, 175, 150], ROUGH = [70, 60, 44, 36];
+const layOf = (k2) => (k2 < 768 ? 0 : k2 < 1536 ? 1 : k2 < 3072 ? 2 : 3);
 const PER = 9; // faces cut from one block
 // The face of the block numbered i, laid out flat with its twin the size of the panel
 function face(s, i) {
@@ -179,11 +179,12 @@ function face(s, i) {
 function newState() {
   const faces = [];
   for (let i = 0; i < FACES; i++) faces.push({ i: -1, lay: 0, ver: -1, px: new Uint32Array(N) });
-  return { rs: 1, acc: 0, init: false, t: 0, seed: 0, ver: 0, melt: 256, kerf: 0, riff: 0, lay: 0, faces, cur: 0, rest: 0, wait: 60, ph: new Int32Array(8), pg: 0, glow: new Int32Array(8).fill(999), k1: 0, k2: 0, k3: 0, k4: 0, now: 0 };
+  return { rs: 1, acc: 0, init: false, t: 0, seed: 0, ver: 0, melt: 256, kerf: 0, lay: 0, faces, cur: 0, rest: 0, wait: 60, ph: new Int32Array(8), glow: new Int32Array(8).fill(99), k1: 0, k2: 0, k3: 0, k4: 0, now: 0, thumb: 0 };
 }
 const GAP = [330, 230, 130, 46, 17]; // ticks from one turning to the next
 const DUR = [92, 84, 76, 62, 50]; // and how long one takes
 const step = (T, k) => T[k >> 7] + (((T[Math.min((k >> 7) + 1, 4)] - T[k >> 7]) * (k & 127)) >> 7);
+const THUMB = 48; // a turn of Riffle this long runs the thumb over one leaf
 const LAG = 8; // ticks a book waits for the one before it
 const last = (lay) => (ACROSS[lay] >> 1) + DOWN[lay] - 2; // how many waits the last book has
 function tick(s) {
@@ -193,6 +194,12 @@ function tick(s) {
     s.lay = lay;
     s.now = 1;
   }
+  if (iabs(s.k4 - s.thumb) >= THUMB) {
+    s.thumb = s.k4;
+    s.now = 1;
+  }
+  const gap = step(GAP, s.k4 + 256);
+  s.wait = Math.min(s.wait, gap + (gap >> 2)); // turned up, it does not sit out the old wait
   const melt = s.k1 + 256, kerf = s.k3;
   if (melt !== s.melt || kerf !== s.kerf) {
     s.melt = melt;
@@ -217,17 +224,13 @@ function tick(s) {
       s.cur++;
       face(s, s.cur);
       s.now = 0;
-      const g = step(GAP, s.k4 + 256);
-      s.wait = g + ((g * (rnd(s, 100) - 40)) >> 8);
+      s.wait = gap + ((gap * (rnd(s, 100) - 40)) >> 8);
     }
   }
-  // faces cut before a knob moved are cut again, two a tick
-  let n = 2;
-  for (let j = s.cur; j >= s.rest && n; j--)
-    if (s.faces[j % FACES].ver !== s.ver) {
-      face(s, j);
-      n--;
-    }
+  // a face cut before a knob moved is cut again, one a tick, the one longest out of date first
+  let old = -1;
+  for (let j = s.cur; j >= s.rest; j--) if (s.faces[j % FACES].ver !== s.ver && (old < 0 || s.faces[j % FACES].ver < s.faces[old % FACES].ver)) old = j;
+  if (old >= 0) face(s, old);
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -244,6 +247,7 @@ export function update(dt, input, params) {
     s.lay = layOf(s.k2);
     s.melt = s.k1 + 256;
     s.kerf = s.k3;
+    s.thumb = s.k4;
     s.cur = s.rest = 1;
     face(s, 1);
     s.init = true;
@@ -259,7 +263,7 @@ const bell = (d) => tdiv(256 * 900, 900 + d * d); // light round a lamp
 // how far leaf j has turned over the seam in a book n waits from the first: 0 to 32768, half a turn
 const angle = (s, j, n, lagp) => EASE[clip(s.ph[j & 7] - n * lagp, 0, 65536) >> 8] * 128;
 const lit = (c, l) => (Math.min(((c >> 16) * l) >> 8, 255) << 16) | (Math.min((((c >> 8) & 255) * l) >> 8, 255) << 8) | Math.min(((c & 255) * l) >> 8, 255);
-const glass = (x, y) => 196 + ((GX[x] * GY[y]) >> 9);
+const glass = (x, y) => 180 + ((GX[x] * GY[y] * 150) >> 16);
 export function draw(display, params) {
   const s = params.st, buf = params.buf || (params.buf = new Uint32Array(N));
   const lx = 32 + ((26 * sn(s.t * 53)) >> 14), ly = 64 + ((54 * sn(s.t * 37 + 9000)) >> 14);
@@ -317,7 +321,7 @@ export function draw(display, params) {
     }
 }
 // where a point q out from the middle and z up lands on the panel, 256ths of a LED
-const seen = (q, z) => tdiv(q * D, D * 256 - z) * 256 + tdiv((tdiv(q * D, 1) % (D * 256 - z)) * 256, D * 256 - z);
+const seen = (q, z) => tdiv(q * D, D * 256 - z) * 256 + tdiv(((q * D) % (D * 256 - z)) * 256, D * 256 - z);
 // One leaf on its way over the seam at column xs, turned by a (32768 is flat on the other side).
 function page(buf, px, side, a, xs, y0, w, h) {
   const c = cs(a), si = sn(a), A = (xs - 32) * 256, T = w > 16 ? 640 : 400;
