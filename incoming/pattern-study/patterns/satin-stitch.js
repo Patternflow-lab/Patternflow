@@ -103,7 +103,7 @@ const SET = [
 const EVERY = [0, 1, 2, 9, 4, 7, 5, 6];
 const LEAF = [3, 3, 8, 9, 3, 8];
 // The cloth
-const CLOTH = [[16, 22, 78], [70, 10, 26], [6, 50, 44], [52, 14, 66], [20, 26, 34]];
+const CLOTH = [[18, 28, 104], [92, 14, 36], [66, 20, 88], [34, 40, 60]];
 
 // How far across its share of the round a petal reaches, by how far out, 256 the whole of it
 const cap = (u, b) => (u < b ? 256 : isqrt(65536 - tdiv((u - b) * (u - b) * 65536, (64 - b) * (64 - b))));
@@ -154,7 +154,7 @@ const newState = () => ({
   wait: 0, one: 0, cl: 0, cn: 0, ct: 0, bg: 0,
   rx: 0, ry: 0, rr: 0, rw: 0, // a pluck at the cloth: where, how far it has run, how long until the next
   G: Array.from({ length: MG }, () => ({
-    st: EMPTY, x: 0, y: 0, R: 0, kind: 0, ph: 0, set: 0, base: 0, row: 0, leaves: 0, at: 0, all: 0, pace: 0, age: 0, ver: 0,
+    st: EMPTY, x: 0, y: 0, R: 0, kind: 0, ph: 0, set: 0, base: 0, row: 0, nq: 0, leaves: 0, at: 0, all: 0, pace: 0, age: 0, ver: 0,
     X0: new Int32Array(64), Y0: new Int32Array(64), A: new Int32Array(64), L: new Int32Array(64), B: new Int32Array(64), // each petal: its root, its lie, how long and how wide
   })),
   own: new Uint16Array(N), ord: new Uint8Array(N), edge: new Uint8Array(N), // whose an LED is, how far along the petal, how far in
@@ -171,8 +171,14 @@ function room(s, g, x, y, want) {
   for (let i = 0; i < s.n; i++) {
     const o = s.G[i];
     if (i === g || o.st === EMPTY) continue;
-    const d = hyp(x - o.x, y - o.y) - o.R;
+    let d = hyp(x - o.x, y - o.y) - o.R;
     if (d < r) r = d;
+    for (let q = o.nq - o.leaves; q < o.nq; q++) {
+      const dx = iabs(x - s.ix[i * IDS + q * 2] * 256), dy = iabs(y - s.iy[i * IDS + q * 2] * 256);
+      if (dx > 14000 || dy > 14000) continue;
+      d = hyp(dx, dy) - (o.L[q] >> 3);
+      if (d < r) r = d;
+    }
   }
   return r;
 }
@@ -277,6 +283,7 @@ function petals(s, g, y) {
       }
       if (e > -110) {
         const p = y * W + x;
+        if (s.own[p]) break; // it goes under what is there
         s.own[p] = g * IDS + (q0 + k) * 2 + half + 1;
         s.ord[p] = u;
         s.edge[p] = clip((e >> 4) + 8, 0, 255);
@@ -338,7 +345,7 @@ const reach = (s, x, y, a) => {
 // One leaf, or a berry, in the widest place left. False when there is no more room.
 function leaf(s, g) {
   const o = s.G[g], b = spread(s), d = tdiv(b, N), at = b % N, q = o.nq;
-  if (d < 7 || o.leaves > 17 || q > 61) return false;
+  if (d < 10 || o.leaves > 15 || q > 61) return false;
   const x = at & 63, y = at >> 6, out = atan2(y * 256 - o.y, x * 256 - o.x);
   let A = 0, l1 = 0, l2 = 0, most = -1;
   for (let i = 0; i < 16; i++) {
@@ -439,16 +446,19 @@ function ready(s, g) {
   o.pace = tdiv(o.all, PACE[COUNT.indexOf(s.n)] * 60) + 1;
 }
 
+// What is worked when: the leaves first, then the flower from its eye out
+const nth = (o, i) => (i < o.leaves ? o.nq - o.leaves + i : i - o.leaves);
+
 // Along the petals by so much thread, a petal 256 whatever its length
 function sew(o, by) {
   const q = o.at >> 8;
   if (by > 0) {
     if (q >= o.nq) return false;
-    o.at += clip(tdiv(by * 256, o.L[q]), 1, 256);
+    o.at += clip(tdiv(by * 256, o.L[nth(o, q)]), 1, 256);
     return o.at < o.nq << 8;
   }
   if (o.at <= 0) return false;
-  const r = o.at - 1 >> 8;
+  const r = nth(o, (o.at - 1) >> 8);
   o.at -= clip(tdiv(-by * 256, o.L[r]), 1, 256);
   if (o.at < 0) o.at = 0;
   return o.at > 0;
@@ -482,7 +492,7 @@ function tick(s) {
       }
     } else if (o.st === UNPICKING) {
       busy = true;
-      if (!sew(o, -o.pace * 6)) {
+      if (!sew(o, -o.pace * 4)) {
         clear(s, g);
         o.st = EMPTY;
         o.R = 0;
@@ -575,7 +585,7 @@ export function update(dt, input, params) {
       for (let i = 1; i < s.n; i++) if (iabs(s.G[i].y - 15000) + iabs(s.G[i].x - 8192) < iabs(s.G[g].y - 15000) + iabs(s.G[g].x - 8192)) g = i;
       const o = s.G[g];
       o.st = SEWING;
-      o.at = tdiv((o.nq - o.leaves) * 150, 1);
+      o.at = (o.leaves << 8) + (o.nq - o.leaves) * 170;
     }
     s.wait = 900;
     for (let y = 0; y < H; y++) behind(s, y);
@@ -597,7 +607,7 @@ const OUT = new Int32Array(N), GR = new Int32Array(128);
 // The needle at the stitch it is on, and the thread behind it; or, when a flower is pulled out, the thread
 // that comes away
 function needle(s, g) {
-  const o = s.G[g], q = o.at >> 8, u = o.at & 255, id = g * IDS + q * 2, A = o.A[q];
+  const o = s.G[g], q = nth(o, o.at >> 8), u = o.at & 255, id = g * IDS + q * 2, A = o.A[q];
   const c = RAMP[C1[id] + 84], l = (o.L[q] * u) >> 8, wide = (o.B[q] * 200) >> 8;
   const f = (s.t * 60) & 2047; // two stitches a second and a bit
   const side = (sn(f) * wide) >> 14; // across the petal and back
@@ -614,20 +624,21 @@ function needle(s, g) {
     return;
   }
   // it leans over the way it goes, dips under and comes up again
-  const up = 128 + (cs(f * 2) >> 7), B = 1700 + ((sn(f + 300) * 90) >> 14), n = 700 + ((1500 * up) >> 8);
+  const up = 128 + (cs(f * 2) >> 7), B = 1700 + ((sn(f + 300) * 90) >> 14), n = 900 + ((2300 * up) >> 8);
   const ex = x + ((n * cs(B)) >> 14), ey = y + ((n * sn(B)) >> 14);
-  line(x + 300, y + 400, ex + 300, ey + 400, 130, 0, 150);
+  line(x + 200, y + 330, ex + 420, ey + 640, 150, 0, 170);
   // the thread hangs from its eye back to the stitch before
   const bx = x + ((side * sn(A)) >> 13), by = y - ((side * cs(A)) >> 13), sag = 900 + ((sn(f + 900) * 500) >> 14);
   let px = bx, py = by;
   for (let i = 1; i < 7; i++) {
     const w = i * (6 - i) * sag >> 3;
     const X = bx + tdiv((ex - bx) * i, 6) + (w >> 1), Y = by + tdiv((ey - by) * i, 6) + w;
-    line(px, py, X, Y, 80, c, 256);
+    line(px, py, X, Y, 110, c, 256);
     px = X;
     py = Y;
   }
-  line(x, y, ex, ey, 110, 0xf0f4ff, 256);
+  line(x, y, ex, ey, 150, 0xe8f0ff, 256);
+  line(ex - ((cs(B) * 260) >> 14), ey - ((sn(B) * 260) >> 14), ex, ey, 170, 0xffc040, 256);
 }
 
 export function draw(display, params) {
@@ -640,7 +651,8 @@ export function draw(display, params) {
     const o = s.G[g];
     if (o.st === EMPTY) continue;
     const q0 = o.at >> 8, petals = o.nq - o.leaves;
-    for (let q = 0; q < o.nq; q++)
+    for (let q = 0; q < o.nq; q++) {
+      const i = q < petals ? q + o.leaves : q - petals, lim = i < q0 ? 256 : i === q0 ? o.at & 255 : 0;
       for (let h = 0; h < 2; h++) {
         const id = g * IDS + q * 2 + h;
         let a = s.ia[id];
@@ -653,7 +665,7 @@ export function draw(display, params) {
         FY[id] = (cs(a) * 223) >> 14;
         FO[id] = (hash(id, o.ver) << 8) - x * FX[id] - y * FY[id];
         FA[id] = a - lamp - (((x - 32) * gx + (y - 64) * gy) >> 8) + ((sn(s.t * 5 + x * 24 + y * 15) * 40) >> 14) + 4096;
-        FL[id] = q < q0 ? 256 : q === q0 ? o.at & 255 : 0;
+        FL[id] = lim;
         let c = s.c1[id], d = s.c2[id];
         const v = hash(q + 77, o.ver);
         if (s.k4 < -16 && v <= -s.k4) c = d = s.one;
@@ -665,10 +677,12 @@ export function draw(display, params) {
         C2[id] = d * 128;
         TP[id] = s.tip[id];
       }
+    }
   }
   const cloth = CLOTH[s.cl];
-  ramp([cloth.map((v) => v >> 2), cloth.map((v) => v + (v >> 2)), cloth.map((v) => clip(v * 2 + 50, 0, 255))], GR, 0);
+  ramp([cloth.map((v) => v >> 1), cloth.map((v) => (v * 460) >> 8), cloth.map((v) => clip(v * 2 + 80, 0, 255))], GR, 0);
   const warp = [(cloth[0] << 16) | (cloth[1] << 8) | cloth[2], (((cloth[0] * 180) >> 8) << 16) | (((cloth[1] * 180) >> 8) << 8) | ((cloth[2] * 180) >> 8)];
+  const chalk = [26, 14].map((k) => cloth.reduce((p, v) => (p << 8) | (v + (v >> 2) + k), 0));
   const inside = s.k3 < 0 ? 26 + (((256 + s.k3) * 110) >> 8) : 256, rounds = s.k3 > 0 ? (s.k3 * 48) >> 8 : 0;
   const { own, ord, edge, gd, gr } = s;
   for (let y = 0, p = 0; y < H; y++)
@@ -690,7 +704,7 @@ export function draw(display, params) {
             const z = 128 - (k >> 1);
             c = ((((t & 0xff00ff) * k + (c & 0xff00ff) * z) >>> 8) & 0xff00ff) | ((((t & 0xff00) * k + (c & 0xff00) * z) >>> 8) & 0xff00);
           }
-        } else if (FL[id] < 256 && u >= FL[id] && e > 1 && e < 14) c = 0x35506c;
+        } else if (FL[id] < 256 && u >= FL[id] && e > 11) c = chalk[(x ^ y) & 1];
       }
       OUT[p] = c;
     }
