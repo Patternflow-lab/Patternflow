@@ -11,15 +11,10 @@
 // @matrix 64x128
 // @knobs Stretch=-1..1, Flock=0..4, Salute=-1..1, Pair=-1..1
 //
-// Knob 1: Stretch. What the necks do. At -1 they all go down, bowed to the water or curled up on the
-// back; in the middle every figure of the dance takes its turn; at 1 they all stand straight up and
-// flick their heads from side to side.
-// Knob 2: Flock. How many birds: two or three filling the panel at 0, some ten in the middle, two
-// dozen small ones at 4.
-// Knob 3: Salute. How freely the wings open. At -1 never; in the middle a flash of crimson and black
-// runs through the flock now and then; at 1 every bird stands with its wings spread.
-// Knob 4: Pair. Who they dance with. At -1 nobody, the flock marches in file and turns as one; at 1
-// every bird has a partner, and the necks of each two make a heart.
+// Knob 1: Stretch. What the necks do. At -1 they all go down, bowed to the water or curled up on the back; in the middle every figure of the dance takes its turn; at 1 they all stand straight up and flick their heads from side to side.
+// Knob 2: Flock. How many birds: two or three filling the panel at 0, some ten in the middle, two dozen small ones at 4.
+// Knob 3: Salute. How freely the wings open. At -1 never; in the middle a flash of crimson and black runs through the flock now and then; at 1 every bird stands with its wings spread.
+// Knob 4: Pair. Who they dance with. At -1 nobody, the flock marches in file and turns as one; at 1 every bird has a partner, and the necks of each two make a heart.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
