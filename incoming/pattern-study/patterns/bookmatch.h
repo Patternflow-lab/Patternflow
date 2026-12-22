@@ -10,10 +10,10 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 226 KB in one piece from the heap: the frame, four cut faces, one leaf
-// and the colours of two blocks added up. PFMem takes PSRAM first. A face is cut once, when its leaf is lifted or a
-// knob has moved, and a frame is a copy of it with the light laid on and up to three leaves in the air drawn over it.
-// No libm call runs after setup().
+// Cost. Everything is integer. setup() takes 240 KB in one piece from the heap: the frame, four cut faces and a spare,
+// and the colours of two blocks added up. PFMem takes PSRAM first. A face is cut a few rows an update, 2048 LEDs of
+// it, so neither a leaf lifting nor a knob turning asks for a whole one in a frame. A frame is a copy of a face with
+// the light laid on, and up to two leaves in the air drawn over it. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -36,13 +36,14 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
-constexpr int32_t FACES = 4;     // cut faces kept at once, so three leaves in the air at most
+constexpr int32_t FACES = 4;     // cut faces kept at once: two leaves in the air at most, and the next one cut and waiting
 constexpr int32_t PAL = 2048;    // steps in one block's run of layers
 constexpr int32_t D = 116;       // the eye is this many LEDs up
 constexpr int32_t NBLOCK = 6;
-constexpr int32_t PER = 9;     // faces cut from one block
-constexpr int32_t THUMB = 48;  // a turn of Riffle this long runs the thumb over one leaf
-constexpr int32_t LAG = 8;     // ticks a book waits for the one before it
+constexpr int32_t PER = 9;       // faces cut from one block
+constexpr int32_t CUT = 2048;    // LEDs of glass the saw gets through in one update
+constexpr int32_t THUMB = 48;    // a turn of Riffle this long runs the thumb over one leaf
+constexpr int32_t LAG = 8;       // ticks a book waits for the one before it
 // the blocks: the layers of glass in each, colour and how thick
 struct Layer {
   uint32_t c;
@@ -59,7 +60,7 @@ static const Layer BLOCKS[NBLOCK][6] = {
 // how the leaves are laid: across, down, and how fine and how lively the glass is cut for them
 static const int32_t ACROSS[4] = {2, 2, 4, 4}, DOWN[4] = {1, 2, 2, 4}, FINE[4] = {256, 300, 350, 380}, CALM[4] = {256, 230, 175, 150}, ROUGH[4] = {70, 60, 44, 36};
 static const int32_t GAP[5] = {330, 230, 130, 46, 17};  // ticks from one turning to the next
-static const int32_t DUR[5] = {92, 84, 76, 62, 50};     // and how long one takes
+static const int32_t DUR[5] = {92, 84, 76, 58, 40};     // and how long one takes
 
 float meltK = 0.0f, leavesK = 2.0f, kerfK = 0.0f, riffleK = 0.06f;  // where the Lab opens them
 
@@ -68,12 +69,23 @@ struct Face {
   uint32_t* px;
 };
 static uint32_t* BUF = nullptr;
-static uint32_t* LEAF;    // the leaf last sawn
+// One octave of the slopes in the glass, kept for a leaf as the two rows of corners round the row being cut, already
+// settled for the leaf's depth: P is the slope down, Q what the depth adds, G the slope across
+struct Octave {
+  int32_t y, P[2][12], Q[2][12], G[2][12];
+};
+// the face being cut, for the lay and the knobs it was started with, and how far it has come
+static struct {
+  int32_t i, lay, ver, melt, kerf, leaf, row, rows[3][33];
+  Octave oct[3];
+} cut;
+static uint32_t* spare;   // where it is cut
+static uint16_t PART[1025];  // 65536 over how many
 static int32_t* SUMS[2];  // the colours of a block added up from its start
 static int32_t have[2] = {-1, -1}, used = 0;
 static int16_t SINE[1024], EASE[257];  // EASE is smoothstep, 0 to 256
 static int8_t TOP[4][W];  // in each row of books, the last leaf drawn that hides a column, -1 if none does
-static int32_t ROWS[2][40], WISP[40], GX[W], GY[H], LX[W];
+static int32_t GX[W], GY[H], LX[W];
 static Face faces[FACES];
 static uint32_t rs = 1, t = 0;
 static int32_t acc = 0, seed0 = 0, ver = 0, melt = 256, kerf = 0, lay = 0, cur = 0, rest = 0, wait = 60, now = 0, thumb = 0;
@@ -129,11 +141,11 @@ static int32_t last(int32_t l) { return (ACROSS[l] >> 1) + DOWN[l] - 2; }  // ho
 
 void setup() {
   if (BUF) return;
-  BUF = (uint32_t*)PFMem::alloc((N * (1 + FACES) + 32 * H + 2 * (PAL + 1) * 3) * 4);
+  BUF = (uint32_t*)PFMem::alloc((N * (2 + FACES) + 2 * (PAL + 1) * 3) * 4);
   if (!BUF) return;
   for (int32_t i = 0; i < FACES; i++) faces[i] = {-1, 0, -1, BUF + N * (i + 1)};
-  LEAF = BUF + N * (1 + FACES);
-  SUMS[0] = (int32_t*)(LEAF + 32 * H);
+  spare = BUF + N * (1 + FACES);
+  SUMS[0] = (int32_t*)(spare + N);
   SUMS[1] = SUMS[0] + (PAL + 1) * 3;
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1024; a++) {
@@ -141,7 +153,9 @@ void setup() {
     SINE[a] = (int16_t)(a < 512 ? v : -v);
   }
   for (int32_t i = 0; i <= 256; i++) EASE[i] = (int16_t)((i * i * (768 - 2 * i)) >> 16);
+  for (int32_t i = 2; i <= 1024; i++) PART[i] = (uint16_t)(65536 / i);
   for (int32_t b = 0; b < 8; b++) glow[b] = 99;
+  cut.i = -1;
 }
 
 // every colour of the run added up from its start, so the mean of any stretch of it is one subtraction
@@ -167,97 +181,127 @@ static const int32_t* sums(int32_t b) {
   return SUMS[used];
 }
 
-struct Cell {
-  int32_t v, g;
-};
-// A slope for every corner of a lattice in the glass, eased between corners:
-// the lattice at column x, already settled between its rows and its depths.
-static Cell column(int32_t x, int32_t Y, int32_t Z) {
-  const int32_t y = Y >> 8, z = Z >> 8, fy = Y & 255, fz = Z & 255, ey = EASE[fy], ez = EASE[fz];
-  int32_t v[2], g[2];
-  for (int32_t k = 0; k < 2; k++) {
-    v[k] = g[k] = 0;
-    for (int32_t j = 0; j < 2; j++) {
-      uint32_t h = ((uint32_t)x * 0x165667b1u) ^ ((uint32_t)(y + j) * 0x27d4eb2fu) ^ ((uint32_t)(z + k) * 0x4cf5ad43u);
-      h = (h ^ (h >> 13)) * 0x5bd1e995u;
-      h ^= h >> 15;
-      const int32_t d = ((int32_t)((h >> 8) & 255u) - 128) * (fy - j * 256) + ((int32_t)((h >> 16) & 255u) - 128) * (fz - k * 256), e = j ? ey : 256 - ey;
-      v[k] += (d >> 8) * e;
-      g[k] += ((int32_t)(h & 255u) - 128) * e;
+// a row of corners of a lattice in the glass
+static void corners(Octave& o, int32_t r, int32_t n, int32_t x0, int32_t y, int32_t Z) {
+  const int32_t z = Z >> 8, fz = Z & 255, ez = EASE[fz];
+  for (int32_t i = 0; i < n; i++) {
+    int32_t p = 0, q = 0, g = 0;
+    for (int32_t k = 0; k < 2; k++) {
+      uint32_t c = ((uint32_t)(x0 + i) * 0x165667b1u) ^ ((uint32_t)y * 0x27d4eb2fu) ^ ((uint32_t)(z + k) * 0x4cf5ad43u);
+      c = (c ^ (c >> 13)) * 0x5bd1e995u;
+      c ^= c >> 15;
+      const int32_t e = k ? ez : 256 - ez;
+      g += ((int32_t)(c & 255u) - 128) * e;
+      p += ((int32_t)((c >> 8) & 255u) - 128) * e;
+      q += (((int32_t)((c >> 16) & 255u) - 128) * (fz - k * 256) * e) >> 8;
     }
+    o.P[r][i] = p;
+    o.Q[r][i] = q;
+    o.G[r][i] = g;
   }
-  return {(v[0] * (256 - ez) + v[1] * ez) >> 8, (g[0] * (256 - ez) + g[1] * ez) >> 16};
 }
-static void add(int32_t* R, int32_t n, int32_t X, int32_t dX, int32_t Y, int32_t Z, int32_t amp) {
-  int32_t c = X >> 8;
-  Cell A = column(c, Y, Z), B = column(c + 1, Y, Z);
-  for (int32_t i = 0; i <= n; i++, X += dX) {
-    if (X >> 8 != c) {
-      c = X >> 8;
-      A = B;
-      B = column(c + 1, Y, Z);
+// adds one row of the octave to R: w + 1 places dX apart from the corner x0 on, at Y down and Z deep
+static void add(Octave& o, int32_t* R, int32_t w, int32_t x0, int32_t dX, int32_t Y, int32_t Z, int32_t amp) {
+  const int32_t n = ((w * dX) >> 8) + 2, y = Y >> 8, fy = Y & 255, ey = EASE[fy];
+  if (y != o.y) {
+    if (y == o.y + 1) {
+      memcpy(o.P[0], o.P[1], sizeof o.P[0]);
+      memcpy(o.Q[0], o.Q[1], sizeof o.Q[0]);
+      memcpy(o.G[0], o.G[1], sizeof o.G[0]);
+    } else corners(o, 0, n, x0, y, Z);
+    corners(o, 1, n, x0, y + 1, Z);
+    o.y = y;
+  }
+  int32_t v0 = 0, g0 = 0, v1 = 0, g1 = 0;
+  for (int32_t i = 0, X = 0, c = -2; i <= w; i++, X += dX) {
+    while (X >> 8 > c) {
+      c++;
+      v0 = v1;
+      g0 = g1;
+      const int32_t a = ((o.P[0][c + 1] * fy) >> 8) + o.Q[0][c + 1], b = ((o.P[1][c + 1] * (fy - 256)) >> 8) + o.Q[1][c + 1];
+      v1 = (a * (256 - ey) + b * ey) >> 8;                                 // 65536 at most
+      g1 = (o.G[0][c + 1] * (256 - ey) + o.G[1][c + 1] * ey) >> 16;  // 128 at most
     }
-    const int32_t f = X & 255, a = A.v + A.g * f, b = B.v + B.g * (f - 256);
+    const int32_t f = X & 255, a = v0 + g0 * f, b = v1 + g1 * (f - 256);
     R[i] += ((a + (((b - a) * EASE[f]) >> 8)) * amp) >> 14;
   }
 }
-// One leaf, sawn at depth z (256ths of a LED), w by h, into LEAF. u runs away from the seam.
-static void saw(const int32_t* S, int32_t seed, int32_t z, int32_t w, int32_t h, int32_t l0) {
-  const int32_t sc = FINE[l0], lin = ((512 - melt) * (512 - melt)) >> 9, amp = ((160 + ((melt * 1640) >> 9)) * CALM[l0]) >> 8, dir = seed & 1 ? 1 : -1;
-  const int32_t d1 = (15 * sc) >> 8, d2 = (34 * sc) >> 8;
-  uint32_t* out = LEAF;
-  for (int32_t y = 0; y <= h; y++) {
-    // the layers as they were stacked, then what the kiln did to them
-    int32_t *A = ROWS[y & 1], *B = ROWS[~y & 1];
-    const int32_t f = ((y * dir * 34 + ((z * 20) >> 8)) * lin) >> 9, df = (26 * lin) >> 9;
-    for (int32_t i = 0; i <= w; i++) B[i] = f + df * i + 40000;
-    add(B, w, (seed * 911) << 8, d1, y * d1, ((z * 15) >> 8) + 4000, amp);
-    add(B, w, (seed * 577) << 8, d2, y * d2, ((z * 31) >> 8) + 9000, (amp * ROUGH[l0]) >> 8);
-    if (!y) continue;
-    for (int32_t i = 0; i <= w; i++) WISP[i] = 0;
-    add(WISP, w, (seed * 313) << 8, 60, y * 13, ((z * 20) >> 8) + 3000, 36);
+// Starts cutting the face numbered i for the lay given. A face is cut a few rows an update into the spare, and changes
+// places with the one it stands for when it is done, so nobody sees it half cut.
+static void start(int32_t i, int32_t l) {
+  cut.i = i;
+  cut.lay = l;
+  cut.ver = ver;
+  cut.melt = melt;
+  cut.kerf = kerf;
+  cut.leaf = cut.row = 0;
+}
+// One row of one leaf, u running away from the seam. With nothing lost to the saw every leaf is the first one again.
+static int32_t saw() {
+  const int32_t l = cut.lay, m = cut.melt, y = cut.row, nx = ACROSS[l], ny = DOWN[l], w = W / nx, h = H / ny;
+  const int32_t block = cut.i / PER + seed0, seed = ((block * 40503) >> 4) & 1023, z = (cut.i % PER) * 700 + cut.leaf * cut.kerf * 11;
+  const int32_t lin = ((512 - m) * (512 - m)) >> 9, amp = ((160 + ((m * 1640) >> 9)) * CALM[l]) >> 8, d1 = (15 * FINE[l]) >> 8, d2 = (34 * FINE[l]) >> 8;
+  if (!y) cut.oct[0].y = cut.oct[1].y = cut.oct[2].y = -9;
+  // the layers as they were stacked, then what the kiln did to them
+  const int32_t* A = cut.rows[y & 1];
+  int32_t *B = cut.rows[(y + 1) & 1], *wisp = cut.rows[2];
+  const int32_t f = ((y * (seed & 1 ? 34 : -34) + ((z * 20) >> 8)) * lin) >> 9, df = (26 * lin) >> 9;
+  for (int32_t i = 0; i <= w; i++) B[i] = f + df * i + 40000;
+  add(cut.oct[0], B, w, seed * 911, d1, y * d1, ((z * 15) >> 8) + 4000, amp);
+  add(cut.oct[1], B, w, seed * 577, d2, y * d2, ((z * 31) >> 8) + 9000, (amp * ROUGH[l]) >> 8);
+  if (y) {
+    const int32_t* S = sums(block % NBLOCK);
+    for (int32_t i = 0; i <= w; i++) wisp[i] = 0;
+    add(cut.oct[2], wisp, w, seed * 313, 60, y * 13, ((z * 20) >> 8) + 3000, 36);
+    const int32_t first = cut.leaf, end = cut.kerf ? first + 1 : nx * ny;
+    uint32_t* line = spare + ((first / nx) * h + (first / nx & 1 ? h - y : y - 1)) * W + first % nx * w;
     for (int32_t i = 0; i < w; i++) {
-      const int32_t a = A[i], b = A[i + 1], c = B[i], d = B[i + 1];
-      const int32_t lo = imin(imin(a, b), imin(c, d)), n = clip(imax(imax(a, b), imax(c, d)) - lo, 8, 1024), at = lo & (PAL - 1);
-      const int32_t l = 256 + WISP[i] + clip((a * 2 - b - c) >> 2, -56, 56) - (i ? 0 : 60);
+      const int32_t a = A[i], b = A[i + 1], d = B[i], e = B[i + 1];
+      const int32_t lo = imin(imin(a, b), imin(d, e)), n = clip(imax(imax(a, b), imax(d, e)) - lo, 8, 1024), at = lo & (PAL - 1), part = PART[n];
+      const int32_t light = 256 + wisp[i] + clip((a * 2 - b - d) >> 2, -56, 56) - (i ? 0 : 60);
       const int32_t *p = S + at * 3, *q = p + n * 3;
-      int32_t r = -p[0], g = -p[1], e = -p[2];
+      int32_t R = -p[0], G = -p[1], E = -p[2];
       if (at + n > PAL) {
         q -= PAL * 3;
-        r += S[PAL * 3];
-        g += S[PAL * 3 + 1];
-        e += S[PAL * 3 + 2];
+        R += S[PAL * 3];
+        G += S[PAL * 3 + 1];
+        E += S[PAL * 3 + 2];
       }
-      r = imin((((r + q[0]) / n) * l) >> 8, 255);
-      g = imin((((g + q[1]) / n) * l) >> 8, 255);
-      e = imin((((e + q[2]) / n) * l) >> 8, 255);
-      *out++ = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)e;
+      R = imin(((((R + q[0]) * part) >> 16) * light) >> 8, 255);
+      G = imin(((((G + q[1]) * part) >> 16) * light) >> 8, 255);
+      E = imin(((((E + q[2]) * part) >> 16) * light) >> 8, 255);
+      line[first & 1 ? i : w - 1 - i] = ((uint32_t)R << 16) | ((uint32_t)G << 8) | (uint32_t)E;
+    }
+    for (int32_t j = first + 1; j < end; j++) {
+      uint32_t* to = spare + ((j / nx) * h + (j / nx & 1 ? h - y : y - 1)) * W + j % nx * w;
+      if (j & 1)
+        for (int32_t i = 0; i < w; i++) to[i] = line[w - 1 - i];
+      else memcpy(to, line, (size_t)w * 4);
     }
   }
+  if (++cut.row > h) {
+    cut.row = 0;
+    if (!cut.kerf || ++cut.leaf == nx * ny) {
+      Face& o = faces[cut.i % FACES];
+      if (o.i == cut.i || cut.i == cur + 1) {
+        uint32_t* px = o.px;
+        o = {cut.i, l, cut.ver, spare};
+        spare = px;
+      }
+      cut.i = -1;
+    }
+  }
+  return w;
 }
-// The face numbered i, laid out flat with its twins the size of the panel
-static void face(int32_t i) {
-  Face& o = faces[i % FACES];
-  const int32_t b = i / PER, k = i % PER;
-  if (o.i != i) {
-    o.i = i;
-    o.lay = lay;
-  }
-  o.ver = ver;
-  const int32_t seed = (((b + seed0) * 40503) >> 4) & 1023;
-  const int32_t* S = sums((b + seed0) % NBLOCK);
-  const int32_t nx = ACROSS[o.lay], ny = DOWN[o.lay], w = W / nx, h = H / ny;
-  for (int32_t j = 0; j < nx * ny; j++) {
-    const int32_t cx = j % nx, cy = j / nx;
-    if (!j || kerf) saw(S, seed, k * 700 + j * kerf * 11, w, h, o.lay);
-    const uint32_t* q = LEAF;
-    for (int32_t y = 0; y < h; y++, q += w) {
-      uint32_t* p = o.px + (cy * h + (cy & 1 ? h - 1 - y : y)) * W + cx * w;
-      if (cx & 1) memcpy(p, q, (size_t)w * 4);
-      else
-        for (int32_t x = 0; x < w; x++) p[w - 1 - x] = q[x];
-    }
-  }
+static bool ready() { return faces[(cur + 1) % FACES].i == cur + 1 && faces[(cur + 1) % FACES].lay == lay; }
+// What to cut now: the next face if its turn has come, or else the one lying there longest since a knob moved
+static void choose() {
+  if (!ready() && (wait < 12 || now)) return start(cur + 1, lay);
+  int32_t old = -1;
+  for (int32_t j = cur; j >= rest; j--)
+    if (faces[j % FACES].ver != ver && (old < 0 || faces[j % FACES].ver < faces[old % FACES].ver)) old = j;
+  if (old >= 0) start(old, faces[old % FACES].lay);
+  else if (!ready() || faces[(cur + 1) % FACES].ver != ver) start(cur + 1, lay);
 }
 
 static void tick() {
@@ -291,18 +335,12 @@ static void tick() {
     ph[j & 7] = p + go;
   }
   while (rest < cur && ph[rest & 7] >= 65536 + go * LAG * last(faces[(rest + 1) % FACES].lay)) rest++;
-  if ((--wait <= 0 || now) && cur - rest < FACES - 1) {
+  if ((--wait <= 0 || now) && cur - rest < FACES - 2 && ready()) {
     ph[cur & 7] = 0;
     cur++;
-    face(cur);
     now = 0;
     wait = gap + ((gap * (rnd(100) - 40)) >> 8);
   }
-  // a face cut before a knob moved is cut again, one a tick, the one longest out of date first
-  int32_t old = -1;
-  for (int32_t j = cur; j >= rest; j--)
-    if (faces[j % FACES].ver != ver && (old < 0 || faces[j % FACES].ver < faces[old % FACES].ver)) old = j;
-  if (old >= 0) face(old);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -323,14 +361,19 @@ void update(float dt, const InputFrame& input) {
     melt = k1 + 256;
     kerf = k3;
     thumb = k4;
+    start(1, lay);
+    while (cut.i >= 0) saw();
     cur = rest = 1;
-    face(1);
     init = true;
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) {
     acc -= TICK;
     tick();
+  }
+  for (int32_t left = CUT; left > 0; left -= saw()) {
+    if (cut.i < 0) choose();
+    if (cut.i < 0) break;
   }
 }
 

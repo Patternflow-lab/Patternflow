@@ -18,7 +18,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
-const FACES = 4; // cut faces kept at once, so three leaves in the air at most
+const FACES = 4; // cut faces kept at once: two leaves in the air at most, and the next one cut and waiting
 const PAL = 2048; // steps in one block's run of layers
 const D = 116; // the eye is this many LEDs up
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -72,117 +72,138 @@ function rnd(s, m) {
   s.rs = r >>> 0;
   return (s.rs >>> 16) % m;
 }
-// A slope for every corner of a lattice in the glass, eased between corners:
-// the lattice at column x, already settled between its rows and its depths.
-const CELL = new Int32Array(4);
-function column(o, x, Y, Z) {
-  const y = Y >> 8, z = Z >> 8, fy = Y & 255, fz = Z & 255, ey = EASE[fy], ez = EASE[fz];
-  let v0 = 0, g0 = 0, v1 = 0, g1 = 0;
-  for (let k = 0; k < 2; k++) {
-    let v = 0, g = 0;
-    for (let j = 0; j < 2; j++) {
-      let h = Math.imul(x, 0x165667b1) ^ Math.imul(y + j, 0x27d4eb2f) ^ Math.imul(z + k, 0x4cf5ad43);
+// A slope for every corner of a lattice in the glass, eased between corners. One octave of it is kept for a leaf as the
+// two rows of corners round the row being cut, already settled for the leaf's depth: P is the slope down, Q what the
+// depth adds, G the slope across. They are worked out again only when the cut comes to a new row of corners.
+const newOctave = () => ({ y: -9, P: new Int32Array(24), Q: new Int32Array(24), G: new Int32Array(24), V: new Int32Array(12), A: new Int32Array(12) });
+function corners(o, r, n, x0, y, Z) {
+  const z = Z >> 8, fz = Z & 255, ez = EASE[fz];
+  for (let i = 0; i < n; i++) {
+    let p = 0, q = 0, g = 0;
+    for (let k = 0; k < 2; k++) {
+      let h = Math.imul(x0 + i, 0x165667b1) ^ Math.imul(y, 0x27d4eb2f) ^ Math.imul(z + k, 0x4cf5ad43);
       h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
       h ^= h >>> 15;
-      const d = (((h >> 8) & 255) - 128) * (fy - j * 256) + (((h >> 16) & 255) - 128) * (fz - k * 256), e = j ? ey : 256 - ey;
-      v += (d >> 8) * e;
+      const e = k ? ez : 256 - ez;
       g += ((h & 255) - 128) * e;
+      p += (((h >> 8) & 255) - 128) * e;
+      q += ((((h >> 16) & 255) - 128) * (fz - k * 256) * e) >> 8;
     }
-    if (k) {
-      v1 = v;
-      g1 = g;
-    } else {
-      v0 = v;
-      g0 = g;
-    }
+    o.P[r * 12 + i] = p;
+    o.Q[r * 12 + i] = q;
+    o.G[r * 12 + i] = g;
   }
-  CELL[o] = (v0 * (256 - ez) + v1 * ez) >> 8; // 65536 at most
-  CELL[o + 1] = (g0 * (256 - ez) + g1 * ez) >> 16; // the slope across, 128 at most
 }
-const ROW0 = new Int32Array(40), ROW1 = new Int32Array(40), WISP = new Int32Array(40);
-function add(R, n, X, dX, Y, Z, amp) {
-  let c = X >> 8;
-  column(0, c, Y, Z);
-  column(2, c + 1, Y, Z);
-  for (let i = 0; i <= n; i++, X += dX) {
-    if (X >> 8 !== c) {
-      c = X >> 8;
-      CELL[0] = CELL[2];
-      CELL[1] = CELL[3];
-      column(2, c + 1, Y, Z);
-    }
-    const f = X & 255, a = CELL[0] + CELL[1] * f, b = CELL[2] + CELL[3] * (f - 256);
+// adds one row of the octave to R: w + 1 places dX apart from the corner x0 on, at Y down and Z deep
+function add(o, R, w, x0, dX, Y, Z, amp) {
+  const n = ((w * dX) >> 8) + 2, y = Y >> 8, fy = Y & 255, ey = EASE[fy];
+  if (y !== o.y) {
+    if (y === o.y + 1) {
+      for (let i = 0; i < 12; i++) {
+        o.P[i] = o.P[i + 12];
+        o.Q[i] = o.Q[i + 12];
+        o.G[i] = o.G[i + 12];
+      }
+    } else corners(o, 0, n, x0, y, Z);
+    corners(o, 1, n, x0, y + 1, Z);
+    o.y = y;
+  }
+  for (let i = 0; i < n; i++) {
+    const a = ((o.P[i] * fy) >> 8) + o.Q[i], b = ((o.P[i + 12] * (fy - 256)) >> 8) + o.Q[i + 12];
+    o.V[i] = (a * (256 - ey) + b * ey) >> 8; // 65536 at most
+    o.A[i] = (o.G[i] * (256 - ey) + o.G[i + 12] * ey) >> 16; // 128 at most
+  }
+  for (let i = 0, X = 0; i <= w; i++, X += dX) {
+    const c = X >> 8, f = X & 255, a = o.V[c] + o.A[c] * f, b = o.V[c + 1] + o.A[c + 1] * (f - 256);
     R[i] += ((a + (((b - a) * EASE[f]) >> 8)) * amp) >> 14;
   }
 }
-// One leaf, sawn at depth z (256ths of a LED), w by h, into LEAF. u runs away from the seam.
-const LEAF = new Uint32Array(32 * 128);
-function saw(s, S, seed, z, w, h, lay) {
-  const m = s.melt, sc = FINE[lay], lin = ((512 - m) * (512 - m)) >> 9, amp = ((160 + ((m * 1640) >> 9)) * CALM[lay]) >> 8, dir = seed & 1 ? 1 : -1;
-  const d1 = (15 * sc) >> 8, d2 = (34 * sc) >> 8;
-  let A = ROW0, B = ROW1;
-  for (let y = 0; y <= h; y++) {
-    // the layers as they were stacked, then what the kiln did to them
-    const f = ((y * dir * 34 + ((z * 20) >> 8)) * lin) >> 9, df = (26 * lin) >> 9;
-    for (let i = 0; i <= w; i++) B[i] = f + df * i + 40000;
-    add(B, w, (seed * 911) << 8, d1, y * d1, ((z * 15) >> 8) + 4000, amp);
-    add(B, w, (seed * 577) << 8, d2, y * d2, ((z * 31) >> 8) + 9000, (amp * ROUGH[lay]) >> 8);
-    if (y) {
-      for (let i = 0; i <= w; i++) WISP[i] = 0;
-      add(WISP, w, (seed * 313) << 8, 60, y * 13, ((z * 20) >> 8) + 3000, 36);
-      for (let i = 0, p = (y - 1) * w; i < w; i++, p++) {
-        const a = A[i], b = A[i + 1], c = B[i], d = B[i + 1];
-        const lo = Math.min(a, b, c, d), n = clip(Math.max(a, b, c, d) - lo, 8, 1024);
-        const x0 = (lo & (PAL - 1)) * 3, x1 = x0 + n * 3, over = x1 > PAL * 3, x2 = over ? x1 - PAL * 3 : x1;
-        const l = 256 + WISP[i] + clip((a * 2 - b - c) >> 2, -56, 56) - (i ? 0 : 60);
-        let r = S[x2] - S[x0], g = S[x2 + 1] - S[x0 + 1], e = S[x2 + 2] - S[x0 + 2];
-        if (over) {
-          r += S[PAL * 3];
-          g += S[PAL * 3 + 1];
-          e += S[PAL * 3 + 2];
-        }
-        r = Math.min((tdiv(r, n) * l) >> 8, 255);
-        g = Math.min((tdiv(g, n) * l) >> 8, 255);
-        e = Math.min((tdiv(e, n) * l) >> 8, 255);
-        LEAF[p] = (r << 16) | (g << 8) | e;
-      }
-    }
-    const t = A;
-    A = B;
-    B = t;
-  }
-}
+const PART = new Int32Array(1025); // 65536 over how many
+for (let i = 1; i <= 1024; i++) PART[i] = tdiv(65536, i);
 // how the leaves are laid: across, down
 const ACROSS = [2, 2, 4, 4], DOWN = [1, 2, 2, 4], FINE = [256, 300, 350, 380], CALM = [256, 230, 175, 150], ROUGH = [70, 60, 44, 36];
 const layOf = (k2) => (k2 < 768 ? 0 : k2 < 1536 ? 1 : k2 < 3072 ? 2 : 3);
 const PER = 9; // faces cut from one block
-// The face of the block numbered i, laid out flat with its twin the size of the panel
-function face(s, i) {
-  const o = s.faces[i % FACES], b = tdiv(i, PER), k = i % PER;
-  if (o.i !== i) {
-    o.i = i;
-    o.lay = s.lay;
-  }
-  o.ver = s.ver;
-  const seed = (Math.imul(b + s.seed, 40503) >>> 4) & 1023, S = SUM[(b + s.seed) % BLOCKS.length];
-  const nx = ACROSS[o.lay], ny = DOWN[o.lay], w = W / nx, h = H / ny;
-  for (let j = 0; j < nx * ny; j++) {
-    const cx = j % nx, cy = tdiv(j, nx), mx = !(cx & 1), my = cy & 1;
-    if (!j || s.kerf) saw(s, S, seed, k * 700 + j * s.kerf * 11, w, h, o.lay);
-    for (let y = 0; y < h; y++) {
-      let p = (cy * h + (my ? h - 1 - y : y)) * W + cx * w + (mx ? w - 1 : 0), q = y * w;
-      const d = mx ? -1 : 1;
-      for (let x = 0; x < w; x++, p += d) o.px[p] = LEAF[q++];
+const CUT = 2048; // LEDs of glass the saw gets through in one update
+// Starts cutting the face numbered i for the lay given. A face is cut a few rows an update into the spare, and changes
+// places with the one it stands for when it is done, so nobody sees it half cut.
+function start(s, i, lay) {
+  const w = s.cut;
+  w.i = i;
+  w.lay = lay;
+  w.ver = s.ver;
+  w.melt = s.melt;
+  w.kerf = s.kerf;
+  w.leaf = w.row = 0;
+}
+// One row of one leaf, u running away from the seam. With nothing lost to the saw every leaf is the first one again.
+function saw(s) {
+  const c = s.cut, l = c.lay, m = c.melt, y = c.row, nx = ACROSS[l], ny = DOWN[l], w = W / nx, h = H / ny;
+  const block = tdiv(c.i, PER) + s.seed, seed = (Math.imul(block, 40503) >>> 4) & 1023, S = SUM[block % BLOCKS.length], z = (c.i % PER) * 700 + c.leaf * c.kerf * 11;
+  const lin = ((512 - m) * (512 - m)) >> 9, amp = ((160 + ((m * 1640) >> 9)) * CALM[l]) >> 8, d1 = (15 * FINE[l]) >> 8, d2 = (34 * FINE[l]) >> 8;
+  if (!y) for (let i = 0; i < 3; i++) c.oct[i].y = -9;
+  // the layers as they were stacked, then what the kiln did to them
+  const A = c.rows[y & 1], B = c.rows[(y + 1) & 1], wisp = c.rows[2], f = ((y * (seed & 1 ? 34 : -34) + ((z * 20) >> 8)) * lin) >> 9, df = (26 * lin) >> 9;
+  for (let i = 0; i <= w; i++) B[i] = f + df * i + 40000;
+  add(c.oct[0], B, w, seed * 911, d1, y * d1, ((z * 15) >> 8) + 4000, amp);
+  add(c.oct[1], B, w, seed * 577, d2, y * d2, ((z * 31) >> 8) + 9000, (amp * ROUGH[l]) >> 8);
+  if (y) {
+    for (let i = 0; i <= w; i++) wisp[i] = 0;
+    add(c.oct[2], wisp, w, seed * 313, 60, y * 13, ((z * 20) >> 8) + 3000, 36);
+    for (let i = 0; i < w; i++) {
+      const a = A[i], b = A[i + 1], d = B[i], e = B[i + 1];
+      const lo = Math.min(a, b, d, e), n = clip(Math.max(a, b, d, e) - lo, 8, 1024), part = PART[n];
+      const x0 = (lo & (PAL - 1)) * 3, x1 = x0 + n * 3, over = x1 > PAL * 3, x2 = over ? x1 - PAL * 3 : x1;
+      const light = 256 + wisp[i] + clip((a * 2 - b - d) >> 2, -56, 56) - (i ? 0 : 60);
+      let col = 0;
+      for (let ch = 0; ch < 3; ch++) col = (col << 8) | Math.min((((S[x2 + ch] - S[x0 + ch] + (over ? S[PAL * 3 + ch] : 0)) * part) >> 16) * light >> 8, 255);
+      for (let j = c.leaf; j < nx * ny; j++) {
+        const cx = j % nx, cy = tdiv(j, nx);
+        s.spare[(cy * h + (cy & 1 ? h - y : y - 1)) * W + cx * w + (cx & 1 ? i : w - 1 - i)] = col;
+        if (c.kerf) break;
+      }
     }
   }
+  if (++c.row > h) {
+    c.row = 0;
+    if (!c.kerf || ++c.leaf === nx * ny) {
+      const o = s.faces[c.i % FACES];
+      if (o.i === c.i || c.i === s.cur + 1) {
+        const px = o.px;
+        o.px = s.spare;
+        s.spare = px;
+        o.i = c.i;
+        o.lay = l;
+        o.ver = c.ver;
+      }
+      c.i = -1;
+    }
+  }
+  return w;
+}
+const ready = (s) => {
+  const o = s.faces[(s.cur + 1) % FACES];
+  return o.i === s.cur + 1 && o.lay === s.lay;
+};
+// What to cut now: the next face if its turn has come, or else the one lying there longest since a knob moved
+function choose(s) {
+  if (!ready(s) && (s.wait < 12 || s.now)) return start(s, s.cur + 1, s.lay);
+  let old = -1;
+  for (let j = s.cur; j >= s.rest; j--) if (s.faces[j % FACES].ver !== s.ver && (old < 0 || s.faces[j % FACES].ver < s.faces[old % FACES].ver)) old = j;
+  if (old >= 0) start(s, old, s.faces[old % FACES].lay);
+  else if (!ready(s) || s.faces[(s.cur + 1) % FACES].ver !== s.ver) start(s, s.cur + 1, s.lay);
 }
 function newState() {
-  const faces = [];
+  const faces = [], cut = { i: -1, lay: 0, ver: 0, melt: 0, kerf: 0, leaf: 0, row: 0, rows: [], oct: [] };
   for (let i = 0; i < FACES; i++) faces.push({ i: -1, lay: 0, ver: -1, px: new Uint32Array(N) });
-  return { rs: 1, acc: 0, init: false, t: 0, seed: 0, ver: 0, melt: 256, kerf: 0, lay: 0, faces, cur: 0, rest: 0, wait: 60, ph: new Int32Array(8), glow: new Int32Array(8).fill(99), k1: 0, k2: 0, k3: 0, k4: 0, now: 0, thumb: 0 };
+  for (let i = 0; i < 3; i++) {
+    cut.rows.push(new Int32Array(33));
+    cut.oct.push(newOctave());
+  }
+  return { rs: 1, acc: 0, init: false, t: 0, seed: 0, ver: 0, melt: 256, kerf: 0, lay: 0, faces, spare: new Uint32Array(N), cut, cur: 0, rest: 0, wait: 60, ph: new Int32Array(8), glow: new Int32Array(8).fill(99), k1: 0, k2: 0, k3: 0, k4: 0, now: 0, thumb: 0 };
 }
 const GAP = [330, 230, 130, 46, 17]; // ticks from one turning to the next
-const DUR = [92, 84, 76, 62, 50]; // and how long one takes
+const DUR = [92, 84, 76, 58, 40]; // and how long one takes
 const step = (T, k) => T[k >> 7] + (((T[Math.min((k >> 7) + 1, 4)] - T[k >> 7]) * (k & 127)) >> 7);
 const THUMB = 48; // a turn of Riffle this long runs the thumb over one leaf
 const LAG = 8; // ticks a book waits for the one before it
@@ -218,19 +239,12 @@ function tick(s) {
     s.ph[j & 7] = p + go;
   }
   while (s.rest < s.cur && s.ph[s.rest & 7] >= 65536 + go * LAG * last(s.faces[(s.rest + 1) % FACES].lay)) s.rest++;
-  if (--s.wait <= 0 || s.now) {
-    if (s.cur - s.rest < FACES - 1) {
-      s.ph[s.cur & 7] = 0;
-      s.cur++;
-      face(s, s.cur);
-      s.now = 0;
-      s.wait = gap + ((gap * (rnd(s, 100) - 40)) >> 8);
-    }
+  if ((--s.wait <= 0 || s.now) && s.cur - s.rest < FACES - 2 && ready(s)) {
+    s.ph[s.cur & 7] = 0;
+    s.cur++;
+    s.now = 0;
+    s.wait = gap + ((gap * (rnd(s, 100) - 40)) >> 8);
   }
-  // a face cut before a knob moved is cut again, one a tick, the one longest out of date first
-  let old = -1;
-  for (let j = s.cur; j >= s.rest; j--) if (s.faces[j % FACES].ver !== s.ver && (old < 0 || s.faces[j % FACES].ver < s.faces[old % FACES].ver)) old = j;
-  if (old >= 0) face(s, old);
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -248,14 +262,19 @@ export function update(dt, input, params) {
     s.melt = s.k1 + 256;
     s.kerf = s.k3;
     s.thumb = s.k4;
+    start(s, 1, s.lay);
+    while (s.cut.i >= 0) saw(s);
     s.cur = s.rest = 1;
-    face(s, 1);
     s.init = true;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
     tick(s);
+  }
+  for (let left = CUT; left > 0; left -= saw(s)) {
+    if (s.cut.i < 0) choose(s);
+    if (s.cut.i < 0) break;
   }
 }
 const GX = new Int32Array(W), GY = new Int32Array(H), LX = new Int32Array(W);
