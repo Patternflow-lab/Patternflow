@@ -493,7 +493,7 @@ export function draw(display, params) {
     }
 }
 // how much of a LED a disc covers, from the square of the way to its middle
-const cover = (rr, inv, d2) => clip((((rr - d2) * inv) >> 20) + 128, 0, 256);
+const cover = (rr, inv, d2) => clip((((rr - d2) * inv) >> 19) + 128, 0, 256);
 function ball(s, b) {
   const { buf, cut, k4 } = s, { r, yarn } = b;
   if (r < 200) return;
@@ -522,7 +522,7 @@ function eye(buf, b, e) {
   const r = (e.er * b.r) >> 8;
   if (r < 200) return;
   const X = e.X >> 4, Y = e.Y >> 4, deep = clip((r - 700) >> 1, 0, 140), rs = deep ? r + 90 : r, fx = deep ? 40 : 0, fy = deep ? 130 : 0; // its shadow, but none from a tiny one
-  const ir = tdiv(524288, r), is = tdiv(524288, rs), slope = tdiv(737280, r), rr = r * r, out = (r + 128) * (r + 128), ss = rs * rs, so = (rs + 128) * (rs + 128);
+  const ir = tdiv(262144, r), is = tdiv(262144, rs), slope = tdiv(737280, r), rr = r * r, out = (r + 128) * (r + 128), ss = rs * rs, so = (rs + 128) * (rs + 128);
   for (let x = Math.max((X - r) >> 8, 0), xe = Math.min((X + rs + fx) >> 8, W - 1); x <= xe; x++) {
     const dx = x * 256 + 128 - X, xx = dx * dx, sx = (dx - fx) * (dx - fx);
     for (let y = Math.max((Y - isqrt(out - xx) + 127) >> 8, 0), p = x * H + y, ye = Math.min((Y + fy - 128 + isqrt(so - sx)) >> 8, H - 1); y <= ye; y++, p++) {
@@ -535,7 +535,7 @@ function eye(buf, b, e) {
   dot(buf, X - ((r * 90) >> 8), Y - ((r * 100) >> 8), Math.max(r >> 2, 130), 0xffffff);
 }
 function dot(buf, X, Y, r, c) {
-  const ir = tdiv(524288, r), rr = r * r, out = (r + 128) * (r + 128);
+  const ir = tdiv(262144, r), rr = r * r, out = (r + 128) * (r + 128);
   for (let x = Math.max((X - r) >> 8, 0), xe = Math.min((X + r) >> 8, W - 1); x <= xe; x++) {
     const dx = x * 256 + 128 - X, xx = dx * dx, e = isqrt(out - xx);
     for (let y = Math.max((Y - e + 127) >> 8, 0), p = x * H + y, ye = Math.min((Y + e - 128) >> 8, H - 1); y <= ye; y++, p++) {

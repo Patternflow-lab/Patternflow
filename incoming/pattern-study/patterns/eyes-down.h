@@ -629,10 +629,10 @@ static void ball(const Pom& b, int32_t me) {
   }
 }
 // how much of a LED a disc covers, from the square of the way to its middle
-static inline int32_t cover(int32_t rr, int32_t inv, int32_t d2) { return clip((((rr - d2) * inv) >> 20) + 128, 0, 256); }
+static inline int32_t cover(int32_t rr, int32_t inv, int32_t d2) { return clip((((rr - d2) * inv) >> 19) + 128, 0, 256); }
 static inline int32_t sq(int32_t v) { return v * v; }
 static void dot(int32_t X, int32_t Y, int32_t r, uint32_t c, int32_t me) {
-  const int32_t ir = 524288 / r, rr = r * r, out = sq(r + 128);
+  const int32_t ir = 262144 / r, rr = r * r, out = sq(r + 128);
   for (int32_t x = imax((X - r) >> 8, 0), xe = imin((X + r) >> 8, W - 1); x <= xe; x++) {
     const int32_t dx = x * 256 + 128 - X, xx = dx * dx, e = isqrt(out - xx);
     for (int32_t p = x * H + imax((Y - e + 127) >> 8, 0), pe = x * H + imin((Y + e - 128) >> 8, H - 1), dy = (p & 127) * 256 + 128 - Y; p <= pe; p++, dy += 256)
@@ -643,7 +643,7 @@ static void eye(const Pom& b, const Eye& e, int32_t me) {
   const int32_t r = (e.er * b.r) >> 8;
   if (r < 200) return;
   const int32_t X = e.X >> 4, Y = e.Y >> 4, deep = clip((r - 700) >> 1, 0, 140), rs2 = deep ? r + 90 : r, fx = deep ? 40 : 0, fy = deep ? 130 : 0;  // its shadow, but none from a tiny one
-  const int32_t ir = 524288 / r, is = 524288 / rs2, slope = 737280 / r, rr = r * r, out = sq(r + 128), ss = rs2 * rs2, so = sq(rs2 + 128);
+  const int32_t ir = 262144 / r, is = 262144 / rs2, slope = 737280 / r, rr = r * r, out = sq(r + 128), ss = rs2 * rs2, so = sq(rs2 + 128);
   for (int32_t x = imax((X - r) >> 8, 0), xe = imin((X + rs2 + fx) >> 8, W - 1); x <= xe; x++) {
     const int32_t dx = x * 256 + 128 - X, xx = dx * dx, sx = sq(dx - fx);
     const uint8_t* const own = OWN + x * H;
