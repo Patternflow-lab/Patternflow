@@ -43,23 +43,21 @@ constexpr int32_t CH = 22;       // numbers to a pose
 // elbow and which way that points, and for each leg how high, which way round and how bent at the knee. 3 degrees to one.
 static const int8_t KEYS[] = {
     // breathe
-    0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 7, 30, 5, 10, 7, 30, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 10, 13, 10, 30, 7, 10, 7, 30, 2, 3, 3, 1, 0, 0,
-    0, 0, 0, -2, 3, 0, 0, 0, 23, 17, 13, 20, 12, 13, 10, 30, 3, 3, 5, 1, 0, 0, 0, 0, 0, -3, 1, 0, 0, 0, 43, 13, 10, 10, 23, 17, 13, 20, 1, 0, 0, 1, 0, 0,
-    0, 0, 0, -4, 0, 0, 0, 0, 56, 10, 7, 7, 50, 10, 10, 7, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, -3, 0, 0, 0, 43, 7, 7, 20, 53, 7, 7, 20, 1, 0, 0, 2, 3, 3,
-    0, 0, 0, 3, -3, 0, 0, 0, 27, 7, 7, 30, 32, 7, 7, 30, 1, 0, 0, 3, 3, 5, 0, 0, 0, 2, 0, 0, 0, 0, 12, 8, 7, 30, 13, 8, 7, 30, 1, 0, 0, 1, 0, 0,
+    0, 0, 0, 1, 0, 0, 0, 0, 12, 17, 11, 20, 12, 17, 11, 20, 9, 10, 13, 9, 10, 13, 0, 0, 0, 0, 3, 3, 0, 0, 28, 7, 5, 13, 23, 23, 17, 10, 13, 10, 25, 13, 0, 1,
+    0, 0, 0, -1, 5, 5, 0, 0, 39, 0, 2, 7, 28, 13, 13, 7, 16, 9, 31, 16, 0, 0, 0, 0, 0, -3, 0, 0, 0, 0, 53, 7, 9, 0, 53, 7, 9, 0, 7, 7, 5, 7, 7, 5,
     // armwave
-    0, 0, 0, 0, -1, 0, 0, 0, 33, 8, 13, 0, 23, 8, -3, 0, 3, 7, 2, 3, 7, 8, 0, 0, 0, 0, -2, 0, 0, 0, 26, 8, 6, 0, 27, 8, 8, 0, 3, 7, 2, 3, 7, 8,
-    0, 0, 0, 0, -1, 0, 0, 0, 22, 8, -4, 0, 34, 8, 14, 0, 3, 7, 3, 3, 7, 6, 0, 0, 0, 0, 0, 0, 0, 0, 23, 8, -12, 0, 39, 8, 12, 0, 3, 7, 6, 3, 7, 4,
-    0, 0, 0, 0, 1, 0, 0, 0, 28, 8, -13, 0, 39, 8, 3, 0, 3, 7, 8, 3, 7, 2, 0, 0, 0, 0, 2, 0, 0, 0, 35, 8, -6, 0, 34, 8, -8, 0, 3, 7, 8, 3, 7, 2,
-    0, 0, 0, 0, 1, 0, 0, 0, 39, 8, 4, 0, 28, 8, -14, 0, 3, 7, 6, 3, 7, 3, 0, 0, 0, 0, 0, 0, 0, 0, 38, 8, 12, 0, 23, 8, -12, 0, 3, 7, 4, 3, 7, 6,
+    0, 0, 0, 0, -1, 0, 0, 0, 33, 8, 13, 0, 23, 8, -3, 0, 8, 7, 2, 8, 7, 18, 0, 0, 0, 0, -2, 0, 0, 0, 26, 8, 6, 0, 27, 8, 8, 0, 8, 7, 2, 8, 7, 18,
+    0, 0, 0, 0, -1, 0, 0, 0, 22, 8, -4, 0, 34, 8, 14, 0, 8, 7, 6, 8, 7, 14, 0, 0, 0, 0, 0, 0, 0, 0, 23, 8, -12, 0, 39, 8, 12, 0, 8, 7, 13, 8, 7, 7,
+    0, 0, 0, 0, 1, 0, 0, 0, 28, 8, -13, 0, 39, 8, 3, 0, 8, 7, 18, 8, 7, 2, 0, 0, 0, 0, 2, 0, 0, 0, 35, 8, -6, 0, 34, 8, -8, 0, 8, 7, 18, 8, 7, 2,
+    0, 0, 0, 0, 1, 0, 0, 0, 39, 8, 4, 0, 28, 8, -14, 0, 8, 7, 14, 8, 7, 6, 0, 0, 0, 0, 0, 0, 0, 0, 38, 8, 12, 0, 23, 8, -12, 0, 8, 7, 7, 8, 7, 13,
     // sway
-    0, 0, 0, 0, 3, 3, 0, 0, 13, 17, 20, 30, 20, 7, 17, 20, 5, 0, 0, 3, 13, 10, 0, 0, 0, 0, 1, 0, 0, 0, 12, 20, 23, 30, 15, 17, 23, 27, 3, 7, 5, 3, 7, 5,
-    0, 0, 0, 0, -3, -5, 0, 0, 23, 7, 15, 20, 12, 23, 23, 30, 2, 13, 11, 6, 0, 0, 0, 0, 0, 0, -5, -3, 0, 0, 27, 3, 13, 20, 10, 27, 27, 30, 2, 13, 13, 7, 0, 0,
+    0, 0, 0, 0, 4, 5, 0, 0, 13, 17, 20, 30, 28, 3, 13, 13, 10, 0, 0, 9, 10, 18, 0, 0, 0, 3, 1, 0, 0, 0, 12, 20, 23, 30, 18, 17, 20, 27, 8, 7, 11, 8, 7, 11,
+    0, 0, 0, 0, -4, -5, 0, 0, 30, 3, 10, 13, 12, 23, 23, 30, 9, 10, 17, 10, 0, 1, 0, 0, 0, 0, -6, -5, 0, 0, 37, 0, 7, 10, 10, 27, 27, 30, 9, 10, 21, 11, 0, 0,
     // hula
-    0, 0, -4, 5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 5, 7, 5, 5, 7, 5, 0, -3, -3, 4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 2, 7, 8, 7, 7, 3,
-    0, -4, 0, 0, 8, 0, 0, 0, 51, 10, 21, 0, 46, 10, 21, 0, 1, 7, 9, 8, 7, 2, 0, -3, 3, -4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 2, 7, 8, 7, 7, 3,
-    0, 0, 4, -5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 5, 7, 5, 5, 7, 5, 0, 3, 3, -4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 7, 7, 3, 2, 7, 8,
-    0, 4, 0, 0, -8, 0, 0, 0, 46, 10, 21, 0, 51, 10, 21, 0, 8, 7, 2, 1, 7, 9, 0, 3, -3, 4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 7, 7, 3, 2, 7, 8,
+    0, 0, -4, 5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 8, 7, 9, 8, 7, 9, 0, -3, -3, 4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 6, 7, 13, 10, 7, 4,
+    0, -4, 0, 0, 8, 0, 0, 0, 51, 10, 21, 0, 46, 10, 21, 0, 5, 7, 15, 11, 7, 2, 0, -3, 3, -4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 6, 7, 13, 10, 7, 4,
+    0, 0, 4, -5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 8, 7, 9, 8, 7, 9, 0, 3, 3, -4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 10, 7, 4, 6, 7, 13,
+    0, 4, 0, 0, -8, 0, 0, 0, 46, 10, 21, 0, 51, 10, 21, 0, 11, 7, 2, 5, 7, 15, 0, 3, -3, 4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 10, 7, 4, 6, 7, 13,
     // circles
     0, 0, 0, -5, 0, 0, 0, 0, 50, 10, 4, 20, 50, 10, 4, 20, 7, 5, 3, 7, 5, 3, 0, 0, 1, 0, 11, 0, 0, 0, 53, 10, 4, 20, 47, 10, 4, 20, 9, 5, 5, 5, 5, 5,
     0, 0, 4, 13, 15, 0, 0, 0, 55, 10, 4, 20, 45, 10, 4, 20, 10, 5, 8, 5, 5, 8, 0, 0, 7, 25, 11, 0, 0, 0, 53, 10, 4, 20, 47, 10, 4, 20, 9, 5, 11, 5, 5, 11,
@@ -134,32 +132,32 @@ static const int8_t KEYS[] = {
     24, 0, 0, 2, 0, 0, 0, 0, 13, 27, 3, 0, 13, 27, 3, 0, 5, 30, 7, 5, 30, 7, 24, 0, 0, 1, 0, 0, 0, 0, 20, 29, 2, 0, 20, 29, 2, 0, 1, 30, 2, 1, 30, 2,
 };
 // poses, whether they are danced again in the mirror, beats, how daring, what goes right round (1 the dancer on the
-// spot, 2 over sideways, 3 over backwards), how many times, from and to where in the figure, and the pose to be caught in
+// spot, 2 over sideways, 3 over backwards, 4 nothing, but it goes somewhere), how many times, from and to where in the figure, and the pose to be caught in
 struct Move {
   int16_t n, twice, beats, dare, spin, times, from, to, peak;
 };
 static const Move MOVES[] = {
-    {8, 0, 8, -4, 0, 0, 0, 0, 2},  // breathe
+    {4, 1, 8, -4, 0, 0, 0, 0, 2},  // breathe
     {8, 0, 4, -3, 0, 0, 0, 0, 2},  // armwave
-    {4, 1, 4, -2, 0, 0, 0, 0, 2},  // sway
+    {4, 1, 4, -2, 0, 0, 0, 0, 3},  // sway
     {8, 0, 2, -2, 0, 0, 0, 0, 2},  // hula
-    {8, 0, 8, -1, 0, 0, 0, 0, 2},  // circles
-    {4, 1, 2, -1, 0, 0, 0, 0, 2},  // walk
-    {4, 1, 8, 0, 0, 0, 0, 0, 2},  // lunge
+    {8, 0, 8, -1, 0, 0, 0, 0, 7},  // circles
+    {4, 1, 2, -1, 4, 0, 0, 256, 4},  // walk
+    {4, 1, 8, 0, 0, 0, 0, 0, 1},  // lunge
     {2, 1, 2, 0, 0, 0, 0, 0, 2},  // twist
-    {8, 0, 4, 0, 0, 0, 0, 0, 2},  // charleston
+    {8, 0, 4, 0, 0, 0, 0, 0, 4},  // charleston
     {4, 1, 4, 1, 0, 0, 0, 0, 2},  // kicks
-    {4, 1, 2, 1, 0, 0, 0, 0, 2},  // run
-    {4, 1, 4, 1, 0, 0, 0, 0, 2},  // skater
-    {8, 0, 8, 1, 1, 3, 30, 200, 2},  // pirouette
-    {8, 0, 8, 0, 0, 0, 0, 0, 2},  // arabesque
+    {4, 1, 2, 1, 4, 0, 0, 256, 4},  // run
+    {4, 1, 4, 1, 0, 0, 0, 0, 1},  // skater
+    {8, 0, 8, 1, 1, 3, 30, 200, 4},  // pirouette
+    {8, 0, 8, 0, 0, 0, 0, 0, 4},  // arabesque
     {8, 0, 4, 2, 0, 0, 0, 0, 2},  // starjump
-    {8, 0, 4, 2, 1, 1, 46, 160, 2},  // airturn
-    {8, 0, 4, 3, 0, 0, 0, 0, 2},  // leap
+    {8, 0, 4, 2, 1, 1, 46, 160, 3},  // airturn
+    {8, 0, 4, 3, 4, 0, 0, 256, 2},  // leap
     {8, 0, 8, 3, 0, 0, 0, 0, 2},  // handstand
-    {8, 0, 8, 4, 1, 4, 50, 205, 2},  // headspin
-    {8, 0, 4, 4, 2, 1, 0, 256, 2},  // cartwheel
-    {8, 0, 4, 4, 3, -1, 26, 142, 2},  // backflip
+    {8, 0, 8, 4, 1, 4, 50, 205, 3},  // headspin
+    {8, 0, 4, 4, 2, 0, 0, 256, 4},  // cartwheel
+    {8, 0, 4, 4, 3, -1, 26, 142, 1},  // backflip
 };
 constexpr int32_t NMOVE = sizeof MOVES / sizeof MOVES[0];
 constexpr int32_t KEPT = 2 * (int32_t)(sizeof KEYS);  // room for every pose and its mirror
@@ -179,29 +177,36 @@ static const uint32_t SUITS[6][7] = {
 static const int8_t KIND[NL] = {0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6};
 constexpr int32_t NBONE = 12;
 static const int8_t BONES[NBONE][3] = {{1, 2, 0}, {7, 8, 0}, {1, 7, 1}, {2, 8, 1}, {7, 9, 1}, {8, 10, 1}, {9, 11, 0}, {10, 12, 0}, {1, 3, 2}, {2, 4, 2}, {3, 5, 3}, {4, 6, 3}};
-// where they stand: across, the floor, how tall, up or hanging from it, whose steps, mirrored, which suit
+// where they stand: the spot, across and down, how tall, which side is their floor (1 the bottom, -1 the top, 2 the
+// left, -2 the right), whose steps, mirrored, which suit
 struct Spot {
   int8_t x, y, tall, up, v, mir, c;
 };
-static const int8_t LAYS[MOST] = {2, 5, 4, 3, 2, 2};
-static const Spot STAGE[58] = {
-    {32, 117, 84, 1, 0, 0, 0},
-    {32, 11, 84, -1, 0, 0, 0},
+static const int8_t LAYS[MOST] = {3, 7, 5, 4, 2, 3};
+static const Spot STAGE[76] = {
+    {32, 113, 77, 1, 0, 0, 0},
+    {32, 13, 77, -1, 0, 0, 0},
+    {3, 64, 62, 2, 0, 0, 0},
     {32, 64, 50, 1, 0, 0, 0}, {32, 64, 50, -1, 1, 0, 1},
     {32, 60, 50, 1, 0, 0, 0}, {32, 122, 50, 1, 1, 0, 1},
     {27, 119, 72, 1, 0, 0, 0}, {47, 40, 34, 1, 1, 1, 1},
     {32, 8, 50, -1, 0, 0, 0}, {32, 120, 50, 1, 1, 0, 1},
     {37, 9, 72, -1, 0, 0, 0}, {17, 118, 38, 1, 1, 1, 1},
+    {3, 34, 58, 2, 0, 0, 0}, {60, 94, 58, -2, 1, 0, 1},
+    {3, 33, 56, 2, 0, 0, 0}, {3, 95, 56, 2, 1, 1, 1},
     {32, 59, 52, 1, 1, 0, 1}, {18, 119, 52, 1, 0, 0, 0}, {46, 119, 52, 1, 0, 1, 0},
     {17, 58, 46, 1, 0, 0, 0}, {47, 58, 46, 1, 0, 1, 0}, {32, 121, 52, 1, 1, 0, 1},
     {32, 42, 36, 1, 0, 0, 0}, {32, 82, 36, 1, 1, 0, 1}, {32, 122, 36, 1, 0, 1, 0},
     {32, 64, 48, 1, 1, 0, 1}, {17, 64, 48, -1, 0, 0, 0}, {47, 64, 48, -1, 0, 1, 0},
+    {32, 9, 38, -1, 0, 0, 0}, {3, 64, 54, 2, 1, 0, 1}, {32, 119, 38, 1, 0, 0, 0},
     {17, 64, 48, 1, 0, 0, 0}, {47, 64, 48, 1, 0, 1, 1}, {17, 64, 48, -1, 1, 0, 1}, {47, 64, 48, -1, 1, 1, 0},
     {17, 58, 46, 1, 0, 0, 0}, {47, 58, 46, 1, 0, 1, 0}, {17, 121, 46, 1, 1, 0, 1}, {47, 121, 46, 1, 1, 1, 1},
+    {32, 9, 44, -1, 0, 0, 0}, {32, 119, 44, 1, 0, 0, 0}, {3, 64, 29, 2, 1, 0, 1}, {60, 64, 29, -2, 1, 0, 1},
     {32, 44, 38, 1, 1, 0, 1}, {15, 84, 38, 1, 0, 0, 0}, {49, 84, 38, 1, 0, 1, 0}, {32, 123, 38, 1, 1, 0, 1},
     {32, 82, 40, 1, 1, 0, 1}, {15, 42, 38, 1, 0, 0, 0}, {49, 42, 38, 1, 0, 1, 0}, {15, 122, 38, 1, 0, 0, 0}, {49, 122, 38, 1, 0, 1, 0},
     {32, 122, 64, 1, 1, 0, 1}, {12, 46, 30, 1, 0, 0, 0}, {52, 46, 30, 1, 0, 1, 0}, {11, 82, 28, 1, 0, 0, 0}, {53, 82, 28, 1, 0, 1, 0},
     {16, 42, 38, 1, 0, 0, 0}, {48, 42, 38, 1, 0, 1, 0}, {16, 82, 38, 1, 1, 0, 1}, {48, 82, 38, 1, 1, 1, 1}, {16, 122, 38, 1, 0, 0, 0}, {48, 122, 38, 1, 0, 1, 0},
+    {3, 22, 29, 2, 0, 0, 0}, {60, 22, 29, -2, 0, 0, 0}, {3, 64, 29, 2, 1, 0, 1}, {60, 64, 29, -2, 1, 0, 1}, {3, 106, 29, 2, 0, 1, 0}, {60, 106, 29, -2, 0, 1, 0},
     {13, 64, 44, 1, 0, 0, 0}, {32, 64, 44, 1, 1, 0, 1}, {51, 64, 44, 1, 0, 1, 0}, {13, 64, 44, -1, 0, 0, 0}, {32, 64, 44, -1, 1, 0, 1}, {51, 64, 44, -1, 0, 1, 0},
 };
 static const uint8_t MUCH[7] = {90, 110, 190, 255, 90, 190, 255};  // how much of a wake each leaves
@@ -213,10 +218,10 @@ struct Voice {
   int32_t a, b, pa, pb, ma, mb, k, ex[3], tr[3], ox, foot, fx, base, lift, top, face, aim, J[NL * 3];
 };
 struct Dancer {
-  int32_t X, Y, S, up, v, mir, c, hop, off[NL * 2], at[NL * 2], pen[NL * 2], z[NL], go[NL];
+  int32_t X, Y, S, up, fx, fy, hx, hy, v, mir, c, hop, off[NL * 2], at[NL * 2], pen[NL * 2], z[NL], go[NL];
 };
 struct Ring {
-  int32_t x, y, r, a, S, c;
+  int32_t x, y, w, r, a, S, c;
 };
 static Voice V[2];
 static Dancer D[MOST];
@@ -226,7 +231,7 @@ static uint32_t* air = nullptr;
 static uint32_t ramp[15 * 64], rs;
 static int32_t tt, acc, k1, k3, k4, want, nd, lay, stay, left, catchAt, hold, last[3], view;
 static int32_t str, loose, act, seed, suit[2], old[2], dyed, nring, hit[2], hot[2];
-static bool init, moved;
+static bool init, moved, came;
 static int32_t P[CH], Q[CH], R[3], L[6], LEFT[LONG];
 
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -305,7 +310,7 @@ static void pose(int32_t* out, int32_t which, int32_t ph, int32_t mir) {
 static int32_t rounds(int32_t which, int32_t ph, int32_t mir) {
   const Move& m = MOVES[which];
   const int32_t pr = ph / (m.beats * 16);
-  if (!m.spin) return 0;
+  if (!m.spin || m.spin == 4) return 0;
   if (m.spin == 2) return (mir ? -pr : pr) >> 2;
   const int32_t w = clip((pr - m.from * 16) * 64 / (m.to - m.from), 0, 1024), e = (((w * w) >> 10) * (3072 - 2 * w)) >> 10;
   return m.times * (mir && m.spin == 1 ? -e : e);
@@ -403,7 +408,7 @@ static bool step(Voice& v, bool go) {
   // and what it stands on stays where it is, so the rest of it moves
   if (go) {
     if (on == v.foot && lift < 80) v.ox += clip(v.fx - x, -300, 300);
-    v.ox = clip(v.ox - (v.ox >> 4), -800, 800);
+    v.ox = m.spin == 4 ? clip(v.ox, -1050, 1050) : clip(v.ox - (v.ox >> 4), -800, 800);
     v.top = imax(v.top, lift);
   }
   v.foot = on;
@@ -419,7 +424,7 @@ static int32_t choose(bool first) {
   int32_t c = 0, best = -99;
   for (int32_t i = 0, n = 0; i < 80 && n < (first ? 6 : 1); i++) {
     const int32_t q = rnd(NMOVE), d = MOVES[q].dare;
-    if (iabs(d * 64 - k3) > 140 || (i < 40 && (q == last[0] || q == last[1] || q == last[2]))) continue;
+    if (iabs(d * 64 - k3 - 35) > 105 || (i < 40 && (q == last[0] || q == last[1] || q == last[2]))) continue;
     n++;
     if (d > best) {
       best = d;
@@ -440,7 +445,7 @@ static void start(Voice& v, int32_t c, int32_t mir) {
   v.pb = 0;
   v.mb = mir;
   v.k = 0;
-  v.aim = rnd(129) - 64;
+  v.aim = rnd(161) - 80;
 }
 static void suits() {
   const int32_t a = rnd(36);
@@ -451,8 +456,11 @@ static void suits() {
   dyed = 0;
 }
 static void phrase(bool first) {
-  const int32_t c = choose(first), mir = rnd(2), beats = MOVES[c].beats;
-  left = (beats == 8 || rnd(3) ? 8 : 4) * 65536;
+  // whoever has gone off somewhere comes back the same way
+  const bool back = !first && !came && MOVES[V[0].b].spin == 4;
+  const int32_t c = back ? V[0].b : choose(first), mir = back ? 1 - V[0].mb : rnd(2), beats = MOVES[c].beats;
+  came = back;
+  left = (MOVES[c].spin == 4 ? 4 : beats == 8 || rnd(3) ? 8 : 4) * 65536;
   // every other phrase or so they take up new places
   if (!first && --stay <= 0) {
     stay = 1 + rnd(2);
@@ -463,7 +471,7 @@ static void phrase(bool first) {
   }
   start(V[0], c, mir);
   // the other side mostly does the same, and now and then has ideas of its own
-  if (!first && rnd(10) < 3) {
+  if (!first && !back && rnd(10) < 3) {
     const int32_t c2 = choose(false), mir2 = rnd(2);
     start(V[1], c2, mir2);
   } else start(V[1], c, mir);
@@ -504,13 +512,15 @@ static void place(bool fresh) {
     const Voice& v = V[d.v];
     const int32_t thin = 90 + d.S / 60 + ((imax(k4, 0) * (d.S / 40)) >> 8);
     for (int32_t j = 0; j < NL; j++) {
-      const int32_t g = d.mir && j ? ((j - 1) ^ 1) + 1 : j, X = (v.J[g * 3] + v.ox) * (d.mir ? -1 : 1), z = v.J[g * 3 + 2];
-      int32_t x = d.X + ((X * d.S) >> 12), y = d.Y - d.up * (((v.J[g * 3 + 1] - v.base + ((v.lift * d.hop) >> 8) - (z >> 3)) * d.S) >> 12);
+      const int32_t g = d.mir && j ? ((j - 1) ^ 1) + 1 : j, z = v.J[g * 3 + 2];
+      const int32_t X = ((v.J[g * 3] + v.ox) * (d.mir ? -d.S : d.S)) >> 12, Y = ((v.J[g * 3 + 1] - v.base + ((v.lift * d.hop) >> 8) - (z >> 3)) * d.S) >> 12;
+      int32_t x = d.X + X * d.fx + Y * d.hx, y = d.Y + X * d.fy + Y * d.hy;
       const int32_t m = i * NL + j, far = clip(loose * 2 - ((m * 37) & 255), 0, 256), e = imax((far * far * (768 - 2 * far)) >> 16, str);
       if (e) {
         const int32_t tx = (2 << 6) + ((((m * 49471 + seed) & 65535) * 60) >> 10), ty = (4 << 6) + ((((m * 37345 + seed * 3) & 65535) * 120) >> 10);
-        x += ((tx - d.X + ((sn(tt * 3 + m * 77) * far) >> 14)) * e) >> 8;
-        y += ((ty - d.Y + d.up * ((d.S * REST[j]) >> 8) + ((sn(tt * 2 + m * 131) * far) >> 14)) * e) >> 8;
+        const int32_t rest = (d.S * REST[j]) >> 8;
+        x += ((tx - d.X - rest * d.hx + ((sn(tt * 3 + m * 77) * far) >> 14)) * e) >> 8;
+        y += ((ty - d.Y - rest * d.hy + ((sn(tt * 2 + m * 131) * far) >> 14)) * e) >> 8;
       }
       int32_t &ox = d.off[j * 2], &oy = d.off[j * 2 + 1], &px = d.at[j * 2], &py = d.at[j * 2 + 1];
       if (fresh) {
@@ -546,9 +556,9 @@ static bool stage() {
   const int32_t was = nd;
   nd = want;
   // the same places never quite twice: nearer or farther, a little to one side
-  const int32_t zoom = 214 + rnd(66);
-  const int32_t dx = (rnd(11) - 5) * 64;
-  const int32_t dy = (rnd(11) - 5) * 64;
+  const int32_t zoom = 200 + rnd(84);
+  const int32_t dx = (rnd(13) - 6) * 64;
+  const int32_t dy = (rnd(13) - 6) * 64;
   int32_t from = 0;
   for (int32_t i = 1; i < nd; i++) from += LAYS[i - 1] * i;
   for (int32_t i = nd - 1; i >= 0; i--) {
@@ -563,6 +573,10 @@ static bool stage() {
     d.Y = 4096 + (g.y - 64) * (zoom >> 2) + dy;
     d.S = g.tall * (zoom >> 2);
     d.up = g.up;
+    d.fx = iabs(g.up) & 1;
+    d.fy = iabs(g.up) >> 1;
+    d.hx = g.up & 1 ? 0 : g.up >> 1;
+    d.hy = g.up & 1 ? -g.up : 0;
     d.v = g.v;
     d.mir = g.mir;
     d.c = g.c;
@@ -624,7 +638,10 @@ static void tick() {
       hold = 44 + rnd(24);
       catchAt = -1;
     }
-    if (left <= 0) phrase(false);
+    // a walk that has come to the edge turns round on the next beat
+    const Voice& v = V[0];
+    const bool edge = MOVES[v.b].spin == 4 && iabs(v.ox) >= 1050 && v.pb > 65536 && left % 65536 < STEP;
+    if (left <= 0 || edge) phrase(false);
   }
   for (int32_t i = 0; i < 2; i++) {
     if (hit[i] >= 0 && ++hit[i] > 60) hit[i] = -1;
@@ -636,7 +653,8 @@ static void tick() {
       const Dancer& d = D[j];
       if (d.v != i) continue;
       if (nring == 12) memmove(ring, ring + 1, sizeof(Ring) * --nring);
-      ring[nring++] = {d.X + (((V[i].J[V[i].foot * 3] + V[i].ox) * (d.mir ? -1 : 1) * d.S) >> 12), d.Y, 0, hot[i], d.S, d.c};
+      const int32_t X = ((V[i].J[V[i].foot * 3] + V[i].ox) * (d.mir ? -d.S : d.S)) >> 12;
+      ring[nring++] = {d.X + X * d.fx, d.Y + X * d.fy, d.fy, 0, hot[i], d.S, d.c};
     }
   }
   for (int32_t i = 0; i < nring; i++) ring[i].r++;
@@ -679,7 +697,10 @@ void update(float dt, const InputFrame& input) {
     dye();
     phrase(true);
     V[0].k = V[1].k = 256;
-    for (int32_t i = 0; i < 60; i++) tick();
+    for (int32_t i = 0; i < 60; i++) {
+      tick();
+      if (!i) memset(air, 0, N * 4);
+    }
     init = true;
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -767,6 +788,11 @@ void draw() {
     if (R0 < 64) continue;
     for (int32_t i = -R0; i <= R0; i += 80) {
       const int32_t y = (OUT[iabs(i) * 64 / R0] * (R0 >> 2)) >> 8;
+      if (r.w) {
+        spot(r.x + y, r.y + i, 100, r.c * 7 + 6, a);
+        spot(r.x - y, r.y + i, 100, r.c * 7 + 6, a);
+        continue;
+      }
       spot(r.x + i, r.y + y, 100, r.c * 7 + 6, a);
       spot(r.x + i, r.y - y, 100, r.c * 7 + 6, a);
     }
@@ -785,7 +811,7 @@ void draw() {
       }
     for (int32_t j = 0; j < NL; j++) {
       const int32_t x = d.at[j * 2], y = d.at[j * 2 + 1], c = suitAt + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90) + clip(80 - d.go[j], 0, 80), r = j ? ((130 + S * 3 / 64) * (z - ((glow * 3) >> 3))) >> 8 : ((190 + S * 3 / 64 + ((glow * (S >> 5)) >> 8)) * z) >> 8;
-      if (nd == 1 && d.Y * 2 - y > d.Y) spot(x, d.Y * 2 - y + 60, r, c, clip(110 - ((d.Y - y) >> 4), 0, 110));
+      if (nd == 1 && d.up == 1 && y < d.Y) spot(x, d.Y * 2 - y + 60, r, c, clip(110 - ((d.Y - y) >> 4), 0, 110));
       spot(x, y, r, c, imin((200 * z) >> 8, 255));
       spot(x, y, (r * 7) >> 4, 14, imin((255 * z) >> 8, 255));
     }

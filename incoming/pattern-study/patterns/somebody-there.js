@@ -28,23 +28,21 @@ const CH = 22; // numbers to a pose
 // elbow and which way that points, and for each leg how high, which way round and how bent at the knee. 3 degrees to one.
 const KEYS = [
   // breathe
-  0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 7, 30, 5, 10, 7, 30, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 10, 13, 10, 30, 7, 10, 7, 30, 2, 3, 3, 1, 0, 0,
-  0, 0, 0, -2, 3, 0, 0, 0, 23, 17, 13, 20, 12, 13, 10, 30, 3, 3, 5, 1, 0, 0, 0, 0, 0, -3, 1, 0, 0, 0, 43, 13, 10, 10, 23, 17, 13, 20, 1, 0, 0, 1, 0, 0,
-  0, 0, 0, -4, 0, 0, 0, 0, 56, 10, 7, 7, 50, 10, 10, 7, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, -3, 0, 0, 0, 43, 7, 7, 20, 53, 7, 7, 20, 1, 0, 0, 2, 3, 3,
-  0, 0, 0, 3, -3, 0, 0, 0, 27, 7, 7, 30, 32, 7, 7, 30, 1, 0, 0, 3, 3, 5, 0, 0, 0, 2, 0, 0, 0, 0, 12, 8, 7, 30, 13, 8, 7, 30, 1, 0, 0, 1, 0, 0,
+  0, 0, 0, 1, 0, 0, 0, 0, 12, 17, 11, 20, 12, 17, 11, 20, 9, 10, 13, 9, 10, 13, 0, 0, 0, 0, 3, 3, 0, 0, 28, 7, 5, 13, 23, 23, 17, 10, 13, 10, 25, 13, 0, 1,
+  0, 0, 0, -1, 5, 5, 0, 0, 39, 0, 2, 7, 28, 13, 13, 7, 16, 9, 31, 16, 0, 0, 0, 0, 0, -3, 0, 0, 0, 0, 53, 7, 9, 0, 53, 7, 9, 0, 7, 7, 5, 7, 7, 5,
   // armwave
-  0, 0, 0, 0, -1, 0, 0, 0, 33, 8, 13, 0, 23, 8, -3, 0, 3, 7, 2, 3, 7, 8, 0, 0, 0, 0, -2, 0, 0, 0, 26, 8, 6, 0, 27, 8, 8, 0, 3, 7, 2, 3, 7, 8,
-  0, 0, 0, 0, -1, 0, 0, 0, 22, 8, -4, 0, 34, 8, 14, 0, 3, 7, 3, 3, 7, 6, 0, 0, 0, 0, 0, 0, 0, 0, 23, 8, -12, 0, 39, 8, 12, 0, 3, 7, 6, 3, 7, 4,
-  0, 0, 0, 0, 1, 0, 0, 0, 28, 8, -13, 0, 39, 8, 3, 0, 3, 7, 8, 3, 7, 2, 0, 0, 0, 0, 2, 0, 0, 0, 35, 8, -6, 0, 34, 8, -8, 0, 3, 7, 8, 3, 7, 2,
-  0, 0, 0, 0, 1, 0, 0, 0, 39, 8, 4, 0, 28, 8, -14, 0, 3, 7, 6, 3, 7, 3, 0, 0, 0, 0, 0, 0, 0, 0, 38, 8, 12, 0, 23, 8, -12, 0, 3, 7, 4, 3, 7, 6,
+  0, 0, 0, 0, -1, 0, 0, 0, 33, 8, 13, 0, 23, 8, -3, 0, 8, 7, 2, 8, 7, 18, 0, 0, 0, 0, -2, 0, 0, 0, 26, 8, 6, 0, 27, 8, 8, 0, 8, 7, 2, 8, 7, 18,
+  0, 0, 0, 0, -1, 0, 0, 0, 22, 8, -4, 0, 34, 8, 14, 0, 8, 7, 6, 8, 7, 14, 0, 0, 0, 0, 0, 0, 0, 0, 23, 8, -12, 0, 39, 8, 12, 0, 8, 7, 13, 8, 7, 7,
+  0, 0, 0, 0, 1, 0, 0, 0, 28, 8, -13, 0, 39, 8, 3, 0, 8, 7, 18, 8, 7, 2, 0, 0, 0, 0, 2, 0, 0, 0, 35, 8, -6, 0, 34, 8, -8, 0, 8, 7, 18, 8, 7, 2,
+  0, 0, 0, 0, 1, 0, 0, 0, 39, 8, 4, 0, 28, 8, -14, 0, 8, 7, 14, 8, 7, 6, 0, 0, 0, 0, 0, 0, 0, 0, 38, 8, 12, 0, 23, 8, -12, 0, 8, 7, 7, 8, 7, 13,
   // sway
-  0, 0, 0, 0, 3, 3, 0, 0, 13, 17, 20, 30, 20, 7, 17, 20, 5, 0, 0, 3, 13, 10, 0, 0, 0, 0, 1, 0, 0, 0, 12, 20, 23, 30, 15, 17, 23, 27, 3, 7, 5, 3, 7, 5,
-  0, 0, 0, 0, -3, -5, 0, 0, 23, 7, 15, 20, 12, 23, 23, 30, 2, 13, 11, 6, 0, 0, 0, 0, 0, 0, -5, -3, 0, 0, 27, 3, 13, 20, 10, 27, 27, 30, 2, 13, 13, 7, 0, 0,
+  0, 0, 0, 0, 4, 5, 0, 0, 13, 17, 20, 30, 28, 3, 13, 13, 10, 0, 0, 9, 10, 18, 0, 0, 0, 3, 1, 0, 0, 0, 12, 20, 23, 30, 18, 17, 20, 27, 8, 7, 11, 8, 7, 11,
+  0, 0, 0, 0, -4, -5, 0, 0, 30, 3, 10, 13, 12, 23, 23, 30, 9, 10, 17, 10, 0, 1, 0, 0, 0, 0, -6, -5, 0, 0, 37, 0, 7, 10, 10, 27, 27, 30, 9, 10, 21, 11, 0, 0,
   // hula
-  0, 0, -4, 5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 5, 7, 5, 5, 7, 5, 0, -3, -3, 4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 2, 7, 8, 7, 7, 3,
-  0, -4, 0, 0, 8, 0, 0, 0, 51, 10, 21, 0, 46, 10, 21, 0, 1, 7, 9, 8, 7, 2, 0, -3, 3, -4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 2, 7, 8, 7, 7, 3,
-  0, 0, 4, -5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 5, 7, 5, 5, 7, 5, 0, 3, 3, -4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 7, 7, 3, 2, 7, 8,
-  0, 4, 0, 0, -8, 0, 0, 0, 46, 10, 21, 0, 51, 10, 21, 0, 8, 7, 2, 1, 7, 9, 0, 3, -3, 4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 7, 7, 3, 2, 7, 8,
+  0, 0, -4, 5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 8, 7, 9, 8, 7, 9, 0, -3, -3, 4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 6, 7, 13, 10, 7, 4,
+  0, -4, 0, 0, 8, 0, 0, 0, 51, 10, 21, 0, 46, 10, 21, 0, 5, 7, 15, 11, 7, 2, 0, -3, 3, -4, 6, 0, 0, 0, 51, 10, 21, 0, 47, 10, 21, 0, 6, 7, 13, 10, 7, 4,
+  0, 0, 4, -5, 0, 0, 0, 0, 49, 10, 21, 0, 49, 10, 21, 0, 8, 7, 9, 8, 7, 9, 0, 3, 3, -4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 10, 7, 4, 6, 7, 13,
+  0, 4, 0, 0, -8, 0, 0, 0, 46, 10, 21, 0, 51, 10, 21, 0, 11, 7, 2, 5, 7, 15, 0, 3, -3, 4, -6, 0, 0, 0, 47, 10, 21, 0, 51, 10, 21, 0, 10, 7, 4, 6, 7, 13,
   // circles
   0, 0, 0, -5, 0, 0, 0, 0, 50, 10, 4, 20, 50, 10, 4, 20, 7, 5, 3, 7, 5, 3, 0, 0, 1, 0, 11, 0, 0, 0, 53, 10, 4, 20, 47, 10, 4, 20, 9, 5, 5, 5, 5, 5,
   0, 0, 4, 13, 15, 0, 0, 0, 55, 10, 4, 20, 45, 10, 4, 20, 10, 5, 8, 5, 5, 8, 0, 0, 7, 25, 11, 0, 0, 0, 53, 10, 4, 20, 47, 10, 4, 20, 9, 5, 11, 5, 5, 11,
@@ -119,29 +117,29 @@ const KEYS = [
   24, 0, 0, 2, 0, 0, 0, 0, 13, 27, 3, 0, 13, 27, 3, 0, 5, 30, 7, 5, 30, 7, 24, 0, 0, 1, 0, 0, 0, 0, 20, 29, 2, 0, 20, 29, 2, 0, 1, 30, 2, 1, 30, 2,
 ];
 // poses, whether they are danced again in the mirror, beats, how daring, what goes right round (1 the dancer on the
-// spot, 2 over sideways, 3 over backwards), how many times, from and to where in the figure, and the pose to be caught in
+// spot, 2 over sideways, 3 over backwards, 4 nothing, but it goes somewhere), how many times, from and to where in the figure, and the pose to be caught in
 const MOVES = [
-  [8, 0, 8, -4, 0, 0, 0, 0, 2], // breathe
+  [4, 1, 8, -4, 0, 0, 0, 0, 2], // breathe
   [8, 0, 4, -3, 0, 0, 0, 0, 2], // armwave
-  [4, 1, 4, -2, 0, 0, 0, 0, 2], // sway
+  [4, 1, 4, -2, 0, 0, 0, 0, 3], // sway
   [8, 0, 2, -2, 0, 0, 0, 0, 2], // hula
-  [8, 0, 8, -1, 0, 0, 0, 0, 2], // circles
-  [4, 1, 2, -1, 0, 0, 0, 0, 2], // walk
-  [4, 1, 8, 0, 0, 0, 0, 0, 2], // lunge
+  [8, 0, 8, -1, 0, 0, 0, 0, 7], // circles
+  [4, 1, 2, -1, 4, 0, 0, 256, 4], // walk
+  [4, 1, 8, 0, 0, 0, 0, 0, 1], // lunge
   [2, 1, 2, 0, 0, 0, 0, 0, 2], // twist
-  [8, 0, 4, 0, 0, 0, 0, 0, 2], // charleston
+  [8, 0, 4, 0, 0, 0, 0, 0, 4], // charleston
   [4, 1, 4, 1, 0, 0, 0, 0, 2], // kicks
-  [4, 1, 2, 1, 0, 0, 0, 0, 2], // run
-  [4, 1, 4, 1, 0, 0, 0, 0, 2], // skater
-  [8, 0, 8, 1, 1, 3, 30, 200, 2], // pirouette
-  [8, 0, 8, 0, 0, 0, 0, 0, 2], // arabesque
+  [4, 1, 2, 1, 4, 0, 0, 256, 4], // run
+  [4, 1, 4, 1, 0, 0, 0, 0, 1], // skater
+  [8, 0, 8, 1, 1, 3, 30, 200, 4], // pirouette
+  [8, 0, 8, 0, 0, 0, 0, 0, 4], // arabesque
   [8, 0, 4, 2, 0, 0, 0, 0, 2], // starjump
-  [8, 0, 4, 2, 1, 1, 46, 160, 2], // airturn
-  [8, 0, 4, 3, 0, 0, 0, 0, 2], // leap
+  [8, 0, 4, 2, 1, 1, 46, 160, 3], // airturn
+  [8, 0, 4, 3, 4, 0, 0, 256, 2], // leap
   [8, 0, 8, 3, 0, 0, 0, 0, 2], // handstand
-  [8, 0, 8, 4, 1, 4, 50, 205, 2], // headspin
-  [8, 0, 4, 4, 2, 1, 0, 256, 2], // cartwheel
-  [8, 0, 4, 4, 3, -1, 26, 142, 2], // backflip
+  [8, 0, 8, 4, 1, 4, 50, 205, 3], // headspin
+  [8, 0, 4, 4, 2, 0, 0, 256, 4], // cartwheel
+  [8, 0, 4, 4, 3, -1, 26, 142, 1], // backflip
 ];
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -190,11 +188,13 @@ const SUITS = [
 ];
 const KIND = [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6];
 const BONES = [1, 2, 0, 7, 8, 0, 1, 7, 1, 2, 8, 1, 7, 9, 1, 8, 10, 1, 9, 11, 0, 10, 12, 0, 1, 3, 2, 2, 4, 2, 3, 5, 3, 4, 6, 3];
-// where they stand: across, the floor, how tall, up or hanging from it, whose steps, mirrored, which suit
+// where they stand: the spot, across and down, how tall, which side is their floor (1 the bottom, -1 the top, 2 the
+// left, -2 the right), whose steps, mirrored, which suit
 const STAGE = [
   [
-    [[32, 117, 84, 1, 0, 0, 0]],
-    [[32, 11, 84, -1, 0, 0, 0]],
+    [[32, 113, 77, 1, 0, 0, 0]],
+    [[32, 13, 77, -1, 0, 0, 0]],
+    [[3, 64, 62, 2, 0, 0, 0]],
   ],
   [
     [[32, 64, 50, 1, 0, 0, 0], [32, 64, 50, -1, 1, 0, 1]],
@@ -202,16 +202,20 @@ const STAGE = [
     [[27, 119, 72, 1, 0, 0, 0], [47, 40, 34, 1, 1, 1, 1]],
     [[32, 8, 50, -1, 0, 0, 0], [32, 120, 50, 1, 1, 0, 1]],
     [[37, 9, 72, -1, 0, 0, 0], [17, 118, 38, 1, 1, 1, 1]],
+    [[3, 34, 58, 2, 0, 0, 0], [60, 94, 58, -2, 1, 0, 1]],
+    [[3, 33, 56, 2, 0, 0, 0], [3, 95, 56, 2, 1, 1, 1]],
   ],
   [
     [[32, 59, 52, 1, 1, 0, 1], [18, 119, 52, 1, 0, 0, 0], [46, 119, 52, 1, 0, 1, 0]],
     [[17, 58, 46, 1, 0, 0, 0], [47, 58, 46, 1, 0, 1, 0], [32, 121, 52, 1, 1, 0, 1]],
     [[32, 42, 36, 1, 0, 0, 0], [32, 82, 36, 1, 1, 0, 1], [32, 122, 36, 1, 0, 1, 0]],
     [[32, 64, 48, 1, 1, 0, 1], [17, 64, 48, -1, 0, 0, 0], [47, 64, 48, -1, 0, 1, 0]],
+    [[32, 9, 38, -1, 0, 0, 0], [3, 64, 54, 2, 1, 0, 1], [32, 119, 38, 1, 0, 0, 0]],
   ],
   [
     [[17, 64, 48, 1, 0, 0, 0], [47, 64, 48, 1, 0, 1, 1], [17, 64, 48, -1, 1, 0, 1], [47, 64, 48, -1, 1, 1, 0]],
     [[17, 58, 46, 1, 0, 0, 0], [47, 58, 46, 1, 0, 1, 0], [17, 121, 46, 1, 1, 0, 1], [47, 121, 46, 1, 1, 1, 1]],
+    [[32, 9, 44, -1, 0, 0, 0], [32, 119, 44, 1, 0, 0, 0], [3, 64, 29, 2, 1, 0, 1], [60, 64, 29, -2, 1, 0, 1]],
     [[32, 44, 38, 1, 1, 0, 1], [15, 84, 38, 1, 0, 0, 0], [49, 84, 38, 1, 0, 1, 0], [32, 123, 38, 1, 1, 0, 1]],
   ],
   [
@@ -220,6 +224,7 @@ const STAGE = [
   ],
   [
     [[16, 42, 38, 1, 0, 0, 0], [48, 42, 38, 1, 0, 1, 0], [16, 82, 38, 1, 1, 0, 1], [48, 82, 38, 1, 1, 1, 1], [16, 122, 38, 1, 0, 0, 0], [48, 122, 38, 1, 0, 1, 0]],
+    [[3, 22, 29, 2, 0, 0, 0], [60, 22, 29, -2, 0, 0, 0], [3, 64, 29, 2, 1, 0, 1], [60, 64, 29, -2, 1, 0, 1], [3, 106, 29, 2, 0, 1, 0], [60, 106, 29, -2, 0, 1, 0]],
     [[13, 64, 44, 1, 0, 0, 0], [32, 64, 44, 1, 1, 0, 1], [51, 64, 44, 1, 0, 1, 0], [13, 64, 44, -1, 0, 0, 0], [32, 64, 44, -1, 1, 0, 1], [51, 64, 44, -1, 0, 1, 0]],
   ],
 ];
@@ -230,7 +235,7 @@ function newVoice() {
 function newState() {
   return {
     rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, n: 0, lay: 0, stay: 2, move: false, init: false,
-    V: [newVoice(), newVoice()], left: 0, catchAt: -1, hold: 0, last: [-1, -1, -1], view: 0,
+    V: [newVoice(), newVoice()], left: 0, catchAt: -1, back: false, hold: 0, last: [-1, -1, -1], view: 0,
     D: [], air: new Uint32Array(N),
     str: 0, loose: 0, act: 0, seed: 0, suit: [0, 1], old: [0, 1], dye: 256, ramp: new Uint32Array(15 * 64),
     ring: [], hit: [-1, -1], hot: [0, 0], buf: new Uint32Array(N),
@@ -264,7 +269,7 @@ function pose(P, which, ph, mir) {
 // how far round it has gone, 1024 to the turn
 function round(which, ph, mir) {
   const m = MOVES[which], pr = tdiv(ph, m[2] * 16);
-  if (!m[4]) return 0;
+  if (!m[4] || m[4] === 4) return 0;
   if (m[4] === 2) return (mir ? -pr : pr) >> 2;
   const w = clip(tdiv((pr - m[6] * 16) * 64, m[7] - m[6]), 0, 1024), e = (((w * w) >> 10) * (3072 - 2 * w)) >> 10;
   return m[5] * (mir && m[4] === 1 ? -e : e);
@@ -365,7 +370,7 @@ function step(s, v, go) {
   // and what it stands on stays where it is, so the rest of it moves
   if (go) {
     if (on === v.foot && lift < 80) v.ox += clip(v.fx - x, -300, 300);
-    v.ox = clip(v.ox - (v.ox >> 4), -800, 800);
+    v.ox = m[4] === 4 ? clip(v.ox, -1050, 1050) : clip(v.ox - (v.ox >> 4), -800, 800);
     v.top = Math.max(v.top, lift);
   }
   v.foot = on;
@@ -381,7 +386,7 @@ function choose(s, first) {
   let c = 0, best = -99;
   for (let i = 0, n = 0; i < 80 && n < (first ? 6 : 1); i++) {
     const q = rnd(s, MOVES.length), d = MOVES[q][3];
-    if (iabs(d * 64 - s.k3) > 140 || (i < 40 && s.last.includes(q))) continue;
+    if (iabs(d * 64 - s.k3 - 35) > 105 || (i < 40 && s.last.includes(q))) continue;
     n++;
     if (d > best) {
       best = d;
@@ -400,7 +405,7 @@ function start(s, v, c, mir) {
   v.pb = 0;
   v.mb = mir;
   v.k = 0;
-  v.aim = rnd(s, 129) - 64;
+  v.aim = rnd(s, 161) - 80;
 }
 function suits(s) {
   const a = rnd(s, 36);
@@ -409,8 +414,10 @@ function suits(s) {
   s.dye = 0;
 }
 function phrase(s, first) {
-  const c = choose(s, first), mir = rnd(s, 2), [v, w] = s.V, beats = MOVES[c][2];
-  s.left = (beats === 8 || rnd(s, 3) ? 8 : 4) * 65536;
+  // whoever has gone off somewhere comes back the same way
+  const [v, w] = s.V, back = !first && !s.back && MOVES[v.b][4] === 4, c = back ? v.b : choose(s, first), mir = back ? 1 - v.mb : rnd(s, 2), beats = MOVES[c][2];
+  s.back = back;
+  s.left = (MOVES[c][4] === 4 ? 4 : beats === 8 || rnd(s, 3) ? 8 : 4) * 65536;
   // every other phrase or so they take up new places
   if (!first && --s.stay <= 0) {
     s.stay = 1 + rnd(s, 2);
@@ -421,7 +428,7 @@ function phrase(s, first) {
   }
   start(s, v, c, mir);
   // the other side mostly does the same, and now and then has ideas of its own
-  if (!first && rnd(s, 10) < 3) start(s, w, choose(s, false), rnd(s, 2));
+  if (!first && !back && rnd(s, 10) < 3) start(s, w, choose(s, false), rnd(s, 2));
   else start(s, w, c, mir);
   s.catchAt = !first && rnd(s, 5) < 2 ? s.left - tdiv(MOVES[c][8] * beats * 65536, MOVES[c][0] << MOVES[c][1]) : -1;
 }
@@ -453,13 +460,15 @@ function place(s, fresh) {
   for (let i = 0; i < s.n; i++) {
     const d = s.D[i], v = s.V[d.v], thin = 90 + tdiv(d.S, 60) + ((Math.max(s.k4, 0) * tdiv(d.S, 40)) >> 8);
     for (let j = 0; j < NL; j++) {
-      const g = d.mir && j ? ((j - 1) ^ 1) + 1 : j, X = (v.J[g * 3] + v.ox) * (d.mir ? -1 : 1), z = v.J[g * 3 + 2];
-      let x = d.X + ((X * d.S) >> 12), y = d.Y - d.up * (((v.J[g * 3 + 1] - v.base + ((v.lift * d.hop) >> 8) - (z >> 3)) * d.S) >> 12);
+      const g = d.mir && j ? ((j - 1) ^ 1) + 1 : j, z = v.J[g * 3 + 2];
+      const X = ((v.J[g * 3] + v.ox) * (d.mir ? -d.S : d.S)) >> 12, Y = ((v.J[g * 3 + 1] - v.base + ((v.lift * d.hop) >> 8) - (z >> 3)) * d.S) >> 12;
+      let x = d.X + X * d.fx + Y * d.hx, y = d.Y + X * d.fy + Y * d.hy;
       const m = i * NL + j, far = clip(s.loose * 2 - ((m * 37) & 255), 0, 256), e = Math.max((far * far * (768 - 2 * far)) >> 16, s.str);
       if (e) {
         const tx = (2 << 6) + ((((m * 49471 + s.seed) & 65535) * 60) >> 10), ty = (4 << 6) + ((((m * 37345 + s.seed * 3) & 65535) * 120) >> 10);
-        x += ((tx - d.X + ((sn(s.t * 3 + m * 77) * far) >> 14)) * e) >> 8;
-        y += ((ty - d.Y + d.up * ((d.S * REST[j]) >> 8) + ((sn(s.t * 2 + m * 131) * far) >> 14)) * e) >> 8;
+        const rest = (d.S * REST[j]) >> 8;
+        x += ((tx - d.X - rest * d.hx + ((sn(s.t * 3 + m * 77) * far) >> 14)) * e) >> 8;
+        y += ((ty - d.Y - rest * d.hy + ((sn(s.t * 2 + m * 131) * far) >> 14)) * e) >> 8;
       }
       if (fresh) {
         d.off[j * 2] = d.at[j * 2] - x;
@@ -496,10 +505,10 @@ function stage(s) {
   const was = s.n, old = s.D;
   s.n = s.want;
   // the same places never quite twice: nearer or farther, a little to one side
-  const zoom = 214 + rnd(s, 66), dx = (rnd(s, 11) - 5) * 64, dy = (rnd(s, 11) - 5) * 64;
+  const zoom = 200 + rnd(s, 84), dx = (rnd(s, 13) - 6) * 64, dy = (rnd(s, 13) - 6) * 64;
   s.D = STAGE[s.n - 1][s.lay].map((g, i) => {
     const src = was ? old[i % was] : null;
-    return { X: 2048 + (g[0] - 32) * (zoom >> 2) + dx, Y: 4096 + (g[1] - 64) * (zoom >> 2) + dy, S: g[2] * (zoom >> 2), up: g[3], v: g[4], mir: g[5], c: g[6], hop: s.n === 1 ? 230 : s.n === 2 || s.n === 4 ? 150 : 190, off: new Int32Array(NL * 2), at: src ? src.at.slice() : new Int32Array(NL * 2), pen: src ? src.pen.slice() : new Int32Array(NL * 2), z: new Int32Array(NL), go: src ? src.go.slice() : new Int32Array(NL) };
+    return { X: 2048 + (g[0] - 32) * (zoom >> 2) + dx, Y: 4096 + (g[1] - 64) * (zoom >> 2) + dy, S: g[2] * (zoom >> 2), up: g[3], fx: iabs(g[3]) & 1, fy: iabs(g[3]) >> 1, hx: g[3] & 1 ? 0 : g[3] >> 1, hy: g[3] & 1 ? -g[3] : 0, v: g[4], mir: g[5], c: g[6], hop: s.n === 1 ? 230 : s.n === 2 || s.n === 4 ? 150 : 190, off: new Int32Array(NL * 2), at: src ? src.at.slice() : new Int32Array(NL * 2), pen: src ? src.pen.slice() : new Int32Array(NL * 2), z: new Int32Array(NL), go: src ? src.go.slice() : new Int32Array(NL) };
   });
   return was > 0;
 }
@@ -550,7 +559,9 @@ function tick(s) {
       s.hold = 44 + rnd(s, 24);
       s.catchAt = -1;
     }
-    if (s.left <= 0) phrase(s, false);
+    // a walk that has come to the edge turns round on the next beat
+    const v = s.V[0], edge = MOVES[v.b][4] === 4 && iabs(v.ox) >= 1050 && v.pb > 65536 && s.left % 65536 < STEP;
+    if (s.left <= 0 || edge) phrase(s, false);
   }
   for (let i = 0; i < 2; i++) {
     if (s.hit[i] >= 0 && ++s.hit[i] > 60) s.hit[i] = -1;
@@ -558,7 +569,11 @@ function tick(s) {
     if (step(s, s.V[i], go)) {
       s.hit[i] = 0;
       s.hot[i] = clip(top >> 2, 60, 256);
-      for (const d of s.D) if (d.v === i) s.ring.push({ x: d.X + (((s.V[i].J[s.V[i].foot * 3] + s.V[i].ox) * (d.mir ? -1 : 1) * d.S) >> 12), y: d.Y, r: 0, a: s.hot[i], S: d.S, c: d.c });
+      for (const d of s.D) {
+        if (d.v !== i) continue;
+        const X = ((s.V[i].J[s.V[i].foot * 3] + s.V[i].ox) * (d.mir ? -d.S : d.S)) >> 12;
+        s.ring.push({ x: d.X + X * d.fx, y: d.Y + X * d.fy, w: d.fy, r: 0, a: s.hot[i], S: d.S, c: d.c });
+      }
       while (s.ring.length > 12) s.ring.shift();
     }
   }
@@ -595,7 +610,10 @@ export function update(dt, input, params) {
     dye(s);
     phrase(s, true);
     s.V[0].k = s.V[1].k = 256;
-    for (let i = 0; i < 60; i++) tick(s);
+    for (let i = 0; i < 60; i++) {
+      tick(s);
+      if (!i) s.air.fill(0);
+    }
     s.init = true;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -676,6 +694,11 @@ export function draw(display, params) {
     if (R0 < 64) continue;
     for (let i = -R0; i <= R0; i += 80) {
       const y = (OUT[tdiv(iabs(i) * 64, R0)] * (R0 >> 2)) >> 8;
+      if (r.w) {
+        spot(buf, ramp, r.x + y, r.y + i, 100, r.c * 7 + 6, a);
+        spot(buf, ramp, r.x - y, r.y + i, 100, r.c * 7 + 6, a);
+        continue;
+      }
       spot(buf, ramp, r.x + i, r.y + y, 100, r.c * 7 + 6, a);
       spot(buf, ramp, r.x + i, r.y - y, 100, r.c * 7 + 6, a);
     }
@@ -693,7 +716,7 @@ export function draw(display, params) {
       }
     for (let j = 0; j < NL; j++) {
       const x = d.at[j * 2], y = d.at[j * 2 + 1], c = d.c * 7 + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90) + clip(80 - d.go[j], 0, 80), r = j ? ((130 + tdiv(S * 3, 64)) * (z - ((glow * 3) >> 3))) >> 8 : ((190 + tdiv(S * 3, 64) + ((glow * (S >> 5)) >> 8)) * z) >> 8;
-      if (s.n === 1 && d.Y * 2 - y > d.Y) spot(buf, ramp, x, d.Y * 2 - y + 60, r, c, clip(110 - ((d.Y - y) >> 4), 0, 110));
+      if (s.n === 1 && d.up === 1 && y < d.Y) spot(buf, ramp, x, d.Y * 2 - y + 60, r, c, clip(110 - ((d.Y - y) >> 4), 0, 110));
       spot(buf, ramp, x, y, r, c, Math.min((200 * z) >> 8, 255));
       spot(buf, ramp, x, y, (r * 7) >> 4, 14, Math.min((255 * z) >> 8, 255));
     }
