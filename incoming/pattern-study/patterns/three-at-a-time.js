@@ -56,9 +56,9 @@ const LAMPS = [0xff2814, 0xffaa00, 0x00b4ff, 0xff2896, 0x3cf01e, 0xffc88c, 0x782
 function newState() {
   return {
     rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, n0: 0, cam: 0, P: 0, big: 0, next: 0,
-    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, reach: 1, aside: 0, many: 0, gap: 1, wait: 0, gold: 0, oP: 1, gk: 0,
+    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, su: 4096, reach: 1, aside: 0, many: 0, gap: 1, wait: 0, gold: 0, oP: 1, gk: 0,
     b: [], L: new Int32Array(32 * 256 * 3), hot: new Int32Array(32),
-    run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0, deck: [0, 1, 2, 3, 4, 5, 6, 7], card: 0,
+    run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0, deck: [0, 1, 2, 3, 4, 5, 6, 7], card: 0, way: 0, lost: 0,
     buf: new Uint32Array(N), S: new Uint32Array(5 * 256),
   };
 }
@@ -92,6 +92,7 @@ function shape(s) {
   s.cx = cx;
   s.m = tdiv(sx * ST, cx);
   s.sc = isqrt(tdiv(P * 65536, 5376));
+  s.su = tdiv(22020096, P);
   s.g = (125 * s.sc) >> 8;
   // so much further on bigger stairs that a ball strides over as many of them
   s.vb = (((((1775 * s.sc) >> 8) * isqrt(s.sc * 256)) >> 8) * (256 + tdiv(D * 309, P))) >> 9;
@@ -135,6 +136,11 @@ function dealt(s) {
   s.card = (i + 1) & 7;
   return c;
 }
+// somewhere on the way down, a golden section on from the last
+function among(s) {
+  s.way = (s.way + 40503) & 65535;
+  return 1 + ((s.way * 255) >> 16);
+}
 // in at the top, or, with at in 256ths of the way down, already on its way
 function ball(s, at, big) {
   const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, dv: 0, vs: 220 + rnd(s, 84), es: rnd(s, 97) - 48, c: dealt(s), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: at ? 0 : 256, big: big ? 1 : 0 };
@@ -159,12 +165,15 @@ function ball(s, at, big) {
   return b;
 }
 
-// light laid on a tread, about w and r LEDs either way of it. A pool takes the place of what was there and a light
+// Light is kept in cells of a 21st of a step, so it stays where it is on the stone when the stairs change size. This
+// is where along a tread something is, in 256ths of a cell.
+const cells = (s, w) => ((w >> 4) * s.su) >> 12;
+// Light laid on a tread, about w and r cells either way of it. A pool takes the place of what was there and a light
 // running along the tread only adds what is missing, so the colours stay clean.
 function lay(s, n, w, r, c, a, pool) {
   const k = n - s.n0;
   if (k < -s.reach - 1 || k > s.reach + 1) return;
-  const at = (n & 31) * 768, i = w >> 12, L = s.L, R = ((c >> 16) * a) >> 4, G = (((c >> 8) & 255) * a) >> 4, B = ((c & 255) * a) >> 4, rr = r * r, inv = tdiv(65536, rr);
+  const at = (n & 31) * 768, i = w >> 8, L = s.L, R = ((c >> 16) * a) >> 4, G = (((c >> 8) & 255) * a) >> 4, B = ((c & 255) * a) >> 4, rr = r * r, inv = tdiv(65536, rr);
   s.hot[n & 31] = 140;
   for (let d = -r + 1; d < r; d++) {
     const p = ((rr - d * d) * inv) >> 8, g = pool ? Math.min((p * p) >> 7, 256) : Math.min(p + p, 256), j = at + ((i + d) & 255) * 3;
@@ -187,6 +196,7 @@ function tick(s) {
     const d = goal - s.P;
     s.P += iabs(d) < 24 ? d : tdiv(d, 12);
     shape(s);
+    s.lost = 40;
   }
   s.cam += 500;
   if (s.cam >= 65536) {
@@ -207,7 +217,7 @@ function tick(s) {
   }
   for (const q of s.run) {
     if (!q.a) continue;
-    q.w += q.d * 5200;
+    q.w += q.d * 325;
     lay(s, q.n, q.w, 4, q.c, q.a, false);
     q.a -= 2;
     if (q.a < 0) q.a = 0;
@@ -217,8 +227,9 @@ function tick(s) {
     s.big = 1;
   }
   const { many } = s;
-  while (s.b.length < many) s.b.push(ball(s, 1 + tdiv(s.b.length * 255, many), false));
+  while (s.b.length < many) s.b.push(ball(s, among(s), false));
   if (s.wait) s.wait--;
+  if (s.lost) s.lost--;
   // two that would be in one place push each other aside along the tread, the lighter one further
   for (let i = 1; i < s.b.length; i++) {
     const a = s.b[i];
@@ -249,13 +260,14 @@ function tick(s) {
     if (hit > s.g * 8) {
       const a = clip(tdiv(hit * 256, s.sc) >> 4, 60, 420);
       b.sq = clip(a >> 1, 20, 130);
-      lay(s, b.n, b.w, clip((b.r * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
+      const at = cells(s, b.w);
+      lay(s, b.n, at, clip((cells(s, b.r * 16) * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
       if (hit > s.g * 14)
         for (let d = -1; d <= 1; d += 2) {
           const q = s.run[s.slot];
           s.slot = s.slot + 1 < NR ? s.slot + 1 : 0;
           q.n = b.n;
-          q.w = b.w;
+          q.w = at;
           q.d = d;
           q.a = a >> 2;
           q.c = LAMPS[b.c];
@@ -265,7 +277,10 @@ function tick(s) {
         for (const o of s.b) if (o !== b && iabs(o.n - b.n) < 3 && o.u <= 0 && o.h < o.r * 16 + 8 * Q) o.u = (3000 * s.sc) >> 8;
     }
     const e = seen(s, b);
-    if (!s.wait && (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000)) {
+    if (s.lost) {
+      // the stairs have just changed size: what that put out of sight comes back in on them
+      if (iabs(b.n - s.n0) > s.reach + 3 || e.x < -b.r - 5000 || e.x > (W + s.aside) * 256 + 5000) s.b[i] = ball(s, among(s), false);
+    } else if (!s.wait && (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000)) {
       s.b[i] = ball(s, 0, s.big);
       s.big = 0;
       s.wait = s.gap;
@@ -337,9 +352,15 @@ export function draw(display, params) {
     const n = k + s.n0, at = (n & 31) * 768, nx = ((n + 1) & 31) * 768, wk = ((k * D - cd) * tan) >> 14;
     const tone = mix(TONES[(n >> 3) & 7], TONES[((n >> 3) + 1) & 7], (n & 7) * 32);
     const t0 = dim(tone, 130), t1 = dim(tone, n & 1 ? 235 : 205), no = lit(tone, 40, 44, 50), r0 = dim(tone, 84), r1 = dim(tone, 44);
-    const e = ((X0[W - 1] + wk + ((D * tan) >> 14)) >> 8) + 1;
-    for (let w = (X0[0] + wk) >> 8; w <= e; w++) {
-      const j = w & 255, i = j * 3, r = L[at + i] >> 4, g = L[at + i + 1] >> 4, b = L[at + i + 2] >> 4;
+    // the columns it crosses, to 4 LEDs
+    const back = k * P - cp + 16384;
+    let xa = 0, xb = W - 1;
+    while (xa < W - 5 && back + (((xa * 256 - 7040) * m) >> 14) + P < 0) xa += 4;
+    while (xb > 4 && back + (((xb * 256 - 9088) * m) >> 14) >= H * 256) xb -= 4;
+    const e = ((X0[xb] + wk + ((D * tan) >> 14)) >> 8) + 1;
+    for (let w = (X0[xa] + wk) >> 8; w <= e; w++) {
+      const j = w & 255, c = (w * s.su) >> 4, f = s.su < 4096 ? c & 255 : 0, i = ((c >> 8) & 255) * 3, h = at + (((c >> 8) + 1) & 255) * 3;
+      const r = (L[at + i] * (256 - f) + L[h] * f) >> 12, g = (L[at + i + 1] * (256 - f) + L[h + 1] * f) >> 12, b = (L[at + i + 2] * (256 - f) + L[h + 2] * f) >> 12;
       const R = L[nx + i] >> 5, G = L[nx + i + 1] >> 5, B = L[nx + i + 2] >> 5;
       const u = 256 - Math.min((Math.max(r, g, b) * 5) >> 2, 228); // under a light the stone's own colour gives way to it
       S[j] = lit(dim(t0, u), (r * 3) >> 2, (g * 3) >> 2, (b * 3) >> 2);
@@ -348,8 +369,8 @@ export function draw(display, params) {
       S[768 + j] = lit(r0, r >> 2, g >> 2, b >> 2);
       S[1024 + j] = lit(r1, (r >> 4) + R, (g >> 4) + G, (b >> 4) + B);
     }
-    for (let x = 0; x < W; x++) {
-      const top = k * P - cp + (((x * 256 - 8064) * m) >> 14) + 16384; // the back edge on the panel
+    for (let x = xa; x <= xb; x++) {
+      const top = back + (((x * 256 - 8064) * m) >> 14); // the back edge on the panel
       const end = Math.min((top + P + 127) >> 8, H), ye = Math.min((top + T + 127) >> 8, end), yn = Math.min((top + nose + 127) >> 8, end);
       let y = Math.max((top + 127) >> 8, 0), p = x * H + y;
       if (y >= end) continue;

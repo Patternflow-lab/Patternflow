@@ -73,9 +73,9 @@ static Seen O[NB];
 static int16_t hot[32];
 static uint32_t rs = 1, t = 0;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, have = 0, slot = 0;
-static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = 0;
+static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, su = 4096, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = 0;
 static uint8_t deck[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-static int32_t card = 0;
+static int32_t card = 0, way = 0, lost = 0;
 static bool init = false;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -150,6 +150,7 @@ static void shape() {
   T = D * ST / cx;
   m = sx * ST / cx;
   sc = isqrt((uint32_t)(P * 65536 / 5376));
+  su = 22020096 / P;
   g = (125 * sc) >> 8;
   // so much further on bigger stairs that a ball strides over as many of them
   vb = (((((1775 * sc) >> 8) * isqrt((uint32_t)(sc * 256))) >> 8) * (256 + D * 309 / P)) >> 9;
@@ -193,6 +194,11 @@ static int32_t dealt() {
   card = (i + 1) & 7;
   return c;
 }
+// somewhere on the way down, a golden section on from the last
+static int32_t among() {
+  way = (way + 40503) & 65535;
+  return 1 + ((way * 255) >> 16);
+}
 // in at the top, or, with at in 256ths of the way down, already on its way
 static void ball(Ball& b, int32_t at, bool giant) {
   b.n = b.w = b.u = b.vw = b.dv = b.sq = 0;
@@ -224,13 +230,16 @@ static void ball(Ball& b, int32_t at, bool giant) {
   b.w = (X + ((sD * sx) >> 14)) * 256 / (cx >> 6) * 16;
 }
 
-// Light laid on a tread, about w and r LEDs either way of it. A pool takes the place of what was there and a light
+// Light is kept in cells of a 21st of a step, so it stays where it is on the stone when the stairs change size. This
+// is where along a tread something is, in 256ths of a cell.
+static inline int32_t cells(int32_t w) { return ((w >> 4) * su) >> 12; }
+// Light laid on a tread, about w and r cells either way of it. A pool takes the place of what was there and a light
 // running along the tread only adds what is missing, so the colours stay clean.
 static void lay(int32_t n, int32_t w, int32_t r, uint32_t c, int32_t a, bool pool) {
   const int32_t k = n - n0;
   if (k < -reach - 1 || k > reach + 1) return;
   int16_t* row = L + (n & 31) * 768;
-  const int32_t i = w >> 12, rr = r * r, inv = 65536 / rr;
+  const int32_t i = w >> 8, rr = r * r, inv = 65536 / rr;
   const int32_t V[3] = {((int32_t)(c >> 16) * a) >> 4, ((int32_t)((c >> 8) & 255u) * a) >> 4, ((int32_t)(c & 255u) * a) >> 4};
   hot[n & 31] = 140;
   for (int32_t d = -r + 1; d < r; d++) {
@@ -255,6 +264,7 @@ static void tick() {
     const int32_t d = goal - P;
     P += iabs(d) < 24 ? d : d / 12;
     shape();
+    lost = 40;
   }
   cam += 500;
   if (cam >= 65536) {
@@ -273,7 +283,7 @@ static void tick() {
   for (int32_t i = 0; i < NR; i++) {
     Run& q = R[i];
     if (!q.a) continue;
-    q.w += q.d * 5200;
+    q.w += q.d * 325;
     lay(q.n, q.w, 4, q.c, q.a, false);
     q.a = imax(q.a - 2, 0);
   }
@@ -281,8 +291,9 @@ static void tick() {
     next = 1300 + rnd(1100);
     big = 1;
   }
-  for (; have < many; have++) ball(B[have], 1 + have * 255 / many, false);
+  for (; have < many; have++) ball(B[have], among(), false);
   if (wait) wait--;
+  if (lost) lost--;
   // two that would be in one place push each other aside along the tread, the lighter one further
   for (int32_t i = 1; i < have; i++) {
     Ball& a = B[i];
@@ -316,13 +327,14 @@ static void tick() {
     if (hit > g * 8) {
       const int32_t a = clip((hit * 256 / sc) >> 4, 60, 420);
       b.sq = clip(a >> 1, 20, 130);
-      lay(b.n, b.w, clip((b.r * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
+      const int32_t at = cells(b.w);
+      lay(b.n, at, clip((cells(b.r * 16) * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
       if (hit > g * 14)
         for (int32_t d = -1; d <= 1; d += 2) {
           Run& q = R[slot];
           slot = slot + 1 < NR ? slot + 1 : 0;
           q.n = b.n;
-          q.w = b.w;
+          q.w = at;
           q.d = d;
           q.a = a >> 2;
           q.c = LAMPS[b.c];
@@ -335,7 +347,10 @@ static void tick() {
         }
     }
     const Seen e = seen(b);
-    if (!wait && (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000)) {
+    if (lost) {
+      // the stairs have just changed size: what that put out of sight comes back in on them
+      if (iabs(b.n - n0) > reach + 3 || e.x < -b.r - 5000 || e.x > (W + aside) * 256 + 5000) ball(b, among(), false);
+    } else if (!wait && (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000)) {
       ball(b, 0, big);
       big = 0;
       wait = gap;
@@ -388,9 +403,21 @@ static void stairs() {
     const int16_t *la = L + (n & 31) * 768, *lb = L + ((n + 1) & 31) * 768;
     const uint32_t tone = mix(TONES[(n >> 3) & 7], TONES[((n >> 3) + 1) & 7], (uint32_t)((n & 7) * 32));
     const uint32_t t0 = dim(tone, 130), t1 = dim(tone, n & 1 ? 235 : 205), no = lit(tone, 40, 44, 50), r0 = dim(tone, 84), r1 = dim(tone, 44);
-    const int32_t e = ((X0[W - 1] + wk + run) >> 8) + 1;
-    for (int32_t w = (X0[0] + wk) >> 8; w <= e; w++) {
-      const int32_t j = w & 255, i = j * 3, r = la[i] >> 4, v = la[i + 1] >> 4, b = la[i + 2] >> 4;
+    // the columns it crosses, to 4 LEDs
+    const int32_t back = k * P - cp + 16384;
+    int32_t xa = 0, xb = W - 1;
+    while (xa < W - 5 && back + (((xa * 256 - 7040) * m) >> 14) + P < 0) xa += 4;
+    while (xb > 4 && back + (((xb * 256 - 9088) * m) >> 14) >= H * 256) xb -= 4;
+    const int32_t e = ((X0[xb] + wk + run) >> 8) + 1;
+    for (int32_t w = (X0[xa] + wk) >> 8; w <= e; w++) {
+      const int32_t j = w & 255, c = (w * su) >> 4, i = ((c >> 8) & 255) * 3;
+      int32_t r = la[i] >> 4, v = la[i + 1] >> 4, b = la[i + 2] >> 4;
+      if (su < 4096) {
+        const int32_t f = c & 255, h = (((c >> 8) + 1) & 255) * 3;
+        r = (la[i] * (256 - f) + la[h] * f) >> 12;
+        v = (la[i + 1] * (256 - f) + la[h + 1] * f) >> 12;
+        b = (la[i + 2] * (256 - f) + la[h + 2] * f) >> 12;
+      }
       const uint32_t u = (uint32_t)(256 - imin((imax(imax(r, v), b) * 5) >> 2, 228));  // under a light the stone's own colour gives way to it
       S[j] = lit(dim(t0, u), (r * 3) >> 2, (v * 3) >> 2, (b * 3) >> 2);
       S[256 + j] = lit(dim(t1, u), r, v, b);
@@ -398,8 +425,8 @@ static void stairs() {
       S[768 + j] = lit(r0, r >> 2, v >> 2, b >> 2);
       S[1024 + j] = lit(r1, (r >> 4) + (lb[i] >> 5), (v >> 4) + (lb[i + 1] >> 5), (b >> 4) + (lb[i + 2] >> 5));
     }
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t top = k * P - cp + (((x * 256 - 8064) * m) >> 14) + 16384;  // the back edge on the panel
+    for (int32_t x = xa; x <= xb; x++) {
+      const int32_t top = back + (((x * 256 - 8064) * m) >> 14);  // the back edge on the panel
       const int32_t end = imin((top + P + 127) >> 8, H), ye = imin((top + T + 127) >> 8, end), yn = imin((top + nose + 127) >> 8, end);
       int32_t y = imax((top + 127) >> 8, 0);
       if (y >= end) continue;
