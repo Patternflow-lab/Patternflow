@@ -35,15 +35,16 @@ constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t Q = 4096;      // places are in 4096ths of a LED
 constexpr int32_t NB = 400;      // most berries
-constexpr int32_t NM = 210;      // most floats, on all the booms
+constexpr int32_t NM = 160;      // most floats, on all the booms
 constexpr int32_t NP = NB + NM;
-constexpr int32_t LINK = 9421;  // from one float to the next, 2.3 LEDs
+constexpr int32_t LINK = 12288;  // from one float to the next, 3 LEDs
 constexpr int32_t LINKS = 16777216 / ((LINK * LINK) >> 12);
-constexpr int32_t GW = 26, GH = 42, G0 = 20 * Q;  // cells of 4 LEDs, from 20 LEDs outside the panel
-static const uint8_t FLOATS[5] = {124, 84, 66, 50, 42};  // on each boom, by how many booms there are
-static const uint8_t RAD[4] = {25, 28, 31, 19};          // how big each size looks, 16ths of a LED
-static const int32_t WIDE[4] = {13200, 14700, 16200, 9830};  // and how wide it is to what it touches
-static const int16_t ASIDE[5] = {0, 1, GW - 1, GW, GW + 1};
+constexpr int32_t GW = 20, GH = 36, G0 = 8 * Q, GN = GW * GH + GW + 3;  // cells of 4 LEDs, from 8 LEDs outside the panel
+constexpr int32_t SKIN = 80;     // steps in a skin, 8 of them past either end
+constexpr int32_t STAMPS = 5263;  // LEDs in all the balls below
+static const uint8_t FLOATS[5] = {95, 64, 50, 38, 32};  // on each boom, by how many booms there are
+static const uint8_t RAD[4] = {25, 28, 31, 22};          // how big each size looks, 16ths of a LED
+static const int32_t WIDE[4] = {13200, 14700, 16200, 11400};  // and how wide it is to what it touches
 
 float haulK = 0.0f, boomsK = 2.0f, cropK = 0.0f, breezeK = 0.06f;  // where the Lab opens them
 
@@ -52,7 +53,7 @@ enum : uint8_t { GONE, AFLOAT, RIDING };
 
 struct Thing {
   int32_t x, y, vx, vy;
-  int16_t next;
+  int16_t cell;
   uint8_t st, size, skin, age;
   int8_t own;
 };
@@ -61,7 +62,7 @@ struct Cell {
 };
 struct Boom {
   int32_t* path;
-  int32_t i, at, M, m, tm, mid, s, e, turn, side, cx, cy, rx, ry, gx, gy, cnt, pump, belt, out, bx, by;
+  int32_t i, at, M, m, tm, mid, s, e, turn, side, cx, cy, rx, ry, gx, gy, cnt, sum, pump, belt, out, bx, by;
   int32_t lanes, lane, up, dir, mx, my, want, done;
   uint8_t ph, spill;
 };
@@ -69,21 +70,28 @@ struct Boom {
 static uint8_t* mem = nullptr;
 static Thing* T;
 static Cell* CE;       // what each LED of water is: the vines under it, its depth, what they bear, the foam
-static uint32_t* BUF;  // the frame, packed colours
-static uint8_t* RIP;   // the ripples, a tile of 64 by 64
-static uint8_t* COV;   // a ball by size, place between LEDs, LED: how much of it is covered, how lit it is
-static uint8_t* LIT;
-static uint32_t* WATER;  // 256 steps
-static uint32_t* BERRY;  // six skins by 64
-static uint32_t* FLOAT;  // 64
+static uint32_t* BUF;    // the frame, packed colours
+static uint32_t* WET;    // the water alone
+static uint8_t* RIP;     // the ripples, a tile of 64 by 64 twice over in width
+static uint32_t* STAMP;  // the balls, LED by LED
+static uint16_t* AT;     // where each begins, by size, place between LEDs and part
+static uint32_t* WATER;  // 256 steps, with more and more of the vines' red in it, 19 times over
+static uint32_t* PAL;    // six skins and a float
 static int32_t* PUSH;    // 1024
 static int32_t* NEARBY;  // 384
 static int16_t* SINE;    // 1024
-static int16_t* HEAD;    // the first thing in each cell
+// what is afloat in the order of its cells: where, and which it is; and where in that order each cell begins
+struct Spot {
+  int32_t x, y;
+  int16_t i, cell;
+  uint8_t size, fast;  // fast: a float of a boom that is being laid, which does not give
+};
+static Spot* SP;
+static int16_t* FROM;
 static Boom B[5];
-static int32_t INVD[16];
+static uint32_t INVD[16];
 static int32_t k1 = 0, k3 = 0, k4 = 0, tight = 9999, want = 0, n = 0, acc = 0, slot = 0;
-static int32_t gust = 0, gustX = 0, gustD = 1, nextGust = 0, drift = 0;
+static int32_t gust = 0, gustX = 0, gustD = 1, nextGust = 0, drift = 0, frame = 0;
 static uint32_t t = 0, rs = 1;
 static bool init = false;
 
@@ -140,61 +148,74 @@ static void ramp(const uint32_t* stops, int32_t m, uint32_t* out, int32_t len) {
 
 void setup() {
   if (mem) return;
-  const size_t bytes = sizeof(Thing) * NP + sizeof(Cell) * N + 4 * N + 4096 + 2 * 6400 + 4 * (256 + 384 + 64) + 4 * (1024 + 384) + 4 * 312 * 5 + 2 * 1024 + 2 * GW * GH;
+  const size_t bytes = sizeof(Thing) * NP + sizeof(Cell) * N + 8 * N + sizeof(Spot) * NP + 4 * (STAMPS + 19 * 256 + 7 * SKIN + 1024 + 384 + 312 * 5) + 2 * (1024 + 1026 + GN) + 8192;
   mem = (uint8_t*)PFMem::alloc(bytes);
   if (!mem) return;
   uint8_t* q = mem;
   T = (Thing*)q, q += sizeof(Thing) * NP;
   CE = (Cell*)q, q += sizeof(Cell) * N;
   BUF = (uint32_t*)q, q += 4 * N;
-  WATER = (uint32_t*)q, q += 4 * 256;
-  BERRY = (uint32_t*)q, q += 4 * 384;
-  FLOAT = (uint32_t*)q, q += 4 * 64;
+  WET = (uint32_t*)q, q += 4 * N;
+  SP = (Spot*)q, q += sizeof(Spot) * NP;
+  STAMP = (uint32_t*)q, q += 4 * STAMPS;
+  WATER = (uint32_t*)q, q += 4 * 19 * 256;
+  PAL = (uint32_t*)q, q += 4 * 7 * SKIN;
   PUSH = (int32_t*)q, q += 4 * 1024;
   NEARBY = (int32_t*)q, q += 4 * 384;
   for (int32_t i = 0; i < 5; i++) B[i].path = (int32_t*)q, q += 4 * 312;
   SINE = (int16_t*)q, q += 2 * 1024;
-  HEAD = (int16_t*)q, q += 2 * GW * GH;
-  RIP = q, q += 4096;
-  COV = q, q += 6400;
-  LIT = q;
+  AT = (uint16_t*)q, q += 2 * 1026;
+  FROM = (int16_t*)q, q += 2 * GN;
+  RIP = q;
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1024; a++) {
     const int32_t p = a & 511, r = p * (512 - p), v = (int32_t)((int64_t)65536 * r / (327680 - r));
     SINE[a] = (int16_t)(a < 512 ? v : -v);
   }
   for (int32_t y = 0; y < 64; y++)
-    for (int32_t x = 0; x < 64; x++) RIP[y * 64 + x] = (uint8_t)((noise(x * 32, y * 80, 8, 20, 1) * 2 + noise(x * 64, y * 160, 16, 40, 2)) >> 2);
+    for (int32_t x = 0; x < 64; x++) RIP[y * 128 + x] = RIP[y * 128 + x + 64] = (uint8_t)((noise(x * 32, y * 80, 8, 20, 1) * 2 + noise(x * 64, y * 160, 16, 40, 2)) >> 2);
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++) {
       Cell& c = CE[y * W + x];
       c.vine = (uint8_t)clip(((noise(x * 72, y * 72, 99, 99, 5) * 2 + noise(x * 176, y * 176, 99, 99, 6)) >> 1) - 124, 0, 150);
-      c.bed = (uint8_t)((noise(x * 24, y * 24, 99, 99, 7) + noise(x * 56, y * 56, 99, 99, 8)) >> 1);
+      c.bed = (uint8_t)((noise(x * 24, y * 24, 99, 99, 7) + noise(x * 56, y * 56, 99, 99, 8)) >> 3);
     }
   static const uint32_t WS[6] = {0x030c22, 0x05183c, 0x07305c, 0x0e5482, 0x3c90b4, 0x9cd4e4};
-  static const uint32_t BS[6][5] = {
+  static const uint32_t BS[7][5] = {
       {0x300006, 0x880416, 0xc40a22, 0xe41c2a, 0xff8c78}, {0x380206, 0xa00c14, 0xe01c1c, 0xf83420, 0xffa884},
       {0x1c000c, 0x500220, 0x82042a, 0xa80c34, 0xec6478}, {0x36000c, 0x940828, 0xd01038, 0xec2448, 0xff9498},
-      {0x480804, 0xb42c14, 0xec4420, 0xff6428, 0xffc890}, {0x581818, 0xc06050, 0xf08c74, 0xffb098, 0xffe8d8}};
-  static const uint32_t FS[4] = {0x5c2c00, 0xf09a00, 0xffd020, 0xfff4a0};
+      {0x480804, 0xb42c14, 0xec4420, 0xff6428, 0xffc890}, {0x581818, 0xc06050, 0xf08c74, 0xffb098, 0xffe8d8},
+      {0x5c2c00, 0xf09a00, 0xffd020, 0xfff4a0}};
   ramp(WS, 6, WATER, 256);
-  for (int32_t i = 0; i < 6; i++) ramp(BS[i], 5, BERRY + i * 64, 64);
-  ramp(FS, 4, FLOAT, 64);
-  // a ball as the panel shows it: for each of four sizes and each eighth of a LED it can stand at, 5 by 5 LEDs of
-  // how much of each it covers and how lit it is there
+  for (int32_t i = 256; i < 19 * 256; i++) WATER[i] = mix(WATER[i & 255], 0x641428u, (uint32_t)((i >> 8) * 8 + 4));
+  for (int32_t c = 0; c < 7; c++) {
+    uint32_t* p = PAL + c * SKIN;
+    ramp(BS[c], c < 6 ? 5 : 4, p + 8, 64);
+    for (int32_t i = 0; i < 8; i++) p[i] = p[8], p[72 + i] = p[71];
+  }
+  // A ball as the panel shows it, for each of four sizes and each eighth of a LED it can stand at: the LEDs it covers
+  // whole, those it covers in part, and past it those in the thick of the shadow it leaves down and to the right, then
+  // those at the shadow's edge. A LED is how far on it is from the ball's corner, how lit the ball is there and how
+  // many 16ths of it the ball covers.
+  int32_t at = 0;
   for (int32_t c = 0; c < 4; c++)
     for (int32_t p = 0; p < 64; p++)
-      for (int32_t i = 0; i < 25; i++) {
-        const int32_t r = RAD[c], ox = ((i % 5) - 2) * 16 + 1 - 2 * (p & 7), oy = (i / 5 - 2) * 16 + 1 - 2 * (p >> 3);
-        int32_t m = 0, l = 0;
-        for (int32_t k = 0; k < 16; k++) {
-          const int32_t x = ox + (k & 3) * 4, y = oy + (k >> 2) * 4, d = r * r - x * x - y * y;
-          if (d <= 0) continue;
-          m++;
-          l += clip(((isqrt((uint32_t)d * 256) * 43 >> 4) - x * 31 - y * 35) / r + 10, 0, 63);
+      for (int32_t part = 0; part < 4; part++) {
+        const int32_t r = RAD[c];
+        for (int32_t i = 0; i < 36; i++) {
+          const int32_t ox = ((i % 6) - 2) * 16 + 1 - 2 * (p & 7), oy = (i / 6 - 2) * 16 + 1 - 2 * (p >> 3);
+          int32_t m = 0, l = 0, d = 0;
+          for (int32_t k = 0; k < 16; k++) {
+            const int32_t x = ox + (k & 3) * 4, y = oy + (k >> 2) * 4, z = r * r - x * x - y * y;
+            if ((x - 10) * (x - 10) + (y - 14) * (y - 14) < r * r) d++;
+            if (z <= 0) continue;
+            m++;
+            l += clip(((isqrt((uint32_t)z * 256) * 43 >> 4) - x * 31 - y * 35) / r + 10, 0, 63);
+          }
+          const bool on = part == (m == 16 ? 0 : m > 1 ? 1 : -1) || (part == (d > 9 ? 2 : d > 3 ? 3 : -1) && m < 16);
+          if (on && at < STAMPS) STAMP[at++] = (uint32_t)((i / 6 * W + i % 6) | ((m ? l / m : 0) << 16) | (m << 24));
         }
-        COV[(c * 64 + p) * 25 + i] = (uint8_t)imin(m * 16, 255);
-        LIT[(c * 64 + p) * 25 + i] = (uint8_t)(m ? l / m : 0);
+        AT[(c * 64 + p) * 4 + part + 1] = (uint16_t)at;
       }
   // By the square of how far apart two things are, 256 where they should be: how much of the way between them to
   // move each, Q12. Past that, berries that nearly touch pull together a little.
@@ -209,7 +230,7 @@ static void fit() {
     for (int32_t b = 0; b < 4; b++) {
       int32_t d = (WIDE[a] + WIDE[b]) >> 1;
       if (a < 3 && b < 3) d = (d * k) >> 8;
-      INVD[a * 4 + b] = 16777216 / ((d * d) >> 12);
+      INVD[a * 4 + b] = 1073741824u / (uint32_t)((d >> 4) * (d >> 4));
     }
   tight = k1;
 }
@@ -246,7 +267,6 @@ static void plan(Boom& b) {
   constexpr int32_t top = 29 * Q;
   b.side = rnd(2) ? 1 : -1;
   b.turn = rnd(2) ? 1 : -1;
-  b.cx = (26 + rnd(13) + ((k4 * 7) >> 8)) * Q;  // where the wind will have them
   b.cy = (b.mid + rnd(9) - 4) * Q;
   // a circle of that length, squeezed to fit the strip and pulled out sideways by as much
   const int32_t r = (b.M - 2) * LINK * 10 / 63, low = ((tall() >> 1) - rnd(3)) * Q;
@@ -257,6 +277,9 @@ static void plan(Boom& b) {
   }
   b.rx = rx;
   b.ry = ry;
+  // where the wind will have them, as far as the banks let it
+  const int32_t room = imax(31 * Q - rx, 4 * Q);
+  b.cx = 32 * Q + clip((rnd(13) - 6) * Q + k4 * (room >> 8), -room, room);
   const int32_t sx = b.cx + b.side * rx, edge = b.side > 0 ? 67 * Q : -3 * Q;
   b.e = clip(iabs(edge - sx) / LINK, 1, 30);
   for (int32_t k = 0; k < b.e; k++) {
@@ -313,6 +336,7 @@ static void start() {
     b.i = i;
     b.at = NB + i * M;
     b.M = M;
+    b.sum = -9999;
     b.ph = BEAT;
     b.mid = H * (2 * i + 1) / (2 * n);
     b.turn = b.side = b.out = b.lanes = b.dir = 1;
@@ -322,9 +346,11 @@ static void start() {
     }
     const int32_t o = (i + 3 - ((n >> 1) % 3)) % 3, c = crop();
     plan(b);
+    b.want = c;
     if (o == 0) {
+      // out from the middle by the golden angle, so none starts on top of another
       for (int32_t k = 0; k < c; k++) {
-        const int32_t a = rnd(1024), r = isqrt((uint32_t)rnd(256) * 200);
+        const int32_t a = (k * 162013) >> 8, r = isqrt((uint32_t)(k * 48000 / c));
         berry(b.cx + (((cs(a) >> 6) * ((b.rx >> 4) * r >> 8)) >> 4), b.cy + (((sn(a) >> 6) * ((b.ry >> 4) * r >> 8)) >> 4), i, 255);
       }
       for (int32_t k = 0; k < M; k++) put(b.at + k, b.path[(b.e + k) * 2], b.path[(b.e + k) * 2 + 1]);
@@ -348,12 +374,12 @@ static void start() {
   nextGust = 900 + rnd(900);
 }
 
-// which berries are inside the boom
+// which berries are inside the boom, a 24th of them each tick
 static void census(Boom& b) {
-  const int32_t m = b.m;
+  const int32_t m = b.m, q = (int32_t)((t + (uint32_t)b.i * 7u) % 24u);
   const Thing* F = T + b.at;
-  int32_t c = 0;
-  for (int32_t i = 0; i < NB; i++) {
+  if (q == 0) b.sum = 0;
+  for (int32_t i = q * 17; i < imin(q * 17 + 17, NB); i++) {
     Thing& g = T[i];
     if (g.st != AFLOAT || (g.own >= 0 && g.own != b.i)) continue;
     const int32_t x = g.x >> 4, y = g.y >> 4;
@@ -366,9 +392,9 @@ static void census(Boom& b) {
       yj = yk;
     }
     g.own = on ? (int8_t)b.i : (int8_t)-1;
-    if (on) c++;
+    if (on) b.sum++;
   }
-  b.cnt = c;
+  if (q == 23 && b.sum >= 0) b.cnt = b.sum;
 }
 
 // white water, r LEDs about a place
@@ -427,7 +453,7 @@ static void step(Boom& b) {
   if (b.ph == LAY) {
     const int32_t* P = b.path;
     const int32_t last = (b.e + b.M - 1) << 8;
-    b.s = imin(b.s + 34, last);  // 256ths of a link
+    b.s = imin(b.s + 26, last);  // 256ths of a link
     for (int32_t k = 0; k < b.M; k++) {
       const int32_t a = b.s - k * 256, p = b.at + k;
       if (a < 0) {
@@ -441,13 +467,17 @@ static void step(Boom& b) {
       b.ph = HAUL;
       b.m = b.M;
       b.tm = 420 + rnd(360);
-      census(b);
+      b.cnt = b.want;
+      b.sum = -9999;
     }
     return;
   }
   if (b.ph == OFF) {
     if (b.belt > 0) b.belt -= 4;
-    if (b.tm > 0) return;
+    // until the last of the boom is over the side
+    bool out = b.belt <= 0;
+    for (int32_t k = b.at; k < b.at + b.M; k++) out = out && (T[k].x <= -2 * Q || T[k].x >= 66 * Q);
+    if (b.tm > 0 && !out) return;
     b.belt = b.m = 0;
     for (int32_t k = 0; k < b.M; k++) T[b.at + k].st = GONE;
     if (b.spill) {
@@ -457,7 +487,7 @@ static void step(Boom& b) {
     } else beat(b);
     return;
   }
-  if ((t + (uint32_t)b.i * 7u) % 24u == 0) census(b);
+  census(b);
   // as many floats round the loop as what it holds needs, and the rest hauled out of it
   const int32_t room = 202 - ((k1 * (k1 > 0 ? 70 : b.ph == PUMP ? 84 : 290)) >> 8);  // 16ths of a square LED to a berry
   const int32_t need = clip((isqrt((uint32_t)(((b.cnt + 2) * room) >> 4) * 51472u) << 6) / LINK, 7, b.M);
@@ -482,57 +512,72 @@ static void step(Boom& b) {
     b.by = b.cy;
     b.tm = 3600;
   } else if (b.belt < 256) b.belt += 4;
-  else if (b.cnt <= 2 || b.tm <= 0) off(b, 260);
+  else if (b.cnt <= 2 || b.tm <= 0) off(b, 400);
 }
 
 // everything afloat keeps out of everything else's way
 static void contact() {
-  memset(HEAD, 0xff, 2 * GW * GH);
+  memset(FROM, 0, 2 * GN);
   for (int32_t i = 0; i < NP; i++) {
     Thing& a = T[i];
-    if (a.st != AFLOAT) continue;
-    const int32_t c = clip((a.x + G0) >> 14, 1, GW - 2) + clip((a.y + G0) >> 14, 0, GH - 2) * GW;
-    a.next = HEAD[c];
-    HEAD[c] = (int16_t)i;
+    a.cell = -1;
+    const int32_t x = a.x + G0, y = a.y + G0;
+    if (a.st != AFLOAT || (uint32_t)x >= (uint32_t)GW << 14 || (uint32_t)y >= (uint32_t)GH << 14) continue;
+    a.cell = (int16_t)((x >> 14) + (y >> 14) * GW);
+    FROM[a.cell]++;
   }
-  for (int32_t c = 0; c < GW * (GH - 1); c++)
-    for (int32_t i = HEAD[c]; i >= 0; i = T[i].next) {
-      Thing& a = T[i];
-      const int32_t* inv = INVD + a.size * 4;
-      for (int32_t q = 0; q < 5; q++)
-        for (int32_t j = q ? HEAD[c + ASIDE[q]] : a.next; j >= 0; j = T[j].next) {
-          Thing& b = T[j];
-          const int32_t dx = a.x - b.x, dy = a.y - b.y;
-          if ((uint32_t)(dx + 16383) > 32766u || (uint32_t)(dy + 16383) > 32766u) continue;
-          const int32_t u = (((dx * dx + dy * dy) >> 12) * inv[b.size]) >> 16;
-          if (u >= 384) continue;
-          int32_t k = NEARBY[u];
-          bool mi = true, mj = true;
-          if (i >= NB || j >= NB) {
-            if (k < 0) continue;
-            // a boom that is being laid does not give
-            const bool li = i >= NB && B[a.own].ph == LAY, lj = j >= NB && B[b.own].ph == LAY;
-            if (li || lj) {
-              k *= 2;
-              mi = !li;
-              mj = !lj;
-            } else if (i >= NB && j >= NB && iabs(i - j) < 3) continue;
-          }
-          const int32_t px = (dx * k) >> 12, py = (dy * k) >> 12;
-          if (mi) {
-            a.x += px;
-            a.y += py;
-            a.vx += px >> 3;
-            a.vy += py >> 3;
-          }
-          if (mj) {
-            b.x -= px;
-            b.y -= py;
-            b.vx -= px >> 3;
-            b.vy -= py >> 3;
-          }
+  int32_t m = 0;
+  for (int32_t c = 0; c < GN; c++) FROM[c] = (int16_t)(m += FROM[c]);
+  for (int32_t i = NP - 1; i >= 0; i--) {
+    const Thing& a = T[i];
+    if (a.cell < 0) continue;
+    Spot& p = SP[--FROM[a.cell]];
+    p.x = a.x;
+    p.y = a.y;
+    p.i = (int16_t)i;
+    p.cell = a.cell;
+    p.size = a.size;
+    p.fast = i >= NB && B[a.own].ph == LAY;
+  }
+  for (int32_t k = 0; k < m; k++) {
+    const int32_t c = SP[k].cell, i = SP[k].i;
+    const bool li = SP[k].fast;
+    const uint32_t* inv = INVD + SP[k].size * 4;
+    int32_t x = SP[k].x, y = SP[k].y;
+    // the rest of its cell and the next, then the three below
+    Spot *p = SP + k + 1, *e = SP + FROM[c + 2];
+    for (int32_t half = 0; half < 2; half++, p = SP + FROM[c + GW - 1], e = SP + FROM[c + GW + 2])
+      for (; p < e; p++) {
+        const int32_t dx = (x - p->x) >> 4, dy = (y - p->y) >> 4, d = dx * dx + dy * dy;
+        if (d >= 1048576) continue;
+        const uint32_t u = ((uint32_t)d * inv[p->size]) >> 22;
+        if (u >= 384) continue;
+        const int32_t g = p->i;
+        int32_t n = NEARBY[u];
+        bool mi = true, mj = true;
+        if (i >= NB || g >= NB) {
+          if (n < 0) continue;
+          if (li || p->fast) {
+            n *= 2;
+            mi = !li;
+            mj = !p->fast;
+          } else if (i >= NB && g >= NB && iabs(i - g) < 3) continue;
         }
-    }
+        const int32_t px = (dx * n) >> 8, py = (dy * n) >> 8;
+        if (mi) x += px, y += py;
+        if (mj) p->x -= px, p->y -= py;
+      }
+    SP[k].x = x;
+    SP[k].y = y;
+  }
+  for (int32_t k = 0; k < m; k++) {
+    const Spot& s = SP[k];
+    Thing& a = T[s.i];
+    a.vx += (s.x - a.x) >> 3;
+    a.vy += (s.y - a.y) >> 3;
+    a.x = s.x;
+    a.y = s.y;
+  }
 }
 static inline void tie(Thing& a, Thing& b) {
   const int32_t dx = clip(a.x - b.x, -30000, 30000), dy = clip(a.y - b.y, -30000, 30000);
@@ -549,7 +594,7 @@ static inline void tie(Thing& a, Thing& b) {
 }
 static void links(Boom& b) {
   Thing* F = T + b.at;
-  for (int32_t r = 0; r < 3; r++) {
+  for (int32_t r = 0; r < 2; r++) {
     for (int32_t k = 0; k + 1 < b.M; k++) tie(F[k], F[k + 1]);
     if (b.ph != OFF) tie(F[0], F[b.m - 1]);
   }
@@ -575,7 +620,7 @@ static void tick() {
     gustX += gustD * 2600;
     if (gustX < -24 * Q || gustX > 88 * Q) gust = 0;
   }
-  const int32_t wind = (k4 * 38) >> 8, t0 = (int32_t)t;
+  const int32_t wind = (k4 * 30) >> 8, t0 = (int32_t)t;
   for (int32_t i = 0; i < NP; i++) {
     Thing& a = T[i];
     if (a.st != AFLOAT) continue;
@@ -605,7 +650,7 @@ static void tick() {
     Thing* F = T + b.at;
     const int32_t o = b.side;
     if (b.ph == OFF) {
-      for (int32_t k = 0; k < b.M; k++) F[k].vx += o * (50 + k * 5);
+      for (int32_t k = 0; k < b.M; k++) F[k].vx += o * (50 + k * 7);
       continue;
     }
     // the raft is held where it was boomed, then brought to the pump
@@ -683,9 +728,11 @@ static void tick() {
       }
     }
   }
-  contact();
-  for (int32_t i = 0; i < n; i++)
-    if (B[i].ph >= HAUL) links(B[i]);
+  if (t & 1) {
+    contact();
+    for (int32_t i = 0; i < n; i++)
+      if (B[i].ph >= HAUL) links(B[i]);
+  }
   // the foam goes, and the next crop reddens under the water
   for (int32_t k = 0; k < 16; k++) {
     const int32_t y = (int32_t)((t * 16u + (uint32_t)k) & 127u);
@@ -716,7 +763,7 @@ void update(float dt, const InputFrame& input) {
     }
     want = w;
     start();
-    for (int32_t i = init ? 200 : 0; i < 260; i++) tick();
+    for (int32_t i = init ? 32 : 0; i < 40; i++) tick();
     init = true;
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -726,30 +773,60 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// a ball at a place, its colours from pal, k in 256ths of it there and l steps lighter
-static void ball(int32_t x, int32_t y, int32_t c, const uint32_t* pal, int32_t k, int32_t l) {
-  const int32_t X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, o = (c * 64 + (Y & 7) * 8 + (X & 7)) * 25;
-  const uint8_t* a = COV + o;
-  const uint8_t* s = LIT + o;
-  const int32_t i0 = imax(-u, 0), i1 = imin(W - u, 5);
-  for (int32_t j = 0; j < 5; j++, a += 5, s += 5) {
-    if ((uint32_t)(v + j) >= (uint32_t)H) continue;
-    uint32_t* p = BUF + (v + j) * W + u;
-    for (int32_t i = i0; i < i1; i++)
-      if (a[i]) p[i] = mix(p[i], pal[clip(s[i] + l, 0, 63)], (uint32_t)(a[i] * k) >> 8);
+// a LED of a ball that hangs over the side of the panel
+static inline bool inside(int32_t u, int32_t v, uint32_t e) { return (uint32_t)(u + (int32_t)(e & 63u)) < (uint32_t)W && (uint32_t)(v + (int32_t)((e & 511u) >> 6)) < (uint32_t)H; }
+// a ball at a place in the colours of a skin, k in 256ths of it there and l steps lighter
+static void ball(int32_t x, int32_t y, int32_t c, int32_t skin, int32_t k, int32_t l) {
+  const int32_t X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2;
+  const uint16_t* n = AT + (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const uint32_t* pal = PAL + skin * SKIN + 8 + l;
+  const uint32_t *i = STAMP + n[0], *e1 = STAMP + n[1], *e2 = STAMP + n[2];
+  uint32_t* o = BUF + v * W + u;
+  if ((uint32_t)u <= (uint32_t)(W - 6) && (uint32_t)v <= (uint32_t)(H - 6)) {
+    if (k >= 256)
+      for (; i < e1; i++) {
+        const uint32_t e = *i;
+        o[e & 511u] = pal[(e >> 16) & 63u];
+      }
+    for (; i < e2; i++) {
+      const uint32_t e = *i;
+      uint32_t* p = o + (e & 511u);
+      *p = mix(*p, pal[(e >> 16) & 63u], ((e >> 24) * (uint32_t)k) >> 4);
+    }
+    return;
   }
+  for (; i < e2; i++)
+    if (inside(u, v, *i)) {
+      uint32_t& p = BUF[v * W + u + (int32_t)(*i & 511u)];
+      p = mix(p, pal[(*i >> 16) & 63u], ((*i >> 24) * (uint32_t)k) >> 4);
+    }
 }
-// and the dark it leaves on the water, down and to the right
-static void under(int32_t x, int32_t y, int32_t c, int32_t k) {
-  const int32_t X = (x + 2600) >> 9, Y = (y + 3600) >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2;
-  const uint8_t* a = COV + (c * 64 + (Y & 7) * 8 + (X & 7)) * 25;
-  const int32_t i0 = imax(-u, 0), i1 = imin(W - u, 5);
-  for (int32_t j = 0; j < 5; j++, a += 5) {
-    if ((uint32_t)(v + j) >= (uint32_t)H) continue;
-    uint32_t* p = BUF + (v + j) * W + u;
-    for (int32_t i = i0; i < i1; i++)
-      if (a[i]) p[i] = mix(p[i], 0x020814u, (uint32_t)(a[i] * k) >> 8);
+// and the dark it leaves on the water
+static void under(int32_t x, int32_t y, int32_t c) {
+  const int32_t X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2;
+  const uint16_t* n = AT + (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const bool whole = (uint32_t)u <= (uint32_t)(W - 6) && (uint32_t)v <= (uint32_t)(H - 6);
+  const uint32_t *i = STAMP + n[2], *e1 = STAMP + n[3], *e2 = STAMP + n[4];
+  uint32_t* o = BUF + v * W + u;
+  if (whole) {
+    for (; i < e1; i++) {
+      uint32_t* p = o + (*i & 511u);
+      const uint32_t z = (*p >> 2) & 0x3f3f3fu;
+      *p = z + ((z >> 1) & 0x1f1f1fu);
+    }
+    for (; i < e2; i++) {
+      uint32_t* p = o + (*i & 511u);
+      const uint32_t w = *p;
+      *p = w - ((w >> 2) & 0x3f3f3fu);
+    }
+    return;
   }
+  for (; i < e2; i++)
+    if (inside(u, v, *i)) {
+      uint32_t& p = BUF[v * W + u + (int32_t)(*i & 511u)];
+      const uint32_t z = (p >> 2) & 0x3f3f3fu;
+      p = i < e1 ? z + ((z >> 1) & 0x1f1f1fu) : p - z;
+    }
 }
 // one of the crew from above, facing (fx, fy): shoulders, two hands, a hat
 static void hand(int32_t x, int32_t y, int32_t fx, int32_t fy, uint32_t coat) {
@@ -759,6 +836,7 @@ static void hand(int32_t x, int32_t y, int32_t fx, int32_t fy, uint32_t coat) {
   for (int32_t j = imax(cy - 5, 0); j <= imin(cy + 5, H - 1); j++)
     for (int32_t i = imax(cx - 5, 0); i <= imin(cx + 5, W - 1); i++) {
       const int32_t dx = (i * Q + 2048 - x) >> 8, dy = (j * Q + 2048 - y) >> 8;  // 16ths of a LED
+      if (dx * dx + dy * dy > 4900) continue;
       const int32_t a = (dx * fx + dy * fy) >> 8, c = iabs((dy * fx - dx * fy) >> 8), r = a * a + c * c;
       const int32_t body = clip(900 - ((a * a * 300 + c * c * 96) >> 8), 0, 256), arm = clip(600 - (a - 34) * (a - 34) - (c - 30) * (c - 30), 0, 256);
       const int32_t hat = clip(860 - r, 0, 256), k = imax(body, arm);
@@ -775,7 +853,7 @@ static void belt(const Boom& b) {
   for (int32_t j = imax(y - 3, 0); j <= imin(y + 3, H - 1); j++)
     for (int32_t i = i0; i <= i1; i++) BUF[j * W + i] = iabs(j - y) == 3 ? 0xa8b8c8u : ((i * 16 - run) & 127) < 32 ? 0x50647cu : 0x202c40u;
   for (int32_t i = 0; i < NB; i++)
-    if (T[i].st == RIDING && T[i].own == b.i) ball(T[i].x, T[i].y, T[i].size, BERRY + T[i].skin * 64, 256, 6);
+    if (T[i].st == RIDING && T[i].own == b.i) ball(T[i].x, T[i].y, T[i].size, T[i].skin, 256, 6);
 }
 // the beater from above: a reel that thrashes the water behind a small tractor
 static void beater(const Boom& b) {
@@ -800,47 +878,44 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // the water: sky in it, two sets of ripples crossing, and the vines showing through where they still bear
-  const int32_t r1 = drift >> 5, r2 = (int32_t)(t * 9u) >> 5, gu = gust ? gustX >> 12 : -999, far = (int32_t)(t >> 2);
-  uint32_t* buf = BUF;
-  const Cell* c = CE;
-  for (int32_t y = 0; y < H; y++) {
+  // the water: sky in it, two sets of ripples crossing, and the vines showing through where they still bear. It moves
+  // slowly, so each frame does every other row of it.
+  const int32_t r1 = drift >> 5, r2 = (int32_t)(t * 9u) >> 5, gu = gustX >> 12, far = (int32_t)(t >> 2);
+  for (int32_t y = frame & 1; y < H; y += frame ? 2 : 1) {
     const int32_t v = (y * 7 + (int32_t)(t >> 1)) & 32767, c0 = noise(far & 16383, v, 64, 128, 11), c1 = noise((far + 420) & 16383, v, 64, 128, 11);
-    const uint8_t* A = RIP + ((y + r2) & 63) * 64;
-    const uint8_t* D = RIP + ((y - r2) & 63) * 64;
+    const uint8_t* A = RIP + ((y + r2) & 63) * 128 + (-r1 & 63);
+    const uint8_t* D = RIP + ((y - r2) & 63) * 128 + ((r1 + 29) & 63);
+    const Cell* c = CE + y * W;
+    uint32_t* o = WET + y * W;
     int32_t sky = c0 * 64;
-    for (int32_t x = 0; x < W; x++, sky += c1 - c0, buf++, c++) {
-      const int32_t rip = A[(x - r1) & 63] + D[(x + r1 + 29) & 63] - 188;
-      int32_t l = (sky >> 7) + (c->bed >> 2) + (rip >> 1) - 12;
-      const int32_t g = iabs(x - gu);
-      if (g < 14) l += (rip * (14 - g)) >> 4;
-      uint32_t w = WATER[clip(l, 0, 255)];
-      const int32_t f = (c->fruit * c->vine) >> 8;
-      if (f) w = mix(w, 0x641428u, (uint32_t)f);
-      if (c->foam) {
-        const int32_t e = (c->foam * clip(rip + 150, 40, 256)) >> 8;
-        if (e > 4) w = mix(w, 0xc8e4ecu, (uint32_t)e);
-      }
-      *buf = w;
+    for (int32_t x = 0; x < W; x++, sky += c1 - c0, c++) {
+      const int32_t rip = A[x] + D[x];
+      int32_t l = (sky >> 7) + c->bed + (rip >> 1) - 106;
+      if (gust && iabs(x - gu) < 14) l += ((rip - 188) * (14 - iabs(x - gu))) >> 4;
+      uint32_t w = WATER[((c->fruit * c->vine) >> 11) * 256 + clip(l, 0, 255)];
+      if (c->foam) w = mix(w, 0xc8e4ecu, (uint32_t)(c->foam * clip(rip - 38, 40, 256)) >> 8);
+      o[x] = w;
     }
   }
+  frame = (frame & 1) + 1;
+  memcpy(BUF, WET, 4 * N);
   for (int32_t i = 0; i < NB; i++)
-    if (T[i].st == AFLOAT) under(T[i].x, T[i].y, T[i].size, 150);
+    if (T[i].st == AFLOAT) under(T[i].x, T[i].y, T[i].size);
   const int32_t s5 = (int32_t)(t * 5u), s3 = (int32_t)(t * 3u);
   for (int32_t i = 0; i < NB; i++) {
     const Thing& a = T[i];
     if (a.st != AFLOAT) continue;
     // the swell goes through a raft as light
     const int32_t l = (sn((a.x >> 8) + (a.y >> 7) + s5) + sn((a.x >> 7) - (a.y >> 8) - s3)) >> 12;
-    ball(a.x, a.y, a.size, BERRY + a.skin * 64, a.age + 1, l);
+    ball(a.x, a.y, a.size, a.skin, a.age + 1, l);
   }
   for (int32_t q = 0; q < n; q++) {
     const Boom& b = B[q];
     const Thing* F = T + b.at;
     for (int32_t k = 0; k < b.M; k++)
-      if (F[k].st) under(F[k].x, F[k].y, 3, 130);
+      if (F[k].st) under(F[k].x, F[k].y, 3);
     for (int32_t k = 0; k < b.M; k++)
-      if (F[k].st) ball(F[k].x, F[k].y, 3, FLOAT, 256, 0);
+      if (F[k].st) ball(F[k].x, F[k].y, 3, 6, 256, 0);
     if (b.belt > 0) belt(b);
     if (b.ph == LAY) {
       if (F[1].st) hand(F[0].x, F[0].y, F[0].x - F[1].x, F[0].y - F[1].y, 0x18a8f0u);
@@ -850,9 +925,11 @@ void draw() {
       if (b.m > 16) hand(h.x, h.y, b.gx - h.x, b.gy - h.y, 0x80e020u);
     } else if (b.ph == BEAT) beater(b);
   }
-  buf = BUF;
-  for (int32_t y = 0; y < H; y++)
-    for (int32_t x = 0; x < W; x++, buf++) PFCanvas::setPixel(x, y, (uint8_t)(*buf >> 16), (uint8_t)(*buf >> 8), (uint8_t)*buf);
+  // in the order the panel keeps its LEDs, which is this frame on its side
+  for (int32_t x = 0; x < W; x++) {
+    const uint32_t* p = BUF + (H - 1) * W + x;
+    for (int32_t y = H - 1; y >= 0; y--, p -= W) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
+  }
   PFCanvas::present();
 }
 }  // namespace WetHarvest

@@ -24,10 +24,10 @@ const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const Q = 4096; // places are in 4096ths of a LED
 const NB = 400; // most berries
-const NM = 210; // most floats, on all the booms
-const FLOATS = [124, 84, 66, 50, 42]; // on each, by how many booms there are
+const NM = 160; // most floats, on all the booms
+const FLOATS = [95, 64, 50, 38, 32]; // on each, by how many booms there are
 const NP = NB + NM;
-const LINK = 9421; // from one float to the next, 2.3 LEDs
+const LINK = 12288; // from one float to the next, 3 LEDs
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,14 +52,16 @@ const noise = (u, v, p, r, k) => {
   const a = hash(i, j + o) * (256 - f) + hash(i1, j + o) * f, b = hash(i, j1 + o) * (256 - f) + hash(i1, j1 + o) * f;
   return (a * (256 - g) + b * g) >> 16;
 };
-// the ripples, a tile that comes round in both ways; the vines under the water, and how deep it is over them
-const RIP = new Uint8Array(4096), VINE = new Uint8Array(N), BED = new Uint8Array(N);
-for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) RIP[y * 64 + x] = (noise(x * 32, y * 80, 8, 20, 1) * 2 + noise(x * 64, y * 160, 16, 40, 2)) >> 2;
+// the ripples, a tile that comes round in both ways, twice over in width so that a row of the panel is one run of it;
+// the vines under the water, and how deep it is over them
+const RIP = new Uint8Array(8192), VINE = new Uint8Array(N), BED = new Uint8Array(N);
+for (let y = 0; y < 64; y++)
+  for (let x = 0; x < 64; x++) RIP[y * 128 + x] = RIP[y * 128 + x + 64] = (noise(x * 32, y * 80, 8, 20, 1) * 2 + noise(x * 64, y * 160, 16, 40, 2)) >> 2;
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const p = y * W + x;
     VINE[p] = clip(((noise(x * 72, y * 72, 99, 99, 5) * 2 + noise(x * 176, y * 176, 99, 99, 6)) >> 1) - 124, 0, 150);
-    BED[p] = (noise(x * 24, y * 24, 99, 99, 7) + noise(x * 56, y * 56, 99, 99, 8)) >> 1;
+    BED[p] = (noise(x * 24, y * 24, 99, 99, 7) + noise(x * 56, y * 56, 99, 99, 8)) >> 3;
   }
 
 function mix(a, b, k) {
@@ -73,36 +75,50 @@ const ramp = (stops, out, at, n) => {
     out[at + i] = mix(stops[j], stops[j + 1], p - j * 256);
   }
 };
-const WATER = new Uint32Array(256);
+// the water from its troughs to the sky in it, then with more and more of the vines' red in it, 19 times over
+const WATER = new Uint32Array(19 * 256);
 ramp([0x030c22, 0x05183c, 0x07305c, 0x0e5482, 0x3c90b4, 0x9cd4e4], WATER, 0, 256);
-// six skins, from the underside of a berry to the light on it
-const BERRY = new Uint32Array(6 * 64);
-ramp([0x300006, 0x880416, 0xc40a22, 0xe41c2a, 0xff8c78], BERRY, 0, 64);
-ramp([0x380206, 0xa00c14, 0xe01c1c, 0xf83420, 0xffa884], BERRY, 64, 64);
-ramp([0x1c000c, 0x500220, 0x82042a, 0xa80c34, 0xec6478], BERRY, 128, 64);
-ramp([0x36000c, 0x940828, 0xd01038, 0xec2448, 0xff9498], BERRY, 192, 64);
-ramp([0x480804, 0xb42c14, 0xec4420, 0xff6428, 0xffc890], BERRY, 256, 64);
-ramp([0x581818, 0xc06050, 0xf08c74, 0xffb098, 0xffe8d8], BERRY, 320, 64);
-const FLOAT = new Uint32Array(64);
-ramp([0x5c2c00, 0xf09a00, 0xffd020, 0xfff4a0], FLOAT, 0, 64);
+for (let i = 256; i < 19 * 256; i++) WATER[i] = mix(WATER[i & 255], 0x641428, (i >> 8) * 8 + 4);
+// Six skins, from the underside of a berry to the light on it, and a float. Each runs on 8 steps past both ends, for
+// the swell to lighten and darken it.
+const SKIN = 80, PAL = new Uint32Array(7 * SKIN);
+const skins = [
+  [0x300006, 0x880416, 0xc40a22, 0xe41c2a, 0xff8c78], [0x380206, 0xa00c14, 0xe01c1c, 0xf83420, 0xffa884],
+  [0x1c000c, 0x500220, 0x82042a, 0xa80c34, 0xec6478], [0x36000c, 0x940828, 0xd01038, 0xec2448, 0xff9498],
+  [0x480804, 0xb42c14, 0xec4420, 0xff6428, 0xffc890], [0x581818, 0xc06050, 0xf08c74, 0xffb098, 0xffe8d8],
+  [0x5c2c00, 0xf09a00, 0xffd020, 0xfff4a0],
+];
+for (let c = 0; c < 7; c++) {
+  ramp(skins[c], PAL, c * SKIN + 8, 64);
+  for (let i = 0; i < 8; i++) {
+    PAL[c * SKIN + i] = PAL[c * SKIN + 8];
+    PAL[c * SKIN + 72 + i] = PAL[c * SKIN + 71];
+  }
+}
 
-// a ball as the panel shows it: for each of four sizes and each eighth of a LED it can stand at, 5 by 5 LEDs of
-// how much of each it covers and how lit it is there
-const RAD = [25, 28, 31, 19]; // 16ths of a LED
-const COV = new Uint8Array(4 * 64 * 25), LIT = new Uint8Array(4 * 64 * 25);
-for (let c = 0; c < 4; c++)
+// A ball as the panel shows it, for each of four sizes and each eighth of a LED it can stand at: the LEDs it covers
+// whole, those it covers in part, and past it those in the thick of the shadow it leaves down and to the right, then
+// those at the shadow's edge. A LED is how far on it is from the ball's corner, how lit the ball is there and how many
+// 16ths of it the ball covers.
+const RAD = [25, 28, 31, 22]; // 16ths of a LED
+const STAMP = new Uint32Array(5263), AT = new Uint16Array(4 * 64 * 4 + 1);
+for (let c = 0, n = 0; c < 4; c++)
   for (let p = 0; p < 64; p++)
-    for (let q = 0; q < 25; q++) {
-      const r = RAD[c], ox = ((q % 5) - 2) * 16 + 1 - 2 * (p & 7), oy = (tdiv(q, 5) - 2) * 16 + 1 - 2 * (p >> 3);
-      let n = 0, l = 0;
-      for (let k = 0; k < 16; k++) {
-        const x = ox + (k & 3) * 4, y = oy + (k >> 2) * 4, d = r * r - x * x - y * y;
-        if (d <= 0) continue;
-        n++;
-        l += clip(tdiv((isqrt(d * 256) * 43 >> 4) - x * 31 - y * 35, r) + 10, 0, 63);
+    for (let part = 0; part < 4; part++) {
+      const r = RAD[c];
+      for (let i = 0; i < 36; i++) {
+        const ox = ((i % 6) - 2) * 16 + 1 - 2 * (p & 7), oy = (tdiv(i, 6) - 2) * 16 + 1 - 2 * (p >> 3);
+        let m = 0, l = 0, d = 0;
+        for (let k = 0; k < 16; k++) {
+          const x = ox + (k & 3) * 4, y = oy + (k >> 2) * 4, z = r * r - x * x - y * y;
+          if ((x - 10) * (x - 10) + (y - 14) * (y - 14) < r * r) d++;
+          if (z <= 0) continue;
+          m++;
+          l += clip(tdiv((isqrt(z * 256) * 43 >> 4) - x * 31 - y * 35, r) + 10, 0, 63);
+        }
+        if (part === (m === 16 ? 0 : m > 1 ? 1 : -1) || (part === (d > 9 ? 2 : d > 3 ? 3 : -1) && m < 16)) STAMP[n++] = (tdiv(i, 6) * W + (i % 6)) | ((m ? tdiv(l, m) : 0) << 16) | (m << 24);
       }
-      COV[(c * 64 + p) * 25 + q] = Math.min(n * 16, 255);
-      LIT[(c * 64 + p) * 25 + q] = n ? tdiv(l, n) : 0;
+      AT[(c * 64 + p) * 4 + part + 1] = n;
     }
 
 // By the square of how far apart two things are, 256 where they should be: how much of the way between them to
@@ -112,7 +128,7 @@ for (let i = 0; i < 1024; i++) PUSH[i] = isqrt(tdiv(2147483648, 2 * i + 1)) - 20
 const NEAR = new Int32Array(384);
 for (let i = 0; i < 384; i++) NEAR[i] = i < 256 ? Math.min(PUSH[i], 9000) >> 1 : -((SIN[(i - 256) * 4] * 14) >> 14);
 const LINKS = tdiv(16777216, (LINK * LINK) >> 12);
-const WIDE = [13200, 14700, 16200, 9830]; // how wide each size is to what it touches
+const WIDE = [13200, 14700, 16200, 11400]; // how wide each size is to what it touches
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rnd = (s, m) => {
@@ -128,15 +144,16 @@ const rnd = (s, m) => {
 // slips and the berries spill, and it has to be laid again.
 const BEAT = 0, LAY = 1, HAUL = 2, PUMP = 3, OFF = 4;
 const GONE = 0, AFLOAT = 1, RIDING = 2;
-const GW = 26, GH = 42, G0 = 20 * Q; // cells of 4 LEDs, from 20 LEDs outside the panel
+const GW = 20, GH = 36, G0 = 8 * Q; // cells of 4 LEDs, from 8 LEDs outside the panel
 
 const newState = () => ({
   X: new Int32Array(NP), Y: new Int32Array(NP), VX: new Int32Array(NP), VY: new Int32Array(NP),
   st: new Uint8Array(NP), size: new Uint8Array(NP), own: new Int8Array(NP), skin: new Uint8Array(NP), age: new Uint8Array(NP),
-  head: new Int16Array(GW * GH), next: new Int16Array(NP), inv: new Int32Array(16),
-  fruit: new Uint8Array(N), foam: new Uint8Array(N), buf: new Uint32Array(N),
+  // what is afloat in the order of its cells: where, and which it is; and where in that order each cell begins
+  SX: new Int32Array(NP), SY: new Int32Array(NP), id: new Int16Array(NP), cell: new Int16Array(NP), from: new Int16Array(GW * GH + GW + 3), inv: new Int32Array(16),
+  fruit: new Uint8Array(N), foam: new Uint8Array(N), buf: new Uint32Array(N), water: new Uint32Array(N),
   B: [], n: 0, want: 0, k1: 0, k3: 0, k4: 0, tight: 9999, acc: 0, t: 0, rs: 1, free: 0, init: false,
-  gust: 0, gx: 0, gd: 1, nextGust: 0, drift: 0,
+  gust: 0, gx: 0, gd: 1, nextGust: 0, drift: 0, frame: 0,
 });
 
 // how near things may come, by size; berries ride up on one another when the boom is hauled hard
@@ -146,7 +163,7 @@ function fit(s) {
     for (let b = 0; b < 4; b++) {
       let d = (WIDE[a] + WIDE[b]) >> 1;
       if (a < 3 && b < 3) d = (d * k) >> 8;
-      s.inv[a * 4 + b] = tdiv(16777216, (d * d) >> 12);
+      s.inv[a * 4 + b] = tdiv(1073741824, (d >> 4) * (d >> 4));
     }
   s.tight = s.k1;
 }
@@ -180,7 +197,6 @@ function plan(s, b) {
   const P = b.path, top = 29 * Q;
   b.side = rnd(s, 2) ? 1 : -1;
   b.turn = rnd(s, 2) ? 1 : -1;
-  b.cx = (26 + rnd(s, 13) + ((s.k4 * 7) >> 8)) * Q; // where the wind will have them
   b.cy = (b.mid + rnd(s, 9) - 4) * Q;
   // a circle of that length, squeezed to fit the strip and pulled out sideways by as much
   const r = tdiv((b.M - 2) * LINK * 10, 63), low = ((tall(s) >> 1) - rnd(s, 3)) * Q;
@@ -191,6 +207,9 @@ function plan(s, b) {
   }
   b.rx = rx;
   b.ry = ry;
+  // where the wind will have them, as far as the banks let it
+  const room = Math.max(31 * Q - rx, 4 * Q);
+  b.cx = 32 * Q + clip((rnd(s, 13) - 6) * Q + s.k4 * (room >> 8), -room, room);
   const sx = b.cx + b.side * rx, edge = b.side > 0 ? 67 * Q : -3 * Q;
   b.e = clip(tdiv(iabs(edge - sx), LINK), 1, 30);
   for (let k = 0; k < b.e; k++) {
@@ -238,7 +257,7 @@ function start(s) {
   for (let i = 0; i < s.n; i++) {
     const b = {
       i, at: NB + i * M, M, m: 0, ph: BEAT, tm: 0, mid: tdiv(H * (2 * i + 1), 2 * s.n), path: new Int32Array(312), s: 0, e: 0, turn: 1, side: 1,
-      cx: 0, cy: 0, rx: 0, ry: 0, gx: 0, gy: 0, cnt: 0, pump: 0, belt: 0, out: 1, bx: 0, by: 0, lanes: 1, lane: 0, up: 0, dir: 1, mx: 0, my: 0, want: 0, done: 0, spill: 0,
+      cx: 0, cy: 0, rx: 0, ry: 0, gx: 0, gy: 0, cnt: 0, sum: -9999, pump: 0, belt: 0, out: 1, bx: 0, by: 0, lanes: 1, lane: 0, up: 0, dir: 1, mx: 0, my: 0, want: 0, done: 0, spill: 0,
     };
     s.B.push(b);
     for (let k = 0; k < M; k++) {
@@ -247,9 +266,11 @@ function start(s) {
     }
     const o = (i + 3 - ((s.n >> 1) % 3)) % 3, c = crop(s);
     plan(s, b);
+    b.want = c;
     if (o === 0) {
+      // out from the middle by the golden angle, so none starts on top of another
       for (let k = 0; k < c; k++) {
-        const a = rnd(s, 1024), r = isqrt(rnd(s, 256) * 200);
+        const a = (k * 162013) >> 8, r = isqrt(tdiv(k * 48000, c));
         berry(s, b.cx + (((cs(a) >> 6) * ((b.rx >> 4) * r >> 8)) >> 4), b.cy + (((sn(a) >> 6) * ((b.ry >> 4) * r >> 8)) >> 4), i, 255);
       }
       for (let k = 0; k < M; k++) put(s, b.at + k, b.path[(b.e + k) * 2], b.path[(b.e + k) * 2 + 1]);
@@ -277,23 +298,22 @@ function put(s, p, x, y) {
 
 // which berries are inside the boom
 function census(s, b) {
-  const { X, Y, st, own } = s, a = b.at, m = b.m;
-  let c = 0;
-  for (let i = 0; i < NB; i++) {
+  const { X, Y, st, own } = s, a = b.at, m = b.m, q = (s.t + b.i * 7) % 24;
+  if (q === 0) b.sum = 0;
+  for (let i = q * 17; i < Math.min(q * 17 + 17, NB); i++) {
     if (st[i] !== AFLOAT || (own[i] >= 0 && own[i] !== b.i)) continue;
     const x = X[i] >> 4, y = Y[i] >> 4;
-    let on = false;
-    let xj = X[a + m - 1] >> 4, yj = Y[a + m - 1] >> 4;
-    for (let k = 0; k < m; k++) {
-      const xk = X[a + k] >> 4, yk = Y[a + k] >> 4;
+    let on = false, xj = X[a + m - 1] >> 4, yj = Y[a + m - 1] >> 4;
+    for (let k = a; k < a + m; k++) {
+      const xk = X[k] >> 4, yk = Y[k] >> 4;
       if (yk > y !== yj > y && x < xk + tdiv((xj - xk) * (y - yk), yj - yk)) on = !on;
       xj = xk;
       yj = yk;
     }
     own[i] = on ? b.i : -1;
-    if (on) c++;
+    if (on) b.sum++;
   }
-  b.cnt = c;
+  if (q === 23 && b.sum >= 0) b.cnt = b.sum;
 }
 
 // white water, r LEDs about a place
@@ -338,7 +358,7 @@ function step(s, b) {
   }
   if (b.ph === LAY) {
     const P = b.path, last = (b.e + b.M - 1) << 8;
-    b.s = Math.min(b.s + 34, last); // 256ths of a link
+    b.s = Math.min(b.s + 26, last); // 256ths of a link
     for (let k = 0; k < b.M; k++) {
       const at = b.s - k * 256, p = b.at + k;
       if (at < 0) {
@@ -352,13 +372,17 @@ function step(s, b) {
       b.ph = HAUL;
       b.m = b.M;
       b.tm = 420 + rnd(s, 360);
-      census(s, b);
+      b.cnt = b.want;
+      b.sum = -9999;
     }
     return;
   }
   if (b.ph === OFF) {
     if (b.belt > 0) b.belt -= 4;
-    if (b.tm > 0) return;
+    // until the last of the boom is over the side
+    let out = b.belt <= 0;
+    for (let k = b.at; k < b.at + b.M; k++) if (s.X[k] > -2 * Q && s.X[k] < 66 * Q) out = false;
+    if (b.tm > 0 && !out) return;
     b.belt = b.m = 0;
     for (let k = 0; k < b.M; k++) s.st[b.at + k] = GONE;
     if (b.spill) {
@@ -368,7 +392,7 @@ function step(s, b) {
     } else beat(s, b);
     return;
   }
-  if ((s.t + b.i * 7) % 24 === 0) census(s, b);
+  census(s, b);
   // as many floats round the loop as what it holds needs, and the rest hauled out of it
   const room = 202 - ((s.k1 * (s.k1 > 0 ? 70 : b.ph === PUMP ? 84 : 290)) >> 8); // 16ths of a square LED to a berry
   const want = clip(tdiv(isqrt((((b.cnt + 2) * room) >> 4) * 51472) << 6, LINK), 7, b.M);
@@ -389,7 +413,7 @@ function step(s, b) {
     b.by = b.cy;
     b.tm = 3600;
   } else if (b.belt < 256) b.belt += 4;
-  else if (b.cnt <= 2 || b.tm <= 0) off(s, b, 260);
+  else if (b.cnt <= 2 || b.tm <= 0) off(s, b, 400);
 }
 function off(s, b, tm) {
   b.ph = OFF;
@@ -418,7 +442,7 @@ function tick(s) {
     s.gx += s.gd * 2600;
     if (s.gx < -24 * Q || s.gx > 88 * Q) s.gust = 0;
   }
-  const wind = (s.k4 * 38) >> 8;
+  const wind = (s.k4 * 30) >> 8;
   for (let i = 0; i < NP; i++) {
     if (st[i] !== AFLOAT) continue;
     if (i < NB && age[i] < 255) age[i] = Math.min(255, age[i] + 8);
@@ -442,7 +466,7 @@ function tick(s) {
     }
     const a = b.at, o = b.side;
     if (b.ph === OFF) {
-      for (let k = 0; k < b.M; k++) VX[a + k] += o * (50 + k * 5);
+      for (let k = 0; k < b.M; k++) VX[a + k] += o * (50 + k * 7);
       continue;
     }
     // the raft is held where it was boomed, then brought to the pump
@@ -516,8 +540,10 @@ function tick(s) {
       }
     }
   }
-  contact(s);
-  for (const b of s.B) if (b.ph >= HAUL) links(s, b);
+  if (s.t & 1) {
+    contact(s);
+    for (const b of s.B) if (b.ph >= HAUL) links(s, b);
+  }
   // the foam goes, and the next crop reddens under the water
   for (let k = 0; k < 16; k++) {
     const y = (t * 16 + k) & 127, ph = strip(s, y).ph, up = ph === HAUL || ph === PUMP || ph === OFF ? 3 : 0;
@@ -529,49 +555,70 @@ function tick(s) {
 }
 
 // everything afloat keeps out of everything else's way
-const ASIDE = [0, 1, GW - 1, GW, GW + 1];
 function contact(s) {
-  const { X, Y, VX, VY, st, size, head, next, inv } = s;
-  head.fill(-1);
+  const { X, Y, VX, VY, st, size, SX, SY, id, cell, from, inv } = s;
+  from.fill(0);
   for (let i = 0; i < NP; i++) {
-    if (st[i] !== AFLOAT) continue;
-    const c = clip((X[i] + G0) >> 14, 1, GW - 2) + clip((Y[i] + G0) >> 14, 0, GH - 2) * GW;
-    next[i] = head[c];
-    head[c] = i;
+    const x = X[i] + G0, y = Y[i] + G0;
+    cell[i] = -1;
+    if (st[i] !== AFLOAT || x < 0 || x >= GW << 14 || y < 0 || y >= GH << 14) continue;
+    cell[i] = (x >> 14) + (y >> 14) * GW;
+    from[cell[i]]++;
   }
-  for (let c = 0; c < GW * (GH - 1); c++)
-    for (let i = head[c]; i >= 0; i = next[i])
-      for (let q = 0; q < 5; q++)
-        for (let j = q ? head[c + ASIDE[q]] : next[i]; j >= 0; j = next[j]) {
-          const dx = X[i] - X[j], dy = Y[i] - Y[j];
-          if (iabs(dx) > 16383 || iabs(dy) > 16383) continue;
-          const u = (((dx * dx + dy * dy) >> 12) * inv[size[i] * 4 + size[j]]) >> 16;
-          if (u >= 384) continue;
-          let k = NEAR[u], mi = 1, mj = 1;
-          if (i >= NB || j >= NB) {
-            if (k < 0) continue;
-            // a boom that is being laid does not give
-            const li = i >= NB && s.B[s.own[i]].ph === LAY, lj = j >= NB && s.B[s.own[j]].ph === LAY;
-            if (li || lj) {
-              k *= 2;
-              mi = li ? 0 : 1;
-              mj = lj ? 0 : 1;
-            } else if (i >= NB && j >= NB && iabs(i - j) < 3) continue;
-          }
-          const px = (dx * k) >> 12, py = (dy * k) >> 12;
-          if (mi) {
-            X[i] += px;
-            Y[i] += py;
-            VX[i] += px >> 3;
-            VY[i] += py >> 3;
-          }
-          if (mj) {
-            X[j] -= px;
-            Y[j] -= py;
-            VX[j] -= px >> 3;
-            VY[j] -= py >> 3;
-          }
+  let m = 0;
+  for (let c = 0; c < from.length; c++) from[c] = m += from[c];
+  for (let i = NP - 1; i >= 0; i--) {
+    if (cell[i] < 0) continue;
+    const k = --from[cell[i]];
+    id[k] = i;
+    SX[k] = X[i];
+    SY[k] = Y[i];
+  }
+  for (let c = 0; c < GW * GH; c++)
+    for (let k = from[c]; k < from[c + 1]; k++) {
+      const i = id[k], w = size[i] * 4;
+      // the rest of its cell and the next, then the three below
+      for (let j = k + 1, e = from[c + 2], q = 0; ; j++) {
+        if (j >= e) {
+          if (q) break;
+          q = 1;
+          j = from[c + GW - 1];
+          e = from[c + GW + 2];
+          if (j >= e) break;
         }
+        const dx = (SX[k] - SX[j]) >> 4, dy = (SY[k] - SY[j]) >> 4, d = dx * dx + dy * dy;
+        if (d >= 1048576) continue;
+        const g = id[j], u = (d * inv[w + size[g]]) >>> 22;
+        if (u >= 384) continue;
+        let n = NEAR[u], mi = 1, mj = 1;
+        if (i >= NB || g >= NB) {
+          if (n < 0) continue;
+          // a boom that is being laid does not give
+          const li = i >= NB && s.B[s.own[i]].ph === LAY, lj = g >= NB && s.B[s.own[g]].ph === LAY;
+          if (li || lj) {
+            n *= 2;
+            mi = li ? 0 : 1;
+            mj = lj ? 0 : 1;
+          } else if (i >= NB && g >= NB && iabs(i - g) < 3) continue;
+        }
+        const px = (dx * n) >> 8, py = (dy * n) >> 8;
+        if (mi) {
+          SX[k] += px;
+          SY[k] += py;
+        }
+        if (mj) {
+          SX[j] -= px;
+          SY[j] -= py;
+        }
+      }
+    }
+  for (let k = 0; k < m; k++) {
+    const i = id[k];
+    VX[i] += (SX[k] - X[i]) >> 3;
+    VY[i] += (SY[k] - Y[i]) >> 3;
+    X[i] = SX[k];
+    Y[i] = SY[k];
+  }
 }
 function tie(s, i, j) {
   const { X, Y, VX, VY } = s;
@@ -589,7 +636,7 @@ function tie(s, i, j) {
 }
 function links(s, b) {
   const a = b.at;
-  for (let r = 0; r < 3; r++) {
+  for (let r = 0; r < 2; r++) {
     for (let k = 0; k + 1 < b.M; k++) tie(s, a + k, a + k + 1);
     if (b.ph !== OFF) tie(s, a, a + b.m - 1);
   }
@@ -616,7 +663,7 @@ export function update(dt, input, params) {
     if (!s.init) s.rs = rnd32() >>> 0 || 1;
     s.want = want;
     start(s);
-    for (let i = s.init ? 200 : 0; i < 260; i++) tick(s);
+    for (let i = s.init ? 32 : 0; i < 40; i++) tick(s);
     s.init = true;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -626,28 +673,26 @@ export function update(dt, input, params) {
   }
 }
 
-// a ball at a place, its colours from pal, k in 256ths of it there and l steps lighter
-function ball(s, x, y, c, pal, at, k, l) {
-  const X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, buf = s.buf;
-  let o = (c * 64 + (Y & 7) * 8 + (X & 7)) * 25;
-  for (let j = v; j < v + 5; j++)
-    for (let i = u; i < u + 5; i++, o++) {
-      const a = COV[o];
-      if (!a || i < 0 || i >= W || j < 0 || j >= H) continue;
-      const p = j * W + i;
-      buf[p] = mix(buf[p], pal[at + clip(LIT[o] + l, 0, 63)], (a * k) >> 8);
-    }
+// a ball at a place in the colours of a skin, k in 256ths of it there and l steps lighter
+function ball(s, x, y, c, skin, k, l) {
+  const X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, o = v * W + u, n = (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const { buf } = s, pal = skin * SKIN + 8 + l, whole = u >= 0 && u <= W - 6 && v >= 0 && v <= H - 6;
+  let i = AT[n];
+  if (whole && k >= 256) for (; i < AT[n + 1]; i++) buf[o + (STAMP[i] & 511)] = PAL[pal + ((STAMP[i] >> 16) & 63)];
+  for (; i < AT[n + 2]; i++) {
+    const e = STAMP[i], q = o + (e & 511);
+    if (whole || inside(u, v, e)) buf[q] = mix(buf[q], PAL[pal + ((e >> 16) & 63)], ((e >> 24) * k) >> 4);
+  }
 }
-// and the dark it leaves on the water, down and to the right
-function under(s, x, y, c, k) {
-  const X = (x + 2600) >> 9, Y = (y + 3600) >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, buf = s.buf;
-  let o = (c * 64 + (Y & 7) * 8 + (X & 7)) * 25;
-  for (let j = v; j < v + 5; j++)
-    for (let i = u; i < u + 5; i++, o++) {
-      const a = COV[o];
-      if (!a || i < 0 || i >= W || j < 0 || j >= H) continue;
-      buf[j * W + i] = mix(buf[j * W + i], 0x020814, (a * k) >> 8);
-    }
+const inside = (u, v, e) => u + (e & 63) >= 0 && u + (e & 63) < W && v + ((e & 511) >> 6) >= 0 && v + ((e & 511) >> 6) < H;
+// and the dark it leaves on the water
+function under(s, x, y, c) {
+  const X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, o = v * W + u, n = (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const { buf } = s, whole = u >= 0 && u <= W - 6 && v >= 0 && v <= H - 6;
+  for (let i = AT[n + 2]; i < AT[n + 4]; i++) {
+    const e = STAMP[i], q = o + (e & 511), z = (buf[q] >> 2) & 0x3f3f3f;
+    if (whole || inside(u, v, e)) buf[q] = i < AT[n + 3] ? z + ((z >> 1) & 0x1f1f1f) : buf[q] - z;
+  }
 }
 // one of the crew from above, facing (fx, fy): shoulders, two hands, a hat
 function hand(s, x, y, fx, fy, coat) {
@@ -657,6 +702,7 @@ function hand(s, x, y, fx, fy, coat) {
   for (let j = Math.max(cy - 5, 0); j <= Math.min(cy + 5, H - 1); j++)
     for (let i = Math.max(cx - 5, 0); i <= Math.min(cx + 5, W - 1); i++) {
       const dx = (i * Q + 2048 - x) >> 8, dy = (j * Q + 2048 - y) >> 8; // 16ths of a LED
+      if (dx * dx + dy * dy > 4900) continue;
       const a = (dx * fx + dy * fy) >> 8, c = iabs((dy * fx - dx * fy) >> 8), p = j * W + i;
       const body = clip(900 - ((a * a * 300 + c * c * 96) >> 8), 0, 256), arm = clip(600 - (a - 34) * (a - 34) - (c - 30) * (c - 30), 0, 256);
       const hat = clip(860 - a * a - c * c, 0, 256), k = Math.max(body, arm);
@@ -666,36 +712,35 @@ function hand(s, x, y, fx, fy, coat) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { buf, foam, fruit, X, Y, st, size, skin, age } = s, t = s.t;
-  // the water: sky in it, two sets of ripples crossing, and the vines showing through where they still bear
-  const r1 = s.drift >> 5, r2 = (t * 9) >> 5, gu = s.gust ? s.gx >> 12 : -999;
-  for (let y = 0, p = 0; y < H; y++) {
+  const s = params.st, { buf, water, foam, fruit, X, Y, st, size, skin, age } = s, t = s.t;
+  // the water: sky in it, two sets of ripples crossing, and the vines showing through where they still bear. It moves
+  // slowly, so each frame does every other row of it.
+  const r1 = s.drift >> 5, r2 = (t * 9) >> 5, gu = s.gx >> 12;
+  for (let y = s.frame & 1; y < H; y += s.frame ? 2 : 1) {
     const v = y * 7 + (t >> 1), c0 = noise((t >> 2) & 16383, v & 32767, 64, 128, 11), c1 = noise(((t >> 2) + 420) & 16383, v & 32767, 64, 128, 11);
-    const A = ((y + r2) & 63) * 64, B = ((y - r2) & 63) * 64;
-    for (let x = 0; x < W; x++, p++) {
-      const rip = RIP[A + ((x - r1) & 63)] + RIP[B + ((x + r1 + 29) & 63)] - 188;
-      let l = ((c0 * (64 - x) + c1 * x) >> 7) + (BED[p] >> 2) + (rip >> 1) - 12;
-      const g = iabs(x - gu);
-      if (g < 14) l += (rip * (14 - g)) >> 4;
-      let c = WATER[clip(l, 0, 255)];
-      const f = (fruit[p] * VINE[p]) >> 8;
-      if (f) c = mix(c, 0x641428, f);
-      const w = (foam[p] * clip(rip + 150, 40, 256)) >> 8;
-      if (w > 4) c = mix(c, 0xc8e4ec, w);
-      buf[p] = c;
+    const A = ((y + r2) & 63) * 128 + (-r1 & 63), B = ((y - r2) & 63) * 128 + ((r1 + 29) & 63);
+    for (let x = 0, p = y * W; x < W; x++, p++) {
+      const rip = RIP[A + x] + RIP[B + x];
+      let l = ((c0 * 64 + (c1 - c0) * x) >> 7) + BED[p] + (rip >> 1) - 106;
+      if (s.gust && iabs(x - gu) < 14) l += ((rip - 188) * (14 - iabs(x - gu))) >> 4;
+      let c = WATER[((fruit[p] * VINE[p]) >> 11) * 256 + clip(l, 0, 255)];
+      if (foam[p]) c = mix(c, 0xc8e4ec, (foam[p] * clip(rip - 38, 40, 256)) >> 8);
+      water[p] = c;
     }
   }
-  for (let i = 0; i < NB; i++) if (st[i] === AFLOAT) under(s, X[i], Y[i], size[i], 150);
+  s.frame = (s.frame & 1) + 1;
+  buf.set(water);
+  for (let i = 0; i < NB; i++) if (st[i] === AFLOAT) under(s, X[i], Y[i], size[i]);
   for (let i = 0; i < NB; i++) {
     if (st[i] !== AFLOAT) continue;
     // the swell goes through a raft as light
     const l = (sn((X[i] >> 8) + (Y[i] >> 7) + t * 5) + sn((X[i] >> 7) - (Y[i] >> 8) - t * 3)) >> 12;
-    ball(s, X[i], Y[i], size[i], BERRY, skin[i] * 64, age[i] + 1, l);
+    ball(s, X[i], Y[i], size[i], skin[i], age[i] + 1, l);
   }
   for (const b of s.B) {
     const a = b.at;
-    for (let k = a; k < a + b.M; k++) if (st[k]) under(s, X[k], Y[k], 3, 130);
-    for (let k = a; k < a + b.M; k++) if (st[k]) ball(s, X[k], Y[k], 3, FLOAT, 0, 256, 0);
+    for (let k = a; k < a + b.M; k++) if (st[k]) under(s, X[k], Y[k], 3);
+    for (let k = a; k < a + b.M; k++) if (st[k]) ball(s, X[k], Y[k], 3, 6, 256, 0);
     if (b.belt > 0) belt(s, b);
     if (b.ph === LAY) {
       if (st[a + 1]) hand(s, X[a], Y[a], X[a] - X[a + 1], Y[a] - Y[a + 1], 0x18a8f0);
@@ -720,7 +765,7 @@ function belt(s, b) {
       const e = iabs(j - y) === 3;
       buf[j * W + i] = e ? 0xa8b8c8 : ((i * 16 - o * ((s.t * 1000) >> 8)) & 127) < 32 ? 0x50647c : 0x202c40;
     }
-  for (let i = 0; i < NB; i++) if (st[i] === RIDING && own[i] === b.i) ball(s, X[i], Y[i], s.size[i], BERRY, s.skin[i] * 64, 256, 6);
+  for (let i = 0; i < NB; i++) if (st[i] === RIDING && own[i] === b.i) ball(s, X[i], Y[i], s.size[i], s.skin[i], 256, 6);
 }
 // the beater from above: a reel that thrashes the water behind a small tractor
 function beater(s, b) {
