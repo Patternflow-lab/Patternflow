@@ -25,6 +25,7 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const ND = 5; // most dragons
+const GR = 13; // how far a pearl glows, LEDs
 const NS = 512, NM = NS - 1; // steps of its path a dragon remembers
 const DS = 192; // a step, LEDs Q8
 const KQ = 7823; // the turn a step makes on a circle of radius 1 LED, 65536ths of a turn
@@ -41,10 +42,16 @@ for (let a = 0; a < 1024; a++) {
   const v = tdiv(16384 * 4 * q, 327680 - q);
   SIN[a] = a < 512 ? v : -v;
 }
+// how far across a body's rib goes from row to row, by the way the body goes, Q8
+const TN = new Int32Array(512);
+for (let a = 0; a < 512; a++) {
+  const c = SIN[a + 256], v = c === 0 ? -32767 : tdiv(-SIN[a] * 256, c);
+  TN[a] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+}
 
 // by how many dance: half a body's width, LEDs Q6, and its length in steps
 const WD = [608, 500, 410, 346, 294];
-const LN = [440, 350, 296, 250, 214];
+const LN = [440, 350, 268, 232, 204];
 
 // the cloth: main, trim, fin and ruffle, each in shade, in plain light and in full light
 const NC = 7;
@@ -67,10 +74,12 @@ const XV = [
   [110, 110, 130, 250, 250, 255, 255, 255, 255],
   [110, 0, 0, 255, 26, 18, 255, 140, 96],
 ];
-// 0xRRGGBB by material and by shade, 0 dark to 63 the lamp itself
-const RAMP = new Int32Array(34 * 64);
+// 0xRRGGBB by material and by shade + 8, 5 dark to 63 the lamp itself, the same past either end
+const RW = 96;
+const RAMP = new Int32Array(34 * RW);
 function ramp(m, K, o) {
-  for (let v = 0; v < 64; v++) {
+  for (let i = 0; i < RW; i++) {
+    const v = i < 13 ? 5 : i > 71 ? 63 : i - 8;
     let rgb = 0;
     for (let c = 0; c < 3; c++) {
       const a = K[o + c], b = K[o + 3 + c], d = K[o + 6 + c];
@@ -80,7 +89,7 @@ function ramp(m, K, o) {
       else q = b + tdiv((d - b) * (v - 38), 25);
       rgb = (rgb << 8) | q;
     }
-    RAMP[m * 64 + v] = rgb;
+    RAMP[m * RW + i] = rgb;
   }
 }
 for (let l = 0; l < NC; l++) for (let m = 0; m < 4; m++) ramp(l * 4 + m, LV[l], m * 9);
@@ -136,6 +145,7 @@ const newDragon = () => ({
   P: new Int32Array(32), pn: 0, pi: 0, pl: 0, // the figure being danced: turn a step, steps
   w: 0, len: 0, lv: 0, life: 0, gone: 0, ov: 0, z: 0,
   gx: 32, gy: 64, // where it is bound
+  ih: 0, hs: 0, ts: 0, near: 0, top: false, done: true, // for the frame being drawn
 });
 const newState = () => ({
   init: 0, t: 0, acc: 0, rs: 1, nd: 3, k1: 0, k2: 512, k3: 0, k4: 15,
@@ -143,10 +153,16 @@ const newState = () => ({
   Q: new Int32Array(32), // the figure being tried
   V: new Int32Array(ND * 64), // where the others will be, x and y in LEDs every eighth step
   G: new Int32Array(128), // how much body lies on each 8 x 8 block
-  CB: new Uint16Array(N), // what an LED shows: shade, material << 6, height << 12
-  KB: new Uint16Array(N), // how high it lies in the pile, 0 the ground
+  CB: new Uint16Array(N), // what an LED shows, an index into RAMP
+  HB: new Uint8Array(N), // how far it throws its shadow
+  KB: new Int32Array(N), // how high it lies in the pile: the tick it was laid, 0 the ground
   GB: new Uint16Array(N), // the bare square
-  I: new Int32Array(ND), E: new Int32Array(ND), B: new Int32Array(ND),
+  // how high the poles hold the bodies and how far that wave goes, LEDs Q4; how much ruffle, 0..512, and
+  // the parts of a body that follow from it
+  hb0: 0, hb1: 0, rf: -1, wf: 0, pf: 0, rk: 0,
+  TX: new Int16Array(32 * 64), // what a body wears, by quarters of an LED along it and 64ths across: material * RW and shade, -1 nothing
+  LT: new Int8Array(64 * 64), // how the light falls across it, by the way it lies
+  HT: new Uint8Array(32 * 32), // and what a head wears
 });
 
 const leadOf = (d) => tdiv(((d.w * 5) >> 7) * 256 + 2048, DS); // steps from the head to the pearl
@@ -219,7 +235,7 @@ function ahead(s, d, o) {
   }
 }
 
-// tries two dozen figures from where the pearl is and keeps the one that stays on the square, goes where
+// tries eighteen figures from where the pearl is and keeps the one that stays on the square, goes where
 // the least body lies, meets no other pearl on the way and ends nearest the emptiest quarter; a
 // dragon that is leaving takes the quickest way out
 function plan(s, d) {
@@ -251,7 +267,7 @@ function plan(s, d) {
     }
   for (let j = 0; j < ND; j++) if (s.D[j] !== d && s.D[j].on) ahead(s, s.D[j], j * 64);
   let best = -1000000000, bn = 0;
-  for (let c = 0; c < 24; c++) {
+  for (let c = 0; c < 18; c++) {
     let n;
     if (d.out) {
       const r = (d.w >> 6) + 4 + rnd(s, 12), k = tdiv(KQ, r);
@@ -448,7 +464,7 @@ function square(s) {
       const joint = (x & 15) === 7 || ((y + ((x + 8) >> 4) * 8) & 15) === 3;
       let v = 14 + ((((x + 8) >> 4) * 5 + ((y + ((x + 8) >> 4) * 8 + 12) >> 4) * 3) & 7);
       v += (SIN[(x * 9 + y * 5) & 1023] + SIN[(y * 11 - x * 7 + 300) & 1023]) >> 12;
-      s.GB[p] = ((joint ? 29 : 28) << 6) | (v < 2 ? 2 : v);
+      s.GB[p] = (joint ? 29 : 28) * RW + 8 + (v < 2 ? 2 : v);
     }
 }
 
@@ -480,218 +496,253 @@ export function update(dt, input, params) {
   }
 }
 
-// where a step lies in the pile: what was laid later is higher, and what ducked under is lowest
-const pileOf = (s, d, i) => {
-  const g = s.t - d.T[i];
-  return (d.F[i] ? 2200 : 6400) - (g > 2100 ? 2100 : g);
-};
-
-// how high the poles hold a body at a place behind its head, LEDs Q4: a wave runs down it from the head
-const high = (s, bl) => 14 + (((s.k4 + 256) * 62) >> 9) + ((SIN[(((bl * 11) >> 8) - s.t * 9) & 1023] * (((s.k4 + 256) * 84) >> 9)) >> 14);
+// how high a body is at a place behind its head, LEDs Q4: a wave runs down it from the head
+const high = (s, bl) => s.hb0 + ((SIN[(((bl * 11) >> 8) - s.t * 9) & 1023] * s.hb1) >> 14);
 // and how far that moves it outward, for an eye above the middle of the square
 const outX = (x, h) => x + (((x - 2048) * h) >> 10);
 const outY = (y, h) => y + (((y - 4096) * h) >> 10);
 
-// the slice of a body between one step of its path and the next. hs is where the head is, steps Q8
-function slice(s, d, i, hs) {
-  const j0 = i & NM, j1 = (i + 1) & NM, CB = s.CB, KB = s.KB;
-  const bs = hs - (i << 8), bl = (bs * 3) >> 2; // how far behind the head, steps and LEDs, Q8
-  const tl = (d.len << 8) - bs;
-  if (tl <= 0) return;
-  const hq = high(s, bl), hn = high(s, bl - 192);
-  const px = outX(d.X[j0], hq), py = outY(d.Y[j0], hq), qx = outX(d.X[j1], hn), qy = outY(d.Y[j1], hn);
-  const rf = s.k3 + 256; // 0..512
-  let w = (d.w * (156 + ((rf * 108) >> 9))) >> 8;
-  // the cloth puffs out between its hoops
-  const hp = d.w * 9, hr = bl % hp, ph = tdiv(hr * 1024, hp);
-  w = (w * (256 - (((SIN[(ph + 256) & 1023] + 16384) * ((rf * rf) >> 11)) >> 15))) >> 8;
-  w = (w * (214 + hq)) >> 8; // nearer the eye, larger
-  if (tl < 11520) w = tdiv(w * (tl + 1500), 13020); // the tail
-  if (w < 50) w = 50;
-  const fr = (rf * rf >> 9) * d.w * 11 >> 13; // the ruffle, LEDs Q6
-  const we = w + fr;
-  const a0 = d.A[j0] >> 6, a1 = d.A[j1] >> 6;
-  const Tx = SIN[(a0 + 256) & 1023], Ty = SIN[a0], Nx = -Ty, Ny = Tx;
-  const Ux = -SIN[a1], Uy = SIN[(a1 + 256) & 1023];
-  const key = pileOf(s, d, j0), base = d.lv * 4;
-  const lx = -((Nx * 3 + Ny * 4) >> 2); // toward the light, up and to the left
-  const lt = 29 + (hq >> 3), iw = tdiv(65536, w);
-  let hb = hq >> 4;
-  hb = (hb < 1 ? 1 : hb > 15 ? 15 : hb) << 12;
-  const col = iabs(Nx) >= iabs(Ny);
-  const n0 = col ? Nx : Ny, n1 = col ? Ny : Nx, m0 = col ? Ux : Uy, m1 = col ? Uy : Ux;
-  const p0 = col ? px : py, p1 = col ? py : px, q0 = col ? qx : qy, q1 = col ? qy : qx;
-  const ext = (iabs(n0) * we) >> 14, M0 = col ? W : H, M1 = col ? H : W;
-  let c0 = (p0 - ext + 31) >> 6, c1 = (p0 + ext - 32) >> 6;
-  c0 = c0 < 0 ? 0 : c0;
-  c1 = c1 >= M0 ? M0 - 1 : c1;
-  for (let u = c0; u <= c1; u++) {
-    const cu = u * 64 + 32;
-    let ya = p1 + tdiv((cu - p0) * n1, n0), yb = q1 + tdiv((cu - q0) * m1, m0);
-    if (ya > yb) {
-      const z = ya;
-      ya = yb;
-      yb = z;
-    }
-    let r0 = (ya + 31) >> 6, r1 = (yb + 31) >> 6;
-    r0 = r0 < 0 ? 0 : r0;
-    r1 = r1 > M1 ? M1 : r1;
-    for (let r = r0; r < r1; r++) {
-      const x = col ? u : r, y = col ? r : u;
-      const ex = x * 64 + 32 - px, ey = y * 64 + 32 - py;
-      const v = (ex * Nx + ey * Ny) >> 14, av = v < 0 ? -v : v;
-      const bq = bl - (((ex * Tx + ey * Ty) >> 14) << 2); // LEDs Q8 behind the head
-      if (bq < 0) continue;
-      let lit = (v * (lx >> 6) * iw) >> 19; // across the body, the far side less dark than the near side is bright
-      if (lit < 0) lit >>= 1;
-      let m, sh;
-      if (av > w) {
-        // the ruffle: points that flutter
-        const z = ((bq >> 3) + (SIN[((bq >> 2) + s.t * 14) & 1023] >> 11)) % 160;
-        if ((av - w) * 160 > fr * (60 + (((z < 80 ? z : 160 - z) * 5) >> 2))) continue;
-        m = 3;
-        sh = 26 + tdiv((av - w) * 16, fr) + (lit >> 1);
-      } else {
-        const z = (bq >> 3) % 128; // the fin, a row of teeth leaning back
-        const fw = (d.w * rf * (z < 20 ? z * 5 : 128 - z)) >> 17;
-        if (av < fw) {
-          m = 2;
-          sh = 36 + (lit > 0 ? 10 : -4) + (z >> 4);
-        } else {
-          sh = lt + lit;
-          if (hr < 300 && rf > 100) {
-            m = 1;
-            sh += 8;
-          } else if (av > w - (w >> 3) && rf > 100) m = 1;
-          else {
-            m = 0;
-            const row = bq >> 10, f = (bq >> 8) & 3, q = ((v + 6400 + (row & 1) * 160) % 320) >> 6; // scales
-            if (f === 3 ? q > 0 && q < 4 : f === 2 && (q === 0 || q === 4)) sh -= 13;
-          }
-        }
+// what a body and a head wear at this much ruffle, 0..512
+function dress(s, r) {
+  const { TX, LT, HT } = s;
+  s.rf = r;
+  s.wf = 156 + ((r * 108) >> 9);
+  s.pf = (r * r) >> 11;
+  s.rk = (r * r * 11) >> 14;
+  const u0 = tdiv(8192, 256 + s.rk); // where the ruffle starts
+  for (let a = 0; a < 32; a++)
+    for (let c = 0; c < 64; c++) {
+      const u = c < 32 ? c : 63 - c, z = (a * 8 + 4) & 127;
+      let m = 0, sh = 0;
+      if (u >= u0) {
+        // the ruffle runs out in points
+        const o = tdiv((u - u0) * 64, 32 - u0);
+        m = o > 24 + ((z < 64 ? z : 128 - z) >> 1) + (z & 7) ? -1 : 3;
+        sh = (o >> 2) - 3;
+      } else if (u * s.wf * 512 < u0 * r * (z < 20 ? z * 5 : 128 - z)) {
+        m = 2; // the fin, a row of teeth leaning back
+        sh = 5 + (z >> 4);
+      } else if (r > 100 && u * 8 > u0 * 7) m = 1;
+      else {
+        const f = (a >> 2) & 3, q = (tdiv(u * 16, u0 * 3) + (a >> 4) * 2) & 3; // scales
+        if (f === 3 ? q === 1 || q === 2 : f === 2 && (q === 0 || q === 3)) sh = -13;
       }
-      sh = sh < 5 ? 5 : sh > 63 ? 63 : sh;
+      TX[a * 64 + c] = m < 0 ? -1 : m * RW + 35 + sh;
+    }
+  // the light, from up and to the left, by the way a body lies and by how far across it
+  for (let a = 0; a < 64; a++) {
+    const lx = (SIN[a * 16 + 8] * 3 - SIN[(a * 16 + 264) & 1023] * 4) >> 8;
+    for (let c = 0; c < 64; c++) {
+      const l = ((c < 32 ? c * 2 + 1 : c * 2 - 127) * lx * (256 + s.rk)) >> 17;
+      LT[a * 64 + c] = l < -40 ? -20 : l < 0 ? l >> 1 : l > 32 ? 32 : l; // the far side less dark than the near side is bright
+    }
+  }
+  // the mane is ruffle too: on a bare dragon only a crest of it is left
+  const mane = tdiv(r + 190, 48);
+  for (let y = 0; y < HH; y++)
+    for (let x = 0; x < HW; x++) {
+      const c = HM[y * HW + x];
+      HT[y * 32 + 16 + x] = HT[y * 32 + 15 - x] = c === 4 && x > mane ? 0 : c;
+    }
+}
+
+// a four-sided shape as the lines its rows of LEDs run between: where each crosses the shape's top row
+// and how far it moves by the row, LEDs Q14, on the left and on the right
+function open(y0, y1) {
+  const top = (y0 + 31) >> 6, bot = (y1 + 31) >> 6;
+  return { top: top < 0 ? 0 : top, bot: bot > H ? H : bot, l: [], r: [] };
+}
+// a line through a place, s LEDs Q8 across to a row
+const side = (o, x, y, s, left) => (left ? o.l : o.r).push((x + 31) * 256 + (o.top * 64 + 32 - y) * s, s * 64);
+// the LEDs of row y of it: from the first of these to the one before the second
+function span(o, y) {
+  let a = 0, b = W;
+  for (let i = 0; i < o.l.length; i += 2) a = Math.max(a, (o.l[i] + (y - o.top) * o.l[i + 1]) >> 14);
+  for (let i = 0; i < o.r.length; i += 2) b = Math.min(b, (o.r[i] + (y - o.top) * o.r[i + 1]) >> 14);
+  return [a, b];
+}
+
+// c is a material * RW and a shade + 8; h says how far down and to the right an LED throws its shadow,
+// 1, 3 or 5 LEDs, and key how high it lies in the pile
+function put(s, p, c, h, key) {
+  s.CB[p] = c;
+  s.HB[p] = h;
+  s.KB[p] = key;
+}
+const reach = (hq) => (hq < 40 ? 1 : hq < 72 ? 3 : 5);
+
+// a rib of a body: q is how far along its path it stands, steps Q8, and hs where the head is
+function rib(s, d, q, hs) {
+  const i = q >> 8, f = q & 255, j = i & NM, k = (i + 1) & NM;
+  const bl = ((hs - q) * 3) >> 2, h = high(s, bl), tl = d.len * 256 - hs + q; // LEDs Q8 behind the head, and steps Q8 before the tail
+  // the cloth puffs out between its hoops
+  const hr = bl - (((bl >> 4) * d.ih) >> 16) * d.w * 9;
+  let w = (d.w * s.wf) >> 8;
+  w = (w * (256 - (((SIN[(((hr * d.ih) >> 10) + 256) & 1023] + 16384) * s.pf) >> 15))) >> 8;
+  w = (w * (214 + h)) >> 8; // nearer the eye, larger
+  if (tl < 11520) w = tdiv(w * (tl + 1500), 13020); // the tail
+  w = w < 50 ? 50 : w;
+  // and the ruffle flutters
+  w += (w * (s.rk + ((SIN[((bl >> 2) + s.t * 14) & 1023] * s.rk) >> 16))) >> 8;
+  const a = d.A[j] >> 6, nx = -SIN[a], ny = SIN[(a + 256) & 1023];
+  return {
+    bl, h, w, a, nx, ny, // how far back, how high, half as wide as what, and its normal
+    x: outX(d.X[j] + (((d.X[k] - d.X[j]) * f) >> 8), h),
+    y: outY(d.Y[j] + (((d.Y[k] - d.Y[j]) * f) >> 8), h),
+    ex: (nx * w) >> 14, ey: (ny * w) >> 14, // from the middle to an edge
+  };
+}
+
+// the slice of a body between two ribs, b nearer the head. A rib two slices share is the same line for
+// both, so no LED between them is lost or done twice
+function slice(s, d, a, b, mid, key) {
+  const hq = (a.h + b.h) >> 1, cx = (a.x + b.x) >> 1, cy = (a.y + b.y) >> 1;
+  const ux = (outX(d.X[mid], hq) - cx) >> 1, uy = (outY(d.Y[mid], hq) - cy) >> 1; // half of how far its path bulges between them
+  const ax = a.x - a.ex + ux, ay = a.y - a.ey + uy, bx = a.x + a.ex + ux, by = a.y + a.ey + uy;
+  const dx = b.x - b.ex + ux, dy = b.y - b.ey + uy, ex = b.x + b.ex + ux, ey = b.y + b.ey + uy;
+  const o = open(Math.min(ay, by, dy, ey), Math.max(ay, by, dy, ey));
+  side(o, a.x, a.y, TN[a.a & 511], a.ny >= 0);
+  side(o, b.x, b.y, TN[b.a & 511], b.ny < 0);
+  if (dy !== ay) side(o, ax, ay, tdiv((dx - ax) * 256, dy - ay), dy < ay);
+  if (ey !== by) side(o, bx, by, tdiv((ex - bx) * 256, ey - by), ey > by);
+  const Nx = (a.nx + b.nx) >> 1, Ny = (a.ny + b.ny) >> 1, px = 32 - cx - ux, py = 32 - cy - uy;
+  // how far across the body the first LED of the square is, 65536 to a 32nd, how far behind the head,
+  // LEDs Q20, and how that goes by the LED and by the row
+  const iw = tdiv(30 * 65536, Math.max(a.w, b.w));
+  const V = ((px * Nx + py * Ny) >> 14) * iw, B = ((a.bl + b.bl) >> 1) * 4096 - px * Ny + py * Nx;
+  const VX = (Nx * iw) >> 8, VY = (Ny * iw) >> 8;
+  const lt = (((a.a + ((((b.a - a.a + 512) & 1023) - 512) >> 1)) & 1023) >> 4) * 64;
+  const base = d.lv * 4 * RW + (hq >> 4), h = reach(hq);
+  const ho = (((a.bl >> 4) * d.ih) >> 16) * d.w * 9; // the last hoop before the far rib
+  const hoop = s.rf > 100 && ho + 400 > b.bl;
+  for (let y = o.top; y < o.bot; y++) {
+    const [x0, x1] = span(o, y);
+    for (let x = x0; x < x1; x++) {
       const p = y * W + x;
-      CB[p] = hb | ((base + m) << 6) | sh;
-      KB[p] = key;
+      if (s.KB[p]) continue; // something above it is there already
+      const c = ((V + y * VY + x * VX) >> 16) & 63, bq = (B + y * 64 * Nx - x * 64 * Ny) >> 12;
+      let e = s.TX[(bq & 1984) + c];
+      if (e < 0) continue;
+      if (hoop && bq >= ho && bq < ho + 300 && e < RW) e = RW + 43;
+      put(s, p, base + e + s.LT[lt + c], h, key);
     }
   }
 }
 
 // a head, turned the way it goes and shaken a little
-function head(s, d, hs) {
-  const i = hs >> 8, f = hs & 255, j = i & NM, k = (i + 1) & NM, CB = s.CB, KB = s.KB;
-  const h = high(s, 0), rf = s.k3 + 256;
+function head(s, d, hs, key) {
+  const i = hs >> 8, f = hs & 255, j = i & NM, k = (i + 1) & NM, h = high(s, 0);
   const px = outX(d.X[j] + (((d.X[k] - d.X[j]) * f) >> 8), h), py = outY(d.Y[j] + (((d.Y[k] - d.Y[j]) * f) >> 8), h);
   const a = ((d.A[j] >> 6) + (SIN[(s.t * 17) & 1023] >> 10)) & 1023;
-  const Tx = SIN[(a + 256) & 1023], Ty = SIN[a], key = pileOf(s, d, j) + 40;
   const sc = tdiv(tdiv(104960 * 236, 206 + h), d.w); // squares of the picture to an LED, Q8
-  const rad = tdiv(4400, sc) + 1, base = d.lv * 4;
-  let x0 = (px >> 6) - rad, x1 = (px >> 6) + rad, y0 = (py >> 6) - rad, y1 = (py >> 6) + rad;
-  x0 = x0 < 0 ? 0 : x0;
-  y0 = y0 < 0 ? 0 : y0;
-  x1 = x1 > W - 1 ? W - 1 : x1;
-  y1 = y1 > H - 1 ? H - 1 : y1;
-  const lf = -((Tx * 3 + Ty * 4) >> 8), ls = -((-Ty * 3 + Tx * 4) >> 8);
-  for (let y = y0; y <= y1; y++)
-    for (let x = x0; x <= x1; x++) {
-      const ex = x * 64 + 32 - px, ey = y * 64 + 32 - py;
-      const fw = (ex * Tx + ey * Ty) >> 14, sd = (ey * Tx - ex * Ty) >> 14;
-      const row = 14 - ((fw * sc) >> 14), cl = ((sd < 0 ? -sd : sd) * sc) >> 14;
-      if (row < 0 || row >= HH || cl >= HW) continue;
-      const c = HM[row * HW + cl];
-      // the mane is ruffle too: on a bare dragon only a crest of it is left
-      if (c === 0 || (c === 4 && cl * 48 > rf + 190)) continue;
-      let sh = 36 + ((fw * lf + sd * ls) >> 13);
-      sh = sh < 20 ? 20 : sh > 58 ? 58 : sh;
+  const ca = SIN[(a + 256) & 1023], sa = SIN[a], Tx = (ca * sc) >> 10, Ty = (sa * sc) >> 10; // and along its nose, Q12
+  const u0 = tdiv(-13 * 16384, sc), u1 = tdiv(15 * 16384, sc), v = tdiv(14 * 16384, sc);
+  const ax = px + ((u0 * ca) >> 14), ay = py + ((u0 * sa) >> 14), bx = px + ((u1 * ca) >> 14), by = py + ((u1 * sa) >> 14);
+  const ex = (-v * sa) >> 14, ey = (v * ca) >> 14;
+  const o = open(Math.min(ay, by) - iabs(ey), Math.max(ay, by) + iabs(ey));
+  side(o, ax, ay, TN[a & 511], ca >= 0);
+  side(o, bx, by, TN[a & 511], ca < 0);
+  side(o, ax - ex, ay - ey, TN[(a + 256) & 511], sa < 0);
+  side(o, ax + ex, ay + ey, TN[(a + 256) & 511], sa >= 0);
+  const la = (ca * 3 + sa * 4) >> 8, ls = (ca * 4 - sa * 3) >> 8;
+  const LX = -((la * Tx - ls * Ty) >> 8), LY = -((la * Ty + ls * Tx) >> 8);
+  for (let y = o.top; y < o.bot; y++) {
+    const [x0, x1] = span(o, y), qx = 32 - px, qy = y * 64 + 32 - py;
+    // how far along the picture and across it, squares Q12, and the light
+    const f0 = 14 * 4096 + 4095 - ((qx * Tx + qy * Ty) >> 6), s0 = 16 * 4096 + ((qy * Tx - qx * Ty) >> 6);
+    const l0 = 44 * 4096 + ((qx * LX + qy * LY) >> 6);
+    for (let x = x0; x < x1; x++) {
       const p = y * W + x;
-      CB[p] = (5 << 12) | ((c <= 4 ? base + c - 1 : c - 1) << 6) | sh;
-      KB[p] = key;
+      if (s.KB[p]) continue;
+      const c = s.HT[(((f0 - x * Tx) >> 7) & 992) + (((s0 - x * Ty) >> 12) & 31)];
+      if (c) put(s, p, ((c < 5 ? d.lv * 4 : 0) + c - 1) * RW + ((l0 + x * LX) >> 12), 5, key);
     }
+  }
 }
 
 // the pearl on its pole, in a flicker of red
 function pearl(s, d) {
   const j = (d.n - 1) & NM, px = d.X[j], py = d.Y[j], r = 150 + (d.w >> 3), g = r + 60 + (SIN[(s.t * 40) & 1023] >> 9);
-  let x0 = (px - g) >> 6, x1 = (px + g) >> 6, y0 = (py - g) >> 6, y1 = (py + g) >> 6;
-  x0 = x0 < 0 ? 0 : x0;
-  y0 = y0 < 0 ? 0 : y0;
-  x1 = x1 > W - 1 ? W - 1 : x1;
-  y1 = y1 > H - 1 ? H - 1 : y1;
-  for (let y = y0; y <= y1; y++)
-    for (let x = x0; x <= x1; x++) {
-      const ex = x * 64 + 32 - px, ey = y * 64 + 32 - py, q = ex * ex + ey * ey;
-      if (q > g * g) continue;
-      let sh = q > r * r ? 40 : 56 - tdiv(q * 20, r * r) - ((ex + ey) >> 4);
-      sh = sh < 24 ? 24 : sh > 63 ? 63 : sh;
-      const p = y * W + x;
-      s.CB[p] = (7 << 12) | ((q > r * r ? 33 : 30) << 6) | sh;
-      s.KB[p] = 6500;
+  const rr = r * r, ir = tdiv(20 * 65536, rr >> 4);
+  for (let y = Math.max((py - g) >> 6, 0); y <= (py + g) >> 6 && y < H; y++)
+    for (let x = Math.max((px - g) >> 6, 0); x <= (px + g) >> 6 && x < W; x++) {
+      const ex = x * 64 + 32 - px, ey = y * 64 + 32 - py, q = ex * ex + ey * ey, p = y * W + x;
+      if (q > g * g || s.KB[p]) continue;
+      const sh = q > rr ? 40 : 56 - (((q >> 4) * ir) >> 16) - ((ex + ey) >> 4);
+      put(s, p, (q > rr ? 33 : 30) * RW + 8 + (sh < 24 ? 24 : sh > 63 ? 63 : sh), 5, 1 << 30);
     }
 }
 
 // the glow a pearl throws on the ground
 function glow(s, d) {
-  const j = (d.n - 1) & NM, cx = d.X[j] >> 6, cy = d.Y[j] >> 6, R = 15;
-  for (let y = cy - R < 0 ? 0 : cy - R; y <= cy + R && y < H; y++)
-    for (let x = cx - R < 0 ? 0 : cx - R; x <= cx + R && x < W; x++) {
-      const q = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-      if (q >= R * R) continue;
-      const p = y * W + x, c = s.CB[p];
-      let sh = (c & 63) + (((R * R - q) * 38) >> 8);
-      s.CB[p] = (c & 4032) | (sh > 63 ? 63 : sh);
+  const j = (d.n - 1) & NM, cx = d.X[j] >> 6, cy = d.Y[j] >> 6;
+  for (let y = Math.max(cy - GR, 0); y <= cy + GR && y < H; y++)
+    for (let x = Math.max(cx - GR, 0); x <= cx + GR && x < W; x++) {
+      const q = GR * GR - (x - cx) * (x - cx) - (y - cy) * (y - cy);
+      if (q > 0) s.CB[y * W + x] += (q * 48) >> 8;
     }
 }
+
+// the far rib of a slice whose near rib is at step e: eight steps on, or the first four where that brings
+// it to a multiple of eight, so that a rib stays where it was put
+const far = (e) => (e & 4 ? e - 4 : e - 8);
 
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const { CB, KB, D, I, E, B } = s;
+  const { CB, HB, KB, D } = s;
+  if (s.rf !== s.k3 + 256) dress(s, s.k3 + 256);
+  s.hb0 = 14 + (((s.k4 + 256) * 62) >> 9);
+  s.hb1 = ((s.k4 + 256) * 84) >> 9;
   CB.set(s.GB);
   KB.fill(0);
-  for (let j = 0; j < ND; j++) if (D[j].on && D[j].n > 1) glow(s, D[j]);
-  // all the bodies together from the step laid first to the step laid last, once for what ducked
-  // under and once for the rest
-  for (let u = 1; u >= 0; u--) {
-    for (let j = 0; j < ND; j++) {
-      const d = D[j], hs = ((d.n - 1 - leadOf(d)) << 8) + d.acc;
-      B[j] = hs;
-      E[j] = d.on ? hs >> 8 : -1;
-      const i = E[j] - d.len;
-      I[j] = i < 0 ? 0 : i;
+  for (const d of D) {
+    if (!d.on) continue;
+    d.ih = tdiv(1048576, d.w * 9);
+    d.hs = (d.n - 1 - leadOf(d)) * 256 + d.acc; // where the head is and where the tail ends, steps Q8
+    d.ts = d.hs > d.len * 256 ? d.hs - d.len * 256 : 0;
+    if (d.n > 1) glow(s, d);
+  }
+  // from the top of the pile down, so that nothing is painted that will be covered: the pearls, then all
+  // the bodies together from the steps laid last to the steps laid first, then so again what ducked under
+  for (const d of D) if (d.on && d.n > 0) pearl(s, d);
+  for (let under = 0; under < 2; under++) {
+    for (const d of D) {
+      d.near = d.on && d.hs > 0 ? (d.hs >> 8) & ~3 : 0;
+      d.top = d.near > 0;
+      d.done = !d.top;
     }
     for (;;) {
-      let b = -1, bt = 0;
-      for (let j = 0; j < ND; j++)
-        if (I[j] <= E[j]) {
-          const t = D[j].T[I[j] & NM];
-          if (b < 0 || t < bt) {
-            bt = t;
-            b = j;
-          }
-        }
-      if (b < 0) break;
-      const d = D[b], i = I[b]++;
-      if (d.F[i & NM] !== u) continue;
-      slice(s, d, i, B[b]);
-      if (i === E[b]) head(s, d, B[b]);
-    }
-  }
-  for (let j = 0; j < ND; j++) if (D[j].on && D[j].n > 0) pearl(s, D[j]);
-  // colours, darker where something higher stands between an LED and the light
-  for (let y = 0, p = 0; y < H; y++)
-    for (let x = 0; x < W; x++, p++) {
-      const c = CB[p], k = KB[p] + 60;
-      let sh = c & 63;
-      for (let q = 1; q < 9; q += 2) {
-        if (x < q || y < q) break;
-        const o = p - q * 65;
-        if (KB[o] > k && CB[o] >> 12 >= q) {
-          sh = (sh * (q < 4 ? 32 : 40)) >> 6;
-          break;
+      let d = null, when = -1;
+      for (const e of D) {
+        const t = e.done ? -1 : e.T[far(e.near) & NM];
+        if (t >= when && !e.done) {
+          when = t;
+          d = e;
         }
       }
-      const v = RAMP[(c & 4032) | sh];
+      if (!d) break;
+      const e = d.near, i = far(e), key = when + (under ? 0 : 1 << 28);
+      if (d.F[i & NM] === under) {
+        if (d.top) head(s, d, d.hs, key);
+        slice(s, d, rib(s, d, Math.max(i * 256, d.ts), d.hs), rib(s, d, e * 256, d.hs), ((i + e) >> 1) & NM, key);
+      }
+      d.top = false;
+      d.near = i;
+      d.done = i * 256 <= d.ts;
+    }
+  }
+  // colours, darker where something laid a second later or more stands between an LED and the light, which
+  // comes from up and to the left
+  for (let y = 0, p = 0; y < H; y++)
+    for (let x = 0; x < W; x++, p++) {
+      let c = CB[p];
+      for (let q = 1; q < 6 && q <= x && q <= y; q += 2)
+        if (KB[p - q * 65] > KB[p] + 60 && HB[p - q * 65] >= q) {
+          c -= (((c % RW) - 8) * 30) >> 6;
+          break;
+        }
+      const v = RAMP[c];
       display.setPixel(x, y, v >> 16, (v >> 8) & 255, v & 255);
     }
 }
