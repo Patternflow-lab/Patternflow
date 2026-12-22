@@ -16,10 +16,10 @@
 // changes, edges lit and all, so a frame starts as one copy of 24 KB. On top
 // come the pieces in the air, each a walk over the LEDs it covers with one
 // division a row, and the page while one turns. A cut's shape takes sixteen
-// samples an LED with a square root in each, so it is worked out once, 90
-// LEDs of its half at most in a tick, and kept as a byte an LED. The first
-// update() runs 1300 to 3900 ticks to lay the panel. No libm call runs after
-// setup().
+// samples an LED with a square root in each, so it is worked out once, a few
+// rows a tick however many cuts are waiting, and kept as a byte an LED. The
+// first update() runs 1300 to 3900 ticks to lay the panel. No libm call runs
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -44,7 +44,7 @@ constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t PRE = 1300;    // ticks run before the panel opens
 constexpr int32_t NC = 16;       // cuts at once
-constexpr int32_t BUD = 90;      // how much of the cuts' shapes is worked out in a tick, LEDs of half a row
+constexpr int32_t BUD = 90;      // how much of the cuts' shapes is worked out in a tick, half rows of LEDs
 constexpr int32_t NM = 19;       // sheets and the groups they were split from
 constexpr int32_t MR = 5;        // how deep cuts nest
 constexpr int32_t NQ = 40;       // edges between sheets
@@ -632,7 +632,7 @@ static void trace(const Cut& c) {
 template <bool SHADE>
 static void flap(const Cut& c, int32_t n, int32_t to) {
   const int32_t a = c.A[n], co = cs(a), s = sn(a), D = c.D, w = c.w, hi = 32 * to, lo = 32 * n - 32;
-  const int32_t st = c.ax ? W : 1, sd = c.ax ? 1 : W, top = c.ax ? W : H, sid = c.ax ? H : W;
+  const int32_t st = c.ax ? W : 1, top = c.ax ? W : H, sid = c.ax ? H : W;
   if (!SHADE) {
     const int32_t br = light(co, s, c.sg);
     for (int32_t i = 0; i < NM; i++)
@@ -689,7 +689,6 @@ static void flap(const Cut& c, int32_t n, int32_t to) {
       }
     }
   }
-  (void)sd;
 }
 // the page on its way over the side of the panel, and its shadow on what it uncovers
 static void page() {

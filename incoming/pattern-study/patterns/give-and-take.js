@@ -11,16 +11,32 @@
 // @matrix 64x128
 // @knobs Blade=-1..1, Sheets=0..4, Nest=-1..1, Ajar=0..1
 //
-// Knob 1: Blade. How the shapes are cut.
-// Knob 2: Sheets. How many sheets the panel is laid with.
-// Knob 3: Nest. How many times a landed piece is cut again.
-// Knob 4: Ajar. How far the pieces stay lifted off the paper.
+// Knob 1: Blade. How the scissors go round a shape. At -1 straight snips from point to point, so
+// eyes turn to diamonds and flowers to stars; in the middle smooth lobes; at 1 the cut leans and
+// curls, and the petals bend over like seaweed.
+// Knob 2: Sheets. How many sheets the panel is laid with: two at 0, three at 1, four at 2, six at 3,
+// nine at 4. A new count turns the whole panel over like a page, with the new sheets under it.
+// Knob 3: Nest. How many times a landed piece is cut again. At -1 a shape is turned over once and
+// left; in the middle a smaller shape in it goes back home, and about every other time a third comes
+// over again; at 1 the rings go on as long as the piece has room, four or five deep.
+// Knob 4: Ajar. How far the pieces stay up off the paper. At 0 they lie flat and the colours meet
+// edge to edge; from there they lift, sway and throw longer shadows, until at 1 they stand almost
+// upright and the panel is a pop-up book.
+//
+// The panel is split into sheets, each two that touch far apart in lightness. A cut is half a shape
+// with its flat side on the edge between two sheets, and it is kept as a depth an LED: how many
+// nested outlines the LED is inside of. Ring n of a piece lies at home when it has been turned an
+// even number of times and across the edge when it has been turned an odd number, so what shows on
+// both sides follows from the depth alone, and the two halves are always each other's mirror image
+// with the colours changed over. An edge runs on where three sheets meet, and a piece cut across the
+// corner carries both colours. A sheet that has lain long enough turns away over the side of the
+// panel, the shapes on it and all, and the next one is already being cut underneath.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const PRE = 1300; // ticks run before the panel opens
 const NC = 16; // cuts at once
-const BUD = 90; // how much of the cuts' shapes is worked out in a tick, LEDs of half a row
+const BUD = 90; // how much of the cuts' shapes is worked out in a tick, half rows of LEDs
 const NM = 19; // sheets and the groups they were split from
 const MR = 5; // how deep cuts nest
 const NQ = 40; // edges between sheets
@@ -120,7 +136,7 @@ function newState() {
     PH: new Int32Array(13), // what shows at each ring of a cut and how high it is, home side then away
     LC: new Int32Array(NM * 3), // the sheets' papers in the light a piece stands in
     OL: new Uint8Array(N * 3), // the picture on the page being turned away
-    cn: -1, ch: 0, ct: 0, cT: 1, cx: 0, cy: 0, cw: 0, cg: 0, // whether a page turns, the side it hangs on, how far along, and where it lay
+    cn: -1, ch: 0, ct: 0, cT: 1, cx: 0, cy: 0, cw: 0, cg: 0, // the page that turns: 0 while it does, then its side, its clock and its box
     pn: -1, // the node about to turn, waiting for the cuts across its border to shut
     nt: 200, wait: 1, bud: 0, sc: 0, ss: 1, st: 0,
     init: 0, acc: 0, tk: 0, rs: 1, ns: 0, k1: 0, k2: 512, k3: 0, k4: 15, g1: 0,
@@ -707,7 +723,7 @@ function trace(s, c) {
 // the rings of a piece from n to `to`, which stand at one angle, or their shadow
 function flap(s, c, n, to, shade) {
   const FB = s.FB, FL = s.FL, a = c.A[n], C = cs(a), S = sn(a), D = c.D, w = c.w, hi = 32 * to, lo = 32 * n - 32;
-  const st = c.ax ? W : 1, sd = c.ax ? 1 : W, top = c.ax ? W : H, sid = c.ax ? H : W, SH = s.SH, LC = s.LC;
+  const st = c.ax ? W : 1, top = c.ax ? W : H, sid = c.ax ? H : W, SH = s.SH, LC = s.LC;
   if (!shade) {
     const br = light(C, S, c.sg);
     for (let i = 0; i < NM; i++) if (s.nu[i] !== -2 && s.nl[i] < 0) for (let k = 0; k < 3; k++) LC[i * 3 + k] = imin(255, (PAL[s.nc[i] * 3 + k] * br) >> 8);
