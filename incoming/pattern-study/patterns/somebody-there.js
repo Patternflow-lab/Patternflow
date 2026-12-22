@@ -21,7 +21,7 @@ const TICK = 16667; // 60 ticks a second
 const STEP = 1966; // how much of a beat goes by in one, in 65536ths: 108 beats a minute
 const NL = 13; // lamps to a dancer: the head, then right and left of shoulders, elbows, hands, hips, knees and feet
 const MOST = 6; // dancers
-const PAST = 96; // ticks of where each lamp has been
+const LONG = 96; // ticks a wake lasts at the most
 const CH = 22; // numbers to a pose
 // The figures, a few poses each. A pose is how far the hips are turned, rolled and pitched, how the chest bends, leans
 // and twists on them, the nod, how far off the floor, and then for each arm how high, which way round, how bent at the
@@ -192,23 +192,47 @@ const KIND = [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6];
 const BONES = [1, 2, 0, 7, 8, 0, 1, 7, 1, 2, 8, 1, 7, 9, 1, 8, 10, 1, 9, 11, 0, 10, 12, 0, 1, 3, 2, 2, 4, 2, 3, 5, 3, 4, 6, 3];
 // where they stand: across, the floor, how tall, up or hanging from it, whose steps, mirrored, which suit
 const STAGE = [
-  [[32, 117, 84, 1, 0, 0, 0]],
-  [[32, 64, 50, 1, 0, 0, 0], [32, 64, 50, -1, 1, 0, 1]],
-  [[32, 59, 52, 1, 1, 0, 1], [18, 119, 52, 1, 0, 0, 0], [46, 119, 52, 1, 0, 1, 0]],
-  [[17, 64, 48, 1, 0, 0, 0], [47, 64, 48, 1, 0, 1, 1], [17, 64, 48, -1, 1, 0, 1], [47, 64, 48, -1, 1, 1, 0]],
-  [[32, 82, 40, 1, 1, 0, 1], [15, 42, 38, 1, 0, 0, 0], [49, 42, 38, 1, 0, 1, 0], [15, 122, 38, 1, 0, 0, 0], [49, 122, 38, 1, 0, 1, 0]],
-  [[16, 42, 38, 1, 0, 0, 0], [48, 42, 38, 1, 0, 1, 0], [16, 82, 38, 1, 1, 0, 1], [48, 82, 38, 1, 1, 1, 1], [16, 122, 38, 1, 0, 0, 0], [48, 122, 38, 1, 0, 1, 0]],
+  [
+    [[32, 117, 84, 1, 0, 0, 0]],
+    [[32, 11, 84, -1, 0, 0, 0]],
+  ],
+  [
+    [[32, 64, 50, 1, 0, 0, 0], [32, 64, 50, -1, 1, 0, 1]],
+    [[32, 60, 50, 1, 0, 0, 0], [32, 122, 50, 1, 1, 0, 1]],
+    [[27, 119, 72, 1, 0, 0, 0], [47, 40, 34, 1, 1, 1, 1]],
+    [[32, 8, 50, -1, 0, 0, 0], [32, 120, 50, 1, 1, 0, 1]],
+    [[37, 9, 72, -1, 0, 0, 0], [17, 118, 38, 1, 1, 1, 1]],
+  ],
+  [
+    [[32, 59, 52, 1, 1, 0, 1], [18, 119, 52, 1, 0, 0, 0], [46, 119, 52, 1, 0, 1, 0]],
+    [[17, 58, 46, 1, 0, 0, 0], [47, 58, 46, 1, 0, 1, 0], [32, 121, 52, 1, 1, 0, 1]],
+    [[32, 42, 36, 1, 0, 0, 0], [32, 82, 36, 1, 1, 0, 1], [32, 122, 36, 1, 0, 1, 0]],
+    [[32, 64, 48, 1, 1, 0, 1], [17, 64, 48, -1, 0, 0, 0], [47, 64, 48, -1, 0, 1, 0]],
+  ],
+  [
+    [[17, 64, 48, 1, 0, 0, 0], [47, 64, 48, 1, 0, 1, 1], [17, 64, 48, -1, 1, 0, 1], [47, 64, 48, -1, 1, 1, 0]],
+    [[17, 58, 46, 1, 0, 0, 0], [47, 58, 46, 1, 0, 1, 0], [17, 121, 46, 1, 1, 0, 1], [47, 121, 46, 1, 1, 1, 1]],
+    [[32, 44, 38, 1, 1, 0, 1], [15, 84, 38, 1, 0, 0, 0], [49, 84, 38, 1, 0, 1, 0], [32, 123, 38, 1, 1, 0, 1]],
+  ],
+  [
+    [[32, 82, 40, 1, 1, 0, 1], [15, 42, 38, 1, 0, 0, 0], [49, 42, 38, 1, 0, 1, 0], [15, 122, 38, 1, 0, 0, 0], [49, 122, 38, 1, 0, 1, 0]],
+    [[32, 122, 64, 1, 1, 0, 1], [12, 46, 30, 1, 0, 0, 0], [52, 46, 30, 1, 0, 1, 0], [11, 82, 28, 1, 0, 0, 0], [53, 82, 28, 1, 0, 1, 0]],
+  ],
+  [
+    [[16, 42, 38, 1, 0, 0, 0], [48, 42, 38, 1, 0, 1, 0], [16, 82, 38, 1, 1, 0, 1], [48, 82, 38, 1, 1, 1, 1], [16, 122, 38, 1, 0, 0, 0], [48, 122, 38, 1, 0, 1, 0]],
+    [[13, 64, 44, 1, 0, 0, 0], [32, 64, 44, 1, 1, 0, 1], [51, 64, 44, 1, 0, 1, 0], [13, 64, 44, -1, 0, 0, 0], [32, 64, 44, -1, 1, 0, 1], [51, 64, 44, -1, 0, 1, 0]],
+  ],
 ];
 
 function newVoice() {
-  return { a: 0, b: 0, pa: 0, pb: 0, ma: 0, mb: 0, k: 256, ex: [0, 0, 0], tr: [0, 0, 0], ox: 0, foot: -1, fx: 0, base: 0, lift: 0, top: 0, J: new Int32Array(NL * 3) };
+  return { a: 0, b: 0, pa: 0, pb: 0, ma: 0, mb: 0, k: 256, ex: [0, 0, 0], tr: [0, 0, 0], ox: 0, foot: -1, fx: 0, base: 0, lift: 0, top: 0, face: 0, aim: 0, J: new Int32Array(NL * 3) };
 }
 function newState() {
   return {
-    rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, n: 0, init: false, hd: 0,
+    rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, n: 0, lay: 0, stay: 2, move: false, init: false,
     V: [newVoice(), newVoice()], left: 0, catchAt: -1, hold: 0, last: [-1, -1, -1], view: 0,
-    D: [], past: new Int16Array(MOST * PAST * NL * 2),
-    str: 0, loose: 0, out: 0, act: 0, seed: 0, suit: [0, 1], old: [0, 1], dye: 256, ramp: new Uint32Array(15 * 64),
+    D: [], air: new Uint32Array(N),
+    str: 0, loose: 0, act: 0, seed: 0, suit: [0, 1], old: [0, 1], dye: 256, ramp: new Uint32Array(15 * 64),
     ring: [], hit: [-1, -1], hot: [0, 0], buf: new Uint32Array(N),
   };
 }
@@ -245,8 +269,8 @@ function round(which, ph, mir) {
   const w = clip(tdiv((pr - m[6] * 16) * 64, m[7] - m[6]), 0, 1024), e = (((w * w) >> 10) * (3072 - 2 * w)) >> 10;
   return m[5] * (mir && m[4] === 1 ? -e : e);
 }
-const near = (a) => ((a + 512) & 1023) - 512;
 
+const LEFT = new Int32Array(LONG);
 const P = new Int32Array(CH), Q = new Int32Array(CH), R = new Int32Array(3), L = new Int32Array(6);
 function turned(x, y, z, a, b, c) {
   let k = cs(a), s = sn(a), t = (y * k - z * s) >> 14;
@@ -286,6 +310,7 @@ function step(s, v, go) {
   if (go) {
     v.pa += STEP;
     v.pb += STEP;
+    v.face += clip(v.aim - v.face, -2, 2);
     if (v.k < 256) v.k = Math.min(v.k + 9, 256);
     for (let i = 0; i < 3; i++) v.ex[i] -= tdiv(v.ex[i], 9) + (v.ex[i] > 0 ? 1 : v.ex[i] < 0 ? -1 : 0);
   }
@@ -300,7 +325,7 @@ function step(s, v, go) {
   v.tr[0] = m[4] === 1 ? go2 : 0;
   v.tr[1] = m[4] === 2 ? go2 : 0;
   v.tr[2] = m[4] === 3 ? go2 : 0;
-  const yaw = (P[0] >> 2) + v.tr[0] + v.ex[0] + s.view, roll = (P[1] >> 2) + v.tr[1] + v.ex[1], pitch = (P[2] >> 2) + v.tr[2] + v.ex[2];
+  const yaw = (P[0] >> 2) + v.tr[0] + v.ex[0] + v.face + s.view, roll = (P[1] >> 2) + v.tr[1] + v.ex[1], pitch = (P[2] >> 2) + v.tr[2] + v.ex[2];
   const bend = P[3] >> 2, side = P[4] >> 2, twist = P[5] >> 2, nod = P[6] >> 2, J = v.J;
   const put = (j) => {
     J[j * 3] = R[0];
@@ -366,8 +391,8 @@ function choose(s, first) {
   s.last = [s.last[1], s.last[2], c];
   return c;
 }
-function start(v, c, mir) {
-  for (let i = 0; i < 3; i++) v.ex[i] = near(v.ex[i] + v.tr[i]);
+function start(s, v, c, mir) {
+  for (let i = 0; i < 3; i++) v.ex[i] = ((v.ex[i] + v.tr[i] + 512) & 1023) - 512;
   v.a = v.b;
   v.pa = v.pb;
   v.ma = v.mb;
@@ -375,22 +400,56 @@ function start(v, c, mir) {
   v.pb = 0;
   v.mb = mir;
   v.k = 0;
+  v.aim = rnd(s, 129) - 64;
+}
+function suits(s) {
+  const a = rnd(s, 36);
+  s.old = s.suit;
+  s.suit = [a, (a + 1 + rnd(s, 35)) % 36];
+  s.dye = 0;
 }
 function phrase(s, first) {
   const c = choose(s, first), mir = rnd(s, 2), [v, w] = s.V, beats = MOVES[c][2];
   s.left = (beats === 8 || rnd(s, 3) ? 8 : 4) * 65536;
-  start(v, c, mir);
+  // every other phrase or so they take up new places
+  if (!first && --s.stay <= 0) {
+    s.stay = 1 + rnd(s, 2);
+    const m = STAGE[s.n - 1].length;
+    s.lay = (s.lay + 1 + rnd(s, m - 1)) % m;
+    s.move = true;
+    suits(s);
+  }
+  start(s, v, c, mir);
   // the other side mostly does the same, and now and then has ideas of its own
-  if (!first && rnd(s, 10) < 3) start(w, choose(s, false), rnd(s, 2));
-  else start(w, c, mir);
+  if (!first && rnd(s, 10) < 3) start(s, w, choose(s, false), rnd(s, 2));
+  else start(s, w, c, mir);
   s.catchAt = !first && rnd(s, 5) < 2 ? s.left - tdiv(MOVES[c][8] * beats * 65536, MOVES[c][0] << MOVES[c][1]) : -1;
+}
+
+// What the lamps leave in the air, a word to a LED: the tick it was lit, how brightly, and in which colour. A new
+// stroke goes over an old one only where it is brighter than what is left of it.
+function stroke(s, x, y, r, c, a) {
+  const x0 = Math.max((x - r + 32) >> 6, 0), x1 = Math.min((x + r - 32) >> 6, W - 1), y0 = Math.max((y - r + 32) >> 6, 0), y1 = Math.min((y + r - 32) >> 6, H - 1);
+  const rr = r * r, inv = tdiv(4194304, rr), { air } = s, now = s.t & 65535;
+  for (let j = y0; j <= y1; j++) {
+    const dy = j * 64 + 32 - y, d0 = dy * dy;
+    for (let i = x0, dx = x0 * 64 + 32 - x; i <= x1; i++, dx += 64) {
+      const d = d0 + dx * dx;
+      if (d >= rr) continue;
+      const v = air[j * W + i], l = (FADE[(d * inv) >> 16] * a) >> 8, age = (now - (v >>> 16)) & 65535;
+      if (l * LONG >= ((v >> 8) & 255) * (LONG - age)) air[j * W + i] = ((now << 16) | (l << 8) | c) >>> 0;
+    }
+  }
+}
+function along(s, x, y, X, Y, r, c, q, a) {
+  const dx = X - x, dy = Y - y, n = (Math.max(iabs(dx), iabs(dy)) >> 6) + 1;
+  for (let o = 1; o <= n; o++) stroke(s, x + tdiv(dx * o, n), y + tdiv(dy * o, n), r, o * 2 < n ? c : q, a);
 }
 
 // the lamps where they are now, in 64ths of a LED
 function place(s, fresh) {
-  s.hd = (s.hd + PAST - 1) % PAST;
   for (let i = 0; i < s.n; i++) {
-    const d = s.D[i], v = s.V[d.v], at = (i * PAST + s.hd) * NL * 2;
+    const d = s.D[i], v = s.V[d.v], thin = 90 + tdiv(d.S, 60);
     for (let j = 0; j < NL; j++) {
       const g = d.mir && j ? ((j - 1) ^ 1) + 1 : j, X = (v.J[g * 3] + v.ox) * (d.mir ? -1 : 1), z = v.J[g * 3 + 2];
       let x = d.X + ((X * d.S) >> 12), y = d.Y - d.up * (((v.J[g * 3 + 1] - v.base + ((v.lift * d.hop) >> 8) - (z >> 3)) * d.S) >> 12);
@@ -410,29 +469,42 @@ function place(s, fresh) {
       d.off[j * 2 + 1] -= tdiv(d.off[j * 2 + 1], 10);
       const run = clip(tdiv((iabs(x - d.at[j * 2]) + iabs(y - d.at[j * 2 + 1])) * 6000, d.S) - 24, 0, 220);
       d.go[j] += (run - d.go[j]) >> (run > d.go[j] ? 2 : 4);
+      if (run) along(s, d.at[j * 2], d.at[j * 2 + 1], x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], MUCH[KIND[j]]);
       d.at[j * 2] = x;
       d.at[j * 2 + 1] = y;
       d.z[j] = z;
-      s.past[at + j * 2] = clip(x, -8000, 16000);
-      s.past[at + j * 2 + 1] = clip(y, -8000, 16000);
     }
+    // what moves can leave more than a line: whole arms and legs, one print every twelve ticks, that stay put and fade
+    if (s.k4 > 24 && (s.t + i * 2) % 12 === 0)
+      for (let b = 0; b < BONES.length; b += 3) {
+        const p = BONES[b], q = BONES[b + 1], x = d.at[p * 2], y = d.at[p * 2 + 1], X = d.at[q * 2], Y = d.at[q * 2 + 1];
+        const a = ((d.go[p] + d.go[q]) * s.k4 * apart(x, y, X, Y, d.S)) >> 16;
+        if (a > 8) along(s, x, y, X, Y, thin, d.c * 7 + KIND[p], d.c * 7 + KIND[q], Math.min(a, 255));
+      }
   }
 }
+const MUCH = [90, 110, 190, 255, 90, 190, 255]; // how much of a wake each leaves
 const REST = [242, 212, 212, 170, 170, 130, 130, 136, 136, 74, 74, 12, 12]; // how high each hangs on somebody standing, 256 to the top
 function stage(s) {
   const was = s.n, old = s.D;
   s.n = s.want;
-  s.D = STAGE[s.n - 1].map((g, i) => {
+  // the same places never quite twice: nearer or farther, a little to one side
+  const zoom = 214 + rnd(s, 66), dx = (rnd(s, 11) - 5) * 64, dy = (rnd(s, 11) - 5) * 64;
+  s.D = STAGE[s.n - 1][s.lay].map((g, i) => {
     const src = was ? old[i % was] : null;
-    if (was && i >= was) s.past.copyWithin(i * PAST * NL * 2, (i % was) * PAST * NL * 2, ((i % was) + 1) * PAST * NL * 2);
-    return { X: g[0] * 64, Y: g[1] * 64, S: g[2] * 64, up: g[3], v: g[4], mir: g[5], c: g[6], hop: s.n === 1 ? 230 : s.n === 2 || s.n === 4 ? 150 : 190, off: new Int32Array(NL * 2), at: src ? src.at.slice() : new Int32Array(NL * 2), z: new Int32Array(NL), go: src ? src.go.slice() : new Int32Array(NL) };
+    return { X: 2048 + (g[0] - 32) * (zoom >> 2) + dx, Y: 4096 + (g[1] - 64) * (zoom >> 2) + dy, S: g[2] * (zoom >> 2), up: g[3], v: g[4], mir: g[5], c: g[6], hop: s.n === 1 ? 230 : s.n === 2 || s.n === 4 ? 150 : 190, off: new Int32Array(NL * 2), at: src ? src.at.slice() : new Int32Array(NL * 2), z: new Int32Array(NL), go: src ? src.go.slice() : new Int32Array(NL) };
   });
   return was > 0;
 }
+// one of the six suits with its red, green and blue in one of six orders
+const shade = (q, c) => {
+  const v = SUITS[q % 6][c], o = tdiv(q, 6), e = [v >> 16, (v >> 8) & 255, v & 255], a = o % 3, b = (a + 1 + (o > 2 ? 1 : 0)) % 3;
+  return (e[a] << 16) | (e[b] << 8) | e[3 - a - b];
+};
 function dye(s) {
   for (let g = 0; g < 2; g++)
     for (let c = 0; c < 7; c++) {
-      const a = SUITS[s.old[g]][c], b = SUITS[s.suit[g]][c], k = s.dye;
+      const a = shade(s.old[g], c), b = shade(s.suit[g], c), k = s.dye;
       const m = (h) => ((a >> h) & 255) + (((((b >> h) & 255) - ((a >> h) & 255)) * k) >> 8), r = m(16), q = m(8), u = m(0);
       for (let l = 0; l < 64; l++) s.ramp[(g * 7 + c) * 64 + l] = (tdiv(r * l, 63) << 20) | (tdiv(q * l, 63) << 10) | tdiv(u * l, 63);
     }
@@ -447,17 +519,11 @@ function tick(s) {
   let go = true, fresh = false;
   // now and then the lamps come loose, wander off, and are somebody else when they come back
   if (--s.act <= 0) {
-    if (s.act === 0) {
-      s.out = 1;
-      s.seed = rnd(s, 65536);
-    }
+    if (s.act === 0) s.seed = rnd(s, 65536);
     s.loose = clip(s.act > -230 ? s.loose + 3 : s.loose - 3, 0, 256);
     go = false;
     if (s.act === -200) {
-      s.old = s.suit;
-      const a = rnd(s, 6), b = (a + 1 + rnd(s, 5)) % 6;
-      s.suit = [a, b];
-      s.dye = 0;
+      suits(s);
       phrase(s, true);
     }
     if (s.act < -230 && !s.loose) s.act = 2000 + rnd(s, 1200);
@@ -491,7 +557,12 @@ function tick(s) {
   }
   for (const r of s.ring) r.r++;
   if (s.ring.length && s.ring[0].r > 45) s.ring.shift();
-  if (s.want !== s.n) fresh = stage(s);
+  if (s.want !== s.n) {
+    s.lay = 0;
+    s.move = true;
+  }
+  if (s.move) fresh = stage(s);
+  s.move = false;
   place(s, fresh);
 }
 
@@ -510,9 +581,8 @@ export function update(dt, input, params) {
     s.rs = rnd32() >>> 0 || 1;
     s.seed = rnd(s, 65536);
     s.t = rnd(s, 30000);
-    const a = rnd(s, 6);
-    s.suit = [a, (a + 1 + rnd(s, 5)) % 6];
-    s.old = s.suit;
+    suits(s);
+    suits(s);
     s.act = 1500 + rnd(s, 1200);
     s.str = Math.max(-s.k1, 0);
     dye(s);
@@ -544,10 +614,52 @@ function spot(buf, ramp, x, y, r, c, a) {
   }
 }
 
+// how whole a limb is, 256 or less the more its lamps have come apart
+function apart(x, y, X, Y, S) {
+  return clip(tdiv((S * 7 - Math.max(iabs(X - x), iabs(Y - y)) * 16) * 128, S), 0, 256);
+}
+// light laid along a limb, going over from the colour of one end to the colour of the other
+function bone(buf, ramp, x, y, X, Y, r, c, q, a) {
+  const dx = X - x, dy = Y - y, len = Math.floor(Math.sqrt(dx * dx + dy * dy)) + 1, ux = tdiv(dx * 4096, len), uy = tdiv(dy * 4096, len);
+  const y0 = Math.max((Math.min(y, Y) - r + 32) >> 6, 0), y1 = Math.min((Math.max(y, Y) + r - 32) >> 6, H - 1);
+  const xa = Math.max((Math.min(x, X) - r + 32) >> 6, 0), xb = Math.min((Math.max(x, X) + r - 32) >> 6, W - 1);
+  const rr = r * r, inv = tdiv(4194304, rr), il = tdiv(65536, len), C = c * 64, Q0 = q * 64;
+  for (let j = y0; j <= y1; j++) {
+    const py = j * 64 + 32 - y;
+    let x0 = xa, x1 = xb;
+    // only the part of the row that is near enough to the line
+    if (iabs(uy) > 400) {
+      const m = tdiv(py * ux, uy), w = tdiv(r * 4096, iabs(uy));
+      x0 = Math.max(x0, (x + m - w + 32) >> 6);
+      x1 = Math.min(x1, (x + m + w - 32) >> 6);
+    }
+    let px = x0 * 64 + 32 - x, u = px * ux + py * uy, v = px * uy - py * ux;
+    for (let i = x0; i <= x1; i++, u += ux * 64, v += uy * 64) {
+      const e = v >> 12, f = u >> 12, o = f < 0 ? f : f > len ? f - len : 0, d = e * e + o * o;
+      if (d >= rr) continue;
+      const l = (FADE[(d * inv) >> 16] * a) >> 10, k = (l * clip((f * il) >> 10, 0, 64)) >> 6;
+      const g = buf[j * W + i] + ramp[C + l - k] + ramp[Q0 + k], m = g & 0x10040100;
+      buf[j * W + i] = (g | (m - (m >>> 8))) & 0x0ff3fcff;
+    }
+  }
+}
+
 export function draw(display, params) {
-  const s = params.st, { buf, ramp, past } = s;
-  buf.fill(0);
-  const long = 10 + (((s.k4 + 256) * 84) >> 9);
+  const s = params.st, { buf, ramp, air } = s, now = s.t & 65535;
+  // how much of a wake is left at every age
+  const long = 4 + (((s.k4 + 256) * 92) >> 9), stay = clip(s.k4, 0, 256);
+  for (let q = 0; q < LONG; q++) {
+    const f = Math.max(256 - tdiv(q * 256, long), 0), g = (f * f) >> 8;
+    LEFT[q] = g + (((f - g) * stay) >> 8);
+  }
+  for (let p = 0; p < N; p++) {
+    const v = air[p];
+    buf[p] = 0;
+    if (!v) continue;
+    const age = (now - (v >>> 16)) & 65535;
+    if (age < LONG) buf[p] = ramp[(v & 255) * 64 + ((LEFT[age] * ((v >> 8) & 255)) >> 10)];
+    else air[p] = 0;
+  }
   for (const r of s.ring) {
     const R0 = (r.S * (6 + r.r)) >> 6, a = (r.a * (45 - r.r)) >> 6;
     if (R0 < 64) continue;
@@ -558,35 +670,17 @@ export function draw(display, params) {
     }
   }
   for (let i = 0; i < s.n; i++) {
-    const d = s.D[i], S = d.S, thin = 60 + tdiv(S, 90);
-    for (let j = 0; j < NL; j++) {
-      const c = d.c * 7 + KIND[j], str = KIND[j] === 3 || KIND[j] === 6 ? 200 : KIND[j] === 2 || KIND[j] === 5 ? 150 : 60;
-      const base = i * PAST;
-      let x = d.at[j * 2], y = d.at[j * 2 + 1], left = 0;
-      for (let q = 1; q < long; q++) {
-        const p = (base + ((s.hd + q) % PAST)) * NL * 2 + j * 2, X = past[p], Y = past[p + 1], dx = X - x, dy = Y - y, ax = iabs(dx), ay = iabs(dy);
-        const len = ax > ay ? ax + ((ay * 3) >> 3) : ay + ((ax * 3) >> 3);
-        if (len > left) {
-          const f = 256 - tdiv(q * 256, long), a = (((f * f) >> 8) * str) >> 8, r = thin + ((f * thin) >> 9);
-          let o = left;
-          for (; o < len; o += 64) spot(buf, ramp, x + tdiv(dx * o, len), y + tdiv(dy * o, len), r, c, a);
-          left = o - len;
-        } else left -= len;
-        x = X;
-        y = Y;
-      }
-    }
-    const h = s.hit[d.v], glow = Math.max(s.k1, 0), lit = clip(256 + s.k1 * 4, 0, 256);
+    const d = s.D[i], S = d.S;
+    const h = s.hit[d.v], glow = Math.max(s.k1, 0), lit = clip(256 + s.k1 * 4, 0, 256), wide = 90 + tdiv(S, 60) + ((glow * (S >> 4)) >> 8);
     if (glow || lit || h >= 0)
       for (let b = 0; b < BONES.length; b += 3) {
         const p = BONES[b], q = BONES[b + 1], w = h < 0 ? 0 : clip(256 - iabs(h * 24 - BONES[b + 2] * 120 - 90) * 2, 0, 256);
-        const a = Math.min(((glow * 170) >> 8) + ((w * s.hot[d.v]) >> 8) + (((d.go[p] + d.go[q]) * lit) >> 9), 200);
-        if (a < 4) continue;
-        const x = d.at[p * 2], y = d.at[p * 2 + 1], dx = d.at[q * 2] - x, dy = d.at[q * 2 + 1] - y, n = (Math.max(iabs(dx), iabs(dy)) >> 6) + 1;
-        for (let o = 0; o <= n; o++) spot(buf, ramp, x + tdiv(dx * o, n), y + tdiv(dy * o, n), thin + (thin >> 1), d.c * 7 + KIND[o * 2 < n ? p : q], a);
+        const x = d.at[p * 2], y = d.at[p * 2 + 1], X = d.at[q * 2], Y = d.at[q * 2 + 1];
+        const a = (Math.min(((glow * 210) >> 8) + ((w * s.hot[d.v]) >> 8) + (((d.go[p] + d.go[q]) * lit) >> 8), 255) * apart(x, y, X, Y, S)) >> 8;
+        if (a > 8) bone(buf, ramp, x, y, X, Y, wide, d.c * 7 + KIND[p], d.c * 7 + KIND[q], a);
       }
     for (let j = 0; j < NL; j++) {
-      const x = d.at[j * 2], y = d.at[j * 2 + 1], c = d.c * 7 + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90), r = (((j ? 0 : 60) + 130 + tdiv(S * 3, 64)) * z) >> 8;
+      const x = d.at[j * 2], y = d.at[j * 2 + 1], c = d.c * 7 + KIND[j], z = 256 + clip(d.z[j] >> 4, -90, 90) + clip(80 - d.go[j], 0, 80), r = (((j ? 0 : 60) + 130 + tdiv(S * 3, 64)) * z) >> 8;
       if (s.n === 1 && d.Y * 2 - y > d.Y) spot(buf, ramp, x, d.Y * 2 - y + 60, r, c, clip(110 - ((d.Y - y) >> 4), 0, 110));
       spot(buf, ramp, x, y, r, c, Math.min((200 * z) >> 8, 255));
       spot(buf, ramp, x, y, (r * 7) >> 4, 14, Math.min((255 * z) >> 8, 255));
