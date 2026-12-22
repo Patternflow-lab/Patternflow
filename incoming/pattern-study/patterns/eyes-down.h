@@ -39,8 +39,8 @@ constexpr int32_t NE = 8;        // most eyes on one
 constexpr int32_t NP = 400;      // most pairs of them near enough to touch
 static const uint8_t MANY[5] = {5, 8, 12, 19, 28};
 static const int16_t MEAN[5] = {4250, 3400, 2720, 2120, 1650};  // how many, and their radius in 256ths of a LED
-static const uint32_t DYES[10] = {0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff};
-static const uint8_t MATES[10] = {6, 5, 6, 1, 0, 6, 8, 1, 1, 2};  // the yarn wound in with each
+static const uint32_t DYES[14] = {0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff, 0xff9ac0, 0x9cf4c0, 0xb8a8ff, 0xe030d8};
+static const uint8_t MATES[14] = {6, 5, 6, 1, 0, 6, 8, 1, 1, 2, 4, 9, 1, 2};  // the yarn wound in with each
 constexpr int32_t TS = 64, TC = 16;  // the wool is drawn once, 64 cells across and 16 to a pompom's radius
 constexpr int32_t TUFTS = 520;
 constexpr int32_t RUNG = 80;  // a yarn's place in RAMP: 64 steps and room to run over
@@ -76,7 +76,7 @@ static int16_t SINE[1024];
 static uint32_t seed = 0, rs = 1;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, len = 999, solid[2], sag = 0, want = 2, have = 0, np = 0, card = 0, dealt = 0;
 static int32_t lean = 0, aim = 0, pick = 400, hold = 0, way = 1, dn = 0, G = 0, gx = 0, gy = 0, next = 0, ev = 0, et = 0, turn = 0, side = 1;
-static uint8_t deck[10] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, hand[4] = {0, 1, 2, 3};
+static uint8_t deck[14] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}, hand[4] = {0, 1, 2, 3};
 static bool init = false;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -144,13 +144,13 @@ static void wool(uint8_t* S, int32_t L, int32_t k) {
 
 void setup() {
   if (mem) return;
-  constexpr size_t size = 4 * (N + RUNG * 10) + sizeof(Pom) * NB + 4 * 5776 + sizeof(Pair) * NP + 7 * 5120 + N;
+  constexpr size_t size = 4 * (N + RUNG * 14) + sizeof(Pom) * NB + 4 * 5776 + sizeof(Pair) * NP + 7 * 5120 + N;
   mem = (uint8_t*)PFMem::alloc(size);
   if (!mem) return;
   memset(mem, 0, size);
   BUF = (uint32_t*)mem;
   RAMP = BUF + N;
-  B = (Pom*)(RAMP + RUNG * 10);
+  B = (Pom*)(RAMP + RUNG * 14);
   LAMP = (int32_t*)(B + NB);
   P = (Pair*)(LAMP + 5776);
   CUT = (uint16_t*)(P + NP);
@@ -168,7 +168,7 @@ void setup() {
     const int32_t p = a & 511, q = p * (512 - p), v = (int32_t)((int64_t)65536 * q / (327680 - q));
     SINE[a] = (int16_t)(a < 512 ? v : -v);
   }
-  for (int32_t c = 0; c < 10; c++)
+  for (int32_t c = 0; c < 14; c++)
     for (int32_t k = 0; k < RUNG; k++) RAMP[c * RUNG + k] = k < 32 ? dim(DYES[c], (uint32_t)(k * 8 + 8)) : mix(DYES[c], 0xffffff, (uint32_t)((imin(k, 63) - 32) * 4));
   for (int32_t i = 0; i < 33; i++) PEARL[i] = mix(0xffffff, 0xb8c4e0, (uint32_t)(i * 8));
   for (int32_t y = 0, p = 0; y < TS; y++)
@@ -265,8 +265,8 @@ static void style(Pom& b) {
   b.y = (8 + rnd(112)) * Q;
   b.a = rnd(1024) * 1024;
   b.big = 206 + rnd(100);
-  b.c = deal(deck, 10, card);
-  card = (card + 1) % 10;
+  b.c = deal(deck, 14, card);
+  card = (card + 1) % 14;
   b.d = MATES[b.c];
   const int32_t k = rnd(8);
   b.yarn = k < 4 ? 0 : k < 6 ? 1 : k == 6 ? 2 : 4;

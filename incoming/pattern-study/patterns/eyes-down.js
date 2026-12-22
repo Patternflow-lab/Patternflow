@@ -40,11 +40,11 @@ function over(a, b, k, z) {
 }
 const dim = (c, k) => ((((c & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((c & 0xff00) * k) >>> 8) & 0xff00);
 
-const DYES = [0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff];
-const MATES = [6, 5, 6, 1, 0, 6, 8, 1, 1, 2]; // the yarn wound in with each
+const DYES = [0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff, 0xff9ac0, 0x9cf4c0, 0xb8a8ff, 0xe030d8];
+const MATES = [6, 5, 6, 1, 0, 6, 8, 1, 1, 2, 4, 9, 1, 2]; // the yarn wound in with each
 // each yarn from the dark between its tufts to the light on their tips
-const RAMP = new Uint32Array(640);
-for (let c = 0; c < 10; c++)
+const RAMP = new Uint32Array(896);
+for (let c = 0; c < 14; c++)
   for (let k = 0; k < 64; k++) RAMP[c * 64 + k] = k < 32 ? dim(DYES[c], k * 8 + 8) : mix(DYES[c], 0xffffff, (k - 32) * 4);
 
 const PEARL = new Uint32Array(33); // the white of an eye, from the light round to the shade
@@ -112,7 +112,7 @@ for (let i = 0, p = 0; i < 76; i++)
 
 function newState() {
   return {
-    rs: 1, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, b: [], deck: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], card: 0,
+    rs: 1, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, b: [], deck: DYES.map((_, i) => i), card: 0,
     lean: 0, aim: 0, pick: 400, hold: 0, way: 1, dn: 0, G: 0, gx: 0, gy: 0, next: 0, ev: 0, et: 0, turn: 0, side: 1, hand: [0, 1, 2, 3], dealt: 0,
     buf: new Uint32Array(N), cut: new Uint16Array(5120), len: 999, P: new Int32Array(1600), np: 0,
   };
@@ -195,7 +195,7 @@ function style(s, b) {
   b.a = rnd(s, 1024) * 1024;
   b.big = 206 + rnd(s, 100);
   b.c = deal(s, s.deck, s.card);
-  s.card = (s.card + 1) % 10;
+  s.card = (s.card + 1) % 14;
   b.d = MATES[b.c];
   const k = rnd(s, 8);
   b.yarn = k < 4 ? 0 : k < 6 ? 1 : k === 6 ? 2 : 4;
