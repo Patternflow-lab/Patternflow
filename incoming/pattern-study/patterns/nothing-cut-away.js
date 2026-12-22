@@ -67,11 +67,11 @@ const CUT = 0, UP = 1, DOWN = 2, HEAL = 3;
 function newState() {
   const st = [];
   // P and Q: the corners of each column's staircase, from the top of the wall down and out along the floor
-  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, pal: 0, k: 0, n: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
+  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, pal: 0, k: 0, n: new Uint8Array(W), e: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
   return {
     rs: 1, acc: 0, k1: 0, k2: 0, k3: 0, k4: 0, init: false, t: 0, L: 0, H: 0, st, m: 0, y: 0, shut: 0, next: 0,
     al: new Int32Array(NS), be: new Int32Array(NS), ht: new Int32Array(NS),
-    col: new Uint32Array(N), off: new Int16Array(N), S: new Int32Array(100), M: new Int32Array(100), sub: new Uint32Array(W * 4), band: new Uint8Array(H),
+    col: new Uint32Array(N), off: new Int16Array(N), S: new Int32Array(100), M: new Int32Array(100), T: new Uint8Array(W * 92), sub: new Uint32Array(W * 4), band: new Uint8Array(H),
   };
 }
 
@@ -137,6 +137,17 @@ function slit(s, st) {
     else box(s, st, x, x + w, 0, s.H, 0, s.H, f < 90 ? 0 : f < 200 ? 1 : 2);
     x += w + 2 + rnd(s, 5);
   }
+  // how far away each column has one that stands otherwise
+  for (let c = 0; c < W; c++) {
+    let k = 1;
+    for (; k < 5; k++) if ((c >= k && other(st, c, c - k)) || (c + k < W && other(st, c, c + k))) break;
+    st.e[c] = k;
+  }
+}
+function other(q, a, b) {
+  if (q.n[a] !== q.n[b]) return true;
+  for (let i = 0; i < q.n[a]; i++) if (q.P[a * NC + i] !== q.P[b * NC + i] || q.Q[a * NC + i] !== q.Q[b * NC + i]) return true;
+  return false;
 }
 const goal = (s) => FLAT - 45000 - (((s.k4 + 256) * 122000) >> 9);
 const ring = (i) => (i + NS) % NS;
@@ -165,7 +176,7 @@ function tick(s) {
       }
     } else if (q.m === UP) {
       const w = s.shut - 30 - ring(i - s.m + 5) * 8;
-      to = w > 0 && w < 60 ? 78000 : goal(s) + (sn(s.t * 3 + i * 300) >> 2);
+      to = w > 0 && w < 60 ? 78000 : goal(s) + ((sn(s.t * 3 + i * 300) * 5) >> 2);
       if (q.t > 480 || old) q.m = DOWN;
     } else if (q.m === DOWN) {
       if (q.a > FLAT - 900) q.m = HEAL;
@@ -256,62 +267,96 @@ export function update(dt, input, params) {
 }
 
 // One storey, its top edge at y0 (256ths of a LED), into col and off.
-function storey(s, q, y0, al, be, Z, sun, up, out, tan, night) {
-  const { col, off, S, M } = s, R = s.H;
+function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
+  const { col, off, S, M, T } = s, R = s.H, P = PAPER[q.pal], glow = P[5], hollow = P[4];
   const cw = sq(al), cf = sq(be), dw = sq(FLAT - al), df = sq(FLAT - be), f = clip(sq(al + be) >> 6, 0, 256);
-  const P = PAPER[q.pal], day = daylight(night), lampOn = lamplight(night);
-  const blue = 0x182048;
-  const flat = mix(P[0], P[1], 90);
-  const tone = (c, k) => mix(dim(c, 40 + ((day * 216) >> 8)), blue, clip(((night - 256) * k) >> 9, 0, 200));
+  const iw = tdiv(1 << 22, Math.max(cw, 1)), jf = tdiv(1 << 22, Math.max(cf, 1)); // units to a LED, Q8
+  const Z = -((((R * dw) >> 6) * tan) >> 12), top = y0 >> 8, cut = (q.cut * 224) >> 8;
+  const flat = mix(P[0], P[1], 90), dusk = mix(P[2], P[3], 128), low = (((day * (256 - day)) >> 6) * f) >> 8;
+  // by night a face keeps the colour it has in the shade, darker
+  const tone = (c, d, k) => mix(dim(mix(dusk, d, f), k), c, day);
   // the higher the sun the brighter the treads, the lower the brighter the risers
   const hi = 256 - ((clip(44 - ((up * 60) >> 7), 0, 60) * f) >> 8), lo = 256 - ((clip((up >> 1) - 44, 0, 60) * f) >> 8);
-  const FL = tone(dim(mix(flat, P[0], f), hi), 180), WL = tone(dim(mix(flat, P[1], f), lo), 180), FS = tone(mix(flat, P[2], f), 200), WS = tone(mix(flat, P[3], f), 200);
-  const glow = P[5];
-  const iw = tdiv(1 << 22, Math.max(cw, 1)), jf = tdiv(1 << 22, Math.max(cf, 1)); // units to a LED, Q8
-  // the light, for every column away from it: how far it has come down and in
-  const side = sun < 0 ? -1 : 1, low = Math.max((iabs(sun) * Math.max(f, 2)) >> 8, 1);
-  const a = Math.min(tdiv(up * 256, low), 20000), b = Math.min(tdiv(out * 256, low), 20000), ai = a >> 8, af = a & 255;
-  for (let p = 0; p < R; p++) S[p] = -99999;
-  for (let k = 0; k < W; k++) {
-    const c = side > 0 ? k : W - 1 - k, o = c * NC, n = q.n[c];
-    for (let p = 0; p + ai < R; p++) {
-      const u = M[p + ai], v = p + ai + 1 < R ? M[p + ai + 1] : 0;
-      S[p] = k ? u + (((v - u) * af) >> 8) - b : -99999;
+  const FL = tone(dim(mix(mix(flat, P[0], f), P[1], (low * 150) >> 8), hi), P[2], 140), FS = tone(mix(flat, P[2], f), P[2], 80);
+  const WL = tone(dim(mix(flat, P[1], f), lo), P[3], 150), WS = tone(mix(flat, P[3], f), P[3], 90);
+  const rim = (90 * day * f) >> 16;
+  for (let c = 0; c < W; c++) {
+    const o = c * NC, n = q.n[c];
+    let pa = R, qa = 0;
+    for (let i = 0; i <= n; i++) {
+      const pb = i < n ? q.P[o + i] : 0;
+      for (let p = pb; p < pa; p++) T[c * R + p] = qa;
+      pa = pb;
+      qa = q.Q[o + i];
     }
-    for (let p = Math.max(R - ai, 0); p < R; p++) S[p] = -99999;
-    // which columns near by stand out past this one
+  }
+  // what comes out of a slit k columns away, where the paper there stands d farther out: dark by day, lamplight by night
+  const leak = (t, k, d, r) => {
+    const seen = clip((cut - (r - top)) * 11, 0, 256);
+    // a slit is a hairline until the paper opens it
+    const w = Math.min((d * f * 22) >> 8, 256), g = k === 1 ? 110 + ((w * 146) >> 8) : (FALL[k] * w) >> 8, h = k === 1 ? 120 : g >> 2;
+    return mix(mix(t, hollow, (((h * seen) >> 8) * day) >> 8), glow, (((g * seen) >> 8) * lamp) >> 8);
+  };
+  const put = (d, t, cov, z, first) => {
+    if (cov === 256) col[d] = t;
+    else col[d] += dim(t, cov);
+    if (cov >= 128 || first) off[d] = Z + ((z * tan) >> 12);
+  };
+  // the light, for every column away from it: how far it has come down and in
+  const side = sun < 0 ? -1 : 1, slant = Math.max((iabs(sun) * Math.max(f, 2)) >> 8, 1);
+  const a = Math.min(tdiv(up * 256, slant), 20000), b = Math.min(tdiv((230 - up) * 256, slant), 20000), ai = a >> 8, af = a & 255;
+  for (let k = 0; k < W; k++) {
+    const c = side > 0 ? k : W - 1 - k, o = c * NC, n = q.n[c], e = q.e[c];
+    let p = 0;
+    if (k)
+      for (; p + ai < R; p++) {
+        const u = M[p + ai], v = p + ai + 1 < R ? M[p + ai + 1] : 0;
+        S[p] = u + (((v - u) * af) >> 8) - b;
+      }
+    for (; p < R; p++) S[p] = -99999;
     let y = y0, pa = R, qa = 0;
     for (let i = 0; i <= n; i++) {
       const pb = i < n ? q.P[o + i] : 0, qb = i < n ? q.Q[o + i] : R;
       // down the wall
-      const y1 = y + (((pa - pb) * cw) >> 6);
+      const y1 = y + (((pa - pb) * cw) >> 6), za = ((qa << 8) * df) >> 14;
       for (let r = Math.max(y >> 8, 0); r < H && r << 8 < y1; r++) {
-        const e = Math.max(r << 8, y), g = Math.min((r + 1) << 8, y1), cov = g - e, at = ((e + g) >> 1) - y, d = r * W + c;
+        const g0 = Math.max(r << 8, y), g1 = Math.min((r + 1) << 8, y1), at = ((g0 + g1) >> 1) - y;
         const pq = clip((pa << 8) - ((at * iw) >> 8), pb << 8, pa << 8), pi = Math.min(pq >> 8, R - 1);
-        let l = clip((((S[pi] - (qa << 8)) * 3) >> 3) + 128, 0, 256);
-        l = (l * f) >> 8;
-        let t = mix(WL, WS, l);
+        const l = (clip((((S[pi] - (qa << 8)) * 3) >> 3) + 128, 0, 256) * f) >> 8;
+        let t = l ? mix(WL, WS, l) : WL;
         const above = (pq >> 8) - pb;
         if (above < 7) t = dim(t, 256 - (((7 - above) * 14 * f) >> 8));
-        if (i && at < 260) t = mix(t, 0xffffff, (90 * day * f) >> 16);
-        t = leak(q, c, pi, qa, t, lampOn, glow, P[4], y0, r, day);
-        col[d] = (cov === 256 ? 0 : col[d]) + (cov === 256 ? t : dim(t, cov));
-        if (cov >= 128 || e === r << 8) off[d] = Math.min(Z + ((((pq * dw) >> 14) + ((qa << 8) * df >> 14)) * tan >> 12), 32000);
+        if (i && at < 260) t = mix(t, 0xffffff, rim);
+        for (let k = e; k < 5; k++) {
+          const d = Math.max(c >= k ? T[(c - k) * R + pi] : 0, c + k < W ? T[(c + k) * R + pi] : 0) - qa;
+          if (d > 0) {
+            t = leak(t, k, d, r);
+            break;
+          }
+        }
+        put(r * W + c, t, g1 - g0, ((pq * dw) >> 14) + za, g0 === r << 8);
       }
       y = y1;
       // out along the floor
-      const y2 = y + (((qb - qa) * cf) >> 6), Sp = S[Math.min(pb, R - 1)];
+      const y2 = y + (((qb - qa) * cf) >> 6), sh = S[Math.min(pb, R - 1)], zb = ((pb << 8) * dw) >> 14;
+      let most = 0;
+      for (let k = e; k < 5; k++) {
+        const m = Math.max(c >= k ? T[(c - k) * R + pb] : 0, c + k < W ? T[(c + k) * R + pb] : 0);
+        near[k] = m;
+        most = Math.max(most, m);
+      }
       for (let r = Math.max(y >> 8, 0); r < H && r << 8 < y2; r++) {
-        const e = Math.max(r << 8, y), g = Math.min((r + 1) << 8, y2), cov = g - e, at = ((e + g) >> 1) - y, d = r * W + c;
-        const qq = clip((qa << 8) + ((at * jf) >> 8), qa << 8, qb << 8);
-        let l = clip((((Sp - qq) * 3) >> 3) + 128, 0, 256);
-        l = (l * f) >> 8;
-        let t = mix(FL, FS, l);
-        const from = (qq >> 8) - qa;
-        if (from < 7) t = dim(t, 256 - (((7 - from) * 10 * f) >> 8));
-        t = leak(q, c, pb, qq >> 8, t, lampOn, glow, P[4], y0, r, day);
-        col[d] = (cov === 256 ? 0 : col[d]) + (cov === 256 ? t : dim(t, cov));
-        if (cov >= 128 || e === r << 8) off[d] = Math.min(Z + ((((pb << 8) * dw >> 14) + ((qq * df) >> 14)) * tan >> 12), 32000);
+        const g0 = Math.max(r << 8, y), g1 = Math.min((r + 1) << 8, y2), at = ((g0 + g1) >> 1) - y;
+        const qq = clip((qa << 8) + ((at * jf) >> 8), qa << 8, qb << 8), qi = qq >> 8;
+        const l = (clip((((sh - qq) * 3) >> 3) + 128, 0, 256) * f) >> 8;
+        let t = l ? mix(FL, FS, l) : FL;
+        if (qi - qa < 7) t = dim(t, 256 - (((7 - qi + qa) * 10 * f) >> 8));
+        if (qi < most) {
+          let k = e;
+          while (near[k] <= qi) k++;
+          t = leak(t, k, near[k] - qi, r);
+        }
+        put(r * W + c, t, g1 - g0, zb + ((qq * df) >> 14), g0 === r << 8);
       }
       y = y2;
       // the staircase of this column, for the next one's shadow
@@ -321,36 +366,19 @@ function storey(s, q, y0, al, be, Z, sun, up, out, tan, night) {
     }
   }
 }
-// how far out column c stands at p up the wall
-function reach(q, c, p) {
-  const o = c * NC;
-  let r = 0;
-  for (let i = 0; i < q.n[c] && q.P[o + i] > p; i++) r = q.Q[o + i];
-  return r;
-}
-const FALL = [0, 256, 130, 60, 24];
-// What comes out of a slit beside it: dark by day, lamplight by night.
-function leak(q, c, p, out, t, lamp, glow, dark, y0, r, day) {
-  let g = 0;
-  for (let k = 1; k < 5 && !g; k++)
-    if ((c >= k && reach(q, c - k, p) > out) || (c + k < W && reach(q, c + k, p) > out)) g = FALL[k];
-  if (!g) return t;
-  const seen = clip((q.cut * 160 >> 8) - (r - (y0 >> 8)) + 0, 0, 24);
-  g = tdiv(g * seen, 24);
-  t = mix(t, dark, (((g * g) >> 8) * day) >> 9);
-  return mix(t, glow, (g * lamp) >> 8);
-}
+const FALL = [0, 256, 150, 80, 34], near = new Int32Array(5);
 
 // how much of the sun there is, and of the lamp behind the sheet; night is 0 to 512
 const daylight = (night) => 256 - clip(((night - 130) * 171) >> 8, 0, 256);
 const lamplight = (night) => clip(((night - 140) * 200) >> 8, 0, 256);
 
 export function draw(display, params) {
-  const s = params.st, { col, off, sub, st, band, al, be, ht } = s, R = s.H;
+  const s = params.st, { col, off, sub, st, band, al, be, ht } = s;
   col.fill(0);
   const tan = ((sn(s.t) * 3 + sn(((s.t * 3) >> 3) + 300) * 2) * 600) >> 16;
   const sun = (sn(((s.t * 13) >> 4) + 90) * 3 + sn(((s.t * 5) >> 4) + 700)) >> 8, high = 120 + (sn((s.t >> 1) + 160) >> 8);
-  const night = clip(((s.k3 * 360) >> 8) + 110 - ((sn((s.t >> 2) + 60) * 100) >> 14), 0, 512);
+  const night = clip(((s.k3 * 360) >> 8) + 110 - ((sn((s.t >> 2) + 60) * (150 - (iabs(s.k3) >> 1))) >> 14), 0, 512);
+  const day = daylight(night), lamp = lamplight(night);
   // up to the first storey that shows, then down
   let y = s.y, i = s.m;
   while (y > 0) {
@@ -359,19 +387,18 @@ export function draw(display, params) {
   }
   for (let k = 0; k < NS && y < H << 8; k++) {
     for (let r = Math.max(y >> 8, 0); r < H && r << 8 < y + ht[i]; r++) band[r] = i;
-    storey(s, st[i], y, al[i], be[i], -((((R * sq(FLAT - al[i])) >> 6) * tan) >> 12), sun, high, 230 - high, tan, night);
+    storey(s, st[i], y, al[i], be[i], sun, high, tan, day, lamp);
     y += ht[i];
     i = ring(i + 1);
   }
   // the sheet seen a little from one side: what is nearer moves over what is farther
-  const lampOn = lamplight(night);
   for (let r = 0; r < H; r++) {
-    const o = r * W, P = PAPER[st[band[r]].pal], hole = mix(P[4], P[5], lampOn);
+    const o = r * W, P = PAPER[st[band[r]].pal], hole = mix(P[4], P[5], lamp);
     if (tan >= 0) {
       let edge = W * 4;
       for (let c = W - 1; c >= 0; c--) {
         const x = c * 4 + (off[o + c] >> 6);
-        for (let k = Math.max(x + 4, 0); k < edge; k++) sub[k] = c < W - 1 ? hole : col[o + c];
+        for (let k = Math.max(x + 4, 0); k < edge; k++) sub[k] = c < W - 1 && off[o + c + 1] - off[o + c] > 40 ? hole : col[o + c];
         for (let k = Math.max(x, 0); k < x + 4 && k < W * 4; k++) sub[k] = col[o + c];
         edge = Math.max(x, 0);
       }
@@ -380,7 +407,7 @@ export function draw(display, params) {
       let edge = 0;
       for (let c = 0; c < W; c++) {
         const x = c * 4 + (off[o + c] >> 6);
-        for (let k = edge; k < x && k < W * 4; k++) sub[k] = c ? hole : col[o + c];
+        for (let k = edge; k < x && k < W * 4; k++) sub[k] = c && off[o + c] - off[o + c - 1] > 40 ? hole : col[o + c];
         for (let k = Math.max(x, 0); k < x + 4 && k < W * 4; k++) sub[k] = col[o + c];
         edge = Math.max(Math.min(x + 4, W * 4), 0);
       }
