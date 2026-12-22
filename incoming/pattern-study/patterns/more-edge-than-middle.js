@@ -19,6 +19,7 @@
 // Knob 4: Pleats. How many ruffles run down a side at once: at -1 one long wing beat, at 1 a lace hem.
 
 const W = 64, H = 128, N = W * H;
+const SW = W * 2, SH = H * 2; // samples: two by two to an LED
 const TICK = 16667; // 60 ticks a second
 const ND = 7; // places for worms: five, and two on their way out
 const NR = 49, NC = 15; // ribs down the largest body and points along a rib, edge to edge
@@ -47,8 +48,8 @@ for (let i = 0; i <= 64; i++) {
 }
 
 // by how many swim: how long a body is and how wide to one side, LEDs Q8, and ribs and points to a side
-const LONG = [27000, 22000, 17600, 15000, 13000];
-const WIDE = [7000, 5700, 4600, 3900, 3400];
+const LONG = [23600, 21000, 17000, 14600, 12800];
+const WIDE = [6900, 5600, 4600, 3900, 3400];
 const RIBS = [48, 40, 32, 28, 24];
 const SIDE = [7, 6, 5, 5, 4];
 
@@ -94,9 +95,10 @@ function dye(c, u, v) {
     return a < 3 ? 3 : v > 9 && w < 5 ? 2 : v < 7 && n > 118 ? 7 : n > 130 ? 1 : 0;
   }
   if (c === 6) return a < 3 ? 3 : a < 5 ? 4 : dot(14, 11, 10) ? 2 : dot(14, 11, 22) ? 7 : n > 126 ? 1 : 0;
-  if (c === 7) return a < 2 ? 3 : a < 5 ? 4 : v < 2 ? 2 : (u + (v >> 1)) % 12 < 4 && v > 4 ? 2 : (u + (v >> 1) + 4) % 12 < 3 && v % 8 < 3 ? 7 : n > 126 ? 1 : 0;
+  if (c === 7) return a < 2 ? 3 : a < 5 ? 4 : v < 2 ? 2 : (u + (v >> 1)) % 12 < 4 && v > 4 ? 2 : 0 ? 7 : n > 126 ? 1 : 0;
   return a < 4 ? 3 : a < 6 ? 4 : v < 2 ? 7 : n > 170 ? 2 : n > 118 ? 1 : 0;
 }
+const SEEN = [0, 2, 8, 0, 0, 0, 0, 5];
 const TEX = new Uint8Array(NT * 4096);
 for (let c = 0; c < NT; c++) for (let u = 0; u < 128; u++) for (let v = 0; v < 32; v++) TEX[c * 4096 + u * 32 + v] = dye(c, u, v);
 
@@ -112,8 +114,8 @@ for (let i = 0, r = 0; i < 800; i++) {
 const BACK = new Uint8Array(65), BELLY = new Uint8Array(65);
 for (let i = 0; i <= 64; i++) {
   const d = i - 32; // -32..32
-  BACK[i] = clip(12 + (d > 0 ? d : d >> 2) + (d > 27 ? (d - 27) * 4 : 0), 4, 63);
-  BELLY[i] = clip(16 + (d > 0 ? (d * 3) >> 2 : iabs(d) >> 1), 4, 63);
+  BACK[i] = clip(9 + (d > 0 ? tdiv(d * 5, 4) : d >> 2) + (d > 26 ? (d - 26) * 3 : 0), 3, 63);
+  BELLY[i] = 10 + (d > 0 ? (d * 3) >> 2 : iabs(d) >> 1);
 }
 
 // the water, dark below to lit above
@@ -143,8 +145,8 @@ const newState = () => ({
   init: 0, acc: 0, rs: 1, t: 0, k1: 0, k2: 512, k3: 0, k4: 15,
   D: [0, 1, 2, 3, 4, 5, 6].map(newWorm),
   X: new Int16Array(NR * NC), Y: new Int16Array(NR * NC), Z: new Int16Array(NR * NC), L: new Int16Array(NR * NC), // a body's points, LEDs Q4, and how they face the light
-  CB: new Uint32Array(N), ZB: new Int16Array(N),
-  G: new Int32Array(H), B: new Int32Array(W + 64),
+  CB: new Uint16Array(N * 4), ZB: new Int16Array(N * 4), // four samples an LED: whose colour each is and how near it lies
+  B: new Int32Array(W + 64),
 });
 
 const mix = (a, b, k) => {
@@ -155,12 +157,14 @@ const mix = (a, b, k) => {
 // a worm's colours from shade to full light, seen through the water it swims in
 function dress(d) {
   const C = COATS[d.coat], far = d.deep * 22;
-  for (let m = 0; m < 8; m++)
+  for (let m = 0; m < 8; m++) {
+    const lit = mix(C[m], 0xfffaf0, 40 + (((C[m] >> 16) + ((C[m] >> 8) & 255)) >> 2)); // a dark skin shines less
     for (let i = 0; i < 64; i++) {
-      let v = i < 40 ? mix(0x04102c, C[m], 40 + tdiv(i * 216, 40)) : mix(C[m], 0xfffaf0, (i - 40) * 6);
+      let v = i < 40 ? mix(0x04102c, C[m], 40 + tdiv(i * 216, 40)) : mix(C[m], lit, (i - 40) * 10);
       v = mix(v, 0x00507c, far);
       d.RAMP[m * 64 + i] = v;
     }
+  }
 }
 
 // sends a worm in, or sets it down in the picture when the piece begins
@@ -184,9 +188,9 @@ function enter(s, d, here) {
   d.sz = 262 - d.deep * 12 - rnd(s, 16);
   const from = rnd(s, 4), half = LONG[d.lv] >> 1; // which side it comes in from: below, above, left or right
   if (here) {
-    d.x = (20 + rnd(s, 24)) << 12;
-    d.y = (n < 2 ? 64 : 26 + tdiv(here * 76, n) + rnd(s, 12)) << 12;
-    d.a = 49152 + rnd(s, 16000) - 8000 + (here & 1) * 32768;
+    d.x = (n < 2 ? 32 : (here & 1 ? 18 : 38) + rnd(s, 8)) << 12;
+    d.y = (20 + tdiv((here * 2 - 1) * 44, n) + rnd(s, 8)) << 12;
+    d.a = 49152 + rnd(s, 12000) - 6000 + (here & 1) * 32768;
   } else if (from < 3) {
     const up = from !== 1;
     d.x = (10 + rnd(s, 44)) << 12;
@@ -266,13 +270,19 @@ function swim(s, d) {
     d.loop += 1;
     if (d.loop > 240) d.loop = 0;
   }
-  const v = ((((560 + d.lv * 20) * d.g) >> 8) * (100 - iabs(want))) >> 6;
+  if (!d.out && d.life < 5000) {
+    // it is loath to leave
+    const x = d.x >> 12, y = d.y >> 12;
+    d.x += (x < 20 ? 20 - x : x > 44 ? 44 - x : 0) << 6;
+    d.y += (y < 34 ? 34 - y : y > 94 ? 94 - y : 0) << 6;
+  }
+  const v = ((((400 + d.lv * 20) * d.g) >> 8) * (100 - iabs(want))) >> 6;
   d.x += (cs(d.a) * v) >> 13;
   d.y += (sn(d.a) * v) >> 13;
-  d.ph = (d.ph + ((560 + d.lv * 70) * d.g >> 8)) & 0xffffff;
+  d.ph = (d.ph + (((800 + d.lv * 80) * d.g) >> 8)) & 0xffffff;
   d.sw = (d.sw + 97 + d.deep * 9) & 0xffffff;
   // it leans into its turns and sways, and with its sides out of step it goes on turning over
-  const lean = (sn(d.sw) * 9000 >> 14) + (sn((d.sw * 5) >> 1) * 3500 >> 14) + d.av * 4;
+  const lean = ((sn(d.sw) * 7000) >> 14) + ((sn((d.sw * 5) >> 1) * 2600) >> 14) + d.av * 2;
   if (s.k3 > 96) d.rv += (((s.k3 - 96) * 3) - d.rv) >> 5;
   else d.rv += ((near(lean - d.roll) >> 6) - d.rv) >> 3;
   d.roll = (d.roll + d.rv) & 65535;
@@ -332,13 +342,13 @@ function build(s, d) {
   const len = (LONG[lv] * d.sz) >> 8, wide = (WIDE[lv] * d.sz) >> 8;
   const kf = s.k1 + 256, kp = s.k4 + 256; // 0..512
   const g = d.g > 256 ? 256 : d.g;
-  const frill = ((5000 + kf * 44) * (90 + ((g * 166) >> 8))) >> 8; // how far the edge curls, 65536 to the turn
-  const waves = 65536 + ((kp * 230)); // ruffles down a side, Q16
-  const flat = 40 + ((kp * 110) >> 9); // how much of the half width from the middle stays flat, 256ths
+  const frill = ((4200 + kf * 52) * (90 + ((g * 166) >> 8))) >> 8; // how far the edge curls, 65536 to the turn
+  const waves = 78000 + kp * 256 + ((kp * kp * 3) >> 2); // ruffles down a side, Q16
+  const flat = 8 + ((kp * 130) >> 9); // how much of the half width from the middle stays flat, 256ths
   const lag = 32768 * (s.k3 + 256) >> 9; // how far one side is behind the other
-  const buck = ((256 - s.k3) * 9) + 900; // how far the whole body bucks
+  const buck = 900 + (s.k3 < 0 ? 2300 - s.k3 * 30 : tdiv((256 - s.k3) * 2300, 256)); // how far the whole body bucks
   const bend = clip(d.av * 7, -16000, 16000);
-  const seg = tdiv(len, nu);
+  const seg = tdiv(len, nu), ear = (nv + 1) >> 1;
   let sx = 0, sy = 0, sz = 0, mx = 0, my = 0, mz = 0;
   for (let i = 0; i <= nu; i++) {
     const u = tdiv(i * 65536, nu); // Q16 down the body
@@ -365,7 +375,7 @@ function build(s, d) {
     const tame = 110 + ((sn(u >> 1) * 146) >> 14); // less ruffle at the two ends
     for (let sd = -1; sd < 2; sd += 2) {
       const pp = ph + (sd < 0 ? lag : 0) + (sn((d.sw >> 1) + (u >> 1)) >> 3);
-      const c = (((sn(pp) * frill) >> 14) * tame) >> 8, ax = -(((cs(pp) * (frill >> 4)) >> 14) * tame >> 8);
+      const c = (((sn(pp) * frill) >> 14) * tame) >> 8, ax = (((cs(pp) * (frill >> 4)) >> 14) * tame) >> 8;
       let r = 0, h = 0;
       for (let j = 1; j <= nv; j++) {
         const m = tdiv((j * 2 - 1) * 128, nv); // the middle of this step out, 0..256
@@ -373,7 +383,10 @@ function build(s, d) {
         r += tdiv(cs(th), nv);
         h += tdiv(sn(th), nv);
         const q = tdiv(j * 256, nv), e2 = q > flat ? tdiv((q - flat) * 256, 256 - flat) : 0;
-        const R = sd * ((r * gw) >> 14), Q = (h * gw) >> 14, A = (((ax * ((e2 * e2) >> 8)) >> 8) * gw) >> 12;
+        const R = sd * ((r * gw) >> 14), Q = (h * gw) >> 14;
+        let A = (((ax * ((e2 * e2) >> 8)) >> 8) * gw) * 5 >> 14;
+        // two ears at the front, folds of the edge that it feels its way with
+        if (i < 2 && j === ear) A += i ? wide >> 4 : wide >> 2;
         const p = row + sd * j;
         X[p] = (sx + ((Nx * R + Ux * Q + Tx * A) >> 14)) >> 4;
         Y[p] = (sy + ((Ny * R + Uy * Q + Ty * A) >> 14)) >> 4;
@@ -419,7 +432,7 @@ function build(s, d) {
 }
 
 // one corner to another to a third, u and v down the body and across it
-function tri(s, d, base, A, B, C, ua, va, ub, vb, uc, vc) {
+function tri(s, d, own, base, A, B, C, ua, va, ub, vb, uc, vc) {
   const { X, Y, Z, L, CB, ZB } = s;
   const x0 = X[A], y0 = Y[A];
   let ar = (X[B] - x0) * (Y[C] - y0) - (X[C] - x0) * (Y[B] - y0);
@@ -438,22 +451,22 @@ function tri(s, d, base, A, B, C, ua, va, ub, vb, uc, vc) {
     ar = -ar;
   }
   const x1 = X[B], y1 = Y[B], x2 = X[C], y2 = Y[C];
-  const xa = Math.max((Math.min(x0, x1, x2) + 7) >> 4, 0), xb = Math.min((Math.max(x0, x1, x2) - 8) >> 4, W - 1);
-  const ya = Math.max((Math.min(y0, y1, y2) + 7) >> 4, 0), yb = Math.min((Math.max(y0, y1, y2) - 8) >> 4, H - 1);
+  const xa = Math.max((Math.min(x0, x1, x2) + 3) >> 3, 0), xb = Math.min((Math.max(x0, x1, x2) - 4) >> 3, SW - 1);
+  const ya = Math.max((Math.min(y0, y1, y2) + 3) >> 3, 0), yb = Math.min((Math.max(y0, y1, y2) - 4) >> 3, SH - 1);
   if (xa > xb || ya > yb) return;
   const inv = tdiv(4194304, ar);
-  const px = xa * 16 + 8, py = ya * 16 + 8;
-  // twice the area each LED leaves over against B and against C
+  const px = xa * 8 + 4, py = ya * 8 + 4;
+  // twice the area each sample leaves over against B and against C
   let r1 = (px - x0) * (y2 - y0) - (x2 - x0) * (py - y0), r2 = (x1 - x0) * (py - y0) - (px - x0) * (y1 - y0);
-  const dx1 = (y2 - y0) * 16, dy1 = (x0 - x2) * 16, dx2 = (y0 - y1) * 16, dy2 = (x1 - x0) * 16;
+  const dx1 = (y2 - y0) * 8, dy1 = (x0 - x2) * 8, dx2 = (y0 - y1) * 8, dy2 = (x1 - x0) * 8;
   const z0 = Z[A], zb = Z[B] - z0, zc = Z[C] - z0, l0 = L[A], lb = L[B] - l0, lc = L[C] - l0;
   ub -= ua;
   uc -= ua;
   vb -= va;
   vc -= va;
-  const T = d.coat * 4096, R = d.RAMP;
+  const T = d.coat * 4096;
   for (let y = ya; y <= yb; y++, r1 += dy1, r2 += dy2)
-    for (let x = xa, e1 = r1, e2 = r2, p = y * W + xa; x <= xb; x++, p++, e1 += dx1, e2 += dx2) {
+    for (let x = xa, e1 = r1, e2 = r2, p = y * SW + xa; x <= xb; x++, p++, e1 += dx1, e2 += dx2) {
       if ((e1 | e2) < 0 || e1 + e2 > ar) continue;
       const w1 = (e1 * inv) >> 10, w2 = (e2 * inv) >> 10; // Q12
       const z = base + z0 + ((zb * w1 + zc * w2) >> 12);
@@ -461,28 +474,27 @@ function tri(s, d, base, A, B, C, ua, va, ub, vb, uc, vc) {
       ZB[p] = z;
       const l = l0 + ((lb * w1 + lc * w2) >> 12), u = (ua + ((ub * w1 + uc * w2) >> 12)) >> 4, v = (va + ((vb * w1 + vc * w2) >> 12)) >> 4;
       const o = v < 0 ? -v - 1 : v;
-      let m, h;
-      if (back) {
-        m = TEX[T + (u > 127 ? 127 : u) * 32 + (o > 31 ? 31 : o)];
-        h = BACK[clip((l + 256) >> 3, 0, 64)];
-      } else {
+      let m = TEX[T + (u > 127 ? 127 : u) * 32 + (o > 31 ? 31 : o)], h;
+      if (back) h = BACK[clip((l + 256) >> 3, 0, 64)];
+      else {
+        // the marks of its back show through a belly
+        h = BELLY[clip((256 - l) >> 3, 0, 64)] + SEEN[m];
         m = o > 27 ? 6 : 5;
-        h = BELLY[clip((256 - l) >> 3, 0, 64)];
       }
-      CB[p] = R[m * 64 + h];
+      CB[p] = own + m * 64 + h;
     }
 }
 
 function paint(s, d) {
   const lv = d.lv, nu = RIBS[lv], nv = SIDE[lv];
-  const base = (4 - d.deep) * 5000 - 8000;
+  const base = (3 - d.deep) * 4600, own = (s.D.indexOf(d) + 1) * 512;
   build(s, d);
   for (let i = 0; i < nu; i++) {
     const ua = tdiv(i * 2047, nu), ub = tdiv((i + 1) * 2047, nu);
     for (let j = 0; j < nv * 2; j++) {
       const p = i * NC + j, va = tdiv((j - nv) * 511, nv), vb = tdiv((j + 1 - nv) * 511, nv);
-      tri(s, d, base, p, p + NC, p + NC + 1, ua, va, ub, va, ub, vb);
-      tri(s, d, base, p, p + NC + 1, p + 1, ua, va, ub, vb, ua, vb);
+      tri(s, d, own, base, p, p + NC, p + NC + 1, ua, va, ub, va, ub, vb);
+      tri(s, d, own, base, p, p + NC + 1, p + 1, ua, va, ub, vb, ua, vb);
     }
   }
 }
@@ -496,15 +508,28 @@ export function draw(display, params) {
     const a = sn(i * 900 + t * 21) + sn(i * 1493 - t * 13 + 20000), b = sn(i * 577 - t * 9 + 7000);
     B[i] = a > 0 && b > 0 ? ((a >> 7) * (b >> 7)) >> 7 : 0; // 0..255
   }
-  for (let y = 0, p = 0; y < H; y++) {
-    const g = 150 - y + ((y * y) >> 9), f = H - y, sl = (y * 100) >> 8;
-    for (let x = 0; x < W; x++, p++) CB[p] = WATER[clip(g + ((B[x + sl] * f) >> 8), 0, 255)];
-  }
+  CB.fill(0);
   ZB.fill(-32768);
   for (let k = 0; k < ND; k++) for (const d of s.D) if (d.on && d.deep === k) paint(s, d);
-  for (let y = 0, p = 0; y < H; y++)
-    for (let x = 0; x < W; x++, p++) {
-      const v = CB[p];
-      display.setPixel(x, y, v >> 16, (v >> 8) & 255, v & 255);
+  for (let y = 0; y < H; y++) {
+    const g = 150 - y + ((y * y) >> 9), f = H - y, sl = (y * 100) >> 8;
+    for (let x = 0; x < W; x++) {
+      const p = y * 2 * SW + x * 2, w = WATER[clip(g + ((B[x + sl] * f) >> 8), 0, 255)];
+      let r = 0, gr = 0, b = 0;
+      // whatever swims nearer keeps the light off
+      const o = CB[p], u = o && x > 2 && y > 4 ? CB[p - 6 - 10 * SW] : 0, dark = u && (u >> 9) !== (o >> 9) && s.D[(u >> 9) - 1].deep < s.D[(o >> 9) - 1].deep;
+      for (let q = 0; q < 4; q++) {
+        const c = CB[p + (q & 1) + (q >> 1) * SW], v = c ? s.D[(c >> 9) - 1].RAMP[c & 511] : w;
+        r += v >> 16;
+        gr += (v >> 8) & 255;
+        b += v & 255;
+      }
+      if (dark) {
+        r = (r * 9) >> 4;
+        gr = (gr * 9) >> 4;
+        b = (b * 11) >> 4;
+      }
+      display.setPixel(x, y, r >> 2, gr >> 2, b >> 2);
     }
+  }
 }
