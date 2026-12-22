@@ -10,7 +10,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 320 KB in one piece from the heap: the paper in half LEDs with the way its
+// Cost. Everything is integer. setup() takes 344 KB in one piece from the heap: the paper in half LEDs with the way its
 // silk runs, the same settled to whole LEDs for this sheet and the one going, and a layer for the strings. PFMem takes
 // PSRAM first. Only the half LEDs a string swept over since the last tick are settled again, and the paper for the next
 // sheet is wiped over forty ticks. The first update pulls one whole throw before it shows anything. No libm call runs

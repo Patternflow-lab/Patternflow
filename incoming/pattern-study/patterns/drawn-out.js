@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Coil=-1..1, Strings=1..5, Tug=-1..1, Soak=-1..1
 //
-// Knob 1: Coil. How the string is laid. At -1 in a few wide bends that leave long leaves; at 1 in tight turns that leave a row of small round shells.
-// Knob 2: Strings. How many strings are laid at once, one to five. One is long and leaves petals as wide as the panel; five are short and leave a bunch.
-// Knob 3: Tug. How hard the tail is pulled. At -1 the string slides out along its own groove and leaves thin ribbons; at 1 every loop snaps shut and leaves a full petal.
-// Knob 4: Soak. How much paint the string carries. At -1 it runs dry and leaves the marks of its twist one by one; at 1 the paint lies thick and smooth.
+// Knob 1: Coil. How the string is laid: at -1 in a few wide bends, at 1 in tight coils that leave round shells.
+// Knob 2: Strings. How many are laid at once: at 1 a long one with petals as wide as the panel, at 5 a bunch of small ones.
+// Knob 3: Tug. How hard the tail is pulled: at -1 thin ribbons and open loops, at 1 every loop snaps shut and fills its petal.
+// Knob 4: Soak. How much paint the string holds: at -1 its twist prints line by line, at 1 the paint lies thick and smooth.
 //
 // String-pull painting is done with a string soaked in paint. It is laid on paper in loops with its tail hanging over the edge, a second sheet is pressed on top, and the tail is pulled. A pulled string takes the shortest way out, so each loop shrinks as it is drawn, and because it is wet it smears the paper from where the loop was to where it closed. What is left looks like silk petals. Nobody draws them. The loops and the pull do.
 // Here the top sheet is left off, so the string can be seen at work. A string is a chain of up to 150 points two and a half LEDs apart. Every tick the tail is moved on, each point is drawn towards the middle of its two neighbours, and the chain is taken up to its length again from the tail back. A string that goes round a bend rubs, so a bend pulls the next one less for every radian the string has turned since the hand. That is why the loops close one after another, from the tail to the head.
