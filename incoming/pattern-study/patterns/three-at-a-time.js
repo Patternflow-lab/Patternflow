@@ -54,7 +54,7 @@ const SKINS = [0xff3c28, 0xffbe14, 0x28c8ff, 0xff46aa, 0x78f046, 0xfaf0dc, 0x965
 function newState() {
   return {
     rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, n0: 0, cam: 0, P: 0, big: 0, next: 0,
-    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, gk: -1,
+    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, reach: 1, oP: 1, gk: -1,
     b: [], L: new Int32Array(32 * 256 * 3), hot: new Int32Array(32),
     run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0,
     buf: new Uint32Array(N), S: new Uint32Array(5 * 256),
@@ -92,15 +92,16 @@ function shape(s) {
   s.sc = isqrt(tdiv(P * 65536, 5376));
   s.g = (125 * s.sc) >> 8;
   s.vb = (((1775 * s.sc) >> 8) * (256 + tdiv(D * 309, P))) >> 9;
-  s.um = isqrt(s.g * 32 * tdiv(P * 70, 21));
-  s.gk = s.P * 1024 + s.k3 * 7 + s.k4;
+  s.um = isqrt(s.g * 32 * tdiv(P * 90, 21));
+  s.reach = tdiv(16384 + (s.m >> 1), P) + 1; // steps from the middle of the panel to its corner
+  s.gk = s.P * 262144 + (s.k3 + 256) * 512 + s.k4 + 256;
 }
 
 // one tick of a ball on its own; how hard it came down, or 0
 function fly(s, b) {
   b.u -= s.g;
   b.h += b.u;
-  b.f += (s.vb * b.vs) >> 8;
+  b.f += (s.vb * (b.vs + b.dv)) >> 8;
   if (b.f >= s.D * 16) {
     b.f -= s.D * 16;
     b.n++;
@@ -108,25 +109,29 @@ function fly(s, b) {
   }
   if (b.h >= b.r * 16 || b.u >= 0) return 0;
   b.h = b.r * 16;
-  const hit = -b.u, k = 148 + ((s.k1 * (s.k1 < 0 ? 100 : 46)) >> 8), e = clip(k + ((b.es * (512 - iabs(s.k1))) >> 9), 26, b.big ? 160 : 205);
+  const hit = -b.u, k = 160 + ((s.k1 * (s.k1 < 0 ? 112 : 44)) >> 8), e = clip(k + ((b.es * (512 - iabs(s.k1))) >> 9), 26, b.big ? 160 : 214);
   b.u = Math.min((hit * e) >> 8, s.um);
   if (b.u < s.g * 4) b.u = 0;
+  // feet have worn every tread hollow, so a ball that comes down short is sent on a little and one that comes down
+  // long is held back, and before long it lands in the middle every time: its stride is a whole number of steps
+  const off = tdiv((b.f >> 4) * 256, s.D) - 128;
+  b.vs = clip(b.vs - (off >> 4), 180, 340);
+  b.dv = -(off >> 2);
   return hit;
 }
-const wide = (s, b) => (((tdiv(s.P * 51, 256) + 307) * b.rs) >> 8) * 1;
+const wide = (s, b) => ((((s.P * 51) >> 8) + 307) * b.rs) >> 8;
 function ball(s, any, big) {
-  const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, vs: 220 + rnd(s, 84), es: rnd(s, 73) - 36, c: rnd(s, 8), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: any ? 0 : 256, big: big ? 1 : 0, last: 0 };
+  const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, dv: 0, vs: 220 + rnd(s, 84), es: rnd(s, 97) - 48, c: rnd(s, 8), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: any ? 0 : 256, big: big ? 1 : 0 };
   b.r = wide(s, b);
   b.h = b.r * 16 + s.HH * 8;
   // it has been coming down for a while before it is seen
-  for (let i = 120 + rnd(s, 60); i > 0; i--) fly(s, b);
-  const reach = tdiv((64 * 256 + ((32 * s.m) >> 6)), s.P) + 1; // steps from the middle of the panel to its corner
+  for (let i = 240 + rnd(s, 60); i > 0; i--) fly(s, b);
+  const { reach } = s;
   const k = any ? rnd(s, 2 * reach + 1) - reach : -reach - (big ? 2 : 1);
   b.n = s.n0 + k;
   const sD = k * s.D - ((s.cam * s.D) >> 16) + (b.f >> 4), span = any ? W : W + tdiv(((s.D * s.sx) >> 14) * 2 * reach, 256);
   const X = (any ? rnd(s, W) : rnd(s, span)) * 256 - 8192;
   b.w = tdiv(((X + ((sD * s.sx) >> 14)) * 256), s.cx >> 6) * 16;
-  b.last = b.n;
   return b;
 }
 
@@ -134,11 +139,11 @@ function ball(s, any, big) {
 // running along the tread only adds what is missing, so the colours stay clean.
 function lay(s, n, w, r, c, a, pool) {
   const k = n - s.n0;
-  if (k < -15 || k > 16) return;
+  if (k < -s.reach - 1 || k > s.reach + 1) return;
   const at = (n & 31) * 768, i = w >> 12, L = s.L, R = ((c >> 16) * a) >> 4, G = (((c >> 8) & 255) * a) >> 4, B = ((c & 255) * a) >> 4, rr = r * r;
-  s.hot[n & 31] = 420;
+  s.hot[n & 31] = 280;
   for (let d = -r + 1; d < r; d++) {
-    const p = tdiv((rr - d * d) * 256, rr), g = pool ? Math.min((p * p) >> 7, 256) : p, j = at + ((i + d) & 255) * 3;
+    const p = tdiv((rr - d * d) * 256, rr), g = pool ? Math.min((p * p) >> 7, 256) : Math.min(p + p, 256), j = at + ((i + d) & 255) * 3;
     if (pool) {
       L[j] += ((R - L[j]) * g) >> 8;
       L[j + 1] += ((G - L[j + 1]) * g) >> 8;
@@ -156,7 +161,7 @@ function tick(s) {
   const goal = PER[s.want];
   if (s.P !== goal) {
     const d = goal - s.P;
-    s.P += iabs(d) < 24 ? d : tdiv(d, 12) || (d > 0 ? 1 : -1);
+    s.P += iabs(d) < 24 ? d : tdiv(d, 12);
     shape(s);
   }
   s.cam += 500;
@@ -172,14 +177,14 @@ function tick(s) {
     s.hot[i]--;
     for (let j = i * 768, e = j + 768; j < e; j++) {
       const v = s.L[j];
-      if (v) s.L[j] = Math.max(v - (v >> 6) - 2, 0);
+      if (v) s.L[j] = Math.max(v - (v >> 7) - 7, 0);
     }
   }
   for (const q of s.run) {
     if (!q.a) continue;
     q.w += q.d * 5200;
     lay(s, q.n, q.w, 4, q.c, q.a, false);
-    q.a -= 3;
+    q.a -= 2;
     if (q.a < 0) q.a = 0;
   }
   if (--s.next <= 0) {
@@ -198,7 +203,7 @@ function tick(s) {
     b.r = wide(s, b);
     b.sq -= b.sq >> 3;
     b.w += b.vw;
-    b.a = (b.a + tdiv(((s.vb * b.vs) >> 8) * 41, Math.max(b.r >> 6, 1))) & 65535;
+    b.a = (b.a + tdiv(((s.vb * b.vs) >> 8) * 61, Math.max(b.r >> 4, 1))) & 65535;
     const hit = fly(s, b);
     if (hit > s.g * 8) {
       const a = clip(tdiv(hit * 256, s.sc) >> 4, 60, 420);
@@ -211,12 +216,10 @@ function tick(s) {
           q.n = b.n;
           q.w = b.w;
           q.d = d;
-          q.a = a >> 1;
+          q.a = a >> 2;
           q.c = SKINS[b.c];
         }
       b.vw = clip(b.vw + (rnd(s, 256) - 128), -400, 400);
-      b.vs = clip(b.vs + rnd(s, 25) - 12, 210, 310);
-      b.last = b.n;
       if (b.big)
         for (const o of s.b) if (o !== b && iabs(o.n - b.n) < 3 && o.u <= 0 && o.h < o.r * 16 + 8 * Q) o.u = (3000 * s.sc) >> 8;
     }
@@ -259,7 +262,7 @@ export function update(dt, input, params) {
     for (let i = 0; i < 90; i++) tick(s);
     s.init = true;
   }
-  if (s.gk !== s.P * 1024 + s.k3 * 7 + s.k4) shape(s);
+  if (s.gk !== s.P * 262144 + (s.k3 + 256) * 512 + s.k4 + 256) shape(s);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
@@ -278,18 +281,16 @@ export function draw(display, params) {
   const s = params.st, { buf, S, L, P, D, T, m, sx, cx } = s;
   const cp = (s.cam * P) >> 16, cd = (s.cam * D) >> 16, tan = tdiv(sx * 256, cx >> 6), tw = tdiv(sx * 256, ST); // Q14, Q8
   for (let x = 0; x < W; x++) X0[x] = tdiv((x * 256 - 8064) * 256, cx >> 6);
-  const nose = Math.max(T - 420, T >> 1), kT = tdiv(65536, T), kR = tdiv(65536, P - T);
+  const nose = Math.max(T - 420, T >> 1), kT = tdiv(16777216, T), kR = tdiv(16777216, P - T);
   // each step in view, all along its length: the back of the tread, its front, its nose, the riser's top and its foot
   const span = (32 * 256 * m) >> 14, k0 = Math.floor((-16384 - span + cp) / P), k1 = Math.floor((16384 + span + cp) / P);
   for (let k = k0; k <= k1; k++) {
     const n = k + s.n0, at = (n & 31) * 768, nx = ((n + 1) & 31) * 768, wk = ((k * D - cd) * tan) >> 14;
     const tone = mix(TONES[(n >> 3) & 7], TONES[((n >> 3) + 1) & 7], (n & 7) * 32);
     const t0 = dim(tone, 130), t1 = dim(tone, n & 1 ? 235 : 205), no = lit(tone, 40, 44, 50), r0 = dim(tone, 84), r1 = dim(tone, 44);
-    // which columns this step crosses
-    let xa = 0, xb = W - 1;
-    const e = ((X0[xb] + wk + ((D * tan) >> 14)) >> 8) + 1;
-    for (let w = (X0[xa] + wk) >> 8; w <= e; w++) {
-      const i = (w & 255) * 3, j = (w & 255), r = L[at + i] >> 4, g = L[at + i + 1] >> 4, b = L[at + i + 2] >> 4;
+    const e = ((X0[W - 1] + wk + ((D * tan) >> 14)) >> 8) + 1;
+    for (let w = (X0[0] + wk) >> 8; w <= e; w++) {
+      const j = w & 255, i = j * 3, r = L[at + i] >> 4, g = L[at + i + 1] >> 4, b = L[at + i + 2] >> 4;
       const R = L[nx + i] >> 5, G = L[nx + i + 1] >> 5, B = L[nx + i + 2] >> 5;
       S[j] = lit(t0, (r * 3) >> 2, (g * 3) >> 2, (b * 3) >> 2);
       S[256 + j] = lit(t1, r, g, b);
@@ -297,7 +298,7 @@ export function draw(display, params) {
       S[768 + j] = lit(r0, r >> 2, g >> 2, b >> 2);
       S[1024 + j] = lit(r1, (r >> 4) + R, (g >> 4) + G, (b >> 4) + B);
     }
-    for (let x = xa; x <= xb; x++) {
+    for (let x = 0; x < W; x++) {
       // q is how far down from the back of the step a LED is
       const top = k * P - cp + (((x * 256 - 8064) * m) >> 14) + 16384; // the back edge on the panel
       let y = Math.max((top + 127) >> 8, 0);
@@ -305,20 +306,19 @@ export function draw(display, params) {
       if (y >= end) continue;
       let q = y * 256 + 128 - top, p = x * H + y;
       const w0 = X0[x] + wk, wr = ((w0 + ((D * tan) >> 14)) >> 8) & 255;
-      let from = 0;
       for (; y < end; y++, p++, q += 256) {
         let c, into;
         if (q < T) {
           const i = ((w0 + ((q * tw) >> 8)) >> 8) & 255;
           if (q < nose) {
-            c = mix(S[i], S[256 + i], (q * kT) >> 8);
+            c = mix(S[i], S[256 + i], (q * kT) >> 16);
             into = q;
           } else {
             c = S[512 + i];
             into = q - nose;
           }
         } else {
-          c = mix(S[768 + wr], S[1024 + wr], ((q - T) * kR) >> 8);
+          c = mix(S[768 + wr], S[1024 + wr], ((q - T) * kR) >> 16);
           into = q - T;
         }
         // where an edge crosses a LED it is some of each
@@ -354,24 +354,20 @@ function shadow(s, b) {
   const { buf, P, D, T, m, sx, cx } = s, cp = (s.cam * P) >> 16, cd = (s.cam * D) >> 16;
   const up = (b.h >> 4) - b.r, r = (((b.r * b.k) >> 8) * (270 + Math.min(up >> 7, 60))) >> 8, dark = clip(190 - (up >> 7), 70, 190);
   if (r < 200) return;
-  const rr = tdiv(r * r, 256), back = tdiv(16384 * 64, ST), side = tdiv(16384 * 64, cx);
+  const ir = tdiv(1048576, r), deep = tdiv(cx * 256, ST), side = tdiv(4194304, cx); // from the panel back to the tread, Q8
+  const reach = ((r * cx) >> 14) + ((r * sx) >> 14), half = ((r * ST) >> 13) + ((r * m) >> 13) + 512;
   for (let i = 0; i < 2; i++) {
     const f = (b.f >> 4) - i * D, k = b.n - s.n0 + i;
     if (f + r < 0 || f - r > D) continue;
     // its middle on the panel
-    const X = (((b.w >> 4) * cx) >> 14) - (((k * D - cd + f) * sx) >> 14) + 8192;
-    const top = k * P - cp + 16384, reach = ((r * cx) >> 14) + ((r * sx) >> 14);
+    const X = (((b.w >> 4) * cx) >> 14) - (((k * D - cd + f) * sx) >> 14) + 8192, top = k * P - cp + 16384, down = tdiv(f * ST, cx);
     for (let x = Math.max((X - reach) >> 8, 0); x <= Math.min((X + reach) >> 8, W - 1); x++) {
-      const dx = x * 256 + 128 - X, t0 = top + (((x * 256 - 8064) * m) >> 14);
-      const y1 = Math.min((t0 + T + 127) >> 8, H), half = ((r * ST) >> 14) + ((r * m) >> 14) + 256;
-      const yc = t0 + tdiv(f * ST, cx);
-      for (let y = Math.max((t0 + 127) >> 8, (yc - half * 2) >> 8, 0); y < Math.min(y1, (yc + half * 2) >> 8); y++) {
-        const df = (((y * 256 + 128 - t0) * ((cx * 16) >> 4)) >> 4) * 16 / ST | 0;
-        const u = df - f, w = ((dx + ((u * sx) >> 14)) * side) >> 6 >> 0;
-        const d = (u * u + (w >> 0) * (w >> 0)) >> 8;
-        if (d >= rr) continue;
-        const p = x * H + y;
-        buf[p] = dim(buf[p], 256 - (dark * Math.min(((rr - d) * 2 * 256 / rr) | 0, 256) >> 8));
+      const dx = x * 256 + 128 - X, back = top + (((x * 256 - 8064) * m) >> 14), yc = back + down;
+      const end = Math.min((back + T + 127) >> 8, (yc + half) >> 8, H);
+      for (let y = Math.max((back + 127) >> 8, (yc - half) >> 8, 0), p = x * H + y; y < end; y++, p++) {
+        const u = (((y * 256 + 128 - back) * deep) >> 8) - f, w = ((dx + ((u * sx) >> 14)) * side) >> 8;
+        const a = (u * ir) >> 12, c = (w * ir) >> 12, d = a * a + c * c;
+        if (d < 65536) buf[p] = dim(buf[p], 256 - ((dark * Math.min((65536 - d) >> 7, 256)) >> 8));
       }
     }
   }

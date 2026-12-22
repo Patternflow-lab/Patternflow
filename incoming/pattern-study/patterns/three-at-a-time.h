@@ -1,0 +1,460 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Three at a Time
+// Author:  patternflow-lab
+// Lineage: original, pattern round 656
+// Twin:    incoming/pattern-study/patterns/three-at-a-time.js (the JavaScript is the source of truth)
+// Round:   656
+//
+// The device's copy of Three at a Time, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integer. setup() takes 90 KB in one piece from the heap: the frame, the light on 32 steps of
+// 256 LEDs, and five rows of colours for the step being drawn. PFMem takes PSRAM first. A step's colours are worked
+// out once along its length, so a LED of the stairs is a mix of two of them. No libm call runs after setup().
+
+#pragma once
+#include <Arduino.h>
+#include <string.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace ThreeAtATime {
+const char* NAME = "Three at a Time";
+const char* const KNOB_LABELS[4] = {"Bounce", "Flight", "Steep", "Slant"};
+
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = 64, H = 128, N = W * H;
+constexpr int32_t TICK = 16667;  // 60 ticks a second
+constexpr int32_t Q = 4096;      // the balls are in 4096ths of a LED, the stairs in 256ths
+constexpr int32_t NB = 40;       // most balls
+constexpr int32_t NR = 96;       // most lights running along the treads at once
+static const int32_t PER[5] = {11776, 7936, 5376, 3840, 2816};  // from one step to the next on the panel
+static const uint8_t MANY[5] = {7, 11, 16, 26, 38};             // balls
+constexpr int32_t ST = 9520, CT = 13335;                        // the eye looks down 35 degrees
+// treads and risers, one pair to a step, going slowly round as the stairs go down
+static const uint32_t TONES[8] = {0x3a2c9c, 0x2c3cae, 0x1c50a4, 0x2a44b4, 0x4630a4, 0x642a98, 0x7a2684, 0x582c9c};
+static const uint32_t SKINS[8] = {0xff3c28, 0xffbe14, 0x28c8ff, 0xff46aa, 0x78f046, 0xfaf0dc, 0x9650ff, 0xff7814};
+
+float bounceK = 0.0f, flightK = 2.0f, steepK = 0.0f, slantK = 0.06f;  // where the Lab opens them
+
+struct Ball {
+  int32_t n, f, h, w, r, rs, u, vw, dv, vs, es, c, a, ax, sq, k, big;
+};
+struct Run {
+  int32_t n, w, d, a;
+  uint32_t c;
+};
+struct Seen {
+  int32_t x, y, z, i;
+};
+
+static uint8_t* mem = nullptr;
+static uint32_t* BUF;  // the frame a column at a time, packed colours
+static uint32_t* S;    // the step being drawn: back of the tread, front, nose, top of the riser, foot
+static int16_t* L;     // light on each step
+static int16_t SINE[1024];
+static int16_t OUT[257];  // how far a ball comes out at each square of the way from its middle to its edge
+static int32_t X0[W];
+static Ball B[NB];
+static Run R[NR];
+static Seen O[NB];
+static int16_t hot[32];
+static uint32_t rs = 1;
+static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, slot = 0;
+static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, oP = 1, gk = -1;
+static bool init = false;
+
+static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static int32_t isqrt(uint32_t v) {
+  uint32_t r = 0, b = 1u << 30;
+  while (b > v) b >>= 2;
+  while (b) {
+    if (v >= r + b) {
+      v -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return (int32_t)r;
+}
+static inline int32_t sn(int32_t a) { return SINE[a & 1023]; }
+static inline int32_t cs(int32_t a) { return SINE[(a + 256) & 1023]; }
+static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
+  const uint32_t z = 256u - k;
+  return ((((a & 0xff00ffu) * z + (b & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((a & 0xff00u) * z + (b & 0xff00u) * k) >> 8) & 0xff00u);
+}
+static inline uint32_t dim(uint32_t c, uint32_t k) { return ((((c & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((c & 0xff00u) * k) >> 8) & 0xff00u); }
+// a base colour and the light on it
+static inline uint32_t lit(uint32_t c, int32_t r, int32_t v, int32_t b) {
+  return ((uint32_t)imin((int32_t)((c >> 16) & 255u) + r, 255) << 16) | ((uint32_t)imin((int32_t)((c >> 8) & 255u) + v, 255) << 8) | (uint32_t)imin((int32_t)(c & 255u) + b, 255);
+}
+static inline int32_t fdiv(int32_t a, int32_t b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
+static int32_t rnd(int32_t q) {
+  rs ^= rs << 13;
+  rs ^= rs >> 17;
+  rs ^= rs << 5;
+  return (int32_t)(rs >> 16) % q;
+}
+static int32_t knob256(float v, int32_t lo, int32_t hi) { return clip(PFMath::ifloor(v * 256.0f), lo, hi); }
+
+void setup() {
+  if (mem) return;
+  mem = (uint8_t*)PFMem::alloc(4 * (N + 5 * 256) + 2 * 32 * 768);
+  if (!mem) return;
+  BUF = (uint32_t*)mem;
+  S = BUF + N;
+  L = (int16_t*)(S + 5 * 256);
+  memset(mem, 0, 4 * (N + 5 * 256) + 2 * 32 * 768);
+  // Bhaskara's sine, 1024 to the turn, Q14
+  for (int32_t a = 0; a < 1024; a++) {
+    const int32_t p = a & 511, q = p * (512 - p), v = (int32_t)((int64_t)65536 * q / (327680 - q));
+    SINE[a] = (int16_t)(a < 512 ? v : -v);
+  }
+  for (int32_t i = 0; i < 257; i++) OUT[i] = (int16_t)isqrt((uint32_t)((256 - i) * 256));
+}
+
+static inline int32_t key() { return P * 262144 + (k3 + 256) * 512 + k4 + 256; }
+// the stairs as they look at this size, steepness and slant, and how things fall on them
+static void shape() {
+  const int32_t phi = 80 + ((k4 * 80) >> 8);
+  sx = sn(phi);
+  cx = cs(phi);
+  const int32_t q = 384 * (806 - k3) / (806 + k3);  // tread to riser
+  const int32_t hh = P * 16384 / (q * 64 * ST / cx + CT), d = (hh * q) >> 8;
+  if (D)
+    for (int32_t i = 0; i < many; i++) {
+      Ball& b = B[i];
+      b.f = (b.f >> 4) * d / D * 16;
+      b.h = (b.h >> 4) * hh / HH * 16;
+      b.w = (b.w >> 4) * P / oP * 16;
+    }
+  oP = P;
+  HH = hh;
+  D = d;
+  T = D * ST / cx;
+  m = sx * ST / cx;
+  sc = isqrt((uint32_t)(P * 65536 / 5376));
+  g = (125 * sc) >> 8;
+  vb = (((1775 * sc) >> 8) * (256 + D * 309 / P)) >> 9;
+  um = isqrt((uint32_t)(g * 32 * (P * 90 / 21)));
+  reach = (16384 + (m >> 1)) / P + 1;  // steps from the middle of the panel to its corner
+  gk = key();
+}
+
+// one tick of a ball on its own; how hard it came down, or 0
+static int32_t fly(Ball& b) {
+  b.u -= g;
+  b.h += b.u;
+  b.f += (vb * (b.vs + b.dv)) >> 8;
+  if (b.f >= D * 16) {
+    b.f -= D * 16;
+    b.n++;
+    b.h += HH * 16;
+  }
+  if (b.h >= b.r * 16 || b.u >= 0) return 0;
+  b.h = b.r * 16;
+  const int32_t hit = -b.u, k = 160 + ((k1 * (k1 < 0 ? 112 : 44)) >> 8), e = clip(k + ((b.es * (512 - iabs(k1))) >> 9), 26, b.big ? 160 : 214);
+  b.u = imin((hit * e) >> 8, um);
+  if (b.u < g * 4) b.u = 0;
+  // feet have worn every tread hollow, so a ball that comes down short is sent on a little and one that comes down
+  // long is held back, and before long it lands in the middle every time: its stride is a whole number of steps
+  const int32_t off = (b.f >> 4) * 256 / D - 128;
+  b.vs = clip(b.vs - (off >> 4), 180, 340);
+  b.dv = -(off >> 2);
+  return hit;
+}
+static inline int32_t wide(const Ball& b) { return ((((P * 51) >> 8) + 307) * b.rs) >> 8; }
+static void ball(Ball& b, bool any, bool giant) {
+  b.n = b.w = b.u = b.vw = b.dv = b.sq = 0;
+  b.f = (rnd(256) * D) >> 4;
+  b.rs = giant ? 560 : 190 + rnd(140);
+  b.vs = 220 + rnd(84);
+  b.es = rnd(97) - 48;
+  b.c = rnd(8);
+  b.a = rnd(1024) << 6;
+  b.ax = rnd(200) - 100;
+  b.k = any ? 0 : 256;
+  b.big = giant;
+  b.r = wide(b);
+  b.h = b.r * 16 + HH * 8;
+  // it has been coming down for a while before it is seen
+  for (int32_t i = 240 + rnd(60); i > 0; i--) fly(b);
+  const int32_t k = any ? rnd(2 * reach + 1) - reach : -reach - (giant ? 2 : 1);
+  b.n = n0 + k;
+  const int32_t sD = k * D - ((cam * D) >> 16) + (b.f >> 4), span = any ? W : W + ((D * sx) >> 14) * 2 * reach / 256;
+  const int32_t X = rnd(span) * 256 - 8192;
+  b.w = (X + ((sD * sx) >> 14)) * 256 / (cx >> 6) * 16;
+}
+
+// Light laid on a tread, about w and r LEDs either way of it. A pool takes the place of what was there and a light
+// running along the tread only adds what is missing, so the colours stay clean.
+static void lay(int32_t n, int32_t w, int32_t r, uint32_t c, int32_t a, bool pool) {
+  const int32_t k = n - n0;
+  if (k < -reach - 1 || k > reach + 1) return;
+  int16_t* row = L + (n & 31) * 768;
+  const int32_t i = w >> 12, rr = r * r;
+  const int32_t V[3] = {((int32_t)(c >> 16) * a) >> 4, ((int32_t)((c >> 8) & 255u) * a) >> 4, ((int32_t)(c & 255u) * a) >> 4};
+  hot[n & 31] = 280;
+  for (int32_t d = -r + 1; d < r; d++) {
+    const int32_t p = (rr - d * d) * 256 / rr, q = pool ? imin((p * p) >> 7, 256) : imin(p + p, 256);
+    int16_t* l = row + ((i + d) & 255) * 3;
+    for (int32_t j = 0; j < 3; j++) l[j] = (int16_t)(pool ? l[j] + (((V[j] - l[j]) * q) >> 8) : imax(l[j], (V[j] * q) >> 8));
+  }
+}
+
+// where a ball is on the panel, 256ths of a LED
+static Seen seen(const Ball& b) {
+  const int32_t k = b.n - n0, d = k * D - ((cam * D) >> 16) + (b.f >> 4);
+  const int32_t X = (((b.w >> 4) * cx) >> 14) - ((d * sx) >> 14);
+  const int32_t y = k * P - ((cam * P) >> 16) + (b.f >> 4) * ST / cx - (((b.h >> 4) * CT) >> 14);
+  return {8192 + X, 16384 + y + ((X * m) >> 14), d + (b.h >> 5), 0};
+}
+
+static void tick() {
+  const int32_t goal = PER[want];
+  if (P != goal) {
+    const int32_t d = goal - P;
+    P += iabs(d) < 24 ? d : d / 12;
+    shape();
+  }
+  cam += 500;
+  if (cam >= 65536) {
+    cam -= 65536;
+    n0++;
+    const int32_t e = (n0 + 16) & 31;
+    hot[e] = 0;
+    memset(L + e * 768, 0, 2 * 768);
+  }
+  for (int32_t i = 0; i < 32; i++) {
+    if (!hot[i]) continue;
+    hot[i]--;
+    for (int16_t *l = L + i * 768, *e = l + 768; l < e; l++) *l = (int16_t)imax(*l - (*l >> 7) - 7, 0);
+  }
+  for (int32_t i = 0; i < NR; i++) {
+    Run& q = R[i];
+    if (!q.a) continue;
+    q.w += q.d * 5200;
+    lay(q.n, q.w, 4, q.c, q.a, false);
+    q.a = imax(q.a - 2, 0);
+  }
+  if (--next <= 0) {
+    next = 1300 + rnd(1100);
+    big = 1;
+  }
+  const int32_t full = MANY[want];
+  while (many < full) ball(B[many++], true, false);
+  for (int32_t i = 0; i < many; i++) {
+    Ball& b = B[i];
+    b.k = i < full ? imin(b.k + 12, 256) : b.k - 16;
+    if (b.k <= 0) {
+      many--;
+      memmove(B + i, B + i + 1, sizeof(Ball) * (many - i));
+      i--;
+      continue;
+    }
+    b.r = wide(b);
+    b.sq -= b.sq >> 3;
+    b.w += b.vw;
+    b.a = (b.a + ((vb * b.vs) >> 8) * 61 / imax(b.r >> 4, 1)) & 65535;
+    const int32_t hit = fly(b);
+    if (hit > g * 8) {
+      const int32_t a = clip((hit * 256 / sc) >> 4, 60, 420);
+      b.sq = clip(a >> 1, 20, 130);
+      lay(b.n, b.w, clip((b.r * 5) >> 9, 4, 40), SKINS[b.c], a, true);
+      if (hit > g * 14)
+        for (int32_t d = -1; d <= 1; d += 2) {
+          Run& q = R[slot];
+          slot = slot + 1 < NR ? slot + 1 : 0;
+          q.n = b.n;
+          q.w = b.w;
+          q.d = d;
+          q.a = a >> 2;
+          q.c = SKINS[b.c];
+        }
+      b.vw = clip(b.vw + (rnd(256) - 128), -400, 400);
+      if (b.big)
+        for (int32_t j = 0; j < many; j++) {
+          Ball& o = B[j];
+          if (j != i && iabs(o.n - b.n) < 3 && o.u <= 0 && o.h < o.r * 16 + 8 * Q) o.u = (3000 * sc) >> 8;
+        }
+    }
+    const Seen e = seen(b);
+    if (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000) {
+      ball(b, false, big);
+      big = 0;
+    }
+  }
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &bounceK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &flightK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &steepK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &slantK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!mem) return;
+  k1 = knob256(bounceK, -256, 256);
+  k3 = knob256(steepK, -256, 256);
+  k4 = knob256(slantK, -256, 256);
+  want = (knob256(flightK, 0, 1024) + 128) >> 8;
+  if (!init) {
+    rs = (uint32_t)esp_random();
+    if (!rs) rs = 1;
+    P = PER[want];
+    next = 700 + rnd(700);
+    cam = rnd(256) << 8;
+    shape();
+    for (int32_t i = 0; i < 90; i++) tick();
+    init = true;
+  }
+  if (gk != key()) shape();
+  acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  while (acc >= TICK) {
+    acc -= TICK;
+    tick();
+  }
+}
+
+static void stairs() {
+  const int32_t cp = (cam * P) >> 16, cd = (cam * D) >> 16, tan = sx * 256 / (cx >> 6), tw = sx * 256 / ST;  // Q14, Q8
+  for (int32_t x = 0; x < W; x++) X0[x] = (x * 256 - 8064) * 256 / (cx >> 6);
+  const int32_t nose = imax(T - 420, T >> 1), kT = 16777216 / T, kR = 16777216 / (P - T), run = (D * tan) >> 14;
+  // each step in view, all along its length: the back of the tread, its front, its nose, the riser's top and its foot
+  const int32_t span = (8192 * m) >> 14, k0 = fdiv(-16384 - span + cp, P), k9 = fdiv(16384 + span + cp, P);
+  for (int32_t k = k0; k <= k9; k++) {
+    const int32_t n = k + n0, wk = ((k * D - cd) * tan) >> 14;
+    const int16_t *la = L + (n & 31) * 768, *lb = L + ((n + 1) & 31) * 768;
+    const uint32_t tone = mix(TONES[(n >> 3) & 7], TONES[((n >> 3) + 1) & 7], (uint32_t)((n & 7) * 32));
+    const uint32_t t0 = dim(tone, 130), t1 = dim(tone, n & 1 ? 235 : 205), no = lit(tone, 40, 44, 50), r0 = dim(tone, 84), r1 = dim(tone, 44);
+    const int32_t e = ((X0[W - 1] + wk + run) >> 8) + 1;
+    for (int32_t w = (X0[0] + wk) >> 8; w <= e; w++) {
+      const int32_t j = w & 255, i = j * 3, r = la[i] >> 4, v = la[i + 1] >> 4, b = la[i + 2] >> 4;
+      S[j] = lit(t0, (r * 3) >> 2, (v * 3) >> 2, (b * 3) >> 2);
+      S[256 + j] = lit(t1, r, v, b);
+      S[512 + j] = lit(no, r + (r >> 2), v + (v >> 2), b + (b >> 2));
+      S[768 + j] = lit(r0, r >> 2, v >> 2, b >> 2);
+      S[1024 + j] = lit(r1, (r >> 4) + (lb[i] >> 5), (v >> 4) + (lb[i + 1] >> 5), (b >> 4) + (lb[i + 2] >> 5));
+    }
+    for (int32_t x = 0; x < W; x++) {
+      // q is how far down from the back of the step a LED is
+      const int32_t top = k * P - cp + (((x * 256 - 8064) * m) >> 14) + 16384;  // the back edge on the panel
+      int32_t y = imax((top + 127) >> 8, 0);
+      const int32_t end = imin((top + P + 127) >> 8, H);
+      if (y >= end) continue;
+      int32_t q = y * 256 + 128 - top;
+      uint32_t* p = BUF + x * H + y;
+      const int32_t w0 = X0[x] + wk, wr = ((w0 + run) >> 8) & 255;
+      for (; y < end; y++, p++, q += 256) {
+        uint32_t c;
+        int32_t into;
+        if (q < T) {
+          const int32_t i = ((w0 + ((q * tw) >> 8)) >> 8) & 255;
+          if (q < nose) {
+            c = mix(S[i], S[256 + i], (uint32_t)((q * kT) >> 16));
+            into = q;
+          } else {
+            c = S[512 + i];
+            into = q - nose;
+          }
+        } else {
+          c = mix(S[768 + wr], S[1024 + wr], (uint32_t)(((q - T) * kR) >> 16));
+          into = q - T;
+        }
+        // where an edge crosses a LED it is some of each
+        if (into < 256 && y) {
+          if (into < 128) c = mix(p[-1], c, (uint32_t)(128 + into));
+          else p[-1] = mix(p[-1], c, (uint32_t)(into - 128));
+        }
+        *p = c;
+      }
+    }
+  }
+}
+
+// the dark a ball leaves on the treads straight under it
+static void shadow(const Ball& b) {
+  const int32_t cp = (cam * P) >> 16, cd = (cam * D) >> 16;
+  const int32_t up = (b.h >> 4) - b.r, r = (((b.r * b.k) >> 8) * (270 + imin(up >> 7, 60))) >> 8, dark = clip(190 - (up >> 7), 70, 190);
+  if (r < 200) return;
+  const int32_t ir = 1048576 / r, deep = cx * 256 / ST, side = 4194304 / cx;  // from the panel back to the tread, Q8
+  const int32_t rx = ((r * cx) >> 14) + ((r * sx) >> 14), half = ((r * ST) >> 13) + ((r * m) >> 13) + 512;
+  for (int32_t i = 0; i < 2; i++) {
+    const int32_t f = (b.f >> 4) - i * D, k = b.n - n0 + i;
+    if (f + r < 0 || f - r > D) continue;
+    // its middle on the panel
+    const int32_t X = (((b.w >> 4) * cx) >> 14) - (((k * D - cd + f) * sx) >> 14) + 8192, top = k * P - cp + 16384, down = f * ST / cx;
+    for (int32_t x = imax((X - rx) >> 8, 0); x <= imin((X + rx) >> 8, W - 1); x++) {
+      const int32_t dx = x * 256 + 128 - X, back = top + (((x * 256 - 8064) * m) >> 14), yc = back + down;
+      const int32_t end = imin(imin((back + T + 127) >> 8, (yc + half) >> 8), H);
+      int32_t y = imax(imax((back + 127) >> 8, (yc - half) >> 8), 0);
+      for (uint32_t* p = BUF + x * H + y; y < end; y++, p++) {
+        const int32_t u = (((y * 256 + 128 - back) * deep) >> 8) - f, w = ((dx + ((u * sx) >> 14)) * side) >> 8;
+        const int32_t a = (u * ir) >> 12, c = (w * ir) >> 12, d = a * a + c * c;
+        if (d < 65536) *p = dim(*p, (uint32_t)(256 - ((dark * imin((65536 - d) >> 7, 256)) >> 8)));
+      }
+    }
+  }
+}
+
+static void orb(const Ball& b, int32_t X, int32_t Y) {
+  const int32_t r = (b.r * b.k) >> 8;
+  const uint32_t c = SKINS[b.c];
+  if (r < 100) return;
+  Y += (r * b.sq) >> 9;
+  const int32_t rx = r + ((r * b.sq) >> 9), ry = r - ((r * b.sq) >> 9), ix = 1048576 / rx, iy = 1048576 / ry;
+  // which way its stripe faces: it rolls about a line along the tread
+  const int32_t a = b.a >> 6, co = (cs(a) * 230) >> 14, si = (sn(a) * 230) >> 14, on = ((si * cx) + (b.ax * sx)) >> 14;
+  const int32_t nx = (b.ax * cx - si * sx) >> 14, ny = (on * ST - co * CT) >> 14, nz = (on * CT + co * ST) >> 14;
+  for (int32_t x = imax((X - rx - 128) >> 8, 0); x <= imin((X + rx + 128) >> 8, W - 1); x++) {
+    const int32_t u = ((x * 256 + 128 - X) * ix) >> 12, uu = u * u, end = imin((Y + ry + 128) >> 8, H - 1);
+    int32_t y = imax((Y - ry - 128) >> 8, 0);
+    for (uint32_t* p = BUF + x * H + y; y <= end; y++, p++) {
+      const int32_t v = ((y * 256 + 128 - Y) * iy) >> 12, d = uu + v * v;
+      const int32_t cover = (((65536 - d) * r) >> 17) + 128;
+      if (cover <= 0) continue;
+      const int32_t z = d < 65536 ? OUT[d >> 8] : 0;
+      const int32_t l = clip(98 + ((-u * 67 - v * 119 + z * 122) >> 8), 44, 290), sp = (-u * 82 - v * 141 + z * 197) >> 8;
+      const int32_t st = iabs((u * nx + v * ny + z * nz) >> 8);
+      uint32_t q = st < 50 ? 0xfff8e8u : st < 66 ? mix(0xfff8e8u, c, (uint32_t)((st - 50) * 16)) : c;
+      const int32_t s = sp > 238 ? (sp - 238) * 11 : 0;
+      q = ((uint32_t)imin(((int32_t)(q >> 16) * l >> 8) + s, 255) << 16) | ((uint32_t)imin(((int32_t)((q >> 8) & 255u) * l >> 8) + s, 255) << 8) | (uint32_t)imin(((int32_t)(q & 255u) * l >> 8) + s, 255);
+      *p = cover >= 256 ? q : mix(*p, q, (uint32_t)cover);
+    }
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!mem) {
+    PFCanvas::present();
+    return;
+  }
+  stairs();
+  // the balls, those further off first
+  for (int32_t i = 0; i < many; i++) {
+    Seen o = seen(B[i]);
+    o.i = i;
+    int32_t j = i;
+    for (; j > 0 && O[j - 1].z > o.z; j--) O[j] = O[j - 1];
+    O[j] = o;
+  }
+  for (int32_t i = 0; i < many; i++) shadow(B[O[i].i]);
+  for (int32_t i = 0; i < many; i++) orb(B[O[i].i], O[i].x, O[i].y);
+  const uint32_t* p = BUF;
+  for (int32_t x = 0; x < W; x++)
+    for (int32_t y = 0; y < H; y++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
+  PFCanvas::present();
+}
+}  // namespace ThreeAtATime
