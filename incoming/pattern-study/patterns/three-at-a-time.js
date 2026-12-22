@@ -115,7 +115,7 @@ function fly(s, b) {
   }
   if (b.h >= b.r * 16 || b.u >= 0) return 0;
   b.h = b.r * 16;
-  const hit = -b.u, k = 160 + ((s.k1 * (s.k1 < 0 ? 112 : 44)) >> 8), e = clip(k + ((b.es * (512 - iabs(s.k1))) >> 9), 26, b.big ? 160 : 214);
+  const hit = -b.u, k = 160 + ((s.k1 * (s.k1 < 0 ? 112 : 44)) >> 8), e = clip(k + ((b.es * (512 - iabs(s.k1))) >> 9), 26, 214);
   b.u = Math.min((hit * e) >> 8, s.um);
   if (b.u < s.g * 4) b.u = 0;
   // feet have worn every tread hollow, so a ball that comes down short is sent on a little and one that comes down
@@ -137,6 +137,10 @@ function dealt(s) {
 // in at the top, or, with at in 256ths of the way down, already on its way
 function ball(s, at, big) {
   const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, dv: 0, vs: 220 + rnd(s, 84), es: rnd(s, 97) - 48, c: dealt(s), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: at ? 0 : 256, big: big ? 1 : 0 };
+  if (big) {
+    b.vs = 300;
+    b.es = 14;
+  }
   b.r = wide(s, b);
   b.h = b.r * 16 + s.HH * 8;
   // it has been coming down for a while before it is seen
@@ -148,7 +152,8 @@ function ball(s, at, big) {
   // they cross to the left on the way down, so some set out from beyond the right edge, and each sets out a golden
   // section of the width on from the last
   s.gold = (s.gold + 40503 + rnd(s, 5000)) & 65535;
-  const X = ((s.gold * (W + s.aside - ((s.aside * at) >> 8))) >> 8) - 8192;
+  // the big one goes right through the middle
+  const X = (big ? 6144 + s.aside * 128 + (s.gold >> 4) : (s.gold * (W + s.aside - ((s.aside * at) >> 8))) >> 8) - 8192;
   b.w = tdiv(((X + ((sD * s.sx) >> 14)) * 256), s.cx >> 6) * 16;
   return b;
 }

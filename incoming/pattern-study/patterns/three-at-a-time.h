@@ -173,7 +173,7 @@ static int32_t fly(Ball& b) {
   }
   if (b.h >= b.r * 16 || b.u >= 0) return 0;
   b.h = b.r * 16;
-  const int32_t hit = -b.u, k = 160 + ((k1 * (k1 < 0 ? 112 : 44)) >> 8), e = clip(k + ((b.es * (512 - iabs(k1))) >> 9), 26, b.big ? 160 : 214);
+  const int32_t hit = -b.u, k = 160 + ((k1 * (k1 < 0 ? 112 : 44)) >> 8), e = clip(k + ((b.es * (512 - iabs(k1))) >> 9), 26, 214);
   b.u = imin((hit * e) >> 8, um);
   if (b.u < g * 4) b.u = 0;
   // feet have worn every tread hollow, so a ball that comes down short is sent on a little and one that comes down
@@ -204,6 +204,10 @@ static void ball(Ball& b, int32_t at, bool giant) {
   b.ax = rnd(200) - 100;
   b.k = at ? 0 : 256;
   b.big = giant;
+  if (giant) {
+    b.vs = 300;
+    b.es = 14;
+  }
   b.r = wide(b);
   b.h = b.r * 16 + HH * 8;
   // it has been coming down for a while before it is seen
@@ -214,7 +218,8 @@ static void ball(Ball& b, int32_t at, bool giant) {
   // they cross to the left on the way down, so some set out from beyond the right edge, and each sets out a golden
   // section of the width on from the last
   gold = (gold + 40503 + rnd(5000)) & 65535;
-  const int32_t X = ((gold * (W + aside - ((aside * at) >> 8))) >> 8) - 8192;
+  // the big one goes right through the middle
+  const int32_t X = (giant ? 6144 + aside * 128 + (gold >> 4) : (gold * (W + aside - ((aside * at) >> 8))) >> 8) - 8192;
   b.w = (X + ((sD * sx) >> 14)) * 256 / (cx >> 6) * 16;
 }
 
