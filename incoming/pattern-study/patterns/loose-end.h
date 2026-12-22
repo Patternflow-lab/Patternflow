@@ -10,8 +10,8 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 64 KB in one piece from the heap, the frame and the table under the
-// sticks. PFMem takes PSRAM first. A frame is a copy of the table and up to 120 sticks over it, each walked a row at a
+// Cost. Everything is integer. setup() takes 103 KB in one piece from the heap: the frame, the table, and the
+// sticks. PFMem takes PSRAM first. A frame is a copy of the table and up to 110 sticks over it, each walked a row at a
 // time between its own edges, so a LED is worked out only where a stick or its shadow lies. The first frame runs 420
 // ticks, so that a ribbon is already on the table. No libm call runs after setup().
 
@@ -39,8 +39,8 @@ constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t NB = 132;      // most sticks
 static const int32_t LEN[5] = {10240, 8192, 6400, 4864, 3840};  // how long, 256ths of a LED
 static const int32_t WID[5] = {1860, 1536, 1230, 980, 790};     // and how wide
-static const int32_t NUM[5] = {23, 34, 52, 82, 120};
-constexpr int32_t G = 296;    // falls this much faster each tick, 4096ths of a LED
+static const int32_t NUM[5] = {23, 34, 52, 80, 110};
+constexpr int32_t G = 390;    // falls this much faster each tick, 4096ths of a LED
 constexpr int32_t CAM = 160;  // the eye is this many LEDs up
 // the paint, once round
 static const uint32_t STOPS[10] = {0xff2c28, 0xff6e0a, 0xffbe14, 0xaadc1e, 0x1ec85a, 0x0ac8c8, 0x1e82ff, 0x6450ff, 0xc83cf0, 0xff3c96};
@@ -211,7 +211,7 @@ static void release(Stick& q, int32_t pa) {
   q.m = AIR;
   q.hits = 0;
   q.p = 0;
-  q.vh = ((3200 + ((f * 11000) >> 9)) * (205 + rnd(102))) >> 8;
+  q.vh = ((3700 + ((f * 12600) >> 9)) * (205 + rnd(102))) >> 8;
   q.va = ((rnd(2400) - 1200) * (f + 160)) >> 9;
   q.vp = 900 + rnd(1300);
   if (!rnd(2)) q.vp = -q.vp;
@@ -329,23 +329,23 @@ static void tick() {
     }
   } else {
     speed = 0;
-    rise -= rise >> 3;
+    rise -= rise >> 2;
     if (rise < 8) rise = 0;
   }
   // the end shivers when it is about to go, and rears up as it goes
-  const int32_t shiver = run ? 0 : imin(held * 12, 500);
+  const int32_t shiver = run ? 0 : imin(held * 16, 700);
   for (int32_t i = 0; i < 7 && i < ready; i++) {
     Stick& q = st[Q[(tail + i) & 255]];
     const int32_t z = 7 - i;
     q.h = z * z * rise * 7;
-    q.a = (q.a1 + ((sn((int32_t)((t * 11000u + (uint32_t)i * 14000u) & 65535u)) * ((shiver * z) >> 3)) >> 14)) & 65535;
+    q.a = (q.a1 + ((sn((int32_t)((t * 11000u + (uint32_t)i * 14000u) & 65535u)) * ((shiver * imax(z - 2, 0)) >> 3)) >> 14)) & 65535;
   }
   if (ready > 7) st[Q[(tail + 7) & 255]].h = 0;
   for (int32_t i = 0; i < NB; i++) {
     Stick& q = st[i];
-    if (q.on) q.on = (int16_t)(q.on - (q.m == PILE ? 2 : 8));
+    if (q.on) q.on = (int16_t)(q.on - (q.m == PILE ? 4 : 12));
     if (q.m == HAND) {
-      q.k = (int16_t)(q.k + 10);
+      q.k = (int16_t)(q.k + 13);
       const int32_t k = imin(q.k, 256), e = (k * k * (768 - 2 * k)) >> 16;  // 0 to 256
       int32_t da = (q.a1 - q.a0) & 65535;
       if (da >= 32768) da -= 65536;
@@ -502,21 +502,20 @@ static inline int32_t rim(int32_t w) { return clip(w - 6, 0, 8) + clip(w + 6, -8
 static inline uint32_t tone(uint32_t paint, int32_t l) { return l > 256 ? lift(paint, l - 256) : dim(paint, (uint32_t)imax(l, 40)); }
 // A stick on the bed, with the dark it throws on whatever is under it, where it is due.
 static void lay(const Look& q) {
-  const int32_t c = cs(q.a) >> 2, si = sn(q.a) >> 2;  // Q12
-  const int32_t su = (q.ox * c + q.oy * si) >> 12, sv = (q.oy * c - q.ox * si) >> 12;
-  int32_t y0, y1;
-  bounds(q, c, si, su, sv, y0, y1);
-  y0 = imax(y0, due0);
-  y1 = imin(y1, due1);
-  uint32_t any[2] = {0, 0};
-  for (int32_t y = y0; y <= y1; y++) {
-    any[0] |= DUE[y * 2];
-    any[1] |= DUE[y * 2 + 1];
-  }
-  const int32_t hl = q.hl, E = q.r + 128, iw = 65536 / q.r, lum = q.lum, dark = q.dark;
-  const int32_t ex = ((iabs(c) * hl) >> 12) + E, xl = imax((q.x - ex) >> 8, 0), xr = imin((q.x + ex + q.ox) >> 8, W - 1);
+  const int32_t c = cs(q.a) >> 2, si = sn(q.a) >> 2, hl = q.hl, E = q.r + 128;  // Q12
+  // most sticks lie nowhere near what is due
+  const int32_t ex = ((iabs(c) * hl) >> 12) + E, ey = ((iabs(si) * hl) >> 12) + E;
+  const int32_t xl = imax((q.x - ex) >> 8, 0), xr = imin((q.x + ex + q.ox) >> 8, W - 1);
+  int32_t y0 = imax((q.y - ey) >> 8, due0), y1 = imin((q.y + ey + q.oy) >> 8, due1);
   if (xl > xr) return;
-  if (!((xl < 32 ? any[0] & bits(xl, imin(xr, 31)) : 0) | (xr > 31 ? any[1] & bits(imax(xl, 32) - 32, xr - 32) : 0))) return;
+  const uint32_t ma = xl < 32 ? bits(xl, imin(xr, 31)) : 0, mb = xr > 31 ? bits(imax(xl, 32) - 32, xr - 32) : 0;
+  while (y0 <= y1 && !((DUE[y0 * 2] & ma) | (DUE[y0 * 2 + 1] & mb))) y0++;
+  while (y0 <= y1 && !((DUE[y1 * 2] & ma) | (DUE[y1 * 2 + 1] & mb))) y1--;
+  if (y0 > y1) return;
+  const int32_t su = (q.ox * c + q.oy * si) >> 12, sv = (q.oy * c - q.ox * si) >> 12;
+  int32_t ya, yb;
+  bounds(q, c, si, su, sv, ya, yb);
+  const int32_t iw = 65536 / q.r, lum = q.lum, dark = q.dark;
   // the light is up and to the left: which long edge it catches
   const int32_t edge = (si * 154 - c * 205) >> 12, under = (-hl) >> 1;
   const int32_t oc = cs(q.ua) >> 2, os = sn(q.ua) >> 2, osu = (230 * oc + 300 * os) >> 12, osv = (300 * oc - 230 * os) >> 12;
@@ -618,7 +617,7 @@ void draw() {
   for (int32_t i = 0; i < np + head - tail; i++) {
     const uint8_t id = i < np ? pile[i] : Q[(tail + i - np) & 255];
     const Stick& q = st[id];
-    Look s = {q.x >> 4, q.y >> 4, q.a, hl, r, 118 + (q.on & 112), 220, 280, 130, 0, 0, 0, 0, PAINT[q.hue]};
+    Look s = {q.x >> 4, q.y >> 4, q.a, hl, r, 118 + (q.on & 96), 220, 280, 130, 0, 0, 0, 0, PAINT[q.hue]};
     if (i >= np) {
       if (q.m != WOVE) break;
       const int32_t j = tail + i - np, sc = CAM * 4096 / (CAM - (q.h >> 12));
@@ -641,7 +640,8 @@ void draw() {
       }
     }
     if (!lies[id] || memcmp(&s, HAD + id, sizeof s)) {
-      if (lies[id]) mark(HAD[id]);
+      const Look& o = HAD[id];
+      if (lies[id] && (o.x != s.x || o.y != s.y || o.a != s.a || o.hl != s.hl || o.r != s.r || o.ox != s.ox)) mark(o);
       mark(s);
       HAD[id] = s;
     }

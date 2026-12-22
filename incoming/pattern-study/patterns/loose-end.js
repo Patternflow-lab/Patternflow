@@ -13,7 +13,7 @@
 //
 // Knob 1: Grip. How long the end is held. At -1 hardly at all, so a short stub is woven just ahead of the sticks flying
 // off it, and at 1 until nearly every stick is in the ribbon, which then goes from end to end.
-// Knob 2: Sticks. From twenty big ones at 0 to a hundred and twenty small ones in a long thin ribbon at 4.
+// Knob 2: Sticks. From twenty big ones at 0 to a hundred and ten small ones in a long thin ribbon at 4.
 // Knob 3: Splay. How far the sticks are turned across the ribbon, from a narrow plait at -1 to a wide lattice at 1.
 // Knob 4: Fling. How hard a freed stick jumps. At -1 it flops down beside its place, at 1 it comes up at your face.
 
@@ -22,8 +22,8 @@ const TICK = 16667; // 60 ticks a second
 const NB = 132; // most sticks
 const LEN = [10240, 8192, 6400, 4864, 3840]; // how long, 256ths of a LED
 const WID = [1860, 1536, 1230, 980, 790]; // and how wide
-const NUM = [23, 34, 52, 82, 120];
-const G = 296; // falls this much faster each tick, 4096ths of a LED
+const NUM = [23, 34, 52, 80, 110];
+const G = 390; // falls this much faster each tick, 4096ths of a LED
 const CAM = 160; // the eye is this many LEDs up
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -166,7 +166,7 @@ function free(s, q, pa) {
   q.m = AIR;
   q.hits = 0;
   q.p = 0;
-  q.vh = ((3200 + ((f * 11000) >> 9)) * (205 + rnd(s, 102))) >> 8;
+  q.vh = ((3700 + ((f * 12600) >> 9)) * (205 + rnd(s, 102))) >> 8;
   q.va = (rnd(s, 2400) - 1200) * (f + 160) >> 9;
   q.vp = 900 + rnd(s, 1300);
   if (!rnd(s, 2)) q.vp = -q.vp;
@@ -284,22 +284,22 @@ function tick(s) {
     }
   } else {
     s.speed = 0;
-    s.rise -= s.rise >> 3;
+    s.rise -= s.rise >> 2;
     if (s.rise < 8) s.rise = 0;
   }
   // the end shivers when it is about to go, and rears up as it goes
-  const shiver = s.run ? 0 : Math.min(s.held * 12, 500);
+  const shiver = s.run ? 0 : Math.min(s.held * 16, 700);
   for (let i = 0; i < 7 && i < ready; i++) {
     const q = st[Q[(s.tail + i) & 255]], z = 7 - i;
     q.h = z * z * s.rise * 7;
-    q.a = (q.a1 + ((sn(s.t * 11000 + i * 14000) * ((shiver * z) >> 3)) >> 14)) & 65535;
+    q.a = (q.a1 + ((sn(s.t * 11000 + i * 14000) * ((shiver * Math.max(z - 2, 0)) >> 3)) >> 14)) & 65535;
   }
   if (ready > 7) st[Q[(s.tail + 7) & 255]].h = 0;
   for (let i = 0; i < NB; i++) {
     const q = st[i];
-    if (q.on) q.on -= q.m === PILE ? 2 : 8;
+    if (q.on) q.on -= q.m === PILE ? 4 : 12;
     if (q.m === HAND) {
-      q.k += 10;
+      q.k += 13;
       const k = Math.min(q.k, 256), e = (k * k * (768 - 2 * k)) >> 16; // 0 to 256
       let da = (q.a1 - q.a0) & 65535;
       if (da >= 32768) da -= 65536;
@@ -465,7 +465,7 @@ export function draw(display, params) {
   const r = s.wd >> 1, hl = (s.L >> 1) - r;
   for (let i = 0; i < s.np; i++) {
     const q = st[pile[i]];
-    bar(buf, q.x >> 4, q.y >> 4, q.a, hl, r, PAINT[q.hue], 118 + (q.on & 112), 220, 280, 130, null);
+    bar(buf, q.x >> 4, q.y >> 4, q.a, hl, r, PAINT[q.hue], 118 + (q.on & 96), 220, 280, 130, null);
   }
   const bend = tdiv(512 * 4096, (s.L * 73) >> 8);
   for (let i = s.tail; i < s.head; i++) {
