@@ -223,8 +223,15 @@ function hands(s) {
   } else return;
   const { ev, et } = s;
   if (ev === 0) {
-    // let go of: nothing weighs anything until it lands
-    if (et === 77) for (const b of s.b) (b.vx += rnd(s, 1500) - 750), (b.vy += rnd(s, 1500) - 750);
+    // let go of: nothing weighs anything until it lands, and it all comes up off the floor
+    if (et === 77) {
+      const a = 768 + (s.dn >> 6);
+      for (const b of s.b) {
+        const v = 1200 + rnd(s, 3600);
+        b.vx += ((cs(a) * v) >> 14) + rnd(s, 3000) - 1500;
+        b.vy += ((sn(a) * v) >> 14) + rnd(s, 3000) - 1500;
+      }
+    }
     s.G = et ? 0 : 12000;
   } else if (ev === 1) {
     // shaken

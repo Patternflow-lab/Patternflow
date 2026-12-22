@@ -298,12 +298,15 @@ static void hands() {
     side = rnd(2) ? 1 : -1;
   } else return;
   if (ev == 0) {
-    // let go of: nothing weighs anything until it lands
-    if (et == 77)
+    // let go of: nothing weighs anything until it lands, and it all comes up off the floor
+    if (et == 77) {
+      const int32_t a = 768 + (dn >> 6);
       for (int32_t i = 0; i < have; i++) {
-        B[i].vx += rnd(1500) - 750;
-        B[i].vy += rnd(1500) - 750;
+        const int32_t v = 1200 + rnd(3600);
+        B[i].vx += ((cs(a) * v) >> 14) + rnd(3000) - 1500;
+        B[i].vy += ((sn(a) * v) >> 14) + rnd(3000) - 1500;
       }
+    }
     G = et ? 0 : 12000;
   } else if (ev == 1) {
     // shaken
