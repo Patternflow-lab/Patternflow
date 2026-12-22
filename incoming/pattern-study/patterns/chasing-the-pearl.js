@@ -51,7 +51,7 @@ for (let a = 0; a < 512; a++) {
 
 // by how many dance: half a body's width, LEDs Q6, and its length in steps
 const WD = [608, 500, 410, 346, 294];
-const LN = [440, 350, 268, 232, 204];
+const LN = [440, 350, 244, 232, 204];
 
 // the cloth: main, trim, fin and ruffle, each in shade, in plain light and in full light
 const NC = 7;
@@ -266,6 +266,16 @@ function plan(s, d) {
       }
     }
   for (let j = 0; j < ND; j++) if (s.D[j] !== d && s.D[j].on) ahead(s, s.D[j], j * 64);
+  // which way that is and how far
+  const hx = gx - (d.x >> 8), hy = gy - (d.y >> 8);
+  let to = 0, way = 0;
+  for (let b = 0; b < 1024; b += 16) {
+    const q = hx * SIN[(b + 256) & 1023] + hy * SIN[b];
+    if (q > way) {
+      way = q;
+      to = b;
+    }
+  }
   let best = -1000000000, bn = 0;
   for (let c = 0; c < 18; c++) {
     let n;
@@ -275,6 +285,14 @@ function plan(s, d) {
       Q[1] = 1 + tdiv(rnd(s, 640) * 64, k);
       Q[2] = 0;
       Q[3] = 260;
+      n = 4;
+    } else if (c < 4 - tdiv(s.k1 * 3, 256)) {
+      // round until it faces there, and straight on
+      const k = tdiv(KQ, (d.w >> 6) + 5 + rnd(s, 8)), g = c & 1 ? 1 : -1;
+      Q[0] = g * k;
+      Q[1] = 1 + tdiv(((g * (to - (d.a >> 6))) & 1023) * 64, k);
+      Q[2] = 0;
+      Q[3] = 1 + (way >> 14);
       n = 4;
     } else n = figure(s, d);
     let x = d.x, y = d.y, a = d.a, k = d.k, sc = 0, m = 0, hit = 0;
@@ -302,7 +320,7 @@ function plan(s, d) {
           sc -= 12 + ((ox + oy) >> 8) * 5;
         }
       }
-    let v = (d.out ? sc : tdiv(sc * 64, m)) - (hit >> 4);
+    let v = (d.out ? sc : tdiv(sc * 64, m)) - (hit >> 2);
     if (!d.out) {
       // it should not end up facing off the square
       const ex = x + ((SIN[((a >> 6) + 256) & 1023] * 5120) >> 14), ey = y + ((SIN[a >> 6] * 5120) >> 14);
@@ -428,10 +446,18 @@ function enter(s, d) {
 function tick(s) {
   s.t++;
   const c = s.nd - 1;
+  // the next one runs in when the head of the one that is leaving is off the square
+  let heads = 0, stay = 0;
+  for (const d of s.D) {
+    if (d.on && !d.out) stay++;
+    if (d.on && !(d.out && d.gone)) heads++;
+  }
   for (let j = 0; j < ND; j++) {
     const d = s.D[j];
     if (!d.on) {
-      if (j >= s.nd) continue;
+      if (heads >= s.nd) continue;
+      heads++;
+      stay++;
       d.w = WD[c];
       d.len = LN[c];
       enter(s, d);
@@ -440,16 +466,18 @@ function tick(s) {
     if (d.w !== WD[c]) d.w += d.w < WD[c] ? 1 : -1;
     if (d.len !== LN[c]) d.len += d.len < LN[c] ? 1 : -1;
     if (d.life > 0) d.life--;
-    if (!d.out && (d.life === 0 || j >= s.nd)) {
-      // one at a time: while another is on its way in or out the dance goes on
+    if (!d.out && (d.life === 0 || stay > s.nd)) {
+      // one at a time, while another is on its way in or out the dance goes on; but those a turn of
+      // Dragons sends off go at once, and faster
       let busy = 0;
-      if (j < s.nd) for (let i = 0; i < ND; i++) if (i !== j && s.D[i].on && (s.D[i].out || s.D[i].n < s.D[i].len)) busy = 1;
+      if (stay <= s.nd) for (const e of s.D) if (e !== d && e.on && (e.out || e.n < e.len)) busy = 1;
       if (!busy) {
-        d.out = 1;
+        d.out = stay > s.nd ? 2 : 1;
+        stay--;
         d.pi = d.pn;
       }
     }
-    d.acc += (j >= s.nd ? 300 : d.sp) + ((SIN[(s.t * 3 + j * 300) & 1023] * 40) >> 14);
+    d.acc += (d.out === 2 ? 300 : d.sp) + ((SIN[(s.t * 3 + j * 300) & 1023] * 40) >> 14);
     while (d.acc >= 256) {
       d.acc -= 256;
       step(s, d);
@@ -614,6 +642,7 @@ function slice(s, d, a, b, mid, key) {
   side(o, b.x, b.y, TN[b.a & 511], b.ny < 0);
   if (dy !== ay) side(o, ax, ay, tdiv((dx - ax) * 256, dy - ay), dy < ay);
   if (ey !== by) side(o, bx, by, tdiv((ex - bx) * 256, ey - by), ey > by);
+  if (!o.l.length || !o.r.length) return; // folded over on itself
   const Nx = (a.nx + b.nx) >> 1, Ny = (a.ny + b.ny) >> 1, px = 32 - cx - ux, py = 32 - cy - uy;
   // how far across the body the first LED of the square is, 65536 to a 32nd, how far behind the head,
   // LEDs Q20, and how that goes by the LED and by the row
@@ -682,13 +711,15 @@ function pearl(s, d) {
     }
 }
 
+// the brightest a stone, a joint or a scrap of paper gets, for where the light of two pearls falls
+const brim = (c) => (c < 29 * RW ? 29 : c < 30 * RW ? 30 : 34) * RW - 1;
 // the glow a pearl throws on the ground
 function glow(s, d) {
   const j = (d.n - 1) & NM, cx = d.X[j] >> 6, cy = d.Y[j] >> 6;
   for (let y = Math.max(cy - GR, 0); y <= cy + GR && y < H; y++)
     for (let x = Math.max(cx - GR, 0); x <= cx + GR && x < W; x++) {
-      const q = GR * GR - (x - cx) * (x - cx) - (y - cy) * (y - cy);
-      if (q > 0) s.CB[y * W + x] += (q * 48) >> 8;
+      const q = GR * GR - (x - cx) * (x - cx) - (y - cy) * (y - cy), p = y * W + x, c = s.CB[p];
+      if (q > 0) s.CB[p] = Math.min(c + ((q * 48) >> 8), brim(c));
     }
 }
 

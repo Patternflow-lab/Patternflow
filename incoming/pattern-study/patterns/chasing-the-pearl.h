@@ -11,8 +11,8 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() builds a sine, 96 shades of 34 cloths and
-// stones, and takes 91 KB from the heap: 28 KB for the last 512 steps of five
-// paths, 32 KB for the square with and without the pearls' glow, 30 KB for the
+// stones, and takes 94 KB from the heap: 28 KB for the last 512 steps of five
+// paths, 32 KB for the square with and without the pearls' glow, 33 KB for the
 // shadows of a frame. A frame is painted from the top of the pile down, and 64
 // bits a row say which LEDs are taken, so one that is covered costs nothing. A
 // body is cut every six LEDs along its path. Such a slice costs two divisions for
@@ -51,7 +51,7 @@ constexpr int32_t SL = 90;              // how fast that may change from step to
 
 // by how many dance: half a body's width, LEDs Q6, and its length in steps
 static const int32_t WD[ND] = {608, 500, 410, 346, 294};
-static const int32_t LN[ND] = {440, 350, 268, 232, 204};
+static const int32_t LN[ND] = {440, 350, 244, 232, 204};
 
 // the cloth: main, trim, fin and ruffle, each in shade, in plain light and in full light
 constexpr int32_t NC = 7;
@@ -124,7 +124,7 @@ static int16_t TN[512];
 static int8_t LT[64 * 64];        // and how the light falls across it, by the way it lies
 static uint8_t HT[32 * 32];  // and a head
 static uint64_t CV[H], SH[H + 5];  // by row, an LED a bit: what is covered, and what lies in shadow
-constexpr int32_t CN = 400, MN = 3072;
+constexpr int32_t CN = 256, MN = 3600;
 static Cast* CQ = nullptr;      // shadows waiting to be thrown,
 static uint64_t* MQ = nullptr;  // and their rows
 static int32_t cr = 0, cw = 0, mr = 0, mw = 0;
@@ -364,6 +364,16 @@ static void plan(Dragon& d) {
     }
   for (int32_t j = 0; j < ND; j++)
     if (&D[j] != &d && D[j].on) ahead(D[j], V + j * 64);
+  // which way that is and how far
+  const int32_t hx = gx - (d.x >> 8), hy = gy - (d.y >> 8);
+  int32_t to = 0, way = 0;
+  for (int32_t b = 0; b < 1024; b += 16) {
+    const int32_t q = hx * cs(b) + hy * sn(b);
+    if (q > way) {
+      way = q;
+      to = b;
+    }
+  }
   int32_t best = -1000000000, bn = 0;
   for (int32_t c = 0; c < 18; c++) {
     int32_t n;
@@ -373,6 +383,14 @@ static void plan(Dragon& d) {
       Q[1] = 1 + rnd(640) * 64 / k;
       Q[2] = 0;
       Q[3] = 260;
+      n = 4;
+    } else if (c < 4 - k1 * 3 / 256) {
+      // round until it faces there, and straight on
+      const int32_t k = KQ / ((d.w >> 6) + 5 + rnd(8)), g = c & 1 ? 1 : -1;
+      Q[0] = g * k;
+      Q[1] = 1 + ((g * (to - (d.a >> 6))) & 1023) * 64 / k;
+      Q[2] = 0;
+      Q[3] = 1 + (way >> 14);
       n = 4;
     } else {
       n = figure(d);
@@ -401,7 +419,7 @@ static void plan(Dragon& d) {
           sc -= 12 + ((ox + oy) >> 8) * 5;
         }
       }
-    int32_t v = (d.out ? sc : sc * 64 / m) - (hit >> 4);
+    int32_t v = (d.out ? sc : sc * 64 / m) - (hit >> 2);
     if (!d.out) {
       // it should not end up facing off the square
       const int32_t ex = p.x + ((cs(p.a >> 6) * 5120) >> 14), ey = p.y + ((sn(p.a >> 6) * 5120) >> 14);
@@ -524,10 +542,18 @@ static void enter(Dragon& d) {
 static void tick() {
   t++;
   const int32_t c = nd - 1;
+  // the next one runs in when the head of the one that is leaving is off the square
+  int32_t heads = 0, stay = 0;
+  for (int32_t j = 0; j < ND; j++) {
+    if (D[j].on && !D[j].out) stay++;
+    if (D[j].on && !(D[j].out && D[j].gone)) heads++;
+  }
   for (int32_t j = 0; j < ND; j++) {
     Dragon& d = D[j];
     if (!d.on) {
-      if (j >= nd) continue;
+      if (heads >= nd) continue;
+      heads++;
+      stay++;
       d.w = WD[c];
       d.len = LN[c];
       enter(d);
@@ -536,18 +562,20 @@ static void tick() {
     if (d.w != WD[c]) d.w += d.w < WD[c] ? 1 : -1;
     if (d.len != LN[c]) d.len += d.len < LN[c] ? 1 : -1;
     if (d.life > 0) d.life--;
-    if (!d.out && (d.life == 0 || j >= nd)) {
-      // one at a time: while another is on its way in or out the dance goes on
+    if (!d.out && (d.life == 0 || stay > nd)) {
+      // one at a time, while another is on its way in or out the dance goes on; but those a turn of
+      // Dragons sends off go at once, and faster
       bool busy = false;
-      if (j < nd)
+      if (stay <= nd)
         for (int32_t i = 0; i < ND; i++)
           if (i != j && D[i].on && (D[i].out || D[i].n < D[i].len)) busy = true;
       if (!busy) {
-        d.out = 1;
+        d.out = stay > nd ? 2 : 1;
+        stay--;
         d.pi = d.pn;
       }
     }
-    d.acc += (j >= nd ? 300 : d.sp) + ((sn(t * 3 + j * 300) * 40) >> 14);
+    d.acc += (d.out == 2 ? 300 : d.sp) + ((sn(t * 3 + j * 300) * 40) >> 14);
     while (d.acc >= 256) {
       d.acc -= 256;
       step(d);
@@ -811,6 +839,7 @@ static void slice(const Dragon& d, const Rib& a, const Rib& b, int32_t mx, int32
   side(o, b.x, b.y, TN[b.a & 511], b.ny < 0);
   if (dy != ay) side(o, ax, ay, (dx - ax) * 256 / (dy - ay), dy < ay);
   if (ey != by) side(o, bx, by, (ex - bx) * 256 / (ey - by), ey > by);
+  if (!o.nl || !o.nr) return;  // folded over on itself
   const int32_t Nx = (a.nx + b.nx) >> 1, Ny = (a.ny + b.ny) >> 1;
   const int32_t px = 32 - cx - ux, py = 32 - cy - uy;
   const int32_t iw = 30 * 65536 / most(a.w, b.w);
@@ -893,6 +922,8 @@ static void pearl(const Dragon& d) {
   }
 }
 
+// the brightest a stone, a joint or a scrap of paper gets, for where the light of two pearls falls
+static inline int32_t brim(int32_t c) { return (c < 29 * RW ? 29 : c < 30 * RW ? 30 : 34) * RW - 1; }
 // the glow a pearl throws on the ground
 static void glow(const Dragon& d) {
   const int32_t j = (d.n - 1) & NM, cx = d.X[j] >> 6, cy = d.Y[j] >> 6;
@@ -902,7 +933,7 @@ static void glow(const Dragon& d) {
     const int32_t x0 = cx - r < 0 ? 0 : cx - r, x1 = cx + r > W - 1 ? W - 1 : cx + r;
     const uint8_t* g = GL + (i + GR) * (GR * 2 + 1) + GR - cx;
     uint16_t* c = CB + y * W;
-    for (int32_t x = x0; x <= x1; x++) c[x] = (uint16_t)(c[x] + g[x]);
+    for (int32_t x = x0; x <= x1; x++) c[x] = (uint16_t)least(c[x] + g[x], brim(c[x]));
   }
 }
 
