@@ -373,7 +373,8 @@ export function update(dt, input, params) {
     s.th = 4400 + (((s.k3 + 256) * 7300) >> 9);
     relay(s);
     begin(s);
-    for (let i = 0; i < 420; i++) tick(s);
+    // it opens on a ribbon that is woven and still held
+    for (let i = 0; i < 420 || (i < 1200 && s.held !== 4); i++) tick(s);
     s.init = true;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);

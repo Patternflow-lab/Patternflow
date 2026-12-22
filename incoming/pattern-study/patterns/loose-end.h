@@ -13,7 +13,7 @@
 // Cost. Everything is integer. setup() takes 103 KB in one piece from the heap: the frame, the table, and the
 // sticks. PFMem takes PSRAM first. A frame is a copy of the table and up to 110 sticks over it, each walked a row at a
 // time between its own edges, so a LED is worked out only where a stick or its shadow lies. The first frame runs 420
-// ticks, so that a ribbon is already on the table. No libm call runs after setup().
+// ticks or a few hundred more, until a ribbon is woven and still held. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -419,7 +419,8 @@ void update(float dt, const InputFrame& input) {
     th = 4400 + (((k3 + 256) * 7300) >> 9);
     relay();
     begin();
-    for (int32_t i = 0; i < 420; i++) tick();
+    // it opens on a ribbon that is woven and still held
+    for (int32_t i = 0; i < 420 || (i < 1200 && held != 4); i++) tick();
     init = true;
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
