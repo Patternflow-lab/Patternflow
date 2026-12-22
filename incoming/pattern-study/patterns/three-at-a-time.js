@@ -56,7 +56,7 @@ const LAMPS = [0xff2814, 0xffaa00, 0x00b4ff, 0xff2896, 0x3cf01e, 0xffc88c, 0x782
 function newState() {
   return {
     rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, n0: 0, cam: 0, P: 0, big: 0, next: 0,
-    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, reach: 1, aside: 0, many: 0, gap: 1, wait: 0, gold: 0, oP: 1, gk: -1,
+    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, reach: 1, aside: 0, many: 0, gap: 1, wait: 0, gold: 0, oP: 1, gk: 0,
     b: [], L: new Int32Array(32 * 256 * 3), hot: new Int32Array(32),
     run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0, deck: [0, 1, 2, 3, 4, 5, 6, 7], card: 0,
     buf: new Uint32Array(N), S: new Uint32Array(5 * 256),
@@ -100,7 +100,7 @@ function shape(s) {
   // ticks between one ball and the next, so that as many as there are go down evenly
   s.many = Math.min(tdiv(MANY[s.want] * (W + s.aside), W), NB);
   s.gap = tdiv(tdiv(2 * s.reach * 57344, Math.max(tdiv(s.vb * 4096, D) - 500, 400)), s.many);
-  s.gk = s.P * 262144 + (s.k3 + 256) * 512 + s.k4 + 256;
+  s.gk = s.k3 * 1024 + s.k4;
 }
 
 // one tick of a ball on its own; how hard it came down, or 0
@@ -283,7 +283,7 @@ export function update(dt, input, params) {
     for (let i = 0; i < 90; i++) tick(s);
     s.init = true;
   }
-  if (s.gk !== s.P * 262144 + (s.k3 + 256) * 512 + s.k4 + 256) shape(s);
+  if (s.gk !== s.k3 * 1024 + s.k4) shape(s);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;

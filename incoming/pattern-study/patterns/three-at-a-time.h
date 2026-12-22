@@ -73,7 +73,7 @@ static Seen O[NB];
 static int16_t hot[32];
 static uint32_t rs = 1, t = 0;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, have = 0, slot = 0;
-static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = -1;
+static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = 0;
 static uint8_t deck[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 static int32_t card = 0;
 static bool init = false;
@@ -130,7 +130,6 @@ void setup() {
   for (int32_t i = 0; i < 257; i++) OUT[i] = (int16_t)isqrt((uint32_t)((256 - i) * 256));
 }
 
-static inline int32_t key() { return P * 262144 + (k3 + 256) * 512 + k4 + 256; }
 // the stairs as they look at this size, steepness and slant, and how things fall on them
 static void shape() {
   const int32_t phi = 80 + ((k4 * 80) >> 8);
@@ -159,7 +158,7 @@ static void shape() {
   // ticks between one ball and the next, so that as many as there are go down evenly
   many = imin(MANY[want] * (W + aside) / W, NB);
   gap = 2 * reach * 57344 / imax(vb * 4096 / D - 500, 400) / many;
-  gk = key();
+  gk = k3 * 1024 + k4;
 }
 
 // one tick of a ball on its own; how hard it came down, or 0
@@ -342,7 +341,7 @@ void update(float dt, const InputFrame& input) {
     for (int32_t i = 0; i < 90; i++) tick();
     init = true;
   }
-  if (gk != key()) shape();
+  if (gk != k3 * 1024 + k4) shape();
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) {
     acc -= TICK;
