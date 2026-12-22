@@ -96,7 +96,7 @@ function dye(c, u, v) {
     return a < 3 ? 3 : v > 9 && w < 5 ? 2 : v < 7 && n > 118 ? 7 : n > 130 ? 1 : 0;
   }
   if (c === 6) return a < 3 ? 3 : a < 5 ? 4 : dot(14, 11, 10) ? 2 : dot(14, 11, 22) ? 7 : n > 126 ? 1 : 0;
-  if (c === 7) return a < 2 ? 3 : a < 5 ? 4 : v < 2 ? 2 : (u + (v >> 1)) % 12 < 4 && v > 4 ? 2 : 0 ? 7 : n > 126 ? 1 : 0;
+  if (c === 7) return a < 2 ? 3 : a < 5 ? 4 : v < 2 ? 2 : (u + (v >> 1)) % 12 < 4 && v > 4 ? 2 : n > 126 ? 1 : 0;
   return a < 4 ? 3 : a < 6 ? 4 : v < 2 ? 7 : n > 170 ? 2 : n > 118 ? 1 : 0;
 }
 const TEX = new Uint8Array(NT * 4096);

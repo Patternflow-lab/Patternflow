@@ -12,7 +12,7 @@
 //
 // Cost. Everything is integer. setup() takes 149 KB in one piece from the heap: what lies nearest at each LED, the
 // frame before, the water, the painted backs, every worm's colours from shade to light, and the sine. PFMem takes
-// PSRAM first. A frame lays out up to 720 points a worm and fills in between them with points an LED apart or closer,
+// PSRAM first. A frame lays out up to 572 points a worm and fills in between them with points an LED apart or closer,
 // each one a compare and a store. No LED is drawn finer than once a frame: the edges are smooth because a frame is
 // half itself and half the frame before, which stood half an LED to one side. The water changes sixteen rows every other tick.
 // No libm call runs after setup().
