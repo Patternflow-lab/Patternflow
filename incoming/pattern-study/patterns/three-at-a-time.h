@@ -71,7 +71,7 @@ static Ball B[NB];
 static Run R[NR];
 static Seen O[NB];
 static int16_t hot[32];
-static uint32_t rs = 1;
+static uint32_t rs = 1, t = 0;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, have = 0, slot = 0;
 static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = -1;
 static uint8_t deck[8] = {0, 1, 2, 3, 4, 5, 6, 7};
@@ -225,11 +225,11 @@ static void lay(int32_t n, int32_t w, int32_t r, uint32_t c, int32_t a, bool poo
   const int32_t k = n - n0;
   if (k < -reach - 1 || k > reach + 1) return;
   int16_t* row = L + (n & 31) * 768;
-  const int32_t i = w >> 12, rr = r * r;
+  const int32_t i = w >> 12, rr = r * r, inv = 65536 / rr;
   const int32_t V[3] = {((int32_t)(c >> 16) * a) >> 4, ((int32_t)((c >> 8) & 255u) * a) >> 4, ((int32_t)(c & 255u) * a) >> 4};
-  hot[n & 31] = 280;
+  hot[n & 31] = 140;
   for (int32_t d = -r + 1; d < r; d++) {
-    const int32_t p = (rr - d * d) * 256 / rr, q = pool ? imin((p * p) >> 7, 256) : imin(p + p, 256);
+    const int32_t p = ((rr - d * d) * inv) >> 8, q = pool ? imin((p * p) >> 7, 256) : imin(p + p, 256);
     int16_t* l = row + ((i + d) & 255) * 3;
     for (int32_t j = 0; j < 3; j++) l[j] = (int16_t)(pool ? l[j] + (((V[j] - l[j]) * q) >> 8) : imax(l[j], (V[j] * q) >> 8));
   }
@@ -244,6 +244,7 @@ static Seen seen(const Ball& b) {
 }
 
 static void tick() {
+  t++;
   const int32_t goal = PER[want];
   if (P != goal) {
     const int32_t d = goal - P;
@@ -258,10 +259,11 @@ static void tick() {
     hot[e] = 0;
     memset(L + e * 768, 0, 2 * 768);
   }
-  for (int32_t i = 0; i < 32; i++) {
+  // the light cools, every other step at a time
+  for (int32_t i = (int32_t)(t & 1u); i < 32; i += 2) {
     if (!hot[i]) continue;
     hot[i]--;
-    for (int16_t *l = L + i * 768, *e = l + 768; l < e; l++) *l = (int16_t)imax(*l - (*l >> 7) - 7, 0);
+    for (int16_t *l = L + i * 768, *e = l + 768; l < e; l++) *l = (int16_t)imax(*l - (*l >> 6) - 14, 0);
   }
   for (int32_t i = 0; i < NR; i++) {
     Run& q = R[i];
@@ -362,9 +364,10 @@ static void stairs() {
     const int32_t e = ((X0[W - 1] + wk + run) >> 8) + 1;
     for (int32_t w = (X0[0] + wk) >> 8; w <= e; w++) {
       const int32_t j = w & 255, i = j * 3, r = la[i] >> 4, v = la[i + 1] >> 4, b = la[i + 2] >> 4;
-      S[j] = lit(t0, (r * 3) >> 2, (v * 3) >> 2, (b * 3) >> 2);
-      S[256 + j] = lit(t1, r, v, b);
-      S[512 + j] = lit(no, r + (r >> 2), v + (v >> 2), b + (b >> 2));
+      const uint32_t u = (uint32_t)(256 - imin((imax(imax(r, v), b) * 3) >> 2, 216));  // under a light the stone's own colour gives way to it
+      S[j] = lit(dim(t0, u), (r * 3) >> 2, (v * 3) >> 2, (b * 3) >> 2);
+      S[256 + j] = lit(dim(t1, u), r, v, b);
+      S[512 + j] = lit(dim(no, 64 + ((u * 3) >> 2)), r + (r >> 2), v + (v >> 2), b + (b >> 2));
       S[768 + j] = lit(r0, r >> 2, v >> 2, b >> 2);
       S[1024 + j] = lit(r1, (r >> 4) + (lb[i] >> 5), (v >> 4) + (lb[i + 1] >> 5), (b >> 4) + (lb[i + 2] >> 5));
     }

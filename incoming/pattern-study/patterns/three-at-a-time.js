@@ -158,10 +158,10 @@ function ball(s, at, big) {
 function lay(s, n, w, r, c, a, pool) {
   const k = n - s.n0;
   if (k < -s.reach - 1 || k > s.reach + 1) return;
-  const at = (n & 31) * 768, i = w >> 12, L = s.L, R = ((c >> 16) * a) >> 4, G = (((c >> 8) & 255) * a) >> 4, B = ((c & 255) * a) >> 4, rr = r * r;
-  s.hot[n & 31] = 280;
+  const at = (n & 31) * 768, i = w >> 12, L = s.L, R = ((c >> 16) * a) >> 4, G = (((c >> 8) & 255) * a) >> 4, B = ((c & 255) * a) >> 4, rr = r * r, inv = tdiv(65536, rr);
+  s.hot[n & 31] = 140;
   for (let d = -r + 1; d < r; d++) {
-    const p = tdiv((rr - d * d) * 256, rr), g = pool ? Math.min((p * p) >> 7, 256) : Math.min(p + p, 256), j = at + ((i + d) & 255) * 3;
+    const p = ((rr - d * d) * inv) >> 8, g = pool ? Math.min((p * p) >> 7, 256) : Math.min(p + p, 256), j = at + ((i + d) & 255) * 3;
     if (pool) {
       L[j] += ((R - L[j]) * g) >> 8;
       L[j + 1] += ((G - L[j + 1]) * g) >> 8;
@@ -190,12 +190,13 @@ function tick(s) {
     s.hot[e] = 0;
     s.L.fill(0, e * 768, e * 768 + 768);
   }
-  for (let i = 0; i < 32; i++) {
+  // the light cools, every other step at a time
+  for (let i = s.t & 1; i < 32; i += 2) {
     if (!s.hot[i]) continue;
     s.hot[i]--;
     for (let j = i * 768, e = j + 768; j < e; j++) {
       const v = s.L[j];
-      if (v) s.L[j] = Math.max(v - (v >> 7) - 7, 0);
+      if (v) s.L[j] = Math.max(v - (v >> 6) - 14, 0);
     }
   }
   for (const q of s.run) {
@@ -312,9 +313,10 @@ export function draw(display, params) {
     for (let w = (X0[0] + wk) >> 8; w <= e; w++) {
       const j = w & 255, i = j * 3, r = L[at + i] >> 4, g = L[at + i + 1] >> 4, b = L[at + i + 2] >> 4;
       const R = L[nx + i] >> 5, G = L[nx + i + 1] >> 5, B = L[nx + i + 2] >> 5;
-      S[j] = lit(t0, (r * 3) >> 2, (g * 3) >> 2, (b * 3) >> 2);
-      S[256 + j] = lit(t1, r, g, b);
-      S[512 + j] = lit(no, r + (r >> 2), g + (g >> 2), b + (b >> 2));
+      const u = 256 - Math.min((Math.max(r, g, b) * 3) >> 2, 216); // under a light the stone's own colour gives way to it
+      S[j] = lit(dim(t0, u), (r * 3) >> 2, (g * 3) >> 2, (b * 3) >> 2);
+      S[256 + j] = lit(dim(t1, u), r, g, b);
+      S[512 + j] = lit(dim(no, 64 + ((u * 3) >> 2)), r + (r >> 2), g + (g >> 2), b + (b >> 2));
       S[768 + j] = lit(r0, r >> 2, g >> 2, b >> 2);
       S[1024 + j] = lit(r1, (r >> 4) + R, (g >> 4) + G, (b >> 4) + B);
     }
