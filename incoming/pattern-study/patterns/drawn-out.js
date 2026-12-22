@@ -219,20 +219,21 @@ function pull(s, j) {
   s.pulled[j] += v;
   const P = SHEETS[s.sheet], c0 = P[1 + s.dye[j] * 2], c1 = P[2 + s.dye[j] * 2];
   let live = 0;
-  const wet = s.k4 + 256;
-  const spent = Math.min(200, tdiv(s.pulled[j], n * 14)), load = ((70 + ((wet * 460) >> 9)) * (256 - ((spent * (640 - wet)) >> 9))) >> 8;
+  // Soak: what a tick lays down, how deep and how wide the bare gaps between two marks of the twist are, and how far apart the marks
+  const wet = s.k4 + 256, dry = 512 - wet;
+  const load = 240 + ((wet * 300) >> 9), deep = (dry * dry) >> 10, turns = 40 - ((dry * 18) >> 9);
+  const bare = ((dry * 150) >> 9) - 130 + ((Math.min(256, tdiv(s.pulled[j], n * 10)) * dry) >> 10);
   for (let i = 0; i < n - 1; i++) {
     const x0 = OX[i], y0 = OY[i], x1 = OX[i + 1], y1 = OY[i + 1], x2 = X[o + i + 1], y2 = Y[o + i + 1], x3 = X[o + i], y3 = Y[o + i];
     if (x2 > -2048 && x2 < 67584 && y2 > -2048 && y2 < 133120) live = 1; else if (x3 < -4096 || x3 > 69632 || y3 < -4096 || y3 > 135168) continue;
     const dx = x1 - x0, dy = y1 - y0, l2 = Math.max(1, dx * dx + dy * dy);
     const sd = iabs((x3 + x2 - x0 - x1) * dy - (y3 + y2 - y0 - y1) * dx) >> 12; // sideways, about LEDs/tick * 1280 
     if (sd < 6) continue;
-    // ribs: the twist of the string prints as it turns over
-    const ph = (s.pulled[j] * 5 >> 1) + i * 1900;
-    const amp = Math.min(256, sd);
-    const rib = (sn(ph) * amp) >> 14; // -256..256
+    // the twist of the string prints as it turns over; where it hardly moves the marks run into one
+    const wave = sn(((s.pulled[j] * turns) >> 4) + i * 700) >> 6, amp = Math.min(256, sd * 2), rib = (wave * amp) >> 8; // -256..256
+    const gap = 256 - clip((wave - bare) * 3, 0, 256);
     let al = tdiv(load * 300, sd + 150);
-    al = (al * (256 + ((rib * (512 - wet)) >> 9))) >> 8;
+    al = (Math.min(al, 256) * (256 - ((((gap * amp) >> 8) * deep) >> 8))) >> 8;
     Q.al = clip(al, 0, 256);
     if (!Q.al) continue;
     Q.c = mix(c0, c1, tdiv(i * 256, n));
