@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Shared Breath
 // Family:  twoballoon
-// Idea:    Balloons on one hose share their air, and since rubber pushes hardest just as it starts to stretch, the small ones always blow up the big one: it swells until it leans on everybody, tires, and hands its air to the next.
+// Idea:    Balloons on one hose share their air. Rubber pushes hardest just as it starts to stretch, so the small ones always blow up the big one, until it tires and hands its air to the next.
 // Author:  patternflow-lab
 // Date:    2026-12-22
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,15 @@
 // @matrix 64x128
 // @knobs Greed=-1..1, Balloons=0..4, Air=-1..1, Lamp=-1..1
 //
-// Knob 1: Greed. The rubber.
-// Knob 2: Balloons.
-// Knob 3: Air.
-// Knob 4: Lamp.
+// Knob 1: Greed. What the rubber does once it gives. At -1 it only gets stiffer, so every balloon keeps
+// about the same share; in the middle two or three big ones take turns; at 1 one of them holds more than
+// half the air and is slow to tire.
+// Knob 2: Balloons. How many hang on the hose: five fat ones at 0, twelve in the middle, twenty-four
+// small ones at 4.
+// Knob 3: Air. How much air is in all of them together. At -1 most hang limp and one is round; at 1 they
+// crowd each other over the edges of the panel.
+// Knob 4: Lamp. Where the light is. At -1 it falls on them from the upper left and they throw shadows on
+// a bright wall; at 1 it is inside them, the wall goes dark, and the thinner the rubber the more shines out.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
@@ -172,7 +177,7 @@ const newBalloon = () => ({
   p: 0, q: 0, g: 0, v: 0, // its pressure Q14, what it took this tick, how wide its neck is open, its air Q8
   nx: 0, ny: 0, x: 0, y: 0, ux: 0, uy: 0, // its nozzle and its middle, LEDs Q8, and which way it points, Q14
   ra: 0, rb: 0, rr: 0, // half its length and width, LEDs Q8, and the square, LEDs Q4
-  c: 0, pr: 0, ph: 0, off: 0, big: 0, em: 0, z: 0,
+  c: 0, pr: 0, ph: 0, off: 0, em: 0, z: 0,
   RP: new Int32Array(128), rk: -1, BT: new Uint8Array(64), S: new Int8Array(H), E: new Int8Array(H), r0: 0, r1: 0,
 });
 const newState = () => ({
@@ -185,7 +190,6 @@ const newState = () => ({
   fx: 0, fy: 0, fr: 0, ft: 0, // where one burst and how long ago
   pop: 1500, // ticks to the next burst
   ph: 0, // how far along the hose's bends have moved
-  sum: 0,
 });
 
 // pressure by stretch: the skin's pull over the ball's curve, 1/l - 1/l^7, and a second term that wins
@@ -229,7 +233,6 @@ function hang(s, b, fresh) {
   b.pr = rnd(s, 8);
   b.ph = rnd(s, 1024);
   b.off = 0;
-  b.big = 0;
   b.rk = -1;
   b.z = fresh ? 0 : 256;
 }
@@ -264,7 +267,6 @@ function tick(s) {
     b.g = tdiv(52 * L8, L8 + 512);
     b.q = 0;
   }
-  s.sum = sum;
   const pm = tdiv(clip((want - sum) >> 5, -560, 560) * 32, n);
   for (let r = 0; r < 4; r++) {
     Q[0] = Q[1];

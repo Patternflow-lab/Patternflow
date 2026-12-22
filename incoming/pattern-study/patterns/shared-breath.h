@@ -12,15 +12,19 @@
 //
 // Cost. Everything is integer. setup() works out one balloon lying on its side
 // in 128 x 128 cells, how near its edge each cell is and which of seven prints
-// covers it, the light on it in 64 x 64, and the light on the wall. With each
-// balloon's own colours that is 64 KB from the heap. A step, sixty a second,
-// moves air between the balloons and the hose four times over, then pushes
-// apart every pair that touches. A frame goes row by row. Each balloon the row
-// crosses is walked through its cells with two additions an LED, and the LED
-// keeps the one whose middle is nearest by its size. Shadows, glow and hose are
-// worked out only for LEDs where the wall still shows. A balloon's 128 colours
-// are mixed again when it has stretched by an eighth of its limp size. No libm
-// call runs after setup().
+// covers it, and the light on it in 64 x 64. With each balloon's own colours and
+// its rows that is 66 KB from the heap. A step, sixty a second, moves air between
+// the balloons and the hose four times over, then pushes apart every pair that
+// touches. The wall, the shadows on it and the light that shines out of the
+// balloons are worked out every fourth LED and filled in between. A balloon's
+// left and right ends are looked for once a frame, each row beginning where the
+// row before it ended. In a row, 64 bits a balloon say which LEDs are its own.
+// Where two overlap the one whose middle is nearest by its size keeps the LED,
+// and the wall is left out where a balloon hides it. An LED on a balloon costs
+// three additions and three looks into a table, and one on its rim two
+// multiplications more a channel pair. A balloon's 128 colours are mixed again
+// when it has stretched by an eighth of its limp size. No libm call runs after
+// setup().
 
 #pragma once
 #include <Arduino.h>
