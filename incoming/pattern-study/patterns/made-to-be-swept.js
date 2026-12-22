@@ -49,7 +49,9 @@ const TABLE = [
 ];
 const HANDS = [3, 4, 5, 6, 8, 10, 12, 16];
 const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
-const mixa = (a, b, k) => { const z = 256 - k; return (((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | (((((a >>> 8) & 0xff00ff) * z + ((b >>> 8) & 0xff00ff) * k) & 0xff00ff00) >>> 0)) >>> 0; };
+// all four bytes, and to the nearest, so sand that is pushed a hundred times is as bright as it was
+const mixa = (a, b, k) => { const z = 256 - k; return (((((a & 0xff00ff) * z + (b & 0xff00ff) * k + 0x800080) >>> 8) & 0xff00ff) | (((((a >>> 8) & 0xff00ff) * z + ((b >>> 8) & 0xff00ff) * k + 0x800080) & 0xff00ff00) >>> 0)) >>> 0; };
+const thin = (c, k) => (((((c & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((c >>> 8) & 0xff00ff) * k) & 0xff00ff00)) >>> 0;
 const hash = (x, y) => { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
 const scale = (c, k) => (Math.min(255, ((c >> 16) * k) >> 8) << 16) | (Math.min(255, (((c >> 8) & 255) * k) >> 8) << 8) | Math.min(255, ((c & 255) * k) >> 8);
 
@@ -196,7 +198,10 @@ function redo(s, x, y) {
 const keepFor = (s) => (s.k3 < 0 ? 110 + ((s.k3 * s.k3) >> 6) : 110 - ((s.k3 * 100) >> 8)); // ticks
 function begin(s, m, ph) {
   m.ph = ph; m.t = 0;
-  if (ph === CHALK) { design(s, m); m.len = 44; m.k = 0; }
+  if (ph === CHALK) {
+    design(s, m); m.len = 44; m.k = 0;
+    const R = (m.rad >> 8) + 1; for (let y = Math.max(0, m.cy - R); y < Math.min(H, m.cy + R); y++) for (let x = Math.max(0, m.cx - R); x < Math.min(W, m.cx + R); x++) if (LAID[y * W + x] === 3) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
+  }
   else if (ph === POUR) {
     let sum = 0; for (let i = 0; i < m.nr; i++) { m.at[i] = sum; sum += (m.r1[i] - m.r0[i]) * (90 + tdiv(m.r0[i] * 80, m.rad)); } m.at[m.nr] = sum;
     m.len = 150 + ((m.rad * 14) >> 8) + rnd(s, 60); m.ring = 0; m.k = 0;
@@ -226,21 +231,23 @@ function broom(m, t) { // where the broom is, t of 1024 along its stroke
 // the sand under the broom goes along with it
 function drag(s, m, vx, vy) {
   const rb = brush(m), x0 = clip((m.bx - rb) >> 8, 1, W - 2), x1 = clip((m.bx + rb) >> 8, 1, W - 2), y0 = clip((m.by - rb) >> 8, 1, H - 2), y1 = clip((m.by + rb) >> 8, 1, H - 2);
-  const q = rb >> 4, inv = tdiv(4194304, q * q), px = clip(x0 - 4, 0, W - 1), py = clip(y0 - 4, 0, H - 1), qx = clip(x1 + 5, 0, W - 1), qy = clip(y1 + 5, 0, H - 1), pw = qx - px + 1;
+  const q = rb >> 4, inv = tdiv(4194304, q * q), own = m.ph === PUSH ? 1 << 30 : ((m.rad >> 4) + 20) * ((m.rad >> 4) + 20), // it keeps off the next one
+     px = clip(x0 - 4, 0, W - 1), py = clip(y0 - 4, 0, H - 1), qx = clip(x1 + 5, 0, W - 1), qy = clip(y1 + 5, 0, H - 1), pw = qx - px + 1;
   for (let y = py; y <= qy; y++) for (let x = px; x <= qx; x++) COPY[(y - py) * pw + x - px] = SAND[y * W + x];
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const dx = (x * 256 + 128 - m.bx) >> 4, dy = (y * 256 + 128 - m.by) >> 4, d = ((dx * dx + dy * dy) * inv) >> 16;
     if (d >= 64) continue;
-    const k = DRAG[d], sx = clip(x * 256 - ((vx * k) >> 8), px * 256, qx * 256 - 256), sy = clip(y * 256 - ((vy * k) >> 8), py * 256, qy * 256 - 256), i = ((sy >> 8) - py) * pw + (sx >> 8) - px, fx = sx & 255, fy = sy & 255;
+    const ox = (x - m.cx) * 16 + 8, oy = (y - m.cy) * 16 + 8; if (ox * ox + oy * oy > own) continue;
+    const k = DRAG[d], sx = clip(x * 256 - ((vx * k) >> 8), px * 256, qx * 256 - 256), sy = clip(y * 256 - ((vy * k) >> 8), py * 256, qy * 256 - 256), i = ((sy >> 8) - py) * pw + (sx >> 8) - px, fx = clip((sx & 255) * 6 - 640, 0, 256), fy = clip((sy & 255) * 6 - 640, 0, 256); // sharper than a blend, since a grain keeps its colour
     SAND[y * W + x] = mixa(mixa(COPY[i], COPY[i + 1], fx), mixa(COPY[i + pw], COPY[i + pw + 1], fx), fy); LAID[y * W + x] = 3;
   }
   // every hair of it takes up a colour and leaves a line of it
   const half = Math.min(20, rb >> 8);
   for (let j = -half; j <= half; j++) {
     const hx = m.bx - ((m.uy * j) >> 2), hy = m.by + ((m.ux * j) >> 2), ax = (hx + m.ux * 2) >> 8, ay = (hy + m.uy * 2) >> 8, bx = (hx - m.ux) >> 8, by = (hy - m.uy) >> 8;
-    if (ax >= 0 && ay >= 0 && ax < W && ay < H) { const c = SAND[ay * W + ax]; if (c >>> 24 > 150) { m.hair[j + 20] = m.hair[j + 20] ? mix(m.hair[j + 20], c & 0xffffff, 70) : c & 0xffffff; if (((j + m.t) & 3) === 0) { m.grain[m.ng] = c & 0xffffff; m.ng = (m.ng + 1) % NG; } } }
+    if (ax >= 0 && ay >= 0 && ax < W && ay < H) { const c = SAND[ay * W + ax]; if (c >>> 24 > 150) { m.hair[j + 20] = m.hair[j + 20] ? mix(m.hair[j + 20], c & 0xffffff, 70) : c & 0xffffff; } }
     const c = m.hair[j + 20], a = 70 + (hash(j, m.st) & 127);
-    if (c && bx >= 0 && by >= 0 && bx < W && by < H) { const o = by * W + bx; if (SAND[o] >>> 24 < a) SAND[o] = ((a << 24) | mix(0, c, a)) >>> 0; LAID[o] = 3; }
+    if (c && bx >= 0 && by >= 0 && bx < W && by < H && ((bx - m.cx) * (bx - m.cx) + (by - m.cy) * (by - m.cy)) * 256 < own) { const o = by * W + bx; if (SAND[o] >>> 24 < a) SAND[o] = ((a << 24) | mix(0, c, a)) >>> 0; LAID[o] = 3; }
   }
 }
 function turn(s, m) {
@@ -271,8 +278,12 @@ function turn(s, m) {
     if (m.lift) { const k = (13 - m.lift) * 20; m.lift--; m.bx = m.fx + (((x0 - m.fx) * k) >> 8); m.by = m.fy + (((cy - m.fy) * k) >> 8); m.down = 0; m.t = 0; aim(m, m.out * 256, 0); if (!m.lift) { m.bx = x0; m.by = cy; } return; }
     const e = tdiv(m.t * m.t * 256, m.len * m.len), far = m.rad + heapR(m, 256) * 2 + 900, x = m.bx; m.bx = x0 + ((m.out * far) >> 8) * e; m.down = 1;
     drag(s, m, clip(m.bx - x, -900, 900), 0); m.hx = m.bx + m.out * (heapR(m, 256) + 300);
-    if (m.t >= m.len) begin(s, m, REST);
-  } else if (m.t >= m.len) begin(s, m, CHALK);
+    clear(s, m); if (m.t >= m.len) begin(s, m, REST);
+  } else { clear(s, m); if (m.t >= m.len) begin(s, m, CHALK); }
+}
+function clear(s, m) { // whatever the strokes missed
+  const R = (m.rad >> 8) + 2, x1 = Math.min(W, m.cx + R), y1 = Math.min(H, m.cy + R);
+  for (let y = Math.max(0, m.cy - R), p = s.now & 7; y < y1; y++) for (let x = Math.max(0, m.cx - R) + ((p * 5 + y * 3) & 7); x < x1; x += 8) { const o = y * W + x; if (LAID[o]) { LAID[o] = 3; SAND[o] = thin(SAND[o], 200); } }
 }
 const heapR = (m, k) => (((m.rad * 78) >> 8) * isqrt(k * 256)) >> 8; // how wide a heap k of 256 of the sand makes
 function aim(m, vx, vy) { const d = isqrt(vx * vx + vy * vy); if (d > 8) { m.ux = tdiv(vx * 256, d); m.uy = tdiv(vy * 256, d); } }
@@ -308,7 +319,7 @@ function tick(s) {
     s.again--; const p = s.again & 15;
     for (let y = 0; y < H; y++) for (let x = (p * 5 + y * 7) & 15; x < W; x += 16) redo(s, x, y);
   }
-  for (let y = 0, p = s.now & 15; y < H; y++) for (let x = (p * 5 + y * 7) & 15; x < W; x += 16) { const o = y * W + x; if (LAID[o] === 3) SAND[o] = mixa(SAND[o], 0, 14); } // what the broom left blows away
+  for (let y = 0, p = s.now & 15; y < H; y++) for (let x = (p * 5 + y * 7) & 15; x < W; x += 16) { const o = y * W + x; if (LAID[o] === 3 && SAND[o] >>> 24 < 150) SAND[o] = thin(SAND[o], 240); } // a dusting blows away
   for (let i = 0; i < s.n; i++) turn(s, s.M[i]);
 }
 export function setup() {}
@@ -339,7 +350,7 @@ function pile(m, x, y, r) { // a heap of everything that was swept
   for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
     const dx = i * 256 + 128 - x, dy = j * 256 + 128 - y, d = isqrt(dx * dx + dy * dy), a = clip(r + 128 - d, 0, 256);
     if (!a) continue;
-    const g = hash(i - xi, j - yi), c = mix(m.grain[g & 31], m.grain[(g >> 5) & 31], 128), l = 236 - (((dx + dy) * iv) >> 10);
+    const g = hash(i - xi, j - yi), c = mix(m.grain[g & 31], m.grain[(g >> 5) & 31], 70), l = 250 - (((dx + dy) * iv) >> 9);
     FB[j * W + i] = mix(FB[j * W + i], scale(c, l), a);
   }
 }
