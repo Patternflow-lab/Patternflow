@@ -182,7 +182,7 @@ void setup() {
   for (int32_t i = 0; i <= 64; i++) {
     const int32_t d = i - 32;
     BACK[i] = (uint8_t)clip(9 + (d > 0 ? d * 5 / 4 : d >> 2) + (d > 26 ? (d - 26) * 3 : 0), 3, 63);
-    BELLY[64 - i] = (uint8_t)(10 + (d > 0 ? (d * 3) >> 2 : iabs(d) >> 1));
+    BELLY[64 - i] = (uint8_t)(16 + (d > 0 ? d : iabs(d) >> 1));
   }
   // the water, dark below to lit above
   for (int32_t i = 0; i < 256; i++) WATER[i] = mix(SEA[i * 6 / 256], SEA[i * 6 / 256 + 1], i * 6 % 256);
@@ -409,7 +409,7 @@ static int32_t build(const Worm& d) {
   const int32_t frill = ((4200 + kf * 52) * (90 + ((g * 166) >> 8))) >> 8;  // how far the edge curls, 65536 to the turn
   const int32_t waves = ((78000 + kp * 256 + ((kp * kp * 3) >> 2)) * (16 - lv)) >> 4;  // ruffles down a side, Q16, fewer on a small one
   const int32_t nu = RIBS[lv] + ((waves * (20 - lv)) >> 18);
-  const int32_t flat = 8 + ((kp * 130) >> 9);                               // how much of the half width from the middle stays flat, 256ths
+  const int32_t flat = 8 + ((kp * (180 - (kf >> 2))) >> 9);                 // how much of the half width from the middle stays flat, 256ths
   const int32_t lag = (32768 * (k3 + 256)) >> 9;                            // how far one side is behind the other
   const int32_t buck = 900 + (k3 < 0 ? 2300 - k3 * 30 : (256 - k3) * 2300 / 256);  // how far the whole body bucks
   const int32_t bend = clip(d.av * 7, -16000, 16000);
@@ -444,9 +444,10 @@ static int32_t build(const Worm& d) {
     const int32_t turn = i ? ro - rb : 0;
     rb = ro;
     const int32_t row = i * NC + nv, st = (gw * PER[nv]) >> 16;
-    X[row] = (int16_t)sx;
-    Y[row] = (int16_t)sy;
-    Z[row] = (int16_t)sz;
+    const int32_t brow = i ? 0 : wide >> 3;  // its nose is round
+    X[row] = (int16_t)(sx + ((Tx * brow) >> 14));
+    Y[row] = (int16_t)(sy + ((Ty * brow) >> 14));
+    Z[row] = (int16_t)(sz + ((Tz * brow) >> 14));
     HB[row] = BACK[clip((Lu + 256) >> 3, 0, 64)];
     HF[row] = BELLY[clip((Lu + 256) >> 3, 0, 64)];
     const int32_t tame = 110 + ((sn(u >> 1) * 146) >> 14);  // less ruffle at the two ends
@@ -459,7 +460,7 @@ static int32_t build(const Worm& d) {
         r += co;
         h += si;
         const int32_t R = sd * ((r * st) >> 14), Q = (h * st) >> 14;
-        int32_t A = (ax * F[j] * 5) >> 14;
+        int32_t A = ((ax * F[j] * 5) >> 14) + (brow ? brow * (nv - j) / nv : 0);
         // two ears at the front, folds of the edge that it feels its way with
         if (i < 2 && j == ear) A += i ? wide >> 4 : wide >> 2;
         const int32_t p = row + sd * j;
