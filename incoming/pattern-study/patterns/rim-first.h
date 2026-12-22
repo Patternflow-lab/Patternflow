@@ -252,26 +252,25 @@ static void half(int32_t k, int32_t sd, int32_t g, int32_t cx, int32_t cy, int32
   const int32_t face = front ? 0 : 32, hue = k * 16 * 2048 / (nr - 1) + (front ? run : (run * 3) >> 2) + 128 - cy;  // 2048 a row of the ramp
   const bool right = c * sd >= 0;
   // how thick it is: outside the line on the near half, and seen through the cut on the far one
-  const int32_t least = (nz * 340) >> 14, edge = (iabs(si) * 330) >> 14;
+  const int32_t least = (nz * 340) >> 14, thick = (iabs(si) * 330) >> 14, inner = near ? 0 : thick, outer = near ? thick : 0;
   const bool past = near == right;
-  const int32_t e = past ? edge : -edge, le = near ? 46 : 34;
+  const int32_t le = near ? 46 : 34;
   const int32_t *E = near ? XO : XI, *L = right ? XI : XO, *R = right ? XO : XI;
-  const int32_t el = past ? 0 : e, er = past ? e : 0;
   for (int32_t r = r0; r < r1; r++) {
     int32_t lo = L[r * 2], hi = R[r * 2], lp = L[r * 2 + 1], hp = R[r * 2 + 1];
     if (lo == hi && lp == hp) continue;
     // where the line has a waist the next one in would cut through it, so there is always this much
     if (right) {
-      if (lo != cx) lo = imin(lo, hi - least);
-      if (lp != cx) lp = imin(lp, hp - least);
+      if (lo != cx) lo = imax(imin(lo, hi - least) - inner, cx);
+      if (lp != cx) lp = imax(imin(lp, hp - least) - inner, cx);
+      if (hi != cx) hi += outer;
+      if (hp != cx) hp += outer;
     } else {
-      if (hi != cx) hi = imax(hi, lo + least);
-      if (hp != cx) hp = imax(hp, lp + least);
+      if (hi != cx) hi = imin(imax(hi, lo + least) + inner, cx);
+      if (hp != cx) hp = imin(imax(hp, lp + least) + inner, cx);
+      if (lo != cx) lo -= outer;
+      if (lp != cx) lp -= outer;
     }
-    if (lo != cx) lo += el;
-    if (lp != cx) lp += el;
-    if (hi != cx) hi += er;
-    if (hp != cx) hp += er;
     const int32_t h = face + (((hue + r * 256) >> 11) & 31);
     fill(BUF + r * W, lo, hi, lp, hp, (E[r * 2] + E[r * 2 + 1]) >> 1, past, RAMP + h * LIGHTS, l, le, xh, imax(256 - iabs((r - 40) * 3), 0));
   }

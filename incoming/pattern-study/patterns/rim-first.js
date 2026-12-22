@@ -206,25 +206,22 @@ function half(s, buf, k, sd, ang, cx, cy, A, B, px, py, run) {
   const face = front ? 0 : 32, right = c * sd >= 0;
   const hue = tdiv(k * 16 * 2048, s.nr - 1) + (front ? run : (run * 3) >> 2) + 128 - cy; // 2048 a row of the ramp
   // how thick it is: outside the line on the near half, and seen through the cut on the far one
-  const least = (nz * 340) >> 14, edge = (iabs(si) * 330) >> 14, past = near === right, E = near ? XO : XI, L = right ? XI : XO, R = right ? XO : XI;
+  const least = (nz * 340) >> 14, thick = (iabs(si) * 330) >> 14, inner = near ? 0 : thick, outer = near ? thick : 0, past = near === right, E = near ? XO : XI, L = right ? XI : XO, R = right ? XO : XI;
   const to = Math.min((cy + B + 600) >> 8, H);
   for (let r = Math.max((cy - B - 600) >> 8, 0); r < to; r++) {
     let lo = L[r * 2], hi = R[r * 2], lp = L[r * 2 + 1], hp = R[r * 2 + 1];
     if (lo === hi && lp === hp) continue;
     // where the line has a waist the next one in would cut through it, so there is always this much
     if (right) {
-      if (lo !== cx) lo = Math.min(lo, hi - least);
-      if (lp !== cx) lp = Math.min(lp, hp - least);
+      if (lo !== cx) lo = Math.max(Math.min(lo, hi - least) - inner, cx);
+      if (lp !== cx) lp = Math.max(Math.min(lp, hp - least) - inner, cx);
+      if (hi !== cx) hi += outer;
+      if (hp !== cx) hp += outer;
     } else {
-      if (hi !== cx) hi = Math.max(hi, lo + least);
-      if (hp !== cx) hp = Math.max(hp, lp + least);
-    }
-    if (past) {
-      if (hi !== cx) hi += edge;
-      if (hp !== cx) hp += edge;
-    } else {
-      if (lo !== cx) lo -= edge;
-      if (lp !== cx) lp -= edge;
+      if (hi !== cx) hi = Math.min(Math.max(hi, lo + least) + inner, cx);
+      if (hp !== cx) hp = Math.min(Math.max(hp, lp + least) + inner, cx);
+      if (lo !== cx) lo -= outer;
+      if (lp !== cx) lp -= outer;
     }
     const h = face + (((hue + r * 256) >> 11) & 31);
     fill(buf, r, lo, hi, lp, hp, (E[r * 2] + E[r * 2 + 1]) >> 1, past, s.ramp, h * LIGHTS, l, near ? 46 : 34, xh, Math.max(256 - iabs((r - 40) * 3), 0));
