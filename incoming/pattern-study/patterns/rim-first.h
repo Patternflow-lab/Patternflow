@@ -39,7 +39,9 @@ constexpr int32_t M = 16;           // corners down one side of an outline
 constexpr int32_t EYE = 150 * 256;  // how far off the eye is, 256ths of a LED
 constexpr int32_t GAP = 230;        // the width of the cut between two rings
 constexpr int32_t HUES = 64, LIGHTS = 64;
-constexpr int32_t SETS = 6, SET = 2700, SPREAD = 40;  // sets of colours, ticks each stays, and ticks between one row of the ramp going over to the next and the one after
+// how many sets of colours, and how many ticks each stays. One row of the ramp goes over to the next set SPREAD ticks
+// after the last
+constexpr int32_t SETS = 6, SET = 2700, SPREAD = 40;
 // the outlines: half the width of the plate at 17 heights, -cos(pi j / 16) down it, 4096 the widest
 static const int16_t CUTS[5][M + 1] = {
     {0, 79, 312, 690, 1200, 1820, 2529, 3297, 4096, 3297, 2529, 1820, 1200, 690, 312, 79, 0},

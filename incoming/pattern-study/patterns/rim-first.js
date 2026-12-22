@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Rim First
 // Family:  windspinner
-// Idea:    A flat plate is cut into rings that each hang by a twist of wire inside the next, so wind that takes hold of the rim turns the rim first and every ring further in a little later, and what was one picture opens into a spiral that runs in to the middle, comes back out, and lies down flat again when the air is still. The colours come in from the rim the same way, ring by ring.
+// Idea:    A flat plate is cut into rings that each hang by a twist of wire inside the next, so wind that takes hold of the rim turns the rim first and every ring further in a little later, and what was one picture opens into a spiral that runs in to the middle and back out. When the air is still it lies down flat again. The colours come in from the rim the same way, ring by ring.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
