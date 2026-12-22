@@ -534,47 +534,56 @@ static void behindRoom(int32_t x, int32_t a, int32_t b, bool shade, const Shade*
   }
 }
 
-// The wall down column X from the row w to end, nearest first, an LED at a time, from the LED at next Q8; air
-// if that is not the end of the rim
+// The wall at row o, q across it
 template <bool CUT>
-static void wallDown(int32_t X, const Row* w, const Row* end, int32_t next, bool air, int32_t spin, Dot* col) {
-  Dot* to = col + (next >> 8);
-  while (w <= end) {
-    int32_t dx = X - w->cx, cov = dx < 0 ? w->rl + dx : w->rg - dx;
-    if (cov <= 0) {
-      air = true;
-      w += 2;
+static inline uint32_t wallAt(const Row* o, const Across& q, int32_t spin) {
+  uint32_t l = o->lit[q.f];
+  int32_t v = (int32_t)(l & 255);
+  if (CUT) {
+    const int32_t i = lobe ? ((q.a + o->at) << 1) & 255 : ((o->ph + q.a + spin) >> 2) & 255;
+    l = lobe ? o->lit[clip(q.f + LEAN[i], 0, 63)] : big->lit[clip(((int32_t)(o->lit - big->lit) >> 6) + LEAN[i], 0, 31) * 64 + q.f];
+    v = ((int32_t)(l & 255) * DIM[i]) >> 8;
+  }
+  v += ((int32_t)((l >> 8) & 255) * o->we) >> 8;
+  // the light from behind is only where the lamp is weak, so the sum stays below 255
+  return look(o[0], o[1], q.a, v) + (l >> 16) * 0x010204u;
+}
+
+// The wall down column X from the row w to end, nearest first, an LED at a time, from the LED at next Q8. The row
+// before w was covered by was and came at the height from.
+template <bool CUT>
+static void wallDown(int32_t X, const Row* w, const Row* end, int32_t next, int32_t was, int32_t from, int32_t spin, Dot* col) {
+  for (; w <= end; w += 2) {
+    const int32_t dx = X - w->cx, cov = dx < 0 ? w->rl + dx : w->rg - dx;
+    if (was <= 0 || cov <= 0) {
+      int32_t J = w->y;
+      if (was > 0 || cov > 0) {
+        // out of the air, or into it: the edge is put where it is between the two rows
+        const Row* const t = cov > 0 ? w : w - 2;
+        const Across& q = ACR[(((X - t->cx) * t->inv) >> 16) + 208];
+        if (cov > 0) J += (w->rt * q.nz) >> 8;
+        if (was <= 0) next = imax(next, (from + 255) & ~255);
+        for (; next <= J; next += 256) {
+          const int32_t k = was + (cov - was) * clip(next - from, 0, J - from) / imax(J - from, 1);
+          if (k <= 0) continue;
+          col[next >> 8].c = wallAt<CUT>(t, q, spin);
+          col[next >> 8].k = k;
+        }
+      }
+      was = cov;
+      from = J;
       continue;
     }
-    if (air) {
-      const int32_t J = w->y + ((w->rt * ACR[((dx * w->inv) >> 16) + 208].nz) >> 8);
-      if (next < J) {
-        next = (J + 255) & ~255;
-        to = col + (next >> 8);
-      }
+    const Across& q = ACR[((dx * w->inv) >> 16) + 208];
+    const int32_t J = w->y + ((w->rt * q.nz) >> 8);
+    for (; next <= J; next += 256) {
+      Dot& to = col[next >> 8];
+      const int32_t u = J - next;
+      to.c = wallAt<CUT>(w - (u >= 128), q, spin);
+      to.k = imin(cov, was) < 256 ? cov - (((cov - was) * imin(u, 256)) >> 8) : cov;
     }
-    do {
-      const Across& q = ACR[((dx * w->inv) >> 16) + 208];
-      const int32_t J = w->y + ((w->rt * q.nz) >> 8);
-      for (; next <= J; next += 256, to++) {
-        const Row* o = w - (J - next >= 128);
-        uint32_t l = o->lit[q.f];
-        int32_t v = (int32_t)(l & 255);
-        if (CUT) {
-          const int32_t i = lobe ? ((q.a + o->at) << 1) & 255 : ((o->ph + q.a + spin) >> 2) & 255;
-          l = lobe ? o->lit[clip(q.f + LEAN[i], 0, 63)] : big->lit[clip(((int32_t)(o->lit - big->lit) >> 6) + LEAN[i], 0, 31) * 64 + q.f];
-          v = ((int32_t)(l & 255) * DIM[i]) >> 8;
-        }
-        v += ((int32_t)((l >> 8) & 255) * o->we) >> 8;
-        // the light from behind is only where the lamp is weak, so the sum stays below 255
-        to->c = look(o[0], o[1], q.a, v) + (l >> 16) * 0x010204u;
-        to->k = cov;
-      }
-      w += 2;
-      if (w > end) return;
-      dx = X - w->cx;
-      cov = dx < 0 ? w->rl + dx : w->rg - dx;
-    } while (cov > 0);
+    was = cov;
+    from = J;
   }
 }
 
@@ -659,7 +668,7 @@ void draw() {
     o.rt = (o.rr * tilt) >> 8;
     o.y = y * 128 - 128;
   }
-  // where each column of the panel meets the wall first and last
+  // where each column of the panel meets the wall first, and where it has left it
   uint8_t first[W], last[W];
   memset(last, 0, sizeof(last));
   memset(first, 1, sizeof(first));
@@ -668,8 +677,8 @@ void draw() {
     while (r < W - 1 && RW[y].cx - r * 256 - 256 + RW[y].rg > 0) first[++r] = (uint8_t)(y - ((y - rim) & 1));
   }
   for (int32_t y = foot, l = W / 2, r = l - 1; y >= rim; y--) {
-    while (l > 0 && l * 256 - 256 - RW[y].cx + RW[y].rl > 0) last[--l] = (uint8_t)(y + 1);
-    while (r < W - 1 && RW[y].cx - r * 256 - 256 + RW[y].rg > 0) last[++r] = (uint8_t)(y + 1);
+    while (l > 0 && l * 256 - 256 - RW[y].cx + RW[y].rl > 0) last[--l] = (uint8_t)imin(y + 2, foot + 1);
+    while (r < W - 1 && RW[y].cx - r * 256 - 256 + RW[y].rg > 0) last[++r] = (uint8_t)imin(y + 2, foot + 1);
   }
   RW[rim - 1] = RW[rim];
   RW[foot].inv = 8388608 / RW[foot].rr;
@@ -714,12 +723,18 @@ void draw() {
   Dot col[H];
   for (int32_t x = 0; x < W; x++) {
     const int32_t X = x * 256;
-    for (int32_t y = 0; y < H; y++) col[y].k = 0;
+    memset(col, 0, sizeof(col));
     const int32_t cov0 = rt - iabs(X - top.cx) + 128;
     const int32_t F = cov0 > 0 ? mouth(X, rings, spin, top, mid, col, cov0) : 0;  // the next LED down
-    const Row* from = cov0 > 0 ? &top : RW + first[x];
-    if (cut) wallDown<true>(X, from, RW + last[x], F * 256, cov0 <= 0, spin, col);
-    else wallDown<false>(X, from, RW + last[x], F * 256, cov0 <= 0, spin, col);
+    const Row* w = cov0 > 0 ? &top : RW + first[x];
+    int32_t was = imax(cov0, 0), from = top.y - 256;
+    if (cov0 <= 0 && w > &top) {
+      const int32_t dx = X - w[-2].cx;
+      was = dx < 0 ? w[-2].rl + dx : w[-2].rg - dx;
+      from = w[-2].y;
+    }
+    if (cut) wallDown<true>(X, w, RW + last[x], F * 256, was, from, spin, col);
+    else wallDown<false>(X, w, RW + last[x], F * 256, was, from, spin, col);
     // what is behind: the room and the pot's shadow there, the wheel with the slip that rides round on it, its edge
     const int32_t reach = (big->reach[x] * tilt) >> 8, w0 = ((base >> 4) - reach + 127) >> 8, w1 = ((base >> 4) + reach + 127) >> 8, w2 = w1 + ((640 * tall) >> 16);
     behindRoom(x, 0, w0, X > shLeft, shade, col);

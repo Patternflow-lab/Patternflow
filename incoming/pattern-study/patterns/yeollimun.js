@@ -319,10 +319,28 @@ const clay = (s, row, a) => {
 // The clay round row i in light v, looked up twice half a LED apart, so that an edge between clays is not a stair
 const look = (s, i, a, j, b, v) => half(RAMP[clay(s, i, a + 3) + v * 8], RAMP[clay(s, j, b - 3) + v * 8]);
 
+// The pot on the panel
+let ridge = 0, lobe = 0, spin = 0, rim = 0, foot = 0;
+// The wall at y, or half a LED above it, q across it
+function wallAt(s, y, q, above) {
+  const Y = above ? Math.max(y - 1, rim) : Math.min(y, foot), y2 = Math.min(Y + 1, foot), a = ASN[q] + AT[Y];
+  let f = ACR[q], e = LE[Y], dim = 256;
+  if (ridge || lobe) {
+    const i = lobe ? (a << 1) & 255 : ((PH[Y] + ASN[q] + spin) >> 2) & 255;
+    dim = DIM[i];
+    if (lobe) f = clip(f + LEAN[i], 0, 63);
+    else e = clip(e + LEAN[i], 0, 31);
+  }
+  const l = LIT[e * 64 + f], v = (((l & 255) * dim) >> 8) + ((((l >> 8) & 255) * WE[Y]) >> 8);
+  // the light from behind is only where the lamp is weak, so the sum stays below 255
+  return look(s, ROW[Y], a, ROW[y2], ASN[q] + AT[y2], v) + (l >> 16) * 0x010204;
+}
+
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const N = (s.k2 + 128) >> 8, n = LAYERS[N], spin = s.spin >> 8;
+  const N = (s.k2 + 128) >> 8, n = LAYERS[N];
+  spin = s.spin >> 8;
   const drag = ((s.k3 < 0 ? 104 - ((-s.k3 * 104) >> 8) : 104 + ((s.k3 * WIND[N]) >> 6)) * (s.span >> 4)) >> 9;
   // the stack of clays round the lump, now and then with a thin sheet between two layers
   for (let k = 0; k < STACK.length; k++)
@@ -331,7 +349,9 @@ export function draw(display, params) {
       LUT[k * 256 + a] = STACK[k][n < 8 && (u & 255) > 214 && (j & 1) ? 3 : j % 5];
     }
   // finger ridges round the pot, or lobes down it
-  const ridge = s.k4 < 0 ? -s.k4 : 0, lobe = s.k4 > 40 ? s.k4 - 40 : 0, cut = ridge + lobe;
+  ridge = s.k4 < 0 ? -s.k4 : 0;
+  lobe = s.k4 > 40 ? s.k4 - 40 : 0;
+  const cut = ridge + lobe;
   for (let i = 0; i < 256; i++) {
     // a ridge is a wave; a lobe swells between two creases
     const d = 16384 - sn(i * (lobe ? 2 : 4));
@@ -342,8 +362,8 @@ export function draw(display, params) {
   // we stand higher over a bowl than over a bottle: how far down we look, 256 straight down, and what is left of a height
   const tilt = s.tilt >> 4, tall = isqrt(65536 - tilt * tilt), base = BASE - Math.max(tilt - 58, 0) * 760;
   // the wall from the foot up
-  const foot = base >> 11;
-  let h = 0, tw = 0, rim = foot, y1 = foot;
+  rim = foot = base >> 11;
+  let h = 0, tw = 0, y1 = foot;
   for (let i = 0; i < M; i++) {
     h += (s.K * s.hq[i]) >> 12;
     const y0 = Math.max((base - ((h * tall) >> 8)) >> 11, 1);
@@ -401,9 +421,10 @@ export function draw(display, params) {
   for (let x = 0; x < W; x++) {
     const X = x * 256;
     COV.fill(0);
-    let F = 0, gap = 1; // the next LED down to paint, and whether there is air above it
+    let F = 0; // the next LED down to paint
+    const brim = rt - iabs(X - CX[rim]) + 128;
     {
-      const dx = X - CX[rim], cov = rt - iabs(dx) + 128;
+      const dx = X - CX[rim], cov = brim;
       if (cov > 0) {
         // the rim, and through it the inside: down the far wall, over the floor and up the near one
         const mid = rim * 128, q = ((dx * INV[rim]) >> 16) + 208, m0 = (RT[rim] * NZ[q]) >> 8, front = ASN[q] + AT[rim], back = 512 - ASN[q] + AT[rim];
@@ -448,32 +469,32 @@ export function draw(display, params) {
           COL[F] = c;
           COV[F] = cov;
         }
-        gap = 0;
       }
     }
-    // the wall from the rim down, nearest first, a LED at a time
+    // the wall from the rim down, nearest first, a LED at a time; an edge in between is put where it is
+    let was = Math.max(brim, 0), from = rim * 128 - 384;
     for (let y = rim; y <= foot + 1; y += 2) {
       const o = Math.min(y, foot), dx = X - CX[o], cov = dx < 0 ? RL[o] + dx : RG[o] - dx;
-      if (cov <= 0) { gap = 1; continue; }
-      const q = ((dx * INV[o]) >> 16) + 208, J = y * 128 + ((RT[o] * NZ[q]) >> 8) - 128;
-      if (gap) {
-        gap = 0;
-        if (F * 256 < J) F = (J + 255) >> 8;
-      }
-      for (; F * 256 <= J && F < H; F++) {
-        const Y = J - F * 256 >= 128 ? Math.max(y - 1, rim) : o, y2 = Math.min(Y + 1, foot), a = ASN[q] + AT[Y];
-        let f = ACR[q], e = LE[Y], dim = 256;
-        if (cut) {
-          const i = lobe ? (a << 1) & 255 : ((PH[Y] + ASN[q] + spin) >> 2) & 255;
-          dim = DIM[i];
-          if (lobe) f = clip(f + LEAN[i], 0, 63);
-          else e = clip(e + LEAN[i], 0, 31);
+      const q = cov > 0 ? ((dx * INV[o]) >> 16) + 208 : 0, J = y * 128 - 128 + ((RT[o] * NZ[q]) >> 8);
+      if (was <= 0 || cov <= 0) {
+        if (was > 0 || cov > 0) {
+          // out of the air, or into it
+          const t = cov > 0 ? o : y - 2, p = cov > 0 ? q : (((X - CX[t]) * INV[t]) >> 16) + 208;
+          if (was <= 0) F = Math.max(F, (from + 255) >> 8);
+          for (; F * 256 <= J && F < H; F++) {
+            const k = was + tdiv((cov - was) * clip(F * 256 - from, 0, J - from), Math.max(J - from, 1));
+            if (k <= 0) continue;
+            COL[F] = wallAt(s, t, p, 0);
+            COV[F] = k;
+          }
         }
-        const l = LIT[e * 64 + f], v = (((l & 255) * dim) >> 8) + ((((l >> 8) & 255) * WE[Y]) >> 8);
-        // the light from behind is only where the lamp is weak, so the sum stays below 255
-        COL[F] = look(s, ROW[Y], a, ROW[y2], ASN[q] + AT[y2], v) + (l >> 16) * 0x010204;
-        COV[F] = cov;
+      } else for (; F * 256 <= J && F < H; F++) {
+        const u = J - F * 256;
+        COL[F] = wallAt(s, y, q, u >= 128 ? 1 : 0);
+        COV[F] = cov < 256 || was < 256 ? cov - (((cov - was) * Math.min(u, 256)) >> 8) : cov;
       }
+      was = cov;
+      from = J;
     }
     // what is behind: the room and the pot's shadow there, the wheel with the slip that rides round on it, its edge
     const reach = (WR[x] * tilt) >> 8, w0 = ((base >> 4) - reach + 127) >> 8, w1 = ((base >> 4) + reach + 127) >> 8, w2 = w1 + ((640 * tall) >> 16);
