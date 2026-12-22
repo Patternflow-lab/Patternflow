@@ -289,13 +289,13 @@ function tick(s) {
   const shiver = s.run ? 0 : Math.min(s.held * 12, 500);
   for (let i = 0; i < 7 && i < ready; i++) {
     const q = st[Q[(s.tail + i) & 255]], z = 7 - i;
-    q.h = z * z * s.rise * 5;
+    q.h = z * z * s.rise * 7;
     q.a = (q.a1 + ((sn(s.t * 11000 + i * 14000) * ((shiver * z) >> 3)) >> 14)) & 65535;
   }
   if (ready > 7) st[Q[(s.tail + 7) & 255]].h = 0;
   for (let i = 0; i < NB; i++) {
     const q = st[i];
-    if (q.on) q.on -= 8;
+    if (q.on) q.on -= q.m === PILE ? 2 : 8;
     if (q.m === HAND) {
       q.k += 10;
       const k = Math.min(q.k, 256), e = (k * k * (768 - 2 * k)) >> 16; // 0 to 256
@@ -330,6 +330,7 @@ function tick(s) {
         if (q.hits || q.vh > -1200) {
           q.m = PILE;
           q.p = 0;
+          q.on = 96;
           pile[s.np++] = i;
         } else {
           // the first time it comes down it bounces, and is flat when it lands again
@@ -462,11 +463,11 @@ export function draw(display, params) {
   const r = s.wd >> 1, hl = (s.L >> 1) - r;
   for (let i = 0; i < NB; i++) {
     const q = st[i];
-    if (q.m === GONE) bar(buf, q.x >> 4, q.y >> 4, q.a, (hl * q.size) >> 8, Math.max((r * q.size) >> 8, 64), PAINT[q.hue], 170, 200, 260, 0, null);
+    if (q.m === GONE) bar(buf, q.x >> 4, q.y >> 4, q.a, (hl * q.size) >> 8, Math.max((r * q.size) >> 8, 64), PAINT[q.hue], 118, 200, 260, 0, null);
   }
   for (let i = 0; i < s.np; i++) {
     const q = st[pile[i]];
-    bar(buf, q.x >> 4, q.y >> 4, q.a, hl, r, PAINT[q.hue], 176, 220, 280, 130, null);
+    bar(buf, q.x >> 4, q.y >> 4, q.a, hl, r, PAINT[q.hue], 118 + q.on, 220, 280, 130, null);
   }
   const bend = tdiv(512 * 4096, (s.L * 73) >> 8);
   for (let i = s.tail; i < s.head; i++) {
@@ -484,7 +485,7 @@ export function draw(display, params) {
     }
     const sc = tdiv(CAM * 4096, CAM - (q.h >> 12));
     const X = 8192 + ((((q.x >> 4) - 8192) * sc) >> 12), Y = 16384 + ((((q.y >> 4) - 16384) * sc) >> 12);
-    bar(buf, X, Y, q.a, (hl * sc) >> 12, (r * sc) >> 12, PAINT[q.hue], 236 + q.on, 230 + (q.h >> 6), 300 + (q.h >> 6), 130, q.h ? null : U);
+    bar(buf, X, Y, q.a, (hl * sc) >> 12, (r * sc) >> 12, PAINT[q.hue], 236 + q.on + (q.h >> 10), 230 + (q.h >> 6), 300 + (q.h >> 6), 130, q.h ? null : U);
   }
   // what is in the air, lowest first
   let na = 0;
