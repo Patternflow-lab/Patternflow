@@ -25,13 +25,14 @@ const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const NJ = 9; // joints of a neck, the head last
 const NB = 48; // most birds
+const WADE = 17; // how far under its middle a bird meets the water
 // by how many: rows, birds a row, LEDs between two of them Q8, how big a bird is Q8, the first row and the way to the next
 const ROWS = [2, 3, 4, 5, 6];
-const LINE = [2, 4, 6, 6, 8];
-const GAP = [15360, 9216, 6144, 4992, 3968];
-const SIZE = [448, 332, 256, 206, 166];
-const TOPY = [66, 47, 40, 32, 25];
-const STEP = [56, 41, 31, 25, 20];
+const LINE = [4, 4, 6, 6, 8];
+const GAP = [10240, 9216, 6144, 4992, 3968];
+const SIZE = [404, 320, 256, 206, 166];
+const TOPY = [70, 50, 40, 32, 25];
+const STEP = [50, 39, 31, 25, 20];
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -70,9 +71,10 @@ const FIG = [
   [60, 86, 98, 98, 84, 46, -12, -66, -100], // hooked over at the top
   [72, 88, 94, 92, 90, 88, 87, 86, -6], // straight up
   [116, 134, 131, 112, 80, 38, -12, -60, -76], // half a heart
+  [140, 158, 146, 104, 52, 4, -44, -82, -104], // the same, bent low
 ];
 const FA = FIG.map((f) => f.map((d) => tdiv(d * 1024, 360)));
-const UP = 5, HEART = 6;
+const UP = 5, HEART = 6, LOW = 7;
 // how hard each joint is pulled, and what holds it back, 16384ths
 const PULL = [34, 36, 40, 44, 50, 56, 64, 74, 120];
 const DRAG = PULL.map((k) => tdiv(isqrt(k << 14) * 27, 16));
@@ -80,12 +82,12 @@ const DRAG = PULL.map((k) => tdiv(isqrt(k << 14) * 27, 16));
 // colours in shade, in plain light and in full light: eight birds, their wings, and the rest
 const NP = 8;
 const LV = [
-  [150, 26, 46, 255, 122, 116, 255, 220, 204], // salmon
-  [140, 10, 64, 255, 104, 148, 255, 208, 216], // rose
-  [156, 26, 8, 255, 106, 66, 255, 202, 164], // coral
-  [150, 66, 88, 255, 178, 178, 255, 244, 236], // blush
-  [128, 0, 50, 250, 62, 108, 255, 176, 184], // hot pink
-  [150, 40, 30, 255, 146, 104, 255, 228, 190], // apricot
+  [164, 58, 76, 255, 150, 144, 255, 232, 220], // salmon
+  [156, 48, 98, 255, 138, 176, 255, 226, 232], // rose
+  [172, 60, 40, 255, 132, 96, 255, 218, 190], // coral
+  [172, 100, 118, 255, 196, 196, 255, 248, 242], // blush
+  [156, 26, 82, 255, 96, 142, 255, 200, 212], // hot pink
+  [174, 78, 56, 255, 168, 128, 255, 236, 208], // apricot
   [118, 104, 130, 238, 222, 226, 255, 255, 250], // white
   [20, 8, 40, 66, 44, 96, 178, 150, 214], // the black one
   [130, 0, 30, 246, 62, 70, 255, 160, 146], // and the wings of each
@@ -96,11 +98,12 @@ const LV = [
   [130, 14, 10, 246, 92, 60, 255, 184, 140],
   [120, 70, 100, 250, 168, 180, 255, 226, 226],
   [12, 4, 26, 44, 26, 70, 130, 100, 170],
-  [8, 4, 14, 26, 16, 38, 96, 76, 128], // 16 black
+  [8, 4, 16, 56, 40, 100, 150, 130, 206], // 16 black
   [150, 90, 84, 255, 214, 188, 255, 248, 230], // 17 the bill
   [180, 130, 0, 255, 236, 120, 255, 255, 220], // 18 the eye
   [110, 0, 16, 238, 14, 44, 255, 96, 100], // 19 crimson
   [92, 10, 34, 206, 62, 84, 255, 140, 140], // 20 the legs
+  [30, 110, 140, 150, 220, 240, 255, 255, 255], // 21 a ring in the water
 ];
 const RAMP = new Int32Array(LV.length * 64); // 0xRRGGBB by colour and by shade
 LV.forEach((K, m) => {
@@ -117,6 +120,16 @@ LV.forEach((K, m) => {
     RAMP[m * 64 + v] = rgb;
   }
 });
+
+// the water by turns: its own colour and what glints on it
+const SEA = [
+  [10, 112, 146, 40, 190, 236], // noon
+  [14, 82, 170, 70, 170, 255],
+  [62, 52, 150, 236, 140, 190], // dusk
+  [22, 60, 132, 150, 160, 250],
+  [6, 112, 112, 60, 226, 196],
+];
+const WS = 2300; // ticks from one to the next
 
 // Pictures the birds are made of, four cells to the unit: a shade and one of four colours, and how far
 // a cell lies inside the outline, 16ths of a cell, 128 on it.
@@ -171,16 +184,23 @@ function picture(w, h, x0, y0, look) {
   return { w, h, x0, y0, C, E };
 }
 const M0 = 0, M1 = 64, M2 = 128, M3 = 192;
+// whether a place lies in a limb from x0, y0 to x1, y1, so thick at either end
+const seg = (u, v, x0, y0, x1, y1, r0, r1) => {
+  const dx = x1 - x0, dy = y1 - y0, q = dx * dx + dy * dy;
+  const t = clip((u - x0) * dx + (v - y0) * dy, 0, q);
+  const ex = u - x0 - tdiv(dx * t, q), ey = v - y0 - tdiv(dy * t, q), r = r0 + tdiv((r1 - r0) * t, q);
+  return ex * ex + ey * ey < r * r;
+};
 // a body with its wing folded, facing right
 const BODY = [90, 6, 82, -18, 66, -38, 46, -50, 22, -56, -4, -54, -34, -46, -62, -30, -90, -8, -122, 12, -118, 18, -90, 24, -56, 34, -24, 46, 8, 52, 40, 50, 66, 38, 82, 22];
 const bodyPic = picture(112, 64, -16, -8, (u, v) => {
   if (!inside(BODY, u, v)) return -1;
-  let l = 38 - tdiv(v * 5, 16);
+  let l = 36 - tdiv(v * 7, 16);
   const top = -56 + tdiv((u - 16) * (u - 16), 260);
   if (u < 44 && v > top + 12) {
     // the wing: rows of feathers, the long black ones showing at the back
     const low = 30 + tdiv((u + 20) * 10, 64);
-    if (u < 0 && v > 8 - tdiv(u, 6) - 6 && v < low + 10) return M2 | clip(26 + ((u + v * 2) & 31 ? 0 : 20), 0, 63);
+    if (seg(u, v, -100, 15, -10, 36, 4, 9)) return M2 | ((u + v + 256) % 22 < 5 ? 44 : 16);
     if (v < low) {
       const r = v + tdiv(u, 3) + 256, row = r >> 4, f = (u + (row & 1) * 11 + 440) % 22;
       l += (r & 15) > 11 ? -9 : 3;
@@ -192,12 +212,6 @@ const bodyPic = picture(112, 64, -16, -8, (u, v) => {
   return M0 | clip(l + (u > 60 ? tdiv(u - 60, 5) : 0), 6, 63);
 });
 // a head, facing right, the neck coming in from the left
-const seg = (u, v, x0, y0, x1, y1, r0, r1) => {
-  const dx = x1 - x0, dy = y1 - y0, q = dx * dx + dy * dy;
-  const t = clip((u - x0) * dx + (v - y0) * dy, 0, q);
-  const ex = u - x0 - tdiv(dx * t, q), ey = v - y0 - tdiv(dy * t, q), r = r0 + tdiv((r1 - r0) * t, q);
-  return ex * ex + ey * ey < r * r;
-};
 const headPic = picture(64, 56, -4, -4, (u, v) => {
   const eu = u - 10, ev = v + 5;
   if (eu * eu + ev * ev < 44) return M3 | 44;
@@ -207,14 +221,13 @@ const headPic = picture(64, 56, -4, -4, (u, v) => {
   return -1;
 });
 // an open wing, its shoulder at 0, 0, reaching out to the right
-const WING = [0, -18, 40, -66, 84, -100, 130, -110, 172, -98, 186, -78, 182, -40, 166, -4, 140, 26, 104, 46, 62, 56, 24, 54, 0, 40];
-const wingPic = picture(96, 88, 0, -14, (u, v) => {
+const WING = [0, -16, 34, -70, 78, -116, 124, -138, 162, -134, 176, -112, 172, -76, 152, -36, 122, -4, 84, 20, 42, 32, 0, 30];
+const wingPic = picture(96, 96, 0, -18, (u, v) => {
   if (!inside(WING, u, v)) return -1;
-  const x = u - 34, y = v + 96, a = angle(x, y), r = isqrt(x * x + y * y);
-  const f = a % 26, tip = r > 128 + (f < 13 ? f : 26 - f) * 2;
-  if (tip && r > 146) return -1;
-  const cov = 74 + tdiv(iabs(a - 190), 12) + (f < 13 ? f : 26 - f);
-  if (r > cov) return M2 | (f < 5 ? 40 : 18);
+  const x = u - 26, y = v + 104, a = angle(x, y) + 128 & 1023, r = isqrt(x * x + y * y);
+  const f = a % 34, e = f < 17 ? f : 34 - f, cov = 88 + e;
+  if (r > 124 + e + tdiv(iabs(a - 230), 6)) return -1;
+  if (r > cov) return M2 | (f > 28 ? 34 : 12 + (f >> 2));
   if (r > cov - 18) return M1 | (f < 5 ? 20 : 38);
   const g = (a + ((r >> 4) & 1) * 16) & 31;
   return ((r >> 4) & 1 ? M1 : M0) | clip(44 - (g < 5 ? 12 : 0) - tdiv(r, 12), 6, 63);
@@ -236,7 +249,7 @@ const newBird = () => ({
   roll: 0, nr: 0, wait: 0, fig: 0, // which figure it dances, the one it has seen, and when it takes it up
   fw: 0, nf: 0, // when it turns, and which way
   wo: 0, wt: 0, ww: 0, wr: 0, // how far its wings are open, for how long yet, when they open, how willing it is
-  fl: 0, ph: 0, st: 0, pl: 0,
+  fl: 0, ph: 0, st: 0, pl: 0, pr: 0, hy: 0, sz: 256,
   X: new Int32Array(17), Y: new Int32Array(17), D: new Int32Array(17),
 });
 const newState = () => ({
@@ -246,10 +259,11 @@ const newState = () => ({
   RV: new Int32Array(6), PA: new Int32Array(6), PT: new Int32Array(6), TH: new Int32Array(24), // by row: how fast, who pairs with whom, how long yet, how willing
   R: new Uint8Array(N), G: new Uint8Array(N), BL: new Uint8Array(N), L: new Uint16Array(N), // what is painted, and how much shows through
   SB: new Uint8Array(N), TL: new Int32Array(N), tn: 0, // what lies in the dark round something nearer
-  PK: new Int32Array(W),
+  Q: [], // a row of birds by how near they are
+  PK: new Int32Array(W), WT: new Int32Array(192), // the birds' pink in a row of water, and the water by how much light it gives back
 });
 
-const HUES = [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 1, 0, 3, 5];
+const HUES = [0, 1, 2, 3, 4, 5, 0, 1, 3, 4, 1, 0, 3, 4, 1, 0];
 const dress = (s) => (rnd(s, 26) === 0 ? 6 : rnd(s, 90) === 0 ? 7 : HUES[rnd(s, 16)]);
 
 function setup(s, n) {
@@ -260,17 +274,18 @@ function setup(s, n) {
     s.PA[r] = r & 1;
     s.PT[r] = 700 + rnd(s, 900);
     s.RV[r] = 0;
-    const off = rnd(s, GAP[n]);
+    const off = 8192 - s.PA[r] * GAP[n] - (GAP[n] >> 1) + rnd(s, 5120) - 2560; // a couple in the middle
     for (let q = 0; q < P >> 1; q++) s.TH[r * 4 + q] = tdiv((q * 2 + 1) * 256, P);
     for (let i = 0; i < P; i++) {
       const b = s.B[r * P + i];
       b.r = r;
+      b.sz = sizeOf(s, r);
       b.i = i;
-      b.x = i * GAP[n] + off + rnd(s, 600);
-      b.y = (TOPY[n] + r * STEP[n]) * 256 + (((rnd(s, 1024) - 512) * SIZE[n]) >> 8);
+      b.x = (i - s.PA[r] > P >> 1 ? i - P : i) * GAP[n] + off;
+      b.y = b.hy = (TOPY[n] + r * STEP[n]) * 256 + (((rnd(s, 2400) - 1200) * SIZE[n]) >> 8);
       b.f = b.nf = s.dir;
       b.ff = b.hf = s.dir * 256;
-      b.roll = rnd(s, 256);
+      b.roll = i >> 1 === 0 || rnd(s, 3) ? 124 + rnd(s, 80) : rnd(s, 256);
       b.wait = b.fw = b.wt = b.ww = b.wo = b.fl = 0;
       b.wr = rnd(s, 256);
       b.ph = rnd(s, 1024);
@@ -284,6 +299,8 @@ function setup(s, n) {
   }
 }
 
+// how big the birds of a row are: the far ones smaller
+const sizeOf = (s, r) => tdiv(SIZE[s.n] * (236 + tdiv(r * 40, ROWS[s.n] - 1)), 256);
 // how far two birds stand apart, LEDs
 const apart = (a, b) => {
   const x = iabs(a.x - b.x) >> 8, y = iabs(a.y - b.y) >> 8;
@@ -291,7 +308,7 @@ const apart = (a, b) => {
 };
 
 function tick(s) {
-  const { B } = s, n = s.n, R = ROWS[n], P = LINE[n], S = SIZE[n], ring = P * GAP[n];
+  const { B } = s, n = s.n, R = ROWS[n], P = LINE[n], ring = P * GAP[n];
   s.t++;
   // somebody starts a figure, and those who see it take it up, the near ones first
   if (--s.next <= 0) {
@@ -318,7 +335,7 @@ function tick(s) {
     }
     s.turn = 500 + rnd(s, 900);
   }
-  const want = s.k4 < 0 ? tdiv((256 + s.k4) * 110, 256) : 110 + tdiv(s.k4 * 160, 256); // how many of 256 have a partner
+  const want = s.k4 < 0 ? tdiv((256 + s.k4) * 140, 256) : 140 + tdiv(s.k4 * 130, 256); // how many of 256 have a partner
   const lo = s.k1 > 0 ? tdiv(s.k1 * 214, 256) : 0, hi = s.k1 < 0 ? 256 + tdiv(s.k1 * 178, 256) : 256;
   for (let r = 0; r < R; r++) {
     if (--s.PT[r] <= 0) {
@@ -328,9 +345,20 @@ function tick(s) {
     }
     let nc = 0;
     for (let q = 0; q < P >> 1; q++) if (s.TH[r * 4 + q] < want) nc++;
-    const near = (S * 21) | 0; // from one of a couple to the other, LEDs Q8
+    const S = B[r * P].sz, near = S * 23; // from one of a couple to the other, LEDs Q8
     const free = P > nc ? tdiv(ring - nc * near, P - nc) : 0;
-    const go = s.dir * tdiv(S * 26 * (P - nc), P * 256) + s.dir * 5; // LEDs Q8 a tick
+    const al = P - nc * 2;
+    let go = tdiv(S * 26 * al * al, P * P * 256) + 4; // LEDs Q8 a tick, the more dance alone the faster
+    if (n === 0 && nc) {
+      // two big couples a row: they hurry while none of them is in the middle
+      let off = 1 << 20;
+      for (let q = 0; q < 2; q++) {
+        const b = B[r * P + ((q * 2 + s.PA[r]) % P)];
+        if (s.TH[r * 4 + q] < want) off = Math.min(off, iabs(b.x + (near >> 1) - 8192));
+      }
+      go = (go * (256 + clip(off >> 3, 0, 1024))) >> 8;
+    }
+    go *= s.dir;
     s.RV[r] += clip(go * 16 - s.RV[r], -12, 12);
     for (let i = 0; i < P; i++) {
       const b = B[r * P + i], h = (i + P - s.PA[r]) % P, q = h >> 1, pair = s.TH[r * 4 + q] < want;
@@ -342,6 +370,8 @@ function tick(s) {
         b.x += b.x < 8192 ? ring : -ring;
         b.pl = dress(s);
       }
+      const ho = pair ? (b.hy + (h & 1 ? a : c).hy) >> 1 : b.hy;
+      b.y += clip((ho - b.y) >> 5, -24, 24);
       // which way it faces
       if (b.fw > 0 && --b.fw === 0) b.f = b.nf;
       const f = pair ? (h & 1 ? -1 : 1) : b.f;
@@ -352,8 +382,9 @@ function tick(s) {
         b.fl = 40 + rnd(s, 40);
       }
       const v = lo + ((b.roll * (hi - lo)) >> 8);
-      const g = pair ? (v < 74 ? 0 : v < 214 ? HEART : UP) : v < 50 ? 0 : v < 90 ? 1 : v < 120 ? 2 : v < 168 ? 3 : v < 200 ? 4 : UP;
+      const g = pair ? (v < 74 ? LOW : v < 214 ? HEART : UP) : v < 50 ? 0 : v < 90 ? 1 : v < 120 ? 2 : v < 168 ? 3 : v < 200 ? 4 : UP;
       b.fig = g;
+      b.pr = pair ? 1 : 0;
       // the wings
       if (b.ww > 0 && --b.ww === 0 && s.k3 > -200) b.wt = 60 + tdiv((s.k3 + 256) * 60, 256);
       if (b.wt > 0) b.wt--;
@@ -394,9 +425,10 @@ export function update(dt, input, params) {
   if (!s.init) s.rs = rnd32() >>> 0;
   if (s.n !== c) {
     setup(s, c);
+    if (!s.init) s.flash = 460; // the first wings open some four seconds in
     for (let i = 0; i < 240; i++) tick(s);
+    s.init = 1;
   }
-  s.init = 1;
   let us = Math.floor(dt * 1000000 + 0.5);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   s.acc += us;
@@ -453,7 +485,7 @@ function stamp(s, T, x, y, ux, uy, vx, vy, rx0, rx1, ry0, ry1, M, dk, sz) {
 }
 
 function bird(s, b) {
-  const S = SIZE[s.n], f = b.ff, dk = tdiv((ROWS[s.n] - 1 - b.r) * 12, ROWS[s.n]);
+  const S = b.sz, f = b.ff, dk = tdiv((ROWS[s.n] - 1 - b.r) * 12, ROWS[s.n]);
   const cx = b.x, cy = b.y + ((sn(b.st * 2) * S) >> 16);
   if (cx < -36 * S || cx > W * 256 + 36 * S) return;
   const pl = b.pl, inv = tdiv(4 * 4096 * 256, S); // cells an LED, Q12
@@ -477,14 +509,20 @@ function bird(s, b) {
       -11 * S, 11 * S, -11 * S, 11 * S, [pl, 17, 16, 18], dk, S);
   }
   // the neck, from the head down
-  for (let j = 15; j >= 0; j--) neck(s, b, j, S, pl, dk);
+  let tn = 0;
+  for (let j = 15; j >= 0; j--) {
+    if (j === 2) tn = s.tn;
+    neck(s, b, j, S, pl, dk);
+  }
+  s.tn = tn; // it grows out of the body without a seam
   edge(s);
   // the wings
   if (b.wo > 0) {
     const M = [pl, 19, 16, 19], sx = cx + ((f * S * 3) >> 8), sy = cy - S * 3;
     for (let sd = -1; sd < 2; sd += 2) {
+      if (b.pr && sd * f > 0) continue; // a couple keeps the space between it clear
       const w = 40 + ((b.wo * 216) >> 8);
-      stamp(s, wingPic, sx, sy, sd * tdiv(inv * 256, w), 0, 0, inv, sd > 0 ? 0 : -24 * S, sd > 0 ? 24 * S : 0, -14 * S, 8 * S, M, dk, S);
+      stamp(s, wingPic, sx, sy, sd * tdiv(inv * 256, w), 0, 0, inv, sd > 0 ? 0 : -24 * S, sd > 0 ? 24 * S : 0, -18 * S, 6 * S, M, dk, S);
     }
     edge(s);
   }
@@ -495,7 +533,7 @@ function bird(s, b) {
   }
   edge(s);
   // the legs
-  const lw = S < 200 ? 200 : S, foot = cy + S * 26;
+  const lw = S < 200 ? 200 : S, foot = cy + S * WADE;
   for (let k = 0; k < 2; k++) {
     const g = sn(b.st * 2 + k * 512), hx = cx + (k ? 1 : -1) * S * 2 + ((f * S) >> 8);
     for (let y = clip((cy + S * 5) >> 8, 0, H); y < clip(foot >> 8, 0, H); y++) {
@@ -506,6 +544,10 @@ function bird(s, b) {
         if (al > 20) plot(s, y * W + i, al, 20, clip(36 - dk - (k ? 0 : 10), 0, 63));
       }
     }
+    // and the ring each makes in the water
+    const y = foot >> 8, x = hx + ((((g * 3) >> 6) * S * (WADE - 5)) >> 14), e = S + ((sn(s.t * 11 + b.ph + k * 400) * S) >> 15);
+    if (y >= 0 && y < H)
+      for (let i = clip((x - e) >> 8, 0, W); i < clip(((x + e) >> 8) + 1, 0, W); i++) plot(s, y * W + i, 120, 21, 30 - (dk >> 1));
   }
   edge(s);
 }
@@ -514,7 +556,7 @@ function bird(s, b) {
 function neck(s, b, j, S, pl, dk) {
   const X = b.X, Y = b.Y;
   const x0 = X[j], y0 = Y[j], x1 = X[j + 1], y1 = Y[j + 1];
-  const w = (S * (438 - j * 13 + (j < 3 ? (3 - j) * 34 : 0))) >> 8; // half its width, LEDs Q8
+  const w = (S * (500 - j * 14 + (j < 3 ? (3 - j) * 40 : 0))) >> 8; // half its width, LEDs Q8
   let dx = x1 - x0, dy = y1 - y0;
   const m = isqrt(dx * dx + dy * dy);
   if (m < 8) return;
@@ -553,19 +595,61 @@ export function draw(display, params) {
   SB.fill(0);
   s.tn = 0;
   const P = LINE[s.n];
-  for (let r = ROWS[s.n] - 1; r >= 0; r--) for (let i = 0; i < P; i++) bird(s, s.B[r * P + i]);
-  // the water shows where nothing stands
-  const t = s.t;
+  for (let r = ROWS[s.n] - 1; r >= 0; r--) {
+    // from the nearest to the farthest
+    const Q = s.Q;
+    for (let i = 0; i < P; i++) {
+      const b = s.B[r * P + i];
+      let j = i;
+      while (j > 0 && Q[j - 1].y < b.y) {
+        Q[j] = Q[j - 1];
+        j--;
+      }
+      Q[j] = b;
+    }
+    for (let i = 0; i < P; i++) bird(s, Q[i]);
+  }
+  // the water shows where nothing stands, and the birds in it
+  const t = s.t, { PK, WT } = s;
+  {
+    const i = tdiv(t, WS), m = tdiv((t - i * WS) * 256, WS), a = SEA[i % 5], b = SEA[(i + 1) % 5];
+    for (let q = 0; q < 64; q++)
+      for (let c = 0; c < 3; c++) {
+        const lo = a[c] * 256 + (b[c] - a[c]) * m, hi = a[c + 3] * 256 + (b[c + 3] - a[c + 3]) * m;
+        WT[q * 3 + c] = q < 40 ? (lo * (q + 14)) >> 13 : (lo + ((hi - lo) >> 5) * (q - 40)) >> 8;
+      }
+  }
   for (let y = 0, p = 0; y < H; y++) {
+    PK.fill(0);
+    let any = 0;
+    for (let k = 0; k < s.nb; k++) {
+      const b = s.B[k], S = b.sz, v = tdiv((y * 256 + 128 - b.y) * 16, S) - WADE * 16; // 16ths of a unit under the water line
+      if (v < 24 || v > 320) continue;
+      const e = v - 192, h = 256 - tdiv(e * e, v < 192 ? 144 : 100);
+      if (h <= 0) continue;
+      const cx = b.x + (sn(y * 190 + t * 9) >> 6), rx = S * 13, iv = tdiv(1 << 20, rx);
+      any = 1;
+      for (let x = clip((cx - rx) >> 8, 0, W); x < clip((cx + rx) >> 8, 0, W); x++) {
+        const d = ((x * 256 + 128 - cx) * iv) >> 12, z = h - ((d * d) >> 8);
+        if (z > PK[x]) PK[x] = z;
+      }
+    }
     const a = y * 172 + t * 5, c = y * 113, f = 34 - (y >> 3);
     for (let x = 0; x < W; x++, p++) {
       const l = L[p];
       let r = R[p], g = G[p], b = BL[p];
       if (l) {
         const k = (sn(a + (sn(x * 21 + t * 3) >> 6)) * (sn(x * f - t * 2 + c) >> 7)) >> 14; // -128..127
-        let q = 150 + y - (y >> 2) + (k > 62 ? 120 : k >> 2);
-        if (SB[p]) q = (q * 5) >> 3;
-        const wr = (q * 10) >> 8, wg = (q * 118) >> 8, wb = (q * 150) >> 8;
+        let q = 13 + (y >> 4) + (k > 58 ? k - 26 : k >> 4);
+        if (SB[p]) q = (q * 9) >> 4;
+        if (q > 63) q = 63;
+        let wr = WT[q * 3], wg = WT[q * 3 + 1], wb = WT[q * 3 + 2];
+        if (any && PK[x] > 0) {
+          const m = (PK[x] * (k > 10 ? 90 : 170)) >> 8;
+          wr += ((236 - wr) * m) >> 8;
+          wg += ((70 - wg) * m) >> 8;
+          wb += ((110 - wb) * m) >> 8;
+        }
         r += (wr * l) >> 8;
         g += (wg * l) >> 8;
         b += (wb * l) >> 8;
