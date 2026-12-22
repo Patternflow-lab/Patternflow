@@ -13,7 +13,7 @@
 //
 // Knob 1: Cut. Which way the knife goes. At -1 it cuts every fruit across, wheels and stars; in the
 // middle they roll from one to the other as they like; at 1 it cuts every one along its length.
-// Knob 2: Crate. How many fruit there are: three huge ones at 0, eight in the middle, twenty at 4.
+// Knob 2: Crate. How many fruit there are: four huge ones at 0, nine in the middle, twenty at 4.
 // Knob 3: Fan. How far the slices of a fruit slide apart: one whole face at -1, a few leaning on one
 // another in the middle, long fans at 1.
 // Knob 4: Depth. How far from the heart the knife goes in: through the middle at 0, just under the
@@ -265,8 +265,8 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const MF = 20; // most fruit
 const MS = 4; // most slices of one
-const CNT = [3, 6, 10, 15, 20]; // how many there are
-const RL = [8300, 6200, 4900, 3900, 3200]; // and how big, half across, LEDs Q8
+const CNT = [4, 6, 9, 15, 20]; // how many there are
+const RL = [8300, 6300, 5100, 3850, 3150]; // and how big, half across, LEDs Q8
 const NK = PAL.length, NV = VOX.length;
 const ONE = 64000; // a fruit's own size in its table, which is 65536
 
@@ -374,7 +374,8 @@ function roll(s, b) {
   b.to = b.to ? 0 : 65536;
   b.pr = 0;
   b.sp = 2 + rnd(s, 2);
-  b.sg = rnd(s, 2) ? 1 : -1;
+  // inward three times in four
+  b.sg = (rnd(s, 4) > 0) === (((-sn(b.be) * ((8192 - b.x) >> 4)) + cs(b.be) * ((16384 - b.y) >> 4)) > 0) ? 1 : -1;
   b.go = 200 + rnd(s, 420);
 }
 
@@ -432,7 +433,7 @@ function tick(s) {
     for (let j = 0; j < i; j++) {
       const b = F[j];
       if (!b.r) continue;
-      const dx = (b.x - a.x) >> 2, dy = (b.y - a.y) >> 2, m = ((a.r + b.r) * (244 + (fan >> 2))) >> 10;
+      const dx = (b.x - a.x) >> 2, dy = (b.y - a.y) >> 2, m = ((a.r + b.r) * (216 + (fan >> 2))) >> 10;
       if (iabs(dx) >= m || iabs(dy) >= m) continue;
       const d2 = dx * dx + dy * dy;
       if (d2 >= m * m) continue;
@@ -444,7 +445,11 @@ function tick(s) {
       b.y += py;
     }
   }
-  for (const b of F) if (b.r) b.x = clip(b.x, (b.r * 5) >> 4, W * 256 - ((b.r * 5) >> 4));
+  for (const b of F) {
+    if (!b.r) continue;
+    b.x = clip(b.x, (b.r * 5) >> 4, W * 256 - ((b.r * 5) >> 4));
+    if (b.y < -b.r - 400) b.y = -b.r - 400;
+  }
 }
 
 export function update(dt, input, params) {

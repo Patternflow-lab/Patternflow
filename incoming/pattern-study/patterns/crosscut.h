@@ -37,8 +37,8 @@ constexpr int32_t MF = 20;       // most fruit
 constexpr int32_t MS = 4;        // most slices of one
 constexpr int32_t ONE = 64000;   // a fruit's own size in its table, which is 65536
 
-static const int32_t CNT[5] = {3, 6, 10, 15, 20};             // how many there are
-static const int32_t RL[5] = {8300, 6200, 4900, 3900, 3200};  // and how big, half across, LEDs Q8
+static const int32_t CNT[5] = {4, 6, 9, 15, 20};             // how many there are
+static const int32_t RL[5] = {8300, 6300, 5100, 3850, 3150};  // and how big, half across, LEDs Q8
 
 constexpr int32_t NV = 15;   // solids
 constexpr int32_t NK = 23;   // kinds of fruit
@@ -422,7 +422,8 @@ static void roll(Fruit& b) {
   b.to = b.to ? 0 : 65536;
   b.pr = 0;
   b.sp = 2 + rnd(2);
-  b.sg = rnd(2) ? 1 : -1;
+  // inward three times in four
+  b.sg = (rnd(4) > 0) == (-sn(b.be) * ((8192 - b.x) >> 4) + cs(b.be) * ((16384 - b.y) >> 4) > 0) ? 1 : -1;
   b.go = 200 + rnd(420);
 }
 
@@ -480,7 +481,7 @@ static void tick() {
     for (int32_t j = 0; j < i; j++) {
       Fruit& b = F[j];
       if (!b.r) continue;
-      const int32_t dx = (b.x - a.x) >> 2, dy = (b.y - a.y) >> 2, m = ((a.r + b.r) * (244 + (fan >> 2))) >> 10;
+      const int32_t dx = (b.x - a.x) >> 2, dy = (b.y - a.y) >> 2, m = ((a.r + b.r) * (216 + (fan >> 2))) >> 10;
       if (iabs(dx) >= m || iabs(dy) >= m) continue;
       const int32_t d2 = dx * dx + dy * dy;
       if (d2 >= m * m) continue;
@@ -493,7 +494,9 @@ static void tick() {
   }
   for (int32_t i = 0; i < MF; i++) {
     Fruit& b = F[i];
-    if (b.r) b.x = clip(b.x, (b.r * 5) >> 4, W * 256 - ((b.r * 5) >> 4));
+    if (!b.r) continue;
+    b.x = clip(b.x, (b.r * 5) >> 4, W * 256 - ((b.r * 5) >> 4));
+    if (b.y < -b.r - 400) b.y = -b.r - 400;
   }
 }
 
