@@ -398,9 +398,9 @@ function program(s) {
   if (n === 0 || fr < n || rndi(s, 320) > best) return;
   let lb = LOBES[rndi(s, 8)];
   if (lb * 4 > w) lb = imax(1, w >> 2);
-  const am = lb === 1 ? 20 + rndi(s, 90) : 70 + rndi(s, 90), it = rndi(s, 100);
-  // the cut inside keeps the outline, rounds it off or deepens it
-  const ai = it < 45 ? am : it < 75 ? am >> 3 : imin(200, am + 50);
+  // the cut inside keeps the outline, deepens it, or rounds off a shallow one
+  const it = rndi(s, 100), am = it < 30 ? 30 + rndi(s, 45) : lb === 1 ? 20 + rndi(s, 90) : 70 + rndi(s, 90);
+  const ai = it < 30 ? am >> 3 : it < 72 ? am : am + 50;
   const rb = w >= 11 && D >= 11 && rndi(s, 100) < 32 ? 3 + rndi(s, 5) : 0;
   let sg = rndi(s, 2) ? 1 : -1, ln = 90 + rndi(s, 160);
   if (rndi(s, 2)) ln = -ln;
