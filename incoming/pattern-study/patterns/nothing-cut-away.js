@@ -12,7 +12,7 @@
 // @knobs Slits=-1..1, Storeys=1..4, Dusk=-1..1, Bend=-1..1
 //
 // Knob 1: Slits. How the sheet is slit. At -1 into a few plain blocks; in the middle blocks stand on blocks; at 1 into thin strips whose ends run in curves.
-// Knob 2: Storeys. How many times the sheet is folded down the panel, one great fold at 1, four small ones at 4.
+// Knob 2: Storeys. How many times the sheet is folded down the panel, one great fold at 1 and four small ones at 4; the sheet shrinks and grows as it turns.
 // Knob 3: Dusk. Where the light is. At -1 it stays day, with a sun outside and long shadows; at 1 it stays night, and a lamp behind the sheet comes out through every slit; between them evenings come and go.
 // Knob 4: Bend. How far the paper is bent. At -1 it hardly rises off the flat; at 1 it is folded nearly shut and stands deep.
 
@@ -84,35 +84,36 @@ function rnd(s, m) {
 const CUT = 0, UP = 1, DOWN = 2, HEAL = 3, SIZE = 4;
 function newState() {
   const st = [];
-  // P and Q: the corners of each column's staircase, from the top of the wall down and out along the floor
-  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, k: 0, hue: 0, c: new Array(6).fill(0), was: new Array(6).fill(0), A: 0, B: 0, toA: 0, toB: 0, n: new Uint8Array(W), e: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
+  // U and V: the corners of each column's staircase, up the wall and out along the floor in 256ths of them, from the top
+  // of the wall down. P and Q are the same in LEDs, and A and B how long the wall and the floor are.
+  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, k: 0, hue: 0, c: new Array(6).fill(0), was: new Array(6).fill(0), A: 0, B: 0, wa: 0, wb: 0, toA: 0, toB: 0, U: new Uint8Array(W * NC), V: new Uint8Array(W * NC), n: new Uint8Array(W), e: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
   return {
-    rs: 1, acc: 0, k1: 0, k2: 0, k3: 0, k4: 0, init: false, t: 0, L: 0, H: 0, st, m: 0, y: 0, shut: 0, next: 0, haste: 0, past: new Int32Array(PAST), np: 0, try6: new Array(6).fill(0),
+    rs: 1, acc: 0, k1: 0, k2: 0, k3: 0, k4: 0, init: false, t: 0, H: 0, st, m: 0, y: 0, shut: 0, next: 0, haste: 0, past: new Int32Array(PAST), np: 0, try6: new Array(6).fill(0),
     al: new Int32Array(NS), be: new Int32Array(NS), ht: new Int32Array(NS),
     col: new Uint32Array(N), off: new Int16Array(N), S: new Int32Array(100), M: new Int32Array(100), T: new Uint8Array(W * (LONG + 1)), sub: new Uint32Array(W * 4), band: new Uint8Array(H),
   };
 }
 
-// A box stands out in the columns a to b, its top at P up the wall and its front Q out on the floor.
-function stand(q, a, b, P, Q) {
+// A box stands out in the columns a to b, its top at u up the wall and its front v out on the floor.
+function stand(q, a, b, u, v) {
   for (let c = a; c < b; c++) {
     const n = q.n[c], o = c * NC;
     if (n >= NC - 1) continue;
     let i = n;
-    for (; i > 0 && q.P[o + i - 1] < P; i--) {
-      q.P[o + i] = q.P[o + i - 1];
-      q.Q[o + i] = q.Q[o + i - 1];
+    for (; i > 0 && q.U[o + i - 1] < u; i--) {
+      q.U[o + i] = q.U[o + i - 1];
+      q.V[o + i] = q.V[o + i - 1];
     }
     // each one lower stands farther out
-    q.P[o + i] = P;
-    q.Q[o + i] = Q;
+    q.U[o + i] = u;
+    q.V[o + i] = v;
     q.n[c]++;
   }
 }
 // A box on the crease at p up the wall and q out on the floor, with room up to pp and out to qq, and more on its own two creases.
 function box(s, st, a, b, p, pp, q, qq, deep) {
   const h = pp - p, d = qq - q, w = b - a;
-  if (h < 6 || d < 6 || w < 4) return;
+  if (h * st.A < 1536 || d * st.B < 1536 || w < 4) return;
   const P = p + tdiv(h * (90 + rnd(s, 100)), 256), Q = q + tdiv(d * (90 + rnd(s, 100)), 256);
   stand(st, a, b, P, Q);
   if (deep <= 0) return;
@@ -139,7 +140,7 @@ function strips(s, st, a, b) {
     const t = tdiv((i * 2 + 1) * 256, n), e = t - 256; // 0 to 512, and from the middle
     const dome = isqrt(65536 - e * e), ramp = turn ? t >> 1 : 256 - (t >> 1), wave = 128 + (sn(t * 2 + turn * 512) >> 7);
     const f = k === 0 ? dome : k === 1 ? ramp : k === 2 ? wave : dome, g = k === 0 ? dome : k === 1 ? 256 - ramp : k === 2 ? 256 - wave : 256 - dome;
-    stand(st, a + i * w, a + i * w + w, tdiv(st.A * (lo + ((hi * f) >> 8)), 256), tdiv(st.B * (lo + ((hi * g) >> 8)), 256));
+    stand(st, a + i * w, a + i * w + w, lo + ((hi * f) >> 8), lo + ((hi * g) >> 8));
   }
 }
 // new slits
@@ -152,7 +153,7 @@ function slit(s, st) {
     const thin = rnd(s, 300) < f - 210;
     const w = Math.min(thin ? 18 + rnd(s, 40) : 14 + rnd(s, 34 - (f >> 5)), W - 1 - x);
     if (thin) strips(s, st, x, x + w);
-    else box(s, st, x, x + w, 0, st.A, 0, st.B, rnd(s, 3) + (f >> 7) - 2);
+    else box(s, st, x, x + w, 0, 256, 0, 256, rnd(s, 3) + (f >> 7) - 2);
     x += w + 2 + rnd(s, 5);
   }
   // how far away each column has one that stands otherwise
@@ -161,15 +162,27 @@ function slit(s, st) {
     for (; k < 5; k++) if ((c >= k && other(st, c, c - k)) || (c + k < W && other(st, c, c + k))) break;
     st.e[c] = k;
   }
+  fit(s, st);
 }
-// how long its wall and its floor are to be
+// a storey at the size the sheet is now
+function fit(s, st) {
+  st.A = tdiv(s.H * st.wa, 100);
+  st.B = tdiv(s.H * st.wb, 100);
+  for (let c = 0; c < W; c++)
+    for (let i = c * NC; i < c * NC + st.n[c]; i++) {
+      st.P[i] = (st.U[i] * st.A) >> 8;
+      st.Q[i] = (st.V[i] * st.B) >> 8;
+    }
+}
+// how long its wall and its floor are to be, in hundredths of the longest
 function size(s, st) {
-  st.toA = tdiv(s.H * (55 + rnd(s, 46)), 100);
-  st.toB = tdiv(s.H * (55 + rnd(s, 46)), 100);
+  st.toA = 55 + rnd(s, 46);
+  st.toB = 55 + rnd(s, 46);
 }
+const nearer = (a, b) => a + clip(b - a, -2, 2);
 function other(q, a, b) {
   if (q.n[a] !== q.n[b]) return true;
-  for (let i = 0; i < q.n[a]; i++) if (q.P[a * NC + i] !== q.P[b * NC + i] || q.Q[a * NC + i] !== q.Q[b * NC + i]) return true;
+  for (let i = 0; i < q.n[a]; i++) if (q.U[a * NC + i] !== q.U[b * NC + i] || q.V[a * NC + i] !== q.V[b * NC + i]) return true;
   return false;
 }
 const goal = (s) => FLAT - 45000 - (((s.k4 + 256) * 122000) >> 9);
@@ -184,6 +197,11 @@ function tick(s) {
   else if (--s.next <= 0) {
     s.shut = 150;
     s.next = 1900 + rnd(s, 1500);
+  }
+  const full = tdiv(256000, 2813 + (((s.k2 - 256) * 1758) >> 8));
+  if (full !== s.H) {
+    s.H += full < s.H ? -1 : 1;
+    for (const q of s.st) fit(s, q);
   }
   for (let i = 0; i < NS; i++) {
     const q = s.st[i], old = iabs(s.k1 - q.k) > 20;
@@ -216,9 +234,11 @@ function tick(s) {
       }
     } else if (s.t & 1 || s.haste) {
       // blank, the sheet slides on until the next fold is where it should be
-      if (q.A !== q.toA) q.A += q.A < q.toA ? 1 : -1;
-      else if (q.B !== q.toB) q.B += q.B < q.toB ? 1 : -1;
-      else {
+      if (q.wa !== q.toA || q.wb !== q.toB) {
+        q.wa = nearer(q.wa, q.toA);
+        q.wb = nearer(q.wb, q.toB);
+        fit(s, q);
+      } else {
         q.m = CUT;
         slit(s, q);
         dye(s, i);
@@ -283,26 +303,27 @@ function place(s) {
 
 export function setup() {}
 
-function lay(s, L) {
-  s.L = L;
-  s.H = Math.min(tdiv(112, L), LONG);
+function begin(s) {
+  s.H = tdiv(256000, 2813 + (((s.k2 - 256) * 1758) >> 8));
+  s.next = 1500;
   s.m = 5;
   for (let i = 0; i < NS; i++) {
     const q = s.st[i];
     size(s, q);
-    q.A = q.toA;
-    q.B = q.toB;
+    q.wa = q.toA;
+    q.wb = q.toB;
+    fit(s, q);
     slit(s, q);
     dye(s, i);
     q.cut = 300;
     q.m = UP;
-    q.v = 0;
     // it opens on one storey just getting up, over or under others that stand
     q.t = (i & 1 ? 0 : 200) + i * 12;
     q.a = i === 5 ? FLAT - 9000 : goal(s);
   }
   place(s);
-  s.y = L & 1 ? 16384 - ((sq(s.al[5]) * s.st[5].A) >> 6) : 16384;
+  // one great storey stands in the middle, and otherwise two meet there
+  s.y = s.k2 < 384 ? 16384 - ((sq(s.al[5]) * s.st[5].A) >> 6) : 16384;
 }
 
 export function update(dt, input, params) {
@@ -316,11 +337,9 @@ export function update(dt, input, params) {
   s.k4 = kn(kv[3], -256, 256);
   if (!s.init) {
     s.rs = rnd32() >>> 0 || 1;
-    s.next = 1500;
+    begin(s);
     s.init = true;
   }
-  const L = (s.k2 + 128) >> 8;
-  if (L !== s.L) lay(s, L);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
