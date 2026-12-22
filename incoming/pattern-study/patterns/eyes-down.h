@@ -666,8 +666,8 @@ void draw() {
     if (len != k4) trim();
     // the box is lined with striped paper
     for (int32_t y = 0; y < H; y++) {
-      BUF[y] = mix(0x5a34b4, 0x221262, (uint32_t)(y * 2));
-      BUF[4 * H + y] = mix(0x4420a0, 0x160a4c, (uint32_t)(y * 2));
+      BUF[y] = mix(0x4426a0, 0x1c0e58, (uint32_t)(y * 2));
+      BUF[4 * H + y] = mix(0x2a1478, 0x0f0638, (uint32_t)(y * 2));
     }
     for (int32_t x = 1; x < W; x++)
       if (x != 4) memcpy(BUF + x * H, BUF + ((x + 4) & 8 ? 4 * H : 0), H * 4);

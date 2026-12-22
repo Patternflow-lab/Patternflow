@@ -479,7 +479,7 @@ export function draw(display, params) {
   if (s.len !== s.k4) trim(s);
   for (let y = 0; y < H; y++) {
     // the box is lined with striped paper
-    const c = mix(0x4420a0, 0x160a4c, y * 2), d = mix(0x5a34b4, 0x221262, y * 2);
+    const c = mix(0x2a1478, 0x0f0638, y * 2), d = mix(0x4426a0, 0x1c0e58, y * 2);
     for (let x = 0, p = y; x < W; x++, p += H) buf[p] = (x + 4) & 8 ? c : d;
   }
   for (const b of s.b) {
