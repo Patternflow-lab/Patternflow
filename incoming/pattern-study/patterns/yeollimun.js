@@ -323,7 +323,7 @@ const look = (s, i, a, j, b, v) => half(RAMP[clay(s, i, a + 3) + v * 8], RAMP[cl
 let ridge = 0, lobe = 0, spin = 0, rim = 0, foot = 0;
 // The wall at y, or half a LED above it, q across it
 function wallAt(s, y, q, above) {
-  const Y = above ? Math.max(y - 1, rim) : Math.min(y, foot), y2 = Math.min(Y + 1, foot), a = ASN[q] + AT[Y];
+  const Y = above ? Math.max(y - 1, rim) : Math.min(y, foot), y2 = Math.min(above ? y : y + 1, foot), a = ASN[q] + AT[Y];
   let f = ACR[q], e = LE[Y], dim = 256;
   if (ridge || lobe) {
     const i = lobe ? (a << 1) & 255 : ((PH[Y] + ASN[q] + spin) >> 2) & 255;
@@ -479,7 +479,7 @@ export function draw(display, params) {
       if (was <= 0 || cov <= 0) {
         if (was > 0 || cov > 0) {
           // out of the air, or into it
-          const t = cov > 0 ? o : y - 2, p = cov > 0 ? q : (((X - CX[t]) * INV[t]) >> 16) + 208;
+          const t = cov > 0 ? o : Math.max(y - 2, rim), p = cov > 0 ? q : (((X - CX[t]) * INV[t]) >> 16) + 208;
           if (was <= 0) F = Math.max(F, (from + 255) >> 8);
           for (; F * 256 <= J && F < H; F++) {
             const k = was + tdiv((cov - was) * clip(F * 256 - from, 0, J - from), Math.max(J - from, 1));

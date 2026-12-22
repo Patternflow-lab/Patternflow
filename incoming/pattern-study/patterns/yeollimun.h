@@ -552,14 +552,14 @@ static inline uint32_t wallAt(const Row* o, const Across& q, int32_t spin) {
 // The wall down column X from the row w to end, nearest first, an LED at a time, from the LED at next Q8. The row
 // before w was covered by was and came at the height from.
 template <bool CUT>
-static void wallDown(int32_t X, const Row* w, const Row* end, int32_t next, int32_t was, int32_t from, int32_t spin, Dot* col) {
+static void wallDown(int32_t X, const Row* rim, const Row* w, const Row* end, int32_t next, int32_t was, int32_t from, int32_t spin, Dot* col) {
   for (; w <= end; w += 2) {
     const int32_t dx = X - w->cx, cov = dx < 0 ? w->rl + dx : w->rg - dx;
     if (was <= 0 || cov <= 0) {
       int32_t J = w->y;
       if (was > 0 || cov > 0) {
         // out of the air, or into it: the edge is put where it is between the two rows
-        const Row* const t = cov > 0 ? w : w - 2;
+        const Row* const t = cov > 0 || w == rim ? w : w - 2;
         const Across& q = ACR[(((X - t->cx) * t->inv) >> 16) + 208];
         if (cov > 0) J += (w->rt * q.nz) >> 8;
         if (was <= 0) next = imax(next, (from + 255) & ~255);
@@ -733,8 +733,8 @@ void draw() {
       was = dx < 0 ? w[-2].rl + dx : w[-2].rg - dx;
       from = w[-2].y;
     }
-    if (cut) wallDown<true>(X, w, RW + last[x], F * 256, was, from, spin, col);
-    else wallDown<false>(X, w, RW + last[x], F * 256, was, from, spin, col);
+    if (cut) wallDown<true>(X, &top, w, RW + last[x], F * 256, was, from, spin, col);
+    else wallDown<false>(X, &top, w, RW + last[x], F * 256, was, from, spin, col);
     // what is behind: the room and the pot's shadow there, the wheel with the slip that rides round on it, its edge
     const int32_t reach = (big->reach[x] * tilt) >> 8, w0 = ((base >> 4) - reach + 127) >> 8, w1 = ((base >> 4) + reach + 127) >> 8, w2 = w1 + ((640 * tall) >> 16);
     behindRoom(x, 0, w0, X > shLeft, shade, col);
