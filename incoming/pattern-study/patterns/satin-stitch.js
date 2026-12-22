@@ -18,8 +18,8 @@
 // at 4.
 // Knob 3: Fill. How much of the cloth is worked: only the edges of things at -1, whole petals in the
 // middle, and at 1 the cloth itself, in rounds of thread about every flower.
-// Knob 4: Floss. How many colours are in the basket: one thread for everything at -1, a few to a flower
-// in the middle, a new one for every petal at 1.
+// Knob 4: Floss. What is in the basket: one colour at -1, spun as thick cord, a few colours to a flower in
+// the middle, and at 1 the finest silk, smooth as a mirror, in a new colour for every petal.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
@@ -404,7 +404,7 @@ function leaf(s, g) {
 // The rounds of thread behind, a row at a time: about the nearest flower
 function behind(s, y) {
   for (let x = 0; x < W; x++) {
-    let d = 1 << 20, bx = 0, by = 0, w = 0;
+    let d = 1 << 20, bx = 0, by = 0;
     for (let i = 0; i < s.n; i++) {
       const o = s.G[i];
       if (o.st === EMPTY) continue;
@@ -413,7 +413,6 @@ function behind(s, y) {
         d = v;
         bx = dx;
         by = dy;
-        w = i;
       }
     }
     const p = y * W + x;
@@ -485,7 +484,7 @@ function sew(o, by) {
 
 function tick(s) {
   s.t = (s.t + 1) | 0;
-  s.ph = (s.ph + 40 + ((sn(s.t * 2) * 17 + sn(tdiv(s.t * 7, 4)) * 14) >> 14)) & 32767;
+  s.ph = (s.ph + 40 + ((sn(tdiv(s.t * 13, 7)) * 17 + sn(tdiv(s.t * 13, 11)) * 14) >> 14)) & 32767;
   // now and then something flicks the cloth, and a ripple runs out across it
   if (--s.rw < 0) {
     s.rx = rnd(s, W);
@@ -556,8 +555,7 @@ function tick(s) {
     }
   }
   if (s.k3 > 0) {
-    behind(s, s.bg);
-    behind(s, (s.bg + 64) & 127);
+    behind(s, (s.bg & 1) * 64 + (s.bg >> 1));
     s.bg = (s.bg + 1) & 127;
   }
 }
@@ -641,7 +639,7 @@ export function update(dt, input, params) {
 
 const FA = new Int32Array(MG * IDS), FX = new Int32Array(MG * IDS), FY = new Int32Array(MG * IDS), FO = new Int32Array(MG * IDS);
 const FL = new Int32Array(MG * IDS), C1 = new Int32Array(MG * IDS), C2 = new Int32Array(MG * IDS), TP = new Int32Array(MG * IDS);
-const OUT = new Int32Array(N), GR = new Int32Array(128);
+const OUT = new Int32Array(N), GR = new Int32Array(128), LEANS = new Int32Array(256), CORD = new Int32Array(16);
 
 // The needle at the stitch it is on, and the thread behind it; or, when a flower is pulled out, the thread
 // that comes away
@@ -684,8 +682,12 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   // the lamp: which way its light runs, and how that turns across the panel
-  const lamp = s.ph >> 4, gx = (sn(s.t) * 5) >> 6, gy = (sn(s.t * 3 + 700) * 3) >> 6; // Q8 a LED
+  const lamp = s.ph >> 4, gx = (sn(tdiv(s.t * 9, 8)) * 6) >> 6, gy = (sn(tdiv(s.t * 17, 7) + 700) * 4) >> 6; // Q8 a LED
   const flat = s.k1 < 0 ? -s.k1 : 0, cross = s.k1 > 0 ? s.k1 : 0;
+  // the thread: how wide, how far its strands lean, and how round it stands
+  const cord = s.k4 < -16 ? -s.k4 : 0, fine = s.k4 > 24 ? s.k4 : 0, thin = 223 - ((cord * 128) >> 8);
+  for (let i = 0; i < 256; i++) LEANS[i] = (LEAN[i] * (256 + (cord >> 1) - ((fine * 220) >> 8))) >> 8;
+  for (let i = 0; i < 16; i++) CORD[i] = 256 - (((iabs(i * 2 - 15) * iabs(i * 2 - 15)) * cord * 230) >> 16);
   for (let g = 0; g < s.n; g++) {
     const o = s.G[g];
     if (o.st === EMPTY) continue;
@@ -700,8 +702,8 @@ export function draw(display, params) {
         if (!L) a += (((((o.base - a + 512) & 1023) - 512) * flat) >> 8) + (q & 1 ? 2 * cross : 0);
         a += split;
         const x = s.ix[id], y = s.iy[id];
-        FX[id] = (-sn(a) * 223) >> 14;
-        FY[id] = (cs(a) * 223) >> 14;
+        FX[id] = (-sn(a) * thin) >> 14;
+        FY[id] = (cs(a) * thin) >> 14;
         FO[id] = (hash(id, o.ver) << 8) - x * FX[id] - y * FY[id];
         FA[id] = a - lamp - (((x - 32) * gx + (y - 64) * gy) >> 8) + ((sn(s.t * 5 + x * 24 + y * 15) * 40) >> 14) + 4096;
         if (s.rr) {
@@ -739,8 +741,8 @@ export function draw(display, params) {
       if (id >= 0) {
         const e = edge[p], u = ord[p];
         if (u < FL[id] && e <= inside) {
-          const j = ((x * FX[id] + y * FY[id] + FO[id]) >> 8) & 255;
-          const v = clip((SHEEN[(FA[id] + LEAN[j]) & 1023] * SHINE[j]) >> 9, 0, 127);
+          const b = x * FX[id] + y * FY[id] + FO[id], j = (b >> 8) & 255;
+          const v = clip((((SHEEN[(FA[id] + LEANS[j]) & 1023] * SHINE[j]) >> 9) * CORD[(b >> 4) & 15]) >> 8, 0, 127);
           const t = RAMP[(u + LEAN[j] > TP[id] ? C2[id] : C1[id]) + v], k = clip((e - 2) * 16, 0, 256);
           if (k >= 256) c = t;
           else {
