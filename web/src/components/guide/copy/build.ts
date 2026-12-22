@@ -129,7 +129,7 @@ export type BuildCopy = {
 };
 
 const REPO = "https://github.com/engmung/Patternflow";
-const BUILD_GUIDE_MD = `${REPO}/blob/main/BUILD_GUIDE.md`;
+export const BUILD_GUIDE_MD = `${REPO}/blob/main/BUILD_GUIDE.md`;
 const BLOB = `${REPO}/blob/main`;
 const TREE = `${REPO}/tree/main`;
 const PCBWAY = "https://www.pcbway.com/project/shareproject/Patternflow_An_LED_synthesizer_776d796c.html";
@@ -168,7 +168,7 @@ const en: BuildCopy = {
   opening: {
     kicker: "The guide · Build",
     title: "Build one from scratch.",
-    lede: "The board comes from a fab, the case from your printer, the parts from the parts list. Then about an hour of soldering and putting it together — shown here on the real parts, in the order it really happens.",
+    lede: "Order the board and print the case. Once the parts arrive, soldering and assembly take about an hour.",
     scroll: "Scroll",
     chapters: ["Gather", "Order & print", "Solder", "Into the case", "Wire", "Firmware", "Check & close"],
     back: { label: "All guides", to: "hub" },
@@ -183,9 +183,9 @@ const en: BuildCopy = {
         steps: [
           {
             kicker: "On the board",
-            title: "Seven lines. Everything you solder is through-hole.",
+            title: "Seven lines on the parts list.",
             body: [
-              "Order by part number, from Mouser, DigiKey or anywhere with the same one. Open a line to see its number.",
+              "Tap a row for its part number. Order from Mouser, DigiKey or another supplier. All soldering is through-hole.",
             ],
             extra: "build:bomBoard",
           },
@@ -193,22 +193,22 @@ const en: BuildCopy = {
             kicker: "Off the board",
             title: "A panel, screws, a cable, a power bank.",
             body: [
-              "Buy the LED panel by its listing, not a part number: the case is measured around the one linked below. It comes with its ribbon and power cable.",
+              "Order the LED panel from the linked listing. The case fits its screw holes. The ribbon and power cable come with it.",
             ],
-            warn: "Another panel? Its driver IC decides, not “HUB75E” in the title. S-PWM “video wall” panels stay completely dark, and no firmware fixes that.",
+            warn: "Check the driver IC before buying another panel. “HUB75E” alone is no guarantee. S-PWM video walls stay dark with any firmware.",
             extra: "build:bomOff",
           },
           {
             kicker: "On the bench",
-            title: "And the tools.",
-            body: ["Tick them off as you find them."],
+            title: "Check your tools.",
+            body: ["Tick off what you already have."],
             extra: "build:tools",
           },
           {
             kicker: "Budget and time",
-            title: "Order first, build later.",
+            title: "Budget US$100–200.",
             body: [
-              "Budget US$100–200. Take $100 as the floor, not the estimate: shipping, minimum order quantities and a reprint or two add up.",
+              "Order early. Shipping, minimum orders and a reprint or two add up. Treat $100 as the low end.",
             ],
             extra: "build:figures",
           },
@@ -226,34 +226,34 @@ const en: BuildCopy = {
             kicker: "The board",
             title: "Order the v3.9 board.",
             body: [
-              "The PCBWay shared project needs no upload, and ordering through it supports Patternflow. Any fab works too: upload the v3.9 Gerber zip. JLCPCB tends to be the cheapest.",
+              "The PCBWay project needs no upload and supports Patternflow. For any other fab, upload the v3.9 Gerber zip. JLCPCB is usually cheapest.",
             ],
-            warn: "v3.x only. The v2.1 board is a different size and won't fit these cases. Nothing in gerber/experiment/ is verified.",
+            warn: "Order v3.x only. The v2.1 board won't fit these cases. Files in gerber/experiment/ are unverified.",
             extra: "build:linksPcb",
           },
           {
             kicker: "The case",
-            title: "Pick the file by your printer's bed.",
+            title: "Match the file to your print bed.",
             body: [
-              "Print the body in white PLA, about 10 hours in all. On a Bambu printer, MakerWorld has it with tuned profiles, one click; the same four-plate project is in the repo.",
+              "Print the body in white PLA. Allow about 10 hours. Bambu owners can use the tuned MakerWorld profiles or the same four-plate project below.",
             ],
             extra: "build:caseFiles",
           },
           {
             kicker: "Knobs",
-            title: "The knobs in black, on their own.",
+            title: "Print the knobs separately.",
             body: [
-              "Print knobs_20mm.stl, all four on one plate, as its own job in black PLA. It fits the BOM's 20 mm-shaft encoders; 15 mm shafts take knobs_15mm.stl.",
-              "White body, black knobs: that contrast is the Patternflow look.",
+              "Print all four in black PLA on one plate. For the BOM's 20 mm shafts, use knobs_20mm.stl. For 15 mm shafts, use knobs_15mm.stl.",
+              "Black knobs on a white case give Patternflow its look.",
             ],
           },
           {
             kicker: "256 mm only",
             title: "Glue the halves right away.",
             body: [
-              "The 256 mm print splits the frame and the back panel into upper and lower halves. As soon as they're off the bed, glue each pair with CA glue and hold it with masking tape while it cures.",
-              "Backlit, a bonded seam shows a hairline gap. That's normal: putty, or baking soda with CA, fills it.",
-              "Let it cure while you solder. Printed the 330 mm one-piece body? Skip this.",
+              "Skip this step for the one-piece 330 mm body.",
+              "Glue the 256 mm frame halves together with CA as soon as they're off the bed. Do the same for the back panel. Use masking tape to hold each pair while the glue cures. Solder while you wait.",
+              "A hairline gap in the light is normal. Fill it with putty or baking soda and CA.",
             ],
           },
         ],
@@ -270,39 +270,39 @@ const en: BuildCopy = {
             kicker: "Sockets",
             title: "Sockets first, on the printed side.",
             body: [
-              "Set the two 1×22 sockets into U1's two rows of holes from the printed side, the one with all the lettering. Solder all 44 pins from the plain side, and keep both rows straight and flush.",
-              "The DevKit plugs in much later. It is never soldered.",
+              "On the side with lettering, fit both 1×22 sockets into the U1 rows. Keep them straight and flush. Solder all 44 pins on the plain side.",
+              "The DevKit plugs in later. Never solder it.",
             ],
             extra: "build:order",
           },
           {
             kicker: "J1 · J3 · J4",
-            title: "Then the header and the two terminals.",
+            title: "Fit the header and both terminals.",
             body: [
-              "J1, the 2×8 box header, goes beside the right-hand row of sockets, its notch toward them: the board prints hole! on that side.",
-              "The two screw terminals go in the bottom corners. Printed side up, encoders at the top: J4 on the left, its wire openings toward the bottom edge; J3 on the right, its openings the other way, up the board. J4 is the board's only power input.",
-              "Seat each one flush, then solder from the plain side: 16 joints for J1, two each for J3 and J4.",
+              "Printed side up, encoder holes at the top. Fit J1, the 2×8 box header, beside the right socket row. Face the notch toward the sockets at the hole! mark.",
+              "Bottom left, fit J4 with wire openings down. Bottom right, fit J3 with openings up. J4 is the board's only power input.",
+              "Seat each flush. Solder on the plain side. J1 has 16 pins, J3 and J4 two each.",
             ],
             extra: "build:order",
           },
           {
             kicker: "C11",
-            title: "The capacitor, the right way round.",
+            title: "Fit C11 just above J4.",
             body: [
-              "C11, the 1000 µF electrolytic, goes above J4. Its long lead is +: it goes in the hole marked + on the board, the one nearer the sockets. The stripe down the can marks −.",
-              "Solder it, then trim the leads.",
+              "Fit the 1000 µF electrolytic capacitor on the printed side. The + hole is nearer the sockets. The stripe (−) faces the edge.",
+              "Solder on the plain side, then trim the leads.",
             ],
-            warn: "Before you solder, check the long lead is in +. Reversed, the capacitor fails.",
+            warn: "Check the long lead is in + before soldering. Reversing C11 ruins it.",
             extra: "build:order",
           },
           {
             kicker: "SW1–SW4",
-            title: "The encoders last, from the other side.",
+            title: "Encoders last, on the plain side.",
             body: [
-              "Turn the board over. The four encoders go in from the plain side: their bodies sit there, and their pins come through to the printed side, which says it four times: ENCODER FACING OTHER SIDE.",
-              "Solder the pins on the printed side.",
+              "Flip the board. Fit all four bodies on the plain side.",
+              "Solder the pins on the printed side. It says ENCODER FACING OTHER SIDE four times.",
             ],
-            warn: "Check the side twice before you solder each one. On the wrong side the shafts can't reach the front of the case, and a soldered encoder is very hard to get back out.",
+            warn: "Double-check the side before soldering each encoder. On the wrong side its shaft won't reach the case front, and it's hard to remove.",
             extra: "build:order",
           },
         ],
@@ -319,43 +319,43 @@ const en: BuildCopy = {
             kicker: "The panel",
             title: "From the front, IN toward the top.",
             body: [
-              "Glue cured? On the panel's back, find the connector marked HUB-75E IN. That end goes toward the top, the knob end: it's where the ribbon reaches J1 from.",
-              "Then seat the panel in the frame from the front, LEDs facing out, until its back rests on the twelve tabs inside the frame.",
+              "Once the glue has cured, find HUB-75E IN on the panel's back. Keep IN at the knob end so the ribbon reaches J1.",
+              "With the LEDs facing out, slide the panel in from the front until it rests on all 12 tabs.",
             ],
-            warn: "The fit is very tight, with almost no clearance. Work it in slowly: forced, the print can crack.",
+            warn: "There's almost no clearance. Press slowly. Forcing it can crack the frame.",
           },
           {
             kicker: "M4 screws",
             title: "Screw it in from behind.",
             body: [
-              "Turn the case over. Each tab's hole sits over one of the panel's threaded holes: drive an M4 screw through the tab, into the panel. All 12 is the exact fit; 6, spread over the corners and the middle, hold it firmly.",
-              "Another panel's holes and screws may differ. That's what the for_other_panels print is for.",
+              "Turn the case over. Drive M4 screws through the tabs into the panel's threaded holes. Fill all 12 holes or spread six screws across the corners and middle for a firm hold.",
+              "For a different panel, match its screws and check the adjustable mount in for_other_panels.",
             ],
           },
           {
             kicker: "Power lead",
             title: "The lead goes in before the board.",
             body: [
-              "Cut the USB cable, keeping the power-bank end. Strip only its red (+5 V) and black (GND) wires.",
-              "Thread the cut end through the small cable hole first, from the power-bank compartment up into the board bay, right below J4's place. Not the wide opening beside it, if your case has one.",
-              "Board still outside the case, clamp them into J4, red to the +5v side. Tug each wire.",
+              "Cut the USB cable. Keep the power-bank plug. Strip only red (+5 V) and black (GND).",
+              "From the power-bank bay, feed the cut end up through the small cable hole below J4. Not the wide opening beside it, if your case has one.",
+              "With the board outside, face the lettering toward you, encoders up. Clamp black on J4's left (GND), red on its right (+5v). Tug each wire.",
             ],
-            warn: "J4 is the only way power gets in. Never through the DevKit's USB ports.",
+            warn: "Only J4 powers the board. Never use the DevKit's USB ports for power.",
             extra: "build:j4",
           },
           {
             kicker: "The board",
-            title: "Set the board into its bay.",
+            title: "Slide the board in from behind.",
             body: [
-              "From behind, printed side toward you: the four encoder shafts go through the four holes in the front face. The sockets and the terminals face the open back, and the J4 lead follows the board in.",
+              "Keep the printed side facing you. Guide all four encoder shafts through the front holes. Feed the J4 lead in with the board. The sockets and terminals face the open back.",
             ],
           },
           {
             kicker: "Nuts",
-            title: "Lock it from the front.",
+            title: "Tighten the nuts from the front.",
             body: [
-              "On the front, screw the nut that came with each encoder onto its shaft and tighten it with pliers or a wrench. The nuts are what hold the board against the front face.",
-              "Keep the knobs off. They go on last, in 07.",
+              "Thread the supplied nut onto each encoder shaft. Tighten with pliers or a wrench to hold the board against the case front.",
+              "Save the knobs for the last step of chapter 07.",
             ],
           },
         ],
@@ -372,18 +372,18 @@ const en: BuildCopy = {
             kicker: "Ribbon",
             title: "From J1 to the panel's IN.",
             body: [
-              "Plug the panel's HUB75 ribbon into J1 on the board and into the panel's IN connector, the one at the top. The one at the bottom is OUT: it stays empty.",
-              "The plugs are keyed. Match each key to its header's notch.",
+              "Plug the HUB75 ribbon into J1 and the panel's top connector, IN. Match the key on each plug to the notch in its header.",
+              "Leave OUT at the bottom empty.",
             ],
           },
           {
             kicker: "J3",
-            title: "The panel's power into J3.",
+            title: "Connect the panel's power lead to J3.",
             body: [
-              "Plug the panel's power cable into the 4-pin power header on the panel's back, just below the middle, and clamp its other end into J3: red to the side marked +5v, black to GND.",
-              "J3 is J4's mirror image. From this side J3's +5v is on the left and J4's on the right, so go by the +5v mark, not by left and right.",
+              "Plug the cable into the 4-pin header just below the middle of the panel's back. Clamp red to +5v and black to GND on J3.",
+              "From behind, follow the +5v marks. J3 has +5v on the left, J4 on the right.",
             ],
-            warn: "Reversed, J3 can destroy the panel. Look twice before it ever gets power.",
+            warn: "Reversing J3 can destroy the panel. Double-check polarity before powering up.",
             extra: "build:j3",
           },
         ],
@@ -398,10 +398,11 @@ const en: BuildCopy = {
         steps: [
           {
             kicker: "Flash",
-            title: "Flash it in the Play guide.",
+            title: "Flash the DevKit in Play 01.",
             body: [
-              "The DevKit is flashed on its own, out of the board, from desktop Chrome or Edge, through its left USB port. The Play guide's 01 Flash goes in this order: hold BOOT, tap RST, let go, and only then press Flash Patternflow.",
-              "After the install the Wi-Fi step usually doesn't appear, and that's expected: press RST, press Flash Patternflow again, pick the port and choose Connect to Wi-Fi, on 2.4 GHz. Or leave it for later: a lit panel with no Wi-Fi raises a network of its own.",
+              "Keep the DevKit out, antenna up and ports toward you. Connect the left port marked USB to your computer with a USB-C data cable.",
+              "Open desktop Chrome or Edge. Hold BOOT, tap RST and release BOOT. Press Flash Patternflow.",
+              "No Wi-Fi prompt? That's normal. Tap RST, press Flash Patternflow again and pick the port. Choose Connect to Wi-Fi (2.4 GHz) or skip it. If the panel can't connect, it starts its own network.",
             ],
             extra: "build:handoff",
           },
@@ -409,17 +410,16 @@ const en: BuildCopy = {
             kicker: "Seat it",
             title: "Seat the DevKit, power off.",
             body: [
-              "Press the flashed DevKit straight into the two sockets, its USB-C ports toward the board's bottom edge, where the board says USB, and its antenna end toward the encoders.",
-              "All 44 pins in, neither row shifted by one. The power bank stays unplugged until the next step.",
+              "Unplug the USB cable. Keep the power bank unplugged until the next step.",
+              "Point the USB-C ports toward USB at the bottom edge and the antenna toward the encoders. Press straight into the sockets. Check all 44 pins. Neither row should be off by one.",
             ],
           },
           {
             kicker: "First light",
             title: "Plug in the power bank.",
             body: [
-              "Slide the power bank into its compartment and plug in the J4 lead. Within a second or two the panel lights with Origin.",
-              "One pattern is right, not a failed install. The Basics pack goes on in the Play guide's 03.",
-              "Skipped the Wi-Fi, or it didn't take? Give it 15 seconds, then hold K2, the top-left shaft from the front, for a second: the panel shows HOTSPOT and the name of the network it raised. Play 01's last step, the one after where you stopped, shows how to join it.",
+              "Slide in the power bank and connect the J4 lead. Origin lights up in 1–2 seconds. One pattern is normal. Add the Basics pack in Play 03.",
+              "Skipped Wi-Fi or couldn't connect? Wait 15 seconds after power-on. Hold K2 (top left from the front) for one second. The panel shows HOTSPOT and its network name. Play 01's last step shows how to join.",
             ],
             extra: "build:linksPlay03",
           },
@@ -435,10 +435,10 @@ const en: BuildCopy = {
         steps: [
           {
             kicker: "Turn and click",
-            title: "Every knob, both ways.",
+            title: "Turn and click each shaft.",
             body: [
-              "Turn each of the four shafts: each one should visibly change the pattern. Then click each once: on Origin, a click zeroes that knob.",
-              "From the front: K2 and K1 on top, K4 and K3 below.",
+              "Turn each shaft both ways. The pattern should visibly change. Click each once. On Origin, this resets just that knob.",
+              "From the front, left to right, it's K2 and K1 above K4 and K3.",
             ],
             extra: "build:checkKnobs",
           },
@@ -446,24 +446,24 @@ const en: BuildCopy = {
             kicker: "Hold",
             title: "Hold each knob for a second.",
             body: [
-              "Each opens its own screen. K4's is the pattern list: turn to browse, hold again to close it.",
+              "Each opens its own screen. K4 opens the pattern list. Turn to browse, hold again to close.",
             ],
             extra: "build:knobMap",
           },
           {
             kicker: "Power cycle",
-            title: "Off, on, no RST.",
+            title: "Restart without pressing RST.",
             body: [
-              "Unplug the power bank and plug it back in. Origin must come back by itself, without a press of RST. If it doesn't, issue #16 is about exactly that, with the fix.",
+              "Unplug the J4 lead from the power bank and plug it back in. Origin should start on its own. If you need RST, see issue #16 for the fix.",
             ],
             extra: "build:linksGpio0",
           },
           {
             kicker: "Close the back",
-            title: "Right edge in first, then click.",
+            title: "Hook the right edge in first.",
             body: [
-              "Hook the back panel's right edge in first, then press along the snap-fit until it clicks shut. Keep the cables clear of the edge.",
-              "Then slide the back cover, the small one, shut over the board bay.",
+              "Keep the cables clear of the edges. Hook in the right edge of the large back panel and press along the snap-fit until it clicks.",
+              "Slide the small back cover over the board bay.",
             ],
             extra: "build:linksBack",
           },
@@ -471,7 +471,7 @@ const en: BuildCopy = {
             kicker: "Last",
             title: "Cover shut, knobs on.",
             body: [
-              "Slide the power-bank cover shut. Then press the four black knobs onto the shafts, last of all.",
+              "Slide the power-bank cover shut. Press the four black knobs onto the shafts.",
               "That's a Patternflow, built.",
             ],
           },
@@ -496,20 +496,21 @@ const en: BuildCopy = {
     bom: {
       tips: {
         U1: "Plugs in, never soldered.",
-        "U1 (sockets)": "Two rows, for the DevKit.",
+        "U1 (sockets)": "Two rows of 22 pins for the DevKit.",
         "SW1-SW4": "20 mm shaft, to match the knobs.",
         J1: "For the panel's ribbon.",
         J3: "+5 V out to the panel.",
         J4: "The only power input.",
-        C11: "Mind its polarity.",
+        C11: "The long lead is +. The stripe marks −.",
         "M4 screw": "About 10 mm. 12 is the exact fit, 6 hold it.",
         "USB cable (sacrificial)": "One you can cut: it becomes the power lead.",
         "USB power bank": "5 V. Has to fit the case's compartment.",
       },
       more: {
         U1: "Espressif's own is the reference part. AliExpress modules usually work too.",
-        "SW1-SW4": "Any 5-pin EC11 with a push switch works; the cheapest packs fail more often. A 15 mm shaft takes knobs_15mm.stl.",
+        "SW1-SW4": "Pick a 5-pin EC11 with a push switch that fits the PCB and case. Cheap packs fail more often. 15 mm shafts take knobs_15mm.stl.",
         "M4 screw": "Sized for the linked panel. Another panel takes whatever screws its own holes do.",
+        "USB power bank": "Look for a power bank that can supply a couple of amps at 5 V.",
       },
       labels: { name: "In the BOM", spec: "Spec", mpn: "Order by" },
       panel: {
@@ -570,9 +571,9 @@ const en: BuildCopy = {
       checkKnobs: ["K1 turns and clicks", "K2 turns and clicks", "K3 turns and clicks", "K4 turns and clicks"],
     },
     handoff: {
-      label: "Flash it — Play 01",
+      label: "Flash the DevKit in Play 01",
       href: "/guide/play#flash-2",
-      line: "It opens in a new tab. Stop at its Power step, where the DevKit goes back in, and come back to this tab: seating it and first light are the next steps here.",
+      line: "Play opens in a new tab. Stop before the Power step. Come back here to seat the DevKit and switch on.",
     },
     knobMap: { screens: ["Brightness", "Network: Wi-Fi and IP, or HOTSPOT", "Each knob's number", "Pattern select"] },
     links: {
@@ -596,13 +597,13 @@ const ko: BuildCopy = {
   meta: {
     title: "패턴플로우 조립하기",
     description:
-      "조립 가이드. 맨 부품에서 납땜해 패턴플로우를 만들어요. 부품 목록, 기판 주문, 케이스 출력, 납땜, 조립, 첫 불빛까지 실제 v3.9 하드웨어를 3D로 보여줘요.",
+      "부품 주문부터 기판 발주, 케이스 출력, 납땜과 조립, 첫 점등까지. 패턴플로우를 직접 만드는 전 과정을 실제 v3.9 하드웨어 3D 모델로 보여줘요.",
   },
   name: "조립",
   opening: {
     kicker: "가이드 · 조립",
     title: "처음부터 직접 만들어요.",
-    lede: "기판은 PCB 업체에서, 케이스는 내 3D 프린터에서, 부품은 부품 목록대로. 그다음 납땜과 조립에 한 시간쯤. 실제 부품으로, 실제 순서대로 보여줘요.",
+    lede: "기판을 주문하고 케이스를 출력해요. 부품을 다 모으면 납땜과 조립에 한 시간쯤 걸려요.",
     scroll: "스크롤",
     chapters: ["부품", "주문과 출력", "납땜", "케이스", "배선", "펌웨어", "점검과 마무리"],
     back: { label: "가이드 전체", to: "hub" },
@@ -613,13 +614,13 @@ const ko: BuildCopy = {
       copy: {
         num: "01",
         title: "부품 모으기",
-        lede: "전부 부품 목록에 있어요. 주문부터 해요. 배송이 제일 오래 걸려요.",
+        lede: "필요한 건 부품 목록에 다 있어요. 배송이 제일 오래 걸리니 주문부터 해 두세요.",
         steps: [
           {
             kicker: "기판 위",
-            title: "일곱 줄. 납땜하는 건 전부 스루홀.",
+            title: "기판에 쓸 부품 일곱 가지예요.",
             body: [
-              "부품 번호로 주문해요. Mouser, DigiKey, 아니면 같은 번호를 파는 어디든요. 줄을 누르면 부품 번호가 나와요.",
+              "항목을 눌러 부품 번호를 보고 Mouser나 DigiKey 등에서 주문해요. 납땜은 모두 스루홀이에요.",
             ],
             extra: "build:bomBoard",
           },
@@ -627,22 +628,22 @@ const ko: BuildCopy = {
             kicker: "기판 밖",
             title: "패널, 나사, 케이블, 보조배터리.",
             body: [
-              "LED 패널만은 부품 번호가 아니라 판매 페이지로 사요. 케이스가 아래에 링크된 그 패널에 맞춰져 있거든요. 리본 케이블과 전원 케이블이 같이 와요.",
+              "아래 링크의 LED 패널에 맞춰 케이스를 설계했어요. 이 패널을 주문하면 리본 케이블과 전원선도 함께 와요.",
             ],
-            warn: "다른 패널을 산다면? 제목의 ‘HUB75E’가 아니라 드라이버 IC가 결정해요. S-PWM ‘비디오 월’ 패널은 아예 켜지지 않고, 펌웨어로도 못 고쳐요.",
+            warn: "다른 패널은 주문 전에 드라이버 IC를 확인해요. ‘HUB75E’만으론 몰라요. S-PWM 비디오 월 패널은 펌웨어를 바꿔도 켜지지 않아요.",
             extra: "build:bomOff",
           },
           {
             kicker: "작업대 위",
-            title: "그리고 공구.",
-            body: ["찾는 대로 하나씩 체크해요."],
+            title: "공구를 챙겨요.",
+            body: ["이미 준비한 것부터 체크해요."],
             extra: "build:tools",
           },
           {
             kicker: "예산과 시간",
-            title: "주문 먼저, 조립은 나중에.",
+            title: "예산은 미화 100~200달러예요.",
             body: [
-              "예산은 100~200달러. 100달러는 예상치가 아니라 바닥이에요. 배송비, 최소 주문 수량, 한두 번의 재출력이 더해져요.",
+              "배송이 가장 오래 걸리니 부품부터 주문해요. 100달러는 최소 비용이에요. 배송비나 최소 주문 수량, 한두 번 더 뽑는 비용까지 생각해 두세요.",
             ],
             extra: "build:figures",
           },
@@ -654,40 +655,40 @@ const ko: BuildCopy = {
       copy: {
         num: "02",
         title: "기판 주문, 케이스 출력",
-        lede: "기판은 PCB 업체에서 와요. 케이스와 노브는 내 프린터에서 나와요.",
+        lede: "기판은 제작 업체에 주문하고 케이스와 노브는 3D 프린터로 직접 뽑아요.",
         steps: [
           {
             kicker: "기판",
             title: "v3.9 기판을 주문해요.",
             body: [
-              "PCBWay 공유 프로젝트는 파일을 올릴 필요가 없고, 거기서 주문하면 패턴플로우에 도움이 돼요. 다른 업체도 괜찮아요. v3.9 거버 zip을 올리면 돼요. JLCPCB가 대개 제일 싸요.",
+              "PCBWay 공유 프로젝트로 주문하면 파일을 올릴 필요가 없고 패턴플로우 개발에도 보탬이 돼요. 다른 업체엔 v3.9 거버 압축 파일을 올려요. 대개 JLCPCB가 가장 저렴해요.",
             ],
-            warn: "v3.x만 주문해요. v2.1 기판은 크기가 달라서 이 케이스에 안 들어가요. gerber/experiment/ 안의 것은 검증되지 않았어요.",
+            warn: "v3.x만 주문해요. v2.1은 크기가 달라 이 케이스에 안 맞아요. gerber/experiment/ 파일은 검증 전이니 주문하지 마세요.",
             extra: "build:linksPcb",
           },
           {
             kicker: "케이스",
-            title: "프린터 베드 크기로 파일을 골라요.",
+            title: "베드 크기에 맞는 파일을 골라요.",
             body: [
-              "본체는 흰색 PLA로, 다 해서 10시간쯤 걸려요. 뱀부 프린터라면 MakerWorld에 맞춘 프로필이 있어서 클릭 한 번이에요. 같은 4플레이트 프로젝트가 레포에도 있어요.",
+              "본체는 흰색 PLA로 뽑아요. 10시간쯤 걸려요. 뱀부 프린터용 설정은 MakerWorld에 있어요. 같은 4플레이트 프로젝트 파일을 아래에서도 받을 수 있어요.",
             ],
             extra: "build:caseFiles",
           },
           {
             kicker: "노브",
-            title: "노브는 검정으로, 따로.",
+            title: "노브는 검은색으로 따로 뽑아요.",
             body: [
-              "knobs_20mm.stl을 검정 PLA로 따로 뽑아요. 네 개가 한 플레이트에 다 있어요. BOM의 20 mm 축 엔코더에 맞는 파일이고, 15 mm 축이면 knobs_15mm.stl이에요.",
-              "흰 본체에 검은 노브. 그 대비가 패턴플로우의 얼굴이에요.",
+              "검정 PLA로 한 판에 네 개를 뽑아요. BOM의 20 mm 축에는 knobs_20mm.stl을, 15 mm 축에는 knobs_15mm.stl을 써요.",
+              "하얀 본체에 까만 노브. 이 대비가 패턴플로우의 인상을 만들어요.",
             ],
           },
           {
             kicker: "256 mm만",
-            title: "출력하자마자 반쪽을 붙여요.",
+            title: "출력한 위아래 조각을 바로 붙여요.",
             body: [
-              "256 mm용 출력물은 프레임과 뒤판이 위아래 반쪽으로 나뉘어 있어요. 베드에서 떼자마자 짝끼리 CA 접착제로 붙이고, 굳는 동안 마스킹 테이프로 잡아 둬요.",
-              "빛을 비추면 이음매에 머리카락 같은 틈이 보여요. 정상이에요. 퍼티나 베이킹소다에 CA를 부어 메우면 돼요.",
-              "굳는 동안 납땜을 해요. 330 mm 일체형 본체를 뽑았다면 이 단계는 건너뛰어요.",
+              "330 mm 일체형은 이 단계를 건너뛰어요.",
+              "256 mm용은 프레임과 뒤판이 각각 위아래로 나뉘어요. 베드에서 떼자마자 짝을 맞춰 순간접착제(CA)로 붙여요. 마스킹 테이프로 고정하고 굳는 동안 납땜해요.",
+              "뒤에서 빛을 비추면 접합선에 실틈이 보여요. 원래 그래요. 퍼티로 메우거나 베이킹소다를 채우고 순간접착제를 떨어뜨려요.",
             ],
           },
         ],
@@ -698,45 +699,45 @@ const ko: BuildCopy = {
       copy: {
         num: "03",
         title: "기판 납땜",
-        lede: "모든 납땜이 큼직한 스루홀이에요. 네 단계, 엔코더가 마지막이에요.",
+        lede: "부품이 전부 큼직한 스루홀이라 납땜하기 편해요. 네 단계로 나뉘고 엔코더는 맨 마지막에 달아요.",
         steps: [
           {
             kicker: "소켓",
-            title: "소켓부터, 글씨 있는 면에.",
+            title: "소켓부터 글씨 있는 면에 꽂아요.",
             body: [
-              "1×22 소켓 두 개를 글씨가 인쇄된 면에서 U1의 구멍 두 줄에 꽂아요. 44핀을 전부 글씨 없는 면에서 납땜하고, 두 줄 다 곧고 바닥에 딱 붙게 해요.",
-              "DevKit은 한참 뒤에 꽂아요. 절대 납땜하지 않아요.",
+              "U1 구멍 두 줄에 1×22 소켓을 하나씩 꽂아요. 두 줄 모두 들뜨지 않게 똑바로 맞추고 글씨 없는 면에서 44핀을 납땜해요.",
+              "DevKit은 나중에 소켓에 꽂아요. 절대 납땜하지 않아요.",
             ],
             extra: "build:order",
           },
           {
             kicker: "J1 · J3 · J4",
-            title: "다음은 헤더와 나사 단자 두 개.",
+            title: "헤더와 나사 단자 두 개를 꽂아요.",
             body: [
-              "2×8 박스 헤더 J1은 오른쪽 소켓 줄 옆에, 홈이 소켓 쪽을 보게 꽂아요. 기판에도 그쪽에 hole!이라고 적혀 있어요.",
-              "나사 단자 두 개는 아래쪽 양 귀퉁이에 가요. 글씨 있는 면을 위로, 엔코더를 위쪽에 두고 보면 왼쪽이 J4, 오른쪽이 J3예요. 선 넣는 구멍은 J4가 기판 아래쪽 가장자리를, J3는 반대로 위쪽을 봐요. J4가 기판의 유일한 전원 입력이에요.",
-              "하나씩 바닥에 붙여 꽂고 글씨 없는 면에서 납땜해요. J1은 16곳, J3와 J4는 두 곳씩.",
+              "글씨가 보이게 엔코더 구멍을 위로 놓아요. 오른쪽 소켓 옆에 2×8 박스 헤더 J1을 꽂아요. 홈은 소켓 쪽 hole! 표시에 맞춰요.",
+              "왼쪽 아래 J4는 전선 입구가 아래로, 오른쪽 아래 J3는 위로 가게 꽂아요. J4가 기판의 유일한 전원 입력이에요.",
+              "기판에 바짝 붙이고 글씨 없는 면에서 J1은 16핀, J3와 J4는 2핀씩 납땜해요.",
             ],
             extra: "build:order",
           },
           {
             kicker: "C11",
-            title: "커패시터는 방향을 맞춰서.",
+            title: "J4 바로 위에 C11을 꽂아요.",
             body: [
-              "1000 µF 전해 커패시터 C11은 J4 위에 가요. 긴 다리가 +예요. 기판에 +라고 적힌, 소켓에 더 가까운 구멍에 넣어요. 몸통의 띠는 − 표시예요.",
-              "납땜하고 다리를 잘라요.",
+              "글씨 있는 면에 1000 µF 전해 커패시터를 꽂아요. + 구멍은 소켓 쪽, 몸통의 띠(−)는 기판 가장자리 쪽이에요.",
+              "글씨 없는 면에서 납땜하고 니퍼로 다리를 잘라요.",
             ],
-            warn: "납땜 전에 긴 다리가 +에 들어갔는지 확인해요. 거꾸로 달면 커패시터가 망가져요.",
+            warn: "납땜 전에 긴 다리가 + 구멍에 있는지 봐요. 거꾸로 꽂으면 C11이 망가져요.",
             extra: "build:order",
           },
           {
             kicker: "SW1–SW4",
-            title: "엔코더는 마지막, 반대쪽에서.",
+            title: "엔코더 몸통은 글씨 없는 면에 둬요.",
             body: [
-              "기판을 뒤집어요. 엔코더 네 개는 글씨 없는 면에서 꽂아요. 몸통이 그쪽에 앉고, 다리는 글씨 있는 면으로 나와요. 기판에도 네 번이나 적혀 있어요. ENCODER FACING OTHER SIDE.",
-              "다리는 글씨 있는 면에서 납땜해요.",
+              "마지막으로 기판을 뒤집고 엔코더 네 개를 꽂아요.",
+              "다리가 나온 글씨 있는 면에서 납땜해요. ENCODER FACING OTHER SIDE라고 네 번 적힌 쪽이에요.",
             ],
-            warn: "하나 납땜할 때마다 면을 두 번 확인해요. 반대로 달면 축이 케이스 앞면에 닿지 않고, 한번 납땜한 엔코더는 빼기가 정말 힘들어요.",
+            warn: "납땜 전에 몸통이 글씨 없는 면에 있는지 두 번 확인해요. 거꾸로 달면 축이 앞으로 안 나오고 빼기도 힘들어요.",
             extra: "build:order",
           },
         ],
@@ -747,49 +748,49 @@ const ko: BuildCopy = {
       copy: {
         num: "04",
         title: "케이스에 넣기",
-        lede: "패널 먼저, 그다음 기판. 전원선은 미리 케이스에 통과시켜 두고요.",
+        lede: "패널을 먼저 앉히고 기판을 넣어요. 전원선은 기판을 넣기 전에 미리 케이스 안으로 빼 둬야 해요.",
         steps: [
           {
             kicker: "패널",
-            title: "앞에서 넣어요. IN은 위쪽으로.",
+            title: "앞쪽에서 끼우고 IN은 위로 둬요.",
             body: [
-              "접착제가 다 굳었나요? 패널 뒷면에서 HUB-75E IN이라고 적힌 커넥터를 찾아요. 그쪽이 위, 노브가 있는 쪽으로 가요. 리본 케이블이 J1에 닿는 쪽이에요.",
-              "그다음 LED가 바깥을 보게 해서 프레임 앞쪽에서 패널을 넣어요. 패널 뒷면이 프레임 안쪽의 탭 열두 개에 닿을 때까지요.",
+              "접착제가 굳으면 패널 뒷면의 HUB-75E IN을 찾아요. IN이 노브 쪽에 있어야 리본 케이블이 J1에 닿아요.",
+              "LED가 바깥을 향하게 잡고 프레임 앞쪽에서 패널을 넣어요. 뒷면이 안쪽 고정 탭 12개에 닿으면 멈춰요.",
             ],
-            warn: "아주 빡빡해요. 틈이 거의 없어요. 천천히 밀어 넣어요. 억지로 넣으면 출력물이 깨질 수 있어요.",
+            warn: "틈이 거의 없어요. 억지로 밀면 프레임이 갈라질 수 있으니 조금씩 눌러요.",
           },
           {
             kicker: "M4 나사",
             title: "뒤에서 나사로 고정해요.",
             body: [
-              "케이스를 뒤집어요. 탭마다 구멍이 있고, 그 밑에 패널의 나사 구멍이 와 있어요. M4 나사를 탭 구멍으로 넣어 패널에 박아요. 12개 다 박으면 딱 맞고, 6개만 모서리와 가운데에 고루 박아도 단단히 잡혀요.",
-              "다른 패널은 구멍 위치와 나사가 다를 수 있어요. 그래서 for_other_panels 출력물이 있어요.",
+              "케이스를 뒤집어요. 탭 구멍에 M4 나사를 넣고 패널의 나사산에 조여요. 12개를 다 채우면 가장 좋고 모서리와 가운데에 6개만 고루 조여도 단단해요.",
+              "다른 패널은 구멍에 맞는 나사를 쓰고 for_other_panels 폴더의 조절식 고정부가 맞는지 봐요.",
             ],
           },
           {
             kicker: "전원선",
-            title: "기판보다 전원선이 먼저.",
+            title: "기판보다 전원선을 먼저 넣어요.",
             body: [
-              "USB 케이블을 잘라요. 보조배터리에 꽂는 쪽을 남기고, 빨강과 검정 두 가닥의 피복을 벗겨요. 빨강이 +5 V, 검정이 GND. 나머지 선은 안 써요.",
-              "자른 끝을 먼저 작은 케이블 구멍에 통과시켜요. 보조배터리 칸에서 기판 칸 쪽으로 넣으면 J4 자리 바로 아래로 나와요. 그 옆에 넓은 구멍이 있는 케이스도 있는데, 거기가 아니에요.",
-              "기판이 아직 케이스 밖에 있을 때 J4에 물려요. 빨강은 +5v라고 적힌 쪽. 조이고, 한 가닥씩 당겨 봐요.",
+              "보조배터리 쪽 플러그를 남기고 USB 케이블을 잘라요. 겉피복을 벗기고 빨간 선(+5 V)과 검은 선(GND)만 끝을 까요.",
+              "자른 끝을 보조배터리 칸에서 J4 아래 작은 케이블 구멍으로 밀어 올려요. 옆에 넓은 구멍이 있는 케이스도 있는데, 거기가 아니에요.",
+              "기판은 케이스 밖에 둬요. 글씨가 보이고 엔코더가 위에 오면 J4 왼쪽(GND)에 검은 선, 오른쪽(+5v)에 빨간 선을 물려요. 나사를 조이고 한 가닥씩 당겨 봐요.",
             ],
-            warn: "전원이 들어가는 길은 J4 하나뿐이에요. DevKit의 USB 포트로는 절대 넣지 않아요.",
+            warn: "전원은 J4로만 넣어요. DevKit의 USB 포트로는 절대 넣지 않아요.",
             extra: "build:j4",
           },
           {
             kicker: "기판",
-            title: "기판을 자리에 넣어요.",
+            title: "케이스 뒤쪽에서 기판을 넣어요.",
             body: [
-              "케이스 뒤쪽에서, 글씨 있는 면이 나를 보게 넣어요. 엔코더 축 네 개가 앞면의 구멍 네 개로 나가요. 소켓과 단자는 열린 뒤쪽을 보고, J4 전원선은 기판을 따라 들어가요.",
+              "글씨 있는 면이 내 쪽을 향하게 잡고 엔코더 축 네 개를 앞쪽 구멍에 맞춰요. J4 전원선도 함께 밀어 넣어요. 소켓과 단자는 열린 뒤쪽을 향해요.",
             ],
           },
           {
             kicker: "너트",
-            title: "앞에서 너트로 고정해요.",
+            title: "앞에서 너트를 조여 고정해요.",
             body: [
-              "앞면에서 엔코더마다 딸려 온 너트를 축에 끼우고 펜치나 렌치로 조여요. 이 너트들이 기판을 앞면에 붙잡아 줘요.",
-              "노브는 아직 끼우지 않아요. 07에서, 맨 마지막에 끼워요.",
+              "앞으로 나온 축 네 개에 동봉된 너트를 하나씩 끼워요. 펜치나 렌치로 조이면 기판이 케이스 앞면에 밀착돼요.",
+              "노브는 07장 마지막에 끼워요.",
             ],
           },
         ],
@@ -800,24 +801,24 @@ const ko: BuildCopy = {
       copy: {
         num: "05",
         title: "배선",
-        lede: "패널에서 기판으로 케이블 두 개. 리본 케이블 먼저, 그다음 전원 케이블.",
+        lede: "패널과 기판을 케이블 두 개로 연결해요. 리본 케이블을 먼저 꽂고 이어서 전원선을 물려요.",
         steps: [
           {
             kicker: "리본 케이블",
             title: "J1에서 패널의 IN으로.",
             body: [
-              "패널의 HUB75 리본 케이블을 기판의 J1과 패널의 IN 커넥터에 꽂아요. IN은 위쪽에 있는 커넥터예요. 아래쪽 것은 OUT이고, 비워 둬요.",
-              "플러그에 돌기가 있어요. 헤더의 홈에 맞춰 꽂아요.",
+              "패널에 딸려 온 HUB75 리본 케이블을 기판의 J1과 패널 위쪽 IN에 꽂아요. 양쪽 플러그의 돌기를 각각 헤더 홈에 맞춰 끝까지 눌러요.",
+              "아래쪽 OUT은 비워 둬요.",
             ],
           },
           {
             kicker: "J3",
-            title: "패널 전원은 J3로.",
+            title: "패널 전원선은 J3에 물려요.",
             body: [
-              "패널의 전원 케이블을 패널 뒷면 가운데 바로 아래의 4핀 전원 헤더에 꽂고, 반대쪽 끝을 J3에 물려요. 빨강은 +5v라고 적힌 쪽, 검정은 GND로.",
-              "J3는 J4의 거울상이에요. 이쪽에서 보면 J3의 +5v는 왼쪽, J4의 +5v는 오른쪽이에요. 왼쪽 오른쪽 말고 +5v 표시를 보고 맞춰요.",
+              "패널 뒷면 중앙 바로 아래 4핀 단자에 전원선을 꽂아요. 반대쪽은 J3에 물려요. 빨간 선은 +5v, 검은 선은 GND예요.",
+              "뒤에서 보면 +5v는 J3의 왼쪽, J4의 오른쪽이에요. 기판의 +5v 표시에 맞춰요.",
             ],
-            warn: "거꾸로 물리면 패널이 망가질 수 있어요. 전원이 들어가기 전에 두 번 봐요.",
+            warn: "J3 극성이 반대면 패널이 탈 수 있어요. 전원을 넣기 전에 두 번 확인해요.",
             extra: "build:j3",
           },
         ],
@@ -827,33 +828,33 @@ const ko: BuildCopy = {
       id: "firmware",
       copy: {
         num: "06",
-        title: "펌웨어와 첫 불빛",
-        lede: "DevKit은 따로 펌웨어를 받고, 그다음 기판에 들어가요.",
+        title: "펌웨어와 첫 점등",
+        lede: "DevKit에 먼저 펌웨어를 구운 뒤에 기판 소켓에 꽂아요.",
         steps: [
           {
             kicker: "굽기",
-            title: "굽기는 연주 가이드에서.",
+            title: "연주 가이드 01장에서 구워요.",
             body: [
-              "DevKit은 기판에서 뺀 채로, 데스크톱 크롬이나 엣지에서 왼쪽 USB 포트로 따로 구워요. 연주 가이드의 01 굽기는 이 순서예요. BOOT를 누른 채로 RST를 한 번 누르고 BOOT를 떼요. 그다음에 Flash Patternflow를 눌러요.",
-              "설치가 끝나도 와이파이 단계는 대개 안 나와요. 그게 정상이에요. RST를 한 번 누르고, Flash Patternflow를 다시 눌러 포트를 다시 고른 뒤 Connect to Wi-Fi를 골라요. 2.4 GHz만 돼요. 나중으로 미뤄도 괜찮아요. 와이파이가 없는 패널은 불이 켜지고 나면 자기 네트워크를 직접 띄워요.",
+              "DevKit은 기판에 꽂지 말고 안테나를 위로, 포트를 내 쪽으로 둬요. 왼쪽 USB 포트와 컴퓨터를 USB-C 데이터 케이블로 연결해요.",
+              "데스크톱 크롬이나 엣지를 열어요. BOOT를 누른 채 RST를 한 번 눌렀다 떼요. BOOT를 떼고 Flash Patternflow를 눌러요.",
+              "와이파이 창이 안 떠도 정상이에요. RST를 누르고 Flash Patternflow를 다시 눌러요. 포트를 골라 Connect to Wi-Fi로 2.4 GHz에 연결해요. 건너뛰어도 돼요. 연결이 안 되면 패널이 켜진 뒤 핫스팟을 열어요.",
             ],
             extra: "build:handoff",
           },
           {
             kicker: "꽂기",
-            title: "DevKit을 꽂아요. 전원은 아직.",
+            title: "전원을 뺀 채로 DevKit을 꽂아요.",
             body: [
-              "구운 DevKit을 소켓 두 줄에 곧게 눌러 꽂아요. USB-C 포트는 기판의 아래쪽 가장자리, USB라고 적힌 쪽으로, 안테나 끝은 엔코더 쪽으로요.",
-              "44핀이 전부 들어가고, 어느 줄도 한 칸 밀리지 않게요. 보조배터리는 다음 단계에서 꽂아요.",
+              "컴퓨터에 연결한 USB 케이블을 빼요. 보조배터리는 다음 단계에서 연결해요.",
+              "USB-C 포트는 기판 아래쪽 USB 표시로, 안테나는 엔코더 쪽으로 향하게 해요. 소켓 두 줄에 수직으로 눌러 꽂고 44핀이 한 칸도 밀리지 않았는지 봐요.",
             ],
           },
           {
-            kicker: "첫 불빛",
-            title: "보조배터리를 꽂아요.",
+            kicker: "첫 점등",
+            title: "보조배터리를 연결해요.",
             body: [
-              "보조배터리를 칸에 밀어 넣고 J4 전원선을 꽂아요. 1~2초 안에 패널이 Origin으로 켜져요.",
-              "패턴이 하나뿐인 게 맞아요. 설치 실패가 아니에요. Basics 팩은 연주 가이드의 03에서 넣어요.",
-              "와이파이를 건너뛰었거나 연결이 안 됐다면, 15초쯤 기다렸다가 K2(앞에서 보면 왼쪽 위)를 1초쯤 꾹 눌러요. HOTSPOT과 패널이 직접 띄운 네트워크 이름이 보여요. 거기 붙는 법은 연주 01의 마지막 단계, 아까 멈춘 곳 바로 다음에 있어요.",
+              "보조배터리를 수납칸에 넣고 J4 전원선을 꽂아요. 1~2초 안에 Origin이 켜져요. 처음엔 패턴이 하나예요. Basics 팩은 연주 03장에서 넣어요.",
+              "와이파이를 건너뛰었거나 연결이 안 됐나요? 켠 지 15초 뒤 앞에서 왼쪽 위 축 K2를 1초간 눌러요. HOTSPOT과 네트워크 이름이 떠요. 접속 방법은 연주 01장 마지막 단계에 있어요.",
             ],
             extra: "build:linksPlay03",
           },
@@ -865,46 +866,46 @@ const ko: BuildCopy = {
       copy: {
         num: "07",
         title: "점검과 마무리",
-        lede: "노브 하나하나, 화면 하나하나, 전원 한 번 껐다 켜기. 그다음 뒤판을 닫고, 노브는 맨 마지막에.",
+        lede: "축 네 개와 길게 누르기 화면을 하나씩 확인하고 전원을 한 번 껐다 켜 봐요. 이상이 없으면 뒤판을 닫고 마지막에 노브를 끼워요.",
         steps: [
           {
             kicker: "돌리고 누르기",
-            title: "노브마다, 돌리고 눌러요.",
+            title: "축을 하나씩 돌리고 눌러 봐요.",
             body: [
-              "축 네 개를 하나씩 돌려요. 돌릴 때마다 패턴이 눈에 띄게 바뀌어야 해요. 그다음 하나씩 한 번 눌러요. Origin에선 누르면 그 노브가 0으로 돌아가요.",
-              "앞에서 보면 위에 K2와 K1, 아래에 K4와 K3예요.",
+              "축 네 개를 하나씩 좌우로 돌려요. 돌릴 때마다 패턴이 바뀌어야 해요. 이어서 한 번씩 짧게 눌러요. Origin에선 누른 축의 값만 초기화돼요.",
+              "앞에서 왼쪽부터 윗줄은 K2와 K1, 아랫줄은 K4와 K3예요.",
             ],
             extra: "build:checkKnobs",
           },
           {
             kicker: "꾹 누르기",
-            title: "노브마다 1초 꾹.",
-            body: ["노브마다 자기 화면이 열려요. K4는 패턴 목록이에요. 돌려서 고르고, 다시 꾹 눌러 닫아요."],
+            title: "축마다 1초씩 꾹 눌러 봐요.",
+            body: ["축마다 다른 화면이 열려요. K4는 패턴 목록이에요. 돌려서 둘러보고 다시 꾹 눌러 닫아요."],
             extra: "build:knobMap",
           },
           {
             kicker: "껐다 켜기",
-            title: "껐다 켜도, RST 없이.",
+            title: "RST 없이 다시 켜지는지 봐요.",
             body: [
-              "보조배터리를 뺐다가 다시 꽂아요. RST를 누르지 않아도 Origin이 다시 켜져야 해요. 안 그렇다면 이슈 #16이 바로 그 얘기예요. 고치는 법도 거기 있어요.",
+              "보조배터리에서 J4 전원선을 뺐다가 다시 꽂아요. Origin이 저절로 켜져야 해요. RST를 눌러야 켜진다면 이슈 #16에 해결법이 있어요.",
             ],
             extra: "build:linksGpio0",
           },
           {
             kicker: "뒤판 닫기",
-            title: "오른쪽 가장자리부터, 딸깍.",
+            title: "뒤판 오른쪽부터 걸어요.",
             body: [
-              "뒤판의 오른쪽 가장자리를 먼저 걸고, 스냅핏을 따라 눌러 딸깍 닫아요. 케이블이 가장자리에 끼지 않게 해요.",
-              "그다음 작은 뒷면 덮개를 기판 칸 위로 밀어 닫아요.",
+              "케이블이 가장자리에 끼지 않게 정리해요. 큰 뒤판 오른쪽을 홈에 걸고 딸깍 소리가 날 때까지 스냅핏을 따라 눌러요.",
+              "작은 뒷면 덮개를 기판 칸 위로 밀어 닫아요.",
             ],
             extra: "build:linksBack",
           },
           {
             kicker: "마지막",
-            title: "덮개 닫고, 노브 끼우기.",
+            title: "덮개를 닫고 노브를 끼워요.",
             body: [
-              "보조배터리 칸 덮개를 밀어 닫아요. 그리고 검은 노브 네 개를 축에 눌러 끼워요. 맨 마지막에요.",
-              "패턴플로우 완성이에요.",
+              "보조배터리 칸 덮개를 밀어 닫아요. 마지막으로 검은 노브 네 개를 축에 맞춰 끝까지 눌러 끼워요.",
+              "드디어 패턴플로우 완성이에요.",
             ],
           },
         ],
@@ -912,10 +913,10 @@ const ko: BuildCopy = {
     },
   ],
   next: {
-    title: "살아났어요. 이제 연주해요.",
-    lede: "다음 가이드는 첫 불빛 그다음이에요. 노브 네 개, 패턴 더 넣기, 그리고 기기의 웹 콘솔.",
-    groups: [{ label: "다음 가이드", items: ["노브 — 돌리고, 누르고, 꾹", "패턴 — 와이파이로 33개 더", "콘솔 — 모든 설정을 브라우저에서"], to: "play" }],
-    until: "뭔가 이상하면, 기판의 알려진 문제가 정리돼 있어요:",
+    title: "불이 켜졌네요. 이제 연주해 봐요.",
+    lede: "전원이 켜진 뒤의 이야기는 다음 가이드에 이어져요. 노브 네 개 다루기, 새 패턴 설치하기, 웹 콘솔 쓰는 법을 알아봐요.",
+    groups: [{ label: "다음 가이드", items: ["노브 — 돌리고 누르고 길게 누르기", "패턴 — 와이파이로 33개 더", "콘솔 — 모든 설정을 브라우저에서"], to: "play" }],
+    until: "잘 안 되는 부분이 있다면 기판의 알려진 문제 목록을 먼저 확인해 보세요:",
     links: [
       { label: "알려진 문제 · BUILD_GUIDE §10", href: GUIDE_SECTION.issues },
       { label: "납땜 영상", href: SOLDER_VIDEO },
@@ -927,16 +928,16 @@ const ko: BuildCopy = {
   cards: {
     bom: {
       tips: {
-        U1: "꽂기만 해요. 납땜하지 않아요.",
-        "U1 (sockets)": "DevKit이 꽂히는 두 줄.",
-        "SW1-SW4": "축 20 mm. 노브가 여기에 맞아요.",
-        J1: "패널 리본 케이블 자리.",
-        J3: "패널로 나가는 +5 V.",
-        J4: "유일한 전원 입력.",
-        C11: "극성이 있어요.",
-        "M4 screw": "10 mm쯤. 12개면 딱 맞고, 6개로도 단단해요.",
-        "USB cable (sacrificial)": "잘라도 되는 걸로. 전원선이 돼요.",
-        "USB power bank": "5 V. 케이스 칸에 들어가야 해요.",
+        U1: "소켓에 꽂아 써요. 납땜하지 않아요.",
+        "U1 (sockets)": "DevKit을 꽂을 22핀 소켓 두 줄.",
+        "SW1-SW4": "축 길이 20 mm. 기본 노브와 맞아요.",
+        J1: "패널 리본 케이블을 꽂는 자리.",
+        J3: "패널로 +5 V 전원을 내보내는 단자.",
+        J4: "기판의 유일한 전원 입력 단자.",
+        C11: "긴 다리가 +예요. 극성에 주의해요.",
+        "M4 screw": "10 mm쯤. 12개면 다 채우고 6개도 단단해요.",
+        "USB cable (sacrificial)": "잘라서 J4 전원선으로 만들어 쓸 케이블.",
+        "USB power bank": "5 V 출력. 케이스 수납칸에 들어가야 해요.",
       },
       names: {
         "U1 (sockets)": "핀 소켓",
@@ -947,35 +948,36 @@ const ko: BuildCopy = {
         C11: "전해 커패시터",
         "LED matrix panel": "LED 매트릭스 패널",
         "M4 screw": "M4 나사",
-        "USB cable (sacrificial)": "USB 케이블 (잘라 쓸 것)",
+        "USB cable (sacrificial)": "USB 케이블 (절단용)",
         "USB power bank": "USB 보조배터리",
       },
       more: {
-        U1: "기준은 에스프레시프 정품이에요. 알리익스프레스 모듈도 대개 잘 돼요.",
-        "SW1-SW4": "누름 스위치 달린 5핀 EC11이면 다 돼요. 제일 싼 묶음은 불량이 좀 잦아요. 축이 15 mm면 노브는 knobs_15mm.stl로 뽑아요.",
-        "M4 screw": "링크된 패널 기준이에요. 다른 패널이면 그 패널 구멍에 맞는 나사를 써요.",
+        U1: "에스프레시프 정품이 기준 부품이지만 알리익스프레스 호환 모듈도 대개 잘 돌아가요.",
+        "SW1-SW4": "푸시 스위치가 달린 5핀 EC11 중 기판과 케이스에 맞는 걸 골라요. 너무 싼 묶음은 불량이 잦아요. 15 mm 축엔 knobs_15mm.stl을 뽑아요.",
+        "M4 screw": "추천 링크의 패널에 맞는 나사예요. 다른 패널을 쓴다면 패널 나사산에 맞는 규격으로 준비해요.",
+        "USB power bank": "5 V에서 2 A 정도를 낼 수 있는지 봐요.",
       },
       labels: { name: "BOM 표기", spec: "규격", mpn: "부품 번호" },
       panel: {
         listing: { label: "추천 판매 페이지", href: PANEL_LISTING },
-        note: "제휴 링크예요. 추가 비용 없이 패턴플로우에 도움이 돼요.",
+        note: "제휴 링크라 추가 비용 없이 패턴플로우에 보탬이 돼요.",
         other: { label: "패널 호환성", href: PANEL_DOC },
       },
       source: "BOM 전체",
-      guide: { label: "구매 메모 · BUILD_GUIDE §1", href: GUIDE_SECTION.bom },
-      missing: "부품 목록은 BOM 파일 그대로예요:",
+      guide: { label: "부품 구매 팁 · BUILD_GUIDE §1", href: GUIDE_SECTION.bom },
+      missing: "부품 목록 원본은 BOM 파일에 있어요:",
     },
     tools: {
       items: [
-        { label: "베드 256 mm 이상인 3D 프린터", where: "§4", href: GUIDE_SECTION.print },
-        { label: "본체용 흰색 PLA, 노브용 검정 PLA", where: "§4", href: GUIDE_SECTION.print },
-        { label: "인두, 땜납, 플럭스, 핀셋", where: "§1", href: GUIDE_SECTION.tools },
+        { label: "베드 크기 256 mm 이상인 3D 프린터", where: "§4", href: GUIDE_SECTION.print },
+        { label: "본체용 흰색 PLA, 노브용 검정 PLA 필라멘트", where: "§4", href: GUIDE_SECTION.print },
+        { label: "인두기, 땜납, 플럭스, 핀셋", where: "§1", href: GUIDE_SECTION.tools },
         { label: "니퍼, 십자 드라이버, 단자용 작은 일자 드라이버", where: "§1", href: GUIDE_SECTION.tools },
-        { label: "출력물 반쪽을 붙일 CA 접착제와 마스킹 테이프", where: "§4", href: GUIDE_SECTION.print },
-        { label: "이음매용 퍼티, 또는 베이킹소다와 CA (선택)", where: "§4", href: GUIDE_SECTION.print },
+        { label: "분할 출력물을 붙일 순간접착제(CA)와 마스킹 테이프", where: "§4", href: GUIDE_SECTION.print },
+        { label: "접합선 메우기용 퍼티 또는 베이킹소다와 순간접착제 (선택)", where: "§4", href: GUIDE_SECTION.print },
         { label: "엔코더 너트용 펜치나 렌치", where: "§6", href: GUIDE_SECTION.case },
       ],
-      kept: "체크한 건 이 브라우저에 남아요.",
+      kept: "체크한 내역은 이 브라우저에 남아요.",
     },
     figures: [
       { value: "~2주", label: "부품 배송" },
@@ -983,14 +985,14 @@ const ko: BuildCopy = {
       { value: "~1시간", label: "납땜과 조립" },
     ],
     caseFiles: {
-      head: ["내 베드", "출력할 파일", ""],
+      head: ["프린터 베드", "출력할 파일", ""],
       rows: [
-        { bed: "256 mm · P1S, X1C, A1", file: "bed_256mm/encloser.stl", href: CASE_256, note: "반쪽씩 나와서 붙여요." },
-        { bed: "330 mm 이상 · H2S", file: "bed_330mm/encloser.stl", href: CASE_330, note: "한 덩어리, 붙일 것 없음. DevKit 쪽 구멍은 데이터용이지 전원용이 아니에요." },
-        { bed: "다른 패널", file: "bed_256mm/for_other_panels/", href: CASE_OTHER, note: "256 mm 파일 대신. 패널 고정부가 다른 구멍 배치에 맞춰져요." },
+        { bed: "256 mm · P1S, X1C, A1", file: "bed_256mm/encloser.stl", href: CASE_256, note: "위아래 두 조각으로 나와서 붙여요." },
+        { bed: "330 mm 이상 · H2S", file: "bed_330mm/encloser.stl", href: CASE_330, note: "붙일 것 없는 일체형이에요. DevKit 쪽 구멍은 데이터용이지 전원용이 아니에요." },
+        { bed: "다른 패널", file: "bed_256mm/for_other_panels/", href: CASE_OTHER, note: "256 mm 파일 대신 뽑아요. 나사 구멍 배치가 다른 패널에 맞출 수 있어요." },
       ],
       settingsLabel: "출력 설정",
-      settings: ["노즐 0.4 mm", "레이어 0.2 mm", "일반 서포트 (트리 말고)", "브림 끔", "보조 팬 ~20%"],
+      settings: ["노즐 0.4 mm", "레이어 0.2 mm", "일반 서포트 (트리 아님)", "브림 끔", "보조 팬 ~20%"],
       links: [
         { label: "MakerWorld", href: MAKERWORLD },
         { label: "patternflow_v3.3mf", href: THREE_MF },
@@ -999,26 +1001,26 @@ const ko: BuildCopy = {
     },
     order: {
       steps: ["소켓", "J1 · J3 · J4", "C11", "엔코더"],
-      video: { label: "납땜 처음부터 끝까지", href: SOLDER_VIDEO },
-      skip: "v3.0 기판으로 찍었어요. USB-C 부분인 11:00–15:18은 건너뛰어요. v3.9엔 USB-C 자리가 없어요.",
+      video: { label: "납땜 전 과정 영상", href: SOLDER_VIDEO },
+      skip: "v3.0 기판으로 찍은 영상이라 11:00–15:18의 USB-C 납땜 구간은 건너뛰세요. v3.9 기판엔 USB-C 자리가 아예 없어요.",
     },
     terminals: {
-      seen: "글씨 있는 면, 엔코더가 위. 케이스의 열린 뒤쪽에서 볼 때의 모습이에요.",
+      seen: "엔코더를 위쪽에 두고 케이스의 열린 뒤쪽에서 바라본 글씨 있는 면이에요.",
       red: "빨강",
       black: "검정",
       usb: "USB",
       j4: "전원 입력",
-      j3: "패널로 출력",
+      j3: "패널 전원 출력",
     },
     checks: {
       checkKnobs: ["K1 돌리고 누르기", "K2 돌리고 누르기", "K3 돌리고 누르기", "K4 돌리고 누르기"],
     },
     handoff: {
-      label: "굽기 — 연주 01",
+      label: "펌웨어 굽기 — 연주 01",
       href: "/guide/play/ko#flash-2",
-      line: "새 탭에서 열려요. DevKit을 다시 꽂는 전원 단계에서 멈추고 이 탭으로 돌아와요. 꽂기와 첫 불빛은 여기서 이어져요.",
+      line: "연주 가이드가 새 탭에서 열려요. ‘전원’ 단계 전에 이 탭으로 돌아오세요. DevKit을 꽂고 전원을 켜는 건 여기서 해요.",
     },
-    knobMap: { screens: ["밝기", "네트워크: 와이파이와 IP, 또는 HOTSPOT", "노브마다 번호", "패턴 고르기"] },
+    knobMap: { screens: ["밝기", "네트워크: 와이파이와 IP, 또는 HOTSPOT", "노브 번호 안내", "패턴 고르기"] },
     links: {
       linksPcb: [
         { label: "PCBWay 공유 프로젝트", href: PCBWAY },
