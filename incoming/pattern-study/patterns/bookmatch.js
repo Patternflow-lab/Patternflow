@@ -310,7 +310,7 @@ export function draw(display, params) {
       const a = angle(s, j, cx + cy, lagp);
       if (a <= 0 || a >= 32768) continue;
       // the leaf in the air keeps the light off what it hangs over
-      const reach = (Math.max(iabs(cs(a)), (sn(a) * 5) >> 3) * w) >> 14, deep = 150 - ((sn(a) * 90) >> 14);
+      const reach = (Math.max(iabs(cs(a)), (sn(a) * 5) >> 3) * w) >> 14, deep = Math.min(sn(a) >> 7, 150 - ((sn(a) * 90) >> 14));
       for (let d = 0; d < w; d++) {
         const x = a < 16384 ? xs + d : xs - 1 - d;
         LX[x] = (LX[x] * (256 - ((deep * clip((reach + 4 - d) * 32, 0, 256)) >> 8))) >> 8;

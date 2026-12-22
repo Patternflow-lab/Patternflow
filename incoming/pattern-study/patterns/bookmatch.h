@@ -440,7 +440,7 @@ void draw() {
       const int32_t a = angle(j, cx + cy, lagp);
       if (a <= 0 || a >= 32768) continue;
       // the leaf in the air keeps the light off what it hangs over
-      const int32_t reach = (imax(iabs(cs(a)), (sn(a) * 5) >> 3) * w) >> 14, deep = 150 - ((sn(a) * 90) >> 14);
+      const int32_t reach = (imax(iabs(cs(a)), (sn(a) * 5) >> 3) * w) >> 14, deep = imin(sn(a) >> 7, 150 - ((sn(a) * 90) >> 14));
       for (int32_t d = 0; d < w; d++) {
         const int32_t x = a < 16384 ? xs + d : xs - 1 - d;
         LX[x] = (LX[x] * (256 - ((deep * clip((reach + 4 - d) * 32, 0, 256)) >> 8))) >> 8;
