@@ -664,8 +664,13 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (mem) {
     if (len != k4) trim();
-    for (int32_t y = 0; y < H; y++) BUF[y] = mix(0x4a24a0, 0x180a50, (uint32_t)(y * 2));
-    for (int32_t x = 1; x < W; x++) memcpy(BUF + x * H, BUF, H * 4);
+    // the box is lined with striped paper
+    for (int32_t y = 0; y < H; y++) {
+      BUF[y] = mix(0x5a34b4, 0x221262, (uint32_t)(y * 2));
+      BUF[4 * H + y] = mix(0x4420a0, 0x160a4c, (uint32_t)(y * 2));
+    }
+    for (int32_t x = 1; x < W; x++)
+      if (x != 4) memcpy(BUF + x * H, BUF + ((x + 4) & 8 ? 4 * H : 0), H * 4);
     hide();
     for (int32_t i = 0; i < have; i++) {
       if (B[i].r < 200) continue;
