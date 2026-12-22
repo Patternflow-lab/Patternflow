@@ -688,7 +688,7 @@ function head(s, d, hs, key) {
   side(o, ax + ex, ay + ey, TN[(a + 256) & 511], sa >= 0);
   const la = (ca * 3 + sa * 4) >> 8, ls = (ca * 4 - sa * 3) >> 8;
   const LX = -((la * Tx - ls * Ty) >> 8), LY = -((la * Ty + ls * Tx) >> 8);
-  const b = (s.t + d.w * 5) % 230, lid = b < 10 || (b > 20 && b < 30); // it blinks twice, as the lion of the lion dance does
+  const b = (s.t + d.lv * 33) % 230, lid = b < 10 || (b > 20 && b < 30); // it blinks twice, as the lion of the lion dance does
   for (let y = o.top; y < o.bot; y++) {
     const [x0, x1] = span(o, y), qx = 32 - px, qy = y * 64 + 32 - py;
     // how far along the picture and across it, squares Q12, and the light
