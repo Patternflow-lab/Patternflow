@@ -10,7 +10,14 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. To be measured.
+// Cost. Everything is integer. setup() takes 248 KB in one piece from the heap: sixteen bytes an LED for 192
+// rows of wall in a ring, 64 more than the panel shows, and the tables of paint and light. PFMem takes PSRAM
+// first. The rock slopes, the paint, the charcoal and which of eight sets of legs cover an LED are worked out
+// once, out of sight below the panel. So a frame costs an LED a slope times the way to the flame, a look into
+// three tables and one or two mixes of colour. Every beast has a table of 256 for how dark each mix of its legs
+// is just now. A row of new rock is made for each row the wall goes by. A beast is painted over eleven steps of
+// a sixtieth of a second, its earth, its lines in two halves and its eight sets of legs one by one, so no frame
+// after the first takes more than two and a half times the usual one. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -38,7 +45,7 @@ constexpr int32_t MB = 16;       // most beasts on them
 constexpr int32_t MH = 12;       // and hands
 constexpr int32_t MS = MB + MH;
 constexpr int32_t FULL = 512;    // a beast all drawn
-constexpr int32_t NS = 14;       // most sparks
+constexpr int32_t NS = 14;       // sparks when the flame catches again
 constexpr int32_t REACH = 1300;  // steps of distance from the flame
 static const uint8_t COUNT[5] = {2, 3, 4, 10, 16};  // beasts on the ring, by Knob 2
 
@@ -341,8 +348,10 @@ static void stroke(int32_t id, int32_t ax, int32_t ay, int32_t bx, int32_t by, i
     Cell* const at = wall(y);
     for (int32_t x = x0; x < x1; x++) {
       const int32_t ex = x * 256 + 128 - ax, ey = y * 256 + 128 - ay, k = clip((ex * dx + ey * dy) / l, 0, 256);
-      const int32_t qx = ex - ((dx * k) >> 8), qy = ey - ((dy * k) >> 8), c = ra + (((rb - ra) * k) >> 8) - hyp(qx, qy) + 128;
-      if (c <= 40) continue;
+      const int32_t qx = ex - ((dx * k) >> 8), qy = ey - ((dy * k) >> 8), in = ra + (((rb - ra) * k) >> 8) + 88;
+      const uint32_t q2 = (uint32_t)(qx * qx) + (uint32_t)(qy * qy);
+      if (q2 >= (uint32_t)(in * in)) continue;  // too far out to be drawn, and most are
+      const int32_t c = in + 40 - isqrt(q2);
       Cell& o = at[x];
       if (bit && o.own == id && o.wash > 150) continue;
       if (!mine(o, id)) continue;
@@ -429,12 +438,19 @@ static void paint(int32_t i) {
       o.wash = (uint8_t)((((imin(ACC[x] >> 2, 255) * (186 + g)) >> 8) * pale) >> 8);
     }
   }
-  // the line round it, from the tail over the back
-  const int32_t wide = imax((b.s * 435) >> 8, 150);
-  for (int32_t j = 0; j < m; j++) {
+}
+// half of the line round it, from the tail over the back, or from the head under the belly and the rest of its lines
+static void draught(int32_t i, bool half) {
+  const Beast& b = B[i];
+  const Kind& S = BEAST[b.k];
+  const int32_t id = i + 1;
+  int32_t m = curve(b, PT + S.at, S.n, true);
+  const int32_t wide = imax((b.s * 435) >> 8, 150), mid = m >> 1, end = half ? m : mid;
+  for (int32_t j = half ? mid : 0; j < end; j++) {
     const int32_t q = j + 1 < m ? j + 1 : 0;
     stroke(id, PX[j], PY[j], PX[q], PY[q], wide, wide, 1 + j * 110 / m, 0);
   }
+  if (!half) return;
   // horns, manes, eyes
   for (int32_t h = 0; h < S.lines; h++) {
     const Line& l = LINE[S.line + h];
@@ -490,12 +506,15 @@ static void hand(int32_t i) {
       Cell& o = at[x];
       if (o.own) continue;
       const int32_t px = x * 256 + 128, py = y * 256 + 128;
-      int32_t d = hyp(px - b.cx, py - b.cy) - 700;
+      uint32_t d2 = 1u << 30;
       for (int32_t j = 0; j < 5; j++) {
         const int32_t* f = F[j];
         const int32_t qx = px - f[0], qy = py - f[1], k = clip((qx * f[2] + qy * f[3]) / f[4], 0, 256);
-        d = imin(d, hyp(qx - ((f[2] * k) >> 8), qy - ((f[3] * k) >> 8)) - 215);
+        const int32_t rx = qx - ((f[2] * k) >> 8), ry = qy - ((f[3] * k) >> 8);
+        const uint32_t r2 = (uint32_t)(rx * rx) + (uint32_t)(ry * ry);
+        if (r2 < d2) d2 = r2;
       }
+      const int32_t d = imin(isqrt(d2) - 215, hyp(px - b.cx, py - b.cy) - 700);
       const int32_t e = clip(256 - (d + iabs(d >> 3)) / 7 - ((o.grain - 212) << 1) + 40, 0, 256), v = (((e * e) >> 8) * clip(d + 110, 0, 256)) >> 8;
       if (v < 12) continue;
       o.own = (uint8_t)id;
@@ -567,7 +586,7 @@ static void lay(int32_t i) {
   b.earth = rnd(4) ? 5 : 6;
 }
 
-// A tick's worth of painting: a beast's outline and earth, or two moments of its legs, or a hand. What has
+// A tick's worth of painting: a beast's earth, or half its lines, or one moment of its legs, or a hand. What has
 // gone by over the top is painted anew below, before it comes up
 static bool work() {
   if (job < 0) {
@@ -594,10 +613,9 @@ static bool work() {
     }
     return false;
   }
-  run(job, step);
-  run(job, step + 1);
-  step += 2;
-  if (step == 8) job = -1;
+  if (step < 2) draught(job, step);
+  else run(job, step - 2);
+  if (++step == 10) job = -1;
   return true;
 }
 // Wash the wall and begin again
@@ -689,7 +707,6 @@ static int32_t walk() {
 // a spark: where it is and how it goes, LEDs Q8, and how long it has yet
 static void strike(int32_t i) {
   int32_t* S = SPARK[i];
-  if (S[4] > 0) return;
   S[0] = (fx >> 8) + rnd(2400) - 1200;
   S[1] = (fy >> 8) + rnd(1600) - 800;
   S[2] = rnd(60) - 30;
@@ -716,7 +733,6 @@ static void tick() {
     flare = 256;
     for (int32_t i = 0; i < NS; i++) strike(i);
   } else if (flare > 0) flare -= 4;
-  if (!rnd(50)) strike(rnd(NS));
   // sparks go up from it for as long as they are hot
   for (int32_t i = 0; i < NS; i++) {
     int32_t* S = SPARK[i];
@@ -797,7 +813,7 @@ void update(float dt, const InputFrame& input) {
     fresh = n;
     at = -1;
     pace = steps;
-    dwell = 200;
+    dwell = 260;
   }
   if (bent != k3) bend();
   if (lit != k1) light();
@@ -818,13 +834,13 @@ void draw() {
     return;
   }
   // how the flame wavers
-  int32_t fl = 214 + ((waver(24, 40) * 38) >> 8) + ((waver(71, 9000) * 24) >> 8);
-  if (dip > 0) fl = (fl * (112 + ((waver(60, 3000) * 64) >> 8) + (dip > 70 ? (dip - 70) * 4 : 0))) >> 8;
-  fl += flare >> 2;
-  const int32_t tx = (fx >> 12) + ((waver(33, 1800) - 128) >> 3), ty = (fy >> 12) + ((waver(29, 5200) - 128) >> 3);  // LEDs Q4
+  int32_t fl = 3424 + ((waver(11, 40) * 38 + waver(27, 9000) * 24) >> 4);  // Q12
+  if (dip > 0) fl = (fl * (112 + ((waver(37, 3000) * 64) >> 8) + (dip > 70 ? (dip - 70) * 4 : 0))) >> 8;
+  fl += flare * 4;
+  const int32_t tx = ((fx >> 8) + (waver(19, 1800) - 128) * 2) >> 4, ty = ((fy >> 8) + (waver(17, 5200) - 128) * 2) >> 4;  // LEDs Q4
   for (int32_t i = 0; i < REACH; i++) {
-    E1[i] = (NEAR[i] * fl) >> 8;
-    E2[i] = (SLOPE[i] * fl) >> 8;
+    E1[i] = (NEAR[i] * fl) >> 12;
+    E2[i] = (SLOPE[i] * fl) >> 12;
   }
   // which of the eight sets of legs each beast shows, and how dark every mix of them is
   const int32_t every = imax(imax(k1, flare >> 1), 0), ghost = 24 + ((every * 76) >> 8);

@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Too Many Legs
 // Family:  cavepaint
-// Idea:    Beasts are painted on rock with every leg of their gallop at once, and never move. A flame that wavers in front of them picks out one set of legs at a time, so they run for as long as the light does.
+// Idea:    Beasts are painted down a cave wall with every leg of their gallop at once, and never move. A flame carried down past them wavers and picks out one set of legs at a time, so they run for as long as the light does.
 // Author:  patternflow-lab
 // Date:    2026-12-22
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,15 +11,15 @@
 // @matrix 64x128
 // @knobs Flame=-1..1, Beasts=0..4, Folds=-1..1, Soot=-1..1
 //
-// Knob 1: Flame. What the wall is lit by. At -1 a wick in the palm of a hand, held so close that it rakes
-// the rock and finds one beast at a time; in the middle a torch; at 1 a hearth, which lights the whole wall
-// and every leg on it at once, and the running stops.
-// Knob 2: Beasts. How many are on the wall: one at 0, three in the middle, ten at 4.
-// Knob 3: Folds. The rock they are painted on. At -1 it is worn flat; at 1 it hangs in folds, and the
-// beasts are broken over them.
-// Knob 4: Soot. How much charcoal the painters had. At -1 none, and the beasts are red and yellow earth down
-// to their lines and their legs; in the middle charcoal draws them and earth fills them in; at 1 they are
-// blacked in whole, and black is blown round hands all over the wall.
+// Knob 1: Flame. What the wall is lit by, a wick in the hand at -1 and a hearth at 1.
+// The wick rakes the rock and finds one beast at a time. In the middle it is a torch. The hearth lights
+// the whole wall and every leg on it at once, and the running stops.
+// Knob 2: Beasts. How many are in sight, and so how big, one or two at 0 and ten at 4.
+// Knob 3: Folds. The rock they are painted on, worn flat at -1 and hanging in folds at 1.
+// The folds throw shadows over the beasts as the flame goes by.
+// Knob 4: Soot. How much charcoal the painters had, none at -1 and more than enough at 1.
+// Without it the beasts are red and yellow earth down to their legs. In the middle charcoal draws them and
+// earth fills them in. At 1 they are blacked in whole, and black is blown round hands all over the wall.
 
 const W = 64, H = 128;
 const RH = 192, N = W * RH; // rows of wall there are at a time, in a ring: the panel's and the next 64
@@ -29,7 +29,7 @@ const MH = 12; // and hands
 const MS = MB + MH;
 const COUNT = [2, 3, 4, 10, 16]; // beasts on the ring, by Knob 2
 const FULL = 512; // a beast all drawn
-const NS = 14; // most sparks
+const NS = 14; // sparks when the flame catches again
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -340,12 +340,17 @@ function paint(s, i) {
       s.wash[p] = (((Math.min(ACC[x] >> 2, 255) * (186 + g)) >> 8) * pale) >> 8;
     }
   }
-  // the line round it, from the tail over the back
-  const wide = Math.max((b.s * 435) >> 8, 150);
-  for (let j = 0; j < m; j++) {
+}
+// half of the line round it, from the tail over the back, or from the head under the belly and the rest of its lines
+function draught(s, i, half) {
+  const b = s.B[i], S = BEAST[b.k], id = i + 1;
+  let m = curve(b, S.o, 0, S.o.length >> 1, true);
+  const wide = Math.max((b.s * 435) >> 8, 150), mid = m >> 1;
+  for (let j = half ? mid : 0; j < (half ? m : mid); j++) {
     const q = j + 1 < m ? j + 1 : 0;
     stroke(s, id, PX[j], PY[j], PX[q], PY[q], wide, wide, 1 + tdiv(j * 110, m), 0);
   }
+  if (!half) return;
   // horns, manes, eyes
   S.s.forEach((l, h) => {
     m = curve(b, l, 1, l.length >> 1, false);
@@ -388,11 +393,13 @@ function hand(s, i) {
       const p = (y < RH ? y : y - RH) * W + x;
       if (s.own[p]) continue;
       const ex = x * 256 + 128 - b.cx, ey = y * 256 + 128 - b.cy;
-      let d = hyp(ex, ey) - 700;
+      let d = 1 << 30;
       for (const f of F) {
         const qx = x * 256 + 128 - f[0], qy = y * 256 + 128 - f[1], t = clip(tdiv(qx * f[2] + qy * f[3], f[4]), 0, 256);
-        d = Math.min(d, hyp(qx - ((f[2] * t) >> 8), qy - ((f[3] * t) >> 8)) - 215);
+        const rx = qx - ((f[2] * t) >> 8), ry = qy - ((f[3] * t) >> 8);
+        d = Math.min(d, rx * rx + ry * ry);
       }
+      d = Math.min(isqrt(d) - 215, hyp(ex, ey) - 700);
       const e = clip(256 - tdiv(d + iabs(d >> 3), 7) - ((s.grain[p] - 212) << 1) + 40, 0, 256), v = (((e * e) >> 8) * clip(d + 110, 0, 256)) >> 8;
       if (v < 12) continue;
       s.own[p] = id;
@@ -458,7 +465,7 @@ function lay(s, i) {
   b.earth = rnd(s, 4) ? 5 : 6;
 }
 
-// A tick's worth of painting: a beast's outline and earth, or two moments of its legs, or a hand. What has
+// A tick's worth of painting: a beast's earth, or half its lines, or one moment of its legs, or a hand. What has
 // gone by over the top is painted anew below, before it comes up
 function work(s) {
   if (s.job < 0) {
@@ -484,10 +491,9 @@ function work(s) {
     }
     return false;
   }
-  run(s, s.job, s.step);
-  run(s, s.job, s.step + 1);
-  s.step += 2;
-  if (s.step === 8) s.job = -1;
+  if (s.step < 2) draught(s, s.job, s.step);
+  else run(s, s.job, s.step - 2);
+  if (++s.step === 10) s.job = -1;
   return true;
 }
 // Wash the wall and begin again
@@ -582,7 +588,6 @@ function walk(s) {
 // a spark: where it is and how it goes, LEDs Q8, and how long it has yet
 function strike(s, i) {
   const S = s.spark, j = i * 5;
-  if (S[j + 4] > 0) return;
   S[j] = (s.x >> 8) + rnd(s, 2400) - 1200;
   S[j + 1] = (s.y >> 8) + rnd(s, 1600) - 800;
   S[j + 2] = rnd(s, 60) - 30;
@@ -609,7 +614,6 @@ function tick(s) {
     s.flare = 256;
     for (let i = 0; i < NS; i++) strike(s, i);
   } else if (s.flare > 0) s.flare -= 4;
-  if (!rnd(s, 50)) strike(s, rnd(s, NS));
   // sparks go up from it for as long as they are hot
   const S = s.spark;
   for (let i = 0; i < NS * 5; i += 5) {
@@ -676,7 +680,7 @@ export function update(dt, input, params) {
     s.fresh = s.n;
     s.at = -1;
     s.pace = s.steps;
-    s.dwell = 200;
+    s.dwell = 260;
   }
   if (s.bent !== s.k3) bend(s);
   if (s.lit !== s.k1) light(s);
@@ -709,13 +713,13 @@ export function draw(display, params) {
   if (!s || !s.init) return;
   const t = s.t;
   // how the flame wavers
-  let fl = 214 + ((noise(t * 24, 40) * 38) >> 8) + ((noise(t * 71, 9000) * 24) >> 8);
-  if (s.dip > 0) fl = (fl * (112 + ((noise(t * 60, 3000) * 64) >> 8) + (s.dip > 70 ? (s.dip - 70) * 4 : 0))) >> 8;
-  fl += s.flare >> 2;
-  const tx = (s.x >> 12) + ((noise(t * 33, 1800) - 128) >> 3), ty = (s.y >> 12) + ((noise(t * 29, 5200) - 128) >> 3); // LEDs Q4
+  let fl = 3424 + ((noise(t * 11, 40) * 38 + noise(t * 27, 9000) * 24) >> 4); // Q12
+  if (s.dip > 0) fl = (fl * (112 + ((noise(t * 37, 3000) * 64) >> 8) + (s.dip > 70 ? (s.dip - 70) * 4 : 0))) >> 8;
+  fl += s.flare * 4;
+  const tx = ((s.x >> 8) + (noise(t * 19, 1800) - 128) * 2) >> 4, ty = ((s.y >> 8) + (noise(t * 17, 5200) - 128) * 2) >> 4; // LEDs Q4
   for (let i = 0; i < 1300; i++) {
-    E1[i] = (s.near[i] * fl) >> 8;
-    E2[i] = (s.slope[i] * fl) >> 8;
+    E1[i] = (s.near[i] * fl) >> 12;
+    E2[i] = (s.slope[i] * fl) >> 12;
   }
   // which of the eight sets of legs each beast shows, and how dark every mix of them is
   const every = Math.max(s.k1, s.flare >> 1, 0), ghost = 24 + ((every * 76) >> 8);
