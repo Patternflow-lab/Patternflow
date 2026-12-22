@@ -11,10 +11,15 @@
 // @matrix 64x128
 // @knobs Body=-1..1, Cast=1..6, Daring=-1..1, Wake=-1..1
 //
-// Knob 1: Body. x
-// Knob 2: Cast. x
-// Knob 3: Daring. x
-// Knob 4: Wake. x
+// Knob 1: Body. How much of a person there is. Turned down, the lamps drift off the joints until there are only
+//         lights going about; in the middle an arm or a leg shows while it moves; turned up, the whole body is lit and
+//         stays lit when it stops.
+// Knob 2: Cast. How many dance, one to six: one alone over a wet floor, a pair sole to sole, and then more of them,
+//         mirrored, on the floor, the ceiling and the walls.
+// Knob 3: Daring. What they dance: slow stances and swaying at one end, walks, kicks and star jumps in the middle, and
+//         splits, headspins and cartwheels at the other.
+// Knob 4: Wake. How much of the dance stays in the air: nothing, then the lines the lamps drew, then whole arms and legs
+//         printed one beside the next, the way a strobe catches them.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
@@ -468,8 +473,10 @@ function place(s, fresh) {
       if (e) {
         const tx = (2 << 6) + ((((m * 49471 + s.seed) & 65535) * 60) >> 10), ty = (4 << 6) + ((((m * 37345 + s.seed * 3) & 65535) * 120) >> 10);
         const rest = (d.S * REST[j]) >> 8;
-        x += ((tx - d.X - rest * d.hx + ((sn(s.t * 3 + m * 77) * far) >> 14)) * e) >> 8;
-        y += ((ty - d.Y - rest * d.hy + ((sn(s.t * 2 + m * 131) * far) >> 14)) * e) >> 8;
+        // on a bow, half of them one way round and half the other
+        const u = tx - d.X - rest * d.hx, w = ty - d.Y - rest * d.hy, bow = (sn(far * 2) * (m & 1 ? 110 : -110)) >> 14;
+        x += ((u + ((sn(s.t * 3 + m * 77) * far) >> 14)) * e - w * bow) >> 8;
+        y += ((w + ((sn(s.t * 2 + m * 131) * far) >> 14)) * e + u * bow) >> 8;
       }
       if (fresh) {
         d.off[j * 2] = d.at[j * 2] - x;
@@ -483,7 +490,7 @@ function place(s, fresh) {
       d.go[j] += (run - d.go[j]) >> (run > d.go[j] ? 2 : 4);
       const u = d.pen[j * 2], w = d.pen[j * 2 + 1];
       if (Math.max(iabs(x - u), iabs(y - w)) >= 48) {
-        along(s, u, w, x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], MUCH[KIND[j]]);
+        along(s, u, w, x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], (MUCH[KIND[j]] * (512 - s.loose)) >> 9);
         d.pen[j * 2] = x;
         d.pen[j * 2 + 1] = y;
       }

@@ -10,7 +10,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. x
+// Cost. Everything is integer. setup() takes 76 KB in one piece from the heap: the frame, what the lamps have left in
+// the air, and every pose written out with its mirror. PFMem takes PSRAM first. A wake is drawn once, as the lamp goes
+// by, and each LED of it fades by its own age when the frame is put together, so a long wake costs what a short one
+// does. A limb is one pass over the LEDs near it. setFrame() has put every LED out, so the dark ones are left alone.
+// No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -520,8 +524,10 @@ static void place(bool fresh) {
       if (e) {
         const int32_t tx = (2 << 6) + ((((m * 49471 + seed) & 65535) * 60) >> 10), ty = (4 << 6) + ((((m * 37345 + seed * 3) & 65535) * 120) >> 10);
         const int32_t rest = (d.S * REST[j]) >> 8;
-        x += ((tx - d.X - rest * d.hx + ((sn(tt * 3 + m * 77) * far) >> 14)) * e) >> 8;
-        y += ((ty - d.Y - rest * d.hy + ((sn(tt * 2 + m * 131) * far) >> 14)) * e) >> 8;
+        // on a bow, half of them one way round and half the other
+        const int32_t u = tx - d.X - rest * d.hx, w = ty - d.Y - rest * d.hy, bow = (sn(far * 2) * (m & 1 ? 110 : -110)) >> 14;
+        x += ((u + ((sn(tt * 3 + m * 77) * far) >> 14)) * e - w * bow) >> 8;
+        y += ((w + ((sn(tt * 2 + m * 131) * far) >> 14)) * e + u * bow) >> 8;
       }
       int32_t &ox = d.off[j * 2], &oy = d.off[j * 2 + 1], &px = d.at[j * 2], &py = d.at[j * 2 + 1];
       if (fresh) {
@@ -536,7 +542,7 @@ static void place(bool fresh) {
       d.go[j] += (run - d.go[j]) >> (run > d.go[j] ? 2 : 4);
       int32_t &u = d.pen[j * 2], &w = d.pen[j * 2 + 1];
       if (imax(iabs(x - u), iabs(y - w)) >= 48) {
-        along(u, w, x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], MUCH[KIND[j]]);
+        along(u, w, x, y, thin, d.c * 7 + KIND[j], d.c * 7 + KIND[j], (MUCH[KIND[j]] * (512 - loose)) >> 9);
         u = x;
         w = y;
       }
