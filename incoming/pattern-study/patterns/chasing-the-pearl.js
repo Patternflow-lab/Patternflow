@@ -44,7 +44,7 @@ for (let a = 0; a < 1024; a++) {
 
 // by how many dance: half a body's width, LEDs Q6, and its length in steps
 const WD = [608, 500, 410, 346, 294];
-const LN = [440, 330, 262, 222, 190];
+const LN = [440, 350, 296, 250, 214];
 
 // the cloth: main, trim, fin and ruffle, each in shade, in plain light and in full light
 const NC = 7;
@@ -134,6 +134,7 @@ const newDragon = () => ({
   on: 0, out: 0, n: 0, acc: 0, sp: 0, x: 0, y: 0, a: 0, k: 0,
   P: new Int32Array(32), pn: 0, pi: 0, pl: 0, // the figure being danced: turn a step, steps
   w: 0, len: 0, lv: 0, life: 0, gone: 0, ov: 0, z: 0,
+  gx: 32, gy: 64, // where it is bound
 });
 const newState = () => ({
   init: 0, t: 0, acc: 0, rs: 1, nd: 3, k1: 0, k2: 512, k3: 0, k4: 15,
@@ -195,8 +196,9 @@ function figure(s, d) {
   return n;
 }
 
-// tries a dozen figures from where the pearl is and keeps the one that stays on the square and goes
-// where the least body lies; a dragon that is leaving takes the quickest way out
+// tries sixteen figures from where the pearl is and keeps the one that stays on the square, goes where
+// the least body lies and ends nearest the emptiest quarter; a dragon that is leaving takes the
+// quickest way out
 function plan(s, d) {
   const G = s.G, Q = s.Q;
   G.fill(0);
@@ -208,8 +210,24 @@ function plan(s, d) {
       if (x >= 0 && x < 8 && y >= 0 && y < 16) G[y * 8 + x]++;
     }
   }
+  // the emptiest place, two blocks in from the edges and well away from where the others are bound
+  let gx = 0, gy = 0, ge = 1000000;
+  for (let y = 1; y < 14; y++)
+    for (let x = 1; x < 6; x++) {
+      let g = rnd(s, 4);
+      for (let i = -1; i < 3; i++) for (let j = -1; j < 3; j++) g += G[(y + i) * 8 + x + j] * 4;
+      for (let j = 0; j < ND; j++) {
+        const e = s.D[j], q = iabs(e.gx - x * 8 - 8) + iabs(e.gy - y * 8 - 8);
+        if (e !== d && e.on && q < 72) g += 72 - q;
+      }
+      if (g < ge) {
+        ge = g;
+        gx = x * 8 + 8;
+        gy = y * 8 + 8;
+      }
+    }
   let best = -1000000000, bn = 0;
-  for (let c = 0; c < 12; c++) {
+  for (let c = 0; c < 16; c++) {
     let n;
     if (d.out) {
       const r = (d.w >> 6) + 4 + rnd(s, 12), k = tdiv(KQ, r);
@@ -243,6 +261,7 @@ function plan(s, d) {
       const ex = x + ((SIN[((a >> 6) + 256) & 1023] * 5120) >> 14), ey = y + ((SIN[a >> 6] * 5120) >> 14);
       if (ex < 0 || ex > W * 256) v -= 220;
       if (ey < 0 || ey > H * 256) v -= 220;
+      v -= (iabs((x >> 8) - gx) + iabs((y >> 8) - gy)) * 5;
     }
     if (v > best) {
       best = v;
@@ -253,6 +272,8 @@ function plan(s, d) {
   d.pn = bn;
   d.pi = 0;
   d.pl = d.P[1];
+  d.gx = gx;
+  d.gy = gy;
 }
 
 // whether a body lies within reach of a place, LEDs Q6; the dragon's own last steps do not count
@@ -367,8 +388,13 @@ function tick(s) {
     if (d.len !== LN[c]) d.len += d.len < LN[c] ? 1 : -1;
     if (d.life > 0) d.life--;
     if (!d.out && (d.life === 0 || j >= s.nd)) {
-      d.out = 1;
-      d.pi = d.pn;
+      // one at a time: while another is on its way in or out the dance goes on
+      let busy = 0;
+      if (j < s.nd) for (let i = 0; i < ND; i++) if (i !== j && s.D[i].on && (s.D[i].out || s.D[i].n < s.D[i].len)) busy = 1;
+      if (!busy) {
+        d.out = 1;
+        d.pi = d.pn;
+      }
     }
     d.acc += (j >= s.nd ? 300 : d.sp) + ((SIN[(s.t * 3 + j * 300) & 1023] * 40) >> 14);
     while (d.acc >= 256) {
@@ -405,7 +431,7 @@ export function update(dt, input, params) {
   if (!s.init) {
     s.rs = rnd32() >>> 0;
     square(s);
-    for (let i = 0; i < 900; i++) tick(s); // the dance is fifteen seconds in when the panel opens
+    for (let i = 0; i < 1080; i++) tick(s); // the dance is eighteen seconds in when the panel opens
     s.init = 1;
   }
   let us = Math.floor(dt * 1000000 + 0.5);
