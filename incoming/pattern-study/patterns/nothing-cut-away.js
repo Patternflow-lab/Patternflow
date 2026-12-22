@@ -63,13 +63,18 @@ const PAPER = [
 ];
 const HUES = PAPER.length * 256;
 const PAST = 256; // papers remembered, two that stood together after two
+// Two papers mixed go grey in the shade. This takes the grey out and leaves the colour as bright.
+function rich(c) {
+  const r = c >> 16, g = (c >> 8) & 255, b = c & 255, m = Math.max(r, g, b), d = (Math.min(r, g, b) * 180) >> 8, q = Math.max(m - d, 1);
+  return (tdiv((r - d) * m, q) << 16) | (tdiv((g - d) * m, q) << 8) | tdiv((b - d) * m, q);
+}
 function paper(u, v, deep, to) {
   const a = PAPER[u >> 8], b = PAPER[((u >> 8) + 1) % PAPER.length], c = PAPER[v >> 8], d = PAPER[((v >> 8) + 1) % PAPER.length];
   for (let i = 0; i < 6; i++) to[i] = i & 1 ? mix(c[i], d[i], v & 255) : mix(a[i], b[i], u & 255);
   to[0] = mix(to[0], to[1], (deep * 210) >> 8);
   to[1] = mix(to[1], to[3], (deep * 150) >> 8);
-  to[2] = mix(to[2], to[3], (deep * 160) >> 8);
-  to[3] = mix(to[3], to[4], (deep * 130) >> 8);
+  to[2] = rich(mix(to[2], to[3], (deep * 160) >> 8));
+  to[3] = rich(mix(to[3], to[4], (deep * 130) >> 8));
 }
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -353,7 +358,7 @@ function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
   const cw = sq(al), cf = sq(be), dw = sq(FLAT - al), df = sq(FLAT - be), f = clip(sq(al + be) >> 6, 0, 256);
   const iw = tdiv(1 << 22, Math.max(cw, 1)), jf = tdiv(1 << 22, Math.max(cf, 1)); // units to a LED, Q8
   const Z = -((((A * dw) >> 6) * tan) >> 12), top = y0 >> 8, cut = (q.cut * 224) >> 8;
-  const flat = mix(P[0], P[1], 120), dusk = mix(P[2], P[3], 128), low = (((day * (256 - day)) >> 6) * f) >> 8;
+  const flat = mix(P[0], P[1], 120), dusk = mix(P[2], P[3], 64), low = (((day * (256 - day)) >> 6) * f) >> 8;
   // by night a face keeps the colour it has in the shade, darker
   const tone = (c, d, k) => mix(dim(mix(dusk, d, f), k), c, day);
   // the higher the sun the brighter the treads, the lower the brighter the risers
@@ -362,7 +367,7 @@ function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
   const WL = tone(dim(mix(flat, P[1], f), lo), P[3], 145), WS = tone(mix(flat, P[3], f), P[3], 145 - ((55 * f) >> 8));
   const rim = (90 * day * f) >> 16;
   // the paper it was, which the knife has not come down to yet
-  const Q = q.was, old = q.m === CUT ? mix(dim(mix(Q[2], Q[3], 128), 145), mix(Q[0], Q[1], 120), day) : 0;
+  const Q = q.was, old = q.m === CUT ? mix(dim(mix(Q[2], Q[3], 64), 145), mix(Q[0], Q[1], 120), day) : 0;
   for (let c = 0; c < W; c++) {
     const o = c * NC, n = q.n[c];
     let pa = A, qa = 0;

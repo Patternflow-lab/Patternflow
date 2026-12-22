@@ -118,13 +118,19 @@ static int32_t rnd(int32_t m) {
   return (int32_t)(rs >> 16) % m;
 }
 static int32_t knob256(float v, int32_t lo, int32_t hi) { return clip(PFMath::ifloor(v * 256.0f), lo, hi); }
+// Two papers mixed go grey in the shade. This takes the grey out and leaves the colour as bright.
+static uint32_t rich(uint32_t c) {
+  const int32_t r = (int32_t)(c >> 16), g = (int32_t)((c >> 8) & 255u), b = (int32_t)(c & 255u);
+  const int32_t m = imax(imax(r, g), b), d = (imin(imin(r, g), b) * 180) >> 8, q = imax(m - d, 1);
+  return ((uint32_t)((r - d) * m / q) << 16) | ((uint32_t)((g - d) * m / q) << 8) | (uint32_t)((b - d) * m / q);
+}
 static void paper(int32_t u, int32_t v, uint32_t deep, uint32_t* to) {
   const uint32_t *a = PAPER[u >> 8], *b = PAPER[((u >> 8) + 1) % NP], *c = PAPER[v >> 8], *d = PAPER[((v >> 8) + 1) % NP];
   for (int32_t i = 0; i < 6; i++) to[i] = i & 1 ? mix(c[i], d[i], (uint32_t)(v & 255)) : mix(a[i], b[i], (uint32_t)(u & 255));
   to[0] = mix(to[0], to[1], (deep * 210) >> 8);
   to[1] = mix(to[1], to[3], (deep * 150) >> 8);
-  to[2] = mix(to[2], to[3], (deep * 160) >> 8);
-  to[3] = mix(to[3], to[4], (deep * 130) >> 8);
+  to[2] = rich(mix(to[2], to[3], (deep * 160) >> 8));
+  to[3] = rich(mix(to[3], to[4], (deep * 130) >> 8));
 }
 static inline int32_t ring(int32_t i) { return (i + NS) % NS; }
 
@@ -495,7 +501,7 @@ static void storey(Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t sun, i
   const int32_t Z = -((((A * dw) >> 6) * tan) >> 12), cut = ((q.cut * 224) >> 8) + (y0 >> 8);
   const bool half = q.cut < 300, dyed = q.m == CUT;
   const uint32_t uf = (uint32_t)f, ud = (uint32_t)day;
-  const uint32_t flat = mix(P[0], P[1], 120), dusk = mix(P[2], P[3], 128), low = ((((ud * (256u - ud)) >> 6) * uf) >> 8);
+  const uint32_t flat = mix(P[0], P[1], 120), dusk = mix(P[2], P[3], 64), low = ((((ud * (256u - ud)) >> 6) * uf) >> 8);
   // the higher the sun the brighter the treads, the lower the brighter the risers
   const uint32_t hi = (uint32_t)(256 - ((clip(44 - ((up * 60) >> 7), 0, 60) * f) >> 8)), lo = (uint32_t)(256 - ((clip((up >> 1) - 44, 0, 60) * f) >> 8));
   const uint32_t FL = tone(dim(mix(mix(flat, P[0], uf), P[1], (low * 150) >> 8), hi), dusk, P[2], 145, uf, ud);
@@ -504,7 +510,7 @@ static void storey(Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t sun, i
   const uint32_t WS = tone(mix(flat, P[3], uf), dusk, P[3], 145 - ((55 * f) >> 8), uf, ud);
   const uint32_t rim = (uint32_t)((90 * day * f) >> 16);
   // the paper it was, which the knife has not come down to yet
-  const uint32_t old = mix(dim(mix(q.was[2], q.was[3], 128), 145), mix(q.was[0], q.was[1], 120), ud);
+  const uint32_t old = mix(dim(mix(q.was[2], q.was[3], 64), 145), mix(q.was[0], q.was[1], 120), ud);
   reach(q);
   if (q.stale) look(q);
   // What comes out of a slit k columns away, where the paper there stands d farther out: dark by day, lamplight by
