@@ -37,7 +37,6 @@ constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t Q = 4096;      // the balls are in 4096ths of a LED, the stairs in 256ths
 constexpr int32_t NB = 60;       // most balls
-constexpr int32_t NR = 96;       // most lights running along the treads at once
 static const int32_t PER[5] = {11776, 7936, 5376, 3840, 2816};  // from one step to the next on the panel
 static const uint8_t MANY[5] = {10, 10, 11, 15, 20};             // balls to a panel's width of stairs
 constexpr int32_t ST = 9520, CT = 13335;                        // the eye looks down 35 degrees
@@ -52,10 +51,6 @@ float bounceK = 0.0f, flightK = 2.0f, steepK = 0.0f, slantK = 0.06f;  // where t
 struct Ball {
   int32_t n, f, h, w, r, rs, u, vw, dv, vs, es, c, a, ax, sq, k, big;
 };
-struct Run {
-  int32_t n, w, d, a;
-  uint32_t c;
-};
 struct Seen {
   int32_t x, y, z, i;
 };
@@ -68,11 +63,10 @@ static int16_t SINE[1024];
 static int16_t OUT[257];  // how far a ball comes out at each square of the way from its middle to its edge
 static int32_t X0[W];
 static Ball B[NB];
-static Run R[NR];
 static Seen O[NB];
 static int16_t hot[32];
 static uint32_t rs = 1, t = 0;
-static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, have = 0, slot = 0;
+static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, have = 0;
 static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, su = 4096, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = 0;
 static uint8_t deck[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 static int32_t card = 0, way = 0, lost = 0;
@@ -233,9 +227,9 @@ static void ball(Ball& b, int32_t at, bool giant) {
 // Light is kept in cells of a 21st of a step, so it stays where it is on the stone when the stairs change size. This
 // is where along a tread something is, in 256ths of a cell.
 static inline int32_t cells(int32_t w) { return ((w >> 4) * su) >> 12; }
-// Light laid on a tread, about w and r cells either way of it. A pool takes the place of what was there and a light
-// running along the tread only adds what is missing, so the colours stay clean.
-static void lay(int32_t n, int32_t w, int32_t r, uint32_t c, int32_t a, bool pool) {
+// Light laid on a tread, about w and r cells either way of it. It takes the place of what was there, so the colours stay
+// clean.
+static void lay(int32_t n, int32_t w, int32_t r, uint32_t c, int32_t a) {
   const int32_t k = n - n0;
   if (k < -reach - 1 || k > reach + 1) return;
   int16_t* row = L + (n & 31) * 768;
@@ -243,9 +237,9 @@ static void lay(int32_t n, int32_t w, int32_t r, uint32_t c, int32_t a, bool poo
   const int32_t V[3] = {((int32_t)(c >> 16) * a) >> 4, ((int32_t)((c >> 8) & 255u) * a) >> 4, ((int32_t)(c & 255u) * a) >> 4};
   hot[n & 31] = 140;
   for (int32_t d = -r + 1; d < r; d++) {
-    const int32_t p = ((rr - d * d) * inv) >> 8, q = pool ? imin((p * p) >> 7, 256) : imin(p + p, 256);
+    const int32_t p = ((rr - d * d) * inv) >> 8, q = imin((p * p) >> 7, 256);
     int16_t* l = row + ((i + d) & 255) * 3;
-    for (int32_t j = 0; j < 3; j++) l[j] = (int16_t)(pool ? l[j] + (((V[j] - l[j]) * q) >> 8) : imax(l[j], (V[j] * q) >> 8));
+    for (int32_t j = 0; j < 3; j++) l[j] = (int16_t)(l[j] + (((V[j] - l[j]) * q) >> 8));
   }
 }
 
@@ -279,13 +273,6 @@ static void tick() {
     if (!hot[i]) continue;
     hot[i]--;
     for (int16_t *l = L + i * 768, *e = l + 768; l < e; l++) *l = (int16_t)imax(*l - (*l >> 7) - 44, 0);
-  }
-  for (int32_t i = 0; i < NR; i++) {
-    Run& q = R[i];
-    if (!q.a) continue;
-    q.w += q.d * 325;
-    lay(q.n, q.w, 4, q.c, q.a, false);
-    q.a = imax(q.a - 2, 0);
   }
   if (--next <= 0) {
     next = 1300 + rnd(1100);
@@ -328,17 +315,7 @@ static void tick() {
       const int32_t a = clip((hit * 256 / sc) >> 4, 60, 420);
       b.sq = clip(a >> 1, 20, 130);
       const int32_t at = cells(b.w);
-      lay(b.n, at, clip((cells(b.r * 16) * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
-      if (hit > g * 14)
-        for (int32_t d = -1; d <= 1; d += 2) {
-          Run& q = R[slot];
-          slot = slot + 1 < NR ? slot + 1 : 0;
-          q.n = b.n;
-          q.w = at;
-          q.d = d;
-          q.a = a >> 2;
-          q.c = LAMPS[b.c];
-        }
+      lay(b.n, at, clip((cells(b.r * 16) * 5) >> 9, 4, 40), LAMPS[b.c], a);
       b.vw = clip(b.vw + (rnd(256) - 128), -400, 400);
       if (b.big)
         for (int32_t j = 0; j < have; j++) {

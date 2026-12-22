@@ -24,7 +24,6 @@ const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const Q = 4096; // the balls are in 4096ths of a LED, the stairs in 256ths
 const NB = 60; // most balls
-const NR = 96; // most lights running along the treads at once
 const PER = [11776, 7936, 5376, 3840, 2816]; // from one step to the next on the panel
 const MANY = [10, 10, 11, 15, 20]; // balls to a panel's width of stairs
 const ST = 9520, CT = 13335; // the eye looks down 35 degrees
@@ -58,7 +57,7 @@ function newState() {
     rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, n0: 0, cam: 0, P: 0, big: 0, next: 0,
     D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, su: 4096, reach: 1, aside: 0, many: 0, gap: 1, wait: 0, gold: 0, oP: 1, gk: 0,
     b: [], L: new Int32Array(32 * 256 * 3), hot: new Int32Array(32),
-    run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0, deck: [0, 1, 2, 3, 4, 5, 6, 7], card: 0, way: 0, lost: 0,
+    deck: [0, 1, 2, 3, 4, 5, 6, 7], card: 0, way: 0, lost: 0,
     buf: new Uint32Array(N), S: new Uint32Array(5 * 256),
   };
 }
@@ -168,24 +167,18 @@ function ball(s, at, big) {
 // Light is kept in cells of a 21st of a step, so it stays where it is on the stone when the stairs change size. This
 // is where along a tread something is, in 256ths of a cell.
 const cells = (s, w) => ((w >> 4) * s.su) >> 12;
-// Light laid on a tread, about w and r cells either way of it. A pool takes the place of what was there and a light
-// running along the tread only adds what is missing, so the colours stay clean.
-function lay(s, n, w, r, c, a, pool) {
+// Light laid on a tread, about w and r cells either way of it. It takes the place of what was there, so the colours stay
+// clean.
+function lay(s, n, w, r, c, a) {
   const k = n - s.n0;
   if (k < -s.reach - 1 || k > s.reach + 1) return;
   const at = (n & 31) * 768, i = w >> 8, L = s.L, R = ((c >> 16) * a) >> 4, G = (((c >> 8) & 255) * a) >> 4, B = ((c & 255) * a) >> 4, rr = r * r, inv = tdiv(65536, rr);
   s.hot[n & 31] = 140;
   for (let d = -r + 1; d < r; d++) {
-    const p = ((rr - d * d) * inv) >> 8, g = pool ? Math.min((p * p) >> 7, 256) : Math.min(p + p, 256), j = at + ((i + d) & 255) * 3;
-    if (pool) {
-      L[j] += ((R - L[j]) * g) >> 8;
-      L[j + 1] += ((G - L[j + 1]) * g) >> 8;
-      L[j + 2] += ((B - L[j + 2]) * g) >> 8;
-    } else {
-      L[j] = Math.max(L[j], (R * g) >> 8);
-      L[j + 1] = Math.max(L[j + 1], (G * g) >> 8);
-      L[j + 2] = Math.max(L[j + 2], (B * g) >> 8);
-    }
+    const p = ((rr - d * d) * inv) >> 8, g = Math.min((p * p) >> 7, 256), j = at + ((i + d) & 255) * 3;
+    L[j] += ((R - L[j]) * g) >> 8;
+    L[j + 1] += ((G - L[j + 1]) * g) >> 8;
+    L[j + 2] += ((B - L[j + 2]) * g) >> 8;
   }
 }
 
@@ -214,13 +207,6 @@ function tick(s) {
       const v = s.L[j];
       if (v) s.L[j] = Math.max(v - (v >> 7) - 44, 0);
     }
-  }
-  for (const q of s.run) {
-    if (!q.a) continue;
-    q.w += q.d * 325;
-    lay(s, q.n, q.w, 4, q.c, q.a, false);
-    q.a -= 2;
-    if (q.a < 0) q.a = 0;
   }
   if (--s.next <= 0) {
     s.next = 1300 + rnd(s, 1100);
@@ -261,17 +247,7 @@ function tick(s) {
       const a = clip(tdiv(hit * 256, s.sc) >> 4, 60, 420);
       b.sq = clip(a >> 1, 20, 130);
       const at = cells(s, b.w);
-      lay(s, b.n, at, clip((cells(s, b.r * 16) * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
-      if (hit > s.g * 14)
-        for (let d = -1; d <= 1; d += 2) {
-          const q = s.run[s.slot];
-          s.slot = s.slot + 1 < NR ? s.slot + 1 : 0;
-          q.n = b.n;
-          q.w = at;
-          q.d = d;
-          q.a = a >> 2;
-          q.c = LAMPS[b.c];
-        }
+      lay(s, b.n, at, clip((cells(s, b.r * 16) * 5) >> 9, 4, 40), LAMPS[b.c], a);
       b.vw = clip(b.vw + (rnd(s, 256) - 128), -400, 400);
       if (b.big)
         for (const o of s.b) if (o !== b && iabs(o.n - b.n) < 3 && o.u <= 0 && o.h < o.r * 16 + 8 * Q) o.u = (3000 * s.sc) >> 8;
