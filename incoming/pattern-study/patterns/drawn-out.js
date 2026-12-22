@@ -215,13 +215,13 @@ function pull(s, j) {
   s.age[j]++;
   for (let i = 0; i < n; i++) { OX[i] = X[o + i]; OY[i] = Y[o + i]; }
   // the pull draws every bend in, the bends nearest the hand hardest, and the string slides up its own groove
-  const ten = 4 + (((s.k3 + 256) * 110) >> 9), f = tdiv(v * 256, D);
+  const ten = 4 + (((s.k3 + 256) * 110) >> 9), f = tdiv(v * 256, D), rub = 256 - ((s.k3 * 216) >> 8);
   for (let it = 0; it < 2; it++) {
     let turn = 0, px = X[o], py = Y[o];
     for (let i = 1; i < n - 1; i++) {
       const qx = X[o + i], qy = Y[o + i], ax = qx - px, ay = qy - py, bx = X[o + i + 1] - qx, by = Y[o + i + 1] - qy;
       turn += ((iabs(ax * by - ay * bx) >> 10) * 41) >> 10;
-      const k = (ten * CAP[Math.min(511, turn >> 4)]) >> 8;
+      const k = (ten * CAP[Math.min(511, (turn * rub) >> 12)]) >> 8;
       X[o + i] = qx + ((k * (bx - ax) + 128) >> 8); Y[o + i] = qy + ((k * (by - ay) + 128) >> 8);
       px = qx; py = qy;
     }
