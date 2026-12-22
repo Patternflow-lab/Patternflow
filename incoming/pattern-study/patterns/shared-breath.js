@@ -484,7 +484,7 @@ export function draw(display, params) {
   // the wall's colour, turning from one to the next
   const wt = (s.t >> 2) & 1023, wi = (s.t >> 12) % WALL.length;
   const w0 = WALL[wi], w1 = WALL[(wi + 1) % WALL.length], wf = clip(wt - 700, 0, 324);
-  const wk = 290 - ((back * 252) >> 8);
+  const wk = 236 - ((back * 200) >> 8);
   const wc = [0, 1, 2].map((c) => ((w0[c] + tdiv((w1[c] - w0[c]) * wf, 324)) * wk) >> 8);
   for (let j = 0; j < n; j++) {
     const b = B[j];
