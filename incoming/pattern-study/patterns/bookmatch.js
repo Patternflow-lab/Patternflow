@@ -262,7 +262,11 @@ const GX = new Int32Array(W), GY = new Int32Array(H), LX = new Int32Array(W);
 const bell = (d) => tdiv(256 * 900, 900 + d * d); // light round a lamp
 // how far leaf j has turned over the seam in a book n waits from the first: 0 to 32768, half a turn
 const angle = (s, j, n, lagp) => EASE[clip(s.ph[j & 7] - n * lagp, 0, 65536) >> 8] * 128;
-const lit = (c, l) => (Math.min(((c >> 16) * l) >> 8, 255) << 16) | (Math.min((((c >> 8) & 255) * l) >> 8, 255) << 8) | Math.min(((c & 255) * l) >> 8, 255);
+// a colour with l 256ths of the light on it, red and blue in one multiplication and each stopped at 255
+function lit(c, l) {
+  const k = Math.min(l, 511) >> 1, a = (Math.imul(c & 0xff00ff, k) >>> 7) & 0x1ff01ff, o = a & 0x1000100;
+  return ((a | (o - (o >> 8))) & 0xff00ff) | (Math.min((((c >> 8) & 255) * k) >> 7, 255) << 8);
+}
 const glass = (x, y) => 180 + ((GX[x] * GY[y] * 150) >> 16);
 export function draw(display, params) {
   const s = params.st, buf = params.buf || (params.buf = new Uint32Array(N));
@@ -342,11 +346,11 @@ function page(buf, px, side, a, xs, y0, w, h) {
     for (let y = 0; y < H; y++) {
       const v = 16384 + (((y * 256 + 128 - 16384) * k) >> 12) - y0 * 256 - 128;
       if (v < -128 || v >= h * 256 - 128) continue;
-      const vv = clip(v, 0, (h - 1) * 256 - 1), r = vv >> 8, g = vv & 255, p = (y0 + r) * W;
+      const p = (y0 + ((v + 128) >> 8)) * W;
       let col = buf[y * W + x];
       if (u >= 0) {
         const gl = clip(90 - (iabs(a - 7000 - (u >> 1) - ((v * 18) >> 8) - (side ? 15000 : 0)) >> 4), 0, 90);
-        col = lit(mix(mix(px[p + xa], px[p + xb], f), mix(px[p + W + xa], px[p + W + xb], f), g), (glass(x, y) * (dim + gl * 2)) >> 8);
+        col = lit(mix(px[p + xa], px[p + xb], f), (glass(x, y) * (dim + gl * 2)) >> 8);
       }
       if (over) col = mix(col, lit(mix(px[p + xe], 0x80ffd8, 60), 330), over > 255 ? 256 : over);
       buf[y * W + x] = col;

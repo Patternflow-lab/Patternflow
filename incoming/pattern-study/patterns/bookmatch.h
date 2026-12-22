@@ -72,6 +72,7 @@ static uint32_t* LEAF;    // the leaf last sawn
 static int32_t* SUMS[2];  // the colours of a block added up from its start
 static int32_t have[2] = {-1, -1}, used = 0;
 static int16_t SINE[1024], EASE[257];  // EASE is smoothstep, 0 to 256
+static int8_t TOP[4][W];  // in each row of books, the last leaf drawn that hides a column, -1 if none does
 static int32_t ROWS[2][40], WISP[40], GX[W], GY[H], LX[W];
 static Face faces[FACES];
 static uint32_t rs = 1, t = 0;
@@ -90,9 +91,10 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
   const uint32_t z = 256u - k;
   return ((((a & 0xff00ffu) * z + (b & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((a & 0xff00u) * z + (b & 0xff00u) * k) >> 8) & 0xff00u);
 }
-static inline uint32_t lit(uint32_t c, uint32_t l) {
-  const uint32_t r = ((c >> 16) * l) >> 8, g = (((c >> 8) & 255u) * l) >> 8, b = ((c & 255u) * l) >> 8;
-  return ((r > 255u ? 255u : r) << 16) | ((g > 255u ? 255u : g) << 8) | (b > 255u ? 255u : b);
+// a colour with l 256ths of the light on it, red and blue in one multiplication and each stopped at 255
+static inline uint32_t lit(uint32_t c, int32_t l) {
+  const uint32_t k = (uint32_t)imin(l, 511) >> 1, a = (((c & 0xff00ffu) * k) >> 7) & 0x1ff01ffu, o = a & 0x1000100u, g = (((c >> 8) & 255u) * k) >> 7;
+  return ((a | (o - (o >> 8))) & 0xff00ffu) | (g > 255u ? 0xff00u : g << 8);
 }
 static int32_t rnd(int32_t m) {
   rs ^= rs << 13;
@@ -321,35 +323,47 @@ static int32_t seen(int32_t q, int32_t z) {
   const int32_t n = q * D, d = D * 256 - z;
   return n / d * 256 + n % d * 256 / d;
 }
-// One leaf on its way over the seam at column xs, turned by a (32768 is flat on the other side).
-static void page(const uint32_t* px, bool side, int32_t a, int32_t xs, int32_t y0, int32_t w, int32_t h) {
+// how far along a leaf turned by a (its cosine and sine c and si) from the seam A the eye meets it at column x,
+// 256ths of a LED, -1 where it does not
+static inline int32_t along(int32_t x, int32_t A, int32_t c, int32_t si, int32_t w) {
+  const int32_t q = x * 256 + 128 - 8192, den = (D * c + ((q * si) >> 8)) >> 6;
+  if (iabs(den) < 40) return -1;
+  const int32_t u = (q - A) * D * 256 / den;
+  return u < 0 || u >= w * 256 ? -1 : u;
+}
+// One leaf on its way over the seam at column xs, turned by a (32768 is flat on the other side). Its number in the
+// order they are drawn is nth: where a later one hides it, only what reaches past its own rows is drawn.
+static void page(const uint32_t* px, bool side, int32_t a, int32_t xs, int32_t y0, int32_t w, int32_t h, const int8_t* top, int32_t nth) {
   const int32_t c = cs(a), si = sn(a), A = (xs - 32) * 256, T = w > 16 ? 640 : 400;
   const int32_t dim = 130 + ((iabs(c) * 126) >> 14);
   // the sawn edge: from one face of the glass to the other at the free end
   const int32_t eq = A + ((w * c) >> 6), ez = (w * si) >> 6, tq = (T * si) >> 15, tz = (T * c) >> 15;
   const int32_t e0 = seen(eq - tq, ez + tz) + 8192, e1 = seen(eq + tq, ez - tz) + 8192, ea = imin(e0, e1), eb = imax(e0, e1);
+  // up in the air it looks larger and reaches away from the middle, so its first row is no higher than this
+  const int32_t first = imax(y0 < 64 ? y0 - (64 - y0) * w / (D - w) - 1 : y0, 0);
   for (int32_t x = 0; x < W; x++) {
     const int32_t X = x * 256, over = clip(imin(eb, X + 256) - imax(ea, X), 0, 256);  // how much of this LED the edge covers
-    const int32_t q = X + 128 - 8192, den = (D * c + ((q * si) >> 8)) >> 6;
-    int32_t u = iabs(den) < 40 ? -1 : (q - A) * D * 256 / den;  // how far along the leaf, 256ths of a LED
-    if (u >= w * 256) u = -1;
+    const int32_t u = along(x, A, c, si, w);
     if (u < 0 && !over) continue;
     const int32_t z = u < 0 ? ez : (u * si) >> 14, k = 4096 - z * 16 / D;
     const int32_t e = u < 0 ? (w - 1) * 256 - 1 : clip(u - 128, 0, (w - 1) * 256 - 1);
     const int32_t i = e >> 8, xa = side ? xs - 1 - i : xs + i, xe = side ? xs - w : xs + w - 1, by = side ? -1 : 1;
     const uint32_t f = (uint32_t)(e & 255);
-    const int32_t shine = a - 7000 - (u >> 1) - (side ? 15000 : 0), v1 = h * 256 - 128, r1 = (h - 1) * 256 - 1;
-    for (int32_t y = 0; y < H; y++) {
+    const int32_t shine = a - 7000 - (u >> 1) - (side ? 15000 : 0), v1 = h * 256 - 128, gx = GX[x] * 150;
+    for (int32_t y = first; y < H; y++) {
       const int32_t v = 16384 + (((y * 256 + 128 - 16384) * k) >> 12) - y0 * 256 - 128;
       if (v < -128) continue;
       if (v >= v1) break;
-      const int32_t vv = clip(v, 0, r1);
-      const uint32_t g = (uint32_t)(vv & 255), *p = px + (y0 + (vv >> 8)) * W;
+      if (y == y0 && top[x] > nth) {
+        y += h - 1;
+        continue;
+      }
+      const uint32_t* p = px + (y0 + ((v + 128) >> 8)) * W;
       uint32_t col = BUF[y * W + x];
       if (u >= 0) {
         const int32_t gl = imax(90 - (iabs(shine - ((v * 18) >> 8)) >> 4), 0);
         const uint32_t* s = p + xa;
-        col = lit(mix(mix(s[0], s[by], f), mix(s[W], s[W + by], f), g), (uint32_t)((glass(x, y) * (dim + gl * 2)) >> 8));
+        col = lit(mix(s[0], s[by], f), ((180 + ((gx * GY[y]) >> 16)) * (dim + gl * 2)) >> 8);
       }
       if (over) col = mix(col, lit(mix(p[xe], 0x80ffd8u, 60), 330), (uint32_t)over);
       BUF[y * W + x] = col;
@@ -375,8 +389,24 @@ void draw() {
         for (int32_t y = cy * h; y < cy * h + h; y++) memcpy(BUF + y * W + x0, o.px + y * W + x0, (size_t)n * 4);
     }
   }
-  // light through the glass that lies flat
+  // The last leaf drawn over each column, in each row of books. It hides all its own rows there, but in the outer
+  // rows of four, where it leans away from the middle.
+  memset(TOP, -1, sizeof TOP);
+  bool same = true;
+  for (int32_t j = rest; j < cur; j++) same = same && faces[(j + 1) % FACES].lay == faces[cur % FACES].lay;
   const int32_t tl = faces[cur % FACES].lay, nb = ACROSS[tl] >> 1, ny = DOWN[tl], w = W / nb / 2, h = H / ny;
+  for (int32_t b = 0; same && b < nb * ny; b++) {
+    const int32_t cx = b % nb, cy = b / nb, xs = (cx * 2 + 1) * w;
+    if (ny == 4 && (cy == 0 || cy == 3)) continue;
+    for (int32_t j = rest; j < cur; j++) {
+      const int32_t a = angle(j, cx + cy, lagp), c = cs(a), si = sn(a);
+      if (a <= 0 || a >= 32768) continue;
+      const int8_t nth = (int8_t)(a >= 16384 ? FACES + j - rest : cur - 1 - j);
+      for (int32_t x = xs - w; x < xs + w; x++)
+        if (nth > TOP[cy][x] && along(x, (xs - 32) * 256, c, si, w) >= 0) TOP[cy][x] = nth;
+    }
+  }
+  // light through the glass that lies flat
   for (int32_t b = 0; b < nb * ny; b++) {
     const int32_t cx = b % nb, cy = b / nb, xs = (cx * 2 + 1) * w;
     for (int32_t x = xs - w; x < xs + w; x++) LX[x] = 256;
@@ -398,7 +428,8 @@ void draw() {
       }
     for (int32_t y = cy * h; y < cy * h + h; y++) {
       uint32_t* p = BUF + y * W;
-      for (int32_t x = xs - w; x < xs + w; x++) p[x] = lit(p[x], (uint32_t)((glass(x, y) * LX[x]) >> 8));
+      for (int32_t x = xs - w; x < xs + w; x++)
+        if (TOP[cy][x] < 0) p[x] = lit(p[x], (glass(x, y) * LX[x]) >> 8);
     }
   }
   // leaves in the air: on the right the last lifted lies lowest, on the left the first
@@ -410,7 +441,7 @@ void draw() {
       for (int32_t b = 0; b < mb * my; b++) {
         const int32_t cx = b % mb, cy = b / mb, a = angle(j, cx + cy, lagp);
         if (a <= 0 || a >= 32768 || (a >= 16384) != (side == 1)) continue;
-        page(side ? o.px : faces[j % FACES].px, side == 1, a, (cx * 2 + 1) * pw, cy * pn, pw, pn);
+        page(side ? o.px : faces[j % FACES].px, side == 1, a, (cx * 2 + 1) * pw, cy * pn, pw, pn, TOP[cy], side ? FACES + j - rest : cur - 1 - j);
       }
     }
   const uint32_t* p = BUF;
