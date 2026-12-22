@@ -26,7 +26,7 @@ const Q = 4096; // the balls are in 4096ths of a LED, the stairs in 256ths
 const NB = 60; // most balls
 const NR = 96; // most lights running along the treads at once
 const PER = [11776, 7936, 5376, 3840, 2816]; // from one step to the next on the panel
-const MANY = [7, 8, 11, 15, 20]; // balls to a panel's width of stairs
+const MANY = [10, 10, 11, 15, 20]; // balls to a panel's width of stairs
 const ST = 9520, CT = 13335; // the eye looks down 35 degrees
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -96,7 +96,7 @@ function shape(s) {
   s.g = (125 * s.sc) >> 8;
   // so much further on bigger stairs that a ball strides over as many of them
   s.vb = (((((1775 * s.sc) >> 8) * isqrt(s.sc * 256)) >> 8) * (256 + tdiv(D * 309, P))) >> 9;
-  s.um = isqrt(s.g * 32 * tdiv(P * 90, 21));
+  s.um = isqrt(s.g * 32 * Math.min(tdiv(P * 90, 21), 25600)); // no higher than most of the panel
   s.reach = tdiv(16384 + (s.m >> 1), P) + 1; // steps from the middle of the panel to its corner
   s.aside = tdiv(((D * sx) >> 14) * 2 * s.reach, 256); // how many LEDs a ball goes to the side while it is in view
   // ticks between one ball and the next, so that as many as there are go down evenly
@@ -315,6 +315,8 @@ export function update(dt, input, params) {
     s.P = PER[s.want];
     s.next = 700 + rnd(s, 700);
     s.cam = rnd(s, 256) << 8;
+    s.way = rnd(s, 65536);
+    s.gold = rnd(s, 65536);
     shape(s);
     for (let i = 0; i < 90; i++) tick(s);
     s.init = true;

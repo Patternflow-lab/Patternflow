@@ -39,7 +39,7 @@ constexpr int32_t Q = 4096;      // the balls are in 4096ths of a LED, the stair
 constexpr int32_t NB = 60;       // most balls
 constexpr int32_t NR = 96;       // most lights running along the treads at once
 static const int32_t PER[5] = {11776, 7936, 5376, 3840, 2816};  // from one step to the next on the panel
-static const uint8_t MANY[5] = {7, 8, 11, 15, 20};              // balls to a panel's width of stairs
+static const uint8_t MANY[5] = {10, 10, 11, 15, 20};             // balls to a panel's width of stairs
 constexpr int32_t ST = 9520, CT = 13335;                        // the eye looks down 35 degrees
 // treads and risers, one pair to a step, going slowly round as the stairs go down
 static const uint32_t TONES[8] = {0x3a2c9c, 0x2c3cae, 0x1c50a4, 0x2a44b4, 0x4630a4, 0x642a98, 0x7a2684, 0x582c9c};
@@ -154,7 +154,7 @@ static void shape() {
   g = (125 * sc) >> 8;
   // so much further on bigger stairs that a ball strides over as many of them
   vb = (((((1775 * sc) >> 8) * isqrt((uint32_t)(sc * 256))) >> 8) * (256 + D * 309 / P)) >> 9;
-  um = isqrt((uint32_t)(g * 32 * (P * 90 / 21)));
+  um = isqrt((uint32_t)(g * 32 * imin(P * 90 / 21, 25600)));  // no higher than most of the panel
   reach = (16384 + (m >> 1)) / P + 1;  // steps from the middle of the panel to its corner
   aside = ((D * sx) >> 14) * 2 * reach / 256;  // how many LEDs a ball goes to the side while it is in view
   // ticks between one ball and the next, so that as many as there are go down evenly
@@ -374,6 +374,8 @@ void update(float dt, const InputFrame& input) {
     P = PER[want];
     next = 700 + rnd(700);
     cam = rnd(256) << 8;
+    way = rnd(65536);
+    gold = rnd(65536);
     shape();
     for (int32_t i = 0; i < 90; i++) tick();
     init = true;
