@@ -34,7 +34,7 @@ const CUTS = [
   [0, 242, 857, 1637, 2423, 3115, 3648, 3982, 4096, 3982, 3648, 3115, 2423, 1637, 857, 242, 0],
   [0, 799, 1567, 2276, 2896, 3406, 3784, 4017, 4096, 4017, 3784, 3406, 2896, 2276, 1567, 799, 0],
   [0, 111, 357, 702, 1123, 1600, 2115, 2646, 3164, 3625, 3964, 4096, 3934, 3416, 2534, 1352, 0],
-  [0, 260, 633, 1700, 3117, 2300, 1348, 2100, 4096, 2100, 1348, 2300, 3117, 1700, 633, 260, 0],
+  [0, 800, 2000, 2800, 2600, 1200, 2700, 3800, 4096, 3800, 2700, 1200, 2600, 2800, 2000, 800, 0],
 ];
 // how the plates hang: across, down, rings in each
 const LAYS = [[1, 1, 8], [1, 2, 7], [1, 3, 6], [2, 2, 5], [2, 3, 5]];
@@ -89,7 +89,7 @@ function tick(s) {
     if (s.blow) {
       if (rnd(s, 100) < 30) s.dir = -s.dir;
       const full = 40000 + k4 * 570; // 16.7 million to the turn, a tick
-      s.want = s.dir * (tdiv(full, 100) * (70 + rnd(s, 60)));
+      s.want = s.dir * (tdiv(full, 100) * (50 + rnd(s, 100)));
       s.wait = 190 + rnd(s, 190);
     } else {
       s.want = 0;
@@ -239,7 +239,7 @@ export function draw(display, params) {
   const px = tdiv(a * 10, n * 10 + 5), py = tdiv(b * 10, n * 10 + 5);
   for (let p = 0; p < nx * ny; p++) {
     const cx = tdiv(W * 128 * (2 * (p % nx) + 1), nx), cy = tdiv(H * 128 * (2 * tdiv(p, nx) + 1), ny);
-    const run = ((s.t - 900) & 0xfffff) * (-30 + 11 * (p & 3)); // the colours come in along the rings, at a pace of its own on each plate
+    const run = ((s.t - 900) & 0xfffff) * (-29 - 12 * (p & 3)); // the colours come in along the rings, at a pace of its own on each plate
     for (let k = 0; k < n; k++) {
       const g = s.a[p * 8 + k];
       half(s, buf, k, SIN[(g >> 14) & 1023] < 0 ? 1 : -1, g, cx, cy, a - k * px, b - k * py, px, py, run);

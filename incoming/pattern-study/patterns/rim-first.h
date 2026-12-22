@@ -46,7 +46,7 @@ static const int16_t CUTS[5][M + 1] = {
     {0, 242, 857, 1637, 2423, 3115, 3648, 3982, 4096, 3982, 3648, 3115, 2423, 1637, 857, 242, 0},
     {0, 799, 1567, 2276, 2896, 3406, 3784, 4017, 4096, 4017, 3784, 3406, 2896, 2276, 1567, 799, 0},
     {0, 111, 357, 702, 1123, 1600, 2115, 2646, 3164, 3625, 3964, 4096, 3934, 3416, 2534, 1352, 0},
-    {0, 260, 633, 1700, 3117, 2300, 1348, 2100, 4096, 2100, 1348, 2300, 3117, 1700, 633, 260, 0},
+    {0, 800, 2000, 2800, 2600, 1200, 2700, 3800, 4096, 3800, 2700, 1200, 2600, 2800, 2000, 800, 0},
 };
 // how the plates hang: across, down, rings in each
 static const int8_t LAYS[5][3] = {{1, 1, 8}, {1, 2, 7}, {1, 3, 6}, {2, 2, 5}, {2, 3, 5}};
@@ -122,7 +122,7 @@ static void tick() {
     if (blow) {
       if (rnd(100) < 30) dir = -dir;
       const int32_t full = 40000 + k * 570;  // 16.7 million to the turn, a tick
-      want = dir * (full / 100 * (70 + rnd(60)));
+      want = dir * (full / 100 * (50 + rnd(100)));
       wait = 190 + rnd(190);
     } else {
       want = 0;
@@ -205,16 +205,16 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// One side of an outline a by b, turned (c, si): where it crosses each half row, into X, and cx where it doesn't. An
-// outline is taken twice in a row of LEDs, so what runs level is as smooth as what stands up.
-static void trace(int32_t* X, int32_t a, int32_t b, int32_t sd, int32_t c, int32_t si, int32_t cx, int32_t cy) {
-  int32_t x0 = 0, y0 = 0, r = 0;
+// One side of an outline a by b, turned (c, si): where it crosses each half row from r to end, into X, and cx where it
+// doesn't. An outline is taken twice in a row of LEDs, so what runs level is as smooth as what stands up.
+static void trace(int32_t* X, int32_t r, int32_t end, int32_t a, int32_t b, int32_t sd, int32_t c, int32_t si, int32_t cx, int32_t cy) {
+  int32_t x0 = 0, y0 = 0;
   for (int32_t j = 0; j <= M; j++) {
     const int32_t x = ((a * outline[j]) >> 12) * sd, y = (b * -SINE[(j * 32 + 256) & 1023]) >> 14;
     const int32_t m = EYE * 4096 / (EYE - ((x * si) >> 14));
     const int32_t x1 = cx + ((((x * c) >> 14) * m) >> 12), y1 = cy + ((y * m) >> 12);
     if (j && y1 > y0) {
-      const int32_t to = imin((y1 + 63) >> 7, HH);
+      const int32_t to = imin((y1 + 63) >> 7, end);
       if (r < to) {
         for (const int32_t from = (y0 + 63) >> 7; r < from; r++) X[r] = cx;
         const int32_t sl = (x1 - x0) * 256 / (y1 - y0);
@@ -224,27 +224,30 @@ static void trace(int32_t* X, int32_t a, int32_t b, int32_t sd, int32_t c, int32
     x0 = x1;
     y0 = y1;
   }
-  for (; r < HH; r++) X[r] = cx;
+  for (; r < end; r++) X[r] = cx;
 }
 static inline int32_t over(int32_t lo, int32_t hi, int32_t X) { return imax(imin(hi, X + 256) - imax(lo, X), 0); }
 // a row of a ring, from lo to hi in its upper half and from lp to hp in its lower. What lies past B is the thickness of
 // the plate, le bright
 static void fill(uint32_t* p, int32_t lo, int32_t hi, int32_t lp, int32_t hp, int32_t B, bool past, const uint32_t* row, int32_t l, int32_t le, int32_t xh, int32_t gl) {
-  const int32_t x1 = imin((imax(hi, hp) + 255) >> 8, W);
-  for (int32_t x = imax(imin(lo, lp) >> 8, 0), X = x * 256; x < x1; x++, X += 256) {
+  int32_t X = imax(imin(lo, lp), 0) & ~255;
+  const int32_t end = imin(imax(hi, hp), W * 256), way = past ? 256 : -256;
+  p += X >> 8;
+  for (int32_t t = past ? X + 256 - B : B - X; X < end; X += 256, t += way, p++) {
     const int32_t cov = (over(lo, hi, X) + over(lp, hp, X)) >> 1;
     const int32_t a = imin(l + ((GLINT[iabs(X + 128 - xh) >> 6] * gl) >> 8), LIGHTS - 1);
-    p[x] = mix(p[x], row[a + (((le - a) * clip(past ? X + 256 - B : B - X, 0, 256)) >> 8)], (uint32_t)cov);
+    *p = mix(*p, row[a + (((le - a) * clip(t, 0, 256)) >> 8)], (uint32_t)cov);
   }
 }
 // one side of ring k of a plate at (cx, cy), A by B and turned g
 static void half(int32_t k, int32_t sd, int32_t g, int32_t cx, int32_t cy, int32_t A, int32_t B, int32_t px, int32_t py, int32_t run) {
   const int32_t si = SINE[(g >> 14) & 1023], c = SINE[((g >> 14) + 256) & 1023];
   const bool near = sd * si >= 0, front = c >= 0;
-  if (k < nr - 1) trace(XI, A - px + GAP, B - py + GAP, sd, c, si, cx, cy);
+  const int32_t r0 = imax((cy - B - 600) >> 8, 0), r1 = imin((cy + B + 600) >> 8, H);  // rows it can reach
+  if (k < nr - 1) trace(XI, r0 * 2, r1 * 2, A - px + GAP, B - py + GAP, sd, c, si, cx, cy);
   else
-    for (int32_t r = 0; r < HH; r++) XI[r] = cx;
-  trace(XO, A, B, sd, c, si, cx, cy);
+    for (int32_t r = r0 * 2; r < r1 * 2; r++) XI[r] = cx;
+  trace(XO, r0 * 2, r1 * 2, A, B, sd, c, si, cx, cy);
   // the lamp hangs up to the left. The face turned to us has its light, and its picture where the plate throws it back
   const int32_t nx = front ? -si : si, nz = iabs(c);
   const int32_t l = 17 + clip((nx * -9 + nz * 25) >> 14, 0, 40);
@@ -257,8 +260,7 @@ static void half(int32_t k, int32_t sd, int32_t g, int32_t cx, int32_t cy, int32
   const int32_t e = past ? edge : -edge, le = near ? 46 : 34;
   const int32_t *E = near ? XO : XI, *L = right ? XI : XO, *R = right ? XO : XI;
   const int32_t el = past ? 0 : e, er = past ? e : 0;
-  const int32_t to = imin((cy + B + 600) >> 8, H);
-  for (int32_t r = imax((cy - B - 600) >> 8, 0); r < to; r++) {
+  for (int32_t r = r0; r < r1; r++) {
     int32_t lo = L[r * 2], hi = R[r * 2], lp = L[r * 2 + 1], hp = R[r * 2 + 1];
     if (lo == hi && lp == hp) continue;
     if (lo != cx) lo += el;
@@ -281,7 +283,8 @@ void draw() {
     const uint32_t c = mix(c0, c1, (uint32_t)(y * 2));
     const int32_t g = bell((y - gy) >> 1);
     uint32_t* p = BUF + y * W;
-    for (int32_t x = 0; x < W; x += 2) p[x] = p[x + 1] = p[x + W] = p[x + W + 1] = mix(c, c2, (uint32_t)((GX[x] * g) >> 8));
+    for (int32_t x = 0; x < W; x += 2) p[x] = p[x + 1] = mix(c, c2, (uint32_t)((GX[x] * g) >> 8));
+    for (int32_t x = 0; x < W; x++) p[x + W] = p[x];
   }
   // what is behind the wires is drawn from the rim in, and what is in front from the middle out
   const int32_t nx = LAYS[lay][0], ny = LAYS[lay][1], a = W * 128 / nx - 200, b = H * 128 / ny - 200;
@@ -289,7 +292,7 @@ void draw() {
   for (int32_t q = 0; q < np; q++) {
     const int32_t cx = W * 128 * (2 * (q % nx) + 1) / nx, cy = H * 128 * (2 * (q / nx) + 1) / ny;
     const int32_t* A = ang + q * 8;
-    const int32_t run = (int32_t)((t - 900u) & 0xfffffu) * (11 * (q & 3) - 30);  // the colours come in along the rings, at a pace of its own on each plate
+    const int32_t run = (int32_t)((t - 900u) & 0xfffffu) * (-29 - 12 * (q & 3));  // the colours come in along the rings, at a pace of its own on each plate
     for (int32_t k = 0; k < nr; k++) half(k, SINE[(A[k] >> 14) & 1023] < 0 ? 1 : -1, A[k], cx, cy, a - k * px, b - k * py, px, py, run);
     for (int32_t k = nr - 1; k >= 0; k--) half(k, SINE[(A[k] >> 14) & 1023] < 0 ? -1 : 1, A[k], cx, cy, a - k * px, b - k * py, px, py, run);
   }
