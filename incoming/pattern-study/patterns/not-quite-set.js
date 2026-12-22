@@ -51,9 +51,9 @@ const MOULDS = [
 const NM = 7;
 // flavours: where the jelly is thin, in between, and deep
 const FLAV = [
-  [0xff8ca8, 0xff1440, 0x96001e], [0xffe08a, 0xffa000, 0xd25a00], [0xc8ff96, 0x3cdc32, 0x007828], [0x9cd8ff, 0x1478ff, 0x0a1eb4],
-  [0xe0aaff, 0xaa28ff, 0x5a0096], [0xffc896, 0xff5a0a, 0xb41e00], [0xa0fff0, 0x00d2be, 0x006478], [0xffffff, 0xeae0ff, 0x8c70d2],
-  [0xffb4e6, 0xff3cb4, 0xa00a78], [0xfff89a, 0xffe014, 0xf09600], [0xffbe64, 0xb44c00, 0x501600], [0xfff4c0, 0xffd26e, 0xdc8c1e],
+  [0xff8ca8, 0xff1440, 0x6a0016], [0xffe08a, 0xffa000, 0x9c3c00], [0xc8ff96, 0x3cdc32, 0x005420], [0x9cd8ff, 0x1478ff, 0x081484],
+  [0xe0aaff, 0xaa28ff, 0x3e006c], [0xffc896, 0xff5a0a, 0x861400], [0xa0fff0, 0x00d2be, 0x004656], [0xffffff, 0xeae0ff, 0x6a4cb4],
+  [0xffb4e6, 0xff3cb4, 0x720454], [0xfff89a, 0xffe014, 0xb86000], [0xffbe64, 0xb44c00, 0x340c00], [0xfff4c0, 0xffd26e, 0xb0640e],
 ];
 const NF = 12;
 // what each goes well beside, but the caramel and the custard
@@ -211,7 +211,7 @@ function outline(s, t, o) {
     const R = Math.max(200, tdiv(((t.rb * (p0 * 64 + dp * k)) >> 6) * (150 + ((st * 106) >> 8)), 25600)); // Q8
     CX[o] = clip(8192 + ((x - s.camx) >> 6), -16000, 32000); RR[o] = R; IV[o] = tdiv(1 << 23, R); RV[o] = v;
     const ra = ((a >> 6) + t.turn + ((M.sw * v) >> 10)) & 1023; RA[o] = ra; RM[o] = ((ra + 512) * M.n) & 1023; RN[o] = (ra * M.n) & 1023;
-    RS[o] = NYT[clip(((dp * slope * st) >> 18) + 512, 0, 1023)]; RD[o] = (M.d * Math.min(256, v * 2) * flute) >> 16;
+    RS[o] = Math.max(120, NYT[clip(((dp * slope * st) >> 18) + 512, 0, 1023)]); RD[o] = (M.d * Math.min(256, v * 2) * flute) >> 16;
     const w = (v * run) >> 8; RL[o] = l; RJ[o] = 0;
     if (l < t.nl - 1 && w >= cut[l + 1]) { // a new layer began between the last row and this one: it comes in over a row from there
       RL[o] = ++l;

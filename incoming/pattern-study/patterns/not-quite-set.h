@@ -63,8 +63,8 @@ static const Mould MOULDS[NM] = {
 };
 // flavours: where the jelly is thin, in between, and deep
 static const uint32_t FLAV[NF][3] = {
-    {0xff8ca8, 0xff1440, 0x96001e}, {0xffe08a, 0xffa000, 0xd25a00}, {0xc8ff96, 0x3cdc32, 0x007828}, {0x9cd8ff, 0x1478ff, 0x0a1eb4}, {0xe0aaff, 0xaa28ff, 0x5a0096},
-    {0xffc896, 0xff5a0a, 0xb41e00}, {0xa0fff0, 0x00d2be, 0x006478}, {0xffffff, 0xeae0ff, 0x8c70d2}, {0xffb4e6, 0xff3cb4, 0xa00a78}, {0xfff89a, 0xffe014, 0xf09600}, {0xffbe64, 0xb44c00, 0x501600}, {0xfff4c0, 0xffd26e, 0xdc8c1e},
+    {0xff8ca8, 0xff1440, 0x6a0016}, {0xffe08a, 0xffa000, 0x9c3c00}, {0xc8ff96, 0x3cdc32, 0x005420}, {0x9cd8ff, 0x1478ff, 0x081484}, {0xe0aaff, 0xaa28ff, 0x3e006c},
+    {0xffc896, 0xff5a0a, 0x861400}, {0xa0fff0, 0x00d2be, 0x004656}, {0xffffff, 0xeae0ff, 0x6a4cb4}, {0xffb4e6, 0xff3cb4, 0x720454}, {0xfff89a, 0xffe014, 0xb86000}, {0xffbe64, 0xb44c00, 0x340c00}, {0xfff4c0, 0xffd26e, 0xb0640e},
 };
 // what each goes well beside, but the caramel and the custard
 static const uint8_t BESIDE[10][4] = {{7, 8, 5, 1}, {7, 0, 5, 9}, {7, 9, 6, 1}, {7, 6, 4, 8}, {8, 3, 6, 0}, {1, 7, 8, 9}, {3, 2, 4, 9}, {0, 3, 8, 6}, {4, 7, 5, 0}, {2, 5, 6, 8}};
@@ -439,7 +439,7 @@ static int32_t outline(Jelly& t, int32_t o) {
     RA[o] = (int16_t)ra;
     RM[o] = (int16_t)(((ra + 512) * M.n) & 1023);
     RN[o] = (int16_t)((ra * M.n) & 1023);
-    RS[o] = NYT[clip(((dp * slope * st) >> 18) + 512, 0, 1023)];
+    RS[o] = (uint8_t)imax(120, NYT[clip(((dp * slope * st) >> 18) + 512, 0, 1023)]);
     RD[o] = (int16_t)((M.d * imin(256, v * 2) * flute) >> 16);
     const int32_t w = (v * run) >> 8;
     RL[o] = (uint8_t)l;
