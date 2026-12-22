@@ -483,7 +483,7 @@ static void phrase(bool first) {
   catchAt = !first && rnd(5) < 2 ? left - MOVES[c].peak * beats * 65536 / (MOVES[c].n << MOVES[c].twice) : -1;
 }
 
-// What the lamps leave in the air, a word to a LED: the tick it was lit, how brightly, and in which colour. A new
+// What the lamps leave in the air, a word to a LED: the tick it was lit, and its light then. A new
 // stroke goes over an old one only where it is brighter than what is left of it.
 static void stroke(int32_t x, int32_t y, int32_t r, uint32_t c, int32_t a) {
   const int32_t inv = 4194304 / (r * r);
@@ -621,7 +621,7 @@ static void tick() {
   view = (sn(tt * 7 / 13) * 42 + sn(tt * 5 / 23) * 34) >> 14;
   str += clip(imax(-k1, 0) - str, -8, 8);
   bool go = true, fresh = false;
-  // now and then the lamps come loose, wander off, and are somebody else when they come back
+  // now and then the lamps come loose, and when they gather again they are somebody else
   if (--act <= 0) {
     if (act == 0) seed = rnd(65536);
     loose = clip(act > -230 ? loose + 3 : loose - 3, 0, 256);

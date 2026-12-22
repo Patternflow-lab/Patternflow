@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Somebody There
 // Family:  biomotion
-// Idea:    Thirteen small lamps sit on the joints of a dancer nobody can see, so while they hold still they are scattered dots, and the moment they move there is somebody there, kicking, spinning and turning cartwheels, and what the lamps leave in the air is the shape of the dance.
+// Idea:    Thirteen small lamps sit on the joints of a dancer nobody can see, so while they hold still they are scattered dots, and the moment they move there is somebody there, kicking or walking on their hands, and what the lamps leave in the air is the shape of the dance.
 // Author:  patternflow-lab
 // Date:    2026-12-22
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -439,7 +439,7 @@ function phrase(s, first) {
   s.catchAt = !first && rnd(s, 5) < 2 ? s.left - tdiv(MOVES[c][8] * beats * 65536, MOVES[c][0] << MOVES[c][1]) : -1;
 }
 
-// What the lamps leave in the air, a word to a LED: the tick it was lit, how brightly, and in which colour. A new
+// What the lamps leave in the air, a word to a LED: the tick it was lit, and its light then. A new
 // stroke goes over an old one only where it is brighter than what is left of it.
 function stroke(s, x, y, r, c, a) {
   const inv = tdiv(4194304, r * r);
@@ -543,7 +543,7 @@ function tick(s) {
   const goal = Math.max(-s.k1, 0);
   s.str += clip(goal - s.str, -8, 8);
   let go = true, fresh = false;
-  // now and then the lamps come loose, wander off, and are somebody else when they come back
+  // now and then the lamps come loose, and when they gather again they are somebody else
   if (--s.act <= 0) {
     if (s.act === 0) s.seed = rnd(s, 65536);
     s.loose = clip(s.act > -230 ? s.loose + 3 : s.loose - 3, 0, 256);
