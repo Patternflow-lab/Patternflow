@@ -124,13 +124,13 @@ const VOX = [
   },
   // lotus root
   (z, p, f, lat) => {
-    const R = z > 560 ? 720 - (((z - 560) * 330) >> 8) : 720;
-    if (z > 700 || p > R) return 0;
-    if (p > R - 56 || z > 665) return 1;
-    if (z < 610) {
-      const dp = p - 440, h = tdiv(dp * dp, 20) + tdiv(lat * lat, 11);
-      if (h < 900 || p < 78) return 0;
-      if (h < 1500 || p < 112) return 3;
+    const R = z > 620 ? 640 - (((z - 620) * 300) >> 8) : 640;
+    if (z > 770 || p > R) return 0;
+    if (p > R - 52 || z > 735) return 1;
+    if (z < 690) {
+      const dp = p - 390, h = tdiv(dp * dp, 16) + tdiv(lat * lat, 9);
+      if (h < 900 || p < 70) return 0;
+      if (h < 1500 || p < 104) return 3;
     }
     return hash(p >> 6, f >> 2, z >> 6) < 60 ? 4 : 2;
   },
@@ -230,7 +230,7 @@ const VOX = [
 // two ends differ; and the narrowest egg it fits, half across and half along
 const SHAPE = [
   [10, 5, 5, 4, 0, 885, 1000], [17, 5, 5, 4, 0, 870, 1000], [13, 5, 5, 4, 0, 760, 1000], [8, 5, 5, 4, 0, 825, 1000],
-  [1, 7, 6, 1, 1, 1000, 885], [5, 5, 5, 4, 0, 900, 1000], [9, 5, 5, 4, 0, 880, 975], [1, 7, 6, 1, 1, 1000, 1000],
+  [1, 7, 6, 1, 1, 1000, 885], [5, 5, 5, 4, 0, 900, 1000], [9, 5, 5, 4, 0, 880, 1000], [1, 7, 6, 1, 1, 1000, 1000],
   [6, 5, 5, 4, 0, 1000, 1000], [5, 5, 5, 4, 0, 665, 1000], [6, 5, 5, 4, 0, 1000, 1000], [14, 5, 5, 4, 0, 745, 1000],
   [12, 6, 5, 3, 1, 820, 1000], [4, 5, 5, 4, 0, 1000, 1000], [9, 6, 5, 3, 1, 1000, 1000],
 ];
@@ -536,9 +536,10 @@ export function draw(display, params) {
     al = s.k1 < 0 ? (al * (256 + s.k1)) >> 8 : 16384 - (((16384 - al) * (256 - s.k1)) >> 8);
     al += (sn(s.t * 60 + b.ph * 64) * 900) >> 14;
     const ca = cs(al), sa = sn(al), cb = cs(b.be), sb = sn(b.be);
-    const w0 = ((s.k4 * 640) >> 8) + ((sn(s.t * 41 + b.ph * 192) * 60) >> 14);
+    // how deep into it, by how thick it is that way
+    const w0 = ((s.k4 * hyp((ea * sa) >> 14, (ec * ca) >> 14) * 170) >> 16) + ((sn(s.t * 41 + b.ph * 192) * 50) >> 14);
     // it comes up toward the eye as it goes over, 0..64, and catches a little light
-    const up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9), turn = up >> 2;
+    const up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9) + ((b.r * s.k4 * 5) >> 12), turn = up >> 2;
     const gap = (((r * fan) >> 8) * (440 + ((sn(s.t * 53 + b.ph * 128) * 130) >> 14))) >> 10; // between slices
     const m = gap < 100 ? 1 : fan < 160 ? 3 : 4;
     const cf = cs(b.fa), sf = sn(b.fa), A = tdiv(ONE * 256, r);

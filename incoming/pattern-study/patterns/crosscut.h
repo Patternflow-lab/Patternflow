@@ -49,7 +49,7 @@ static const uint8_t SHAPE[NV][5] = {
     {10, 5, 5, 4, 0}, {17, 5, 5, 4, 0}, {13, 5, 5, 4, 0}, {8, 5, 5, 4, 0}, {1, 7, 6, 1, 1}, {5, 5, 5, 4, 0}, {9, 5, 5, 4, 0}, {1, 7, 6, 1, 1}, {6, 5, 5, 4, 0}, {5, 5, 5, 4, 0}, {6, 5, 5, 4, 0}, {14, 5, 5, 4, 0}, {12, 6, 5, 3, 1}, {4, 5, 5, 4, 0}, {9, 6, 5, 3, 1},
 };
 static const int16_t EGG[NV][2] = {
-    {885, 1000}, {870, 1000}, {760, 1000}, {825, 1000}, {1000, 885}, {900, 1000}, {880, 975}, {1000, 1000}, {1000, 1000}, {665, 1000}, {1000, 1000}, {745, 1000}, {820, 1000}, {1000, 1000}, {1000, 1000},
+    {885, 1000}, {870, 1000}, {760, 1000}, {825, 1000}, {1000, 885}, {900, 1000}, {880, 1000}, {1000, 1000}, {1000, 1000}, {665, 1000}, {1000, 1000}, {745, 1000}, {820, 1000}, {1000, 1000}, {1000, 1000},
 };  // the narrowest egg each fits, half across and half along
 struct Kind {
   uint8_t k, c[NC][3];  // its solid and its colours
@@ -232,13 +232,13 @@ static int32_t vox(int32_t k, int32_t z, int32_t p, int32_t f, int32_t lat, int3
       return d < 330 ? 2 : 5;
     }
     case 6: {  // lotus root
-      const int32_t R = z > 560 ? 720 - (((z - 560) * 330) >> 8) : 720;
-      if (z > 700 || p > R) return 0;
-      if (p > R - 56 || z > 665) return 1;
-      if (z < 610) {
-        const int32_t dp = p - 440, h = tdiv(dp * dp, 20) + tdiv(lat * lat, 11);
-        if (h < 900 || p < 78) return 0;
-        if (h < 1500 || p < 112) return 3;
+      const int32_t R = z > 620 ? 640 - (((z - 620) * 300) >> 8) : 640;
+      if (z > 770 || p > R) return 0;
+      if (p > R - 52 || z > 735) return 1;
+      if (z < 690) {
+        const int32_t dp = p - 390, h = tdiv(dp * dp, 16) + tdiv(lat * lat, 9);
+        if (h < 900 || p < 70) return 0;
+        if (h < 1500 || p < 104) return 3;
       }
       return hash(p >> 6, f >> 2, z >> 6) < 60 ? 4 : 2;
     }
@@ -576,9 +576,11 @@ static int32_t slices() {
     al = k1 < 0 ? (al * (256 + k1)) >> 8 : 16384 - (((16384 - al) * (256 - k1)) >> 8);
     al += (sn(t * 60 + b.ph * 64) * 900) >> 14;
     const int32_t ca = cs(al), sa = sn(al), cb = cs(b.be), sb = sn(b.be);
-    const int32_t w0 = ((k4 * 640) >> 8) + ((sn(t * 41 + b.ph * 192) * 60) >> 14);
+    const int32_t ea = EGG[K.k][0], ec = EGG[K.k][1];
+    // how deep into it, by how thick it is that way
+    const int32_t w0 = ((k4 * hyp((ea * sa) >> 14, (ec * ca) >> 14) * 170) >> 16) + ((sn(t * 41 + b.ph * 192) * 50) >> 14);
     // it comes up toward the eye as it goes over, 0..64, and catches a little light
-    const int32_t up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9), turn = up >> 2;
+    const int32_t up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9) + ((b.r * k4 * 5) >> 12), turn = up >> 2;
     const int32_t gap = (((r * fan) >> 8) * (440 + ((sn(t * 53 + b.ph * 128) * 130) >> 14))) >> 10;  // between slices
     const int32_t m = gap < 100 ? 1 : fan < 160 ? 3 : 4;
     const int32_t cf = cs(b.fa), sf = sn(b.fa), A = ONE * 256 / r;
@@ -589,7 +591,7 @@ static int32_t slices() {
       const int32_t off = (i * 2 - m + 1) * gap / 2;
       o.x = b.x + ((off * cf) >> 14);
       o.y = b.y + ((off * sf) >> 14);
-      if (!frame(o, r, w, ca, sa, cb, sb, EGG[K.k][0], EGG[K.k][1]) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
+      if (!frame(o, r, w, ca, sa, cb, sb, ea, ec) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
       const int32_t W0 = w * 64;
       o.ax = (A * cb) >> 14;
       o.ay = (A * sb) >> 14;
