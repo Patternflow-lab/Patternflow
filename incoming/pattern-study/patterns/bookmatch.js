@@ -263,9 +263,27 @@ const bell = (d) => tdiv(256 * 900, 900 + d * d); // light round a lamp
 // how far leaf j has turned over the seam in a book n waits from the first: 0 to 32768, half a turn
 const angle = (s, j, n, lagp) => EASE[clip(s.ph[j & 7] - n * lagp, 0, 65536) >> 8] * 128;
 // a colour with l 256ths of the light on it, red and blue in one multiplication and each stopped at 255
+const stop = (a, g) => {
+  const o = a & 0x1000100;
+  return ((a | (o - (o >> 8))) & 0xff00ff) | (Math.min(g, 255) << 8);
+};
 function lit(c, l) {
-  const k = Math.min(l, 511) >> 1, a = (Math.imul(c & 0xff00ff, k) >>> 7) & 0x1ff01ff, o = a & 0x1000100;
-  return ((a | (o - (o >> 8))) & 0xff00ff) | (Math.min((((c >> 8) & 255) * k) >> 7, 255) << 8);
+  const k = Math.min(l, 511) >> 1;
+  return stop((Math.imul(c & 0xff00ff, k) >>> 7) & 0x1ff01ff, (((c >> 8) & 255) * k) >> 7);
+}
+// the same for a colour between four LEDs, taken from the three nearest it: f along from a to b, g along from a to c
+function between(a, b, c, d, f, g, l) {
+  const k = Math.min(l, 511) >> 1;
+  if (f + g > 256) {
+    a = d;
+    const t = f;
+    f = 256 - g;
+    g = 256 - t;
+  }
+  f = (f * k) >> 8;
+  g = (g * k) >> 8;
+  const e = k - f - g;
+  return stop((((a & 0xff00ff) * e + (b & 0xff00ff) * f + (c & 0xff00ff) * g) >>> 7) & 0x1ff01ff, (((a >> 8) & 255) * e + ((b >> 8) & 255) * f + ((c >> 8) & 255) * g) >> 7);
 }
 const glass = (x, y) => 180 + ((GX[x] * GY[y] * 150) >> 16);
 export function draw(display, params) {
@@ -346,11 +364,11 @@ function page(buf, px, side, a, xs, y0, w, h) {
     for (let y = 0; y < H; y++) {
       const v = 16384 + (((y * 256 + 128 - 16384) * k) >> 12) - y0 * 256 - 128;
       if (v < -128 || v >= h * 256 - 128) continue;
-      const p = (y0 + ((v + 128) >> 8)) * W;
+      const vv = clip(v, 0, (h - 1) * 256 - 1), g = vv & 255, p = (y0 + (vv >> 8)) * W;
       let col = buf[y * W + x];
       if (u >= 0) {
         const gl = clip(90 - (iabs(a - 7000 - (u >> 1) - ((v * 18) >> 8) - (side ? 15000 : 0)) >> 4), 0, 90);
-        col = lit(mix(px[p + xa], px[p + xb], f), (glass(x, y) * (dim + gl * 2)) >> 8);
+        col = between(px[p + xa], px[p + xb], px[p + W + xa], px[p + W + xb], f, g, (glass(x, y) * (dim + gl * 2)) >> 8);
       }
       if (over) col = mix(col, lit(mix(px[p + xe], 0x80ffd8, 60), 330), over > 255 ? 256 : over);
       buf[y * W + x] = col;

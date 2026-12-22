@@ -92,9 +92,29 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
   return ((((a & 0xff00ffu) * z + (b & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((a & 0xff00u) * z + (b & 0xff00u) * k) >> 8) & 0xff00u);
 }
 // a colour with l 256ths of the light on it, red and blue in one multiplication and each stopped at 255
-static inline uint32_t lit(uint32_t c, int32_t l) {
-  const uint32_t k = (uint32_t)imin(l, 511) >> 1, a = (((c & 0xff00ffu) * k) >> 7) & 0x1ff01ffu, o = a & 0x1000100u, g = (((c >> 8) & 255u) * k) >> 7;
+static inline uint32_t stop(uint32_t a, uint32_t g) {
+  const uint32_t o = a & 0x1000100u;
   return ((a | (o - (o >> 8))) & 0xff00ffu) | (g > 255u ? 0xff00u : g << 8);
+}
+static inline uint32_t lit(uint32_t c, int32_t l) {
+  const uint32_t k = (uint32_t)imin(l, 511) >> 1;
+  return stop((((c & 0xff00ffu) * k) >> 7) & 0x1ff01ffu, (((c >> 8) & 255u) * k) >> 7);
+}
+// the same for a colour between four LEDs, taken from the three nearest it: f along from s to the next LED of the leaf,
+// by from s, and g along to the next row
+static inline uint32_t between(const uint32_t* s, int32_t by, uint32_t f, uint32_t g, uint32_t k) {
+  const uint32_t b = s[by], c = s[W];
+  uint32_t a = s[0];
+  if (f + g > 256u) {
+    a = s[W + by];
+    const uint32_t t = f;
+    f = 256u - g;
+    g = 256u - t;
+  }
+  f = (f * k) >> 8;
+  g = (g * k) >> 8;
+  const uint32_t e = k - f - g;
+  return stop((((a & 0xff00ffu) * e + (b & 0xff00ffu) * f + (c & 0xff00ffu) * g) >> 7) & 0x1ff01ffu, (((a >> 8) & 255u) * e + ((b >> 8) & 255u) * f + ((c >> 8) & 255u) * g) >> 7);
 }
 static int32_t rnd(int32_t m) {
   rs ^= rs << 13;
@@ -349,21 +369,27 @@ static void page(const uint32_t* px, bool side, int32_t a, int32_t xs, int32_t y
     const int32_t e = u < 0 ? (w - 1) * 256 - 1 : clip(u - 128, 0, (w - 1) * 256 - 1);
     const int32_t i = e >> 8, xa = side ? xs - 1 - i : xs + i, xe = side ? xs - w : xs + w - 1, by = side ? -1 : 1;
     const uint32_t f = (uint32_t)(e & 255);
-    const int32_t shine = a - 7000 - (u >> 1) - (side ? 15000 : 0), v1 = h * 256 - 128, gx = GX[x] * 150;
-    for (int32_t y = first; y < H; y++) {
-      const int32_t v = 16384 + (((y * 256 + 128 - 16384) * k) >> 12) - y0 * 256 - 128;
+    const int32_t shine = a - 7000 - (u >> 1) - (side ? 15000 : 0), v1 = h * 256 - 128, r1 = (h - 1) * 256 - 1, gx = GX[x] * 150, v0 = 16384 - y0 * 256 - 128;
+    const bool plain = !over && (shine < -1500 || shine > h * 18 + 1500);  // no edge here and no streak of light
+    for (int32_t y = first, t = (first * 256 + 128 - 16384) * k; y < H; y++, t += k * 256) {
+      const int32_t v = v0 + (t >> 12);
       if (v < -128) continue;
       if (v >= v1) break;
       if (y == y0 && top[x] > nth) {
         y += h - 1;
+        t += (h - 1) * k * 256;
         continue;
       }
-      const uint32_t* p = px + (y0 + ((v + 128) >> 8)) * W;
+      const int32_t vv = clip(v, 0, r1), light = 180 + ((gx * GY[y]) >> 16);
+      const uint32_t *p = px + (y0 + (vv >> 8)) * W, g = (uint32_t)(vv & 255);
+      if (plain) {
+        BUF[y * W + x] = between(p + xa, by, f, g, (uint32_t)(light * dim) >> 9);
+        continue;
+      }
       uint32_t col = BUF[y * W + x];
       if (u >= 0) {
         const int32_t gl = imax(90 - (iabs(shine - ((v * 18) >> 8)) >> 4), 0);
-        const uint32_t* s = p + xa;
-        col = lit(mix(s[0], s[by], f), ((180 + ((gx * GY[y]) >> 16)) * (dim + gl * 2)) >> 8);
+        col = between(p + xa, by, f, g, (uint32_t)imin((light * (dim + gl * 2)) >> 8, 511) >> 1);
       }
       if (over) col = mix(col, lit(mix(p[xe], 0x80ffd8u, 60), 330), (uint32_t)over);
       BUF[y * W + x] = col;
