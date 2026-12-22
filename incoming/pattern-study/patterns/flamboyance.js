@@ -14,8 +14,8 @@
 // Knob 1: Stretch. What the necks do. At -1 they all go down, bowed to the water or curled up on the
 // back; in the middle every figure of the dance takes its turn; at 1 they all stand straight up and
 // flick their heads from side to side.
-// Knob 2: Flock. How many birds: two couples filling the panel at 0, a dozen in the middle, some
-// forty small ones at 4.
+// Knob 2: Flock. How many birds: two or three filling the panel at 0, some ten in the middle, two
+// dozen small ones at 4.
 // Knob 3: Salute. How freely the wings open. At -1 never; in the middle a flash of crimson and black
 // runs through the flock now and then; at 1 every bird stands with its wings spread.
 // Knob 4: Pair. Who they dance with. At -1 nobody, the flock marches in file and turns as one; at 1
@@ -30,7 +30,7 @@ const WADE = 17; // how far under its middle a bird meets the water
 const ROWS = [2, 3, 4, 5, 6];
 const LINE = [4, 4, 6, 6, 8];
 const GAP = [10240, 9728, 7168, 5632, 4480];
-const SIZE = [404, 320, 244, 206, 166];
+const SIZE = [404, 320, 244, 202, 156];
 const TOPY = [70, 50, 40, 32, 25];
 const STEP = [50, 39, 32, 25, 20];
 
@@ -324,7 +324,7 @@ function tick(s) {
       const b = B[k], d = apart(b, o);
       if (d > far || (b !== o && rnd(s, 8) === 0)) continue;
       b.nr = clip(roll + rnd(s, 25) - 12, 0, 255);
-      b.wait = 1 + ((d * 3) >> 2) + (b === o ? 0 : rnd(s, 12));
+      b.wait = 1 + ((d * 3) >> 1) + (b === o ? 0 : rnd(s, 12));
     }
     s.next = big ? 260 + rnd(s, 240) : 70 + rnd(s, 170);
   }
@@ -641,7 +641,7 @@ export function draw(display, params) {
       if (v < 24 || v > 320) continue;
       const e = v - 192, h = 256 - tdiv(e * e, v < 192 ? 144 : 100);
       if (h <= 0) continue;
-      const cx = b.x + (sn(y * 190 + t * 9) >> 6), rx = S * 13, iv = tdiv(1 << 20, rx);
+      const cx = b.x + (sn(y * 190 + t * 9) >> 6), rx = S * 13 + ((S * b.wo * 10) >> 8), iv = tdiv(1 << 20, rx);
       for (let x = clip((cx - rx) >> 8, 0, W); x < clip((cx + rx) >> 8, 0, W); x++) {
         const d = ((x * 256 + 128 - cx) * iv) >> 12, z = h - ((d * d) >> 8);
         if (z > PK[x]) PK[x] = z;

@@ -10,7 +10,18 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. COSTTEXT
+// Cost. Everything is integer. setup() works out a sine, 22 cloths in 64 shades
+// and the shading across a neck, bakes the body, the wings and the head as small
+// pictures, and takes 140 KB from the heap: 80 KB for the two colour buffers and
+// the light still to come at each LED, the rest for tables and pictures. A frame
+// is painted from the nearest bird to the farthest, and 64 bits a row say which
+// LEDs are taken, so one that is covered costs nothing. A neck is sixteen
+// straight pieces. Each is cut along rows while it is steep and along columns
+// while it is level, so an LED of it costs a few additions and two
+// multiplications. The dark line round a bird is the same 64 bits, spread by
+// one LED. The water is worked out one row in eight a frame and kept, since it
+// moves slowly. A figure that spreads is timed once, when it starts, by how far
+// off each bird stands. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -40,7 +51,7 @@ constexpr int32_t WADE = 17;     // how far under its middle a bird meets the wa
 static const uint8_t ROWS[5] = {2, 3, 4, 5, 6};
 static const uint8_t LINE[5] = {4, 4, 6, 6, 8};
 static const int32_t GAP[5] = {10240, 9728, 7168, 5632, 4480};
-static const int32_t SIZE[5] = {404, 320, 244, 206, 166};
+static const int32_t SIZE[5] = {404, 320, 244, 202, 156};
 static const int32_t TOPY[5] = {70, 50, 40, 32, 25};
 static const int32_t STEP[5] = {50, 39, 32, 25, 20};
 
@@ -408,7 +419,7 @@ static void tick() {
       const int32_t d = apart(b, o);
       if (d > far || (&b != &o && rnd(8) == 0)) continue;
       b.nr = clip(roll + rnd(25) - 12, 0, 255);
-      b.wait = 1 + ((d * 3) >> 2) + (&b == &o ? 0 : rnd(12));
+      b.wait = 1 + ((d * 3) >> 1) + (&b == &o ? 0 : rnd(12));
     }
     nextFig = big ? 260 + rnd(240) : 70 + rnd(170);
   }
@@ -623,7 +634,7 @@ static void stamp(const Picture& T, int32_t x, int32_t y, int32_t ux, int32_t uy
       const int32_t i = __builtin_ctzll(todo), k = i - x0;
       const int32_t c = row[(level ? 0 : ((v + k * vx) >> 12) * T.w) + ((u + k * ux) >> 12)], al = AL[c >> 8];
       const uint32_t rgb = RM[(c >> 6) & 3][SHD[bit(sb, i)][c & 63]];
-      const int32_t l = lf[i], q = (l * al) >> 8, z = l - q < 8 ? 0 : l - q;
+      const int32_t l = lf[i], q = (l * al) >> 8, z = (l - q) & ((7 - l + q) >> 31);
       px[i] += part(rgb, (uint32_t)q);
       lf[i] = (uint16_t)z;
       full |= (uint64_t)!z << i;
@@ -676,7 +687,7 @@ static void strip(int32_t j, int32_t w, int32_t iw, const uint32_t* rm, int32_t 
         A += ap * 256;
         Z -= bp * 256;
       }
-      const int32_t v = (l * al) >> 8, k = l - v < 8 ? 0 : l - v;
+      const int32_t v = (l * al) >> 8, k = (l - v) & ((7 - l + v) >> 31);  // the last eighth of a thirty-second counts as none
       *pp += part(rm[SHD[HI ? sb & 1 : bit(SB[i], q)][nk[(c * iw) >> 9]]], (uint32_t)v);
       *lf = (uint16_t)k;
       const uint64_t f = k ? 0 : m, g = al > 100 ? m : 0;
@@ -720,7 +731,9 @@ static inline bool slant(int32_t dx, int32_t dy, int32_t e, int32_t& kx, int32_t
 static void neck(int32_t j, int32_t S, const uint32_t* rm) {
   const int32_t dx = DX[j], dy = DY[j];
   if (!dx && !dy) return;
-  const int32_t w = (S * (500 - j * 14 + (j < 3 ? (3 - j) * 40 : 0))) >> 8, iw = (1 << 14) / w;  // half its width, LEDs Q8
+  const int32_t w = (S * (500 - j * 14 + (j < 3 ? (3 - j) * 40 : 0))) >> 8, r = w * 2 + 256;  // half its width, LEDs Q8
+  if (most(X[j], X[j + 1]) < -r || least(X[j], X[j + 1]) > W * 256 + r || least(Y[j], Y[j + 1]) > H * 256 + r) return;
+  const int32_t iw = (1 << 14) / w;
   int32_t ax, ay, bx, by;
   const bool s0 = slant(dx, dy, j - 1, ax, ay), s1 = slant(dx, dy, j + 1, bx, by);
   if (steep(dx, dy)) {
@@ -742,12 +755,15 @@ static void bird(const Bird& b, int32_t dk) {
   const int32_t sl = (S * 717) >> 8;  // a sixteenth of it, LEDs Q8
   X[0] = cx + ((f * S * 8) >> 8);
   Y[0] = cy - S * 2;
+  int32_t west = least(X[0], cx - (b.wo ? 26 : 16) * S), east = most(X[0], cx + (b.wo ? 26 : 16) * S);
   for (int32_t j = 0; j < 16; j++) {
     const int32_t i = j >> 1, k = clip(j & 1 ? i + 1 : i - 1, 0, 7);
     const int32_t a = (b.A[i] * 3 + b.A[k]) >> 8, c = cs(a), n = sn(a);
     const int32_t dx = (((c * sl) >> 14) * f) >> 8, dy = -((n * sl) >> 14);
     X[j + 1] = X[j] + dx;
     Y[j + 1] = Y[j] + dy;
+    west = least(west, X[j + 1] - 12 * S);
+    east = most(east, X[j + 1] + 12 * S);
     // which way that is, Q8
     if (f == 256 || f == -256) {
       DX[j] = (c * f) >> 14;
@@ -758,6 +774,7 @@ static void bird(const Bird& b, int32_t dk) {
     DX[j] = m < 8 ? 0 : dx * 256 / m;
     DY[j] = m < 8 ? 0 : dy * 256 / m;
   }
+  if (east < 0 || west > W * 256) return;
   // the head
   {
     const int32_t a = b.A[8] >> 6, hf = b.fig == UP ? b.hf : f;
@@ -805,7 +822,9 @@ static void bird(const Bird& b, int32_t dk) {
     for (int32_t y = clip((cy + S * 5) >> 8, 0, H); y < y1; y++) {
       const int32_t d = y * 256 + 128 - cy - S * 5, x = hx + ((((g * 3) >> 6) * d) >> 14);
       const int32_t a = x - (lw >> 1), z = x + (lw >> 1), i1 = clip((z >> 8) + 1, 0, W);
-      for (int32_t i = clip(a >> 8, 0, W); i < i1; i++) {
+      const int32_t i0 = clip(a >> 8, 0, W);
+      if (!(run(i0, i1) & ~CV[y])) continue;
+      for (int32_t i = i0; i < i1; i++) {
         const int32_t al = least(z, i * 256 + 256) - most(a, i * 256);
         const int32_t l = LF[y * W + i];
         if (al <= 20 || !l) continue;
@@ -859,7 +878,7 @@ static void water() {
   wt = t;
   int32_t RX[NB], IV[NB], PK[W], WX[W];
   for (int32_t k = 0; k < nb; k++) {
-    RX[k] = B[k].sz * 13;
+    RX[k] = B[k].sz * 13 + ((B[k].sz * B[k].wo * 10) >> 8);
     IV[k] = (1 << 20) / RX[k];
   }
   for (int32_t x = 0; x < W; x++) WX[x] = sn(x * 21 + t * 3) >> 6;
