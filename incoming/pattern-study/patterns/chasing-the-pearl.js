@@ -449,32 +449,36 @@ const pileOf = (s, d, i) => {
   return (d.F[i] ? 2200 : 6400) - (g > 2100 ? 2100 : g);
 };
 
+// how high the poles hold a body at a place behind its head, LEDs Q4: a wave runs down it from the head
+const high = (s, bl) => 14 + (((s.k4 + 256) * 62) >> 9) + ((SIN[(((bl * 11) >> 8) - s.t * 9) & 1023] * (((s.k4 + 256) * 84) >> 9)) >> 14);
+// and how far that moves it outward, for an eye above the middle of the square
+const outX = (x, h) => x + (((x - 2048) * h) >> 10);
+const outY = (y, h) => y + (((y - 4096) * h) >> 10);
+
 // the slice of a body between one step of its path and the next. hs is where the head is, steps Q8
 function slice(s, d, i, hs) {
   const j0 = i & NM, j1 = (i + 1) & NM, CB = s.CB, KB = s.KB;
-  const px = d.X[j0], py = d.Y[j0], qx = d.X[j1], qy = d.Y[j1];
   const bs = hs - (i << 8), bl = (bs * 3) >> 2; // how far behind the head, steps and LEDs, Q8
   const tl = (d.len << 8) - bs;
   if (tl <= 0) return;
-  const rf = s.k3 + 256, lf = s.k4 + 256; // 0..512
-  let w = (d.w * (200 + ((rf * 56) >> 9))) >> 8;
+  const hq = high(s, bl), hn = high(s, bl - 192);
+  const px = outX(d.X[j0], hq), py = outY(d.Y[j0], hq), qx = outX(d.X[j1], hn), qy = outY(d.Y[j1], hn);
+  const rf = s.k3 + 256; // 0..512
+  let w = (d.w * (156 + ((rf * 108) >> 9))) >> 8;
   // the cloth puffs out between its hoops
-  const hp = d.w * 9, hn = tdiv(bl, hp), hr = bl - hn * hp, ph = tdiv(hr * 1024, hp);
+  const hp = d.w * 9, hr = bl % hp, ph = tdiv(hr * 1024, hp);
   w = (w * (256 - (((SIN[(ph + 256) & 1023] + 16384) * ((rf * rf) >> 11)) >> 15))) >> 8;
-  // the wave the poles send down it
-  const hz = SIN[((bl >> 5) - s.t * 9) & 1023];
-  const hq = 24 + ((lf * 40) >> 9) + ((hz * ((lf * 46) >> 9)) >> 14); // height, LEDs Q4
-  w = (w * (236 + ((hq * lf) >> 9))) >> 8;
+  w = (w * (214 + hq)) >> 8; // nearer the eye, larger
   if (tl < 11520) w = tdiv(w * (tl + 1500), 13020); // the tail
   if (w < 50) w = 50;
-  const fr = ((rf * d.w) >> 10) + 20; // the ruffle, LEDs Q6
+  const fr = (rf * rf >> 9) * d.w * 11 >> 13; // the ruffle, LEDs Q6
   const we = w + fr;
   const a0 = d.A[j0] >> 6, a1 = d.A[j1] >> 6;
   const Tx = SIN[(a0 + 256) & 1023], Ty = SIN[a0], Nx = -Ty, Ny = Tx;
   const Ux = -SIN[a1], Uy = SIN[(a1 + 256) & 1023];
   const key = pileOf(s, d, j0), base = d.lv * 4;
   const lx = -((Nx * 3 + Ny * 4) >> 2); // toward the light, up and to the left
-  const lt = 30 + ((hz * ((lf * 9) >> 9)) >> 14), iw = tdiv(65536, w);
+  const lt = 24 + (hq >> 3), iw = tdiv(65536, w);
   let hb = hq >> 4;
   hb = (hb < 1 ? 1 : hb > 15 ? 15 : hb) << 12;
   const col = iabs(Nx) >= iabs(Ny);
@@ -511,16 +515,16 @@ function slice(s, d, i, hs) {
         sh = 26 + tdiv((av - w) * 16, fr) + (lit >> 1);
       } else {
         const z = (bq >> 3) % 128; // the fin, a row of teeth leaning back
-        const fw = (d.w * (rf + 200) * (z < 20 ? z * 5 : 128 - z)) >> 18;
+        const fw = (d.w * rf * (z < 20 ? z * 5 : 128 - z)) >> 17;
         if (av < fw) {
           m = 2;
           sh = 36 + (lit > 0 ? 10 : -4) + (z >> 4);
         } else {
           sh = lt + lit;
-          if (hr < 300 && rf > 40) {
+          if (hr < 300 && rf > 100) {
             m = 1;
             sh += 8;
-          } else if (av > w - (w >> 3)) m = 1;
+          } else if (av > w - (w >> 3) && rf > 100) m = 1;
           else {
             m = 0;
             const row = bq >> 10, f = (bq >> 8) & 3, q = ((v + 6400 + (row & 1) * 160) % 320) >> 6; // scales
@@ -539,11 +543,12 @@ function slice(s, d, i, hs) {
 // a head, turned the way it goes and shaken a little
 function head(s, d, hs) {
   const i = hs >> 8, f = hs & 255, j = i & NM, k = (i + 1) & NM, CB = s.CB, KB = s.KB;
-  const px = d.X[j] + (((d.X[k] - d.X[j]) * f) >> 8), py = d.Y[j] + (((d.Y[k] - d.Y[j]) * f) >> 8);
+  const h = high(s, 0), rf = s.k3 + 256;
+  const px = outX(d.X[j] + (((d.X[k] - d.X[j]) * f) >> 8), h), py = outY(d.Y[j] + (((d.Y[k] - d.Y[j]) * f) >> 8), h);
   const a = ((d.A[j] >> 6) + (SIN[(s.t * 17) & 1023] >> 10)) & 1023;
   const Tx = SIN[(a + 256) & 1023], Ty = SIN[a], key = pileOf(s, d, j) + 40;
-  const sc = tdiv(104960, d.w); // squares of the picture to an LED, Q8
-  const rad = tdiv(d.w * 17, 410) + 1, base = d.lv * 4;
+  const sc = tdiv(tdiv(104960 * 236, 206 + h), d.w); // squares of the picture to an LED, Q8
+  const rad = tdiv(4400, sc) + 1, base = d.lv * 4;
   let x0 = (px >> 6) - rad, x1 = (px >> 6) + rad, y0 = (py >> 6) - rad, y1 = (py >> 6) + rad;
   x0 = x0 < 0 ? 0 : x0;
   y0 = y0 < 0 ? 0 : y0;
@@ -557,7 +562,8 @@ function head(s, d, hs) {
       const row = 14 - ((fw * sc) >> 14), cl = ((sd < 0 ? -sd : sd) * sc) >> 14;
       if (row < 0 || row >= HH || cl >= HW) continue;
       const c = HM[row * HW + cl];
-      if (c === 0) continue;
+      // the mane is ruffle too: on a bare dragon only a crest of it is left
+      if (c === 0 || (c === 4 && cl * 48 > rf + 190)) continue;
       let sh = 36 + ((fw * lf + sd * ls) >> 13);
       sh = sh < 20 ? 20 : sh > 58 ? 58 : sh;
       const p = y * W + x;
