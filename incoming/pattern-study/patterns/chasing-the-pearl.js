@@ -457,14 +457,23 @@ function tick(s) {
   }
 }
 
-// the square: slabs under a few lanterns
+// the square: slabs under three lanterns, and the red paper of the firecrackers that opened the dance
+const LAMP = [12, 20, 54, 66, 16, 112]; // where the lanterns hang
 function square(s) {
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
-      const joint = (x & 15) === 7 || ((y + ((x + 8) >> 4) * 8) & 15) === 3;
-      let v = 14 + ((((x + 8) >> 4) * 5 + ((y + ((x + 8) >> 4) * 8 + 12) >> 4) * 3) & 7);
-      v += (SIN[(x * 9 + y * 5) & 1023] + SIN[(y * 11 - x * 7 + 300) & 1023]) >> 12;
-      s.GB[p] = (joint ? 29 : 28) * RW + 8 + (v < 2 ? 2 : v);
+      const u = (x + 8) >> 4, joint = (x & 15) === 7 || ((y + u * 8) & 15) === 3;
+      let v = 11 + ((u * 5 + ((y + u * 8 + 12) >> 4) * 3) & 7);
+      for (let i = 0; i < 6; i += 2) {
+        const q = 900 - (x - LAMP[i]) * (x - LAMP[i]) - (y - LAMP[i + 1]) * (y - LAMP[i + 1]);
+        if (q > 0) v += (q * 20) >> 10;
+      }
+      // the paper lies in drifts, as the wind has left it
+      let f = Math.imul(p + 1, 1664525) >>> 0;
+      f = Math.imul(f ^ (f >>> 15), 1013904223) >>> 0;
+      f = (f ^ (f >>> 13)) & 1023;
+      const red = f < ((SIN[(x * 13 + y * 7) & 1023] + SIN[(y * 11 - x * 9 + 200) & 1023]) >> 8) - 24;
+      s.GB[p] = red ? 33 * RW + 12 + (f & 3) * 6 + (v >> 1) : (joint ? 29 : 28) * RW + 8 + v;
     }
 }
 

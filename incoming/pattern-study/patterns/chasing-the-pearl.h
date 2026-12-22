@@ -555,15 +555,24 @@ static void tick() {
   }
 }
 
-// the square: slabs under a few lanterns
+// the square: slabs under three lanterns, and the red paper of the firecrackers that opened the dance
+static const uint8_t LAMP[6] = {12, 20, 54, 66, 16, 112};  // where the lanterns hang
 static void square() {
   for (int32_t y = 0, p = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, p++) {
       const int32_t u = (x + 8) >> 4;
       const bool joint = (x & 15) == 7 || ((y + u * 8) & 15) == 3;
-      int32_t v = 14 + ((u * 5 + ((y + u * 8 + 12) >> 4) * 3) & 7);
-      v += (sn(x * 9 + y * 5) + sn(y * 11 - x * 7 + 300)) >> 12;
-      GB[p] = (uint16_t)((joint ? 29 : 28) * RW + 8 + (v < 2 ? 2 : v));
+      int32_t v = 11 + ((u * 5 + ((y + u * 8 + 12) >> 4) * 3) & 7);
+      for (int32_t i = 0; i < 6; i += 2) {
+        const int32_t q = 900 - (x - LAMP[i]) * (x - LAMP[i]) - (y - LAMP[i + 1]) * (y - LAMP[i + 1]);
+        if (q > 0) v += (q * 20) >> 10;
+      }
+      // the paper lies in drifts, as the wind has left it
+      uint32_t f = (uint32_t)(p + 1) * 1664525u;
+      f = (f ^ (f >> 15)) * 1013904223u;
+      f = (f ^ (f >> 13)) & 1023;
+      const bool red = (int32_t)f < ((sn(x * 13 + y * 7) + sn(y * 11 - x * 9 + 200)) >> 8) - 24;
+      GB[p] = (uint16_t)(red ? 33 * RW + 12 + (int32_t)(f & 3) * 6 + (v >> 1) : (joint ? 29 : 28) * RW + 8 + v);
     }
 }
 
