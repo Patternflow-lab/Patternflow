@@ -88,7 +88,7 @@ const DYE = [
   [[40, 38, 60], [226, 216, 200], [255, 255, 255]], // porcelain
   [[0, 34, 34], [58, 158, 124], [196, 255, 220]], // celadon
   [[46, 6, 4], [186, 52, 20], [255, 176, 120]], // iron red
-  [[4, 4, 14], [26, 30, 56], [130, 150, 200]], // ink
+  [[14, 14, 40], [44, 49, 98], [160, 178, 236]], // ink
   [[0, 12, 60], [14, 78, 206], [150, 214, 255]], // cobalt
   [[60, 26, 0], [240, 158, 20], [255, 240, 160]], // ochre
   [[62, 6, 14], [242, 74, 62], [255, 200, 170]], // coral
@@ -405,8 +405,8 @@ export function draw(display, params) {
   for (let y = rim, k = 16; k > 0; rings++) {
     const i = rings, r = (Math.max(RR[y] - wall, 300) * k) >> 4;
     IY[i] = y * 128; IR[i] = r; II[i] = tdiv(8388608, r); IT[i] = (r * tilt) >> 8; IX[i] = CX[y];
-    IO[i] = ROW[y]; IA[i] = AT[y] - (16 - k) * 15; IE[i] = k < 16 ? 28 : 31 - LE[y]; IP[i] = PH[y];
-    ID[i] = clip(256 - (((y - rim) * dark) >> 8), 40, 256);
+    IO[i] = ROW[y]; IA[i] = AT[y] - Math.min(16 - k, 13) * 44; IE[i] = k < 16 ? 30 : 31 - LE[y]; IP[i] = PH[y];
+    ID[i] = clip(256 - (((y - rim) * dark) >> 8) - tdiv((y - rim) * 110, Math.max(floor - rim, 1)), 40, 256);
     if (y + 1 <= floor) y += 1;
     else if (k-- === 16) deep = rings;
   }
@@ -439,7 +439,7 @@ export function draw(display, params) {
           let c;
           if (J < a1 || J > b1) {
             const b = J < mid ? back : front;
-            c = look(s, ROW[rim], b, ROW[rim], b, 50 - (dx >> 9));
+            c = mix(look(s, ROW[rim], b, ROW[rim], b, 46 - (dx >> 9)), 0xffecd2, 112); // wet, it takes the lamp
           } else {
             while (i >= 0) {
               const d = i < rings ? X - IX[i] : 0;
@@ -507,7 +507,7 @@ export function draw(display, params) {
           const e = y & ~1, d = clip((SH[e] - iabs(X - SX[e])) >> 3, 0, SD[e]), g = (ROOM[y * W + x] * (256 - d)) >> 8;
           b = (((50 * g) >> 8) << 16) | (((36 * g) >> 8) << 8) | ((84 * g) >> 8);
         } else if (y < w1) {
-          const i = WU[y] + x, a = WA[i] + spin, w = WA[i] >= 0 && sn(a * 2 + WS[i]) + sn(a * 3 + 300) > 21000 ? WV[i] + 60 : WV[i];
+          const i = WU[y] + x, a = WA[i] + spin, w = WV[i] + (WA[i] < 0 ? 0 : clip((sn(a * 2 + WS[i]) + sn(a * 3 + 300) - 15000) >> 7, 0, 60));
           const u = (w * clip(96 + (WS[i] - (RR[foot] >> 5)) * 3, 96, 256)) >> 8;
           b = (u << 16) | (u << 8) | (u + 18);
         }

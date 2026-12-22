@@ -51,7 +51,7 @@ static const uint8_t DYE[ND][3][3] = {
     {{40, 38, 60}, {226, 216, 200}, {255, 255, 255}},  // porcelain
     {{0, 34, 34}, {58, 158, 124}, {196, 255, 220}},  // celadon
     {{46, 6, 4}, {186, 52, 20}, {255, 176, 120}},  // iron red
-    {{4, 4, 14}, {26, 30, 56}, {130, 150, 200}},  // ink
+    {{14, 14, 40}, {44, 49, 98}, {160, 178, 236}},  // ink
     {{0, 12, 60}, {14, 78, 206}, {150, 214, 255}},  // cobalt
     {{60, 26, 0}, {240, 158, 20}, {255, 240, 160}},  // ochre
     {{62, 6, 14}, {242, 74, 62}, {255, 200, 170}},  // coral
@@ -478,7 +478,7 @@ static int32_t mouth(int32_t X, int32_t rings, int32_t spin, const Row& top, int
     const int32_t J = F * 256 + 128;
     col[F].k = cov;
     if (J < a1 || J > b1) {
-      col[F].c = look(top, top, J < mid ? back : front, 50 - (dx >> 9));
+      col[F].c = mix(look(top, top, J < mid ? back : front, 46 - (dx >> 9)), 0xffecd2u, 112);  // wet, it takes the lamp
       continue;
     }
     while (i >= 0) {
@@ -692,16 +692,16 @@ void draw() {
     const Row& o = RW[y];
     Ring& g = big->rings[rings];
     g.skin = o.skin;
-    g.at = o.at - (16 - k) * 15;
+    g.at = o.at - imin(16 - k, 13) * 44;
     g.flat = k < 16;
-    g.lit = big->lit + (g.flat ? 28 : 31 - ((int32_t)(o.lit - big->lit) >> 6)) * 64;
+    g.lit = big->lit + (g.flat ? 30 : 31 - ((int32_t)(o.lit - big->lit) >> 6)) * 64;
     g.y = y * 128;
     g.r = (imax(o.rr - wall, 300) * k) >> 4;
     g.inv = 8388608 / g.r;
     g.rt = (g.r * tilt) >> 8;
     g.cx = o.cx;
     g.ph = o.ph;
-    g.dim = (int16_t)clip(256 - (((y - rim) * dark) >> 8), 40, 256);
+    g.dim = (int16_t)clip(256 - (((y - rim) * dark) >> 8) - (y - rim) * 110 / imax(floor - rim, 1), 40, 256);
     if (y + 1 <= floor) y++;
     else k--;
   }
@@ -742,7 +742,7 @@ void draw() {
       if (col[y].k >= 256) continue;
       const Wheel& e = wu[y][x];
       uint32_t u = e.v;
-      if (e.a >= 0 && sn((e.a + spin) * 2 + e.s) + sn((e.a + spin) * 3 + 300) > 21000) u += 60;
+      if (e.a >= 0) u += (uint32_t)clip((sn((e.a + spin) * 2 + e.s) + sn((e.a + spin) * 3 + 300) - 15000) >> 7, 0, 60);
       u = (u * (uint32_t)clip(96 + (e.s - footR) * 3, 96, 256)) >> 8;
       under(col[y], u << 16 | u << 8 | (u + 18));
     }
