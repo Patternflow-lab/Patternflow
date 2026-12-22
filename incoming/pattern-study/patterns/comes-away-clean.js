@@ -37,25 +37,25 @@ function noise(x, y, k) {
 }
 const PALS = [ // four soaps to a loaf
   [0xff2d78, 0xffd9c8, 0x00a8a0, 0x0c4a8c], [0x1430c8, 0x00b4ff, 0xe6fbff, 0xff5a96], [0xffb400, 0xff4614, 0xfff0c8, 0xc8145a],
-  [0x7828dc, 0xffa0dc, 0xfff0e6, 0x28c8c8], [0x00a050, 0xd2f03c, 0xffffe0, 0x007896], [0xe61e28, 0xffe6dc, 0xff8ca0, 0x5a0a50],
-  [0x1a1450, 0x5a50ff, 0xff78c8, 0xffe08c], [0x00c8aa, 0xf0fff0, 0xff8c50, 0xe61e64],
+  [0x7828dc, 0xffa0dc, 0xfff0e6, 0x28c8c8], [0x00a050, 0xd2f03c, 0xffffe0, 0x007896], [0xe61e28, 0xffe6dc, 0xff8ca0, 0x780a64],
+  [0x2818a0, 0x7a64ff, 0xff78c8, 0xffe08c], [0x00c8aa, 0xf0fff0, 0xff8c50, 0xe61e64],
 ];
 const CELL = [4096, 3264, 2432, 1984, 1600]; // how wide a die is, 256ths of a LED
 const NL = 6, MC = 26, MR = 46, NP = 160; // layers kept, most columns and rows of one, most pieces in the air
-const GAP = 92 * 256, TALL = 17; // from one blade to the next, and how tall a blade is
+const GAP = 92 * 256; // from one blade to the next
 const ST = sn(76), CT = cs(76); // the eye looks down on the wall by 27 degrees
 const FLAT = 214;
 
 const newLayer = () => ({
   pic: new Uint8Array(N), ramp: new Uint32Array(256), made: 0, kind: 0, seed: 0, u: 0, v: 0, w: 0, disc: new Int32Array(28),
   ph: 0, pv: 0, nc: 0, nr: 0, XB: new Int16Array(MC + 1), YB: new Int16Array(MR + 1), CI: new Uint8Array(W), RI: new Uint8Array(H), CX: new Uint8Array(W), CY: new Uint8Array(H),
-  gone: new Uint8Array(MC), act: new Uint8Array(MC), e: 0, sl: 0, top: new Int16Array(W),
+  gone: new Uint8Array(MC), e: 0, sl: 0,
 });
 const newState = () => {
   const L = [], P = [];
   for (let i = 0; i < NL; i++) L.push(newLayer());
   for (let i = 0; i < NP; i++) P.push({ on: 0, l: 0, cn: 1, rn: 1, u0: 0, v0: 0, u1: 0, v1: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, A: new Int32Array(9), ax: 0, ay: 0, az: 0, th: 0, w: 0, fuse: 0, hit: 0 });
-  return { init: 0, rs: 1, acc: 0, t: 0, L, P, first: 0, pal: -1, pal2: -1, kind: -1, k1: 0, k2: 512, k3: 0, k4: 15, cw: 0, ch: 0, d: 0, g1: 999, g2: 0 };
+  return { init: 0, rs: 1, acc: 0, t: 0, L, P, first: 0, pal: -1, pal2: -1, kind: -1, k1: 0, k2: 512, k3: 0, k4: 15, cw: 0, ch: 0, d: 0, tall: 0 };
 };
 // ---- a layer ----------------------------------------------------------------------------------------------------------------
 function design(s, L) {
@@ -63,22 +63,30 @@ function design(s, L) {
   s.pal2 = s.pal; s.pal = p;
   const C = PALS[p], o = rnd(s, 4), way = rnd(s, 2) ? 1 : 3;
   for (let i = 0; i < 256; i++) { const q = i * 3, a = o + way * (q >> 8); L.ramp[i] = mix(C[a & 3], C[(a + way) & 3], clip(((q & 255) - 88) * 3, 0, 256)); }
-  do p = rnd(s, 5); while (p === s.kind);
-  s.kind = L.kind = p; L.seed = rnd(s, 4096) * 8; L.w = rnd(s, 2); L.u = 8 + rnd(s, 48); L.v = 16 + rnd(s, 96);
-  for (let i = 0; i < 7; i++) { L.disc[i * 4] = rnd(s, 64); L.disc[i * 4 + 1] = rnd(s, 128); L.disc[i * 4 + 2] = 8 + rnd(s, 14); L.disc[i * 4 + 3] = 90 + rnd(s, 160); }
+  do p = rnd(s, 7); while (p === s.kind);
+  s.kind = L.kind = p; L.seed = rnd(s, 4096) * 8; L.w = rnd(s, 4); L.u = 8 + rnd(s, 48); L.v = 16 + rnd(s, 96);
+  for (let i = 0; i < 7; i++) { L.disc[i * 4] = rnd(s, 64); L.disc[i * 4 + 1] = rnd(s, 128); L.disc[i * 4 + 2] = 8 + rnd(s, 14); L.disc[i * 4 + 3] = 85 + 85 * rnd(s, 3); }
   L.ph = rnd(s, 256); L.pv = rnd(s, 256); L.made = 0;
 }
 const root = (dx, dy) => isqrt((dx * dx + dy * dy) * 256); // 16ths of a LED
+function angle(x, y) { // 1024 to the turn
+  const a = iabs(x), b = iabs(y); if (!a && !b) return 0;
+  const q = a > b ? tdiv(b * 256, a) : tdiv(a * 256, b), t = (q * (201 - ((q * 73) >> 8))) >> 8; // 128 to an eighth of it
+  let g = a > b ? t : 256 - t; if (x < 0) g = 512 - g;
+  return y < 0 ? -g : g;
+}
 function paint(L, rows) { // some more rows of its picture
   for (; rows > 0 && L.made < H; rows--, L.made++) for (let y = L.made, x = 0; x < W; x++) {
     let v = 0;
-    if (L.kind === 4) { for (let i = 0; i < 28; i += 4) if (root(x - L.disc[i], y - L.disc[i + 1]) < L.disc[i + 2] * 16) v = L.disc[i + 3]; }
+    if (L.kind === 4) { for (let i = 0; i < 28; i += 4) { const q = root(x - L.disc[i], y - L.disc[i + 1]) - L.disc[i + 2] * 16; if (q < 0) v = q < -80 && q > -128 ? 0 : L.disc[i + 3]; } }
     else {
       const n = noise(x * 9, y * 9, L.seed);
-      if (L.kind === 0) v = n * 3 + x * (L.w ? 3 : 1) + y * 2;
+      if (L.kind === 0) v = n * 3 + x * L.w + y * 2;
       else if (L.kind === 1) v = clip(y * 2 + n - 128, 0, 255);
       else if (L.kind === 2) v = (root(x - L.u, y - L.v) >> 1) + n;
-      else v = ((L.w ? x : 64 - x) + y) * 7 + (n >> 1);
+      else if (L.kind === 3) v = ((L.w & 1 ? x : 64 - x) + y) * 7 + (n >> 1);
+      else if (L.kind === 5) v = (root(x - L.u, y - L.v) * (190 + ((sn(angle(x - L.u, y - L.v) * (L.w + 4)) * 60) >> 14))) >> 8;
+      else v = (iabs(((x + L.u) & (L.w & 1 ? 31 : 63)) - (L.w & 1 ? 16 : 32)) + (L.w & 2 ? y : 127 - y)) * 6 + (n >> 2);
       v &= 511; if (v > 255) v = 511 - v;
     }
     L.pic[y * W + x] = v;
@@ -99,9 +107,9 @@ const edge = (L, x) => L.e + ((x - 32) * L.sl); // how far down the blade behind
 // which cells hold on to each other round this one: four by two, two by two, two by one, or none
 const CL = new Int32Array(4);
 function clump(s, L, c, r) {
-  const h = hash((c >> 2) + L.seed, r >> 1), k = s.k4 + 256;
-  if ((h & 511) < k - 230) { CL[0] = c & ~3; CL[1] = r & ~1; CL[2] = 4; CL[3] = 2; }
-  else if (((h >>> (9 + (c & 2))) & 511) < k - 60) { CL[0] = c & ~1; CL[1] = r & ~1; CL[2] = 2; CL[3] = 2; }
+  const two = s.ch < 3000 ? 1 : 0, h = hash((c >> 2) + L.seed, r >> two), k = s.k4 + 256; // tall ones hold only sideways
+  if ((h & 511) < k - 230) { CL[0] = c & ~3; CL[1] = r & ~two; CL[2] = 4; CL[3] = 1 + two; }
+  else if (((h >>> (9 + (c & 2))) & 511) < k - 60) { CL[0] = c & ~1; CL[1] = r & ~two; CL[2] = 2; CL[3] = 1 + two; }
   else if (((h >>> (14 + (c & 2) + (r & 1))) & 511) < k + 40 && k > 40) { CL[0] = c & ~1; CL[1] = r; CL[2] = 2; CL[3] = 1; }
   else { CL[0] = c; CL[1] = r; CL[2] = 1; CL[3] = 1; }
   CL[2] = Math.min(CL[2], L.nc - CL[0]); CL[3] = Math.min(CL[3], L.nr - CL[1]);
@@ -120,6 +128,7 @@ function turn(a, ax, ay, az, th) {
   }
 }
 const lean = (p) => -((p * p * 56) >> 16); // the blade pushes the top of it out
+const foot = (s, h, th) => -(s.d >> 1) - ((h * 128 * sn(th)) >> 14); // how far out its middle is: it turns about its foot
 // how far the blade is behind the clump in CL, 0 to 256
 const past = (L) => { const v0 = L.YB[CL[1]], v1 = L.YB[CL[1] + CL[3]]; return clip(tdiv(edge(L, (L.XB[CL[0]] + L.XB[CL[0] + CL[2]]) >> 1) - v0 * 256, v1 - v0), 0, 256); };
 function release(s, l, L) { // the clump in CL comes loose
@@ -127,7 +136,7 @@ function release(s, l, L) { // the clump in CL comes loose
   if (!f) return;
   f.on = 1; f.l = l; f.cn = CL[2]; f.rn = CL[3]; f.hit = 0;
   f.u0 = L.XB[CL[0]] + 1; f.u1 = L.XB[CL[0] + CL[2]]; f.v0 = L.YB[CL[1]] + 1; f.v1 = L.YB[CL[1] + CL[3]];
-  f.x = (f.u0 + f.u1) * 128; f.y = (f.v0 + f.v1) * 128; f.z = s.d >> 1;
+  f.x = (f.u0 + f.u1) * 128; f.y = (f.v0 + f.v1) * 128; f.z = foot(s, f.v1 - f.v0, lean(256));
   f.vx = rnd(s, 81) - 40 + (L.sl >> 3); f.vy = 10 + rnd(s, 30); f.vz = 40 + rnd(s, 90);
   turn(A0, 16384, 0, 0, lean(256)); for (let i = 0; i < 9; i++) f.A[i] = RT[i];
   spin(s, f, 5 + rnd(s, 9)); f.w = -f.w; f.fuse = 14 + rnd(s, 26) + ((s.k4 + 256) >> 3);
@@ -188,7 +197,7 @@ function size(s) { // of a cell, for the knobs
   const i = s.k2 >> 8, c = CELL[i] + (((CELL[Math.min(4, i + 1)] - CELL[i]) * (s.k2 & 255)) >> 8), g = 256 + ((iabs(s.k1) * 220) >> 8), low = (c * 230) >> 8;
   const cw = s.k1 < 0 ? tdiv(c * 256, g) : (c * g) >> 8, ch = s.k1 < 0 ? (low * g) >> 8 : tdiv(low * 256, g);
   if (cw === s.cw && ch === s.ch) return;
-  s.cw = cw; s.ch = ch; s.d = (c * 240) >> 8;
+  s.cw = cw; s.ch = ch; s.d = (c * 240) >> 8; s.tall = clip((ch >> 8) + 9, 17, 26); // the blade is taller than what is on it
   if (!s.init) return;
   for (let i = 0; i < 4; i++) { const L = at(s, i); grid(s, L); regrip(s, L); }
 }
@@ -225,7 +234,7 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, dark) {
     nx[i] = tdiv(-x * g * 256, mz); ny[i] = tdiv(-y * g * 256, mz); n0[i] = tdiv(HF[i] * 16384, mz);
     lu[i] = clip(110 + ((g * (z * 43 - y * 46 - x * 34)) >> 14), 40, 170);
   }
-  for (let i = 0; i < 3; i++) { const a = i === 0 ? 1 : 0, b = i === 2 ? 1 : 2, p = nx[a] - nx[b], q = ny[a] - ny[b]; sc[i] = tdiv(65536, Math.max(1, isqrt(p * p + q * q))); }
+  for (let i = 0; i < 3; i++) { const a = i === 0 ? 1 : 0, b = i === 2 ? 1 : 2, p = nx[a] - nx[b], q = ny[a] - ny[b]; sc[i] = tdiv(65536, Math.max(256, isqrt(p * p + q * q))); }
   const front = V[8] >= 0, x0 = Math.max(0, (cx - ex) >> 8), x1 = Math.min(W - 1, (cx + ex) >> 8), y0 = Math.max(0, (cy - ey) >> 8), y1 = Math.min(H - 1, (cy + ey) >> 8);
   const um = (u0 + u1) * 128, vm = (v0 + v1) * 128, back = tdiv(65536, near);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -245,13 +254,14 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, dark) {
     FB[p] = cov < 256 ? mix(FB[p], c, cov) : c;
   }
 }
-function steel(x, d, e) { // the blade, d LEDs down from its back
-  if (d > TALL - 3) return 0xe8f4ff;
+function steel(x, d, up, e) { // the blade, d LEDs down from its back and up from its edge
+  if (up < 2) return 0xe8f4ff;
   const g = (x * 9 + d * 6 + (e >> 5)) & 255;
-  let c = d < 2 ? 0x1c2234 : d < 3 ? 0xd2dcf0 : mix(0x46526e, 0xa0aeca, d * 14);
+  let c = d < 2 ? 0x1c2234 : d < 3 ? 0xd2dcf0 : mix(0x46526e, 0xa0aeca, d * 9);
   if (g < 46) c = mix(c, 0xffffff, g < 8 || g > 38 ? 70 : 170);
   return c;
 }
+const BRASS = [0xffd878, 0xd89a30, 0xa86818, 0x40240c];
 function faces(s) {
   for (let i = 0; i < 3; i++) { // the first LED of each column that still stands and does not lean
     const L = at(s, i);
@@ -263,17 +273,20 @@ function faces(s) {
       const r = L.RI[y], cy = L.CY[y], g = (q) => tdiv((comb - 512 - L.YB[q] * 256) * W, s.ch), a = g(r), b = g(r + 1), up = r & 1;
       for (let x = 0; x < W; x++) {
         if (i < 3 && y < TP[i][x]) continue; let hid = 0; for (let j = 0; j < i; j++) if (y >= TP[j][x]) hid = 1; if (hid) continue;
-        for (let j = 0; j < i; j++) { const B = at(s, j), e = (edge(B, x) + 128 >> 8) - y; if (e >= 0 && e < TALL) { hid = 1; FB[y * W + x] = steel(x, TALL - 1 - e, B.e); break; } } if (hid) continue;
+        for (let j = 0; j < i; j++) { const B = at(s, j), e = (edge(B, x) + 128 >> 8) - y; if (e >= 0 && e < s.tall) { hid = 1; FB[y * W + x] = steel(x, s.tall - 1 - e, e, B.e); break; } } if (hid) continue;
         let k = FLAT + 10;
         if (y * 256 < comb) { const over = (up ? W - 1 - x : x) < a, under = (up ? x : W - 1 - x) < b; k = shade(L.CX[x], cy === 0 || cy === 1 ? (over ? cy : 2) : cy === 3 && !under ? 2 : cy, under ? wear(L.CI[x], r) : 0); }
         FB[y * W + x] = dim(L.ramp[L.pic[y * W + x]], k);
       }
     }
-    if (i && comb > -1024) { // the comb, and the wheel that goes to and fro behind it
-      const cy = comb >> 8;
-      for (let x = 0; x < W; x++) { for (let q = 0; q < 4; q++) { const y = cy + q; if (y >= 0 && y < H) FB[y * W + x] = [0xffd878, 0xd89a30, 0xa86818, 0x40240c][q]; } if (L.CX[x] === 0) for (let q = 1; q < 4; q++) if (cy - q >= 0 && cy - q < H) FB[(cy - q) * W + x] = 0xf0f4ff; }
-      for (let r = 0; r <= L.nr; r++) { const a = tdiv((comb - 512 - L.YB[r] * 256) * W, s.ch); if (a <= 0 || a >= W) continue; const wx = (r & 1 ? W - 1 - a : a), wy = L.YB[r];
-        for (let y = Math.max(0, wy - 4); y <= Math.min(H - 1, wy + 4); y++) for (let x = Math.max(0, wx - 4); x <= Math.min(W - 1, wx + 4); x++) { const q = (x - wx) * (x - wx) + (y - wy) * (y - wy); if (q > 17) continue; FB[y * W + x] = q > 10 ? 0x40240c : q < 3 ? 0x40240c : q < 6 ? 0xd89a30 : 0xffd878; } }
+  }
+  for (let i = 1; i < 4; i++) { // the combs, and the wheel that goes to and fro behind each
+    const L = at(s, i), comb = at(s, i - 1).e - 44 * 256, cy = comb >> 8; if (cy < -4) continue;
+    for (let q = -3; q < 4; q++) { const y = cy + q; if (y >= 0 && y < H) for (let x = 0; x < W; x++) if (q >= 0) FB[y * W + x] = BRASS[q]; else if (L.CX[x] === 0) FB[y * W + x] = 0xf0f4ff; }
+    for (let r = 0; r <= L.nr; r++) {
+      const a = tdiv((comb - 512 - L.YB[r] * 256) * W, s.ch); if (a <= 0 || a >= W) continue;
+      const wx = r & 1 ? W - 1 - a : a, wy = L.YB[r];
+      for (let y = Math.max(0, wy - 4); y <= Math.min(H - 1, wy + 4); y++) for (let x = Math.max(0, wx - 4); x <= Math.min(W - 1, wx + 4); x++) { const q = (x - wx) * (x - wx) + (y - wy) * (y - wy); if (q <= 17) FB[y * W + x] = BRASS[q > 10 || q < 3 ? 3 : q < 6 ? 1 : 0]; }
     }
   }
 }
@@ -286,7 +299,7 @@ export function draw(display, params) {
       if (L.gone[c] >= L.nr) continue; clump(s, L, c, L.gone[c]); const p = past(L); if (!p || c !== CL[0] || !loose(L)) continue;
       const u0 = L.XB[c] + 1, u1 = L.XB[c + CL[2]], v0 = L.YB[CL[1]] + 1, v1 = L.YB[CL[1] + CL[3]]; if (v0 >= H) continue;
       const th = lean(p); turn(A0, 16384, 0, 0, th);
-      const z = -(s.d >> 1) - (((v1 - v0) * 128 * sn(th)) >> 14); // it turns about its foot
+      const z = foot(s, v1 - v0, th);
       box(L, (u0 + u1) * 128, (v0 + v1) * 128 + ((z * ST) >> 14), RT, u0, v0, u1, v1, s.d, 256, 0);
     }
   }
