@@ -36,7 +36,7 @@ for (let i = 0, a = 0; i <= 256; i++) { while (a < 256 && SIN[a] < i) a++; const
 // how a wet surface shines by the way it faces round: a sharp light from the left, a sheen beside it, a soft one from the right
 const bell = (x, w) => { const q = tdiv(x * x * 256, w * w); return tdiv(65536, 256 + q + tdiv(q * q, 300)); }; // 256 in the middle
 const SPEC = new Uint16Array(1024), SQ = new Uint8Array(1024); // the sharp light in the top byte, the rest in the low one; and how deep into a groove
-for (let i = 0; i < 1024; i++) { const a = i - 512, f = (v) => (v < 26 ? 0 : tdiv((v - 26) * 256, 230)); SPEC[i] = ((f(bell(a + 104, 44)) >> 1) << 8) | f(Math.min(255, ((bell(a + 104, 30) * 60) >> 8) + ((bell(a - 196, 44) * 80) >> 8))); SQ[i] = Math.min(255, (a * a) >> 10); }
+for (let i = 0; i < 1024; i++) { const a = i - 512, f = (v) => (v < 26 ? 0 : tdiv((v - 26) * 256, 230)); SPEC[i] = (((f(bell(a + 104, 44)) * 98) >> 8) << 8) | f(Math.min(255, ((bell(a + 104, 30) * 60) >> 8) + ((bell(a - 196, 44) * 80) >> 8))); SQ[i] = Math.min(255, (a * a) >> 10); }
 // moulds: the outline from crown to foot in 16 steps (percent of the foot), how deep the flutes are, how many, how far they swirl, how tall
 const MOULDS = [
   { p: [0, 36, 51, 60, 67, 73, 77, 81, 84, 87, 89, 91, 93, 95, 97, 99, 100], d: 240, n: 10, sw: 0, h: 100 },
@@ -51,19 +51,20 @@ const NM = 7;
 // flavours: where the jelly is thin, in between, and deep
 const FLAV = [
   [0xff8ca8, 0xff1440, 0x96001e], [0xffe08a, 0xffa000, 0xd25a00], [0xc8ff96, 0x3cdc32, 0x007828], [0x9cd8ff, 0x1478ff, 0x0a1eb4],
-  [0xe0aaff, 0xaa28ff, 0x5a0096], [0xffc896, 0xff5a0a, 0xb41e00], [0xa0fff0, 0x00d2be, 0x006478], [0xffffff, 0xf4ecff, 0xa88cdc],
+  [0xe0aaff, 0xaa28ff, 0x5a0096], [0xffc896, 0xff5a0a, 0xb41e00], [0xa0fff0, 0x00d2be, 0x006478], [0xffffff, 0xeae0ff, 0x8c70d2],
   [0xffb4e6, 0xff3cb4, 0xa00a78], [0xfff89a, 0xffe014, 0xf09600], [0xffbe64, 0xb44c00, 0x501600], [0xfff4c0, 0xffd26e, 0xdc8c1e],
 ];
 const NF = 12;
-// what is poured into one mould, from the crown down
-const POUR = [[0, 7, 0, 7], [3, 7, 3, 6], [2, 7, 8, 0], [0, 5, 1, 9], [4, 8, 7, 8], [6, 3, 4, 3], [5, 8, 7, 0], [9, 2, 6, 2], [8, 4, 3, 4], [1, 7, 5, 7], [2, 9, 7, 2], [0, 8, 4, 0], [7, 6, 7, 3], [4, 0, 5, 1]];
-const NPO = 14;
+// what each goes well beside, but the caramel and the custard
+const BESIDE = [[7, 8, 5, 1], [7, 0, 5, 9], [7, 9, 6, 1], [7, 6, 4, 8], [8, 3, 6, 0], [1, 7, 8, 9], [3, 2, 4, 9], [0, 3, 8, 6], [4, 7, 5, 0], [2, 5, 6, 8]];
 const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
-// a flavour by how much jelly the light came through, in 64 steps; the clearer it is the more of the dark behind shows
-const RAMP = new Uint32Array(NF * 64), GLOW = new Uint32Array(NF);
+// a flavour from the white of a highlight down, 64 steps, and on by how much jelly the light came through, 64 more; the clearer
+// it is the more of the dark behind shows
+const RAMP = new Uint32Array(NF * 128), GLOW = new Uint32Array(NF);
 function flavours(clear) {
   for (let f = 0; f < NF; f++) {
-    for (let i = 0; i < 64; i++) RAMP[f * 64 + i] = mix(i < 32 ? mix(FLAV[f][0], FLAV[f][1], i * 8) : mix(FLAV[f][1], FLAV[f][2], (i - 32) * 8), 0x140a2c, Math.min(256, (clear * (i + 8)) >> 6));
+    for (let i = 0; i < 64; i++) RAMP[f * 128 + 64 + i] = mix(i < 32 ? mix(FLAV[f][0], FLAV[f][1], i * 8) : mix(FLAV[f][1], FLAV[f][2], (i - 32) * 8), 0x140a2c, Math.min(256, (clear * (i + 8)) >> 6));
+    for (let i = 0; i < 64; i++) RAMP[f * 128 + i] = mix(0xffffff, RAMP[f * 128 + 64], i * 4);
     GLOW[f] = mix(FLAV[f][0], FLAV[f][1], 240);
   }
 }
@@ -95,7 +96,7 @@ function newState() {
     m: 0, rb: 0, h: 1, sl: 1, q: 256, on: 0, ox: 0, oa: 0, nl: 1, any: 0, f: new Int32Array(4), cut: new Int32Array(5), thr: 0, turn: 0,
     bk: new Int32Array(NB), ba: new Int32Array(NB), bv: new Int32Array(NB), bd: new Int32Array(NB), bt: new Int32Array(NB), r0: 0, r1: -1, o: 0, head: 0, foot: 0,
   });
-  return { init: 0, rs: 1, acc: 0, T, n: 0, cam: 0, camx: 0, next: 60, knock: 200, kt: 0, kdir: 1, kx: 0, ky: 0, lastf: 0, lastm: 0, k1: 0, k2: 512, k3: 0, k4: 15, clear: -1 };
+  return { init: 0, rs: 1, acc: 0, T, n: 0, cam: 0, camx: 0, next: 60, knock: 200, kt: 0, kdir: 1, kx: 0, ky: 0, lastm: 0, k1: 0, k2: 512, k3: 0, k4: 15, clear: -1 };
 }
 const HGT = [88, 43, 32, 25, 20], WID = [30, 25, 22, 20, 17]; // LEDs, by how many are asked for
 // a jelly is turned out with its foot at `foot`, on its way down
@@ -107,13 +108,9 @@ function spawn(s, foot, vy) {
   t.h = tdiv(tdiv(hh * MOULDS[m].h, 100) * (86 + rnd(s, 34)), 100); t.rb = tdiv(ww * (86 + rnd(s, 16)), 100);
   t.sl = tdiv(t.h * 64, NS); // between two slices, Q14
   const u = t.sl >> 10; t.q = clip(tdiv(tdiv(256 * 7744, u * u) * (65 + rnd(s, 90)), 100), 16, 1400); // springs by the slice: 256 where slices are 5.5 LEDs apart
-  t.nl = 2 + ((rnd(s, 7) + 3) >> 2); let bc = 99, bp = 0; // the pouring least like the last one
-  for (let q = 0; q < 6; q++) {
-    const c = (s.lastf + 1 + rnd(s, NPO - 1)) % NPO; let v = 0;
-    for (let a = 0; a < t.nl; a++) for (let b = 0; b < 3; b++) if (POUR[c][a] === POUR[s.lastf][b]) v += b ? 1 : 2;
-    if (v < bc) { bc = v; bp = c; }
-  }
-  s.lastf = bp; { const back = rnd(s, 2) ? t.nl - 1 : 0; for (let j = 0; j < 4; j++) t.f[j] = POUR[bp][j < t.nl ? iabs(back - j) : j]; } // from either end
+  t.nl = 2 + ((rnd(s, 7) + 3) >> 2);
+  const u1 = s.T[1].f; let c = 0; for (let q = 0; q < 8; q++) { c = rnd(s, 10); if (c !== u1[0] && c !== u1[1] && c !== u1[2]) break; } // not a flavour of the last one
+  for (let j = 0; j < 4; j++) { t.f[j] = c; let a = rnd(s, 4); if (j && BESIDE[c][a] === t.f[j - 1]) a = (a + 1) & 3; c = BESIDE[c][a]; }
   { let at = 0; for (let j = 0; j < 4; j++) { t.cut[j] = at; at += tdiv(1024, t.nl) + (j ? 0 : 60) + rnd(s, 160) - 80; } t.cut[4] = 9999; } // where each layer begins
   if (m === 4 && rnd(s, 3)) { t.nl = 2; t.f[0] = 10; t.f[1] = 11; t.cut[1] = 230; } // a custard under its caramel
   t.thr = 66 + rnd(s, 184); t.on = 0; t.ox = 0; t.oa = 0; t.turn = rnd(s, 1024);
@@ -164,7 +161,7 @@ function tick(s) {
   if (s.next <= 0) { spawn(s, T[0].Y[0] - 36 * ONE, 900 + hard * 24 + (rnd(s, 6) ? 0 : hard * 12)); s.next = 300 + rnd(s, 130) - ((hard * 3) >> 3); }
   if (s.knock <= 0) { s.kt = 24; s.kdir = rnd(s, 2) ? 1 : -1; s.knock = 200 + rnd(s, 260) - (hard >> 2); }
   s.kx = s.ky = 0;
-  if (s.kt) { s.kt--; const a = 400 + hard * 8; s.kx = s.kt >= 12 ? s.kdir * a : -s.kdir * a; s.ky = s.kt >= 12 ? -(a >> 1) : a >> 1; }
+  if (s.kt) { s.kt--; const a = 100 + hard * 9; s.kx = s.kt >= 12 ? s.kdir * a : -s.kdir * a; s.ky = s.kt >= 12 ? -(a >> 1) : a >> 1; }
   for (let i = 0; i < SUB; i++) springs(s);
   const top = T[0].on ? T[0] : T[1];
   s.cam += (top.Y[0] - 30 * ONE - s.cam) >> 5; s.camx += (((top.X[0] + T[2].X[0]) >> 1) - s.camx) >> 5;
@@ -266,20 +263,19 @@ function body(t, i, y, x0, x1) {
       if (cov <= 0) { LS[x] = 256; continue; }
     }
     const cu = w & 63, yy = y8 - ((sg * cu) >> 6), row = yy >> 8;
-    if (row !== at) { at = row; e = t.o + Math.max(row - r0, 0); rm = RM[e]; rn = RN[e]; rd = RD[e]; rs = RS[e]; fl = F[RL[e]] * 64; join = RJ[e]; gather = ((RV[e] - 520) * 43) >> 10; }
+    if (row !== at) { at = row; e = t.o + Math.max(row - r0, 0); rm = RM[e]; rn = RN[e]; rd = RD[e]; rs = RS[e]; fl = F[RL[e]] * 128; join = RJ[e]; gather = ((RV[e] - 520) * 43) >> 10; }
     // how much jelly the light came through: less in a groove and in the flutes of the far side seen through it, and what comes
     // in at the upper left gathers at the lower right
     const a = (w >> 6) & 1023, am = a * mn, p = (am + rm) & 1023, g = (w >> 16) + gather;
     let q = (cu * (256 - (((SQ[p] * 2 + SQ[(rn - am) & 1023]) * rd) >> 10))) >> 8;
     if (g > 0) q = Math.max(0, q - g);
+    const z = SPEC[a + (((p - 512) * rd) >> 10)], sp = (((z >> 8) * rs) >> 7) + (z & 255);
+    q += 64; q -= (q * sp) >> 8;
     let c = RAMP[fl + q];
     if (join) { // at a join some of the layer above or below
       const k = (yy & 255) - join, l = RL[e];
-      if (join > 0) { if (k > 0) c = mix(c, RAMP[F[l + 1] * 64 + q], k); } else if (k < 256) c = mix(RAMP[F[l - 1] * 64 + q], c, k);
+      if (join > 0) { if (k > 0) c = mix(c, RAMP[F[l + 1] * 128 + q], k); } else if (k < 256) c = mix(RAMP[F[l - 1] * 128 + q], c, k);
     }
-    const z = SPEC[a + (((p - 512) * rd) >> 10)];
-    let sp = 0;
-    if (z) { sp = Math.min(256, (((z >> 8) * rs) >> 7) + (z & 255)); c = mix(c, 0xffffff, sp); }
     LS[x] = sp;
     ROW[x] = cov < 256 ? mix(ROW[x], c, cov) : c;
   }

@@ -23,6 +23,7 @@
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
+#include "src/core_mem.h"
 #include "src/core_math.h"
 
 namespace NotQuiteSet {
@@ -39,7 +40,7 @@ constexpr int32_t NS = 7, NT = 12;        // slices in a jelly, and jellies kept
 constexpr int32_t ONE = 16384;            // a LED
 constexpr int32_t TILT = 36;              // how far from above we look, of 256
 constexpr int32_t RP = 360;               // rows of outline kept for one frame
-constexpr int32_t NM = 7, NF = 12, NPO = 14, NFR = 6, NB = 6;
+constexpr int32_t NM = 7, NF = 12, NFR = 6, NB = 6;
 
 float setK = 0.0f, mouldsK = 2.0f, joltK = 0.0f, fruitK = 0.06f;  // where the Lab opens them
 
@@ -62,10 +63,10 @@ static const Mould MOULDS[NM] = {
 // flavours: where the jelly is thin, in between, and deep
 static const uint32_t FLAV[NF][3] = {
     {0xff8ca8, 0xff1440, 0x96001e}, {0xffe08a, 0xffa000, 0xd25a00}, {0xc8ff96, 0x3cdc32, 0x007828}, {0x9cd8ff, 0x1478ff, 0x0a1eb4}, {0xe0aaff, 0xaa28ff, 0x5a0096},
-    {0xffc896, 0xff5a0a, 0xb41e00}, {0xa0fff0, 0x00d2be, 0x006478}, {0xffffff, 0xf4ecff, 0xa88cdc}, {0xffb4e6, 0xff3cb4, 0xa00a78}, {0xfff89a, 0xffe014, 0xf09600}, {0xffbe64, 0xb44c00, 0x501600}, {0xfff4c0, 0xffd26e, 0xdc8c1e},
+    {0xffc896, 0xff5a0a, 0xb41e00}, {0xa0fff0, 0x00d2be, 0x006478}, {0xffffff, 0xeae0ff, 0x8c70d2}, {0xffb4e6, 0xff3cb4, 0xa00a78}, {0xfff89a, 0xffe014, 0xf09600}, {0xffbe64, 0xb44c00, 0x501600}, {0xfff4c0, 0xffd26e, 0xdc8c1e},
 };
-// what is poured into one mould, from the crown down
-static const uint8_t POUR[NPO][4] = {{0, 7, 0, 7}, {3, 7, 3, 6}, {2, 7, 8, 0}, {0, 5, 1, 9}, {4, 8, 7, 8}, {6, 3, 4, 3}, {5, 8, 7, 0}, {9, 2, 6, 2}, {8, 4, 3, 4}, {1, 7, 5, 7}, {2, 9, 7, 2}, {0, 8, 4, 0}, {7, 6, 7, 3}, {4, 0, 5, 1}};
+// what each goes well beside, but the caramel and the custard
+static const uint8_t BESIDE[10][4] = {{7, 8, 5, 1}, {7, 0, 5, 9}, {7, 9, 6, 1}, {7, 6, 4, 8}, {8, 3, 6, 0}, {1, 7, 8, 9}, {3, 2, 4, 9}, {0, 3, 8, 6}, {4, 7, 5, 0}, {2, 5, 6, 8}};
 static const uint8_t HGT[5] = {88, 43, 32, 25, 20}, WID[5] = {30, 25, 22, 20, 17};  // LEDs, by how many are asked for
 
 struct Jelly {
@@ -76,7 +77,7 @@ struct Jelly {
 };
 static Jelly pool[NT];
 static Jelly* T[NT];
-static int32_t n = 0, cam = 0, camx = 0, nextT = 60, knock = 200, kt = 0, kdir = 1, kx = 0, ky = 0, lastf = 0, lastm = 0;
+static int32_t n = 0, cam = 0, camx = 0, nextT = 60, knock = 200, kt = 0, kdir = 1, kx = 0, ky = 0, lastm = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 static uint32_t rs = 1, acc = 0;
 static bool started = false;
@@ -87,7 +88,8 @@ static int16_t SINE[1024];
 static uint32_t UT[513];
 static uint16_t SPEC[1024];  // the sharp light in the top byte, the rest in the low one
 static uint8_t SQ[1024];     // how deep into a groove
-static uint32_t RAMP[NF * 64], GLOW[NF], FRUIT[NFR * 256];
+static uint32_t RAMP[NF * 128], GLOW[NF];
+static uint32_t* FRUIT = nullptr;
 static uint8_t NYT[1024];  // how far up a slope faces, by how steep it is
 static int32_t clearK = -1;
 
@@ -139,16 +141,21 @@ static int32_t bell(int32_t x, int32_t w) {  // 256 in the middle
   return (int32_t)(65536 / (256 + (int64_t)q + (int64_t)q * q / 300));
 }
 
-// a flavour by how much jelly the light came through, in 64 steps; the clearer it is the more of the dark behind shows
+// a flavour from the white of a highlight down, 64 steps, and on by how much jelly the light came through, 64 more; the clearer
+// it is the more of the dark behind shows
 static void flavours(int32_t clear) {
   for (int32_t f = 0; f < NF; f++) {
+    uint32_t* const R = RAMP + f * 128;
     for (int32_t i = 0; i < 64; i++)
-      RAMP[f * 64 + i] = mix(i < 32 ? mix(FLAV[f][0], FLAV[f][1], i * 8) : mix(FLAV[f][1], FLAV[f][2], (i - 32) * 8), 0x140a2c, (uint32_t)imin(256, (clear * (i + 8)) >> 6));
+      R[64 + i] = mix(i < 32 ? mix(FLAV[f][0], FLAV[f][1], i * 8) : mix(FLAV[f][1], FLAV[f][2], (i - 32) * 8), 0x140a2c, (uint32_t)imin(256, (clear * (i + 8)) >> 6));
+    for (int32_t i = 0; i < 64; i++) R[i] = mix(0xffffff, R[64], i * 4);
     GLOW[f] = mix(FLAV[f][0], FLAV[f][1], 240);
   }
 }
 
 void setup() {
+  FRUIT = static_cast<uint32_t*>(PFMem::alloc(NFR * 256 * sizeof(uint32_t)));
+  if (!FRUIT) return;
   // Bhaskara's sine, 1024 to the turn, Q8, and from it the angle whose sine is i/256
   for (int32_t i = 0; i < 512; i++) {
     const int32_t v = i * (512 - i), q = imin(256, v * 4096 / (1310720 - 4 * v));
@@ -165,7 +172,7 @@ void setup() {
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t a = i - 512;
     const int32_t p = bell(a + 104, 44), q = imin(255, ((bell(a + 104, 30) * 60) >> 8) + ((bell(a - 196, 44) * 80) >> 8)), g = a * 4;
-    SPEC[i] = (uint16_t)(((p < 26 ? 0 : (p - 26) * 256 / 230 >> 1) << 8) | (q < 26 ? 0 : (q - 26) * 256 / 230));
+    SPEC[i] = (uint16_t)(((p < 26 ? 0 : ((p - 26) * 256 / 230 * 98) >> 8) << 8) | (q < 26 ? 0 : (q - 26) * 256 / 230));
     SQ[i] = (uint8_t)imin(255, (a * a) >> 10);
     NYT[i] = (uint8_t)imin(255, bell(clip(g * 256 / isqrt(65536 + g * g), -255, 255) - 150, 80));
   }
@@ -217,21 +224,18 @@ static void spawn(int32_t foot, int32_t vy) {
   const int32_t u = t.sl >> 10;
   t.q = clip(256 * 7744 / (u * u) * (65 + rnd(90)) / 100, 16, 1400);  // springs by the slice: 256 where slices are 5.5 LEDs apart
   t.nl = 2 + ((rnd(7) + 3) >> 2);
-  int32_t bc = 99, bp = 0;  // the pouring least like the last one
-  for (int32_t z = 0; z < 6; z++) {
-    const int32_t c = (lastf + 1 + rnd(NPO - 1)) % NPO;
-    int32_t v = 0;
-    for (int32_t a = 0; a < t.nl; a++)
-      for (int32_t b = 0; b < 3; b++)
-        if (POUR[c][a] == POUR[lastf][b]) v += b ? 1 : 2;
-    if (v < bc) {
-      bc = v;
-      bp = c;
-    }
+  const int32_t* const was = T[1]->f;
+  int32_t c = 0;
+  for (int32_t z = 0; z < 8; z++) {  // not a flavour of the last one
+    c = rnd(10);
+    if (c != was[0] && c != was[1] && c != was[2]) break;
   }
-  lastf = bp;
-  const int32_t back = rnd(2) ? t.nl - 1 : 0;  // from either end
-  for (int32_t j = 0; j < 4; j++) t.f[j] = POUR[bp][j < t.nl ? iabs(back - j) : j];
+  for (int32_t j = 0; j < 4; j++) {
+    t.f[j] = c;
+    int32_t a = rnd(4);
+    if (j && BESIDE[c][a] == t.f[j - 1]) a = (a + 1) & 3;
+    c = BESIDE[c][a];
+  }
   for (int32_t j = 0, at = 0; j < 4; j++) {  // where each layer begins
     t.cut[j] = at;
     at += 1024 / t.nl + (j ? 0 : 60) + rnd(160) - 80;
@@ -342,7 +346,7 @@ static void tick() {
   kx = ky = 0;
   if (kt) {
     kt--;
-    const int32_t a = 400 + hard * 8;
+    const int32_t a = 100 + hard * 9;
     kx = kt >= 12 ? kdir * a : -kdir * a;
     ky = kt >= 12 ? -(a >> 1) : a >> 1;
   }
@@ -360,6 +364,7 @@ static void tick() {
 }
 
 void update(float dt, const InputFrame& input) {
+  if (!FRUIT) return;
   PFParams::apply(input, 0, &setK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &mouldsK, 1.0f, 5.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &joltK, -1.0f, 1.0f, 2.0f / 48.0f);
@@ -500,7 +505,7 @@ static void body(const Jelly& t, int32_t i, int32_t y, int32_t x0, int32_t x1) {
       rn = RN[e];
       rd = RD[e];
       shine = RS[e];
-      FL = RAMP + t.f[RL[e]] * 64;
+      FL = RAMP + t.f[RL[e]] * 128;
       join = RJ[e];
       gather = ((RV[e] - 520) * 43) >> 10;
     }
@@ -509,18 +514,15 @@ static void body(const Jelly& t, int32_t i, int32_t y, int32_t x0, int32_t x1) {
     const int32_t a = (w >> 6) & 1023, am = a * mn, p = (am + rm) & 1023, g = ((int32_t)w >> 16) + gather;
     int32_t q = (cu * (256 - (((SQ[p] * 2 + SQ[(rn - am) & 1023]) * rd) >> 10))) >> 8;
     if (g > 0) q = imax(0, q - g);
+    const int32_t z = SPEC[a + (((p - 512) * rd) >> 10)], sp = (((z >> 8) * shine) >> 7) + (z & 255);
+    q += 64;
+    q -= (q * sp) >> 8;
     uint32_t c = FL[q];
     if (join) {  // at a join some of the layer above or below
       const int32_t k = (yy & 255) - join, l = RL[e];
       if (join > 0) {
-        if (k > 0) c = mix(c, RAMP[t.f[l + 1] * 64 + q], k);
-      } else if (k < 256) c = mix(RAMP[t.f[l - 1] * 64 + q], c, k);
-    }
-    const int32_t z = SPEC[a + (((p - 512) * rd) >> 10)];
-    int32_t sp = 0;
-    if (z) {
-      sp = imin(256, (((z >> 8) * shine) >> 7) + (z & 255));
-      c = mix(c, 0xffffff, sp);
+        if (k > 0) c = mix(c, RAMP[t.f[l + 1] * 128 + q], k);
+      } else if (k < 256) c = mix(RAMP[t.f[l - 1] * 128 + q], c, k);
     }
     LS[x] = (int16_t)sp;
     return c;
@@ -565,6 +567,10 @@ static void body(const Jelly& t, int32_t i, int32_t y, int32_t x0, int32_t x1) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!FRUIT) {
+    PFCanvas::present();
+    return;
+  }
   const int32_t clear = clip(k4 - 15, 0, 240);
   if (clear != clearK) {
     clearK = clear;
