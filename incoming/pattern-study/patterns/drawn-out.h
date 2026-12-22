@@ -40,7 +40,7 @@ constexpr int32_t CW = 128, CH = 256, CN = CW * CH;  // the paper in half LEDs
 constexpr int32_t MN = 150, MS = 5;                  // points in the longest string, and strings at once
 constexpr int32_t TICK = 16667;                      // 60 ticks a second
 constexpr int32_t D = 2560;                          // between two points, 1024 to the LED
-constexpr int32_t LAY = 0, BEAT = 1, PULL = 2, REST = 3;
+constexpr int32_t PLAN = 0, LAY = 1, BEAT = 2, PULL = 3, REST = 4;
 constexpr int32_t SLIDE_T = 54;  // ticks a finished sheet takes to go
 constexpr int32_t WIPE_T = 40;   // and ticks the paper under it takes to be wiped
 constexpr int32_t NS = 10;
@@ -76,7 +76,7 @@ static int32_t seed[MS], dye[MS], pulled[MS], go[MS], done[MS], dir[MS], age[MS]
 static int32_t occ[32], GX[W], GY[H];
 static uint32_t cord[MS], rs = 1, gs = 1, t = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15;
-static int32_t n = 2, cnt = 112, phase = LAY, pt = 0, sheet = 0, next = 0, off = 0, slide = 0, wiped = 0, last = 0, hurry = 0, p1 = 0, kind = 0, throws = 0, dyeAt = 0;
+static int32_t n = 2, cnt = 112, phase = PLAN, then = LAY, pj = 0, pt = 0, sheet = 0, next = 0, off = 0, slide = 0, wiped = 0, last = 0, hurry = 0, p1 = 0, kind = 0, throws = 0, dyeAt = 0;
 static bool init = false;
 static uint32_t inkC;  // what the patch being filled is filled with: colour, how thick, the way its silk runs
 static int32_t inkA, inkC2, inkS2;
@@ -257,18 +257,19 @@ static void plan(int32_t j) {
   gen(j, bs, true);
   sway[j] = rnd(3) ? 0 : 3000 + rnd(4000);
 }
-static void newThrow() {
+// how the strings of a throw lie is worked out one string a tick, and then the throw goes on to the phase it is for
+static void newThrow(int32_t to) {
   n = clip((k2 + 128) >> 8, 1, 5);
   cnt = COUNT[n - 1];
   p1 = k1;
   for (int32_t j = 0; j < n; j++) {
     dye[j] = dyeAt++ % 3;
-    plan(j);
     pulled[j] = done[j] = age[j] = 0;
-    go[j] = j * 26 + rnd(14);
+    go[j] = 4 + j * 26 + rnd(14);
   }
-  phase = LAY;
-  pt = 0;
+  phase = PLAN;
+  then = to;
+  pj = 0;
   throws++;
   hurry = 0;
 }
@@ -303,8 +304,7 @@ static void newSheet() {
   throws = 0;
   dyeAt = rnd(3);
   memset(occ, 0, sizeof occ);
-  newThrow();
-  phase = PULL;
+  newThrow(PULL);
 }
 
 static inline void dab(int32_t x, int32_t y) {
@@ -360,18 +360,19 @@ static void settle() {
   }
   nl = 0;
 }
-// a string with more paint than it can hold prints the line it was laid in before it moves
-static void blot(int32_t j) {
+// a string with more paint than it can hold prints the line it was laid in before it moves, a quarter of it a tick
+static void blot(int32_t j, int32_t k) {
   const int32_t w = k4 * 7;  // 1024ths of a LED
   if (w < 256) return;
   const uint32_t c0 = SHEETS[sheet][1 + dye[j] * 2], c1 = SHEETS[sheet][2 + dye[j] * 2];
   inkA = 256;
   int32_t px = 0, py = 0, qx = 0, qy = 0;
-  for (int32_t i = 0; i < cnt; i++) {
+  const int32_t from = imax(0, ((cnt * k) >> 2) - 1), to = (cnt * (k + 1)) >> 2;
+  for (int32_t i = from; i < to; i++) {
     const int32_t x = X[j][i], y = Y[j][i], i0 = i ? i - 1 : 0, i1 = i < cnt - 1 ? i + 1 : i;
     const int32_t dx = X[j][i1] - X[j][i0], dy = Y[j][i1] - Y[j][i0], l = imax(1, isqrt(dx * dx + dy * dy)), nx = -dy * w / l, ny = dx * w / l;
     const int32_t ax = (x + nx) >> 5, ay = (y + ny) >> 5, bx = (x - nx) >> 5, by = (y - ny) >> 5;
-    if (i) {
+    if (i > from) {
       const int32_t l2 = imax(1, (dx * dx + dy * dy) >> 7);
       inkC = mix(c0, c1, (uint32_t)(i * 256 / cnt));
       inkC2 = clip((dx * dx - dy * dy) / l2, -127, 127);
@@ -388,7 +389,7 @@ static void blot(int32_t j) {
 static void pull(int32_t j) {
   int32_t *const x = X[j], *const y = Y[j];
   const int32_t v = imin(1750, 260 + age[j] * (hurry ? 60 : 22));
-  if (!age[j]++) blot(j);
+  age[j]++;
   memcpy(OX, x, cnt * sizeof(int32_t));
   memcpy(OY, y, cnt * sizeof(int32_t));
   // the pull draws every bend in, the bends nearest the hand hardest, and the string slides up its own groove
@@ -461,7 +462,13 @@ static void tick() {
   t++;
   pt++;
   if (slide && ++slide > SLIDE_T) slide = 0;
-  if (phase == LAY) {
+  if (phase == PLAN) {
+    plan(pj++);
+    if (pj == n) {
+      phase = then;
+      pt = 0;
+    }
+  } else if (phase == LAY) {
     if (pt > 50) {
       phase = BEAT;
       pt = 0;
@@ -476,7 +483,9 @@ static void tick() {
     for (int32_t j = 0; j < n; j++) {
       if (done[j]) continue;
       all = false;
-      if (pt > go[j]) pull(j);
+      const int32_t w = pt - go[j];
+      if (w > 0) pull(j);
+      else if (w > -4) blot(j, w + 3);
     }
     settle();
     if (all) {
@@ -486,10 +495,10 @@ static void tick() {
       if (hurry || throws * n >= 5 || throws >= 3) lastThrow();
     }
   } else {
-    if (last && wiped < CN) wipe(imin(CN, CN * pt / WIPE_T));
+    if (last && wiped < CN) wipe(imin(CN, CN * pt / (hurry ? 10 : WIPE_T)));
     if (pt > (hurry ? 10 : last ? 200 : 20)) {
       if (last) newSheet();
-      else newThrow();
+      else newThrow(LAY);
     }
   }
 }
@@ -500,10 +509,8 @@ static void turned() {
   if (phase < PULL) {
     if (m != n) {
       throws--;
-      const int32_t ph = phase;
-      newThrow();
-      if (ph == BEAT) phase = BEAT;
-    } else {
+      newThrow(phase == PLAN ? then : phase);
+    } else if (phase != PLAN) {
       p1 = k1;
       for (int32_t j = 0; j < n; j++) gen(j, seed[j], false);
       if (phase == BEAT) pt = 0;
@@ -532,7 +539,7 @@ void update(float dt, const InputFrame& input) {
     newSheet();
     slide = 0;
     while (phase != REST) tick();
-    newThrow();
+    newThrow(LAY);
     while (phase != PULL) tick();
   }
   turned();
@@ -555,7 +562,7 @@ void draw() {
   }
   memset(OV, 0, N);
   // the strings, a LED and a half wide
-  if (phase != REST) {
+  if (phase != PLAN && phase != REST) {
     for (int32_t j = 0; j < n; j++) {
       if (done[j]) continue;
       const int32_t from = phase == LAY ? imax(0, cnt - pt * cnt / 46) : 0;

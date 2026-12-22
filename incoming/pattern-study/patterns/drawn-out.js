@@ -26,7 +26,7 @@ const CW = 128, CH = 256, CN = CW * CH; // the paper in half LEDs
 const MN = 150, MS = 5; // points in the longest string, and strings at once
 const TICK = 16667; // 60 ticks a second
 const D = 2560; // between two points, 1024 to the LED
-const LAY = 0, BEAT = 1, PULL = 2, REST = 3;
+const PLAN = 0, LAY = 1, BEAT = 2, PULL = 3, REST = 4;
 const SLIDE_T = 54; // ticks a finished sheet takes to go
 const WIPE_T = 40; // and ticks the paper under it takes to be wiped
 // Bhaskara's sine, 1024 to the turn, Q14. Angles are 65536 to the turn
@@ -61,7 +61,7 @@ function newState() {
     init: 0, acc: 0, rs: 1, t: 0, k1: 0, k2: 512, k3: 0, k4: 15,
     X: new Int32Array(MN * MS), Y: new Int32Array(MN * MS),
     n: 2, cnt: 112, seed: new Int32Array(MS), dye: new Int32Array(MS), pulled: new Int32Array(MS), go: new Int32Array(MS), done: new Int32Array(MS), dir: new Int32Array(MS), age: new Int32Array(MS),
-    phase: LAY, pt: 0, sheet: 0, next: 0, off: 0, slide: 0, wiped: 0, last: 0, hurry: 0, p1: 0, kind: 0, throws: 0, dyeAt: 0,
+    phase: PLAN, then: LAY, pj: 0, pt: 0, sheet: 0, next: 0, off: 0, slide: 0, wiped: 0, last: 0, hurry: 0, p1: 0, kind: 0, throws: 0, dyeAt: 0,
     occ: new Int32Array(32), gx: new Int32Array(MS), gy: new Int32Array(MS), sway: new Int32Array(MS),
     CO: new Uint32Array(CN), // RGB 8:8:8
     CC: new Int8Array(CN), CS: new Int8Array(CN),
@@ -147,10 +147,11 @@ function plan(s, j) {
   gen(s, j, bs, 1);
   s.sway[j] = rnd(s, 3) ? 0 : 3000 + rnd(s, 4000);
 }
-function newThrow(s) {
+// how the strings of a throw lie is worked out one string a tick, and then the throw goes on to the phase it is for
+function newThrow(s, then) {
   s.n = clip((s.k2 + 128) >> 8, 1, 5); s.cnt = COUNT[s.n - 1]; s.p1 = s.k1;
-  for (let j = 0; j < s.n; j++) { s.dye[j] = s.dyeAt++ % 3; plan(s, j); s.pulled[j] = 0; s.done[j] = 0; s.age[j] = 0; s.go[j] = j * 26 + rnd(s, 14); }
-  s.phase = LAY; s.pt = 0; s.throws++; s.hurry = 0;
+  for (let j = 0; j < s.n; j++) { s.dye[j] = s.dyeAt++ % 3; s.pulled[j] = 0; s.done[j] = 0; s.age[j] = 0; s.go[j] = 4 + j * 26 + rnd(s, 14); }
+  s.phase = PLAN; s.then = then; s.pj = 0; s.throws++; s.hurry = 0;
 }
 // the halves of LEDs are wiped for the next sheet while the finished one, kept in whole LEDs, still lies there
 function wipe(s, to) {
@@ -167,8 +168,7 @@ function newSheet(s) {
   s.sheet = s.next; s.off = s.kind; s.slide = 1;
   s.kind = (s.kind + 1 + rnd(s, 3)) & 3;
   s.throws = 0; s.dyeAt = rnd(s, 3); s.occ.fill(0);
-  newThrow(s);
-  s.phase = PULL;
+  newThrow(s, PULL);
 }
 const NS = SHEETS.length;
 // one triangle of swept paper, corners in 16ths of a half LED
@@ -215,17 +215,18 @@ function settle(s) {
 }
 const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
 const OX = new Int32Array(MN), OY = new Int32Array(MN);
-// a string with more paint than it can hold prints the line it was laid in before it moves
-function blot(s, j) {
+// a string with more paint than it can hold prints the line it was laid in before it moves, a quarter of it a tick
+function blot(s, j, k) {
   const o = j * MN, w = s.k4 * 7, P = SHEETS[s.sheet], c0 = P[1 + s.dye[j] * 2], c1 = P[2 + s.dye[j] * 2]; // 1024ths of a LED
   if (w < 256) return;
   Q.al = 256;
   let px = 0, py = 0, qx = 0, qy = 0;
-  for (let i = 0; i < s.cnt; i++) {
+  const from = Math.max(0, ((s.cnt * k) >> 2) - 1), to = (s.cnt * (k + 1)) >> 2;
+  for (let i = from; i < to; i++) {
     const x = s.X[o + i], y = s.Y[o + i], i0 = i ? i - 1 : 0, i1 = i < s.cnt - 1 ? i + 1 : i;
     const dx = s.X[o + i1] - s.X[o + i0], dy = s.Y[o + i1] - s.Y[o + i0], l = Math.max(1, isqrt(dx * dx + dy * dy)), nx = tdiv(-dy * w, l), ny = tdiv(dx * w, l);
     const ax = (x + nx) >> 5, ay = (y + ny) >> 5, bx = (x - nx) >> 5, by = (y - ny) >> 5;
-    if (i) {
+    if (i > from) {
       const l2 = Math.max(1, (dx * dx + dy * dy) >> 7);
       Q.c = mix(c0, c1, tdiv(i * 256, s.cnt)); Q.c2 = clip(tdiv(dx * dx - dy * dy, l2), -127, 127); Q.s2 = clip(tdiv(2 * dx * dy, l2), -127, 127);
       tri(s, px, py, ax, ay, bx, by); tri(s, px, py, bx, by, qx, qy);
@@ -236,7 +237,7 @@ function blot(s, j) {
 function pull(s, j) {
   const n = s.cnt, o = j * MN, X = s.X, Y = s.Y;
   const v = Math.min(1750, 260 + s.age[j] * (s.hurry ? 60 : 22));
-  if (!s.age[j]++) blot(s, j);
+  s.age[j]++;
   for (let i = 0; i < n; i++) { OX[i] = X[o + i]; OY[i] = Y[o + i]; }
   // the pull draws every bend in, the bends nearest the hand hardest, and the string slides up its own groove
   const ten = 4 + (((s.k3 + 256) * 110) >> 9), f = tdiv(v * 256, D), rub = 256 - ((s.k3 * 216) >> 8);
@@ -291,11 +292,12 @@ function pull(s, j) {
 function tick(s) {
   s.t++; s.pt++;
   if (s.slide && ++s.slide > SLIDE_T) s.slide = 0;
-  if (s.phase === LAY) { if (s.pt > 50) { s.phase = BEAT; s.pt = 0; } }
+  if (s.phase === PLAN) { plan(s, s.pj++); if (s.pj === s.n) { s.phase = s.then; s.pt = 0; } }
+  else if (s.phase === LAY) { if (s.pt > 50) { s.phase = BEAT; s.pt = 0; } }
   else if (s.phase === BEAT) { if (s.pt > 24) { s.phase = PULL; s.pt = 0; } }
   else if (s.phase === PULL) {
     let all = 1;
-    for (let j = 0; j < s.n; j++) if (!s.done[j]) { all = 0; if (s.pt > s.go[j]) pull(s, j); }
+    for (let j = 0; j < s.n; j++) if (!s.done[j]) { all = 0; const w = s.pt - s.go[j]; if (w > 0) pull(s, j); else if (w > -4) blot(s, j, w + 3); }
     settle(s);
     if (all) {
       s.phase = REST; s.pt = 0;
@@ -303,8 +305,8 @@ function tick(s) {
       if (s.last) { s.wiped = 0; s.next = (s.sheet + 1 + rnd(s, NS - 4)) % NS; }
     }
   } else {
-    if (s.last && s.wiped < CN) wipe(s, Math.min(CN, tdiv(CN * s.pt, WIPE_T)));
-    if (s.pt > (s.hurry ? 10 : s.last ? 200 : 20)) { if (s.last) newSheet(s); else newThrow(s); }
+    if (s.last && s.wiped < CN) wipe(s, Math.min(CN, tdiv(CN * s.pt, s.hurry ? 10 : WIPE_T)));
+    if (s.pt > (s.hurry ? 10 : s.last ? 200 : 20)) { if (s.last) newSheet(s); else newThrow(s, LAY); }
   }
 }
 // a knob that changes how strings are laid: strings still lying are laid over again, and a pull under way is the sheet's last
@@ -312,8 +314,8 @@ function turned(s) {
   const n = clip((s.k2 + 128) >> 8, 1, 5), d = iabs(s.k1 - s.p1);
   if (n === s.n && d < 6) return;
   if (s.phase < PULL) {
-    if (n !== s.n) { s.throws--; const ph = s.phase; newThrow(s); if (ph === BEAT) s.phase = BEAT; }
-    else { s.p1 = s.k1; for (let j = 0; j < s.n; j++) gen(s, j, s.seed[j], 0); if (s.phase === BEAT) s.pt = 0; }
+    if (n !== s.n) { s.throws--; newThrow(s, s.phase === PLAN ? s.then : s.phase); }
+    else if (s.phase !== PLAN) { s.p1 = s.k1; for (let j = 0; j < s.n; j++) gen(s, j, s.seed[j], 0); if (s.phase === BEAT) s.pt = 0; }
   } else if (n !== s.n || d > 24) { s.hurry = 1; if (s.phase === REST) { if (!s.last) { s.last = 1; s.wiped = 0; s.next = (s.sheet + 1 + rnd(s, NS - 4)) % NS; } } }
 }
 export function setup() {}
@@ -322,7 +324,7 @@ export function update(dt, input, params) {
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const kn = (v, lo, hi) => clip(Math.floor(v * 256), lo, hi);
   s.k1 = kn(kv[0], -256, 256); s.k2 = kn(kv[1], 256, 1280); s.k3 = kn(kv[2], -256, 256); s.k4 = kn(kv[3], -256, 256);
-  if (!s.init) { s.rs = rnd32() | 1; s.init = 1; s.next = rnd(s, NS); s.kind = rnd(s, 4); newSheet(s); s.slide = 0; while (s.phase !== REST) tick(s); newThrow(s); while (s.phase !== PULL) tick(s); }
+  if (!s.init) { s.rs = rnd32() | 1; s.init = 1; s.next = rnd(s, NS); s.kind = rnd(s, 4); newSheet(s); s.slide = 0; while (s.phase !== REST) tick(s); newThrow(s, LAY); while (s.phase !== PULL) tick(s); }
   turned(s);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
@@ -332,7 +334,7 @@ export function draw(display, params) {
   const s = params.st, OV = s.OV, OJ = s.OJ;
   OV.fill(0);
   // the strings, a LED and a half wide
-  if (s.phase === LAY || s.phase === BEAT || s.phase === PULL) for (let j = 0; j < s.n; j++) if (!s.done[j]) {
+  if (s.phase !== PLAN && s.phase !== REST) for (let j = 0; j < s.n; j++) if (!s.done[j]) {
     const o = j * MN, from = s.phase === LAY ? Math.max(0, s.cnt - tdiv(s.pt * s.cnt, 46)) : 0;
     CORD[j] = mix(mix(SHEETS[s.sheet][1 + s.dye[j] * 2], SHEETS[s.sheet][2 + s.dye[j] * 2], 128), 0xffffff, 150);
     for (let i = from; i < s.cnt - 1; i++) {
