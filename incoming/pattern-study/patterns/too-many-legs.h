@@ -123,7 +123,7 @@ static const uint8_t PLACE[35][4] = {
     {14, 164, 27, 20}, {46, 172, 30, 20}, {16, 188, 28, 20}, {49, 4, 28, 20},
 };
 static const uint8_t FROM[5] = {0, 2, 5, 9, 19};  // the first of them, by how many
-// a hand: how each finger leans, how long, and where it comes out of the palm, LEDs Q8
+// the fingers of a hand, thumb first: the lean and the length, then the place on the palm, LEDs Q8
 static const int16_t FINGER[5][4] = {
     {-165, 1150, -560, 200}, {-48, 1500, -420, -560}, {-8, 1640, -110, -640},
     {34, 1500, 210, -590}, {82, 1180, 500, -430}};
