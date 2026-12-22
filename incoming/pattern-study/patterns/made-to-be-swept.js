@@ -43,6 +43,7 @@ const SANDS = [
   [0x003c64, 0x00c8c8, 0xff7828, 0xffe678, 0xf0ffff, 0xdc1e64], [0x280a3c, 0x00b464, 0xff3ca0, 0xffdc00, 0xdcf0ff, 0x3c64ff],
 ];
 const NP = 8;
+const GROUND = [0x00503c, 0x00466e, 0x0a1e82, 0x3c0a82, 0x640a50, 0x7d061e, 0x7a2600]; // strewn first, all of one, from green round to rust
 const lum = (c) => ((c >> 16) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
 // where they lie: the middle in LEDs and how wide, Q8
 const TABLE = [
@@ -64,7 +65,7 @@ const NB = 41, NG = 32;
 function newState() {
   const M = [];
   for (let i = 0; i < NC; i++) M.push({
-    cx: 0, cy: 0, rad: 0, ph: REST, t: 0, len: 1, nr: 0, pal: 0, ring: 0, k: 0, at: new Int32Array(NR + 1),
+    slot: i, cx: 0, cy: 0, rad: 0, ph: REST, t: 0, len: 1, nr: 0, pal: 0, gnd: 0, ring: 0, k: 0, at: new Int32Array(NR + 1),
     r0: new Int32Array(NR), r1: new Int32Array(NR), kind: new Int32Array(NR), n: new Int32Array(NR), arc: new Int32Array(NR), iv: new Int32Array(NR), off: new Int32Array(NR), way: new Int32Array(NR),
     b: new Int32Array(NR), f: new Int32Array(NR), a: new Int32Array(NR), g: new Int32Array(NR), e: new Int32Array(NR),
     wind: 0, strokes: 1, st: 0, a0: 0, a1: 0, dir: 1, bx: 0, by: 0, ux: 0, uy: 0, load: 0, heap: 0, hx: 0, hy: 0, out: 1, lift: 0, fx: 0, fy: 0,
@@ -95,6 +96,7 @@ function design(s, m) {
     if (end) break;
   }
   m.nr = i;
+  const g = rnd(s, 6); m.gnd = mix(GROUND[g], GROUND[g + 1], rnd(s, 257));
   fit(s, m);
 }
 // how many times each ring comes round, for so many hands
@@ -181,13 +183,13 @@ function lay(s, m, x, y, o) { // PR and PT are set
   R = Math.min(255 * n, (R * k) >> 8); G = Math.min(255 * n, (G * k) >> 8); B = Math.min(255 * n, (B * k) >> 8);
   SAND[o] = (((n * 255) >> 2) << 24 | (R >> 2) << 16 | (G >> 2) << 8 | B >> 2) >>> 0; LAID[o] = 2;
 }
-// the lines snapped in chalk before any sand
+// the ground, and the lines snapped in chalk on it
 function chalk(s, m, o) {
   let q = (PT * s.hands) & 4095; if (q > 2048) q = 4096 - q;
   let d = tdiv(((q * PR) >> 8) * 402, s.hands * 1024); // from the nearest spoke, LEDs Q8
   for (let i = 0; i < m.nr; i++) d = Math.min(d, iabs(PR - m.r1[i] + 128));
-  const a = PR > m.rad ? 0 : clip((230 - d) * 110 >> 8, 0, 84);
-  SAND[o] = (a << 24 | ((a * 150) >> 8) << 16 | ((a * 165) >> 8) << 8 | (a * 230) >> 8) >>> 0; LAID[o] = 1;
+  const a = clip(m.rad + 128 - PR, 0, 255), c = mix(m.gnd, 0xffffff, clip((230 - d) * 110 >> 8, 0, 90));
+  SAND[o] = (a << 24 | mix(0, c, a)) >>> 0; LAID[o] = 1;
 }
 // what an LED should show now, drawn again from nothing
 function redo(s, x, y) {
@@ -209,7 +211,10 @@ const keepFor = (s) => (s.k3 < 0 ? 110 + ((s.k3 * s.k3) >> 6) : 110 - ((s.k3 * 1
 function begin(s, m, ph) {
   m.ph = ph; m.t = 0;
   if (ph === CHALK) {
-    design(s, m); m.len = 44; m.k = 0;
+    const T = TABLE[s.n - 1][m.slot], a = rnd(s, 4096); // no two the same size, nor quite in the same place
+    m.rad = (T[2] * (s.n > 2 ? 226 + rnd(s, 31) : 196 + rnd(s, 61))) >> 8;
+    m.cx = T[0] + (((T[2] - m.rad) * cs(a)) >> 18); m.cy = T[1] + (((T[2] - m.rad) * sn(a)) >> 18);
+    design(s, m); m.len = 34; m.k = 0;
     const R = (m.rad >> 8) + 1; for (let y = Math.max(0, m.cy - R); y < Math.min(H, m.cy + R); y++) for (let x = Math.max(0, m.cx - R); x < Math.min(W, m.cx + R); x++) if (LAID[y * W + x] === 3) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
   }
   else if (ph === POUR) {
@@ -225,8 +230,8 @@ function begin(s, m, ph) {
     for (let i = 0; i < NB; i++) m.hair[i] = 0;
     m.out = m.cx > 32 || (m.cx === 32 && rnd(s, 2)) ? 1 : -1; m.fx = m.cx * 256 + m.out * (m.rad + 2560); m.fy = m.cy * 256 - 2560;
     stroke(s, m);
-  } else if (ph === PUSH) { m.len = 34 + (m.rad >> 9); m.lift = 12; m.fx = m.bx; m.fy = m.by; }
-  else if (ph === REST) { m.len = 14 + rnd(s, 40); m.heap = 0; }
+  } else if (ph === PUSH) { m.len = 30 + (m.rad >> 9); m.lift = 12; m.fx = m.bx; m.fy = m.by; }
+  else if (ph === REST) { m.len = 4 + rnd(s, 8); m.heap = 0; }
 }
 const brush = (m) => 460 + ((m.rad * 62) >> 8);
 function stroke(s, m) {
@@ -273,7 +278,7 @@ function turn(s, m) {
     m.k = clip(tdiv((now - m.at[i]) >> 2, Math.max(1, (m.at[i + 1] - m.at[i]) >> 12)), 0, 1024); if (m.t >= m.len) m.k = 1024;
     pour(s, m, i);
     if (m.t >= m.len) begin(s, m, KEEP);
-  } else if (m.ph === KEEP) { if (m.t >= (keepFor(s) * m.len) >> 8) begin(s, m, SWEEP); }
+  } else if (m.ph === KEEP) { if (m.t >= (keepFor(s) * m.len) >> 8 && free(s)) begin(s, m, SWEEP); }
   else if (m.ph === SWEEP) {
     if (m.lift) { // through the air to where the next stroke begins
       const x = m.fx, y = m.fy; broom(m, 0); const k = (10 - m.lift) * 25; m.lift--;
@@ -290,6 +295,10 @@ function turn(s, m) {
     drag(s, m, clip(m.bx - x, -900, 900), 0); m.hx = m.bx + m.out * (heapR(m, 256) + 300);
     clear(s, m); if (m.t >= m.len) begin(s, m, REST);
   } else { clear(s, m); if (m.t >= m.len) begin(s, m, CHALK); }
+}
+function free(s) { // there are two brooms at most, so the table is never bare all over
+  let n = 0; for (let j = 0; j < s.n; j++) { const q = s.M[j]; if (q.ph > KEEP || q.ph === CHALK || (q.ph === POUR && q.t * 2 < q.len)) n++; }
+  return n < (s.n > 3 ? 2 : 1);
 }
 function clear(s, m) { // whatever the strokes missed
   const R = (m.rad >> 8) + 2, x1 = Math.min(W, m.cx + R), y1 = Math.min(H, m.cy + R);
@@ -316,7 +325,7 @@ function table(s, n) {
   s.n = n; LAID.fill(0); SAND.fill(0);
   for (let i = 0; i < NC; i++) s.M[i].pal = -1;
   for (let i = 0; i < n; i++) {
-    const m = s.M[i], T = TABLE[n - 1][i]; m.cx = T[0]; m.cy = T[1]; m.rad = T[2]; m.bx = m.by = 0; m.heap = 0; m.lift = 0;
+    const m = s.M[i]; m.bx = m.by = 0; m.heap = 0; m.lift = 0;
     begin(s, m, CHALK); begin(s, m, POUR);
     if (i === 0) { begin(s, m, KEEP); m.t = ((keepFor(s) * m.len) >> 8) - 46; }
     else { m.t = tdiv(m.len * (((i * 158 + 200) & 255) + 20), 290); const now = tdiv(m.at[m.nr] >> 6, m.len) * m.t * 64; let j = 0; while (j < m.nr - 1 && now >= m.at[j + 1]) j++; m.ring = j; m.k = clip(tdiv((now - m.at[j]) >> 2, Math.max(1, (m.at[j + 1] - m.at[j]) >> 12)), 0, 1024); }
