@@ -256,7 +256,8 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, sx, sy, dark) {
     BV[i] = (v0 + v1) * 32768 + ((F((V[5] * n0[i]) / 16384) * bv) >> 2) + F((DV[i] * fx + EV[i] * fy) / 256);
   }
   const ulo = clip(u0, 0, W - 1), uhi = clip(u1 - 1, 0, W - 1), vlo = clip(v0, 0, H - 1), vhi = clip(v1 - 1, 0, H - 1);
-  const front = V[8] >= 0, x0 = (cx - ex) >> 8, x1 = (cx + ex) >> 8, y0 = (cy - ey) >> 8, y1 = (cy + ey) >> 8;
+  // the grooves show on the front, unless it is but a sliver
+  const front = V[8] >= 4000, x0 = (cx - ex) >> 8, x1 = (cx + ex) >> 8, y0 = (cy - ey) >> 8, y1 = (cy + ey) >> 8;
   if (dark) for (let y = Math.max(y0, -sy); y <= Math.min(y1, H - 1 - sy); y++) for (let x = Math.max(x0, -sx); x <= Math.min(x1, W - 1 - sx); x++) {
     const c = clip(Math.min(SS[0] - iabs(BB[0] + PP[0] * x + QQ[0] * y), SS[1] - iabs(BB[1] + PP[1] * x + QQ[1] * y), SS[2] - iabs(BB[2] + PP[2] * x + QQ[2] * y)) >> 8, 0, 256), p = (y + sy) * W + x + sx;
     if (c) FB[p] = dim(FB[p], 256 - ((c * dark) >> 8));
@@ -295,7 +296,7 @@ function faces(s) {
         if (i < 3 && y < TP[i][x]) continue; let hid = 0; for (let j = 0; j < i; j++) if (y >= TP[j][x]) hid = 1; if (hid) continue;
         for (let j = 0; j < i; j++) { const B = at(s, j), e = (edge(B, x) + 128 >> 8) - y; if (e >= 0 && e < s.tall) { hid = 1; FB[y * W + x] = steel(x, s.tall - 1 - e, e, B.e); break; } } if (hid) continue;
         let k = FLAT + 10;
-        if (y * 256 < comb) { const over = (up ? W - 1 - x : x) < a, under = (up ? x : W - 1 - x) < b; k = shade(L.CX[x], cy === 0 || cy === 1 ? (over ? cy : 2) : cy === 3 && !under ? 2 : cy, under ? wear(L.CI[x], r) : 0); }
+        if (y * 256 < comb) { const under = (up ? x : W - 1 - x) < b, over = under || (up ? W - 1 - x : x) < a; k = shade(L.CX[x], cy === 0 || cy === 1 ? (over ? cy : 2) : cy === 3 && !under ? 2 : cy, under ? wear(L.CI[x], r) : 0); }
         FB[y * W + x] = dim(L.ramp[L.pic[y * W + x]], k);
       }
     }

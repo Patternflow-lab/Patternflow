@@ -612,7 +612,7 @@ static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, 
         }
       }
     }
-  X.front = V[8] >= 0;
+  X.front = V[8] >= 4000;  // the grooves on it, unless it is but a sliver
   X.ulo = clip(u0, 0, W - 1);
   X.uhi = clip(u1 - 1, 0, W - 1);
   X.vlo = clip(v0, 0, H - 1);
