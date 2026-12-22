@@ -10,7 +10,17 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer.
+// Cost. Everything is integer. setup() cuts fifteen solids into places by how far along the axis, how far
+// from it and how far round, 16 K places each and two solids to a byte, 128 KB. With where each place starts,
+// the frame before and up to 80 slices that is 211 KB in one piece from the heap. PFMem takes PSRAM first, and
+// a board without it has no room for this one and stays dark. A step, sixty a second, moves twenty fruit at
+// most and pushes apart every pair that touches. A slice is looked for only inside the ellipse its fruit's egg
+// shows at that cut, worked out once a frame, and the uppermost slice keeps the LED: 64 bits a row say which
+// LEDs are taken, so nothing under another slice is looked up. An LED on a slice costs three additions and
+// five looks into tables. An LED is looked up in one place a frame, half an LED aside in the next, and shown
+// as the mean of the two. What moves more than a sixth of an LED in a frame is shown as it is, or an onion's
+// rings run together. The cloth and its shadows come from six rows made once a frame. No libm call runs after
+// setup().
 
 #pragma once
 #include <Arduino.h>
