@@ -243,7 +243,11 @@ function beat(s, b) {
   b.lanes = clip(tdiv(tall(s), 13), 1, 4);
   b.lane = 0;
   b.done = 0;
+  // what the last boom missed is still there, so the vines need give that much less
+  let c = 0;
+  for (let i = 0; i < NB; i++) if (s.st[i] === AFLOAT && s.own[i] < 0 && iabs(s.Y[i] - b.mid * Q) < (tall(s) * Q) >> 1) c++;
   b.want = crop(s);
+  b.want -= Math.min(c, (b.want * 3) >> 2);
   plan(s, b);
   b.dir = rnd(s, 2) ? 1 : -1;
   b.mx = b.dir > 0 ? -12 * Q : 76 * Q;
@@ -337,7 +341,7 @@ function step(s, b) {
   const { X, Y } = s;
   b.tm--;
   if (b.ph === BEAT) {
-    b.mx += b.dir * 1250;
+    b.mx += b.dir * (1050 + b.lanes * 200);
     const ix = b.mx >> 12, iy = b.my >> 12;
     if (ix > -7 && ix < 71) {
       const u = ix - b.dir * 5;
@@ -365,7 +369,7 @@ function step(s, b) {
   }
   if (b.ph === LAY) {
     const P = b.path, last = (b.e + b.M - 1) << 8;
-    b.s = Math.min(b.s + 26, last); // 256ths of a link
+    b.s = Math.min(b.s + 8 + ((b.M * 3) >> 3), last); // 256ths of a link
     for (let k = 0; k < b.M; k++) {
       const at = b.s - k * 256, p = b.at + k;
       if (at < 0) {
@@ -378,7 +382,7 @@ function step(s, b) {
     if (b.s === last) {
       b.ph = HAUL;
       b.m = b.M;
-      b.tm = 420 + rnd(s, 360);
+      b.tm = (s.n > 1 ? 420 : 840) + rnd(s, 360);
       b.cnt = b.want;
       b.sum = -9999;
     }
@@ -465,9 +469,9 @@ function tick(s) {
         for (let i = 0, rx = tdiv(268435456, b.rx), ry = tdiv(268435456, b.ry); i < NB; i++) {
           if (own[i] >= 0 || st[i] !== AFLOAT || iabs(Y[i] - b.mid * Q) > (tall(s) * Q) >> 1) continue;
           const dx = b.cx - X[i], dy = b.cy - Y[i], u = ((dx >> 4) * rx) >> 16, v = ((dy >> 4) * ry) >> 16;
-          if (u * u + v * v < 48000) continue;
-          VX[i] += dx >> 11;
-          VY[i] += dy >> 11;
+          if (u * u + v * v < 40000) continue;
+          VX[i] += dx >> 10;
+          VY[i] += dy >> 10;
         }
       continue;
     }
@@ -524,7 +528,7 @@ function tick(s) {
       st[best] = RIDING;
       b.cnt--;
     }
-    if ((t & 3) === 0) froth(s, b.bx - b.out * 2 * Q, b.by, 4, 40);
+    if ((t & 3) === 0) froth(s, b.bx + (rnd(s, 10) - 4 - 2 * b.out) * Q, b.by + (rnd(s, 10) - 5) * Q, 2 + rnd(s, 2), 70);
   }
   for (let i = 0; i < NP; i++) {
     if (st[i] === AFLOAT) {

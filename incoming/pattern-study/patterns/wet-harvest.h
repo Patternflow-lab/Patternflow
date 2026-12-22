@@ -313,7 +313,11 @@ static void beat(Boom& b) {
   b.lanes = clip(tall() / 13, 1, 4);
   b.lane = 0;
   b.done = 0;
+  // what the last boom missed is still there, so the vines need give that much less
+  int32_t c = 0;
+  for (int32_t i = 0; i < NB; i++) c += T[i].st == AFLOAT && T[i].own < 0 && iabs(T[i].y - b.mid * Q) < (tall() * Q) >> 1;
   b.want = crop();
+  b.want -= imin(c, (b.want * 3) >> 2);
   plan(b);
   b.dir = rnd(2) ? 1 : -1;
   b.mx = b.dir > 0 ? -12 * Q : 76 * Q;
@@ -432,7 +436,7 @@ static void off(Boom& b, int32_t tm) {
 static void step(Boom& b) {
   b.tm--;
   if (b.ph == BEAT) {
-    b.mx += b.dir * 1250;
+    b.mx += b.dir * (1050 + b.lanes * 200);
     const int32_t ix = b.mx >> 12, iy = b.my >> 12;
     if (ix > -7 && ix < 71) {
       const int32_t u = ix - b.dir * 5;
@@ -462,7 +466,7 @@ static void step(Boom& b) {
   if (b.ph == LAY) {
     const int32_t* P = b.path;
     const int32_t last = (b.e + b.M - 1) << 8;
-    b.s = imin(b.s + 26, last);  // 256ths of a link
+    b.s = imin(b.s + 8 + ((b.M * 3) >> 3), last);  // 256ths of a link
     for (int32_t k = 0; k < b.M; k++) {
       const int32_t a = b.s - k * 256, p = b.at + k;
       if (a < 0) {
@@ -475,7 +479,7 @@ static void step(Boom& b) {
     if (b.s == last) {
       b.ph = HAUL;
       b.m = b.M;
-      b.tm = 420 + rnd(360);
+      b.tm = (n > 1 ? 420 : 840) + rnd(360);
       b.cnt = b.want;
       b.sum = -9999;
     }
@@ -649,9 +653,9 @@ static void tick() {
           Thing& a = T[i];
           if (a.own >= 0 || a.st != AFLOAT || iabs(a.y - b.mid * Q) > half) continue;
           const int32_t dx = b.cx - a.x, dy = b.cy - a.y, u = ((dx >> 4) * rx) >> 16, v = ((dy >> 4) * ry) >> 16;
-          if (u * u + v * v < 48000) continue;
-          a.vx += dx >> 11;
-          a.vy += dy >> 11;
+          if (u * u + v * v < 40000) continue;
+          a.vx += dx >> 10;
+          a.vy += dy >> 10;
         }
       }
       continue;
@@ -713,7 +717,10 @@ static void tick() {
       T[best].st = RIDING;
       b.cnt--;
     }
-    if ((t & 3) == 0) froth(b.bx - b.out * 2 * Q, b.by, 4, 40);
+    if ((t & 3) == 0) {
+      const int32_t u = rnd(10) - 4 - 2 * b.out, v = rnd(10) - 5, r = 2 + rnd(2);
+      froth(b.bx + u * Q, b.by + v * Q, r, 70);
+    }
   }
   for (int32_t i = 0; i < NP; i++) {
     Thing& a = T[i];
