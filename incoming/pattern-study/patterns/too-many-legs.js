@@ -161,6 +161,10 @@ ramp([[0, 0, 0], [30, 12, 8], [66, 26, 16], [102, 44, 26], [132, 62, 36], [156, 
 ramp([[0, 0, 0], [4, 2, 2], [10, 5, 4], [16, 8, 7], [22, 12, 10], [28, 16, 14], [36, 22, 20]], EARTH, 768);
 ramp([[0, 0, 0], [28, 4, 4], [66, 10, 8], [104, 18, 12], [134, 26, 16], [156, 34, 20], [174, 44, 26]], EARTH, 1024);
 
+// close to the flame there is more light than a LED can give: it is pressed in on top, not cut off
+const TONE = new Uint8Array(1024);
+for (let l = 0; l < 1024; l++) TONE[l] = l < 150 ? l : 150 + tdiv((l - 150) * 105, l - 10);
+
 const EMPTY = 0, WHOLE = 1, DRAWING = 2;
 
 const newState = () => {
@@ -751,7 +755,7 @@ export function draw(display, params) {
       let l = E1[e];
       if (q > 0) l += (E2[e] * (q >> 6)) >> 6;
       l = (l * grain[p]) >> 16;
-      if (l > 255) l = 255;
+      l = TONE[l < 1024 ? l : 1023];
       let c = ROCK[(stain[p] << 8) + l];
       const o = own[p] - 1;
       if (o >= 0) {

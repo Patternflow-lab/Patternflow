@@ -148,6 +148,7 @@ static int32_t* E1;
 static int32_t* E2;
 static uint16_t* LEGS;      // how dark every mix of the eight sets of legs is, for each beast
 static int16_t SIN[1024];
+static uint8_t TONE[1024];
 static Beast B[MS];
 static int32_t SPARK[NS][5];
 static bool tablesBuilt = false;
@@ -264,6 +265,8 @@ static void tables() {
     ramp(S, ROCK + k * 256);
   }
   for (int32_t k = 0; k < 5; k++) ramp(GROUND[k], EARTH + k * 256);
+  // close to the flame there is more light than a LED can give: it is pressed in on top, not cut off
+  for (int32_t l = 0; l < 1024; l++) TONE[l] = (uint8_t)(l < 150 ? l : 150 + (l - 150) * 105 / (l - 10));
   tablesBuilt = true;
 }
 
@@ -873,7 +876,7 @@ void draw() {
       int32_t l = E1[e];
       if (q > 0) l += (E2[e] * (q >> 6)) >> 6;
       l = (l * o->grain) >> 16;
-      if (l > 255) l = 255;
+      l = TONE[l < 1024 ? l : 1023];
       uint32_t c = ROCK[(o->stain << 8) + l];
       if (o->own) {
         const int32_t i = o->own - 1;
