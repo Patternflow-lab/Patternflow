@@ -348,6 +348,8 @@ function tick(s) {
         }
       }
     } else if (q.m === GONE) {
+      // lifted off the table
+      q.h += 4096;
       q.size -= 16;
       if (q.size <= 0) q.m = FREE;
     }
@@ -384,21 +386,21 @@ export function update(dt, input, params) {
 // One stick, with the dark it throws on whatever is under it. X, Y its middle, hl half its length between the round
 // ends, r half its width, all 256ths of a LED; ox, oy where its shadow lies; up the stick that passes over it, if one does.
 // how much of a LED a round-ended bar covers, 0 to 256: e past its straight part, v across it
-function cover(e, v, r, rr, ir) {
-  const w = iabs(v), R = r + 128;
-  if (e >= R || w >= R) return 0;
-  return clip(e > 0 ? (((rr - e * e - w * w) * ir) >> 16) + 128 : R - w, 0, 256);
+// The end is eight-sided, which at this size is round.
+function cover(e, v, R) {
+  const w = iabs(v);
+  return clip(R - Math.max(w, e, ((w + e) * 181) >> 8), 0, 256);
 }
 const U = { x: 0, y: 0, c: 0, s: 0, su: 0, sv: 0, on: false, bend: 0 };
 function bar(buf, X, Y, a, hl, r, paint, lum, ox, oy, dark, up) {
   const c = cs(a) >> 2, si = sn(a) >> 2; // Q12
   const su = (ox * c + oy * si) >> 12, sv = (oy * c - ox * si) >> 12;
-  const ir = tdiv(32768, r), iw = tdiv(65536, r), rr = r * r, R = r + 128;
+  const iw = tdiv(65536, r), R = r + 128;
   const u0 = -hl - R + Math.min(su, 0), u1 = hl + R + Math.max(su, 0), v0 = -R + Math.min(sv, 0), v1 = R + Math.max(sv, 0);
   const ey = ((iabs(si) * hl) >> 12) + R;
   const y0 = Math.max((Y - ey + Math.min(oy, 0)) >> 8, 0), y1 = Math.min((Y + ey + Math.max(oy, 0)) >> 8, H - 1);
   // the light is up and to the left: which long edge it catches
-  const edge = (si * 154 - c * 205) >> 12, along = (-c * 154 - si * 205) >> 12;
+  const edge = (si * 154 - c * 205) >> 12;
   let ua = 0, ub = 0, ut = 0, va = 0, vb = 0, vt = 0;
   const bu = iabs(c) > 256, bv = iabs(si) > 256;
   if (bu) {
@@ -430,24 +432,24 @@ function bar(buf, X, Y, a, hl, r, paint, lum, ox, oy, dark, up) {
     let u = dx * c + dy * si, v = dy * c - dx * si;
     for (let x = xa, p = y * W + xa; x <= xb; x++, p++, u += c * 256, v -= si * 256) {
       const uu = u >> 12, vv = v >> 12;
-      let k = cover(iabs(uu) - hl, vv, r, rr, ir), sh = k < 256 ? cover(iabs(uu - su) - hl, vv - sv, r, rr, ir) : 0;
+      let k = cover(iabs(uu) - hl, vv, R), sh = k < 256 ? cover(iabs(uu - su) - hl, vv - sv, R) : 0;
       if (!k && !sh) continue;
       let l = lum;
       if (up && up.on && uu < -hl >> 1) {
         // under the stick that passes over it
         const dx2 = x * 256 + 128 - up.x, dy2 = y * 256 + 128 - up.y;
         const u2 = (dx2 * up.c + dy2 * up.s) >> 12, v2 = (dy2 * up.c - dx2 * up.s) >> 12;
-        const k2 = 256 - cover(iabs(u2) - hl, v2, r, rr, ir);
+        const k2 = 256 - cover(iabs(u2) - hl, v2, R);
         k = (k * k2) >> 8;
         sh = (sh * k2) >> 8;
-        l = (l * (256 - ((cover(iabs(u2 - up.su) - hl, v2 - up.sv, r, rr, ir) * dark) >> 8))) >> 8;
+        l = (l * (256 - ((cover(iabs(u2 - up.su) - hl, v2 - up.sv, R) * dark) >> 8))) >> 8;
       }
       let b = buf[p];
       if (sh && k < 256) b = dim(b, 256 - ((sh * dark) >> 8));
       if (k) {
-        const w = (vv * iw) >> 8; // across it, -256 to 256
         // flat on top, with the light on one long edge and the dark on the other
-        l += (edge * clip(iabs(w) - 96, 0, 128) * (w < 0 ? -1 : 1)) >> 8;
+        const w = (vv * iw) >> 12; // across it, -16 to 16
+        l += (edge * (clip(w - 6, 0, 8) + clip(w + 6, -8, 0))) >> 4;
         if (up) l += (SIN[((uu * up.bend) >> 12) & 1023] * 26) >> 14;
         const q = l > 256 ? lift(paint, l - 256) : dim(paint, Math.max(l, 40));
         b = k === 256 ? q : mix(b, q, k);
@@ -461,13 +463,9 @@ export function draw(display, params) {
   const s = params.st, { buf, st, Q, pile, air } = s;
   buf.set(FLOOR);
   const r = s.wd >> 1, hl = (s.L >> 1) - r;
-  for (let i = 0; i < NB; i++) {
-    const q = st[i];
-    if (q.m === GONE) bar(buf, q.x >> 4, q.y >> 4, q.a, (hl * q.size) >> 8, Math.max((r * q.size) >> 8, 64), PAINT[q.hue], 118, 200, 260, 0, null);
-  }
   for (let i = 0; i < s.np; i++) {
     const q = st[pile[i]];
-    bar(buf, q.x >> 4, q.y >> 4, q.a, hl, r, PAINT[q.hue], 118 + q.on, 220, 280, 130, null);
+    bar(buf, q.x >> 4, q.y >> 4, q.a, hl, r, PAINT[q.hue], 118 + (q.on & 112), 220, 280, 130, null);
   }
   const bend = tdiv(512 * 4096, (s.L * 73) >> 8);
   for (let i = s.tail; i < s.head; i++) {
@@ -492,22 +490,23 @@ export function draw(display, params) {
   let na = 0;
   for (let i = 0; i < NB; i++) {
     const q = st[i];
-    if (q.m !== AIR && q.m !== HAND) continue;
+    if (q.m !== AIR && q.m !== HAND && q.m !== GONE) continue;
     let j = na++;
     for (; j > 0 && st[air[j - 1]].h > q.h; j--) air[j] = air[j - 1];
     air[j] = i;
   }
   for (let pass = 0; pass < 2; pass++)
     for (let i = 0; i < na; i++) {
-      const q = st[air[i]], z = Math.min(q.h >> 12, 118), co = iabs(cs(q.p));
+      const q = st[air[i]], z = Math.min(q.h >> 12, 118);
+      const len = (((hl * iabs(cs(q.p))) >> 14) * q.size) >> 8, half = Math.max((r * q.size) >> 8, 64);
       if (!pass) {
-        shade(buf, (q.x >> 4) + 220 + z * 90, (q.y >> 4) + 280 + z * 110, q.a, (hl * co) >> 14, r, clip(130 - z, 40, 130));
+        shade(buf, (q.x >> 4) + 220 + z * 90, (q.y >> 4) + 280 + z * 110, q.a, len, half, clip(130 - z, 40, 130));
         continue;
       }
       const sc = tdiv(CAM * 4096, CAM - z);
       const X = 8192 + ((((q.x >> 4) - 8192) * sc) >> 12), Y = 16384 + ((((q.y >> 4) - 16384) * sc) >> 12);
-      const l = q.m === HAND ? 240 : clip(214 + ((sn(q.p * 2 + 9000) * 90) >> 14), 110, 330);
-      bar(buf, X, Y, q.a, (((hl * co) >> 14) * sc) >> 12, (r * sc) >> 12, PAINT[q.hue], l, 0, 0, 0, null);
+      const l = q.m === AIR ? clip(214 + ((sn(q.p * 2 + 9000) * 90) >> 14), 110, 330) : 240;
+      bar(buf, X, Y, q.a, (len * sc) >> 12, (half * sc) >> 12, PAINT[q.hue], l, 0, 0, 0, null);
     }
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
@@ -517,12 +516,12 @@ export function draw(display, params) {
 }
 // the shadow alone of something well clear of the table
 function shade(buf, X, Y, a, hl, r, dark) {
-  const c = cs(a) >> 2, si = sn(a) >> 2, ir = tdiv(32768, r), rr = r * r, R = r + 128;
+  const c = cs(a) >> 2, si = sn(a) >> 2, R = r + 128;
   const ey = ((iabs(si) * hl) >> 12) + R, ex = ((iabs(c) * hl) >> 12) + R;
   for (let y = Math.max((Y - ey) >> 8, 0); y <= Math.min((Y + ey) >> 8, H - 1); y++)
     for (let x = Math.max((X - ex) >> 8, 0), p = y * W + x; x <= Math.min((X + ex) >> 8, W - 1); x++, p++) {
       const dx = x * 256 + 128 - X, dy = y * 256 + 128 - Y, e = iabs((dx * c + dy * si) >> 12) - hl, v = (dy * c - dx * si) >> 12;
-      const k = cover(e, v, r, rr, ir);
+      const k = cover(e, v, R);
       if (k) buf[p] = dim(buf[p], 256 - ((k * dark) >> 8));
     }
 }

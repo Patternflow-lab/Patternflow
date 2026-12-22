@@ -53,10 +53,11 @@ struct Stick {
   int16_t k, on, size;
   uint8_t m, hits, hue;
 };
-// the stick that passes over the one being drawn
-struct Over {
-  int32_t x, y, c, s, su, sv, bend;
-  bool on;
+// one stick as it is drawn: its middle, half its length between the round ends and half its width in 256ths of a LED,
+// its light, where its shadow lies and how dark, and the stick that passes over it, over 1 if it is woven and 2 if one does
+struct Look {
+  int32_t x, y, a, hl, r, lum, ox, oy, dark, over, ux, uy, ua;
+  uint32_t paint;
 };
 
 static uint32_t* BUF = nullptr;
@@ -66,7 +67,13 @@ static int16_t SINE[1024];
 static Stick st[NB];
 static uint8_t Q[256], R[256], pile[NB], air[NB];
 static int32_t T[256];
-static Over U;
+// The sticks that lie still are kept drawn in BED. HAD is how each was drawn there last, and DUE has a bit for every
+// LED one of them has changed on since, which are the only ones drawn again.
+static uint32_t* BED;
+static Look* HAD;
+static uint32_t DUE[H * 2];
+static uint8_t lies[NB], order[NB];
+static int32_t due0 = H, due1 = -1, bend = 0;
 static uint32_t rs = 1, t = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 0, count = 0, n = 0, L = 0, wd = 0, th = 0, d = 1;
 static int32_t head = 0, tail = 0, hx = 0, hy = 0, ax = 0, nth = 0, sway = 0, wave1 = 0, phase = 0, next = 0, want = 0, np = 0;
@@ -99,9 +106,11 @@ static int32_t knob256(float v, int32_t lo, int32_t hi) { return clip(PFMath::if
 
 void setup() {
   if (BUF) return;
-  BUF = (uint32_t*)PFMem::alloc(2 * N * 4);
+  BUF = (uint32_t*)PFMem::alloc(3 * N * 4 + NB * sizeof(Look));
   if (!BUF) return;
   FLOOR = BUF + N;
+  BED = FLOOR + N;
+  HAD = (Look*)(BED + N);
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1024; a++) {
     const int32_t p = a & 511, q = p * (512 - p), v = (int32_t)((int64_t)65536 * q / (327680 - q));
@@ -116,7 +125,7 @@ void setup() {
       const int32_t dx = x * 2 - 63, dy = y * 2 - 127, e = dx * dx * 3 + dy * dy;
       FLOOR[p] = dim(0x24185e, (uint32_t)(262 - e / 300));
     }
-  memset(st, 0, sizeof st);
+  memcpy(BED, FLOOR, N * 4);
 }
 
 // the ribbons laid again from the loose end on, for the length and the splay the sticks have now
@@ -385,6 +394,8 @@ static void tick() {
         }
       }
     } else if (q.m == GONE) {
+      // lifted off the table
+      q.h += 4096;
       q.size = (int16_t)(q.size - 16);
       if (q.size <= 0) q.m = FREE;
     }
@@ -419,39 +430,36 @@ void update(float dt, const InputFrame& input) {
 }
 
 // how much of a LED a round-ended bar covers, 0 to 256: e past its straight part, v across it
-static inline int32_t cover(int32_t e, int32_t v, int32_t r, int32_t rr, int32_t ir) {
-  const int32_t w = iabs(v), E = r + 128;
-  if (e >= E || w >= E) return 0;
-  return clip(e > 0 ? (((rr - e * e - w * w) * ir) >> 16) + 128 : E - w, 0, 256);
+// The end is eight-sided, which at this size is round.
+static inline int32_t cover(int32_t e, int32_t v, int32_t E) {
+  const int32_t w = iabs(v);
+  return clip(E - imax(imax(w, e), ((w + e) * 181) >> 8), 0, 256);
 }
-// One stick, with the dark it throws on whatever is under it. X, Y its middle, hl half its length between the round
-// ends, r half its width, all 256ths of a LED; ox, oy where its shadow lies; up the stick that passes over it, if one does.
-static void bar(int32_t X, int32_t Y, int32_t a, int32_t hl, int32_t r, uint32_t paint, int32_t lum, int32_t ox, int32_t oy, int32_t dark, const Over* up) {
-  const int32_t c = cs(a) >> 2, si = sn(a) >> 2;  // Q12
-  const int32_t su = (ox * c + oy * si) >> 12, sv = (oy * c - ox * si) >> 12;
-  const int32_t ir = 32768 / r, iw = 65536 / r, rr = r * r, E = r + 128;
-  const int32_t u0 = -hl - E + imin(su, 0), u1 = hl + E + imax(su, 0), v0 = -E + imin(sv, 0), v1 = E + imax(sv, 0);
-  const int32_t ey = ((iabs(si) * hl) >> 12) + E;
-  const int32_t y0 = imax((Y - ey + imin(oy, 0)) >> 8, 0), y1 = imin((Y + ey + imax(oy, 0)) >> 8, H - 1);
-  // the light is up and to the left: which long edge it catches
-  const int32_t edge = (si * 154 - c * 205) >> 12;
-  int32_t ua = 0, ub = 0, ut = 0, va = 0, vb = 0, vt = 0;
-  const bool bu = iabs(c) > 256, bv = iabs(si) > 256;
-  if (bu) {
-    const int32_t p = u0 * 4096 / c, q = u1 * 4096 / c;
-    ua = imin(p, q);
-    ub = imax(p, q);
-    ut = si * 4096 / c;
+// the columns a row of a turned bar crosses: a bar from u0 to u1 along itself and v0 to v1 across, turned by c, si
+struct Rows {
+  int32_t X, Y, ua, ub, ut, va, vb, vt;
+  bool bu, bv;
+  void set(int32_t x, int32_t y, int32_t c, int32_t si, int32_t u0, int32_t u1, int32_t v0, int32_t v1) {
+    X = x;
+    Y = y;
+    bu = iabs(c) > 256;
+    bv = iabs(si) > 256;
+    if (bu) {
+      const int32_t p = u0 * 4096 / c, q = u1 * 4096 / c;
+      ua = imin(p, q);
+      ub = imax(p, q);
+      ut = si * 4096 / c;
+    }
+    if (bv) {
+      const int32_t p = -v0 * 4096 / si, q = -v1 * 4096 / si;
+      va = imin(p, q);
+      vb = imax(p, q);
+      vt = c * 4096 / si;
+    }
   }
-  if (bv) {
-    const int32_t p = -v0 * 4096 / si, q = -v1 * 4096 / si;
-    va = imin(p, q);
-    vb = imax(p, q);
-    vt = c * 4096 / si;
-  }
-  for (int32_t y = y0; y <= y1; y++) {
-    const int32_t dy = y * 256 + 128 - Y;
-    int32_t xa = 0, xb = W - 1;
+  inline void at(int32_t dy, int32_t& xa, int32_t& xb) const {
+    xa = 0;
+    xb = W - 1;
     if (bu) {
       const int32_t m = X - ((dy * ut) >> 12);
       xa = imax(xa, (m + ua) >> 8);
@@ -462,50 +470,134 @@ static void bar(int32_t X, int32_t Y, int32_t a, int32_t hl, int32_t r, uint32_t
       xa = imax(xa, (m + va) >> 8);
       xb = imin(xb, (m + vb) >> 8);
     }
-    const int32_t dx = xa * 256 + 128 - X;
-    int32_t u = dx * c + dy * si, v = dy * c - dx * si;
-    uint32_t* p = BUF + y * W + xa;
-    for (int32_t x = xa; x <= xb; x++, p++, u += c * 256, v -= si * 256) {
-      const int32_t uu = u >> 12, vv = v >> 12;
-      int32_t k = cover(iabs(uu) - hl, vv, r, rr, ir), sh = k < 256 ? cover(iabs(uu - su) - hl, vv - sv, r, rr, ir) : 0;
-      if (!k && !sh) continue;
-      int32_t l = lum;
-      if (up && up->on && uu < (-hl) >> 1) {
-        // under the stick that passes over it
-        const int32_t dx2 = x * 256 + 128 - up->x, dy2 = y * 256 + 128 - up->y;
-        const int32_t u2 = (dx2 * up->c + dy2 * up->s) >> 12, v2 = (dy2 * up->c - dx2 * up->s) >> 12;
-        const int32_t kk = 256 - cover(iabs(u2) - hl, v2, r, rr, ir);
-        k = (k * kk) >> 8;
-        sh = (sh * kk) >> 8;
-        l = (l * (256 - ((cover(iabs(u2 - up->su) - hl, v2 - up->sv, r, rr, ir) * dark) >> 8))) >> 8;
+  }
+};
+static Rows rows;
+// the rows and columns a stick and its shadow can touch
+static void bounds(const Look& q, int32_t c, int32_t si, int32_t su, int32_t sv, int32_t& y0, int32_t& y1) {
+  const int32_t E = q.r + 128, ey = ((iabs(si) * q.hl) >> 12) + E;
+  y0 = imax((q.y - ey + imin(q.oy, 0)) >> 8, 0);
+  y1 = imin((q.y + ey + imax(q.oy, 0)) >> 8, H - 1);
+  rows.set(q.x, q.y, c, si, -q.hl - E + imin(su, 0), q.hl + E + imax(su, 0), -E + imin(sv, 0), E + imax(sv, 0));
+}
+// bits a to b of 32
+static inline uint32_t bits(int32_t a, int32_t b) { return (0xffffffffu << a) & (0xffffffffu >> (31 - b)); }
+// every LED under a stick is to be drawn again
+static void mark(const Look& q) {
+  const int32_t c = cs(q.a) >> 2, si = sn(q.a) >> 2;
+  int32_t y0, y1;
+  bounds(q, c, si, (q.ox * c + q.oy * si) >> 12, (q.oy * c - q.ox * si) >> 12, y0, y1);
+  due0 = imin(due0, y0);
+  due1 = imax(due1, y1);
+  for (int32_t y = y0; y <= y1; y++) {
+    int32_t xa, xb;
+    rows.at(y * 256 + 128 - q.y, xa, xb);
+    if (xa > xb) continue;
+    if (xa < 32) DUE[y * 2] |= bits(xa, imin(xb, 31));
+    if (xb > 31) DUE[y * 2 + 1] |= bits(imax(xa, 32) - 32, xb - 32);
+  }
+}
+// how lit a stick is across it, -8 to 8: flat on top, with the light on one long edge and the dark on the other
+static inline int32_t rim(int32_t w) { return clip(w - 6, 0, 8) + clip(w + 6, -8, 0); }
+static inline uint32_t tone(uint32_t paint, int32_t l) { return l > 256 ? lift(paint, l - 256) : dim(paint, (uint32_t)imax(l, 40)); }
+// A stick on the bed, with the dark it throws on whatever is under it, where it is due.
+static void lay(const Look& q) {
+  const int32_t c = cs(q.a) >> 2, si = sn(q.a) >> 2;  // Q12
+  const int32_t su = (q.ox * c + q.oy * si) >> 12, sv = (q.oy * c - q.ox * si) >> 12;
+  int32_t y0, y1;
+  bounds(q, c, si, su, sv, y0, y1);
+  y0 = imax(y0, due0);
+  y1 = imin(y1, due1);
+  uint32_t any[2] = {0, 0};
+  for (int32_t y = y0; y <= y1; y++) {
+    any[0] |= DUE[y * 2];
+    any[1] |= DUE[y * 2 + 1];
+  }
+  const int32_t hl = q.hl, E = q.r + 128, iw = 65536 / q.r, lum = q.lum, dark = q.dark;
+  const int32_t ex = ((iabs(c) * hl) >> 12) + E, xl = imax((q.x - ex) >> 8, 0), xr = imin((q.x + ex + q.ox) >> 8, W - 1);
+  if (xl > xr) return;
+  if (!((xl < 32 ? any[0] & bits(xl, imin(xr, 31)) : 0) | (xr > 31 ? any[1] & bits(imax(xl, 32) - 32, xr - 32) : 0))) return;
+  // the light is up and to the left: which long edge it catches
+  const int32_t edge = (si * 154 - c * 205) >> 12, under = (-hl) >> 1;
+  const int32_t oc = cs(q.ua) >> 2, os = sn(q.ua) >> 2, osu = (230 * oc + 300 * os) >> 12, osv = (300 * oc - 230 * os) >> 12;
+  const bool on = q.over > 1;
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t dy = y * 256 + 128 - q.y;
+    int32_t xa, xb;
+    rows.at(dy, xa, xb);
+    for (int32_t at = xa & ~31; at <= xb; at += 32) {
+      uint32_t left = DUE[y * 2 + (at >> 5)] & bits(imax(xa - at, 0), imin(xb - at, 31));
+      while (left) {
+        // the next run of LEDs along this row
+        const int32_t s = __builtin_ctz(left);
+        const uint32_t gap = ~(left >> s);
+        int32_t x = at + s, end = x + (gap ? __builtin_ctz(gap) : 32) - 1;
+        left &= ~bits(s, end - at);
+        const int32_t dx = x * 256 + 128 - q.x;
+        int32_t u = dx * c + dy * si, v = dy * c - dx * si;
+        for (uint32_t* p = BED + y * W + x; x <= end; x++, p++, u += c * 256, v -= si * 256) {
+          const int32_t uu = u >> 12, vv = v >> 12;
+          int32_t k = cover(iabs(uu) - hl, vv, E), sh = k < 256 ? cover(iabs(uu - su) - hl, vv - sv, E) : 0;
+          if (!(k | sh)) continue;
+          int32_t l = lum;
+          if (on && uu < under) {
+            // under the stick that passes over it
+            const int32_t dx2 = x * 256 + 128 - q.ux, dy2 = y * 256 + 128 - q.uy;
+            const int32_t u2 = (dx2 * oc + dy2 * os) >> 12, v2 = (dy2 * oc - dx2 * os) >> 12;
+            const int32_t kk = 256 - cover(iabs(u2) - hl, v2, E);
+            k = (k * kk) >> 8;
+            sh = (sh * kk) >> 8;
+            l = (l * (256 - ((cover(iabs(u2 - osu) - hl, v2 - osv, E) * dark) >> 8))) >> 8;
+          }
+          uint32_t b = *p;
+          if (sh) b = dim(b, (uint32_t)(256 - ((sh * dark) >> 8)));
+          if (k) {
+            l += (edge * rim((vv * iw) >> 12)) >> 4;
+            if (q.over) l += (SINE[((uu * bend) >> 12) & 1023] * 26) >> 14;
+            const uint32_t o = tone(q.paint, l);
+            b = k == 256 ? o : mix(b, o, (uint32_t)k);
+          }
+          *p = b;
+        }
       }
-      uint32_t b = *p;
-      if (sh && k < 256) b = dim(b, (uint32_t)(256 - ((sh * dark) >> 8)));
-      if (k) {
-        const int32_t w = (vv * iw) >> 8;  // across it, -256 to 256
-        // flat on top, with the light on one long edge and the dark on the other
-        const int32_t e = edge * clip(iabs(w) - 96, 0, 128);
-        l += (w < 0 ? -e : e) >> 8;
-        if (up) l += (SINE[((uu * up->bend) >> 12) & 1023] * 26) >> 14;
-        const uint32_t q = l > 256 ? lift(paint, l - 256) : dim(paint, (uint32_t)imax(l, 40));
-        b = k == 256 ? q : mix(b, q, (uint32_t)k);
-      }
-      *p = b;
     }
   }
 }
-// the shadow alone of something well clear of the table
-static void shade(int32_t X, int32_t Y, int32_t a, int32_t hl, int32_t r, int32_t dark) {
-  const int32_t c = cs(a) >> 2, si = sn(a) >> 2, ir = 32768 / r, rr = r * r, E = r + 128;
-  const int32_t ey = ((iabs(si) * hl) >> 12) + E, ex = ((iabs(c) * hl) >> 12) + E;
-  const int32_t xa = imax((X - ex) >> 8, 0), xb = imin((X + ex) >> 8, W - 1), yb = imin((Y + ey) >> 8, H - 1);
-  for (int32_t y = imax((Y - ey) >> 8, 0); y <= yb; y++) {
-    uint32_t* p = BUF + y * W + xa;
-    for (int32_t x = xa; x <= xb; x++, p++) {
-      const int32_t dx = x * 256 + 128 - X, dy = y * 256 + 128 - Y;
-      const int32_t k = cover(iabs((dx * c + dy * si) >> 12) - hl, (dy * c - dx * si) >> 12, r, rr, ir);
-      if (k) *p = dim(*p, (uint32_t)(256 - ((k * dark) >> 8)));
+// A stick in the air. Its colours are worked out once.
+static void fly(const Look& q) {
+  const int32_t c = cs(q.a) >> 2, si = sn(q.a) >> 2, hl = q.hl, E = q.r + 128, iw = 65536 / q.r;
+  int32_t y0, y1;
+  bounds(q, c, si, 0, 0, y0, y1);
+  const int32_t edge = (si * 154 - c * 205) >> 12;
+  uint32_t lit[17];
+  for (int32_t i = 0; i < 17; i++) lit[i] = tone(q.paint, q.lum + ((edge * (i - 8)) >> 4));
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t dy = y * 256 + 128 - q.y;
+    int32_t x, xb;
+    rows.at(dy, x, xb);
+    const int32_t dx = x * 256 + 128 - q.x;
+    int32_t u = dx * c + dy * si, v = dy * c - dx * si;
+    for (uint32_t* p = BUF + y * W + x; x <= xb; x++, p++, u += c * 256, v -= si * 256) {
+      const int32_t vv = v >> 12, k = cover(iabs(u >> 12) - hl, vv, E);
+      if (!k) continue;
+      const uint32_t o = lit[8 + rim((vv * iw) >> 12)];
+      *p = k == 256 ? o : mix(*p, o, (uint32_t)k);
     }
+  }
+}
+// and the dark it leaves on the table
+static void shade(const Look& q) {
+  const int32_t c = cs(q.a) >> 2, si = sn(q.a) >> 2, hl = q.hl, E = q.r + 128;
+  int32_t y0, y1;
+  bounds(q, c, si, 0, 0, y0, y1);
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t dy = y * 256 + 128 - q.y;
+    int32_t x, xb;
+    rows.at(dy, x, xb);
+    const int32_t dx = x * 256 + 128 - q.x;
+    int32_t u = dx * c + dy * si, v = dy * c - dx * si;
+    for (uint32_t* p = BUF + y * W + x; x <= xb; x++, p++, u += c * 256, v -= si * 256)
+      *p = dim(*p, (uint32_t)(256 - ((cover(iabs(u >> 12) - hl, v >> 12, E) * q.dark) >> 8)));
   }
 }
 
@@ -515,55 +607,81 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memcpy(BUF, FLOOR, N * 4);
   const int32_t r = wd >> 1, hl = (L >> 1) - r;
-  for (int32_t i = 0; i < NB; i++) {
-    const Stick& q = st[i];
-    if (q.m == GONE) bar(q.x >> 4, q.y >> 4, q.a, (hl * q.size) >> 8, imax((r * q.size) >> 8, 64), PAINT[q.hue], 118, 200, 260, 0, nullptr);
-  }
-  for (int32_t i = 0; i < np; i++) {
-    const Stick& q = st[pile[i]];
-    bar(q.x >> 4, q.y >> 4, q.a, hl, r, PAINT[q.hue], 118 + q.on, 220, 280, 130, nullptr);
-  }
-  U.bend = -(512 * 4096 / ((L * 73) >> 8));
-  for (int32_t i = tail; i < head; i++) {
-    const Stick& q = st[Q[i & 255]];
-    if (q.m != WOVE) break;
-    U.on = i - 3 >= tail && R[i & 255] > 2;
-    if (U.on) {
-      const Stick& o = st[Q[(i - 3) & 255]];
-      U.x = o.x >> 4;
-      U.y = o.y >> 4;
-      U.c = cs(o.a) >> 2;
-      U.s = sn(o.a) >> 2;
-      U.su = (230 * U.c + 300 * U.s) >> 12;
-      U.sv = (300 * U.c - 230 * U.s) >> 12;
+  bend = -(512 * 4096 / ((L * 73) >> 8));
+  // what lies on the table: the spilled sticks, and over them the woven ones from the loose end on
+  memset(DUE, 0, sizeof DUE);
+  due0 = H;
+  due1 = -1;
+  int32_t lie = 0;
+  for (int32_t i = 0; i < NB; i++) lies[i] >>= 1;  // 1 for a stick that lay there a frame ago
+  for (int32_t i = 0; i < np + head - tail; i++) {
+    const uint8_t id = i < np ? pile[i] : Q[(tail + i - np) & 255];
+    const Stick& q = st[id];
+    Look s = {q.x >> 4, q.y >> 4, q.a, hl, r, 118 + (q.on & 112), 220, 280, 130, 0, 0, 0, 0, PAINT[q.hue]};
+    if (i >= np) {
+      if (q.m != WOVE) break;
+      const int32_t j = tail + i - np, sc = CAM * 4096 / (CAM - (q.h >> 12));
+      s.x = 8192 + (((s.x - 8192) * sc) >> 12);
+      s.y = 16384 + (((s.y - 16384) * sc) >> 12);
+      s.hl = (hl * sc) >> 12;
+      s.r = (r * sc) >> 12;
+      s.lum = 236 + q.on + (q.h >> 10);
+      s.ox = 230 + (q.h >> 6);
+      s.oy = 300 + (q.h >> 6);
+      if (!q.h) {
+        s.over = 1;
+        if (j - 3 >= tail && R[j & 255] > 2) {
+          const Stick& o = st[Q[(j - 3) & 255]];
+          s.over = 2;
+          s.ux = o.x >> 4;
+          s.uy = o.y >> 4;
+          s.ua = o.a;
+        }
+      }
     }
-    const int32_t sc = CAM * 4096 / (CAM - (q.h >> 12));
-    const int32_t X = 8192 + ((((q.x >> 4) - 8192) * sc) >> 12), Y = 16384 + ((((q.y >> 4) - 16384) * sc) >> 12);
-    bar(X, Y, q.a, (hl * sc) >> 12, (r * sc) >> 12, PAINT[q.hue], 236 + q.on + (q.h >> 10), 230 + (q.h >> 6), 300 + (q.h >> 6), 130, q.h ? nullptr : &U);
+    if (!lies[id] || memcmp(&s, HAD + id, sizeof s)) {
+      if (lies[id]) mark(HAD[id]);
+      mark(s);
+      HAD[id] = s;
+    }
+    lies[id] = 2;
+    order[lie++] = id;
   }
+  for (int32_t i = 0; i < NB; i++)
+    if (lies[i] == 1) mark(HAD[i]);
+  for (int32_t y = due0; y <= due1; y++)
+    for (int32_t x = 0; x < W; x += 32) {
+      uint32_t m = DUE[y * 2 + (x >> 5)];
+      for (int32_t j = y * W + x; m; j++, m >>= 1)
+        if (m & 1u) BED[j] = FLOOR[j];
+    }
+  if (due1 >= due0)
+    for (int32_t i = 0; i < lie; i++) lay(HAD[order[i]]);
+  memcpy(BUF, BED, N * 4);
   // what is in the air, lowest first
   int32_t na = 0;
   for (int32_t i = 0; i < NB; i++) {
     const Stick& q = st[i];
-    if (q.m != AIR && q.m != HAND) continue;
+    if (q.m != AIR && q.m != HAND && q.m != GONE) continue;
     int32_t j = na++;
     for (; j > 0 && st[air[j - 1]].h > q.h; j--) air[j] = air[j - 1];
     air[j] = (uint8_t)i;
   }
-  for (int32_t i = 0; i < na; i++) {
-    const Stick& q = st[air[i]];
-    const int32_t z = imin(q.h >> 12, 118);
-    shade((q.x >> 4) + 220 + z * 90, (q.y >> 4) + 280 + z * 110, q.a, (hl * iabs(cs(q.p))) >> 14, r, clip(130 - z, 40, 130));
-  }
-  for (int32_t i = 0; i < na; i++) {
-    const Stick& q = st[air[i]];
-    const int32_t z = imin(q.h >> 12, 118), sc = CAM * 4096 / (CAM - z);
-    const int32_t X = 8192 + ((((q.x >> 4) - 8192) * sc) >> 12), Y = 16384 + ((((q.y >> 4) - 16384) * sc) >> 12);
-    const int32_t l = q.m == HAND ? 240 : clip(214 + ((sn(q.p * 2 + 9000) * 90) >> 14), 110, 330);
-    bar(X, Y, q.a, (((hl * iabs(cs(q.p))) >> 14) * sc) >> 12, (r * sc) >> 12, PAINT[q.hue], l, 0, 0, 0, nullptr);
-  }
+  for (int32_t pass = 0; pass < 2; pass++)
+    for (int32_t i = 0; i < na; i++) {
+      const Stick& q = st[air[i]];
+      const int32_t z = imin(q.h >> 12, 118);
+      const int32_t len = (((hl * iabs(cs(q.p))) >> 14) * q.size) >> 8, half = imax((r * q.size) >> 8, 64);
+      if (!pass) {
+        shade({(q.x >> 4) + 220 + z * 90, (q.y >> 4) + 280 + z * 110, q.a, len, half, 0, 0, 0, clip(130 - z, 40, 130), 0, 0, 0, 0, 0});
+        continue;
+      }
+      const int32_t sc = CAM * 4096 / (CAM - z);
+      const int32_t X = 8192 + ((((q.x >> 4) - 8192) * sc) >> 12), Y = 16384 + ((((q.y >> 4) - 16384) * sc) >> 12);
+      const int32_t l = q.m == AIR ? clip(214 + ((sn(q.p * 2 + 9000) * 90) >> 14), 110, 330) : 240;
+      fly({X, Y, q.a, (len * sc) >> 12, (half * sc) >> 12, l, 0, 0, 0, 0, 0, 0, 0, PAINT[q.hue]});
+    }
   const uint32_t* p = BUF;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
