@@ -23,7 +23,7 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const Q = 4096; // places are in 4096ths of a LED
-const NB = 560; // most berries
+const NB = 400; // most berries
 const NM = 210; // most floats, on all the booms
 const FLOATS = [124, 84, 66, 50, 42]; // on each, by how many booms there are
 const NP = NB + NM;
@@ -88,7 +88,7 @@ ramp([0x5c2c00, 0xf09a00, 0xffd020, 0xfff4a0], FLOAT, 0, 64);
 
 // a ball as the panel shows it: for each of four sizes and each eighth of a LED it can stand at, 5 by 5 LEDs of
 // how much of each it covers and how lit it is there
-const RAD = [21, 24, 27, 19]; // 16ths of a LED
+const RAD = [25, 28, 31, 19]; // 16ths of a LED
 const COV = new Uint8Array(4 * 64 * 25), LIT = new Uint8Array(4 * 64 * 25);
 for (let c = 0; c < 4; c++)
   for (let p = 0; p < 64; p++)
@@ -112,7 +112,7 @@ for (let i = 0; i < 1024; i++) PUSH[i] = isqrt(tdiv(2147483648, 2 * i + 1)) - 20
 const NEAR = new Int32Array(384);
 for (let i = 0; i < 384; i++) NEAR[i] = i < 256 ? Math.min(PUSH[i], 9000) >> 1 : -((SIN[(i - 256) * 4] * 14) >> 14);
 const LINKS = tdiv(16777216, (LINK * LINK) >> 12);
-const WIDE = [11264, 12492, 13926, 9830]; // how wide each size is to what it touches
+const WIDE = [13200, 14700, 16200, 9830]; // how wide each size is to what it touches
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rnd = (s, m) => {
@@ -136,7 +136,7 @@ const newState = () => ({
   head: new Int16Array(GW * GH), next: new Int16Array(NP), inv: new Int32Array(16),
   fruit: new Uint8Array(N), foam: new Uint8Array(N), buf: new Uint32Array(N),
   B: [], n: 0, want: 0, k1: 0, k3: 0, k4: 0, tight: 9999, acc: 0, t: 0, rs: 1, free: 0, init: false,
-  gust: 0, gx: 0, gd: 1, nextGust: 0,
+  gust: 0, gx: 0, gd: 1, nextGust: 0, drift: 0,
 });
 
 // how near things may come, by size; berries ride up on one another when the boom is hauled hard
@@ -171,7 +171,7 @@ function berry(s, x, y, own, age) {
 
 // how many berries a strip gives
 function crop(s) {
-  const p = tdiv(380, s.n), k = s.k3;
+  const p = tdiv(274, s.n), k = s.k3;
   return clip(k < 0 ? p + ((p * 200 * k) >> 16) : p + ((p * 115 * k) >> 16), 12, tdiv(NB - 10, s.n));
 }
 
@@ -180,7 +180,7 @@ function plan(s, b) {
   const P = b.path, top = 29 * Q;
   b.side = rnd(s, 2) ? 1 : -1;
   b.turn = rnd(s, 2) ? 1 : -1;
-  b.cx = (26 + rnd(s, 13)) * Q;
+  b.cx = (26 + rnd(s, 13) + ((s.k4 * 7) >> 8)) * Q; // where the wind will have them
   b.cy = (b.mid + rnd(s, 9) - 4) * Q;
   // a circle of that length, squeezed to fit the strip and pulled out sideways by as much
   const r = tdiv((b.M - 2) * LINK * 10, 63), low = ((tall(s) >> 1) - rnd(s, 3)) * Q;
@@ -214,7 +214,7 @@ function lane(s, b) {
 }
 function beat(s, b) {
   b.ph = BEAT;
-  b.lanes = clip(tdiv(tall(s), 13), 1, 6);
+  b.lanes = clip(tdiv(tall(s), 13), 1, 4);
   b.lane = 0;
   b.done = 0;
   b.want = crop(s);
@@ -237,7 +237,7 @@ function start(s) {
   const M = FLOATS[s.want];
   for (let i = 0; i < s.n; i++) {
     const b = {
-      i, at: NB + i * M, M, m: 0, ph: BEAT, tm: 0, mid: tdiv(H * (2 * i + 1), 2 * s.n), path: new Int32Array(300), s: 0, e: 0, turn: 1, side: 1,
+      i, at: NB + i * M, M, m: 0, ph: BEAT, tm: 0, mid: tdiv(H * (2 * i + 1), 2 * s.n), path: new Int32Array(312), s: 0, e: 0, turn: 1, side: 1,
       cx: 0, cy: 0, rx: 0, ry: 0, gx: 0, gy: 0, cnt: 0, pump: 0, belt: 0, out: 1, bx: 0, by: 0, lanes: 1, lane: 0, up: 0, dir: 1, mx: 0, my: 0, want: 0, done: 0, spill: 0,
     };
     s.B.push(b);
@@ -370,11 +370,13 @@ function step(s, b) {
   }
   if ((s.t + b.i * 7) % 24 === 0) census(s, b);
   // as many floats round the loop as what it holds needs, and the rest hauled out of it
-  const room = s.k1 < 0 ? 146 - ((s.k1 * 210) >> 8) : 146 - ((s.k1 * 50) >> 8); // 16ths of a square LED to a berry
+  const room = 202 - ((s.k1 * (s.k1 > 0 ? 70 : b.ph === PUMP ? 84 : 290)) >> 8); // 16ths of a square LED to a berry
   const want = clip(tdiv(isqrt((((b.cnt + 2) * room) >> 4) * 51472) << 6, LINK), 7, b.M);
   if ((s.t & 7) === 0) b.m += b.m > want ? -1 : b.m < want ? 1 : 0;
   if (b.ph === HAUL) {
     if (b.tm > 0) return;
+    // a raft waits for the next to be boomed, so the field is never bare
+    if (s.n > 1 && b.tm > -1200 && !s.B.some((c) => c !== b && (c.ph === HAUL || (c.ph === LAY && c.s > c.M * 128)))) return;
     if (rnd(s, 6) === 0) {
       b.spill = 1;
       off(s, b, 330);
@@ -402,6 +404,7 @@ function off(s, b, tm) {
 
 function tick(s) {
   s.t++;
+  s.drift = (s.drift + 6 + (s.k4 >> 3)) & 2047;
   const { X, Y, VX, VY, st, own, age } = s, t = s.t;
   for (const b of s.B) step(s, b);
   // a gust crosses now and then
@@ -415,7 +418,7 @@ function tick(s) {
     s.gx += s.gd * 2600;
     if (s.gx < -24 * Q || s.gx > 88 * Q) s.gust = 0;
   }
-  const wind = (s.k4 * 52) >> 8;
+  const wind = (s.k4 * 38) >> 8;
   for (let i = 0; i < NP; i++) {
     if (st[i] !== AFLOAT) continue;
     if (i < NB && age[i] < 255) age[i] = Math.min(255, age[i] + 8);
@@ -431,7 +434,7 @@ function tick(s) {
         for (let i = 0; i < NB; i++) {
           if (own[i] >= 0 || st[i] !== AFLOAT || iabs(Y[i] - b.mid * Q) > (tall(s) * Q) >> 1) continue;
           const dx = b.cx - X[i], dy = b.cy - Y[i], u = tdiv(dx, b.rx >> 8), v = tdiv(dy, b.ry >> 8);
-          if (u * u + v * v < 30000) continue;
+          if (u * u + v * v < 48000) continue;
           VX[i] += dx >> 11;
           VY[i] += dy >> 11;
         }
@@ -455,18 +458,22 @@ function tick(s) {
       gx = b.bx - b.out * Math.max(tdiv(b.m * LINK * 10, 63) - 5 * Q, 0);
       gy = b.by;
     }
-    const fx = clip((gx - cx) >> 8, -90, 90), fy = clip((gy - cy) >> 8, -90, 90);
+    const fx = clip((gx - cx) >> 8, -90, 90), fy = clip((gy - cy) >> 8, -90, 90), draws = b.ph === PUMP && b.belt >= 256;
     for (let i = 0; i < NB; i++)
       if (own[i] === b.i && st[i] === AFLOAT) {
         VX[i] += fx;
         VY[i] += fy;
+        if (draws) {
+          VX[i] += clip((b.bx - X[i]) >> 10, -24, 24);
+          VY[i] += clip((b.by - Y[i]) >> 10, -24, 24);
+        }
       }
     for (let k = 0; k < b.m; k++) {
       VX[a + k] += fx;
       VY[a + k] += fy;
     }
     for (let k = b.m; k < b.M; k++) VX[a + k] += o * (b.ph === PUMP ? 24 : 70);
-    if (b.ph !== PUMP || b.belt < 256) continue;
+    if (!draws) continue;
     b.pump += 40 + (b.cnt >> 1);
     let best = -1, bd = 1638400;
     for (let i = 0; i < NB; i++) {
@@ -492,9 +499,12 @@ function tick(s) {
     if (st[i] === AFLOAT) {
       X[i] += VX[i];
       Y[i] += VY[i];
-      if (i < NB && (X[i] < -5 * Q || X[i] > 69 * Q || Y[i] < -5 * Q || Y[i] > 133 * Q)) {
-        st[i] = GONE;
-        own[i] = -1;
+      if (i < NB) {
+        X[i] = clip(X[i], Q, 63 * Q); // the banks
+        if (Y[i] < -5 * Q || Y[i] > 133 * Q) {
+          st[i] = GONE;
+          own[i] = -1;
+        }
       }
     } else if (st[i] === RIDING) {
       const b = s.B[own[i]];
@@ -606,7 +616,7 @@ export function update(dt, input, params) {
     if (!s.init) s.rs = rnd32() >>> 0 || 1;
     s.want = want;
     start(s);
-    for (let i = 0; i < 260; i++) tick(s);
+    for (let i = s.init ? 200 : 0; i < 260; i++) tick(s);
     s.init = true;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -658,7 +668,7 @@ function hand(s, x, y, fx, fy, coat) {
 export function draw(display, params) {
   const s = params.st, { buf, foam, fruit, X, Y, st, size, skin, age } = s, t = s.t;
   // the water: sky in it, two sets of ripples crossing, and the vines showing through where they still bear
-  const r1 = (t * (6 + (s.k4 >> 3))) >> 5, r2 = (t * 9) >> 5, gu = s.gust ? s.gx >> 12 : -999;
+  const r1 = s.drift >> 5, r2 = (t * 9) >> 5, gu = s.gust ? s.gx >> 12 : -999;
   for (let y = 0, p = 0; y < H; y++) {
     const v = y * 7 + (t >> 1), c0 = noise((t >> 2) & 16383, v & 32767, 64, 128, 11), c1 = noise(((t >> 2) + 420) & 16383, v & 32767, 64, 128, 11);
     const A = ((y + r2) & 63) * 64, B = ((y - r2) & 63) * 64;
