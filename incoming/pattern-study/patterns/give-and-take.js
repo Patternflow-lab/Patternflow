@@ -23,7 +23,7 @@ const NC = 20; // cuts at once
 const NM = 19; // sheets and the groups they were split from
 const MR = 5; // how deep cuts nest
 const NQ = 40; // edges between sheets
-const FV = 110, FC = 210; // how far off the eye is, LEDs, for a piece and for a whole sheet
+const FV = 110, FC = 120; // how far off the eye is, LEDs, for a piece and for a whole sheet
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -300,7 +300,6 @@ function bake(s, i, d) {
     for (let k = 0; k < 16; k++)
       t += depth(c, tdiv(((a - w) * 8 + 2 * (k & 3) + 1) * 32, w), tdiv((d * 8 + 2 * (k >> 2) + 1) * 32, D), kr, kc);
     s.FL[p] = s.FL[q] = t * 2;
-    s.CD[p] = s.CD[q] = i;
   }
 }
 // the sheets under a box and what lies flat on them
@@ -351,47 +350,52 @@ function drop(s, c) {
 }
 const meets = (c, x, y, w, h) => c.x0 < x + w && c.x1 > x && c.y0 < y + h && c.y1 > y;
 
-// cut a row of shapes along one edge, wherever it leaves the most room
+// cut a row of shapes along an edge, wherever two of them leave the most room
 function program(s) {
   if (s.nq === 0) return;
-  const q = rndi(s, s.nq) * 4, Q = s.Q, RE = s.RE, SH = s.SH, CD = s.CD;
-  const ax = Q[q], m = Q[q + 1], l0 = Q[q + 2], L = Q[q + 3] - l0, st = ax ? 1 : W;
-  const pn = s.pn;
-  for (let z = 0; z < L; z++) {
-    const p = ax ? (l0 + z) * W + m : m * W + l0 + z, a = SH[p], b = SH[p - st];
-    let d = 0;
-    while (d < 40) {
-      const g1 = m + d, g0 = m - 1 - d;
-      if (g0 < 0 || g1 >= (ax ? W : H)) break;
-      const u = p + d * st, v = p - (d + 1) * st;
-      if (SH[u] !== a || SH[v] !== b || CD[u] !== 255 || CD[v] !== 255) break;
-      d++;
+  const Q = s.Q, RE = s.RE, SH = s.SH, CD = s.CD, pn = s.pn;
+  let best = 0, w = 0, D = 0, n = 0, x0 = 0, ax = 0, m = 0;
+  for (let e = 0; e < 2; e++) {
+    const q = rndi(s, s.nq) * 4, x = Q[q], m1 = Q[q + 1], l0 = Q[q + 2], L = Q[q + 3] - l0, st = x ? 1 : W;
+    // how deep a shape can go at each step along it
+    for (let z = 0; z < L; z++) {
+      const p = x ? (l0 + z) * W + m1 : m1 * W + l0 + z, a = SH[p], b = SH[p - st];
+      let d = 0;
+      while (d < 40) {
+        const g1 = m1 + d, g0 = m1 - 1 - d;
+        if (g0 < 0 || g1 >= (x ? W : H)) break;
+        const u = p + d * st, v = p - (d + 1) * st;
+        if (SH[u] !== a || SH[v] !== b || CD[u] !== 255 || CD[v] !== 255) break;
+        d++;
+      }
+      if (pn >= 0 && under(s, a, pn) !== under(s, b, pn)) d = 0;
+      RE[z] = d;
     }
-    if (pn >= 0 && under(s, a, pn) !== under(s, b, pn)) d = 0;
-    RE[z] = d;
-  }
-  let best = 0, w = 0, D = 0, n = 0, x0 = 0;
-  for (let t = 0; t < 10; t++) {
-    const nr = rndi(s, 100), n1 = nr < 50 ? 1 : nr < 76 ? 2 : nr < 90 ? 3 : 4;
-    const wm = imin(31, tdiv(L - 1 - n1, 2 * n1));
-    if (wm < 7) continue;
-    const w1 = 7 + rndi(s, wm - 6), sp = n1 * (2 * w1 + 1) + 1, z0 = rndi(s, L - sp + 1);
-    let d = 40;
-    for (let z = z0; z < z0 + sp; z++) if (RE[z] < d) d = RE[z];
-    d = imin(d - 1, (w1 * 7) >> 2);
-    if (d < 7 || d * 2 < w1) continue;
-    const v = n1 * w1 * d;
-    if (v > best) {
-      best = v;
-      w = w1;
-      D = d;
-      n = n1;
-      x0 = l0 + z0 + 1;
+    for (let t = 0; t < 10; t++) {
+      const nr = rndi(s, 100), n1 = nr < 50 ? 1 : nr < 76 ? 2 : nr < 90 ? 3 : 4;
+      const wm = imin(31, tdiv(L - 1 - n1, 2 * n1));
+      if (wm < 7) continue;
+      const w1 = 7 + rndi(s, wm - 6), sp = n1 * (2 * w1 + 1) + 1, z0 = rndi(s, L - sp + 1);
+      let d = 40;
+      for (let z = z0; z < z0 + sp; z++) if (RE[z] < d) d = RE[z];
+      d = imin(d - 1, (w1 * 7) >> 2);
+      if (d < 7 || d * 2 < w1) continue;
+      const v = n1 * w1 * d;
+      if (v > best) {
+        best = v;
+        w = w1;
+        D = d;
+        n = n1;
+        x0 = l0 + z0 + 1;
+        ax = x;
+        m = m1;
+      }
     }
   }
   let fr = 0;
   for (let i = 0; i < NC; i++) if (!s.C[i].on) fr++;
-  if (n === 0 || fr < n) return;
+  // a small gap is mostly left as it is
+  if (n === 0 || fr < n || rndi(s, 320) > best) return;
   let lb = LOBES[rndi(s, 8)];
   if (lb * 4 > w) lb = imax(1, w >> 2);
   const am = lb === 1 ? 20 + rndi(s, 90) : 70 + rndi(s, 90), it = rndi(s, 100);
@@ -433,6 +437,11 @@ function program(s) {
     c.x1 = ax ? m + D : c.s0 + w;
     c.y0 = ax ? c.s0 - w : m - D;
     c.y1 = ax ? c.s0 + w : m + D;
+    // the place is taken at once, and the shape is worked out row by row
+    for (let y = c.y0; y < c.y1; y++) {
+      s.CD.fill(i, y * W + c.x0, y * W + c.x1);
+      s.FL.fill(0, y * W + c.x0, y * W + c.x1);
+    }
     if (alt) sg = -sg;
     if (mir) ln = -ln;
   }
