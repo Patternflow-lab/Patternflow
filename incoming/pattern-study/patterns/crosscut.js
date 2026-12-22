@@ -536,7 +536,7 @@ export function draw(display, params) {
   const fan = (s.k3 + 256) >> 1, half = AT[s.fr & 1]; // 0..256
   let no = 0;
   for (const b of s.F) {
-    const at = iabs(b.x - b.lx) + iabs(b.y - b.ly) < 110 ? half : 128;
+    const at = iabs(b.x - b.lx) + iabs(b.y - b.ly) < 45 ? half : 128;
     b.lx = b.x;
     b.ly = b.y;
     if (b.r < 128) continue;

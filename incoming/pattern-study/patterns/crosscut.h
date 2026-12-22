@@ -585,7 +585,7 @@ static int32_t slices(int32_t half) {
   int32_t no = 0;
   for (int32_t j = 0; j < MF; j++) {
     Fruit& b = F[j];
-    const int32_t at = iabs(b.x - b.lx) + iabs(b.y - b.ly) < 110 ? half : 128;
+    const int32_t at = iabs(b.x - b.lx) + iabs(b.y - b.ly) < 45 ? half : 128;
     b.lx = b.x;
     b.ly = b.y;
     if (b.r < 128) continue;
