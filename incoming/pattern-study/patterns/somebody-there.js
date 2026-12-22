@@ -653,7 +653,8 @@ function spot(buf, ramp, x, y, r, c, a) {
 function apart(x, y, X, Y, S) {
   return clip(tdiv((S * 7 - Math.max(iabs(X - x), iabs(Y - y)) * 16) * 128, S), 0, 256);
 }
-// light laid along a limb, going over from the colour of one end to the colour of the other
+// light laid along a limb, going over from the colour of one end to the colour of the other. It shows where it is
+// brighter than what is there, a colour at a time, so limbs that cross do not burn out to white.
 function bone(buf, ramp, x, y, X, Y, r, c, q, a) {
   const inv = tdiv(4194304, r * r);
   r = (r * 7) >> 3;
@@ -675,8 +676,8 @@ function bone(buf, ramp, x, y, X, Y, r, c, q, a) {
       const e = v >> 12, f = u >> 12, o = f < 0 ? f : f > len ? f - len : 0, d = e * e + o * o;
       if (d >= rr) continue;
       const l = (FADE[(d * inv) >> 16] * a) >> 10, k = (l * clip((f * il) >> 10, 0, 64)) >> 6;
-      const g = buf[j * W + i] + ramp[C + l - k] + ramp[Q0 + k], m = g & 0x10040100;
-      buf[j * W + i] = (g | (m - (m >>> 8))) & 0x0ff3fcff;
+      const g = buf[j * W + i], n = ramp[C + l - k] + ramp[Q0 + k], t = ((g | 0x10040100) - n) & 0x10040100, m = t - (t >>> 8);
+      buf[j * W + i] = (g & m) | (n & ~m);
     }
   }
 }

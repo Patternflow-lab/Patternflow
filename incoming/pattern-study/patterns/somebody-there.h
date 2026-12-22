@@ -736,7 +736,8 @@ static void spot(int32_t x, int32_t y, int32_t r, int32_t c, int32_t a) {
     }
   }
 }
-// light laid along a limb, going over from the colour of one end to the colour of the other
+// light laid along a limb, going over from the colour of one end to the colour of the other. It shows where it is
+// brighter than what is there, a colour at a time, so limbs that cross do not burn out to white.
 static void bone(int32_t x, int32_t y, int32_t X, int32_t Y, int32_t r, int32_t c, int32_t q, int32_t a) {
   const int32_t inv = 4194304 / (r * r);
   r = (r * 7) >> 3;
@@ -761,8 +762,8 @@ static void bone(int32_t x, int32_t y, int32_t X, int32_t Y, int32_t r, int32_t 
       const int32_t e = v >> 12, f = u >> 12, o = f < 0 ? f : f > len ? f - len : 0, d = e * e + o * o;
       if (d >= rr) continue;
       const int32_t l = (FADE[(d * inv) >> 16] * a) >> 10, k = (l * clip((f * il) >> 10, 0, 64)) >> 6;
-      const uint32_t g = p[i] + C[l - k] + Q0[k], m = g & 0x10040100u;
-      p[i] = (g | (m - (m >> 8))) & 0x0ff3fcffu;
+      const uint32_t g = p[i], n = C[l - k] + Q0[k], t = ((g | 0x10040100u) - n) & 0x10040100u, m = t - (t >> 8);
+      p[i] = (g & m) | (n & ~m);
     }
   }
 }
