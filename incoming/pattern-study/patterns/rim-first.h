@@ -46,7 +46,7 @@ static const int16_t CUTS[5][M + 1] = {
     {0, 242, 857, 1637, 2423, 3115, 3648, 3982, 4096, 3982, 3648, 3115, 2423, 1637, 857, 242, 0},
     {0, 799, 1567, 2276, 2896, 3406, 3784, 4017, 4096, 4017, 3784, 3406, 2896, 2276, 1567, 799, 0},
     {0, 111, 357, 702, 1123, 1600, 2115, 2646, 3164, 3625, 3964, 4096, 3934, 3416, 2534, 1352, 0},
-    {0, 800, 2000, 2800, 2600, 1200, 2700, 3800, 4096, 3800, 2700, 1200, 2600, 2800, 2000, 800, 0},
+    {0, 800, 2000, 2800, 2700, 1600, 2800, 3800, 4096, 3800, 2800, 1600, 2700, 2800, 2000, 800, 0},
 };
 // how the plates hang: across, down, rings in each
 static const int8_t LAYS[5][3] = {{1, 1, 8}, {1, 2, 7}, {1, 3, 6}, {2, 2, 5}, {2, 3, 5}};
@@ -255,7 +255,7 @@ static void half(int32_t k, int32_t sd, int32_t g, int32_t cx, int32_t cy, int32
   const int32_t face = front ? 0 : 32, hue = k * 16 * 2048 / (nr - 1) + (front ? run : (run * 3) >> 2) + 128 - cy;  // 2048 a row of the ramp
   const bool right = c * sd >= 0;
   // how thick it is: outside the line on the near half, and seen through the cut on the far one
-  const int32_t edge = (iabs(si) * 330) >> 14;
+  const int32_t least = (nz * 340) >> 14, edge = (iabs(si) * 330) >> 14;
   const bool past = near == right;
   const int32_t e = past ? edge : -edge, le = near ? 46 : 34;
   const int32_t *E = near ? XO : XI, *L = right ? XI : XO, *R = right ? XO : XI;
@@ -263,6 +263,14 @@ static void half(int32_t k, int32_t sd, int32_t g, int32_t cx, int32_t cy, int32
   for (int32_t r = r0; r < r1; r++) {
     int32_t lo = L[r * 2], hi = R[r * 2], lp = L[r * 2 + 1], hp = R[r * 2 + 1];
     if (lo == hi && lp == hp) continue;
+    // where the line has a waist the next one in would cut through it, so there is always this much
+    if (right) {
+      if (lo != cx) lo = imin(lo, hi - least);
+      if (lp != cx) lp = imin(lp, hp - least);
+    } else {
+      if (hi != cx) hi = imax(hi, lo + least);
+      if (hp != cx) hp = imax(hp, lp + least);
+    }
     if (lo != cx) lo += el;
     if (lp != cx) lp += el;
     if (hi != cx) hi += er;

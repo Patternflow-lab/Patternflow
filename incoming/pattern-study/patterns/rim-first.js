@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Rim First
 // Family:  windspinner
-// Idea:    A flat plate is cut into rings that each hang by a twist of wire inside the next, so wind that takes hold of the rim turns the rim first and every ring further in a little later, and what was one picture opens into a spiral that runs in to the middle, comes back out, and lies down flat again when the air is still.
+// Idea:    A flat plate is cut into rings that each hang by a twist of wire inside the next, so wind that takes hold of the rim turns the rim first and every ring further in a little later, and what was one picture opens into a spiral that runs in to the middle, comes back out, and lies down flat again when the air is still. The colours come in from the rim the same way, ring by ring.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -34,7 +34,7 @@ const CUTS = [
   [0, 242, 857, 1637, 2423, 3115, 3648, 3982, 4096, 3982, 3648, 3115, 2423, 1637, 857, 242, 0],
   [0, 799, 1567, 2276, 2896, 3406, 3784, 4017, 4096, 4017, 3784, 3406, 2896, 2276, 1567, 799, 0],
   [0, 111, 357, 702, 1123, 1600, 2115, 2646, 3164, 3625, 3964, 4096, 3934, 3416, 2534, 1352, 0],
-  [0, 800, 2000, 2800, 2600, 1200, 2700, 3800, 4096, 3800, 2700, 1200, 2600, 2800, 2000, 800, 0],
+  [0, 800, 2000, 2800, 2700, 1600, 2800, 3800, 4096, 3800, 2800, 1600, 2700, 2800, 2000, 800, 0],
 ];
 // how the plates hang: across, down, rings in each
 const LAYS = [[1, 1, 8], [1, 2, 7], [1, 3, 6], [2, 2, 5], [2, 3, 5]];
@@ -209,11 +209,19 @@ function half(s, buf, k, sd, ang, cx, cy, A, B, px, py, run) {
   const face = front ? 0 : 32, right = c * sd >= 0;
   const hue = tdiv(k * 16 * 2048, s.nr - 1) + (front ? run : (run * 3) >> 2) + 128 - cy; // 2048 a row of the ramp
   // how thick it is: outside the line on the near half, and seen through the cut on the far one
-  const edge = (iabs(si) * 330) >> 14, past = near === right, E = near ? XO : XI, L = right ? XI : XO, R = right ? XO : XI;
+  const least = (nz * 340) >> 14, edge = (iabs(si) * 330) >> 14, past = near === right, E = near ? XO : XI, L = right ? XI : XO, R = right ? XO : XI;
   const to = Math.min((cy + B + 600) >> 8, H);
   for (let r = Math.max((cy - B - 600) >> 8, 0); r < to; r++) {
     let lo = L[r * 2], hi = R[r * 2], lp = L[r * 2 + 1], hp = R[r * 2 + 1];
     if (lo === hi && lp === hp) continue;
+    // where the line has a waist the next one in would cut through it, so there is always this much
+    if (right) {
+      if (lo !== cx) lo = Math.min(lo, hi - least);
+      if (lp !== cx) lp = Math.min(lp, hp - least);
+    } else {
+      if (hi !== cx) hi = Math.max(hi, lo + least);
+      if (hp !== cx) hp = Math.max(hp, lp + least);
+    }
     if (past) {
       if (hi !== cx) hi += edge;
       if (hp !== cx) hp += edge;
