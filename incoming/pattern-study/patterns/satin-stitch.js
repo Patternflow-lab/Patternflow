@@ -13,11 +13,11 @@
 //
 // Knob 1: Lay. Which way the threads lie. At -1 every thread of a flower lies one way and the whole
 // flower lights and darkens at once; in the middle each petal is laid along itself with a crease down
-// it; at 1 every petal lies across the one beside it, light against dark all the way round.
+// it; at 1 every petal lies across the one beside it, so half of them blaze while the other half are dark.
 // Knob 2: Blooms. How many flowers there are: one that fills the panel at 0, four in the middle, eleven
 // at 4.
 // Knob 3: Fill. How much of the cloth is worked: only the edges of things at -1, whole petals in the
-// middle, and at 1 the cloth itself, in rounds of thread about every flower.
+// middle, and at 1 the cloth itself, in rounds of thread about every flower that lie over the leaves.
 // Knob 4: Floss. What is in the basket: one colour at -1, spun as thick cord, a few colours to a flower in
 // the middle, and at 1 the finest silk, smooth as a mirror, in a new colour for every petal.
 
@@ -151,6 +151,7 @@ const newState = () => ({
   init: 0, rs: 1, acc: 0, t: 0, k1: 0, k2: 0, k3: 0, k4: 0, n: 0, want: 0,
   ph: 0, // where the lamp is, 1 / 16 of 1 / 2048 of a turn
   wait: 0, one: 0, cl: 0, bg: 0,
+  rush: 0, // the whole cloth is being worked anew, by a needle to every flower
   rx: 0, ry: 0, rr: 0, rw: 0, // a flick at the cloth: where, how far it has run, how long until the next
   G: Array.from({ length: MG }, () => ({
     st: EMPTY, x: 0, y: 0, R: 0, nx: 0, ny: 0, nR: 0, kind: 0, ph: 0, set: 0, base: 0, row: 0, nq: 0, leaves: 0, keep: 0, at: 0, all: 0, pace: 0, age: 0, ver: 0,
@@ -455,24 +456,31 @@ function shrink(s, g) {
   }
 }
 
+// How many rounds of thread there are about a flower, and whether they lie over a leaf
+const reachOf = (s) => (s.k3 > 0 ? (s.k3 * 26) >> 8 : 0);
+const under = (s, g, q) => q > 47 && reachOf(s) > 0 && s.gr[s.iy[g * IDS + q * 2] * W + s.ix[g * IDS + q * 2]] <= reachOf(s);
+
 const PACE = [15, 13, 10, 7, 5]; // seconds a flower takes, by how many there are
 function ready(s, g) {
   const o = s.G[g];
   o.st = SEWING;
-  o.pace = tdiv(o.all, PACE[COUNT.indexOf(s.n)] * 60) + 1;
+  o.pace = tdiv(o.all, s.rush ? 130 : PACE[COUNT.indexOf(s.n)] * 60) + 1;
 }
 
 // What is worked when: the leaves first, then the flower from its eye out
 const nth = (o, i) => (i < o.leaves ? 63 - i : i - o.leaves);
 const whole = (o) => (o.nq + o.leaves) << 8;
 
-// Along the petals by so much thread, a petal 256 whatever its length
-function sew(o, by) {
-  const q = o.at >> 8;
+// Along the petals by so much thread, a petal 256 whatever its length. What nobody will see goes quickly
+function sew(s, g, by) {
+  const o = s.G[g];
   if (by > 0) {
     if (o.at >= whole(o)) return false;
-    o.at += clip(tdiv(by * 256, o.L[nth(o, q)]), 1, 256);
-    return o.at < whole(o);
+    const r = nth(o, o.at >> 8);
+    o.at += clip(tdiv(by * (under(s, g, r) ? 2048 : 256), o.L[r]), 1, 256);
+    if (o.at < whole(o)) return true;
+    o.at = whole(o);
+    return false;
   }
   const end = o.keep ? o.leaves << 8 : 0;
   if (o.at <= end) return false;
@@ -494,6 +502,13 @@ function tick(s) {
   } else if (s.rr) s.rr = s.rr > 1500 ? 0 : s.rr + 9;
   let busy = false;
   const hurry = s.want !== s.n;
+  let low = DONE; // how far the one furthest behind is
+  for (let g = 0; g < s.n; g++) if (s.G[g].st < low) low = s.G[g].st;
+  if (s.rush && low === DONE) {
+    s.rush = 0;
+    s.wait = 200 + tdiv(1200, s.n);
+    for (let g = 0; g < s.n; g++) s.G[g].age = 880 - g * 60;
+  }
   for (let g = 0; g < s.n; g++) {
     const o = s.G[g];
     shrink(s, g);
@@ -504,21 +519,22 @@ function tick(s) {
     } else if (o.st === PETALS) {
       busy = true;
       const end = clip(((o.y + o.R) >> 8) + 2, 0, H);
-      for (let i = 0; i < 5 && o.row < end; i++) petals(s, g, o.row++);
+      for (let i = 0; i < (s.rush ? 12 : 5) && o.row < end; i++) petals(s, g, o.row++);
       if (o.row >= end) o.st = LEAVES;
     } else if (o.st === LEAVES) {
+      if (s.rush && (low < LEAVES || s.t % s.n !== g)) continue; // no leaf before every flower has its place
       busy = true;
       if (!leaf(s, g)) ready(s, g);
     } else if (o.st === SEWING) {
       busy = true;
-      if (!sew(o, o.pace)) {
+      if (!sew(s, g, o.pace)) {
         o.st = DONE;
         o.age = 0;
         s.wait = 70 + rnd(s, 60);
       }
     } else if (o.st === UNPICKING) {
       busy = true;
-      if (!sew(o, -o.pace * 4)) {
+      if (!sew(s, g, -o.pace * 4)) {
         clear(s, g, o.keep);
         o.st = EMPTY;
         if (!o.keep) o.R = o.leaves = 0;
@@ -529,20 +545,23 @@ function tick(s) {
     let left = 0;
     for (let g = 0; g < s.n; g++) {
       const o = s.G[g];
-      if (o.st === EMPTY) continue;
-      left++;
-      if (o.st !== UNPICKING) {
-        o.pace = tdiv(o.all, 200) + 1;
-        o.keep = 0;
-        if (o.st < SEWING) o.at = 0;
-        o.st = UNPICKING;
+      if (o.st === EMPTY) {
+        if (!o.leaves) continue;
+        o.nq = 0; // only its leaves were left
+        o.at = o.leaves << 8;
       }
+      left++;
+      o.keep = 0;
+      const fast = tdiv(o.all, 140) + 1;
+      if (o.st !== UNPICKING || o.pace < fast) o.pace = fast;
+      o.st = UNPICKING;
     }
     if (!left) {
       s.n = s.want;
+      s.rush = 1;
       for (const o of s.G) o.R = o.nR = 0;
     }
-  } else if (!busy && --s.wait < 0) {
+  } else if (!busy && !s.rush && --s.wait < 0) {
     let old = -1;
     for (let g = 0; g < s.n; g++) if (s.G[g].st === DONE && (old < 0 || s.G[g].age > s.G[old].age)) old = g;
     if (old >= 0 && s.G[old].age > 900) {
@@ -645,6 +664,7 @@ const OUT = new Int32Array(N), GR = new Int32Array(128), LEANS = new Int32Array(
 // that comes away
 function needle(s, g) {
   const o = s.G[g], q = nth(o, o.at >> 8), u = o.at & 255, id = g * IDS + q * 2, A = o.A[q];
+  if (under(s, g, q)) return;
   const c = RAMP[C1[id] + 84], l = (o.L[q] * u) >> 8, wide = (o.B[q] * 200) >> 8;
   const f = (s.t * 60) & 2047; // two stitches a second and a bit
   const side = (sn(f) * wide) >> 14; // across the petal and back
@@ -699,7 +719,7 @@ export function draw(display, params) {
         let a = s.ia[id];
         const L = i < o.leaves;
         const split = s.is[id] * (235 - ((235 * flat) >> 8) - (L ? 0 : (235 * cross) >> 8));
-        if (!L) a += (((((o.base - a + 512) & 1023) - 512) * flat) >> 8) + (q & 1 ? 2 * cross : 0);
+        if (!L) a += ((((o.base + (cross ? (q & 1) * 512 : 0) - a + 512) & 1023) - 512) * (flat + cross)) >> 8;
         a += split;
         const x = s.ix[id], y = s.iy[id];
         FX[id] = (-sn(a) * thin) >> 14;
@@ -728,17 +748,18 @@ export function draw(display, params) {
   ramp([cloth.map((v) => v >> 1), cloth.map((v) => (v * 460) >> 8), cloth.map((v) => clip(v * 2 + 80, 0, 255))], GR, 0);
   const warp = [(cloth[0] << 16) | (cloth[1] << 8) | cloth[2], (((cloth[0] * 180) >> 8) << 16) | (((cloth[1] * 180) >> 8) << 8) | ((cloth[2] * 180) >> 8)];
   const chalk = [26, 14].map((k) => cloth.reduce((p, v) => (p << 8) | (v + (v >> 2) + k), 0));
-  const inside = s.k3 < 0 ? 26 + (((256 + s.k3) * 110) >> 8) : 256, rounds = s.k3 > 0 ? (s.k3 * 48) >> 8 : 0;
+  const inside = s.k3 < 0 ? 26 + (((256 + s.k3) * 110) >> 8) : 256, rounds = reachOf(s);
   const { own, ord, edge, gd, gr } = s;
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
       const id = own[p] - 1, w = warp[(x ^ y) & 1];
       let c = w;
-      if (gr[p] && gr[p] <= rounds) {
+      const over = rounds > 0 && gr[p] <= rounds;
+      if (over && gr[p]) {
         const j = (gr[p] * 37) & 255, a = gd[p] * 4 + LEAN[j] - lamp - (((x - 32) * gx + (y - 64) * gy) >> 8) + 4096;
         c = GR[clip((SHEEN[a & 1023] * SHINE[j]) >> 9, 0, 127)];
       }
-      if (id >= 0) {
+      if (id >= 0 && !(over && (id & 127) >= 96)) {
         const e = edge[p], u = ord[p];
         if (u < FL[id] && e <= inside) {
           const b = x * FX[id] + y * FY[id] + FO[id], j = (b >> 8) & 255;

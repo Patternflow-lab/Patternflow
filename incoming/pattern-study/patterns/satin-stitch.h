@@ -138,6 +138,7 @@ static bool tablesBuilt = false;
 static int32_t init = 0, acc = 0, n = 0, want = 0, k1 = 0, k3 = 0, k4 = 0;
 static int32_t ph = 0;                         // where the lamp is, 1 / 16 of 1 / 2048 of a turn
 static int32_t waits = 0, one = 0, cl = 0, bg = 0;
+static bool rush = false;                      // the whole cloth is being worked anew, by a needle to every flower
 static int32_t rx = 0, ry = 0, rr = 0, rw = 0;  // a flick at the cloth: where, how far it has run, how long until the next
 static uint32_t t = 0, rs = 1;
 
@@ -576,22 +577,33 @@ static void shrink(int32_t g) {
   }
 }
 
+// How many rounds of thread there are about a flower, and whether they lie over a leaf
+static inline int32_t reachOf() { return k3 > 0 ? (k3 * 26) >> 8 : 0; }
+static bool under(int32_t g, int32_t q) {
+  const Half& h = HA[g * IDS + q * 2];
+  return q > 47 && reachOf() > 0 && RO[h.iy * W + h.ix].gr <= reachOf();
+}
+
 static void ready(int32_t g) {
   Flower& o = G[g];
   o.st = SEWING;
-  o.pace = o.all / (PACE[tier()] * 60) + 1;
+  o.pace = o.all / (rush ? 130 : PACE[tier()] * 60) + 1;
 }
 
 // What is worked when: the leaves first, then the flower from its eye out
 static inline int32_t nth(const Flower& o, int32_t i) { return i < o.leaves ? 63 - i : i - o.leaves; }
 static inline int32_t whole(const Flower& o) { return (o.nq + o.leaves) << 8; }
 
-// Along the petals by so much thread, a petal 256 whatever its length
-static bool sew(Flower& o, int32_t by) {
+// Along the petals by so much thread, a petal 256 whatever its length. What nobody will see goes quickly
+static bool sew(int32_t g, int32_t by) {
+  Flower& o = G[g];
   if (by > 0) {
     if (o.at >= whole(o)) return false;
-    o.at += clip(by * 256 / o.L[nth(o, o.at >> 8)], 1, 256);
-    return o.at < whole(o);
+    const int32_t q = nth(o, o.at >> 8);
+    o.at += clip(by * (under(g, q) ? 2048 : 256) / o.L[q], 1, 256);
+    if (o.at < whole(o)) return true;
+    o.at = whole(o);
+    return false;
   }
   const int32_t end = o.keep ? o.leaves << 8 : 0;
   if (o.at <= end) return false;
@@ -614,6 +626,14 @@ static void tick() {
   }
   bool busy = false;
   const bool hurry = want != n;
+  int32_t low = DONE;  // how far the one furthest behind is
+  for (int32_t g = 0; g < n; g++)
+    if (G[g].st < low) low = G[g].st;
+  if (rush && low == DONE) {
+    rush = false;
+    waits = 200 + 1200 / n;
+    for (int32_t g = 0; g < n; g++) G[g].age = 880 - g * 60;
+  }
   for (int32_t g = 0; g < n; g++) {
     Flower& o = G[g];
     shrink(g);
@@ -624,21 +644,22 @@ static void tick() {
     } else if (o.st == PETALS) {
       busy = true;
       const int32_t end = clip(((o.y + o.R) >> 8) + 2, 0, H);
-      for (int32_t i = 0; i < 5 && o.row < end; i++) petals(g, o.row++);
+      for (int32_t i = 0; i < (rush ? 12 : 5) && o.row < end; i++) petals(g, o.row++);
       if (o.row >= end) o.st = LEAVES;
     } else if (o.st == LEAVES) {
+      if (rush && (low < LEAVES || (int32_t)(t % (uint32_t)n) != g)) continue;  // no leaf before every flower has its place
       busy = true;
       if (!leaf(g)) ready(g);
     } else if (o.st == SEWING) {
       busy = true;
-      if (!sew(o, o.pace)) {
+      if (!sew(g, o.pace)) {
         o.st = DONE;
         o.age = 0;
         waits = 70 + rnd(60);
       }
     } else if (o.st == UNPICKING) {
       busy = true;
-      if (!sew(o, -o.pace * 4)) {
+      if (!sew(g, -o.pace * 4)) {
         clear(g, o.keep);
         o.st = EMPTY;
         if (!o.keep) o.R = o.leaves = 0;
@@ -651,20 +672,23 @@ static void tick() {
     int32_t left = 0;
     for (int32_t g = 0; g < n; g++) {
       Flower& o = G[g];
-      if (o.st == EMPTY) continue;
-      left++;
-      if (o.st != UNPICKING) {
-        o.pace = o.all / 200 + 1;
-        o.keep = 0;
-        if (o.st < SEWING) o.at = 0;
-        o.st = UNPICKING;
+      if (o.st == EMPTY) {
+        if (!o.leaves) continue;
+        o.nq = 0;  // only its leaves were left
+        o.at = o.leaves << 8;
       }
+      left++;
+      o.keep = 0;
+      const int32_t fast = o.all / 140 + 1;
+      if (o.st != UNPICKING || o.pace < fast) o.pace = fast;
+      o.st = UNPICKING;
     }
     if (!left) {
       n = want;
+      rush = true;
       for (int32_t g = 0; g < MG; g++) G[g].R = G[g].nR = 0;
     }
-  } else if (!busy && --waits < 0) {
+  } else if (!busy && !rush && --waits < 0) {
     int32_t old = -1;
     for (int32_t g = 0; g < n; g++)
       if (G[g].st == DONE && (old < 0 || G[g].age > G[old].age)) old = g;
@@ -792,6 +816,7 @@ static void across(const Seg& s, int32_t y, uint32_t* out) {
 static void needle(int32_t g) {
   const Flower& o = G[g];
   const int32_t q = nth(o, o.at >> 8), u = o.at & 255, A = o.A[q], T = (int32_t)(t & 0xffffffu);
+  if (under(g, q)) return;
   const uint32_t c = RAMP[HA[g * IDS + q * 2].f1 + 84];
   const int32_t l = (o.L[q] * u) >> 8, wide = (o.B[q] * 200) >> 8;
   const int32_t f = (int32_t)((uint32_t)T * 60u & 2047u);  // two stitches a second and a bit
@@ -857,7 +882,7 @@ void draw() {
         const int32_t id = g * IDS + q * 2 + h;
         Half& e = HA[id];
         int32_t a = e.ia;
-        if (!L) a += (((((o.base - a + 512) & 1023) - 512) * flat) >> 8) + (q & 1 ? 2 * cross : 0);
+        if (!L) a += ((((o.base + (cross ? (q & 1) * 512 : 0) - a + 512) & 1023) - 512) * (flat + cross)) >> 8;
         a += e.is * split;
         const int32_t x = e.ix, y = e.iy;
         e.fx = (int16_t)((-sn(a) * thin) >> 14);
@@ -887,7 +912,7 @@ void draw() {
     const Flower& o = G[g];
     if ((o.st == SEWING || o.st == UNPICKING) && o.at < whole(o)) needle(g);
   }
-  const int32_t inside = k3 < 0 ? 26 + (((256 + k3) * 110) >> 8) : 256, rounds = k3 > 0 ? (k3 * 48) >> 8 : 0;
+  const int32_t inside = k3 < 0 ? 26 + (((256 + k3) * 110) >> 8) : 256, rounds = reachOf();
   uint32_t out[W];  // a row
   for (int32_t y = 0; y < H; y++) {
     const Cell* C = CE + y * W;
@@ -912,6 +937,12 @@ void draw() {
       if (!own) {
         x++;
         continue;
+      }
+      if (rounds && ((own - 1) & 127) >= 96) {  // a leaf, where the rounds don't lie over it
+        if (RO[y * W + x].gr <= rounds) {
+          x++;
+          continue;
+        }
       }
       const Half& h = HA[own - 1];
       const int32_t fx = h.fx, fa = h.fa, fl = h.fl, tip = h.tip;
@@ -939,7 +970,7 @@ void draw() {
         }
         x++;
         b += fx;
-      } while (x < W && C[x].own == own);
+      } while (x < W && C[x].own == own && !(rounds && ((own - 1) & 127) >= 96));
     }
     for (int32_t i = 0; i < ns; i++)
       if (y >= SG[i].t && y < SG[i].u) across(SG[i], y, out);
