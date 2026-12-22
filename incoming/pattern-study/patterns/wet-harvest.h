@@ -41,7 +41,7 @@ constexpr int32_t LINK = 12288;  // from one float to the next, 3 LEDs
 constexpr int32_t LINKS = 16777216 / ((LINK * LINK) >> 12);
 constexpr int32_t GW = 20, GH = 36, G0 = 8 * Q, GN = GW * GH + GW + 3;  // cells of 4 LEDs, from 8 LEDs outside the panel
 constexpr int32_t SKIN = 80;     // steps in a skin, 8 of them past either end
-constexpr int32_t STAMPS = 5263;  // LEDs in all the balls below
+constexpr int32_t STAMPS = 4765;  // LEDs in all the balls below
 static const uint8_t FLOATS[5] = {95, 64, 50, 38, 32};  // on each boom, by how many booms there are
 static const uint8_t RAD[4] = {25, 28, 31, 22};          // how big each size looks, 16ths of a LED
 static const int32_t WIDE[4] = {13200, 14700, 16200, 11400};  // and how wide it is to what it touches
@@ -112,7 +112,7 @@ static int32_t isqrt(uint32_t v) {
   return (int32_t)r;
 }
 static inline int32_t hash(int32_t a, int32_t b) {
-  uint32_t h = (uint32_t)a * 374761393u + (uint32_t)b * 668265263u;
+  uint32_t h = (uint32_t)a * 374761393u + (uint32_t)b * 668264765u;
   h = (h ^ (h >> 13)) * 1103515245u;
   return (int32_t)((h ^ (h >> 16)) & 255u);
 }
@@ -148,7 +148,7 @@ static void ramp(const uint32_t* stops, int32_t m, uint32_t* out, int32_t len) {
 
 void setup() {
   if (mem) return;
-  const size_t bytes = sizeof(Thing) * NP + sizeof(Cell) * N + 8 * N + sizeof(Spot) * NP + 4 * (STAMPS + 19 * 256 + 7 * SKIN + 1024 + 384 + 312 * 5) + 2 * (1024 + 1026 + GN) + 8192;
+  const size_t bytes = sizeof(Thing) * NP + sizeof(Cell) * N + 8 * N + sizeof(Spot) * NP + 4 * (STAMPS + 19 * 256 + 7 * SKIN + 1024 + 384 + 312 * 5) + 2 * (1024 + 770 + GN) + 8192;
   mem = (uint8_t*)PFMem::alloc(bytes);
   if (!mem) return;
   uint8_t* q = mem;
@@ -164,7 +164,7 @@ void setup() {
   NEARBY = (int32_t*)q, q += 4 * 384;
   for (int32_t i = 0; i < 5; i++) B[i].path = (int32_t*)q, q += 4 * 312;
   SINE = (int16_t*)q, q += 2 * 1024;
-  AT = (uint16_t*)q, q += 2 * 1026;
+  AT = (uint16_t*)q, q += 2 * 770;
   FROM = (int16_t*)q, q += 2 * GN;
   RIP = q;
   // Bhaskara's sine, 1024 to the turn, Q14
@@ -194,13 +194,12 @@ void setup() {
     for (int32_t i = 0; i < 8; i++) p[i] = p[8], p[72 + i] = p[71];
   }
   // A ball as the panel shows it, for each of four sizes and each eighth of a LED it can stand at: the LEDs it covers
-  // whole, those it covers in part, and past it those in the thick of the shadow it leaves down and to the right, then
-  // those at the shadow's edge. A LED is how far on it is from the ball's corner, how lit the ball is there and how
+  // whole, those it covers in part, and past it those in the shadow it leaves down and to the right. A LED is how far on it is from the ball's corner, how lit the ball is there and how
   // many 16ths of it the ball covers.
   int32_t at = 0;
   for (int32_t c = 0; c < 4; c++)
     for (int32_t p = 0; p < 64; p++)
-      for (int32_t part = 0; part < 4; part++) {
+      for (int32_t part = 0; part < 3; part++) {
         const int32_t r = RAD[c];
         for (int32_t i = 0; i < 36; i++) {
           const int32_t ox = ((i % 6) - 2) * 16 + 1 - 2 * (p & 7), oy = (i / 6 - 2) * 16 + 1 - 2 * (p >> 3);
@@ -212,10 +211,10 @@ void setup() {
             m++;
             l += clip(((isqrt((uint32_t)z * 256) * 43 >> 4) - x * 31 - y * 35) / r + 10, 0, 63);
           }
-          const bool on = part == (m == 16 ? 0 : m > 1 ? 1 : -1) || (part == (d > 9 ? 2 : d > 3 ? 3 : -1) && m < 16);
+          const bool on = part == (m == 16 ? 0 : m > 1 ? 1 : -1) || (part == 2 && d > 7 && m < 16);
           if (on && at < STAMPS) STAMP[at++] = (uint32_t)((i / 6 * W + i % 6) | ((m ? l / m : 0) << 16) | (m << 24));
         }
-        AT[(c * 64 + p) * 4 + part + 1] = (uint16_t)at;
+        AT[(c * 64 + p) * 3 + part + 1] = (uint16_t)at;
       }
   // By the square of how far apart two things are, 256 where they should be: how much of the way between them to
   // move each, Q12. Past that, berries that nearly touch pull together a little.
@@ -255,8 +254,8 @@ static void berry(int32_t x, int32_t y, int32_t own, int32_t age) {
 
 // how many berries a strip gives
 static int32_t crop() {
-  const int32_t p = 274 / n;
-  return clip(k3 < 0 ? p + ((p * 200 * k3) >> 16) : p + ((p * 115 * k3) >> 16), 12, (NB - 10) / n);
+  const int32_t p = 256 / n;
+  return clip(k3 < 0 ? p + ((p * 200 * k3) >> 16) : p + ((p * 72 * k3) >> 16), 12, (NB - 10) / n);
 }
 static inline int32_t tall() { return H / n; }
 static inline Boom& strip(int32_t y) { return B[imin(y * n / H, n - 1)]; }
@@ -635,11 +634,11 @@ static void tick() {
     if (b.ph < HAUL) {
       // while the boom goes round, the crew blow the berries that lie wide of it in towards the middle
       if (b.ph == LAY || b.lane == b.lanes - 1) {
-        const int32_t half = (tall() * Q) >> 1, rx = b.rx >> 8, ry = b.ry >> 8;
+        const int32_t half = (tall() * Q) >> 1, rx = 268435456 / b.rx, ry = 268435456 / b.ry;
         for (int32_t i = 0; i < NB; i++) {
           Thing& a = T[i];
           if (a.own >= 0 || a.st != AFLOAT || iabs(a.y - b.mid * Q) > half) continue;
-          const int32_t dx = b.cx - a.x, dy = b.cy - a.y, u = dx / rx, v = dy / ry;
+          const int32_t dx = b.cx - a.x, dy = b.cy - a.y, u = ((dx >> 4) * rx) >> 16, v = ((dy >> 4) * ry) >> 16;
           if (u * u + v * v < 48000) continue;
           a.vx += dx >> 11;
           a.vy += dy >> 11;
@@ -734,12 +733,12 @@ static void tick() {
       if (B[i].ph >= HAUL) links(B[i]);
   }
   // the foam goes, and the next crop reddens under the water
-  for (int32_t k = 0; k < 16; k++) {
-    const int32_t y = (int32_t)((t * 16u + (uint32_t)k) & 127u);
-    const int32_t up = strip(y).ph >= HAUL ? 3 : 0;
+  for (int32_t k = 0; k < 8; k++) {
+    const int32_t y = (int32_t)((t * 8u + (uint32_t)k) & 127u);
+    const int32_t up = strip(y).ph >= HAUL ? 6 : 0;
     for (int32_t p = y * W; p < y * W + W; p++) {
       Cell& c = CE[p];
-      c.foam = (uint8_t)(c.foam - ((c.foam + 15) >> 4));
+      c.foam = (uint8_t)(c.foam - ((c.foam + 7) >> 3));
       c.fruit = (uint8_t)imin(255, c.fruit + up);
     }
   }
@@ -778,7 +777,7 @@ static inline bool inside(int32_t u, int32_t v, uint32_t e) { return (uint32_t)(
 // a ball at a place in the colours of a skin, k in 256ths of it there and l steps lighter
 static void ball(int32_t x, int32_t y, int32_t c, int32_t skin, int32_t k, int32_t l) {
   const int32_t X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2;
-  const uint16_t* n = AT + (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const uint16_t* n = AT + (c * 64 + (Y & 7) * 8 + (X & 7)) * 3;
   const uint32_t* pal = PAL + skin * SKIN + 8 + l;
   const uint32_t *i = STAMP + n[0], *e1 = STAMP + n[1], *e2 = STAMP + n[2];
   uint32_t* o = BUF + v * W + u;
@@ -804,28 +803,21 @@ static void ball(int32_t x, int32_t y, int32_t c, int32_t skin, int32_t k, int32
 // and the dark it leaves on the water
 static void under(int32_t x, int32_t y, int32_t c) {
   const int32_t X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2;
-  const uint16_t* n = AT + (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const uint16_t* n = AT + (c * 64 + (Y & 7) * 8 + (X & 7)) * 3;
   const bool whole = (uint32_t)u <= (uint32_t)(W - 6) && (uint32_t)v <= (uint32_t)(H - 6);
-  const uint32_t *i = STAMP + n[2], *e1 = STAMP + n[3], *e2 = STAMP + n[4];
+  const uint32_t *i = STAMP + n[2], *e = STAMP + n[3];
   uint32_t* o = BUF + v * W + u;
   if (whole) {
-    for (; i < e1; i++) {
+    for (; i < e; i++) {
       uint32_t* p = o + (*i & 511u);
-      const uint32_t z = (*p >> 2) & 0x3f3f3fu;
-      *p = z + ((z >> 1) & 0x1f1f1fu);
-    }
-    for (; i < e2; i++) {
-      uint32_t* p = o + (*i & 511u);
-      const uint32_t w = *p;
-      *p = w - ((w >> 2) & 0x3f3f3fu);
+      *p = (*p >> 1) & 0x7f7f7fu;
     }
     return;
   }
-  for (; i < e2; i++)
+  for (; i < e; i++)
     if (inside(u, v, *i)) {
       uint32_t& p = BUF[v * W + u + (int32_t)(*i & 511u)];
-      const uint32_t z = (p >> 2) & 0x3f3f3fu;
-      p = i < e1 ? z + ((z >> 1) & 0x1f1f1fu) : p - z;
+      p = (p >> 1) & 0x7f7f7fu;
     }
 }
 // one of the crew from above, facing (fx, fy): shoulders, two hands, a hat
@@ -881,6 +873,7 @@ void draw() {
   // the water: sky in it, two sets of ripples crossing, and the vines showing through where they still bear. It moves
   // slowly, so each frame does every other row of it.
   const int32_t r1 = drift >> 5, r2 = (int32_t)(t * 9u) >> 5, gu = gustX >> 12, far = (int32_t)(t >> 2);
+  const bool blow = gust != 0;
   for (int32_t y = frame & 1; y < H; y += frame ? 2 : 1) {
     const int32_t v = (y * 7 + (int32_t)(t >> 1)) & 32767, c0 = noise(far & 16383, v, 64, 128, 11), c1 = noise((far + 420) & 16383, v, 64, 128, 11);
     const uint8_t* A = RIP + ((y + r2) & 63) * 128 + (-r1 & 63);
@@ -891,7 +884,7 @@ void draw() {
     for (int32_t x = 0; x < W; x++, sky += c1 - c0, c++) {
       const int32_t rip = A[x] + D[x];
       int32_t l = (sky >> 7) + c->bed + (rip >> 1) - 106;
-      if (gust && iabs(x - gu) < 14) l += ((rip - 188) * (14 - iabs(x - gu))) >> 4;
+      if (blow && iabs(x - gu) < 14) l += ((rip - 188) * (14 - iabs(x - gu))) >> 4;
       uint32_t w = WATER[((c->fruit * c->vine) >> 11) * 256 + clip(l, 0, 255)];
       if (c->foam) w = mix(w, 0xc8e4ecu, (uint32_t)(c->foam * clip(rip - 38, 40, 256)) >> 8);
       o[x] = w;

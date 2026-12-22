@@ -33,7 +33,7 @@ const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const isqrt = (v) => (v > 0 ? Math.floor(Math.sqrt(v)) : 0);
 const hash = (a, b) => {
-  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) >>> 0;
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668264765)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1103515245) >>> 0;
   return (h ^ (h >>> 16)) & 255;
 };
@@ -97,14 +97,13 @@ for (let c = 0; c < 7; c++) {
 }
 
 // A ball as the panel shows it, for each of four sizes and each eighth of a LED it can stand at: the LEDs it covers
-// whole, those it covers in part, and past it those in the thick of the shadow it leaves down and to the right, then
-// those at the shadow's edge. A LED is how far on it is from the ball's corner, how lit the ball is there and how many
+// whole, those it covers in part, and past it those in the shadow it leaves down and to the right. A LED is how far on it is from the ball's corner, how lit the ball is there and how many
 // 16ths of it the ball covers.
 const RAD = [25, 28, 31, 22]; // 16ths of a LED
-const STAMP = new Uint32Array(5263), AT = new Uint16Array(4 * 64 * 4 + 1);
+const STAMP = new Uint32Array(4765), AT = new Uint16Array(4 * 64 * 3 + 1);
 for (let c = 0, n = 0; c < 4; c++)
   for (let p = 0; p < 64; p++)
-    for (let part = 0; part < 4; part++) {
+    for (let part = 0; part < 3; part++) {
       const r = RAD[c];
       for (let i = 0; i < 36; i++) {
         const ox = ((i % 6) - 2) * 16 + 1 - 2 * (p & 7), oy = (tdiv(i, 6) - 2) * 16 + 1 - 2 * (p >> 3);
@@ -116,9 +115,9 @@ for (let c = 0, n = 0; c < 4; c++)
           m++;
           l += clip(tdiv((isqrt(z * 256) * 43 >> 4) - x * 31 - y * 35, r) + 10, 0, 63);
         }
-        if (part === (m === 16 ? 0 : m > 1 ? 1 : -1) || (part === (d > 9 ? 2 : d > 3 ? 3 : -1) && m < 16)) STAMP[n++] = (tdiv(i, 6) * W + (i % 6)) | ((m ? tdiv(l, m) : 0) << 16) | (m << 24);
+        if (part === (m === 16 ? 0 : m > 1 ? 1 : -1) || (part === 2 && d > 7 && m < 16)) STAMP[n++] = (tdiv(i, 6) * W + (i % 6)) | ((m ? tdiv(l, m) : 0) << 16) | (m << 24);
       }
-      AT[(c * 64 + p) * 4 + part + 1] = n;
+      AT[(c * 64 + p) * 3 + part + 1] = n;
     }
 
 // By the square of how far apart two things are, 256 where they should be: how much of the way between them to
@@ -188,8 +187,8 @@ function berry(s, x, y, own, age) {
 
 // how many berries a strip gives
 function crop(s) {
-  const p = tdiv(274, s.n), k = s.k3;
-  return clip(k < 0 ? p + ((p * 200 * k) >> 16) : p + ((p * 115 * k) >> 16), 12, tdiv(NB - 10, s.n));
+  const p = tdiv(256, s.n), k = s.k3;
+  return clip(k < 0 ? p + ((p * 200 * k) >> 16) : p + ((p * 72 * k) >> 16), 12, tdiv(NB - 10, s.n));
 }
 
 // where the boom will lie: in from one side and round an oval as long as it is
@@ -455,9 +454,9 @@ function tick(s) {
     if (b.ph < HAUL) {
       // while the boom goes round, the crew blow the berries that lie wide of it in towards the middle
       if (b.ph === LAY || b.lane === b.lanes - 1)
-        for (let i = 0; i < NB; i++) {
+        for (let i = 0, rx = tdiv(268435456, b.rx), ry = tdiv(268435456, b.ry); i < NB; i++) {
           if (own[i] >= 0 || st[i] !== AFLOAT || iabs(Y[i] - b.mid * Q) > (tall(s) * Q) >> 1) continue;
-          const dx = b.cx - X[i], dy = b.cy - Y[i], u = tdiv(dx, b.rx >> 8), v = tdiv(dy, b.ry >> 8);
+          const dx = b.cx - X[i], dy = b.cy - Y[i], u = ((dx >> 4) * rx) >> 16, v = ((dy >> 4) * ry) >> 16;
           if (u * u + v * v < 48000) continue;
           VX[i] += dx >> 11;
           VY[i] += dy >> 11;
@@ -545,10 +544,10 @@ function tick(s) {
     for (const b of s.B) if (b.ph >= HAUL) links(s, b);
   }
   // the foam goes, and the next crop reddens under the water
-  for (let k = 0; k < 16; k++) {
-    const y = (t * 16 + k) & 127, ph = strip(s, y).ph, up = ph === HAUL || ph === PUMP || ph === OFF ? 3 : 0;
+  for (let k = 0; k < 8; k++) {
+    const y = (t * 8 + k) & 127, ph = strip(s, y).ph, up = ph === HAUL || ph === PUMP || ph === OFF ? 6 : 0;
     for (let p = y * W; p < y * W + W; p++) {
-      s.foam[p] -= (s.foam[p] + 15) >> 4;
+      s.foam[p] -= (s.foam[p] + 7) >> 3;
       s.fruit[p] = Math.min(255, s.fruit[p] + up);
     }
   }
@@ -675,7 +674,7 @@ export function update(dt, input, params) {
 
 // a ball at a place in the colours of a skin, k in 256ths of it there and l steps lighter
 function ball(s, x, y, c, skin, k, l) {
-  const X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, o = v * W + u, n = (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, o = v * W + u, n = (c * 64 + (Y & 7) * 8 + (X & 7)) * 3;
   const { buf } = s, pal = skin * SKIN + 8 + l, whole = u >= 0 && u <= W - 6 && v >= 0 && v <= H - 6;
   let i = AT[n];
   if (whole && k >= 256) for (; i < AT[n + 1]; i++) buf[o + (STAMP[i] & 511)] = PAL[pal + ((STAMP[i] >> 16) & 63)];
@@ -687,11 +686,11 @@ function ball(s, x, y, c, skin, k, l) {
 const inside = (u, v, e) => u + (e & 63) >= 0 && u + (e & 63) < W && v + ((e & 511) >> 6) >= 0 && v + ((e & 511) >> 6) < H;
 // and the dark it leaves on the water
 function under(s, x, y, c) {
-  const X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, o = v * W + u, n = (c * 64 + (Y & 7) * 8 + (X & 7)) * 4;
+  const X = x >> 9, Y = y >> 9, u = (X >> 3) - 2, v = (Y >> 3) - 2, o = v * W + u, n = (c * 64 + (Y & 7) * 8 + (X & 7)) * 3;
   const { buf } = s, whole = u >= 0 && u <= W - 6 && v >= 0 && v <= H - 6;
-  for (let i = AT[n + 2]; i < AT[n + 4]; i++) {
-    const e = STAMP[i], q = o + (e & 511), z = (buf[q] >> 2) & 0x3f3f3f;
-    if (whole || inside(u, v, e)) buf[q] = i < AT[n + 3] ? z + ((z >> 1) & 0x1f1f1f) : buf[q] - z;
+  for (let i = AT[n + 2]; i < AT[n + 3]; i++) {
+    const e = STAMP[i], q = o + (e & 511);
+    if (whole || inside(u, v, e)) buf[q] = (buf[q] >> 1) & 0x7f7f7f;
   }
 }
 // one of the crew from above, facing (fx, fy): shoulders, two hands, a hat
