@@ -11,11 +11,9 @@
 // @matrix 64x128
 // @knobs Frill=-1..1, Worms=1..5, Stroke=-1..1, Pleats=-1..1
 //
-// Knob 1: Frill. How much more edge there is than middle. At -1 a leaf that barely ripples; at 1 so
-// much of it that every ruffle curls right over and shows what is under it.
+// Knob 1: Frill. How much more edge there is than middle: at -1 a broad leaf, at 1 ruffles that curl right over.
 // Knob 2: Worms. How many swim: one that fills the water at 1, five small ones at 5.
-// Knob 3: Stroke. How the two sides keep time. At -1 they beat together and the whole animal bucks
-// like a butterfly swimmer; at 1 one side is up where the other is down, and it screws through the water.
+// Knob 3: Stroke. How the two sides keep time: at -1 together, and it bucks; at 1 one up, one down, and it screws along.
 // Knob 4: Pleats. How many ruffles run down a side at once: at -1 one long wing beat, at 1 a lace hem.
 
 const W = 64, H = 128, N = W * H;
