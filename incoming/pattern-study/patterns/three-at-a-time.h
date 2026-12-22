@@ -36,10 +36,10 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t Q = 4096;      // the balls are in 4096ths of a LED, the stairs in 256ths
-constexpr int32_t NB = 40;       // most balls
+constexpr int32_t NB = 60;       // most balls
 constexpr int32_t NR = 96;       // most lights running along the treads at once
 static const int32_t PER[5] = {11776, 7936, 5376, 3840, 2816};  // from one step to the next on the panel
-static const uint8_t MANY[5] = {7, 11, 16, 26, 38};             // balls
+static const uint8_t MANY[5] = {7, 8, 11, 15, 20};              // balls to a panel's width of stairs
 constexpr int32_t ST = 9520, CT = 13335;                        // the eye looks down 35 degrees
 // treads and risers, one pair to a step, going slowly round as the stairs go down
 static const uint32_t TONES[8] = {0x3a2c9c, 0x2c3cae, 0x1c50a4, 0x2a44b4, 0x4630a4, 0x642a98, 0x7a2684, 0x582c9c};
@@ -70,8 +70,8 @@ static Run R[NR];
 static Seen O[NB];
 static int16_t hot[32];
 static uint32_t rs = 1;
-static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, slot = 0;
-static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, oP = 1, gk = -1;
+static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, have = 0, slot = 0;
+static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = -1;
 static bool init = false;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -135,7 +135,7 @@ static void shape() {
   const int32_t q = 384 * (806 - k3) / (806 + k3);  // tread to riser
   const int32_t hh = P * 16384 / (q * 64 * ST / cx + CT), d = (hh * q) >> 8;
   if (D)
-    for (int32_t i = 0; i < many; i++) {
+    for (int32_t i = 0; i < have; i++) {
       Ball& b = B[i];
       b.f = (b.f >> 4) * d / D * 16;
       b.h = (b.h >> 4) * hh / HH * 16;
@@ -151,6 +151,10 @@ static void shape() {
   vb = (((1775 * sc) >> 8) * (256 + D * 309 / P)) >> 9;
   um = isqrt((uint32_t)(g * 32 * (P * 90 / 21)));
   reach = (16384 + (m >> 1)) / P + 1;  // steps from the middle of the panel to its corner
+  aside = ((D * sx) >> 14) * 2 * reach / 256;  // how many LEDs a ball goes to the side while it is in view
+  // ticks between one ball and the next, so that as many as there are go down evenly
+  many = imin(MANY[want] * (W + aside) / W, NB);
+  gap = 2 * reach * 57344 / imax(vb * 4096 / D - 500, 400) / many;
   gk = key();
 }
 
@@ -177,7 +181,8 @@ static int32_t fly(Ball& b) {
   return hit;
 }
 static inline int32_t wide(const Ball& b) { return ((((P * 51) >> 8) + 307) * b.rs) >> 8; }
-static void ball(Ball& b, bool any, bool giant) {
+// in at the top, or, with at in 256ths of the way down, already on its way
+static void ball(Ball& b, int32_t at, bool giant) {
   b.n = b.w = b.u = b.vw = b.dv = b.sq = 0;
   b.f = (rnd(256) * D) >> 4;
   b.rs = giant ? 560 : 190 + rnd(140);
@@ -186,16 +191,19 @@ static void ball(Ball& b, bool any, bool giant) {
   b.c = rnd(8);
   b.a = rnd(1024) << 6;
   b.ax = rnd(200) - 100;
-  b.k = any ? 0 : 256;
+  b.k = at ? 0 : 256;
   b.big = giant;
   b.r = wide(b);
   b.h = b.r * 16 + HH * 8;
   // it has been coming down for a while before it is seen
   for (int32_t i = 240 + rnd(60); i > 0; i--) fly(b);
-  const int32_t k = any ? rnd(2 * reach + 1) - reach : -reach - (giant ? 2 : 1);
+  const int32_t k = at ? ((at * 2 * reach) >> 8) - reach : -reach - (giant ? 2 : 1);
   b.n = n0 + k;
-  const int32_t sD = k * D - ((cam * D) >> 16) + (b.f >> 4), span = any ? W : W + ((D * sx) >> 14) * 2 * reach / 256;
-  const int32_t X = rnd(span) * 256 - 8192;
+  const int32_t sD = k * D - ((cam * D) >> 16) + (b.f >> 4);
+  // they cross to the left on the way down, so some set out from beyond the right edge, and each sets out a golden
+  // section of the width on from the last
+  gold = (gold + 40503 + rnd(5000)) & 65535;
+  const int32_t X = ((gold * (W + aside - ((aside * at) >> 8))) >> 8) - 8192;
   b.w = (X + ((sD * sx) >> 14)) * 256 / (cx >> 6) * 16;
 }
 
@@ -254,14 +262,14 @@ static void tick() {
     next = 1300 + rnd(1100);
     big = 1;
   }
-  const int32_t full = MANY[want];
-  while (many < full) ball(B[many++], true, false);
-  for (int32_t i = 0; i < many; i++) {
+  for (; have < many; have++) ball(B[have], 1 + have * 255 / many, false);
+  if (wait) wait--;
+  for (int32_t i = 0; i < have; i++) {
     Ball& b = B[i];
-    b.k = i < full ? imin(b.k + 12, 256) : b.k - 16;
+    b.k = i < many ? imin(b.k + 12, 256) : b.k - 16;
     if (b.k <= 0) {
-      many--;
-      memmove(B + i, B + i + 1, sizeof(Ball) * (many - i));
+      have--;
+      memmove(B + i, B + i + 1, sizeof(Ball) * (have - i));
       i--;
       continue;
     }
@@ -286,15 +294,16 @@ static void tick() {
         }
       b.vw = clip(b.vw + (rnd(256) - 128), -400, 400);
       if (b.big)
-        for (int32_t j = 0; j < many; j++) {
+        for (int32_t j = 0; j < have; j++) {
           Ball& o = B[j];
           if (j != i && iabs(o.n - b.n) < 3 && o.u <= 0 && o.h < o.r * 16 + 8 * Q) o.u = (3000 * sc) >> 8;
         }
     }
     const Seen e = seen(b);
-    if (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000) {
-      ball(b, false, big);
+    if (!wait && (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000)) {
+      ball(b, 0, big);
       big = 0;
+      wait = gap;
     }
   }
 }
@@ -443,15 +452,15 @@ void draw() {
   }
   stairs();
   // the balls, those further off first
-  for (int32_t i = 0; i < many; i++) {
+  for (int32_t i = 0; i < have; i++) {
     Seen o = seen(B[i]);
     o.i = i;
     int32_t j = i;
     for (; j > 0 && O[j - 1].z > o.z; j--) O[j] = O[j - 1];
     O[j] = o;
   }
-  for (int32_t i = 0; i < many; i++) shadow(B[O[i].i]);
-  for (int32_t i = 0; i < many; i++) orb(B[O[i].i], O[i].x, O[i].y);
+  for (int32_t i = 0; i < have; i++) shadow(B[O[i].i]);
+  for (int32_t i = 0; i < have; i++) orb(B[O[i].i], O[i].x, O[i].y);
   const uint32_t* p = BUF;
   for (int32_t x = 0; x < W; x++)
     for (int32_t y = 0; y < H; y++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);

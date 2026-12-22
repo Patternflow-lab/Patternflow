@@ -23,10 +23,10 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const Q = 4096; // the balls are in 4096ths of a LED, the stairs in 256ths
-const NB = 40; // most balls
+const NB = 60; // most balls
 const NR = 96; // most lights running along the treads at once
 const PER = [11776, 7936, 5376, 3840, 2816]; // from one step to the next on the panel
-const MANY = [7, 11, 16, 26, 38]; // balls
+const MANY = [7, 8, 11, 15, 20]; // balls to a panel's width of stairs
 const ST = 9520, CT = 13335; // the eye looks down 35 degrees
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -54,7 +54,7 @@ const SKINS = [0xff3c28, 0xffbe14, 0x28c8ff, 0xff46aa, 0x78f046, 0xfaf0dc, 0x965
 function newState() {
   return {
     rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, n0: 0, cam: 0, P: 0, big: 0, next: 0,
-    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, reach: 1, oP: 1, gk: -1,
+    D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, reach: 1, aside: 0, many: 0, gap: 1, wait: 0, gold: 0, oP: 1, gk: -1,
     b: [], L: new Int32Array(32 * 256 * 3), hot: new Int32Array(32),
     run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0,
     buf: new Uint32Array(N), S: new Uint32Array(5 * 256),
@@ -94,6 +94,10 @@ function shape(s) {
   s.vb = (((1775 * s.sc) >> 8) * (256 + tdiv(D * 309, P))) >> 9;
   s.um = isqrt(s.g * 32 * tdiv(P * 90, 21));
   s.reach = tdiv(16384 + (s.m >> 1), P) + 1; // steps from the middle of the panel to its corner
+  s.aside = tdiv(((D * sx) >> 14) * 2 * s.reach, 256); // how many LEDs a ball goes to the side while it is in view
+  // ticks between one ball and the next, so that as many as there are go down evenly
+  s.many = Math.min(tdiv(MANY[s.want] * (W + s.aside), W), NB);
+  s.gap = tdiv(tdiv(2 * s.reach * 57344, Math.max(tdiv(s.vb * 4096, D) - 500, 400)), s.many);
   s.gk = s.P * 262144 + (s.k3 + 256) * 512 + s.k4 + 256;
 }
 
@@ -120,17 +124,21 @@ function fly(s, b) {
   return hit;
 }
 const wide = (s, b) => ((((s.P * 51) >> 8) + 307) * b.rs) >> 8;
-function ball(s, any, big) {
-  const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, dv: 0, vs: 220 + rnd(s, 84), es: rnd(s, 97) - 48, c: rnd(s, 8), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: any ? 0 : 256, big: big ? 1 : 0 };
+// in at the top, or, with at in 256ths of the way down, already on its way
+function ball(s, at, big) {
+  const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, dv: 0, vs: 220 + rnd(s, 84), es: rnd(s, 97) - 48, c: rnd(s, 8), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: at ? 0 : 256, big: big ? 1 : 0 };
   b.r = wide(s, b);
   b.h = b.r * 16 + s.HH * 8;
   // it has been coming down for a while before it is seen
   for (let i = 240 + rnd(s, 60); i > 0; i--) fly(s, b);
   const { reach } = s;
-  const k = any ? rnd(s, 2 * reach + 1) - reach : -reach - (big ? 2 : 1);
+  const k = at ? ((at * 2 * reach) >> 8) - reach : -reach - (big ? 2 : 1);
   b.n = s.n0 + k;
-  const sD = k * s.D - ((s.cam * s.D) >> 16) + (b.f >> 4), span = any ? W : W + tdiv(((s.D * s.sx) >> 14) * 2 * reach, 256);
-  const X = (any ? rnd(s, W) : rnd(s, span)) * 256 - 8192;
+  const sD = k * s.D - ((s.cam * s.D) >> 16) + (b.f >> 4);
+  // they cross to the left on the way down, so some set out from beyond the right edge, and each sets out a golden
+  // section of the width on from the last
+  s.gold = (s.gold + 40503 + rnd(s, 5000)) & 65535;
+  const X = ((s.gold * (W + s.aside - ((s.aside * at) >> 8))) >> 8) - 8192;
   b.w = tdiv(((X + ((sD * s.sx) >> 14)) * 256), s.cx >> 6) * 16;
   return b;
 }
@@ -191,8 +199,9 @@ function tick(s) {
     s.next = 1300 + rnd(s, 1100);
     s.big = 1;
   }
-  const many = MANY[s.want];
-  while (s.b.length < many) s.b.push(ball(s, true, false));
+  const { many } = s;
+  while (s.b.length < many) s.b.push(ball(s, 1 + tdiv(s.b.length * 255, many), false));
+  if (s.wait) s.wait--;
   for (let i = 0; i < s.b.length; i++) {
     const b = s.b[i];
     b.k = i < many ? Math.min(b.k + 12, 256) : b.k - 16;
@@ -224,9 +233,10 @@ function tick(s) {
         for (const o of s.b) if (o !== b && iabs(o.n - b.n) < 3 && o.u <= 0 && o.h < o.r * 16 + 8 * Q) o.u = (3000 * s.sc) >> 8;
     }
     const e = seen(s, b);
-    if (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000) {
-      s.b[i] = ball(s, false, s.big);
+    if (!s.wait && (e.y > H * 256 + b.r + 1500 || e.x < -b.r - 5000)) {
+      s.b[i] = ball(s, 0, s.big);
       s.big = 0;
+      s.wait = s.gap;
     }
   }
 }
