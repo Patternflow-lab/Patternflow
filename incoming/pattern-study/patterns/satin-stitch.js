@@ -121,17 +121,16 @@ const LF = Int32Array.from({ length: 66 }, (_, u) => {
 });
 
 // Flowers, ring by ring from the middle: from, to, petals, form, colour, tips' colour, where the tips
-// begin, how far round it leans on the way out
-const EYE = -1;
+// begin, how far round it leans on the way out. Never more than 48 petals: the leaves count down from 63
 const KIND = [
-  [[0, 52, 1, EYE, 3, 3, 0, 0], [30, 120, 6, 0, 2, 2, 0, 0], [78, 192, 10, 0, 1, 0, 90, 0], [130, 256, 12, 0, 0, 1, 170, 0]],
-  [[0, 62, 1, EYE, 3, 3, 0, 0], [46, 256, 10, 1, 0, 1, 150, 0]],
-  [[0, 50, 1, EYE, 3, 3, 0, 0], [36, 128, 8, 2, 2, 2, 0, 0], [76, 256, 8, 3, 0, 1, 140, 0]],
-  [[0, 40, 1, EYE, 3, 3, 0, 0], [42, 92, 12, 4, 2, 2, 0, 0], [96, 136, 16, 4, 1, 1, 0, 0], [130, 256, 16, 2, 0, 1, 180, 0]],
-  [[0, 48, 1, EYE, 3, 3, 0, 0], [36, 256, 8, 1, 0, 1, 130, 420]],
-  [[0, 40, 1, EYE, 3, 3, 0, 0], [28, 116, 8, 2, 1, 1, 0, 0], [70, 184, 12, 2, 2, 1, 150, 0], [120, 256, 16, 2, 0, 1, 170, 0]],
-  [[0, 56, 1, EYE, 3, 3, 0, 0], [40, 150, 6, 0, 2, 1, 140, -300], [90, 256, 10, 1, 0, 1, 150, 300]],
-  [[0, 40, 1, EYE, 3, 3, 0, 0], [42, 104, 10, 4, 0, 0, 0, 0], [108, 172, 12, 4, 2, 1, 128, 0], [172, 256, 18, 0, 0, 0, 0, 0]],
+  [[0, 52, 6, 4, 3, 3, 0, 0], [30, 120, 6, 0, 2, 2, 0, 0], [78, 192, 10, 0, 1, 0, 90, 0], [130, 256, 12, 0, 0, 1, 170, 0]],
+  [[0, 62, 6, 4, 3, 3, 0, 0], [46, 256, 10, 1, 0, 1, 150, 0]],
+  [[0, 50, 6, 4, 3, 3, 0, 0], [36, 128, 8, 2, 2, 2, 0, 0], [76, 256, 8, 3, 0, 1, 140, 0]],
+  [[0, 40, 6, 4, 3, 3, 0, 0], [42, 92, 10, 4, 2, 2, 0, 0], [96, 136, 14, 4, 1, 1, 0, 0], [130, 256, 16, 2, 0, 1, 180, 0]],
+  [[0, 48, 6, 4, 3, 3, 0, 0], [36, 256, 8, 1, 0, 1, 130, 420]],
+  [[0, 40, 6, 4, 3, 3, 0, 0], [28, 116, 8, 2, 1, 1, 0, 0], [70, 184, 12, 2, 2, 1, 150, 0], [120, 256, 16, 2, 0, 1, 170, 0]],
+  [[0, 56, 6, 4, 3, 3, 0, 0], [40, 150, 6, 0, 2, 1, 140, -300], [90, 256, 10, 1, 0, 1, 150, 300]],
+  [[0, 40, 6, 4, 3, 3, 0, 0], [42, 104, 10, 4, 0, 0, 0, 0], [108, 172, 12, 4, 2, 1, 128, 0], [172, 256, 18, 0, 0, 0, 0, 0]],
 ];
 const BIG = [0, 5, 3, 7, 6], MID = [0, 1, 2, 3, 4, 5, 6, 7], SMALL = [1, 2, 4, 3];
 const COUNT = [1, 2, 4, 7, 11], SPAN = [46, 31, 22, 16, 12];
@@ -151,11 +150,12 @@ const EMPTY = 0, PETALS = 1, LEAVES = 2, SEWING = 3, DONE = 4, UNPICKING = 5;
 const newState = () => ({
   init: 0, rs: 1, acc: 0, t: 0, k1: 0, k2: 0, k3: 0, k4: 0, n: 0, want: 0,
   ph: 0, // where the lamp is, 1 / 16 of 1 / 2048 of a turn
-  wait: 0, one: 0, cl: 0, cn: 0, ct: 0, bg: 0,
-  rx: 0, ry: 0, rr: 0, rw: 0, // a pluck at the cloth: where, how far it has run, how long until the next
+  wait: 0, one: 0, cl: 0, bg: 0,
+  rx: 0, ry: 0, rr: 0, rw: 0, // a flick at the cloth: where, how far it has run, how long until the next
   G: Array.from({ length: MG }, () => ({
-    st: EMPTY, x: 0, y: 0, R: 0, kind: 0, ph: 0, set: 0, base: 0, row: 0, nq: 0, leaves: 0, at: 0, all: 0, pace: 0, age: 0, ver: 0,
+    st: EMPTY, x: 0, y: 0, R: 0, nx: 0, ny: 0, nR: 0, kind: 0, ph: 0, set: 0, base: 0, row: 0, nq: 0, leaves: 0, keep: 0, at: 0, all: 0, pace: 0, age: 0, ver: 0,
     X0: new Int32Array(64), Y0: new Int32Array(64), A: new Int32Array(64), L: new Int32Array(64), B: new Int32Array(64), // each petal: its root, its lie, how long and how wide
+    cut: new Int32Array(64), // and how much of it is left when it has to make way
   })),
   own: new Uint16Array(N), ord: new Uint8Array(N), edge: new Uint8Array(N), // whose an LED is, how far along the petal, how far in
   gd: new Uint8Array(N), gr: new Uint8Array(N), // the rounds of thread behind: which way, which round
@@ -165,41 +165,39 @@ const newState = () => ({
   c1: new Uint8Array(MG * IDS), c2: new Uint8Array(MG * IDS), tip: new Uint8Array(MG * IDS),
 });
 
-// How big a flower may be here, by those already there
-function room(s, g, x, y, want) {
-  let r = want;
-  for (let i = 0; i < s.n; i++) {
-    const o = s.G[i];
-    if (i === g || o.st === EMPTY) continue;
-    let d = hyp(x - o.x, y - o.y) - o.R;
-    if (d < r) r = d;
-    for (let q = o.nq - o.leaves; q < o.nq; q++) {
-      const dx = iabs(x - s.ix[i * IDS + q * 2] * 256), dy = iabs(y - s.iy[i * IDS + q * 2] * 256);
-      if (dx > 14000 || dy > 14000) continue;
-      d = hyp(dx, dy) - (o.L[q] >> 3);
+// Where the next flower goes: the widest place between the others, and better not half off the panel
+function place(s, g) {
+  const o = s.G[g], one = s.n === 1, want = SPAN[COUNT.indexOf(s.n)] * (210 + rnd(s, 80));
+  let best = -1 << 20;
+  for (let i = 0; i < 48; i++) {
+    const x = one ? (24 + rnd(s, 16)) * 256 : rnd(s, W * 256), y = one ? (44 + rnd(s, 40)) * 256 : rnd(s, H * 256);
+    let r = want, e = x < W * 128 ? x : W * 256 - x;
+    if (y < e) e = y;
+    if (H * 256 - y < e) e = H * 256 - y;
+    for (let k = 0; k < s.n; k++) {
+      const v = s.G[k];
+      if (k === g || !v.R) continue;
+      const d = hyp(x - v.x, y - v.y) - v.R;
       if (d < r) r = d;
     }
+    const w = r - (e * 2 < want ? (want - e * 2) >> 2 : 0);
+    if (w > best) {
+      best = w;
+      o.nx = x;
+      o.ny = y;
+      o.nR = clip(r, 1100, want);
+    }
   }
-  return r;
 }
 
 function plan(s, g) {
-  const o = s.G[g], kd = COUNT.indexOf(s.n);
+  const o = s.G[g];
   if (!o.R) {
-    const want = (SPAN[kd] * (210 + rnd(s, 80)));
-    let best = -9999, bx = 0, by = 0;
-    for (let i = 0; i < 48; i++) {
-      const x = s.n === 1 ? (24 + rnd(s, 16)) * 256 : rnd(s, W * 256), y = s.n === 1 ? (44 + rnd(s, 40)) * 256 : rnd(s, H * 256);
-      const r = room(s, g, x, y, want);
-      if (r > best) {
-        best = r;
-        bx = x;
-        by = y;
-      }
-    }
-    o.x = bx;
-    o.y = by;
-    o.R = clip(best, 1100, want);
+    if (!o.nR) place(s, g);
+    o.x = o.nx;
+    o.y = o.ny;
+    o.R = o.nR;
+    o.nR = 0;
   }
   const list = o.R > 28 * 256 ? BIG : o.R > 14 * 256 ? MID : SMALL;
   const was = o.kind;
@@ -215,25 +213,23 @@ function plan(s, g) {
   o.base = rnd(s, 1024);
   o.ver = rnd(s, 256);
   o.row = clip((o.y - o.R) >> 8, 0, H);
-  o.leaves = 0;
   let q = 0, all = 0;
   KIND[o.kind].forEach((K, r) => {
     const [ri, ro, n, form, a, b, tip, lean] = K, C = SET[o.set];
     for (let k = 0; k < n; k++, q++) {
       const w = ((ri + ro) * lean) >> 9, A = (o.ph + r * 60 + tdiv(k * 2048, n) + w) & 2047, m = (((ri + ro) >> 1) * o.R) >> 8;
       const S = (o.ph + r * 60 + tdiv(k * 2048, n) + ((ri * lean) >> 8)) & 2047, i0 = (ri * o.R) >> 8;
-      const eye = form === EYE;
-      o.A[q] = eye ? 0 : (A + tdiv(lean, 2)) & 2047;
-      o.L[q] = eye ? (ro * o.R) >> 7 : ((ro - ri) * o.R) >> 8;
-      o.B[q] = eye ? o.L[q] >> 1 : clip(tdiv(m * 3217, 1024 * n), 200, 3000);
-      o.X0[q] = eye ? o.x - (o.L[q] >> 1) : o.x + ((i0 * cs(S)) >> 14);
-      o.Y0[q] = eye ? o.y : o.y + ((i0 * sn(S)) >> 14);
+      o.A[q] = (A + tdiv(lean, 2)) & 2047;
+      o.L[q] = ((ro - ri) * o.R) >> 8;
+      o.B[q] = clip(tdiv(m * 3217, 1024 * n), 200, 3000);
+      o.X0[q] = o.x + ((i0 * cs(S)) >> 14);
+      o.Y0[q] = o.y + ((i0 * sn(S)) >> 14);
       for (let h = 0; h < 2; h++) {
         const id = g * IDS + q * 2 + h;
         s.ia[id] = form === 4 && r & 1 ? (o.A[q] + 512) & 2047 : o.A[q];
-        s.is[id] = eye || form === 4 ? 0 : h ? 1 : -1;
-        s.ix[id] = eye ? o.x >> 8 : (o.x + ((m * cs(A)) >> 14)) >> 8;
-        s.iy[id] = eye ? o.y >> 8 : (o.y + ((m * sn(A)) >> 14)) >> 8;
+        s.is[id] = form === 4 ? 0 : h ? 1 : -1;
+        s.ix[id] = (o.x + ((m * cs(A)) >> 14)) >> 8;
+        s.iy[id] = (o.y + ((m * sn(A)) >> 14)) >> 8;
         s.c1[id] = C[a];
         s.c2[id] = C[b];
         s.tip[id] = tip || 255;
@@ -241,7 +237,7 @@ function plan(s, g) {
       all += o.L[q];
     }
   });
-  o.at = 0;
+  o.at = o.leaves << 8;
   o.nq = q;
   o.all = all;
   o.st = PETALS;
@@ -258,29 +254,21 @@ function petals(s, g, y) {
     let q0 = 0;
     for (let i = 0; i < K.length; i++) {
       const [ri, ro, n, form, , , , lean] = K[i];
-      let e, k = 0, u, half = 0;
-      if (form === EYE) {
-        e = ((ro - rn) * o.R) >> 8;
-        u = clip(((dx + ((ro * o.R) >> 8)) * 128) / ((ro * o.R) >> 8) | 0, 0, 255);
-      } else {
-        if (rn < ri - 6 || rn > ro + 8) {
-          q0 += n;
-          continue;
-        }
-        const len = ((ro - ri) * o.R) >> 8;
-        u = clip(tdiv((rn - ri) * 256, ro - ri), 0, 255);
-        const t = ((th - o.ph - i * 60 - ((rn * lean) >> 8)) & 2047) * n, a = ((t + 1024) & 2047) - 1024;
-        k = ((t + 1024) >> 11) % n;
-        half = a > 0 ? 1 : 0;
-        const arc = tdiv(r * 3217, 1024 * n), v = u >> 2, L = LIM[form];
-        const cut = form === 3 ? clip(60 - (iabs(a) >> 2), 0, 60) >> 1 : 0; // the notch
-        const f = L[v] - (iabs(a) >> 2), dl = iabs(L[v + 1] - L[v > 0 ? v - 1 : 0]);
-        const sl = clip(tdiv(((dl * arc) >> 8) * 8192, len), 0, 4000); // how the side leans, Q8
-        e = tdiv(((f * arc) >> 8) * 256, isqrt(65536 + sl * sl));
-        const e2 = ((ro - cut - rn) * o.R) >> 8, e3 = ((rn - ri) * o.R) >> 8;
-        if (e2 < e) e = e2;
-        if (form === 4 && e3 < e) e = e3;
+      if (rn < ri - 6 || rn > ro + 8) {
+        q0 += n;
+        continue;
       }
+      const len = ((ro - ri) * o.R) >> 8, u = clip(tdiv((rn - ri) * 256, ro - ri), 0, 255);
+      const t = ((th - o.ph - i * 60 - ((rn * lean) >> 8)) & 2047) * n, a = ((t + 1024) & 2047) - 1024;
+      const k = ((t + 1024) >> 11) % n, half = a > 0 ? 1 : 0;
+      const arc = tdiv(r * 3217, 1024 * n), v = u >> 2, L = LIM[form];
+      const cut = form === 3 ? clip(60 - (iabs(a) >> 2), 0, 60) >> 1 : 0; // the notch
+      const f = L[v] - (iabs(a) >> 2), dl = iabs(L[v + 1] - L[v > 0 ? v - 1 : 0]);
+      const sl = clip(tdiv(((dl * arc) >> 8) * 8192, len), 0, 4000); // how the side leans, Q8
+      let e = tdiv(((f * arc) >> 8) * 256, isqrt(65536 + sl * sl));
+      const e2 = ((ro - cut - rn) * o.R) >> 8, e3 = ((rn - ri) * o.R) >> 8;
+      if (e2 < e) e = e2;
+      if (form === 4 && e3 < e) e = e3;
       if (e > -110) {
         const p = y * W + x;
         if (s.own[p]) break; // it goes under what is there
@@ -344,8 +332,8 @@ const reach = (s, x, y, a) => {
 
 // One leaf, or a berry, in the widest place left. False when there is no more room.
 function leaf(s, g) {
-  const o = s.G[g], b = spread(s), d = tdiv(b, N), at = b % N, q = o.nq;
-  if (d < 10 || o.leaves > 15 || q > 61) return false;
+  const o = s.G[g], b = spread(s), d = tdiv(b, N), at = b % N, q = 63 - o.leaves;
+  if (d < 10 || o.leaves > 15) return false;
   const x = at & 63, y = at >> 6, out = atan2(y * 256 - o.y, x * 256 - o.x);
   let A = 0, l1 = 0, l2 = 0, most = -1;
   for (let i = 0; i < 16; i++) {
@@ -369,10 +357,10 @@ function leaf(s, g) {
   if (w * 3 > L) w = tdiv(L, 3);
   const round = l1 + l2 < 7;
   o.leaves++;
-  o.nq++;
   o.A[q] = round ? 0 : A & 2047;
   o.L[q] = round ? clip(d * 150 - 60, 500, 1700) : L;
   o.B[q] = round ? o.L[q] >> 1 : w;
+  o.cut[q] = 256;
   o.X0[q] = x * 256 + 128 - (round ? o.L[q] >> 1 : (l2 * cs(A)) >> 6);
   o.Y0[q] = y * 256 + 128 - (round ? 0 : (l2 * sn(A)) >> 6);
   o.all += o.L[q];
@@ -434,43 +422,82 @@ function behind(s, y) {
   }
 }
 
-const clear = (s, g) => {
-  for (let p = 0; p < N; p++) if (s.own[p] && (s.own[p] - 1) >> 7 === g) s.own[p] = 0;
+// The leaves of the others that stand where a flower is going to come up
+function makeWay(s, g) {
+  const o = s.G[g];
+  for (let k = 0; k < s.n; k++) {
+    const v = s.G[k];
+    if (k === g || v.st < SEWING) continue;
+    for (let q = 64 - v.leaves; q < 64; q++) {
+      const id = k * IDS + q * 2;
+      if (v.cut[q] === 256 && hyp(s.ix[id] * 256 - o.nx, s.iy[id] * 256 - o.ny) < o.nR + (v.L[q] >> 3)) v.cut[q] = 255;
+    }
+  }
+}
+
+// Off the cloth: a flower, and its leaves unless they are to stay
+const clear = (s, g, keep) => {
+  for (let p = 0; p < N; p++) {
+    const id = s.own[p] - 1;
+    if (id >= 0 && id >> 7 === g && (!keep || (id & 127) < 96)) s.own[p] = 0;
+  }
 };
+
+// A leaf that makes way, and when it is gone
+function shrink(s, g) {
+  const o = s.G[g];
+  for (let q = 64 - o.leaves; q < 64; q++) {
+    if (o.cut[q] > 255 || !o.cut[q]) continue;
+    o.cut[q] -= 5;
+    if (o.cut[q] > 0) continue;
+    o.cut[q] = 0;
+    const id = g * IDS + q * 2 + 1;
+    for (let p = 0; p < N; p++) if (s.own[p] === id || s.own[p] === id + 1) s.own[p] = 0;
+  }
+}
 
 const PACE = [15, 13, 10, 7, 5]; // seconds a flower takes, by how many there are
 function ready(s, g) {
   const o = s.G[g];
   o.st = SEWING;
-  o.at = 0;
   o.pace = tdiv(o.all, PACE[COUNT.indexOf(s.n)] * 60) + 1;
 }
 
 // What is worked when: the leaves first, then the flower from its eye out
-const nth = (o, i) => (i < o.leaves ? o.nq - o.leaves + i : i - o.leaves);
+const nth = (o, i) => (i < o.leaves ? 63 - i : i - o.leaves);
+const whole = (o) => (o.nq + o.leaves) << 8;
 
 // Along the petals by so much thread, a petal 256 whatever its length
 function sew(o, by) {
   const q = o.at >> 8;
   if (by > 0) {
-    if (q >= o.nq) return false;
+    if (o.at >= whole(o)) return false;
     o.at += clip(tdiv(by * 256, o.L[nth(o, q)]), 1, 256);
-    return o.at < o.nq << 8;
+    return o.at < whole(o);
   }
-  if (o.at <= 0) return false;
+  const end = o.keep ? o.leaves << 8 : 0;
+  if (o.at <= end) return false;
   const r = nth(o, (o.at - 1) >> 8);
   o.at -= clip(tdiv(-by * 256, o.L[r]), 1, 256);
-  if (o.at < 0) o.at = 0;
-  return o.at > 0;
+  if (o.at < end) o.at = end;
+  return o.at > end;
 }
 
 function tick(s) {
   s.t = (s.t + 1) | 0;
   s.ph = (s.ph + 40 + ((sn(s.t * 2) * 17 + sn(tdiv(s.t * 7, 4)) * 14) >> 14)) & 32767;
+  // now and then something flicks the cloth, and a ripple runs out across it
+  if (--s.rw < 0) {
+    s.rx = rnd(s, W);
+    s.ry = rnd(s, H);
+    s.rr = 1;
+    s.rw = 1500 + rnd(s, 1500);
+  } else if (s.rr) s.rr = s.rr > 1500 ? 0 : s.rr + 9;
   let busy = false;
   const hurry = s.want !== s.n;
   for (let g = 0; g < s.n; g++) {
     const o = s.G[g];
+    shrink(s, g);
     if (o.st === EMPTY) {
       if (busy || hurry) continue;
       plan(s, g);
@@ -493,9 +520,9 @@ function tick(s) {
     } else if (o.st === UNPICKING) {
       busy = true;
       if (!sew(o, -o.pace * 4)) {
-        clear(s, g);
+        clear(s, g, o.keep);
         o.st = EMPTY;
-        o.R = 0;
+        if (!o.keep) o.R = o.leaves = 0;
       }
     } else o.age++;
   }
@@ -507,15 +534,26 @@ function tick(s) {
       left++;
       if (o.st !== UNPICKING) {
         o.pace = tdiv(o.all, 200) + 1;
+        o.keep = 0;
         if (o.st < SEWING) o.at = 0;
         o.st = UNPICKING;
       }
     }
-    if (!left) s.n = s.want;
+    if (!left) {
+      s.n = s.want;
+      for (const o of s.G) o.R = o.nR = 0;
+    }
   } else if (!busy && --s.wait < 0) {
     let old = -1;
     for (let g = 0; g < s.n; g++) if (s.G[g].st === DONE && (old < 0 || s.G[g].age > s.G[old].age)) old = g;
-    if (old >= 0 && s.G[old].age > 900) s.G[old].st = UNPICKING;
+    if (old >= 0 && s.G[old].age > 900) {
+      s.G[old].st = UNPICKING;
+      s.G[old].keep = rnd(s, 4) < (s.n < 3 ? 3 : 2) ? 1 : 0; // its leaves stay, and the next flower comes up in the same place
+      if (!s.G[old].keep) {
+        place(s, old);
+        makeWay(s, old);
+      }
+    }
   }
   if (s.k3 > 0) {
     behind(s, s.bg);
@@ -560,7 +598,7 @@ export function update(dt, input, params) {
     s.rs = rnd32() >>> 0 || 1;
     s.n = s.want;
     s.ph = rnd(s, 32768);
-    s.cl = s.cn = rnd(s, CLOTH.length);
+    s.cl = rnd(s, CLOTH.length);
     s.one = [6, 2, 0, 4, 5][rnd(s, 5)];
     for (let g = 0; g < s.n; g++) {
       const o = s.G[g];
@@ -575,7 +613,7 @@ export function update(dt, input, params) {
       const o = s.G[g];
       while (leaf(s, g));
       ready(s, g);
-      o.at = o.nq << 8;
+      o.at = whole(o);
       o.st = DONE;
       o.age = 1200 - g * 100;
     }
@@ -585,9 +623,10 @@ export function update(dt, input, params) {
       for (let i = 1; i < s.n; i++) if (iabs(s.G[i].y - 15000) + iabs(s.G[i].x - 8192) < iabs(s.G[g].y - 15000) + iabs(s.G[g].x - 8192)) g = i;
       const o = s.G[g];
       o.st = SEWING;
-      o.at = (o.leaves << 8) + (o.nq - o.leaves) * 170;
+      o.at = (o.leaves << 8) + o.nq * 170;
     }
     s.wait = 900;
+    s.rw = 700 + rnd(s, 600);
     for (let y = 0; y < H; y++) behind(s, y);
     s.init = 1;
   }
@@ -650,13 +689,13 @@ export function draw(display, params) {
   for (let g = 0; g < s.n; g++) {
     const o = s.G[g];
     if (o.st === EMPTY) continue;
-    const q0 = o.at >> 8, petals = o.nq - o.leaves;
-    for (let q = 0; q < o.nq; q++) {
-      const i = q < petals ? q + o.leaves : q - petals, lim = i < q0 ? 256 : i === q0 ? o.at & 255 : 0;
+    const q0 = o.at >> 8, all = o.nq + o.leaves;
+    for (let i = 0; i < all; i++) {
+      const q = nth(o, i), lim = i < q0 ? 256 : i === q0 ? o.at & 255 : 0;
       for (let h = 0; h < 2; h++) {
         const id = g * IDS + q * 2 + h;
         let a = s.ia[id];
-        const L = q >= petals;
+        const L = i < o.leaves;
         const split = s.is[id] * (235 - ((235 * flat) >> 8) - (L ? 0 : (235 * cross) >> 8));
         if (!L) a += (((((o.base - a + 512) & 1023) - 512) * flat) >> 8) + (q & 1 ? 2 * cross : 0);
         a += split;
@@ -665,7 +704,11 @@ export function draw(display, params) {
         FY[id] = (cs(a) * 223) >> 14;
         FO[id] = (hash(id, o.ver) << 8) - x * FX[id] - y * FY[id];
         FA[id] = a - lamp - (((x - 32) * gx + (y - 64) * gy) >> 8) + ((sn(s.t * 5 + x * 24 + y * 15) * 40) >> 14) + 4096;
-        FL[id] = lim;
+        if (s.rr) {
+          const w = iabs((hyp(x - s.rx, y - s.ry) << 3) - s.rr);
+          if (w < 112) FA[id] += (112 - w) * 3;
+        }
+        FL[id] = i < o.leaves && o.cut[q] < lim ? o.cut[q] : lim;
         let c = s.c1[id], d = s.c2[id];
         const v = hash(q + 77, o.ver);
         if (s.k4 < -16 && v <= -s.k4) c = d = s.one;
@@ -710,7 +753,7 @@ export function draw(display, params) {
     }
   for (let g = 0; g < s.n; g++) {
     const o = s.G[g];
-    if ((o.st === SEWING || o.st === UNPICKING) && o.at < o.nq << 8) needle(s, g);
+    if ((o.st === SEWING || o.st === UNPICKING) && o.at < whole(o)) needle(s, g);
   }
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) display.setPixel(x, y, OUT[p] >> 16, (OUT[p] >> 8) & 255, OUT[p] & 255);
 }
