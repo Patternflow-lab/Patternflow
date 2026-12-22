@@ -10,9 +10,10 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 90 KB in one piece from the heap: the frame, the light on 32 steps of
-// 256 LEDs, and five rows of colours for the step being drawn. PFMem takes PSRAM first. A step's colours are worked
-// out once along its length, so a LED of the stairs is a mix of two of them. No libm call runs after setup().
+// Cost. Everything is integer. setup() takes 85 KB in one piece from the heap: the frame, the light on 32 steps of
+// 256 cells, and five rows of colours for the step being drawn. PFMem takes PSRAM first. A step's colours are worked
+// out once along its length, so a LED of the stairs is a mix of two of them. The first frame runs 90 ticks, and each
+// new ball a few hundred of its own, so that it comes in already at its stride. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>

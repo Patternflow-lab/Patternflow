@@ -12,9 +12,9 @@
 // @knobs Bounce=-1..1, Flight=0..4, Steep=-1..1, Slant=-1..1
 //
 // Knob 1: Bounce. How much of its fall a ball gives back. At -1 they are dead and drop off every step in turn, in
-// the middle they go by ones, twos and threes, and at 1 they fly over four and five.
+// the middle some go by ones, some by twos and some by threes, and at 1 three at a time is the common stride.
 // Knob 2: Flight. How long a flight of stairs is in view, from three broad steps with a few big balls on them at 0 to
-// a whole tower of narrow ones with thirty small balls at 4.
+// a whole tower of narrow ones with small balls all over it at 4.
 // Knob 3: Steep. From long shallow treads at -1, which are nearly all floor, to a stair as steep as a ladder at 1,
 // where each step gives more and the same balls stride further.
 // Knob 4: Slant. Where you stand. Straight in front of the stairs at -1, and so far round to one side at 1 that the
