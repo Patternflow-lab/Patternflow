@@ -1,0 +1,297 @@
+// ===== Patternflow pattern =====
+// Title:   Drawn Out
+// Family:  stringpull
+// Idea:    A string soaked in paint is laid on dark paper in loops and then pulled away by its tail, and because a pulled string takes the shortest way out every loop closes as it goes, so the string sweeps a silk petal out of each loop and is gone.
+// Author:  patternflow-lab
+// Date:    2026-12-22
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: string-pull painting, the studio craft of drawing an inked string out from under a pressed sheet, pattern round 663
+// Round:   663
+// ===============================
+// @matrix 64x128
+// @knobs Coil=-1..1, Strings=1..5, Tug=-1..1, Soak=-1..1
+//
+// Knob 1: Coil. How the string is laid. At -1 in a few wide bends that leave long leaves; at 1 in tight turns that leave a row of small round shells.
+// Knob 2: Strings. How many strings are laid at once, one to five. One is long and leaves petals as wide as the panel; five are short and leave a bunch.
+// Knob 3: Tug. How hard the tail is pulled. At -1 the string slides out along its own groove and leaves thin ribbons; at 1 every loop snaps shut and leaves a full petal.
+// Knob 4: Soak. How much paint the string carries. At -1 it runs dry and leaves the marks of its twist one by one; at 1 the paint lies thick and smooth.
+//
+const W = 64, H = 128, N = W * H;
+const CW = 128, CH = 256, CN = CW * CH;
+const MN = 150, MS = 5;
+const TICK = 16667;
+const D = 2560;
+const SLIDE = 0, LAY = 1, BEAT = 2, PULL = 3, REST = 4;
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q; SIN[i + 512] = -q; }
+const sn = (a) => SIN[(a >> 6) & 1023], cs = (a) => SIN[((a >> 6) + 256) & 1023];
+const tdiv = (a, b) => (a / b) | 0;
+const iabs = (v) => (v < 0 ? -v : v);
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+function isqrt(n) { let r = 0, b = 1 << 30; while (b > n) b >>= 2; while (b) { if (n >= r + b) { n -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; } return r; }
+// how much of the pull is left after so much turning: e to the minus angle / 4, Q8, 16 to the entry of an angle in 256ths of a radian
+const CAP = new Int32Array(512);
+{ let v = 65536; for (let i = 0; i < 512; i++) { CAP[i] = v >> 8; v = Math.floor((v * 65046) / 65536); } }
+const COUNT = [150, 124, 104, 90, 78];
+const RAD = [20, 16, 13, 11, 9]; // LEDs
+// sheets: the paper, then three dyes, each from the tail to the head
+const SHEETS = [
+  [0x080a1e, 0xff3a5e, 0xffb43c, 0x2a5cff, 0x40e8d8, 0xb43cff, 0xff78b4],
+  [0x140818, 0xff7a1e, 0xffe678, 0xe0207a, 0xff9ab0, 0x12a0b4, 0xa0f0dc],
+  [0x04141a, 0x14b478, 0xe6f06e, 0xf0508c, 0xffc8a0, 0x1e6ee6, 0x8cdcff],
+  [0x100a22, 0x6e3cff, 0xf08cff, 0xff4632, 0xffb450, 0x00b4c8, 0xc8ffdc],
+  [0x160a0c, 0xf02846, 0xffa08c, 0xffaa14, 0xfff0a0, 0x7832dc, 0xf0a0f0],
+  [0x060e20, 0xfa5a14, 0xffdc82, 0x1450f0, 0x78c8ff, 0xf0f0ff, 0x6e96ff],
+];
+function newState() {
+  return {
+    init: 0, acc: 0, rs: 1, t: 0, k1: 0, k2: 512, k3: 0, k4: 15,
+    X: new Int32Array(MN * MS), Y: new Int32Array(MN * MS), A: new Int32Array(MN * MS),
+    n: 2, cnt: 112, seed: new Int32Array(MS), dye: new Int32Array(MS), pulled: new Int32Array(MS), go: new Int32Array(MS), done: new Int32Array(MS), dir: new Int32Array(MS), age: new Int32Array(MS),
+    phase: LAY, pt: 0, sheet: 0, kind: 0, throws: 0, dyeAt: 0,
+    occ: new Int32Array(32), gx: new Int32Array(MS), gy: new Int32Array(MS), sway: new Int32Array(MS),
+    CO: new Uint32Array(CN), // RGB 8:8:8
+    CC: new Int8Array(CN), CS: new Int8Array(CN),
+    PX: new Uint32Array(N), PC: new Int8Array(N), PS: new Int8Array(N),
+    dirty: new Uint8Array(N), list: new Uint16Array(N), nl: 0,
+    OV: new Uint8Array(N),
+  };
+}
+const rnd = (s, m) => { let r = s.rs; r ^= r << 13; r ^= r >>> 17; r ^= r << 5; s.rs = r; return (r >>> 16) % m; };
+
+const G = { r: 1 };
+const gr = (m) => { let r = G.r; r ^= r << 13; r ^= r >>> 17; r ^= r << 5; G.r = r; return (r >>> 16) % m; };
+// lays string j out from its seed; gives back how far it strays off the panel
+function gen(s, j, seed, mark) {
+  G.r = seed | 1; gr(9); gr(9);
+  const n = s.cnt, o = j * MN, X = s.X, Y = s.Y, k1 = s.k1 + 256, occ = s.occ;
+  const R0 = RAD[s.n - 1], gx = s.gx[j], gy = s.gy[j];
+  let x, y, a;
+  const sp = tdiv((j * 2 + 1 - s.n) * 20, s.n), e = s.kind === 3 ? (j + s.throws) & 1 : s.kind === 2 ? 2 + ((j + s.throws) & 1) : s.kind;
+  if (e === 0) { x = 32 + sp + gr(15) - 7; y = 133; a = -16384; }
+  else if (e === 1) { x = 32 + sp + gr(15) - 7; y = -5; a = 16384; }
+  else if (e === 2) { x = -5; y = 64 + sp * 2 + gr(49) - 24; a = 0; }
+  else { x = 69; y = 64 + sp * 2 + gr(49) - 24; a = 32768; }
+  s.dir[j] = a + 32768;
+  x *= 1024; y *= 1024;
+  const sway = (700 + gr(900)) * (gr(2) * 2 - 1), sw0 = gr(256), sw1 = 1500 + gr(1400);
+  let left = 0, bend = 0, grow = 0, stray = 0, sign = 0, loops = 0, lead = 1, arc = 0;
+  const T0 = 17000 + ((k1 * 66000) >> 9); // how far a loop turns, 65536 a turn
+  for (let i = 0; i < n; i++) {
+    X[o + i] = x; Y[o + i] = y;
+    const lx = x >> 10, ly = y >> 10;
+    if (mark && !lead) occ[(clip(ly, 0, 127) >> 4) * 4 + (clip(lx, 0, 63) >> 4)]++;
+    if (!lead) stray += Math.max(0, 3 - lx, lx - 60) + Math.max(0, 5 - ly, ly - 122);
+    if (lead) {
+      const dx = gx - lx, dy = gy - ly, d2 = dx * dx + dy * dy;
+      const cr = (cs(a) * dy - sn(a) * dx) >> 10, dt = cs(a) * dx + sn(a) * dy;
+      bend = (dt < 0 ? (cr < 0 ? -1500 : 1500) : clip(cr * 3, -1300, 1300)) + ((sway * sn(sw0 * 256 + i * sw1)) >> 14);
+      left = 1;
+      if (d2 < 150 || i * 9 > n * 4) { lead = 0; left = 0; arc = 0; }
+    }
+    if (!lead && left <= 0) {
+      if (arc) { arc = 0; left = 2 + gr(4) + ((512 - k1) >> 6); bend = -(bend >> 2); grow = 0; }
+      else {
+        arc = 1;
+        const r = Math.max(5, tdiv(R0 * (340 - ((k1 * 150) >> 9)) * (75 + gr(60)), 256 * 100)); // LEDs
+        const nx = -sn(a), ny = cs(a);
+        let bc = 1 << 30, bs = 1;
+        for (let q = -1; q <= 1; q += 2) {
+          const cx = lx + ((q * nx * r) >> 14), cy = ly + ((q * ny * r) >> 14);
+          let c = gr(20) + (q === sign ? 10 : 0);
+          c += Math.max(0, r + 2 - cx, cx + r - 61) * 12 + Math.max(0, r + 4 - cy, cy + r - 120) * 9;
+          c += occ[(clip(cy, 0, 127) >> 4) * 4 + (clip(cx, 0, 63) >> 4)] * 2;
+          if (c < bc) { bc = c; bs = q; }
+        }
+        sign = bs;
+        bend = bs * tdiv(26077, r); // 65536 / 2 pi * 2.5 LEDs
+        left = tdiv(T0 + gr(12000), iabs(bend)) + 1; loops++;
+        grow = gr(3) - 1;
+      }
+    }
+    a += bend; left--;
+    if (arc) bend += (bend * grow) >> 5;
+    x += (cs(a) * D) >> 14; y += (sn(a) * D) >> 14;
+  }
+  return stray;
+}
+function plan(s, j) {
+  // where on the paper there is least so far, and the farther from the hand the better
+  const e = s.kind === 3 ? (j + s.throws) & 1 : s.kind;
+  let gb = 1 << 30, gc = 0;
+  for (let c = 0; c < 32; c++) {
+    const cy = c >> 2, far = e === 0 ? cy : e === 1 ? 7 - cy : 3;
+    const v = s.occ[c] * 5 + rnd(s, 26) + far * 3 + (cy === 0 || cy === 7 ? 8 : 0);
+    if (v < gb) { gb = v; gc = c; }
+  }
+  s.gx[j] = 14 + (gc & 3) * 12; s.gy[j] = 12 + (gc >> 2) * 15;
+  let best = 1 << 30, bs = 0;
+  const base = (rnd(s, 65536) << 14) | rnd(s, 16384);
+  for (let c = 0; c < 6; c++) { const sd = base + c * 7919, v = gen(s, j, sd, 0); if (v < best) { best = v; bs = sd; } }
+  s.seed[j] = bs;
+  gen(s, j, bs, 1);
+  s.sway[j] = rnd(s, 3) ? 0 : 3000 + rnd(s, 4000);
+}
+function newThrow(s) {
+  s.n = clip((s.k2 + 128) >> 8, 1, 5); s.cnt = COUNT[s.n - 1];
+  for (let j = 0; j < s.n; j++) { s.dye[j] = s.dyeAt++ % 3; plan(s, j); s.pulled[j] = 0; s.done[j] = 0; s.age[j] = 0; s.go[j] = j * 26 + rnd(s, 14); }
+  s.phase = LAY; s.pt = 0; s.throws++;
+}
+function newSheet(s) {
+  s.sheet = (s.sheet + 1 + rnd(s, SHEETS.length - 1)) % SHEETS.length;
+  s.kind = [0, 0, 1, 2, 3, 0][rnd(s, 6)];
+  s.throws = 0; s.dyeAt = rnd(s, 3); s.occ.fill(0);
+  const p = SHEETS[s.sheet][0];
+  s.CO.fill(p); s.CC.fill(0); s.CS.fill(0); s.PX.fill(p); s.PC.fill(0); s.PS.fill(0);
+}
+// one triangle of swept paper, corners in 16ths of a half LED
+const Q = { c: 0, al: 0, c2: 0, s2: 0 };
+function tri(s, ax, ay, bx, by, cx, cy) {
+  let ar = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  if (!ar) return;
+  if (ar < 0) { let t = bx; bx = cx; cx = t; t = by; by = cy; cy = t; }
+  const x0 = Math.max(0, (Math.min(ax, bx, cx) + 7) >> 4), x1 = Math.min(CW - 1, (Math.max(ax, bx, cx) - 8) >> 4);
+  const y0 = Math.max(0, (Math.min(ay, by, cy) + 7) >> 4), y1 = Math.min(CH - 1, (Math.max(ay, by, cy) - 8) >> 4);
+  if (x0 > x1 || y0 > y1) return;
+  const e0 = ay - by, f0 = bx - ax, e1 = by - cy, f1 = cx - bx, e2 = cy - ay, f2 = ax - cx;
+  const b0 = e0 > 0 || (e0 === 0 && f0 > 0) ? 0 : -1, b1 = e1 > 0 || (e1 === 0 && f1 > 0) ? 0 : -1, b2 = e2 > 0 || (e2 === 0 && f2 > 0) ? 0 : -1;
+  const px = x0 * 16 + 8, py = y0 * 16 + 8;
+  let r0 = e0 * (px - ax) + f0 * (py - ay) + b0, r1 = e1 * (px - bx) + f1 * (py - by) + b1, r2 = e2 * (px - cx) + f2 * (py - cy) + b2;
+  for (let y = y0; y <= y1; y++) {
+    let w0 = r0, w1 = r1, w2 = r2;
+    for (let x = x0; x <= x1; x++) {
+      if ((w0 | w1 | w2) >= 0) dab(s, x, y);
+      w0 += e0 * 16; w1 += e1 * 16; w2 += e2 * 16;
+    }
+    r0 += f0 * 16; r1 += f1 * 16; r2 += f2 * 16;
+  }
+}
+function dab(s, x, y) {
+  const i = y * CW + x, al = Q.al, be = 256 - al, o = s.CO[i], c = Q.c;
+  s.CO[i] = ((((o & 0xff00ff) * be + (c & 0xff00ff) * al) >>> 8) & 0xff00ff) | ((((o & 0xff00) * be + (c & 0xff00) * al) >>> 8) & 0xff00);
+  s.CC[i] = (s.CC[i] * be + Q.c2 * al) >> 8;
+  s.CS[i] = (s.CS[i] * be + Q.s2 * al) >> 8;
+  const l = (y >> 1) * W + (x >> 1);
+  if (!s.dirty[l]) { s.dirty[l] = 1; s.list[s.nl++] = l; }
+}
+function settle(s) {
+  for (let k = 0; k < s.nl; k++) {
+    const l = s.list[k], i = (l >> 6) * 2 * CW + (l & 63) * 2;
+    s.dirty[l] = 0;
+    const a = s.CO[i], b = s.CO[i + 1], c = s.CO[i + CW], d = s.CO[i + CW + 1];
+    const rb = (a & 0xff00ff) + (b & 0xff00ff) + (c & 0xff00ff) + (d & 0xff00ff), g = (a & 0xff00) + (b & 0xff00) + (c & 0xff00) + (d & 0xff00);
+    s.PX[l] = ((rb >>> 2) & 0xff00ff) | ((g >>> 2) & 0xff00);
+    s.PC[l] = (s.CC[i] + s.CC[i + 1] + s.CC[i + CW] + s.CC[i + CW + 1]) >> 2;
+    s.PS[l] = (s.CS[i] + s.CS[i + 1] + s.CS[i + CW] + s.CS[i + CW + 1]) >> 2;
+  }
+  s.nl = 0;
+}
+const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
+const OX = new Int32Array(MN), OY = new Int32Array(MN);
+function pull(s, j) {
+  const n = s.cnt, o = j * MN, X = s.X, Y = s.Y;
+  const v = Math.min(1750, 260 + s.age[j] * 22);
+  s.age[j]++;
+  for (let i = 0; i < n; i++) { OX[i] = X[o + i]; OY[i] = Y[o + i]; }
+  // the pull draws every bend in, the bends nearest the hand hardest, and the string slides up its own groove
+  const ten = 4 + (((s.k3 + 256) * 110) >> 9), f = tdiv(v * 256, D);
+  for (let it = 0; it < 2; it++) {
+    let turn = 0, px = X[o], py = Y[o];
+    for (let i = 1; i < n - 1; i++) {
+      const qx = X[o + i], qy = Y[o + i], ax = qx - px, ay = qy - py, bx = X[o + i + 1] - qx, by = Y[o + i + 1] - qy;
+      turn += ((iabs(ax * by - ay * bx) >> 10) * 41) >> 10;
+      const k = (ten * CAP[Math.min(511, turn >> 4)]) >> 8;
+      X[o + i] = qx + ((k * (bx - ax) + 128) >> 8); Y[o + i] = qy + ((k * (by - ay) + 128) >> 8);
+      px = qx; py = qy;
+    }
+  }
+  for (let i = n - 1; i > 0; i--) {
+    X[o + i] += ((X[o + i - 1] - X[o + i]) * f + 128) >> 8; Y[o + i] += ((Y[o + i - 1] - Y[o + i]) * f + 128) >> 8;
+  }
+  const hand = s.dir[j] + ((s.sway[j] * sn(s.age[j] * 900)) >> 14);
+  X[o] += (v * cs(hand)) >> 14; Y[o] += (v * sn(hand)) >> 14;
+  for (let i = 1; i < n; i++) {
+    const dx = X[o + i] - X[o + i - 1], dy = Y[o + i] - Y[o + i - 1], l2 = dx * dx + dy * dy;
+    if (l2 > D * D) { const l = isqrt(l2); X[o + i] = X[o + i - 1] + tdiv(dx * D, l); Y[o + i] = Y[o + i - 1] + tdiv(dy * D, l); }
+  }
+  s.pulled[j] += v;
+  const P = SHEETS[s.sheet], c0 = P[1 + s.dye[j] * 2], c1 = P[2 + s.dye[j] * 2];
+  let live = 0;
+  const wet = s.k4 + 256;
+  const spent = Math.min(200, tdiv(s.pulled[j], n * 14)), load = ((70 + ((wet * 460) >> 9)) * (256 - ((spent * (640 - wet)) >> 9))) >> 8;
+  for (let i = 0; i < n - 1; i++) {
+    const x0 = OX[i], y0 = OY[i], x1 = OX[i + 1], y1 = OY[i + 1], x2 = X[o + i + 1], y2 = Y[o + i + 1], x3 = X[o + i], y3 = Y[o + i];
+    if (x2 > -2048 && x2 < 67584 && y2 > -2048 && y2 < 133120) live = 1; else if (x3 < -4096 || x3 > 69632 || y3 < -4096 || y3 > 135168) continue;
+    const dx = x1 - x0, dy = y1 - y0, l2 = Math.max(1, dx * dx + dy * dy);
+    const sd = iabs((x3 + x2 - x0 - x1) * dy - (y3 + y2 - y0 - y1) * dx) >> 12; // sideways, about LEDs/tick * 1280 
+    if (sd < 6) continue;
+    // ribs: the twist of the string prints as it turns over
+    const ph = (s.pulled[j] * 5 >> 1) + i * 1900;
+    const amp = Math.min(256, sd);
+    const rib = (sn(ph) * amp) >> 14; // -256..256
+    let al = tdiv(load * 300, sd + 150);
+    al = (al * (256 + ((rib * (512 - wet)) >> 9))) >> 8;
+    Q.al = clip(al, 0, 256);
+    if (!Q.al) continue;
+    Q.c = mix(c0, c1, tdiv(i * 256, n));
+    let c2 = tdiv((dx * dx - dy * dy) * 1 , l2 >> 7 || 1), s2 = tdiv(2 * dx * dy, l2 >> 7 || 1);
+    c2 = clip(c2, -127, 127); s2 = clip(s2, -127, 127);
+    // a rib leans the sheen
+    Q.c2 = clip(c2 - ((s2 * rib) >> 9), -127, 127); Q.s2 = clip(s2 + ((c2 * rib) >> 9), -127, 127);
+    const a0 = x0 >> 5, a1 = y0 >> 5, b0 = x1 >> 5, b1 = y1 >> 5, d0 = x2 >> 5, d1 = y2 >> 5, e0 = x3 >> 5, e1 = y3 >> 5;
+    tri(s, a0, a1, b0, b1, d0, d1); tri(s, a0, a1, d0, d1, e0, e1);
+  }
+  if (!live) s.done[j] = 1;
+}
+function tick(s) {
+  s.t++; s.pt++;
+  if (s.phase === LAY) { if (s.pt > 50) { s.phase = BEAT; s.pt = 0; } }
+  else if (s.phase === BEAT) { if (s.pt > 24) { s.phase = PULL; s.pt = 0; } }
+  else if (s.phase === PULL) {
+    let all = 1;
+    for (let j = 0; j < s.n; j++) if (!s.done[j]) { all = 0; if (s.pt > s.go[j]) pull(s, j); }
+    settle(s);
+    if (all) { s.phase = REST; s.pt = 0; }
+  } else if (s.phase === REST) {
+    const last = s.throws * s.n >= 5 || s.throws >= 3;
+    if (s.pt > (last ? 200 : 20)) { if (last) newSheet(s); newThrow(s); }
+  }
+}
+export function setup() {}
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const kn = (v, lo, hi) => clip(Math.floor(v * 256), lo, hi);
+  s.k1 = kn(kv[0], -256, 256); s.k2 = kn(kv[1], 256, 1280); s.k3 = kn(kv[2], -256, 256); s.k4 = kn(kv[3], -256, 256);
+  if (!s.init) { s.rs = rnd32() | 1; s.init = 1; newSheet(s); newThrow(s); while (s.phase !== REST) tick(s); newThrow(s); while (s.phase !== PULL) tick(s); }
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
+}
+export function draw(display, params) {
+  const s = params.st, OV = s.OV;
+  OV.fill(0);
+  if (s.phase !== REST) for (let j = 0; j < s.n; j++) if (!s.done[j]) {
+    const o = j * MN, from = s.phase === LAY ? Math.max(0, s.cnt - tdiv(s.pt * s.cnt, 46)) : 0;
+    for (let i = from; i < s.cnt - 1; i++) {
+      let x = s.X[o + i], y = s.Y[o + i]; const dx = (s.X[o + i + 1] - x) >> 2, dy = (s.Y[o + i + 1] - y) >> 2;
+      for (let q = 0; q < 4; q++, x += dx, y += dy) {
+        const X = (x >> 2) - 128, Y = (y >> 2) - 128, ix = X >> 8, iy = Y >> 8, fx = X & 255, fy = Y & 255;
+        if (ix < 0 || iy < 0 || ix >= W - 1 || iy >= H - 1) continue;
+        const l = iy * W + ix;
+        const put = (k, w) => { OV[k] = Math.min(255, OV[k] + (w >> 9)); };
+        put(l, (256 - fx) * (256 - fy)); put(l + 1, fx * (256 - fy)); put(l + W, (256 - fx) * fy); put(l + W + 1, fx * fy);
+      }
+    }
+  }
+  const lamp = 9000 + (sn(s.t * 41) >> 1), CL = cs(lamp) >> 6, SL = sn(lamp) >> 6; // Q8
+  for (let y = 0, l = 0; y < H; y++) for (let x = 0; x < W; x++, l++) {
+    const c = s.PX[l], sh = 175 + ((s.PC[l] * CL + s.PS[l] * SL) >> 8); // 48..302
+    let gl = Math.max(0, sh - 262); 
+    let r = (((c >> 16) & 255) * sh >> 8) + gl, g = (((c >> 8) & 255) * sh >> 8) + gl, b = ((c & 255) * sh >> 8) + gl;
+    const sd = l > W ? OV[l - W - 1] : 0;
+    if (sd) { const k = 256 - (sd >> 1); r = r * k >> 8; g = g * k >> 8; b = b * k >> 8; }
+    const v = OV[l]; if (v) { r += (250 - r) * v >> 8; g += (240 - g) * v >> 8; b += (220 - b) * v >> 8; }
+    display.setPixel(x, y, Math.min(255, r), Math.min(255, g), Math.min(255, b));
+  }
+}
