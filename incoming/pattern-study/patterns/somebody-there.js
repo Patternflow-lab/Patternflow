@@ -684,8 +684,8 @@ function bone(buf, ramp, x, y, X, Y, r, c, q, a) {
 
 export function draw(display, params) {
   const s = params.st, { buf, ramp, air } = s, now = s.t & 65535;
-  // how much of a wake is left at every age
-  const long = 4 + (s.k4 < 0 ? ((s.k4 + 256) * 70) >> 8 : 70 + ((s.k4 * 126) >> 8)), stay = clip(s.k4, 0, 256);
+  // how much of a wake is left at every age. The more of them dance, the sooner it goes, or they would drown in it.
+  const long = 4 + (s.k4 < 0 ? ((s.k4 + 256) * 70) >> 8 : 70 + ((s.k4 * (126 - Math.max(s.n - 2, 0) * 24)) >> 8)), stay = clip(s.k4, 0, 256);
   for (let q = 0; q < LONG; q++) {
     const f = Math.max(256 - tdiv(q * 256, long), 0), g = (f * f) >> 8;
     LEFT[q] = g + ((((f * 3) >> 2) - g) * stay >> 8);

@@ -776,8 +776,8 @@ void draw() {
     return;
   }
   const uint32_t now = (uint32_t)tt & 65535;
-  // how much of a wake is left at every age
-  const int32_t length = 4 + (k4 < 0 ? ((k4 + 256) * 70) >> 8 : 70 + ((k4 * 126) >> 8)), keep = clip(k4, 0, 256);
+  // how much of a wake is left at every age. The more of them dance, the sooner it goes, or they would drown in it.
+  const int32_t length = 4 + (k4 < 0 ? ((k4 + 256) * 70) >> 8 : 70 + ((k4 * (126 - imax(nd - 2, 0) * 24)) >> 8)), keep = clip(k4, 0, 256);
   for (int32_t q = 0; q < LONG; q++) {
     const int32_t f = imax(256 - q * 256 / length, 0), g = (f * f) >> 8;
     LEFT[q] = g + ((((f * 3) >> 2) - g) * keep >> 8);
