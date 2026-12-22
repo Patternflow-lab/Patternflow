@@ -18,7 +18,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
-const M = 32; // corners down one side of an outline
+const M = 16; // corners down one side of an outline
 const EYE = 150 * 256; // how far off the eye is, 256ths of a LED
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -28,16 +28,16 @@ for (let a = 0; a < 1024; a++) {
   const p = a & 511, q = p * (512 - p), v = tdiv(65536 * q, 327680 - q);
   SIN[a] = a < 512 ? v : -v;
 }
-// the outlines: half the width of the plate at 33 heights, -cos(pi j / 32) down it, 4096 the widest
+// the outlines: half the width of the plate at 17 heights, -cos(pi j / 16) down it, 4096 the widest
 const CUTS = [
-  [0, 20, 79, 176, 312, 484, 690, 930, 1200, 1498, 1820, 2165, 2529, 2907, 3297, 3695, 4096, 3695, 3297, 2907, 2529, 2165, 1820, 1498, 1200, 930, 690, 484, 312, 176, 79, 20, 0],
-  [0, 63, 242, 516, 857, 1237, 1637, 2037, 2423, 2785, 3115, 3404, 3648, 3841, 3982, 4067, 4096, 4067, 3982, 3841, 3648, 3404, 3115, 2785, 2423, 2037, 1637, 1237, 857, 516, 242, 63, 0],
-  [0, 401, 799, 1189, 1567, 1931, 2276, 2598, 2896, 3166, 3406, 3612, 3784, 3920, 4017, 4076, 4096, 4076, 4017, 3920, 3784, 3612, 3406, 3166, 2896, 2598, 2276, 1931, 1567, 1189, 799, 401, 0],
-  [0, 34, 111, 220, 357, 519, 702, 904, 1123, 1356, 1600, 1854, 2115, 2380, 2646, 2909, 3164, 3405, 3625, 3814, 3964, 4061, 4096, 4057, 3934, 3722, 3416, 3018, 2534, 1974, 1352, 687, 0],
-  [0, 129, 260, 413, 633, 984, 1515, 2191, 2826, 3117, 2827, 2057, 1348, 1362, 2290, 3526, 4096, 3526, 2290, 1362, 1348, 2057, 2827, 3117, 2826, 2191, 1515, 984, 633, 413, 260, 129, 0],
+  [0, 79, 312, 690, 1200, 1820, 2529, 3297, 4096, 3297, 2529, 1820, 1200, 690, 312, 79, 0],
+  [0, 242, 857, 1637, 2423, 3115, 3648, 3982, 4096, 3982, 3648, 3115, 2423, 1637, 857, 242, 0],
+  [0, 799, 1567, 2276, 2896, 3406, 3784, 4017, 4096, 4017, 3784, 3406, 2896, 2276, 1567, 799, 0],
+  [0, 111, 357, 702, 1123, 1600, 2115, 2646, 3164, 3625, 3964, 4096, 3934, 3416, 2534, 1352, 0],
+  [0, 260, 633, 1700, 3117, 2300, 1348, 2100, 4096, 2100, 1348, 2300, 3117, 1700, 633, 260, 0],
 ];
 // how the plates hang: across, down, rings in each
-const LAYS = [[1, 1, 8], [1, 2, 8], [1, 3, 6], [2, 2, 5], [2, 3, 5]];
+const LAYS = [[1, 1, 8], [1, 2, 7], [1, 3, 6], [2, 2, 5], [2, 3, 5]];
 const HUES = 64, LIGHTS = 64;
 // The colours the metal goes through, four at a time: rim to middle on the one face, then on the other, what each goes to
 // out of the light, and the evening behind it: above, below, and its glow
@@ -46,6 +46,8 @@ const TINTS = [
   [0xffa0c8, 0xf03c96, 0x9628d2, 0x3c28be, 0xfae65a, 0x78d23c, 0x149678, 0x0a508c, 0x46148c, 0x0a3264, 0x061e34, 0x0c2850, 0x146e82],
   [0xfff082, 0xf5a01e, 0xe63c1e, 0x96144b, 0xc8a0ff, 0x7850f0, 0x3c32c8, 0x141e82, 0x6e0a32, 0x28147d, 0x1e0a32, 0x3c0f28, 0x78325a],
   [0xb4fa78, 0x32d28c, 0x0a8cb4, 0x283cbe, 0xffbe50, 0xff6e3c, 0xdc2878, 0x7828aa, 0x0a3c82, 0x6e0a50, 0x0a1432, 0x1e1446, 0x32508c],
+  [0xffe1b4, 0xff8c50, 0xc83c32, 0x64143c, 0x82ffb4, 0x1eb478, 0x0a6e78, 0x142d6e, 0x500a28, 0x0a2850, 0x04161e, 0x0a2828, 0x1e5a46],
+  [0xc8e6ff, 0x5aaaff, 0x3c50e6, 0x46149b, 0xffd26e, 0xff5078, 0xbe1e78, 0x5a148c, 0x140a64, 0x500a3c, 0x12082a, 0x2d0a32, 0x6e2350],
 ];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -62,22 +64,22 @@ function mix(a, b, k) {
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
 const GAP = 230; // the width of the cut between two rings
-const HOLD = 2400, FADE = 1024; // ticks a set of colours stays, and takes to give way to the next
-const tint = (s, i) => {
-  const q = s.t % (HOLD + FADE), n = tdiv(s.t, HOLD + FADE);
-  return mix(TINTS[n & 3][i], TINTS[(n + 1) & 3][i], clip(q - HOLD, 0, FADE) >> 2);
+const SET = 2500, SPREAD = 40; // ticks a set of colours stays, and between one row of the ramp going over to the next set and the one after
+const tint = (s, i, h) => {
+  const t = s.t + 6 * SET + 400 - h * SPREAD, n = tdiv(t, SET);
+  return mix(TINTS[n % 6][i], TINTS[(n + 1) % 6][i], clip(t - (n + 1) * SET + 256, 0, 256));
 };
 // one row of the ramp: a hue from its shade through itself to the white of the lamp in it
 function shades(s, h) {
-  const face = h >> 5, u = (h & 31) * 24, i = face * 4 + (u >> 8); // 0 to 744 over the three steps
-  const c = mix(tint(s, i), tint(s, i + 1), u & 255), dark = mix(c, tint(s, 8 + face), 150);
+  const face = h >> 5, u = 768 - iabs((h & 31) * 48 - 768), i = Math.min(u >> 8, 2); // through the four and back, 32 rows round
+  const c = mix(tint(s, face * 4 + i, h & 31), tint(s, face * 4 + i + 1, h & 31), u - i * 256), dark = mix(c, tint(s, 8 + face, h & 31), 150);
   for (let l = 0; l < LIGHTS; l++) {
     const up = l - 40;
     s.ramp[h * LIGHTS + l] = up < 0 ? mix(mix(0, dark, Math.min(110 + l * 5, 256)), c, tdiv(l * l * 256, 1600)) : mix(c, 0xffffff, tdiv(up * up * 256, 529));
   }
 }
 function newState() {
-  return { rs: 1, acc: 0, t: 0, init: false, k1: 0, k3: 0, k4: 0, lay: 1, np: 2, nr: 8, a: new Int32Array(48), v: new Int32Array(48), wind: new Int32Array(6), want: 0, dir: 1, blow: 0, wait: 60, cut: new Int32Array(M + 1), ramp: new Uint32Array(HUES * LIGHTS) };
+  return { rs: 1, acc: 0, t: 0, init: false, k1: 0, k3: 0, k4: 0, lay: 1, np: 2, nr: 7, a: new Int32Array(48), v: new Int32Array(48), wind: new Int32Array(6), want: 0, dir: 1, blow: 0, wait: 60, cut: new Int32Array(M + 1), ramp: new Uint32Array(HUES * LIGHTS) };
 }
 function tick(s) {
   shades(s, ++s.t & 63); // the colours drift too slowly to be worth more than one row a tick
@@ -166,14 +168,14 @@ export function update(dt, input, params) {
 
 const HH = H * 2; // an outline is taken twice in a row of LEDs, so what runs level is as smooth as what stands up
 const XO = new Int32Array(HH), XI = new Int32Array(HH);
-const GLINT = new Int32Array(128);
-for (let i = 0; i < 128; i++) GLINT[i] = tdiv(27 * 220, 220 + i * i);
+const GLINT = new Int32Array(512); // the lamp's picture, 19 LEDs either way
+for (let i = 0; i < 512; i++) GLINT[i] = tdiv(27 * 220, 220 + i * i);
 // one side of an outline a by b, turned (c, si): where it crosses each half row, into X, and cx where it doesn't
 function trace(X, cut, a, b, sd, c, si, cx, cy) {
   let x0 = 0, y0 = 0;
   X.fill(cx);
   for (let j = 0; j <= M; j++) {
-    const x = ((a * cut[j]) >> 12) * sd, y = (b * -SIN[(j * 16 + 256) & 1023]) >> 14;
+    const x = ((a * cut[j]) >> 12) * sd, y = (b * -SIN[(j * 32 + 256) & 1023]) >> 14;
     const m = tdiv(EYE * 4096, EYE - ((x * si) >> 14));
     const x1 = cx + ((((x * c) >> 14) * m) >> 12), y1 = cy + ((y * m) >> 12);
     if (j && y1 > y0) {
@@ -185,21 +187,17 @@ function trace(X, cut, a, b, sd, c, si, cx, cy) {
   }
 }
 const over = (lo, hi, X) => Math.max(Math.min(hi, X + 256) - Math.max(lo, X), 0);
-// a row of LEDs between two lines, from lo to hi in its upper half and from lp to hp in its lower
-function fill(buf, y, lo, hi, lp, hp, ramp, hue, l, xh, gl) {
-  lo = clip(lo, 0, W * 256);
-  hi = clip(hi, 0, W * 256);
-  lp = clip(lp, 0, W * 256);
-  hp = clip(hp, 0, W * 256);
-  const p = y * W, e = (Math.max(hi, hp) + 255) >> 8;
-  for (let x = Math.min(lo, lp) >> 8; x < e; x++) {
-    const cov = (over(lo, hi, x * 256) + over(lp, hp, x * 256)) >> 1;
-    if (!cov) continue;
-    const g = iabs(x * 256 + 128 - xh) >> 6, col = ramp[hue * LIGHTS + Math.min(l + (g < 128 ? (GLINT[g] * gl) >> 8 : 0), LIGHTS - 1)];
-    buf[p + x] = cov > 254 ? col : mix(buf[p + x], col, cov);
+// a row of a ring, from lo to hi in its upper half and from lp to hp in its lower. What lies past B is the thickness of
+// the plate, le bright
+function fill(buf, y, lo, hi, lp, hp, B, past, ramp, row, l, le, xh, gl) {
+  const x1 = Math.min((Math.max(hi, hp) + 255) >> 8, W);
+  for (let x = Math.max(Math.min(lo, lp) >> 8, 0), p = y * W + x; x < x1; x++, p++) {
+    const X = x * 256, cov = (over(lo, hi, X) + over(lp, hp, X)) >> 1;
+    const a = Math.min(l + ((GLINT[iabs(X + 128 - xh) >> 6] * gl) >> 8), LIGHTS - 1);
+    buf[p] = mix(buf[p], ramp[row + a + (((le - a) * clip(past ? X + 256 - B : B - X, 0, 256)) >> 8)], cov);
   }
 }
-function half(s, buf, k, sd, ang, cx, cy, A, B, px, py) {
+function half(s, buf, k, sd, ang, cx, cy, A, B, px, py, run) {
   const si = SIN[(ang >> 14) & 1023], c = SIN[((ang >> 14) + 256) & 1023], near = sd * si >= 0, front = c >= 0;
   if (k < s.nr - 1) trace(XI, s.cut, A - px + GAP, B - py + GAP, sd, c, si, cx, cy);
   else XI.fill(cx);
@@ -208,38 +206,47 @@ function half(s, buf, k, sd, ang, cx, cy, A, B, px, py) {
   const nx = front ? -si : si, nz = iabs(c);
   const l = 17 + clip((nx * -9 + nz * 25) >> 14, 0, 40);
   const xh = cx + ((nx * 14 + nz * 7) >> 5); // how far this is from throwing it straight at the eye
-  const face = front ? 0 : 32, hue = 4 + tdiv(k * 22, s.nr - 1), right = c * sd >= 0;
+  const face = front ? 0 : 32, right = c * sd >= 0;
+  const hue = tdiv(k * 16 * 2048, s.nr - 1) + (front ? run : (run * 3) >> 2) + 128 - cy; // 2048 a row of the ramp
   // how thick it is: outside the line on the near half, and seen through the cut on the far one
-  const edge = (iabs(si) * 330) >> 14, E = near ? XO : XI, e0 = near === right ? 0 : -edge, e1 = e0 + edge, le = near ? 46 : 34;
+  const edge = (iabs(si) * 330) >> 14, past = near === right, E = near ? XO : XI, L = right ? XI : XO, R = right ? XO : XI;
   const to = Math.min((cy + B + 600) >> 8, H);
   for (let r = Math.max((cy - B - 600) >> 8, 0); r < to; r++) {
-    const q = r * 2, a = XO[q], b = XI[q], d = XO[q + 1], e = XI[q + 1];
-    const h = face + clip(hue + ((r * 256 + 128 - cy) >> 11), 0, 31);
-    fill(buf, r, Math.min(a, b), Math.max(a, b), Math.min(d, e), Math.max(d, e), s.ramp, h, l, xh, 256 - iabs((r - 40) * 3));
-    const u = E[q], v = E[q + 1];
-    fill(buf, r, u === cx ? 0 : u + e0, u === cx ? 0 : u + e1, v === cx ? 0 : v + e0, v === cx ? 0 : v + e1, s.ramp, h, le, 0, 0);
+    let lo = L[r * 2], hi = R[r * 2], lp = L[r * 2 + 1], hp = R[r * 2 + 1];
+    if (lo === hi && lp === hp) continue;
+    if (past) {
+      if (hi !== cx) hi += edge;
+      if (hp !== cx) hp += edge;
+    } else {
+      if (lo !== cx) lo -= edge;
+      if (lp !== cx) lp -= edge;
+    }
+    const h = face + (((hue + r * 256) >> 11) & 31);
+    fill(buf, r, lo, hi, lp, hp, (E[r * 2] + E[r * 2 + 1]) >> 1, past, s.ramp, h * LIGHTS, l, near ? 46 : 34, xh, Math.max(256 - iabs((r - 40) * 3), 0));
   }
 }
 const GX = new Int32Array(W), bell = (d) => tdiv(256 * 500, 500 + d * d);
 export function draw(display, params) {
   const s = params.st, buf = params.buf || (params.buf = new Uint32Array(N));
-  const gx = 32 + ((22 * SIN[(s.t >> 3) & 1023]) >> 14), gy = 64 + ((40 * SIN[((s.t * 5) >> 6) & 1023]) >> 14), c0 = tint(s, 10), c1 = tint(s, 11), c2 = tint(s, 12);
-  for (let x = 0; x < W; x++) GX[x] = bell(x - gx);
-  for (let y = 0; y < H; y++) {
-    const c = mix(c0, c1, y * 2), g = bell((y - gy) >> 1);
-    for (let x = 0; x < W; x++) buf[y * W + x] = mix(c, c2, (GX[x] * g) >> 8);
+  const gx = 32 + ((22 * SIN[(s.t >> 3) & 1023]) >> 14), gy = 64 + ((40 * SIN[((s.t * 5) >> 6) & 1023]) >> 14), c0 = tint(s, 10, 16), c1 = tint(s, 11, 16), c2 = tint(s, 12, 16);
+  for (let x = 0; x < W; x += 2) GX[x] = bell(x - gx);
+  for (let y = 0; y < H; y += 2) {
+    const c = mix(c0, c1, y * 2), g = bell((y - gy) >> 1), p = y * W;
+    for (let x = 0; x < W; x += 2) buf[p + x] = buf[p + x + 1] = mix(c, c2, (GX[x] * g) >> 8);
+    buf.copyWithin(p + W, p, p + W);
   }
   const [nx, ny] = LAYS[s.lay], n = s.nr, a = tdiv(W * 128, nx) - 200, b = tdiv(H * 128, ny) - 200;
   const px = tdiv(a * 10, n * 10 + 5), py = tdiv(b * 10, n * 10 + 5);
   for (let p = 0; p < nx * ny; p++) {
     const cx = tdiv(W * 128 * (2 * (p % nx) + 1), nx), cy = tdiv(H * 128 * (2 * tdiv(p, nx) + 1), ny);
+    const run = ((s.t - 900) & 0xfffff) * (-30 + 11 * (p & 3)); // the colours come in along the rings, at a pace of its own on each plate
     for (let k = 0; k < n; k++) {
       const g = s.a[p * 8 + k];
-      half(s, buf, k, SIN[(g >> 14) & 1023] < 0 ? 1 : -1, g, cx, cy, a - k * px, b - k * py, px, py);
+      half(s, buf, k, SIN[(g >> 14) & 1023] < 0 ? 1 : -1, g, cx, cy, a - k * px, b - k * py, px, py, run);
     }
     for (let k = n - 1; k >= 0; k--) {
       const g = s.a[p * 8 + k];
-      half(s, buf, k, SIN[(g >> 14) & 1023] < 0 ? -1 : 1, g, cx, cy, a - k * px, b - k * py, px, py);
+      half(s, buf, k, SIN[(g >> 14) & 1023] < 0 ? -1 : 1, g, cx, cy, a - k * px, b - k * py, px, py, run);
     }
   }
   for (let y = 0, p = 0; y < H; y++)
