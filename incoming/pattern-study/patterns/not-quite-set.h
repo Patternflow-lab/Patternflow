@@ -11,10 +11,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer and there is no frame buffer: a row of 64 LEDs is painted from the wall forward and sent.
-// setup() builds the sine and its inverse, the shine by the way the surface faces, ten flavours in 64 depths and six
-// pieces of fruit, about 10 KB. A frame first writes each jelly's outline row by row. Then a LED of jelly costs two
-// looks at that outline to find which row of the round it sees, one for the flutes, one or two for the flavour and one
-// for the shine. No libm call and no allocation after setup().
+// setup() builds the sine and its inverse, the shine by the way the surface faces, twelve flavours in 128 steps and, in the
+// 6 KB it asks PFMem for, six pieces of fruit. A frame first writes each jelly's outline row by row. Then a LED of jelly
+// costs one look to find which row of the round it sees, two for the flutes in front and behind, one for the shine and one
+// for the flavour. What a jelly hides of the one below is not painted. No libm call and no allocation after setup().
 
 #pragma once
 #include <Arduino.h>
