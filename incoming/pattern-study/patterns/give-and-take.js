@@ -268,7 +268,7 @@ function relay(s, i, k) {
 // ---- the cuts ----
 // how many rings deep a point of the box is: u across, -256 to 256, v off the edge, 0 to 256
 function depth(c, u, v, kr, kc) {
-  u -= (((c.ln * (70 + kc)) >> 8) * ((v * v) >> 8)) >> 8;
+  u -= (((c.ln * (60 + ((kc * 5) >> 2))) >> 8) * ((v * v) >> 8)) >> 8;
   const au = iabs(u), rd = au + v, rc = isqrt(u * u + v * v), r = rd + (((rc - rd) * kr) >> 8);
   if (r >= 256) return 0;
   let ph = au >= v ? (au === 0 ? 0 : AT[tdiv(v * 256, au)]) : 1024 - AT[tdiv(au * 256, v)];
@@ -276,7 +276,7 @@ function depth(c, u, v, kr, kc) {
   ph += (((c.tw * kc) >> 8) * r) >> 8;
   const an = (ph - 1024) * 2, wa = an * c.lb, cw = cs(wa), tr = iabs((wa & 4095) - 2048) * 16 - 16384;
   const wv = tr + (((cw - tr) * kr) >> 8);
-  const dip = 16384 - wv, R = 256 - ((c.am * dip) >> 15), q = r << 8;
+  const dip = 16384 - wv, R = 256 - ((((c.am * (320 - (kr >> 2))) >> 8) * dip) >> 15), q = r << 8;
   if (q >= 256 * R) return 0;
   if (c.rb) {
     const b = cs(an * c.rb);
@@ -468,7 +468,7 @@ function step(s, c, i) {
   let goal = 1 + (((s.k3 + 256) * 2 + c.off) >> 8);
   goal = goal < 1 ? 1 : goal > c.K ? c.K : goal;
   if (c.shut || c.dir < 0) goal = 0;
-  const lf = s.k4 > 24 ? tdiv((s.k4 - 24) * 560, 232) : 0;
+  const lf = s.k4 > 24 ? tdiv((s.k4 - 24) * 900, 232) : 0;
   let e = 0;
   if (c.mode === 0) {
     if (c.tm > 0 && !c.shut) c.tm--;
@@ -513,7 +513,7 @@ function step(s, c, i) {
   // where each ring stands
   let sig = 0;
   for (let n = 1; n <= MR; n++) {
-    const li = lf === 0 ? 0 : (lf * (220 + ((sn(s.tk * (23 + (n & 1) * 6) + c.ph + n * 700) * 44) >> 14))) >> 8;
+    const o = imin(n, c.j), li = lf === 0 ? 0 : (lf * (220 + ((sn(s.tk * (23 + (o & 1) * 6) + c.ph + o * 700) * 44) >> 14))) >> 8;
     let a;
     if (n >= c.j && c.mode === 2) {
       const a0 = rest(s, c, c.up ? c.j - 1 : c.j, li), a1 = rest(s, c, c.up ? c.j : c.j - 1, li);
