@@ -141,9 +141,9 @@ function face(s, b) {
   for (let i = 0; i < NE; i++) {
     const e = { x: [0, 0, 0], y: [0, 0, 0], r: [0, 0, 0], ex: 0, ey: 0, er: 0, X: 0, Y: 0, qx: 0, qy: 0, vx: 0, vy: 0, on: 0 };
     if (i === 0) {
-      e.x[0] = rnd(s, 28) - 14;
-      e.y[0] = rnd(s, 28) - 14;
-      e.r[0] = 190 + rnd(s, 34);
+      e.x[0] = rnd(s, 20) - 10;
+      e.y[0] = rnd(s, 20) - 10;
+      e.r[0] = 208 + rnd(s, 28);
       e.x[1] = kind ? -sp : 0;
       e.y[1] = kind ? up : up >> 1;
       e.r[1] = kind ? 80 + rnd(s, 28) : 128;
@@ -416,7 +416,7 @@ function roll(s, b, e, c, z) {
   ry = clip(ry - (ry >> 6), -30000, 30000);
   e.qx += rx;
   e.qy += ry;
-  const L = (((e.er * b.r) >> 8) * 112) >> 8, qx = e.qx >> 4, qy = e.qy >> 4, q2 = qx * qx + qy * qy; // as far as it can go
+  const L = (((e.er * b.r) >> 8) * 100) >> 8, qx = e.qx >> 4, qy = e.qy >> 4, q2 = qx * qx + qy * qy; // as far as it can go
   if (q2 > L * L) {
     const k = tdiv(1048576, isqrt(q2)), nx = (qx * k) >> 10, ny = (qy * k) >> 10, vn = (rx * nx + ry * ny) >> 10;
     e.qx = (nx * L) >> 6;
@@ -530,9 +530,9 @@ function eye(buf, b, e) {
       buf[p] = over(buf[p], PEARL[clip(((dx + dy * 2 + r) * slope) >> 21, 0, 32)], w, ((256 - w) * (256 - ((cover(ss, is, sx + (dy - fy) * (dy - fy)) * deep) >> 8))) >> 8);
     }
   }
-  // the pupil, and the light caught in the dome over it
-  dot(buf, X + (e.qx >> 4), Y + (e.qy >> 4), (r * 143) >> 8, 0x060410);
-  dot(buf, X - ((r * 90) >> 8), Y - ((r * 100) >> 8), Math.max(r >> 2, 130), 0xffffff);
+  // the pupil, and in one wide enough to spare the LEDs the light it carries about
+  dot(buf, X + (e.qx >> 4), Y + (e.qy >> 4), (r * 156) >> 8, 0x060410);
+  if (r > 1700) dot(buf, X + (e.qx >> 4) - ((r * 46) >> 8), Y + (e.qy >> 4) - ((r * 52) >> 8), (r * 54) >> 8, 0xffffff);
 }
 function dot(buf, X, Y, r, c) {
   const ir = tdiv(262144, r), rr = r * r, out = (r + 128) * (r + 128);

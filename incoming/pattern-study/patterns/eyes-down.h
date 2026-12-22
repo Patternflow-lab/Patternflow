@@ -215,9 +215,9 @@ static void face(Pom& b) {
     Eye& e = b.e[i];
     memset(&e, 0, sizeof(Eye));
     if (i == 0) {
-      e.x[0] = (int16_t)(rnd(28) - 14);
-      e.y[0] = (int16_t)(rnd(28) - 14);
-      e.r[0] = (int16_t)(190 + rnd(34));
+      e.x[0] = (int16_t)(rnd(20) - 10);
+      e.y[0] = (int16_t)(rnd(20) - 10);
+      e.r[0] = (int16_t)(208 + rnd(28));
       e.x[1] = (int16_t)(kind ? -sp : 0);
       e.y[1] = (int16_t)(kind ? up : up >> 1);
       e.r[1] = (int16_t)(kind ? 80 + rnd(28) : 128);
@@ -405,7 +405,7 @@ static void roll(const Pom& b, Eye& e, int32_t c, int32_t z) {
   ry = clip(ry - (ry >> 6), -30000, 30000);
   e.qx += rx;
   e.qy += ry;
-  const int32_t L = (((e.er * b.r) >> 8) * 112) >> 8, qx = e.qx >> 4, qy = e.qy >> 4, q2 = qx * qx + qy * qy;  // as far as it can go
+  const int32_t L = (((e.er * b.r) >> 8) * 100) >> 8, qx = e.qx >> 4, qy = e.qy >> 4, q2 = qx * qx + qy * qy;  // as far as it can go
   if (q2 > L * L) {
     const int32_t n = 1048576 / isqrt(q2), nx = (qx * n) >> 10, ny = (qy * n) >> 10, vn = (rx * nx + ry * ny) >> 10;
     e.qx = (nx * L) >> 6;
@@ -655,9 +655,9 @@ static void eye(const Pom& b, const Eye& e, int32_t me) {
       *p = over(*p, PEARL[clip(((dx + dy * 2 + r) * slope) >> 21, 0, 32)], (uint32_t)w, (uint32_t)(((256 - w) * (256 - ((cover(ss, is, sx + sq(dy - fy)) * deep) >> 8))) >> 8));
     }
   }
-  // the pupil, and the light caught in the dome over it
-  dot(X + (e.qx >> 4), Y + (e.qy >> 4), (r * 143) >> 8, 0x060410, me);
-  dot(X - ((r * 90) >> 8), Y - ((r * 100) >> 8), imax(r >> 2, 130), 0xffffff, me);
+  // the pupil, and in one wide enough to spare the LEDs the light it carries about
+  dot(X + (e.qx >> 4), Y + (e.qy >> 4), (r * 156) >> 8, 0x060410, me);
+  if (r > 1700) dot(X + (e.qx >> 4) - ((r * 46) >> 8), Y + (e.qy >> 4) - ((r * 52) >> 8), (r * 54) >> 8, 0xffffff, me);
 }
 
 void draw() {
