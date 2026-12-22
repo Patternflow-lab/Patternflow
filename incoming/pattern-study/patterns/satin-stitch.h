@@ -587,6 +587,7 @@ static bool under(int32_t g, int32_t q) {
 static void ready(int32_t g) {
   Flower& o = G[g];
   o.st = SEWING;
+  waits = PACE[tier()] * 75 / 2;  // where there are several the next is pulled out while this one is finished
   o.pace = o.all / (rush ? 130 : PACE[tier()] * 60) + 1;
 }
 
@@ -594,13 +595,13 @@ static void ready(int32_t g) {
 static inline int32_t nth(const Flower& o, int32_t i) { return i < o.leaves ? 63 - i : i - o.leaves; }
 static inline int32_t whole(const Flower& o) { return (o.nq + o.leaves) << 8; }
 
-// Along the petals by so much thread, a petal 256 whatever its length. What nobody will see goes quickly
+// Along the petals by so much thread, a petal 256 whatever its length. Leaves go more quickly, and what nobody will see at once
 static bool sew(int32_t g, int32_t by) {
   Flower& o = G[g];
   if (by > 0) {
     if (o.at >= whole(o)) return false;
     const int32_t q = nth(o, o.at >> 8);
-    o.at += clip(by * (under(g, q) ? 2048 : 256) / o.L[q], 1, 256);
+    o.at += clip(by * (under(g, q) ? 2048 : q > 47 ? 640 : 256) / o.L[q], 1, 256);
     if (o.at < whole(o)) return true;
     o.at = whole(o);
     return false;
@@ -655,7 +656,7 @@ static void tick() {
       if (!sew(g, o.pace)) {
         o.st = DONE;
         o.age = 0;
-        waits = 70 + rnd(60);
+        if (n < 3) waits = 70 + rnd(60);
       }
     } else if (o.st == UNPICKING) {
       busy = true;
@@ -667,6 +668,10 @@ static void tick() {
     } else {
       o.age++;
     }
+  }
+  if (k3 > 0) {
+    behind((bg & 1) * 64 + (bg >> 1));
+    bg = (bg + 1) & 127;
   }
   if (hurry) {
     int32_t left = 0;
@@ -688,7 +693,12 @@ static void tick() {
       rush = true;
       for (int32_t g = 0; g < MG; g++) G[g].R = G[g].nR = 0;
     }
-  } else if (!busy && !rush && --waits < 0) {
+    return;
+  }
+  int32_t out = 0;  // what is on the way
+  for (int32_t g = 0; g < n; g++)
+    if (G[g].st != DONE) out += G[g].st == SEWING ? 1 : 2;
+  if (!rush && out <= (n > 2 ? 1 : 0) && --waits < 0) {
     int32_t old = -1;
     for (int32_t g = 0; g < n; g++)
       if (G[g].st == DONE && (old < 0 || G[g].age > G[old].age)) old = g;
@@ -700,10 +710,6 @@ static void tick() {
         makeWay(old);
       }
     }
-  }
-  if (k3 > 0) {
-    behind((bg & 1) * 64 + (bg >> 1));
-    bg = (bg + 1) & 127;
   }
 }
 
@@ -764,7 +770,7 @@ void update(float dt, const InputFrame& input) {
       o.st = SEWING;
       o.at = (o.leaves << 8) + o.nq * 170;
     }
-    waits = 900;
+    waits = 400;
     rw = 700 + rnd(600);
     for (int32_t y = 0; y < H; y++) behind(y);
     init = 1;
@@ -860,7 +866,7 @@ void draw() {
   }
   // the lamp: which way its light runs, and how that turns across the panel
   const int32_t T = (int32_t)(t & 0xffffffu);
-  const int32_t lamp = ph >> 4, gx = (sn(T * 9 / 8) * 6) >> 6, gy = (sn(T * 17 / 7 + 700) * 4) >> 6;  // Q8 a LED
+  const int32_t lamp = ph >> 4, gx = (sn(T * 9 / 8) * 10) >> 6, gy = (sn(T * 17 / 7 + 700) * 7) >> 6;  // Q8 a LED
   const int32_t flat = k1 < 0 ? -k1 : 0, cross = k1 > 0 ? k1 : 0;
   // the thread: how wide, how far its strands lean, and how round it stands
   const int32_t cord = k4 < -16 ? -k4 : 0, fine = k4 > 24 ? k4 : 0, thin = 223 - ((cord * 128) >> 8);

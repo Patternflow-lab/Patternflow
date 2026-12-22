@@ -464,6 +464,7 @@ const PACE = [15, 13, 10, 7, 5]; // seconds a flower takes, by how many there ar
 function ready(s, g) {
   const o = s.G[g];
   o.st = SEWING;
+  s.wait = tdiv(PACE[COUNT.indexOf(s.n)] * 75, 2); // where there are several the next is pulled out while this one is finished
   o.pace = tdiv(o.all, s.rush ? 130 : PACE[COUNT.indexOf(s.n)] * 60) + 1;
 }
 
@@ -471,13 +472,13 @@ function ready(s, g) {
 const nth = (o, i) => (i < o.leaves ? 63 - i : i - o.leaves);
 const whole = (o) => (o.nq + o.leaves) << 8;
 
-// Along the petals by so much thread, a petal 256 whatever its length. What nobody will see goes quickly
+// Along the petals by so much thread, a petal 256 whatever its length. Leaves go more quickly, and what nobody will see at once
 function sew(s, g, by) {
   const o = s.G[g];
   if (by > 0) {
     if (o.at >= whole(o)) return false;
     const r = nth(o, o.at >> 8);
-    o.at += clip(tdiv(by * (under(s, g, r) ? 2048 : 256), o.L[r]), 1, 256);
+    o.at += clip(tdiv(by * (under(s, g, r) ? 2048 : r > 47 ? 640 : 256), o.L[r]), 1, 256);
     if (o.at < whole(o)) return true;
     o.at = whole(o);
     return false;
@@ -530,7 +531,7 @@ function tick(s) {
       if (!sew(s, g, o.pace)) {
         o.st = DONE;
         o.age = 0;
-        s.wait = 70 + rnd(s, 60);
+        if (s.n < 3) s.wait = 70 + rnd(s, 60);
       }
     } else if (o.st === UNPICKING) {
       busy = true;
@@ -540,6 +541,10 @@ function tick(s) {
         if (!o.keep) o.R = o.leaves = 0;
       }
     } else o.age++;
+  }
+  if (s.k3 > 0) {
+    behind(s, (s.bg & 1) * 64 + (s.bg >> 1));
+    s.bg = (s.bg + 1) & 127;
   }
   if (hurry) {
     let left = 0;
@@ -561,7 +566,11 @@ function tick(s) {
       s.rush = 1;
       for (const o of s.G) o.R = o.nR = 0;
     }
-  } else if (!busy && !s.rush && --s.wait < 0) {
+    return;
+  }
+  let out = 0; // what is on the way
+  for (let g = 0; g < s.n; g++) if (s.G[g].st !== DONE) out += s.G[g].st === SEWING ? 1 : 2;
+  if (!s.rush && out <= (s.n > 2 ? 1 : 0) && --s.wait < 0) {
     let old = -1;
     for (let g = 0; g < s.n; g++) if (s.G[g].st === DONE && (old < 0 || s.G[g].age > s.G[old].age)) old = g;
     if (old >= 0 && s.G[old].age > 900) {
@@ -572,10 +581,6 @@ function tick(s) {
         makeWay(s, old);
       }
     }
-  }
-  if (s.k3 > 0) {
-    behind(s, (s.bg & 1) * 64 + (s.bg >> 1));
-    s.bg = (s.bg + 1) & 127;
   }
 }
 
@@ -642,7 +647,7 @@ export function update(dt, input, params) {
       o.st = SEWING;
       o.at = (o.leaves << 8) + o.nq * 170;
     }
-    s.wait = 900;
+    s.wait = 400;
     s.rw = 700 + rnd(s, 600);
     for (let y = 0; y < H; y++) behind(s, y);
     s.init = 1;
@@ -702,7 +707,7 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   // the lamp: which way its light runs, and how that turns across the panel
-  const lamp = s.ph >> 4, gx = (sn(tdiv(s.t * 9, 8)) * 6) >> 6, gy = (sn(tdiv(s.t * 17, 7) + 700) * 4) >> 6; // Q8 a LED
+  const lamp = s.ph >> 4, gx = (sn(tdiv(s.t * 9, 8)) * 10) >> 6, gy = (sn(tdiv(s.t * 17, 7) + 700) * 7) >> 6; // Q8 a LED
   const flat = s.k1 < 0 ? -s.k1 : 0, cross = s.k1 > 0 ? s.k1 : 0;
   // the thread: how wide, how far its strands lean, and how round it stands
   const cord = s.k4 < -16 ? -s.k4 : 0, fine = s.k4 > 24 ? s.k4 : 0, thin = 223 - ((cord * 128) >> 8);
