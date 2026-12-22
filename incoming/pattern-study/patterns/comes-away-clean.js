@@ -13,8 +13,8 @@
 //
 // Knob 1: Score. How the face is scored: at -1 into tall sticks, at 0 into cubes, at 1 into wide planks.
 // Knob 2: Dice. How small the pieces are, from four across the wall to ten.
-// Knob 3: Blade. Which side of the blade leads: at -1 the left end is far ahead and the face goes in a slope from that side, at 1 the right.
-// Knob 4: Cling. How the pieces hold together: at -1 every one flies off alone, at 1 whole slabs come away and stay whole.
+// Knob 3: Blade. Which end of the blade leads: at -1 the left one is far ahead and the face goes in a slope from that side, at 1 the right one.
+// Knob 4: Cling. How the pieces hold together: at -1 every die pops off alone, at 1 slabs of four by four cells come away and stay whole.
 //
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
@@ -258,8 +258,8 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, sx, sy, dark) {
     BV[i] = (v0 + v1) * 32768 + ((F((V[5] * n0[i]) / 16384) * bv) >> 2) + F((DV[i] * fx + EV[i] * fy) / 256);
   }
   const ulo = clip(u0, 0, W - 1), uhi = clip(u1 - 1, 0, W - 1), vlo = clip(v0, 0, H - 1), vhi = clip(v1 - 1, 0, H - 1);
-  // the grooves show on the front, unless it is but a sliver
-  const front = V[8] >= 9000, x0 = (cx - ex) >> 8, x1 = (cx + ex) >> 8, y0 = (cy - ey) >> 8, y1 = (cy + ey) >> 8;
+  // the grooves show on the front while they run along the LEDs, and fade as it turns: across them they would be a row of broken dots
+  const front = V[8] < 9000 ? 0 : clip((4700 - Math.max(iabs(V[1]), iabs(V[3]))) >> 4, 0, 256), x0 = (cx - ex) >> 8, x1 = (cx + ex) >> 8, y0 = (cy - ey) >> 8, y1 = (cy + ey) >> 8;
   if (dark) for (let y = Math.max(y0, -sy); y <= Math.min(y1, H - 1 - sy); y++) for (let x = Math.max(x0, -sx); x <= Math.min(x1, W - 1 - sx); x++) {
     const c = clip(Math.min(SS[0] - iabs(BB[0] + PP[0] * x + QQ[0] * y), SS[1] - iabs(BB[1] + PP[1] * x + QQ[1] * y), SS[2] - iabs(BB[2] + PP[2] * x + QQ[2] * y)) >> 8, 0, 256), p = (y + sy) * W + x + sx;
     if (c) FB[p] = dim(FB[p], 256 - ((c * dark) >> 8));
@@ -270,7 +270,7 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, sx, sy, dark) {
     const g0 = l0 + CC[0], g1 = l1 + CC[1], g2 = l2 + CC[2]; let i = 2, e = Math.min(g0, g1); // the face, and how far it is to its nearest ridge
     if (g1 <= 0 && g2 <= 0) { i = 0; e = Math.min(-g1, -g2); } else if (g0 <= 0) { i = 1; e = Math.min(-g0, g2); }
     const tx = clip((BU[i] + DU[i] * x + EU[i] * y) >> 16, ulo, uhi), ty = clip((BV[i] + DV[i] * x + EV[i] * y) >> 16, vlo, vhi), p = y * W + x;
-    const k = Math.min(256, (lu[i] * (i === 2 && front ? shade(L.CX[tx], L.CY[ty], wear(L.CI[tx], L.RI[ty])) : FLAT)) >> 7);
+    const k = Math.min(256, (lu[i] * (FLAT * 256 + (i === 2 ? (shade(L.CX[tx], L.CY[ty], wear(L.CI[tx], L.RI[ty])) - FLAT) * front : 0))) >> 15);
     const own = L.ramp[L.pic[ty * W + tx]];
     if (cov < 256) { FB[p] = dim(FB[p], 256 - cov) + dim(own, (k * cov) >> 8); continue; }
     e = 230 - (e >> 8); FB[p] = e > 0 ? mix(dim(own, k), 0xffffff, Math.min(e, 230) >> 1) : dim(own, k); // the edge where two of its faces meet

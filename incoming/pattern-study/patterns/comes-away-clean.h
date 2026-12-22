@@ -10,11 +10,13 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 92 KB in one piece from the heap: the frame, and six layers of soap at a
-// byte to a LED with the 256 colours of each. PFMem takes PSRAM first. A LED of the wall is one byte, one colour and
-// one dimming. A piece in the air is a box looked at along one line to a LED: three planes stepped by an addition
-// each, the nearest of them is the face that is seen, and its picture is read off the layer it came from. A new
-// layer is painted two rows a tick, long before a blade uncovers it. No libm call runs after setup().
+// Cost. The picture is integer throughout. setup() takes 144 KB in one piece from the heap: the frame, and six layers
+// of soap at two bytes to a LED, its colour and how bright the scored face is there. PFMem takes PSRAM first. The wall is
+// drawn down the columns, a layer or a blade at a time, so no LED of it asks what it is. A piece in the air is a box
+// looked at along one line to a LED. Its outline and its ridges are straight lines, so a row of it is a few runs, and
+// along a run its picture is read off the layer it came from by two additions a LED. Where a row begins and ends is
+// guessed in float and settled in integers, a LED at a time. A new layer is painted two rows a tick, long before a blade
+// uncovers it. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -495,7 +497,7 @@ void update(float dt, const InputFrame& input) {
 struct Box {
   int32_t P[3], Q[3], B[3], C[3], S[3], DU[3], EU[3], BU[3], DV[3], EV[3], BV[3], lu[3];
   int32_t ulo, uhi, vlo, vhi;
-  bool front;
+  int32_t front;
 };
 static Box X;
 struct Span { int16_t a, b, i, j; };  // of a row of it: the LEDs it touches, and the ones it covers
@@ -615,7 +617,8 @@ static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, 
         }
       }
     }
-  X.front = V[8] >= 9000;  // the grooves on it, unless it is seen from the side
+  // the grooves show on the front while they run along the LEDs, and fade as it turns: across them they would be a row of broken dots
+  X.front = V[8] < 9000 ? 0 : clip((4700 - imax(iabs(V[1]), iabs(V[3]))) >> 4, 0, 256);
   X.ulo = clip(u0, 0, W - 1);
   X.uhi = clip(u1 - 1, 0, W - 1);
   X.vlo = clip(v0, 0, H - 1);
@@ -661,7 +664,8 @@ static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, 
       uint32_t U = (uint32_t)X.BU[i] + du * (uint32_t)x + (uint32_t)X.EU[i] * (uint32_t)y, T = (uint32_t)X.BV[i] + dv * (uint32_t)x + (uint32_t)X.EV[i] * (uint32_t)y;
       const int32_t lu = X.lu[i];
       const uint32_t k = (uint32_t)imin(256, (lu * FLAT) >> 7);  // a side has the colours of the rim of the picture
-      const bool lit = i == 2 && X.front;
+      const bool lit = i == 2 && X.front > 0;
+      const int32_t kg = lu * X.front, kb = lu * FLAT * (256 - X.front) + kg;  // SH holds one less
       do {
         const bool solid = x >= si && x <= last;
         if (solid && d >= RIDGE && e >= RIDGE) {  // away from the ridges and the outline: straight along the picture
@@ -676,19 +680,19 @@ static void box(const Layer& L, int32_t cx, int32_t cy, int32_t u0, int32_t v0, 
           if (imin(ua, ub) < ulo || imax(ua, ub) > uhi || imin(ta, tb) < vlo || imax(ta, tb) > vhi) {
             for (; w < end; w++, U += du, T += dv) {
               const int32_t q = clip((int32_t)T >> 16, vlo, vhi) * W + clip((int32_t)U >> 16, ulo, uhi);
-              *w = dim(ramp[pic[q]], lit ? (uint32_t)imin(256, (lu * (sh[q] + 1)) >> 7) : k);
+              *w = dim(ramp[pic[q]], lit ? (uint32_t)imin(256, (kb + kg * sh[q]) >> 15) : k);
             }
           } else if (lit) {
             for (; w < end; w++, U += du, T += dv) {
               const uint32_t q = ((T >> 16) << 6) + (U >> 16);
-              *w = dim(ramp[pic[q]], (uint32_t)imin(256, (lu * (sh[q] + 1)) >> 7));
+              *w = dim(ramp[pic[q]], (uint32_t)imin(256, (kb + kg * sh[q]) >> 15));
             }
           } else
             for (; w < end; w++, U += du, T += dv) *w = dim(ramp[pic[((T >> 16) << 6) + (U >> 16)]], k);
           continue;
         }
         const int32_t q = clip((int32_t)T >> 16, vlo, vhi) * W + clip((int32_t)U >> 16, ulo, uhi);
-        const uint32_t own = ramp[pic[q]], kk = lit ? (uint32_t)imin(256, (lu * (sh[q] + 1)) >> 7) : k;
+        const uint32_t own = ramp[pic[q]], kk = lit ? (uint32_t)imin(256, (kb + kg * sh[q]) >> 15) : k;
         const int32_t cov = solid ? 256 : cover(l0 + P0 * x, l1 + P1 * x, l2 + P2 * x);
         if (cov > 255) {  // the edge where two of its faces meet
           const int32_t w = 230 - (imin(d, e) >> 8);
