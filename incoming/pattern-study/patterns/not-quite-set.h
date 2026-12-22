@@ -39,6 +39,7 @@ constexpr int32_t TICK = 16667, SUB = 4;  // 60 ticks a second, four steps of th
 constexpr int32_t NS = 7, NT = 12;        // slices in a jelly, and jellies kept
 constexpr int32_t ONE = 16384;            // a LED
 constexpr int32_t TILT = 36;              // how far from above we look, of 256
+constexpr int32_t SKY = 25;               // LEDs above the top one
 constexpr int32_t RP = 360;               // rows of outline kept for one frame
 constexpr int32_t NM = 7, NF = 12, NFR = 6, NB = 6;
 
@@ -55,7 +56,7 @@ static const Mould MOULDS[NM] = {
     {{0, 36, 51, 60, 67, 73, 77, 81, 84, 87, 89, 91, 93, 95, 97, 99, 100}, 240, 10, 0, 100},
     {{0, 44, 58, 66, 72, 77, 80, 83, 86, 88, 90, 92, 93, 95, 96, 98, 100}, 256, 9, 170, 96},
     {{0, 36, 49, 57, 62, 64, 64, 61, 70, 84, 91, 95, 98, 100, 100, 100, 97}, 220, 12, 0, 118},
-    {{0, 40, 52, 55, 51, 60, 73, 78, 78, 72, 80, 92, 98, 100, 100, 97, 90}, 0, 1, 0, 112},
+    {{0, 40, 52, 55, 51, 60, 73, 78, 78, 72, 80, 92, 98, 100, 100, 97, 90}, 110, 6, 90, 112},
     {{0, 58, 70, 74, 77, 79, 81, 83, 85, 87, 89, 90, 92, 94, 96, 98, 100}, 0, 1, 0, 86},
     {{0, 50, 68, 75, 78, 80, 81, 82, 83, 84, 85, 86, 87, 88, 90, 94, 100}, 256, 7, 0, 122},
     {{0, 34, 47, 52, 50, 56, 68, 74, 74, 70, 76, 88, 95, 98, 98, 95, 88}, 230, 8, 0, 104},
@@ -352,7 +353,7 @@ static void tick() {
   }
   for (int32_t i = 0; i < SUB; i++) springs();
   const Jelly& top = T[0]->on ? *T[0] : *T[1];
-  cam += (top.Y[0] - 30 * ONE - cam) >> 5;
+  cam += (top.Y[0] - SKY * ONE - cam) >> 5;
   camx += (((top.X[0] + T[2]->X[0]) >> 1) - camx) >> 5;
   while (n > 3 && T[n - 2]->Y[NS - 1] - cam > (H + 6) * ONE) n--;
   if (cam < -(1 << 27)) {
@@ -377,7 +378,7 @@ void update(float dt, const InputFrame& input) {
     started = true;
     rs = esp_random() | 1u;
     for (int32_t i = 0; i < 9; i++) spawn(n ? T[0]->Y[0] - (T[0]->sl >> 1) : 0, 0);
-    cam = T[0]->Y[0] - 30 * ONE;
+    cam = T[0]->Y[0] - SKY * ONE;
     for (int32_t i = 0; i < 260; i++) {
       nextT = 20;
       tick();
@@ -494,6 +495,7 @@ static void body(const Jelly& t, int32_t i, int32_t y, int32_t x0, int32_t x1) {
   const int32_t xa = imax(x0, (cx - R - 1) >> 8), xb = imin(x1, (cx + R - 1) >> 8);
   const bool whole = y8 - sg - t.head >= 256 && t.foot - y8 >= 256;
   const int32_t xi = whole ? imin(xb + 1, (cx - R + 255) >> 8) : xb + 1, xj = whole ? imin(xb, (cx + R - 256) >> 8) : xb;  // between these the round covers a LED whole
+  const int32_t pressed = i ? 150 : 0;  // darker under what stands on it
   const uint32_t* FL = RAMP;
   int32_t at = -99, rm = 0, rn = 0, rd = 0, shine = 0, gather = 0, join = 0, e = 0, x = xa, U = (xa * 256 + 128 - cx) * iv + (256 << 15);
   const auto lit = [&](uint32_t w) __attribute__((always_inline)) {
@@ -507,7 +509,7 @@ static void body(const Jelly& t, int32_t i, int32_t y, int32_t x0, int32_t x1) {
       shine = RS[e];
       FL = RAMP + t.f[RL[e]] * 128;
       join = RJ[e];
-      gather = ((RV[e] - 520) * 43) >> 10;
+      gather = (((RV[e] - 520) * 43) >> 10) + (imax(0, pressed - RV[e]) >> 2);
     }
     // how much jelly the light came through: less in a groove and in the flutes of the far side seen through it, and what comes
     // in at the upper left gathers at the lower right
@@ -551,7 +553,7 @@ static void body(const Jelly& t, int32_t i, int32_t y, int32_t x0, int32_t x1) {
     const int32_t h = PS[j], fy = (y8 - PY[j]) * 2048 / h + 1920;  // 256 to a sixteenth of it
     if (fy <= -256 || fy >= 4096) continue;
     const int32_t z = PZ[j], hw = (h * (150 + ((iabs(z) * 106) >> 8))) >> 8, fa = imax(xa, (PX[j] - hw - 256) >> 8), fb = imin(xb, (PX[j] + hw + 256) >> 8);
-    const int32_t step = 2048 * 256 / hw, iy = fy >> 8, wy = fy & 255, deep = 232 - ((256 - z) >> 2);
+    const int32_t step = 2048 * 256 / hw, iy = fy >> 8, wy = fy & 255, deep = 236 + imin(0, z);
     const uint32_t* const B = FRUIT + t.bk[j - i * NB] * 256;
     int32_t fx = (fa * 256 + 128 - PX[j]) * 2048 / hw + 1920;
     uint32_t L[16];  // the row of it seen here

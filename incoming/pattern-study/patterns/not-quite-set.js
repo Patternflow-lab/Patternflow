@@ -21,6 +21,7 @@ const TICK = 16667, SUB = 4; // 60 ticks a second, four steps of the springs in 
 const NS = 7, NT = 12; // slices in a jelly, and jellies kept
 const ONE = 16384; // a LED
 const TILT = 36; // how far from above we look, of 256
+const SKY = 25; // LEDs above the top one
 const RP = 360; // rows of outline kept for one frame
 const iabs = (v) => (v < 0 ? -v : v), clip = (v, a, b) => (v < a ? a : v > b ? b : v), tdiv = (a, b) => (a / b) | 0;
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -42,7 +43,7 @@ const MOULDS = [
   { p: [0, 36, 51, 60, 67, 73, 77, 81, 84, 87, 89, 91, 93, 95, 97, 99, 100], d: 240, n: 10, sw: 0, h: 100 },
   { p: [0, 44, 58, 66, 72, 77, 80, 83, 86, 88, 90, 92, 93, 95, 96, 98, 100], d: 256, n: 9, sw: 170, h: 96 },
   { p: [0, 36, 49, 57, 62, 64, 64, 61, 70, 84, 91, 95, 98, 100, 100, 100, 97], d: 220, n: 12, sw: 0, h: 118 },
-  { p: [0, 40, 52, 55, 51, 60, 73, 78, 78, 72, 80, 92, 98, 100, 100, 97, 90], d: 0, n: 1, sw: 0, h: 112 },
+  { p: [0, 40, 52, 55, 51, 60, 73, 78, 78, 72, 80, 92, 98, 100, 100, 97, 90], d: 110, n: 6, sw: 90, h: 112 },
   { p: [0, 58, 70, 74, 77, 79, 81, 83, 85, 87, 89, 90, 92, 94, 96, 98, 100], d: 0, n: 1, sw: 0, h: 86 },
   { p: [0, 50, 68, 75, 78, 80, 81, 82, 83, 84, 85, 86, 87, 88, 90, 94, 100], d: 256, n: 7, sw: 0, h: 122 },
   { p: [0, 34, 47, 52, 50, 56, 68, 74, 74, 70, 76, 88, 95, 98, 98, 95, 88], d: 230, n: 8, sw: 0, h: 104 },
@@ -164,7 +165,7 @@ function tick(s) {
   if (s.kt) { s.kt--; const a = 100 + hard * 9; s.kx = s.kt >= 12 ? s.kdir * a : -s.kdir * a; s.ky = s.kt >= 12 ? -(a >> 1) : a >> 1; }
   for (let i = 0; i < SUB; i++) springs(s);
   const top = T[0].on ? T[0] : T[1];
-  s.cam += (top.Y[0] - 30 * ONE - s.cam) >> 5; s.camx += (((top.X[0] + T[2].X[0]) >> 1) - s.camx) >> 5;
+  s.cam += (top.Y[0] - SKY * ONE - s.cam) >> 5; s.camx += (((top.X[0] + T[2].X[0]) >> 1) - s.camx) >> 5;
   while (s.n > 3 && T[s.n - 2].Y[NS - 1] - s.cam > (H + 6) * ONE) s.n--;
   if (s.cam < -(1 << 27)) { const d = s.cam; s.cam = 0; for (let i = 0; i < s.n; i++) for (let j = 0; j < NS; j++) T[i].Y[j] -= d; }
 }
@@ -176,7 +177,7 @@ export function update(dt, input, params) {
   if (!s.init) {
     s.init = 1; s.rs = rnd32() | 1;
     for (let i = 0; i < 9; i++) spawn(s, s.n ? s.T[0].Y[0] - (s.T[0].sl >> 1) : 0, 0);
-    s.cam = s.T[0].Y[0] - 30 * ONE;
+    s.cam = s.T[0].Y[0] - SKY * ONE;
     for (let i = 0; i < 260; i++) { s.next = 20; tick(s); }
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -251,7 +252,7 @@ function body(t, i, y, x0, x1) {
   const r0 = t.r0, mn = MOULDS[t.m].n, y8 = y * 256, F = t.f;
   // the outline is read a little higher than the row, since the front of the round shows lower than its axis, but for the crown
   const o = t.o + clip(y - r0 - Math.min(2, (y - r0) >> 2), 0, t.r1 - r0), cx = CX[o], R = RR[o], iv = IV[o], sg = (R * Math.min(TILT, RV[o] >> 2)) >> 8, wide = 256 * iv;
-  const xa = Math.max(x0, (cx - R - 1) >> 8), xb = Math.min(x1, (cx + R - 1) >> 8), whole = y8 - sg - t.head >= 256 && t.foot - y8 >= 256;
+  const xa = Math.max(x0, (cx - R - 1) >> 8), xb = Math.min(x1, (cx + R - 1) >> 8), whole = y8 - sg - t.head >= 256 && t.foot - y8 >= 256, pressed = i ? 150 : 0; // darker under what stands on it
   const xi = whole ? (cx - R + 255) >> 8 : W, xj = whole ? (cx + R - 256) >> 8 : W; // between these the round covers a LED whole
   let at = -99, rm = 0, rn = 0, rd = 0, rs = 0, fl = 0, gather = 0, join = 0, e = 0, U = (xa * 256 + 128 - cx) * iv + (256 << 15);
   for (let x = xa; x <= xb; x++, U += wide) {
@@ -263,7 +264,7 @@ function body(t, i, y, x0, x1) {
       if (cov <= 0) { LS[x] = 256; continue; }
     }
     const cu = w & 63, yy = y8 - ((sg * cu) >> 6), row = yy >> 8;
-    if (row !== at) { at = row; e = t.o + Math.max(row - r0, 0); rm = RM[e]; rn = RN[e]; rd = RD[e]; rs = RS[e]; fl = F[RL[e]] * 128; join = RJ[e]; gather = ((RV[e] - 520) * 43) >> 10; }
+    if (row !== at) { at = row; e = t.o + Math.max(row - r0, 0); rm = RM[e]; rn = RN[e]; rd = RD[e]; rs = RS[e]; fl = F[RL[e]] * 128; join = RJ[e]; gather = (((RV[e] - 520) * 43) >> 10) + (Math.max(0, pressed - RV[e]) >> 2); }
     // how much jelly the light came through: less in a groove and in the flutes of the far side seen through it, and what comes
     // in at the upper left gathers at the lower right
     const a = (w >> 6) & 1023, am = a * mn, p = (am + rm) & 1023, g = (w >> 16) + gather;
@@ -283,7 +284,7 @@ function body(t, i, y, x0, x1) {
     const h = PS[j], fy = tdiv((y8 - PY[j]) * 2048, h) + 1920; // 256 to a sixteenth of it
     if (fy <= -256 || fy >= 4096) continue;
     const z = PZ[j], hw = (h * (150 + ((iabs(z) * 106) >> 8))) >> 8, fa = Math.max(xa, (PX[j] - hw - 256) >> 8), fb = Math.min(xb, (PX[j] + hw + 256) >> 8), step = tdiv(2048 * 256, hw);
-    const iy = fy >> 8, wy = fy & 255, deep = 232 - ((256 - z) >> 2), B = t.bk[j - i * NB] * 256;
+    const iy = fy >> 8, wy = fy & 255, deep = 236 + Math.min(0, z), B = t.bk[j - i * NB] * 256;
     let fx = tdiv((fa * 256 + 128 - PX[j]) * 2048, hw) + 1920;
     for (let k = 0; k < 16; k++) FL[k] = mixa(iy < 0 ? 0 : FRUIT[B + iy * 16 + k], iy > 14 ? 0 : FRUIT[B + iy * 16 + 16 + k], wy); // the row of it seen here
     for (let x = fa; x <= fb; x++, fx += step) {
