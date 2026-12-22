@@ -537,10 +537,11 @@ export function draw(display, params) {
     al += (sn(s.t * 60 + b.ph * 64) * 900) >> 14;
     const ca = cs(al), sa = sn(al), cb = cs(b.be), sb = sn(b.be);
     const w0 = ((s.k4 * 640) >> 8) + ((sn(s.t * 41 + b.ph * 192) * 60) >> 14);
-    const gap = (((b.r * fan) >> 8) * (440 + ((sn(s.t * 53 + b.ph * 128) * 130) >> 14))) >> 10; // between slices
+    // it comes up toward the eye as it goes over, 0..64, and catches a little light
+    const up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9), turn = up >> 2;
+    const gap = (((r * fan) >> 8) * (440 + ((sn(s.t * 53 + b.ph * 128) * 130) >> 14))) >> 10; // between slices
     const m = gap < 100 ? 1 : fan < 160 ? 3 : 4;
-    const cf = cs(b.fa), sf = sn(b.fa), A = tdiv(ONE * 256, b.r);
-    const turn = b.pr < 256 ? (SIN[clip(b.pr, 0, 256) * 2] * (256 - iabs(s.k1))) >> 16 : 0; // 0..64, it catches the light as it goes over
+    const cf = cs(b.fa), sf = sn(b.fa), A = tdiv(ONE * 256, r);
     for (let i = 0; i < m; i++) {
       const w = w0 + tdiv(i * fan * 220, 256);
       if (w > 940) break;
@@ -548,7 +549,7 @@ export function draw(display, params) {
       const off = tdiv((i * 2 - m + 1) * gap, 2);
       o.x = b.x + ((off * cf) >> 14);
       o.y = b.y + ((off * sf) >> 14);
-      if (!frame(o, b.r, w, ca, sa, cb, sb, ea, ec) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
+      if (!frame(o, r, w, ca, sa, cb, sb, ea, ec) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
       const W0 = w * 64;
       o.ax = (A * cb) >> 14;
       o.ay = (A * sb) >> 14;

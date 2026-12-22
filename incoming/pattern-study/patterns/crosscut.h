@@ -577,11 +577,11 @@ static int32_t slices() {
     al += (sn(t * 60 + b.ph * 64) * 900) >> 14;
     const int32_t ca = cs(al), sa = sn(al), cb = cs(b.be), sb = sn(b.be);
     const int32_t w0 = ((k4 * 640) >> 8) + ((sn(t * 41 + b.ph * 192) * 60) >> 14);
-    const int32_t gap = (((b.r * fan) >> 8) * (440 + ((sn(t * 53 + b.ph * 128) * 130) >> 14))) >> 10;  // between slices
+    // it comes up toward the eye as it goes over, 0..64, and catches a little light
+    const int32_t up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9), turn = up >> 2;
+    const int32_t gap = (((r * fan) >> 8) * (440 + ((sn(t * 53 + b.ph * 128) * 130) >> 14))) >> 10;  // between slices
     const int32_t m = gap < 100 ? 1 : fan < 160 ? 3 : 4;
-    const int32_t cf = cs(b.fa), sf = sn(b.fa), A = ONE * 256 / b.r;
-    // it catches the light as it goes over, 0..64
-    const int32_t turn = b.pr < 256 ? (SIN[clip(b.pr, 0, 256) * 2] * (256 - iabs(k1))) >> 16 : 0;
+    const int32_t cf = cs(b.fa), sf = sn(b.fa), A = ONE * 256 / r;
     for (int32_t i = 0; i < m; i++) {
       const int32_t w = w0 + i * fan * 220 / 256;
       if (w > 940) break;
@@ -589,7 +589,7 @@ static int32_t slices() {
       const int32_t off = (i * 2 - m + 1) * gap / 2;
       o.x = b.x + ((off * cf) >> 14);
       o.y = b.y + ((off * sf) >> 14);
-      if (!frame(o, b.r, w, ca, sa, cb, sb, EGG[K.k][0], EGG[K.k][1]) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
+      if (!frame(o, r, w, ca, sa, cb, sb, EGG[K.k][0], EGG[K.k][1]) || o.ey + o.hy < -512 || o.ey - o.hy > H * 256 + 512) continue;
       const int32_t W0 = w * 64;
       o.ax = (A * cb) >> 14;
       o.ay = (A * sb) >> 14;
