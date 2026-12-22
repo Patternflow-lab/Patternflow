@@ -44,6 +44,8 @@ constexpr int32_t ST = 9520, CT = 13335;                        // the eye looks
 // treads and risers, one pair to a step, going slowly round as the stairs go down
 static const uint32_t TONES[8] = {0x3a2c9c, 0x2c3cae, 0x1c50a4, 0x2a44b4, 0x4630a4, 0x642a98, 0x7a2684, 0x582c9c};
 static const uint32_t SKINS[8] = {0xff3c28, 0xffbe14, 0x28c8ff, 0xff46aa, 0x78f046, 0xfaf0dc, 0x9650ff, 0xff7814};
+// and the light each leaves, stronger in its own colour than the ball is
+static const uint32_t LAMPS[8] = {0xff2814, 0xffaa00, 0x00b4ff, 0xff2896, 0x3cf01e, 0xffc88c, 0x7828ff, 0xff5a00};
 
 float bounceK = 0.0f, flightK = 2.0f, steepK = 0.0f, slantK = 0.06f;  // where the Lab opens them
 
@@ -72,6 +74,8 @@ static int16_t hot[32];
 static uint32_t rs = 1;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, n0 = 0, cam = 0, P = 0, big = 0, next = 0, many = 0, have = 0, slot = 0;
 static int32_t D = 0, HH = 0, T = 0, m = 0, sx = 0, cx = 1, sc = 256, g = 0, vb = 0, um = 0, reach = 1, aside = 0, gap = 1, wait = 0, gold = 0, oP = 1, gk = -1;
+static uint8_t deck[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+static int32_t card = 0;
 static bool init = false;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -181,6 +185,14 @@ static int32_t fly(Ball& b) {
   return hit;
 }
 static inline int32_t wide(const Ball& b) { return ((((P * 51) >> 8) + 307) * b.rs) >> 8; }
+// the next colour out of eight, each once before any comes again, so a colour on the stairs is one ball's walk
+static int32_t dealt() {
+  const int32_t i = card, j = i + rnd(8 - i), c = deck[j];
+  deck[j] = deck[i];
+  deck[i] = (uint8_t)c;
+  card = (i + 1) & 7;
+  return c;
+}
 // in at the top, or, with at in 256ths of the way down, already on its way
 static void ball(Ball& b, int32_t at, bool giant) {
   b.n = b.w = b.u = b.vw = b.dv = b.sq = 0;
@@ -188,7 +200,7 @@ static void ball(Ball& b, int32_t at, bool giant) {
   b.rs = giant ? 560 : 190 + rnd(140);
   b.vs = 220 + rnd(84);
   b.es = rnd(97) - 48;
-  b.c = rnd(8);
+  b.c = dealt();
   b.a = rnd(1024) << 6;
   b.ax = rnd(200) - 100;
   b.k = at ? 0 : 256;
@@ -281,7 +293,7 @@ static void tick() {
     if (hit > g * 8) {
       const int32_t a = clip((hit * 256 / sc) >> 4, 60, 420);
       b.sq = clip(a >> 1, 20, 130);
-      lay(b.n, b.w, clip((b.r * 5) >> 9, 4, 40), SKINS[b.c], a, true);
+      lay(b.n, b.w, clip((b.r * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
       if (hit > g * 14)
         for (int32_t d = -1; d <= 1; d += 2) {
           Run& q = R[slot];
@@ -290,7 +302,7 @@ static void tick() {
           q.w = b.w;
           q.d = d;
           q.a = a >> 2;
-          q.c = SKINS[b.c];
+          q.c = LAMPS[b.c];
         }
       b.vw = clip(b.vw + (rnd(256) - 128), -400, 400);
       if (b.big)

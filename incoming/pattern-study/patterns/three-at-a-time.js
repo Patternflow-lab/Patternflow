@@ -50,13 +50,15 @@ function mix(a, b, k) {
 // treads and risers, one pair to a step, going slowly round as the stairs go down
 const TONES = [0x3a2c9c, 0x2c3cae, 0x1c50a4, 0x2a44b4, 0x4630a4, 0x642a98, 0x7a2684, 0x582c9c];
 const SKINS = [0xff3c28, 0xffbe14, 0x28c8ff, 0xff46aa, 0x78f046, 0xfaf0dc, 0x9650ff, 0xff7814];
+// and the light each leaves, stronger in its own colour than the ball is
+const LAMPS = [0xff2814, 0xffaa00, 0x00b4ff, 0xff2896, 0x3cf01e, 0xffc88c, 0x7828ff, 0xff5a00];
 
 function newState() {
   return {
     rs: 1, t: 0, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, n0: 0, cam: 0, P: 0, big: 0, next: 0,
     D: 0, HH: 0, T: 0, m: 0, sx: 0, cx: 1, sc: 256, g: 0, vb: 0, um: 0, reach: 1, aside: 0, many: 0, gap: 1, wait: 0, gold: 0, oP: 1, gk: -1,
     b: [], L: new Int32Array(32 * 256 * 3), hot: new Int32Array(32),
-    run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0,
+    run: Array.from({ length: NR }, () => ({ n: 0, w: 0, d: 0, a: 0, c: 0 })), slot: 0, deck: [0, 1, 2, 3, 4, 5, 6, 7], card: 0,
     buf: new Uint32Array(N), S: new Uint32Array(5 * 256),
   };
 }
@@ -124,9 +126,17 @@ function fly(s, b) {
   return hit;
 }
 const wide = (s, b) => ((((s.P * 51) >> 8) + 307) * b.rs) >> 8;
+// the next colour out of eight, each once before any comes again, so a colour on the stairs is one ball's walk
+function dealt(s) {
+  const { deck } = s, i = s.card, j = i + rnd(s, 8 - i), c = deck[j];
+  deck[j] = deck[i];
+  deck[i] = c;
+  s.card = (i + 1) & 7;
+  return c;
+}
 // in at the top, or, with at in 256ths of the way down, already on its way
 function ball(s, at, big) {
-  const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, dv: 0, vs: 220 + rnd(s, 84), es: rnd(s, 97) - 48, c: rnd(s, 8), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: at ? 0 : 256, big: big ? 1 : 0 };
+  const b = { n: 0, f: rnd(s, 256) * s.D >> 4, h: 0, w: 0, r: 0, rs: big ? 560 : 190 + rnd(s, 140), u: 0, vw: 0, dv: 0, vs: 220 + rnd(s, 84), es: rnd(s, 97) - 48, c: dealt(s), a: rnd(s, 1024) << 6, ax: rnd(s, 200) - 100, sq: 0, k: at ? 0 : 256, big: big ? 1 : 0 };
   b.r = wide(s, b);
   b.h = b.r * 16 + s.HH * 8;
   // it has been coming down for a while before it is seen
@@ -217,7 +227,7 @@ function tick(s) {
     if (hit > s.g * 8) {
       const a = clip(tdiv(hit * 256, s.sc) >> 4, 60, 420);
       b.sq = clip(a >> 1, 20, 130);
-      lay(s, b.n, b.w, clip((b.r * 5) >> 9, 4, 40), SKINS[b.c], a, true);
+      lay(s, b.n, b.w, clip((b.r * 5) >> 9, 4, 40), LAMPS[b.c], a, true);
       if (hit > s.g * 14)
         for (let d = -1; d <= 1; d += 2) {
           const q = s.run[s.slot];
@@ -226,7 +236,7 @@ function tick(s) {
           q.w = b.w;
           q.d = d;
           q.a = a >> 2;
-          q.c = SKINS[b.c];
+          q.c = LAMPS[b.c];
         }
       b.vw = clip(b.vw + (rnd(s, 256) - 128), -400, 400);
       if (b.big)
