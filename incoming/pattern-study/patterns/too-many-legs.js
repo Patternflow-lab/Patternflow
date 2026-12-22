@@ -21,11 +21,13 @@
 // to their lines and their legs; in the middle charcoal draws them and earth fills them in; at 1 they are
 // blacked in whole, and black is blown round hands all over the wall.
 
-const W = 64, H = 128, N = W * H;
+const W = 64, H = 128;
+const RH = 192, N = W * RH; // rows of wall there are at a time, in a ring: the panel's and the next 64
 const TICK = 16667; // 60 ticks a second
-const MB = 10; // most beasts
-const MS = 18; // places on the wall: the beasts, then the hands
-const COUNT = [1, 2, 3, 6, 10]; // beasts, by Knob 2
+const MB = 16; // most beasts on them
+const MH = 12; // and hands
+const MS = MB + MH;
+const COUNT = [2, 3, 4, 10, 16]; // beasts on the ring, by Knob 2
 const FULL = 512; // a beast all drawn
 const NS = 14; // most sparks
 
@@ -126,14 +128,14 @@ const HIND = [35, 5, 15, -15, -10, -35, -36, -60, -26, -98, 10, -84, 40, -50, 48
 const FORE = [52, 42, 32, 22, 6, 0, -20, -25, -34, -66, -10, -108, 26, -88, 50, -28];
 const WAG = [0, 3, 4, 3, 0, -3, -4, -3]; // the tip of the tail
 
-// Where the beasts go, by how many: the middle and the ground under them, how wide and how high they may
-// be, LEDs, and which way they look
+// Where the beasts go on the ring, by how many: the middle, the row they stand on, and how wide and how high
+// they may be, LEDs
 const PLACE = [
-  [[31, 94, 74, 62, 0]],
-  [[33, 60, 62, 54, 0], [31, 122, 62, 54, 1]],
-  [[31, 44, 58, 44, 1], [33, 84, 58, 44, 0], [31, 125, 58, 44, 1]],
-  [[20, 25, 36, 26, 0], [47, 43, 34, 26, 1], [17, 64, 36, 27, 0], [46, 84, 36, 27, 0], [17, 105, 34, 26, 1], [44, 125, 38, 27, 1]],
-  [[14, 20, 28, 20, 0], [48, 24, 28, 20, 1], [18, 44, 28, 20, 0], [51, 49, 26, 20, 0], [13, 69, 26, 20, 1], [44, 74, 30, 21, 1], [16, 94, 28, 20, 0], [50, 99, 26, 20, 0], [14, 119, 28, 20, 1], [46, 124, 30, 20, 0]],
+  [[32, 70, 62, 50], [32, 166, 62, 50]],
+  [[32, 58, 62, 50], [32, 122, 62, 50], [32, 186, 62, 50]],
+  [[31, 44, 59, 44], [33, 92, 59, 44], [32, 140, 59, 44], [31, 188, 59, 44]],
+  [[19, 30, 36, 27], [46, 49, 35, 27], [18, 68, 35, 27], [46, 87, 36, 27], [18, 107, 36, 27], [47, 126, 34, 27], [17, 145, 34, 27], [45, 164, 36, 27], [18, 183, 36, 27], [46, 11, 36, 27]],
+  [[14, 20, 28, 20], [47, 28, 29, 20], [17, 44, 29, 20], [50, 52, 27, 20], [13, 68, 26, 20], [45, 76, 30, 20], [16, 92, 29, 20], [49, 100, 28, 20], [14, 116, 28, 20], [46, 124, 30, 20], [17, 140, 30, 20], [50, 148, 27, 20], [14, 164, 27, 20], [46, 172, 30, 20], [16, 188, 28, 20], [49, 4, 28, 20]],
 ];
 
 // Colours by how much light falls on them, 256 steps, packed
@@ -147,31 +149,32 @@ const ramp = (stops, out, at) => {
   }
 };
 // two kinds of rock, stained with iron and glazed with lime, and six between them
-const IRON = [[0, 0, 0], [44, 16, 12], [104, 44, 26], [168, 82, 44], [214, 128, 72], [240, 172, 108], [255, 208, 146]];
-const LIME = [[0, 0, 0], [40, 22, 17], [96, 60, 40], [160, 108, 68], [210, 156, 102], [240, 196, 138], [254, 224, 172]];
+const IRON = [[0, 0, 0], [40, 14, 10], [92, 38, 22], [148, 68, 36], [194, 108, 56], [226, 150, 88], [246, 188, 124]];
+const LIME = [[0, 0, 0], [40, 26, 20], [98, 70, 50], [162, 122, 86], [212, 172, 124], [242, 210, 160], [255, 234, 194]];
 const ROCK = new Int32Array(8 * 256);
 for (let k = 0; k < 8; k++) ramp(IRON.map((c, i) => c.map((v, h) => v + tdiv((LIME[i][h] - v) * k, 7))), ROCK, k * 256);
 // what they are painted with: red earth, yellow earth, brown, charcoal, and the dark red some are drawn in
 const EARTH = new Int32Array(5 * 256);
 ramp([[0, 0, 0], [46, 10, 6], [112, 26, 14], [178, 46, 24], [220, 72, 38], [244, 100, 56], [255, 130, 80]], EARTH, 0);
 ramp([[0, 0, 0], [44, 18, 6], [110, 52, 12], [178, 94, 18], [226, 136, 28], [250, 172, 46], [255, 200, 78]], EARTH, 256);
-ramp([[0, 0, 0], [30, 12, 8], [72, 30, 20], [116, 54, 34], [154, 80, 52], [182, 104, 72], [206, 132, 96]], EARTH, 512);
+ramp([[0, 0, 0], [30, 12, 8], [66, 26, 16], [102, 44, 26], [132, 62, 36], [156, 80, 48], [176, 100, 62]], EARTH, 512);
 ramp([[0, 0, 0], [4, 2, 2], [10, 5, 4], [16, 8, 7], [22, 12, 10], [28, 16, 14], [36, 22, 20]], EARTH, 768);
 ramp([[0, 0, 0], [28, 4, 4], [66, 10, 8], [104, 18, 12], [134, 26, 16], [156, 34, 20], [174, 44, 26]], EARTH, 1024);
 
-const EMPTY = 0, WHOLE = 1, DRAWING = 2, FADING = 3;
+const EMPTY = 0, WHOLE = 1, DRAWING = 2;
 
 const newState = () => {
   const s = {
-    init: false, acc: 0, t: 0, rs: 1, k1: 0, k2: 0, k3: 0, k4: 0, n: 0, want: 0, todo: MS, fresh: false,
+    init: false, acc: 0, t: 0, rs: 1, k1: 0, k3: 0, k4: 0, n: 0, want: 0, fresh: 0, job: -1, step: 0,
+    off: 0, row: 0, seed: 0, far: 0, pace: 0, steps: 0, went: 0, done: 0, next: 0, // the panel's top row on the ring, and the walk
     x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, dwell: 0, at: 0, // the flame, LEDs Q16, and where it is going
-    level: 256, dip: 0, flare: 0, nextDip: 0, nextNew: 0, lit: -999, bent: -999,
+    dip: 0, flare: 0, nextDip: 0, lit: -999, bent: -999,
     B: [],
     own: new Uint8Array(N), wash: new Uint8Array(N), ink: new Uint8Array(N), leg: new Uint8Array(N), rim: new Uint8Array(N), when: new Uint8Array(N),
     nx: new Int8Array(N), ny: new Int8Array(N), ax: new Int8Array(N), ay: new Int8Array(N), fx: new Int8Array(N), fy: new Int8Array(N),
-    grain: new Uint8Array(N), stain: new Uint8Array(N), spark: new Int32Array(NS * 5), glow: new Uint8Array(N), near: new Int32Array(1300), slope: new Int32Array(1300), paint: new Int32Array(8 * 256), sooty: -999,
+    grain: new Uint8Array(N), stain: new Uint8Array(N), spark: new Int32Array(NS * 5), glow: new Uint8Array(W * H), h: new Int32Array(3 * W), g: new Int32Array(3 * W), near: new Int32Array(1300), slope: new Int32Array(1300), paint: new Int32Array(8 * 256), sooty: -999,
   };
-  for (let i = 0; i < MS; i++) s.B.push({ st: EMPTY, k: 0, x: 0, y: 0, s: 0, f: 0, earth: 0, line: 0, prog: 0, seen: 256, ph: 0, cx: 0, cy: 0, a: 0 });
+  for (let i = 0; i < MS; i++) s.B.push({ st: EMPTY, k: 0, x: 0, y: 0, s: 0, f: 0, earth: 0, line: 0, prog: 0, ph: 0, cx: 0, cy: 0, a: 0, end: 0 });
   return s;
 };
 
@@ -186,36 +189,47 @@ const rnd = (s, m) => {
 
 // ---- the rock ----
 
-// how it stands at each LED: slopes across and down, Q6, of its bumps and apart from them of its folds
-function rock(s, seed) {
-  const h = new Int32Array(N), g = new Int32Array(N);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const u = x * 256, v = y * 256, p = y * W + x;
-      h[p] = noise(tdiv(u, 21) + seed, tdiv(v, 27)) * 9 + noise(tdiv(u, 10) + seed, tdiv(v, 15) + 4000) * 2 + ((noise(tdiv(u, 3), tdiv(v, 5) + seed) * 5) >> 3);
-      // folds hang down and wander: broad round ribs with a soft hollow between, some deep and some shallow
-      const z = x * 74 + (noise(tdiv(u, 26) + 9000, tdiv(v, 38) + seed) - 128) * 4 + noise(tdiv(u, 12), tdiv(v, 56) + seed);
-      const c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((((c * c) >> 14) * c) >> 14); // 0 at the bottom of the hollow
-      g[p] = (e * (26 + (noise(tdiv(u, 19) + 700, tdiv(v, 60) + seed) >> 2))) >> 10;
-      const n1 = noise(tdiv(u, 2) + 300, tdiv(v * 10, 17)), n2 = hash(x + 40, y + 90);
-      s.grain[p] = clip(212 + ((n1 * 46) >> 8) + ((n2 * 16) >> 8), 0, 255);
-      s.stain[p] = clip((noise(tdiv(u, 17) + seed, tdiv(v, 24) + 2000) * 11 + (n1 >> 1) - 640) >> 8, 0, 7);
-    }
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const p = y * W + x, l = x ? p - 1 : p, r = x < W - 1 ? p + 1 : p, u = y ? p - W : p, d = y < H - 1 ? p + W : p;
-      s.ax[p] = clip((h[l] - h[r]) >> 3, -127, 127);
-      s.ay[p] = clip((h[u] - h[d]) >> 3, -127, 127);
-      s.fx[p] = clip((g[l] - g[r]) >> 3, -127, 127);
-      s.fy[p] = clip((g[u] - g[d]) >> 3, -127, 127);
-    }
+// how high it stands along row y of the way down, its bumps and apart from them its folds
+function lie(s, y, j) {
+  const v = (y & 0x7ffff) * 256, seed = s.seed;
+  for (let x = 0; x < W; x++) {
+    const u = x * 256;
+    s.h[j + x] = noise(tdiv(u, 21) + seed, tdiv(v, 27)) * 9 + noise(tdiv(u, 10) + seed, tdiv(v, 15) + 4000) * 2 + ((noise(tdiv(u, 3), tdiv(v, 5) + seed) * 5) >> 3);
+    // folds hang down and wander: broad round ribs with a soft hollow between, some deep and some shallow
+    const z = x * 74 + (noise(tdiv(u, 26) + 9000, tdiv(v, 38) + seed) - 128) * 4 + noise(tdiv(u, 12), tdiv(v, 56) + seed);
+    const c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((((c * c) >> 14) * c) >> 14); // 0 at the bottom of the hollow
+    s.g[j + x] = (e * (26 + (noise(tdiv(u, 19) + 700, tdiv(v, 60) + seed) >> 2))) >> 10;
+  }
+}
+// The next row of wall, bare, in the place on the ring of the one that has gone by: how it slopes across and
+// down, Q6, how it takes the light, and what kind of rock it is
+function vein(s) {
+  const { h, g, seed } = s, y = s.row++, q = (y % RH) * W, v = (y & 0x7ffff) * 256;
+  const broad = noise(seed + 77, tdiv(v, 70)) * 12; // red rock for a stretch, then pale
+  lie(s, y + 1, 2 * W);
+  for (let x = 0; x < W; x++) {
+    const p = q + x, l = W + (x ? x - 1 : x), r = W + (x < W - 1 ? x + 1 : x), u = x * 256;
+    s.ax[p] = clip((h[l] - h[r]) >> 3, -127, 127);
+    s.ay[p] = clip((h[x] - h[2 * W + x]) >> 3, -127, 127);
+    s.fx[p] = clip((g[l] - g[r]) >> 3, -127, 127);
+    s.fy[p] = clip((g[x] - g[2 * W + x]) >> 3, -127, 127);
+    const n1 = noise(tdiv(u, 2) + 300, tdiv(v * 10, 17)), n2 = hash(x + 40, y + 90);
+    s.grain[p] = clip(212 + ((n1 * 46) >> 8) + ((n2 * 16) >> 8), 0, 255);
+    s.stain[p] = clip((noise(tdiv(u, 17) + seed, tdiv(v, 24) + 2000) * 7 + broad + (n1 >> 1) - 1000) >> 8, 0, 7);
+    s.own[p] = s.wash[p] = s.ink[p] = s.leg[p] = s.rim[p] = s.when[p] = 0;
+    slant(s, p);
+  }
+  h.copyWithin(0, W);
+  g.copyWithin(0, W);
+}
+// as deep in folds as Knob 3 has it
+function slant(s, p) {
+  const a = s.k3 < 0 ? 256 + ((s.k3 * 230) >> 8) : 256, b = s.k3 > 0 ? s.k3 : 0;
+  s.nx[p] = clip((s.ax[p] * a + s.fx[p] * b) >> 8, -127, 127);
+  s.ny[p] = clip((s.ay[p] * a + s.fy[p] * b) >> 8, -127, 127);
 }
 function bend(s) {
-  const a = s.k3 < 0 ? 256 + ((s.k3 * 230) >> 8) : 256, b = s.k3 > 0 ? s.k3 : 0;
-  for (let p = 0; p < N; p++) {
-    s.nx[p] = clip((s.ax[p] * a + s.fx[p] * b) >> 8, -127, 127);
-    s.ny[p] = clip((s.ay[p] * a + s.fy[p] * b) >> 8, -127, 127);
-  }
+  for (let p = 0; p < N; p++) slant(s, p);
   s.bent = s.k3;
 }
 
@@ -236,13 +250,13 @@ function mine(s, p, id) {
 function stroke(s, id, ax, ay, bx, by, ra, rb, w, bit) {
   const r = Math.max(ra, rb) + 160, dx = bx - ax, dy = by - ay, l = Math.max((dx * dx + dy * dy) >> 8, 1);
   const x0 = clip((Math.min(ax, bx) - r) >> 8, 0, W), x1 = clip(((Math.max(ax, bx) + r) >> 8) + 1, 0, W);
-  const y0 = clip((Math.min(ay, by) - r) >> 8, 0, H), y1 = clip(((Math.max(ay, by) + r) >> 8) + 1, 0, H);
+  const y0 = clip((Math.min(ay, by) - r) >> 8, s.off, s.off + RH), y1 = clip(((Math.max(ay, by) + r) >> 8) + 1, s.off, s.off + RH);
   for (let y = y0; y < y1; y++)
     for (let x = x0; x < x1; x++) {
       const ex = x * 256 + 128 - ax, ey = y * 256 + 128 - ay, t = clip(tdiv(ex * dx + ey * dy, l), 0, 256);
       const qx = ex - ((dx * t) >> 8), qy = ey - ((dy * t) >> 8), c = ra + (((rb - ra) * t) >> 8) - hyp(qx, qy) + 128;
       if (c <= 40) continue;
-      const p = y * W + x;
+      const p = (y < RH ? y : y - RH) * W + x;
       if (bit && s.own[p] === id && s.wash[p] > 150) continue;
       if (!mine(s, p, id)) continue;
       if (bit) {
@@ -295,7 +309,7 @@ function paint(s, i) {
     lo = Math.min(lo, PY[j]);
     hi = Math.max(hi, PY[j]);
   }
-  for (let y = clip(lo >> 8, 0, H); y < clip((hi >> 8) + 1, 0, H); y++) {
+  for (let y = clip(lo >> 8, s.off, s.off + RH); y < clip((hi >> 8) + 1, s.off, s.off + RH); y++) {
     ACC.fill(0);
     for (let r = 0; r < 4; r++) {
       const Y = y * 256 + 32 + r * 64;
@@ -316,7 +330,7 @@ function paint(s, i) {
     // paler down to the belly
     const v = tdiv((y * 256 + 128 - b.y) * 16, b.s), pale = S.pale ? clip(256 - tdiv((v - (44 - S.pale) * 16) * 13, S.pale), 70, 256) : 256;
     for (let x = 0; x < W; x++) {
-      const p = y * W + x;
+      const p = (y < RH ? y : y - RH) * W + x;
       if (ACC[x] < 64 || !mine(s, p, id)) continue;
       const g = s.grain[p] - 212;
       s.wash[p] = (((Math.min(ACC[x] >> 2, 255) * (186 + g)) >> 8) * pale) >> 8;
@@ -334,25 +348,26 @@ function paint(s, i) {
     const r = Math.max(tdiv(l[0] * b.s, 10), 128);
     for (let j = 0; j + 1 < m; j++) stroke(s, id, PX[j], PY[j], PX[j + 1], PY[j + 1], r, h < 2 && j + 6 > m ? (r * (m - j)) >> 3 : r, 112 + h * 6 + (j >> 1), 0);
   });
-  // every leg at every moment of the gallop, and the tail
+}
+// its legs and its tail at moment k of the gallop
+function run(s, i, k) {
+  const b = s.B[i], S = BEAST[b.k], id = i + 1;
   const th = tdiv(S.th * b.s, 10), up = (S.len * b.s) >> 1, down = (S.len * b.s * 9) >> 4, side = b.f ? -1 : 1;
-  for (let k = 0; k < 8; k++) {
-    for (let g = 0; g < 4; g++) {
-      const front = g > 1, z = ((front ? k + 5 : k) + (g & 1 ? 0 : front ? 7 : 1)) & 7, G = front ? FORE : HIND;
-      const a = tdiv(G[z * 2] * S.sw * 1024, 360 * 256), c = tdiv(G[z * 2 + 1] * S.sw * 1024, 360 * 256);
-      const hx = b.x + side * S.l[g * 2] * b.s, hy = b.y + S.l[g * 2 + 1] * b.s;
-      const kx = hx + side * ((sn(a) * up) >> 14), ky = hy + ((cs(a) * up) >> 14);
-      const ex = kx + side * ((sn(c) * down) >> 14), ey = ky + ((cs(c) * down) >> 14);
-      const thin = Math.max((th * 5) >> 3, 140);
-      stroke(s, id, hx, hy, kx, ky, (th * 13) >> 3, Math.max(th, 150), 150 + k * 6, 1 << k);
-      stroke(s, id, kx, ky, ex, ey, Math.max(th, 150), thin, 154 + k * 6, 1 << k);
-      stroke(s, id, ex, ey, ex + side * ((cs(c >> 1) * th * 5) >> 16), ey - ((sn(c >> 1) * th * 5) >> 16), thin, thin, 156 + k * 6, 1 << k);
-    }
-    const T = S.t, w = WAG[k] * b.s, r = Math.max(b.s, 128);
-    const x0 = b.x + side * T[0] * b.s, y0 = b.y + T[1] * b.s, x1 = b.x + side * T[2] * b.s, y1 = b.y + T[3] * b.s - (w >> 1);
-    stroke(s, id, x0, y0, x1, y1, r, r, 144, 1 << k);
-    stroke(s, id, x1, y1, b.x + side * T[4] * b.s, b.y + T[5] * b.s - w, r, (r * 5) >> 2, 146, 1 << k);
+  for (let g = 0; g < 4; g++) {
+    const front = g > 1, z = ((front ? k + 5 : k) + (g & 1 ? 0 : front ? 7 : 1)) & 7, G = front ? FORE : HIND;
+    const a = tdiv(G[z * 2] * S.sw * 1024, 360 * 256), c = tdiv(G[z * 2 + 1] * S.sw * 1024, 360 * 256);
+    const hx = b.x + side * S.l[g * 2] * b.s, hy = b.y + S.l[g * 2 + 1] * b.s;
+    const kx = hx + side * ((sn(a) * up) >> 14), ky = hy + ((cs(a) * up) >> 14);
+    const ex = kx + side * ((sn(c) * down) >> 14), ey = ky + ((cs(c) * down) >> 14);
+    const thin = Math.max((th * 5) >> 3, 140);
+    stroke(s, id, hx, hy, kx, ky, (th * 13) >> 3, Math.max(th, 150), 150 + k * 6, 1 << k);
+    stroke(s, id, kx, ky, ex, ey, Math.max(th, 150), thin, 154 + k * 6, 1 << k);
+    stroke(s, id, ex, ey, ex + side * ((cs(c >> 1) * th * 5) >> 16), ey - ((sn(c >> 1) * th * 5) >> 16), thin, thin, 156 + k * 6, 1 << k);
   }
+  const T = S.t, w = WAG[k] * b.s, r = Math.max(b.s, 128);
+  const x0 = b.x + side * T[0] * b.s, y0 = b.y + T[1] * b.s, x1 = b.x + side * T[2] * b.s, y1 = b.y + T[3] * b.s - (w >> 1);
+  stroke(s, id, x0, y0, x1, y1, r, r, 144, 1 << k);
+  stroke(s, id, x1, y1, b.x + side * T[4] * b.s, b.y + T[5] * b.s - w, r, (r * 5) >> 2, 146, 1 << k);
 }
 
 // A hand laid on the rock and earth blown round it: thumb to little finger, how each leans, how long, LEDs Q8
@@ -364,9 +379,9 @@ function hand(s, i) {
     F.push([b.cx + ((x * c - y * n) >> 14), b.cy + ((x * n + y * c) >> 14), (sn(a) * f[1]) >> 14, -((cs(a) * f[1]) >> 14), f[1] * f[1] >> 8]);
   }
   const X = b.cx >> 8, Y = b.cy >> 8;
-  for (let y = Math.max(Y - 17, 0); y < Math.min(Y + 14, H); y++)
+  for (let y = Math.max(Y - 17, s.off); y < Math.min(Y + 14, s.off + RH); y++)
     for (let x = Math.max(X - 16, 0); x < Math.min(X + 17, W); x++) {
-      const p = y * W + x;
+      const p = (y < RH ? y : y - RH) * W + x;
       if (s.own[p]) continue;
       const ex = x * 256 + 128 - b.cx, ey = y * 256 + 128 - b.cy;
       let d = hyp(ex, ey) - 700;
@@ -382,12 +397,7 @@ function hand(s, i) {
     }
 }
 
-function wipe(s, id) {
-  for (let p = 0; p < N; p++)
-    if (s.own[p] === id) s.own[p] = s.wash[p] = s.ink[p] = s.leg[p] = s.rim[p] = s.when[p] = 0;
-}
-
-// Which beast goes in a place, and how big: as big as fits, and not one that is on the wall already
+// Which beast goes in a place next, and how big: as big as fits, and not one that is on the wall already
 function place(s, i) {
   const b = s.B[i], P = PLACE[s.want][i];
   let k = 0;
@@ -411,25 +421,28 @@ function place(s, i) {
   const foot = S.l[3] + S.len, deep = foot - top;
   b.k = k;
   b.s = Math.min(tdiv(P[2] * 256, right - 2), tdiv(P[3] * 256, deep));
-  b.f = P[4];
+  b.f = rnd(s, 2);
   const half = ((right + 2) * b.s) >> 1;
   b.x = P[0] * 256 + rnd(s, 512) - 256 + (b.f ? half : -half);
-  b.y = P[1] * 256 + rnd(s, 384) - 192 - foot * b.s;
+  b.y = b.end * 256 + rnd(s, 384) - 192 - foot * b.s;
   b.cx = P[0] * 256;
   b.cy = b.y + 36 * b.s;
   b.earth = [0, 1, 0, 2, 1][rnd(s, 5)];
   b.line = rnd(s, 5) ? 3 : 4;
   b.ph = rnd(s, 65536);
-  b.seen = 256;
 }
-// A hand goes where the wall is barest
+// A hand goes where its bit of the wall is barest
 function lay(s, i) {
   const b = s.B[i];
   let best = 1 << 20;
-  for (let j = 0; j < 14; j++) {
-    const x = 4 + rnd(s, 56), y = 8 + rnd(s, 114);
+  for (let j = 0; j < 7; j++) {
+    const x = 4 + rnd(s, 56), y = b.end - rnd(s, 16);
     let c = 0;
-    for (let v = -10; v <= 8; v += 3) for (let u = -9; u <= 9; u += 3) c += x + u < 0 || x + u >= W || y + v < 0 || y + v >= H ? 1 : s.own[(y + v) * W + x + u] ? 2 : 0;
+    for (let v = -10; v <= 8; v += 3)
+      for (let u = -9; u <= 9; u += 3) {
+        const q = clip(y + v, s.off, s.off + RH - 1);
+        c += x + u < 0 || x + u >= W ? 1 : s.own[(q < RH ? q : q - RH) * W + x + u] ? 2 : 0;
+      }
     if (c < best) {
       best = c;
       b.cx = x * 256;
@@ -439,38 +452,60 @@ function lay(s, i) {
   b.a = rnd(s, 280) - 140;
   b.f = rnd(s, 2);
   b.earth = rnd(s, 4) ? 5 : 6;
-  b.seen = 256;
 }
 
-// Paint what is still to be painted, one a call: the beasts first
-function next(s) {
-  const i = s.todo++, b = s.B[i];
-  if (i < s.n) {
-    place(s, i);
-    paint(s, i);
-    b.st = s.fresh ? DRAWING : WHOLE;
-    b.prog = s.fresh ? -i * 24 : FULL;
-  } else if (i >= MB) {
-    lay(s, i);
-    hand(s, i);
-    b.st = WHOLE;
-    b.prog = 0;
+// A tick's worth of painting: a beast's outline and earth, or two moments of its legs, or a hand. What has
+// gone by over the top is painted anew below, before it comes up
+function work(s) {
+  if (s.job < 0) {
+    for (let i = 0; i < MS; i++) {
+      const b = s.B[i], beast = i < MB;
+      if (beast ? i >= s.n : s.fresh > 0) continue;
+      if (b.st !== EMPTY && b.end + (beast ? 3 : 28) > s.off) continue;
+      if (b.st !== EMPTY) b.end += RH;
+      b.st = s.fresh > 0 ? DRAWING : WHOLE;
+      b.prog = s.fresh > 0 ? 0 : FULL;
+      if (!beast) {
+        lay(s, i);
+        hand(s, i);
+        b.prog = 0;
+        return true;
+      }
+      place(s, i);
+      paint(s, i);
+      if (s.fresh > 0) s.fresh--;
+      s.job = i;
+      s.step = 0;
+      return true;
+    }
+    return false;
   }
+  run(s, s.job, s.step);
+  run(s, s.job, s.step + 1);
+  s.step += 2;
+  if (s.step === 8) s.job = -1;
+  return true;
 }
+// Wash the wall and begin again
 function start(s) {
   s.n = COUNT[s.want];
-  s.todo = 0;
+  s.job = -1;
   s.own.fill(0);
   s.wash.fill(0);
   s.ink.fill(0);
   s.leg.fill(0);
   s.rim.fill(0);
   s.when.fill(0);
-  for (const b of s.B) b.st = EMPTY;
+  for (let i = 0; i < MS; i++) {
+    const b = s.B[i];
+    b.st = EMPTY;
+    b.end = i >= MB ? (i - MB) * 16 + 15 : i < s.n ? PLACE[s.want][i][1] : 0;
+    if (b.end + 3 <= s.off) b.end += RH;
+  }
 }
 
 // how many hands there is soot for, or for want of it earth
-const hands = (s) => 1 + (s.k4 > 0 ? (s.k4 * 7) >> 8 : (-s.k4 * 2) >> 8);
+const hands = (s) => 1 + (s.k4 > 0 ? (s.k4 * 11) >> 8 : (-s.k4 * 3) >> 8);
 
 // The paints for how much soot there is: three earths to fill beasts in, two to draw them, and two to blow
 // round hands
@@ -489,13 +524,55 @@ function grind(s) {
 
 // ---- the flame ----
 
-// It goes to a beast and stays with it a while
-function go(s, i) {
-  const b = s.B[i];
+// It goes on to a beast further down, and the wall goes by until that one is before it, and it stays a while
+function go(s) {
+  let i = -1, best = 999;
+  for (let j = 0; j < 5; j++) {
+    const k = rnd(s, s.n), c = (s.B[k].cy >> 8) - s.off;
+    if (k !== s.at && c > 50 && c < 164) {
+      i = k;
+      break;
+    }
+  }
+  for (let k = 0; k < s.n && i < 0; k++) {
+    const c = (s.B[k].cy >> 8) - s.off;
+    if (k !== s.at && c > 50 && c < best) {
+      best = c;
+      s.next = k;
+    }
+  }
+  if (i < 0) i = s.next;
+  const b = s.B[i], c = (b.cy >> 8) - s.off, stop = 38 + rnd(s, 46);
   s.at = i;
+  s.far = clip(c - stop, 0, 120);
+  s.steps = 60 + s.far * 2;
+  s.pace = 0;
+  s.went = 0;
+  s.done = 0;
   s.gx = clip(b.cx + rnd(s, 7000) - 3500, 1600, 14700) << 8;
-  s.gy = clip(b.cy + rnd(s, 5000) - 1700, 1800, 31000) << 8;
-  s.dwell = 100 + rnd(s, 190);
+  s.gy = clip((c - s.far) * 256 + rnd(s, 5000) - 1700, 1800, 31000) << 8;
+  s.dwell = s.steps + 110 + rnd(s, 220);
+}
+// one step of the walk, slow at either end; how fast the wall goes by, LEDs Q16
+function walk(s) {
+  if (s.pace >= s.steps) return 0;
+  s.pace++;
+  const to = s.far * (16384 - cs(tdiv(s.pace * 512, s.steps))) * 2, v = to - s.went;
+  s.went = to;
+  while ((to >> 16) > s.done) {
+    s.done++;
+    s.off++;
+    vein(s);
+  }
+  if (s.off >= RH) {
+    s.off -= RH;
+    for (const b of s.B) {
+      b.end -= RH;
+      b.y -= RH * 256;
+      b.cy -= RH * 256;
+    }
+  }
+  return v;
 }
 
 // a spark: where it is and how it goes, LEDs Q8, and how long it has yet
@@ -511,17 +588,14 @@ function strike(s, i) {
 
 function tick(s) {
   s.t++;
-  if (s.todo < MS) next(s);
+  work(s);
+  const w = walk(s);
   // the flame moves off, and slows as it comes near
   s.vx += tdiv(s.gx - s.x, 1300) - tdiv(s.vx, 18);
   s.vy += tdiv(s.gy - s.y, 1300) - tdiv(s.vy, 18);
   s.x += s.vx;
   s.y += s.vy;
-  if (--s.dwell <= 0) {
-    let i = rnd(s, s.n);
-    if (i === s.at && s.n > 1) i = (i + 1) % s.n;
-    go(s, i);
-  }
+  if (--s.dwell <= 0) go(s);
   // it gutters now and then, and flares as it catches again
   if (--s.nextDip <= 0) {
     s.nextDip = 2600 + rnd(s, 2600);
@@ -532,51 +606,35 @@ function tick(s) {
     for (let i = 0; i < NS; i++) strike(s, i);
   } else if (s.flare > 0) s.flare -= 4;
   if (!rnd(s, 50)) strike(s, rnd(s, NS));
-  // sparks go up from it, dearly as long as they are hot
+  // sparks go up from it for as long as they are hot
   const S = s.spark;
   for (let i = 0; i < NS * 5; i += 5) {
     if (S[i + 4] <= 0) continue;
     S[i + 4]--;
     S[i + 2] += ((noise(s.t * 9 + i * 300, i * 700) - 128) >> 4) - (S[i + 2] >> 5);
     S[i] += S[i + 2];
-    S[i + 1] += S[i + 3];
+    S[i + 1] += S[i + 3] - (w >> 8);
   }
   // the beasts run as fast as the light on them moves
-  const v = hyp(s.vx >> 4, s.vy >> 4);
+  const v = clip(hyp(s.vx >> 4, (s.vy + w) >> 4), 0, 1500);
   for (let i = 0; i < MS; i++) {
     const b = s.B[i];
     if (b.st === EMPTY) continue;
     if (i >= MB) {
       // hands: as many as there is earth for
-      const on = i - MB < hands(s);
+      const on = ((i - MB) * 5) % MH < hands(s);
       b.prog = clip(b.prog + (on ? 5 : -8), 0, FULL);
       continue;
     }
-    const d = hyp((b.cx - (s.x >> 8)) >> 4, (b.cy - (s.y >> 8)) >> 4), near = clip(384 - ((d * 256) >> 10), 90, 256);
-    b.ph = (b.ph + 560 + ((clip(v, 0, 1500) * near) >> 8)) & 65535;
+    const d = hyp((b.cx - (s.x >> 8)) >> 4, (b.cy - s.off * 256 - (s.y >> 8)) >> 4), near = clip(384 - ((d * 256) >> 10), 90, 256);
+    b.ph = (b.ph + 560 + ((v * near) >> 8)) & 65535;
     if (b.st === DRAWING) {
-      b.prog += s.fresh ? 6 : 2;
+      b.prog += 5;
       if (b.prog >= FULL) {
         b.prog = FULL;
         b.st = WHOLE;
       }
-    } else if (b.st === FADING && --b.seen <= 0) {
-      // the old one is gone under the lime, and another is drawn in its place
-      wipe(s, i + 1);
-      place(s, i);
-      paint(s, i);
-      b.st = DRAWING;
-      b.prog = -60;
-      s.fresh = false;
-      go(s, i);
-      s.dwell = 330;
     }
-  }
-  if (--s.nextNew <= 0) {
-    s.nextNew = 900 + rnd(s, 900);
-    let i = rnd(s, s.n);
-    if (i === s.at) i = (i + 1) % s.n; // not the one in the light
-    if (s.todo >= MS && s.B[i].st === WHOLE) s.B[i].st = FADING;
   }
 }
 
@@ -593,23 +651,28 @@ export function update(dt, input, params) {
   const want = (kn(kv[1], 0, 1024) + 128) >> 8;
   if (!s.init) {
     s.rs = rnd32() >>> 0 || 1;
-    rock(s, rnd(s, 8192));
+    s.seed = rnd(s, 8192);
+    s.bent = s.k3;
+    lie(s, 0, 0);
+    lie(s, 0, W);
+    while (s.row < RH) vein(s);
     s.want = want;
     start(s);
-    while (s.todo < MS) next(s);
-    for (let i = MB; i < MS; i++) s.B[i].prog = i - MB < hands(s) ? FULL : 0;
-    go(s, s.n >> 1);
-    s.x = s.gx;
-    s.y = s.gy;
-    go(s, (s.n >> 1) + 1 < s.n ? (s.n >> 1) + 1 : 0);
+    while (work(s));
+    for (let i = MB; i < MS; i++) s.B[i].prog = ((i - MB) * 5) % MH < hands(s) ? FULL : 0;
+    s.at = s.n >> 2;
+    s.x = s.gx = s.B[s.at].cx * 256;
+    s.y = s.gy = s.B[s.at].cy * 256;
+    s.dwell = 150 + rnd(s, 120);
     s.nextDip = 1500 + rnd(s, 1200);
-    s.nextNew = 900 + rnd(s, 600);
     s.init = true;
   } else if (want !== s.want) {
     s.want = want;
-    s.fresh = true;
     start(s);
-    go(s, 0);
+    s.fresh = s.n;
+    s.at = -1;
+    s.pace = s.steps;
+    s.dwell = 200;
   }
   if (s.bent !== s.k3) bend(s);
   if (s.lit !== s.k1) light(s);
@@ -643,7 +706,7 @@ export function draw(display, params) {
   const t = s.t;
   // how the flame wavers
   let fl = 214 + ((noise(t * 24, 40) * 38) >> 8) + ((noise(t * 71, 9000) * 24) >> 8);
-  if (s.dip > 0) fl = (fl * (70 + ((noise(t * 60, 3000) * 60) >> 8) + (s.dip > 70 ? (s.dip - 70) * 6 : 0))) >> 8;
+  if (s.dip > 0) fl = (fl * (112 + ((noise(t * 60, 3000) * 64) >> 8) + (s.dip > 70 ? (s.dip - 70) * 4 : 0))) >> 8;
   fl += s.flare >> 2;
   const tx = (s.x >> 12) + ((noise(t * 33, 1800) - 128) >> 3), ty = (s.y >> 12) + ((noise(t * 29, 5200) - 128) >> 3); // LEDs Q4
   for (let i = 0; i < 1300; i++) {
@@ -652,12 +715,10 @@ export function draw(display, params) {
   }
   // which of the eight sets of legs each beast shows, and how dark every mix of them is
   const every = Math.max(s.k1, s.flare >> 1, 0), ghost = 24 + ((every * 76) >> 8);
-  const W1 = new Int32Array(MS), W2 = new Int32Array(MS);
-  for (let i = 0; i < MS; i++) {
-    const b = s.B[i];
-    if (b.st === EMPTY) continue;
-    W1[i] = i < MB && s.k4 > 0 ? (b.seen * (256 + ((s.k4 * 90) >> 8))) >> 8 : b.seen;
-    if (i >= MB) continue;
+  const more = 256 + (s.k4 > 0 ? (s.k4 * 90) >> 8 : 0), off = s.off;
+  for (let i = 0; i < s.n; i++) {
+    const b = s.B[i], c = (b.cy >> 8) - off;
+    if (b.st === EMPTY || c < -50 || c > H + 50) continue;
     const at = b.ph >> 5;
     for (let k = 0; k < 8; k++) {
       let d = (at - k * 256) & 2047;
@@ -666,7 +727,6 @@ export function draw(display, params) {
       POSE[k] = Math.max((e * (256 - (every >> 1))) >> 8, ghost);
     }
     for (let m = 1; m < 256; m++) LEGS[i * 256 + m] = Math.min(LEGS[i * 256 + (m & (m - 1))] + POSE[31 - Math.clz32(m & -m)], 256);
-    W2[i] = b.seen;
   }
   // a spark is two LEDs wide, laid over the LEDs it is between
   const S = s.spark, glow = s.glow, some = [];
@@ -683,9 +743,10 @@ export function draw(display, params) {
     }
   }
   const { own, wash, ink, leg, rim, when, nx, ny, grain, stain, paint: P } = s, high = s.high << 10;
-  for (let y = 0, p = 0; y < H; y++) {
-    const dy = ty - y * 16 - 8, dy2 = dy * dy;
-    for (let x = 0; x < W; x++, p++) {
+  for (let y = 0, a = 0; y < H; y++) {
+    const dy = ty - y * 16 - 8, dy2 = dy * dy, r = off + y;
+    let p = (r < RH ? r : r - RH) * W;
+    for (let x = 0; x < W; x++, p++, a++) {
       const dx = tx - x * 16 - 8, e = (dx * dx + dy2) >> 12, q = high + nx[p] * dx + ny[p] * dy;
       let l = E1[e];
       if (q > 0) l += (E2[e] * (q >> 6)) >> 6;
@@ -695,10 +756,10 @@ export function draw(display, params) {
       const o = own[p] - 1;
       if (o >= 0) {
         const b = s.B[o];
-        let w = (wash[p] * W1[o]) >> 8, k = 0;
+        let w = wash[p], k = 0;
         if (o < MB) {
+          w = (w * more) >> 8;
           k = Math.max(ink[p], (LEGS[(o << 8) + leg[p]] + LEGS[(o << 8) + rim[p]]) >> 1);
-          k = (k * W2[o]) >> 8;
         }
         if (b.prog < FULL) {
           k = (k * clip((b.prog - when[p]) << 4, 0, 256)) >> 8;
@@ -707,7 +768,7 @@ export function draw(display, params) {
         if (w > 0) c = mix(c, P[(b.earth << 8) + l], Math.min(w, 256));
         if (k > 0) c = mix(c, P[(b.line << 8) + l], k);
       }
-      if (glow[p]) c = mix(c, 0xfff0b0, glow[p]);
+      if (glow[a]) c = mix(c, 0xfff0b0, glow[a]);
       display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
   }

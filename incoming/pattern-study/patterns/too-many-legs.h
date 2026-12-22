@@ -31,14 +31,16 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = 64, H = 128, N = W * H;
+constexpr int32_t W = 64, H = 128;
+constexpr int32_t RH = 192, N = W * RH;  // rows of wall there are at a time, in a ring: the panel's and the next 64
 constexpr int32_t TICK = 16667;  // 60 ticks a second
-constexpr int32_t MB = 10;       // most beasts
-constexpr int32_t MS = 18;       // places on the wall: the beasts, then the hands
+constexpr int32_t MB = 16;       // most beasts on them
+constexpr int32_t MH = 12;       // and hands
+constexpr int32_t MS = MB + MH;
 constexpr int32_t FULL = 512;    // a beast all drawn
 constexpr int32_t NS = 14;       // most sparks
 constexpr int32_t REACH = 1300;  // steps of distance from the flame
-static const uint8_t COUNT[5] = {1, 2, 3, 6, 10};  // beasts, by Knob 2
+static const uint8_t COUNT[5] = {2, 3, 4, 10, 16};  // beasts on the ring, by Knob 2
 
 float flameK = 0.0f, beastsK = 2.0f, foldsK = 0.0f, sootK = 0.06f;  // where the Lab opens them
 
@@ -101,21 +103,25 @@ static const Kind BEAST[8] = {
 static const int8_t HIND[16] = {35, 5, 15, -15, -10, -35, -36, -60, -26, -98, 10, -84, 40, -50, 48, -8};
 static const int8_t FORE[16] = {52, 42, 32, 22, 6, 0, -20, -25, -34, -66, -10, -108, 26, -88, 50, -28};
 static const int8_t WAG[8] = {0, 3, 4, 3, 0, -3, -4, -3};  // the tip of the tail
-// where the beasts go: the middle and the ground under them, how wide and how high they may be, LEDs, and
-// which way they look
-static const uint8_t PLACE[22][5] = {
-    {31, 94, 74, 62, 0}, {33, 60, 62, 54, 0}, {31, 122, 62, 54, 1}, {31, 44, 58, 44, 1}, {33, 84, 58, 44,
-    0}, {31, 125, 58, 44, 1}, {20, 25, 36, 26, 0}, {47, 43, 34, 26, 1}, {17, 64, 36, 27, 0}, {46, 84, 36,
-    27, 0}, {17, 105, 34, 26, 1}, {44, 125, 38, 27, 1}, {14, 20, 28, 20, 0}, {48, 24, 28, 20, 1}, {18, 44,
-    28, 20, 0}, {51, 49, 26, 20, 0}, {13, 69, 26, 20, 1}, {44, 74, 30, 21, 1}, {16, 94, 28, 20, 0}, {50, 99,
-    26, 20, 0}, {14, 119, 28, 20, 1}, {46, 124, 30, 20, 0}};
-static const uint8_t FROM[5] = {0, 1, 3, 6, 12};  // the first of them, by how many
+// Where the beasts go on the ring, by how many: the middle, the row they stand on, and how wide and how high
+// they may be, LEDs
+static const uint8_t PLACE[35][4] = {
+    {32, 70, 62, 50}, {32, 166, 62, 50},
+    {32, 58, 62, 50}, {32, 122, 62, 50}, {32, 186, 62, 50},
+    {31, 44, 59, 44}, {33, 92, 59, 44}, {32, 140, 59, 44}, {31, 188, 59, 44},
+    {19, 30, 36, 27}, {46, 49, 35, 27}, {18, 68, 35, 27}, {46, 87, 36, 27}, {18, 107, 36, 27}, {47, 126, 34, 27},
+    {17, 145, 34, 27}, {45, 164, 36, 27}, {18, 183, 36, 27}, {46, 11, 36, 27},
+    {14, 20, 28, 20}, {47, 28, 29, 20}, {17, 44, 29, 20}, {50, 52, 27, 20}, {13, 68, 26, 20}, {45, 76, 30, 20},
+    {16, 92, 29, 20}, {49, 100, 28, 20}, {14, 116, 28, 20}, {46, 124, 30, 20}, {17, 140, 30, 20}, {50, 148, 27, 20},
+    {14, 164, 27, 20}, {46, 172, 30, 20}, {16, 188, 28, 20}, {49, 4, 28, 20},
+};
+static const uint8_t FROM[5] = {0, 2, 5, 9, 19};  // the first of them, by how many
 // a hand: how each finger leans, how long, and where it comes out of the palm, LEDs Q8
 static const int16_t FINGER[5][4] = {
     {-165, 1150, -560, 200}, {-48, 1500, -420, -560}, {-8, 1640, -110, -640},
     {34, 1500, 210, -590}, {82, 1180, 500, -430}};
 
-enum { EMPTY = 0, WHOLE = 1, DRAWING = 2, FADING = 3 };
+enum { EMPTY = 0, WHOLE = 1, DRAWING = 2 };
 
 struct Cell {
   int8_t nx, ny;            // how the rock slopes, Q6
@@ -124,18 +130,15 @@ struct Cell {
   uint8_t wash, ink;        // earth and charcoal
   uint8_t leg, rim;         // which of the eight sets of legs cover it whole, and which half
   uint8_t when;             // at what moment of the drawing it is drawn
-  uint8_t glow;             // a spark over it
-  uint8_t pad;
-};
-struct Slope {
-  int8_t ax, ay, fx, fy;    // of the bumps, and of the folds
+  int8_t ax, ay, fx, fy;    // the slopes of its bumps, and of its folds
+  uint8_t pad[2];
 };
 struct Beast {
-  int32_t st, k, x, y, s, f, earth, line, prog, seen, ph, cx, cy, a;
+  int32_t st, k, x, y, s, f, earth, line, prog, ph, cx, cy, a, end;
 };
 static uint8_t* mem = nullptr;
 static Cell* CE;
-static Slope* SL;
+static uint8_t* GLOW;       // sparks over the panel
 static uint32_t* ROCK;      // 8 kinds of rock by 256 steps of light, packed colours
 static uint32_t* EARTH;     // 5 paints by 256
 static uint32_t* PAINT;     // 7 paints by 256, for how much soot there is
@@ -149,10 +152,13 @@ static Beast B[MS];
 static int32_t SPARK[NS][5];
 static bool tablesBuilt = false;
 
-static bool init = false, fresh = false;
-static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, n = 0, want = 0, todo = MS;
+static bool init = false;
+static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, n = 0, want = 0, fresh = 0, job = -1, step = 0;
+static int32_t off = 0, row = 0, seed = 0;  // the panel's top row on the ring, and the next row of wall to make
+static int32_t far = 0, pace = 0, steps = 0, went = 0, done = 0, ahead = 0;  // the walk
 static int32_t fx = 0, fy = 0, vx = 0, vy = 0, gx = 0, gy = 0, dwell = 0, at = 0;  // the flame, LEDs Q16, and where it is going
-static int32_t dip = 0, flare = 0, nextDip = 0, nextNew = 0, lit = -999, bent = -999, sooty = -999, high = 0;
+static int32_t dip = 0, flare = 0, nextDip = 0, lit = -999, bent = -999, sooty = -999, high = 0;
+static int32_t RH3[3][W], RG3[3][W];  // how high the rock stands along three rows
 static uint32_t t = 0, rs = 1;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -216,24 +222,24 @@ static void ramp(const uint8_t (*stops)[3], uint32_t* out) {
   }
 }
 // two kinds of rock, stained with iron and glazed with lime, and six between them
-static const uint8_t IRON[7][3] = {{0, 0, 0}, {44, 16, 12}, {104, 44, 26}, {168, 82, 44}, {214, 128, 72}, {240, 172, 108}, {255, 208, 146}};
-static const uint8_t LIME[7][3] = {{0, 0, 0}, {40, 22, 17}, {96, 60, 40}, {160, 108, 68}, {210, 156, 102}, {240, 196, 138}, {254, 224, 172}};
+static const uint8_t IRON[7][3] = {{0, 0, 0}, {40, 14, 10}, {92, 38, 22}, {148, 68, 36}, {194, 108, 56}, {226, 150, 88}, {246, 188, 124}};
+static const uint8_t LIME[7][3] = {{0, 0, 0}, {40, 26, 20}, {98, 70, 50}, {162, 122, 86}, {212, 172, 124}, {242, 210, 160}, {255, 234, 194}};
 // red earth, yellow earth, brown, charcoal, and the dark red some are drawn in
 static const uint8_t GROUND[5][7][3] = {
     {{0, 0, 0}, {46, 10, 6}, {112, 26, 14}, {178, 46, 24}, {220, 72, 38}, {244, 100, 56}, {255, 130, 80}},
     {{0, 0, 0}, {44, 18, 6}, {110, 52, 12}, {178, 94, 18}, {226, 136, 28}, {250, 172, 46}, {255, 200, 78}},
-    {{0, 0, 0}, {30, 12, 8}, {72, 30, 20}, {116, 54, 34}, {154, 80, 52}, {182, 104, 72}, {206, 132, 96}},
+    {{0, 0, 0}, {30, 12, 8}, {66, 26, 16}, {102, 44, 26}, {132, 62, 36}, {156, 80, 48}, {176, 100, 62}},
     {{0, 0, 0}, {4, 2, 2}, {10, 5, 4}, {16, 8, 7}, {22, 12, 10}, {28, 16, 14}, {36, 22, 20}},
-    {{0, 0, 0}, {28, 4, 4}, {66, 10, 8}, {104, 18, 12}, {134, 26, 16}, {156, 34, 20}, {174, 44, 26}},};
+    {{0, 0, 0}, {28, 4, 4}, {66, 10, 8}, {104, 18, 12}, {134, 26, 16}, {156, 34, 20}, {174, 44, 26}},
+};
 
 static void tables() {
   if (tablesBuilt) return;
-  constexpr size_t A = N * sizeof(Cell), Z = N * sizeof(Slope);
+  constexpr size_t A = N * sizeof(Cell), Z = W * H;
   if (!mem) mem = (uint8_t*)PFMem::alloc(A + Z + (8 + 5 + 7) * 256 * 4 + 4 * REACH * 4 + MB * 256 * 2);
   if (!mem) return;
   uint8_t* p = mem;
   CE = (Cell*)p, p += A;
-  SL = (Slope*)p, p += Z;
   ROCK = (uint32_t*)p, p += 8 * 256 * 4;
   EARTH = (uint32_t*)p, p += 5 * 256 * 4;
   PAINT = (uint32_t*)p, p += 7 * 256 * 4;
@@ -241,8 +247,10 @@ static void tables() {
   SLOPE = (int32_t*)p, p += REACH * 4;
   E1 = (int32_t*)p, p += REACH * 4;
   E2 = (int32_t*)p, p += REACH * 4;
-  LEGS = (uint16_t*)p;
+  LEGS = (uint16_t*)p, p += MB * 256 * 2;
+  GLOW = p;
   memset(CE, 0, A);
+  memset(GLOW, 0, Z);
   memset(LEGS, 0, MB * 256 * 2);
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1024; a++) {
@@ -261,58 +269,56 @@ static void tables() {
 
 // ---- the rock ----
 
-// how high it stands at a LED: its bumps, and apart from them its folds
-static void lie(int32_t x, int32_t y, int32_t seed, int32_t& h, int32_t& g) {
-  const int32_t u = x * 256, v = y * 256;
-  h = noise(u / 21 + seed, v / 27) * 9 + noise(u / 10 + seed, v / 15 + 4000) * 2 + ((noise(u / 3, v / 5 + seed) * 5) >> 3);
-  // folds hang down and wander: broad round ribs with a soft hollow between, some deep and some shallow
-  const int32_t z = x * 74 + (noise(u / 26 + 9000, v / 38 + seed) - 128) * 4 + noise(u / 12, v / 56 + seed);
-  const int32_t c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((((c * c) >> 14) * c) >> 14);
-  g = (e * (26 + (noise(u / 19 + 700, v / 60 + seed) >> 2))) >> 10;
-}
-static void rock(int32_t seed) {
-  // three rows of it at a time are enough for the slopes
-  int32_t h[3][W], g[3][W];
+static inline void bare(Cell& c) { c.own = c.wash = c.ink = c.leg = c.rim = c.when = 0; }
+// how high it stands along row y of the way down, its bumps and apart from them its folds
+static void lie(int32_t y, int32_t j) {
+  const int32_t v = (y & 0x7ffff) * 256;
   for (int32_t x = 0; x < W; x++) {
-    lie(x, 0, seed, h[1][x], g[1][x]);
-    h[0][x] = h[1][x];
-    g[0][x] = g[1][x];
+    const int32_t u = x * 256;
+    RH3[j][x] = noise(u / 21 + seed, v / 27) * 9 + noise(u / 10 + seed, v / 15 + 4000) * 2 + ((noise(u / 3, v / 5 + seed) * 5) >> 3);
+    // folds hang down and wander: broad round ribs with a soft hollow between, some deep and some shallow
+    const int32_t z = x * 74 + (noise(u / 26 + 9000, v / 38 + seed) - 128) * 4 + noise(u / 12, v / 56 + seed);
+    const int32_t c = 16384 - ((sn(z) + 16384) >> 1), e = 16384 - ((((c * c) >> 14) * c) >> 14);  // 0 at the bottom of the hollow
+    RG3[j][x] = (e * (26 + (noise(u / 19 + 700, v / 60 + seed) >> 2))) >> 10;
   }
-  for (int32_t y = 0; y < H; y++) {
-    for (int32_t x = 0; x < W; x++) {
-      if (y < H - 1) lie(x, y + 1, seed, h[2][x], g[2][x]);
-      else h[2][x] = h[1][x], g[2][x] = g[1][x];
-    }
-    for (int32_t x = 0; x < W; x++) {
-      Cell& c = CE[y * W + x];
-      Slope& s = SL[y * W + x];
-      const int32_t l = x ? x - 1 : x, r = x < W - 1 ? x + 1 : x, u = x * 256, v = y * 256;
-      s.ax = (int8_t)clip((h[1][l] - h[1][r]) >> 3, -127, 127);
-      s.ay = (int8_t)clip((h[0][x] - h[2][x]) >> 3, -127, 127);
-      s.fx = (int8_t)clip((g[1][l] - g[1][r]) >> 3, -127, 127);
-      s.fy = (int8_t)clip((g[0][x] - g[2][x]) >> 3, -127, 127);
-      const int32_t n1 = noise(u / 2 + 300, v * 10 / 17), n2 = hash(x + 40, y + 90);
-      c.grain = (uint8_t)clip(212 + ((n1 * 46) >> 8) + ((n2 * 16) >> 8), 0, 255);
-      c.stain = (uint8_t)clip((noise(u / 17 + seed, v / 24 + 2000) * 11 + (n1 >> 1) - 640) >> 8, 0, 7);
-    }
-    memcpy(h[0], h[1], sizeof(h[0]));
-    memcpy(h[1], h[2], sizeof(h[0]));
-    memcpy(g[0], g[1], sizeof(g[0]));
-    memcpy(g[1], g[2], sizeof(g[0]));
+}
+// as deep in folds as Knob 3 has it
+static inline void slant(Cell& c) {
+  const int32_t a = k3 < 0 ? 256 + ((k3 * 230) >> 8) : 256, b = k3 > 0 ? k3 : 0;
+  c.nx = (int8_t)clip((c.ax * a + c.fx * b) >> 8, -127, 127);
+  c.ny = (int8_t)clip((c.ay * a + c.fy * b) >> 8, -127, 127);
+}
+// The next row of wall, bare, in the place on the ring of the one that has gone by: how it slopes across and
+// down, Q6, how it takes the light, and what kind of rock it is
+static void vein() {
+  const int32_t y = row++, v = (y & 0x7ffff) * 256;
+  const int32_t broad = noise(seed + 77, v / 70) * 12;  // red rock for a stretch, then pale
+  lie(y + 1, 2);
+  Cell* c = CE + (y % RH) * W;
+  for (int32_t x = 0; x < W; x++, c++) {
+    const int32_t l = x ? x - 1 : x, r = x < W - 1 ? x + 1 : x, u = x * 256;
+    c->ax = (int8_t)clip((RH3[1][l] - RH3[1][r]) >> 3, -127, 127);
+    c->ay = (int8_t)clip((RH3[0][x] - RH3[2][x]) >> 3, -127, 127);
+    c->fx = (int8_t)clip((RG3[1][l] - RG3[1][r]) >> 3, -127, 127);
+    c->fy = (int8_t)clip((RG3[0][x] - RG3[2][x]) >> 3, -127, 127);
+    const int32_t n1 = noise(u / 2 + 300, v * 10 / 17), n2 = hash(x + 40, y + 90);
+    c->grain = (uint8_t)clip(212 + ((n1 * 46) >> 8) + ((n2 * 16) >> 8), 0, 255);
+    c->stain = (uint8_t)clip((noise(u / 17 + seed, v / 24 + 2000) * 7 + broad + (n1 >> 1) - 1000) >> 8, 0, 7);
+    bare(*c);
+    slant(*c);
   }
+  memmove(RH3[0], RH3[1], 2 * sizeof(RH3[0]));
+  memmove(RG3[0], RG3[1], 2 * sizeof(RG3[0]));
 }
 static void bend() {
-  const int32_t a = k3 < 0 ? 256 + ((k3 * 230) >> 8) : 256, b = k3 > 0 ? k3 : 0;
-  for (int32_t p = 0; p < N; p++) {
-    CE[p].nx = (int8_t)clip((SL[p].ax * a + SL[p].fx * b) >> 8, -127, 127);
-    CE[p].ny = (int8_t)clip((SL[p].ay * a + SL[p].fy * b) >> 8, -127, 127);
-  }
+  for (int32_t p = 0; p < N; p++) slant(CE[p]);
   bent = k3;
 }
 
 // ---- painting ----
 
-static inline void bare(Cell& c) { c.own = c.wash = c.ink = c.leg = c.rim = c.when = 0; }
+// row y of the wall, from the panel's top row down
+static inline Cell* wall(int32_t y) { return CE + (y < RH ? y : y - RH) * W; }
 // A LED of the wall for this beast: its own or nobody's, or a hand's, which it goes over
 static inline bool mine(Cell& c, int32_t id) {
   if (c.own == id) return true;
@@ -327,13 +333,14 @@ static inline bool mine(Cell& c, int32_t id) {
 static void stroke(int32_t id, int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t ra, int32_t rb, int32_t w, int32_t bit) {
   const int32_t r = imax(ra, rb) + 160, dx = bx - ax, dy = by - ay, l = imax((dx * dx + dy * dy) >> 8, 1);
   const int32_t x0 = clip((imin(ax, bx) - r) >> 8, 0, W), x1 = clip(((imax(ax, bx) + r) >> 8) + 1, 0, W);
-  const int32_t y0 = clip((imin(ay, by) - r) >> 8, 0, H), y1 = clip(((imax(ay, by) + r) >> 8) + 1, 0, H);
-  for (int32_t y = y0; y < y1; y++)
+  const int32_t y0 = clip((imin(ay, by) - r) >> 8, off, off + RH), y1 = clip(((imax(ay, by) + r) >> 8) + 1, off, off + RH);
+  for (int32_t y = y0; y < y1; y++) {
+    Cell* const at = wall(y);
     for (int32_t x = x0; x < x1; x++) {
       const int32_t ex = x * 256 + 128 - ax, ey = y * 256 + 128 - ay, k = clip((ex * dx + ey * dy) / l, 0, 256);
       const int32_t qx = ex - ((dx * k) >> 8), qy = ey - ((dy * k) >> 8), c = ra + (((rb - ra) * k) >> 8) - hyp(qx, qy) + 128;
       if (c <= 40) continue;
-      Cell& o = CE[y * W + x];
+      Cell& o = at[x];
       if (bit && o.own == id && o.wash > 150) continue;
       if (!mine(o, id)) continue;
       if (bit) {
@@ -348,6 +355,7 @@ static void stroke(int32_t id, int32_t ax, int32_t ay, int32_t bx, int32_t by, i
         }
       }
     }
+  }
 }
 
 // four points a side, through every point: Catmull and Rom's curve in 128ths
@@ -388,8 +396,8 @@ static void paint(int32_t i) {
     lo = imin(lo, PY[j]);
     hi = imax(hi, PY[j]);
   }
-  const int32_t yb = clip((hi >> 8) + 1, 0, H);
-  for (int32_t y = clip(lo >> 8, 0, H); y < yb; y++) {
+  const int32_t yb = clip((hi >> 8) + 1, off, off + RH);
+  for (int32_t y = clip(lo >> 8, off, off + RH); y < yb; y++) {
     int32_t ACC[W];
     memset(ACC, 0, sizeof(ACC));
     for (int32_t r = 0; r < 4; r++) {
@@ -410,8 +418,9 @@ static void paint(int32_t i) {
     }
     // paler down to the belly
     const int32_t v = (y * 256 + 128 - b.y) * 16 / b.s, pale = S.pale ? clip(256 - (v - (44 - S.pale) * 16) * 13 / S.pale, 70, 256) : 256;
+    Cell* const at = wall(y);
     for (int32_t x = 0; x < W; x++) {
-      Cell& o = CE[y * W + x];
+      Cell& o = at[x];
       if (ACC[x] < 64 || !mine(o, id)) continue;
       const int32_t g = o.grain - 212;
       o.wash = (uint8_t)((((imin(ACC[x] >> 2, 255) * (186 + g)) >> 8) * pale) >> 8);
@@ -430,28 +439,31 @@ static void paint(int32_t i) {
     const int32_t r = imax(l.r * b.s / 10, 128);
     for (int32_t j = 0; j + 1 < m; j++) stroke(id, PX[j], PY[j], PX[j + 1], PY[j + 1], r, h < 2 && j + 6 > m ? (r * (m - j)) >> 3 : r, 112 + h * 6 + (j >> 1), 0);
   }
-  // every leg at every moment of the gallop, and the tail
+}
+// its legs and its tail at moment k of the gallop
+static void run(int32_t i, int32_t k) {
+  const Beast& b = B[i];
+  const Kind& S = BEAST[b.k];
+  const int32_t id = i + 1;
   const int32_t th = S.th * b.s / 10, up = (S.len * b.s) >> 1, down = (S.len * b.s * 9) >> 4, side = b.f ? -1 : 1;
-  for (int32_t k = 0; k < 8; k++) {
-    for (int32_t g = 0; g < 4; g++) {
-      const bool front = g > 1;
-      const int32_t z = ((front ? k + 5 : k) + (g & 1 ? 0 : front ? 7 : 1)) & 7;
-      const int8_t* G = front ? FORE : HIND;
-      const int32_t a = G[z * 2] * S.sw * 1024 / (360 * 256), c = G[z * 2 + 1] * S.sw * 1024 / (360 * 256);
-      const int32_t hx = b.x + side * S.l[g * 2] * b.s, hy = b.y + S.l[g * 2 + 1] * b.s;
-      const int32_t kx = hx + side * ((sn(a) * up) >> 14), ky = hy + ((cs(a) * up) >> 14);
-      const int32_t ex = kx + side * ((sn(c) * down) >> 14), ey = ky + ((cs(c) * down) >> 14);
-      const int32_t thin = imax((th * 5) >> 3, 140);
-      stroke(id, hx, hy, kx, ky, (th * 13) >> 3, imax(th, 150), 150 + k * 6, 1 << k);
-      stroke(id, kx, ky, ex, ey, imax(th, 150), thin, 154 + k * 6, 1 << k);
-      stroke(id, ex, ey, ex + side * ((cs(c >> 1) * th * 5) >> 16), ey - ((sn(c >> 1) * th * 5) >> 16), thin, thin, 156 + k * 6, 1 << k);
-    }
-    const int8_t* T = S.t;
-    const int32_t w = WAG[k] * b.s, r = imax(b.s, 128);
-    const int32_t x0 = b.x + side * T[0] * b.s, y0 = b.y + T[1] * b.s, x1 = b.x + side * T[2] * b.s, y1 = b.y + T[3] * b.s - (w >> 1);
-    stroke(id, x0, y0, x1, y1, r, r, 144, 1 << k);
-    stroke(id, x1, y1, b.x + side * T[4] * b.s, b.y + T[5] * b.s - w, r, (r * 5) >> 2, 146, 1 << k);
+  for (int32_t g = 0; g < 4; g++) {
+    const bool front = g > 1;
+    const int32_t z = ((front ? k + 5 : k) + (g & 1 ? 0 : front ? 7 : 1)) & 7;
+    const int8_t* G = front ? FORE : HIND;
+    const int32_t a = G[z * 2] * S.sw * 1024 / (360 * 256), c = G[z * 2 + 1] * S.sw * 1024 / (360 * 256);
+    const int32_t hx = b.x + side * S.l[g * 2] * b.s, hy = b.y + S.l[g * 2 + 1] * b.s;
+    const int32_t kx = hx + side * ((sn(a) * up) >> 14), ky = hy + ((cs(a) * up) >> 14);
+    const int32_t ex = kx + side * ((sn(c) * down) >> 14), ey = ky + ((cs(c) * down) >> 14);
+    const int32_t thin = imax((th * 5) >> 3, 140);
+    stroke(id, hx, hy, kx, ky, (th * 13) >> 3, imax(th, 150), 150 + k * 6, 1 << k);
+    stroke(id, kx, ky, ex, ey, imax(th, 150), thin, 154 + k * 6, 1 << k);
+    stroke(id, ex, ey, ex + side * ((cs(c >> 1) * th * 5) >> 16), ey - ((sn(c >> 1) * th * 5) >> 16), thin, thin, 156 + k * 6, 1 << k);
   }
+  const int8_t* T = S.t;
+  const int32_t w = WAG[k] * b.s, r = imax(b.s, 128);
+  const int32_t x0 = b.x + side * T[0] * b.s, y0 = b.y + T[1] * b.s, x1 = b.x + side * T[2] * b.s, y1 = b.y + T[3] * b.s - (w >> 1);
+  stroke(id, x0, y0, x1, y1, r, r, 144, 1 << k);
+  stroke(id, x1, y1, b.x + side * T[4] * b.s, b.y + T[5] * b.s - w, r, (r * 5) >> 2, 146, 1 << k);
 }
 
 // A hand laid on the rock and earth blown round it
@@ -468,10 +480,11 @@ static void hand(int32_t i) {
     F[j][3] = -((cs(a) * f[1]) >> 14);
     F[j][4] = (f[1] * f[1]) >> 8;
   }
-  const int32_t X = b.cx >> 8, Y = b.cy >> 8, yb = imin(Y + 14, H), xb = imin(X + 17, W);
-  for (int32_t y = imax(Y - 17, 0); y < yb; y++)
+  const int32_t X = b.cx >> 8, Y = b.cy >> 8, yb = imin(Y + 14, off + RH), xb = imin(X + 17, W);
+  for (int32_t y = imax(Y - 17, off); y < yb; y++) {
+    Cell* const at = wall(y);
     for (int32_t x = imax(X - 16, 0); x < xb; x++) {
-      Cell& o = CE[y * W + x];
+      Cell& o = at[x];
       if (o.own) continue;
       const int32_t px = x * 256 + 128, py = y * 256 + 128;
       int32_t d = hyp(px - b.cx, py - b.cy) - 700;
@@ -486,14 +499,10 @@ static void hand(int32_t i) {
       o.wash = (uint8_t)imin(v, 255);
       o.when = (uint8_t)clip(d >> 4, 1, 200);
     }
+  }
 }
 
-static void wipe(int32_t id) {
-  for (int32_t p = 0; p < N; p++)
-    if (CE[p].own == id) bare(CE[p]);
-}
-
-// Which beast goes in a place, and how big: as big as fits, and not one that is on the wall already
+// Which beast goes in a place next, and how big: as big as fits, and not one that is on the wall already
 static void place(int32_t i) {
   Beast& b = B[i];
   const uint8_t* P = PLACE[FROM[want] + i];
@@ -522,30 +531,28 @@ static void place(int32_t i) {
   const int32_t foot = S.l[3] + S.len, deep = foot - top;
   b.k = k;
   b.s = imin(P[2] * 256 / (right - 2), P[3] * 256 / deep);
-  b.f = P[4];
+  b.f = rnd(2);
   const int32_t half = ((right + 2) * b.s) >> 1;
   b.x = P[0] * 256 + rnd(512) - 256 + (b.f ? half : -half);
-  b.y = P[1] * 256 + rnd(384) - 192 - foot * b.s;
+  b.y = b.end * 256 + rnd(384) - 192 - foot * b.s;
   b.cx = P[0] * 256;
   b.cy = b.y + 36 * b.s;
   static const uint8_t WHICH[5] = {0, 1, 0, 2, 1};
   b.earth = WHICH[rnd(5)];
   b.line = rnd(5) ? 3 : 4;
   b.ph = rnd(65536);
-  b.seen = 256;
 }
-// A hand goes where the wall is barest
+// A hand goes where its bit of the wall is barest
 static void lay(int32_t i) {
   Beast& b = B[i];
   int32_t best = 1 << 20;
-  for (int32_t j = 0; j < 14; j++) {
-    const int32_t x = 4 + rnd(56), y = 8 + rnd(114);
+  for (int32_t j = 0; j < 7; j++) {
+    const int32_t x = 4 + rnd(56), y = b.end - rnd(16);
     int32_t c = 0;
-    for (int32_t v = -10; v <= 8; v += 3)
-      for (int32_t u = -9; u <= 9; u += 3) {
-        const bool off = x + u < 0 || x + u >= W || y + v < 0 || y + v >= H;
-        c += off ? 1 : CE[(y + v) * W + x + u].own ? 2 : 0;
-      }
+    for (int32_t v = -10; v <= 8; v += 3) {
+      const Cell* const at = wall(clip(y + v, off, off + RH - 1));
+      for (int32_t u = -9; u <= 9; u += 3) c += x + u < 0 || x + u >= W ? 1 : at[x + u].own ? 2 : 0;
+    }
     if (c < best) {
       best = c;
       b.cx = x * 256;
@@ -555,34 +562,56 @@ static void lay(int32_t i) {
   b.a = rnd(280) - 140;
   b.f = rnd(2);
   b.earth = rnd(4) ? 5 : 6;
-  b.seen = 256;
 }
 
-// Paint what is still to be painted, one a call: the beasts first
-static void next() {
-  const int32_t i = todo++;
-  Beast& b = B[i];
-  if (i < n) {
-    place(i);
-    paint(i);
-    b.st = fresh ? DRAWING : WHOLE;
-    b.prog = fresh ? -i * 24 : FULL;
-  } else if (i >= MB) {
-    lay(i);
-    hand(i);
-    b.st = WHOLE;
-    b.prog = 0;
+// A tick's worth of painting: a beast's outline and earth, or two moments of its legs, or a hand. What has
+// gone by over the top is painted anew below, before it comes up
+static bool work() {
+  if (job < 0) {
+    for (int32_t i = 0; i < MS; i++) {
+      Beast& b = B[i];
+      const bool beast = i < MB;
+      if (beast ? i >= n : fresh > 0) continue;
+      if (b.st != EMPTY && b.end + (beast ? 3 : 28) > off) continue;
+      if (b.st != EMPTY) b.end += RH;
+      b.st = fresh > 0 ? DRAWING : WHOLE;
+      b.prog = fresh > 0 ? 0 : FULL;
+      if (!beast) {
+        lay(i);
+        hand(i);
+        b.prog = 0;
+        return true;
+      }
+      place(i);
+      paint(i);
+      if (fresh > 0) fresh--;
+      job = i;
+      step = 0;
+      return true;
+    }
+    return false;
   }
+  run(job, step);
+  run(job, step + 1);
+  step += 2;
+  if (step == 8) job = -1;
+  return true;
 }
+// Wash the wall and begin again
 static void start() {
   n = COUNT[want];
-  todo = 0;
+  job = -1;
   for (int32_t p = 0; p < N; p++) bare(CE[p]);
-  for (int32_t i = 0; i < MS; i++) B[i].st = EMPTY;
+  for (int32_t i = 0; i < MS; i++) {
+    Beast& b = B[i];
+    b.st = EMPTY;
+    b.end = i >= MB ? (i - MB) * 16 + 15 : i < n ? PLACE[FROM[want] + i][1] : 0;
+    if (b.end + 3 <= off) b.end += RH;
+  }
 }
 
 // how many hands there is soot for, or for want of it earth
-static int32_t hands() { return 1 + (k4 > 0 ? (k4 * 7) >> 8 : (-k4 * 2) >> 8); }
+static int32_t hands() { return 1 + (k4 > 0 ? (k4 * 11) >> 8 : (-k4 * 3) >> 8); }
 
 // The paints for how much soot there is: three earths to fill beasts in, two to draw them, and two to blow
 // round hands
@@ -602,13 +631,56 @@ static void grind() {
 
 // ---- the flame ----
 
-// It goes to a beast and stays with it a while
-static void go(int32_t i) {
+// It goes on to a beast further down, and the wall goes by until that one is before it, and it stays a while
+static void go() {
+  int32_t i = -1, best = 999;
+  for (int32_t j = 0; j < 5; j++) {
+    const int32_t k = rnd((uint32_t)n), c = (B[k].cy >> 8) - off;
+    if (k != at && c > 50 && c < 164) {
+      i = k;
+      break;
+    }
+  }
+  for (int32_t k = 0; k < n && i < 0; k++) {
+    const int32_t c = (B[k].cy >> 8) - off;
+    if (k != at && c > 50 && c < best) {
+      best = c;
+      ahead = k;
+    }
+  }
+  if (i < 0) i = ahead;
   const Beast& b = B[i];
+  const int32_t c = (b.cy >> 8) - off, stop = 38 + rnd(46);
   at = i;
+  far = clip(c - stop, 0, 120);
+  steps = 60 + far * 2;
+  pace = 0;
+  went = 0;
+  done = 0;
   gx = clip(b.cx + rnd(7000) - 3500, 1600, 14700) * 256;
-  gy = clip(b.cy + rnd(5000) - 1700, 1800, 31000) * 256;
-  dwell = 100 + rnd(190);
+  gy = clip((c - far) * 256 + rnd(5000) - 1700, 1800, 31000) * 256;
+  dwell = steps + 110 + rnd(220);
+}
+// one step of the walk, slow at either end; how fast the wall goes by, LEDs Q16
+static int32_t walk() {
+  if (pace >= steps) return 0;
+  pace++;
+  const int32_t to = far * (16384 - cs(pace * 512 / steps)) * 2, v = to - went;
+  went = to;
+  while ((to >> 16) > done) {
+    done++;
+    off++;
+    vein();
+  }
+  if (off >= RH) {
+    off -= RH;
+    for (int32_t i = 0; i < MS; i++) {
+      B[i].end -= RH;
+      B[i].y -= RH * 256;
+      B[i].cy -= RH * 256;
+    }
+  }
+  return v;
 }
 
 // a spark: where it is and how it goes, LEDs Q8, and how long it has yet
@@ -624,17 +696,14 @@ static void strike(int32_t i) {
 
 static void tick() {
   t++;
-  if (todo < MS) next();
+  work();
+  const int32_t w = walk();
   // the flame moves off, and slows as it comes near
   vx += (gx - fx) / 1300 - vx / 18;
   vy += (gy - fy) / 1300 - vy / 18;
   fx += vx;
   fy += vy;
-  if (--dwell <= 0) {
-    int32_t i = rnd((uint32_t)n);
-    if (i == at && n > 1) i = (i + 1) % n;
-    go(i);
-  }
+  if (--dwell <= 0) go();
   // it gutters now and then, and flares as it catches again
   if (--nextDip <= 0) {
     nextDip = 2600 + rnd(2600);
@@ -652,43 +721,27 @@ static void tick() {
     S[4]--;
     S[2] += ((noise((int32_t)(t * 9u) + i * 5 * 300, i * 5 * 700) - 128) >> 4) - (S[2] >> 5);
     S[0] += S[2];
-    S[1] += S[3];
+    S[1] += S[3] - (w >> 8);
   }
   // the beasts run as fast as the light on them moves
-  const int32_t v = clip(hyp(vx >> 4, vy >> 4), 0, 1500);
+  const int32_t v = clip(hyp(vx >> 4, (vy + w) >> 4), 0, 1500);
   for (int32_t i = 0; i < MS; i++) {
     Beast& b = B[i];
     if (b.st == EMPTY) continue;
     if (i >= MB) {
       // hands: as many as there is earth for
-      b.prog = clip(b.prog + (i - MB < hands() ? 5 : -8), 0, FULL);
+      b.prog = clip(b.prog + (((i - MB) * 5) % MH < hands() ? 5 : -8), 0, FULL);
       continue;
     }
-    const int32_t d = hyp((b.cx - (fx >> 8)) >> 4, (b.cy - (fy >> 8)) >> 4), near = clip(384 - ((d * 256) >> 10), 90, 256);
+    const int32_t d = hyp((b.cx - (fx >> 8)) >> 4, (b.cy - off * 256 - (fy >> 8)) >> 4), near = clip(384 - ((d * 256) >> 10), 90, 256);
     b.ph = (b.ph + 560 + ((v * near) >> 8)) & 65535;
     if (b.st == DRAWING) {
-      b.prog += fresh ? 6 : 2;
+      b.prog += 5;
       if (b.prog >= FULL) {
         b.prog = FULL;
         b.st = WHOLE;
       }
-    } else if (b.st == FADING && --b.seen <= 0) {
-      // the old one is gone under the lime, and another is drawn in its place
-      wipe(i + 1);
-      place(i);
-      paint(i);
-      b.st = DRAWING;
-      b.prog = -60;
-      fresh = false;
-      go(i);
-      dwell = 330;
     }
-  }
-  if (--nextNew <= 0) {
-    nextNew = 900 + rnd(900);
-    int32_t i = rnd((uint32_t)n);
-    if (i == at) i = (i + 1) % n;  // not the one in the light
-    if (todo >= MS && B[i].st == WHOLE) B[i].st = FADING;
   }
 }
 
@@ -720,23 +773,28 @@ void update(float dt, const InputFrame& input) {
   if (!init) {
     rs = (uint32_t)esp_random();
     if (!rs) rs = 1;
-    rock(rnd(8192));
+    seed = rnd(8192);
+    bent = k3;
+    lie(0, 0);
+    lie(0, 1);
+    while (row < RH) vein();
     want = w;
     start();
-    while (todo < MS) next();
-    for (int32_t i = MB; i < MS; i++) B[i].prog = i - MB < hands() ? FULL : 0;
-    go(n >> 1);
-    fx = gx;
-    fy = gy;
-    go((n >> 1) + 1 < n ? (n >> 1) + 1 : 0);
+    while (work()) {}
+    for (int32_t i = MB; i < MS; i++) B[i].prog = ((i - MB) * 5) % MH < hands() ? FULL : 0;
+    at = n >> 2;
+    fx = gx = B[at].cx * 256;
+    fy = gy = B[at].cy * 256;
+    dwell = 150 + rnd(120);
     nextDip = 1500 + rnd(1200);
-    nextNew = 900 + rnd(600);
     init = true;
   } else if (w != want) {
     want = w;
-    fresh = true;
     start();
-    go(0);
+    fresh = n;
+    at = -1;
+    pace = steps;
+    dwell = 200;
   }
   if (bent != k3) bend();
   if (lit != k1) light();
@@ -758,7 +816,7 @@ void draw() {
   }
   // how the flame wavers
   int32_t fl = 214 + ((waver(24, 40) * 38) >> 8) + ((waver(71, 9000) * 24) >> 8);
-  if (dip > 0) fl = (fl * (70 + ((waver(60, 3000) * 60) >> 8) + (dip > 70 ? (dip - 70) * 6 : 0))) >> 8;
+  if (dip > 0) fl = (fl * (112 + ((waver(60, 3000) * 64) >> 8) + (dip > 70 ? (dip - 70) * 4 : 0))) >> 8;
   fl += flare >> 2;
   const int32_t tx = (fx >> 12) + ((waver(33, 1800) - 128) >> 3), ty = (fy >> 12) + ((waver(29, 5200) - 128) >> 3);  // LEDs Q4
   for (int32_t i = 0; i < REACH; i++) {
@@ -767,7 +825,7 @@ void draw() {
   }
   // which of the eight sets of legs each beast shows, and how dark every mix of them is
   const int32_t every = imax(imax(k1, flare >> 1), 0), ghost = 24 + ((every * 76) >> 8);
-  int32_t W1[MS], W2[MS];
+  const int32_t more = 256 + (k4 > 0 ? (k4 * 90) >> 8 : 0);
   const uint32_t* fill[MS];
   const uint32_t* line[MS];
   for (int32_t i = 0; i < MS; i++) {
@@ -775,9 +833,8 @@ void draw() {
     if (b.st == EMPTY) continue;
     fill[i] = PAINT + b.earth * 256;
     line[i] = PAINT + b.line * 256;
-    W1[i] = i < MB && k4 > 0 ? (b.seen * (256 + ((k4 * 90) >> 8))) >> 8 : b.seen;
-    W2[i] = b.seen;
-    if (i >= MB) continue;
+    const int32_t c = (b.cy >> 8) - off;
+    if (i >= MB || c < -50 || c > H + 50) continue;
     const int32_t a = b.ph >> 5;
     int32_t POSE[8];
     for (int32_t k = 0; k < 8; k++) {
@@ -801,16 +858,17 @@ void draw() {
       const int32_t x = (X >> 8) + (j & 1), y = (Y >> 8) + (j >> 1);
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
       const int32_t g = ((j & 1 ? u : 256 - u) * (j & 2 ? v : 256 - v) * heat) >> 16, p = y * W + x;
-      if (!CE[p].glow) some[sparks++] = (int16_t)p;
-      CE[p].glow = (uint8_t)imin(CE[p].glow + g, 255);
+      if (!GLOW[p]) some[sparks++] = (int16_t)p;
+      GLOW[p] = (uint8_t)imin(GLOW[p] + g, 255);
     }
   }
   const int32_t top = high << 10;
-  const Cell* o = CE;
+  const uint8_t* glow = GLOW;
   for (int32_t y = 0; y < H; y++) {
+    const Cell* o = wall(off + y);
     const int32_t dy = ty - y * 16 - 8, dy2 = dy * dy;
     int32_t dx = tx - 8;
-    for (int32_t x = 0; x < W; x++, o++, dx -= 16) {
+    for (int32_t x = 0; x < W; x++, o++, glow++, dx -= 16) {
       const int32_t e = (dx * dx + dy2) >> 12, q = top + o->nx * dx + o->ny * dy;
       int32_t l = E1[e];
       if (q > 0) l += (E2[e] * (q >> 6)) >> 6;
@@ -819,11 +877,11 @@ void draw() {
       uint32_t c = ROCK[(o->stain << 8) + l];
       if (o->own) {
         const int32_t i = o->own - 1;
-        int32_t w = (o->wash * W1[i]) >> 8, k = 0;
+        int32_t w = o->wash, k = 0;
         if (i < MB) {
+          w = (w * more) >> 8;
           k = o->ink;
           if (o->rim) k = imax(k, (LEGS[(i << 8) + o->leg] + LEGS[(i << 8) + o->rim]) >> 1);
-          k = (k * W2[i]) >> 8;
         }
         const int32_t g = B[i].prog;
         if (g < FULL) {
@@ -833,11 +891,11 @@ void draw() {
         if (w > 0) c = mix(c, fill[i][l], (uint32_t)imin(w, 256));
         if (k > 0) c = mix(c, line[i][l], (uint32_t)k);
       }
-      if (o->glow) c = mix(c, 0xfff0b0u, o->glow);
+      if (*glow) c = mix(c, 0xfff0b0u, *glow);
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
   }
-  for (int32_t i = 0; i < sparks; i++) CE[some[i]].glow = 0;
+  for (int32_t i = 0; i < sparks; i++) GLOW[some[i]] = 0;
   PFCanvas::present();
 }
 }  // namespace TooManyLegs
