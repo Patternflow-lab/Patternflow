@@ -51,7 +51,7 @@ static const uint8_t DYE[ND][3][3] = {
     {{40, 38, 60}, {226, 216, 200}, {255, 255, 255}},  // porcelain
     {{0, 34, 34}, {58, 158, 124}, {196, 255, 220}},  // celadon
     {{46, 6, 4}, {186, 52, 20}, {255, 176, 120}},  // iron red
-    {{14, 14, 40}, {44, 49, 98}, {160, 178, 236}},  // ink
+    {{12, 12, 34}, {37, 40, 78}, {160, 178, 236}},  // ink
     {{0, 12, 60}, {14, 78, 206}, {150, 214, 255}},  // cobalt
     {{60, 26, 0}, {240, 158, 20}, {255, 240, 160}},  // ochre
     {{62, 6, 14}, {242, 74, 62}, {255, 200, 170}},  // coral
@@ -64,7 +64,7 @@ static const uint8_t STACK[NS][5] = {
     {0, 1, 5, 0, 7}, {4, 0, 2, 0, 5}, {0, 3, 6, 0, 2}, {7, 0, 3, 0, 4},
 };
 static const uint8_t LAYERS[5] = {2, 3, 5, 8, 13};
-static const uint8_t WIND[5] = {50, 50, 50, 26, 8};  // how much further Drag may wind them, so that thin ones do not run together
+static const uint8_t WIND[5] = {64, 64, 64, 32, 10};  // how much further Drag may wind them, so that thin ones do not run together
 static const int16_t BEND[4] = {700, 420, 260, 150};  // how far the layers may bend, once, twice, three and four times round
 
 static int16_t SIN[1024];              // Bhaskara's sine, 1024 to the turn, Q14
