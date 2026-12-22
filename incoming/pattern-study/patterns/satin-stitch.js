@@ -501,7 +501,7 @@ function tick(s) {
     s.rr = 1;
     s.rw = 1500 + rnd(s, 1500);
   } else if (s.rr) s.rr = s.rr > 1500 ? 0 : s.rr + 9;
-  let busy = false;
+  let busy = false; // one is drawn on the cloth at a time
   const hurry = s.want !== s.n;
   let low = DONE; // how far the one furthest behind is
   for (let g = 0; g < s.n; g++) if (s.G[g].st < low) low = s.G[g].st;
@@ -527,14 +527,12 @@ function tick(s) {
       busy = true;
       if (!leaf(s, g)) ready(s, g);
     } else if (o.st === SEWING) {
-      busy = true;
       if (!sew(s, g, o.pace)) {
         o.st = DONE;
         o.age = 0;
         if (s.n < 3) s.wait = 70 + rnd(s, 60);
       }
     } else if (o.st === UNPICKING) {
-      busy = true;
       if (!sew(s, g, -o.pace * 4)) {
         clear(s, g, o.keep);
         o.st = EMPTY;

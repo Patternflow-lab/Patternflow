@@ -625,7 +625,7 @@ static void tick() {
   } else if (rr) {
     rr = rr > 1500 ? 0 : rr + 9;
   }
-  bool busy = false;
+  bool busy = false;  // one is drawn on the cloth at a time
   const bool hurry = want != n;
   int32_t low = DONE;  // how far the one furthest behind is
   for (int32_t g = 0; g < n; g++)
@@ -652,14 +652,12 @@ static void tick() {
       busy = true;
       if (!leaf(g)) ready(g);
     } else if (o.st == SEWING) {
-      busy = true;
       if (!sew(g, o.pace)) {
         o.st = DONE;
         o.age = 0;
         if (n < 3) waits = 70 + rnd(60);
       }
     } else if (o.st == UNPICKING) {
-      busy = true;
       if (!sew(g, -o.pace * 4)) {
         clear(g, o.keep);
         o.st = EMPTY;
