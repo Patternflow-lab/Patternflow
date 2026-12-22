@@ -24,7 +24,6 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const M = 128; // rows of clay in the pot, all of one volume; row 0 is the newest, at the foot
 const BASE = 111 * 4096; // where the foot stands, Q12 LEDs from the top
-const TILT = 58; // how far we look down on it, 256 a right angle's worth: a circle r across is r * TILT / 256 tall
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -39,14 +38,14 @@ for (let a = 0; a < 1024; a++) {
 }
 const sn = (a) => SIN[a & 1023];
 // Across the pot from its left edge at 80 to its right at 336, and as far again past them as a ridge stands out:
-// how far round that is, 1024 to the turn; how much it faces us and how far we look down on it; which step of the light
+// how far round that is, 1024 to the turn; how much it faces us, 256 square on; which step of the light
 const ASN = new Int32Array(417), NZ = new Int32Array(417), ACR = new Int32Array(417);
 for (let i = 0, a = 0; i < 209; i++) {
   const q = i > 128 ? 128 : i;
   while (a < 256 && SIN[a] < q * 128) a++;
   ASN[208 + i] = a;
   ASN[208 - i] = -a;
-  NZ[208 + i] = NZ[208 - i] = isqrt((16384 - q * q) * 4) * TILT;
+  NZ[208 + i] = NZ[208 - i] = isqrt((16384 - q * q) * 4);
   ACR[208 + i] = Math.min((128 + q) >> 2, 63);
   ACR[208 - i] = (128 - q) >> 2;
 }
@@ -61,24 +60,23 @@ for (let j = 0; j < 32; j++)
     let g = clip((-112 * nx - 70 * ny + 220 * nz) >> 8, 0, 256);
     for (let k = 0; k < 5; k++) g = (g * g) >> 8;
     const b = clip((236 * nx - 40 * ny - 90 * nz) >> 8, 0, 256);
-    LIT[j * 64 + i] = (3 + ((l * 39) >> 8)) | (((g * 30) >> 8) << 8) | (((b * b) >> 10) << 16);
+    LIT[j * 64 + i] = (3 + ((l * 39) >> 8)) | (((g * 30) >> 8) << 8) | (((b * b) >> 11) << 16);
   }
 
-// The wheel seen from where we stand: how bright, 1 its edge; how far round, where slip can lie; and a slant
-const WT = 100, WV = new Uint8Array((H - WT) * W), WA = new Int16Array((H - WT) * W), WS = new Uint8Array((H - WT) * W);
-for (let y = WT, i = 0; y < H; y++)
+// The wheel from right above: how bright; how far round, where slip can lie; how far out; and how far it reaches up
+// and down in each column
+const WV = new Uint8Array(64 * W), WA = new Int16Array(64 * W), WS = new Uint8Array(64 * W), WR = new Int32Array(W);
+for (let x = 0; x < W; x++) WR[x] = isqrt(7900 * 7900 - (x * 2 - 63) * (x * 2 - 63) * 16384);
+for (let y = 0, i = 0; y < 64; y++)
   for (let x = 0; x < W; x++, i++) {
-    const dx = (x * 2 - 63) * 128, dy = y * 256 - (BASE >> 4), e = tdiv(dy * 256, TILT), d = isqrt(dx * dx + e * e);
-    const e2 = tdiv((dy - 640) * 256, TILT);
+    const dx = (x * 2 - 63) * 128, dy = (y * 2 - 63) * 128, d = isqrt(dx * dx + dy * dy);
     WA[i] = -1;
-    if (d < 7900) {
-      WV[i] = 46 + ((sn((d >> 4) * 5) * 9) >> 14) + clip((((-dx >> 7) + 30) * 3) >> 2, 0, 70);
-      if (d > 5600) {
-        const a = ASN[tdiv(dx * 128, d) + 208];
-        WA[i] = (dy < 0 ? 512 - a : a) + 1024;
-        WS[i] = d >> 5;
-      }
-    } else if (isqrt(dx * dx + e2 * e2) < 7900) WV[i] = 1;
+    WV[i] = 46 + ((sn((d >> 4) * 5) * 9) >> 14) + clip((((-dx >> 7) + 30) * 3) >> 2, 0, 70);
+    WS[i] = Math.min(d >> 5, 255);
+    if (d > 5600) {
+      const a = ASN[tdiv(dx * 128, d) + 208];
+      WA[i] = (dy < 0 ? 512 - a : a) + 1024;
+    }
   }
 
 // The room behind, by how much light it has
@@ -96,15 +94,16 @@ const DYE = [
   [[62, 6, 14], [242, 74, 62], [255, 200, 170]], // coral
   [[0, 40, 56], [0, 150, 178], [150, 250, 250]], // turquoise
 ];
-const RAMP = new Int32Array(DYE.length * 64);
+const RAMP = new Int32Array(80 * 8); // by light, 63 and up the brightest, and by clay
 DYE.forEach((T, k) => {
-  for (let i = 0; i < 64; i++) {
+  for (let j = 0; j < 80; j++) {
+    const i = Math.min(j, 63);
     let p = 0;
     for (let h = 0; h < 3; h++) {
       const v = i < 40 ? T[0][h] + tdiv((T[1][h] - T[0][h]) * i, 40) : T[1][h] + tdiv((T[2][h] - T[1][h]) * (i - 40), 23);
       p = (p << 8) | v;
     }
-    RAMP[k * 64 + i] = p;
+    RAMP[j * 8 + k] = p;
   }
 });
 // What is stacked with what
@@ -129,7 +128,7 @@ function fresh() {
     R: new Int32Array(M), S: new Int32Array(M), wet: new Int32Array(M), hq: new Int32Array(M + 1),
     warp: new Uint8Array(M * 256), stack: new Uint8Array(M), head: 0, feed: 0, left: 0, now: 0,
     am: [0, 0, 0, 0], to: [0, 0, 0, 0], ph: [0, 0, 0, 0], dp: [0, 0, 0, 0],
-    ht: 0, span: 0, K: 1, form: [0, 0, 0, 0, 0, 0, 0], up: -1, passes: 0, rest: 0, wob: 0, sag: 0,
+    ht: 0, span: 0, K: 1, form: [0, 0, 0, 0, 0, 0, 0], up: -1, passes: 0, rest: 0, wob: 0, sag: 0, tilt: 0,
     k1: 0, k2: 0, k3: 0, k4: 0, o1: 0,
   };
 }
@@ -161,7 +160,7 @@ function choose(s) {
   const r = (a, b) => a + rnd(s, b - a + 1);
   const jar = [r(78, 100), r(12, 18), r(23, 30), r(300, 640), r(8, 16), r(760, 900), 0];
   jar[6] = jar[4] + r(2, 11);
-  const bowl = [r(30, 46), r(9, 13), r(20, 25), r(380, 560), r(25, 28), r(760, 860), r(28, 30)];
+  const bowl = [r(26, 42), r(9, 13), r(20, 25), r(380, 560), r(25, 28), r(760, 860), r(28, 30)];
   const bottle = [r(98, 105), r(10, 15), r(18, 28), r(200, 420), r(4, 6), r(660, 800), r(6, 11)];
   const k = iabs(s.k1), to = s.k1 < 0 ? bowl : bottle;
   for (let i = 0; i < 7; i++) s.form[i] = (jar[i] * (256 - k) + to[i] * k) >> (i === 3 || i === 5 ? 8 : 0);
@@ -189,11 +188,15 @@ function settle(s) {
   s.K = tdiv(s.ht * 65536, sum);
 }
 
+// How far down we look on it, Q4: into a bowl, at a bottle
+const eye = (s) => 992 - (s.k1 < 0 ? (s.k1 * 2240) >> 8 : (s.k1 * 160) >> 8);
+
 function tick(s) {
   s.t = (s.t + 1) | 0;
   // the wheel, quicker while the hands are on the clay
   s.rate += ((s.up >= 0 ? 1500 : 900) - s.rate) >> 5;
   s.spin = (s.spin + s.rate) & 0x3ffff; // Q8 of 1024
+  s.tilt += (eye(s) - s.tilt) >> 5;
   s.feed += 15;
   if (s.feed >= 256) {
     s.feed -= 256;
@@ -275,6 +278,7 @@ export function update(dt, input, params) {
       }
     }
     for (let i = 0; i < M; i++) { s.S[i] = tdiv(4096 * i, i + 40); s.wet[i] = 200; }
+    s.tilt = eye(s);
     s.rate = 1200;
     s.passes = 1;
     s.rest = 60;
@@ -297,16 +301,23 @@ export function update(dt, input, params) {
 }
 
 const mix = (a, b, k) => ((((a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - k) + (b & 0xff00) * k) >>> 8) & 0xff00);
-const add = (c, r, g, b) => (Math.min(255, (c >> 16) + r) << 16) | (Math.min(255, ((c >> 8) & 255) + g) << 8) | Math.min(255, (c & 255) + b);
-// By half LEDs from the top: radius Q8 and the same at the left edge and the right, middle, the row of clay, how
-// far round it has come, finger ridge, how it leans, how wet
-const RR = new Int32Array(256), RL = new Int32Array(256), RG = new Int32Array(256), CX = new Int32Array(256), ROW = new Int32Array(256), AT = new Int32Array(256), PH = new Int32Array(256), LE = new Int32Array(256), WE = new Int32Array(256);
-const LUT = new Uint8Array(256 * STACK.length), LEAN = new Int32Array(256), DIM = new Int32Array(256), OUT = new Int32Array(W * H);
-// which clay is at y on the wall, a round it, 1024 to the turn; 8 more where another is near
-const clay = (s, y, a) => {
-  const m = (s.head - ROW[y]) & (M - 1);
+const half = (a, b) => (((a ^ b) & 0xfefefe) >> 1) + (a & b);
+const cols = () => new Int32Array(256);
+// The wall by half LEDs from the top: radius Q8, 128 LEDs over it, and as we look down on it; the same at the left edge
+// and the right; middle; row of clay, how far round it has come; finger ridge, how it leans, how wet
+const RR = cols(), INV = cols(), RT = cols(), RL = cols(), RG = cols(), CX = cols(), ROW = cols(), AT = cols(), PH = cols(), LE = cols(), WE = cols();
+// The inside by rings from the rim down and in to the middle of the floor: how far down the panel, Q8, and the like
+const IY = cols(), IR = cols(), II = cols(), IT = cols(), IX = cols(), IO = cols(), IA = cols(), IE = cols(), ID = cols(), IP = cols();
+// By rows of the panel: the pot's shadow
+const WU = new Int32Array(H), SH = new Int32Array(H), SX = new Int32Array(H), SD = new Int32Array(H);
+const LUT = new Uint8Array(256 * STACK.length), LEAN = new Int32Array(256), DIM = new Int32Array(256), SWELL = new Int32Array(256).fill(256), COL = new Int32Array(H), COV = new Int32Array(H);
+// which clay is in a row, a round it, 1024 to the turn
+const clay = (s, row, a) => {
+  const m = (s.head - row) & (M - 1);
   return LUT[s.stack[m] * 256 + s.warp[m * 256 + ((a >> 2) & 255)]];
 };
+// The clay round row i in light v, looked up twice half a LED apart, so that an edge between clays is not a stair
+const look = (s, i, a, j, b, v) => half(RAMP[clay(s, i, a + 3) + v * 8], RAMP[clay(s, j, b - 3) + v * 8]);
 
 export function draw(display, params) {
   const s = params.st;
@@ -314,34 +325,28 @@ export function draw(display, params) {
   const N = (s.k2 + 128) >> 8, n = LAYERS[N], spin = s.spin >> 8;
   const drag = ((s.k3 < 0 ? 104 - ((-s.k3 * 104) >> 8) : 104 + ((s.k3 * WIND[N]) >> 6)) * (s.span >> 4)) >> 9;
   // the stack of clays round the lump, now and then with a thin sheet between two layers
-  const near = 3 + (drag >> 6);
-  for (let k = 0; k < STACK.length; k++) {
-    const o = k * 256;
+  for (let k = 0; k < STACK.length; k++)
     for (let a = 0; a < 256; a++) {
       const u = a * n, j = u >> 8;
-      LUT[o + a] = STACK[k][n < 8 && (u & 255) > 214 && (j & 1) ? 3 : j % 5];
+      LUT[k * 256 + a] = STACK[k][n < 8 && (u & 255) > 214 && (j & 1) ? 3 : j % 5];
     }
-    for (let a = 0; a < 256; a++) {
-      const c = LUT[o + a] & 7;
-      if (c === (LUT[o + ((a + 1) & 255)] & 7)) continue;
-      for (let i = 1 - near; i <= near; i++) LUT[o + ((a + i) & 255)] |= 8;
-    }
-  }
   // finger ridges round the pot, or lobes down it
   const ridge = s.k4 < 0 ? -s.k4 : 0, lobe = s.k4 > 40 ? s.k4 - 40 : 0, cut = ridge + lobe;
-  if (cut) for (let i = 0; i < 256; i++) {
+  for (let i = 0; i < 256; i++) {
     // a ridge is a wave; a lobe swells between two creases
     const d = 16384 - sn(i * (lobe ? 2 : 4));
     LEAN[i] = (sn(i * (lobe ? 2 : 4) + 256) * cut) >> (lobe ? 18 : 19);
     DIM[i] = 256 - (((lobe ? (d * d) >> 14 : d) * cut * 3) >> (lobe ? 16 : 17));
+    SWELL[i] = 256 - ((d * lobe) >> 17);
   }
+  // we stand higher over a bowl than over a bottle: how far down we look, 256 straight down, and what is left of a height
+  const tilt = s.tilt >> 4, tall = isqrt(65536 - tilt * tilt), base = BASE - Math.max(tilt - 58, 0) * 760;
   // the wall from the foot up
-  const foot = BASE >> 11;
-  let h = 0, tw = 0, rim = foot;
+  const foot = base >> 11;
+  let h = 0, tw = 0, rim = foot, y1 = foot;
   for (let i = 0; i < M; i++) {
-    const y1 = (BASE - h) >> 11;
     h += (s.K * s.hq[i]) >> 12;
-    const y0 = Math.max((BASE - h) >> 11, 0);
+    const y0 = Math.max((base - ((h * tall) >> 8)) >> 11, 1);
     tw += (s.S[i] * drag) >> 12; // Q4
     let r = s.R[i];
     if (s.up >= 0) {
@@ -359,7 +364,7 @@ export function draw(display, params) {
     }
     for (let y = y1; y >= y0; y--) {
       const f = (y * 73 + 4096) & 1023;
-      RR[y] = r; RL[y] = rl; RG[y] = rg; CX[y] = cx;
+      RR[y] = r; RL[y] = rl + 128; RG[y] = rg + 128; CX[y] = cx;
       ROW[y] = i; AT[y] = spin - t + 8192; PH[y] = f; WE[y] = s.wet[i];
       if (ridge) {
         RL[y] += (sn(f + spin - 256) * ridge) >> 13;
@@ -367,73 +372,127 @@ export function draw(display, params) {
       }
       rim = y;
     }
+    y1 = y0;
   }
-  for (let y = rim; y <= foot; y++) LE[y] = clip(16 + tdiv((RR[Math.min(y + 3, foot)] - RR[Math.max(y - 3, rim)]) * 12, 768), 0, 31);
-  const rt = RR[rim], ri = rt - clip(tdiv(9300000, s.K), 400, 1700), out2 = (rt + 128) * (rt + 128), in2 = ri * ri;
-  const p0 = (rim >> 1) - ((rt * TILT) >> 16) - 1, p1 = (foot >> 1) + ((RR[foot] * TILT) >> 16) + 1;
+  for (let y = rim; y <= foot; y++) {
+    LE[y] = clip(16 + tdiv((RR[Math.min(y + 3, foot)] - RR[Math.max(y - 3, rim)]) * 12, 768), 0, 31);
+    INV[y] = tdiv(8388608, RR[y]);
+    RT[y] = (RR[y] * tilt) >> 8;
+  }
+  // the inside
+  const rt = RR[rim], wall = clip(tdiv(9300000, s.K), 400, 1000), floor = Math.min(Math.max(foot - 4, rim), rim + 96), dark = tdiv(3000 * 256, rt);
+  let rings = 0, deep = 0; // how many, and the last of the wall
+  for (let y = rim, k = 16; k > 0; rings++) {
+    const i = rings, r = (Math.max(RR[y] - wall, 300) * k) >> 4;
+    IY[i] = y * 128; IR[i] = r; II[i] = tdiv(8388608, r); IT[i] = (r * tilt) >> 8; IX[i] = CX[y];
+    IO[i] = ROW[y]; IA[i] = AT[y] - (16 - k) * 15; IE[i] = k < 16 ? 28 : 31 - LE[y]; IP[i] = PH[y];
+    ID[i] = clip(256 - (((y - rim) * dark) >> 8), 40, 256);
+    if (y + 1 <= floor) y += 1;
+    else if (k-- === 16) deep = rings;
+  }
+  // the row of the wheel there, and the pot's shadow on the wall behind
   for (let y = 0; y < H; y++) {
-    const j = y * 2, p = y * W, inside = j >= rim, o = clip(j, rim, foot), pot = y >= p0 && y <= p1;
-    const r = RR[o], cx = CX[o], rl = inside ? RL[o] : r, rg = inside ? RG[o] : r;
-    const x0 = Math.max(((cx - rl - 128) >> 8) + 1, 0), x1 = Math.min((cx + rg + 127) >> 8, W - 1);
-    // the room with the pot's shadow on its wall, and the wheel with the slip that rides round on it
-    const js = j - 8, sh = js >= rim && js <= foot ? RR[js] + 700 : 0, sx = CX[clip(js, rim, foot)] + 3300, dark = Math.min((js - rim) * 10, 150);
-    const solid = inside && j <= foot;
-    for (let x = 0; x < W; x++) {
-      if (solid && x > x0 && x < x1) continue;
-      const w = y < WT ? 0 : WV[p + x - WT * W];
-      if (w > 1) {
-        const i = p + x - WT * W, a = WA[i] + spin, v = WA[i] >= 0 && sn(a * 2 + WS[i]) + sn(a * 3 + 300) > 21000 ? w + 60 : w;
-        OUT[p + x] = (v << 16) | (v << 8) | (v + 18);
-      } else if (w) OUT[p + x] = 0x1c1a2c;
-      else {
-        let g = ROOM[p + x];
-        if (sh) g = (g * (256 - clip((sh - iabs(x * 256 - sx)) >> 3, 0, dark))) >> 8;
-        OUT[p + x] = (((50 * g) >> 8) << 16) | (((36 * g) >> 8) << 8) | ((84 * g) >> 8);
-      }
-    }
-    if (!pot) continue;
-    const b0 = OUT[p + x0], b1 = OUT[p + x1], inv = tdiv(8388608, r);
-    for (let x = x0; x <= x1; x++) {
-      const dx = x * 256 - cx, q = ((dx * inv) >> 16) + 208;
-      let Y = j - ((r * NZ[q]) >> 23); // where on the wall
-      if (Y > foot) continue;
-      if (Y < rim || !inside) {
-        // the rim, and the far wall seen through the mouth
-        const ey = tdiv((j - rim) * 32768, TILT), d2 = dx * dx + ey * ey;
-        if (d2 < in2) {
-          const i = clip(tdiv(dx * 128, ri), -128, 128) + 208, D = clip(j + ((ri * NZ[i]) >> 23), rim, foot);
-          OUT[p + x] = RAMP[(clay(s, D, 512 - ASN[i] + AT[D]) & 7) * 64 + clip(24 + (dx >> 8) - D + rim, 0, 40)];
-          continue;
-        }
-        if (d2 < out2) {
-          OUT[p + x] = RAMP[(clay(s, rim, (inside ? ASN[q] : 512 - ASN[q]) + AT[rim]) & 7) * 64 + 50];
-          continue;
-        }
-        if (!inside) continue;
-        Y = rim;
-      }
-      const a = ASN[q] + AT[Y];
-      let f = ACR[q], e = LE[Y], dim = 256;
-      if (cut) {
-        const i = lobe ? (a << 1) & 255 : ((PH[Y] + ASN[q] + spin) >> 2) & 255;
-        dim = DIM[i];
-        if (lobe) f = clip(f + LEAN[i], 0, 63);
-        else e = clip(e + LEAN[i], 0, 31);
-      }
-      const l = LIT[e * 64 + f], v = Math.min((((l & 255) * dim) >> 8) + ((((l >> 8) & 255) * WE[Y]) >> 8), 63), k = clay(s, Y, a + 3);
-      let c = RAMP[(k & 7) * 64 + v];
-      if (k > 7) {
-        // near an edge between clays, a second look half a LED away, so that it is not a stair
-        const y2 = Math.min(Y + 1, foot);
-        c = mix(c, RAMP[(clay(s, y2, ASN[q] + AT[y2] - 3) & 7) * 64 + v], 128);
-      }
-      const b = l >> 16;
-      if (b) c = add(c, b >> 1, b, b * 2);
-      OUT[p + x] = c;
-    }
-    const c0 = rl - cx + x0 * 256 + 128, c1 = rg + cx - x1 * 256 + 128;
-    if (c0 < 256) OUT[p + x0] = mix(b0, OUT[p + x0], c0);
-    if (c1 < 256) OUT[p + x1] = mix(b1, OUT[p + x1], c1);
+    WU[y] = clip((tdiv((y * 256 + 128 - (base >> 4)) * 256, tilt) >> 8) + 32, 0, 63) * W;
+    const j = y * 2 - 8, on = j >= rim && j <= foot;
+    SH[y] = on ? RR[j] + 700 : 0;
+    SX[y] = on ? CX[j] + 3300 : 0;
+    SD[y] = on ? Math.min((j - rim) * 10, 150) : 0;
   }
-  for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) display.setPixel(x, y, OUT[p] >> 16, (OUT[p] >> 8) & 255, OUT[p] & 255);
+  for (let x = 0; x < W; x++) {
+    const X = x * 256;
+    COV.fill(0);
+    let F = 0, gap = 1; // the next LED down to paint, and whether there is air above it
+    {
+      const dx = X - CX[rim], cov = rt - iabs(dx) + 128;
+      if (cov > 0) {
+        // the rim, and through it the inside: down the far wall, over the floor and up the near one
+        const mid = rim * 128, q = ((dx * INV[rim]) >> 16) + 208, m0 = (RT[rim] * NZ[q]) >> 8, front = ASN[q] + AT[rim], back = 512 - ASN[q] + AT[rim];
+        const m1 = iabs(dx) < IR[0] ? (IT[0] * NZ[((dx * II[0]) >> 16) + 208]) >> 8 : -256;
+        // lobes make a flower of the rim
+        const w0 = SWELL[(back << 1) & 255], w1 = SWELL[(front << 1) & 255];
+        const a0 = mid - ((m0 * w0) >> 8), a1 = mid - ((m1 * w0) >> 8), b1 = mid + ((m1 * w1) >> 8), b0 = mid + ((m0 * w1) >> 8);
+        let i = 0, near = 0, turn = -1, p = 208, m = 0;
+        F = Math.max((a0 + 127) >> 8, 0);
+        for (; F * 256 + 128 <= b0; F++) {
+          const J = F * 256 + 128;
+          let c;
+          if (J < a1 || J > b1) {
+            const b = J < mid ? back : front;
+            c = look(s, ROW[rim], b, ROW[rim], b, 50 - (dx >> 9));
+          } else {
+            while (i >= 0) {
+              const d = i < rings ? X - IX[i] : 0;
+              if (i < rings && iabs(d) < IR[i]) {
+                p = ((d * II[i]) >> 16) + 208;
+                m = (IT[i] * NZ[p]) >> 8;
+                if ((near ? IY[i] + m : IY[i] - m) >= J) break;
+              } else if (!near) {
+                near = 1;
+                turn = i - 1;
+              }
+              i += near ? -1 : 1;
+            }
+            const o = Math.max(i, 0), flat = o > deep;
+            // on the far side, on the near one, or where the one goes over into the other
+            let b = near ? ASN[p] : 512 - ASN[p], k = near ? 256 : 0;
+            if (near && o === turn) {
+              k = clip(tdiv((J - IY[o] + m) * 128, m + 1), 0, 256);
+              b = 512 - ASN[p] + (((ASN[p] * 2 + (p < 208 ? 512 : -512)) * k) >> 8);
+            }
+            const z = lobe ? ((b + IA[o]) << 1) & 255 : ((IP[o] + b + spin) >> 2) & 255;
+            const l = LIT[IE[o] * 64 + (flat ? 28 : clip(ACR[416 - p] - LEAN[z], 0, 63))], u = Math.min(o + 1, rings - 1);
+            let v = (l & 255) + ((l >> 8) & 255);
+            if (!flat) v = (((v * (256 - k) + 14 * k) >> 8) * DIM[z]) >> 8;
+            c = look(s, IO[o], b + IA[o], IO[u], b + IA[u], (v * ID[o]) >> 8);
+          }
+          COL[F] = c;
+          COV[F] = cov;
+        }
+        gap = 0;
+      }
+    }
+    // the wall from the rim down, nearest first, a LED at a time
+    for (let y = rim; y <= foot + 1; y += 2) {
+      const o = Math.min(y, foot), dx = X - CX[o], cov = dx < 0 ? RL[o] + dx : RG[o] - dx;
+      if (cov <= 0) { gap = 1; continue; }
+      const q = ((dx * INV[o]) >> 16) + 208, J = y * 128 + ((RT[o] * NZ[q]) >> 8) - 128;
+      if (gap) {
+        gap = 0;
+        if (F * 256 < J) F = (J + 255) >> 8;
+      }
+      for (; F * 256 <= J && F < H; F++) {
+        const Y = J - F * 256 >= 128 ? Math.max(y - 1, rim) : o, y2 = Math.min(Y + 1, foot), a = ASN[q] + AT[Y];
+        let f = ACR[q], e = LE[Y], dim = 256;
+        if (cut) {
+          const i = lobe ? (a << 1) & 255 : ((PH[Y] + ASN[q] + spin) >> 2) & 255;
+          dim = DIM[i];
+          if (lobe) f = clip(f + LEAN[i], 0, 63);
+          else e = clip(e + LEAN[i], 0, 31);
+        }
+        const l = LIT[e * 64 + f], v = (((l & 255) * dim) >> 8) + ((((l >> 8) & 255) * WE[Y]) >> 8);
+        // the light from behind is only where the lamp is weak, so the sum stays below 255
+        COL[F] = look(s, ROW[Y], a, ROW[y2], ASN[q] + AT[y2], v) + (l >> 16) * 0x010204;
+        COV[F] = cov;
+      }
+    }
+    // what is behind: the room and the pot's shadow there, the wheel with the slip that rides round on it, its edge
+    const reach = (WR[x] * tilt) >> 8, w0 = ((base >> 4) - reach + 127) >> 8, w1 = ((base >> 4) + reach + 127) >> 8, w2 = w1 + ((640 * tall) >> 16);
+    for (let y = 0; y < H; y++) {
+      const k = COV[y];
+      let c = COL[y];
+      if (k < 256) {
+        let b = 0x1c1a2c;
+        if (y < w0 || y >= w2) {
+          const e = y & ~1, d = clip((SH[e] - iabs(X - SX[e])) >> 3, 0, SD[e]), g = (ROOM[y * W + x] * (256 - d)) >> 8;
+          b = (((50 * g) >> 8) << 16) | (((36 * g) >> 8) << 8) | ((84 * g) >> 8);
+        } else if (y < w1) {
+          const i = WU[y] + x, a = WA[i] + spin, w = WA[i] >= 0 && sn(a * 2 + WS[i]) + sn(a * 3 + 300) > 21000 ? WV[i] + 60 : WV[i];
+          const u = (w * clip(96 + (WS[i] - (RR[foot] >> 5)) * 3, 96, 256)) >> 8;
+          b = (u << 16) | (u << 8) | (u + 18);
+        }
+        c = k > 0 ? mix(b, c, k) : b;
+      }
+      display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+    }
+  }
 }
