@@ -590,7 +590,7 @@ static void paint(int32_t n) {
       const int32_t ru = PER[ku], rv = PER[kv];
       const uint8_t* const G = back ? HB : HF;
       const int32_t h = G[a], ha = G[b] - h, hc = G[a + 1] - h, he = G[b + 1] - G[b];
-      // steps down either side, across, and half of how the step across changes on the way down
+      // steps down either side and across, then half of how the step across changes on the way down
       const int32_t dax = (px * ru) >> 16, day = (py * ru) >> 16, sx = (cx * rv) >> 16, sy = (cy * rv) >> 16;
       const int32_t tx = ((((bx - px) * ru) >> 16) * rv) >> 17, ty = ((((by - py) * ru) >> 16) * rv) >> 17;
       const int32_t dh = (ha * ru) >> 8, sh = (hc * rv) >> 8, th = ((((he - hc) * ru) >> 8) * rv) >> 17;
