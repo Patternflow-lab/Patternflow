@@ -31,6 +31,8 @@ const ATN = new Int16Array(257);
 for (let i = 0; i <= 256; i++) ATN[i] = Math.floor((Math.atan(i / 256) * 2048) / Math.PI + 0.5);
 const PET = new Int16Array(257); // half the width of a round petal from its foot to its tip
 for (let i = 0; i <= 256; i++) PET[i] = Math.floor(Math.sin(Math.PI * (0.2 + (0.8 * i) / 256)) * 256 + 0.5);
+const LOBE = new Int16Array(65); // the edge of a round lobe, from its middle to where it meets the next
+for (let i = 0; i <= 64; i++) LOBE[i] = 256 - isqrt(65536 - i * i * 16);
 const DRAG = new Int16Array(65); // how much of the broom's own pace the sand under it takes, by the square of how far off it is
 for (let i = 0; i <= 64; i++) DRAG[i] = Math.min(256, Math.floor((1 - Math.sqrt(i / 64)) * 560 + 0.5));
 // sands: a dark one first, and a pale one fifth
@@ -47,6 +49,7 @@ const TABLE = [
   [[32, 64, 15616]], [[32, 32, 7936], [32, 96, 7936]], [[23, 22, 5632], [41, 64, 5632], [23, 106, 5632]],
   [[20, 20, 4780], [44, 49, 4780], [20, 79, 4780], [44, 108, 4780]], [[32, 64, 7936], [16, 16, 3840], [48, 112, 3840], [48, 16, 3840], [16, 112, 3840]],
 ];
+const starred = (s) => (iabs(s.k1) * (80 + tdiv(1000, s.hands))) >> 8; // how far in, of 1024
 const HANDS = [3, 4, 5, 6, 8, 10, 12, 16];
 const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
 // all four bytes, and to the nearest, so sand that is pushed a hundred times is as bright as it was
@@ -64,10 +67,10 @@ function newState() {
     cx: 0, cy: 0, rad: 0, ph: REST, t: 0, len: 1, nr: 0, pal: 0, ring: 0, k: 0, at: new Int32Array(NR + 1),
     r0: new Int32Array(NR), r1: new Int32Array(NR), kind: new Int32Array(NR), n: new Int32Array(NR), arc: new Int32Array(NR), iv: new Int32Array(NR), off: new Int32Array(NR), way: new Int32Array(NR),
     b: new Int32Array(NR), f: new Int32Array(NR), a: new Int32Array(NR), g: new Int32Array(NR), e: new Int32Array(NR),
-    wind: 0, strokes: 1, st: 0, a0: 0, dir: 1, bx: 0, by: 0, ux: 0, uy: 0, down: 0, load: 0, heap: 0, hx: 0, hy: 0, out: 1, lift: 0, fx: 0, fy: 0,
-    hair: new Uint32Array(NB), grain: new Uint32Array(NG), ng: 0,
+    wind: 0, strokes: 1, st: 0, a0: 0, a1: 0, dir: 1, bx: 0, by: 0, ux: 0, uy: 0, down: 0, load: 0, heap: 0, hx: 0, hy: 0, out: 1, lift: 0, fx: 0, fy: 0,
+    hair: new Uint32Array(NB), grain: new Uint32Array(NG),
   });
-  return { init: 0, rs: 1, acc: 0, M, n: 0, now: 0, k1: 0, k3: 0, hands: 8, again: 0, lamp: 0 };
+  return { init: 0, rs: 1, acc: 0, M, n: 0, now: 0, k1: 0, k3: 0, hands: 8, star: 0, again: 0, lamp: 0 };
 }
 // ---- a drawing --------------------------------------------------------------------------------------------------------------
 function design(s, m) {
@@ -104,6 +107,8 @@ function fit(s, m) {
     n *= mul; m.n[i] = n; m.arc[i] = tdiv(round, n * 2); m.iv[i] = tdiv(1 << 22, h);
   }
 }
+// half as wide as a dart or a petal is at v, foot 0 to tip 256: darts are slim and stand apart, petals are fat and touch
+const wide = (v, pt) => { const d = ((256 - v) * 176) >> 8, p = Math.min(256, (PET[v] * 290) >> 8); return d + (((p - d) * pt) >> 8); };
 // the colour of ring i at r and th, or -1 for the bare table
 function drawn(m, i, r, th, pt) {
   const k = m.kind[i], h = m.r1[i] - m.r0[i], bare = m.e[i];
@@ -114,21 +119,21 @@ function drawn(m, i, r, th, pt) {
   const B = bare ? -1 : m.b[i];
   if (k === 0 || k === 1 || k === 7) {
     if (k === 1) v = 256 - v;
-    const w = 256 - v + (((PET[v] - 256 + v) * pt) >> 8);
+    const w = wide(v, pt);
     if (u < w) {
-      const vi = Math.min(256, (v * 350) >> 8), wi = 256 - vi + (((PET[vi] - 256 + vi) * pt) >> 8);
+      const vi = Math.min(256, (v * 350) >> 8), wi = wide(vi, pt);
       return u < (wi * 140) >> 8 ? m.a[i] : (w - u) * arc < 200 * 256 && arc > 900 ? m.g[i] : m.f[i];
     }
-    const v2 = Math.min(256, (v * 300) >> 8), w2 = 256 - v2 + (((PET[v2] - 256 + v2) * pt) >> 8); // the row behind
+    const v2 = Math.min(256, (v * 300) >> 8), w2 = wide(v2, pt); // the row behind
     if (k !== 7 && 256 - u < w2) return bare ? m.b[i] : m.g[i];
     return B;
   }
   if (k === 2) {
-    const dx = (u * arc) >> 8, dy = iabs(((v - 128) * h) >> 8), hi = Math.max(dx, dy), lo = Math.min(dx, dy), d = hi + lo - ((lo * 5 * pt) >> 11), R = (Math.min(arc, (h - 200) >> 1) * 230) >> 8;
+    const dx = (u * arc) >> 8, dy = iabs(((v - 128) * h) >> 8), hi = Math.max(dx, dy), lo = Math.min(dx, dy), d = hi + lo - ((lo * 5 * pt) >> 11), R = (Math.min(arc, (h - 200) >> 1) * (170 + (pt >> 2))) >> 8;
     return d < (R * 110) >> 8 ? m.a[i] : d < R ? m.f[i] : B;
   }
   if (k === 3) {
-    const z = iabs(v - 128) * 2, w = 256 - z + (((z - ((z * z) >> 8)) * pt) >> 8);
+    const z = iabs(v - 128) * 2, w0 = ((256 - z) * 170) >> 8, w = w0 + (((256 - ((z * z) >> 8) - w0) * pt) >> 8);
     return u < (w * 120) >> 8 ? m.a[i] : u < w ? m.f[i] : m.g[i];
   }
   if (k === 4) {
@@ -136,18 +141,23 @@ function drawn(m, i, r, th, pt) {
     return d > 110 ? m.f[i] : d > -110 ? m.a[i] : B;
   }
   if (k === 5) {
-    const hi = Math.max(u, v), lo = Math.min(u, v), d = hi + lo - ((lo * 5 * pt) >> 11);
+    const hi = Math.max(u, v), lo = Math.min(u, v), d = ((hi + lo - ((lo * 5 * pt) >> 11)) * (330 - ((pt * 74) >> 8))) >> 8;
     return d < 92 ? m.a[i] : d < 176 ? m.g[i] : d < 256 ? m.f[i] : B;
   }
   const z = iabs(v - 128) * 2, sh = z + ((((v * v) >> 8) - z) * pt >> 8), w = (q + sh * 12) & 4095;
   return w < 1366 ? m.f[i] : w < 2731 ? m.a[i] : B;
 }
-let PR = 0, PT = 0; // a place on a mandala: how far out, Q8, and which way round from the top
-function polar(dx, dy) {
-  const ax = iabs(dx), ay = iabs(dy); PR = isqrt(dx * dx + dy * dy);
+let PR = 0, PT = 0, RR = 0; // a place on a mandala: which ring it falls in, Q8, which way round from the top, and how far out it is
+// the rings are not all round: with darts they draw in between two hands to a star, with petals to a flower
+function pull(s, th) { // Q10
+  const q = (th * s.hands + 2048) & 4095, u = iabs(q - 2048);
+  return s.k1 < 0 ? (s.star * u) >> 11 : (s.star * LOBE[u >> 5]) >> 8;
+}
+function polar(s, dx, dy) {
+  const ax = iabs(dx), ay = iabs(dy); RR = isqrt(dx * dx + dy * dy);
   let t = ax >= ay ? ATN[tdiv(ay * 256, Math.max(1, ax))] : 1024 - ATN[tdiv(ax * 256, ay)];
   if (dx < 0) t = 2048 - t; if (dy < 0) t = -t;
-  PT = (t + 1024) & 4095;
+  PT = (t + 1024) & 4095; PR = RR + ((RR * pull(s, PT)) >> 10);
 }
 const ringOf = (m, r) => { let i = 0; while (i < m.nr - 1 && r >= m.r1[i]) i++; return i; };
 // when, 0 to 1023, a place in a ring is poured
@@ -158,17 +168,17 @@ function when(s, m, i, r, th) {
   return Math.min(1023, iabs(q - 2048) >> 1);
 }
 function lay(s, m, x, y, o) { // PR and PT are set
-  const r = PR, th = PT, c = cs(th - 1024), z = sn(th - 1024), kr = tdiv(166912, Math.max(256, r)), pt = (s.k1 + 256) >> 1;
+  const r = RR, th = PT, c = cs(th - 1024), z = sn(th - 1024), kr = tdiv(166912, Math.max(256, r)), pt = (s.k1 + 256) >> 1;
   let R = 0, G = 0, B = 0, n = 0;
   for (let j = 0; j < 4; j++) {
-    const ex = j & 1 ? 64 : -64, ey = j & 2 ? 64 : -64, rr = Math.max(0, r + ((ex * c + ey * z) >> 10)), tt = (th + ((((ey * c - ex * z) >> 10) * kr) >> 8)) & 4095;
+    const ex = j & 1 ? 64 : -64, ey = j & 2 ? 64 : -64, r1 = Math.max(0, r + ((ex * c + ey * z) >> 10)), tt = (th + ((((ey * c - ex * z) >> 10) * kr) >> 8)) & 4095, rr = r1 + ((r1 * pull(s, tt)) >> 10);
     if (rr >= m.rad) continue;
     const q = drawn(m, ringOf(m, rr), rr, tt, pt);
     if (q >= 0) { R += q >> 16; G += (q >> 8) & 255; B += q & 255; n++; }
   }
   if (!n) { chalk(s, m, o); return; }
   const k = 228 + ((hash(x, y) & 7) << 2); // no two grains quite alike
-  R = Math.min(63 * n + n * 192, (R * k) >> 8); G = Math.min(255 * n, (G * k) >> 8); B = Math.min(255 * n, (B * k) >> 8);
+  R = Math.min(255 * n, (R * k) >> 8); G = Math.min(255 * n, (G * k) >> 8); B = Math.min(255 * n, (B * k) >> 8);
   SAND[o] = (((n * 255) >> 2) << 24 | (R >> 2) << 16 | (G >> 2) << 8 | B >> 2) >>> 0; LAID[o] = 2;
 }
 // the lines snapped in chalk before any sand
@@ -185,7 +195,7 @@ function redo(s, x, y) {
   for (let j = 0; j < s.n; j++) {
     const m = s.M[j], dx = (x - m.cx) * 256 + 128, dy = (y - m.cy) * 256 + 128;
     if (iabs(dx) > m.rad + 128 || iabs(dy) > m.rad + 128) continue;
-    polar(dx, dy); if (PR > m.rad + 128) continue;
+    polar(s, dx, dy); if (PR > m.rad + 128) continue;
     if (LAID[o] === 3) return;
     if (m.ph === CHALK) { if (PR < m.k) chalk(s, m, o); else { SAND[o] = 0; LAID[o] = 0; } return; }
     if (m.ph >= PUSH) return;
@@ -210,7 +220,7 @@ function begin(s, m, ph) {
     const k = s.k3 + 256; m.wind = (((k * k) >> 8) * 2650) >> 8; // the turns in one stroke, 4096 each
     const w = (m.wind * 402) >> 8, slant = tdiv(1024 * 256, isqrt(65536 + ((w >> 4) * (w >> 4)))); // Q10
     const rb = brush(m); m.strokes = Math.max(1, tdiv(((m.rad * 1608) >> 8) * slant, rb * 2 * 860) + 1);
-    m.st = -1; m.a0 = rnd(s, 4096); m.dir = rnd(s, 2) ? 1 : -1; m.heap = 0; m.load = 0; m.ng = 0; m.hx = m.cx * 256; m.hy = m.cy * 256;
+    m.st = -1; m.a0 = rnd(s, 4096); m.dir = rnd(s, 2) ? 1 : -1; m.heap = 0; m.load = 0; m.hx = m.cx * 256; m.hy = m.cy * 256;
     for (let i = 0; i < NG; i++) m.grain[i] = SANDS[m.pal][i % 6];
     for (let i = 0; i < NB; i++) m.hair[i] = 0;
     m.out = m.cx > 32 || (m.cx === 32 && rnd(s, 2)) ? 1 : -1; m.fx = m.cx * 256 + m.out * (m.rad + 2560); m.fy = m.cy * 256 - 2560;
@@ -254,7 +264,7 @@ function turn(s, m) {
   m.t++;
   if (m.ph === CHALK) {
     const k0 = m.k; m.k = tdiv((m.rad + 256) * m.t, m.len);
-    around(m, k0, m.k, (x, y, o) => { if (PR >= k0 && PR < m.k) chalk(s, m, o); });
+    around(s, m, k0, m.k, (x, y, o) => { if (PR >= k0 && PR < m.k) chalk(s, m, o); });
     if (m.t >= m.len) begin(s, m, POUR);
   } else if (m.ph === POUR) {
     const now = tdiv(m.at[m.nr] >> 6, m.len) * m.t * 64;
@@ -288,8 +298,8 @@ function clear(s, m) { // whatever the strokes missed
 const heapR = (m, k) => (((m.rad * 78) >> 8) * isqrt(k * 256)) >> 8; // how wide a heap k of 256 of the sand makes
 function aim(m, vx, vy) { const d = isqrt(vx * vx + vy * vy); if (d > 8) { m.ux = tdiv(vx * 256, d); m.uy = tdiv(vy * 256, d); } }
 // every LED between two circles round the middle of m
-function around(m, ra, rb, f) {
-  const y0 = Math.max(0, m.cy - (rb >> 8) - 1), y1 = Math.min(H - 1, m.cy + (rb >> 8) + 1), out = rb + 128, inn = Math.max(0, ra - 128);
+function around(s, m, ra, rb, f) {
+  const y0 = Math.max(0, m.cy - (rb >> 8) - 1), y1 = Math.min(H - 1, m.cy + (rb >> 8) + 1), out = rb + 128, inn = Math.max(0, tdiv(ra * 1024, 1024 + s.star) - 128);
   for (let y = y0; y <= y1; y++) {
     const dy = (y - m.cy) * 256 + 128, a = out * out - dy * dy; if (a <= 0) continue;
     const xo = (isqrt(a) >> 8) + 1, b = inn * inn - dy * dy, xi = b > 0 ? isqrt(b) >> 8 : 0;
@@ -297,11 +307,11 @@ function around(m, ra, rb, f) {
       if (x === m.cx - xi && xi) x = m.cx + xi;
       if (x >= W) break;
       if (LAID[y * W + x] >= 2) continue;
-      polar((x - m.cx) * 256 + 128, dy); f(x, y, y * W + x);
+      polar(s, (x - m.cx) * 256 + 128, dy); f(x, y, y * W + x);
     }
   }
 }
-function pour(s, m, i) { const last = i === m.nr - 1; around(m, m.r0[i], m.r1[i], (x, y, o) => { if (PR >= m.r0[i] && (PR < m.r1[i] || (last && PR < m.rad + 128)) && when(s, m, i, PR, PT) < m.k) lay(s, m, x, y, o); }); }
+function pour(s, m, i) { const last = i === m.nr - 1; around(s, m, m.r0[i], m.r1[i], (x, y, o) => { if (PR >= m.r0[i] && (PR < m.r1[i] || (last && PR < m.rad + 128)) && when(s, m, i, PR, PT) < m.k) lay(s, m, x, y, o); }); }
 function table(s, n) {
   s.n = n; LAID.fill(0); SAND.fill(0);
   for (let i = 0; i < NC; i++) s.M[i].pal = -1;
@@ -328,9 +338,10 @@ export function update(dt, input, params) {
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], kn = (v, lo, hi) => clip(Math.floor(v * 256 + 0.5), lo, hi);
   const k1 = kn(kv[0], -256, 256), n = (kn(kv[1], 256, 1280) + 128) >> 8, h = HANDS[((kn(kv[3], -256, 256) + 256) * 7 + 256) >> 9];
   s.k3 = kn(kv[2], -256, 256);
-  if (!s.init) { s.init = 1; s.rs = rnd32() | 1; s.k1 = k1; s.hands = h; table(s, n); }
+  if (!s.init) { s.init = 1; s.rs = rnd32() | 1; s.k1 = k1; s.hands = h; s.star = starred(s); table(s, n); }
   if (h !== s.hands) { s.hands = h; for (let i = 0; i < s.n; i++) fit(s, s.M[i]); s.again = 16; }
   if (k1 !== s.k1) { s.k1 = k1; s.again = 16; }
+  s.star = starred(s);
   if (n !== s.n) table(s, n);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
@@ -370,10 +381,10 @@ export function draw(display, params) {
     if (m.ph === POUR) {
       const q = m.ring, w = m.way[q], one = s.hands > 8 || w, k = m.k, r0 = m.r0[q], h = m.r1[q] - r0, zig = (m.t * 41) & 1023, z = zig < 512 ? zig * 2 : 2047 - zig * 2;
       const r = w === 2 ? r0 + ((h * k) >> 10) : r0 + ((h * z) >> 10);
-      const u = w === 2 ? ((z - 512) * 3) >> 0 : one ? k * 4 - 2048 : k * 2; // from the middle of what one hand pours
+      const u = w === 2 ? (z - 512) * 3 : one ? k * 4 - 2048 : k * 2; // from the middle of what one hand pours
       for (let j = 0; j < s.hands; j++) for (let g = one ? 1 : -1; g < 2; g += 2) {
-        const a = tdiv(j * 4096 + u * g, s.hands) - 1024, c = cs(a), v = sn(a);
-        for (let e = 7; e >= 0; e--) { const d = r + e * 256; dot(m.cx * 256 + ((c * d) >> 10), m.cy * 256 + ((v * d) >> 10), 110 + e * 18, e ? mix(0xfff0c8, 0xb06428, e * 32) : 0xffffff, 256); }
+        const a0 = tdiv(j * 4096 + u * g, s.hands), a = a0 - 1024, rt = tdiv(r * 1024, 1024 + pull(s, a0)), c = cs(a), v = sn(a);
+        for (let e = 7; e >= 0; e--) { const d = rt + e * 256; dot(m.cx * 256 + ((c * d) >> 10), m.cy * 256 + ((v * d) >> 10), 110 + e * 18, e ? mix(0xfff0c8, 0xb06428, e * 32) : 0xffffff, 256); }
       }
     }
     if (m.ph === SWEEP || m.ph === PUSH) {
