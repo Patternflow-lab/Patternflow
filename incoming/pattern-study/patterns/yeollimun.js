@@ -52,17 +52,34 @@ const LIT = new Int32Array(32 * 64);
 for (let j = 0; j < 32; j++)
   for (let i = 0; i < 64; i++) {
     const q = (i * 2 - 63) * 4, z = isqrt(65536 - q * q), m = (j - 16) * 22, n = isqrt(65536 + m * m);
-    const nx = tdiv(q * 256, n), ny = tdiv(m * 256, n), nz = tdiv(z * 256, n);
-    const l = clip((-150 * nx - 96 * ny + 180 * nz) >> 8, 0, 256);
-    let g = clip((-100 * nx - 84 * ny + 220 * nz) >> 8, 0, 256);
-    g = (g * g) >> 8; g = (g * g) >> 8; g = (g * g) >> 8; g = (g * g) >> 8;
+    const nx = tdiv(q * 256, n), ny = tdiv(-m * 256, n), nz = tdiv(z * 256, n);
+    const l = clip((-164 * nx - 74 * ny + 184 * nz) >> 8, 0, 256);
+    let g = clip((-112 * nx - 70 * ny + 220 * nz) >> 8, 0, 256);
+    for (let k = 0; k < 5; k++) g = (g * g) >> 8;
     const b = clip((236 * nx - 40 * ny - 90 * nz) >> 8, 0, 256);
-    LIT[j * 64 + i] = (5 + ((l * 43) >> 8)) | (clip((g * 40) >> 8, 0, 63) << 8) | (((b * b) >> 10) << 16);
+    LIT[j * 64 + i] = (3 + ((l * 39) >> 8)) | (((g * 30) >> 8) << 8) | (((b * b) >> 10) << 16);
+  }
+
+// The wheel seen from where we stand: how bright, 1 its edge; how far round, where slip can lie; and a slant
+const WT = 100, WV = new Uint8Array((H - WT) * W), WA = new Int16Array((H - WT) * W), WS = new Uint8Array((H - WT) * W);
+for (let y = WT, i = 0; y < H; y++)
+  for (let x = 0; x < W; x++, i++) {
+    const dx = (x * 2 - 63) * 128, dy = y * 256 - (BASE >> 4), e = tdiv(dy * 256, TILT), d = isqrt(dx * dx + e * e);
+    const e2 = tdiv((dy - 640) * 256, TILT);
+    WA[i] = -1;
+    if (d < 7900) {
+      WV[i] = 46 + ((sn((d >> 4) * 5) * 9) >> 14) + clip((((-dx >> 7) + 30) * 3) >> 2, 0, 70);
+      if (d > 5600) {
+        const q = tdiv(iabs(dx) * 128, d), a = dy < 0 ? 512 - ASN[q] : ASN[q];
+        WA[i] = (dx < 0 ? -a : a) + 1024;
+        WS[i] = d >> 5;
+      }
+    } else if (isqrt(dx * dx + e2 * e2) < 7900) WV[i] = 1;
   }
 
 // Clays: in the shade, as they are, in the light
 const DYE = [
-  [[52, 44, 56], [226, 214, 190], [255, 255, 246]], // porcelain
+  [[40, 38, 60], [226, 216, 200], [255, 255, 255]], // porcelain
   [[0, 34, 34], [58, 158, 124], [196, 255, 220]], // celadon
   [[46, 6, 4], [186, 52, 20], [255, 176, 120]], // iron red
   [[4, 4, 14], [26, 30, 56], [130, 150, 200]], // ink
@@ -70,15 +87,13 @@ const DYE = [
   [[60, 26, 0], [240, 158, 20], [255, 240, 160]], // ochre
   [[62, 6, 14], [242, 74, 62], [255, 200, 170]], // coral
   [[0, 40, 56], [0, 150, 178], [150, 250, 250]], // turquoise
-  [[44, 8, 48], [168, 54, 150], [255, 180, 236]], // plum
-  [[40, 40, 10], [150, 160, 40], [240, 250, 160]], // moss
 ];
 const RAMP = new Int32Array(DYE.length * 64);
 DYE.forEach((T, k) => {
   for (let i = 0; i < 64; i++) {
     let p = 0;
     for (let h = 0; h < 3; h++) {
-      const v = i < 36 ? T[0][h] + tdiv((T[1][h] - T[0][h]) * i, 36) : T[1][h] + tdiv((T[2][h] - T[1][h]) * (i - 36), 27);
+      const v = i < 40 ? T[0][h] + tdiv((T[1][h] - T[0][h]) * i, 40) : T[1][h] + tdiv((T[2][h] - T[1][h]) * (i - 40), 23);
       p = (p << 8) | v;
     }
     RAMP[k * 64 + i] = p;
@@ -86,9 +101,11 @@ DYE.forEach((T, k) => {
 });
 // What is stacked with what
 const STACK = [
-  [0, 1, 3, 0, 2], [0, 4, 0, 7, 3], [0, 6, 7, 0, 3], [0, 2, 5, 0, 3], [0, 8, 6, 0, 4], [0, 1, 5, 0, 7], [0, 4, 6, 0, 5], [0, 3, 6, 0, 2],
+  [0, 1, 3, 0, 2], [0, 4, 0, 7, 3], [0, 6, 7, 0, 3], [3, 0, 2, 3, 5], [0, 1, 5, 0, 7], [4, 0, 2, 0, 5], [0, 3, 6, 0, 2], [7, 0, 3, 0, 4],
 ];
 const LAYERS = [2, 3, 5, 8, 13];
+const WIND = [50, 50, 50, 26, 8]; // how much further Drag may wind them, so that thin ones do not run together
+const BEND = [700, 420, 260, 150]; // how far the layers may bend, once, twice, three and four times round
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rnd = (s, m) => {
@@ -103,8 +120,8 @@ function fresh() {
     rs: 1, acc: 0, t: 0, init: 0, spin: 0, rate: 0,
     R: new Int32Array(M), S: new Int32Array(M), wet: new Int32Array(M), hq: new Int32Array(M + 1),
     warp: new Int8Array(256 * 128), stack: new Uint8Array(256), head: 0, feed: 0, left: 0, now: 0,
-    am: [0, 0, 0, 0], ph: [0, 0, 0, 0], dp: [0, 0, 0, 0],
-    ht: 0, K: 1, form: [0, 0, 0, 0, 0, 0, 0], up: -1, passes: 0, rest: 0, wob: 0, sag: 0,
+    am: [0, 0, 0, 0], to: [0, 0, 0, 0], ph: [0, 0, 0, 0], dp: [0, 0, 0, 0],
+    ht: 0, span: 0, K: 1, form: [0, 0, 0, 0, 0, 0, 0], up: -1, passes: 0, rest: 0, wob: 0, sag: 0,
     k1: 0, k2: 0, k3: 0, k4: 0, o1: 0,
   };
 }
@@ -120,13 +137,14 @@ function lay(s) {
   for (let k = 0; k < 4; k++) {
     s.dp[k] = clip(s.dp[k] + rnd(s, 7) - 3, -14, 14);
     s.ph[k] = (s.ph[k] + s.dp[k]) & 1023;
-    s.am[k] = clip(s.am[k] + rnd(s, 5) - 2, 6, [44, 26, 16, 9][k]);
+    if (rnd(s, 24) === 0) s.to[k] = 64 + rnd(s, BEND[k]);
+    s.am[k] += (s.to[k] - s.am[k]) >> 4;
   }
   const o = s.head * 128;
   for (let a = 0; a < 128; a++) {
     let v = 0;
     for (let k = 0; k < 4; k++) v += s.am[k] * sn(a * 8 * (k + 1) + s.ph[k]);
-    s.warp[o + a] = clip(v >> 14, -127, 127);
+    s.warp[o + a] = clip(v >> 18, -127, 127);
   }
 }
 
@@ -203,6 +221,7 @@ function tick(s) {
     }
   } else {
     s.ht += (s.form[0] - s.ht) >> 6;
+    s.span += (s.ht - s.span) >> 6;
     s.up += 190;
     let h = 0;
     for (let i = 0; i < M; i++) {
@@ -235,9 +254,9 @@ export function update(dt, input, params) {
   if (!s.init) {
     s.rs = rnd32() | 1;
     s.now = rnd(s, STACK.length);
-    for (let k = 0; k < 4; k++) { s.ph[k] = rnd(s, 1024); s.am[k] = 10; }
+    for (let k = 0; k < 4; k++) { s.ph[k] = rnd(s, 1024); s.am[k] = s.to[k] = 160; }
     choose(s);
-    s.ht = s.form[0];
+    s.ht = s.span = s.form[0];
     for (let i = 0; i < M; i++) { lay(s); s.R[i] = 5000; }
     for (let j = 0; j < 8; j++) {
       settle(s);
@@ -272,7 +291,7 @@ export function update(dt, input, params) {
 const mix = (a, b, k) => ((((a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - k) + (b & 0xff00) * k) >>> 8) & 0xff00);
 const add = (c, r, g, b) => (Math.min(255, (c >> 16) + r) << 16) | (Math.min(255, ((c >> 8) & 255) + g) << 8) | Math.min(255, (c & 255) + b);
 // By half LEDs from the top: radius Q8, the row of clay, how far it has been turned, how it leans, how wet, middle
-const RR = new Int32Array(256), ROW = new Int32Array(256), TW = new Int32Array(256), LE = new Int32Array(256), WE = new Int32Array(256), CX = new Int32Array(256);
+const RR = new Int32Array(256), ROW = new Int32Array(256), TW = new Int32Array(256), LE = new Int32Array(256), RL = new Int32Array(256), RG = new Int32Array(256), PH = new Int32Array(256), WE = new Int32Array(256), CX = new Int32Array(256);
 // which clay is at row i of the wall, a round it, 1024 to the turn
 const clay = (s, i, a) => {
   const m = (s.head - i) & 255, o = m * 128, j = (a >> 3) & 127, w = s.warp[o + j];
@@ -284,7 +303,7 @@ export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
   // the stack of clays round the lump
-  const n = LAYERS[clip((s.k2 + 128) >> 8, 0, 4)];
+  const N = (s.k2 + 128) >> 8, n = LAYERS[N];
   for (let k = 0; k < STACK.length; k++)
     for (let a = 0; a < 256; a++) {
       const u = a * n, j = u >> 8, f = u & 255;
@@ -293,15 +312,15 @@ export function draw(display, params) {
       LUT[k * 256 + a] = STACK[k][c % 5];
     }
   // the wall from the foot up
-  const drag = s.k3 < 0 ? 26 - ((-s.k3 * 26) >> 8) : 26 + ((s.k3 * 50) >> 8);
+  const drag = ((s.k3 < 0 ? 104 - ((-s.k3 * 104) >> 8) : 104 + ((s.k3 * WIND[N]) >> 6)) * (s.span >> 4)) >> 9;
   const ridge = s.k4 < 0 ? -s.k4 : 0, lobe = s.k4 > 40 ? s.k4 - 40 : 0;
+  const spin = s.spin >> 8;
   let h = 0, tw = 0, last = 255;
-  const top = 0;
   for (let i = 0; i < M; i++) {
     const y1 = (BASE - h) >> 11;
     h += (s.K * s.hq[i]) >> 12;
     const y0 = (BASE - h) >> 11;
-    tw += (s.S[i] * drag) >> 9; // Q4 of 1024... 
+    tw += (s.S[i] * drag) >> 12; // Q4
     let r = s.R[i];
     if (s.up >= 0) {
       const d = (h >> 4) - s.up, a = iabs(d);
@@ -309,59 +328,84 @@ export function draw(display, params) {
       const b = iabs(d - 1100);
       if (b < 1000) r += ((1000 - b) * 3) >> 3;
     }
-    if (ridge) r += (sn((h >> 4) * 5 >> 5) * ridge) >> 14;
     for (let y = y1; y >= y0 && y >= 0; y--) if (y < 256) {
-      RR[y] = r; ROW[y] = i; TW[y] = tw >> 4; WE[y] = s.wet[i];
+      const f = (y * 73 + 4096) & 1023, t = tw >> 4;
+      RR[y] = r; ROW[y] = i; TW[y] = t; WE[y] = s.wet[i]; PH[y] = f;
+      RL[y] = r; RG[y] = r;
+      if (ridge) {
+        RL[y] += (sn(f + spin - 256) * ridge * 3) >> 15;
+        RG[y] += (sn(f + spin + 256) * ridge * 3) >> 15;
+      }
+      if (lobe) {
+        RL[y] -= ((16384 - sn((spin - 256 - t) * 8)) * lobe) >> 15;
+        RG[y] -= ((16384 - sn((spin + 256 - t) * 8)) * lobe) >> 15;
+      }
       CX[y] = 8064 + ((sn((s.spin >> 8) + (h >> 10)) * (((s.wob + 30) * (h >> 12)) >> 6)) >> 14);
       last = y;
     }
   }
   const foot = BASE >> 11, rim = last;
-  for (let y = foot + 1; y < 256; y++) { RR[y] = RR[foot]; ROW[y] = 0; TW[y] = 0; WE[y] = WE[foot]; CX[y] = CX[foot]; }
+  for (let y = foot + 1; y < 256; y++) { RR[y] = RR[foot]; RL[y] = RL[foot]; RG[y] = RG[foot]; PH[y] = PH[foot]; ROW[y] = 0; TW[y] = 0; WE[y] = WE[foot]; CX[y] = CX[foot]; }
   for (let y = rim; y <= foot; y++) LE[y] = clip(16 + tdiv((RR[Math.min(y + 3, foot)] - RR[Math.max(y - 3, rim)]) * 12, 768), 0, 31);
   for (let y = foot + 1; y < 256; y++) LE[y] = LE[foot];
-  const spin = s.spin >> 8;
-  // the room, the shadow, the wheel
-  for (let y = 0, p = 0; y < H; y++)
+  // the room, and the pot's shadow on its wall
+  for (let y = 0, p = 0; y < H; y++) {
+    const j = clip(y * 2 - 8, 0, 255), sh = j >= rim && j <= foot ? RR[j] : 0, sx = CX[clip(j, rim, foot)] + 3300;
     for (let x = 0; x < W; x++, p++) {
-      const dx = x - 20, dy = y - 44, g = clip(256 - ((dx * dx * 3 + dy * dy) >> 5), 40, 256);
-      let c = (((40 * g) >> 8) << 16) | (((30 * g) >> 8) << 8) | ((64 * g) >> 8);
-      OUT[p] = c;
+      const dx = x - 18, dy = y - 46;
+      let g = clip(256 - ((dx * dx * 3 + dy * dy) >> 5), 50, 256);
+      if (sh) {
+        const d = clip((sh - iabs(x * 256 - sx) + 700) >> 3, 0, 150);
+        g = (g * (256 - d)) >> 8;
+      }
+      OUT[p] = (((50 * g) >> 8) << 16) | (((36 * g) >> 8) << 8) | ((84 * g) >> 8);
     }
-  for (let y = 100; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const dx = (x * 2 - 63) * 128, dy = (y * 256 - (BASE >> 4)), e = tdiv(dy * 256, TILT), d = isqrt(dx * dx + e * e);
-      const e2 = tdiv((dy - 700) * 256, TILT), d2 = isqrt(dx * dx + e2 * e2);
-      if (d < 7800) {
-        const v = 40 + ((sn((d >> 4) * 3) * 10) >> 14) + clip(((-dx >> 7) + 40) >> 1, 0, 60);
-        OUT[y * W + x] = (v << 16) | (v << 8) | (v + 14);
-      } else if (d2 < 7800) OUT[y * W + x] = 0x14121e;
+  }
+  // the wheel, and the slip that rides round on it
+  for (let y = WT, i = 0; y < H; y++)
+    for (let x = 0; x < W; x++, i++) {
+      const w = WV[i];
+      if (!w) continue;
+      let v = w;
+      if (w > 1 && WA[i] >= 0) {
+        const a = WA[i] + spin;
+        if (sn(a * 2 + WS[i]) + sn(a * 3 + 300) > 21000) v += 60;
+      }
+      OUT[y * W + x] = w === 1 ? 0x1c1a2c : (v << 16) | (v << 8) | (v + 18);
     }
   // the pot
   const rt = RR[rim], ct = CX[rim], wall = clip(tdiv(9300000, s.K), 400, 1700), ri = rt - wall;
   const y0 = (rim >> 1) - ((rt * TILT) >> 16) - 1, y1 = (foot >> 1) + ((RR[foot] * TILT) >> 16) + 1;
   for (let y = Math.max(y0, 0); y <= y1 && y < H; y++) {
     const j = y * 2, inside = j >= rim, r = inside ? RR[j] : rt, cx = inside ? CX[j] : ct;
-    for (let x = Math.max(0, (cx - r) >> 8); x < W && x * 256 <= cx + r + 256; x++) {
-      const dx = x * 256 - cx, ax = iabs(dx), cov = r - ax + 128;
+    const inv = tdiv(8388608, r), rl = inside ? RL[j] : rt, rg = inside ? RG[j] : rt;
+    for (let x = Math.max(0, (cx - rl) >> 8); x < W && x * 256 <= cx + rg + 256; x++) {
+      const dx = x * 256 - cx, ax = iabs(dx), cov = (dx < 0 ? rl : rg) - ax + 128;
       if (cov <= 0) continue;
-      const p = y * W + x, q = clip(tdiv(ax * 128, r), 0, 128);
+      const p = y * W + x, q = Math.min((ax * inv) >> 16, 128);
       const Y = j - ((((r * NZ[q]) >> 8) * TILT) >> 15); // where on the wall
       let c = -1;
       if (inside && Y >= rim) {
         if (Y > foot) continue;
         const a = (dx < 0 ? -ASN[q] : ASN[q]) + spin - TW[Y] + 8192;
-        const k = clay(s, ROW[Y], a);
-        let f = dx < 0 ? 64 - (q >> 1) : 64 + (q >> 1);
-        f = clip(f >> 1, 0, 63);
-        if (lobe) f = clip(f + ((sn(a * 8) * lobe * 14) >> 22), 0, 63);
-        const l = LIT[LE[Y] * 64 + f];
-        let v = l & 255;
-        if (lobe) v = (v * (256 - (((16384 - sn(a * 8 + 256)) * lobe) >> 16))) >> 8;
-        v += (((l >> 8) & 255) * WE[Y]) >> 8;
-        c = RAMP[k * 64 + clip(v, 0, 63)];
+        let f = Math.min((dx < 0 ? 128 - q : 128 + q) >> 2, 63);
+        let e = LE[Y], dim = 256;
+        if (lobe) {
+          f = clip(f + ((sn(a * 8 + 256) * lobe) >> 18), 0, 63);
+          dim = 256 - (((16384 - sn(a * 8)) * lobe) >> 16);
+        }
+        if (ridge) {
+          const g = PH[Y] + a + TW[Y];
+          e = clip(e + ((sn(g + 256) * ridge) >> 19), 0, 31);
+          dim = 256 - (((16384 - sn(g)) * ridge) >> 16);
+        }
+        const l = LIT[e * 64 + f], v = clip((((l & 255) * dim) >> 8) + ((((l >> 8) & 255) * WE[Y]) >> 8), 0, 63);
+        // two looks half a LED apart, so an edge between clays is not a stair
+        const k = clay(s, ROW[Y], a + 3), k2 = clay(s, ROW[Math.min(Y + 1, foot)], a - 3);
+        c = RAMP[k * 64 + v];
+        if (k !== k2) c = mix(c, RAMP[k2 * 64 + v], 128);
         const b = l >> 16;
-        c = add(c, b >> 1, b, b * 2);
+        if (b) c = add(c, b >> 1, b, b * 2);
       } else {
         // the rim, and the far wall seen through the mouth
         const dy = y * 256 - rim * 128, ey = tdiv(dy * 256, TILT), d = isqrt(dx * dx + ey * ey);
