@@ -282,6 +282,22 @@ static void tick() {
   }
   for (; have < many; have++) ball(B[have], 1 + have * 255 / many, false);
   if (wait) wait--;
+  // two that would be in one place push each other aside along the tread, the lighter one further
+  for (int32_t i = 1; i < have; i++) {
+    Ball& a = B[i];
+    for (int32_t j = 0; j < i; j++) {
+      Ball& b = B[j];
+      const int32_t n = a.n - b.n;
+      if (n > 2 || n < -2) continue;
+      const int32_t near = a.r + b.r, dw = (a.w - b.w) >> 4;
+      if (iabs(dw) >= near) continue;
+      const int32_t ds = n * D + ((a.f - b.f) >> 4), dh = ((a.h - b.h) >> 4) - n * HH;
+      if (iabs(ds) >= near || iabs(dh) >= near || dw * dw + ds * ds + dh * dh >= near * near) continue;
+      const int32_t push = dw < 0 ? -90 : 90;
+      a.vw = clip(a.vw + push * b.r / near, -900, 900);
+      b.vw = clip(b.vw - push * a.r / near, -900, 900);
+    }
+  }
   for (int32_t i = 0; i < have; i++) {
     Ball& b = B[i];
     b.k = i < many ? imin(b.k + 12, 256) : b.k - 16;
@@ -354,6 +370,12 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// the first LED past an edge, into 256ths of a LED beyond it: where the edge crosses a LED it is some of each
+static inline void edge(uint32_t* p, int32_t y, int32_t into, uint32_t c) {
+  if (into < 128 && y) c = mix(p[-1], c, (uint32_t)(128 + into));
+  else if (into < 256 && y) p[-1] = mix(p[-1], c, (uint32_t)(into - 128));
+  *p = c;
+}
 static void stairs() {
   const int32_t cp = (cam * P) >> 16, cd = (cam * D) >> 16, tan = sx * 256 / (cx >> 6), tw = sx * 256 / ST;  // Q14, Q8
   for (int32_t x = 0; x < W; x++) X0[x] = (x * 256 - 8064) * 256 / (cx >> 6);
@@ -376,36 +398,31 @@ static void stairs() {
       S[1024 + j] = lit(r1, (r >> 4) + (lb[i] >> 5), (v >> 4) + (lb[i + 1] >> 5), (b >> 4) + (lb[i + 2] >> 5));
     }
     for (int32_t x = 0; x < W; x++) {
-      // q is how far down from the back of the step a LED is
       const int32_t top = k * P - cp + (((x * 256 - 8064) * m) >> 14) + 16384;  // the back edge on the panel
+      const int32_t end = imin((top + P + 127) >> 8, H), ye = imin((top + T + 127) >> 8, end), yn = imin((top + nose + 127) >> 8, end);
       int32_t y = imax((top + 127) >> 8, 0);
-      const int32_t end = imin((top + P + 127) >> 8, H);
       if (y >= end) continue;
-      int32_t q = y * 256 + 128 - top;
       uint32_t* p = BUF + x * H + y;
-      const int32_t w0 = X0[x] + wk, wr = ((w0 + run) >> 8) & 255;
-      for (; y < end; y++, p++, q += 256) {
-        uint32_t c;
-        int32_t into;
-        if (q < T) {
-          const int32_t i = ((w0 + ((q * tw) >> 8)) >> 8) & 255;
-          if (q < nose) {
-            c = mix(S[i], S[256 + i], (uint32_t)((q * kT) >> 16));
-            into = q;
-          } else {
-            c = S[512 + i];
-            into = q - nose;
-          }
-        } else {
-          c = mix(S[768 + wr], S[1024 + wr], (uint32_t)(((q - T) * kR) >> 16));
-          into = q - T;
+      const int32_t w0 = X0[x] + wk, q0 = y * 256 + 128 - top;  // how far down from the back of the step the first LED is
+      int32_t w = w0 * 256 + q0 * tw, f = q0 * kT;
+      if (y < yn) {
+        const int32_t i = (w >> 16) & 255;
+        edge(p, y, q0, mix(S[i], S[256 + i], (uint32_t)(f >> 16)));
+        for (y++, p++, w += tw * 256, f += kT * 256; y < yn; y++, p++, w += tw * 256, f += kT * 256) {
+          const uint32_t* c = S + ((w >> 16) & 255);
+          *p = mix(c[0], c[256], (uint32_t)(f >> 16));
         }
-        // where an edge crosses a LED it is some of each
-        if (into < 256 && y) {
-          if (into < 128) c = mix(p[-1], c, (uint32_t)(128 + into));
-          else p[-1] = mix(p[-1], c, (uint32_t)(into - 128));
-        }
-        *p = c;
+      }
+      if (y < ye) {
+        edge(p, y, y * 256 + 128 - top - nose, S[512 + ((w >> 16) & 255)]);
+        for (y++, p++, w += tw * 256; y < ye; y++, p++, w += tw * 256) *p = S[512 + ((w >> 16) & 255)];
+      }
+      if (y < end) {
+        const int32_t i = ((w0 + run) >> 8) & 255, q = y * 256 + 128 - top - T;
+        const uint32_t a = S[768 + i], b = S[1024 + i];
+        f = q * kR;
+        edge(p, y, q, mix(a, b, (uint32_t)(f >> 16)));
+        for (y++, p++, f += kR * 256; y < end; y++, p++, f += kR * 256) *p = mix(a, b, (uint32_t)(f >> 16));
       }
     }
   }

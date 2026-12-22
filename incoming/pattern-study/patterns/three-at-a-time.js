@@ -218,6 +218,21 @@ function tick(s) {
   const { many } = s;
   while (s.b.length < many) s.b.push(ball(s, 1 + tdiv(s.b.length * 255, many), false));
   if (s.wait) s.wait--;
+  // two that would be in one place push each other aside along the tread, the lighter one further
+  for (let i = 1; i < s.b.length; i++) {
+    const a = s.b[i];
+    for (let j = 0; j < i; j++) {
+      const b = s.b[j], n = a.n - b.n;
+      if (n > 2 || n < -2) continue;
+      const near = a.r + b.r, dw = (a.w - b.w) >> 4;
+      if (iabs(dw) >= near) continue;
+      const ds = n * s.D + ((a.f - b.f) >> 4), dh = ((a.h - b.h) >> 4) - n * s.HH;
+      if (iabs(ds) >= near || iabs(dh) >= near || dw * dw + ds * ds + dh * dh >= near * near) continue;
+      const push = dw < 0 ? -90 : 90;
+      a.vw = clip(a.vw + tdiv(push * b.r, near), -900, 900);
+      b.vw = clip(b.vw - tdiv(push * a.r, near), -900, 900);
+    }
+  }
   for (let i = 0; i < s.b.length; i++) {
     const b = s.b[i];
     b.k = i < many ? Math.min(b.k + 12, 256) : b.k - 16;
@@ -302,6 +317,13 @@ function lit(c, r, g, b) {
 }
 const dim = (c, k) => ((((c & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((c & 0xff00) * k) >>> 8) & 0xff00);
 
+// the first LED past an edge, into 256ths of a LED beyond it: where the edge crosses a LED it is some of each
+function edge(buf, p, y, into, c) {
+  if (into < 128 && y) c = mix(buf[p - 1], c, 128 + into);
+  else if (into < 256 && y) buf[p - 1] = mix(buf[p - 1], c, into - 128);
+  buf[p] = c;
+}
+
 const X0 = new Int32Array(W);
 export function draw(display, params) {
   const s = params.st, { buf, S, L, P, D, T, m, sx, cx } = s;
@@ -326,34 +348,29 @@ export function draw(display, params) {
       S[1024 + j] = lit(r1, (r >> 4) + R, (g >> 4) + G, (b >> 4) + B);
     }
     for (let x = 0; x < W; x++) {
-      // q is how far down from the back of the step a LED is
       const top = k * P - cp + (((x * 256 - 8064) * m) >> 14) + 16384; // the back edge on the panel
-      let y = Math.max((top + 127) >> 8, 0);
-      const end = Math.min((top + P + 127) >> 8, H);
+      const end = Math.min((top + P + 127) >> 8, H), ye = Math.min((top + T + 127) >> 8, end), yn = Math.min((top + nose + 127) >> 8, end);
+      let y = Math.max((top + 127) >> 8, 0), p = x * H + y;
       if (y >= end) continue;
-      let q = y * 256 + 128 - top, p = x * H + y;
-      const w0 = X0[x] + wk, wr = ((w0 + ((D * tan) >> 14)) >> 8) & 255;
-      for (; y < end; y++, p++, q += 256) {
-        let c, into;
-        if (q < T) {
-          const i = ((w0 + ((q * tw) >> 8)) >> 8) & 255;
-          if (q < nose) {
-            c = mix(S[i], S[256 + i], (q * kT) >> 16);
-            into = q;
-          } else {
-            c = S[512 + i];
-            into = q - nose;
-          }
-        } else {
-          c = mix(S[768 + wr], S[1024 + wr], ((q - T) * kR) >> 16);
-          into = q - T;
+      const w0 = X0[x] + wk, q0 = y * 256 + 128 - top; // how far down from the back of the step the first LED is
+      let w = w0 * 256 + q0 * tw, g = q0 * kT;
+      if (y < yn) {
+        const i = (w >> 16) & 255;
+        edge(buf, p, y, q0, mix(S[i], S[256 + i], g >> 16));
+        for (y++, p++, w += tw * 256, g += kT * 256; y < yn; y++, p++, w += tw * 256, g += kT * 256) {
+          const i = (w >> 16) & 255;
+          buf[p] = mix(S[i], S[256 + i], g >> 16);
         }
-        // where an edge crosses a LED it is some of each
-        if (into < 256 && y) {
-          if (into < 128) c = mix(buf[p - 1], c, 128 + into);
-          else buf[p - 1] = mix(buf[p - 1], c, into - 128);
-        }
-        buf[p] = c;
+      }
+      if (y < ye) {
+        edge(buf, p, y, y * 256 + 128 - top - nose, S[512 + ((w >> 16) & 255)]);
+        for (y++, p++, w += tw * 256; y < ye; y++, p++, w += tw * 256) buf[p] = S[512 + ((w >> 16) & 255)];
+      }
+      if (y < end) {
+        const i = ((w0 + ((D * tan) >> 14)) >> 8) & 255, a = S[768 + i], b = S[1024 + i], q = y * 256 + 128 - top - T;
+        g = q * kR;
+        edge(buf, p, y, q, mix(a, b, g >> 16));
+        for (y++, p++, g += kR * 256; y < end; y++, p++, g += kR * 256) buf[p] = mix(a, b, g >> 16);
       }
     }
   }
