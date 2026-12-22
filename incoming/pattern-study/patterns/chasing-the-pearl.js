@@ -608,6 +608,9 @@ function put(s, p, c, h, key) {
 }
 const reach = (hq) => (hq < 40 ? 1 : hq < 72 ? 3 : 5);
 
+// the brush at the end of a tail: full a third of the way in, and drawn together where it is tied
+const brush = (tl) => (tl < 3600 ? 20 + tdiv(tl, 16) : 245 - tdiv((tl - 3600) * 169, 2600));
+
 // a rib of a body: q is how far along its path it stands, steps Q8, and hs where the head is
 function rib(s, d, q, hs) {
   const i = q >> 8, f = q & 255, j = i & NM, k = (i + 1) & NM;
@@ -617,7 +620,7 @@ function rib(s, d, q, hs) {
   let w = (d.w * s.wf) >> 8;
   w = (w * (256 - (((SIN[(((hr * d.ih) >> 10) + 256) & 1023] + 16384) * s.pf) >> 15))) >> 8;
   w = (w * (214 + h)) >> 8; // nearer the eye, larger
-  if (tl < 11520) w = tdiv(w * (tl + 1500), 13020); // the tail
+  if (tl < 14000) w = tl > 6200 ? tdiv(w * (tl - 2900), 11100) : (w * brush(tl)) >> 8; // the tail
   w = w < 50 ? 50 : w;
   // and the ruffle flutters
   w += (w * (s.rk + ((SIN[((bl >> 2) + s.t * 14) & 1023] * s.rk) >> 16))) >> 8;
@@ -652,7 +655,7 @@ function slice(s, d, a, b, mid, key) {
   const lt = (((a.a + ((((b.a - a.a + 512) & 1023) - 512) >> 1)) & 1023) >> 4) * 64;
   const base = d.lv * 4 * RW + (hq >> 4), h = reach(hq);
   const ho = (((a.bl >> 4) * d.ih) >> 16) * d.w * 9; // the last hoop before the far rib
-  const hoop = s.rf > 100 && ho + 400 > b.bl;
+  const tuft = d.len * 192 - 4500, end = a.bl + 1000 > tuft, hoop = !end && s.rf > 100 && ho + 400 > b.bl;
   for (let y = o.top; y < o.bot; y++) {
     const [x0, x1] = span(o, y);
     for (let x = x0; x < x1; x++) {
@@ -661,7 +664,8 @@ function slice(s, d, a, b, mid, key) {
       const c = ((V + y * VY + x * VX) >> 16) & 63, bq = (B + y * 64 * Nx - x * 64 * Ny) >> 12;
       let e = s.TX[(bq & 1984) + c];
       if (e < 0) continue;
-      if (hoop && bq >= ho && bq < ho + 300 && e < RW) e = RW + 43;
+      if (end && bq > tuft) e = 3 * RW + (c & 4 ? 48 : 30); // the hair of the brush, in the colour of the mane
+      else if (hoop && bq >= ho && bq < ho + 300 && e < RW) e = RW + 43;
       put(s, p, base + e + s.LT[lt + c], h, key);
     }
   }

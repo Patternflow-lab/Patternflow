@@ -763,6 +763,9 @@ static void cast(int32_t when) {
   }
 }
 
+// the brush at the end of a tail: full a third of the way in, and drawn together where it is tied
+static inline int32_t brush(int32_t tl) { return tl < 3600 ? 20 + tl / 16 : 245 - (tl - 3600) * 169 / 2600; }
+
 // a rib of a body: q is how far along its path it stands, steps Q8, and hs where the head is
 static void rib(const Dragon& d, int32_t q, int32_t hs, Rib& o) {
   const int32_t i = q >> 8, f = q & 255, j = i & NM, k = (i + 1) & NM;
@@ -776,7 +779,7 @@ static void rib(const Dragon& d, int32_t q, int32_t hs, Rib& o) {
   int32_t w = (d.w * wf) >> 8;
   w = (w * (256 - (((cs((hr * d.ih) >> 10) + 16384) * pf) >> 15))) >> 8;
   w = (w * (214 + h)) >> 8;  // nearer the eye, larger
-  if (tl < 11520) w = w * (tl + 1500) / 13020;  // the tail
+  if (tl < 14000) w = tl > 6200 ? w * (tl - 2900) / 11100 : (w * brush(tl)) >> 8;  // the tail
   w = w < 50 ? 50 : w;
   // and the ruffle flutters
   w += (w * (rk + ((sn((bl >> 2) + t * 14) * rk) >> 16))) >> 8;
@@ -790,9 +793,11 @@ static void rib(const Dragon& d, int32_t q, int32_t hs, Rib& o) {
 }
 
 // a row of a slice, m the LEDs of it: V and B are how far across the body its first LED is, 65536 to a 32nd,
-// and how far behind the head, LEDs Q20, and VX and BX how that goes by the LED. HOOP: a hoop may lie in
-// it. DIM: some of it lies in the shadow s. It returns the LEDs it covers
-template <bool HOOP, bool DIM>
+// and how far behind the head, LEDs Q20, and VX and BX how that goes by the LED. PART: whether
+// a hoop or the brush of the tail may lie in it, and ho where. DIM: some of it lies in the shadow s. It
+// returns the LEDs it covers
+enum : int32_t { CLOTH, HOOP, BRUSH };
+template <int32_t PART, bool DIM>
 static inline uint64_t row(uint64_t m, uint64_t s, int32_t y, int32_t V, int32_t VX, int32_t B, int32_t BX, const int8_t* lt, int32_t base, int32_t ho) {
   uint64_t got = m;
   do {
@@ -801,7 +806,8 @@ static inline uint64_t row(uint64_t m, uint64_t s, int32_t y, int32_t V, int32_t
     if (e < 0) {
       got ^= m & (0 - m);
     } else {
-      if (HOOP && (uint32_t)(bq - ho) < 300u && e < RW) e = RW + 43;
+      if (PART == BRUSH && bq > ho) e = 3 * RW + (c & 4 ? 48 : 30);
+      if (PART == HOOP && (uint32_t)(bq - ho) < 300u && e < RW) e = RW + 43;
       e += lt[c];
       e += base;
       put(x, y, DIM && ((s >> x) & 1) ? dim(e) : e);
@@ -811,14 +817,14 @@ static inline uint64_t row(uint64_t m, uint64_t s, int32_t y, int32_t V, int32_t
   return got;
 }
 // and all its rows, q where they are kept for its shadow
-template <bool HOOP>
+template <int32_t PART>
 static void fill(Shape& o, uint64_t* q, int32_t V, int32_t VX, int32_t VY, int32_t B, int32_t BX, int32_t BY, const int8_t* lt, int32_t base, int32_t ho) {
   V += o.top * VY;
   B += o.top * BY;
   for (int32_t y = o.top; y < o.bot; y++, V += VY, B += BY) {
     uint64_t m = next(o, y);
     if (m) {
-      m = m & SH[y] ? row<HOOP, true>(m, SH[y], y, V, VX, B, BX, lt, base, ho) : row<HOOP, false>(m, 0, y, V, VX, B, BX, lt, base, ho);
+      m = m & SH[y] ? row<PART, true>(m, SH[y], y, V, VX, B, BX, lt, base, ho) : row<PART, false>(m, 0, y, V, VX, B, BX, lt, base, ho);
       CV[y] |= m;
     }
     *q++ = m;
@@ -849,8 +855,10 @@ static void slice(const Dragon& d, const Rib& a, const Rib& b, int32_t mx, int32
   const int32_t base = d.lv * 4 * RW + (hq >> 4);
   const int32_t ho = (((a.bl >> 4) * d.ih) >> 16) * d.w * 9;  // the last hoop before the far rib
   uint64_t* q = lay(o.top, o.bot - o.top, hq, when);
-  if (rf > 100 && ho + 400 > b.bl) fill<true>(o, q, V, VX, VY, B, -64 * Ny, 64 * Nx, lt, base, ho);
-  else fill<false>(o, q, V, VX, VY, B, -64 * Ny, 64 * Nx, lt, base, ho);
+  const int32_t tuft = d.len * 192 - 4500;
+  if (a.bl + 1000 > tuft) fill<BRUSH>(o, q, V, VX, VY, B, -64 * Ny, 64 * Nx, lt, base, tuft);
+  else if (rf > 100 && ho + 400 > b.bl) fill<HOOP>(o, q, V, VX, VY, B, -64 * Ny, 64 * Nx, lt, base, ho);
+  else fill<CLOTH>(o, q, V, VX, VY, B, -64 * Ny, 64 * Nx, lt, base, 0);
 }
 
 // a head, turned the way it goes and shaken a little
