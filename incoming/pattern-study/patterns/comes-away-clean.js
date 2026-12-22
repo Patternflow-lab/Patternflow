@@ -47,7 +47,7 @@ const ST = sn(76), CT = cs(76); // the eye looks down on the wall by 27 degrees
 const FLAT = 214;
 
 const newLayer = () => ({
-  pic: new Uint8Array(N), ramp: new Uint32Array(256), made: 0, kind: 0, seed: 0, u: 0, v: 0, w: 0, disc: new Int32Array(28),
+  pic: new Uint8Array(N), ramp: new Uint32Array(256), made: 0, kind: 0, seed: 0, u: 0, v: 0, w: 0, on: 0, disc: new Int32Array(28),
   ph: 0, pv: 0, nc: 0, nr: 0, XB: new Int16Array(MC + 1), YB: new Int16Array(MR + 1), CI: new Uint8Array(W), RI: new Uint8Array(H), CX: new Uint8Array(W), CY: new Uint8Array(H),
   gone: new Uint8Array(MC), e: 0, sl: 0,
 });
@@ -58,6 +58,7 @@ const newState = () => {
   return { init: 0, rs: 1, acc: 0, t: 0, L, P, first: 0, pal: -1, pal2: -1, kind: -1, k1: 0, k2: 512, k3: 0, k4: 15, cw: 0, ch: 0, d: 0, tall: 0 };
 };
 // ---- a layer ----------------------------------------------------------------------------------------------------------------
+const pale = (c) => (c >> 16) + ((c >> 8) & 255) + (c & 255) > 600;
 function design(s, L) {
   let p; do p = rnd(s, 8); while (p === s.pal || p === s.pal2);
   s.pal2 = s.pal; s.pal = p;
@@ -65,7 +66,8 @@ function design(s, L) {
   for (let i = 0; i < 256; i++) { const q = i * 3, a = o + way * (q >> 8); L.ramp[i] = mix(C[a & 3], C[(a + way) & 3], clip(((q & 255) - 88) * 3, 0, 256)); }
   do p = rnd(s, 7); while (p === s.kind);
   s.kind = L.kind = p; L.seed = rnd(s, 4096) * 8; L.w = rnd(s, 4); L.u = 8 + rnd(s, 48); L.v = 16 + rnd(s, 96);
-  for (let i = 0; i < 7; i++) { L.disc[i * 4] = rnd(s, 64); L.disc[i * 4 + 1] = rnd(s, 128); L.disc[i * 4 + 2] = 8 + rnd(s, 14); L.disc[i * 4 + 3] = 85 + 85 * rnd(s, 3); }
+  for (let i = 0; i < 7; i++) { L.disc[i * 4] = rnd(s, 64); L.disc[i * 4 + 1] = rnd(s, 128); L.disc[i * 4 + 2] = 8 + rnd(s, 14); L.disc[i * 4 + 3] = 1 + rnd(s, 3); }
+  L.on = 0; while (pale(C[(o + way * L.on) & 3])) L.on++; // discs lie on a soap that is not the pale one, or pale dice fall on a pale wall
   L.ph = rnd(s, 256); L.pv = rnd(s, 256); L.made = 0;
 }
 const root = (dx, dy) => isqrt((dx * dx + dy * dy) * 256); // 16ths of a LED
@@ -78,7 +80,7 @@ function angle(x, y) { // 1024 to the turn
 function paint(L, rows) { // some more rows of its picture
   for (; rows > 0 && L.made < H; rows--, L.made++) for (let y = L.made, x = 0; x < W; x++) {
     let v = 0;
-    if (L.kind === 4) { for (let i = 0; i < 28; i += 4) { const q = root(x - L.disc[i], y - L.disc[i + 1]) - L.disc[i + 2] * 16; if (q < 0) v = q < -80 && q > -128 ? 0 : L.disc[i + 3]; } }
+    if (L.kind === 4) { v = L.on * 85; for (let i = 0; i < 28; i += 4) { const q = root(x - L.disc[i], y - L.disc[i + 1]) - L.disc[i + 2] * 16; if (q < 0) v = ((L.on + (q < -80 && q > -128 ? 0 : L.disc[i + 3])) & 3) * 85; } }
     else {
       const n = noise(x * 9, y * 9, L.seed);
       if (L.kind === 0) v = n * 3 + x * L.w + y * 2;

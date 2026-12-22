@@ -52,7 +52,7 @@ float scoreK = 0.0f, diceK = 2.0f, bladeK = 0.0f, clingK = 0.06f;  // where the 
 struct Layer {
   uint32_t ramp[256], bare[256];  // its colours, and as they are before it is scored
   uint8_t pic[N], SH[N];  // the picture, and how bright the scored face is
-  int32_t made, kind, seed, u, v, w, ph, pv, nc, nr, e, sl;
+  int32_t made, kind, seed, u, v, w, on, ph, pv, nc, nr, e, sl;
   int32_t disc[28];
   int16_t XB[MC + 1], YB[MR + 1];
   uint8_t CI[W], CX[W], RI[H], CY[H], gone[MC];
@@ -129,6 +129,7 @@ void setup() {
 }
 
 // ---- a layer --------------------------------------------------------------------------------------------------------
+static inline bool pale(uint32_t c) { return (c >> 16) + ((c >> 8) & 255) + (c & 255) > 600; }
 static void design(Layer& L) {
   int32_t p;
   do p = rnd(8);
@@ -153,8 +154,10 @@ static void design(Layer& L) {
     L.disc[i] = rnd(64);
     L.disc[i + 1] = rnd(128);
     L.disc[i + 2] = 8 + rnd(14);
-    L.disc[i + 3] = 85 + 85 * rnd(3);
+    L.disc[i + 3] = 1 + rnd(3);
   }
+  L.on = 0;  // discs lie on a soap that is not the pale one, or pale dice fall on a pale wall
+  while (pale(C[(o + way * L.on) & 3])) L.on++;
   L.ph = rnd(256);
   L.pv = rnd(256);
   L.made = 0;
@@ -175,12 +178,12 @@ static void paint(Layer& L, int32_t rows) {  // some more rows of its picture
     uint8_t* const row = L.pic + y * W;
     if (L.kind == 4) {
       for (int32_t x = 0; x < W; x++) {
-        int32_t v = 0;
+        int32_t v = L.on * 85;
         for (int32_t i = 0; i < 28; i += 4) {
           const int32_t dx = x - L.disc[i], dy = y - L.disc[i + 1], r = L.disc[i + 2];
           if (dx * dx + dy * dy >= r * r) continue;
           const int32_t q = root(dx, dy) - r * 16;
-          if (q < 0) v = q < -80 && q > -128 ? 0 : L.disc[i + 3];
+          if (q < 0) v = ((L.on + (q < -80 && q > -128 ? 0 : L.disc[i + 3])) & 3) * 85;
         }
         row[x] = (uint8_t)v;
       }
