@@ -76,9 +76,10 @@ static const Kind PAL[NK] = {
     {13, {{240, 160, 0}, {255, 200, 20}, {255, 224, 110}, {255, 244, 200}, {255, 250, 190}, {240, 160, 0}, {240, 160, 0}, {240, 160, 0}, {240, 160, 0}}},  // yellow pepper
     {14, {{80, 10, 90}, {236, 236, 190}, {190, 10, 60}, {226, 50, 80}, {255, 200, 130}, {90, 0, 30}, {80, 10, 90}, {80, 10, 90}, {80, 10, 90}}},  // fig
 };
-// the cloth under them, by turns
+// the checked cloth under them, by turns
 constexpr int32_t NL = 6;
-static const uint8_t CLOTH[NL][3] = {{18, 74, 92}, {70, 26, 96}, {16, 50, 120}, {110, 22, 60}, {20, 84, 60}, {120, 60, 10}};
+static const uint8_t CLOTH[NL][3] = {{18, 74, 92}, {70, 26, 96}, {16, 50, 120}, {110, 22, 60}, {20, 84, 60}, {50, 56, 84}};
+static const int16_t CHK[3] = {150, 214, 290};  // its checks, where two threads of the colour cross, one, and none, 256 to the colour
 
 // where in an LED it is looked up, by turns, LEDs Q8: a frame is half its own and half the one before
 static const int32_t AT[2] = {64, 192};
@@ -110,7 +111,7 @@ struct Slice {
 };
 static Slice* SL;
 static uint32_t* WAS;  // the frame before, as it was looked up
-static int32_t init = 0, t = 0, acc = 0, n = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, jolt = 1500, cl = 0, ct = 0, fr = 0;
+static int32_t init = 0, t = 0, acc = 0, n = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 15, jolt = 1500, cl = 0, cn = 0, ct = 0, fl = 0, fr = 0;
 static uint32_t rs = 1;
 
 static inline int32_t tdiv(int32_t a, int32_t b) { return a / b; }
@@ -163,8 +164,8 @@ static int32_t knob256(float v, int32_t lo, int32_t hi) {
 // segment, e how far from the wall.
 static int32_t vox(int32_t k, int32_t z, int32_t p, int32_t f, int32_t lat, int32_t e) {
   switch (k) {
-    case 0: {  // citrus
-      const int32_t r = hyp(z, p);
+    case 0: {  // citrus, drawn out at its ends
+      const int32_t r = hyp(z, (p * (284 + (z >> 4))) >> 8);
       if (r > 1000) return 0;
       if (r > 935) return 1;
       if (r > 862 || p < 62) return 2;
@@ -186,25 +187,25 @@ static int32_t vox(int32_t k, int32_t z, int32_t p, int32_t f, int32_t lat, int3
       return r < 520 ? 6 : r < 760 ? 7 : 8;
     }
     case 2: {  // watermelon
-      const int32_t r = hyp(z, p);
+      const int32_t r = hyp(z, (p * 338) >> 8);
       if (r > 1000) return 0;
       if (r > 940) return f + (hash(z >> 6, 3, 1) & 3) < 9 ? 1 : 2;
       if (r > 885) return 3;
       if (r > 840) return 4;
       for (int32_t i = 0; i < 2; i++) {
-        const int32_t zc = iabs(((z + i * 150) % 300) - 150), dp = iabs(p - (i ? 380 : 610));
-        const int32_t l = i ? iabs(lat - 100) : lat;
+        const int32_t zc = iabs(((z + i * 150) % 300) - 150), dp = iabs(p - (i ? 270 : 450));
+        const int32_t l = i ? iabs(lat - 80) : lat;
         if (r < 760 && tdiv(dp * dp, 8) + tdiv(l * l, 3) + tdiv(zc * zc, 5) < 1000) return 5;
       }
       return r < 470 ? 6 : r < 730 ? 7 : 8;
     }
     case 3: {  // dragon fruit
-      const int32_t q = (p * 284) >> 8, r = hyp(z, q);
+      const int32_t q = (p * 330) >> 8, r = hyp(z, q);
       const int32_t zc = iabs((z % 380) - 190);
       const int32_t tip = 160 - f * 17 - (zc >> 1);
       if (r > 850) return r < 850 + tip ? (r > 905 ? 2 : 1) : 0;
       if (r > 775) return 1;
-      const int32_t h = hash(tdiv(lat, 62), tdiv(p, 62), tdiv(z, 62));
+      const int32_t h = hash(tdiv(lat, 62), tdiv(p, 62), tdiv(z, 62) + 7);
       return h < 44 ? 4 : r > 735 ? 5 : 3;
     }
     case 4: {  // beet, onion
@@ -428,11 +429,13 @@ static void tick() {
     jolt = 1800 + rnd(1800);
     for (int32_t i = 0; i < MF; i++) F[i].go = rnd(50);
   }
-  ct++;
-  if (ct > 2700) {
+  // another cloth, dyed over five seconds
+  if (++ct == 2700) cn = (cl + 1 + rnd(NL - 1)) % NL;
+  if (ct == 3000) {
     ct = 0;
-    cl = (cl + 1 + rnd(NL - 2)) % NL;
+    cl = cn;
   }
+  fl = (fl + 9) & 4095;
   for (int32_t i = 0; i < MF; i++) {
     Fruit& b = F[i];
     const int32_t want = i < n ? (((RL[c] * b.q) >> 8) * (1024 - fan)) >> 10 : 0;
@@ -504,7 +507,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t c = CNT[(k2 + 128) >> 8];
   if (!init) {
     rs = (uint32_t)esp_random();
-    cl = rnd(NL);
+    cl = cn = rnd(NL);
     n = c;
     for (int32_t i = 0; i < n; i++) {
       F[i].r = 256;
@@ -604,19 +607,30 @@ void draw() {
   const int32_t no = slices(), at = AT[fr & 1];
   const bool first = fr == 0;
   fr = fr == 2 ? 1 : fr + 1;
-  uint32_t cloth[3];  // the cloth, and in one shadow and two
-  for (int32_t i = 0; i < 3; i++) {
-    const int32_t l = 256 - i * 72;
-    cloth[i] = (uint32_t)(((CLOTH[cl][0] * l) >> 8) << 16 | ((CLOTH[cl][1] * l) >> 8) << 8 | (CLOTH[cl][2] * l) >> 8);
-  }
+  // two rows of the cloth, where a thread of the colour runs along it and where none does, each as it is and
+  // in one shadow and two
+  uint32_t cloth[6][W];
+  const int32_t dye = clip(ct - 2700, 0, 300);
+  for (int32_t k = 0; k < 6; k++)
+    for (int32_t i = 0; i < 2; i++) {
+      const int32_t l = (CHK[(k & 1) + i] * (256 - (k >> 1) * 72)) >> 8;
+      uint32_t p = 0;
+      for (int32_t h = 0; h < 3; h++) {
+        const int32_t c = CLOTH[cl][h];
+        p = p << 8 | (uint32_t)(((c + (CLOTH[cn][h] - c) * dye / 300) * l) >> 8);
+      }
+      for (int32_t x = 0; x < W; x++)
+        if ((((x + 4) >> 3) & 1) == i) cloth[k][x] = p;
+    }
   uint32_t out[W];                // a row
   uint64_t cov[4] = {0, 0, 0, 0};  // what of the last four rows is covered
   for (int32_t y = 0; y < H; y++) {
-    for (int32_t x = 0; x < W; x++) out[x] = cloth[0];
+    const int32_t th = ((y * 256 + at - fl) >> 11) & 1;
+    memcpy(out, cloth[th], sizeof out);
     const uint64_t s1 = cov[(y - 2) & 3] << 1, s2 = cov[(y - 3) & 3] << 2;
     for (uint64_t m = s1 | s2; m; m &= m - 1) {
       const int32_t x = __builtin_ctzll(m);
-      out[x] = cloth[((s1 & s2) >> x) & 1 ? 2 : 1];
+      out[x] = cloth[((s1 & s2) >> x & 1 ? 4 : 2) + th][x];
     }
     uint64_t V = 0;             // what is covered
     const uint64_t* U = nullptr;  // what lies above

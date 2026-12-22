@@ -54,9 +54,9 @@ const hyp = (a, b) => isqrt(a * a + b * b);
 // What is at a place is a colour of its own fifteen, or 0 for nothing.
 // lat: how far it is from the middle of the segment, e: how far from the wall.
 const VOX = [
-  // citrus
+  // citrus, drawn out at its ends
   (z, p, f, lat, e) => {
-    const r = hyp(z, p);
+    const r = hyp(z, (p * (284 + (z >> 4))) >> 8);
     if (r > 1000) return 0;
     if (r > 935) return 1;
     if (r > 862 || p < 62) return 2;
@@ -80,26 +80,26 @@ const VOX = [
   },
   // watermelon
   (z, p, f, lat) => {
-    const r = hyp(z, p);
+    const r = hyp(z, (p * 338) >> 8);
     if (r > 1000) return 0;
     if (r > 940) return f + (hash(z >> 6, 3, 1) & 3) < 9 ? 1 : 2;
     if (r > 885) return 3;
     if (r > 840) return 4;
     for (let i = 0; i < 2; i++) {
-      const zc = iabs(((z + i * 150) % 300) - 150), dp = iabs(p - (i ? 380 : 610));
-      const l = i ? iabs(lat - 100) : lat;
+      const zc = iabs(((z + i * 150) % 300) - 150), dp = iabs(p - (i ? 270 : 450));
+      const l = i ? iabs(lat - 80) : lat;
       if (r < 760 && tdiv(dp * dp, 8) + tdiv(l * l, 3) + tdiv(zc * zc, 5) < 1000) return 5;
     }
     return r < 470 ? 6 : r < 730 ? 7 : 8;
   },
   // dragon fruit
   (z, p, f, lat) => {
-    const q = (p * 284) >> 8, r = hyp(z, q);
+    const q = (p * 330) >> 8, r = hyp(z, q);
     const zc = iabs((z % 380) - 190);
     const tip = 160 - f * 17 - (zc >> 1);
     if (r > 850) return r < 850 + tip ? (r > 905 ? 2 : 1) : 0;
     if (r > 775) return 1;
-    const h = hash(tdiv(lat, 62), tdiv(p, 62), tdiv(z, 62));
+    const h = hash(tdiv(lat, 62), tdiv(p, 62), tdiv(z, 62) + 7);
     return h < 44 ? 4 : r > 735 ? 5 : 3;
   },
   // beet, onion
@@ -318,15 +318,16 @@ for (let y = 0; y < 64; y++)
 // half a circle's width at a height, both 256 to its radius
 const CH = new Int32Array(258).map((_, i) => isqrt(clip(65536 - i * i, 0, 65536)));
 
-// the cloth under them, by turns
+// the checked cloth under them, by turns
 const CLOTH = [
   [18, 74, 92],
   [70, 26, 96],
   [16, 50, 120],
   [110, 22, 60],
   [20, 84, 60],
-  [120, 60, 10],
+  [50, 56, 84],
 ];
+const CHK = [150, 214, 290]; // its checks, where two threads of the colour cross, one, and none, 256 to the colour
 // where in an LED it is looked up, by turns, LEDs Q8: a frame is half its own and half the one before
 const AT = [64, 192];
 
@@ -336,7 +337,7 @@ const newFruit = () => ({
   be: 0, ga: 0, fa: 0, wb: 0, wg: 0, wf: 0, ph: 0, // which way its axis lies, how far it has spun, where its fan points
 });
 const newState = () => ({
-  init: 0, t: 0, acc: 0, rs: 1, n: 0, k1: 0, k2: 512, k3: 0, k4: 15, jolt: 1500, cl: 0, ct: 0, fr: 0,
+  init: 0, t: 0, acc: 0, rs: 1, n: 0, k1: 0, k2: 512, k3: 0, k4: 15, jolt: 1500, cl: 0, cn: 0, ct: 0, fl: 0, fr: 0,
   was: new Int32Array(W * H), // the frame before, as it was looked up
   F: Array.from({ length: MF }, newFruit),
 });
@@ -384,11 +385,13 @@ function tick(s) {
     s.jolt = 1800 + rnd(s, 1800);
     for (const b of F) b.go = rnd(s, 50);
   }
-  s.ct++;
-  if (s.ct > 2700) {
+  // another cloth, dyed over five seconds
+  if (++s.ct === 2700) s.cn = (s.cl + 1 + rnd(s, CLOTH.length - 1)) % CLOTH.length;
+  if (s.ct === 3000) {
     s.ct = 0;
-    s.cl = (s.cl + 1 + rnd(s, CLOTH.length - 2)) % CLOTH.length;
+    s.cl = s.cn;
   }
+  s.fl = (s.fl + 9) & 4095;
   for (let i = 0; i < MF; i++) {
     const b = F[i];
     const want = i < n ? (((RL[c] * b.q) >> 8) * (1024 - fan)) >> 10 : 0;
@@ -457,7 +460,7 @@ export function update(dt, input, params) {
   const n = CNT[(s.k2 + 128) >> 8];
   if (!s.init) {
     s.rs = rnd32() >>> 0;
-    s.cl = rnd(s, CLOTH.length);
+    s.cl = s.cn = rnd(s, CLOTH.length);
     s.n = n;
     for (let i = 0; i < n; i++) {
       s.F[i].r = 256;
@@ -492,6 +495,7 @@ const newSlice = () => ({
 const SL = Array.from({ length: MF * MS }, newSlice);
 const COV = [0, 1, 2, 3].map(() => new Uint8Array(W)); // what of the last four rows is covered
 const OUT = new Int32Array(W); // a row
+const CL = new Int32Array(6 * W);
 
 export function draw(display, params) {
   const s = params.st;
@@ -554,12 +558,20 @@ export function draw(display, params) {
   }
   const at = AT[s.fr & 1], first = s.fr === 0;
   s.fr = s.fr === 2 ? 1 : s.fr + 1;
-  // the cloth, and in one shadow and two
-  const cloth = [0, 1, 2].map((i) => CLOTH[s.cl].reduce((p, c) => (p << 8) | ((c * (256 - i * 72)) >> 8), 0));
+  // two rows of the cloth, where a thread of the colour runs along it and where none does, each as it is and
+  // in one shadow and two
+  const dye = clip(s.ct - 2700, 0, 300), c0 = CLOTH[s.cl], c1 = CLOTH[s.cn];
+  for (let k = 0; k < 6; k++)
+    for (let i = 0; i < 2; i++) {
+      const l = (CHK[(k & 1) + i] * (256 - (k >> 1) * 72)) >> 8;
+      const p = c0.reduce((p, c, h) => (p << 8) | (((c + tdiv((c1[h] - c) * dye, 300)) * l) >> 8), 0);
+      for (let x = 0; x < W; x++) if ((((x + 4) >> 3) & 1) === i) CL[k * W + x] = p;
+    }
   for (const v of COV) v.fill(0);
   for (let y = 0; y < H; y++) {
     const s1 = COV[(y - 2) & 3], s2 = COV[(y - 3) & 3];
-    for (let x = 0; x < W; x++) OUT[x] = cloth[(x > 0 ? s1[x - 1] : 0) + (x > 1 ? s2[x - 2] : 0)];
+    const th = ((y * 256 + at - s.fl) >> 11) & 1;
+    for (let x = 0; x < W; x++) OUT[x] = CL[((x > 0 ? s1[x - 1] : 0) + (x > 1 ? s2[x - 2] : 0)) * 2 * W + th * W + x];
     const V = COV[y & 3];
     V.fill(0);
     let U = null; // what lies above
