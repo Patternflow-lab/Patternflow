@@ -84,7 +84,7 @@ function wool(S, L, k) {
         const ex = ux - ((dx * t) >> 8), ey = uy - ((dy * t) >> 8), r = (wd * (256 - ((t * 154) >> 8))) >> 8, e = ex * ex + ey * ey;
         if (e >= (r + 128) * (r + 128)) continue;
         const a = Math.min(r + 128 - isqrt(e), 256), p = y * TS + x;
-        S[p] += (((v * (k === 2 ? 88 + ((168 * t) >> 8) : 108 + ((148 * t) >> 8))) >> 8) - S[p]) * a >> 8;
+        S[p] += (((v * (k === 2 ? 88 + ((168 * t) >> 8) : 150 + ((106 * t) >> 8))) >> 8) - S[p]) * a >> 8;
         if (k === 1 && a > 128) YARN[p] = yarn;
         if (k === 2 && a > 128) NEED[p] = Math.min(NEED[p], clip(((t - 30) * 290) >> 8, 0, 254));
       }
