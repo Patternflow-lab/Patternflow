@@ -541,7 +541,7 @@ void update(float dt, const InputFrame& input) {
 
 // The wool as long as K4 has it: how much of a cell it covers, how light it is and which yarn, in 7, 6 and 3 bits.
 static void trim() {
-  const int32_t j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, reach = ((k4 + 256) >> 1) + 36;
+  const int32_t j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, reach = (((k4 + 256) * 90) >> 8) + 36;
   const uint8_t *S = WOOL[j], *L = WOOL[j + 1];
   for (int32_t p = 0; p < 5120; p++)
     CUT[p] = (uint16_t)(((NEED[p] > 250 ? 0 : clip((reach - NEED[p]) * 2, 0, 64)) << 9) | (((S[p] + (((L[p] - S[p]) * f) >> 8)) >> 2) << 3) | YARN[p]);
@@ -585,7 +585,7 @@ static void ball(const Pom& b, int32_t me) {
   const uint32_t* const g[2] = {RAMP + b.c * RUNG, RAMP + b.d * RUNG};
   // which way the wool hangs, as the pompom sees it, and how far down that puts it all
   const uint32_t hang = ((uint32_t)((((b.sy * c - b.sx * z) >> 14) * tc) >> 8) << 16) + (uint32_t)((((b.sx * c + b.sy * z) >> 14) * tc) >> 8);
-  const int32_t CX = X + ((b.sx * r) >> 10), CY = Y + ((b.sy * r) >> 10), reach = 298 + ((lng * 110) >> 8), R = (r * reach) >> 8, far = reach * reach;
+  const int32_t CX = X + ((b.sx * r) >> 10), CY = Y + ((b.sy * r) >> 10), reach = 298 + ((lng * 120) >> 8), R = (r * reach) >> 8, far = reach * reach;
   const int32_t R1 = b.mr;
   // from one LED to the next in 1024ths of a cell, down in the high half of the word and across in the low
   const int32_t k = (tc << 18) / r, kc = (k * c) >> 14, kz = (k * z) >> 14, dv = ir * 256;

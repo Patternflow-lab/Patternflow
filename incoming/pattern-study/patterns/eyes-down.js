@@ -462,7 +462,7 @@ export function update(dt, input, params) {
 
 // The wool as long as K4 has it: how much of a cell it covers, how light it is and which yarn, in 7, 6 and 3 bits.
 function trim(s) {
-  const { cut, k4 } = s, j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, S = WOOL[j], L = WOOL[j + 1], long = ((k4 + 256) >> 1) + 36;
+  const { cut, k4 } = s, j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, S = WOOL[j], L = WOOL[j + 1], long = (((k4 + 256) * 90) >> 8) + 36;
   for (let p = 0; p < 5120; p++) cut[p] = ((NEED[p] > 250 ? 0 : clip((long - NEED[p]) * 2, 0, 64)) << 9) | ((S[p] + (((L[p] - S[p]) * f) >> 8)) >> 2 << 3) | YARN[p];
   s.len = k4;
 }
@@ -494,7 +494,7 @@ function ball(s, b) {
   // which way the wool hangs, as the pompom sees it, and how far down that puts it all
   const hx = (clip(b.hx, -512, 512) * long) >> 8, hy = (clip(b.hy, -512, 512) * long) >> 8;
   const hang = (((((hy * c - hx * z) >> 14) * tc) >> 8) << 16) + ((((hx * c + hy * z) >> 14) * tc) >> 8);
-  const CX = X + ((hx * r) >> 10), CY = Y + ((hy * r) >> 10), reach = 298 + ((long * 110) >> 8), R = (r * reach) >> 8, far = reach * reach;
+  const CX = X + ((hx * r) >> 10), CY = Y + ((hy * r) >> 10), reach = 298 + ((long * 120) >> 8), R = (r * reach) >> 8, far = reach * reach;
   // from one LED to the next in 1024ths of a cell, down in the high half of the word and across in the low
   const k = tdiv(tc << 18, r), kc = (k * c) >> 14, kz = (k * z) >> 14, on = (kc << 16) + kz;
   for (let x = Math.max((CX - R) >> 8, 0), xe = Math.min((CX + R) >> 8, W - 1); x <= xe; x++) {
