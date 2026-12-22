@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Made to Be Swept
 // Family:  sandmandala
-// Idea:    Many hands pour one sand mandala at once, every hand laying the same few inches, so it opens ring by ring like a flower, and the moment it is whole a broom drags it to the middle, a different one each time and never one that stays.
+// Idea:    Many hands pour one sand mandala at once, every hand laying the same few inches, so it opens ring by ring like a flower, and once it is whole a broom drags it to the middle, a different one each time and never one that stays.
 // Author:  patternflow-lab
 // Date:    2026-12-22
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Petal=-1..1, Circles=1..5, Broom=-1..1, Hands=-1..1
 //
-// Knob 1: Petal. What is poured: at -1 darts, diamonds and steps, at 1 round petals, beads and waves.
+// Knob 1: Petal. What is poured: at -1 slim darts, diamonds and steps on a star, at 1 fat petals, beads and waves on a flower.
 // Knob 2: Circles. How many mandalas lie on the table: at 1 one wider than the panel, at 5 one with four small ones round it.
 // Knob 3: Broom. At -1 a finished one lies a long while and is cut away in straight strokes, at 1 the broom comes at once and drags it round in one long spiral.
-// Knob 4: Hands. How many pour at once, from three to sixteen, and so how many times the drawing comes round.
+// Knob 4: Hands. How many pour at once, from three to sixteen, and so how many times the drawing comes round and how soon it is done.
 //
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
@@ -57,7 +57,8 @@ const HANDS = [3, 4, 5, 6, 8, 10, 12, 16];
 const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
 // all four bytes, and to the nearest, so sand that is pushed a hundred times is as bright as it was
 const mixa = (a, b, k) => { const z = 256 - k; return (((((a & 0xff00ff) * z + (b & 0xff00ff) * k + 0x800080) >>> 8) & 0xff00ff) | (((((a >>> 8) & 0xff00ff) * z + ((b >>> 8) & 0xff00ff) * k + 0x800080) & 0xff00ff00) >>> 0)) >>> 0; };
-const thin = (c, k) => (((((c & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((c >>> 8) & 0xff00ff) * k) & 0xff00ff00)) >>> 0;
+// sand going: its colour to the nearest and its cover down, or the last of it would be black
+const thin = (c, k) => { const a = ((c >>> 24) * k) >>> 8; return a < 24 ? 0 : ((a << 24) | ((((c & 0xff00ff) * k + 0x800080) >>> 8) & 0xff00ff) | ((((c & 0xff00) * k + 0x8000) >>> 8) & 0xff00)) >>> 0; };
 const hash = (x, y) => { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
 const scale = (c, k) => (Math.min(255, ((c >> 16) * k) >> 8) << 16) | (Math.min(255, (((c >> 8) & 255) * k) >> 8) << 8) | Math.min(255, ((c & 255) * k) >> 8);
 
@@ -249,7 +250,7 @@ function broom(m, t) { // where the broom is, t of 1024 along its stroke
 }
 // the sand under the broom goes along with it
 function drag(s, m, vx, vy) {
-  const rb = brush(m), x0 = clip((m.bx - rb) >> 8, 1, W - 2), x1 = clip((m.bx + rb) >> 8, 1, W - 2), y0 = clip((m.by - rb) >> 8, 1, H - 2), y1 = clip((m.by + rb) >> 8, 1, H - 2);
+  const rb = brush(m), x0 = clip((m.bx - rb) >> 8, 0, W - 1), x1 = clip((m.bx + rb) >> 8, 0, W - 1), y0 = clip((m.by - rb) >> 8, 0, H - 1), y1 = clip((m.by + rb) >> 8, 0, H - 1);
   const q = rb >> 4, inv = tdiv(4194304, q * q), own = m.ph === PUSH ? 1 << 30 : ((m.rad >> 4) + 20) * ((m.rad >> 4) + 20), // it keeps off the next one
      px = clip(x0 - 4, 0, W - 1), py = clip(y0 - 4, 0, H - 1), qx = clip(x1 + 5, 0, W - 1), qy = clip(y1 + 5, 0, H - 1), pw = qx - px + 1;
   for (let y = py; y <= qy; y++) for (let x = px; x <= qx; x++) COPY[(y - py) * pw + x - px] = SAND[y * W + x];
@@ -257,14 +258,16 @@ function drag(s, m, vx, vy) {
     const dx = (x * 256 + 128 - m.bx) >> 4, dy = (y * 256 + 128 - m.by) >> 4, d = ((dx * dx + dy * dy) * inv) >> 16;
     if (d >= 64) continue;
     const ox = (x - m.cx) * 16 + 8, oy = (y - m.cy) * 16 + 8; if (ox * ox + oy * oy > own) continue;
-    const k = DRAG[d], sx = clip(x * 256 - ((vx * k) >> 8), px * 256, qx * 256 - 256), sy = clip(y * 256 - ((vy * k) >> 8), py * 256, qy * 256 - 256), i = ((sy >> 8) - py) * pw + (sx >> 8) - px, fx = clip((sx & 255) * 6 - 640, 0, 256), fy = clip((sy & 255) * 6 - 640, 0, 256); // sharper than a blend, since a grain keeps its colour
+    const k = DRAG[d], gx = x * 256 - ((vx * k) >> 8), gy = y * 256 - ((vy * k) >> 8);
+    if (gx < -128 || gy < -128 || gx > W * 256 - 128 || gy > H * 256 - 128) { SAND[y * W + x] = 0; LAID[y * W + x] = 3; continue; } // no sand comes in from off the panel
+    const sx = clip(gx, px * 256, qx * 256 - 256), sy = clip(gy, py * 256, qy * 256 - 256), i = ((sy >> 8) - py) * pw + (sx >> 8) - px, fx = clip((sx & 255) * 6 - 640, 0, 256), fy = clip((sy & 255) * 6 - 640, 0, 256); // sharper than a blend, since a grain keeps its colour
     SAND[y * W + x] = (fx | fy) & 255 ? mixa(mixa(COPY[i], COPY[i + 1], fx), mixa(COPY[i + pw], COPY[i + pw + 1], fx), fy) : COPY[i + (fx >> 8) + (fy ? pw : 0)]; LAID[y * W + x] = 3;
   }
   // every hair of it takes up a colour and leaves a line of it
   const half = Math.min(20, rb >> 8);
   for (let j = -half; j <= half; j++) {
     const hx = m.bx - ((m.uy * j) >> 2), hy = m.by + ((m.ux * j) >> 2), ax = (hx + m.ux * 2) >> 8, ay = (hy + m.uy * 2) >> 8, bx = (hx - m.ux) >> 8, by = (hy - m.uy) >> 8;
-    if (ax >= 0 && ay >= 0 && ax < W && ay < H) { const c = SAND[ay * W + ax]; if (c >>> 24 > 150) { m.hair[j + 20] = m.hair[j + 20] ? mix(m.hair[j + 20], c & 0xffffff, 70) : c & 0xffffff; } }
+    if (ax >= 0 && ay >= 0 && ax < W && ay < H) { const c = SAND[ay * W + ax]; if (c >>> 24 > 200) { m.hair[j + 20] = m.hair[j + 20] ? mix(m.hair[j + 20], c & 0xffffff, 70) : c & 0xffffff; } }
     const c = m.hair[j + 20], a = 70 + (hash(j, m.st) & 127);
     if (c && bx >= 0 && by >= 0 && bx < W && by < H && ((bx - m.cx) * (bx - m.cx) + (by - m.cy) * (by - m.cy)) * 256 < own) { const o = by * W + bx; if (SAND[o] >>> 24 < a) SAND[o] = ((a << 24) | mix(0, c, a)) >>> 0; LAID[o] = 3; }
   }
@@ -326,7 +329,7 @@ function around(s, m, ra, rb, step, f) { // step 2 looks at every other LED, and
 }
 function pour(s, m, i) { const last = i === m.nr - 1; around(s, m, m.r0[i], m.r1[i], m.k < 1024 ? 2 : 1, (x, y, o) => { if (PR >= m.r0[i] && (PR < m.r1[i] || (last && PR < m.rad + 128)) && when(s, m, i, PR, PT) < m.k) lay(s, m, x, y, o); }); }
 function table(s, n) {
-  s.n = n; LAID.fill(0); SAND.fill(0);
+  s.n = n; LAID.fill(0); s.again = 16; // what lies there gives way to it an LED at a time
   for (let i = 0; i < NC; i++) s.M[i].pal = -1;
   for (let i = 0; i < n; i++) {
     const m = s.M[i]; m.bx = m.by = 0; m.heap = 0; m.lift = 0;
@@ -334,7 +337,6 @@ function table(s, n) {
     if (i === 0) { begin(s, m, KEEP); m.t = ((keepFor(s) * m.len) >> 8) - 46; }
     else { m.t = tdiv(m.len * (((i * 158 + 200) & 255) + 20), 290); const now = tdiv(m.at[m.nr] >> 6, m.len) * m.t * 64; let j = 0; while (j < m.nr - 1 && now >= m.at[j + 1]) j++; m.ring = j; m.k = clip(tdiv((now - m.at[j]) >> 2, Math.max(1, (m.at[j + 1] - m.at[j]) >> 12)), 0, 1024); }
   }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) redo(s, x, y);
 }
 function tick(s) {
   s.now = (s.now + 1) & 0xffffff;
@@ -345,7 +347,7 @@ function tick(s) {
   for (let y = 0, p = s.now & 15; y < H; y++) for (let x = (p * 5 + y * 7) & 15; x < W; x += 16) { const o = y * W + x; if (LAID[o] === 3 && SAND[o] >>> 24 < 150) SAND[o] = thin(SAND[o], 240); } // a dusting blows away
   for (let i = 0; i < s.n; i++) turn(s, s.M[i]);
 }
-export function setup() {}
+export function setup() { SAND.fill(0); }
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], kn = (v, lo, hi) => clip(Math.floor(v * 256 + 0.5), lo, hi);

@@ -13,8 +13,9 @@
 // Cost. Everything is integer. setup() takes 81 KB in one piece from the heap: the sand on each LED with its cover in the
 // top byte, the picture being put together, a copy of what is under the broom, and what each LED holds. An LED is drawn
 // from the design once, when its grain is poured: a square root, an arc tangent from a table and four looks at the motif.
-// After that a frame reads it back and lights it. Turning a knob draws all of them again over sixteen ticks. No libm call
-// runs after setup().
+// After that a frame copies the sand, sets the hands and the broom on it and lights it in one pass. A ring that is being
+// poured looks at every other LED a tick. Turning a knob draws them all again over sixteen ticks. No libm call runs after
+// setup().
 
 #pragma once
 #include <Arduino.h>
@@ -106,7 +107,11 @@ static inline uint32_t mixa(uint32_t a, uint32_t b, int32_t k) {
   const uint32_t z = (uint32_t)(256 - k), q = (uint32_t)k;
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * q + 0x800080u) >> 8) & 0xff00ff) | ((((a >> 8) & 0xff00ff) * z + ((b >> 8) & 0xff00ff) * q + 0x800080u) & 0xff00ff00u);
 }
-static inline uint32_t thin(uint32_t c, uint32_t k) { return ((((c & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((c >> 8) & 0xff00ff) * k) & 0xff00ff00u); }
+// sand going: its colour to the nearest and its cover down, or the last of it would be black
+static inline uint32_t thin(uint32_t c, uint32_t k) {
+  const uint32_t a = ((c >> 24) * k) >> 8;
+  return a < 24 ? 0 : (a << 24) | ((((c & 0xff00ff) * k + 0x800080u) >> 8) & 0xff00ff) | ((((c & 0xff00) * k + 0x8000u) >> 8) & 0xff00);
+}
 static inline uint32_t hash(int32_t x, int32_t y) {
   uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
   h = (h ^ (h >> 13)) * 1274126177u;
@@ -326,7 +331,7 @@ static void begin(Mandala& m, int32_t ph) {
     design(m); m.len = 34; m.k = 0;
     const int32_t R = (m.rad >> 8) + 1;
     for (int32_t y = imax(0, m.cy - R); y < imin(H, m.cy + R); y++) for (int32_t x = imax(0, m.cx - R); x < imin(W, m.cx + R); x++) if (LAID[y * W + x] == 3 && within(m, x, y, R)) { LAID[y * W + x] = 0; SAND[y * W + x] = 0; }
-  } else if (ph == POUR) {
+  } else if (ph == POUR) {  // many hands are quicker
     int32_t sum = 0;
     for (int32_t i = 0; i < m.nr; i++) { m.at[i] = sum; sum += (m.r1[i] - m.r0[i]) * (90 + (m.r0[i] * 80) / m.rad); }
     m.at[m.nr] = sum;
@@ -351,7 +356,7 @@ static void broom(Mandala& m, int32_t t) {  // where the broom is, t of 1024 alo
 static void aim(Mandala& m, int32_t vx, int32_t vy) { const int32_t d = isqrt(vx * vx + vy * vy); if (d > 8) { m.ux = (vx * 256) / d; m.uy = (vy * 256) / d; } }
 // the sand under the broom goes along with it
 static void drag(Mandala& m, int32_t vx, int32_t vy) {
-  const int32_t rb = brush(m), x0 = clip((m.bx - rb) >> 8, 1, W - 2), x1 = clip((m.bx + rb) >> 8, 1, W - 2), y0 = clip((m.by - rb) >> 8, 1, H - 2), y1 = clip((m.by + rb) >> 8, 1, H - 2);
+  const int32_t rb = brush(m), x0 = clip((m.bx - rb) >> 8, 0, W - 1), x1 = clip((m.bx + rb) >> 8, 0, W - 1), y0 = clip((m.by - rb) >> 8, 0, H - 1), y1 = clip((m.by + rb) >> 8, 0, H - 1);
   const int32_t q = rb >> 4, inv = 4194304 / (q * q), own = m.ph == PUSH ? 1 << 30 : ((m.rad >> 4) + 20) * ((m.rad >> 4) + 20);  // it keeps off the next one
   const int32_t px = clip(x0 - 4, 0, W - 1), py = clip(y0 - 4, 0, H - 1), qx = clip(x1 + 5, 0, W - 1), qy = clip(y1 + 5, 0, H - 1), pw = qx - px + 1;
   for (int32_t y = py; y <= qy; y++) memcpy(COPY + (y - py) * pw, SAND + y * W + px, (size_t)pw * 4);
@@ -360,7 +365,9 @@ static void drag(Mandala& m, int32_t vx, int32_t vy) {
     if (d >= 64) continue;
     const int32_t ox = (x - m.cx) * 16 + 8, oy = (y - m.cy) * 16 + 8;
     if (ox * ox + oy * oy > own) continue;
-    const int32_t k = DRAG[d], sx = clip(x * 256 - ((vx * k) >> 8), px * 256, qx * 256 - 256), sy = clip(y * 256 - ((vy * k) >> 8), py * 256, qy * 256 - 256), i = ((sy >> 8) - py) * pw + (sx >> 8) - px;
+    const int32_t k = DRAG[d], gx = x * 256 - ((vx * k) >> 8), gy = y * 256 - ((vy * k) >> 8);
+    if (gx < -128 || gy < -128 || gx > W * 256 - 128 || gy > H * 256 - 128) { SAND[y * W + x] = 0; LAID[y * W + x] = 3; continue; }  // no sand comes in from off the panel
+    const int32_t sx = clip(gx, px * 256, qx * 256 - 256), sy = clip(gy, py * 256, qy * 256 - 256), i = ((sy >> 8) - py) * pw + (sx >> 8) - px;
     const int32_t fx = clip((sx & 255) * 6 - 640, 0, 256), fy = clip((sy & 255) * 6 - 640, 0, 256);  // sharper than a blend, since a grain keeps its colour
     SAND[y * W + x] = (fx | fy) & 255 ? mixa(mixa(COPY[i], COPY[i + 1], fx), mixa(COPY[i + pw], COPY[i + pw + 1], fx), fy) : COPY[i + (fx >> 8) + (fy ? pw : 0)];
     LAID[y * W + x] = 3;
@@ -369,7 +376,7 @@ static void drag(Mandala& m, int32_t vx, int32_t vy) {
   const int32_t half = imin(20, rb >> 8);
   for (int32_t j = -half; j <= half; j++) {
     const int32_t hx = m.bx - ((m.uy * j) >> 2), hy = m.by + ((m.ux * j) >> 2), ax = (hx + m.ux * 2) >> 8, ay = (hy + m.uy * 2) >> 8, bx = (hx - m.ux) >> 8, by = (hy - m.uy) >> 8;
-    if (ax >= 0 && ay >= 0 && ax < W && ay < H) { const uint32_t c = SAND[ay * W + ax]; if (c >> 24 > 150) m.hair[j + 20] = m.hair[j + 20] ? mix(m.hair[j + 20], c & 0xffffff, 70) : c & 0xffffff; }
+    if (ax >= 0 && ay >= 0 && ax < W && ay < H) { const uint32_t c = SAND[ay * W + ax]; if (c >> 24 > 200) m.hair[j + 20] = m.hair[j + 20] ? mix(m.hair[j + 20], c & 0xffffff, 70) : c & 0xffffff; }
     const uint32_t c = m.hair[j + 20], a = 70 + (hash(j, m.st) & 127);
     if (c && bx >= 0 && by >= 0 && bx < W && by < H && ((bx - m.cx) * (bx - m.cx) + (by - m.cy) * (by - m.cy)) * 256 < own) { const int32_t o = by * W + bx; if (SAND[o] >> 24 < a) SAND[o] = (a << 24) | mix(0, c, (int32_t)a); LAID[o] = 3; }
   }
@@ -456,7 +463,7 @@ static void turn(Mandala& m) {
   } else { clear(m); if (m.t >= m.len) begin(m, CHALK); }
 }
 static void table(int32_t n) {
-  count = n; memset(LAID, 0, N); memset(SAND, 0, N * 4); ready = false;
+  count = n; memset(LAID, 0, N); again = 16; ready = false;  // what lies there gives way to it an LED at a time
   for (int32_t i = 0; i < NC; i++) M[i].pal = -1;
   for (int32_t i = 0; i < n; i++) {
     Mandala& m = M[i];
@@ -465,7 +472,6 @@ static void table(int32_t n) {
     if (i == 0) { begin(m, KEEP); m.t = ((keepFor() * m.len) >> 8) - 46; }
     else { m.t = (m.len * (((i * 158 + 200) & 255) + 20)) / 290; follow(m, (m.at[m.nr] >> 6) / m.len * m.t * 64); }
   }
-  for (int32_t y = 0; y < H; y++) for (int32_t x = 0; x < W; x++) redo(x, y);
   ready = true;
 }
 static void tick() {
