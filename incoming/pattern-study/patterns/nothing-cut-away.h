@@ -10,8 +10,8 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 53 KB in one piece from the heap, a colour and a sideways shift for each
-// LED. PFMem takes PSRAM first. A column is walked down its own staircase, so a LED is worked out once, and what a LED
+// Cost. Everything is integer. setup() takes 210 KB in one piece from the heap: the storeys, what stands beside each
+// step of each of their columns, and a colour and a sideways shift for each LED. PFMem takes PSRAM first. A column is walked down its own staircase, so a LED is worked out once, and what a LED
 // needs from the columns beside it is read only where one of the four on either side is folded otherwise. No libm call
 // runs after setup().
 
@@ -37,29 +37,33 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128;
 constexpr int32_t PITCH = H + 12, N = W * PITCH;  // the frame is kept a column at a time, a little apart in the cache
 constexpr int32_t TICK = 16667;   // 60 ticks a second
-constexpr int32_t NS = 10;        // storeys kept
+constexpr int32_t NS = 12;        // storeys kept
 constexpr int32_t NC = 9;         // most corners in a column, and one more for the end
-constexpr int32_t RM = 92;        // longest a storey's wall is, and one more
+constexpr int32_t LONG = 91;      // longest a storey's wall is, or its floor
 constexpr int32_t FLAT = 262144;  // half the angle between the two halves of a fold, 1048576 to the turn
 
 // The papers: a tread in the sun, a riser in the sun, the two in the shade, the hollow behind, and the lamp in it.
-constexpr int32_t NP = 12;
+// They stand in a ring, and a storey's paper is from anywhere along it and pale or deep.
+constexpr int32_t NP = 12, HUES = NP * 256;
 static const uint32_t PAPER[NP][6] = {
-    {0xffe2b8, 0xff6440, 0x9a4090, 0x561a70, 0x260a38, 0xffb838}, {0xd8fff0, 0x14b8a4, 0x2060a8, 0x103878, 0x061838, 0xff9040},
-    {0xfff0a0, 0xffa814, 0xd04838, 0x942444, 0x340a24, 0xff5890}, {0xffd8ec, 0xff68a8, 0x6c58dc, 0x4030a0, 0x140c48, 0x50d8ff},
-    {0xf0f6ff, 0x78a8ff, 0x3858d0, 0x1c34a0, 0x080e40, 0xffd048}, {0xf0ffc0, 0x70c838, 0x1c8878, 0x0c5060, 0x04202c, 0xffe060},
-    {0xe8d8ff, 0xa060ff, 0x5038b8, 0x301c80, 0x100838, 0xffa040}, {0xd0f8ff, 0x20b0f0, 0x2850c0, 0x143088, 0x061038, 0xff7050},
-    {0xffd0c8, 0xf02c50, 0x881868, 0x500c50, 0x200420, 0xffd040}, {0xa8b4e0, 0x505ca8, 0x2c3078, 0x181c50, 0x060818, 0xff5030},
-    {0xffe0c0, 0xe07830, 0x287c80, 0x14505c, 0x081c24, 0x80ffd0}, {0xfff0f8, 0xe040c0, 0x3c48c8, 0x24248c, 0x0a0a38, 0xc0ff50},
+    {0xffe2b8, 0xff6440, 0x9a4090, 0x561a70, 0x260a38, 0xffb838}, {0xffe0c0, 0xe87828, 0x487088, 0x204860, 0x101c28, 0x80ffd0},
+    {0xfff0a0, 0xffa814, 0xd04838, 0x942444, 0x340a24, 0xff5890}, {0xf0ffc0, 0x70c838, 0x1c8878, 0x0c5060, 0x04202c, 0xffe060},
+    {0xd8fff0, 0x14b8a4, 0x2060a8, 0x103878, 0x061838, 0xff9040}, {0xd0f8ff, 0x20b0f0, 0x2850c0, 0x143088, 0x061038, 0xff7050},
+    {0xf0f6ff, 0x78a8ff, 0x3858d0, 0x1c34a0, 0x080e40, 0xffd048}, {0xa8b4e0, 0x505ca8, 0x2c3078, 0x181c50, 0x060818, 0xff5030},
+    {0xe8d8ff, 0xa060ff, 0x5038b8, 0x301c80, 0x100838, 0xffa040}, {0xfff0f8, 0xe040c0, 0x3c48c8, 0x24248c, 0x0a0a38, 0xc0ff50},
+    {0xffd8ec, 0xff68a8, 0x6c58dc, 0x4030a0, 0x140c48, 0x50d8ff}, {0xffd0c8, 0xf02c50, 0x881868, 0x500c50, 0x200420, 0xffd040},
 };
+constexpr int32_t PAST = 256;  // papers remembered, two that stood together after two
 static const int32_t FALL[5] = {0, 256, 150, 80, 34};
-enum { CUT, UP, DOWN, HEAL };
+enum { CUT, UP, DOWN, HEAL, SIZE };
 
 float slitsK = 0.0f, storeysK = 2.0f, duskK = 0.0f, bendK = 0.06f;  // where the Lab opens them
 
 struct Storey {
   int32_t t, a, v, cut, k;
-  uint8_t m, pal, deep, n[W], u[W];  // u: the first column that stands the same way
+  uint32_t hue, c[6], was[6];
+  int16_t A, B, toA, toB;  // how long the wall and the floor are, and are to be
+  uint8_t m, deep, n[W], u[W];  // u: the first column that stands the same way
   // the corners of each column's staircase, from the top of the wall down and out along the floor
   uint8_t P[W * NC], Q[W * NC];
 };
@@ -69,18 +73,18 @@ static int16_t* off;
 // For each storey and column, at every step up the wall and then at every step out along the floor: whether a column
 // within four stands farther out there, how near the nearest of them is (less one, times 64), and how much farther.
 static uint8_t* beside;
-constexpr int32_t STEPS = 2 * (RM - 1);
-static Storey st[NS];
+constexpr int32_t STEPS = 2 * LONG;
+static Storey* st;
 static int16_t SINE[1025];
-static int32_t al[NS], be[NS], ht[NS], S[RM + 1], M[RM + 1];
-static uint8_t T[W * RM], band[H];
+static int32_t al[NS], be[NS], ht[NS], S[LONG + 2], M[LONG + 2];
+static uint8_t T[W * LONG], band[H];
 static const uint8_t* out[W];
 static uint32_t sub[W * 4 + 256];
 // by that same byte: how much of a LED's own colour is left beside a slit, and what the hollow and the lamp add to it
 static uint32_t ADD[256];
 static uint16_t KEEP[256], DARK[256], GLOW[256];
-static uint32_t rs = 1, t = 0;
-static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 0, L = 0, R = 0, mid = 0, ys = 0, shut = 0, next = 0;
+static uint32_t past[PAST], rs = 1, t = 0;
+static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 0, L = 0, size1 = 0, mid = 0, ys = 0, shut = 0, next = 0, haste = 0, np = 0;
 static bool init = false;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -111,15 +115,25 @@ static int32_t rnd(int32_t m) {
   return (int32_t)(rs >> 16) % m;
 }
 static int32_t knob256(float v, int32_t lo, int32_t hi) { return clip(PFMath::ifloor(v * 256.0f), lo, hi); }
+static void paper(int32_t u, int32_t v, uint32_t deep, uint32_t* to) {
+  const uint32_t *a = PAPER[u >> 8], *b = PAPER[((u >> 8) + 1) % NP], *c = PAPER[v >> 8], *d = PAPER[((v >> 8) + 1) % NP];
+  for (int32_t i = 0; i < 6; i++) to[i] = i & 1 ? mix(c[i], d[i], (uint32_t)(v & 255)) : mix(a[i], b[i], (uint32_t)(u & 255));
+  to[0] = mix(to[0], to[1], (deep * 210) >> 8);
+  to[1] = mix(to[1], to[3], (deep * 150) >> 8);
+  to[2] = mix(to[2], to[3], (deep * 160) >> 8);
+  to[3] = mix(to[3], to[4], (deep * 130) >> 8);
+}
 static inline int32_t ring(int32_t i) { return (i + NS) % NS; }
 
 void setup() {
   if (col) return;
-  col = (uint32_t*)PFMem::alloc(N * 6 + NS * W * STEPS);
+  constexpr size_t ALL = N * 6 + NS * (sizeof(Storey) + W * STEPS);
+  col = (uint32_t*)PFMem::alloc(ALL);
   if (!col) return;
-  off = (int16_t*)(col + N);
+  memset(col, 0, ALL);
+  st = (Storey*)(col + N);
+  off = (int16_t*)(st + NS);
   beside = (uint8_t*)(off + N);
-  memset(col, 0, N * 6 + NS * W * STEPS);
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1025; a++) {
     const int32_t p = a & 511, q = p * (512 - p), v = (int32_t)((int64_t)65536 * q / (327680 - q));
@@ -182,7 +196,7 @@ static void strips(Storey& s, int32_t a, int32_t b) {
     const int32_t u = (i * 2 + 1) * 256 / n, e = u - 256;  // 0 to 512, and from the middle
     const int32_t dome = isqrt(65536 - e * e), ramp = turn ? u >> 1 : 256 - (u >> 1), wave = 128 + (sn(u * 2 + turn * 512) >> 7);
     const int32_t f = k == 1 ? ramp : k == 2 ? wave : dome, g = k == 0 ? dome : k == 1 ? 256 - ramp : k == 2 ? 256 - wave : 256 - dome;
-    stand(s, a + i * w, a + i * w + w, R * (lo + ((hi * f) >> 8)) / 256, R * (lo + ((hi * g) >> 8)) / 256);
+    stand(s, a + i * w, a + i * w + w, s.A * (lo + ((hi * f) >> 8)) / 256, s.B * (lo + ((hi * g) >> 8)) / 256);
   }
 }
 static bool other(const Storey& s, int32_t a, int32_t b) {
@@ -196,9 +210,9 @@ static void reach(const Storey& s) {
       continue;
     }
     const int32_t o = c * NC, n = s.n[c];
-    uint8_t* to = T + c * RM;
+    uint8_t* to = T + c * LONG;
     out[c] = to;
-    int32_t pa = R, qa = 0;
+    int32_t pa = s.A, qa = 0;
     for (int32_t i = 0; i <= n; i++) {
       const int32_t pb = i < n ? s.P[o + i] : 0;
       for (int32_t p = pb; p < pa; p++) to[p] = (uint8_t)qa;
@@ -213,6 +227,11 @@ static inline void near1(Storey& s, uint8_t& to, int32_t k, int32_t a, int32_t b
   to = (uint8_t)((k - 1) * 64 + d);
   if (d > s.deep) s.deep = (uint8_t)d;
 }
+// how long its wall and its floor are to be
+static void size(Storey& s) {
+  s.toA = (int16_t)(size1 * (55 + rnd(46)) / 100);
+  s.toB = (int16_t)(size1 * (55 + rnd(46)) / 100);
+}
 // new slits
 static void slit(Storey& s) {
   const int32_t f = k1 + 256;  // 0 to 512
@@ -223,7 +242,7 @@ static void slit(Storey& s) {
     const bool thin = rnd(300) < f - 210;
     const int32_t w = imin(thin ? 18 + rnd(40) : 14 + rnd(34 - (f >> 5)), W - 1 - x);
     if (thin) strips(s, x, x + w);
-    else box(s, x, x + w, 0, R, 0, R, f < 90 ? 0 : f < 200 ? 1 : 2);
+    else box(s, x, x + w, 0, s.A, 0, s.B, rnd(3) + (f >> 7) - 2);
     x += w + 2 + rnd(5);
   }
   for (int32_t c = 0; c < W; c++) {
@@ -244,25 +263,52 @@ static void slit(Storey& s) {
         const int32_t a = g ? c + k : c - k, b = g ? c - k : c + k;
         if (a < 0 || a >= W || out[a] == mine) continue;
         const uint8_t *A = out[a], *B = b >= 0 && b < W ? out[b] : mine;
-        for (int32_t p = 0; p < R; p++) near1(s, to[p], k, A[p], B[p], mine[p]);
+        for (int32_t p = 0; p < s.A; p++) near1(s, to[p], k, A[p], B[p], mine[p]);
         for (int32_t i = 0, q = 0; i <= s.n[c]; i++) {
-          const int32_t p = i < s.n[c] ? s.P[c * NC + i] : 0, e = i < s.n[c] ? s.Q[c * NC + i] : R;
-          for (; q < e; q++) near1(s, to[R + q], k, A[p], B[p], q);
+          const int32_t p = i < s.n[c] ? s.P[c * NC + i] : 0, e = i < s.n[c] ? s.Q[c * NC + i] : s.B;
+          for (; q < e; q++) near1(s, to[LONG + q], k, A[p], B[p], q);
         }
       }
   }
 }
 static inline int32_t goal() { return FLAT - 45000 - (((k4 + 256) * 122000) >> 9); }
 
-// another paper than it had, and than any other storey has
+// how unlike two colours are
+static inline int32_t apart(uint32_t a, uint32_t b) {
+  const int32_t r = (int32_t)(a >> 16) - (int32_t)(b >> 16), g = (int32_t)((a >> 8) & 255u) - (int32_t)((b >> 8) & 255u), l = (int32_t)(a & 255u) - (int32_t)(b & 255u);
+  return r * r + g * g + l * l;
+}
+// Another paper than it had, and than the two storeys on either side have. Of sixteen the one is taken that goes with
+// the papers over and under it least like any two that stood together lately.
 static void dye(int32_t i) {
-  for (int32_t p = rnd(NP);; p = (p + 1) % NP) {
-    int32_t k = 0;
-    while (k < NS && st[k].pal != p) k++;
-    if (k < NS) continue;
-    st[i].pal = (uint8_t)p;
-    return;
+  Storey& q = st[i];
+  const uint32_t a = st[ring(i - 1)].hue, b = st[ring(i + 1)].hue;
+  memcpy(q.was, q.c, sizeof q.c);
+  int32_t best = -1;
+  uint32_t hue = 0;
+  for (int32_t n = 0; n < 16; n++) {
+    uint32_t one[6];
+    const int32_t h = rnd(HUES), v = (h + HUES + rnd(1280) - 640) % HUES;
+    uint32_t deep = (uint32_t)rnd(2) * 196u;
+    deep += (uint32_t)rnd(60);
+    paper(h, v, deep, one);
+    const uint32_t u = mix(one[0], one[1], 120);
+    int32_t least = 1 << 30;
+    for (int32_t k = -2; k < 3; k++)
+      if (apart(u, st[ring(i + k)].hue) < 9000) least = 0;
+    for (int32_t k = 0; k < PAST && least; k += 2)
+      least = imin(least, imin(apart(past[k], a) + apart(past[k + 1], u), apart(past[k], u) + apart(past[k + 1], b)));
+    if (least <= best) continue;
+    best = least;
+    hue = u;
+    memcpy(q.c, one, sizeof one);
   }
+  q.hue = hue;
+  if (ring(i - mid + 2) > 4) return;
+  past[np] = a;
+  past[np + 1] = past[np + 2] = hue;
+  past[np + 3] = b;
+  np = (np + 4) % PAST;
 }
 // How high each storey is on the panel. The fold nearest the middle of the panel is the one the rest hang from.
 static void place() {
@@ -271,7 +317,7 @@ static void place() {
     const int32_t a = st[i].a, n = (nod * ((FLAT - a) >> 9)) >> 9;
     al[i] = imin(a + n, FLAT);
     be[i] = imin(a - n, FLAT);
-    ht[i] = ((sq(al[i]) + sq(be[i])) * R) >> 6;
+    ht[i] = (sq(al[i]) * st[i].A + sq(be[i]) * st[i].B) >> 6;
   }
   const int32_t up = ht[ring(mid - 1)];
   if (ys > 16384 + (up >> 1)) {
@@ -280,8 +326,11 @@ static void place() {
   }
 }
 
+static inline bool stands(const Storey& q) { return q.m == UP && q.a < FLAT - 20000; }
+
 static void tick() {
   t++;
+  if (haste) haste--;
   // now and then the whole sheet is pressed nearly shut and let go
   if (shut) {
     shut--;
@@ -295,11 +344,8 @@ static void tick() {
     int32_t to = FLAT;
     q.t++;
     if (q.m == CUT) {
-      if (old) {
-        slit(q);
-        q.cut = 0;
-      }
-      q.cut += 4;
+      if (old) slit(q);
+      q.cut += haste ? 12 : 4;
       if (q.cut >= 300) {
         q.m = UP;
         q.t = -rnd(300);
@@ -307,13 +353,30 @@ static void tick() {
     } else if (q.m == UP) {
       const int32_t w = shut - 30 - ring(i - mid + 5) * 8;
       to = w > 0 && w < 60 ? 78000 : goal() + ((sn((int32_t)(t * 3u) + i * 300) * 5) >> 2);
-      if (q.t > 480 || old) q.m = DOWN;
+      // never two side by side, and the one slit longest ago first when the knob has turned
+      const Storey &a = st[ring(i + 1)], &b = st[ring(i - 1)];
+      const int32_t far = iabs(k1 - q.k);
+      if ((q.t > 480 || old) && stands(a) && stands(b) && (!old || (far >= iabs(k1 - a.k) && far >= iabs(k1 - b.k)))) q.m = DOWN;
+      if (old) haste = 60;
     } else if (q.m == DOWN) {
       if (q.a > FLAT - 900) q.m = HEAL;
-    } else {
-      q.cut -= 8;
+    } else if (q.m == HEAL) {
+      q.cut -= haste ? 24 : 8;
       if (q.cut <= 0) {
         q.cut = 0;
+        q.m = SIZE;
+        memset(q.n, 0, sizeof q.n);
+        memset(q.u, 0, sizeof q.u);
+        memset(beside + i * W * STEPS, 0, W * STEPS);
+        size(q);
+      }
+    } else if (t & 1 || haste) {
+      // blank, the sheet slides on until the next fold is where it should be
+      if (q.A != q.toA) {
+        q.A = (int16_t)(q.A + (q.A < q.toA ? 1 : -1));
+      } else if (q.B != q.toB) {
+        q.B = (int16_t)(q.B + (q.B < q.toB ? 1 : -1));
+      } else {
         q.m = CUT;
         slit(q);
         dye(i);
@@ -333,10 +396,13 @@ static void tick() {
 
 static void lay(int32_t l) {
   L = l;
-  R = 91 / L;
+  size1 = imin(112 / L, LONG);
   mid = 5;
   for (int32_t i = 0; i < NS; i++) {
     Storey& q = st[i];
+    size(q);
+    q.A = q.toA;
+    q.B = q.toB;
     slit(q);
     dye(i);
     q.cut = 300;
@@ -347,7 +413,7 @@ static void lay(int32_t l) {
     q.a = i == 5 ? FLAT - 9000 : goal();
   }
   place();
-  ys = L & 1 ? 16384 - ((sq(al[5]) * R) >> 6) : 16384;
+  ys = L & 1 ? 16384 - ((sq(al[5]) * st[5].A) >> 6) : 16384;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -363,7 +429,6 @@ void update(float dt, const InputFrame& input) {
   if (!init) {
     rs = (uint32_t)esp_random();
     if (!rs) rs = 1;
-    for (int32_t i = 0; i < NS; i++) st[i].pal = (uint8_t)i;
     next = 1500;
     init = true;
   }
@@ -396,14 +461,15 @@ static inline uint32_t tone(uint32_t c, uint32_t dusk, uint32_t d, int32_t k, ui
 
 // One storey, its top edge at y0 (256ths of a LED), into col and off.
 static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t sun, int32_t up, int32_t tan, int32_t day, int32_t lamp) {
-  const uint32_t* P = PAPER[q.pal];
+  const uint32_t* P = q.c;
+  const int32_t A = q.A, B = q.B;
   const uint32_t hollow = P[4], glow = P[5];
   const int32_t cw = sq(a0), cf = sq(b0), dw = sq(FLAT - a0), df = sq(FLAT - b0), f = clip(sq(a0 + b0) >> 6, 0, 256);
   const int32_t iw = (1 << 22) / imax(cw, 1), jf = (1 << 22) / imax(cf, 1);  // units to a LED, Q8
-  const int32_t Z = -((((R * dw) >> 6) * tan) >> 12), cut = ((q.cut * 224) >> 8) + (y0 >> 8);
-  const bool half = q.cut < 300;
+  const int32_t Z = -((((A * dw) >> 6) * tan) >> 12), cut = ((q.cut * 224) >> 8) + (y0 >> 8);
+  const bool half = q.cut < 300, dyed = q.m == CUT;
   const uint32_t uf = (uint32_t)f, ud = (uint32_t)day;
-  const uint32_t flat = mix(P[0], P[1], 90), dusk = mix(P[2], P[3], 128), low = ((((ud * (256u - ud)) >> 6) * uf) >> 8);
+  const uint32_t flat = mix(P[0], P[1], 120), dusk = mix(P[2], P[3], 128), low = ((((ud * (256u - ud)) >> 6) * uf) >> 8);
   // the higher the sun the brighter the treads, the lower the brighter the risers
   const uint32_t hi = (uint32_t)(256 - ((clip(44 - ((up * 60) >> 7), 0, 60) * f) >> 8)), lo = (uint32_t)(256 - ((clip((up >> 1) - 44, 0, 60) * f) >> 8));
   const uint32_t FL = tone(dim(mix(mix(flat, P[0], uf), P[1], (low * 150) >> 8), hi), dusk, P[2], 145, uf, ud);
@@ -411,6 +477,8 @@ static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t 
   const uint32_t WL = tone(dim(mix(flat, P[1], uf), lo), dusk, P[3], 145, uf, ud);
   const uint32_t WS = tone(mix(flat, P[3], uf), dusk, P[3], 145 - ((55 * f) >> 8), uf, ud);
   const uint32_t rim = (uint32_t)((90 * day * f) >> 16);
+  // the paper it was, which the knife has not come down to yet
+  const uint32_t old = mix(dim(mix(q.was[2], q.was[3], 128), 145), mix(q.was[0], q.was[1], 120), ud);
   // What comes out of a slit k columns away, where the paper there stands d farther out: dark by day, lamplight by
   // night. A slit is a hairline until the paper opens it.
   for (int32_t d = 1; d <= q.deep; d++) {
@@ -446,29 +514,29 @@ static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t 
   // sideways, as a face goes down and as it comes out
   const int32_t zw = -((((iw * dw) >> 14) * tan) >> 8), zf = (((jf * df) >> 14) * tan) >> 8;
   int32_t faces = 0, parts = 0;
-  for (int32_t p = 0; p <= R; p++) M[p] = 0;
+  for (int32_t p = 0; p <= A; p++) M[p] = 0;
   for (int32_t j = 0; j < W; j++) {
     const int32_t c = sun < 0 ? W - 1 - j : j;
     const uint8_t* mine = out[c];
     int32_t p = 0;
     if (j)
-      for (; p + ai < R; p++) {
+      for (; p + ai < A; p++) {
         const int32_t u = M[p + ai], v = u + (((M[p + ai + 1] - u) * af) >> 8) - b;
         S[p] = v;
         M[p] = imax(v, mine[p] << 8);
       }
-    for (; p < R; p++) {
+    for (; p < A; p++) {
       S[p] = -99999;
       M[p] = mine[p] << 8;
     }
     if (!j || mine != out[sun < 0 ? c + 1 : c - 1]) {
       // the faces of the columns that stand like this one
       const int32_t o = c * NC, n = q.n[c];
-      int32_t y = y0, pa = R, qa = 0;
+      int32_t y = y0, pa = A, qa = 0;
       faces = parts = 0;
       for (int32_t i = 0; i <= n * 2 + 1 && y < H * 256; i++) {
         const bool out1 = i & 1;
-        const int32_t pb = i < n * 2 ? q.P[o + (i >> 1)] : 0, qb = i < n * 2 ? q.Q[o + (i >> 1)] : R;
+        const int32_t pb = i < n * 2 ? q.P[o + (i >> 1)] : 0, qb = i < n * 2 ? q.Q[o + (i >> 1)] : B;
         const int32_t y1 = y + (out1 ? ((qb - qa) * cf) >> 6 : ((pa - pb) * cw) >> 6), zs = out1 ? zf : zw;
         const int32_t z = (Z << 12) + ((((pa << 8) * dw) >> 14) + (((qa << 8) * df) >> 14)) * tan, from = (out1 ? qa : pa) << 8;
         int32_t r = imax(y >> 8, 0);
@@ -483,7 +551,7 @@ static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t 
           }
           const int32_t near = out1 ? (pq >> 8) - qa : (pq >> 8) - pb;
           uint32_t *const F = out1 ? floor[0] : wall[0], *const G = out1 ? floor[1] : wall[1], k = (uint32_t)imin(near, 7);
-          part[parts++] = {edge ? mix(F[k], 0xffffff, rim) : F[k], edge ? mix(G[k], 0xffffff, rim) : G[k], out1 ? pq : qa << 8, r, out1 ? pb : imin(pq >> 8, R - 1),
+          part[parts++] = {edge ? mix(F[k], 0xffffff, rim) : F[k], edge ? mix(G[k], 0xffffff, rim) : G[k], out1 ? pq : qa << 8, r, out1 ? pb : imin(pq >> 8, A - 1),
                            (z + at * zs) >> 12, (g1 - g0) | (g0 == r * 256 ? 512 : 0), out1};
           r++;
         }
@@ -492,7 +560,7 @@ static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t 
         else pa = pb;
       }
     }
-    const uint8_t *const up1 = near + c * STEPS, *const out1 = up1 + R;
+    const uint8_t *const up1 = near + c * STEPS, *const out1 = up1 + LONG;
     uint32_t* const Cc = col + c * PITCH;
     int16_t* const Oc = off + c * PITCH;
     for (int32_t k = 0; k < parts; k++) {
@@ -500,6 +568,7 @@ static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t 
       const int32_t l = ((S[w.p] - w.ref) * 3) >> 3, i = w.i, e = w.floor ? out1[w.ref >> 8] : up1[w.p];
       uint32_t x = l <= 0 ? w.lit : l >= 256 ? w.shd : mix(w.lit, w.shd, (uint32_t)l);
       if (e) x = leak(x, e, i);
+      if (dyed) x = mix(old, x, (uint32_t)clip((cut - i) * 11, 0, 256));
       if (w.cov == 768) Cc[i] = x;
       else Cc[i] += dim(x, (uint32_t)(w.cov & 511));
       if (w.cov >= 128) Oc[i] = (int16_t)w.z;
@@ -515,6 +584,7 @@ static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t 
           const int32_t l = ((sh - pq) * 3) >> 3, in = imin((pq >> 8) - w.q, 7), e = out1[pq >> 8];
           uint32_t x = l <= 0 ? floor[0][in] : l >= 256 ? floor[1][in] : mix(floor[0][in], floor[1][in], (uint32_t)l);
           if (e) x = leak(x, e, i);
+          if (dyed) x = mix(old, x, (uint32_t)clip((cut - i) * 11, 0, 256));
           *C++ = x;
           *O++ = (int16_t)(z >> 12);
         }
@@ -524,6 +594,7 @@ static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t 
           const int32_t p = pq >> 8, l = ((S[p] - ref) * 3) >> 3, in = imin(p - w.p, 7), e = up1[p];
           uint32_t x = l <= 0 ? wall[0][in] : l >= 256 ? wall[1][in] : mix(wall[0][in], wall[1][in], (uint32_t)l);
           if (e) x = leak(x, e, i);
+          if (dyed) x = mix(old, x, (uint32_t)clip((cut - i) * 11, 0, 256));
           *C++ = x;
           *O++ = (int16_t)(z >> 12);
         }
@@ -543,7 +614,8 @@ void draw() {
   memset(col, 0, N * 4);
   const int32_t tan = ((sn((int32_t)t) * 3 + sn(((int32_t)(t * 3u) >> 3) + 300) * 2) * 600) >> 16;
   const int32_t sun = (sn(((int32_t)(t * 13u) >> 4) + 90) * 3 + sn(((int32_t)(t * 5u) >> 4) + 700)) >> 8, high = 120 + (sn(((int32_t)t >> 1) + 160) >> 8);
-  const int32_t night = clip(((k3 * 360) >> 8) + 110 - ((sn(((int32_t)t >> 2) + 60) * (150 - (iabs(k3) >> 1))) >> 14), 0, 512);
+  // in the middle of the knob the day turns to night and back, at the ends it stays
+  const int32_t night = clip(100 + ((k3 * 380) >> 8) - ((sn(((int32_t)t >> 2) + 190) * (150 - ((iabs(k3) * 120) >> 8))) >> 14), 0, 512);
   // how much of the sun there is, and of the lamp behind the sheet
   const int32_t day = 256 - clip(((night - 130) * 171) >> 8, 0, 256), lamp = clip(((night - 140) * 200) >> 8, 0, 256);
   // up to the first storey that shows, then down
@@ -560,7 +632,7 @@ void draw() {
   }
   // the sheet seen a little from one side: what is nearer moves over what is farther
   for (int32_t r = 0; r < H; r++) {
-    const uint32_t *C = col + r, *P = PAPER[st[band[r]].pal];
+    const uint32_t *C = col + r, *P = st[band[r]].c;
     const int16_t* O = off + r;
     uint32_t* const at = sub + 128;  // quarters of a LED; a column is never moved more than 128 of them
     // ten bits to a colour, so that four add up without spilling
