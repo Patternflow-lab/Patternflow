@@ -99,7 +99,7 @@ struct Balloon {
   int32_t lit, ax, ay, bx, by, iv, lim, in, x0, x1, sx, sy, sr, si, gr, gi;
   uint8_t BT[64];
   // for a row: where its cells start, the run of LEDs it covers, what is left of that and what was a row ago
-  int32_t A, C, Am, Cm, r0, r1, thin;
+  int32_t A, C, Am, Cm, r0, r1;
   uint64_t m, up;
   int8_t *S, *E;
 };
@@ -726,7 +726,7 @@ void draw() {
   int8_t next[MB], row[MB];
   int32_t nx = 0, nb = 0;
   for (int32_t j = 0; j < n; j++) {
-    if (B[j].r0 >= H) continue;
+    if (B[j].r1 < B[j].r0) continue;  // off the panel
     int32_t i = nx++;
     for (; i > 0 && B[next[i - 1]].r0 > B[j].r0; i--) next[i] = next[i - 1];
     next[i] = (int8_t)j;
@@ -755,8 +755,11 @@ void draw() {
       b.C = b.Cm + y * ((b.by >> 6) * 64);
       const int32_t s = b.S[y], e = iabs(b.E[y]);
       b.m = run(s, e);
-      b.thin = b.off || near(b, (s + e) >> 1) + 140 > b.in;
-      if (!b.thin) hid |= run(s + 8, e - 8);
+      if (!b.off && e - s > 16) {
+        // the pear is hollow toward its neck, so a row may leave its depth between two deep places
+        const int32_t q = (e - s) >> 2, deep = b.in - 140;
+        if (near(b, s + 2 * q) <= deep && near(b, s + q) <= deep && near(b, e - 1 - q) <= deep && near(b, s + 8) <= deep + 8 && near(b, e - 9) <= deep + 8) hid |= run(s + 8, e - 8);
+      }
       if (b.E[y] < 0)
         for (uint64_t m = b.m; m; m &= m - 1) {
           const int32_t x = __builtin_ctzll(m), c = RM[((b.C + b.bx * x) >> 16) * 128 + ((b.A + b.ax * x) >> 16)];
