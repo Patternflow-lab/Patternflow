@@ -748,7 +748,7 @@ export function draw(display, params) {
       let c = CB[p];
       for (let q = 1; q < 6 && q <= x && q <= y; q += 2)
         if (KB[p - q * 65] > KB[p] + 60 && HB[p - q * 65] >= q) {
-          c -= (((c % RW) - 8) * 30) >> 6;
+          c -= (((c % RW) - 8) * 42) >> 6;
           break;
         }
       const v = RAMP[c];

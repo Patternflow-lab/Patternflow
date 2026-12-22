@@ -187,7 +187,7 @@ static void ramp(int32_t m, const uint8_t* K) {
   }
 }
 // an index into it in shadow
-static inline int32_t dim(int32_t e) { return e - (((e % RW - 8) * 30) >> 6); }
+static inline int32_t dim(int32_t e) { return e - (((e % RW - 8) * 42) >> 6); }
 
 static void tables() {
   if (tablesBuilt) return;
