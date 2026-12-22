@@ -13,7 +13,7 @@
 //
 // Knob 1: Slits. How the sheet is slit. At -1 into a few plain blocks; in the middle blocks stand on blocks; at 1 into thin strips whose ends run in curves.
 // Knob 2: Storeys. How many times the sheet is folded down the panel, one great fold at 1 and four small ones at 4; the sheet shrinks and grows as it turns.
-// Knob 3: Dusk. Where the light is. At -1 it stays day, with a sun outside and long shadows; at 1 it stays night, and a lamp behind the sheet comes out through every slit; between them evenings come and go.
+// Knob 3: Dusk. Where the light is. At -1 it is early, and a low sun lays long shadows across the sheet; in the middle the sun goes over and evenings come and go; at 1 it stays night, and a lamp behind the sheet comes out through every slit.
 // Knob 4: Bend. How far the paper is bent. At -1 it hardly rises off the flat; at 1 it is folded nearly shut and stands deep.
 
 const W = 64, H = 128, N = W * H;
@@ -461,8 +461,9 @@ export function draw(display, params) {
   const s = params.st, { col, off, sub, st, band, al, be, ht } = s;
   col.fill(0);
   const tan = ((sn(s.t) * 3 + sn(((s.t * 3) >> 3) + 300) * 2) * 600) >> 16;
-  const sun = (sn(((s.t * 13) >> 4) + 90) * 3 + sn(((s.t * 5) >> 4) + 700)) >> 8, high = 120 + (sn((s.t >> 1) + 160) >> 8);
-  // in the middle of the knob the day turns to night and back, at the ends it stays
+  // the sun goes from side to side, and early in the day it is low on one
+  const early = (Math.max(-s.k3, 0) * 400) >> 8, sun = ((sn(((s.t * 13) >> 4) + 90) * 3 + sn(((s.t * 5) >> 4) + 700)) >> 8) + early, high = 120 + (sn((s.t >> 1) + 160) >> 8);
+  // in the middle of the knob evenings come and go, at the ends it stays
   const night = clip(100 + ((s.k3 * 380) >> 8) - ((sn((s.t >> 2) + 190) * (150 - ((iabs(s.k3) * 120) >> 8))) >> 14), 0, 512);
   const day = daylight(night), lamp = lamplight(night);
   // up to the first storey that shows, then down

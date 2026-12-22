@@ -11,9 +11,9 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. setup() takes 210 KB in one piece from the heap: the storeys, what stands beside each
-// step of each of their columns, and a colour and a sideways shift for each LED. PFMem takes PSRAM first. A column is walked down its own staircase, so a LED is worked out once, and what a LED
-// needs from the columns beside it is read only where one of the four on either side is folded otherwise. No libm call
-// runs after setup().
+// step of each of their columns, and a colour and a sideways shift for each LED. PFMem takes PSRAM first. A column is
+// walked down its own staircase, so a LED is worked out once, and what a LED needs from the columns beside it is read
+// only where one of the four on either side is folded otherwise. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -550,11 +550,11 @@ static void storey(Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t sun, i
       for (; p + ai < A; p++) {
         const int32_t u = M[p + ai], v = u + (((M[p + ai + 1] - u) * af) >> 8) - b;
         S[p] = v;
-        M[p] = imax(v, mine[p] << 8);
+        M[p] = imax(v, mine[p] * 256);
       }
     for (; p < A; p++) {
       S[p] = -99999;
-      M[p] = mine[p] << 8;
+      M[p] = mine[p] * 256;
     }
     if (!j || mine != out[sun < 0 ? c + 1 : c - 1]) {
       // the faces of the columns that stand like this one
@@ -565,7 +565,7 @@ static void storey(Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t sun, i
         const bool out1 = i & 1;
         const int32_t pb = i < n * 2 ? q.P[o + (i >> 1)] : 0, qb = i < n * 2 ? q.Q[o + (i >> 1)] : B;
         const int32_t y1 = y + (out1 ? ((qb - qa) * cf) >> 6 : ((pa - pb) * cw) >> 6), zs = out1 ? zf : zw;
-        const int32_t z = (Z << 12) + ((((pa << 8) * dw) >> 14) + (((qa << 8) * df) >> 14)) * tan, from = (out1 ? qa : pa) << 8;
+        const int32_t z = Z * 4096 + ((((pa << 8) * dw) >> 14) + (((qa << 8) * df) >> 14)) * tan, from = (out1 ? qa : pa) << 8;
         int32_t r = imax(y >> 8, 0);
         const int32_t last = imin(y1 >> 8, H);  // the first row that is not all this face's
         while (r < H && r * 256 < y1) {
@@ -640,8 +640,10 @@ void draw() {
   }
   memset(col, 0, N * 4);
   const int32_t tan = ((sn((int32_t)t) * 3 + sn(((int32_t)(t * 3u) >> 3) + 300) * 2) * 600) >> 16;
-  const int32_t sun = (sn(((int32_t)(t * 13u) >> 4) + 90) * 3 + sn(((int32_t)(t * 5u) >> 4) + 700)) >> 8, high = 120 + (sn(((int32_t)t >> 1) + 160) >> 8);
-  // in the middle of the knob the day turns to night and back, at the ends it stays
+  // the sun goes from side to side, and early in the day it is low on one
+  const int32_t early = (imax(-k3, 0) * 400) >> 8;
+  const int32_t sun = ((sn(((int32_t)(t * 13u) >> 4) + 90) * 3 + sn(((int32_t)(t * 5u) >> 4) + 700)) >> 8) + early, high = 120 + (sn(((int32_t)t >> 1) + 160) >> 8);
+  // in the middle of the knob evenings come and go, at the ends it stays
   const int32_t night = clip(100 + ((k3 * 380) >> 8) - ((sn(((int32_t)t >> 2) + 190) * (150 - ((iabs(k3) * 120) >> 8))) >> 14), 0, 512);
   // how much of the sun there is, and of the lamp behind the sheet
   const int32_t day = 256 - clip(((night - 130) * 171) >> 8, 0, 256), lamp = clip(((night - 140) * 200) >> 8, 0, 256);
