@@ -267,7 +267,7 @@ static void tick() {
   for (int32_t i = (int32_t)(t & 1u); i < 32; i += 2) {
     if (!hot[i]) continue;
     hot[i]--;
-    for (int16_t *l = L + i * 768, *e = l + 768; l < e; l++) *l = (int16_t)imax(*l - (*l >> 6) - 14, 0);
+    for (int16_t *l = L + i * 768, *e = l + 768; l < e; l++) *l = (int16_t)imax(*l - (*l >> 7) - 44, 0);
   }
   for (int32_t i = 0; i < NR; i++) {
     Run& q = R[i];
@@ -390,7 +390,7 @@ static void stairs() {
     const int32_t e = ((X0[W - 1] + wk + run) >> 8) + 1;
     for (int32_t w = (X0[0] + wk) >> 8; w <= e; w++) {
       const int32_t j = w & 255, i = j * 3, r = la[i] >> 4, v = la[i + 1] >> 4, b = la[i + 2] >> 4;
-      const uint32_t u = (uint32_t)(256 - imin((imax(imax(r, v), b) * 3) >> 2, 216));  // under a light the stone's own colour gives way to it
+      const uint32_t u = (uint32_t)(256 - imin((imax(imax(r, v), b) * 5) >> 2, 228));  // under a light the stone's own colour gives way to it
       S[j] = lit(dim(t0, u), (r * 3) >> 2, (v * 3) >> 2, (b * 3) >> 2);
       S[256 + j] = lit(dim(t1, u), r, v, b);
       S[512 + j] = lit(dim(no, 64 + ((u * 3) >> 2)), r + (r >> 2), v + (v >> 2), b + (b >> 2));
