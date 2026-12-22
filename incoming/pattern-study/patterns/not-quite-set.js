@@ -84,7 +84,7 @@ for (let k = 0; k < NFR; k++) for (let y = 0; y < 16; y++) for (let x = 0; x < 1
   else if (k === 2) c = wet ? 0xffffff : mix(0xff2846, 0x8c0014, clip((dx + dy + 14) * 8, 0, 256)); // cherry
   else if (k === 3) { const h = dy < -4 ? isqrt((dx * dx + (dy + 4) * (dy + 4) * 3) * 256) : ax * 16 + (dy + 4) * 8; al = clip((190 - h) * 8, 0, 255); c = dy < -7 + (x & 2) ? 0x3cd228 : (dx + dy * 2) % 6 === 0 && (dy & 2) ? 0xffd27a : mix(0xff2030, 0xa00018, clip((dx + 8) * 16, 0, 256)); } // strawberry
   else if (k === 4) c = wet ? 0xd2e6ff : mix(0x5078ff, 0x1e1e96, clip((dx + dy + 14) * 8, 0, 256)); // blueberry
-  else { const q = isqrt((dx * dx + (dy + 9) * (dy + 9)) * 256); al = Math.min(al, clip((q - 150) * 8, 0, 255)); c = q > 230 && r > 180 ? 0xff7828 : q < 190 ? 0xff5046 : 0xffc83c; } // peach
+  else { const q = isqrt(((dx - 6) * (dx - 6) + (dy + 7) * (dy + 7)) * 256); al = Math.min(al, clip((q - 150) * 8, 0, 255)); c = q > 230 && r > 180 ? 0xff7828 : q < 190 ? 0xff5046 : 0xffc83c; } // peach
   FRUIT[k * 256 + y * 16 + x] = ((al << 24) | c) >>> 0;
 }
 // the same mix for a colour with its cover in the top byte
@@ -113,6 +113,7 @@ function spawn(s, foot, vy) {
   const u1 = s.T[1].f; let c = 0; for (let q = 0; q < 8; q++) { c = rnd(s, 10); if (c !== u1[0] && c !== u1[1] && c !== u1[2]) break; } // not a flavour of the last one
   for (let j = 0; j < 4; j++) { t.f[j] = c; let a = rnd(s, 4); if (j && BESIDE[c][a] === t.f[j - 1]) a = (a + 1) & 3; c = BESIDE[c][a]; }
   { let at = 0; for (let j = 0; j < 4; j++) { t.cut[j] = at; at += tdiv(1024, t.nl) + (j ? 0 : 60) + rnd(s, 160) - 80; } t.cut[4] = 9999; } // where each layer begins
+  if (t.cut[t.nl - 1] > 880) t.nl--;
   if (m === 4 && rnd(s, 3)) { t.nl = 2; t.f[0] = 10; t.f[1] = 11; t.cut[1] = 230; } // a custard under its caramel
   t.thr = 66 + rnd(s, 184); t.on = 0; t.ox = 0; t.oa = 0; t.turn = rnd(s, 1024);
   for (let j = 0; j < NB; j++) { t.bk[j] = rnd(s, NFR); t.ba[j] = (j * 397 + rnd(s, 120)) & 1023; t.bv[j] = 300 + tdiv(((j * 5) % NB) * 560, NB - 1) + rnd(s, 70); t.bd[j] = 130 + rnd(s, 50); t.bt[j] = j > 1 ? j * 32 + rnd(s, 40) : j ? (rnd(s, 4) ? 30 + rnd(s, 30) : -50) : rnd(s, 2) ? -60 : 22; }

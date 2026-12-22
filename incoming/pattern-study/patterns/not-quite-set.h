@@ -196,7 +196,7 @@ void setup() {
           c = dy < -7 + (x & 2) ? 0x3cd228 : (dx + dy * 2) % 6 == 0 && (dy & 2) ? 0xffd27a : mix(0xff2030, 0xa00018, clip((dx + 8) * 16, 0, 256));
         } else if (k == 4) c = wet ? 0xd2e6ff : mix(0x5078ff, 0x1e1e96, clip((dx + dy + 14) * 8, 0, 256));  // blueberry
         else {  // peach
-          const int32_t q = isqrt((dx * dx + (dy + 9) * (dy + 9)) * 256);
+          const int32_t q = isqrt(((dx - 6) * (dx - 6) + (dy + 7) * (dy + 7)) * 256);
           al = imin(al, clip((q - 150) * 8, 0, 255));
           c = q > 230 && r > 180 ? 0xff7828 : q < 190 ? 0xff5046 : 0xffc83c;
         }
@@ -242,6 +242,7 @@ static void spawn(int32_t foot, int32_t vy) {
     at += 1024 / t.nl + (j ? 0 : 60) + rnd(160) - 80;
   }
   t.cut[4] = 9999;
+  if (t.cut[t.nl - 1] > 880) t.nl--;
   if (m == 4 && rnd(3)) {  // a custard under its caramel
     t.nl = 2;
     t.f[0] = 10;
