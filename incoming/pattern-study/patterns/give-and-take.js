@@ -24,7 +24,6 @@ const NM = 19; // sheets and the groups they were split from
 const MR = 5; // how deep cuts nest
 const NQ = 40; // edges between sheets
 const FV = 110, FC = 210; // how far off the eye is, LEDs, for a piece and for a whole sheet
-const TURN = 100; // ticks a sheet takes to turn over
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -32,15 +31,18 @@ const imin = (a, b) => (a < b ? a : b);
 const imax = (a, b) => (a > b ? a : b);
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
-// the papers, five sets of six
+// the papers, eight sets of six
 const PAL = [
   14, 22, 84, 228, 52, 24, 250, 230, 186, 0, 124, 122, 248, 172, 16, 126, 196, 232,
   20, 52, 190, 250, 118, 158, 252, 216, 50, 74, 8, 60, 250, 238, 214, 236, 66, 40,
   0, 70, 46, 246, 118, 14, 96, 190, 240, 92, 10, 24, 248, 228, 180, 160, 206, 50,
   86, 38, 160, 250, 104, 86, 120, 220, 176, 16, 14, 46, 246, 234, 206, 244, 180, 40,
   20, 16, 26, 214, 24, 32, 246, 240, 226, 0, 160, 168, 246, 150, 160, 214, 140, 30,
+  8, 44, 66, 255, 196, 166, 56, 108, 212, 190, 26, 84, 198, 232, 218, 250, 138, 10,
+  72, 30, 12, 242, 204, 92, 168, 44, 22, 40, 116, 62, 250, 222, 210, 20, 30, 74,
+  34, 12, 66, 184, 226, 44, 238, 62, 142, 0, 112, 200, 236, 232, 250, 252, 112, 40,
 ];
-const NP = 6, NG = 5;
+const NP = 6, NG = 8;
 const COUNT = [2, 3, 4, 6, 9]; // sheets at each Sheets
 const TH = [256, 178, 112, 64, 32]; // where each nested cut runs, of the first
 const RQ = [0, 214, 180, 140, 100]; // and how far out the ribs of a fan reach
@@ -112,9 +114,10 @@ function newState() {
     RE: new Int32Array(H), // how deep a shape can go at each step along an edge
     PH: new Int32Array(13), // what shows at each ring of a cut and how high it is, home side then away
     LC: new Int32Array(NM * 3), // the sheets' papers in the light a piece stands in
-    cn: -1, ca: 0, ct: 0, // the node being turned, about which line, for how long
-    pn: -1, // the node waiting for its cuts to shut
-    nt: 200, wait: 1, sc: 0, st: 0,
+    OL: new Uint8Array(N * 3), // the picture on the page being turned away
+    cn: -1, ch: 0, ct: 0, cT: 1, cx: 0, cy: 0, cw: 0, cg: 0, // whether a page turns, the side it hangs on, how far along, and where it lay
+    pn: -1, // the node about to turn, waiting for the cuts across its border to shut
+    nt: 200, wait: 1, sc: 0, ss: 1, st: 0,
     init: 0, acc: 0, tk: 0, rs: 1, ns: 0, k1: 0, k2: 512, k3: 0, k4: 15, g1: 0,
   };
 }
@@ -240,29 +243,26 @@ function own(s, i) {
   }
   for (let y = s.ny[i]; y < s.ny[i] + s.nh[i]; y++) s.SH.fill(i, y * W + s.nx[i], y * W + s.nx[i] + s.nw[i]);
 }
+// whether sheet j came from node i
+function under(s, j, i) {
+  while (j >= 0 && j !== i) j = s.nu[j];
+  return j === i;
+}
 // lay a node afresh with as many sheets as before, or as many as asked
 function relay(s, i, k) {
   prune(s, i);
   if (k > 1) {
     split(s, i, k);
-    for (let j = 0; j < NM; j++) if (s.nu[j] >= 0) {
-      let u = j;
-      while (u >= 0 && u !== i) u = s.nu[u];
-      if (u === i) s.nc[j] = -1;
-    }
+    for (let j = 0; j < NM; j++) if (s.nu[j] >= 0 && under(s, j, i)) s.nc[j] = -1;
   }
   edges(s);
   if (++s.st >= 4) {
     s.st = 0;
-    s.sc = (s.sc + 1 + rndi(s, NG - 1)) % NG;
+    s.sc = (s.sc + s.ss) % NG;
   }
   dye(s, i);
   own(s, i);
-  for (let j = 0; j < NM; j++) {
-    let u = j;
-    while (u >= 0 && u !== i) u = s.nu[u];
-    if (u === i) s.na[j] = s.tk;
-  }
+  for (let j = 0; j < NM; j++) if (s.nu[j] !== -2 && under(s, j, i)) s.na[j] = s.tk;
 }
 
 // ---- the cuts ----
@@ -356,7 +356,7 @@ function program(s) {
   if (s.nq === 0) return;
   const q = rndi(s, s.nq) * 4, Q = s.Q, RE = s.RE, SH = s.SH, CD = s.CD;
   const ax = Q[q], m = Q[q + 1], l0 = Q[q + 2], L = Q[q + 3] - l0, st = ax ? 1 : W;
-  const pn = s.pn, px = pn < 0 ? 0 : s.nx[pn], py = pn < 0 ? 0 : s.ny[pn], pw = pn < 0 ? 0 : s.nw[pn], ph = pn < 0 ? 0 : s.nh[pn];
+  const pn = s.pn;
   for (let z = 0; z < L; z++) {
     const p = ax ? (l0 + z) * W + m : m * W + l0 + z, a = SH[p], b = SH[p - st];
     let d = 0;
@@ -367,10 +367,7 @@ function program(s) {
       if (SH[u] !== a || SH[v] !== b || CD[u] !== 255 || CD[v] !== 255) break;
       d++;
     }
-    if (pn >= 0) {
-      const x = ax ? m : l0 + z, y = ax ? l0 + z : m;
-      if (ax ? y >= py && y < py + ph && x >= px && x <= px + pw : x >= px && x < px + pw && y >= py && y <= py + ph) d = 0;
-    }
+    if (pn >= 0 && under(s, a, pn) !== under(s, b, pn)) d = 0;
     RE[z] = d;
   }
   let best = 0, w = 0, D = 0, n = 0, x0 = 0;
@@ -521,37 +518,61 @@ function step(s, c, i) {
     paint(s, c.x0, c.y0, c.x1, c.y1);
   }
 }
+// a node's page turns away over the side of the panel, and what it covered is already laid afresh
+function turn(s, i, k) {
+  compose(s);
+  s.OL.set(s.FB);
+  const x = s.nx[i], y = s.ny[i], w = s.nw[i], h = s.nh[i];
+  for (let q = 0; q < NC; q++) if (s.C[q].on && meets(s.C[q], x, y, w, h)) s.C[q].on = 0;
+  for (let r = y; r < y + h; r++) s.CD.fill(255, r * W + x, r * W + x + w);
+  // it hangs on a side of the panel, the one it swings over quickest
+  const f = rndi(s, 2);
+  let b = 999;
+  for (let q = 0; q < 4; q++) {
+    const o = q ^ f, d = o < 2 ? w : h;
+    if ((o === 0 ? x === 0 : o === 1 ? x + w === W : o === 2 ? y === 0 : y + h === H) && d < b) {
+      b = d;
+      s.ch = o;
+    }
+  }
+  s.cn = 0;
+  s.cx = x;
+  s.cy = y;
+  s.cw = w;
+  s.cg = h;
+  s.ct = 0;
+  s.cT = 50 + b;
+  relay(s, i, k);
+  paint(s, x, y, x + w, y + h);
+}
 function tick(s) {
   s.tk = (s.tk + 1) >>> 0;
   for (let i = 0; i < NC; i++) if (s.C[i].on) step(s, s.C[i], i);
   if (s.cn >= 0) {
-    if (++s.ct >= TURN) {
-      const i = s.cn;
-      s.cn = -1;
-      paint(s, s.nx[i], s.ny[i], s.nx[i] + s.nw[i], s.ny[i] + s.nh[i]);
-      s.pn = -1;
-      s.nt = 100 + rndi(s, 200);
-    }
+    if (++s.ct >= s.cT) s.cn = -1;
   } else if (s.pn >= 0) {
     const i = s.pn, x = s.nx[i], y = s.ny[i], w = s.nw[i], h = s.nh[i];
     let busy = 0;
-    for (let k = 0; k < NC; k++) if (s.C[k].on && meets(s.C[k], x, y, w, h)) {
-      s.C[k].shut = 1;
-      busy = 1;
+    for (let k = 0; k < NC; k++) {
+      const c = s.C[k];
+      if (c.on && meets(c, x, y, w, h) && (c.x0 < x || c.y0 < y || c.x1 > x + w || c.y1 > y + h)) {
+        c.shut = 1;
+        busy = 1;
+      }
     }
     if (!busy) {
-      s.cn = i;
-      s.ct = 0;
-      s.ca = w > h ? 1 : w < h ? 0 : rndi(s, 2);
-      relay(s, i, leaves(s, i));
+      turn(s, i, leaves(s, i));
+      s.pn = -1;
+      s.nt = 60 + rndi(s, 160);
     }
   } else if (--s.nt <= 0) {
-    // the sheet that has lain longest turns over, often together with the one it was split from
+    // the sheet that has lain longest turns, often together with the one it was split from
     let i = -1;
     for (let j = 0; j < NM; j++) if (s.nu[j] !== -2 && s.nl[j] < 0 && (i < 0 || s.na[j] < s.na[i])) i = j;
     const t = rndi(s, 100);
     if (t < 9) i = 0;
     else if (t < 60 && s.nu[i] > 0) i = s.nu[i];
+    while (s.nx[i] > 0 && s.ny[i] > 0 && s.nx[i] + s.nw[i] < W && s.ny[i] + s.nh[i] < H) i = s.nu[i];
     s.pn = i;
   }
   if (--s.wait <= 0) {
@@ -577,6 +598,7 @@ export function update(dt, input, params) {
     s.rs = (rnd32() | 1) >>> 0;
     s.g1 = s.k1;
     s.sc = rndi(s, NG);
+    s.ss = 1 + 2 * rndi(s, 4);
     s.CD.fill(255);
     s.nc.fill(-1);
     node(s, -1, 0, 0, W, H);
@@ -587,19 +609,16 @@ export function update(dt, input, params) {
     for (let k = 0; k < PRE; k++) tick(s);
   }
   if (ns !== s.ns) {
-    // the whole panel turns over, with the new count on its back
+    // the whole panel is one page, and under it lies the new count
     s.ns = ns;
-    if (s.cn !== 0 || s.ct > 40) {
-      s.BS.set(s.FB);
-      s.HT.fill(1);
-      s.cn = 0;
-      s.ct = 0;
-      s.ca = 0;
+    s.pn = -1;
+    if (s.cn < 0 || s.cw < W || s.cg < H || s.ct > 30) turn(s, 0, ns);
+    else {
+      for (let i = 0; i < NC; i++) s.C[i].on = 0;
+      s.CD.fill(255);
+      relay(s, 0, ns);
+      paint(s, 0, 0, W, H);
     }
-    s.pn = 0;
-    for (let i = 0; i < NC; i++) s.C[i].on = 0;
-    s.CD.fill(255);
-    relay(s, 0, ns);
   }
   if (s.k1 !== s.g1) {
     s.g1 = s.k1;
@@ -703,52 +722,47 @@ function flap(s, c, n, to, shade) {
     }
   }
 }
-// a whole sheet, or a group of them, turning over about its middle
-function card(s) {
-  const i = s.cn, FB = s.FB, ax = s.ca, X = s.nx[i], Y = s.ny[i], w = s.nw[i], h = s.nh[i];
-  for (let y = Y; y < Y + h; y++) for (let x = X, p = (y * W + X) * 3; x < X + w; x++, p += 3) {
-    FB[p] = 20;
-    FB[p + 1] = 14;
-    FB[p + 2] = 24;
-  }
-  const u = tdiv(s.ct * 256, TURN), a = (((u * u) >> 8) * (768 - 2 * u)) >> 5; // eased, 0 to 2048
-  const C = cs(a), S = sn(a), aC = iabs(C), sS = C < 0 ? -S : S, br = light(C, S, 1), back = C < 0;
-  const hl = (ax ? w : h) << 7, hc = (ax ? h : w) << 7, m0 = ((ax ? X : Y) << 8) + hl, c0 = ((ax ? Y : X) << 8) + hc;
-  const top = ax ? W : H, sid = ax ? H : W, st = ax ? W : 1;
-  for (let y = 0; y < top; y++) {
-    const t = (y << 8) + 128 - m0, den = (aC * FC + ((t * sS) >> 8)) >> 8;
-    if (den <= 0) continue;
-    if (iabs(t) > den * 5) continue;
-    const d = tdiv(t * FC * 32, den) * 2;
-    if (d < -hl || d >= hl) continue;
-    const z = 16384 - tdiv((d * sS) >> 8, FC), sy = (m0 + d) >> 8;
-    let e = c0 + ((((128 - c0) >> 2) * z) >> 12), p = ax ? y : y * W;
-    const ez = z >> 6;
-    for (let x = 0; x < sid; x++, e += ez, p += st) {
-      const v = e >> 8;
-      if (e < c0 - hc || e >= c0 + hc) continue;
-      const q = ax ? v * W + sy : sy * W + v;
-      let r, g, b;
-      if (back) {
-        const k = s.nc[s.SH[q]] * 3;
-        r = PAL[k];
-        g = PAL[k + 1];
-        b = PAL[k + 2];
-      } else {
-        r = s.BS[q * 3];
-        g = s.BS[q * 3 + 1];
-        b = s.BS[q * 3 + 2];
+// the page on its way over the side of the panel, and its shadow on what it uncovers
+function page(s) {
+  const FB = s.FB, OL = s.OL, o = s.ch, ax = o < 2 ? 1 : 0, far = o & 1, X = s.cx, Y = s.cy;
+  const u = tdiv(s.ct * 256, s.cT), a = (u * (64 + ((192 * u) >> 8))) >> 6; // 0 to 1024
+  const C = cs(a), S = sn(a), br = light(C, S, 1);
+  const ext = ax ? s.cw : s.cg, hc = (ax ? s.cg : s.cw) << 7, c0 = ((ax ? Y : X) << 8) + hc, m = ax ? X : Y;
+  const sid = ax ? H : W, st = ax ? W : 1, sd = ax ? 1 : W, l0 = (c0 - hc) >> 8, l1 = (c0 + hc) >> 8;
+  const reach = (ext * (far ? C : C + ((S * 9011) >> 14))) >> 6;
+  for (let k = 0; k < ext; k++) {
+    const y = far ? m + ext - 1 - k : m + k, t = k * 256 + 128;
+    // the shadow
+    let q = imin(imax(reach - t + 256, 0), 512);
+    if (q > 0) {
+      q = 256 - ((q * (60 + (C >> 8))) >> 9);
+      for (let x = l0, p = (l0 * st + y * sd) * 3; x < l1; x++, p += st * 3) {
+        FB[p] = (FB[p] * q) >> 8;
+        FB[p + 1] = (FB[p + 1] * q) >> 8;
+        FB[p + 2] = (FB[p + 2] * q) >> 8;
       }
-      FB[p * 3] = imin(255, (r * br) >> 8);
-      FB[p * 3 + 1] = imin(255, (g * br) >> 8);
-      FB[p * 3 + 2] = imin(255, (b * br) >> 8);
+    }
+    const den = (C * FC + ((t * S) >> 8)) >> 8;
+    if (den <= 0) continue;
+    const d = tdiv(t * FC * 32, den) * 2, ea = imin(256, (ext << 8) - d + 128);
+    if (ea <= 0) continue;
+    const di = imin(ext - 1, d >> 8), sy = (far ? m + ext - 1 - di : m + di) * sd;
+    const z = 16384 - tdiv((d * S) >> 8, FC), ez = z >> 6;
+    let e = c0 + ((((128 - c0) >> 2) * z) >> 12), p = y * sd * 3;
+    for (let x = 0; x < sid; x++, e += ez, p += st * 3) {
+      let al = imin(e - c0 + hc, c0 + hc - e) + 128;
+      if (al <= 0) continue;
+      al = imin(al, ea);
+      const v = imin(l1 - 1, imax(l0, e >> 8)), w = (v * st + sy) * 3;
+      FB[p] += ((imin(255, (OL[w] * br) >> 8) - FB[p]) * al) >> 8;
+      FB[p + 1] += ((imin(255, (OL[w + 1] * br) >> 8) - FB[p + 1]) * al) >> 8;
+      FB[p + 2] += ((imin(255, (OL[w + 2] * br) >> 8) - FB[p + 2]) * al) >> 8;
     }
   }
 }
 
-export function draw(display, params) {
-  const s = params.st;
-  if (!s || !s.init) return;
+// the sheets, what lies on them, what is in the air and the page that turns
+function compose(s) {
   const FB = s.FB, BS = s.BS, HT = s.HT;
   FB.set(BS);
   // each step up in the paper catches the lamp on its upper left and shades what is under its lower right
@@ -771,6 +785,13 @@ export function draw(display, params) {
         if (c.A[n] !== 0 && c.A[n] !== 2048) flap(s, c, n, m, e);
       }
     }
-  if (s.cn >= 0) card(s);
+  if (s.cn >= 0) page(s);
+}
+
+export function draw(display, params) {
+  const s = params.st;
+  if (!s || !s.init) return;
+  compose(s);
+  const FB = s.FB;
   for (let p = 0, q = 0; p < N; p++, q += 3) display.setPixel(p & 63, p >> 6, FB[q], FB[q + 1], FB[q + 2]);
 }
